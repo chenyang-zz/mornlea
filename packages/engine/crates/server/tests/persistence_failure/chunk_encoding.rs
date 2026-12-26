@@ -1,4 +1,3 @@
-//! Borrowed real owners drive requests; successful paths never offer manually.
 use domain::{ChunkPos, Dimension};
 use server::core::{acquisition::LiveChunkPhase, generation_worker::GenerationPool};
 use server::store::{
@@ -149,7 +148,6 @@ use server::core::publication::EnqueueOutcome;
 use server::core::world::ChunkSaveView;
 use server::transport::memory::MemoryTransport;
 
-// Cleanup precedes the disposable root even during an assertion unwind.
 struct Fixture {
     encoding: ChunkEncodingPool,
     generation: GenerationPool,
@@ -203,8 +201,6 @@ impl Drop for Fixture {
         let encoded = self.encoding.close(deadline());
         let generated = self.generation.close(deadline());
         let stored = self.store.close(deadline());
-        // A failed cleanup preserves its disposable tree rather than deleting
-        // files while a timed-out owner could still hold the world lease.
         self.root.1 = encoded.is_ok() && generated.is_ok() && stored.is_ok();
     }
 }
@@ -239,8 +235,6 @@ fn live() -> AuthorityState {
     state.replace_chunk_wants(BTreeSet::from([key(0)])).unwrap();
     state
 }
-// Direct protocol admission creates Active sessions. This is explicit session
-// setup, not a transport LoginDriver handshake or peer acknowledgment proof.
 fn direct_session(state: &mut AuthorityState, tag: u8) -> SessionKey {
     let mut bytes = [0u8; 16];
     bytes[0] = tag;
@@ -344,8 +338,6 @@ fn actual_missing_native_generation_then_deliberate_unloading_capture_encodes() 
         state.live_chunk_facts(key(0)).unwrap().phase,
         LiveChunkPhase::Unloading
     );
-    // Encoding a deliberately supplied save capture does not grant publication
-    // eligibility. The source publisher must qualify wanted Ready captures.
     let source_identity = state.source_snapshot_identity(key(0));
     let source_capture = state.capture_source_snapshot(key(0));
     let unloading = capture(&state);

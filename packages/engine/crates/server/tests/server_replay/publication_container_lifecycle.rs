@@ -1,4 +1,3 @@
-//! Final physical container lifecycle through actual native commands.
 use super::*;
 
 fn container_events(events: &[Event]) -> Vec<Event> {

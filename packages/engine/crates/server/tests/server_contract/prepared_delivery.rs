@@ -1,5 +1,3 @@
-//! Real authority FIFO ownership and actual borrowed Memory delivery.
-
 use domain::{CommandRejection, Event, EventRecipient, PlayerId, RejectReason, RoutedEvent};
 use protocol::{
     ClientPacket, CommandRejected, LoginStart, LoginSuccess, ProtocolCodec, ServerPacket, State,
@@ -128,7 +126,6 @@ fn actual_capacity_receipts_retire_once_preserve_prefix_and_isolate_peer() {
         ),
         packet(5)
     );
-    // A replacement proves that saturation releases exactly the retired slot.
     assert!(state.admit(login(1), TransportKind::Memory).is_ok());
 }
 
@@ -262,7 +259,6 @@ fn mixed_legacy_prepared_fifo_count_byte_and_nonfit_budgets() {
         vec![first.as_bytes(), second.as_bytes()]
     );
     assert_eq!(prefix[0].as_bytes().as_ptr(), first.as_bytes().as_ptr());
-    // Legacy observation consumes the same next owner even with a zero byte budget.
     assert_eq!(
         state.take_outbox(session, 8, 0).unwrap(),
         vec![third.as_bytes().to_vec()]
@@ -397,7 +393,6 @@ fn actual_disk_login_acknowledgment_live_port_memory_transfer_and_lease_release(
     let clock = StepClock(Instant::now());
     let mut transport = MemoryTransport::new();
     let id = transport.connect(clock.monotonic()).unwrap();
-    // Catch assertions until after explicit cancellation and bounded owner close.
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         let start = LoginStart::new(player(1), "Ada", 8).unwrap();
         let request =

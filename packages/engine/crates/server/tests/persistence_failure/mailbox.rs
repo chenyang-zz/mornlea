@@ -1,15 +1,3 @@
-//! Durable store mailbox behavior over the frozen `StoreHandle` surface.
-//!
-//! These cases drive the `StoreMailbox` provider with an in-memory backend
-//! double that records committed revisions, scripts write failures and stale
-//! ticket completions, and in the end-to-end case keeps its commit markers in
-//! a temporary world directory the test owns and removes. The double never
-//! claims disk persistence; the real region and atomic-file backends join at
-//! their own nodes. The authority double mirrors the frozen dirty/in-flight
-//! ack semantics: an acked key clears only the matching in-flight revision,
-//! uncommitted ownership stays dirty for retry, and a stale revision cannot
-//! clear a newer in-flight snapshot.
-
 use std::cell::RefCell;
 use std::fs;
 use std::path::PathBuf;
@@ -33,7 +21,6 @@ use storage::{
     passive_mobs_encoded_len, player_encoded_len, world_metadata_encoded_len,
 };
 
-/// The frozen chunk reservation: compression maximum plus envelope.
 const CHUNK_RESERVATION: usize = MAX_COMPRESSED_CHUNK as usize + CHUNK_ENVELOPE_LENGTH;
 
 fn accepted_limits() -> StoreLimits {
@@ -226,9 +213,6 @@ fn request(snapshots: Vec<OwnedSnapshot>) -> SaveRequest {
     SaveRequest { snapshots }
 }
 
-/// Encoded length the mailbox must shrink a sample chunk reservation to.
-/// Chunk coordinates live inside the compressed frame, so the length is per
-/// coordinate even though the content is otherwise identical.
 fn sample_chunk_encoded_len(index: i32) -> usize {
     let save = ChunkSave {
         key: storage::ChunkKey {
@@ -254,7 +238,6 @@ fn unused() -> ServerError {
 
 static WORLD_COUNTER: AtomicU64 = AtomicU64::new(0);
 
-/// Temporary world directory for the one end-to-end case; removed on drop.
 struct TempWorld {
     path: PathBuf,
 }
@@ -286,14 +269,9 @@ impl Drop for TempWorld {
     }
 }
 
-/// Script shared with the test so mid-flight behavior can change between
-/// worker drives. The double records commits; it never persists a save.
 #[derive(Default)]
 struct BackendScript {
     fail_next_write: Option<ServerError>,
-    /// When the backend receives the write for the first ticket, it returns a
-    /// completion wearing the second ticket instead — a duplicate or stale
-    /// ticket completion.
     stale_write: Option<(SaveTicket, SaveTicket)>,
     commits: Vec<(SaveTicket, Vec<(SaveKey, u64)>)>,
     sync_calls: usize,
@@ -393,7 +371,6 @@ fn mailbox(backend: BackendDouble) -> StoreMailbox<BackendDouble> {
     StoreMailbox::try_new(accepted_limits(), backend).expect("mailbox builds")
 }
 
-/// Authority double with the frozen per-key ack policy in miniature.
 struct AuthorityDouble {
     dirty: Vec<OwnedSnapshot>,
     in_flight: Vec<OwnedSnapshot>,
@@ -413,7 +390,6 @@ impl AuthorityDouble {
         }
     }
 
-    /// Mirrors selection: the record stays dirty while its clone goes in flight.
     fn mark_selected(&mut self, snapshot: &OwnedSnapshot) {
         self.dirty.push(snapshot.clone());
         self.in_flight.push(snapshot.clone());
@@ -422,8 +398,6 @@ impl AuthorityDouble {
 
 impl SaveAuthority for AuthorityDouble {
     fn select(&mut self, _mode: SaveMode, _budget: SaveBudget) -> Vec<OwnedSnapshot> {
-        // Selection cadence is the scheduler node's contract; these cases
-        // drive submit and poll directly.
         Vec::new()
     }
 
@@ -454,18 +428,13 @@ impl SaveAuthority for AuthorityDouble {
                     });
                 }
                 Some(revision) if revision > held.revision => {
-                    // A newer revision committed: the old in-flight copy is
-                    // released and the selection-time dirty copy stays.
                     released += 1;
                     retry.push(held.clone());
                 }
-                // A stale revision ack cannot clear a newer in-flight snapshot.
                 Some(_) => {
                     self.stale_acks += 1;
                     survivors.push(held);
                 }
-                // Uncommitted ownership goes back for retry while the
-                // selection-time dirty copy stays.
                 None => {
                     released += 1;
                     retry.push(held.clone());
@@ -523,9 +492,6 @@ fn far_deadline() -> (Deadline, FixedClock) {
     (deadline, clock)
 }
 
-/// Seeds one queued, one worker-held, one completed-unconsumed and one retry
-/// job with distinct tickets across lanes and proves the encoded byte total
-/// charges each allocation exactly once.
 #[test]
 fn mixed_lanes_count_once() {
     let (backend, script) = BackendDouble::new();
@@ -536,8 +502,6 @@ fn mixed_lanes_count_once() {
     let mut store = mailbox(backend);
     let mut authority = AuthorityDouble::new();
 
-    // A retry job's ownership returns through a failed completion; the
-    // consumer re-submits the original snapshots under a fresh ticket.
     let original = snapshot_metadata(41);
     authority.mark_selected(&original);
     let first = store
@@ -556,8 +520,6 @@ fn mixed_lanes_count_once() {
     let ack = authority.apply_completion(failure);
     assert_eq!(ack.retry, vec![original.clone()]);
 
-    // One queued (plain), one worker-held, one completed-unconsumed and one
-    // retry-queued job, with distinct tickets across four lanes.
     let player_ticket = store
         .submit(request(vec![player_snapshot(1, 5)]))
         .expect("player submission");
@@ -574,8 +536,6 @@ fn mixed_lanes_count_once() {
     let hostiles_ticket = store
         .submit(request(vec![hostiles_snapshot(7)]))
         .expect("hostiles submission");
-    // The retry re-submission happens after the last dispatch, so the retry
-    // job stays queued with a fresh ticket.
     let retry_ticket = store.submit(request(ack.retry)).expect("retry submission");
     assert_ne!(retry_ticket, first);
 
@@ -588,8 +548,6 @@ fn mixed_lanes_count_once() {
     );
     assert_ne!(companions_ticket, hostiles_ticket);
 
-    // Total owned encoded bytes: each allocation counted exactly once even
-    // though it sits completed-unconsumed, worker-held or retry-queued.
     let expected = player_encoded_len(&player_save(1, 5)).expect("player encodes")
         + companions_encoded_len(&companions_save(6)).expect("companions encodes")
         + hostile_mobs_encoded_len(&hostiles_save(7)).expect("hostiles encodes")
@@ -597,7 +555,6 @@ fn mixed_lanes_count_once() {
     assert_eq!(store.occupancy().encoded_bytes, expected);
     assert_eq!(store.occupancy().jobs, 4);
 
-    // The next job is the cap+1 request and comes back whole, unchanged.
     let passives_request = request(vec![passives_snapshot(8)]);
     let refusal = store
         .submit(passives_request.clone())
@@ -614,15 +571,12 @@ fn mixed_lanes_count_once() {
     assert_eq!(store.occupancy().jobs, 4);
     assert_eq!(store.occupancy().encoded_bytes, expected);
 
-    // Each state is observable through its ticket.
     assert!(matches!(store.poll(player_ticket), SavePoll::Completed(_)));
     assert!(matches!(store.poll(companions_ticket), SavePoll::Pending));
     assert!(matches!(store.poll(hostiles_ticket), SavePoll::Pending));
     assert!(matches!(store.poll(retry_ticket), SavePoll::Pending));
 }
 
-/// Fills one non-chunk lane to its accepted cap; the next ticket for that
-/// lane is rejected whole with no count or reservation change.
 #[test]
 fn non_chunk_snapshot_cap_plus_one() {
     let (backend, _script) = BackendDouble::new();
@@ -652,15 +606,11 @@ fn non_chunk_snapshot_cap_plus_one() {
     assert_eq!(store.queued_jobs(), 3);
 }
 
-/// Eight owned chunks are admitted across three bounded waves; the ninth
-/// chunk request returns whole with no count or reservation change.
 #[test]
 fn chunk_lane_eight_then_nine() {
     let (backend, _script) = BackendDouble::new();
     let mut store = mailbox(backend);
     let mut authority = AuthorityDouble::new();
-    // Coordinates live inside the compressed frame, so each chunk in the wave
-    // carries its own encoded length.
     let wave_len: usize = (0..3).map(sample_chunk_encoded_len).sum();
     let tail_len: usize = (0..2).map(sample_chunk_encoded_len).sum();
 
@@ -678,8 +628,6 @@ fn chunk_lane_eight_then_nine() {
     }
 
     assert_eq!(store.occupancy().chunks, 8);
-    // Encoded chunks shrink from the compression maximum to their actual
-    // encoded length while the store holds them.
     assert_eq!(store.occupancy().encoded_bytes, 2 * wave_len + tail_len);
 
     let ninth = request(vec![chunk_snapshot(9, 1)]);
@@ -699,18 +647,12 @@ fn chunk_lane_eight_then_nine() {
     assert_eq!(store.occupancy().encoded_bytes, 2 * wave_len + tail_len);
 }
 
-/// Reservation pressure: three simultaneous maximum chunk reservations fit
-/// the encoded ceiling, a fourth is refused without allocation, and the
-/// reservation shrinks only after the worker actually encodes.
 #[test]
 fn encoded_ceiling_plus_one() {
     let (backend, _script) = BackendDouble::new();
     let mut store = mailbox(backend);
     let mut authority = AuthorityDouble::new();
 
-    // Validation before enqueue comes from the existing codec length
-    // functions; a malformed record is refused with no allocation and no
-    // invented encoded length.
     let malformed = ChunkSave {
         key: storage::ChunkKey {
             dimension: 0,
@@ -774,8 +716,6 @@ fn encoded_ceiling_plus_one() {
             .submit(request(vec![chunk_snapshot(index, 1)]))
             .expect("third maximum reservation is inside the ceiling");
     }
-    // The compressed size is unavailable before compression: every owned
-    // chunk holds the full maximum reservation, not a claimed length.
     assert_eq!(store.occupancy().encoded_bytes, 3 * CHUNK_RESERVATION);
     assert_eq!(store.occupancy().chunks, 3);
 
@@ -794,15 +734,12 @@ fn encoded_ceiling_plus_one() {
     assert_eq!(refusal.request, fourth);
     assert_eq!(store.occupancy().encoded_bytes, 3 * CHUNK_RESERVATION);
 
-    // Two workers hold two simultaneous maximum reservations.
     store
         .poll_tick(2, SaveBudget::default(), &mut authority)
         .expect("tick dispatch");
     assert_eq!(store.worker_jobs(), 2);
     assert_eq!(store.occupancy().encoded_bytes, 3 * CHUNK_RESERVATION);
 
-    // After encoding, the two worker-held chunks shrink to their actual
-    // encoded lengths; the queued third stays at the maximum.
     let per_first = sample_chunk_encoded_len(0);
     let per_second = sample_chunk_encoded_len(1);
     store.drive_workers();
@@ -812,8 +749,6 @@ fn encoded_ceiling_plus_one() {
     );
 }
 
-/// A backend write failure returns the original snapshots through the
-/// completion with no committed revisions, leaving dirty retention intact.
 #[test]
 fn failed_write_returns_snapshots() {
     let (backend, script) = BackendDouble::new();
@@ -850,15 +785,11 @@ fn failed_write_returns_snapshots() {
         })
     );
 
-    // Dirty retention is intact: nothing was applied and the authority's
-    // dirty and in-flight accounting is exactly as it was.
     assert_eq!(authority.apply_calls, 0);
     assert_eq!(authority.save_stats(), stats_before);
     assert_eq!(store.occupancy(), SaveOccupancy::default());
 }
 
-/// Cancel before durability returns unstarted snapshots; after the backend
-/// commit the completion stands and cancel does not revoke it.
 #[test]
 fn cancel_before_after_durability() {
     let (backend, _script) = BackendDouble::new();
@@ -903,10 +834,6 @@ fn cancel_before_after_durability() {
     assert_eq!(store.occupancy(), SaveOccupancy::default());
 }
 
-/// End-to-end in a temporary world directory: submit, backend double commit,
-/// poll applies through the authority double, stats transitions match the
-/// frozen semantics, and a stale duplicate completion is reported without
-/// clearing anything newer.
 #[test]
 fn dirty_retention_temp_world() {
     let world = TempWorld::new("dirty-retention");
@@ -920,8 +847,6 @@ fn dirty_retention_temp_world() {
         .submit(request(vec![metadata.clone()]))
         .expect("metadata submission");
 
-    // Dirty retention until the ack: the authority still counts the record
-    // dirty and in flight after the store accepted it.
     let retention = authority.save_stats();
     assert_eq!(retention.dirty, 1);
     assert_eq!(retention.in_flight, 1);
@@ -941,8 +866,6 @@ fn dirty_retention_temp_world() {
     assert_eq!(ack.acked, 1);
     assert_eq!(authority.save_stats(), SaveStats::default());
 
-    // A duplicate/stale ticket completion: the newer chunk write comes back
-    // wearing the older ticket.
     let old_chunk = chunk_snapshot(5, 5);
     let new_chunk = chunk_snapshot(5, 7);
     authority.mark_selected(&old_chunk);
@@ -959,14 +882,11 @@ fn dirty_retention_temp_world() {
     script.borrow_mut().stale_write = Some((new_ticket, old_ticket));
     store.drive_workers();
 
-    // The genuine completion is reported with its per-key durable revision.
     let SavePoll::Completed(old_completion) = store.poll(old_ticket) else {
         panic!("old chunk completion must be ready")
     };
     assert_eq!(old_completion.committed, vec![(chunk_key(5), 5)]);
 
-    // The stale duplicate is reported: the ticket mismatch is an error and
-    // none of its revisions were adopted.
     let SavePoll::Completed(new_completion) = store.poll(new_ticket) else {
         panic!("new chunk completion must be ready")
     };
@@ -981,7 +901,6 @@ fn dirty_retention_temp_world() {
 
     let old_ack = authority.apply_completion(old_completion);
     assert_eq!(old_ack.acked, 1);
-    // The stale revision ack cannot clear the newer in-flight snapshot.
     assert_eq!(authority.stale_acks, 1);
     assert_eq!(authority.in_flight.len(), 1);
     assert_eq!(authority.in_flight[0].revision, 7);
@@ -989,13 +908,10 @@ fn dirty_retention_temp_world() {
     let new_ack = authority.apply_completion(new_completion);
     assert_eq!(new_ack.acked, 0);
     assert_eq!(new_ack.errors.len(), 1);
-    // The newer snapshot is cleared by nothing: it stays dirty for retry.
     assert_eq!(authority.in_flight.len(), 0);
     assert_eq!(authority.dirty.len(), 1);
     assert_eq!(authority.dirty[0].revision, 7);
 
-    // The store itself ends fully drained and the durable markers match the
-    // two genuine backend commits.
     let (deadline, clock) = far_deadline();
     let report = store
         .flush(deadline, &mut authority, &clock)

@@ -1,35 +1,3 @@
-//! Replay cases for the hostile action provider: pre-physics target facts,
-//! walker melee intent batches, and hurler ranged shot production.
-//!
-//! Every frozen number below mirrors a Go oracle row, cited at its case:
-//!
-//! - Walker melee submitted every tick within 1.8 squared horizontal
-//!   distance regardless of attack cooldown, hurlers never melee:
-//!   `advanceRunners` in `packages/server/server/hostile_manager.go` with
-//!   `TestHostileChaseHoldsAttackWhileCooldownActive`,
-//!   `TestHostileChaseCooldownOneAttacksSameTick` and
-//!   `TestHurlerNeverSubmitsMeleeIntentWhenWithinReach` in
-//!   `packages/server/server/hostile_manager_test.go` /
-//!   `hostile_manager_ranged_test.go`.
-//! - Nearest active same-dimension target with the smaller `PlayerID` bytes
-//!   winning an exact tie: `nearestTarget` / `onlineHostileTargets` in
-//!   `packages/server/server/hostile_manager.go` (live means health nonzero).
-//! - Hurler shots only at shoot cooldown 0 with a clear eye-to-eye segment,
-//!   deterministic spread, damage 3, speed 22, cooldown 40:
-//!   `considerHurlerShot`, `hostileRangedLineOfSight` and
-//!   `advanceHurlerBand` in `packages/server/server/hostile_manager.go`,
-//!   `settleHostileRangedShot` / `hostileShardVelocity` in
-//!   `packages/server/sim/entity/hostile_action.go`,
-//!   `HostileShotSpread` in `packages/server/updates/sampler.go` with
-//!   `TestHostileShotSpreadKAT` in
-//!   `packages/server/updates/sampler_test.go`, and
-//!   `TestHurlerShootsWhenCooldownReadyAndLOSVisible` /
-//!   `TestHurlerDoesNotShootWhenLOSBlocked` in
-//!   `packages/server/server/hostile_manager_ranged_test.go`.
-//!
-//! No case chooses a value the oracle does not pin. The spread and velocity
-//! mirrors below are checked against the Go KAT vectors before use.
-
 use super::*;
 use domain::{ChunkPos, Dimension, FiniteVec3, LookAngles, MotionState, MotionStateParts};
 use domain::{ProjectileKind, SurvivalState, SurvivalStateParts, Weather};
@@ -48,9 +16,7 @@ const NIGHTWALKER: u8 = 0;
 const HURLER: u8 = 1;
 
 const SEED: i64 = 7;
-// Daytime world time: no spawn admission interferes with the scenes.
 const NOON: u64 = 1000;
-// Eye heights: standing player `1.62`, BoneThrower `1.74` (Horizon `5c0aadc`).
 const PLAYER_EYE_HEIGHT: f32 = 1.62;
 const BONE_THROWER_EYE_HEIGHT: f32 = 1.74;
 
@@ -201,7 +167,6 @@ fn hostile_record(
     .expect("hostile actor")
 }
 
-/// Stages pre-step hostile runtime aux for replay cases.
 fn stage_hostile_aux(context: &mut TickContext<'_>, id: u64, aux: HostileAux) {
     let key = ActorKey::Hostile(domain::HostileId::try_new(id).expect("hostile id"));
     context
@@ -263,7 +228,6 @@ fn observe(context: &mut TickContext<'_>, pos: domain::BlockPos, block: u16) {
     context.preload_block(observed);
 }
 
-/// Observed air corridor for one eye-to-eye segment at feet 1.0.
 fn observe_corridor(context: &mut TickContext<'_>, x0: i32, x1: i32) {
     for x in x0..=x1 {
         observe(context, domain::BlockPos::new(x, 2, 0), AIR);
@@ -326,8 +290,6 @@ fn stage_target_runtime(context: &mut TickContext<'_>, key: ActorKey) -> ActorRu
 
 #[test]
 fn walker_targets_live_player_past_dead_nearest_and_dead_tie() {
-    // Go `onlineHostileTargets` excludes zero health before `nearestTarget`
-    // compares distance or UUID, so neither nearer nor tied dead players mask.
     for dead_x in [1.0, -1.0] {
         let mut state = authority();
         let dead_session = admit_session(&mut state, 1, "walker-dead");
@@ -436,12 +398,6 @@ fn two_dead_players_produce_no_walker_or_hurler_action() {
         assert!(context.events().is_empty());
     }
 }
-
-// -----------------------------------------------------------------------
-// Deterministic shot math mirrors (`sampler.HostileShotSpread` and
-// `hostileShardVelocity` in the Go rows cited above). The KAT check below
-// pins this mirror against the Go vectors before any scene uses it.
-// -----------------------------------------------------------------------
 
 fn splitmix64(mut x: u64) -> u64 {
     x = x.wrapping_add(0x9e37_79b9_7f4a_7c15);
@@ -600,12 +556,6 @@ fn execution_tick_changes_actual_shot_spread() {
     assert_ne!(shot_at_clocks(0, 0), shot_at_clocks(13, 0));
 }
 
-// -----------------------------------------------------------------------
-// Melee production.
-// -----------------------------------------------------------------------
-
-/// A walker 1.5 blocks from its target submits one melee entry naming the
-/// target session, every tick, with no cooldown or health side effects.
 #[test]
 fn walker_in_range_submits_melee_entry() {
     let mut state = authority();
@@ -653,8 +603,6 @@ fn walker_in_range_submits_melee_entry() {
     );
 }
 
-/// Cooldown 5 holds settlement but not production: the entry is still
-/// admitted and every cooldown and health value is unchanged.
 #[test]
 fn walker_submits_while_attack_cooldown_active() {
     let mut state = authority();
@@ -685,7 +633,6 @@ fn walker_submits_while_attack_cooldown_active() {
     assert_eq!(body.health, 20.0);
 }
 
-/// Ten blocks out, no entry and no candidates.
 #[test]
 fn walker_out_of_range_submits_nothing() {
     let mut state = authority();
@@ -707,7 +654,6 @@ fn walker_out_of_range_submits_nothing() {
     assert_eq!(report.rejected, 0);
 }
 
-/// Zero-health walkers neither attack nor shoot.
 #[test]
 fn dead_walker_submits_nothing() {
     let mut state = authority();
@@ -725,7 +671,6 @@ fn dead_walker_submits_nothing() {
     assert!(plan.melee_batch().entries().is_empty());
 }
 
-/// Fresh spawns produce no intent on their spawn tick.
 #[test]
 fn fresh_spawn_submits_nothing() {
     let mut state = authority();
@@ -746,7 +691,6 @@ fn fresh_spawn_submits_nothing() {
     assert_eq!(report.examined, 0);
 }
 
-/// A depths player is no target for an overworld walker.
 #[test]
 fn cross_dimension_target_excluded() {
     let mut state = authority();
@@ -764,8 +708,6 @@ fn cross_dimension_target_excluded() {
     assert!(plan.melee_batch().entries().is_empty());
 }
 
-/// An exact-distance tie takes the smaller `PlayerID` bytes: session 2
-/// carries uuid tag 3 against session 1 uuid tag 9.
 #[test]
 fn equal_distance_tie_prefers_smaller_player_id() {
     let mut state = authority();
@@ -791,8 +733,6 @@ fn equal_distance_tie_prefers_smaller_player_id() {
     );
 }
 
-/// A hurler inside melee reach submits no melee entry: with its shoot
-/// cooldown at 1 it also stages no shot, so the tick is fully quiet.
 #[test]
 fn hurler_within_reach_submits_no_melee() {
     let mut state = authority();
@@ -816,7 +756,6 @@ fn hurler_within_reach_submits_no_melee() {
     assert!(context.read().projectiles().is_empty());
 }
 
-/// A zero-health player is never a target even while active.
 #[test]
 fn dead_player_is_never_target() {
     let mut state = authority();
@@ -834,8 +773,6 @@ fn dead_player_is_never_target() {
     assert!(plan.melee_batch().entries().is_empty());
 }
 
-/// A full 64-resident house in range yields an accepted 64-entry batch in
-/// hostile-ID order.
 #[test]
 fn full_house_of_sixty_four_is_accepted() {
     let mut state = authority();
@@ -866,12 +803,6 @@ fn full_house_of_sixty_four_is_accepted() {
     assert_eq!(report.rejected, 0);
 }
 
-// -----------------------------------------------------------------------
-// Hurler shots.
-// -----------------------------------------------------------------------
-
-/// Cooldown 0 plus a clear segment stages exactly one shard and the
-/// 40-cooldown runtime, with source-exact eye math and spread bits.
 #[test]
 fn clear_shot_stages_shard_and_cooldown() {
     let mut state = authority();
@@ -941,7 +872,6 @@ fn clear_shot_stages_shard_and_cooldown() {
     );
 }
 
-/// Cooling BoneThrower decrements attack_time and fires nothing.
 #[test]
 fn cooling_hurler_stages_nothing() {
     let mut state = authority();
@@ -976,7 +906,6 @@ fn cooling_hurler_stages_nothing() {
     assert_eq!(aux.bow_draw_ticks, 0);
 }
 
-/// A stone cell on the eye segment blocks the shot even when fully drawn.
 #[test]
 fn blocked_line_of_sight_stages_nothing() {
     let mut state = authority();
@@ -1012,9 +941,6 @@ fn blocked_line_of_sight_stages_nothing() {
     );
 }
 
-/// An exhausted projectile port refuses the spawn: nothing stages and no
-/// cooldown is consumed. The rehash window is occupied through the accepted
-/// ports, so no hash bits are invented here.
 #[test]
 fn exhausted_projectile_capacity_stages_no_cooldown() {
     let mut state = authority();
@@ -1079,8 +1005,6 @@ fn exhausted_projectile_capacity_stages_no_cooldown() {
     assert_eq!(aux.attack_time, -1);
 }
 
-/// A candidate that goes stale before apply (draw state reset) stages
-/// nothing for that intent without an error.
 #[test]
 fn stale_cooldown_at_apply_stages_nothing() {
     let mut state = authority();
@@ -1104,7 +1028,6 @@ fn stale_cooldown_at_apply_stages_nothing() {
     assert!(context.read().projectiles().is_empty());
 }
 
-/// A plan applied on a later tick refuses before any effect.
 #[test]
 fn tick_mismatch_refuses_before_effects() {
     let mut state = authority();
@@ -1149,7 +1072,6 @@ fn tick_mismatch_refuses_before_effects() {
     );
 }
 
-/// Only an empty `HostileActions` call runs; anything else refuses.
 #[test]
 fn invalid_call_shape_is_refused() {
     let mut state = authority();
@@ -1193,12 +1115,10 @@ fn invalid_call_shape_is_refused() {
     )
     .expect_err("other phases must refuse");
     assert_eq!(wrong_phase, ServerError::InvalidInput { field: "phase" });
-    // The accepted shape runs end to end through plan plus apply.
     let report = provider::run(&mut context, action_call()).expect("empty call runs");
     assert_eq!(report.carried, 0);
 }
 
-/// Planning without an environment snapshot is an internal invariant breach.
 #[test]
 fn missing_environment_is_internal() {
     let mut state = authority();

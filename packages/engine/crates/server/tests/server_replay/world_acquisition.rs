@@ -1,31 +1,3 @@
-//! Chunk acquisition and stale-generation rejection replay.
-//!
-//! Every gate below mirrors the accepted Go runtime rather than choosing a
-//! local policy:
-//!
-//! - `packages/server/sim/runtime/engine_subscription.go` (`applyAcquired`,
-//!   `applyGenerated`): a completion installs only while its key is still
-//!   wanted and still in the expected in-flight state; a completion for a
-//!   forgotten key is dropped or unloaded and never publishes.
-//! - `packages/server/sim/runtime/engine_step.go` (`StepWithTunables`): the
-//!   acquire work runs after companion actions and before physics, the seam
-//!   position `RulePhase::Acquire` occupies in the frozen phase order.
-//! - `packages/server/sim/runtime/persistence_lifecycle_test.go`
-//!   (`TestEngineForgottenCleanAcquiredHitIsDeleted`,
-//!   `TestPersistenceLifecycleRetainsLateGeneratedChunkForSaving`): a
-//!   forgotten key's late hit publishes nothing and never becomes authority.
-//! - `packages/server/sim/realm/state.go` (`BeginLoading`, `MarkGenerating`,
-//!   `ApplyLoaded`, `ApplyGenerated`, `MarkLoadFailed`): the record state
-//!   machine silently skips every completion whose record left the expected
-//!   state. The frozen `ChunkResult` request/generation identity sharpens
-//!   that skip into the counted stale-generation refusal this rule owns.
-//!
-//! The pending-result ceiling and the admission counters are the accepted
-//! mailbox's (`core/mailbox.rs`): cancellation and duplicate discards are
-//! counted by `AuthorityState::chunk_discard_counts` at admission, while the
-//! provider-level refusals report through `PhaseReport.rejected` because the
-//! state exposes no per-reason counter for them.
-
 use domain::{ChunkPos, Dimension, Season, Weather, WorldState, WorldStateParts};
 use server::contracts::{
     ChunkKey, ChunkRequestId, ChunkResult, Expected, FixtureState, Observed, PhaseReport, RuleCall,
@@ -38,7 +10,6 @@ use storage::Chunk;
 
 use super::{assert_expected, canonical_state_sha256, limits};
 
-/// Server-local chunk key in the overworld at one column.
 fn key(x: i32, z: i32) -> ChunkKey {
     ChunkKey {
         dimension: Dimension::OVERWORLD,
@@ -50,7 +21,6 @@ fn request_id(raw: u64) -> ChunkRequestId {
     ChunkRequestId::try_new(raw).expect("request id")
 }
 
-/// A ready completion carrying the smallest legal payload: an empty chunk.
 fn completion(request: u64, generation: u64, item: ChunkKey) -> ChunkResult {
     ChunkResult {
         request: request_id(request),
@@ -65,7 +35,6 @@ fn completion(request: u64, generation: u64, item: ChunkKey) -> ChunkResult {
     }
 }
 
-/// A completion whose producer failed; nothing may install from it.
 fn failed_completion(request: u64, generation: u64, item: ChunkKey) -> ChunkResult {
     ChunkResult {
         request: request_id(request),
@@ -75,7 +44,6 @@ fn failed_completion(request: u64, generation: u64, item: ChunkKey) -> ChunkResu
     }
 }
 
-/// Canonical fixture state for the world record this suite hashes.
 fn fixture_state() -> FixtureState {
     FixtureState {
         runtime: Vec::new(),
@@ -95,7 +63,6 @@ fn fixture_state() -> FixtureState {
     }
 }
 
-/// Publication world record the harness hash folds.
 fn world() -> WorldState {
     WorldState::try_new(WorldStateParts {
         day_phase_offset: 0,
@@ -108,7 +75,6 @@ fn world() -> WorldState {
     .expect("fixture world")
 }
 
-/// The expected outcome for a phase call that must not move anything.
 fn expected_initial() -> Expected {
     Expected {
         events: Vec::new(),
@@ -118,9 +84,6 @@ fn expected_initial() -> Expected {
     }
 }
 
-/// Builds the authority and context exactly like the harness `run_phase` and
-/// invokes the acquisition provider once, classifying a failed call the same
-/// way the harness does.
 fn run_phase(call: RuleCall<'_>) -> (Result<PhaseReport, ServerError>, Observed) {
     let mut authority = AuthorityState::try_new(limits(), 7).expect("authority");
     let mut context =
@@ -155,7 +118,6 @@ fn acquire_call() -> RuleCall<'static> {
     }
 }
 
-/// An authority at the caller's ready-result ceiling.
 fn authority(ready_chunk_results: usize) -> AuthorityState {
     AuthorityState::try_new(
         server::contracts::ServerLimits::try_new(1, 4096, 512, ready_chunk_results, 64, 1_048_576)
@@ -165,30 +127,18 @@ fn authority(ready_chunk_results: usize) -> AuthorityState {
     .expect("authority")
 }
 
-/// The post-run hash: a fresh fixture overlay hashes the initial world, and
-/// the mailbox plus the pure acquisition gate never touch that overlay.
 fn overlay_hash(authority: &mut AuthorityState) -> [u8; 32] {
     let context = TickContext::from_fixture(authority, &fixture_state(), TickBudget::full());
     canonical_state_sha256(&context.snapshot_state(world()))
 }
 
-/// Drains everything the mailbox queued and hands the batch to the
-/// acquisition rule, the flow the serial tick reducer owns later.
 fn apply_drained(wants: &mut ChunkWants, authority: &mut AuthorityState) -> PhaseReport {
     let drained = authority.drain_chunks(64);
     world_acquisition::apply_drained(wants, &drained)
 }
 
-/// The frozen row end to end: the generation-3 / request-1 want applies
-/// exactly once, while a cancellation tombstone, an unsubscribe-before-result
-/// and an old generation-2 completion each fail to install with the world
-/// hash unchanged and one counted reason.
 #[test]
 fn wanted_cancel_duplicate() {
-    // Shape gate first: the batch phase refuses a wrong-phase call with the
-    // zero report, and the registered Acquire shape itself examines nothing
-    // through the context because completions reach the rule only through
-    // the drained mailbox batch.
     let (report, observed) = run_phase(RuleCall {
         phase: RulePhase::Publish,
         ..acquire_call()
@@ -216,9 +166,6 @@ fn wanted_cancel_duplicate() {
     );
     assert_expected(&observed, &expected_initial());
 
-    // Wanted acquisition applies exactly once before physics: the matching
-    // generation-3 completion installs, and replaying the same drained batch
-    // is a counted refusal instead of a second install.
     let mut authority = authority(64);
     let before = canonical_state_sha256(&fixture_state());
     let mut wants = ChunkWants::new();
@@ -251,8 +198,6 @@ fn wanted_cancel_duplicate() {
         AcquireOutcome::Refused(AcquireRefusal::AlreadyConsumed)
     );
 
-    // Cancellation: the tombstone discards the late completion at admission,
-    // counted on the mailbox's cancellation surface, and nothing is queued.
     wants.want(key(4, -4), 3, request_id(2));
     mailbox::cancel_chunk_request(&mut authority, request_id(2));
     assert_eq!(
@@ -270,10 +215,6 @@ fn wanted_cancel_duplicate() {
         "a cancelled completion is never queued for install"
     );
 
-    // Unsubscribe-before-result without a tombstone: the mailbox re-admits
-    // the completion under its fresh request identity, and the install gate
-    // refuses it as not wanted, mirroring the Go forgotten-key paths that
-    // publish nothing and retain no authority.
     wants.want(key(6, -4), 3, request_id(3));
     assert_eq!(wants.forget(key(6, -4)), Some(request_id(3)));
     assert_eq!(
@@ -295,9 +236,6 @@ fn wanted_cancel_duplicate() {
         AcquireOutcome::Refused(AcquireRefusal::NotWanted)
     );
 
-    // Old generation: a fresh request at generation 2 cannot install over the
-    // generation-3 want. The mailbox keys on request identity alone and
-    // admits the record; the stale-generation gate is the only protection.
     assert_eq!(
         mailbox::admit_chunk_result(&mut authority, completion(4, 2, item)),
         Ok(ChunkAdmission::Admitted)
@@ -326,9 +264,6 @@ fn wanted_cancel_duplicate() {
     );
 }
 
-/// The accepted ready-result ceiling is the frozen pending-result limit: 64
-/// completions are admitted, the 65th is refused whole with its owned record
-/// returned untouched, and nothing about it installs.
 #[test]
 fn ready_result_cap_plus_one() {
     let mut authority = authority(64);
@@ -365,11 +300,6 @@ fn ready_result_cap_plus_one() {
     );
 }
 
-/// The ledger-carried pin: a completion repeated after its predecessor was
-/// drained is re-admitted by the mailbox, and the stale-generation rejection
-/// at install closes it — one counted refusal, no second install, hash
-/// unchanged. A failed payload consumes its request without installing while
-/// the want survives for the reconcile retry.
 #[test]
 fn drained_repeat_not_reinstalled() {
     let mut authority = authority(64);
@@ -393,9 +323,6 @@ fn drained_repeat_not_reinstalled() {
         "the predecessor completion was drained"
     );
 
-    // The documented mailbox gap: with the request gone from the queue and no
-    // tombstone armed, the replayed completion is admitted again. The install
-    // gate is what refuses it.
     assert_eq!(
         mailbox::admit_chunk_result(&mut authority, completion(1, 3, item)),
         Ok(ChunkAdmission::Admitted),
@@ -419,9 +346,6 @@ fn drained_repeat_not_reinstalled() {
     );
     assert_eq!(overlay_hash(&mut authority), before);
 
-    // A failed payload installs nothing and consumes its request, while the
-    // want survives so the reconcile path can re-issue load work; the repeat
-    // of the failed request is the same consumed refusal.
     let retry_key = key(2, 0);
     wants.want(retry_key, 5, request_id(9));
     assert_eq!(

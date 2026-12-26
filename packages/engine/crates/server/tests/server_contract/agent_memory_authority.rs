@@ -1,4 +1,3 @@
-//! Scripted Agent terminals qualify authority acceptance separately from real HTTP and disk.
 use super::*;
 use domain::CompanionName;
 use server::{

@@ -1,21 +1,3 @@
-//! Full-corpus integration: inventory digests, logical replay parity, and the
-//! live Agent admission.
-//!
-//! The first case replays the complete provider inventory at the digest
-//! level: every row of the sealed capability inventory names a Go source byte
-//! range with a recorded SHA-256, and the case recomputes each distinct range
-//! over the current tree. A drifted Go fixture fails here, not in a provider.
-//! The second case replays one two-player transcript twice through the real
-//! reducer and compares only logical state and ordered events, never a
-//! private Rust layout. The third case admits one real Rust-to-Python/MCP
-//! candidate: it spawns the read-only helper with the explicit
-//! `MORNLEA_AGENT_PYTHON` fixture (a missing executable fails, never skips),
-//! plans through the real gateway, planner, and model SDK against real
-//! snapshot tools, installs the validated step through the task runner and
-//! the sessionless ingress, submits it to a real authority, and advances a
-//! real tick. Presenting the same candidate twice and presenting it under a
-//! superseded generation are both refused with their reported outcomes.
-
 use std::collections::{BTreeMap, BTreeSet};
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpListener;
@@ -42,13 +24,8 @@ use server::state::AuthorityState;
 use sha2::{Digest, Sha256};
 use storage::ItemStack;
 
-/// Sealed inventory rows must stay exactly this many; the digest case below
-/// checks every row, so a silent row drop cannot shrink the corpus.
 const INVENTORY_ROWS: usize = 71;
 
-/// Slices the top-level rows array out of the inventory JSON without a
-/// serializer: rows are flat string objects, so bracket matching outside
-/// strings finds the array exactly.
 fn rows_array(text: &str) -> &str {
     let rows_at = text.find("\"rows\"").expect("rows");
     let start = text[rows_at..].find('[').expect("rows array") + rows_at;
@@ -81,7 +58,6 @@ fn rows_array(text: &str) -> &str {
     panic!("unclosed rows array");
 }
 
-/// Reads one `"field": "value"` string out of a flat row object.
 fn row_field<'a>(row: &'a str, field: &str) -> &'a str {
     let needle = format!("\"{field}\": \"");
     let start = row
@@ -92,8 +68,6 @@ fn row_field<'a>(row: &'a str, field: &str) -> &'a str {
     &row[start..start + end]
 }
 
-/// Splits the rows array into its flat row objects by brace matching outside
-/// strings.
 fn row_objects(rows: &str) -> Vec<&str> {
     let mut objects = Vec::new();
     let mut depth = 0usize;
@@ -139,10 +113,6 @@ fn repository_root() -> PathBuf {
         .to_path_buf()
 }
 
-/// Recomputes every distinct Go source byte range named by the sealed
-/// inventory and compares it with the recorded digest, then proves every
-/// named fixture file exists. The digests pin the Go side of the contract;
-/// no Rust layout participates.
 #[test]
 fn inventory_source_digests_match_go_fixtures() {
     let root = repository_root();
@@ -228,9 +198,6 @@ fn sequenced(sequence: u64) -> PlayIntent {
     }
 }
 
-/// Canonical digest over logical replay outputs only: the executed tick,
-/// per-session applied watermarks and arrival indexes, ordered event text,
-/// and counters. Private Rust layouts never enter the hash.
 fn logical_digest(
     state: &AuthorityState,
     sessions: &[SessionKey],
@@ -256,8 +223,6 @@ fn logical_digest(
     hasher.finalize().into()
 }
 
-/// Replays one two-player transcript through the real reducer and returns the
-/// logical digest with the ordered per-tick events.
 fn replay_transcript() -> ([u8; 32], Vec<Vec<String>>) {
     let mut state = authority(7);
     let ada = state
@@ -302,9 +267,6 @@ fn replay_transcript() -> ([u8; 32], Vec<Vec<String>>) {
     (digest, events)
 }
 
-/// The same logical transcript replays to the same logical state and ordered
-/// events on every run: watermarks, arrivals, ticks, and event text match
-/// without comparing any private Rust layout.
 #[test]
 fn logical_state_and_events_match_across_runs() {
     let (first_digest, first_events) = replay_transcript();
@@ -325,30 +287,19 @@ fn logical_state_and_events_match_across_runs() {
     );
 }
 
-/// Issuer identity shared with the cross-language fixtures.
 const ISSUER_ID: &str = "99999999-9999-4999-8999-999999999999";
-/// Companion identity shared with the cross-language fixtures.
 const COMPANION_ID: &str = "66666666-6666-4666-8666-666666666666";
-/// Client identity shared with the cross-language fixtures.
 const CLIENT_ID: &str = "22222222-2222-4222-8222-222222222222";
-/// Namespace identity shared with the cross-language fixtures.
 const NAMESPACE_ID: &str = "4d5e6f70-8192-4aa3-8b4f-3a4b5c6d7e8f";
-/// Ready line the helper prints once its inherited listener serves.
 const READY_LINE: &str = r#"{"status":"ready"}"#;
-/// Bound for the ready line plus both probe gates after spawn.
 const READINESS_TIMEOUT: Duration = Duration::from_secs(15);
-/// Bound for killing and reaping the helper on teardown.
 const TEARDOWN_TIMEOUT: Duration = Duration::from_secs(5);
 
-/// Step clock the harness holds fixed; business RPCs use real loopback I/O,
-/// so the clock only fences lease and snapshot lifetimes.
 struct StepClock {
     now: Mutex<Instant>,
 }
 
 impl StepClock {
-    /// Freezes one clock at the current instant with its start returned for
-    /// expiry arithmetic.
     fn start() -> (Instant, Arc<Self>) {
         let now = Instant::now();
         (
@@ -370,14 +321,11 @@ impl Clock for StepClock {
     }
 }
 
-/// Deterministic entropy cycling bytes `0, 1, ...`, mirroring the other
-/// snapshot harnesses.
 struct CycleEntropy {
     next: Mutex<u8>,
 }
 
 impl CycleEntropy {
-    /// Starts the byte cycle at zero.
     fn zero() -> Arc<Self> {
         Arc::new(Self {
             next: Mutex::new(0),
@@ -400,23 +348,19 @@ fn uuid_bytes(text: &str, what: &str) -> [u8; 16] {
     parse_canonical_uuid(text).unwrap_or_else(|| panic!("fixture identity parses: {what}"))
 }
 
-/// Issuer player identity of the planning fixture.
 fn issuer_id() -> PlayerId {
     PlayerId::try_from_bytes(uuid_bytes(ISSUER_ID, "issuer")).expect("issuer id")
 }
 
-/// Companion identity of the planning fixture.
 fn companion_id() -> CompanionId {
     CompanionId::try_from_bytes(uuid_bytes(COMPANION_ID, "companion")).expect("companion id")
 }
 
-/// Client instance identity presented to the helper gateway.
 fn client_id() -> server::contracts::ClientInstanceId {
     server::contracts::ClientInstanceId::try_from_bytes(uuid_bytes(CLIENT_ID, "client"))
         .expect("client id")
 }
 
-/// Namespace identity presented to the helper gateway.
 fn namespace_id() -> server::contracts::NamespaceId {
     server::contracts::NamespaceId::try_from_bytes(uuid_bytes(NAMESPACE_ID, "namespace"))
         .expect("namespace id")
@@ -430,18 +374,14 @@ fn tag_bytes(tag: u8) -> [u8; 16] {
     bytes
 }
 
-/// Caller-minted business request identity.
 fn request_id(tag: u8) -> server::contracts::AgentRequestId {
     server::contracts::AgentRequestId::try_from_bytes(tag_bytes(tag)).expect("request id")
 }
 
-/// Caller-minted run identity.
 fn run_id(tag: u8) -> server::contracts::RunId {
     server::contracts::RunId::try_from_bytes(tag_bytes(tag)).expect("run id")
 }
 
-/// Business deadline a minute past the real clock so the helper gateway
-/// treats every integration request as live.
 fn wall_deadline_ms() -> i64 {
     let now_ms = SystemTime::now()
         .duration_since(UNIX_EPOCH)
@@ -450,13 +390,11 @@ fn wall_deadline_ms() -> i64 {
     i64::try_from(now_ms).expect("wall millis") + 60_000
 }
 
-/// Disposable scratch directory removed on drop.
 struct TempDir {
     path: PathBuf,
 }
 
 impl TempDir {
-    /// Creates an empty scratch directory tagged for the calling case.
     fn new(tag: &str) -> Self {
         let path =
             std::env::temp_dir().join(format!("mornlea-full-corpus-{}-{tag}", std::process::id()));
@@ -467,7 +405,6 @@ impl TempDir {
         Self { path }
     }
 
-    /// Joins one disposable file name inside the scratch directory.
     fn join(&self, name: &str) -> PathBuf {
         self.path.join(name)
     }
@@ -479,7 +416,6 @@ impl Drop for TempDir {
     }
 }
 
-/// Escapes one JSON string value without pulling in a serializer.
 fn json_string(value: &str) -> String {
     let mut text = String::with_capacity(value.len() + 2);
     text.push('"');
@@ -498,15 +434,11 @@ fn json_string(value: &str) -> String {
     text
 }
 
-/// Hex digest of one file; hashing follows the interpreter symlink to the
-/// executed bytes.
 fn sha256_file(path: &Path, what: &str) -> String {
     let bytes = std::fs::read(path).unwrap_or_else(|_| panic!("rebuild identity reads {what}"));
     format!("{:x}", Sha256::digest(bytes))
 }
 
-/// Explicit interpreter fixture: a missing variable or executable fails the
-/// case, never skips it.
 fn python_fixture() -> PathBuf {
     let text = std::env::var("MORNLEA_AGENT_PYTHON")
         .expect("explicit MORNLEA_AGENT_PYTHON fixture names the helper interpreter");
@@ -519,15 +451,11 @@ fn python_fixture() -> PathBuf {
     path
 }
 
-/// Disposable helper child with its scratch directory, source identity, and
-/// drained standard error. Production server code never launches Python;
-/// this test-only owner reuses the cross-language fixture pattern.
 struct ChildOwner {
     child: Child,
     pid: u32,
     port: u16,
     stderr: Option<std::thread::JoinHandle<Vec<u8>>>,
-    /// Pins the scratch directory for the child lifetime.
     _temp: TempDir,
     source_sha: String,
     executable_sha: String,
@@ -536,13 +464,10 @@ struct ChildOwner {
 }
 
 impl ChildOwner {
-    /// Loopback endpoint of the helper gateway.
     fn endpoint(&self) -> String {
         format!("http://127.0.0.1:{}", self.port)
     }
 
-    /// Kills and reaps the child within the teardown bound, then reports the
-    /// start, stop, and source identities.
     fn shutdown(&mut self, what: &str) {
         let stopwatch = Instant::now();
         let _ = self.child.kill();
@@ -654,9 +579,6 @@ fn await_probe(
     }
 }
 
-/// Spawns the helper with an inherited listener on descriptor three, exact
-/// standard input, and scrubbed proxy state, then gates on the ready line
-/// plus the live and authenticated ready probes.
 fn spawn_helper(tag: &str, token: &str) -> ChildOwner {
     let started = Instant::now();
     let deadline = started + READINESS_TIMEOUT;
@@ -787,8 +709,6 @@ fn spawn_helper(tag: &str, token: &str) -> ChildOwner {
     }
 }
 
-/// Serves the frozen planning tools on a fresh loopback listener and freezes
-/// a registry pointing at it, so the helper planner calls back into Rust.
 fn serve_mcp(clock: &Arc<StepClock>) -> (SnapshotRegistry, McpService) {
     let listener = TcpListener::bind("127.0.0.1:0").expect("mcp listener");
     let endpoint = format!(
@@ -802,7 +722,6 @@ fn serve_mcp(clock: &Arc<StepClock>) -> (SnapshotRegistry, McpService) {
     (registry, service)
 }
 
-/// Acquires one lease from the helper gateway over the real wire.
 fn acquire_lease(clock: &Arc<StepClock>, endpoint: &str, token: &str) -> LeaseController {
     let wire = AgentHttpWire::try_new(endpoint, token, clock.clone()).expect("loopback wire");
     let agent = LeaseController::try_new(
@@ -822,7 +741,6 @@ fn acquire_lease(clock: &Arc<StepClock>, endpoint: &str, token: &str) -> LeaseCo
     agent
 }
 
-/// Mine target shared by the frozen snapshot and the current world.
 fn target_pos() -> BlockPos {
     BlockPos::new(8, 63, -2)
 }
@@ -839,7 +757,6 @@ fn angles(yaw: f32, pitch: f32) -> LookAngles {
     LookAngles::try_new(yaw, pitch).expect("fixture look")
 }
 
-/// Inventory shared by the fixture: stone in slot zero, chest in slot four.
 fn fixture_inventory() -> [ItemStack; 36] {
     let mut inventory = [ItemStack {
         item: 0,
@@ -859,8 +776,6 @@ fn fixture_inventory() -> [ItemStack; 36] {
     inventory
 }
 
-/// Frozen planning snapshot carrying stone at the mine target with full
-/// dense terrain, mirroring the cross-language contract fixture.
 fn plan_snapshot(instruction: &str, source_tick: u64) -> server::contracts::PlanningSnapshot {
     let origin = BlockPos::new(-11, 56, -18);
     let mut ready = vec![0u8; 137];
@@ -911,7 +826,6 @@ fn plan_snapshot(instruction: &str, source_tick: u64) -> server::contracts::Plan
     .expect("fixture snapshot")
 }
 
-/// Current world matching the frozen snapshot exactly.
 fn plan_world(tick: u64) -> CurrentWorld {
     let mut blocks = BTreeMap::new();
     blocks.insert(target_pos(), 2);
@@ -928,7 +842,6 @@ fn plan_world(tick: u64) -> CurrentWorld {
     }
 }
 
-/// Drains the host until one outcome settles or the bound expires.
 fn drain_plan_until(
     host: &mut PlanHost,
     agent: &mut LeaseController,
@@ -949,11 +862,6 @@ fn drain_plan_until(
     }
 }
 
-/// Plans through the real gateway, planner, and model SDK against the real
-/// snapshot tools, installs the validated mine step through the task runner,
-/// the sessionless ingress, and a real authority tick, then proves the stale
-/// replays are refused: the same candidate twice, and the same candidate
-/// under a superseded generation.
 #[test]
 fn real_agent_candidate_admitted_and_stale_refused() {
     let token = "corpus-child-token";
@@ -1018,8 +926,6 @@ fn real_agent_candidate_admitted_and_stale_refused() {
         other => panic!("expected mine hold, got {other:?}"),
     }
 
-    // The live candidate enters through the sessionless ingress authority at
-    // the planned tick, then reaches a real authority and a real tick.
     let mut ingress = CompanionIngress::try_new().expect("ingress");
     let gate = CompanionTaskGate::try_new(
         envelope.companion_id,
@@ -1040,8 +946,6 @@ fn real_agent_candidate_admitted_and_stale_refused() {
         .submit_companion(envelope.clone())
         .expect("authority queues");
     assert_eq!(authority_receipt.tick(), state.next_tick());
-    // The same envelope submitted twice while still queued is refused with
-    // its duplicate outcome; the tick below drains the queue.
     assert_eq!(
         state.submit_companion(envelope.clone()),
         Err(ServerError::InvalidInput {
@@ -1053,8 +957,6 @@ fn real_agent_candidate_admitted_and_stale_refused() {
     assert_eq!(publication.tick, state.next_tick() - 1);
     state.publish(publication).unwrap();
 
-    // The same candidate presented twice to the ingress is refused with its
-    // duplicate outcome, and the pending admission is unchanged.
     assert_eq!(
         ingress.admit(&gate, 99, envelope.clone()),
         Err(ServerError::InvalidInput {
@@ -1063,8 +965,6 @@ fn real_agent_candidate_admitted_and_stale_refused() {
         "duplicate candidate reports its refusal"
     );
 
-    // The same candidate under a superseded generation is stale: the frozen
-    // gate moved on, so the old generation reports its mismatch.
     let superseded = CompanionTaskGate::try_new(
         envelope.companion_id,
         envelope.request_id,

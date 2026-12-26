@@ -1,21 +1,9 @@
-//! Owned tick publication and bounded slow-receiver outbox behavior.
-//!
-//! These cases drive the publication provider through the frozen state
-//! ports: broadcast expansion skips receivers whose outbox is closed, a
-//! saturated outbox keeps exactly its frame budget and retires only the
-//! slow receiver with the frozen slow-receiver reason, and one slow
-//! receiver never blocks the tick or a peer's ordered delivery. No
-//! closure ever appends a Disconnect frame; the overflowing frame is
-//! dropped silently.
-
 use domain::{CommandRejection, Event, EventRecipient, PlayerId, RejectReason, RoutedEvent};
 use protocol::{Disconnect, LoginStart, ProtocolCodec, ServerPacket, admit_login};
 use server::contracts::{CloseReason, SessionPhase, TickCounters, TickPublication, TransportKind};
 use server::core::{publication, session};
 use server::state::AuthorityState;
 
-/// Full outbox contract: the authority limits pin the per-session frame
-/// budget this suite saturates.
 const OUTBOX_LIMIT: usize = 512;
 
 fn authority() -> AuthorityState {
@@ -41,8 +29,6 @@ fn rejection(sequence: u64) -> Event {
     Event::CommandRejected(CommandRejection::new(sequence, RejectReason::InvalidRay))
 }
 
-/// Encodes one publishable event exactly the way the authority port does,
-/// so drained frames can be compared byte for byte against the expectation.
 fn frame_of(event: &Event) -> Vec<u8> {
     let packet = ServerPacket::try_from(event.clone()).unwrap();
     let mut codec = ProtocolCodec::new().unwrap();
@@ -51,8 +37,6 @@ fn frame_of(event: &Event) -> Vec<u8> {
     protocol::write_frame(packet.key().id, &buffer[..written]).unwrap()
 }
 
-/// A locally built Disconnect frame used only for inequality: no closure
-/// path may ever publish a Disconnect encoding into an outbox.
 fn disconnect_frame() -> Vec<u8> {
     let packet = ServerPacket::Disconnect(Disconnect::new(1, "closed").unwrap());
     let mut codec = ProtocolCodec::new().unwrap();
@@ -109,7 +93,6 @@ fn mixed_publication_retains_canonical_packet_identity_and_budgeted_suffix() {
         (parsed.packet_id, parsed.consumed),
         (packet.key().id, first[0].len())
     );
-    // A nonempty outbox transfers one complete frame even under a tiny byte budget.
     let second = state.take_outbox(key, 8, 1).unwrap();
     assert_eq!(second, vec![control_frame]);
     let parsed = read_frame_ref(&second[0]).unwrap();
@@ -155,8 +138,6 @@ fn broadcast_excludes_closed_session() {
         "one broadcast expands to identical frames"
     );
 
-    // A receiver whose outbox was closed without retirement is excluded the
-    // same way: the follow-up broadcast reaches only the open peer.
     publication::close_receiver(&mut state, first, CloseReason::SlowReceiver);
     let follow = rejection(5);
     let follow_frame = frame_of(&follow);
@@ -181,15 +162,11 @@ fn outbox_512_then_513() {
     let key = session::admit(&mut state, login(4, "Dora"), TransportKind::Memory).unwrap();
     assert_eq!(state.limits().session_outbox(), OUTBOX_LIMIT);
 
-    // One publication carrying the full frame budget fills the outbox to
-    // exactly the limit without closing it.
     let event = rejection(7);
     let expected = frame_of(&event);
     publication::publish_tick(&mut state, publication(fill_events(key, &event))).unwrap();
     assert_eq!(state.session(key).unwrap().phase, SessionPhase::Active);
 
-    // The next single append saturates the budget: the frame is dropped, the
-    // receiver flips closed, and the publish call itself still succeeds.
     publication::publish_tick(
         &mut state,
         publication(vec![RoutedEvent::new(
@@ -227,8 +204,6 @@ fn slow_session_does_not_block_peer() {
     publication::publish_tick(&mut state, publication(fill_events(slow, &fill_event))).unwrap();
     assert_eq!(state.session(slow).unwrap().phase, SessionPhase::Active);
 
-    // The broadcast that overflows the slow receiver still returns Ok and
-    // still delivers the peer's first frame.
     let first = rejection(9);
     let first_frame = frame_of(&first);
     publication::publish_tick(
@@ -242,8 +217,6 @@ fn slow_session_does_not_block_peer() {
     assert_eq!(peer_first.len(), 1);
     assert_eq!(peer_first[0], first_frame);
 
-    // A second broadcast after the slow closure publishes and delivers in
-    // order: the peer's frames arrive as a prefix-stable ordered sequence.
     let second = rejection(10);
     let second_frame = frame_of(&second);
     publication::publish_tick(
@@ -262,7 +235,6 @@ fn slow_session_does_not_block_peer() {
         "delivery keeps publish order"
     );
 
-    // The retired receiver keeps its own queued prefix and gains nothing new.
     let slow_drained =
         publication::drain_outbox(&mut state, slow, OUTBOX_LIMIT + 8, 1_048_576).unwrap();
     assert_eq!(slow_drained.len(), OUTBOX_LIMIT);
@@ -286,9 +258,6 @@ fn silent_slow_receiver() {
     publication::publish_tick(&mut state, publication(fill_events(slow, &fill_event))).unwrap();
     assert_eq!(state.session(slow).unwrap().phase, SessionPhase::Active);
 
-    // One incoming event over a receiver already holding the full budget:
-    // the slow connection closes with no Disconnect packet, the peer still
-    // receives the ordered event, and the tick does not block.
     let incoming = rejection(12);
     let incoming_frame = frame_of(&incoming);
     let disconnect = disconnect_frame();

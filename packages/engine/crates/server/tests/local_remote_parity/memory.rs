@@ -1,15 +1,3 @@
-//! Memory adapter parity cases: the in-process transport over the shared core.
-//!
-//! These cases drive `MemoryTransport` end to end over the frozen ports: a
-//! real `AuthorityState` behind the session and publication seams, an
-//! immediately resolving load double, and an injected monotonic clock. Every
-//! client byte reaches the authority only as an owned frame through the shared
-//! connection core, and every authority frame leaves only through the
-//! connection queue or the session outbox drain. The expected login payloads
-//! mirror the Go oracle `TestHostLoginSuccessCarriesStoreSeedAcrossTransports`
-//! (`memory` row: `LoginSuccess.WorldSeed` carries the store seed) and the
-//! slow-receiver retirement mirrors the bounded-outbox semantics.
-
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::time::Instant;
@@ -31,7 +19,6 @@ use server::transport::memory::MemoryTransport;
 
 const WORLD_SEED: i64 = 7;
 
-/// Injected monotonic clock. No case sleeps; the tests never advance time.
 struct StepClock {
     now: RefCell<Instant>,
 }
@@ -54,8 +41,6 @@ impl Clock for StepClock {
     }
 }
 
-/// Immediately resolving load double: every started ticket holds an absent
-/// stored record, so the next poll loads a canonical new player.
 #[derive(Default)]
 struct ImmediateLoad {
     next_ticket: u64,
@@ -99,7 +84,6 @@ struct TicketRecord {
     committed: bool,
 }
 
-/// Executing transport-authority double over one real `AuthorityState`.
 struct MemoryDouble {
     authority: AuthorityState,
     loads: ImmediateLoad,
@@ -276,13 +260,10 @@ fn play_packet(sequence: u64) -> ClientPacket {
     ClientPacket::CloseContainer(CloseContainer::new(sequence))
 }
 
-/// Frames one owned client packet through the adapter's own envelope path, so
-/// every sent byte exercises the adapter framing under test.
 fn frame(packet: &ClientPacket) -> Vec<u8> {
     MemoryTransport::encode_frame(packet).unwrap()
 }
 
-/// Independently encodes the payload used by the complete frame expectation.
 fn control_payload(packet: &ServerPacket) -> Vec<u8> {
     let mut codec = ProtocolCodec::new().unwrap();
     let mut buffer = vec![0u8; 64];
@@ -321,9 +302,6 @@ fn expect_closed(progress: ConnectionProgress) -> (CloseReason, Option<ServerErr
     }
 }
 
-/// Drives one memory connection from `connect` through the acknowledged
-/// success handoff and returns the connection, its active session, and the
-/// raw `LoginSuccess` frame the peer received.
 fn drive_to_play(
     link: &mut MemoryTransport,
     endpoint: &mut MemoryDouble,
@@ -358,13 +336,11 @@ fn login_play_close_round_trip() {
     let clock = StepClock::new();
     let (id, session, success_frame) = drive_to_play(&mut link, &mut endpoint, &clock, 1, "Ada");
 
-    // The admitted login carries the store seed, mirroring the Go memory row.
     assert_eq!(
         decode_server(State::Login, &success_frame),
         ServerPacket::LoginSuccess(LoginSuccess::new(player(1), WORLD_SEED as u64))
     );
 
-    // Play frames convert and submit in order with consecutive arrival indexes.
     for (index, sequence) in [5u64, 6, 7].iter().enumerate() {
         expect_advanced(
             link.send(id, frame(&play_packet(*sequence)), &mut endpoint, &clock),
@@ -379,7 +355,6 @@ fn login_play_close_round_trip() {
         );
     }
 
-    // The session outbox drains through the adapter without world access.
     endpoint
         .publish(TickPublication {
             tick: 0,
@@ -394,7 +369,6 @@ fn login_play_close_round_trip() {
     let drained = MemoryTransport::drain_session(&mut endpoint, session, 8, 1 << 20).unwrap();
     assert_eq!(drained.len(), 1);
 
-    // Close retires the session; later frames replay the close with no effect.
     link.close(id, CloseReason::PeerGone, &mut endpoint);
     assert_eq!(endpoint.closes, vec![session]);
     assert_eq!(
@@ -418,7 +392,6 @@ fn outbox_pressure_512_513() {
     let (slow_id, slow, _) = drive_to_play(&mut link, &mut endpoint, &clock, 1, "Ada");
     let (peer_id, peer, _) = drive_to_play(&mut link, &mut endpoint, &clock, 2, "Bea");
 
-    // Fill the slow receiver with exactly 512 ordered frames in one publish.
     let mut expected = Vec::new();
     let mut replies = Vec::new();
     for seed in 0..512u64 {
@@ -438,9 +411,6 @@ fn outbox_pressure_512_513() {
         })
         .unwrap();
 
-    // The 513th frame retires only the slow receiver: the outbox still holds
-    // the 512 undrained frames, so the next append overflows, drops the frame,
-    // and retires the receiver without appending a Disconnect.
     endpoint
         .publish(TickPublication {
             tick: 1,
@@ -457,8 +427,6 @@ fn outbox_pressure_512_513() {
         SessionPhase::Retired
     );
 
-    // Successive drains keep publication order across polls, and a retired
-    // receiver still yields the frames it already held: exactly the 512.
     let mut drained = Vec::new();
     for _ in 0..2 {
         drained.extend(MemoryTransport::drain_session(&mut endpoint, slow, 200, 1 << 20).unwrap());
@@ -466,7 +434,6 @@ fn outbox_pressure_512_513() {
     drained.extend(MemoryTransport::drain_session(&mut endpoint, slow, 200, 1 << 20).unwrap());
     assert_eq!(drained, expected);
 
-    // The peer is unaffected: still active, still receives, still submits.
     assert_eq!(
         endpoint.authority.session(peer).unwrap().phase,
         SessionPhase::Active
@@ -514,12 +481,10 @@ fn stale_session_refused() {
         SessionPhase::Retired
     );
 
-    // Frames on the retired connection replay the close and submit nothing.
     let (reason, _) = expect_closed(link.send(id, frame(&play_packet(2)), &mut endpoint, &clock));
     assert_eq!(reason, CloseReason::PeerGone);
     assert_eq!(endpoint.submits.len(), 1);
 
-    // A direct submit against the retired session is refused with no effect.
     let refused = endpoint.authority.submit(
         session,
         PlayIntent::try_from(ClientPacket::CloseContainer(CloseContainer::new(3))).unwrap(),
@@ -539,7 +504,6 @@ fn local_direct_mutation_impossible() {
     let tick_before = endpoint.authority.next_tick();
     let facts_before = endpoint.authority.session(session).unwrap();
 
-    // Every non-frame adapter path leaves authority state untouched.
     assert_eq!(
         link.poll(id, &mut endpoint, &clock),
         ConnectionProgress::AwaitMore
@@ -559,7 +523,6 @@ fn local_direct_mutation_impossible() {
     assert_eq!(endpoint.authority.session(session).unwrap(), facts_before);
     assert_eq!(endpoint.authority.next_tick(), tick_before);
 
-    // The frame path is the only mutation: one frame advances arrival by one.
     expect_advanced(
         link.send(id, frame(&play_packet(4)), &mut endpoint, &clock),
         1,

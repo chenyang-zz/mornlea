@@ -327,7 +327,6 @@ fn serve_cross_peer_remote_player_despawn() {
         "the saved passive never reached the TCP player"
     );
 
-    // Drop the leaver socket: serve pump_in EOF retires the session.
     drop(leaver);
 
     let mut saw_despawn = false;

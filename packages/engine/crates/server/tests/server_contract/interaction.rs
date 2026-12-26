@@ -1,4 +1,3 @@
-//! Source target predicates stay independent of collision and output rules.
 use domain::{BlockPos, ChunkPos, Dimension};
 use server::{
     contracts::*,
@@ -104,7 +103,6 @@ fn unready_missing_or_nonlower_support_keeps_upper_targetable() {
 #[test]
 fn source_look_components_match_go_float_bits() {
     use server::core::interaction::look_direction;
-    // Literals come from Go math.Float32bits after the source operation order.
     for (yaw, pitch, bits) in [
         (0.0, 0.0, [0x80000000, 0, 0xbf800000]),
         (0.1, 0.2, [0xbdc8621f, 0x3e4b6ff9, 0xbf79a4c4]),

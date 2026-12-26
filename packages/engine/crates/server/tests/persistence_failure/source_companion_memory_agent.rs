@@ -1,4 +1,3 @@
-//! Real disk ownership is exercised with an explicitly scripted remote Agent provider.
 use super::actual_disk::{
     RealClock, Root, autosave, deadline, failing_disk, reopen, scheduler, setup,
 };
@@ -12,7 +11,6 @@ use std::{
     time::Instant,
 };
 
-/// Immediate memory replies are a test double; filesystem writes below use the actual backend.
 #[derive(Default)]
 struct EchoAgent {
     responses: BTreeMap<AgentRequestId, AgentResponse>,

@@ -1,5 +1,3 @@
-//! Authority replay for farming tools and buckets.
-
 use domain::{
     BlockPos, ChunkPos, Command, CommandEnvelope, CommandEnvelopeParts, Dimension, Event,
     EventRecipient, FiniteVec3, HotbarSlot, LookAngles, MotionState, MotionStateParts,
@@ -588,14 +586,10 @@ fn foreign_actor_call_refuses_without_effect() {
     assert!(!context.mining_suppressed(player));
 }
 
-/// Tool rays share the interaction classifier: hoe and bone meal pass water
-/// and open doors to the soil or crop behind, collection reaches a source
-/// behind an open door, and a closed door blocks the hoe with everything
-/// untouched.
 #[test]
 fn tool_rays_pass_transparent_cells_and_stop_at_closed_doors() {
-    const DOOR_LOWER_SOUTH_OPEN: u16 = 63; // `core.DoorLowerSouthOpen`
-    const DOOR_LOWER_SOUTH_CLOSED: u16 = 62; // `core.DoorLowerSouthClosed`
+    const DOOR_LOWER_SOUTH_OPEN: u16 = 63;
+    const DOOR_LOWER_SOUTH_CLOSED: u16 = 62;
     let target = BlockPos::new(0, 65, 2);
     let adjacent = BlockPos::new(0, 65, 1);
     let above = BlockPos::new(0, 66, 2);

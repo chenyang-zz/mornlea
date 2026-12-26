@@ -1,12 +1,3 @@
-//! Loopback Agent HTTP v1 wire: schema goldens, echo binding, and byte limits.
-//!
-//! The expected values come from the frozen contract sources: the HTTP v1
-//! schema and goldens under `packages/contracts/companion-agent/http-v1/`,
-//! `packages/shared/companion/agent_client.go`, and
-//! `packages/server/server/companion_agent.go`. Every byte ceiling is
-//! inclusive at the limit and refused one byte past it, and every published
-//! response echoes the exact request identity.
-
 use std::collections::VecDeque;
 use std::io::{Read, Write};
 use std::net::TcpListener;
@@ -27,7 +18,6 @@ use server::contracts::{
     ServerError, SnapshotId,
 };
 
-/// Real monotonic clock for socket deadlines.
 struct WallClock;
 
 impl Clock for WallClock {
@@ -52,8 +42,6 @@ fn uuid(tag: u8) -> [u8; 16] {
     bytes
 }
 
-/// A plan request whose MCP endpoint field is the given URL; construction is
-/// typed-level only, so the wire's pre-send MCP rules are what refuse or pass.
 fn plan_request_with_endpoint(endpoint: &str) -> PlanRequest {
     PlanRequest::try_new(
         LeasedIdentity {
@@ -97,7 +85,6 @@ fn acquire_request() -> AgentRequest {
     AgentRequest::Acquire(base_identity(1))
 }
 
-/// One observed request on the loopback wire.
 #[derive(Clone)]
 struct Observed {
     path: String,
@@ -105,9 +92,6 @@ struct Observed {
     body: Vec<u8>,
 }
 
-/// Minimal raw HTTP/1.1 server: one scripted response per accepted
-/// connection, plus connection counting so the test can prove that a refused
-/// redirect is never followed.
 struct TestServer {
     endpoint: String,
     observed: Arc<Mutex<Vec<Observed>>>,
@@ -253,7 +237,6 @@ fn header_value<'a>(observed: &'a Observed, name: &str) -> Option<&'a str> {
         .map(|(_, value)| value.as_str())
 }
 
-/// Raw HTTP response bytes with the exact headers the test pins.
 fn raw_response(status_line: &str, headers: &[(&str, String)], body: &[u8]) -> Vec<u8> {
     let mut bytes = Vec::new();
     bytes.extend_from_slice(status_line.as_bytes());
@@ -308,8 +291,6 @@ fn golden_cases(document: &Json) -> Vec<(String, String, Json)> {
 
 #[test]
 fn goldens_and_echo_rejection() {
-    // Every schema-identical golden value decodes, and the canonical
-    // re-encode of the decoded value equals the golden value exactly.
     for (name, schema, value) in golden_cases(&load_golden("valid.json")) {
         let canonical = schema_decode(&schema, &value)
             .unwrap_or_else(|error| panic!("golden {name} rejected: {error:?}"));
@@ -323,7 +304,6 @@ fn goldens_and_echo_rejection() {
             "golden {name} write drift"
         );
     }
-    // Every golden invalid value is rejected before publication.
     for (name, schema, value) in golden_cases(&load_golden("invalid.json")) {
         assert!(
             schema_decode(&schema, &value).is_err(),
@@ -331,8 +311,6 @@ fn goldens_and_echo_rejection() {
         );
     }
 
-    // Response echo binding: a well-formed response whose identity does not
-    // match the request is refused before publication.
     let request = acquire_request();
     let AgentRequest::Acquire(base) = &request else {
         panic!("acquire fixture");
@@ -359,14 +337,9 @@ fn goldens_and_echo_rejection() {
             "acquire response with mismatched {field} published"
         );
     }
-    // The expiry constant is part of the closed schema: any other value is
-    // refused.
     let mutated = body.set("lease_expires_in_ms", Json::U64(15_001));
     assert!(decode_success(&request, &mutated.write()).is_err());
 
-    // Lease responses bind the exact leased identity: a heartbeat echoing a
-    // different lease is refused before publication, while the exact echo
-    // publishes.
     let leased = LeasedIdentity {
         base: BaseIdentity {
             request_id: AgentRequestId::try_from_bytes(uuid(9)).unwrap(),
@@ -403,8 +376,6 @@ fn goldens_and_echo_rejection() {
     );
     assert!(decode_success(&heartbeat, &wrong_lease.write()).is_err());
 
-    // Error envelopes: only the exact route/status/code pair publishes a
-    // typed Agent error; anything else is AgentUnavailable.
     let route = "/v1/namespaces/acquire";
     let envelope =
         br#"{"contract_version":"v1","request_id":null,"error":{"code":"namespace_conflict"}}"#;
@@ -416,7 +387,6 @@ fn goldens_and_echo_rejection() {
             status: 409,
         }
     );
-    // Wrong status for the code, and a code the route never allows.
     let mismatched = error_failure(route, 500, &base_identity(1).request_id, envelope);
     assert_eq!(
         mismatched,
@@ -435,8 +405,6 @@ fn goldens_and_echo_rejection() {
         }
     );
 
-    // Exact byte boundaries are inclusive: the limit passes, limit + 1
-    // is refused.
     assert!(request_body_within_limit(&vec![
         0u8;
         MAX_REQUEST_BODY_BYTES
@@ -458,18 +426,12 @@ fn goldens_and_echo_rejection() {
 
 #[test]
 fn limits_and_no_extra_keys() {
-    // No DNS, no proxy, no non-loopback host: the endpoint constructor only
-    // accepts an http loopback IP literal, so the wire can never resolve a
-    // name or leave loopback.
     assert!(AgentHttpWire::try_new("http://localhost:9", "secret", clock()).is_err());
     assert!(AgentHttpWire::try_new("http://192.0.2.1:9", "secret", clock()).is_err());
     assert!(AgentHttpWire::try_new("https://127.0.0.1:9", "secret", clock()).is_err());
     assert!(AgentHttpWire::try_new("http://127.0.0.1:0", "", clock()).is_err());
     assert!(AgentHttpWire::try_new("http://127.0.0.1:9", "secret", clock()).is_ok());
 
-    // The plan request's MCP endpoint field requires the /mcp path and an
-    // explicit nonzero port: a portless loopback endpoint is refused pre-send
-    // with zero connections, while the port-carrying form encodes.
     let portless = plan_request_with_endpoint("http://127.0.0.1/mcp");
     assert!(request_body(&AgentRequest::Plan(portless.clone())).is_err());
     let ported = plan_request_with_endpoint("http://127.0.0.1:45831/mcp");
@@ -490,7 +452,6 @@ fn limits_and_no_extra_keys() {
     );
     drop(no_port_server);
 
-    // A valid acquire round-trips with the frozen headers and no retry.
     let request = acquire_request();
     let AgentRequest::Acquire(base) = &request else {
         panic!("acquire fixture");
@@ -545,7 +506,6 @@ fn limits_and_no_extra_keys() {
     );
     drop(server);
 
-    // Unknown keys are refused before publication, end to end.
     let extra_key = br#"{"contract_version":"v1","request_id":"11111111-1111-4111-8111-111111111111","client_instance_id":"22222222-2222-4222-8222-222222222222","namespace_id":"33333333-3333-4333-8333-333333333333","lease_id":"44444444-4444-4444-8444-444444444444","lease_expires_in_ms":15000,"attempt":1}"#;
     let server = TestServer::serve(vec![raw_response(
         "HTTP/1.1 200 OK",
@@ -561,7 +521,6 @@ fn limits_and_no_extra_keys() {
     );
     drop(server);
 
-    // No redirects: a 302 is refused and no second connection is made.
     let redirect = raw_response(
         "HTTP/1.1 302 Found",
         &[("Location", "http://127.0.0.1:1/moved".to_owned())],
@@ -577,8 +536,6 @@ fn limits_and_no_extra_keys() {
     );
     drop(server);
 
-    // Response body limit: exactly at the limit passes, one byte over is
-    // refused both when declared and when streamed.
     let padded = padded_success_body(MAX_RESPONSE_BODY_BYTES);
     let at_limit = server_for_body(&padded);
     assert!(at_limit.wire().rpc(acquire_request(), deadline).is_ok());
@@ -597,9 +554,6 @@ fn limits_and_no_extra_keys() {
     );
     drop(streamed_over);
 
-    // Header limit: a response whose header lines sum to exactly the ceiling
-    // passes; one byte more is refused. The body is a valid echoing acquire
-    // response so the at-limit case fails only on the header rule.
     let body = padded_success_body(300);
     for (target, expected_ok) in [(MAX_HEADER_BYTES, true), (MAX_HEADER_BYTES + 1, false)] {
         let response = response_with_header_budget(target, body.len(), &body);
@@ -615,8 +569,6 @@ fn limits_and_no_extra_keys() {
     }
 }
 
-/// Valid acquire response echoing the fixture request identity, padded with
-/// trailing JSON whitespace to the exact byte size.
 fn padded_success_body(total: usize) -> Vec<u8> {
     let base = base_identity(1);
     let mut body = format!(
@@ -643,8 +595,6 @@ fn server_for_body(body: &[u8]) -> TestServer {
     )])
 }
 
-/// Raw success response whose counted header bytes equal `target` exactly
-/// (each line contributes name + value + 4, mirroring the Go client).
 fn response_with_header_budget(target: usize, body_len: usize, body: &[u8]) -> Vec<u8> {
     let content_length = body_len.to_string();
     let counted_without_pad = "Content-Type".len()
@@ -685,8 +635,6 @@ fn accepted_connection_waits_for_request() {
         assert!(Instant::now() < deadline, "server did not accept client");
         std::thread::yield_now();
     }
-    // A server must not answer before this client has sent its request.
-    // This also exercises platforms that inherit the listener's nonblocking mode.
     let mut first = [0u8; 1];
     let early = client.peek(&mut first);
     assert!(
@@ -709,7 +657,6 @@ fn accepted_connection_waits_for_request() {
     assert_eq!(observed[0].body, b"ping");
 }
 
-/// Progress on a socket cannot renew the total RPC deadline.
 #[test]
 fn response_drips_share_one_absolute_deadline() {
     for body_drip in [false, true] {
@@ -757,8 +704,6 @@ fn response_drips_share_one_absolute_deadline() {
     }
 }
 
-/// Closing the owner interrupts an admitted response without waiting for its
-/// much longer business deadline.
 #[test]
 fn close_interrupts_blocked_response() {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();

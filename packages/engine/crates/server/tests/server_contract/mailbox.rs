@@ -1,14 +1,3 @@
-//! Bounded tick mailbox, chunk-result admission, and cancellation behavior.
-//!
-//! These cases drive the mailbox provider through the frozen state ports:
-//! a zero command budget executes nothing and carries the whole batch,
-//! small budgets apply the sorted prefix while carried envelopes keep their
-//! original intake identity, the tick budget ceiling accepts the cap and
-//! refuses one above it, a cancellation tombstone rejects exactly one late
-//! chunk completion before repeats count as duplicates, and global command
-//! saturation refuses either session's new submission without consuming any
-//! accepted record.
-
 use domain::{ChunkPos, Command, Dimension, PlayerId};
 use protocol::{LoginStart, PlayIntent, admit_login};
 use server::contracts::{
@@ -44,8 +33,6 @@ fn sequenced(sequence: u64) -> PlayIntent {
     }
 }
 
-/// The smallest legal completion record: the error arm keeps the payload
-/// small while the request identity and generation stay observable.
 fn chunk_result(request: u64, generation: u64) -> ChunkResult {
     ChunkResult {
         request: ChunkRequestId::try_new(request).unwrap(),
@@ -84,13 +71,9 @@ fn zero_and_prefix_carry() {
     }
     assert_eq!(receipts, vec![(9, 0), (9, 1), (8, 2)]);
 
-    // Zero budget: nothing executes and the whole batch is carried back.
     let applied = mailbox::budgeted_batch(&mut state, 7, 0).unwrap();
     assert!(applied.is_empty(), "a zero budget applies nothing");
 
-    // Budget one at tick 8: the sorted prefix is sequence 8, and the two
-    // sequence-9 envelopes were carried by the previous pass yet keep the
-    // tick-7 identity their receipts recorded.
     let applied = mailbox::budgeted_batch(&mut state, 8, 1).unwrap();
     assert_eq!(applied.len(), 1);
     assert_eq!(
@@ -103,8 +86,6 @@ fn zero_and_prefix_carry() {
         "sequence 8 applies with its original arrival and tick-7 identity"
     );
 
-    // Budget one at tick 9: the first-arriving 9 applies. It was carried by
-    // the previous pass, so its fields prove the suffix kept its identity.
     let applied = mailbox::budgeted_batch(&mut state, 9, 1).unwrap();
     assert_eq!(applied.len(), 1);
     assert_eq!(
@@ -117,9 +98,6 @@ fn zero_and_prefix_carry() {
         "the first-arriving 9 applies with its original arrival and tick-7 identity"
     );
 
-    // Inspect the carried duplicate directly before it is walked, so the
-    // last envelope's identity triple is observed at full strength rather
-    // than only through its staleness.
     let carried = state.freeze_eligible(u64::MAX);
     assert_eq!(carried.len(), 1, "only the stale duplicate is still queued");
     assert_eq!(
@@ -133,8 +111,6 @@ fn zero_and_prefix_carry() {
     );
     MailboxPort::carry(&mut state, carried).unwrap();
 
-    // One more pass: the second 9 is walked, found at or below the
-    // watermark, and stale-discarded rather than carried or returned.
     let applied = mailbox::budgeted_batch(&mut state, 10, 1).unwrap();
     assert!(applied.is_empty(), "the stale duplicate applies nothing");
 

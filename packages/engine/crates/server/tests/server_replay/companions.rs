@@ -1,34 +1,3 @@
-//! Companion action execution replay.
-//!
-//! Every scene below mirrors a frozen Go oracle row, cited at each case:
-//!
-//! - Intent validation from `packages/server/sim/entity/companion_action.go`
-//!   (`validCompanionAction`, `applyCompanionActions`): move components in
-//!   [-1, 1] with finite yaw, mine/place target Y in `[-64, 320)`, place block
-//!   non-air and registered; first valid action per companion ID wins in
-//!   arrival order; invalid, unknown-ID, inactive and same-ID later envelopes
-//!   are ignored with no effects. Unknown IDs and inactive companions never
-//!   select, matching the deterministic-discard rows in
-//!   `companion_action_test.go` (`TestCompanionActionInboxBoundedAndSessionless`).
-//! - Motion from the same file (`advanceActiveCompanions`) through the shared
-//!   player physics exit (`TestCompanionActionSharesPlayerPhysicsExit`):
-//!   every active companion steps once per call, a selected `Move` steers with
-//!   its components and jump plus the normalized action yaw, and any other
-//!   selection or no selection steps neutral input retaining the current yaw.
-//! - Placement from `packages/server/sim/entity/companion_placement.go`
-//!   (`settleCompanionPlacements`, `completeCompanionPlacement`): ID byte-order
-//!   settle through the shared transaction, first-commit-wins on competing
-//!   claims, and silent refusal (never a staged failure entry) on stale,
-//!   unobserved, consumed, missing-item or competing writes.
-//! - Mining intents stay with the accepted mining consumer (`mining.rs`
-//!   `run_companion`): hold persists until release, saturation is retained on
-//!   a full inventory, and the container batch commits all-or-none. This
-//!   provider stages nothing for mining.
-//!
-//! No case chooses a value the oracle does not pin. Refusals compare a
-//! before/after probe of actors, cells, inventories, progress and events,
-//! not a bare `is_err`.
-
 use domain::{
     BlockPos, ChunkPos, Command, CommandEnvelope, CommandEnvelopeParts, CompanionId, ContainerKind,
     ContainerRef, Dimension, FiniteVec3, HeldActions, LookAngles, MotionState, MotionStateParts,
@@ -41,24 +10,18 @@ use server::rules::mining as mine_provider;
 use server::state::{AuthorityState, TickContext};
 use storage::{CompanionBody, ItemStack};
 
-// Stable block numbers, mirrored from the frozen const block in
-// `packages/shared/core/block.go`.
-const AIR: u16 = 0; // `core.AirID`
-const STONE: u16 = 2; // `core.StoneID`
-const DIRT: u16 = 3; // `core.DirtID`
-const GRASS: u16 = 4; // `core.GrassID`
-// Deep native snow rows: the frozen oracle copies the walk at 4.3 * 0.7
-// for both blocks while the thin snow ids 85/86 stay zero-collision.
+const AIR: u16 = 0;
+const STONE: u16 = 2;
+const DIRT: u16 = 3;
+const GRASS: u16 = 4;
 const DEEP_SNOW_87: u16 = 87;
 const DEEP_SNOW_88: u16 = 88;
 const THIN_SNOW_85: u16 = 85;
 const THIN_SNOW_86: u16 = 86;
-const CHEST: u16 = 11; // `core.ChestID`
-// Stable item numbers, mirrored from the frozen const block in
-// `packages/shared/core/item.go`.
-const ITEM_STONE_PICKAXE: u16 = 10; // `core.ItemStonePickaxe`
-const ITEM_DIRT: u16 = 2; // `core.ItemDirt`
-const ITEM_STONE: u16 = 1; // `core.ItemStone`
+const CHEST: u16 = 11;
+const ITEM_STONE_PICKAXE: u16 = 10;
+const ITEM_DIRT: u16 = 2;
+const ITEM_STONE: u16 = 1;
 
 fn authority() -> AuthorityState {
     AuthorityState::try_new(
@@ -164,8 +127,6 @@ fn envelope(id: CompanionId, tag: u8, action: CompanionAction) -> CompanionActio
     .expect("companion envelope")
 }
 
-/// A raw envelope literal bypassing the constructor, the path a malformed
-/// payload takes when it reaches the provider view without ingress cover.
 fn raw_envelope(id: CompanionId, tag: u8, action: CompanionAction) -> CompanionActionEnvelope {
     CompanionActionEnvelope {
         companion_id: id,
@@ -201,8 +162,6 @@ fn admitted(tag: u8, name: &str) -> protocol::AdmittedLogin {
     protocol::admit_login(inbound).expect("admitted login")
 }
 
-/// A human command envelope proving the command lane is a distinct shape:
-/// the companion batch phases never accept one.
 fn human_envelope(session: SessionKey) -> CommandEnvelope {
     let control = PlayerControl::new(PlayerControlParts {
         movement: Movement {
@@ -255,11 +214,6 @@ fn placement_call() -> RuleCall<'static> {
     }
 }
 
-/// One open room of staged air plus a grass floor at y 0, the
-/// movement-flat-world shape from `movementFlatChunk` in
-/// `packages/server/sim/entity/movement_test.go`. Two active companions
-/// stand at y 1: `mover` under test input and `idler` with a nonzero yaw
-/// that neutral input must retain.
 fn motion_scene(
     context: &mut TickContext<'_>,
     mover: CompanionId,
@@ -325,9 +279,6 @@ fn tool(item: u16, durability: u16) -> ItemStack {
     }
 }
 
-/// Observable authority state an ignored intent must leave untouched: actor
-/// records, probed cells with full observations, inventories, mining
-/// progress and events.
 #[derive(Clone, Debug, PartialEq)]
 struct Probe {
     actors: Vec<(ActorKey, Option<ActorRecord>)>,
@@ -360,10 +311,6 @@ fn probe(context: &TickContext<'_>, actors: &[ActorKey], cells: &[BlockPos]) -> 
     }
 }
 
-/// Intent validation (`validCompanionAction` plus the active-ID loop in
-/// `applyCompanionActions`): the first valid envelope per companion wins in
-/// arrival order, and every ignored envelope counts rejected with zero
-/// staged state.
 #[test]
 fn intent_first_valid_wins_with_counts_and_no_effects() {
     let mut state = authority();
@@ -405,9 +352,6 @@ fn intent_first_valid_wins_with_counts_and_no_effects() {
         )))
         .expect("pending actor");
     let target = BlockPos::new(2, 1, 2);
-    // Arrival order: an invalid envelope never blocks the later valid one
-    // for the same ID, while anything after the first valid selection is a
-    // duplicate even when itself invalid.
     for action in [
         raw_envelope(active_a, 10, move_action(5, 0, false, 0.0)),
         envelope(active_a, 13, move_action(1, 0, false, 0.0)),
@@ -466,8 +410,6 @@ fn intent_first_valid_wins_with_counts_and_no_effects() {
     assert_eq!(probe(&context, &keys, &[target]), before);
 }
 
-/// Any call shape outside the three batch phases refuses with the frozen
-/// field before staging anything.
 #[test]
 fn wrong_shapes_refuse_before_effects() {
     let mut state = authority();
@@ -554,10 +496,6 @@ fn wrong_shapes_refuse_before_effects() {
     assert_eq!(probe(&context, &[key], &[BlockPos::new(2, 1, 2)]), before);
 }
 
-/// Motion (`advanceActiveCompanions` through the shared player exit): a
-/// selected `Move` steers through the kernel while a companion without a
-/// `Move` steps neutral input retaining yaw. Only actor records are staged:
-/// no input lane persists across ticks.
 #[test]
 fn motion_steps_move_and_retains_yaw_neutral() {
     let mut state = authority();
@@ -588,8 +526,6 @@ fn motion_steps_move_and_retains_yaw_neutral() {
     let idle = context.read().actor(idler_key).expect("idler").clone();
     assert_eq!(idle.look.yaw(), 0.7, "neutral input retains yaw");
     assert!(idle.motion.on_ground());
-    // The provider owns no input lane: nothing but the stepped actor
-    // records exists after the call.
     assert_eq!(context.read().runtime(mover_key), None);
     assert_eq!(context.read().runtime(idler_key), None);
     assert_eq!(context.read().mining(mover_key), None);
@@ -609,16 +545,6 @@ const SNOW_VX_BITS: u32 = ((((0.98_f32 as f64) * SNOW_GROUND_SPEED as f64)
     * HORIZON_GROUND_DRAG as f64) as f32)
     .to_bits();
 
-/// Fixture for one native snow motion tick: the shared motion scene with
-/// the mover re-staged at [2.5, 1.0, 0.5] yaw 0 walking +X at vx 4.3
-/// (`mover_on_ground` per row) under `mover_action`, and the idler
-/// re-staged at [4.5, 1.0, 2.5] yaw 0 walking +X at vx 4.3 on its own air
-/// foot cell. `foot` is `(base, optional_write)`: the base block is
-/// preloaded at the mover's foot cell (2, 1, 0), and `Some(new)` swaps
-/// that cell through the public support transaction before the step so
-/// motion reads the current block. `support` is preloaded at the floor
-/// cell (2, 0, 0). Returns the staged mover baseline plus both post-tick
-/// records; the caller pins the bits.
 fn snow_walk_tick(
     context: &mut TickContext<'_>,
     mover: CompanionId,
@@ -651,9 +577,6 @@ fn snow_walk_tick(
     let foot_pos = BlockPos::new(2, 1, 0);
     context.preload_block(observation(foot_pos, foot.0));
     context.preload_block(observation(BlockPos::new(2, 0, 0), support));
-    // An optional current write swaps the foot cell through the public
-    // support transaction before motion, so the step reads the new block
-    // and exactly that cell lands in the changed-block set.
     if let Some(new) = foot.1 {
         let before = context
             .read()
@@ -677,16 +600,11 @@ fn snow_walk_tick(
             rejected: 0,
         }
     );
-    // Terrain is read-only here and the provider owns no lanes: no
-    // runtime, mining, or events survive the tick.
     assert_eq!(context.read().runtime(mover_key), None);
     assert_eq!(context.read().runtime(idler_key), None);
     assert_eq!(context.read().mining(mover_key), None);
     assert_eq!(context.read().mining(idler_key), None);
     assert_eq!(context.events().len(), 0);
-    // Motion reads terrain without rewriting it: the foot cell keeps the
-    // staged or written block, the floor keeps its support, and the
-    // environment tunables stay at the source defaults.
     assert_eq!(
         context
             .read()
@@ -714,23 +632,12 @@ fn snow_walk_tick(
     )
 }
 
-/// The staged record with only motion swapped back in must equal the
-/// post-tick actor: body mirror, survival, lifecycle, and look carry over
-/// untouched by the snow step.
 fn assert_only_motion_changed(baseline: &ActorRecord, moved: &ActorRecord) {
     let mut expected = baseline.clone();
     expected.motion = moved.motion;
     assert_eq!(&expected, moved, "snow step changes motion only");
 }
 
-/// Grounded Move[1,0] over deep native snow retunes the shared companion
-/// motion exit toward the copied snow walk while every other part of the
-/// record carries over untouched. Expected bits come from the accepted
-/// calibration, not the Snow helper: dt 0.05, walk 4.3, ground accel 40,
-/// deep snow scale copied-walk * 0.7, so blocks 87 and 88 both snap
-/// velocity to 3.01 and advance x to 2.6505 while plain air holds 4.3 and
-/// advances x to 2.715. The idler walks its own air foot cell in every
-/// scene, so per-actor tuning stays independent inside one shared call.
 #[test]
 fn motion_snow_thick_native_displacement() {
     for (foot, x_bits, vx_bits) in [
@@ -779,15 +686,8 @@ fn motion_snow_thick_native_displacement() {
     }
 }
 
-/// Guard rows keep the source native controls around the snow step:
-/// thin snow and plain air share the source grounded walk, airborne
-/// movers and neutral input match the air control exit over deep snow
-/// for the whole motion state, and jumping over deep snow still pays
-/// the copied snow scale on the way up.
 #[test]
 fn motion_snow_guards_preserve_native_controls() {
-    // Thin snow 85/86 is zero-collision: the grounded walk keeps the
-    // source tune just like plain air.
     for base in [AIR, THIN_SNOW_85, THIN_SNOW_86] {
         let mut state = authority();
         let mut context = harness_context(&mut state);
@@ -816,9 +716,6 @@ fn motion_snow_guards_preserve_native_controls() {
         assert!(idle.motion.on_ground());
     }
 
-    // Airborne: deep snow rows reproduce the air control motion state in
-    // full, not just the horizontal bits; the kernel owns the vertical
-    // result, so only y never rising is pinned separately.
     let mut state = authority();
     let mut context = harness_context(&mut state);
     let (_, air_airborne, _) = snow_walk_tick(
@@ -852,8 +749,6 @@ fn motion_snow_guards_preserve_native_controls() {
         assert!(idle.motion.on_ground());
     }
 
-    // Neutral grounded: deep snow rows match the air neutral exit (vx 1.8
-    // drifting to x 2.59 at ground decel 50) and keep look yaw.
     let mut state = authority();
     let mut context = harness_context(&mut state);
     let (_, air_neutral, _) = snow_walk_tick(
@@ -898,8 +793,6 @@ fn motion_snow_guards_preserve_native_controls() {
         assert!(idle.motion.on_ground());
     }
 
-    // Jump + Move[1,0]: leaving the ground does not bypass the deep snow
-    // walk scale — the horizontal exit is the snow bits while y rises.
     for foot in [DEEP_SNOW_87, DEEP_SNOW_88] {
         let mut state = authority();
         let mut context = harness_context(&mut state);
@@ -930,14 +823,8 @@ fn motion_snow_guards_preserve_native_controls() {
     }
 }
 
-/// The snow read is the foot cell, not the support cell: deep snow placed
-/// in the floor under an air foot cell never slows the walk, while the
-/// same snow in the foot cell on a grass floor does.
 #[test]
 fn motion_snow_reads_foot_not_support() {
-    // Deep snow swapped into the support cell (2, 0, 0) under an air foot
-    // cell: the walk keeps the source tune. The support swap may drop the
-    // mover, so only the horizontal exit is pinned.
     let mut state = authority();
     let mut context = harness_context(&mut state);
     let (baseline, moved, _idle) = snow_walk_tick(
@@ -962,8 +849,6 @@ fn motion_snow_reads_foot_not_support() {
     assert!(moved.motion.position().get()[1] <= 1.0);
     assert_only_motion_changed(&baseline, &moved);
 
-    // The same snow one cell up, in the foot cell on a grass floor, pays
-    // the copied snow scale.
     let mut state = authority();
     let mut context = harness_context(&mut state);
     let (baseline, moved, _idle) = snow_walk_tick(
@@ -989,11 +874,6 @@ fn motion_snow_reads_foot_not_support() {
     assert_only_motion_changed(&baseline, &moved);
 }
 
-/// Current block writes steer the very next step: a support-system swap
-/// of the foot cell from air to deep snow slows the same tick, and the
-/// reverse swap restores the source walk. The write lands in the changed
-/// block set with exactly the foot cell changed (asserted in the
-/// fixture), and nothing else in the terrain moves.
 #[test]
 fn motion_snow_current_write_controls_native_step() {
     for (base, new, x_bits, vx_bits) in [
@@ -1026,9 +906,6 @@ fn motion_snow_current_write_controls_native_step() {
     }
 }
 
-/// Mining selections never stage through this provider: a `MineHold`
-/// selects at intent, steps neutrally at motion, settles nothing at
-/// placement, and leaves mining progress to the accepted consumer.
 #[test]
 fn mining_intents_stage_nothing_here() {
     let mut state = authority();
@@ -1061,10 +938,6 @@ fn mining_intents_stage_nothing_here() {
     assert_eq!(context.events().len(), 0);
 }
 
-/// Placement (`settleCompanionPlacements`): selected intents settle in
-/// companion-ID byte order through the shared transaction. The second claim
-/// on the same cell, the stale target, and the missing item refuse with
-/// inventory and world unchanged and no failure entry staged.
 #[test]
 fn placement_settles_in_id_order_with_atomic_refusals() {
     let mut state = authority();
@@ -1112,8 +985,6 @@ fn placement_settles_in_id_order_with_atomic_refusals() {
     };
     context.preload_inventory(ActorKey::Companion(stale), stale_inventory);
     context.preload_inventory(ActorKey::Companion(empty_handed), InventoryRecord::empty());
-    // Reverse arrival order proves the settle order comes from the ID bytes,
-    // not the queue order.
     for (id, tag, target) in [
         (empty_handed, 10u8, shared),
         (stale, 13u8, taken),
@@ -1188,15 +1059,8 @@ fn placement_settles_in_id_order_with_atomic_refusals() {
     assert_eq!(context.events().len(), 0);
 }
 
-/// The combined boundary regression: a wrong-digest late candidate is
-/// refused at ingress and never reaches the view, so the provider run is a
-/// no-op; a held mine target keeps neutral motion with saturated progress
-/// retained through the view until release; and a full container target
-/// keeps its block with saturated progress instead of a partial credit.
 #[test]
 fn neutral_hold_release_and_container_atomic() {
-    // Provenance stays ingress-owned: the wrong digest refuses before any
-    // reservation, so the view never carries the candidate.
     let id = companion_id(1);
     let gate = CompanionTaskGate::try_new(
         id,
@@ -1243,8 +1107,6 @@ fn neutral_hold_release_and_container_atomic() {
         "refused candidates never reach the view"
     );
 
-    // Hold persists until release: progress accumulates across provider
-    // phases that stage nothing for mining, and release clears.
     let mut state = authority();
     let mut context = harness_context(&mut state);
     let miner = companion_id(2);
@@ -1278,8 +1140,6 @@ fn neutral_hold_release_and_container_atomic() {
         context.read().mining(miner_key).expect("progress").state,
         server::contracts::MiningEntry::Active { ticks: 2, .. }
     ));
-    // Release is the first action of a new tick, rather than a duplicate of
-    // the earlier hold in the same frozen action batch.
     let carried = context.resident_snapshot();
     drop(context);
     let mut context = harness_context(&mut state);
@@ -1310,9 +1170,6 @@ fn neutral_hold_release_and_container_atomic() {
     mine_provider::run(&mut context, mine_call).expect("release tick");
     assert_eq!(context.read().mining(miner_key), None);
 
-    // Full-container preservation: a chest whose body plus contents cannot
-    // credit keeps its block, its contents, the tool wear and the saturated
-    // progress instead of settling partially.
     let mut state = authority();
     let mut context = harness_context(&mut state);
     let hauler = companion_id(4);

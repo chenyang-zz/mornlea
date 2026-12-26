@@ -1,8 +1,3 @@
-//! Replay helpers for isolated phase providers.
-//!
-//! The canonical hash writes explicit logical fields. It does not mint the
-//! expected hashes a provider must match; those stay with the source fixture.
-
 #[path = "server_replay/companions.rs"]
 mod companions;
 #[path = "server_replay/containers.rs"]
@@ -66,18 +61,14 @@ mod world_acquisition;
 #[path = "server_replay/world_mutation.rs"]
 mod world_mutation;
 
-use std::time::Instant;
-
 use domain::WorldState;
 use server::contracts::{
-    ActorKey, CompanionActionEnvelope, Expected, Fixture, FixtureInput, Observed, PhaseReport,
-    RuleCall, RuleReject, ScheduledInput, ServerEndpoint, ServerError, ServerLimits, TickBudget,
-    TickCounters,
+    ActorKey, Expected, Fixture, Observed, PhaseReport, RuleCall, RuleReject, ServerError,
+    ServerLimits, TickBudget, TickCounters,
 };
 use server::state::{AuthorityState, TickContext};
 use sha2::{Digest, Sha256};
 
-#[allow(dead_code)]
 fn run_phase(
     fixture: &Fixture,
     provider: fn(&mut TickContext<'_>, RuleCall<'_>) -> Result<PhaseReport, ServerError>,
@@ -103,39 +94,6 @@ fn run_phase(
     }
 }
 
-#[allow(dead_code)]
-fn replay(endpoint: &mut dyn ServerEndpoint, fixture: &Fixture) -> Observed {
-    for input in &fixture.schedule {
-        match input {
-            FixtureInput::Human(ScheduledInput {
-                earliest_tick,
-                session,
-                intent,
-            }) => {
-                let _ = earliest_tick;
-                let _ = endpoint.submit(*session, intent.clone());
-            }
-            FixtureInput::Companion { value, .. } => {
-                let _ = endpoint.submit_companion(value.clone());
-            }
-            FixtureInput::Internal { .. } => {}
-        }
-    }
-    let budget = fixture
-        .budgets
-        .first()
-        .map(|(_, budget)| *budget)
-        .unwrap_or_else(TickBudget::full);
-    let _ = endpoint.advance_tick(budget);
-    Observed {
-        events: Vec::new(),
-        counters: TickCounters::default(),
-        state_sha256: canonical_state_sha256_world(fixture.initial.world),
-        class: None,
-    }
-}
-
-#[allow(dead_code)]
 fn assert_expected(actual: &Observed, expected: &Expected) {
     assert_eq!(actual.events, expected.events);
     assert_eq!(actual.state_sha256, expected.state_sha256);
@@ -143,7 +101,6 @@ fn assert_expected(actual: &Observed, expected: &Expected) {
     assert_eq!(actual.counters, expected.counters);
 }
 
-#[allow(dead_code)]
 fn assert_no_effect(before: &Observed, after: &Observed, class: RuleReject) {
     assert_eq!(before.state_sha256, after.state_sha256);
     assert!(after.events.is_empty());
@@ -160,12 +117,6 @@ fn canonical_state_sha256(state: &server::contracts::FixtureState) -> [u8; 32] {
         hasher.update(actor_tag(key));
         hasher.update([inventory.selected.get()]);
     }
-    hasher.finalize().into()
-}
-
-fn canonical_state_sha256_world(world: WorldState) -> [u8; 32] {
-    let mut hasher = Sha256::new();
-    write_world(&mut hasher, world);
     hasher.finalize().into()
 }
 
@@ -200,14 +151,4 @@ fn actor_tag(key: ActorKey) -> [u8; 17] {
 
 fn limits() -> ServerLimits {
     ServerLimits::try_new(1, 1, 1, 1, 1, 1).expect("limits")
-}
-
-#[allow(dead_code)]
-fn clock_anchor() -> Instant {
-    Instant::now()
-}
-
-#[allow(dead_code)]
-fn companion_value_is_send(value: CompanionActionEnvelope) -> CompanionActionEnvelope {
-    value
 }

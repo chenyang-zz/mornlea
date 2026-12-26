@@ -1,5 +1,3 @@
-//! Support sweep replay against the ordered Go support invalidators.
-
 use domain::{BlockPos, ChunkPos, Dimension, Weather};
 use server::contracts::{
     BlockObservation, BlockWrite, ChunkKey, EnvironmentState, RuleCall, RuleEffect, RulePhase,

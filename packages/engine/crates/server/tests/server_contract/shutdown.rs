@@ -1,16 +1,3 @@
-//! Retryable shutdown: one final unpublished tick and ordered closure.
-//!
-//! These cases drive the shutdown provider's resumable phase machine with
-//! scriptable port doubles. The pins are the phase-boundary ownership rules:
-//! the final tick consumes accepted work exactly once and publishes nothing,
-//! a timed-out attempt resumes at the failed phase without a second final
-//! tick, a failed store sync keeps the frozen lease with the Agent and MCP
-//! services open, release and close retries never repeat a succeeded step,
-//! an expired frozen lease skips the release instead of inventing a receipt,
-//! and a completed shutdown is idempotent with zero further port calls. No
-//! double here is production behavior; the real reducer and store join this
-//! machine only at integration time.
-
 use std::cell::Cell;
 use std::time::{Duration, Instant};
 
@@ -58,17 +45,12 @@ fn sequenced(sequence: u64) -> PlayIntent {
     }
 }
 
-/// Doubles answer ports the shutdown path never exercises with a typed
-/// internal error rather than a silent default.
 fn unused() -> ServerError {
     ServerError::Internal {
         invariant: "shutdown double: unused port",
     }
 }
 
-/// Clock double the harness can advance mid-attempt: lease expiry is a
-/// monotonic boundary, so a test crosses it by stepping time forward without
-/// rebuilding the harness or its doubles.
 struct StepClock {
     now: Cell<Instant>,
 }
@@ -95,8 +77,6 @@ impl Clock for StepClock {
     }
 }
 
-/// Final-tick double: drains every eligible accepted command through the
-/// sequence watermark in one reduction and publishes nothing.
 struct CountingReducer {
     calls: usize,
     session: Option<SessionKey>,
@@ -314,10 +294,6 @@ impl AgentHandle for AgentDouble {
     }
 
     fn freeze(&mut self, clock: &dyn Clock) -> Option<FrozenLease> {
-        // A frozen handle keeps returning the same retained lease until a
-        // successful release retires it or the lease expires, which is what
-        // makes a release retry reuse the lease identity the freeze captured
-        // while an expired lease is never released again.
         self.freeze_calls += 1;
         if clock.monotonic() >= self.lease.expires_at {
             return None;
@@ -328,8 +304,6 @@ impl AgentHandle for AgentDouble {
     fn release(&mut self, lease: &FrozenLease, _deadline: Deadline) -> Result<(), ServerError> {
         self.release_calls += 1;
         self.released.push(lease.clone());
-        // Failures are consumed in order so one harness can script a lost
-        // response followed by a differently-typed retry answer.
         if !self.release_failures.is_empty() {
             return Err(self.release_failures.remove(0));
         }
@@ -361,8 +335,6 @@ impl McpLifecycle for McpDouble {
     }
 }
 
-/// One shutdown harness: the same doubles survive across attempts so call
-/// counters observe retry behavior, and fail-once switches spend themselves.
 struct Harness {
     reducer: CountingReducer,
     workers: WorkerDouble,
@@ -487,7 +459,6 @@ impl Harness {
     }
 }
 
-/// This entry point does not invoke planning snapshots during shutdown.
 struct IdleSnapshots;
 
 #[test]
@@ -899,7 +870,6 @@ fn release_and_close_retry_skip_sync() {
     }];
     let deadline = harness.deadline;
 
-    // First attempt: the store sync succeeds, the lease release fails once.
     let release_failure =
         provider::shutdown(&mut state, &mut harness.ports(), deadline).unwrap_err();
     assert_eq!(release_failure.report.next, ShutdownPhase::ReleaseAgent);
@@ -916,7 +886,6 @@ fn release_and_close_retry_skip_sync() {
     assert_eq!(harness.mcp.close_calls, 0);
     assert_eq!(harness.store.close_calls, 0);
 
-    // Second attempt: the release succeeds, the store close fails once.
     harness.store.fail_close_once = Some(ServerError::Io {
         operation: Operation::Close,
         kind: std::io::ErrorKind::Other,
@@ -944,7 +913,6 @@ fn release_and_close_retry_skip_sync() {
         "every release attempt carries the same frozen lease"
     );
 
-    // Third attempt: the store close succeeds and the server reaches Closed.
     let done = provider::shutdown(&mut state, &mut harness.ports(), deadline).unwrap();
     assert_eq!(done.next, ShutdownPhase::Closed);
     assert_eq!(state.phase(), ServerPhase::Closed);
@@ -1016,8 +984,6 @@ fn release_lost_response_expiry() {
     session::submit(&mut state, key, sequenced(7)).unwrap();
     let mut harness = Harness::new(Instant::now());
     harness.reducer.session = Some(key);
-    // The lease expires well inside the attempt budget, so the expiry fires
-    // while the deadline is still far away.
     let now = harness.clock.monotonic();
     harness.agent.lease.expires_at = now + Duration::from_secs(15);
     harness.agent.release_failures = vec![
@@ -1032,9 +998,6 @@ fn release_lost_response_expiry() {
     ];
     let deadline = harness.deadline;
 
-    // The release response was lost locally: the server cannot know whether
-    // the remote honored it, so the lease stays retained and every resource
-    // behind it stays open.
     let lost = provider::shutdown(&mut state, &mut harness.ports(), deadline).unwrap_err();
     assert_eq!(lost.report.next, ShutdownPhase::ReleaseAgent);
     assert!(lost.report.retryable);
@@ -1044,8 +1007,6 @@ fn release_lost_response_expiry() {
     assert_eq!(harness.mcp.close_calls, 0);
     assert_eq!(harness.store.close_calls, 0);
 
-    // A not_found answer to the retry is no release receipt: without proof
-    // the lease is gone the failure stays and nothing closes.
     let not_found = provider::shutdown(&mut state, &mut harness.ports(), deadline).unwrap_err();
     assert_eq!(not_found.report.next, ShutdownPhase::ReleaseAgent);
     assert!(not_found.report.retryable);
@@ -1069,8 +1030,6 @@ fn release_lost_response_expiry() {
     assert_eq!(harness.mcp.close_calls, 0);
     assert_eq!(harness.store.close_calls, 0);
 
-    // Past the local lease expiry the release is skipped entirely and the
-    // close chain runs instead, so the authority still reaches Closed.
     harness.clock.set(now + Duration::from_secs(16));
     let done = provider::shutdown(&mut state, &mut harness.ports(), deadline).unwrap();
     assert_eq!(done.next, ShutdownPhase::Closed);
@@ -1099,8 +1058,6 @@ fn agent_close_failure_no_release_repeat() {
     });
     let deadline = harness.deadline;
 
-    // The release succeeded, so the failure boundary is the Agent close:
-    // the lease is gone and the MCP and store services are still open.
     let failure = provider::shutdown(&mut state, &mut harness.ports(), deadline).unwrap_err();
     assert_eq!(failure.report.next, ShutdownPhase::AgentClose);
     assert!(failure.report.retryable);
@@ -1116,8 +1073,6 @@ fn agent_close_failure_no_release_repeat() {
     assert_eq!(harness.mcp.close_calls, 0);
     assert_eq!(harness.store.close_calls, 0);
 
-    // The retry re-runs the Agent close without any second release, and the
-    // MCP and store closes follow only once the Agent close succeeds.
     let done = provider::shutdown(&mut state, &mut harness.ports(), deadline).unwrap();
     assert_eq!(done.next, ShutdownPhase::Closed);
     assert_eq!(state.phase(), ServerPhase::Closed);
@@ -1147,8 +1102,6 @@ fn mcp_close_failure_no_agent_repeat() {
     });
     let deadline = harness.deadline;
 
-    // Release and Agent close succeeded, so the failure boundary is the MCP
-    // service close and the store stays open behind it.
     let failure = provider::shutdown(&mut state, &mut harness.ports(), deadline).unwrap_err();
     assert_eq!(failure.report.next, ShutdownPhase::McpClose);
     assert!(failure.report.retryable);
@@ -1163,8 +1116,6 @@ fn mcp_close_failure_no_agent_repeat() {
     assert_eq!(harness.mcp.close_calls, 1);
     assert_eq!(harness.store.close_calls, 0);
 
-    // The retry re-runs only the MCP close; the Agent close that already
-    // succeeded is never repeated, and the store close follows.
     let done = provider::shutdown(&mut state, &mut harness.ports(), deadline).unwrap();
     assert_eq!(done.next, ShutdownPhase::Closed);
     assert_eq!(state.phase(), ServerPhase::Closed);
@@ -1181,9 +1132,6 @@ fn mcp_close_failure_no_agent_repeat() {
     assert_eq!(harness.workers.close_calls, 1);
 }
 
-/// Authority-aware actor double: records each family key the machine hands
-/// it with the authority it borrowed, and fails one family once. The
-/// authority-free `flush` is never a valid route for it.
 struct FamilyActors {
     calls: Vec<SaveKey>,
     fail_once: Option<SaveKey>,
@@ -1243,10 +1191,6 @@ fn player_save(tag: u8) -> server::contracts::SaveValue {
 
 #[test]
 fn family_flush_barrier_stops_at_failed_family_and_resumes_there() {
-    // Go shutdown.go:152-173 returns from the first failed family Flush, so
-    // no later family, world chunk, metadata, sync or close runs; the next
-    // Shutdown call resumes at that family. Rust keeps that barrier and
-    // never re-flushes a family that already completed.
     let mut state = authority();
     state.enable_live_chunks().unwrap();
     state.enable_actor_saves().unwrap();

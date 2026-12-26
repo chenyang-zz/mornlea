@@ -1,5 +1,3 @@
-//! Source owner-record publication through the actual reducer.
-
 use super::*;
 use server::contracts::EatingProgress;
 

@@ -1,5 +1,3 @@
-//! Executing interface doubles and bounded refusal publication contracts.
-//! These consumers do not qualify any production command provider.
 use domain::PlayerId;
 use domain::{
     Command, CommandEnvelope, CommandEnvelopeParts, CommandRejection, Event, EventRecipient,

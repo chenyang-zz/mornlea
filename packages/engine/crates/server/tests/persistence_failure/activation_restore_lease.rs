@@ -1,5 +1,3 @@
-//! Actual restore ownership and native directory transition consumers.
-
 use super::*;
 use server::store::lease::WorldLease;
 use std::os::unix::fs::MetadataExt;
@@ -9,8 +7,8 @@ fn inode(path: &Path) -> (u64, u64) {
     (info.dev(), info.ino())
 }
 
-/// End semantic ownership explicitly so an unrelated fork's inherited file
-/// description cannot keep a released test guard locked until its exec.
+// End semantic ownership explicitly so an unrelated fork's inherited file
+// description cannot keep a released test guard locked until its exec.
 fn release_guard(mut guard: WorldLease) {
     guard.release().expect("release owned native test lease");
     drop(guard);
@@ -161,7 +159,6 @@ impl RestoreFixture {
     }
 }
 
-/// Own only this helper process; collection never reaps another case's writer.
 struct HelperChild {
     child: Child,
     marker: PathBuf,

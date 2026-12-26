@@ -1,14 +1,3 @@
-//! Real save/restart integration through the exclusive disk owner.
-//!
-//! One case runs the full durable path: snapshots staged through the real
-//! authority dirty lane, selected under a checked budget, committed with the
-//! real `DiskStore`, synced, acked, closed, reopened, and loaded back. Every
-//! comparison names logical fields (chunk revision and block, player pose and
-//! health, world seed), never a private Rust layout. The second case induces
-//! a failed read at startup by corrupting the metadata file: the reopen
-//! reports the failure and preserves the corrupt bytes instead of minting a
-//! blank world.
-
 use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -28,7 +17,6 @@ use storage::{
 
 static NEXT_ROOT: AtomicU64 = AtomicU64::new(0);
 
-/// Disposable world directory removed on drop.
 struct Root(PathBuf);
 
 impl Root {
@@ -80,8 +68,6 @@ fn uuid(tag: u8) -> [u8; 16] {
     bytes
 }
 
-/// One chunk snapshot at revision 9 whose every section carries block 2, the
-/// logical payload the restart comparison checks.
 fn chunk_snapshot() -> OwnedSnapshot {
     OwnedSnapshot::try_new(
         SaveKey::Chunk(ChunkKey {
@@ -118,8 +104,6 @@ fn chunk_snapshot() -> OwnedSnapshot {
     .unwrap()
 }
 
-/// One player snapshot with a distinctive pose and health triple, the logical
-/// payload the restart comparison checks.
 fn player_snapshot() -> OwnedSnapshot {
     OwnedSnapshot::try_new(
         SaveKey::Player(PlayerId::try_from_bytes(uuid(1)).unwrap()),
@@ -151,8 +135,6 @@ fn player_snapshot() -> OwnedSnapshot {
     .unwrap()
 }
 
-/// The remaining save families at the same revision, so the round trip covers
-/// the whole durable surface instead of one lane.
 fn family_snapshots() -> Vec<OwnedSnapshot> {
     let values = [
         (
@@ -232,7 +214,6 @@ fn completed(
     }
 }
 
-/// Independent jobs cannot release one another's selected snapshot tokens.
 #[test]
 fn save_completions_settle_only_their_owned_submission() {
     for newer_same_key in [false, true] {
@@ -258,8 +239,6 @@ fn save_completions_settle_only_their_owned_submission() {
     }
 }
 
-/// Failed work stays charged through scheduler backoff and acknowledges on
-/// its retry without becoming selectable as a duplicate fresh submission.
 #[test]
 fn partial_completion_retains_retry_tokens_without_dirty_duplicates() {
     let mut state = authority();
@@ -296,8 +275,6 @@ fn partial_completion_retains_retry_tokens_without_dirty_duplicates() {
     assert_eq!(state.save_stats().in_flight, 0);
 }
 
-/// A foreign acknowledgment or altered submitted preimage cannot consume
-/// another worker's authority ownership.
 #[test]
 fn invalid_completion_preserves_all_inflight_ownership() {
     for altered_preimage in [false, true] {
@@ -320,8 +297,6 @@ fn invalid_completion_preserves_all_inflight_ownership() {
     }
 }
 
-/// An omitted durable echo is a hard failure, including metadata's direct
-/// scheduler lane, which has no selected authority token.
 #[test]
 fn incomplete_completion_is_not_durable_success() {
     for metadata in [false, true] {
@@ -341,8 +316,6 @@ fn incomplete_completion_is_not_durable_success() {
     }
 }
 
-/// Acknowledgment records durability; it cannot rewrite the authority's
-/// current process-local metadata sequence or drain unrelated actor jobs.
 #[test]
 fn metadata_completion_keeps_current_revision_and_other_jobs() {
     let mut state = authority();
@@ -373,9 +346,6 @@ fn metadata_completion_keeps_current_revision_and_other_jobs() {
     );
 }
 
-/// Stages snapshots through the real authority dirty lane, commits them with
-/// the real disk owner, restarts the store, and proves every logical payload
-/// survives: chunk revision and block, player pose and health, world seed.
 #[test]
 fn real_save_restart_round_trip_through_store() {
     let root = Root::new("roundtrip");
@@ -406,8 +376,6 @@ fn real_save_restart_round_trip_through_store() {
     assert_eq!(state.save_stats().in_flight, 0);
     disk.close().unwrap();
 
-    // Restart: a fresh owner over the same directory reads every logical
-    // payload back unchanged.
     let mut reopened = DiskStore::open(&root.0, options(99)).unwrap();
     assert_eq!(
         reopened.metadata().seed,
@@ -457,9 +425,6 @@ fn real_save_restart_round_trip_through_store() {
     reopened.close().unwrap();
 }
 
-/// A failed read at startup reports its outcome and preserves the evidence:
-/// corrupting the metadata file makes the reopen fail, and the corrupt bytes
-/// stay on disk instead of being replaced by a blank world.
 #[test]
 fn failed_read_at_startup_reports_without_blank_world() {
     let root = Root::new("failed-read");

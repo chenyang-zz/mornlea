@@ -1,17 +1,3 @@
-//! Replay cases for the workbench crafting provider.
-//!
-//! Every expected value mirrors a frozen Go oracle row, cited at each case:
-//! the 25 fixed recipes from `packages/shared/core/recipe.go` (also sealed in
-//! `testdata/runtime-migration/server/capability-inventory.json` under
-//! `recipes`, source `recipe.go#recipePattern`), the grid move and take rows
-//! from `packages/server/sim/entity/crafting.go` and the command rows in
-//! `packages/server/sim/entity/tick.go`, the repack invariant
-//! `canRepackCrafting` with the runtime rehearsal rows in
-//! `packages/server/sim/runtime/crafting_test.go`, the bench open arm in
-//! `packages/server/sim/entity/container.go` (`openContainer`), and the
-//! unified crafting view bounds (grid `0..8`, backpack `9..44`). No case
-//! chooses a value the oracle does not pin.
-
 use std::f32::consts::FRAC_PI_2;
 
 use super::*;
@@ -34,57 +20,46 @@ use storage::{
     decode_player, encode_player,
 };
 
-// Stable block numbers, mirrored from the frozen const block in
-// `packages/shared/core/block.go`.
-const AIR: u16 = 0; // `core.AirID`
-const GRASS_BLOCK: u16 = 2; // `core.GrassID`
-const CHEST_BLOCK: u16 = 11; // `core.ChestID`
-const WORKBENCH_BLOCK: u16 = 45; // `core.WorkbenchID`
+const AIR: u16 = 0;
+const GRASS_BLOCK: u16 = 2;
+const CHEST_BLOCK: u16 = 11;
+const WORKBENCH_BLOCK: u16 = 45;
 
-// Stable item numbers, mirrored from the frozen const block in
-// `packages/shared/core/item.go`.
-const ITEM_STONE: u16 = 1; // `core.ItemStone`
+const ITEM_STONE: u16 = 1;
 const ITEM_COBBLESTONE: u16 = 16;
-const ITEM_DIRT: u16 = 2; // `core.ItemDirt`
-const ITEM_STONE_BRICK: u16 = 4; // `core.ItemStoneBrick`
-const ITEM_COAL: u16 = 5; // `core.ItemCoal`
-const ITEM_IRON_INGOT: u16 = 7; // `core.ItemIronIngot`
-const ITEM_FURNACE: u16 = 8; // `core.ItemFurnace`
-const ITEM_IRON_BLOCK: u16 = 9; // `core.ItemIronBlock`
-const ITEM_STONE_PICKAXE: u16 = 10; // `core.ItemStonePickaxe`
-const ITEM_IRON_PICKAXE: u16 = 11; // `core.ItemIronPickaxe`
-const ITEM_CHEST: u16 = 14; // `core.ItemChest`
-const ITEM_LIGHT_BLOCK: u16 = 15; // `core.ItemLightBlock`
-const ITEM_GRAVEL: u16 = 19; // `core.ItemGravel`
-const ITEM_OAK_LOG: u16 = 20; // `core.ItemOakLog`
-const ITEM_OAK_PLANKS: u16 = 21; // `core.ItemOakPlanks`
-const ITEM_GLASS: u16 = 23; // `core.ItemGlass`
-const ITEM_STONE_HOE: u16 = 30; // `core.ItemStoneHoe`
-const ITEM_IRON_HOE: u16 = 31; // `core.ItemIronHoe`
-const ITEM_WHEAT: u16 = 35; // `core.ItemWheat`
-const ITEM_BREAD: u16 = 36; // `core.ItemBread`
-const ITEM_STICK: u16 = 37; // `core.ItemStick`
-const ITEM_WORKBENCH: u16 = 38; // `core.ItemWorkbench`
-const ITEM_DOOR: u16 = 43; // `core.ItemDoor`
-const ITEM_TORCH: u16 = 44; // `core.ItemTorch`
-const ITEM_BED: u16 = 46; // `core.ItemBed`
-const ITEM_WOODEN_SWORD: u16 = 47; // `core.ItemWoodenSword`
-const ITEM_STONE_SWORD: u16 = 48; // `core.ItemStoneSword`
-const ITEM_IRON_SWORD: u16 = 49; // `core.ItemIronSword`
-const ITEM_EMPTY_BUCKET: u16 = 55; // `core.ItemEmptyBucket`
-const ITEM_IRON_HELMET: u16 = 58; // `core.ItemIronHelmet`
-const ITEM_IRON_CHESTPLATE: u16 = 59; // `core.ItemIronChestplate`
-const ITEM_IRON_LEGGINGS: u16 = 60; // `core.ItemIronLeggings`
-const ITEM_IRON_BOOTS: u16 = 61; // `core.ItemIronBoots`
-const ITEM_ARROW: u16 = 63; // `core.ItemArrow`
+const ITEM_DIRT: u16 = 2;
+const ITEM_STONE_BRICK: u16 = 4;
+const ITEM_COAL: u16 = 5;
+const ITEM_IRON_INGOT: u16 = 7;
+const ITEM_FURNACE: u16 = 8;
+const ITEM_IRON_BLOCK: u16 = 9;
+const ITEM_STONE_PICKAXE: u16 = 10;
+const ITEM_IRON_PICKAXE: u16 = 11;
+const ITEM_CHEST: u16 = 14;
+const ITEM_LIGHT_BLOCK: u16 = 15;
+const ITEM_GRAVEL: u16 = 19;
+const ITEM_OAK_LOG: u16 = 20;
+const ITEM_OAK_PLANKS: u16 = 21;
+const ITEM_GLASS: u16 = 23;
+const ITEM_STONE_HOE: u16 = 30;
+const ITEM_IRON_HOE: u16 = 31;
+const ITEM_WHEAT: u16 = 35;
+const ITEM_BREAD: u16 = 36;
+const ITEM_STICK: u16 = 37;
+const ITEM_WORKBENCH: u16 = 38;
+const ITEM_DOOR: u16 = 43;
+const ITEM_TORCH: u16 = 44;
+const ITEM_BED: u16 = 46;
+const ITEM_WOODEN_SWORD: u16 = 47;
+const ITEM_STONE_SWORD: u16 = 48;
+const ITEM_IRON_SWORD: u16 = 49;
+const ITEM_EMPTY_BUCKET: u16 = 55;
+const ITEM_IRON_HELMET: u16 = 58;
+const ITEM_IRON_CHESTPLATE: u16 = 59;
+const ITEM_IRON_LEGGINGS: u16 = 60;
+const ITEM_IRON_BOOTS: u16 = 61;
+const ITEM_ARROW: u16 = 63;
 
-/// One frozen fixed-shape recipe row. The cells use the Go stride-3 layout:
-/// the trimmed shape occupies the top-left `width x height` block and the
-/// rest stays zero. Every value is pinned twice, by `recipePattern` in
-/// `packages/shared/core/recipe.go` and by the sealed
-/// `testdata/runtime-migration/server/capability-inventory.json` `recipes`
-/// rows (source sha256 `d3774d08ab65f15d5992fa8464d950b62220486a7a7c12722a443886799fdbe1`);
-/// the `name` field is the Go const name.
 struct FrozenRecipe {
     name: &'static str,
     width: u8,
@@ -683,8 +658,6 @@ fn drain(context: &mut TickContext<'_>) -> Result<PhaseReport, ServerError> {
     )
 }
 
-/// Stages the environment, the actor and the given inventory, and returns the
-/// actor key.
 fn scene(
     context: &mut TickContext<'_>,
     session: SessionKey,
@@ -716,10 +689,6 @@ fn inventory_of(context: &TickContext<'_>, actor: ActorKey) -> InventoryRecord {
         .expect("inventory staged")
 }
 
-/// The trimmed `width x height` shape placed at the top-left of a `size`
-/// sized grid (stride `size`: personal 2 or bench 3), `count` items per
-/// covered cell. This is the layout `MatchCraftingGrid` reads for a placement
-/// that already sits in the grid corner.
 fn placed_grid(width: u8, height: u8, cells: &[u16; 9], size: u8, count: u8) -> [ItemStack; 9] {
     let mut grid = [ItemStack::default(); 9];
     for y in 0..height {
@@ -733,8 +702,6 @@ fn placed_grid(width: u8, height: u8, cells: &[u16; 9], size: u8, count: u8) -> 
     grid
 }
 
-/// The horizontal mirror of one trimmed shape, kept in the stride-3 layout
-/// (`matchesPattern` mirror column reversal).
 fn mirrored(recipe: &FrozenRecipe) -> ([u16; 9], u8, u8) {
     let mut cells = [0u16; 9];
     for y in 0..recipe.height {
@@ -746,8 +713,6 @@ fn mirrored(recipe: &FrozenRecipe) -> ([u16; 9], u8, u8) {
     (cells, recipe.width, recipe.height)
 }
 
-/// The 90-degree clockwise rotation of one trimmed shape: the rotated shape
-/// has swapped dimensions and `rotated[y][x] = original[height - 1 - x][y]`.
 fn rotated(recipe: &FrozenRecipe) -> ([u16; 9], u8, u8) {
     let mut cells = [0u16; 9];
     for y in 0..recipe.width {
@@ -759,9 +724,6 @@ fn rotated(recipe: &FrozenRecipe) -> ([u16; 9], u8, u8) {
     (cells, recipe.height, recipe.width)
 }
 
-/// A personal (2x2) grid holds a `width x height` shape exactly when both
-/// dimensions fit the four cells (`CraftingGridSizePersonal`, crafting.go);
-/// every wider shape needs the opened bench.
 fn fits_personal(width: u8, height: u8) -> bool {
     width <= 2 && height <= 2
 }
@@ -774,9 +736,6 @@ fn grid_size_for(width: u8, height: u8) -> (u8, CraftingSize) {
     }
 }
 
-/// Runs one `TakeCraftingOutput` settlement on a fresh scene holding exactly
-/// the given pack and grid, and hands the provider result and the settled
-/// inventory record to the checker.
 fn with_take(
     slots: &[(usize, ItemStack)],
     crafting: [ItemStack; 9],
@@ -813,12 +772,6 @@ fn with_take(
 
 #[test]
 fn all_25_recipes_and_mirror() {
-    // Each frozen recipe produces its exact output, count and durability
-    // through a real take settlement (`applyTakeCraftingOutput` in
-    // `packages/server/sim/entity/crafting.go` over `MatchCraftingGrid`):
-    // the consumed grid empties, the credited pack stack equals the sealed
-    // recipe output triple, and a repeat take refuses because the current
-    // grid no longer matches (`CommandTakeCraftingOutput` row in tick.go).
     for recipe in &FROZEN_RECIPES {
         let (stride, size) = grid_size_for(recipe.width, recipe.height);
         let grid = placed_grid(recipe.width, recipe.height, &recipe.cells, stride, 1);
@@ -843,12 +796,6 @@ fn all_25_recipes_and_mirror() {
                 recipe.name
             );
         });
-        // The mirrored placement matches exactly when the recipe flag is set
-        // (design.md D3 mirrored through `matchesPattern`): every
-        // `mirror: true` shape in the frozen table is horizontally symmetric,
-        // so the mirrored grid must take the identical output; a
-        // `mirror: false` shape only matches when the mirrored grid equals
-        // the original one (the stone and iron hoe rows).
         let (cells, width, height) = mirrored(recipe);
         let identical = cells == recipe.cells;
         let (stride, size) = grid_size_for(width, height);
@@ -872,10 +819,6 @@ fn all_25_recipes_and_mirror() {
             }
         });
 
-        // Rotation is never in the matching semantics (`MatchCraftingGrid`
-        // doc: vertical flips and rotations never match): a rotated placement
-        // only takes when the shape is rotationally symmetric, i.e. the
-        // rotated trimmed grid equals the original one.
         let (cells, width, height) = rotated(recipe);
         let symmetric = width == recipe.width && height == recipe.height && cells == recipe.cells;
         let (stride, size) = grid_size_for(width, height);
@@ -943,10 +886,6 @@ fn all_25_recipes_and_mirror() {
         "extra quick-move on empty result is a no-op"
     );
 
-    // Placement inside the bench grid does not change the match: the same
-    // stone bricks shape sitting in the bottom-right bench corner trims to
-    // the same bounding box and takes the same output (`trimPattern`, the
-    // "position does not affect the result" row of `MatchCraftingGrid`).
     let mut corner = [ItemStack::default(); 9];
     corner[4] = stack(ITEM_STONE, 1);
     corner[5] = stack(ITEM_STONE, 1);
@@ -967,10 +906,6 @@ fn all_25_recipes_and_mirror() {
         assert_eq!(after.crafting[0], stack(ITEM_STONE, 1));
     });
 
-    // Nonzero-durability items are never ingredients: a grid whose covered
-    // cell holds a tool takes nothing and the tool stays untouched
-    // (`TestCraftingDurabilityItemsNeverConsume` in
-    // `packages/server/sim/runtime/crafting_test.go`).
     let pickaxe = durable(ITEM_STONE_PICKAXE, 1, 131);
     let mut grid = placed_grid(2, 2, &FROZEN_RECIPES[0].cells, 2, 1);
     grid[2] = pickaxe;
@@ -982,10 +917,10 @@ fn all_25_recipes_and_mirror() {
 
 #[test]
 fn bench_open_passes_transparent_cells() {
-    const WATER_SOURCE: u16 = 27; // `core.WaterSourceID`
-    const WATER_FLOWING: u16 = 34; // `core.WaterLevel7ID`
-    const DOOR_LOWER_SOUTH_OPEN: u16 = 63; // `core.DoorLowerSouthOpen`
-    const DOOR_LOWER_SOUTH_CLOSED: u16 = 62; // `core.DoorLowerSouthClosed`
+    const WATER_SOURCE: u16 = 27;
+    const WATER_FLOWING: u16 = 34;
+    const DOOR_LOWER_SOUTH_OPEN: u16 = 63;
+    const DOOR_LOWER_SOUTH_CLOSED: u16 = 62;
     for corridor in [WATER_SOURCE, WATER_FLOWING, DOOR_LOWER_SOUTH_OPEN] {
         let session = player_session(40, "bench-ray");
         let mut state = AuthorityState::try_new(limits(), 7).expect("authority");
@@ -1063,9 +998,6 @@ fn bench_open_passes_transparent_cells() {
     );
 }
 
-/// Builds one Ready chunk base holding exactly the given cells, everything
-/// else air. The lifecycle revalidates the anchor against Ready state only,
-/// so sparse `preload_block` cells open a bench but never keep it open.
 fn ready_chunk(key: ChunkKey, cells: &[(BlockPos, u16)]) -> ReadyChunk {
     let mut chunk = Chunk {
         sections: vec![
@@ -1100,8 +1032,6 @@ fn ready_chunk(key: ChunkKey, cells: &[(BlockPos, u16)]) -> ReadyChunk {
     ReadyChunk::try_new(key, 1, 1, chunk).expect("ready chunk")
 }
 
-/// The downward bench-open intent the envelope carries: look only, never a
-/// target block.
 fn open_down(session: SessionKey, sequence: u64) -> CommandEnvelope {
     envelope(
         session,
@@ -1110,7 +1040,6 @@ fn open_down(session: SessionKey, sequence: u64) -> CommandEnvelope {
     )
 }
 
-/// Reads the staged workbench anchor for the actor, if any.
 fn anchor_of(context: &TickContext<'_>, actor: ActorKey) -> Option<BlockPos> {
     match context.read().runtime(actor).map(|runtime| &runtime.aux) {
         Some(ActorAux::Player { workbench, .. }) => *workbench,
@@ -1118,8 +1047,6 @@ fn anchor_of(context: &TickContext<'_>, actor: ActorKey) -> Option<BlockPos> {
     }
 }
 
-/// Stages one viewer lease for the session, standing in for an established
-/// container view the bench open must end.
 fn stage_lease(context: &mut TickContext<'_>, session: SessionKey) {
     let reference = ContainerRef::try_new(ChunkPos::new(0, -1), ContainerKind::Chest, 0, 1)
         .expect("lease reference");
@@ -1131,8 +1058,6 @@ fn stage_lease(context: &mut TickContext<'_>, session: SessionKey) {
         .expect("lease");
 }
 
-/// Moves one whole stack through the crafting view, the legal command path
-/// for filling grid cells.
 fn move_view(context: &mut TickContext<'_>, session: SessionKey, sequence: u64, from: u8, to: u8) {
     assert!(
         admit(
@@ -1157,11 +1082,6 @@ fn move_view(context: &mut TickContext<'_>, session: SessionKey, sequence: u64, 
     );
 }
 
-/// Opens the bench below the scene player through a Ready chunk, fills the
-/// personal cell with planks and the extended cells with dirt pairs, and
-/// leaves the bench open. Mirrors the stocked setup of
-/// `TestCraftingWalkAwayClosesWorkbenchAndRepacks` in
-/// `packages/server/sim/runtime/crafting_test.go`.
 fn stocked_bench(
     context: &mut TickContext<'_>,
     session: SessionKey,
@@ -1197,10 +1117,6 @@ fn stocked_bench(
 
 #[test]
 fn bench_open_stages_anchor_size_and_clears_lease() {
-    // The settled open is one atomic staging: the grid widens, the anchor
-    // names the hit block, and any container lease ends, mirroring the
-    // `openContainer` workbench arm in
-    // `packages/server/sim/entity/container.go`.
     let session = player_session(60, "anchor-open");
     let mut state = AuthorityState::try_new(limits(), 7).expect("authority");
     let mut context = TickContext::harness(&mut state, TickBudget::full());
@@ -1244,9 +1160,6 @@ fn bench_open_stages_anchor_size_and_clears_lease() {
 
 #[test]
 fn bench_reopen_reanchors_with_grid_intact() {
-    // Re-opening while bench-sized is never an idempotent skip: the anchor
-    // moves to the new hit, the lease clears again, and the grid and size
-    // stay untouched.
     let session = player_session(61, "re-anchor");
     let mut state = AuthorityState::try_new(limits(), 7).expect("authority");
     let mut context = TickContext::harness(&mut state, TickBudget::full());
@@ -1312,9 +1225,6 @@ fn bench_reopen_reanchors_with_grid_intact() {
 
 #[test]
 fn bench_walk_away_closes_and_repacks() {
-    // The walk-away row of `TestCraftingWalkAwayClosesWorkbenchAndRepacks`:
-    // eyes beyond `interaction_reach` from the anchor center close the bench
-    // and reclaim the extended cells, keeping the personal cell.
     let session = player_session(62, "walk-away");
     let mut state = AuthorityState::try_new(limits(), 7).expect("authority");
     let mut context = TickContext::harness(&mut state, TickBudget::full());
@@ -1367,10 +1277,6 @@ fn bench_walk_away_closes_and_repacks() {
 
 #[test]
 fn bench_mined_same_tick_closes() {
-    // The mined row of `TestCraftingWorkbenchMinedClosesSameTick`: the anchor
-    // block turning to air in the same tick closes the bench on the next
-    // lifecycle pass and reclaims the grid, mirroring the Go sequencing of
-    // mining settlement before the lifecycle.
     let session = player_session(63, "mined");
     let mut state = AuthorityState::try_new(limits(), 7).expect("authority");
     let mut context = TickContext::harness(&mut state, TickBudget::full());
@@ -1425,8 +1331,6 @@ fn bench_mined_same_tick_closes() {
 
 #[test]
 fn bench_wrong_block_closes() {
-    // A replaced anchor block that is no workbench closes the bench exactly
-    // like a mined one: the block gate, not the replacement kind, decides.
     let session = player_session(64, "replaced");
     let mut state = AuthorityState::try_new(limits(), 7).expect("authority");
     let mut context = TickContext::harness(&mut state, TickBudget::full());
@@ -1465,9 +1369,6 @@ fn bench_wrong_block_closes() {
 
 #[test]
 fn bench_not_ready_chunk_closes() {
-    // Sparse cells settle the open ray but never establish a Ready chunk, so
-    // the lifecycle closes the bench in the same drain: a missing
-    // observation closes rather than vetoing the check.
     let session = player_session(65, "sparse");
     let mut state = AuthorityState::try_new(limits(), 7).expect("authority");
     let mut context = TickContext::harness(&mut state, TickBudget::full());
@@ -1501,9 +1402,6 @@ fn bench_not_ready_chunk_closes() {
 
 #[test]
 fn bench_dimension_move_closes() {
-    // The anchor carries no dimension, so the lookup runs in the actor's
-    // current dimension: a moved actor closes unless the same coordinates
-    // hold a workbench there too.
     let session = player_session(66, "dimension");
     let mut state = AuthorityState::try_new(limits(), 7).expect("authority");
     let mut context = TickContext::harness(&mut state, TickBudget::full());
@@ -1559,9 +1457,6 @@ fn bench_dimension_move_closes() {
 
 #[test]
 fn stale_anchor_crafting_works_until_close() {
-    // Moves and takes gate on the size-derived slot extent only: with the
-    // anchor block already gone, settlements still succeed until the
-    // lifecycle pass closes the bench.
     let session = player_session(69, "stale");
     let mut state = AuthorityState::try_new(limits(), 7).expect("authority");
     let mut context = TickContext::harness(&mut state, TickBudget::full());
@@ -1625,10 +1520,6 @@ fn stale_anchor_crafting_works_until_close() {
 
 #[test]
 fn chest_open_preserves_bench() {
-    // Preservation by absence: the container open stages no crafting state,
-    // so the bench size and anchor survive a chest open. The chest scene
-    // mirrors the container replay `viewer_scene` geometry with a Ready
-    // chunk carrying the fixed chest slot.
     let session = player_session(70, "preserve");
     let mut state = AuthorityState::try_new(limits(), 7).expect("authority");
     let mut context = TickContext::harness(&mut state, TickBudget::full());
@@ -1757,9 +1648,6 @@ fn chest_open_preserves_bench() {
 
 #[test]
 fn bench_anchor_is_save_blind() {
-    // The anchor is a runtime overlay only: the player save codec never reads
-    // `ActorRuntime`, so a set anchor cannot survive a save roundtrip while
-    // the grid-carrying inventory passes through unchanged.
     let session = player_session(71, "save-blind");
     let mut state = AuthorityState::try_new(limits(), 7).expect("authority");
     let mut context = TickContext::harness(&mut state, TickBudget::full());
@@ -1792,13 +1680,9 @@ fn bench_anchor_is_save_blind() {
     );
     assert_eq!(loaded.health, save.health);
     assert_eq!(loaded.respawn_present, save.respawn_present);
-    // The save carries no anchor lane by construction (`PlayerSave` has no
-    // such field and no code writes live runtime back into a save), so the
-    // live anchor lives in the overlay only.
     assert_eq!(anchor_of(&context, actor), Some(bench));
 }
 
-// These prepared rule cases execute real staging; they do not establish startup ownership.
 #[test]
 fn bench_sneaking_raw_compatibility_preserves_grid_anchor_and_lease() {
     let session = player_session(112, "sneaking-bench");

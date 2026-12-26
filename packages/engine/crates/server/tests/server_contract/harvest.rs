@@ -1,11 +1,9 @@
-//! Literal Go sampler vectors and callable output-consumer examples.
 use domain::{BlockPos, CompanionId, Dimension, FiniteVec3};
 use server::{contracts::*, rules::harvest};
 use storage::ItemStack;
 
 #[test]
 fn crop_known_answers_match_frozen_go_sampler() {
-    // Literal rows from updates/sampler_test.go, including unsigned casts of negative inputs.
     for (seed, tick, dim, pos, wheat, seeds, potato, carrot) in [
         (
             8_675_309,
@@ -30,7 +28,6 @@ fn crop_known_answers_match_frozen_go_sampler() {
 
 #[test]
 fn short_grass_known_answers_omit_tick() {
-    // Literal source vectors from updates/sampler_entity_test.go.
     for (seed, dim, pos, want) in [
         (0, 0, BlockPos::new(0, 1, 5), false),
         (-42, 7, BlockPos::new(-100, 64, 32000), false),

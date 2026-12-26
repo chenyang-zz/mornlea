@@ -1,4 +1,3 @@
-//! Borrowed real owners drive requests; successful paths never offer manually.
 use domain::{ChunkPos, Dimension};
 use server::core::{acquisition::LiveChunkPhase, generation_worker::GenerationPool};
 use server::store::{
@@ -417,7 +416,6 @@ fn actual_held_write_preserves_flight_and_rewant_generation_without_blocking_tic
         .unwrap();
     store.drive_workers();
     let gated = entered.recv_timeout(Duration::from_secs(10));
-    // A supervised observer permits cleanup even if a tick unexpectedly blocks.
     let (returned, receive) = mpsc::sync_channel(1);
     let observer = thread::spawn(move || {
         for _ in 0..32 {

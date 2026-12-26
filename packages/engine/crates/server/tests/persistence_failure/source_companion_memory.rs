@@ -1,4 +1,3 @@
-//! Lifecycle replacement exercises the actual complete authoritative aggregate owner.
 use super::*;
 
 fn operation() -> OperationId {

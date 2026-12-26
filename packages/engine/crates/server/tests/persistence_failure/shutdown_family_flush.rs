@@ -1,13 +1,3 @@
-//! Production per-family shutdown flush over the real autosave scheduler.
-//!
-//! The shutdown machine hands the store one save family at a time in the
-//! fixed core order players, companions, hostiles, passives, world chunks and
-//! metadata, mirroring Go `host_shutdown.go:83` and `shutdown.go:152-193`
-//! (world chunks then metadata at `persistence/world.go:196-199`). These
-//! cases drive the `store::shutdown` ports over a background `DiskStore`
-//! wrapped in a recording backend, so each assertion reads what actually
-//! reached the backend rather than what a double claims.
-
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
@@ -26,11 +16,8 @@ use super::authority_actor_saves::{RealClock, Root, deadline, id, key, real_setu
 
 #[derive(Clone, Default)]
 struct Log {
-    /// Every key/revision the backend committed, in write order.
     written: Arc<Mutex<Vec<(SaveKey, u64)>>>,
-    /// Every key the backend was asked to write, including faulted writes.
     attempted: Arc<Mutex<Vec<SaveKey>>>,
-    /// One family whose next write fails with a transient I/O error.
     fail_once: Arc<Mutex<Option<SaveKey>>>,
 }
 
@@ -159,7 +146,6 @@ fn production_family_flush_writes_each_family_snapshot_before_the_next() {
             }
         }
     }
-    // The aggregate revisions are the authority's own next revisions.
     let written = log.written.lock().unwrap().clone();
     for (family, revision) in [
         (player(), 10),
@@ -315,9 +301,6 @@ fn production_shutdown_flushes_families_in_go_order_and_stops_at_a_failed_family
 
 #[test]
 fn production_family_flush_splits_a_mixed_retry_cohort_by_family() {
-    // An autosave writes every dirty actor family in one ticket. When that
-    // write fails, its originals wait as one retry cohort; the shutdown flush
-    // must still write them one family at a time.
     let root = Root::new();
     let log = Log::default();
     *log.fail_once.lock().unwrap() = Some(player());
@@ -328,8 +311,6 @@ fn production_family_flush_splits_a_mixed_retry_cohort_by_family() {
     });
     let until = deadline();
     let mut tick = 0;
-    // Settle every write the autosave already dispatched, so the flush below
-    // is the only source of new writes.
     while scheduler.pending_retry_jobs() == 0 || scheduler.tracked_submits() != 0 {
         scheduler.drive_workers();
         scheduler
@@ -339,8 +320,6 @@ fn production_family_flush_splits_a_mixed_retry_cohort_by_family() {
             !until.expired(Instant::now()),
             "the faulted autosave never settled"
         );
-        // Once the cohort waits, the tick stays put so its backoff never
-        // comes due here; only already-dispatched writes keep settling.
         if scheduler.pending_retry_jobs() == 0 {
             tick += 1;
         }

@@ -1,5 +1,3 @@
-//! Source-bound projectile flight and bow draw replay.
-
 use super::*;
 use domain::{
     BlockPos, ChunkPos, CombatTarget, Command, CommandEnvelope, CommandEnvelopeParts, Dimension,
@@ -419,8 +417,6 @@ fn bow_call(actor: ActorKey) -> RuleCall<'static> {
     }
 }
 
-/// `TestProjectileIntegratesGravityBeforeStepEachTick` pins 18 m/s² and
-/// 0.05 seconds; the first live step applies gravity before displacement.
 #[test]
 fn gravity_first_lifetime() {
     let mut authority = AuthorityState::try_new(limits(), 7).expect("authority");
@@ -462,9 +458,6 @@ fn age_100_expires_at_entry() {
     assert!(ctx.snapshot_state(world()).projectiles.is_empty());
 }
 
-/// `TestProjectileDespawnsWhenNoSessionSubscribesChunk` and
-/// `TestProjectileDespawnRuleIgnoresOtherDimensionSessions` pin that
-/// visibility uses ready session squares and the projectile dimension.
 #[test]
 fn orphan_and_other_dimension_scope_remove() {
     let mut authority = AuthorityState::try_new(limits(), 7).expect("authority");
@@ -490,9 +483,6 @@ fn orphan_and_other_dimension_scope_remove() {
     assert!(ctx.snapshot_state(world()).projectiles.is_empty());
 }
 
-/// The source has at most eight players. Scope overflow refuses before any
-/// projectile moves; a large radius is compared arithmetically, never
-/// expanded into an unbounded chunk collection.
 #[test]
 fn nine_scopes_refuse_without_mutation() {
     let mut authority = AuthorityState::try_new(limits(), 7).expect("authority");
@@ -534,9 +524,6 @@ fn large_scope_is_arithmetic_and_overflow_refuses() {
     assert_eq!(ctx.snapshot_state(world()).projectiles, before);
 }
 
-/// A long malformed flight reaches the fixed DDA work ceiling after 512
-/// known air cells. Capacity is explicit, and the unprocessed projectile
-/// stays at its exact prior state with no hit intent.
 #[test]
 fn ray_work_overflow_retains_projectile() {
     let mut authority = AuthorityState::try_new(limits(), 7).expect("authority");
@@ -569,8 +556,6 @@ fn ray_work_overflow_retains_projectile() {
     assert!(ctx.read().damage_intents().is_empty());
 }
 
-/// Finishing on the last allowed DDA cell is a completed flight, not an
-/// overflow; the next cell would require another visit and must refuse.
 #[test]
 fn ray_exactly_512_cells_can_complete() {
     let mut authority = AuthorityState::try_new(limits(), 7).expect("authority");
@@ -597,8 +582,6 @@ fn ray_exactly_512_cells_can_complete() {
     assert_eq!(after[0].position.get()[0], 0.5 + 510.9);
 }
 
-/// Finite velocity can still overflow f32 squared length. With known air
-/// along the actual walk, the DDA must still report explicit capacity.
 #[test]
 fn huge_finite_velocity_refuses_without_mutation() {
     let mut authority = AuthorityState::try_new(limits(), 7).expect("authority");
@@ -630,8 +613,6 @@ fn huge_finite_velocity_refuses_without_mutation() {
     assert!(ctx.read().damage_intents().is_empty());
 }
 
-/// A long segment can terminate before the work ceiling at a near wall or
-/// an unavailable cell; neither outcome consumes an unvisited-cell budget.
 #[test]
 fn long_ray_observes_early_wall_and_unknown() {
     let mut authority = AuthorityState::try_new(limits(), 7).expect("authority");
@@ -682,9 +663,6 @@ fn projectile_phase_rejects_actor_payload() {
     assert!(provider::run(&mut ctx, call).is_err());
 }
 
-/// `TestProjectileSetKeepsIDsStrictlySortedWithOldestEviction` pins a
-/// production spawn at capacity: the minimum identity is evicted, while a
-/// direct defensive insertion remains a capacity refusal.
 #[test]
 fn spawn_129_evicts_1() {
     let mut authority = AuthorityState::try_new(limits(), 7).expect("authority");
@@ -725,9 +703,6 @@ fn spawn_129_evicts_1() {
     assert_eq!(ids, (2..=129).collect::<Vec<_>>());
 }
 
-/// `TestProjectileDespawnsWhenSegmentEntersSolidBlock` pins the first
-/// segment crossing x=1 as a wall hit. An unknown origin cell makes the
-/// ray unresolved and cannot manufacture a wall hit.
 #[test]
 fn wall_hit_and_unknown_ray() {
     let mut authority = AuthorityState::try_new(limits(), 7).expect("authority");
@@ -765,9 +740,6 @@ fn wall_hit_and_unknown_ray() {
     assert_eq!(second.snapshot_state(world()).projectiles.len(), 1);
 }
 
-/// `TestBowReleaseTierBoundaries` pins the first hold as tick one, a release
-/// before six as silent, six through nineteen as speed sixteen/damage two,
-/// and twenty as speed thirty/damage five. Ammo scans slot one before ten.
 #[test]
 fn bow_5_6_19_20_and_first_hold() {
     let mut authority = AuthorityState::try_new(limits(), 7).expect("authority");
@@ -828,9 +800,6 @@ fn bow_5_6_19_20_and_first_hold() {
     }
 }
 
-/// `advanceBowDraw` debits ammo and wear before the source spawn hash's
-/// bounded collision chain. Exhausting all sixty-four candidate identities
-/// leaves the debit settled and clears draw progress.
 #[test]
 fn bow_defensive_spawn_refusal_keeps_debit() {
     let mut authority = AuthorityState::try_new(limits(), 7).expect("authority");
@@ -844,7 +813,6 @@ fn bow_defensive_spawn_refusal_keeps_debit() {
     ])
     .expect("eye");
     assert_eq!(ctx.read().tick(), 0);
-    // Go `updates.Sampler.ProjectileSpawnHash(7,0,Overworld,Arrow,1,eye)`.
     assert_eq!(
         provider::derive_spawn_id(
             &ctx,
@@ -891,8 +859,6 @@ fn bow_defensive_spawn_refusal_keeps_debit() {
     assert!(ctx.read().runtime(actor).expect("runtime").bow.is_none());
 }
 
-/// `TestBowLastDurabilityPointSwapsToBrokenForm` and the shared tool-wear
-/// branch both replace a bow at one or historical zero durability.
 #[test]
 fn bow_last_and_zero_durability_break() {
     for durability in [1, 0] {
@@ -912,8 +878,6 @@ fn bow_last_and_zero_durability_break() {
     }
 }
 
-/// `TestBowNeverStartsWithoutArrow` and the release interruption matrix pin
-/// read-only entry admission and interruption precedence over any debit.
 #[test]
 fn bow_no_ammo_and_release_interruptions() {
     let mut authority = AuthorityState::try_new(limits(), 7).expect("authority");
@@ -961,8 +925,6 @@ fn bow_no_ammo_and_release_interruptions() {
     }
 }
 
-/// Go `LookDirection(1.234,0.321).Mul(30)` uses f64 trig rounded to f32
-/// before the f32 multiplications; the three frozen bits are source output.
 #[test]
 fn bow_direction_matches_go_bits() {
     let mut authority = AuthorityState::try_new(limits(), 7).expect("authority");
@@ -984,9 +946,6 @@ fn bow_direction_matches_go_bits() {
     assert_eq!(projectiles[0].velocity.get(), expected);
 }
 
-/// A current moved target wins over its stale pose. The two equal-distance
-/// hostiles resolve to the lower stable ID and emit one damage receipt even
-/// when the batch entry is called a second time after removal.
 #[test]
 fn moving_target_and_duplicate_collision() {
     let mut authority = AuthorityState::try_new(limits(), 7).expect("authority");
@@ -1039,8 +998,6 @@ fn moving_target_and_duplicate_collision() {
     assert!(ctx.read().damage_intents().is_empty());
 }
 
-/// Go settles each hit in ascending projectile ID order; a lethal first hit
-/// removes that candidate before the second arrow chooses its target.
 #[test]
 fn lethal_first_hit_redirects_second_arrow() {
     let mut authority = AuthorityState::try_new(limits(), 7).expect("authority");
@@ -1077,8 +1034,6 @@ fn lethal_first_hit_redirects_second_arrow() {
     assert!(ctx.read().damage_intents().is_empty());
 }
 
-/// Player armor freezes before each hit. Durability one reduces the first
-/// arrow then expires, so the next arrow sees the updated inventory.
 #[test]
 fn player_armor_runtime_and_owner_events_settle_serially() {
     let mut authority = multiple_players();
@@ -1297,8 +1252,6 @@ fn missing_impact_lanes_preserve_projectile_and_target() {
     assert_eq!(passive_ctx.snapshot_state(world()).projectiles.len(), 1);
 }
 
-/// An opening fixture may contain a legacy oversized hit, but a live Arrow
-/// confirmation must validate before its projectile or target mutates.
 #[test]
 fn invalid_arrow_confirmation_preserves_hit_state() {
     let mut authority = AuthorityState::try_new(limits(), 7).expect("authority");
@@ -1340,8 +1293,6 @@ fn invalid_arrow_confirmation_preserves_hit_state() {
     assert!(ctx.events().is_empty());
 }
 
-/// An entity behind the wall cannot beat an equal segment entry into the
-/// wall, and a target in another dimension cannot consume the arrow.
 #[test]
 fn block_tie_wins_and_stale_target_is_ignored() {
     let mut authority = AuthorityState::try_new(limits(), 7).expect("authority");

@@ -1,5 +1,3 @@
-//! Real filesystem and lock behavior for the exclusive disk owner.
-
 use domain::{ChunkPos, Dimension, PlayerId};
 use server::contracts::{
     DiskBackend, IoFaultPoint, LoadedValue, Operation, OwnedSnapshot, SaveKey, SaveRequest,

@@ -1,7 +1,3 @@
-//! Cross-language Agent cases over the real helper: plan with authority,
-//! memory commit with reconcile, block with cancel and shutdown, and release
-//! retry with expiry.
-
 #[path = "memory_authority.rs"]
 mod memory_authority;
 
@@ -30,16 +26,8 @@ use super::process::{
     serve_mcp, spawn_helper, target_pos, wall_deadline_ms,
 };
 
-/// Serializes the helper-spawning tests in this binary: each case runs a
-/// full Python gateway whose MCP-over-loopback calls fail transiently under
-/// parallel contention, so concurrent helpers flake each other with fast
-/// 503s. Cross-binary overlap with the single-helper corpus case is
-/// accepted and watched, not synchronized.
 pub(super) static HELPER_SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
-/// Plans through the real gateway, planner, and model SDK against the real
-/// snapshot tools, then installs the validated mine step through the task
-/// runner and the sessionless ingress authority.
 #[test]
 fn rust_plan_python_mcp_and_authority() {
     let _serial = HELPER_SERIAL
@@ -148,7 +136,6 @@ fn rust_plan_python_mcp_and_authority() {
     child.shutdown("plan");
 }
 
-/// Polls one memory owner until a commit settles or the bound expires.
 fn commits_until(owner: &mut MemoryOwner, timeout: Duration) -> Vec<CommitSettled> {
     let deadline = Instant::now() + timeout;
     loop {
@@ -161,7 +148,6 @@ fn commits_until(owner: &mut MemoryOwner, timeout: Duration) -> Vec<CommitSettle
     }
 }
 
-/// Polls one memory owner until a reconcile settles or the bound expires.
 fn reconciles_until(owner: &mut MemoryOwner, timeout: Duration) -> Vec<ReconcileSettled> {
     let deadline = Instant::now() + timeout;
     loop {
@@ -174,8 +160,6 @@ fn reconciles_until(owner: &mut MemoryOwner, timeout: Duration) -> Vec<Reconcile
     }
 }
 
-/// Commits one reserved operation against the real store, then reconciles
-/// the exact epoch and revision back.
 #[test]
 fn real_memory_commit_reconcile() {
     let _serial = HELPER_SERIAL
@@ -269,8 +253,6 @@ fn real_memory_commit_reconcile() {
     child.shutdown("memory");
 }
 
-/// Submits one run cancel against the admitted run and polls it to the
-/// helper answer.
 fn cancel_run_until(
     agent: &mut LeaseController,
     lease_id: LeaseId,
@@ -305,8 +287,6 @@ fn cancel_run_until(
     cancelled
 }
 
-/// Blocks the helper model, cancels its remote and local requests, then shuts the
-/// lease, registry, model service, and wire down with nothing leaked.
 #[test]
 fn block_cancel_deadline_and_shutdown() {
     let _serial = HELPER_SERIAL
@@ -400,8 +380,6 @@ fn block_cancel_deadline_and_shutdown() {
         host.plan_inflight(companion_id()),
         "local retirement retains the host run until remote cleanup"
     );
-    // HTTP disconnect may have already drained the remote handle. The
-    // idempotent cancel still echoes this run, and the next plan proves capacity.
     let _ = cancel_run_until(&mut agent, lease_id, 46, 45, Duration::from_secs(10));
     let drained = drain_plan_until(
         &mut host,
@@ -511,15 +489,12 @@ fn block_cancel_deadline_and_shutdown() {
     child.shutdown("block");
 }
 
-/// Test-only wire wrapper dropping the first release answer while the real
-/// service, state, and provider stay untouched.
 struct LoseReleaseOnce {
     inner: Arc<AgentHttpWire>,
     armed: AtomicBool,
 }
 
 impl LoseReleaseOnce {
-    /// Arms one dropped release answer over the real wire.
     fn new(inner: Arc<AgentHttpWire>) -> Self {
         Self {
             inner,
@@ -549,8 +524,6 @@ impl AgentWire for LoseReleaseOnce {
     }
 }
 
-/// Loses one release answer, keeps the same lease across the retry, then
-/// proves expiry still skips without an invented receipt.
 #[test]
 fn release_failure_retains_same_lease() {
     let _serial = HELPER_SERIAL

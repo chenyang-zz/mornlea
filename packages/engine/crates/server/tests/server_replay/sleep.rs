@@ -1,47 +1,3 @@
-//! Sleeping settlement and the seasonal morning transition replay.
-//!
-//! Every scene below mirrors a frozen Go oracle row, cited at each case:
-//!
-//! - Sleep entry (`executeInteractBed` in
-//!   `packages/server/sim/entity/sleep.go` with `bedHalfPositions` in
-//!   `packages/server/sim/entity/bed.go`): the authority look ray finds the
-//!   bed, the night window reads the seasonized display phase
-//!   (`IsDisplayNightPhase` over `EffectiveDayPhaseAt` in
-//!   `packages/shared/core/day_phase.go`, 13000..23000 inclusive), a sneaking
-//!   player refuses, a non-bed target settles silently, and either bed half
-//!   records the foot cell as the respawn anchor
-//!   (`TestBedInteractAtNightSleepsAndRecordsFootRespawn`,
-//!   `TestBedSneakRefusesSleep`, `TestBedInteractNonBedTargetIsSilentNoop`).
-//! - The night window follows the seasonized phase, not the linear phase
-//!   (`TestBedNightFollowsSeasonalEffectivePhase`): the same linear phase
-//!   12000 refuses at an equinox (day arc 12000, warp identity) and accepts
-//!   at the winter solstice (day arc 8400, effective phase 14769).
-//! - The day-refusal rows (`TestBedInteractOutsideNightWindowRejected`):
-//!   phases 0, 12999, 23001 and 23999 refuse with a sentinel respawn record
-//!   untouched, the season offset pinning each probe tick to the equinox
-//!   where the warp is the identity.
-//! - Wake conditions (`CommandPlayerInput` handling in
-//!   `packages/server/sim/entity/tick.go`, `applyDamage` in
-//!   `packages/server/sim/entity/player.go`): a move axis or the jump bit
-//!   wakes, look-only input and the sprint bit do not, and real damage wakes.
-//!   The damage wake consumes the explicit victim list the serial reducer
-//!   threads in; an attacker confirmation never enters that list, so its
-//!   recipient does not wake.
-//! - The seasonal morning transition
-//!   (`TestSleepThroughNightLandsOnSeasonalMorning` with
-//!   `settleSleepThroughNight` in `sleep.go` and `EffectiveMorningOffset`,
-//!   `DayArcTicks`, `YearPhaseAt` in `day_phase.go`/`season.go`): with every
-//!   active player asleep the display offset inverts to
-//!   `EffectiveMorningOffset(world_time + 1,
-//!   DayArcTicks(YearPhaseAt(completed, season_offset)), 0)` so the
-//!   seasonized phase lands on the morning arc start once the tick completes,
-//!   the absolute clock never moves, and every sleeper wakes. A disconnect
-//!   mid-sleep shrinks the eligible set, and the unverified bed record
-//!   survives the transition (the `TestDeathWithUnverifiedRespawnKeepsRecord`
-//!   retention rule carried across the morning).
-//!
-//! No case chooses a value the oracle does not pin.
-
 use domain::{
     BlockPos, ChunkPos, Dimension, FiniteVec3, HeldActions, LookAngles, MotionState,
     MotionStateParts, Movement, PlayerControl, PlayerControlParts, Season, SurvivalState,
@@ -60,31 +16,17 @@ use storage::{ItemStack, PlayerLocation, PlayerSave};
 
 const AIR: u16 = 0;
 const STONE: u16 = 2;
-const BED_FOOT_SOUTH: u16 = 76; // `core.BedFootSouthID`
-const BED_HEAD_SOUTH: u16 = 80; // `core.BedHeadSouthID`
+const BED_FOOT_SOUTH: u16 = 76;
+const BED_HEAD_SOUTH: u16 = 80;
 
-/// Winter-solstice season offset of the frozen Go morning fixture:
-/// `216000 + core.YearTicks - (18000+1)%core.YearTicks` pins completed time
-/// 18001 at year index 216000 (`TestSleepThroughNightLandsOnSeasonalMorning`).
 const WINTER_SOLSTICE_SEASON_OFFSET: u32 = 485_999;
-/// Absolute world time of the frozen morning fixture (`settleWorldTime`).
 const SETTLE_WORLD_TIME: u64 = 18_000;
-/// The completed time the offset inverts against (`worldTime + 1`).
 const COMPLETED_WORLD_TIME: u64 = 18_001;
-/// Winter day arc at year phase 0.75: `DayArcTicks` = round(0.35 * 24000).
 const WINTER_DAY_ARC: u16 = 8_400;
-/// `EffectiveMorningOffset(18001, 8400, 0)` = (0 + 24000 - 18001) % 24000.
 const EXPECTED_MORNING_OFFSET: u16 = 5_999;
-/// Season offsets of `TestBedNightFollowsSeasonalEffectivePhase` for linear
-/// time 60000: the autumn-equinox pin `144000-60000` keeps the day arc at
-/// 12000 (warp identity), the winter-solstice pin `216000-60000` compresses
-/// linear 12000 into the night window.
 const EQUINOX_SEASON_OFFSET: u32 = 84_000;
 const SOLSTICE_SEASON_OFFSET: u32 = 156_000;
 
-/// The equinox season offset that pins one probe tick's year index to zero,
-/// where the day arc is 12000 and the warp is the identity
-/// (`TestBedInteractOutsideNightWindowRejected`).
 fn equinox_offset(world_time: u64) -> u32 {
     (288_000 - (world_time % 288_000) as u32) % 288_000
 }
@@ -108,10 +50,6 @@ fn admitted(tag: u8, name: &str) -> protocol::AdmittedLogin {
     admit_login(inbound).expect("admitted login")
 }
 
-/// Mints `count` distinct session identities through the real admission path
-/// on one throwaway authority. Session keys are process-local numbers, so
-/// keys minted on a throwaway authority are valid fixture identities for the
-/// replay authority, and one shared mint keeps the keys distinct.
 fn mint_sessions(count: usize) -> Vec<SessionKey> {
     let mut mint = AuthorityState::try_new(
         ServerLimits::try_new(8, 4096, 512, 64, 64, 1_048_576).expect("limits"),
@@ -263,11 +201,6 @@ fn observation(pos: BlockPos, block: u16) -> BlockObservation {
     BlockObservation::try_new(overworld_key(pos), 1, 1, pos, block).expect("block observation")
 }
 
-/// Stages a fully observed corridor around the eye-to-bed sight line so the
-/// authority ray never reads an unobserved cell. The columns beside the aim
-/// column are staged too because the look inverse is computed in `f32`, so a
-/// rounding-drifted ray can graze a neighbor column; the Go oracle reads a
-/// loaded region where those neighbors are observed air.
 fn stage_corridor(context: &mut TickContext<'_>, x: i32, cells: &[(i32, i32, i32, u16)]) {
     for column in x - 1..=x + 1 {
         for y in 1..=3 {
@@ -281,8 +214,6 @@ fn stage_corridor(context: &mut TickContext<'_>, x: i32, cells: &[(i32, i32, i32
     }
 }
 
-/// The Go `lookAtPoint` inverse of `LookDirection`
-/// (`packages/server/sim/entity/farming_test.go`).
 fn look_at_point(eye: [f32; 3], point: [f32; 3]) -> (f32, f32) {
     let dx = f64::from(point[0] - eye[0]);
     let dy = f64::from(point[1] - eye[1]);
@@ -325,10 +256,6 @@ fn batch_call() -> RuleCall<'static> {
     }
 }
 
-/// The publication world record the morning transition must leave behind:
-/// the display offset changes, the absolute clock does not, and the season
-/// fields derive from the not-yet-advanced tick-start time (year index
-/// 215999: still autumn, in-season progress 255).
 fn expected_world(day_phase_offset: u16) -> WorldState {
     WorldState::try_new(WorldStateParts {
         day_phase_offset,
@@ -341,10 +268,6 @@ fn expected_world(day_phase_offset: u16) -> WorldState {
     .expect("published world")
 }
 
-/// The test-local oracle for one seasonized phase, mirroring the Go
-/// `EffectiveDayPhaseAt` chain (`YearPhaseAt`, `DayArcTicks`,
-/// `EffectiveDayPhase` in `packages/shared/core/day_phase.go` and
-/// `season.go`) so the frozen landing is checked, not trusted.
 fn effective_phase_at(world_time: u64, offset: u16, season_offset: u32) -> u16 {
     let year_ticks = 288_000u64;
     let day_ticks = 24_000u32;
@@ -365,9 +288,6 @@ fn effective_phase_at(world_time: u64, offset: u16, season_offset: u32) -> u16 {
     }
 }
 
-/// The frozen fixture's day-arc precondition row: the winter arc is the short
-/// one, exactly 8400 (`arc >= core.DayLengthTicks/2` guard in
-/// `TestSleepThroughNightLandsOnSeasonalMorning`).
 fn fixture_day_arc_is_winter_short() -> bool {
     let year_ticks = 288_000u64;
     let year_index = (COMPLETED_WORLD_TIME % year_ticks
@@ -382,27 +302,15 @@ fn fixture_day_arc_is_winter_short() -> bool {
     arc < 12_000 && arc == i64::from(WINTER_DAY_ARC)
 }
 
-/// The frozen morning row, end to end
-/// (`TestSleepThroughNightLandsOnSeasonalMorning`): two active sleepers
-/// invert the display offset to the season's morning arc start while the
-/// absolute clock stays put, a disconnect mid-sleep updates the eligible
-/// count without changing the landing, one awake player and an empty active
-/// set each keep the record unchanged, and the unverified bed anchor
-/// survives the transition.
 #[test]
 fn seasonal_morning_disconnect_and_respawn() {
     let sessions = mint_sessions(2);
     let one = sessions[0];
     let two = sessions[1];
-    // The unverified anchor points into a far chunk with no staged
-    // observation, exactly the unready record the retention rule keeps.
     let unready_anchor = BlockPos::new(40, 1, 40);
     let record = SleepState::try_new(vec![(one, Dimension::OVERWORLD, unready_anchor)], 0, None)
         .expect("sleep record");
 
-    // Both players asleep and active: the transition fires with the frozen
-    // offset, the absolute clock stays at 18000, every sleeper wakes, and
-    // the unready bed record is retained.
     let mut state = authority();
     let mut context = harness_context(&mut state);
     context
@@ -441,9 +349,6 @@ fn seasonal_morning_disconnect_and_respawn() {
         context.events().is_empty(),
         "the morning transition publishes no routed events"
     );
-    // The Go oracle rows: the winter arc is the short one, and the
-    // seasonized phase at the completed time under the new offset lands
-    // exactly on the morning arc start.
     assert!(fixture_day_arc_is_winter_short());
     assert_eq!(
         effective_phase_at(
@@ -454,9 +359,6 @@ fn seasonal_morning_disconnect_and_respawn() {
         0
     );
 
-    // A disconnect mid-sleep updates the eligible count: with session two
-    // gone the remaining single sleeper is the whole active set, and the
-    // transition fires with the identical landing.
     let mut state = authority();
     let mut context = harness_context(&mut state);
     context
@@ -487,9 +389,6 @@ fn seasonal_morning_disconnect_and_respawn() {
         Some(expected_world(EXPECTED_MORNING_OFFSET))
     );
 
-    // One awake player blocks the transition and the offset stays zero,
-    // mirroring the two-player row of
-    // `TestBedInteractAtNightSleepsAndRecordsFootRespawn`.
     let mut state = authority();
     let mut context = harness_context(&mut state);
     context
@@ -518,7 +417,6 @@ fn seasonal_morning_disconnect_and_respawn() {
         "nothing publishes when blocked"
     );
 
-    // No active players at all: the Go empty-session return keeps everything.
     let mut state = authority();
     let mut context = harness_context(&mut state);
     context
@@ -535,12 +433,6 @@ fn seasonal_morning_disconnect_and_respawn() {
     assert_eq!(context.read().world(), None);
 }
 
-/// Movement wake rows (`TestMovementInputCancelsSleepingKeepsRespawnPoint`
-/// with the tick.go input handler): a move axis or the jump bit wakes, a
-/// look-only input and the sprint bit do not, real damage wakes through the
-/// survival provider's victim-routed combat hit, and a hostile-target hit is
-/// an attacker confirmation that does not wake. Every wake keeps the bed
-/// record.
 #[test]
 fn movement_and_damage_wake_keep_respawn_record() {
     let sessions = mint_sessions(2);
@@ -557,8 +449,6 @@ fn movement_and_damage_wake_keep_respawn_record() {
     )
     .expect("sleep record");
 
-    // MoveX wakes: session one leaves the sleeping set, no transition fires
-    // (an active player is awake), and both bed records survive.
     let mut state = authority();
     let mut context = harness_context(&mut state);
     context
@@ -584,7 +474,6 @@ fn movement_and_damage_wake_keep_respawn_record() {
     assert_eq!(outcome.report.applied, 0);
     assert_eq!(outcome.record, record, "a wake never drops a bed record");
 
-    // MoveZ wakes.
     let mut state = authority();
     let mut context = harness_context(&mut state);
     context
@@ -608,7 +497,6 @@ fn movement_and_damage_wake_keep_respawn_record() {
         .expect("movez-wake settlement");
     assert_eq!(outcome.sleeping, vec![two]);
 
-    // Jump wakes.
     let mut state = authority();
     let mut context = harness_context(&mut state);
     context
@@ -632,8 +520,6 @@ fn movement_and_damage_wake_keep_respawn_record() {
         .expect("jump-wake settlement");
     assert_eq!(outcome.sleeping, vec![two]);
 
-    // Look-only input does not wake: the neutral input row keeps both
-    // sleepers asleep and therefore fires the morning transition.
     let mut state = authority();
     let mut context = harness_context(&mut state);
     context
@@ -658,7 +544,6 @@ fn movement_and_damage_wake_keep_respawn_record() {
     assert!(outcome.sleeping.is_empty());
     assert_eq!(outcome.report.applied, 1);
 
-    // The sprint bit alone does not wake either.
     let mut state = authority();
     let mut context = harness_context(&mut state);
     context
@@ -683,10 +568,6 @@ fn movement_and_damage_wake_keep_respawn_record() {
     assert!(outcome.sleeping.is_empty());
     assert_eq!(outcome.report.applied, 1);
 
-    // Real damage wakes through the reducer-threaded explicit victim list
-    // (`TestDamageCancelsSleepingKeepsRespawnPoint`); the bed record stays.
-    // An attacker confirmation never enters that list, so its recipient
-    // keeps sleeping.
     let mut state = authority();
     let mut context = harness_context(&mut state);
     context
@@ -706,12 +587,6 @@ fn movement_and_damage_wake_keep_respawn_record() {
     assert_eq!(outcome.record, record, "a wake never drops a bed record");
 }
 
-/// Night entry records the foot anchor from either bed half
-/// (`TestBedInteractAtNightSleepsAndRecordsFootRespawn`): the sleeping
-/// record gains `(session, dimension, foot)`, the runtime respawn anchor the
-/// survival death path reads points at the same foot cell, re-entry in a
-/// second bed replaces the anchor instead of duplicating it, and the carried
-/// display offset fields pass through untouched.
 #[test]
 fn night_entry_records_foot_respawn_from_either_half() {
     let sessions = mint_sessions(2);
@@ -745,7 +620,6 @@ fn night_entry_records_foot_respawn_from_either_half() {
     let carried = SleepState::try_new(Vec::new(), u64::from(EXPECTED_MORNING_OFFSET), None)
         .expect("carried record");
 
-    // Either half accepts the entry; the record stores the foot cell.
     for target in [foot, head] {
         let center = [
             target.x() as f32 + 0.5,
@@ -785,8 +659,6 @@ fn night_entry_records_foot_respawn_from_either_half() {
         );
     }
 
-    // A second player entering adds their own row; a re-entry by the first
-    // player replaces instead of duplicating.
     context
         .stage(RuleEffect::Actor(player_actor(
             two,
@@ -827,9 +699,6 @@ fn night_entry_records_foot_respawn_from_either_half() {
     );
 }
 
-/// Night entry preserves a staged workbench anchor while recording respawn:
-/// Go sleep never clears the bench position, so the lifecycle keeps
-/// revalidating a benched sleeper instead of silently disarming.
 #[test]
 fn night_entry_preserves_staged_workbench_anchor() {
     let one = mint_sessions(1)[0];
@@ -907,9 +776,6 @@ fn night_entry_preserves_staged_workbench_anchor() {
     );
 }
 
-/// Sneak refusal, day refusal and a miss all leave the record untouched
-/// (`TestBedSneakRefusesSleep`, `TestBedInteractOutsideNightWindowRejected`
-/// with its sentinel respawn row).
 #[test]
 fn sneak_day_and_miss_refusals_keep_record() {
     let one = mint_sessions(1)[0];
@@ -923,8 +789,6 @@ fn sneak_day_and_miss_refusals_keep_record() {
     let (yaw, pitch) = look_at_point(eye, [3.5, 1.5, 5.5]);
     let interaction = bed_interaction(one, yaw, pitch, 10);
 
-    // Sneak refusal: a held sneak bit refuses the entry with zero state
-    // change and no respawn anchor staged.
     let mut state = authority();
     let mut context = harness_context(&mut state);
     context
@@ -977,9 +841,6 @@ fn sneak_day_and_miss_refusals_keep_record() {
     );
     assert!(context.events().is_empty());
 
-    // Day refusal at the frozen boundary phases: the season offset pins each
-    // probe tick to the equinox so the seasonized phase equals the linear
-    // phase, and no respawn anchor is staged on any refusal.
     for phase in [0u64, 12_999, 23_001, 23_999] {
         let mut state = authority();
         let mut context = harness_context(&mut state);
@@ -1017,8 +878,6 @@ fn sneak_day_and_miss_refusals_keep_record() {
         );
     }
 
-    // A ray that meets no observed block within reach refuses with the
-    // record untouched (the Go `RejectNoTarget` row).
     let mut state = authority();
     let mut context = harness_context(&mut state);
     context
@@ -1037,8 +896,6 @@ fn sneak_day_and_miss_refusals_keep_record() {
         )))
         .expect("actor");
     stage_corridor(&mut context, 3, &[]);
-    // The walk continues to the full interaction reach past the would-be
-    // target, so the staged air covers the entire ray span.
     for column in 2..=4 {
         for y in 1..=3 {
             for z in 0..4 {
@@ -1050,10 +907,6 @@ fn sneak_day_and_miss_refusals_keep_record() {
     assert_eq!(outcome, Err(ServerError::InvalidInput { field: "sleep" }));
 }
 
-/// The night window reads the seasonized phase
-/// (`TestBedNightFollowsSeasonalEffectivePhase`): the same linear phase
-/// 12000 refuses at the autumn equinox (day arc 12000, warp identity) and
-/// accepts at the winter solstice (day arc 8400, effective phase 14769).
 #[test]
 fn night_window_follows_seasonal_effective_phase() {
     let one = mint_sessions(1)[0];
@@ -1107,9 +960,6 @@ fn night_window_follows_seasonal_effective_phase() {
     }
 }
 
-/// A non-bed target settles silently
-/// (`TestBedInteractNonBedTargetIsSilentNoop`): no rejection, no sleeping
-/// record, no respawn anchor, no events.
 #[test]
 fn non_bed_target_is_silent_noop() {
     let one = mint_sessions(1)[0];
@@ -1131,7 +981,6 @@ fn non_bed_target_is_silent_noop() {
             0.0,
         )))
         .expect("actor");
-    // The Go fixture's stone column at (0,2,5) with the air corridor to it.
     stage_corridor(&mut context, 0, &[(0, 2, 5, STONE)]);
     let eye = [0.5, 1.0 + 1.62, 8.5];
     let (yaw, pitch) = look_at_point(eye, [0.5, 2.5, 5.5]);
@@ -1156,12 +1005,6 @@ fn non_bed_target_is_silent_noop() {
     assert!(context.events().is_empty());
 }
 
-/// The checked sleep record bound caps the record at eight bed rows
-/// (`SleepState::try_new` with the frozen `MAX_SLEEP_BEDS` bound): a record
-/// at the bound accepts a listed session's re-entry as a replace, so the row
-/// count never grows past the bound. Admission caps concurrent players, while
-/// session identities increase across retirement and replacement. A new key
-/// against a full retained record therefore has a separate atomic-refusal case.
 #[test]
 fn full_record_replaces_within_bound() {
     let sessions = mint_sessions(8);
@@ -1196,8 +1039,6 @@ fn full_record_replaces_within_bound() {
     );
     let (yaw, pitch) = look_at_point([3.5, 1.0 + 1.62, 9.5], [3.5, 1.5, 5.5]);
 
-    // The eighth session re-entering from a second bed replaces its row
-    // within the bound.
     let replaced_anchor = BlockPos::new(7, 1, 5);
     context
         .stage(RuleEffect::Actor(player_actor(
@@ -1228,11 +1069,6 @@ fn full_record_replaces_within_bound() {
     );
 }
 
-/// The frozen phase entry: exactly the two owned shapes report zero work
-/// from the bare call because both bodies consume reducer-carried
-/// bookkeeping the frozen `RuleCall` cannot bring (the accepted furnace
-/// batch precedent); every other shape refuses without effect, including the
-/// door interaction kind that belongs to the placement provider.
 #[test]
 fn entry_shape_gate_reports_zero_work_and_refuses_foreign_shapes() {
     let one = mint_sessions(1)[0];
@@ -1260,7 +1096,6 @@ fn entry_shape_gate_reports_zero_work_and_refuses_foreign_shapes() {
     assert_eq!(context.read().world(), None);
     assert!(context.events().is_empty());
 
-    // A door-kind internal payload belongs to the placement provider.
     let door = AuthorityInteraction {
         session: one,
         look: LookAngles::try_new(0.0, 0.0).expect("look"),
@@ -1271,7 +1106,6 @@ fn entry_shape_gate_reports_zero_work_and_refuses_foreign_shapes() {
         provider::run(&mut context, bed_call(&door)),
         Err(ServerError::InvalidInput { field: "phase" })
     );
-    // Wrong phase, actor payload and command payload all refuse.
     let wrong_phase = RuleCall {
         phase: RulePhase::Interaction,
         actor: None,
@@ -1294,15 +1128,12 @@ fn entry_shape_gate_reports_zero_work_and_refuses_foreign_shapes() {
     );
 }
 
-/// Night entry shares the interaction classifier: the bed ray passes water
-/// and open doors to the foot below, while a closed door is the hit and
-/// settles as the silent non-bed no-op with the record untouched.
 #[test]
 fn night_entry_passes_transparent_cells() {
-    const WATER_SOURCE: u16 = 27; // `core.WaterSourceID`
-    const WATER_FLOWING: u16 = 34; // `core.WaterLevel7ID`
-    const DOOR_LOWER_SOUTH_OPEN: u16 = 63; // `core.DoorLowerSouthOpen`
-    const DOOR_LOWER_SOUTH_CLOSED: u16 = 62; // `core.DoorLowerSouthClosed`
+    const WATER_SOURCE: u16 = 27;
+    const WATER_FLOWING: u16 = 34;
+    const DOOR_LOWER_SOUTH_OPEN: u16 = 63;
+    const DOOR_LOWER_SOUTH_CLOSED: u16 = 62;
     let foot = BlockPos::new(3, 1, 5);
     let eye = [3.5, 1.0 + 1.62, 9.5];
     for corridor in [WATER_SOURCE, WATER_FLOWING, DOOR_LOWER_SOUTH_OPEN] {
@@ -1390,8 +1221,6 @@ fn night_entry_passes_transparent_cells() {
     assert!(outcome.1.beds.is_empty());
 }
 
-/// Refusals preserve all observable authority lanes, including the caller-owned
-/// sleep record and sleeping set that fixture snapshots do not carry.
 #[derive(Clone, Debug, PartialEq)]
 struct SleepEntryProbe {
     state: server::contracts::FixtureState,
@@ -1418,9 +1247,6 @@ fn entry_probe(context: &TickContext<'_>, cells: &[BlockPos]) -> SleepEntryProbe
     }
 }
 
-/// Real admission can mint a ninth lifetime identity after retirement frees
-/// capacity. Until retained anchors are pruned by their owner, a full record
-/// refuses that new key without publishing any part of the attempted entry.
 #[test]
 fn replacement_session_full_record_refuses_without_effect() {
     let mut state = authority();
@@ -1495,9 +1321,6 @@ fn replacement_session_full_record_refuses_without_effect() {
     assert_eq!(carried, before.record);
 }
 
-/// Float spacing near the upper integer edge leaves the closest lower origin
-/// 127 cells away. A longer admitted ray and observed air corridor reach the
-/// exact target without fabricating a kernel hit or changing production geometry.
 fn stage_edge_scene(
     context: &mut TickContext<'_>,
     session: SessionKey,
@@ -1582,10 +1405,6 @@ fn stage_edge_scene(
     bed_interaction(session, yaw, 0.0, 1)
 }
 
-/// Each directional overflow is reached through an actual observed bed hit.
-/// Upper-edge hits use a representable origin and a fully observed corridor;
-/// increasing the fixture's admitted reach keeps ray geometry real despite
-/// float spacing near the integer limit. Partner refusal changes no authority lane.
 #[test]
 fn bed_partner_coordinate_overflow_refuses_without_effect() {
     let mut failed_refusals = Vec::new();
@@ -1631,8 +1450,6 @@ fn bed_partner_coordinate_overflow_refuses_without_effect() {
     );
 }
 
-/// Opposite-facing halves at the same coordinate edges have representable
-/// partners. They retain source respawn-foot resolution and caller-owned commit.
 #[test]
 fn bed_partner_coordinate_edges_keep_representable_pairs() {
     for (target, block, foot) in [

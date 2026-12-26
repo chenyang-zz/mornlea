@@ -1,5 +1,3 @@
-//! Real Memory login and native tick feed one background disk save recipe.
-//! This does not accept live actor targets or authoritative save ACK policy.
 use domain::{ChunkPos, Dimension, PlayerId};
 use protocol::{
     ClientPacket, LoginStart, PlayerInput, ProtocolCodec, SelectHotbar, ServerPacket, State,
@@ -138,7 +136,6 @@ impl Clock for StepClock {
         1000
     }
 }
-// Both owners must close before the world directory is reused or removed.
 struct Fixture {
     generation: GenerationPool,
     store: AutosaveScheduler<DiskStore>,
@@ -224,7 +221,6 @@ impl Drop for Fixture {
     fn drop(&mut self) {
         let generated = self.generation.close(deadline());
         let stored = self.store.close(deadline());
-        // Failed joins preserve the fixture tree for the still-owning process.
         self.root.1 = generated.is_ok() && stored.is_ok();
     }
 }
@@ -334,7 +330,6 @@ fn actual_player_pose_and_inventory_projection_survive_disk_reopen() {
     );
     assert_eq!(state.live_chunk_facts(key()).unwrap().persisted_revision, 9);
     let actor_key = ActorKey::Player(session);
-    // End the immutable authority loan before transport intake and tick execution.
     let old = {
         let before = state.settled_read().unwrap();
         let pre = before.actor(actor_key).unwrap();
@@ -378,7 +373,6 @@ fn actual_player_pose_and_inventory_projection_survive_disk_reopen() {
     let publication = state.advance_tick(TickBudget::full()).unwrap();
     assert_eq!(publication.counters.commands, 2);
     assert_eq!(state.session(session).unwrap().last_applied_sequence, 2);
-    // Project current owners while the healthy committed authority is borrowed.
     let projected = {
         let settled = state.settled_read().unwrap();
         assert_eq!(
@@ -475,7 +469,6 @@ fn actual_player_pose_and_inventory_projection_survive_disk_reopen() {
     );
     assert_eq!(completion.committed, completion.submitted);
     assert_eq!(completion.error, None);
-    // Direct provider completion proves disk flow, not AuthorityState actor ACK.
     fixture.close();
     let mut reopened = DiskStore::open(&fixture.root.0, options()).unwrap();
     let loaded = reopened.load(SaveKey::Player(player())).unwrap();

@@ -1,8 +1,3 @@
-//! Executing consumer double for the authoritative server contract.
-//!
-//! A passing double shows that the declared ports accept and reject owned
-//! values. It is not acceptance of a world rule, reducer, transport, or disk.
-
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 

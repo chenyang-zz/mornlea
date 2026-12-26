@@ -1,6 +1,3 @@
-//! Real Python memory/lease/wire ownership through retryable shutdown.
-//! Non-memory lifecycle doubles expose phase ordering, not disk durability.
-
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -32,8 +29,6 @@ impl Events {
     }
 }
 
-/// Lose a response only after actual HTTP commits; gate reconcile without
-/// fabricating remote memory. The next attempt observes the real stored result.
 struct MemoryFaults {
     inner: AgentHttpWire,
     lose_commit: AtomicBool,
@@ -93,7 +88,6 @@ impl AgentWire for MemoryFaults {
     }
 }
 
-/// A failed assertion also opens the test gate before helper teardown.
 struct OpenGateOnDrop(Arc<MemoryFaults>);
 impl Drop for OpenGateOnDrop {
     fn drop(&mut self) {
@@ -101,7 +95,6 @@ impl Drop for OpenGateOnDrop {
     }
 }
 
-// One semantic reservation may also retain the held request's cancellation join.
 fn valid_held_reconcile_outstanding(reported: usize, owned: usize) -> bool {
     reported == owned && matches!(reported, 1 | 2)
 }
@@ -131,7 +124,6 @@ fn unused() -> ServerError {
     }
 }
 
-/// Explicit non-memory doubles only record the shutdown boundary calls.
 struct Lifecycle(Events);
 impl FinalReducer for Lifecycle {
     fn reduce_final(&mut self, authority: &mut AuthorityState) -> Result<u64, ServerError> {
@@ -255,7 +247,6 @@ fn real_memory_shutdown_retry_confirms_lost_commit_before_release() {
             tombstone: None,
         },
     );
-    // The real gateway establishes the companion epoch on initial reconcile.
     owner.reconcile(companion_id(), request_id(50)).unwrap();
     let until = Instant::now() + Duration::from_secs(5);
     loop {

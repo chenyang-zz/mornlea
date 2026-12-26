@@ -1,14 +1,3 @@
-//! Companion task host: gate fencing, world revalidation, and capacity.
-//!
-//! Expected values mirror the Go authority in
-//! `packages/server/server/companion_manager.go` (`applyPlannerOutcome` drops
-//! unmatched outcomes without touching the active gate and
-//! `plannerOutcomeMatchesCurrentAuthority` rebuilds the current world before
-//! accepting a plan) and the bounded companion inbox (`companion.MaxActive`).
-//! Cases run the real lease over deterministic loopback HTTP or a panicking
-//! wire, alongside scripted `AgentHandle` cases. All use the real snapshot
-//! registry.
-
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::io::{Read, Write};
 use std::net::TcpListener;
@@ -35,8 +24,6 @@ use server::contracts::{
 use server::core::companion_ingress::{CompanionIngress, CompanionTaskGate};
 use storage::ItemStack;
 
-/// Step clock the harness holds fixed; the business RPC uses real loopback
-/// I/O, so the clock only fences lease and snapshot lifetimes.
 struct StepClock {
     now: Mutex<Instant>,
 }
@@ -63,8 +50,6 @@ impl Clock for StepClock {
     }
 }
 
-/// Deterministic entropy cycling bytes `0, 1, ...`, mirroring the Go
-/// `snapshotTestEntropy` cycle.
 struct CycleEntropy {
     next: Mutex<u8>,
 }
@@ -114,20 +99,14 @@ fn look(yaw: f32, pitch: f32) -> LookAngles {
     LookAngles::try_new(yaw, pitch).expect("fixture look")
 }
 
-/// Mine target shared by the frozen snapshot and the current world: block
-/// `(8, 63, -2)` inside the `(0, 56, -16)` projection.
 fn target() -> BlockPos {
     BlockPos::new(8, 63, -2)
 }
 
 fn target_chunk() -> ChunkPos {
-    // Go `BlockPos.Chunk` uses arithmetic shift: `8 >> 4 == 0`,
-    // `-2 >> 4 == -1`.
     ChunkPos::new(0, -1)
 }
 
-/// Frozen planning snapshot with a chest at the mine target, chest revision
-/// 12, and three oak planks in slot zero.
 fn fixture_snapshot(source_tick: u64) -> server::contracts::PlanningSnapshot {
     use server::contracts::{
         PlanningSnapshot, SnapshotBlock, SnapshotChunkRevision, SnapshotCompanion, SnapshotIssuer,
@@ -135,13 +114,10 @@ fn fixture_snapshot(source_tick: u64) -> server::contracts::PlanningSnapshot {
     };
 
     let mut ready = vec![0u8; 137];
-    // Column `dx * 33 + dz` of the target inside the projection origin
-    // `(-10, 57, -16)` derived from the companion floor `(6, 65, 0)`.
     ready[(18 * 33 + 14) / 8] |= 1 << ((18 * 33 + 14) % 8);
     let mut heights = vec![-65i16; 1089];
     heights[18 * 33 + 14] = 64;
     let mut blocks = vec![0u16; 18_513];
-    // Voxel `(dx * 17 + dy) * 33 + dz` of the target.
     blocks[(18 * 17 + 6) * 33 + 14] = 11;
     let mut inventory = [ItemStack {
         item: 0,
@@ -196,7 +172,6 @@ fn fixture_snapshot(source_tick: u64) -> server::contracts::PlanningSnapshot {
     .expect("fixture snapshot")
 }
 
-/// Current world matching the frozen snapshot exactly.
 fn matching_world(tick: u64) -> CurrentWorld {
     let mut blocks = BTreeMap::new();
     blocks.insert(target(), 11);
@@ -260,9 +235,6 @@ fn mine_target_plan() -> AgentPlan {
     .unwrap()
 }
 
-/// Scripted `AgentHandle` double: FIFO poll script, observed submits, and a
-/// cancel log. Request ids are echoed from the submitted business request,
-/// exactly like the lease provider keys its slots.
 struct ScriptAgent {
     polls: Mutex<VecDeque<AgentPoll>>,
     submitted: Mutex<Vec<AgentRequest>>,
@@ -390,8 +362,6 @@ fn plan_dispatch(request_tag: u8, run_tag: u8, source_tick: u64) -> PlanDispatch
     }
 }
 
-/// A malformed terminal result releases only its current request's gate;
-/// invalid generation is rejected at install without affecting another companion.
 #[test]
 fn invalid_terminal_releases_only_its_current_gate() {
     let (_, clock) = StepClock::start();
@@ -450,9 +420,6 @@ fn invalid_terminal_releases_only_its_current_gate() {
     assert!(host.plan_inflight(companion_at(1)));
 }
 
-/// The tick install revalidates the arriving plan against the current world:
-/// a changed dense target rejects the action with no staged world effect,
-/// while the unchanged world installs and emits the first task action.
 #[test]
 fn plan_current_world_revalidation() {
     let (_start, clock) = StepClock::start();
@@ -493,7 +460,6 @@ fn plan_current_world_revalidation() {
     }
     assert_eq!(host.outcome_len(), 1);
 
-    // The dense target changed from chest to furnace after the freeze.
     let mut changed = matching_world(101);
     changed.blocks.insert(target(), 9);
     let installed = host.install(101, fence, &changed);
@@ -511,8 +477,6 @@ fn plan_current_world_revalidation() {
         }]
     );
 
-    // A fresh dispatch against the unchanged world installs and emits the
-    // mine hold with the exact dispatch identities.
     let mut dispatch = plan_dispatch(44, 45, 102);
     dispatch.lease = lease_id;
     dispatch.lease_fence = fence;
@@ -554,8 +518,6 @@ fn plan_current_world_revalidation() {
         ]
     );
 
-    // The emitted envelope admits through the real sessionless ingress
-    // against the gate frozen from the dispatch identities.
     let mut ingress = CompanionIngress::try_new().unwrap();
     let gate = CompanionTaskGate::try_new(
         envelope.companion_id,
@@ -573,8 +535,6 @@ fn plan_current_world_revalidation() {
     assert_eq!(receipt.tick(), 102);
 }
 
-/// Four workers fill the host; the fifth dispatch is refused before any
-/// side effect, and the outcome queue never stages world effects by itself.
 #[test]
 fn four_then_five_no_world_effect() {
     let (_start, clock) = StepClock::start();
@@ -615,8 +575,6 @@ fn four_then_five_no_world_effect() {
     assert!(installed.rejected.is_empty());
 }
 
-/// Counting `SnapshotPort` wrapper proving a refused dispatch performs no
-/// registry side effect.
 struct CountingSnapshots {
     inner: SnapshotRegistry,
     registers: usize,
@@ -672,11 +630,8 @@ impl SnapshotPort for CountingSnapshots {
     }
 }
 
-/// Observed loopback requests by route and raw body.
 type ObservedRequests = Arc<Mutex<Vec<(String, Vec<u8>)>>>;
 
-/// Deterministic loopback Agent server: echoes the observed request identity
-/// into schema-exact Acquire and Plan replies with a fixed mine plan.
 struct EchoServer {
     endpoint: String,
     observed: ObservedRequests,
@@ -796,8 +751,6 @@ fn read_request(stream: &mut std::net::TcpStream) -> Option<(String, Vec<u8>)> {
     Some((path, body))
 }
 
-/// Extracts one string field from the flat request JSON the host encoder
-/// writes; the encoder emits exact `"key":"value"` pairs.
 fn field_text(body: &[u8], key: &str) -> String {
     let text = String::from_utf8_lossy(body).into_owned();
     let needle = format!("\"{key}\":\"");
@@ -809,7 +762,6 @@ fn field_text(body: &[u8], key: &str) -> String {
     text[start..end].to_owned()
 }
 
-/// Extracts one integer field from the flat request JSON.
 fn field_number(body: &[u8], key: &str) -> String {
     let text = String::from_utf8_lossy(body).into_owned();
     let needle = format!("\"{key}\":");
@@ -846,9 +798,6 @@ fn reply_for(path: &str, body: &[u8]) -> String {
     }
 }
 
-/// Every failure path cancels its registry entry and sends an independent
-/// `CancelRun` for the admitted run: an invalid model output fails the plan
-/// while a transport failure only marks it unavailable.
 #[test]
 fn failed_outcome_cancels_registry_and_run() {
     let (_start, clock) = StepClock::start();
@@ -870,8 +819,6 @@ fn failed_outcome_cancels_registry_and_run() {
         code: AgentErrorCode::InvalidModelOutput,
         status: 422,
     }));
-    // Each independent `CancelRun` answers at once so the drain never waits;
-    // the cancel polls interleave with the failure polls in drain order.
     script.push(AgentPoll::Completed(AgentResponse::Cancel(
         CancelResponse {
             leased: first.leased.clone(),
@@ -923,9 +870,6 @@ fn failed_outcome_cancels_registry_and_run() {
     assert_eq!(failures[1].kind, PlanFailKind::Unavailable);
 }
 
-/// Dialogue dispatch admits one request per companion, skips a busy
-/// companion or full workers without queueing, and refuses oversized
-/// persona text before any side effect.
 #[test]
 fn dialogue_persona_bound_and_skip() {
     let (_start, clock) = StepClock::start();
@@ -1086,7 +1030,6 @@ fn host_retirement_refusal_bounds_admission_then_reaps() {
             .terminals
             .insert(id, AgentPoll::Failed(ServerError::Disconnected));
         script.refuse_retirement.insert(id);
-        // Independent cleanup finishes; only the original HTTP retirement refuses.
         script.push(AgentPoll::Failed(ServerError::Disconnected));
         host.drain_outcomes(&mut script, &mut snapshots, &*clock)
             .unwrap();
@@ -1255,9 +1198,6 @@ fn real_http_host_reclaims_more_than_sixty_four_plan_cycles() {
     agent.close(Deadline::at(clock.monotonic())).unwrap();
 }
 
-/// Panic in the actual business worker while control and run cleanup echo
-/// their owned identities. Recording happens before the panic without
-/// retaining a poisoned mutex or replacing the lease's retirement behavior.
 #[derive(Default)]
 struct PanicPlanWire {
     requests: Mutex<Vec<AgentRequest>>,
@@ -1294,9 +1234,6 @@ impl AgentWire for PanicPlanWire {
     }
 }
 
-/// A panicked join reports its failure on first retirement, then leaves an
-/// absent request for the host's retry. That retry must reclaim the cleanup
-/// charge so repeated failures cannot exhaust the 64 business slots.
 #[test]
 fn real_lease_host_reclaims_more_than_sixty_four_panicked_plan_cycles() {
     let (_, clock) = StepClock::start();
@@ -1371,8 +1308,6 @@ fn real_lease_host_reclaims_more_than_sixty_four_panicked_plan_cycles() {
         assert_eq!(snapshots.completes, 0);
         assert!(snapshots.inner.complete(snapshot_id).is_err());
 
-        // A later drain retries any refused join retirement without replaying
-        // the transferred failure or touching its already cancelled snapshot.
         let report = host
             .drain_outcomes(&mut agent, &mut snapshots, &*clock)
             .unwrap();
@@ -1404,9 +1339,6 @@ fn real_lease_host_reclaims_more_than_sixty_four_panicked_plan_cycles() {
     assert!(wire.closed.load(Ordering::SeqCst));
 }
 
-/// Dispatches one plan over the scripted agent with a caller-adjusted
-/// frozen snapshot, completes it with `plan`, and installs it against
-/// `world`, returning the install report.
 fn install_against(
     adjust_frozen: impl FnOnce(&mut server::contracts::PlanningSnapshot),
     plan: AgentPlan,
@@ -1463,14 +1395,8 @@ fn empty_inventory() -> [ItemStack; 36] {
     }; 36]
 }
 
-/// Go decode-time `validatePlanStepsAgainstSnapshot` (planner.go:268-276)
-/// refuses a mine target the frozen projection cannot read or that is not
-/// mineable there; the bridge maps it to InvalidPlan
-/// (companion_agent.go:666-669, companion_manager.go:605-606).
 #[test]
 fn frozen_mine_target_not_mineable_is_invalid_plan() {
-    // Air at the target on both sides: the current world matches the
-    // frozen one, so only the frozen-side rule can classify it.
     let frozen_air = |snapshot: &mut server::contracts::PlanningSnapshot| {
         let mut blocks = snapshot.terrain.blocks.clone();
         blocks[(18 * 17 + 6) * 33 + 14] = 0;
@@ -1491,9 +1417,6 @@ fn frozen_mine_target_not_mineable_is_invalid_plan() {
     assert_eq!(rejected_reasons(&report), vec![InstallReject::InvalidPlan]);
 }
 
-/// Go decode-time follow check (planner.go:264-267): a follow target
-/// missing from the frozen online set is InvalidPlan even when the player
-/// is online in the current world.
 #[test]
 fn frozen_follow_target_not_online_is_invalid_plan() {
     let other = PlayerId::try_from_bytes(uuid(11)).unwrap();
@@ -1509,9 +1432,6 @@ fn frozen_follow_target_not_online_is_invalid_plan() {
     assert_eq!(rejected_reasons(&report), vec![InstallReject::InvalidPlan]);
 }
 
-/// Go decode-time place inventory check (planner.go:282-284): the frozen
-/// snapshot inventory must hold the placing item, even when the current
-/// inventory now holds it.
 #[test]
 fn frozen_place_inventory_missing_is_invalid_plan() {
     let frozen_empty = |snapshot: &mut server::contracts::PlanningSnapshot| {
@@ -1523,11 +1443,6 @@ fn frozen_place_inventory_missing_is_invalid_plan() {
     assert_eq!(rejected_reasons(&report), vec![InstallReject::InvalidPlan]);
 }
 
-/// Go install-time current-authority revalidation re-runs the place
-/// inventory check on the current snapshot (companion_manager.go:651-653
-/// via planner.go:282-284) and fails it as WorldChanged
-/// (companion_manager.go:586-588); with both inventories holding the item
-/// the plan installs.
 #[test]
 fn current_place_inventory_missing_is_world_changed() {
     let mut world = matching_world(101);

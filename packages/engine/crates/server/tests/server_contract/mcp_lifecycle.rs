@@ -1,5 +1,3 @@
-//! Actual MCP connection ownership over loopback TCP.
-
 use super::*;
 use server::contracts::{McpLifecycle, Operation};
 use std::sync::Condvar;
@@ -75,8 +73,6 @@ fn valid_request(addr: &str, bearer: &str) -> Vec<u8> {
     )
 }
 
-// Shutdown may interrupt HTTP before a response exists; EOF/reset is a valid
-// transport observation, while read timeouts remain test failures.
 fn read_closed(mut stream: TcpStream) -> std::io::Result<Vec<u8>> {
     stream.set_read_timeout(Some(WAIT))?;
     let mut raw = Vec::new();

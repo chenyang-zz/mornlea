@@ -1,4 +1,3 @@
-//! Physical chunk barriers and source drop interest through the actual reducer.
 use super::*;
 
 fn barriers(events: &[Event]) -> Vec<domain::BlockChanges> {

@@ -1,5 +1,3 @@
-//! Checked preparation and executing load-port consumers, independent of disk.
-
 use std::time::{Duration, Instant};
 
 use domain::{ChunkPos, Dimension, PlayerId};

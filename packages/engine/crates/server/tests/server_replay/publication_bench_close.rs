@@ -1,4 +1,3 @@
-//! Source workbench close intent and real reducer hard-failure fencing.
 use super::*;
 use server::core::step::AuthoritativeFinalReducer;
 
@@ -127,8 +126,6 @@ fn native_mined_empty_bench_close_retains_owner_inventory_intent() {
 fn invariant_fault_scene() -> (AuthorityState, SessionKey, SessionKey) {
     let (mut state, owner, other, _) = command_lifecycle::scene(ContainerKind::Chest);
     open_bench(&mut state, owner);
-    // Trusted preparation corrupts the repack invariant and invalidates the anchor.
-    // Actual admission cannot construct this state; the reducer must fence it.
     stage(&mut state, |context| {
         let actor = ActorKey::Player(owner);
         let mut inventory = *context.read().inventory(actor).unwrap();

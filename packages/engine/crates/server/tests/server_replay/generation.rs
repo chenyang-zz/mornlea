@@ -1,5 +1,3 @@
-//! Independent Go provider expectations for off-tick seeded generation.
-
 use domain::{ChunkPos, Dimension};
 use engine::native::contracts::world::{WorldgenOp, WorldgenParams};
 use engine::native::worldgen::NativeWorldgen;

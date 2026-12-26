@@ -1,13 +1,3 @@
-//! Agent lease provider: the control state machine over a scripted wire.
-//!
-//! The frozen machine is `Absent -> AcquirePending -> Active{lease, fence,
-//! expiry} -> HeartbeatPending or Frozen -> Closed` with a 15000 ms TTL, a
-//! 5000 ms heartbeat cadence, and a control RPC deadline of
-//! `min(now + 5 s, expiry)`. Expected values mirror
-//! `packages/server/server/companion_agent.go` (lease controller, freeze and
-//! release) with the frozen split between `control_revision` (late-result
-//! discard) and `lease_fence` (business plan fencing).
-
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
@@ -31,7 +21,6 @@ const SECOND: Duration = Duration::from_secs(1);
 const CONTROL_RPC_TIMEOUT: Duration = Duration::from_secs(5);
 const TTL: Duration = Duration::from_millis(LEASE_EXPIRES_IN_MS);
 
-/// Test clock the harness can step forward across lease boundaries.
 struct StepClock {
     now: Mutex<Instant>,
 }
@@ -75,13 +64,10 @@ fn unavailable() -> ServerError {
     }
 }
 
-/// The echo-builder type of a scripted response.
 type EchoBuilder = Arc<dyn Fn(&AgentRequest) -> Result<AgentResponse, ServerError> + Send + Sync>;
 
 enum Scripted {
     Reply(Result<AgentResponse, ServerError>),
-    /// The real Agent echoes the request identity; the closure builds the
-    /// response from the request actually observed on the wire.
     Echo(EchoBuilder),
 }
 
@@ -94,10 +80,6 @@ struct WireState {
     close_calls: AtomicUsize,
 }
 
-/// Scripted wire double: records every round, optionally holds the caller on
-/// a gate so a business request can be parked mid-RPC, and answers from a
-/// FIFO script. Interior mutability keeps concurrent RPCs independent, like
-/// Go's per-call goroutines over one shared client.
 #[derive(Clone)]
 struct ScriptedWire {
     state: Arc<WireState>,
@@ -170,8 +152,6 @@ impl AgentWire for ScriptedWire {
             .lock()
             .unwrap()
             .push((request.clone(), deadline));
-        // Bind before the branch so the gate guard drops immediately instead
-        // of living through the park below.
         let receiver = self.state.gate.lock().unwrap().take();
         if let Some(receiver) = receiver {
             self.state.parked.store(true, Ordering::SeqCst);
@@ -299,8 +279,6 @@ fn plan_response(request: &PlanRequest) -> AgentResponse {
     })
 }
 
-/// Waits until the predicate holds, bounded by a real-time budget so a stuck
-/// machine fails the test instead of hanging it.
 fn wait_until(predicate: impl FnMut() -> bool) -> bool {
     let deadline = Instant::now() + Duration::from_secs(5);
     let mut predicate = predicate;
@@ -317,7 +295,6 @@ fn controller(wire: &ScriptedWire, clock: &Arc<StepClock>) -> LeaseController {
     LeaseController::try_new(config(), Arc::new(wire.clone()), clock.clone()).unwrap()
 }
 
-/// Drives one acquire round to success by hand and returns the round token.
 fn acquire_lease(agent: &LeaseController, lease: LeaseId) -> ControlRound {
     let round = agent.start_control_round().expect("acquire round");
     let response = acquire_response(&round.request, lease);
@@ -331,9 +308,6 @@ fn hung_acquire_heartbeat() {
     let wire = ScriptedWire::new();
     let agent = controller(&wire, &clock);
 
-    // A hung acquire with no lease: the RPC deadline is exactly now + 5 s
-    // (the min against the absent expiry), the failure clears, and the
-    // machine stays Absent.
     wire.push(Err(timeout_error()));
     agent.refresh();
     let rounds = wire.rounds();
@@ -342,8 +316,6 @@ fn hung_acquire_heartbeat() {
     assert_eq!(agent.control_phase(), ControlPhase::Absent);
     assert!(agent.current_lease().is_none());
 
-    // A late acquire outcome replaying the hung round's token carries the
-    // consumed revision, so settling it now discards it.
     let (late_request, late_deadline) = rounds[0].clone();
     let late = ControlRound {
         revision: 1,
@@ -363,15 +335,12 @@ fn hung_acquire_heartbeat() {
     assert_eq!(agent.control_phase(), ControlPhase::Absent);
     assert!(agent.current_lease().is_none());
 
-    // A fresh acquire installs the lease with the frozen TTL.
     acquire_lease(&agent, lease_id(4));
     assert_eq!(agent.control_phase(), ControlPhase::Active);
     let (installed_lease, fence) = agent.current_lease().expect("active lease");
     assert_eq!(installed_lease, lease_id(4));
     assert_eq!(fence, 1);
 
-    // One heartbeat cadence step (5000 ms < TTL 15000) keeps the lease and
-    // the fence, and the RPC deadline is the new now + 5 s.
     clock.set(start + Duration::from_millis(HEARTBEAT_EVERY_MS));
     let round = agent.start_control_round().expect("heartbeat round");
     assert_eq!(
@@ -385,9 +354,6 @@ fn hung_acquire_heartbeat() {
     assert_eq!(kept_lease, installed_lease);
     assert_eq!(kept_fence, fence);
 
-    // As expiry approaches, the deadline clamps to the lease expiry. The
-    // successful heartbeat above renewed the expiry to its settle time plus
-    // the frozen TTL.
     let renewed_expiry = start + Duration::from_millis(HEARTBEAT_EVERY_MS + LEASE_EXPIRES_IN_MS);
     clock.set(renewed_expiry - SECOND);
     let round = agent.start_control_round().expect("heartbeat round");
@@ -396,8 +362,6 @@ fn hung_acquire_heartbeat() {
         renewed_expiry,
         "deadline = min(now + 5s, expiry)"
     );
-    // The hung heartbeat outcome clears the lease; the next refresh
-    // reacquires under a new fence.
     agent.settle_control(round, Err(timeout_error()));
     assert_eq!(agent.control_phase(), ControlPhase::Absent);
     assert!(agent.current_lease().is_none());
@@ -416,14 +380,11 @@ fn late_fence_ignored() {
     let first = acquire_lease(&agent, lease_id(4));
     assert_eq!(agent.current_lease(), Some((lease_id(4), 1)));
 
-    // A hung heartbeat clears the active lease and consumes its revision.
     let heartbeat = agent.start_control_round().expect("heartbeat round");
     agent.settle_control(heartbeat, Err(timeout_error()));
     assert_eq!(agent.control_phase(), ControlPhase::Absent);
     assert!(agent.current_lease().is_none());
 
-    // A late acquire result replaying the first round's token can never
-    // revive the cleared fence.
     let late = ControlRound {
         revision: first.revision,
         request: first.request.clone(),
@@ -433,8 +394,6 @@ fn late_fence_ignored() {
     assert_eq!(agent.control_phase(), ControlPhase::Absent);
     assert!(agent.current_lease().is_none());
 
-    // The next acquire round installs a new lease under a new fence; the old
-    // identity stays retired.
     acquire_lease(&agent, lease_id(8));
     assert_eq!(agent.current_lease(), Some((lease_id(8), 2)));
     let _ = clock;
@@ -448,8 +407,6 @@ fn heartbeat_does_not_invalidate_plan() {
 
     acquire_lease(&agent, lease_id(4));
 
-    // Admit a plan under the live lease and park its RPC on the gate; the
-    // parked rpc holds the gate before popping the script.
     let request = plan_request(lease_id(4));
     wire.push(Ok(plan_response(&request)));
     let gate = wire.hold();
@@ -466,8 +423,6 @@ fn heartbeat_does_not_invalidate_plan() {
     );
     assert_eq!(agent.poll(id), AgentPoll::Pending);
 
-    // A successful heartbeat preserves the lease fence, so the parked plan
-    // is still admissible when its outcome arrives.
     let round = agent.start_control_round().expect("heartbeat round");
     let response = heartbeat_response(&round.request);
     agent.settle_control(round, Ok(response));
@@ -491,9 +446,6 @@ fn reacquire_fences_old_plan() {
     acquire_lease(&agent, lease_id(4));
     assert_eq!(agent.current_lease(), Some((lease_id(4), 1)));
 
-    // Park a plan admitted under lease one. The parked rpc holds the gate
-    // before popping the script, so the first entry is the heartbeat's and
-    // the second is the plan's.
     let request = plan_request(lease_id(4));
     wire.push(Err(timeout_error()));
     wire.push(Ok(plan_response(&request)));
@@ -508,20 +460,15 @@ fn reacquire_fences_old_plan() {
         "plan rpc started"
     );
 
-    // The heartbeat fails, the lease clears, and the next refresh reacquires
-    // under a new lease id and fence.
     agent.refresh();
     assert!(agent.current_lease().is_none());
     acquire_lease(&agent, lease_id(10));
     assert_eq!(agent.current_lease(), Some((lease_id(10), 2)));
 
-    // The parked plan outcome arrives after the reacquire: the old fence no
-    // longer matches, so the result is refused instead of published.
     let _ = gate.send(());
     assert!(wait_until(|| !matches!(agent.poll(id), AgentPoll::Pending)));
     assert_eq!(agent.poll(id), AgentPoll::Failed(unavailable()));
 
-    // A brand-new plan naming the old lease is refused at admission too.
     assert!(
         agent
             .submit(AgentRequest::Plan(plan_request(lease_id(4))))
@@ -537,7 +484,6 @@ fn freeze_release_retry_and_expiry() {
 
     acquire_lease(&agent, lease_id(4));
 
-    // Freeze retains only a still-unexpired lease and stops the machine.
     clock.set(start + SECOND);
     let frozen: FrozenLease = agent.freeze(&*clock).expect("frozen lease");
     assert_eq!(frozen.lease, lease_id(4));
@@ -545,7 +491,6 @@ fn freeze_release_retry_and_expiry() {
     assert_eq!(frozen.expires_at, start + TTL);
     assert_eq!(agent.control_phase(), ControlPhase::Frozen);
 
-    // A failed release keeps the frozen identity for the retry.
     wire.push(Err(unavailable()));
     let deadline = Deadline::after(clock.monotonic(), SECOND).unwrap();
     assert!(agent.release(&frozen, deadline).is_err());
@@ -553,16 +498,11 @@ fn freeze_release_retry_and_expiry() {
     assert_eq!(retained.lease, frozen.lease);
     assert_eq!(retained.lease_fence, frozen.lease_fence);
 
-    // The release retry addresses the same identity and succeeds; the real
-    // Agent echoes the request, which the scripted wire reproduces.
     wire.push_echo(|request| Ok(release_response(request)));
     let retry_deadline = Deadline::after(clock.monotonic(), SECOND).unwrap();
     agent.release(&frozen, retry_deadline).expect("release ok");
-    // After a successful release nothing is retained.
     assert!(agent.freeze(&*clock).is_none());
 
-    // Expiry permits the skip: an expired frozen lease returns None instead
-    // of an invented receipt.
     let (expiry_start, expiry_clock) = StepClock::start();
     let expiry_wire = ScriptedWire::new();
     let mut expiring = controller(&expiry_wire, &expiry_clock);
@@ -574,8 +514,6 @@ fn freeze_release_retry_and_expiry() {
     expiry_clock.set(expiry_start + TTL + Duration::from_millis(1));
     assert!(expiring.freeze(&*expiry_clock).is_none());
 
-    // Close is idempotent: the second close succeeds, the wire is closed,
-    // and the machine stays Closed with no further admissions.
     let close_deadline = Deadline::after(expiry_clock.monotonic(), SECOND).unwrap();
     expiring.close(close_deadline).expect("first close");
     expiring.close(close_deadline).expect("second close");
@@ -721,7 +659,6 @@ fn cancel_business_request_reaps_cooperative_worker_and_preserves_other_request(
     );
     let before = Instant::now();
     let result = agent.cancel(held, Deadline::at(start + Duration::from_millis(30)));
-    // Release the bounded fixture even if cancellation failed to reach the wire.
     drop(gate);
     assert_eq!(result, Ok(()));
     assert!(before.elapsed() < Duration::from_millis(200));
@@ -735,8 +672,6 @@ fn cancel_business_request_reaps_cooperative_worker_and_preserves_other_request(
     agent.cancel(independent_id, Deadline::at(start)).unwrap();
 }
 
-/// This bounded double deliberately ignores cancellation to exercise retained
-/// ownership when the wire cannot finish within the consumer's caller budget.
 struct NoncooperativeWire {
     gate: Mutex<mpsc::Receiver<()>>,
     started: Mutex<mpsc::Sender<()>>,
@@ -781,7 +716,6 @@ fn cancel_business_timeout_uses_wall_budget_and_retains_owned_worker_for_retry()
     let elapsed = before.elapsed();
     let retained = agent.retained_requests();
     let unfinished = agent.pending_business_workers();
-    // Opening the gate before assertions keeps failure cleanup bounded.
     let _ = gate.send(());
     assert_eq!(result, Err(timeout_error()));
     assert!(elapsed < Duration::from_millis(200), "elapsed {elapsed:?}");
@@ -817,8 +751,6 @@ fn panicked_business_worker_reports_internal_and_is_reclaimed() {
     assert_eq!(agent.cancel(id, Deadline::at(start)), Ok(()));
 }
 
-/// Separate bounded gates permit actual control and business producers to be
-/// held concurrently without serializing the controller's wire calls.
 struct ShutdownWire {
     control_gate: Mutex<Option<mpsc::Receiver<()>>>,
     business_gate: Mutex<Option<mpsc::Receiver<()>>>,

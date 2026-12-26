@@ -1,6 +1,3 @@
-//! The capability inventory is a source fixture. This module checks that its
-//! rows are present, unique, and fully named. It does not execute those rows.
-
 use std::collections::BTreeSet;
 
 #[test]

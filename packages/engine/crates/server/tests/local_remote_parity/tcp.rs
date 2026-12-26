@@ -1,16 +1,3 @@
-//! Loopback TCP adapter cases over the shared transport admission core.
-//!
-//! These cases drive the same connection core the Memory adapter uses, but
-//! through real loopback sockets: a nonblocking server side owned by the
-//! adapter and blocking client sockets with generous read timeouts. Protocol
-//! time comes only from the injected step clock; bounded wall-clock waits
-//! allow kernel delivery without advancing protocol deadlines. The expected values
-//! (prelogin ceiling 16, hello 5 s, login 10 s, the reject vocabulary, the
-//! 512-frame slow-receiver retirement, and the exact session numbering) are
-//! the frozen rows the shared core pins, mirrored here through the socket
-//! layer. The transcript case pins the session IDs and event order the
-//! sibling adapter must reproduce for the same inputs.
-
 use std::cell::RefCell;
 use std::collections::{BTreeMap, VecDeque};
 use std::io::{Read, Write};
@@ -44,7 +31,6 @@ const WORLD_SEED: i64 = 7;
 const CLIENT_TIMEOUT: Duration = Duration::from_secs(10);
 const DELIVERY_TIMEOUT: Duration = Duration::from_secs(2);
 
-/// Injected monotonic clock. Protocol time advances only explicitly.
 struct StepClock {
     now: RefCell<Instant>,
     unix_ms: i64,
@@ -73,14 +59,11 @@ impl Clock for StepClock {
     }
 }
 
-/// One scripted load outcome per started ticket.
 enum LoadOutcome {
     Pending,
     Loaded(Box<Option<PlayerSave>>),
 }
 
-/// Executing load double: every started ticket resolves to the next scripted
-/// outcome, or to a canonical new player when the script is empty.
 #[derive(Default)]
 struct ScriptedLoad {
     next_ticket: u64,
@@ -129,15 +112,12 @@ impl PlayerLoadPort for ScriptedLoad {
     }
 }
 
-/// Login bookkeeping the double keeps beside the authority state.
 struct TicketRecord {
     session: SessionKey,
     player: PlayerId,
     committed: bool,
 }
 
-/// Executing transport-authority double: the frozen session, publication, and
-/// endpoint seams over one real authority state, plus the scripted load port.
 struct TcpTestEndpoint {
     authority: AuthorityState,
     loads: ScriptedLoad,
@@ -372,8 +352,6 @@ impl Clock for ShutdownClock {
     }
 }
 
-/// Minimal store double: shutdown is not part of these cases, so every port
-/// answers with an immediate success and no durable work.
 struct IdleStore;
 
 impl StoreHandle for IdleStore {
@@ -545,19 +523,16 @@ fn player(tag: u8) -> PlayerId {
     PlayerId::try_from_bytes(bytes).unwrap()
 }
 
-/// One login-start frame for a canonical player.
 fn login_start_frame(tag: u8, name: &str) -> Vec<u8> {
     let start = LoginStart::new(player(tag), name, 8).unwrap();
     write_frame(0, &start.encode().unwrap()).unwrap()
 }
 
-/// One sequenced play frame (CloseContainer).
 fn play_frame(sequence: u64) -> Vec<u8> {
     let record = CloseContainer::new(sequence);
     write_frame(CloseContainer::PACKET_ID, &record.encode().unwrap()).unwrap()
 }
 
-/// Independently encodes one server control frame for byte comparison.
 fn control_frame(packet: &ServerPacket) -> Vec<u8> {
     let mut codec = ProtocolCodec::new().unwrap();
     let mut buffer = vec![0u8; 64];
@@ -575,9 +550,6 @@ fn control_frame(packet: &ServerPacket) -> Vec<u8> {
     write_frame(packet.key().id, &payload).unwrap()
 }
 
-/// Blocking test client over loopback. Reads carry a generous timeout so a
-/// stuck server fails the case instead of hanging the suite; the timeout
-/// never drives protocol behavior.
 struct ClientConn {
     stream: TcpStream,
     buf: Vec<u8>,
@@ -604,13 +576,10 @@ impl ClientConn {
             .expect("loopback send succeeds");
     }
 
-    /// Reads one complete envelope, keeping any coalesced suffix buffered.
-    /// Panics on timeout: the server owed a frame here.
     fn next_frame(&mut self) -> Vec<u8> {
         self.next_frame_opt().expect("server owed one frame here")
     }
 
-    /// Reads one envelope, or returns `None` on orderly end of stream.
     fn next_frame_opt(&mut self) -> Option<Vec<u8>> {
         loop {
             match read_frame_ref(&self.buf) {
@@ -639,8 +608,6 @@ impl ClientConn {
     }
 }
 
-/// One case harness: a loopback adapter, the executing endpoint double, and
-/// the injected clock.
 struct Harness {
     server: TcpTransport,
     endpoint: TcpTestEndpoint,
@@ -661,7 +628,6 @@ impl Harness {
     }
 }
 
-/// Gives kernel delivery a scheduling turn without changing protocol time.
 fn delivery_turn(deadline: Instant) {
     std::thread::sleep(
         deadline
@@ -670,7 +636,6 @@ fn delivery_turn(deadline: Instant) {
     );
 }
 
-/// Accepts the next pending loopback connection within a delivery deadline.
 fn accept_next(harness: &mut Harness) -> ConnectionId {
     let deadline = Instant::now() + DELIVERY_TIMEOUT;
     while Instant::now() < deadline {
@@ -694,7 +659,6 @@ fn advanced_frames(progress: ConnectionProgress) -> usize {
     }
 }
 
-/// Waits for kernel delivery, independently of injected protocol deadlines.
 fn frames_until(
     harness: &mut Harness,
     id: ConnectionId,
@@ -742,8 +706,6 @@ fn absent_delivery_expires_without_advancing_protocol_clock() {
     assert_eq!(harness.server.retained_sockets(), 1);
 }
 
-/// Spins until the retained inbound bytes reach exactly `want`, proving a
-/// partial frame arrived before it could complete.
 fn spin_retained(harness: &mut Harness, id: ConnectionId, want: usize) {
     let deadline = Instant::now() + DELIVERY_TIMEOUT;
     while Instant::now() < deadline {
@@ -765,8 +727,6 @@ fn expect_closed(progress: ConnectionProgress) -> (CloseReason, Option<ServerErr
     }
 }
 
-/// Drives one loopback client from connect through the acknowledged success
-/// handoff, checking every wire byte against an independent encoding.
 fn login(
     harness: &mut Harness,
     tag: u8,
@@ -947,7 +907,6 @@ fn hello_login_timeouts() {
     );
     drop(waiting);
 
-    // The freed reservation admits a full login on a fresh connection.
     let (id, _ticket, mut client, _session) = login(&mut harness, 1, "Ada");
     client.send(&play_frame(5));
     assert_eq!(spin_frames(&mut harness, id, 1), 1);
@@ -959,8 +918,6 @@ fn hello_login_timeouts() {
         }]
     );
 
-    // Login expiry: ten seconds with the player load still pending cancels
-    // the ticket and retires the prepared slot before activation.
     let mut harness = Harness::new();
     let mut client = ClientConn::connect(harness.addr());
     let id = accept_next(&mut harness);
@@ -1004,8 +961,6 @@ fn peer_reset_recovers() {
     let (reason, _class) = expect_closed(spin_closed(&mut harness, id));
     assert_eq!(reason, CloseReason::PeerGone);
 
-    // No half-open state survives: the unacknowledged login is cancelled, its
-    // prepared session is retired, and nothing activated.
     assert_eq!(harness.endpoint.cancels, vec![ticket.get()]);
     assert_eq!(
         harness.endpoint.session_phase(ticket),
@@ -1013,8 +968,6 @@ fn peer_reset_recovers() {
     );
     assert_eq!(harness.endpoint.activates, 0);
 
-    // Recovery: a fresh peer logs in on the freed reservation, session
-    // numbering continues without reuse, and play flows.
     let (id, _ticket, mut client, session) = login(&mut harness, 1, "Ada");
     assert_eq!(
         session.get(),
@@ -1035,14 +988,10 @@ fn peer_reset_recovers() {
 #[test]
 fn slow_receiver_isolated() {
     let mut harness = Harness::new();
-    // The slow peer completes login, then stops reading. The healthy peer
-    // reads everything it is owed.
     let (slow_id, _slow_ticket, mut slow_client, slow_session) = login(&mut harness, 1, "Ada");
     let (healthy_id, _healthy_ticket, mut healthy_client, healthy_session) =
         login(&mut harness, 2, "Bea");
 
-    // Saturating the slow receiver's outbox retires only that receiver. The
-    // per-session frame bound is 512, so the 513th event overflows it.
     let mut events = Vec::with_capacity(513);
     for sequence in 0..513u64 {
         events.push(RoutedEvent::new(
@@ -1081,20 +1030,15 @@ fn slow_receiver_isolated() {
         "publishing never blocks the healthy peer"
     );
 
-    // The held frames stay drainable and reach the slow socket in order.
     let forwarded = harness
         .server
         .forward_outbox(slow_id, slow_session, &mut harness.endpoint, 1024, 1 << 20)
         .expect("outbox drain writes to the live socket");
     assert_eq!(forwarded.len(), 512, "the overflowing frame was dropped");
-    // Each send call has a fixed work budget; the serving loop drains the
-    // accepted queue over bounded calls before reaping the slow receiver.
     for _ in 0..8 {
         harness.server.flush_out(slow_id, &mut harness.endpoint);
     }
 
-    // Reaping closes the slow connection with the slow-receiver reason while
-    // the healthy connection keeps serving.
     let (reason, _class) = expect_closed(
         harness
             .server
@@ -1106,15 +1050,12 @@ fn slow_receiver_isolated() {
         "no disconnect frame is appended on the slow-receiver close"
     );
 
-    // End to end: the slow client observes exactly the 512 held frames, then
-    // orderly end of stream.
     let mut drained = 0usize;
     while slow_client.next_frame_opt().is_some() {
         drained += 1;
     }
     assert_eq!(drained, 512);
 
-    // The healthy peer is unaffected: play submits and its own outbox drains.
     healthy_client.send(&play_frame(7));
     assert_eq!(spin_frames(&mut harness, healthy_id, 1), 1);
     assert_eq!(
@@ -1173,8 +1114,6 @@ fn forwarding_into_held_socket_queue_keeps_authority_suffix() {
             .server
             .forward_outbox(id, key, &mut harness.endpoint, 512, 1 << 20)
             .unwrap();
-        // The bounded socket drain sends at most 64 frames each turn. After the
-        // first handoff 448 remain queued, so the next handoff can own only 64.
         assert_eq!(transferred.len(), if tick == 0 { 512 } else { 64 });
     }
     let suffix = harness
@@ -1295,10 +1234,6 @@ fn forwarding_wrong_connection_preserves_authority_outbox() {
 
 #[test]
 fn transcript_matches_memory() {
-    // One transcript both adapters must serve identically: login, play,
-    // close for two players in sequence. Session IDs and event order come
-    // from the shared core and authority alone, so the same inputs must
-    // produce the same transcript over either transport.
     let mut harness = Harness::new();
 
     let (ada_id, _ada_ticket, mut ada_client, ada_session) = login(&mut harness, 1, "Ada");

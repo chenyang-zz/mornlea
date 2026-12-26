@@ -1,4 +1,3 @@
-//! Public retained-owner recipes; disk I/O and actual actor capture remain separate consumers.
 use domain::PlayerId;
 use server::contracts::*;
 use server::core::actor_save::ActorSaveLedger;
@@ -159,8 +158,6 @@ fn refused_owner_restores_urgency_and_forged_preimages_do_not_release() {
     assert_eq!(selected, vec![target]);
 }
 
-// This backend executes typed failure/success through the actual inline mailbox;
-// it is a consumer double, not evidence of physical filesystem durability.
 struct RetryBackend(bool);
 impl DiskBackend for RetryBackend {
     fn write(&mut self, ticket: SaveTicket, request: SaveRequest) -> SaveCompletion {
@@ -193,8 +190,6 @@ impl DiskBackend for RetryBackend {
         Ok(())
     }
 }
-// Inline poll_tick only borrows stats while dispatching already selected jobs.
-// These guards keep this recipe from claiming automatic SaveAuthority composition.
 struct DispatchObservation<'a>(&'a ActorSaveLedger);
 impl SaveAuthority for DispatchObservation<'_> {
     fn select(&mut self, _mode: SaveMode, _budget: SaveBudget) -> Vec<OwnedSnapshot> {
@@ -670,7 +665,6 @@ fn review_codec_valid_nan_keeps_reflexive_exact_target_identity() {
     );
     assert!(ledger.saved(&retry).unwrap());
     assert_eq!(ledger.current(&retry.key).unwrap().0, 10);
-    // Source IEEE comparison still treats absent NaN content as unequal after ACK.
     assert_eq!(ledger.stats().dirty, 1);
     assert_eq!(ledger.stats().in_flight, 0);
 }

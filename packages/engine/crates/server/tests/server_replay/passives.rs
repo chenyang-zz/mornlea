@@ -1,7 +1,3 @@
-//! Passive lifecycle replay: Horizon `5c0aadc` cow spawn admission, thick-snow
-//! native displacement under wheat temptation, temptation boundaries, restore
-//! admission, and atomic beef death settlement.
-
 use domain::blocks::{AIR, GRASS, SNOW_LAYER_1, SNOW_LAYER_4};
 const SNOW_LAYER_2: u16 = SNOW_LAYER_1 + 1;
 const SNOW_LAYER_3: u16 = SNOW_LAYER_1 + 2;
@@ -396,9 +392,6 @@ struct SnowScene {
     initial_foot: u16,
 }
 
-/// Thick Snow (`SNOW_LAYER_3` and `SNOW_LAYER_4`) under the cow's foot consumes
-/// the shared snow tuning inside the native motion pass while wheat temptation
-/// drives the pursuit at Horizon's `1.25x` cow tempt speed.
 fn assert_motion_snow_case(scene: SnowScene, foot: u16, want_z: f32, want_vz: f32) {
     let cow = 21u64;
     let mut state = authority();
@@ -559,9 +552,6 @@ fn assert_motion_snow_native_displacement(foot: u16, want_z: f32, want_vz: f32) 
     );
 }
 
-// Under Horizon Cow Tempt(1.25): eff = 0.20 * 1.25 = 0.25,
-// disp = -0.1 * (0.25^2 / 0.098) * 0.98 * snow_scale = -0.0625 * snow_scale;
-// post-drag vz = disp * 0.6 * 0.91 = disp * 0.546.
 #[test]
 fn motion_snow_thick_native_displacement() {
     for (foot, want_z, want_vz) in [
@@ -671,7 +661,6 @@ fn tempt_10_stop_2_5_and_no_grazing() {
             PassiveAux::restored(),
         )))
         .expect("cow runtime");
-    // Wheat held at exactly 10.0 blocks (Horizon Tempt radius).
     context
         .stage(RuleEffect::Actor(player_actor(session, [12.5, 1.0, 2.5])))
         .expect("player");
@@ -705,7 +694,6 @@ fn tempt_10_stop_2_5_and_no_grazing() {
     );
     assert_eq!(active_passive_ids(&context), vec![cow]);
 
-    // Inside 2.5 blocks (strict `< 2.5`): displacement freezes while bounded turn converges.
     context
         .stage(RuleEffect::Actor(passive_actor(
             cow,
@@ -765,7 +753,6 @@ fn tempt_10_stop_2_5_and_no_grazing() {
 
 #[test]
 fn resident_32_33_and_restore_transient() {
-    // 1. Clean world spawns at least one cow on a 400-tick boundary, fresh skip holds pose.
     let mut state = authority();
     let session = state
         .admit(admitted(1, "Ada"), TransportKind::Memory)
@@ -801,7 +788,6 @@ fn resident_32_33_and_restore_transient() {
     }
     assert_eq!(report.rejected, 0);
 
-    // 2. Global cap 32 refuses a 33rd resident while a dead record stays dead.
     let mut state = authority();
     let session = state
         .admit(admitted(1, "Ada"), TransportKind::Memory)
@@ -858,7 +844,6 @@ fn resident_32_33_and_restore_transient() {
     assert_eq!(report.examined, 32);
     assert_eq!(report.rejected, 0);
 
-    // 3. Runtime-less restored resident is admitted with zeroed PassiveAux defaults.
     let restored = 31u64;
     let mut state = authority();
     let mut context = harness_context(&mut state);

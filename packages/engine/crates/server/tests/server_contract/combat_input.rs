@@ -1,4 +1,3 @@
-//! Bounded tick-local hostile choices shared by action and combat providers.
 use domain::{HostileId, PlayerId};
 use protocol::{LoginStart, admit_login};
 use server::{contracts::*, state::AuthorityState};
@@ -85,7 +84,6 @@ fn duplicate_attacker_refuses_same_or_different_targets() {
     }
 }
 
-// These doubles prove cross-provider value flow only; neither grants a hit.
 fn action_double(tick: u64, chosen: SessionKey) -> HostileMeleeBatch {
     HostileMeleeBatch::try_new(
         tick,
