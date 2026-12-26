@@ -11,6 +11,9 @@ from typing import Any, cast
 
 import httpx
 import pytest
+from pydantic import SecretStr
+
+from app.gateway.app import AppComponents, create_app, serve
 from harness.agents.companion import DialogueHarness
 from harness.config import (
     AgentConfig,
@@ -34,9 +37,6 @@ from harness.domain.http_v1 import (
 from harness.domain.mcp_v1 import Plan
 from harness.domain.memory import LeaseIdentity, MemoryLookup
 from harness.store.sqlite_memory import SQLiteMemoryStore
-from pydantic import SecretStr
-
-from app.gateway.app import AppComponents, create_app, serve
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
 CONTRACT_ROOT = REPOSITORY_ROOT / "packages/contracts/companion-agent/http-v1"

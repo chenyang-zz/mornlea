@@ -1,4 +1,4 @@
-"""Dialogue graph 的稳定端口、预算与严格模型输出。"""
+"""Stable ports, budgets, and strict model outputs for the Dialogue graph."""
 
 from __future__ import annotations
 
@@ -25,7 +25,7 @@ MAX_DIALOGUE_OUTPUT_BYTES = 65_536
 
 
 class DialogueFailure(Exception):
-    """不携带 provider 或模型正文的稳定 Dialogue 失败。"""
+    """Stable Dialogue failure that never carries provider or model payloads."""
 
     code: ClassVar[str] = "agent_unavailable"
     public_message: ClassVar[str] = "dialogue operation failed"
@@ -104,7 +104,7 @@ def parse_dialogue_output(
     *,
     terminal: bool,
 ) -> NonterminalModelOutput | TerminalModelOutput:
-    """在解码前限制原始正文，并严格拒绝非单一 JSON object。"""
+    """Bound raw content before decoding and reject anything other than one JSON object."""
 
     if type(content) is not str:
         raise InvalidDialogueOutput

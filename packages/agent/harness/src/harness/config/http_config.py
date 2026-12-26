@@ -1,4 +1,4 @@
-"""伙伴 Agent 服务 HTTP 绑定配置：仅限 loopback，单 worker。"""
+"""HTTP bind configuration for the agent service (loopback only, single worker)."""
 
 from __future__ import annotations
 

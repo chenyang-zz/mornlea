@@ -6,6 +6,8 @@ from pathlib import Path
 
 import httpx
 import pytest
+from pydantic import ValidationError
+
 from harness.config import (
     AgentConfig,
     ConfigError,
@@ -14,7 +16,6 @@ from harness.config import (
     resolve_config_path,
     resolve_secrets,
 )
-from pydantic import ValidationError
 
 
 def _write_config(path: Path, overrides: str = "") -> Path:

@@ -8,8 +8,6 @@ import hmac
 from collections.abc import Awaitable
 from typing import Any, cast
 
-from harness.config import AgentConfig
-from harness.domain import adapter_for
 from pydantic import ValidationError
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
@@ -39,6 +37,8 @@ from app.gateway.http_wire import (
 from app.gateway.http_wire import (
     RESPONSE_BODY_BYTES_LIMIT as RESPONSE_BODY_BYTES_LIMIT,
 )
+from harness.config import AgentConfig
+from harness.domain import adapter_for
 
 
 class _StrictHTTPGate:

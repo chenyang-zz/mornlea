@@ -1,4 +1,4 @@
-"""运行取消路由：取消进行中的计划或台词运行。"""
+"""Run cancellation route for aborting active plan or dialogue runs."""
 
 from __future__ import annotations
 
@@ -6,16 +6,16 @@ from collections.abc import Callable, Coroutine
 from typing import Any, cast
 
 from fastapi import Request, Response
-from harness.domain.http_v1 import CancelRequest, CancelResponse
 
 from app.gateway.http_wire import _HTTPFailure, _request_value, _response
 from app.gateway.runtime import _AgentRuntime, _lease_identity
+from harness.domain.http_v1 import CancelRequest, CancelResponse
 
 
 def build_run_routes(
     runtime: _AgentRuntime,
 ) -> list[tuple[str, Callable[..., Coroutine[Any, Any, Response]], list[str]]]:
-    """组装运行取消路由，保持取消语义不变。"""
+    """Assemble the run cancellation route while preserving cancel semantics."""
 
     async def cancel(request: Request) -> Response:
         value = cast(CancelRequest, _request_value(request, CancelRequest))

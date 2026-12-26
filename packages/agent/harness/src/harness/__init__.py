@@ -1,4 +1,4 @@
-"""Agent 编排核心包（工作区骨架，业务实现后续迁入）。"""
+"""Core orchestration package for the Mornlea Companion Agent."""
 
 __version__ = "0.1.0"
 

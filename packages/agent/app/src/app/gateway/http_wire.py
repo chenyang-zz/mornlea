@@ -9,14 +9,15 @@ from ipaddress import IPv4Address, IPv6Address, ip_address
 from typing import get_args
 
 from fastapi import Request, Response
+from pydantic import BaseModel, TypeAdapter
+from starlette.types import Receive, Scope, Send
+
 from harness.config import AgentConfig
 from harness.domain.common import UUIDv4, canonical_json_bytes
 from harness.domain.dialogue import DialogueFailure
 from harness.domain.http_v1 import ErrorCode, ErrorDetail, ErrorResponse
 from harness.domain.memory import AgentDomainFailure
 from harness.domain.planner import PlannerFailure
-from pydantic import BaseModel, TypeAdapter
-from starlette.types import Receive, Scope, Send
 
 HEADER_BYTES_LIMIT = 16_384
 REQUEST_BODY_BYTES_LIMIT = 262_144

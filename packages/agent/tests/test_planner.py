@@ -10,6 +10,10 @@ from typing import Any, cast
 
 import httpx
 import pytest
+from langchain_core.messages import AIMessage
+from pydantic import ValidationError
+from pydantic.types import SecretStr
+
 from harness.agents.companion.planner_factory import PlannerHarness
 from harness.domain.common import canonical_json_bytes
 from harness.domain.http_v1 import PlanRequest
@@ -36,9 +40,6 @@ from harness.models.chat_openai import (
     PROVIDER_RESPONSE_BODY_LIMIT,
     ChatOpenAIPlannerModel,
 )
-from langchain_core.messages import AIMessage
-from pydantic import ValidationError
-from pydantic.types import SecretStr
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
 CONTRACT_ROOT = REPOSITORY_ROOT / "packages/contracts/companion-agent"

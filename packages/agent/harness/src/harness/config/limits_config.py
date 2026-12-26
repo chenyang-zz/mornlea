@@ -1,4 +1,4 @@
-"""伙伴 Agent 服务调用预算配置：默认值与硬上限。"""
+"""Call budget configuration for the agent service: defaults and hard limits."""
 
 from __future__ import annotations
 

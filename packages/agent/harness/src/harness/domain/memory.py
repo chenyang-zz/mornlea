@@ -1,4 +1,4 @@
-"""伙伴 Agent 租约与 compact memory 的领域值。"""
+"""Domain values for Companion Agent leases and compact memory."""
 
 from __future__ import annotations
 
@@ -20,7 +20,7 @@ HEARTBEAT_INTERVAL_MS: Literal[5000] = 5_000
 
 
 class AgentDomainFailure(Exception):
-    """提供给 HTTP 层映射的稳定领域失败，不携带不可信正文。"""
+    """Stable domain failure for HTTP error mapping without untrusted payloads."""
 
     code: ClassVar[str] = "internal_error"
     public_message: ClassVar[str] = "agent operation failed"
@@ -40,7 +40,7 @@ class LeaseNotFound(AgentDomainFailure):
 
 
 class LeaseIDReuse(AgentDomainFailure):
-    """租约 ID 已签发过；manager 应生成新 ID，而非复用 fence。"""
+    """Lease ID was already issued; generate a fresh ID instead of reusing a fence."""
 
     public_message = "lease identity is unavailable"
 
