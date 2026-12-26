@@ -1,7 +1,6 @@
 """Declarative allowed and required Go package dependency tables."""
 
 ALLOWED_DEPENDENCIES: dict[str, set[str]] = {
-    "packages/audit": set(),
     "packages/client/audio": set(),
     "packages/contracts/companion-agent/mcp-v1": set(),
     "packages/server/cmd/mornlea-server": {

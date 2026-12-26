@@ -3,7 +3,6 @@
 from pathlib import Path
 
 from audit.boundaries import (
-    ALLOWED_SIBLING_REQUIRES,
     parse_go_mod_content,
     parse_go_mod_requires,
     server_client_import_violations,
@@ -18,7 +17,9 @@ from audit.workspace import get_workspace_modules
 def test_package_unit_require_boundaries(repo_root: Path) -> None:
     """Verify all packages/*/go.mod files adhere to allowed sibling require boundaries."""
     violations = verify_module_require_boundaries(repo_root)
-    assert not violations, f"Module require boundary violations found:\n" + "\n".join(violations)
+    assert not violations, "Module require boundary violations found:\n" + "\n".join(
+        violations
+    )
 
     # Server sibling requires must match exactly {client, contracts, shared}
     server_go_mod = repo_root / "packages" / "server" / "go.mod"
@@ -36,12 +37,14 @@ def test_package_unit_require_boundaries(repo_root: Path) -> None:
         f"Client sibling requires must be {{server, shared}}, got {client_requires}"
     )
 
-    # Leaf units (audit, contracts, shared) must not depend on any sibling modules
-    for leaf in ["audit", "contracts", "shared"]:
+    # Leaf units (contracts, shared) must not depend on any sibling modules
+    for leaf in ["contracts", "shared"]:
         mod_file = repo_root / "packages" / leaf / "go.mod"
         if mod_file.is_file():
             leaf_requires = parse_go_mod_requires(mod_file)
-            assert leaf_requires == set(), f"Leaf unit packages/{leaf} must have no sibling requires, got {leaf_requires}"
+            assert leaf_requires == set(), (
+                f"Leaf unit packages/{leaf} must have no sibling requires, got {leaf_requires}"
+            )
 
 
 def test_workspace_use_set_matches_unit_modules(repo_root: Path) -> None:
@@ -51,22 +54,24 @@ def test_workspace_use_set_matches_unit_modules(repo_root: Path) -> None:
 
     # Direct parity check
     packages_dir = repo_root / "packages"
-    unit_modules = sorted([
-        f"packages/{entry.name}"
-        for entry in packages_dir.iterdir()
-        if entry.is_dir() and (entry / "go.mod").is_file()
-    ])
+    unit_modules = sorted(
+        [
+            f"packages/{entry.name}"
+            for entry in packages_dir.iterdir()
+            if entry.is_dir() and (entry / "go.mod").is_file()
+        ]
+    )
     assert get_workspace_modules(repo_root) == unit_modules
 
 
 def test_unit_require_violations_detect_drift() -> None:
     """Verify synthetic illegal require edges and unregistered units are caught."""
+
     def contract_edges() -> dict[str, set[str]]:
         return {
             "server": {"shared", "contracts", "client"},
             "client": {"shared", "server"},
             "tools": {"shared", "server", "client", "contracts"},
-            "audit": set(),
             "contracts": set(),
             "shared": set(),
         }
@@ -82,15 +87,15 @@ def test_unit_require_violations_detect_drift() -> None:
         ("shared", "server"),
         ("shared", "client"),
         ("contracts", "shared"),
-        ("tools", "audit"),
-        ("audit", "shared"),
     ]
 
     for src, dst in forbidden_probes:
         mutated = contract_edges()
         mutated[src].add(dst)
         violations = verify_module_require_violations(mutated)
-        assert len(violations) == 1, f"Expected 1 violation for {src} -> {dst}, got {violations}"
+        assert len(violations) == 1, (
+            f"Expected 1 violation for {src} -> {dst}, got {violations}"
+        )
         assert f"packages/{src}" in violations[0]
         assert f"packages/{dst}" in violations[0]
         assert "not allowed to require" in violations[0]
@@ -131,11 +136,14 @@ replace github.com/channing771/mornlea/packages/contracts => ../contracts
 def test_server_client_unit_production_boundaries(repo_root: Path) -> None:
     """Verify real server production code, client domain libraries, and shared code obey isolation."""
     violations = verify_server_client_separation(repo_root)
-    assert not violations, f"Server/Client separation violations found:\n" + "\n".join(violations)
+    assert not violations, "Server/Client separation violations found:\n" + "\n".join(
+        violations
+    )
 
 
 def test_server_client_boundary_guard_detects_drift() -> None:
     """Verify synthetic injection of forbidden server/client imports is caught by the guard."""
+
     def contract_sources() -> dict[str, str]:
         return {
             "packages/server/server/server.go": "package server\n",
@@ -163,7 +171,9 @@ def test_server_client_boundary_guard_detects_drift() -> None:
     )
     violations = server_client_import_violations(sources)
     assert len(violations) == 1
-    assert "server production file packages/server/sim/runtime/engine.go" in violations[0]
+    assert (
+        "server production file packages/server/sim/runtime/engine.go" in violations[0]
+    )
     assert "packages/client" in violations[0]
 
     # Case 2: Server test file importing client is allowed (integration test exception)
@@ -180,7 +190,10 @@ def test_server_client_boundary_guard_detects_drift() -> None:
     )
     violations = server_client_import_violations(sources)
     assert len(violations) == 1
-    assert "client domain library file packages/client/render/section_scheduler.go" in violations[0]
+    assert (
+        "client domain library file packages/client/render/section_scheduler.go"
+        in violations[0]
+    )
     assert "packages/server" in violations[0]
 
     # Case 4: Client domain library test file importing server is also rejected (no test exemption for client)
@@ -190,7 +203,10 @@ def test_server_client_boundary_guard_detects_drift() -> None:
     )
     violations = server_client_import_violations(sources)
     assert len(violations) == 1
-    assert "client domain library file packages/client/client/mesher_parity_test.go" in violations[0]
+    assert (
+        "client domain library file packages/client/client/mesher_parity_test.go"
+        in violations[0]
+    )
     assert "packages/server" in violations[0]
 
     # Case 5: Client command entrypoint importing server is allowed (local host assembly)
@@ -243,13 +259,16 @@ def test_server_client_boundary_guard_detects_drift() -> None:
     # Case 10: Import block with inline comment containing closing parenthesis is not truncated
     sources = contract_sources()
     sources["packages/server/sim/runtime/comment_parens.go"] = (
-        'package runtime\n'
-        'import (\n'
+        "package runtime\n"
+        "import (\n"
         '\t"math" // inline note (with parens)\n'
         '\t_ "github.com/channing771/mornlea/packages/client/client"\n'
-        ')\n'
+        ")\n"
     )
     violations = server_client_import_violations(sources)
     assert len(violations) == 1
-    assert "server production file packages/server/sim/runtime/comment_parens.go" in violations[0]
+    assert (
+        "server production file packages/server/sim/runtime/comment_parens.go"
+        in violations[0]
+    )
     assert "packages/client" in violations[0]

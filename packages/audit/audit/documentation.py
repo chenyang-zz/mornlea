@@ -12,25 +12,59 @@ import yaml
 from audit.common import get_repo_root, run_cmd
 from audit.doc_architecture import (
     GODOT_PROJECT_ROOT as GODOT_PROJECT_ROOT,
+)
+from audit.doc_architecture import (
     PILOT_GO_CLIENT_CORE_PACKAGE as PILOT_GO_CLIENT_CORE_PACKAGE,
+)
+from audit.doc_architecture import (
     architecture_engine_access_from_texts as architecture_engine_access_from_texts,
+)
+from audit.doc_architecture import (
     architecture_gdscript_violations as architecture_gdscript_violations,
+)
+from audit.doc_architecture import (
     architecture_go_host_boundary_from_imports as architecture_go_host_boundary_from_imports,
+)
+from audit.doc_architecture import (
     architecture_godot_engine_access_violations as architecture_godot_engine_access_violations,
+)
+from audit.doc_architecture import (
     architecture_realtime_growth_violations as architecture_realtime_growth_violations,
 )
 from audit.doc_claims import (
     BASELINE_VERSION_MAPPINGS as BASELINE_VERSION_MAPPINGS,
+)
+from audit.doc_claims import (
     current_documentation_version_patterns as current_documentation_version_patterns,
+)
+from audit.doc_claims import (
     doc_command_claims as doc_command_claims,
+)
+from audit.doc_claims import (
     doc_local_link_claims as doc_local_link_claims,
+)
+from audit.doc_claims import (
     doc_repo_path_claims as doc_repo_path_claims,
+)
+from audit.doc_claims import (
     doc_version_claims as doc_version_claims,
+)
+from audit.doc_claims import (
     documentation_link_problems as documentation_link_problems,
+)
+from audit.doc_claims import (
     non_english_markdown_prose_lines as non_english_markdown_prose_lines,
+)
+from audit.doc_claims import (
     resolve_baseline_constant as resolve_baseline_constant,
+)
+from audit.doc_claims import (
     strip_historical_markdown_sections as strip_historical_markdown_sections,
+)
+from audit.doc_claims import (
     validate_documentation_semantic_pair as validate_documentation_semantic_pair,
+)
+from audit.doc_claims import (
     validate_visual_evidence_route as validate_visual_evidence_route,
 )
 
@@ -61,10 +95,6 @@ def read_documentation_manifest(repo_root: Path | None = None) -> dict[str, Any]
     if repo_root is None:
         repo_root = get_repo_root()
     path = repo_root / DOCUMENTATION_MANIFEST_PATH
-    if not path.is_file():
-        fallback = repo_root / "docs" / "manifest.json"
-        if fallback.is_file():
-            path = fallback
     data = path.read_text(encoding="utf-8")
     return json.loads(data)
 
@@ -92,9 +122,7 @@ def current_governed_markdown(repo_root: Path | None = None) -> list[str]:
 
     docs_root = repo_root / "docs"
     if docs_root.is_dir():
-        for dirpath, dirnames, filenames in os.walk(docs_root):
-            if "superpowers" in dirnames:
-                dirnames.remove("superpowers")
+        for dirpath, _dirnames, filenames in os.walk(docs_root):
             for filename in filenames:
                 if filename.endswith(".md"):
                     rel = Path(dirpath, filename).relative_to(repo_root).as_posix()

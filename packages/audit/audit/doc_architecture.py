@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import os
-from pathlib import Path
 import re
+from pathlib import Path
 
 from audit.common import get_repo_root
 
@@ -55,11 +55,7 @@ def is_go_realtime_import(imported: str) -> bool:
 
 def package_owns_go_realtime(pkg: str, imports: list[str] | set[str]) -> bool:
     """Determine whether Go package owns real-time responsibilities."""
-    if (
-        pkg.startswith("packages/tools")
-        or pkg == "packages/audit"
-        or pkg.startswith("packages/contracts")
-    ):
+    if pkg.startswith("packages/tools") or pkg.startswith("packages/contracts"):
         return False
     if pkg == PILOT_GO_CLIENT_CORE_PACKAGE:
         return True
@@ -177,8 +173,6 @@ def architecture_go_host_boundary_from_imports(
     """Check that Go packages do not import Godot, Python, or GPU bindings."""
     violations: list[str] = []
     for pkg in sorted(imports.keys()):
-        if pkg == "packages/audit":
-            continue
         for imported in imports[pkg]:
             lower = imported.lower()
             if "godot" in lower:
