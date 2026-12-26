@@ -7,7 +7,7 @@ use domain::items::{HOTBAR_SLOTS, ItemStack};
 use godot::prelude::*;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) struct Survival {
+pub(crate) struct Survival {
     pub health: u8,
     pub hunger: u8,
     pub oxygen: u16,
@@ -18,7 +18,7 @@ pub(super) struct Survival {
 const LABEL_BYTES: usize = 32;
 
 #[derive(Default, Clone, Copy, PartialEq, Eq)]
-pub(super) struct Label {
+pub(crate) struct Label {
     bytes: [u8; LABEL_BYTES],
     len: usize,
 }
@@ -44,7 +44,7 @@ impl Label {
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) struct Hotbar {
+pub(crate) struct Hotbar {
     pub selected: usize,
     pub selected_name: Option<Label>,
     pub slots: [ItemStack; HOTBAR_SLOTS],

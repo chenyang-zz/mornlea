@@ -2,7 +2,7 @@
 //! submits requests. Signals carry intents, not gameplay state.
 
 mod atlas;
-mod model;
+pub(crate) mod model;
 mod paint;
 mod selection;
 
@@ -20,7 +20,7 @@ use selection::Selection;
 
 #[derive(GodotClass)]
 #[class(base=Control, init)]
-struct MornleaHud {
+pub(crate) struct MornleaHud {
     base: Base<Control>,
     view: Hud,
     art: Option<paint::Art>,
@@ -216,33 +216,91 @@ impl MornleaHud {
             let Some(next) = hud.view.updated(&patch) else {
                 return false;
             };
-            if next.context.mode != hud.view.context.mode || next.inventory.is_none() {
-                hud.selection = Selection::default();
-            } else if let Some(bar) = next.inventory
-                && patch.contains_key("inventory")
-            {
-                let changed = hud
-                    .view
-                    .inventory
-                    .is_some_and(|old| old.selected != bar.selected);
-                hud.selection.confirm(bar.selected, changed);
-            }
-            if hud.view != next {
-                let pop = hud.effects.transition(&hud.view, &next);
-                hud.view = next;
-                hud.refresh();
-                pop
-            } else {
-                None
-            }
+            let inventory_touched = patch.contains_key("inventory");
+            hud.commit_view(next, inventory_touched)
         };
+        Self::emit_bubble_pop(&mut this, pop);
+        true
+    }
+
+    pub(crate) fn apply_rust_patch(
+        this: &mut Gd<Self>,
+        inventory: Option<Option<model::Hotbar>>,
+        survival: Option<Option<model::Survival>>,
+    ) -> bool {
+        let pop = {
+            let mut guard = this.bind_mut();
+            let hud = &mut *guard;
+            let mut next = hud.view;
+            if let Some(value) = inventory {
+                next.inventory = value;
+            }
+            if let Some(value) = survival {
+                next.survival = value;
+            }
+            if let Some(s) = next.survival
+                && (s.health > next.vitals.max_health
+                    || s.oxygen > next.vitals.max_air
+                    || s.hunger > 20
+                    || s.armor > 20)
+            {
+                return false;
+            }
+            hud.commit_view(next, inventory.is_some())
+        };
+        Self::emit_bubble_pop(this, pop);
+        true
+    }
+
+    pub(crate) fn assets_ready_typed(&self) -> bool {
+        self.art.is_some()
+    }
+
+    pub(crate) fn clear_hud_typed(&mut self) {
+        self.clear_hud();
+    }
+
+    pub(crate) fn set_ui_blocked_typed(&mut self, blocked: bool) {
+        self.set_ui_blocked(blocked);
+    }
+
+    pub(crate) fn reject_slot_typed(&mut self, slot: i64) {
+        self.reject_slot(slot);
+    }
+
+    fn commit_view(
+        &mut self,
+        next: Hud,
+        inventory_touched: bool,
+    ) -> Option<paint::meters::BubblePop> {
+        if next.context.mode != self.view.context.mode || next.inventory.is_none() {
+            self.selection = Selection::default();
+        } else if let Some(bar) = next.inventory
+            && inventory_touched
+        {
+            let changed = self
+                .view
+                .inventory
+                .is_some_and(|old| old.selected != bar.selected);
+            self.selection.confirm(bar.selected, changed);
+        }
+        if self.view != next {
+            let pop = self.effects.transition(&self.view, &next);
+            self.view = next;
+            self.refresh();
+            pop
+        } else {
+            None
+        }
+    }
+
+    fn emit_bubble_pop(this: &mut Gd<Self>, pop: Option<paint::meters::BubblePop>) {
         if let Some(sound) = pop {
             this.upcast_mut::<Control>().emit_signal(
                 "bubble_popped",
                 &[sound.volume.to_variant(), sound.pitch.to_variant()],
             );
         }
-        true
     }
 
     fn intent(&mut self, action: Action) {

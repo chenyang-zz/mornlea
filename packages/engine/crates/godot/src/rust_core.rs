@@ -271,9 +271,33 @@ impl CoreArena {
         if slot.expected_scene != Some(stamp) {
             return Err(ClientError::InvalidState);
         }
-        let projected = boundary::render_projection(&frame, &slot.limits, projection)?;
+        boundary::validate_producer_frame(&frame, &slot.limits)?;
+        let projected = boundary::render_projection(&frame, projection);
         slot.terrain_frame = Some(frame);
         Ok(projected)
+    }
+
+    pub(crate) fn pull_typed_snapshot(
+        &mut self,
+        token: CoreTokenValue,
+        epoch: SessionEpoch,
+    ) -> Result<Arc<PresentationFrame>, ClientError> {
+        let slot = self.slot_mut(token)?;
+        let frame = slot.endpoint.snapshot(epoch)?;
+        if frame.session_epoch() != epoch {
+            return Err(ClientError::StaleEpoch);
+        }
+        let stamp = (epoch, frame.confirmed_revision().get(), frame.frame_index());
+        if slot.expected_scene != Some(stamp) {
+            return Err(ClientError::InvalidState);
+        }
+        boundary::validate_producer_frame(&frame, &slot.limits)?;
+        slot.terrain_frame = Some(Arc::clone(&frame));
+        Ok(frame)
+    }
+
+    pub(crate) fn validate_live_token(&self, token: CoreTokenValue) -> Result<(), ClientError> {
+        self.slot(token).map(|_| ())
     }
 
     /// Resets the live session onto a fresh epoch.

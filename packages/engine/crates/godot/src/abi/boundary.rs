@@ -460,4 +460,4 @@ mod render;
 #[cfg_attr(test, allow(unused_imports))]
 pub use render::render_frame;
 #[cfg_attr(test, allow(unused_imports))]
-pub(crate) use render::{FrameProjection, render_projection};
+pub(crate) use render::{FrameProjection, render_projection, validate_producer_frame};

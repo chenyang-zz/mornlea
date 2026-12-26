@@ -1,0 +1,232 @@
+use ::client::contracts::SessionEpoch;
+use ::client::input::InputBatch;
+use ::client::presentation::frame::PresentationFrame;
+use godot::classes::Node;
+use godot::prelude::*;
+
+use crate::bridge::MornleaClientBridge;
+use crate::features::actors::MornleaActorsFeature;
+use crate::features::desktop_input::MornleaDesktopInput;
+use crate::features::hud_bar::MornleaHudBar;
+use crate::features::player_view::MornleaPlayerViewFeature;
+use crate::features::session::MornleaSessionFeature;
+use crate::features::world::MornleaWorldFeature;
+
+pub(crate) enum MountedFeature {
+    Session(Gd<MornleaSessionFeature>),
+    Actors(Gd<MornleaActorsFeature>),
+    DesktopInput(Gd<MornleaDesktopInput>),
+    PlayerView(Gd<MornleaPlayerViewFeature>),
+    HudBar(Gd<MornleaHudBar>),
+    World(Gd<MornleaWorldFeature>),
+    Generic(Gd<Node>),
+}
+
+impl MountedFeature {
+    pub(crate) fn from_node(node: Gd<Node>) -> Self {
+        if let Ok(n) = node.clone().try_cast::<MornleaSessionFeature>() {
+            return Self::Session(n);
+        }
+        if let Ok(n) = node.clone().try_cast::<MornleaActorsFeature>() {
+            return Self::Actors(n);
+        }
+        if let Ok(n) = node.clone().try_cast::<MornleaDesktopInput>() {
+            return Self::DesktopInput(n);
+        }
+        if let Ok(n) = node.clone().try_cast::<MornleaPlayerViewFeature>() {
+            return Self::PlayerView(n);
+        }
+        if let Ok(n) = node.clone().try_cast::<MornleaHudBar>() {
+            return Self::HudBar(n);
+        }
+        if let Ok(n) = node.clone().try_cast::<MornleaWorldFeature>() {
+            return Self::World(n);
+        }
+        Self::Generic(node)
+    }
+
+    pub(crate) fn validate(&mut self, feature_id: &str) -> Result<(), String> {
+        let expected = match self {
+            Self::Session(_) => "session",
+            Self::Actors(_) => "actors",
+            Self::DesktopInput(_) => "platform.desktop.input",
+            Self::PlayerView(_) => "player_view",
+            Self::HudBar(_) => "ui",
+            Self::World(_) => "world",
+            Self::Generic(node) => {
+                for method in [
+                    "validate_feature",
+                    "bind_host",
+                    "activate_feature",
+                    "reset_feature",
+                    "deactivate_feature",
+                ] {
+                    if !node.has_method(method) {
+                        return Err(format!("is missing lifecycle method {method}"));
+                    }
+                }
+                let result = call_text(
+                    node,
+                    "validate_feature",
+                    &[GString::from(feature_id).to_variant()],
+                );
+                return if result.is_empty() {
+                    Ok(())
+                } else {
+                    Err(format!("validate failed: {result}"))
+                };
+            }
+        };
+        if feature_id == expected {
+            Ok(())
+        } else {
+            Err(format!("validate failed: unexpected {expected} feature ID"))
+        }
+    }
+
+    pub(crate) fn bind(
+        &mut self,
+        bridge: &mut Gd<MornleaClientBridge>,
+        bridge_path: &str,
+    ) -> Result<(), String> {
+        let result = match self {
+            Self::Session(n) => {
+                n.bind_mut().bind_bridge(bridge.clone());
+                Ok(())
+            }
+            Self::Actors(n) => n
+                .bind_mut()
+                .bind_bridge(bridge.clone())
+                .map_err(str::to_string),
+            Self::DesktopInput(n) => {
+                n.bind_mut().bind_bridge(bridge.clone());
+                Ok(())
+            }
+            Self::PlayerView(n) => n.bind_mut().bind_bridge(bridge).map_err(str::to_string),
+            Self::HudBar(n) => n.bind_mut().bind_parent_host().map_err(str::to_string),
+            Self::World(n) => n.bind_mut().bind_bridge(bridge.clone()),
+            Self::Generic(node) => {
+                let text = call_text(
+                    node,
+                    "bind_host",
+                    &[GString::from(bridge_path).to_variant()],
+                );
+                if text.is_empty() { Ok(()) } else { Err(text) }
+            }
+        };
+        result.map_err(|err| format!("bind failed: {err}"))
+    }
+
+    pub(crate) fn activate(&mut self, epoch: i64) -> Result<(), String> {
+        let result = match self {
+            Self::Session(n) => n.bind_mut().activate(epoch).map_err(str::to_string),
+            Self::Actors(n) => n.bind_mut().activate(epoch).map_err(str::to_string),
+            Self::DesktopInput(n) => {
+                n.bind_mut().activate(epoch);
+                Ok(())
+            }
+            Self::PlayerView(n) => n.bind_mut().activate(epoch).map_err(str::to_string),
+            Self::HudBar(n) => {
+                n.bind_mut().activate(epoch);
+                Ok(())
+            }
+            Self::World(n) => n.bind_mut().activate(epoch),
+            Self::Generic(node) => {
+                let text = call_text(node, "activate_feature", &[epoch.to_variant()]);
+                if text.is_empty() { Ok(()) } else { Err(text) }
+            }
+        };
+        result.map_err(|err| format!("activate failed: {err}"))
+    }
+
+    pub(crate) fn reset(&mut self, epoch: i64) {
+        match self {
+            Self::Session(n) => n.bind_mut().reset(epoch),
+            Self::Actors(n) => n.bind_mut().reset(epoch),
+            Self::DesktopInput(n) => n.bind_mut().reset(epoch),
+            Self::PlayerView(n) => n.bind_mut().reset(epoch),
+            Self::HudBar(n) => n.bind_mut().reset(),
+            Self::World(n) => n.bind_mut().reset(epoch),
+            Self::Generic(node) => {
+                node.call("reset_feature", &[epoch.to_variant()]);
+            }
+        }
+    }
+
+    pub(crate) fn deactivate_and_free(self) {
+        match self {
+            Self::Session(mut n) => {
+                n.bind_mut().deactivate();
+                n.queue_free();
+            }
+            Self::Actors(mut n) => {
+                n.bind_mut().deactivate();
+                n.queue_free();
+            }
+            Self::DesktopInput(mut n) => {
+                n.bind_mut().deactivate();
+                n.queue_free();
+            }
+            Self::PlayerView(mut n) => {
+                n.bind_mut().deactivate();
+                n.queue_free();
+            }
+            Self::HudBar(mut n) => {
+                n.bind_mut().deactivate();
+                n.queue_free();
+            }
+            Self::World(mut n) => {
+                n.bind_mut().deactivate();
+                n.queue_free();
+            }
+            Self::Generic(mut node) => {
+                node.call("deactivate_feature", &[]);
+                node.queue_free();
+            }
+        }
+    }
+
+    pub(crate) fn free_without_deactivate(self) {
+        match self {
+            Self::Session(mut n) => n.queue_free(),
+            Self::Actors(mut n) => n.queue_free(),
+            Self::DesktopInput(mut n) => n.queue_free(),
+            Self::PlayerView(mut n) => n.queue_free(),
+            Self::HudBar(mut n) => n.queue_free(),
+            Self::World(mut n) => n.queue_free(),
+            Self::Generic(mut n) => n.queue_free(),
+        }
+    }
+
+    pub(crate) fn sample_input(&mut self, epoch: SessionEpoch) -> Option<InputBatch> {
+        match self {
+            Self::DesktopInput(n) => n.bind_mut().sample_input(epoch),
+            _ => None,
+        }
+    }
+
+    pub(crate) fn apply_frame(&mut self, frame: &PresentationFrame) -> Result<(), String> {
+        match self {
+            Self::Session(n) => n.bind_mut().apply_frame(frame),
+            Self::Actors(n) => n.bind_mut().apply_frame(frame),
+            Self::DesktopInput(n) => {
+                n.bind_mut().apply_frame(frame);
+                Ok(())
+            }
+            Self::PlayerView(n) => n.bind_mut().apply_frame(frame),
+            Self::HudBar(n) => {
+                n.bind_mut().apply_frame(frame);
+                Ok(())
+            }
+            Self::World(n) => n.bind_mut().apply_frame(frame),
+            Self::Generic(_) => Ok(()),
+        }
+    }
+}
+
+fn call_text(node: &mut Gd<Node>, method: &str, args: &[Variant]) -> String {
+    node.call(method, args)
+        .try_to::<GString>()
+        .map(|s| s.to_string())
+        .unwrap_or_default()
+}
