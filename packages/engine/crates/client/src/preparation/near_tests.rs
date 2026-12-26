@@ -1273,7 +1273,6 @@ fn streaming_block_edit_keeps_untouched_and_replacing_sections_live_until_swap()
     let neighbor = ChunkPos::new(1, 0);
     column(&mut world, dim, chunk, 1);
     column(&mut world, dim, neighbor, 1);
-    // Populate section 8 (y=68) and section 12 (y=132) in `chunk`, plus section 8 in `neighbor`.
     let initial = BlockChanges::try_new(BlockChangesParts {
         dimension: dim,
         chunk,
@@ -1325,7 +1324,6 @@ fn streaming_block_edit_keeps_untouched_and_replacing_sections_live_until_swap()
     let old_sec12 = *published_before.iter().find(|k| *k.key() == sec12).unwrap();
     let old_nb8 = *published_before.iter().find(|k| *k.key() == nb8).unwrap();
 
-    // Grass -> dirt in section 8: only section 8 rebuilds, and no frame drops it before swap.
     write_at(&mut world, BlockPos::new(4, 68, 4), 2, DIRT);
     let admitted = scheduler
         .dispatch(
@@ -1382,8 +1380,6 @@ fn streaming_block_edit_keeps_untouched_and_replacing_sections_live_until_swap()
     assert_ne!(new_sec8, old_sec8);
     assert_eq!(new_sec8.content_revision(), 3);
 
-    // Clearing the only block in section 8 makes it single-air, so it retires immediately
-    // while the untouched section above it remains live (only neighbor section 8 re-lights).
     write_at(&mut world, BlockPos::new(4, 68, 4), 3, AIR);
     assert_eq!(
         scheduler

@@ -16,6 +16,37 @@ use engine::native::contracts::MeshRegistry;
 use protocol::{MAX_Y, MIN_Y};
 use std::sync::Arc;
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct SectionRevisions {
+    center_mesh: [u64; 24],
+    neighbor_window: [u64; 24],
+}
+
+impl SectionRevisions {
+    fn uniform(revision: u64) -> Self {
+        Self {
+            center_mesh: [revision; 24],
+            neighbor_window: [revision; 24],
+        }
+    }
+
+    fn record_local_edit(&mut self, section: usize, revision: u64) {
+        self.center_mesh[section] = revision;
+    }
+
+    fn record_optical_edit(&mut self, section: usize, revision: u64) {
+        let lo = section.saturating_sub(1);
+        let hi = (section + 1).min(23);
+        self.center_mesh[lo..=hi].fill(revision);
+        self.neighbor_window[lo..=hi].fill(revision);
+    }
+
+    fn record_sky_shift(&mut self, section: usize, revision: u64) {
+        self.center_mesh[section] = revision;
+        self.neighbor_window[section] = revision;
+    }
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct ChunkContent {
     sections: Box<[Arc<ConfirmedSection>; 24]>,
@@ -23,9 +54,7 @@ pub(super) struct ChunkContent {
     heights: [i16; 256],
     // Metadata revisions cannot replace the identity of held block content.
     revision: u64,
-    // Per-section revisions for center meshes versus neighbor 3x3x3 windows.
-    section_revisions: [u64; 24],
-    window_revisions: [u64; 24],
+    revisions: SectionRevisions,
     pub(super) bytes: usize,
 }
 
@@ -49,8 +78,8 @@ impl MeshNeighborhood<'_> {
         std::array::from_fn(|i| {
             let column = self.0[i]?;
             Some(match window {
-                Some(section) if i == 4 => column.section_revisions[usize::from(section)],
-                Some(section) => column.window_revisions[usize::from(section)],
+                Some(section) if i == 4 => column.revisions.center_mesh[usize::from(section)],
+                Some(section) => column.revisions.neighbor_window[usize::from(section)],
                 None => column.revision,
             })
         })
@@ -335,8 +364,7 @@ impl WorldConfirmed {
                 sections,
                 heights,
                 revision: snapshot.revision(),
-                section_revisions: [snapshot.revision(); 24],
-                window_revisions: [snapshot.revision(); 24],
+                revisions: SectionRevisions::uniform(snapshot.revision()),
                 bytes,
             }),
         );
@@ -345,8 +373,6 @@ impl WorldConfirmed {
         Ok(())
     }
 
-    /// Confirmed revision for one near section, falling back to the chunk
-    /// revision for metadata-only entries without block content.
     pub(crate) fn section_revision(
         &self,
         dimension: Dimension,
@@ -355,7 +381,7 @@ impl WorldConfirmed {
         let chunk = section.chunk();
         let key = (dimension.get(), i64::from(chunk.x()), i64::from(chunk.z()));
         if let Some(content) = self.content.get(&key) {
-            return Some(content.section_revisions[usize::from(section.section())]);
+            return Some(content.revisions.center_mesh[usize::from(section.section())]);
         }
         self.chunks.get(&key).copied()
     }
@@ -376,8 +402,7 @@ impl WorldConfirmed {
         }
         let prior = self.content.get(&key).ok_or(ClientError::InvalidState)?;
         let mut sections = prior.sections.clone();
-        let mut section_revisions = prior.section_revisions;
-        let mut window_revisions = prior.window_revisions;
+        let mut revisions = prior.revisions;
         let mut offset = 0;
         while offset < changes.changes().len() {
             let section = chunk_block_index(changes.changes()[offset].position()) as usize / 4096;
@@ -417,12 +442,9 @@ impl WorldConfirmed {
             .map_err(|_| ClientError::InvalidInput)?;
             sections[section] = Arc::new(ConfirmedSection::new(compact));
             if optics_changed {
-                let lo = section.saturating_sub(1);
-                let hi = (section + 1).min(23);
-                section_revisions[lo..=hi].fill(changes.new_revision());
-                window_revisions[lo..=hi].fill(changes.new_revision());
+                revisions.record_optical_edit(section, changes.new_revision());
             } else {
-                section_revisions[section] = changes.new_revision();
+                revisions.record_local_edit(section, changes.new_revision());
             }
         }
         let bytes = ChunkContent::charge(sections.iter().map(|section| &section.blocks))?;
@@ -444,8 +466,7 @@ impl WorldConfirmed {
                         let origin = MIN_Y + 16 * si as i32;
                         let relative = |height: i16| (i32::from(height) - origin).clamp(-17, 31);
                         if relative(old) != relative(top) {
-                            section_revisions[si] = changes.new_revision();
-                            window_revisions[si] = changes.new_revision();
+                            revisions.record_sky_shift(si, changes.new_revision());
                         }
                     }
                 }
@@ -457,8 +478,7 @@ impl WorldConfirmed {
                 sections,
                 heights,
                 revision: changes.new_revision(),
-                section_revisions,
-                window_revisions,
+                revisions,
                 bytes,
             }),
         );

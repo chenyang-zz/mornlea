@@ -11,15 +11,14 @@ impl PreparationQueue {
         self.parallel_near
     }
 
-    /// Reports whether an uncancelled, non-stale near replacement for the exact
-    /// confirmed section revision is already pending or completed in this queue.
-    pub(crate) fn has_in_flight(
+    pub(crate) fn has_pending_or_completed_section(
         &self,
         epoch: SessionEpoch,
         dimension: Dimension,
-        terrain: TerrainKey,
+        section: SectionKey,
         content_revision: u64,
     ) -> bool {
+        let terrain = TerrainKey::Section(section);
         let matches = |key: &PreparedResourceKey| {
             key.epoch() == epoch
                 && key.dimension() == dimension

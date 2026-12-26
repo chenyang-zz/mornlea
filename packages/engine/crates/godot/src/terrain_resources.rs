@@ -126,8 +126,6 @@ struct ServerRenderBackend {
     software: Option<software::TerrainPass>,
 }
 
-/// Reports whether the active Godot video adapter is a CPU software renderer
-/// that should route opaque and cutout near terrain through the Rust pass.
 fn uses_software_terrain(target_os: &str, adapter: &str) -> bool {
     match target_os {
         "macos" => adapter == "Apple Software Renderer",

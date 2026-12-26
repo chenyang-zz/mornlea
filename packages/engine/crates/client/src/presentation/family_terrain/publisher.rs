@@ -121,7 +121,7 @@ impl TerrainPublisher {
                 if let TerrainKey::LodTile(tile) = *key.key()
                     && let Some(source) = queue.replacement_source(&key)
                     && let TerrainKey::Section(section) = source.key()
-                    && held_section_revision(view, queue, source.dimension(), *section)
+                    && held_section_revision(view, source.dimension(), *section)
                         == Some(source.content_revision())
                 {
                     selection.cancel_replacement(tile);
@@ -137,7 +137,7 @@ impl TerrainPublisher {
             if !delivered {
                 continue;
             }
-            let Some(summary) = self.current_result(view, selection, queue, &key) else {
+            let Some(summary) = self.current_result(view, selection, &key) else {
                 queue.forget(&key)?;
                 self.forget_summary(&key);
                 continue;
@@ -233,7 +233,6 @@ impl TerrainPublisher {
         &self,
         view: &ProjectionView<'_>,
         selection: &mut LodSelection,
-        queue: &PreparationQueue,
         key: &PreparedResourceKey,
     ) -> Option<SectionSummary> {
         if key.epoch() != view.frame_epoch() || key.dimension() != selection.dimension() {
@@ -241,7 +240,7 @@ impl TerrainPublisher {
         }
         match key.key() {
             TerrainKey::Section(section)
-                if held_section_revision(view, queue, key.dimension(), *section)
+                if held_section_revision(view, key.dimension(), *section)
                     == Some(key.content_revision()) =>
             {
                 self.summaries
@@ -272,7 +271,7 @@ impl TerrainPublisher {
         }
         match key.key() {
             TerrainKey::Section(section) => {
-                held_section_revision(view, queue, key.dimension(), *section)
+                held_section_revision(view, key.dimension(), *section)
                     == Some(key.content_revision())
             }
             TerrainKey::LodTile(tile) => {

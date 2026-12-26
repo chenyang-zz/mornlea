@@ -156,17 +156,16 @@ impl NearScheduler {
                 (section, true)
             };
             let chunk = section.chunk();
-            let stamps =
-                match cached_stamps(&mut stamps_cache, world, dimension, section, streaming) {
-                    Ok(stamps) => stamps,
-                    Err(ClientError::InvalidInput) if !has_center(world, dimension, chunk)? => {
-                        if from_cursor {
-                            self.cursor = Some((chunk.x(), chunk.z(), 24));
-                        }
-                        continue;
+            let stamps = match cached_stamps(&mut stamps_cache, world, dimension, section) {
+                Ok(stamps) => stamps,
+                Err(ClientError::InvalidInput) if !has_center(world, dimension, chunk)? => {
+                    if from_cursor {
+                        self.cursor = Some((chunk.x(), chunk.z(), 24));
                     }
-                    Err(error) => return Err(error),
-                };
+                    continue;
+                }
+                Err(error) => return Err(error),
+            };
             // The publisher removes any older center revision on its own.
             // Predicted mining in a non-air section still builds an empty
             // replacement if it removes the last visible block.
@@ -258,7 +257,7 @@ impl NearScheduler {
             if owned.binary_search(&held.key).is_err() {
                 return false;
             }
-            let stamps = cached_stamps(&mut stamps_cache, world, dimension, section, streaming);
+            let stamps = cached_stamps(&mut stamps_cache, world, dimension, section);
             if held.key.dimension() != dimension || stamps.is_err() {
                 if streaming {
                     queue.cancel_pending(&held.key);
@@ -269,16 +268,12 @@ impl NearScheduler {
                 held.predicted_break != target.filter(|&pos| touches(section, pos));
             if prediction_changed {
                 focus = focus.or(held.predicted_break);
+            }
+            let invalidated = streaming && (prediction_changed || stamps != Ok(held.stamps));
+            if prediction_changed || invalidated {
                 edits.push(section);
             }
-            // A neighbor or confirmed block edit can invalidate this section
-            // immediately. Retire obsolete work and queue the rebuild ahead of
-            // the round-robin scan so the published mesh stays live until swap.
-            let stamps_changed = stamps != Ok(held.stamps);
-            if streaming && (prediction_changed || stamps_changed) {
-                if !prediction_changed {
-                    edits.push(section);
-                }
+            if invalidated {
                 queue.cancel_pending(&held.key);
                 return false;
             }
@@ -353,14 +348,13 @@ fn cached_stamps<'a>(
     world: &'a WorldConfirmed,
     dimension: Dimension,
     section: SectionKey,
-    streaming: bool,
 ) -> Result<[Option<u64>; 9], ClientError> {
     let chunk = section.chunk();
     if last.as_ref().is_none_or(|(previous, _)| *previous != chunk) {
         *last = Some((chunk, world.mesh_neighborhood(dimension, chunk)?));
     }
     let (_, neighborhood) = last.as_ref().expect("loaded neighborhood");
-    Ok(neighborhood.stamps(streaming.then_some(section.section())))
+    Ok(neighborhood.stamps(Some(section.section())))
 }
 
 fn has_center(

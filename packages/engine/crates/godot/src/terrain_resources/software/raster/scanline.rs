@@ -1,5 +1,6 @@
 use crate::bridge::ATLAS_LAYER_BYTES;
 
+pub(super) const PIXEL_BYTES: usize = size_of::<[f32; 4]>();
 const MIP_STARTS: [usize; 5] = [0, 256, 320, 336, 340];
 
 static LINEAR_LUT: std::sync::OnceLock<[f32; 256]> = std::sync::OnceLock::new();
@@ -117,15 +118,30 @@ fn linear_interp(linear: &[f32; 256], value: f32) -> f32 {
     linear[index] + (linear[index + 1] - linear[index]) * t
 }
 
-/// Fast `log2(area)` for finite `area` in `(1.0, 256.0)` via IEEE-754 exponent
-/// extraction and a 257-entry mantissa LUT (max error < 3e-6).
-#[inline]
-pub(super) fn fast_log2(area: f32, log2_table: &[f32; 257]) -> f32 {
-    let bits = area.to_bits();
-    let exponent = ((bits >> 23) as i32 - 127) as f32;
-    let index = ((bits >> 15) & 0xff) as usize;
-    let frac = ((bits & 0x7fff) as f32) * (1.0 / 32768.0);
-    exponent + log2_table[index] + (log2_table[index + 1] - log2_table[index]) * frac
+#[derive(Clone, Copy)]
+pub(super) struct BlendedMipArea(f32);
+
+impl BlendedMipArea {
+    #[inline]
+    pub(super) fn try_new(area: f32) -> Option<Self> {
+        (area > 1.0 && area < 256.0).then_some(Self(area))
+    }
+
+    #[inline]
+    pub(super) fn log2(self, log2_table: &[f32; 257]) -> f32 {
+        let bits = self.0.to_bits();
+        let exponent = ((bits >> 23) as i32 - 127) as f32;
+        let index = ((bits >> 15) & 0xff) as usize;
+        let frac = ((bits & 0x7fff) as f32) * (1.0 / 32768.0);
+        exponent + log2_table[index] + (log2_table[index + 1] - log2_table[index]) * frac
+    }
+}
+
+pub(super) struct RasterContext<'a> {
+    pub(super) width: usize,
+    pub(super) layers: &'a [[u8; ATLAS_LAYER_BYTES]],
+    pub(super) linear: &'a [f32; 256],
+    pub(super) log2_table: &'a [f32; 257],
 }
 
 pub(super) struct Material<'a> {
@@ -158,19 +174,20 @@ impl Material<'_> {
         linear: &[f32; 256],
         log2_table: &[f32; 257],
     ) -> Option<[f32; 3]> {
-        if area.is_nan() || area <= 1.0 {
-            return self.sample_mip0(u, v, linear);
-        }
-        if area >= 256.0 {
-            return self.sample_mip4(linear);
-        }
+        let Some(blended) = BlendedMipArea::try_new(area) else {
+            return if area >= 256.0 {
+                self.sample_mip4(linear)
+            } else {
+                self.sample_mip0(u, v, linear)
+            };
+        };
         let x = (floor_i32(u * 16.0) & 15) as usize;
         let y = (floor_i32(v * 16.0) & 15) as usize;
         let texel = |level: usize| {
             let start = MIP_STARTS[level];
             self.layer[start + (y >> level) * (16 >> level) + (x >> level)]
         };
-        let lod = fast_log2(area, log2_table) * 0.5;
+        let lod = blended.log2(log2_table) * 0.5;
         let level = (lod as usize).min(3);
         let t = lod - level as f32;
         let a = texel(level);
@@ -200,38 +217,64 @@ fn footprint_terms(d: Interpolants, u: f64, v: f64, inv_w: f64, offset: f64) -> 
     (du * du + dv * dv, denom * denom)
 }
 
-#[allow(clippy::too_many_arguments)]
-pub(super) fn rasterize_triangle(
+#[inline]
+fn write_pixels_to_bytes(pixels: &[[f32; 4]], out_bytes: &mut [u8]) {
+    for (dst, px) in out_bytes
+        .as_chunks_mut::<PIXEL_BYTES>()
+        .0
+        .iter_mut()
+        .zip(pixels)
+    {
+        dst[0..4].copy_from_slice(&px[0].to_ne_bytes());
+        dst[4..8].copy_from_slice(&px[1].to_ne_bytes());
+        dst[8..12].copy_from_slice(&px[2].to_ne_bytes());
+        dst[12..16].copy_from_slice(&px[3].to_ne_bytes());
+    }
+}
+
+pub(super) fn rasterize_strip(
+    strip_buf: &mut [[f32; 4]],
+    out_chunk: &mut [u8],
+    rows: std::ops::Range<usize>,
+    bin: &[u32],
+    tris: &[PreparedTriangle],
+    ctx: &RasterContext<'_>,
+) {
+    let pixels = &mut strip_buf[..(rows.end - rows.start) * ctx.width];
+    pixels.fill([0.0; 4]);
+    for &idx in bin {
+        rasterize_triangle(pixels, rows.clone(), &tris[idx as usize], ctx);
+    }
+    write_pixels_to_bytes(pixels, out_chunk);
+}
+
+fn rasterize_triangle(
     pixels: &mut [[f32; 4]],
-    width: usize,
-    row_start: usize,
-    row_end: usize,
+    rows: std::ops::Range<usize>,
     tri: &PreparedTriangle,
-    layers: &[[u8; ATLAS_LAYER_BYTES]],
-    linear: &[f32; 256],
-    log2_table: &[f32; 257],
+    ctx: &RasterContext<'_>,
 ) {
     let material = Material {
-        layer: layers[tri.layer as usize].as_chunks::<4>().0,
+        layer: ctx.layers[tri.layer as usize].as_chunks::<4>().0,
         cutout: tri.cutout,
     };
-    let r_lo = (tri.start as usize).max(row_start);
-    let r_hi = (tri.end as usize).min(row_end);
+    let r_lo = (tri.start as usize).max(rows.start);
+    let r_hi = (tri.end as usize).min(rows.end);
     let dx = tri.dx;
     let dy = tri.dy;
     for row in r_lo..r_hi {
         let y = row as f64;
-        let left = ceil_clamped_usize(tri.a.x + (y - tri.a.y) * tri.ac_slope, width);
+        let left = ceil_clamped_usize(tri.a.x + (y - tri.a.y) * tri.ac_slope, ctx.width);
         let right = if y < tri.b_y {
-            ceil_clamped_usize(tri.a.x + (y - tri.a.y) * tri.ab_slope, width)
+            ceil_clamped_usize(tri.a.x + (y - tri.a.y) * tri.ab_slope, ctx.width)
         } else {
-            ceil_clamped_usize(tri.b_x + (y - tri.b_y) * tri.bc_slope, width)
+            ceil_clamped_usize(tri.b_x + (y - tri.b_y) * tri.bc_slope, ctx.width)
         };
         let (lo, hi) = (left.min(right), left.max(right));
         if lo >= hi {
             continue;
         }
-        let base = (row - row_start) * width;
+        let base = (row - rows.start) * ctx.width;
         let line = &mut pixels[base + lo..base + hi];
         let row_values = tri.a.values.step(dy, y - tri.a.y);
         let gy = if row % 2 == 0 { 1.0 } else { -1.0 };
@@ -260,12 +303,12 @@ pub(super) fn rasterize_triangle(
             let (num_y, den_y) = footprint_terms(dy, u, v, inv_w, gy);
             let rgb =
                 if den_x > 0.0 && den_y > 0.0 && num_x * 256.0 <= den_x && num_y * 256.0 <= den_y {
-                    material.sample_mip0(u as f32, v as f32, linear)
+                    material.sample_mip0(u as f32, v as f32, ctx.linear)
                 } else if den_x > 0.0 && den_y > 0.0 && (num_x >= den_x || num_y >= den_y) {
-                    material.sample_mip4(linear)
+                    material.sample_mip4(ctx.linear)
                 } else {
                     let area = (num_x / den_x).max(num_y / den_y) * 256.0;
-                    material.sample(u as f32, v as f32, area as f32, linear, log2_table)
+                    material.sample(u as f32, v as f32, area as f32, ctx.linear, ctx.log2_table)
                 };
             if let Some(rgb) = rgb {
                 let light = ((row_values.light_over_w + dx.light_over_w * fx) * w) as f32;

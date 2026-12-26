@@ -559,8 +559,6 @@ fn opaque_same_optics_and_noop_edits_limit_invalidation_to_the_edited_section() 
         .apply_snapshot(&snapshot(dim, east, 1, [GRASS; 24]), &limits)
         .unwrap();
 
-    // Grass -> dirt has identical external optics and height: only section 8 of
-    // `east` advances, leaving vertical neighbors and adjacent chunks untouched.
     world
         .apply_changes(&delta(east, 1, &[(0, 69, 0, DIRT)]), &limits)
         .unwrap();
@@ -578,7 +576,6 @@ fn opaque_same_optics_and_noop_edits_limit_invalidation_to_the_edited_section() 
         assert_eq!(seen_by_center, Some(1), "neighbor {si}");
     }
 
-    // Rewriting the same block value leaves every section and window revision unchanged.
     world
         .apply_changes(&delta(east, 2, &[(0, 69, 0, DIRT)]), &limits)
         .unwrap();

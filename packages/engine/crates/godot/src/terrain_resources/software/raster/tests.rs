@@ -396,9 +396,65 @@ fn inline_rounding_and_log2_match_std_math() {
     }
 
     let log2_table = log2_lut();
+    for rejected in [
+        f32::NEG_INFINITY,
+        -4.0,
+        -0.0,
+        0.0,
+        f32::MIN_POSITIVE,
+        1.0,
+        256.0,
+        1024.0,
+        f32::INFINITY,
+        f32::NAN,
+    ] {
+        assert!(scanline::BlendedMipArea::try_new(rejected).is_none());
+    }
     for step in 1..256 {
         let area = step as f32 + 0.375;
-        let err = (scanline::fast_log2(area, log2_table) - area.log2()).abs();
+        let blended = scanline::BlendedMipArea::try_new(area).expect("blended mip area");
+        let err = (blended.log2(log2_table) - area.log2()).abs();
         assert!(err < 1e-5, "area={area} err={err}");
+    }
+}
+
+#[test]
+fn single_worker_strips_match_parallel_render() {
+    let mut atlas = [0u8; 2 * ATLAS_LAYER_BYTES];
+    for p in atlas[..ATLAS_LAYER_BYTES].chunks_exact_mut(4) {
+        p.copy_from_slice(&[80, 180, 60, 255]);
+    }
+    for (i, p) in atlas[ATLAS_LAYER_BYTES..].chunks_exact_mut(4).enumerate() {
+        p.copy_from_slice(&[200, 90, 40, if i % 3 == 0 { 0 } else { 255 }]);
+    }
+    let visible = [quad(2.5, 0)];
+    let cutout = [quad(2.0, 1)];
+    let surfaces = [
+        solid(&visible),
+        Surface {
+            cutout: true,
+            ..solid(&cutout)
+        },
+    ];
+    for (width, height) in [(64, 64), (64, 50)] {
+        let cam = Camera {
+            width,
+            height,
+            ..camera(width)
+        };
+        let mut single_bytes = vec![0u8; width * height * PIXEL_BYTES];
+        let mut parallel_bytes = vec![0u8; width * height * PIXEL_BYTES];
+        let mut scratch = Scratch::default();
+        render_to_bytes_with_threads(&cam, &surfaces, &atlas, &mut single_bytes, &mut scratch, 1);
+        render_to_bytes_with_threads(
+            &cam,
+            &surfaces,
+            &atlas,
+            &mut parallel_bytes,
+            &mut scratch,
+            4,
+        );
+        assert_eq!(single_bytes, parallel_bytes, "size={width}x{height}");
+        assert!(single_bytes.iter().any(|&b| b != 0));
     }
 }

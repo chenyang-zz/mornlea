@@ -6,12 +6,11 @@ use crate::bridge::ATLAS_LAYER_BYTES;
 use crate::quad_decode::{ExpandedVertex, QUAD_INDICES};
 use crate::terrain_resources::SECTION_EDGE_BLOCKS;
 use scanline::{
-    Interpolants, PreparedTriangle, Screen, ceil_clamped_usize, linear_lut, log2_lut,
-    rasterize_triangle,
+    Interpolants, PIXEL_BYTES, PreparedTriangle, RasterContext, Screen, ceil_clamped_usize,
+    linear_lut, log2_lut, rasterize_strip,
 };
 
 const STRIP_ROWS: usize = 16;
-const PIXEL_BYTES: usize = size_of::<[f32; 4]>();
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) struct Corner {
@@ -60,8 +59,6 @@ pub(super) struct Camera {
     pub daylight: f32,
 }
 
-/// Reusable frame buffers owned by the software target so steady-state draws
-/// avoid reallocating triangle lists, sort buffers, strip bins, and L2 strip scratch.
 #[derive(Default)]
 pub(super) struct Scratch {
     tris: Vec<PreparedTriangle>,
@@ -142,21 +139,6 @@ fn bounds_outside_frustum(min: [f32; 3], max: [f32; 3], m: &[[f64; 4]; 4]) -> bo
     mask != 0
 }
 
-#[inline]
-fn write_pixels_to_bytes(pixels: &[[f32; 4]], out_bytes: &mut [u8]) {
-    for (dst, px) in out_bytes
-        .as_chunks_mut::<PIXEL_BYTES>()
-        .0
-        .iter_mut()
-        .zip(pixels)
-    {
-        dst[0..4].copy_from_slice(&px[0].to_ne_bytes());
-        dst[4..8].copy_from_slice(&px[1].to_ne_bytes());
-        dst[8..12].copy_from_slice(&px[2].to_ne_bytes());
-        dst[12..16].copy_from_slice(&px[3].to_ne_bytes());
-    }
-}
-
 #[cfg(test)]
 pub(super) fn render(
     camera: &Camera,
@@ -183,6 +165,20 @@ pub(super) fn render_to_bytes_with_scratch(
     atlas: &[u8],
     out_bytes: &mut [u8],
     scratch: &mut Scratch,
+) {
+    let max_threads = std::thread::available_parallelism()
+        .map_or(1, |n| n.get())
+        .min(4);
+    render_to_bytes_with_threads(camera, surfaces, atlas, out_bytes, scratch, max_threads);
+}
+
+fn render_to_bytes_with_threads(
+    camera: &Camera,
+    surfaces: &[Surface<'_>],
+    atlas: &[u8],
+    out_bytes: &mut [u8],
+    scratch: &mut Scratch,
+    max_threads: usize,
 ) {
     let layers = atlas.as_chunks::<ATLAS_LAYER_BYTES>().0;
     if layers.is_empty() || camera.width == 0 || camera.height == 0 {
@@ -286,32 +282,17 @@ pub(super) fn render_to_bytes_with_scratch(
         return;
     }
 
-    let linear = linear_lut();
-    let log2_table = log2_lut();
     let width = camera.width;
     let height = camera.height;
     let strip_count = height.div_ceil(STRIP_ROWS);
     let strip_pixels = STRIP_ROWS.min(height) * width;
-    let threads = std::thread::available_parallelism()
-        .map_or(1, |n| n.get())
-        .min(4)
-        .min(strip_count);
+    let threads = max_threads.clamp(1, 4).min(strip_count);
 
     if scratch.strip_bufs.len() < threads {
         scratch.strip_bufs.resize_with(threads, Vec::new);
     }
     for buf in &mut scratch.strip_bufs[..threads] {
         buf.resize(strip_pixels, [0.0; 4]);
-    }
-
-    if threads <= 1 {
-        let strip_buf = &mut scratch.strip_bufs[0][..height * width];
-        strip_buf.fill([0.0; 4]);
-        for tri in &scratch.tris {
-            rasterize_triangle(strip_buf, width, 0, height, tri, layers, linear, log2_table);
-        }
-        write_pixels_to_bytes(strip_buf, out_bytes);
-        return;
     }
 
     if scratch.bins.len() < strip_count {
@@ -328,9 +309,33 @@ pub(super) fn render_to_bytes_with_scratch(
         }
     }
 
+    let ctx = RasterContext {
+        width,
+        layers,
+        linear: linear_lut(),
+        log2_table: log2_lut(),
+    };
     let tris_ref = &scratch.tris;
     let bins_ref = &scratch.bins[..strip_count];
     let strip_bytes = STRIP_ROWS * width * PIXEL_BYTES;
+    if threads == 1 {
+        let strip_buf = &mut scratch.strip_bufs[0];
+        for (strip, (out_chunk, bin)) in out_bytes.chunks_mut(strip_bytes).zip(bins_ref).enumerate()
+        {
+            let row_start = strip * STRIP_ROWS;
+            let row_end = (row_start + STRIP_ROWS).min(height);
+            rasterize_strip(
+                strip_buf,
+                out_chunk,
+                row_start..row_end,
+                bin,
+                tris_ref,
+                &ctx,
+            );
+        }
+        return;
+    }
+
     let work = Mutex::new(out_bytes.chunks_mut(strip_bytes).zip(bins_ref).enumerate());
     let worker_bufs = &mut scratch.strip_bufs[..threads];
     let run_worker = |strip_buf: &mut Vec<[f32; 4]>| loop {
@@ -340,21 +345,14 @@ pub(super) fn render_to_bytes_with_scratch(
         };
         let row_start = strip * STRIP_ROWS;
         let row_end = (row_start + STRIP_ROWS).min(height);
-        let pixels = &mut strip_buf[..(row_end - row_start) * width];
-        pixels.fill([0.0; 4]);
-        for &idx in bin {
-            rasterize_triangle(
-                pixels,
-                width,
-                row_start,
-                row_end,
-                &tris_ref[idx as usize],
-                layers,
-                linear,
-                log2_table,
-            );
-        }
-        write_pixels_to_bytes(pixels, out_chunk);
+        rasterize_strip(
+            strip_buf,
+            out_chunk,
+            row_start..row_end,
+            bin,
+            tris_ref,
+            &ctx,
+        );
     };
     let (first_buf, rest_bufs) = worker_bufs.split_first_mut().expect("at least one worker");
     std::thread::scope(|scope| {
