@@ -1,41 +1,3 @@
-//! The five inventory and container publication families: the common fallible
-//! surface, the shared item-stack rule, and the container-reference gates.
-//!
-//! `InventoryState` (S/Play/10), `CraftingState` (S/Play/21), `FurnaceState`
-//! (S/Play/13), `ChestState` (S/Play/15) and `ContainerClosed` (S/Play/14) are
-//! the item and container publications an authoritative session addresses to
-//! the one player that owns them: the complete fixed inventory, the fixed
-//! crafting grid, the furnace mirror, the chest mirror and the container-view
-//! closure notice. Viewer routing and crafting or smelting outcomes stay with
-//! the authority, so the wire carries no recipient, no selected slot context
-//! and no recipe.
-//!
-//! All five records are concrete packets with public mutable fields, so the
-//! group pins the design's surface order (`validate` → checked `encoded_len`
-//! → capacity check → `publish_packet`): a short or invalid `encode_into`
-//! leaves the caller's buffer untouched, an invalid value wins over a short
-//! destination, and every proper truncation of a canonical payload rejects.
-//! The wire literals are the Go encoder's output, so the round-trip tests pin
-//! byte-level parity rather than self-agreement.
-//!
-//! The value gates keep the Go validator orders: the inventory selected index
-//! before every stack; the crafting size, then the personal-grid residue; the
-//! furnace reference, timers and slot whitelists; the chest reference; and the
-//! container-neutral reference. The slot values are the domain's checked
-//! `ItemStack`, so an invalid slot value cannot be constructed on this surface
-//! and the item-stack rule stays owned once. `ContainerClosed` is the family
-//! this node adds to the compiled public surface: it existed on disk but was
-//! absent from `lib.rs`, which is the import red this suite now closes.
-//!
-//! The category split this group pins follows the Go validators: reference
-//! kind violations and unregistered item numbers report `InvalidEnum`, while
-//! the selected index, size, residue, timer, generation, slot, dimension,
-//! durability and whitelist violations report `InvalidRange`. Both sides
-//! publish one category for the same bytes. The corpus evidence these families
-//! publish is executed by `tests/protocol/corpus.rs` once the controller
-//! integrates the exported assets, so this suite stays self-contained and
-//! needs no corpus files.
-
 use protocol::{
     BACKPACK_SLOTS, CHEST_SLOTS, CHESTS_PER_CHUNK, CONTAINER_KIND_CHEST, CONTAINER_KIND_FURNACE,
     CRAFTING_GRID_SIZE_PERSONAL, CRAFTING_GRID_SIZE_WORKBENCH, ChestState, ContainerClosed,
@@ -43,18 +5,12 @@ use protocol::{
     HOTBAR_SLOTS, INVENTORY_STATE_WIRE_BYTES, InventoryState, ItemStack, ProtocolError,
 };
 
-/// The sentinel a destination buffer is filled with, so an assertion that the
-/// buffer is unchanged is an assertion about every byte.
 const SENTINEL: u8 = 0xa5;
 
-/// Wraps one slot value through the domain rule, which is the single owner of
-/// the item-stack rule the Go `core.ItemStack.Valid` applies.
 fn stack(item: u16, count: u8, durability: u16) -> ItemStack {
     ItemStack::try_new(item, count, durability).expect("a registered slot value")
 }
 
-/// The reviewed furnace reference: overworld dimension, chunk −1/2, kind 0,
-/// physical slot 31 and generation 1.
 const FURNACE_REF: ContainerRef = ContainerRef {
     dimension: 0,
     chunk_x: -1,
@@ -64,8 +20,6 @@ const FURNACE_REF: ContainerRef = ContainerRef {
     generation: 1,
 };
 
-/// The reviewed chest reference: the same chunk column with kind 1, physical
-/// slot 15 and generation 1.
 const CHEST_REF: ContainerRef = ContainerRef {
     dimension: 0,
     chunk_x: -1,
@@ -75,135 +29,58 @@ const CHEST_REF: ContainerRef = ContainerRef {
     generation: 1,
 };
 
-/// The reviewed 18-byte furnace reference literal in the wire field order.
 const FURNACE_REF_WIRE: [u8; 18] = [
     0x00, 0x00, 0x00, 0x00, 0xff, 0xff, 0xff, 0xff, 0x02, 0x00, 0x00, 0x00, 0x00, 0x1f, 0x01, 0x00,
     0x00, 0x00,
 ];
 
-/// The reviewed 18-byte chest reference literal in the wire field order.
 const CHEST_REF_WIRE: [u8; 18] = [
     0x00, 0x00, 0x00, 0x00, 0xff, 0xff, 0xff, 0xff, 0x02, 0x00, 0x00, 0x00, 0x01, 0x0f, 0x01, 0x00,
     0x00, 0x00,
 ];
 
-/// The reviewed 181-byte InventoryState literal: selected index 8, a stone
-/// stack and a full grass stack and one single-count stone pickaxe at legal
-/// durability in the hotbar, and dirt, coal and stone stacks in the backpack,
-/// with every other slot the exact empty triple.
 const INVENTORY_STATE_WIRE: [u8; INVENTORY_STATE_WIRE_BYTES] = [
-    0x08, // selected 8
-    // hotbar 0..8
-    0x01, 0x00, 0x05, 0x00, 0x00, // stone ×5
-    0x00, 0x00, 0x00, 0x00, 0x00, // empty
-    0x00, 0x00, 0x00, 0x00, 0x00, // empty
-    0x00, 0x00, 0x00, 0x00, 0x00, // empty
-    0x03, 0x00, 0x40, 0x00, 0x00, // grass ×64
-    0x00, 0x00, 0x00, 0x00, 0x00, // empty
-    0x00, 0x00, 0x00, 0x00, 0x00, // empty
-    0x00, 0x00, 0x00, 0x00, 0x00, // empty
-    0x0a, 0x00, 0x01, 0x3c, 0x00, // stone pickaxe ×1, durability 60
-    // backpack 0
-    0x02, 0x00, 0x01, 0x00, 0x00, // dirt ×1
-    0x00, 0x00, 0x00, 0x00, 0x00, // backpack 1
-    0x00, 0x00, 0x00, 0x00, 0x00, // backpack 2
-    0x00, 0x00, 0x00, 0x00, 0x00, // backpack 3
-    0x00, 0x00, 0x00, 0x00, 0x00, // backpack 4
-    0x00, 0x00, 0x00, 0x00, 0x00, // backpack 5
-    0x00, 0x00, 0x00, 0x00, 0x00, // backpack 6
-    0x00, 0x00, 0x00, 0x00, 0x00, // backpack 7
-    0x00, 0x00, 0x00, 0x00, 0x00, // backpack 8
-    0x00, 0x00, 0x00, 0x00, 0x00, // backpack 9
-    0x00, 0x00, 0x00, 0x00, 0x00, // backpack 10
-    0x00, 0x00, 0x00, 0x00, 0x00, // backpack 11
-    0x00, 0x00, 0x00, 0x00, 0x00, // backpack 12
-    0x05, 0x00, 0x0c, 0x00, 0x00, // backpack 13: coal ×12
-    0x00, 0x00, 0x00, 0x00, 0x00, // backpack 14
-    0x00, 0x00, 0x00, 0x00, 0x00, // backpack 15
-    0x00, 0x00, 0x00, 0x00, 0x00, // backpack 16
-    0x00, 0x00, 0x00, 0x00, 0x00, // backpack 17
-    0x00, 0x00, 0x00, 0x00, 0x00, // backpack 18
-    0x00, 0x00, 0x00, 0x00, 0x00, // backpack 19
-    0x00, 0x00, 0x00, 0x00, 0x00, // backpack 20
-    0x00, 0x00, 0x00, 0x00, 0x00, // backpack 21
-    0x00, 0x00, 0x00, 0x00, 0x00, // backpack 22
-    0x00, 0x00, 0x00, 0x00, 0x00, // backpack 23
-    0x00, 0x00, 0x00, 0x00, 0x00, // backpack 24
-    0x00, 0x00, 0x00, 0x00, 0x00, // backpack 25
-    0x01, 0x00, 0x09, 0x00, 0x00, // backpack 26: stone ×9
-    0x00, 0x00, 0x00, 0x00, 0x00, // armor 0
-    0x00, 0x00, 0x00, 0x00, 0x00, // armor 1
-    0x00, 0x00, 0x00, 0x00, 0x00, // armor 2
-    0x00, 0x00, 0x00, 0x00, 0x00, // armor 3
-    0x00, 0x00, 0x00, 0x00, 0x00, // carried
+    0x08, 0x01, 0x00, 0x05, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x03, 0x00, 0x40, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x0a, 0x00, 0x01, 0x3c, 0x00, 0x02, 0x00,
+    0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x05,
+    0x00, 0x0c, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x01, 0x00, 0x09, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
 ];
 
-/// The reviewed 51-byte CraftingState literal: personal size, stone and stick
-/// in the four usable cells, the five extension cells exactly empty, and the
-/// derived stone-brick output.
 const CRAFTING_STATE_WIRE: [u8; 51] = [
-    0x02, // size 2 (personal)
-    0x01, 0x00, 0x02, 0x00, 0x00, // grid 0: stone ×2
-    0x01, 0x00, 0x02, 0x00, 0x00, // grid 1: stone ×2
-    0x25, 0x00, 0x01, 0x00, 0x00, // grid 2: stick ×1
-    0x25, 0x00, 0x01, 0x00, 0x00, // grid 3: stick ×1
-    0x00, 0x00, 0x00, 0x00, 0x00, // grid 4: empty
-    0x00, 0x00, 0x00, 0x00, 0x00, // grid 5: empty
-    0x00, 0x00, 0x00, 0x00, 0x00, // grid 6: empty
-    0x00, 0x00, 0x00, 0x00, 0x00, // grid 7: empty
-    0x00, 0x00, 0x00, 0x00, 0x00, // grid 8: empty
-    0x04, 0x00, 0x01, 0x00, 0x00, // output: stone brick ×1
+    0x02, 0x01, 0x00, 0x02, 0x00, 0x00, 0x01, 0x00, 0x02, 0x00, 0x00, 0x25, 0x00, 0x01, 0x00, 0x00,
+    0x25, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x04, 0x00,
+    0x01, 0x00, 0x00,
 ];
 
-/// The reviewed 36-byte FurnaceState literal: the furnace reference, raw beef
-/// input, coal fuel, cooked beef output, progress 199 and burn 1600.
 const FURNACE_STATE_WIRE: [u8; 38] = [
-    0x00, 0x00, 0x00, 0x00, 0xff, 0xff, 0xff, 0xff, // furnace reference
-    0x02, 0x00, 0x00, 0x00, 0x00, 0x1f, 0x01, 0x00, 0x00, 0x00, // furnace reference
-    0x35, 0x00, 0x01, 0x00, 0x00, // input: raw beef ×1
-    0x05, 0x00, 0x01, 0x00, 0x00, // fuel: coal ×1
-    0x36, 0x00, 0x01, 0x00, 0x00, // output: cooked beef ×1
-    0xc7, // progress 199
-    0x40, 0x06, // burn 1600
-    0x40, 0x06, // burn_total 1600
+    0x00, 0x00, 0x00, 0x00, 0xff, 0xff, 0xff, 0xff, 0x02, 0x00, 0x00, 0x00, 0x00, 0x1f, 0x01, 0x00,
+    0x00, 0x00, 0x35, 0x00, 0x01, 0x00, 0x00, 0x05, 0x00, 0x01, 0x00, 0x00, 0x36, 0x00, 0x01, 0x00,
+    0x00, 0xc7, 0x40, 0x06, 0x40, 0x06,
 ];
 
-/// The reviewed 153-byte ChestState literal: the chest reference with stone, a
-/// single-count stone pickaxe at legal durability and dirt, and every other
-/// slot the exact empty triple.
 const CHEST_STATE_WIRE: [u8; 153] = [
-    0x00, 0x00, 0x00, 0x00, 0xff, 0xff, 0xff, 0xff, // chest reference
-    0x02, 0x00, 0x00, 0x00, 0x01, 0x0f, 0x01, 0x00, 0x00, 0x00, // chest reference
-    0x01, 0x00, 0x05, 0x00, 0x00, // chest 0: stone ×5
-    0x00, 0x00, 0x00, 0x00, 0x00, // chest 1
-    0x00, 0x00, 0x00, 0x00, 0x00, // chest 2
-    0x00, 0x00, 0x00, 0x00, 0x00, // chest 3
-    0x00, 0x00, 0x00, 0x00, 0x00, // chest 4
-    0x00, 0x00, 0x00, 0x00, 0x00, // chest 5
-    0x00, 0x00, 0x00, 0x00, 0x00, // chest 6
-    0x00, 0x00, 0x00, 0x00, 0x00, // chest 7
-    0x00, 0x00, 0x00, 0x00, 0x00, // chest 8
-    0x00, 0x00, 0x00, 0x00, 0x00, // chest 9
-    0x00, 0x00, 0x00, 0x00, 0x00, // chest 10
-    0x00, 0x00, 0x00, 0x00, 0x00, // chest 11
-    0x00, 0x00, 0x00, 0x00, 0x00, // chest 12
-    0x00, 0x00, 0x00, 0x00, 0x00, // chest 13
-    0x00, 0x00, 0x00, 0x00, 0x00, // chest 14
-    0x0a, 0x00, 0x01, 0x3c, 0x00, // chest 15: stone pickaxe ×1, durability 60
-    0x00, 0x00, 0x00, 0x00, 0x00, // chest 16
-    0x00, 0x00, 0x00, 0x00, 0x00, // chest 17
-    0x00, 0x00, 0x00, 0x00, 0x00, // chest 18
-    0x00, 0x00, 0x00, 0x00, 0x00, // chest 19
-    0x00, 0x00, 0x00, 0x00, 0x00, // chest 20
-    0x00, 0x00, 0x00, 0x00, 0x00, // chest 21
-    0x00, 0x00, 0x00, 0x00, 0x00, // chest 22
-    0x00, 0x00, 0x00, 0x00, 0x00, // chest 23
-    0x00, 0x00, 0x00, 0x00, 0x00, // chest 24
-    0x00, 0x00, 0x00, 0x00, 0x00, // chest 25
-    0x02, 0x00, 0x01, 0x00, 0x00, // chest 26: dirt ×1
+    0x00, 0x00, 0x00, 0x00, 0xff, 0xff, 0xff, 0xff, 0x02, 0x00, 0x00, 0x00, 0x01, 0x0f, 0x01, 0x00,
+    0x00, 0x00, 0x01, 0x00, 0x05, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x0a, 0x00, 0x01,
+    0x3c, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x02, 0x00, 0x01, 0x00, 0x00,
 ];
 
-/// The canonical inventory the reviewed literal carries.
 fn canonical_inventory() -> InventoryState {
     let mut hotbar = [ItemStack::EMPTY; HOTBAR_SLOTS];
     hotbar[0] = stack(1, 5, 0);
@@ -217,7 +94,6 @@ fn canonical_inventory() -> InventoryState {
         .expect("the canonical inventory is valid")
 }
 
-/// The canonical personal crafting grid the reviewed literal carries.
 fn canonical_crafting() -> CraftingState {
     let mut slots = [ItemStack::EMPTY; 9];
     slots[0] = stack(1, 2, 0);
@@ -228,7 +104,6 @@ fn canonical_crafting() -> CraftingState {
         .expect("the canonical crafting state is valid")
 }
 
-/// The canonical furnace mirror the reviewed literal carries.
 fn canonical_furnace() -> FurnaceState {
     FurnaceState::new(
         FURNACE_REF,
@@ -242,7 +117,6 @@ fn canonical_furnace() -> FurnaceState {
     .expect("the canonical furnace state is valid")
 }
 
-/// The canonical chest mirror the reviewed literal carries.
 fn canonical_chest() -> ChestState {
     let mut items = [ItemStack::EMPTY; CHEST_SLOTS];
     items[0] = stack(1, 5, 0);
@@ -251,7 +125,6 @@ fn canonical_chest() -> ChestState {
     ChestState::new(CHEST_REF, items).expect("the canonical chest state is valid")
 }
 
-/// The canonical closure notices: one per container kind.
 fn canonical_closed_furnace() -> ContainerClosed {
     ContainerClosed::new(FURNACE_REF).expect("the canonical furnace closure is valid")
 }
@@ -260,12 +133,6 @@ fn canonical_closed_chest() -> ContainerClosed {
     ContainerClosed::new(CHEST_REF).expect("the canonical chest closure is valid")
 }
 
-/// Asserts the shared surface contract for one canonical record: the reviewed
-/// length, the exact window, the padded prefix, the allocating wrapper and the
-/// decode/re-encode round trip.
-///
-/// The families differ in their record type but not in the surface, so the
-/// helper takes the pieces it needs instead of duplicating the assertions.
 fn assert_round_trip(
     label: &str,
     payload: &[u8],
@@ -389,7 +256,6 @@ fn inventory_publication_furnace_state_round_trips_through_the_fallible_surface(
         || decoded == record,
     );
     assert_eq!(FURNACE_STATE_WIRE.len(), 38);
-    // The furnace reference is the shared 18-byte layout, preserved whole.
     assert_eq!(&FURNACE_STATE_WIRE[..18], &FURNACE_REF_WIRE);
     assert_eq!(decoded.furnace, FURNACE_REF);
     assert_eq!(decoded.progress_ticks, 199);
@@ -418,8 +284,6 @@ fn inventory_publication_chest_state_round_trips_through_the_fallible_surface() 
 
 #[test]
 fn inventory_publication_container_closed_round_trips_through_the_fallible_surface() {
-    // The furnace reference is the decode literal, the chest reference the
-    // encode twin: the family is container-neutral, so both kinds publish.
     let furnace = canonical_closed_furnace();
     let decoded_furnace = ContainerClosed::decode(&FURNACE_REF_WIRE).expect("decode");
     assert_round_trip(
@@ -452,10 +316,6 @@ fn inventory_publication_container_closed_round_trips_through_the_fallible_surfa
 
 #[test]
 fn inventory_publication_crafting_state_personal_residue_refuses_every_extension_slot() {
-    // A personal grid may not carry residue in any cell beyond its own size,
-    // and a workbench admits all nine cells. The residue is applied as a
-    // post-construction mutation, because the constructor's own gate refuses
-    // the record the public field can still reach.
     for slot in 4..9 {
         let mut base = [ItemStack::EMPTY; 9];
         base[0] = stack(1, 1, 0);
@@ -477,15 +337,12 @@ fn inventory_publication_crafting_state_personal_residue_refuses_every_extension
             Err(ProtocolError::InvalidRange),
             "personal residue in slot {slot} must never be published"
         );
-        // The same nine slots are admitted at the workbench size.
         state.size = CRAFTING_GRID_SIZE_WORKBENCH;
         assert!(
             state.validate().is_ok(),
             "the workbench admits all nine cells"
         );
     }
-    // An unknown size is a range violation on every entry point, which is the
-    // category the Go validator publishes for the same bytes.
     for size in [0u8, 1, 4, 255] {
         let mut state = canonical_crafting();
         state.size = size;
@@ -504,10 +361,6 @@ fn inventory_publication_crafting_state_personal_residue_refuses_every_extension
 
 #[test]
 fn inventory_publication_furnace_state_invents_no_timer_relation() {
-    // The canonical vector is at the admitted timer bounds, and the Go
-    // validator carries no relation between the timers and the stacks: an idle
-    // furnace with zero progress, zero burn and empty whitelisted slots is
-    // publishable beside the active canonical vector.
     let active = canonical_furnace();
     assert!(active.validate().is_ok());
     assert_eq!(active.progress_ticks, FURNACE_SMELT_TICKS - 1);
@@ -539,8 +392,6 @@ fn inventory_publication_furnace_state_invents_no_timer_relation() {
     )
     .expect("the burning furnace is valid");
     assert!(burning.validate().is_ok());
-    // Progress alone at the ceiling and burn alone above the ceiling are the
-    // two timer boundaries the Go validator publishes.
     let mut at_limit = active.clone();
     at_limit.progress_ticks = FURNACE_SMELT_TICKS;
     assert_eq!(at_limit.validate(), Err(ProtocolError::InvalidRange));
@@ -549,9 +400,6 @@ fn inventory_publication_furnace_state_invents_no_timer_relation() {
     assert_eq!(above.validate(), Err(ProtocolError::InvalidRange));
 }
 
-/// One mutate-after-construction case per family: the invalid value a public
-/// mutable field is set to after construction, and the error the surface has
-/// to report for it before any size or capacity decision.
 #[test]
 fn inventory_publication_invalid_value_wins_over_short_capacity() {
     let mut bad_selected = canonical_inventory();
@@ -686,8 +534,6 @@ fn inventory_publication_invalid_value_wins_over_short_capacity() {
 
     for (label, error, needed, encoders) in cases {
         for encode_into in &encoders {
-            // The value error is reported for every destination shape, so an
-            // invalid record never reaches the capacity decision.
             for available in [0usize, needed - 1, needed] {
                 let mut dst = vec![SENTINEL; available];
                 assert_eq!(
@@ -700,7 +546,6 @@ fn inventory_publication_invalid_value_wins_over_short_capacity() {
                     "{label}: a destination of {available} bytes was modified on a value refusal"
                 );
             }
-            // The exact destination still refuses the value error.
             let mut exact = vec![0u8; needed];
             assert_eq!(
                 encode_into(&mut exact),
@@ -714,8 +559,6 @@ fn inventory_publication_invalid_value_wins_over_short_capacity() {
         }
     }
 
-    // Every allocating wrapper refuses the same mutations, so no entry point
-    // publishes a mutated record.
     assert_eq!(bad_selected.encode(), Err(ProtocolError::InvalidRange));
     assert_eq!(bad_size.encode(), Err(ProtocolError::InvalidRange));
     assert_eq!(bad_residue.encode(), Err(ProtocolError::InvalidRange));
@@ -751,9 +594,6 @@ fn inventory_publication_decode_rejects_every_proper_truncation() {
         }),
     ];
     for (label, payload, decode) in cases {
-        // Every cut is inside a fixed array or the trailing timer fields, and
-        // the checked indexed reads report the same boundary the Go decoder
-        // answers with its short-input sentinel.
         for cut in 0..payload.len() {
             let error = decode(&payload[..cut])
                 .err()
@@ -828,16 +668,12 @@ fn inventory_publication_decode_rejects_one_trailing_byte() {
     }
 }
 
-/// Copies one canonical literal and hands it to one boundary mutator, so a
-/// single-violation wire mutation is named by its mutator.
 fn mutate_inventory_wire(mutator: impl FnOnce(&mut [u8])) -> Vec<u8> {
     let mut wire = INVENTORY_STATE_WIRE.to_vec();
     mutator(&mut wire);
     wire
 }
 
-/// Copies one reference-carrying literal and hands its leading 18-byte
-/// reference to one field mutator, leaving every other field in place.
 fn with_reference(wire: &[u8], mutator: impl FnOnce(&mut [u8; 18])) -> Vec<u8> {
     let mut owned = wire.to_vec();
     let (reference, _) = owned.split_at_mut(18);
@@ -848,13 +684,6 @@ fn with_reference(wire: &[u8], mutator: impl FnOnce(&mut [u8; 18])) -> Vec<u8> {
 
 #[test]
 fn inventory_publication_decode_rejects_the_pinned_invalid_values() {
-    // The matrix mirrors the corpus negatives. Every entry is a single
-    // violation, and the variant the Rust decoder reports is the one the Go
-    // producer records for the same bytes.
-
-    // InventoryState: the selected index above the hotbar bound, the tool
-    // slot's durability at zero on a durable item, and an unregistered item
-    // number.
     assert_eq!(
         InventoryState::decode(&mutate_inventory_wire(|wire| wire[0] = 9)),
         Err(ProtocolError::InvalidRange),
@@ -875,7 +704,6 @@ fn inventory_publication_decode_rejects_the_pinned_invalid_values() {
         "an unregistered item number"
     );
 
-    // CraftingState: the two unknown sizes and the personal residue cell.
     assert_eq!(
         CraftingState::decode(&{
             let mut wire = CRAFTING_STATE_WIRE;
@@ -904,8 +732,6 @@ fn inventory_publication_decode_rejects_the_pinned_invalid_values() {
         "personal residue in slot four"
     );
 
-    // FurnaceState: the two timer bounds, the wrong-kind reference, the zero
-    // generation, and the fuel and output whitelists.
     assert_eq!(
         FurnaceState::decode(&{
             let mut wire = FURNACE_STATE_WIRE;
@@ -957,8 +783,6 @@ fn inventory_publication_decode_rejects_the_pinned_invalid_values() {
         "the output slot holds dirt"
     );
 
-    // ChestState: the wrong-kind reference, the reference slot above the
-    // per-chunk array, and an unregistered item number in one slot.
     assert_eq!(
         ChestState::decode(&with_reference(&CHEST_STATE_WIRE, |reference| {
             reference[12] = CONTAINER_KIND_FURNACE;
@@ -983,9 +807,6 @@ fn inventory_publication_decode_rejects_the_pinned_invalid_values() {
         "an unregistered item number"
     );
 
-    // ContainerClosed: the exact all-zero record is refused through its zero
-    // generation, a foreign dimension is a range violation, and an unknown
-    // kind is the enum boundary.
     assert_eq!(
         ContainerClosed::decode(&[0u8; 18]),
         Err(ProtocolError::InvalidRange),
@@ -1066,34 +887,24 @@ fn inventory_publication_encode_into_leaves_a_short_destination_unchanged() {
 
 #[test]
 fn inventory_publication_the_stack_rule_boundaries_stay_pinned() {
-    // The domain item-stack rule is the single slot gate, and its boundaries
-    // are pinned through the decode path so a wire value the rule refuses
-    // never reaches the family gate.
     let mut wire = INVENTORY_STATE_WIRE.to_vec();
-    // A full stack of a stackable item is admissible.
     wire[1..6].copy_from_slice(&[0x01, 0x00, 0x40, 0x00, 0x00]);
     assert!(
         InventoryState::decode(&wire).is_ok(),
         "a full stack is admissible"
     );
-    // One above the stack limit is a count violation.
     wire[1..6].copy_from_slice(&[0x01, 0x00, 0x41, 0x00, 0x00]);
     assert_eq!(
         InventoryState::decode(&wire),
         Err(ProtocolError::InvalidRange),
         "one above the stack limit"
     );
-    // A zero count is a count violation.
     wire[1..6].copy_from_slice(&[0x01, 0x00, 0x00, 0x00, 0x00]);
     assert_eq!(
         InventoryState::decode(&wire),
         Err(ProtocolError::InvalidRange),
         "a zero count"
     );
-    // The single-count tool admits exactly one, and its durability spans
-    // 1..=131 with both boundaries admitted and one above refused. Slot 0
-    // returns to its reviewed stone stack first, so the mutations below stay
-    // single violations of the tool slot alone.
     wire[1..6].copy_from_slice(&[0x01, 0x00, 0x05, 0x00, 0x00]);
     wire[41..46].copy_from_slice(&[0x0a, 0x00, 0x01, 0x01, 0x00]);
     assert!(
@@ -1117,14 +928,12 @@ fn inventory_publication_the_stack_rule_boundaries_stay_pinned() {
         Err(ProtocolError::InvalidRange),
         "the tool at count two"
     );
-    // A nondurable item with a nonzero durability is a durability violation.
     wire[1..6].copy_from_slice(&[0x01, 0x00, 0x01, 0x00, 0x01]);
     assert_eq!(
         InventoryState::decode(&wire),
         Err(ProtocolError::InvalidRange),
         "stone with a durability"
     );
-    // The absent item number admits exactly the empty triple.
     wire[1..6].copy_from_slice(&[0x00, 0x00, 0x01, 0x00, 0x00]);
     assert_eq!(
         InventoryState::decode(&wire),

@@ -1,5 +1,3 @@
-//! Far-LOD tile selection contract cases.
-
 use std::sync::Arc;
 
 use client::contracts::{ClientLimits, PreparationPort, SessionEpoch};
@@ -111,8 +109,6 @@ impl Harness {
 
 #[test]
 fn no_near_overlap() {
-    // View distance 8, multiplier 3: inner radius floor(8/4)+1 = 3, outer
-    // radius ceil(8*3/4) = 6, band size 13*13 - 5*5 = 144 tiles.
     let config = far_config(true, 8, 3, 144 * static_charge_bytes(LodStep::Four));
     let mut harness = Harness::new(1, 7, config);
     let center = TilePos::new(0, 0);
@@ -167,14 +163,8 @@ fn no_near_overlap() {
     assert_eq!(job_ids, expected, "nonzero job identities never repeat");
 }
 
-/// `lod::negative_tile_and_radius_edges`: arithmetic-shift tile centers are
-/// exact for negative chunks, the closed band includes both radius edges,
-/// and moving the center removes exactly the out-of-band tiles — including
-/// the tile that crossed into the near mesh disk.
 #[test]
 fn negative_tile_and_radius_edges() {
-    // Arithmetic-shift centers floor negative chunk coordinates onto the
-    // tile grid; rounding division would lift them toward zero.
     assert_eq!(
         tile_from_chunk(ChunkPos::new(-1, -1)),
         TilePos::new(-1, -1),
@@ -196,8 +186,6 @@ fn negative_tile_and_radius_edges() {
         assert_eq!(tile.z(), (-x).div_euclid(4), "floor semantics on z");
     }
 
-    // Closed radius edges over checked configurations, including the
-    // minimum legal geometry where the band collapses to a single radius.
     let edge_table = [
         ((2u8, 2u8), (1u32, 1u32)),
         ((2, 3), (1, 2)),
@@ -212,8 +200,6 @@ fn negative_tile_and_radius_edges() {
         assert_eq!(bounds, want, "view {view} multiplier {far}");
     }
 
-    // A negative center queues the exact negative band: the inner-edge and
-    // outer-edge tiles are present, the near-disk center tile is not.
     let config = far_config(true, 2, 3, 24 * static_charge_bytes(LodStep::Four));
     let mut harness = Harness::new(1, 7, config);
     let center = tile_from_chunk(ChunkPos::new(-1, -1));
@@ -265,15 +251,10 @@ fn negative_tile_and_radius_edges() {
     );
 }
 
-/// `lod::disabled_has_no_jobs`: an out-of-range configuration is a typed
-/// rejection — never a silent clamp — and a disabled configuration selects
-/// no jobs at all.
 #[test]
 fn disabled_has_no_jobs() {
     use client::contracts::ClientError;
 
-    // Checked ranges: view distance 2..=64, far multiplier 2..=8, steps
-    // {2,4,8}; every out-of-range value is a typed rejection.
     assert_eq!(
         LodConfig::try_new(true, 1, 3, LodStep::Four, 1024).unwrap_err(),
         ClientError::InvalidInput
@@ -302,8 +283,6 @@ fn disabled_has_no_jobs() {
         assert!(LodStep::try_new(step).is_ok());
     }
 
-    // A disabled configuration selects nothing: no queued ring, no
-    // submitted jobs, no tracked tiles.
     let disabled = far_config(false, 2, 3, 24 * static_charge_bytes(LodStep::Four));
     let mut harness = Harness::new(1, 7, disabled);
     harness.selection.set_center(TilePos::new(0, 0));
@@ -316,8 +295,6 @@ fn disabled_has_no_jobs() {
     );
     assert_eq!(harness.selection.pending_len(), 0);
 
-    // The same geometry enabled selects the whole band, so the empty
-    // result above is the disabled branch and not an empty ring.
     let enabled = far_config(true, 2, 3, 24 * static_charge_bytes(LodStep::Four));
     let mut harness = Harness::new(1, 7, enabled);
     harness.selection.set_center(TilePos::new(0, 0));
@@ -326,14 +303,8 @@ fn disabled_has_no_jobs() {
     assert_eq!(outcome.dispatched(), 24);
 }
 
-/// `lod::budget_plus_one_retained`: each dispatched job is precharged its
-/// full static maximum before anything dispatches, so an allowance of N
-/// charges plus one byte still retains job N+1 — never a partial dispatch.
 #[test]
 fn budget_plus_one_retained() {
-    // The static maximum is the worst-case quad count 3N^2+2N over the
-    // N = 64/step window grid times the 20-byte quad width; the step-2
-    // worst case is exactly the native far scratch stage capacity.
     assert_eq!(static_charge_bytes(LodStep::Two), 62720);
     assert_eq!(static_charge_bytes(LodStep::Four), 16000);
     assert_eq!(static_charge_bytes(LodStep::Eight), 4160);
@@ -342,9 +313,6 @@ fn budget_plus_one_retained() {
         u32::try_from(client::preparation::PreparedGeometry::MAX_LOD_QUADS * 20).expect("bound")
     );
 
-    // Two full charges plus one byte: exactly two jobs dispatch, in the
-    // deterministic distance-then-x-then-z order, and the remainder is
-    // retained pending.
     let config = far_config(true, 2, 3, 2 * static_charge_bytes(LodStep::Four) + 1);
     let mut harness = Harness::new(1, 7, config);
     let center = TilePos::new(0, 0);
@@ -364,8 +332,6 @@ fn budget_plus_one_retained() {
     assert_eq!(harness.selection.pending_len(), 22, "the remainder is kept");
     assert_eq!(harness.selection.in_flight_len(), 2);
 
-    // The next frame completes the in-flight pair and dispatches the next
-    // two in the same total order.
     assert_eq!(harness.port.inner.advance(2), 2);
     let outcome = harness.frame();
     assert_eq!(outcome.accepted_results(), 2);
@@ -377,8 +343,6 @@ fn budget_plus_one_retained() {
         "the total order continues across frames"
     );
 
-    // One charge plus one byte admits exactly one job; an allowance below
-    // one full charge admits none — a job is never partially dispatched.
     let config = far_config(true, 2, 3, static_charge_bytes(LodStep::Four) + 1);
     let mut harness = Harness::new(1, 7, config);
     harness.selection.set_center(center);
@@ -395,14 +359,8 @@ fn budget_plus_one_retained() {
     assert_eq!(harness.selection.pending_len(), 24);
 }
 
-/// `lod::old_seed_or_epoch_is_stale`: results of an old seed/config
-/// generation or an old epoch are released exactly once and never
-/// retained; only the current generation's results are kept.
 #[test]
 fn old_seed_or_epoch_is_stale() {
-    // An old seed/config generation: the whole band dispatches under
-    // generation 7, the seed moves to 8, and every old result releases
-    // exactly once while the band requeues and redispatches.
     let config = far_config(true, 2, 3, 24 * static_charge_bytes(LodStep::Four));
     let mut harness = Harness::new(1, 7, config);
     let center = TilePos::new(0, 0);
@@ -431,8 +389,6 @@ fn old_seed_or_epoch_is_stale() {
         "the new generation owns the band"
     );
 
-    // The new generation's own results are retained, and the old ones
-    // never release a second time.
     assert_eq!(harness.port.inner.advance(24), 24);
     let outcome = harness.frame();
     assert_eq!(
@@ -451,8 +407,6 @@ fn old_seed_or_epoch_is_stale() {
     assert_eq!(outcome.stale_released(), 0, "no result releases twice");
     assert_eq!(outcome.accepted_results(), 0);
 
-    // An old epoch: results submitted under epoch 1 are stale for the
-    // epoch-2 selection that shares the port, and release exactly once.
     let mut harness = Harness::new(
         1,
         8,

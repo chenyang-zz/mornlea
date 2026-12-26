@@ -1,16 +1,3 @@
-//! The correction replay cases: the epoch/sequence prediction journal,
-//! acknowledge-once corrections, rejection removal and the authoritative
-//! replay through the frozen F1 numerical kernels.
-//!
-//! Every row drives the same assertions through one `UnderTest` adapter, so
-//! the committed table can run against the real provider. The deliberately
-//! wrong replay double — a journal that acknowledges twice, keeps rejected
-//! intent, applies foreign-epoch corrections and replays from the predicted
-//! state instead of the latest confirmed one — is the only replay behavior
-//! that exists before the provider lands, so the behavioral red runs against
-//! it and the wrong behavior stays executable in the pinned artifact at the
-//! bottom.
-
 use client::contracts::{
     ClientError, ClientLimits, ConfirmedRevision, ObservationKey, SessionEpoch,
 };
@@ -30,10 +17,6 @@ use engine::native::contracts::physics::{
 use engine::native::contracts::{Aabb, CollisionCell, CollisionGrid};
 use engine::native::physics::step_player_world;
 
-/// The frozen F1 collision epsilon both accepted kernels share — the Go
-/// `physics.CollisionEpsilon` and the Rust engine collision `EPSILON` — reused
-/// as the tolerance of every numeric comparison here. No worker-selected
-/// epsilon exists in this file.
 const F1_COLLISION_EPSILON: f64 = 1e-5;
 
 const TUNING: PhysicsTuning = PhysicsTuning::HORIZON_DEFAULT;
@@ -165,21 +148,12 @@ fn step_replay_world(
     replay.predict_world(sequence, control, world, Dimension::OVERWORLD)
 }
 
-// The walking fixture grid: every cell loaded, one full-cube floor layer at
-// the grid's lowest y (one block below the walking plane), air above it and
-// an optional two-block-high wall along world cell column x=1. Cells are laid
-// out in the native physics wrapper's order: y-major, then x, then z.
 const WALK_ORIGIN: [i32; 3] = [-4, -1, -8];
 const WALK_DIMS: [u32; 3] = [9, 6, 17];
 
-/// The transcript fixture grid, the same shape raised so its walking plane
-/// sits at y=10 exactly where the Go transcript case plays.
 const TRANSCRIPT_ORIGIN: [i32; 3] = [-4, 9, -8];
 const TRANSCRIPT_DIMS: [u32; 3] = [9, 3, 17];
 
-/// Builds the fixture cells: the floor layer, the optional wall, and any
-/// extra target blocks named by world cell — the last carrying one full cube
-/// each so the ray-target rows have something real to hit.
 fn fixture_cells(
     origin: [i32; 3],
     dims: [u32; 3],
@@ -194,9 +168,6 @@ fn fixture_cells(
         minimum: [0.0; 3],
         maximum: [0.0; 3],
     };
-    // The wall stays offset-addressed (world column x=1 in both fixtures,
-    // which share their x/z origin); the targets convert world to offset
-    // explicitly against the given origin.
     let offset = |cell: [i32; 3], axis: usize| (cell[axis] - origin[axis]) as u32;
     let mut cells = Vec::new();
     for y in 0..dims[1] {
@@ -225,8 +196,6 @@ fn walking_grid(cells: &[CollisionCell]) -> CollisionGrid<'_> {
     CollisionGrid::try_new(WALK_ORIGIN, WALK_DIMS, cells).expect("walking fixture grid")
 }
 
-/// Replaces one world cell with an unloaded cell — a hole the borrowed view
-/// carries no data for — in the fixture's own y-major layout order.
 fn unload_cell(cells: &mut [CollisionCell], origin: [i32; 3], dims: [u32; 3], cell: [i32; 3]) {
     let offset =
         |axis: usize| usize::try_from(cell[axis] - origin[axis]).expect("inside the fixture");
@@ -246,10 +215,6 @@ fn transcript_grid(cells: &[CollisionCell]) -> CollisionGrid<'_> {
     CollisionGrid::try_new(TRANSCRIPT_ORIGIN, TRANSCRIPT_DIMS, cells).expect("transcript grid")
 }
 
-/// One fixed step through the frozen F1 kernel. The sweep envelope only
-/// validates displacement — it never clamps a value — so the deliberately
-/// wide fixture envelope leaves every stepped number identical to the exact
-/// caller-side envelope while keeping this helper independent of the provider.
 fn kernel_step(
     state: PhysicsState,
     control: &PlayerControl,
@@ -327,7 +292,6 @@ fn look(yaw: f32, pitch: f32) -> LookAngles {
     LookAngles::try_new(yaw, pitch).expect("finite fixture look")
 }
 
-/// One neutral walking control under the given yaw.
 fn control(move_x: i8, move_z: i8, yaw: f32) -> PlayerControl {
     PlayerControl::new(PlayerControlParts {
         movement: Movement {
@@ -345,8 +309,6 @@ fn control(move_x: i8, move_z: i8, yaw: f32) -> PlayerControl {
     })
 }
 
-/// One walking control with every held bit explicit, for the rows that need
-/// the jump branch of the frozen kernel.
 fn held_control(move_x: i8, move_z: i8, jump: bool) -> PlayerControl {
     PlayerControl::new(PlayerControlParts {
         movement: Movement {
@@ -387,9 +349,6 @@ fn world() -> WorldState {
     .expect("checked world fixture")
 }
 
-/// One ready overworld authority record: the shape the Go transcript fixture
-/// `predictionReadyState` carries, at the caller's coordinates and mining
-/// state.
 fn authority_with_mining(
     tick: u64,
     last_sequence: u64,
@@ -437,8 +396,6 @@ fn authority(
     )
 }
 
-/// One checked active swing against the given target block, so persistence
-/// rows can distinguish two different authoritative swings.
 fn active_mining_at(target: BlockPos) -> MiningState {
     MiningState::try_new(MiningStateParts {
         active: true,
@@ -459,7 +416,6 @@ fn key(epoch: SessionEpoch, revision: u64) -> ObservationKey {
         .expect("fixture observation key")
 }
 
-/// Maps a correction reason onto a comparable tag.
 fn reason_tag(reason: CorrectionReason) -> u8 {
     match reason {
         CorrectionReason::AuthoritativeReset => 0,
@@ -479,7 +435,6 @@ fn target_view(target: &client::prediction::RayTarget) -> ([i32; 3], u64) {
     )
 }
 
-/// The comparable outcome of one predicted fixed step.
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct StepOutcome {
     sequence: u64,
@@ -491,7 +446,6 @@ struct StepOutcome {
     hit_unknown: bool,
 }
 
-/// The comparable counts of one authoritative correction.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 struct CorrectionCounts {
     acknowledged: usize,
@@ -499,9 +453,6 @@ struct CorrectionCounts {
     reset: bool,
 }
 
-/// The comparable projection snapshot: everything the player projection
-/// carries, in a form both drivers report so unchanged-state assertions are
-/// bit-for-bit.
 #[derive(Clone, Debug, PartialEq)]
 struct Snapshot {
     confirmed_position: Option<[f64; 3]>,
@@ -519,8 +470,6 @@ struct Snapshot {
 }
 
 impl Snapshot {
-    /// The nothing-attributable snapshot an owner reports before its first
-    /// confirmed authority.
     fn empty() -> Self {
         Self {
             confirmed_position: None,
@@ -539,13 +488,6 @@ impl Snapshot {
     }
 }
 
-/// The deliberately wrong replay double: the journal keeps rejected intent,
-/// a duplicate acknowledgement re-processes the correction, a foreign-epoch
-/// correction is applied, out-of-range axes are silently clamped instead of
-/// rejected, no journal or frame bound exists, and replay continues from the
-/// current predicted state instead of rebasing on the latest confirmed one.
-/// Every step still runs through the frozen kernel, so its stepping is exact
-/// and only the journal and replay bookkeeping is wrong.
 struct WrongReplayDouble {
     journal: Vec<(u64, PlayerControl)>,
     confirmed: Option<PhysicsState>,
@@ -575,8 +517,6 @@ impl WrongReplayDouble {
         control: PlayerControl,
         grid: &CollisionGrid<'_>,
     ) -> StepOutcome {
-        // Wrong: silent clamp instead of a typed range rejection, and neither
-        // the journal bound nor the per-frame step bound is checked.
         let clamped = PlayerControl::new(PlayerControlParts {
             movement: Movement {
                 move_x: control.movement().move_x.clamp(-1, 1),
@@ -601,8 +541,6 @@ impl WrongReplayDouble {
     }
 
     fn confirm(&mut self, state: &PlayerState, grid: &CollisionGrid<'_>) -> CorrectionCounts {
-        // Wrong: no epoch gate and no stale-tick guard, so a duplicate
-        // acknowledgement re-processes and a foreign-epoch correction applies.
         let last = state.last_input_sequence();
         let reset = self.confirmed.is_none() || state.reset();
         let acknowledged = if reset {
@@ -624,12 +562,8 @@ impl WrongReplayDouble {
         self.confirmed = Some(confirmed);
         self.mining = Some(state.mining());
         if reset {
-            // The one correct half: a fresh adoption begins at the authority,
-            // exactly like the accepted predictor's begin.
             self.predicted = confirmed;
         }
-        // Wrong: every later replay continues from the current predicted
-        // state instead of rebasing on the confirmed one.
         for (_, control) in &self.journal {
             self.predicted = kernel_step(self.predicted, control, grid).0;
         }
@@ -643,8 +577,6 @@ impl WrongReplayDouble {
     }
 
     fn reject(&mut self, _sequence: u64) -> Option<u64> {
-        // Wrong: the rejected intent survives the journal and no cue
-        // attribution is returned.
         None
     }
 
@@ -684,17 +616,12 @@ impl WrongReplayDouble {
             movement_control_present: !self.journal.is_empty(),
             source_mining: self.mining,
             projection_mining: self.mining,
-            // The wrong double never records a ray target: that absence is
-            // one more wrongness its rows refuse.
             confirmed_target: None,
             predicted_target: None,
         }
     }
 }
 
-/// One adapter surface the table drives: the real provider, or the
-/// deliberately wrong double whose journal the behavioral red ran against and
-/// whose wrong behavior the pinned artifact keeps executable.
 enum Driver {
     Double,
     Provider,
@@ -836,10 +763,6 @@ impl UnderTest {
             Driver::Provider => {
                 let owner = self.provider.as_ref().expect("provider under test");
                 let Ok(projection) = owner.projection() else {
-                    // No confirmed base: nothing attributable through the
-                    // projection, but the owner's own recorded seams still
-                    // report their raw state, so a reset pin observes the
-                    // clearing itself rather than the projection refusal.
                     return Snapshot {
                         source_mining: owner.source_mining(),
                         confirmed_target: owner.confirmed_target().as_ref().map(target_view),
@@ -877,8 +800,6 @@ impl UnderTest {
     }
 }
 
-/// Asserts two kernel positions agree bit-for-bit — both widen the same f32
-/// bits to f64 — the parity form every replay row compares with.
 #[track_caller]
 fn assert_same_position(actual: [f64; 3], expected: [f32; 3]) {
     assert_eq!(
@@ -896,13 +817,6 @@ fn near(actual: f64, expected: f64) {
     );
 }
 
-/// The Go transcript case (`TestPredictReconcileParityReplaysUnconfirmedInput`
-/// in `packages/client/runtime`): the authority begins at (0.5, 10, 0.5),
-/// three fixed steps of forward movement under yaw 0.4 are journaled, then a
-/// newer authoritative state at (0.75, 10, 0.25) acknowledges only the first.
-/// The remaining two steps must replay in sequence order from the confirmed
-/// state — never continuing from the pre-correction prediction — through the
-/// accepted numerical kernel.
 #[test]
 fn go_transcript_reconcile_replays_two_unconfirmed_steps() {
     let cells = fixture_cells(TRANSCRIPT_ORIGIN, TRANSCRIPT_DIMS, false, &[]);
@@ -984,11 +898,6 @@ fn go_transcript_reconcile_replays_two_unconfirmed_steps() {
     near(horizontal, 0.098 * 0.546 * (1.0 + 0.546));
 }
 
-/// The correction row of the binding table: four controls with the second
-/// acknowledged and an authoritative correction in between; the remaining
-/// entries replay from the latest confirmed state in sequence order. The
-/// axis-split controls make a wrong base or a swapped order produce a
-/// different position than the kernel fold.
 #[test]
 fn correction_replays_remaining_from_confirmed_in_sequence_order() {
     let cells = fixture_cells(WALK_ORIGIN, WALK_DIMS, false, &[]);
@@ -1043,9 +952,6 @@ fn correction_replays_remaining_from_confirmed_in_sequence_order() {
         &grid,
     );
     assert_same_position(replayed, direct.position);
-    // Both replayed axes move, so neither entry can be missing, and the
-    // replay starts from the correction, not from the pre-correction
-    // prediction further north.
     assert!(replayed[0] > 0.75, "the second replayed entry moves east");
     assert!(replayed[2] < 0.25, "the first replayed entry moves north");
     assert!(replayed[2] > 0.0, "the replay rebased on the correction");
@@ -1055,9 +961,6 @@ fn correction_replays_remaining_from_confirmed_in_sequence_order() {
     );
 }
 
-/// Acknowledgement is idempotent-once: re-delivering the same authoritative
-/// observation (the same key and server tick) is a no-op that leaves every
-/// projection field bit-for-bit unchanged.
 #[test]
 fn duplicate_acknowledgement_leaves_state_unchanged() {
     let cells = fixture_cells(WALK_ORIGIN, WALK_DIMS, false, &[]);
@@ -1097,9 +1000,6 @@ fn duplicate_acknowledgement_leaves_state_unchanged() {
     );
 }
 
-/// A rejected input sequence removes its pending prediction and its cue
-/// attribution, then replays the remaining entries from the latest confirmed
-/// state. Re-rejecting the same sequence has nothing left to remove.
 #[test]
 fn rejection_removes_pending_prediction_and_cue_attribution() {
     let cells = fixture_cells(WALK_ORIGIN, WALK_DIMS, false, &[]);
@@ -1150,9 +1050,6 @@ fn rejection_removes_pending_prediction_and_cue_attribution() {
     assert_eq!(test.snapshot(), before, "re-rejection changes nothing");
 }
 
-/// The collision row: a two-block wall clips prediction through the frozen
-/// collision kernel, and the correction replay routes through the same
-/// kernel, so the clipped result — not the free walk — is what replay renders.
 #[test]
 fn collision_clips_prediction_and_replay_through_kernel() {
     let cells = fixture_cells(WALK_ORIGIN, WALK_DIMS, true, &[]);
@@ -1183,10 +1080,6 @@ fn collision_clips_prediction_and_replay_through_kernel() {
     let north = control(0, 1, 0.0);
     test.predict(3, north, &grid).expect("third step");
 
-    // The correction pulls the confirmed base back from the wall, so the
-    // replay of the remaining north step must leave the corrected east
-    // coordinate alone: a replay from the wall-clipped prediction instead of
-    // the confirmed base would carry the clipped position forward.
     let corrected = authority(2, 2, [0.2, 0.0, 0.5], [0.0, 0.0, 0.0], true, look(0.0, 0.0));
     let outcome = test
         .confirm(&key(epoch_one, 2), &corrected, &grid)
@@ -1217,9 +1110,6 @@ fn collision_clips_prediction_and_replay_through_kernel() {
     near(replayed[2], 0.402);
 }
 
-/// Reset opens a new epoch whose sequence space restarts, and a correction
-/// from the old epoch — even one with a newer server tick — can never affect
-/// the new epoch's state.
 #[test]
 fn reset_and_old_epoch_correction_cannot_affect_new_epoch() {
     let cells = fixture_cells(WALK_ORIGIN, WALK_DIMS, false, &[]);
@@ -1263,7 +1153,6 @@ fn reset_and_old_epoch_correction_cannot_affect_new_epoch() {
         "the old-epoch correction changed nothing"
     );
 
-    // The new epoch's sequence space restarted at one.
     test.confirm(
         &key(epoch_two, 1),
         &authority(
@@ -1282,9 +1171,6 @@ fn reset_and_old_epoch_correction_cannot_affect_new_epoch() {
     assert_eq!(test.journal(), vec![1]);
 }
 
-/// The journal bound admits exactly the frozen 256 pending entries and
-/// rejects the next one with a typed capacity error before any mutation; a
-/// correction that acknowledges the journal drains it and admission resumes.
 #[test]
 fn journal_bound_admits_256_rejects_257_typed() {
     let cells = fixture_cells(WALK_ORIGIN, WALK_DIMS, false, &[]);
@@ -1297,8 +1183,6 @@ fn journal_bound_admits_256_rejects_257_typed() {
         &grid,
     )
     .expect("begins");
-    // A neutral control keeps the body on its block, so only the bound is
-    // under test here, never fixture geometry.
     let neutral = control(0, 0, 0.0);
 
     let mut sequence = 0u64;
@@ -1344,8 +1228,6 @@ fn journal_bound_admits_256_rejects_257_typed() {
         .expect("admission resumes after the drain");
 }
 
-/// The per-frame step budget admits five fixed steps and rejects the sixth
-/// with a typed capacity error; the next frame's budget admits again.
 #[test]
 fn frame_bound_admits_five_steps_rejects_sixth_typed() {
     let cells = fixture_cells(WALK_ORIGIN, WALK_DIMS, false, &[]);
@@ -1376,9 +1258,6 @@ fn frame_bound_admits_five_steps_rejects_sixth_typed() {
         .expect("the next frame's budget admits again");
 }
 
-/// The typed guards: out-of-range movement axes reject instead of clamping,
-/// prediction before the first authority rejects, an acknowledgement of
-/// never-issued input rejects, and a stale server tick is a no-op.
 #[test]
 fn ranged_controls_and_typed_acknowledgements_reject_before_mutation() {
     let cells = fixture_cells(WALK_ORIGIN, WALK_DIMS, false, &[]);
@@ -1438,18 +1317,12 @@ fn ranged_controls_and_typed_acknowledgements_reject_before_mutation() {
     );
     assert_eq!(test.snapshot(), before);
 
-    // A stale tick is a no-op, not an error: the delivered observation is
-    // old news, never a rollback.
     let stale = authority(1, 0, [7.0, 0.0, 7.0], [0.0, 0.0, 0.0], true, look(0.0, 0.0));
     let stale_outcome = test.confirm(&key(epoch_one, 2), &stale, &grid);
     assert_eq!(stale_outcome.map(|_| ()), Ok(()));
     assert_eq!(test.snapshot(), before, "the stale tick changed nothing");
 }
 
-/// The projection the player-view family consumes carries the checked
-/// confirmed and explicitly attributed predicted pose, the retained
-/// correction, the finite look ray, the movement intent and the source
-/// mining state of the authority.
 #[test]
 fn projection_carries_poses_correction_ray_movement_and_source_mining() {
     let cells = fixture_cells(WALK_ORIGIN, WALK_DIMS, false, &[]);
@@ -1470,8 +1343,6 @@ fn projection_carries_poses_correction_ray_movement_and_source_mining() {
     test.predict(1, north, &grid).expect("journaled step");
     test.predict(2, north, &grid)
         .expect("second journaled step, still unconfirmed");
-    // The correction carries an active authoritative swing, so the source
-    // mining state the projection reports is the latest authority's.
     let corrected = authority_with_mining(
         2,
         1,
@@ -1536,12 +1407,6 @@ fn projection_carries_poses_correction_ray_movement_and_source_mining() {
     );
 }
 
-/// The source mining seam the player projection reads: the projection
-/// state's mining equals the confirmed base's mining, persists through every
-/// non-authoritative operation — prediction steps, a rejection replay and a
-/// duplicate delivery, none of which can flap a mid-swing idle — and is
-/// replaced only by a newer authoritative confirmation. A reset drops it with
-/// the confirmed base it rode in on.
 #[test]
 fn source_mining_persists_across_replay_and_updates_only_on_authority() {
     let cells = fixture_cells(WALK_ORIGIN, WALK_DIMS, false, &[]);
@@ -1619,25 +1484,13 @@ fn source_mining_persists_across_replay_and_updates_only_on_authority() {
     );
 }
 
-/// The ray-target seam: at step and replay time the accepted engine raycast
-/// kernel walks the confirmed pose's look ray and the predicted pose's own
-/// look ray against the grid the step borrows. A block in the confirmed
-/// ray's path records that hit with the confirmed base's revision; a
-/// diverging predicted ray records its own hit; a ray with nothing on it
-/// records none; a new confirmed base re-derives both; a reset clears both;
-/// and re-projection is pure.
 #[test]
 fn replay_records_ray_targets_for_both_poses() {
-    // Two target blocks at feet level: one north of the start on the
-    // confirmed ray's path, one west of it on the diverging predicted ray's
-    // path. Neither is inside any walked physics scan of the steps below.
     let cells = fixture_cells(WALK_ORIGIN, WALK_DIMS, false, &[[0, 0, -3], [-2, 0, 0]]);
     let grid = walking_grid(&cells);
     let epoch_one = epoch(1);
     let mut test = UnderTest::new(epoch_one, limits());
 
-    // The confirmed pose looks north (yaw 0): its ray walks cells (0, 0, z)
-    // and reaches the block at (0, 0, -3). Nothing is predicted yet.
     let beginning = authority(1, 0, [0.5, 0.0, 0.5], [0.0, 0.0, 0.0], true, look(0.0, 0.0));
     test.confirm(&key(epoch_one, 1), &beginning, &grid)
         .expect("begins");
@@ -1652,9 +1505,6 @@ fn replay_records_ray_targets_for_both_poses() {
         "no predicted pose exists yet, so no predicted ray was walked"
     );
 
-    // The stepped control moves north while LOOKING west (yaw pi/2): the
-    // predicted pose's own ray walks west and reaches the block at
-    // (-2, 0, 0), a different cell from the confirmed ray's hit.
     let westward = control(0, 1, std::f32::consts::FRAC_PI_2);
     test.predict(1, westward, &grid).expect("journaled step");
     let snapshot = test.snapshot();
@@ -1669,9 +1519,6 @@ fn replay_records_ray_targets_for_both_poses() {
         "the diverging predicted ray records its own hit, stamped with the confirmed base's revision"
     );
 
-    // A later step looks south (yaw pi): the predicted ray now walks cells
-    // with no block on them, so that half records none — while the confirmed
-    // half keeps its hit.
     let southward = control(0, 1, std::f32::consts::PI);
     test.predict(2, southward, &grid)
         .expect("second journaled step");
@@ -1682,10 +1529,6 @@ fn replay_records_ray_targets_for_both_poses() {
     );
     assert_eq!(snapshot.confirmed_target, Some(([0, 0, -3], 1)));
 
-    // A correction that acknowledges both steps moves the confirmed base to
-    // just north of the block: the confirmed ray re-derives onto the same
-    // block under the NEW base revision, and with nothing pending the
-    // predicted half is gone.
     let corrected = authority(
         2,
         2,
@@ -1704,12 +1547,8 @@ fn replay_records_ray_targets_for_both_poses() {
     );
     assert_eq!(snapshot.predicted_target, None);
 
-    // Re-projection is pure: the recorded targets are step-time data, so a
-    // repeated projection reports them unchanged.
     assert_eq!(test.snapshot(), snapshot);
 
-    // A reset clears both recorded targets with the confirmed base they were
-    // stamped from: the emptied snapshot reports neither.
     test.reset(epoch(2)).expect("reset drops the base");
     assert_eq!(
         test.snapshot(),
@@ -1718,10 +1557,6 @@ fn replay_records_ray_targets_for_both_poses() {
     );
 }
 
-/// The knowledge boundary of the ray walk: an unloaded in-cover cell is a
-/// hole in the borrowed view's data, not an empty cell. A solid block beyond
-/// such a hole must never be recorded — the walk ends at the hole for both
-/// the confirmed and the predicted ray.
 #[test]
 fn ray_targets_stop_at_unloaded_cells() {
     let mut world = WorldConfirmed::default();
@@ -1775,10 +1610,6 @@ fn ray_targets_stop_at_unloaded_cells() {
     );
 }
 
-/// The executable wrong-behavior artifact: the deliberately wrong double
-/// really does acknowledge twice, keep rejected intent, apply foreign-epoch
-/// corrections, silently clamp out-of-range axes and replay from the
-/// predicted state — exactly what the assertions above refuse.
 #[test]
 fn wrong_double_replay_wrongness_is_executable() {
     let cells = fixture_cells(WALK_ORIGIN, WALK_DIMS, false, &[]);

@@ -1,13 +1,3 @@
-//! Remote-player actor projection contract tests.
-//!
-//! The table pins the accepted remote-player semantics against the landed
-//! mirror provider: spawn/state/remove/reuse over real committed
-//! observations, the typed UUID and the actual dimension as part of the
-//! record identity, no velocity field on any record, and unchanged state for
-//! late, duplicate, malformed or old-epoch inputs. Order keys are the actual
-//! observation keys with packet record ordinals; equal or absent source
-//! ticks never reconstruct order.
-
 use client::contracts::{
     ClientError, ClientLimits, ConfirmedRevision, FamilyOperation, ObservationKey, SessionEpoch,
 };
@@ -32,11 +22,8 @@ use domain::{
 };
 use protocol::{KeepAlive, ServerPacket};
 
-/// The epoch every fixture mirror and observation key carries.
 const EPOCH: u64 = 7;
 
-/// A checked UUIDv4 identity whose raw byte order follows `first`, so two
-/// distinct seeds are strictly ordered the way a state batch requires.
 fn player_id(first: u8) -> PlayerId {
     let mut bytes = [0u8; 16];
     bytes[0] = first;
@@ -107,8 +94,6 @@ fn despawn_event(id: PlayerId) -> Event {
     Event::RemotePlayerDespawn(RemotePlayerDespawn::new(id))
 }
 
-/// A hostile state observation is the velocity-carrying foreign kind: the
-/// projection must ignore it and never map its velocity anywhere.
 fn hostile_velocity_events(tick: u64, id: HostileId) -> Vec<Event> {
     let spawn = Event::HostileSpawn(
         HostileSpawn::try_new(HostileSpawnParts {
@@ -153,7 +138,6 @@ fn packet(event: Event) -> ServerPacket {
     ServerPacket::try_from(event).expect("publication converts to its packet")
 }
 
-/// An admitted real mirror provider with no observations yet.
 fn admitted_mirror() -> MirrorProvider {
     let epoch = SessionEpoch::try_new(EPOCH).expect("epoch");
     let mut provider =
@@ -162,8 +146,6 @@ fn admitted_mirror() -> MirrorProvider {
     provider
 }
 
-/// Commits one publication through the real mirror provider, so the retained
-/// observation queue carries the actual source keys and identity resolution.
 fn commit(provider: &mut MirrorProvider, event: Event) -> ConfirmedRevision {
     let next = provider.mirror().revision().get() + 1;
     let key = ObservationKey::try_new(
@@ -177,8 +159,6 @@ fn commit(provider: &mut MirrorProvider, event: Event) -> ConfirmedRevision {
     provider.commit(&staged).expect("committed observation")
 }
 
-/// The projection-view state owners a fixture keeps alive beside the
-/// borrowed mirror and observation queue.
 struct ViewFixture {
     input: InputProjectionState,
     player: PlayerProjectionState,
@@ -215,8 +195,6 @@ impl ViewFixture {
         }
     }
 
-    /// Builds one immutable projection view over the supplied mirror and
-    /// observation queue.
     fn view<'a>(
         &'a self,
         mirror: &'a ConfirmedMirror,
@@ -240,8 +218,6 @@ impl ViewFixture {
         .expect("projection view")
     }
 
-    /// The candidate view of one provider's committed state: the next
-    /// revision the coherent frame would carry.
     fn view_of<'a>(&'a self, provider: &'a MirrorProvider) -> ProjectionView<'a> {
         let epoch = SessionEpoch::try_new(EPOCH).expect("epoch");
         let revision = ConfirmedRevision::new(provider.mirror().revision().get() + 1);
@@ -249,8 +225,6 @@ impl ViewFixture {
     }
 }
 
-/// The shared fixture owners; the per-view epoch and revision are supplied
-/// when the view itself is built.
 fn view_fixture() -> ViewFixture {
     ViewFixture::new(
         SessionEpoch::try_new(EPOCH).expect("epoch"),
@@ -258,8 +232,6 @@ fn view_fixture() -> ViewFixture {
     )
 }
 
-/// Asserts one entry is server-sourced with the exact observation identity
-/// and packet record ordinal, never a reconstructed or local order.
 fn assert_confirmed_order(entry: &OrderedRecord<ActorRecord>, revision: u64, ordinal: u32) {
     match entry.order() {
         ProjectionOrder::Confirmed {
@@ -274,8 +246,6 @@ fn assert_confirmed_order(entry: &OrderedRecord<ActorRecord>, revision: u64, ord
     }
 }
 
-/// The remote-player detail payload, refusing a foreign detail tag: a
-/// remove-only record carries no detail at all.
 fn remote_detail(entry: &OrderedRecord<ActorRecord>) -> (Option<String>, Option<bool>) {
     match entry.record().detail() {
         None => (None, None),
@@ -290,9 +260,6 @@ fn remote_detail(entry: &OrderedRecord<ActorRecord>) -> (Option<String>, Option<
     }
 }
 
-/// `spawn`: one upsert with the typed UUID identity, the actual spawn
-/// dimension, the exact finite pose widened from f32, the display-name detail
-/// and no velocity.
 #[test]
 fn spawn_projects_typed_identity_name_and_actual_dimension() {
     let mut provider = admitted_mirror();
@@ -350,9 +317,6 @@ fn spawn_projects_typed_identity_name_and_actual_dimension() {
     assert_confirmed_order(entry, 1, 0);
 }
 
-/// `state`: one record per batch entry in published packet order, each with
-/// its own actual dimension, the reset detail and no display name, and equal
-/// source ticks never collapse the packet record order.
 #[test]
 fn states_batch_keeps_packet_order_and_per_record_dimension() {
     let mut provider = admitted_mirror();
@@ -454,9 +418,6 @@ fn states_batch_keeps_packet_order_and_per_record_dimension() {
     );
 }
 
-/// The full lifecycle table: spawn, state, remove, then reuse of the same
-/// typed identity after its removal, in actual source order with one shared
-/// stable identity key.
 #[test]
 fn spawn_state_remove_reuse_lifecycle() {
     let mut provider = admitted_mirror();
@@ -542,8 +503,6 @@ fn spawn_state_remove_reuse_lifecycle() {
         assert_eq!(entry.record().velocity(), None);
     }
 
-    // The remove record is a removal alone: no pose, no angle, no velocity
-    // and no detail, with the dimension resolved from the confirmed identity.
     let remove = &records[2];
     assert_eq!(remove.record().position(), None);
     assert_eq!(remove.record().yaw(), None);
@@ -558,9 +517,6 @@ fn spawn_state_remove_reuse_lifecycle() {
     );
 }
 
-/// Foreign actor kinds are not this projection's input: hostile observations
-/// carrying velocity-shaped data produce no remote-player records and no
-/// remote-player record ever carries a velocity.
 #[test]
 fn foreign_velocity_kinds_are_ignored() {
     let mut provider = admitted_mirror();
@@ -614,11 +570,6 @@ fn foreign_velocity_kinds_are_ignored() {
     }
 }
 
-/// Malformed prevalidation doubles reject the whole projection with no
-/// partial output: a despawn without its resolved identity, a despawn whose
-/// resolution names another identity, a despawn resolved live in two
-/// dimensions at once, a packet that is not an event publication, and an
-/// old-epoch observation key.
 #[test]
 fn invalid_observations_reject_without_partial_output() {
     let epoch = SessionEpoch::try_new(EPOCH).expect("epoch");
@@ -751,8 +702,6 @@ fn invalid_observations_reject_without_partial_output() {
         "an observation from another epoch rejects without output"
     );
 
-    // The untouched baseline still projects exactly its committed records:
-    // the rejected doubles changed no owner state.
     assert!(
         project_remote_player(&fixture.view_of(&provider))
             .expect("empty queue projects")
@@ -761,10 +710,6 @@ fn invalid_observations_reject_without_partial_output() {
     );
 }
 
-/// Late and duplicate inputs are refused by the accepted mirror schema
-/// before this projection ever sees them: the committed revision, the
-/// observation queue and the projected output all stay unchanged, while a
-/// later reuse of the removed identity still commits.
 #[test]
 fn late_or_duplicate_inputs_leave_committed_state_unchanged() {
     let mut provider = admitted_mirror();
@@ -856,8 +801,6 @@ fn late_or_duplicate_inputs_leave_committed_state_unchanged() {
         "the refused inputs leave the projection unchanged"
     );
 
-    // Removal precedes reuse: the same identity spawns again after its
-    // despawn and the projection gains exactly the new upsert.
     commit(
         &mut provider,
         spawn_event(

@@ -1,6 +1,3 @@
-//! The registered session replay target: the contract double cases plus the
-//! session provider test modules reserved by the contract landing.
-
 #![allow(dead_code)]
 
 #[path = "support/mod.rs"]

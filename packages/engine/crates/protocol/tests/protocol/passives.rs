@@ -6,28 +6,17 @@ use protocol::{
     PassiveSpawn, PassiveSpawnRecord, PassiveState, PassiveStateRecord, ProtocolError,
 };
 
-/// The sentinel a destination buffer is filled with, so an assertion that the
-/// buffer is unchanged is an assertion about every byte.
 const SENTINEL: u8 = 0xa5;
 
-/// The reviewed 67-byte PassiveSpawn literal: tick 0, two records strictly
-/// ordered by ID, the overworld dimension, the health boundaries 1 and 20, and
-/// no kind byte. The first position carries a negative zero.
 const PASSIVE_SPAWN_WIRE: [u8; 67] = [
-    // tick 0 and the declared count of two records
-    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02,
-    // first record: ID 1, dimension 0, position (-0.0, 1.0, 2.0), yaw 0.0,
-    // health 1
-    0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x80,
-    0x00, 0x00, 0x80, 0x3f, 0x00, 0x00, 0x00, 0x40, 0x00, 0x00, 0x00, 0x00, 0x01,
-    // second record: ID 2, dimension 0, position (3.0, 4.0, 5.0), yaw -2.5,
-    // health 20
-    0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x40, 0x40,
-    0x00, 0x00, 0x80, 0x40, 0x00, 0x00, 0xa0, 0x40, 0x00, 0x00, 0x20, 0xc0, 0x14,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x80, 0x00, 0x00, 0x80, 0x3f, 0x00, 0x00, 0x00,
+    0x40, 0x00, 0x00, 0x00, 0x00, 0x01, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x40, 0x40, 0x00, 0x00, 0x80, 0x40, 0x00, 0x00, 0xa0, 0x40, 0x00, 0x00,
+    0x20, 0xc0, 0x14,
 ];
 
 const PASSIVE_STATE_WIRE: [u8; 83] = [
-    // tick 0 and the declared count of two records
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
     0x00, 0x00, 0x00, 0x00, 0x80, 0x00, 0x00, 0x80, 0x3f, 0x00, 0x00, 0x00, 0x40, 0x00, 0x00, 0x00,
     0x80, 0x00, 0x00, 0x80, 0x3e, 0x00, 0x00, 0x40, 0x40, 0x00, 0x00, 0x00, 0x3f, 0x0d, 0x02, 0x00,
@@ -36,19 +25,15 @@ const PASSIVE_STATE_WIRE: [u8; 83] = [
     0x20, 0xc0, 0x07,
 ];
 
-/// The reviewed 27-byte PassiveDespawn literal: tick 0 and the two strictly
-/// ordered identities with the two published removal reasons.
 const PASSIVE_DESPAWN_WIRE: [u8; 27] = [
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
     0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01,
 ];
 
-/// Wraps one nonzero passive identity, which the domain rule already admits.
 fn passive_id(id: u64) -> PassiveId {
     PassiveId::try_new(id).expect("reviewed nonzero passive identity")
 }
 
-/// The first reviewed spawn record.
 fn spawn_record_one() -> PassiveSpawnRecord {
     PassiveSpawnRecord {
         id: passive_id(1),
@@ -59,7 +44,6 @@ fn spawn_record_one() -> PassiveSpawnRecord {
     }
 }
 
-/// The second reviewed spawn record: the health upper boundary.
 fn spawn_record_two() -> PassiveSpawnRecord {
     PassiveSpawnRecord {
         id: passive_id(2),
@@ -70,13 +54,11 @@ fn spawn_record_two() -> PassiveSpawnRecord {
     }
 }
 
-/// The canonical two-record spawn batch the reviewed literal carries.
 fn canonical_spawn() -> PassiveSpawn {
     PassiveSpawn::new(0, vec![spawn_record_one(), spawn_record_two()])
         .expect("the canonical batch is valid")
 }
 
-/// The first reviewed state record, whose velocity carries a negative zero.
 fn state_record_one() -> PassiveStateRecord {
     PassiveStateRecord {
         id: passive_id(1),
@@ -87,7 +69,6 @@ fn state_record_one() -> PassiveStateRecord {
     }
 }
 
-/// The second reviewed state record.
 fn state_record_two() -> PassiveStateRecord {
     PassiveStateRecord {
         id: passive_id(2),
@@ -98,13 +79,11 @@ fn state_record_two() -> PassiveStateRecord {
     }
 }
 
-/// The canonical two-record state batch the reviewed literal carries.
 fn canonical_state() -> PassiveState {
     PassiveState::new(0, vec![state_record_one(), state_record_two()])
         .expect("the canonical batch is valid")
 }
 
-/// The canonical despawn batch the reviewed literal carries.
 fn canonical_despawn() -> PassiveDespawn {
     PassiveDespawn::new(
         0,
@@ -122,8 +101,6 @@ fn canonical_despawn() -> PassiveDespawn {
     .expect("the canonical batch is valid")
 }
 
-/// The full 64-record spawn batch, the fixed record ceiling, with ascending
-/// identities on every entry point.
 fn full_spawn() -> PassiveSpawn {
     let spawns: Vec<PassiveSpawnRecord> = (1..=MAX_PASSIVE_SPAWN_RECORDS as u64)
         .map(|id| PassiveSpawnRecord {
@@ -134,7 +111,6 @@ fn full_spawn() -> PassiveSpawn {
     PassiveSpawn::new(0, spawns).expect("the full batch is valid")
 }
 
-/// The full 64-record state batch, the fixed record ceiling.
 fn full_state() -> PassiveState {
     let states: Vec<PassiveStateRecord> = (1..=MAX_PASSIVE_STATE_RECORDS as u64)
         .map(|id| PassiveStateRecord {
@@ -145,7 +121,6 @@ fn full_state() -> PassiveState {
     PassiveState::new(0, states).expect("the full batch is valid")
 }
 
-/// The full 64-record despawn batch, the fixed record ceiling.
 fn full_despawn() -> PassiveDespawn {
     let despawns: Vec<PassiveDespawnRecord> = (1..=MAX_PASSIVE_RECORDS as u64)
         .map(|id| PassiveDespawnRecord {
@@ -156,7 +131,6 @@ fn full_despawn() -> PassiveDespawn {
     PassiveDespawn::new(0, despawns).expect("the full batch is valid")
 }
 
-/// Renders one spawn payload: the tick, the one-byte count and the records.
 fn passive_spawn_bytes(tick: u64, records: &[PassiveSpawnRecord]) -> Vec<u8> {
     let mut wire = Vec::with_capacity(9 + records.len() * PASSIVE_SPAWN_WIRE_BYTES);
     wire.extend_from_slice(&tick.to_le_bytes());
@@ -173,7 +147,6 @@ fn passive_spawn_bytes(tick: u64, records: &[PassiveSpawnRecord]) -> Vec<u8> {
     wire
 }
 
-/// Renders one state payload: the tick, the one-byte count and the records.
 fn passive_state_bytes(tick: u64, records: &[PassiveStateRecord]) -> Vec<u8> {
     let mut wire = Vec::with_capacity(9 + records.len() * PASSIVE_STATE_WIRE_BYTES);
     wire.extend_from_slice(&tick.to_le_bytes());
@@ -192,7 +165,6 @@ fn passive_state_bytes(tick: u64, records: &[PassiveStateRecord]) -> Vec<u8> {
     wire
 }
 
-/// Renders one despawn payload: the tick, the one-byte count and the records.
 fn passive_despawn_bytes(tick: u64, records: &[PassiveDespawnRecord]) -> Vec<u8> {
     let mut wire = Vec::with_capacity(9 + records.len() * PASSIVE_DESPAWN_WIRE_BYTES);
     wire.extend_from_slice(&tick.to_le_bytes());
@@ -204,9 +176,6 @@ fn passive_despawn_bytes(tick: u64, records: &[PassiveDespawnRecord]) -> Vec<u8>
     wire
 }
 
-/// Asserts the shared surface contract for one canonical batch: the reviewed
-/// length, the exact window, the padded prefix, the allocating wrapper and the
-/// decode/re-encode round trip.
 fn assert_round_trip(
     label: &str,
     payload: &[u8],
@@ -296,8 +265,6 @@ fn passive_spawn_round_trips_through_the_fallible_surface() {
     assert_eq!(decoded.spawns.len(), 2);
     assert_eq!(decoded.spawns[0].id.get(), 1);
     assert_eq!(decoded.spawns[1].id.get(), 2);
-    // Both records name the overworld, and the health boundaries 1 and 20
-    // survive the round trip.
     for record in &decoded.spawns {
         assert_eq!(record.dimension, domain::Dimension::OVERWORLD);
     }
@@ -359,11 +326,6 @@ fn passive_despawn_round_trips_through_the_fallible_surface() {
 
 #[test]
 fn passive_spawn_omits_kind_and_state_omits_dimension() {
-    // The three records differ by exactly their carried fields, and the
-    // difference is the Go one: the spawn record carries the dimension the
-    // state record never carries, the state record carries the velocity the
-    // spawn record never carries, and neither carries a kind byte because a
-    // passive mob has no category to publish.
     assert_eq!(PASSIVE_SPAWN_WIRE_BYTES, 8 + 4 + 12 + 4 + 1);
     assert_eq!(PASSIVE_STATE_WIRE_BYTES, 8 + 12 + 12 + 4 + 1);
     assert_eq!(PASSIVE_DESPAWN_WIRE_BYTES, 8 + 1);
@@ -373,16 +335,12 @@ fn passive_spawn_omits_kind_and_state_omits_dimension() {
         "the state record is the spawn record minus the dimension word plus the velocity words, with no kind byte on either"
     );
 
-    // The spawn's dimension is the four bytes after the identity, and the
-    // record ends at the fixed 29-byte stride with the health byte — no kind
-    // byte follows it.
     assert_eq!(&PASSIVE_SPAWN_WIRE[17..21], &[0x00, 0x00, 0x00, 0x00]);
     assert_eq!(PASSIVE_SPAWN_WIRE.len(), 9 + 2 * 29);
     assert_eq!(PASSIVE_SPAWN_WIRE[9 + 29 - 1], 0x01);
     assert_eq!(&PASSIVE_STATE_WIRE[17..21], &[0x00, 0x00, 0x00, 0x80]);
     assert_eq!(PASSIVE_STATE_WIRE.len(), 9 + 2 * 37);
     assert_eq!(PASSIVE_STATE_WIRE[9 + 37 - 1], 0x0d);
-    // The despawn record ends with the reason byte.
     assert_eq!(PASSIVE_DESPAWN_WIRE.len(), 9 + 2 * 9);
     assert_eq!(PASSIVE_DESPAWN_WIRE[9 + 9 - 1], 0x00);
     assert_eq!(PASSIVE_DESPAWN_WIRE[18 + 9 - 1], 0x01);
@@ -424,8 +382,6 @@ fn passive_reason_is_a_closed_pair() {
 
 #[test]
 fn passive_health_span_is_one_to_twenty() {
-    // The Go `core.MaxHealth` span is inclusive at both ends, and the two
-    // outside values are refused on every entry point.
     for health in [1u8, 20] {
         let mut spawn_record = spawn_record_one();
         spawn_record.health = health;
@@ -465,8 +421,6 @@ fn passive_health_span_is_one_to_twenty() {
 
 #[test]
 fn passive_records_preserve_negative_zero_pose_bits() {
-    // A negative zero component survives the round trip in both records, so
-    // the pose is never normalized on either side.
     let spawn = canonical_spawn();
     assert_eq!(spawn.spawns[0].position[0].to_bits(), 0x8000_0000);
     let decoded = PassiveSpawn::decode(&spawn.encode().expect("encode")).expect("decode");
@@ -479,17 +433,13 @@ fn passive_records_preserve_negative_zero_pose_bits() {
     assert_eq!(decoded.states[0].position[0].to_bits(), 0x8000_0000);
     assert_eq!(decoded.states[0].velocity[0].to_bits(), 0x8000_0000);
 
-    // A non-finite component is refused where it is written and where it is
-    // read, so neither side publishes a NaN or an infinity.
     let mut spawn_pose = passive_spawn_bytes(0, &[spawn_record_one()]);
-    // The first position word follows the identity and the dimension.
     spawn_pose[21..25].copy_from_slice(&f32::NAN.to_bits().to_le_bytes());
     assert_eq!(
         PassiveSpawn::decode(&spawn_pose),
         Err(ProtocolError::InvalidFloat)
     );
     let mut state_pose = passive_state_bytes(0, &[state_record_one()]);
-    // The first velocity word follows the identity and the position.
     state_pose[29..33].copy_from_slice(&f32::INFINITY.to_bits().to_le_bytes());
     assert_eq!(
         PassiveState::decode(&state_pose),
@@ -502,9 +452,6 @@ fn passive_records_preserve_negative_zero_pose_bits() {
 
 #[test]
 fn passive_count_bound_fires_before_the_record_rule() {
-    // A declared count outside 1..=64 is answered at the count bound even when
-    // the payload cannot back it, which is the order the Go decoder applies:
-    // the count message precedes its remaining-length check.
     for count in [0u8, 65, 0xff] {
         let mut short = PASSIVE_SPAWN_WIRE.to_vec();
         short[8] = count;
@@ -538,8 +485,6 @@ fn passive_count_bound_fires_before_the_record_rule() {
         );
     }
 
-    // A declared count the payload cannot back is the truncation boundary,
-    // because both sides apply the exact-remaining-length rule.
     let mut mismatched = PASSIVE_DESPAWN_WIRE;
     mismatched[8] = 3;
     assert_eq!(
@@ -553,7 +498,6 @@ fn passive_count_bound_fires_before_the_record_rule() {
         Err(ProtocolError::Truncated)
     );
 
-    // The constructors refuse the empty and the over-full batches.
     assert_eq!(
         PassiveSpawn::new(0, Vec::new()),
         Err(ProtocolError::InvalidRange)
@@ -577,15 +521,6 @@ fn passive_count_bound_fires_before_the_record_rule() {
 
 #[test]
 fn passive_batches_admit_the_full_record_ceiling() {
-    // Sixty-four records is the count and record ceiling of all three
-    // families: each batch admits, and the exact length is the tick, the
-    // one-byte count and the records.
-    //
-    // The ceiling is the protocol budget the wire publishes. The authority
-    // converges on a smaller live capacity of passive actors, which is a
-    // separate concern: the 32-actor live cap never enters this packet layer,
-    // so a future tightening of the live cap must not narrow what a payload
-    // admits here.
     let spawn = full_spawn();
     assert_eq!(spawn.spawns.len(), MAX_PASSIVE_SPAWN_RECORDS as usize);
     assert_eq!(
@@ -625,12 +560,9 @@ fn passive_batches_admit_the_full_record_ceiling() {
         despawn
     );
 
-    // The declared count is a single byte, so the ceiling is the byte range
-    // the family can carry at all.
     assert_eq!(MAX_PASSIVE_SPAWN_RECORDS, 64);
     assert_eq!(MAX_PASSIVE_STATE_RECORDS, 64);
     assert_eq!(MAX_PASSIVE_RECORDS, 64);
-    // The fixed wire ceilings are the tick, the count and the full batch.
     assert_eq!(protocol::PASSIVE_SPAWN_MAX_WIRE_BYTES, 9 + 64 * 29);
     assert_eq!(protocol::PASSIVE_STATE_MAX_WIRE_BYTES, 9 + 64 * 37);
     assert_eq!(protocol::PASSIVE_DESPAWN_MAX_WIRE_BYTES, 9 + 64 * 9);
@@ -638,8 +570,6 @@ fn passive_batches_admit_the_full_record_ceiling() {
 
 #[test]
 fn passive_records_are_strictly_ordered_by_identity() {
-    // Duplicate and descending identity orders are refused by every batch, and
-    // the decode path answers at the same rule.
     let duplicate_spawn = PassiveSpawn::new(0, vec![spawn_record_one(), spawn_record_one()]);
     assert_eq!(
         duplicate_spawn,
@@ -685,8 +615,6 @@ fn passive_records_are_strictly_ordered_by_identity() {
         PassiveDespawn::decode(&reversed_despawn),
         Err(ProtocolError::InvalidRange)
     );
-    // A large identity pair proves the comparison is numeric rather than
-    // lexicographic over the byte string.
     let wide = passive_despawn_bytes(
         0,
         &[
@@ -708,10 +636,6 @@ fn passive_records_are_strictly_ordered_by_identity() {
 
 #[test]
 fn passive_spawn_dimension_is_matched_against_the_known_ids() {
-    // The dimension is the raw wire `i32` matched against the two known IDs
-    // rather than narrowed to a `u8`: the spawn record accepts only the
-    // overworld, and a foreign raw value is an enum violation instead of a
-    // reinterpreted dimension.
     for (raw, expect_ok) in [(0i32, true), (1, false), (256, false), (-1, false)] {
         let mut wire = PASSIVE_SPAWN_WIRE;
         wire[17..21].copy_from_slice(&raw.to_le_bytes());
@@ -726,7 +650,6 @@ fn passive_spawn_dimension_is_matched_against_the_known_ids() {
             );
         }
     }
-    // The depths dimension is refused on the outbound surface too.
     let mut foreign = spawn_record_one();
     foreign.dimension = domain::Dimension::DEPTHS;
     assert_eq!(
@@ -994,10 +917,6 @@ fn passive_mutated_public_fields_are_never_published() {
 
 #[test]
 fn passive_decode_rejects_every_proper_truncation() {
-    // All three canonical payloads are short enough for a full sweep, and every
-    // cut answers at the truncation boundary: the tick, the one-byte count
-    // prefix and the record region all report the same failure the Go decoder
-    // reports for the same bytes.
     for cut in 0..PASSIVE_SPAWN_WIRE.len() {
         let error = PassiveSpawn::decode(&PASSIVE_SPAWN_WIRE[..cut])
             .err()
@@ -1029,8 +948,6 @@ fn passive_decode_rejects_every_proper_truncation() {
         );
     }
 
-    // The full batches are swept inside their record regions rather than byte
-    // by byte, and the cut inside a record reports the same boundary.
     let spawn = full_spawn().encode().expect("encode the full spawn batch");
     for cut in [10usize, 9 + 29, 9 + 2 * 29 - 1, 9 + 64 * 29 - 1] {
         let error = PassiveSpawn::decode(&spawn[..cut])
@@ -1070,11 +987,6 @@ fn passive_decode_rejects_every_proper_truncation() {
 
 #[test]
 fn passive_decode_rejects_one_trailing_byte() {
-    // All three families apply the exact-remaining-length rule, so a one-byte
-    // extra payload is answered by the length check before any record is read.
-    // The Go decoder applies the same rule — its remaining-length message
-    // precedes the record loop — so a padded payload reports the truncation
-    // boundary on both sides rather than a trailing byte.
     let mut spawn = PASSIVE_SPAWN_WIRE.to_vec();
     spawn.push(0x00);
     assert_eq!(

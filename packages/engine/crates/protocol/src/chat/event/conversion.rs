@@ -1,12 +1,5 @@
 use super::*;
 
-/// Converts one admitted wire record into the closed domain chat event.
-///
-/// The value gate runs first, so every combination the Go validator rejects
-/// is refused before any domain constructor runs and the checked domain
-/// values cannot fail afterwards. The raw zero companion identity never
-/// reaches this conversion as a present identity: the two branches that carry
-/// it map to variant-shaped absence, and the gate refuses it everywhere else.
 impl TryFrom<ChatEvent> for DomainChatEvent {
     type Error = ProtocolError;
 
@@ -65,14 +58,6 @@ impl TryFrom<ChatEvent> for DomainChatEvent {
     }
 }
 
-/// Converts one closed domain chat event back into its wire record.
-///
-/// The conversion is total — every part is already a checked domain value, so
-/// no combination the gate would refuse can be assembled — but it keeps the
-/// fallible `TryFrom` shape and re-runs the gate, so the produced record is
-/// admitted by the same validation an independently decoded one faces. The two
-/// absent branches publish the exact zero companion identity, which is the one
-/// wire form the domain cannot express as an identity.
 impl TryFrom<DomainChatEvent> for ChatEvent {
     type Error = ProtocolError;
 

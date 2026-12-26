@@ -1,14 +1,3 @@
-//! Companion actor projection contract tests.
-//!
-//! The table pins the accepted companion semantics against the landed mirror
-//! provider: spawn/state/remove/reuse over real committed observations, the
-//! typed UUID identity, the canonical name on the spawn alone, the pose with
-//! its vertical-range pitch on the spawn and state records, the reset bit on
-//! the state records alone, no task or death field on any record, and
-//! unchanged state for late, duplicate, malformed or old-epoch inputs. Order
-//! keys are the actual observation keys with packet record ordinals; equal,
-//! absent or backwards source ticks never reconstruct order.
-
 use client::contracts::{
     ClientError, ClientLimits, ConfirmedRevision, FamilyOperation, ObservationKey, SessionEpoch,
 };
@@ -34,11 +23,8 @@ use domain::{
 };
 use protocol::{KeepAlive, ServerPacket};
 
-/// The epoch every fixture mirror and observation key carries.
 const EPOCH: u64 = 7;
 
-/// A checked UUIDv4 companion identity whose raw byte order follows `last`,
-/// so two distinct seeds are strictly ordered the way a state batch requires.
 fn companion(last: u8) -> CompanionId {
     let mut bytes = [0u8; 16];
     bytes[0] = 0x12;
@@ -48,8 +34,6 @@ fn companion(last: u8) -> CompanionId {
     CompanionId::try_from_bytes(bytes).expect("checked uuid v4 companion identity")
 }
 
-/// A checked UUIDv4 player identity for the chat fixtures that name the
-/// issuing player.
 fn player_id(first: u8) -> PlayerId {
     let mut bytes = [0u8; 16];
     bytes[0] = first;
@@ -74,8 +58,6 @@ fn finite_look(yaw: f32, pitch: f32) -> LookAngles {
     LookAngles::try_new(yaw, pitch).expect("finite look angles")
 }
 
-/// One companion spawn event: the complete first-seen body with the canonical
-/// name. The domain admits the overworld alone for a companion.
 fn spawn_event(
     id: CompanionId,
     name: &str,
@@ -97,7 +79,6 @@ fn spawn_event(
     )
 }
 
-/// One companion state record: the per-tick body with the reset marker.
 fn state_record(
     id: CompanionId,
     position: [f32; 3],
@@ -129,9 +110,6 @@ fn despawn_event(id: CompanionId) -> Event {
     Event::CompanionDespawn(CompanionDespawn::new(id))
 }
 
-/// Task-shaped chat observations: the addressed command and the task
-/// lifecycle facts name the same companion identity through its speaker, but
-/// they are world-ui records — no companion actor field can come from them.
 fn task_shaped_chat_events(id: CompanionId) -> Vec<Event> {
     let speaker = CompanionSpeaker::new(id, companion_name("阿木"));
     vec![
@@ -165,8 +143,6 @@ fn task_shaped_chat_events(id: CompanionId) -> Vec<Event> {
     ]
 }
 
-/// Death-shaped foreign observations: a passive mob that spawns and dies
-/// publishes health and a died reason no companion record may ever carry.
 fn passive_died_events(tick: u64) -> Vec<Event> {
     let id = PassiveId::try_new(5).expect("passive identity");
     let spawn = Event::PassiveSpawn(
@@ -201,7 +177,6 @@ fn packet(event: Event) -> ServerPacket {
     ServerPacket::try_from(event).expect("publication converts to its packet")
 }
 
-/// An admitted real mirror provider with no observations yet.
 fn admitted_mirror() -> MirrorProvider {
     let epoch = SessionEpoch::try_new(EPOCH).expect("epoch");
     let mut provider =
@@ -210,8 +185,6 @@ fn admitted_mirror() -> MirrorProvider {
     provider
 }
 
-/// Commits one publication through the real mirror provider, so the retained
-/// observation queue carries the actual source keys and identity resolution.
 fn commit(provider: &mut MirrorProvider, event: Event) -> ConfirmedRevision {
     let next = provider.mirror().revision().get() + 1;
     let key = ObservationKey::try_new(
@@ -225,8 +198,6 @@ fn commit(provider: &mut MirrorProvider, event: Event) -> ConfirmedRevision {
     provider.commit(&staged).expect("committed observation")
 }
 
-/// The projection-view state owners a fixture keeps alive beside the
-/// borrowed mirror and observation queue.
 struct ViewFixture {
     input: InputProjectionState,
     player: PlayerProjectionState,
@@ -263,8 +234,6 @@ impl ViewFixture {
         }
     }
 
-    /// Builds one immutable projection view over the supplied mirror and
-    /// observation queue.
     fn view<'a>(
         &'a self,
         mirror: &'a ConfirmedMirror,
@@ -288,8 +257,6 @@ impl ViewFixture {
         .expect("projection view")
     }
 
-    /// The candidate view of one provider's committed state: the next
-    /// revision the coherent frame would carry.
     fn view_of<'a>(&'a self, provider: &'a MirrorProvider) -> ProjectionView<'a> {
         let epoch = SessionEpoch::try_new(EPOCH).expect("epoch");
         let revision = ConfirmedRevision::new(provider.mirror().revision().get() + 1);
@@ -297,8 +264,6 @@ impl ViewFixture {
     }
 }
 
-/// The shared fixture owners; the per-view epoch and revision are supplied
-/// when the view itself is built.
 fn view_fixture() -> ViewFixture {
     ViewFixture::new(
         SessionEpoch::try_new(EPOCH).expect("epoch"),
@@ -306,8 +271,6 @@ fn view_fixture() -> ViewFixture {
     )
 }
 
-/// Asserts one entry is server-sourced with the exact observation identity
-/// and packet record ordinal, never a reconstructed or local order.
 fn assert_confirmed_order(entry: &OrderedRecord<ActorRecord>, revision: u64, ordinal: u32) {
     match entry.order() {
         ProjectionOrder::Confirmed {
@@ -322,10 +285,6 @@ fn assert_confirmed_order(entry: &OrderedRecord<ActorRecord>, revision: u64, ord
     }
 }
 
-/// The companion detail payload, refusing a foreign detail tag: the closed
-/// union has the name and the reset bit alone, and no other field — no task
-/// state, no failure reason, no death marker — can appear on a companion
-/// record.
 fn companion_detail(entry: &OrderedRecord<ActorRecord>) -> (Option<String>, Option<bool>) {
     match entry.record().detail() {
         None => (None, None),
@@ -336,8 +295,6 @@ fn companion_detail(entry: &OrderedRecord<ActorRecord>) -> (Option<String>, Opti
     }
 }
 
-/// The shared stable-key assertion: kind, actual dimension and the typed
-/// UUID identity.
 fn assert_stable_key(entry: &OrderedRecord<ActorRecord>, id: CompanionId) {
     assert_eq!(
         *entry.stable_key(),
@@ -349,9 +306,6 @@ fn assert_stable_key(entry: &OrderedRecord<ActorRecord>, id: CompanionId) {
     );
 }
 
-/// `spawn`: one upsert with the typed UUID identity, the actual spawn
-/// dimension, the exact finite pose with the vertical-range pitch widened
-/// from f32, the canonical name detail — and no velocity and no reset bit.
 #[test]
 fn spawn_projects_typed_identity_name_pose_and_pitch() {
     let mut provider = admitted_mirror();
@@ -403,9 +357,6 @@ fn spawn_projects_typed_identity_name_pose_and_pitch() {
     assert_confirmed_order(entry, 1, 0);
 }
 
-/// `state`: one upsert per batch record in published packet order, each with
-/// its own actual dimension, the pose with pitch, the reset bit — and no
-/// name — while equal source ticks never collapse the packet record order.
 #[test]
 fn states_batch_keeps_packet_order_pose_and_reset() {
     let mut provider = admitted_mirror();
@@ -475,10 +426,6 @@ fn states_batch_keeps_packet_order_pose_and_reset() {
     );
 }
 
-/// `remove`: one remove-only record with the dimension resolved from the
-/// confirmed identity — no pose, no angle, no velocity and no detail survive
-/// the identity, and the despawn publication carries no source tick, so none
-/// is invented.
 #[test]
 fn despawn_is_remove_only_with_resolved_dimension() {
     let mut provider = admitted_mirror();
@@ -522,9 +469,6 @@ fn despawn_is_remove_only_with_resolved_dimension() {
     assert_confirmed_order(remove, 2, 0);
 }
 
-/// The full lifecycle table: spawn, reset-marked state, remove, then reuse of
-/// the same typed identity after its removal, in actual source order with one
-/// shared stable identity key and remove before reuse.
 #[test]
 fn spawn_state_remove_reuse_lifecycle() {
     let mut provider = admitted_mirror();
@@ -584,7 +528,6 @@ fn spawn_state_remove_reuse_lifecycle() {
         assert_confirmed_order(entry, *revision, *ordinal);
     }
 
-    // The remove record is a removal alone.
     let remove = &records[2];
     assert_eq!(remove.record().position(), None);
     assert_eq!(remove.record().yaw(), None);
@@ -599,10 +542,6 @@ fn spawn_state_remove_reuse_lifecycle() {
     );
 }
 
-/// No task and no death fields: chat observations that address the same
-/// companion identity and carry task lifecycle facts, and passive
-/// observations that carry health and a died reason, produce no companion
-/// records and no companion record ever carries a foreign payload.
 #[test]
 fn task_and_death_shaped_observations_never_become_companion_fields() {
     let mut provider = admitted_mirror();
@@ -638,11 +577,6 @@ fn task_and_death_shaped_observations_never_become_companion_fields() {
     }
 }
 
-/// Malformed prevalidation doubles reject the whole projection with no
-/// partial output: a despawn without its resolved identity, a despawn whose
-/// resolution names another identity, a despawn resolved live in two
-/// dimensions at once, a packet that is not a checked publication, and an
-/// old-epoch observation key.
 #[test]
 fn invalid_observations_reject_without_partial_output() {
     let epoch = SessionEpoch::try_new(EPOCH).expect("epoch");
@@ -767,8 +701,6 @@ fn invalid_observations_reject_without_partial_output() {
         "an observation from another epoch rejects without output"
     );
 
-    // The untouched baseline still projects exactly its committed records:
-    // the rejected doubles changed no owner state.
     assert!(
         project_companion(&fixture.view_of(&provider))
             .expect("empty queue projects")
@@ -777,10 +709,6 @@ fn invalid_observations_reject_without_partial_output() {
     );
 }
 
-/// A stale-ticked state batch is published in observation order, never
-/// re-sorted by its older server tick: the record keeps its own tick and its
-/// position after the newer batch, so backwards ticks never reconstruct
-/// source order.
 #[test]
 fn backwards_tick_keeps_observation_order_not_tick_order() {
     let mut provider = admitted_mirror();
@@ -796,7 +724,6 @@ fn backwards_tick_keeps_observation_order_not_tick_order() {
             vec![state_record(id, [1.5, 70.0, 1.5], 0.5, 0.0, false)],
         ),
     );
-    // Pure reader evidence: real ingress rejects this stale companion batch.
     let mut observations = provider.observations().to_vec();
     observations.push(
         AcceptedObservation::try_new(
@@ -847,12 +774,6 @@ fn backwards_tick_keeps_observation_order_not_tick_order() {
     );
 }
 
-/// Late and duplicate inputs are refused by the accepted mirror schema
-/// before this projection ever sees them: a duplicate spawn while the
-/// identity is live, a late state for a removed identity and a duplicate
-/// despawn all leave the committed revision, the observation queue and the
-/// projected output unchanged, while a later reuse of the removed identity
-/// still commits.
 #[test]
 fn late_or_duplicate_inputs_leave_committed_state_unchanged() {
     let mut provider = admitted_mirror();
@@ -935,8 +856,6 @@ fn late_or_duplicate_inputs_leave_committed_state_unchanged() {
         "the refused inputs leave the projection unchanged"
     );
 
-    // Removal precedes reuse: the same identity spawns again after its
-    // despawn and the projection gains exactly the new upsert.
     commit(
         &mut provider,
         spawn_event(id, "阿木", 14, [8.0, 64.0, 8.0], 0.0, 0.0),
@@ -954,11 +873,6 @@ fn late_or_duplicate_inputs_leave_committed_state_unchanged() {
     );
 }
 
-/// Invalid companion values are refused at the checked domain boundary
-/// before any observation exists: a non-UUIDv4 identity, a foreign dimension,
-/// a pitch outside the inclusive vertical range and a name with embedded
-/// whitespace never become a companion observation, so the projection never
-/// sees one.
 #[test]
 fn invalid_values_are_refused_at_the_checked_domain_boundary() {
     assert!(

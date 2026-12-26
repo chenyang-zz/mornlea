@@ -1,8 +1,3 @@
-//! The registered prediction replay target. The input and correction
-//! provider test modules are reserved by the contract landing; the root
-//! carries the registered harness smoke case that proves the deterministic
-//! replay harness operations run on the checked constructors.
-
 #![allow(dead_code)]
 
 #[path = "support/mod.rs"]
@@ -53,8 +48,6 @@ fn replay_harness_roundtrip() {
     );
     assert_eq!(report.frame_index(), 1, "frame index advanced once");
 
-    // Delayed preparation completion: an admitted job has no result until
-    // the harness advances it, and the FIFO result carries its identity.
     let entries = [
         MeshRegistryEntry {
             id: 0,

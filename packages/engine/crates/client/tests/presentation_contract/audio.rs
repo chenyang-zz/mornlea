@@ -1,28 +1,3 @@
-//! Audio-cue provenance contract tests.
-//!
-//! The table pins the provenance-aware audio family against the real mirror
-//! provider, the real input admission path and the real prediction replay
-//! owner. A confirmed chat acknowledgment carries its actual authoritative
-//! event id and duplicates on epoch + id + cue, while a combat hit or a
-//! placement success — packets the source never gives a universal event id —
-//! deduplicates on the complete `ObservationKey` alone, so two distinct combat
-//! observations both sound and no combat, projectile or attacker correlation
-//! absent from the source is ever fabricated. A predicted snow step is
-//! attributed to its input sequence, emits once, and a correction that
-//! replays the journal never replays the sound; a rejected input cancels its
-//! pending predicted cue through the proposed dedup delta. A local cue exists
-//! only as the native local event a real admitted semantic UI action staged,
-//! never fabricated from admitted actions alone. Dedup keys are epoch-scoped,
-//! so a reset that clears the owner's keys — or even an owner that wrongly
-//! retained old-epoch keys — cannot silence the fresh epoch. No audio device
-//! concept exists on the projection input at all, so an absent device still
-//! generates cue records. The closed cue set, the neutral checked gain/pitch
-//! and the family-record and frame-byte caps reject typed with no partial
-//! output. The failed-publication case drives the deterministic publication
-//! double: a frame that fails consumes no source event and no cancellation,
-//! commits no dedup key, a valid retry emits once, and only the successful
-//! publication commits the key so later projections stay silent.
-
 use std::num::NonZeroU64;
 
 use super::support::{ContractDouble, DoubleMode};
@@ -47,13 +22,8 @@ use domain::{
 };
 use protocol::{LoginStart, ServerPacket};
 
-/// The epoch every fixture mirror, replay owner and observation key carries.
 const EPOCH: u64 = 7;
 
-// The walking fixture grid, the same shape the accepted prediction replay
-// cases use: one full-cube floor layer at the grid's lowest y (one block
-// below the walking plane) and air above it. Cells are laid out in the
-// native physics wrapper's order: y-major, then x, then z.
 fn walking_world() -> client::session::WorldConfirmed {
     let mut world = client::session::WorldConfirmed::default();
     for cx in -1..=1 {
@@ -109,8 +79,6 @@ fn limits() -> ClientLimits {
     ClientLimits::try_new().expect("frozen limits")
 }
 
-/// The frozen limits with one configured family-record or frame-byte cap, the
-/// accepted tighter-configuration proof technique for the plus-one rows.
 fn limits_with(family_records: usize, frame_bytes: usize) -> ClientLimits {
     let frozen = limits();
     ClientLimits::try_new_with(
@@ -134,8 +102,6 @@ fn look(yaw: f32, pitch: f32) -> LookAngles {
     LookAngles::try_new(yaw, pitch).expect("finite fixture look")
 }
 
-/// One neutral forward-walking control, the shape the accepted replay cases
-/// step with.
 fn forward(yaw: f32) -> PlayerControl {
     PlayerControl::new(PlayerControlParts {
         movement: Movement {
@@ -158,8 +124,6 @@ fn player(byte: u8) -> PlayerId {
         .expect("uuid v4")
 }
 
-/// One confirmed chat acknowledgment with its actual event id, the branch
-/// that addresses no companion.
 fn chat(event_id: u64) -> Event {
     Event::Chat(
         ChatEvent::try_new(ChatEventParts {
@@ -208,8 +172,6 @@ fn world() -> WorldState {
     .expect("checked world fixture")
 }
 
-/// One overworld authority record at the caller's tick, sequence and motion.
-#[allow(clippy::too_many_arguments)]
 fn authority(tick: u64, last_sequence: u64, position: [f32; 3], ready: bool) -> PlayerState {
     PlayerState::new(PlayerStateParts {
         server_tick: tick,
@@ -230,7 +192,6 @@ fn authority(tick: u64, last_sequence: u64, position: [f32; 3], ready: bool) -> 
     })
 }
 
-/// An admitted real mirror provider with no observations yet.
 fn admitted_mirror(value: u64) -> MirrorProvider {
     let mut provider =
         MirrorProvider::new(epoch(value), limits()).expect("admitted mirror provider");
@@ -238,8 +199,6 @@ fn admitted_mirror(value: u64) -> MirrorProvider {
     provider
 }
 
-/// Commits one publication through the real mirror provider and returns the
-/// confirmed revision it issued beside the actual source key it retained.
 fn commit(
     provider: &mut MirrorProvider,
     value: u64,
@@ -255,8 +214,6 @@ fn commit(
     (revision, key)
 }
 
-/// The projection-view state owners a fixture keeps alive beside the
-/// borrowed mirror, observation queue and player projection state.
 struct ViewFixture {
     input: InputProjectionState,
     audio: AudioProjectionState,
@@ -365,12 +322,6 @@ fn idle_player(value: u64) -> client::prediction::PlayerProjectionState {
     .expect("checked player projection state")
 }
 
-/// The first row: a confirmed chat acknowledgment carries its actual
-/// authoritative event id, the first occurrence in source order emits exactly
-/// one record, and a second observation of the same actual id is the same
-/// acknowledged sound — suppressed inside one projection and across
-/// publications by the committed key — while a different actual id is a
-/// different acknowledgment that still sounds.
 #[test]
 fn confirmed_chat_event_duplicates_on_actual_id() {
     let mut provider = admitted_mirror(EPOCH);
@@ -412,8 +363,6 @@ fn confirmed_chat_event_duplicates_on_actual_id() {
     };
     assert_eq!(projection.proposed_dedup().insertions(), &[key]);
 
-    // Once the publication committed the key, replaying both observations
-    // through the same owner stays silent.
     let committed = ViewFixture::with_audio(
         AudioProjectionState::try_new()
             .expect("audio state")
@@ -427,7 +376,6 @@ fn confirmed_chat_event_duplicates_on_actual_id() {
     );
     assert!(projection.proposed_dedup().insertions().is_empty());
 
-    // A different actual id is a different acknowledged sound.
     let mut provider = admitted_mirror(EPOCH);
     commit(&mut provider, EPOCH, chat(99), 0);
     commit(&mut provider, EPOCH, chat(100), 1);
@@ -443,11 +391,6 @@ fn confirmed_chat_event_duplicates_on_actual_id() {
     );
 }
 
-/// Combat hits and placement successes never carry a universal event id, so
-/// each deduplicates on its complete `ObservationKey` alone: a replayed
-/// observation is silent while two distinct combat observations both sound —
-/// no combat, projectile or attacker correlation absent from the source is
-/// fabricated.
 #[test]
 fn combat_and_place_without_id_dedup_by_observation_key() {
     let mut provider = admitted_mirror(EPOCH);
@@ -500,7 +443,6 @@ fn combat_and_place_without_id_dedup_by_observation_key() {
         }
     );
 
-    // Committing one observation's key silences exactly that observation.
     let first_key = AudioDedupKey::Confirmed {
         epoch: epoch(EPOCH),
         observation: combat_first,
@@ -520,7 +462,6 @@ fn combat_and_place_without_id_dedup_by_observation_key() {
         "the replayed combat observation is silent; the unrelated cues still sound"
     );
 
-    // Committing every key silences the whole set.
     let all = projection
         .proposed_dedup()
         .insertions()
@@ -554,9 +495,6 @@ fn predicted_journal_without_snow_facts_is_silent() {
     assert!(projection.proposed_dedup().insertions().is_empty());
 }
 
-/// The predicted snow step is attributed to its input sequence through the
-/// real sampled stride: it emits once, a correction replay stays silent,
-/// and another stride with a fresh pending sequence sounds again.
 #[test]
 fn predicted_snow_step_emits_once_across_correction_replay() {
     let world = walking_world();
@@ -595,15 +533,12 @@ fn predicted_snow_step_emits_once_across_correction_replay() {
     };
     assert_eq!(projection.proposed_dedup().insertions(), &[step_key]);
 
-    // A successful publication commits the sequence key.
     let committed = ViewFixture::with_audio(
         AudioProjectionState::try_new()
             .expect("audio state")
             .with_committed(vec![step_key]),
     );
 
-    // A newer authority that acknowledges nothing replays the journal: the
-    // replayed step keeps its sequence and its cue stays silent.
     let corrected = authority(2, 0, [0.5, 0.0, 0.5], true);
     let (_, second) = commit(&mut provider, EPOCH, Event::PlayerState(corrected), 1);
     let witness = replay
@@ -624,7 +559,6 @@ fn predicted_snow_step_emits_once_across_correction_replay() {
         "the correction replay never replays the sound"
     );
 
-    // Only another observed snow stride sounds again.
     for sequence in 6..=9 {
         replay.begin_frame();
         step_world(&mut replay, sequence, forward(0.4), &world).expect("native prediction");
@@ -640,10 +574,6 @@ fn predicted_snow_step_emits_once_across_correction_replay() {
     );
 }
 
-/// A rejected input cancels its pending predicted cue: the real rejection
-/// removal publishes the attribution key, the input projection state records
-/// the refused sequence, and the next projection proposes the cancellation —
-/// never a new record for the refused step.
 #[test]
 fn rejected_input_cancels_its_pending_predicted_cue() {
     let world = walking_world();
@@ -671,9 +601,6 @@ fn rejected_input_cancels_its_pending_predicted_cue() {
     };
     assert_eq!(projection.proposed_dedup().insertions(), &[step_key]);
 
-    // The publication committed the sequence key, then the authority refused
-    // the input: the replay owner removes the pending prediction and the
-    // input projection state records the refused sequence.
     let rejected = replay
         .reject_world(5, &world, domain::Dimension::OVERWORLD)
         .expect("the rejection removes the pending prediction");
@@ -721,12 +648,6 @@ fn rejected_input_cancels_its_pending_predicted_cue() {
     );
 }
 
-/// A local cue exists only as the native local event a real admitted
-/// semantic UI action staged: the real admission path emits exactly one
-/// `CollectWater` cue source, the projection reads the input projection
-/// state's pending local events without consuming the admission owner's
-/// queue, and it fabricates no local cue from admitted actions alone when no
-/// native local event is staged.
 #[test]
 fn local_cue_requires_a_real_native_local_event() {
     let provider = admitted_mirror(EPOCH);
@@ -750,10 +671,6 @@ fn local_cue_requires_a_real_native_local_event() {
         "the real admitted semantic UI action stages its native local event"
     );
 
-    // The projection reads the input projection state's pending local cue
-    // events. An admitted action alone is not a local cue: without the
-    // native local event staged on the projection input, nothing sounds and
-    // no local dedup key is proposed.
     let mut input = InputProjectionState::try_new(1).expect("input projection state");
     input.record_admitted(1, ClientIntentKind::CollectWater);
     let fixture = ViewFixture {
@@ -770,19 +687,9 @@ fn local_cue_requires_a_real_native_local_event() {
     assert!(projection.proposed_dedup().insertions().is_empty());
     assert!(projection.proposed_dedup().cancellations().is_empty());
 
-    // The projection is pure: reading it consumed nothing of the admission
-    // owner's pending native local event queue.
     assert_eq!(admission.pending_local_cues().len(), 1);
 }
 
-/// The end-to-end local-provenance row: one real admitted `CollectWater`
-/// semantic UI action drives the admission owner's exposed projection
-/// state, and the projection built from that owner emits exactly one
-/// `Local`-provenance water-splash record keyed by the native local event
-/// sequence — never the input sequence, never a server confirmation. Reads
-/// consume nothing, so a second projection before any commit still sees the
-/// pending cue, and once the Local key is committed the same pending cue is
-/// a duplicate that stays silent.
 #[test]
 fn local_cue_projects_end_to_end_from_real_admission() {
     let provider = admitted_mirror(EPOCH);
@@ -806,8 +713,6 @@ fn local_cue_projects_end_to_end_from_real_admission() {
         "the admission owner's exposed projection state carries the native event"
     );
 
-    // The view borrows the admission owner's exposed projection state — the
-    // same input surface the serial assembler borrows at publication time.
     let player = idle_player(EPOCH);
     let fixture = ViewFixture::new();
     let view = fixture.view_with_input(
@@ -842,8 +747,6 @@ fn local_cue_projects_end_to_end_from_real_admission() {
     assert_eq!(projection.proposed_dedup().insertions(), &[local_key]);
     assert!(projection.proposed_dedup().cancellations().is_empty());
 
-    // Reads never consume: the exposed cue queue is unchanged and a second
-    // projection before any commit still sees the pending cue.
     assert_eq!(admission.projection().pending_local_cues().len(), 1);
     let second = project_audio(&view).expect("valid projection");
     assert_eq!(
@@ -857,9 +760,6 @@ fn local_cue_projects_end_to_end_from_real_admission() {
         "projecting consumed nothing of the owner's exposed queue"
     );
 
-    // A committed Local key silences the same cue: the native local event
-    // sequence is its whole identity, so the still-pending event is a
-    // duplicate after the publication committed the key.
     let committed = ViewFixture::with_audio(
         AudioProjectionState::try_new()
             .expect("audio state")
@@ -886,10 +786,6 @@ fn local_cue_projects_end_to_end_from_real_admission() {
     );
 }
 
-/// Dedup keys are epoch-scoped: after a reset the fresh epoch's owner starts
-/// with cleared keys, and even an owner that wrongly retained the old
-/// epoch's committed keys cannot silence the fresh epoch's cue, because the
-/// same actual event id in a new epoch is a new acknowledgment.
 #[test]
 fn reset_clears_epoch_scoped_dedup_keys() {
     let mut first = admitted_mirror(EPOCH);
@@ -907,9 +803,6 @@ fn reset_clears_epoch_scoped_dedup_keys() {
     };
     assert_eq!(projection.proposed_dedup().insertions(), &[old_key]);
 
-    // Reset: the fresh epoch restarts at a new identity. The reset owner's
-    // cleared keys emit again, and an owner that wrongly retained the old
-    // keys still emits, because the retained key's epoch never matches.
     const NEXT: u64 = EPOCH + 1;
     let mut fresh = admitted_mirror(NEXT);
     commit(&mut fresh, NEXT, chat(99), 0);
@@ -948,8 +841,6 @@ fn reset_clears_epoch_scoped_dedup_keys() {
     );
 }
 
-/// The projection input owns no audio device concept at all, so an absent
-/// device still generates the same semantic cue record.
 #[test]
 fn absent_device_still_generates_cue_records() {
     let mut provider = admitted_mirror(EPOCH);
@@ -965,10 +856,6 @@ fn absent_device_still_generates_cue_records() {
     );
 }
 
-/// The closed cue set, the checked gain and pitch domains and the
-/// family-record and frame-byte caps all reject typed, with no partial
-/// output. The cue ids are exactly the measured inventory's registered set
-/// and every emitted record carries the neutral checked playback values.
 #[test]
 fn unknown_cue_invalid_gain_pitch_and_caps_reject() {
     for id in 0..=CueId::MAX_REGISTERED {
@@ -995,8 +882,6 @@ fn unknown_cue_invalid_gain_pitch_and_caps_reject() {
     }
     assert!(FinitePositive::try_new(1.0).is_ok());
 
-    // Every emitted record carries the neutral checked playback values the
-    // measured pilot plays its pre-synthesized cues at.
     let mut provider = admitted_mirror(EPOCH);
     commit(&mut provider, EPOCH, combat(9), 0);
     let player = idle_player(EPOCH);
@@ -1010,8 +895,6 @@ fn unknown_cue_invalid_gain_pitch_and_caps_reject() {
         FinitePositive::try_new(1.0).expect("unit pitch")
     );
 
-    // The family-record cap plus one rejects with the typed capacity error
-    // and no partial vector; at the cap the same source projects cleanly.
     let mut provider = admitted_mirror(EPOCH);
     commit(&mut provider, EPOCH, combat(9), 0);
     commit(&mut provider, EPOCH, combat(10), 1);
@@ -1032,8 +915,6 @@ fn unknown_cue_invalid_gain_pitch_and_caps_reject() {
         2
     );
 
-    // The whole-frame byte cap rejects the same way: one configured byte
-    // cannot carry a single cue record.
     let starved = ViewFixture::with_limits(limits_with(ClientLimits::MAX_FAMILY_RECORDS, 1));
     let view = starved.view_of(&player, &provider, EPOCH);
     assert_eq!(
@@ -1043,9 +924,6 @@ fn unknown_cue_invalid_gain_pitch_and_caps_reject() {
     );
 }
 
-/// An observation from another epoch — or a player projection state from
-/// another epoch — rejects the whole projection with the typed stale-epoch
-/// error before any record exists.
 #[test]
 fn stale_epoch_rejects_whole_projection() {
     let provider = admitted_mirror(EPOCH);
@@ -1079,12 +957,6 @@ fn stale_epoch_rejects_whole_projection() {
     );
 }
 
-/// The failed-publication row: a proposed cue and dedup delta are built from
-/// the real committed state, then the publication transaction fails on the
-/// frame cap. No source observation is consumed, the committed key stays
-/// uncancelled and unextended, the proposal stays retry-owned, a valid retry
-/// emits the cue exactly once, and only the successful publication commits
-/// the key so the projection after it stays silent.
 #[test]
 fn failed_publication_retains_dedup() {
     let mut double = ContractDouble::new(DoubleMode::Contract, limits());
@@ -1097,7 +969,6 @@ fn failed_publication_retains_dedup() {
     double.admit().expect("admitted");
     let budget = ClientWorkBudget::try_new(16, 0).expect("budget");
 
-    // One already-committed predicted key the retry's rejection cancels.
     let committed_step_key = AudioDedupKey::Predicted {
         epoch: session,
         input_sequence: 5,
@@ -1109,8 +980,6 @@ fn failed_publication_retains_dedup() {
     double.step(budget).expect("the preparatory publication");
     assert_eq!(double.committed_dedup(), &[committed_step_key]);
 
-    // The source event: one confirmed chat acknowledgment staged into the
-    // publication owner beside the refused input sequence.
     double
         .stage_observation(session, packet(chat(99)))
         .expect("staged");
@@ -1151,7 +1020,6 @@ fn failed_publication_retains_dedup() {
         &[committed_step_key]
     );
 
-    // Force the publication failure on the frame byte cap.
     double.stage_dedup_proposal(
         AudioDedupDelta::try_new(
             proposal.proposed_dedup().insertions().to_vec(),
@@ -1185,8 +1053,6 @@ fn failed_publication_retains_dedup() {
         &[committed_step_key]
     );
 
-    // The valid retry emits the cue exactly once — the source observation is
-    // still retained and the key is still uncommitted.
     double.set_frame_cap_for_test(ClientLimits::MAX_FRAME_BYTES);
     let mut retry_input = InputProjectionState::try_new(1).expect("input projection state");
     retry_input.record_rejected(5, ClientError::InvalidInput);
@@ -1231,7 +1097,6 @@ fn failed_publication_retains_dedup() {
         "the event is consumed once"
     );
 
-    // After the successful publication the committed key silences the cue.
     let audio = AudioProjectionState::try_new()
         .expect("audio state")
         .with_committed(double.committed_dedup().to_vec());

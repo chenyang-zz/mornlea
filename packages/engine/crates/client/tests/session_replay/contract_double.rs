@@ -1,14 +1,3 @@
-//! The registered contract double cases.
-//!
-//! The named cases pin the checked constructors, the real frame validator,
-//! the real whole-batch input admission, the local view-validity overlay and
-//! the private source-order envelopes through the deterministic consumer
-//! double. `MODE` is the double behavior under test: the behavioral reds are
-//! captured by running this module with the deliberately wrong double
-//! (`DoubleMode::Broken`), which publishes mixed-revision frames without
-//! validation and advances the sequence on rejected batches; the real
-//! validator and the contract double reject that behavior.
-
 use std::sync::Arc;
 
 use crate::support::{DoubleMode, ReplayHarness};
@@ -38,8 +27,6 @@ use protocol::{
     LoginStart, ServerPacket,
 };
 
-/// The double behavior under test. Contract mode is the accepted behavior;
-/// the behavioral reds were captured with `DoubleMode::Broken`.
 const MODE: DoubleMode = DoubleMode::Contract;
 
 fn identity(name: &str, byte: u8) -> ClientIdentity {
@@ -110,10 +97,6 @@ fn step_once(harness: &mut ReplayHarness, epoch: SessionEpoch) {
         .expect("step publishes");
 }
 
-/// `contract_double::pending_and_first_observation`: the pending epoch is
-/// nonzero, the revision is zero before any server observation, the first
-/// complete observation moves the revision to exactly one, and no world state
-/// is invented along the way.
 #[test]
 fn pending_and_first_observation() {
     let mut harness = ReplayHarness::new(MODE).expect("harness");
@@ -122,7 +105,6 @@ fn pending_and_first_observation() {
         .expect("pending epoch");
     assert_eq!(epoch.get(), 1, "the pending epoch is nonzero");
 
-    // The pending frame: revision zero, only session and lifecycle records.
     let pending = harness.snapshot(epoch).expect("pending frame");
     assert_eq!(pending.confirmed_revision().get(), 0);
     assert_eq!(pending.session_epoch(), epoch);
@@ -137,7 +119,6 @@ fn pending_and_first_observation() {
         );
     }
 
-    // One complete observation: revision one, and no invented world state.
     harness
         .double
         .stage_observation(
@@ -169,14 +150,10 @@ fn pending_and_first_observation() {
     );
 }
 
-/// `contract_double::whole_input_failure_atomic`: an invalid middle action,
-/// the 129th action, a stale token and a full prediction journal each leave
-/// the sequence, queue, journal and mirror unchanged.
 #[test]
 fn whole_input_failure_atomic() {
     let (mut harness, epoch) = connected();
 
-    // A healthy baseline batch commits one sequence.
     harness
         .submit_input(
             epoch,
@@ -196,7 +173,6 @@ fn whole_input_failure_atomic() {
         .journal_entries();
     let mirror_revision = harness.double.mirror().expect("mirror").revision();
 
-    // Invalid middle action: the whole batch rejects.
     let missing_token = InputAction {
         intent: ClientIntent::CloseContainer,
         container: None,
@@ -247,7 +223,6 @@ fn whole_input_failure_atomic() {
         "mirror unchanged"
     );
 
-    // The 129th action rejects before any scan.
     let oversized_batch = InputBatch::try_new(
         epoch,
         vec![action(ClientIntent::PlayerInput(control())); 129],
@@ -255,7 +230,6 @@ fn whole_input_failure_atomic() {
     assert_eq!(oversized_batch, Err(ClientError::Capacity));
     assert_eq!(harness.double.sequence_witness(), sequence);
 
-    // A stale token rejects without mutating anything.
     let reference =
         ContainerRef::try_new(ChunkPos::new(0, 0), ContainerKind::Chest, 0, 1).expect("reference");
     let stale =
@@ -301,7 +275,6 @@ fn whole_input_failure_atomic() {
         records
     );
 
-    // A full prediction journal rejects before outbound admission.
     let tight = ClientLimits::try_new_with(
         128,
         8192,
@@ -359,9 +332,6 @@ fn whole_input_failure_atomic() {
     );
 }
 
-/// `contract_double::mixed_input_chat`: an empty semantic batch is a noop,
-/// chat-only carries no first sequence, and input/chat/input commits exactly
-/// two contiguous sequences and one chat.
 #[test]
 fn mixed_input_chat() {
     let (mut harness, epoch) = connected();
@@ -427,9 +397,6 @@ fn mixed_input_chat() {
     );
 }
 
-/// `contract_double::frame_failure_atomic`: a mixed epoch or revision and a
-/// byte cap plus one each preserve the old visible Arc and frame index, and
-/// a tickless `ForgetChunks` carries no source tick and orders a remove.
 #[test]
 fn frame_failure_atomic() {
     let (mut harness, epoch) = connected();
@@ -437,8 +404,6 @@ fn frame_failure_atomic() {
     let old = harness.snapshot(epoch).expect("visible frame");
     let old_index = harness.double.frame_index();
 
-    // Cap plus one: the configured frame cap is one byte under the next
-    // candidate, so the publication fails and nothing changes.
     harness
         .double
         .stage_observation(
@@ -462,9 +427,6 @@ fn frame_failure_atomic() {
         "frame index preserved"
     );
 
-    // Mixed revision: a family header that disagrees with the frame parent
-    // rejects. The broken double publishes exactly such a frame unchecked;
-    // the real validator rejects it.
     let mixed = broken_mixed_frame(epoch);
     assert_eq!(
         mixed.validate(harness.double.limits()),
@@ -472,7 +434,6 @@ fn frame_failure_atomic() {
         "the real validator rejects the mixed frame"
     );
 
-    // Mixed epoch: a header naming a foreign epoch rejects.
     let foreign = SessionEpoch::try_new(epoch.get() + 1).expect("foreign epoch");
     let header = RecordHeader::try_new(
         foreign,
@@ -501,7 +462,6 @@ fn frame_failure_atomic() {
         Err(ClientError::InvalidInput)
     );
 
-    // Tickless ForgetChunks: no source tick, ordered remove.
     let normal = ClientLimits::try_new().expect("frozen limits");
     let mut fresh = ReplayHarness::with_limits(MODE, normal).expect("harness");
     let fresh_epoch = fresh
@@ -570,17 +530,11 @@ fn broken_mixed_frame(epoch: SessionEpoch) -> PresentationFrame {
     .expect("candidate")
 }
 
-/// `contract_double::ordered_projection_and_commit`: interleaved equal and
-/// tickless observations retain their private source order across topic
-/// vectors, and a failed publication consumes no event, removal or dedup
-/// proposal.
 #[test]
 fn ordered_projection_and_commit() {
     let (mut harness, epoch) = connected();
     let revision = ConfirmedRevision::new(1);
 
-    // Three observations with equal source ticks and one tickless: the
-    // private order keys carry the actual ordinals.
     let mut orders = Vec::new();
     for (ordinal, tick) in [(0u32, Some(7u64)), (1, Some(7)), (2, None)] {
         let key =
@@ -588,9 +542,6 @@ fn ordered_projection_and_commit() {
         orders.push((key, tick));
     }
 
-    // Two topic vectors interleaved by source order: remote player from
-    // observation 0, hostile from observation 1, remote player from the
-    // tickless observation 2.
     let stable_a = StableRecordKey::Actor {
         kind: ActorKind::RemotePlayer,
         dimension: ActorDimension::Known(domain::Dimension::OVERWORLD),
@@ -652,8 +603,6 @@ fn ordered_projection_and_commit() {
         "private source order across topics"
     );
 
-    // A failed publication consumes nothing: the pending observation, the
-    // pending removal and the proposed dedup keys all stay retry-owned.
     harness
         .double
         .stage_observation(
@@ -680,9 +629,6 @@ fn ordered_projection_and_commit() {
         1
     );
 
-    // Drive a real failed publication through the double: the configured
-    // frame cap is one byte under the next candidate, so `step` returns
-    // `Err(Capacity)` and every owner stays unchanged.
     let hint = harness.double.candidate_size_hint();
     harness.double.set_frame_cap_for_test(hint - 1);
     let error = harness
@@ -710,7 +656,6 @@ fn ordered_projection_and_commit() {
         "the dedup proposal stays retry-owned"
     );
 
-    // A retry publishes once and then commits the dedup proposal exactly once.
     harness
         .double
         .set_frame_cap_for_test(ClientLimits::MAX_FRAME_BYTES);
@@ -740,15 +685,10 @@ fn ordered_projection_and_commit() {
     );
 }
 
-/// `contract_double::local_close_overlay`: a close followed by a later
-/// external move rejects the whole batch; a committed close blocks a later
-/// batch until the confirmed close/reopen; and the mirror contents remain
-/// authoritative and unchanged.
 #[test]
 fn local_close_overlay() {
     let (mut harness, epoch) = connected();
 
-    // A confirmed chest view exists at revision one.
     let wire_reference = WireContainerRef {
         dimension: 0,
         chunk_x: 2,
@@ -777,8 +717,6 @@ fn local_close_overlay() {
     assert_eq!(revision.get(), 1);
     let token = ContainerToken::try_new(epoch, reference, revision).expect("token");
 
-    // Close + later external move in one batch: the whole batch rejects and
-    // the overlay is not mutated.
     let move_action = || InputAction {
         intent: ClientIntent::MenuClick(
             MenuClick::try_new(
@@ -817,8 +755,6 @@ fn local_close_overlay() {
         "no sequence was consumed"
     );
 
-    // The close alone commits and tombstones the view locally; the mirror
-    // contents stay authoritative and unchanged.
     harness
         .submit_input(
             epoch,
@@ -851,7 +787,6 @@ fn local_close_overlay() {
         "the mirror still owns the confirmed view"
     );
 
-    // A later batch addressing the locally closed view is blocked.
     let error = harness
         .submit_input(epoch, batch(epoch, vec![move_action()]))
         .expect_err("locally closed view blocks the move");
@@ -866,8 +801,6 @@ fn local_close_overlay() {
         "the rejected batch did not touch the mirror"
     );
 
-    // The confirmed close removes the view; a fresh reopened view supplies
-    // fresh attribution.
     let wire_closed = protocol::ContainerClosed::new(wire_reference).expect("closed");
     harness
         .double
@@ -916,14 +849,10 @@ fn local_close_overlay() {
         .expect("the fresh view permits its fresh token");
 }
 
-/// `contract_double::exact_source_mapping`: every action and region, the
-/// hostile yaw-only rule, absent associations, the real task states, the raw
-/// drop dimension, and the queued receipt that is not a confirmation.
 #[test]
 fn exact_source_mapping() {
     let (mut harness, epoch) = connected();
 
-    // Every action maps to exactly one F1 client packet and round-trips.
     let reference =
         ContainerRef::try_new(ChunkPos::new(0, 0), ContainerKind::Chest, 0, 1).expect("reference");
     let expected_packets: [(ClientIntentKind, u32); 14] = [
@@ -1052,15 +981,12 @@ fn exact_source_mapping() {
         ClientError::InvalidInput
     );
 
-    // The classification is not a second wire command.
     assert!(matches!(
         ContainerOperation::classify(&ClientIntent::CloseContainer),
         Some(ContainerOperation::Close)
     ));
     assert!(ContainerOperation::classify(&ClientIntent::OpenContainer(look(0.0, 0.0))).is_none());
 
-    // Hostile yaw-only: the spawn carries yaw and no pitch, so the projected
-    // actor record keeps yaw and leaves pitch absent, with no velocity.
     let hostile_id = domain::HostileId::try_new(77).expect("id");
     let record = ActorRecord::try_new(
         RecordHeader::try_new(
@@ -1091,8 +1017,6 @@ fn exact_source_mapping() {
         "a hostile spawn invents no velocity"
     );
 
-    // Absent associations: a CombatHit observation projects no actor record
-    // and the hostile detail carries no attacker association by construction.
     let hit = domain::CombatHit::try_new(9, 5, domain::CombatTarget::Hostile).expect("hit");
     assert_eq!(hit.target(), domain::CombatTarget::Hostile);
     assert!(
@@ -1100,8 +1024,6 @@ fn exact_source_mapping() {
         "no lure or drop marker is invented for a hostile"
     );
 
-    // Real task states: Started through Failed map exactly, with no invented
-    // id, generation or percentage.
     let companion = CompanionSpeaker::new(
         CompanionId::try_from_bytes([0, 0, 0, 0, 0, 0, 0x40, 0, 0x80, 0, 0, 0, 0, 0, 0, 20])
             .expect("uuid"),
@@ -1125,7 +1047,6 @@ fn exact_source_mapping() {
         assert_eq!(*view.state(), state, "the real task state is preserved");
     }
 
-    // Raw drop dimension: the open raw dimension is preserved, never coerced.
     let drop = domain::DropId::try_new(190, ChunkPos::new(-3, 4), 5, 2).expect("drop id");
     let drop_record = ActorRecord::try_new(
         RecordHeader::try_new(
@@ -1154,8 +1075,6 @@ fn exact_source_mapping() {
         "the raw drop dimension is preserved"
     );
 
-    // A queued receipt is not a confirmation: the double's input record keeps
-    // the queued state and chat is never labeled confirmed.
     harness
         .submit_input(epoch, batch(epoch, vec![chat_action("receipt check")]))
         .expect("chat queued");
@@ -1171,7 +1090,6 @@ fn exact_source_mapping() {
     let queued = client::presentation::InputReceiptState::Queued;
     assert!(queued != client::presentation::InputReceiptState::Confirmed { server_tick: None });
 
-    // Rejections stay sequence-bound observations of their own.
     let rejection = UiOutcome::Rejected {
         sequence: 1,
         reason: domain::RejectReason::Occupied,
@@ -1216,12 +1134,8 @@ fn all_intents() -> Vec<ClientIntent> {
     ]
 }
 
-/// Constructor and validator bounds: measured limits, every numeric and text
-/// bound plus one, family-key major/minor compatibility and the
-/// 4,325,408-byte world aggregate under the accepted frame cap.
 #[test]
 fn limits_bounds_and_layout_compat() {
-    // The measured frozen limits equal the inventory values.
     let limits = ClientLimits::try_new().expect("frozen limits");
     assert_eq!(limits.queued_input_events(), 128);
     assert_eq!(
@@ -1244,7 +1158,6 @@ fn limits_bounds_and_layout_compat() {
         "4 MiB is invalid for the aggregate"
     );
 
-    // Injected over-limit values and zeros reject before any state change.
     assert_eq!(
         ClientLimits::try_new_with(
             129,
@@ -1433,7 +1346,6 @@ fn limits_bounds_and_layout_compat() {
         Err(ClientError::InvalidInput)
     );
 
-    // The work budget allows zero and caps each field at 4096.
     assert!(ClientWorkBudget::try_new(0, 0).is_ok());
     assert_eq!(
         ClientWorkBudget::try_new(4097, 0),
@@ -1444,7 +1356,6 @@ fn limits_bounds_and_layout_compat() {
         Err(ClientError::Capacity)
     );
 
-    // Text bounds plus one, and the control-set rules.
     let name_33 = BoundedText::try_new("a".repeat(33), TextKind::Name);
     assert_eq!(name_33, Err(ClientError::InvalidInput));
     let name_bytes = BoundedText::try_new("é".repeat(65), TextKind::Name);
@@ -1479,7 +1390,6 @@ fn limits_bounds_and_layout_compat() {
         Err(ClientError::InvalidInput)
     );
 
-    // Numeric supporting-value bounds plus one.
     assert!(
         CueId::try_new(6).is_ok(),
         "the registered pilot cue ids are 0..=6"
@@ -1507,7 +1417,6 @@ fn limits_bounds_and_layout_compat() {
         Err(ClientError::InvalidInput)
     );
 
-    // Family-key major/minor compatibility: 1.0 only, known names only.
     assert!(FamilyKey::try_new(FAMILY_SESSION).is_ok());
     assert_eq!(FamilyKey::try_new(FAMILY_SESSION).expect("key").major, 1);
     assert_eq!(FamilyKey::try_new(FAMILY_SESSION).expect("key").minor, 0);
@@ -1516,8 +1425,6 @@ fn limits_bounds_and_layout_compat() {
         Err(ClientError::InvalidInput)
     );
 
-    // The 4,325,408-byte pilot world aggregate is a valid frame below the
-    // accepted 8 MiB cap; one byte over the accepted cap rejects.
     let epoch = SessionEpoch::try_new(1).expect("epoch");
     let aggregate = task_frame(epoch, 4096, Some(4_325_408)).expect("aggregate frame");
     assert_eq!(
@@ -1552,7 +1459,6 @@ fn limits_bounds_and_layout_compat() {
         "cap plus one rejects"
     );
 
-    // A family count plus one rejects before publication.
     let epoch = SessionEpoch::try_new(2).expect("epoch");
     let over_count = task_frame(epoch, 4097, None).expect("over-count frame");
     assert_eq!(
@@ -1562,8 +1468,6 @@ fn limits_bounds_and_layout_compat() {
     );
 }
 
-/// Builds a world-UI task frame with `count` records whose exact owned size
-/// is `target` bytes, using only valid records.
 fn task_frame(
     epoch: SessionEpoch,
     count: usize,
@@ -1577,8 +1481,6 @@ fn task_frame(
     );
     let observation = client::contracts::ObservationKey::try_new(epoch, revision, 0).expect("key");
 
-    // Start from a uniform text length and distribute the deficit over the
-    // records, so the total is exact without hand-computed constants.
     let mut lengths = vec![512usize; count];
     let frame_of = |lengths: &[usize]| -> Result<PresentationFrame, ClientError> {
         let header = RecordHeader::try_new(
@@ -1619,7 +1521,6 @@ fn task_frame(
         return Err(ClientError::InvalidInput);
     }
     let mut deficit = target - size;
-    // Each record can absorb up to 1024 - 512 = 512 more bytes.
     for length in lengths.iter_mut() {
         let take = deficit.min(1024 - *length);
         *length += take;
@@ -1637,15 +1538,10 @@ fn task_frame(
     Ok(frame)
 }
 
-/// The behavioral red artifact: the deliberately wrong double's mixed frame
-/// is rejected by the real validator, and its non-atomic admission is visible
-/// in the sequence witness.
 #[test]
 fn wrong_double_rejected() {
     let (mut harness, epoch) = connected();
 
-    // Non-atomic admission: the broken double advances the sequence witness
-    // on a rejected batch, the contract double never does.
     let mut broken = ReplayHarness::new(DoubleMode::Broken).expect("harness");
     let broken_epoch = broken
         .connect(identity("broken", 7))
@@ -1665,7 +1561,6 @@ fn wrong_double_rejected() {
         "the broken double consumed a sequence anyway"
     );
 
-    // The contract double's rejected batch leaves the witness unchanged.
     let missing_token = InputAction {
         intent: ClientIntent::CloseContainer,
         container: None,
@@ -1681,8 +1576,6 @@ fn wrong_double_rejected() {
         "the contract double consumed nothing"
     );
 
-    // The broken double's mixed frame is rejected by the real validator even
-    // though the broken double publishes it unchecked.
     let mixed = broken_mixed_frame(epoch);
     assert!(matches!(
         mixed.validate(&ClientLimits::try_new().expect("limits")),

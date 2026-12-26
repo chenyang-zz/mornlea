@@ -1,19 +1,11 @@
 use super::*;
 
-/// The C1 validator and committer. All methods are associated functions over
-/// checked inputs; neither path invents a sequence, revives a closed view or
-/// publishes a partial admission.
 pub struct InputTranslator;
 
 impl InputTranslator {
     /// Read-only whole-batch validation over the confirmed mirror.
     ///
-    /// Checks session phase and epoch, the action-count bound, every finite
-    /// and ranged control value (the payload constructors already checked
-    /// them), every current container/crafting token and revision, and every
-    /// token relevance rule. It precomputes the encoded byte demand, the
-    /// sequenced/chat counts and the journal demand without mutating any
-    /// owner. A zero-action batch is valid and commits as `Noop`.
+    /// A zero-action batch is valid and commits as `Noop`.
     pub fn validate_batch(
         batch: &InputBatch,
         mirror: &ConfirmedMirror,
@@ -46,8 +38,6 @@ impl InputTranslator {
                     sequenced_count = sequenced_count
                         .checked_add(1)
                         .ok_or(ClientError::Capacity)?;
-                    // The exact sequence value is assigned at commit; encoding
-                    // here only measures the byte demand with a placeholder.
                     let bytes = action.intent.encode_frame(1, &mut scratch)?;
                     required_encoded_bytes = required_encoded_bytes
                         .checked_add(bytes)
@@ -67,20 +57,6 @@ impl InputTranslator {
         })
     }
 
-    /// The single-owner atomic commit, in the frozen two-argument form.
-    ///
-    /// The validated batch carries the mirror snapshot it was validated
-    /// against and the admission owner carries its frozen limits, so no other
-    /// argument exists on this surface. Commit re-checks the snapshot's epoch
-    /// and phase, then re-checks the owner's own current epoch against the
-    /// batch's, rechecks every capacity (outbound records and bytes, journal,
-    /// pending local cue sources, checked contiguous sequence range),
-    /// simulates the local view-validity overlay over a temporary copy,
-    /// encodes all actions into owned reserved temporary buffers, and only
-    /// then appends records, journal entries and local cue metadata, advances
-    /// the sequence and swaps the overlay in one critical section, feeding
-    /// the projection input's pending local cue events in the same section.
-    /// Any earlier failure leaves every owner unchanged.
     pub fn commit(
         batch: ValidatedInputBatch,
         admission: &mut InputAdmissionState,
@@ -88,25 +64,18 @@ impl InputTranslator {
         Self::commit_with_reserved(batch, admission, 0, 0)
     }
 
-    /// Session control frames share capacity with admitted input without moving either owner.
     pub(crate) fn commit_with_reserved(
         batch: ValidatedInputBatch,
         admission: &mut InputAdmissionState,
         reserved_records: usize,
         reserved_bytes: usize,
     ) -> Result<InputReceipt, ClientError> {
-        // The admission owner re-checks epoch and phase against the
-        // validate-time snapshot before any owner changes.
         if batch.mirror().phase() != &crate::contracts::SessionPhase::Admitted {
             return Err(ClientError::InvalidState);
         }
         if batch.mirror().epoch() != batch.epoch() {
             return Err(ClientError::StaleEpoch);
         }
-        // The owner's CURRENT epoch governs, not the validate-time
-        // snapshot's: a batch validated in a previous epoch must never enter
-        // an owner a reset moved to a new epoch, or its journal entries would
-        // ride the new epoch's restarted sequence space.
         if admission.overlay.epoch != batch.epoch() {
             return Err(ClientError::StaleEpoch);
         }
@@ -131,11 +100,6 @@ impl InputTranslator {
         if admission.journal.len() + batch.required_journal() > limits.prediction_journal() {
             return Err(ClientError::Capacity);
         }
-        // The pending local cue-source queue is an input-side pending-event
-        // owner, bounded by the measured per-batch input-event ceiling: the
-        // bound admits that many unconsumed cue events and rejects the next
-        // whole batch with `Capacity` before any sequence advance. A
-        // successful publication consumes the queue.
         let new_cues = batch
             .actions()
             .iter()
@@ -144,9 +108,6 @@ impl InputTranslator {
         if admission.pending_local_cues().len() + new_cues > limits.queued_input_events() {
             return Err(ClientError::Capacity);
         }
-        // The sequence span is checked as one contiguous range whose end must
-        // not wrap: an exhausted sequence space rejects the whole batch with
-        // `Capacity` instead of issuing a zero or reused sequence.
         let sequenced = u64::from(batch.sequenced_count());
         let sequence_end = admission
             .next_sequence
@@ -154,21 +115,12 @@ impl InputTranslator {
             .ok_or(ClientError::Capacity)?;
         let first_sequence = (sequenced > 0).then_some(admission.next_sequence);
 
-        // The temporary overlay simulation: a locally closed external view
-        // rejects any later external-view action in this batch, and an
-        // already-committed close rejects every subsequent batch until the
-        // confirmed close/reopen retires it. The validated mirror snapshot is
-        // read-only here and is never mutated.
         let mut simulated = admission.overlay.clone();
         simulated.retire_confirmed(batch.mirror());
         for action in batch.actions() {
             simulate_local_close(action, &mut simulated)?;
         }
 
-        // Tentative encode into reserved temporary buffers; an encoding
-        // failure here publishes nothing and reserves nothing. The real
-        // encoded sizes are recomputed because the assigned sequence values
-        // (not the validator's placeholder) are part of the frame.
         let mut records = Vec::with_capacity(new_records);
         let mut entries = Vec::with_capacity(batch.required_journal());
         let mut cues = Vec::with_capacity(new_cues);
@@ -230,9 +182,6 @@ impl InputTranslator {
         if final_bytes > limits.outbound_bytes().saturating_sub(reserved_bytes) {
             return Err(ClientError::Capacity);
         }
-        // The critical section: all owners change together or not at all.
-        // Admission and publication share one metadata and local cue owner;
-        // the serial publication transaction alone consumes those facts.
         admission.outbound.extend(records);
         admission.outbound_bytes = final_bytes;
         for entry in &entries {

@@ -24,11 +24,8 @@ use domain::{
 };
 use protocol::{KeepAlive, ServerPacket};
 
-/// The epoch every fixture mirror and observation key carries.
 const EPOCH: u64 = 7;
 
-/// A checked nonzero passive identity; distinct seeds are strictly ordered
-/// the way a batch's ascending identity order requires.
 fn passive_id(seed: u64) -> PassiveId {
     PassiveId::try_new(seed).expect("checked passive identity")
 }
@@ -37,8 +34,6 @@ fn finite_pos(components: [f32; 3]) -> FiniteVec3 {
     FiniteVec3::try_new(components).expect("finite position")
 }
 
-/// One passive spawn record; the domain admits the overworld alone, so every
-/// fixture body lives there.
 fn spawn_record(id: PassiveId, position: [f32; 3], yaw: f32, health: u8) -> PassiveSpawnRecord {
     PassiveSpawnRecord::try_new(PassiveSpawnRecordParts {
         id,
@@ -97,8 +92,6 @@ fn despawn_event(tick: u64, records: Vec<PassiveDespawnRecord>) -> Event {
     )
 }
 
-/// One hostile spawn/state pair: the foreign velocity-carrying kind whose
-/// records must never become passive ones.
 fn hostile_velocity_events(tick: u64, id: HostileId) -> Vec<Event> {
     let spawn = Event::HostileSpawn(
         HostileSpawn::try_new(HostileSpawnParts {
@@ -139,8 +132,6 @@ fn hostile_velocity_events(tick: u64, id: HostileId) -> Vec<Event> {
     vec![spawn, state]
 }
 
-/// One item-drop upsert observation: the foreign block-index/stack-carrying
-/// kind, whose shape must not leak into any passive record.
 fn drop_upsert_event(tick: u64) -> Event {
     Event::ItemDropUpserts(
         ItemDropUpserts::try_new(ItemDropUpsertsParts {
@@ -163,7 +154,6 @@ fn packet(event: Event) -> ServerPacket {
     ServerPacket::try_from(event).expect("publication converts to its packet")
 }
 
-/// An admitted real mirror provider with no observations yet.
 fn admitted_mirror() -> MirrorProvider {
     let epoch = SessionEpoch::try_new(EPOCH).expect("epoch");
     let mut provider =
@@ -172,8 +162,6 @@ fn admitted_mirror() -> MirrorProvider {
     provider
 }
 
-/// Commits one publication through the real mirror provider, so the retained
-/// observation queue carries the actual source keys and identity resolution.
 fn commit(provider: &mut MirrorProvider, event: Event) -> ConfirmedRevision {
     let next = provider.mirror().revision().get() + 1;
     let key = ObservationKey::try_new(
@@ -187,8 +175,6 @@ fn commit(provider: &mut MirrorProvider, event: Event) -> ConfirmedRevision {
     provider.commit(&staged).expect("committed observation")
 }
 
-/// The projection-view state owners a fixture keeps alive beside the
-/// borrowed mirror and observation queue.
 struct ViewFixture {
     input: InputProjectionState,
     player: PlayerProjectionState,
@@ -225,8 +211,6 @@ impl ViewFixture {
         }
     }
 
-    /// Builds one immutable projection view over the supplied mirror and
-    /// observation queue.
     fn view<'a>(
         &'a self,
         mirror: &'a ConfirmedMirror,
@@ -250,8 +234,6 @@ impl ViewFixture {
         .expect("projection view")
     }
 
-    /// The candidate view of one provider's committed state: the next
-    /// revision the coherent frame would carry.
     fn view_of<'a>(&'a self, provider: &'a MirrorProvider) -> ProjectionView<'a> {
         let epoch = SessionEpoch::try_new(EPOCH).expect("epoch");
         let revision = ConfirmedRevision::new(provider.mirror().revision().get() + 1);
@@ -259,8 +241,6 @@ impl ViewFixture {
     }
 }
 
-/// The shared fixture owners; the per-view epoch and revision are supplied
-/// when the view itself is built.
 fn view_fixture() -> ViewFixture {
     ViewFixture::new(
         SessionEpoch::try_new(EPOCH).expect("epoch"),
@@ -268,8 +248,6 @@ fn view_fixture() -> ViewFixture {
     )
 }
 
-/// Asserts one entry is server-sourced with the exact observation identity
-/// and packet record ordinal, never a reconstructed or local order.
 fn assert_confirmed_order(entry: &OrderedRecord<ActorRecord>, revision: u64, ordinal: u32) {
     match entry.order() {
         ProjectionOrder::Confirmed {
@@ -297,8 +275,6 @@ fn passive_detail(
     }
 }
 
-/// The shared stable-key assertion: kind, actual dimension and the typed
-/// nonzero identity.
 fn assert_stable_key(entry: &OrderedRecord<ActorRecord>, id: PassiveId) {
     assert_eq!(
         *entry.stable_key(),
@@ -559,7 +535,6 @@ fn spawn_state_remove_reuse_lifecycle() {
         assert_confirmed_order(entry, *revision, *ordinal);
     }
 
-    // The remove record is a removal alone beside its reason.
     let remove = &records[2];
     assert_eq!(remove.record().position(), None);
     assert_eq!(remove.record().yaw(), None);
@@ -574,10 +549,6 @@ fn spawn_state_remove_reuse_lifecycle() {
     );
 }
 
-/// No lure or drop inference: hostile observations carrying velocity- and
-/// health-shaped data and item-drop observations carrying block-index and
-/// stack-shaped data produce no passive records, and no passive record ever
-/// carries a foreign detail payload.
 #[test]
 fn foreign_drop_and_lure_shaped_kinds_are_ignored() {
     let mut provider = admitted_mirror();
@@ -611,12 +582,6 @@ fn foreign_drop_and_lure_shaped_kinds_are_ignored() {
     }
 }
 
-/// Malformed prevalidation doubles reject the whole projection with no
-/// partial output: a state record whose prevalidated resolution is missing,
-/// a despawn without its resolved identity, a despawn whose resolution names
-/// another identity, a despawn resolved live in two dimensions at once, a
-/// packet that is not a checked publication, and an old-epoch observation
-/// key.
 #[test]
 fn invalid_observations_reject_without_partial_output() {
     let epoch = SessionEpoch::try_new(EPOCH).expect("epoch");
@@ -772,8 +737,6 @@ fn invalid_observations_reject_without_partial_output() {
         "an observation from another epoch rejects without output"
     );
 
-    // The untouched baseline still projects exactly its committed records:
-    // the rejected doubles changed no owner state.
     assert!(
         project_passive(&fixture.view_of(&provider))
             .expect("empty queue projects")
@@ -782,10 +745,6 @@ fn invalid_observations_reject_without_partial_output() {
     );
 }
 
-/// A late graze is published in observation order, never re-sorted by its
-/// older server tick: the record keeps its actual tick and its position
-/// after the newer batch, so equal or backwards ticks never reconstruct
-/// source order.
 #[test]
 fn late_graze_keeps_observation_order_not_tick_order() {
     let mut provider = admitted_mirror();
@@ -801,7 +760,6 @@ fn late_graze_keeps_observation_order_not_tick_order() {
             vec![state_record(id, [1.5, 70.0, 1.5], [0.5, 0.0, 0.0], 0.5, 20)],
         ),
     );
-    // Pure reader evidence: real ingress suppresses this stale passive row.
     let mut observations = provider.observations().to_vec();
     observations.push(
         AcceptedObservation::try_new(
@@ -859,10 +817,6 @@ fn late_graze_keeps_observation_order_not_tick_order() {
     );
 }
 
-/// Late and duplicate inputs are refused by the accepted mirror schema
-/// before this projection ever sees them: the committed revision, the
-/// observation queue and the projected output all stay unchanged, while a
-/// later reuse of the removed identity still commits.
 #[test]
 fn late_or_duplicate_inputs_leave_committed_state_unchanged() {
     let mut provider = admitted_mirror();
@@ -950,8 +904,6 @@ fn late_or_duplicate_inputs_leave_committed_state_unchanged() {
         "the refused inputs leave the projection unchanged"
     );
 
-    // Removal precedes reuse: the same identity spawns again after its
-    // despawn and the projection gains exactly the new upsert.
     commit(
         &mut provider,
         spawn_event(14, vec![spawn_record(id, [8.0, 64.0, 8.0], 0.5, 20)]),
@@ -969,9 +921,6 @@ fn late_or_duplicate_inputs_leave_committed_state_unchanged() {
     );
 }
 
-/// A duplicate spawn of a live identity is refused by the mirror before this
-/// projection ever sees it: the committed state and the projection stay
-/// unchanged, and no second upsert appears.
 #[test]
 fn duplicate_spawn_leaves_committed_state_unchanged() {
     let mut provider = admitted_mirror();
@@ -1014,9 +963,6 @@ fn duplicate_spawn_leaves_committed_state_unchanged() {
     );
 }
 
-/// An invalid pose is refused at the checked domain boundary before any
-/// observation exists: a non-finite position or yaw never becomes a passive
-/// observation, so the projection never sees one.
 #[test]
 fn invalid_pose_is_refused_at_the_checked_domain_boundary() {
     assert!(

@@ -1,51 +1,3 @@
-//! `protocol.server.ChunkSnapshot`: the Play packet-ID 0 chunk payload.
-//!
-//! Ported from the Go `chunk_codec.go` snapshot path together with the
-//! `protocol.SectionData`/`protocol.ChunkSnapshot` shapes and their `Validate`
-//! rules. One payload is an eight-byte envelope — the declared decoded length,
-//! then the declared compressed length — followed by a zstd frame carrying the
-//! logical snapshot: the chunk identity and revision, a section count, and one
-//! paletted container per section. This is the only packet family whose wire
-//! payload is compressed, so it is also the only one that needs a real
-//! encoder rather than a decoder-only helper.
-//!
-//! # Encoder output is intentionally not byte-identical to the Go encoder
-//!
-//! This was verified and ruled on; it is not an unresolved defect and must not
-//! be "fixed". The Go payload is built by `github.com/klauspost/compress/zstd`,
-//! a pure-Go zstd implementation whose compressed block payload differs from
-//! the reference libzstd bound here at every compression level, even though the
-//! frame header and the trailing xxhash-64 content checksum are byte-identical
-//! and the total frame length can match. A standalone Go program re-encodes the
-//! committed fixture exactly, so the divergence is exclusively a
-//! Rust-versus-Go encoder difference, and no crate available here binds
-//! klauspost.
-//!
-//! Cross-implementation compatibility is therefore defined at the logical/decode
-//! level: zstd frames are self-describing, so the Go decoder reads what this
-//! encoder writes and this decoder reads what the Go encoder wrote. Acceptance
-//! for this family is semantic round-trip — exact decode of the committed
-//! fixture, lossless encode/decode, round-trip through the fixture, and
-//! rejection without implicit repair — never byte-identical re-encode. Do not
-//! add an assertion that a frame produced here equals the committed fixture's
-//! compressed bytes. The frame header and the trailing content checksum are
-//! pinned separately because those two parts are identical across the two
-//! implementations.
-//!
-//! # Layers
-//!
-//! The module keeps the Go decomposition: [`crate::codec::ProtocolCodec`]
-//! encodes the whole Play payload through one owned zstd context and
-//! [`ChunkSnapshot::decode`] decodes it,
-//! [`ChunkSnapshot::decode_envelope`] plus [`SnapshotEnvelope::decompress`] are
-//! the envelope and its zstd frame, and [`ChunkSnapshot::encode_logical_checked`] plus
-//! [`ChunkSnapshot::decode_logical`] are the uncompressed payload. The
-//! intermediate layers are public so contract tests can prove decode exactness
-//! byte for byte and rejection before allocation without reaching into private
-//! state. [`compress_logical`] remains the one-shot frame builder the contract
-//! tests use to construct malformed payloads; production compression runs
-//! through the owned context instead, never through a per-call context.
-
 use crate::block::{BLOCKS_PER_SECTION, SECTIONS_PER_CHUNK, registered_block};
 use crate::bytes::{ByteDecoder, ByteEncoder};
 use crate::error::ProtocolError;
@@ -61,45 +13,22 @@ pub use compression::compress_logical;
 use compression::preflight_zstd_windows;
 pub(crate) use compression::{compress_frame, new_compressor, new_decompressor};
 
-/// Compressed ceiling of one snapshot envelope, copied from the Go
-/// `MaxCompressedSnapshot`. A larger declared frame is rejected before the
-/// frame is touched.
 pub const MAX_COMPRESSED_SNAPSHOT: usize = 1 << 20;
 
-/// Decoded ceiling of one logical snapshot payload, copied from the Go
-/// `MaxDecodedSnapshot`. It bounds both the declared length in the envelope
-/// and the size of an encoded logical payload.
 pub const MAX_DECODED_SNAPSHOT: usize = 2 << 20;
 
-/// Window-log ceiling on the decoder context as a secondary limit. The bulk
-/// one-shot path ignores this parameter, so `preflight_zstd_windows` enforces
-/// the Go decoder's memory limit before either decompression entry point.
 const MAX_DECODED_WINDOW_LOG: u32 = MAX_DECODED_SNAPSHOT.trailing_zeros();
 
-/// Fixed envelope header: the declared decoded length, then the declared
-/// compressed length. Both are little-endian `u32` and neither includes the
-/// header itself.
 pub const SNAPSHOT_ENVELOPE_LENGTH: usize = 8;
 
-/// zstd compression level mirroring the Go encoder's default, which is roughly
-/// reference level 3. Only the level is mirrored: the emitted bytes are not.
 const COMPRESSION_LEVEL: i32 = 3;
 
-/// One decoded snapshot envelope: the declared logical length and the zstd
-/// frame the envelope carries.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct SnapshotEnvelope {
-    /// Length the envelope declares for the decoded logical payload.
     decoded_length: usize,
-    /// The zstd frame, exactly the bytes the envelope declares.
     compressed: Vec<u8>,
 }
 
-/// Play ChunkSnapshot payload: one chunk column of the authoritative world.
-///
-/// The revision is the authority's chunk revision and must be non-zero, the
-/// sections are the full ordered column of `SECTIONS_PER_CHUNK` containers,
-/// and only the two playable dimensions are legal.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ChunkSnapshot {
     pub dimension: Dimension,
@@ -112,7 +41,6 @@ pub struct ChunkSnapshot {
 impl ChunkSnapshot {
     pub const PACKET_ID: u32 = 0;
 
-    /// Builds a validated chunk snapshot.
     pub fn new(
         dimension: Dimension,
         chunk_x: i32,
@@ -131,12 +59,6 @@ impl ChunkSnapshot {
         Ok(snapshot)
     }
 
-    /// The single validation gate shared by `new` and `decode`.
-    ///
-    /// The section list is the whole column in order: a missing or reordered
-    /// section would leave the mirror with an undefined vertical span, so the
-    /// count and the per-index Y are both checked here rather than being
-    /// repaired by the decoder.
     pub fn validate(&self) -> Result<(), ProtocolError> {
         if self.revision == 0 {
             return Err(ProtocolError::InvalidRange);
@@ -153,9 +75,6 @@ impl ChunkSnapshot {
         Ok(())
     }
 
-    /// Byte length of the logical payload this snapshot encodes to. The value
-    /// is the allocation size the encoder reserves, so it must match the wire
-    /// exactly rather than being an estimate.
     pub fn logical_size(&self) -> usize {
         let mut size = 20 + canonical_uvarint_length(self.sections.len() as u32);
         for section in &self.sections {
@@ -175,16 +94,11 @@ impl ChunkSnapshot {
         size
     }
 
-    /// Decodes the whole Play payload.
     pub fn decode(payload: &[u8]) -> Result<Self, ProtocolError> {
         let logical = Self::decode_envelope(payload)?.decompress()?;
         Self::decode_logical(&logical)
     }
 
-    /// Decodes only the envelope: the two declared lengths and the zstd frame.
-    ///
-    /// Every bound is checked before the frame is touched, so an oversized or
-    /// mismatched envelope never reaches the decompressor.
     pub fn decode_envelope(payload: &[u8]) -> Result<SnapshotEnvelope, ProtocolError> {
         if payload.len() < SNAPSHOT_ENVELOPE_LENGTH {
             return Err(ProtocolError::Truncated);
@@ -198,9 +112,6 @@ impl ChunkSnapshot {
         if compressed_length > MAX_COMPRESSED_SNAPSHOT {
             return Err(ProtocolError::FrameTooLarge);
         }
-        // The declared compressed length must describe the rest of the payload
-        // exactly: a short payload is truncated and a long one carries bytes
-        // outside the envelope.
         if decoder.remaining() != compressed_length {
             return Err(ProtocolError::Truncated);
         }
@@ -211,14 +122,6 @@ impl ChunkSnapshot {
         })
     }
 
-    /// Encodes the uncompressed logical payload, re-validating the current
-    /// value first so a record mutated after construction is refused here
-    /// instead of panicking inside the encoder.
-    ///
-    /// The checked logical size is compared with the decoded ceiling before
-    /// any byte is reserved: a validated snapshot is bounded well below that
-    /// ceiling, so the reservation cannot overflow and the only remaining
-    /// failure is the primitive encoder's own.
     pub fn encode_logical_checked(&self) -> Result<Vec<u8>, ProtocolError> {
         self.validate()?;
         let size = self.logical_size();
@@ -259,11 +162,6 @@ impl ChunkSnapshot {
         encoder.finish()
     }
 
-    /// Decodes the uncompressed logical payload.
-    ///
-    /// Every declared count is checked against the bytes that remain before
-    /// the matching buffer is allocated, so a corrupt count cannot turn into a
-    /// large allocation.
     pub fn decode_logical(data: &[u8]) -> Result<Self, ProtocolError> {
         let mut decoder = ByteDecoder::new(data);
         let dimension = Dimension::new(u8::try_from(decoder.i32()?).unwrap_or(u8::MAX))

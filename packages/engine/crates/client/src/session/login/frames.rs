@@ -1,13 +1,5 @@
 use super::*;
 
-/// Handles one complete inbound frame against the current phase.
-///
-/// A frame that cannot be parsed under the landed framer (including a
-/// declared body over the accepted frame cap) or decoded under the phase's
-/// protocol state is rejected in place: counted, dropped and leaving every
-/// owner unchanged. Only a validated packet may transition the phase, and the
-/// login success additionally requires the confirmed identity to match the
-/// request before admission.
 pub(super) fn handle_frame(
     session: &mut LiveSession,
     bytes: &[u8],
@@ -73,8 +65,6 @@ pub(super) fn handle_frame(
         }
         (SessionPhase::Admitted, packet) => match stage_observation(session, packet) {
             Ok(()) => {}
-            // A complete authoritative packet already left the transport;
-            // capacity ends this epoch explicitly rather than losing an update.
             Err(ClientError::Capacity) => *terminal = Some(CloseReason::Capacity),
             Err(ClientError::InvalidInput) => {
                 session.rejected_inbound = session.rejected_inbound.saturating_add(1)
@@ -88,12 +78,7 @@ pub(super) fn handle_frame(
     Ok(())
 }
 
-/// Stages one decoded play packet as a pending accepted observation for the
-/// mirror provider to consume. The observation key carries the next expected
-/// mirror revision and the staged ordinal; source ticks and actor identity
-/// resolution belong to that provider, so staging here is structural.
 fn stage_observation(session: &mut LiveSession, packet: ServerPacket) -> Result<(), ClientError> {
-    // Reject unissued source identities before they enter the retry-owned queue.
     match &packet {
         ServerPacket::PlayerState(state)
             if state.server_tick > session.player_source.map_or(0, |source| source.0)
@@ -136,9 +121,6 @@ fn decode_state(phase: SessionPhase) -> State {
     }
 }
 
-/// Maps one transport-reported close to the local terminal reason. The
-/// transport carries no disconnect text, so a source disconnect keeps an
-/// empty control value rather than invented prose.
 pub(super) fn transport_close_reason(error: ClientError) -> Result<CloseReason, ClientError> {
     match error {
         ClientError::Disconnected => Ok(CloseReason::RemoteDisconnect(control_text("")?)),
@@ -148,14 +130,10 @@ pub(super) fn transport_close_reason(error: ClientError) -> Result<CloseReason, 
     }
 }
 
-/// Wraps server control text byte-for-byte as bounded control text. The wire
-/// control bound of 256 bytes and 256 runes is exactly the `Control`
-/// admission, so a decoded message always fits.
 fn control_text(message: &str) -> Result<BoundedText, ClientError> {
     BoundedText::try_new(message.to_string(), TextKind::Control)
 }
 
-/// Validates owned publication before transport release or state replacement.
 pub(super) fn prepare_frame(
     session: &LiveSession,
     phase: SessionPhase,
@@ -189,7 +167,6 @@ pub(super) fn prepare_frame(
     Ok(Arc::new(frame))
 }
 
-/// Installs an already-validated publication and consumes its transitions.
 pub(super) fn install_frame(session: &mut LiveSession, frame: Arc<PresentationFrame>) {
     session.frame_index = frame.frame_index();
     session.visible = Some(frame);
@@ -197,14 +174,11 @@ pub(super) fn install_frame(session: &mut LiveSession, frame: Arc<PresentationFr
         LifecycleProjectionState::try_new(session.epoch.get()).expect("checked generation");
 }
 
-/// The client's login start frame for one checked identity.
 pub(super) fn login_frame_bytes(identity: &ClientIdentity) -> Result<Vec<u8>, ClientError> {
     let payload = identity.login().encode().map_err(encode_failed)?;
     write_frame(LoginStart::PACKET_ID, &payload).map_err(encode_failed)
 }
 
-/// An already-validated record the landed encoder refuses is an internal
-/// fault, never a wire condition to report as input.
 fn encode_failed(_: ProtocolError) -> ClientError {
     ClientError::Internal
 }

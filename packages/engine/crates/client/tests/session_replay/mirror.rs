@@ -1,15 +1,3 @@
-//! The confirmed mirror cases: the sole owner of confirmed-revision
-//! increments and actor identity resolution.
-//!
-//! The table drives the mirror under test through one shared driver surface —
-//! commit one complete checked server packet for the current epoch and read
-//! the confirmed mirror back — so the same assertions run against the real
-//! mirror provider and, in the wrong-behavior artifact at the bottom, the
-//! contract double it replaces. Every rejection row also asserts the whole
-//! prior mirror is unchanged: a duplicate, backward, malformed, old-epoch or
-//! old-generation observation never publishes a partial mirror or a partial
-//! revision.
-
 use crate::support::{DoubleMode, ReplayHarness};
 use client::ClientIdentity;
 use client::contracts::{
@@ -39,34 +27,21 @@ use protocol::{
     RemotePlayerStates, SectionData, ServerPacket,
 };
 
-/// Air, the empty single-storage section block; the registered numbering
-/// lives in `protocol::block` beside the world geometry.
 const BLOCK_AIR: u16 = 0;
-/// Stone, the fixture block of the frozen golden payloads.
 const BLOCK_STONE: u16 = 2;
 
-/// Which mirror implementation the table drives.
 enum Driver {
-    /// The contract landing's deterministic double, whose mirror behavior is
-    /// the recorded wrong behavior the real provider replaces.
     Double,
-    /// The real confirmed mirror provider.
     Provider,
 }
 
-/// The mirror implementation the named cases run against. The red run of
-/// this table drove `Double` — the only mirror behavior that existed at the
-/// contract landing — and its recorded wrong behavior is kept executable by
-/// the artifact case below.
 const DRIVER: Driver = Driver::Provider;
 
-/// The mirror under test beside its deterministic session harness.
 struct UnderTest {
     driver: Driver,
     harness: ReplayHarness,
     epoch: SessionEpoch,
     provider: Option<MirrorProvider>,
-    /// The login-style staged-observation ordinal counter.
     staged: u32,
 }
 
@@ -78,8 +53,6 @@ impl UnderTest {
         }
     }
 
-    /// The contract double's mirror path: the staged-observation and step
-    /// surfaces of the landed deterministic consumer.
     fn double() -> Self {
         let mut harness = ReplayHarness::new(DoubleMode::Contract).expect("harness");
         let epoch = harness
@@ -95,7 +68,6 @@ impl UnderTest {
         }
     }
 
-    /// The real mirror provider over its own epoch, admitted before play.
     fn provider() -> Self {
         let harness = ReplayHarness::new(DoubleMode::Contract).expect("harness");
         let epoch = SessionEpoch::try_new(1).expect("provider epoch");
@@ -111,14 +83,10 @@ impl UnderTest {
         }
     }
 
-    /// Commits one complete checked server packet for the session's own
-    /// epoch and reports the confirmed revision the commit produced.
     fn commit(&mut self, packet: ServerPacket) -> Result<ConfirmedRevision, ClientError> {
         self.commit_from_epoch(self.epoch, packet)
     }
 
-    /// Commits one complete checked server packet staged under `epoch`, which
-    /// the old-epoch row uses to present a foreign epoch's observation.
     fn commit_from_epoch(
         &mut self,
         epoch: SessionEpoch,
@@ -146,9 +114,6 @@ impl UnderTest {
         }
     }
 
-    /// Builds one structurally staged observation the way the login provider
-    /// stages decoded play packets: the next expected revision, the FIFO
-    /// ordinal, no tick and no resolution entries.
     fn stage(&self, epoch: SessionEpoch, packet: ServerPacket) -> AcceptedObservation {
         let provider = self.provider.as_ref().expect("provider driver");
         let next = provider.mirror().revision().get() + 1;
@@ -157,7 +122,6 @@ impl UnderTest {
         AcceptedObservation::try_new(key, None, packet, Vec::new()).expect("staged")
     }
 
-    /// The confirmed mirror of the implementation under test.
     fn mirror(&self) -> ConfirmedMirror {
         match self.driver {
             Driver::Double => self.harness.double.mirror().expect("mirror").clone(),
@@ -190,7 +154,6 @@ fn companion(byte: u8) -> CompanionId {
         .expect("uuid v4")
 }
 
-/// Asserts one rejected commit left the whole prior mirror unchanged.
 fn assert_rejected_unchanged(test: &mut UnderTest, before: ConfirmedMirror, packet: ServerPacket) {
     let error = test
         .commit(packet)
@@ -203,10 +166,6 @@ fn assert_rejected_unchanged(test: &mut UnderTest, before: ConfirmedMirror, pack
     );
 }
 
-/// `mirror::snapshot_block_change_forget`: a snapshot establishes one chunk
-/// at its own content revision, a block-change batch continues exactly that
-/// history, and a forget retires the chunk — one confirmed revision per
-/// complete observation throughout.
 #[test]
 fn snapshot_block_change_forget() {
     let mut test = UnderTest::new();
@@ -243,15 +202,10 @@ fn snapshot_block_change_forget() {
     );
 }
 
-/// `mirror::actor_spawn_update_despawn_reuse`: every actor kind walks spawn,
-/// update, despawn and reuse; removal precedes reuse of the same stable
-/// identity, and a spawn naming an already-live identity rejects.
 #[test]
 fn actor_spawn_update_despawn_reuse() {
     let mut test = UnderTest::new();
 
-    // Remote players: a dimensioned spawn, a dimensioned state update, a
-    // dimensionless despawn, then reuse of the same identity.
     let peer = player(9);
     test.commit(remote_spawn(peer, 5))
         .expect("the peer becomes visible");
@@ -271,7 +225,6 @@ fn actor_spawn_update_despawn_reuse() {
         &[(peer, Dimension::OVERWORLD)]
     );
 
-    // Companions: overworld dimensioned spawn, state update, despawn, reuse.
     let buddy = companion(11);
     test.commit(companion_spawn(buddy, 5))
         .expect("companion visible");
@@ -291,8 +244,6 @@ fn actor_spawn_update_despawn_reuse() {
         &[(buddy, Dimension::OVERWORLD)]
     );
 
-    // Hostiles: dimensioned spawn, dimensionless state, dimensionless
-    // despawn, then reuse of the same stable id.
     let hostile = HostileId::try_new(1).expect("nonzero");
     test.commit(hostile_spawn(7, hostile))
         .expect("hostile visible");
@@ -312,7 +263,6 @@ fn actor_spawn_update_despawn_reuse() {
         &[(hostile, Dimension::OVERWORLD)]
     );
 
-    // Passives: the same walk with a despawn reason record.
     let passive = PassiveId::try_new(2).expect("nonzero");
     test.commit(passive_spawn(7, passive))
         .expect("passive visible");
@@ -324,7 +274,6 @@ fn actor_spawn_update_despawn_reuse() {
     test.commit(passive_spawn(10, passive))
         .expect("removal precedes reuse of the same passive identity");
 
-    // Projectiles: the same walk for the third dimensionless kind.
     let projectile = ProjectileId::try_new(3).expect("nonzero");
     test.commit(projectile_spawn(7, projectile))
         .expect("projectile visible");
@@ -336,8 +285,6 @@ fn actor_spawn_update_despawn_reuse() {
     test.commit(projectile_spawn(10, projectile))
         .expect("removal precedes reuse of the same projectile identity");
 
-    // Drops: an upsert adds or wholly replaces, a remove retires, and a
-    // later upsert reuses the same identity.
     let drop = DropId::try_new(0, ChunkPos::new(1, 2), 3, 1).expect("drop identity");
     test.commit(drop_upserts(11, drop)).expect("drop visible");
     assert_eq!(test.mirror().actors().drops(), &[drop]);
@@ -351,16 +298,10 @@ fn actor_spawn_update_despawn_reuse() {
         .expect("removal precedes reuse of the same drop identity");
     assert_eq!(test.mirror().actors().drops(), &[drop]);
 
-    // A spawn naming an already-live identity is not reuse: it rejects
-    // without a despawn first, and the live identity is preserved.
     let before = test.mirror();
     assert_rejected_unchanged(&mut test, before, hostile_spawn(15, hostile));
 }
 
-/// `mirror::duplicate_backwards_and_control_unchanged`: a control-family
-/// packet is not a semantic observation, so it rejects and preserves the
-/// prior accepted state; the driver-level duplicate and backward staged
-/// revisions are pinned by the provider's own key row below.
 #[test]
 fn duplicate_backwards_and_control_unchanged() {
     let mut test = UnderTest::new();
@@ -369,7 +310,6 @@ fn duplicate_backwards_and_control_unchanged() {
     let before = test.mirror();
     assert_eq!(before.revision().get(), 1);
 
-    // A keepalive is a transport fact, never a semantic observation.
     let error = test
         .commit(ServerPacket::KeepAlive(
             KeepAlive::new(44).expect("keepalive"),
@@ -383,9 +323,6 @@ fn duplicate_backwards_and_control_unchanged() {
     );
 }
 
-/// `mirror::tickless_forget_increments_once_without_tick`: a `ForgetChunks`
-/// packet carries no source tick, and committing it increments the confirmed
-/// revision exactly once without inventing one.
 #[test]
 fn tickless_forget_increments_once_without_tick() {
     let mut test = UnderTest::new();
@@ -405,8 +342,6 @@ fn tickless_forget_increments_once_without_tick() {
     assert_eq!(test.mirror().world().chunk_count(), 0);
 }
 
-/// `mirror::reset_old_epoch_unchanged`: an observation staged under a foreign
-/// epoch never enters this epoch's mirror, however valid its packet is.
 #[test]
 fn reset_old_epoch_unchanged() {
     let mut test = UnderTest::new();
@@ -426,10 +361,6 @@ fn reset_old_epoch_unchanged() {
     );
 }
 
-/// `mirror::identity_resolution_rejects_orphans`: a dimensionless state or
-/// despawn packet that names no live typed identity rejects, and so does a
-/// dimensioned state whose record dimension disagrees with the confirmed
-/// identity's dimension.
 #[test]
 fn identity_resolution_rejects_orphans() {
     let mut test = UnderTest::new();
@@ -445,7 +376,6 @@ fn identity_resolution_rejects_orphans() {
         .expect("companion visible");
     let before = test.mirror();
 
-    // Orphan dimensionless state and despawn records name no live identity.
     let stranger = HostileId::try_new(77).expect("nonzero");
     assert_rejected_unchanged(&mut test, before.clone(), hostile_state(6, stranger));
     assert_rejected_unchanged(&mut test, before.clone(), hostile_despawn(6, stranger));
@@ -454,25 +384,18 @@ fn identity_resolution_rejects_orphans() {
     assert_rejected_unchanged(&mut test, before.clone(), remote_despawn(player(99)));
     assert_rejected_unchanged(&mut test, before.clone(), companion_despawn(companion(99)));
 
-    // A dimensioned state record that disagrees with the confirmed
-    // dimension of the live identity rejects.
     assert_rejected_unchanged(
         &mut test,
         before.clone(),
         remote_states(6, peer, Dimension::DEPTHS),
     );
 
-    // A despawn of an already-despawned identity cannot resurrect it.
     test.commit(hostile_despawn(7, hostile))
         .expect("the live hostile despawns");
     let after_despawn = test.mirror();
     assert_rejected_unchanged(&mut test, after_despawn, hostile_despawn(8, hostile));
 }
 
-/// `mirror::old_generation_rejected`: a block-change batch that does not
-/// continue the stored chunk history and a snapshot at or below the stored
-/// content revision are old-generation observations, and a replaced
-/// container generation cannot come back.
 #[test]
 fn old_generation_rejected() {
     let mut test = UnderTest::new();
@@ -483,25 +406,21 @@ fn old_generation_rejected() {
     let before = test.mirror();
     assert_eq!(before.world().chunks(), &chunk_map(vec![((1, 1), 6)]));
 
-    // The same batch again is an old-generation duplicate.
     assert_rejected_unchanged(
         &mut test,
         before.clone(),
         block_changes(Dimension::OVERWORLD, 1, 1, 5, BLOCK_STONE),
     );
-    // A batch ahead of the stored history is not a continuation either.
     assert_rejected_unchanged(
         &mut test,
         before.clone(),
         block_changes(Dimension::OVERWORLD, 1, 1, 7, BLOCK_STONE),
     );
-    // A snapshot at or below the stored content revision cannot replace it.
     assert_rejected_unchanged(
         &mut test,
         before.clone(),
         snapshot(Dimension::OVERWORLD, 1, 1, 6),
     );
-    // A newer snapshot replaces the stored generation wholesale.
     test.commit(snapshot(Dimension::OVERWORLD, 1, 1, 40))
         .expect("a newer snapshot replaces the generation");
     assert_eq!(
@@ -509,9 +428,6 @@ fn old_generation_rejected() {
         &chunk_map(vec![((1, 1), 40)])
     );
 
-    // A replaced container generation cannot come back: generation two
-    // replaces generation one at the same position, and the retired
-    // generation's state is an old-generation observation.
     let position = (3, 3, CONTAINER_KIND_CHEST, 4);
     test.commit(chest(position, 1))
         .expect("the first chest view");
@@ -526,9 +442,6 @@ fn old_generation_rejected() {
     assert_rejected_unchanged(&mut test, held, chest(position, 1));
 }
 
-/// `mirror::invented_dimension_rejected`: a block-change batch for a chunk
-/// the mirror does not hold has no history to continue, so it rejects
-/// instead of inventing world state in a dimension never established.
 #[test]
 fn invented_dimension_rejected() {
     let mut test = UnderTest::new();
@@ -548,9 +461,6 @@ fn invented_dimension_rejected() {
     );
 }
 
-/// `mirror::whole_observation_atomic`: a multi-record packet whose later
-/// record names an unknown identity rejects as a whole — no partial mirror,
-/// no partial revision.
 #[test]
 fn whole_observation_atomic() {
     let mut test = UnderTest::new();
@@ -573,10 +483,6 @@ fn whole_observation_atomic() {
     );
 }
 
-/// `mirror::container_lifecycle`: a container view is confirmed at the
-/// observation's revision, a matching close retires it, a close naming an
-/// unheld container changes nothing, and a crafting view follows the same
-/// confirmed-revision attribution.
 #[test]
 fn container_lifecycle() {
     let mut test = UnderTest::new();
@@ -593,7 +499,6 @@ fn container_lifecycle() {
         "the view is attributed to its confirmed revision"
     );
 
-    // A close naming an unheld container is tolerated and changes nothing.
     let before = test.mirror();
     let revision = test
         .commit(closed((9, 9, CONTAINER_KIND_CHEST, 1), 7))
@@ -605,7 +510,6 @@ fn container_lifecycle() {
         "an unrelated close changes no confirmed view"
     );
 
-    // The matching close retires the confirmed view.
     test.commit(closed(position, 4))
         .expect("the matching close retires the view");
     assert_eq!(
@@ -614,7 +518,6 @@ fn container_lifecycle() {
         "the confirmed view is retired"
     );
 
-    // A crafting view is attributed the same way, one view per size.
     let revision = test
         .commit(crafting(CRAFTING_GRID_SIZE_PERSONAL))
         .expect("the crafting view is confirmed");
@@ -627,8 +530,6 @@ fn container_lifecycle() {
         "the crafting view carries its confirmed revision"
     );
 
-    // A furnace view is confirmed beside the chest path, keyed by its own
-    // reference.
     let furnace_position = (2, 3, CONTAINER_KIND_FURNACE, 0);
     let revision = test
         .commit(furnace(furnace_position, 2))
@@ -642,7 +543,6 @@ fn container_lifecycle() {
         "the furnace view carries its confirmed revision"
     );
 
-    // One confirmed chat fact is kept in arrival order.
     let revision = test.commit(chat(21)).expect("the chat fact is confirmed");
     assert_eq!(revision.get(), 6);
     assert_eq!(
@@ -657,11 +557,6 @@ fn container_lifecycle() {
     );
 }
 
-/// `mirror::chat_window_bounded`: the confirmed chat store keeps exactly the
-/// newest 32 accepted chat facts in source order — appending the 33rd evicts
-/// the oldest, the measured chat ring capacity — and reset still clears the
-/// store wholesale, because the controller replaces the mirror owner with a
-/// fresh epoch whose chat store starts empty.
 #[test]
 fn chat_window_bounded() {
     let mut test = UnderTest::provider();
@@ -683,8 +578,6 @@ fn chat_window_bounded() {
         "the newest 32 facts in source order, the oldest evicted"
     );
 
-    // Reset clears wholesale: a fresh epoch's mirror holds no chat facts, so
-    // no retained window ever crosses an epoch boundary.
     let epoch = SessionEpoch::try_new(test.epoch.get() + 1).expect("fresh epoch");
     let mut fresh = MirrorProvider::new(epoch, ClientLimits::try_new().expect("limits"))
         .expect("pending mirror");
@@ -696,13 +589,8 @@ fn chat_window_bounded() {
     );
 }
 
-/// The wrong-behavior artifact: the contract double's mirror path — the
-/// behavior the real provider replaces — keeps no chunk facts, commits
-/// invented-dimension block deltas, commits stale duplicate deltas,
-/// resurrects despawned identities and appends duplicate live identities.
 #[test]
 fn wrong_double_mirror_rejected() {
-    // Missing world facts: the double's mirror holds no chunk at all.
     let mut test = UnderTest::double();
     test.commit(snapshot(Dimension::OVERWORLD, 1, 2, 7))
         .expect("the double accepts the snapshot");
@@ -712,14 +600,12 @@ fn wrong_double_mirror_rejected() {
         "the double keeps no chunk facts"
     );
 
-    // Invented dimension: a delta for a never-established chunk commits.
     let mut test = UnderTest::double();
     let revision = test
         .commit(block_changes(Dimension::DEPTHS, 9, 9, 1, BLOCK_STONE))
         .expect("the double commits the invented-dimension delta");
     assert_eq!(revision.get(), 1, "the wrong double advances the revision");
 
-    // Stale resurrection: the same despawn commits twice.
     let mut test = UnderTest::double();
     let hostile = HostileId::try_new(1).expect("nonzero");
     test.commit(hostile_spawn(5, hostile))
@@ -729,7 +615,6 @@ fn wrong_double_mirror_rejected() {
     test.commit(hostile_despawn(7, hostile))
         .expect("the double commits the despawn again");
 
-    // Partial mirror: a duplicate spawn appends the identity twice.
     let mut test = UnderTest::double();
     test.commit(hostile_spawn(5, hostile))
         .expect("the double accepts the spawn");
@@ -742,10 +627,6 @@ fn wrong_double_mirror_rejected() {
     );
 }
 
-/// `mirror::observation_key_discipline_unchanged`: a staged key naming the
-/// current revision (a duplicate), one behind it (backward) or one ahead of
-/// the sequence (a gap) is a malformed observation identity; each rejects
-/// and preserves the prior accepted state.
 #[test]
 fn observation_key_discipline_unchanged() {
     let mut test = UnderTest::provider();
@@ -778,8 +659,6 @@ fn observation_key_discipline_unchanged() {
     }
 }
 
-/// `mirror::unadmitted_mirror_rejects_commit`: nothing is confirmed before
-/// the login exchange completes, and admission opens exactly once.
 #[test]
 fn unadmitted_mirror_rejects_commit() {
     let epoch = SessionEpoch::try_new(5).expect("epoch");
@@ -812,9 +691,6 @@ fn unadmitted_mirror_rejects_commit() {
     );
 }
 
-/// `mirror::ambiguous_identity_rejected`: an adopted mirror that holds the
-/// same live identity twice cannot resolve a dimensionless record to exactly
-/// one identity, so the observation rejects without changing either entry.
 #[test]
 fn ambiguous_identity_rejected() {
     let epoch = SessionEpoch::try_new(6).expect("epoch");
@@ -856,9 +732,6 @@ fn ambiguous_identity_rejected() {
     );
 }
 
-/// `mirror::projection_context_keys_ticks_resolution`: every committed
-/// observation keeps its issued key, the packet's own optional tick and the
-/// resolutions of its dimensionless records, in actual source order.
 #[test]
 fn projection_context_keys_ticks_resolution() {
     let mut test = UnderTest::provider();
@@ -890,7 +763,6 @@ fn projection_context_keys_ticks_resolution() {
         assert_eq!(*observation.key(), key, "the issued key is the staged key");
     }
 
-    // The packet's own optional tick is preserved and never invented.
     assert_eq!(observations[1].source_tick(), Some(7), "the spawn tick");
     assert_eq!(observations[2].source_tick(), Some(8), "the state tick");
     assert_eq!(observations[3].source_tick(), Some(9), "the despawn tick");
@@ -906,7 +778,6 @@ fn projection_context_keys_ticks_resolution() {
         "the private body observation keeps its tick"
     );
 
-    // Dimensionless records resolve to exactly one live typed identity.
     let resolution = ResolvedActor::try_new(
         ActorKind::Hostile,
         ActorId::Hostile(hostile),
@@ -933,10 +804,6 @@ fn projection_context_keys_ticks_resolution() {
     }
 }
 
-/// `mirror::bounded_history_and_consumption`: the committed observation
-/// queue is bounded by the frozen inbound observation limit, a full queue
-/// refuses before any mutation, and only the publication consumption cursor
-/// retires consumed observations.
 #[test]
 fn bounded_history_and_consumption() {
     let epoch = SessionEpoch::try_new(7).expect("epoch");
@@ -991,7 +858,6 @@ fn bounded_history_and_consumption() {
     assert_eq!(&before, provider.mirror(), "the mirror is unchanged");
     assert_eq!(provider.observations().len(), 1, "nothing is retained");
 
-    // The publication cursor retires exactly the consumed prefix.
     provider
         .consume(&PublicationConsumption::try_new(1, 0, 0, 0).expect("cursor"))
         .expect("consumed");
@@ -1002,7 +868,6 @@ fn bounded_history_and_consumption() {
         "the refused observation stays retry-owned"
     );
 
-    // An over-long cursor consumes nothing.
     assert_eq!(
         provider.consume(&PublicationConsumption::try_new(2, 0, 0, 0).expect("cursor")),
         Err(ClientError::InvalidInput)
@@ -1010,9 +875,6 @@ fn bounded_history_and_consumption() {
     assert_eq!(provider.observations().len(), 1);
 }
 
-// --- fixtures ---
-
-/// The overworld world-store key map of the given chunk positions.
 fn chunk_map(chunks: Vec<((i32, i32), u64)>) -> std::collections::BTreeMap<(u8, i64, i64), u64> {
     let mut held = std::collections::BTreeMap::new();
     for ((x, z), revision) in chunks {
@@ -1057,8 +919,6 @@ fn forget(dimension: Dimension, chunks: Vec<(i32, i32)>) -> ServerPacket {
     ServerPacket::ForgetChunks(ForgetChunks::new(dimension, chunks).expect("forget"))
 }
 
-/// One private body observation with a known tick; every field sits at its
-/// empty or boundary-safe value so the packet's own validation admits it.
 fn player_state(tick: u64) -> ServerPacket {
     ServerPacket::PlayerState(
         PlayerState::new(
@@ -1307,8 +1167,6 @@ fn drop_removes(tick: u64, id: DropId) -> ServerPacket {
     ServerPacket::ItemDropRemoves(ItemDropRemoves::new(tick, vec![id]).expect("drop removes"))
 }
 
-/// One chest view for a `(chunk_x, chunk_z, kind, slot)` position and
-/// generation.
 fn chest(position: (i32, i32, u8, u8), generation: u32) -> ServerPacket {
     ServerPacket::ChestState(
         ChestState::new(
@@ -1319,7 +1177,6 @@ fn chest(position: (i32, i32, u8, u8), generation: u32) -> ServerPacket {
     )
 }
 
-/// One idle furnace view for a position and generation.
 fn furnace(position: (i32, i32, u8, u8), generation: u32) -> ServerPacket {
     ServerPacket::FurnaceState(
         FurnaceState::new(
@@ -1335,8 +1192,6 @@ fn furnace(position: (i32, i32, u8, u8), generation: u32) -> ServerPacket {
     )
 }
 
-/// One confirmed chat fact: a malformed-command rejection, the outcome branch
-/// that addresses no companion.
 fn chat(event_id: u64) -> ServerPacket {
     let event = ChatEvent {
         event_id,
@@ -1375,8 +1230,6 @@ fn container_ref(position: (i32, i32, u8, u8), generation: u32) -> ContainerRef 
     }
 }
 
-/// The checked domain reference of one wire container position, which is what
-/// the confirmed inventory store keys its views by.
 fn domain_container_ref(position: (i32, i32, u8, u8), generation: u32) -> domain::ContainerRef {
     container_ref(position, generation)
         .to_domain_present()

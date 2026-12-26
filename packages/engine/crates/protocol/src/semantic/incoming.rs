@@ -3,16 +3,7 @@ use super::*;
 impl TryFrom<ServerPacket> for Event {
     type Error = ProtocolError;
 
-    /// Converts one decoded server packet into the publication it names.
-    ///
-    /// Every arm runs the record's own gate first, which is what applies the
-    /// wire record caps and the family field rules on the way in; the checked
-    /// domain constructors behind this match then restate no rule and cannot
-    /// fail on a record that passed. The four control families are refused with
-    /// [`ProtocolError::UnknownPacket`], because a login answer, a keep alive
-    /// and a disconnect are transport facts the domain publication set
-    /// deliberately excludes — there is no `Event` variant that could carry one
-    /// without turning a transport fact into a semantic observation.
+    /// Converts a server packet into a domain [`Event`]; rejects control packets with [`ProtocolError::UnknownPacket`].
     fn try_from(packet: ServerPacket) -> Result<Self, Self::Error> {
         match packet {
             ServerPacket::LoginSuccess(_)

@@ -1,27 +1,3 @@
-//! Player-view projection contract tests.
-//!
-//! The table pins the accepted player-view semantics against the real
-//! prediction replay owner and the landed mirror provider: the confirmed pose
-//! is always the authority's own pose, the predicted pose rides in its
-//! explicitly attributed optional field and is never relabeled confirmed —
-//! not while steps are pending, not after a correction replays them, and not
-//! after a rejection removes one — and the retained correction publishes its
-//! exact reason and last input sequence for every reason variant. The look
-//! ray is only ever emitted inside the checked `FiniteRay` domain, whose
-//! typed constructor rejects a zero, NaN or over-range reach and a NaN look
-//! before any record exists. An epoch reset clears the projection owner —
-//! nothing is projectable until a fresh authority lands, and the fresh
-//! epoch's first authority publishes the authoritative-reset reason — and a
-//! player state or observation from another epoch rejects the whole
-//! projection with no partial output. Mining progress is the persisted
-//! source `MiningState` of the latest confirmed authority the projection
-//! state carries: it survives a full observation-queue drain unchanged — no
-//! idle flap — always pairs with the confirmed base's own pose rather than a
-//! newer retained observation's, and only an authoritative confirmation
-//! replaces it. Elapsed frame revisions never advance it, because the
-//! provider reconstructs nothing from local time, and no source tick is
-//! invented for the owner-persisted summary the record publishes.
-
 use client::contracts::{
     ClientError, ClientLimits, ConfirmedRevision, FamilyOperation, ObservationKey, SessionEpoch,
 };
@@ -44,7 +20,6 @@ use domain::{
 };
 use protocol::ServerPacket;
 
-/// The epoch every fixture mirror, replay owner and observation key carries.
 const EPOCH: u64 = 7;
 
 fn walking_world() -> WorldConfirmed {
@@ -105,8 +80,6 @@ fn look(yaw: f32, pitch: f32) -> LookAngles {
     LookAngles::try_new(yaw, pitch).expect("finite fixture look")
 }
 
-/// One neutral forward-walking control under the given yaw, the same shape
-/// the accepted prediction replay cases step with.
 fn forward(yaw: f32) -> PlayerControl {
     PlayerControl::new(PlayerControlParts {
         movement: Movement {
@@ -147,9 +120,6 @@ fn world() -> WorldState {
     .expect("checked world fixture")
 }
 
-/// One overworld authority record at the caller's tick, sequence, motion,
-/// look, readiness and mining state, the shape the accepted replay cases
-/// use.
 #[allow(clippy::too_many_arguments)]
 fn authority(
     tick: u64,
@@ -178,8 +148,6 @@ fn authority(
     })
 }
 
-/// The transcript active swing: target (2,0,3), four of ten ticks done. The
-/// exact value the mining row compares the projected record against.
 fn active_mining() -> MiningState {
     MiningState::try_new(MiningStateParts {
         active: true,
@@ -191,8 +159,6 @@ fn active_mining() -> MiningState {
     .expect("checked active mining fixture")
 }
 
-/// One filler observation of a non-player topic, used to advance the frame
-/// revision past the player observation without contributing player facts.
 fn closed_event(generation: u32) -> Event {
     Event::ContainerClosed(ContainerClosed::new(
         ContainerRef::try_new(ChunkPos::new(-3, 7), ContainerKind::Chest, 5, generation)
@@ -204,7 +170,6 @@ fn packet(event: Event) -> ServerPacket {
     ServerPacket::try_from(event).expect("publication converts to its packet")
 }
 
-/// An admitted real mirror provider with no observations yet.
 fn admitted_mirror(value: u64) -> MirrorProvider {
     let mut provider =
         MirrorProvider::new(epoch(value), limits()).expect("admitted mirror provider");
@@ -212,8 +177,6 @@ fn admitted_mirror(value: u64) -> MirrorProvider {
     provider
 }
 
-/// Commits one publication through the real mirror provider and returns the
-/// confirmed revision it issued beside the actual source key it retained.
 fn commit(
     provider: &mut MirrorProvider,
     value: u64,
@@ -228,8 +191,6 @@ fn commit(
     (revision, key)
 }
 
-/// The projection-view state owners a fixture keeps alive beside the
-/// borrowed mirror, observation queue and player projection state.
 struct ViewFixture {
     input: InputProjectionState,
     audio: AudioProjectionState,
@@ -279,8 +240,6 @@ impl ViewFixture {
         .expect("projection view")
     }
 
-    /// The candidate view of one provider's committed state: the next
-    /// revision the coherent frame would carry.
     fn view_of<'a>(
         &'a self,
         player: &'a PlayerProjectionState,
@@ -298,13 +257,6 @@ impl ViewFixture {
     }
 }
 
-/// The first row of the table: while unconfirmed steps are pending the
-/// record carries the authority's own confirmed pose beside the explicitly
-/// attributed predicted pose — the two are distinct values in distinct
-/// fields, so an unconfirmed pose is never labeled confirmed — together with
-/// the checked ray that follows the effective pose, the movement intent of
-/// the pending control, the beginning correction and the coherent rebased
-/// header.
 #[test]
 fn confirmed_pose_stays_authoritative_while_prediction_is_explicit() {
     let world = walking_world();
@@ -340,7 +292,6 @@ fn confirmed_pose_stays_authoritative_while_prediction_is_explicit() {
     assert_eq!(records.len(), 1);
     let record = &records[0];
 
-    // The confirmed pose is the authority's own pose, bit-for-bit.
     assert_eq!(
         record.confirmed_pose().position(),
         begin.motion().position().get().map(f64::from),
@@ -349,7 +300,6 @@ fn confirmed_pose_stays_authoritative_while_prediction_is_explicit() {
     assert_eq!(record.confirmed_pose().yaw(), f64::from(0.2f32));
     assert_eq!(record.confirmed_pose().pitch(), f64::from(-0.1f32));
 
-    // The predicted pose is the stepped witness in its own attributed field.
     assert_eq!(record.predicted_pose(), Some(witness.pose()));
     let predicted = record
         .predicted_pose()
@@ -360,18 +310,14 @@ fn confirmed_pose_stays_authoritative_while_prediction_is_explicit() {
         "an unconfirmed pose is a distinct value, never relabeled confirmed"
     );
 
-    // The movement intent is the pending control and the stepped ground bit.
     assert_eq!(record.movement().control(), Some(&control));
     assert_eq!(record.movement().on_ground(), witness.on_ground());
 
-    // The ray follows the effective — here predicted — pose with the
-    // accepted interaction reach.
     let ray = record.look_ray().expect("the projection carries its ray");
     assert_eq!(ray.origin(), predicted.position());
     assert_eq!(ray.look(), control.look());
     assert_eq!(ray.reach(), FiniteRay::MAX_REACH);
 
-    // The beginning correction and the rebased coherent header.
     let correction = record
         .correction()
         .expect("the adoption published a correction");
@@ -388,10 +334,6 @@ fn confirmed_pose_stays_authoritative_while_prediction_is_explicit() {
     );
 }
 
-/// The acknowledged-replay row: a newer authority that confirms the first of
-/// two pending steps publishes the acknowledged-replay reason naming the last
-/// input sequence it covered, adopts the authority's pose as the confirmed
-/// one, and keeps the replayed remaining step explicitly attributed.
 #[test]
 fn acknowledged_correction_publishes_reason_and_sequence() {
     let world = walking_world();
@@ -447,8 +389,6 @@ fn acknowledged_correction_publishes_reason_and_sequence() {
         corrected.motion().position().get().map(f64::from),
         "the adopted authority pose is the confirmed one"
     );
-    // The replayed remaining step stays attributed and distinct from the
-    // confirmed pose — the correction relabels nothing.
     let predicted = record
         .predicted_pose()
         .expect("the replayed step is still attributed");
@@ -461,9 +401,6 @@ fn acknowledged_correction_publishes_reason_and_sequence() {
     );
 }
 
-/// The rejected-input row: removing one rejected input's pending prediction
-/// publishes the rejected-input reason naming exactly that sequence, and the
-/// replayed remainder stays explicitly attributed.
 #[test]
 fn rejected_input_publishes_rejected_reason_and_sequence() {
     let world = walking_world();
@@ -509,10 +446,6 @@ fn rejected_input_publishes_rejected_reason_and_sequence() {
     assert_ne!(predicted.position(), record.confirmed_pose().position());
 }
 
-/// The exhausted-journal row: once an authority acknowledges every pending
-/// step nothing is attributable — no predicted pose is published at all, let
-/// alone relabeled confirmed — and the ray and movement fall back onto the
-/// confirmed authority's own pose, look and ground bit.
 #[test]
 fn exhausted_journal_publishes_no_prediction_and_never_relabels() {
     let world = walking_world();
@@ -572,8 +505,6 @@ fn exhausted_journal_publishes_no_prediction_and_never_relabels() {
         .expect("the acknowledgement is retained");
     assert_eq!(correction.reason(), CorrectionReason::AcknowledgedReplay);
     assert_eq!(correction.last_input_sequence(), 2);
-    // With nothing pending, the ray and movement follow the confirmed
-    // authority itself: its position, its look and its ground bit.
     let ray = record.look_ray().expect("the projection carries its ray");
     assert_eq!(
         ray.origin(),
@@ -587,15 +518,8 @@ fn exhausted_journal_publishes_no_prediction_and_never_relabels() {
     );
 }
 
-/// The ray row: every emitted ray lives inside the checked `FiniteRay`
-/// domain — the typed constructor rejects a zero reach, a NaN origin, a
-/// NaN look and an over-range reach with a typed error before any record
-/// exists — and the projected record's ray round-trips through that same
-/// constructor unchanged.
 #[test]
 fn look_ray_is_always_inside_the_checked_finite_domain() {
-    // The typed gate itself: zero, NaN and ranged values reject, the
-    // accepted interaction distance admits.
     assert_eq!(
         FiniteRay::try_new([0.0; 3], look(0.0, 0.0), 0.0),
         Err(ClientError::InvalidInput),
@@ -643,18 +567,12 @@ fn look_ray_is_always_inside_the_checked_finite_domain() {
         .expect("the projection carries its ray");
     assert!(ray.origin().iter().all(|value| value.is_finite()));
     assert!(ray.reach().is_finite() && ray.reach() > 0.0 && ray.reach() <= FiniteRay::MAX_REACH);
-    // The emitted ray round-trips through the typed constructor: the record
-    // only ever carries a value that gate itself would admit.
     assert_eq!(
         FiniteRay::try_new(ray.origin(), ray.look(), ray.reach()),
         Ok(*ray)
     );
 }
 
-/// The absent-values row: a player state whose ray is absent publishes no
-/// invented ray, a directly constructed state's default authority carries
-/// the idle mining, and the header publishes no invented source tick for the
-/// owner-persisted summary.
 #[test]
 fn absent_ray_and_default_authority_publish_no_invented_values() {
     let mut provider = admitted_mirror(EPOCH);
@@ -695,9 +613,6 @@ fn absent_ray_and_default_authority_publish_no_invented_values() {
     assert_eq!(record.predicted_pose(), None);
 }
 
-/// The not-ready row: a not-ready authority leaves no correction and no
-/// attributable prediction, and the record publishes exactly that — no
-/// fabricated correction and no predicted pose.
 #[test]
 fn not_ready_authority_publishes_no_correction_and_no_prediction() {
     let world = walking_world();
@@ -737,10 +652,6 @@ fn not_ready_authority_publishes_no_correction_and_no_prediction() {
     );
 }
 
-/// The stale-epoch row: a player projection state or a retained observation
-/// from another epoch rejects the whole projection with `StaleEpoch` and no
-/// partial output — an old epoch's prediction never enters a fresh frame,
-/// and a foreign observation never enters this one.
 #[test]
 fn stale_epoch_inputs_reject_whole_projection_without_partial_output() {
     let world = walking_world();
@@ -759,7 +670,6 @@ fn stale_epoch_inputs_reject_whole_projection_without_partial_output() {
     let player = replay.projection().expect("attributable projection state");
 
     let fixture = ViewFixture::new();
-    // A player state from the old epoch never enters the fresh epoch's frame.
     let fresh = EPOCH + 1;
     assert_eq!(
         project_player_view(&fixture.view_of(&player, &provider, fresh)),
@@ -767,8 +677,6 @@ fn stale_epoch_inputs_reject_whole_projection_without_partial_output() {
         "an old-epoch player state rejects without partial output"
     );
 
-    // A retained observation from another epoch rejects the same way, even
-    // beside the valid same-epoch player state and its own valid queue.
     let stale = AcceptedObservation::try_new(
         ObservationKey::try_new(epoch(fresh), ConfirmedRevision::new(2), 0).expect("key"),
         None,
@@ -790,16 +698,11 @@ fn stale_epoch_inputs_reject_whole_projection_without_partial_output() {
         "a foreign-epoch observation rejects without partial output"
     );
 
-    // The same-epoch state and queue still project after the rejections.
     let records =
         project_player_view(&fixture.view_of(&player, &provider, EPOCH)).expect("still projects");
     assert_eq!(records.len(), 1);
 }
 
-/// The reset row: an epoch reset clears the projection owner — nothing is
-/// projectable until a fresh authority lands — and the fresh epoch's first
-/// authority publishes the authoritative-reset correction with no predicted
-/// pose.
 #[test]
 fn epoch_reset_clears_projection_and_republishes_authoritative_reset() {
     let world = walking_world();
@@ -825,7 +728,6 @@ fn epoch_reset_clears_projection_and_republishes_authoritative_reset() {
             .is_some()
     );
 
-    // The reset clears every epoch-scoped owner of the projection.
     let fresh_epoch = EPOCH + 1;
     replay.reset_epoch(epoch(fresh_epoch)).expect("reset");
     assert!(
@@ -833,7 +735,6 @@ fn epoch_reset_clears_projection_and_republishes_authoritative_reset() {
         "after the reset nothing is projectable — the view is cleared"
     );
 
-    // The fresh epoch's first authority publishes the authoritative reset.
     let mut fresh_provider = admitted_mirror(fresh_epoch);
     let fresh_begin = authority(
         5,
@@ -876,13 +777,6 @@ fn epoch_reset_clears_projection_and_republishes_authoritative_reset() {
     );
 }
 
-/// The mining row: the projected mining state is the persisted source value
-/// of the latest confirmed authority the projection state carries — active
-/// swing preserved field-for-field, never advanced by the frame revisions
-/// that elapsed after it, never dropped to idle by a full observation-queue
-/// drain, always paired with the confirmed base's own pose rather than a
-/// newer retained observation's, and replaced exactly when a newer
-/// authoritative confirmation carries the idle swing.
 #[test]
 fn mining_is_the_persisted_source_state_of_the_confirmed_base() {
     let world = walking_world();
@@ -911,9 +805,6 @@ fn mining_is_the_persisted_source_state_of_the_confirmed_base() {
     assert_eq!(active.progress().to_bits(), 0.4_f32.to_bits());
     assert!(!active.harvestable());
 
-    // Two frame revisions elapse after the player observation: the swing is
-    // still the exact source value, never advanced by elapsed revisions or
-    // reconstructed from local time.
     let _ = commit(&mut provider, EPOCH, closed_event(9));
     let _ = commit(&mut provider, EPOCH, closed_event(10));
     let records =
@@ -925,12 +816,6 @@ fn mining_is_the_persisted_source_state_of_the_confirmed_base() {
         "elapsed frame revisions never advance authoritative mining progress"
     );
 
-    // The post-consumption persistence row: a FULL observation-queue drain —
-    // the publication cursor consuming every retained observation, including
-    // the player observation that carried the swing — leaves the active
-    // swing and its paired confirmed pose exactly as they were. The persisted
-    // confirmed base, not a retained observation, owns the mining, so no
-    // idle flap can exist.
     let drained = PublicationConsumption::try_new(provider.observations().len(), 0, 0, 0)
         .expect("full drain cursor");
     provider.consume(&drained).expect("full drain consumes");
@@ -952,10 +837,6 @@ fn mining_is_the_persisted_source_state_of_the_confirmed_base() {
         "the mining stays paired with the confirmed base's own pose"
     );
 
-    // The pairing discipline: a NEWER retained player observation carrying
-    // the idle swing — committed but not yet confirmed onto the projection
-    // owner — changes nothing. The published mining pairs with the confirmed
-    // base's pose, never a newer retained observation's value.
     let stopped = authority(
         2,
         1,
@@ -979,9 +860,6 @@ fn mining_is_the_persisted_source_state_of_the_confirmed_base() {
         "the record never pairs the base's mining with a newer observation's pose"
     );
 
-    // Only an authoritative confirmation replaces the persisted swing: once
-    // the newer observation is confirmed onto the projection owner, the
-    // mining and the confirmed pose move together.
     let observations = provider.observations().to_vec();
     let stopped_key = *observations
         .last()

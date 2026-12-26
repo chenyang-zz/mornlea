@@ -1,27 +1,3 @@
-//! The remote-player actor projection.
-//!
-//! This provider turns the remote-player publications of the committed
-//! observation queue into ordered `actors@1` records: a spawn is one upsert
-//! carrying the typed identity, the actual spawn dimension, the exact finite
-//! pose and the display-name detail; a state batch is one upsert per record
-//! in published packet order carrying the pose and the reset detail; a
-//! despawn is one remove-only record whose dimension comes from the identity
-//! resolution the confirmed mirror recorded. The same identity may spawn
-//! again after its removal, so repeated stable keys across observations are
-//! the legal reuse lifecycle, not a duplicate.
-//!
-//! Ownership boundaries: the projection is pure over the immutable
-//! `ProjectionView` and owns no second mirror, no packet history and no
-//! display state. The remote-player wire publication carries no velocity, so
-//! no record ever carries one; no attack, lure, hit or death attribution is
-//! invented here. Observations of other kinds are ignored wholesale: they
-//! belong to their own per-kind providers. A malformed observation identity
-//! — a despawn whose prevalidated resolution is missing, ambiguous or names
-//! another identity, a packet that is not a checked publication, or an
-//! observation from another epoch — rejects the whole projection before any
-//! record is returned, so no partial output exists; the confirmed mirror and
-//! the serial family assembler remain the identity and publication owners.
-
 use domain::{Dimension, Event, PlayerId};
 
 use crate::contracts::{ClientError, FamilyOperation, RecordHeader};
@@ -31,8 +7,6 @@ use crate::presentation::{
     StableRecordKey, TextKind,
 };
 
-/// Widens one finite f32 publication position exactly; f32-to-f64 conversion
-/// is exact, so no world coordinate is rounded or invented.
 fn widened(components: [f32; 3]) -> [f64; 3] {
     [
         f64::from(components[0]),
@@ -41,8 +15,6 @@ fn widened(components: [f32; 3]) -> [f64; 3] {
     ]
 }
 
-/// The stable identity of one remote-player record: kind, actual dimension
-/// and the typed UUID, never a numeric conversion of the identity.
 fn stable_key(id: PlayerId, dimension: Dimension) -> StableRecordKey {
     StableRecordKey::Actor {
         kind: ActorKind::RemotePlayer,
@@ -51,8 +23,6 @@ fn stable_key(id: PlayerId, dimension: Dimension) -> StableRecordKey {
     }
 }
 
-/// The rebased coherent candidate header of one record, preserving the
-/// observation's own optional source tick exactly.
 fn header(
     view: &ProjectionView<'_>,
     source_tick: Option<u64>,
@@ -66,12 +36,6 @@ fn header(
     )
 }
 
-/// Resolves the confirmed dimension of one dimensionless despawn against the
-/// observation's prevalidated identity resolution.
-///
-/// Exactly one matching live resolution must name the despawned identity:
-/// none is an orphan, more than one is ambiguous, and both reject the whole
-/// projection instead of guessing a dimension the mirror never confirmed.
 fn resolved_dimension(
     observation: &AcceptedObservation,
     id: PlayerId,
@@ -90,12 +54,6 @@ fn resolved_dimension(
 
 /// Projects the remote-player records of one immutable view, in actual
 /// source order: observation key first, then the packet record ordinal.
-///
-/// Order is never reconstructed from the optional source tick — equal or
-/// absent ticks keep the observation and packet order — nor from the rebased
-/// parent revision. The serial actor family assembler consumes these
-/// envelopes, validates remove-before-reuse and strips the envelope when the
-/// unchanged record vector is emitted.
 pub fn project_remote_player(
     view: &ProjectionView<'_>,
 ) -> Result<Vec<OrderedRecord<ActorRecord>>, ClientError> {
@@ -103,8 +61,6 @@ pub fn project_remote_player(
     for observation in view.observations() {
         let key = *observation.key();
         if key.epoch() != view.frame_epoch() {
-            // An observation from another epoch never enters this frame,
-            // exactly as the confirmed mirror refuses old epochs.
             return Err(ClientError::StaleEpoch);
         }
         let event =
@@ -119,7 +75,6 @@ pub fn project_remote_player(
                     Some(widened(spawn.position().get())),
                     Some(f64::from(spawn.look().yaw())),
                     Some(f64::from(spawn.look().pitch())),
-                    // The remote-player publication carries no velocity.
                     None,
                     Some(ActorDetail::RemotePlayer {
                         display_name: Some(BoundedText::try_new(
@@ -140,9 +95,6 @@ pub fn project_remote_player(
             }
             Event::RemotePlayerStates(batch) => {
                 for (ordinal, state) in batch.states().iter().enumerate() {
-                    // A packet record ordinal beyond u32 cannot occur for the
-                    // accepted batch cap, but a checked conversion never
-                    // truncates silently.
                     let record_ordinal =
                         u32::try_from(ordinal).map_err(|_| ClientError::Capacity)?;
                     let record = ActorRecord::try_new(
@@ -171,8 +123,6 @@ pub fn project_remote_player(
             }
             Event::RemotePlayerDespawn(despawn) => {
                 let dimension = resolved_dimension(observation, despawn.player_id())?;
-                // A despawn is a removal alone: no pose, no angle, no
-                // velocity and no detail survive the identity.
                 let record = ActorRecord::try_new(
                     header(view, observation.source_tick(), FamilyOperation::Remove)?,
                     ActorKind::RemotePlayer,
@@ -193,7 +143,6 @@ pub fn project_remote_player(
                     record,
                 )?);
             }
-            // Every other publication belongs to another per-kind provider.
             _ => {}
         }
     }

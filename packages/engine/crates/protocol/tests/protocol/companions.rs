@@ -1,51 +1,11 @@
-//! The three companion publication families: the common fallible surface, the
-//! shared identity gate, and the bounded batch.
-//!
-//! `CompanionSpawn` (S/Play/17), `CompanionStates` (S/Play/18) and
-//! `CompanionDespawn` (S/Play/19) are the publications an authoritative
-//! session sends about the companions one subscriber can see: the first full
-//! body of a companion, its per-tick state batch, and its removal. Viewer
-//! routing and companion scheduling stay with the authority, so the wire
-//! carries no recipient, no visibility set and no task or persona state.
-//!
-//! All three records are concrete packets with public mutable fields, so the
-//! group pins the design's surface order (`validate` → checked `encoded_len`
-//! → capacity check → `publish_packet`): a short or invalid `encode_into`
-//! leaves the caller's buffer untouched, an invalid value wins over a short
-//! destination, and every proper truncation of a canonical payload rejects.
-//! The wire literals are the Go encoder's output, so the round-trip tests pin
-//! byte-level parity rather than self-agreement.
-//!
-//! The value gates keep the Go validator orders: the spawn's companion name,
-//! then its overworld-only dimension, then the finite pose; the batch's count
-//! bound, per-record pose and identity order; and the despawn's identity. A
-//! companion is a member of the player's own party rather than a mirror of a
-//! peer session, so unlike a remote player it appears in the overworld alone
-//! and its pitch is bounded by the inclusive half-turn limit — exactly
-//! ±pi/2 admits bit-exact and the next float above or below rejects, while the
-//! yaw stays unrestricted in range.
-//!
-//! The identity is the domain's checked `CompanionId`, whose private
-//! representation makes the absent zero form unconstructible on this surface:
-//! `decode` refuses it at `InvalidIdentity`, and no public constructor accepts
-//! raw bytes. The corpus evidence these families publish is executed by
-//! `tests/protocol/corpus.rs` once the controller integrates the exported
-//! assets, so this suite stays self-contained and needs no corpus files.
-
 use protocol::{
     COMPANION_SPAWN_MAX_WIRE_BYTES, COMPANION_STATE_WIRE_BYTES, COMPANION_STATES_MAX_WIRE_BYTES,
     CompanionDespawn, CompanionId, CompanionSpawn, CompanionState, CompanionStates,
     MAX_COMPANION_STATES, ProtocolError,
 };
 
-/// The sentinel a destination buffer is filled with, so an assertion that the
-/// buffer is unchanged is an assertion about every byte.
 const SENTINEL: u8 = 0xa5;
 
-/// The reviewed 53-byte CompanionSpawn literal: the control companion
-/// identity, the canonical companion name `Mira`, tick 0, the overworld, a
-/// position carrying a negative zero, yaw 0 and the pitch at exactly half a
-/// turn.
 const COMPANION_SPAWN_WIRE: [u8; 53] = [
     0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x46, 0x07, 0x88, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f,
     0x04, 0x4d, 0x69, 0x72, 0x61, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
@@ -53,15 +13,10 @@ const COMPANION_SPAWN_WIRE: [u8; 53] = [
     0x00, 0xdb, 0x0f, 0xc9, 0x3f,
 ];
 
-/// The reviewed 16-byte CompanionDespawn literal: the control companion
-/// identity alone.
 const COMPANION_DESPAWN_WIRE: [u8; 16] = [
     0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x46, 0x07, 0x88, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f,
 ];
 
-/// The reviewed 50-byte CompanionStates literal: tick 0, one record at the
-/// overworld, a position carrying a negative zero, the pitch at exactly half a
-/// turn and the reset flag clear.
 const COMPANION_STATES_WIRE: [u8; 50] = [
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x46,
     0x07, 0x88, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
@@ -69,9 +24,6 @@ const COMPANION_STATES_WIRE: [u8; 50] = [
     0x3f, 0x00,
 ];
 
-/// The reviewed 173-byte CompanionStates literal: the full companion-activity
-/// batch of four ascending identities, which is exactly the fixed wire ceiling
-/// the Go decoder applies before it allocates.
 const COMPANION_STATES_FOUR_WIRE: [u8; 173] = [
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x04, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x40,
     0x00, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x80,
@@ -86,7 +38,6 @@ const COMPANION_STATES_FOUR_WIRE: [u8; 173] = [
     0x00, 0x00, 0x40, 0x40, 0x00, 0x00, 0x00, 0x00, 0xdb, 0x0f, 0xc9, 0x3f, 0x00,
 ];
 
-/// The control companion identity used by every reviewed vector.
 fn control_companion() -> CompanionId {
     CompanionId::try_from_bytes([
         0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x46, 0x07, 0x88, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e,
@@ -95,7 +46,6 @@ fn control_companion() -> CompanionId {
     .expect("uuid v4")
 }
 
-/// One ascending identity of the full four-record batch.
 fn ascending_companion(index: u8) -> CompanionId {
     CompanionId::try_from_bytes([
         0,
@@ -118,7 +68,6 @@ fn ascending_companion(index: u8) -> CompanionId {
     .expect("uuid v4")
 }
 
-/// The canonical spawn the reviewed literal carries.
 fn canonical_spawn() -> CompanionSpawn {
     CompanionSpawn::new(
         control_companion(),
@@ -132,12 +81,10 @@ fn canonical_spawn() -> CompanionSpawn {
     .expect("the canonical spawn is valid")
 }
 
-/// The canonical despawn the reviewed literal carries.
 fn canonical_despawn() -> CompanionDespawn {
     CompanionDespawn::new(control_companion())
 }
 
-/// One companion state record for the canonical one-record batch.
 fn canonical_record() -> CompanionState {
     CompanionState {
         companion_id: control_companion(),
@@ -149,12 +96,10 @@ fn canonical_record() -> CompanionState {
     }
 }
 
-/// The canonical one-record batch the reviewed literal carries.
 fn canonical_states() -> CompanionStates {
     CompanionStates::new(0, vec![canonical_record()]).expect("the canonical batch is valid")
 }
 
-/// The full four-record batch, the fixed companion-activity ceiling.
 fn full_states() -> CompanionStates {
     let states: Vec<CompanionState> = (0..MAX_COMPANION_STATES as u8)
         .map(|index| CompanionState {
@@ -169,12 +114,6 @@ fn full_states() -> CompanionStates {
     CompanionStates::new(0, states).expect("the full batch is valid")
 }
 
-/// Asserts the shared surface contract for one canonical record: the reviewed
-/// length, the exact window, the padded prefix, the allocating wrapper and the
-/// decode/re-encode round trip.
-///
-/// The families differ in their record type but not in the surface, so the
-/// helper takes the pieces it needs instead of duplicating the assertions.
 fn assert_round_trip(
     label: &str,
     payload: &[u8],
@@ -261,8 +200,6 @@ fn companions_spawn_round_trips_through_the_fallible_surface() {
     assert_eq!(decoded.name, "Mira");
     assert_eq!(decoded.tick, 0);
     assert_eq!(decoded.dimension, domain::Dimension::OVERWORLD);
-    // The negative-zero component and the boundary pitch survive the round
-    // trip bit for bit.
     assert_eq!(decoded.position[0].to_bits(), (-0.0f32).to_bits());
     assert_eq!(
         decoded.pitch.to_bits(),
@@ -321,9 +258,6 @@ fn companions_states_round_trips_through_the_fallible_surface() {
 
 #[test]
 fn companions_states_admit_the_full_batch_at_the_fixed_wire_ceiling() {
-    // Four records of the fixed stride behind the eight-byte tick and the
-    // one-byte count is exactly the ceiling, so the boundary admits on both
-    // the size and the count side.
     let states = full_states();
     assert_eq!(states.states.len(), MAX_COMPANION_STATES as usize);
     assert_eq!(
@@ -347,11 +281,6 @@ fn companions_states_admit_the_full_batch_at_the_fixed_wire_ceiling() {
 
 #[test]
 fn companions_the_fixed_ceilings_refuse_before_any_field_is_read() {
-    // The ceilings are pre-allocation guards, so a payload above them reports
-    // the capacity refusal rather than the truncation or trailing boundary the
-    // same payload would answer with below the ceiling. The Go decoder refuses
-    // all three with its own fixed-maximum message, so the two sides publish
-    // one boundary for the same bytes.
     let above_spawn_ceiling = vec![0u8; COMPANION_SPAWN_MAX_WIRE_BYTES + 1];
     let far_above_spawn_ceiling = vec![0u8; COMPANION_SPAWN_MAX_WIRE_BYTES + 64];
     assert_eq!(
@@ -372,8 +301,6 @@ fn companions_the_fixed_ceilings_refuse_before_any_field_is_read() {
         CompanionStates::decode(&vec![0u8; COMPANION_STATES_MAX_WIRE_BYTES + 64]),
         Err(ProtocolError::FrameTooLarge)
     );
-    // The despawn's bound equals its stride, so the boundary admits the exact
-    // record and refuses one byte more.
     assert_eq!(
         CompanionDespawn::decode(&COMPANION_DESPAWN_WIRE).map(|_| ()),
         Ok(())
@@ -386,9 +313,6 @@ fn companions_the_fixed_ceilings_refuse_before_any_field_is_read() {
 
 #[test]
 fn companions_count_bound_fires_before_the_record_scan() {
-    // A declared count above the ceiling is answered at the count bound even
-    // when the payload carries fewer records than declared, which is the order
-    // the Go decoder applies: the count message precedes its length check.
     let mut count_five = COMPANION_STATES_WIRE.to_vec();
     count_five[8] = 5;
     assert_eq!(
@@ -401,9 +325,6 @@ fn companions_count_bound_fires_before_the_record_scan() {
         CompanionStates::decode(&count_zero),
         Err(ProtocolError::InvalidRange)
     );
-    // A declared count the payload cannot back is the exact-length boundary,
-    // and a fifth record would exceed the fixed wire ceiling first, so the
-    // count bound is the only place that boundary is observable.
     let mut mismatched = COMPANION_STATES_WIRE.to_vec();
     mismatched[8] = 2;
     assert_eq!(
@@ -414,9 +335,6 @@ fn companions_count_bound_fires_before_the_record_scan() {
 
 #[test]
 fn companions_pitch_limit_is_inclusive_on_both_ends() {
-    // The half-turn limit is inclusive: exactly +pi/2 and -pi/2 publish their
-    // exact bits, while the next float above or below is refused. The yaw
-    // carries no vertical rule, so the full finite range stays wire-valid.
     let limit = std::f32::consts::FRAC_PI_2;
     let next_above = f32::from_bits(limit.to_bits() + 1);
     let next_below = f32::from_bits((-limit).to_bits() + 1);
@@ -476,9 +394,6 @@ fn companions_pitch_limit_is_inclusive_on_both_ends() {
         );
     }
 
-    // The yaw keeps its full finite range, including the two zeros and the
-    // extreme magnitudes, and the batch carries the same unrestricted rotation
-    // and tick span.
     let wide = CompanionSpawn::new(
         control_companion(),
         "Mira".to_owned(),
@@ -513,10 +428,6 @@ fn companions_pitch_limit_is_inclusive_on_both_ends() {
 
 #[test]
 fn companions_identity_order_is_unsigned_byte_order() {
-    // The sort key is the raw 16-byte identity, not a display or map
-    // ordering: the pair below is byte-ascending while its last-byte pair
-    // (0x09, 0x10) reads as nine-then-sixteen, and its descending twin is
-    // refused by both the constructor and the public-field surface.
     let low = CompanionId::try_from_bytes([
         0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x46, 0x07, 0x88, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e,
         0x09,
@@ -554,9 +465,6 @@ fn companions_identity_order_is_unsigned_byte_order() {
     assert!(descending.validate().is_ok());
 }
 
-/// One mutate-after-construction case: the invalid value a public mutable
-/// field is set to after construction, and the error the surface reports for
-/// it before any size or capacity decision.
 #[test]
 fn companions_invalid_value_wins_over_short_capacity() {
     let mut spaced_name = canonical_spawn();
@@ -736,8 +644,6 @@ fn companions_invalid_value_wins_over_short_capacity() {
 
     for (label, error, needed, encoders) in cases {
         for encode_into in &encoders {
-            // The value error is reported for every destination shape, so an
-            // invalid record never reaches the capacity decision.
             for available in [0usize, needed - 1, needed] {
                 let mut dst = vec![SENTINEL; available];
                 assert_eq!(
@@ -750,7 +656,6 @@ fn companions_invalid_value_wins_over_short_capacity() {
                     "{label}: a destination of {available} bytes was modified on a value refusal"
                 );
             }
-            // The exact destination still refuses the value error.
             let mut exact = vec![0u8; needed];
             assert_eq!(
                 encode_into(&mut exact),
@@ -764,8 +669,6 @@ fn companions_invalid_value_wins_over_short_capacity() {
         }
     }
 
-    // Every allocating wrapper refuses the same mutations, so no entry point
-    // publishes a mutated record.
     assert_eq!(spaced_name.encode(), Err(ProtocolError::InvalidString));
     assert_eq!(padded_name.encode(), Err(ProtocolError::InvalidString));
     assert_eq!(foreign.encode(), Err(ProtocolError::InvalidEnum));
@@ -779,16 +682,6 @@ fn companions_invalid_value_wins_over_short_capacity() {
     assert_eq!(reversed.encode(), Err(ProtocolError::InvalidRange));
 }
 
-/// The silent-encode red this node closes, quoted from the previous surface.
-///
-/// A spawn mutated into the embedded-space name `"Mira Bell"` after
-/// construction published its name bytes silently, and a spawn mutated into
-/// the next float above the half-turn pitch published that angle silently,
-/// because the previous encoder applied no value gate of its own — it trusted
-/// the constructor and only panicked at its `expect` when the name slot
-/// overflowed the 128-byte primitive bound. Both payloads are refused by the
-/// Go validator, so the value gate now runs on every encode instead of only
-/// at construction.
 #[test]
 fn companions_mutated_public_fields_are_never_published() {
     let mut spaced = canonical_spawn();
@@ -804,15 +697,6 @@ fn companions_mutated_public_fields_are_never_published() {
     assert_eq!(bad_pitch.encode(), Err(ProtocolError::InvalidFloat));
 }
 
-/// The absent companion identity, on the wire and on this surface.
-///
-/// The plan's named red: `decode` refuses the zero UUID at `InvalidIdentity`
-/// on all three families, and the Go DTO shape has no Rust counterpart because
-/// `CompanionId` is a checked domain newtype — `try_from_bytes` refuses both
-/// the exact zero record and a non-UUIDv4 value, so no public construction
-/// path accepts the absent form and the divergence cannot be reintroduced by
-/// a later caller. The zero identity a never-addressed chat event carries
-/// stays a raw wire value in that family and never becomes a packet here.
 #[test]
 fn companions_absent_identity_is_unconstructible_and_decode_refuses_it() {
     let mut zero_spawn = COMPANION_SPAWN_WIRE;
@@ -846,20 +730,6 @@ fn companions_absent_identity_is_unconstructible_and_decode_refuses_it() {
     assert!(CompanionId::try_from_bytes(not_v4).is_err());
 }
 
-/// The latent cross-implementation boundary class.
-///
-/// The Go `CompanionSpawn.Validate` and `CompanionState.validate` fold the
-/// identity, the dimension and the pose into one predicate each with the
-/// single messages `network: invalid companion spawn` and `invalid companion
-/// state`, so a zero or non-UUIDv4 identity and the depths dimension cannot
-/// publish distinct categories on the Go side. This group therefore pins them
-/// at the Rust variants instead of registering corpus cases for them, and
-/// records them as the same latent class the remote-player and furnace
-/// families carry: a spawn or record naming dimension 1 is `InvalidEnum`,
-/// because companions are overworld-only. The depths value itself stays a
-/// constructible domain value, so unlike the identity this boundary is
-/// expressible on the outbound surface and is pinned there as well; the zero
-/// identity is decode-only because `CompanionId` refuses it.
 #[test]
 fn companions_spawn_latent_boundaries_are_pinned_here_not_in_the_corpus() {
     let mut dimension_one = COMPANION_SPAWN_WIRE;
@@ -876,8 +746,6 @@ fn companions_spawn_latent_boundaries_are_pinned_here_not_in_the_corpus() {
         Err(ProtocolError::InvalidEnum),
         "a companion state in the depths is the enum boundary"
     );
-    // The outbound surface can name the depths, and the packet gate refuses it
-    // on both families while the identity has no such value to name.
     let depths = domain::Dimension::new(1).expect("the depths is a real dimension");
     let mut foreign = canonical_spawn();
     foreign.dimension = depths;
@@ -890,10 +758,6 @@ fn companions_spawn_latent_boundaries_are_pinned_here_not_in_the_corpus() {
 
 #[test]
 fn companions_decode_rejects_every_proper_truncation() {
-    // The spawn's name slot is the one variable field: a declared length the
-    // payload cannot complete is the string boundary on both sides, matching
-    // the Go `byteDecoder.string` sentinel, while every other cut is the
-    // short-input boundary.
     for cut in 0..COMPANION_SPAWN_WIRE.len() {
         let error = CompanionSpawn::decode(&COMPANION_SPAWN_WIRE[..cut])
             .err()
@@ -908,7 +772,6 @@ fn companions_decode_rejects_every_proper_truncation() {
             "spawn: truncation at {cut} bytes reports {error:?}"
         );
     }
-    // The despawn is a fixed stride, so every cut is the short-input boundary.
     for cut in 0..COMPANION_DESPAWN_WIRE.len() {
         let error = CompanionDespawn::decode(&COMPANION_DESPAWN_WIRE[..cut])
             .err()
@@ -919,9 +782,6 @@ fn companions_decode_rejects_every_proper_truncation() {
             "despawn: truncation at {cut} bytes reports {error:?}"
         );
     }
-    // The batch's count fires before the record scan, and a cut inside the
-    // record region is the short-payload boundary the Go decoder answers with
-    // its own remaining-length message.
     for cut in 0..COMPANION_STATES_WIRE.len() {
         let error = CompanionStates::decode(&COMPANION_STATES_WIRE[..cut])
             .err()
@@ -948,10 +808,6 @@ fn companions_decode_rejects_one_trailing_byte() {
         CompanionDespawn::decode(&despawn),
         Err(ProtocolError::FrameTooLarge)
     );
-    // The companion batch is the one family whose Go decoder applies an exact
-    // remaining-length rule rather than a minimum-records rule, so a trailing
-    // byte reports the truncation boundary on both sides instead of the
-    // trailing-byte boundary a remote-player batch would publish.
     let mut states = COMPANION_STATES_WIRE.to_vec();
     states.push(0x00);
     assert_eq!(

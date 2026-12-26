@@ -45,8 +45,6 @@ impl ByteEncoder {
     }
 }
 
-/// Sequential payload decoder. Length, UTF-8, and capacity checks happen
-/// before a string is copied; trailing bytes fail after the last field.
 pub(crate) struct ByteDecoder<'a> {
     data: &'a [u8],
     offset: usize,
@@ -170,16 +168,6 @@ impl<'a> ByteDecoder<'a> {
     }
 }
 
-/// Bounded writer that publishes fixed-width fields into a caller-owned slice.
-///
-/// This is the publication half of the packet pattern: the caller validates
-/// and sizes the record first, then `publish_packet` hands the writer a window
-/// that is exactly that many bytes long. It owns no heap buffer and never
-/// allocates, so an encoder on the authoritative hot path cannot allocate
-/// through it. It performs no semantic validation either: a value rule such
-/// as a finite rotation, a slot range or a string bound is an admission
-/// decision the packet validator owns, and the writer only lays out bytes the
-/// caller already admitted.
 pub(crate) struct SliceWriter<'a> {
     dst: &'a mut [u8],
     offset: usize,
@@ -210,9 +198,6 @@ impl<'a> SliceWriter<'a> {
             return;
         };
         let Some(window) = self.dst.get_mut(self.offset..end) else {
-            // Only reachable when a caller-sized window disagrees with the
-            // bytes the record actually writes, which is a crate bug the
-            // `publish_packet` assertion catches.
             self.fail(ProtocolError::OutputTooSmall {
                 needed: end,
                 available: self.dst.len(),
@@ -259,15 +244,10 @@ impl<'a> SliceWriter<'a> {
         self.put(write_uvarint(value, &mut [0; 5]));
     }
 
-    /// Publishes the exact IEEE-754 bits of an already-admitted rotation.
-    ///
-    /// Rejecting a non-finite value is the packet validator's decision, so this
-    /// writer does not test it and cannot silently clamp an admitted angle.
     pub(crate) fn f32(&mut self, value: f32) {
         self.u32(value.to_bits());
     }
 
-    /// Completes the publication and reports how many bytes were written.
     pub(crate) fn finish(self) -> Result<usize, ProtocolError> {
         match self.err {
             Some(err) => Err(err),

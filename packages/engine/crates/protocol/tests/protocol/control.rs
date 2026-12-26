@@ -1,34 +1,15 @@
-//! Control packet families: the common fallible encode surface and the decode
-//! boundaries the seven handshake, login and keepalive records share.
-//!
-//! Every control record is a concrete packet with public mutable fields, so the
-//! group pins the design's surface order (`validate` → checked `encoded_len` →
-//! capacity check → private `publish_packet`) for each family: a short or
-//! invalid `encode_into` leaves the caller's buffer untouched, an invalid value
-//! wins over a short destination, and every proper truncation of a canonical
-//! payload rejects. The corpus evidence these families publish is executed by
-//! `tests/protocol/corpus.rs` once the controller integrates the exported
-//! assets, so this suite stays self-contained and needs no corpus files.
-
 use protocol::{Disconnect, KeepAlive, KeepAliveReply, LoginReject, LoginSuccess, ProtocolError};
 
-/// Identity the login success cases carry: version nibble 4 and variant bits 10.
 const CONTROL_PLAYER_ID: [u8; 16] = [
     0x00, 0x11, 0x22, 0x33, 0x44, 0x55, 0x46, 0x77, 0x88, 0x99, 0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff,
 ];
 
-/// The sentinel a destination buffer is filled with, so an assertion that the
-/// buffer is unchanged is an assertion about every byte.
 const SENTINEL: u8 = 0xa5;
 
 fn control_player_id() -> protocol::PlayerId {
     protocol::PlayerId::try_from_bytes(CONTROL_PLAYER_ID).expect("uuid v4 identity")
 }
 
-/// One type-erased control record for the family-generic assertions.
-///
-/// Each variant carries the record by value, so the surface tests run the same
-/// sequence for every family without generics over the packet types.
 #[derive(Debug, PartialEq)]
 enum ControlRecord {
     LoginSuccess(LoginSuccess),
@@ -80,18 +61,12 @@ impl ControlRecord {
     }
 }
 
-/// One control record family's canonical valid instance and wire payload.
-///
-/// The wire literals are the Go encoder's output for these fields, so the
-/// round-trip tests pin byte-level parity rather than self-agreement.
 struct ControlVector {
     label: &'static str,
     payload: Vec<u8>,
     build: fn() -> ControlRecord,
 }
 
-/// Nine canonical control records: the reviewed valid instance of each family
-/// beside the exact wire payload the Go encoder publishes for it.
 fn control_vectors() -> Vec<ControlVector> {
     vec![
         ControlVector {
@@ -173,7 +148,6 @@ fn control_records_round_trip_through_the_fallible_surface() {
             vector.label
         );
 
-        // An exact window publishes the reviewed bytes and reports the length.
         let mut exact = vec![0u8; length];
         let written = record
             .encode_into(&mut exact)
@@ -189,7 +163,6 @@ fn control_records_round_trip_through_the_fallible_surface() {
             vector.label
         );
 
-        // The allocating wrapper agrees byte for byte with the caller-owned one.
         let allocated = record
             .encode()
             .unwrap_or_else(|err| panic!("{}: encode fails: {err:?}", vector.label));
@@ -199,7 +172,6 @@ fn control_records_round_trip_through_the_fallible_surface() {
             vector.label
         );
 
-        // A larger destination is written only in dst[..length].
         let mut padded = vec![SENTINEL; length + 3];
         let written = record
             .encode_into(&mut padded)
@@ -221,9 +193,6 @@ fn control_records_round_trip_through_the_fallible_surface() {
             vector.label
         );
 
-        // The decoded record equals the encoded one, and re-encoding it
-        // reproduces the reviewed bytes, so both directions share one canonical
-        // form.
         let decoded = decode_of(vector.label, &vector.payload)
             .unwrap_or_else(|err| panic!("{}: decode fails: {err:?}", vector.label));
         assert_eq!(
@@ -268,9 +237,6 @@ fn control_encode_into_leaves_a_short_destination_unchanged() {
     }
 }
 
-/// One family's mutate-after-construction case: the canonical instance, the
-/// invalid value a public mutable field is set to after construction, and the
-/// error the surface has to report for it before any size or capacity decision.
 struct ControlMutation {
     label: &'static str,
     build: fn() -> ControlRecord,
@@ -375,8 +341,6 @@ fn control_mutations() -> Vec<ControlMutation> {
 fn control_invalid_value_wins_over_short_capacity() {
     for mutation in control_mutations() {
         let mut record = (mutation.build)();
-        // The unmutated record sizes the destinations, so the capacity refusal
-        // and the value refusal are compared on buffers of the same shape.
         let needed = record.encoded_len().unwrap_or_else(|err| {
             panic!(
                 "{}: the valid record fails to size: {err:?}",
@@ -385,8 +349,6 @@ fn control_invalid_value_wins_over_short_capacity() {
         });
         (mutation.mutate)(&mut record);
 
-        // The value gate runs before the size and capacity decisions, so every
-        // entry point reports the same value error for the mutated record.
         assert_eq!(
             record.validate(),
             Err(mutation.error),
@@ -406,8 +368,6 @@ fn control_invalid_value_wins_over_short_capacity() {
             mutation.label
         );
 
-        // A short destination refuses with the value error, not a capacity
-        // error, and is left untouched.
         let mut short = vec![SENTINEL; needed - 1];
         assert_eq!(
             record.encode_into(&mut short),
@@ -421,7 +381,6 @@ fn control_invalid_value_wins_over_short_capacity() {
             mutation.label
         );
 
-        // An exact destination refuses the same way and is left untouched too.
         let mut exact = vec![SENTINEL; needed];
         assert_eq!(
             record.encode_into(&mut exact),
@@ -439,10 +398,6 @@ fn control_invalid_value_wins_over_short_capacity() {
 
 #[test]
 fn control_login_success_has_no_invalid_value_to_mutate_into() {
-    // The login success record carries a checked identity and a seed with no
-    // value rule, so no field mutation can make it invalid. The family still
-    // exposes the common surface: the gate exists, stays total, and both fields
-    // can be rewritten without breaking the record.
     let mut success = LoginSuccess::new(control_player_id(), 0);
     success.validate().expect("a zero seed is legal");
     success.world_seed = u64::MAX;
@@ -553,14 +508,6 @@ fn control_decode_rejects_the_pinned_invalid_values() {
 
 #[test]
 fn control_an_incomplete_message_payload_is_truncated() {
-    // A declared message length the remaining payload cannot complete is an
-    // incomplete payload, so the control message reader reports `Truncated`
-    // rather than the `InvalidString` the shared string primitive reports for
-    // the same bytes: the Go decoder answers that condition with the same
-    // sentinel as a malformed UTF-8 message, and the frozen corpus category for
-    // an incomplete payload is `truncated`. The reader owns that boundary for
-    // the three message-carrying control families, so the corpus and the Rust
-    // consumer publish one category.
     assert_eq!(
         LoginReject::decode(&[0x01, 0x02, b'n']),
         Err(ProtocolError::Truncated)

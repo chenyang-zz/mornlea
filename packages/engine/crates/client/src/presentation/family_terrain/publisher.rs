@@ -16,27 +16,17 @@ impl TerrainPublisher {
         &self.published
     }
 
-    /// The number of live admission-summary slots. Bounded by the sections
-    /// currently published, still in flight, or retry-owned — every other
-    /// admission (removed, reset, dead retry, dropped drain) releases its
-    /// slot in the same step that releases its geometry.
     pub fn summary_slots(&self) -> usize {
         self.summaries.len()
     }
 
-    /// The number of upserts a rejected frame left retry-owned. Zero after
-    /// every accepted publication.
     pub fn retry_owned(&self) -> usize {
         self.retry.len()
     }
 
     /// Admits one near preparation job through the real queue while
     /// recording the payload's material/light summary under its exact
-    /// resource key. The queue stays the owner of storage, work and
-    /// retention; a rejected admission returns the complete job unchanged
-    /// without changing any accepted summary. Each full key retains its own
-    /// summary until its queue, publication and retry ownership ends. Far jobs
-    /// belong to the selection's dispatch and carry no near summary.
+    /// resource key.
     pub fn admit_near(
         &mut self,
         queue: &mut PreparationQueue,
@@ -78,7 +68,6 @@ impl TerrainPublisher {
         )
     }
 
-    /// Near and far admissions share a step allowance while queued work keeps its full budget.
     #[allow(clippy::too_many_arguments)]
     pub(crate) fn prepare_with_dispatch_limit(
         &mut self,
@@ -91,8 +80,6 @@ impl TerrainPublisher {
         far_jobs: u16,
     ) -> Result<TerrainPublication, ClientError> {
         if selection.epoch() != view.frame_epoch() {
-            // A selection of another epoch never feeds this frame; the
-            // frame's terrain family must be rebased by its controller.
             return Err(ClientError::StaleEpoch);
         }
         selection.set_frame_center(lod::tile_from_chunk(center), &self.published);
@@ -205,8 +192,6 @@ impl TerrainPublisher {
     /// Releases exact prior keys and moves prebuilt references after whole-frame validation.
     /// This single-owner commit performs no allocation or fallible work.
     pub fn commit(&mut self, queue: &mut PreparationQueue, publication: TerrainPublication) {
-        // Prepare already pruned unowned summaries. Only this retirement
-        // list loses its last reference during the allocation-free commit.
         for key in &publication.retire {
             let _ = queue.forget(key);
             self.forget_summary(key);
@@ -287,15 +272,11 @@ impl TerrainPublisher {
         }
     }
 
-    /// Drops one exact admission-summary slot whose candidate just left the
-    /// publishable set.
     fn forget_summary(&mut self, key: &PreparedResourceKey) {
         self.summaries.retain(|(held, _)| held != key);
     }
 }
 
-/// Submitting only adds ownership. While both owners are borrowed here,
-/// no result can be drained, forgotten or invalidated between submissions.
 pub(crate) struct NearAdmissions<'a> {
     publisher: &'a mut TerrainPublisher,
     queue: &'a mut PreparationQueue,

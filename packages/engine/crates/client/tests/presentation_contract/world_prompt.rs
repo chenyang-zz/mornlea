@@ -1,5 +1,3 @@
-//! Prompt projection tests over real confirmed block content and recorded targets.
-
 use client::contracts::{
     ClientError, ClientLimits, ConfirmedRevision, ObservationKey, SessionEpoch,
     registered_label_text,
@@ -24,11 +22,8 @@ use domain::{
 };
 use protocol::{KeepAlive, ServerPacket};
 
-/// The epoch every fixture mirror and observation key carries.
 const EPOCH: u64 = 21;
 
-/// One checked world state fixture, the environment half of a player
-/// publication the fixtures keep constant.
 fn world_state() -> WorldState {
     WorldState::try_new(WorldStateParts {
         day_phase_offset: 0,
@@ -41,8 +36,6 @@ fn world_state() -> WorldState {
     .expect("checked world state")
 }
 
-/// One neutral survival record, the non-environment half of a player
-/// publication the fixtures keep constant.
 fn survival() -> SurvivalState {
     SurvivalState::try_new(SurvivalStateParts {
         health: 20,
@@ -54,9 +47,6 @@ fn survival() -> SurvivalState {
     .expect("checked survival fixture")
 }
 
-/// One overworld player publication at the caller's server tick: ready,
-/// unreset, idle mining and a neutral pose, so the queue fixtures differ
-/// only where a row names a difference.
 fn player_event(tick: u64) -> Event {
     Event::PlayerState(PlayerState::new(PlayerStateParts {
         server_tick: tick,
@@ -81,7 +71,6 @@ fn packet(event: Event) -> ServerPacket {
     ServerPacket::try_from(event).expect("publication converts to its packet")
 }
 
-/// An admitted real mirror provider with no observations yet.
 fn admitted_mirror(epoch: u64) -> MirrorProvider {
     let epoch = SessionEpoch::try_new(epoch).expect("epoch");
     let mut provider =
@@ -90,8 +79,6 @@ fn admitted_mirror(epoch: u64) -> MirrorProvider {
     provider
 }
 
-/// Commits one publication through the real mirror provider, so the retained
-/// observation queue carries the actual source keys and the derived tick.
 fn commit(provider: &mut MirrorProvider, event: Event) {
     let next = provider.mirror().revision().get() + 1;
     let key = ObservationKey::try_new(provider.mirror().epoch(), ConfirmedRevision::new(next), 0)
@@ -101,16 +88,11 @@ fn commit(provider: &mut MirrorProvider, event: Event) {
     provider.commit(&staged).expect("committed observation");
 }
 
-/// One checked recorded ray target at the caller's position and source
-/// revision — the checked constructor surface the replay owner publishes
-/// through, so the fixtures carry exactly the seam the projection consumes.
 fn recorded_target(x: i32, y: i32, z: i32, revision: u64) -> RayTarget {
     RayTarget::try_new(BlockPos::new(x, y, z), ConfirmedRevision::new(revision))
         .expect("checked recorded target")
 }
 
-/// The projection-view state owners a fixture keeps alive beside the
-/// borrowed mirror and observation queue.
 struct ViewFixture {
     input: InputProjectionState,
     player: PlayerProjectionState,
@@ -156,22 +138,16 @@ impl ViewFixture {
         self
     }
 
-    /// Publishes the recorded target of the confirmed pose's look ray
-    /// through its checked constructor surface.
     fn with_confirmed_target(mut self, target: Option<RayTarget>) -> Self {
         self.player = self.player.with_confirmed_target(target);
         self
     }
 
-    /// Publishes the recorded target of the predicted pose's own look ray
-    /// through its checked constructor surface.
     fn with_predicted_target(mut self, target: Option<RayTarget>) -> Self {
         self.player = self.player.with_predicted_target(target);
         self
     }
 
-    /// Builds one immutable projection view over the supplied mirror and
-    /// observation queue.
     fn view<'a>(
         &'a self,
         mirror: &'a ConfirmedMirror,
@@ -195,8 +171,6 @@ impl ViewFixture {
         .expect("projection view")
     }
 
-    /// The candidate view of one provider's committed state: the next
-    /// revision the coherent frame would carry.
     fn view_of<'a>(&'a self, provider: &'a MirrorProvider) -> ProjectionView<'a> {
         let revision = ConfirmedRevision::new(provider.mirror().revision().get() + 1);
         self.view(
@@ -208,13 +182,10 @@ impl ViewFixture {
     }
 }
 
-/// The shared fixture owners; the per-view epoch and revision are supplied
-/// when the view itself is built.
 fn view_fixture() -> ViewFixture {
     ViewFixture::new()
 }
 
-/// An absent world context emits no prompt fact, even with an empty queue.
 #[test]
 fn missing_world_context_projects_no_record() {
     let provider = admitted_mirror(EPOCH);
@@ -410,9 +381,6 @@ fn predicted_pose_selects_its_target_without_confirmed_fallback() {
     );
 }
 
-/// `purity`: the projection is a pure function of the immutable view —
-/// repeated calls over the same view return equal records, target-present
-/// and target-absent states alike.
 #[test]
 fn projection_is_pure() {
     let mut provider = admitted_mirror(EPOCH);
@@ -433,9 +401,6 @@ fn projection_is_pure() {
     assert_eq!(first, second, "repeated calls over a targeted view agree");
 }
 
-/// `old epoch`: an observation from another epoch rejects the whole
-/// projection with `StaleEpoch`, exactly as every sibling world-UI provider
-/// refuses a queue the frame epoch does not own — never a partial prefix.
 #[test]
 fn old_epoch_observation_rejects_whole() {
     let mut provider = admitted_mirror(EPOCH);
@@ -454,9 +419,6 @@ fn old_epoch_observation_rejects_whole() {
     );
 }
 
-/// `non-event packet`: a queue that mixes one valid publication with a
-/// packet that is not a checked event publication rejects the whole
-/// projection with `InvalidInput` — never a partial prefix.
 #[test]
 fn non_event_packet_rejects_whole() {
     let mut provider = admitted_mirror(EPOCH);
@@ -483,11 +445,6 @@ fn non_event_packet_rejects_whole() {
     );
 }
 
-/// `label boundary pins`: the checked registered-text constructor the
-/// prompt label chain consumes. A registered id checks through the
-/// `Target` bound with its registered kind, the first unregistered id and
-/// the far-outside id stay absent (None, never invented text), and at the
-/// checked byte boundary 64 bytes admit while 65 reject typed.
 #[test]
 fn registered_label_boundary_pins() {
     let registered = registered_label_text(2)

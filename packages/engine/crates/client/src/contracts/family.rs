@@ -1,8 +1,6 @@
 use super::*;
 use crate::presentation::{BoundedText, TextKind};
 
-/// The logical family identity. Numeric descriptors are assigned later by the
-/// exclusive registry owner; feature workers use these logical keys only.
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub struct FamilyKey {
     pub logical_name: &'static str,
@@ -10,7 +8,6 @@ pub struct FamilyKey {
     pub minor: u16,
 }
 
-/// The ten logical family names in contract order.
 pub const FAMILY_SESSION: &str = "session";
 pub const FAMILY_INPUT: &str = "input";
 pub const FAMILY_TERRAIN: &str = "terrain";
@@ -23,8 +20,7 @@ pub const FAMILY_LIFECYCLE: &str = "lifecycle";
 pub const FAMILY_DIAGNOSTICS: &str = "diagnostics";
 
 impl FamilyKey {
-    /// Publishes a major 1 / minor 0 key under a known logical name. An
-    /// unknown name or a non-1.0 version is a contract drift and rejects.
+    /// Publishes a major 1 / minor 0 key under a known logical name.
     pub fn try_new(logical_name: &'static str) -> Result<Self, ClientError> {
         let known = matches!(
             logical_name,
@@ -99,25 +95,11 @@ impl RecordHeader {
         self.operation
     }
 
-    /// The owned byte charge of the header: epoch, revision, the optional
-    /// tick tag and value, and the operation tag.
     pub(crate) fn owned_bytes(&self) -> usize {
         8 + 8 + 1 + self.source_tick.map_or(0, |_| 8) + 1
     }
 }
 
-/// The registered block display-name table, ported verbatim from the Go
-/// registration data.
-///
-/// Source: `packages/shared/core/block_name.go` (sha256
-/// `bf124b00b577b997a9087059306a7d8149b8ed0a9bf5aabb5f98fce190882ef6`, last
-/// touched by source commit `23ae7916f`), indexed by block id in the exact
-/// order the Go `blockDisplayNames` array declares. The table is data only:
-/// labels outside the registry do not exist and no text is invented here.
-/// The bound is the exclusive sentinel the Go `core.RegisteredBlock` gate
-/// applies, which the accepted domain crate publishes as
-/// `domain::registered_block` (`BLOCK_ID_MAX` = 90); the lookup
-/// reuses that accepted rule instead of restating the bound.
 static BLOCK_DISPLAY_NAMES: [&str; 90] = [
     "空气",
     "屏障",

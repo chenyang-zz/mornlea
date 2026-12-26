@@ -1,9 +1,5 @@
 #![allow(clippy::type_complexity)]
 
-//! Foundation registration, dependency-direction, and framing contracts for
-//! `protocol`. Remaining packet-family ports land one inventory row
-//! at a time.
-
 use std::fs;
 use std::path::PathBuf;
 
@@ -1077,10 +1073,6 @@ fn chat_command_rejects_blank_control_and_malformed_payload() {
         protocol::ChatCommand::decode(&[0x00]),
         Err(protocol::ProtocolError::InvalidString)
     );
-    // A declared length the remaining payload cannot complete is an
-    // incomplete payload: the family's own reader reports `Truncated`, which
-    // is the frozen corpus category the Go producer publishes for the same
-    // bytes through its rejected-proper-prefix resolver.
     assert_eq!(
         protocol::ChatCommand::decode(&[0x08, 0x63, 0x68, 0x6f]),
         Err(protocol::ProtocolError::Truncated)
@@ -1366,7 +1358,6 @@ fn block_changes_rejects_invalid_revision_position_and_malformed_payload() {
         )
         .is_err()
     );
-    // The block must stay inside the announced chunk.
     assert!(
         protocol::BlockChanges::new(
             domain::Dimension::OVERWORLD,
@@ -1383,10 +1374,6 @@ fn block_changes_rejects_invalid_revision_position_and_malformed_payload() {
         )
         .is_err()
     );
-    // World span ends below the highest Y. The Y-span check is the range
-    // boundary, distinct from the unregistered-numbering boundary below: the
-    // Go validator answers the two with different messages, so the split gate
-    // reports a different variant for each.
     assert_eq!(
         protocol::BlockChanges::new(
             domain::Dimension::OVERWORLD,
@@ -1403,7 +1390,6 @@ fn block_changes_rejects_invalid_revision_position_and_malformed_payload() {
         ),
         Err(protocol::ProtocolError::InvalidRange)
     );
-    // Unregistered block numbers are rejected as the enum boundary.
     assert_eq!(
         protocol::BlockChanges::new(
             domain::Dimension::OVERWORLD,
@@ -1420,7 +1406,6 @@ fn block_changes_rejects_invalid_revision_position_and_malformed_payload() {
         ),
         Err(protocol::ProtocolError::InvalidEnum)
     );
-    // Records must be sorted by chunk-ordered block index.
     assert!(
         protocol::BlockChanges::new(
             domain::Dimension::OVERWORLD,
@@ -1440,7 +1425,6 @@ fn block_changes_rejects_invalid_revision_position_and_malformed_payload() {
         )
         .is_err()
     );
-    // Truncated and trailing payloads fail before publication.
     assert!(protocol::BlockChanges::decode(&valid.encode().expect("encode")[..42]).is_err());
     let mut trailing = valid.encode().expect("encode");
     trailing.push(0x00);
@@ -1480,9 +1464,7 @@ fn forget_chunks_rejects_empty_duplicate_and_malformed_payload() {
         protocol::ForgetChunks::new(domain::Dimension::OVERWORLD, vec![(1, -1), (1, -1)],).is_err()
     );
     assert!(protocol::ForgetChunks::new(domain::Dimension::DEPTHS, vec![(1, -1), (2, 3)],).is_ok());
-    // A truncated batch never publishes partial coordinates.
     assert!(protocol::ForgetChunks::decode(&forget.encode().expect("encode")[..17]).is_err());
-    // A zero count carries no observable meaning.
     assert!(protocol::ForgetChunks::decode(&[0, 0, 0, 0, 0]).is_err());
     let mut trailing = forget.encode().expect("encode");
     trailing.push(0x00);
@@ -1540,12 +1522,10 @@ fn companion_despawn_rejects_invalid_identity_and_malformed_payload() {
     );
 }
 
-/// Wraps one nonzero hostile identity the domain rule admits.
 fn hostile_id(id: u64) -> protocol::HostileId {
     protocol::HostileId::try_new(id).expect("reviewed nonzero hostile identity")
 }
 
-/// Wraps one nonzero passive identity the domain rule admits.
 fn passive_id(id: u64) -> protocol::PassiveId {
     protocol::PassiveId::try_new(id).expect("reviewed nonzero passive identity")
 }
@@ -1583,8 +1563,6 @@ fn hostile_despawn_rejects_unsorted_zero_and_malformed_payload() {
     assert!(protocol::HostileDespawn::new(1, Vec::new()).is_err());
     assert!(protocol::HostileDespawn::new(1, vec![hostile_id(7), hostile_id(7)]).is_err());
     assert!(protocol::HostileDespawn::new(1, vec![hostile_id(9), hostile_id(7)]).is_err());
-    // A zero identity is refused where the identity is read, because the
-    // checked domain `HostileId` has no zero form to construct.
     let mut zero_id = vec![1, 0, 0, 0, 0, 0, 0, 0, 0x01];
     zero_id.extend_from_slice(&[0, 0, 0, 0, 0, 0, 0, 0]);
     assert_eq!(
@@ -1597,12 +1575,9 @@ fn hostile_despawn_rejects_unsorted_zero_and_malformed_payload() {
     }
     over.push(hostile_id(u64::from(protocol::MAX_HOSTILE_RECORDS) + 1));
     assert!(protocol::HostileDespawn::new(1, over).is_err());
-    // A payload whose length disagrees with the count is rejected whole.
     let mut short = vec![1, 0, 0, 0, 0, 0, 0, 0, 0x02];
     short.extend_from_slice(&[7, 0, 0, 0, 0, 0, 0, 0]);
     assert!(protocol::HostileDespawn::decode(&short).is_err());
-    // A payload longer than the declared records fails the exact-length
-    // check before any record is published.
     let padded = vec![1, 0, 0, 0, 0, 0, 0, 0, 0x01, 7, 0, 0, 0, 0, 0, 0, 0, 0];
     assert_eq!(
         protocol::HostileDespawn::decode(&padded),
@@ -1641,8 +1616,6 @@ fn projectile_despawn_rejects_unsorted_zero_and_malformed_payload() {
     assert!(protocol::ProjectileDespawn::new(1, Vec::new()).is_err());
     assert!(protocol::ProjectileDespawn::new(1, vec![projectile_id(4), projectile_id(4)]).is_err());
     assert!(protocol::ProjectileDespawn::new(1, vec![projectile_id(9), projectile_id(4)]).is_err());
-    // A zero identity is refused where the identity is read, because the
-    // checked domain `ProjectileId` has no zero form to construct.
     let mut zero_id = vec![1, 0, 0, 0, 0, 0, 0, 0, 0x01];
     zero_id.extend_from_slice(&[0, 0, 0, 0, 0, 0, 0, 0]);
     assert_eq!(
@@ -1706,8 +1679,6 @@ fn passive_despawn_rejects_unsorted_zero_reason_and_malformed_payload() {
     };
     assert!(protocol::PassiveDespawn::new(1, Vec::new()).is_err());
     assert!(protocol::PassiveDespawn::new(1, vec![died, vanished]).is_err());
-    // A zero identity is refused where the identity is read, because the
-    // checked domain `PassiveId` has no zero form to construct.
     let mut zero_id = vec![1, 0, 0, 0, 0, 0, 0, 0, 0x01];
     zero_id.extend_from_slice(&[0, 0, 0, 0, 0, 0, 0, 0]);
     zero_id.push(0);
@@ -1725,7 +1696,6 @@ fn passive_despawn_rejects_unsorted_zero_reason_and_malformed_payload() {
         ),
         Err(protocol::ProtocolError::InvalidEnum)
     );
-    // A payload whose length disagrees with the count is rejected whole.
     let short = vec![1, 0, 0, 0, 0, 0, 0, 0, 0x02, 4, 0, 0, 0, 0, 0, 0, 0, 0];
     assert!(protocol::PassiveDespawn::decode(&short).is_err());
     assert!(protocol::PassiveDespawn::decode(&[1, 0, 0, 0, 0, 0, 0, 0, 0]).is_err());
@@ -1768,7 +1738,6 @@ fn chest_state_rejects_wrong_reference_and_malformed_payload() {
         generation: 11,
     };
     let items = [protocol::ItemStack::EMPTY; protocol::CHEST_SLOTS];
-    // A chest state must name a chest, not a furnace.
     assert!(protocol::ChestState::new(furnace, items).is_err());
     assert!(protocol::ChestState::new(protocol::ContainerRef::NONE, items).is_err());
     let chest = protocol::ContainerRef {
@@ -1781,12 +1750,10 @@ fn chest_state_rejects_wrong_reference_and_malformed_payload() {
     };
     let state = protocol::ChestState::new(chest, items).expect("state");
     let payload = state.encode().expect("encode");
-    // A registered chest reference is accepted and round-trips.
     assert_eq!(
         protocol::ChestState::decode(&payload).expect("decode"),
         state
     );
-    // Truncated and trailing payloads fail before publication.
     assert!(protocol::ChestState::decode(&payload[..payload.len() - 1]).is_err());
     let mut trailing = payload.clone();
     trailing.push(0x00);
@@ -1975,12 +1942,10 @@ fn crafting_state_round_trip_preserves_golden_bytes() {
     assert_eq!(protocol::CraftingState::PACKET_ID, 21);
     assert_eq!(payload.len(), 1 + 9 * 5 + 5);
     assert_eq!(payload[0], 3);
-    // Grid slot 0 carries the stone stack, slot 4 the stick, the rest empty.
     assert_eq!(&payload[1..6], &[0x01, 0x00, 0x02, 0x00, 0x00]);
     assert_eq!(&payload[6..21], &[0x00; 15]);
     assert_eq!(&payload[21..26], &[0x25, 0x00, 0x01, 0x00, 0x00]);
     assert_eq!(&payload[26..46], &[0x00; 20]);
-    // The derived output slot is always present.
     assert_eq!(&payload[46..51], &[0x04, 0x00, 0x04, 0x00, 0x00]);
     assert_eq!(protocol::CraftingState::PACKET_ID, 21);
     assert_eq!(payload.len(), 1 + 9 * 5 + 5);
@@ -2007,7 +1972,6 @@ fn crafting_state_rejects_unknown_size_residue_and_malformed_payload() {
         .is_ok()
     );
     personal[4] = protocol::ItemStack::try_new(1, 1, 0).expect("stone");
-    // A personal grid may not carry residue beyond its own size.
     assert!(
         protocol::CraftingState::new(
             protocol::CRAFTING_GRID_SIZE_PERSONAL,
@@ -2151,7 +2115,6 @@ fn hostile_spawn_round_trip_preserves_batch_bytes() {
     assert_eq!(&payload[33..37], &[0x00, 0x00, 0xa0, 0x3f]);
     assert_eq!(payload[37], 14);
     assert_eq!(payload[38], 1);
-    // The second record starts at the fixed 30-byte stride after the first.
     assert_eq!(&payload[39..43], &[0x09, 0, 0, 0]);
     assert_eq!(payload.len(), 9 + 2 * 30);
     assert_eq!(
@@ -2186,8 +2149,6 @@ fn hostile_spawn_rejects_invalid_records_and_malformed_payload() {
     }
     assert!(protocol::HostileSpawn::new(1, vec![base(record), base(record)]).is_err());
     assert!(protocol::HostileSpawn::new(1, Vec::new()).is_err());
-    // A zero identity is refused where the identity is read, because the
-    // checked domain `HostileId` has no zero form to construct.
     let mut zero_id = vec![0, 0, 0, 0, 0, 0, 0, 0, 0x01];
     zero_id.extend_from_slice(&[0u8; 30]);
     assert_eq!(
@@ -2227,7 +2188,6 @@ fn hostile_state_round_trip_preserves_batch_bytes() {
         &[0x08, 0x07, 0x06, 0x05, 0x04, 0x03, 0x02, 0x01, 0x01]
     );
     assert_eq!(&payload[9..17], &[0x07, 0, 0, 0, 0, 0, 0, 0]);
-    // Position is 2.5, 1.0, -3.25 and velocity 0.5, -1.25, 0.0 in that order.
     assert_eq!(&payload[17..21], &[0x00, 0x00, 0x20, 0x40]);
     assert_eq!(&payload[21..25], &[0x00, 0x00, 0x80, 0x3f]);
     assert_eq!(&payload[25..29], &[0x00, 0x00, 0x50, 0xc0]);
@@ -2262,8 +2222,6 @@ fn hostile_state_rejects_invalid_records_and_malformed_payload() {
     }
     assert!(protocol::HostileState::new(1, vec![record, record]).is_err());
     assert!(protocol::HostileState::new(1, Vec::new()).is_err());
-    // A zero identity is refused where the identity is read, because the
-    // checked domain `HostileId` has no zero form to construct.
     let mut zero_id = vec![0, 0, 0, 0, 0, 0, 0, 0, 0x01];
     zero_id.extend_from_slice(&[0u8; 38]);
     assert_eq!(
@@ -2325,7 +2283,6 @@ fn player_state_round_trip_preserves_golden_bytes() {
     assert_eq!(&payload[64..68], &[0x03, 0x00, 0x00, 0x00]);
     assert_eq!(&payload[68..72], &0.4f32.to_le_bytes());
     assert_eq!(payload[72], 0x01);
-    // Health, then the u16 oxygen, lock the survival field order.
     assert_eq!(payload[73], 0x0f);
     assert_eq!(&payload[74..76], &[0x2c, 0x01]);
     assert_eq!(&payload[80..88], &24000u64.to_le_bytes());
@@ -2334,8 +2291,6 @@ fn player_state_round_trip_preserves_golden_bytes() {
         active
     );
 
-    // A mid-range oxygen and day phase offset prove both are u16 little-endian
-    // in their own slots rather than adjacent zero-value neighbours.
     let drowned = protocol::PlayerState::new(
         0,
         0,
@@ -2378,8 +2333,6 @@ fn player_state_round_trip_preserves_golden_bytes() {
         drowned
     );
 
-    // Weather, season, in-season progress, temperature and armor points are the
-    // five trailing bytes; a mid-value sample per byte pins the order.
     let seasonal = protocol::PlayerState::new(
         0,
         0,
@@ -2499,8 +2452,6 @@ fn player_state_rejects_out_of_range_fields_and_malformed_payload() {
         );
     }
 
-    // An inactive mining block must be entirely empty, and an active one must
-    // carry progress strictly below the requirement.
     let mut dirty_inactive = active.clone();
     dirty_inactive.mining_active = false;
     dirty_inactive.mining_target = protocol::BlockPos { x: 1, y: 0, z: 0 };
@@ -2525,8 +2476,6 @@ fn player_state_rejects_out_of_range_fields_and_malformed_payload() {
         protocol::PlayerState::decode(&padded),
         Err(protocol::ProtocolError::TrailingBytes)
     );
-    // An out-of-range weather byte is rejected by the same validation the Go
-    // decoder applies after the last field.
     let mut bad_weather_payload = payload.clone();
     bad_weather_payload[88] = 3;
     assert!(protocol::PlayerState::decode(&bad_weather_payload).is_err());
@@ -2550,8 +2499,6 @@ fn companion_spawn_round_trip_preserves_golden_bytes() {
     .expect("spawn");
     let payload = spawn.encode().expect("encode spawn");
     assert_eq!(protocol::CompanionSpawn::PACKET_ID, 17);
-    // 16 ID + (1 length prefix + 4 name) + 8 tick + 4 dimension + 12 position
-    // + 4 yaw + 4 pitch.
     assert_eq!(payload.len(), 53);
     assert_eq!(&payload[..16], &spawn.companion_id().bytes());
     assert_eq!(payload[16], 4);
@@ -2629,8 +2576,6 @@ fn companion_spawn_rejects_invalid_identity_name_and_pose() {
         protocol::CompanionSpawn::decode(&padded),
         Err(protocol::ProtocolError::TrailingBytes)
     );
-    // A name length prefix that overruns the remaining payload is rejected
-    // before any bytes are copied.
     let mut bad_length = payload.clone();
     bad_length[16] = 200;
     assert!(protocol::CompanionSpawn::decode(&bad_length).is_err());
@@ -2681,7 +2626,6 @@ fn companion_states_round_trip_preserves_batch_bytes() {
     assert_eq!(&payload[41..45], &[0x00, 0x00, 0xa0, 0x3f]);
     assert_eq!(&payload[45..49], &[0x00, 0x00, 0x00, 0xbf]);
     assert_eq!(payload[49], 1);
-    // The second record starts one fixed 41-byte stride later.
     assert_eq!(&payload[50..66], &second.bytes());
     assert_eq!(payload[90], 0);
     assert_eq!(
@@ -2742,7 +2686,6 @@ fn companion_states_rejects_unsorted_invalid_and_malformed_payload() {
         .is_err(),
         "accepted descending companion state records"
     );
-    // The batch ceiling is the shared companion activity limit.
     let mut full = Vec::new();
     for index in 0..protocol::MAX_COMPANION_STATES {
         full.push(protocol::CompanionState {
@@ -2787,8 +2730,6 @@ fn companion_states_rejects_unsorted_invalid_and_malformed_payload() {
         protocol::CompanionStates::decode(&padded),
         Err(protocol::ProtocolError::Truncated)
     );
-    // A count that does not match the remaining record bytes is rejected
-    // before any record is read.
     let mut mismatched = payload.clone();
     mismatched[8] = 2;
     assert_eq!(
@@ -2832,7 +2773,6 @@ fn item_drop_upserts_round_trip_preserves_batch_bytes() {
     assert_eq!(payload.len(), 8 + 1 + 2 * 26);
     assert_eq!(&payload[..8], &0x0102_0304_0506_0708u64.to_le_bytes());
     assert_eq!(payload[8], 2);
-    // One drop is a 17-byte identity, a u32 block index, and a 5-byte stack.
     assert_eq!(&payload[9..13], &[0x00, 0x00, 0x00, 0x00]);
     assert_eq!(payload[21], 1);
     assert_eq!(&payload[22..26], &1u32.to_le_bytes());
@@ -2840,7 +2780,6 @@ fn item_drop_upserts_round_trip_preserves_batch_bytes() {
     assert_eq!(&payload[30..32], &protocol::ITEM_STONE.to_le_bytes());
     assert_eq!(payload[32], 5);
     assert_eq!(&payload[33..35], &[0x00, 0x00]);
-    // The second record starts one fixed 26-byte stride later.
     assert_eq!(payload[47], 2);
     assert_eq!(&payload[56..58], &protocol::ITEM_COAL.to_le_bytes());
     assert_eq!(payload[58], 10);
@@ -2883,9 +2822,6 @@ fn item_drop_upserts_rejects_invalid_records_and_malformed_payload() {
         durability: 200,
         ..drop
     };
-    // A `DropId` is a validated newtype, so an out-of-range slot or a zero
-    // generation cannot be built at all; the two rejections are asserted at
-    // the identity constructor above instead of through the batch.
     for bad in [
         bad_block_index,
         unregistered_item,
@@ -2926,8 +2862,6 @@ fn item_drop_upserts_rejects_invalid_records_and_malformed_payload() {
         protocol::ItemDropUpserts::decode(&padded),
         Err(protocol::ProtocolError::TrailingBytes)
     );
-    // A count that does not match the remaining record bytes is rejected
-    // before any record is read.
     let mut mismatched = payload.clone();
     mismatched[8] = 2;
     assert_eq!(
@@ -2961,7 +2895,6 @@ fn item_drop_removes_round_trip_preserves_batch_bytes() {
     assert_eq!(&payload[9..13], &[0x00, 0x00, 0x00, 0x00]);
     assert_eq!(payload[21], 1);
     assert_eq!(&payload[22..26], &1u32.to_le_bytes());
-    // The second identity starts one fixed 17-byte stride later.
     assert_eq!(payload[38], 2);
     assert_eq!(&payload[39..43], &7u32.to_le_bytes());
     assert_eq!(
@@ -2986,8 +2919,6 @@ fn item_drop_removes_rejects_invalid_ids_and_malformed_payload() {
         protocol::ItemDropRemoves::new(1, vec![second, first]).is_err(),
         "accepted descending drop identities"
     );
-    // The same identity space as the upsert batch, so the slot and generation
-    // rules are enforced by `DropId` itself.
     assert!(
         protocol::DropId::try_new(0, domain::ChunkPos::new(0, 0), 32, 1).is_err(),
         "accepted a drop slot outside the fixed per-chunk array"
@@ -3039,8 +2970,6 @@ fn remote_player_spawn_round_trip_preserves_golden_bytes() {
     .expect("spawn");
     let payload = spawn.encode().expect("encode spawn");
     assert_eq!(protocol::RemotePlayerSpawn::PACKET_ID, 7);
-    // 16 identity + (1 length prefix + 3 name bytes) + 8 tick + 4 dimension
-    // + 12 position + 4 yaw + 4 pitch.
     assert_eq!(payload.len(), 52);
     assert_eq!(
         &payload[..16],
@@ -3062,7 +2991,6 @@ fn remote_player_spawn_round_trip_preserves_golden_bytes() {
         protocol::RemotePlayerSpawn::decode(&payload).expect("decode"),
         spawn
     );
-    // Remote players, unlike companions and mobs, may appear in the depths.
     let depths = protocol::RemotePlayerSpawn::new(
         spawn.player_id(),
         "陈".to_owned(),
@@ -3143,8 +3071,6 @@ fn remote_player_spawn_rejects_invalid_identity_name_and_pose() {
         protocol::RemotePlayerSpawn::decode(&padded),
         Err(protocol::ProtocolError::TrailingBytes)
     );
-    // A name length prefix that overruns the remaining payload is rejected
-    // before any bytes are copied.
     let mut bad_length = payload.clone();
     bad_length[16] = 200;
     assert!(protocol::RemotePlayerSpawn::decode(&bad_length).is_err());
@@ -3189,7 +3115,6 @@ fn remote_player_states_round_trip_preserves_golden_bytes() {
         protocol::RemotePlayerStates::decode(&payload).expect("decode"),
         states
     );
-    // The depths are a legal dimension for a peer session, as for its spawn.
     let depths = protocol::RemotePlayerStates::new(
         2,
         vec![protocol::RemotePlayerState {
@@ -3255,8 +3180,6 @@ fn remote_player_states_rejects_unsorted_invalid_and_malformed_payload() {
         .is_err(),
         "accepted descending remote player state records"
     );
-    // The batch ceiling is the fixed peer-session budget, not the companion
-    // activity limit.
     let full: Vec<_> = (0..protocol::MAX_REMOTE_PLAYER_STATES)
         .map(|index| protocol::RemotePlayerState {
             player_id: protocol::PlayerId::try_from_bytes([
@@ -3312,8 +3235,6 @@ fn remote_player_states_rejects_unsorted_invalid_and_malformed_payload() {
     let mut over = payload.clone();
     over[8] = (protocol::MAX_REMOTE_PLAYER_STATES + 1) as u8;
     assert!(protocol::RemotePlayerStates::decode(&over).is_err());
-    // A payload above the fixed wire ceiling is rejected before any record is
-    // read, which is the pre-allocation guard the Go decoder applies.
     let oversized = vec![0u8; protocol::REMOTE_PLAYER_STATES_MAX_WIRE_BYTES + 1];
     assert_eq!(
         protocol::RemotePlayerStates::decode(&oversized),
@@ -3353,7 +3274,6 @@ fn passive_spawn_round_trip_preserves_batch_bytes() {
     assert_eq!(&payload[21..25], &[0x00, 0x00, 0x20, 0x40]);
     assert_eq!(&payload[33..37], &[0x00, 0x00, 0xa0, 0x3f]);
     assert_eq!(payload[37], 14);
-    // The second record starts one fixed 29-byte stride later.
     assert_eq!(&payload[38..46], &[0x09, 0, 0, 0, 0, 0, 0, 0]);
     assert_eq!(payload[66], 20);
     assert_eq!(
@@ -3388,8 +3308,6 @@ fn passive_spawn_rejects_invalid_records_and_malformed_payload() {
     }
     assert!(protocol::PassiveSpawn::new(1, vec![record, record]).is_err());
     assert!(protocol::PassiveSpawn::new(1, Vec::new()).is_err());
-    // The protocol ceiling is the record budget, not the smaller live capacity
-    // the authority converges on.
     let full: Vec<_> = (1..=protocol::MAX_PASSIVE_SPAWN_RECORDS as u64)
         .map(|id| protocol::PassiveSpawnRecord {
             id: passive_id(id),
@@ -3400,8 +3318,6 @@ fn passive_spawn_rejects_invalid_records_and_malformed_payload() {
         protocol::PassiveSpawn::new(1, full).is_ok(),
         "rejected a full passive spawn batch"
     );
-    // A zero identity is refused where the identity is read, because the
-    // checked domain `PassiveId` has no zero form to construct.
     let mut zero_id = vec![0, 0, 0, 0, 0, 0, 0, 0, 0x01];
     zero_id.extend_from_slice(&[0u8; 29]);
     assert_eq!(
@@ -3465,7 +3381,6 @@ fn passive_state_round_trip_preserves_batch_bytes() {
     assert_eq!(&payload[..8], &0x0102_0304_0506_0708u64.to_le_bytes());
     assert_eq!(payload[8], 2);
     assert_eq!(&payload[9..17], &[0x07, 0, 0, 0, 0, 0, 0, 0]);
-    // Position is 2.5, 1.0, -3.25 and velocity 0.5, -1.25, 0.0 in that order.
     assert_eq!(&payload[17..21], &[0x00, 0x00, 0x20, 0x40]);
     assert_eq!(&payload[21..25], &[0x00, 0x00, 0x80, 0x3f]);
     assert_eq!(&payload[25..29], &[0x00, 0x00, 0x50, 0xc0]);
@@ -3506,8 +3421,6 @@ fn passive_state_rejects_invalid_records_and_malformed_payload() {
     }
     assert!(protocol::PassiveState::new(1, vec![record, record]).is_err());
     assert!(protocol::PassiveState::new(1, Vec::new()).is_err());
-    // A zero identity is refused where the identity is read, because the
-    // checked domain `PassiveId` has no zero form to construct.
     let mut zero_id = vec![0, 0, 0, 0, 0, 0, 0, 0, 0x01];
     zero_id.extend_from_slice(&[0u8; 37]);
     assert_eq!(
@@ -3575,7 +3488,6 @@ fn projectile_spawn_round_trip_preserves_batch_bytes() {
     assert_eq!(&payload[18..22], &[0x00, 0x00, 0x00, 0x00]);
     assert_eq!(&payload[22..26], &[0x00, 0x00, 0x20, 0x40]);
     assert_eq!(&payload[34..38], &[0x00, 0x00, 0x00, 0x3f]);
-    // The second record starts one fixed 37-byte stride later.
     assert_eq!(&payload[46..54], &[0x09, 0, 0, 0, 0, 0, 0, 0]);
     assert_eq!(payload[54], protocol::PROJECTILE_KIND_SHARD);
     assert_eq!(&payload[55..59], &[0x01, 0x00, 0x00, 0x00]);
@@ -3607,8 +3519,6 @@ fn projectile_spawn_rejects_invalid_records_and_malformed_payload() {
     }
     assert!(protocol::ProjectileSpawn::new(1, vec![record, record]).is_err());
     assert!(protocol::ProjectileSpawn::new(1, Vec::new()).is_err());
-    // A projectile is a peer-reachable entity, so the depths are a legal
-    // dimension here even though mob spawns are overworld-only.
     let depths = protocol::ProjectileSpawnRecord {
         dimension: domain::Dimension::DEPTHS,
         ..record
@@ -3617,8 +3527,6 @@ fn projectile_spawn_rejects_invalid_records_and_malformed_payload() {
 
     let valid = protocol::ProjectileSpawn::new(1, vec![record]).expect("spawn");
     let payload = valid.encode().expect("encode");
-    // A zero identity is refused where the identity is read, because the
-    // checked domain `ProjectileId` has no zero form to construct.
     let mut zero_id = payload[..9].to_vec();
     zero_id.extend_from_slice(&[0, 0, 0, 0, 0, 0, 0, 0]);
     zero_id.extend_from_slice(&payload[17..]);
@@ -3677,7 +3585,6 @@ fn projectile_state_round_trip_preserves_batch_bytes() {
     assert_eq!(&payload[17..21], &[0x00, 0x00, 0x20, 0x40]);
     assert_eq!(&payload[21..25], &[0x00, 0x00, 0x80, 0x3f]);
     assert_eq!(&payload[25..29], &[0x00, 0x00, 0x50, 0xc0]);
-    // The second record starts one fixed 20-byte stride later.
     assert_eq!(&payload[29..37], &[0x09, 0, 0, 0, 0, 0, 0, 0]);
     assert_eq!(
         protocol::ProjectileState::decode(&payload).expect("decode"),
@@ -3703,8 +3610,6 @@ fn projectile_state_rejects_invalid_records_and_malformed_payload() {
 
     let valid = protocol::ProjectileState::new(1, vec![record]).expect("state");
     let payload = valid.encode().expect("encode");
-    // A zero identity is refused where the identity is read, because the
-    // checked domain `ProjectileId` has no zero form to construct.
     let mut zero_id = payload[..9].to_vec();
     zero_id.extend_from_slice(&[0, 0, 0, 0, 0, 0, 0, 0]);
     zero_id.extend_from_slice(&payload[17..]);
@@ -3761,8 +3666,6 @@ fn chat_event_round_trip_preserves_golden_bytes() {
     .expect("accepted chat event");
     let payload = accepted.encode().expect("accepted chat event encodes");
     assert_eq!(protocol::ChatEvent::PACKET_ID, 16);
-    // 8 event ID + 16 player ID + (1 + 3 name) + 16 companion ID
-    // + (1 + 4 name) + 1 kind + 1 reason + (1 + 9 command).
     assert_eq!(payload.len(), 61);
     assert_eq!(&payload[..8], &0x0102_0304_0506_0708u64.to_le_bytes());
     assert_eq!(&payload[8..24], &accepted.player_id.bytes());
@@ -3780,8 +3683,6 @@ fn chat_event_round_trip_preserves_golden_bytes() {
         accepted
     );
 
-    // A companion speech event reuses the same text slot with a tighter bound,
-    // and must not restate the player command.
     let speech = protocol::ChatEvent::new(protocol::ChatEvent {
         kind: protocol::CHAT_EVENT_COMPANION_SPEECH,
         command: String::new(),
@@ -3799,8 +3700,6 @@ fn chat_event_round_trip_preserves_golden_bytes() {
         speech
     );
 
-    // A rejection that never addressed a companion carries the absent identity
-    // and no text at all, which is why the identity needs an absent form.
     let unaddressed = protocol::ChatEvent::new(protocol::ChatEvent {
         companion_id: [0u8; 16],
         companion_name: String::new(),
@@ -3885,7 +3784,6 @@ fn chat_event_rejects_invalid_kind_combinations_and_malformed_payload() {
         );
     }
 
-    // A format rejection must not leak a companion identity or the command.
     let mut leaking_format = base.clone();
     leaking_format.kind = protocol::CHAT_EVENT_REJECTED;
     leaking_format.reject_reason = protocol::CHAT_REJECT_INVALID_FORMAT;
@@ -3904,19 +3802,16 @@ fn chat_event_rejects_invalid_kind_combinations_and_malformed_payload() {
         ..base.clone()
     };
     assert!(clean_format.validate().is_ok());
-    // Reason 3 is reserved and unassigned.
     let mut reserved_reason = clean_format.clone();
     reserved_reason.reject_reason = 3;
     assert!(reserved_reason.validate().is_err());
 
-    // A queue-full rejection must carry the full companion identity.
     let mut anonymous_queue_full = base.clone();
     anonymous_queue_full.kind = protocol::CHAT_EVENT_REJECTED;
     anonymous_queue_full.reject_reason = protocol::CHAT_REJECT_QUEUE_FULL;
     anonymous_queue_full.companion_id = [0u8; 16];
     assert!(anonymous_queue_full.validate().is_err());
 
-    // Task events restate the command and keep the reason slot empty.
     let mut task_with_reason = base.clone();
     task_with_reason.kind = protocol::CHAT_EVENT_TASK_STARTED;
     task_with_reason.reject_reason = protocol::CHAT_REJECT_QUEUE_FULL;
@@ -3927,7 +3822,6 @@ fn chat_event_rejects_invalid_kind_combinations_and_malformed_payload() {
     };
     assert!(task.validate().is_ok());
 
-    // A failed task carries a task failure reason, not a chat rejection reason.
     let mut failed_with_chat_reason = base.clone();
     failed_with_chat_reason.kind = protocol::CHAT_EVENT_TASK_FAILED;
     failed_with_chat_reason.reject_reason = protocol::CHAT_REJECT_QUEUE_FULL;
@@ -3939,7 +3833,6 @@ fn chat_event_rejects_invalid_kind_combinations_and_malformed_payload() {
     };
     assert!(failed.validate().is_ok());
 
-    // A speech event must not restate the command and must carry bounded text.
     let mut speech_with_command = base.clone();
     speech_with_command.kind = protocol::CHAT_EVENT_COMPANION_SPEECH;
     speech_with_command.speech = "hello".to_owned();
@@ -3976,15 +3869,11 @@ fn chat_event_rejects_invalid_kind_combinations_and_malformed_payload() {
         protocol::ChatEvent::decode(&padded),
         Err(protocol::ProtocolError::TrailingBytes)
     );
-    // An unknown kind is rejected by the same validation the Go decoder
-    // applies after the last field, before the text slot is interpreted.
     let mut bad_kind = payload.clone();
     bad_kind[49] = 10;
     assert!(protocol::ChatEvent::decode(&bad_kind).is_err());
 }
 
-/// Section field offsets inside one logical snapshot payload, walked with the
-/// same layout the encoder writes so mutation tests target real bytes.
 struct SnapshotSectionOffsets {
     y: usize,
     storage: usize,
@@ -4047,8 +3936,6 @@ fn snapshot_section_offsets(logical: &[u8]) -> Vec<SnapshotSectionOffsets> {
     offsets
 }
 
-/// Packs a section's block slots the way the Go fixture builder does, so the
-/// golden snapshot is the same logical value the committed fixture carries.
 fn snapshot_packed_words(bits: u8, modulus: usize, seed: usize) -> Vec<u64> {
     let per_word = 64 / bits as usize;
     let words = protocol::BLOCKS_PER_SECTION.div_ceil(per_word);
@@ -4060,8 +3947,6 @@ fn snapshot_packed_words(bits: u8, modulus: usize, seed: usize) -> Vec<u64> {
     packed
 }
 
-/// The committed fixture's logical snapshot: overworld chunk (-3, 7) at
-/// revision 19, cycling through all three section storages.
 fn golden_chunk_snapshot() -> protocol::ChunkSnapshot {
     let mut sections = Vec::with_capacity(protocol::SECTIONS_PER_CHUNK);
     for y in 0..protocol::SECTIONS_PER_CHUNK {
@@ -4105,11 +3990,8 @@ fn snapshot_envelope(decoded_length: u32, compressed: &[u8]) -> Vec<u8> {
 fn chunk_snapshot_round_trip_preserves_golden_bytes() {
     let snapshot = golden_chunk_snapshot();
     let logical = snapshot.encode_logical_checked().expect("golden logical");
-    // The Go fixture's logical payload length, derived from its envelope.
     assert_eq!(logical.len(), 86_295);
     assert_eq!(snapshot.logical_size(), 86_295);
-    // Identity fields lead the logical payload: dimension, chunk, revision,
-    // then the 24-section count.
     assert_eq!(&logical[0..4], &0i32.to_le_bytes());
     assert_eq!(&logical[4..8], &(-3i32).to_le_bytes());
     assert_eq!(&logical[8..12], &7i32.to_le_bytes());
@@ -4117,9 +3999,6 @@ fn chunk_snapshot_round_trip_preserves_golden_bytes() {
     assert_eq!(logical[20], 24);
     assert_eq!(protocol::ChunkSnapshot::PACKET_ID, 0);
 
-    // Decode exactness: the committed fixture's logical payload must be
-    // reproduced byte for byte by decoding it, which the logical layer can
-    // prove because it is uncompressed and deterministic.
     let fixture = read_go_snapshot_fixture();
     let envelope = protocol::ChunkSnapshot::decode_envelope(&fixture).expect("fixture envelope");
     assert_eq!(envelope.decoded_length(), 86_295);
@@ -4148,11 +4027,6 @@ fn chunk_snapshot_round_trips_through_committed_fixture() {
     let again = protocol::ChunkSnapshot::decode(&reencoded).expect("re-encoded decode");
     assert_eq!(again, decoded);
 
-    // The compressed block payload legitimately differs from the Go encoder's,
-    // so only the self-describing frame envelope and the logical snapshot are
-    // compared. The zstd magic, the frame header descriptor, the four-byte
-    // content size, and the trailing xxhash-64 content checksum are the parts
-    // that are byte-identical across the two implementations.
     let fixture_frame = &fixture[8..];
     let rust_frame = &reencoded[8..];
     assert_eq!(&fixture_frame[0..4], &rust_frame[0..4]);
@@ -4208,17 +4082,11 @@ fn chunk_snapshot_rejects_malformed_envelope_and_bounds() {
     long_declared[0..4].copy_from_slice(&(logical.len() as u32 - 1).to_le_bytes());
     assert!(protocol::ChunkSnapshot::decode(&long_declared).is_err());
 
-    // The frame's own content checksum is enforced, so a corrupted tail is a
-    // corrupt payload rather than a silently accepted one.
     let mut bad_checksum = valid.clone();
     let last = bad_checksum.len() - 1;
     bad_checksum[last] ^= 0xff;
     assert!(protocol::ChunkSnapshot::decode(&bad_checksum).is_err());
 
-    // Bounds are rejected before decompression: a non-zstd payload of the
-    // declared size satisfies every envelope check and is refused by the zstd
-    // layer itself, which is the integrity boundary — the envelope could not
-    // catch it.
     for size in [
         protocol::MAX_COMPRESSED_SNAPSHOT - 1,
         protocol::MAX_COMPRESSED_SNAPSHOT,
@@ -4241,8 +4109,6 @@ fn chunk_snapshot_rejects_malformed_envelope_and_bounds() {
         Err(protocol::ProtocolError::FrameTooLarge)
     );
 
-    // A frame that decodes past the declared ceiling is an expansion bomb and
-    // must be rejected rather than decompressed into a larger buffer.
     let bomb = vec![0u8; protocol::MAX_DECODED_SNAPSHOT + 1];
     let frame = zstd::bulk::compress(&bomb, 3).expect("compress test-only bomb");
     let payload = snapshot_envelope(protocol::MAX_DECODED_SNAPSHOT as u32, &frame);
@@ -4264,9 +4130,6 @@ fn chunk_snapshot_rejects_malformed_logical_payload() {
         "section order",
         Box::new(|data: &mut Vec<u8>| data[offsets[4].y] = 5),
     ));
-    // An unknown storage byte is the future-version rejection for this family:
-    // the wire defines exactly three storage kinds and this version has no
-    // repair for a fourth.
     cases.push((
         "unknown storage",
         Box::new(|data: &mut Vec<u8>| data[offsets[0].storage] = 3),
@@ -4338,11 +4201,6 @@ fn chunk_snapshot_rejects_malformed_logical_payload() {
         );
     }
 
-    // No prefix of a valid logical payload decodes as a shorter snapshot. The
-    // stride keeps the case count bounded while still walking every section
-    // boundary, and the leading window is exhaustive because the header and
-    // the first section descriptors are where a partial read is most likely to
-    // be mistaken for a whole field.
     let lengths: Vec<usize> = (0..48).chain((48..logical.len()).step_by(256)).collect();
     for length in lengths {
         let frame = protocol::compress_logical(&logical[..length]).expect("compress prefix");
@@ -4354,8 +4212,6 @@ fn chunk_snapshot_rejects_malformed_logical_payload() {
     }
 }
 
-/// Renders bytes as lowercase hexadecimal, matching the Go producer's
-/// `encoding/hex` output so both sides publish the same payload text.
 fn hex_lower(bytes: &[u8]) -> String {
     let mut rendered = String::with_capacity(bytes.len() * 2);
     for byte in bytes {
@@ -4364,16 +4220,6 @@ fn hex_lower(bytes: &[u8]) -> String {
     rendered
 }
 
-/// Dispatches one framing case through the real Rust consumer named by the
-/// case's parsed operation.
-///
-/// The dispatch is a match over real consumers rather than a name count: the
-/// accepted branch runs `read_frame` on the case input and the rejected branch
-/// classifies the error the consumer actually returned. A consumer that decodes
-/// a different result, or a mutation of the decoded packet ID, changes the
-/// normalized outcome and fails the assertion instead of merely renaming a
-/// case. An unclassified rejection is a hard failure because the corpus only
-/// records categories both languages can name.
 fn dispatch_frame(case: &runtime_corpus::FrozenCase) -> serde_json::Value {
     assert_eq!(case.family, "protocol.frame", "unexpected corpus family");
     assert!(
@@ -4423,7 +4269,6 @@ fn corpus_frame() {
     assert_eq!(valid.operation, "decode");
     runtime_corpus::assert_normalized(&valid, dispatch_frame(&valid));
 
-    // Negative mutation check: mutating the decoded ID must fail assertion.
     let (decoded_id, decoded_payload, _) = protocol::read_frame(&valid.input)
         .expect("read_frame should succeed on valid framing case");
     let mutated = serde_json::json!({
@@ -4437,11 +4282,6 @@ fn corpus_frame() {
     });
     assert_ne!(valid.normalized, mutated);
 
-    // The noncanonical length vector is a frozen case, so it is loaded from the
-    // frozen manifest exactly like the accepted one. The expected outcome is the
-    // one the independent Go producer recorded; the Rust consumer has to
-    // reproduce it from the same bytes rather than agreeing with a
-    // Rust-generated value.
     let noncanonical = runtime_corpus::load_case("protocol.frame/current/noncanonical-length");
     assert_eq!(noncanonical.operation, "decode");
     let rejected = dispatch_frame(&noncanonical);

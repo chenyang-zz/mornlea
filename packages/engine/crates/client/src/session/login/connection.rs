@@ -12,9 +12,7 @@ impl LoginSession {
         }
         session.preparation.prepared_resource(key)
     }
-    /// Builds the session state machine from a checked configuration. The
-    /// clock, connector registry and deadline policy are exactly the injected
-    /// ones; no default deadline exists here.
+
     pub fn new(config: ClientConfig) -> Result<Self, ClientError> {
         Ok(Self {
             parallel_near: false,
@@ -32,10 +30,6 @@ impl LoginSession {
         })
     }
 
-    /// Builds one live epoch from the checked pieces. Every fallible piece is
-    /// computed before the returned session exists, so a refusal never
-    /// strands a half-built session; the caller releases the freshly
-    /// acquired transport when this refuses.
     pub(super) fn build_live_session(
         &self,
         endpoint: Endpoint,
@@ -107,8 +101,6 @@ impl LoginSession {
         {
             session.select_terrain(dimension, work.far_terrain())?;
         }
-        // Throttle new snapshots only. Completions always get the full step
-        // allowance, even after the host lowers its target with work in flight.
         let admissions = if self.parallel_near {
             let limit = usize::from(work.meshes());
             let room = (2 * limit).saturating_sub(session.preparation.pending_jobs());
@@ -227,8 +219,6 @@ impl LoginSession {
         Ok(processed_meshes)
     }
 
-    /// Prepares terminal output before the fallible release. A refused
-    /// release retains the reason for a later retry without freezing a live frame.
     pub(super) fn terminate(&mut self, reason: CloseReason) -> Result<(), ClientError> {
         let session = self.session.as_mut().ok_or(ClientError::InvalidState)?;
         session.pending_terminal = Some(reason.clone());

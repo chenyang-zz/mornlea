@@ -1,29 +1,3 @@
-//! Item-drop actor projection contract tests.
-//!
-//! The table pins the accepted drop semantics against the landed mirror
-//! provider, following the measured Go item-drop mirror transcript: an upsert
-//! adds or wholly replaces one stack by identity — a partial pickup republishes
-//! the same identity with the smaller count and a tool drop keeps its exact
-//! durability — and every upsert observation records its own authoritative
-//! tick, so the newest observation's tick is the one the latest record
-//! carries; a remove batch naming any identity the mirror never confirmed is
-//! refused whole with no partial application, and a duplicate remove after the
-//! removal is refused the same way, leaving the committed revision, the
-//! observation queue and the projected output exactly as they were; the same
-//! identity may be upserted again after its removal, so repeated stable keys
-//! across observations are the legal reuse lifecycle. The identity keeps its
-//! raw dimension, chunk, slot and generation with no normalization — the raw
-//! dimension is never coerced into a known world — and the world position is
-//! the exact geometry-helper value of the chunk and chunk-local block index,
-//! including the extreme i32 chunk range. Invalid counts, items, durabilities
-//! and block indexes reject typed at the checked domain constructors, so no
-//! invalid value can reach an accepted observation at all. Order keys are the
-//! actual observation keys with packet record ordinals; equal, absent or
-//! backwards source ticks never reconstruct order, a foreign publication of
-//! another kind contributes no drop record and invents no attribution, a
-//! control packet that is not a checked publication rejects the whole
-//! projection, and an old-epoch observation rejects without partial output.
-
 use client::contracts::{
     ClientError, ClientLimits, ConfirmedRevision, FamilyOperation, ObservationKey, SessionEpoch,
 };
@@ -47,19 +21,12 @@ use domain::{
 };
 use protocol::{KeepAlive, ServerPacket};
 
-/// The epoch every fixture mirror and observation key carries.
 const EPOCH: u64 = 7;
 
-/// The registered stone item number, the Go `core.ItemStone` iota value: stone
-/// stacks to 64 and carries no durability budget.
 const ITEM_STONE: u16 = 1;
 
-/// The registered stone pickaxe number, the Go `core.ItemStonePickaxe` iota
-/// value: it stacks to one and carries the measured durability budget.
 const ITEM_STONE_PICKAXE: u16 = 10;
 
-/// The overworld raw wire dimension of the transcript fixtures; a drop keeps
-/// it as the open raw value, never as a known-world tag.
 const RAW_OVERWORLD: i32 = 0;
 
 fn drop_id(dimension: i32, chunk_x: i32, chunk_z: i32, slot: u8, generation: u32) -> DropId {
@@ -71,8 +38,6 @@ fn stack(item: u16, count: u8, durability: u16) -> ItemStack {
     ItemStack::try_new(item, count, durability).expect("checked item stack")
 }
 
-/// One transcript upsert body: the identity, the chunk-local block cell and
-/// the checked item/count/durability stack.
 fn drop_record(id: DropId, block_index: u32, stack: ItemStack) -> ItemDrop {
     ItemDrop::try_new(ItemDropParts {
         id,
@@ -102,9 +67,6 @@ fn removes_event(tick: u64, ids: Vec<DropId>) -> Event {
     )
 }
 
-/// A combat hit against a hostile-kind target: the publication names a target
-/// category alone and no drop identity, so no pickup attribution can ever be
-/// drawn from it.
 fn combat_hit_event(tick: u64, damage: u8) -> Event {
     Event::CombatHit(
         CombatHit::try_new(tick, damage, CombatTarget::Hostile).expect("checked combat hit"),
@@ -115,14 +77,10 @@ fn packet(event: Event) -> ServerPacket {
     ServerPacket::try_from(event).expect("publication converts to its packet")
 }
 
-/// A transport control packet: the semantic publication set deliberately
-/// excludes the control families, so this packet is never a checked
-/// publication an actor provider could project.
 fn control_packet() -> ServerPacket {
     ServerPacket::KeepAlive(KeepAlive::new(1).expect("checked keep alive"))
 }
 
-/// An admitted real mirror provider with no observations yet.
 fn admitted_mirror() -> MirrorProvider {
     let epoch = SessionEpoch::try_new(EPOCH).expect("epoch");
     let mut provider =
@@ -131,10 +89,6 @@ fn admitted_mirror() -> MirrorProvider {
     provider
 }
 
-/// Commits one publication through the real mirror provider, so the retained
-/// observation queue carries the actual source keys. A drop publication names
-/// its own raw dimension inside the identity, so the mirror records no
-/// separate identity resolution for it.
 fn commit(provider: &mut MirrorProvider, event: Event) -> ConfirmedRevision {
     let next = provider.mirror().revision().get() + 1;
     let key = ObservationKey::try_new(
@@ -148,8 +102,6 @@ fn commit(provider: &mut MirrorProvider, event: Event) -> ConfirmedRevision {
     provider.commit(&staged).expect("committed observation")
 }
 
-/// Stages one observation without committing it, for the malformed doubles
-/// the checked publication set would never carry.
 fn staged(packet: ServerPacket, revision: u64) -> AcceptedObservation {
     AcceptedObservation::try_new(
         ObservationKey::try_new(
@@ -165,8 +117,6 @@ fn staged(packet: ServerPacket, revision: u64) -> AcceptedObservation {
     .expect("staged")
 }
 
-/// The projection-view state owners a fixture keeps alive beside the
-/// borrowed mirror and observation queue.
 struct ViewFixture {
     input: InputProjectionState,
     player: PlayerProjectionState,
@@ -203,8 +153,6 @@ impl ViewFixture {
         }
     }
 
-    /// Builds one immutable projection view over the supplied mirror and
-    /// observation queue.
     fn view<'a>(
         &'a self,
         mirror: &'a ConfirmedMirror,
@@ -228,8 +176,6 @@ impl ViewFixture {
         .expect("projection view")
     }
 
-    /// The candidate view of one provider's committed state: the next
-    /// revision the coherent frame would carry.
     fn view_of<'a>(&'a self, provider: &'a MirrorProvider) -> ProjectionView<'a> {
         let epoch = SessionEpoch::try_new(EPOCH).expect("epoch");
         let revision = ConfirmedRevision::new(provider.mirror().revision().get() + 1);
@@ -237,8 +183,6 @@ impl ViewFixture {
     }
 }
 
-/// The shared fixture owners; the per-view epoch and revision are supplied
-/// when the view itself is built.
 fn view_fixture() -> ViewFixture {
     ViewFixture::new(
         SessionEpoch::try_new(EPOCH).expect("epoch"),
@@ -246,8 +190,6 @@ fn view_fixture() -> ViewFixture {
     )
 }
 
-/// Asserts one entry is server-sourced with the exact observation identity
-/// and packet record ordinal, never a reconstructed or local order.
 fn assert_confirmed_order(entry: &OrderedRecord<ActorRecord>, revision: u64, ordinal: u32) {
     match entry.order() {
         ProjectionOrder::Confirmed {
@@ -262,9 +204,6 @@ fn assert_confirmed_order(entry: &OrderedRecord<ActorRecord>, revision: u64, ord
     }
 }
 
-/// The drop stack detail, refusing a foreign detail tag: `None` means the
-/// record carries no detail at all, which is exactly the shape an
-/// identity-only remove must keep.
 fn drop_detail(entry: &OrderedRecord<ActorRecord>) -> Option<(u32, ItemStack)> {
     match entry.record().detail() {
         None => None,
@@ -273,10 +212,6 @@ fn drop_detail(entry: &OrderedRecord<ActorRecord>) -> Option<(u32, ItemStack)> {
     }
 }
 
-/// Asserts every record of one projection keeps the drop shape: no yaw, no
-/// pitch and no velocity, because the drop publication carries none — the
-/// world position is the geometry value of the identity's chunk and the
-/// record's block index alone.
 fn assert_no_motion(records: &[OrderedRecord<ActorRecord>]) {
     for entry in records {
         assert_eq!(entry.record().yaw(), None, "drops carry no yaw");
@@ -285,15 +220,9 @@ fn assert_no_motion(records: &[OrderedRecord<ActorRecord>]) {
     }
 }
 
-/// `upsert`: one upsert per drop record carrying the typed identity with its
-/// raw dimension, chunk, slot and generation preserved exactly, the geometry
-/// helper's exact finite world position, and the exact item/count/durability
-/// stack detail — the published values and nothing else.
 #[test]
 fn upsert_carries_raw_identity_stack_and_exact_position() {
     let mut provider = admitted_mirror();
-    // A raw dimension no known world owns: the identity keeps it verbatim
-    // instead of being coerced into a known-world tag.
     let id = drop_id(-190, -1, 2, 3, 9);
     commit(
         &mut provider,
@@ -322,7 +251,6 @@ fn upsert_carries_raw_identity_stack_and_exact_position() {
         ActorDimension::DropRaw(-190),
         "the raw dimension is never coerced into a known world"
     );
-    // The exact geometry value of chunk(-1,2) block index 0.
     assert_eq!(entry.record().position(), Some([-16.0, -64.0, 32.0]));
     assert_eq!(drop_detail(entry), Some((0, stack(ITEM_STONE, 5, 0))));
     assert_eq!(entry.record().header().operation(), FamilyOperation::Upsert);
@@ -343,23 +271,15 @@ fn upsert_carries_raw_identity_stack_and_exact_position() {
     );
     assert_confirmed_order(entry, 1, 0);
     assert_no_motion(&records);
-    // The mirror's live identity store keeps the same raw identity once: an
-    // upsert adds or wholly replaces, never duplicates.
     assert_eq!(provider.mirror().actors().drops(), &[id]);
 }
 
-/// The extreme geometry rows through the accepted helper: the last chunk cell
-/// of the negative i32 extreme chunk, a mid-chunk decomposition and the
-/// positive i32 extreme chunk all resolve to their exact finite f64 world
-/// coordinates, in published packet order.
 #[test]
 fn upsert_extreme_geometry_is_exact() {
     let mut provider = admitted_mirror();
     let negative_extreme = drop_id(0, i32::MIN, i32::MIN, 0, 1);
     let mid_chunk = drop_id(5, 3, -4, 1, 2);
     let positive_extreme = drop_id(5, i32::MAX, 0, 0, 1);
-    // The mid-chunk cross-check index of the geometry contract: section 5,
-    // local y 7, z 3, x 11.
     let mid_index = 5 * 4096 + 7 * 256 + 3 * 16 + 11;
     commit(
         &mut provider,
@@ -407,11 +327,6 @@ fn upsert_extreme_geometry_is_exact() {
     assert_no_motion(&records);
 }
 
-/// The transcript's replace rows: an upsert wholly replaces the same
-/// identity's stack — a partial pickup republishes the smaller count and a
-/// tool drop keeps its exact durability — and each upsert observation records
-/// its own authoritative tick, so the newest record carries the newest tick
-/// while every record keeps its own batch's values.
 #[test]
 fn repeated_upsert_replaces_stack_and_refreshes_tick() {
     let mut provider = admitted_mirror();
@@ -421,12 +336,10 @@ fn repeated_upsert_replaces_stack_and_refreshes_tick() {
         &mut provider,
         upserts_event(42, vec![drop_record(id, 7, stack(ITEM_STONE, 5, 0))]),
     );
-    // The partial-pickup row: the same identity republished with count 3.
     commit(
         &mut provider,
         upserts_event(50, vec![drop_record(id, 9, stack(ITEM_STONE, 3, 0))]),
     );
-    // The tool row: the exact durability budget survives, at another cell.
     commit(
         &mut provider,
         upserts_event(
@@ -485,10 +398,6 @@ fn repeated_upsert_replaces_stack_and_refreshes_tick() {
     assert_no_motion(&records);
 }
 
-/// The transcript's pickup and reuse rows: a remove batch publishes one
-/// remove-only record per identity — no position, no stack and no cause — and
-/// the same identity may be upserted again after its removal, keeping its
-/// stable key through the reuse.
 #[test]
 fn remove_publishes_identity_only_and_reuse_keeps_identity() {
     let mut provider = admitted_mirror();
@@ -505,7 +414,6 @@ fn remove_publishes_identity_only_and_reuse_keeps_identity() {
         ),
     );
     commit(&mut provider, removes_event(60, vec![first]));
-    // Reuse: the removed identity is upserted again at another cell.
     commit(
         &mut provider,
         upserts_event(61, vec![drop_record(first, 3, stack(ITEM_STONE, 8, 0))]),
@@ -566,8 +474,6 @@ fn remove_publishes_identity_only_and_reuse_keeps_identity() {
     assert_no_motion(&records);
 }
 
-/// An observation key from another epoch rejects the whole projection with no
-/// partial output — even when a valid drop observation precedes it.
 #[test]
 fn old_epoch_rejects_whole_projection_without_partial_output() {
     let epoch = SessionEpoch::try_new(EPOCH).expect("epoch");
@@ -594,8 +500,6 @@ fn old_epoch_rejects_whole_projection_without_partial_output() {
         Vec::new(),
     )
     .expect("staged in another epoch");
-    // The valid committed observation precedes the stale one: the rejection
-    // still swallows the whole candidate, never a partial prefix.
     let mut queue: Vec<AcceptedObservation> = provider.observations().to_vec();
     queue.push(stale_epoch);
     assert_eq!(
@@ -609,12 +513,6 @@ fn old_epoch_rejects_whole_projection_without_partial_output() {
     assert_eq!(*records[0].record().id(), ActorId::Drop(id));
 }
 
-/// The transcript's unchanged-state rows through the real mirror: a remove
-/// batch naming one unknown identity alongside a known one is refused whole —
-/// no partial application — and a duplicate remove after the removal is
-/// refused the same way; both leave the committed revision, the observation
-/// queue and the projected output exactly as they were, while a fresh epoch
-/// starts empty and accepts an upsert again.
 #[test]
 fn orphan_and_duplicate_removals_leave_committed_state_unchanged() {
     let mut provider = admitted_mirror();
@@ -651,8 +549,6 @@ fn orphan_and_duplicate_removals_leave_committed_state_unchanged() {
         "the refused batch leaves the projection unchanged"
     );
 
-    // The valid pickup commits; a duplicate remove afterwards is an orphan
-    // removal and leaves everything unchanged again.
     commit(&mut provider, removes_event(60, vec![known]));
     let removed = project_drop(&fixture.view_of(&provider)).expect("remove projects");
     assert_eq!(removed.len(), 2);
@@ -680,8 +576,6 @@ fn orphan_and_duplicate_removals_leave_committed_state_unchanged() {
         "the refused late input leaves the projection unchanged"
     );
 
-    // The reset row of the transcript: a fresh epoch's mirror starts empty
-    // and accepts an upsert again.
     let fresh_epoch = SessionEpoch::try_new(EPOCH + 1).expect("next epoch");
     let mut fresh = MirrorProvider::new(fresh_epoch, ClientLimits::try_new().expect("limits"))
         .expect("fresh mirror");
@@ -712,12 +606,6 @@ fn orphan_and_duplicate_removals_leave_committed_state_unchanged() {
     );
 }
 
-/// The transcript's invalid-batch classes reject typed at the checked domain
-/// constructors — a zero or over-limit count, an unregistered item, a
-/// durability violation and an out-of-bounds block index never become a
-/// publication at all — and the batch relations refuse an empty batch and a
-/// non-increasing identity sequence; the geometry helper enforces the same
-/// index bound the provider's world position reads.
 #[test]
 fn invalid_count_index_and_batch_order_reject_typed() {
     assert_eq!(
@@ -751,8 +639,6 @@ fn invalid_count_index_and_batch_order_reject_typed() {
         Err(DomainError::InvalidBlockIndex),
         "the first index outside the chunk's cells is typed-invalid"
     );
-    // The provider's world position reads the same bound, so no invalid
-    // index can produce a coordinate.
     assert_eq!(drop_position(id, 98304), Err(ClientError::InvalidInput));
 
     let other = drop_id(RAW_OVERWORLD, 0, 0, 2, 1);
@@ -798,9 +684,6 @@ fn invalid_count_index_and_batch_order_reject_typed() {
     );
 }
 
-/// A foreign publication of another kind contributes no drop record and
-/// invents no attribution, and a control packet that is not a checked
-/// publication rejects the whole projection with no partial output.
 #[test]
 fn foreign_publications_contribute_nothing_and_control_packets_reject() {
     let mut provider = admitted_mirror();
@@ -818,9 +701,6 @@ fn foreign_publications_contribute_nothing_and_control_packets_reject() {
     assert_eq!(records[0].record().position(), Some([7.0, -64.0, 0.0]));
     assert_no_motion(&records);
 
-    // A transport control packet is not a checked publication: no semantic
-    // event exists for it, so the whole candidate rejects, never a partial
-    // prefix beside the valid committed observation.
     let epoch = SessionEpoch::try_new(EPOCH).expect("epoch");
     let mut queue: Vec<AcceptedObservation> = provider.observations().to_vec();
     queue.push(staged(control_packet(), 3));

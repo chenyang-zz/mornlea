@@ -1,52 +1,11 @@
-//! The three remote-player publication families: the common fallible surface,
-//! the shared identity gate, and the batch bounds.
-//!
-//! `RemotePlayerSpawn` (S/Play/7), `RemotePlayerDespawn` (S/Play/8) and
-//! `RemotePlayerStates` (S/Play/9) are the peer-session publications an
-//! authoritative session sends about the other players one subscriber can
-//! see: the first full body of a peer, its removal, and the per-tick state
-//! batch. Viewer routing and subscription gating stay with the authority, so
-//! the wire carries no recipient, no visibility set and no private survival
-//! state.
-//!
-//! All three records are concrete packets with public mutable fields, so the
-//! group pins the design's surface order (`validate` → checked `encoded_len`
-//! → capacity check → `publish_packet`): a short or invalid `encode_into`
-//! leaves the caller's buffer untouched, an invalid value wins over a short
-//! destination, and every proper truncation of a canonical payload rejects.
-//! The wire literals are the Go encoder's output, so the round-trip tests pin
-//! byte-level parity rather than self-agreement.
-//!
-//! The value gates keep the Go validator orders: the spawn's canonical
-//! display name before the combined pose finiteness, the despawn's identity,
-//! and the batch's count bound, per-record finiteness and identity order.
-//! Pitch is unrestricted here — a peer session may mirror any finite look
-//! angle, so the companion vertical-look rule is deliberately not imported.
-//! The identity is the domain's checked `PlayerId`, whose private
-//! representation makes a zero or non-UUIDv4 value unconstructible on this
-//! surface.
-//!
-//! The category split this group pins follows the Go validators: a padded or
-//! otherwise non-canonical name and a non-finite pose report
-//! `InvalidString`/`InvalidFloat`, an unknown dimension reports `InvalidEnum`,
-//! and a count, duplicate or descending identity reports `InvalidRange`. The
-//! corpus evidence these families publish is executed by
-//! `tests/protocol/corpus.rs` once the controller integrates the exported
-//! assets, so this suite stays self-contained and needs no corpus files.
-
 use protocol::{
     MAX_REMOTE_PLAYER_STATES, PlayerId, ProtocolError, REMOTE_PLAYER_STATE_WIRE_BYTES,
     REMOTE_PLAYER_STATES_MAX_WIRE_BYTES, RemotePlayerDespawn, RemotePlayerSpawn, RemotePlayerState,
     RemotePlayerStates,
 };
 
-/// The sentinel a destination buffer is filled with, so an assertion that the
-/// buffer is unchanged is an assertion about every byte.
 const SENTINEL: u8 = 0xa5;
 
-/// The reviewed 54-byte RemotePlayerSpawn literal: the control player
-/// identity, the canonical name `Alice`, tick 0, the depths dimension, a
-/// position carrying a negative zero, yaw 0 and the wire-valid pitch 2.0.
 const REMOTE_PLAYER_SPAWN_WIRE: [u8; 54] = [
     0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x46, 0x07, 0x88, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f,
     0x05, 0x41, 0x6c, 0x69, 0x63, 0x65, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00,
@@ -54,15 +13,10 @@ const REMOTE_PLAYER_SPAWN_WIRE: [u8; 54] = [
     0x00, 0x00, 0x00, 0x00, 0x00, 0x40,
 ];
 
-/// The reviewed 16-byte RemotePlayerDespawn literal: the control player
-/// identity alone.
 const REMOTE_PLAYER_DESPAWN_WIRE: [u8; 16] = [
     0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x46, 0x07, 0x88, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f,
 ];
 
-/// The reviewed 91-byte RemotePlayerStates literal: tick 0, two strictly
-/// increasing identities, the overworld and the depths, both poses carrying a
-/// negative zero, and the two reset flags.
 const REMOTE_PLAYER_STATES_WIRE: [u8; 91] = [
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x46,
     0x07, 0x88, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
@@ -72,9 +26,6 @@ const REMOTE_PLAYER_STATES_WIRE: [u8; 91] = [
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x40, 0x01,
 ];
 
-/// The reviewed 296-byte RemotePlayerStates literal: the full peer-session
-/// batch of seven ascending identities, which is exactly the fixed wire
-/// ceiling the Go decoder applies before it allocates.
 const REMOTE_PLAYER_STATES_SEVEN_WIRE: [u8; 296] = [
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x07, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x40,
     0x00, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x80,
@@ -97,7 +48,6 @@ const REMOTE_PLAYER_STATES_SEVEN_WIRE: [u8; 296] = [
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x40, 0x01,
 ];
 
-/// The control player identity used since the negotiation nodes.
 fn control_player() -> PlayerId {
     PlayerId::try_from_bytes([
         0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x46, 0x07, 0x88, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e,
@@ -106,8 +56,6 @@ fn control_player() -> PlayerId {
     .expect("uuid v4")
 }
 
-/// The control identity's byte-successor: the same prefix with the last byte
-/// incremented, so the pair is strictly ascending in unsigned byte order.
 fn next_player() -> PlayerId {
     PlayerId::try_from_bytes([
         0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x46, 0x07, 0x88, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e,
@@ -116,7 +64,6 @@ fn next_player() -> PlayerId {
     .expect("uuid v4")
 }
 
-/// The canonical spawn the reviewed literal carries.
 fn canonical_spawn() -> RemotePlayerSpawn {
     RemotePlayerSpawn::new(
         control_player(),
@@ -130,12 +77,10 @@ fn canonical_spawn() -> RemotePlayerSpawn {
     .expect("the canonical spawn is valid")
 }
 
-/// The canonical despawn the reviewed literal carries.
 fn canonical_despawn() -> RemotePlayerDespawn {
     RemotePlayerDespawn::new(control_player())
 }
 
-/// One peer state record for the canonical two-record batch.
 fn canonical_record(index: usize) -> RemotePlayerState {
     let (player_id, dimension, position, reset) = match index {
         0 => (
@@ -161,13 +106,11 @@ fn canonical_record(index: usize) -> RemotePlayerState {
     }
 }
 
-/// The canonical two-record batch the reviewed literal carries.
 fn canonical_states() -> RemotePlayerStates {
     RemotePlayerStates::new(0, vec![canonical_record(0), canonical_record(1)])
         .expect("the canonical batch is valid")
 }
 
-/// One ascending identity of the full seven-record batch.
 fn ascending_player(index: u8) -> PlayerId {
     PlayerId::try_from_bytes([
         0,
@@ -190,7 +133,6 @@ fn ascending_player(index: u8) -> PlayerId {
     .expect("uuid v4")
 }
 
-/// The full seven-record batch, the fixed peer-session ceiling.
 fn full_states() -> RemotePlayerStates {
     let players: Vec<RemotePlayerState> = (0..MAX_REMOTE_PLAYER_STATES as u8)
         .map(|index| RemotePlayerState {
@@ -205,12 +147,6 @@ fn full_states() -> RemotePlayerStates {
     RemotePlayerStates::new(0, players).expect("the full batch is valid")
 }
 
-/// Asserts the shared surface contract for one canonical record: the reviewed
-/// length, the exact window, the padded prefix, the allocating wrapper and the
-/// decode/re-encode round trip.
-///
-/// The families differ in their record type but not in the surface, so the
-/// helper takes the pieces it needs instead of duplicating the assertions.
 fn assert_round_trip(
     label: &str,
     payload: &[u8],
@@ -297,7 +233,6 @@ fn remote_players_spawn_round_trips_through_the_fallible_surface() {
     assert_eq!(decoded.display_name, "Alice");
     assert_eq!(decoded.server_tick, 0);
     assert_eq!(decoded.dimension, domain::Dimension::DEPTHS);
-    // The negative-zero component survives the round trip bit for bit.
     assert_eq!(decoded.position[0].to_bits(), (-0.0f32).to_bits());
     assert_eq!(decoded.pitch.to_bits(), 2.0f32.to_bits());
 }
@@ -354,9 +289,6 @@ fn remote_players_states_round_trips_through_the_fallible_surface() {
 
 #[test]
 fn remote_players_states_admit_the_full_batch_at_the_fixed_wire_ceiling() {
-    // Seven records of the fixed stride behind the eight-byte tick and the
-    // one-byte count is exactly the ceiling, so the boundary admits on both
-    // the size and the count side.
     let states = full_states();
     assert_eq!(states.players.len(), MAX_REMOTE_PLAYER_STATES as usize);
     assert_eq!(
@@ -380,9 +312,6 @@ fn remote_players_states_admit_the_full_batch_at_the_fixed_wire_ceiling() {
 
 #[test]
 fn remote_players_states_the_fixed_ceiling_refuses_before_any_record_is_read() {
-    // The ceiling is a pre-allocation guard, so one byte above it reports the
-    // capacity refusal rather than the trailing-byte boundary the same payload
-    // would answer with below the ceiling.
     let mut overshoot = REMOTE_PLAYER_STATES_SEVEN_WIRE.to_vec();
     overshoot.push(0x00);
     assert_eq!(
@@ -394,9 +323,6 @@ fn remote_players_states_the_fixed_ceiling_refuses_before_any_record_is_read() {
         RemotePlayerStates::decode(&far),
         Err(ProtocolError::FrameTooLarge)
     );
-    // A valid count whose records the payload cannot back refuses at the
-    // count bound, not at the record-length rule: the Go decoder answers the
-    // count first, so the two sides publish one boundary for the same bytes.
     let mut count_eight = vec![0u8; 8];
     count_eight.push(8);
     count_eight.extend_from_slice(&REMOTE_PLAYER_STATES_WIRE[9..]);
@@ -414,9 +340,6 @@ fn remote_players_states_the_fixed_ceiling_refuses_before_any_record_is_read() {
 
 #[test]
 fn remote_players_pitch_and_the_finite_range_stay_wire_valid() {
-    // Pitch 2.0 is the reviewed vector, and a peer pose carries no vertical
-    // look rule: the companion limit is a different family's rule and is
-    // deliberately not imported here.
     for pitch in [
         2.0f32,
         100.0,
@@ -438,7 +361,6 @@ fn remote_players_pitch_and_the_finite_range_stay_wire_valid() {
         let decoded = RemotePlayerSpawn::decode(&spawn.encode().expect("encode")).expect("decode");
         assert_eq!(decoded.pitch.to_bits(), pitch.to_bits());
     }
-    // The full finite magnitude range and the two zeros keep their exact bits.
     let wide = RemotePlayerSpawn::new(
         control_player(),
         "Alice".to_owned(),
@@ -457,7 +379,6 @@ fn remote_players_pitch_and_the_finite_range_stay_wire_valid() {
     assert_eq!(decoded.position[1].to_bits(), f32::MAX.to_bits());
     assert_eq!(decoded.position[2].to_bits(), (-0.0f32).to_bits());
     assert_eq!(decoded.yaw.to_bits(), (-0.0f32).to_bits());
-    // The batch carries the same unrestricted rotation and tick span.
     let states = RemotePlayerStates::new(
         u64::MAX,
         vec![RemotePlayerState {
@@ -476,10 +397,6 @@ fn remote_players_pitch_and_the_finite_range_stay_wire_valid() {
 
 #[test]
 fn remote_players_identity_order_is_unsigned_byte_order() {
-    // The sort key is the raw 16-byte identity, not a display or map
-    // ordering: the pair below is byte-ascending while its last-byte pair
-    // (0x09, 0x10) reads as nine-then-sixteen, and its descending twin is
-    // refused by both the constructor and the public-field surface.
     let low = PlayerId::try_from_bytes([
         0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x46, 0x07, 0x88, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e,
         0x09,
@@ -502,8 +419,6 @@ fn remote_players_identity_order_is_unsigned_byte_order() {
         .expect("byte-ascending identities are admitted");
     let decoded = RemotePlayerStates::decode(&ascending.encode().expect("encode")).expect("decode");
     assert_eq!(decoded, ascending);
-    // The descending twin is refused at the constructor and through the
-    // public fields after construction.
     assert!(
         RemotePlayerStates::new(0, vec![high_record, low_record]).is_err(),
         "byte-descending identities must be refused"
@@ -519,9 +434,6 @@ fn remote_players_identity_order_is_unsigned_byte_order() {
     assert!(descending.validate().is_ok());
 }
 
-/// One mutate-after-construction case: the invalid value a public mutable
-/// field is set to after construction, and the error the surface reports for
-/// it before any size or capacity decision.
 #[test]
 fn remote_players_invalid_value_wins_over_short_capacity() {
     let mut bad_pitch = canonical_spawn();
@@ -680,8 +592,6 @@ fn remote_players_invalid_value_wins_over_short_capacity() {
 
     for (label, error, needed, encoders) in cases {
         for encode_into in &encoders {
-            // The value error is reported for every destination shape, so an
-            // invalid record never reaches the capacity decision.
             for available in [0usize, needed - 1, needed] {
                 let mut dst = vec![SENTINEL; available];
                 assert_eq!(
@@ -694,7 +604,6 @@ fn remote_players_invalid_value_wins_over_short_capacity() {
                     "{label}: a destination of {available} bytes was modified on a value refusal"
                 );
             }
-            // The exact destination still refuses the value error.
             let mut exact = vec![0u8; needed];
             assert_eq!(
                 encode_into(&mut exact),
@@ -708,11 +617,6 @@ fn remote_players_invalid_value_wins_over_short_capacity() {
         }
     }
 
-    // Every allocating wrapper refuses the same mutations, so no entry point
-    // publishes a mutated record. The NaN pitch is the behavioral red this
-    // surface closes: the previous infallible encoder panicked on it, and the
-    // padded name and the duplicate or descending identities were published
-    // silently, because their bytes crossed no encoder-side rule.
     assert_eq!(bad_pitch.encode(), Err(ProtocolError::InvalidFloat));
     assert_eq!(bad_position.encode(), Err(ProtocolError::InvalidFloat));
     assert_eq!(bad_yaw.encode(), Err(ProtocolError::InvalidFloat));
@@ -723,18 +627,6 @@ fn remote_players_invalid_value_wins_over_short_capacity() {
     assert_eq!(bad_pitch_record.encode(), Err(ProtocolError::InvalidFloat));
 }
 
-/// The silent-encode red this node closes, quoted from the previous surface.
-///
-/// A spawn mutated into the non-canonical name `" Alice "` after construction
-/// published 56 bytes whose name slot was `07 20 41 6c 69 63 65 20`
-/// (`" Alice "`), and a two-record batch mutated into duplicate identities
-/// published 91 bytes whose leading 25 bytes were
-/// `000000000000000002000102030405460788090a0b0c0d0e0f0001020304054607`
-/// — the same identity twice behind a count of two. Both payloads are
-/// refused by the Go validator, so the value gate now runs on every encode
-/// instead of only at construction. A NaN pitch did not publish silently: the
-/// previous encoder panicked at its `expect` instead of reporting a value
-/// error, which the fallible surface turns into `InvalidFloat`.
 #[test]
 fn remote_players_mutated_public_fields_are_never_published() {
     let mut padded = canonical_spawn();
@@ -751,19 +643,6 @@ fn remote_players_mutated_public_fields_are_never_published() {
     assert_eq!(duplicate.encode(), Err(ProtocolError::InvalidRange));
 }
 
-/// The latent cross-implementation boundary class.
-///
-/// The Go `RemotePlayerSpawn.Validate` folds the identity, the name, the
-/// dimension and the pose finiteness into one predicate with the single
-/// message `network: invalid remote player spawn`, so those boundaries cannot
-/// publish distinct categories on the Go side. This group therefore pins them
-/// at the Rust variants instead of registering corpus cases for them: a zero
-/// or non-UUIDv4 identity is `InvalidIdentity` and an unknown dimension is
-/// `InvalidEnum`, both on the decode path. The encode path cannot express
-/// either value at all — `PlayerId` and `Dimension` are checked domain
-/// newtypes, so the Go DTO's construct-then-validate shape has no Rust
-/// counterpart — which is the same latent class the furnace family records
-/// for its unregistered-item boundary.
 #[test]
 fn remote_players_spawn_latent_boundaries_are_pinned_here_not_in_the_corpus() {
     let mut zero_uuid = REMOTE_PLAYER_SPAWN_WIRE;
@@ -792,8 +671,6 @@ fn remote_players_spawn_latent_boundaries_are_pinned_here_not_in_the_corpus() {
         "an unknown dimension is the enum boundary"
     );
 
-    // The same values are unconstructible on the outbound surface, so the
-    // latent class is decode-only on this side.
     assert!(PlayerId::try_from_bytes([0; 16]).is_err());
     assert!(
         PlayerId::try_from_bytes({
@@ -811,10 +688,6 @@ fn remote_players_spawn_latent_boundaries_are_pinned_here_not_in_the_corpus() {
 
 #[test]
 fn remote_players_decode_rejects_every_proper_truncation() {
-    // The spawn's name slot is the one variable field: a declared length the
-    // payload cannot complete is the string boundary on both sides, matching
-    // the Go `byteDecoder.string` sentinel, while every other cut is the
-    // short-input boundary.
     for cut in 0..REMOTE_PLAYER_SPAWN_WIRE.len() {
         let error = RemotePlayerSpawn::decode(&REMOTE_PLAYER_SPAWN_WIRE[..cut])
             .err()
@@ -829,7 +702,6 @@ fn remote_players_decode_rejects_every_proper_truncation() {
             "spawn: truncation at {cut} bytes reports {error:?}"
         );
     }
-    // The despawn is a fixed stride, so every cut is the short-input boundary.
     for cut in 0..REMOTE_PLAYER_DESPAWN_WIRE.len() {
         let error = RemotePlayerDespawn::decode(&REMOTE_PLAYER_DESPAWN_WIRE[..cut])
             .err()
@@ -840,9 +712,6 @@ fn remote_players_decode_rejects_every_proper_truncation() {
             "despawn: truncation at {cut} bytes reports {error:?}"
         );
     }
-    // The batch's count fires before the record scan, and a cut inside the
-    // record region is the short-payload boundary the Go decoder answers with
-    // its own remaining-length message.
     for cut in 0..REMOTE_PLAYER_STATES_WIRE.len() {
         let error = RemotePlayerStates::decode(&REMOTE_PLAYER_STATES_WIRE[..cut])
             .err()

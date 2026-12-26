@@ -1,35 +1,9 @@
-//! Client ray action packet families: the common fallible encode surface and
-//! the decode boundaries the five Play client-to-server ray records share.
-//!
-//! Every client ray record is a concrete packet with public mutable fields, so
-//! the group pins the design's surface order (`validate` → checked
-//! `encoded_len` → capacity check → private `publish_packet`) for each family:
-//! a short or invalid `encode_into` leaves the caller's buffer untouched, an
-//! invalid value wins over a short destination, and every proper truncation of
-//! a canonical payload rejects. The wire literals are the Go encoder's output
-//! for these fields, so the round-trip tests pin byte-level parity rather than
-//! self-agreement. The corpus evidence these families publish is executed by
-//! `tests/protocol/corpus.rs` once the controller integrates the exported
-//! assets, so this suite stays self-contained and needs no corpus files.
-//!
-//! All five families share one wire shape: a sequence and the two look angles.
-//! The ray-cast target, the held item, the container kind and the resulting
-//! world write stay server-owned, so the 16-byte payload carries none of them.
-
 use protocol::{BoneMeal, CollectWater, OpenContainer, PlaceWater, ProtocolError, TillSoil};
 
-/// The sentinel a destination buffer is filled with, so an assertion that the
-/// buffer is unchanged is an assertion about every byte.
 const SENTINEL: u8 = 0xa5;
 
-/// The fixed wire stride every ray payload occupies: the 8-byte sequence and
-/// the two four-byte look angles, with no target, item or result field.
 const RAY_WIRE_BYTES: usize = 16;
 
-/// One type-erased client ray record for the family-generic assertions.
-///
-/// Each variant carries the record by value, so the surface tests run the same
-/// sequence for every family without generics over the packet types.
 #[derive(Debug, PartialEq)]
 enum ClientRayRecord {
     OpenContainer(OpenContainer),
@@ -91,22 +65,12 @@ impl ClientRayRecord {
     }
 }
 
-/// One client ray record family's canonical valid instance and wire payload.
-///
-/// The wire literals are the Go encoder's output for these fields, so the
-/// round-trip tests pin byte-level parity rather than self-agreement.
 struct ClientRayVector {
     label: &'static str,
     payload: Vec<u8>,
     build: fn() -> ClientRayRecord,
 }
 
-/// Five canonical client ray records: the reviewed valid instance of each
-/// family beside the exact wire payload the Go encoder publishes for it.
-///
-/// Every family carries sequence 0, a `-0.0` yaw and a 1.5 pitch, so the five
-/// literals are byte-identical: the packet ID is the only thing that tells the
-/// families apart on the wire.
 fn client_ray_vectors() -> Vec<ClientRayVector> {
     vec![
         ClientRayVector {
@@ -178,7 +142,6 @@ fn decode_of(label: &str, payload: &[u8]) -> Result<ClientRayRecord, ProtocolErr
     Ok(decoded)
 }
 
-/// The offset the yaw angle occupies in the shared 16-byte payload.
 const YAW_OFFSET: usize = 8;
 
 #[test]
@@ -203,7 +166,6 @@ fn client_ray_records_round_trip_through_the_fallible_surface() {
             vector.label
         );
 
-        // An exact window publishes the reviewed bytes and reports the length.
         let mut exact = vec![0u8; length];
         let written = record
             .encode_into(&mut exact)
@@ -219,7 +181,6 @@ fn client_ray_records_round_trip_through_the_fallible_surface() {
             vector.label
         );
 
-        // The allocating wrapper agrees byte for byte with the caller-owned one.
         let allocated = record
             .encode()
             .unwrap_or_else(|err| panic!("{}: encode fails: {err:?}", vector.label));
@@ -229,7 +190,6 @@ fn client_ray_records_round_trip_through_the_fallible_surface() {
             vector.label
         );
 
-        // A larger destination is written only in dst[..length].
         let mut padded = vec![SENTINEL; length + 3];
         let written = record
             .encode_into(&mut padded)
@@ -251,9 +211,6 @@ fn client_ray_records_round_trip_through_the_fallible_surface() {
             vector.label
         );
 
-        // The decoded record equals the encoded one, and re-encoding it
-        // reproduces the reviewed bytes, so both directions share one canonical
-        // form.
         let decoded = decode_of(vector.label, &vector.payload)
             .unwrap_or_else(|err| panic!("{}: decode fails: {err:?}", vector.label));
         assert_eq!(
@@ -274,10 +231,6 @@ fn client_ray_records_round_trip_through_the_fallible_surface() {
 
 #[test]
 fn client_ray_negative_zero_yaw_survives_the_round_trip() {
-    // The reviewed literals carry a -0.0 yaw, and f32 `==` cannot distinguish
-    // -0.0 from +0.0, so the bit pattern is pinned explicitly across the
-    // round trip: the payload purity assertion is the exact 16-byte literal,
-    // which carries the sequence and the two angles and nothing else.
     for vector in client_ray_vectors() {
         let record = (vector.build)();
         assert_eq!(
@@ -329,9 +282,6 @@ fn client_ray_encode_into_leaves_a_short_destination_unchanged() {
     }
 }
 
-/// One family's mutate-after-construction case: the canonical instance, the
-/// invalid value a public mutable field is set to after construction, and the
-/// error the surface has to report for it before any size or capacity decision.
 struct ClientRayMutation {
     label: &'static str,
     build: fn() -> ClientRayRecord,
@@ -456,8 +406,6 @@ fn client_ray_mutations() -> Vec<ClientRayMutation> {
 fn client_ray_invalid_value_wins_over_short_capacity() {
     for mutation in client_ray_mutations() {
         let mut record = (mutation.build)();
-        // The unmutated record sizes the destinations, so the capacity refusal
-        // and the value refusal are compared on buffers of the same shape.
         let needed = record.encoded_len().unwrap_or_else(|err| {
             panic!(
                 "{}: the valid record fails to size: {err:?}",
@@ -466,8 +414,6 @@ fn client_ray_invalid_value_wins_over_short_capacity() {
         });
         (mutation.mutate)(&mut record);
 
-        // The value gate runs before the size and capacity decisions, so every
-        // entry point reports the same value error for the mutated record.
         assert_eq!(
             record.validate(),
             Err(mutation.error),
@@ -487,8 +433,6 @@ fn client_ray_invalid_value_wins_over_short_capacity() {
             mutation.label
         );
 
-        // A short destination refuses with the value error, not a capacity
-        // error, and is left untouched.
         let mut short = vec![SENTINEL; needed - 1];
         assert_eq!(
             record.encode_into(&mut short),
@@ -502,7 +446,6 @@ fn client_ray_invalid_value_wins_over_short_capacity() {
             mutation.label
         );
 
-        // An exact destination refuses the same way and is left untouched too.
         let mut exact = vec![SENTINEL; needed];
         assert_eq!(
             record.encode_into(&mut exact),
@@ -553,8 +496,6 @@ fn client_ray_decode_rejects_one_trailing_byte() {
 
 #[test]
 fn client_ray_decode_rejects_the_pinned_invalid_values() {
-    // A quiet NaN yaw and a positive-infinite pitch are refused by the f32
-    // primitive before publication, for every family.
     let mut nan_yaw = vec![0u8; YAW_OFFSET];
     nan_yaw.extend_from_slice(&0x7fc0_0000u32.to_le_bytes());
     nan_yaw.extend_from_slice(&1.5f32.to_le_bytes());

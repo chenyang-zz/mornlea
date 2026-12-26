@@ -1,10 +1,6 @@
 use super::*;
 
 impl InputAdmissionState {
-    /// Publishes the empty owner for one epoch under the frozen limits. The
-    /// sequence space starts at one so every sequenced packet's
-    /// nonzero-sequence gate holds; the native local cue event sequence
-    /// starts at one the same way.
     pub fn try_new(epoch: SessionEpoch, limits: ClientLimits) -> Result<Self, ClientError> {
         Ok(Self {
             limits,
@@ -18,7 +14,6 @@ impl InputAdmissionState {
         })
     }
 
-    /// The frozen limits this owner validates its capacity demands against.
     pub fn limits(&self) -> &ClientLimits {
         &self.limits
     }
@@ -47,19 +42,14 @@ impl InputAdmissionState {
         self.projection().pending_local_cues()
     }
 
-    /// The input projection state this owner's commit feeds. The read is
-    /// non-consuming: admission and publication share this single metadata
-    /// and local cue queue until a successful publication drains it.
     pub fn projection(&self) -> &InputProjectionState {
         self.projection.projection()
     }
 
-    /// Lends the single projection owner to the serial publication transaction.
     pub(crate) fn publication_input(&mut self) -> &mut InputAdmissionOwner {
         &mut self.projection
     }
 
-    /// Reuses held admission facts; UI actions never become movement predictions.
     pub(crate) fn pending_control(&self) -> Option<(u64, PlayerControl)> {
         self.journal.iter().find_map(|entry| {
             (!entry.predicted)
@@ -92,7 +82,6 @@ impl InputAdmissionState {
         Some(entry.kind)
     }
 
-    /// Only the next pending movement source can be marked after successful advance.
     pub(crate) fn mark_predicted(&mut self, sequence: u64) -> Result<(), ClientError> {
         if self.pending_control().map(|(held, _)| held) != Some(sequence) {
             return Err(ClientError::InvalidInput);
@@ -105,7 +94,6 @@ impl InputAdmissionState {
         Ok(())
     }
 
-    /// A server acknowledgment retires all admitted kinds, including unpredicted UI actions.
     pub(crate) fn acknowledge(&mut self, sequence: u64) -> Result<(), ClientError> {
         if sequence >= self.next_sequence {
             return Err(ClientError::InvalidInput);
@@ -114,7 +102,6 @@ impl InputAdmissionState {
         Ok(())
     }
 
-    /// Rejection must retain its publication fact before retiring the held journal source.
     pub(crate) fn reject(&mut self, sequence: u64, class: ClientError) -> Result<(), ClientError> {
         let index = self
             .journal
@@ -143,7 +130,6 @@ impl InputAdmissionState {
         Ok(())
     }
 
-    /// Called only after a successful complete send; refusal leaves this FIFO head retryable.
     pub(crate) fn sent_head(&mut self) -> Result<(), ClientError> {
         let bytes = self
             .outbound
@@ -167,10 +153,6 @@ impl InputAdmissionState {
         self.outbound.first().map(|record| record.frame.as_slice())
     }
 
-    /// Clears every epoch-scoped owner and re-freezes the limits. Reset
-    /// calls this; old sequences, journal entries, tombstones and local cue
-    /// attributions cannot cross into the new epoch, whose native local cue
-    /// sequence restarts at one.
     pub fn reset_epoch(
         &mut self,
         epoch: SessionEpoch,

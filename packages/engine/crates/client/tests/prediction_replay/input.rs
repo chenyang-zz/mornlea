@@ -1,15 +1,3 @@
-//! The semantic typed input cases: the twenty closed actions, whole-batch
-//! token rules, the local view-validity overlay and the single-owner atomic
-//! admission commit.
-//!
-//! Every row drives the frozen two-phase surface directly — the read-only
-//! `InputTranslator::validate_batch` over a confirmed mirror, then the
-//! two-argument `InputTranslator::commit(ValidatedInputBatch, &mut
-//! InputAdmissionState)` — so the assertions pin the exact receipt, the
-//! overlay behavior and the unchanged authoritative mirror on both the
-//! accepted and every rejected row. The wrong-behavior artifact at the bottom
-//! keeps the contract double's deliberately non-atomic mode executable.
-
 use crate::support::{DoubleMode, ReplayHarness};
 use client::contracts::{
     ClientError, ClientLimits, ConfirmedRevision, InputReceipt, SessionEpoch, SessionPhase,
@@ -25,18 +13,14 @@ use domain::{
     PlayerControl, PlayerControlParts, ResyncIntent,
 };
 
-/// A finite look fixture every ray-style intent shares; the constructor is
-/// the finiteness gate under test.
 fn look(yaw: f32, pitch: f32) -> LookAngles {
     LookAngles::try_new(yaw, pitch).expect("finite fixture look")
 }
 
-/// The shared fixture look pair.
 fn fixture_look() -> LookAngles {
     look(0.5, -0.25)
 }
 
-/// One neutral finite player-control payload with the given raw move axes.
 fn control(move_x: i8, move_z: i8) -> PlayerControl {
     PlayerControl::new(PlayerControlParts {
         movement: Movement {
@@ -54,7 +38,6 @@ fn control(move_x: i8, move_z: i8) -> PlayerControl {
     })
 }
 
-/// One canonical chat fixture of exactly `len` ASCII bytes.
 fn chat_text(len: usize) -> CommandText {
     CommandText::try_from_canonical("a".repeat(len)).expect("canonical command text")
 }
@@ -67,9 +50,6 @@ fn limits() -> ClientLimits {
     ClientLimits::try_new().expect("frozen limits")
 }
 
-/// The frozen limits with only the named bounds tightened, so every bound
-/// admits N and rejects N + 1 without driving a whole measured run to its
-/// natural ceiling.
 fn tightened(
     queued_input_events: usize,
     outbound_commands: usize,
@@ -94,8 +74,6 @@ fn tightened(
     .expect("legal tightened limits")
 }
 
-/// One admitted confirmed mirror with the staged inventory views the token
-/// cases address, at the given revision.
 fn admitted_mirror(
     epoch: SessionEpoch,
     revision: u64,
@@ -117,13 +95,11 @@ fn empty_inventory() -> InventoryConfirmed {
     InventoryConfirmed::try_new().expect("empty confirmed inventory")
 }
 
-/// One chest reference: chunk (3, 4), slot 0, the given generation.
 fn chest(generation: u32) -> ContainerRef {
     ContainerRef::try_new(ChunkPos::new(3, 4), ContainerKind::Chest, 0, generation)
         .expect("chest reference")
 }
 
-/// One furnace reference: chunk (5, -6), slot 1, the given generation.
 fn furnace(generation: u32) -> ContainerRef {
     ContainerRef::try_new(ChunkPos::new(5, -6), ContainerKind::Furnace, 1, generation)
         .expect("furnace reference")
@@ -139,8 +115,6 @@ fn crafting_token(epoch: SessionEpoch, revision: u64, size: CraftingSize) -> Cra
         .expect("crafting token")
 }
 
-/// The confirmed inventory holding the chest, furnace and current personal
-/// crafting grid, each attributed to its own revision.
 fn full_inventory() -> InventoryConfirmed {
     empty_inventory()
         .with_container_view(chest(1), ConfirmedRevision::new(11))
@@ -148,17 +122,14 @@ fn full_inventory() -> InventoryConfirmed {
         .with_crafting_view(CraftingSize::Workbench, ConfirmedRevision::new(13))
 }
 
-/// One admitted mirror holding every fixture view.
 fn full_mirror(epoch_value: u64) -> ConfirmedMirror {
     admitted_mirror(epoch(epoch_value), 20, full_inventory())
 }
 
-/// One fresh admission owner for the epoch.
 fn owner(epoch_value: u64) -> InputAdmissionState {
     InputAdmissionState::try_new(epoch(epoch_value), limits()).expect("admission owner")
 }
 
-/// A plain action helper: an intent with both token fields `None`.
 fn plain(intent: ClientIntent) -> InputAction {
     InputAction {
         intent,
@@ -167,7 +138,6 @@ fn plain(intent: ClientIntent) -> InputAction {
     }
 }
 
-/// A chest-addressed action with its current token.
 fn chest_action(intent: ClientIntent, epoch_value: u64, revision: u64) -> InputAction {
     InputAction {
         intent,
@@ -176,8 +146,6 @@ fn chest_action(intent: ClientIntent, epoch_value: u64, revision: u64) -> InputA
     }
 }
 
-/// The whole-batch submit under test: read-only validation over the mirror,
-/// then the frozen two-argument commit.
 fn submit(
     actions: Vec<InputAction>,
     mirror: &ConfirmedMirror,
@@ -188,7 +156,6 @@ fn submit(
     InputTranslator::commit(validated, admission)
 }
 
-/// Asserts every admission owner is exactly at its fresh-epoch state.
 fn assert_untouched(admission: &InputAdmissionState) {
     assert_eq!(admission.next_sequence(), 1, "no sequence consumed");
     assert_eq!(admission.outbound_records(), 0, "no partial send");
@@ -624,7 +591,6 @@ fn missing_irrelevant_mismatched_and_stale_tokens_reject_whole_batch() {
     }
     assert_untouched(&admission);
     assert_eq!(mirror, full_mirror(1), "validate never mutates the mirror");
-    // The owner stays usable: a correctly tokened action still admits.
     let receipt = submit(
         vec![chest_action(container_click(chest(1), 0), 1, 11)],
         &mirror,
@@ -644,8 +610,6 @@ fn missing_irrelevant_mismatched_and_stale_tokens_reject_whole_batch() {
 
 #[test]
 fn nonfinite_and_out_of_range_payloads_reject_at_checked_types() {
-    // The payload constructors are the batch's finiteness and range gates: a
-    // NaN rotation or an out-of-range slot is unrepresentable in a batch.
     assert!(LookAngles::try_new(f32::NAN, 0.0).is_err(), "NaN yaw");
     assert!(
         LookAngles::try_new(0.0, f32::INFINITY).is_err(),
@@ -675,8 +639,6 @@ fn nonfinite_and_out_of_range_payloads_reject_at_checked_types() {
         CommandText::try_from_canonical("a".repeat(1024)).is_ok(),
         "chat text at exactly 1024 bytes"
     );
-    // The movement axes keep their full i8 range by contract, so both
-    // extremes ride a valid batch.
     let mut admission = owner(1);
     let mirror = full_mirror(1);
     for (expected_sequence, move_x) in (1u64..).zip([i8::MIN, i8::MAX]) {
@@ -697,8 +659,6 @@ fn nonfinite_and_out_of_range_payloads_reject_at_checked_types() {
             "exact receipt at the axis extreme {move_x}"
         );
     }
-    // The 1024-byte bound is a whole-batch bound too: the maximal text is
-    // admitted in full and never partially sent.
     let receipt = submit(
         vec![plain(ClientIntent::Chat(
             ChatIntent::try_new(chat_text(1024)).unwrap(),
@@ -860,7 +820,6 @@ fn outbound_record_and_byte_bounds_admit_n_reject_n_plus_one() {
     let mirror = full_mirror(1);
     let action = || plain(ClientIntent::PlayerInput(control(1, 0)));
 
-    // Records: a configured two-record queue admits exactly two.
     let mut records =
         InputAdmissionState::try_new(epoch(1), tightened(128, 2, 8 << 20, 256)).expect("owner");
     assert!(submit(vec![action()], &mirror, &mut records).is_ok());
@@ -874,8 +833,6 @@ fn outbound_record_and_byte_bounds_admit_n_reject_n_plus_one() {
     assert_eq!(records.next_sequence(), before, "no sequence consumed");
     assert_eq!(records.outbound_records(), 2, "no partial send");
 
-    // Bytes: a queue sized to exactly two frames admits two and rejects the
-    // third whole batch.
     let mut probe = Vec::new();
     let frame = action()
         .intent
@@ -974,8 +931,6 @@ fn committed_close_blocks_move_while_mirror_still_confirms() {
         admission.overlay().tombstones(),
         &[(chest(1), ConfirmedRevision::new(11))]
     );
-    // The confirmed mirror still holds the container, so the move's token
-    // stays current and validates — the block is the local overlay's.
     let before = admission.next_sequence();
     assert_eq!(
         submit(
@@ -992,7 +947,6 @@ fn committed_close_blocks_move_while_mirror_still_confirms() {
         &[(chest(1), ConfirmedRevision::new(11))],
         "the tombstone survives the rejection"
     );
-    // Opening a view alone does not revive the old token either.
     assert_eq!(
         submit(
             vec![
@@ -1029,9 +983,6 @@ fn unrelated_observation_cannot_reopen_locally_closed_view() {
         )
         .is_ok()
     );
-    // An unrelated confirmed observation lands: the crafting view advances
-    // and the revision moves, but the chest view is untouched at its closing
-    // revision.
     let unrelated = admitted_mirror(
         epoch(1),
         21,
@@ -1064,9 +1015,6 @@ fn confirmed_close_or_replacement_retires_tombstone_and_admits_fresh_token() {
     );
     assert_eq!(admission.overlay().tombstones().len(), 1);
 
-    // The authoritative close is confirmed: the confirmed view is removed, so
-    // the old token is stale, and a re-placed view at a fresh revision
-    // supplies fresh attribution.
     let confirmed_closed = admitted_mirror(epoch(1), 21, {
         let mut inventory = full_inventory();
         inventory.retire_container(&chest(1));
@@ -1112,8 +1060,6 @@ fn confirmed_close_or_replacement_retires_tombstone_and_admits_fresh_token() {
         "the replaced view retires the tombstone"
     );
 
-    // A locally closed furnace generation stays closed until its position's
-    // view is replaced by a newer generation, which retires it the same way.
     assert!(
         submit(
             vec![InputAction {
@@ -1156,8 +1102,6 @@ fn confirmed_close_or_replacement_retires_tombstone_and_admits_fresh_token() {
 fn rejected_close_neither_closes_nor_reopens_silently() {
     let mut admission = owner(1);
     let mirror = full_mirror(1);
-    // Without any committed close, a rejected close batch leaves no tombstone
-    // and the view stays usable.
     assert_eq!(
         submit(
             vec![
@@ -1189,8 +1133,6 @@ fn rejected_close_neither_closes_nor_reopens_silently() {
         .is_ok()
     );
 
-    // With a committed close, a later rejected close batch cannot silently
-    // reopen the dismissed view either.
     assert!(
         submit(
             vec![chest_action(ClientIntent::CloseContainer, 1, 11)],
@@ -1258,8 +1200,6 @@ fn reset_clears_overlay_sequence_and_local_cue_attribution() {
     assert_untouched(&admission);
     assert_eq!(admission.overlay().epoch(), epoch(2));
 
-    // The fresh epoch restarts every sequence space: its first command takes
-    // sequence 1 and its first local cue takes native local sequence 1.
     let fresh_mirror = admitted_mirror(
         epoch(2),
         21,
@@ -1302,10 +1242,6 @@ fn reset_clears_overlay_sequence_and_local_cue_attribution() {
 
 #[test]
 fn stale_epoch_validated_batch_cannot_enter_reset_owner() {
-    // The binding ledger pointer from the contract re-review: a batch
-    // validated against one epoch's mirror must not commit into an owner that
-    // a reset moved to another epoch, or epoch-N journal entries would ride
-    // epoch-M's restarted sequence space.
     let first = full_mirror(1);
     let batch = InputBatch::try_new(
         epoch(1),
@@ -1359,7 +1295,6 @@ fn accepted_collect_water_emits_bounded_native_local_cue_sources() {
         "each accepted cue-source action emits one native local event in order"
     );
 
-    // Actions outside the source cue inventory emit nothing.
     assert!(
         submit(
             vec![
@@ -1380,8 +1315,6 @@ fn accepted_collect_water_emits_bounded_native_local_cue_sources() {
         "no other admitted action emits a cue source"
     );
 
-    // A rejected batch emits nothing and leaves the pending attribution
-    // exactly as it was.
     assert_eq!(
         submit(
             vec![InputAction {
@@ -1398,10 +1331,6 @@ fn accepted_collect_water_emits_bounded_native_local_cue_sources() {
     );
     assert_eq!(admission.pending_local_cues().len(), 3);
 
-    // The pending cue queue is bounded like every input-side bound: it admits
-    // the measured per-batch event count and rejects one more with Capacity
-    // before any sequence advance.
-    // Use a fresh owner so unrelated admission metadata cannot exhaust first.
     admission.reset_epoch(epoch(1), limits()).unwrap();
     while admission.pending_local_cues().len() < 128 {
         assert!(submit(vec![bucket()], &mirror, &mut admission).is_ok());
@@ -1416,25 +1345,17 @@ fn accepted_collect_water_emits_bounded_native_local_cue_sources() {
     assert_eq!(admission.pending_local_cues().len(), 128, "no partial cue");
 }
 
-/// The input projection state carries the pending local cue-source events the
-/// admission commit emits: a real admitted semantic UI action populates the
-/// publication queue with the accepted native local events, a rejected batch
-/// populates nothing, a read never consumes the queue, and reset clears the
-/// projection side with the rest.
 #[test]
 fn projection_state_carries_pending_local_cues() {
     let mut admission = owner(1);
     let mirror = full_mirror(1);
     let bucket = || plain(ClientIntent::CollectWater(fixture_look()));
 
-    // Before admission the shared queue is empty.
     assert!(
         admission.projection().pending_local_cues().is_empty(),
         "a fresh owner's projection state carries no cue events"
     );
 
-    // A real admitted semantic UI action: the projection state the owner
-    // exposes carries exactly the emitted events, native sequence and kind.
     assert!(submit(vec![bucket(), bucket()], &mirror, &mut admission).is_ok());
     let expected = [
         LocalCueSource {
@@ -1457,12 +1378,9 @@ fn projection_state_carries_pending_local_cues() {
         "the admission accessor reads the same unconsumed events"
     );
 
-    // Reads never consume: both accessors return the same
-    // events.
     assert_eq!(admission.projection().pending_local_cues(), &expected);
     assert_eq!(admission.pending_local_cues(), &expected);
 
-    // A rejected batch populates nothing on the projection side.
     assert_eq!(
         submit(
             vec![InputAction {
@@ -1483,8 +1401,6 @@ fn projection_state_carries_pending_local_cues() {
         "a rejected batch stages no projection-side cue"
     );
 
-    // An admitted action outside the source cue inventory populates nothing
-    // either.
     assert!(
         submit(
             vec![plain(ClientIntent::PlayerInput(control(1, 0)))],
@@ -1499,9 +1415,6 @@ fn projection_state_carries_pending_local_cues() {
         "only cue-source actions populate the projection side"
     );
 
-    // Reset clears the projection-side cues with the rest, and the new
-    // epoch's first cue restarts at native local sequence one on both
-    // copies.
     admission.reset_epoch(epoch(2), limits()).expect("reset");
     assert!(
         admission.projection().pending_local_cues().is_empty(),
@@ -1519,10 +1432,6 @@ fn projection_state_carries_pending_local_cues() {
 
 #[test]
 fn wrong_double_sequence_consumption_rejected() {
-    // The deliberately wrong artifact: in `Broken` mode the contract double
-    // consumes a sequence even when a batch is rejected. The real admission
-    // owner — driven through the same harness surface in contract mode —
-    // never advances on a rejection.
     let mut broken = ReplayHarness::new(DoubleMode::Broken).expect("broken harness");
     let epoch = broken.connect(identity("input", 1)).expect("pending epoch");
     broken.double.admit().expect("admitted double");

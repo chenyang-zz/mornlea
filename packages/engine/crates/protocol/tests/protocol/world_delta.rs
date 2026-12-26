@@ -1,69 +1,27 @@
-//! The two server-to-client world delta packet families: the common fallible
-//! surface, the variant split the collapsed constructor check needed, and the
-//! batch rules that differ between the two families.
-//!
-//! `BlockChanges` (S/Play/1) and `ForgetChunks` (S/Play/2) are the first
-//! variable-count batch families in this crate: a canonical uvarint record
-//! count followed by fixed-stride records. `BlockChanges` admits a zero count
-//! as the revision barrier an item-only tick carries, while `ForgetChunks`
-//! refuses zero because an empty forget batch has no observable meaning. The
-//! block changes are sorted by chunk-ordered block index; the forgotten
-//! chunks keep the submitted wire order and are only checked for
-//! uniqueness, which is the order the authority replayed.
-//!
-//! Both records are concrete packets with public mutable fields, so the group
-//! pins the design's surface order (`validate` → checked `encoded_len` →
-//! capacity check → `publish_packet`): a short or invalid `encode_into` leaves
-//! the caller's buffer untouched, an invalid value wins over a short
-//! destination, and every proper truncation of a canonical payload rejects.
-//! The wire literals are the Go encoder's output, so the round-trip tests pin
-//! byte-level parity rather than self-agreement. The corpus evidence these
-//! families publish is executed by `tests/protocol/corpus.rs` once the
-//! controller integrates the exported assets, so this suite stays
-//! self-contained and needs no corpus files.
-//!
-//! The category split the group pins is one controller ruling made observable:
-//! the Go validator answers an unregistered block with its own `invalid-enum`
-//! message and an out-of-world Y with a range violation, so the constructor
-//! check is split the same way and a Y-span violation reports `InvalidRange`
-//! where it used to report `InvalidEnum`. Both sides publish one category for
-//! the same bytes.
-
 use domain::Dimension;
 use protocol::{
     BlockChange, BlockChanges, ForgetChunks, MAX_BLOCK_CHANGES, MAX_FORGET_CHUNKS, MAX_Y, MIN_Y,
     ProtocolError,
 };
 
-/// The sentinel a destination buffer is filled with, so an assertion that the
-/// buffer is unchanged is an assertion about every byte.
 const SENTINEL: u8 = 0xa5;
 
-/// The reviewed 43-byte BlockChanges literal: dimension 1 (Depths), chunk
-/// (−1,0), base revision 1, new revision 2, the canonical uvarint count 1 and
-/// one change at x=−1, y=−64, z=0, block 1.
 const BLOCK_CHANGES_WIRE: [u8; 43] = [
     0x01, 0x00, 0x00, 0x00, 0xff, 0xff, 0xff, 0xff, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00,
     0x00, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0xff, 0xff, 0xff,
     0xff, 0xc0, 0xff, 0xff, 0xff, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00,
 ];
 
-/// The reviewed 29-byte empty barrier: the same header with uvarint count 0
-/// and no records, which a revision step with no block write carries.
 const BLOCK_CHANGES_EMPTY_WIRE: [u8; 29] = [
     0x01, 0x00, 0x00, 0x00, 0xff, 0xff, 0xff, 0xff, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00,
     0x00, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
 ];
 
-/// The reviewed 21-byte ForgetChunks literal: dimension 1 (Depths), the
-/// canonical uvarint count 2 and the chunks (1,0) and (−1,0) in the submitted
-/// order, which is the order the wire preserves.
 const FORGET_CHUNKS_WIRE: [u8; 21] = [
     0x01, 0x00, 0x00, 0x00, 0x02, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xff, 0xff, 0xff,
     0xff, 0x00, 0x00, 0x00, 0x00,
 ];
 
-/// The one change the canonical BlockChanges vector carries.
 fn canonical_change() -> BlockChange {
     BlockChange {
         x: -1,
@@ -73,30 +31,21 @@ fn canonical_change() -> BlockChange {
     }
 }
 
-/// The canonical BlockChanges record the reviewed literals carry.
 fn canonical_block_changes() -> BlockChanges {
     BlockChanges::new(Dimension::DEPTHS, -1, 0, 1, 2, vec![canonical_change()])
         .expect("the canonical block changes record is valid")
 }
 
-/// The empty barrier record the reviewed literal carries.
 fn empty_barrier() -> BlockChanges {
     BlockChanges::new(Dimension::DEPTHS, -1, 0, 1, 2, Vec::new())
         .expect("a zero-count batch is the revision barrier")
 }
 
-/// The canonical ForgetChunks record the reviewed literal carries.
 fn canonical_forget_chunks() -> ForgetChunks {
     ForgetChunks::new(Dimension::DEPTHS, vec![(1, 0), (-1, 0)])
         .expect("an unsorted unique list is valid")
 }
 
-/// Builds a block-change column of `count` records at strictly increasing
-/// chunk-ordered indices inside the announced chunk, at a fixed block.
-///
-/// The index decomposition is the `chunk_block_index` rule: local X is the
-/// fastest axis, then local Z, then local Y, then the section, so ascending
-/// cell indices are exactly what the sorted rule admits.
 fn sorted_block_changes(count: usize, chunk_x: i32, chunk_z: i32) -> Vec<BlockChange> {
     (0..count)
         .map(|index| {
@@ -116,16 +65,12 @@ fn sorted_block_changes(count: usize, chunk_x: i32, chunk_z: i32) -> Vec<BlockCh
         .collect()
 }
 
-/// Builds `count` unique chunk coordinates in a deterministic ascending
-/// layout, which the uniqueness rule admits in any order.
 fn unique_chunks(count: usize) -> Vec<(i32, i32)> {
     (0..count)
         .map(|index| ((index % 64) as i32, (index / 64) as i32))
         .collect()
 }
 
-/// Renders the canonical uvarint of `value`, the encoder's own shortest form,
-/// so a reviewed header mutation is the encoding of the value it names.
 fn uvarint_bytes(value: u32) -> Vec<u8> {
     let mut encoded = Vec::new();
     let mut value = value;
@@ -137,12 +82,6 @@ fn uvarint_bytes(value: u32) -> Vec<u8> {
     encoded
 }
 
-/// Asserts the shared surface contract for one canonical record: the reviewed
-/// length, the exact window, the padded prefix, the allocating wrapper and the
-/// decode/re-encode round trip.
-///
-/// The families differ in their record type but not in the surface, so the
-/// helper takes the pieces it needs instead of duplicating the assertions.
 fn assert_round_trip(
     label: &str,
     payload: &[u8],
@@ -230,8 +169,6 @@ fn world_delta_block_changes_round_trips_through_the_fallible_surface() {
 
 #[test]
 fn world_delta_block_changes_empty_barrier_round_trips() {
-    // A zero-count batch is legal as the revision barrier: the count, the
-    // revision transition and the header are all the record carries.
     let record = empty_barrier();
     let decoded = BlockChanges::decode(&BLOCK_CHANGES_EMPTY_WIRE).expect("decode the barrier");
     assert_round_trip(
@@ -272,9 +209,6 @@ fn world_delta_forget_chunks_round_trips_through_the_fallible_surface() {
 
 #[test]
 fn world_delta_forget_chunks_preserves_the_unsorted_wire_order() {
-    // The submitted order [(1,0),(−1,0)] is not sorted, and neither the wire
-    // nor the record sorts it: the authority replayed the same sequence, so a
-    // normalized comparison that sorted the chunks would hide a reordering.
     let record = canonical_forget_chunks();
     assert_eq!(
         record.chunks,
@@ -300,9 +234,6 @@ fn world_delta_forget_chunks_preserves_the_unsorted_wire_order() {
 
 #[test]
 fn world_delta_decode_checks_the_count_bound_before_the_record_length() {
-    // A payload whose count is one above the ceiling is refused at the count
-    // bound even though its remaining bytes cannot hold that many records, so
-    // the Go decoder's order — count first, length second — is mirrored here.
     let mut above = Vec::from(&BLOCK_CHANGES_WIRE[..28]);
     above.extend_from_slice(&uvarint_bytes(4097));
     above.extend_from_slice(&canonical_change_wire());
@@ -322,7 +253,6 @@ fn world_delta_decode_checks_the_count_bound_before_the_record_length() {
     );
 }
 
-/// The 14-byte wire form of the canonical change.
 fn canonical_change_wire() -> [u8; 14] {
     let mut wire = [0u8; 14];
     wire[0..4].copy_from_slice(&(-1i32).to_le_bytes());
@@ -334,9 +264,6 @@ fn canonical_change_wire() -> [u8; 14] {
 
 #[test]
 fn world_delta_block_changes_count_boundaries_are_pinned() {
-    // The maximum column of changes at strictly increasing indices admits, and
-    // one more is refused — also when the extra record additionally violates a
-    // later rule, because the count bound fires first.
     assert_eq!(MAX_BLOCK_CHANGES, 4096);
     let maximum = sorted_block_changes(MAX_BLOCK_CHANGES as usize, -1, 0);
     let admitted = BlockChanges::new(Dimension::DEPTHS, -1, 0, 1, 2, maximum.clone())
@@ -396,7 +323,6 @@ fn world_delta_block_fields_precede_unsorted_index_error() {
 
 #[test]
 fn world_delta_forget_chunks_count_boundaries_are_pinned() {
-    // The maximum unique column admits, and one more or zero are refused.
     assert_eq!(MAX_FORGET_CHUNKS, 4096);
     let maximum = unique_chunks(MAX_FORGET_CHUNKS as usize);
     let admitted = ForgetChunks::new(Dimension::DEPTHS, maximum.clone())
@@ -420,9 +346,6 @@ fn world_delta_forget_chunks_count_boundaries_are_pinned() {
     );
 }
 
-/// One mutate-after-construction case: the invalid value a public mutable
-/// field is set to after construction, and the error the surface has to
-/// report for it before any size or capacity decision.
 struct WorldDeltaMutation {
     label: &'static str,
     changes: Vec<BlockChange>,
@@ -432,8 +355,6 @@ struct WorldDeltaMutation {
     error: ProtocolError,
 }
 
-/// The invalid mutable values. Each entry carries one violation, so the error
-/// variant names the boundary that owns it.
 fn world_delta_mutations() -> Vec<WorldDeltaMutation> {
     vec![
         WorldDeltaMutation {
@@ -492,8 +413,6 @@ fn world_delta_mutations() -> Vec<WorldDeltaMutation> {
 #[test]
 fn world_delta_invalid_value_wins_over_short_capacity() {
     for mutation in world_delta_mutations() {
-        // The unmutated record sizes the destinations, so the capacity refusal
-        // and the value refusal are compared on buffers of the same shape.
         let needed = if mutation.chunks.is_empty() {
             canonical_block_changes()
                 .encoded_len()
@@ -503,8 +422,6 @@ fn world_delta_invalid_value_wins_over_short_capacity() {
                 .encoded_len()
                 .expect("the valid record sizes")
         };
-        // Every mutation value is invalid, so the same buffer sizes a longer
-        // or shorter refused record; the sentinel assertions below stay exact.
         let _ = needed;
 
         if mutation.chunks.is_empty() {
@@ -592,10 +509,6 @@ fn world_delta_invalid_value_wins_over_short_capacity() {
 
 #[test]
 fn world_delta_the_variant_split_is_pinned() {
-    // One ruling made observable: the Go validator answers an unregistered
-    // block with its invalid-enum message and an out-of-world Y with a range
-    // violation, so the shared constructor check is split and the two fields
-    // of the same family report different variants for their own boundary.
     let unregistered_block = BlockChange {
         x: -1,
         y: -64,
@@ -665,9 +578,6 @@ fn world_delta_the_variant_split_is_pinned() {
 
 #[test]
 fn world_delta_revision_boundaries_are_pinned() {
-    // The revision transition is the Go rule: a non-zero, non-saturated base
-    // with a new revision of exactly base + 1, so the last legal step carries
-    // base u64::MAX−1 and new u64::MAX.
     let last = BlockChanges::new(
         Dimension::DEPTHS,
         -1,
@@ -695,10 +605,6 @@ fn world_delta_revision_boundaries_are_pinned() {
 
 #[test]
 fn world_delta_decode_rejects_every_proper_truncation() {
-    // Cut 0 is the empty payload, where the first fixed-width read reports a
-    // missing byte. A cut inside the header fails at that field; a cut inside
-    // the count or a record fails at the budget check. Every cut is the same
-    // boundary the Go decoder answers with its short-input sentinel.
     let cases: Vec<(&str, &[u8], fn(&[u8]) -> Result<(), ProtocolError>)> = vec![
         ("block changes", &BLOCK_CHANGES_WIRE, |payload| {
             BlockChanges::decode(payload).map(|_| ())
@@ -769,9 +675,6 @@ fn world_delta_decode_rejects_one_trailing_byte() {
 
 #[test]
 fn world_delta_decode_rejects_the_pinned_invalid_values() {
-    // The matrix mirrors the corpus negatives. Every entry is a single
-    // violation, and the variant the Rust decoder reports is the one the Go
-    // producer records for the same bytes.
     let base_zero = {
         let mut wire = BLOCK_CHANGES_WIRE.to_vec();
         wire[12..20].copy_from_slice(&0u64.to_le_bytes());

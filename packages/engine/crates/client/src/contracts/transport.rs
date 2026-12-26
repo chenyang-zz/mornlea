@@ -41,9 +41,6 @@ pub trait ClientEndpoint {
     fn close(&mut self) -> Result<(), ClientError>;
 }
 
-/// The client core owner: created from a checked config, it validates the
-/// configuration before any epoch exists and owns one actual session and its
-/// prepared-resource arena.
 pub struct ClientCore {
     config: ClientConfig,
     session: crate::session::login::LoginSession,
@@ -67,9 +64,6 @@ impl ClientCore {
         &self.config
     }
 
-    /// Safe Rust-only lookup of one retained prepared geometry.
-    ///
-    /// The live session's bounded preparation queue is the sole arena owner.
     pub fn prepared_resource(
         &self,
         key: &crate::preparation::PreparedResourceKey,
@@ -117,8 +111,6 @@ impl ClientEndpoint for ClientCore {
     }
 }
 
-/// The checked login identity: the exact protocol `LoginStart` value is held
-/// read-only, and boundary construction rechecks every invariant.
 #[derive(Clone, Debug)]
 pub struct ClientIdentity {
     login: LoginStart,
@@ -150,7 +142,6 @@ pub trait MonotonicClock: Send + Sync {
     fn now(&self) -> Instant;
 }
 
-/// Production clock over `std::time::Instant`.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct StdMonotonicClock;
 
@@ -175,9 +166,6 @@ pub trait Connector: Send + Sync {
     fn close(&self, ticket: TransportTicket) -> Result<(), ClientError>;
 }
 
-/// The checked connector registry. Memory endpoint ids must resolve here
-/// before an epoch is created; the registry carries no authority over world
-/// or player state.
 #[derive(Default)]
 pub struct ConnectorRegistry {
     connectors: Vec<(NonZeroU64, Arc<dyn Connector>)>,
@@ -210,10 +198,6 @@ impl ConnectorRegistry {
     }
 }
 
-/// The checked core configuration: frozen-or-tighter limits, the shared
-/// hello/login deadline policy and the injected clock plus connector
-/// registry. Deadlines must be nonzero; the 5 s / 10 s policy values are the
-/// caller's choice, not a second default here.
 #[derive(Clone)]
 pub struct ClientConfig {
     limits: ClientLimits,

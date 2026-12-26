@@ -1,16 +1,3 @@
-//! The bounded I/O provider cases: the Memory queue capability and the
-//! numeric-IP TCP connector behind the frozen ticket/connector ports, the
-//! complete-frames-only assembler, atomic bounded queue ownership and the
-//! work-budget drain.
-//!
-//! The table drives the transport under test through the frozen `Connector`
-//! surface only: raw receive bytes go in through the fixture peer, complete
-//! prefix-inclusive v45 frames come out through `poll`, and every bound
-//! admits exactly its frozen value and rejects the next record with the typed
-//! `Capacity` error before any allocation or partial admission. The wrong
-//! double artifact at the bottom keeps the replaced contract-double behavior
-//! executable: it admits partial frames and enforces no queue bound at all.
-
 use std::io::{ErrorKind, Read, Write};
 use std::net::{TcpListener, TcpStream};
 use std::num::NonZeroU64;
@@ -30,24 +17,15 @@ use client::session::login::LoginSession;
 use domain::PlayerId;
 use protocol::{LoginStart, LoginSuccess, ServerPacket, write_frame};
 
-/// Which transport implementation the table drives. The red run of this table
-/// drove `Double` — the only transport behavior that existed at the contract
-/// landing — and its recorded wrong behavior is kept executable by the
-/// artifact case below.
 enum Driver {
     Double,
     Provider,
 }
 
-/// The implementation the named cases run against.
 const DRIVER: Driver = Driver::Provider;
 
-/// The bounded wait every loopback fixture uses: generous against scheduling
-/// jitter, but never an unbounded sleep.
 const WAIT: Duration = Duration::from_secs(5);
 
-/// One checked login identity for the transport cases. The connector layer
-/// never reads it; the frozen port carries it and the login owner owns it.
 fn identity() -> ClientIdentity {
     let player =
         PlayerId::try_from_bytes([0, 0, 0, 0, 0, 0, 0x40, 0, 0x80, 0, 0, 0, 0, 0, 0, 0x21])
@@ -56,14 +34,12 @@ fn identity() -> ClientIdentity {
     ClientIdentity::try_new(login).expect("identity")
 }
 
-/// The memory endpoint the transport cases resolve through.
 fn memory_endpoint() -> Endpoint {
     Endpoint::Memory {
         connector_id: NonZeroU64::new(1).expect("one"),
     }
 }
 
-/// A small complete prefix-inclusive frame with a recognizable body.
 fn small_frame(seed: u8) -> Vec<u8> {
     let frame = write_frame(u32::from(seed), &[seed; 8]).expect("fixture frame");
     assert!(
@@ -73,23 +49,17 @@ fn small_frame(seed: u8) -> Vec<u8> {
     frame
 }
 
-/// `count` distinct small frames.
 fn small_frames(count: usize) -> Vec<Vec<u8>> {
     (1..=count)
         .map(|index| small_frame((index % 255) as u8 + 1))
         .collect()
 }
 
-/// One frame whose declared body is exactly `body` bytes (packet-id varint
-/// plus `body - 1` payload bytes), at or below the accepted 2 MiB body cap.
 fn frame_with_body(body: usize) -> Vec<u8> {
     assert!((1..=2 << 20).contains(&body), "fixture body within the cap");
     write_frame(0, &vec![0xAA; body - 1]).expect("fixture frame")
 }
 
-/// One frame whose complete prefix-inclusive length is exactly `total` bytes.
-/// The body is solved against the canonical uvarint prefix lengths, so
-/// byte-cap fixtures land on their exact charge by construction.
 fn frame_of_total(total: usize) -> Vec<u8> {
     for prefix in 1..=5usize {
         let Some(body) = total.checked_sub(prefix) else {
@@ -114,17 +84,10 @@ fn frame_of_total(total: usize) -> Vec<u8> {
     panic!("no canonical frame of total length {total}");
 }
 
-/// A frame whose declared body is exactly one byte over the accepted 2 MiB
-/// body cap: the canonical uvarint of 2 MiB + 1 followed by a stand-in body
-/// byte. The landed framer refuses to build it, which is the point.
 fn oversized_frame() -> Vec<u8> {
     vec![0x81, 0x80, 0x80, 0x01, 0x00]
 }
 
-/// The transport under test. Every operation goes through the frozen
-/// `Connector` port; `feed` delivers raw receive bytes through the fixture
-/// peer, `drain` is the bounded FIFO work drain, and the sent observation is
-/// the peer-visible outbound record set.
 struct UnderTest {
     limits: ClientLimits,
     identity: ClientIdentity,
@@ -142,8 +105,6 @@ impl UnderTest {
         }
     }
 
-    /// The contract landing's deterministic double, whose transport is the
-    /// recorded wrong behavior the real I/O provider replaces.
     fn double() -> Self {
         Self {
             limits: ClientLimits::try_new().expect("frozen limits"),
@@ -155,7 +116,6 @@ impl UnderTest {
         }
     }
 
-    /// The real Memory queue capability over the same frozen ports.
     fn provider() -> Self {
         let limits = ClientLimits::try_new().expect("frozen limits");
         let (provider, peer) = MemoryConnector::pair(limits, NonZeroU64::new(1).expect("one"));
@@ -169,7 +129,6 @@ impl UnderTest {
         }
     }
 
-    /// Acquires one transport through the frozen connect port.
     fn connect(&self) -> TransportTicket {
         let endpoint = memory_endpoint();
         match (&self.double, &self.provider) {
@@ -183,9 +142,6 @@ impl UnderTest {
         }
     }
 
-    /// Delivers raw receive bytes. A complete frame is admitted only when the
-    /// whole prefix-inclusive body has arrived; a bounded queue refusal
-    /// returns the typed `Capacity` error with the complete frame retained.
     fn feed(&mut self, bytes: &[u8]) -> Result<usize, ClientError> {
         match (&self.double, &self.peer) {
             (Some(double), None) => {
@@ -217,7 +173,6 @@ impl UnderTest {
         }
     }
 
-    /// The outbound record count the peer can currently observe.
     fn sent_depth(&self) -> usize {
         match (&self.double, &self.peer) {
             (Some(double), None) => double.sent().len(),
@@ -226,7 +181,6 @@ impl UnderTest {
         }
     }
 
-    /// Takes every peer-visible outbound record in FIFO order.
     fn take_sent(&mut self) -> Vec<Vec<u8>> {
         match (&self.double, &self.peer) {
             (Some(double), None) => {
@@ -240,9 +194,6 @@ impl UnderTest {
         }
     }
 
-    /// The bounded FIFO work drain under the frozen work budget: at most
-    /// `work.messages()` frames dequeue per call, idle stops the drain, and
-    /// an over-budget demand rejects before the first dequeue.
     fn drain(
         &self,
         ticket: TransportTicket,
@@ -268,15 +219,11 @@ impl UnderTest {
     }
 }
 
-/// `io::work_budget_zero_retains_exactly`: establishment is reported exactly
-/// once, a zero work budget drains nothing and every queued frame stays
-/// retained in FIFO order for the next drain.
 #[test]
 fn work_budget_zero_retains_exactly() {
     let mut test = UnderTest::new();
     let ticket = test.connect();
 
-    // Establishment is reported exactly once, then idle is `Pending`.
     assert_eq!(test.poll(ticket), TransportPoll::Connected);
     assert_eq!(test.poll(ticket), TransportPoll::Pending);
 
@@ -288,13 +235,9 @@ fn work_budget_zero_retains_exactly() {
     let drained = test.drain(ticket, budget).expect("zero work drain");
     assert_eq!(drained.len(), 0, "zero work dequeues nothing");
 
-    // Every frame stays retained: the head is still the first fed frame.
     assert_eq!(test.poll(ticket), TransportPoll::Frame(frames[0].clone()));
 }
 
-/// `io::work_budget_4096_drains_exactly_fifo`: the frozen 4096 message work
-/// budget drains exactly 4096 frames in FIFO order from a fuller queue, and a
-/// second drain picks up the retained remainder.
 #[test]
 fn work_budget_4096_drains_exactly_fifo() {
     let mut test = UnderTest::new();
@@ -316,9 +259,6 @@ fn work_budget_4096_drains_exactly_fifo() {
     );
 }
 
-/// `io::work_budget_4097_rejects_before_dequeue`: an over-budget demand is
-/// refused by the checked budget constructor before any frame dequeues, and
-/// the queue is unchanged afterwards.
 #[test]
 fn work_budget_4097_rejects_before_dequeue() {
     let mut test = UnderTest::new();
@@ -338,10 +278,6 @@ fn work_budget_4097_rejects_before_dequeue() {
     );
 }
 
-/// `io::inbound_record_cap_admits_8192_rejects_plus_one`: the inbound receiver
-/// admits exactly the frozen 8192 records, the next complete frame rejects
-/// with the typed `Capacity` error before admission, and the rejected frame is
-/// retained intact and surfaces only after room frees.
 #[test]
 fn inbound_record_cap_admits_8192_rejects_plus_one() {
     let mut test = UnderTest::new();
@@ -356,9 +292,6 @@ fn inbound_record_cap_admits_8192_rejects_plus_one() {
         "the record beyond the bound rejects with nothing partially admitted"
     );
 
-    // Everything surfaces in exact FIFO order: the admitted records first,
-    // then the retained plus-one record once room frees, never a partial or
-    // reordered frame.
     let budget = ClientWorkBudget::try_new(4096, 0).expect("full budget");
     let mut surfaced = test.drain(ticket, budget).expect("first drain");
     let mut rest = test.drain(ticket, budget).expect("second drain");
@@ -369,9 +302,6 @@ fn inbound_record_cap_admits_8192_rejects_plus_one() {
     assert_eq!(test.poll(ticket), TransportPoll::Pending);
 }
 
-/// `io::inbound_byte_cap_exact_admit_plus_one_unchanged`: the inbound byte
-/// bound admits frames summing to exactly the frozen cap and rejects the next
-/// frame unchanged; a drained frame's bytes free exactly its own charge.
 #[test]
 fn inbound_byte_cap_exact_admit_plus_one_unchanged() {
     let mut test = UnderTest::new();
@@ -379,8 +309,6 @@ fn inbound_byte_cap_exact_admit_plus_one_unchanged() {
     assert_eq!(test.poll(ticket), TransportPoll::Connected);
     let cap = test.limits.inbound_bytes();
 
-    // Three maximum bodies plus one sized frame land the owned charge on
-    // exactly the frozen inbound byte cap.
     let big = frame_with_body(2 << 20);
     let big_len = big.len();
     let tail = frame_of_total(cap - 3 * big_len);
@@ -400,8 +328,6 @@ fn inbound_byte_cap_exact_admit_plus_one_unchanged() {
         "one frame beyond the byte cap rejects"
     );
 
-    // Unchanged: the drain returns exactly the four admitted frames — the
-    // rejected frame contributed no bytes to the held charge.
     let budget = ClientWorkBudget::try_new(4, 0).expect("small budget");
     let drained = test.drain(ticket, budget).expect("drain the charge");
     assert_eq!(
@@ -415,7 +341,6 @@ fn inbound_byte_cap_exact_admit_plus_one_unchanged() {
         "only the admitted records are held"
     );
 
-    // The rejected frame is intact and surfaces once its bytes are free.
     assert_eq!(
         test.poll(ticket),
         TransportPoll::Frame(extra),
@@ -424,10 +349,6 @@ fn inbound_byte_cap_exact_admit_plus_one_unchanged() {
     assert_eq!(test.poll(ticket), TransportPoll::Pending);
 }
 
-/// `io::outbound_record_cap_admits_4104_rejects_plus_one`: the outbound queue
-/// admits exactly the frozen 4104 records; the next complete frame rejects
-/// with the typed `Capacity` error and the queue is unchanged, and the same
-/// frame sends once room frees.
 #[test]
 fn outbound_record_cap_admits_4104_rejects_plus_one() {
     let mut test = UnderTest::new();
@@ -468,9 +389,6 @@ fn outbound_record_cap_admits_4104_rejects_plus_one() {
     );
 }
 
-/// `io::outbound_byte_cap_exact_admit_plus_one_unchanged`: the outbound byte
-/// bound admits frames summing to exactly the frozen cap, rejects the next
-/// frame unchanged, and the same frame sends once its bytes are free.
 #[test]
 fn outbound_byte_cap_exact_admit_plus_one_unchanged() {
     let mut test = UnderTest::new();
@@ -509,16 +427,12 @@ fn outbound_byte_cap_exact_admit_plus_one_unchanged() {
     assert_eq!(test.take_sent(), vec![extra], "delivered exactly once");
 }
 
-/// `io::fragmented_prefix_and_body_admit_complete_frame_only`: a fragmented
-/// length prefix and a fragmented body never surface anything; the complete
-/// prefix-inclusive frame surfaces exactly once when its last byte arrives.
 #[test]
 fn fragmented_prefix_and_body_admit_complete_frame_only() {
     let mut test = UnderTest::new();
     let ticket = test.connect();
     assert_eq!(test.poll(ticket), TransportPoll::Connected);
 
-    // A two-byte length prefix and a body split across three deliveries.
     let frame = frame_with_body(200);
     assert_eq!(frame[0] & 0x80, 0x80, "the fixture prefix is two bytes");
     test.feed(&frame[..1]).expect("partial prefix staged");
@@ -548,8 +462,6 @@ fn fragmented_prefix_and_body_admit_complete_frame_only() {
     );
     assert_eq!(test.poll(ticket), TransportPoll::Pending);
 
-    // Coalesced delivery: two complete frames plus a partial tail admit the
-    // two and retain the tail without surfacing it.
     let one = small_frame(1);
     let two = small_frame(2);
     let three = frame_with_body(150);
@@ -568,13 +480,8 @@ fn fragmented_prefix_and_body_admit_complete_frame_only() {
     assert_eq!(test.poll(ticket), TransportPoll::Frame(three));
 }
 
-/// `io::malformed_and_oversized_inbound_fail_sticky`: a declared empty frame,
-/// a malformed length prefix and a declared body one byte over the accepted
-/// 2 MiB cap each fail the receive stream with the typed error, stickily,
-/// after the frames admitted before them have drained.
 #[test]
 fn malformed_and_oversized_inbound_fail_sticky() {
-    // A declared empty frame is a permanent malformation.
     let mut test = UnderTest::new();
     let ticket = test.connect();
     assert_eq!(
@@ -592,7 +499,6 @@ fn malformed_and_oversized_inbound_fail_sticky() {
         "the failure is sticky"
     );
 
-    // Five continuation bytes can never complete a canonical uvarint.
     let mut test = UnderTest::new();
     let ticket = test.connect();
     assert_eq!(
@@ -605,8 +511,6 @@ fn malformed_and_oversized_inbound_fail_sticky() {
         TransportPoll::Closed(ClientError::InvalidInput)
     );
 
-    // A declared body one byte over the accepted 2 MiB cap rejects with the
-    // typed capacity error.
     let mut test = UnderTest::new();
     let ticket = test.connect();
     assert_eq!(
@@ -623,8 +527,6 @@ fn malformed_and_oversized_inbound_fail_sticky() {
         TransportPoll::Closed(ClientError::Capacity)
     );
 
-    // Frames admitted before the failure drain first; the failure surfaces
-    // only once the queue is empty.
     let mut test = UnderTest::new();
     let ticket = test.connect();
     let good = small_frame(3);
@@ -641,10 +543,6 @@ fn malformed_and_oversized_inbound_fail_sticky() {
     );
 }
 
-/// `io::malformed_oversized_partial_try_send_rejects_unchanged`: the send port
-/// admits exactly one complete prefix-inclusive frame per call; a partial
-/// frame, an empty slice, trailing bytes after a complete frame and a declared
-/// body over the cap each reject with the queue unchanged.
 #[test]
 fn malformed_oversized_partial_try_send_rejects_unchanged() {
     let mut test = UnderTest::new();
@@ -687,16 +585,12 @@ fn malformed_oversized_partial_try_send_rejects_unchanged() {
     assert_eq!(test.take_sent(), vec![good]);
 }
 
-/// `io::capacity_then_retry_sends_same_complete_head_once`: after a capacity
-/// refusal the caller retains the complete head; the retry sends exactly that
-/// byte-identical head once the bound frees room, never a partial record.
 #[test]
 fn capacity_then_retry_sends_same_complete_head_once() {
     let mut test = UnderTest::new();
     let ticket = test.connect();
     let cap = test.limits.outbound_commands();
 
-    // Fill the outbound record bound so the head refusal is a capacity one.
     let frames = small_frames(cap);
     for frame in &frames {
         test.try_send(ticket, frame).expect("record admitted");
@@ -708,8 +602,6 @@ fn capacity_then_retry_sends_same_complete_head_once() {
         "the head refusal is the typed capacity error"
     );
 
-    // The caller retains the complete head; room frees and the identical
-    // bytes send exactly once.
     let delivered = test.take_sent();
     assert_eq!(delivered, frames);
     let retained = head.clone();
@@ -721,28 +613,20 @@ fn capacity_then_retry_sends_same_complete_head_once() {
     );
 }
 
-/// `io::reset_during_fragment_cannot_publish_old_packet`: a reset while a
-/// frame is fragmented drops the partial receive and invalidates the old
-/// ticket, so the old frame can never publish even when its completion bytes
-/// arrive, and the new epoch starts from empty receive state.
 #[test]
 fn reset_during_fragment_cannot_publish_old_packet() {
     let mut test = UnderTest::new();
     let old = test.connect();
     assert_eq!(test.poll(old), TransportPoll::Connected);
 
-    // Half of a frame whose body is continuation bytes, so the completion
-    // half alone can never assemble a valid frame in the new epoch.
     let mut frame = vec![0xC8, 0x01, 0x00];
     frame.extend_from_slice(&[0x80; 199]);
     test.feed(&frame[..100]).expect("partial frame staged");
     assert_eq!(test.poll(old), TransportPoll::Pending);
 
-    // Reset: the old transport is released and a fresh one is acquired.
     test.close(old).expect("the old transport is released");
     let fresh = test.connect();
 
-    // The old ticket is invalid: it can neither publish, send nor release.
     assert_eq!(
         test.poll(old),
         TransportPoll::Closed(ClientError::InvalidState)
@@ -753,9 +637,6 @@ fn reset_during_fragment_cannot_publish_old_packet() {
     );
     assert_eq!(test.close(old), Err(ClientError::InvalidState));
 
-    // The completion bytes arrive at the new epoch, whose receive state
-    // starts empty: the orphaned half is a deterministic malformation, never
-    // the old packet.
     assert_eq!(
         test.feed(&frame[100..]),
         Err(ClientError::InvalidInput),
@@ -775,8 +656,6 @@ fn reset_during_fragment_cannot_publish_old_packet() {
         "the malformed new stream is sticky"
     );
 
-    // A subsequent epoch still works: the failed stream is released and the
-    // next transport admits a fresh frame normally.
     test.close(fresh).expect("release the failed transport");
     let newest = test.connect();
     let after = small_frame(8);
@@ -784,9 +663,6 @@ fn reset_during_fragment_cannot_publish_old_packet() {
     assert_eq!(test.poll(newest), TransportPoll::Frame(after));
 }
 
-/// `io::stale_ticket_operations_reject_after_close`: every operation on a
-/// closed or unknown ticket rejects with the typed invalid-state error, so no
-/// old-epoch packet can publish and no duplicate release can occur.
 #[test]
 fn stale_ticket_operations_reject_after_close() {
     let mut test = UnderTest::new();
@@ -802,7 +678,6 @@ fn stale_ticket_operations_reject_after_close() {
     assert_eq!(test.try_send(ticket, &good), Err(ClientError::InvalidState));
     assert_eq!(test.close(ticket), Err(ClientError::InvalidState));
 
-    // An unknown launch generation is the same rejection.
     let unknown = TransportTicket::try_new(
         NonZeroU64::new(1).expect("one"),
         NonZeroU64::new(9_999).expect("nonzero"),
@@ -819,9 +694,6 @@ fn stale_ticket_operations_reject_after_close() {
     assert_eq!(test.close(unknown), Err(ClientError::InvalidState));
 }
 
-/// Polls until a non-idle observation arrives or the bounded wait elapses;
-/// the wait is the loopback fixture's only patience, never an unbounded
-/// sleep.
 fn poll_bounded(
     connector: &dyn Connector,
     ticket: TransportTicket,
@@ -841,8 +713,6 @@ fn poll_bounded(
     }
 }
 
-/// Collects exactly `count` admitted frames with the bounded wait, skipping
-/// the one-time establishment report.
 fn collect_frames(
     connector: &dyn Connector,
     ticket: TransportTicket,
@@ -864,7 +734,6 @@ fn collect_frames(
     frames
 }
 
-/// Accepts the loopback peer's connection within the bounded wait.
 fn accept_bounded(listener: &TcpListener, wait: Duration) -> TcpStream {
     listener
         .set_nonblocking(true)
@@ -882,7 +751,6 @@ fn accept_bounded(listener: &TcpListener, wait: Duration) -> TcpStream {
     }
 }
 
-/// Reads exactly `count` bytes from the fixture peer within the bounded wait.
 fn read_exact_bounded(stream: &mut TcpStream, count: usize, wait: Duration) -> Vec<u8> {
     stream
         .set_read_timeout(Some(Duration::from_millis(50)))
@@ -910,20 +778,13 @@ fn read_exact_bounded(stream: &mut TcpStream, count: usize, wait: Duration) -> V
     buffer
 }
 
-/// The loopback fixture listener on an OS-assigned ephemeral port.
 fn loopback() -> TcpListener {
     TcpListener::bind("127.0.0.1:0").expect("ephemeral loopback listener")
 }
 
-/// `io::memory_tcp_transcript_same_admitted_observations`: the same chunked
-/// byte transcript through the Memory capability and through the real TCP
-/// connector over a loopback socket pair admits the same complete frames in
-/// the same order.
 #[test]
 fn memory_tcp_transcript_same_admitted_observations() {
     let frames = small_frames(5);
-    // The transcript: one whole frame, one frame split across two chunks, a
-    // coalesced pair, and one frame completed by its tail chunk.
     let chunks = vec![
         frames[0].clone(),
         frames[1][..4].to_vec(),
@@ -937,7 +798,6 @@ fn memory_tcp_transcript_same_admitted_observations() {
         frames[4][3..].to_vec(),
     ];
 
-    // Memory capability.
     let mut memory = UnderTest::new();
     let memory_ticket = memory.connect();
     assert_eq!(memory.poll(memory_ticket), TransportPoll::Connected);
@@ -949,8 +809,6 @@ fn memory_tcp_transcript_same_admitted_observations() {
     assert_eq!(memory_frames, frames);
     assert_eq!(memory.poll(memory_ticket), TransportPoll::Pending);
 
-    // The real TCP connector over a loopback socket pair. This is a fixture
-    // peer on an ephemeral port, not a server-authority acceptance.
     let limits = ClientLimits::try_new().expect("frozen limits");
     let tcp = TcpConnector::new(
         NonZeroU64::new(2).expect("two"),
@@ -986,9 +844,6 @@ fn memory_tcp_transcript_same_admitted_observations() {
     tcp.close(ticket).expect("release the loopback transport");
 }
 
-/// `io::tcp_loopback_exchange_fragmented_receive`: the real TCP connector
-/// carries a complete outbound frame to the fixture peer and assembles a
-/// fragmented inbound frame into exactly one complete observation.
 #[test]
 fn tcp_loopback_exchange_fragmented_receive() {
     let limits = ClientLimits::try_new().expect("frozen limits");
@@ -1006,14 +861,12 @@ fn tcp_loopback_exchange_fragmented_receive() {
     let mut peer = accept_bounded(&listener, WAIT);
     assert_eq!(poll_bounded(&tcp, ticket, WAIT), TransportPoll::Connected);
 
-    // One complete frame out: the peer reads exactly those bytes.
     let outbound = frame_with_body(300);
     tcp.try_send(ticket, &outbound)
         .expect("complete frame queued");
     let seen = read_exact_bounded(&mut peer, outbound.len(), WAIT);
     assert_eq!(seen, outbound, "the complete frame arrives byte for byte");
 
-    // A fragmented frame in: three chunks, one complete observation.
     let inbound = frame_with_body(400);
     peer.write_all(&inbound[..5]).expect("fixture write");
     peer.flush().expect("fixture flush");
@@ -1030,10 +883,6 @@ fn tcp_loopback_exchange_fragmented_receive() {
     tcp.close(ticket).expect("release the loopback transport");
 }
 
-/// `io::tcp_peer_close_and_connect_refusal_report_typed_close`: a peer that
-/// closes its end reports the sticky typed disconnect, the refused dial of a
-/// closed port reports the sticky typed I/O failure, and the released ticket
-/// rejects every later operation.
 #[test]
 fn tcp_peer_close_and_connect_refusal_report_typed_close() {
     let limits = ClientLimits::try_new().expect("frozen limits");
@@ -1044,7 +893,6 @@ fn tcp_peer_close_and_connect_refusal_report_typed_close() {
     )
     .expect("tcp capability");
 
-    // The peer closes: end of file is the typed transport disconnect.
     let listener = loopback();
     let address = listener.local_addr().expect("loopback address");
     let ticket = tcp
@@ -1075,7 +923,6 @@ fn tcp_peer_close_and_connect_refusal_report_typed_close() {
         "the released ticket is invalid"
     );
 
-    // A dial to a port with no listener is the typed I/O failure.
     let closed = loopback();
     let refused = closed.local_addr().expect("loopback address");
     drop(closed);
@@ -1095,7 +942,6 @@ fn tcp_peer_close_and_connect_refusal_report_typed_close() {
     tcp.close(ticket).expect("release the failed transport");
 }
 
-/// The client's login start frame for one checked identity.
 fn login_frame(for_identity: &ClientIdentity) -> Vec<u8> {
     write_frame(
         LoginStart::PACKET_ID,
@@ -1104,17 +950,12 @@ fn login_frame(for_identity: &ClientIdentity) -> Vec<u8> {
     .expect("login frame")
 }
 
-/// The server's login success frame for one player.
 fn login_success_frame(for_player: PlayerId) -> Vec<u8> {
     frame_server_packet(&ServerPacket::LoginSuccess(LoginSuccess::new(
         for_player, 7,
     )))
 }
 
-/// `io::login_session_over_memory_connector_capability`: the landed login
-/// provider runs its complete hello/login exchange unchanged over the real
-/// Memory capability through a real connector registry — the same frames out,
-/// the same raw fragmented bytes in, the same admission at the end.
 #[test]
 fn login_session_over_memory_connector_capability() {
     let limits = ClientLimits::try_new().expect("frozen limits");
@@ -1168,16 +1009,11 @@ fn login_session_over_memory_connector_capability() {
     );
 }
 
-/// The wrong-behavior artifact: the contract double's transport — the behavior
-/// the real I/O provider replaces — admits a partial frame as a `Frame`
-/// observation and enforces no queue bound, so neither complete-frames-only
-/// assembly nor bounded ownership exists there.
 #[test]
 fn wrong_double_admits_partial_and_unbounded_transport() {
     let mut test = UnderTest::double();
     let ticket = test.connect();
 
-    // Partial admission: half a frame surfaces as a frame.
     let frame = small_frame(7);
     test.feed(&frame[..3]).expect("the double stages any chunk");
     assert_eq!(
@@ -1186,8 +1022,6 @@ fn wrong_double_admits_partial_and_unbounded_transport() {
         "the double admits a partial frame — the replaced wrong behavior"
     );
 
-    // No bound: feeding far beyond the frozen inbound record count never
-    // reports the typed capacity error.
     let beyond = small_frames(10);
     assert_eq!(
         test.feed(&beyond.concat()),
@@ -1195,7 +1029,6 @@ fn wrong_double_admits_partial_and_unbounded_transport() {
         "the double has no queue bound — the replaced wrong behavior"
     );
 
-    // No establishment signal: the double never reports `Connected`.
     let fresh = UnderTest::double();
     let ticket = fresh.connect();
     assert_eq!(fresh.poll(ticket), TransportPoll::Pending);

@@ -1,18 +1,3 @@
-//! The frozen C1 external contract: epochs, limits, errors, endpoint and
-//! transport substitution ports, the shared family header and the bounded
-//! preparation port.
-//!
-//! Every checked struct here has private fields and a validated creation
-//! path; validation precedes any state change, and every bound admits N and
-//! rejects N + 1 with a typed `ClientError::Capacity` before allocation,
-//! sequence advance or partial publication. The numeric values frozen here
-//! come from the measured client capability inventory: the fixed ceilings
-//! (128 input actions, 4096 message/mesh work items, 2 MiB protocol body,
-//! 256 journal entries) plus the measured revision of the inbound receiver
-//! (8192, which contains every supported run) and the proposed retained
-//! bounds (8 MiB inbound/outbound/frame bytes, 4104 outbound commands,
-//! 4096 preparation results, 64 MiB preparation bytes, 4096 family records).
-
 use std::num::NonZeroU64;
 
 use crate::presentation::BoundedText;
@@ -56,10 +41,6 @@ impl ConfirmedRevision {
 }
 
 /// The closed failure class set every client-core rejection reports.
-///
-/// Validation failures precede allocation and never publish a partial frame;
-/// the class is the only failure surface, so consumers classify without
-/// inspecting internals.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ClientError {
     InvalidInput,
@@ -98,12 +79,6 @@ pub enum CloseReason {
     Internal,
 }
 
-/// The frozen client limits, measured by the prerequisite inventory.
-///
-/// `try_new` publishes the frozen values; `try_new_with` admits a
-/// configuration that is nonzero and at or below each frozen ceiling, so a
-/// tighter cap is a legal deployment choice while an injected over-limit
-/// value is rejected before any state change. Accessors are read-only.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ClientLimits {
     queued_input_events: usize,
@@ -120,13 +95,6 @@ pub struct ClientLimits {
     frame_bytes: usize,
 }
 
-/// The fixed and measured ceiling each limit may not exceed.
-///
-/// The frozen contract values and the maximum an injected configuration may
-/// name are the same numbers: the queue byte, 8192 observation record, 4096
-/// pending-preparation and 8 MiB frame bounds contain every supported run of
-/// the measured inventory, and 4 MiB is invalid for the 4,325,408-byte world
-/// aggregate.
 impl ClientLimits {
     pub const MAX_QUEUED_INPUT_EVENTS: usize = 128;
     pub const MAX_INBOUND_OBSERVATIONS: usize = 8192;
@@ -141,7 +109,6 @@ impl ClientLimits {
     pub const MAX_FAMILY_RECORDS: usize = 4096;
     pub const MAX_FRAME_BYTES: usize = 8 << 20;
 
-    /// Publishes the frozen measured values.
     pub fn try_new() -> Result<Self, ClientError> {
         Self::try_new_with(
             Self::MAX_QUEUED_INPUT_EVENTS,
@@ -159,12 +126,7 @@ impl ClientLimits {
         )
     }
 
-    /// Admits a configuration at or below every frozen ceiling.
-    ///
-    /// A zero limit would make the matching owner reject every batch, so it
-    /// is an invalid configuration rather than a degenerate one; the check
-    /// runs before the value is stored, so no partially configured limits
-    /// value can exist.
+    /// Admits nonzero limits at or below each ceiling.
     #[allow(clippy::too_many_arguments)]
     pub fn try_new_with(
         queued_input_events: usize,

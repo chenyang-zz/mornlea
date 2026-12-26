@@ -3,20 +3,7 @@ use super::*;
 impl TryFrom<Event> for ServerPacket {
     type Error = ProtocolError;
 
-    /// Converts one checked publication back into the packet that carries it.
-    ///
-    /// Every batch arm applies its wire record cap BEFORE any record is
-    /// converted or a buffer reserved, so a domain-valid batch above a cap is
-    /// refused as one packet rather than truncated: the authority published
-    /// every record and a truncating adapter would publish a delta it never
-    /// sent. The submitted record order is preserved exactly, because the
-    /// authority publishes the canonical order and a replay has to observe the
-    /// sequence the record carried. Each concrete constructor is the family's
-    /// own gate, so a value the wire refuses is refused here as well.
-    ///
-    /// No arm invents a routing recipient: `RoutedEvent` owns the destination
-    /// and stays outside the packet, exactly as the domain keeps it outside
-    /// the publication.
+    /// Converts a domain [`Event`] into a server packet; rejects over-cap batches with [`ProtocolError::InvalidRange`] instead of truncating.
     fn try_from(event: Event) -> Result<Self, Self::Error> {
         match event {
             Event::ChunkSnapshot(snapshot) => {

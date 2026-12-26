@@ -17,7 +17,6 @@ const WORDS_PER_ROW: usize = BLOCK_COUNT.div_ceil(64);
 const VISIBILITY_WORDS: usize = BLOCK_COUNT * WORDS_PER_ROW;
 
 fn block_material(id: u16) -> [u16; 6] {
-    // Face order matches `engine::greedy::Face`: -X, +X, -Y, +Y, -Z, +Z.
     match id {
         AIR | BARRIER | STONE => [0; 6],
         DIRT => [1; 6],

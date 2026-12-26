@@ -1,17 +1,3 @@
-//! Inventory (hotbar and backpack) projection contract tests.
-//!
-//! The table pins the accepted personal-inventory semantics against the
-//! landed mirror provider: one confirmed inventory publication projects one
-//! upsert carrying the complete nine-hotbar and twenty-seven-backpack layout
-//! with the selected slot, the first and last slot values exactly as
-//! published, the exact per-slot stack maximum admitted and plus-one refused
-//! at the checked domain boundary, a server-rejected selection never
-//! projecting as a confirmed change, no unconfirmed debit from locally
-//! admitted input or a placement confirmation that carries no contents, and
-//! unchanged state for late, stale and reset inputs. Order keys are the
-//! actual observation keys with packet record ordinals; the inventory wire
-//! carries no source tick and none is ever invented.
-
 use client::contracts::{
     ClientError, ClientLimits, ConfirmedRevision, FamilyOperation, ObservationKey, SessionEpoch,
 };
@@ -32,22 +18,16 @@ use domain::{
 };
 use protocol::{KeepAlive, ServerPacket};
 
-/// The epoch every fixture mirror and observation key carries.
 const EPOCH: u64 = 21;
 
-/// One checked nondurable stack, the ordinary slot value of the fixtures.
 fn stack(item: u16, count: u8) -> ItemStack {
     ItemStack::try_new(item, count, 0).expect("checked nondurable stack")
 }
 
-/// One checked hotbar index, enforcing the published selection range.
 fn hotbar_slot(slot: u8) -> HotbarSlot {
     HotbarSlot::new(slot).expect("checked hotbar slot")
 }
 
-/// One complete inventory publication: the selected index, the first and last
-/// hotbar and backpack placements named by the caller, and every other slot
-/// the canonical empty stack.
 fn inventory_state(
     selected: u8,
     hotbar: &[(usize, ItemStack)],
@@ -75,15 +55,10 @@ fn inventory_event(state: InventoryState) -> Event {
     Event::InventoryState(state)
 }
 
-/// One server-rejected selection action: the sequence the session issued and
-/// the published refusal reason.
 fn rejected_selection_event(sequence: u64, reason: RejectReason) -> Event {
     Event::CommandRejected(CommandRejection::new(sequence, reason))
 }
 
-/// One authoritative placement confirmation. It names the sequence alone and
-/// carries no inventory contents, because the authority publishes contents
-/// only through a complete inventory publication.
 fn placement_event(sequence: u64) -> Event {
     Event::PlaceBlockSucceeded(PlacementSuccess::new(sequence))
 }
@@ -92,7 +67,6 @@ fn packet(event: Event) -> ServerPacket {
     ServerPacket::try_from(event).expect("publication converts to its packet")
 }
 
-/// An admitted real mirror provider with no observations yet.
 fn admitted_mirror(epoch: u64) -> MirrorProvider {
     let epoch = SessionEpoch::try_new(epoch).expect("epoch");
     let mut provider =
@@ -101,8 +75,6 @@ fn admitted_mirror(epoch: u64) -> MirrorProvider {
     provider
 }
 
-/// Commits one publication through the real mirror provider, so the retained
-/// observation queue carries the actual source keys.
 fn commit(provider: &mut MirrorProvider, event: Event) -> ConfirmedRevision {
     let next = provider.mirror().revision().get() + 1;
     let key = ObservationKey::try_new(provider.mirror().epoch(), ConfirmedRevision::new(next), 0)
@@ -112,8 +84,6 @@ fn commit(provider: &mut MirrorProvider, event: Event) -> ConfirmedRevision {
     provider.commit(&staged).expect("committed observation")
 }
 
-/// The projection-view state owners a fixture keeps alive beside the
-/// borrowed mirror and observation queue.
 struct ViewFixture {
     input: InputProjectionState,
     player: PlayerProjectionState,
@@ -150,14 +120,10 @@ impl ViewFixture {
         }
     }
 
-    /// Stages one locally admitted but unconfirmed input action, the pending
-    /// state an unconfirmed debit would have to come from.
     fn admit_input(&mut self, sequence: u64, kind: ClientIntentKind) {
         self.input.record_admitted(sequence, kind);
     }
 
-    /// Builds one immutable projection view over the supplied mirror and
-    /// observation queue.
     fn view<'a>(
         &'a self,
         mirror: &'a ConfirmedMirror,
@@ -181,8 +147,6 @@ impl ViewFixture {
         .expect("projection view")
     }
 
-    /// The candidate view of one provider's committed state: the next
-    /// revision the coherent frame would carry.
     fn view_of<'a>(&'a self, provider: &'a MirrorProvider) -> ProjectionView<'a> {
         let revision = ConfirmedRevision::new(provider.mirror().revision().get() + 1);
         self.view(
@@ -194,8 +158,6 @@ impl ViewFixture {
     }
 }
 
-/// The shared fixture owners; the per-view epoch and revision are supplied
-/// when the view itself is built.
 fn view_fixture() -> ViewFixture {
     ViewFixture::new(
         SessionEpoch::try_new(EPOCH).expect("epoch"),
@@ -203,8 +165,6 @@ fn view_fixture() -> ViewFixture {
     )
 }
 
-/// The personal-inventory payload of one record, refusing a foreign view tag:
-/// this projection publishes the inventory view alone.
 fn inventory_view(entry: &OrderedRecord<InventoryUiRecord>) -> InventoryState {
     match entry.record().view() {
         InventoryUiView::Inventory(state) => *state,
@@ -212,9 +172,6 @@ fn inventory_view(entry: &OrderedRecord<InventoryUiRecord>) -> InventoryState {
     }
 }
 
-/// The shared stable-key assertion: the inventory topic tag with no container
-/// or event identity, because the personal inventory is a singleton with no
-/// external identity of its own.
 fn assert_stable_key(entry: &OrderedRecord<InventoryUiRecord>) {
     assert_eq!(
         *entry.stable_key(),
@@ -225,8 +182,6 @@ fn assert_stable_key(entry: &OrderedRecord<InventoryUiRecord>) {
     );
 }
 
-/// Asserts one entry is server-sourced with the exact observation identity
-/// and packet record ordinal, never a reconstructed or local order.
 fn assert_confirmed_order(entry: &OrderedRecord<InventoryUiRecord>, revision: u64, ordinal: u32) {
     match entry.order() {
         ProjectionOrder::Confirmed {
@@ -241,10 +196,6 @@ fn assert_confirmed_order(entry: &OrderedRecord<InventoryUiRecord>, revision: u6
     }
 }
 
-/// `first/last slot`: one confirmed publication projects exactly one upsert
-/// carrying the first hotbar slot and the last backpack slot values exactly
-/// as published, with the selected index, no token, no outcome and no
-/// invented source tick.
 #[test]
 fn first_and_last_slot_project_exactly() {
     let mut provider = admitted_mirror(EPOCH);
@@ -295,9 +246,6 @@ fn first_and_last_slot_project_exactly() {
     assert_confirmed_order(entry, 1, 0);
 }
 
-/// `nine hotbar / 27 backpack`: the projected view carries the complete
-/// published layout — nine hotbar slots and twenty-seven backpack slots —
-/// with every slot value preserved exactly, never a sparse delta.
 #[test]
 fn complete_nine_hotbar_and_twenty_seven_backpack_layout() {
     let mut provider = admitted_mirror(EPOCH);
@@ -338,9 +286,6 @@ fn complete_nine_hotbar_and_twenty_seven_backpack_layout() {
     );
 }
 
-/// `full checked stack`: a stackable item admits exactly its per-slot
-/// maximum, a single-count tool admits exactly one, and the plus-one counts
-/// refuse at the checked domain boundary before any observation exists.
 #[test]
 fn full_checked_stack_admits_exact_max_and_rejects_plus_one() {
     assert_eq!(ItemStack::try_new(1, 64, 0), Ok(stack(1, 64)));
@@ -380,18 +325,10 @@ fn full_checked_stack_admits_exact_max_and_rejects_plus_one() {
     );
 }
 
-/// One checked durable stack: a tool's count is one and its durability
-/// budget is intact, the ordinary-slot rule the accepted tables publish.
 fn stack_tool(item: u16, durability: u16) -> ItemStack {
     ItemStack::try_new(item, 1, durability).expect("checked durable stack")
 }
 
-/// `malformed count`: the Go oracle's invalid inventory shapes refuse at the
-/// checked domain boundary — an out-of-range selection, an unregistered item
-/// number, a zero count on a registered item, a nonzero count on the absent
-/// item, a spent durable item — so a malformed observation never exists, and
-/// a packet that is not a checked publication rejects the whole projection
-/// without partial output.
 #[test]
 fn malformed_counts_never_become_observations() {
     assert_eq!(HotbarSlot::new(9), Err(DomainError::InvalidHotbarSlot));
@@ -438,12 +375,6 @@ fn malformed_counts_never_become_observations() {
     );
 }
 
-/// `rejected selection` and `no unconfirmed debit`: a server-rejected
-/// selection action projects no confirmed change — the last confirmed
-/// contents stay exactly as published — and neither locally admitted
-/// unconfirmed input nor a placement confirmation that carries no contents
-/// ever debits the projected stacks; only the next complete authoritative
-/// publication replaces them.
 #[test]
 fn rejected_selection_and_unconfirmed_input_never_change_contents() {
     let mut provider = admitted_mirror(EPOCH);
@@ -457,10 +388,6 @@ fn rejected_selection_and_unconfirmed_input_never_change_contents() {
     assert_eq!(baseline.len(), 1);
     assert_eq!(inventory_view(&baseline[0]), confirmed);
 
-    // The unchanged-state witness: one record for the one confirmed
-    // publication, with its exact contents and observation identity. The
-    // rebased candidate header alone may differ between projections, because
-    // the coherent frame revision advances with the mirror.
     let unchanged = |records: &[OrderedRecord<InventoryUiRecord>], context: &str| {
         assert_eq!(records.len(), 1, "{context}");
         assert_eq!(inventory_view(&records[0]), confirmed, "{context}");
@@ -469,8 +396,6 @@ fn rejected_selection_and_unconfirmed_input_never_change_contents() {
     };
     unchanged(&baseline, "the baseline projects the confirmed publication");
 
-    // The server refused the selection: the refusal is a separate
-    // sequence-bound outcome, never a confirmed contents change.
     commit(
         &mut provider,
         rejected_selection_event(9, RejectReason::InvalidSlot),
@@ -482,9 +407,6 @@ fn rejected_selection_and_unconfirmed_input_never_change_contents() {
         "a rejected selection changes no projected contents",
     );
 
-    // The placement confirms the world write alone; the authority publishes
-    // contents only through a complete inventory publication, so the
-    // projection keeps the confirmed stacks rather than debiting locally.
     commit(&mut provider, placement_event(10));
     let after_placement =
         project_inventory(&fixture.view_of(&provider)).expect("projection still succeeds");
@@ -493,8 +415,6 @@ fn rejected_selection_and_unconfirmed_input_never_change_contents() {
         "no unconfirmed debit is rendered from input or placement",
     );
 
-    // The next complete authoritative publication replaces the contents
-    // wholesale, in actual source order.
     let authoritative = inventory_state(4, &[(0, stack(1, 11))], &[(2, stack(2, 30))]);
     commit(&mut provider, inventory_event(authoritative));
     let records = project_inventory(&fixture.view_of(&provider)).expect("authoritative projects");
@@ -510,10 +430,6 @@ fn rejected_selection_and_unconfirmed_input_never_change_contents() {
     assert_confirmed_order(&records[1], 4, 0);
 }
 
-/// `reset`: a fresh epoch's mirror starts with an empty queue and projects no
-/// inventory record, an observation from the old epoch rejects the whole
-/// projection under the new frame epoch, and a queue that mixes one valid
-/// observation with an old-epoch one rejects without partial output.
 #[test]
 fn reset_clears_projection_and_old_epoch_rejects_whole() {
     let mut provider = admitted_mirror(EPOCH);
@@ -570,10 +486,6 @@ fn reset_clears_projection_and_old_epoch_rejects_whole() {
     );
 }
 
-/// Late and duplicate observation identities are refused by the accepted
-/// mirror before this projection ever sees them: a duplicate revision key
-/// and a backward key both fail without changing the committed revision, the
-/// observation queue or the projected output.
 #[test]
 fn late_or_duplicate_inputs_leave_committed_state_unchanged() {
     let mut provider = admitted_mirror(EPOCH);
@@ -620,10 +532,6 @@ fn late_or_duplicate_inputs_leave_committed_state_unchanged() {
     );
 }
 
-/// Source order across several confirmed publications follows the actual
-/// observation keys alone: the records keep their arrival order with
-/// strictly increasing order values, and the tickless inventory wire never
-/// supplies or reconstructs an order.
 #[test]
 fn source_order_across_publications_never_comes_from_ticks() {
     let mut provider = admitted_mirror(EPOCH);

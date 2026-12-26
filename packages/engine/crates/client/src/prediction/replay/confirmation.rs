@@ -140,8 +140,6 @@ impl PredictionReplay {
         CorrectionWitness::try_new(acknowledged, replayed, reset)
     }
 
-    /// World changes recast targets at the current mirror revision without
-    /// adopting a new authoritative player pose or correction base.
     pub(crate) fn refresh_world_targets(
         &mut self,
         world: &WorldConfirmed,
@@ -254,7 +252,6 @@ impl PredictionReplay {
         Ok(Some(rejected))
     }
 
-    /// Opens a new epoch: every epoch-scoped owner is cleared.
     pub fn reset_epoch(&mut self, epoch: SessionEpoch) -> Result<(), ClientError> {
         self.epoch = epoch;
         self.confirmed = None;

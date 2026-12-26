@@ -1,10 +1,5 @@
 use super::*;
 
-/// The owned near-mesh input of one preparation job.
-///
-/// It owns the immutable block and height allocations the borrowed native
-/// `MeshView` aliases only while a worker holds the borrow; the registry is
-/// shared ownership and is charged once while the owner holds it.
 #[derive(Clone, Debug)]
 pub struct OwnedMeshView {
     blocks: Box<[u16; 110592]>,
@@ -22,9 +17,6 @@ impl OwnedMeshView {
         section_origin_y: i32,
         registry: Arc<MeshRegistry>,
     ) -> Result<Self, ClientError> {
-        // The native admitted ranges are the fixed array shapes and the
-        // registry's own checked construction; the origin is validated
-        // against the addressed section when the job is paired.
         Ok(Self {
             blocks,
             heights_present,
@@ -54,8 +46,6 @@ impl OwnedMeshView {
         &self.registry
     }
 
-    /// The borrowed native view, valid only while this owned value is
-    /// borrowed and unmoved.
     pub fn as_mesh_view(&self) -> MeshView<'_> {
         MeshView {
             blocks: &self.blocks,
@@ -75,8 +65,6 @@ impl OwnedMeshView {
     }
 }
 
-/// The owned far-LOD request of one preparation job. It maps to the accepted
-/// borrowed native `LodRequest` only during the worker's call.
 #[derive(Clone, Debug)]
 pub struct OwnedLodRequest {
     params: Arc<WorldgenParams>,
@@ -105,8 +93,6 @@ impl OwnedLodRequest {
         self.step
     }
 
-    /// The borrowed native request, valid only while this owned value is
-    /// borrowed and unmoved.
     pub fn as_lod_request(&self) -> LodRequest<'_> {
         LodRequest {
             params: &self.params,
@@ -120,7 +106,6 @@ impl OwnedLodRequest {
     }
 }
 
-/// The owned job payload: a near section mesh or a far LOD request.
 #[derive(Clone, Debug)]
 pub enum PreparationPayload {
     Near(OwnedMeshView),
@@ -182,10 +167,6 @@ impl PreparationJob {
     }
 }
 
-/// The published preparation output. Native bounds are enforced before a
-/// value is published: one near section mesh carries at most the measured
-/// per-section quad ceiling and one far tile at most the native scratch
-/// stage capacity.
 #[derive(Clone, Debug, PartialEq)]
 pub enum PreparedGeometry {
     Near(Vec<MeshQuad>),
@@ -193,9 +174,7 @@ pub enum PreparedGeometry {
 }
 
 impl PreparedGeometry {
-    /// The measured per-section packed-quad ceiling.
     pub const MAX_SECTION_QUADS: usize = 24576;
-    /// The native far scratch stage capacity per tile build.
     pub const MAX_LOD_QUADS: usize = 3136;
 
     pub fn try_new(value: PreparedGeometry) -> Result<Self, ClientError> {
@@ -304,7 +283,6 @@ impl RejectedPreparation {
     }
 }
 
-/// What one epoch invalidation released. Counts are measured, never invented.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct InvalidationReport {
     jobs_cancelled: u32,

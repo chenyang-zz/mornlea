@@ -1,28 +1,3 @@
-//! Crafting UI projection contract tests.
-//!
-//! The table pins the accepted crafting semantics against the landed mirror
-//! provider, following the measured Go crafting-mirror oracle: one confirmed
-//! crafting publication projects one upsert carrying the complete published
-//! value — the personal or workbench size, the nine grid slots with the
-//! personal grid's five unused cells published empty, and the output the
-//! authority derived — and a confirmed command rejection projects one separate
-//! sequence-bound `Rejected` record that never mutates the confirmed view.
-//! The personal grid admits exactly its four usable cells and refuses a
-//! residue beyond them at the checked domain boundary; the workbench grid
-//! publishes all nine. The output is server-derived: an unavailable recipe
-//! publishes the empty output and the projection has no recipe table, so an
-//! unavailable recipe is never fabricated into a valid one. The crafting view
-//! keeps its separate token from containers — epoch, confirmed revision and
-//! size through the real input admission path, never a container reference —
-//! and a container publication or close never mutates the crafting
-//! attribution or its projected records. A later confirmed publication
-//! advances the per-size confirmed revision and stales the old crafting
-//! attribution, a rejected or locally admitted pending crafting action
-//! changes no projected contents, and late, stale and reset inputs leave the
-//! committed state unchanged. Order keys are the actual observation keys with
-//! packet record ordinals; the crafting and rejection wires carry no source
-//! tick and none is ever invented.
-
 use client::contracts::{
     ClientError, ClientLimits, ConfirmedRevision, FamilyOperation, ObservationKey, SessionEpoch,
 };
@@ -47,27 +22,18 @@ use domain::{
 };
 use protocol::{KeepAlive, ServerPacket};
 
-/// The epoch every fixture mirror and observation key carries.
 const EPOCH: u64 = 33;
 
-/// The registered stone item number, the Go `core.ItemStone` iota value.
 const ITEM_STONE: u16 = 1;
 
-/// The registered stone-brick item number, the Go `core.ItemStoneBrick` iota
-/// value, the stocked Go crafting fixture's published output.
 const ITEM_STONE_BRICK: u16 = 4;
 
-/// The registered stick item number, the Go `core.ItemStick` iota value.
 const ITEM_STICK: u16 = 37;
 
-/// One checked nondurable stack, the ordinary slot value of the fixtures.
 fn stack(item: u16, count: u8) -> ItemStack {
     ItemStack::try_new(item, count, 0).expect("checked nondurable stack")
 }
 
-/// One complete crafting publication: the grid size, the named grid cells and
-/// the authority-derived output; every unnamed cell is the canonical empty
-/// stack, which is exactly how the personal grid's unused cells publish.
 fn crafting_state(
     size: CraftingSize,
     cells: &[(usize, ItemStack)],
@@ -85,8 +51,6 @@ fn crafting_state(
     .expect("checked crafting state")
 }
 
-/// The stocked Go crafting-mirror fixture: a workbench grid holding stones
-/// and a stick with a derived stone-brick output.
 fn stocked_workbench() -> CraftingState {
     crafting_state(
         CraftingSize::Workbench,
@@ -95,9 +59,6 @@ fn stocked_workbench() -> CraftingState {
     )
 }
 
-/// The transcript chest reference: chunk(-3,7), slot 5, matching the Go
-/// chest fixture position for the container publications that must never
-/// disturb the crafting view.
 fn container_ref(kind: ContainerKind, generation: u32) -> ContainerRef {
     ContainerRef::try_new(ChunkPos::new(-3, 7), kind, 5, generation)
         .expect("checked container reference")
@@ -107,7 +68,6 @@ fn packet(event: Event) -> ServerPacket {
     ServerPacket::try_from(event).expect("publication converts to its packet")
 }
 
-/// An admitted real mirror provider with no observations yet.
 fn admitted_mirror(epoch: u64) -> MirrorProvider {
     let epoch = SessionEpoch::try_new(epoch).expect("epoch");
     let mut provider =
@@ -116,9 +76,6 @@ fn admitted_mirror(epoch: u64) -> MirrorProvider {
     provider
 }
 
-/// Commits one publication through the real mirror provider, so the retained
-/// observation queue carries the actual source keys and the inventory store
-/// carries the actual per-size crafting attribution.
 fn commit(provider: &mut MirrorProvider, event: Event) -> ConfirmedRevision {
     let next = provider.mirror().revision().get() + 1;
     let key = ObservationKey::try_new(provider.mirror().epoch(), ConfirmedRevision::new(next), 0)
@@ -128,8 +85,6 @@ fn commit(provider: &mut MirrorProvider, event: Event) -> ConfirmedRevision {
     provider.commit(&staged).expect("committed observation")
 }
 
-/// The projection-view state owners a fixture keeps alive beside the
-/// borrowed mirror and observation queue.
 struct ViewFixture {
     input: InputProjectionState,
     player: PlayerProjectionState,
@@ -166,14 +121,10 @@ impl ViewFixture {
         }
     }
 
-    /// Stages one locally admitted but unconfirmed crafting action, the
-    /// pending state an unconfirmed grid change would have to come from.
     fn admit_pending(&mut self, sequence: u64, kind: ClientIntentKind) {
         self.input.record_admitted(sequence, kind);
     }
 
-    /// Builds one immutable projection view over the supplied mirror and
-    /// observation queue.
     fn view<'a>(
         &'a self,
         mirror: &'a ConfirmedMirror,
@@ -197,8 +148,6 @@ impl ViewFixture {
         .expect("projection view")
     }
 
-    /// The candidate view of one provider's committed state: the next
-    /// revision the coherent frame would carry.
     fn view_of<'a>(&'a self, provider: &'a MirrorProvider) -> ProjectionView<'a> {
         self.view(
             provider.mirror(),
@@ -209,8 +158,6 @@ impl ViewFixture {
     }
 }
 
-/// The shared fixture owners; the per-view epoch and revision are supplied
-/// when the view itself is built.
 fn view_fixture() -> ViewFixture {
     ViewFixture::new(
         SessionEpoch::try_new(EPOCH).expect("epoch"),
@@ -218,8 +165,6 @@ fn view_fixture() -> ViewFixture {
     )
 }
 
-/// The crafting payload of one record, refusing a foreign view tag: this
-/// projection publishes the crafting and rejection views alone.
 fn crafting_view(entry: &OrderedRecord<InventoryUiRecord>) -> CraftingState {
     match entry.record().view() {
         InventoryUiView::Crafting(state) => *state,
@@ -227,9 +172,6 @@ fn crafting_view(entry: &OrderedRecord<InventoryUiRecord>) -> CraftingState {
     }
 }
 
-/// The shared stable-key assertion: the crafting topic tag with no container
-/// identity, because a crafting view is a session singleton that never
-/// occupies a container reference.
 fn assert_crafting_stable_key(entry: &OrderedRecord<InventoryUiRecord>) {
     assert_eq!(
         *entry.stable_key(),
@@ -240,8 +182,6 @@ fn assert_crafting_stable_key(entry: &OrderedRecord<InventoryUiRecord>) {
     );
 }
 
-/// Asserts one entry is server-sourced with the exact observation identity
-/// and packet record ordinal, never a reconstructed or local order.
 fn assert_confirmed_order(entry: &OrderedRecord<InventoryUiRecord>, revision: u64, ordinal: u32) {
     match entry.order() {
         ProjectionOrder::Confirmed {
@@ -256,10 +196,6 @@ fn assert_confirmed_order(entry: &OrderedRecord<InventoryUiRecord>, revision: u6
     }
 }
 
-/// Asserts two entries name the same source record: identical view payload,
-/// token attribution, outcome, stable key and source order. The rebased
-/// header revision is deliberately excluded, because it legitimately advances
-/// with the coherent candidate frame across projections of a growing queue.
 fn assert_same_source_record(
     left: &OrderedRecord<InventoryUiRecord>,
     right: &OrderedRecord<InventoryUiRecord>,
@@ -271,18 +207,8 @@ fn assert_same_source_record(
     assert_eq!(left.order(), right.order());
 }
 
-/// `personal/workbench checked size`: one confirmed publication of either
-/// grid size projects exactly one upsert carrying the complete published
-/// value — the size, all nine slots and the output — with the personal grid
-/// admitting exactly its four usable cells and refusing a residue beyond
-/// them, and the checked stack rules refusing the Go oracle's invalid output
-/// shapes before any observation exists. Both publications keep their arrival
-/// order with strictly increasing source orders and no invented tick.
 #[test]
 fn personal_and_workbench_checked_sizes_project_exactly() {
-    // The checked domain boundary: a personal grid publishes its five unused
-    // cells empty, so a residue there is a typed refusal; an over-maximum or
-    // unregistered output stack refuses inside the stack rule itself.
     assert_eq!(
         CraftingState::try_new(CraftingStateParts {
             size: CraftingSize::Personal,
@@ -393,17 +319,10 @@ fn personal_and_workbench_checked_sizes_project_exactly() {
     assert!(records[0].order() < records[1].order());
 }
 
-/// `valid/unavailable recipe`: the output is derived by the authority and
-/// published inside the state, so the projection passes it through verbatim —
-/// a valid recipe's derived output survives exactly, and an unavailable
-/// recipe publishes the empty output exactly, because no recipe table exists
-/// in the checked domain and none is invented here.
 #[test]
 fn recipe_availability_projects_exactly_as_published() {
     let mut provider = admitted_mirror(EPOCH);
     let valid = stocked_workbench();
-    // The same stocked grid with the output taken: the authority publishes
-    // the empty output and the projection must not second-guess it.
     let unavailable = crafting_state(
         CraftingSize::Workbench,
         &[(0, stack(ITEM_STONE, 2)), (3, stack(ITEM_STICK, 1))],
@@ -432,13 +351,6 @@ fn recipe_availability_projects_exactly_as_published() {
     assert_eq!(crafting_view(&records[2]), idle);
 }
 
-/// `separate sequence rejection`: a confirmed rejection of a crafting action
-/// projects one separate sequence-bound `Rejected` record while the confirmed
-/// crafting view stays exactly as published — the rejection's sequence never
-/// advances the confirmed crafting revision, and the crafting record keeps
-/// its source identity untouched. Container publications and closes never
-/// mutate the crafting state either: they are ignored wholesale here and
-/// leave the crafting attribution exactly as it was.
 #[test]
 fn rejection_projects_separate_and_never_advances_the_confirmed_view() {
     let mut provider = admitted_mirror(EPOCH);
@@ -453,8 +365,6 @@ fn rejection_projects_separate_and_never_advances_the_confirmed_view() {
     let baseline = project_crafting(&fixture.view_of(&provider)).expect("baseline projects");
     assert_eq!(baseline.len(), 1);
 
-    // The server refused the crafting action at its own sequence: the Go
-    // grid script's refused take-output shape.
     commit(
         &mut provider,
         Event::CommandRejected(CommandRejection::new(7, RejectReason::InvalidInput)),
@@ -500,8 +410,6 @@ fn rejection_projects_separate_and_never_advances_the_confirmed_view() {
     );
     assert_confirmed_order(rejection, 2, 0);
 
-    // Container publications and closes are other topics' inputs: no crafting
-    // record, no crafting attribution and no crafting revision changes.
     let reference = container_ref(ContainerKind::Chest, 9);
     let chest = ChestState::try_new(ChestStateParts {
         container: reference,
@@ -529,12 +437,6 @@ fn rejection_projects_separate_and_never_advances_the_confirmed_view() {
     assert_same_source_record(&after_containers[1], &after[1]);
 }
 
-/// `separate token`: the crafting view's local attribution is the separate
-/// crafting token of the accepted input rules — epoch, confirmed revision and
-/// size — verified here through the real admission validator: the current
-/// token passes, a stale revision refuses, a container token on a crafting
-/// intent refuses because it would fabricate a workbench reference, and the
-/// container token path beside it never disturbs the crafting attribution.
 #[test]
 fn crafting_token_stays_separate_from_container_tokens() {
     let mut provider = admitted_mirror(EPOCH);
@@ -597,9 +499,6 @@ fn crafting_token_stays_separate_from_container_tokens() {
         "a crafting intent with a container token fabricates a workbench reference"
     );
 
-    // The container token path lives beside the crafting path without ever
-    // intersecting it: the chest stages its own attribution, a container
-    // close names it, and the crafting attribution is untouched throughout.
     let chest = ChestState::try_new(ChestStateParts {
         container: reference,
         items: [ItemStack::EMPTY; 27],
@@ -633,9 +532,6 @@ fn crafting_token_stays_separate_from_container_tokens() {
         Some(ConfirmedRevision::new(1))
     );
 
-    // The projection agrees: through the container staging and the container
-    // close path, the one confirmed crafting record stays exactly as
-    // published, with no second record drawn from the container events.
     let fixture = view_fixture();
     let records = project_crafting(&fixture.view_of(&provider)).expect("one crafting record");
     assert_eq!(records.len(), 1);
@@ -644,10 +540,6 @@ fn crafting_token_stays_separate_from_container_tokens() {
     assert_confirmed_order(&records[0], 1, 0);
 }
 
-/// `revision change`: a later confirmed publication of the same size advances
-/// that size's confirmed revision — staling the old crafting attribution for
-/// the input path — while the other size's attribution and every already
-/// projected record stay exactly as they were, in actual source order.
 #[test]
 fn later_publication_advances_the_confirmed_revision_and_stales_old_tokens() {
     let mut provider = admitted_mirror(EPOCH);
@@ -756,11 +648,6 @@ fn later_publication_advances_the_confirmed_revision_and_stales_old_tokens() {
     );
 }
 
-/// `pending action not consumed`: locally admitted unconfirmed crafting
-/// actions debit nothing — the projected grid keeps the confirmed contents
-/// through the pending state, through a refusal of one pending sequence and
-/// through an inventory publication, and only the next complete
-/// authoritative crafting publication replaces it.
 #[test]
 fn pending_local_crafting_actions_never_debit_the_projection() {
     let mut provider = admitted_mirror(EPOCH);
@@ -785,9 +672,6 @@ fn pending_local_crafting_actions_never_debit_the_projection() {
         "a pending local crafting action leaves the confirmed projection untouched",
     );
 
-    // The server refused one pending sequence: the crafting record keeps its
-    // confirmed contents and source identity, and the refusal is exactly the
-    // one separate sequence-bound outcome record — never a second grid.
     commit(
         &mut provider,
         Event::CommandRejected(CommandRejection::new(9, RejectReason::InvalidInput)),
@@ -805,9 +689,6 @@ fn pending_local_crafting_actions_never_debit_the_projection() {
         "a refused crafting action changes no projected contents"
     );
 
-    // An inventory publication is another topic's input: the crafting grid
-    // keeps the confirmed contents and the record set stays exactly the
-    // confirmed grid beside its refusal.
     let mut hotbar = [ItemStack::EMPTY; 9];
     hotbar[0] = stack(ITEM_STONE, 3);
     commit(
@@ -833,8 +714,6 @@ fn pending_local_crafting_actions_never_debit_the_projection() {
     assert_same_source_record(&after_inventory[0], &baseline[0]);
     assert_same_source_record(&after_inventory[1], &after_refusal[1]);
 
-    // Only the next complete authoritative crafting publication replaces the
-    // projected grid.
     let taken = crafting_state(
         CraftingSize::Workbench,
         &[(0, stack(ITEM_STONE, 2))],
@@ -852,10 +731,6 @@ fn pending_local_crafting_actions_never_debit_the_projection() {
     assert_same_source_record(&records[0], &baseline[0]);
 }
 
-/// `reset`: a fresh epoch's mirror starts with an empty queue and projects no
-/// crafting record, an observation from the old epoch rejects the whole
-/// projection under the new frame epoch, and a queue that mixes one valid
-/// observation with an old-epoch one rejects without partial output.
 #[test]
 fn reset_clears_projection_and_old_epoch_rejects_whole() {
     let mut provider = admitted_mirror(EPOCH);
@@ -911,10 +786,6 @@ fn reset_clears_projection_and_old_epoch_rejects_whole() {
     );
 }
 
-/// Late and duplicate observation identities are refused by the accepted
-/// mirror before this projection ever sees them: a duplicate revision key
-/// and a backward key both fail without changing the committed revision, the
-/// observation queue or the projected output.
 #[test]
 fn late_or_duplicate_inputs_leave_committed_state_unchanged() {
     let mut provider = admitted_mirror(EPOCH);
@@ -965,8 +836,6 @@ fn late_or_duplicate_inputs_leave_committed_state_unchanged() {
     );
 }
 
-/// A packet that is not a checked publication rejects the whole projection
-/// before any record is returned, so no partial output exists.
 #[test]
 fn non_publication_packet_rejects_whole_projection() {
     let epoch = SessionEpoch::try_new(EPOCH).expect("epoch");

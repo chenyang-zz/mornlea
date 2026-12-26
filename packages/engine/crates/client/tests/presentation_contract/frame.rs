@@ -1,21 +1,3 @@
-//! Serial whole-frame assembly and the atomic publication transaction.
-//!
-//! The table drives the real assembly seam over every accepted real family
-//! provider: the real mirror provider and its committed observation queue,
-//! the real admission path with its pending input metadata and native local
-//! cue events, the real prediction replay owner, the real terrain publisher
-//! over the two real preparation owners, the real per-kind actor, inventory,
-//! world, audio and diagnostics projections behind their serial family
-//! assemblers, and the real login provider's lifecycle Open/terminal records.
-//! One successful publication is one atomic transaction: the candidate
-//! validates whole, the reservation checks every byte, count and dequeued
-//! source key before any owner mutates, and the commit swaps the owner
-//! cursors and the visible Arc exactly once. A failed validation,
-//! preallocation or over-cap frame consumes no event, no removal, no
-//! cancellation and no dedup key — the queues stay retry-owned and a valid
-//! retry commits once. The old Arc stays readable across every failure and
-//! after every successful swap.
-
 use std::collections::BTreeMap;
 use std::num::NonZeroU64;
 use std::sync::Arc;
@@ -99,15 +81,9 @@ use protocol::{
     LOGIN_SERVER_FULL, LoginReject, LoginStart, LoginSuccess, ServerPacket, write_frame,
 };
 
-/// The epoch every fixture mirror, admission owner and observation key
-/// carries unless the case names another one.
 const EPOCH: u64 = 11;
 
-/// The confirmed content revision the fixture world holds for chunk (0, 0);
-/// the terrain fixture's near key carries the same identity.
 const CHUNK_REVISION: u64 = 5;
-
-// --- checked-value helpers ---
 
 fn epoch(value: u64) -> SessionEpoch {
     SessionEpoch::try_new(value).expect("nonzero epoch")
@@ -166,9 +142,6 @@ fn combat(server_tick: u64) -> Event {
     Event::CombatHit(CombatHit::try_new(server_tick, 3, CombatTarget::Hostile).expect("combat hit"))
 }
 
-/// One overworld authority record at the caller's tick, acknowledged
-/// sequence and position, the shape the accepted replay cases step with.
-#[allow(clippy::too_many_arguments)]
 fn authority(tick: u64, last_sequence: u64, position: [f32; 3], ready: bool) -> PlayerState {
     PlayerState::new(PlayerStateParts {
         server_tick: tick,
@@ -263,8 +236,6 @@ fn chest() -> Event {
     )
 }
 
-// --- the walking prediction fixture (shared shape with the audio table) ---
-
 fn walking_world() -> client::session::WorldConfirmed {
     let mut world = client::session::WorldConfirmed::default();
     for cx in -1..=1 {
@@ -329,8 +300,6 @@ fn forward(yaw: f32) -> PlayerControl {
     })
 }
 
-/// One directly constructed checked player state with an empty journal for
-/// the cases whose subject is not the prediction owner.
 fn idle_player(value: u64, revision: ConfirmedRevision) -> PlayerProjectionState {
     PlayerProjectionState::try_new(
         epoch(value),
@@ -345,13 +314,6 @@ fn idle_player(value: u64, revision: ConfirmedRevision) -> PlayerProjectionState
     .expect("checked player projection state")
 }
 
-// --- the frame fixture: every real projection owner beside the owners ---
-
-/// The controller-side fixture: the real mirror provider with its committed
-/// observation queue, the real admission owner's projection state, the audio,
-/// lifecycle and diagnostics state owners and the frozen limits. The
-/// observation queue is the controller-owned copy of the provider's
-/// committed queue — the same entries the publication cursors drain.
 struct FrameFixture {
     epoch: SessionEpoch,
     mirror: MirrorProvider,
@@ -409,9 +371,6 @@ fn frame_fixture(value: u64, with_chunk: bool) -> FrameFixture {
 }
 
 impl FrameFixture {
-    /// Commits one event through the real mirror provider and appends the
-    /// provider's enriched entry to the controller-owned queue the
-    /// publication cursors drain.
     fn commit_observation(&mut self, event: Event) -> ObservationKey {
         let next = self.mirror.mirror().revision().get() + 1;
         let key =
@@ -419,8 +378,6 @@ impl FrameFixture {
         let staged = AcceptedObservation::try_new(key, None, packet(event), Vec::new())
             .expect("staged observation");
         self.mirror.commit(&staged).expect("committed observation");
-        // The controller-owned queue takes the provider's enriched entry;
-        // the publication cursors drain this queue alone.
         let enriched = self
             .mirror
             .observations()
@@ -431,7 +388,6 @@ impl FrameFixture {
         key
     }
 
-    /// The immutable projection view at the coherent candidate identity.
     fn view<'a>(
         &'a self,
         player_state: &'a PlayerProjectionState,
@@ -454,14 +410,11 @@ impl FrameFixture {
         .expect("projection view")
     }
 
-    /// The candidate revision the next frame would carry.
     fn revision(&self) -> ConfirmedRevision {
         self.mirror.mirror().revision()
     }
 }
 
-/// Drives one real whole-batch admission and republishes the admission
-/// owner's exposed projection state into the publication owner.
 fn admit(fixture: &mut FrameFixture, actions: Vec<InputAction>) {
     let epoch = fixture.epoch;
     let mirror = fixture.mirror.mirror().clone();
@@ -490,20 +443,11 @@ fn select_hotbar() -> InputAction {
     }
 }
 
-// --- the controller-role family builder ---
-
-/// One built candidate beside the audio proposal its publication commits.
 struct CandidateBuild {
     frame: PresentationFrame,
     audio: AudioDedupDelta,
 }
 
-/// Builds one complete candidate frame from the real providers at the
-/// coherent candidate identity: the caller-supplied real session and
-/// lifecycle records, the real terrain publisher's output and every projected
-/// family the view currently carries. The audio proposal is returned beside
-/// the frame because its dedup delta belongs to the publication transaction,
-/// not to the frame.
 fn build_candidate(
     fixture: &FrameFixture,
     player_state: &PlayerProjectionState,
@@ -522,9 +466,6 @@ fn build_candidate(
         FamilyRecords::Session(session),
     )?);
 
-    // The input family: the pending input metadata in the frozen
-    // admitted-first-then-rejected order, the records the publication
-    // consumes with its input cursor.
     let mut input_records = Vec::new();
     for (sequence, kind) in view.input().admitted() {
         input_records.push(InputRecord::try_new(
@@ -538,8 +479,6 @@ fn build_candidate(
         input_records.push(InputRecord::try_new(
             RecordHeader::try_new(view.frame_epoch(), revision, None, upsert)?,
             Some(*sequence),
-            // A rejection metadata entry carries no action kind; the neutral
-            // sequenced tag names the journal entry it refuses.
             ClientIntentKind::PlayerInput,
             Receipt::Rejected { class: *class },
         )?);
@@ -637,8 +576,6 @@ fn build_candidate(
     })
 }
 
-/// The session record the controller rebases onto the candidate identity
-/// from the mirror's real session phase.
 fn session_record(
     fixture: &FrameFixture,
     revision: ConfirmedRevision,
@@ -651,8 +588,6 @@ fn session_record(
     )
 }
 
-/// The bootstrap visible frame: the checked pending-connection publication
-/// at index zero the controller holds before the first transaction.
 fn bootstrap(value: u64) -> Arc<PresentationFrame> {
     let epoch = epoch(value);
     let header = RecordHeader::try_new(
@@ -682,7 +617,6 @@ fn bootstrap(value: u64) -> Arc<PresentationFrame> {
     Arc::new(frame)
 }
 
-/// Scopes the owners bundle over the fixture's real state owners.
 fn owners<'a>(
     fixture: &'a mut FrameFixture,
     visible: &'a mut Arc<PresentationFrame>,
@@ -697,7 +631,6 @@ fn owners<'a>(
     .expect("owners bundle")
 }
 
-/// The dedup keys of one audio family in frame order.
 fn audio_keys(frame: &PresentationFrame) -> Vec<AudioDedupKey> {
     let mut keys = Vec::new();
     for family in frame.families() {
@@ -732,7 +665,6 @@ fn audio_keys(frame: &PresentationFrame) -> Vec<AudioDedupKey> {
     keys
 }
 
-/// The record count of one logical family in a frame.
 fn family_count(frame: &PresentationFrame, name: &'static str) -> usize {
     frame
         .families()
@@ -740,8 +672,6 @@ fn family_count(frame: &PresentationFrame, name: &'static str) -> usize {
         .find(|family| family.key().logical_name == name)
         .map_or(0, |family| family.records().record_count())
 }
-
-// --- the real terrain publisher fixture ---
 
 struct TerrainFixture {
     publisher: TerrainPublisher,
@@ -792,8 +722,6 @@ fn terrain_fixture(value: u64, limits: client::contracts::ClientLimits) -> Terra
     }
 }
 
-/// Admits one real near section job and publishes it through the real
-/// terrain publisher over the real preparation owners.
 fn publish_near_terrain(
     terrain: &mut TerrainFixture,
     view: &ProjectionView<'_>,
@@ -834,8 +762,6 @@ fn publish_near_terrain(
     Ok(records)
 }
 
-// --- the real login lifecycle fixture ---
-
 fn login_frame(identity: &ClientIdentity) -> Vec<u8> {
     write_frame(
         LoginStart::PACKET_ID,
@@ -857,10 +783,6 @@ type LoginLifecycleOutcome = (
     Vec<LifecycleRecord>,
 );
 
-/// Drives the real login provider through connect and a login rejection on
-/// the deterministic memory transport, returning the epoch, the real Open
-/// family from the connect publication and the real terminal session and
-/// lifecycle families from the terminal publication.
 fn login_lifecycle() -> Result<LoginLifecycleOutcome, ClientError> {
     let connector = Arc::new(MemoryConnectorDouble::new());
     let clock = Arc::new(DeterministicClock::new());
@@ -880,7 +802,6 @@ fn login_lifecycle() -> Result<LoginLifecycleOutcome, ClientError> {
         identity,
     )?;
 
-    // The pending epoch publishes exactly one Open record at revision zero.
     let open_frame = session.snapshot(epoch)?;
     let mut open = Vec::new();
     for family in open_frame.families() {
@@ -889,8 +810,6 @@ fn login_lifecycle() -> Result<LoginLifecycleOutcome, ClientError> {
         }
     }
 
-    // A login rejection terminates once and publishes the ordered terminal
-    // pair beside the terminal session record.
     connector.feed_frame(login_reject_frame());
     session.step(epoch, ClientWorkBudget::try_new(16, 0).expect("budget"))?;
     let terminal_frame = session.snapshot(epoch)?;
@@ -906,9 +825,6 @@ fn login_lifecycle() -> Result<LoginLifecycleOutcome, ClientError> {
     Ok((epoch, open, terminal_session, terminal_lifecycle))
 }
 
-/// Rebases one real lifecycle record onto the coherent candidate identity,
-/// the frozen child-header rule for records the provider published at
-/// another revision.
 fn rebase_lifecycle(
     record: &LifecycleRecord,
     epoch: SessionEpoch,
@@ -922,22 +838,12 @@ fn rebase_lifecycle(
     )
 }
 
-// --- the table ---
-
-/// `frame::complete_frame_publishes_every_family_atomically`: one candidate
-/// carries all ten families — real terrain, real lifecycle Open, real
-/// admission metadata, real local cue, real confirmed and predicted cues,
-/// real actors, real player view, real chest and chat records and the real
-/// diagnostics record — and one transaction swaps the visible Arc exactly
-/// once while every consumed queue drains by exactly its cursor.
 #[test]
 fn complete_frame_publishes_every_family_atomically() {
     let mut fixture = frame_fixture(EPOCH, true);
     let world = walking_world();
     let mut replay = PredictionReplay::try_new(epoch(EPOCH), limits()).expect("replay owner");
 
-    // Real observations through the real mirror provider: the prediction
-    // authority, a chat acknowledgment, a chest view and a remote player.
     let authority_key =
         fixture.commit_observation(Event::PlayerState(authority(1, 0, [0.5, 0.0, 0.5], true)));
     replay
@@ -957,13 +863,8 @@ fn complete_frame_publishes_every_family_atomically() {
         replay.observe_snow_step(Some(85)).expect("snow sample");
     }
 
-    // Real admission: one local-cue action beside one plain sequenced action.
     admit(&mut fixture, vec![collect_water(), select_hotbar()]);
 
-    // Real lifecycle Open record from the real login provider, rebased onto
-    // the candidate revision per the frozen child-header rule and staged
-    // into the owners' pending lifecycle state for the publication to
-    // consume.
     let (_, open, _, _) = login_lifecycle().expect("real lifecycle records");
     assert_eq!(open.len(), 1, "the provider opens exactly once");
     assert_eq!(open[0].transition(), LifecycleTransition::Open);
@@ -973,7 +874,6 @@ fn complete_frame_publishes_every_family_atomically() {
         .expect("lifecycle state")
         .with_pending(vec![open_rebased.clone()]);
 
-    // Real terrain through the real preparation owners.
     let player_state = replay.projection().expect("attributable player state");
     let revision = fixture.revision();
     let mut terrain = terrain_fixture(EPOCH, limits());
@@ -1017,16 +917,12 @@ fn complete_frame_publishes_every_family_atomically() {
     assert_eq!(family_count(frame, FAMILY_AUDIO_CUES), 3);
     assert_eq!(family_count(frame, FAMILY_INPUT), 2);
 
-    // The assembled prepared Arc: complete, next-indexed, current untouched.
     let current = bootstrap(EPOCH);
     let prepared =
         assemble_frame(&current, build.frame.clone(), &limits()).expect("the candidate prepares");
     assert_eq!(prepared.frame_index(), 1, "the next index");
     assert_eq!(current.frame_index(), 0, "the current frame never changed");
 
-    // The reservation checks everything and stages the input-projection
-    // replacement; the owners stay untouched, because prepare is a checked,
-    // mutation-free step over immutable borrows.
     let mut visible = current;
     let old = Arc::clone(&visible);
     let consume = PublicationConsumption::try_new(4, 2, 1, 1).expect("cursors");
@@ -1041,8 +937,6 @@ fn complete_frame_publishes_every_family_atomically() {
             &limits(),
         )
         .expect("the reservation checks");
-        // The staged replacement carries the survivors, the drained prefixes
-        // and the advanced hint, ready for the commit's single move.
         assert_eq!(reservation.staged_input().sequence_hint(), 3);
         assert!(reservation.staged_input().admitted().is_empty());
         assert!(reservation.staged_input().rejected().is_empty());
@@ -1069,7 +963,6 @@ fn complete_frame_publishes_every_family_atomically() {
         "prepare consumes nothing"
     );
     assert_eq!(visible.frame_index(), 0, "prepare never touches the Arc");
-    // The commit is the single staged swap plus the one visible Arc swap.
     let committed = {
         let mut bundle = owners(&mut fixture_ref, &mut visible);
         commit_publication(&mut bundle, reservation)
@@ -1085,7 +978,6 @@ fn complete_frame_publishes_every_family_atomically() {
         "the coherent candidate revision"
     );
 
-    // Every consumed queue drained by exactly its cursor.
     assert!(
         fixture_ref.observations.is_empty(),
         "four observations drained"
@@ -1109,7 +1001,6 @@ fn complete_frame_publishes_every_family_atomically() {
         "the published lifecycle record is consumed"
     );
 
-    // The audio state committed exactly the proposed insertions.
     let chat_cue = AudioDedupKey::Confirmed {
         epoch: epoch(EPOCH),
         observation: chat_key,
@@ -1136,17 +1027,11 @@ fn complete_frame_publishes_every_family_atomically() {
         "no cancellation existed to stage"
     );
 
-    // The old Arc stays readable after the swap.
     assert_eq!(old.frame_index(), 0, "the old frame is unchanged");
     assert_eq!(old.families().len(), 1, "the old frame content is intact");
     assert_eq!(audio_keys(&visible), vec![chat_cue, step_cue, local_cue]);
 }
 
-/// `frame::multi_record_and_reuse_flow_through`: multi-record packets and
-/// several lifecycle records sharing one stable key flow through assembly —
-/// a spawn, its despawn and its reuse spawn are distinct records of one
-/// identity in retained source order, and the publication consumes every
-/// carrying observation.
 #[test]
 fn multi_record_and_reuse_flow_through() {
     let mut fixture = frame_fixture(EPOCH, false);
@@ -1216,16 +1101,9 @@ fn multi_record_and_reuse_flow_through() {
     );
 }
 
-/// `frame::interleaved_equal_and_tickless_source_order`: equal and absent
-/// source ticks never reconstruct order — the assembled families keep the
-/// retained observation order (revision, then packet ordinal) while the
-/// audio provenance keeps actual observation order across equal and tickless
-/// sources.
 #[test]
 fn interleaved_equal_and_tickless_source_order() {
     let mut fixture = frame_fixture(EPOCH, false);
-    // Spawn and hostile batch share one server tick; the chest and chat
-    // observations carry none.
     fixture.commit_observation(remote_spawn(player(4), 5));
     fixture.commit_observation(hostile_batch(5, &[1, 2]));
     fixture.commit_observation(chest());
@@ -1245,8 +1123,6 @@ fn interleaved_equal_and_tickless_source_order() {
     )
     .expect("candidate builds");
 
-    // The actor family: the spawn precedes both hostile records even though
-    // the ticks are equal, and the batch keeps its packet ordinal order.
     let mut visible = bootstrap(EPOCH);
     let mut fixture_ref = fixture;
     let committed = {
@@ -1286,8 +1162,6 @@ fn interleaved_equal_and_tickless_source_order() {
         &client::presentation::frame::ActorId::Hostile(HostileId::try_new(2).expect("hostile id")),
         "the batch's second record follows it"
     );
-    // The audio family: the confirmed cues keep actual observation order
-    // across the equal tick and the tickless sources.
     assert_eq!(audio_records.len(), 2);
     assert_eq!(audio_records[0].header().source_tick(), Some(5));
     assert_eq!(audio_records[1].header().source_tick(), None);
@@ -1298,10 +1172,6 @@ fn interleaved_equal_and_tickless_source_order() {
     );
 }
 
-/// `frame::candidate_defects_reject_typed`: one wrong epoch, one mixed
-/// revision, one duplicate family, one invalid number, one wrong next index
-/// and one missing required source key each reject typed, and every failed
-/// preparation leaves the owners exactly as they were.
 #[test]
 fn candidate_defects_reject_typed() {
     let mut fixture = frame_fixture(EPOCH, false);
@@ -1324,7 +1194,6 @@ fn candidate_defects_reject_typed() {
     let mut visible = bootstrap(EPOCH);
     let old = Arc::clone(&visible);
 
-    // Wrong epoch: a record header of another epoch inside the frame.
     let wrong_epoch_header =
         RecordHeader::try_new(epoch(EPOCH + 1), revision, None, FamilyOperation::Upsert)
             .expect("header");
@@ -1360,7 +1229,6 @@ fn candidate_defects_reject_typed() {
         );
     }
 
-    // Mixed revision: a record header ahead of the frame parent.
     let mixed_header = RecordHeader::try_new(
         fixture.epoch,
         ConfirmedRevision::new(revision.get() + 1),
@@ -1400,7 +1268,6 @@ fn candidate_defects_reject_typed() {
         );
     }
 
-    // Duplicate family: the same logical family twice in one frame.
     let duplicate = PresentationFrame::try_new(
         fixture.epoch,
         revision,
@@ -1439,7 +1306,6 @@ fn candidate_defects_reject_typed() {
         );
     }
 
-    // Wrong next index: the candidate must be exactly current + 1.
     let wrong_index =
         PresentationFrame::try_new(fixture.epoch, revision, 2, build.frame.families().to_vec())
             .expect("candidate frame");
@@ -1464,7 +1330,6 @@ fn candidate_defects_reject_typed() {
         );
     }
 
-    // Invalid number: the family record cap plus one rejects typed.
     let over_count = PresentationFrame::try_new(
         fixture.epoch,
         revision,
@@ -1497,9 +1362,6 @@ fn candidate_defects_reject_typed() {
         );
     }
 
-    // Missing required source keys: the audio record attests an observation
-    // the cursors do not dequeue, and the input record attests metadata the
-    // cursors do not consume; an over-long cursor is not a prefix at all.
     {
         let audio_only = PresentationFrame::try_new(
             fixture.epoch,
@@ -1589,7 +1451,6 @@ fn candidate_defects_reject_typed() {
         );
     }
 
-    // Every failed preparation left the owners exactly as they were.
     assert_eq!(fixture.observations.len(), 1, "no observation consumed");
     let projection = fixture.input_owner.projection();
     assert_eq!(projection.admitted().len(), 1, "no metadata consumed");
@@ -1605,7 +1466,6 @@ fn candidate_defects_reject_typed() {
         "the old Arc is still the visible one and fully readable"
     );
 
-    // The unchanged candidate still reserves and commits once.
     let committed = {
         let mut bundle = owners(&mut fixture, &mut visible);
         let reservation = prepare_publication(
@@ -1630,13 +1490,8 @@ fn candidate_defects_reject_typed() {
     );
 }
 
-/// `frame::caps_plus_one_preserve_the_visible_frame`: the measured
-/// 4,325,408-byte world aggregate publishes under the frozen cap; one byte
-/// less configured capacity and the family-record cap plus one each reject
-/// with the visible frame, the index and every queue preserved.
 #[test]
 fn caps_plus_one_preserve_the_visible_frame() {
-    // The exact measured aggregate: one world-ui family of 4096 task records.
     let aggregate_epoch = epoch(21);
     let aggregate =
         aggregate_world_frame(aggregate_epoch, 4096, Some(4_325_408)).expect("aggregate frame");
@@ -1686,7 +1541,6 @@ fn caps_plus_one_preserve_the_visible_frame() {
     assert_eq!(visible.frame_index(), 0, "the index is preserved");
     assert_eq!(visible.families().len(), 1, "the old frame is preserved");
 
-    // The family-record cap plus one rejects before publication.
     let over = aggregate_world_frame(epoch(22), 4097, None).expect("over-count frame");
     let mut fixture = frame_fixture(22, false);
     let mut visible = bootstrap(22);
@@ -1708,18 +1562,12 @@ fn caps_plus_one_preserve_the_visible_frame() {
     assert_eq!(visible.frame_index(), 0, "the index is preserved");
 }
 
-/// `frame::failed_publication_consumes_nothing_and_retry_commits_once`: the
-/// failed publication consumes no event, no input metadata, no local cue and
-/// no cancellation — the dedup proposal and every pending queue stay
-/// retry-owned — and the retry commits once, applying the cancellation and
-/// retiring its absent prediction source without growing later metadata.
 #[test]
 fn failed_publication_consumes_nothing_and_retry_commits_once() {
     let world = walking_world();
     let mut fixture = frame_fixture(EPOCH, false);
     let mut replay = PredictionReplay::try_new(epoch(EPOCH), limits()).expect("replay owner");
 
-    // A native grounded stride produces the cue fact committed by publication.
     let authority_key =
         fixture.commit_observation(Event::PlayerState(authority(1, 0, [0.5, 0.0, 0.5], true)));
     replay
@@ -1770,8 +1618,6 @@ fn failed_publication_consumes_nothing_and_retry_commits_once() {
     assert_eq!(fixture.audio.committed(), &[step_key]);
     assert_eq!(visible.frame_index(), 1);
 
-    // The authority refuses the input: the replay owner removes the pending
-    // prediction and the wiring records the refused sequence.
     let rejected = replay
         .reject_world(5, &world, domain::Dimension::OVERWORLD)
         .expect("the rejection lands");
@@ -1788,7 +1634,6 @@ fn failed_publication_consumes_nothing_and_retry_commits_once() {
     with_rejection.record_rejected(5, ClientError::InvalidInput);
     fixture.input_owner = InputAdmissionOwner::try_new(with_rejection).expect("input owner");
 
-    // An unconsumed event stays queued behind the failure row.
     let chat_observation_key = fixture.commit_observation(chat(99));
     let chat_key = AudioDedupKey::Confirmed {
         epoch: epoch(EPOCH),
@@ -1797,8 +1642,6 @@ fn failed_publication_consumes_nothing_and_retry_commits_once() {
         cue: CueId::try_new(0).expect("ui click cue"),
     };
 
-    // The retry-owned candidate: the rejection record beside the derived
-    // cancellation of the committed step key.
     let player_state = replay.projection().expect("attributable state");
     let revision = fixture.revision();
     let second = build_candidate(
@@ -1843,8 +1686,6 @@ fn failed_publication_consumes_nothing_and_retry_commits_once() {
         );
     }
 
-    // Nothing was consumed: the event, the metadata, the committed key, the
-    // visible frame and the index all stay exactly as they were.
     assert_eq!(fixture.observations.len(), 1, "no event consumed");
     assert_eq!(
         fixture.input_owner.projection().rejected().len(),
@@ -1862,7 +1703,6 @@ fn failed_publication_consumes_nothing_and_retry_commits_once() {
     );
     assert_eq!(visible.frame_index(), 1, "the index never moved");
 
-    // The valid retry reserves and commits once.
     {
         let mut bundle = owners(&mut fixture, &mut visible);
         let reservation = prepare_publication(
@@ -1900,8 +1740,6 @@ fn failed_publication_consumes_nothing_and_retry_commits_once() {
         "obsolete cancellation metadata retires with its absent prediction source"
     );
 
-    // Fresh authority clears the consumed correction; retired cancellation
-    // metadata no longer survives into the next projection.
     let next_key =
         fixture.commit_observation(Event::PlayerState(authority(2, 5, [0.6, 0.0, 0.6], true)));
     replay
@@ -1924,11 +1762,6 @@ fn failed_publication_consumes_nothing_and_retry_commits_once() {
     );
 }
 
-/// `frame::assemble_prepares_immutable_arc_and_empty_families_publish`:
-/// `assemble_frame` returns a prepared immutable Arc without touching the
-/// current frame, the prepared Arc stays valid across a later failed
-/// preparation, an empty family entry is legal, and a repeated local
-/// publication at the same confirmed revision advances only the index.
 #[test]
 fn assemble_prepares_immutable_arc_and_empty_families_publish() {
     let mut fixture = frame_fixture(EPOCH, false);
@@ -1982,7 +1815,6 @@ fn assemble_prepares_immutable_arc_and_empty_families_publish() {
         "the prepared Arc stays safe after the later failure"
     );
 
-    // The first publication commits the local cue and its metadata.
     let mut visible = Arc::clone(&current);
     {
         let mut bundle = owners(&mut fixture, &mut visible);
@@ -2000,9 +1832,6 @@ fn assemble_prepares_immutable_arc_and_empty_families_publish() {
     assert_eq!(first_frame.frame_index(), 1);
     assert_eq!(first_frame.confirmed_revision(), revision);
 
-    // The repeated local publication carries the same confirmed revision, an
-    // explicitly empty input family and a fresh diagnostics record; only the
-    // frame index advances.
     let empty_family_frame = PresentationFrame::try_new(
         fixture.epoch,
         revision,
@@ -2067,10 +1896,6 @@ fn assemble_prepares_immutable_arc_and_empty_families_publish() {
     );
 }
 
-/// `frame::real_lifecycle_terminal_pair_publishes`: the real login
-/// provider's ordered terminal Close/Invalidate pair beside its terminal
-/// session record publishes as one atomic transaction at revision zero, with
-/// the actual core-owned resource order and the checked core generation.
 #[test]
 fn real_lifecycle_terminal_pair_publishes() {
     let (lifecycle_epoch, open, terminal_session, terminal_lifecycle) =
@@ -2103,8 +1928,6 @@ fn real_lifecycle_terminal_pair_publishes() {
         LifecycleTransition::Invalidate
     );
 
-    // The real terminal families publish as one transaction at revision
-    // zero, verbatim from the provider's terminal publication.
     let candidate = PresentationFrame::try_new(
         lifecycle_epoch,
         ConfirmedRevision::new(0),
@@ -2167,7 +1990,6 @@ fn real_lifecycle_terminal_pair_publishes() {
     );
 }
 
-/// The lifecycle records of one frame in family order.
 fn lifecycle_family(frame: &PresentationFrame) -> Vec<LifecycleRecord> {
     let mut records = Vec::new();
     for family in frame.families() {
@@ -2178,13 +2000,6 @@ fn lifecycle_family(frame: &PresentationFrame) -> Vec<LifecycleRecord> {
     records
 }
 
-/// `frame::complete_lifecycle_family`: Open→Reset→new Open→Close through the
-/// real login provider and the real lifecycle owner, each dying projection
-/// published by one real serial transaction. Every lifecycle family carries
-/// exact nonempty records with the owning epoch's generation and the
-/// core-owned resource order, every epoch-scoped consumer is invalidated
-/// before the next epoch opens, and no old-epoch record or resource survives
-/// into a later epoch.
 #[test]
 fn complete_lifecycle_family() {
     let (connector, peer) = MemoryConnector::pair(limits(), NonZeroU64::new(1).expect("one"));
@@ -2212,9 +2027,6 @@ fn complete_lifecycle_family() {
     };
     let budget = ClientWorkBudget::try_new(16, 0).expect("budget");
 
-    // Open: the real provider's pending epoch publishes exactly one Open
-    // record at revision zero with the checked generation and the
-    // core-owned resource order.
     let first = session
         .connect(endpoint, identity.clone())
         .expect("first epoch");
@@ -2231,17 +2043,12 @@ fn complete_lifecycle_family() {
     );
     assert_eq!(open[0].header().epoch(), first);
 
-    // A complete login admits the epoch: the generation's records attest a
-    // real confirmed session, not a stub connection.
     peer.feed(&frame_server_packet(&ServerPacket::LoginSuccess(
         LoginSuccess::new(player(3), 7),
     )))
     .expect("login success fed");
     session.step(first, budget).expect("admitted step");
 
-    // The controller-side epoch-scoped owners beside the real lifecycle
-    // owner: the real admission path with journal and cue state, the audio
-    // dedup state and the real preparation queue.
     let mut owner = LifecycleOwner::try_new(limits()).expect("lifecycle owner");
     owner
         .adopt(first, None)
@@ -2281,9 +2088,6 @@ fn complete_lifecycle_family() {
         key
     };
 
-    // Reset: the real lifecycle owner stages the dying epoch's ordered
-    // Reset/Invalidate pair and invalidates every consumer before the new
-    // epoch exists.
     let mut observations = Vec::new();
     let mut audio = AudioProjectionState::try_new()
         .expect("audio state")
@@ -2320,8 +2124,6 @@ fn complete_lifecycle_family() {
         "the dying epoch's resource identities never survive"
     );
 
-    // The dying pair publishes as one real serial transaction at the dying
-    // epoch's identity and is consumed exactly once.
     let mut visible = bootstrap(first.get());
     let mut input_owner =
         InputAdmissionOwner::try_new(admission.projection().clone()).expect("input owner");
@@ -2398,8 +2200,6 @@ fn complete_lifecycle_family() {
         "the pair is consumed exactly once"
     );
 
-    // The provider's own reset reconnects with the strictly next epoch and
-    // publishes a fresh Open; no old-epoch record survives into it.
     let second = session.reset(first).expect("reconnect epoch");
     assert_eq!(second.get(), first.get() + 1, "continued numbering");
     let stale_ticket = TransportTicket::try_new(
@@ -2439,8 +2239,6 @@ fn complete_lifecycle_family() {
         }
     }
 
-    // Close: the provider's local close is terminal exactly once and its
-    // ordered terminal pair publishes through one real transaction.
     session.close().expect("local close");
     let reconnect_ticket = TransportTicket::try_new(
         NonZeroU64::new(1).expect("one"),
@@ -2525,9 +2323,6 @@ fn complete_lifecycle_family() {
     assert!(close_lifecycle.pending().is_empty());
 }
 
-/// Builds one world-ui task frame of `count` records sized to exactly
-/// `target` owned bytes when given, the accepted aggregate proof technique:
-/// a uniform text length absorbs the deficit record by record.
 fn aggregate_world_frame(
     value: SessionEpoch,
     count: usize,
@@ -2597,7 +2392,6 @@ fn aggregate_world_frame(
     Ok(frame)
 }
 
-/// Adds schema-legal empty families to a successful whole-publication fixture.
 fn complete_publication_frame(frame: PresentationFrame) -> PresentationFrame {
     let mut families = frame.families().to_vec();
     for family in empty_complete_frame(

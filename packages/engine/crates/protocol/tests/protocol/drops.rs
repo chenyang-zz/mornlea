@@ -1,104 +1,33 @@
-//! The two item-drop publication families: the common fallible surface, the
-//! raw-dimension identity order, and the minimum-records batch rule.
-//!
-//! `ItemDropUpserts` (S/Play/11) and `ItemDropRemoves` (S/Play/12) are the two
-//! halves of the drop publication: the first adds or replaces whole drop
-//! stacks, the second removes drop identities. Both carry a `u64` server tick
-//! and a canonical uvarint count, and both order their records by the domain
-//! `DropId` total order — dimension, chunk column, slot, generation — where
-//! the dimension is the RAW wire `i32` and is never narrowed or validated,
-//! because the Go `core.DropID.Valid` rule checks only the slot range and the
-//! generation. A drop naming dimension −1 or 256 is a publishable identity on
-//! both sides, and a −1-dimension record sorts before a 0-dimension one.
-//!
-//! Both records are concrete packets with public mutable fields, so the group
-//! pins the design's surface order (`validate` → checked `encoded_len` →
-//! capacity check → `publish_packet`): a short or invalid `encode_into` leaves
-//! the caller's buffer untouched, an invalid value wins over a short
-//! destination, and every proper truncation of a canonical payload rejects.
-//! The wire literals are the Go encoder's output, so the round-trip tests pin
-//! byte-level parity rather than self-agreement.
-//!
-//! The value gates keep the Go validator orders. The upsert gate applies the
-//! batch count bound and then, per record, the block-index bound and the
-//! shared item-stack rule with the strict identity order checked against the
-//! previous record; the remove gate applies the count bound and then the
-//! identity order. The exact empty stack triple `(0,0,0)` is wire-valid and is
-//! never rejected.
-//!
-//! The batch length rule is the minimum-records rule on both sides: the Go
-//! decoder rejects a payload shorter than `count` records before it allocates
-//! and applies its end-of-payload check afterwards, so a short payload is a
-//! truncation and a padded one is a trailing byte. This differs from the
-//! companion batch, whose Go decoder applies an exact remaining-length rule
-//! and therefore answers a padded payload at the truncation boundary.
-//!
-//! One boundary is latent across the two implementations and therefore pinned
-//! here rather than in the corpus: the Go validator folds an unregistered item
-//! number into the same `network: invalid item drop stack` message as the
-//! count and durability violations, while the Rust rule answers an
-//! unregistered number with `InvalidEnum`. The corpus freezes the count and
-//! stack-limit violations, where both sides publish the value boundary, and
-//! this suite pins the unregistered number at the Rust variant beside the Go
-//! message coarseness.
-//!
-//! The corpus evidence these families publish is executed by
-//! `tests/protocol/corpus.rs` once the controller integrates the exported
-//! assets, so this suite stays self-contained and needs no corpus files.
-
 use domain::ChunkPos;
 use protocol::{
     DROP_ID_WIRE_BYTES, DropId, ITEM_DROP_WIRE_BYTES, ItemDrop, ItemDropRemoves, ItemDropUpserts,
     MAX_CHUNK_BLOCK_INDEX, MAX_ITEM_DROP_BATCH, ProtocolError,
 };
 
-/// The sentinel a destination buffer is filled with, so an assertion that the
-/// buffer is unchanged is an assertion about every byte.
 const SENTINEL: u8 = 0xa5;
 
-/// The reviewed 61-byte ItemDropUpserts literal: tick 0, two records strictly
-/// ordered by the full identity key with the raw dimension first.
-///
-/// The first record names the raw dimension −1 with the highest slot and
-/// generation the wire can carry, and the second names dimension 256 with the
-/// lowest ones, so the order pin is observable in the dimension field alone.
-/// The first record carries the ordinary stone stack and the second the exact
-/// empty triple, with block indexes 0 and 98303 (the inclusive upper bound of
-/// the chunk-ordered block index minus one).
 const ITEM_DROP_UPSERTS_WIRE: [u8; 61] = [
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0xff, 0xff, 0xff, 0xff, 0x07, 0x00, 0x00,
     0x00, 0xfd, 0xff, 0xff, 0xff, 0x1f, 0xff, 0xff, 0xff, 0xff, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00,
     0x04, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0xfc, 0xff, 0xff, 0xff, 0x09, 0x00, 0x00, 0x00, 0x00,
     0x01, 0x00, 0x00, 0x00, 0xff, 0x7f, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
 ];
-/// The reviewed 26-byte ItemDropRemoves literal: tick 0 and one identity, the
-/// same reviewed identity the Go golden test carries.
 const ITEM_DROP_REMOVES_WIRE: [u8; 26] = [
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00,
     0x00, 0xfe, 0xff, 0xff, 0xff, 0x03, 0x07, 0x00, 0x00, 0x00,
 ];
 
-/// The reviewed cross-dimension ordered remove pair: a −1-dimension identity
-/// with the highest slot and generation before a 256-dimension identity with
-/// the lowest ones. The Go decoder admits this pair because the ordering
-/// compares the raw dimension first.
 const ITEM_DROP_ORDERED_PAIR_WIRE: [u8; 43] = [
-    // tick 0 and the declared count of two records
-    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02,
-    // first identity: dimension -1, chunk (31, 31), slot 31, generation u32::MAX
-    0xff, 0xff, 0xff, 0xff, 0x1f, 0x00, 0x00, 0x00, 0x1f, 0x00, 0x00, 0x00, 0x1f, 0xff, 0xff, 0xff,
-    0xff, // second identity: dimension 256, chunk (0, 0), slot 0, generation 1
-    0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00,
-    0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0xff, 0xff, 0xff, 0xff, 0x1f, 0x00, 0x00,
+    0x00, 0x1f, 0x00, 0x00, 0x00, 0x1f, 0xff, 0xff, 0xff, 0xff, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00,
 ];
 
-/// Builds one drop identity in the wire field order.
 fn drop_id(dimension: i32, chunk_x: i32, chunk_z: i32, slot: u8, generation: u32) -> DropId {
     DropId::try_new(dimension, ChunkPos::new(chunk_x, chunk_z), slot, generation)
         .expect("reviewed drop identity")
 }
 
-/// One upsert record: an identity, a block index and the fixed stack triple.
 fn drop_record(id: DropId, block_index: u32, item: u16, count: u8, durability: u16) -> ItemDrop {
     ItemDrop {
         id,
@@ -109,7 +38,6 @@ fn drop_record(id: DropId, block_index: u32, item: u16, count: u8, durability: u
     }
 }
 
-/// The canonical two-record upsert batch the reviewed literal carries.
 fn canonical_upserts() -> ItemDropUpserts {
     ItemDropUpserts::new(
         0,
@@ -127,12 +55,10 @@ fn canonical_upserts() -> ItemDropUpserts {
     .expect("the canonical batch is valid")
 }
 
-/// The canonical one-record remove batch the reviewed literal carries.
 fn canonical_removes() -> ItemDropRemoves {
     ItemDropRemoves::new(0, vec![drop_id(0, 1, -2, 3, 7)]).expect("the canonical batch is valid")
 }
 
-/// The full 32-record remove batch, the fixed record ceiling.
 fn full_removes() -> ItemDropRemoves {
     let ids: Vec<DropId> = (0..MAX_ITEM_DROP_BATCH as i32)
         .map(|dimension| drop_id(dimension, 0, 0, 0, 1))
@@ -140,7 +66,6 @@ fn full_removes() -> ItemDropRemoves {
     ItemDropRemoves::new(0, ids).expect("the full batch is valid")
 }
 
-/// The full 32-record upsert batch, the fixed record ceiling.
 fn full_upserts() -> ItemDropUpserts {
     let drops: Vec<ItemDrop> = (0..MAX_ITEM_DROP_BATCH as i32)
         .map(|dimension| drop_record(drop_id(dimension, 0, 0, 0, 1), 1, 1, 1, 0))
@@ -148,9 +73,6 @@ fn full_upserts() -> ItemDropUpserts {
     ItemDropUpserts::new(0, drops).expect("the full batch is valid")
 }
 
-/// Asserts the shared surface contract for one canonical batch: the reviewed
-/// length, the exact window, the padded prefix, the allocating wrapper and the
-/// decode/re-encode round trip.
 fn assert_round_trip(
     label: &str,
     payload: &[u8],
@@ -238,18 +160,14 @@ fn item_drops_upserts_round_trips_through_the_fallible_surface() {
     );
     assert_eq!(decoded.server_tick, 0);
     assert_eq!(decoded.drops.len(), 2);
-    // The raw dimensions survive the round trip verbatim; neither the −1 nor
-    // the 256 dimension is narrowed or rejected.
     assert_eq!(decoded.drops[0].id.dimension(), -1);
     assert_eq!(decoded.drops[1].id.dimension(), 256);
     assert_eq!(decoded.drops[0].id.slot(), 31);
     assert_eq!(decoded.drops[0].id.generation(), u32::MAX);
     assert_eq!(decoded.drops[1].id.slot(), 0);
     assert_eq!(decoded.drops[1].id.generation(), 1);
-    // The block indexes carry the inclusive boundary and its floor.
     assert_eq!(decoded.drops[0].block_index, 0);
     assert_eq!(decoded.drops[1].block_index, MAX_CHUNK_BLOCK_INDEX - 1);
-    // One ordinary stack and one exact empty triple, both wire-valid.
     assert_eq!(
         (
             decoded.drops[0].item,
@@ -295,9 +213,6 @@ fn item_drops_removes_round_trips_through_the_fallible_surface() {
 
 #[test]
 fn item_drops_identity_order_compares_the_raw_dimension_first() {
-    // The domain order is (dimension, chunk x, chunk z, slot, generation) over
-    // the raw wire values, so a −1-dimension identity sorts before a
-    // 0-dimension one even when every other field descends.
     let negative = drop_id(-1, 31, 31, 31, u32::MAX);
     let zero = drop_id(0, 0, 0, 0, 1);
     let one = drop_id(1, 0, 0, 0, 1);
@@ -311,9 +226,6 @@ fn item_drops_identity_order_compares_the_raw_dimension_first() {
         "the raw dimension order is ascending"
     );
 
-    // Both families admit the cross-dimension ordered pair and refuse its
-    // reverse, and the reviewed Go-produced pair decodes through the same
-    // order.
     let ordered = ItemDropRemoves::new(0, vec![negative, wide]).expect("an ordered pair is valid");
     assert_eq!(ordered.ids, vec![negative, wide]);
     assert_eq!(
@@ -346,8 +258,6 @@ fn item_drops_identity_order_compares_the_raw_dimension_first() {
 
 #[test]
 fn item_drops_block_index_boundary_is_exact() {
-    // 98303 is the inclusive upper bound of the chunk-ordered block index and
-    // 98304 is refused without clamping, on every entry point.
     let mut above = canonical_upserts();
     above.drops[1].block_index = MAX_CHUNK_BLOCK_INDEX;
     assert_eq!(
@@ -362,25 +272,18 @@ fn item_drops_block_index_boundary_is_exact() {
         Err(ProtocolError::InvalidRange)
     );
 
-    // The decode path answers at the same boundary: record two's block index
-    // is the four bytes at offset 52.
     let mut payload = ITEM_DROP_UPSERTS_WIRE;
     payload[52..56].copy_from_slice(&MAX_CHUNK_BLOCK_INDEX.to_le_bytes());
     assert_eq!(
         ItemDropUpserts::decode(&payload),
         Err(ProtocolError::InvalidRange)
     );
-    // The reviewed vector carries the inclusive boundary itself, which is one
-    // below the exclusive upper bound.
     let boundary = MAX_CHUNK_BLOCK_INDEX - 1;
     assert_eq!(ITEM_DROP_UPSERTS_WIRE[52..56], boundary.to_le_bytes());
 }
 
 #[test]
 fn item_drops_the_count_bound_fires_before_the_record_rule() {
-    // A declared count outside 1..=32 is answered at the count bound even when
-    // the payload cannot back it, which is the order the Go decoder applies:
-    // the count message precedes its remaining-bytes check.
     for count in [0u8, 33] {
         let mut short = ITEM_DROP_UPSERTS_WIRE.to_vec();
         short[8] = count;
@@ -402,8 +305,6 @@ fn item_drops_the_count_bound_fires_before_the_record_rule() {
             Err(ProtocolError::InvalidRange)
         );
     }
-    // A declared count the payload cannot back is the truncation boundary, on
-    // both families.
     let mut mismatched = ITEM_DROP_REMOVES_WIRE;
     mismatched[8] = 2;
     assert_eq!(
@@ -416,7 +317,6 @@ fn item_drops_the_count_bound_fires_before_the_record_rule() {
         ItemDropUpserts::decode(&mismatched_upserts),
         Err(ProtocolError::Truncated)
     );
-    // The constructors refuse the empty and the over-full batch.
     assert_eq!(
         ItemDropUpserts::new(0, Vec::new()),
         Err(ProtocolError::InvalidRange)
@@ -436,9 +336,6 @@ fn item_drops_the_count_bound_fires_before_the_record_rule() {
 
 #[test]
 fn item_drops_admit_the_full_batch_at_the_record_ceiling() {
-    // Thirty-two records is the count and record ceiling: the batch admits,
-    // its exact length is the tick, the one-byte count and the records, and
-    // the 33rd record is refused by the count bound.
     let removes = full_removes();
     assert_eq!(removes.ids.len(), MAX_ITEM_DROP_BATCH as usize);
     assert_eq!(
@@ -470,9 +367,6 @@ fn item_drops_admit_the_full_batch_at_the_record_ceiling() {
 
 #[test]
 fn item_drops_the_stack_rule_preserves_the_valid_empty_triple() {
-    // The exact empty triple is wire-valid on both halves of the family, and a
-    // non-canonical empty is refused: item 0 with a count or a durability is
-    // not an empty stack.
     let empty = drop_record(drop_id(0, 0, 0, 0, 1), 0, 0, 0, 0);
     let upserts = ItemDropUpserts::new(0, vec![empty]).expect("the empty triple is valid");
     let decoded = ItemDropUpserts::decode(&upserts.encode().expect("encode")).expect("decode");
@@ -488,8 +382,6 @@ fn item_drops_the_stack_rule_preserves_the_valid_empty_triple() {
             "a non-canonical empty stack is refused"
         );
     }
-    // A count above the item's stack limit and a durable item at durability
-    // zero are refused at the shared stack rule.
     for bad in [
         drop_record(drop_id(0, 0, 0, 0, 1), 0, 1, 65, 0),
         drop_record(drop_id(0, 0, 0, 0, 1), 0, 10, 1, 0),
@@ -505,13 +397,6 @@ fn item_drops_the_stack_rule_preserves_the_valid_empty_triple() {
 
 #[test]
 fn item_drops_unregistered_item_number_is_pinned_here_not_in_the_corpus() {
-    // The latent cross-implementation boundary class. The Go validator folds
-    // an unregistered item number into `network: invalid item drop stack`,
-    // which is the same message the count and durability boundaries answer
-    // with, so a corpus case could not distinguish them; the Rust rule answers
-    // an unregistered number with `InvalidEnum`. This suite pins the Rust
-    // variant, and the corpus freezes the count and stack-limit violations
-    // where both sides publish the value boundary.
     let mut payload = ITEM_DROP_UPSERTS_WIRE;
     payload[30] = 66;
     payload[31] = 0;
@@ -526,18 +411,11 @@ fn item_drops_unregistered_item_number_is_pinned_here_not_in_the_corpus() {
     assert_eq!(unregistered.encode(), Err(ProtocolError::InvalidEnum));
     assert_eq!(unregistered.validate(), Err(ProtocolError::InvalidEnum));
     assert_eq!(unregistered.encoded_len(), Err(ProtocolError::InvalidEnum));
-    // The registered numbering stops at the exclusive upper bound 66, which is
-    // why the number above the last registered item is the boundary.
     assert_eq!(protocol::ITEM_ID_MAX, 66);
 }
 
 #[test]
 fn item_drops_the_identity_rejection_is_the_identity_boundary() {
-    // A slot past the fixed per-chunk array and a zero generation are refused
-    // where the identity is read, at the identity boundary: the Go decoder
-    // answers both with `network: invalid item drop ID` (and `network: item
-    // drop remove %d: invalid ID`), which is the boundary the frozen corpus
-    // records for drop-ID slot and generation errors.
     let mut slot_above = ITEM_DROP_UPSERTS_WIRE;
     slot_above[21] = 32;
     assert_eq!(
@@ -568,11 +446,8 @@ fn item_drops_the_identity_rejection_is_the_identity_boundary() {
         Err(ProtocolError::InvalidIdentity)
     );
 
-    // The identity is a checked newtype, so neither violation is constructible
-    // on the outbound surface.
     assert!(DropId::try_new(0, ChunkPos::new(0, 0), 32, 1).is_err());
     assert!(DropId::try_new(0, ChunkPos::new(0, 0), 0, 0).is_err());
-    // The dimension stays unchecked beside those two rules.
     assert!(DropId::try_new(-1, ChunkPos::new(0, 0), 0, 1).is_ok());
     assert!(DropId::try_new(256, ChunkPos::new(0, 0), 0, 1).is_ok());
 }
@@ -695,8 +570,6 @@ fn item_drops_invalid_value_wins_over_short_capacity() {
 
     for (label, error, needed, encoders) in cases {
         for encode_into in &encoders {
-            // The value error is reported for every destination shape, so an
-            // invalid batch never reaches the capacity decision.
             for available in [0usize, needed - 1, needed] {
                 let mut dst = vec![SENTINEL; available];
                 assert_eq!(
@@ -709,7 +582,6 @@ fn item_drops_invalid_value_wins_over_short_capacity() {
                     "{label}: a destination of {available} bytes was modified on a value refusal"
                 );
             }
-            // The exact destination still refuses the value error.
             let mut exact = vec![0u8; needed];
             assert_eq!(
                 encode_into(&mut exact),
@@ -723,8 +595,6 @@ fn item_drops_invalid_value_wins_over_short_capacity() {
         }
     }
 
-    // Every allocating wrapper refuses the same mutations, so no entry point
-    // publishes a mutated batch.
     assert_eq!(above_block_index.encode(), Err(ProtocolError::InvalidRange));
     assert_eq!(over_count.encode(), Err(ProtocolError::InvalidRange));
     assert_eq!(
@@ -739,16 +609,6 @@ fn item_drops_invalid_value_wins_over_short_capacity() {
     assert_eq!(reversed_removes.encode(), Err(ProtocolError::InvalidRange));
 }
 
-/// The silent-encode red this node closes, quoted from the previous surface.
-///
-/// A batch whose record was mutated into block index 98304 after construction
-/// published that index silently, because the previous encoder applied no
-/// value gate of its own — it trusted the constructor and only panicked at its
-/// `expect` when a mutated stack violated the domain rule. An empty batch and
-/// a duplicate or descending identity pair published silently as well, so the
-/// count-zero, count-over and order relations the Go validator enforces were
-/// not observable on the Rust surface. The fallible surface turns all of them
-/// into value errors before any capacity decision.
 #[test]
 fn item_drops_mutated_public_fields_are_never_published() {
     let mut above = canonical_upserts();
@@ -778,10 +638,6 @@ fn item_drops_mutated_public_fields_are_never_published() {
 
 #[test]
 fn item_drops_decode_rejects_every_proper_truncation() {
-    // Both canonical payloads are short enough for a full sweep, and every cut
-    // is the short-payload boundary: the tick, the count prefix and the record
-    // region all answer with the truncation the Go decoder reports for the
-    // same bytes.
     for cut in 0..ITEM_DROP_UPSERTS_WIRE.len() {
         let error = ItemDropUpserts::decode(&ITEM_DROP_UPSERTS_WIRE[..cut])
             .err()
@@ -802,10 +658,6 @@ fn item_drops_decode_rejects_every_proper_truncation() {
             "removes: truncation at {cut} bytes reports {error:?}"
         );
     }
-    // The full 553-byte batch is cut inside its header and its record region
-    // rather than swept byte by byte: the header cuts answer at the tick and
-    // the count prefix, and the record-region cuts answer at the minimum
-    // record budget.
     let full = full_removes().encode().expect("encode the full batch");
     for cut in 0..=9 {
         let error = ItemDropRemoves::decode(&full[..cut])
@@ -837,13 +689,6 @@ fn item_drops_decode_rejects_every_proper_truncation() {
 
 #[test]
 fn item_drops_decode_rejects_one_trailing_byte() {
-    // Both families apply the minimum-records rule, so the records decode and
-    // the remaining byte is answered by the end-of-payload check. The Go
-    // decoder applies the same rule — it rejects a payload shorter than the
-    // declared records and then reports `network: trailing bytes` — so the two
-    // sides publish one boundary for the same bytes. The companion batch is
-    // the contrast case: its Go decoder applies an exact remaining-length rule
-    // and answers the same extra byte at the truncation boundary.
     let mut upserts = ITEM_DROP_UPSERTS_WIRE.to_vec();
     upserts.push(0x00);
     assert_eq!(

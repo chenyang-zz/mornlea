@@ -510,7 +510,6 @@ fn neighbor_stamps_cover_local_edits_and_remote_sky_changes() {
     world
         .apply_changes(&delta(east, 1, &[(2, 170, 3, 2)]), &limits)
         .unwrap();
-    // A tall roof changes the sky in lower windows despite no local writes.
     assert_eq!(stamps(&world, 1), 2);
     assert_eq!(stamps(&world, 14), 2);
     assert_eq!(stamps(&world, 16), 1);

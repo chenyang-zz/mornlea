@@ -31,39 +31,22 @@ use crate::request_chunk_resync::RequestChunkResync;
 use crate::select_hotbar::SelectHotbar;
 use crate::till_soil::TillSoil;
 
-/// Which side of the connection publishes a packet.
-///
-/// The direction is part of the key rather than a property of the packet,
-/// because the same numeric ID names different records in the two directions.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Direction {
-    /// The client publishes the record to the server.
     ClientToServer,
-    /// The server publishes the record to the client.
     ServerToClient,
 }
 
-/// The connection phase a packet belongs to.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum State {
-    /// Identity and view-distance admission.
     Login,
-    /// Steady-state play traffic.
     Play,
 }
 
-/// The complete three-part key that identifies one packet family.
-///
-/// Direction, state and ID are all required: the ID alone is ambiguous across
-/// the other two, which is why a per-struct packet ID cannot serve as the
-/// registry key.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct PacketKey {
-    /// The side that publishes the record.
     pub direction: Direction,
-    /// The connection phase the record belongs to.
     pub state: State,
-    /// The frozen numeric ID inside that direction and state.
     pub id: u32,
 }
 

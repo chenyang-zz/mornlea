@@ -86,9 +86,6 @@ impl ClientEndpoint for LoginSession {
         if session.terminal.is_some() {
             return Err(ClientError::Disconnected);
         }
-        // The landed admission path is state-checked: a mirror that has not
-        // been admitted by a complete login rejects with `InvalidState`
-        // before any sequence, queue or journal changes.
         let validated =
             InputTranslator::validate_batch(&input, session.mirror.mirror(), &session.limits)?;
         session.check_input_capacity(usize::from(validated.sequenced_count()))?;
@@ -118,8 +115,6 @@ impl ClientEndpoint for LoginSession {
                 return Err(ClientError::StaleEpoch);
             }
             if session.terminal.is_some() {
-                // One terminal publication per session: the terminal step
-                // already published it and released the transport.
                 return Err(ClientError::Disconnected);
             }
             if usize::from(work.messages()) > session.limits.message_work()
@@ -127,12 +122,6 @@ impl ClientEndpoint for LoginSession {
             {
                 return Err(ClientError::Capacity);
             }
-            // The monotonic deadlines are checked at step entry, before any
-            // frame is processed: a hello or login answer that only arrives
-            // after its deadline cannot extend the phase, exactly as a
-            // blocking read under the same deadline would fail instead.
-            // Each deadline covers its own phase from the instant that phase
-            // began, and an admitted session has none.
             let now = self.clock.now();
             let mut terminal = session
                 .pending_terminal
@@ -147,8 +136,6 @@ impl ClientEndpoint for LoginSession {
                 });
             let mut processed = 0u16;
             if terminal.is_none() {
-                // Retry the retained outbound head first; a still-refused
-                // head stays queued for the next step.
                 for _ in 0..work.messages() {
                     let control = session.outbound.front();
                     let frame = match control {
@@ -178,9 +165,6 @@ impl ClientEndpoint for LoginSession {
                 }
                 while terminal.is_none() && processed < work.messages() {
                     match session.connector.poll(session.ticket) {
-                        // Connection-established and idle are both "no frame
-                        // now": the bounded loop stops instead of spinning on
-                        // a connector that never produces a frame.
                         TransportPoll::Connected | TransportPoll::Pending => break,
                         TransportPoll::Closed(error) => {
                             terminal = Some(transport_close_reason(error)?);
@@ -268,8 +252,6 @@ impl ClientEndpoint for LoginSession {
             .ok_or(ClientError::Capacity)?;
         let mut records = session.lifecycle.pending().to_vec();
         records.extend(reset_projection(epoch, session.mirror.mirror().revision())?);
-        // The fixed facade returns the fresh epoch; the dying publication is
-        // validated and consumed internally before a new generation opens.
         let dying = prepare_frame(session, session.phase, None, records, next, &self.limits)?;
         let owners = LifecycleInvalidation::try_new(
             session.mirror.publication_observations_mut(),

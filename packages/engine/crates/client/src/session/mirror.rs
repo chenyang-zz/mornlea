@@ -1,44 +1,3 @@
-//! The confirmed mirror provider: the sole owner of confirmed-revision
-//! increments and actor identity resolution.
-//!
-//! One complete accepted authoritative observation is committed whole or not
-//! at all. `commit` first validates the observation's identity — the staging
-//! epoch must be the mirror's own epoch and the staged key must name exactly
-//! the next confirmed revision — then validates every packet identity and
-//! every required prior dimension against the current stores on staged
-//! copies, and only the final infallible swap replaces the mirror, increments
-//! the revision exactly once and appends the enriched observation. A
-//! duplicate, backward, future, malformed, control-family, old-epoch or
-//! old-generation observation therefore preserves the prior accepted state
-//! in full: no partial mirror and no partial revision are ever published.
-//!
-//! Identity resolution: a dimensionless state or despawn record (hostile,
-//! passive and projectile bodies, remote-player and companion despawns) is
-//! matched against exactly one live typed identity; an orphan (no live
-//! identity), an ambiguous match (more than one) and an old generation (a
-//! chunk history that does not continue, a snapshot at or below the stored
-//! content revision, or a container generation a newer generation already
-//! replaced) all reject. Removal precedes reuse: a spawn naming an
-//! already-live identity is a duplicate, while the same identity may spawn
-//! again after its despawn or removal. The legacy Go mirrors silently ignore
-//! several of these classes; this checked core rejects them instead, because
-//! a silently dropped record inside an accepted observation would publish a
-//! frame whose revision attests content the mirror never confirmed.
-//!
-//! Compatibility boundaries: the optional source tick is preserved exactly
-//! from the packet — every semantic event that carries a server tick keeps
-//! it and `ForgetChunks`, which carries none, never invents one — and the
-//! staged key is adopted verbatim, so the login provider's FIFO staging
-//! order is the retained source order. A close naming an unheld container
-//! and a forget naming an already-retired chunk commit without changing any
-//! store, matching the accepted close/forget tolerance the Go oracles pin.
-//! The committed observation queue is bounded by the frozen inbound
-//! observation limit and shrinks only through the publication consumption
-//! cursor, so no unbounded packet history is retained. The confirmed chat
-//! store is bounded the same way: it retains at most the measured chat ring
-//! capacity of the most recent accepted chat facts, so no unbounded chat
-//! history survives the session lifetime either.
-
 use domain::{
     ChatEvent, ChunkPos, ContainerRef, Dimension, DropId, Event, HostileId, PassiveId, PlayerId,
     ProjectileId,
@@ -60,23 +19,10 @@ use freshness::SourceFreshness;
 mod events;
 use events::{actor_state_len, check_actor_capacity, stage_event};
 
-/// The confirmed chat window capacity: the measured client capability
-/// inventory's `chat_event_ring_capacity` row — value 32, class
-/// `existing_fixed_ceiling`, from `packages/client/client/chat.go` line 15
-/// (`ChatEventCapacity = 32`) — the same ring bound the chat world-UI
-/// provider projects its own window from. Retaining beyond it evicts the
-/// oldest accepted fact, so the confirmed store never grows with the session
-/// lifetime.
 const CHAT_WINDOW_CAPACITY: usize = 32;
 
 /// The confirmed mirror state machine: the mirror beside the bounded queue
-/// of committed, not-yet-consumed observations that together form the
-/// immutable projection context.
-///
-/// The provider is built pending for one epoch, admitted once the login
-/// exchange completes, and replaced wholesale by the controller on reset.
-/// It is the only place the confirmed revision advances: every other owner
-/// reads `mirror()` and `observations()` through immutable borrows.
+/// of committed, not-yet-consumed observations.
 pub struct MirrorProvider {
     mirror: ConfirmedMirror,
     observations: Vec<AcceptedObservation>,
@@ -84,8 +30,6 @@ pub struct MirrorProvider {
     freshness: SourceFreshness,
 }
 
-/// Resolves one dimensionless record against exactly one live typed
-/// identity: zero matches is an orphan and more than one is ambiguous.
 fn resolve_dimensioned<T: PartialEq>(
     live: &[(T, Dimension)],
     id: &T,
@@ -98,8 +42,6 @@ fn resolve_dimensioned<T: PartialEq>(
     Ok(*dimension)
 }
 
-/// Builds one prevalidated resolution entry; the kind and identity tags agree
-/// by construction.
 fn resolution(
     kind: ActorKind,
     id: ActorId,
@@ -108,7 +50,6 @@ fn resolution(
     ResolvedActor::try_new(kind, id, dimension)
 }
 
-/// One identity a staged actor store rebuild removes.
 enum ActorRemoval<'a> {
     RemotePlayer(&'a PlayerId),
     Companion(&'a domain::CompanionId),
@@ -118,12 +59,6 @@ enum ActorRemoval<'a> {
     Drop(&'a DropId),
 }
 
-/// Rebuilds the actor store without one identity, preserving every live
-/// identity of every other kind.
-///
-/// The frozen store exposes per-kind builders rather than removals, so a
-/// removal rebuilds each kind's list; rebuilding from the whole store — not
-/// from the one kind — is what keeps the other kinds' identities live.
 fn without(
     actors: &ActorConfirmed,
     removal: ActorRemoval<'_>,
@@ -162,12 +97,6 @@ fn without(
     Ok(staged)
 }
 
-/// Stages one container view at the confirmed revision it arrives with.
-///
-/// A newer generation at the same per-chunk position replaces every view the
-/// position held — a re-placed container never inherits the old view — and a
-/// generation a newer one already replaced is an old-generation observation
-/// that rejects.
 fn stage_container_view(
     inventory: &mut InventoryConfirmed,
     reference: ContainerRef,
@@ -195,10 +124,6 @@ fn stage_container_view(
     Ok(())
 }
 
-/// The optional server tick one semantic event carries, preserved exactly:
-/// the tickless families — the world observations, the container and
-/// crafting views, chat and the despawn records that never carried one —
-/// stay `None` and no tick is ever invented for them.
 fn source_tick(event: &Event) -> Option<u64> {
     match event {
         Event::RemotePlayerSpawn(event) => Some(event.server_tick()),
@@ -234,8 +159,6 @@ fn source_tick(event: &Event) -> Option<u64> {
     }
 }
 
-/// Charges actual retained allocations; compressed snapshot bytes do not
-/// describe the decoded section, palette and packed-word ownership.
 pub(crate) fn observation_queue_bytes(
     observations: &Vec<AcceptedObservation>,
 ) -> Result<usize, ClientError> {
@@ -252,8 +175,6 @@ pub(crate) fn observation_queue_bytes(
     }
     let mut total = storage(observations)?;
     for observation in observations {
-        // Committed resolved vectors are normalized through a boxed slice;
-        // structural login observations have the checked empty vector.
         add(
             &mut total,
             observation

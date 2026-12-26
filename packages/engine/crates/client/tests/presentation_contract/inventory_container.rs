@@ -1,32 +1,3 @@
-//! Container UI projection contract tests.
-//!
-//! The table pins the accepted chest-container semantics against the landed
-//! mirror provider, following the measured Go chest-mirror transcript: an
-//! authoritative chest state publishes one complete checked view — the exact
-//! twenty-seven slots and the typed kind/chunk/slot/generation reference
-//! preserved, with no dimension a Rust reference could disagree with — and a
-//! later republication of the same container is the move confirmation: only
-//! the server's post-move contents are projected, never an unconfirmed local
-//! debit, and each record's token carries its own observation's mirror
-//! attribution. The token is local view attribution — epoch, reference and
-//! the confirmed revision the view was staged at — and never a wire field:
-//! the chest publication carries no revision, so nothing is fabricated, and
-//! the rebased header revision of the coherent candidate stays distinct from
-//! the token's view revision. A matching closed notification retires the
-//! mirror view and publishes a remove-tagged `Closed` record whose stable
-//! key is the closed topic plus the actual container identity; a stale
-//! close naming an already-replaced generation or a furnace-kind close is
-//! tolerated by the mirror with every store unchanged — the chest view the
-//! client holds is not disturbed, exactly the Go stale-close and
-//! furnace-close rows — and a late chest state at an already-replaced
-//! generation is refused whole by the mirror, leaving the committed
-//! revision, the observation queue and the projection exactly as they were.
-//! A foreign-epoch observation rejects the whole projection with no partial
-//! output, and a fresh epoch starts with no container views and attributes
-//! its own epoch in its tokens. Foreign publications of other topics
-//! contribute no container record, and a control packet that is not a
-//! checked publication rejects the whole projection.
-
 use client::contracts::{
     ClientError, ClientLimits, ConfirmedRevision, FamilyOperation, ObservationKey, SessionEpoch,
 };
@@ -48,24 +19,17 @@ use domain::{
 };
 use protocol::{KeepAlive, ServerPacket};
 
-/// The epoch every fixture mirror and observation key carries.
 const EPOCH: u64 = 7;
 
-/// The registered stone item number, the Go `core.ItemStone` iota value.
 const ITEM_STONE: u16 = 1;
 
-/// The registered coal item number, the Go `core.ItemCoal` iota value.
 const ITEM_COAL: u16 = 5;
 
-/// The transcript chest reference: chunk(-3,7), slot 5, matching the Go
-/// `testChestRef` fixture position for both container kinds.
 fn container_ref(kind: ContainerKind, generation: u32) -> ContainerRef {
     ContainerRef::try_new(ChunkPos::new(-3, 7), kind, 5, generation)
         .expect("checked container reference")
 }
 
-/// One complete checked chest publication: the reference beside its
-/// twenty-seven slots, all but the named entries empty.
 fn chest_state(generation: u32, filled: Vec<(usize, ItemStack)>) -> ChestState {
     let mut items = [ItemStack::EMPTY; 27];
     for (index, stack) in filled {
@@ -78,8 +42,6 @@ fn chest_state(generation: u32, filled: Vec<(usize, ItemStack)>) -> ChestState {
     .expect("checked chest state")
 }
 
-/// One complete checked furnace publication with empty slots and idle
-/// timers, used only as the other-kind view a furnace close retires.
 fn idle_furnace_state(generation: u32) -> FurnaceState {
     FurnaceState::try_new(FurnaceStateParts {
         container: container_ref(ContainerKind::Furnace, generation),
@@ -101,14 +63,10 @@ fn packet(event: Event) -> ServerPacket {
     ServerPacket::try_from(event).expect("publication converts to its packet")
 }
 
-/// A transport control packet: the semantic publication set deliberately
-/// excludes the control families, so this packet is never a checked
-/// publication a UI provider could project.
 fn control_packet() -> ServerPacket {
     ServerPacket::KeepAlive(KeepAlive::new(1).expect("checked keep alive"))
 }
 
-/// An admitted real mirror provider with no observations yet.
 fn admitted_mirror(epoch: u64) -> MirrorProvider {
     let epoch = SessionEpoch::try_new(epoch).expect("epoch");
     let mut provider =
@@ -117,9 +75,6 @@ fn admitted_mirror(epoch: u64) -> MirrorProvider {
     provider
 }
 
-/// Commits one publication through the real mirror provider, so the retained
-/// observation queue carries the actual source keys and the inventory store
-/// carries the actual local view attribution.
 fn commit(provider: &mut MirrorProvider, epoch: u64, event: Event) -> ConfirmedRevision {
     let next = provider.mirror().revision().get() + 1;
     let key = ObservationKey::try_new(
@@ -133,8 +88,6 @@ fn commit(provider: &mut MirrorProvider, epoch: u64, event: Event) -> ConfirmedR
     provider.commit(&staged).expect("committed observation")
 }
 
-/// Stages one observation without committing it, for the malformed doubles
-/// the checked publication set would never carry.
 fn staged(epoch: u64, packet: ServerPacket, revision: u64) -> AcceptedObservation {
     AcceptedObservation::try_new(
         ObservationKey::try_new(
@@ -150,8 +103,6 @@ fn staged(epoch: u64, packet: ServerPacket, revision: u64) -> AcceptedObservatio
     .expect("staged")
 }
 
-/// The projection-view state owners a fixture keeps alive beside the
-/// borrowed mirror and observation queue.
 struct ViewFixture {
     input: InputProjectionState,
     player: PlayerProjectionState,
@@ -188,8 +139,6 @@ impl ViewFixture {
         }
     }
 
-    /// Builds one immutable projection view over the supplied mirror and
-    /// observation queue.
     fn view<'a>(
         &'a self,
         mirror: &'a ConfirmedMirror,
@@ -213,8 +162,6 @@ impl ViewFixture {
         .expect("projection view")
     }
 
-    /// The candidate view of one provider's committed state: the next
-    /// revision the coherent frame would carry.
     fn view_of<'a>(&'a self, provider: &'a MirrorProvider, epoch: u64) -> ProjectionView<'a> {
         let epoch = SessionEpoch::try_new(epoch).expect("epoch");
         let revision = ConfirmedRevision::new(provider.mirror().revision().get() + 1);
@@ -222,8 +169,6 @@ impl ViewFixture {
     }
 }
 
-/// The shared fixture owners; the per-view epoch and revision are supplied
-/// when the view itself is built.
 fn view_fixture() -> ViewFixture {
     ViewFixture::new(
         SessionEpoch::try_new(EPOCH).expect("epoch"),
@@ -231,8 +176,6 @@ fn view_fixture() -> ViewFixture {
     )
 }
 
-/// Asserts one entry is server-sourced with the exact observation identity
-/// and packet record ordinal, never a reconstructed or local order.
 fn assert_confirmed_order(entry: &OrderedRecord<InventoryUiRecord>, revision: u64, ordinal: u32) {
     match entry.order() {
         ProjectionOrder::Confirmed {
@@ -247,8 +190,6 @@ fn assert_confirmed_order(entry: &OrderedRecord<InventoryUiRecord>, revision: u6
     }
 }
 
-/// The chest view one record carries, refusing a foreign view tag: the exact
-/// complete checked payload, never a rebuilt copy with invented fields.
 fn chest_view(entry: &OrderedRecord<InventoryUiRecord>) -> ChestState {
     match entry.record().view() {
         InventoryUiView::Chest(state) => *state,
@@ -256,12 +197,6 @@ fn chest_view(entry: &OrderedRecord<InventoryUiRecord>) -> ChestState {
     }
 }
 
-/// Asserts two entries name the same source record: identical view payload,
-/// token attribution, stable key and source order. The rebased header
-/// revision is deliberately excluded, because it legitimately advances with
-/// the coherent candidate frame across projections of a growing queue; an
-/// unchanged-state guarantee compares the record's source content, never the
-/// frame it was rebased onto.
 fn assert_same_source_record(
     left: &OrderedRecord<InventoryUiRecord>,
     right: &OrderedRecord<InventoryUiRecord>,
@@ -273,13 +208,6 @@ fn assert_same_source_record(
     assert_eq!(left.order(), right.order());
 }
 
-/// `open`: one authoritative chest publication projects one complete view
-/// record — the exact twenty-seven slots with the typed
-/// kind/chunk/slot/generation reference preserved — carrying the local view
-/// token: this epoch, the view's reference and the confirmed revision the
-/// mirror actually staged it at. The token is mirror attribution, never a
-/// wire field: the chest publication carries no revision, and the record's
-/// rebased header revision stays distinct from the token's view revision.
 #[test]
 fn chest_open_projects_complete_view_with_local_token() {
     let mut provider = admitted_mirror(EPOCH);
@@ -287,7 +215,6 @@ fn chest_open_projects_complete_view_with_local_token() {
     let opened = chest_state(9, vec![(0, stack(ITEM_STONE, 5))]);
     let staged_revision = commit(&mut provider, EPOCH, Event::ChestState(opened));
     assert_eq!(staged_revision.get(), 1);
-    // The mirror's local attribution of the view it staged.
     assert_eq!(
         provider.mirror().container_revision(&reference),
         Some(ConfirmedRevision::new(1))
@@ -376,11 +303,6 @@ fn chest_open_projects_complete_view_with_local_token() {
     assert_confirmed_order(entry, 1, 0);
 }
 
-/// The transcript's move row: only the server's post-move republication is
-/// projected — an unconfirmed local debit never publishes a record — and each
-/// republication carries its own observation's authoritative contents and its
-/// own token revision, in actual source order with the shared stable key of
-/// the legal replace lifecycle.
 #[test]
 fn move_republication_projects_only_authoritative_contents() {
     let mut provider = admitted_mirror(EPOCH);
@@ -388,9 +310,6 @@ fn move_republication_projects_only_authoritative_contents() {
     let opened = chest_state(9, vec![(0, stack(ITEM_STONE, 5))]);
     let moved = chest_state(9, vec![(1, stack(ITEM_COAL, 2))]);
     commit(&mut provider, EPOCH, Event::ChestState(opened));
-    // The server's authoritative confirmation of the move: the stone left
-    // slot 0 and the coal sits in slot 1. No client-side intermediate state
-    // exists in the queue, so none can be projected.
     commit(&mut provider, EPOCH, Event::ChestState(moved));
 
     let fixture = view_fixture();
@@ -419,8 +338,6 @@ fn move_republication_projects_only_authoritative_contents() {
             .get(),
         1
     );
-    // The replace lifecycle keeps one typed stable key across observations;
-    // the mirror holds the view exactly once at the newest attribution.
     assert_eq!(*records[0].stable_key(), *records[1].stable_key());
     assert_eq!(
         provider.mirror().container_revision(&reference),
@@ -436,12 +353,6 @@ fn move_republication_projects_only_authoritative_contents() {
     assert_confirmed_order(&records[1], 2, 0);
 }
 
-/// The transcript's close row: a matching closed notification retires the
-/// mirror view and publishes a remove-tagged `Closed` record after the open,
-/// whose stable key is the closed topic plus the actual container identity —
-/// a distinct topic tag from the chest view, so the close and the view it
-/// removed never collide — and whose token is empty because a retired view
-/// has no mirror attribution left to project.
 #[test]
 fn matching_close_retires_view_and_orders_after_open() {
     let mut provider = admitted_mirror(EPOCH);
@@ -497,13 +408,6 @@ fn matching_close_retires_view_and_orders_after_open() {
     assert_eq!(provider.mirror().inventory().container_count(), 0);
 }
 
-/// The transcript's stale-close and furnace-close rows through the real
-/// mirror: a close naming an already-replaced generation and a close naming a
-/// furnace reference commit under the accepted close tolerance without
-/// disturbing the live chest view — the mirror's chest attribution is
-/// unchanged and the projected chest records are exactly what they were —
-/// while the furnace close retires only the furnace view, never the chest
-/// one.
 #[test]
 fn stale_and_furnace_closes_leave_chest_state_unchanged() {
     let mut provider = admitted_mirror(EPOCH);
@@ -526,7 +430,6 @@ fn stale_and_furnace_closes_leave_chest_state_unchanged() {
         "a furnace publication contributes no container record"
     );
 
-    // The stale close names the replaced generation 9 of the chest position.
     let stale = container_ref(ContainerKind::Chest, 9);
     commit(
         &mut provider,
@@ -555,8 +458,6 @@ fn stale_and_furnace_closes_leave_chest_state_unchanged() {
         }
     );
 
-    // The furnace close retires only the furnace view; the chest view and
-    // its records are exactly what they were.
     commit(
         &mut provider,
         EPOCH,
@@ -584,11 +485,6 @@ fn stale_and_furnace_closes_leave_chest_state_unchanged() {
     );
 }
 
-/// The transcript's late-reply row through the real mirror: a chest state at
-/// a generation a newer view already replaced is refused whole — the
-/// committed revision, the observation queue and the projected output stay
-/// exactly as they were, so no partial application and no resurrected old
-/// view can exist.
 #[test]
 fn late_chest_state_refused_whole_leaves_projection_unchanged() {
     let mut provider = admitted_mirror(EPOCH);
@@ -622,9 +518,6 @@ fn late_chest_state_refused_whole_leaves_projection_unchanged() {
     );
 }
 
-/// The stale-revision row: an observation key from another epoch rejects the
-/// whole projection with no partial output — even when a valid chest
-/// observation precedes it — and the committed queue still projects.
 #[test]
 fn old_epoch_rejects_whole_projection_without_partial_output() {
     let epoch = SessionEpoch::try_new(EPOCH).expect("epoch");
@@ -648,8 +541,6 @@ fn old_epoch_rejects_whole_projection_without_partial_output() {
         Vec::new(),
     )
     .expect("staged in another epoch");
-    // The valid committed observation precedes the stale one: the rejection
-    // still swallows the whole candidate, never a partial prefix.
     let mut queue: Vec<AcceptedObservation> = provider.observations().to_vec();
     queue.push(stale_epoch);
     assert_eq!(
@@ -669,9 +560,6 @@ fn old_epoch_rejects_whole_projection_without_partial_output() {
     assert_eq!(chest_view(&records[0]), opened);
 }
 
-/// The transcript's reset row: a fresh epoch's mirror starts with no
-/// container views, commits and projects a chest state with its own epoch's
-/// token attribution, and refuses an observation staged in the old epoch.
 #[test]
 fn fresh_epoch_starts_empty_and_attributes_its_own_epoch() {
     let mut previous = admitted_mirror(EPOCH);
@@ -720,7 +608,6 @@ fn fresh_epoch_starts_empty_and_attributes_its_own_epoch() {
     );
     assert_eq!(records[0].record().header().epoch(), fresh_epoch);
 
-    // An observation staged in the old epoch never enters the fresh frame.
     let stale = AcceptedObservation::try_new(
         ObservationKey::try_new(
             SessionEpoch::try_new(EPOCH).expect("old epoch"),
@@ -747,9 +634,6 @@ fn fresh_epoch_starts_empty_and_attributes_its_own_epoch() {
     );
 }
 
-/// A foreign publication of another topic contributes no container record and
-/// invents no attribution, and a control packet that is not a checked
-/// publication rejects the whole projection with no partial output.
 #[test]
 fn foreign_publications_contribute_nothing_and_control_packets_reject() {
     let mut provider = admitted_mirror(EPOCH);
@@ -758,7 +642,6 @@ fn foreign_publications_contribute_nothing_and_control_packets_reject() {
         EPOCH,
         Event::ChestState(chest_state(9, vec![(0, stack(ITEM_STONE, 5))])),
     );
-    // A personal-inventory publication belongs to the inventory topic.
     commit(
         &mut provider,
         EPOCH,
@@ -801,7 +684,6 @@ fn foreign_publications_contribute_nothing_and_control_packets_reject() {
             .expect("checked inventory state"),
         ),
     );
-    // A combat publication names a target category alone.
     commit(
         &mut provider,
         EPOCH,
@@ -819,9 +701,6 @@ fn foreign_publications_contribute_nothing_and_control_packets_reject() {
         "only the chest publication contributes a container record"
     );
 
-    // A transport control packet is not a checked publication: no semantic
-    // event exists for it, so the whole candidate rejects, never a partial
-    // prefix beside the valid committed observation.
     let epoch = SessionEpoch::try_new(EPOCH).expect("epoch");
     let mut queue: Vec<AcceptedObservation> = provider.observations().to_vec();
     queue.push(staged(EPOCH, control_packet(), 4));
@@ -843,10 +722,6 @@ fn foreign_publications_contribute_nothing_and_control_packets_reject() {
     );
 }
 
-/// The record schema's outcome union is never populated by the container
-/// publications: a chest view and a closed notification carry no command
-/// outcome, so no fabricated acceptance or rejection can appear on the
-/// container topic.
 #[test]
 fn container_records_never_carry_outcomes() {
     let mut provider = admitted_mirror(EPOCH);

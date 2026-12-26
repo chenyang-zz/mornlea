@@ -5,7 +5,6 @@ use crate::control_message::{
 };
 use crate::error::ProtocolError;
 
-/// Login reject codes copied from the Go `LoginRejectCode` pin.
 pub const LOGIN_SERVER_FULL: u8 = 1;
 pub const LOGIN_INVALID_IDENTITY: u8 = 2;
 pub const LOGIN_PLAYER_DATA_CORRUPT: u8 = 3;
@@ -27,8 +26,6 @@ fn valid_login_reject_code(code: u8) -> bool {
     )
 }
 
-/// Login LoginReject payload. Unknown reject codes, oversized messages,
-/// and malformed UTF-8 fail before the record is published.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct LoginReject {
     pub code: u8,
@@ -47,12 +44,6 @@ impl LoginReject {
         Ok(reject)
     }
 
-    /// The single value gate shared by `new`, `encode_into` and `decode`.
-    ///
-    /// Both fields are public, so the gate runs on every encode instead of
-    /// only at construction: a record mutated into an unpublished code or an
-    /// oversized message after construction is refused rather than silently
-    /// published.
     pub fn validate(&self) -> Result<(), ProtocolError> {
         self.valid()
     }
@@ -64,21 +55,11 @@ impl LoginReject {
         valid_control_message(&self.message)
     }
 
-    /// The exact encoded length: the code byte followed by the message slot.
-    ///
-    /// The value gate runs first, so an invalid record reports its value error
-    /// here instead of reaching the capacity check.
     pub fn encoded_len(&self) -> Result<usize, ProtocolError> {
         self.valid()?;
         control_message_len(1, &self.message)
     }
 
-    /// Publishes the record into a caller-owned buffer and returns the bytes
-    /// written.
-    ///
-    /// The field order is the Go encoder's, and the destination is tested
-    /// before the first byte is written, so a short or invalid call leaves
-    /// every destination byte unchanged.
     pub fn encode_into(&self, dst: &mut [u8]) -> Result<usize, ProtocolError> {
         let length = self.encoded_len()?;
         publish_packet(length, dst, |writer| {
@@ -87,10 +68,6 @@ impl LoginReject {
         })
     }
 
-    /// The allocating compatibility wrapper.
-    ///
-    /// It reserves exactly the validated length and publishes through
-    /// `encode_into`, so the two entry points always agree byte for byte.
     pub fn encode(&self) -> Result<Vec<u8>, ProtocolError> {
         let length = self.encoded_len()?;
         let mut wire = vec![0u8; length];

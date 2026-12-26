@@ -1,7 +1,5 @@
 use super::*;
 
-/// Source watermarks survive queue consumption and retire with live identities.
-/// This owner is staged beside the stores, never updated on a refused commit.
 #[derive(Clone, Default)]
 pub(super) struct SourceFreshness {
     pub(super) player_tick: Option<u64>,
@@ -100,7 +98,6 @@ impl SourceFreshness {
             }
             _ => {}
         }
-        // Only state rows are suppressed; removals and drop upserts retain source order.
         if !suppressed.is_empty() {
             let mut index = 0;
             resolved.retain(|_| {
@@ -152,7 +149,6 @@ impl SourceFreshness {
                 *held = tick;
             }
         } else {
-            // Adopted live mirrors have no source tick; their first checked state seeds it.
             self.actors.push((id, tick));
         }
         Ok(())

@@ -1,40 +1,3 @@
-//! The lifecycle provider: the repeatable Reset/Invalidate/local-close
-//! projections and the epoch-scoped invalidation and generation rules.
-//!
-//! This owner is the policy kernel the session wiring drives whenever one
-//! connection generation ends. [`LifecycleOwner`] issues strictly monotonic
-//! epochs, stages the dying epoch's ordered lifecycle records for the serial
-//! publication transaction, invalidates every epoch-scoped consumer owner
-//! before the next epoch can open, and releases the dying generation's
-//! transport exactly once. The login provider keeps the hello/login exchange
-//! and its own Open/terminal publications; the controller wiring composes
-//! the two, which is why [`LifecycleOwner::adopt`] registers an epoch the
-//! login provider issued while [`LifecycleOwner::open`] issues one itself.
-//!
-//! Projection shapes: an epoch opens with exactly one `Open` record at
-//! revision zero carrying the checked core generation and the core-owned
-//! resource order. A reset ends its epoch with the ordered `Reset`,
-//! `Invalidate` pair — `Reset` marks the turnover and `Invalidate` names the
-//! core-owned resources in consumer-before-provider order — and a local
-//! close ends it with the terminal `Close`, `Invalidate` pair the login
-//! provider's terminal publication established. Both pairs stage into the
-//! pending lifecycle state, so the controller publishes them through the
-//! serial publication transaction, which consumes them exactly once, and a
-//! new epoch opens only after that pending state is empty: an unconsumed
-//! projection of the dying epoch rejects the next `open` typed instead of
-//! carrying old records forward.
-//!
-//! Invalidation rules: while the dying epoch is still the current one, the
-//! pending observation queue, the admission owner's journal, outbound queue,
-//! local cue sources and view-validity overlay, and the audio owner's
-//! committed dedup keys and pending cancellations are all cleared, so no
-//! old-epoch sequence, record or attribution can enter an owner the next
-//! epoch re-anchors. The preparation port invalidates the dying epoch
-//! monotonically and reports what it released; the transport ticket is
-//! released exactly once, and every later operation on it is the connector's
-//! own typed rejection. Exhaustion of the nonzero epoch space is the typed
-//! `Capacity` failure that issues nothing — never a wrapped or reused epoch.
-
 use crate::contracts::{
     ClientError, ClientLimits, CloseReason, ConfirmedRevision, Connector, FamilyOperation,
     PreparationPort, RecordHeader, SessionEpoch, TransportPoll, TransportTicket,
@@ -46,7 +9,6 @@ use crate::presentation::{
     AcceptedObservation, AudioProjectionState, LifecycleProjectionState, ResourceKey,
 };
 
-/// A known generation may already be absent; confirm absence before retiring ownership.
 fn release_known_transport(
     connector: &dyn Connector,
     ticket: TransportTicket,
@@ -65,10 +27,7 @@ fn release_known_transport(
 }
 
 /// The core-owned resource keys in release order: consumers before
-/// providers. The Python feature and native bridge handle owners live
-/// outside this core, so their identities are never listed here; a
-/// projection that named them would fabricate ownership this core does not
-/// hold.
+/// providers.
 pub fn core_resource_order() -> Vec<ResourceKey> {
     vec![
         ResourceKey::InputJournal,
@@ -79,8 +38,7 @@ pub fn core_resource_order() -> Vec<ResourceKey> {
 
 /// The `Open` projection of one fresh epoch: exactly one record at revision
 /// zero under the checked core generation, naming the core-owned resource
-/// order the epoch takes ownership of. The controller rebases it onto the
-/// candidate revision when the publication identity requires it.
+/// order the epoch takes ownership of.
 pub fn open_projection(epoch: SessionEpoch) -> Result<LifecycleRecord, ClientError> {
     let header = RecordHeader::try_new(
         epoch,
@@ -98,8 +56,7 @@ pub fn open_projection(epoch: SessionEpoch) -> Result<LifecycleRecord, ClientErr
 
 /// The ordered reset projection of one dying epoch: `Reset` marks the epoch
 /// turnover itself, then `Invalidate` releases the core-owned resources in
-/// consumer-before-provider order. Both records carry the dying epoch's own
-/// generation, so the new epoch's records can never be confused with them.
+/// consumer-before-provider order.
 pub fn reset_projection(
     epoch: SessionEpoch,
     revision: ConfirmedRevision,
@@ -118,8 +75,7 @@ pub fn reset_projection(
 
 /// The ordered terminal projection of one dying epoch under a local close:
 /// `Close` ends the epoch, then `Invalidate` releases the core-owned
-/// resources in consumer-before-provider order — the same ordered pair the
-/// login provider's terminal publication established.
+/// resources in consumer-before-provider order.
 pub fn close_projection(
     epoch: SessionEpoch,
     revision: ConfirmedRevision,
@@ -136,10 +92,6 @@ pub fn close_projection(
     ])
 }
 
-/// The controller-lending invalidation bundle one reset or close projection
-/// runs over: every epoch-scoped real owner whose retained work must not
-/// cross into the next epoch. The bundle grants no authority over the
-/// confirmed mirror; the controller replaces that wholesale on reset.
 pub struct LifecycleInvalidation<'a> {
     observations: &'a mut Vec<AcceptedObservation>,
     admission: &'a mut InputAdmissionState,
@@ -163,9 +115,6 @@ impl<'a> LifecycleInvalidation<'a> {
     }
 }
 
-/// What one completed reset projection reports: the dying epoch, its staged
-/// ordered record pair for the controller's publication, and the preparation
-/// port's measured invalidation. Every count is measured, never invented.
 pub struct ResetOutcome {
     dying: SessionEpoch,
     records: Vec<LifecycleRecord>,
@@ -198,9 +147,6 @@ impl ResetOutcome {
     }
 }
 
-/// One tracked connection generation: its epoch, its transport ticket while
-/// the transport is still held, the one-way release flag and the terminal
-/// reason once the generation ended terminally.
 struct Generation {
     epoch: SessionEpoch,
     ticket: Option<TransportTicket>,
@@ -210,14 +156,6 @@ struct Generation {
 
 /// The repeatable lifecycle owner: the epoch authority and the reset and
 /// local-close projections over the real epoch-scoped consumer owners.
-///
-/// Epochs are issued strictly monotonically from a checked counter, so an
-/// old epoch never repeats and exhaustion of the nonzero space is the typed
-/// `Capacity` failure. One owner serves any number of connection
-/// generations: a reset drops the dying generation after its projection is
-/// staged, the next `open` re-anchors the consumer owners on the fresh
-/// epoch, and a terminal generation is retired by the `open` that follows
-/// it, which is the reconnect-after-terminal path.
 pub struct LifecycleOwner {
     limits: ClientLimits,
     counter: u64,
@@ -225,15 +163,11 @@ pub struct LifecycleOwner {
 }
 
 impl LifecycleOwner {
-    /// Builds the owner with numbering that issues its first epoch as one.
     pub fn try_new(limits: ClientLimits) -> Result<Self, ClientError> {
         Self::try_new_after(0, limits)
     }
 
-    /// Builds the owner naming the last epoch value already issued. A
-    /// deployment resuming an interrupted process continues its numbering
-    /// instead of repeating a dead epoch, and the exhaustion boundary is
-    /// pinnable at the top of the nonzero space.
+    /// Builds the owner naming the last epoch value already issued.
     pub fn try_new_after(counter: u64, limits: ClientLimits) -> Result<Self, ClientError> {
         Ok(Self {
             limits,
@@ -247,20 +181,16 @@ impl LifecycleOwner {
         SessionEpoch::try_new(self.counter.checked_add(1).ok_or(ClientError::Capacity)?)
     }
 
-    /// The epoch currently live, if one is.
     pub fn epoch(&self) -> Option<SessionEpoch> {
         self.live.as_ref().map(|generation| generation.epoch)
     }
 
-    /// The terminal reason of the live generation, if it ended terminally.
     pub fn terminal(&self) -> Option<&CloseReason> {
         self.live
             .as_ref()
             .and_then(|generation| generation.terminal.as_ref())
     }
 
-    /// Whether the live generation's transport has been released. A
-    /// generation without a ticket owns no transport and reports released.
     pub fn transport_released(&self) -> bool {
         self.live
             .as_ref()
@@ -268,12 +198,8 @@ impl LifecycleOwner {
     }
 
     /// Adopts one already-issued epoch as the live generation without a
-    /// transport: the wiring the controller uses when the login provider
-    /// owns the connect path and its release. The epoch must be strictly
-    /// newer than everything this owner issued, so adoption continues a
-    /// numbering instead of resurrecting a dead epoch; a provider-terminated
-    /// epoch is adopted with its terminal reason, which the next `open`
-    /// retires exactly as it retires this owner's own terminal generations.
+    /// transport. The epoch must be strictly newer than everything this owner
+    /// issued.
     pub fn adopt(
         &mut self,
         epoch: SessionEpoch,
@@ -295,13 +221,8 @@ impl LifecycleOwner {
         Ok(())
     }
 
-    /// Opens the next epoch over an acquired transport ticket: issues the
-    /// strictly next epoch, re-anchors the admission owner on it with every
-    /// epoch-scoped owner cleared, and stages exactly one `Open` record into
-    /// a fresh pending lifecycle projection state. The dying generation's
-    /// projection must already be consumed — a nonempty pending state rejects
-    /// the new epoch typed — and a terminal generation is retired here, the
-    /// reconnect-after-terminal path.
+    /// Opens the next epoch over an acquired transport ticket, rejecting if
+    /// the dying epoch's pending lifecycle records are unconsumed.
     pub fn open(
         &mut self,
         ticket: TransportTicket,
@@ -316,8 +237,6 @@ impl LifecycleOwner {
             return Err(ClientError::InvalidState);
         }
         if !lifecycle.pending().is_empty() {
-            // The dying epoch's projection was never published; opening over
-            // it would carry old records into the new epoch.
             return Err(ClientError::InvalidState);
         }
         let epoch = self.issue()?;
@@ -333,12 +252,8 @@ impl LifecycleOwner {
         Ok(epoch)
     }
 
-    /// The reset projection of the dying epoch: stages its ordered `Reset`,
-    /// `Invalidate` pair into the pending lifecycle state for the
-    /// controller's next publication, invalidates every consumer owner,
-    /// releases the transport exactly once, invalidates the dying epoch's
-    /// preparation work monotonically and drops the generation. Validation
-    /// and every fallible step precede the first owner mutation.
+    /// Stages `Reset` and `Invalidate` for the dying epoch, invalidates
+    /// consumer owners and preparation work, and releases the transport once.
     pub fn reset(
         &mut self,
         epoch: SessionEpoch,
@@ -356,8 +271,6 @@ impl LifecycleOwner {
             }
             (generation.ticket, generation.released)
         };
-        // The fallible pieces run before any owner mutates: the record pair
-        // construction and the one transport release.
         let records = reset_projection(epoch, ConfirmedRevision::new(0))?;
         if let Some(ticket) = ticket.filter(|_| !already_released) {
             release_known_transport(connector, ticket)?;
@@ -371,13 +284,8 @@ impl LifecycleOwner {
         Ok(ResetOutcome::new(epoch, records, report))
     }
 
-    /// The local-close projection of the live epoch: stages its ordered
-    /// `Close`, `Invalidate` pair, performs the same consumer invalidation
-    /// as a reset, releases the transport exactly once and marks the
-    /// generation terminal. A repeated close of the same generation
-    /// succeeds and does nothing — no second pair, no second release — and
-    /// closing when no generation is live succeeds the same way, because a
-    /// generation that already ended has nothing left to close.
+    /// Stages `Close` and `Invalidate`, invalidates consumer owners, releases
+    /// the transport once, and marks the generation terminal (idempotent).
     pub fn close(
         &mut self,
         epoch: SessionEpoch,
@@ -424,21 +332,12 @@ impl LifecycleOwner {
         Ok(records)
     }
 
-    /// Issues the strictly next epoch from the checked counter. Exhaustion
-    /// of the nonzero space is the typed capacity failure that issues
-    /// nothing; the caller's state is untouched.
     fn issue(&mut self) -> Result<SessionEpoch, ClientError> {
         let epoch = self.next_epoch()?;
         self.counter = epoch.get();
         Ok(epoch)
     }
 
-    /// Clears every epoch-scoped consumer owner and stages the dying
-    /// epoch's records into the pending lifecycle state. The admission owner
-    /// is reset onto the dying epoch's own identity — its journal, outbound
-    /// queue, cue sources and overlay are cleared and its sequence space
-    /// restarts — because the next `open` re-anchors it on the fresh epoch
-    /// before any batch can commit.
     fn stage_dying_records(
         &mut self,
         owners: LifecycleInvalidation<'_>,

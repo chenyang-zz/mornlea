@@ -1,17 +1,3 @@
-//! Diagnostics family projection contract tests.
-//!
-//! The table pins the accepted bounded-diagnostics semantics against the
-//! owner-supplied projection state: one record per publication carrying the
-//! accepted producer/source/contract identity, the frame's epoch/revision
-//! correlation with no fabricated tick, the explicit frame index and the two
-//! immutable counter snapshots — nothing else, so no raw packet payload, no
-//! command text and no undeclared timing field can appear. Counter events
-//! count exactly once per owner event and never per poll; a counter at its
-//! maximum publishes the incomplete-evidence value verbatim instead of
-//! wrapping; a reset zeroes the epoch-scoped counters under the new epoch; an
-//! unset producer identity rejects typed; a record that cannot fit a legal
-//! frame byte cap rejects typed and the previous publication stands.
-
 use client::contracts::{
     ClientError, ClientLimits, ConfirmedRevision, FamilyOperation, ObservationKey, RecordHeader,
     SessionEpoch,
@@ -28,23 +14,17 @@ use client::presentation::{
 use client::session::{ConfirmedMirror, ConfirmedMirrorParts};
 use protocol::{KeepAlive, ServerPacket};
 
-/// The epoch the fixtures start from; a reset issues the next one.
 const EPOCH: u64 = 7;
 
-/// A real attributed producer identity: both the source digest and the
-/// contract digest are nonzero, so the record names a producer and the
-/// contract it was built against.
 fn producer(source: u8, contract: u8) -> ProducerIdentity {
     ProducerIdentity::try_new([source; 20], [contract; 32]).expect("checked producer identity")
 }
 
-/// One queue counter snapshot from the maintained event counts.
 fn queues(input: u64, inbound_records: u64, preparation: u64) -> QueueCounters {
     QueueCounters::try_new(input, inbound_records, 0, 0, 0, 0, preparation)
         .expect("checked queue snapshot")
 }
 
-/// One rejection-class snapshot from the maintained event counts.
 fn rejected(capacity: u64, io: u64) -> ErrorClassCounters {
     ErrorClassCounters::try_new(0, capacity, 0, 0, io, 0).expect("checked rejection snapshot")
 }
@@ -53,12 +33,6 @@ fn epoch(value: u64) -> SessionEpoch {
     SessionEpoch::try_new(value).expect("checked epoch")
 }
 
-/// The counter-owner double: the stand-in for the input, I/O, preparation,
-/// publication and lifetime owners that maintain the epoch-scoped counters.
-/// One saturation or rejection event bumps exactly one counter exactly once,
-/// saturating at the maximum rather than wrapping; a reset issues a fresh
-/// epoch with every epoch-scoped counter back at zero; polling the snapshot
-/// changes nothing because only events do.
 struct CounterOwnerDouble {
     epoch: SessionEpoch,
     input_events: u64,
@@ -80,18 +54,14 @@ impl CounterOwnerDouble {
         }
     }
 
-    /// One input queue saturation event: the bound was hit once.
     fn saturate_input_once(&mut self) {
         self.input_events = self.input_events.saturating_add(1);
     }
 
-    /// One capacity-class rejection event.
     fn reject_on_capacity_once(&mut self) {
         self.capacity_events = self.capacity_events.saturating_add(1);
     }
 
-    /// The epoch reset: a fresh epoch with every epoch-scoped counter zeroed,
-    /// so no old-epoch count crosses the boundary.
     fn reset(&mut self) {
         self.epoch = epoch(self.epoch.get() + 1);
         self.input_events = 0;
@@ -101,7 +71,6 @@ impl CounterOwnerDouble {
         self.io_events = 0;
     }
 
-    /// The immutable snapshot the state owner hands one projection.
     fn state(&self, producer: ProducerIdentity) -> DiagnosticProjectionState {
         DiagnosticProjectionState::try_new(
             producer,
@@ -116,9 +85,6 @@ impl CounterOwnerDouble {
     }
 }
 
-/// The projection-view state owners a fixture keeps alive beside the borrowed
-/// mirror and observation queue; the diagnostics state and limits arrive per
-/// view because every table row varies them.
 struct ViewFixture {
     input: InputProjectionState,
     player: PlayerProjectionState,
@@ -146,8 +112,6 @@ impl ViewFixture {
         }
     }
 
-    /// One immutable projection view over the supplied diagnostics state,
-    /// mirror, observation queue and limits at the named frame identity.
     #[allow(clippy::too_many_arguments)]
     fn view<'a>(
         &'a self,
@@ -176,15 +140,11 @@ impl ViewFixture {
     }
 }
 
-/// A pending-connection mirror of one epoch; diagnostics never reads it, the
-/// view only borrows it.
 fn pending_mirror(epoch_value: u64) -> ConfirmedMirror {
     ConfirmedMirror::try_new(ConfirmedMirrorParts::pending(epoch(epoch_value)))
         .expect("pending mirror")
 }
 
-/// One committed server observation beside the queue, carrying a raw packet.
-/// A diagnostics record must stay independent of it.
 fn keep_alive_observation(revision: u64) -> AcceptedObservation {
     let key = ObservationKey::try_new(epoch(EPOCH), ConfirmedRevision::new(revision), 0)
         .expect("observation key");
@@ -197,12 +157,6 @@ fn keep_alive_observation(revision: u64) -> AcceptedObservation {
     .expect("accepted observation")
 }
 
-/// `identity`: one record carrying the accepted producer identity, the exact
-/// frame correlation and the two immutable counter snapshots — and nothing
-/// else. The full-record equality against a locally built record over the
-/// same closed schema is the pin that no raw packet bytes, no command text
-/// and no undeclared timing field can appear, even with a raw observation
-/// sitting in the borrowed queue.
 #[test]
 fn record_carries_identity_correlation_and_counter_snapshots_only() {
     let mut owner = CounterOwnerDouble::admitted(EPOCH);
@@ -256,9 +210,6 @@ fn record_carries_identity_correlation_and_counter_snapshots_only() {
     assert_eq!(records[0].frame_index(), 5);
 }
 
-/// `poll`: a counter event counts exactly once per owner event and never per
-/// poll. Repeated projections of one immutable view return the identical
-/// record, and one further event advances the published value by exactly one.
 #[test]
 fn queue_saturation_counts_once_per_event_not_per_poll() {
     let mut owner = CounterOwnerDouble::admitted(EPOCH);
@@ -308,8 +259,6 @@ fn queue_saturation_counts_once_per_event_not_per_poll() {
     );
 }
 
-/// `reset`: a reset zeroes the epoch-scoped counters under the new epoch, and
-/// no old-epoch count crosses the boundary.
 #[test]
 fn reset_clears_epoch_scoped_counters_under_the_new_epoch() {
     let mut owner = CounterOwnerDouble::admitted(EPOCH);
@@ -366,10 +315,6 @@ fn reset_clears_epoch_scoped_counters_under_the_new_epoch() {
     assert_eq!(new_records[0].frame_index(), 3);
 }
 
-/// `unknown`: an identity that names no producer — an unset source digest, an
-/// unset contract digest or both — rejects typed before any record exists,
-/// because a provenance record cannot publish without provenance. An
-/// attributed identity still projects.
 #[test]
 fn unset_producer_identity_rejects_typed() {
     let fixture = ViewFixture::new(EPOCH, 2);
@@ -419,10 +364,6 @@ fn unset_producer_identity_rejects_typed() {
     );
 }
 
-/// `saturation`: a counter at its maximum publishes the incomplete-evidence
-/// value verbatim — never a wrapped count and never a silently frozen lower
-/// value — for both the queue and the rejection-class snapshots, and one
-/// further event changes nothing because the maximum is the report.
 #[test]
 fn saturated_counter_publishes_incomplete_evidence_without_wrap() {
     let mut owner = CounterOwnerDouble::admitted(EPOCH);
@@ -475,9 +416,6 @@ fn saturated_counter_publishes_incomplete_evidence_without_wrap() {
     );
 }
 
-/// `oversized`: a record that cannot fit a legal frame byte cap rejects typed
-/// with no partial vector, and the previous publication stands unchanged —
-/// the same state under the frozen limits still projects the identical record.
 #[test]
 fn oversized_record_rejects_and_keeps_the_previous_publication() {
     let mut owner = CounterOwnerDouble::admitted(EPOCH);
@@ -499,8 +437,6 @@ fn oversized_record_rejects_and_keeps_the_previous_publication() {
     let accepted = project_diagnostics(&view).expect("the frozen limits admit the record");
     assert_eq!(accepted.len(), 1);
 
-    // Every frozen ceiling with a one-byte frame cap: a legal configuration
-    // no diagnostics record fits.
     let tight = ClientLimits::try_new_with(
         ClientLimits::MAX_QUEUED_INPUT_EVENTS,
         ClientLimits::MAX_INBOUND_OBSERVATIONS,
@@ -538,8 +474,6 @@ fn oversized_record_rejects_and_keeps_the_previous_publication() {
     );
 }
 
-/// `pending`: revision zero is the pending-connection local frame, where a
-/// diagnostics record is legal; its header carries the zero revision exactly.
 #[test]
 fn pending_revision_zero_projects_the_local_record() {
     let state = CounterOwnerDouble::admitted(EPOCH).state(producer(0x11, 0x22));

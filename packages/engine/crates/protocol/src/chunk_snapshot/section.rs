@@ -1,19 +1,13 @@
 use super::*;
 
-/// Section container kinds. The values are wire-stable and the set is closed:
-/// a value this version does not define is rejected rather than repaired.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum SectionStorage {
-    /// One block ID fills the whole section.
     Single,
-    /// A palette of block IDs plus bit-packed palette slots.
     Indexed,
-    /// Bit-packed block IDs with no palette.
     Direct,
 }
 
 impl SectionStorage {
-    /// Reads a section container kind from its wire byte.
     pub fn from_wire(value: u8) -> Result<Self, ProtocolError> {
         match value {
             0 => Ok(Self::Single),
@@ -23,7 +17,6 @@ impl SectionStorage {
         }
     }
 
-    /// The wire byte of a section container kind.
     pub fn wire(self) -> u8 {
         match self {
             Self::Single => 0,
@@ -33,27 +26,17 @@ impl SectionStorage {
     }
 }
 
-/// One paletted section container of a chunk column.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct SectionData {
-    /// Section index inside the chunk column, `0..SECTIONS_PER_CHUNK`.
     pub y: i32,
-    /// Container kind, which decides which of the remaining fields are live.
     pub storage: SectionStorage,
-    /// The single block ID of a `Single` section; zero otherwise.
     pub single: u16,
-    /// Bits per packed slot. Zero for `Single`, 4 or 8 for `Indexed`, and 15
-    /// for `Direct`.
     pub bits: u8,
-    /// Palette of a `Indexed` section, indexed by the packed slots. Empty for
-    /// the other kinds.
     pub palette: Vec<u16>,
-    /// Packed slots of an `Indexed` or `Direct` section. Empty for `Single`.
     pub packed: Vec<u64>,
 }
 
 impl SectionData {
-    /// Builds a validated single-block section.
     pub fn single(y: i32, block: u16) -> Self {
         Self {
             y,
@@ -65,8 +48,6 @@ impl SectionData {
         }
     }
 
-    /// Builds a validated paletted section. The caller owns the bits-per-slot
-    /// choice, which the validation gate then pins to 4 or 8.
     pub fn indexed(y: i32, bits: u8, palette: Vec<u16>, packed: Vec<u64>) -> Self {
         Self {
             y,
@@ -78,7 +59,6 @@ impl SectionData {
         }
     }
 
-    /// Builds a validated direct section, which is always 15 bits per slot.
     pub fn direct(y: i32, packed: Vec<u64>) -> Self {
         Self {
             y,
@@ -90,8 +70,6 @@ impl SectionData {
         }
     }
 
-    /// Byte length of the section's compressed payload, the part the Go
-    /// `PayloadBytes` counts towards the logical snapshot size.
     pub fn payload_bytes(&self) -> usize {
         if self.storage == SectionStorage::Single {
             2
@@ -100,22 +78,6 @@ impl SectionData {
         }
     }
 
-    /// The single validation gate shared by `ChunkSnapshot::new` and
-    /// `ChunkSnapshot::decode_logical`.
-    ///
-    /// A section must not carry a field that does not belong to its container
-    /// kind, every packed slot must resolve inside the palette or the
-    /// registered block range, and a direct word must not carry bits above its
-    /// 15-bit slot. Rejecting the combination instead of ignoring it keeps a
-    /// partially described section from being silently reinterpreted.
-    ///
-    /// A block number that is not registered is the `InvalidEnum` boundary the
-    /// registered-block predicate owns. The two value-range boundaries — a
-    /// packed slot naming an entry beyond the palette and a direct word
-    /// carrying bits above its slot — report `InvalidRange`, matching the Go
-    /// validator's own messages for the same conditions
-    /// (`palette slot ... exceeds palette length`, `unused high bits`), which
-    /// the corpus publishes as the `invalid-value` category.
     pub fn validate(&self) -> Result<(), ProtocolError> {
         self.validate_shape()?;
         match self.storage {
@@ -168,14 +130,6 @@ fn section_error_to_wire(error: DomainError) -> ProtocolError {
     }
 }
 
-/// Moves one wire section container into the checked domain section.
-///
-/// The palette and the packed words move between the two representations
-/// without expanding the 4096 cells into block IDs, without sorting the
-/// palette and without recompressing the slots, so a conversion is lossless
-/// and bounded. The wire `y` field is the section's array position and is not
-/// part of the domain value; `ChunkSnapshot::validate` pins it to the column
-/// order before a conversion runs.
 impl TryFrom<SectionData> for PalettedSection {
     type Error = ProtocolError;
 
@@ -194,11 +148,6 @@ impl TryFrom<SectionData> for PalettedSection {
     }
 }
 
-/// Moves one checked domain section back into its wire container.
-///
-/// The caller supplies the section index separately, because the domain
-/// carries the column as a fixed array where the position is implicit while
-/// the wire states each section's `y`.
 impl TryFrom<(PalettedSection, i32)> for SectionData {
     type Error = ProtocolError;
 
@@ -218,8 +167,6 @@ impl TryFrom<(PalettedSection, i32)> for SectionData {
     }
 }
 
-/// Rejects a declared field count the remaining logical payload cannot back,
-/// before the matching buffer is allocated.
 fn require_remaining(decoder: &ByteDecoder<'_>, need: u64) -> Result<(), ProtocolError> {
     if need > decoder.remaining() as u64 {
         return Err(ProtocolError::Truncated);
@@ -227,7 +174,6 @@ fn require_remaining(decoder: &ByteDecoder<'_>, need: u64) -> Result<(), Protoco
     Ok(())
 }
 
-/// Decodes one section container and validates it in place.
 pub(super) fn decode_logical_section(
     decoder: &mut ByteDecoder<'_>,
     index: usize,
@@ -258,8 +204,6 @@ pub(super) fn decode_logical_section(
             if palette_count == 0 || palette_count > 1 << section.bits {
                 return Err(ProtocolError::InvalidRange);
             }
-            // One byte for the word count follows the palette, so the bound
-            // covers both before either buffer exists.
             require_remaining(decoder, u64::from(palette_count) * 2 + 1)?;
             let mut seen = [false; BLOCKS_PER_SECTION];
             let mut palette = Vec::with_capacity(palette_count as usize);
@@ -296,7 +240,6 @@ pub(super) fn decode_logical_section(
     Ok(section)
 }
 
-/// Reads the section's packed words after the caller has proved they fit.
 fn read_packed_words(
     decoder: &mut ByteDecoder<'_>,
     count: usize,

@@ -1,34 +1,3 @@
-//! The exhaustive wire-to-semantic adapters: `PlayIntent` on the client side
-//! and the `Event` bridge on the server side.
-//!
-//! `src/semantic.rs` is the seam where a decoded packet becomes a checked
-//! semantic value and a checked semantic value becomes a packet. This suite
-//! pins three properties of that seam.
-//!
-//! First, totality: every one of the 23 registered client packets maps to
-//! exactly one `PlayIntent` shape — 19 sequenced commands, one chat intent,
-//! one keep alive reply and the two negotiation refusals — and every one of
-//! the 36 registered server packets maps either to one of the 30 closed
-//! `Event` variants or to a refusal for the six control families. The tables
-//! below enumerate the arms and assert the executed counts, so a packet added
-//! to the registry without an adapter arm fails here instead of silently
-//! falling through.
-//!
-//! Second, no metadata leakage: a conversion carries the wire sequence into
-//! `PlayIntent::Sequenced` and back, and nothing else. No conversion invents a
-//! session, a tick, an arrival index, a routing recipient or an authoritative
-//! result, and `domain::CommandEnvelope` is never constructed — the
-//! envelope is the ordering layer's owner of that metadata, so the adapter's
-//! source is pinned to not name it.
-//!
-//! Third, the transport budgets: the wire record caps (4 companion records,
-//! 7 remote-player records, 32 drops, 64 hostile and passive records, 128
-//! projectile records, 4096 world-delta and forget records) are applied by the
-//! outbound conversion BEFORE any record is copied, so a domain-valid batch
-//! above a cap is refused as one packet instead of being truncated into a
-//! silently partial publication. The inbound direction relies on the packet's
-//! own gate, which the adapters run first.
-
 use domain::{
     BlockChange as DomainBlockChange, BlockChanges as DomainBlockChanges, BlockChangesParts,
     BlockPos, ChatBody, ChatEvent as DomainChatEvent, ChatEventParts,
@@ -79,36 +48,20 @@ use protocol::{
     encode_client_into,
 };
 
-/// Lowest block Y inside the world, so a full-section batch of block changes
-/// can name real cells without leaving the vertical span.
 const MIN_Y: i32 = -64;
 
-/// Normalized `PlayerInput` observation: `(sequence, move_x, move_z, jump,
-/// yaw_bits, pitch_bits, mining, eating, sprinting, sneaking)`.
 type NormalizedPlayerInput = (u64, i8, i8, bool, u32, u32, bool, bool, bool, bool);
 
-/// Normalized `PlayerState` observation: `(dimension, server_tick, yaw_bits,
-/// pitch_bits, on_ground, ready, reset)`.
 type NormalizedPlayerState = (u8, u64, u32, u32, bool, bool, bool);
 
-/// Normalized hostile spawn record: `(id, dimension, health, yaw_bits)`.
 type NormalizedHostileSpawnRecord = (u64, u8, u8, u32);
 
-/// Normalized companion state batch: `(tick, published identity order)`.
 type NormalizedCompanionStates = (u64, Vec<[u8; 16]>);
 
-/// Normalized chat event: `(event_id, kind, reject_reason)`.
 type NormalizedChatEvent = (u64, u8, u8);
 
-/// Normalized command rejection: `(sequence, reason wire id)`.
 type NormalizedCommandRejected = (u64, u8);
 
-/// Asserts that a normalized expectation is sensitive to exactly the field a
-/// mutation changes.
-///
-/// The unmutated clone must agree with the actual observation and the mutated
-/// clone must not: a mutation the comparison cannot see would mean the
-/// normalized form dropped the field, which is the drift this pin forbids.
 fn assert_mutation_is_visible<T: Clone + PartialEq + std::fmt::Debug>(
     actual: &T,
     mutate: impl FnOnce(&mut T),
@@ -261,8 +214,6 @@ fn command_name(command: &Command) -> &'static str {
     }
 }
 
-/// The label one converted intent publishes: the command name, `Chat` or
-/// `KeepAliveReply`.
 fn intent_label(intent: &PlayIntent) -> &'static str {
     match intent {
         PlayIntent::Sequenced { command, .. } => command_name(command),
@@ -271,8 +222,6 @@ fn intent_label(intent: &PlayIntent) -> &'static str {
     }
 }
 
-/// The label one converted event publishes, pinned by an exhaustive match over
-/// the closed 30-variant set.
 fn event_label(event: &Event) -> &'static str {
     match event {
         Event::ChunkSnapshot(_) => "ChunkSnapshot",
@@ -308,9 +257,6 @@ fn event_label(event: &Event) -> &'static str {
     }
 }
 
-/// The registry key one client command name publishes under, written out per
-/// command so the table pins the family mapping independently of the packet
-/// the adapter produced.
 fn client_key(command: &str) -> u32 {
     match command {
         "PlayerInput" => 0,
@@ -332,8 +278,6 @@ fn client_key(command: &str) -> u32 {
     }
 }
 
-/// The registry key one server event name publishes under, written out per
-/// publication for the same reason.
 fn server_key(event: &str) -> u32 {
     match event {
         "ChunkSnapshot" => 0,
@@ -781,7 +725,6 @@ fn domain_chat_event() -> DomainChatEvent {
     .expect("a chat event")
 }
 
-/// All thirty closed domain events, one per registered server publication.
 fn domain_events() -> Vec<Event> {
     vec![
         Event::ChunkSnapshot(
@@ -1283,9 +1226,6 @@ fn semantic_a_mutated_reject_reason_fails_the_normalized_comparison() {
 
 #[test]
 fn semantic_no_conversion_constructs_a_command_envelope() {
-    // The pin is by absence: the adapter may explain in prose why it does not
-    // build the ordering envelope, but it may never import, name or construct
-    // one, because intake metadata is the ordering layer's to assign.
     let source = include_str!("../../src/semantic.rs");
     for needle in [
         "CommandEnvelope::",
