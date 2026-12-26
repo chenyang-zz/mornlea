@@ -118,7 +118,7 @@ impl ForgetChunks {
         // The count bound — zero and above the ceiling alike — fires before
         // the record-length rule, which is the order the Go decode arm
         // applies.
-        if count < 1 || count > MAX_FORGET_CHUNKS {
+        if !(1..=MAX_FORGET_CHUNKS).contains(&count) {
             return Err(ProtocolError::InvalidRange);
         }
         if decoder.remaining() < count as usize * CHUNK_COORD_WIRE_BYTES {

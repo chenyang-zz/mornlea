@@ -1,4 +1,4 @@
-use crate::bytes::{ByteDecoder, ByteEncoder, SliceWriter};
+use crate::bytes::{ByteDecoder, SliceWriter};
 use crate::error::ProtocolError;
 use domain::{ChunkPos, ContainerKind, ContainerRef as DomainContainerRef};
 
@@ -120,14 +120,6 @@ impl ContainerRef {
         bytes
     }
 
-    pub(crate) fn write(&self, encoder: &mut ByteEncoder) {
-        encoder.bytes(&self.wire_bytes());
-    }
-
-    /// Publishes the same 18 bytes into a caller-owned publication window.
-    ///
-    /// The bytes come from one `wire_bytes` source, so the allocating encoder
-    /// and the caller-owned window cannot drift apart on field order.
     pub(crate) fn write_into(&self, writer: &mut SliceWriter<'_>) {
         writer.bytes(&self.wire_bytes());
     }

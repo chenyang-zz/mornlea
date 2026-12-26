@@ -850,19 +850,18 @@ fn login_reject_frame() -> Vec<u8> {
     ))
 }
 
+type LoginLifecycleOutcome = (
+    SessionEpoch,
+    Vec<LifecycleRecord>,
+    Vec<SessionRecord>,
+    Vec<LifecycleRecord>,
+);
+
 /// Drives the real login provider through connect and a login rejection on
 /// the deterministic memory transport, returning the epoch, the real Open
 /// family from the connect publication and the real terminal session and
 /// lifecycle families from the terminal publication.
-fn login_lifecycle() -> Result<
-    (
-        SessionEpoch,
-        Vec<LifecycleRecord>,
-        Vec<SessionRecord>,
-        Vec<LifecycleRecord>,
-    ),
-    ClientError,
-> {
+fn login_lifecycle() -> Result<LoginLifecycleOutcome, ClientError> {
     let connector = Arc::new(MemoryConnectorDouble::new());
     let clock = Arc::new(DeterministicClock::new());
     let config = ClientConfig::try_new(

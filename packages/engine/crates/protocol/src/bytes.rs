@@ -1,34 +1,14 @@
 use crate::error::ProtocolError;
 use crate::varint::{decode_uvarint, write_uvarint};
 
-/// Fail-first payload encoder matching the Go `byteEncoder` contract.
-/// The first error is retained and later writes are skipped so a packet
-/// never publishes a partial payload.
 pub(crate) struct ByteEncoder {
     data: Vec<u8>,
-    err: Option<ProtocolError>,
 }
 
 impl ByteEncoder {
-    pub(crate) fn new() -> Self {
-        Self {
-            data: Vec::new(),
-            err: None,
-        }
-    }
-
-    /// Builds an encoder that reserves `capacity` bytes up front, so a payload
-    /// whose exact size is known does not reallocate while it is written.
     pub(crate) fn with_capacity(capacity: usize) -> Self {
         Self {
             data: Vec::with_capacity(capacity),
-            err: None,
-        }
-    }
-
-    fn fail(&mut self, err: ProtocolError) {
-        if self.err.is_none() {
-            self.err = Some(err);
         }
     }
 
@@ -37,30 +17,18 @@ impl ByteEncoder {
     }
 
     pub(crate) fn u8(&mut self, value: u8) {
-        if self.err.is_some() {
-            return;
-        }
         self.data.push(value);
     }
 
     pub(crate) fn bytes(&mut self, value: &[u8]) {
-        if self.err.is_some() {
-            return;
-        }
         self.data.extend_from_slice(value);
     }
 
     pub(crate) fn u16(&mut self, value: u16) {
-        if self.err.is_some() {
-            return;
-        }
         self.data.extend_from_slice(&value.to_le_bytes());
     }
 
     pub(crate) fn u32(&mut self, value: u32) {
-        if self.err.is_some() {
-            return;
-        }
         self.data.extend_from_slice(&value.to_le_bytes());
     }
 
@@ -68,52 +36,12 @@ impl ByteEncoder {
         self.u32(value as u32);
     }
 
-    pub(crate) fn boolean(&mut self, value: bool) {
-        self.u8(u8::from(value));
-    }
-
-    pub(crate) fn i8(&mut self, value: i8) {
-        self.u8(value as u8);
-    }
-
     pub(crate) fn u64(&mut self, value: u64) {
-        if self.err.is_some() {
-            return;
-        }
         self.data.extend_from_slice(&value.to_le_bytes());
     }
 
-    pub(crate) fn f32(&mut self, value: f32) {
-        if self.err.is_some() {
-            return;
-        }
-        if !value.is_finite() {
-            self.fail(ProtocolError::InvalidFloat);
-            return;
-        }
-        self.u32(value.to_bits());
-    }
-
-    pub(crate) fn string(&mut self, value: &str, max_bytes: usize) {
-        if self.err.is_some() {
-            return;
-        }
-        if value.len() > max_bytes {
-            self.fail(ProtocolError::InvalidString);
-            return;
-        }
-        let len = u32::try_from(value.len()).expect("string shorter than max_bytes");
-        self.uvarint(len);
-        if self.err.is_none() {
-            self.data.extend_from_slice(value.as_bytes());
-        }
-    }
-
     pub(crate) fn finish(self) -> Result<Vec<u8>, ProtocolError> {
-        match self.err {
-            Some(err) => Err(err),
-            None => Ok(self.data),
-        }
+        Ok(self.data)
     }
 }
 
@@ -267,18 +195,6 @@ impl<'a> SliceWriter<'a> {
         }
     }
 
-    /// Bytes published into the caller's window so far.
-    pub(crate) fn written(&self) -> usize {
-        self.offset
-    }
-
-    /// Bytes left in the caller's window.
-    pub(crate) fn remaining(&self) -> usize {
-        self.dst.len().saturating_sub(self.offset)
-    }
-
-    /// Retains the first failure so a later write cannot overwrite it, exactly
-    /// like the allocating `ByteEncoder`.
     fn fail(&mut self, err: ProtocolError) {
         if self.err.is_none() {
             self.err = Some(err);

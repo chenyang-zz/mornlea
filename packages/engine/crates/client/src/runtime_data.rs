@@ -42,10 +42,6 @@ pub(crate) fn interaction_target(block: u16) -> bool {
         .is_empty()
 }
 
-pub(crate) fn is_water(block: u16) -> bool {
-    world::is_water(block)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -352,9 +348,9 @@ mod tests {
             );
         }
         for id in 0..=90 {
-            assert_eq!(is_water(id), (27..=34).contains(&id));
+            assert_eq!(world::is_water(id), (27..=34).contains(&id));
         }
-        assert!(!is_water(u16::MAX));
+        assert!(!world::is_water(u16::MAX));
         assert!(Dimension::new(2).is_err());
     }
 }

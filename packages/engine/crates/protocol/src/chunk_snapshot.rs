@@ -57,6 +57,7 @@ use section::decode_logical_section;
 pub use section::{SectionData, SectionStorage};
 mod compression;
 pub use compression::compress_logical;
+#[cfg(test)]
 use compression::preflight_zstd_windows;
 pub(crate) use compression::{compress_frame, new_compressor, new_decompressor};
 

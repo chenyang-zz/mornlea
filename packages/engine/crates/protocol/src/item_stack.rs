@@ -14,12 +14,7 @@
 use crate::bytes::{ByteDecoder, SliceWriter};
 use crate::error::ProtocolError;
 pub use domain::ItemStack;
-pub use domain::items::{
-    ITEM_BOW, ITEM_BRICK, ITEM_CHEST, ITEM_CLAY, ITEM_COAL, ITEM_COOKED_BEEF, ITEM_DIRT,
-    ITEM_GLASS, ITEM_GRASS, ITEM_ID_MAX, ITEM_IRON_INGOT, ITEM_IRON_PICKAXE, ITEM_NONE,
-    ITEM_RAW_BEEF, ITEM_RAW_IRON, ITEM_SAND, ITEM_STICK, ITEM_STONE, ITEM_STONE_BRICK,
-    ITEM_STONE_PICKAXE,
-};
+pub use domain::items::{ITEM_COAL, ITEM_ID_MAX, ITEM_NONE, ITEM_STONE, ITEM_STONE_PICKAXE};
 
 /// Wraps wire fields through the domain rule.
 ///

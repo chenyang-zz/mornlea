@@ -46,8 +46,8 @@
 //! [`reject_reason_from_wire`] / [`reject_reason_to_wire`], and a chat event
 //! through the bidirectional pair in [`crate::chat_event`].
 
+use crate::block::SECTIONS_PER_CHUNK;
 use crate::block::{BlockChange, BlockChanges, MAX_BLOCK_CHANGES};
-use crate::block::{MAX_CHUNK_BLOCK_INDEX, SECTIONS_PER_CHUNK};
 use crate::bone_meal::BoneMeal;
 use crate::chat::{ChatCommand, ChatEvent};
 use crate::chunk_snapshot::{ChunkSnapshot, SectionData};
@@ -96,7 +96,7 @@ use crate::select_hotbar::SelectHotbar;
 use crate::till_soil::TillSoil;
 use domain::{
     BlockChange as DomainBlockChange, BlockChanges as DomainBlockChanges, BlockChangesParts,
-    BlockPos as DomainBlockPos, ChatBody, ChatEvent as DomainChatEvent, ChatEventParts, ChatIntent,
+    BlockPos as DomainBlockPos, ChatEvent as DomainChatEvent, ChatIntent,
     ChestState as DomainChestState, ChestStateParts, ChunkPos,
     ChunkSnapshot as DomainChunkSnapshot, ChunkSnapshotParts, CombatHit as DomainCombatHit,
     CombatTarget, Command, CommandRejection, CommandText,
@@ -105,8 +105,8 @@ use domain::{
     CompanionState as DomainCompanionState, CompanionStateParts,
     CompanionStates as DomainCompanionStates, CompanionStatesParts,
     ContainerClosed as DomainContainerClosed, ContainerKind, ContainerRef as DomainContainerRef,
-    CraftingSize, CraftingState as DomainCraftingState, CraftingStateParts, Dimension, DisplayName,
-    DomainError, DropId, Event, FiniteVec3, ForgetChunks as DomainForgetChunks, ForgetChunksParts,
+    CraftingSize, CraftingState as DomainCraftingState, CraftingStateParts, DisplayName,
+    DomainError, Event, FiniteVec3, ForgetChunks as DomainForgetChunks, ForgetChunksParts,
     FurnaceState as DomainFurnaceState, FurnaceStateParts, HeldActions,
     HostileDespawn as DomainHostileDespawn, HostileDespawnParts, HostileKind,
     HostileSpawn as DomainHostileSpawn, HostileSpawnParts,
@@ -122,11 +122,11 @@ use domain::{
     PassiveStateParts, PlacementIntent, PlacementSuccess, PlayerControl, PlayerControlParts,
     ProjectileDespawn as DomainProjectileDespawn, ProjectileDespawnParts, ProjectileKind,
     ProjectileSpawn as DomainProjectileSpawn, ProjectileSpawnParts,
-    ProjectileState as DomainProjectileState, ProjectileStateParts, RejectReason,
+    ProjectileState as DomainProjectileState, ProjectileStateParts,
     RemotePlayerDespawn as DomainRemotePlayerDespawn, RemotePlayerSpawn as DomainRemotePlayerSpawn,
-    RemotePlayerSpawnParts, RemotePlayerState as DomainRemotePlayerState, RemotePlayerStateParts,
-    RemotePlayerStates as DomainRemotePlayerStates, RemotePlayerStatesParts, ResyncIntent, Season,
-    SurvivalState, SurvivalStateParts, Weather, WorldState, WorldStateParts,
+    RemotePlayerSpawnParts, RemotePlayerStateParts, RemotePlayerStates as DomainRemotePlayerStates,
+    RemotePlayerStatesParts, ResyncIntent, Season, SurvivalState, SurvivalStateParts, Weather,
+    WorldState, WorldStateParts,
 };
 
 mod commands;

@@ -100,7 +100,6 @@ impl ErrorClassCounters {
         self.internal
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub fn try_new(
         invalid: u64,
         capacity: u64,
@@ -117,20 +116,6 @@ impl ErrorClassCounters {
             io,
             internal,
         })
-    }
-
-    pub(crate) fn record(&mut self, class: ClientError) {
-        let field = match class {
-            ClientError::InvalidInput | ClientError::IncompatibleVersion => &mut self.invalid,
-            ClientError::Capacity => &mut self.capacity,
-            ClientError::StaleEpoch | ClientError::InvalidState | ClientError::Timeout => {
-                &mut self.stale
-            }
-            ClientError::Disconnected => &mut self.disconnected,
-            ClientError::Io => &mut self.io,
-            ClientError::Internal => &mut self.internal,
-        };
-        bump(field);
     }
 }
 

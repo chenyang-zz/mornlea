@@ -7,19 +7,8 @@
 //! rejection, and the record ordering rule are decided once instead of being
 //! copied per family and drifting apart.
 
-use crate::bytes::{ByteDecoder, ByteEncoder};
+use crate::bytes::ByteDecoder;
 use crate::error::ProtocolError;
-
-/// Encodes a fixed-count record array in field order.
-pub(crate) fn write_fixed<T, const N: usize>(
-    encoder: &mut ByteEncoder,
-    values: &[T; N],
-    mut write: impl FnMut(&mut ByteEncoder, &T),
-) {
-    for value in values {
-        write(encoder, value);
-    }
-}
 
 /// Decodes a fixed-count record array. A truncated payload fails before any
 /// record is published.
@@ -43,11 +32,6 @@ pub(crate) struct ByteCountBatch {
 }
 
 impl ByteCountBatch {
-    pub fn write(encoder: &mut ByteEncoder, server_tick: u64, count: u8) {
-        encoder.u64(server_tick);
-        encoder.u8(count);
-    }
-
     /// Reads the header and enforces the record-count bounds.
     ///
     /// A zero count is rejected because an empty batch has no observable
@@ -87,11 +71,6 @@ pub(crate) struct UvarintCountBatch {
 }
 
 impl UvarintCountBatch {
-    pub fn write(encoder: &mut ByteEncoder, server_tick: u64, count: u32) {
-        encoder.u64(server_tick);
-        encoder.uvarint(count);
-    }
-
     /// Reads the header and enforces the record-count bounds.
     pub fn read(decoder: &mut ByteDecoder<'_>, max_records: u32) -> Result<Self, ProtocolError> {
         let server_tick = decoder.u64()?;

@@ -15,8 +15,8 @@
 use super::id::{self, HOSTILE_ID_WIRE_BYTES, HostileId};
 use super::spawn::{HOSTILE_KIND_BONE_THROWER, HOSTILE_KIND_NIGHTWALKER};
 use crate::batch::ByteCountBatch;
+use crate::bytes::ByteDecoder;
 use crate::bytes::publish_packet;
-use crate::bytes::{ByteDecoder, SliceWriter};
 use crate::error::ProtocolError;
 
 /// Maximum hostile state records one payload may carry.

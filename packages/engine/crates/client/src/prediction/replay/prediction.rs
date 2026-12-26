@@ -100,6 +100,7 @@ impl PredictionReplay {
             && control.actions().primary
     }
 
+    #[cfg(test)]
     pub(crate) fn select_item(&mut self, held: u16) {
         self.held = held;
     }

@@ -60,10 +60,6 @@ impl BoundedText {
     pub fn as_str(&self) -> &str {
         &self.bytes
     }
-
-    pub(crate) fn owned_bytes(&self) -> usize {
-        1 + self.bytes.len()
-    }
 }
 
 /// A finite world-space pose: finite block positions and finite radians.
@@ -377,13 +373,6 @@ pub enum ResourceKey {
     PresentationFrames,
     BridgeHandles,
     Feature(u64),
-}
-
-/// Reports one increment, saturating at `u64::MAX`. A saturated counter is
-/// explicitly reported as incomplete evidence by the diagnostics contract,
-/// never silent wrap.
-pub(crate) fn bump(field: &mut u64) {
-    *field = field.saturating_add(1);
 }
 
 /// The closed cue provenance. Confirmed cues exist even without a universal

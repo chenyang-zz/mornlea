@@ -3,8 +3,8 @@
 //! The family carries no body and no reason: the identity is the whole
 //! record, and why the peer left stays server-owned.
 
+use crate::bytes::ByteDecoder;
 use crate::bytes::publish_packet;
-use crate::bytes::{ByteDecoder, SliceWriter};
 use crate::error::ProtocolError;
 use crate::player::id::{self, PlayerId};
 
