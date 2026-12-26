@@ -95,3 +95,35 @@ pub(crate) fn load_declared_descriptors() -> Option<BTreeMap<String, DescriptorT
     let tokens = meta_strings(&registry, "rust_producer_families");
     parse_registry_descriptors(&producer, &tokens)
 }
+
+pub(crate) fn decode_activation_args(
+    config: &VarDictionary,
+    endpoint: &Variant,
+    identity: &Variant,
+) -> Result<
+    (
+        crate::abi::boundary::CoreOpenSpec,
+        Option<(
+            ::client::contracts::Endpoint,
+            ::client::contracts::ClientIdentity,
+        )>,
+    ),
+    String,
+> {
+    use crate::abi::boundary::{decode_endpoint, decode_identity, decode_open_core};
+    use crate::bridge::boundary::boundary_from_variant;
+
+    let spec = boundary_from_variant(&config.to_variant())
+        .and_then(|v| decode_open_core(&v))
+        .map_err(|_| "the rust configuration argument is invalid".to_string())?;
+    if endpoint.is_nil() && identity.is_nil() {
+        return Ok((spec, None));
+    }
+    let ep = boundary_from_variant(endpoint)
+        .and_then(|v| decode_endpoint(&v))
+        .map_err(|_| "invalid connection arguments".to_string())?;
+    let id = boundary_from_variant(identity)
+        .and_then(|v| decode_identity(&v))
+        .map_err(|_| "invalid connection arguments".to_string())?;
+    Ok((spec, Some((ep, id))))
+}

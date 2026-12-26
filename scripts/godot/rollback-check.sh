@@ -23,7 +23,7 @@ for target in "${legacy_targets[@]}"; do
   fi
 done
 
-for target in godot-project-check godot-asset-check godot-build godot-python-check godot-smoke; do
+for target in godot-project-check godot-asset-check godot-build godot-smoke; do
   if ! grep -Eq "^[[:space:]]*make ${target}$" "${repository_root}/scripts/ci/local-check.sh"; then
     reject "local validation is missing ${target}"
   fi
@@ -38,7 +38,6 @@ if [[ ! -f "${repository_root}/apps/mornlea-godot/project.godot" ]]; then
 fi
 
 if grep -RInE 'WriteWorld|SavePlayer|storage\.DiskStore|worlds/default' \
-  --include='*.py' \
   --include='*.gd' \
   "${repository_root}/apps/mornlea-godot/app" \
   "${repository_root}/apps/mornlea-godot/features" \

@@ -25,12 +25,6 @@ GODOT_ENTRYPOINT_TARGETS = [
     "godot-check",
     "godot-asset-check",
     "godot-project-check",
-    "godot-python-check",
-    "godot-input-check",
-    "godot-camera-check",
-    "godot-entity-check",
-    "godot-environment-check",
-    "godot-hud-check",
     "godot-smoke",
     "godot-capability-check",
 ]
@@ -38,7 +32,6 @@ GODOT_ENTRYPOINT_TARGETS = [
 GODOT_ENTRYPOINT_RECIPES: dict[str, list[str]] = {
     "godot-export-linux": ["scripts/godot/export-linux.sh --verify"],
     "godot-build": [
-        "scripts/godot/build-python-runtime.sh --verify --offline",
         "scripts/godot/build-extension.sh --profile debug",
         "scripts/godot/build-extension.sh --profile release --verify",
     ],
@@ -47,13 +40,7 @@ GODOT_ENTRYPOINT_RECIPES: dict[str, list[str]] = {
     ],
     "godot-asset-check": ["scripts/godot/sync-assets.sh --check"],
     "godot-project-check": ["scripts/godot/validate-project.sh"],
-    "godot-python-check": ["scripts/godot/python-check.sh --locked"],
-    "godot-input-check": ["scripts/godot/input-check.sh"],
-    "godot-camera-check": ["scripts/godot/camera-check.sh"],
-    "godot-entity-check": ["scripts/godot/entity-check.sh"],
-    "godot-environment-check": ["scripts/godot/environment-check.sh"],
-    "godot-hud-check": ["scripts/godot/hud-check.sh"],
-    "godot-smoke": ["scripts/godot/smoke.sh --iterations 100", "--isolated-python"],
+    "godot-smoke": ["scripts/godot/smoke.sh --iterations 100", "--isolated"],
     "godot-capability-check": ["scripts/godot/capability-check.sh"],
 }
 
@@ -75,7 +62,7 @@ def new_godot_closure_fixture(tmp_path: Path) -> Path:
     """Create a minimal clean Godot project closure fixture for mutation testing."""
     root = tmp_path / "godot_closure"
     files = {
-        ".gitignore": ".godot/\n.venv/\n.ruff_cache/\naddons/mornlea_bridge/bin/\naddons/py4godot/\n__pycache__/\n*.py[cod]\n",
+        ".gitignore": ".godot/\naddons/mornlea_bridge/bin/\n",
         "project.godot": 'config_version=5\n\n[application]\nrun/main_scene="res://app/bootstrap/bootstrap.tscn"\n',
         "export_presets.cfg": """[preset.0]
 
@@ -83,8 +70,8 @@ name="Mornlea macOS"
 platform="macOS"
 runnable=true
 export_filter="all_resources"
-include_filter="app/**/*.py,features/**/*.py,platform/desktop/**/*.py,assets/generated/**"
-exclude_filter="tests/**,typing/**,.venv/**,.ruff_cache/**,pyproject.toml,uv.lock,README*,assets/provenance/**,assets/generated/**/*.provenance.json,assets/generated/**/PROVENANCE.json,addons/mornlea_bridge/bin/linux-x86_64/**,addons/mornlea_bridge/bin/windows-x86_64/**,addons/py4godot/cpython-*-linux*/**,addons/py4godot/cpython-*-windows*/**"
+include_filter="assets/generated/**"
+exclude_filter="tests/**,README*,assets/provenance/**,assets/generated/**/*.provenance.json,assets/generated/**/PROVENANCE.json,addons/mornlea_bridge/bin/linux-x86_64/**,addons/mornlea_bridge/bin/windows-x86_64/**"
 export_path=""
 
 [preset.0.options]
@@ -92,13 +79,12 @@ export_path=""
 custom_template/debug=""
 custom_template/release=""
 """,
-        "app/bootstrap/bootstrap.gd": "extends Node\n# Bootstrap owns dependency diagnostics before Python can load.\n",
+        "app/bootstrap/bootstrap.gd": "extends Node\n# Bootstrap owns dependency diagnostics before the Rust host loads.\n",
         "app/bootstrap/bootstrap.gd.uid": "uid://bootstrapfixture\n",
         "app/bootstrap/setup_required.gd": "extends Control\n# Setup diagnostics never own gameplay behavior.\n",
         "app/bootstrap/setup_required.gd.uid": "uid://setupfixture\n",
         "addons/mornlea_bridge/mornlea_bridge.gdextension": '[configuration]\nentry_symbol = "gdext_rust_init"\n\n[libraries]\nmacos.debug.arm64 = "res://addons/mornlea_bridge/bin/macos-universal/debug/libmornlea_godot.dylib"\n',
         "addons/mornlea_bridge/mornlea_bridge.gdextension.uid": "uid://bridgefixture\n",
-        "app/host/app_root.py": "from __future__ import annotations\n# Python owns feature lifecycle after Bootstrap hands off.\n",
     }
     for rel, content in files.items():
         p = root / rel
@@ -430,7 +416,7 @@ elif [[ " $* " == *"bridge_identity_check.gd"* ]]; then
 else
   [[ -f "${project}/.godot/extension_list.cfg" ]] || { echo 'ERROR: extension not discovered'; exit 1; }
   echo host >> "${MORNLEA_GODOT_CALLS}"
-  echo 'Python bridge host check passed.'
+  echo 'Rust bridge host check passed.'
 fi
 """,
         )
@@ -512,10 +498,9 @@ def test_godot_rollback_rejects_missing_check_and_legacy_dependency(
         target.write_text(original)
 
 
-def test_godot_capability_registry_keeps_python_as_presentation_language(
+def test_godot_capability_registry_keeps_rust_host_boundary(
     repo_root: Path,
 ) -> None:
-    """Verify capability registry and feature catalog preserve Python presentation boundary."""
     checker = (
         repo_root / "scripts" / "godot" / "capability_registry_check.py"
     ).read_text(encoding="utf-8")
@@ -542,14 +527,21 @@ def test_godot_capability_registry_keeps_python_as_presentation_language(
     ).read_text(encoding="utf-8")
     assert "registry_version = 1" in reg
 
-    host = (
-        repo_root / "apps" / "mornlea-godot" / "app" / "host" / "feature_host.py"
+    catalog_rs = (
+        repo_root
+        / "packages"
+        / "engine"
+        / "crates"
+        / "godot"
+        / "src"
+        / "host"
+        / "catalog.rs"
     ).read_text(encoding="utf-8")
     assert (
-        'BUDGET_CLASSES = frozenset({"bootstrap", "light", "standard", "heavy"})'
-        in host
+        'BUDGET_CLASSES: &[&str] = &["bootstrap", "light", "standard", "heavy"]'
+        in catalog_rs
     )
-    assert "has unknown budget class" in host
+    assert "has unknown budget class" in catalog_rs
 
     makefile = (repo_root / "Makefile").read_text(encoding="utf-8")
     assert "scripts/godot/capability-check.sh" in _make_target_recipe(
@@ -570,67 +562,62 @@ def test_godot_capability_registry_keeps_python_as_presentation_language(
 def test_godot_feature_boundary_rejects_catalog_and_ownership_escapes(
     repo_root: Path,
 ) -> None:
-    """Verify python boundary checker and feature contract check enforce isolation rules."""
-    checker = (repo_root / "scripts" / "godot" / "python_boundary_check.py").read_text(
-        encoding="utf-8"
-    )
-    for rule in [
-        "forbidden-protocol-ownership",
-        "forbidden-prediction",
-        "forbidden-persistence",
-        "forbidden-numerical-fallback",
-        "unbounded-callback",
-        "cross-feature-private-path",
-        "unrestricted-dynamic-import",
-    ]:
-        assert rule in checker
-
-    contract = (
-        repo_root
-        / "apps"
-        / "mornlea-godot"
-        / "tests"
-        / "unit"
-        / "test_rust_feature_host.py"
-    ).read_text(encoding="utf-8")
-    for case in [
-        "test_duplicate_feature_id_fails_activation",
-        "test_dependency_cycle_fails_without_instances",
-        "test_unknown_budget_class_fails_required_and_disables_optional_feature",
-        "test_required_failure_rolls_back_the_exact_reverse_trace",
-        "test_optional_failure_disables_dependents_with_reason",
-        "test_unknown_family_requirement_fails_activation",
-    ]:
-        assert case in contract
-
     validator = (repo_root / "scripts" / "godot" / "validate-project.sh").read_text(
         encoding="utf-8"
     )
     assert "unregistered autoload is forbidden" in validator
+    assert "embedded Python artifact is forbidden" in validator
 
-    host = (
-        repo_root / "apps" / "mornlea-godot" / "app" / "host" / "feature_host.py"
+    catalog_rs = (
+        repo_root
+        / "packages"
+        / "engine"
+        / "crates"
+        / "godot"
+        / "src"
+        / "host"
+        / "catalog.rs"
     ).read_text(encoding="utf-8")
-    assert "def _rust_dispatch(" in host
-    assert "RUST_STEP_MESSAGE_BUDGET = 64" in host
+    assert "RUST_STEP_MESSAGE_BUDGET: u16 = 64" in catalog_rs
+
+    host_tests = (
+        repo_root
+        / "packages"
+        / "engine"
+        / "crates"
+        / "godot"
+        / "src"
+        / "host"
+        / "tests.rs"
+    ).read_text(encoding="utf-8")
+    assert "catalog_plan_orders_desktop_features_deterministically" in host_tests
+    assert (
+        "catalog_plan_isolates_optional_failures_and_rejects_required_failures_or_cycles"
+        in host_tests
+    )
 
 
 def test_godot_feature_boundary_detects_drift(repo_root: Path, tmp_path: Path) -> None:
-    """Verify script discipline scanner detects protocol and host drift."""
     findings = scan_godot_script_discipline(repo_root / "apps" / "mornlea-godot")
-    assert not [f for f in findings if f.rule.startswith("protocol-")]
+    assert not findings
 
     for name, rel, src, expected_rule in [
         (
-            "protocol decoding",
+            "embedded Python script",
             "features/world/world_feature.py",
-            'from __future__ import annotations\nMAGIC = "MCW1"\n',
+            "x = 1\n",
+            "embedded-python-forbidden",
+        ),
+        (
+            "protocol decoding",
+            "app/bootstrap/bootstrap.gd",
+            'extends Node\nconst MAGIC := "MCW1"\n',
             "protocol-magic-text",
         ),
         (
             "host names a concrete feature",
-            "app/host/feature_host.py",
-            'from __future__ import annotations\nFEATURE = "actors"\n',
+            "app/bootstrap/bootstrap.gd",
+            'extends Node\nconst FEATURE := "actors"\n',
             "host-feature-reference",
         ),
     ]:
@@ -654,52 +641,27 @@ def test_godot_scripts_do_not_implement_protocol_markers(
         encoding="utf-8"
     )
     assert 'type="MornleaClientBridge"' in app_scene
-
-    app_root = (proj_root / "app" / "host" / "app_root.py").read_text(encoding="utf-8")
-    assert "BridgeHost" not in app_root
+    assert 'type="MornleaAppRoot"' in app_scene
+    assert 'type="MornleaFeatureHost"' in app_scene
 
     mutations = [
-        (
-            "wire magic text in a feature",
-            "features/world/world_feature.py",
-            'from __future__ import annotations\nMAGIC = "MCI1"\n',
-            "protocol-magic-text",
-        ),
-        (
-            "wire magic word in the host",
-            "app/host/feature_host.py",
-            "from __future__ import annotations\nIDENTITY = 0x3149434D\n",
-            "protocol-magic-word",
-        ),
-        (
-            "wire byte prefix in a platform adapter",
-            "platform/desktop/input/desktop_input_feature.py",
-            "from __future__ import annotations\nBATCH = [0x4D, 0x43, 0x4E, 0x31, 0, 0]\n",
-            "protocol-wire-byte-prefix",
-        ),
-        (
-            "struct record decode in a feature",
-            "features/world/world_feature.py",
-            'from __future__ import annotations\nimport struct\nWORDS = struct.unpack("<I", record)\n',
-            "protocol-wire-record-codec",
-        ),
-        (
-            "network codec import in the app host",
-            "app/host/app_root.py",
-            "from __future__ import annotations\nfrom packages.shared.network import codec\n",
-            "protocol-codec-import",
-        ),
-        (
-            "generic codec module import in a feature",
-            "features/world/world_feature.py",
-            "from __future__ import annotations\nimport world_packet_codec\n",
-            "protocol-codec-import",
-        ),
         (
             "wire magic in bootstrap GDScript",
             "app/bootstrap/bootstrap.gd",
             'extends Node\nconst WIRE_MAGIC := "MCW1"\n',
             "protocol-magic-text",
+        ),
+        (
+            "wire magic word in bootstrap GDScript",
+            "app/bootstrap/bootstrap.gd",
+            "extends Node\nconst IDENTITY := 0x3149434D\n",
+            "protocol-magic-word",
+        ),
+        (
+            "wire byte prefix in bootstrap GDScript",
+            "app/bootstrap/bootstrap.gd",
+            "extends Node\nconst BATCH := [0x4D, 0x43, 0x4E, 0x31, 0, 0]\n",
+            "protocol-wire-byte-prefix",
         ),
     ]
 
@@ -791,88 +753,6 @@ def test_godot_linux_qualification_denies_network_sockets(repo_root: Path) -> No
         pytest.skip("Linux qualification seccomp filter targets x86_64 Linux")
 
 
-def test_godot_linux_qualification_preserves_runtime_isolation(repo_root: Path) -> None:
-    """Verify Linux runtime check and probe contain isolation pins."""
-    check = (repo_root / "scripts" / "godot" / "python-runtime-check.sh").read_text(
-        encoding="utf-8"
-    )
-    for req in [
-        "x86_64-unknown-linux-gnu",
-        "linux-network-deny.c",
-        "linux-build-inputs.env",
-        "python-runtime-linux-export-presets.cfg",
-        "MORNLEA_EXPECTED_PYTHON_ROOT",
-        "linux_release.x86_64",
-    ]:
-        assert req in check
-
-    probe = (
-        repo_root
-        / "apps"
-        / "mornlea-godot"
-        / "tests"
-        / "scripts"
-        / "python_runtime_probe.py"
-    ).read_text(encoding="utf-8")
-    for req in [
-        "/proc/self/status",
-        "NoNewPrivs",
-        "Seccomp",
-        "MORNLEA_EXPECTED_PYTHON_ROOT",
-        "sys.flags.isolated",
-        "mornlea_external_runtime_poison",
-    ]:
-        assert req in probe
-
-
-def test_godot_linux_qualification_only_classifies_denied_editor_listeners(
-    repo_root: Path,
-) -> None:
-    """Verify qualification output classifier only filters deliberate Linux socket denials."""
-    check = (repo_root / "scripts" / "godot" / "python-runtime-check.sh").read_text(
-        encoding="utf-8"
-    )
-    start = check.find("filter_editor_network_denials() {")
-    assert start >= 0
-    end = check.find("\n}\n", start)
-    assert end >= 0
-    function = check[start : end + 3]
-
-    denied = (
-        'ERROR: Condition "_sock == -1" is true. Returning: FAILED\n'
-        "   at: _inet_open (drivers/unix/net_socket_unix.cpp:288)\n"
-        'ERROR: Condition "err != OK" is true. Returning: ERR_CANT_CREATE\n'
-        "   at: listen (core/io/tcp_server.cpp:56)\n"
-    )
-
-    cases = [
-        ("Linux deliberate denial", "linux64", denied + "ready\n", "ready\n"),
-        (
-            "Linux unrelated errors",
-            "linux64",
-            denied + "ERROR: extension failed\n",
-            "ERROR: extension failed\n",
-        ),
-        (
-            "Linux similar different origin",
-            "linux64",
-            denied.replace("net_socket_unix.cpp:288", "another.cpp:288"),
-            denied.replace("net_socket_unix.cpp:288", "another.cpp:288"),
-        ),
-        ("macOS preserves all diagnostics", "darwin64", denied, denied),
-    ]
-
-    for name, plat, inp, want in cases:
-        cmd = f'runtime_platform="$1"\n{function}\nfilter_editor_network_denials'
-        res = subprocess.run(
-            ["bash", "-c", cmd, "classifier", plat],
-            input=inp,
-            capture_output=True,
-            text=True,
-        )
-        assert res.stdout == want, f"{name}: got {res.stdout!r}, want {want!r}"
-
-
 def test_godot_project_root_rejects_escapes(repo_root: Path, tmp_path: Path) -> None:
     """Verify validate-project.sh succeeds on valid project and rejects escapes."""
     out, code = run_godot_project_validator(
@@ -961,23 +841,18 @@ def test_godot_uid_policy_keeps_generated_state_out_and_identity_in(
 def test_godot_export_closure_excludes_development_resources(
     repo_root: Path, tmp_path: Path
 ) -> None:
-    """Verify export presets exclude tests, typing, and development assets."""
     presets = (repo_root / "apps" / "mornlea-godot" / "export_presets.cfg").read_text(
         encoding="utf-8"
     )
     for req in [
         'platform="macOS"',
         "tests/**",
-        "typing/**",
-        "pyproject.toml",
-        "uv.lock",
         "assets/provenance/**",
         "addons/mornlea_bridge/bin/linux-x86_64/**",
         "addons/mornlea_bridge/bin/windows-x86_64/**",
-        "addons/py4godot/cpython-*-linux*/**",
-        "addons/py4godot/cpython-*-windows*/**",
     ]:
         assert req in presets
+    assert "py4godot" not in presets
 
     fix = new_godot_closure_fixture(tmp_path / "fix_tests_closure")
     p_file = fix / "export_presets.cfg"
@@ -1007,48 +882,31 @@ def test_godot_desktop_only_rejects_unsupported_targets(
         assert "unsupported export platform" in out
 
     fix = new_godot_closure_fixture(tmp_path / "mobile_adapter")
-    mob = fix / "platform" / "mobile" / "lifecycle.py"
+    mob = fix / "platform" / "mobile" / "lifecycle.gd"
     mob.parent.mkdir(parents=True, exist_ok=True)
-    mob.write_text("from __future__ import annotations\n", encoding="utf-8")
+    mob.write_text("extends Node\n", encoding="utf-8")
     out, code = run_godot_project_validator(repo_root, fix)
     assert code != 0
     assert "unsupported mobile lifecycle or platform adapter" in out
 
 
-def test_godot_python_boundary_rejects_ambient_runtime_resolution(
+def test_godot_project_rejects_embedded_python_and_non_english_comments(
     repo_root: Path, tmp_path: Path
 ) -> None:
-    """Verify validate-project.sh rejects pip, urllib, ambient sys.path mutation, and non-English comments."""
-    mutations = [
-        (
-            "runtime installer",
-            "from __future__ import annotations\nimport pip\n",
-            "forbidden Python runtime dependency",
-        ),
-        (
-            "runtime download",
-            "from __future__ import annotations\nimport urllib.request\n",
-            "forbidden Python runtime dependency",
-        ),
-        (
-            "ambient path mutation",
-            "from __future__ import annotations\nimport sys\nsys.path.append('/tmp')\n",
-            "forbidden Python runtime search",
-        ),
-        (
-            "non-English comment",
-            "from __future__ import annotations\n# Forbidden non-english: 禁止的架构注释。\n",
-            "non-English source comment",
-        ),
-    ]
-    for name, src, expected in mutations:
-        fix = new_godot_closure_fixture(tmp_path / f"py_bnd_{name.replace(' ', '_')}")
-        target = fix / "features" / "world" / "world_feature.py"
-        target.parent.mkdir(parents=True, exist_ok=True)
-        target.write_text(src, encoding="utf-8")
-        out, code = run_godot_project_validator(repo_root, fix)
-        assert code != 0
-        assert expected in out, f"{name}: output {out} missing {expected}"
+    fix = new_godot_closure_fixture(tmp_path / "embedded_py")
+    target = fix / "features" / "world" / "world_feature.py"
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text("x = 1\n", encoding="utf-8")
+    out, code = run_godot_project_validator(repo_root, fix)
+    assert code != 0
+    assert "embedded Python artifact is forbidden" in out
+
+    fix_han = new_godot_closure_fixture(tmp_path / "non_english_gd")
+    boot = fix_han / "app" / "bootstrap" / "bootstrap.gd"
+    boot.write_text("extends Node\n# 禁止的中文注释\n", encoding="utf-8")
+    out, code = run_godot_project_validator(repo_root, fix_han)
+    assert code != 0
+    assert "non-English source comment" in out
 
 
 def test_godot_project_bootstrap_is_pure_and_stable(repo_root: Path) -> None:
@@ -1088,31 +946,23 @@ def test_godot_bootstrap_does_not_initiate_network(repo_root: Path) -> None:
 
 
 def test_godot_bootstrap_diagnoses_incomplete_distribution(repo_root: Path) -> None:
-    """Verify bootstrap script contains complete diagnostics for missing distribution units."""
     bootstrap = (
         repo_root / "apps" / "mornlea-godot" / "app/bootstrap/bootstrap.gd"
     ).read_text(encoding="utf-8")
     for req in [
-        "python-extension",
-        "python-plugin",
-        "python-bridge",
-        "python-interpreter",
-        "python-stdlib",
         "project-bridge-extension",
         "project-bridge-library",
-        "4.7-alpha-21",
-        "initialize_pythonscript",
         "gdext_rust_init",
         "mismatched",
-        "build-python-runtime.sh --verify --offline",
         "build-extension.sh --target %s --profile debug --verify",
-        "python=not-imported",
+        "host=not-loaded",
         "network=not-started",
     ]:
         assert req in bootstrap
+    assert "py4godot" not in bootstrap
 
 
-def test_godot_prepared_bootstrap_hands_off_to_python_dynamically(
+def test_godot_prepared_bootstrap_hands_off_to_rust_host_dynamically(
     repo_root: Path,
 ) -> None:
     """Verify prepared bootstrap dynamic handoff to app_root."""
@@ -1124,7 +974,7 @@ def test_godot_prepared_bootstrap_hands_off_to_python_dynamically(
         "missing.is_empty() and mismatched.is_empty()",
         "ResourceLoader.load(APP_ROOT_SCENE_PATH",
         "state=ready",
-        "python=imported",
+        "host=rust",
     ]:
         assert req in bootstrap
     assert 'preload("res://app/host/' not in bootstrap
@@ -1158,29 +1008,25 @@ def test_godot_desktop_only_feature_skeleton(repo_root: Path) -> None:
         assert not (repo_root / "apps" / "mornlea-godot" / forbidden).exists()
 
 
-def test_godot_python_feature_skeletons_and_script_ownership(repo_root: Path) -> None:
-    """Verify Python feature skeletons define required lifecycle methods and GDScript is bounded."""
+def test_godot_rust_feature_scenes_and_script_ownership(repo_root: Path) -> None:
     proj_root = repo_root / "apps" / "mornlea-godot"
-    skeletons = {
-        "features/actors": "actors_feature",
-        "features/player_view": "player_view_feature",
-        "features/session": "session_feature",
-        "features/ui/hud": "rust_hud",
-        "features/world": "world_feature",
-        "platform/desktop/audio": "desktop_audio_feature",
-        "platform/desktop/input": "desktop_input_feature",
-        "platform/desktop/lifecycle": "desktop_lifecycle_feature",
+    expected_nodes = {
+        "app/host/app_root.tscn": "MornleaAppRoot",
+        "features/actors/feature_root.tscn": "MornleaActorsFeature",
+        "features/actors/remote_player/remote_player.tscn": "MornleaRemotePlayers",
+        "features/player_view/feature_root.tscn": "MornleaPlayerViewFeature",
+        "features/player_view/camera/camera.tscn": "MornleaCamera",
+        "features/player_view/target_feedback/mining_overlay.tscn": "MornleaMiningOverlay",
+        "features/session/feature_root.tscn": "MornleaSessionFeature",
+        "features/ui/hud/bar.tscn": "MornleaHudBar",
+        "features/world/feature_root.tscn": "MornleaWorldFeature",
+        "features/world/environment/environment.tscn": "MornleaEnvironmentFeature",
+        "platform/desktop/input/feature_root.tscn": "MornleaDesktopInput",
     }
-    for d, cls in skeletons.items():
-        script = (proj_root / d / f"{cls}.py").read_text(encoding="utf-8")
-        for req in [
-            "def validate_feature",
-            "def bind_host",
-            "def activate_feature",
-            "def reset_feature",
-            "def deactivate_feature",
-        ]:
-            assert req in script
+    for rel, node_type in expected_nodes.items():
+        text = (proj_root / rel).read_text(encoding="utf-8")
+        assert f'type="{node_type}"' in text, f"{rel} missing {node_type}"
+        assert '.py"' not in text and '.gd"' not in text
 
     allowed_gdscript = {"app/bootstrap/bootstrap.gd", "app/bootstrap/setup_required.gd"}
     for gd_file in proj_root.rglob("*.gd"):
@@ -1191,6 +1037,9 @@ def test_godot_python_feature_skeletons_and_script_ownership(repo_root: Path) ->
         rel = gd_file.relative_to(proj_root).as_posix()
         assert rel in allowed_gdscript, f"unexpected production GDScript: {rel}"
 
+    assert not list(proj_root.rglob("*.py"))
+    assert not list(proj_root.rglob("*.pyi"))
+
 
 def test_godot_bridge_descriptor_is_rust_only_and_desktop_bound(
     repo_root: Path,
@@ -1200,259 +1049,80 @@ def test_godot_bridge_descriptor_is_rust_only_and_desktop_bound(
     assert 'entry_symbol = "gdext_rust_init"' in desc
     assert 'compatibility_minimum = "4.7"' in desc
     assert not (bridge_dir / "bridge_host.py").exists()
+    assert not (repo_root / "apps" / "mornlea-godot" / "addons" / "py4godot").exists()
 
 
 def test_godot_lifecycle_smoke_contract(repo_root: Path) -> None:
-    """Verify lifecycle smoke script pins and Python host lifecycle markers."""
     smoke = (repo_root / "scripts" / "godot" / "smoke.sh").read_text(encoding="utf-8")
     for req in [
         "--iterations",
-        "--isolated-python",
-        "build-python-runtime.sh",
+        "--isolated",
         "build-extension.sh",
         "[mornlea-lifecycle] rust-init=scene",
-        "[mornlea-lifecycle] python-init=host",
-        "[mornlea-lifecycle] python-deinit=features",
-        "[mornlea-lifecycle] python-deinit=bridge",
+        "[mornlea-lifecycle] host-init=app",
+        "[mornlea-lifecycle] host-deinit=features",
+        "[mornlea-lifecycle] host-deinit=bridge",
         "[mornlea-lifecycle] rust-deinit=scene",
     ]:
         assert req in smoke
 
-    app_root = (
-        repo_root / "apps" / "mornlea-godot" / "app" / "host" / "app_root.py"
+    app_root_rs = (
+        repo_root
+        / "packages"
+        / "engine"
+        / "crates"
+        / "godot"
+        / "src"
+        / "host"
+        / "app_root.rs"
     ).read_text(encoding="utf-8")
     for req in [
-        "[mornlea-lifecycle] python-init=host",
-        "[mornlea-lifecycle] python-deinit=features",
-        "[mornlea-lifecycle] python-deinit=bridge",
+        "[mornlea-lifecycle] host-init=app",
+        "[mornlea-lifecycle] host-deinit=features",
+        "[mornlea-lifecycle] host-deinit=bridge",
     ]:
-        assert req in app_root
+        assert req in app_root_rs
 
 
-def test_godot_feature_host_is_python_owned_and_explicit(repo_root: Path) -> None:
-    """Verify retired GDScript hosts are removed and Python feature host owns lifecycle."""
+def test_godot_feature_host_is_rust_owned_and_explicit(repo_root: Path) -> None:
     proj_root = repo_root / "apps" / "mornlea-godot"
     for retired in [
         "app/host/app_root.gd",
         "app/host/feature_catalog.gd",
         "app/host/feature_host.gd",
         "app/host/feature_manifest.gd",
+        "app/host/app_root.py",
+        "app/host/feature_host.py",
     ]:
-        assert not (proj_root / retired).exists(), (
-            f"retired GDScript host exists: {retired}"
-        )
+        assert not (proj_root / retired).exists(), f"retired host exists: {retired}"
 
-    host = (proj_root / "app" / "host" / "feature_host.py").read_text(encoding="utf-8")
+    host_rs = (
+        repo_root
+        / "packages"
+        / "engine"
+        / "crates"
+        / "godot"
+        / "src"
+        / "host"
+        / "feature_host.rs"
+    ).read_text(encoding="utf-8")
     for req in [
-        "HOST_PROTOCOL_MAJOR = 1",
-        "HOST_PROTOCOL_MINOR = 0",
-        "activate_rust_catalog",
-        "connect_rust",
-        "validate_feature",
-        "bind_host",
+        "struct MornleaFeatureHost",
+        "activate_catalog_typed",
+        "connect_typed",
+        "select_hotbar",
     ]:
-        assert req in host
+        assert req in host_rs
 
     app_scene = (proj_root / "app" / "host" / "app_root.tscn").read_text(
         encoding="utf-8"
     )
-    assert '.gd"' not in app_scene
-
-
-def test_godot_python_fork_is_pinned_and_minimal(repo_root: Path) -> None:
-    """Verify Py4Godot fork pins, minimal patch series, and SHA-256 digests."""
-    fork_root = repo_root / "scripts" / "godot" / "py4godot"
-    values = _read_env_file(fork_root / "build-inputs.env")
-
-    want = {
-        "PY4GODOT_HARDENED_VERSION": "4.7-alpha21-mornlea.4",
-        "PY4GODOT_BUILD_TARGET": "darwin-arm64",
-        "PY4GODOT_PATCH_SERIES": "series",
-        "PY4GODOT_APPLE_CLANG_VERSION": "21.0.0",
-        "PY4GODOT_APPLE_CLANG_BUILD": "clang-2100.4.1.1",
-        "PY4GODOT_APPLE_LINKER_VERSION": "27106.1",
-        "PY4GODOT_MACOS_SDK_VERSION": "26.5",
-        "PY4GODOT_MACOS_DEPLOYMENT_TARGET": "26.0",
-    }
-    for k, v in want.items():
-        assert values.get(k) == v
-
-    series_lines = (
-        (fork_root / "patches" / "series").read_text(encoding="utf-8").split()
-    )
-    assert series_lines == [
-        "0001-isolate-runtime-and-repair-lifecycle.patch",
-        "0002-repair-generated-wrapper-ownership.patch",
-        "0003-repair-native-nil-construction.patch",
-        "0004-release-variant-returns.patch",
-    ]
-    for patch_name in series_lines:
-        patch_text = (fork_root / "patches" / patch_name).read_text(encoding="utf-8")
-        assert "Upstream-Defect:" in patch_text
-        assert "Deletion-Condition:" in patch_text
-
-
-def test_godot_python_isolation_build_entry_point(repo_root: Path) -> None:
-    """Verify build-python-runtime.sh and python-runtime-check.sh entrypoints."""
-    build_sh = repo_root / "scripts" / "godot" / "build-python-runtime.sh"
-    assert os.access(build_sh, os.X_OK)
-    build_text = build_sh.read_text(encoding="utf-8")
-    for req in [
-        "--verify",
-        "--offline",
-        "MORNLEA_PY4GODOT_CACHE_DIR",
-        "PY4GODOT_SOURCE_ARCHIVE_SHA256",
-    ]:
-        assert req in build_text
-
-    check_text = (
-        repo_root / "scripts" / "godot" / "python-runtime-check.sh"
-    ).read_text(encoding="utf-8")
-    assert "build-python-runtime.sh" in check_text
-
-
-def test_godot_linux_python_fork_has_independent_build_pins(repo_root: Path) -> None:
-    """Verify Linux Python fork has independent pins and distinct SHA-256 digests."""
-    linux_env = _read_env_file(
-        repo_root / "scripts" / "godot" / "py4godot" / "linux-build-inputs.env"
-    )
-    mac_env = _read_env_file(
-        repo_root / "scripts" / "godot" / "py4godot" / "build-inputs.env"
-    )
-
-    assert linux_env.get("PY4GODOT_BUILD_TARGET") == "x86_64-unknown-linux-gnu"
-    assert linux_env.get("PY4GODOT_GCC_VERSION") == "14.2.0"
-    assert linux_env.get("PY4GODOT_PATCH_SERIES") == "linux-series"
-
-    for k in [
-        "PY4GODOT_HARDENED_LOADER_SHA256",
-        "PY4GODOT_HARDENED_MAIN_SHA256",
-        "PY4GODOT_HARDENED_UTILS_SHA256",
-        "PY4GODOT_HARDENED_ARTIFACT_SHA256",
-    ]:
-        assert SHA256_PATTERN.match(linux_env.get(k, ""))
-        assert linux_env.get(k) != mac_env.get(k)
-
-
-def test_godot_python_builder_rejects_foreign_host_before_materialization(
-    repo_root: Path, tmp_path: Path
-) -> None:
-    """Verify build-python-runtime.sh rejects mismatched target/host pairs early."""
-    script_src = repo_root / "scripts" / "godot"
-    for target, host, arch in [
-        ("darwin-arm64", "Linux", "x86_64"),
-        ("x86_64-unknown-linux-gnu", "Darwin", "arm64"),
-    ]:
-        fix_root = tmp_path / f"host_{target}_{host}"
-        s_dir = fix_root / "scripts" / "godot"
-        s_dir.mkdir(parents=True, exist_ok=True)
-        for rel in [
-            "build-python-runtime.sh",
-            "python-version.env",
-            "py4godot/build-inputs.env",
-            "py4godot/linux-build-inputs.env",
-        ]:
-            p = s_dir / rel
-            p.parent.mkdir(parents=True, exist_ok=True)
-            p.write_text(
-                (script_src / rel).read_text(encoding="utf-8"), encoding="utf-8"
-            )
-
-        bin_dir = fix_root / "bin"
-        _write_executable(
-            bin_dir / "uname",
-            f'#!/bin/sh\ncase "$1" in -s) echo {host} ;; -m) echo {arch} ;; *) exit 2 ;; esac\n',
-        )
-
-        cache_dir = fix_root / "cache"
-        env = dict(os.environ)
-        env["PATH"] = f"{bin_dir}:{env.get('PATH', '')}"
-
-        res = subprocess.run(
-            [
-                "bash",
-                str(s_dir / "build-python-runtime.sh"),
-                "--verify",
-                "--offline",
-                "--target",
-                target,
-                "--cache-dir",
-                str(cache_dir),
-            ],
-            cwd=fix_root,
-            env=env,
-            capture_output=True,
-            text=True,
-        )
-        assert res.returncode != 0
-        assert (
-            f"unsupported Py4Godot build target on host: {host}-{arch}"
-            in res.stdout + res.stderr
-        )
-        assert not cache_dir.exists()
-
-
-def test_godot_python_tooling_is_locked_and_runtime_free(repo_root: Path) -> None:
-    """Verify Godot project Python tooling is locked, strict, and typing artifacts exist."""
-    pyproject = (repo_root / "apps" / "mornlea-godot" / "pyproject.toml").read_text(
-        encoding="utf-8"
-    )
-    for req in [
-        'requires-python = "==3.14.*"',
-        "dependencies = []",
-        "[dependency-groups]",
-        "mypy",
-        "ruff",
-        "strict = true",
-    ]:
-        assert req in pyproject
-
-    lock = (repo_root / "apps" / "mornlea-godot" / "uv.lock").read_text(
-        encoding="utf-8"
-    )
-    for req in ["mypy", "ruff", 'requires-python = "==3.14.*"']:
-        assert req in lock
-
-    check_sh = repo_root / "scripts" / "godot" / "python-check.sh"
-    assert os.access(check_sh, os.X_OK)
-
-    typing_dir = repo_root / "apps" / "mornlea-godot" / "typing" / "py4godot"
-    assert (typing_dir / "py.typed").is_file()
-    for req_cls in [
-        "Control.pyi",
-        "Node.pyi",
-        "Node3D.pyi",
-        "OS.pyi",
-        "Object.pyi",
-        "PackedScene.pyi",
-        "Resource.pyi",
-        "ResourceLoader.pyi",
-        "SceneTree.pyi",
-    ]:
-        assert (typing_dir / "classes" / req_cls).is_file()
-
-
-def test_godot_release_unit_separates_python_environments(repo_root: Path) -> None:
-    """Verify Godot Python environment remains completely isolated from standalone Agent."""
-    godot_p = (repo_root / "apps" / "mornlea-godot" / "pyproject.toml").read_text(
-        encoding="utf-8"
-    )
-    agent_p = (repo_root / "packages" / "agent" / "pyproject.toml").read_text(
-        encoding="utf-8"
-    )
-
-    assert "dependencies = []" in godot_p
-    assert "mornlea-agent" not in godot_p and "packages/agent" not in godot_p
-    assert "mornlea-godot" not in agent_p and "apps/mornlea-godot" not in agent_p
-
-    assert 'requires-python = "==3.14.*"' in godot_p
-    assert ">=3.12,<3.13" in agent_p
+    assert '.gd"' not in app_scene and '.py"' not in app_scene
 
 
 def test_godot_release_unit_rejects_mojang_and_system_path_libraries(
     repo_root: Path,
 ) -> None:
-    """Verify release unit contains no Mojang references and no hardcoded system Python paths."""
     proj_root = repo_root / "apps" / "mornlea-godot"
     for p in proj_root.rglob("*"):
         if any(
@@ -1460,7 +1130,7 @@ def test_godot_release_unit_rejects_mojang_and_system_path_libraries(
         ):
             continue
         assert "mojang" not in p.name.lower(), f"Mojang reference in filename: {p}"
-        if p.is_file() and p.suffix in (".py", ".gd", ".pyi"):
+        if p.is_file() and p.suffix == ".gd":
             src = p.read_text(encoding="utf-8", errors="replace")
             assert "packages.agent" not in src and "packages/agent" not in src
             assert "/usr/bin/python" not in src and "/usr/local/lib/python" not in src
@@ -1503,11 +1173,6 @@ def test_godot_resource_licenses(repo_root: Path) -> None:
     approved = {
         "Godot Engine": {"category": "Engine", "license": "MIT"},
         "godot-rust": {"category": "GDExtension binding", "license": "MIT"},
-        "Py4Godot": {"category": "Scripting runtime", "license": "MIT"},
-        "CPython runtime": {
-            "category": "Interpreter",
-            "license": "Python Software Foundation License Version 2",
-        },
         "Noto Sans CJK SC Regular": {"category": "Font", "license": "OFL-1.1"},
         "Mornlea registered atlas": {
             "category": "Material",
@@ -1538,8 +1203,6 @@ def test_godot_resource_licenses_reject_unapproved_component(repo_root: Path) ->
     approved_components = {
         "Godot Engine",
         "godot-rust",
-        "Py4Godot",
-        "CPython runtime",
         "Noto Sans CJK SC Regular",
         "Mornlea registered atlas",
         "Mornlea project shaders",
@@ -1651,15 +1314,6 @@ def test_godot_rust_dependency_pin(repo_root: Path) -> None:
         assert req in manifest
 
 
-def test_godot_python_runtime_pin(repo_root: Path) -> None:
-    """Verify python-version.env pins Py4Godot 4.7-alpha21 and CPython 3.14.4."""
-    values = _read_env_file(repo_root / "scripts" / "godot" / "python-version.env")
-    assert values.get("PY4GODOT_VERSION") == "4.7-alpha21"
-    assert values.get("PY4GODOT_CPYTHON_VERSION") == "3.14.4"
-    assert values.get("PY4GODOT_ENTRY_SYMBOL") == "initialize_pythonscript"
-    assert values.get("PY4GODOT_TARGET") == "darwin-arm64"
-
-
 def test_godot_project_validator_requires_python3_before_validation(
     repo_root: Path, tmp_path: Path
 ) -> None:
@@ -1741,14 +1395,9 @@ def test_godot_macos_cpu_launcher_checks_host_and_prerequisites(
         '#!/bin/sh\ncase "$1" in -s) echo Darwin ;; -m) echo arm64 ;; *) exit 2 ;; esac\n',
     )
     project_root = tmp_path / "project"
-    (project_root / "addons" / "py4godot").mkdir(parents=True)
-    (project_root / "addons" / "py4godot" / "python.gdextension").write_text(
-        "", encoding="utf-8"
-    )
     (project_root / ".godot").mkdir(parents=True)
     ext_list = project_root / ".godot" / "extension_list.cfg"
     ext_list.write_text(
-        "res://addons/py4godot/python.gdextension\n"
         "res://addons/mornlea_bridge/mornlea_bridge.gdextension\n",
         encoding="utf-8",
     )
@@ -1778,7 +1427,7 @@ def test_godot_macos_cpu_launcher_checks_host_and_prerequisites(
     )
     release_lib.parent.mkdir(parents=True)
     release_lib.write_text("", encoding="utf-8")
-    ext_list.write_text("res://addons/py4godot/python.gdextension\n", encoding="utf-8")
+    ext_list.write_text("", encoding="utf-8")
     incomplete_list = subprocess.run(
         [str(script)], cwd=repo_root, env=env, capture_output=True, text=True
     )

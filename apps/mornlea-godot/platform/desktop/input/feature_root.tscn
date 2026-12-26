@@ -1,7 +1,3 @@
-[gd_scene load_steps=2 format=3]
+[gd_scene format=3]
 
-[ext_resource type="Script" path="res://platform/desktop/input/desktop_input_feature.py" id="1_script"]
-
-[node name="DesktopInputFeature" type="Node"]
-script = ExtResource("1_script")
-metadata/player_action = {"container": null, "crafting": null}
+[node name="DesktopInputFeature" type="MornleaDesktopInput"]

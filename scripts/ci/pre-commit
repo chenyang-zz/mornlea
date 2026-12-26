@@ -23,12 +23,11 @@ parent=$(git rev-parse --verify -q HEAD || git hash-object -t tree /dev/null)
     cd "$candidate/repo"
     printf '%s\n' "$objects" > .git/objects/info/alternates
     git read-tree -u --reset "$tree"
-    rust=() python=() godot=()
+    rust=() python=()
     while IFS= read -r -d '' file; do
         [[ -f "$file" && ! -L "$file" ]] || continue
         case "$file" in
             *.rs) rust+=("$PWD/$file") ;;
-            apps/mornlea-godot/*|scripts/godot/*) godot+=("./$file") ;;
             *) python+=("./$file") ;;
         esac
     done < "$candidate/sources"
@@ -37,9 +36,6 @@ parent=$(git rev-parse --verify -q HEAD || git hash-object -t tree /dev/null)
     fi
     if (( ${#python[@]} )); then
         uv run --locked --only-dev --project packages/agent ruff format --force-exclude "${python[@]}"
-    fi
-    if (( ${#godot[@]} )); then
-        uv run --locked --only-dev --project apps/mornlea-godot ruff format --force-exclude "${godot[@]}"
     fi
 
     git --literal-pathspecs add -u --pathspec-from-file="$candidate/sources" --pathspec-file-nul

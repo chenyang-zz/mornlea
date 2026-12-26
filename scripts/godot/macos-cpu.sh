@@ -26,11 +26,9 @@ bridge="addons/mornlea_bridge/bin/macos-universal"
 library="libmornlea_godot.dylib"
 extension_list="${project}/.godot/extension_list.cfg"
 if [[ ! -f "${project}/${bridge}/release/${library}" ||
-      ! -f "${project}/addons/py4godot/python.gdextension" ||
       ! -f "${extension_list}" ]] ||
-   ! grep -Fqx 'res://addons/py4godot/python.gdextension' "${extension_list}" ||
    ! grep -Fqx 'res://addons/mornlea_bridge/mornlea_bridge.gdextension' "${extension_list}"; then
-  printf 'Prepare the Python runtime and release bridge and import the Godot project before launching.\n' >&2
+  printf 'Prepare the release bridge and import the Godot project before launching.\n' >&2
   exit 1
 fi
 
@@ -50,7 +48,6 @@ mkdir -p "${work}/project/${bridge}/debug"
 cp -R "${project}"/{.godot,app,assets,catalog,config,features,platform,project.godot} "${work}/project/"
 cp "${project}/addons/mornlea_bridge/"{mornlea_bridge.gdextension,mornlea_bridge.gdextension.uid} \
   "${work}/project/addons/mornlea_bridge/"
-ln -s "${project}/addons/py4godot" "${work}/project/addons/py4godot"
 ln -s "${project}/${bridge}/release/${library}" "${work}/project/${bridge}/debug/${library}"
 DYLD_INSERT_LIBRARIES="${work}/cpu.dylib" "${godot}" --path "${work}/project" \
   --rendering-driver opengl3 --rendering-method gl_compatibility \

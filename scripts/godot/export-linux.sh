@@ -1,13 +1,10 @@
 #!/usr/bin/env bash
-# Export the production project and keep the embedded interpreter's filesystem
-# layout beside it: CPython cannot import its standard library from the PCK.
 set -euo pipefail
+
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 repository_root="$(cd -- "${script_dir}/../.." && pwd -P)"
 project_root="${repository_root}/apps/mornlea-godot"
 source "${script_dir}/version.env"
-source "${script_dir}/python-version.env"
-source "${script_dir}/py4godot/build-inputs.env"
 output_dir="${repository_root}/build/godot-linux"
 verify="false"
 work_dir=""
@@ -57,32 +54,12 @@ if [[ -e "${output_dir}" ]]; then
   fi
 fi
 [[ "$(uname -s):$(uname -m)" == Linux:x86_64 ]] || fail 'Linux x86_64 host is required'
-source "${script_dir}/py4godot/linux-build-inputs.env"
 "${script_dir}/validate-project.sh"
 "${script_dir}/sync-assets.sh" --check
 native_root="${project_root}/addons/mornlea_bridge/bin/linux-x86_64"
 for native in debug/libmornlea_godot.so release/libmornlea_godot.so; do
   [[ -f "${native_root}/${native}" && ! -L "${native_root}/${native}" ]] || fail "missing native artifact: ${native}; run make godot-build"
 done
-# Qualification runs create bytecode and import sidecars. Restore a clean
-# source-verified runtime before checking its full pinned tree, rather than
-# silently excluding generated files from the integrity contract. Run export
-# while no other Godot process uses this ignored project runtime.
-"${script_dir}/build-python-runtime.sh" --verify --offline --target x86_64-unknown-linux-gnu
-python_addon="${project_root}/addons/py4godot"
-runtime_directory="cpython-${PY4GODOT_CPYTHON_VERSION}-linux64"
-python_runtime="${python_addon}/${runtime_directory}/python"
-[[ -f "${python_runtime}/bin/pythonscript.so" ]] || fail 'missing qualified Python runtime; run make godot-build'
-loader_digest="$(sha256sum "${python_runtime}/bin/pythonscript.so" | awk '{print $1}')"
-[[ "${loader_digest}" == "${PY4GODOT_HARDENED_LOADER_SHA256}" ]] || fail 'embedded Python loader checksum mismatch'
-artifact_digest="$({
-  find "${python_addon}" -type f -exec shasum -a 256 -- {} + | sed "s#  ${python_addon}/#  #"
-  while IFS= read -r artifact_path; do
-    relative_path="${artifact_path#${python_addon}/}"
-    printf 'symlink:%s  %s\n' "$(readlink "${artifact_path}")" "${relative_path}"
-  done < <(find "${python_addon}" -type l -print)
-} | LC_ALL=C sort -k2 | sha256sum | awk '{print $1}')"
-[[ "${artifact_digest}" == "${PY4GODOT_HARDENED_ARTIFACT_SHA256}" ]] || fail 'embedded Python artifact checksum mismatch'
 cache_root="${MORNLEA_GODOT_CACHE_DIR:-/tmp/mornlea-godot-cache}"
 template_archive="${cache_root}/${GODOT_VERSION}/linux-x86_64/Godot_v${GODOT_VERSION}_export_templates.tpz"
 [[ -f "${template_archive}" ]] || fail 'missing export-template cache; run scripts/godot/fetch.sh --target linux-x86_64'
@@ -92,10 +69,6 @@ work_dir="$(mktemp -d "${output_parent}/.mornlea-linux-export.XXXXXX")"
 bundle="${work_dir}/bundle"
 mkdir -p -- "${bundle}" "${work_dir}/data/godot/export_templates/${GODOT_VERSION/-stable/.stable}"
 unzip -oqj "${template_archive}" templates/linux_debug.x86_64 templates/linux_release.x86_64 -d "${work_dir}/data/godot/export_templates/${GODOT_VERSION/-stable/.stable}"
-# The editor discovers debug variants even during a release export. Require
-# both profiles before import instead of silently exporting an incomplete PCK.
-# Godot 4.7.2's EditorHelp deferred documentation callback can outlive an
-# immediate cold-editor shutdown. A bounded 120-frame import lets it settle.
 if ! import_output="$("${godot_binary}" --headless --path "${project_root}" --editor --quit-after 120 2>&1)"; then
   printf '%s\n' "${import_output}" >&2; fail 'headless project import failed'
 fi
@@ -105,39 +78,24 @@ if ! export_output="$(XDG_DATA_HOME="${work_dir}/data" "${godot_binary}" --headl
 fi
 [[ "${export_output}" != *'ERROR:'* ]] || { printf '%s\n' "${export_output}" >&2; fail 'Linux export reported an error'; }
 [[ -x "${bundle}/mornlea.x86_64" && -f "${bundle}/mornlea.pck" ]] || fail 'Linux executable or PCK is missing'
-mkdir -p -- "${bundle}/addons/py4godot" "${bundle}/addons/mornlea_bridge/bin/linux-x86_64/release"
-cp -a -- "${python_addon}/${runtime_directory}" "${bundle}/addons/py4godot/"
+mkdir -p -- "${bundle}/addons/mornlea_bridge/bin/linux-x86_64/release"
 cp -a -- "${native_root}/release/libmornlea_godot.so" "${bundle}/addons/mornlea_bridge/bin/linux-x86_64/release/"
-# Py4Godot's class executor opens Python scripts with importlib's filesystem
-# loader, even when Godot discovered their resources inside the PCK. Preserve
-# only production sources at their mapped paths; tests and caches stay out.
-while IFS= read -r -d '' python_source; do
-  relative_source="${python_source#${project_root}/}"
-  mkdir -p -- "$(dirname -- "${bundle}/${relative_source}")"
-  cp -- "${python_source}" "${bundle}/${relative_source}"
-done < <(find "${project_root}/app" "${project_root}/features" "${project_root}/platform/desktop" \
-  "${project_root}/addons/mornlea_bridge" -type f -name '*.py' -print0)
-# Godot keeps the descriptor's original resource paths but also flattens ELF
-# libraries at the bundle root. Require the intact mapped tree to load instead
-# so the hardened loader derives CPython's root from its own bin directory.
-rm -f -- "${bundle}/pythonscript.so" "${bundle}/libmornlea_godot.so"
+rm -f -- "${bundle}/libmornlea_godot.so"
 if [[ "${verify}" == true ]]; then
   mkdir -p -- "${work_dir}/user-data" "${work_dir}/user-cache"
-  if ! run_output="$("${script_dir}/deny-network.sh" /usr/bin/env -u PYTHONPATH -u PYTHONHOME -u LD_LIBRARY_PATH -u LD_PRELOAD \
+  if ! run_output="$("${script_dir}/deny-network.sh" /usr/bin/env -u LD_LIBRARY_PATH -u LD_PRELOAD \
       XDG_DATA_HOME="${work_dir}/user-data" XDG_CACHE_HOME="${work_dir}/user-cache" \
       "${bundle}/mornlea.x86_64" --headless --quit-after 120 2>&1)"; then
     printf '%s\n' "${run_output}" >&2; fail 'exported production main scene failed'
   fi
   printf '%s\n' "${run_output}"
-  [[ "${run_output}" != *'ERROR:'* && "${run_output}" == *'[mornlea-bootstrap] state=ready target=x86_64-unknown-linux-gnu missing=none mismatched=none'* && "${run_output}" == *'[mornlea-host] catalog={"disabled":["platform.desktop.audio","platform.desktop.lifecycle"],"disabled_reasons":{},"errors":[],"ok":true,"order":["session","actors","platform.desktop.input","player_view","ui","world"]}'* && "${run_output}" == *'[mornlea-lifecycle] python-deinit=bridge'* ]] || fail 'exported production catalog did not activate and close cleanly'
+  [[ "${run_output}" != *'ERROR:'* && "${run_output}" == *'[mornlea-bootstrap] state=ready target=x86_64-unknown-linux-gnu missing=none mismatched=none'* && "${run_output}" == *'[mornlea-host] catalog={"disabled":["platform.desktop.audio","platform.desktop.lifecycle"],"disabled_reasons":{},"errors":[],"ok":true,"order":["session","actors","platform.desktop.input","player_view","ui","world"]}'* && "${run_output}" == *'[mornlea-lifecycle] host-deinit=bridge'* ]] || fail 'exported production catalog did not activate and close cleanly'
 fi
 printf '%s\n' 'mornlea-linux-x86_64-v1' > "${bundle}/${owner_name}"
 cat > "${bundle}/distribution.env" <<PROVENANCE
 GODOT_VERSION=${GODOT_VERSION}
 TARGET=x86_64-unknown-linux-gnu
-PY4GODOT_VERSION=${PY4GODOT_HARDENED_VERSION}
-PY4GODOT_LOADER_SHA256=${PY4GODOT_HARDENED_LOADER_SHA256}
-PY4GODOT_ARTIFACT_SHA256=${PY4GODOT_HARDENED_ARTIFACT_SHA256}
+NATIVE_SHA256=$(sha256sum "${native_root}/release/libmornlea_godot.so" | awk '{print $1}')
 SOURCE_REVISION=$(git -C "${repository_root}" rev-parse HEAD)
 SOURCE_DIRTY=$(if [[ -n "$(git -C "${repository_root}" status --porcelain)" ]]; then printf 1; else printf 0; fi)
 PROVENANCE

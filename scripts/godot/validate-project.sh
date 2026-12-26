@@ -1,7 +1,6 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# Fail closed before repository discovery so no validation mode does partial work.
 if ! command -v python3 >/dev/null 2>&1; then
   printf 'missing required executable: python3\n' >&2
   exit 1
@@ -14,7 +13,7 @@ failures=0
 scan_findings=""
 
 usage() {
-  printf 'usage: %s [--script-ownership] [--desktop-only-fixtures] [--python-isolation-fixtures]\n' "${0##*/}" >&2
+  printf 'usage: %s [--script-ownership] [--desktop-only-fixtures]\n' "${0##*/}" >&2
 }
 
 reject() {
@@ -97,9 +96,9 @@ PY
   return "$status"
 }
 
-is_generated_or_development_path() {
+is_generated_path() {
   case "$1" in
-    .godot/*|.venv/*|.ruff_cache/*|addons/py4godot/*)
+    .godot/*)
       return 0
       ;;
   esac
@@ -111,12 +110,10 @@ validate_script_ownership() {
   local allowed_bootstrap="app/bootstrap/bootstrap.gd"
   local allowed_setup="app/bootstrap/setup_required.gd"
 
-  # Tests may use GDScript to probe the project before Python is available. The
-  # production allowlist remains limited to the native bootstrap diagnostics.
   while IFS= read -r -d '' source_path; do
     relative_path="${source_path#${project_root}/}"
     case "${relative_path}" in
-      tests/*|addons/py4godot/*|.godot/*|.venv/*|.ruff_cache/*)
+      tests/*|.godot/*)
         continue
         ;;
       "${allowed_bootstrap}"|"${allowed_setup}")
@@ -125,20 +122,29 @@ validate_script_ownership() {
     esac
     reject "production GDScript is outside the bootstrap allowlist: ${relative_path}"
   done < <(find "${project_root}" -type f -name '*.gd' -print0)
+
+  while IFS= read -r -d '' source_path; do
+    relative_path="${source_path#${project_root}/}"
+    case "${relative_path}" in
+      .godot/*)
+        continue
+        ;;
+    esac
+    reject "embedded Python artifact is forbidden in Godot project: ${relative_path}"
+  done < <(find "${project_root}" \( -name '*.py' -o -name '*.pyi' -o -name 'pyproject.toml' -o -name 'uv.lock' -o -name 'py4godot' \) -print0)
 }
 
 validate_project_root() {
   local count source_path relative_path resolved
   [[ -f "${project_root}/project.godot" ]] || reject "Godot project descriptor is missing from the project root"
   count="$(find "${project_root}" \
-    \( -path '*/.godot' -o -path '*/.venv' -o -path '*/.ruff_cache' \) -prune -o \
+    -path '*/.godot' -prune -o \
     -type f -name project.godot -print | wc -l | tr -d '[:space:]')"
   [[ "${count}" == "1" ]] || reject "Godot project root must contain exactly one project.godot; found ${count}"
 
-  # Project-local links are portable; broken links and links leaving the root are not.
   while IFS= read -r -d '' source_path; do
     relative_path="${source_path#${project_root}/}"
-    if is_generated_or_development_path "${relative_path}"; then
+    if is_generated_path "${relative_path}"; then
       continue
     fi
     if ! resolved="$(realpath "${source_path}" 2>/dev/null)"; then
@@ -156,7 +162,7 @@ collect_project_text_files() {
   local source_path relative_path
   while IFS= read -r -d '' source_path; do
     relative_path="${source_path#${project_root}/}"
-    if is_generated_or_development_path "${relative_path}"; then
+    if is_generated_path "${relative_path}"; then
       continue
     fi
     case "${relative_path}" in
@@ -165,7 +171,7 @@ collect_project_text_files() {
         ;;
     esac
     case "${source_path}" in
-      *.cfg|*.gd|*.gdextension|*.gdshader|*.gdshaderinc|*.godot|*.import|*.json|*.py|*.pyi|*.tres|*.tscn)
+      *.cfg|*.gd|*.gdextension|*.gdshader|*.gdshaderinc|*.godot|*.import|*.json|*.tres|*.tscn)
         printf '%s\0' "${source_path}"
         ;;
     esac
@@ -201,16 +207,11 @@ validate_resource_closure() {
   ' "${project_root}/project.godot")"
   if [[ -n "${autoloads}" ]]; then
     printf '%s\n' "${autoloads}" >&2
-    reject "unregistered autoload is forbidden; use the explicit Python feature catalog"
+    reject "unregistered autoload is forbidden; use the explicit Rust feature catalog"
   fi
 
   while IFS= read -r -d '' descriptor; do
     relative_path="${descriptor#${project_root}/}"
-    case "${relative_path}" in
-      addons/py4godot/*)
-        continue
-        ;;
-    esac
     while IFS= read -r line; do
       [[ "${line}" == *"="* ]] || continue
       library_path="${line#*=}"
@@ -242,7 +243,7 @@ validate_uid_policy() {
   while IFS= read -r -d '' source_path; do
     relative_path="${source_path#${project_root}/}"
     case "${relative_path}" in
-      tests/*|addons/py4godot/*|.godot/*|.venv/*|.ruff_cache/*)
+      tests/*|.godot/*)
         continue
         ;;
     esac
@@ -257,12 +258,12 @@ validate_comment_language() {
   while IFS= read -r -d '' source_path; do
     relative_path="${source_path#${project_root}/}"
     case "${relative_path}" in
-      tests/*|addons/py4godot/*|typing/*|.godot/*|.venv/*|.ruff_cache/*)
+      tests/*|.godot/*)
         continue
         ;;
     esac
     architecture_sources+=("${source_path}")
-  done < <(find "${project_root}" -type f \( -name '*.gd' -o -name '*.py' -o -name '*.pyi' \) -print0)
+  done < <(find "${project_root}" -type f -name '*.gd' -print0)
   if ((${#architecture_sources[@]} > 0)) && \
     scan_pattern '#[^\r\n]*[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\u2e80-\u2fdf\u3005\u3190-\u319f\U00020000-\U0002ebef\U00030000-\U000323af]' "${architecture_sources[@]}"; then
     printf '%s\n' "${scan_findings}" >&2
@@ -270,35 +271,9 @@ validate_comment_language() {
   fi
 }
 
-validate_python_boundary() {
-  local source_path relative_path
-  local -a production_python=()
-  while IFS= read -r -d '' source_path; do
-    relative_path="${source_path#${project_root}/}"
-    case "${relative_path}" in
-      tests/*|addons/py4godot/*|typing/*|.godot/*|.venv/*|.ruff_cache/*)
-        continue
-        ;;
-    esac
-    production_python+=("${source_path}")
-  done < <(find "${project_root}" -type f \( -name '*.py' -o -name '*.pyi' \) -print0)
-  ((${#production_python[@]} > 0)) || return
-
-  if scan_pattern '^\s*(?:from|import)\s+(?:aiohttp|cffi|ctypes|ensurepip|ftplib|http|mornlea_client_core|mornlea_engine|packages\.agent|pip|requests|sitecustomize|socket|subprocess|urllib|usercustomize|uv|venv|websockets)(?:\b|\.)' "${production_python[@]}"; then
-    printf '%s\n' "${scan_findings}" >&2
-    reject "forbidden Python runtime dependency"
-  fi
-  if scan_pattern "\\b(?:sys\\.path\\.(?:append|extend|insert)|site\\.(?:addsitedir|getusersitepackages)|site\\.(?:USER_SITE|ENABLE_USER_SITE)|os\\.(?:popen|system|exec\\w*|spawn\\w*)|(?:pip|ensurepip|venv)\\.|importlib\\.import_module\\s*\\(\\s*['\\\"](?:pip|ensurepip|uv)['\\\"]|(?:urlopen|urlretrieve)\\s*\\(|requests\\.(?:get|post|put|patch)\\s*\\()" "${production_python[@]}"; then
-    printf '%s\n' "${scan_findings}" >&2
-    reject "forbidden Python runtime search, installer, process, or download call"
-  fi
-}
-
 validate_desktop_only() {
   local source_path relative_path input_map
 
-  # Source closure rejects unsupported device and lifecycle declarations before
-  # any build or export tool can select platform artifacts.
   if [[ -d "${project_root}/platform" ]]; then
     while IFS= read -r -d '' source_path; do
       relative_path="${source_path#${project_root}/}"
@@ -320,14 +295,14 @@ validate_desktop_only() {
   while IFS= read -r -d '' source_path; do
     relative_path="${source_path#${project_root}/}"
     case "${relative_path}" in
-      tests/*|addons/py4godot/*|.godot/*|.venv/*|.ruff_cache/*)
+      tests/*|.godot/*)
         continue
         ;;
     esac
-    if [[ "${relative_path}" =~ (^|/)(mobile|android|ios|web|console)[_/-]?(lifecycle|pause|resume)?\.(gd|py)$ ]]; then
+    if [[ "${relative_path}" =~ (^|/)(mobile|android|ios|web|console)[_/-]?(lifecycle|pause|resume)?\.gd$ ]]; then
       reject "unsupported mobile lifecycle or platform adapter: ${relative_path}"
     fi
-  done < <(find "${project_root}" -type f \( -name '*.gd' -o -name '*.py' \) -print0)
+  done < <(find "${project_root}" -type f -name '*.gd' -print0)
 }
 
 validate_gdscript_runtime_boundary() {
@@ -336,7 +311,7 @@ validate_gdscript_runtime_boundary() {
   while IFS= read -r -d '' source_path; do
     relative_path="${source_path#${project_root}/}"
     case "${relative_path}" in
-      tests/*|addons/py4godot/*|.godot/*|.venv/*|.ruff_cache/*)
+      tests/*|.godot/*)
         continue
         ;;
     esac
@@ -358,11 +333,6 @@ validate_export_preset() {
   local required
   local -a common_exclusions=(
     'tests/**'
-    'typing/**'
-    '.venv/**'
-    '.ruff_cache/**'
-    'pyproject.toml'
-    'uv.lock'
     'README*'
     'assets/provenance/**'
     'assets/generated/**/*.provenance.json'
@@ -377,24 +347,18 @@ validate_export_preset() {
       common_exclusions+=(
         'addons/mornlea_bridge/bin/linux-x86_64/**'
         'addons/mornlea_bridge/bin/windows-x86_64/**'
-        'addons/py4godot/cpython-*-linux*/**'
-        'addons/py4godot/cpython-*-windows*/**'
       )
       ;;
     'Windows Desktop')
       common_exclusions+=(
         'addons/mornlea_bridge/bin/macos-universal/**'
         'addons/mornlea_bridge/bin/linux-x86_64/**'
-        'addons/py4godot/cpython-*-darwin*/**'
-        'addons/py4godot/cpython-*-linux*/**'
       )
       ;;
     'Linux/X11')
       common_exclusions+=(
         'addons/mornlea_bridge/bin/macos-universal/**'
         'addons/mornlea_bridge/bin/windows-x86_64/**'
-        'addons/py4godot/cpython-*-darwin*/**'
-        'addons/py4godot/cpython-*-windows*/**'
       )
       ;;
     *)
@@ -405,8 +369,6 @@ validate_export_preset() {
   for required in "${common_exclusions[@]}"; do
     [[ ",${exclusions}," == *",${required},"* ]] || reject "export exclusion is missing: ${required} (${preset_name})"
   done
-  # Bootstrap preloads its diagnostic scene even when every native dependency
-  # is available. Excluding that scene or its script prevents release startup.
   local -a exclusion_patterns=()
   local dependency pattern
   IFS=',' read -r -a exclusion_patterns <<<"${exclusions}"
@@ -417,7 +379,7 @@ validate_export_preset() {
       fi
     done
   done
-  if [[ "${include_filter}" =~ (tests/|typing/|assets/provenance/) ]]; then
+  if [[ "${include_filter}" =~ (tests/|assets/provenance/) ]]; then
     reject "export include filter contains development or provenance content (${preset_name})"
   fi
 }
@@ -476,8 +438,6 @@ validate_export_closure() {
     if grep -Fq "res://${relative_path}" "${catalog}"; then
       continue
     fi
-    # Reserved coarse capabilities use their own registry and remain disabled;
-    # they are not product features and must not be forced into the activation catalog.
     if [[ -f "${capability_registry}" ]] && grep -Fq "res://${relative_path}" "${capability_registry}"; then
       continue
     fi
@@ -492,7 +452,6 @@ run_full_validation() {
   validate_uid_policy
   validate_script_ownership
   validate_comment_language
-  validate_python_boundary
   validate_gdscript_runtime_boundary
   validate_desktop_only
   validate_export_closure
@@ -501,18 +460,11 @@ run_full_validation() {
 
 new_fixture_root() {
   local fixture
-  # Mutation probes synthesize only the valid source closure, so the gate stays
-  # independent from generated native and embedded-Python artifacts.
   fixture="$(mktemp -d "${TMPDIR:-/tmp}/mornlea-godot-validate.XXXXXX")"
-  mkdir -p "${fixture}/app/bootstrap" "${fixture}/app/host" "${fixture}/addons/mornlea_bridge"
+  mkdir -p "${fixture}/app/bootstrap" "${fixture}/addons/mornlea_bridge"
   printf '%s\n' \
     '.godot/' \
-    '.venv/' \
-    '.ruff_cache/' \
-    'addons/mornlea_bridge/bin/' \
-    'addons/py4godot/' \
-    '__pycache__/' \
-    '*.py[cod]' > "${fixture}/.gitignore"
+    'addons/mornlea_bridge/bin/' > "${fixture}/.gitignore"
   printf '%s\n' \
     'config_version=5' \
     '' \
@@ -524,12 +476,12 @@ new_fixture_root() {
     'platform="macOS"' \
     'runnable=true' \
     'export_filter="all_resources"' \
-    'include_filter="app/**/*.py,features/**/*.py,platform/desktop/**/*.py,addons/mornlea_bridge/*.py,assets/generated/**"' \
-    'exclude_filter="tests/**,typing/**,.venv/**,.ruff_cache/**,pyproject.toml,uv.lock,README*,assets/provenance/**,assets/generated/**/*.provenance.json,assets/generated/**/PROVENANCE.json,addons/mornlea_bridge/bin/linux-x86_64/**,addons/mornlea_bridge/bin/windows-x86_64/**,addons/py4godot/cpython-*-linux*/**,addons/py4godot/cpython-*-windows*/**"' \
+    'include_filter="assets/generated/**"' \
+    'exclude_filter="tests/**,README*,assets/provenance/**,assets/generated/**/*.provenance.json,assets/generated/**/PROVENANCE.json,addons/mornlea_bridge/bin/linux-x86_64/**,addons/mornlea_bridge/bin/windows-x86_64/**"' \
     'export_path=""' \
     '' \
     '[preset.0.options]' > "${fixture}/export_presets.cfg"
-  printf '%s\n' 'extends Node' '# Bootstrap owns dependency diagnostics before Python can load.' > "${fixture}/app/bootstrap/bootstrap.gd"
+  printf '%s\n' 'extends Node' '# Bootstrap owns dependency diagnostics before the Rust host loads.' > "${fixture}/app/bootstrap/bootstrap.gd"
   printf '%s\n' 'uid://bootstrapfixture' > "${fixture}/app/bootstrap/bootstrap.gd.uid"
   printf '%s\n' 'extends Control' '# Setup diagnostics never own gameplay behavior.' > "${fixture}/app/bootstrap/setup_required.gd"
   printf '%s\n' 'uid://setupfixture' > "${fixture}/app/bootstrap/setup_required.gd.uid"
@@ -540,7 +492,6 @@ new_fixture_root() {
     '[libraries]' \
     'macos.debug.arm64 = "res://addons/mornlea_bridge/bin/macos-universal/debug/libmornlea_godot.dylib"' > "${fixture}/addons/mornlea_bridge/mornlea_bridge.gdextension"
   printf '%s\n' 'uid://bridgefixture' > "${fixture}/addons/mornlea_bridge/mornlea_bridge.gdextension.uid"
-  printf '%s\n' 'from __future__ import annotations' '# Python owns feature lifecycle after Bootstrap hands off.' > "${fixture}/app/host/app_root.py"
   printf '%s\n' "${fixture}"
 }
 
@@ -559,22 +510,14 @@ expect_fixture_rejection() {
       ;;
     lifecycle)
       mkdir -p "${fixture}/platform/mobile"
-      printf 'from __future__ import annotations\n' > "${fixture}/platform/mobile/lifecycle.py"
+      printf 'extends Node\n' > "${fixture}/platform/mobile/lifecycle.gd"
+      ;;
+    embedded-python)
+      mkdir -p "${fixture}/features/world"
+      printf 'x = 1\n' > "${fixture}/features/world/world_feature.py"
       ;;
     selector:*)
       printf '\n%s = "res://addons/mornlea_bridge/bin/unsupported/library"\n' "${mutation#selector:}" >> "${fixture}/addons/mornlea_bridge/mornlea_bridge.gdextension"
-      ;;
-    python:system-path)
-      mkdir -p "${fixture}/features/world"
-      printf "from __future__ import annotations\nimport sys\nsys.path.append('/usr/local/lib/python3.14')\n" > "${fixture}/features/world/fixture.py"
-      ;;
-    python:user-site)
-      mkdir -p "${fixture}/features/world"
-      printf 'from __future__ import annotations\nimport site\nsite.getusersitepackages()\n' > "${fixture}/features/world/fixture.py"
-      ;;
-    python:installer)
-      mkdir -p "${fixture}/features/world"
-      printf "from __future__ import annotations\nimport importlib\nimportlib.import_module('pip').main(['install', 'fixture'])\n" > "${fixture}/features/world/fixture.py"
       ;;
     *)
       rm -rf "${fixture}"
@@ -607,43 +550,22 @@ validate_desktop_only_fixtures() {
     expect_fixture_rejection "${action} input" "unsupported touch or mobile-sensor input" "action:${action}"
   done
   expect_fixture_rejection "mobile lifecycle" "unsupported mobile lifecycle or platform adapter" lifecycle
-}
-
-validate_python_isolation_fixtures() {
-  expect_fixture_rejection "system Python path" "forbidden Python runtime search" python:system-path
-  expect_fixture_rejection "user site-package dependency" "forbidden Python runtime search" python:user-site
-  expect_fixture_rejection "runtime installer call" "forbidden Python runtime search" python:installer
+  expect_fixture_rejection "embedded Python" "embedded Python artifact is forbidden" embedded-python
 }
 
 mode="full"
 desktop_only_fixtures=0
-python_isolation_fixtures=0
-if (($# > 2)); then
+if (($# > 1)); then
   usage
   exit 2
 fi
 for argument in "$@"; do
   case "${argument}" in
     --script-ownership)
-      [[ "${mode}" == "full" && ${desktop_only_fixtures} == 0 && ${python_isolation_fixtures} == 0 ]] || {
-        usage
-        exit 2
-      }
       mode="script-ownership"
       ;;
     --desktop-only-fixtures)
-      [[ "${mode}" == "full" && ${desktop_only_fixtures} == 0 ]] || {
-        usage
-        exit 2
-      }
       desktop_only_fixtures=1
-      ;;
-    --python-isolation-fixtures)
-      [[ "${mode}" == "full" && ${python_isolation_fixtures} == 0 ]] || {
-        usage
-        exit 2
-      }
-      python_isolation_fixtures=1
       ;;
     *)
       usage
@@ -667,11 +589,6 @@ fi
 
 if ((desktop_only_fixtures)); then
   validate_desktop_only_fixtures
-fi
-if ((python_isolation_fixtures)); then
-  validate_python_isolation_fixtures
-fi
-if ((desktop_only_fixtures || python_isolation_fixtures)); then
   exit 0
 fi
 

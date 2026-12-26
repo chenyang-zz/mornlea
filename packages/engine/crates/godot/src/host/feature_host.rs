@@ -14,7 +14,7 @@ use super::catalog::{
     FeatureManifest, PlanResult, RUST_STEP_MESH_BUDGET, json_string_array, plan_from_manifests,
     validate_family_descriptors,
 };
-use super::loader::{load_catalog, load_declared_descriptors};
+use super::loader::{decode_activation_args, load_catalog, load_declared_descriptors};
 use super::mounted::MountedFeature;
 
 pub(super) fn error_label(error: ClientError) -> &'static str {
@@ -45,6 +45,7 @@ pub(crate) struct MornleaFeatureHost {
     pub(super) rust_epoch: Option<SessionEpoch>,
     pub(super) admitted: bool,
     pub(super) has_terrain: bool,
+    pub(super) has_generic_typed: bool,
     pub(super) terrain_stats: Option<RustTerrainReport>,
     pub(super) last_frame_stamp: Option<(u64, u64)>,
     #[base]
@@ -66,6 +67,7 @@ impl INode for MornleaFeatureHost {
             rust_epoch: None,
             admitted: false,
             has_terrain: false,
+            has_generic_typed: false,
             terrain_stats: None,
             last_frame_stamp: None,
             base,
@@ -86,6 +88,38 @@ impl INode for MornleaFeatureHost {
 
 #[godot_api]
 impl MornleaFeatureHost {
+    #[func]
+    fn activate_rust_catalog(
+        &mut self,
+        catalog_path: GString,
+        bridge_path: GString,
+        epoch: i64,
+        config: VarDictionary,
+        endpoint: Variant,
+        identity: Variant,
+    ) -> GString {
+        let path = bridge_path.to_string();
+        let Some(bridge) = self.base().try_get_node_as::<MornleaClientBridge>(&path) else {
+            return GString::from(
+                PlanResult::failed(vec![format!("bridge node is missing at {path}")])
+                    .to_json()
+                    .as_str(),
+            );
+        };
+        let (spec, initial_connect) = match decode_activation_args(&config, &endpoint, &identity) {
+            Ok(parsed) => parsed,
+            Err(err) => return GString::from(PlanResult::failed(vec![err]).to_json().as_str()),
+        };
+        let plan = self.activate_catalog_with_connection(
+            &catalog_path.to_string(),
+            bridge,
+            epoch,
+            spec,
+            initial_connect,
+        );
+        GString::from(plan.to_json().as_str())
+    }
+
     #[func]
     fn last_rust_failure(&self) -> GString {
         GString::from(self.last_rust_failure.as_str())
@@ -147,9 +181,20 @@ impl MornleaFeatureHost {
     pub(crate) fn activate_catalog_typed(
         &mut self,
         catalog_path: &str,
+        bridge: Gd<MornleaClientBridge>,
+        epoch: i64,
+        spec: CoreOpenSpec,
+    ) -> PlanResult {
+        self.activate_catalog_with_connection(catalog_path, bridge, epoch, spec, None)
+    }
+
+    fn activate_catalog_with_connection(
+        &mut self,
+        catalog_path: &str,
         mut bridge: Gd<MornleaClientBridge>,
         epoch: i64,
         spec: CoreOpenSpec,
+        initial_connect: Option<(Endpoint, ClientIdentity)>,
     ) -> PlanResult {
         if self.rust_retiring {
             return PlanResult::failed(vec![
@@ -176,6 +221,12 @@ impl MornleaFeatureHost {
         };
         self.bridge = Some(bridge.clone());
         self.rust_token = Some(token);
+        if let Some((endpoint, identity)) = initial_connect
+            && let Err(failure) = self.connect_typed(endpoint, identity)
+        {
+            self.close_rust();
+            return PlanResult::failed(vec![failure]);
+        }
         let live_descriptors = match bridge.bind().family_descriptors_typed(token) {
             Ok(descriptors) => descriptors,
             Err(err) => {
@@ -209,13 +260,18 @@ impl MornleaFeatureHost {
         if !result.ok {
             return result;
         }
-        self.has_terrain = self.instances.iter().any(|(id, _)| {
-            manifests.get(id).is_some_and(|m| {
-                m.required_bridge_families
-                    .iter()
-                    .any(|f| f.starts_with("terrain@"))
-            })
+        self.has_terrain = self.instances.iter().any(|(id, inst)| {
+            !matches!(inst, MountedFeature::Generic(_))
+                && manifests.get(id).is_some_and(|m| {
+                    m.required_bridge_families
+                        .iter()
+                        .any(|f| f.starts_with("terrain@"))
+                })
         });
+        self.has_generic_typed = self
+            .instances
+            .iter()
+            .any(|(_, inst)| inst.accepts_generic_typed_frame());
         self.last_rust_failure.clear();
         result
     }
@@ -437,6 +493,7 @@ impl MornleaFeatureHost {
         self.rust_epoch = None;
         self.rust_retiring = false;
         self.has_terrain = false;
+        self.has_generic_typed = false;
         self.bridge = None;
         self.bridge_path.clear();
         true

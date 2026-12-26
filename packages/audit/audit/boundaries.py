@@ -358,6 +358,15 @@ def scan_godot_script_discipline(
     findings: list[GodotDisciplineFinding] = []
     host_dirs = set(GODOT_HOST_SCRIPT_DIRS)
 
+    if (root / "addons" / "py4godot").exists():
+        findings.append(
+            GodotDisciplineFinding(
+                "addons/py4godot",
+                "embedded-python-forbidden",
+                "py4godot addon is retired",
+            )
+        )
+
     scanned_dirs = set(GODOT_PROTOCOL_SCRIPT_DIRS) | host_dirs
     for rel_dir in scanned_dirs:
         dir_path = root / rel_dir
@@ -378,6 +387,14 @@ def scan_godot_script_discipline(
                 file_p = cur_p / file
                 source = file_p.read_text(encoding="utf-8", errors="replace")
                 rel_file = file_p.relative_to(root).as_posix()
+                if file.endswith(".py") or file.endswith(".pyi"):
+                    findings.append(
+                        GodotDisciplineFinding(
+                            rel_file,
+                            "embedded-python-forbidden",
+                            "embedded Python script inside Godot project",
+                        )
+                    )
 
                 # Protocol findings
                 for magic in GODOT_WIRE_MAGICS:

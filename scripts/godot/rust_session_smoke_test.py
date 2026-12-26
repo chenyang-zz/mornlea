@@ -34,12 +34,12 @@ LOG = "\n".join(
     [
         "[mornlea-lifecycle] rust-init=scene",
         "[mornlea-lifecycle] rust-init=main-loop",
-        "[mornlea-lifecycle] python-init=host",
-        "[mornlea-rust-session] python-release=consumer",
+        "[mornlea-lifecycle] host-init=app",
+        "[mornlea-rust-session] host-release=consumer",
         "[mornlea-rust-session] native-release=core",
         "[mornlea-rust-session] session=complete",
-        "[mornlea-lifecycle] python-deinit=features",
-        "[mornlea-lifecycle] python-deinit=bridge",
+        "[mornlea-lifecycle] host-deinit=features",
+        "[mornlea-lifecycle] host-deinit=bridge",
         "[mornlea-lifecycle] rust-deinit=main-loop",
         "[mornlea-lifecycle] rust-deinit=scene",
     ]
@@ -115,7 +115,7 @@ class RunnerTests(unittest.TestCase):
             LOG.replace("native-release=core", "native-release=missing"),
             LOG + "\nERROR: native failed",
             LOG + "\ninstances leaked",
-            LOG.replace("python-release=consumer", "session=complete"),
+            LOG.replace("host-release=consumer", "session=complete"),
         ):
             with self.subTest(value=value), self.assertRaises(ValueError):
                 runner.validate_log(value)
@@ -209,44 +209,6 @@ class RunnerTests(unittest.TestCase):
             (engine / "uncommitted.rs").write_text("untracked runtime source")
             with self.assertRaisesRegex(ValueError, "uncommitted"):
                 runner.source_identity(root)
-
-    def test_python_identity_separates_generated_cache_from_static_runtime(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            scripts = root / "scripts/godot"
-            (scripts / "py4godot").mkdir(parents=True)
-            (scripts / "python-version.env").write_text(
-                "PY4GODOT_CPYTHON_VERSION=3.14.4\n"
-            )
-            (scripts / "py4godot/build-inputs.env").write_text(
-                "PY4GODOT_HARDENED_LOADER_SHA256="
-                + hashlib.sha256(b"loader").hexdigest()
-                + "\n"
-                "PY4GODOT_HARDENED_ARTIFACT_SHA256=" + "a" * 64 + "\n"
-            )
-            project = root / "project"
-            runtime = project / "addons/py4godot/cpython-3.14.4-darwin64/python"
-            (runtime / "bin").mkdir(parents=True)
-            (runtime / "lib").mkdir()
-            (runtime / "bin/pythonscript.dylib").write_bytes(b"loader")
-            (runtime / "bin/python3.14").write_bytes(b"executable")
-            (runtime / "lib/libpython3.14.dylib").write_bytes(b"library")
-            before = runner.python_identity(root, project)
-            cache = runtime / "lib/__pycache__"
-            cache.mkdir()
-            (cache / "module.pyc").write_bytes(b"generated")
-            after = runner.python_identity(root, project)
-            self.assertEqual(before["static_sha256"], after["static_sha256"])
-            self.assertNotEqual(before["artifact_sha256"], after["artifact_sha256"])
-            self.assertEqual(
-                after["generated_cache_paths"],
-                ["cpython-3.14.4-darwin64/python/lib/__pycache__/module.pyc"],
-            )
-            (cache / "ordinary.py").write_bytes(b"source")
-            self.assertNotEqual(
-                after["static_sha256"],
-                runner.python_identity(root, project)["static_sha256"],
-            )
 
     def test_stale_result_is_refused_before_process_launch(self):
         with tempfile.TemporaryDirectory() as directory:

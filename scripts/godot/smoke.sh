@@ -5,14 +5,14 @@ script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 repository_root="$(cd -- "${script_dir}/../.." && pwd -P)"
 project_root="${repository_root}/apps/mornlea-godot"
 iterations=100
-isolated_python="false"
+isolated="false"
 core="default"
 core_selected="false"
 exercise_session="false"
 smoke_root=""
 
 usage() {
-  printf 'usage: %s [--iterations POSITIVE_INTEGER] [--isolated-python] [--core rust --exercise-session]\n' "${0##*/}" >&2
+  printf 'usage: %s [--iterations POSITIVE_INTEGER] [--isolated] [--core rust --exercise-session]\n' "${0##*/}" >&2
 }
 
 cleanup() {
@@ -34,8 +34,8 @@ while (($# > 0)); do
       iterations="$2"
       shift 2
       ;;
-    --isolated-python)
-      isolated_python="true"
+    --isolated)
+      isolated="true"
       shift
       ;;
     --core)
@@ -73,9 +73,7 @@ if [[ "${core_selected}" == "true" || "${exercise_session}" == "true" ]]; then
     printf '%s\n' 'Rust session smoke requires the qualified Darwin arm64 sandbox policy' >&2
     exit 1
   }
-  "${script_dir}/build-python-runtime.sh" --verify --offline
   "${script_dir}/build-extension.sh" --verify
-  # Qualification builds use the existing native artifact owners and no production fallback.
   export CARGO_TARGET_DIR="${repository_root}/packages/engine/target"
   rustup run 1.97.1 cargo build --manifest-path "${repository_root}/packages/engine/Cargo.toml" \
     --package godot@0.1.0 --locked --target aarch64-apple-darwin --features runtime-qualification
@@ -121,9 +119,9 @@ check_lifecycle() {
   local -a markers=(
     "[mornlea-lifecycle] rust-init=scene"
     "[mornlea-lifecycle] rust-init=main-loop"
-    "[mornlea-lifecycle] python-init=host"
-    "[mornlea-lifecycle] python-deinit=features"
-    "[mornlea-lifecycle] python-deinit=bridge"
+    "[mornlea-lifecycle] host-init=app"
+    "[mornlea-lifecycle] host-deinit=features"
+    "[mornlea-lifecycle] host-deinit=bridge"
     "[mornlea-lifecycle] rust-deinit=main-loop"
     "[mornlea-lifecycle] rust-deinit=scene"
   )
@@ -132,8 +130,6 @@ check_lifecycle() {
     require_marker_once "${output}" "${marker}" || return 1
   done
 
-  # Editor lifecycle is optional in exported builds, but when present it must be paired
-  # and nested between Scene and MainLoop in exact reverse shutdown order.
   if grep -Fq -- "${rust_editor_init}" <<<"${output}" || grep -Fq -- "${rust_editor_deinit}" <<<"${output}"; then
     require_marker_once "${output}" "${rust_editor_init}" || return 1
     require_marker_once "${output}" "${rust_editor_deinit}" || return 1
@@ -141,9 +137,9 @@ check_lifecycle() {
       "[mornlea-lifecycle] rust-init=scene" \
       "${rust_editor_init}" \
       "[mornlea-lifecycle] rust-init=main-loop" \
-      "[mornlea-lifecycle] python-init=host" \
-      "[mornlea-lifecycle] python-deinit=features" \
-      "[mornlea-lifecycle] python-deinit=bridge" \
+      "[mornlea-lifecycle] host-init=app" \
+      "[mornlea-lifecycle] host-deinit=features" \
+      "[mornlea-lifecycle] host-deinit=bridge" \
       "[mornlea-lifecycle] rust-deinit=main-loop" \
       "${rust_editor_deinit}" \
       "[mornlea-lifecycle] rust-deinit=scene"
@@ -169,24 +165,14 @@ find_crash_reports() {
   done
 }
 
-# Materialize both exact native units once; each iteration exercises only project startup
-# and teardown so compilation time cannot hide lifecycle leaks or ordering failures.
-"${script_dir}/build-python-runtime.sh" --verify --offline >/dev/null
 "${script_dir}/build-extension.sh" --verify >/dev/null
 
 smoke_root="$(mktemp -d "${TMPDIR:-/tmp}/mornlea-godot-smoke.XXXXXX")"
 isolated_home="${smoke_root}/home"
 isolated_bin="${smoke_root}/bin"
-forbidden_pythonpath="${smoke_root}/forbidden-pythonpath"
 mkdir -p -- \
   "${isolated_home}/Library/Logs/DiagnosticReports" \
-  "${isolated_bin}" \
-  "${forbidden_pythonpath}"
-
-# A non-isolated interpreter imports this ambient hook and fails immediately. The
-# embedded runtime must ignore it together with Python home, startup, and user-site data.
-printf '%s\n' 'raise RuntimeError("ambient Python environment reached Mornlea smoke")' \
-  > "${forbidden_pythonpath}/sitecustomize.py"
+  "${isolated_bin}"
 
 godot_binary="$(resolve_godot_binary)"
 [[ -x "${godot_binary}" ]] || {
@@ -213,22 +199,13 @@ for ((iteration = 1; iteration <= iterations; iteration++)); do
     --quit-after 30
     -- "--mornlea-smoke-token=${smoke_token}"
   )
-  if [[ "${isolated_python}" == "true" ]]; then
-    # deny-network.sh preserves the sandbox-exec deny network* policy on both platforms.
-    # The sandbox denies network access and supplies no executable search path, so the
-    # project can succeed only with its checked-in, embedded Python distribution.
+  if [[ "${isolated}" == "true" ]]; then
     run_command=(
       "${script_dir}/deny-network.sh"
       /usr/bin/env
       HOME="${isolated_home}"
       TMPDIR="${smoke_root}"
       PATH="${isolated_bin}"
-      PYTHONHOME="${forbidden_pythonpath}"
-      PYTHONPATH="${forbidden_pythonpath}"
-      PYTHONSTARTUP="${forbidden_pythonpath}/sitecustomize.py"
-      PYTHONNOUSERSITE=1
-      PYTHONUSERBASE="${smoke_root}/forbidden-user-base"
-      PIP_CONFIG_FILE=/dev/null
       "${godot_binary}"
       "${command_args[@]}"
     )
@@ -241,7 +218,7 @@ for ((iteration = 1; iteration <= iterations; iteration++)); do
     printf 'Godot lifecycle smoke failed on iteration %s.\n' "${iteration}" >&2
     exit 1
   fi
-  if grep -Eiq -- 'ERROR:|SCRIPT ERROR:|leaked at exit|instances leaked|resources still in use at exit|orphan (StringName|NodePath)|interpreter.+not finalized|features?.+still active|fatal python error|segmentation fault|abort trap' <<<"${output}"; then
+  if grep -Eiq -- 'ERROR:|SCRIPT ERROR:|leaked at exit|instances leaked|resources still in use at exit|orphan (StringName|NodePath)|features?.+still active|segmentation fault|abort trap' <<<"${output}"; then
     printf '%s\n' "${output}" >&2
     printf 'Godot lifecycle smoke reported an error or leak on iteration %s.\n' "${iteration}" >&2
     exit 1
@@ -264,5 +241,5 @@ for ((iteration = 1; iteration <= iterations; iteration++)); do
   fi
 done
 
-printf 'Godot lifecycle smoke passed: iterations=%s isolated_python=%s.\n' \
-  "${iterations}" "${isolated_python}"
+printf 'Godot lifecycle smoke passed: iterations=%s isolated=%s.\n' \
+  "${iterations}" "${isolated}"

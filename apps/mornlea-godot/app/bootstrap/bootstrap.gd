@@ -1,11 +1,8 @@
 extends Node
 
-# Bootstrap intentionally owns diagnostics only; it never imports Python features or
-# starts networking before both native extensions have passed identity checks.
 const SETUP_REQUIRED_SCENE: PackedScene = preload("res://app/bootstrap/setup_required.tscn")
 const APP_ROOT_SCENE_PATH := "res://app/host/app_root.tscn"
 const EXPECTED_GODOT_VERSION := "4.7.2-stable"
-const PYTHON_DESCRIPTOR := "res://addons/py4godot/python.gdextension"
 const BRIDGE_DESCRIPTOR := "res://addons/mornlea_bridge/mornlea_bridge.gdextension"
 
 
@@ -15,22 +12,14 @@ func _runtime_profile() -> String:
 
 func _required_artifacts() -> Array:
 	var linux := OS.get_name() == "Linux"
-	var runtime := "cpython-3.14.4-linux64" if linux else "cpython-3.14.4-darwin64"
 	var suffix := "so" if linux else "dylib"
 	var bridge_platform := "linux-x86_64" if linux else "macos-universal"
 	var profile := _runtime_profile()
-	var python_root := "res://addons/py4godot/%s/python/" % runtime
 	var bridge_root := "res://addons/mornlea_bridge/bin/%s/%s/" % [bridge_platform, profile]
-	var artifacts := [
-		{"id": "python-extension", "path": PYTHON_DESCRIPTOR},
-		{"id": "python-plugin", "path": python_root + "bin/pythonscript." + suffix},
-		{"id": "python-bridge", "path": python_root + "bin/main." + suffix},
-		{"id": "python-interpreter", "path": python_root + "lib/libpython3.14." + suffix},
-		{"id": "python-stdlib", "path": python_root + "lib/python3.14/os.py"},
+	return [
 		{"id": "project-bridge-extension", "path": BRIDGE_DESCRIPTOR},
 		{"id": "project-bridge-library", "path": bridge_root + "libmornlea_godot." + suffix},
 	]
-	return artifacts
 
 
 func _ready() -> void:
@@ -38,25 +27,26 @@ func _ready() -> void:
 	var missing := _missing_artifacts()
 	var mismatched := _identity_mismatches(target)
 	var prepare_command := (
-		"scripts/godot/build-python-runtime.sh --verify --offline"
-		+ " && scripts/godot/build-extension.sh --target %s --profile debug --verify" % target
+		"scripts/godot/build-extension.sh --target %s --profile debug --verify" % target
 	)
 	if missing.is_empty() and mismatched.is_empty():
 		if not ClassDB.class_exists("MornleaClientBridge"):
 			mismatched.append("project-bridge-class")
 		elif not ClassDB.class_exists("MornleaFramePacer"):
 			mismatched.append("project-bridge-frame-pacer")
-		elif _handoff_to_python():
+		elif not ClassDB.class_exists("MornleaAppRoot") or not ClassDB.class_exists("MornleaFeatureHost"):
+			mismatched.append("project-host-classes")
+		elif _handoff_to_host():
 			print(
 				(
 					"[mornlea-bootstrap] state=ready target=%s missing=none mismatched=none"
-					+ " python=imported session=host-owned"
+					+ " host=rust session=host-owned"
 				)
 				% target
 			)
 			return
 		else:
-			mismatched.append("python-host-load")
+			mismatched.append("rust-host-load")
 	var setup_required := SETUP_REQUIRED_SCENE.instantiate()
 	add_child(setup_required)
 	setup_required.configure(target, missing, mismatched, prepare_command)
@@ -65,17 +55,13 @@ func _ready() -> void:
 	print(
 		(
 			"[mornlea-bootstrap] state=setup-required target=%s missing=%s mismatched=%s"
-			+ " prepare=%s python=not-imported network=not-started"
+			+ " prepare=%s host=not-loaded network=not-started"
 		)
 		% [target, missing_text, mismatched_text, prepare_command]
 	)
 
 
-func _handoff_to_python() -> bool:
-	# The path is loaded only after both native distribution identities pass, so
-	# opening an incomplete checkout never parses or instantiates Python scripts.
-	if not ResourceLoader.get_recognized_extensions_for_type("Script").has("py"):
-		return false
+func _handoff_to_host() -> bool:
 	var resource := ResourceLoader.load(APP_ROOT_SCENE_PATH, "PackedScene", ResourceLoader.CACHE_MODE_REUSE)
 	if not resource is PackedScene:
 		return false
@@ -110,17 +96,6 @@ func _identity_mismatches(target: String) -> PackedStringArray:
 		mismatched.append("godot-version")
 	if target.begins_with("unsupported-"):
 		mismatched.append("desktop-target")
-	# Descriptor text is inspected without loading either extension, preserving the
-	# project's ability to open when generated binaries are absent or incompatible.
-	if FileAccess.file_exists(PYTHON_DESCRIPTOR):
-		if not _file_contains(PYTHON_DESCRIPTOR, 'entry_symbol = "initialize_pythonscript"'):
-			mismatched.append("python-extension-entry-symbol")
-		if not _file_contains(PYTHON_DESCRIPTOR, 'version = "4.7-alpha-21"'):
-			mismatched.append("python-extension-version")
-		var python_runtime := "cpython-3.14.4-linux64" if OS.get_name() == "Linux" else "cpython-3.14.4-darwin64"
-		var python_suffix := "so" if OS.get_name() == "Linux" else "dylib"
-		if not _file_contains(PYTHON_DESCRIPTOR, '%s = "%s/python/bin/pythonscript.%s"' % [selector, python_runtime, python_suffix]):
-			mismatched.append("python-extension-target")
 	if FileAccess.file_exists(BRIDGE_DESCRIPTOR):
 		if not _file_contains(BRIDGE_DESCRIPTOR, 'entry_symbol = "gdext_rust_init"'):
 			mismatched.append("project-bridge-entry-symbol")
@@ -142,7 +117,6 @@ func _file_contains(path: String, expected: String) -> bool:
 
 
 func _target_triple() -> String:
-	# Platform scope is deliberately desktop-only; unsupported targets fail closed.
 	if OS.get_name() == "Linux" and Engine.get_architecture_name() == "x86_64":
 		return "x86_64-unknown-linux-gnu"
 	if OS.get_name() != "macOS":

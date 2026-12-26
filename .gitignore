@@ -53,7 +53,7 @@ mem.prof
 # 设备确认通道（scripts/agents/confirm）的 Node 工具链产物
 **/node_modules/
 
-# Python bytecode caches written by the locked Godot Python checks
+# Python bytecode caches
 __pycache__/
 scripts/agents/.npm-cache/
 

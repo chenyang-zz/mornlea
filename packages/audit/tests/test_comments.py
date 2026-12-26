@@ -288,11 +288,8 @@ def test_collect_first_party_sources_skips_declared_trees(tmp_path: Path) -> Non
         "packages/core/testdata/localized.ts": "const text = 'text';\n",
         "scripts/check.mjs": "export const ok = true;\n",
         "apps/game/main.gd": "extends Node\n",
-        "apps/mornlea-godot/addons/py4godot/copied.gd": "# Upstream runtime.\n",
-        "apps/mornlea-godot/addons/py4godot/xterm.js": "`unclosed third-party terminfo",
         "apps/mornlea-godot/addons/mornlea_bridge/owned.gd": "# First-party bridge.\n",
         "apps/mornlea-godot/addons/mornlea_tools/controller.gd": "# Project-owned plugin.\nextends Node\n",
-        "apps/game/addons/py4godot/local.gd": "# Another app owns this source.\nextends Node\n",
         "packages/core/vendor/copied.go": "package copied\n",
         "packages/core/generated/schema.go": "package generated\n",
         "packages/engine/target/debug/build.rs": "fn main() {}\n",
@@ -310,7 +307,6 @@ def test_collect_first_party_sources_skips_declared_trees(tmp_path: Path) -> Non
     sources = collect_first_party_sources(tmp_path)
     collected = [s.path for s in sources]
     expected = [
-        "apps/game/addons/py4godot/local.gd",
         "apps/game/main.gd",
         "apps/mornlea-godot/addons/mornlea_bridge/owned.gd",
         "apps/mornlea-godot/addons/mornlea_tools/controller.gd",

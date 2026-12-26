@@ -1,6 +1,0 @@
-[gd_scene load_steps=2 format=3]
-
-[ext_resource type="Script" path="res://tests/scripts/python_runtime_probe.py" id="1_python"]
-
-[node name="PythonRuntimeProbe" type="Node"]
-script = ExtResource("1_python")
