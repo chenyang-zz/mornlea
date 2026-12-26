@@ -324,7 +324,15 @@ def test_repo_scan_first_party_sources(repo_root: Path) -> None:
         covered_languages.add(lang)
         extract_comments(s.data, lang)
 
-    for req_lang in ["rust", "c", "javascript", "gdscript", "python"]:
+    for req_lang in [
+        "rust",
+        "c",
+        "shader",
+        "shell",
+        "javascript",
+        "gdscript",
+        "python",
+    ]:
         assert req_lang in covered_languages, (
             f"Missing language coverage in repo: {req_lang}"
         )
@@ -333,7 +341,42 @@ def test_repo_scan_first_party_sources(repo_root: Path) -> None:
     assert len(findings) == 0, f"Task IDs found in repository comments: {findings}"
 
 
-def test_active_non_go_sources_have_no_han_comments(repo_root: Path) -> None:
+def test_shell_shader_and_python_docstring_han_scanning() -> None:
+    sources = [
+        Source(
+            path="scripts/sample.sh",
+            data=(
+                "#!/usr/bin/env bash\n"
+                "count=${#items[@]}\n"
+                'msg="# \u4e2d\u6587\u5b57\u7b26\u4e32"\n'
+                "# \u4e2d\u6587\u6ce8\u91ca\n"
+            ).encode(),
+        ),
+        Source(
+            path="apps/sample.gdshader",
+            data="shader_type spatial;\n// \u4e2d\u6587\u7740\u8272\u5668\n".encode(),
+        ),
+        Source(
+            path="packages/sample.py",
+            data=(
+                '"""\u6a21\u5757\u6587\u6863."""\n'
+                'TEXT = "\u5b57\u7b26\u4e32"\n'
+                "def run():\n"
+                '    """\u51fd\u6570\u6587\u6863."""\n'
+                "    return TEXT\n"
+            ).encode(),
+        ),
+    ]
+    findings = scan_comment_language(sources)
+    assert [(f.path, f.line) for f in findings] == [
+        ("apps/sample.gdshader", 2),
+        ("packages/sample.py", 1),
+        ("packages/sample.py", 4),
+        ("scripts/sample.sh", 4),
+    ]
+
+
+def test_first_party_sources_have_no_han_comments(repo_root: Path) -> None:
     active_sources = collect_first_party_sources(repo_root)
     assert active_sources
     han_findings = scan_comment_language(active_sources)

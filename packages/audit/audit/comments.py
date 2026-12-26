@@ -1,16 +1,32 @@
 """Multilingual comment extraction, language auditing, and task identifier scanner."""
 
-from dataclasses import dataclass, field
+import ast
 import os
-from pathlib import Path
 import re
+from dataclasses import dataclass, field
+from pathlib import Path
 
-from audit.comment_js import CommentToken as CommentToken
-from audit.comment_lexers import (
-    extract_comments as extract_comments,
-    python_string_end as python_string_end,
-)
+from audit.comment_js import CommentToken
+from audit.comment_lexers import extract_comments, python_string_end
 from audit.common import get_repo_root
+
+__all__ = [
+    "EXCLUDED_DIRECTORIES",
+    "FIRST_PARTY_SOURCE_ROOTS",
+    "TASK_ID_PATTERN",
+    "CommentToken",
+    "Finding",
+    "Source",
+    "collect_first_party_sources",
+    "comment_language_for_path",
+    "contains_han",
+    "extract_comments",
+    "is_copied_license_file",
+    "is_han",
+    "python_string_end",
+    "scan_comment_language",
+    "scan_comment_task_ids",
+]
 
 FIRST_PARTY_SOURCE_ROOTS = ("apps", "packages", "scripts")
 
@@ -91,8 +107,12 @@ def comment_language_for_path(path: str | Path) -> str | None:
         return "go"
     if suffix == ".rs":
         return "rust"
-    if suffix in (".c", ".h"):
+    if suffix in (".c", ".h", ".m"):
         return "c"
+    if suffix in (".gdshader", ".gdshaderinc"):
+        return "shader"
+    if suffix == ".sh":
+        return "shell"
     if suffix == ".py":
         return "python"
     if suffix == ".gd":
@@ -164,6 +184,35 @@ def scan_comment_language(
             for line_offset, line in enumerate(comment.text.split("\n")):
                 if not contains_han(line):
                     continue
+                findings.append(
+                    Finding(
+                        path=source.path,
+                        line=start_line + line_offset,
+                        text=line.strip(),
+                    )
+                )
+        if lang == "python":
+            findings.extend(_python_docstring_han_findings(source))
+    return findings
+
+
+def _python_docstring_han_findings(source: Source) -> list[Finding]:
+    try:
+        tree = ast.parse(source.data.decode("utf-8", errors="replace"))
+    except SyntaxError:
+        return []
+    findings: list[Finding] = []
+    for node in ast.walk(tree):
+        if not isinstance(
+            node, (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)
+        ):
+            continue
+        doc = ast.get_docstring(node, clean=False)
+        if not doc or not contains_han(doc):
+            continue
+        start_line = node.body[0].lineno if node.body else 1
+        for line_offset, line in enumerate(doc.split("\n")):
+            if contains_han(line):
                 findings.append(
                     Finding(
                         path=source.path,
