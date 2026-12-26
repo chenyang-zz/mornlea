@@ -8,9 +8,9 @@ Interface baseline: the [target runtime interface map](../../../docs/runtime-int
 
 ## Ownership and design decisions
 
-Rust client-core is the UI data owner. It publishes typed views and validates intent tokens, command order, and confirmed outcomes. Embedded Python maps those views to Godot Control trees, focus state, and bounded event routing. Inventory/container state is never reconstructed in Python from wire bytes. Capture fixtures use the same typed views as runtime presentation.
+Rust client-core is the UI data owner. It publishes typed views and validates intent tokens, command order, and confirmed outcomes. Pure Rust `godot-rust` feature nodes in `packages/engine/crates/godot` map those views to Godot Control trees, focus state, and bounded event routing. Inventory/container state is never reconstructed in presentation nodes from wire bytes. Capture fixtures use the same typed views as runtime presentation.
 
-Godot Control is selected, so there is no open WebView-versus-Control decision. Retain React/WebView only to characterize existing behavior offline and to run the previous release. Reject extending WebView because it expands a non-target product owner; reject production GDScript because embedded Python is the final feature language.
+Godot Control is selected, so there is no open WebView-versus-Control decision. Retain React/WebView only to characterize existing behavior offline and to run the previous release. Reject extending WebView because it expands a non-target product owner; reject production GDScript and embedded Python/Py4Godot because pure Rust (`godot-rust`) is the final feature language.
 
 ## Risks and migration
 

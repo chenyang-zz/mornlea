@@ -1,6 +1,6 @@
 ---
 doc_id: test-quickstart
-doc_revision: 2026-12-24.2
+doc_revision: 2026-12-26.1
 language: en
 counterpart: test-quickstart.zh.md
 ---
@@ -45,16 +45,16 @@ Override the item label with `inventory.selected_name` of up to 32 UTF-8 bytes. 
 
 Subscribe to `slot_requested(index)` and `swap_requested()`. Use `set_ui_blocked(true)` for a menu and `clear_hud()` on disconnect or reset. To run the HUD and mining feedback without the desktop scene, pass `res://config/rust_feature_catalog.tres` as the first argument to `activate_rust_catalog` on the feature host. The adapter forwards confirmed inventory and survival changes, and requests slot selection through the host. The Rust session currently supplies no `extras`, `vitals` or `context`. Successive selections follow the pending target. Only confirmations move the outline. Call `reject_slot(index)` after a failed submission. Listen to `spectator_requested(action)` and `bubble_popped(volume, pitch)` for spectator actions and bubble sounds.
 
-The [desktop scene](../../apps/mornlea-godot/README.md) loads the Rust hotbar through `metadata/rust_entry_scene_path`. The host negotiates one pull per step when it activates the catalog. A feature that implements both frame callbacks receives the scene view.
+The [desktop scene](../../apps/mornlea-godot/README.md) mounts native Rust (`godot-rust`) feature nodes directly, including `MornleaHudBar` via `metadata/rust_entry_scene_path`. On each step, `MornleaFeatureHost` pulls one validated crate-internal `PresentationFrame` directly from `MornleaClientBridge` without Variant marshaling for Rust features, skips mesh jobs when no terrain feature is active, and enables `far_terrain` only when a qualification probe implements `apply_typed_frame`. `MornleaClientBridge` continues to expose the Godot-callable view methods below for external callers and qualification scripts:
 
-| Active consumers | Bridge method | Mesh jobs per step |
+| Caller / active consumers | Bridge method | Mesh jobs per step |
 | --- | --- | --- |
 | Standalone HUD and mining feedback | `pull_ui_frame` | 0 |
 | Scene and compatible HUD | `pull_scene_ui_frame` | Adaptive, up to 32 |
 | Scene only | `pull_scene_frame` | Adaptive, up to 32 |
-| Typed consumer that needs the full frame, or a bridge without the requested UI method | `pull_typed_frame` | Adaptive, up to 32 |
+| Qualification probe needing the full Variant frame | `pull_typed_frame` | Adaptive, up to 32 |
 
-The UI view requires explicit `metadata/accepts_ui_frame = true`. It includes `session`, `input`, `player-view`, `inventory-ui` and `world-ui`. Rust validates one complete snapshot before returning `scene_frame` and `ui_frame` together. The host checks both views against the step's epoch, frame index and confirmed revision before it submits terrain or updates either consumer. A failed pull or invalid view keeps the previous publication. The host waits until the next step to pull again.
+The UI view requires explicit `metadata/accepts_ui_frame = true`. It includes `session`, `input`, `player-view`, `inventory-ui` and `world-ui`. Rust validates one complete snapshot before publishing or returning `scene_frame` and `ui_frame` together. The host checks epoch, frame index and confirmed revision before submitting terrain or updating consumers. A failed pull or invalid view keeps the previous publication until the next step.
 
 Call `set_hud_sprites(textures)` with a replacement set of `Texture2D` or `AtlasTexture` values. Keys include `hotbar`, `hotbar_selection`, `crosshair`, `item/1`, `heart/full` and `food/half`. Omitted textures use project defaults. An empty dictionary restores all defaults. Invalid input preserves the installed textures. See the [sprite mapping](../../packages/engine/crates/godot/src/hud/paint/sprites.rs) for all keys.
 

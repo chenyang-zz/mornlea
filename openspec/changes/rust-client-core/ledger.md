@@ -1,5 +1,11 @@
 # rust-client-core ledger
 
+## 2026-12-26 — pure-Rust Godot host supersession note
+
+- Architecture addendum: subsequent to the historical F3 completion recorded below at `2cea2020091168ea5a6845517bc49ccbdbae0268`, Py4Godot and embedded CPython were removed from `apps/mornlea-godot`.
+- Current ownership: Godot host lifecycle and feature presentation now live in pure Rust `godot-rust` `#[derive(GodotClass)]` nodes in `packages/engine/crates/godot` (`MornleaClientBridge`, `MornleaFramePacer`, `MornleaAppRoot`, `MornleaFeatureHost`, and feature nodes), while production GDScript remains strictly limited to `app/bootstrap/{bootstrap,setup_required}.gd` for missing-native diagnostics. The standalone companion Python Agent service (`packages/agent`) remains separate and unaffected.
+- Preservation: all historical ledger entries below remain verbatim pre-cutover records.
+
 ## 2026-10-11 — remaining runtime qualification authorized
 
 - User request: finish the explicitly outstanding native, 100-process, real F2

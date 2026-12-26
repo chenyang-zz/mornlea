@@ -4,7 +4,7 @@ Unsplit nodes retain the exact files, APIs, algorithms, red/green cases, command
 
 ## Node 2.4a: Target wrapper routing
 
-Controller owns only `scripts/godot/{godot,fetch,build-python-runtime,build-extension}.sh` and `scripts/godot/platform/dispatch_check.py` and `scripts/godot/platform/dispatch_check_test.py`. Consume accepted per-target preparation providers and manifest; reject wrong actual host before build and preserve qualified Darwin path. Table-test macos/windows/linux dispatch, missing provider, wrong architecture and accidental non-target payload. Run `python3 -m unittest discover -s scripts/godot/platform -p dispatch_check_test.py`, project check and each actual-host provider self-check. Commit wrappers only; launcher/export/report are excluded. Rollback restores wrappers and keeps accepted target payloads intact.
+Controller owns only `scripts/godot/{godot,fetch,build-extension}.sh` and `scripts/godot/platform/dispatch_check.py` and `scripts/godot/platform/dispatch_check_test.py`. Consume accepted per-target preparation providers and manifest; reject wrong actual host before build and preserve qualified Darwin path. Table-test macos/windows/linux dispatch, missing provider, wrong architecture and accidental non-target payload. Run `python3 -m unittest discover -s scripts/godot/platform -p dispatch_check_test.py`, `scripts/godot/validate-project.sh`, and each actual-host provider self-check. Commit wrappers only; launcher/export/report are excluded. Rollback restores wrappers and keeps accepted target payloads intact.
 
 ## Node 2.4b: Real native launcher
 

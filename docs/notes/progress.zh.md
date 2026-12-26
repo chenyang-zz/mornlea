@@ -1,6 +1,6 @@
 ---
 doc_id: implementation-progress
-doc_revision: 2026-12-24.1
+doc_revision: 2026-12-26.1
 language: zh-CN
 counterpart: progress.md
 ---
@@ -17,6 +17,6 @@ counterpart: progress.md
 ## 迁移进展
 
 - [Rust 客户端核心](../../openspec/changes/rust-client-core/tasks.md)已完成清单中的实现任务。[Rust 服务端](../../openspec/changes/rust-authoritative-server/tasks.md)仍需显式启用，待完成项包括行为一致性验证、主机时钟测试和主世界以外的伙伴生成。
-- Godot 桌面端仍为可选试验版本。[目标架构](../architecture-target.zh.md)由 Rust 负责权威逻辑，Godot 和内嵌 Python 负责呈现。[默认客户端切换](../../openspec/changes/godot-default-client-switch/proposal.md)尚在计划中。
+- Godot 桌面端仍为可选试验版本。[目标架构](../architecture-target.zh.md)由 Rust 负责权威逻辑，并由 Godot 搭配纯 Rust（`godot-rust`）负责呈现。[默认客户端切换](../../openspec/changes/godot-default-client-switch/proposal.md)尚在计划中。
 
 各功能状态见[功能清单](../feature-backlog.md)，历史决策见[归档变更](../../openspec/changes/archive/)。

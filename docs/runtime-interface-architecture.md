@@ -1,6 +1,6 @@
 ---
 doc_id: runtime-interface-architecture
-doc_revision: 2026-12-24.1
+doc_revision: 2026-12-26.1
 language: en
 counterpart: runtime-interface-architecture.zh.md
 status: target-not-current
@@ -12,10 +12,10 @@ This map tracks the Rust/Godot migration. It separates accepted interfaces from 
 ## 1. Dependency and authority map
 
 ```text
-Godot scenes / devices / embedded Python
+Godot scenes / devices / Rust presentation nodes (godot-rust)
             │ typed, owned values; no raw pointer retained
             ▼
-godot (Rust GDExtension; one bridge and family registry)
+godot (Rust GDExtension; bridge, family registry, and feature host)
             │ semantic input batches / immutable presentation frames
             ▼
 client (accepted F3; session, mirror, prediction, frame builder)
@@ -33,7 +33,7 @@ Independent Python Agent ── versioned loopback HTTP/MCP ──► server can
 
 `domain`, `protocol`, and `storage` contain validated Rust value and codec surfaces. The accepted F3 `client` owns session, mirror, prediction and immutable semantic publication; `godot` exposes its typed Rust producer alongside the separately selectable Go pilot. The [F3 completion handoff](../openspec/changes/rust-client-core/completion-handoff.md) binds C1/C2/G1 to source `2cea2020091168ea5a6845517bc49ccbdbae0268`, actual F2 Memory/TCP library integration and Darwin arm64 native qualification. The F2 [gameplay executable](../openspec/changes/rust-authoritative-server/evidence/closeout/SUPPORTED_INVENTORY.md) runs on loopback. P8–P14 product consumers and cutover remain separate. The standalone `client_legacy` renderer crate and C ABI have been retired. Go remains an offline compatibility oracle and the current default product path until the staged cutover.
 
-The dependency graph is acyclic: domain has no runtime dependency; protocol depends on domain; storage codecs depend on validated values; kernel owns numerical algorithms; server and client core depend downward on these contracts; Godot adapter depends on client core; Python depends only on typed bridge values. The client core never imports server or storage. Neither Python runtime imports the other.
+The dependency graph is acyclic: domain has no runtime dependency; protocol depends on domain; storage codecs depend on validated values; kernel owns numerical algorithms; server and client core depend downward on these contracts; the `godot` GDExtension depends on `client`, `domain`, and `protocol` and drives Godot scenes directly through `godot-rust`. The client core never imports server or storage. The standalone companion Python Agent stays an independent process with no Godot import.
 
 ## 2. Contract register and landing order
 
@@ -51,15 +51,15 @@ Each row names the **one owner** of a boundary. `Existing` means source and test
 | S4 | `server::agent`: bounded candidate/result adapter | server core, Agent service | Target after S1; existing HTTP/MCP contract remains independent. |
 | C1 | `client::session`: state, mirror, prediction, correction | Godot adapter, headless replay | Accepted F3 at `2cea2020091168ea5a6845517bc49ccbdbae0268`, using the accepted F1/F2 session prerequisites. |
 | C2 | `client::presentation`: immutable frame and bounded preparation | Godot adapter, feature families | Accepted F3 at the same source; one epoch/revision per bounded atomic publication. |
-| G1 | `godot`: typed bridge, ABI/family negotiation, lifecycle | embedded Python host | Accepted F3 Rust-core producer at the same source; native qualification covers Darwin arm64. Go ABI remains a separate pilot. |
-| V1 | terrain, actors, UI, audio, input and lifecycle semantic families | Godot/Python features P8–P11 | Ten Rust semantic producer families accepted with C2/G1; P8–P11 feature consumers remain separately gated, individually versioned and disableable. |
+| G1 | `godot`: typed bridge, ABI/family negotiation, lifecycle, and `godot-rust` host/feature nodes | Godot scenes and host orchestration | Accepted F3 Rust-core producer at the same source; native qualification covers Darwin arm64. Pure Rust host/feature nodes replace embedded Python. |
+| V1 | terrain, actors, UI, audio, input and lifecycle semantic families | Godot/Rust (`godot-rust`) features P8–P11 | Ten Rust semantic producer families accepted with C2/G1; P8–P11 feature consumers remain separately gated, individually versioned and disableable. |
 | T1 | replay, diagnostics, assets and desktop activation manifests | P12/P13/P14 tooling | Target after the owning runtime contracts; no second authority. |
 
 `S1` and `C1` are *facades*, not blanket plugin interfaces for every gameplay rule. Within an owner, a helper private to one task stays private. A new family changes the register and publishes a small contract packet; it does not widen an untyped `Any` or string-message channel.
 
 ## 3. Common identity, versions and value rules
 
-- `PlayerId`, entity IDs, positions, dimensions, finite vectors, display names and bounded text come from `domain`; callers use its checked constructors. Do not clone their validation in Python, server transport or Godot.
+- `PlayerId`, entity IDs, positions, dimensions, finite vectors, display names and bounded text come from `domain`; callers use its checked constructors. Do not clone their validation in server transport or Godot presentation nodes.
 - `tick: u64` is the authority's simulation tick. `session: u64` is allocated by the server session owner and is distinct from player identity. `sequence: u64` is the client command sequence. `arrival_index: u64` is assigned by server ingress for an admitted tick. Only server ingress may construct `CommandEnvelope`; protocol conversion never fabricates those fields. The existing `order_commands` rule and stale-sequence policy are the ordering oracle.
 - `session_epoch: u64` identifies one client-core connection generation; it increases on reset/reconnect and never identifies a server tick. `confirmed_revision: u64` identifies the last fully applied authoritative observation in that epoch. A presentation publication carries both and cannot combine records from different pairs. Revision assignment belongs to the client core; Godot merely checks it.
 - Wire compatibility is the protocol version and packet registry, currently v45. Save compatibility is the individual versioned schema, currently player v9, chunk v9, world v6, companions v5, hostile v2, passive v1. Bridge ABI major/minor and each semantic family major/minor are **separate** identities. A bridge minor may add a family or skippable field; changing layout or meaning of an existing required field needs its family major. Save, wire, and ABI numbers never stand in for one another.
@@ -71,9 +71,9 @@ The stable failure classes are `InvalidInput`, `IncompatibleVersion`, `InvalidSt
 
 Validation order is: identity/version and lifecycle; declared count and byte bound; complete field validation; epoch/revision and ordering; required capacity reservation; then state mutation or publication. A failed input batch has no partial effect. For an outbound batch too large for one wire packet, the owner either partitions it into independently valid, ordered complete packets with an explicit resume cursor or rejects it; the protocol adapter never silently truncates a domain event. A full queue returns `Capacity` with a retry rule specific to the contract. Irreversible command outcomes and durable acknowledgments cannot be dropped to keep a renderer responsive. Render-only superseded snapshots may be coalesced only within one epoch, while removals and release actions remain ordered.
 
-No tick, render, or network hot path blocks on file, socket, Agent, GPU, or Python work. Each owner defines queue sizes, per-call record and byte ceilings, work units, and shutdown deadlines. Existing ceilings are authoritative where code already pins them: protocol frame body `2 MiB`, domain semantic batch `4096` records, pilot bridge input `128` events, pilot world batch `4096` operations, and pilot per-step message/mesh maximum `4096` each. The Godot host currently requests `64` messages and `32` meshes per step; these are **pilot defaults**, not silently inherited Rust-core service guarantees. New server queue and deadline numbers require F2 measured parity evidence before freeze; no guessed global capacity is established by this document.
+No tick, render, or network hot path blocks on file, socket, Agent, or GPU work. Each owner defines queue sizes, per-call record and byte ceilings, work units, and shutdown deadlines. Existing ceilings are authoritative where code already pins them: protocol frame body `2 MiB`, domain semantic batch `4096` records, pilot bridge input `128` events, pilot world batch `4096` operations, and pilot per-step message/mesh maximum `4096` each. The Godot host currently requests `64` messages and `32` meshes per step; these are **pilot defaults**, not silently inherited Rust-core service guarantees. New server queue and deadline numbers require F2 measured parity evidence before freeze; no guessed global capacity is established by this document.
 
-An immutable publication is owned by its producer until transfer. The receiver either owns a copy or a ref-counted immutable Rust value. Python receives an owned Godot/Python representation; it never retains Rust memory. A bridge pull validates the complete batch before replacing the previously visible snapshot. Cancellation is idempotent, invalidates queued work by epoch or request ID, and cannot cancel an acknowledged durable write without an explicit failure result.
+An immutable publication is owned by its producer until transfer. The receiver either owns a copy or a ref-counted immutable Rust value (`Arc<PresentationFrame>`). Godot-callable boundary queries return frozen owned Godot values and never retain borrowed Rust memory. A bridge pull validates the complete batch before replacing the previously visible snapshot. Cancellation is idempotent, invalidates queued work by epoch or request ID, and cannot cancel an acknowledged durable write without an explicit failure result.
 
 ## 5. Authoritative server interfaces
 
@@ -96,7 +96,7 @@ ServerCore::shutdown(deadline: Deadline)
     -> Result<ShutdownReport, ShutdownError>;
 ```
 
-`SessionKey` is an opaque server-issued handle; `AdmittedLogin` and `PlayIntent` are existing protocol types. `submit` validates the live session, phase and queue capacity. For `PlayIntent::Sequenced` it also validates sequence and records arrival order; its `SubmissionReceipt::QueuedForTick` means *queued*, never “world mutation succeeded.” `PlayIntent::Chat` follows its own validated text/routing path. `PlayIntent::KeepAliveReply` returns `SubmissionReceipt::ControlAccepted` through session control and never becomes a domain command. `advance_tick` is the only world mutation point: it drains the admitted bounded set, constructs existing domain command envelopes, orders them, executes authoritative rules, and produces a `TickPublication` containing routed domain events, control-plane responses, persistence requests and a work/overflow report. It does not call network, disk, Agent or Python. `EventRecipient::Broadcast` is expanded by the server's session owner, never by domain or protocol. Control-plane hello/login/keepalive/disconnect stays outside `Event`.
+`SessionKey` is an opaque server-issued handle; `AdmittedLogin` and `PlayIntent` are existing protocol types. `submit` validates the live session, phase and queue capacity. For `PlayIntent::Sequenced` it also validates sequence and records arrival order; its `SubmissionReceipt::QueuedForTick` means *queued*, never “world mutation succeeded.” `PlayIntent::Chat` follows its own validated text/routing path. `PlayIntent::KeepAliveReply` returns `SubmissionReceipt::ControlAccepted` through session control and never becomes a domain command. `advance_tick` is the only world mutation point: it drains the admitted bounded set, constructs existing domain command envelopes, orders them, executes authoritative rules, and produces a `TickPublication` containing routed domain events, control-plane responses, persistence requests and a work/overflow report. It does not call network, disk, or Agent I/O. `EventRecipient::Broadcast` is expanded by the server's session owner, never by domain or protocol. Control-plane hello/login/keepalive/disconnect stays outside `Event`.
 
 `TransportKind::{Memory,Tcp}` changes only byte transport and supervision. Both adapters call the same frame decoder, `validate_hello`, `admit_login`, semantic conversion, `submit`, and outbound encoder. They may not invoke a direct local mutation API. A named `SessionKey` is retired once; stale, duplicate, wrong-phase and post-disconnect messages are refused with stable outcomes. The server bounds pending logins, active sessions, inbound/outbound frames, and slow receivers; it never pauses the tick for one client. Login and handshake deadlines have the current Go path as compatibility evidence (currently 10 s and 5 s respectively); F2 pins exact phase behavior in its contract test.
 
@@ -126,7 +126,7 @@ ClientCore::close() -> Result<(), ClientError>;
 
 `PresentationFrame` is immutable and contains `{layout_major, layout_minor, session_epoch, confirmed_revision, frame_index, families}`. `frame_index` increases for client-side presentation publications within a confirmed revision; it is not a server tick. Every family payload repeats the epoch and revision in its validated header or is owned as a child of this frame with no independent clock. The frame builder checks every family, total record/byte quota, removal/upsert order and required capacity before the one atomic swap. A device being unavailable does not change the semantic outcome. GPU mesh bytes and resource handles are never exposed as domain or wire values.
 
-`godot` is the sole native adapter. It owns `open_core`, `connect_core`, `submit_typed_input`, `step`, `pull_typed_frame`, `family_table`, `reset`, and `close` as versioned Godot-callable methods. It validates ABI/layout and every count/length before copying to owned Godot values; a panic or invalid handle maps to a stable boundary error. Only it manages native handle lifetime. The embedded Python host negotiates required families before activation, maps frame views to scenes/resources, and can disable one feature without destroying the session. Python never receives packet bytes, save records, raw C symbols, borrowed pointers or mutable Rust buffers.
+`godot` is the sole native adapter and presentation host crate. It owns `open_core`, `connect_core`, `submit_typed_input`, `step`, `pull_typed_frame`, `family_table`, `reset`, and `close` as versioned Godot-callable methods alongside crate-internal typed `PresentationFrame` delivery to `MornleaFeatureHost` and feature nodes. It validates ABI/layout and every count/length before publishing owned Godot values; a panic or invalid handle maps to a stable boundary error. Only it manages native handle lifetime. The Rust `MornleaFeatureHost` negotiates required families before activation, maps immutable `PresentationFrame` values to scenes/resources, and can disable one feature without destroying the session. Presentation nodes never receive packet bytes, save records, raw C symbols, or mutable client-core state.
 
 ## 7. Semantic family catalog
 
@@ -149,7 +149,7 @@ Terrain removals precede reuse of a section key; a late mesh completion is disca
 
 For each family landing, the owner publishes an exact field schema with units, valid ranges, ordering, count/byte caps, optional/required fields, compatibility examples, and one invalid/stale/overflow test. A planned family remains disabled until that packet exists and its producer and Godot consumer pass real integration. This is a controlled extension point, not permission to ship an untyped or incomplete family.
 
-The Python feature-host lifecycle already has a structural pilot seam: `validate_feature(feature_id)`, `bind_host(bridge_path)`, `activate_feature(epoch)`, `reset_feature(epoch)` and `deactivate_feature()`. The target host preserves these lifecycle meanings: validate and negotiate all required families before instantiation; activate dependencies before consumers; apply at most one fully validated typed frame per host step; reset providers before consumers; deactivate consumers before providers. Only one feature drives the client session per host step. Optional feature failure disables that feature and its dependents; required feature failure rolls back the activation in reverse order. Feature methods may drive input and apply a frame, but may not own a second network session, mirror, tick, or bridge handle. The F3/G1 landing pins exact Godot-callable method names and return records against this structural contract.
+The Rust `MornleaFeatureHost` preserves the structural feature lifecycle: `validate_feature(feature_id)`, `bind_host(bridge_path)`, `activate_feature(epoch)`, `reset_feature(epoch)` and `deactivate_feature()`. The target host preserves these lifecycle meanings: validate and negotiate all required families before instantiation; activate dependencies before consumers; apply at most one fully validated typed frame per host step; reset providers before consumers; deactivate consumers before providers. Only one feature drives the client session per host step. Optional feature failure disables that feature and its dependents; required feature failure rolls back the activation in reverse order. Feature nodes may drive input and apply a frame, but may not own a second network session, mirror, tick, or bridge handle.
 
 ### Functional coverage across the catalog
 
@@ -166,7 +166,7 @@ This matrix prevents a later task from treating a gameplay category as an unowne
 | Drops, remote players, hostiles, passives, projectiles and combat | S1 owns spawn/state/despawn and hit outcomes through closed domain events | C1 identity/order, C2 `actors@1`, P9 scenes/effects |
 | Companions, dialogue, tasks and candidate actions | Independent Agent suggests; S4/S1 revalidate and publish companion/chat/task outcomes | C2 `actors@1`/`world-ui@1`/`audio-cues@1` |
 | Persistence, migration and recovery | S0 codecs; S3 exclusive I/O and durable acknowledgment | No client save API; P13 activation/rollback diagnostics only |
-| Input devices, UI, sound, assets and resource release | C1 validates semantic intent; Godot/Python owns device and visual/audio resources | G1 families and `AssetManifest`; no authoritative device callback |
+| Input devices, UI, sound, assets and resource release | C1 validates semantic intent; Godot and Rust presentation nodes (`godot-rust`) own device and visual/audio resources | G1 families and `AssetManifest`; no authoritative device callback |
 | Replay, visual evidence, diagnostics and release | T1 offline tools and manifests consume owner outputs | P12/P13/P14 gates; never a second online authority |
 
 ## 8. Tooling, assets and deployment seams

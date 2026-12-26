@@ -4,10 +4,10 @@ The maintainer wants local validation before commit, no GitHub Actions, and no p
 
 ## What Changes
 
-- Check the staged paths with an installed Git hook. Keep full host checks available on demand.
+- Check the staged paths with an installed Git hook (`scripts/ci/pre-commit`, formatting staged Rust files with `rustfmt` and all staged Python files with the `packages/agent` Ruff lock). Keep full host checks available on demand.
 - Keep project rules in directory guides and documentation.
 - Restore macOS packaging and the existing informational timing policy. Keep data loss, invalid evidence, and incomplete work fatal.
-- Select the pinned macOS SDK for Godot and reject self-referential restore paths consistently across the installed Python interpreters.
+- Reject self-referential restore paths consistently across installed Python interpreters. (The earlier pinned macOS SDK selection for the embedded Godot Python / Py4Godot build is superseded after Py4Godot removal; Godot now uses pure Rust `godot-rust` nodes in `packages/engine/crates/godot`.)
 
 ## Impact
 

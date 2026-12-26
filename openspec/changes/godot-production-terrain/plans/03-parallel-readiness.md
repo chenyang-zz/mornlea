@@ -9,7 +9,7 @@
 | `2.1` | `1.2` | Implement typed native bulk conversion. |
 | `2.2` | `1.2` | Implement bounded Godot resource pool. |
 | `2.3` | `1.2` | Implement stale-safe preparation completion. |
-| `2.4` | `2.1,2.2,2.3` | Implement near-terrain Python scene consumer. |
+| `2.4` | `2.1,2.2,2.3` | Implement near-terrain Rust (`godot-rust`) scene consumer. |
 | `2.5a` | `2.4` | Implement independent terrain LOD consumer. |
 | `2.5b` | `2.4` | Implement material, light and fog shaders. |
 | `3.1` | `2.5a,2.5b` | Assemble real F2/F3/G1 terrain replay and enable qualified profile. |

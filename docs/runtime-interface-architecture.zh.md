@@ -1,6 +1,6 @@
 ---
 doc_id: runtime-interface-architecture
-doc_revision: 2026-12-24.1
+doc_revision: 2026-12-26.1
 language: zh-CN
 counterpart: runtime-interface-architecture.md
 status: target-not-current
@@ -12,10 +12,10 @@ status: target-not-current
 ## 1. 依赖与权威关系
 
 ```text
-Godot 场景 / 设备 / 嵌入式 Python
+Godot 场景 / 设备 / Rust 表现层节点（godot-rust）
             │ 有类型的自有数据；不保留原生指针
             ▼
-godot（Rust GDExtension；唯一桥接层与家族注册表）
+godot（Rust GDExtension；桥接层、家族注册表与功能宿主）
             │ 语义输入批次 / 不可变展示帧
             ▼
 client（F3 已验收；会话、镜像、预测、帧构建）
@@ -33,7 +33,7 @@ server（F2 库及可选服务端，唯一权威与 tick 所有者）
 
 `domain`、`protocol` 和 `storage` 已有经过验证的 Rust 值类型和编解码接口。已验收的 F3 `client` 拥有会话、镜像、预测和不可变语义发布；`godot` 提供有类型的 Rust 生产者，同时保留可单独选择的 Go 试点。[F3 完成记录](../openspec/changes/rust-client-core/completion-handoff.md) 将 C1/C2/G1 绑定至源码 `2cea2020091168ea5a6845517bc49ccbdbae0268`、真实 F2 Memory/TCP 库集成及 Darwin arm64 原生验收。F2 [游戏服务端](../openspec/changes/rust-authoritative-server/evidence/closeout/SUPPORTED_INVENTORY.md) 已可通过回环地址运行。P8–P14 的产品接入和切换仍单独推进。独立的 `client_legacy` 渲染器 crate 与 C ABI 已退役。分阶段切换完成前，Go 仍是离线兼容性参照和当前默认产品路径。
 
-依赖图必须无环：domain 不依赖运行时；protocol 依赖 domain；storage 编解码器使用已校验值；kernel 拥有数值算法；server 和 client core 只向下依赖；Godot 适配器依赖 client core；Python 仅使用桥接层给出的有类型数据。client core 不导入 server 或 storage；两个 Python 环境互不导入。
+依赖图必须无环：domain 不依赖运行时；protocol 依赖 domain；storage 编解码器使用已校验值；kernel 拥有数值算法；server 和 client core 只向下依赖；`godot` GDExtension 依赖 `client`、`domain` 和 `protocol`，通过 `godot-rust` 直接驱动 Godot 场景。client core 不导入 server 或 storage；独立伙伴 Python Agent 保持为独立进程，不导入 Godot。
 
 ## 2. 契约登记表与落地顺序
 
@@ -51,15 +51,15 @@ server（F2 库及可选服务端，唯一权威与 tick 所有者）
 | S4 | `server::agent`：有界候选结果适配器 | server core、Agent 服务 | S1 后的目标接口；现有 HTTP/MCP 合同保持独立。 |
 | C1 | `client::session`：状态、镜像、预测、纠正 | Godot 适配器、无界面回放 | F3 源码 `2cea2020091168ea5a6845517bc49ccbdbae0268` 已接受，使用已验收的 F1/F2 会话前置契约。 |
 | C2 | `client::presentation`：不可变帧与有界准备 | Godot 适配器、功能家族 | 同一源码上的 F3 已接受；每次有界原子发布统一 epoch/revision。 |
-| G1 | `godot`：有类型桥接、ABI/家族协商、生命周期 | 嵌入式 Python 宿主 | 同一源码上的 F3 Rust 核心生产者已接受，原生验收覆盖 Darwin arm64；Go ABI 保留为独立试点。 |
-| V1 | 地形、角色、UI、音频、输入、生命周期语义家族 | Godot/Python 功能 P8–P11 | 十类 Rust 语义生产者随 C2/G1 验收；P8–P11 功能消费者仍须独立过门，逐家族版本化与禁用。 |
+| G1 | `godot`：有类型桥接、ABI/家族协商、生命周期与 `godot-rust` 宿主/功能节点 | Godot 场景与宿主编排 | 同一源码上的 F3 Rust 核心生产者已接受，原生验收覆盖 Darwin arm64；纯 Rust 宿主与功能节点替代嵌入式 Python。 |
+| V1 | 地形、角色、UI、音频、输入、生命周期语义家族 | Godot/Rust（`godot-rust`）功能 P8–P11 | 十类 Rust 语义生产者随 C2/G1 验收；P8–P11 功能消费者仍须独立过门，逐家族版本化与禁用。 |
 | T1 | 回放、诊断、资产与桌面激活清单 | P12/P13/P14 工具 | 所属运行时契约之后的目标接口；不得形成第二权威。 |
 
 `S1` 和 `C1` 是边界门面，不是所有玩法规则的通用插件接口。仅供一个任务使用的辅助函数保持私有。新家族应更新登记表、交付小型契约包，不扩展无类型 `Any` 或字符串消息通道。
 
 ## 3. 统一身份、版本和值规则
 
-- `PlayerId`、实体 ID、位置、维度、有限向量、显示名和有界文本来自 `domain`，调用方使用其校验构造器。Python、服务器传输层及 Godot 不重复实现规则。
+- `PlayerId`、实体 ID、位置、维度、有限向量、显示名和有界文本来自 `domain`，调用方使用其校验构造器。服务器传输层及 Godot 表现层节点不重复实现规则。
 - `tick: u64` 是权威模拟 tick；`session: u64` 由服务器会话所有者分配，区别于玩家身份；`sequence: u64` 是客户端命令序号；`arrival_index: u64` 由服务器入口对所属 tick 分配。只有服务器入口构建 `CommandEnvelope`；协议转换不得编造这些字段。现有 `order_commands` 及过期序号策略是排序依据。
 - `session_epoch: u64` 标识一次客户端连接代际，重置或重连时递增，不能当作服务器 tick；`confirmed_revision: u64` 标识该代际最后完整应用的权威观察结果。展示发布同时携带二者，不得混合不同配对的记录。revision 由 client core 分配，Godot 仅检查。
 - 线协议兼容性以协议版本与报文注册表为准，目前是 v45。存档兼容性分别以带版本的 schema 为准，目前 player v9、chunk v9、world v6、companions v5、hostile v2、passive v1。桥接 ABI 主/次版本与各语义家族主/次版本是**不同身份**。桥接次版本可以新增家族或可跳过字段；现有必需字段的布局或语义改变须提升家族主版本。线协议、存档和 ABI 版本不能相互替代。
@@ -71,9 +71,9 @@ server（F2 库及可选服务端，唯一权威与 tick 所有者）
 
 校验顺序为：身份/版本和生命周期；声明的记录数与字节上限；全部字段；epoch/revision 与顺序；必需容量预留；然后才允许修改状态或发布。输入批次失败不得产生部分效果。输出批次超过单个线报文上限时，所有者可以用明确的续传游标切成有序、各自完整有效的报文，或整体拒绝；协议适配器不得悄悄截断领域事件。队列已满返回 `Capacity`，重试规则由具体契约说明。不可逆命令结果和持久化确认不能为了渲染流畅而丢弃。仅渲染用的旧快照可在同一 epoch 内合并；移除和资源释放操作仍须保持顺序。
 
-权威 tick、渲染和网络热路径均不等待文件、套接字、Agent、GPU 或 Python 工作。各所有者定义队列大小、每次调用的记录数和字节数上限、工作单位与关停时限。已有上限以代码为准：协议帧体 `2 MiB`、领域语义批次 `4096` 条、试点桥接输入 `128` 个事件、试点世界批次 `4096` 次操作、试点单步消息与网格最大值均为 `4096`。当前 Godot 宿主每步请求 `64` 条消息、`32` 个网格；这是**试点默认值**，不得默认为 Rust 核心服务保证。新服务器队列与时限需 F2 的测量及兼容性证据后冻结，本文不猜测全局容量。
+权威 tick、渲染和网络热路径均不等待文件、套接字、Agent 或 GPU 工作。各所有者定义队列大小、每次调用的记录数和字节数上限、工作单位与关停时限。已有上限以代码为准：协议帧体 `2 MiB`、领域语义批次 `4096` 条、试点桥接输入 `128` 个事件、试点世界批次 `4096` 次操作、试点单步消息与网格最大值均为 `4096`。当前 Godot 宿主每步请求 `64` 条消息、`32` 个网格；这是**试点默认值**，不得默认为 Rust 核心服务保证。新服务器队列与时限需 F2 的测量及兼容性证据后冻结，本文不猜测全局容量。
 
-不可变发布在交接前由生产者持有；接收方获得自有副本或引用计数的不可变 Rust 值。Python 得到自有的 Godot/Python 表示，不保留 Rust 内存。桥接 pull 完整校验批次后才替换上次可见快照。取消操作幂等，通过 epoch 或请求 ID 使待处理工作失效；已确认的持久写入不能在没有显式失败结果的情况下被取消。
+不可变发布在交接前由生产者持有；接收方获得自有副本或引用计数的不可变 Rust 值（`Arc<PresentationFrame>`）。Godot 可调用边界查询返回冻结的自有 Godot 值，不保留借用的 Rust 内存。桥接 pull 完整校验批次后才替换上次可见快照。取消操作幂等，通过 epoch 或请求 ID 使待处理工作失效；已确认的持久写入不能在没有显式失败结果的情况下被取消。
 
 ## 5. 权威服务器接口
 
@@ -96,7 +96,7 @@ ServerCore::shutdown(deadline: Deadline)
     -> Result<ShutdownReport, ShutdownError>;
 ```
 
-`SessionKey` 是服务器签发的不透明句柄；`AdmittedLogin` 和 `PlayIntent` 是已有协议类型。`submit` 校验会话存活、阶段及队列容量。针对 `PlayIntent::Sequenced`，还要校验序号并记录到达顺序；`SubmissionReceipt::QueuedForTick` 只表示**已入队**，不表示世界修改成功。`PlayIntent::Chat` 走独立的文本校验和路由路径。`PlayIntent::KeepAliveReply` 通过会话控制返回 `SubmissionReceipt::ControlAccepted`，不得成为领域命令。`advance_tick` 是唯一世界修改点：排空本轮有界输入集、构建已有领域命令信封、排序、执行权威规则，并产生 `TickPublication`，包含路由领域事件、控制面响应、存储请求和工作量/溢出报告。它不调用网络、磁盘、Agent 或 Python。`EventRecipient::Broadcast` 由服务器会话所有者展开，domain/protocol 不负责。hello、login、keepalive、disconnect 等控制事实不属于 `Event`。
+`SessionKey` 是服务器签发的不透明句柄；`AdmittedLogin` 和 `PlayIntent` 是已有协议类型。`submit` 校验会话存活、阶段及队列容量。针对 `PlayIntent::Sequenced`，还要校验序号并记录到达顺序；`SubmissionReceipt::QueuedForTick` 只表示**已入队**，不表示世界修改成功。`PlayIntent::Chat` 走独立的文本校验和路由路径。`PlayIntent::KeepAliveReply` 通过会话控制返回 `SubmissionReceipt::ControlAccepted`，不得成为领域命令。`advance_tick` 是唯一世界修改点：排空本轮有界输入集、构建已有领域命令信封、排序、执行权威规则，并产生 `TickPublication`，包含路由领域事件、控制面响应、存储请求和工作量/溢出报告。它不调用网络、磁盘或 Agent I/O。`EventRecipient::Broadcast` 由服务器会话所有者展开，domain/protocol 不负责。hello、login、keepalive、disconnect 等控制事实不属于 `Event`。
 
 `TransportKind::{Memory,Tcp}` 只改变字节传输与监督方式。两种适配器调用相同的分帧解码器、`validate_hello`、`admit_login`、语义转换、`submit` 和输出编码器；不得调用本地直改世界的接口。`SessionKey` 只能退役一次；旧会话、重复、错误阶段或断开后的消息均有稳定拒绝结果。服务器限制待登录数、活动会话、入站/出站帧及慢接收端；不因单个客户端暂停 tick。目前 Go 路径的登录/握手时限分别是 10 秒和 5 秒，可作为兼容性证据；F2 须在契约测试中固定准确的阶段行为。
 
@@ -126,7 +126,7 @@ ClientCore::close() -> Result<(), ClientError>;
 
 `PresentationFrame` 不可变，包含 `{layout_major, layout_minor, session_epoch, confirmed_revision, frame_index, families}`。`frame_index` 在同一确认 revision 内随客户端展示发布递增，不是服务器 tick。每个家族载荷要么在已校验头中重复 epoch/revision，要么作为此帧子对象且无独立时钟。帧构建器在一次原子替换前检查全部家族、总记录/字节配额、移除/更新顺序和所需容量。设备不可用不改变语义结果。GPU 网格字节和资源句柄不能作为领域或线协议值暴露。
 
-`godot` 是唯一原生适配器，向 Godot 提供带版本的 `open_core`、`connect_core`、`submit_typed_input`、`step`、`pull_typed_frame`、`family_table`、`reset`、`close`。在复制为 Godot 自有值前校验 ABI/布局及所有 count/length；panic 或非法句柄映射为稳定边界错误。只有它管理原生句柄生命周期。嵌入式 Python 宿主在激活前协商必需家族，把帧视图映射到场景/资源，并能在不销毁会话的情况下禁用某个功能。Python 不接收报文字节、存档记录、原始 C 符号、借用指针或可变 Rust 缓冲区。
+`godot` 是唯一原生适配器与表现层宿主 crate，向 Godot 提供带版本的 `open_core`、`connect_core`、`submit_typed_input`、`step`、`pull_typed_frame`、`family_table`、`reset`、`close`，并向 `MornleaFeatureHost` 及功能节点直接传递 crate 内部强类型 `PresentationFrame`。在发布自有 Godot 值前校验 ABI/布局及所有 count/length；panic 或非法句柄映射为稳定边界错误。只有它管理原生句柄生命周期。Rust `MornleaFeatureHost` 在激活前协商必需家族，把不可变 `PresentationFrame` 映射到场景/资源，并能在不销毁会话的情况下禁用某个功能。表现层节点不接收报文字节、存档记录、原始 C 符号或可变 client-core 状态。
 
 ## 7. 语义家族目录
 
@@ -149,7 +149,7 @@ ClientCore::close() -> Result<(), ClientError>;
 
 每个家族落地时，所有者发布精确字段 schema：量纲、合法区间、顺序、记录/字节上限、可选/必需字段、兼容性示例，以及非法、过期、溢出测试。未具备该契约包及真实生产者/Godot 消费者集成结果的规划家族保持禁用。这是受控扩展点，不允许交付无类型或不完整的家族。
 
-Python 功能宿主目前已有一套结构性试点接口：`validate_feature(feature_id)`、`bind_host(bridge_path)`、`activate_feature(epoch)`、`reset_feature(epoch)` 和 `deactivate_feature()`。目标宿主保留其生命周期含义：实例化前校验并协商全部必需家族；先激活依赖、再激活消费者；每个宿主步只应用一份完整校验的有类型帧；重置时先处理提供者、再处理消费者；停用时先处理消费者、再处理提供者。每步只能有一个功能驱动客户端会话。可选功能失败会禁用它及其依赖方；必需功能失败按逆序回滚激活。功能方法可以驱动输入和应用帧，但不能持有第二个网络会话、镜像、tick 或桥接句柄。F3/G1 落地须依据这份结构契约固定准确的 Godot 可调用方法名和返回记录。
+Rust `MornleaFeatureHost` 保留了结构化功能生命周期：`validate_feature(feature_id)`、`bind_host(bridge_path)`、`activate_feature(epoch)`、`reset_feature(epoch)` 和 `deactivate_feature()`。目标宿主保留其生命周期含义：实例化前校验并协商全部必需家族；先激活依赖、再激活消费者；每个宿主步只应用一份完整校验的有类型帧；重置时先处理提供者、再处理消费者；停用时先处理消费者、再处理提供者。每步只能有一个功能驱动客户端会话。可选功能失败会禁用它及其依赖方；必需功能失败按逆序回滚激活。功能节点可以驱动输入和应用帧，但不能持有第二个网络会话、镜像、tick 或桥接句柄。
 
 ### 功能覆盖矩阵
 
@@ -166,7 +166,7 @@ Python 功能宿主目前已有一套结构性试点接口：`validate_feature(f
 | 掉落物、远端玩家、敌对/被动生物、抛射物与战斗 | S1 通过封闭领域事件掌管生成/状态/消失及命中结果 | C1 身份/顺序、C2 `actors@1`、P9 场景/特效 |
 | 伙伴、对话、任务与候选动作 | 独立 Agent 给出建议；S4/S1 重校验并发布伙伴/聊天/任务结果 | C2 `actors@1`/`world-ui@1`/`audio-cues@1` |
 | 持久化、迁移与恢复 | S0 编解码器；S3 独占 I/O 与持久确认 | 客户端无存档 API；仅 P13 激活/回滚诊断 |
-| 输入设备、UI、音频、资产与资源释放 | C1 校验语义意图；Godot/Python 拥有设备及视觉/音频资源 | G1 家族和 `AssetManifest`；没有权威设备回调 |
+| 输入设备、UI、音频、资产与资源释放 | C1 校验语义意图；Godot 与 Rust 表现层节点（`godot-rust`）拥有设备及视觉/音频资源 | G1 家族和 `AssetManifest`；没有权威设备回调 |
 | 回放、视觉证据、诊断与发布 | T1 离线工具和清单消费所有者结果 | P12/P13/P14 门禁；不得成为第二在线权威 |
 
 ## 8. 工具、资产与部署边界

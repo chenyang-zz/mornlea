@@ -1,6 +1,6 @@
 ---
 doc_id: architecture-target
-doc_revision: 2026-12-24.1
+doc_revision: 2026-12-26.1
 language: en
 counterpart: architecture-target.zh.md
 status: target-not-current
@@ -11,16 +11,16 @@ This document guides new architecture decisions for the runtime after migration.
 
 ## 1. Target decision
 
-The final real-time product runtime has one Rust domain and runtime core, a Godot presentation host driven by embedded Python, and an independent Python service for companion AI. Rust owns authoritative state, protocol, persistence contracts, client session state, prediction, and numerical kernels. Godot/Python owns scene composition and presentation behavior. Python does not own the authoritative game loop merely because it is the Godot scripting language.
+The final real-time product runtime has one Rust domain and runtime core, a Godot presentation host driven by pure Rust (`godot-rust`), and an independent Python service for companion AI. Rust owns authoritative state, protocol, persistence contracts, client session state, prediction, numerical kernels, and Godot presentation orchestration (`packages/engine/crates/godot`). Godot owns desktop windowing, scene trees, rendering resources, and audio/input devices. Presentation nodes do not own the authoritative game loop merely because they are written in Rust.
 
-The final product does not use production GDScript as its feature language. A pure-GDScript bootstrap may remain during migration only to open an unprepared project and report missing native/Python artifacts. It is a transition mechanism and must not receive gameplay features.
+The final product does not use production GDScript or embedded Python as its feature language. A pure-GDScript bootstrap (`app/bootstrap/bootstrap.gd`, `app/bootstrap/setup_required.gd`) may remain only to open an unprepared project and report missing native bridge artifacts. It is a diagnostic seam and must not receive gameplay features.
 
 ## 2. Target topology
 
 ```text
                        presentation and devices
   +---------------------------------------------------------------+
-  | Godot + qualified embedded Python                            |
+  | Godot + Rust (`godot-rust` GDExtension)                      |
   | scenes / UI / input / audio / animation / resource lifecycle |
   +-----------------------------+---------------------------------+
                                 | typed semantic bridge
@@ -65,39 +65,39 @@ The Rust client-core and Rust server share domain and protocol crates, but never
 | Network protocol and compatibility | Rust protocol | Packet schemas, codecs, framing, version negotiation, and replay identities are owned together. |
 | Persistence | Rust storage/server | Storage validates current records. Only the server commits saves. |
 | Client session and state | Rust client-core | Login, packet receipt, mirror updates, prediction, reconciliation, budgets, and semantic frame assembly live here. |
-| Scene and presentation features | Godot plus embedded Python | Python maps typed semantic values to scenes, controls, audio cues, animation, and resources within explicit budgets. |
-| Godot native adapter | Rust GDExtension | One typed bridge owns lifecycle, conversion, buffer validation, and the client-core link. Python never loads a raw C symbol. |
+| Scene and presentation features | Godot plus Rust (`godot-rust`) | Native `#[derive(GodotClass)]` feature nodes map typed semantic values to scenes, controls, audio cues, animation, and resources within explicit budgets. |
+| Godot native adapter | Rust GDExtension (`packages/engine/crates/godot`) | One crate owns lifecycle, typed bridge conversion, buffer validation, feature host orchestration, and the client-core link. |
 | Companion AI | Independent Python service | It returns bounded candidates and summaries; the Rust server validates every world effect. |
 | Migration and offline tooling | Go temporarily, then Rust/tooling | Go may compare old and new runtimes offline, but it is not a final real-time product dependency. |
 
-The two Python environments are intentionally separate. The embedded Godot Python runtime is a product dependency with a pinned, reproducible distribution closure. The companion Agent Python environment is an independent service with its own process, lockfile, contracts, and failure policy. Neither imports the other.
+Python in the runtime architecture belongs exclusively to the independent companion Agent service (`packages/agent`), with its own process, lockfile, contracts, and failure policy. Embedded Python inside `apps/mornlea-godot/` is forbidden.
 
-## 4. What Python does and does not mean
+## 4. What Rust presentation in Godot does and does not mean
 
-Using Python as the Godot scripting language is a presentation decision, not a decision to put the game simulation in an interpreter. Godot Python may own feature assembly, scene lifecycle, UI state mapping, input adaptation, audio routing, animation triggers, and other bounded presentation orchestration. It may not own authoritative rules, protocol codecs, client prediction, save handling, physics integration, per-cell numerical loops, or direct server writes.
+Implementing Godot host and feature orchestration in Rust (`godot-rust`) is a single-language presentation decision, not a permission to blur presentation with authoritative simulation. Presentation feature nodes under `packages/engine/crates/godot/src/host/` and `packages/engine/crates/godot/src/features/` may own feature assembly, scene lifecycle, UI state mapping, input adaptation, audio routing, animation triggers, and other bounded presentation orchestration. They may not bypass `client`, own authoritative rules, implement protocol codecs, handle saves, run physics integration, execute per-cell numerical loops, or write to the server directly.
 
-If a future feature needs designer-authored behavior, its data and execution model must remain deterministic and server-validatable. A Python callback cannot become an implicit authority. A separate sandboxed scripting or data-driven change would be required for extensible gameplay behavior; it is not created by adding Python code to a Godot feature.
+If a future feature needs designer-authored behavior, its data and execution model must remain deterministic and server-validatable. A Godot scene callback cannot become an implicit authority. A separate sandboxed scripting or data-driven change would be required for extensible gameplay behavior.
 
-The embedded Python runtime must pass editor, headless, export, isolation, lifecycle, and repeated teardown qualification. The current Py4Godot derivative is evidence for the migration path, not an unconditional final dependency. If it cannot meet those requirements, the project must qualify a successor or stop the Godot product cutover; it must not silently introduce system Python, runtime installation, or GDScript gameplay fallback.
+Embedded Python runtimes (including Py4Godot and bundled CPython) are retired and structurally forbidden under `apps/mornlea-godot/`. The Godot project must not introduce embedded Python, system Python, runtime installation, or production GDScript gameplay features outside the diagnostic bootstrap allowlist.
 
 ## 5. Runtime data flow
 
 ```text
 Godot input
-  -> Python semantic InputBatch
+  -> Rust presentation semantic InputBatch
   -> Rust client-core
   -> Rust protocol/session
   -> Rust authoritative server tick
   -> validated world mutation and persistence observation
   -> Rust protocol snapshot
   -> Rust client-core mirror/reconciliation/presentation snapshot
-  -> Python typed feature views
+  -> Rust presentation feature nodes (godot-rust)
   -> Godot scene, UI, audio, and rendering resources
 ```
 
 The server is the sole authority. Client prediction is reversible and is replaced or corrected by confirmed snapshots. AI proposals enter the same validated command path as human input. Local Memory and remote TCP are transport choices over the same login, packet, validation, and server-core path; local mode must not become a privileged simulation implementation.
 
-Cross-language calls are coarse-grained and bounded. A frame, input batch, world publication, or entity set crosses a boundary as an owned semantic value or immutable snapshot. Per-cell FFI, raw pointer retention, and repeated byte shuffling between Python, Go, and Rust are prohibited.
+Cross-boundary calls are coarse-grained and bounded. A frame, input batch, world publication, or entity set crosses a boundary as an owned semantic value or immutable snapshot. Per-cell FFI, raw pointer retention, and repeated byte shuffling across host boundaries are prohibited.
 
 ## 6. Target Rust crate direction
 
@@ -118,7 +118,7 @@ Cargo names match the directories under `packages/engine/crates/`. Select the lo
 
 The domain owns items, mining rules and chunk sections. Save validation borrows packed data. Network snapshots can transfer ownership. The protocol derives packet types and both dispatch directions from one registry. Storage has no dependency on protocol. The server owns world writes and commits saves under the [compatibility contract](notes/compatibility.md).
 
-The multiplayer mining HUD uses confirmed progress. Client core predicts cracks and block removal from pending inputs. The near mesh temporarily hides the target. When the server rejects an input, the client replays the remaining inputs from confirmed state. Prediction cannot change chunk revisions, drops or inventory. Upgrade the Rust bridge and embedded Python together. Godot renders `mining_feedback`. The independent Python Agent can still only propose actions.
+The multiplayer mining HUD uses confirmed progress. Client core predicts cracks and block removal from pending inputs. The near mesh temporarily hides the target. When the server rejects an input, the client replays the remaining inputs from confirmed state. Prediction cannot change chunk revisions, drops or inventory. The `godot` crate updates the native bridge and presentation nodes together, and Godot renders `mining_feedback`. The independent Python Agent can still only propose actions.
 
 ### Where state lives
 
@@ -130,7 +130,7 @@ The multiplayer mining HUD uses confirmed progress. Client core predicts cracks 
 | `protocol` and `storage` | Wire framing and disk records respectively | Each codec admits a complete value before publishing it. Neither calls the other. |
 | `server` | Residents, tick transactions, outbound queues and durable acknowledgments | A tick stages changes. Publication retains the exact recipient and admitted record prefix. A worker returns a result only to the request that issued it. |
 | `client` | Confirmed mirror, pending controls, replay, mesh work and frame publication | The session accepts authoritative observations. A rejected prediction cannot overwrite the mirror or publish a stale mesh. |
-| `godot` and embedded Python | Native resource lifetimes, feature activation, scenes and interaction | The extension validates typed frames. Python controls presentation. Neither writes gameplay state. |
+| `godot` (`godot-rust`) | Native resource lifetimes, feature activation, scenes and interaction | The extension validates typed frames and drives presentation nodes directly. It never writes gameplay state. |
 | Independent Agent | Request lifetime, fenced memory and candidate generation | HTTP and MCP carry proposals and read-only observations. Only the server accepts an action. |
 
 ### Migration order and checks
@@ -150,7 +150,7 @@ The architectural reference is [Horizon at 5c0aadc](https://github.com/horizon-r
 | Physics, worldgen, fluid, mesh, light | Rust kernel | Numerical oracles, property tests, benchmark records, and cross-platform determinism checks |
 | Protocol and persistence | Rust protocol/storage | Wire fixtures and replay, save round trips, malformed inputs, checksums and failure recovery |
 | Client mirror, prediction, reconciliation | Rust client-core | Transcript parity, correction/replay tests, bounded-queue and race tests |
-| Godot presentation | Godot/Python test harness | Typed-bridge contract tests, scene lifecycle tests, input/UI/audio behavior, and semantic visual evidence |
+| Godot presentation | Rust (`godot` crate) and Godot headless/CPU test harness | Typed-bridge contract tests, scene lifecycle tests, input/UI/audio behavior, and semantic visual evidence |
 | AI service | Standalone Python service | HTTP/MCP contract tests, candidate validation tests, cancellation and persistence-isolation tests |
 | Migration parity | Go temporarily | Offline differential replay against the Rust reference; no Go-only behavior is accepted as a final contract |
 
@@ -163,9 +163,9 @@ Migration proceeds through Rust foundation stages F1–F3, then the reversible p
 ## 9. Explicit no-go directions
 
 - Do not add new authoritative gameplay logic to Go because the current server is still Go.
-- Do not add new real-time gameplay, protocol, prediction, or persistence logic to Python because Godot supports Python.
+- Do not reintroduce embedded Python (`py4godot`/CPython) or production GDScript gameplay features into `apps/mornlea-godot/`.
 - Do not make Godot Physics or scene state authoritative.
-- Do not let Godot/Python call raw protocol, engine, client-core, or storage ABIs.
+- Do not let Godot presentation nodes bypass `client` to call raw protocol, engine, or storage ABIs directly.
 - Do not maintain Go and Rust as concurrent online authorities or use a shadow writer.
 - Do not move data one cell at a time across FFI boundaries.
 - Do not make the standalone Agent service a library embedded in the game client.
@@ -184,7 +184,7 @@ P7 decided Go for the remote-TCP pilot only. That decision does not authorize a 
 | [F3](../openspec/changes/rust-client-core/proposal.md) | Rust client-core and typed Godot bridge | F1; F2 protocol | Transcript parity, correction/replay, bounded bridge, repeated lifecycle | Keep the pilot Go core without adding features |
 | [P8](../openspec/changes/godot-production-terrain/proposal.md) | Production terrain presentation | [F3](../openspec/changes/rust-client-core/proposal.md) | Independent world feature against Rust semantic families | Disable the catalog entry; keep the old client default |
 | [P9](../openspec/changes/godot-complete-actors/proposal.md) | Complete entities and effects | [F3](../openspec/changes/rust-client-core/proposal.md) | Independently disableable actor features | Disable by catalog |
-| [P10](../openspec/changes/godot-ui-migration/proposal.md) | UI migration | [F3](../openspec/changes/rust-client-core/proposal.md) | Godot Control plus embedded Python; no production GDScript or new WebView ownership | Keep the old UI client |
+| [P10](../openspec/changes/godot-ui-migration/proposal.md) | UI migration | [F3](../openspec/changes/rust-client-core/proposal.md) | Godot Control plus pure Rust (`godot-rust`); no embedded Python, production GDScript, or new WebView ownership | Keep the old UI client |
 | [P11](../openspec/changes/godot-desktop-audio/proposal.md) | Audio and desktop devices | [F3](../openspec/changes/rust-client-core/proposal.md) | Semantic cues; headless touches no device | Disable the adapter |
 | [P12](../openspec/changes/godot-production-tooling/proposal.md) | Tooling | F1–F3 as applicable | Offline replay and presentation tests; no dual online authority | Continue the old toolchain |
 | [P13](../openspec/changes/godot-desktop-packaging/proposal.md) | Local play and desktop release | F2–F3 | Local/remote share one Rust path; desktop-only closure | Return to remote-only or the old client |
@@ -194,4 +194,4 @@ These links identify planning changes, not completed implementations. F1 owns sh
 
 P12 first supplies the capture/identity/coverage infrastructure needed by P8–P11, then accepts individual producer handoffs after their feature evidence exists. This ordering avoids a tooling/feature dependency cycle. A handoff changes only named semantic cases; remaining cases keep their old producer and regression checks. P13 qualifies exported desktop evidence; P14 consumes two complete release cycles and the rollback package before switching defaults or retiring transition components. The stable project root survives Bootstrap retirement; qualified native diagnostics must replace the migration Bootstrap first.
 
-No-Go rollback for the current pilot remains additive: removing `apps/mornlea-godot/`, both GDExtensions, the bundled Python runtime, the Go client-core ABI, and optional `scripts/godot` entry points restores pre-pilot production behavior. Pilot failure must not rewrite saves or default configuration. After a P7 Go, later features stay independently reversible without deleting the stable project root. Rust migration uses offline replay rather than a dual online writer; it never runs two online authorities.
+No-Go rollback for the current pilot remains additive: removing `apps/mornlea-godot/`, the Rust GDExtension (`packages/engine/crates/godot`), the Go client-core ABI, and optional `scripts/godot` entry points restores pre-pilot production behavior. Pilot failure must not rewrite saves or default configuration. After a P7 Go, later features stay independently reversible without deleting the stable project root. Rust migration uses offline replay rather than a dual online writer; it never runs two online authorities.

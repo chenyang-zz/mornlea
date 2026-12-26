@@ -6,7 +6,7 @@ Present production terrain from Rust semantic publications with bounded resource
 
 ### Requirement: Terrain consumes confirmed bounded semantic publications
 
-Terrain presentation SHALL consume immutable semantic world publications from the Rust client core, preserving epoch, revision, visibility, and complete-batch validation. Python SHALL only apply bounded presentation resources; it MUST NOT derive terrain rules or numerical results.
+Terrain presentation SHALL consume immutable semantic world publications from the Rust client core, preserving epoch, revision, visibility, and complete-batch validation. Pure Rust `godot-rust` presentation nodes in `packages/engine/crates/godot` SHALL only apply bounded presentation resources; they MUST NOT derive terrain rules or numerical results.
 
 #### Scenario: A valid world publication becomes visible
 
@@ -40,7 +40,7 @@ The world feature SHALL own its Godot resource lifecycle and remain catalog-repl
 
 - **GIVEN** its catalog entry is disabled or required family negotiation fails
 - **WHEN** the user starts a supported configuration
-- **THEN** disabled configurations retain their declared behavior and required configurations fail before partial world presentation; no Go/Python numerical fallback is selected
+- **THEN** disabled configurations retain their declared behavior and required configurations fail before partial world presentation; no Go or presentation-layer numerical fallback is selected
 
 ### Requirement: Terrain parity precedes canonical visual ownership
 

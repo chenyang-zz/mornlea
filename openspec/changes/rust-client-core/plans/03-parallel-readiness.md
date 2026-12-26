@@ -40,7 +40,7 @@
 | `3.1b` | `3.1a,3.3a` | Connect the safe Rust core adapter and migrate Godot-callable methods serially. |
 | `3.2` | `3.1b` | Implement symbolic family negotiation and one-session feature host activation. |
 | `3.3a` | `2.4` | Implement core reset, reconnect and close with queued-work invalidation. |
-| `3.3b` | `3.3a,3.2` | Implement native Godot/Python release ordering and boundary panic containment. |
+| `3.3b` | `3.3a,3.2` | Implement native bridge/host release ordering and boundary panic containment (historically Godot/Python at pre-cutover F3 completion; now pure-Rust `godot-rust` host/feature nodes in `packages/engine/crates/godot`). |
 | `3.3c` | `3.3b` | Qualify rebuilt Rust producer artifacts through 100 real headless session cycles. |
 | `3.4` | `3.3c,F2:4.2` | Integrate real F2 Memory/TCP server, C1/C2 and G1 against all accepted families. |
 | `4.1` | `3.4` | Reconcile zero-gap inventory, real provider/integration cases and guides. |

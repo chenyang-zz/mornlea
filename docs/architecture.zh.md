@@ -1,6 +1,6 @@
 ---
 doc_id: architecture
-doc_revision: 2026-12-24.1
+doc_revision: 2026-12-26.1
 language: zh-CN
 counterpart: architecture.md
 ---
@@ -10,7 +10,7 @@ counterpart: architecture.md
 
 ## 迁移期 Godot pilot（不是终局架构）
 
-迁移项目根目录为 `apps/mornlea-godot/`，按粗粒度 feature 组织，并使用仅支持 macOS、Windows、Linux 的 `platform/desktop` 目标。当前 pilot 使用内嵌 Python host、Go client-core 和 Rust Godot adapter。这些是迁移 seam：Python 保持为终局 Godot feature 语言，而 Go client-core 及其 c-shared 边界将由 Rust client-core 替代。Android、iOS、Web 和主机平台不在范围内。
+迁移项目根目录为 `apps/mornlea-godot/`，按粗粒度 feature 组织，并使用仅支持 macOS、Windows、Linux 的 `platform/desktop` 目标。Godot 客户端由纯 Rust `godot-rust`（`packages/engine/crates/godot`）同时负责 `client` 会话适配与 Godot 宿主及功能呈现节点，纯 GDScript 仅限于 `app/bootstrap/{bootstrap,setup_required}.gd` 的缺失原生库诊断。Android、iOS、Web 和主机平台不在范围内。
 
 ## 1. 系统总览
 

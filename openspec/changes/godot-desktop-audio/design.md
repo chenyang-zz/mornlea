@@ -8,9 +8,9 @@ Interface baseline: the [target runtime interface map](../../../docs/runtime-int
 
 ## Ownership and design decisions
 
-Rust client-core owns confirmation identities, session de-duplication, accepted input ordering, and semantic cue selection. Embedded Python and Godot AudioServer/Input own playback, device mapping, focus adaptation, and resource lifecycle. Device failure is presentation degradation, never a lost server outcome. Standalone Agent Python is not imported.
+Rust client-core owns confirmation identities, session de-duplication, accepted input ordering, and semantic cue selection. Pure Rust `godot-rust` feature nodes in `packages/engine/crates/godot` and Godot AudioServer/Input own playback, device mapping, focus adaptation, and resource lifecycle. Device failure is presentation degradation, never a lost server outcome. The standalone companion Python Agent service (`packages/agent`) is not imported or bundled.
 
-Use semantic event logs and a fake/no-device adapter for deterministic tests. Qualify real device behavior separately per desktop target without foreground automated game windows. Reject Python derivation of gameplay cue triggers because it duplicates confirmed-event logic; reject opening devices during capture because evidence must be reproducible without hardware.
+Use semantic event logs and a fake/no-device adapter for deterministic tests. Qualify real device behavior separately per desktop target without foreground automated game windows. Reject presentation-layer derivation of gameplay cue triggers in `packages/engine/crates/godot` because it duplicates confirmed-event logic; reject opening devices during capture because evidence must be reproducible without hardware.
 
 ## Risks and migration
 

@@ -13,7 +13,7 @@ release_id; source_sha; source_tree_sha256; build_run_id; test_run_id
 release_set_sha256; manifest_sha256; closure_report_sha256
 target_packages[]: {target_os, target_arch, package_sha256, manifest_sha256}
 accepted_contract_shas: {F1,F2,F3,G1}; descriptor_table_sha256
-protocol_version; save_schema_versions; bridge_abi; embedded_python_id
+protocol_version; save_schema_versions; bridge_abi; godot_extension_id
 expected_target_set_sha256; expected_feature_case_set_sha256
 platform_reports[]: {target_os, target_arch, release_id, source_sha,
   build_run_id, test_run_id, package_sha256, report_path, report_sha256,
