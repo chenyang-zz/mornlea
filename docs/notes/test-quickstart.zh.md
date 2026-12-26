@@ -1,6 +1,6 @@
 ---
 doc_id: test-quickstart
-doc_revision: 2026-12-24.2
+doc_revision: 2026-12-26.1
 language: zh-CN
 counterpart: test-quickstart.md
 ---
@@ -45,16 +45,16 @@ counterpart: test-quickstart.md
 
 订阅 `slot_requested(index)` 和 `swap_requested()` 接收请求。打开菜单时调用 `set_ui_blocked(true)`，断线或重置时调用 `clear_hud()`。若要单独运行 HUD 和挖掘反馈，调用功能宿主的 `activate_rust_catalog`，首个参数传入 `res://config/rust_feature_catalog.tres`。适配器转发已确认的物品栏与生存状态变化，通过宿主提交选槽请求。当前 Rust 会话尚未提供 `extras`、`vitals` 或 `context`。连续选槽以待确认目标为起点，选中框只跟随确认值。提交失败时调用 `reject_slot(index)`。订阅 `spectator_requested(action)` 和 `bubble_popped(volume, pitch)` 处理旁观操作和气泡音效。
 
-[桌面主场景](../../apps/mornlea-godot/README.zh.md) 通过 `metadata/rust_entry_scene_path` 加载 Rust 快捷栏。宿主在激活目录时确定取帧方式，每步只取一次。若同一功能实现了两种帧回调，宿主只向它分发场景视图。
+[桌面主场景](../../apps/mornlea-godot/README.zh.md)直接挂载原生 Rust（`godot-rust`）功能节点，并通过 `metadata/rust_entry_scene_path` 加载 `MornleaHudBar`。每步中，`MornleaFeatureHost` 直接从 `MornleaClientBridge` 拉取一份已校验的 crate 内部 `PresentationFrame` 分发给 Rust 功能节点（无需 Variant 封送）；未激活地形功能时不请求网格任务，仅在存在实现了 `apply_typed_frame` 的验证探针时启用 `far_terrain`。`MornleaClientBridge` 继续对外和验证脚本提供以下 Godot 可调用视图方法：
 
-| 已激活的功能 | 桥接方法 | 每步网格任务数 |
+| 调用方 / 已激活功能 | 桥接方法 | 每步网格任务数 |
 | --- | --- | --- |
 | 独立 HUD 与挖掘反馈 | `pull_ui_frame` | 0 |
 | 场景与兼容的 HUD | `pull_scene_ui_frame` | 动态调整，最多 32 项 |
 | 仅场景 | `pull_scene_frame` | 动态调整，最多 32 项 |
-| 需要完整帧的类型化功能，或缺少对应 UI 方法的桥接库 | `pull_typed_frame` | 动态调整，最多 32 项 |
+| 需要完整 Variant 帧的验证探针 | `pull_typed_frame` | 动态调整，最多 32 项 |
 
-使用 UI 视图的功能须显式声明 `metadata/accepts_ui_frame = true`。视图包含 `session`、`input`、`player-view`、`inventory-ui` 和 `world-ui`。Rust 校验一次完整快照后，一并返回 `scene_frame` 和 `ui_frame`。宿主将两份视图的会话、帧号和已确认版本与本步回执核对，全部通过后才提交地形并更新各功能。取帧或校验失败时，宿主保留上次发布的帧，等到下一步再取帧。
+使用 UI 视图的功能须显式声明 `metadata/accepts_ui_frame = true`。视图包含 `session`、`input`、`player-view`、`inventory-ui` 和 `world-ui`。Rust 校验一次完整快照后再发布或一并返回 `scene_frame` 和 `ui_frame`。宿主核对 epoch、帧号和已确认版本通过后才提交地形并更新各功能。取帧或校验失败时，宿主保留上次发布的帧，等到下一步再取帧。
 
 通过 `set_hud_sprites(textures)` 一次替换自定义图案。值支持 `Texture2D` 和 `AtlasTexture`，如 `hotbar`、`hotbar_selection`、`crosshair`、`item/1`、`heart/full`、`food/half`。省略的图案沿用项目默认值，空字典恢复全部默认图案。无效输入会保留原图集。完整键名见 [图案映射](../../packages/engine/crates/godot/src/hud/paint/sprites.rs)。
 

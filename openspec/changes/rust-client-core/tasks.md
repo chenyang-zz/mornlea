@@ -1,6 +1,6 @@
 # F3 Rust client core and Godot bridge implementation
 
-All 52 nodes are complete at runtime source `2cea2020091168ea5a6845517bc49ccbdbae0268`. The [completion handoff](completion-handoff.md) binds independent core, actual-provider/inventory and native/host reviews to complete source-bound Rust, Go, audit, OpenSpec and Darwin runtime gates. Historical code-only and failed qualification rounds remain in `ledger.md` and the retained evidence. The [C1/C2/G1 contract and graph](plans/00-client-contract.md), [typed family schema](plans/02-family-schemas.md), [worker packets](plans/01-client-slices.md), [runtime packet](plans/17-runtime-qualification.md) and [final repair packet](plans/18-completion-review-repairs.md) preserve scope and acceptance. The Go pilot remains explicitly selectable until the separate product cutover.
+All 52 nodes were completed at historical pre-cutover runtime source `2cea2020091168ea5a6845517bc49ccbdbae0268`. The [completion handoff](completion-handoff.md) binds independent core, actual-provider/inventory and native/host reviews to complete source-bound Rust, Go, audit, OpenSpec and Darwin runtime gates at that revision. Historical code-only and failed qualification rounds remain in `ledger.md` and the retained evidence. The [C1/C2/G1 contract and graph](plans/00-client-contract.md), [typed family schema](plans/02-family-schemas.md), [worker packets](plans/01-client-slices.md), [runtime packet](plans/17-runtime-qualification.md) and [final repair packet](plans/18-completion-review-repairs.md) preserve scope and acceptance. Subsequent to F3 completion, Py4Godot and embedded CPython were removed from `apps/mornlea-godot`; Godot host and feature presentation now run in pure Rust `godot-rust` `#[derive(GodotClass)]` nodes in `packages/engine/crates/godot`, with only `app/bootstrap/{bootstrap,setup_required}.gd` retained as production GDScript. The Go pilot remains explicitly selectable until the separate product cutover.
 
 [Dependencies](plans/03-parallel-readiness.md) · [Migration map](../godot-default-client-switch/plans/00-cross-change-dispatch.md)
 
@@ -48,7 +48,7 @@ All 52 nodes are complete at runtime source `2cea2020091168ea5a6845517bc49ccbdba
 - [x] 3.1b Connect the safe Rust core adapter and migrate Godot-callable methods serially.
 - [x] 3.2 Implement symbolic family negotiation and one-session feature host activation.
 - [x] 3.3a Implement core reset, reconnect and close with queued-work invalidation.
-- [x] 3.3b Implement native Godot/Python release ordering and boundary panic containment.
+- [x] 3.3b Implement native bridge/host release ordering and boundary panic containment (historically qualified with Godot/Python at `2cea2020...`; superseded on the host side by pure-Rust `godot-rust` host/feature nodes in `packages/engine/crates/godot`).
 - [x] 3.3c Qualify rebuilt Rust producer artifacts through 100 real headless session cycles.
 - [x] 3.4 Integrate real F2 Memory/TCP server, C1/C2 and G1 against all accepted families.
 

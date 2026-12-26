@@ -28,17 +28,17 @@ Local and remote play SHALL use the same Rust server login, packet validation, s
 
 ### Requirement: Each desktop release is a qualified closed distribution
 
-Each supported macOS, Windows, or Linux release SHALL contain exactly its qualified Godot, native, embedded Python, catalog-selected feature, asset, and license closure. It MUST run without system Python, user packages, runtime installation, developer paths, or comparison tooling.
+Each supported macOS, Windows, or Linux release SHALL contain exactly its qualified Godot executable and `.pck`, pure Rust GDExtension (`addons/mornlea_bridge/`), catalog-selected feature resources, asset, and license closure as a single self-contained distribution unit. It MUST run without embedded Python (`addons/py4godot` or bundled CPython), system Python, user packages, runtime installation, developer paths, or comparison tooling.
 
 #### Scenario: An isolated desktop package starts
 
 - **GIVEN** a target package has accepted runtime, export, and lifecycle evidence
 - **WHEN** it starts from a clean target environment
-- **THEN** the client resolves all dependencies from its package and the optional standalone Agent remains a separate service
+- **THEN** the client resolves all dependencies from its package and the optional standalone companion Python Agent (`packages/agent`) remains a separate service
 
 #### Scenario: A package contains an escaped or wrong-target dependency
 
-- **GIVEN** a package references an external developer path, missing runtime payload, non-target native library, or Agent import
+- **GIVEN** a package references an external developer path, missing native GDExtension payload, embedded Python/Py4Godot artifact, non-target native library, or standalone Agent import
 - **WHEN** release closure validation runs
 - **THEN** validation fails and the package cannot be declared supported
 

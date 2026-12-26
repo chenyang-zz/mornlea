@@ -28,13 +28,13 @@ The Godot UI SHALL present versioned Rust semantic views and submit typed intent
 
 ### Requirement: The production UI uses the qualified presentation runtime
 
-Production UI SHALL use Godot Control with embedded Python and typed semantic views. Retained WebView SHALL serve only the previous release or migration comparison path and MUST NOT receive new product UI ownership from this change.
+Production UI SHALL use Godot Control driven by pure Rust (`godot-rust` in `packages/engine/crates/godot`) and typed semantic views. Retained WebView SHALL serve only the previous release or migration comparison path and MUST NOT receive new product UI ownership from this change.
 
 #### Scenario: The qualified runtime is unavailable
 
-- **GIVEN** the embedded runtime or required UI family fails qualification
+- **GIVEN** the native Rust GDExtension or required UI family fails qualification
 - **WHEN** the production UI profile is selected
-- **THEN** startup fails with a stable diagnostic; it does not fall back to GDScript, system Python, or a new WebView path
+- **THEN** startup fails with a stable diagnostic; it does not fall back to GDScript, embedded or system Python, or a new WebView path
 
 #### Scenario: The UI feature is disabled
 

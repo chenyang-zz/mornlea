@@ -13,7 +13,7 @@
 - [ ] 2.1 Implement typed native bulk conversion.
 - [ ] 2.2 Implement bounded Godot resource pool.
 - [ ] 2.3 Implement stale-safe preparation completion.
-- [ ] 2.4 Implement near-terrain Python scene consumer.
+- [ ] 2.4 Implement near-terrain Rust (`godot-rust`) scene consumer.
 - [ ] 2.5a Implement independent terrain LOD consumer.
 - [ ] 2.5b Implement material, light and fog shaders.
 ## 3. Serial assembly and evidence

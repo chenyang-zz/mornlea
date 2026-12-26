@@ -68,21 +68,21 @@ The Godot pilot client SHALL provide at least window creation and resizing, keyb
 
 ### Requirement: The Godot project root opens directly and is resource-closed
 
-The Godot client SHALL provide a stable project root that a supported Godot Standard editor can directly recognize and open. Scenes, scripts, resources, Python runtime files, extension descriptors, and distributable native dependencies required to run the project MUST resolve through resource paths inside that project root. The system MUST NOT require the repository root to be recognized as a Godot project, or depend on parent-directory traversal, non-portable symbolic links, system Python, user site-packages, runtime package installation, or the system dynamic-library search path to run.
+The Godot client SHALL provide a stable project root that a supported Godot Standard editor can directly recognize and open. Scenes, scripts, resources, extension descriptors, and distributable native dependencies required to run the project MUST resolve through resource paths inside that project root. The system MUST NOT require the repository root to be recognized as a Godot project, or depend on parent-directory traversal, non-portable symbolic links, embedded Python, system Python, user site-packages, runtime package installation, or the system dynamic-library search path to run.
 
 #### Scenario: Open the project before native libraries are prepared
 
 - **GIVEN** a developer has a complete source checkout and a supported Godot Standard editor but has not built the native bridge libraries
 - **WHEN** the developer selects the prescribed Godot project root in Godot Project Manager
 - **THEN** the editor SHALL recognize and open the project and its pure-GDScript Bootstrap scene successfully
-- **AND** running Bootstrap SHALL display the missing native bridge, Python runtime, target platform, and preparation command without importing feature modules, starting a network session, or pretending to be playable
+- **AND** running Bootstrap SHALL display the missing native bridge, target platform, and preparation command without loading feature hosts, starting a network session, or pretending to be playable
 
 #### Scenario: Run from the project root after preparation
 
-- **GIVEN** resource synchronization and the native build have produced a complete, version-matched distribution unit containing the pinned Python extension and isolated interpreter for the current platform
+- **GIVEN** resource synchronization and the native build have produced a complete, version-matched distribution unit containing the pinned Rust GDExtension for the current platform
 - **WHEN** the developer runs the main scene from the same Godot project root
-- **THEN** Bootstrap SHALL resolve the Python runtime, bridge library, and their dependencies only from the project distribution unit and verify their identities
-- **AND** after successful verification it SHALL assemble the enabled capabilities without changing the project root or main scene
+- **THEN** Bootstrap SHALL resolve the bridge library and its descriptor only from the project distribution unit and verify their identities
+- **AND** after successful verification it SHALL hand off to the Rust host (`MornleaAppRoot` / `MornleaFeatureHost`) to assemble the enabled capabilities without changing the project root or main scene
 
 #### Scenario: A resource or dynamic-library reference escapes the project root
 
@@ -91,69 +91,55 @@ The Godot client SHALL provide a stable project root that a supported Godot Stan
 - **THEN** validation MUST fail and identify the violating reference
 - **AND** the build MUST NOT be marked runnable or distributable
 
-### Requirement: Python is the primary Godot feature language behind a native bootstrap
+### Requirement: Pure Rust (`godot-rust`) is the Godot feature language behind a diagnostic bootstrap
 
-The Godot client SHALL implement host lifecycle, feature orchestration, desktop adaptation, and ordinary presentation scripts primarily in typed Python through one exactly pinned, project-hardened derivative of the community Py4Godot GDExtension and an isolated interpreter. The derivative MUST be reproduced from an exact upstream source revision and a minimal repository-owned patch stack limited to interpreter isolation, editor integration, packaging, and lifecycle correctness. It MUST NOT expose project gameplay/data APIs or become a second bridge. Production GDScript MUST be limited to the minimum bootstrap and setup-diagnostic path required to open the project without that extension. Rust SHALL retain project-owned native bridging and performance-sensitive Godot resource work, and Go SHALL retain session, protocol, mirror, prediction, and presentation-semantic ownership. A failure to qualify the Python runtime MUST stop the Python-primary pilot and MUST NOT authorize a GDScript feature rewrite.
+The Godot client SHALL implement host lifecycle, feature orchestration, desktop adaptation, and presentation nodes in pure Rust (`#[derive(GodotClass)]` inside `packages/engine/crates/godot`) through one pinned `godot-rust` GDExtension (`addons/mornlea_bridge/`). Production GDScript MUST be limited to the minimum bootstrap and setup-diagnostic path (`app/bootstrap/bootstrap.gd`, `app/bootstrap/setup_required.gd`) required to open the project without the native extension. Embedded Python runtimes (such as Py4Godot and bundled CPython) and `.py`/`.pyi` files inside `apps/mornlea-godot/` are structurally forbidden. Rust `client` SHALL retain session, protocol, mirror, prediction, and presentation-semantic ownership.
 
-#### Scenario: A prepared project hands control to Python
+#### Scenario: A prepared project hands control to the Rust host
 
-- **GIVEN** Bootstrap has verified the exact Godot version, Python extension, interpreter identity, project bridge identity, and desktop target
+- **GIVEN** Bootstrap has verified the exact Godot version, project bridge descriptor, native bridge library, registered Rust host classes (`MornleaClientBridge`, `MornleaFramePacer`, `MornleaAppRoot`, `MornleaFeatureHost`), and desktop target
 - **WHEN** the developer runs the main scene
-- **THEN** Bootstrap SHALL dynamically hand control to the Python host, which assembles the declared feature catalog
-- **AND** host, feature, and desktop-adapter behavior after that handoff MUST be implemented in Python unless an approved native hot-path boundary applies
+- **THEN** Bootstrap SHALL instantiate `app/host/app_root.tscn`, which assembles the declared feature catalog in pure Rust
+- **AND** host, feature, and desktop-adapter behavior after that handoff MUST be implemented in `packages/engine/crates/godot`
 
-#### Scenario: The Python runtime is missing or incompatible
+#### Scenario: The native Rust GDExtension is missing or incompatible
 
-- **GIVEN** the Python extension, bundled interpreter, standard library, or declared runtime identity is missing, modified, or incompatible
+- **GIVEN** the project bridge descriptor, native library, entry symbol, or registered Rust host classes are missing, modified, or incompatible
 - **WHEN** Bootstrap validates the distribution unit
-- **THEN** Bootstrap SHALL remain in the pure-GDScript setup-diagnostic path without importing a Python feature or starting a network session
-- **AND** the pilot MUST NOT fall back to a GDScript feature host or advertise gameplay readiness
+- **THEN** Bootstrap SHALL remain in the pure-GDScript setup-diagnostic path without loading `app/host/app_root.tscn` or starting a network session
+- **AND** the client MUST NOT fall back to a GDScript feature host or advertise gameplay readiness
 
-#### Scenario: A production GDScript feature is introduced
+#### Scenario: A production GDScript feature or embedded Python file is introduced
 
-- **GIVEN** a new production script outside the explicit bootstrap and setup-diagnostic allowlist uses GDScript for host, feature, UI, or platform behavior
-- **WHEN** project architecture validation runs
-- **THEN** validation MUST fail and identify the script and allowed ownership boundary
-- **AND** the change MUST either move the behavior to Python, justify a Rust native hot path through architecture review, or revise this specification explicitly
+- **GIVEN** a production script outside the explicit bootstrap allowlist uses GDScript, or any `.py`, `.pyi`, `pyproject.toml`, `uv.lock`, or `addons/py4godot` artifact is added under `apps/mornlea-godot/`
+- **WHEN** project architecture validation (`scripts/godot/validate-project.sh` or `packages/audit`) runs
+- **THEN** validation MUST fail and identify the violating path and ownership rule
+- **AND** the behavior MUST be moved into `packages/engine/crates/godot`
 
-#### Scenario: Python attempts to bypass the project bridge
+#### Scenario: Godot presentation code attempts to bypass `client`
 
-- **GIVEN** Python code imports a direct Go/client-core C binding, calls the engine ABI, imports the standalone companion Agent service, or loads a system library to reach those implementations
-- **WHEN** source, dependency, or distribution validation runs
-- **THEN** validation MUST fail before the pilot is packaged
-- **AND** Python SHALL consume client data only through bounded Godot-visible methods, signals, and value objects exposed by `MornleaClientBridge`
+- **GIVEN** Godot presentation code attempts to call the numerical engine ABI directly, depend on `server` or `storage` in production, or embed the standalone companion Agent service
+- **WHEN** crate layer contracts (`packages/engine/tests/layers.rs`) or architecture audits run
+- **THEN** validation MUST fail before packaging
+- **AND** presentation nodes SHALL consume client data only through `MornleaClientBridge` and validated `client` `PresentationFrame` publications
 
-### Requirement: The Python runtime is pinned, isolated, and distributable
+### Requirement: The Rust GDExtension is pinned, self-contained, and distributable
 
-The pilot SHALL pin the Python GDExtension upstream release and source revision, repository patch-series digest, build-tool and source-input identities, embedded interpreter version, target architecture, output artifact checksum, licenses, and distribution obligations. The current macOS pilot MUST pass editor, headless, export, and repeated load/unload checks with the project-local runtime while system Python and user site-packages are unavailable. Runtime behavior MUST NOT invoke `pip`, download packages, resolve an unpinned dependency, or depend on a developer virtual environment. Build-time dependency acquisition MUST occur only in an explicit external cache preparation step and MUST be verifiable offline afterward.
+The project SHALL pin the Rust toolchain (`packages/engine/rust-toolchain.toml`), the exact `godot-rust` version in `Cargo.lock`, Godot editor/template checksums, licenses, and distribution obligations. The desktop distribution unit MUST run from its exported bundle without system Python, embedded Python, runtime downloads, or developer toolchains.
 
-#### Scenario: The approved hardened derivative is reproduced
+#### Scenario: The Rust GDExtension passes desktop qualification
 
-- **GIVEN** the exact rejected Py4Godot upstream revision, the repository-owned ordered patch series, and pinned build inputs
-- **WHEN** the current macOS runtime artifact is built and materialized
-- **THEN** the build SHALL verify the upstream source identity, every patch, the patch-series digest, and the output artifact identity before Godot loads it
-- **AND** the patches MUST be limited to interpreter isolation, editor integration, packaging, and lifecycle correctness, contain no Mornlea gameplay/data API, and state when they can be removed after an upstream fix
+- **GIVEN** the approved Godot version and desktop target
+- **WHEN** the Rust GDExtension is built and verified
+- **THEN** the native host and features SHALL load in the editor and headless runner, survive repeated project lifecycle tests, and run from an exported desktop unit
+- **AND** the build and export records SHALL pin exact toolchain, Godot, target, checksum, and license identities
 
-#### Scenario: The current macOS Python unit passes qualification
+#### Scenario: Exported desktop unit runs without external interpreters or downloads
 
-- **GIVEN** the approved Godot version and current macOS desktop target
-- **WHEN** the pinned Python runtime is prepared and qualified
-- **THEN** Python scripts SHALL load in the editor and headless runner, survive repeated project lifecycle tests, and run from an exported desktop unit
-- **AND** the report SHALL record exact plugin, interpreter, target, checksum, and license identities
-
-#### Scenario: The host environment supplies a different Python installation
-
-- **GIVEN** system Python, `PYTHONPATH`, user site-packages, or a developer virtual environment differs from the pinned project runtime
-- **WHEN** smoke tests or an exported pilot start
-- **THEN** the pilot SHALL ignore those external environments and use only its project-local isolated runtime
-- **AND** validation MUST fail if removing the external environment changes successful startup or feature behavior
-
-#### Scenario: Neither upstream nor the approved hardened derivative qualifies
-
-- **GIVEN** neither an exact upstream Python GDExtension artifact nor the explicitly approved hardened derivative passes the current Godot, macOS, headless, export, and lifecycle matrix
-- **WHEN** P1 dependency qualification concludes
-- **THEN** the change SHALL record a Python-primary No-Go before gameplay implementation continues
-- **AND** it MUST NOT accept any broader or unreviewed fork, system interpreter, GDScript feature fallback, or reduced validation matrix without another explicit design revision
+- **GIVEN** a clean desktop environment without system Python, `PYTHONPATH`, or network access
+- **WHEN** the exported desktop bundle starts
+- **THEN** the client SHALL launch using only the bundled Godot executable, `.pck`, and Rust GDExtension library
+- **AND** validation MUST fail if the bundle depends on external interpreters, embedded Python directories, or runtime downloads
 
 ### Requirement: The Godot client targets desktop platforms only
 
@@ -194,7 +180,7 @@ The Godot client SHALL use a stable host lifecycle to assemble presentation or d
 #### Scenario: A required capability is missing or version-incompatible
 
 - **GIVEN** a required capability declared by the current run configuration is missing, has unsatisfied dependencies, or has an incompatible contract version
-- **WHEN** the Python host validates the feature catalog after Bootstrap has verified its runtime
+- **WHEN** the Rust feature host validates the feature catalog after Bootstrap has verified the native extension
 - **THEN** the client MUST fail before creating world-presentation state and display a stable diagnostic
 - **AND** it MUST NOT partially enable features that depend on that capability or switch to an undeclared fallback implementation
 
@@ -207,7 +193,7 @@ The Godot client SHALL use a stable host lifecycle to assemble presentation or d
 
 ### Requirement: Cross-runtime boundaries publish only bounded atomic snapshots
 
-Inputs, events, world deltas, and frame snapshots crossing between the Go client core, Rust bridge, Python host, and Godot presentation runtime SHALL carry an explicit layout version, epoch or revision, and length and count limits. If any version, length, capacity, reserved-field, ordering, or content validation fails, the receiver MUST reject the entire batch and preserve its pre-call state. Python MUST NOT retain native buffer views or mutable sender-owned data after a bridge call returns.
+Inputs, events, world deltas, and frame snapshots crossing between the client core, `MornleaClientBridge`, Rust feature nodes, and Godot presentation runtime SHALL carry an explicit layout version, epoch or revision, and length and count limits. If any version, length, capacity, reserved-field, ordering, or content validation fails, the receiver MUST reject the entire batch and preserve its pre-call state. Godot-callable boundary queries MUST return frozen owned Godot values and MUST NOT expose borrowed mutable Rust memory after a bridge call returns.
 
 #### Scenario: A valid batch is published atomically
 
@@ -232,7 +218,7 @@ Inputs, events, world deltas, and frame snapshots crossing between the Go client
 
 ### Requirement: Numerical production has one implementation
 
-Voxel mesh, lighting, collision, raycast, player-physics integration, world generation, LOD, and fluid numerical results in the pilot MUST continue to come from the current Rust numerical kernel or an output adaptation that does not rewrite its semantics. Python, GDScript, Godot extensions, and the client core MUST NOT add a second production algorithm.
+Voxel mesh, lighting, collision, raycast, player-physics integration, world generation, LOD, and fluid numerical results in the pilot MUST continue to come from the current Rust numerical kernel or an output adaptation that does not rewrite its semantics. GDScript, Godot extensions, and the client core MUST NOT add a second production algorithm.
 
 #### Scenario: Identical input produces identical numerical facts
 
@@ -250,7 +236,7 @@ Voxel mesh, lighting, collision, raycast, player-physics integration, world gene
 
 ### Requirement: Network and render hot paths remain bounded and non-blocking
 
-The pilot SHALL use fixed budgets to process per-frame messages, mesh completions, world uploads, Python callbacks, entity updates, and UI events. The Godot main thread MUST NOT wait for network, disk, Python package resolution, a server tick, unbounded Python or numerical work, or synchronous GPU readback. Bulk terrain expansion and native resource buffers MUST remain outside Python. A batch and its slices MUST be treated as immutable after a successful cross-thread send.
+The pilot SHALL use fixed budgets to process per-frame messages, mesh completions, world uploads, feature-apply work, entity updates, and UI events. The Godot main thread MUST NOT wait for network, disk, a server tick, unbounded feature or numerical work, or synchronous GPU readback. A batch and its slices MUST be treated as immutable after a successful cross-thread send.
 
 #### Scenario: A message burst exceeds the frame budget
 
@@ -266,27 +252,27 @@ The pilot SHALL use fixed budgets to process per-frame messages, mesh completion
 - **THEN** the system MUST stop the affected session or pilot run with an observable error
 - **AND** it MUST NOT silently discard world or entity updates that would change final state
 
-#### Scenario: Python feature work exceeds its frame budget
+#### Scenario: Feature presentation work exceeds its frame budget
 
-- **GIVEN** a Python feature has more valid presentation work than its declared callback or apply budget permits
+- **GIVEN** a presentation feature has more valid presentation work than its declared apply budget permits
 - **WHEN** the host advances one frame
 - **THEN** it SHALL process only bounded work and defer or coalesce only where the feature contract explicitly permits
-- **AND** it MUST NOT perform unbounded iteration, synchronous I/O, numerical fallback, or bulk native-buffer conversion on the main thread
+- **AND** it MUST NOT perform unbounded iteration, synchronous I/O, or numerical fallback on the main thread
 
 ### Requirement: Pilot validation reports have comparable identity
 
-The Godot pilot SHALL generate visual and performance reports using the same scenario semantics, seed, resolution, view distance, sampling window, and work budgets as the current client. Reports MUST record commit identity, protocol version, engine ABI, Godot version, Python extension and interpreter identity, platform, GPU, scenario version, and valid sample count. They SHALL separately record Python host/apply duration and allocation pressure so interpreter overhead is not hidden inside aggregate frame time. Performance measurements are recorded only and MUST NOT independently change command exit status.
+The Godot pilot SHALL generate visual and performance reports using the same scenario semantics, seed, resolution, view distance, sampling window, and work budgets as the current client. Reports MUST record commit identity, protocol version, engine ABI, Godot version, Rust GDExtension identity, platform, renderer/device, scenario version, and valid sample count. Performance measurements are recorded only and MUST NOT independently change command exit status.
 
 #### Scenario: Both clients generate evidence for the same scenario
 
 - **GIVEN** the current client and the Godot pilot use the same fixed scenario input
 - **WHEN** the validation workflow completes
-- **THEN** the report SHALL provide captures suitable for side-by-side inspection and CPU frame, GPU frame, load time, chunk-upload volume, memory, and input-to-presentation latency
+- **THEN** the report SHALL provide captures suitable for side-by-side inspection and CPU frame, render frame, load time, chunk-upload volume, memory, and input-to-presentation latency
 - **AND** every result MUST be traceable to a complete run identity
 
 #### Scenario: Report identity is incomplete
 
-- **GIVEN** the scenario version, commit identity, engine version, Python runtime identity, platform, or valid sample count is missing
+- **GIVEN** the scenario version, commit identity, engine version, Godot/bridge identity, platform, or valid sample count is missing
 - **WHEN** the report is prepared for submission
 - **THEN** the report-completeness check MUST fail
 - **AND** the report MUST NOT be used to decide whether to continue or stop migration
@@ -329,14 +315,14 @@ The pilot SHALL coexist with the existing Rust graphical client as an explicitly
 
 #### Scenario: Pilot initialization fails
 
-- **GIVEN** Godot, the Python runtime, the project native adapter, GPU, or resource initialization fails
+- **GIVEN** Godot, the project native adapter, renderer, or resource initialization fails
 - **WHEN** the user explicitly starts the pilot
 - **THEN** the pilot MUST return a clear failure and release acquired resources
 - **AND** it MUST NOT silently fall back to the old renderer in the same process and create a mixed runtime
 
 ### Requirement: Pilot assets satisfy project authorization boundaries
 
-The pilot SHALL use only project-owned or procedurally generated code and assets, or license-compatible code and assets with recorded provenance. It MUST NOT introduce Mojang-copyrighted textures, unauthorized binary art assets, Python packages, interpreters, or engine plugins that cannot lawfully and reproducibly be redistributed with the distribution unit.
+The pilot SHALL use only project-owned or procedurally generated code and assets, or license-compatible code and assets with recorded provenance. It MUST NOT introduce Mojang-copyrighted textures, unauthorized binary art assets, embedded Python runtimes, or engine plugins that cannot lawfully and reproducibly be redistributed with the distribution unit.
 
 #### Scenario: An external asset or plugin is added
 
@@ -345,23 +331,23 @@ The pilot SHALL use only project-owned or procedurally generated code and assets
 - **THEN** its source, version, license, and distribution obligations MUST be recorded and pass audit
 - **AND** any asset whose authorization cannot be confirmed MUST be rejected
 
-### Requirement: Forward migration preserves the final Python presentation boundary
+### Requirement: Forward migration preserves the pure Rust (`godot-rust`) presentation boundary
 
-The pilot SHALL identify the embedded Godot Python host and features as the intended final presentation-language boundary, while identifying the current Go client-core, Go server, and pure-GDScript Bootstrap as migration seams. New migration work MUST NOT replace Python features with production GDScript or add new authoritative, protocol, prediction, persistence, or numerical behavior to Python. A qualified embedded Python runtime remains a prerequisite for the final Godot cutover; a failed qualification MUST block cutover rather than authorize an unqualified language fallback.
+The project SHALL keep the pure Rust (`godot-rust`) host and presentation feature nodes inside `packages/engine/crates/godot` as the intended final Godot presentation boundary, while retaining pure GDScript solely for `app/bootstrap/{bootstrap,setup_required}.gd` until native diagnostics replace it. New migration work MUST NOT introduce embedded Python runtimes or production GDScript features into `apps/mornlea-godot/`, and presentation nodes MUST NOT bypass `client` to add authoritative, protocol, persistence, or duplicate numerical logic.
 
 #### Scenario: A later feature is added after the pilot
 
 - **GIVEN** a later terrain, actor, UI, audio, or tooling change needs Godot behavior
 - **WHEN** the change declares its language and ownership boundary
-- **THEN** presentation orchestration SHALL be implemented through the qualified embedded Python boundary and typed semantic views
-- **AND** authoritative or bulk computation SHALL be assigned to the Rust target runtime rather than new Go, Python, or GDScript logic
+- **THEN** presentation orchestration SHALL be implemented as native Rust (`godot-rust`) nodes consuming validated `client` `PresentationFrame` publications
+- **AND** authoritative or bulk computation SHALL remain in the owning Rust target crates rather than new Go, embedded Python, or production GDScript logic
 
-#### Scenario: The embedded Python runtime does not qualify
+#### Scenario: Embedded Python or production GDScript feature code is proposed
 
-- **GIVEN** the selected embedded Python runtime fails isolation, export, lifecycle, or reproducibility qualification
-- **WHEN** a change attempts to proceed toward the final Godot product cutover
-- **THEN** the change MUST be marked blocked or No-Go
-- **AND** it MUST NOT add production GDScript features, system-Python dependencies, or a second client data path as a workaround
+- **GIVEN** a change attempts to reintroduce embedded Python (`py4godot`/CPython) or production GDScript gameplay/UI features under `apps/mornlea-godot/`
+- **WHEN** project closure or architecture audits run
+- **THEN** validation MUST fail and block the change
+- **AND** the change MUST implement the presentation behavior inside `packages/engine/crates/godot` instead
 
 ### Requirement: Transition work keeps one online authority
 

@@ -1,6 +1,6 @@
 ---
 doc_id: implementation-progress
-doc_revision: 2026-12-24.1
+doc_revision: 2026-12-26.1
 language: en
 counterpart: progress.zh.md
 ---
@@ -17,6 +17,6 @@ counterpart: progress.zh.md
 ## Migration
 
 - The [Rust client core](../../openspec/changes/rust-client-core/tasks.md) has completed its tracked implementation tasks. The [Rust server](../../openspec/changes/rust-authoritative-server/tasks.md) remains opt-in. Open items include parity evidence, host clock tests and companion spawning outside the Overworld.
-- The Godot desktop pilot is optional. The [target architecture](../architecture-target.md) describes Rust authority and Godot presentation with embedded Python. The [default-client switch](../../openspec/changes/godot-default-client-switch/proposal.md) is planned.
+- The Godot desktop pilot is optional. The [target architecture](../architecture-target.md) describes Rust authority and Godot presentation implemented in pure Rust (`godot-rust`). The [default-client switch](../../openspec/changes/godot-default-client-switch/proposal.md) is planned.
 
 See the [feature list](../feature-backlog.md) for individual items and [archived changes](../../openspec/changes/archive/) for historical decisions.

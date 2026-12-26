@@ -1,5 +1,7 @@
 # Completion review repairs implementation plan
 
+> **Historical pre-cutover F3 context:** This repair plan records the historical final-review repair round executed against pre-cutover baseline `24f57d73c1e1c2132aa5ad3055767fec2628ca35`. Node 6.2 below records the historical pre-cutover `feature_host.py` / Py4Godot repair; Py4Godot and embedded CPython have since been removed from `apps/mornlea-godot`, and the bounded publication-failure status contract is now owned by pure-Rust `MornleaFeatureHost` in `packages/engine/crates/godot/src/host/feature_host.rs` (with only `app/bootstrap/{bootstrap,setup_required}.gd` retained as production GDScript).
+
 **Goal:** Resolve the three independently reproduced original-contract defects before full F3 qualification and local dev integration.
 **Architecture:** Keep C1/C2/G1 and all versions unchanged. The existing mirror ingress owns source freshness and live identity bounds; a private observation suppression mask preserves original packet ordinals for pure actor providers. The existing Python host exposes one bounded latest failure string beside its existing timing/status accessors.
 **Tech stack:** Pinned Rust 1.97.1 and qualified Python/Py4Godot.

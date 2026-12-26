@@ -1,7 +1,7 @@
 # target-runtime-interface-architecture Specification
 
 ## Purpose
-Give future Rust-core/Godot-Python implementation plans one explicit, version-aware interface ownership map without presenting unimplemented APIs as current runtime behavior.
+Give future Rust-core/Godot (`godot-rust`) implementation plans one explicit, version-aware interface ownership map without presenting unimplemented APIs as current runtime behavior.
 ## Requirements
 ### Requirement: Target-oriented tasks resolve a single boundary owner
 

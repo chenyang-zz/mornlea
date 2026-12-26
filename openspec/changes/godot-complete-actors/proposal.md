@@ -10,7 +10,7 @@ The pilot presents only one remote-entity class. Complete actors need explicit i
 
 ## Scope and prerequisites
 
-This is a planned, independently reversible production slice. Non-goals are new gameplay rules, expansion of Go real-time ownership, production GDScript, mobile/Web/console support, and unreviewed baseline updates. [F1](../archive/2026-10-08-rust-runtime-foundation-acceptance/proposal.md), [F2](../rust-authoritative-server/proposal.md), and [F3](../rust-client-core/proposal.md) provide the Rust contracts, sole authoritative server, and typed client-core bridge it consumes; their accepted ledger evidence is required before dependent implementation. Python remains Godot's feature language. This planning revision authorizes no runtime cutover, tracked baseline update, or version bump.
+This is a planned, independently reversible production slice. Non-goals are new gameplay rules, expansion of Go real-time ownership, production GDScript, mobile/Web/console support, and unreviewed baseline updates. [F1](../archive/2026-10-08-rust-runtime-foundation-acceptance/proposal.md), [F2](../rust-authoritative-server/proposal.md), and [F3](../rust-client-core/proposal.md) provide the Rust contracts, sole authoritative server, and typed client-core bridge it consumes; their accepted ledger evidence is required before dependent implementation. Pure Rust (`godot-rust` in `packages/engine/crates/godot`) is Godot's host and feature language. This planning revision authorizes no runtime cutover, tracked baseline update, or version bump.
 
 
 
@@ -26,7 +26,7 @@ None. The current pilot contract remains scoped to the pilot; this new capabilit
 
 ## Impact
 
-- Affected: Rust client-core/bridge entity publications; `apps/mornlea-godot/features/actors/`, `features/effects/`, `features/viewmodel/`; actor harness and evidence fixtures.
+- Affected: Rust client-core/bridge entity publications; `packages/engine/crates/godot/src/features/` Rust `#[derive(GodotClass)]` actor/effect/viewmodel nodes; `apps/mornlea-godot/features/actors/`, `features/effects/`, `features/viewmodel/` scenes and manifests; actor harness and evidence fixtures.
 - Protocol/save compatibility: consume F1/F2 contracts; no new actor rules, packet formats, save schemas, or legacy ABI changes are planned.
 - Concurrency/performance: immutable bounded entity batches, bounded pools/callbacks, cancellation by epoch.
 - Rollback: disable affected catalog families and restore previous case producers without changing authoritative state.

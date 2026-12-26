@@ -4,7 +4,7 @@
 
 This document freezes the implementation baseline for the `pilot-godot-client-migration` change. It is a planning record, not a declaration that the Godot client is already production-ready.
 
-Forward architecture is defined by [`docs/architecture-target.md`](../architecture-target.md): embedded Python remains the final Godot feature language, while Rust replaces the Go real-time server/client-core path. P0–P7 evidence below describes the migration pilot and must not be read as approval to expand the pilot's Go data path or to introduce production GDScript features.
+Forward architecture is defined by [`docs/architecture-target.md`](../architecture-target.md): pure Rust (`godot-rust`) is the final Godot presentation language (embedded Python has been retired), while Rust replaces the Go real-time server/client-core path. P0–P7 evidence below describes the migration pilot and must not be read as approval to expand the pilot's Go data path or to introduce production GDScript features.
 
 | Field | Baseline |
 |---|---|
@@ -95,9 +95,9 @@ Unimplemented pilot capabilities must be absent, disabled, or explicitly identif
 | F3 | Rust client-core and typed Godot bridge for session, mirror, prediction, reconciliation, and semantic frames | F1/F2 protocol contract | Keep pilot Go core without adding features |
 | P8 | Production terrain, LOD, water, atmosphere, and resource pools | F3 plus a separate production terrain change | Catalog can select the earlier world feature |
 | P9 | Complete actors, effects, and viewmodel | F3 plus parity evidence | Disable features independently |
-| P10 | Godot Control UI driven by embedded Python and Rust view-models | F3 plus separate route change | Keep old UI client as rollback producer |
+| P10 | Godot Control UI driven by pure Rust (`godot-rust`) and Rust view-models | F3 plus separate route change | Keep old UI client as rollback producer |
 | P11 | Desktop audio, device input, and optional controller | F3 plus separate desktop-only change | Disable device adapters |
-| P12 | Rust replay/perf contracts and Godot/Python capture, benchmark, devcapture, import, and CI tooling | F1–P9 as applicable | Continue the old toolchain |
+| P12 | Rust replay/perf contracts and Godot/Rust capture, benchmark, devcapture, import, and CI tooling | F1–P9 as applicable | Continue the old toolchain |
 | P13 | Rust server-core local play and macOS/Windows/Linux desktop packaging | F2–P12 | Return to remote-only pilot or old client |
 | P14 | Default-client switch and retirement of Go real-time runtime/client ABI | F1–P13 plus rollback release | Restore the previous release; no partial retirement |
 

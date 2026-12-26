@@ -13,7 +13,7 @@ The client core SHALL own login, packet processing, mirrors, reversible predicti
 - **GIVEN** predicted movement disagrees with a confirmed server observation
 - **WHEN** the Rust core applies the correction and replays pending input
 - **THEN** its mirror and presentation output MUST match the recorded compatibility contract
-- **AND** Python MUST receive a semantic result without implementing reconciliation
+- **AND** the Godot presentation host MUST receive a semantic result without implementing reconciliation
 
 #### Scenario: Host submits invalid intent
 
@@ -96,7 +96,7 @@ Acceptance SHALL include offline Go transcript comparison and Rust-server integr
 
 ### Requirement: Migration preserves typed host isolation
 
-The qualified Godot Python host SHALL retain typed intent/view interfaces while the underlying core changes owner. Production GDScript, raw ABI access from Python and new Go client-core behavior MUST NOT be required. Visual producer handoff and default-client switch remain independently gated.
+The pure-Rust Godot host (`MornleaFeatureHost` and feature `GodotClass` nodes in `packages/engine/crates/godot`) SHALL retain typed intent/view interfaces while the underlying core owns session state. Production GDScript beyond `app/bootstrap/{bootstrap,setup_required}.gd`, embedded Python or Py4Godot, raw wire/save access from presentation feature nodes, and new Go client-core behavior MUST NOT be required. Visual producer handoff and default-client switch remain independently gated.
 
 #### Scenario: Unsupported required family
 

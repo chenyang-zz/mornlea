@@ -20,7 +20,7 @@
 - Integrated with F1–F3, P8–P14, the synchronized visual skill/reference, and bilingual target/visual documentation. This remains a planning-only change; every runtime task is pending.
 - Shared review, orchestration decisions, exact validation commands and results are recorded in the [F1 integration ledger](../archive/2026-09-21-rust-runtime-foundation/ledger.md). OpenSpec strict validation passed 124 items; focused architecture/documentation/visual checks and skill validation passed.
 - The full audit's existing protocol-documentation and English-comment-inventory failures reproduced on untouched baseline `8d9cc122486097fb7d7788abdb523ecd13f5a75a`; no exemptions or unrelated changes were introduced.
-- Architecture skill: promoted the verified distinction between Rust semantic correctness and Godot/Python presentation evidence. Implementation-specific future facts stay in these plans and the visual handoff guide.
+- Architecture skill: promoted the verified distinction between Rust semantic correctness and Godot + Rust (`godot-rust`) presentation evidence. Implementation-specific future facts stay in these plans and the visual handoff guide.
 - No current canonical spec, runtime, tracked image, version or default entry changed; the user-owned `pr-submit` skill deletions remain excluded.
 
 ## 2026-09-25 — interface-first parallel worker decomposition

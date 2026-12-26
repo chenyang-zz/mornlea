@@ -1,7 +1,11 @@
 # Rust client runtime qualification plan
 
+> **Historical pre-cutover F3 context and current qualification contract:** This plan records the historical F3 runtime qualification round executed against pre-cutover baseline `4fc470aad7df1a9d1a5ed5cf771957599b3f5533` / `8e561c4122e179bd17d4bbf1cb2a730822fd4cd2` (and round-five `908a099282a1ad35736d0ce7ba17abcb089299a8`), when `apps/mornlea-godot` hosted features in `feature_host.py` via Py4Godot and embedded CPython (`typing/py4godot/`, `scripts/godot/py4godot/build-main.py`, `--isolated-python`). All Py4Godot and embedded CPython steps below are historical pre-cutover F3 execution records and MUST NOT be read as current runtime requirements or rewritten as if those past runs ran without Py4Godot.
+>
+> Under Mornlea's current pure-Rust Godot architecture, Py4Godot and embedded CPython have been removed from `apps/mornlea-godot`: Godot host orchestration and feature presentation live in pure Rust `godot-rust` `#[derive(GodotClass)]` nodes in `packages/engine/crates/godot` (`src/host/` and `src/features/`), and only `app/bootstrap/{bootstrap,setup_required}.gd` remains as production GDScript for missing-native diagnostics. Current qualification runs through `packages/engine/crates/godot` Rust tests, `apps/mornlea-godot/tests/scripts/{rust_bridge_lifecycle_check,rust_session_smoke_check}.gd`, and `scripts/godot/smoke.sh --iterations 100 --isolated --core rust --exercise-session`.
+
 **Goal:** Finish the five original F3 qualification nodes through actual native
-Godot/Python sessions, real F2 library providers, and source-bound closeout.
+Godot sessions (historically Godot/Python at baseline `4fc470aa...`), real F2 library providers, and source-bound closeout.
 **Architecture:** Keep C1/C2/G1 unchanged. Repair native value conversion and
 shutdown in their existing owners. Test-only F2 drivers feed the actual client
 through the accepted common Memory/TCP adapters; no production server or default

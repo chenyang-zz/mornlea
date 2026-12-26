@@ -1,6 +1,6 @@
 ---
 doc_id: architecture-target
-doc_revision: 2026-12-24.1
+doc_revision: 2026-12-26.1
 language: zh-CN
 counterpart: architecture-target.md
 status: target-not-current
@@ -11,16 +11,16 @@ status: target-not-current
 
 ## 1. 终局决策
 
-终局实时产品由一个 Rust 领域与运行时核心、一个由内嵌 Python 驱动的 Godot 表现层，以及一个独立的 Python 伙伴 AI 服务组成。Rust 负责权威状态、协议、存档契约、客户端会话状态、预测和数值内核；Godot/Python 负责场景组合和表现行为。Python 是 Godot 的脚本语言，但不因此拥有权威游戏循环。
+终局实时产品由一个 Rust 领域与运行时核心、一个由纯 Rust（`godot-rust`）驱动的 Godot 表现层，以及一个独立的 Python 伙伴 AI 服务组成。Rust 负责权威状态、协议、存档契约、客户端会话状态、预测、数值内核以及 Godot 表现层编排（`packages/engine/crates/godot`）；Godot 负责桌面窗口、场景树、渲染资源与音频/输入设备。表现层节点虽然使用 Rust 编写，但不因此拥有权威游戏循环。
 
-终局产品不使用生产 GDScript 作为 feature 语言。迁移期可以保留纯 GDScript Bootstrap，用于打开未准备好的项目并报告缺失的 native/Python 产物；它只是过渡机制，不得加入玩法功能。
+终局产品不使用生产 GDScript 或内嵌 Python 作为 feature 语言。纯 GDScript Bootstrap（`app/bootstrap/bootstrap.gd`、`app/bootstrap/setup_required.gd`）仅用于打开未准备好的项目并报告缺失的原生桥产物；它只是诊断边界，不得加入玩法功能。
 
 ## 2. 终局拓扑
 
 ```text
                          表现层与设备
   +---------------------------------------------------------------+
-  | Godot + 已验证的内嵌 Python                                  |
+  | Godot + Rust（`godot-rust` GDExtension）                     |
   | 场景 / UI / 输入 / 音频 / 动画 / 资源生命周期                 |
   +-----------------------------+---------------------------------+
                                 | typed semantic bridge
@@ -65,39 +65,39 @@ Rust client-core 与 Rust server 共享领域和协议 crate，但不共享可�
 | 网络协议与兼容性 | Rust protocol | packet schema、codec、framing、版本协商和 replay identity 一起维护。 |
 | 持久化 | Rust storage/server | 存储层校验当前格式，服务端负责持久写入。客户端无存档写权限。 |
 | 客户端会话与状态 | Rust client-core | 登录、收包、mirror、预测、reconciliation、预算和语义 frame 组装在这里。 |
-| 场景与表现 feature | Godot + 内嵌 Python | Python 在明确预算内把语义值映射为场景、控件、音频、动画和资源。 |
-| Godot native adapter | Rust GDExtension | 一个 typed bridge 负责生命周期、转换、缓冲区校验和 client-core 连接；Python 不加载裸 C symbol。 |
+| 场景与表现 feature | Godot + Rust（`godot-rust`） | 原生 `#[derive(GodotClass)]` 功能节点在明确预算内把语义值映射为场景、控件、音频、动画和资源。 |
+| Godot native adapter | Rust GDExtension（`packages/engine/crates/godot`） | 单一 crate 负责生命周期、类型化桥接转换、缓冲区校验、功能宿主编排与 client-core 连接。 |
 | 伙伴 AI | 独立 Python 服务 | 只返回有界候选和摘要；所有世界效果都由 Rust server 校验。 |
 | 迁移与离线工具 | 迁移期 Go，最终转 Rust/工具链 | Go 可离线比较新旧运行时，但不是终局实时产品依赖。 |
 
-两个 Python 环境必须隔离。Godot 内嵌 Python 是带有固定、可复现分发闭包的产品依赖；伙伴 Agent 的 Python 环境是独立进程、独立 lockfile、独立契约和独立故障策略。二者不能互相 import。
+运行时架构中的 Python 仅属于独立伙伴 Agent 服务（`packages/agent`），拥有独立进程、独立 lockfile、独立契约和独立故障策略。`apps/mornlea-godot/` 内禁止存在内嵌 Python。
 
-## 4. Python 的含义与边界
+## 4. Godot 纯 Rust 表现层的含义与边界
 
-使用 Python 作为 Godot 脚本语言，是表现层决策，不是把游戏模拟放进解释器。Godot Python 可以负责 feature 装配、场景生命周期、UI 状态映射、输入适配、音频路由、动画触发和其他有界的表现编排；不得负责权威规则、协议 codec、客户端预测、存档、物理积分、逐 cell 数值循环或直接写 server。
+使用 Rust（`godot-rust`）实现 Godot 宿主与功能编排是单一语言的表现层决策，不表示可以把表现层与权威模拟混为一谈。`packages/engine/crates/godot/src/host/` 与 `packages/engine/crates/godot/src/features/` 下的表现节点可以负责 feature 装配、场景生命周期、UI 状态映射、输入适配、音频路由、动画触发和其他有界的表现编排；不得绕过 `client`，不得拥有权威规则、协议 codec、存档处理、物理积分、逐 cell 数值循环或直接写 server。
 
-如果未来需要设计师编写行为，该行为的数据和执行模型仍必须确定性、可由 server 校验。Python callback 不能隐式成为权威；如需可扩展玩法脚本，必须另行设计沙箱或数据驱动变更，不能通过往 Godot feature 里增加 Python 代码来实现。
+如果未来需要设计师编写行为，该行为的数据和执行模型仍必须确定性、可由 server 校验。Godot 场景回调不能隐式成为权威；如需可扩展玩法脚本，必须另行设计沙箱或数据驱动变更。
 
-内嵌 Python runtime 必须通过 editor、headless、export、隔离、生命周期和重复 teardown 资格验证。当前 Py4Godot derivative 是迁移路径上的证据，不是无条件的终局依赖；若不能满足要求，必须验证 successor 或停止 Godot 产品切换，不能偷偷引入系统 Python、运行时安装或 GDScript 玩法 fallback。
+内嵌 Python 运行时（包括 Py4Godot 与捆绑 CPython）已退役，并在结构门禁层面禁止出现在 `apps/mornlea-godot/` 中。Godot 项目不得引入内嵌 Python、系统 Python、运行时安装或位于诊断 Bootstrap 白名单之外的生产 GDScript 玩法功能。
 
 ## 5. 运行时数据流
 
 ```text
 Godot input
-  -> Python semantic InputBatch
+  -> Rust 表现层 semantic InputBatch
   -> Rust client-core
   -> Rust protocol/session
   -> Rust authoritative server tick
   -> 已验证的 world mutation 与 persistence observation
   -> Rust protocol snapshot
   -> Rust client-core mirror/reconciliation/presentation snapshot
-  -> Python typed feature views
+  -> Rust 表现层功能节点（godot-rust）
   -> Godot 场景、UI、音频和渲染资源
 ```
 
 server 是唯一权威。客户端预测可回滚，并由确认快照替换或校正。AI proposal 与人类输入走同一条已验证 command 路径。本地 Memory 与远程 TCP 只是传输选择，共用 login、packet、validation 和 server-core 路径；本地模式不得变成特权模拟实现。
 
-跨语言调用必须是粗粒度且有界的。frame、input batch、world publication 或 entity set 以拥有明确所有权的语义值或不可变快照跨边界；禁止逐 cell FFI、保留裸指针，以及在 Python、Go、Rust 之间反复搬运字节。
+跨边界调用必须是粗粒度且有界的。frame、input batch、world publication 或 entity set 以拥有明确所有权的语义值或不可变快照跨边界；禁止逐 cell FFI、保留裸指针，以及在宿主边界之间反复搬运字节。
 
 ## 6. Rust crate 方向
 
@@ -118,7 +118,7 @@ Cargo 包名与 `packages/engine/crates/` 下的目录名一致。锁文件里�
 
 领域层统一定义物品、采掘规则和区块分段。存档校验借用紧凑数据，网络快照可以移交所有权。协议层从同一份注册表生成包类型和双向编解码分派。存储层不依赖协议。服务端持有世界写权限，按[兼容性约定](notes/compatibility.zh.md)提交存档。
 
-联机采掘的 HUD 使用服务端确认进度。客户端核心按待确认输入预测裂纹和方块消失，近景网格临时隐藏目标。服务端拒绝输入后，客户端从确认状态重放剩余输入。预测不能修改区块版本、掉落或物品栏。Rust 桥和嵌入式 Python 同步更新，Godot 只渲染 `mining_feedback`。独立 Python Agent 仍只能提交候选行动。
+联机采掘的 HUD 使用服务端确认进度。客户端核心按待确认输入预测裂纹和方块消失，近景网格临时隐藏目标。服务端拒绝输入后，客户端从确认状态重放剩余输入。预测不能修改区块版本、掉落或物品栏。`godot` crate 同步更新原生桥与表现层节点，Godot 只渲染 `mining_feedback`。独立 Python Agent 仍只能提交候选行动。
 
 ### 状态与职责
 
@@ -130,7 +130,7 @@ Cargo 包名与 `packages/engine/crates/` 下的目录名一致。锁文件里�
 | `protocol` 和 `storage` | 分别负责网络帧和磁盘记录 | 各自校验完整数据后再发布，互不调用。 |
 | `server` | 常驻状态、单步事务、发件队列和持久写入确认 | 每步先暂存变更。发布时只登记指定接收者实际获准入队的记录。后台结果必须对应原请求。 |
 | `client` | 已确认的世界镜像、待确认输入、回放、网格任务和帧发布 | 会话接收权威结果。预测被拒绝后不能改写镜像，也不能发布过期网格。 |
-| `godot` 和嵌入式 Python | 原生资源生命周期、功能启停、场景和交互 | 扩展校验结构化帧，Python 控制呈现，两者都没有玩法状态写权限。 |
+| `godot`（`godot-rust`） | 原生资源生命周期、功能启停、场景和交互 | 扩展校验结构化帧并直接驱动表现层节点，没有玩法状态写权限。 |
 | 独立 Agent | 请求生命周期、受租约约束的记忆和候选行动生成 | HTTP 和 MCP 传递候选行动与只读观察，只有服务端能批准行动。 |
 
 ### 迁移顺序与验证
@@ -150,7 +150,7 @@ Cargo 包名与 `packages/engine/crates/` 下的目录名一致。锁文件里�
 | 物理、世界生成、流体、mesh、light | Rust kernel | 数值 oracle、property、benchmark 和跨平台确定性检查 |
 | 协议与存档 | Rust protocol/storage | 协议样本与回放、存档往返读写、畸形输入、校验和与故障恢复 |
 | client mirror、prediction、reconciliation | Rust client-core | transcript parity、修正/replay、bounded queue 和 race 测试 |
-| Godot 表现 | Godot/Python harness | typed bridge、场景生命周期、输入/UI/音频行为和语义视觉证据 |
+| Godot 表现 | Rust（`godot` crate）与 Godot 无头/CPU 测试夹具 | typed bridge、场景生命周期、输入/UI/音频行为和语义视觉证据 |
 | AI 服务 | 独立 Python 服务 | HTTP/MCP 契约、候选校验、取消和存储隔离测试 |
 | 迁移 parity | 迁移期 Go | 与 Rust reference 的离线 differential replay；Go-only 行为不能成为终局契约 |
 
@@ -163,9 +163,9 @@ Cargo 包名与 `packages/engine/crates/` 下的目录名一致。锁文件里�
 ## 9. 明确禁止的方向
 
 - 不能因为当前 server 仍是 Go，就继续把新的权威玩法逻辑写入 Go。
-- 不能因为 Godot 支持 Python，就把新的实时玩法、协议、预测或存档逻辑写入 Python。
+- 不能在 `apps/mornlea-godot/` 中重新引入内嵌 Python（`py4godot`/CPython）或生产 GDScript 玩法功能。
 - 不能让 Godot Physics 或场景状态成为权威。
-- 不能让 Godot/Python 调用裸 protocol、engine、client-core 或 storage ABI。
+- 不能让 Godot 表现层节点绕过 `client` 直接调用裸 protocol、engine 或 storage ABI。
 - 不能让 Go 与 Rust 作为两个在线权威并行写状态，也不能使用 shadow writer。
 - 不能逐 cell 跨 FFI 搬运数据。
 - 不能把独立 Agent 服务作为库嵌入游戏客户端。
@@ -184,7 +184,7 @@ P7 只批准远程 TCP pilot 为 Go。该决定不授权切换默认客户端，
 | [F3](../openspec/changes/rust-client-core/proposal.md) | Rust client-core 与 typed Godot bridge | F1；F2 protocol | Transcript parity、correction/replay、有界 bridge、重复生命周期 | 保留 pilot Go core 且不再扩展 feature |
 | [P8](../openspec/changes/godot-production-terrain/proposal.md) | 生产地形呈现 | [F3](../openspec/changes/rust-client-core/proposal.md) | 独立 world feature 消费 Rust semantic family | 禁用 catalog 项；旧客户端保持默认 |
 | [P9](../openspec/changes/godot-complete-actors/proposal.md) | 完整实体与效果 | [F3](../openspec/changes/rust-client-core/proposal.md) | 可独立禁用的 actor feature | 按 catalog 禁用 |
-| [P10](../openspec/changes/godot-ui-migration/proposal.md) | UI 迁移 | [F3](../openspec/changes/rust-client-core/proposal.md) | Godot Control 加 embedded Python；无生产 GDScript 或新 WebView 所有权 | 保留旧 UI 客户端 |
+| [P10](../openspec/changes/godot-ui-migration/proposal.md) | UI 迁移 | [F3](../openspec/changes/rust-client-core/proposal.md) | Godot Control 加纯 Rust（`godot-rust`）；无内嵌 Python、生产 GDScript 或新 WebView 所有权 | 保留旧 UI 客户端 |
 | [P11](../openspec/changes/godot-desktop-audio/proposal.md) | 音频与桌面设备 | [F3](../openspec/changes/rust-client-core/proposal.md) | Semantic cue；无头路径不触设备 | 禁用 adapter |
 | [P12](../openspec/changes/godot-production-tooling/proposal.md) | 工具链 | 按需 F1–F3 | 离线 replay 与呈现测试；无双在线权威 | 继续使用旧工具链 |
 | [P13](../openspec/changes/godot-desktop-packaging/proposal.md) | 本地游玩与桌面发行 | F2–F3 | 本地/远程共用一条 Rust 路径；仅桌面 closure | 回到仅远程或旧客户端 |
@@ -194,4 +194,4 @@ P7 只批准远程 TCP pilot 为 Go。该决定不授权切换默认客户端，
 
 P12 先提供 P8–P11 所需的采集、身份和覆盖率基础设施，再在各 feature 的证据就绪后逐项验收生产者交接，从而避免工具与 feature 互相等待。一次交接只变更明确列出的语义场景；其余场景继续使用原生产者和回归检查。P13 验证桌面导出包证据；P14 在切换默认入口或退役迁移组件前，需要两个完整发行周期和可用回滚包。Bootstrap 退役不删除稳定项目根，且必须先由合格的原生诊断入口替代迁移 Bootstrap。
 
-当前 pilot 的 No-Go rollback 仍是加法：删除 `apps/mornlea-godot/`、两个 GDExtension、捆绑 Python runtime、Go client-core ABI 以及可选的 `scripts/godot` 入口后，应恢复 pilot 之前的生产行为。pilot 失败不得改写存档或默认配置。P7 为 Go 之后，后续 feature 必须可独立回退，且不得删除稳定项目根。Rust 迁移使用 offline replay，而不是 dual online writer，也绝不运行两个在线权威。
+当前 pilot 的 No-Go rollback 仍是加法：删除 `apps/mornlea-godot/`、Rust GDExtension（`packages/engine/crates/godot`）、Go client-core ABI 以及可选的 `scripts/godot` 入口后，应恢复 pilot 之前的生产行为。pilot 失败不得改写存档或默认配置。P7 为 Go 之后，后续 feature 必须可独立回退，且不得删除稳定项目根。Rust 迁移使用 offline replay，而不是 dual online writer，也绝不运行两个在线权威。

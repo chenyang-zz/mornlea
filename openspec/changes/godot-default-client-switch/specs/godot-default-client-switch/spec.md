@@ -1,12 +1,12 @@
 ## Purpose
 
-Switch the default product to Rust server/client-core and Godot/Python after two release cycles, with complete rollback and explicit transition retirement. This planned contract becomes live only after its implementation and prerequisite gates pass.
+Switch the default product to Rust server/client-core and pure Rust Godot (`godot-rust`) presentation after two release cycles, with complete rollback and explicit transition retirement. This planned contract becomes live only after its implementation and prerequisite gates pass.
 
 ## ADDED Requirements
 
 ### Requirement: Default startup changes only after complete release evidence
 
-The default graphical entry SHALL switch to Godot with embedded Python only after F1–F3 and every required P8–P13 capability pass, at least two distinct release cycles pass full parity and rollback acceptance, and the previous complete release remains recoverable. A pilot Go decision or a single stable release MUST NOT authorize cutover.
+The default graphical entry SHALL switch to Godot with pure Rust (`godot-rust`) presentation only after F1–F3 and every required P8–P13 capability pass, at least two distinct release cycles pass full parity and rollback acceptance, and the previous complete release remains recoverable. A pilot Go decision or a single stable release MUST NOT authorize cutover.
 
 #### Scenario: One release cycle or prerequisite is missing
 
@@ -18,7 +18,7 @@ The default graphical entry SHALL switch to Godot with embedded Python only afte
 
 - **GIVEN** all prerequisites and two distinct identified release cycles have accepted parity, package, and rollback evidence
 - **WHEN** the approved cutover is applied
-- **THEN** default startup selects the Rust server/client-core plus Godot/Python product and records the exact previous release and rollback procedure
+- **THEN** default startup selects the Rust server/client-core plus Godot + Rust (`godot-rust`) product and records the exact previous release and rollback procedure
 
 #### Scenario: The selected release fails to initialize
 
@@ -28,7 +28,7 @@ The default graphical entry SHALL switch to Godot with embedded Python only afte
 
 ### Requirement: The final real-time product excludes transitional Go ownership
 
-The selected product release SHALL run authoritative server and client-core logic in Rust and presentation in qualified embedded Python. It MUST exclude the pilot Go core ABI and Go real-time dependencies. Approved Go offline tools and previous complete releases MAY remain for comparison and rollback.
+The selected product release SHALL run authoritative server and client-core logic in Rust and Godot host/presentation logic in pure Rust (`godot-rust` in `packages/engine/crates/godot`). It MUST exclude the pilot Go core ABI, Go real-time dependencies, and embedded Python/Py4Godot runtimes. Approved Go offline tools and previous complete releases MAY remain for comparison and rollback.
 
 #### Scenario: A transitive Go runtime dependency remains
 
@@ -50,7 +50,7 @@ The selected product release SHALL run authoritative server and client-core logi
 
 ### Requirement: Native diagnostics replace the migration Bootstrap before retirement
 
-The final product SHALL diagnose missing or incompatible native/Python artifacts through a qualified native launcher before importing Python or creating a session. The migration-only pure-GDScript Bootstrap MUST remain until equivalent source-openability and diagnostic behavior passes, then SHALL be retired without adding gameplay GDScript.
+The final product SHALL diagnose missing or incompatible native GDExtension artifacts through a qualified native launcher before activating feature nodes or creating a session. The migration-only pure-GDScript Bootstrap (`app/bootstrap/{bootstrap,setup_required}.gd`) MUST remain until equivalent source-openability and diagnostic behavior passes, then SHALL be retired without adding gameplay GDScript.
 
 #### Scenario: Bootstrap removal is attempted too early
 

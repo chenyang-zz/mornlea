@@ -74,7 +74,7 @@ During an explicit full host run, native artifacts SHALL be verified against the
 
 ### Requirement: Godot checks follow project inputs
 
-The full host runner MUST check project structure and rollback boundaries. On macOS arm64, a change to the Godot project, native or shared inputs, assets, relevant Go modules, builds or validation scripts SHALL also require editor and Python runtime preparation, native build, Python checks, headless smoke and exported offline verification during that run.
+The full host runner MUST check project structure and rollback boundaries. On macOS arm64, a change to the Godot project, native or shared inputs, assets, relevant Go modules, builds or validation scripts SHALL also require Godot editor preparation, native Rust GDExtension build and verification, project closure and script-ownership checks, and headless smoke during that run.
 
 #### Scenario: Legacy startup remains independent
 

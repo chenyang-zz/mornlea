@@ -9,7 +9,7 @@
 | `1.3` | `1.2` | Land red-first product audit replacements while preserving pilot checks. |
 | `2.1` | `1.2` | Implement native source/export setup diagnostics. |
 | `2.2` | `1.2` | Implement transitive product closure and mixed-runtime rejection. |
-| `2.2b` | `2.1,2.2` | Integrate native probe before Python load in candidate launcher. |
+| `2.2b` | `2.1,2.2` | Integrate native diagnostic probe before feature activation in candidate launcher. |
 | `2.3a` | `1.3,2.2b` | Build clean committed release candidate A. |
 | `2.3b` | `2.3a` | Run complete cycle-one target, feature and hard-error tests. |
 | `2.3c` | `2.3b` | Restore the previous release and seal cycle one. |

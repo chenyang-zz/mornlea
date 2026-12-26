@@ -1,5 +1,7 @@
 # Comprehensive review repair implementation plan
 
+> **Historical pre-cutover F3 context:** This repair plan records the historical F3 code-repair round executed against pre-cutover commits `b383673e383dcf1f6177998854e4752a28304a2b` and `6dc06b853`, when `apps/mornlea-godot` still hosted features in `app/host/feature_host.py` via Py4Godot. Py4Godot and embedded CPython have since been removed from `apps/mornlea-godot`; Godot host and feature presentation now run in pure Rust `godot-rust` nodes (`packages/engine/crates/godot/src/host/` and `src/features/`), with only `app/bootstrap/{bootstrap,setup_required}.gd` retained as production GDScript. Historical `feature_host.py`, `test_rust_feature_host.py`, and `make godot-python-check` references below are preserved strictly as historical pre-cutover execution context.
+
 **Goal:** Repair the confirmed acceptance defects in the existing F3 code and verify the actual installed endpoint rather than disconnected provider substitutes.
 
 **Architecture:** Preserve C1/C2/G1 and protocol v45. The existing session owns transport and composes the existing mirror, admission, prediction, preparation and publication providers. The bridge and host validate complete owned semantic values. No server implementation dependency, fallback or default switch is introduced.

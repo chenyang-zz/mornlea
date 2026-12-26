@@ -1,6 +1,6 @@
 ---
 doc_id: architecture
-doc_revision: 2026-12-24.1
+doc_revision: 2026-12-26.1
 language: en
 counterpart: architecture.zh.md
 ---
@@ -10,7 +10,7 @@ The [target architecture](architecture-target.md) describes planned changes to s
 
 ## Migration-era Godot pilot (not the target architecture)
 
-The migration project root is `apps/mornlea-godot/`, organized around coarse features and a `platform/desktop` target for macOS, Windows, and Linux only. The current pilot uses an embedded Python host, a Go client-core, and a Rust Godot adapter. Those are transition seams: Python remains the intended final Godot feature language, while the Go client-core and its c-shared boundary are replaced by Rust client-core. Android, iOS, Web, and consoles are out of scope.
+The migration project root is `apps/mornlea-godot/`, organized around coarse features and a `platform/desktop` target for macOS, Windows, and Linux only. The Godot client uses pure Rust `godot-rust` (`packages/engine/crates/godot`) for both the `client` session adapter and Godot host/feature presentation nodes, with pure GDScript limited to `app/bootstrap/{bootstrap,setup_required}.gd` for missing-native diagnostics. Android, iOS, Web, and consoles are out of scope.
 
 ## 1. System overview
 

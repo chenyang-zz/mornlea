@@ -8,11 +8,11 @@ Interface baseline: the [target runtime interface map](../../../docs/runtime-int
 
 ## Ownership and design decisions
 
-`engine` remains the single numerical implementation. `client_core` owns chunk interpretation, revisions, visibility, mesh scheduling, and bounded semantic publication; `godot` validates the bridge and owns any necessary native bulk resource conversion. Embedded Python in `features/world/` applies typed resources within declared budgets. GPU resource release remains on the Godot owner thread. No per-cell FFI or raw buffers reach Python.
+`engine` remains the single numerical implementation. `client_core` owns chunk interpretation, revisions, visibility, mesh scheduling, and bounded semantic publication; `packages/engine/crates/godot` validates the bridge, owns native bulk resource conversion, and implements the pure Rust `godot-rust` presentation feature nodes mounted under `features/world/` scenes to apply typed resources within declared budgets. GPU resource release remains on the Godot owner thread. No per-cell FFI or raw wire buffers cross the presentation boundary.
 
-Reuse the stable project root and catalog. The pure-GDScript Bootstrap stays a migration diagnostic until the later native-launcher cutover; this feature does not promise it as the permanent main scene. Reject a second Go/Python mesher because it duplicates numerical ownership. Reject a monolithic host terrain implementation because it prevents independent disable and teardown tests.
+Reuse the stable project root and catalog. The pure-GDScript Bootstrap (`app/bootstrap/{bootstrap,setup_required}.gd`) stays a migration diagnostic until the later native-launcher cutover; this feature does not promise it as the permanent main scene. Reject a second Go or presentation-layer mesher because it duplicates numerical ownership. Reject a monolithic host terrain implementation because it prevents independent disable and teardown tests.
 
-Define budget values and supported view-distance cases in the test fixture manifest before enabling the feature. Preserve full LOD transitions, visibility, material classes, fog/light inputs, and reset semantics. Pools have explicit capacities; a stale completion is discarded by identity, while real overflow fails visibly. Python never invents a new revision.
+Define budget values and supported view-distance cases in the test fixture manifest before enabling the feature. Preserve full LOD transitions, visibility, material classes, fog/light inputs, and reset semantics. Pools have explicit capacities; a stale completion is discarded by identity, while real overflow fails visibly. Presentation nodes never invent a new revision.
 
 ## Risks and migration
 

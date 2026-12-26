@@ -169,8 +169,8 @@ partial publication.
 
 ### Requirement: Baseline validation is headless and dependency-safe
 
-The baseline SHALL run without a graphical host, audio device, embedded Python
-runtime, live network authority or live save access. Foundation production
+The baseline SHALL run without a graphical host, audio device, Godot native
+extension, live network authority or live save access. Foundation production
 dependency direction MUST remain domain with no dependencies and protocol or
 storage depending only on domain plus their approved compression dependency.
 

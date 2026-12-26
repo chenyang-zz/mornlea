@@ -16,12 +16,10 @@
 - [ ] 2.1c Implement Windows Job Object teardown.
 - [ ] 2.2 Implement typed Godot launch progress and cancellation.
 - [ ] 2.3 Implement relocatable package asset/export resolver.
-- [ ] 2.3b1 Verify and prepare pinned Windows Godot editor.
-- [ ] 2.3b2 Build and verify relocatable Windows embedded Python payload.
-- [ ] 2.3b3 Build and verify Windows native Rust/GDExtension payload.
-- [ ] 2.3c1 Verify and prepare pinned Linux Godot editor.
-- [ ] 2.3c2 Build and verify relocatable Linux embedded Python payload.
-- [ ] 2.3c3 Build and verify Linux native Rust/GDExtension payload.
+- [ ] 2.3b1 Verify and prepare pinned Windows Godot editor and export templates.
+- [ ] 2.3b2 Build and verify Windows native Rust/GDExtension payload.
+- [ ] 2.3c1 Verify and prepare pinned Linux Godot editor and export templates.
+- [ ] 2.3c2 Build and verify Linux native Rust/GDExtension payload.
 - [ ] 2.4a Route shared build wrappers to accepted target-specific providers.
 - [ ] 2.4b Integrate the Rust desktop launcher with actual supervisor and readiness providers.
 - [ ] 2.4c Integrate strict package closure and identity-complete release reports.

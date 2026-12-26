@@ -20,7 +20,7 @@
 - Integrated with F1–F3, P8–P14, the synchronized visual skill/reference, and bilingual target/visual documentation. This remains a planning-only change; every runtime task is pending.
 - Shared review, orchestration decisions, exact validation commands and results are recorded in the [F1 integration ledger](../archive/2026-09-21-rust-runtime-foundation/ledger.md). OpenSpec strict validation passed 124 items; focused architecture/documentation/visual checks and skill validation passed.
 - The full audit's existing protocol-documentation and English-comment-inventory failures reproduced on untouched baseline `8d9cc122486097fb7d7788abdb523ecd13f5a75a`; no exemptions or unrelated changes were introduced.
-- Architecture skill: promoted the verified distinction between Rust semantic correctness and Godot/Python presentation evidence. Implementation-specific future facts stay in these plans and the visual handoff guide.
+- Architecture skill: promoted the verified distinction between Rust semantic correctness and Godot + Rust (`godot-rust`) presentation evidence. Implementation-specific future facts stay in these plans and the visual handoff guide.
 - No current canonical spec, runtime, tracked image, version or default entry changed; the user-owned `pr-submit` skill deletions remain excluded.
 
 ## 2026-09-25 — interface-first parallel worker decomposition
@@ -35,7 +35,7 @@
 ## 2026-09-25 — second-pass worker-plan qualification
 
 - Baseline: `4f0545df5c9ac584bfce9be0c5f1fa331c9b20f4`; this is planning only and every implementation checkbox remains open.
-- Controller ruling: P13 adds six bounded actual-host Windows/Linux editor, embedded Python and native-extension preparation nodes before serial shared-wrapper integration. Unix teardown kills/verifies the process group and reaps the direct child; it does not claim grandchild reaping.
+- Controller ruling: P13 adds four bounded actual-host Windows/Linux editor/template and native Rust GDExtension preparation nodes before serial shared-wrapper integration (no embedded Python/Py4Godot payloads). Unix teardown kills/verifies the process group and reaps the direct child; it does not claim grandchild reaping.
 - Orchestration: three bounded read-only subagent reviews independently audited server, client and Godot packets; the controller reconciled their findings against current F1 code, corrected producer/consumer contracts and retained one serial editor for shared declarations and integration. No implementation worker was dispatched.
 - Validation: strict OpenSpec 128/128; all 185 revised task IDs have exactly one detailed packet; all 38 checked planning files have resolving relative Markdown links; all 80 parsed Go `-run` oracles select at least one existing test; `git diff --check` passed. These are planning checks, not prospective Rust/Godot provider or actual-host release acceptance.
 - Architecture skill: no change. These are future implementation details and source-specific corrections, not newly verified cross-task code rules.
