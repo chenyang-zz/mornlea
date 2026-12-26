@@ -1,6 +1,6 @@
 use super::*;
 
-/// Perlin 六次插值曲线 6t⁵−15t⁴+10t³,与 Go `fade` 逐条一致。
+/// Perlin quintic fade curve `6t^5 - 15t^4 + 10t^3`.
 pub(super) fn fade(t: f64) -> f64 {
     t * t * t * (t * (t * 6.0 - 15.0) + 10.0)
 }
@@ -9,7 +9,7 @@ pub(super) fn lerp(a: f64, b: f64, t: f64) -> f64 {
     a + t * (b - a)
 }
 
-/// 从哈希低两位取 2D 梯度方向并与偏移做点积,与 Go `grad2` 一致。
+/// Selects a 2D gradient direction from the low 2 bits of `h` and takes its dot product.
 pub(super) fn grad2(h: u8, x: f64, y: f64) -> f64 {
     match h & 3 {
         0 => x + y,
@@ -20,12 +20,12 @@ pub(super) fn grad2(h: u8, x: f64, y: f64) -> f64 {
 }
 
 impl WorldgenParams {
-    /// 2D Perlin 噪声,大致落在 [−1,1];运算顺序逐条镜像 Go `perlin.at`。
+    /// 2D Perlin noise roughly in `[-1, 1]`, preserving exact floating-point operation order.
     pub(super) fn noise_at(&self, x: f64, z: f64) -> f64 {
         let fx = x.floor();
         let fz = z.floor();
-        // Go 侧为 `int(fx) & 255`:floor 后的 f64 截断为 64 位整数再取低 8 位;
-        // 输入范围内截断不饱和,两侧结果一致。
+        // Truncate floored `f64` to 64-bit signed integer and mask low 8 bits
+        // (values within worldgen coordinate ranges never saturate `i64`).
         let xi = ((fx as i64) & 255) as usize;
         let zi = ((fz as i64) & 255) as usize;
         let xf = x - fx;
@@ -44,7 +44,7 @@ impl WorldgenParams {
         lerp(x1, x2, v)
     }
 
-    /// 分形布朗运动,倍频叠加顺序与 Go `fbm` 一致(sum/norm 的除法最后执行)。
+    /// Fractal Brownian motion summing `OCTAVES` octaves before dividing `sum / norm`.
     pub(super) fn fbm(&self, x: f64, z: f64) -> f64 {
         let mut sum = 0.0f64;
         let mut norm = 0.0f64;

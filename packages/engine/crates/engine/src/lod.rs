@@ -1,108 +1,101 @@
-//! lod:确定性远环 LOD 壳生成(模块级核心,FFI 出口由任务 2.1 接线)。
+//! Deterministic distant-ring LOD shell generation.
 //!
-//! 对每个 tile(固定 4×4 chunk = 64×64 列)按 `lodStep` 列聚合为窗口:
-//! 窗高取窗内列高 **max**(保守遮挡:矮列被高列挡住,远环绝不漏视到
-//! "下方");材质取最高列的 worldgen 表层材质。同材质等高的相邻窗贪心
-//! 合并为一个顶面 quad;相邻窗高度断差处由高侧窗口生成朝向断差方向的
-//! 侧裙 quad——接缝在构造上不可能裂开(裙边永远补齐断差),无需
-//! quadtree 式跨级缝合。
+//! Aggregates each fixed 4x4-chunk tile (`64x64` columns) into `lod_step`-wide
+//! windows using the maximum column height (conservative occlusion so distant
+//! terrain never reveals undersides) and the surface material of the highest
+//! column. Adjacent windows with matching height and material greedy-merge into
+//! top quads; height steps emit vertical cliff skirts from the higher side so
+//! seams stay watertight without cross-level quadtree stitching.
 //!
-//! 确定性契约:同 perm + 同 tile + 同步长 → 全平台逐位一致输出。窗口值
-//! 完全由 worldgen 纯函数推导(复用 [`WorldgenParams`],本模块不重写
-//! 噪声/高度公式);quad 流顺序由固定遍历序决定;编码只用整数小端字节。
+//! Determinism: identical `(perm, seed, tile, step)` inputs produce bit-exact
+//! output across platforms via pure [`WorldgenParams`] evaluation, a fixed
+//! traversal order, and integer little-endian encoding.
 //!
-//! 坐标约定(与近环 quad 同源):`y` 为方块坐标,渲染可见面平面 = y+1;
-//! 顶面 quad 覆盖方块列 [x, x+w) × [z, z+d);侧裙 `y` 为裙边最低方块行,
-//! 竖直跨度 `d` 恰好衔接两侧地表平面(方块行 低侧 top+1 ..= 高侧 top)。
+//! Coordinates match near-ring quads: `y` is the solid block coordinate whose
+//! visible top plane sits at `y + 1`; top quads span `[x, x + w) x [z, z + d)`;
+//! cliff skirts start at `y = lower_top + 1` with vertical span `d = higher_top - lower_top`.
 
 use crate::worldgen::{WORLDGEN_HEADER_BYTES, WorldgenParams, parse_header, read_i32, read_u32};
 
-/// tile 固定列数:4×4 chunk = 64×64 列,与 design 裁决一致。
+/// Fixed tile width/depth in columns (`4x4` chunks = `64x64` columns).
 pub(crate) const LOD_TILE_COLUMNS: i32 = 64;
-/// 合法步长集合 {2,4,8};64 对三者均整除,窗口网格全局对齐(相邻 tile
-/// 的窗口边界重合,跨 tile 断差才能由相邻 tile 独立补齐)。
+/// Valid window aggregation steps; all divide 64 evenly so tile window grids
+/// align globally and adjacent tiles close cross-tile seams independently.
 const LOD_STEPS: [u32; 3] = [2, 4, 8];
 
-/// LOD 壳入口输入字节数:与 `mornlea_worldgen_chunk` 完全一致的 `MGW1`
-/// header(566)+ tile_x i32(566)+ tile_z i32(570)+ columns u32(574,
-/// 必须等于 64)+ lod_step u32(578,合法值 2/4/8)。
+/// Serialized LOD shell input length: `MGW1` header (566), `tile_x: i32`,
+/// `tile_z: i32`, `columns: u32` (must be 64), and `lod_step: u32` (2/4/8).
 pub(crate) const LOD_SHELL_INPUT_BYTES: usize = WORLDGEN_HEADER_BYTES + 16;
-/// 输出流中单个壳 quad 的字节数,布局见 [`encode_shell`]。
+/// Byte size of one encoded shell quad (see [`encode_shell`]).
 pub(crate) const LOD_SHELL_QUAD_BYTES: usize = 20;
 
-/// 顶面着色权重:天空光满档 × 法线朝向权重 1.0,量化为 255。
-///
-/// 设计裁决:远环不做光照传播,着色 = 天空光满档 × 法线朝向权重(斜坡
-/// 的竖直墙视觉上变暗);昼夜 tint 由渲染侧统一计算,不内置第二套昼夜。
+/// Top-face directional shade weight (1.0 -> 255). Distant shells skip light
+/// propagation and rely on directional shading plus renderer day/night tint.
 const SHADE_TOP: u8 = 255;
-/// ±X 侧裙权重:0.6 × 255 = 153;与 ±Z 取不同权重以保留斜坡的方向立体感。
+/// `+/-X` skirt shade weight (`0.6 * 255 = 153`), distinct from `+/-Z` for slope contrast.
 const SHADE_SIDE_X: u8 = 153;
-/// ±Z 侧裙权重:0.8 × 255 = 204;数值约定俗成(顶 1.0 / Z 向 0.8 / X 向
-/// 0.6),编码为常量后属于确定性契约的一部分。
+/// `+/-Z` skirt shade weight (`0.8 * 255 = 204`).
 const SHADE_SIDE_Z: u8 = 204;
 
-/// 壳面朝向:远环只有顶面与四向侧裙,无底面(纯地表壳,不产生地下面)。
+/// Surface orientation for distant shells (top plus four vertical skirts; no undersides).
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
 #[repr(u8)]
 pub(crate) enum LodFace {
-    /// 顶面,法线 +Y。
+    /// Top surface (`+Y` normal).
     Top = 0,
-    /// 侧裙,法线 −X(裙边属于其东侧的高窗口)。
+    /// Vertical skirt (`-X` normal, owned by the higher window to its east).
     NegX = 1,
-    /// 侧裙,法线 +X(裙边属于其西侧的高窗口)。
+    /// Vertical skirt (`+X` normal, owned by the higher window to its west).
     PosX = 2,
-    /// 侧裙,法线 −Z。
+    /// Vertical skirt (`-Z` normal).
     NegZ = 3,
-    /// 侧裙,法线 +Z。
+    /// Vertical skirt (`+Z` normal).
     PosZ = 4,
 }
 
-/// 远环壳 quad:世界坐标大四边形,不复用近环 section 的 4-bit 局部编码
-/// (X/Y/Z 各 4 bit、W/H ≤16 装不下远环的世界坐标大 quad)。
+/// World-space distant-shell quad (too large for near-ring 4-bit section coordinates).
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct LodQuad {
-    /// 世界 X(block):顶面为覆盖区起始列;侧裙为裙边所在边界面的方块列
-    /// (PosX 面 = x+1 平面,NegX 面 = x 平面)。
+    /// World block X: start column for tops; boundary column for skirts (`PosX` at `x + 1`, `NegX` at `x`).
     pub x: i32,
-    /// 世界 Z(block):顶面为覆盖区起始行;侧裙语义同 `x` 的 Z 向镜像。
+    /// World block Z: start row for tops; Z-mirror of `x` for skirts.
     pub z: i32,
-    /// 方块 Y:顶面为最高实心方块;侧裙为裙边最低方块行(低侧 top+1)。
+    /// Block Y: highest solid block for tops; lowest skirt block (`lower_top + 1`) for skirts.
     pub y: i32,
-    /// 跨度(block):顶面 w = X 跨度(≤64);侧裙 w = 墙面水平跨度。
+    /// Horizontal span in blocks (`<= 64` along X for tops; horizontal wall span for skirts).
     pub w: u16,
-    /// 跨度(block):顶面 d = Z 跨度(≤64);侧裙 d = 竖直跨度(断差块数)。
+    /// Secondary span in blocks (`<= 64` along Z for tops; vertical cliff span for skirts).
     pub d: u16,
-    /// 面朝向。
+    /// Face orientation.
     pub face: LodFace,
-    /// 材质 ID(最高列 worldgen 表层材质)。
+    /// Surface material ID from the highest column in the window.
     pub material: u16,
-    /// 着色权重(0..255)。
+    /// Directional shade weight (`0..=255`).
     pub shade: u8,
 }
 
-/// 单次 LOD 壳请求:worldgen 参数 + tile 原点(chunk 坐标)+ 步长。
+/// Parsed LOD shell generation request.
 pub(crate) struct LodShellRequest {
-    /// worldgen 确定性输入(seed、材料表、perm 播种)。
+    /// Deterministic worldgen parameters (seed, materials, permutation table).
     pub params: WorldgenParams,
-    /// tile 原点 chunk 坐标 X(tile 覆盖 [tile_x*64, tile_x*64+64) 列)。
+    /// Tile origin in 64-column tile coordinates along X (`[tile_x * 64, tile_x * 64 + 64)`).
     pub tile_x: i32,
-    /// tile 原点 chunk 坐标 Z。
+    /// Tile origin in 64-column tile coordinates along Z.
     pub tile_z: i32,
-    /// 列合并步长,已验证 ∈ {2,4,8}。
+    /// Column aggregation step, validated in `{2, 4, 8}`.
     pub step: u32,
 }
 
-/// 步长窗聚合结果:`top` 为窗内最高列高(截断到世界 Y 上界内),material
-/// 为该列的 worldgen 表层材质;material == air 表示无地表窗口(生产
-/// worldgen 高度域远离 Y 界不会出现,仅为空 tile 语义完备)。
+/// Aggregated window result: maximum column height clamped inside world Y
+/// bounds and its surface material (`air` marks an empty window).
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 struct LodWindow {
     top: i32,
     material: u16,
 }
 
-/// 窗口场:tile 内 N×N 窗口加边界外一圈,以全局窗口坐标 gi/gj ∈ −1..=N
-/// 索引;边界外一圈只参与断差裙边比较,不产生顶面 quad。
+/// Sampled `N x N` tile window grid plus a one-window halo indexed by
+/// `(gi, gj) in -1..=N`. Halo windows participate only in cliff-skirt checks.
 ///
 /// Cells are borrowed from the caller (a reusable fixed sample buffer on the
 /// warm path) and encoded as `[top, material as i32]` records; the field only
@@ -111,14 +104,14 @@ pub(crate) struct WindowField<'a> {
     step: i32,
     base_x: i32,
     base_z: i32,
-    /// 每轴内部窗口数 N = 64/step。
+    /// Interior windows per axis (`N = 64 / step`).
     n: usize,
-    /// (N+2)×(N+2) 个窗口,下标 (gj+1)*(N+2)+(gi+1)。
+    /// `(N + 2) * (N + 2)` records indexed by `(gj + 1) * (N + 2) + (gi + 1)`.
     cells: &'a [[i32; 2]],
 }
 
 impl WindowField<'_> {
-    /// 取全局窗口坐标 (gi, gj) 处的窗口;调用方保证 ∈ −1..=N。
+    /// Returns the window at `(gi, gj)`; caller guarantees both lie in `-1..=N`.
     fn window(&self, gi: i32, gj: i32) -> LodWindow {
         let record = self.cells[((gj + 1) as usize) * (self.n + 2) + (gi + 1) as usize];
         LodWindow {
@@ -128,8 +121,8 @@ impl WindowField<'_> {
     }
 }
 
-/// 解析并校验 LOD 壳入口输入;任何违约(长度、header、列数、步长、tile
-/// 原点乘 64 溢出)返回 None,由 FFI 层转为对应 status。
+/// Parses and validates an LOD shell input buffer, returning `None` on length,
+/// header, column-count, step, or coordinate-overflow violations.
 pub(crate) fn parse_lod_input(bytes: &[u8]) -> Option<LodShellRequest> {
     if bytes.len() != LOD_SHELL_INPUT_BYTES {
         return None;
@@ -142,15 +135,10 @@ pub(crate) fn parse_lod_input(bytes: &[u8]) -> Option<LodShellRequest> {
     if columns != LOD_TILE_COLUMNS as u32 || !LOD_STEPS.contains(&step) {
         return None;
     }
-    // 越界 tile 拒绝:原点 × 64(base)是 tile 内一切世界坐标推导的基数。
-    // 窗口场连同边界外一圈实际访问的坐标区间是 [base − 8, base + 64 + 7]
-    // (边界环 gi = −1 按最大步长 8 向外扩;gi = n 的窗口起点是 base + 64,
-    // 窗内列再 +step−1,step ≤ 8)。由于 base 是 64 的倍数而 step ≤ 8 < 64,
-    // 在 64 倍数网格上 "base + 64 ≤ i32::MAX" 与 "base + 64 + step − 1 ≤
-    // i32::MAX" 之间不存在格点,checked_add(64) 通过即隐含后者;负方向由
-    // 对 base 本身的 checked_sub(8) 精确兜住最小访问 base − 8(注意不能与
-    // 正向校验链式串联——那会错检 base + 56)。任一环节失败都说明该 tile
-    // 无法在 i32 世界坐标内表示,由 FFI 层转为 INPUT。
+    // Reject tiles whose window field + one-window halo `[base - 8, base + 64 + step - 1]`
+    // would overflow `i32`. Because `base` is a multiple of 64 and `step <= 8 < 64`,
+    // `base.checked_add(64)` implies `base + 64 + step - 1 <= i32::MAX`; check
+    // `base.checked_sub(8)` separately on `base` (not chained) for the negative halo.
     let max_step = LOD_STEPS[2] as i32;
     for tile in [tile_x, tile_z] {
         let base = tile.checked_mul(LOD_TILE_COLUMNS)?;
@@ -216,9 +204,9 @@ fn clamp_window_to_sea_level(params: &WorldgenParams, window: LodWindow) -> LodW
 
 /// Sample the tile window field (plus a one-window halo) into the caller-owned sample buffer.
 ///
-/// 边界外一圈只用于断差裙边的高侧判定:相邻 tile 以同一 worldgen 纯函数
-/// 重算同一边界窗口,两侧逐位一致,因此跨 tile 断差恰由高侧 tile 独立
-/// 补齐,不重复也不遗漏。
+/// Halo windows determine cross-tile cliff-skirt ownership: neighboring tiles
+/// recompute the same boundary window deterministically so the higher tile
+/// emits the skirt exactly once without gaps or duplicates.
 ///
 /// Exactly `(n+2)^2` records are written in the existing
 /// `(gj+1)*(n+2)+(gi+1)` order as `[top, material as i32]`; the remaining
@@ -253,10 +241,9 @@ pub(crate) fn sample_field_into<'a>(
 
 /// Walk the window field emitting the shell quad stream: greedy top-face merge first, then X- and Z-direction cliff skirts.
 ///
-/// quad 顺序属于确定性契约:顶面按 Z 外、X 内的行主序贪心生长(先沿 X
-/// 扩宽、再沿 Z 扩深,与近环 greedy 同策略);裙边 X 向先于 Z 向,均按
-/// 行主序遍历窗口对。合并键 = (top, material):等高同材质才合并,顶面
-/// 着色恒为满档,不参与键。
+/// Quad emission order is part of the determinism contract: top quads merge in
+/// row-major Z-outer / X-inner order (growing along X first, then Z) keyed by
+/// `(top, material)`, followed by X-direction skirts and then Z-direction skirts.
 ///
 /// Every quad is handed to `emit` in that fixed order. The walk always runs to
 /// completion and reports no count; the emitter mirrors the tree visitor's
@@ -270,8 +257,7 @@ pub(crate) fn visit_lod_shell(
     let n = field.n;
     let step = field.step;
 
-    // 顶面贪心合并:claimed 标记防止跨 quad 重复覆盖;无地表窗口(air)
-    // 既不作为起点也不可被并入,天然成为合并屏障。
+    // Greedy top merge: `claimed` prevents overlap and empty (`air`) windows act as barriers.
     let mut claimed = vec![false; n * n];
     for j in 0..n {
         for i in 0..n {
@@ -317,8 +303,9 @@ pub(crate) fn visit_lod_shell(
         }
     }
 
-    // X 向断差:窗口对 (g, g+1) 覆盖全部内部相邻对与 tile 西/东边界对
-    // (g = −1 与 g = N−1);只有高侧在 tile 内才由本 tile 出裙边。
+    // X-direction cliff skirts: window pairs `(g, g + 1)` cover interior seams
+    // and both west/east tile borders (`g = -1` and `g = N - 1`), emitted only
+    // when the taller window belongs to this tile.
     for j in 0..n {
         for g in -1..(n as i32) {
             let a = field.window(g, j as i32);
@@ -326,8 +313,7 @@ pub(crate) fn visit_lod_shell(
             if a.material == air || b.material == air {
                 continue;
             }
-            // 两窗共享的 X 边界(方块列坐标):a 东缘平面 = x+1,b 西缘
-            // 平面 = x,二者指向同一位置。
+            // Shared X plane between `a` (`PosX` at `x + 1`) and `b` (`NegX` at `x`).
             let edge_x = field.base_x + (g + 1) * step;
             let z = field.base_z + (j as i32) * step;
             if a.top > b.top && g >= 0 {
@@ -356,7 +342,7 @@ pub(crate) fn visit_lod_shell(
         }
     }
 
-    // Z 向断差:与 X 向镜像,裙边 shade 取 ±Z 档以保留方向立体感。
+    // Z-direction cliff skirts: mirror of X-direction skirts using `+/-Z` shade.
     for i in 0..n {
         for g in -1..(n as i32) {
             let a = field.window(i as i32, g);
@@ -404,7 +390,7 @@ fn build_shell(field: &WindowField<'_>, air: u16) -> Vec<LodQuad> {
     quads
 }
 
-/// 生产入口:解析后的请求 → 壳 quad 流(世界坐标,顺序确定)。
+/// Generates a deterministic world-space shell quad stream for a parsed request.
 #[cfg(test)]
 pub(crate) fn lod_shell(request: &LodShellRequest) -> Vec<LodQuad> {
     let mut cells = [[0i32; 2]; 1156];
@@ -418,11 +404,11 @@ pub(crate) fn lod_shell(request: &LodShellRequest) -> Vec<LodQuad> {
     build_shell(&field, request.params.materials.air)
 }
 
-/// 把壳 quad 流追加编码为稳定字节流(LE),供 FFI 出口直接拷贝给调用方。
+/// Appends shell quads in little-endian wire format for FFI publishing.
 ///
-/// 单 quad 20 字节:x i32(0)| z i32(4)| y i32(8)| w u16(12)| d u16(14)|
-/// face u8(16,取值见 [`LodFace`])| material u16(17)| shade u8(19)。
-/// material 落在非对齐偏移,逐字节写入不做对齐假设。
+/// Layout (20 bytes per quad): `x: i32` (0) | `z: i32` (4) | `y: i32` (8)
+/// | `w: u16` (12) | `d: u16` (14) | `face: u8` (16, [`LodFace`])
+/// | `material: u16` (17, unaligned byte write) | `shade: u8` (19).
 pub(crate) fn encode_shell(quads: &[LodQuad], out: &mut Vec<u8>) {
     out.reserve(quads.len() * LOD_SHELL_QUAD_BYTES);
     for quad in quads {

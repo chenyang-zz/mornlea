@@ -1,12 +1,11 @@
 use super::*;
 
-/// 测试材料表:取值互异即可,具体数值不影响结构断言。
-/// water 取 13(与 air 不同)代表门控开启态,short_grass 取 14。
+/// Distinct test material IDs: `water = 13` enables flooding, `short_grass = 14`.
 fn materials() -> Materials {
     materials_with_water(13)
 }
 
-/// 指定 water 编号的测试材料表:传 0(= air)即门控关闭态。
+/// Test material table with configurable `water` (`0 == air` disables flooding).
 fn materials_with_water(water: u16) -> Materials {
     Materials {
         air: 0,
@@ -27,7 +26,7 @@ fn materials_with_water(water: u16) -> Materials {
     }
 }
 
-/// 恒等 perm 表足以驱动结构性断言(确定性、分层、树形)。
+/// Identity permutation table for structural assertions (determinism, layers, trees).
 fn params(seed: i64) -> WorldgenParams {
     let mut perm = [0u8; 512];
     for (i, entry) in perm.iter_mut().enumerate() {
@@ -41,9 +40,8 @@ fn params(seed: i64) -> WorldgenParams {
     }
 }
 
-/// 打乱的 perm 表。恒等 perm 在整数格点噪声恒为 0,地形近乎平面、
-/// 海平面以下没有空气格,注水断言会退化成空断言;这里用确定性的
-/// LCG 洗牌造出真实起伏的地形。
+/// Deterministic LCG-shuffled permutation table that produces real elevation
+/// relief (including basins below sea level) for flooding tests.
 fn shuffled_perm(seed: u64) -> [u8; 512] {
     let mut base: [u8; 256] = std::array::from_fn(|i| i as u8);
     let mut state = seed | 1;
@@ -57,7 +55,7 @@ fn shuffled_perm(seed: u64) -> [u8; 512] {
     std::array::from_fn(|i| base[i & 255])
 }
 
-/// 起伏地形 + 指定 water 编号的参数;注水相关测试统一用它。
+/// Undulating terrain parameters with a caller-selected `water` ID.
 fn params_water(seed: i64, water: u16) -> WorldgenParams {
     WorldgenParams {
         preset: crate::worldgen::TerrainPreset::Base,
@@ -137,7 +135,7 @@ fn adjacent_seabed_columns_use_their_own_clay_and_gravel() {
 #[test]
 fn terrain_layers_follow_go_rules() {
     let p = params(3);
-    // 底层是基岩,地表是草或雪/沙系,高度之上是空气。
+    // Bedrock at floor, grass/snow/sand at surface, air above height.
     assert_eq!(p.terrain_layer(WORLD_MIN_Y, 80), p.materials.bedrock);
     assert_eq!(p.terrain_layer(90, 80), p.materials.air);
     assert_eq!(p.terrain_layer(80, 80), p.materials.grass);
@@ -166,7 +164,7 @@ fn tree_canopy_shape_is_log_priority() {
         branch_dir: [0, 0],
     };
     let m = materials();
-    // 树干整列是原木,冠顶十字是树叶,冠层角落空缺。
+    // Full log trunk, plus-shaped top leaves, clipped crown corners.
     assert_eq!(oak_tree_block_at(&tree, &m, 0, 100, 0), m.oak_log);
     assert_eq!(oak_tree_block_at(&tree, &m, 0, 103, 0), m.oak_log);
     assert_eq!(oak_tree_block_at(&tree, &m, 1, 104, 0), m.leaves);
@@ -176,12 +174,12 @@ fn tree_canopy_shape_is_log_priority() {
 }
 #[test]
 fn sea_level_constants_agree() {
-    // SEA_LEVEL_Y 是 SEA_LEVEL 的整数副本,漂移会让注水高度与地形高度脱节。
+    // Keep integer `SEA_LEVEL_Y` synchronized with float `SEA_LEVEL`.
     assert_eq!(f64::from(SEA_LEVEL_Y), SEA_LEVEL);
 }
 
-/// 生成"干"(water = air,门控关闭)与"湿"(water = 13,门控开启)两份
-/// 同种子同区块 dense,并返回被注水改写的格数。
+/// Generates dry (`water == air`) and wet (`water == 13`) dense chunks for the
+/// same seed/coords, returning `(dry, wet, changed_cells)`.
 fn dry_and_wet(seed: i64, cx: i32, cz: i32) -> (Vec<u16>, Vec<u16>, usize) {
     let mut dry = vec![0u16; CHUNK_VOLUME];
     let mut wet = vec![0u16; CHUNK_VOLUME];
@@ -194,15 +192,14 @@ fn dry_and_wet(seed: i64, cx: i32, cz: i32) -> (Vec<u16>, Vec<u16>, usize) {
 #[test]
 fn flooding_only_replaces_air_at_or_below_sea_level() {
     let (dry, wet, changed) = dry_and_wet(42, 3, -5);
-    // 夹具前提:这个区块必须真的有海平面以下的空气格,否则下面全是空断言。
+    // Fixture precondition: chunk must contain floodable air below sea level.
     assert!(changed > 0, "夹具失效:该区块没有可注水的格");
     for y in WORLD_MIN_Y..WORLD_MAX_Y {
         for lz in 0..SECTION_SIZE {
             for lx in 0..SECTION_SIZE {
                 let index = dense_index(lx, y, lz);
-                // 自然短草层的唯一两态分歧:门控关闭时海水步写空气,
-                // surface == 63 的命中列在 y == 64(海平面)装饰短草;
-                // 开启态该格先被海水占据,短草让位。其余仍按旧规则。
+                // In dry mode, qualifying grass at `surface == 63` places short
+                // grass at `y == 64`; in wet mode, water takes precedence there.
                 let expected = if y <= SEA_LEVEL_Y && (dry[index] == 0 || dry[index] == 14) {
                     13
                 } else {
@@ -218,8 +215,7 @@ fn flooding_only_replaces_air_at_or_below_sea_level() {
 fn flooding_preserves_terrain_ore_and_trees() {
     let (dry, wet, changed) = dry_and_wet(42, 3, -5);
     assert!(changed > 0, "夹具失效:该区块没有可注水的格");
-    // 分层(石/土/草/基岩/雪/沙/黏土/砂砾)、矿石与树木的每一格都必须原样保留。
-    // 短草(14)例外:它在关闭态可出现在海平面格,开启态该格属海水。
+    // Every terrain, ore, and tree cell stays identical (short grass at sea level yields to water).
     let mut seen_ore = false;
     let mut seen_tree = false;
     for (index, &block) in dry.iter().enumerate() {
@@ -230,26 +226,17 @@ fn flooding_preserves_terrain_ore_and_trees() {
         seen_ore |= block == 9 || block == 10;
         seen_tree |= block == 11 || block == 12;
     }
-    // 夹具前提:该区块必须真的含矿石与树木,否则"不受影响"是空断言。
+    // Fixture precondition: chunk must contain both ore and trees.
     assert!(seen_ore, "夹具失效:该区块没有矿石");
     assert!(seen_tree, "夹具失效:该区块没有树木");
 }
 
 #[test]
 fn gate_off_leaves_every_floodable_cell_as_air() {
-    // 门控关闭(water = air)时,注水必须整体退化为空操作:开启态被注水的
-    // **每一格**在关闭态都必须仍是空气或(海平面格的)自然短草,且输出里
-    // 不允许出现 13 号方块。
-    //
-    // 这条断言的对象是"内核是否老老实实用 materials.water 写入":一旦
-    // flood_sea_level 绕过材料表硬编码水的编号,Go 侧的门控(water 填 air)
-    // 就被架空,关闭态会长出水,本测试立刻变红。短草例外与
-    // flooding_only_replaces_air_at_or_below_sea_level 同源:关闭态海水步
-    // 写空气,surface == 63 的命中列在海平面装饰短草。
+    // With `water == air`, flooding is a no-op: every cell flooded in wet mode
+    // remains air (or sea-level short grass) in dry mode, and ID 13 never appears.
     let (dry, wet, changed) = dry_and_wet(42, 3, -5);
-    // 先断言"关闭态没有水",再断言夹具非空:顺序如此是为了让内核硬编码
-    // 水编号这类真实故障报出"关闭态出现了水",而不是被后面的夹具守卫
-    // 抢先报成"夹具失效"(硬编码会让两态输出相同,changed 归零)。
+    // Check absence of water before `changed > 0` so a hardcoded water ID fails directly.
     assert!(!dry.contains(&13), "门控关闭时输出里出现了水");
     assert!(changed > 0, "夹具失效:该区块没有可注水的格");
     let mut checked = 0;
@@ -290,31 +277,26 @@ fn chunk_and_pointwise_agree_on_water() {
 
 #[test]
 fn header_allows_water_equal_to_air_but_rejects_other_duplicates() {
-    // 门控关闭时 Go 侧把 water 填成 air 编号,header 必须接受。
+    // `water == air` disables flooding and must be accepted.
     assert!(parse_header(&layout_three_header(42, 1, 14)).is_some());
-    // water = 15:门控开启态,必须通过。
+    // Distinct `water = 15` must be accepted.
     assert!(parse_header(&layout_three_header(42, 15, 14)).is_some());
-    // water = stone(2):这只可能是材料表漂移,必须拒绝。
+    // `water == stone (2)` is a material table collision and must be rejected.
     assert!(parse_header(&layout_three_header(42, 2, 14)).is_none());
 }
 
-// ---- 自然短草层(natural-grass-seeds 变更)的契约测试 ----
-//
-// 以下测试全部以字节级 header 驱动(不构造 `Materials` 字面量),
-// 保证在 framing 未实现时以可观察的解析失败(RED)而不是编译失败暴露。
+// ---- Natural short-grass layer contract tests ----------------------
 
-/// 短草生成判定的冻结 salt,与 design 决策 3 逐字一致。测试侧以字面量
-/// 钉住:实现侧常量一旦漂移,哈希命中集合随之改变,密度与逐列断言变红。
+/// Frozen short-grass placement salt pinned as a literal to detect drift.
 const SHORT_GRASS_SALT_FOR_TEST: u64 = 0x5348_4F52_5447_5253;
 
-/// 写入 header 材料表第 index 项(15 项布局)。
+/// Writes material entry `index` into a 15-entry `MGW1` layout-3 header.
 fn put_material(bytes: &mut [u8], index: usize, id: u16) {
     bytes[24 + index * 2..26 + index * 2].copy_from_slice(&id.to_le_bytes());
 }
 
-/// 构造 layout 3 的 566 字节 `MGW1` header:材料表 15 项(0..=12 取
-/// 1..=13,water/short_grass 由参数给定)、洗牌 perm 从偏移 54 开始。
-/// 材料 id 刻意避开 0,便于区分"输出缓冲原样"与"生成的空气"。
+/// Builds a 566-byte `MGW1` layout-3 header with materials `1..=13`, caller
+/// `water`/`short_grass` IDs, and shuffled `perm` at offset 54.
 fn layout_three_header(seed: i64, water: u16, short_grass: u16) -> Vec<u8> {
     let mut bytes = vec![0u8; 566];
     bytes[0..4].copy_from_slice(b"MGW1");
@@ -331,8 +313,7 @@ fn layout_three_header(seed: i64, water: u16, short_grass: u16) -> Vec<u8> {
     bytes
 }
 
-/// 用 layout 3 header 解析参数;framing 未实现时 `parse_header` 返回
-/// None,expect 失败即 RED 的直接证据。
+/// Parses worldgen parameters from a layout-3 header fixture.
 fn grass_params(seed: i64, water: u16, short_grass: u16) -> WorldgenParams {
     parse_header(&layout_three_header(seed, water, short_grass))
         .expect("layout 3 header 必须可解析")
@@ -340,8 +321,7 @@ fn grass_params(seed: i64, water: u16, short_grass: u16) -> WorldgenParams {
 
 #[test]
 fn mgw1_layout_three_framing_is_frozen() {
-    // layout 3 / header 566 / chunk input 574 / probe input 570+16N 是
-    // 冻结的 ABI 帧契约;layout version 是独立于 ABI 版本号的带内混装防线。
+    // Frozen layout-3 frame sizes: header 566, chunk 574, probe `570 + 16 * N`.
     assert_eq!(WORLDGEN_HEADER_BYTES, 566);
     assert_eq!(WORLDGEN_CHUNK_INPUT_BYTES, 574);
     let header = layout_three_header(42, 15, 14);
@@ -350,7 +330,7 @@ fn mgw1_layout_three_framing_is_frozen() {
         "layout 3 + 15 项互异材料必须被接受"
     );
 
-    // 旧 layout 2 的 564 字节 header 必须整体拒绝。
+    // Legacy layout-2 564-byte header must be rejected.
     let mut legacy = header[..564].to_vec();
     legacy[4..8].copy_from_slice(&2u32.to_le_bytes());
     assert!(
@@ -358,7 +338,7 @@ fn mgw1_layout_three_framing_is_frozen() {
         "旧 layout 2 header 必须被拒绝"
     );
 
-    // 旧 chunk 入口总长 572 必须拒绝。
+    // Legacy 572-byte chunk frame must be rejected.
     let mut legacy_chunk = legacy.clone();
     legacy_chunk.extend_from_slice(&0i32.to_le_bytes());
     legacy_chunk.extend_from_slice(&0i32.to_le_bytes());
@@ -368,7 +348,7 @@ fn mgw1_layout_three_framing_is_frozen() {
         "旧 572 字节 chunk 输入必须被拒绝"
     );
 
-    // 新 chunk/probe 帧被精确接受:probe 总长 570 + 16×N。
+    // Layout-3 chunk (574) and probe (`570 + 16 * N`) frames must be accepted.
     let mut chunk_input = header.clone();
     chunk_input.extend_from_slice(&0i32.to_le_bytes());
     chunk_input.extend_from_slice(&0i32.to_le_bytes());
@@ -387,7 +367,7 @@ fn mgw1_layout_three_framing_is_frozen() {
         "570+16N probe 帧必须被接受"
     );
 
-    // 旧 probe 帧(564 header + count + 记录)必须拒绝。
+    // Legacy layout-2 probe frame (584 bytes) must be rejected.
     let mut legacy_probe = legacy;
     legacy_probe.extend_from_slice(&1u32.to_le_bytes());
     legacy_probe.extend_from_slice(&[0u8; 16]);
@@ -400,8 +380,8 @@ fn mgw1_layout_three_framing_is_frozen() {
 
 #[test]
 fn mgw1_short_grass_is_not_exempt_from_uniqueness() {
-    // 门控关闭态的唯一豁免仍是 water == air;short_grass 与任何材料
-    // (含 air 与 water)重复都必须拒绝——它参与写入,不在豁免集合内。
+    // Only `water == air` is exempt from material distinctness; duplicating
+    // `short_grass` with any material (including `air` or `water`) is rejected.
     assert!(
         parse_header(&layout_three_header(42, 1, 14)).is_some(),
         "water == air 的门控豁免必须保留"
@@ -424,10 +404,9 @@ fn mgw1_short_grass_is_not_exempt_from_uniqueness() {
     );
 }
 
-/// 遍历区块全部 256 列,按冻结规则逐列核对短草判定:
-/// 装饰格必须满足"草地表面 + hash 命中",未装饰的空气目标格必须未命中。
-/// short_grass 编号由调用方给定(header 构造时写入),不读 `Materials`
-/// 字段,保证 framing 未实现时测试以运行期断言失败(RED)暴露。
+/// Audits all 256 columns in a chunk against the short-grass placement rule:
+/// decorated cells must sit on grass with a hash hit; empty air cells above
+/// grass must be hash misses. Returns `(undecorated_grass_columns, decorated)`.
 fn audit_short_grass(
     params: &WorldgenParams,
     chunk_x: i32,
@@ -450,7 +429,7 @@ fn audit_short_grass(
             let target = dense[dense_index(lx, surface + 1, lz)];
             let hash_hit = ore_hash(params.seed, wx, 0, wz, SHORT_GRASS_SALT_FOR_TEST) & 3 == 0;
             if target == short_grass {
-                // 装饰格:正下方必须是草地表面,且该列 hash 必然命中。
+                // Decorated cell must stand on grass and satisfy the placement hash.
                 assert_eq!(
                     dense[dense_index(lx, surface, lz)],
                     grass,
@@ -464,7 +443,7 @@ fn audit_short_grass(
                     assert!(!hash_hit, "({wx},{wz}) 命中的空草地列未被装饰");
                 }
             } else {
-                // 树/海水等既有内容占据目标格:短草必须让位。
+                // Trees or water already occupy this cell; short grass must yield.
                 assert_ne!(target, short_grass);
             }
         }
@@ -474,8 +453,7 @@ fn audit_short_grass(
 
 #[test]
 fn short_grass_decorates_qualifying_columns_with_gaps() {
-    // 门控关闭(water == air)的湿语义:dry 世界海平面以下没有水,
-    // 表面为草的列照常参与判定。
+    // Dry world (`water == air`): qualifying grass columns decorate sparsely.
     let params = grass_params(42, 1, 14);
     let mut dense = vec![0u16; CHUNK_VOLUME];
     params.generate_chunk(3, -5, &mut dense);
@@ -483,8 +461,7 @@ fn short_grass_decorates_qualifying_columns_with_gaps() {
     assert!(decorated > 0, "夹具失效:该区块没有任何短草");
     assert!(gaps > 0, "夹具失效:该区块没有空隙列,无法证明稀疏分布");
 
-    // 材料表驱动的编号:换一个 short_grass 编号重生成,装饰格必须随之改变,
-    // 证明内核使用请求材料表而不是硬编码编号。
+    // Material-driven ID: changing `short_grass` swaps exactly the decorated cells.
     let other = grass_params(42, 1, 20);
     let mut dense_other = vec![0u16; CHUNK_VOLUME];
     other.generate_chunk(3, -5, &mut dense_other);
@@ -502,8 +479,7 @@ fn short_grass_decorates_qualifying_columns_with_gaps() {
 
 #[test]
 fn short_grass_density_is_quarter_over_corpus() {
-    // 多区块(含负坐标)语料上命中比例必须落在 1/4 邻域:过密或过疏
-    // 都意味着判定偏离 hash & 3 == 0 的冻结规则。
+    // Over a multi-chunk corpus, hit ratio must sit near 1/4 (`hash & 3 == 0`).
     let params = grass_params(42, 1, 14);
     let mut grass_columns = 0usize;
     let mut decorated = 0usize;
@@ -524,8 +500,7 @@ fn short_grass_density_is_quarter_over_corpus() {
 
 #[test]
 fn short_grass_yields_to_trees_and_sea() {
-    // 湿世界(注水开启,water=15):海平面及以下的目标格已被水占据,
-    // 短草绝不允许出现在 y <= SEA_LEVEL_Y。
+    // Wet world (`water = 15`): short grass must never appear at or below `SEA_LEVEL_Y`.
     let wet = grass_params(42, 15, 14);
     let corpus = [(3, -5), (0, 0), (1, 1), (-1, -1), (37, -104)];
     let short_grass = 14u16;
@@ -546,7 +521,7 @@ fn short_grass_yields_to_trees_and_sea() {
             }
         }
 
-        // 树优先:树干列即使 hash 命中,目标格也必须保持原木/树叶。
+        // Trees take precedence: even on hash hits, tree blocks remain logs/leaves.
         for lz in 0..SECTION_SIZE {
             for lx in 0..SECTION_SIZE {
                 let wx = (cx << SECTION_SHIFT) + lx;
@@ -577,7 +552,7 @@ fn short_grass_yields_to_trees_and_sea() {
 
 #[test]
 fn short_grass_chunk_and_pointwise_parity_spans_boundaries() {
-    // 整块与单点两条生产出口必须逐格一致,语料覆盖正/负坐标与区块边界。
+    // Full-chunk generation and pointwise `base_block_at` must match cell-for-cell.
     let params = grass_params(7, 1, 14);
     let mut total = 0;
     for (cx, cz) in [(0, 0), (1, 0), (-1, -1), (37, -104)] {
@@ -603,8 +578,8 @@ fn short_grass_chunk_and_pointwise_parity_spans_boundaries() {
 
 #[test]
 fn height_and_terrain_queries_ignore_short_grass() {
-    // 短草是纯装饰:HeightAt 仍指草地表面,TerrainBlockAt 在装饰格
-    // 仍是 air,装饰格上方也仍是 air(单格,不向上生长)。
+    // Short grass is decoration-only: `height_at` stays at the grass surface,
+    // `terrain_block_at` returns air at `surface + 1`, and `surface + 2` stays air.
     let params = grass_params(42, 1, 14);
     let mut dense = vec![0u16; CHUNK_VOLUME];
     params.generate_chunk(3, -5, &mut dense);
@@ -639,8 +614,7 @@ fn height_and_terrain_queries_ignore_short_grass() {
 
 #[test]
 fn short_grass_is_independent_of_generation_order() {
-    // 短草判定只依赖世界种子与世界坐标:同一批区块按不同顺序生成,
-    // 输出必须逐位一致(无邻区块状态、无进程 RNG)。
+    // Placement depends only on seed and world coordinates, never chunk order.
     let params = grass_params(42, 1, 14);
     let chunks = [(0, 0), (-1, -1), (1, 0), (37, -104)];
     let mut forward = Vec::new();
@@ -659,9 +633,9 @@ fn short_grass_is_independent_of_generation_order() {
     assert_eq!(forward, backward);
 }
 
-// ---- 橡树高度/冠形/珍异多样性（确定性树扩展）的契约测试 ----
+// ---- Oak height, canopy, and rare-tree contract tests --------------
 
-/// 在给定种子下收集一片候选格的全部有效橡树。
+/// Collects all valid oak trees in `[-cell_range, cell_range]^2` for `seed`.
 fn collect_oaks(seed: i64, cell_range: i32) -> Vec<OakTree> {
     let p = params(seed);
     let mut out = Vec::new();
@@ -677,7 +651,7 @@ fn collect_oaks(seed: i64, cell_range: i32) -> Vec<OakTree> {
 
 #[test]
 fn normal_oak_heights_cover_five_to_seven() {
-    // 普通橡树树高必须在 5..7 内均匀取满三档,冠形标准/蓬松两档都必须出现。
+    // Normal oak heights span `5..=7` roughly uniformly, covering both standard and fluffy crowns.
     let oaks = collect_oaks(11, 30);
     assert!(!oaks.is_empty(), "夹具失效:语料没有任何橡树");
     let mut heights = [0usize; 3];
@@ -703,8 +677,7 @@ fn normal_oak_heights_cover_five_to_seven() {
         heights.iter().all(|&c| c > 0),
         "普通树高未取满 5/6/7:{heights:?}"
     );
-    // 均匀分布:7 比特位域 %3 给 43/43/42,三档都应落在 1/3 邻域;
-    // 3 比特位域的 3/8、3/8、2/8 偏置会在这里变红。
+    // 7-bit field mod 3 yields a near-uniform ~1/3 split across heights 5/6/7.
     for (grade, count) in heights.iter().enumerate() {
         let ratio = *count as f64 / normals as f64;
         assert!(
@@ -721,8 +694,7 @@ fn normal_oak_heights_cover_five_to_seven() {
 
 #[test]
 fn rare_big_trees_appear_at_small_rate() {
-    // 珍异大树必须以小概率出现,主干高度在 8..12 内,分杈 1..2 条;
-    // 普通树不带分杈。
+    // Rare trees appear at ~8% with trunk height `8..=12` and `1..=2` branches; normal trees have 0.
     let oaks = collect_oaks(11, 30);
     assert!(!oaks.is_empty(), "夹具失效:语料没有任何橡树");
     let mut rare = 0;
@@ -748,8 +720,7 @@ fn rare_big_trees_appear_at_small_rate() {
     }
     assert!(rare > 0, "语料没有任何珍异大树");
     let ratio = rare as f64 / oaks.len() as f64;
-    // 固定种子语料是确定性的:门槛设计为 21/256≈8.2%,断言收紧到
-    // 5%..12%,3% 或 18% 的实现会在这里变红。
+    // Threshold is `21 / 256` (~8.2%); tighten corpus check to `5%..12%`.
     assert!(
         (0.05..0.12).contains(&ratio),
         "珍异比例 {ratio:.3} 偏离约 8% 的小概率"
@@ -758,7 +729,7 @@ fn rare_big_trees_appear_at_small_rate() {
 
 #[test]
 fn fluffy_crown_has_extra_top_layer() {
-    // 蓬松档必须在标准四层冠之上多一层树叶顶。
+    // Fluffy crowns add an extra leaf layer at `root_y + height + 1`.
     let oaks = collect_oaks(11, 30);
     assert!(!oaks.is_empty(), "夹具失效:语料没有任何橡树");
     let m = materials();
@@ -773,8 +744,8 @@ fn fluffy_crown_has_extra_top_layer() {
 
 #[test]
 fn oak_candidate_gate_and_layout_are_hash_determined() {
-    // 候选门槛、根偏移、树高、冠形、珍异与分杈全部由同一哈希的不交位域
-    // 确定;奇数哈希必不生成;重复查询逐字段一致,与遍历顺序、时间无关。
+    // Candidate gate, root offset, height, crown, rarity, and branches derive
+    // from disjoint hash bitfields; odd hashes produce no tree.
     let p = params(11);
     let mut generated = 0;
     let mut odd_seen = 0;
@@ -864,7 +835,7 @@ fn oak_candidate_gate_and_layout_are_hash_determined() {
     assert!(odd_seen > 0, "夹具失效:语料没有任何奇数哈希候选格");
 }
 
-/// 冠形对比夹具:标准/蓬松只差顶层标志,其余字段一致。
+/// Normal oak fixture differing only in the `fluffy` flag.
 fn crown_fixture(fluffy: bool) -> OakTree {
     OakTree {
         root_x: 0,
@@ -880,24 +851,24 @@ fn crown_fixture(fluffy: bool) -> OakTree {
 
 #[test]
 fn fluffy_crown_adds_decornered_top_layer() {
-    // 蓬松档 = 标准四层冠 + 去角 3×3 顶;3×3 去角后恰为十字五格。
+    // Fluffy adds a corner-clipped 3x3 (5-cell plus) layer at `top + 2`.
     let m = materials();
     let std = crown_fixture(false);
     let lush = crown_fixture(true);
     let top = 100 + 6 - 1;
-    // 标准四层冠逐层钉住:下两层去角 5×5、顶层满 3×3、顶上十字。
+    // Standard four tiers: two clipped 5x5s, full 3x3, and top plus.
     assert_eq!(oak_tree_block_at(&std, &m, 2, top - 1, 1), m.leaves);
     assert_eq!(oak_tree_block_at(&std, &m, 2, top - 1, 2), m.air);
     assert_eq!(oak_tree_block_at(&std, &m, 1, top, 1), m.leaves);
     assert_eq!(oak_tree_block_at(&std, &m, 1, top + 1, 0), m.leaves);
     assert_eq!(oak_tree_block_at(&std, &m, 1, top + 1, 1), m.air);
-    // 顶上第二层:标准档为空,蓬松档为十字树叶。
+    // Extra `top + 2` tier: empty on standard, 5-cell plus on fluffy.
     assert_eq!(oak_tree_block_at(&std, &m, 0, top + 2, 0), m.air);
     assert_eq!(oak_tree_block_at(&lush, &m, 0, top + 2, 0), m.leaves);
     assert_eq!(oak_tree_block_at(&lush, &m, 1, top + 2, 0), m.leaves);
     assert_eq!(oak_tree_block_at(&lush, &m, 0, top + 2, 1), m.leaves);
     assert_eq!(oak_tree_block_at(&lush, &m, 1, top + 2, 1), m.air);
-    // 其余层两档必须一致。
+    // Lower tiers stay identical between both variants.
     for (dx, dz) in [(2, 1), (1, 1), (1, 0)] {
         for dy in -2..=1 {
             assert_eq!(
@@ -911,7 +882,7 @@ fn fluffy_crown_adds_decornered_top_layer() {
 
 #[test]
 fn rare_crown_reaches_three_with_air_only_branches() {
-    // 珍异球状大冠旁侧突出主干 3 格并去角;分杈为横向原木、定长 3 格。
+    // Rare crown reaches radius 3 with clipped corners and 3-block horizontal log branches.
     let m = materials();
     let tree = OakTree {
         root_x: 0,
@@ -924,11 +895,11 @@ fn rare_crown_reaches_three_with_air_only_branches() {
         branch_dir: [0, 2],
     };
     let top = 100 + 10 - 1;
-    // 主干穿过树冠处仍是原木(原木优先于树叶)。
+    // Trunk takes precedence over leaves through the crown.
     for y in 100..=top {
         assert_eq!(oak_tree_block_at(&tree, &m, 0, y, 0), m.oak_log);
     }
-    // 大冠:宽层去角 7×7、中层满 5×5、上层满 3×3、顶十字。
+    // Large crown: clipped 7x7, full 5x5, full 3x3, and top plus.
     assert_eq!(oak_tree_block_at(&tree, &m, 3, top - 2, 0), m.leaves);
     assert_eq!(oak_tree_block_at(&tree, &m, 0, top - 2, 3), m.leaves);
     assert_eq!(oak_tree_block_at(&tree, &m, 3, top - 2, 3), m.air);
@@ -937,7 +908,7 @@ fn rare_crown_reaches_three_with_air_only_branches() {
     assert_eq!(oak_tree_block_at(&tree, &m, 1, top + 1, 1), m.leaves);
     assert_eq!(oak_tree_block_at(&tree, &m, 0, top + 2, 0), m.leaves);
     assert_eq!(oak_tree_block_at(&tree, &m, 1, top + 2, 1), m.air);
-    // 分杈:0 号向 +X 长在 top-4,1 号向 +Z 长在 top-5,各伸 3 格。
+    // Branches: branch 0 extends +X at `top - 4`, branch 1 extends +Z at `top - 5` (length 3).
     for step in 1..=3 {
         assert_eq!(oak_tree_block_at(&tree, &m, step, top - 4, 0), m.oak_log);
         assert_eq!(oak_tree_block_at(&tree, &m, 0, top - 5, step), m.oak_log);
@@ -946,7 +917,7 @@ fn rare_crown_reaches_three_with_air_only_branches() {
     assert_eq!(oak_tree_block_at(&tree, &m, 0, top - 5, 4), m.air);
 }
 
-/// 在固定语料里找第一棵珍异树(种子固定,结果确定)。
+/// Finds the first deterministic rare tree in a fixed seed range.
 fn first_rare_tree() -> (WorldgenParams, OakTree) {
     for seed in 1..=60 {
         let p = params(seed);
@@ -965,8 +936,8 @@ fn first_rare_tree() -> (WorldgenParams, OakTree) {
 
 #[test]
 fn tree_writes_never_replace_solid() {
-    // 树(含分杈)只替换原始空气:全石头 dense 落笔后必须逐位不变;
-    // 全空气 dense 里该珍异树的分杈格必须全部落为原木。
+    // Trees and branches only overwrite air: a solid-stone chunk stays intact,
+    // while an all-air chunk receives every branch log.
     let (p, tree) = first_rare_tree();
     assert!((8..=12).contains(&tree.height));
     assert!((1..=2).contains(&tree.branch_count));
@@ -979,7 +950,7 @@ fn tree_writes_never_replace_solid() {
         dense.iter().all(|&b| b == stone),
         "落笔改写了固体格(含分杈只替换空气语义被破坏)"
     );
-    // 空气底上,分杈几何经真实落笔路径仍然成立。
+    // Control: on an air chunk, branch cells actually write `oak_log`.
     let mut air = vec![p.materials.air; CHUNK_VOLUME];
     p.apply_oak_trees(cx, cz, &mut air, &mut HeightMap::default());
     let top = tree.root_y + tree.height - 1;
@@ -1000,7 +971,7 @@ fn tree_writes_never_replace_solid() {
     }
 }
 
-/// 找一棵树冠/分杈跨越区块边界的珍异树(种子固定,结果确定)。
+/// Finds a deterministic rare tree whose radius-3 crown crosses a chunk boundary.
 fn boundary_crossing_rare_tree() -> (WorldgenParams, OakTree) {
     for seed in 1..=60 {
         let p = params(seed);
@@ -1024,8 +995,7 @@ fn boundary_crossing_rare_tree() -> (WorldgenParams, OakTree) {
 
 #[test]
 fn extended_reach_tree_matches_pointwise_across_boundary() {
-    // 半径 3 的树冠/分杈跨越区块边界时,整块与单点必须逐格一致:
-    // 任一侧漏扫(邻域半径不足)都会在这里变红。
+    // Radius-3 crowns/branches crossing chunk boundaries must match pointwise queries.
     let (p, tree) = boundary_crossing_rare_tree();
     let top = tree.root_y + tree.height - 1;
     let mut touched = Vec::new();
@@ -1055,13 +1025,9 @@ fn extended_reach_tree_matches_pointwise_across_boundary() {
     }
 }
 
-/// 珍异树形的最大伸展包络:全部非空气格落在根 ±3、树干底到顶上两层内,
-/// 包络外一圈全是空气;四个分杈方向各有一棵夹具,分杈与大冠的 3 格伸展
-/// 都被打满(回归非空)。
-///
-/// 这是覆盖半径的形状侧:单点邻域与整块落笔盒都只取 ±3,形状若伸出包络,
-/// 两条路径会同时漏掉同一格——本测试让这种缺口先在这里变红,而不是等
-/// 跨界一致性测试用坏运气去撞边界对齐。
+/// Verifies every non-air cell of a max-height rare tree stays within the
+/// `+/-3` horizontal and `[root_y, top + 2]` vertical envelope while hitting
+/// radius 3 along all four branch directions and the crown.
 #[test]
 fn rare_shape_fits_radius_three_box() {
     let m = materials();
@@ -1112,13 +1078,12 @@ fn rare_shape_fits_radius_three_box() {
     assert!(reached_crown, "大冠旁侧必须有 3 格伸展");
 }
 
-/// 冠顶上界守卫:根加树高加冠顶两层触及上界时整树形状为空,低一格时冠
-/// 顶照常生成。守卫对档位一视同仁——标准树顶上第二层本就是空气,仍被
-/// 整体丢弃:保守但两侧路径共用同一守卫,不可能分叉。
+/// Upper-bound guard: any tree whose `root_y + height + 1` reaches `WORLD_MAX_Y`
+/// evaluates to air across its entire box (one block lower generates normally).
 #[test]
 fn crown_top_guard_rejects_at_upper_bound() {
     let m = materials();
-    // 珍异 12 格:根 306 时顶上第二层 319 在界内,根 307 时触界整树为空。
+    // Rare height 12: `root_y = 306` fits (`top + 2 = 319`), `root_y = 307` is rejected.
     let fitting = OakTree {
         root_x: 0,
         root_y: 306,
@@ -1152,8 +1117,7 @@ fn crown_top_guard_rejects_at_upper_bound() {
             }
         }
     }
-    // 普通标准 7 格同理:根 311 冠顶正常(顶上第二层回到空气),根 312
-    // 整树为空。
+    // Standard height 7: `root_y = 311` fits, `root_y = 312` is rejected.
     let std_fitting = OakTree {
         root_x: 0,
         root_y: 311,
@@ -1196,7 +1160,7 @@ fn crown_top_guard_rejects_at_upper_bound() {
     }
 }
 
-/// 找一棵根在负坐标、冠幅跨越区块边界的珍异树(种子固定,结果确定)。
+/// Finds a deterministic rare tree with negative root coordinates crossing a chunk boundary.
 fn negative_boundary_crossing_rare_tree() -> (WorldgenParams, OakTree) {
     for seed in 1..=60 {
         let p = params(seed);
@@ -1223,8 +1187,7 @@ fn negative_boundary_crossing_rare_tree() -> (WorldgenParams, OakTree) {
 
 #[test]
 fn negative_extended_reach_tree_matches_pointwise_across_boundary() {
-    // 负坐标跨界珍异树:整块与单点逐格一致。算术右移即 floor 除法,负坐
-    // 标候选格划分与正坐标同一规则;半径不足会在跨界侧先漏掉一格。
+    // Negative-coordinate boundary-crossing rare tree matches pointwise queries.
     let (p, tree) = negative_boundary_crossing_rare_tree();
     assert!(
         tree.root_x < 0 || tree.root_z < 0,

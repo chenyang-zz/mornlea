@@ -3,7 +3,6 @@ mod ffi;
 mod fluid_eval;
 mod fluid_rescan;
 mod greedy;
-#[allow(dead_code)]
 mod input;
 mod light;
 mod lod;

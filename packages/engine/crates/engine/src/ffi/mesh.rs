@@ -78,7 +78,8 @@ pub unsafe extern "C" fn mornlea_mesh_section(
     // borrow below is sound.
     let published = unsafe { &mut *output_len };
     catch_and_publish(published, || {
-        // SAFETY: input 非空，范围不超过 isize::MAX 且地址加法不回绕；调用方声明其可读。
+        // SAFETY: `input` is non-null, `input_len <= isize::MAX`, address
+        // arithmetic does not wrap, and the caller guarantees read validity.
         let bytes = unsafe { std::slice::from_raw_parts(input, input_len) };
         let input = MeshInput::parse_structural(bytes).map_err(|error| match error {
             InputError::Input => MORNLEA_STATUS_INPUT,
@@ -93,7 +94,8 @@ pub unsafe extern "C" fn mornlea_mesh_section(
             InputError::Registry => MORNLEA_STATUS_REGISTRY,
             InputError::Emission => MORNLEA_STATUS_EMISSION,
         })?;
-        // SAFETY: scratch 在进入 catch_unwind 前已通过对齐、长度和地址范围检查。
+        // SAFETY: `scratch` passed alignment, length, and address-range checks
+        // before entering `catch_unwind`.
         let mut scratch = unsafe { light_scratch_from_raw(scratch) };
         build_light(&input, &mut scratch).map_err(|error| match error {
             LightError::EmissionOutOfRange => MORNLEA_STATUS_EMISSION,

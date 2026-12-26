@@ -1,27 +1,26 @@
-//! greedy mesh 的水面角高度测试（斜水面几何），属 greedy mesh 测试集
-//! （`greedy/mod.rs`）。共享夹具见 `greedy/test_support.rs`。
+//! Fluid corner-height tests (sloped water geometry) for greedy meshing.
+//! Shared fixtures live in `greedy/test_support.rs`.
 
 use super::mesh_section;
 use super::test_support::{ENTRY_BYTES, REGISTRY_OFFSET, dark_light, parse, set_block};
 use crate::quad::{Face, Quad};
 
-// ---- 斜水面几何 ----------------------------------------------------
+// ---- Sloped water surface geometry ---------------------------------
 //
-// 水的 registry 夹具：id 0 = 空气、id 1 = 石头（同时是 barrier）、
-// id 10..=17 = 流体等级 0..7，fluid_height 取 14 - level（h_raw）。
-// 可见性位图按 assets.FaceVisible 的规则烘焙：石头对空气与水出面，
-// 水只对空气出面（水—水、水—石头都不出面）。
+// Fixture registry: 0 = air, 1 = stone (also barrier), 10..=17 = fluid
+// levels 0..=7 with `fluid_height = 14 - level` (`h_raw`). Stone shows
+// against air and all water levels; water shows only against air.
 
 const WATER_COUNT: usize = 8;
 const WATER_ENTRIES: usize = 2 + WATER_COUNT;
 const WATER_BASE_ID: u16 = 10;
 
-/// water_id 返回等级 level 对应的方块编号。
+/// Returns the block ID for fluid `level` (`0..=7`).
 fn water_id(level: u8) -> u16 {
     WATER_BASE_ID + u16::from(level)
 }
 
-/// water_raw 是等级 level 孤立时的 4-bit 高度原值：源 14、最弱 7。
+/// Returns the isolated 4-bit raw height for `level`: source = 14, weakest = 7.
 fn water_raw(level: u8) -> u8 {
     14 - level
 }
@@ -57,7 +56,7 @@ fn water_input() -> Vec<u8> {
         );
     }
 
-    // 可见性行：石头 = 对空气(列 0)与全部水(列 2..=9)出面；水 = 只对空气出面。
+    // Visibility rows: stone vs air (col 0) and water (cols 2..=9); water vs air only.
     let stone_row: u64 = 1 | (((1_u64 << WATER_COUNT) - 1) << 2);
     for index in 0..WATER_ENTRIES {
         let row: u64 = match index {
@@ -71,7 +70,7 @@ fn water_input() -> Vec<u8> {
     bytes
 }
 
-/// mesh_water 网格化一份水夹具并解包成 Quad。
+/// Meshes a water fixture and unpacks all emitted quads.
 fn mesh_water(bytes: Vec<u8>) -> Vec<Quad> {
     let input = parse(bytes);
     let light = dark_light();
@@ -80,7 +79,7 @@ fn mesh_water(bytes: Vec<u8>) -> Vec<Quad> {
     output[..count].iter().copied().map(Quad::unpack).collect()
 }
 
-/// top_face 取指定格的顶面 quad。
+/// Finds the `+Y` top quad at `(x, y, z)`.
 fn top_face(quads: &[Quad], x: u8, y: u8, z: u8) -> Quad {
     *quads
         .iter()
@@ -88,7 +87,7 @@ fn top_face(quads: &[Quad], x: u8, y: u8, z: u8) -> Quad {
         .unwrap_or_else(|| panic!("缺少 ({x},{y},{z}) 的顶面"))
 }
 
-/// neg_x_face 取指定格朝 -X 的侧面 quad。
+/// Finds the `-X` side quad at `(x, y, z)`.
 fn neg_x_face(quads: &[Quad], x: u8, y: u8, z: u8) -> Quad {
     *quads
         .iter()
@@ -96,10 +95,8 @@ fn neg_x_face(quads: &[Quad], x: u8, y: u8, z: u8) -> Quad {
         .unwrap_or_else(|| panic!("缺少 ({x},{y},{z}) 的 -X 侧面"))
 }
 
-/// 单格高度：对 8 个流体编号穷举断言孤立水格的四角高度恒等于 h_raw = 14 - level。
-///
-/// 孤立格四周无水，角高度的「四列平均」退化为该格自身的 h_raw，于是这条断言
-/// 同时钉住了 h_raw 的映射与平均的退化情形。
+/// Exhaustively verifies all 8 fluid levels: an isolated cell sets all four
+/// top corners to `h_raw = 14 - level` on a `1x1` quad.
 #[test]
 fn isolated_cell_height_is_fourteen_minus_level() {
     for level in 0..8_u8 {
@@ -114,18 +111,16 @@ fn isolated_cell_height_is_fourteen_minus_level() {
         );
         assert_eq!((top.w, top.h), (1, 1), "水面必须按 1×1 出面");
     }
-    // 最弱等级仍有半格（7 即 8/16），不会退化成零面积的水面。
+    // Weakest level still renders at half-cell height (`7` -> `8/16`), non-degenerate.
     assert_eq!(water_raw(7), 7);
 }
 
-/// 水柱内部没有斜面：上方也是流体的格，其侧面上沿四角取满格 15 且彼此相等。
-///
-/// 该格的顶面被「水—水不出面」规则挡掉，可观察的是侧面上沿——上沿与上格底面
-/// 齐平即水柱内部无缝。
+/// Fluid cells directly beneath another fluid cell suppress their top face and
+/// promote side upper corners to full-cell height `15` for seamless columns.
 #[test]
 fn water_column_interior_is_full_height() {
     let mut bytes = water_input();
-    // 故意用最弱等级：若「上方是流体则取满格」的规则丢失，高度会掉到 7。
+    // Use level 7 so missing full-height promotion would visibly drop to 7.
     set_block(&mut bytes, 8, 8, 8, water_id(7));
     set_block(&mut bytes, 8, 9, 8, water_id(7));
     let quads = mesh_water(bytes);
@@ -139,21 +134,14 @@ fn water_column_interior_is_full_height() {
         "水柱内部不应出顶面"
     );
 
-    // 顶格上方是空气，回到 h_raw = 7，与内部的 15 形成可分辨的对照。
+    // Control: the top cell has air above and returns to `h_raw = 7`.
     assert_eq!(top_face(&quads, 8, 9, 8).corners, [7; 4]);
 }
 
-/// 相邻不同水位之间连续过渡：共享边两侧顶面高度相等，且落在
-/// `较低的孤立高度 <= shared < 较高的孤立高度`。
-///
-/// 夹具让整个区段只有这两格是水，满足 spec 里「共享边两端点周围只有这两格是
-/// 流体」的 WHEN；并对**全部 56 组有序等级对**遍历，不依赖任何单一取值。
-///
-/// 上界为什么必须严格：`floor((a+b)/2) < max(a,b)`（`a != b`）对全部等级对成立，
-/// 而 design D2 明文否决的 max 规则会让 `shared` 等于 `strong`——**上界严格是
-/// max 唯一过不去的那道门**。下界只能取非严格：`shared = weak + floor(d/2)`，
-/// 等级只差 1 时 `shared` 恰好等于较弱格的孤立高度（真实水体里最常见的构型），
-/// 写成严格大于就是一条假的普遍规律。
+/// Across all 56 ordered distinct level pairs, adjacent water cells share equal
+/// corner heights along their shared edge with `weak <= shared < strong`:
+/// strict upper bound rules out max-based height rules while `>=` accommodates
+/// adjacent levels differing by 1 (`floor((a + b) / 2) == weak`).
 #[test]
 fn adjacent_levels_share_one_continuous_edge_height() {
     let mut checked = 0;
@@ -170,9 +158,8 @@ fn adjacent_levels_share_one_continuous_edge_height() {
 
             let left = top_face(&quads, 8, 8, 8);
             let right = top_face(&quads, 9, 8, 8);
-            // 顶面 axis=1 时 u=z、v=x，四个角 (du,dv) 依次映射到 (dz,dx) =
-            // (0,0) (1,0) (1,1) (0,1)。dx=1 的 index 2、3 落在左格的 x+1 边界，
-            // 也就是右格 dx=0 的 index 1、0——它们是同一条共享边的同两个端点。
+            // For `PosY` (`u = z, v = x`), corners 3 and 2 of the left cell
+            // (`dx = 1`) match corners 0 and 1 of the right cell (`dx = 0`).
             assert_eq!(
                 left.corners[3], right.corners[0],
                 "共享边端点必须同高 (a={a}, b={b})"
@@ -195,8 +182,7 @@ fn adjacent_levels_share_one_continuous_edge_height() {
                 shared < strong,
                 "共享边高度 {shared} 未严格低于较高的孤立高度 {strong} (a={a}, b={b})"
             );
-            // 远离共享边的一侧仍保留各自的孤立高度：这确实是一段斜面，
-            // 而不是把两格整体抬平到同一高度。
+            // Outer corners stay at each cell's isolated height, proving an actual slope.
             assert_eq!(left.corners[0], water_raw(a), "(a={a}, b={b})");
             assert_eq!(right.corners[2], water_raw(b), "(a={a}, b={b})");
 
@@ -207,18 +193,15 @@ fn adjacent_levels_share_one_continuous_edge_height() {
         }
     }
     assert_eq!(checked, 56, "必须遍历全部有序等级对");
-    // 防空转守卫排在真实故障断言之后：若每一对都恰好 shared == weak，下界的
-    // `>=` 就退化成恒等、失去分辨力。等级差 >= 2 的 42 组必须严格高于较低值，
-    // 等级差 == 1 的 14 组必须恰好相等——这两个数字把整条分布钉死。
+    // 42 pairs with `|a - b| >= 2` are strictly above `weak`; 14 pairs with `|a - b| == 1` equal `weak`.
     assert_eq!(
         strictly_above_weak, 42,
         "严格高于较低孤立高度的等级对数不对，斜面分布已退化"
     );
 }
 
-/// 等级越弱高度越低：等级更大的格顶面高度 MUST NOT 高于等级更小的，源最高。
-///
-/// 8 个等级各放在互不接触的格子里（间隔 2），四邻情况因此完全相同。
+/// Higher fluid levels are monotonically no taller than lower levels, with
+/// level 0 (source) strictly tallest.
 #[test]
 fn weaker_levels_are_never_higher() {
     let mut bytes = water_input();
@@ -251,11 +234,11 @@ fn weaker_levels_are_never_higher() {
     );
 }
 
-/// 高度派生是确定的：同一份方块数据重复生成，每个角逐次相同。
+/// Corner heights are deterministic across repeated meshing runs.
 #[test]
 fn corner_heights_are_deterministic_across_runs() {
     let mut bytes = water_input();
-    // 造一片高低错落的水域，让绝大多数角都落在「多列平均」这条路径上。
+    // Mixed fluid levels exercise multi-column integer averaging at most corners.
     for x in 0..12 {
         for z in 0..12 {
             let level = ((x * 5 + z * 3) % 8) as u8;
@@ -274,7 +257,7 @@ fn corner_heights_are_deterministic_across_runs() {
             .all(|(a, b)| a.corners == b.corners),
         "重复生成的角高度必须逐次相同"
     );
-    // 防空转：这片水域必须真的出现过多种角高度，否则「相同」是恒真的。
+    // Ensure the fixture actually exercised multiple distinct corner heights.
     let mut seen: Vec<u8> = first
         .iter()
         .filter(|quad| quad.face == Face::PosY)
@@ -289,7 +272,7 @@ fn corner_heights_are_deterministic_across_runs() {
     );
 }
 
-/// 水面不贪心合并：一整层同等级的水必须出 256 条 1×1 顶面，而非合并成 1 条。
+/// Flat water surfaces never greedy-merge: a 16x16 layer emits 256 `1x1` top quads.
 #[test]
 fn flat_water_surface_emits_unit_quads() {
     let mut bytes = water_input();
