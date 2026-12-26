@@ -56,8 +56,8 @@ use domain::{
 use storage::ItemStack;
 
 use crate::contracts::{
-    ActorAux, ActorBody, ActorKey, ActorLifecycle, ActorRuntime, BlockObservation, ChunkKey,
-    InventoryPatch, PhaseReport, RuleCall, RuleEffect, RulePhase, ServerError, SessionKey,
+    ActorAux, ActorKey, ActorLifecycle, BlockObservation, ChunkKey, InventoryPatch, PhaseReport,
+    RuleCall, RuleEffect, RulePhase, ServerError, SessionKey,
 };
 use crate::core::command_outcome::{CommandDisposition, CommandResult};
 use crate::core::interaction::{TargetRayError, cast_target_ray, look_direction};
@@ -99,6 +99,6 @@ use self::bench::repack_all;
 #[cfg(test)]
 use self::bench::stage_bench_effects;
 use self::bench::{CloseOutcome, anchor_valid, close_bench};
-pub(crate) use self::bench::{OpenOutcome, admit_bench_open, anchor_base, settle_bench_open};
+pub(crate) use self::bench::{OpenOutcome, admit_bench_open, settle_bench_open};
 #[cfg(test)]
 mod tests;
