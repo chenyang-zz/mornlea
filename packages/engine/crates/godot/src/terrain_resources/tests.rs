@@ -607,13 +607,13 @@ fn terrain_shaders_do_not_require_mesh_normals() {
     };
     for shader in [
         include_str!(
-            "../../../../../../apps/mornlea-godot/features/world/terrain_near/terrain_near_opaque.gdshader"
+            "../../../../../../apps/mornlea-godot/features/world/terrain_near/opaque.gdshader"
         ),
         include_str!(
-            "../../../../../../apps/mornlea-godot/features/world/terrain_near/terrain_near_cutout.gdshader"
+            "../../../../../../apps/mornlea-godot/features/world/terrain_near/cutout.gdshader"
         ),
         include_str!(
-            "../../../../../../apps/mornlea-godot/features/world/terrain_near/terrain_near_water.gdshader"
+            "../../../../../../apps/mornlea-godot/features/world/terrain_near/water.gdshader"
         ),
     ] {
         let code = strip_comments(shader);

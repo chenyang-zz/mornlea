@@ -407,7 +407,7 @@ mod plant_tests;
 #[cfg(test)]
 mod section_boundary_tests;
 #[cfg(test)]
-mod test_support;
+mod support_tests;
 #[cfg(test)]
 mod torch_tests;
 #[cfg(test)]

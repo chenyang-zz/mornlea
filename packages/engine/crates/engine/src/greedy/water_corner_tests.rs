@@ -1,8 +1,8 @@
 //! Fluid corner-height tests (sloped water geometry) for greedy meshing.
-//! Shared fixtures live in `greedy/test_support.rs`.
+//! Shared fixtures live in `greedy/support_tests.rs`.
 
 use super::mesh_section;
-use super::test_support::{ENTRY_BYTES, REGISTRY_OFFSET, dark_light, parse, set_block};
+use super::support_tests::{ENTRY_BYTES, REGISTRY_OFFSET, dark_light, parse, set_block};
 use crate::quad::{Face, Quad};
 
 // ---- Sloped water surface geometry ---------------------------------

@@ -7,18 +7,12 @@ use crate::terrain_bridge::TerrainInputs;
 
 use super::environment::MornleaEnvironmentFeature;
 
-pub(crate) const OPAQUE_MATERIAL_PATH: &str =
-    "res://features/world/terrain_near/terrain_near_opaque.tres";
-pub(crate) const CUTOUT_MATERIAL_PATH: &str =
-    "res://features/world/terrain_near/terrain_near_cutout.tres";
-pub(crate) const WATER_MATERIAL_PATH: &str =
-    "res://features/world/terrain_near/terrain_near_water.tres";
-pub(crate) const OPAQUE_SHADER_PATH: &str =
-    "res://features/world/terrain_near/terrain_near_opaque.gdshader";
-pub(crate) const CUTOUT_SHADER_PATH: &str =
-    "res://features/world/terrain_near/terrain_near_cutout.gdshader";
-pub(crate) const WATER_SHADER_PATH: &str =
-    "res://features/world/terrain_near/terrain_near_water.gdshader";
+pub(crate) const OPAQUE_MATERIAL_PATH: &str = "res://features/world/terrain_near/opaque.tres";
+pub(crate) const CUTOUT_MATERIAL_PATH: &str = "res://features/world/terrain_near/cutout.tres";
+pub(crate) const WATER_MATERIAL_PATH: &str = "res://features/world/terrain_near/water.tres";
+pub(crate) const OPAQUE_SHADER_PATH: &str = "res://features/world/terrain_near/opaque.gdshader";
+pub(crate) const CUTOUT_SHADER_PATH: &str = "res://features/world/terrain_near/cutout.gdshader";
+pub(crate) const WATER_SHADER_PATH: &str = "res://features/world/terrain_near/water.gdshader";
 pub(crate) const ATLAS_MANIFEST_PATH: &str = "res://assets/generated/manifest.json";
 pub(crate) const ATLAS_PIXELS_PATH: &str = "res://assets/generated/atlas.rgba8";
 

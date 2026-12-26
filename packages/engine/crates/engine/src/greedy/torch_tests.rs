@@ -1,7 +1,7 @@
 //! Finite-model torch geometry tests for greedy meshing.
-//! Shared fixtures live in `greedy/test_support.rs`; emitters live in `greedy/torch.rs`.
+//! Shared fixtures live in `greedy/support_tests.rs`; emitters live in `greedy/torch.rs`.
 
-use super::test_support::{ENTRY_BYTES, REGISTRY_OFFSET, parse, set_block};
+use super::support_tests::{ENTRY_BYTES, REGISTRY_OFFSET, parse, set_block};
 use super::torch::{TORCH_WALL_TOP_FAR_RAW, TORCH_WALL_TOP_NEAR_RAW};
 use super::{TORCH_QUADS_PER_STANDING_CELL, TORCH_QUADS_PER_WALL_CELL, mesh_section};
 use crate::light::{LIGHT_VOLUME, LightScratch};
@@ -217,7 +217,7 @@ fn torch_quads_stay_eight_bytes_and_inside_their_cell() {
         let mut bytes = torch_input();
         set_block(&mut bytes, 11, 9, 5, id);
         let input = parse(bytes);
-        let light = super::test_support::dark_light();
+        let light = super::support_tests::dark_light();
         let mut output = vec![0; 6 * 4096];
         let count = mesh_section(&input, &light, &mut output).unwrap();
         for packed in &output[..count] {
@@ -324,7 +324,7 @@ fn a_section_full_of_torches_stays_within_the_fixed_bound() {
         }
     }
     let input = parse(bytes);
-    let light = super::test_support::dark_light();
+    let light = super::support_tests::dark_light();
     let mut output = vec![0; 6 * 4096];
     let count = mesh_section(&input, &light, &mut output).unwrap();
     assert_eq!(count, TORCH_QUADS_PER_STANDING_CELL * 4096);

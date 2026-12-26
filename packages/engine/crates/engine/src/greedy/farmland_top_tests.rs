@@ -1,8 +1,8 @@
 //! Short-block constant top-height tests (farmland geometry) for greedy meshing.
-//! Shared fixtures live in `greedy/test_support.rs`.
+//! Shared fixtures live in `greedy/support_tests.rs`.
 
 use super::mesh_section;
-use super::test_support::{ENTRY_BYTES, REGISTRY_OFFSET, STONE_ID, dark_light, parse, set_block};
+use super::support_tests::{ENTRY_BYTES, REGISTRY_OFFSET, STONE_ID, dark_light, parse, set_block};
 use crate::quad::{Face, Quad};
 
 // ---- Constant short-block geometry (farmland) ----------------------

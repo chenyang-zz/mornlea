@@ -1,7 +1,7 @@
 //! Crossed-plant geometry tests for greedy meshing.
-//! Shared fixtures live in `greedy/test_support.rs`.
+//! Shared fixtures live in `greedy/support_tests.rs`.
 
-use super::test_support::{ENTRY_BYTES, REGISTRY_OFFSET, dark_light, parse, set_block};
+use super::support_tests::{ENTRY_BYTES, REGISTRY_OFFSET, dark_light, parse, set_block};
 use super::{MeshError, PLANT_QUADS, PLANT_QUADS_PER_CELL, mesh_section};
 use crate::light::{LIGHT_VOLUME, LightScratch};
 use crate::quad::{Face, PLANT_MATERIAL_FIRST, Quad};

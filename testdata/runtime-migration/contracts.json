@@ -1174,30 +1174,6 @@
         {
           "path": "packages/engine/tests/runtime_corpus.rs",
           "sha256": "sha256:3dc2cd764713b9038dd37ee230ea08b4280017ba69716456c8de997237a807e3"
-        },
-        {
-          "path": "packages/shared/nativeabi/kernel_oracle_test.go",
-          "sha256": "sha256:5d1cd7f6a880f20de9675af157202edaa5de6f035010579c51388b25fc03cfed"
-        },
-        {
-          "path": "packages/shared/nativeabi/native.go",
-          "sha256": "sha256:836cfd7351e186bddc218ce79abb4701ce9b80353c30c7d400b76cf359906fba"
-        },
-        {
-          "path": "packages/shared/nativeabi/native_test.go",
-          "sha256": "sha256:43e3da7c40a54cd568e1497c4e92d73b8ee497818732e78f8706073a18fef20c"
-        },
-        {
-          "path": "packages/tools/cmd/runtime-oracle/discover.go",
-          "sha256": "sha256:86b28ae9ec34afec2498fe15c2d515383cf8ad598347ded3d3eb9b90f6ce33ba"
-        },
-        {
-          "path": "packages/tools/cmd/runtime-oracle/inventory.go",
-          "sha256": "sha256:0f7637456cd0922151a9223c7606c98bbbc87e88a27f3c13f9a2d5b4ee3f9c2e"
-        },
-        {
-          "path": "packages/tools/cmd/runtime-oracle/kernel_test.go",
-          "sha256": "sha256:1fedfab6f0865cad8d5e4a5fd1a806a24fbacfac66930a4652ce7a650035117c"
         }
       ],
       "cases": [
@@ -1233,7 +1209,7 @@
         },
         {
           "path": "packages/engine/crates/engine/src/greedy/bed.rs",
-          "sha256": "sha256:1d3cbdf066adf7074a6dcc87948ebfb1451c124607a1222512a05fae89e87b4b"
+          "sha256": "sha256:4809d4d8a383b252733846c332bb8b897f445a881314c5370f5880c093292f9b"
         },
         {
           "path": "packages/engine/crates/engine/src/greedy/mask.rs",
@@ -1241,7 +1217,7 @@
         },
         {
           "path": "packages/engine/crates/engine/src/greedy/mod.rs",
-          "sha256": "sha256:537e34de9b24117bc884ddd034683de88e3ebe89bb19758d02d2db54f06f44d3"
+          "sha256": "sha256:7f7ca7f95f9f30167d13bc06a0066e16919a45b6a41e07112db313d0d15d5184"
         },
         {
           "path": "packages/engine/crates/engine/src/greedy/padded.rs",
@@ -1310,30 +1286,6 @@
         {
           "path": "packages/engine/tests/runtime_corpus.rs",
           "sha256": "sha256:3dc2cd764713b9038dd37ee230ea08b4280017ba69716456c8de997237a807e3"
-        },
-        {
-          "path": "packages/shared/nativeabi/kernel_oracle_test.go",
-          "sha256": "sha256:5d1cd7f6a880f20de9675af157202edaa5de6f035010579c51388b25fc03cfed"
-        },
-        {
-          "path": "packages/shared/nativeabi/native.go",
-          "sha256": "sha256:836cfd7351e186bddc218ce79abb4701ce9b80353c30c7d400b76cf359906fba"
-        },
-        {
-          "path": "packages/shared/nativeabi/native_test.go",
-          "sha256": "sha256:43e3da7c40a54cd568e1497c4e92d73b8ee497818732e78f8706073a18fef20c"
-        },
-        {
-          "path": "packages/tools/cmd/runtime-oracle/discover.go",
-          "sha256": "sha256:86b28ae9ec34afec2498fe15c2d515383cf8ad598347ded3d3eb9b90f6ce33ba"
-        },
-        {
-          "path": "packages/tools/cmd/runtime-oracle/inventory.go",
-          "sha256": "sha256:0f7637456cd0922151a9223c7606c98bbbc87e88a27f3c13f9a2d5b4ee3f9c2e"
-        },
-        {
-          "path": "packages/tools/cmd/runtime-oracle/kernel_test.go",
-          "sha256": "sha256:1fedfab6f0865cad8d5e4a5fd1a806a24fbacfac66930a4652ce7a650035117c"
         }
       ],
       "cases": [
@@ -1417,30 +1369,6 @@
         {
           "path": "packages/engine/tests/runtime_corpus.rs",
           "sha256": "sha256:3dc2cd764713b9038dd37ee230ea08b4280017ba69716456c8de997237a807e3"
-        },
-        {
-          "path": "packages/shared/nativeabi/kernel_oracle_test.go",
-          "sha256": "sha256:5d1cd7f6a880f20de9675af157202edaa5de6f035010579c51388b25fc03cfed"
-        },
-        {
-          "path": "packages/shared/nativeabi/native.go",
-          "sha256": "sha256:836cfd7351e186bddc218ce79abb4701ce9b80353c30c7d400b76cf359906fba"
-        },
-        {
-          "path": "packages/shared/nativeabi/native_test.go",
-          "sha256": "sha256:43e3da7c40a54cd568e1497c4e92d73b8ee497818732e78f8706073a18fef20c"
-        },
-        {
-          "path": "packages/tools/cmd/runtime-oracle/discover.go",
-          "sha256": "sha256:86b28ae9ec34afec2498fe15c2d515383cf8ad598347ded3d3eb9b90f6ce33ba"
-        },
-        {
-          "path": "packages/tools/cmd/runtime-oracle/inventory.go",
-          "sha256": "sha256:0f7637456cd0922151a9223c7606c98bbbc87e88a27f3c13f9a2d5b4ee3f9c2e"
-        },
-        {
-          "path": "packages/tools/cmd/runtime-oracle/kernel_test.go",
-          "sha256": "sha256:1fedfab6f0865cad8d5e4a5fd1a806a24fbacfac66930a4652ce7a650035117c"
         }
       ],
       "cases": [
@@ -1528,30 +1456,6 @@
         {
           "path": "packages/engine/tests/runtime_corpus.rs",
           "sha256": "sha256:3dc2cd764713b9038dd37ee230ea08b4280017ba69716456c8de997237a807e3"
-        },
-        {
-          "path": "packages/shared/nativeabi/kernel_oracle_test.go",
-          "sha256": "sha256:5d1cd7f6a880f20de9675af157202edaa5de6f035010579c51388b25fc03cfed"
-        },
-        {
-          "path": "packages/shared/nativeabi/native.go",
-          "sha256": "sha256:836cfd7351e186bddc218ce79abb4701ce9b80353c30c7d400b76cf359906fba"
-        },
-        {
-          "path": "packages/shared/nativeabi/native_test.go",
-          "sha256": "sha256:43e3da7c40a54cd568e1497c4e92d73b8ee497818732e78f8706073a18fef20c"
-        },
-        {
-          "path": "packages/tools/cmd/runtime-oracle/discover.go",
-          "sha256": "sha256:86b28ae9ec34afec2498fe15c2d515383cf8ad598347ded3d3eb9b90f6ce33ba"
-        },
-        {
-          "path": "packages/tools/cmd/runtime-oracle/inventory.go",
-          "sha256": "sha256:0f7637456cd0922151a9223c7606c98bbbc87e88a27f3c13f9a2d5b4ee3f9c2e"
-        },
-        {
-          "path": "packages/tools/cmd/runtime-oracle/kernel_test.go",
-          "sha256": "sha256:1fedfab6f0865cad8d5e4a5fd1a806a24fbacfac66930a4652ce7a650035117c"
         }
       ],
       "cases": [
@@ -1639,30 +1543,6 @@
         {
           "path": "packages/engine/tests/runtime_corpus.rs",
           "sha256": "sha256:3dc2cd764713b9038dd37ee230ea08b4280017ba69716456c8de997237a807e3"
-        },
-        {
-          "path": "packages/shared/nativeabi/kernel_oracle_test.go",
-          "sha256": "sha256:5d1cd7f6a880f20de9675af157202edaa5de6f035010579c51388b25fc03cfed"
-        },
-        {
-          "path": "packages/shared/nativeabi/native.go",
-          "sha256": "sha256:836cfd7351e186bddc218ce79abb4701ce9b80353c30c7d400b76cf359906fba"
-        },
-        {
-          "path": "packages/shared/nativeabi/native_test.go",
-          "sha256": "sha256:43e3da7c40a54cd568e1497c4e92d73b8ee497818732e78f8706073a18fef20c"
-        },
-        {
-          "path": "packages/tools/cmd/runtime-oracle/discover.go",
-          "sha256": "sha256:86b28ae9ec34afec2498fe15c2d515383cf8ad598347ded3d3eb9b90f6ce33ba"
-        },
-        {
-          "path": "packages/tools/cmd/runtime-oracle/inventory.go",
-          "sha256": "sha256:0f7637456cd0922151a9223c7606c98bbbc87e88a27f3c13f9a2d5b4ee3f9c2e"
-        },
-        {
-          "path": "packages/tools/cmd/runtime-oracle/kernel_test.go",
-          "sha256": "sha256:1fedfab6f0865cad8d5e4a5fd1a806a24fbacfac66930a4652ce7a650035117c"
         }
       ],
       "cases": [
@@ -1739,30 +1619,6 @@
         {
           "path": "packages/engine/tests/runtime_corpus.rs",
           "sha256": "sha256:3dc2cd764713b9038dd37ee230ea08b4280017ba69716456c8de997237a807e3"
-        },
-        {
-          "path": "packages/shared/pathfind/pathfind.go",
-          "sha256": "sha256:228bbfa1c2682a242f89084f59c2843a415829fae534ad3b0c048494b7263878"
-        },
-        {
-          "path": "packages/shared/pathfind/pathfind_test.go",
-          "sha256": "sha256:540bbaf3d8d3d12b2717e0c2daa9e8e38d22a6e469d895c7ea22d0970571e031"
-        },
-        {
-          "path": "packages/tools/cmd/runtime-oracle/discover.go",
-          "sha256": "sha256:86b28ae9ec34afec2498fe15c2d515383cf8ad598347ded3d3eb9b90f6ce33ba"
-        },
-        {
-          "path": "packages/tools/cmd/runtime-oracle/inventory.go",
-          "sha256": "sha256:0f7637456cd0922151a9223c7606c98bbbc87e88a27f3c13f9a2d5b4ee3f9c2e"
-        },
-        {
-          "path": "packages/tools/cmd/runtime-oracle/kernel_test.go",
-          "sha256": "sha256:1fedfab6f0865cad8d5e4a5fd1a806a24fbacfac66930a4652ce7a650035117c"
-        },
-        {
-          "path": "packages/tools/cmd/runtime-oracle/pathfind_test.go",
-          "sha256": "sha256:ebd7245a16e81fdd148f5a9c122d9267362d37367f880fff6e22acf7abf90cbb"
         }
       ],
       "cases": [
