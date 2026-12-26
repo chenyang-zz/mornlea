@@ -1,10 +1,11 @@
 use super::*;
 
-/// 生成整区块的 worldgen 生产入口。
+/// Production FFI entry point for full-chunk worldgen.
 ///
-/// 输入为 `MGW1` header + chunk 坐标(共 574 字节),输出为 dense
-/// `[y−min_y][lz][lx]` 布局的 98304 个 u16 LE(196608 字节)。任何输入
-/// 违约返回错误状态且不修改输出缓冲;结果只在完整成功后一次发布。
+/// Input is an `MGW1` header plus chunk coordinates (574 bytes). Output is
+/// 98304 little-endian `u16` block IDs (196608 bytes) in dense
+/// `[y - min_y][lz][lx]` layout. Invalid inputs return an error without
+/// modifying `output`; results publish once after full success.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn mornlea_worldgen_chunk(
     input: *const u8,
@@ -12,15 +13,16 @@ pub unsafe extern "C" fn mornlea_worldgen_chunk(
     output: *mut u8,
     output_len: usize,
 ) -> u32 {
-    // SAFETY: C 调用方提供原始缓冲区；helper 会在解引用前验证指针、范围、长度与重叠。
+    // SAFETY: the C caller supplies raw pointers; `worldgen_chunk_with`
+    // validates pointers, ranges, lengths, and non-overlap before dereferencing.
     unsafe { worldgen_chunk_with(input, input_len, output, output_len) }
 }
 
-/// 单点查询的 worldgen 生产入口(batch,最多 64 条)。
+/// Production FFI entry point for batched point worldgen probes (up to 64 records).
 ///
-/// 输入为 `MGW1` header + record_count + 每条 16 字节的查询记录;输出为
-/// 每条 8 字节(height + block + reserved)。输出长度必须与记录数精确
-/// 匹配;任何输入违约返回错误状态且不修改输出缓冲。
+/// Input is an `MGW1` header, record count, and 16-byte query records. Output
+/// holds 8 bytes per record (`height`, `block`, reserved) and `output_len` must
+/// match the exact record byte count; errors leave `output` untouched.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn mornlea_worldgen_probe(
     input: *const u8,
@@ -28,23 +30,25 @@ pub unsafe extern "C" fn mornlea_worldgen_probe(
     output: *mut u8,
     output_len: usize,
 ) -> u32 {
-    // SAFETY: C 调用方提供原始缓冲区；helper 会在解引用前验证指针、范围、长度与重叠。
+    // SAFETY: the C caller supplies raw pointers; `worldgen_probe_with`
+    // validates pointers, ranges, lengths, and non-overlap before dereferencing.
     unsafe { worldgen_probe_with(input, input_len, output, output_len) }
 }
 
-/// 运行时树形几何生产入口(无状态纯函数)。
+/// Production FFI entry point for stateless runtime tree geometry.
 ///
-/// 输入 28 字节:`MTB1` magic(4)+ layout u32 LE(4,必须为 1)+ 世界种子
-/// i64 LE(8)+ 根坐标 x/y/z i32 LE(12);输出为 `count u32` LE 加每条
-/// 8 字节记录(dx i8、dy i8、dz i8、保留 u8 必须为 0、block u16 LE、
-/// 保留 u16 必须为 0)。记录是相对根坐标的偏移,根格自身(偏移全零)是
-/// 树干底;记录数上限 128。几何由独立冻结 salt 从 (世界种子, 根坐标)
-/// 派生,限定为普通橡树家族,与世界生成的 8×8 候选格网格无关。
+/// Input (28 bytes): `MTB1` magic (4), `layout: u32` LE (4, must be 1),
+/// world seed `i64` LE (8), and root `x/y/z: i32` LE (12). Output is
+/// `count: u32` LE followed by 8-byte records (`dx: i8`, `dy: i8`, `dz: i8`,
+/// reserved `u8 = 0`, `block: u16` LE, reserved `u16 = 0`) relative to the
+/// root cell (the zero-offset trunk base), capped at 128 records. Geometry is
+/// derived deterministically from `(world_seed, root)` with a frozen salt for
+/// normal oak variants only, independent of worldgen candidate grids.
 ///
-/// 容量语义:`output_len` 必须不小于 `4 + count×8`(调用方按静态上界
-/// `worldgen::TREE_BLOCKS_MAX_OUTPUT_BYTES` 预分配);不足时返回
-/// `MORNLEA_STATUS_OUTPUT_OVERFLOW` 且不写任何字节。任何输入违约返回
-/// 错误状态且不修改输出缓冲;结果只在完整成功后一次发布。
+/// `output_len` must be at least `4 + count * 8` (callers pre-allocate
+/// `worldgen::TREE_BLOCKS_MAX_OUTPUT_BYTES`); insufficient capacity returns
+/// `MORNLEA_STATUS_OUTPUT_OVERFLOW` without writing any bytes. All errors leave
+/// `output` untouched and success publishes in one copy.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn mornlea_tree_blocks(
     input: *const u8,
@@ -52,7 +56,8 @@ pub unsafe extern "C" fn mornlea_tree_blocks(
     output: *mut u8,
     output_len: usize,
 ) -> u32 {
-    // SAFETY: C 调用方提供原始缓冲区；helper 会在解引用前验证指针、范围、长度与重叠。
+    // SAFETY: the C caller supplies raw pointers; `tree_blocks_with` validates
+    // pointers, ranges, lengths, and non-overlap before dereferencing.
     unsafe { tree_blocks_with(input, input_len, output, output_len) }
 }
 
@@ -79,7 +84,8 @@ pub(super) unsafe fn worldgen_chunk_with(
     }
 
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        // SAFETY: input 非空，范围不超过 isize::MAX，地址加法不回绕且不与 output 重叠。
+        // SAFETY: `input` is non-null, within `isize::MAX`, does not wrap, and
+        // is disjoint from `output`.
         let bytes = unsafe { std::slice::from_raw_parts(input, input_len) };
         let (params, chunk_x, chunk_z) = parse_chunk_input(bytes).ok_or(MORNLEA_STATUS_INPUT)?;
         // Route the validated input through the shared sampler: `generate_chunk`
@@ -95,7 +101,8 @@ pub(super) unsafe fn worldgen_chunk_with(
     }));
     match result {
         Ok(Ok(encoded)) => {
-            // SAFETY: output 非空、范围有效且与 input 不重叠；只在完整成功后一次发布。
+            // SAFETY: `output` is non-null, range-valid, and disjoint from
+            // `input`; publish once after full success.
             unsafe { std::ptr::copy_nonoverlapping(encoded.as_ptr(), output, encoded.len()) };
             MORNLEA_STATUS_OK
         }
@@ -121,7 +128,8 @@ pub(super) unsafe fn worldgen_probe_with(
     }
 
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        // SAFETY: input 非空，范围不超过 isize::MAX，地址加法不回绕且不与 output 重叠。
+        // SAFETY: `input` is non-null, within `isize::MAX`, does not wrap, and
+        // is disjoint from `output`.
         let bytes = unsafe { std::slice::from_raw_parts(input, input_len) };
         let (params, records) = parse_probe_input(bytes).ok_or(MORNLEA_STATUS_INPUT)?;
         let needed = records.len() * WORLDGEN_PROBE_OUTPUT_RECORD_BYTES;
@@ -140,7 +148,8 @@ pub(super) unsafe fn worldgen_probe_with(
     }));
     match result {
         Ok(Ok(encoded)) => {
-            // SAFETY: output 非空、范围有效且与 input 不重叠；只在完整成功后一次发布。
+            // SAFETY: `output` is non-null, range-valid, and disjoint from
+            // `input`; publish once after full success.
             unsafe { std::ptr::copy_nonoverlapping(encoded.as_ptr(), output, encoded.len()) };
             MORNLEA_STATUS_OK
         }
@@ -149,10 +158,10 @@ pub(super) unsafe fn worldgen_probe_with(
     }
 }
 
-/// `mornlea_tree_blocks` 的校验与发布核心,校验顺序镜像
-/// `mornlea_worldgen_chunk`:ABI 版本 → 空指针 → 输出容量下限 → 指针范围
-/// → 两两重叠;生成与编码全部在本地缓冲完成后才一次性拷贝发布,失败路径
-/// 不触碰调用方输出。
+/// Validation and publish core for `mornlea_tree_blocks`, mirroring
+/// `mornlea_worldgen_chunk` (null pointers -> minimum output size -> pointer
+/// ranges -> pairwise overlap). Generation and encoding finish in a local
+/// buffer before a single publish copy so failures leave `output` untouched.
 pub(super) unsafe fn tree_blocks_with(
     input: *const u8,
     input_len: usize,
@@ -173,7 +182,8 @@ pub(super) unsafe fn tree_blocks_with(
     }
 
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        // SAFETY: input 非空，范围不超过 isize::MAX，地址加法不回绕且不与 output 重叠。
+        // SAFETY: `input` is non-null, within `isize::MAX`, does not wrap, and
+        // is disjoint from `output`.
         let bytes = unsafe { std::slice::from_raw_parts(input, input_len) };
         let request = parse_tree_blocks_input(bytes).ok_or(MORNLEA_STATUS_INPUT)?;
         // Route the parsed request through the shared native tree geometry:
@@ -181,19 +191,20 @@ pub(super) unsafe fn tree_blocks_with(
         // publishes, and the ABI encodes from the local staging.
         let records = tree_blocks(&request).ok_or(MORNLEA_STATUS_OUTPUT_OVERFLOW)?;
         let needed = TREE_BLOCKS_COUNT_BYTES + records.len() * TREE_BLOCKS_RECORD_BYTES;
-        // 调用方按静态上界预分配;几何越过上界即契约违约,与容量不足同一条
-        // 显式溢出路径,绝不写出部分结果。
+        // Callers pre-allocate up to the static upper bound; exceeding it or
+        // the caller buffer fails via the overflow path without partial writes.
         if needed > TREE_BLOCKS_MAX_OUTPUT_BYTES || output_len < needed {
             return Err(MORNLEA_STATUS_OUTPUT_OVERFLOW);
         }
-        // 先在本地缓冲编码，成功后一次拷贝，保证失败路径不触碰调用方输出。
+        // Encode into a local buffer first so failures never touch caller output.
         let mut encoded = vec![0u8; needed];
         encode_tree_blocks(&records, &mut encoded);
         Ok::<Vec<u8>, u32>(encoded)
     }));
     match result {
         Ok(Ok(encoded)) => {
-            // SAFETY: output 非空、范围有效且与 input 不重叠；只在完整成功后一次发布。
+            // SAFETY: `output` is non-null, range-valid, and disjoint from
+            // `input`; publish once after full success.
             unsafe { std::ptr::copy_nonoverlapping(encoded.as_ptr(), output, encoded.len()) };
             MORNLEA_STATUS_OK
         }

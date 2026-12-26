@@ -1,6 +1,6 @@
 ---
 doc_id: lan-server-guide
-doc_revision: 2026-12-21.1
+doc_revision: 2026-12-26.1
 language: en
 counterpart: lan-server.zh.md
 ---
@@ -39,7 +39,7 @@ For Linux amd64, `make build-linux-server` produces the headless bundle. Keep th
 The Go server remains the default for LAN play. The opt-in Rust gameplay server accepts loopback addresses only. From the repository root, give it a separate world directory.
 
 ```sh
-rustup run 1.97.1 cargo run --locked --manifest-path packages/engine/Cargo.toml -p mornlea_server --bin mornlea-server -- --serve --world worlds/rust-local --listen 127.0.0.1:25565
+rustup run 1.97.1 cargo run --locked --manifest-path packages/engine/Cargo.toml -p server --bin mornlea-server -- --serve --world worlds/rust-local --listen 127.0.0.1:25565
 ```
 
 Use `--config PATH` to select a settings file. Otherwise the server reads the default file if present. It never writes configuration. Configured companions require an Agent service and an Overworld spawn.

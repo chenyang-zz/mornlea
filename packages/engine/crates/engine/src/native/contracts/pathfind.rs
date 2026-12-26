@@ -325,14 +325,8 @@ impl PathGrid {
         if cells > MAX_GRID_CELLS || blocks.len() != cells {
             return Err(PathError::InvalidGrid);
         }
-        #[allow(clippy::needless_range_loop)]
-        for axis in 0..3 {
-            let o = match axis {
-                0 => origin.x as i64,
-                1 => origin.y as i64,
-                _ => origin.z as i64,
-            };
-            let far = o + (size[axis] - 1) as i64;
+        for (origin_axis, span) in [origin.x, origin.y, origin.z].into_iter().zip(size) {
+            let far = origin_axis as i64 + (span - 1) as i64;
             if far < i32::MIN as i64 || far > i32::MAX as i64 {
                 return Err(PathError::InvalidGrid);
             }

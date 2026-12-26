@@ -228,11 +228,8 @@ impl MeshQuad {
 }
 
 pub struct MeshScratch {
-    #[allow(dead_code)]
     pub(crate) levels: Box<[u8; 110592]>,
-    #[allow(dead_code)]
     pub(crate) queue: Box<[u32; 110592]>,
-    #[allow(dead_code)]
     pub(crate) stage: Box<[MeshQuad; 40960]>,
 }
 

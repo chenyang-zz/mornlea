@@ -1,4 +1,4 @@
-"""namespace fencing lease 与 Planner/Dialogue 共用的无队列运行槽。"""
+"""Namespace fencing leases and shared non-queuing run slots for Planner/Dialogue."""
 
 from __future__ import annotations
 
@@ -29,7 +29,7 @@ PER_COMPANION_RUN_LIMIT = 1
 async def _drain_mandatory[T](
     awaitable: Awaitable[T],
 ) -> tuple[T, asyncio.CancelledError | None]:
-    """延迟外层取消，直到已经提交的生命周期动作完成必要清理。"""
+    """Defer outer cancellation until a committed lifecycle action finishes cleanup."""
 
     owned = asyncio.ensure_future(awaitable)
     cancellation: asyncio.CancelledError | None = None
@@ -78,7 +78,7 @@ class RunKind(StrEnum):
 
 
 class NamespaceLeaseManager:
-    """把 lease fence 变更与运行槽注册按固定锁序线性化。"""
+    """Linearize lease fence updates and run-slot registration under a fixed lock order."""
 
     def __init__(
         self,

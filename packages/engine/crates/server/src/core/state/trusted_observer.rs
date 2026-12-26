@@ -25,22 +25,15 @@ fn observer_placeholder_player_id() -> Result<PlayerId, ServerError> {
     })
 }
 
-/// Per-observer frozen subscription state.
 #[derive(Clone, Debug)]
 pub(super) struct TrustedObserverRecord {
-    #[allow(dead_code)] // retained for Go generation parity / future CAS
     pub(super) session: SessionKey,
-    #[allow(dead_code)] // retained for Go generation parity / future CAS
-    pub(super) generation: u64,
-    /// Center written between ticks; applied at the next tick boundary.
     pub(crate) pending_center: Option<(Dimension, ChunkPos)>,
-    /// Last center applied at a tick boundary (sequence > 0 when set).
     pub(crate) applied_center: Option<(Dimension, ChunkPos)>,
     pub(crate) applied_sequence: u64,
 }
 
 impl AuthorityState {
-    /// Plain enable flag (gap 3 wires config; this PR takes a bool only).
     pub fn set_trusted_observer_enabled(&mut self, enabled: bool) -> Result<(), ServerError> {
         self.require_between_ticks()?;
         self.trusted_observer_enabled = enabled;
@@ -102,15 +95,8 @@ impl AuthorityState {
         } else {
             self.next_session = raw + 1;
         }
-        self.trusted_observer_generation =
-            self.trusted_observer_generation
-                .checked_add(1)
-                .ok_or(ServerError::Internal {
-                    invariant: "trusted observer generation",
-                })?;
-        let generation = self.trusted_observer_generation;
         // Engine upper-bound subscription: view_distance such that
-        // view_distance+1 clamps to limits.view_radius() (Go RegisterObserverSession).
+        // view_distance+1 clamps to limits.view_radius().
         let view_distance =
             u8::try_from(self.limits.view_radius().saturating_sub(1)).unwrap_or(u8::MAX);
         self.insert_observer_session(key, placeholder, view_distance);
@@ -118,7 +104,6 @@ impl AuthorityState {
             key,
             TrustedObserverRecord {
                 session: key,
-                generation,
                 pending_center: None,
                 applied_center: None,
                 applied_sequence: 0,

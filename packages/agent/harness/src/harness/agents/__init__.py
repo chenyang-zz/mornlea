@@ -1,4 +1,4 @@
-"""智能体装配包根（懒导出，避免包根导入拉起 graph 依赖）。"""
+"""Agent assembly package root with lazy exports to avoid eager graph imports."""
 
 from __future__ import annotations
 
@@ -11,7 +11,7 @@ __all__ = ["DialogueHarness", "PlannerHarness"]
 
 
 def __getattr__(name: str) -> Any:
-    """透过伙伴工厂包按需导出，保持包根导入轻量。"""
+    """Export companion factories on demand to keep package-root imports lightweight."""
 
     if name not in __all__:
         raise AttributeError(f"module {__name__!r} has no attribute {name!r}")

@@ -1,4 +1,4 @@
-"""无 checkpoint 的单次 Dialogue LangGraph harness。"""
+"""Checkpoint-free single-turn Dialogue LangGraph harness."""
 
 from __future__ import annotations
 
@@ -151,7 +151,7 @@ class _DialogueRun:
 
 
 class DialogueHarness:
-    """每次请求新建只含 request/memory/response 的 transient graph。"""
+    """Build a fresh transient request/memory/response graph per request."""
 
     def __init__(
         self,

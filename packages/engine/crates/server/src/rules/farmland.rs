@@ -5,9 +5,9 @@ use crate::core::{
     state::{AuthorityReadView, TickContext},
 };
 
-const DIRT: u16 = 3;
-pub(crate) const FARMLAND_DRY: u16 = 35;
-pub(crate) const FARMLAND_WET: u16 = 36;
+const DIRT: u16 = domain::blocks::DIRT;
+pub(crate) const FARMLAND_DRY: u16 = domain::blocks::FARMLAND_DRY;
+pub(crate) const FARMLAND_WET: u16 = domain::blocks::FARMLAND_WET;
 const WET_RADIUS: i32 = 4;
 const WET_LAYERS_ABOVE: i32 = 1;
 
@@ -16,7 +16,9 @@ pub(crate) fn is_farmland(block: u16) -> bool {
 }
 
 pub(crate) fn is_crop(block: u16) -> bool {
-    (37..=44).contains(&block) || (46..=53).contains(&block) || (54..=61).contains(&block)
+    (domain::blocks::WHEAT_FIRST..=domain::blocks::WHEAT_MATURE).contains(&block)
+        || (domain::blocks::POTATO_FIRST..=domain::blocks::POTATO_MATURE).contains(&block)
+        || (domain::blocks::CARROT_FIRST..=domain::blocks::CARROT_MATURE).contains(&block)
 }
 
 pub(crate) fn is_near_water(

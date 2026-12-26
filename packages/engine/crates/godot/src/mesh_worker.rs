@@ -80,11 +80,6 @@
 //! leak the thread or deadlock: the state lock is always released before
 //! the join, and the closed flag plus notification unblock every wait.
 
-// This module's `#![allow(dead_code)]` era ended when the bridge terrain
-// surface became its production consumer: the terrain budget stage owns a
-// worker through `MeshWorker::new`, so the service surface below is
-// production code except for the explicitly `#[cfg(test)]` seams.
-
 use std::collections::VecDeque;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 pub(super) mod serve;

@@ -1,4 +1,4 @@
-"""旧别名兼容入口：提示弃用后转调新命令。"""
+"""Deprecated alias entrypoint that warns and forwards to the new CLI."""
 
 from __future__ import annotations
 
@@ -9,7 +9,7 @@ from app.gateway.cli import main as _gateway_main
 
 
 def main(argv: Sequence[str] | None = None) -> int:
-    """输出中文弃用提示后按原参数转调新命令，保持退出码不变。"""
+    """Emit a deprecation warning to stderr, then forward arguments and exit code."""
 
     print("警告：`mornlea-companion-agent` 已弃用，请改用 `mornlea-agent`。", file=sys.stderr)
     return _gateway_main(argv)

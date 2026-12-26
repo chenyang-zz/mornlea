@@ -1,4 +1,4 @@
-"""新网关 CLI 入口测试：只覆盖参数与配置链，不启动服务。"""
+"""Gateway CLI entrypoint tests covering argument parsing and config wiring without serving."""
 
 from __future__ import annotations
 
@@ -7,9 +7,9 @@ import sys
 from pathlib import Path
 
 import pytest
-from harness.config import AgentConfig, ResolvedSecrets
 
 from app.gateway.cli import main
+from harness.config import AgentConfig, ResolvedSecrets
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -91,3 +91,5 @@ def test_help_and_version_do_not_import_app(arguments: list[str]) -> None:
         check=False,
     )
     assert completed.returncode == 0, completed.stderr or completed.stdout
+    assert "mornlea-agent" in completed.stdout
+    assert "mornlea-companion-agent" not in completed.stdout

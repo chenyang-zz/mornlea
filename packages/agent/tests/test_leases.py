@@ -6,6 +6,7 @@ from collections.abc import Awaitable, Callable, Iterator
 from pathlib import Path
 
 import pytest
+
 from harness.domain.memory import (
     LeaseIdentity,
     LeaseNotFound,

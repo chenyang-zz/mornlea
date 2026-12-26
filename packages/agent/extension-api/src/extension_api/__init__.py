@@ -1,1 +1,1 @@
-"""扩展契约包（工作区骨架，契约定义后续迁入）。"""
+"""Extension API package exposing the public contract surface."""

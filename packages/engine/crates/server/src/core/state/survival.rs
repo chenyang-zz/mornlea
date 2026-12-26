@@ -1,13 +1,13 @@
 use super::*;
 
+pub(crate) type SourcePlayerSnow = (Dimension, [f32; 3], [f32; 3]);
+
 impl<'a> TickContext<'a> {
     /// Copies grounded source motion before Safe and death without reading world owners.
-    // Keep the private copied-motion tuple at this single producer boundary.
-    #[allow(clippy::type_complexity)]
     pub(crate) fn capture_source_player_snow(
         &self,
         session: SessionKey,
-    ) -> Result<Option<(Dimension, [f32; 3], [f32; 3])>, ServerError> {
+    ) -> Result<Option<SourcePlayerSnow>, ServerError> {
         if let Some(error) = self.authority.tick_failure {
             return Err(error);
         }

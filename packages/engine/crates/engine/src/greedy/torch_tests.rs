@@ -1,6 +1,5 @@
-//! greedy mesh 的火把有限模型测试（placeable-torches 的几何），属 greedy mesh
-//! 测试集（`greedy/mod.rs`）。共享夹具见 `greedy/test_support.rs`，几何实现见
-//! `greedy/torch.rs`。
+//! Finite-model torch geometry tests for greedy meshing.
+//! Shared fixtures live in `greedy/test_support.rs`; emitters live in `greedy/torch.rs`.
 
 use super::test_support::{ENTRY_BYTES, REGISTRY_OFFSET, parse, set_block};
 use super::torch::{TORCH_WALL_TOP_FAR_RAW, TORCH_WALL_TOP_NEAR_RAW};
@@ -8,13 +7,11 @@ use super::{TORCH_QUADS_PER_STANDING_CELL, TORCH_QUADS_PER_WALL_CELL, mesh_secti
 use crate::light::{LIGHT_VOLUME, LightScratch};
 use crate::quad::{Face, Quad};
 
-// ---- 火把有限模型 --------------------------------------------------
+// ---- Torch finite models -------------------------------------------
 //
-// 夹具 registry：id 0 = 空气、id 1 = 石头（同时是 barrier）、id 71..75 = 五种
-// 火把形态（model tag 1..5，与方块编号 71..75 同序，门批次占 62..70 之后）。
-// 可见性位图按
-// assets.FaceVisible 的规则烘焙：石头对空气与全部火把出面，**火把对谁都不出
-// 轴向面**——几何全部来自 emit_torch（与植物同一豁免路径）。
+// Fixture registry: 0 = air, 1 = stone (also barrier), 71..=75 = five torch
+// variants (model tags 1..=5). Stone shows against air and all torches;
+// torches have all-zero visibility rows so all torch quads come from `mesh_models`.
 
 const TORCH_ENTRIES: usize = 7;
 const TORCH_STANDING_ID: u16 = 71;
@@ -22,12 +19,11 @@ const TORCH_WALL_POS_X_ID: u16 = 72;
 const TORCH_WALL_NEG_X_ID: u16 = 73;
 const TORCH_WALL_POS_Z_ID: u16 = 74;
 const TORCH_WALL_NEG_Z_ID: u16 = 75;
-/// 夹具里火把共用的材质层：刻意取植物区间 [31,54] 与耕地区间 [29,30] 之外，
-/// 证明火把 quad 的判别完全依赖 registry model tag、不与任何 material 区间
-/// 判别串味。
+/// Torch material outside the plant/farmland ranges so dispatch is proven to
+/// rely strictly on the registry model tag.
 const TORCH_MATERIAL: u16 = 90;
 
-/// torch_input 造一份五形态火把全部登记（model 1..5）的 mesh 输入。
+/// Builds a mesh input with all five torch variants registered (model tags 1..=5).
 fn torch_input() -> Vec<u8> {
     let mut bytes = vec![0; REGISTRY_OFFSET + TORCH_ENTRIES * ENTRY_BYTES + TORCH_ENTRIES * 8];
     bytes[0..4].copy_from_slice(b"MGM1");
@@ -54,7 +50,7 @@ fn torch_input() -> Vec<u8> {
     write_entry(5, TORCH_WALL_POS_Z_ID, false, TORCH_MATERIAL, 4);
     write_entry(6, TORCH_WALL_NEG_Z_ID, false, TORCH_MATERIAL, 5);
 
-    // 石头 = 对空气（列 0）与五个火把形态（列 2..6）出面；空气与火把整行为 0。
+    // Stone shows against air (col 0) and all five torches (cols 2..=6); air/torch rows are 0.
     let stone_row: u64 = 1 | (0b011111 << 2);
     for index in 0..TORCH_ENTRIES {
         let row = if index == 1 { stone_row } else { 0 };
@@ -64,17 +60,17 @@ fn torch_input() -> Vec<u8> {
     bytes
 }
 
-/// light_slot 复刻 `light::light_index`，供夹具直接写某一格的光照值。
+/// Mirrors `light::light_index` so fixtures can write individual light cells directly.
 fn light_slot(x: i32, y: i32, z: i32) -> usize {
     ((x + 16) as usize * 48 + (y + 16) as usize) * 48 + (z + 16) as usize
 }
 
-/// mesh_torch_fixture 网格化一份火把夹具（全暗光照）并解包成 Quad。
+/// Meshes a torch fixture with zeroed lighting and unpacks all emitted quads.
 fn mesh_torch_fixture(bytes: Vec<u8>) -> Vec<Quad> {
     mesh_torch_with_light(bytes, vec![0; LIGHT_VOLUME])
 }
 
-/// mesh_torch_with_light 网格化一份火把夹具并解包成 Quad，光照体积由调用方给定。
+/// Meshes a torch fixture with caller-supplied light levels and unpacks all emitted quads.
 fn mesh_torch_with_light(bytes: Vec<u8>, levels: Vec<u8>) -> Vec<Quad> {
     let input = parse(bytes);
     let light = LightScratch::new(
@@ -86,7 +82,7 @@ fn mesh_torch_with_light(bytes: Vec<u8>, levels: Vec<u8>) -> Vec<Quad> {
     output[..count].iter().copied().map(Quad::unpack).collect()
 }
 
-/// torch_quads 过滤出属于某个火把材质的全部 quad。
+/// Filters emitted quads down to `TORCH_MATERIAL`.
 fn torch_quads(quads: &[Quad]) -> Vec<Quad> {
     quads
         .iter()
@@ -95,13 +91,8 @@ fn torch_quads(quads: &[Quad]) -> Vec<Quad> {
         .collect()
 }
 
-/// 落地火把：恰好 4 条双面交叉斜面，竖直、居中、全部落在本格。
-///
-/// 「居中竖直窄柱」在 quad 8 字节格式里的唯一表达就是植物的交叉斜面编组
-/// （face 6/7 + 正背位）：两条对角面都过格心的竖直线，视觉窄度由材质 alpha
-/// 收窄。断言逐条钉住 (face, back) 次序与 1×1 尺寸——若火把退回轴向满面或
-/// 丢了正背配对，立刻红。末尾的对照断言承重：旁边的石头必须照常出朝向火把
-/// 的面，证明夹具本身没有静默。
+/// Standing torches emit exactly 4 double-sided crossed quads (`1x1`, full AO,
+/// inside the torch cell), while adjacent stone keeps its exposed face.
 #[test]
 fn standing_torch_emits_centered_double_sided_cross_quads() {
     let mut bytes = torch_input();
@@ -144,39 +135,36 @@ fn standing_torch_emits_centered_double_sided_cross_quads() {
     );
 }
 
-/// 墙面火把：恰好 3 条 quad——承载倾斜的两片轴向薄板（顶缘向远离支撑方向
-/// 抬高）＋贴住支撑面的一片平帽。逐形态钉住 face 集合、角高度非对称方向与
-/// 贴面侧，倾斜方向写反任何一格都会红。
+/// Wall torches emit exactly 3 quads per cell: two tilted axial plates leaning
+/// away from the supporting wall (`far > near`) plus one flush cap on the wall side.
 #[test]
 fn wall_torches_hug_support_and_lean_away() {
-    // 每个墙面形态：(火把编号, 两片斜板的 face 对, 贴面帽的 face, 斜板四角)。
-    // 角顺序是 (du,dv) 的 (0,0)(1,0)(1,1)(0,1)；near/far 分别是支撑侧与远离
-    // 支撑侧的顶缘角，far > near 即「向远离支撑的方向倾斜」。
+    // `(torch_id, tilted_plate_faces, wall_cap_face, tilted_plate_corners)`.
     let near = TORCH_WALL_TOP_NEAR_RAW;
     let far = TORCH_WALL_TOP_FAR_RAW;
     let cases: [(u16, [Face; 2], Face, [u8; 4]); 4] = [
-        // wall +X：支撑在 −X 侧，板法线 ±Z，顶缘 x+1 侧（角 2）远离支撑、更高。
+        // Wall `+X`: mounted on `-X`, plates on `+/-Z`, higher corner at `x + 1` (corner 2).
         (
             TORCH_WALL_POS_X_ID,
             [Face::NegZ, Face::PosZ],
             Face::NegX,
             [0, 0, far, near],
         ),
-        // wall −X：支撑在 +X 侧，角 3（x+0 侧）远离支撑、更高。
+        // Wall `-X`: mounted on `+X`, higher corner at `x + 0` (corner 3).
         (
             TORCH_WALL_NEG_X_ID,
             [Face::NegZ, Face::PosZ],
             Face::PosX,
             [0, 0, near, far],
         ),
-        // wall +Z：支撑在 −Z 侧，板法线 ±X，角 2（z+1 侧）远离支撑、更高。
+        // Wall `+Z`: mounted on `-Z`, plates on `+/-X`, higher corner at `z + 1` (corner 2).
         (
             TORCH_WALL_POS_Z_ID,
             [Face::NegX, Face::PosX],
             Face::NegZ,
             [0, near, far, 0],
         ),
-        // wall −Z：支撑在 +Z 侧，角 1（z+0 侧）远离支撑、更高。
+        // Wall `-Z`: mounted on `+Z`, higher corner at `z + 0` (corner 1).
         (
             TORCH_WALL_NEG_Z_ID,
             [Face::NegX, Face::PosX],
@@ -215,8 +203,8 @@ fn wall_torches_hug_support_and_lean_away() {
     }
 }
 
-/// 五形态的 quad 打包后必须仍是 8 字节格式且 bit 63 为 0，且坐标全部落在本格
-/// （x/y/z 即火把所在格，尺寸恒 1×1，角高度 ≤ 14）。
+/// Packed quads for all five torch variants stay 8 bytes with bit 63 clear,
+/// remain inside their cell coordinates, and keep corner heights `<= 14`.
 #[test]
 fn torch_quads_stay_eight_bytes_and_inside_their_cell() {
     for id in [
@@ -245,8 +233,8 @@ fn torch_quads_stay_eight_bytes_and_inside_their_cell() {
     }
 }
 
-/// 相邻火把不合并：两个落地火把各自保有整整 4 条 1×1 quad；对照组的整层
-/// 石头顶面照常贪心合并成一条，证明「不合并」是火把独有规则。
+/// Adjacent torches never greedy-merge, contrasted with a 16x16 stone layer
+/// that merges into one top quad.
 #[test]
 fn adjacent_torches_never_merge() {
     let mut bytes = torch_input();
@@ -285,8 +273,8 @@ fn adjacent_torches_never_merge() {
     );
 }
 
-/// 光照与材质来自 registry 与邻域既有规则：与植物同一口径——光取正上方
-/// 相邻格、AO 记满。六个方向的光照刻意两两不同，取错采样点读数就会变。
+/// Both standing and wall torches sample lighting from the cell directly above
+/// (`y + 1`) with full AO.
 #[test]
 fn torch_light_is_sampled_from_the_cell_above() {
     let mut bytes = torch_input();
@@ -323,9 +311,8 @@ fn torch_light_is_sampled_from_the_cell_above() {
     );
 }
 
-/// 整段塞满落地火把时，面实例总数恰好 `4 × 4096`，仍在 Go 侧
-/// `maxNativeQuads = 6 * BlocksPerSection` 之内——「每格固定上界」的最坏
-/// 情况证据，上界一旦从 4 涨上去这里立刻红。
+/// A section full of standing torches emits `4 * 4096` quads, staying within
+/// the `6 * 4096` section output capacity bound.
 #[test]
 fn a_section_full_of_torches_stays_within_the_fixed_bound() {
     let mut bytes = torch_input();

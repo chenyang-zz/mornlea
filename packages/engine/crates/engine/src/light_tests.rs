@@ -482,7 +482,7 @@ fn darken_height_section(bytes: &mut [u8], x: i32, z: i32) {
     fill_height_section(bytes, x, z, 31);
 }
 
-/// fill_height_section 把 (x,z) 所在整个 16×16 区段列的列顶统一设成 highest。
+/// Sets the top height across the entire 16x16 section column containing `(x, z)` to `highest`.
 fn fill_height_section(bytes: &mut [u8], x: i32, z: i32, highest: i16) {
     let (cx, _) = neighbor_cell(x);
     let (cz, _) = neighbor_cell(z);

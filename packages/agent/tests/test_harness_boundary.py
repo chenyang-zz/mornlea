@@ -1,8 +1,8 @@
-"""`harness` 与扩展契约的网关栈隔离门禁。
+"""Gateway-stack isolation gate for `harness` and extension contracts.
 
-`harness/**` 下任何文件都不得导入 `app`、`fastapi` 或 `uvicorn`；
-组合网关的职责只属于 `app/`。扫描覆盖 `harness/src` 与
-`extension-api/src`：扩展契约包同样走薄转调定位，一并禁网关栈。
+Nothing under `harness/**` may import `app`, `fastapi`, or `uvicorn`; gateway
+composition belongs solely to `app/`. Scans both `harness/src` and
+`extension-api/src`, since extension contracts also remain a thin re-export.
 """
 
 from __future__ import annotations
@@ -20,7 +20,7 @@ DYNAMIC_LOADERS = frozenset({"import_module", "__import__"})
 
 
 def _module_name(path: Path, src_root: Path) -> str:
-    """由源码路径推导点分模块名，仅用于错误定位。"""
+    """Derive a dotted module name from a source path for error reporting."""
 
     relative = path.relative_to(src_root).with_suffix("")
     parts = relative.parts
@@ -30,14 +30,14 @@ def _module_name(path: Path, src_root: Path) -> str:
 
 
 def _forbidden_root(dotted: str) -> str | None:
-    """点分名的首段命中网关栈时返回该首段，否则返回空。"""
+    """Return the top-level segment if it hits the gateway stack, otherwise None."""
 
     root = dotted.split(".", 1)[0]
     return root if root in FORBIDDEN_ROOTS else None
 
 
 def _resolve_from(module: str, level: int, target: str | None, *, is_package: bool) -> str:
-    """解析相对导入的目标模块名；非法层级返回哨兵。"""
+    """Resolve a relative import target module; return a sentinel on invalid level."""
 
     if level == 0:
         return target or ""
@@ -50,7 +50,7 @@ def _resolve_from(module: str, level: int, target: str | None, *, is_package: bo
 
 
 def _loader_name(func: ast.AST) -> str:
-    """取出调用节点的函数名，支持别名与属性两种写法。"""
+    """Extract the callable name from a Call node, supporting bare names and attributes."""
 
     if isinstance(func, ast.Name):
         return func.id
@@ -60,7 +60,7 @@ def _loader_name(func: ast.AST) -> str:
 
 
 def _boundary_errors() -> list[str]:
-    """扫描全部根目录，返回网关栈违规描述（为空表示通过）。"""
+    """Scan all roots and return gateway-stack violations (empty means pass)."""
 
     errors: list[str] = []
     for src_root in SCAN_ROOTS:

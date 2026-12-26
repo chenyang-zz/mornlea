@@ -205,11 +205,6 @@ impl<R> OrderedRecord<R> {
     pub fn into_record(self) -> R {
         self.record
     }
-
-    /// The source order used by the serial assemblies' deterministic merge.
-    pub(crate) fn sort_key(&self) -> &ProjectionOrder {
-        &self.order
-    }
 }
 
 /// The checked audio dedup key families, per provenance class.
@@ -281,12 +276,6 @@ impl AudioDedupDelta {
 
     pub fn retirements(&self) -> &[AudioDedupKey] {
         &self.retirements
-    }
-
-    pub(crate) fn extend(&mut self, other: AudioDedupDelta) {
-        self.insertions.extend(other.insertions);
-        self.cancellations.extend(other.cancellations);
-        self.retirements.extend(other.retirements);
     }
 }
 

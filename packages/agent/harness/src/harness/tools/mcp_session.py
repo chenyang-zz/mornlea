@@ -1,4 +1,4 @@
-"""每个 Planner run 一个 stateless Streamable HTTP MCP 会话。"""
+"""One stateless Streamable HTTP MCP session per Planner run."""
 
 from __future__ import annotations
 
@@ -142,7 +142,7 @@ class _MCPPlanningToolSession:
 
 
 class MCPToolSessionFactory:
-    """创建真实 SDK 会话，同时拒绝 redirect、SSE 与 session state。"""
+    """Create real SDK sessions while rejecting redirects, SSE, and session state."""
 
     def __init__(self, *, transport: httpx.AsyncBaseTransport | None = None) -> None:
         self._transport = transport

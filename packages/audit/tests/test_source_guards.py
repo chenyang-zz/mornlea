@@ -1,49 +1,13 @@
 """Tests for source guards, platform boundaries, tuning constraints, and import rules."""
 
 import os
-from pathlib import Path
 import re
-import subprocess
+from pathlib import Path
 
-import pytest
-
+from audit.boundaries import extract_go_imports
 from audit.common import run_cmd
 
 MODULE_UNIT_PREFIX = "github.com/channing771/mornlea/packages/"
-
-
-def _extract_go_imports(content: str) -> list[str]:
-    """Extract raw import paths from Go source code."""
-    text = re.sub(r"/\*.*?\*/", "", content, flags=re.DOTALL)
-    imports: list[str] = []
-    in_import_block = False
-
-    for raw in text.splitlines():
-        line = raw.split("//")[0].strip()
-        if not line:
-            continue
-
-        if in_import_block:
-            if line == ")" or line.startswith(")"):
-                in_import_block = False
-                continue
-            match = re.search(r'\"([^\"]+)\"', line)
-            if match:
-                imports.append(match.group(1).strip())
-        else:
-            if line.startswith("import (") or line == "import(":
-                in_import_block = True
-                continue
-            if line.startswith("import ") or line.startswith("import\t"):
-                rest = line[len("import") :].strip()
-                if rest == "(":
-                    in_import_block = True
-                    continue
-                match = re.search(r'\"([^\"]+)\"', rest)
-                if match:
-                    imports.append(match.group(1).strip())
-
-    return imports
 
 
 def _extract_top_level_declarations(content: str) -> set[str]:
@@ -107,37 +71,66 @@ def test_no_package_imports_webgpu(repo_root: Path) -> None:
     violations: list[str] = []
 
     for root, dirs, files in os.walk(packages_dir):
-        dirs[:] = [d for d in dirs if d not in {".git", ".venv", ".pytest_cache", "node_modules", "target", "__pycache__"}]
+        dirs[:] = [
+            d
+            for d in dirs
+            if d
+            not in {
+                ".git",
+                ".venv",
+                ".pytest_cache",
+                "node_modules",
+                "target",
+                "__pycache__",
+            }
+        ]
         for f in files:
             if not f.endswith(".go"):
                 continue
             file_path = Path(root) / f
             rel_path = file_path.relative_to(repo_root).as_posix()
             content = file_path.read_text(encoding="utf-8", errors="replace")
-            imports = _extract_go_imports(content)
+            imports = extract_go_imports(content)
             for imp in imports:
                 if "webgpu" in imp.lower():
                     violations.append(f"{rel_path} imports WebGPU binding {imp}")
 
-    assert not violations, f"WebGPU import violations found:\n" + "\n".join(violations)
+    assert not violations, "WebGPU import violations found:\n" + "\n".join(violations)
 
 
 def test_tunable_constants_are_not_exported(repo_root: Path) -> None:
     """Verify that tunable constants in physics and tuning are not exported package-level constants."""
     tunable_packages: dict[str, list[str]] = {
         "packages/shared/physics": [
-            "EyeHeight", "StepHeight", "WalkSpeed", "GroundAcceleration",
-            "GroundDeceleration", "AirAcceleration", "JumpSpeed", "Gravity",
-            "TerminalFallSpeed", "FluidGravity", "FluidSinkSpeed",
-            "FluidAscendSpeed", "FluidHorizontalDrag",
+            "EyeHeight",
+            "StepHeight",
+            "WalkSpeed",
+            "GroundAcceleration",
+            "GroundDeceleration",
+            "AirAcceleration",
+            "JumpSpeed",
+            "Gravity",
+            "TerminalFallSpeed",
+            "FluidGravity",
+            "FluidSinkSpeed",
+            "FluidAscendSpeed",
+            "FluidHorizontalDrag",
         ],
         "packages/shared/tuning": [
-            "RegenDelayTicks", "RegenIntervalTicks", "DropPickupDelayTicks",
-            "PlayerDropPickupDelayTicks", "DropLifetimeTicks",
-            "InteractionReach", "DropPickupRange", "SpawnRadius",
-            "RandomTicksPerSection", "CropGrowthChancePercent",
-            "StarvationDamageIntervalTicks", "ExhaustionThresholdMilli",
-            "RegenHungerThreshold", "EatingTicks",
+            "RegenDelayTicks",
+            "RegenIntervalTicks",
+            "DropPickupDelayTicks",
+            "PlayerDropPickupDelayTicks",
+            "DropLifetimeTicks",
+            "InteractionReach",
+            "DropPickupRange",
+            "SpawnRadius",
+            "RandomTicksPerSection",
+            "CropGrowthChancePercent",
+            "StarvationDamageIntervalTicks",
+            "ExhaustionThresholdMilli",
+            "RegenHungerThreshold",
+            "EatingTicks",
         ],
     }
 
@@ -166,7 +159,9 @@ def test_tunable_constants_are_not_exported(repo_root: Path) -> None:
                         continue
                     m = re.match(r"^([A-Za-z0-9_]+)", line)
                     if m and m.group(1) in banned_set:
-                        violations.append(f"{file_path.name}: tunable {m.group(1)} exported in const/var block")
+                        violations.append(
+                            f"{file_path.name}: tunable {m.group(1)} exported in const/var block"
+                        )
                     continue
 
                 if line.startswith("const (") or line.startswith("var ("):
@@ -175,9 +170,13 @@ def test_tunable_constants_are_not_exported(repo_root: Path) -> None:
 
                 m = re.match(r"^(?:const|var)\s+([A-Za-z0-9_]+)", line)
                 if m and m.group(1) in banned_set:
-                    violations.append(f"{file_path.name}: tunable {m.group(1)} exported as const/var")
+                    violations.append(
+                        f"{file_path.name}: tunable {m.group(1)} exported as const/var"
+                    )
 
-    assert not violations, f"Tunable constant export violations found:\n" + "\n".join(violations)
+    assert not violations, "Tunable constant export violations found:\n" + "\n".join(
+        violations
+    )
 
 
 def test_tunable_defaults_are_only_read_in_tunables_file(repo_root: Path) -> None:
@@ -190,7 +189,11 @@ def test_tunable_defaults_are_only_read_in_tunables_file(repo_root: Path) -> Non
 
     for pkg_dir in packages_to_check:
         assert pkg_dir.is_dir()
-        go_files = [p for p in pkg_dir.glob("*.go") if not p.name.endswith("_test.go") and p.name != "tunables.go"]
+        go_files = [
+            p
+            for p in pkg_dir.glob("*.go")
+            if not p.name.endswith("_test.go") and p.name != "tunables.go"
+        ]
         for file_path in go_files:
             content = file_path.read_text(encoding="utf-8")
             text = re.sub(r"/\*.*?\*/", "", content, flags=re.DOTALL)
@@ -201,12 +204,22 @@ def test_tunable_defaults_are_only_read_in_tunables_file(repo_root: Path) -> Non
                 for m in matches:
                     # Only exempt lines defining the constant itself (e.g. `defaultXxx = ...` or `const defaultXxx = ...`)
                     is_definition = bool(
-                        re.match(rf"^\s*(?:const\s+|var\s+)?{m}\b(?:\s+[^=]+)?\s*=[^=]", code_line)
-                    ) and (len(code_line.split("=")) < 2 or m not in code_line.split("=")[1])
+                        re.match(
+                            rf"^\s*(?:const\s+|var\s+)?{m}\b(?:\s+[^=]+)?\s*=[^=]",
+                            code_line,
+                        )
+                    ) and (
+                        len(code_line.split("=")) < 2
+                        or m not in code_line.split("=")[1]
+                    )
                     if not is_definition:
-                        violations.append(f"{file_path.name}:{line_idx} reads compiled default {m}")
+                        violations.append(
+                            f"{file_path.name}:{line_idx} reads compiled default {m}"
+                        )
 
-    assert not violations, f"Tunable default read violations found:\n" + "\n".join(violations)
+    assert not violations, "Tunable default read violations found:\n" + "\n".join(
+        violations
+    )
 
 
 def test_only_tcp_implementation_imports_net(repo_root: Path) -> None:
@@ -217,11 +230,15 @@ def test_only_tcp_implementation_imports_net(repo_root: Path) -> None:
     violations: list[str] = []
     for file_path in net_dir.glob("*.go"):
         content = file_path.read_text(encoding="utf-8")
-        imports = _extract_go_imports(content)
+        imports = extract_go_imports(content)
         if "net" in imports and file_path.name != "tcp.go":
-            violations.append(f"{file_path.name} imports net; only tcp.go may import net")
+            violations.append(
+                f"{file_path.name} imports net; only tcp.go may import net"
+            )
 
-    assert not violations, f"Network package net import violations:\n" + "\n".join(violations)
+    assert not violations, "Network package net import violations:\n" + "\n".join(
+        violations
+    )
 
 
 def test_only_commands_import_config(repo_root: Path) -> None:
@@ -235,7 +252,19 @@ def test_only_commands_import_config(repo_root: Path) -> None:
     violations: list[str] = []
 
     for root, dirs, files in os.walk(repo_root / "packages"):
-        dirs[:] = [d for d in dirs if d not in {".git", ".venv", ".pytest_cache", "node_modules", "target", "__pycache__"}]
+        dirs[:] = [
+            d
+            for d in dirs
+            if d
+            not in {
+                ".git",
+                ".venv",
+                ".pytest_cache",
+                "node_modules",
+                "target",
+                "__pycache__",
+            }
+        ]
         for f in files:
             if not f.endswith(".go"):
                 continue
@@ -245,11 +274,13 @@ def test_only_commands_import_config(repo_root: Path) -> None:
                 continue
 
             content = file_path.read_text(encoding="utf-8")
-            imports = _extract_go_imports(content)
+            imports = extract_go_imports(content)
             if config_pkg in imports:
-                violations.append(f"{rel_path} imports config; only command entrypoints may import config")
+                violations.append(
+                    f"{rel_path} imports config; only command entrypoints may import config"
+                )
 
-    assert not violations, f"Config import violations:\n" + "\n".join(violations)
+    assert not violations, "Config import violations:\n" + "\n".join(violations)
 
 
 def test_physics_step_uses_only_native(repo_root: Path) -> None:
@@ -266,7 +297,7 @@ def test_physics_step_uses_only_native(repo_root: Path) -> None:
         if file_path.name.endswith("_test.go"):
             continue
         content = file_path.read_text(encoding="utf-8")
-        imports = _extract_go_imports(content)
+        imports = extract_go_imports(content)
         if "github.com/channing771/mornlea/packages/shared/nativeabi" in imports:
             found_native_abi = True
 
@@ -277,11 +308,17 @@ def test_physics_step_uses_only_native(repo_root: Path) -> None:
                 native_physics_step_calls += 1
             for res in forbidden_resolvers:
                 if re.search(rf"\b{res}\b", code):
-                    violations.append(f"{file_path.name} retains Go collision resolver {res}")
+                    violations.append(
+                        f"{file_path.name} retains Go collision resolver {res}"
+                    )
 
     assert found_native_abi, "packages/shared/physics must directly import nativeabi"
-    assert native_physics_step_calls == 1, "packages/shared/physics must call nativeabi.PhysicsStep exactly once"
-    assert not violations, f"Forbidden collision resolver violations:\n" + "\n".join(violations)
+    assert native_physics_step_calls == 1, (
+        "packages/shared/physics must call nativeabi.PhysicsStep exactly once"
+    )
+    assert not violations, "Forbidden collision resolver violations:\n" + "\n".join(
+        violations
+    )
 
 
 def test_core_uses_only_native_raycast(repo_root: Path) -> None:
@@ -291,12 +328,14 @@ def test_core_uses_only_native_raycast(repo_root: Path) -> None:
     assert raycast_file.is_file()
 
     raycast_content = raycast_file.read_text(encoding="utf-8")
-    imports = _extract_go_imports(raycast_content)
-    assert "github.com/channing771/mornlea/packages/shared/nativeabi" in imports, "core/raycast.go must import nativeabi"
+    imports = extract_go_imports(raycast_content)
+    assert "github.com/channing771/mornlea/packages/shared/nativeabi" in imports, (
+        "core/raycast.go must import nativeabi"
+    )
 
-    assert (
-        raycast_content.count("nativeabi.RaycastBatch") == 1
-    ), "core/raycast.go must call nativeabi.RaycastBatch exactly once"
+    assert raycast_content.count("nativeabi.RaycastBatch") == 1, (
+        "core/raycast.go must call nativeabi.RaycastBatch exactly once"
+    )
 
     forbidden_dda = {"tDelta", "tMax", "entryFace"}
     violations: list[str] = []
@@ -312,7 +351,7 @@ def test_core_uses_only_native_raycast(repo_root: Path) -> None:
                 if re.search(rf"\b{dda}\b", code):
                     violations.append(f"{file_path.name} retains Go DDA variable {dda}")
 
-    assert not violations, f"Forbidden DDA identifiers found:\n" + "\n".join(violations)
+    assert not violations, "Forbidden DDA identifiers found:\n" + "\n".join(violations)
 
 
 def test_server_has_no_graphics_dependencies(repo_root: Path) -> None:
@@ -335,10 +374,12 @@ def test_server_has_no_graphics_dependencies(repo_root: Path) -> None:
         if file_path.name.endswith("_test.go"):
             continue
         content = file_path.read_text(encoding="utf-8")
-        imports = _extract_go_imports(content)
+        imports = extract_go_imports(content)
         for imp in imports:
             for forbidden in forbidden_packages:
-                assert not imp.startswith(forbidden), f"{file_path.name} directly imports forbidden graphics dependency {imp}"
+                assert not imp.startswith(forbidden), (
+                    f"{file_path.name} directly imports forbidden graphics dependency {imp}"
+                )
 
     # Transitive dependencies via go list
     res = run_cmd(
@@ -348,7 +389,9 @@ def test_server_has_no_graphics_dependencies(repo_root: Path) -> None:
     assert res.returncode == 0, f"go list failed: {res.stderr}"
 
     deps = set(res.stdout.split())
-    assert "github.com/channing771/mornlea/packages/shared/nativeabi" in deps, "Server must transitively depend on nativeabi"
+    assert "github.com/channing771/mornlea/packages/shared/nativeabi" in deps, (
+        "Server must transitively depend on nativeabi"
+    )
 
     for dep in deps:
         for forbidden in forbidden_packages:
@@ -377,10 +420,14 @@ def test_runtime_corpus_write_guards(repo_root: Path) -> None:
                 flag_name = match.group(1).lower()
                 for token in write_tokens:
                     if token in flag_name:
-                        violations.append(f"{file_path.name}:{line_idx} exposes corpus writer flag '{match.group(1)}'")
+                        violations.append(
+                            f"{file_path.name}:{line_idx} exposes corpus writer flag '{match.group(1)}'"
+                        )
                         break
 
-    assert not violations, f"Runtime corpus writer flag violations:\n" + "\n".join(violations)
+    assert not violations, "Runtime corpus writer flag violations:\n" + "\n".join(
+        violations
+    )
 
 
 def test_session_lifecycle_responsibilities(repo_root: Path) -> None:
@@ -391,38 +438,77 @@ def test_session_lifecycle_responsibilities(repo_root: Path) -> None:
     session_decls: set[str] = set()
     for p in server_dir.glob("session*.go"):
         if not p.name.endswith("_test.go"):
-            session_decls.update(_extract_top_level_declarations(p.read_text(encoding="utf-8")))
+            session_decls.update(
+                _extract_top_level_declarations(p.read_text(encoding="utf-8"))
+            )
 
     server_file = server_dir / "server.go"
     assert server_file.is_file()
-    server_decls = _extract_top_level_declarations(server_file.read_text(encoding="utf-8"))
+    server_decls = _extract_top_level_declarations(
+        server_file.read_text(encoding="utf-8")
+    )
 
     required_session_symbols = [
-        "inputCapacity", "trustedObserverSessionID", "SessionSpec", "SessionExit", "incomingCommand",
-        "trustedObserverCenter", "appliedTrustedObserverCenter", "attachSessionLocked", "detachSessionLocked",
-        "attachTrustedObserverLocked", "detachTrustedObserverLocked", "setTrustedObserverCenterLocked",
-        "appliedTrustedObserverCenterLocked", "endpointReader", "translateClientMessage", "enqueueIncoming",
-        "drainIncoming", "drainTrustedObserverCenter", "sortedSessionIDsLocked",
+        "inputCapacity",
+        "trustedObserverSessionID",
+        "SessionSpec",
+        "SessionExit",
+        "incomingCommand",
+        "trustedObserverCenter",
+        "appliedTrustedObserverCenter",
+        "attachSessionLocked",
+        "detachSessionLocked",
+        "attachTrustedObserverLocked",
+        "detachTrustedObserverLocked",
+        "setTrustedObserverCenterLocked",
+        "appliedTrustedObserverCenterLocked",
+        "endpointReader",
+        "translateClientMessage",
+        "enqueueIncoming",
+        "drainIncoming",
+        "drainTrustedObserverCenter",
+        "sortedSessionIDsLocked",
     ]
 
     for sym in required_session_symbols:
         assert sym in session_decls, f"session*.go must declare lifecycle symbol {sym}"
-        assert sym not in server_decls, f"server.go must not declare session lifecycle symbol {sym}"
+        assert sym not in server_decls, (
+            f"server.go must not declare session lifecycle symbol {sym}"
+        )
 
 
 def test_legacy_player_authority_messages_are_gone(repo_root: Path) -> None:
     """Verify legacy player authority identifiers do not appear in first-party Go packages."""
-    forbidden = {"SetViewCenter", "BreakRay", "PlaceRay", "CommandBreakRay", "CommandPlaceRay", "localSessionID"}
+    forbidden = {
+        "SetViewCenter",
+        "BreakRay",
+        "PlaceRay",
+        "CommandBreakRay",
+        "CommandPlaceRay",
+        "localSessionID",
+    }
     violations: list[str] = []
 
-    for unit in ["packages/shared", "packages/client", "packages/tools", "packages/audit"]:
+    for unit in ["packages/shared", "packages/client", "packages/tools"]:
         unit_dir = repo_root / unit
         if not unit_dir.exists():
             continue
         for root, dirs, files in os.walk(unit_dir):
-            dirs[:] = [d for d in dirs if d not in {".git", ".venv", ".pytest_cache", "node_modules", "target", "__pycache__"}]
+            dirs[:] = [
+                d
+                for d in dirs
+                if d
+                not in {
+                    ".git",
+                    ".venv",
+                    ".pytest_cache",
+                    "node_modules",
+                    "target",
+                    "__pycache__",
+                }
+            ]
             for f in files:
-                if not f.endswith(".go") or f == "source_guards_test.go":
+                if not f.endswith(".go"):
                     continue
                 file_path = Path(root) / f
                 rel_path = file_path.relative_to(repo_root).as_posix()
@@ -432,9 +518,13 @@ def test_legacy_player_authority_messages_are_gone(repo_root: Path) -> None:
                     code = line.split("//")[0]
                     for ident in forbidden:
                         if re.search(rf"\b{ident}\b", code):
-                            violations.append(f"{rel_path}: legacy player authority identifier {ident}")
+                            violations.append(
+                                f"{rel_path}: legacy player authority identifier {ident}"
+                            )
 
-    assert not violations, f"Legacy player authority identifier violations found:\n" + "\n".join(violations)
+    assert not violations, (
+        "Legacy player authority identifier violations found:\n" + "\n".join(violations)
+    )
 
 
 def test_companion_planner_production_uses_agent_service_only(repo_root: Path) -> None:
@@ -474,7 +564,9 @@ def test_companion_planner_production_uses_agent_service_only(repo_root: Path) -
             continue
         content = p.read_text(encoding="utf-8")
         for sym in forbidden_server:
-            assert sym not in content, f"{p.name} retains direct model construction {sym}"
+            assert sym not in content, (
+                f"{p.name} retains direct model construction {sym}"
+            )
 
 
 def test_immutable_message_safety_rules(repo_root: Path) -> None:
@@ -486,5 +578,10 @@ def test_immutable_message_safety_rules(repo_root: Path) -> None:
         "LOD scheduler test must verify slice immutability across worker goroutines"
     )
 
-    agents_doc = (repo_root / "instructions/architecture.md").read_text(encoding="utf-8")
-    assert "A message and its slices are immutable after a successful cross-goroutine send." in agents_doc
+    agents_doc = (repo_root / "instructions/architecture.md").read_text(
+        encoding="utf-8"
+    )
+    assert (
+        "A message and its slices are immutable after a successful cross-goroutine send."
+        in agents_doc
+    )

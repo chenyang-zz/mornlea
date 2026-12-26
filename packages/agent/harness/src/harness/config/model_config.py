@@ -1,4 +1,4 @@
-"""伙伴 Agent 服务模型供应商配置：地址、模型名与密钥环境变量名。"""
+"""Model provider configuration: base URL, model name, and API key env var."""
 
 from __future__ import annotations
 

@@ -4,12 +4,6 @@ pub use domain::{
     BLOCKS_PER_SECTION, MAX_Y, MIN_Y, SECTION_SIZE, SECTIONS_PER_CHUNK, registered_block,
 };
 
-/// Air is the zero block, the empty value of a single-storage section.
-pub const BLOCK_AIR: u16 = 0;
-
-/// Stone, the fixture block used by the frozen golden payloads.
-pub const BLOCK_STONE: u16 = 2;
-
 /// Reports whether a block Y coordinate is inside the world's vertical span.
 pub fn inside_world(y: i32) -> bool {
     (MIN_Y..MAX_Y).contains(&y)

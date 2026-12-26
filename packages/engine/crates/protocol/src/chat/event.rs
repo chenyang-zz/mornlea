@@ -29,8 +29,8 @@
 //! admits it.
 
 use super::command::{CHAT_COMMAND_TEXT_MAX_BYTES, valid_bounded_text, valid_command_text};
+use crate::bytes::ByteDecoder;
 use crate::bytes::publish_packet;
-use crate::bytes::{ByteDecoder, SliceWriter};
 use crate::entity_id::{CompanionId, valid_companion_name, valid_display_name};
 use crate::error::ProtocolError;
 use crate::player::id::{self, PlayerId};

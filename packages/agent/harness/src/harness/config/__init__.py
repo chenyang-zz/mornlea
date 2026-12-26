@@ -1,4 +1,4 @@
-"""伙伴 Agent 服务启动配置包：strict v1，serve 启动时加载一次。"""
+"""Strict v1 startup configuration package loaded once when serve starts."""
 
 from .app_config import (
     AgentConfig,

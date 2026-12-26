@@ -83,16 +83,7 @@ impl RetiredChunk {
 
     /// Restores all incoming owners on refusal. Only the fixed box allocation
     /// ends on the caller; returned tree nodes remain owned by the caller.
-    // The explicit tuple keeps every whole owner visible at the restoration seam.
-    #[allow(clippy::type_complexity)]
-    pub(crate) fn into_parts(
-        self,
-    ) -> (
-        ReadyChunk,
-        DropState,
-        ContainerState,
-        Option<BTreeMap<(ChunkKey, BlockPos), BlockObservation>>,
-    ) {
+    pub(crate) fn into_parts(self) -> RetiredChunkParts {
         let RetiredChunkBody {
             ready,
             drops,
@@ -102,6 +93,13 @@ impl RetiredChunk {
         (ready, drops, containers, observations)
     }
 }
+
+pub(crate) type RetiredChunkParts = (
+    ReadyChunk,
+    DropState,
+    ContainerState,
+    Option<BTreeMap<(ChunkKey, BlockPos), BlockObservation>>,
+);
 
 impl fmt::Debug for RetiredChunk {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

@@ -1,6 +1,6 @@
 use crate::bytes::SliceWriter;
 use crate::error::ProtocolError;
-use crate::varint::{canonical_uvarint_length, decode_uvarint, encode_uvarint};
+use crate::varint::{canonical_uvarint_length, decode_uvarint};
 
 /// Largest combined canonical packet ID and payload, matching the Go
 /// `MaxFrameBytes` framing contract.

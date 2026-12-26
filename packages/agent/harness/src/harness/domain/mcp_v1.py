@@ -1,4 +1,4 @@
-"""MCP application tool contract v1 的严格领域模型。"""
+"""Strict domain models for the MCP application tool contract v1."""
 
 from __future__ import annotations
 

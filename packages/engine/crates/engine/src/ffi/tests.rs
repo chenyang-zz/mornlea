@@ -238,7 +238,7 @@ fn oversized_input_len_returns_input_atomically() {
     let mut scratch = vec![0_u32; (48 * 48 * 48 * 5) / 4];
     let mut output = vec![0_u64; 6 * 4096];
     let mut output_len = usize::MAX;
-    // SAFETY: 被测入口在构造 slice 前拒绝超过 isize::MAX 的长度。
+    // SAFETY: entry point rejects lengths exceeding `isize::MAX` before forming any slice.
     let status = unsafe {
         mornlea_mesh_section(
             input.as_ptr(),
@@ -259,7 +259,7 @@ fn wrapping_input_range_returns_input_atomically() {
     let mut scratch = vec![0_u32; (48 * 48 * 48 * 5) / 4];
     let mut output = vec![0_u64; 6 * 4096];
     let mut output_len = usize::MAX;
-    // SAFETY: 被测入口在构造 slice 前拒绝地址加一发生回绕的范围。
+    // SAFETY: entry point rejects address-wrapping ranges before forming any slice.
     let status = unsafe {
         mornlea_mesh_section(
             std::ptr::without_provenance(usize::MAX),
@@ -338,7 +338,7 @@ fn invalid_arguments_and_inputs_return_exact_atomic_statuses() {
     ];
     for (name, case, want) in cases.drain(..) {
         let mut output_len = usize::MAX;
-        // SAFETY: 本测试提供有效对齐的独占缓冲区，长度均与切片一致。
+        // SAFETY: buffers are valid, aligned, exclusive, and match their slice lengths.
         let status = unsafe {
             mornlea_mesh_section(
                 case.as_ptr(),
@@ -355,7 +355,7 @@ fn invalid_arguments_and_inputs_return_exact_atomic_statuses() {
     }
 
     let mut output_len = usize::MAX;
-    // SAFETY: 除被测的空 input 指针外，其余缓冲区均有效且对齐。
+    // SAFETY: all buffers except the tested null `input` pointer are valid and aligned.
     let null_input = unsafe {
         mornlea_mesh_section(
             std::ptr::null(),
@@ -371,7 +371,7 @@ fn invalid_arguments_and_inputs_return_exact_atomic_statuses() {
     assert_eq!(output_len, usize::MAX);
 
     output_len = usize::MAX;
-    // SAFETY: scratch 指针有效但长度被刻意缩短一个字节。
+    // SAFETY: `scratch` is valid; its length is deliberately one byte short.
     let short_scratch = unsafe {
         mornlea_mesh_section(
             input.as_ptr(),
@@ -387,7 +387,7 @@ fn invalid_arguments_and_inputs_return_exact_atomic_statuses() {
     assert_eq!(output_len, usize::MAX);
 
     output_len = usize::MAX;
-    // SAFETY: output 指针有效且对齐，capacity 被刻意缩短一个元素。
+    // SAFETY: `output` is valid and aligned; `capacity` is deliberately one element short.
     let short_output = unsafe {
         mornlea_mesh_section(
             input.as_ptr(),
@@ -410,7 +410,7 @@ fn null_and_misaligned_buffers_are_rejected_atomically() {
     let mut output = vec![0_u64; 6 * 4096 + 1];
     let mut output_len = usize::MAX;
 
-    // SAFETY: 除被测的空 output_len 指针外，其余指针均有效且对齐。
+    // SAFETY: all pointers except the tested null `output_len` are valid and aligned.
     let null_output_len = unsafe {
         mornlea_mesh_section(
             input.as_ptr(),
@@ -424,7 +424,7 @@ fn null_and_misaligned_buffers_are_rejected_atomically() {
     };
     assert_eq!(null_output_len, MORNLEA_STATUS_INVALID_ARGUMENT);
 
-    // SAFETY: 除被测的空 scratch 指针外，其余指针均有效且对齐。
+    // SAFETY: all pointers except the tested null `scratch` are valid and aligned.
     let null_scratch = unsafe {
         mornlea_mesh_section(
             input.as_ptr(),
@@ -440,7 +440,7 @@ fn null_and_misaligned_buffers_are_rejected_atomically() {
     assert_eq!(output_len, usize::MAX);
 
     output_len = usize::MAX;
-    // SAFETY: 除被测的空 output 指针外，其余指针均有效且对齐。
+    // SAFETY: all pointers except the tested null `output` are valid and aligned.
     let null_output = unsafe {
         mornlea_mesh_section(
             input.as_ptr(),
@@ -456,7 +456,7 @@ fn null_and_misaligned_buffers_are_rejected_atomically() {
     assert_eq!(output_len, usize::MAX);
 
     output_len = usize::MAX;
-    // SAFETY: scratch 分配足够大；加一字节只用于验证未对齐检查，函数不会解引用。
+    // SAFETY: `scratch` has extra capacity; the +1 byte offset tests misalignment without dereference.
     let misaligned_scratch = unsafe {
         mornlea_mesh_section(
             input.as_ptr(),
@@ -472,7 +472,7 @@ fn null_and_misaligned_buffers_are_rejected_atomically() {
     assert_eq!(output_len, usize::MAX);
 
     output_len = usize::MAX;
-    // SAFETY: scratch 额外分配了一个 u64；加四字节仅用于验证 8-byte 对齐检查。
+    // SAFETY: `scratch` has an extra `u64`; the +4 byte offset tests 8-byte alignment validation.
     let four_byte_aligned_scratch = unsafe {
         mornlea_mesh_section(
             input.as_ptr(),
@@ -488,7 +488,7 @@ fn null_and_misaligned_buffers_are_rejected_atomically() {
     assert_eq!(output_len, usize::MAX);
 
     output_len = usize::MAX;
-    // SAFETY: output 分配足够大；加一字节只用于验证未对齐检查，函数不会解引用。
+    // SAFETY: `output` has extra capacity; the +1 byte offset tests misalignment without dereference.
     let misaligned_output = unsafe {
         mornlea_mesh_section(
             input.as_ptr(),
@@ -504,7 +504,7 @@ fn null_and_misaligned_buffers_are_rejected_atomically() {
     assert_eq!(output_len, usize::MAX);
 
     let mut output_len_storage = [usize::MAX, usize::MAX];
-    // SAFETY: output_len 分配足够大；加一字节只用于验证未对齐检查，函数不会解引用。
+    // SAFETY: `output_len_storage` has extra capacity; the +1 byte offset tests misalignment without dereference.
     let misaligned_output_len = unsafe {
         mornlea_mesh_section(
             input.as_ptr(),
@@ -527,7 +527,7 @@ fn aligned_wrapping_output_len_is_rejected_before_write() {
     let mut output = vec![0_u64; 6 * 4096];
     let aligned_max = usize::MAX & !(align_of::<usize>() - 1);
 
-    // SAFETY: output_len 为被测的对齐伪地址；入口必须在任何 write 前因地址回绕返回。
+    // SAFETY: `output_len` is an aligned synthetic wrapping address rejected before any write.
     let status = unsafe {
         mornlea_mesh_section(
             input.as_ptr(),
@@ -549,7 +549,7 @@ fn overlapping_scratch_and_output_are_rejected_atomically() {
     let mut shared = vec![0_u64; (48_usize * 48 * 48 * 5).div_ceil(8)];
     let mut output_len = usize::MAX;
 
-    // SAFETY: 共享 buffer 容量同时满足 scratch 与 output；入口应在创建任何 Rust slice 前拒绝重叠。
+    // SAFETY: `shared` covers both `scratch` and `output`; overlap is rejected before creating slices.
     let status = unsafe {
         mornlea_mesh_section(
             input.as_ptr(),
@@ -570,7 +570,7 @@ fn overlapping_scratch_and_output_are_rejected_atomically() {
 fn overlapping_input_and_output_are_rejected_atomically() {
     let input = valid_input();
     let mut shared = vec![0_u64; input.len().div_ceil(size_of::<u64>())];
-    // SAFETY: shared 的字节容量至少为 input.len()，这里只在调用前写入 encoded input。
+    // SAFETY: `shared` holds at least `input.len()` bytes; populated with encoded input before the call.
     unsafe {
         std::slice::from_raw_parts_mut(shared.as_mut_ptr().cast::<u8>(), input.len())
             .copy_from_slice(&input);
@@ -578,7 +578,7 @@ fn overlapping_input_and_output_are_rejected_atomically() {
     let mut scratch = vec![0_u64; SCRATCH_BYTES.div_ceil(size_of::<u64>())];
     let mut output_len = usize::MAX;
 
-    // SAFETY: 每个指针都有效且容量足够；被测入口必须在创建 slice 前拒绝 input/output 别名。
+    // SAFETY: all pointers and capacities are valid; input/output aliasing is rejected before creating slices.
     let status = unsafe {
         mornlea_mesh_section(
             shared.as_ptr().cast(),
@@ -599,7 +599,7 @@ fn overlapping_input_and_output_are_rejected_atomically() {
 fn overlapping_output_len_with_input_or_output_is_rejected_atomically() {
     let input = valid_input();
     let mut shared_input = vec![0_usize; input.len().div_ceil(size_of::<usize>())];
-    // SAFETY: shared_input 的字节容量覆盖完整 encoded input。
+    // SAFETY: `shared_input` holds the full encoded input bytes.
     unsafe {
         std::slice::from_raw_parts_mut(shared_input.as_mut_ptr().cast::<u8>(), input.len())
             .copy_from_slice(&input);
@@ -608,7 +608,7 @@ fn overlapping_output_len_with_input_or_output_is_rejected_atomically() {
     let mut scratch = vec![0_u64; SCRATCH_BYTES.div_ceil(size_of::<u64>())];
     let mut output = vec![0_u64; 6 * 4096];
 
-    // SAFETY: output_len 刻意指向 input；入口必须在构造 input slice 前拒绝别名，且不得经别名写入。
+    // SAFETY: `output_len` intentionally aliases `input`; rejected before forming slices or writing.
     let input_status = unsafe {
         mornlea_mesh_section(
             shared_input.as_ptr().cast(),
@@ -624,7 +624,7 @@ fn overlapping_output_len_with_input_or_output_is_rejected_atomically() {
     assert_eq!(shared_input, before_shared_input);
 
     let before_output = output.clone();
-    // SAFETY: output_len 刻意指向 output；入口必须在构造 output slice 前拒绝别名。
+    // SAFETY: `output_len` intentionally aliases `output`; rejected before forming slices.
     let output_status = unsafe {
         mornlea_mesh_section(
             input.as_ptr(),
@@ -647,11 +647,11 @@ fn overlapping_scratch_with_input_or_output_len_is_rejected_atomically() {
 
     let mut shared_input = vec![0_u64; SCRATCH_BYTES.div_ceil(size_of::<u64>())];
     let shared_input_ptr = shared_input.as_mut_ptr().cast::<u8>();
-    // SAFETY: shared_input 容量大于 input，只在调用前把有效 input 拷贝进该对齐 buffer。
+    // SAFETY: `shared_input` exceeds `input.len()`; populated before the call.
     unsafe { std::slice::from_raw_parts_mut(shared_input_ptr, input.len()) }
         .copy_from_slice(&input);
     let mut output_len = usize::MAX;
-    // SAFETY: 除被测的 input/scratch 重叠外，其余指针与容量都有效；入口应在构造 slice 前拒绝。
+    // SAFETY: all pointers/capacities are valid except the tested input/scratch overlap, rejected pre-slice.
     let input_status = unsafe {
         mornlea_mesh_section(
             shared_input_ptr,
@@ -668,7 +668,7 @@ fn overlapping_scratch_with_input_or_output_len_is_rejected_atomically() {
 
     let mut shared_output_len = vec![usize::MAX; SCRATCH_BYTES.div_ceil(size_of::<usize>())];
     let shared_output_len_ptr = shared_output_len.as_mut_ptr();
-    // SAFETY: 除被测的 scratch/output_len 重叠外，其余指针与容量都有效；入口不得经别名写入即拒绝重叠。
+    // SAFETY: all pointers/capacities are valid except the tested scratch/output_len overlap, rejected without writes.
     let output_len_status = unsafe {
         mornlea_mesh_section(
             input.as_ptr(),
@@ -689,8 +689,8 @@ use crate::worldgen::{
     WORLDGEN_CHUNK_INPUT_BYTES, WORLDGEN_HEADER_BYTES, WORLDGEN_PROBE_RECORD_BYTES,
 };
 
-/// 构造一个合法的 worldgen header:seed 42、互异材料表 1..=15(末两项
-/// water=14、short_grass=15,layout 3)、恒等 perm(偏移 54 起)。
+/// Builds a valid layout-3 worldgen header (seed 42, distinct materials 1..=15
+/// with water=14 and short_grass=15, identity `perm` starting at offset 54).
 fn worldgen_header() -> Vec<u8> {
     let mut bytes = vec![0u8; WORLDGEN_HEADER_BYTES];
     bytes[0..4].copy_from_slice(b"MGW1");
@@ -699,7 +699,7 @@ fn worldgen_header() -> Vec<u8> {
     bytes[16..20].copy_from_slice(&(-64i32).to_le_bytes());
     bytes[20..24].copy_from_slice(&320i32.to_le_bytes());
     for (index, id) in (1u16..=15).enumerate() {
-        // 材料表刻意避开 0:air=1 便于区分“输出缓冲原样”与“生成的空气”。
+        // Avoid 0 (`air = 1`) so untouched output buffers are distinguishable from generated air.
         bytes[24 + index * 2..26 + index * 2].copy_from_slice(&id.to_le_bytes());
     }
     for (index, entry) in bytes[54..WORLDGEN_HEADER_BYTES].iter_mut().enumerate() {
@@ -732,11 +732,11 @@ fn worldgen_chunk_is_deterministic_and_wrong_abi_is_rejected() {
     let input = worldgen_chunk_input(0, 0);
     let mut first = vec![0u8; WORLDGEN_CHUNK_OUTPUT_BYTES];
     let mut second = vec![0u8; WORLDGEN_CHUNK_OUTPUT_BYTES];
-    // SAFETY: 指针来自有效 Vec,长度与缓冲容量一致。
+    // SAFETY: pointers come from valid `Vec`s with matching lengths.
     let status_first = unsafe {
         mornlea_worldgen_chunk(input.as_ptr(), input.len(), first.as_mut_ptr(), first.len())
     };
-    // SAFETY: 同上。
+    // SAFETY: same as above.
     let status_second = unsafe {
         mornlea_worldgen_chunk(
             input.as_ptr(),
@@ -748,10 +748,9 @@ fn worldgen_chunk_is_deterministic_and_wrong_abi_is_rejected() {
     assert_eq!(status_first, MORNLEA_STATUS_OK);
     assert_eq!(status_second, MORNLEA_STATUS_OK);
     assert_eq!(first, second);
-    // 生成结果必然包含基岩层(材料 5),不可能全零。
+    // Generated chunks always include bedrock (material 5), so output is non-zero.
     assert!(first.iter().any(|&b| b != 0));
-    // 自然短草:草地表面列里 hash 命中者必须写材料 15(short_grass),
-    // 证明 FFI 出口真实产出装饰层而不是只改 framing。
+    // Natural short grass: columns hitting the grass hash emit material 15 (`short_grass`).
     let short_grass_cells = first
         .chunks_exact(2)
         .filter(|c| u16::from_le_bytes([c[0], c[1]]) == 15)
@@ -767,18 +766,17 @@ fn worldgen_chunk_invalid_input_leaves_output_untouched() {
     let mut bad_magic = worldgen_chunk_input(0, 0);
     bad_magic[0] = b'X';
     let mut duplicate_material = worldgen_chunk_input(0, 0);
-    // 把 dirt 改成与 stone 相同的 ID,触发材料表互异性校验。
+    // Set `dirt` equal to `stone` to trigger material distinctness rejection.
     duplicate_material[26..28].copy_from_slice(&1u16.to_le_bytes());
-    // short_grass(第 15 项,偏移 52)与 water 相同:不在 water == air
-    // 门控豁免内,必须按材料表漂移拒绝。
+    // Aliasing `short_grass` (entry 15, offset 52) with `water` is not exempted
+    // (only `water == air` is) and must be rejected.
     let mut short_grass_alias = worldgen_chunk_input(0, 0);
     short_grass_alias[52..54].copy_from_slice(&14u16.to_le_bytes());
     let mut wrong_min_y = worldgen_chunk_input(0, 0);
     wrong_min_y[16..20].copy_from_slice(&(-32i32).to_le_bytes());
     let truncated = worldgen_chunk_input(0, 0)[..WORLDGEN_CHUNK_INPUT_BYTES - 1].to_vec();
 
-    // 旧 layout 2 的 564 字节 header + chunk 坐标(共 572 字节)必须被
-    // 整体拒绝:layout version 是独立于 ABI 版本号的带内混装防线。
+    // Legacy layout-2 564-byte header + chunk coords (572 bytes) must be rejected.
     let mut legacy_layout = worldgen_header()[..564].to_vec();
     legacy_layout[4..8].copy_from_slice(&2u32.to_le_bytes());
     legacy_layout.extend_from_slice(&0i32.to_le_bytes());
@@ -793,7 +791,7 @@ fn worldgen_chunk_invalid_input_leaves_output_untouched() {
         &truncated,
         &legacy_layout,
     ] {
-        // SAFETY: 指针来自有效 Vec,长度与缓冲容量一致。
+        // SAFETY: pointers come from valid `Vec`s with matching lengths.
         let status = unsafe {
             mornlea_worldgen_chunk(
                 input.as_ptr(),
@@ -807,7 +805,7 @@ fn worldgen_chunk_invalid_input_leaves_output_untouched() {
     }
 
     let valid = worldgen_chunk_input(0, 0);
-    // SAFETY: 输出缓冲不足,入口应在写入前拒绝。
+    // SAFETY: output buffer is deliberately too small; rejected before any write.
     let status_short = unsafe {
         mornlea_worldgen_chunk(
             valid.as_ptr(),
@@ -824,7 +822,7 @@ fn worldgen_chunk_invalid_input_leaves_output_untouched() {
 fn worldgen_probe_matches_chunk_and_rejects_bad_records() {
     let chunk_input = worldgen_chunk_input(0, 0);
     let mut dense = vec![0u8; WORLDGEN_CHUNK_OUTPUT_BYTES];
-    // SAFETY: 指针来自有效 Vec,长度与缓冲容量一致。
+    // SAFETY: pointers come from valid `Vec`s with matching lengths.
     let chunk_status = unsafe {
         mornlea_worldgen_chunk(
             chunk_input.as_ptr(),
@@ -835,7 +833,7 @@ fn worldgen_probe_matches_chunk_and_rejects_bad_records() {
     };
     assert_eq!(chunk_status, MORNLEA_STATUS_OK);
 
-    // 探测区块内一根整列:mode 2(BaseBlockAt)必须与 dense 输出逐格一致。
+    // Probe a column inside the chunk: mode 2 (`BaseBlockAt`) must match dense output.
     let mut records = Vec::new();
     for y in [-64i32, -20, 0, 64, 90, 319] {
         records.push((2u32, 3i32, y, 5i32));
@@ -843,7 +841,7 @@ fn worldgen_probe_matches_chunk_and_rejects_bad_records() {
     records.push((0, 3, 0, 5));
     let probe_input = worldgen_probe_input(&records);
     let mut probe_out = vec![0u8; records.len() * 8];
-    // SAFETY: 同上。
+    // SAFETY: same as above.
     let probe_status = unsafe {
         mornlea_worldgen_probe(
             probe_input.as_ptr(),
@@ -864,14 +862,14 @@ fn worldgen_probe_matches_chunk_and_rejects_bad_records() {
             .try_into()
             .unwrap(),
     );
-    // seed 42 的 (3,5) 高度必须落在地形振幅范围内。
+    // Height at (3, 5) for seed 42 must lie within terrain amplitude bounds.
     assert!((0..200).contains(&height), "height={height}");
 
-    // mode 越界、record_count 与长度不符、输出长度不匹配都必须原样拒绝。
+    // Out-of-range mode, mismatched record length, and short output must all be rejected.
     let mut bad_mode = worldgen_probe_input(&[(3, 0, 0, 0)]);
     let mut out_one = vec![0xBBu8; 8];
     let canary_one = out_one.clone();
-    // SAFETY: 同上。
+    // SAFETY: same as above.
     let status_mode = unsafe {
         mornlea_worldgen_probe(
             bad_mode.as_ptr(),
@@ -884,7 +882,7 @@ fn worldgen_probe_matches_chunk_and_rejects_bad_records() {
     assert_eq!(out_one, canary_one);
 
     bad_mode.truncate(WORLDGEN_HEADER_BYTES + 4 + WORLDGEN_PROBE_RECORD_BYTES - 1);
-    // SAFETY: 同上。
+    // SAFETY: same as above.
     let status_truncated = unsafe {
         mornlea_worldgen_probe(
             bad_mode.as_ptr(),
@@ -897,7 +895,7 @@ fn worldgen_probe_matches_chunk_and_rejects_bad_records() {
     assert_eq!(out_one, canary_one);
 
     let valid_one = worldgen_probe_input(&[(0, 0, 0, 0)]);
-    // SAFETY: 输出缓冲不足,入口应在写入前拒绝。
+    // SAFETY: output buffer is deliberately too small; rejected before any write.
     let status_short = unsafe {
         mornlea_worldgen_probe(
             valid_one.as_ptr(),
@@ -913,7 +911,7 @@ fn worldgen_probe_matches_chunk_and_rejects_bad_records() {
 use super::mornlea_tree_blocks;
 use crate::worldgen::{TREE_BLOCKS_INPUT_BYTES, TREE_BLOCKS_MAX_OUTPUT_BYTES};
 
-/// 构造一条合法的运行时树形几何请求:`MTB1` + layout 1 + seed + 根坐标。
+/// Builds a valid runtime tree-blocks request (`MTB1` + layout 1 + seed + root).
 fn tree_blocks_input(seed: i64, x: i32, y: i32, z: i32) -> Vec<u8> {
     let mut bytes = Vec::with_capacity(TREE_BLOCKS_INPUT_BYTES);
     bytes.extend_from_slice(b"MTB1");
@@ -930,11 +928,11 @@ fn tree_blocks_is_deterministic_and_rejects_bad_input() {
     let input = tree_blocks_input(42, 7, 64, -9);
     let mut first = vec![0xAAu8; TREE_BLOCKS_MAX_OUTPUT_BYTES];
     let mut second = vec![0xAAu8; TREE_BLOCKS_MAX_OUTPUT_BYTES];
-    // SAFETY: 指针来自有效 Vec,长度与缓冲容量一致。
+    // SAFETY: pointers come from valid `Vec`s with matching lengths.
     let status_first = unsafe {
         mornlea_tree_blocks(input.as_ptr(), input.len(), first.as_mut_ptr(), first.len())
     };
-    // SAFETY: 同上。
+    // SAFETY: same as above.
     let status_second = unsafe {
         mornlea_tree_blocks(
             input.as_ptr(),
@@ -948,9 +946,9 @@ fn tree_blocks_is_deterministic_and_rejects_bad_input() {
     assert_eq!(first, second, "同输入必须逐字节一致");
     let count = u32::from_le_bytes(first[0..4].try_into().unwrap()) as usize;
     assert!(count > 0 && count <= 128, "count={count}");
-    // 根格自身是第一条记录,恒为树干底原木(编号 17)。
+    // The root cell itself is the first record and is always trunk base oak log (ID 17).
     assert_eq!(&first[4..12], &[0, 0, 0, 0, 17, 0, 0, 0]);
-    // 保留字节恒为 0;写入范围之外的尾部保持调用前内容。
+    // Reserved bytes stay 0 and trailing bytes beyond the record area stay untouched.
     for record in first[4..4 + count * 8].chunks_exact(8) {
         assert_eq!(
             [record[3], record[6], record[7]],
@@ -969,13 +967,13 @@ fn tree_blocks_is_deterministic_and_rejects_bad_input() {
     let canary = vec![0xAAu8; TREE_BLOCKS_MAX_OUTPUT_BYTES];
     let mut untouched = canary.clone();
 
-    // 空输入指针与空输出指针都必须拒绝。
-    // SAFETY: 被测的就是空指针路径,入口在解引用前拒绝。
+    // Both null input and null output pointers must be rejected.
+    // SAFETY: tests the null-pointer rejection path before any dereference.
     let status_null_input = unsafe {
         mornlea_tree_blocks(std::ptr::null(), 0, untouched.as_mut_ptr(), untouched.len())
     };
     assert_eq!(status_null_input, MORNLEA_STATUS_INVALID_ARGUMENT);
-    // SAFETY: 同上。
+    // SAFETY: same as above.
     let status_null_output = unsafe {
         mornlea_tree_blocks(
             input.as_ptr(),
@@ -987,7 +985,7 @@ fn tree_blocks_is_deterministic_and_rejects_bad_input() {
     assert_eq!(status_null_output, MORNLEA_STATUS_INVALID_ARGUMENT);
     assert_eq!(untouched, canary);
 
-    // 未知 magic、未知 layout、长度不符、根坐标越界都必须原样拒绝。
+    // Unknown magic, unknown layout, truncated input, and out-of-range roots must be rejected.
     let mut bad_magic = tree_blocks_input(42, 7, 64, -9);
     bad_magic[0] = b'X';
     let mut bad_layout = tree_blocks_input(42, 7, 64, -9);
@@ -1004,7 +1002,7 @@ fn tree_blocks_is_deterministic_and_rejects_bad_input() {
         &above_world,
         &x_neighborhood_wraps,
     ] {
-        // SAFETY: 指针来自有效 Vec,长度与缓冲容量一致。
+        // SAFETY: pointers come from valid `Vec`s with matching lengths.
         let status = unsafe {
             mornlea_tree_blocks(
                 input.as_ptr(),
@@ -1017,10 +1015,10 @@ fn tree_blocks_is_deterministic_and_rejects_bad_input() {
         assert_eq!(untouched, canary);
     }
 
-    // 输出缓冲不足(小于头部、小于几何所需)必须返回显式溢出且不写部分结果。
+    // Insufficient output capacity (smaller than header or geometry) returns overflow without writes.
     let valid = tree_blocks_input(42, 7, 64, -9);
     for capacity in [0usize, 3, 4 + count * 8 - 1] {
-        // SAFETY: 输出指针有效,容量由参数控制。
+        // SAFETY: output pointer is valid and `capacity` stays within the allocation.
         let status_short = unsafe {
             mornlea_tree_blocks(
                 valid.as_ptr(),
@@ -1040,7 +1038,7 @@ fn tree_blocks_is_deterministic_and_rejects_bad_input() {
 use super::{lod_shell_with, mornlea_lod_shell};
 use crate::lod::{LOD_SHELL_QUAD_BYTES, encode_shell, parse_lod_input};
 
-/// 构造 LOD 壳入口输入:复用 worldgen header(566)+ tile 原点/列数/步长(16)。
+/// Builds an LOD shell request: worldgen header (566) + tile origin/columns/step (16).
 fn lod_shell_input(tile_x: i32, tile_z: i32, columns: u32, step: u32) -> Vec<u8> {
     let mut bytes = worldgen_header();
     bytes.extend_from_slice(&tile_x.to_le_bytes());
@@ -1050,7 +1048,7 @@ fn lod_shell_input(tile_x: i32, tile_z: i32, columns: u32, step: u32) -> Vec<u8>
     bytes
 }
 
-/// 用共享原生壳层计算期望输出(FFI 出口必须与其逐字节一致)。
+/// Computes expected encoded shell bytes through the shared native LOD core.
 fn expected_shell(input: &[u8]) -> Vec<u8> {
     use crate::native::contracts::world::{LodOp, LodRequest, LodScratch};
     use crate::native::lod::NativeLod;
@@ -1079,14 +1077,14 @@ fn expected_shell(input: &[u8]) -> Vec<u8> {
     encoded
 }
 
-/// 统一透传参数调用 `mornlea_lod_shell` 的测试助手,返回 status。
+/// Thin test helper forwarding arguments to `mornlea_lod_shell`.
 unsafe fn call_lod_shell(
     input: &[u8],
     output: *mut u8,
     output_capacity: usize,
     output_len: *mut usize,
 ) -> u32 {
-    // SAFETY: 指针来自有效分配,容量不超出实际分配范围。
+    // SAFETY: pointers come from valid allocations and `output_capacity` fits within `output`.
     unsafe {
         mornlea_lod_shell(
             input.as_ptr(),
@@ -1115,9 +1113,9 @@ fn lod_shell_invalid_input_matrix_is_atomic() {
     let mut overflow_tile_z = valid.clone();
     overflow_tile_z[WORLDGEN_HEADER_BYTES + 4..WORLDGEN_HEADER_BYTES + 8]
         .copy_from_slice(&i32::MIN.to_le_bytes());
-    // 极值 tile 邻域:33554431(2²⁵−1)通过 ×64 但边界环 base+64 溢出;
-    // −33554432 的 base = i32::MIN,边界环 −step 下溢。两者都必须按
-    // INPUT 拒绝,而不是 panic 收敛(status 9)或 release 静默回绕。
+    // Extreme tile neighborhoods: 33554431 overflows at `base + 64`, while
+    // -33554432 underflows at `base - step`; both must fail with `INPUT` rather
+    // than panicking or wrapping.
     let mut extreme_tile_x = valid.clone();
     extreme_tile_x[WORLDGEN_HEADER_BYTES..WORLDGEN_HEADER_BYTES + 4]
         .copy_from_slice(&33554431_i32.to_le_bytes());
@@ -1143,7 +1141,7 @@ fn lod_shell_invalid_input_matrix_is_atomic() {
         let mut output = vec![0xA5_u8; 64];
         let canary = output.clone();
         let mut output_len = usize::MAX;
-        // SAFETY: 指针来自有效 Vec,长度与缓冲容量一致。
+        // SAFETY: pointers come from valid `Vec`s with matching lengths.
         let status = unsafe { call_lod_shell(&input, output.as_mut_ptr(), 64, &mut output_len) };
         assert_eq!(status, MORNLEA_STATUS_INPUT, "{name}");
         assert_eq!(output_len, 0, "{name}");
@@ -1158,7 +1156,7 @@ fn lod_shell_null_and_bad_pointer_arguments_are_atomic() {
     let canary = output.clone();
     let mut output_len = usize::MAX;
 
-    // 空输入指针。
+    // Null input pointer.
     let mut status = unsafe {
         mornlea_lod_shell(
             std::ptr::null(),
@@ -1171,7 +1169,7 @@ fn lod_shell_null_and_bad_pointer_arguments_are_atomic() {
     assert_eq!(status, MORNLEA_STATUS_INVALID_ARGUMENT);
     assert_eq!(output_len, usize::MAX);
 
-    // 空输出指针。
+    // Null output pointer.
     status = unsafe {
         mornlea_lod_shell(
             input.as_ptr(),
@@ -1184,7 +1182,7 @@ fn lod_shell_null_and_bad_pointer_arguments_are_atomic() {
     assert_eq!(status, MORNLEA_STATUS_INVALID_ARGUMENT);
     assert_eq!(output_len, usize::MAX);
 
-    // 地址回绕的输入指针。
+    // Wrapping input address range.
     status = unsafe {
         mornlea_lod_shell(
             std::ptr::without_provenance(usize::MAX),
@@ -1197,7 +1195,7 @@ fn lod_shell_null_and_bad_pointer_arguments_are_atomic() {
     assert_eq!(status, MORNLEA_STATUS_INPUT);
     assert_eq!(output_len, usize::MAX);
 
-    // 空输出长度指针:必须在任何写入前拒绝。
+    // Null `output_len` pointer: must be rejected before any write.
     status = unsafe {
         mornlea_lod_shell(
             input.as_ptr(),
@@ -1210,7 +1208,7 @@ fn lod_shell_null_and_bad_pointer_arguments_are_atomic() {
     assert_eq!(status, MORNLEA_STATUS_INVALID_ARGUMENT);
     assert_eq!(output, canary);
 
-    // 未对齐的输出长度指针:同样必须在写入前拒绝。
+    // Misaligned `output_len` pointer: must also be rejected before any write.
     let mut metadata = [usize::MAX; 2];
     status = unsafe {
         mornlea_lod_shell(
@@ -1225,7 +1223,7 @@ fn lod_shell_null_and_bad_pointer_arguments_are_atomic() {
     assert_eq!(metadata, [usize::MAX; 2]);
     assert_eq!(output, canary);
 
-    // 对齐但地址回绕的输出长度指针。
+    // Aligned but address-wrapping `output_len` pointer.
     let aligned_max = usize::MAX & !(align_of::<usize>() - 1);
     status = unsafe {
         mornlea_lod_shell(
@@ -1248,7 +1246,7 @@ fn lod_shell_two_phase_capacity_probe_then_retry_succeeds() {
     assert_eq!(expected.len() % LOD_SHELL_QUAD_BYTES, 0);
     let needed = expected.len();
 
-    // 第一段:容量 0 的探测调用只报告所需容量,不写输出缓冲。
+    // Phase 1: zero-capacity probe reports exact required byte count without touching output.
     let mut probe = vec![0xA5_u8; 8];
     let probe_canary = probe.clone();
     let mut output_len = usize::MAX;
@@ -1257,7 +1255,7 @@ fn lod_shell_two_phase_capacity_probe_then_retry_succeeds() {
     assert_eq!(output_len, needed);
     assert_eq!(probe, probe_canary);
 
-    // 容量差一字节仍然 overflow,所需容量不变(确定性纯函数)。
+    // One byte short still overflows with the identical deterministic byte count.
     let mut short = vec![0xA5_u8; needed - 1];
     let short_canary = short.clone();
     output_len = usize::MAX;
@@ -1266,7 +1264,7 @@ fn lod_shell_two_phase_capacity_probe_then_retry_succeeds() {
     assert_eq!(output_len, needed);
     assert_eq!(short, short_canary);
 
-    // 第二段:按报告容量扩容后重试必须成功,输出与模块编码逐字节一致。
+    // Phase 2: retrying with the reported capacity succeeds and matches module encoding.
     let mut exact = vec![0_u8; needed];
     output_len = usize::MAX;
     status = unsafe { call_lod_shell(&input, exact.as_mut_ptr(), exact.len(), &mut output_len) };
@@ -1274,7 +1272,7 @@ fn lod_shell_two_phase_capacity_probe_then_retry_succeeds() {
     assert_eq!(output_len, needed);
     assert_eq!(exact, expected);
 
-    // 富余容量同样成功:报告写入字节数,多余尾部不被触碰。
+    // Excess capacity succeeds and leaves trailing bytes untouched.
     let mut pooled = vec![0xA5_u8; needed + 64];
     let pooled_canary = pooled.clone();
     output_len = usize::MAX;
@@ -1299,7 +1297,7 @@ fn lod_shell_matches_module_encoding_for_all_steps() {
         assert_eq!(output_len, expected.len(), "step={step}");
         assert_eq!(output, expected, "step={step}");
 
-        // 同输入两次调用逐字节一致(确定性契约)。
+        // Repeated calls with identical input are byte-for-byte identical.
         let mut second = vec![0_u8; expected.len()];
         let mut second_len = usize::MAX;
         let second_status =
@@ -1326,7 +1324,7 @@ fn lod_shell_panic_is_contained_without_output() {
     let needed = expected.len();
     let mut output = vec![0xA5_u8; needed];
     let mut output_len = usize::MAX;
-    // SAFETY: 指针来自有效 Vec;合法输入经共享原生壳层生成。
+    // SAFETY: pointers come from valid `Vec`s; valid input runs through the shared native core.
     let status = unsafe {
         lod_shell_with(
             input.as_ptr(),
@@ -1345,7 +1343,7 @@ fn lod_shell_panic_is_contained_without_output() {
     let mut bad_out = vec![0xA5_u8; 64];
     let bad_canary = bad_out.clone();
     let mut bad_len = usize::MAX;
-    // SAFETY: 指针来自有效 Vec;坏 magic 在边界内拒绝。
+    // SAFETY: pointers come from valid `Vec`s; invalid magic is rejected at the boundary.
     let bad_status = unsafe {
         lod_shell_with(
             bad.as_ptr(),
@@ -1362,11 +1360,11 @@ fn lod_shell_panic_is_contained_without_output() {
 
 #[test]
 fn lod_shell_overlapping_buffers_are_rejected_atomically() {
-    // input/output 别名。
+    // `input` / `output` overlap.
     let input = lod_shell_input(0, 0, 64, 4);
     let mut shared = input.clone();
     let mut output_len = usize::MAX;
-    // SAFETY: 指针来自有效 Vec,刻意把输出指向输入缓冲以验证别名拒绝。
+    // SAFETY: valid `Vec` pointer intentionally aliased as both input and output to test rejection.
     let status = unsafe {
         mornlea_lod_shell(
             shared.as_ptr(),
@@ -1380,9 +1378,9 @@ fn lod_shell_overlapping_buffers_are_rejected_atomically() {
     assert_eq!(output_len, usize::MAX);
     assert_eq!(shared, input);
 
-    // output_len 与 input 别名:入口不得经别名写入即拒绝。
+    // `output_len` / `input` overlap: rejected before any write through the alias.
     let mut shared_input = vec![0_usize; input.len().div_ceil(size_of::<usize>())];
-    // SAFETY: shared_input 容量覆盖完整 encoded input,先写入合法输入。
+    // SAFETY: `shared_input` holds the full encoded input bytes.
     unsafe {
         std::slice::from_raw_parts_mut(shared_input.as_mut_ptr().cast::<u8>(), input.len())
             .copy_from_slice(&input);
@@ -1390,7 +1388,7 @@ fn lod_shell_overlapping_buffers_are_rejected_atomically() {
     let before_shared_input = shared_input.clone();
     let mut output = vec![0xA5_u8; 64];
     let output_canary = output.clone();
-    // SAFETY: output_len 刻意指向 input 缓冲,验证别名拒绝。
+    // SAFETY: `output_len` intentionally aliases `input` to verify overlap rejection.
     let input_status = unsafe {
         mornlea_lod_shell(
             shared_input.as_ptr().cast(),
@@ -1404,10 +1402,10 @@ fn lod_shell_overlapping_buffers_are_rejected_atomically() {
     assert_eq!(shared_input, before_shared_input);
     assert_eq!(output, output_canary);
 
-    // output_len 与 output 别名:入口不得经别名写入即拒绝。
+    // `output_len` / `output` overlap: rejected before any write through the alias.
     let mut shared_output = vec![0xA5_usize; 16];
     let before = shared_output.clone();
-    // SAFETY: output 与 output_len 刻意指向同一缓冲,验证别名拒绝。
+    // SAFETY: `output` and `output_len` intentionally alias to verify overlap rejection.
     let output_status = unsafe {
         mornlea_lod_shell(
             input.as_ptr(),

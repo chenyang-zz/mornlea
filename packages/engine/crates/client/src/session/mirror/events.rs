@@ -40,6 +40,7 @@ pub(super) fn check_actor_capacity(
 /// Every rule below is checked before the matching store changes, and a
 /// failure anywhere rejects the whole observation: the caller drops all
 /// staged copies, so no partial mirror exists.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn stage_event(
     event: &Event,
     revision: ConfirmedRevision,

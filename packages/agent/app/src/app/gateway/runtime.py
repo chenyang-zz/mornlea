@@ -1,4 +1,4 @@
-"""网关运行期：组件装配、租约门禁下的计划与台词执行、优雅停机。"""
+"""Gateway runtime: component wiring, lease-gated plan/dialogue execution, and shutdown."""
 
 from __future__ import annotations
 
@@ -8,6 +8,10 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from typing import Any, Protocol, cast
 
+from pydantic import BaseModel, SecretStr
+
+from app.gateway.http_gate import _drain_cleanup
+from app.gateway.http_wire import _HTTPFailure
 from harness.agents.companion import DialogueHarness, PlannerHarness
 from harness.config import AgentConfig
 from harness.domain.dialogue import DialogueLimits
@@ -26,10 +30,6 @@ from harness.models.chat_openai import ChatOpenAIModelAdapters
 from harness.runtime.leases import HEARTBEAT_INTERVAL_MS, NamespaceLeaseManager, RunKind
 from harness.store.sqlite_memory import SQLiteMemoryStore
 from harness.tools.mcp_session import MCPToolSessionFactory
-from pydantic import BaseModel, SecretStr
-
-from app.gateway.http_gate import _drain_cleanup
-from app.gateway.http_wire import _HTTPFailure
 
 
 class PlannerRunner(Protocol):

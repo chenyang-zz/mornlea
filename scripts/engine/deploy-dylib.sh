@@ -4,7 +4,7 @@
 set -euo pipefail
 
 if [ $# -ne 2 ]; then
-  echo "用法：$0 <cargo_release_dir> <release_dir>" >&2
+  echo "Usage: $0 <cargo_release_dir> <release_dir>" >&2
   exit 2
 fi
 

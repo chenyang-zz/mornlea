@@ -165,7 +165,7 @@ impl ClientLimits {
     /// is an invalid configuration rather than a degenerate one; the check
     /// runs before the value is stored, so no partially configured limits
     /// value can exist.
-    #[allow(clippy::too_many_lines)]
+    #[allow(clippy::too_many_arguments)]
     pub fn try_new_with(
         queued_input_events: usize,
         inbound_observations: usize,

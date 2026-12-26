@@ -8,6 +8,11 @@ from pathlib import Path
 
 import httpx
 import pytest
+from langchain_core.language_models import BaseChatModel
+from langchain_core.messages import AIMessage, BaseMessage
+from langchain_core.outputs import ChatGeneration, ChatResult
+from pydantic import SecretStr
+
 from harness.agents.companion.dialogue_factory import DialogueHarness
 from harness.domain.dialogue import (
     DialogueDeadlineExceeded,
@@ -32,10 +37,6 @@ from harness.models.chat_openai import (
     ChatOpenAIDialogueModel,
     ChatOpenAIModelAdapters,
 )
-from langchain_core.language_models import BaseChatModel
-from langchain_core.messages import AIMessage, BaseMessage
-from langchain_core.outputs import ChatGeneration, ChatResult
-from pydantic import SecretStr
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
 HTTP_GOLDEN = REPOSITORY_ROOT / "packages/contracts/companion-agent/http-v1/golden/valid.json"
