@@ -48,11 +48,9 @@ make godot-asset-check
 if [[ "$platform" == macos-arm64 ]]; then
     scripts/ci/doctor.sh godot-runtime
     scripts/godot/fetch.sh
-    scripts/godot/build-python-runtime.sh --verify
     make godot-build
-    make godot-python-check
     make godot-smoke
-    scripts/godot/python-runtime-check.sh --exported --offline
+    scripts/godot/openable-smoke.sh --without-native
 else
     echo "Godot runtime qualification requires macOS arm64 and remains unverified on $platform." >&2
 fi

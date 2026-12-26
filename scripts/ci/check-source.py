@@ -138,8 +138,6 @@ def changed_sources(base):
             continue
         if EXCLUDED.intersection(part.lower() for part in path.parts[:-1]):
             continue
-        if path.is_relative_to("apps/mornlea-godot/addons/py4godot"):
-            continue
         yield path, old_id if old_mode.startswith(b"100") else None, new_id
 
 
@@ -153,7 +151,9 @@ def physical_lines(blob_id):
 def module_name(path):
     # Preserve test discovery markers in suggested file names.
     stem = path.name.removesuffix(".d.ts") if path.name.endswith(".d.ts") else path.stem
-    marker = "test_" if path.suffix in (".py", ".pyi") and stem.startswith("test_") else ""
+    marker = (
+        "test_" if path.suffix in (".py", ".pyi") and stem.startswith("test_") else ""
+    )
     ending = next((s for s in TEST_SUFFIXES if stem.lower().endswith(s)), "")
     test = (
         bool(marker or ending)
@@ -202,7 +202,9 @@ def violations(base):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--base", help="Check HEAD against this parent instead of checking the index.")
+    parser.add_argument(
+        "--base", help="Check HEAD against this parent instead of checking the index."
+    )
     args = parser.parse_args()
     try:
         errors = list(violations(args.base))

@@ -87,12 +87,12 @@ def validate_log(output):
     markers = [
         "[mornlea-lifecycle] rust-init=scene",
         "[mornlea-lifecycle] rust-init=main-loop",
-        "[mornlea-lifecycle] python-init=host",
-        "[mornlea-rust-session] python-release=consumer",
+        "[mornlea-lifecycle] host-init=app",
+        "[mornlea-rust-session] host-release=consumer",
         "[mornlea-rust-session] native-release=core",
         "[mornlea-rust-session] session=complete",
-        "[mornlea-lifecycle] python-deinit=features",
-        "[mornlea-lifecycle] python-deinit=bridge",
+        "[mornlea-lifecycle] host-deinit=features",
+        "[mornlea-lifecycle] host-deinit=bridge",
         "[mornlea-lifecycle] rust-deinit=main-loop",
         "[mornlea-lifecycle] rust-deinit=scene",
     ]
@@ -312,55 +312,6 @@ def contract_sha(repository):
     return digest.hexdigest()
 
 
-def python_identity(repository, project):
-    manifests = {}
-    for name in ("python-version.env", "py4godot/build-inputs.env"):
-        for line in (repository / "scripts/godot" / name).read_text().splitlines():
-            if line and not line.startswith("#"):
-                key, value = line.split("=", 1)
-                manifests[key] = value
-    addon = project / "addons/py4godot"
-    loader = addon / (
-        "cpython-"
-        + manifests["PY4GODOT_CPYTHON_VERSION"]
-        + "-darwin64/python/bin/pythonscript.dylib"
-    )
-    actual_loader = sha256(loader)
-    if actual_loader != manifests["PY4GODOT_HARDENED_LOADER_SHA256"]:
-        raise ValueError("installed Python loader differs from verified manifest")
-    lines = []
-    generated = set()
-    for path in addon.rglob("*"):
-        if path.is_symlink():
-            lines.append((str(path.relative_to(addon)), "symlink:" + os.readlink(path)))
-        elif path.is_file():
-            relative = path.relative_to(addon)
-            lines.append((str(relative), sha256(path)))
-            if "__pycache__" in relative.parts and path.suffix == ".pyc":
-                generated.add(str(relative))
-    artifact = hashlib.sha256(
-        "".join(digest + "  " + name + "\n" for name, digest in sorted(lines)).encode()
-    ).hexdigest()
-    # The builder verifies canonical bytes before launch; Python may then create bytecode caches.
-    static = hashlib.sha256(
-        "".join(
-            digest + "  " + name + "\n"
-            for name, digest in sorted(lines)
-            if name not in generated
-        ).encode()
-    ).hexdigest()
-    runtime = loader.parent.parent
-    return {
-        "manifest": manifests,
-        "loader_sha256": actual_loader,
-        "artifact_sha256": artifact,
-        "static_sha256": static,
-        "generated_cache_paths": sorted(generated),
-        "executable_sha256": sha256(runtime / "bin/python3.14"),
-        "library_sha256": sha256(runtime / "lib/libpython3.14.dylib"),
-    }
-
-
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repository-root", type=Path, required=True)
@@ -396,7 +347,6 @@ def main():
             native_sha256=sha256(native),
             godot_sha256=sha256(args.godot),
             server_sha256=sha256(server),
-            python=python_identity(repository, project),
         )
         ready, stop, server_report = (
             directory / name for name in ("server.ready", "server.stop", "server.json")
@@ -429,23 +379,13 @@ def main():
             report["server_address"] = f"127.0.0.1:{port}"
             report["network_policy"] = qualify_policy(port, directory)
             isolated = directory / "isolated"
-            for name in ("home/Library/Logs/DiagnosticReports", "bin", "poison", "tmp"):
+            for name in ("home/Library/Logs/DiagnosticReports", "bin", "tmp"):
                 (isolated / name).mkdir(parents=True, exist_ok=True)
-            poison = isolated / "poison"
-            (poison / "sitecustomize.py").write_text(
-                'raise RuntimeError("ambient Python reached Rust smoke")\n'
-            )
             env = dict(
                 os.environ,
                 HOME=str(isolated / "home"),
                 PATH=str(isolated / "bin"),
                 TMPDIR=str(isolated / "tmp"),
-                PYTHONHOME=str(poison),
-                PYTHONPATH=str(poison),
-                PYTHONSTARTUP=str(poison / "sitecustomize.py"),
-                PYTHONNOUSERSITE="1",
-                PYTHONUSERBASE=str(isolated / "user-base"),
-                PIP_CONFIG_FILE="/dev/null",
             )
             prefix = [
                 "/usr/bin/sandbox-exec",
@@ -489,12 +429,6 @@ def main():
             report["server"] = fixture
         stop_child(child)
         child = None
-        # Recheck static distribution bytes while recording the full mutable cache inventory.
-        report["python_final"] = python_identity(repository, project)
-        if report["python_final"]["static_sha256"] != report["python"]["static_sha256"]:
-            raise ValueError(
-                "qualification static Python runtime changed during execution"
-            )
         if (
             sha256(native),
             sha256(args.godot),

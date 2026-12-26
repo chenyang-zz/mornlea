@@ -21,8 +21,6 @@ def test_commit_formats_only_staged_sources(repo_root: Path, tmp_path: Path):
         "packages/agent/app/pyproject.toml",
         "packages/agent/harness/pyproject.toml",
         "packages/agent/extension-api/pyproject.toml",
-        "apps/mornlea-godot/pyproject.toml",
-        "apps/mornlea-godot/uv.lock",
     ):
         (tmp_path / path).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(repo_root / path, tmp_path / path)
@@ -37,8 +35,9 @@ def test_commit_formats_only_staged_sources(repo_root: Path, tmp_path: Path):
     rust.write_text("mod child;async fn f(){}  \n")
     python = tmp_path / "partial.py"
     python.write_text("x=1  \n")
-    stub_path = "apps/mornlea-godot/a b\nc.pyi"
+    stub_path = "scripts/godot/a b\nc.pyi"
     stub = tmp_path / stub_path
+    stub.parent.mkdir(parents=True, exist_ok=True)
     stub.write_text("value:int\n")
     (tmp_path / "link.py").symlink_to(child.name)
     git("add", ".")

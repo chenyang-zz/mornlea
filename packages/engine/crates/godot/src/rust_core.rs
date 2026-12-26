@@ -300,6 +300,10 @@ impl CoreArena {
         self.slot(token).map(|_| ())
     }
 
+    pub(crate) fn slot_limits(&self, token: CoreTokenValue) -> Result<ClientLimits, ClientError> {
+        Ok(self.slot(token)?.limits)
+    }
+
     /// Resets the live session onto a fresh epoch.
     pub fn reset(
         &mut self,

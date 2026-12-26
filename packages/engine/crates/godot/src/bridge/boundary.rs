@@ -1,6 +1,6 @@
 use super::*;
 
-pub(super) fn boundary_from_variant(
+pub(crate) fn boundary_from_variant(
     variant: &Variant,
 ) -> Result<crate::abi::boundary::BoundaryValue, ::client::contracts::ClientError> {
     boundary_from_variant_at(

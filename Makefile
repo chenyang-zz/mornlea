@@ -29,7 +29,7 @@ CI_VALIDATE_CANDIDATE_SHA = bash -c '[[ "$$CI_CANDIDATE_SHA" =~ ^([0-9a-f]{40}|[
 # Go workspace patterns do not cross module boundaries.
 GO_TEST_MODULES := ./packages/contracts ./packages/shared ./packages/server ./packages/client ./packages/tools
 
-.PHONY: help run build build-linux-server test test-race test-race-short test-race-changed test-multiplayer bench-multiplayer archcheck comment-language-check ci-preflight fmt clean visual-check visual-update rust rust-check dev-check companion-agent-check companion-agent-integration agent-planner agent-implementer agent-gates godot-build godot-export-linux godot-check godot-asset-check godot-project-check godot-python-check godot-input-check godot-camera-check godot-entity-check godot-environment-check godot-hud-check godot-smoke godot-capability-check
+.PHONY: help run build build-linux-server test test-race test-race-short test-race-changed test-multiplayer bench-multiplayer archcheck comment-language-check ci-preflight fmt clean visual-check visual-update rust rust-check dev-check companion-agent-check companion-agent-integration agent-planner agent-implementer agent-gates godot-build godot-export-linux godot-check godot-asset-check godot-project-check godot-smoke godot-capability-check
 .PHONY: ci-rust-quality ci-native-linux ci-native-macos ci-verify-linux-artifact ci-verify-macos-artifact ci-linux-quality ci-race-server ci-race-rest ci-race-client ci-integration-server ci-integration-client
 
 .PHONY: install-hooks check-changed vet
@@ -88,12 +88,6 @@ help:
 		'  make godot-check         Optional pilot gate: load the Godot project headlessly' \
 		'  make godot-asset-check   Optional pilot gate: verify generated Godot assets match their inputs' \
 		'  make godot-project-check Optional pilot gate: validate the Godot project structure' \
-		'  make godot-python-check  Optional pilot gate: locked Godot Python static and unit checks' \
-		'  make godot-input-check   Optional pilot gate: validate desktop semantic input' \
-		'  make godot-camera-check  Optional pilot gate: validate typed camera mapping' \
-		'  make godot-entity-check  Optional pilot gate: validate remote-player presentation' \
-		'  make godot-environment-check Optional pilot gate: validate typed environment presentation' \
-		'  make godot-hud-check      Optional pilot gate: validate confirmed HUD presentation' \
 		'  make godot-smoke         Optional pilot gate: 100-iteration isolated Godot headless smoke' \
 		'  make godot-capability-check Optional pilot gate: validate disabled coarse capability reservations' \
 		'  make fmt              格式化全部 Rust 与 Go 源码' \
@@ -276,10 +270,9 @@ agent-implementer:
 	./scripts/agents/run-agent.sh implementer
 
 # godot-*: optional pilot gates for the Godot client migration. They touch the
-# Godot/Python runtime ONLY when explicitly invoked; legacy targets (build,
+# Godot Rust runtime ONLY when explicitly invoked; legacy targets (build,
 # test, run and friends) must not depend on them or probe scripts/godot.
 godot-build:
-	scripts/godot/build-python-runtime.sh --verify --offline
 	scripts/godot/build-extension.sh --profile debug
 	scripts/godot/build-extension.sh --profile release --verify
 
@@ -295,26 +288,8 @@ godot-asset-check:
 godot-project-check:
 	scripts/godot/validate-project.sh
 
-godot-python-check:
-	scripts/godot/python-check.sh --locked
-
-godot-input-check:
-	scripts/godot/input-check.sh
-
-godot-camera-check:
-	scripts/godot/camera-check.sh
-
-godot-entity-check:
-	scripts/godot/entity-check.sh
-
-godot-environment-check:
-	scripts/godot/environment-check.sh
-
-godot-hud-check:
-	scripts/godot/hud-check.sh
-
 godot-smoke:
-	scripts/godot/smoke.sh --iterations 100 --isolated-python
+	scripts/godot/smoke.sh --iterations 100 --isolated
 
 godot-capability-check:
 	scripts/godot/capability-check.sh

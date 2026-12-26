@@ -89,7 +89,7 @@ pub(crate) const RUST_FACADE_METHODS: [&str; 8] = [
 
 mod api_rust;
 mod api_terrain;
-mod boundary;
+pub(crate) mod boundary;
 use boundary::*;
 
 fn variant_field<T: godot::meta::FromGodot>(dictionary: &VarDictionary, name: &str) -> Option<T> {

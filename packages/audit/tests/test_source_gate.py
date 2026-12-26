@@ -218,7 +218,6 @@ def test_source_scope_reports_all_violations_and_skips_nonproduction_lines(stage
         "packages/shared/testdata/input.go",
         "packages/agent/docs/guide.py",
         "packages/client/vendor/image.c",
-        "apps/mornlea-godot/addons/py4godot/upstream.py",
         "apps/mornlea-godot/assets/generated/data.gd",
         "scripts/helper.py",
         "docs/example.rs",

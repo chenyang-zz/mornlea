@@ -11,7 +11,7 @@ case "$(uname -s)-$(uname -m)" in
     ;;
   Linux-x86_64)
     # Compile outside the checkout and reuse only a helper for this source hash.
-    cache_root="${MORNLEA_PY4GODOT_CACHE_DIR:-/tmp/mornlea-py4godot-cache}/network-denial"
+    cache_root="${MORNLEA_GODOT_CACHE_DIR:-/tmp/mornlea-godot-cache}/network-denial"
     [[ "${cache_root}" == /* ]] || { printf 'network-denial cache must be absolute\n' >&2; exit 1; }
     mkdir -p -- "${cache_root}"
     cache_root="$(cd -- "${cache_root}" && pwd -P)"

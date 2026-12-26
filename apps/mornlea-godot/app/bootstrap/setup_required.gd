@@ -1,8 +1,5 @@
 extends Control
 
-# This view depends only on built-in Godot controls so diagnostics survive a missing
-# Python runtime or project bridge.
-
 func configure(
 	target: String,
 	missing: PackedStringArray,

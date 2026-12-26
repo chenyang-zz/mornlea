@@ -115,9 +115,6 @@ def collect_first_party_sources(root: Path) -> list[Source]:
             rel_dir = os.path.relpath(current_dir, root).replace("\\", "/")
             filtered_dirs = []
             for d in dirnames:
-                sub_rel = f"{rel_dir}/{d}" if rel_dir != "." else d
-                if sub_rel == "apps/mornlea-godot/addons/py4godot":
-                    continue
                 if d in EXCLUDED_DIRECTORIES:
                     continue
                 filtered_dirs.append(d)

@@ -230,6 +230,24 @@ impl MornleaClientBridge {
         })
     }
 
+    pub(crate) fn pull_typed_frame_variant(
+        &mut self,
+        token: CoreTokenValue,
+        epoch: ::client::SessionEpoch,
+    ) -> Result<VarDictionary, ::client::contracts::ClientError> {
+        crate::abi::boundary::guard_native(Self::on_main_thread(), || {
+            let frame = self.rust_cores.pull_typed_snapshot(token, epoch)?;
+            let rendered =
+                crate::abi::boundary::render_frame(&frame, &self.rust_cores.slot_limits(token)?)?;
+            let dict =
+                variant_from_boundary::<true>(&rendered, &mut std::collections::HashMap::new())
+                    .try_to::<VarDictionary>()
+                    .map_err(|_| ::client::contracts::ClientError::Internal)?;
+            retire_terrain(self.terrain.as_mut(), &self.rust_cores);
+            Ok(dict)
+        })
+    }
+
     pub(crate) fn present_terrain_typed(
         &mut self,
         token: CoreTokenValue,

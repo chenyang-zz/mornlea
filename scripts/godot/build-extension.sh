@@ -171,8 +171,8 @@ if [[ "${verify}" == "true" ]]; then
     exit 1
   fi
   printf '%s\n' "${output}"
-  if [[ "${output}" == *"SCRIPT ERROR:"* || "${output}" == *"ERROR:"* || "${output}" != *"Python bridge host check passed."* ]]; then
-    printf 'Python bridge host verification failed.\n' >&2
+  if [[ "${output}" == *"SCRIPT ERROR:"* || "${output}" == *"ERROR:"* || "${output}" != *"Rust bridge host check passed."* ]]; then
+    printf 'Rust bridge host verification failed.\n' >&2
     exit 1
   fi
 fi

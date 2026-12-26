@@ -171,8 +171,7 @@ def test_local_checks_route_by_host_and_stop_at_first_failure(
         "ci/run-integration-server.sh",
         "godot/rollback-check.sh",
         "godot/fetch.sh",
-        "godot/build-python-runtime.sh",
-        "godot/python-runtime-check.sh",
+        "godot/openable-smoke.sh",
     ):
         _write_executable(tmp_path / "scripts" / script, _ci_recorder_source(script))
     _write_executable(
@@ -219,7 +218,7 @@ def test_local_checks_route_by_host_and_stop_at_first_failure(
         "ci/run-integration-server.sh\t" in mac and "make\tci-integration-client" in mac
     )
     assert "ci/doctor.sh\tgodot-static" in mac
-    assert mac[-1] == "godot/python-runtime-check.sh\t--exported\t--offline"
+    assert mac[-1] == "godot/openable-smoke.sh\t--without-native"
     assert run("macos-arm64", 2) == mac[:2]
     linux = run("linux-amd64")
     assert linux[2:7] == [

@@ -115,7 +115,7 @@ def architecture_gdscript_violations(
     project_root = repo_root / GODOT_PROJECT_ROOT
     if project_root.is_dir():
         for dirpath, dirnames, filenames in os.walk(project_root):
-            for skip in [".godot", ".venv", "tests", "py4godot"]:
+            for skip in [".godot", ".venv", "tests"]:
                 if skip in dirnames:
                     dirnames.remove(skip)
             for f in filenames:

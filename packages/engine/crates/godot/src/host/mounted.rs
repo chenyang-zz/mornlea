@@ -8,6 +8,7 @@ use crate::bridge::MornleaClientBridge;
 use crate::features::actors::MornleaActorsFeature;
 use crate::features::desktop_input::MornleaDesktopInput;
 use crate::features::hud_bar::MornleaHudBar;
+use crate::features::mining_overlay::MornleaMiningOverlay;
 use crate::features::player_view::MornleaPlayerViewFeature;
 use crate::features::session::MornleaSessionFeature;
 use crate::features::world::MornleaWorldFeature;
@@ -17,6 +18,7 @@ pub(crate) enum MountedFeature {
     Actors(Gd<MornleaActorsFeature>),
     DesktopInput(Gd<MornleaDesktopInput>),
     PlayerView(Gd<MornleaPlayerViewFeature>),
+    MiningOverlay(Gd<MornleaMiningOverlay>),
     HudBar(Gd<MornleaHudBar>),
     World(Gd<MornleaWorldFeature>),
     Generic(Gd<Node>),
@@ -36,6 +38,9 @@ impl MountedFeature {
         if let Ok(n) = node.clone().try_cast::<MornleaPlayerViewFeature>() {
             return Self::PlayerView(n);
         }
+        if let Ok(n) = node.clone().try_cast::<MornleaMiningOverlay>() {
+            return Self::MiningOverlay(n);
+        }
         if let Ok(n) = node.clone().try_cast::<MornleaHudBar>() {
             return Self::HudBar(n);
         }
@@ -45,12 +50,16 @@ impl MountedFeature {
         Self::Generic(node)
     }
 
+    pub(crate) fn accepts_generic_typed_frame(&self) -> bool {
+        matches!(self, Self::Generic(node) if node.has_method("apply_typed_frame"))
+    }
+
     pub(crate) fn validate(&mut self, feature_id: &str) -> Result<(), String> {
         let expected = match self {
             Self::Session(_) => "session",
             Self::Actors(_) => "actors",
             Self::DesktopInput(_) => "platform.desktop.input",
-            Self::PlayerView(_) => "player_view",
+            Self::PlayerView(_) | Self::MiningOverlay(_) => "player_view",
             Self::HudBar(_) => "ui",
             Self::World(_) => "world",
             Self::Generic(node) => {
@@ -103,6 +112,7 @@ impl MountedFeature {
                 Ok(())
             }
             Self::PlayerView(n) => n.bind_mut().bind_bridge(bridge).map_err(str::to_string),
+            Self::MiningOverlay(n) => n.bind_mut().bind_bridge(bridge).map_err(str::to_string),
             Self::HudBar(n) => n.bind_mut().bind_parent_host().map_err(str::to_string),
             Self::World(n) => n.bind_mut().bind_bridge(bridge.clone()),
             Self::Generic(node) => {
@@ -126,6 +136,10 @@ impl MountedFeature {
                 Ok(())
             }
             Self::PlayerView(n) => n.bind_mut().activate(epoch).map_err(str::to_string),
+            Self::MiningOverlay(n) => {
+                n.bind_mut().reset();
+                Ok(())
+            }
             Self::HudBar(n) => {
                 n.bind_mut().activate(epoch);
                 Ok(())
@@ -145,6 +159,7 @@ impl MountedFeature {
             Self::Actors(n) => n.bind_mut().reset(epoch),
             Self::DesktopInput(n) => n.bind_mut().reset(epoch),
             Self::PlayerView(n) => n.bind_mut().reset(epoch),
+            Self::MiningOverlay(n) => n.bind_mut().reset(),
             Self::HudBar(n) => n.bind_mut().reset(),
             Self::World(n) => n.bind_mut().reset(epoch),
             Self::Generic(node) => {
@@ -171,6 +186,10 @@ impl MountedFeature {
                 n.bind_mut().deactivate();
                 n.queue_free();
             }
+            Self::MiningOverlay(mut n) => {
+                n.bind_mut().deactivate();
+                n.queue_free();
+            }
             Self::HudBar(mut n) => {
                 n.bind_mut().deactivate();
                 n.queue_free();
@@ -192,6 +211,7 @@ impl MountedFeature {
             Self::Actors(mut n) => n.queue_free(),
             Self::DesktopInput(mut n) => n.queue_free(),
             Self::PlayerView(mut n) => n.queue_free(),
+            Self::MiningOverlay(mut n) => n.queue_free(),
             Self::HudBar(mut n) => n.queue_free(),
             Self::World(mut n) => n.queue_free(),
             Self::Generic(mut n) => n.queue_free(),
@@ -214,12 +234,24 @@ impl MountedFeature {
                 Ok(())
             }
             Self::PlayerView(n) => n.bind_mut().apply_frame(frame),
+            Self::MiningOverlay(n) => {
+                n.bind_mut().apply_frame(frame);
+                Ok(())
+            }
             Self::HudBar(n) => {
                 n.bind_mut().apply_frame(frame);
                 Ok(())
             }
             Self::World(n) => n.bind_mut().apply_frame(frame),
             Self::Generic(_) => Ok(()),
+        }
+    }
+
+    pub(crate) fn apply_generic_typed_frame(&mut self, frame: &VarDictionary) {
+        if let Self::Generic(node) = self
+            && node.has_method("apply_typed_frame")
+        {
+            node.call("apply_typed_frame", &[frame.to_variant()]);
         }
     }
 }
