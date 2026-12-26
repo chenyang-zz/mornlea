@@ -169,4 +169,4 @@ Several player notes are written in Chinese.
 
 The project is [MIT](LICENSE).
 
-The embedded default block textures are a renamed subset of [Pastelcraft](https://modrinth.com/resourcepack/pastelcraft) by XradicalD (Square Dreams), also MIT. Attribution is in [packages/client/assets/packs/pastelcraft/ATTRIBUTION.md](packages/client/assets/packs/pastelcraft/ATTRIBUTION.md). Unmapped layers fall back to procedural textures.
+The embedded default block textures are a renamed subset of [Pastelcraft](https://modrinth.com/resourcepack/pastelcraft) by XradicalD (Square Dreams), also MIT. Attribution is in [assets/packs/pastelcraft/ATTRIBUTION.md](assets/packs/pastelcraft/ATTRIBUTION.md). Unmapped layers fall back to procedural textures.

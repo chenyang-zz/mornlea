@@ -184,8 +184,8 @@ fn dense_and_compact_chunks_match_go_and_reuse_output() {
 }
 
 #[test]
-fn seed42_nonorigin_chunks_match_existing_go_golden() {
-    let golden = include_str!("../../../../../shared/worldgen/testdata/golden_seed42.txt");
+fn seed42_nonorigin_chunks_match_golden_hashes() {
+    let golden = include_str!("../testdata/golden_seed42.txt");
     let mut generator = ChunkGenerator::try_new(42, false).expect("generator");
     for line in golden.lines() {
         let (position, expected) = line.split_once(' ').expect("golden row");

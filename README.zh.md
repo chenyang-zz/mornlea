@@ -169,4 +169,4 @@ apps/
 
 项目本身是 [MIT](LICENSE)。
 
-内嵌的默认方块材质是 [Pastelcraft](https://modrinth.com/resourcepack/pastelcraft)（作者 XradicalD，Square Dreams）的重命名子集，同样是 MIT。署名见 [packages/client/assets/packs/pastelcraft/ATTRIBUTION.md](packages/client/assets/packs/pastelcraft/ATTRIBUTION.md)。没有映射的层回退到程序化材质。
+内嵌的默认方块材质是 [Pastelcraft](https://modrinth.com/resourcepack/pastelcraft)（作者 XradicalD，Square Dreams）的重命名子集，同样是 MIT。署名见 [assets/packs/pastelcraft/ATTRIBUTION.md](assets/packs/pastelcraft/ATTRIBUTION.md)。没有映射的层回退到程序化材质。

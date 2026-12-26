@@ -16,7 +16,7 @@ SERVER := ./packages/server/cmd/mornlea-server
 SERVER_BINARY := bin/mornlea-server
 MORNLEA_DYLIB := bin/libmornlea_engine.dylib
 MORNLEA_SO := bin/libmornlea_engine.so
-PASTELCRAFT_NOTICE_DIR := packages/client/assets/packs/pastelcraft
+PASTELCRAFT_NOTICE_DIR := assets/packs/pastelcraft
 PASTELCRAFT_NOTICE_DEST := bin/third-party/pastelcraft
 ARGS ?=
 

@@ -12,7 +12,7 @@ def test_desktop_package_ships_native_libraries_and_default_notices(
     release = tmp_path / "packages/engine/target/release"
     release.mkdir(parents=True)
     (release / "libmornlea_engine.dylib").write_text("engine")
-    pack = Path("packages/client/assets/packs/pastelcraft")
+    pack = Path("assets/packs/pastelcraft")
     notices = ("ATTRIBUTION.md", "LICENSE.txt", "PROVENANCE.json")
     (tmp_path / pack).mkdir(parents=True)
     for name in notices:

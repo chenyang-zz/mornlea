@@ -43,8 +43,8 @@ const SENTINEL: u8 = 0xa5;
 
 /// Reads the committed Go chunk-snapshot fixture verbatim.
 fn read_go_snapshot_fixture() -> Vec<u8> {
-    let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../../packages/shared/network/codec/testdata/chunk-snapshot-v1.bin");
+    let path =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("tests/testdata/chunk-snapshot-v1.bin");
     fs::read(&path).unwrap_or_else(|err| panic!("read {}: {err}", path.display()))
 }
 

@@ -14,21 +14,15 @@ use storage::{ContainerSnapshot, ItemStack, StorageKind};
 pub(crate) const FIXTURES: [(&str, &str); 3] = [
     (
         "running_surface_capped",
-        include_str!(
-            "../../../../../server/server/testdata/companion_planning/running_surface_capped.json"
-        ),
+        include_str!("../../tests/testdata/companion_planning/running_surface_capped.json"),
     ),
     (
         "planning_world_bottom_sparse",
-        include_str!(
-            "../../../../../server/server/testdata/companion_planning/planning_world_bottom_sparse.json"
-        ),
+        include_str!("../../tests/testdata/companion_planning/planning_world_bottom_sparse.json"),
     ),
     (
         "queued_negative_world_top",
-        include_str!(
-            "../../../../../server/server/testdata/companion_planning/queued_negative_world_top.json"
-        ),
+        include_str!("../../tests/testdata/companion_planning/queued_negative_world_top.json"),
     ),
 ];
 
