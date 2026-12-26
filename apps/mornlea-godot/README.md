@@ -2,7 +2,7 @@
 doc_id: godot-client-project
 language: en
 counterpart: README.zh.md
-doc_revision: 2026-12-24.2
+doc_revision: 2026-12-26.1
 ---
 
 # Mornlea Godot Client
@@ -13,7 +13,7 @@ This directory is the stable Godot project root for the desktop client pilot and
 
 The Godot and Rust application runs on the CPU only in this phase. This applies to simulation, mesh preparation, scene rendering and the HUD. This phase requires no GPU support, GPU tuning or benchmarks on GPU hardware.
 
-On macOS, the client detects `Apple Software Renderer` and rasterizes solid terrain and cutout plants at the viewport resolution. Godot uses the resulting depth for water, actors and mining cracks. The client reuses the image until the camera, viewport, light or visible geometry changes.
+On macOS (`Apple Software Renderer`) and Linux (`llvmpipe`), the client detects the software renderer and rasterizes solid terrain and cutout plants at the viewport resolution. Godot uses the resulting depth for water, actors and mining cracks. The client reuses the image until the camera, viewport, light or visible geometry changes.
 
 On Linux with Mesa, use llvmpipe to render on the CPU. The command for joining a Rust server below selects the software driver. Check the Godot startup log for `llvmpipe`. The `gl_compatibility` setting alone does not select a CPU renderer. On hosts without an audio device, add `--audio-driver Dummy` before `--path`.
 

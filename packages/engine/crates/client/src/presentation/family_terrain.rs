@@ -97,6 +97,21 @@ fn held_revision(view: &ProjectionView<'_>, dimension: Dimension, chunk: ChunkPo
         .copied()
 }
 
+/// The confirmed content revision of one near section. Streaming queues track
+/// per-section revisions so untouched sections in an edited chunk stay live.
+fn held_section_revision(
+    view: &ProjectionView<'_>,
+    queue: &PreparationQueue,
+    dimension: Dimension,
+    section: crate::preparation::SectionKey,
+) -> Option<u64> {
+    if queue.streaming_near() {
+        view.mirror().world().section_revision(dimension, section)
+    } else {
+        held_revision(view, dimension, section.chunk())
+    }
+}
+
 /// The visibility class of one full terrain key; it always matches the key
 /// tag, which the checked record constructor enforces again.
 fn visibility_of(key: &TerrainKey) -> TerrainVisibility {

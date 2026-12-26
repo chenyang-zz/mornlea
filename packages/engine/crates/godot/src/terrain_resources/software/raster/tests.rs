@@ -45,6 +45,7 @@ fn quad(distance: f32, layer: u16) -> Quad {
 fn solid(quads: &[Quad]) -> Surface<'_> {
     Surface {
         origin: [0.; 3],
+        bounds: None,
         quads,
         cutout: false,
     }
@@ -277,17 +278,127 @@ fn non_finite_daylight_renders_finite_dark_pixels() {
 fn nan_footprint_falls_back_to_mip0_and_enforces_cutout_discard() {
     let mut layer = [[0u8; 4]; 341];
     layer[0] = [255, 128, 0, 0];
-    let linear = std::array::from_fn(|i| (i as f32 / 255.0).powf(2.2));
-    let opaque = Material {
+    let linear = linear_lut();
+    let log2_table = log2_lut();
+    let opaque = scanline::Material {
         layer: &layer,
         cutout: false,
     };
-    let cutout = Material {
+    let cutout = scanline::Material {
         layer: &layer,
         cutout: true,
     };
-    let color = opaque.sample(0.0, 0.0, f32::NAN, &linear).expect("opaque");
+    let color = opaque
+        .sample(0.0, 0.0, f32::NAN, linear, log2_table)
+        .expect("opaque");
     assert!(color.iter().all(|c| c.is_finite()));
     assert_eq!(color[0], 1.0);
-    assert_eq!(cutout.sample(0.0, 0.0, f32::NAN, &linear), None);
+    assert_eq!(cutout.sample(0.0, 0.0, f32::NAN, linear, log2_table), None);
+}
+
+#[test]
+fn frustum_bounds_and_parallel_strips_match_unbounded_render() {
+    let mut atlas = [0u8; 2 * ATLAS_LAYER_BYTES];
+    for p in atlas[..ATLAS_LAYER_BYTES].chunks_exact_mut(4) {
+        p.copy_from_slice(&[80, 180, 60, 255]);
+    }
+    for (i, p) in atlas[ATLAS_LAYER_BYTES..].chunks_exact_mut(4).enumerate() {
+        p.copy_from_slice(&[200, 90, 40, if i % 3 == 0 { 0 } else { 255 }]);
+    }
+    let visible = [quad(2.5, 0)];
+    let cutout = [quad(2.0, 1)];
+    let behind = [quad(2.0, 0)];
+    let unbounded = [
+        solid(&visible),
+        Surface {
+            cutout: true,
+            ..solid(&cutout)
+        },
+        Surface {
+            origin: [0.0, 0.0, 20.0],
+            ..solid(&behind)
+        },
+    ];
+    let bounded = [
+        Surface {
+            bounds: Some(([-2.5, -2.5, -2.5], [2.5, 2.5, -2.5])),
+            ..unbounded[0]
+        },
+        Surface {
+            bounds: Some(([-2.0, -2.0, -2.0], [2.0, 2.0, -2.0])),
+            ..unbounded[1]
+        },
+        Surface {
+            bounds: Some(([-2.0, -2.0, -2.0], [2.0, 2.0, -2.0])),
+            ..unbounded[2]
+        },
+    ];
+    let size = 64;
+    let mut out_a = vec![[0.0; 4]; size * size];
+    let mut out_b = vec![[0.0; 4]; size * size];
+    render(&camera(size), &unbounded, &atlas, &mut out_a);
+    render(&camera(size), &bounded, &atlas, &mut out_b);
+    assert_eq!(out_a, out_b);
+    assert!(out_a.iter().any(|p| p[3] > 0.0));
+}
+
+#[test]
+fn inline_rounding_and_log2_match_std_math() {
+    for value in [
+        -1e20_f32,
+        -2_147_483_904.0,
+        -2_147_483_648.0,
+        -16.25,
+        -16.0,
+        -1.0001,
+        -1.0,
+        -0.0001,
+        -0.0,
+        0.0,
+        0.0001,
+        1.0,
+        15.9999,
+        16.0,
+        16_777_215.0,
+        2_147_483_520.0,
+        2_147_483_648.0,
+        1e20,
+        f32::NEG_INFINITY,
+        f32::INFINITY,
+        f32::NAN,
+    ] {
+        assert_eq!(scanline::floor_i32(value), value.floor() as i32, "{value}");
+    }
+
+    let limit = 450;
+    for value in [
+        f64::NEG_INFINITY,
+        -100.5,
+        -1.0,
+        -0.0,
+        0.0,
+        1e-9,
+        1.0,
+        1.000_001,
+        449.0,
+        449.000_001,
+        450.0,
+        450.5,
+        1e20,
+        f64::INFINITY,
+        f64::NAN,
+    ] {
+        assert_eq!(
+            scanline::ceil_clamped_usize(value, limit),
+            (value.ceil() as usize).min(limit),
+            "{value}"
+        );
+    }
+
+    let log2_table = log2_lut();
+    for step in 1..256 {
+        let area = step as f32 + 0.375;
+        let err = (scanline::fast_log2(area, log2_table) - area.log2()).abs();
+        assert!(err < 1e-5, "area={area} err={err}");
+    }
 }

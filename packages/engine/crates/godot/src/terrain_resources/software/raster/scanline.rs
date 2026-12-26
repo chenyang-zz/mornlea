@@ -1,0 +1,277 @@
+use crate::bridge::ATLAS_LAYER_BYTES;
+
+const MIP_STARTS: [usize; 5] = [0, 256, 320, 336, 340];
+
+static LINEAR_LUT: std::sync::OnceLock<[f32; 256]> = std::sync::OnceLock::new();
+static LOG2_LUT: std::sync::OnceLock<[f32; 257]> = std::sync::OnceLock::new();
+
+#[derive(Clone, Copy)]
+pub(super) struct Interpolants {
+    pub(super) depth: f64,
+    pub(super) inv_w: f64,
+    pub(super) u_over_w: f64,
+    pub(super) v_over_w: f64,
+    pub(super) light_over_w: f64,
+}
+
+impl Interpolants {
+    fn sub(self, other: Self) -> Self {
+        Self {
+            depth: self.depth - other.depth,
+            inv_w: self.inv_w - other.inv_w,
+            u_over_w: self.u_over_w - other.u_over_w,
+            v_over_w: self.v_over_w - other.v_over_w,
+            light_over_w: self.light_over_w - other.light_over_w,
+        }
+    }
+
+    pub(super) fn step(self, delta: Self, distance: f64) -> Self {
+        Self {
+            depth: self.depth + delta.depth * distance,
+            inv_w: self.inv_w + delta.inv_w * distance,
+            u_over_w: self.u_over_w + delta.u_over_w * distance,
+            v_over_w: self.v_over_w + delta.v_over_w * distance,
+            light_over_w: self.light_over_w + delta.light_over_w * distance,
+        }
+    }
+
+    pub(super) fn plane_gradients(a: &Screen, b: &Screen, c: &Screen, area: f64) -> (Self, Self) {
+        let inv_area = area.recip();
+        let (bx, by) = (b.x - a.x, b.y - a.y);
+        let (cx, cy) = (c.x - a.x, c.y - a.y);
+        let db = b.values.sub(a.values);
+        let dc = c.values.sub(a.values);
+        let dx = Self {
+            depth: (db.depth * cy - dc.depth * by) * inv_area,
+            inv_w: (db.inv_w * cy - dc.inv_w * by) * inv_area,
+            u_over_w: (db.u_over_w * cy - dc.u_over_w * by) * inv_area,
+            v_over_w: (db.v_over_w * cy - dc.v_over_w * by) * inv_area,
+            light_over_w: (db.light_over_w * cy - dc.light_over_w * by) * inv_area,
+        };
+        let dy = Self {
+            depth: (dc.depth * bx - db.depth * cx) * inv_area,
+            inv_w: (dc.inv_w * bx - db.inv_w * cx) * inv_area,
+            u_over_w: (dc.u_over_w * bx - db.u_over_w * cx) * inv_area,
+            v_over_w: (dc.v_over_w * bx - db.v_over_w * cx) * inv_area,
+            light_over_w: (dc.light_over_w * bx - db.light_over_w * cx) * inv_area,
+        };
+        (dx, dy)
+    }
+}
+
+#[derive(Clone, Copy)]
+pub(super) struct Screen {
+    pub(super) x: f64,
+    pub(super) y: f64,
+    pub(super) values: Interpolants,
+}
+
+pub(super) struct PreparedTriangle {
+    pub(super) a: Screen,
+    pub(super) b_x: f64,
+    pub(super) b_y: f64,
+    pub(super) ac_slope: f64,
+    pub(super) ab_slope: f64,
+    pub(super) bc_slope: f64,
+    pub(super) start: u32,
+    pub(super) end: u32,
+    pub(super) dx: Interpolants,
+    pub(super) dy: Interpolants,
+    pub(super) layer: u16,
+    pub(super) cutout: bool,
+}
+
+pub(super) fn linear_lut() -> &'static [f32; 256] {
+    LINEAR_LUT.get_or_init(|| std::array::from_fn(|i| (i as f32 / 255.0).powf(2.2)))
+}
+
+pub(super) fn log2_lut() -> &'static [f32; 257] {
+    LOG2_LUT.get_or_init(|| std::array::from_fn(|i| (1.0 + i as f32 / 256.0).log2()))
+}
+
+/// Exact `value.floor() as i32` without calling libm `floorf` on baseline x86-64.
+#[inline]
+pub(super) fn floor_i32(value: f32) -> i32 {
+    let truncated = value as i32;
+    truncated.saturating_sub(i32::from((truncated as f32) > value))
+}
+
+/// Exact `(value.ceil() as usize).min(limit)` without calling libm `ceil`.
+#[inline]
+pub(super) fn ceil_clamped_usize(value: f64, limit: usize) -> usize {
+    if value.is_nan() || value <= 0.0 {
+        return 0;
+    }
+    if value >= limit as f64 {
+        return limit;
+    }
+    let truncated = value as usize;
+    truncated + usize::from((truncated as f64) < value)
+}
+
+#[inline]
+fn linear_interp(linear: &[f32; 256], value: f32) -> f32 {
+    let clamped = value.clamp(0.0, 255.0);
+    let index = (clamped as usize).min(254);
+    let t = clamped - index as f32;
+    linear[index] + (linear[index + 1] - linear[index]) * t
+}
+
+/// Fast `log2(area)` for finite `area` in `(1.0, 256.0)` via IEEE-754 exponent
+/// extraction and a 257-entry mantissa LUT (max error < 3e-6).
+#[inline]
+pub(super) fn fast_log2(area: f32, log2_table: &[f32; 257]) -> f32 {
+    let bits = area.to_bits();
+    let exponent = ((bits >> 23) as i32 - 127) as f32;
+    let index = ((bits >> 15) & 0xff) as usize;
+    let frac = ((bits & 0x7fff) as f32) * (1.0 / 32768.0);
+    exponent + log2_table[index] + (log2_table[index + 1] - log2_table[index]) * frac
+}
+
+pub(super) struct Material<'a> {
+    pub(super) layer: &'a [[u8; 4]],
+    pub(super) cutout: bool,
+}
+
+impl Material<'_> {
+    #[inline]
+    fn sample_mip0(&self, u: f32, v: f32, linear: &[f32; 256]) -> Option<[f32; 3]> {
+        let x = (floor_i32(u * 16.0) & 15) as usize;
+        let y = (floor_i32(v * 16.0) & 15) as usize;
+        let [r, g, b, a] = self.layer[y * 16 + x];
+        (!self.cutout || a >= 128)
+            .then(|| [linear[r as usize], linear[g as usize], linear[b as usize]])
+    }
+
+    #[inline]
+    fn sample_mip4(&self, linear: &[f32; 256]) -> Option<[f32; 3]> {
+        let [r, g, b, a] = self.layer[340];
+        (!self.cutout || a >= 128)
+            .then(|| [linear[r as usize], linear[g as usize], linear[b as usize]])
+    }
+
+    pub(super) fn sample(
+        &self,
+        u: f32,
+        v: f32,
+        area: f32,
+        linear: &[f32; 256],
+        log2_table: &[f32; 257],
+    ) -> Option<[f32; 3]> {
+        if area.is_nan() || area <= 1.0 {
+            return self.sample_mip0(u, v, linear);
+        }
+        if area >= 256.0 {
+            return self.sample_mip4(linear);
+        }
+        let x = (floor_i32(u * 16.0) & 15) as usize;
+        let y = (floor_i32(v * 16.0) & 15) as usize;
+        let texel = |level: usize| {
+            let start = MIP_STARTS[level];
+            self.layer[start + (y >> level) * (16 >> level) + (x >> level)]
+        };
+        let lod = fast_log2(area, log2_table) * 0.5;
+        let level = (lod as usize).min(3);
+        let t = lod - level as f32;
+        let a = texel(level);
+        let b = texel(level + 1);
+        let blend = |i: usize| f32::from(a[i]) + (f32::from(b[i]) - f32::from(a[i])) * t;
+        if self.cutout && blend(3) < 127.5 {
+            return None;
+        }
+        Some(std::array::from_fn(|i| linear_interp(linear, blend(i))))
+    }
+}
+
+#[inline]
+fn shade_pixel(rgb: [f32; 3], light: f32, depth: f32) -> [f32; 4] {
+    let [r, g, b] = rgb.map(|c| {
+        let x = light * c;
+        (x * (2.51 * x + 0.03) / (x * (2.43 * x + 0.59) + 0.14)).clamp(0.0, 1.0)
+    });
+    [r, g, b, depth.min(1.0)]
+}
+
+#[inline]
+fn footprint_terms(d: Interpolants, u: f64, v: f64, inv_w: f64, offset: f64) -> (f64, f64) {
+    let du = d.u_over_w - u * d.inv_w;
+    let dv = d.v_over_w - v * d.inv_w;
+    let denom = inv_w + offset * d.inv_w;
+    (du * du + dv * dv, denom * denom)
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(super) fn rasterize_triangle(
+    pixels: &mut [[f32; 4]],
+    width: usize,
+    row_start: usize,
+    row_end: usize,
+    tri: &PreparedTriangle,
+    layers: &[[u8; ATLAS_LAYER_BYTES]],
+    linear: &[f32; 256],
+    log2_table: &[f32; 257],
+) {
+    let material = Material {
+        layer: layers[tri.layer as usize].as_chunks::<4>().0,
+        cutout: tri.cutout,
+    };
+    let r_lo = (tri.start as usize).max(row_start);
+    let r_hi = (tri.end as usize).min(row_end);
+    let dx = tri.dx;
+    let dy = tri.dy;
+    for row in r_lo..r_hi {
+        let y = row as f64;
+        let left = ceil_clamped_usize(tri.a.x + (y - tri.a.y) * tri.ac_slope, width);
+        let right = if y < tri.b_y {
+            ceil_clamped_usize(tri.a.x + (y - tri.a.y) * tri.ab_slope, width)
+        } else {
+            ceil_clamped_usize(tri.b_x + (y - tri.b_y) * tri.bc_slope, width)
+        };
+        let (lo, hi) = (left.min(right), left.max(right));
+        if lo >= hi {
+            continue;
+        }
+        let base = (row - row_start) * width;
+        let line = &mut pixels[base + lo..base + hi];
+        let row_values = tri.a.values.step(dy, y - tri.a.y);
+        let gy = if row % 2 == 0 { 1.0 } else { -1.0 };
+        let mut fx = lo as f64 - tri.a.x;
+        let mut depth = row_values.depth + dx.depth * fx;
+        for (x, pixel) in (lo..hi).zip(line) {
+            let d = depth as f32;
+            depth += dx.depth;
+            if !d.is_finite() || d <= pixel[3] {
+                fx += 1.0;
+                continue;
+            }
+            let inv_w = row_values.inv_w + dx.inv_w * fx;
+            if !inv_w.is_finite() || inv_w <= 0.0 {
+                fx += 1.0;
+                continue;
+            }
+            let w = inv_w.recip();
+            let u = (row_values.u_over_w + dx.u_over_w * fx) * w;
+            let v = (row_values.v_over_w + dx.v_over_w * fx) * w;
+            // Match the shader's 2x2 fragment derivatives. The finite
+            // difference of (u/w)/(1/w) uses the neighbor's reciprocal
+            // w, which matters at a cutout alpha threshold.
+            let gx = if x % 2 == 0 { 1.0 } else { -1.0 };
+            let (num_x, den_x) = footprint_terms(dx, u, v, inv_w, gx);
+            let (num_y, den_y) = footprint_terms(dy, u, v, inv_w, gy);
+            let rgb =
+                if den_x > 0.0 && den_y > 0.0 && num_x * 256.0 <= den_x && num_y * 256.0 <= den_y {
+                    material.sample_mip0(u as f32, v as f32, linear)
+                } else if den_x > 0.0 && den_y > 0.0 && (num_x >= den_x || num_y >= den_y) {
+                    material.sample_mip4(linear)
+                } else {
+                    let area = (num_x / den_x).max(num_y / den_y) * 256.0;
+                    material.sample(u as f32, v as f32, area as f32, linear, log2_table)
+                };
+            if let Some(rgb) = rgb {
+                let light = ((row_values.light_over_w + dx.light_over_w * fx) * w) as f32;
+                *pixel = shade_pixel(rgb, light, d);
+            }
+            fx += 1.0;
+        }
+    }
+}

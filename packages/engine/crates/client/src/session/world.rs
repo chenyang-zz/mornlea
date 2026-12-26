@@ -23,8 +23,23 @@ pub(super) struct ChunkContent {
     heights: [i16; 256],
     // Metadata revisions cannot replace the identity of held block content.
     revision: u64,
+    // Per-section revisions for center meshes versus neighbor 3x3x3 windows.
+    section_revisions: [u64; 24],
     window_revisions: [u64; 24],
     pub(super) bytes: usize,
+}
+
+fn is_full_opaque_non_emitter(block: u16) -> bool {
+    world::is_block_opaque(block)
+        && world::block_emission(block) == 0
+        && !matches!(
+            block,
+            domain::blocks::BARRIER | domain::blocks::FARMLAND_DRY | domain::blocks::FARMLAND_WET
+        )
+}
+
+fn same_external_optics(old: u16, new: u16) -> bool {
+    old == new || (is_full_opaque_non_emitter(old) && is_full_opaque_non_emitter(new))
 }
 
 pub(crate) struct MeshNeighborhood<'a>([Option<&'a ChunkContent>; 9]);
@@ -33,10 +48,10 @@ impl MeshNeighborhood<'_> {
     pub(crate) fn stamps(&self, window: Option<u8>) -> [Option<u64>; 9] {
         std::array::from_fn(|i| {
             let column = self.0[i]?;
-            // Publication keys always name the exact center content revision.
             Some(match window {
-                Some(section) if i != 4 => column.window_revisions[usize::from(section)],
-                _ => column.revision,
+                Some(section) if i == 4 => column.section_revisions[usize::from(section)],
+                Some(section) => column.window_revisions[usize::from(section)],
+                None => column.revision,
             })
         })
     }
@@ -320,6 +335,7 @@ impl WorldConfirmed {
                 sections,
                 heights,
                 revision: snapshot.revision(),
+                section_revisions: [snapshot.revision(); 24],
                 window_revisions: [snapshot.revision(); 24],
                 bytes,
             }),
@@ -327,6 +343,21 @@ impl WorldConfirmed {
         self.chunks.insert(key, snapshot.revision());
         self.content_bytes = next;
         Ok(())
+    }
+
+    /// Confirmed revision for one near section, falling back to the chunk
+    /// revision for metadata-only entries without block content.
+    pub(crate) fn section_revision(
+        &self,
+        dimension: Dimension,
+        section: SectionKey,
+    ) -> Option<u64> {
+        let chunk = section.chunk();
+        let key = (dimension.get(), i64::from(chunk.x()), i64::from(chunk.z()));
+        if let Some(content) = self.content.get(&key) {
+            return Some(content.section_revisions[usize::from(section.section())]);
+        }
+        self.chunks.get(&key).copied()
     }
 
     /// Applies exact source writes to a staged column, preserving the old Arc on refusal.
@@ -345,19 +376,34 @@ impl WorldConfirmed {
         }
         let prior = self.content.get(&key).ok_or(ClientError::InvalidState)?;
         let mut sections = prior.sections.clone();
+        let mut section_revisions = prior.section_revisions;
         let mut window_revisions = prior.window_revisions;
         let mut offset = 0;
         while offset < changes.changes().len() {
             let section = chunk_block_index(changes.changes()[offset].position()) as usize / 4096;
             let mut blocks = vec![0; BLOCKS_PER_SECTION];
             unpack_section(&sections[section].blocks, &mut blocks);
+            let mut section_changed = false;
+            let mut optics_changed = false;
             while offset < changes.changes().len()
                 && chunk_block_index(changes.changes()[offset].position()) as usize / 4096
                     == section
             {
                 let change = changes.changes()[offset];
-                blocks[chunk_block_index(change.position()) as usize % 4096] = change.block();
+                let local = chunk_block_index(change.position()) as usize % 4096;
+                let old = blocks[local];
+                let new = change.block();
+                if old != new {
+                    section_changed = true;
+                    if !same_external_optics(old, new) {
+                        optics_changed = true;
+                    }
+                    blocks[local] = new;
+                }
                 offset += 1;
+            }
+            if !section_changed {
+                continue;
             }
             let compact = if blocks.iter().all(|block| *block == blocks[0]) {
                 PalettedSection::single(blocks[0])
@@ -370,8 +416,14 @@ impl WorldConfirmed {
             }
             .map_err(|_| ClientError::InvalidInput)?;
             sections[section] = Arc::new(ConfirmedSection::new(compact));
-            window_revisions[section.saturating_sub(1)..=(section + 1).min(23)]
-                .fill(changes.new_revision());
+            if optics_changed {
+                let lo = section.saturating_sub(1);
+                let hi = (section + 1).min(23);
+                section_revisions[lo..=hi].fill(changes.new_revision());
+                window_revisions[lo..=hi].fill(changes.new_revision());
+            } else {
+                section_revisions[section] = changes.new_revision();
+            }
         }
         let bytes = ChunkContent::charge(sections.iter().map(|section| &section.blocks))?;
         let next = self.replacement_charge(&key, bytes, limits)?;
@@ -388,11 +440,12 @@ impl WorldConfirmed {
                 if old != top {
                     // A roof edit can change the direct sky seed many sections
                     // below it. Compare the height as seen by each 48-cell solve.
-                    for (si, revision) in window_revisions.iter_mut().enumerate() {
+                    for si in 0..24 {
                         let origin = MIN_Y + 16 * si as i32;
                         let relative = |height: i16| (i32::from(height) - origin).clamp(-17, 31);
                         if relative(old) != relative(top) {
-                            *revision = changes.new_revision();
+                            section_revisions[si] = changes.new_revision();
+                            window_revisions[si] = changes.new_revision();
                         }
                     }
                 }
@@ -404,6 +457,7 @@ impl WorldConfirmed {
                 sections,
                 heights,
                 revision: changes.new_revision(),
+                section_revisions,
                 window_revisions,
                 bytes,
             }),

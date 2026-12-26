@@ -27,7 +27,10 @@ fn coverage<'a>(
             continue;
         };
         if let Some(&required) = surfaces.get(key)
-            && held_revision(view, dimension, section.chunk()) == Some(key.content_revision())
+            && let Some(current) = held_section_revision(view, queue, dimension, *section)
+            && (current == key.content_revision()
+                || (queue.streaming_near()
+                    && queue.has_in_flight(key.epoch(), dimension, *key.key(), current)))
         {
             let column = sections.entry(section.chunk()).or_default();
             column.required |= required;
@@ -177,10 +180,20 @@ impl TerrainPublisher {
                 TerrainKey::Section(_) if incoming.contains(key.key()) => retire.push(key),
                 TerrainKey::Section(section) => {
                     let chunk = section.chunk();
-                    let revision = held_revision(view, key.dimension(), chunk);
+                    let revision = held_section_revision(view, queue, key.dimension(), section);
                     let tile = lod::tile_from_chunk(chunk);
                     let waiting = revision.is_none() && selection.waiting_for_shell(tile);
-                    if revision == Some(key.content_revision()) || waiting {
+                    let replacing = queue.streaming_near()
+                        && revision.is_some_and(|current| {
+                            current != key.content_revision()
+                                && queue.has_in_flight(
+                                    key.epoch(),
+                                    key.dimension(),
+                                    *key.key(),
+                                    current,
+                                )
+                        });
+                    if revision == Some(key.content_revision()) || waiting || replacing {
                         kept.push(key);
                     } else {
                         retire.push(key);

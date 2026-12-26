@@ -11,10 +11,41 @@ use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
+struct SurfaceQuads {
+    quads: Vec<Quad>,
+    min: [f32; 3],
+    max: [f32; 3],
+}
+
+impl Default for SurfaceQuads {
+    fn default() -> Self {
+        Self {
+            quads: Vec::new(),
+            min: [f32::INFINITY; 3],
+            max: [f32::NEG_INFINITY; 3],
+        }
+    }
+}
+
+impl SurfaceQuads {
+    fn extend(&mut self, vertices: &[ExpandedVertex]) {
+        for chunk in vertices.as_chunks::<4>().0 {
+            let quad = Quad::from_vertices(chunk);
+            for corner in &quad.corners {
+                for axis in 0..3 {
+                    self.min[axis] = self.min[axis].min(corner.position[axis]);
+                    self.max[axis] = self.max[axis].max(corner.position[axis]);
+                }
+            }
+            self.quads.push(quad);
+        }
+    }
+}
+
 #[derive(Default)]
 struct SectionQuads {
-    opaque: Vec<Quad>,
-    cutout: Vec<Quad>,
+    opaque: SurfaceQuads,
+    cutout: SurfaceQuads,
 }
 
 struct PlacedSection {
@@ -40,7 +71,7 @@ impl Scene {
         } else {
             &mut section.opaque
         };
-        dest.extend(vertices.as_chunks::<4>().0.iter().map(Quad::from_vertices));
+        dest.extend(vertices);
         true
     }
 
@@ -79,14 +110,15 @@ impl Scene {
     fn surfaces(&self) -> Vec<Surface<'_>> {
         let mut surfaces = Vec::with_capacity(self.placed.len() * 2);
         for section in self.placed.values() {
-            for (quads, cutout) in [
+            for (group, cutout) in [
                 (&section.quads.opaque, false),
                 (&section.quads.cutout, true),
             ] {
-                if !quads.is_empty() {
+                if !group.quads.is_empty() {
                     surfaces.push(Surface {
                         origin: section.origin,
-                        quads,
+                        bounds: Some((group.min, group.max)),
+                        quads: &group.quads,
                         cutout,
                     });
                 }
@@ -134,7 +166,8 @@ impl TerrainPass {
         let opaque = opaque.clone();
         let atlas = atlas.clone();
         let mut target = Target {
-            pixels: PackedFloat32Array::new(),
+            bytes: PackedByteArray::new(),
+            scratch: raster::Scratch::default(),
             texture: ImageTexture::new_gd(),
             material,
         };
@@ -221,7 +254,8 @@ fn camera(viewport: &Gd<Viewport>, opaque: &Gd<ShaderMaterial>) -> Option<Camera
 }
 
 struct Target {
-    pixels: PackedFloat32Array,
+    bytes: PackedByteArray,
+    scratch: raster::Scratch,
     texture: Gd<ImageTexture>,
     material: Gd<ShaderMaterial>,
 }
@@ -229,25 +263,29 @@ struct Target {
 impl Target {
     fn update(&mut self, camera: &Camera, surfaces: &[Surface<'_>], atlas: &[u8]) -> bool {
         let (width, height) = (camera.width, camera.height);
-        let Some(count) = width.checked_mul(height).and_then(|n| n.checked_mul(4)) else {
+        let Some(byte_len) = width
+            .checked_mul(height)
+            .and_then(|n| n.checked_mul(size_of::<[f32; 4]>()))
+        else {
             return false;
         };
-        if count > i32::MAX as usize / size_of::<f32>() {
+        if byte_len > i32::MAX as usize {
             return false;
         }
-        self.pixels.resize(count);
-        raster::render(
+        self.bytes.resize(byte_len);
+        raster::render_to_bytes_with_scratch(
             camera,
             surfaces,
             atlas,
-            self.pixels.as_mut_slice().as_chunks_mut::<4>().0,
+            self.bytes.as_mut_slice(),
+            &mut self.scratch,
         );
         let Some(image) = Image::create_from_data(
             width as i32,
             height as i32,
             false,
             Format::RGBAF,
-            &self.pixels.to_byte_array(),
+            &self.bytes,
         ) else {
             return false;
         };

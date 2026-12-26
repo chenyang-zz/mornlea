@@ -1252,3 +1252,176 @@ fn tight_refresh_budget_never_stalls_frame_publication() {
         }
     }
 }
+
+#[test]
+fn streaming_block_edit_keeps_untouched_and_replacing_sections_live_until_swap() {
+    use crate::FamilyOperation;
+    use crate::preparation::{LodConfig, LodStep, lod::LodSelection};
+    use domain::blocks::{AIR, DIRT, GRASS};
+
+    let dim = Dimension::OVERWORLD;
+    let registry = mesh_registry().unwrap();
+    let limits = ClientLimits::try_new().unwrap();
+    let (mut scheduler, queue, mut publisher) = owners(limits);
+    let mut queue = queue.parallel_near(true);
+    let config = LodConfig::try_new(false, 2, 2, LodStep::Four, 0).unwrap();
+    let mut selection = LodSelection::new(scheduler.epoch, dim, config, 1);
+    let budget = ClientWorkBudget::try_new(0, 8).unwrap();
+
+    let mut world = WorldConfirmed::default();
+    let chunk = ChunkPos::new(0, 0);
+    let neighbor = ChunkPos::new(1, 0);
+    column(&mut world, dim, chunk, 1);
+    column(&mut world, dim, neighbor, 1);
+    // Populate section 8 (y=68) and section 12 (y=132) in `chunk`, plus section 8 in `neighbor`.
+    let initial = BlockChanges::try_new(BlockChangesParts {
+        dimension: dim,
+        chunk,
+        base_revision: 1,
+        new_revision: 2,
+        changes: vec![
+            BlockChange::try_new(BlockPos::new(4, 68, 4), GRASS).unwrap(),
+            BlockChange::try_new(BlockPos::new(8, 132, 8), GRASS).unwrap(),
+        ]
+        .into_boxed_slice(),
+    })
+    .unwrap();
+    world.apply_changes(&initial, &limits).unwrap();
+    write_at(&mut world, BlockPos::new(16, 68, 4), 1, GRASS);
+
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    while publisher.published_resources().len() < 3 {
+        assert!(std::time::Instant::now() < deadline);
+        scheduler
+            .dispatch(
+                &world,
+                dim,
+                None,
+                &registry,
+                &mut publisher,
+                &mut queue,
+                budget,
+            )
+            .unwrap();
+        let proposal = stage(
+            &world,
+            scheduler.epoch,
+            limits,
+            &mut publisher,
+            &mut queue,
+            &mut selection,
+            budget,
+            0,
+        )
+        .unwrap();
+        publisher.commit(&mut queue, proposal);
+        std::thread::yield_now();
+    }
+    let published_before = publisher.published_resources().to_vec();
+    let sec8 = TerrainKey::Section(SectionKey::try_new(chunk, 8).unwrap());
+    let sec12 = TerrainKey::Section(SectionKey::try_new(chunk, 12).unwrap());
+    let nb8 = TerrainKey::Section(SectionKey::try_new(neighbor, 8).unwrap());
+    let old_sec8 = *published_before.iter().find(|k| *k.key() == sec8).unwrap();
+    let old_sec12 = *published_before.iter().find(|k| *k.key() == sec12).unwrap();
+    let old_nb8 = *published_before.iter().find(|k| *k.key() == nb8).unwrap();
+
+    // Grass -> dirt in section 8: only section 8 rebuilds, and no frame drops it before swap.
+    write_at(&mut world, BlockPos::new(4, 68, 4), 2, DIRT);
+    let admitted = scheduler
+        .dispatch(
+            &world,
+            dim,
+            None,
+            &registry,
+            &mut publisher,
+            &mut queue,
+            budget,
+        )
+        .unwrap();
+    assert_eq!(admitted, 1, "only the edited section should re-admit");
+    let mut swapped = false;
+    while !swapped {
+        assert!(std::time::Instant::now() < deadline);
+        let proposal = stage(
+            &world,
+            scheduler.epoch,
+            limits,
+            &mut publisher,
+            &mut queue,
+            &mut selection,
+            budget,
+            0,
+        )
+        .unwrap();
+        let removes_sec8 = proposal
+            .records()
+            .iter()
+            .any(|r| *r.key() == sec8 && r.header().operation() == FamilyOperation::Remove);
+        let upserts_sec8 = proposal
+            .records()
+            .iter()
+            .any(|r| *r.key() == sec8 && r.header().operation() == FamilyOperation::Upsert);
+        assert!(
+            !removes_sec8 || upserts_sec8,
+            "edited section must not blink out before replacement arrives"
+        );
+        swapped = upserts_sec8;
+        publisher.commit(&mut queue, proposal);
+        std::thread::yield_now();
+    }
+    let published_after = publisher.published_resources();
+    assert!(
+        published_after.contains(&old_sec12),
+        "untouched section 12 stays live"
+    );
+    assert!(
+        published_after.contains(&old_nb8),
+        "neighbor section 8 stays live"
+    );
+    let new_sec8 = *published_after.iter().find(|k| *k.key() == sec8).unwrap();
+    assert_ne!(new_sec8, old_sec8);
+    assert_eq!(new_sec8.content_revision(), 3);
+
+    // Clearing the only block in section 8 makes it single-air, so it retires immediately
+    // while the untouched section above it remains live (only neighbor section 8 re-lights).
+    write_at(&mut world, BlockPos::new(4, 68, 4), 3, AIR);
+    assert_eq!(
+        scheduler
+            .dispatch(
+                &world,
+                dim,
+                None,
+                &registry,
+                &mut publisher,
+                &mut queue,
+                budget
+            )
+            .unwrap(),
+        1
+    );
+    let proposal = stage(
+        &world,
+        scheduler.epoch,
+        limits,
+        &mut publisher,
+        &mut queue,
+        &mut selection,
+        budget,
+        0,
+    )
+    .unwrap();
+    assert!(
+        proposal
+            .records()
+            .iter()
+            .any(|r| *r.key() == sec8 && r.header().operation() == FamilyOperation::Remove)
+    );
+    publisher.commit(&mut queue, proposal);
+    assert!(publisher.published_resources().contains(&old_sec12));
+    assert!(
+        !publisher
+            .published_resources()
+            .iter()
+            .any(|k| *k.key() == sec8)
+    );
+}

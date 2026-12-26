@@ -11,6 +11,27 @@ impl PreparationQueue {
         self.parallel_near
     }
 
+    /// Reports whether an uncancelled, non-stale near replacement for the exact
+    /// confirmed section revision is already pending or completed in this queue.
+    pub(crate) fn has_in_flight(
+        &self,
+        epoch: SessionEpoch,
+        dimension: Dimension,
+        terrain: TerrainKey,
+        content_revision: u64,
+    ) -> bool {
+        let matches = |key: &PreparedResourceKey| {
+            key.epoch() == epoch
+                && key.dimension() == dimension
+                && *key.key() == terrain
+                && key.content_revision() == content_revision
+                && !self.is_stale_delivery(key)
+        };
+        self.pending.iter().any(|unit| {
+            !unit.cancelled.load(std::sync::atomic::Ordering::Relaxed) && matches(unit.job.key())
+        }) || self.completed.iter().any(|unit| matches(unit.result.key()))
+    }
+
     pub(super) fn worker_bytes(&self) -> usize {
         self.workers.as_deref().map_or(0, Workers::bytes)
     }
