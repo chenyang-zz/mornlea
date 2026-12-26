@@ -116,15 +116,8 @@ fn quad_decode_pins_cutout_and_batch_limits() {
     assert_eq!(abi::MAX_WORLD_BATCH_QUADS, 4 * 1024 * 1024 / 8);
 }
 
-// ------------------------------------------------------------------
-// Decode: layout round-trips and domain boundaries.
-// ------------------------------------------------------------------
-
 #[test]
 fn quad_decode_decodes_one_merged_quad_bit_exactly() {
-    // Hand-assembled word independent of the fixture packer, pinning
-    // the whole layout in one place (mirrors the engine's own
-    // `pack_matches_go_layout`).
     let want = 3u64
         | 4u64 << SHIFT_Y
         | 5u64 << SHIFT_Z
@@ -167,9 +160,6 @@ fn quad_decode_decodes_one_merged_quad_bit_exactly() {
 
 #[test]
 fn quad_decode_decodes_the_atlas_layer_domain_boundaries() {
-    // The material layer carries the full u16 domain; the quad
-    // contract does not bound it by the atlas size. 65535 shares no
-    // bit with the reserved bit 63.
     for material in [
         0u16,
         WATER_MATERIAL,
@@ -185,8 +175,6 @@ fn quad_decode_decodes_the_atlas_layer_domain_boundaries() {
         PLANT_MATERIAL_SAPLING,
         u16::MAX,
     ] {
-        // Plant-set materials travel on a cross diagonal; the rest on
-        // an axial face, exactly as the producer emits them.
         let face = if plant_material(material) { 6 } else { 3 };
         let quad = decoded(TestQuad {
             face,
@@ -216,7 +204,6 @@ fn quad_decode_decodes_the_full_ao_and_light_domain() {
             assert_eq!(vertex.block, value & 0xF);
         }
     }
-    // One patterned byte pins each two-bit slot and each nibble.
     let quad = decoded(TestQuad {
         face: 3,
         ao: 0xE4,
@@ -234,7 +221,6 @@ fn quad_decode_decodes_the_full_ao_and_light_domain() {
 #[test]
 fn quad_decode_expands_every_axial_face() {
     let cases: [(u8, PositionTable, f32, UvTable); 6] = [
-        // Face 0 (NegX): U along +Y scaled by w, V along +Z by h.
         (
             0,
             [
@@ -257,7 +243,6 @@ fn quad_decode_expands_every_axial_face() {
             0.68 * 0.69,
             [[5.0, -3.0], [5.0, -7.0], [11.0, -7.0], [11.0, -3.0]],
         ),
-        // Face 2 (NegY): U along +Z scaled by w, V along +X by h.
         (
             2,
             [
@@ -280,7 +265,6 @@ fn quad_decode_expands_every_axial_face() {
             1.00,
             [[5.0, 2.0], [9.0, 2.0], [9.0, 8.0], [5.0, 8.0]],
         ),
-        // Face 4 (NegZ): U along +X scaled by w, V along +Y by h.
         (
             4,
             [
@@ -385,10 +369,6 @@ fn quad_decode_expands_both_plant_diagonals_with_back_flags() {
 
 #[test]
 fn quad_decode_expands_water_corner_heights() {
-    // A water top face with four distinct raw heights: the axis-face
-    // position is computed first, then each nonzero corner lifts the
-    // vertex to y + (raw + 1) / 16. Real height (8+1)/16 etc. is
-    // exact in f32, so equality pinning is safe.
     let quad = decoded(TestQuad {
         x: 1,
         y: 2,
@@ -422,9 +402,6 @@ fn quad_decode_expands_water_corner_heights() {
 
 #[test]
 fn quad_decode_expands_a_side_face_with_base_and_lifted_corners() {
-    // A wall-side corner-height quad (torch-slab shape): the two top
-    // corners carry raw heights while the two base corners stay at
-    // the block bottom, pinning the lift's selective application.
     let quad = decoded(TestQuad {
         x: 4,
         y: 6,
@@ -456,8 +433,6 @@ fn quad_decode_expands_a_side_face_with_base_and_lifted_corners() {
 
 #[test]
 fn quad_decode_expands_farmland_constant_corners() {
-    // Farmland lifts all four corners of its top face to the same raw
-    // 14 (real height 15/16, the collision-box height).
     let quad = decoded(TestQuad {
         x: 9,
         y: 1,
@@ -477,7 +452,6 @@ fn quad_decode_expands_farmland_constant_corners() {
     for (vertex, want) in expanded.vertices.iter().zip(positions) {
         assert_eq!(vertex.position, want);
     }
-    // The wet variant takes the same corner path.
     assert_eq!(
         decoded(TestQuad {
             material: FARMLAND_MATERIAL_LAST,
@@ -493,10 +467,6 @@ fn quad_decode_expands_farmland_constant_corners() {
 
 #[test]
 fn quad_decode_routes_structural_corner_heights_outside_the_material_sets() {
-    // Bed side boards read the oak-planks layer the registry shares
-    // with full blocks: the material gate cannot catch them, and the
-    // corner-2 structural discriminator must. The geometry is the
-    // 1x1 corner-height expansion, not a merged slab.
     let quad = decoded(TestQuad {
         x: 0,
         y: 0,
@@ -516,7 +486,6 @@ fn quad_decode_routes_structural_corner_heights_outside_the_material_sets() {
     for vertex in expanded.vertices {
         assert_eq!(vertex.position[1], 9.0 / 16.0);
     }
-    // The bed surface layers route by material into the same path.
     assert_eq!(
         decoded(TestQuad {
             material: BED_MATERIAL_FIRST,
@@ -532,8 +501,6 @@ fn quad_decode_routes_structural_corner_heights_outside_the_material_sets() {
 
 #[test]
 fn quad_decode_keeps_merged_width_and_height_semantics() {
-    // A 16x16 merged quad must not be mistaken for corner heights:
-    // bits 12..19 read as w-1/h-1 with the corner-2 bits staying 0.
     let quad = decoded(TestQuad {
         w: 16,
         h: 16,
@@ -686,8 +653,6 @@ fn quad_decode_rejects_the_reserved_bit_63() {
         Err(abi::STATUS_INTERNAL),
         "bit 63 must stay clear so the quad stays eight bytes"
     );
-    // Corner 3's field tops out at bit 62; setting its high bit lands
-    // exactly on the reserved bit.
     let corner = TestQuad {
         corners: [0, 0, 1, 8],
         ..TestQuad::default()
@@ -719,7 +684,6 @@ fn quad_decode_rejects_plant_materials_on_axial_faces() {
                 "plant material {material} on face {face}"
             );
         }
-        // The same materials are legal on the cross diagonals.
         for face in 6..8u8 {
             let packed = TestQuad {
                 face,

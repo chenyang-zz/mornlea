@@ -18,7 +18,6 @@ def install_stub(repo_root: Path, tmp_path: Path, body: str) -> Path:
     bin_dir.mkdir(parents=True)
     executable(bin_dir / "kache-engine", "exit 1\n")
     executable(bin_dir / "kache", 'if [ "$1" = --version ]; then exit 0; fi\n' + body)
-    # Even a version mismatch must fail offline.
     executable(tmp_path / "curl", "exit 1\n")
     subprocess.run(
         ["make", "install-rust-cache"],

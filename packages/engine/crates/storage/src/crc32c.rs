@@ -1,5 +1,3 @@
-//! CRC-32C (Castagnoli) used by every save envelope.
-
 const CRC32C_POLY: u32 = 0x82F6_3B78;
 
 const fn crc32c_table() -> [u32; 256] {
@@ -25,10 +23,6 @@ const fn crc32c_table() -> [u32; 256] {
 static CRC32C_TABLE: [u32; 256] = crc32c_table();
 
 /// Computes the CRC-32C checksum of `data`.
-///
-/// This is the shared envelope checksum for every `save.*` family; it is
-/// public so callers and contract tests can reseal a mutated fixture without
-/// reimplementing the polynomial.
 pub fn crc32c(data: &[u8]) -> u32 {
     crc32c_join(&[data])
 }
@@ -52,7 +46,6 @@ mod tests {
 
     #[test]
     fn crc32c_matches_reference_vectors() {
-        // Reference values from the CRC-32C ("iSCSI") catalogue.
         assert_eq!(crc32c(b""), 0x0000_0000);
         assert_eq!(crc32c(b"a"), 0xC1D0_4330);
         assert_eq!(crc32c(b"123456789"), 0xE306_9283);

@@ -1,7 +1,3 @@
-//! Deterministic terrain, ore and vegetation for chunks, point probes and LOD.
-//! Callers supply the seed, material IDs and permutation table. Preserve the
-//! order of floating-point operations and wrapping integer arithmetic.
-
 mod climate;
 mod noise;
 pub(crate) mod spawn;
@@ -14,15 +10,10 @@ pub(crate) use tree_blocks::*;
 mod probe;
 pub(crate) use probe::*;
 
-/// World minimum Y bound (inclusive), validated against the input header.
 pub(crate) const WORLD_MIN_Y: i32 = -64;
-/// World maximum Y bound (exclusive), validated against the input header.
 pub(crate) const WORLD_MAX_Y: i32 = 320;
-/// Chunk horizontal side length in blocks (X/Z).
 pub(crate) const SECTION_SIZE: i32 = 16;
-/// Bit shift converting chunk coordinates to block coordinates.
 pub(crate) const SECTION_SHIFT: u32 = 4;
-/// Dense block count per chunk: `16 * 16 * (320 - (-64)) = 98304`.
 pub(crate) const CHUNK_VOLUME: usize =
     (SECTION_SIZE as usize) * (SECTION_SIZE as usize) * ((WORLD_MAX_Y - WORLD_MIN_Y) as usize);
 
@@ -61,21 +52,13 @@ const OAK_TREE_SALT: u64 = 0xA24B_AED4_963E_E407;
 
 const TREE_BLOCKS_SALT: u64 = 0x5341_504C_5452_4545;
 
-/// Protocol-stable block IDs written by runtime tree geometry (`oak_log = 17`, `leaves = 19`).
 const TREE_BLOCKS_OAK_LOG: u16 = 17;
 const TREE_BLOCKS_LEAVES: u16 = 19;
 
-/// Defensive upper bound on runtime tree records (tallest fluffy normal oak is
-/// 7 logs + 58 leaves = 65); exceeding it fails with output overflow instead of truncating.
 const TREE_BLOCKS_MAX_RECORDS: usize = 128;
 
 const SHORT_GRASS_GENERATION_SALT: u64 = 0x5348_4F52_5447_5253;
 
-/// Caller-supplied block material table; the engine hardcodes no block IDs.
-///
-/// All 15 entries must be pairwise distinct except `water == air`, which acts
-/// as the branchless gate disabling sea-level flooding (writing `air` over
-/// `air` is a no-op). `short_grass` is never exempt from distinctness checks.
 #[derive(Clone, Copy)]
 pub(crate) struct Materials {
     pub air: u16,
@@ -91,17 +74,11 @@ pub(crate) struct Materials {
     pub coal_ore: u16,
     pub oak_log: u16,
     pub leaves: u16,
-    /// Sea-level flood block; setting `water == air` turns flooding into a no-op.
     pub water: u16,
-    /// Short-grass decoration block placed on remaining air above grass surfaces.
     pub short_grass: u16,
 }
 
 impl Materials {
-    /// Material table for runtime tree geometry: normal oaks (`rare = false`,
-    /// `branch_count = 0`) only read `air`, `oak_log`, and `leaves`. Unreachable
-    /// fields use sentinel `1` (distinct from air/log/leaves) so accidental
-    /// reads fail tests immediately.
     const RUNTIME_TREE: Materials = Materials {
         air: 0,
         stone: 1,
@@ -120,7 +97,6 @@ impl Materials {
         short_grass: 1,
     };
 
-    /// Expands materials in wire header order for pairwise distinctness checks.
     pub(crate) fn as_array(&self) -> [u16; 15] {
         [
             self.air,
@@ -142,12 +118,10 @@ impl Materials {
     }
 }
 
-/// Complete deterministic input for one worldgen call: seed, materials, and permutation table.
 pub(crate) struct WorldgenParams {
     pub seed: i64,
     pub preset: TerrainPreset,
     pub materials: Materials,
-    /// 512-byte Perlin permutation table; all `u8` values keep `perm[perm[i] + j]` in bounds.
     pub perm: [u8; 512],
 }
 
@@ -164,7 +138,6 @@ impl WorldgenParams {
         matches!(self.preset, TerrainPreset::Overworld { .. })
     }
 
-    /// Decorations follow the same priority as the full chunk pass.
     pub(crate) fn base_block_at(&self, x: i32, y: i32, z: i32) -> u16 {
         if !(WORLD_MIN_Y..WORLD_MAX_Y).contains(&y) {
             return self.materials.air;
@@ -219,7 +192,6 @@ impl WorldgenParams {
             && climate::snow_at(self.seed, [x, top + 1, z])
     }
 
-    /// Lay down terrain first. Trees and water take precedence over short grass.
     pub(crate) fn generate_chunk(&self, chunk_x: i32, chunk_z: i32, dense: &mut [u16]) {
         debug_assert_eq!(dense.len(), CHUNK_VOLUME);
         dense.fill(self.materials.air);
@@ -237,9 +209,6 @@ impl WorldgenParams {
         }
     }
 
-    // Generated terrain and oak crowns support snow. There are no block
-    // light emitters at this stage. Water and short grass already occupy
-    // their target cells and must never be overwritten.
     fn apply_snow(
         &self,
         base_x: i32,
@@ -274,8 +243,6 @@ impl WorldgenParams {
                 if !(WORLD_MIN_Y..WORLD_MAX_Y).contains(&surface) {
                     continue;
                 }
-                // Require grass at the surface; trees only write at `surface + 1`
-                // and above, and sea flooding only replaces air.
                 if dense[dense_index(lx, surface, lz)] != m.grass {
                     continue;
                 }
@@ -292,11 +259,6 @@ impl WorldgenParams {
         }
     }
 
-    /// Floods remaining air cells at or below `water_top_y` with `materials.water`.
-    ///
-    /// Runs after `apply_oak_trees` so flooding never disturbs terrain, ore, or
-    /// tree placement. When fluids are disabled (`materials.water == materials.air`),
-    /// writing `air` back to `air` is a branchless no-op.
     fn flood_sea_level(&self, dense: &mut [u16]) {
         let m = self.materials;
         const LAYER_CELLS: usize = (SECTION_SIZE as usize) * (SECTION_SIZE as usize);
@@ -311,8 +273,6 @@ impl WorldgenParams {
     }
 }
 
-/// Deterministic 64-bit mixing hash over `(seed, x, y, z, salt)` using
-/// wrapping 64-bit integer arithmetic.
 #[inline]
 fn ore_hash(seed: i64, x: i32, y: i32, z: i32, salt: u64) -> u64 {
     let mut hash = (seed as u64) ^ salt;
@@ -329,21 +289,12 @@ fn ore_hash(seed: i64, x: i32, y: i32, z: i32, salt: u64) -> u64 {
     hash
 }
 
-/// Dense chunk buffer index in `[y - min_y][lz][lx]` layout.
 pub(crate) fn dense_index(lx: i32, y: i32, lz: i32) -> usize {
     let layer = (y - WORLD_MIN_Y) as usize;
     layer * (SECTION_SIZE as usize) * (SECTION_SIZE as usize)
         + (lz as usize) * (SECTION_SIZE as usize)
         + lx as usize
 }
-
-// ---- Runtime tree geometry (sapling growth) ----
-//
-// Wire contract for `mornlea_tree_blocks`: 28-byte input `MTB1` magic (4)
-// + layout u32 LE (4, must be 1) + seed i64 LE (8) + root x/y/z i32 LE (12);
-// output `count u32` LE + 8-byte records (`dx: i8 | dy: i8 | dz: i8
-// | reserved: u8 | block: u16 LE | reserved: u16`) relative to the root cell
-// (zero offset = trunk base). Independent of the `MGW1` worldgen header.
 
 #[cfg(test)]
 #[path = "worldgen_tests.rs"]

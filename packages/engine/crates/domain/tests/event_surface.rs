@@ -1,17 +1,3 @@
-//! Event-surface contracts for `domain`.
-//!
-//! The public surface this file pins is the closed `Event` enum, the
-//! two-form `EventRecipient` and the `RoutedEvent` envelope. The
-//! construction test builds one legal value of every variant in the frozen
-//! order and passes each through an exhaustive match without a wildcard, so
-//! an unplanned future variant is a compile failure rather than a silently
-//! accepted shape. The routing tests pin that the envelope stores the
-//! recipient and the event unchanged, that session zero is a legal
-//! recipient because session existence and broadcast policy are runtime
-//! concerns, and that a broadcast is its own shape rather than a sentinel
-//! session. The source test keeps the retired digest-era helper names out
-//! of the two files that define the crate's public API.
-
 use domain::{
     BlockChanges, BlockChangesParts, BlockPos, ChatBody, ChatEvent, ChatEventParts, ChestState,
     ChestStateParts, ChunkPos, ChunkSnapshot, ChunkSnapshotParts, CombatHit, CombatTarget,
@@ -37,10 +23,8 @@ use domain::{
     RoutedEvent, Season, SurvivalState, SurvivalStateParts, Weather, WorldState, WorldStateParts,
 };
 
-/// Sections one chunk column holds, from the Go `core.SectionsPerChunk`.
 const CHUNK_SECTIONS: usize = 24;
 
-/// The frozen variant-name list, in the order the enum declares them.
 const EXPECTED_VARIANT_NAMES: [&str; 30] = [
     "ChunkSnapshot",
     "BlockChanges",
@@ -74,7 +58,6 @@ const EXPECTED_VARIANT_NAMES: [&str; 30] = [
     "ProjectileDespawn",
 ];
 
-/// The seed player identity: a valid UUIDv4.
 fn player_id() -> PlayerId {
     PlayerId::try_from_bytes([
         0x00, 0x11, 0x22, 0x33, 0x44, 0x55, 0x46, 0x77, 0x88, 0x99, 0xaa, 0xbb, 0xcc, 0xdd, 0xee,
@@ -83,7 +66,6 @@ fn player_id() -> PlayerId {
     .expect("the identity is a valid UUIDv4")
 }
 
-/// The seed companion identity: a valid UUIDv4.
 fn companion_id() -> CompanionId {
     CompanionId::try_from_bytes([
         0x22, 0x33, 0x44, 0x55, 0x46, 0x67, 0x48, 0x89, 0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff, 0x00,
@@ -92,34 +74,28 @@ fn companion_id() -> CompanionId {
     .expect("the identity is a valid UUIDv4")
 }
 
-/// One canonical player display name.
 fn display_name() -> DisplayName {
     DisplayName::try_from_canonical("Alice".into()).expect("the name is canonical")
 }
 
-/// One canonical companion name.
 fn companion_name() -> CompanionName {
     CompanionName::try_from_canonical("Buddy".into()).expect("the name is canonical")
 }
 
-/// One bounded chat command.
 fn command_text() -> CommandText {
     CommandText::try_from_canonical("Buddy fetch the sword".into()).expect("the command is bounded")
 }
 
-/// One single-storage air section, the empty value of a column.
 fn air_section() -> PalettedSection {
     PalettedSection::single(0).expect("air is the registered zero block")
 }
 
-/// The all-air column a snapshot carries.
 fn air_column() -> Box<[PalettedSection; CHUNK_SECTIONS]> {
     vec![air_section(); CHUNK_SECTIONS]
         .try_into()
         .expect("exactly one section per chunk column index")
 }
 
-/// The seed snapshot: the overworld origin chunk at revision one.
 fn chunk_snapshot() -> ChunkSnapshot {
     ChunkSnapshot::try_new(ChunkSnapshotParts {
         dimension: Dimension::OVERWORLD,
@@ -130,7 +106,6 @@ fn chunk_snapshot() -> ChunkSnapshot {
     .expect("a nonzero revision with a full column is admitted")
 }
 
-/// The seed change batch: the empty revision barrier from revision one.
 fn block_changes() -> BlockChanges {
     BlockChanges::try_new(BlockChangesParts {
         dimension: Dimension::OVERWORLD,
@@ -142,7 +117,6 @@ fn block_changes() -> BlockChanges {
     .expect("an empty batch is a legal revision barrier")
 }
 
-/// The seed forget batch: one retired chunk.
 fn forget_chunks() -> ForgetChunks {
     ForgetChunks::try_new(ForgetChunksParts {
         dimension: Dimension::OVERWORLD,
@@ -151,7 +125,6 @@ fn forget_chunks() -> ForgetChunks {
     .expect("one distinct chunk is a legal batch")
 }
 
-/// The seed private player publication at tick nine.
 fn player_state() -> PlayerState {
     PlayerState::new(PlayerStateParts {
         server_tick: 9,
@@ -194,17 +167,14 @@ fn player_state() -> PlayerState {
     })
 }
 
-/// The seed command rejection: the zero sequence the wire accepts.
 fn command_rejection() -> CommandRejection {
     CommandRejection::new(0, RejectReason::InvalidRay)
 }
 
-/// The seed placement confirmation: the zero sequence the wire accepts.
 fn placement_success() -> PlacementSuccess {
     PlacementSuccess::new(0)
 }
 
-/// The seed remote-player spawn.
 fn remote_player_spawn() -> RemotePlayerSpawn {
     RemotePlayerSpawn::new(RemotePlayerSpawnParts {
         player_id: player_id(),
@@ -216,7 +186,6 @@ fn remote_player_spawn() -> RemotePlayerSpawn {
     })
 }
 
-/// The seed remote-player state batch: one record.
 fn remote_player_states() -> RemotePlayerStates {
     RemotePlayerStates::try_new(RemotePlayerStatesParts {
         server_tick: 9,
@@ -232,7 +201,6 @@ fn remote_player_states() -> RemotePlayerStates {
     .expect("one checked record is a legal batch")
 }
 
-/// The seed inventory: everything empty, the first slot selected.
 fn inventory_state() -> InventoryState {
     InventoryState::try_new(InventoryStateParts {
         selected: HotbarSlot::new(0).expect("slot zero is inside the range"),
@@ -244,19 +212,16 @@ fn inventory_state() -> InventoryState {
     .expect("empty inventory state is valid")
 }
 
-/// The seed furnace reference.
 fn furnace_ref() -> ContainerRef {
     ContainerRef::try_new(ChunkPos::new(0, 0), ContainerKind::Furnace, 0, 1)
         .expect("the slot and generation are inside the bounds")
 }
 
-/// The seed chest reference.
 fn chest_ref() -> ContainerRef {
     ContainerRef::try_new(ChunkPos::new(0, 0), ContainerKind::Chest, 0, 1)
         .expect("the slot and generation are inside the bounds")
 }
 
-/// The seed furnace publication: idle timers and empty slots.
 fn furnace_state() -> FurnaceState {
     FurnaceState::try_new(FurnaceStateParts {
         container: furnace_ref(),
@@ -270,7 +235,6 @@ fn furnace_state() -> FurnaceState {
     .expect("idle timers and empty slots are admitted")
 }
 
-/// The seed chest publication: every slot empty.
 fn chest_state() -> ChestState {
     ChestState::try_new(ChestStateParts {
         container: chest_ref(),
@@ -279,7 +243,6 @@ fn chest_state() -> ChestState {
     .expect("a chest reference with empty slots is admitted")
 }
 
-/// The seed crafting publication: an empty workbench grid.
 fn crafting_state() -> CraftingState {
     CraftingState::try_new(CraftingStateParts {
         size: CraftingSize::Workbench,
@@ -289,7 +252,6 @@ fn crafting_state() -> CraftingState {
     .expect("an empty workbench grid is admitted")
 }
 
-/// The seed chat event: one accepted command.
 fn chat_event() -> ChatEvent {
     ChatEvent::try_new(ChatEventParts {
         event_id: 7,
@@ -303,7 +265,6 @@ fn chat_event() -> ChatEvent {
     .expect("a nonzero event with checked parts is admitted")
 }
 
-/// The seed companion spawn: the overworld, pitch inside the vertical range.
 fn companion_spawn() -> CompanionSpawn {
     CompanionSpawn::try_new(CompanionSpawnParts {
         id: companion_id(),
@@ -316,7 +277,6 @@ fn companion_spawn() -> CompanionSpawn {
     .expect("the overworld pose is admitted")
 }
 
-/// The seed companion state batch: one record.
 fn companion_states() -> CompanionStates {
     CompanionStates::try_new(CompanionStatesParts {
         server_tick: 9,
@@ -335,7 +295,6 @@ fn companion_states() -> CompanionStates {
     .expect("one checked record is a legal batch")
 }
 
-/// The seed item drop: the empty stack in the first cell of the origin slot.
 fn item_drop() -> ItemDrop {
     ItemDrop::try_new(ItemDropParts {
         id: DropId::try_new(0, ChunkPos::new(0, 0), 0, 1)
@@ -346,7 +305,6 @@ fn item_drop() -> ItemDrop {
     .expect("the index names the first cell of the chunk")
 }
 
-/// The seed drop upserts batch: one drop.
 fn item_drop_upserts() -> ItemDropUpserts {
     ItemDropUpserts::try_new(ItemDropUpsertsParts {
         server_tick: 9,
@@ -355,7 +313,6 @@ fn item_drop_upserts() -> ItemDropUpserts {
     .expect("one checked drop is a legal batch")
 }
 
-/// The seed drop removes batch: one identity.
 fn item_drop_removes() -> ItemDropRemoves {
     ItemDropRemoves::try_new(ItemDropRemovesParts {
         server_tick: 9,
@@ -364,7 +321,6 @@ fn item_drop_removes() -> ItemDropRemoves {
     .expect("one checked identity is a legal batch")
 }
 
-/// The seed hostile spawn batch: one nightwalker at full health.
 fn hostile_spawn() -> HostileSpawn {
     HostileSpawn::try_new(HostileSpawnParts {
         server_tick: 9,
@@ -384,7 +340,6 @@ fn hostile_spawn() -> HostileSpawn {
     .expect("one checked record is a legal batch")
 }
 
-/// The seed hostile state batch: one record.
 fn hostile_state() -> HostileState {
     HostileState::try_new(HostileStateParts {
         server_tick: 9,
@@ -404,7 +359,6 @@ fn hostile_state() -> HostileState {
     .expect("one checked record is a legal batch")
 }
 
-/// The seed hostile despawn batch: one identity.
 fn hostile_despawn() -> HostileDespawn {
     HostileDespawn::try_new(HostileDespawnParts {
         server_tick: 9,
@@ -413,12 +367,10 @@ fn hostile_despawn() -> HostileDespawn {
     .expect("one checked identity is a legal batch")
 }
 
-/// The seed combat hit: one damage against a player at tick nine.
 fn combat_hit() -> CombatHit {
     CombatHit::try_new(9, 1, CombatTarget::Player).expect("the tick and damage are inside range")
 }
 
-/// The seed passive spawn batch: one mob at full health.
 fn passive_spawn() -> PassiveSpawn {
     PassiveSpawn::try_new(PassiveSpawnParts {
         server_tick: 9,
@@ -455,7 +407,6 @@ fn passive_state() -> PassiveState {
     .expect("one checked record is a legal batch")
 }
 
-/// The seed passive despawn batch: one vanished mob.
 fn passive_despawn() -> PassiveDespawn {
     PassiveDespawn::try_new(PassiveDespawnParts {
         server_tick: 9,
@@ -468,7 +419,6 @@ fn passive_despawn() -> PassiveDespawn {
     .expect("one checked record is a legal batch")
 }
 
-/// The seed projectile spawn batch: one shard in the overworld.
 fn projectile_spawn() -> ProjectileSpawn {
     ProjectileSpawn::try_new(ProjectileSpawnParts {
         server_tick: 9,
@@ -484,7 +434,6 @@ fn projectile_spawn() -> ProjectileSpawn {
     .expect("one checked record is a legal batch")
 }
 
-/// The seed projectile state batch: one record.
 fn projectile_state() -> ProjectileState {
     ProjectileState::try_new(ProjectileStateParts {
         server_tick: 9,
@@ -497,7 +446,6 @@ fn projectile_state() -> ProjectileState {
     .expect("one checked record is a legal batch")
 }
 
-/// The seed projectile despawn batch: one identity.
 fn projectile_despawn() -> ProjectileDespawn {
     ProjectileDespawn::try_new(ProjectileDespawnParts {
         server_tick: 9,
@@ -506,11 +454,6 @@ fn projectile_despawn() -> ProjectileDespawn {
     .expect("one checked identity is a legal batch")
 }
 
-/// One legal value of every variant, in the order the enum declares them.
-///
-/// Every payload comes from a seed helper that uses the existing public
-/// constructors with minimal registered values, checked identities and text,
-/// and one-record batches; no validation logic is duplicated here.
 fn all_variants() -> Vec<Event> {
     vec![
         Event::ChunkSnapshot(chunk_snapshot()),
@@ -546,11 +489,6 @@ fn all_variants() -> Vec<Event> {
     ]
 }
 
-/// Names one event by its variant.
-///
-/// The match is exhaustive without a wildcard, so a variant added to the
-/// enum later fails to compile here instead of silently widening the
-/// surface.
 fn variant_name(event: &Event) -> &'static str {
     match event {
         Event::ChunkSnapshot(_) => "ChunkSnapshot",

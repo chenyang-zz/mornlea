@@ -1,14 +1,6 @@
 use super::*;
 
 impl CoreArena {
-    // -------------------------------------------------------------
-    // The facade routines the exported Godot methods call. Each
-    // one decodes its arguments, runs the matching core operation and
-    // renders the closed envelope. The decode happens before any arena
-    // lookup, so a rejected decoding makes zero core calls.
-    // -------------------------------------------------------------
-
-    /// `open_core`: opens the safe Rust core and answers its token.
     pub fn open_core_routine(
         &mut self,
         config: &BoundaryValue,
@@ -22,7 +14,6 @@ impl CoreArena {
         }))
     }
 
-    /// `connect`: pending admission only.
     pub fn connect_routine(
         &mut self,
         token: &BoundaryValue,
@@ -38,8 +29,6 @@ impl CoreArena {
         }))
     }
 
-    /// `submit_typed_input`: one whole checked batch, decoded before any
-    /// core call.
     pub fn submit_routine(
         &mut self,
         token: &BoundaryValue,
@@ -58,7 +47,6 @@ impl CoreArena {
         }))
     }
 
-    /// `step`: one bounded step and the checked report copy.
     pub fn step_routine(
         &mut self,
         token: &BoundaryValue,
@@ -74,7 +62,6 @@ impl CoreArena {
         }))
     }
 
-    /// Only successful envelopes replace the last complete frame.
     pub fn pull_frame_routine(
         &mut self,
         token: &BoundaryValue,
@@ -103,7 +90,6 @@ impl CoreArena {
         }))
     }
 
-    /// `family_table`: the frozen producer descriptor table.
     pub fn family_table_routine(&mut self, token: &BoundaryValue) -> BoundaryValue {
         boundary::outcome(guarded(|| {
             let token = CoreTokenValue::from_boundary(token)?;
@@ -111,7 +97,6 @@ impl CoreArena {
         }))
     }
 
-    /// `reset`: the fresh epoch after invalidation.
     pub fn reset_routine(&mut self, token: &BoundaryValue, epoch: &BoundaryValue) -> BoundaryValue {
         boundary::outcome(guarded(|| {
             let token = CoreTokenValue::from_boundary(token)?;
@@ -121,8 +106,6 @@ impl CoreArena {
         }))
     }
 
-    /// `close`: releases the token; repeated close of the same issued
-    /// token succeeds without another release.
     pub fn close_routine(&mut self, token: &BoundaryValue) -> BoundaryValue {
         boundary::outcome(guarded(|| {
             let token = CoreTokenValue::from_boundary(token)?;

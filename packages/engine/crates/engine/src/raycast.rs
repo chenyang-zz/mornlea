@@ -78,7 +78,6 @@ pub fn traverse_blocks<T>(
             -1
         }
     });
-    // Use f64::MAX rather than infinity so `0.0 * step` yields 0.0 instead of NaN.
     let step = std::array::from_fn::<_, 3, _>(|i| {
         if sign[i] == 0 {
             f64::MAX
@@ -194,8 +193,6 @@ pub fn clip_boxes(
             inside: true,
         });
     }
-    // Evaluate slab tests in cell-local space so `RAY_EPSILON` is not rounded
-    // away near `i32::MIN` / `i32::MAX` world coordinates.
     let local_start = [
         start[0] - f64::from(cell[0]),
         start[1] - f64::from(cell[1]),

@@ -173,7 +173,7 @@ fn collision_swept_coverage() {
 
     let req = CollisionRequest {
         position: [0.5, 0.5, 0.5],
-        displacement: [1.0, 0.0, 0.0], // Moves to x=1.5, requiring cell [1,0,0]
+        displacement: [1.0, 0.0, 0.0],
         began_grounded: true,
         step_height: 0.6,
         grid,
@@ -213,17 +213,13 @@ fn collision_grid_cell_counts() {
         .unwrap();
         4097
     ];
-    // This is already checked by CollisionGrid::try_new which is in contracts.rs (read-only).
-    // Verify error on invalid length
     assert!(CollisionGrid::try_new([0, 0, 0], [16, 16, 16], &cells_4097).is_err());
 
-    // Also if dimensions multiply to 4097
     assert!(CollisionGrid::try_new([0, 0, 0], [4097, 1, 1], &cells_4097).is_err());
 }
 
 #[test]
 fn used_vs_unused_nan() {
-    // Unused NaN
     let mut nan_box = [Aabb {
         minimum: [0.0; 3],
         maximum: [0.0; 3],
@@ -231,7 +227,6 @@ fn used_vs_unused_nan() {
     nan_box[1].minimum[0] = f32::NAN;
     assert!(CollisionCell::try_new(true, nan_box, 1).is_ok());
 
-    // Used NaN
     assert!(CollisionCell::try_new(true, nan_box, 2).is_err());
 }
 
@@ -241,7 +236,6 @@ fn grid_zero_dimension_overflow() {
     assert!(CollisionGrid::try_new([0, 0, 0], [0, 1, 1], &empty).is_err());
 
     let cells = [CollisionCell::default(); 1];
-    // Far overflow: orig + dim_minus_1 > i32::MAX
     assert!(CollisionGrid::try_new([i32::MAX, 0, 0], [2, 1, 1], &cells).is_err());
 }
 
@@ -256,7 +250,6 @@ fn negative_step_height_accepted() {
         step_height: -0.5,
         grid,
     };
-    // Should be OK because the bounding box coverage will encompass the negative step and fit in [0,-1,0] to [0,1,0]
     assert!(resolve_collision(&req).is_ok());
 }
 
@@ -274,8 +267,6 @@ fn alternate_step_fails_must_not_leak_hit_unknown() {
         .unwrap();
         8
     ];
-    // [2, 4, 1] grid at [0,0,0]
-    // 0,0,0
     cells[0] = CollisionCell::try_new(
         true,
         [
@@ -315,7 +306,6 @@ fn alternate_step_fails_must_not_leak_hit_unknown() {
         1,
     )
     .unwrap();
-    // 1,0,0
     cells[1] = CollisionCell::try_new(
         true,
         [
@@ -355,7 +345,6 @@ fn alternate_step_fails_must_not_leak_hit_unknown() {
         1,
     )
     .unwrap();
-    // 1,1,0
     cells[3] = CollisionCell::try_new(
         true,
         [
@@ -395,7 +384,6 @@ fn alternate_step_fails_must_not_leak_hit_unknown() {
         1,
     )
     .unwrap();
-    // 0,3,0
     cells[6] = CollisionCell::try_new(
         false,
         [Aabb {

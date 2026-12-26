@@ -1,16 +1,3 @@
-//! The rust-producer adapter target: the safe Rust core behind its private
-//! token arena, driven through the identical engine-independent routines the
-//! exported Godot methods call.
-//!
-//! The crate root keeps the adapter modules private, so this registered
-//! target includes the production sources by path (the established
-//! convention of the family-registry target). Everything exercised here is
-//! the real adapter source over the real C1 endpoint; the only doubles are
-//! thin wrappers around that real endpoint for call counting, frame
-//! injection and panic injection, which are the C1 substitution port's own
-//! deterministic seams. Native Dictionary marshalling is explicitly
-//! deferred: no test here claims any engine-dependent behavior.
-
 #![allow(dead_code)]
 
 #[path = "../src/abi.rs"]
@@ -56,12 +43,6 @@ mod rust_producer {
     use super::abi::boundary::{self, BoundaryValue, CoreTokenValue};
     use super::rust_core::CoreArena;
 
-    // ------------------------------------------------------------------
-    // Deterministic fixtures
-    // ------------------------------------------------------------------
-
-    /// A deterministic monotonic clock: time advances only when the test
-    /// advances it, so the login deadlines never fire unexpectedly.
     struct TestClock {
         elapsed: Mutex<Duration>,
     }
@@ -80,7 +61,6 @@ mod rust_producer {
         }
     }
 
-    /// One UUIDv4-shaped identity derived from a byte pattern.
     fn uuid_bytes(seed: u8) -> [u8; 16] {
         let mut bytes = [0u8; 16];
         for (index, byte) in bytes.iter_mut().enumerate() {
@@ -95,7 +75,6 @@ mod rust_producer {
         PlayerId::try_from_bytes(uuid_bytes(seed)).expect("uuidv4 identity")
     }
 
-    /// Lowercase hex through the boundary's own renderer.
     fn hex_of(bytes: &[u8]) -> String {
         match boundary::hex_text(bytes) {
             BoundaryValue::Text(text) => text,
@@ -103,7 +82,6 @@ mod rust_producer {
         }
     }
 
-    /// The frozen limit set as a boundary value.
     fn limits_value() -> BoundaryValue {
         let limits = ClientLimits::try_new().expect("frozen limits");
         BoundaryValue::fields([
@@ -155,7 +133,6 @@ mod rust_producer {
         ])
     }
 
-    /// The checked `open_core` configuration value.
     fn config_value() -> BoundaryValue {
         BoundaryValue::fields([
             ("limits", limits_value()),
@@ -169,7 +146,6 @@ mod rust_producer {
         boundary::decode_open_core(&config_value()).expect("checked config")
     }
 
-    /// The memory endpoint value under connector id one.
     fn memory_endpoint_value() -> BoundaryValue {
         BoundaryValue::tagged(
             "Memory",
@@ -177,7 +153,6 @@ mod rust_producer {
         )
     }
 
-    /// The checked identity value for one player identity.
     fn identity_value(seed: u8) -> BoundaryValue {
         BoundaryValue::fields([(
             "login",
@@ -284,12 +259,6 @@ mod rust_producer {
         }
     }
 
-    // ------------------------------------------------------------------
-    // Endpoint wrappers over the real C1 login session
-    // ------------------------------------------------------------------
-
-    /// The shared counter handle: the wrappers live inside the arena, so
-    /// the test reads the counts through this cell instead.
     #[derive(Default)]
     struct CountCell {
         connects: Cell<usize>,
@@ -306,9 +275,6 @@ mod rust_producer {
         }
     }
 
-    /// A counting wrapper around the real login session: the observable
-    /// call surface the zero-call and exactly-one assertions read. Every
-    /// method delegates unchanged.
     struct Counting {
         inner: LoginSession,
         counts: Rc<CountCell>,
@@ -360,9 +326,6 @@ mod rust_producer {
         }
     }
 
-    /// A panic-injecting wrapper: `submit_input` panics, everything else
-    /// delegates. The facade guard must convert the panic to `Internal`
-    /// while the prior visible state survives.
     struct Panicking {
         inner: LoginSession,
     }
@@ -405,16 +368,11 @@ mod rust_producer {
         }
     }
 
-    /// The shared injection cell of the frame-injecting wrapper.
     #[derive(Default)]
     struct InjectionCell {
         frame: RefCell<Option<PresentationFrame>>,
     }
 
-    /// A frame-injecting wrapper: while a frame is staged, `snapshot`
-    /// serves it instead of the real visible frame, so the facade's
-    /// whole-frame acceptance path runs against crafted candidates. Every
-    /// other method delegates to the real session.
     struct InjectedFrames {
         inner: LoginSession,
         injection: Rc<InjectionCell>,
@@ -461,17 +419,11 @@ mod rust_producer {
         }
     }
 
-    // ------------------------------------------------------------------
-    // Server-side fixtures and arena plumbing
-    // ------------------------------------------------------------------
-
     fn login_success_frame(for_player: PlayerId) -> Vec<u8> {
         let payload = LoginSuccess::new(for_player, 7).encode().expect("payload");
         write_frame(LoginSuccess::PACKET_ID, &payload).expect("login frame")
     }
 
-    /// One real memory stack: the connector registered under id one beside
-    /// its fixture peer, plus the checked config the real session runs on.
     fn memory_stack() -> (MemoryPeer, ClientConfig) {
         let limits = ClientLimits::try_new().expect("frozen limits");
         let (connector, peer) = MemoryConnector::pair(limits, NonZeroU64::new(1).expect("one"));
@@ -493,8 +445,6 @@ mod rust_producer {
         (peer, config)
     }
 
-    /// Extracts the closed envelope triple: the ok flag, the value slot and
-    /// the failure class when the call failed.
     fn envelope(value: &BoundaryValue) -> (bool, &BoundaryValue, Option<&str>) {
         let ok = value
             .field("ok")
@@ -525,7 +475,6 @@ mod rust_producer {
         value_slot
     }
 
-    /// The token of one successful open envelope.
     fn token_of(value: &BoundaryValue) -> CoreTokenValue {
         CoreTokenValue::from_boundary(assert_success(value)).expect("token value")
     }
@@ -534,8 +483,6 @@ mod rust_producer {
         token.to_boundary()
     }
 
-    /// An arena whose slot drives the real login session through a
-    /// wrapper, beside the issued token.
     fn wrapped_arena<T: ClientEndpoint + 'static>(wrapper: T) -> (CoreArena, CoreTokenValue) {
         let mut arena = CoreArena::new();
         let token = arena
@@ -544,7 +491,6 @@ mod rust_producer {
         (arena, token)
     }
 
-    /// An admitted session over the real memory stack with counting.
     fn counting_admitted() -> (CoreArena, CoreTokenValue, Rc<CountCell>, u64) {
         let (peer, config) = memory_stack();
         let counts = Rc::new(CountCell::default());
@@ -573,7 +519,6 @@ mod rust_producer {
         assert_eq!(arena.family_table(token), Err(ClientError::InvalidState));
     }
 
-    /// Connects and admits through the real facade routines.
     fn connect_and_admit(
         arena: &mut CoreArena,
         token: CoreTokenValue,
@@ -599,10 +544,6 @@ mod rust_producer {
         epoch
     }
 
-    // ------------------------------------------------------------------
-    // Crafted presentation frames
-    // ------------------------------------------------------------------
-
     fn header(epoch: u64, revision: u64) -> RecordHeader {
         RecordHeader::try_new(
             SessionEpoch::try_new(epoch).expect("nonzero epoch"),
@@ -613,8 +554,6 @@ mod rust_producer {
         .expect("header")
     }
 
-    /// A frame whose session-family record header revision disagrees with
-    /// the frame parent: the whole-frame check must reject it.
     fn mixed_revision_frame() -> PresentationFrame {
         let epoch = SessionEpoch::try_new(1).expect("epoch");
         let mixed = header(1, 2);
@@ -640,7 +579,6 @@ mod rust_producer {
         .expect("candidate")
     }
 
-    /// A frame with no session family at all: incomplete for the facade.
     fn missing_session_frame() -> PresentationFrame {
         let epoch = SessionEpoch::try_new(1).expect("epoch");
         let lifecycle = FamilyFrame::try_new(
@@ -652,9 +590,6 @@ mod rust_producer {
             .expect("candidate")
     }
 
-    /// The rich example frame: a session UUID identity, mining Idle and
-    /// Active player-view records, near-section and far-tile terrain keys,
-    /// and the diagnostics producer hashes.
     fn rich_example_frame() -> PresentationFrame {
         let epoch = SessionEpoch::try_new(2).expect("epoch");
         let revision = ConfirmedRevision::new(1);
@@ -1287,7 +1222,6 @@ mod rust_producer {
         }
     }
 
-    /// Reads one family's records out of a rendered frame value.
     fn family_records<'a>(frame: &'a BoundaryValue, name: &str) -> &'a [BoundaryValue] {
         let families = frame
             .field("families")
@@ -1365,10 +1299,6 @@ mod rust_producer {
         );
     }
 
-    // ==================================================================
-    // Case: whole-frame failure is atomic
-    // ==================================================================
-
     #[test]
     fn whole_frame_failure_atomic() {
         let (peer, config) = memory_stack();
@@ -1377,11 +1307,8 @@ mod rust_producer {
             inner: LoginSession::new(config).expect("login session"),
             injection: Rc::clone(&injection),
         });
-        // Connect through the real facade routines so the wrapped session
-        // owns a live epoch and a real visible frame.
         connect_and_admit(&mut arena, token, &peer, 4);
 
-        // The real pending frame renders and becomes the visible copy.
         let pulled = arena.pull_frame_routine(&token.to_boundary(), &epoch_text(1));
         let first = assert_success(&pulled).clone();
         assert_eq!(
@@ -1390,8 +1317,6 @@ mod rust_producer {
             "the visible copy is the rendered frame"
         );
 
-        // A frame with no session family fails the whole-frame check and
-        // leaves the prior visible copy untouched.
         injection
             .frame
             .borrow_mut()
@@ -1406,7 +1331,6 @@ mod rust_producer {
             "a failed pull preserves the prior visible frame"
         );
 
-        // A mixed-revision frame fails the same way.
         injection.frame.borrow_mut().replace(mixed_revision_frame());
         assert_failure(
             &arena.pull_frame_routine(&token.to_boundary(), &epoch_text(1)),
@@ -1414,15 +1338,12 @@ mod rust_producer {
         );
         assert_eq!(arena.visible_frame(token).expect("visible copy"), &first);
 
-        // A valid frame replaces the visible copy again.
         injection.frame.borrow_mut().replace(rich_example_frame());
         let second =
             assert_success(&arena.pull_frame_routine(&token.to_boundary(), &epoch_text(1))).clone();
         assert_ne!(second, first);
         assert_eq!(arena.visible_frame(token).expect("visible copy"), &second);
 
-        // The owned copy stays valid and readable after the core's own
-        // frame is released by the close.
         assert!(matches!(
             assert_success(&arena.close_routine(&token.to_boundary())),
             BoundaryValue::Null
@@ -1441,10 +1362,6 @@ mod rust_producer {
         );
     }
 
-    // ==================================================================
-    // Case: the method table and the owned values it round-trips
-    // ==================================================================
-
     #[test]
     fn method_table_and_owned_values() {
         canonical_u64_text();
@@ -1457,7 +1374,6 @@ mod rust_producer {
     }
 
     fn canonical_u64_text() {
-        // u64::MAX is canonical and decodes.
         assert_eq!(
             boundary::u64_from_text(&boundary::u64_text(u64::MAX)),
             Ok(u64::MAX)
@@ -1466,8 +1382,6 @@ mod rust_producer {
             boundary::u64_from_text(&BoundaryValue::Text("0".to_string())),
             Ok(0)
         );
-        // MAX + 1, leading zeros, signs, whitespace, junk and wrong types
-        // all reject.
         for text in [
             "18446744073709551616",
             "01",
@@ -1487,7 +1401,6 @@ mod rust_producer {
             );
         }
         assert!(boundary::u64_from_text(&BoundaryValue::Int(5)).is_err());
-        // The rendering is canonical by construction.
         assert_eq!(
             boundary::u64_text(u64::MAX),
             BoundaryValue::Text("18446744073709551615".to_string())
@@ -1495,7 +1408,6 @@ mod rust_producer {
     }
 
     fn uuid_and_hash_shapes() {
-        // A valid 32-digit lowercase identity decodes to its bytes.
         let bytes = uuid_bytes(5);
         let hex = hex_of(&bytes);
         assert_eq!(hex.len(), 32);
@@ -1503,7 +1415,6 @@ mod rust_producer {
             boundary::uuid_from_hex(&BoundaryValue::Text(hex.clone())),
             Ok(bytes)
         );
-        // Wrong lengths, uppercase, non-hex and dashed spellings reject.
         for text in [
             hex[..31].to_string(),
             format!("{hex}0"),
@@ -1516,8 +1427,6 @@ mod rust_producer {
                 "uuid spelling must reject"
             );
         }
-        // The rendered hashes are fixed-length lowercase hex: a 20-byte
-        // source digest renders 40 digits and a 32-byte contract digest 64.
         let frame = rich_example_frame();
         let limits = ClientLimits::try_new().expect("frozen limits");
         let rendered = boundary::render_frame(&frame, &limits).expect("valid example frame");
@@ -1546,8 +1455,6 @@ mod rust_producer {
         );
         assert_eq!(source_sha, hex_of(&[0x11; 20]));
         assert_eq!(contract_sha, hex_of(&[0x22; 32]));
-        // The session record's player identity renders as the same
-        // lowercase-hex UUID, and the mining and geometry examples pin.
         let session = family_records(&rendered, "session");
         assert_eq!(
             session[0].field("player_id").and_then(|v| v.as_text().ok()),
@@ -1612,7 +1519,6 @@ mod rust_producer {
                 .and_then(|v| v.as_text().ok()),
             Some("Far")
         );
-        // The frame envelope's own fields are the declared shape.
         assert_eq!(
             rendered
                 .field("layout_major")
@@ -1634,7 +1540,6 @@ mod rust_producer {
     }
 
     fn envelope_and_error_shape() {
-        // The closed envelope and the error value's exact field set.
         let ok = boundary::outcome(Ok(BoundaryValue::Null));
         assert!(matches!(assert_success(&ok), BoundaryValue::Null));
         for (error, class) in [
@@ -1667,8 +1572,6 @@ mod rust_producer {
                 BoundaryValue::Null
             ));
         }
-        // The token value's own shape: a zero slot and a non-canonical
-        // generation reject, and the round trip is exact.
         assert!(CoreTokenValue::new(0, 1).is_err());
         let token = CoreTokenValue::new(2, 3).expect("nonzero slot");
         assert_eq!(
@@ -1693,7 +1596,6 @@ mod rust_producer {
         assert!(CoreTokenValue::from_boundary(&extra_field).is_err());
     }
 
-    /// One PlayerInput action value.
     fn player_input_value() -> BoundaryValue {
         action_value(
             "PlayerInput",
@@ -1892,8 +1794,6 @@ mod rust_producer {
         for (index, (action, intent)) in decoded.actions().iter().zip(expected).enumerate() {
             assert_eq!(action.intent, intent, "action {index} decodes exactly");
         }
-        // The tokens decode to the checked C1 values with the exact
-        // reference attribution.
         let moved = &decoded.actions()[12];
         let token = moved.container.as_ref().expect("container token");
         assert_eq!(token.epoch().get(), 1);
@@ -1902,7 +1802,6 @@ mod rust_producer {
     }
 
     fn container_regions_and_token_shapes() {
-        // Every stack-view region for the three region-addressed intents.
         let container = container_ref_value(3, 1, 2);
         let views = [
             BoundaryValue::tagged("Inventory", BoundaryValue::Null),
@@ -1995,12 +1894,9 @@ mod rust_producer {
     }
 
     fn batch_bounds_and_rejections() {
-        // The empty batch decodes and admits as a no-op.
         let empty =
             boundary::decode_input_batch(&batch_value(1, Vec::new())).expect("empty batch decodes");
         assert_eq!(empty.actions().len(), 0);
-        // The 129th action rejects the complete batch with the typed
-        // capacity error before any core call.
         let mut actions = Vec::new();
         for _ in 0..129 {
             actions.push(action_value(
@@ -2014,7 +1910,6 @@ mod rust_producer {
             boundary::decode_input_batch(&batch_value(1, actions)).unwrap_err(),
             ClientError::Capacity
         );
-        // A bool-as-integer leaf rejects: booleans never coerce.
         let bool_as_integer = BoundaryValue::fields([
             ("epoch", boundary::u64_text(1)),
             (
@@ -2055,7 +1950,6 @@ mod rust_producer {
             boundary::decode_input_batch(&bool_as_integer).unwrap_err(),
             ClientError::InvalidInput
         );
-        // A NaN float rejects the whole batch.
         let nan_look = action_value(
             "OpenContainer",
             BoundaryValue::fields([
@@ -2069,7 +1963,6 @@ mod rust_producer {
             boundary::decode_input_batch(&batch_value(1, vec![nan_look])).unwrap_err(),
             ClientError::InvalidInput
         );
-        // An extra field and a missing field reject.
         let extra = BoundaryValue::fields([
             ("epoch", boundary::u64_text(1)),
             ("actions", BoundaryValue::List(Vec::new())),
@@ -2084,7 +1977,6 @@ mod rust_producer {
             boundary::decode_input_batch(&missing).unwrap_err(),
             ClientError::InvalidInput
         );
-        // A non-epoch epoch text rejects.
         let bad_epoch = BoundaryValue::fields([
             ("epoch", BoundaryValue::Text("01".to_string())),
             ("actions", BoundaryValue::List(Vec::new())),
@@ -2093,7 +1985,6 @@ mod rust_producer {
             boundary::decode_input_batch(&bad_epoch).unwrap_err(),
             ClientError::InvalidInput
         );
-        // The endpoint and identity decoders fail closed on shape drift.
         let unknown_endpoint = BoundaryValue::tagged(
             "Unix",
             BoundaryValue::fields([("path", BoundaryValue::Text("/x".to_string()))]),
@@ -2146,7 +2037,6 @@ mod rust_producer {
             boundary::decode_identity(&out_of_range_view).unwrap_err(),
             ClientError::InvalidInput
         );
-        // The step work decoder rejects an over-budget demand.
         assert_eq!(
             boundary::decode_work(&work_value(4097, 0)).unwrap_err(),
             ClientError::Capacity
@@ -2158,7 +2048,6 @@ mod rust_producer {
         assert_eq!(counts.connects.get(), 1);
         assert_eq!(counts.steps.get(), 1);
 
-        // A rejected decoding makes zero core calls.
         let submits_before = counts.submits.get();
         let garbage = BoundaryValue::fields([("epoch", boundary::u64_text(epoch))]);
         assert_failure(
@@ -2167,8 +2056,6 @@ mod rust_producer {
         );
         assert_eq!(counts.submits.get(), submits_before);
 
-        // A stale generation or an unknown slot fails the lookup before
-        // any core dereference.
         let stale =
             CoreTokenValue::new(token.slot(), token.generation() + 1).expect("stale token shape");
         assert_failure(
@@ -2207,7 +2094,6 @@ mod rust_producer {
             "stale and unknown tokens made zero core calls"
         );
 
-        // A wrong epoch text against the batch epoch is stale.
         assert_failure(
             &arena.submit_routine(
                 &token.to_boundary(),
@@ -2217,7 +2103,6 @@ mod rust_producer {
             "StaleEpoch",
         );
 
-        // The empty batch submits exactly once and answers Noop.
         let empty_receipt = arena.submit_routine(
             &token.to_boundary(),
             &epoch_text(epoch),
@@ -2228,8 +2113,6 @@ mod rust_producer {
         assert_eq!(tag, "Noop");
         assert_eq!(counts.submits.get(), submits_before + 1);
 
-        // A successful semantic submit runs exactly one core call and
-        // answers the queued receipt with the first sequence.
         let queued = arena.submit_routine(
             &token.to_boundary(),
             &epoch_text(epoch),
@@ -2257,8 +2140,6 @@ mod rust_producer {
         );
         assert_eq!(counts.submits.get(), submits_before + 2);
 
-        // An irrelevant container token rejects the complete batch at the
-        // C1 whole-batch gate, and an altered reference is an invalid shape.
         let irrelevant = batch_value(
             epoch,
             vec![action_value(
@@ -2312,12 +2193,8 @@ mod rust_producer {
             &arena.submit_routine(&token.to_boundary(), &epoch_text(epoch), &altered),
             "InvalidInput",
         );
-        // The two C1-level rejections each reached the core exactly once
-        // and were refused by the whole-batch gate: the counter advanced
-        // for every decoded batch and for none of the shape-rejected ones.
         assert_eq!(counts.submits.get(), submits_before + 4);
 
-        // Reset issues the fresh epoch text through the same routine.
         let reset = arena.reset_routine(&token.to_boundary(), &epoch_text(epoch));
         assert_eq!(
             assert_success(&reset).as_text().ok(),
@@ -2326,7 +2203,6 @@ mod rust_producer {
         );
         assert_eq!(counts.resets.get(), 1);
 
-        // A repeated close releases exactly once and retires the token.
         assert!(matches!(
             assert_success(&arena.close_routine(&token.to_boundary())),
             BoundaryValue::Null
@@ -2342,8 +2218,6 @@ mod rust_producer {
         );
     }
 
-    /// The caught-panic case: the guard maps the panic to `Internal` and
-    /// the prior visible frame survives byte for byte.
     #[test]
     fn caught_panic_is_internal_and_preserves_visible_state() {
         let (peer, config) = memory_stack();
@@ -2360,8 +2234,6 @@ mod rust_producer {
         let pulled =
             assert_success(&arena.pull_frame_routine(&token.to_boundary(), &epoch_text(epoch)))
                 .clone();
-        // Silence the injected panic's default hook so the failure output
-        // stays readable, then restore it.
         let previous = std::panic::take_hook();
         std::panic::set_hook(Box::new(|_| {}));
         let failed = arena.submit_routine(
@@ -2383,8 +2255,6 @@ mod rust_producer {
         assert_eq!(arena.releases(), 1);
     }
 
-    /// The bounded-text rendering keeps the target label kind: a support
-    /// check that the renderers never invent a second text rule.
     #[test]
     fn bounded_text_rendering_uses_the_checked_boundary() {
         let text = BoundedText::try_new("stone".to_string(), TextKind::Target).expect("label");
@@ -2415,26 +2285,11 @@ mod rust_producer {
         assert_eq!(arena.family_table(token), Err(ClientError::InvalidState));
     }
 
-    /// A late argument's marshalling refusal closes the whole call: the
-    /// multi-argument facade dispatch admits only fully marshalled argument
-    /// lists, so a hostile leaf in any position — including behind an
-    /// already-marshalled first argument — answers the closed
-    /// invalid-input envelope instead of dispatching (the original defect
-    /// dispatched an `Ok` first argument into a dead closure and panicked
-    /// across the engine boundary).
-    ///
-    /// The admission is pinned through the shared engine-free join the
-    /// bridge's multi-argument dispatch calls; constructing the hostile
-    /// native leaves themselves (packed arrays, vectors, objects, non-finite
-    /// floats) needs the engine, so the native conversion and dictionary
-    /// dispatch remain engine-deferred and are not claimed here.
     #[test]
     fn late_argument_marshalling_refusal_closes_the_call() {
         let ok = || Ok::<_, ()>(BoundaryValue::Text("marshalled".to_string()));
         let refused = || Err(());
 
-        // Two arguments: every refusal permutation, and especially the
-        // first-Ok-second-refused one the defect dispatched on.
         assert!(boundary::join_arguments2(ok(), refused()).is_err());
         assert!(boundary::join_arguments2(refused(), ok()).is_err());
         assert!(boundary::join_arguments2(refused(), refused()).is_err());
@@ -2442,9 +2297,6 @@ mod rust_producer {
         assert_eq!(joined.0, BoundaryValue::Text("marshalled".to_string()));
         assert_eq!(joined.1, BoundaryValue::Text("marshalled".to_string()));
 
-        // Three arguments: a refusal in any of the three positions closes
-        // the call; the reviewed defect reached the dead closure whenever
-        // the first argument marshalled and a later one refused.
         assert!(boundary::join_arguments3(ok(), ok(), refused()).is_err());
         assert!(boundary::join_arguments3(ok(), refused(), ok()).is_err());
         assert!(boundary::join_arguments3(refused(), ok(), ok()).is_err());
@@ -2453,9 +2305,6 @@ mod rust_producer {
         let joined = boundary::join_arguments3(ok(), ok(), ok()).expect("three admitted arguments");
         assert_eq!(joined.2, BoundaryValue::Text("marshalled".to_string()));
 
-        // The refusal the bridge renders for a joined Err is the closed
-        // invalid-input envelope — the `Internal` class stays reserved for
-        // genuine routine panics caught by the guard.
         let refusal = boundary::outcome(Err(ClientError::InvalidInput));
         assert_failure(&refusal, "InvalidInput");
     }

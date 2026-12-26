@@ -1,15 +1,3 @@
-//! Resource-bound precedence contracts for semantic batch construction.
-//!
-//! Every public batch constructor must reject an oversized input with
-//! `BatchTooLarge` at its first line, before any per-record content relation
-//! runs: the revision, span, membership and order scans, the duplicate
-//! detection, and the sorted uniqueness scratch. The 4097-record inputs below
-//! deliberately also violate a later content rule, so a `BatchTooLarge`
-//! result proves the length gate precedes the content scan rather than merely
-//! existing. The admitted 4096-record inputs use sorted or unique records and
-//! must construct successfully, proving the cap is a work bound and not a
-//! disguised protocol packet budget.
-
 use domain::{
     BlockChange, BlockChanges, BlockChangesParts, BlockPos, ChunkPos, CompanionId, CompanionState,
     CompanionStateParts, CompanionStates, CompanionStatesParts, Dimension, DomainError, DropId,
@@ -27,7 +15,6 @@ use domain::{
     RemotePlayerStates, RemotePlayerStatesParts,
 };
 
-/// Builds a distinct RFC-4122 v4 UUID from a counter, in wire byte order.
 fn uuid_v4(counter: u128) -> [u8; 16] {
     let mut bytes = counter.to_be_bytes();
     bytes[6] = (bytes[6] & 0x0f) | 0x40;
@@ -35,14 +22,12 @@ fn uuid_v4(counter: u128) -> [u8; 16] {
     bytes
 }
 
-/// Builds `count` strictly increasing player identities.
 fn ascending_player_ids(count: usize) -> Vec<PlayerId> {
     (1..=count as u128)
         .map(|counter| PlayerId::try_from_bytes(uuid_v4(counter)).expect("countered uuid v4"))
         .collect()
 }
 
-/// Builds one remote-player state record around `player_id`.
 fn remote_state(player_id: PlayerId) -> RemotePlayerState {
     RemotePlayerState::new(RemotePlayerStateParts {
         player_id,
@@ -53,7 +38,6 @@ fn remote_state(player_id: PlayerId) -> RemotePlayerState {
     })
 }
 
-/// Builds one companion state record around `id`.
 fn companion_state(id: CompanionId) -> CompanionState {
     CompanionState::try_new(CompanionStateParts {
         id,
@@ -65,8 +49,6 @@ fn companion_state(id: CompanionId) -> CompanionState {
     .expect("overworld companion state inside the vertical look range")
 }
 
-/// Builds `count` block changes inside chunk `(0, 0)` whose chunk-ordered
-/// block indexes are strictly increasing from zero.
 fn ascending_block_changes(count: usize) -> Vec<BlockChange> {
     (0..count)
         .map(|index| {
@@ -92,8 +74,6 @@ fn block_changes_admit_4096_records_and_reject_4097_before_revision_rules() {
     .expect("a cap-sized batch is a legal semantic batch");
     assert_eq!(admitted.changes().len(), MAX_SEMANTIC_BATCH_RECORDS);
 
-    // The revision pair (base zero) also violates the later revision rule, so
-    // `BatchTooLarge` proves the length gate precedes the revision check.
     let oversized = BlockChangesParts {
         dimension: Dimension::OVERWORLD,
         chunk: ChunkPos::new(0, 0),
@@ -132,8 +112,6 @@ fn forget_chunks_admit_4096_chunks_and_reject_4097_before_duplicate_scan() {
     .expect("a cap-sized forget batch is a legal semantic batch");
     assert_eq!(wrapped.chunks().len(), MAX_SEMANTIC_BATCH_RECORDS);
 
-    // Every chunk is the same column, so the later duplicate scan would also
-    // reject; `BatchTooLarge` proves the length gate precedes that scan.
     let oversized: Vec<ChunkPos> = vec![ChunkPos::new(0, 0); MAX_SEMANTIC_BATCH_RECORDS + 1];
     assert_eq!(
         ForgetChunks::try_new(ForgetChunksParts {
@@ -155,9 +133,6 @@ fn remote_player_states_admit_4096_records_and_reject_4097_before_order_scan() {
     .expect("a cap-sized state batch is a legal semantic batch");
     assert_eq!(wrapped.states().len(), MAX_SEMANTIC_BATCH_RECORDS);
 
-    // The oversized batch carries one record more than the cap with the first
-    // two swapped, so the later order scan would also reject; `BatchTooLarge`
-    // proves the length gate precedes the identity-order scan.
     let oversized_ids = ascending_player_ids(MAX_SEMANTIC_BATCH_RECORDS + 1);
     let mut oversized: Vec<RemotePlayerState> =
         oversized_ids.iter().copied().map(remote_state).collect();
@@ -199,28 +174,24 @@ fn companion_states_admit_4096_records_and_reject_4097_before_order_scan() {
     );
 }
 
-/// Builds `count` strictly increasing hostile identities from one.
 fn ascending_hostile_ids(count: usize) -> Vec<HostileId> {
     (1..=count as u64)
         .map(|raw| HostileId::try_new(raw).expect("nonzero seed identity"))
         .collect()
 }
 
-/// Builds `count` strictly increasing passive identities from one.
 fn ascending_passive_ids(count: usize) -> Vec<PassiveId> {
     (1..=count as u64)
         .map(|raw| PassiveId::try_new(raw).expect("nonzero seed identity"))
         .collect()
 }
 
-/// Builds `count` strictly increasing projectile identities from one.
 fn ascending_projectile_ids(count: usize) -> Vec<ProjectileId> {
     (1..=count as u64)
         .map(|raw| ProjectileId::try_new(raw).expect("nonzero seed identity"))
         .collect()
 }
 
-/// Builds one hostile spawn record around `id`.
 fn hostile_spawn_record(id: HostileId) -> HostileSpawnRecord {
     HostileSpawnRecord::try_new(HostileSpawnRecordParts {
         id,
@@ -233,7 +204,6 @@ fn hostile_spawn_record(id: HostileId) -> HostileSpawnRecord {
     .expect("overworld hostile spawn inside the health range")
 }
 
-/// Builds one hostile state record around `id`.
 fn hostile_state_record(id: HostileId) -> HostileStateRecord {
     HostileStateRecord::try_new(HostileStateRecordParts {
         id,
@@ -246,7 +216,6 @@ fn hostile_state_record(id: HostileId) -> HostileStateRecord {
     .expect("hostile state inside the health range")
 }
 
-/// Builds one passive spawn record around `id`.
 fn passive_spawn_record(id: PassiveId) -> PassiveSpawnRecord {
     PassiveSpawnRecord::try_new(PassiveSpawnRecordParts {
         id,
@@ -258,7 +227,6 @@ fn passive_spawn_record(id: PassiveId) -> PassiveSpawnRecord {
     .expect("overworld passive spawn inside the health range")
 }
 
-/// Builds one passive state record around `id`.
 fn passive_state_record(id: PassiveId) -> PassiveStateRecord {
     PassiveStateRecord::try_new(PassiveStateRecordParts {
         id,
@@ -270,12 +238,10 @@ fn passive_state_record(id: PassiveId) -> PassiveStateRecord {
     .expect("passive state inside the health range")
 }
 
-/// Builds one passive despawn record around `id`.
 fn passive_despawn_record(id: PassiveId) -> PassiveDespawnRecord {
     PassiveDespawnRecord::new(id, PassiveDespawnReason::Vanished)
 }
 
-/// Builds one projectile spawn record around `id`.
 fn projectile_spawn_record(id: ProjectileId) -> ProjectileSpawnRecord {
     ProjectileSpawnRecord::new(ProjectileSpawnRecordParts {
         id,
@@ -286,7 +252,6 @@ fn projectile_spawn_record(id: ProjectileId) -> ProjectileSpawnRecord {
     })
 }
 
-/// Builds one projectile state record around `id`.
 fn projectile_state_record(id: ProjectileId) -> ProjectileStateRecord {
     ProjectileStateRecord::new(ProjectileStateRecordParts {
         id,
@@ -294,14 +259,10 @@ fn projectile_state_record(id: ProjectileId) -> ProjectileStateRecord {
     })
 }
 
-/// Builds one drop identity in the chunk column `x`: dimension zero, chunk Z
-/// zero, slot zero and generation one, so an increasing `x` preserves the
-/// derived `DropId` order while staying far inside `i32`.
 fn drop_id(x: i32) -> DropId {
     DropId::try_new(0, ChunkPos::new(x, 0), 0, 1).expect("valid seed drop identity")
 }
 
-/// Builds one dropped-stack record around `id`.
 fn item_drop(id: DropId) -> ItemDrop {
     ItemDrop::try_new(ItemDropParts {
         id,
@@ -327,9 +288,6 @@ fn hostile_spawn_admits_4096_and_rejects_4097_before_order_scan() {
         MAX_SEMANTIC_BATCH_RECORDS as u64
     );
 
-    // The oversized batch also swaps the first two records, so the later
-    // identity-order scan would reject too; `BatchTooLarge` proves the
-    // length gate precedes that scan.
     let oversized_ids = ascending_hostile_ids(MAX_SEMANTIC_BATCH_RECORDS + 1);
     let mut oversized: Vec<HostileSpawnRecord> = oversized_ids
         .iter()
@@ -362,9 +320,6 @@ fn hostile_state_admits_4096_and_rejects_4097_before_order_scan() {
         MAX_SEMANTIC_BATCH_RECORDS as u64
     );
 
-    // The oversized batch also swaps the first two records, so the later
-    // identity-order scan would reject too; `BatchTooLarge` proves the
-    // length gate precedes that scan.
     let oversized_ids = ascending_hostile_ids(MAX_SEMANTIC_BATCH_RECORDS + 1);
     let mut oversized: Vec<HostileStateRecord> = oversized_ids
         .iter()
@@ -396,9 +351,6 @@ fn hostile_despawn_admits_4096_and_rejects_4097_before_order_scan() {
         MAX_SEMANTIC_BATCH_RECORDS as u64
     );
 
-    // The oversized batch also swaps the first two identities, so the later
-    // order scan would reject too; `BatchTooLarge` proves the length gate
-    // precedes that scan.
     let mut oversized = ascending_hostile_ids(MAX_SEMANTIC_BATCH_RECORDS + 1);
     oversized.swap(0, 1);
     assert_eq!(
@@ -426,9 +378,6 @@ fn passive_spawn_admits_4096_and_rejects_4097_before_order_scan() {
         MAX_SEMANTIC_BATCH_RECORDS as u64
     );
 
-    // The oversized batch also swaps the first two records, so the later
-    // identity-order scan would reject too; `BatchTooLarge` proves the
-    // length gate precedes that scan.
     let oversized_ids = ascending_passive_ids(MAX_SEMANTIC_BATCH_RECORDS + 1);
     let mut oversized: Vec<PassiveSpawnRecord> = oversized_ids
         .iter()
@@ -461,9 +410,6 @@ fn passive_state_admits_4096_and_rejects_4097_before_order_scan() {
         MAX_SEMANTIC_BATCH_RECORDS as u64
     );
 
-    // The oversized batch also swaps the first two records, so the later
-    // identity-order scan would reject too; `BatchTooLarge` proves the
-    // length gate precedes that scan.
     let oversized_ids = ascending_passive_ids(MAX_SEMANTIC_BATCH_RECORDS + 1);
     let mut oversized: Vec<PassiveStateRecord> = oversized_ids
         .iter()
@@ -499,9 +445,6 @@ fn passive_despawn_admits_4096_and_rejects_4097_before_order_scan() {
         MAX_SEMANTIC_BATCH_RECORDS as u64
     );
 
-    // The oversized batch also swaps the first two records, so the later
-    // identity-order scan would reject too; `BatchTooLarge` proves the
-    // length gate precedes that scan.
     let oversized_ids = ascending_passive_ids(MAX_SEMANTIC_BATCH_RECORDS + 1);
     let mut oversized: Vec<PassiveDespawnRecord> = oversized_ids
         .iter()
@@ -535,9 +478,6 @@ fn projectile_spawn_admits_4096_and_rejects_4097_before_order_scan() {
         MAX_SEMANTIC_BATCH_RECORDS as u64
     );
 
-    // The oversized batch also swaps the first two records, so the later
-    // identity-order scan would reject too; `BatchTooLarge` proves the
-    // length gate precedes that scan.
     let oversized_ids = ascending_projectile_ids(MAX_SEMANTIC_BATCH_RECORDS + 1);
     let mut oversized: Vec<ProjectileSpawnRecord> = oversized_ids
         .iter()
@@ -571,9 +511,6 @@ fn projectile_state_admits_4096_and_rejects_4097_before_order_scan() {
         MAX_SEMANTIC_BATCH_RECORDS as u64
     );
 
-    // The oversized batch also swaps the first two records, so the later
-    // identity-order scan would reject too; `BatchTooLarge` proves the
-    // length gate precedes that scan.
     let oversized_ids = ascending_projectile_ids(MAX_SEMANTIC_BATCH_RECORDS + 1);
     let mut oversized: Vec<ProjectileStateRecord> = oversized_ids
         .iter()
@@ -605,9 +542,6 @@ fn projectile_despawn_admits_4096_and_rejects_4097_before_order_scan() {
         MAX_SEMANTIC_BATCH_RECORDS as u64
     );
 
-    // The oversized batch also swaps the first two identities, so the later
-    // order scan would reject too; `BatchTooLarge` proves the length gate
-    // precedes that scan.
     let mut oversized = ascending_projectile_ids(MAX_SEMANTIC_BATCH_RECORDS + 1);
     oversized.swap(0, 1);
     assert_eq!(
@@ -637,9 +571,6 @@ fn item_drop_upserts_admit_4096_and_reject_4097_before_order_scan() {
         drop_id(MAX_SEMANTIC_BATCH_RECORDS as i32)
     );
 
-    // The oversized batch also swaps the first two drops, so the later
-    // identity-order scan would reject too; `BatchTooLarge` proves the
-    // length gate precedes that scan.
     let mut oversized: Vec<ItemDrop> = (1..=(MAX_SEMANTIC_BATCH_RECORDS + 1) as i32)
         .map(drop_id)
         .map(item_drop)
@@ -671,9 +602,6 @@ fn item_drop_removes_admit_4096_and_reject_4097_before_order_scan() {
         drop_id(MAX_SEMANTIC_BATCH_RECORDS as i32)
     );
 
-    // The oversized batch also swaps the first two identities, so the later
-    // order scan would reject too; `BatchTooLarge` proves the length gate
-    // precedes that scan.
     let mut oversized: Vec<DropId> = (1..=(MAX_SEMANTIC_BATCH_RECORDS + 1) as i32)
         .map(drop_id)
         .collect();

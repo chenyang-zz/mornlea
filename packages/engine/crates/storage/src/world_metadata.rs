@@ -1,5 +1,3 @@
-//! World metadata (`world.meta`).
-
 use crate::bytes::SliceWriter;
 use crate::crc32c::crc32c;
 use crate::error::{StorageError, StorageResult, corrupt};

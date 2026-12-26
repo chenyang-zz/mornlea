@@ -142,7 +142,6 @@ def test_ci_entrypoints_own_required_commands(repo_root: Path) -> None:
         )
         assert res.returncode == 0, f"make -n {target} failed: {res.stderr}"
 
-    # Check transitive dependency boundaries
     edges: dict[str, list[str]] = {}
     for line in makefile.splitlines():
         if line.startswith(("\t", "#")) or "=" in line:
@@ -363,7 +362,6 @@ def test_ci_doctor_profiles_and_failures(repo_root: Path, tmp_path: Path) -> Non
                 want = f"missing required executable for {profile}: {missing}\n"
                 assert res.returncode != 0 and (res.stdout + res.stderr) == want
 
-    # Reports in lexical order
     bin_dir = _ci_fixture_bin(tmp_path / "doc_order", ["bash", "git", "node"])
     res = subprocess.run(
         [str(script), "preflight"],
@@ -379,7 +377,6 @@ def test_ci_doctor_profiles_and_failures(repo_root: Path, tmp_path: Path) -> Non
         "missing required executable for preflight: uv\n"
     )
 
-    # Unknown profile
     res = subprocess.run(
         [str(script), "unknown"],
         cwd=repo_root,

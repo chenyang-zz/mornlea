@@ -1,5 +1,3 @@
-//! Engine-process probes are compiled only in explicitly identified test artifacts.
-
 use godot::classes::{INode, Node};
 use godot::prelude::*;
 

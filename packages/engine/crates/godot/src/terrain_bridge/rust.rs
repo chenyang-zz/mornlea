@@ -1,6 +1,3 @@
-//! Translate only retained native section resources into worker commands.
-//! A frame can remove and then replace a section. Keep its final operation
-//! and let the existing renderer atomically replace the previous instance.
 use super::*;
 use crate::abi::boundary::CoreTokenValue;
 use crate::terrain_budget::UploadPacing;
@@ -15,8 +12,6 @@ pub(super) struct Publication {
     owner: CoreTokenValue,
     epoch: SessionEpoch,
     frame: u64,
-    // At most one entry per pending worker job or deferred upsert. A drop
-    // invalidates the entry before an older worker result can become visible.
     pending: HashMap<SectionCoord, u64>,
     pacing: UploadPacing,
 }
@@ -181,7 +176,6 @@ impl Batch {
             }
         }
 
-        // Resolve the complete change set before mutating worker or RID state.
         let mut changes = BTreeMap::new();
         let mut bytes = 0;
 

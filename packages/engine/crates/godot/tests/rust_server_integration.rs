@@ -1,4 +1,3 @@
-//! Actual authority-to-client qualification through the safe Godot arena.
 #![allow(dead_code)]
 #[path = "../src/abi.rs"]
 mod abi;
@@ -657,7 +656,6 @@ fn actual_tcp_repeated_same_player_reset_requires_client_socket_retirement() {
     live_reset(true, 32)
 }
 
-/// Repeated pulls retain the same publication; identity, not snapshot reference count, defines one frame.
 fn published_frames(rig: &rust_server::Rig) -> impl Iterator<Item = &PresentationFrame> {
     let mut seen = BTreeSet::new();
     rig.transcript

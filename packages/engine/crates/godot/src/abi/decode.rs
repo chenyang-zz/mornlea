@@ -1,7 +1,5 @@
 use super::*;
 
-/// The checked core configuration one `open_core` call carries: the accepted limits,
-/// deadline policy, and native connector capability resolved by the bridge.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct CoreOpenSpec {
     pub limits: ClientLimits,
@@ -10,9 +8,6 @@ pub struct CoreOpenSpec {
     pub connector_capability: u64,
 }
 
-/// Decodes the `open_core` configuration. Every limit is canonical
-/// `u64` text and the whole set must pass the accepted frozen ceilings
-/// (a zero or over-limit field rejects before anything opens).
 pub fn decode_open_core(value: &BoundaryValue) -> Result<CoreOpenSpec, ClientError> {
     value.exact_fields(&["limits", "hello_ms", "login_ms", "connector_capability"])?;
     let limits_value = required(value, "limits")?;
@@ -52,8 +47,6 @@ pub fn decode_open_core(value: &BoundaryValue) -> Result<CoreOpenSpec, ClientErr
     })
 }
 
-/// Decodes the checked endpoint union. A TCP host is a validated numeric
-/// IP literal, never a DNS name: the boundary performs no lookup.
 pub fn decode_endpoint(value: &BoundaryValue) -> Result<Endpoint, ClientError> {
     let (tag, payload) = value.tag().ok_or(ClientError::InvalidInput)?;
     match tag {
@@ -74,9 +67,6 @@ pub fn decode_endpoint(value: &BoundaryValue) -> Result<Endpoint, ClientError> {
     }
 }
 
-/// Decodes the checked login identity: the exact protocol `LoginStart`
-/// parts — UUID identity, canonical display name, view distance — with
-/// the identity rules enforced by the protocol constructor itself.
 pub fn decode_identity(value: &BoundaryValue) -> Result<ClientIdentity, ClientError> {
     value.exact_fields(&["login"])?;
     let login = required(value, "login")?;
@@ -90,7 +80,6 @@ pub fn decode_identity(value: &BoundaryValue) -> Result<ClientIdentity, ClientEr
     ClientIdentity::try_new(start)
 }
 
-/// Decodes the bounded step work request.
 pub fn decode_work(value: &BoundaryValue) -> Result<ClientWorkBudget, ClientError> {
     value.exact_fields(&["messages", "meshes", "far_terrain"])?;
     let messages = u16_from(required(value, "messages")?)?;
@@ -99,16 +88,10 @@ pub fn decode_work(value: &BoundaryValue) -> Result<ClientWorkBudget, ClientErro
     Ok(ClientWorkBudget::try_new(messages, meshes)?.with_far_terrain(far_terrain))
 }
 
-/// Decodes the epoch text of an epoch-addressed call.
 pub fn decode_epoch(value: &BoundaryValue) -> Result<SessionEpoch, ClientError> {
     SessionEpoch::try_new(u64_from_text(value)?)
 }
 
-// ------------------------------------------------------------------
-// The twenty-action input batch
-// ------------------------------------------------------------------
-
-/// Decodes one look-angles pair.
 fn decode_look(value: &BoundaryValue) -> Result<LookAngles, ClientError> {
     value.exact_fields(&["yaw", "pitch"])?;
     let yaw = required(value, "yaw")?.as_finite_float()?;
@@ -120,7 +103,6 @@ fn decode_look(value: &BoundaryValue) -> Result<LookAngles, ClientError> {
     LookAngles::try_new(yaw, pitch).map_err(|_| ClientError::InvalidInput)
 }
 
-/// Decodes one chunk column pair.
 fn decode_chunk(value: &BoundaryValue) -> Result<domain::ChunkPos, ClientError> {
     value.exact_fields(&["x", "z"])?;
     let x = i32_from(required(value, "x")?)?;
@@ -128,7 +110,6 @@ fn decode_chunk(value: &BoundaryValue) -> Result<domain::ChunkPos, ClientError> 
     Ok(domain::ChunkPos::new(x, z))
 }
 
-/// Decodes one container reference parts value.
 fn decode_container_ref(value: &BoundaryValue) -> Result<ContainerRef, ClientError> {
     value.exact_fields(&["chunk", "kind", "slot", "generation"])?;
     let chunk = decode_chunk(required(value, "chunk")?)?;
@@ -224,7 +205,6 @@ fn decode_menu_action(value: &BoundaryValue) -> Result<MenuAction, ClientError> 
     }
 }
 
-/// Decodes the nullary-action rule: the payload must be exactly null.
 fn nullary(value: &BoundaryValue) -> Result<(), ClientError> {
     match value {
         BoundaryValue::Null => Ok(()),
@@ -232,10 +212,6 @@ fn nullary(value: &BoundaryValue) -> Result<(), ClientError> {
     }
 }
 
-/// Decodes one intent payload by its closed tag. The twenty tags are the
-/// exact `ClientIntent` variant names; the payload parts are the F1
-/// public parts of each record, and a nullary action carries a null
-/// payload. No wire bytes are serialized here.
 fn decode_intent_payload(tag: &str, payload: &BoundaryValue) -> Result<ClientIntent, ClientError> {
     let intent = match tag {
         "PlayerInput" => {
@@ -322,12 +298,10 @@ fn decode_intent_payload(tag: &str, payload: &BoundaryValue) -> Result<ClientInt
     Ok(intent)
 }
 
-/// Domain rejections collapse to the boundary's invalid-input class.
 fn into_error(_: domain::DomainError) -> ClientError {
     ClientError::InvalidInput
 }
 
-/// Decodes one container view token.
 fn decode_container_token(value: &BoundaryValue) -> Result<ContainerToken, ClientError> {
     value.exact_fields(&["epoch", "reference", "confirmed_revision"])?;
     let epoch = decode_epoch(required(value, "epoch")?)?;
@@ -336,8 +310,6 @@ fn decode_container_token(value: &BoundaryValue) -> Result<ContainerToken, Clien
     ContainerToken::try_new(epoch, reference, ConfirmedRevision::new(revision))
 }
 
-/// Decodes one crafting view token. It deliberately carries no container
-/// reference and no generation.
 fn decode_crafting_token(value: &BoundaryValue) -> Result<CraftingViewToken, ClientError> {
     value.exact_fields(&["epoch", "confirmed_revision", "size"])?;
     let epoch = decode_epoch(required(value, "epoch")?)?;
@@ -378,10 +350,6 @@ fn decode_action(value: &BoundaryValue) -> Result<InputAction, ClientError> {
     })
 }
 
-/// Decodes the whole input batch: the epoch text, the action vector and
-/// every action's checked payload and tokens. The 128-action ceiling is
-/// the C1 constructor's own; a 129th action rejects the complete batch
-/// with the typed capacity error before any core call runs.
 pub fn decode_input_batch(value: &BoundaryValue) -> Result<InputBatch, ClientError> {
     value.exact_fields(&["epoch", "actions"])?;
     let epoch = decode_epoch(required(value, "epoch")?)?;
@@ -395,11 +363,6 @@ pub fn decode_input_batch(value: &BoundaryValue) -> Result<InputBatch, ClientErr
     InputBatch::try_new(epoch, actions)
 }
 
-// ------------------------------------------------------------------
-// Result rendering
-// ------------------------------------------------------------------
-
-/// Renders the input receipt's closed union.
 pub fn render_receipt(receipt: &InputReceipt) -> BoundaryValue {
     match receipt {
         InputReceipt::Noop => BoundaryValue::tagged("Noop", BoundaryValue::Null),
@@ -426,7 +389,6 @@ pub fn render_receipt(receipt: &InputReceipt) -> BoundaryValue {
     }
 }
 
-/// Renders the terminal close reason's closed union.
 pub(crate) fn render_close_reason(reason: &CloseReason) -> BoundaryValue {
     match reason {
         CloseReason::LocalClose => BoundaryValue::tagged("LocalClose", BoundaryValue::Null),
@@ -444,7 +406,6 @@ pub(crate) fn render_close_reason(reason: &CloseReason) -> BoundaryValue {
     }
 }
 
-/// Renders the checked step report copy.
 pub fn render_step_report(report: &StepReport) -> BoundaryValue {
     BoundaryValue::fields([
         ("epoch", u64_text(report.epoch().get())),

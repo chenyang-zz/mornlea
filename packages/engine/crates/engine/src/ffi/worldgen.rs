@@ -88,9 +88,6 @@ pub(super) unsafe fn worldgen_chunk_with(
         // is disjoint from `output`.
         let bytes = unsafe { std::slice::from_raw_parts(input, input_len) };
         let (params, chunk_x, chunk_z) = parse_chunk_input(bytes).ok_or(MORNLEA_STATUS_INPUT)?;
-        // Route the validated input through the shared sampler: `generate_chunk`
-        // fills the native `stage` scratch and the adapter encodes from it, so
-        // the ABI publishes the reviewed core's bytes with one copy on success.
         let mut stage = Box::new([0u16; CHUNK_VOLUME]);
         params.generate_chunk(chunk_x, chunk_z, &mut stage[..]);
         let mut encoded = vec![0u8; WORLDGEN_CHUNK_OUTPUT_BYTES];
@@ -140,9 +137,6 @@ pub(super) unsafe fn worldgen_probe_with(
             return Err(MORNLEA_STATUS_INVALID_ARGUMENT);
         }
         let mut encoded = vec![0u8; needed];
-        // Route the parsed records through the shared native sampler: `run_probe`
-        // stages the same per-mode heights/blocks the reviewed `NativeWorldProbe`
-        // publishes via `as_legacy`, and the ABI encodes from the local staging.
         run_probe(&params, &records, &mut encoded);
         Ok::<Vec<u8>, u32>(encoded)
     }));
@@ -158,10 +152,6 @@ pub(super) unsafe fn worldgen_probe_with(
     }
 }
 
-/// Validation and publish core for `mornlea_tree_blocks`, mirroring
-/// `mornlea_worldgen_chunk` (null pointers -> minimum output size -> pointer
-/// ranges -> pairwise overlap). Generation and encoding finish in a local
-/// buffer before a single publish copy so failures leave `output` untouched.
 pub(super) unsafe fn tree_blocks_with(
     input: *const u8,
     input_len: usize,
@@ -186,17 +176,11 @@ pub(super) unsafe fn tree_blocks_with(
         // is disjoint from `output`.
         let bytes = unsafe { std::slice::from_raw_parts(input, input_len) };
         let request = parse_tree_blocks_input(bytes).ok_or(MORNLEA_STATUS_INPUT)?;
-        // Route the parsed request through the shared native tree geometry:
-        // `tree_blocks` stages the same visitor the reviewed `NativeTree`
-        // publishes, and the ABI encodes from the local staging.
         let records = tree_blocks(&request).ok_or(MORNLEA_STATUS_OUTPUT_OVERFLOW)?;
         let needed = TREE_BLOCKS_COUNT_BYTES + records.len() * TREE_BLOCKS_RECORD_BYTES;
-        // Callers pre-allocate up to the static upper bound; exceeding it or
-        // the caller buffer fails via the overflow path without partial writes.
         if needed > TREE_BLOCKS_MAX_OUTPUT_BYTES || output_len < needed {
             return Err(MORNLEA_STATUS_OUTPUT_OVERFLOW);
         }
-        // Encode into a local buffer first so failures never touch caller output.
         let mut encoded = vec![0u8; needed];
         encode_tree_blocks(&records, &mut encoded);
         Ok::<Vec<u8>, u32>(encoded)

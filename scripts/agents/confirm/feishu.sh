@@ -1,7 +1,4 @@
 #!/usr/bin/env bash
-# 飞书应用消息发送器：把确认请求以交互卡片推送到你的设备。
-# 配置: ~/.mornlea/confirm/feishu.json（见 docs/agents/confirmation-channel.md）
-# 用法: feishu.sh send <请求ID>
 set -euo pipefail
 
 DIR="${MORNLEA_CONFIRM_DIR:-$HOME/.mornlea/confirm}"
@@ -19,7 +16,6 @@ RECV_ID="$(jq -r '.receive.id // .receive_id // empty' "$CONFIG")"
 
 TOKEN_FILE="$DIR/feishu-token.json"
 get_token() {
-  # 缓存有效期内直接复用；空/损坏缓存视为过期（jq 失败时按 0 处理）
   if [ -f "$TOKEN_FILE" ]; then
     local exp
     exp="$(jq -r '.expiresAt // 0' "$TOKEN_FILE" 2>/dev/null || echo 0)"
@@ -39,7 +35,7 @@ get_token() {
   echo "$tok"
 }
 
-send_card() { # $1 = 卡片 JSON（jq -nc 生成）——interactive 卡片比纯文本清晰
+send_card() {
   local tok recv_id resp msg_id
   tok="$(get_token)" || return 1
   recv_id="$RECV_ID"
@@ -51,7 +47,6 @@ send_card() { # $1 = 卡片 JSON（jq -nc 生成）——interactive 卡片比�
   echo "ok message_id=$msg_id"
 }
 
-# 把 agent 写的大段短设计按句拆成条目行，卡片里更易读
 fmt_design() {
   python3 -c '
 import sys, re
@@ -81,13 +76,8 @@ case "${1:-}" in
       HEAD_PREFIX="内容确认"; TPL="blue"
       NOTE=""
     fi
-    # 底部说明默认不展示（卡片保持干净）；仅选项超过 5 个时显示提示
     DESIGN_BODY="$(printf '%s' "$DESIGN" | fmt_design)"
-    # 选项渲染为按钮 + 正文完整列表：按钮只作快捷路径（label 去掉编号前缀、截断加省略号，
-    # value 仍携带完整选项文本与请求 ID，listener 按 id 精确匹配），**全部**选项永远在正文
-    # 「选项」段完整列出——之前按钮截断加省略号、且隐藏的选项正文也没有，用户看不到全貌。
     if [ "$KIND" = "question" ]; then
-      # 正文完整列表：每行「编号. 完整文本」，不截断（选项可能很长）
       OPT_TEXT="$(jq -r 'if (.options // []) | length == 0 then "" else (.options | to_entries | map((.key + 1 | tostring) + ". " + .value) | join("\n")) end' "$REQ")"
       ACTIONS="$(jq -nc --arg id "$ID" --argjson o "$(jq -c '.options // []' "$REQ")" '
         [ (($o | to_entries | map({
@@ -105,8 +95,6 @@ case "${1:-}" in
         { tag: "button", text: { tag: "plain_text", content: "❌ 驳回" }, type: "danger", value: { id: $id, action: "reject", text: "驳回" } }
       ]')"
     fi
-    # 卡片结构（分层，不再堆一个 div）：标题行 → 问题/短设计 → 按钮 → 手动输入区 → 底部说明；
-    # form 提交按钮为 Card 2.0 写法（name + form_action_type=submit），回调带 form_value（JSON 字符串，键=note）。
     CARD="$(jq -nc --arg id "$ID" --arg t "$TITLE" --arg q "$QUESTION" --argjson o "$(jq -c '.options // []' "$REQ")" --argjson actions "$ACTIONS" --arg d "$DESIGN_BODY" --arg hp "$HEAD_PREFIX" --arg tpl "$TPL" --arg note "$NOTE" --arg opt "${OPT_TEXT:-}" '{
   config: { wide_screen_mode: true },
   header: { template: $tpl, title: { tag: "plain_text", content: ($hp + " · " + $id) } },
@@ -128,7 +116,6 @@ case "${1:-}" in
   ]
 }')"
     if SEND_OUT="$(send_card "$CARD")"; then
-      # 记录下发消息的 message_id：listener 用「回复该消息」的 parent_id 精确反查请求
       MID="$(printf '%s' "$SEND_OUT" | sed -n 's/^ok message_id=//p')"
       [ -n "$MID" ] && jq --arg mid "$MID" '.feishuMessageId=$mid' "$REQ" > "$REQ.tmp" && mv "$REQ.tmp" "$REQ"
       echo "$SEND_OUT"

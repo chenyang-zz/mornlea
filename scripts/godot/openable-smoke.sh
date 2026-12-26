@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
 set -euo pipefail
-# deny-network.sh enforces the platform equivalent of macOS deny network*.
 
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 repository_root="$(cd -- "${script_dir}/../.." && pwd -P)"

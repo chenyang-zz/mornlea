@@ -25,7 +25,6 @@ impl std::error::Error for StorageError {}
 /// Convenience alias for save-codec results.
 pub type StorageResult<T> = Result<T, StorageError>;
 
-/// Builds a [`StorageError::Corrupt`] with a stable field-scoped detail.
 pub(crate) fn corrupt(field: &str, detail: impl std::fmt::Display) -> StorageError {
     StorageError::Corrupt(format!("{field}: {detail}"))
 }

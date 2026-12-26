@@ -12,12 +12,10 @@ def _is_repo_root(path: Path) -> bool:
 
 def get_repo_root() -> Path:
     """Locate the repository root containing packages/engine/Cargo.toml and Makefile."""
-    # Traverse upward from current file's location
     for parent in Path(__file__).resolve().parents:
         if _is_repo_root(parent):
             return parent
 
-    # Traverse upward from current working directory as fallback
     cwd = Path.cwd().resolve()
     for parent in [cwd, *cwd.parents]:
         if _is_repo_root(parent):

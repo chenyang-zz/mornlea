@@ -39,7 +39,6 @@ FORBIDDEN_CURRENT_IDENTITY = [
 
 LEGACY_IDENTITY_PATTERN = re.compile(_tok(r"(?i)(?:minecraft[-_]", r"go|mc", r"go)"))
 
-# File path to expected match count in legacy identity allowlist
 EXPECTED_LEGACY_IDENTITY_ALLOWANCES: dict[str, int] = {
     "packages/engine/crates/server/src/runtime/config/resolve.rs": 1,
 }
@@ -117,7 +116,6 @@ def test_mornlea_current_identity(repo_root: Path) -> None:
     help_res = run_cmd(["make", "help"], cwd=repo_root)
     assert help_res.returncode == 0
 
-    # Total allowance count assertions
     total_expected_matches = sum(EXPECTED_LEGACY_IDENTITY_ALLOWANCES.values())
     assert len(EXPECTED_LEGACY_IDENTITY_ALLOWANCES) == 1
     assert total_expected_matches == 1
@@ -243,7 +241,7 @@ def test_compatibility_matrix_matches_source(repo_root: Path) -> None:
             if len(cells) != 3:
                 continue
             if not cells[1].startswith("v") or cells[1] == "v":
-                continue  # header or divider
+                continue
             rows.append((cells[0], cells[1], cells[2]))
 
         assert len(rows) == len(BASELINE_VERSION_MAPPINGS), (
@@ -289,7 +287,6 @@ def test_compatibility_matrix_matches_source(repo_root: Path) -> None:
                 f"{doc_rel} versions differ from canonical"
             )
 
-    # Bilingual notes outside compatibility matrix must not hardcode current versions
     manifest_file = repo_root / "docs" / "documentation-manifest.json"
     if manifest_file.is_file():
         manifest = json.loads(manifest_file.read_text(encoding="utf-8"))

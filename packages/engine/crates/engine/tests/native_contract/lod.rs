@@ -4,26 +4,14 @@ use engine::native::contracts::world::{
 };
 use engine::native::lod::{LodCoverage, NativeLod, boundary_edges, clipped_quads};
 
-/// Stage ceiling of the caller-owned scratch: the fixed worst-case bound for
-/// the largest step size (`3 * N * N + 2 * N` at `N = 32`). Real shells publish
-/// only their used prefix.
 const STAGE_QUADS: usize = 3136;
 
-/// Sea-level constant of the shared world generator, duplicated here because
-/// the clamp is asserted through the typed contract only.
 const SEA_LEVEL_Y: i32 = 64;
 
-/// The basin tile whose windows clamp to the sea surface under the identity
-/// permutation, located from the release-ABI observation run.
 const SEA_TILE: [i32; 2] = [-3, 2];
 
-/// The all-basin tile that clamps to a single uniform top quad, located from
-/// the release-ABI observation run.
 const UNIFORM_TILE: [i32; 2] = [-4, 1];
 
-/// Destination canary: the inert default record has both spans 1 while every
-/// real quad spans at least one full step, so an untouched element is always
-/// distinguishable from real output.
 fn canary() -> LodQuad {
     LodQuad::default()
 }
@@ -48,8 +36,6 @@ fn materials_with_water(water: u16) -> Materials {
     }
 }
 
-/// Identity-permutation world parameters. The shell reads only terrain heights
-/// and surface materials, so the seed never reaches the output.
 fn params_with_water(water: u16) -> WorldgenParams {
     let mut perm = [0u8; 512];
     for (i, entry) in perm.iter_mut().enumerate() {
@@ -58,8 +44,6 @@ fn params_with_water(water: u16) -> WorldgenParams {
     WorldgenParams::try_new(42, materials_with_water(water), perm).unwrap()
 }
 
-/// Builds one tile through the provider on the caller's scratch and returns
-/// the published prefix as an ordered list.
 fn build(
     scratch: &mut LodScratch,
     params: &WorldgenParams,
@@ -71,7 +55,6 @@ fn build(
     Ok(dst[..count].to_vec())
 }
 
-/// Finds the top quad covering the given world column, if any.
 fn top_covering(tops: &[LodQuad], x: i32, z: i32) -> Option<LodQuad> {
     tops.iter().copied().find(|quad| {
         quad.x() <= x
@@ -81,13 +64,6 @@ fn top_covering(tops: &[LodQuad], x: i32, z: i32) -> Option<LodQuad> {
     })
 }
 
-/// Walks the ordered shell contract through the public getters: tops first in
-/// strictly increasing (z, x) start order, then X skirts, then Z skirts. Every
-/// skirt must close its height step exactly with the taller side owning the
-/// wall, pinning the skirt fields `face`, `y`, `w`, `d`, `material` and
-/// `shade` against the tops it connects. At a tile boundary the lower side is
-/// the neighbor's window and has no top here; only the taller side is checked,
-/// which is exactly the case where the taller side keeps the skirt.
 fn check_ordered_shell(step: i32, tile: [i32; 2], quads: &[LodQuad]) {
     let base_x = tile[0] * 64;
     let base_z = tile[1] * 64;
@@ -132,8 +108,6 @@ fn check_ordered_shell(step: i32, tile: [i32; 2], quads: &[LodQuad]) {
     }
 
     for quad in quads.iter().filter(|quad| quad.face() != LodFace::Top) {
-        // The skirt's own corner sits on the taller side of the wall; the
-        // neighbor across the wall is the lower side.
         let high = top_covering(&tops, quad.x(), quad.z())
             .expect("the taller side of a skirt always covers its wall corner");
         let (low_x, low_z) = match quad.face() {
@@ -183,29 +157,25 @@ fn check_ordered_shell(step: i32, tile: [i32; 2], quads: &[LodQuad]) {
                     LodFace::Top => unreachable!(),
                 }
             }
-            None => {
-                // The lower side belongs to the neighbor tile; this tile only
-                // owns the skirt when the wall sits on its own boundary.
-                match quad.face() {
-                    LodFace::PosX => {
-                        assert_eq!(quad.x() + 1, base_x + 64);
-                        assert_eq!(high.x() + i32::from(high.w()), quad.x() + 1);
-                    }
-                    LodFace::NegX => {
-                        assert_eq!(quad.x(), base_x);
-                        assert_eq!(high.x(), quad.x());
-                    }
-                    LodFace::PosZ => {
-                        assert_eq!(quad.z() + 1, base_z + 64);
-                        assert_eq!(high.z() + i32::from(high.d()), quad.z() + 1);
-                    }
-                    LodFace::NegZ => {
-                        assert_eq!(quad.z(), base_z);
-                        assert_eq!(high.z(), quad.z());
-                    }
-                    LodFace::Top => unreachable!(),
+            None => match quad.face() {
+                LodFace::PosX => {
+                    assert_eq!(quad.x() + 1, base_x + 64);
+                    assert_eq!(high.x() + i32::from(high.w()), quad.x() + 1);
                 }
-            }
+                LodFace::NegX => {
+                    assert_eq!(quad.x(), base_x);
+                    assert_eq!(high.x(), quad.x());
+                }
+                LodFace::PosZ => {
+                    assert_eq!(quad.z() + 1, base_z + 64);
+                    assert_eq!(high.z() + i32::from(high.d()), quad.z() + 1);
+                }
+                LodFace::NegZ => {
+                    assert_eq!(quad.z(), base_z);
+                    assert_eq!(high.z(), quad.z());
+                }
+                LodFace::Top => unreachable!(),
+            },
         }
     }
 }
@@ -226,10 +196,6 @@ fn lod_steps_and_skirts() {
         check_ordered_shell(span, [-3, 2], &first);
     }
 
-    // Uniform single-top case: an all-basin tile clamps every window to the
-    // sea surface, so the greedy merge collapses the whole tile to exactly one
-    // top quad and the boundary generates no skirt the tile owns. The same
-    // quad appears at every step size.
     for (step, span) in [
         (LodStep::Two, 2i32),
         (LodStep::Four, 4),
@@ -260,15 +226,6 @@ fn lod_steps_and_skirts() {
         );
     }
 
-    // Empty shells (zero quads) cannot be produced by any request that passes
-    // `WorldgenParams::try_new`: every sampled window is non-air because the
-    // surface query always answers a terrain material within the world Y
-    // range. The zero-quad shape stays pinned at the shared seam in `src/lod.rs`
-    // with synthetic window fields.
-
-    // Taller-side boundary pin: the first skirt of the step-eight case, with
-    // the exact ordered fields recorded from the release-ABI observation run
-    // (the material is the identity table's grass entry).
     let params = params_with_water(13);
     let mut scratch = LodScratch::try_new().unwrap();
     let quads = build(&mut scratch, &params, [-3, 2], LodStep::Eight).unwrap();
@@ -424,10 +381,6 @@ fn coverage_only_depends_on_overlapping_edges() {
 
 #[test]
 fn sea_clamp() {
-    // A window whose solid terrain top sits below sea level is clamped to the
-    // sea surface with the water material while fluid is enabled, and keeps
-    // its unclamped terrain when the water entry equals the air entry. Both
-    // covering tops are pinned from the release-ABI observation run.
     let clamped = {
         let params = params_with_water(13);
         let mut scratch = LodScratch::try_new().unwrap();
@@ -481,10 +434,6 @@ fn sea_clamp() {
 
 #[test]
 fn tile_overflow_preflight() {
-    // Tile admission mirrors the legacy gate: per axis, tile * 64, base + 64
-    // and base - 8 must all be representable before any sampling happens. The
-    // chains are independent per axis because each axis overflows at its own
-    // boundary.
     let params = params_with_water(13);
     let mut scratch = LodScratch::try_new().unwrap();
     for tile in [
@@ -514,7 +463,6 @@ fn tile_overflow_preflight() {
         );
     }
 
-    // The extreme tiles admitted by the same gate must actually build.
     for tile in [[33554430, -33554431], [-33554431, 33554430]] {
         let built = build(&mut scratch, &params, tile, LodStep::Eight);
         assert!(built.is_ok(), "admitted tile {tile:?} must build");
@@ -535,10 +483,6 @@ fn capacity_and_canary() {
     let needed = NativeLod.build(&request, &mut scratch, &mut probe).unwrap();
     assert!(needed > 0);
 
-    // Exact capacity: a destination sized to exactly the required count
-    // succeeds and overwrites every one of its slots. This is the `<` versus
-    // `<=` publication boundary, so the destination length must equal
-    // `needed`, not merely exceed it.
     let mut exact = [canary(); STAGE_QUADS];
     let written = NativeLod
         .build(&request, &mut scratch, &mut exact[..needed])
@@ -546,9 +490,6 @@ fn capacity_and_canary() {
     assert_eq!(written, needed);
     assert!(exact[..needed].iter().all(|quad| *quad != canary()));
 
-    // One slot short reports the exact required count and leaves the
-    // destination untouched; the stage ceiling is never substituted for the
-    // actual count. A zero-capacity destination reports the same count.
     for available in [0usize, needed - 1] {
         let mut short = [canary(); STAGE_QUADS];
         let result = NativeLod.build(&request, &mut scratch, &mut short[..available]);
@@ -559,7 +500,6 @@ fn capacity_and_canary() {
         assert!(short.iter().all(|quad| *quad == canary()));
     }
 
-    // A surplus destination publishes only the used prefix.
     let mut surplus = [canary(); STAGE_QUADS];
     let written = NativeLod
         .build(&request, &mut scratch, &mut surplus)
@@ -570,9 +510,6 @@ fn capacity_and_canary() {
 
 #[test]
 fn warm_scratch_reuse() {
-    // One caller-owned scratch serves all three step sizes and two tiles,
-    // including a rejected call in between: later calls keep succeeding and
-    // keep producing the same quads a fresh scratch would.
     let params = params_with_water(13);
     let mut warm = LodScratch::try_new().unwrap();
 

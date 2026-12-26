@@ -326,24 +326,19 @@ fn shared_collision_constructors() {
     let grid_ok = CollisionGrid::try_new([0, 0, 0], [16, 16, 16], &cells);
     assert!(grid_ok.is_ok());
 
-    // Zero dimension rejected
     let grid_zero = CollisionGrid::try_new([0, 0, 0], [0, 16, 16], &cells);
     assert_eq!(grid_zero, Err(KernelError::InvalidInput));
 
-    // 4097 cells rejected
     let cells_4097 = vec![CollisionCell::default(); 4097];
     let grid_too_many = CollisionGrid::try_new([0, 0, 0], [17, 16, 16], &cells_4097);
     assert_eq!(grid_too_many, Err(KernelError::InvalidInput));
 
-    // Dimension count mismatch rejected
     let grid_mismatch = CollisionGrid::try_new([0, 0, 0], [16, 16, 16], &cells[..4095]);
     assert_eq!(grid_mismatch, Err(KernelError::InvalidInput));
 
-    // Origin endpoint overflow rejected
     let grid_overflow = CollisionGrid::try_new([i32::MAX, 0, 0], [2, 1, 1], &cells[..2]);
     assert_eq!(grid_overflow, Err(KernelError::InvalidInput));
 
-    // Used box NaN rejected
     let mut bad_boxes = [Aabb {
         minimum: [0.0; 3],
         maximum: [1.0; 3],
@@ -352,7 +347,6 @@ fn shared_collision_constructors() {
     let cell_used_nan = CollisionCell::try_new(true, bad_boxes, 1);
     assert_eq!(cell_used_nan, Err(KernelError::InvalidInput));
 
-    // Unused slot NaN accepted
     let mut unused_nan_boxes = [Aabb {
         minimum: [0.0; 3],
         maximum: [1.0; 3],
@@ -389,13 +383,11 @@ fn shared_world_params_constructor() {
     assert_eq!(params.materials().air, 0);
     assert_eq!(params.perm(), &perm);
 
-    // water == air duplicate accepted
     let mut water_is_air_materials = materials;
     water_is_air_materials.water = water_is_air_materials.air;
     let params_water_air = WorldgenParams::try_new(42, water_is_air_materials, perm);
     assert!(params_water_air.is_ok());
 
-    // another duplicate rejected (e.g. stone == dirt)
     let mut bad_materials = materials;
     bad_materials.stone = bad_materials.dirt;
     let params_bad = WorldgenParams::try_new(42, bad_materials, perm);

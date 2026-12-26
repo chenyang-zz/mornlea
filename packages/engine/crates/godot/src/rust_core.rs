@@ -13,26 +13,14 @@ use ::client::input::InputBatch;
 use crate::abi::boundary::{self, BoundaryValue, CoreOpenSpec, CoreTokenValue};
 use crate::feature_negotiation::{RUST_PRODUCER_FAMILIES, RUST_PRODUCER_NAME};
 
-/// One slot owns the actual endpoint and its checked publication limits.
 struct CoreSlot {
     endpoint: Box<dyn ClientEndpoint>,
     limits: ClientLimits,
-    /// The last validated full copy survives a refused pull.
     visible_envelope: Option<BoundaryValue>,
-    /// References are safe until the next successful step can retire geometry.
     terrain_frame: Option<Arc<PresentationFrame>>,
     expected_scene: Option<(SessionEpoch, u64, u64)>,
 }
 
-/// The private core-token arena: nonzero slots, one generation per slot,
-/// and one release per issued token.
-///
-/// A token addresses a slot only while its generation matches; a stale
-/// slot or generation fails the lookup with `InvalidState` before any
-/// core dereference, so a rejected caller observes zero core calls. The
-/// first close of a live token releases the slot exactly once and
-/// advances its generation; every later close of the same issued token
-/// succeeds without another release.
 #[derive(Default)]
 pub struct CoreArena {
     slots: Vec<Option<CoreSlot>>,
@@ -45,16 +33,11 @@ impl CoreArena {
         Self::default()
     }
 
-    /// The number of arena-level releases that ran. One per issued token
-    /// regardless of how many times that token is closed.
     #[cfg(any(test, feature = "runtime-qualification"))]
     pub fn releases(&self) -> usize {
         self.releases
     }
 
-    /// The live slot index a token addresses, or `None` for an unknown
-    /// slot or a stale generation. This is the one lookup gate every
-    /// core-touching routine runs first.
     fn live_index(&self, token: CoreTokenValue) -> Option<usize> {
         let index = token.slot().checked_sub(1)? as usize;
         let generation = *self.generations.get(index)?;
@@ -80,7 +63,6 @@ impl CoreArena {
             .ok_or(ClientError::Internal)
     }
 
-    /// Production stores the same `ClientCore` that owns the live session and arena.
     pub fn open(
         &mut self,
         spec: &CoreOpenSpec,
@@ -95,10 +77,6 @@ impl CoreArena {
         )
     }
 
-    /// The deterministic-substitution open path over the same slot,
-    /// generation and lifecycle code. It accepts a wrapper around a real
-    /// C1 endpoint so call counts, injected frames and caught panics are
-    /// observable without a second copy of any adapter routine.
     #[cfg(test)]
     pub fn open_with_endpoint(
         &mut self,
@@ -113,9 +91,6 @@ impl CoreArena {
         self.install(*config.limits(), endpoint)
     }
 
-    /// Installs one checked core under a fresh token. The C1 owner has
-    /// already validated the configuration, so a refused open never
-    /// reached here and no token exists.
     fn install(
         &mut self,
         limits: ClientLimits,
@@ -149,7 +124,6 @@ impl CoreArena {
         Ok(token)
     }
 
-    /// The last successfully rendered whole-frame copy of one slot.
     #[cfg(test)]
     pub fn visible_frame(&self, token: CoreTokenValue) -> Result<&BoundaryValue, ClientError> {
         self.slot(token)?
@@ -159,7 +133,6 @@ impl CoreArena {
             .ok_or(ClientError::InvalidState)
     }
 
-    /// The renderer must consume exactly the publication admitted by the last pull.
     pub(crate) fn terrain_source(
         &self,
         token: CoreTokenValue,
@@ -176,7 +149,6 @@ impl CoreArena {
         Ok((frame, slot.endpoint.as_ref()))
     }
 
-    /// Begins one connection: a pending admission epoch only.
     pub fn connect(
         &mut self,
         token: CoreTokenValue,
@@ -191,7 +163,6 @@ impl CoreArena {
         Ok(epoch)
     }
 
-    /// Submits one whole checked input batch.
     pub fn submit(
         &mut self,
         token: CoreTokenValue,
@@ -202,7 +173,6 @@ impl CoreArena {
             .submit_input(batch.epoch(), batch)
     }
 
-    /// Drives exactly one bounded step.
     pub fn step(
         &mut self,
         token: CoreTokenValue,
@@ -220,14 +190,11 @@ impl CoreArena {
         Ok(report)
     }
 
-    /// The renderer retains the world between pulls until close, reset or reconnect.
     pub(crate) fn owns_terrain(&self, token: CoreTokenValue) -> bool {
         self.slot(token)
             .is_ok_and(|slot| slot.visible_envelope.is_some() || slot.expected_scene.is_some())
     }
 
-    /// The arena owns the validated success envelope. Native marshalling borrows
-    /// it until Godot has its own immutable copy, including all nested records.
     fn pull_envelope(
         &mut self,
         token: CoreTokenValue,
@@ -242,7 +209,6 @@ impl CoreArena {
             .insert(boundary::outcome(Ok(rendered))))
     }
 
-    /// Engine-free callers that outlive the session request an owned frame.
     #[cfg(test)]
     pub fn pull_frame(
         &mut self,
@@ -255,7 +221,6 @@ impl CoreArena {
             .ok_or(ClientError::Internal)
     }
 
-    /// Publish a view of the last successful step without replacing the full copy.
     pub(crate) fn pull_projection(
         &mut self,
         token: CoreTokenValue,
@@ -304,7 +269,6 @@ impl CoreArena {
         Ok(self.slot(token)?.limits)
     }
 
-    /// Resets the live session onto a fresh epoch.
     pub fn reset(
         &mut self,
         token: CoreTokenValue,
@@ -318,7 +282,6 @@ impl CoreArena {
         Ok(next)
     }
 
-    /// Release follows successful endpoint close; refusal keeps the token retryable.
     pub fn close(&mut self, token: CoreTokenValue) -> Result<(), ClientError> {
         let Some(index) = self.live_index(token) else {
             return Ok(());
@@ -337,7 +300,6 @@ impl CoreArena {
         Ok(())
     }
 
-    /// Teardown visits every issued owner; refused or panicking closes keep their live tokens.
     pub fn close_all(&mut self) -> Result<(), ClientError> {
         let mut failure = None;
         for index in 0..self.slots.len() {
@@ -355,7 +317,6 @@ impl CoreArena {
         failure.map_or(Ok(()), Err)
     }
 
-    /// Test artifacts can drive the host-owned slot without expanding the G1 facade.
     #[cfg(feature = "runtime-qualification")]
     pub fn qualification_live_token(&self) -> Result<CoreTokenValue, ClientError> {
         let index = self
@@ -369,7 +330,6 @@ impl CoreArena {
         )
     }
 
-    /// Renders the frozen producer family table for one live core.
     pub fn family_table(&self, token: CoreTokenValue) -> Result<BoundaryValue, ClientError> {
         self.slot(token)?;
         Ok(BoundaryValue::fields([
@@ -411,10 +371,6 @@ impl Drop for CoreArena {
     }
 }
 
-/// Builds the checked configuration one open path hands to the C1 owner.
-/// The deadline policy is the facade's frozen five- and ten-second
-/// defaults expressed in the boundary's millisecond fields; a zero
-/// deadline rejects before any core exists.
 fn checked_config(
     spec: &CoreOpenSpec,
     clock: Arc<dyn MonotonicClock>,
@@ -429,10 +385,6 @@ fn checked_config(
     )
 }
 
-/// The panic guard every facade call runs under: a caught panic maps to
-/// the `Internal` failure through the same closed envelope, and the
-/// caller's prior visible state is untouched because every routine above
-/// validates into temporaries before it stores anything.
 pub fn guarded<T>(call: impl FnOnce() -> Result<T, ClientError>) -> Result<T, ClientError> {
     std::panic::catch_unwind(AssertUnwindSafe(call)).unwrap_or(Err(ClientError::Internal))
 }

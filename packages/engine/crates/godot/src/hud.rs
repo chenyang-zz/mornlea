@@ -1,6 +1,3 @@
-//! Retained canvas. Only its adapter has a session, and only the host
-//! submits requests. Signals carry intents, not gameplay state.
-
 mod atlas;
 pub(crate) mod model;
 mod paint;
@@ -89,7 +86,6 @@ impl IControl for MornleaHud {
                 return;
             }
             let logical_key = key.get_keycode();
-            // Keep number-row positions across layouts and support logical-only input events.
             let number_key = match key.get_physical_keycode() {
                 Key::NONE => logical_key,
                 physical => physical,

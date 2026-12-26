@@ -12,20 +12,11 @@ use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
-/// Generous but finite bound for every poll in this suite; a correct
-/// worker settles in milliseconds, so hitting this deadline is a bug
-/// report, not a race.
 const TEST_TIMEOUT: Duration = Duration::from_secs(20);
 const POLL_STEP: Duration = Duration::from_millis(1);
 
-/// Sentinel word the panicking decode seam aborts on; no fixture word
-/// equals it because the seam panics before decode runs.
 const POISON_WORD: u64 = 0x0DEA_D000_0000_0001;
 
-/// Bound-filling tests retain one maximal batch of expanded geometry
-/// (roughly a hundred mebibytes); serialize them so parallel test
-/// threads do not multiply that peak. Poisoning recovery keeps one
-/// failing heavy test from masking the real failure in the next.
 static HEAVY: Mutex<()> = Mutex::new(());
 
 fn heavy_ticket() -> std::sync::MutexGuard<'static, ()> {
@@ -34,10 +25,6 @@ fn heavy_ticket() -> std::sync::MutexGuard<'static, ()> {
         .unwrap_or_else(|poisoned| poisoned.into_inner())
 }
 
-/// Deterministic worker-thread coordination: a decode seam parks
-/// inside the gate until the test opens it, so tests control exactly
-/// when the in-flight job completes without sleep-based races.
-/// `entered` and `finished` make the park and its release observable.
 #[derive(Clone, Default)]
 struct Gate {
     inner: Arc<GateInner>,
@@ -52,8 +39,6 @@ struct GateInner {
 }
 
 impl Gate {
-    /// The gated decode: record entry, park until opened (bounded, so
-    /// a broken test fails instead of hanging), then decode for real.
     fn decode(&self, packed: &[u64]) -> Result<SectionGeometry, u32> {
         self.inner.entered.store(true, Ordering::SeqCst);
         let mut open = self.inner.open.lock().expect("gate lock");
@@ -150,8 +135,6 @@ fn section(x: i32, revision: u64) -> SectionId {
     }
 }
 
-/// Poll `try_take` until `expected` results arrived, failing with a
-/// clear message at the deadline instead of hanging.
 fn drain(worker: &MeshWorker, expected: usize) -> Vec<PreparedSection> {
     let deadline = Instant::now() + TEST_TIMEOUT;
     let mut collected = Vec::new();
@@ -173,8 +156,6 @@ fn drain(worker: &MeshWorker, expected: usize) -> Vec<PreparedSection> {
     collected
 }
 
-/// Poll a structural predicate until it holds, with a finite deadline
-/// and a named failure message.
 fn poll_until(probe: impl Fn() -> bool, what: &str) {
     let deadline = Instant::now() + TEST_TIMEOUT;
     while !probe() {
@@ -186,12 +167,6 @@ fn poll_until(probe: impl Fn() -> bool, what: &str) {
     }
 }
 
-/// Fill both queues to exactly the frozen bound: 21 maximal sections
-/// plus one 8192-quad section is 524,288 packed quads — one maximal
-/// world batch. Waits until the worker parked every result in the
-/// completed queue and drained the pending queue, so the caller
-/// observes a deterministically full completed queue. Returns the
-/// submitted ids in order.
 fn fill_to_bound(worker: &MeshWorker) -> Vec<SectionId> {
     let maximal = abi::MAX_SECTION_MESH_QUADS as usize;
     let mut ids = Vec::with_capacity(22);
@@ -220,13 +195,9 @@ fn fill_to_bound(worker: &MeshWorker) -> Vec<SectionId> {
 
 #[test]
 fn mesh_worker_pins_queue_bounds_to_the_frozen_batch_limits() {
-    // Both bounds derive from the frozen maximal world batch: the
-    // presentation contract's 4 MiB packed payload ceiling.
     assert_eq!(abi::MAX_WORLD_BATCH_QUADS, 524_288);
     assert_eq!(PENDING_BOUND_BYTES, 4 * 1024 * 1024);
     assert_eq!(COMPLETED_BOUND_BYTES, PENDING_BOUND_BYTES);
-    // Accounting is in packed-quad bytes and every entry costs at
-    // least one quad, so degenerate streams cannot ride for free.
     assert_eq!(cost_bytes(0), quad_decode::QUAD_BYTES);
     assert_eq!(cost_bytes(7), 7 * quad_decode::QUAD_BYTES);
     assert_eq!(
@@ -281,8 +252,6 @@ fn mesh_worker_prepares_sections_end_to_end_in_submit_order() {
 fn mesh_worker_full_pending_queue_answers_full_and_never_drops() {
     let _heavy = heavy_ticket();
     let (worker, gate) = gated_worker();
-    // Park the worker on the first job so the pending queue fills
-    // deterministically while nothing is decoded.
     let maximal = abi::MAX_SECTION_MESH_QUADS as usize;
     assert!(matches!(
         worker.try_submit(4, section(0, 1), vec![stone_quad(); maximal]),
@@ -293,8 +262,6 @@ fn mesh_worker_full_pending_queue_answers_full_and_never_drops() {
         "the gated worker to pick up the first job",
     );
 
-    // 21 maximal sections plus one 8192-quad section fill the pending
-    // queue to exactly the frozen bound.
     let mut expected = vec![section(0, 1)];
     for index in 1..=21i32 {
         let id = section(index, u64::try_from(index).expect("index fits"));
@@ -311,8 +278,6 @@ fn mesh_worker_full_pending_queue_answers_full_and_never_drops() {
     ));
     expected.push(tail);
 
-    // One more quad does not fit: Full, with the payload handed back
-    // untouched so the caller can retry without re-copying.
     let rejected_id = section(23, 9);
     match worker.try_submit(4, rejected_id, vec![grass_quad()]) {
         Submit::Full { packed } => assert_eq!(packed, vec![grass_quad()]),
@@ -322,9 +287,6 @@ fn mesh_worker_full_pending_queue_answers_full_and_never_drops() {
     assert_eq!(facts.pending_bytes, PENDING_BOUND_BYTES);
     assert_eq!(facts.pending_jobs, 22);
 
-    // No silent drop: opening the gate surfaces every accepted job in
-    // submit order, and the rejected payload retries successfully
-    // once capacity frees.
     gate.open();
     let collected = drain(&worker, expected.len());
     for (prepared, want) in collected.iter().zip(&expected) {
@@ -351,9 +313,6 @@ fn mesh_worker_results_backpressure_parks_the_worker_until_drained() {
     let worker = MeshWorker::new().expect("worker starts");
     let ids = fill_to_bound(&worker);
 
-    // The pending queue is empty and the completed queue exactly
-    // full, so one more accepted job cannot be published until the
-    // consumer frees capacity.
     let extra = section(99, 1);
     assert!(matches!(
         worker.try_submit(9, extra, vec![water_quad()]),
@@ -368,8 +327,6 @@ fn mesh_worker_results_backpressure_parks_the_worker_until_drained() {
     assert_eq!(facts.completed_jobs, ids.len());
     assert_eq!(facts.completed_bytes, COMPLETED_BOUND_BYTES);
 
-    // Draining the oldest result frees a maximal section of capacity
-    // and the parked worker publishes the waiting result.
     match worker.try_take() {
         Take::Output(prepared) => assert_eq!(prepared.id, ids[0]),
         other => panic!("expected the oldest result, got {other:?}"),
@@ -397,8 +354,6 @@ fn mesh_worker_close_unblocks_a_worker_parked_on_results_capacity() {
         || worker.facts().result_waits > 0,
         "the worker to park on results capacity",
     );
-    // Close discards everything and must join the parked worker
-    // instead of deadlocking against the capacity wait.
     worker.close();
     assert!(matches!(worker.try_take(), Take::Closed));
 }
@@ -420,23 +375,17 @@ fn mesh_worker_cancel_pending_discards_queued_jobs_and_retires_the_epoch() {
             Submit::Queued
         ));
     }
-    // Three queued jobs of the epoch are discarded; the in-flight job
-    // keeps running by contract.
     assert_eq!(worker.cancel_pending(5), Ok(3));
     let facts = worker.facts();
     assert_eq!(facts.pending_jobs, 0);
     assert_eq!(facts.pending_bytes, 0);
 
-    // The in-flight decode completes, but a retired epoch's result
-    // never surfaces — and a same-epoch resubmit is discarded too.
     gate.open();
     poll_until(|| gate.finished(), "the in-flight decode to complete");
     assert!(matches!(
         worker.try_submit(5, section(9, 2), vec![stone_quad()]),
         Submit::Queued
     ));
-    // A newer epoch resumes surfacing; FIFO ordering means its result
-    // can only exist after both retired-epoch jobs were processed.
     let fresh = section(10, 1);
     assert!(matches!(
         worker.try_submit(6, fresh, vec![stone_quad()]),
@@ -445,7 +394,6 @@ fn mesh_worker_cancel_pending_discards_queued_jobs_and_retires_the_epoch() {
     let collected = drain(&worker, 1);
     assert_eq!(collected[0].id, fresh);
     assert_eq!(collected[0].epoch, 6);
-    // Cancelling an epoch with nothing queued discards nothing.
     assert_eq!(worker.cancel_pending(6), Ok(0));
     worker.close();
 }
@@ -462,11 +410,6 @@ fn mesh_worker_discards_results_of_superseded_epochs() {
     assert_eq!(surfaced[0].id, current);
     assert_eq!(surfaced[0].epoch, 2);
 
-    // A stale submit is accepted and never surfaces: the new-epoch
-    // sweep may drop it from pending before decode, or the worker may
-    // complete it and discard it at publication — both interleavings
-    // satisfy this assertion, and the gated sweep test pins the
-    // publication-discard path specifically.
     assert!(matches!(
         worker.try_submit(1, section(1, 1), vec![stone_quad()]),
         Submit::Queued
@@ -500,8 +443,6 @@ fn mesh_worker_new_epoch_sweeps_queued_prior_state() {
         worker.try_submit(4, section(1, 1), vec![stone_quad()]),
         Submit::Queued
     ));
-    // A new session epoch invalidates prior state: the queued
-    // epoch-4 job is swept on submit, leaving only the new job.
     let fresh = section(2, 1);
     assert!(matches!(
         worker.try_submit(5, fresh, vec![stone_quad()]),
@@ -511,8 +452,6 @@ fn mesh_worker_new_epoch_sweeps_queued_prior_state() {
     assert_eq!(facts.pending_jobs, 1);
     assert_eq!(facts.pending_bytes, quad_decode::QUAD_BYTES);
 
-    // The in-flight epoch-4 job completes but is discarded (its
-    // epoch is superseded); only the epoch-5 job surfaces.
     gate.open();
     let collected = drain(&worker, 1);
     assert_eq!(collected[0].id, fresh);
@@ -528,16 +467,10 @@ fn mesh_worker_surfaces_decode_failures_as_error_results() {
         worker.try_submit(1, section(0, 1), invalid_batch),
         Submit::Queued
     ));
-    // An empty payload is not an upsert: decode fails closed.
     assert!(matches!(
         worker.try_submit(1, section(1, 1), Vec::new()),
         Submit::Queued
     ));
-    // A payload above the frozen per-section quad limit decodes to an
-    // error result (the whole-batch quad budget is stricter still:
-    // a payload that large can never enter the pending queue, because
-    // submit answers Full at the byte bound — the worker-side batch
-    // guard stays the invariant that fails first if that ever drifts).
     let over_section = vec![stone_quad(); abi::MAX_SECTION_MESH_QUADS as usize + 1];
     assert!(matches!(
         worker.try_submit(1, section(2, 1), over_section),
@@ -607,9 +540,6 @@ fn mesh_worker_close_waits_for_the_in_flight_job_then_settles() {
         "the gated worker to pick up the in-flight job",
     );
 
-    // Close runs on a helper thread because it must join the worker,
-    // and the in-flight decode is still parked: close cannot return
-    // yet by contract, which this bounded window observes.
     let worker = Arc::new(worker);
     let closer = {
         let worker = Arc::clone(&worker);
@@ -623,7 +553,6 @@ fn mesh_worker_close_waits_for_the_in_flight_job_then_settles() {
         );
         thread::sleep(POLL_STEP);
     }
-    // Releasing the decode lets the worker exit and close join it.
     gate.open();
     poll_until(
         || closer.is_finished(),
@@ -631,8 +560,6 @@ fn mesh_worker_close_waits_for_the_in_flight_job_then_settles() {
     );
     closer.join().expect("close thread");
 
-    // Idempotent: later calls return immediately with no thread left
-    // to join, and every API answers its stable closed status.
     let start = Instant::now();
     worker.close();
     assert!(
@@ -659,9 +586,6 @@ fn mesh_worker_drop_without_close_still_joins_the_worker() {
         || gate.entered(),
         "the gated worker to pick up the in-flight job",
     );
-    // Drop waits for the in-flight decode (it is `close`), so it
-    // cannot return while the decode is parked — and once released,
-    // it must complete instead of deadlocking or leaking the thread.
     let dropper = thread::spawn(move || drop(worker));
     let window = Instant::now() + Duration::from_millis(150);
     while Instant::now() < window {

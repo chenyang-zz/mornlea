@@ -66,8 +66,6 @@ impl<'a> LightScratch<'a> {
     }
 }
 
-/// All material decisions for one registered block, resolved before the voxel scan.
-/// The zero value closes both channels for unknown IDs.
 #[derive(Clone, Copy, Default)]
 struct LightCell {
     id: u16,
@@ -148,7 +146,6 @@ impl LightAccess for MeshView<'_> {
     }
 }
 
-/// Most registries are dense from zero. Custom registries can have any sorted u16 IDs.
 struct Lighting<'a, A> {
     access: &'a A,
     cells: &'a [LightCell],
@@ -202,7 +199,6 @@ pub(crate) fn build_light(
     scratch.reset_queue();
     let mut direct = [0_u64; COLUMNS];
     let mut emissions = [0_u16; COLUMNS];
-    // One bit per source level per column. Exclude zero, which never emits.
     let mut sources = 0;
     for x in LIGHT_MIN..END {
         for z in LIGHT_MIN..END {
@@ -248,8 +244,6 @@ fn column_index(x: i32, z: i32) -> usize {
     (x - LIGHT_MIN) as usize * LIGHT_SIDE + (z - LIGHT_MIN) as usize
 }
 
-/// Each bit is one Y coordinate. Only non-direct cells touching direct sun
-/// can start a level-14 wave. Union the six faces before enqueueing.
 fn seed_sky(
     light: &Lighting<'_, impl LightAccess>,
     scratch: &mut LightScratch<'_>,
@@ -290,8 +284,6 @@ fn seed_sky(
     Ok(())
 }
 
-/// Visit only columns with an emitter at this brightness. A brighter wave
-/// may already have reached a weaker, transmissive source.
 fn seed_block(
     light: &Lighting<'_, impl LightAccess>,
     scratch: &mut LightScratch<'_>,
@@ -315,9 +307,6 @@ fn seed_block(
     Ok(())
 }
 
-/// Both channels lose one level per edge, including in water. Process
-/// brighter sources first so the first write is final and the fixed queue
-/// needs at most one entry per cell per pass.
 fn spread<const SKY: bool>(
     light: &Lighting<'_, impl LightAccess>,
     scratch: &mut LightScratch<'_>,

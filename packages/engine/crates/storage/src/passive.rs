@@ -1,9 +1,3 @@
-//! `save.passive`: the passive-mob aggregate save (`passive_mobs.bin`).
-//!
-//! The envelope has a 24-byte header followed by 72-byte records.
-//! Records are written in strictly ascending ID order. The CRC-32C covers
-//! the revision, count, payload length, and payload.
-
 use crate::bytes::{ByteReader, SliceWriter, is_zero};
 use crate::error::{StorageResult, corrupt};
 use crate::mob::MobCodec;
@@ -22,8 +16,6 @@ const MIN_Y: f32 = -64.0;
 const MAX_Y: f32 = 320.0;
 const MAX_HEALTH: f32 = 10.0;
 
-/// One persisted passive mob. Transient AI goals and the newborn flag are
-/// deliberately absent: they are re-derived on restore.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PassiveMob {
     pub id: u64,

@@ -1,12 +1,3 @@
-//! Mesh geometry migration parity: the typed provider must reproduce the raw
-//! ABI's packed quad stream.
-//!
-//! The fixtures mirror the Go oracle scenes in
-//! `packages/tools/cmd/runtime-oracle/kernel_mesh_test.go` field by field, and
-//! the counts and FNV-1a digests are the release-ABI observations captured
-//! from running `TestKernelMesh` against the engine dylib. Comparing packed
-//! words proves the typed lane stages the identical per-quad bits.
-
 use engine::native::contracts::{
     MeshModel, MeshOp, MeshQuad, MeshRegistry, MeshRegistryEntry, MeshScratch, MeshView,
 };
@@ -29,11 +20,8 @@ const TORCH_WALL_TOP_FAR_RAW: u8 = 13;
 const BED_TOP_RAW: u8 = 8;
 
 const BLOCKS: usize = 27 * 4096;
-/// Typed staging capacity; the dense scene stays inside it.
 const STAGE_QUADS: usize = 40960;
 
-/// Pinned release-ABI observations shared with the Go `TestKernelMesh`:
-/// identical scene inputs, counts and FNV-1a digests over the packed words.
 const FACES_COUNT: usize = 6;
 const FACES_DIGEST: u64 = 0x105f_552a_d3c4_31f5;
 const ORDER_COUNT: usize = 16;
@@ -42,8 +30,6 @@ const COMBINED_COUNT: usize = 8;
 const DENSE_COUNT: usize = 32768;
 const DENSE_DIGEST: u64 = 0x99aa_a0c3_8150_5725;
 
-/// Compact ordered quad fields: position, face, back flag, material and
-/// corner heights.
 type QuadFields = (u8, u8, u8, u8, bool, u16, [u8; 4]);
 
 fn entry(id: u16, opaque: bool, material: [u16; 6], model: MeshModel) -> MeshRegistryEntry {
@@ -72,7 +58,6 @@ fn registry(entries: &[MeshRegistryEntry], visible: &[(usize, usize)]) -> MeshRe
     MeshRegistry::try_new(entries, &visibility(entries.len(), visible), AIR, BARRIER).unwrap()
 }
 
-/// Owned section fixture backing one borrowed [`MeshView`].
 struct Section {
     blocks: Box<[u16; BLOCKS]>,
     heights_present: Box<[bool; 9]>,
@@ -115,7 +100,6 @@ fn cell(x: i32, y: i32, z: i32) -> usize {
     section * 4096 + offset as usize
 }
 
-/// The isolated six-face scene: one opaque stone visible toward air.
 fn faces_scene() -> (Section, MeshRegistry) {
     let registry = registry(
         &[
@@ -130,8 +114,6 @@ fn faces_scene() -> (Section, MeshRegistry) {
     (section, registry)
 }
 
-/// The plant/torch/bed ordering scene: one plant, one standing torch, one wall
-/// torch and one bed, with no axial faces anywhere.
 fn order_scene() -> (Section, MeshRegistry) {
     let registry = registry(
         &[
@@ -174,8 +156,6 @@ fn order_scene() -> (Section, MeshRegistry) {
     (section, registry)
 }
 
-/// The model+plant scene: a standing torch whose material is a plant layer, so
-/// both emission paths publish four cross quads for the same cell.
 fn combined_scene(dense: bool) -> (Section, MeshRegistry) {
     let registry = registry(
         &[
@@ -199,7 +179,6 @@ fn combined_scene(dense: bool) -> (Section, MeshRegistry) {
     (section, registry)
 }
 
-/// Runs the typed provider over one scene and returns the published prefix.
 fn build(section: &Section, registry: &MeshRegistry, capacity: usize) -> Vec<MeshQuad> {
     let view = section.view(registry);
     let mut scratch = MeshScratch::try_new().unwrap();
@@ -209,14 +188,10 @@ fn build(section: &Section, registry: &MeshRegistry, capacity: usize) -> Vec<Mes
     dst
 }
 
-/// Encodes one quad into the 8-byte little-endian ABI word the Go oracle
-/// digests, using the frozen packing of the typed contract.
 fn encode_quad(quad: &MeshQuad) -> [u8; 8] {
     quad.packed().to_le_bytes()
 }
 
-/// FNV-1a 64-bit digest over the packed little-endian stream, matching the Go
-/// oracle's `hash/fnv` New64a over the same bytes.
 fn stream_digest(quads: &[MeshQuad]) -> u64 {
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
     for quad in quads {
@@ -373,19 +348,13 @@ unsafe extern "C" {
     ) -> u32;
 }
 
-/// Legacy minimum output capacity in `u64` slots: the dense scene needs more,
-/// which is exactly the late-overflow trigger.
 const LEGACY_MIN_SLOTS: usize = 24576;
-/// Legacy light scratch size in bytes, kept as the byte lane's workspace.
 const LEGACY_SCRATCH_BYTES: usize = 552960;
-/// Output canary; no packed quad of these scenes equals it.
 const MESH_ABI_CANARY: u64 = 0xD15E_A5ED_F00D_CAFE;
 
 const MESH_STATUS_OK: u32 = 0;
 const MESH_STATUS_OUTPUT_OVERFLOW: u32 = 7;
 
-/// One raw registry record in wire order; the remaining wire fields stay zero
-/// for these scenes (no fluid, no attenuation, full cubes).
 struct RawEntry {
     id: u16,
     opaque: bool,
@@ -404,11 +373,6 @@ fn push_raw_entry(bytes: &mut Vec<u8>, entry: &RawEntry) {
     bytes.extend_from_slice(&[0, 0, 0, entry.model]);
 }
 
-/// Encodes one raw `MGM1` input mirroring `combined_scene` structurally: the
-/// same ids, materials, models and empty visibility table, but as the legacy
-/// wire bytes the real exported symbol parses. Every neighborhood cell holds
-/// `block`, and the torch entry carries `torch_emission` so the all-air case
-/// can smuggle a semantic-only violation past the structural parse.
 fn dense_raw_input(block: u16, torch_emission: u8) -> Vec<u8> {
     let entries = [
         RawEntry {
@@ -455,10 +419,6 @@ fn dense_raw_input(block: u16, torch_emission: u8) -> Vec<u8> {
     bytes
 }
 
-/// Calls the real exported `mornlea_mesh_section` symbol with a canary-filled
-/// destination, returning the status, the metadata word and the payload. The
-/// caller keeps no aliasing: input, scratch, output and metadata are disjoint
-/// by construction.
 fn call_mesh_abi(input: &[u8], slots: usize) -> (u32, usize, Vec<u64>) {
     let mut scratch = vec![0u64; LEGACY_SCRATCH_BYTES / 8];
     let mut output = vec![MESH_ABI_CANARY; slots];
@@ -479,9 +439,6 @@ fn call_mesh_abi(input: &[u8], slots: usize) -> (u32, usize, Vec<u64>) {
 
 #[test]
 fn mesh_abi_late_overflow() {
-    // The dense model+plant scene needs 32768 quads, past the legacy 24576
-    // minimum: the legacy path writes a partial prefix before discovering the
-    // short output, so the full-arena canary compare must fail before the fix.
     let dense = dense_raw_input(STANDING_TORCH, 0);
     let (status, written, output) = call_mesh_abi(&dense, LEGACY_MIN_SLOTS);
     assert_eq!(status, MESH_STATUS_OUTPUT_OVERFLOW);
@@ -498,8 +455,6 @@ fn mesh_abi_late_overflow() {
         first.unwrap_or(usize::MAX),
     );
 
-    // The same scene with the full required capacity publishes every packed
-    // word bit-identical to the typed provider's staged quads.
     let (status, written, output) = call_mesh_abi(&dense, DENSE_COUNT);
     assert_eq!(status, MESH_STATUS_OK);
     assert_eq!(written, DENSE_COUNT);
@@ -517,8 +472,6 @@ fn mesh_abi_late_overflow() {
         "full-capacity words must equal the staged bits"
     );
 
-    // Raw all-air with a semantically invalid but structurally valid unused
-    // registry keeps the structural-only exemption: status 0, no payload.
     let air = dense_raw_input(AIR, 16);
     let (status, written, output) = call_mesh_abi(&air, LEGACY_MIN_SLOTS);
     assert_eq!(status, MESH_STATUS_OK);

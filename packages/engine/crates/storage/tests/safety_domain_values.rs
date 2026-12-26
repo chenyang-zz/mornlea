@@ -1,5 +1,3 @@
-//! Current save values use the domain constructors as their rule source.
-
 use storage::{
     ContainerSnapshot, ItemStack, PlayerId, PlayerSave, StorageError, StorageKind, checked_section,
     decode_player, encode_player,

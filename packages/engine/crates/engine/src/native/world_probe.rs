@@ -1,15 +1,9 @@
 use crate::native::contracts::KernelError;
 use crate::native::contracts::world::{ProbeOp, ProbeQuery, ProbeValue, WorldgenParams};
 
-/// Maximum number of point queries accepted in one call; the bound is a
-/// contract-level batch limit, not a scratch capacity.
 const MAX_PROBES: usize = 64;
 
 /// Zero-sized native provider for bounded world point probes.
-///
-/// Ownership: the provider is stateless and holds no scratch; every call
-/// converts the validated world parameters once and evaluates against that
-/// local value.
 pub struct NativeWorldProbe;
 
 impl ProbeOp for NativeWorldProbe {
@@ -36,8 +30,6 @@ impl ProbeOp for NativeWorldProbe {
                 available: dst.len(),
             });
         }
-        // One legacy parameter conversion per call; the samplers are
-        // read-only, so evaluation cannot mutate the caller's world.
         let legacy = params.as_legacy();
         let mut stage = [ProbeValue::default(); MAX_PROBES];
         for (slot, query) in stage[..count].iter_mut().zip(queries) {

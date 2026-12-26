@@ -23,6 +23,5 @@ fn player_save_defaults_encode_a_well_formed_record() {
         respawn_dimension: 0,
         armor: [super::ItemStack::default(); 4],
     };
-    // The default identity is not a UUIDv4, so encoding must reject it.
     assert!(super::encode(&save).is_err());
 }

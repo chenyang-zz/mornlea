@@ -1,17 +1,3 @@
-//! The bridge release-order and panic-containment contract target: the
-//! code-level ownership that releases every consumer of a rust core before
-//! the single native release, ignores late callbacks after close, and
-//! contains native panics as the closed `Internal` envelope.
-//!
-//! The crate root keeps the ownership module private, so this registered
-//! target includes the production sources by path (the established
-//! convention of the rust-producer target). Everything exercised here is
-//! the real release ownership over the real adapter arena and the real C1
-//! login endpoint; the only doubles are thin wrappers around that real
-//! endpoint for deterministic tracing and panic injection, plus consumer
-//! doubles standing in for host features. No engine is loaded and no
-//! native bridge harness is run: those qualifications stay deferred.
-
 #![allow(dead_code)]
 
 #[path = "../src/abi.rs"]
@@ -49,12 +35,6 @@ mod lifecycle_contract {
     use super::ownership::{ConsumerHandle, CoreConsumer, CoreOwnership};
     use super::rust_core::CoreArena;
 
-    // ------------------------------------------------------------------
-    // Deterministic fixtures (the rust-producer target's conventions)
-    // ------------------------------------------------------------------
-
-    /// The shared deterministic trace: endpoint calls, consumer callbacks,
-    /// and ownership actions append one line each, in order.
     type Trace = Rc<RefCell<Vec<String>>>;
 
     fn record(trace: &Trace, line: &str) {
@@ -77,8 +57,6 @@ mod lifecycle_contract {
             .expect(line)
     }
 
-    /// A deterministic monotonic clock: time advances only when the test
-    /// advances it, so the login deadlines never fire unexpectedly.
     struct TestClock {
         elapsed: Mutex<Duration>,
     }
@@ -97,7 +75,6 @@ mod lifecycle_contract {
         }
     }
 
-    /// One UUIDv4-shaped identity derived from a byte pattern.
     fn uuid_bytes(seed: u8) -> [u8; 16] {
         let mut bytes = [0u8; 16];
         for (index, byte) in bytes.iter_mut().enumerate() {
@@ -112,7 +89,6 @@ mod lifecycle_contract {
         PlayerId::try_from_bytes(uuid_bytes(seed)).expect("uuidv4 identity")
     }
 
-    /// Lowercase hex through the boundary's own renderer.
     fn hex_of(bytes: &[u8]) -> String {
         match boundary::hex_text(bytes) {
             BoundaryValue::Text(text) => text,
@@ -120,7 +96,6 @@ mod lifecycle_contract {
         }
     }
 
-    /// The frozen limit set as a boundary value.
     fn limits_value() -> BoundaryValue {
         let limits = ClientLimits::try_new().expect("frozen limits");
         BoundaryValue::fields([
@@ -172,7 +147,6 @@ mod lifecycle_contract {
         ])
     }
 
-    /// The checked `open_core` configuration value.
     fn config_value() -> BoundaryValue {
         BoundaryValue::fields([
             ("limits", limits_value()),
@@ -186,7 +160,6 @@ mod lifecycle_contract {
         boundary::decode_open_core(&config_value()).expect("checked config")
     }
 
-    /// The memory endpoint value under connector id one.
     fn memory_endpoint_value() -> BoundaryValue {
         BoundaryValue::tagged(
             "Memory",
@@ -194,7 +167,6 @@ mod lifecycle_contract {
         )
     }
 
-    /// The checked identity value for one player identity.
     fn identity_value(seed: u8) -> BoundaryValue {
         BoundaryValue::fields([(
             "login",
@@ -213,7 +185,6 @@ mod lifecycle_contract {
         ])
     }
 
-    /// One PlayerInput action value.
     fn player_input_value() -> BoundaryValue {
         BoundaryValue::fields([
             (
@@ -262,13 +233,6 @@ mod lifecycle_contract {
         ])
     }
 
-    // ------------------------------------------------------------------
-    // Endpoint wrappers over the real C1 login session
-    // ------------------------------------------------------------------
-
-    /// A tracing wrapper around the real login session: every endpoint call
-    /// appends one deterministic trace line and delegates unchanged, so the
-    /// tests read the exact moment the adapter touched the native core.
     struct Traced {
         inner: LoginSession,
         trace: Trace,
@@ -318,10 +282,6 @@ mod lifecycle_contract {
         }
     }
 
-    /// A submit-panicking wrapper: `submit_input` records its trace line and
-    /// panics, every other call records and delegates. The ownership must
-    /// route input through the adapter's guarded facade routine so the
-    /// panic is contained as the closed `Internal` envelope.
     struct PanickingSubmit {
         inner: LoginSession,
         trace: Trace,
@@ -371,11 +331,6 @@ mod lifecycle_contract {
         }
     }
 
-    /// A close-panicking wrapper: the native release itself records its
-    /// trace line and panics, every other call records and delegates. The
-    /// ownership must still have released every consumer first, contain the
-    /// panic as `Internal`, and drop the released token so no second
-    /// release attempt can exist.
     struct PanickingClose {
         inner: LoginSession,
         trace: Trace,
@@ -425,13 +380,6 @@ mod lifecycle_contract {
         }
     }
 
-    // ------------------------------------------------------------------
-    // Consumer doubles and ownership plumbing
-    // ------------------------------------------------------------------
-
-    /// The shared state cell of one consumer double: the double lives
-    /// inside the ownership, so the test reads and stages it through this
-    /// handle while the ownership holds its own reference.
     #[derive(Default)]
     struct ConsumerCell {
         preparation: Option<&'static str>,
@@ -441,8 +389,6 @@ mod lifecycle_contract {
 
     type ConsumerState = Rc<RefCell<ConsumerCell>>;
 
-    /// One host-feature stand-in: a consumer of the live core whose apply,
-    /// invalidate, and release callbacks append deterministic trace lines.
     struct FeatureConsumer {
         name: &'static str,
         trace: Trace,
@@ -466,8 +412,6 @@ mod lifecycle_contract {
         }
     }
 
-    /// One real memory stack: the connector registered under id one beside
-    /// its fixture peer, plus the checked config the real session runs on.
     fn memory_stack() -> (MemoryPeer, ClientConfig) {
         let limits = ClientLimits::try_new().expect("frozen limits");
         let (connector, peer) = MemoryConnector::pair(limits, NonZeroU64::new(1).expect("one"));
@@ -494,8 +438,6 @@ mod lifecycle_contract {
         write_frame(LoginSuccess::PACKET_ID, &payload).expect("login frame")
     }
 
-    /// Extracts the closed envelope triple: the ok flag, the value slot and
-    /// the failure class when the call failed.
     fn envelope(value: &BoundaryValue) -> (bool, &BoundaryValue, Option<&str>) {
         let ok = value
             .field("ok")
@@ -526,8 +468,6 @@ mod lifecycle_contract {
         value_slot
     }
 
-    /// One ownership over the real arena and a wrapped real login session,
-    /// beside the issued token and the fixture peer.
     fn opened_ownership<T: ClientEndpoint + 'static>(
         wrap: impl FnOnce(LoginSession) -> T,
     ) -> (CoreOwnership, CoreTokenValue, MemoryPeer) {
@@ -542,7 +482,6 @@ mod lifecycle_contract {
         (ownership, token, peer)
     }
 
-    /// Registers one consumer double whose shared state the test keeps.
     fn register_feature(
         ownership: &mut CoreOwnership,
         name: &'static str,
@@ -559,8 +498,6 @@ mod lifecycle_contract {
         (state, handle)
     }
 
-    /// Connects and admits through the ownership's own dispatch, so the
-    /// wrapped session owns a live epoch and a real visible frame.
     fn connect_and_admit(ownership: &mut CoreOwnership, peer: &MemoryPeer, seed: u8) {
         let connected = ownership.connect(&memory_endpoint_value(), &identity_value(seed));
         assert_success(&connected);
@@ -568,10 +505,6 @@ mod lifecycle_contract {
             .expect("login fed");
         assert!(ownership.tick(&work_value(4, 0)));
     }
-
-    // ==================================================================
-    // Case: consumers are released before the native core release
-    // ==================================================================
 
     #[test]
     fn consumers_before_core() {
@@ -584,8 +517,6 @@ mod lifecycle_contract {
         let (consumer_state, _consumer) = register_feature(&mut ownership, "consumer", &trace);
         connect_and_admit(&mut ownership, &peer, 3);
 
-        // The admitted session applies frames in registration order:
-        // providers before consumers, one frame per consumer per tick.
         assert!(
             position(&trace, "consumer[provider]:apply")
                 < position(&trace, "consumer[consumer]:apply"),
@@ -595,9 +526,6 @@ mod lifecycle_contract {
         assert!(applied >= 1);
         assert_eq!(consumer_state.borrow().frames, applied);
 
-        // The close releases every consumer first — consumers before
-        // providers, in the exact reverse of registration order — and only
-        // then performs the one native release.
         assert!(matches!(
             assert_success(&ownership.close()),
             BoundaryValue::Null
@@ -613,9 +541,6 @@ mod lifecycle_contract {
         assert_eq!(count(&trace, "endpoint:close"), 1, "one native release");
         assert_eq!(ownership.releases(), 1, "the adapter released exactly once");
 
-        // Zero retained test-owned handles: the registry is empty, both
-        // consumer identities are retired, and the owned token, epoch, and
-        // retained frame are gone.
         assert_eq!(ownership.retained_consumers(), 0);
         assert!(!ownership.is_registered(_provider));
         assert!(!ownership.is_registered(_consumer));
@@ -623,7 +548,6 @@ mod lifecycle_contract {
         assert_eq!(ownership.epoch(), "");
         assert!(ownership.retained_frame().is_none());
 
-        // A repeated close performs no second release wave.
         assert!(matches!(
             assert_success(&ownership.close()),
             BoundaryValue::Null
@@ -633,10 +557,6 @@ mod lifecycle_contract {
         assert_eq!(count(&trace, "consumer[consumer]:release"), 1);
         assert_eq!(ownership.releases(), 1);
     }
-
-    // ==================================================================
-    // Case: late callbacks after close are ignored
-    // ==================================================================
 
     #[test]
     fn late_callback_ignored() {
@@ -653,8 +573,6 @@ mod lifecycle_contract {
         ));
         let epoch = boundary::u64_text(1);
 
-        // A late tick is a stale callback: no dispatch happens at all, so
-        // no step, no pull, and no consumer apply can occur.
         let steps = count(&trace, "endpoint:step");
         let snapshots = count(&trace, "endpoint:snapshot");
         let applies = count(&trace, "consumer[solo]:apply");
@@ -663,8 +581,6 @@ mod lifecycle_contract {
         assert_eq!(count(&trace, "endpoint:snapshot"), snapshots);
         assert_eq!(count(&trace, "consumer[solo]:apply"), applies);
 
-        // The retired token earns the adapter's typed rejection before any
-        // core dereference: zero native submits behind the refusal.
         let submits = count(&trace, "endpoint:submit");
         assert_failure(
             &ownership.submit_input(
@@ -676,7 +592,6 @@ mod lifecycle_contract {
         );
         assert_eq!(count(&trace, "endpoint:submit"), submits);
 
-        // A stale generation and an unknown slot reject the same way.
         let stale =
             CoreTokenValue::new(token.slot(), token.generation() + 1).expect("stale token shape");
         assert_failure(
@@ -699,27 +614,17 @@ mod lifecycle_contract {
         );
         assert_eq!(count(&trace, "endpoint:submit"), submits);
 
-        // A late reset dispatches nothing: the native core is untouched and
-        // the retired ownership answers the typed refusal.
         let resets = count(&trace, "endpoint:reset");
         assert_failure(&ownership.reset(), "InvalidState");
         assert_eq!(count(&trace, "endpoint:reset"), resets);
 
-        // The released consumer's registration is gone for good.
         assert!(!ownership.is_registered(solo));
         assert_eq!(ownership.retained_consumers(), 0);
         assert_eq!(ownership.releases(), 1);
     }
 
-    // ==================================================================
-    // Case: a native panic is contained as the Internal envelope
-    // ==================================================================
-
     #[test]
     fn native_panic_is_internal() {
-        // Phase one: a native panic inside a routed input routine answers
-        // the closed Internal envelope while the prior visible state
-        // survives on both the ownership and the adapter's own slot.
         let trace: Trace = Rc::new(RefCell::new(Vec::new()));
         let (mut ownership, token, peer) = opened_ownership(|inner| PanickingSubmit {
             inner,
@@ -735,8 +640,6 @@ mod lifecycle_contract {
             .clone();
         let epoch = boundary::u64_text(1);
 
-        // Silence the injected panic's default hook so the failure output
-        // stays readable, then restore it.
         let previous = std::panic::take_hook();
         std::panic::set_hook(Box::new(|_| {}));
         let failed = ownership.submit_input(
@@ -761,8 +664,6 @@ mod lifecycle_contract {
             "the adapter's slot-visible copy survived the panic"
         );
 
-        // The panic is not a release: the ownership stays live and its
-        // release path still runs consumers first with one native release.
         assert_eq!(ownership.epoch(), "1");
         assert_eq!(ownership.retained_consumers(), 1);
         assert!(matches!(
@@ -776,9 +677,6 @@ mod lifecycle_contract {
         assert_eq!(ownership.releases(), 1);
         assert!(solo_state.borrow().released);
 
-        // Phase two: a native panic inside the release itself is contained
-        // the same way. The consumers were already released first, the
-        // panicked token is dropped, and no second attempt exists.
         let trace: Trace = Rc::new(RefCell::new(Vec::new()));
         let (mut ownership, _token, peer) = opened_ownership(|inner| PanickingClose {
             inner,
@@ -799,18 +697,12 @@ mod lifecycle_contract {
         assert_eq!(ownership.retained_consumers(), 0);
         assert!(solo_state.borrow().released);
 
-        // The dropped token means a repeated close dispatches nothing: no
-        // second native release attempt and no panic replay.
         assert!(matches!(
             assert_success(&ownership.close()),
             BoundaryValue::Null
         ));
         assert_eq!(count(&trace, "endpoint:close"), 1);
     }
-
-    // ==================================================================
-    // Case: reset with queued input and staged preparation
-    // ==================================================================
 
     #[test]
     fn reset_with_queued_input_and_preparation() {
@@ -827,7 +719,6 @@ mod lifecycle_contract {
         let live_epoch = ownership.epoch().to_string();
         let live_epoch_value = boundary::u64_text(1);
 
-        // Queue real input on the live epoch through the actual routine.
         let queued = ownership.submit_input(
             &token.to_boundary(),
             &live_epoch_value,
@@ -844,13 +735,9 @@ mod lifecycle_contract {
             "the queued input holds the first sequence"
         );
 
-        // Stage preparation on both consumers of the live epoch.
         provider_state.borrow_mut().preparation = Some("staged provider work");
         consumer_state.borrow_mut().preparation = Some("staged consumer work");
 
-        // Reset: the native reset runs first, then every consumer's queued
-        // state is invalidated in registration order (providers before
-        // consumers), before anything can be applied onto the fresh epoch.
         let reset = ownership.reset();
         assert_eq!(
             assert_success(&reset).as_text().ok(),
@@ -870,15 +757,11 @@ mod lifecycle_contract {
             "invalidation follows registration order"
         );
 
-        // The staged preparation is gone and the retained frame copy of the
-        // retired epoch was dropped, while the fresh epoch was adopted.
         assert!(provider_state.borrow().preparation.is_none());
         assert!(consumer_state.borrow().preparation.is_none());
         assert!(ownership.retained_frame().is_none());
         assert_eq!(ownership.epoch(), "2");
 
-        // The retired epoch's queued input cannot cross onto the fresh
-        // epoch: the adapter answers the typed stale-epoch refusal.
         assert_failure(
             &ownership.submit_input(
                 &token.to_boundary(),
@@ -888,7 +771,6 @@ mod lifecycle_contract {
             "StaleEpoch",
         );
 
-        // The ownership still closes exactly once, consumers first.
         assert!(matches!(
             assert_success(&ownership.close()),
             BoundaryValue::Null

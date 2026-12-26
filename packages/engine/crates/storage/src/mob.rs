@@ -1,5 +1,3 @@
-//! Both mob files use the same little-endian envelope and canonical ID order.
-
 use crate::bytes::{ByteReader, SliceWriter};
 use crate::crc32c::crc32c_join;
 use crate::error::{StorageError, StorageResult, corrupt};
@@ -143,7 +141,6 @@ impl<T, const LIMIT: usize> MobCodec<T, LIMIT> {
     }
 }
 
-/// The bounded order is computed once while borrowing the exact records to emit.
 pub(super) struct Prepared<'a, T, const LIMIT: usize> {
     codec: &'a MobCodec<T, LIMIT>,
     revision: u64,

@@ -118,7 +118,6 @@ def git(*args):
 
 
 def changed_sources(base):
-    # Treat copies and renames as new paths regardless of Git's similarity settings.
     raw = git(
         "diff",
         *((base, "HEAD") if base else ("--cached",)),
@@ -149,7 +148,6 @@ def physical_lines(blob_id):
 
 
 def module_name(path):
-    # Preserve test discovery markers in suggested file names.
     stem = path.name.removesuffix(".d.ts") if path.name.endswith(".d.ts") else path.stem
     marker = (
         "test_" if path.suffix in (".py", ".pyi") and stem.startswith("test_") else ""
@@ -171,7 +169,6 @@ def candidate_directories(base):
 
 
 def layout_target(path, stem, marker, directories):
-    # Prefer the longest matching directory name when module names overlap.
     for boundary in range(len(stem) - 2, 0, -1):
         if stem[boundary] != "_":
             continue
@@ -195,7 +192,6 @@ def violations(base):
         if test:
             continue
         lines = physical_lines(current)
-        # Once a legacy file fits, subsequent commits enforce the same limit.
         if lines > LIMIT and (previous is None or physical_lines(previous) <= LIMIT):
             yield f"{path}: {lines} physical lines (limit {LIMIT}), split or shorten the file"
 

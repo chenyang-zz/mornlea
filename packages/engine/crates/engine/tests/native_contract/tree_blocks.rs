@@ -2,7 +2,6 @@ use engine::native::contracts::KernelError;
 use engine::native::contracts::world::{TreeBlock, TreeBlocks, TreeOp, TreeRequest};
 use engine::native::tree::NativeTree;
 
-/// Evaluates the runtime tree at the given root through the native provider.
 fn tree_at(seed: i64, x: i32, y: i32, z: i32) -> Result<TreeBlocks, KernelError> {
     NativeTree.tree_blocks(&TreeRequest {
         seed,
@@ -10,7 +9,6 @@ fn tree_at(seed: i64, x: i32, y: i32, z: i32) -> Result<TreeBlocks, KernelError>
     })
 }
 
-/// Ordered offset sequence of a produced tree, for geometry comparisons.
 fn offsets(blocks: &TreeBlocks) -> Vec<[i8; 3]> {
     blocks
         .records()
@@ -21,8 +19,6 @@ fn offsets(blocks: &TreeBlocks) -> Vec<[i8; 3]> {
 
 #[test]
 fn tree_order_and_edges() {
-    // Roots at both world-height edges produce a complete tree; one step
-    // outside the admitted range is rejected before any geometry is read.
     for y in [-64, 311] {
         let blocks = tree_at(0, 3, y, 5).expect("edge root must be admitted");
         assert!(!blocks.records().is_empty());
@@ -34,9 +30,6 @@ fn tree_order_and_edges() {
 
 #[test]
 fn root_x_z_edges() {
-    // Geometry touches the root's horizontal +-2 neighborhood, so admission
-    // requires both neighbors to be representable; one step closer to an
-    // i32 edge would wrap the geometry coordinates.
     for edge in [i32::MIN + 2, i32::MAX - 2] {
         let by_x = tree_at(0, edge, 64, 5).expect("representable x neighborhood");
         assert!(!by_x.records().is_empty());
@@ -79,7 +72,6 @@ fn ordered_records_match_dy_dz_dx() {
 
 #[test]
 fn seed_selects_geometry() {
-    // Seeds derived at the same root cover trunk heights five, six and seven.
     let height_five = tree_at(0, 0, 0, 0).unwrap();
     let height_six = tree_at(1, 0, 0, 0).unwrap();
     let height_seven = tree_at(12, 0, 0, 0).unwrap();
@@ -100,7 +92,6 @@ fn seed_selects_geometry() {
         assert_ne!(offsets(a), offsets(b));
     }
 
-    // A fluffy crown pair at one trunk height differs only in the crown.
     let plain_crown = &height_six;
     let fluffy_crown = tree_at(3, 0, 0, 0).unwrap();
     let fluffy_logs = fluffy_crown

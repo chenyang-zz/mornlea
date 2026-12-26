@@ -200,7 +200,6 @@ def commands(paths):
             elif name.startswith("scripts/rust-server-"):
                 crates["server"].add("persistence_failure")
         elif path.is_relative_to(ENGINE) and path.name in {"Cargo.toml", "Cargo.lock"}:
-            # Dependency resolution and features can affect more than the edited crate.
             rust_workspace = True
         elif name.startswith(ENGINE + "/crates/") and len(path.parts) > 4:
             root = Path(*path.parts[:4])

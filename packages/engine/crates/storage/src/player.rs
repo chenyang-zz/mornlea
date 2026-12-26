@@ -1,5 +1,3 @@
-//! Player records use the MCPL envelope.
-
 use crate::bytes::{ByteReader, SliceWriter};
 use crate::crc32c::crc32c_join;
 use crate::error::{StorageError, StorageResult, corrupt};

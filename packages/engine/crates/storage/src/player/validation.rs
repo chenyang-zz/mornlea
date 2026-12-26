@@ -71,8 +71,6 @@ pub(super) fn validate_save(dto: &PlayerSave) -> StorageResult<()> {
 }
 
 fn validate_location(location: &PlayerLocation) -> Result<(), String> {
-    // Player positions share the value range with chunk snapshots: overworld
-    // and depths are allowed, anything at or above 2 is rejected.
     if location.dimension != OVERWORLD && location.dimension != DEPTHS {
         return Err(format!(
             "unsupported player dimension {}",
@@ -87,8 +85,6 @@ fn validate_location(location: &PlayerLocation) -> Result<(), String> {
     Ok(())
 }
 
-/// Normalizes a display name: trimmed, 1..32 runes, at most 128 bytes, and no
-/// control characters.
 fn normalize_display_name(name: &str) -> Result<&str, String> {
     let trimmed = name.trim();
     if trimmed.is_empty() {

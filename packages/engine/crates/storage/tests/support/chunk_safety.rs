@@ -1,5 +1,3 @@
-//! One reusable 24-section chunk for aggregate admission tests.
-
 use storage::{
     ChestSlot, Chunk, ChunkKey, ChunkSave, ContainerSnapshot, DropSlot, FurnaceSlot, ItemStack,
     StorageKind,

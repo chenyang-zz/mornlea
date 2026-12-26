@@ -6,7 +6,6 @@ pub fn chunk_logical_len(save: &ChunkSave) -> StorageResult<usize> {
     logical_payload_len(&save.chunk)
 }
 
-/// Wire length of one logical payload after validation; no dense block expansion.
 fn logical_payload_len(chunk: &Chunk) -> StorageResult<usize> {
     let mut total = LOGICAL_HEADER_LEN;
     for (index, section) in chunk.sections.iter().enumerate() {
@@ -46,7 +45,6 @@ const FURNACE_SLOT_LEN: usize = 29;
 
 const CHEST_SLOT_LEN: usize = 144;
 
-/// Fixed-prefix section record plus palette and packed payload sizes.
 fn section_wire_len(section: &ContainerSnapshot) -> StorageResult<usize> {
     let palette_bytes = section
         .palette
@@ -64,8 +62,6 @@ fn section_wire_len(section: &ContainerSnapshot) -> StorageResult<usize> {
         .ok_or_else(|| corrupt("section wire length", "overflow"))
 }
 
-/// Hidden wire sum without validation; contract tests use this to prove the
-/// decoded cap and checked arithmetic on impossible shapes.
 #[doc(hidden)]
 pub fn chunk_logical_wire_len_for_test(chunk: &Chunk) -> StorageResult<usize> {
     logical_payload_len(chunk)
@@ -200,8 +196,6 @@ pub fn decode_logical(key: ChunkKey, revision: u64, data: &[u8]) -> StorageResul
     })
 }
 
-/// Decodes one section snapshot, checking every bound before the matching
-/// allocation.
 fn decode_container_snapshot(reader: &mut ByteReader<'_>) -> Result<ContainerSnapshot, String> {
     let kind = reader.u8()?;
     let bits = reader.u8()?;
@@ -212,7 +206,6 @@ fn decode_container_snapshot(reader: &mut ByteReader<'_>) -> Result<ContainerSna
             "palette length {palette_length} exceeds bound {MAX_PALETTE_ENTRIES}"
         ));
     }
-    // Four bytes for the packed length must survive the palette read.
     if reader.remaining() < palette_length * 2 + 4 {
         return Err("unexpected end of record".to_owned());
     }

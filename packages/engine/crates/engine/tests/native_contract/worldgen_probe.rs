@@ -4,8 +4,6 @@ use engine::native::contracts::world::{
 };
 use engine::native::world_probe::NativeWorldProbe;
 
-/// Material table and permutation matching the Go-side ABI observation
-/// header: distinct entries 1..=15 in wire order and identity permutation.
 fn release_abi_params(seed: i64, mutate_perm: bool) -> WorldgenParams {
     let materials = Materials {
         air: 1,
@@ -43,15 +41,11 @@ fn probe_mode_and_count() {
     let params = release_abi_params(0, false);
     let op = NativeWorldProbe;
 
-    // The typed height query carries no Y field; constructing it by field
-    // name pins that shape against any future reintroduction of one.
     let mut dst = [ProbeValue::default(); 1];
     let res = op.probe(&params, &[ProbeQuery::Height { x: 3, z: 5 }], &mut dst);
     assert_eq!(res, Ok(1));
     assert!(matches!(dst[0], ProbeValue::Height(_)));
 
-    // The same height comes back when it is surrounded by queries that
-    // carry explicit Y coordinates.
     let mut ctx = [ProbeValue::default(); 3];
     let res = op.probe(
         &params,
@@ -69,7 +63,6 @@ fn probe_mode_and_count() {
     assert_eq!(res, Ok(3));
     assert_eq!(ctx[1], dst[0]);
 
-    // Below the surface no decoration applies, so terrain and base agree.
     let mut pair = [ProbeValue::default(); 2];
     let res = op.probe(
         &params,
@@ -116,9 +109,6 @@ fn base_includes_seeded_decoration() {
     let params = release_abi_params(0, false);
     let op = NativeWorldProbe;
 
-    // Pinned from the Go-side observation run: at (-64, 64, -64) the terrain
-    // layer is air while the base layer fills sea water below sea level, so
-    // the decoration layers are reachable through the probe provider.
     let mut pair = [ProbeValue::default(); 2];
     let res = op.probe(
         &params,
@@ -246,8 +236,6 @@ fn query_order_preserved() {
 fn scratch_free_reuse() {
     let op = NativeWorldProbe;
 
-    // The provider owns no scratch state; repeated calls with different
-    // parameters and query sets must all succeed unchanged.
     for (seed, mutate_perm) in [(0, false), (1, false), (0, true), (1, true)] {
         let params = release_abi_params(seed, mutate_perm);
         for count in [1usize, 3, 64] {

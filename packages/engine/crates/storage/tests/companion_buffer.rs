@@ -1,5 +1,3 @@
-//! Companion length preflight matches `encode_companions` without allocating bytes.
-
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 

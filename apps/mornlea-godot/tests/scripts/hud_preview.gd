@@ -1,7 +1,5 @@
 extends SceneTree
 
-# Stand-alone presentation fixture. Only the test sink confirms actions locally.
-# Production requests always wait for the Rust inventory publication.
 class Shortcuts extends Node:
 	var handler: Callable
 

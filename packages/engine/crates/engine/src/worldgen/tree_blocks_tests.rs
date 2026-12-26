@@ -1,11 +1,9 @@
 use super::*;
 
-/// Builds a request with root Y in the middle of the world height range.
 fn request(seed: i64, x: i32, z: i32) -> TreeBlocksRequest {
     TreeBlocksRequest { seed, x, y: 64, z }
 }
 
-/// Counts oak-log records in the root column, which equals trunk height (no branches).
 fn trunk_height(records: &[TreeBlock]) -> i32 {
     records
         .iter()
@@ -13,7 +11,6 @@ fn trunk_height(records: &[TreeBlock]) -> i32 {
         .count() as i32
 }
 
-/// Counts leaf records on layer `dy` matching `keep(dx, dz)`.
 fn leaves_matching(records: &[TreeBlock], dy: i32, keep: impl Fn(i32, i32) -> bool) -> usize {
     records
         .iter()
@@ -41,7 +38,6 @@ fn geometry_is_deterministic_and_bounded() {
             assert_eq!(first, second, "同输入必须逐记录一致");
 
             assert!(first.len() <= TREE_BLOCKS_MAX_RECORDS);
-            // The root cell is always the first record and is the trunk base.
             assert_eq!(
                 (first[0].dx, first[0].dy, first[0].dz, first[0].block),
                 (0, 0, 0, TREE_BLOCKS_OAK_LOG)
@@ -59,7 +55,6 @@ fn geometry_is_deterministic_and_bounded() {
                     "几何只允许原木与树叶"
                 );
                 if record.block == TREE_BLOCKS_OAK_LOG {
-                    // No branches: logs only appear in the root column.
                     assert_eq!((record.dx, record.dz), (0, 0), "原木偏离根列");
                 }
             }
@@ -89,7 +84,6 @@ fn geometry_reuses_normal_crown_tiers() {
         if fluffy && fluffy_checked || !fluffy && standard_checked {
             continue;
         }
-        // Lower two canopy tiers: corner-clipped 5x5 (21 cells) minus center trunk = 20 leaves.
         for dy in [height - 3, height - 2] {
             assert_eq!(
                 leaves_matching(&records, dy, |dx, dz| !(dx.abs() == 2 && dz.abs() == 2)),
@@ -97,26 +91,22 @@ fn geometry_reuses_normal_crown_tiers() {
                 "层 dy={dy} 不是去角 5×5"
             );
         }
-        // Upper tier: 3x3 minus center trunk = 8 leaves.
         assert_eq!(
             leaves_matching(&records, height - 1, |dx, dz| dx.abs() <= 1
                 && dz.abs() <= 1),
             8,
             "顶下层不是 3×3"
         );
-        // Crown top: 5-cell plus shape.
         assert_eq!(
             leaves_matching(&records, height, |dx, dz| dx.abs() + dz.abs() <= 1),
             5,
             "顶层不是十字"
         );
-        // Fluffy variant adds one extra plus layer above the top; standard omits it.
         assert_eq!(
             leaves_matching(&records, height + 1, |dx, dz| dx.abs() + dz.abs() <= 1),
             if fluffy { 5 } else { 0 },
             "蓬松层不符"
         );
-        // Total records = trunk + two clipped 5x5s + 3x3 + plus + optional fluffy plus.
         let expected = height as usize + 20 + 20 + 8 + 5 + if fluffy { 5 } else { 0 };
         assert_eq!(records.len(), expected, "记录条数与普通档层形不符");
         if fluffy {
@@ -133,10 +123,8 @@ fn geometry_reuses_normal_crown_tiers() {
 
 #[test]
 fn geometry_is_independent_of_worldgen_and_short_grass_salts() {
-    // Independent frozen salt decouples runtime growth from worldgen placement.
     assert_ne!(TREE_BLOCKS_SALT, OAK_TREE_SALT);
     assert_ne!(TREE_BLOCKS_SALT, SHORT_GRASS_GENERATION_SALT);
-    // The same coordinates hash differently under runtime vs. worldgen salts.
     assert_ne!(
         ore_hash(42, 3, 64, -5, TREE_BLOCKS_SALT),
         ore_hash(42, 3, 64, -5, OAK_TREE_SALT)
@@ -173,7 +161,6 @@ fn parse_rejects_bad_input() {
     too_short.pop();
     let mut too_long = valid.clone();
     too_long.push(0);
-    // Out-of-bounds roots: below `WORLD_MIN_Y` or too high to fit a normal oak.
     let below_world = {
         let mut bytes = valid.clone();
         bytes[20..24].copy_from_slice(&(WORLD_MIN_Y - 1).to_le_bytes());
@@ -184,7 +171,6 @@ fn parse_rejects_bad_input() {
         bytes[20..24].copy_from_slice(&(WORLD_MAX_Y - 8).to_le_bytes());
         bytes
     };
-    // Horizontal neighborhood overflows `i32` at `root +/- 2`.
     let x_at_max = {
         let mut bytes = valid.clone();
         bytes[16..20].copy_from_slice(&i32::MAX.to_le_bytes());
@@ -210,12 +196,10 @@ fn parse_rejects_bad_input() {
             "{name} 必须被拒绝"
         );
     }
-    // Extreme roots whose `+/-2` neighborhood stays inside `i32` must be accepted.
     let mut edge = valid.clone();
     edge[16..20].copy_from_slice(&(i32::MAX - 2).to_le_bytes());
     edge[24..28].copy_from_slice(&(i32::MIN + 2).to_le_bytes());
     parse_tree_blocks_input(&edge).expect("i32 边界内 2 格的根坐标必须被接受");
-    // Highest legal root Y: tallest normal oak (height 7) stays below `WORLD_MAX_Y`.
     let mut highest = valid.clone();
     highest[20..24].copy_from_slice(&(WORLD_MAX_Y - 9).to_le_bytes());
     let parsed = parse_tree_blocks_input(&highest).expect("最高合法根坐标必须被接受");
@@ -253,7 +237,6 @@ fn encode_writes_count_and_fixed_records() {
 
 #[test]
 fn runtime_block_ids_match_go_core() {
-    // Protocol-stable runtime block IDs: air = 0, oak_log = 17, leaves = 19.
     assert_eq!(Materials::RUNTIME_TREE.air, 0);
     assert_eq!(TREE_BLOCKS_OAK_LOG, 17);
     assert_eq!(TREE_BLOCKS_LEAVES, 19);

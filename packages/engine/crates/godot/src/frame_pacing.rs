@@ -10,8 +10,6 @@ mod schedule;
 
 #[cfg(any(target_os = "macos", test))]
 fn allows_software_pacing(vsync_mode: VSyncMode) -> bool {
-    // A synchronized swap can already wait for refresh. Sleeping again
-    // after the swap takes time away from rendering the next frame.
     vsync_mode == VSyncMode::DISABLED
 }
 
@@ -86,7 +84,6 @@ mod tests {
         let mut wake = PERIOD_US;
         for frame in 2..=8 {
             let swap = wake + 12_000;
-            // A blocking swap returns at the first refresh after rendering.
             let presented = ((swap + PERIOD_US - 1) / PERIOD_US) * PERIOD_US;
             assert_eq!(
                 presented,

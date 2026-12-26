@@ -1,10 +1,4 @@
 //! Native search surface for deterministic bounded pathfinding.
-//!
-//! The frozen contract owns the `PathfindOp` trait and its request/result
-//! types; this module re-exposes the pure grid reads and the zero-sized
-//! provider. Caller scratch owns every bounded working buffer and resets it
-//! for each call, including failures. The final result owns its waypoints
-//! and complete revisions independently of scratch.
 
 use crate::native::contracts::pathfind::{
     PathCell, PathError, PathGrid, PathResult, PathScratch, PathfindOp,
@@ -30,10 +24,6 @@ pub fn find_path(
 }
 
 /// Zero-sized native provider for deterministic bounded pathfinding.
-///
-/// Ownership: the provider is stateless and holds no search state. Each call
-/// serves the frozen trait signature directly through the scratch-capacity
-/// entry above.
 pub struct NativePathfind;
 
 impl PathfindOp for NativePathfind {

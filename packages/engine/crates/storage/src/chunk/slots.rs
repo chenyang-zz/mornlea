@@ -51,7 +51,6 @@ pub(super) fn append_chest_slot(dst: &mut ByteWriter, chest: &ChestSlot) {
     }
 }
 
-/// Decodes one drop slot at the current layout and validates it.
 pub(super) fn decode_drop_slot(reader: &mut ByteReader<'_>) -> Result<DropSlot, String> {
     let mut drop = DropSlot {
         generation: reader.u32()?,
@@ -72,8 +71,6 @@ pub(super) fn decode_drop_slot(reader: &mut ByteReader<'_>) -> Result<DropSlot, 
     Ok(drop)
 }
 
-/// Checks an active drop slot's fixed field bounds; an inactive slot keeps only
-/// its generation.
 pub(super) fn validate_drop_slot(drop: &DropSlot) -> Result<(), String> {
     if !drop.active {
         return Ok(());
@@ -93,7 +90,6 @@ pub(super) fn validate_drop_slot(drop: &DropSlot) -> Result<(), String> {
     Ok(())
 }
 
-/// Decodes one furnace slot and validates it.
 pub(super) fn decode_furnace_slot(reader: &mut ByteReader<'_>) -> Result<FurnaceSlot, String> {
     let mut furnace = FurnaceSlot {
         generation: reader.u32()?,
@@ -119,7 +115,6 @@ pub(super) fn decode_furnace_slot(reader: &mut ByteReader<'_>) -> Result<Furnace
     Ok(furnace)
 }
 
-/// Decodes one chest slot and validates it.
 pub(super) fn decode_chest_slot(reader: &mut ByteReader<'_>) -> Result<ChestSlot, String> {
     let mut chest = ChestSlot {
         generation: reader.u32()?,

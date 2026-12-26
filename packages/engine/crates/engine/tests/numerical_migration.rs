@@ -106,7 +106,6 @@ fn engine_hex_lines(data: &[u8], stride: usize) -> Vec<serde_json::Value> {
         .collect()
 }
 
-/// Invokes one fixed-output exported symbol against a canary arena.
 fn invoke_fixed(
     input: &[u8],
     output_len: usize,
@@ -122,8 +121,6 @@ fn invoke_fixed(
     (status, output)
 }
 
-/// Invokes one two-phase exported symbol against a canary arena, returning
-/// the status, the metadata word and the arena.
 fn invoke_sized(
     input: &[u8],
     output_len: usize,
@@ -464,8 +461,6 @@ fn execute_engine_pathfind(case: &FrozenCase) -> serde_json::Value {
             return serde_json::json!({"kind": "error", "category": engine_path_error_category(&error), "fields": {}});
         }
     };
-    // A copied loaded input must not mutate the owned grid: mutate a scratch
-    // copy of the loaded blocks and prove the grid reads unchanged.
     let mut copied = case.input.clone();
     if !copied.is_empty() {
         copied[0] ^= 0x01;

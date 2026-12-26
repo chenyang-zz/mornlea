@@ -150,7 +150,6 @@ pub(super) fn write_envelope(
     debug_assert_eq!(writer.pos(), ENVELOPE_LENGTH + compressed.len());
 }
 
-/// Decodes one chunk key: a dimension inside the allowlist plus coordinates.
 pub(super) fn decode_key(reader: &mut ByteReader<'_>) -> Result<ChunkKey, String> {
     let dimension = reader.u32()? as i32;
     if !valid_dimension(dimension) {

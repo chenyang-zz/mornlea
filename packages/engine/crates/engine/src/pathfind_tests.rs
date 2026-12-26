@@ -63,7 +63,6 @@ fn path_scratch_generation_wrap_retires_closed_cells() {
     assert_eq!(scratch.capacity(), 6);
     let forward = find_path(&grid, start, goal, &mut scratch).unwrap();
     assert!(forward.reached());
-    // Reusing generation one after wrap must not retain the first search's closed marks.
     scratch.space.current = u32::MAX;
     let reversed = find_path(&grid, goal, start, &mut scratch).unwrap();
     assert!(reversed.reached());

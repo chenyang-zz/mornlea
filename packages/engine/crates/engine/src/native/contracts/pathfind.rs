@@ -334,7 +334,6 @@ impl PathGrid {
         if revisions.len() > 9 {
             return Err(PathError::InvalidRevision);
         }
-        // Conflicts are checked before in-place deduplication can discard identity.
         revisions.sort_unstable_by_key(|a| a.chunk);
         if revisions
             .windows(2)

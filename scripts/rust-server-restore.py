@@ -105,7 +105,9 @@ def _entries(root: Path) -> list[Path]:
 def _tree(root: Path, *, backup: bool = False) -> str:
     digest = hashlib.sha256()
     for path in _entries(root):
-        if path.parent == root and (path.name == LOCK or (backup and path.name == IDENTITY)):
+        if path.parent == root and (
+            path.name == LOCK or (backup and path.name == IDENTITY)
+        ):
             continue
         fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
         with os.fdopen(fd, "rb") as handle:
@@ -134,8 +136,6 @@ def _sync(path: Path):
 
 def _publish(path: Path, manifest: dict):
     fd, temporary = tempfile.mkstemp(prefix=path.name + ".restore.", dir=path.parent)
-    # A failed publication retains its private file for diagnosis; it never
-    # replaces the last proven checkpoint until the file barrier succeeds.
     with os.fdopen(fd, "w", encoding="utf-8") as handle:
         json.dump(manifest, handle, indent=2, sort_keys=True)
         handle.write("\n")
@@ -154,15 +154,24 @@ class _NativeRename:
             self.function = getattr(libc, "renameat2", None)
             self.exchange, self.no_replace = 2, 1
             if self.function is not None:
-                self.function.argtypes = [ctypes.c_int, ctypes.c_char_p, ctypes.c_int,
-                                          ctypes.c_char_p, ctypes.c_uint]
+                self.function.argtypes = [
+                    ctypes.c_int,
+                    ctypes.c_char_p,
+                    ctypes.c_int,
+                    ctypes.c_char_p,
+                    ctypes.c_uint,
+                ]
                 self.function.restype = ctypes.c_int
             self.linux = True
         elif sys.platform == "darwin":
             self.function = getattr(libc, "renamex_np", None)
             self.exchange, self.no_replace = 2, 4
             if self.function is not None:
-                self.function.argtypes = [ctypes.c_char_p, ctypes.c_char_p, ctypes.c_uint]
+                self.function.argtypes = [
+                    ctypes.c_char_p,
+                    ctypes.c_char_p,
+                    ctypes.c_uint,
+                ]
                 self.function.restype = ctypes.c_int
             self.linux = False
         else:
@@ -200,10 +209,11 @@ def _copy(backup: Path, staged: Path, *, identity: dict | None = None):
                 os.fsync(writer.fileno())
     if identity is not None:
         _publish(staged / IDENTITY, identity)
-    # Children reach their barriers before the parent directory that names them.
     for directory, _, _ in os.walk(staged, topdown=False, onerror=_walk_error):
         target = Path(directory)
-        shutil.copystat(backup / target.relative_to(staged), target, follow_symlinks=False)
+        shutil.copystat(
+            backup / target.relative_to(staged), target, follow_symlinks=False
+        )
         _sync(target)
 
 
@@ -215,12 +225,12 @@ def _world_seed(world: Path) -> int:
         raw = handle.read(75)
     if len(raw) != 74 or raw[:4] != b"MCGM" or int.from_bytes(raw[4:8], "little") != 62:
         _refuse("backup_mismatch", "world metadata header or length is invalid")
-    checksum = 0xffffffff
+    checksum = 0xFFFFFFFF
     for byte in raw[:-4]:
         checksum ^= byte
         for _ in range(8):
-            checksum = (checksum >> 1) ^ (0x82f63b78 if checksum & 1 else 0)
-    if (checksum ^ 0xffffffff) != int.from_bytes(raw[-4:], "little"):
+            checksum = (checksum >> 1) ^ (0x82F63B78 if checksum & 1 else 0)
+    if (checksum ^ 0xFFFFFFFF) != int.from_bytes(raw[-4:], "little"):
         _refuse("backup_mismatch", "world metadata checksum differs")
     return int.from_bytes(raw[8:16], "little", signed=True)
 
@@ -230,10 +240,18 @@ def _backup_hash(backup: Path, source: Path) -> str:
         _directory(backup, "backup_mismatch")
         identity = _json(backup / IDENTITY, 4096, "backup_mismatch")
         name, seed = identity.get("source"), identity.get("seed")
-        if (identity.keys() != {"source", "seed"} or type(name) is not str
-                or not Path(name).is_absolute() or Path(name).resolve() != source
-                or type(seed) is not int or seed != _world_seed(backup)):
-            _refuse("backup_mismatch", "backup identity differs from its source or stored seed")
+        if (
+            identity.keys() != {"source", "seed"}
+            or type(name) is not str
+            or not Path(name).is_absolute()
+            or Path(name).resolve() != source
+            or type(seed) is not int
+            or seed != _world_seed(backup)
+        ):
+            _refuse(
+                "backup_mismatch",
+                "backup identity differs from its source or stored seed",
+            )
         return _tree(backup, backup=True)
     except (OSError, ValueError, RuntimeError, Refusal) as error:
         _refuse("backup_mismatch", str(error))
@@ -241,8 +259,11 @@ def _backup_hash(backup: Path, source: Path) -> str:
 
 def _backup_copy(source: Path, destination: Path, expected_hash: str):
     try:
-        fd = os.open(source / LOCK, os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC
-                     | os.O_NONBLOCK, 0o600)
+        fd = os.open(
+            source / LOCK,
+            os.O_RDWR | os.O_CREAT | os.O_NOFOLLOW | os.O_CLOEXEC | os.O_NONBLOCK,
+            0o600,
+        )
         with os.fdopen(fd, "rb") as lock:
             info = os.fstat(lock.fileno())
             if not stat.S_ISREG(info.st_mode):
@@ -259,7 +280,10 @@ def _backup_copy(source: Path, destination: Path, expected_hash: str):
                 stage = Path(temporary) / "backup"
                 _copy(source, stage, identity=identity)
                 if _backup_hash(stage, source) != expected_hash:
-                    _refuse("backup_mismatch", "staged backup differs from the source digest")
+                    _refuse(
+                        "backup_mismatch",
+                        "staged backup differs from the source digest",
+                    )
                 _NativeRename().rename(stage, destination, exchange=False)
                 _sync(destination.parent)
     except (OSError, ValueError) as error:
@@ -268,8 +292,16 @@ def _backup_copy(source: Path, destination: Path, expected_hash: str):
 
 def _manifest(path: Path) -> dict:
     manifest = _json(path, CHUNK, "invalid_manifest")
-    for field in ("start_nonce", "world_path", "backup_path", "control_socket", "executable_sha256",
-                  "world_tree_sha256", "backup_tree_sha256", "phase"):
+    for field in (
+        "start_nonce",
+        "world_path",
+        "backup_path",
+        "control_socket",
+        "executable_sha256",
+        "world_tree_sha256",
+        "backup_tree_sha256",
+        "phase",
+    ):
         value = manifest.get(field)
         if type(value) is not str or not value or "\0" in value:
             _refuse("invalid_manifest", "missing or invalid " + field)
@@ -282,8 +314,14 @@ def _manifest(path: Path) -> dict:
     return manifest
 
 
-def _restore(manifest_path: Path, world: Path, backup: Path, nonce: str, *,
-             boundary: Callable[[str], None] | None = None) -> Path:
+def _restore(
+    manifest_path: Path,
+    world: Path,
+    backup: Path,
+    nonce: str,
+    *,
+    boundary: Callable[[str], None] | None = None,
+) -> Path:
     """Keep all flock descriptors until every actual filesystem boundary returns.
 
     The private callback observes real durable operations for owned crash tests;
@@ -294,27 +332,43 @@ def _restore(manifest_path: Path, world: Path, backup: Path, nonce: str, *,
         paths = (manifest_path, world, backup)
         for path in paths:
             if not _canonical(path):
-                _refuse("invalid_manifest", "managed paths must be canonical without symlink aliases")
+                _refuse(
+                    "invalid_manifest",
+                    "managed paths must be canonical without symlink aliases",
+                )
         run = manifest_path.parent
         _directory(run, "invalid_manifest")
-        temporary_roots = (Path(tempfile.gettempdir()).resolve(), Path("/tmp").resolve(),
-                           Path("/var/tmp").resolve())
-        if not any(run != root and run.is_relative_to(root) for root in temporary_roots):
+        temporary_roots = (
+            Path(tempfile.gettempdir()).resolve(),
+            Path("/tmp").resolve(),
+            Path("/var/tmp").resolve(),
+        )
+        if not any(
+            run != root and run.is_relative_to(root) for root in temporary_roots
+        ):
             _refuse("invalid_manifest", "run directory escapes temporary roots")
         manifest = _manifest(manifest_path)
-        if (manifest["world_path"] != str(world) or manifest["backup_path"] != str(backup)
-                or manifest["start_nonce"] != nonce):
+        if (
+            manifest["world_path"] != str(world)
+            or manifest["backup_path"] != str(backup)
+            or manifest["start_nonce"] != nonce
+        ):
             _refuse("identity_mismatch", "restore arguments differ from the manifest")
         staged = Path(f"{world}.restore.{nonce}")
         retired = Path(f"{world}.retired.{nonce}")
         roots = (world, backup, staged, retired)
-        # Cleanup may delete a complete private sibling. Qualify every root
-        # pair before touching one so an imported backup cannot alias cleanup.
         for index, root in enumerate(roots):
-            if (not _canonical(root) or root == run or not root.is_relative_to(run)
-                    or manifest_path.is_relative_to(root)):
-                _refuse("invalid_manifest", "restore root aliases, contains the manifest or escapes the run directory")
-            for other in roots[index + 1:]:
+            if (
+                not _canonical(root)
+                or root == run
+                or not root.is_relative_to(run)
+                or manifest_path.is_relative_to(root)
+            ):
+                _refuse(
+                    "invalid_manifest",
+                    "restore root aliases, contains the manifest or escapes the run directory",
+                )
+            for other in roots[index + 1 :]:
                 if root.is_relative_to(other) or other.is_relative_to(root):
                     _refuse("invalid_manifest", "managed restore roots overlap")
         stage = manifest["restore_stage"]
@@ -338,13 +392,25 @@ def _restore(manifest_path: Path, world: Path, backup: Path, nonce: str, *,
                 before = _regular(path, "identity_mismatch")
                 fd = os.open(path, os.O_RDWR | os.O_NOFOLLOW | os.O_CLOEXEC)
             except OSError as error:
-                _refuse("identity_mismatch", "world lease is unavailable: " + str(error))
+                _refuse(
+                    "identity_mismatch", "world lease is unavailable: " + str(error)
+                )
             descriptors.append(fd)
             info = os.fstat(fd)
-            if not stat.S_ISREG(info.st_mode) or info.st_nlink <= 0 or _id(before) != _id(info):
-                _refuse("identity_mismatch", "opened lease differs from its regular pathname")
+            if (
+                not stat.S_ISREG(info.st_mode)
+                or info.st_nlink <= 0
+                or _id(before) != _id(info)
+            ):
+                _refuse(
+                    "identity_mismatch",
+                    "opened lease differs from its regular pathname",
+                )
             if expected is not None and expected != "world.lock:" + _id(info):
-                _refuse("identity_mismatch", "original world lease differs from the manifest")
+                _refuse(
+                    "identity_mismatch",
+                    "original world lease differs from the manifest",
+                )
             try:
                 fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
             except OSError as error:
@@ -358,7 +424,9 @@ def _restore(manifest_path: Path, world: Path, backup: Path, nonce: str, *,
 
         held = hold(world / LOCK, manifest.get("lease_identity", ""))
         if manifest.get("lease_identity") != "world.lock:" + _id(held):
-            _refuse("identity_mismatch", "original world lease differs from the manifest")
+            _refuse(
+                "identity_mismatch", "original world lease differs from the manifest"
+            )
 
         def observe(name):
             if boundary is not None:
@@ -366,15 +434,18 @@ def _restore(manifest_path: Path, world: Path, backup: Path, nonce: str, *,
 
         def lease(root):
             if _id(_regular(root / LOCK, "identity_mismatch")) != _id(held):
-                _refuse("identity_mismatch", "managed world has a separate lock lineage")
+                _refuse(
+                    "identity_mismatch", "managed world has a separate lock lineage"
+                )
 
         def protect_stage():
-            # A stale copied lock may have its own real writer. Hold that inode
-            # too before deleting its directory or rebinding its pathname.
             if staged.exists():
                 _entries(staged)
                 lock = staged / LOCK
-                if lock.exists() and _id(_regular(lock, "identity_mismatch")) not in protected:
+                if (
+                    lock.exists()
+                    and _id(_regular(lock, "identity_mismatch")) not in protected
+                ):
                     hold(lock)
 
         def bind_stage():
@@ -407,20 +478,22 @@ def _restore(manifest_path: Path, world: Path, backup: Path, nonce: str, *,
         original_id = manifest.get("restore_directory_identity")
         original_hash = manifest.get("restore_original_tree_sha256")
         if stage is not None and (
-                not isinstance(original_id, str) or re.fullmatch(r"[0-9]+:[0-9]+", original_id) is None
-                or not isinstance(original_hash, str)
-                or re.fullmatch(r"[0-9a-f]{64}", original_hash) is None):
+            not isinstance(original_id, str)
+            or re.fullmatch(r"[0-9]+:[0-9]+", original_id) is None
+            or not isinstance(original_hash, str)
+            or re.fullmatch(r"[0-9a-f]{64}", original_hash) is None
+        ):
             _refuse("invalid_manifest", "invalid original restore role checkpoint")
         if stage == "backup_installed":
             installed()
             if retired.exists():
                 lease(retired)
                 if _id(_directory(retired)) == _id(_directory(world)):
-                    _refuse("identity_mismatch", "retired and current directory identities coincide")
+                    _refuse(
+                        "identity_mismatch",
+                        "retired and current directory identities coincide",
+                    )
                 role(retired, original_id, original_hash)
-            # Physical roles can survive an interrupted barrier. Requalify
-            # their parent entries and the already-published checkpoint before
-            # returning idempotently; existence alone is not durability.
             _sync(world.parent)
             _sync(manifest_path.parent)
             observe("installed")
@@ -438,8 +511,11 @@ def _restore(manifest_path: Path, world: Path, backup: Path, nonce: str, *,
             if _tree(staged) != backup_hash:
                 _refuse("restore_failed", "staged copy differs from backup")
             bind_stage()
-            manifest.update(restore_stage="staged", restore_directory_identity=original_id,
-                            restore_original_tree_sha256=original_hash)
+            manifest.update(
+                restore_stage="staged",
+                restore_directory_identity=original_id,
+                restore_original_tree_sha256=original_hash,
+            )
             _publish(manifest_path, manifest)
             observe("staged")
             stage = "staged"
@@ -458,7 +534,10 @@ def _restore(manifest_path: Path, world: Path, backup: Path, nonce: str, *,
                 _sync(world.parent)
                 observe("swapped")
             elif staged_id != original_id:
-                _refuse("restore_failed", "neither directory owns the recorded original role")
+                _refuse(
+                    "restore_failed",
+                    "neither directory owns the recorded original role",
+                )
             role(staged, original_id, original_hash)
             installed()
             _sync(world.parent)
@@ -470,15 +549,20 @@ def _restore(manifest_path: Path, world: Path, backup: Path, nonce: str, *,
             if staged.exists():
                 role(staged, original_id, original_hash)
                 if retired.exists():
-                    _refuse("restore_failed", "retired sibling collides before retirement")
+                    _refuse(
+                        "restore_failed", "retired sibling collides before retirement"
+                    )
                 native.rename(staged, retired, exchange=False)
                 _sync(world.parent)
                 observe("retired")
             role(retired, original_id, original_hash)
             installed()
             _sync(world.parent)
-            manifest.update(phase="Quiescent", restore_stage="backup_installed",
-                            world_tree_sha256=backup_hash)
+            manifest.update(
+                phase="Quiescent",
+                restore_stage="backup_installed",
+                world_tree_sha256=backup_hash,
+            )
             _publish(manifest_path, manifest)
             observe("installed")
             return retired
@@ -488,8 +572,6 @@ def _restore(manifest_path: Path, world: Path, backup: Path, nonce: str, *,
     except (OSError, ValueError, TypeError) as error:
         _refuse("restore_failed", str(error))
     finally:
-        # Closing once releases both the original guard and any guarded stale
-        # stage lineage, including after uncertain barriers and native errors.
         for fd in reversed(descriptors):
             os.close(fd)
 
@@ -508,7 +590,9 @@ if __name__ == "__main__":
         elif len(args) == 4:
             _restore(Path(args[0]), Path(args[1]), Path(args[2]), args[3])
         else:
-            _refuse("invalid_manifest", "restore requires manifest, world, backup and nonce")
+            _refuse(
+                "invalid_manifest", "restore requires manifest, world, backup and nonce"
+            )
     except Refusal as error:
         print(f"FAIL {error.code} {error}", file=sys.stderr)
         sys.exit(1)

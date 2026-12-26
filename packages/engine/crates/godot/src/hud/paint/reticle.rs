@@ -30,7 +30,6 @@ impl Art {
         let width = strength
             .filter(|v| *v < 1.)
             .map_or(-1, |s| (s * 17.) as i32);
-        // A blink or pickup animation must not rebind the screen sampler.
         let next = State {
             gui: layout.gui,
             scale: layout.scale,

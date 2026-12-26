@@ -71,7 +71,6 @@ def validate_report(report, source, contract):
         "release_order": True,
         "retained_frame": True,
     }
-    # Exact scalar types prevent JSON booleans from satisfying integer evidence.
     if type(report) is not dict or set(report) != set(expected):
         raise ValueError("missing or extra session evidence fields")
     for key, value in expected.items():
@@ -111,7 +110,6 @@ def validate_log(output):
 
 
 def stop_child(child):
-    # A separate process group limits cleanup to this runner's descendants.
     if child.poll() is None:
         os.killpg(child.pid, signal.SIGTERM)
         try:

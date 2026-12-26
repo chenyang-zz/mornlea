@@ -10,7 +10,6 @@ case "$(uname -s)-$(uname -m)" in
     exec sandbox-exec -p '(version 1) (allow default) (deny network*)' "$@"
     ;;
   Linux-x86_64)
-    # Compile outside the checkout and reuse only a helper for this source hash.
     cache_root="${MORNLEA_GODOT_CACHE_DIR:-/tmp/mornlea-godot-cache}/network-denial"
     [[ "${cache_root}" == /* ]] || { printf 'network-denial cache must be absolute\n' >&2; exit 1; }
     mkdir -p -- "${cache_root}"

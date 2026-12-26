@@ -1,5 +1,3 @@
-//! Test-only authority/transport owner shared by engine-free qualification and
-//! the disposable TCP example. Source residents use the accepted parity fixtures.
 #![allow(dead_code)]
 use domain::*;
 use protocol::{ClientPacket, LoginStart};
@@ -39,7 +37,6 @@ impl Clock for RealClock {
     }
 }
 
-/// Only persistence is substituted; admission and installation remain live owners.
 #[derive(Default)]
 pub struct ImmediateLoad {
     next: u64,
@@ -396,7 +393,6 @@ fn stored_player(
     player
 }
 
-/// Observes successful live operations without changing any result or ownership decision.
 struct EndpointTap<'a> {
     inner: server::transport::live::LiveEndpoint<'a>,
     submissions: &'a mut Vec<(SessionKey, protocol::PlayIntent)>,
@@ -544,7 +540,6 @@ impl Server {
             submissions: Vec::new(),
             activations: Vec::new(),
         };
-        // The remote actor is an independently admitted peer, never a fabricated player.
         let packets = [ClientPacket::LoginStart(
             LoginStart::decode_inbound(
                 &LoginStart::new(player(2), "Bea", 8)
@@ -678,7 +673,6 @@ impl Server {
     fn finish_tick(&mut self, publication: TickPublication) -> TickPublication {
         self.ticks += 1;
         self.packets += (publication.events.len() + publication.control.len()) as u64;
-        // The fixture peer consumes its output too, so it cannot become a slow receiver.
         if let Some(session) = self.session(player(2)) {
             self.authority.take_outbox(session, 512, 8 << 20).unwrap();
         }
@@ -686,7 +680,6 @@ impl Server {
     }
 }
 
-/// Nonblocking loopback service used verbatim by the external process fixture.
 pub struct TcpServer {
     pub server: Server,
     pub transport: TcpTransport,
@@ -866,7 +859,6 @@ fn contract_runtime(id: CompanionId) -> ActorRuntime {
     }
 }
 
-// Arena plumbing stays out of the standalone TCP example's dependency surface.
 #[cfg(test)]
 mod client {
     use super::*;
@@ -882,7 +874,6 @@ mod client {
     use std::cell::RefCell;
     use std::rc::Rc;
 
-    /// Physical terminal evidence belongs to the captured generation, never the peer's current slot.
     pub struct F2Memory {
         inner: Arc<MemoryConnector>,
         peer: MemoryPeer,
@@ -1092,7 +1083,6 @@ mod client {
                 )
             };
             if let Link::Tcp(ref tcp) = link {
-                // Rig exposes the same authority owner regardless of adapter; swap without duplicating state.
                 let _ = tcp;
             }
             let spec = CoreOpenSpec {
@@ -1208,7 +1198,6 @@ mod client {
                                     break;
                                 }
                             }
-                            // Capacity retains the complete bytes; polling admits them without re-feeding.
                             Err(ClientError::Capacity) => {
                                 *head = frame.len();
                                 retained = true;
@@ -1368,7 +1357,6 @@ mod client {
                 ..
             } = receipt
             {
-                // One semantic step publishes its transient records; transport waiting must not consume another frame.
                 self.step();
                 let deadline = Instant::now() + DEADLINE;
                 loop {
@@ -1440,7 +1428,6 @@ mod client {
             }
         }
         pub fn reset(&mut self) {
-            // Memory needs its declared peer pairing; TCP retirement must come from client EOF.
             if matches!(self.link, Link::Memory { .. }) {
                 self.close_server();
             }

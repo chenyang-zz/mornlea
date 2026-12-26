@@ -89,7 +89,6 @@ pub(super) fn bounded_native_text(
     } else {
         InputConversionBudget::MAX_TEXT_BYTES
     };
-    // Bound the UTF-32 scan first, then charge exact UTF-8 bytes before copying.
     if text.len() > maximum {
         return Err(ClientError::InvalidInput);
     }
@@ -124,8 +123,6 @@ pub(super) fn boundary_from_input_batch(
 
 /// Only shared frames are read-only. Godot freezes containers shallowly,
 /// so seal every child as it is built, before insertion into its parent.
-/// Reuse the closed set of field names across records within this frame.
-/// User-provided text stays in values and never enters the key table.
 pub(super) fn variant_from_boundary<'v, const READ_ONLY: bool>(
     value: &'v crate::abi::boundary::BoundaryValue,
     keys: &mut std::collections::HashMap<&'v str, Variant>,

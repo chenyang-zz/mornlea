@@ -9,8 +9,6 @@ uniform int progress = -1;
 uniform bool ready_mark = false;
 
 void fragment() {
-    // All coordinates are integer GUI pixels. The BackBufferCopy is restricted
-    // to the reticle, including space for the optional indicator below it.
     vec2 p = floor(UV * vec2(16.0, 33.0));
     vec2 a = p - center_offset;
     float ink = 0.0;
@@ -24,7 +22,6 @@ void fragment() {
     vec2 d = p - vec2(0.0, 17.0);
     if (d.y >= 0.0) {
         if (ready_mark) {
-            // A full-strength hit is available against the current target.
             float line = abs(d.x - 5.0);
             if (d.x >= 1.0 && d.x <= 14.0 && abs(d.y - (11.0 - line)) < 1.5) {
                 ink = 1.0;

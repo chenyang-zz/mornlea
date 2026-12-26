@@ -1,9 +1,3 @@
-//! `save.region`: region-file format primitives.
-//!
-//! A region file contains a fixed superblock, two banks, and the chunk data
-//! area. Selection prefers the newest valid committed bank. Identical ties
-//! select bank A and divergent ties fail.
-
 use crate::bytes::is_zero;
 use crate::crc32c::{crc32c, crc32c_join};
 use crate::error::{StorageError, StorageResult, corrupt};
@@ -24,7 +18,6 @@ pub const BANK_A_START_SECTOR: u32 = 1;
 /// Sector index where bank B starts.
 pub const BANK_B_START_SECTOR: u32 = 8;
 
-/// Number of sectors one bank occupies.
 const BANK_SECTORS: u32 = 7;
 
 /// Byte size of one bank.
@@ -33,7 +26,6 @@ pub const BANK_SIZE: usize = BANK_SECTORS as usize * SECTOR_SIZE as usize;
 /// Number of chunk slots in one bank (`32 * 32`).
 pub const REGION_SLOTS: usize = 32 * 32;
 
-/// Byte size of one bank entry.
 const REGION_ENTRY_SIZE: usize = 24;
 
 /// Largest compressed chunk payload a single region entry may hold.
@@ -79,9 +71,6 @@ const ENTRY_PAYLOAD_CRC32C: usize = 20;
 
 /// Identifies one region file: a dimension plus region coordinates (one
 /// region spans 32×32 chunks).
-///
-/// The dimension is a raw `i32` because the on-disk field is one; the domain
-/// dimension type cannot represent the negative IDs the format tests freeze.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct RegionKey {
     pub dimension: i32,
@@ -267,8 +256,6 @@ pub fn select_region_bank(
             if bank_b.generation > bank_a.generation {
                 return Ok((bank_b, 1));
             }
-            // Decoding accepts only canonical zero-filled headers and padding,
-            // so equal decoded values are byte-identical banks for one key.
             if bank_a == bank_b {
                 return Ok((bank_a, 0));
             }

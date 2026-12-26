@@ -1,11 +1,9 @@
 use super::*;
 
-/// Distinct test material IDs: `water = 13` enables flooding, `short_grass = 14`.
 fn materials() -> Materials {
     materials_with_water(13)
 }
 
-/// Test material table with configurable `water` (`0 == air` disables flooding).
 fn materials_with_water(water: u16) -> Materials {
     Materials {
         air: 0,
@@ -26,7 +24,6 @@ fn materials_with_water(water: u16) -> Materials {
     }
 }
 
-/// Identity permutation table for structural assertions (determinism, layers, trees).
 fn params(seed: i64) -> WorldgenParams {
     let mut perm = [0u8; 512];
     for (i, entry) in perm.iter_mut().enumerate() {
@@ -40,8 +37,6 @@ fn params(seed: i64) -> WorldgenParams {
     }
 }
 
-/// Deterministic LCG-shuffled permutation table that produces real elevation
-/// relief (including basins below sea level) for flooding tests.
 fn shuffled_perm(seed: u64) -> [u8; 512] {
     let mut base: [u8; 256] = std::array::from_fn(|i| i as u8);
     let mut state = seed | 1;
@@ -55,7 +50,6 @@ fn shuffled_perm(seed: u64) -> [u8; 512] {
     std::array::from_fn(|i| base[i & 255])
 }
 
-/// Undulating terrain parameters with a caller-selected `water` ID.
 fn params_water(seed: i64, water: u16) -> WorldgenParams {
     WorldgenParams {
         preset: crate::worldgen::TerrainPreset::Base,
@@ -111,7 +105,6 @@ fn adjacent_seabed_columns_use_their_own_clay_and_gravel() {
     let z = -29;
     p.generate_chunk(-425 >> SECTION_SHIFT, z >> SECTION_SHIFT, &mut dense);
 
-    // Same height, but both material noise thresholds cross between these columns.
     for (x, soil, rock) in [(-425, m.clay, m.gravel), (-424, m.sand, m.stone)] {
         assert_eq!(p.height_at(x, z), 56);
         for depth in 0..=11 {
@@ -135,7 +128,6 @@ fn adjacent_seabed_columns_use_their_own_clay_and_gravel() {
 #[test]
 fn terrain_layers_follow_go_rules() {
     let p = params(3);
-    // Bedrock at floor, grass/snow/sand at surface, air above height.
     assert_eq!(p.terrain_layer(WORLD_MIN_Y, 80), p.materials.bedrock);
     assert_eq!(p.terrain_layer(90, 80), p.materials.air);
     assert_eq!(p.terrain_layer(80, 80), p.materials.grass);
@@ -164,7 +156,6 @@ fn tree_canopy_shape_is_log_priority() {
         branch_dir: [0, 0],
     };
     let m = materials();
-    // Full log trunk, plus-shaped top leaves, clipped crown corners.
     assert_eq!(oak_tree_block_at(&tree, &m, 0, 100, 0), m.oak_log);
     assert_eq!(oak_tree_block_at(&tree, &m, 0, 103, 0), m.oak_log);
     assert_eq!(oak_tree_block_at(&tree, &m, 1, 104, 0), m.leaves);
@@ -174,12 +165,9 @@ fn tree_canopy_shape_is_log_priority() {
 }
 #[test]
 fn sea_level_constants_agree() {
-    // Keep integer `SEA_LEVEL_Y` synchronized with float `SEA_LEVEL`.
     assert_eq!(f64::from(SEA_LEVEL_Y), SEA_LEVEL);
 }
 
-/// Generates dry (`water == air`) and wet (`water == 13`) dense chunks for the
-/// same seed/coords, returning `(dry, wet, changed_cells)`.
 fn dry_and_wet(seed: i64, cx: i32, cz: i32) -> (Vec<u16>, Vec<u16>, usize) {
     let mut dry = vec![0u16; CHUNK_VOLUME];
     let mut wet = vec![0u16; CHUNK_VOLUME];
@@ -192,14 +180,11 @@ fn dry_and_wet(seed: i64, cx: i32, cz: i32) -> (Vec<u16>, Vec<u16>, usize) {
 #[test]
 fn flooding_only_replaces_air_at_or_below_sea_level() {
     let (dry, wet, changed) = dry_and_wet(42, 3, -5);
-    // Fixture precondition: chunk must contain floodable air below sea level.
     assert!(changed > 0, "夹具失效:该区块没有可注水的格");
     for y in WORLD_MIN_Y..WORLD_MAX_Y {
         for lz in 0..SECTION_SIZE {
             for lx in 0..SECTION_SIZE {
                 let index = dense_index(lx, y, lz);
-                // In dry mode, qualifying grass at `surface == 63` places short
-                // grass at `y == 64`; in wet mode, water takes precedence there.
                 let expected = if y <= SEA_LEVEL_Y && (dry[index] == 0 || dry[index] == 14) {
                     13
                 } else {
@@ -215,7 +200,6 @@ fn flooding_only_replaces_air_at_or_below_sea_level() {
 fn flooding_preserves_terrain_ore_and_trees() {
     let (dry, wet, changed) = dry_and_wet(42, 3, -5);
     assert!(changed > 0, "夹具失效:该区块没有可注水的格");
-    // Every terrain, ore, and tree cell stays identical (short grass at sea level yields to water).
     let mut seen_ore = false;
     let mut seen_tree = false;
     for (index, &block) in dry.iter().enumerate() {
@@ -226,17 +210,13 @@ fn flooding_preserves_terrain_ore_and_trees() {
         seen_ore |= block == 9 || block == 10;
         seen_tree |= block == 11 || block == 12;
     }
-    // Fixture precondition: chunk must contain both ore and trees.
     assert!(seen_ore, "夹具失效:该区块没有矿石");
     assert!(seen_tree, "夹具失效:该区块没有树木");
 }
 
 #[test]
 fn gate_off_leaves_every_floodable_cell_as_air() {
-    // With `water == air`, flooding is a no-op: every cell flooded in wet mode
-    // remains air (or sea-level short grass) in dry mode, and ID 13 never appears.
     let (dry, wet, changed) = dry_and_wet(42, 3, -5);
-    // Check absence of water before `changed > 0` so a hardcoded water ID fails directly.
     assert!(!dry.contains(&13), "门控关闭时输出里出现了水");
     assert!(changed > 0, "夹具失效:该区块没有可注水的格");
     let mut checked = 0;
@@ -277,26 +257,17 @@ fn chunk_and_pointwise_agree_on_water() {
 
 #[test]
 fn header_allows_water_equal_to_air_but_rejects_other_duplicates() {
-    // `water == air` disables flooding and must be accepted.
     assert!(parse_header(&layout_three_header(42, 1, 14)).is_some());
-    // Distinct `water = 15` must be accepted.
     assert!(parse_header(&layout_three_header(42, 15, 14)).is_some());
-    // `water == stone (2)` is a material table collision and must be rejected.
     assert!(parse_header(&layout_three_header(42, 2, 14)).is_none());
 }
 
-// ---- Natural short-grass layer contract tests ----------------------
-
-/// Frozen short-grass placement salt pinned as a literal to detect drift.
 const SHORT_GRASS_SALT_FOR_TEST: u64 = 0x5348_4F52_5447_5253;
 
-/// Writes material entry `index` into a 15-entry `MGW1` layout-3 header.
 fn put_material(bytes: &mut [u8], index: usize, id: u16) {
     bytes[24 + index * 2..26 + index * 2].copy_from_slice(&id.to_le_bytes());
 }
 
-/// Builds a 566-byte `MGW1` layout-3 header with materials `1..=13`, caller
-/// `water`/`short_grass` IDs, and shuffled `perm` at offset 54.
 fn layout_three_header(seed: i64, water: u16, short_grass: u16) -> Vec<u8> {
     let mut bytes = vec![0u8; 566];
     bytes[0..4].copy_from_slice(b"MGW1");
@@ -313,7 +284,6 @@ fn layout_three_header(seed: i64, water: u16, short_grass: u16) -> Vec<u8> {
     bytes
 }
 
-/// Parses worldgen parameters from a layout-3 header fixture.
 fn grass_params(seed: i64, water: u16, short_grass: u16) -> WorldgenParams {
     parse_header(&layout_three_header(seed, water, short_grass))
         .expect("layout 3 header 必须可解析")
@@ -321,7 +291,6 @@ fn grass_params(seed: i64, water: u16, short_grass: u16) -> WorldgenParams {
 
 #[test]
 fn mgw1_layout_three_framing_is_frozen() {
-    // Frozen layout-3 frame sizes: header 566, chunk 574, probe `570 + 16 * N`.
     assert_eq!(WORLDGEN_HEADER_BYTES, 566);
     assert_eq!(WORLDGEN_CHUNK_INPUT_BYTES, 574);
     let header = layout_three_header(42, 15, 14);
@@ -330,7 +299,6 @@ fn mgw1_layout_three_framing_is_frozen() {
         "layout 3 + 15 项互异材料必须被接受"
     );
 
-    // Legacy layout-2 564-byte header must be rejected.
     let mut legacy = header[..564].to_vec();
     legacy[4..8].copy_from_slice(&2u32.to_le_bytes());
     assert!(
@@ -338,7 +306,6 @@ fn mgw1_layout_three_framing_is_frozen() {
         "旧 layout 2 header 必须被拒绝"
     );
 
-    // Legacy 572-byte chunk frame must be rejected.
     let mut legacy_chunk = legacy.clone();
     legacy_chunk.extend_from_slice(&0i32.to_le_bytes());
     legacy_chunk.extend_from_slice(&0i32.to_le_bytes());
@@ -348,7 +315,6 @@ fn mgw1_layout_three_framing_is_frozen() {
         "旧 572 字节 chunk 输入必须被拒绝"
     );
 
-    // Layout-3 chunk (574) and probe (`570 + 16 * N`) frames must be accepted.
     let mut chunk_input = header.clone();
     chunk_input.extend_from_slice(&0i32.to_le_bytes());
     chunk_input.extend_from_slice(&0i32.to_le_bytes());
@@ -367,7 +333,6 @@ fn mgw1_layout_three_framing_is_frozen() {
         "570+16N probe 帧必须被接受"
     );
 
-    // Legacy layout-2 probe frame (584 bytes) must be rejected.
     let mut legacy_probe = legacy;
     legacy_probe.extend_from_slice(&1u32.to_le_bytes());
     legacy_probe.extend_from_slice(&[0u8; 16]);
@@ -380,8 +345,6 @@ fn mgw1_layout_three_framing_is_frozen() {
 
 #[test]
 fn mgw1_short_grass_is_not_exempt_from_uniqueness() {
-    // Only `water == air` is exempt from material distinctness; duplicating
-    // `short_grass` with any material (including `air` or `water`) is rejected.
     assert!(
         parse_header(&layout_three_header(42, 1, 14)).is_some(),
         "water == air 的门控豁免必须保留"
@@ -404,9 +367,6 @@ fn mgw1_short_grass_is_not_exempt_from_uniqueness() {
     );
 }
 
-/// Audits all 256 columns in a chunk against the short-grass placement rule:
-/// decorated cells must sit on grass with a hash hit; empty air cells above
-/// grass must be hash misses. Returns `(undecorated_grass_columns, decorated)`.
 fn audit_short_grass(
     params: &WorldgenParams,
     chunk_x: i32,
@@ -429,7 +389,6 @@ fn audit_short_grass(
             let target = dense[dense_index(lx, surface + 1, lz)];
             let hash_hit = ore_hash(params.seed, wx, 0, wz, SHORT_GRASS_SALT_FOR_TEST) & 3 == 0;
             if target == short_grass {
-                // Decorated cell must stand on grass and satisfy the placement hash.
                 assert_eq!(
                     dense[dense_index(lx, surface, lz)],
                     grass,
@@ -443,7 +402,6 @@ fn audit_short_grass(
                     assert!(!hash_hit, "({wx},{wz}) 命中的空草地列未被装饰");
                 }
             } else {
-                // Trees or water already occupy this cell; short grass must yield.
                 assert_ne!(target, short_grass);
             }
         }
@@ -453,7 +411,6 @@ fn audit_short_grass(
 
 #[test]
 fn short_grass_decorates_qualifying_columns_with_gaps() {
-    // Dry world (`water == air`): qualifying grass columns decorate sparsely.
     let params = grass_params(42, 1, 14);
     let mut dense = vec![0u16; CHUNK_VOLUME];
     params.generate_chunk(3, -5, &mut dense);
@@ -461,7 +418,6 @@ fn short_grass_decorates_qualifying_columns_with_gaps() {
     assert!(decorated > 0, "夹具失效:该区块没有任何短草");
     assert!(gaps > 0, "夹具失效:该区块没有空隙列,无法证明稀疏分布");
 
-    // Material-driven ID: changing `short_grass` swaps exactly the decorated cells.
     let other = grass_params(42, 1, 20);
     let mut dense_other = vec![0u16; CHUNK_VOLUME];
     other.generate_chunk(3, -5, &mut dense_other);
@@ -479,7 +435,6 @@ fn short_grass_decorates_qualifying_columns_with_gaps() {
 
 #[test]
 fn short_grass_density_is_quarter_over_corpus() {
-    // Over a multi-chunk corpus, hit ratio must sit near 1/4 (`hash & 3 == 0`).
     let params = grass_params(42, 1, 14);
     let mut grass_columns = 0usize;
     let mut decorated = 0usize;
@@ -500,7 +455,6 @@ fn short_grass_density_is_quarter_over_corpus() {
 
 #[test]
 fn short_grass_yields_to_trees_and_sea() {
-    // Wet world (`water = 15`): short grass must never appear at or below `SEA_LEVEL_Y`.
     let wet = grass_params(42, 15, 14);
     let corpus = [(3, -5), (0, 0), (1, 1), (-1, -1), (37, -104)];
     let short_grass = 14u16;
@@ -521,7 +475,6 @@ fn short_grass_yields_to_trees_and_sea() {
             }
         }
 
-        // Trees take precedence: even on hash hits, tree blocks remain logs/leaves.
         for lz in 0..SECTION_SIZE {
             for lx in 0..SECTION_SIZE {
                 let wx = (cx << SECTION_SHIFT) + lx;
@@ -552,7 +505,6 @@ fn short_grass_yields_to_trees_and_sea() {
 
 #[test]
 fn short_grass_chunk_and_pointwise_parity_spans_boundaries() {
-    // Full-chunk generation and pointwise `base_block_at` must match cell-for-cell.
     let params = grass_params(7, 1, 14);
     let mut total = 0;
     for (cx, cz) in [(0, 0), (1, 0), (-1, -1), (37, -104)] {
@@ -578,8 +530,6 @@ fn short_grass_chunk_and_pointwise_parity_spans_boundaries() {
 
 #[test]
 fn height_and_terrain_queries_ignore_short_grass() {
-    // Short grass is decoration-only: `height_at` stays at the grass surface,
-    // `terrain_block_at` returns air at `surface + 1`, and `surface + 2` stays air.
     let params = grass_params(42, 1, 14);
     let mut dense = vec![0u16; CHUNK_VOLUME];
     params.generate_chunk(3, -5, &mut dense);
@@ -614,7 +564,6 @@ fn height_and_terrain_queries_ignore_short_grass() {
 
 #[test]
 fn short_grass_is_independent_of_generation_order() {
-    // Placement depends only on seed and world coordinates, never chunk order.
     let params = grass_params(42, 1, 14);
     let chunks = [(0, 0), (-1, -1), (1, 0), (37, -104)];
     let mut forward = Vec::new();
@@ -633,9 +582,6 @@ fn short_grass_is_independent_of_generation_order() {
     assert_eq!(forward, backward);
 }
 
-// ---- Oak height, canopy, and rare-tree contract tests --------------
-
-/// Collects all valid oak trees in `[-cell_range, cell_range]^2` for `seed`.
 fn collect_oaks(seed: i64, cell_range: i32) -> Vec<OakTree> {
     let p = params(seed);
     let mut out = Vec::new();
@@ -651,7 +597,6 @@ fn collect_oaks(seed: i64, cell_range: i32) -> Vec<OakTree> {
 
 #[test]
 fn normal_oak_heights_cover_five_to_seven() {
-    // Normal oak heights span `5..=7` roughly uniformly, covering both standard and fluffy crowns.
     let oaks = collect_oaks(11, 30);
     assert!(!oaks.is_empty(), "夹具失效:语料没有任何橡树");
     let mut heights = [0usize; 3];
@@ -677,7 +622,6 @@ fn normal_oak_heights_cover_five_to_seven() {
         heights.iter().all(|&c| c > 0),
         "普通树高未取满 5/6/7:{heights:?}"
     );
-    // 7-bit field mod 3 yields a near-uniform ~1/3 split across heights 5/6/7.
     for (grade, count) in heights.iter().enumerate() {
         let ratio = *count as f64 / normals as f64;
         assert!(
@@ -694,7 +638,6 @@ fn normal_oak_heights_cover_five_to_seven() {
 
 #[test]
 fn rare_big_trees_appear_at_small_rate() {
-    // Rare trees appear at ~8% with trunk height `8..=12` and `1..=2` branches; normal trees have 0.
     let oaks = collect_oaks(11, 30);
     assert!(!oaks.is_empty(), "夹具失效:语料没有任何橡树");
     let mut rare = 0;
@@ -720,7 +663,6 @@ fn rare_big_trees_appear_at_small_rate() {
     }
     assert!(rare > 0, "语料没有任何珍异大树");
     let ratio = rare as f64 / oaks.len() as f64;
-    // Threshold is `21 / 256` (~8.2%); tighten corpus check to `5%..12%`.
     assert!(
         (0.05..0.12).contains(&ratio),
         "珍异比例 {ratio:.3} 偏离约 8% 的小概率"
@@ -729,7 +671,6 @@ fn rare_big_trees_appear_at_small_rate() {
 
 #[test]
 fn fluffy_crown_has_extra_top_layer() {
-    // Fluffy crowns add an extra leaf layer at `root_y + height + 1`.
     let oaks = collect_oaks(11, 30);
     assert!(!oaks.is_empty(), "夹具失效:语料没有任何橡树");
     let m = materials();
@@ -744,8 +685,6 @@ fn fluffy_crown_has_extra_top_layer() {
 
 #[test]
 fn oak_candidate_gate_and_layout_are_hash_determined() {
-    // Candidate gate, root offset, height, crown, rarity, and branches derive
-    // from disjoint hash bitfields; odd hashes produce no tree.
     let p = params(11);
     let mut generated = 0;
     let mut odd_seen = 0;
@@ -835,7 +774,6 @@ fn oak_candidate_gate_and_layout_are_hash_determined() {
     assert!(odd_seen > 0, "夹具失效:语料没有任何奇数哈希候选格");
 }
 
-/// Normal oak fixture differing only in the `fluffy` flag.
 fn crown_fixture(fluffy: bool) -> OakTree {
     OakTree {
         root_x: 0,
@@ -851,24 +789,20 @@ fn crown_fixture(fluffy: bool) -> OakTree {
 
 #[test]
 fn fluffy_crown_adds_decornered_top_layer() {
-    // Fluffy adds a corner-clipped 3x3 (5-cell plus) layer at `top + 2`.
     let m = materials();
     let std = crown_fixture(false);
     let lush = crown_fixture(true);
     let top = 100 + 6 - 1;
-    // Standard four tiers: two clipped 5x5s, full 3x3, and top plus.
     assert_eq!(oak_tree_block_at(&std, &m, 2, top - 1, 1), m.leaves);
     assert_eq!(oak_tree_block_at(&std, &m, 2, top - 1, 2), m.air);
     assert_eq!(oak_tree_block_at(&std, &m, 1, top, 1), m.leaves);
     assert_eq!(oak_tree_block_at(&std, &m, 1, top + 1, 0), m.leaves);
     assert_eq!(oak_tree_block_at(&std, &m, 1, top + 1, 1), m.air);
-    // Extra `top + 2` tier: empty on standard, 5-cell plus on fluffy.
     assert_eq!(oak_tree_block_at(&std, &m, 0, top + 2, 0), m.air);
     assert_eq!(oak_tree_block_at(&lush, &m, 0, top + 2, 0), m.leaves);
     assert_eq!(oak_tree_block_at(&lush, &m, 1, top + 2, 0), m.leaves);
     assert_eq!(oak_tree_block_at(&lush, &m, 0, top + 2, 1), m.leaves);
     assert_eq!(oak_tree_block_at(&lush, &m, 1, top + 2, 1), m.air);
-    // Lower tiers stay identical between both variants.
     for (dx, dz) in [(2, 1), (1, 1), (1, 0)] {
         for dy in -2..=1 {
             assert_eq!(
@@ -882,7 +816,6 @@ fn fluffy_crown_adds_decornered_top_layer() {
 
 #[test]
 fn rare_crown_reaches_three_with_air_only_branches() {
-    // Rare crown reaches radius 3 with clipped corners and 3-block horizontal log branches.
     let m = materials();
     let tree = OakTree {
         root_x: 0,
@@ -895,11 +828,9 @@ fn rare_crown_reaches_three_with_air_only_branches() {
         branch_dir: [0, 2],
     };
     let top = 100 + 10 - 1;
-    // Trunk takes precedence over leaves through the crown.
     for y in 100..=top {
         assert_eq!(oak_tree_block_at(&tree, &m, 0, y, 0), m.oak_log);
     }
-    // Large crown: clipped 7x7, full 5x5, full 3x3, and top plus.
     assert_eq!(oak_tree_block_at(&tree, &m, 3, top - 2, 0), m.leaves);
     assert_eq!(oak_tree_block_at(&tree, &m, 0, top - 2, 3), m.leaves);
     assert_eq!(oak_tree_block_at(&tree, &m, 3, top - 2, 3), m.air);
@@ -908,7 +839,6 @@ fn rare_crown_reaches_three_with_air_only_branches() {
     assert_eq!(oak_tree_block_at(&tree, &m, 1, top + 1, 1), m.leaves);
     assert_eq!(oak_tree_block_at(&tree, &m, 0, top + 2, 0), m.leaves);
     assert_eq!(oak_tree_block_at(&tree, &m, 1, top + 2, 1), m.air);
-    // Branches: branch 0 extends +X at `top - 4`, branch 1 extends +Z at `top - 5` (length 3).
     for step in 1..=3 {
         assert_eq!(oak_tree_block_at(&tree, &m, step, top - 4, 0), m.oak_log);
         assert_eq!(oak_tree_block_at(&tree, &m, 0, top - 5, step), m.oak_log);
@@ -917,7 +847,6 @@ fn rare_crown_reaches_three_with_air_only_branches() {
     assert_eq!(oak_tree_block_at(&tree, &m, 0, top - 5, 4), m.air);
 }
 
-/// Finds the first deterministic rare tree in a fixed seed range.
 fn first_rare_tree() -> (WorldgenParams, OakTree) {
     for seed in 1..=60 {
         let p = params(seed);
@@ -936,8 +865,6 @@ fn first_rare_tree() -> (WorldgenParams, OakTree) {
 
 #[test]
 fn tree_writes_never_replace_solid() {
-    // Trees and branches only overwrite air: a solid-stone chunk stays intact,
-    // while an all-air chunk receives every branch log.
     let (p, tree) = first_rare_tree();
     assert!((8..=12).contains(&tree.height));
     assert!((1..=2).contains(&tree.branch_count));
@@ -950,7 +877,6 @@ fn tree_writes_never_replace_solid() {
         dense.iter().all(|&b| b == stone),
         "落笔改写了固体格(含分杈只替换空气语义被破坏)"
     );
-    // Control: on an air chunk, branch cells actually write `oak_log`.
     let mut air = vec![p.materials.air; CHUNK_VOLUME];
     p.apply_oak_trees(cx, cz, &mut air, &mut HeightMap::default());
     let top = tree.root_y + tree.height - 1;
@@ -971,7 +897,6 @@ fn tree_writes_never_replace_solid() {
     }
 }
 
-/// Finds a deterministic rare tree whose radius-3 crown crosses a chunk boundary.
 fn boundary_crossing_rare_tree() -> (WorldgenParams, OakTree) {
     for seed in 1..=60 {
         let p = params(seed);
@@ -995,7 +920,6 @@ fn boundary_crossing_rare_tree() -> (WorldgenParams, OakTree) {
 
 #[test]
 fn extended_reach_tree_matches_pointwise_across_boundary() {
-    // Radius-3 crowns/branches crossing chunk boundaries must match pointwise queries.
     let (p, tree) = boundary_crossing_rare_tree();
     let top = tree.root_y + tree.height - 1;
     let mut touched = Vec::new();
@@ -1025,9 +949,6 @@ fn extended_reach_tree_matches_pointwise_across_boundary() {
     }
 }
 
-/// Verifies every non-air cell of a max-height rare tree stays within the
-/// `+/-3` horizontal and `[root_y, top + 2]` vertical envelope while hitting
-/// radius 3 along all four branch directions and the crown.
 #[test]
 fn rare_shape_fits_radius_three_box() {
     let m = materials();
@@ -1078,12 +999,9 @@ fn rare_shape_fits_radius_three_box() {
     assert!(reached_crown, "大冠旁侧必须有 3 格伸展");
 }
 
-/// Upper-bound guard: any tree whose `root_y + height + 1` reaches `WORLD_MAX_Y`
-/// evaluates to air across its entire box (one block lower generates normally).
 #[test]
 fn crown_top_guard_rejects_at_upper_bound() {
     let m = materials();
-    // Rare height 12: `root_y = 306` fits (`top + 2 = 319`), `root_y = 307` is rejected.
     let fitting = OakTree {
         root_x: 0,
         root_y: 306,
@@ -1117,7 +1035,6 @@ fn crown_top_guard_rejects_at_upper_bound() {
             }
         }
     }
-    // Standard height 7: `root_y = 311` fits, `root_y = 312` is rejected.
     let std_fitting = OakTree {
         root_x: 0,
         root_y: 311,
@@ -1160,7 +1077,6 @@ fn crown_top_guard_rejects_at_upper_bound() {
     }
 }
 
-/// Finds a deterministic rare tree with negative root coordinates crossing a chunk boundary.
 fn negative_boundary_crossing_rare_tree() -> (WorldgenParams, OakTree) {
     for seed in 1..=60 {
         let p = params(seed);
@@ -1187,7 +1103,6 @@ fn negative_boundary_crossing_rare_tree() -> (WorldgenParams, OakTree) {
 
 #[test]
 fn negative_extended_reach_tree_matches_pointwise_across_boundary() {
-    // Negative-coordinate boundary-crossing rare tree matches pointwise queries.
     let (p, tree) = negative_boundary_crossing_rare_tree();
     assert!(
         tree.root_x < 0 || tree.root_z < 0,
@@ -1220,10 +1135,6 @@ fn negative_extended_reach_tree_matches_pointwise_across_boundary() {
         }
     }
 }
-/// Pointwise probe queries can hand the tree layer a Y coordinate outside
-/// the world range before any guard runs. Debug overflow checks must not
-/// panic on the crown-layer Y comparison, and wrapped comparison keeps
-/// out-of-reach layers air instead of matching a wrapped offset.
 #[test]
 fn extreme_probe_y_stays_air_without_overflow() {
     let (p, tree) = first_rare_tree();

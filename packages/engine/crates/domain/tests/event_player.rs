@@ -1,14 +1,3 @@
-//! Command-outcome and player-publication event contracts for `domain`.
-//!
-//! The Go baseline is the `protocol.PlayerState`, `protocol.CommandRejected`,
-//! `protocol.PlaceBlockSucceeded` and `protocol.CombatHit` wire records in
-//! `packages/shared/network/protocol`: a rejection, a placement success and a
-//! combat hit are the three outcomes an authoritative tick publishes to the
-//! session that caused them, and the player state is the private per-session
-//! mirror of body, survival and world scalars. Every value rule below is the
-//! Go validator's rule, so a record this crate admits is a record the protocol
-//! layer admits and the other way around.
-
 use domain::{
     ActiveMining, ActiveMiningParts, BlockPos, CombatHit, CombatTarget, CommandRejection,
     Dimension, DomainError, FiniteVec3, LocomotionState, LookAngles, MAX_NO_JUMP_DELAY,
@@ -17,11 +6,6 @@ use domain::{
     SurvivalState, SurvivalStateParts, Weather, WorldState, WorldStateParts,
 };
 
-/// Seed player state: every finite vector is zero, the survival scalars sit at
-/// their maxima, the day phase offset at the last tick of the cycle, the world
-/// time at zero, the weather and season at their first value, the season
-/// progress and the temperature at the extremes of their full ranges, and the
-/// mining block is the canonical inactive one.
 fn seed_parts() -> PlayerStateParts {
     PlayerStateParts {
         server_tick: 0,
@@ -94,13 +78,6 @@ fn event_player_seed_player_state_is_admitted_and_keeps_every_field() {
 
 #[test]
 fn event_player_player_state_carries_no_inventory_or_equipped_armor() {
-    // The private player publication is body, survival and world state only.
-    // The inventory, crafting, furnace and chest publications are separate
-    // records owned by later nodes, so this aggregate has no slot array and no
-    // equipped-armor field for a later node to grow into a second inventory
-    // mirror. The seed literal above lists every field explicitly, so an added
-    // field fails to compile; this assertion fails on the same addition
-    // through the published shape.
     let state = PlayerState::new(seed_parts());
     let debug = format!("{state:?}");
     for published in [
@@ -215,8 +192,6 @@ fn event_player_world_state_rejects_out_of_range_offset_weather_and_season() {
     .expect("the last offset of the cycle is inside the published bound");
     assert_eq!(last_offset.day_phase_offset(), 23999);
 
-    // The offset bound is exclusive: one past the last tick of the day no
-    // longer names a phase inside the cycle it shifts.
     assert_eq!(
         WorldState::try_new(WorldStateParts {
             day_phase_offset: 24000,
@@ -232,8 +207,6 @@ fn event_player_world_state_rejects_out_of_range_offset_weather_and_season() {
         Err(DomainError::InvalidDayPhaseOffset)
     );
 
-    // Season progress and temperature are the two full-range scalars: every
-    // u8 and i8 value is publishable, so neither has a maximum-plus-one case.
     for progress in [0u8, 128, 255] {
         let state = WorldState::try_new(WorldStateParts {
             season_progress: progress,
@@ -265,9 +238,6 @@ fn event_player_world_state_rejects_out_of_range_offset_weather_and_season() {
         assert_eq!(state.temperature(), temperature);
     }
 
-    // A zero world time and a nonzero one are both legal: the absolute time
-    // has no lower bound and the day phase offset carries the presentation
-    // phase.
     let timed = WorldState::try_new(WorldStateParts {
         world_time_ticks: 41,
         ..WorldStateParts {
@@ -308,9 +278,6 @@ fn event_player_weather_and_season_enums_pin_their_wire_ids() {
 
 #[test]
 fn event_player_player_state_rejects_non_finite_pose_and_angles() {
-    // The grouped motion payload and the look angles carry already-validated
-    // values, so a non-finite component cannot reach a player state at all:
-    // the failure is the vector and angle constructors', pinned here.
     assert_eq!(
         FiniteVec3::try_new([f32::NAN, 0.0, 0.0]),
         Err(DomainError::NonFiniteValue)
@@ -332,8 +299,6 @@ fn event_player_player_state_rejects_non_finite_pose_and_angles() {
         Err(DomainError::NonFiniteRotation)
     );
 
-    // A finite pose and finite angles survive, and their exact bits are kept,
-    // so a replay disagrees with neither Go nor the wire.
     let position = FiniteVec3::try_new([0.5, -0.25, 64.0]).expect("finite seed position");
     assert_eq!(position.get(), [0.5, -0.25, 64.0]);
     let state = PlayerState::new(PlayerStateParts {
@@ -509,9 +474,6 @@ fn event_player_command_rejection_and_placement_success_preserve_zero_sequence()
 
 #[test]
 fn event_player_reject_reason_wire_ids_are_the_frozen_table() {
-    // The wire value comes from this explicit mapping, never from a
-    // discriminant cast, so reordering the enum cannot change what the wire
-    // carries. The internal Go enum is 0..14 while the wire enum is 1..15.
     let table = [
         (RejectReason::InvalidRay, 1),
         (RejectReason::NoTarget, 2),

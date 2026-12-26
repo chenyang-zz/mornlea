@@ -1,11 +1,3 @@
-//! Immutable path grid checks: shape validation, revision identity and
-//! snapshot reads through the native grid surface.
-//!
-//! The fixtures mirror the Go oracle scenes in
-//! `packages/tools/cmd/runtime-oracle/pathfind_test.go`: the same coordinate
-//! terrain must read back through the same Y-fast order on both sides, so a
-//! mismatch here fails before any search work builds on these reads.
-
 use engine::native::contracts::{
     PathBlockTable, PathCell, PathError, PathGrid, PathRevision, PathType,
 };
@@ -13,14 +5,10 @@ use engine::native::pathfind::{
     block_at, block_path_type, flat_index, is_passable, is_standing, node_path_type,
 };
 
-/// Passable air id shared with the block table used by the Go oracle.
 const AIR: u16 = 0;
-/// Solid stone id shared with the block table used by the Go oracle.
 const STONE: u16 = 2;
-/// Unknown block id: absent from every passability table, always blocked.
 const UNKNOWN: u16 = 65535;
 
-/// Cell cap shared with the frozen grid contract.
 const CELLS_CAP: usize = 131072;
 
 fn cell(x: i32, y: i32, z: i32) -> PathCell {
@@ -38,8 +26,6 @@ fn air_table() -> PathBlockTable {
     PathBlockTable::from_passable_ids(&[AIR]).expect("air-only table must build")
 }
 
-/// Builds a grid whose flat blocks carry their own Y-fast marker values, so
-/// reads can prove the indexing order coordinate by coordinate.
 fn marker_grid(origin: PathCell, size: [u32; 3]) -> PathGrid {
     let cells = size[0] as usize * size[1] as usize * size[2] as usize;
     let blocks: Box<[u16]> = (0..cells)
@@ -50,7 +36,6 @@ fn marker_grid(origin: PathCell, size: [u32; 3]) -> PathGrid {
         .expect("marker grid must build")
 }
 
-/// Reference Y-fast address used to pin the expected marker values.
 fn y_fast(size: [u32; 3], x: u32, y: u32, z: u32) -> usize {
     ((x as usize * size[2] as usize) + z as usize) * size[1] as usize + y as usize
 }
@@ -70,8 +55,6 @@ fn build(
     )
 }
 
-/// Unit cube success plus every shape rejection: zero dimensions, cell cap
-/// overflow, wrong block length and signed far-corner overflow.
 fn unit_cube_and_shape_rejections() {
     let unit = build(cell(0, 0, 0), [1, 1, 1], vec![AIR], vec![revision(0, 0, 7)])
         .expect("unit cube must build");
@@ -79,7 +62,6 @@ fn unit_cube_and_shape_rejections() {
     assert_eq!(unit.size(), [1, 1, 1]);
     assert_eq!(unit.revisions(), &[revision(0, 0, 7)]);
 
-    // Any zero dimension is rejected before any block is consulted.
     for size in [[0, 1, 1], [1, 0, 1], [1, 1, 0]] {
         assert_eq!(
             build(cell(0, 0, 0), size, vec![AIR], Vec::new()),
@@ -88,7 +70,6 @@ fn unit_cube_and_shape_rejections() {
         );
     }
 
-    // One cell over the cap is rejected even with a matching block box.
     assert_eq!(
         build(
             cell(0, 0, 0),
@@ -100,7 +81,6 @@ fn unit_cube_and_shape_rejections() {
         "cell count over the cap must be rejected"
     );
 
-    // A short or long box never yields a partial grid.
     assert_eq!(
         build(cell(0, 0, 0), [2, 1, 1], vec![AIR, AIR, AIR], Vec::new()),
         Err(PathError::InvalidGrid),
@@ -112,7 +92,6 @@ fn unit_cube_and_shape_rejections() {
         "short block box must be rejected"
     );
 
-    // A far corner past the signed maximum is rejected on every axis.
     assert_eq!(
         build(
             cell(i32::MAX, i32::MAX, i32::MAX),
@@ -129,8 +108,6 @@ fn unit_cube_and_shape_rejections() {
         "far corner past the maximum on one axis must be rejected"
     );
 
-    // The minimum origin still builds: the boundary is one-sided because the
-    // far corner only grows toward the maximum, never below the minimum.
     let low = build(
         cell(i32::MIN, i32::MIN, i32::MIN),
         [2, 2, 2],
@@ -141,8 +118,6 @@ fn unit_cube_and_shape_rejections() {
     assert_eq!(block_at(&low, i32::MIN, i32::MIN, i32::MIN), Some(AIR));
 }
 
-/// The cell cap boundary: exactly at the cap builds on one axis and spread
-/// across three axes.
 fn cell_cap_boundary() {
     build(
         cell(0, 0, 0),
@@ -160,9 +135,7 @@ fn cell_cap_boundary() {
     .expect("exactly at the cap across three axes must build");
 }
 
-/// Revision identity: cap, pre-dedup cap, sorting, collapse and conflicts.
 fn revision_identity() {
-    // Nine unique revisions are accepted and reported sorted by chunk.
     let nine: Vec<PathRevision> = (0..9).map(|i| revision(8 - i, i % 3, i as u64)).collect();
     let grid = build(cell(0, 0, 0), [1, 1, 1], vec![AIR], nine.clone())
         .expect("nine revisions must build");
@@ -170,7 +143,6 @@ fn revision_identity() {
     sorted.sort_by_key(|entry| entry.chunk);
     assert_eq!(grid.revisions(), sorted.as_slice());
 
-    // Ten unique revisions are rejected.
     let ten: Vec<PathRevision> = (0..10).map(|i| revision(i, 0, i as u64)).collect();
     assert_eq!(
         build(cell(0, 0, 0), [1, 1, 1], vec![AIR], ten),
@@ -178,8 +150,6 @@ fn revision_identity() {
         "ten revisions must be rejected"
     );
 
-    // Ten entries collapsing to nine are still rejected: the cap applies
-    // before dedup.
     let mut ten_collapsing = nine.clone();
     ten_collapsing.push(nine[0]);
     assert_eq!(
@@ -188,7 +158,6 @@ fn revision_identity() {
         "ten entries before dedup must be rejected"
     );
 
-    // Equal duplicates collapse and sort.
     let grid = build(
         cell(0, 0, 0),
         [1, 1, 1],
@@ -198,7 +167,6 @@ fn revision_identity() {
     .expect("equal duplicates must collapse");
     assert_eq!(grid.revisions(), &[revision(0, 0, 1), revision(1, 0, 2)]);
 
-    // Conflicting duplicates reject.
     assert_eq!(
         build(
             cell(0, 0, 0),
@@ -211,8 +179,6 @@ fn revision_identity() {
     );
 }
 
-/// Y-fast order proved through marker reads at coordinates where an X-fast
-/// layout would disagree, plus overflow and out-of-range refusal.
 fn y_fast_order() {
     let origin = cell(10, 20, 30);
     let size = [2, 2, 3];
@@ -231,12 +197,9 @@ fn y_fast_order() {
         }
     }
 
-    // Spotlight coordinates: an X-fast layout
-    // `((y * size_z) + z) * size_x + x` would produce 1 and 6 here.
     assert_eq!(block_at(&grid, 11, 20, 30), Some(6));
     assert_eq!(block_at(&grid, 10, 21, 30), Some(1));
 
-    // Outside the box reads nothing and never panics.
     assert_eq!(block_at(&grid, 9, 20, 30), None);
     assert_eq!(block_at(&grid, 12, 21, 32), None);
     assert_eq!(block_at(&grid, 11, 22, 30), None);
@@ -244,7 +207,6 @@ fn y_fast_order() {
     assert_eq!(flat_index(size, 0, 2, 0), None);
     assert_eq!(flat_index(size, 0, 0, 3), None);
 
-    // Astronomic sizes refuse instead of wrapping.
     assert_eq!(
         flat_index([u32::MAX; 3], u32::MAX - 1, u32::MAX - 1, u32::MAX - 1),
         None,
@@ -252,25 +214,18 @@ fn y_fast_order() {
     );
 }
 
-/// Unknown ids are stored and readable but never passable; standing on an
-/// unknown support still counts as solid ground, exactly like the oracle.
 fn unknown_ids_stay_blocked() {
-    // Flat order is Y-fast: per x column, floor, walking layer, headroom.
     let walking: Box<[u16]> =
         vec![STONE, AIR, AIR, STONE, UNKNOWN, AIR, STONE, AIR, AIR].into_boxed_slice();
     let grid = PathGrid::try_new(cell(0, 63, 0), [3, 3, 1], walking, air_table(), Vec::new())
         .expect("unknown-id grid must build");
 
-    // The unknown id is present in the snapshot ...
     assert_eq!(block_at(&grid, 1, 64, 0), Some(UNKNOWN));
-    // ... but never passable and never standing room.
     assert!(!is_passable(&grid, 1, 64, 0));
     assert!(is_passable(&grid, 0, 64, 0));
     assert!(!is_standing(&grid, cell(1, 64, 0)));
     assert!(is_standing(&grid, cell(0, 64, 0)));
 
-    // An unknown support still counts as solid ground: the rule blocks
-    // occupying unknown cells, not standing on them.
     let supported: Box<[u16]> =
         vec![STONE, AIR, AIR, UNKNOWN, AIR, AIR, STONE, AIR, AIR].into_boxed_slice();
     let grid = PathGrid::try_new(
@@ -284,8 +239,6 @@ fn unknown_ids_stay_blocked() {
     assert!(is_standing(&grid, cell(1, 64, 0)));
 }
 
-/// Ownership transfer: retained clones can be mutated freely after the move
-/// without reaching the grid snapshot.
 fn ownership_snapshot() {
     let origin = cell(-5, 0, 7);
     let size = [2, 1, 2];
@@ -304,8 +257,6 @@ fn ownership_snapshot() {
     )
     .expect("owned grid must build");
 
-    // Mutate only the retained clones; the moved originals are gone and the
-    // grid must read exactly as constructed.
     let mut blocks_clone = blocks_clone;
     blocks_clone.fill(UNKNOWN);
     passable_clone.push(STONE);
@@ -322,7 +273,6 @@ fn ownership_snapshot() {
     assert_eq!(grid.revisions(), &[revision(0, 0, 1)]);
 }
 
-/// Two identical constructions read identical on every cell and revision.
 fn identical_constructions_agree() {
     let make = || {
         PathGrid::try_new(

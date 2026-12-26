@@ -1,17 +1,8 @@
-//! Finite-model torch geometry tests for greedy meshing.
-//! Shared fixtures live in `greedy/support_tests.rs`; emitters live in `greedy/torch.rs`.
-
 use super::support_tests::{ENTRY_BYTES, REGISTRY_OFFSET, parse, set_block};
 use super::torch::{TORCH_WALL_TOP_FAR_RAW, TORCH_WALL_TOP_NEAR_RAW};
 use super::{TORCH_QUADS_PER_STANDING_CELL, TORCH_QUADS_PER_WALL_CELL, mesh_section};
 use crate::light::{LIGHT_VOLUME, LightScratch};
 use crate::quad::{Face, Quad};
-
-// ---- Torch finite models -------------------------------------------
-//
-// Fixture registry: 0 = air, 1 = stone (also barrier), 71..=75 = five torch
-// variants (model tags 1..=5). Stone shows against air and all torches;
-// torches have all-zero visibility rows so all torch quads come from `mesh_models`.
 
 const TORCH_ENTRIES: usize = 7;
 const TORCH_STANDING_ID: u16 = 71;
@@ -19,11 +10,8 @@ const TORCH_WALL_POS_X_ID: u16 = 72;
 const TORCH_WALL_NEG_X_ID: u16 = 73;
 const TORCH_WALL_POS_Z_ID: u16 = 74;
 const TORCH_WALL_NEG_Z_ID: u16 = 75;
-/// Torch material outside the plant/farmland ranges so dispatch is proven to
-/// rely strictly on the registry model tag.
 const TORCH_MATERIAL: u16 = 90;
 
-/// Builds a mesh input with all five torch variants registered (model tags 1..=5).
 fn torch_input() -> Vec<u8> {
     let mut bytes = vec![0; REGISTRY_OFFSET + TORCH_ENTRIES * ENTRY_BYTES + TORCH_ENTRIES * 8];
     bytes[0..4].copy_from_slice(b"MGM1");
@@ -50,7 +38,6 @@ fn torch_input() -> Vec<u8> {
     write_entry(5, TORCH_WALL_POS_Z_ID, false, TORCH_MATERIAL, 4);
     write_entry(6, TORCH_WALL_NEG_Z_ID, false, TORCH_MATERIAL, 5);
 
-    // Stone shows against air (col 0) and all five torches (cols 2..=6); air/torch rows are 0.
     let stone_row: u64 = 1 | (0b011111 << 2);
     for index in 0..TORCH_ENTRIES {
         let row = if index == 1 { stone_row } else { 0 };
@@ -60,17 +47,14 @@ fn torch_input() -> Vec<u8> {
     bytes
 }
 
-/// Mirrors `light::light_index` so fixtures can write individual light cells directly.
 fn light_slot(x: i32, y: i32, z: i32) -> usize {
     ((x + 16) as usize * 48 + (y + 16) as usize) * 48 + (z + 16) as usize
 }
 
-/// Meshes a torch fixture with zeroed lighting and unpacks all emitted quads.
 fn mesh_torch_fixture(bytes: Vec<u8>) -> Vec<Quad> {
     mesh_torch_with_light(bytes, vec![0; LIGHT_VOLUME])
 }
 
-/// Meshes a torch fixture with caller-supplied light levels and unpacks all emitted quads.
 fn mesh_torch_with_light(bytes: Vec<u8>, levels: Vec<u8>) -> Vec<Quad> {
     let input = parse(bytes);
     let light = LightScratch::new(
@@ -82,7 +66,6 @@ fn mesh_torch_with_light(bytes: Vec<u8>, levels: Vec<u8>) -> Vec<Quad> {
     output[..count].iter().copied().map(Quad::unpack).collect()
 }
 
-/// Filters emitted quads down to `TORCH_MATERIAL`.
 fn torch_quads(quads: &[Quad]) -> Vec<Quad> {
     quads
         .iter()
@@ -91,8 +74,6 @@ fn torch_quads(quads: &[Quad]) -> Vec<Quad> {
         .collect()
 }
 
-/// Standing torches emit exactly 4 double-sided crossed quads (`1x1`, full AO,
-/// inside the torch cell), while adjacent stone keeps its exposed face.
 #[test]
 fn standing_torch_emits_centered_double_sided_cross_quads() {
     let mut bytes = torch_input();
@@ -135,36 +116,29 @@ fn standing_torch_emits_centered_double_sided_cross_quads() {
     );
 }
 
-/// Wall torches emit exactly 3 quads per cell: two tilted axial plates leaning
-/// away from the supporting wall (`far > near`) plus one flush cap on the wall side.
 #[test]
 fn wall_torches_hug_support_and_lean_away() {
-    // `(torch_id, tilted_plate_faces, wall_cap_face, tilted_plate_corners)`.
     let near = TORCH_WALL_TOP_NEAR_RAW;
     let far = TORCH_WALL_TOP_FAR_RAW;
     let cases: [(u16, [Face; 2], Face, [u8; 4]); 4] = [
-        // Wall `+X`: mounted on `-X`, plates on `+/-Z`, higher corner at `x + 1` (corner 2).
         (
             TORCH_WALL_POS_X_ID,
             [Face::NegZ, Face::PosZ],
             Face::NegX,
             [0, 0, far, near],
         ),
-        // Wall `-X`: mounted on `+X`, higher corner at `x + 0` (corner 3).
         (
             TORCH_WALL_NEG_X_ID,
             [Face::NegZ, Face::PosZ],
             Face::PosX,
             [0, 0, near, far],
         ),
-        // Wall `+Z`: mounted on `-Z`, plates on `+/-X`, higher corner at `z + 1` (corner 2).
         (
             TORCH_WALL_POS_Z_ID,
             [Face::NegX, Face::PosX],
             Face::NegZ,
             [0, near, far, 0],
         ),
-        // Wall `-Z`: mounted on `+Z`, higher corner at `z + 0` (corner 1).
         (
             TORCH_WALL_NEG_Z_ID,
             [Face::NegX, Face::PosX],
@@ -203,8 +177,6 @@ fn wall_torches_hug_support_and_lean_away() {
     }
 }
 
-/// Packed quads for all five torch variants stay 8 bytes with bit 63 clear,
-/// remain inside their cell coordinates, and keep corner heights `<= 14`.
 #[test]
 fn torch_quads_stay_eight_bytes_and_inside_their_cell() {
     for id in [
@@ -233,8 +205,6 @@ fn torch_quads_stay_eight_bytes_and_inside_their_cell() {
     }
 }
 
-/// Adjacent torches never greedy-merge, contrasted with a 16x16 stone layer
-/// that merges into one top quad.
 #[test]
 fn adjacent_torches_never_merge() {
     let mut bytes = torch_input();
@@ -273,8 +243,6 @@ fn adjacent_torches_never_merge() {
     );
 }
 
-/// Both standing and wall torches sample lighting from the cell directly above
-/// (`y + 1`) with full AO.
 #[test]
 fn torch_light_is_sampled_from_the_cell_above() {
     let mut bytes = torch_input();
@@ -311,8 +279,6 @@ fn torch_light_is_sampled_from_the_cell_above() {
     );
 }
 
-/// A section full of standing torches emits `4 * 4096` quads, staying within
-/// the `6 * 4096` section output capacity bound.
 #[test]
 fn a_section_full_of_torches_stays_within_the_fixed_bound() {
     let mut bytes = torch_input();

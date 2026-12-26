@@ -1,7 +1,3 @@
-//! Typed destination atomicity on `OutputTooSmall`: a one-slot-short
-//! destination reports the exact needed count and leaves every destination
-//! slot untouched.
-
 use engine::native::contracts::KernelError;
 use engine::native::contracts::LodOp;
 use engine::native::contracts::mesh::{MeshModel, MeshOp, MeshQuad};
@@ -47,8 +43,6 @@ type MeshViewParts = (Box<[u16; 110592]>, Box<[bool; 9]>, Box<[[i16; 256]; 9]>);
 #[allow(clippy::type_complexity)]
 fn mesh_view_parts() -> MeshViewParts {
     let mut blocks = Box::new([0_u16; 110592]);
-    // One isolated opaque stone in the center section: index 13 * 4096 + 8*256
-    // + 8*16 + 8 places it at local (8, 8, 8) of the middle section.
     blocks[13 * 4096 + 8 * 256 + 8 * 16 + 8] = 2;
     (blocks, Box::new([false; 9]), Box::new([[0; 256]; 9]))
 }
@@ -109,9 +103,6 @@ fn mesh_short_destination_reports_needed_and_keeps_canary() {
     let needed = NativeMesh.mesh(&view, &mut scratch, &mut probe).unwrap();
     assert!(needed > 0);
 
-    // Fill the short destination with the known-good prefix plus one
-    // trailing probe quad: a partial publish would overwrite the canary
-    // tail, and the equality check below would fail.
     let mut short = vec![MeshQuad::default(); needed - 1];
     short.clone_from_slice(&probe[..needed - 1]);
     let canary = short.clone();
@@ -140,8 +131,6 @@ fn lod_short_destination_reports_needed_and_keeps_canary() {
     let needed = NativeLod.build(&request, &mut scratch, &mut probe).unwrap();
     assert!(needed > 0);
 
-    // Fill the short destination with the known-good prefix: a partial
-    // publish would overwrite the canary tail.
     let mut short = vec![LodQuad::default(); needed - 1];
     short.clone_from_slice(&probe[..needed - 1]);
     let canary = short.clone();

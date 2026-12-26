@@ -1,7 +1,5 @@
 extends SceneTree
 
-# The identity probe stays in GDScript because it validates native registration before
-# the Python host is allowed to participate in the project lifecycle.
 var _failures := PackedStringArray()
 
 

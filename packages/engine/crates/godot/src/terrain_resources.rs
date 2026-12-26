@@ -16,23 +16,11 @@ use crate::bridge::TerrainAtlas;
 use crate::mesh_worker::SectionId;
 use crate::quad_decode::{SectionGeometry, SurfaceGeometry};
 
-/// Blocks along one section edge. The mesher's frozen worst case is six
-/// quads per block, so `abi::MAX_SECTION_MESH_QUADS` equals six times this
-/// constant cubed; the pinning tests assert that relationship.
 pub(crate) const SECTION_EDGE_BLOCKS: i32 = abi::SECTION_EDGE_BLOCKS as i32;
 
-/// Surface classes one section can carry: opaque, cutout, and water, in
-/// submission order. Surface submission order is stable (opaque, cutout,
-/// water) because the surface index inside the Godot mesh — and the
-/// failure-injection points of the tests — depend on it. The production
-/// paths decide order through `surface_plan`; the named count is the
-/// accounting bound the tests pin against.
 #[cfg(test)]
 pub(crate) const SECTION_SURFACE_CLASSES: usize = 3;
 
-/// The three per-surface-class material RIDs the terrain shaders of the
-/// pilot world feature define. Borrowed inputs: the renderer assigns them
-/// to mesh surfaces but never creates or frees them.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct TerrainMaterials {
     pub(crate) opaque: Rid,
@@ -40,11 +28,6 @@ pub(crate) struct TerrainMaterials {
     pub(crate) water: Rid,
 }
 
-/// The revision-free identity of one world section: dimension, signed X/Z
-/// coordinates, and a zero-based storage Y index, the world-family vocabulary of
-/// `core.SectionKey`. The table keys its map on this coordinate; the
-/// presentation revision that rides along in [`SectionId`] is tracked per
-/// entry instead.
 #[derive(Clone, Copy, Debug, Hash, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct SectionCoord {
     pub(crate) dimension: u32,
@@ -54,7 +37,6 @@ pub(crate) struct SectionCoord {
 }
 
 impl SectionCoord {
-    /// The map key of one operation record's identity.
     pub(crate) fn of(id: SectionId) -> Self {
         Self {
             dimension: id.dimension,
@@ -65,20 +47,9 @@ impl SectionCoord {
     }
 }
 
-/// The render backend operations the RID table needs, in the crate's
-/// core-call seam style: production calls the real `RenderingServer`
-/// singleton (main-thread only), tests run a scripted table that
-/// allocates fake RIDs and injects failures. Every method either fails
-/// without leaving a resource the caller must free, or hands the caller
-/// the allocated RID — the table's rollback frees exactly the RIDs it
-/// received.
 pub(crate) trait RenderBackend {
-    /// Allocate one empty mesh RID.
     fn mesh_create(&self) -> Result<Rid, u32>;
 
-    /// Append one surface built from the per-surface arrays, with the
-    /// per-surface material RID assigned to the new surface index.
-    /// Failing must not grow the mesh.
     fn mesh_add_surface(
         &self,
         mesh: Rid,
@@ -86,27 +57,12 @@ pub(crate) trait RenderBackend {
         material: Rid,
     ) -> Result<(), u32>;
 
-    /// Create one instance, point it at `mesh`, register it into
-    /// `scenario`, and place it at `transform`. The instance RID is the
-    /// only step that makes a mesh visible, so callers submit every
-    /// surface before calling this.
     fn instance_create(&self, mesh: Rid, scenario: Rid, transform: Transform3D)
     -> Result<Rid, u32>;
 
-    /// Free one table-owned RID. Materials and the scenario are never
-    /// passed here.
     fn free_rid(&self, rid: Rid);
 }
 
-/// The production backend over the real `RenderingServer` singleton.
-///
-/// Main-thread discipline: Godot servers are main-thread-only, so every
-/// method answers off-thread calls with `abi::STATUS_INTERNAL` without
-/// touching the engine — mirroring the bridge's `on_main_thread` guard.
-/// Failure detection is postcondition-based because the low-level calls
-/// report misuse through Godot's error log instead of return values: a
-/// returned mesh or instance RID must be valid, and a surface submission
-/// must grow the mesh's surface count.
 pub(crate) struct TerrainMaterialResources {
     pub(crate) opaque: Gd<ShaderMaterial>,
     pub(crate) cutout: Gd<ShaderMaterial>,
@@ -129,9 +85,6 @@ fn uses_software_terrain(target_os: &str, adapter: &str) -> bool {
     }
 }
 
-/// The production backend constructor, in the `production_core_calls`
-/// style. Never call it from cargo tests: without a live Godot engine the
-/// first singleton access is not a decodable failure.
 pub(crate) fn production_render_backend(
     materials: TerrainMaterialResources,
     node: &Gd<godot::classes::Node3D>,
@@ -162,8 +115,6 @@ pub(crate) fn production_render_backend(
     }))
 }
 
-/// All three unshaded materials consume the light and layer values from
-/// CUSTOM0. Omit normals to avoid Godot encoding unused face directions.
 fn build_surface_arrays(surface: &SurfaceGeometry) -> VarArray {
     let count = surface.vertices.len();
     let mut positions = PackedVector3Array::new();
@@ -193,7 +144,6 @@ fn build_surface_arrays(surface: &SurfaceGeometry) -> VarArray {
     arrays
 }
 
-/// Write each expanded vertex directly into Godot-owned slices in one pass.
 fn write_vertex_channels(
     surface: &SurfaceGeometry,
     positions: &mut [Vector3],
@@ -212,12 +162,7 @@ fn write_vertex_channels(
     }
 }
 
-/// The custom-channel encoding cannot be derived from the packed arrays,
-/// so the RGBA float contract is passed explicitly through the surface
-/// call's flag parameter: the `ArrayCustomFormat` value shifted into the
-/// `CUSTOM0` slot.
 fn custom0_format_flags() -> ArrayFormat {
-    // Bitfield ordinals are already `u64`; the enum ordinal is not.
     EngineBitfield::from_ord(
         (ArrayCustomFormat::RGBA_FLOAT.ord() as u64) << ArrayFormat::CUSTOM0_SHIFT.ord(),
     )
@@ -227,11 +172,6 @@ fn slot(array_type: ArrayType) -> usize {
     array_type.ord() as usize
 }
 
-/// The instance transform of one section: identity basis with the section
-/// world origin. Y is a storage index measured from the world's minimum
-/// height. Section coordinates are exact integers and the edge is
-/// sixteen blocks, so float math stays exact for every representable
-/// section coordinate.
 fn section_transform(coord: &SectionCoord) -> Transform3D {
     let origin = Vector3::new(
         (coord.x as f32) * (SECTION_EDGE_BLOCKS as f32),
@@ -241,9 +181,6 @@ fn section_transform(coord: &SectionCoord) -> Transform3D {
     Transform3D::new(Basis::IDENTITY, origin)
 }
 
-/// The live resources of one held section. `surfaces` counts the
-/// non-empty surface classes submitted into the mesh; it never exceeds
-/// [`SECTION_SURFACE_CLASSES`].
 struct SectionEntry {
     revision: u64,
     mesh: Rid,
@@ -265,26 +202,14 @@ pub(crate) struct SectionSummary {
     pub(crate) surfaces: usize,
 }
 
-/// The whole-section `RenderingServer` RID table; see the module
-/// documentation for the threading, atomicity, revision, and ownership
-/// contracts.
 pub(crate) struct TerrainRenderer {
     backend: Box<dyn RenderBackend>,
     scenario: Rid,
     materials: TerrainMaterials,
-    /// Keyed by section coordinate; the `BTreeMap` order makes reset and
-    /// per-dimension enumeration deterministic.
     sections: BTreeMap<SectionCoord, SectionEntry>,
-    /// Total live surfaces across all sections (at most
-    /// [`SECTION_SURFACE_CLASSES`] per section).
     surfaces: usize,
 }
 
-/// The geometry domain the table accepts, checked before any backend
-/// call: at least one non-empty surface class (removing a section is a
-/// drop), every non-empty surface indexed, and the frozen per-section
-/// vertex bound respected. Decode owns the deep per-quad validation;
-/// these are the paranoid bounds that keep submission inputs decodable.
 fn validate_geometry(geometry: &SectionGeometry) -> Result<(), u32> {
     let classes = [&geometry.opaque, &geometry.cutout, &geometry.water];
     let mut any_surface = false;

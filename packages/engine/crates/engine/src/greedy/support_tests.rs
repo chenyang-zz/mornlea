@@ -1,7 +1,3 @@
-//! Shared fixtures and layout constants for greedy mesh tests (`base_input`,
-//! `set_block`, `parse`, `dark_light`, and registry offsets). Theme-specific
-//! helpers such as `fill_slab` and `GLASS_ID` remain in their own test files.
-
 use crate::input::{MeshInput, tests::valid_input};
 use crate::light::{LIGHT_VOLUME, LightScratch};
 

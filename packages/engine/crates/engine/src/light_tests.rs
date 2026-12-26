@@ -368,8 +368,6 @@ fn side_light_crosses_chunk_edge_through_water() {
     assert_eq!(storage.light.at(14, 8, 8) >> 4, 13);
 }
 
-// A roof shades the central section column. Alternating 4x4 columns of air
-// and water around it leave enough direct light to reach every cell.
 fn mixed_media_fixture() -> InputFixture {
     let mut bytes = water_input();
     for cx in [-16_i32, 0, 16] {
@@ -482,7 +480,6 @@ fn darken_height_section(bytes: &mut [u8], x: i32, z: i32) {
     fill_height_section(bytes, x, z, 31);
 }
 
-/// Sets the top height across the entire 16x16 section column containing `(x, z)` to `highest`.
 fn fill_height_section(bytes: &mut [u8], x: i32, z: i32, highest: i16) {
     let (cx, _) = neighbor_cell(x);
     let (cz, _) = neighbor_cell(z);
@@ -502,7 +499,6 @@ fn water_input() -> Vec<u8> {
     bytes
 }
 
-// Fill the entire section footprint so side light cannot bypass the water.
 fn open_water_fixture(fill: u16) -> InputFixture {
     let mut bytes = water_input();
     let highest = if fill == 0 { -17 } else { 7 };
@@ -529,8 +525,6 @@ fn parse_fixture(bytes: Vec<u8>) -> InputFixture {
     }
 }
 
-/// Typed-lane fixtures: a small registry plus one owned 3x3x3 neighborhood
-/// view so the shared light core can be exercised through the typed view.
 const TYPED_AIR: u16 = 0;
 const TYPED_STONE: u16 = 1;
 const TYPED_LAMP: u16 = 2;
@@ -549,8 +543,6 @@ fn typed_entry(id: u16, emission: u8) -> MeshRegistryEntry {
     }
 }
 
-/// The lamp entry is the only emitter; `emission` lets a rebuild reuse the
-/// same blocks with a dark registry to expose retained light state.
 fn typed_registry(emission: u8) -> MeshRegistry {
     let entries = [
         typed_entry(TYPED_AIR, 0),
@@ -580,16 +572,11 @@ impl TypedFixture {
         self.blocks[typed_cell(x, y, z)] = id;
     }
 
-    /// Pins one height cell inside its 16x16 section column. Presence is a
-    /// per-column flag, so callers must first darken or fill the section
-    /// (`set_height_section`) before opening a single cell.
     fn set_height(&mut self, x: i32, z: i32, highest: i16) {
         let (column, cell) = typed_height_slot(x, z);
         self.heights[column][cell] = highest;
     }
 
-    /// Mirrors the byte lane's `fill_height_section`: marks the whole
-    /// section column present with one pinned height.
     fn set_height_section(&mut self, x: i32, z: i32, highest: i16) {
         let (cx, _) = neighbor_cell(x);
         let (cz, _) = neighbor_cell(z);
@@ -611,8 +598,6 @@ impl TypedFixture {
     }
 }
 
-/// Test-local mirror of the typed neighborhood indexing, used to place
-/// fixture cells and to read levels back out of the scratch.
 fn typed_cell(x: i32, y: i32, z: i32) -> usize {
     let (cx, lx) = neighbor_cell(x);
     let (cy, ly) = neighbor_cell(y);
@@ -626,8 +611,6 @@ fn typed_height_slot(x: i32, z: i32) -> (usize, usize) {
     (cx * 3 + cz, (lz << 4) | lx)
 }
 
-/// Reads one cell out of the typed scratch level volume. The volume has
-/// its own index space, so the block-cell index cannot be reused here.
 fn typed_level(scratch: &MeshScratch, x: i32, y: i32, z: i32) -> u8 {
     scratch.levels[super::light_index(x, y, z)]
 }
@@ -695,7 +678,6 @@ fn typed_torch_edits_relight_a_flooded_chunk_edge() {
     ];
     let registry = MeshRegistry::try_new(&entries, &[0; 4], TYPED_AIR, TYPED_STONE).unwrap();
     let mut fixture = TypedFixture::new();
-    // A one-cell tunnel forces light through water to reach the opposite bank.
     fixture.blocks.fill(TYPED_STONE);
     for x in 4..=16 {
         let block = if (13..=15).contains(&x) {
@@ -743,8 +725,6 @@ fn typed_direct_sky_seed_is_fifteen_and_spreads_to_fourteen() {
 fn typed_unknown_block_stops_block_light_propagation() {
     let registry = typed_registry(15);
     let mut fixture = TypedFixture::new();
-    // Solid stone everywhere except one lamp, one unknown id and one air
-    // cell: an open volume would let light detour around the unknown id.
     fixture.blocks.fill(TYPED_STONE);
     fixture.set_block(8, 8, 8, TYPED_LAMP);
     fixture.set_block(9, 8, 8, 60000);
@@ -758,10 +738,6 @@ fn typed_unknown_block_stops_block_light_propagation() {
     assert_eq!(typed_level(&scratch, 10, 8, 8) & 0x0f, 0);
 }
 
-/// Bright-then-dark reuse of one shared scratch: the second build must
-/// start from a cleared level volume and an empty queue. A third rebuild of
-/// the bright section must then match a fresh scratch exactly, so neither
-/// retained levels nor a retained queue tail can leak across calls.
 #[test]
 fn typed_reuse_resets_levels_and_queue_between_bright_and_dark() {
     let registry = typed_registry(15);
@@ -794,9 +770,6 @@ fn typed_reuse_resets_levels_and_queue_between_bright_and_dark() {
     );
 }
 
-/// Queue capacity is exactly one enqueue per cell: the lamp registry fills
-/// the whole 48^3 level volume with sources, so the exact-capacity queue
-/// completes and a queue one word short overflows.
 #[test]
 fn typed_queue_exact_fill_completes_and_one_short_overflows() {
     let registry = typed_registry(15);

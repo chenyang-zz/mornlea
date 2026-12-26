@@ -33,8 +33,6 @@ impl RenderBackend for ServerRenderBackend {
         if !Self::on_main_thread() {
             return Err(abi::STATUS_INTERNAL);
         }
-        // The table skips empty surface classes; reaching this with an
-        // empty geometry would submit a degenerate Godot surface.
         if surface.vertices.is_empty() || surface.indices.is_empty() {
             return Err(abi::STATUS_INPUT_REJECTED);
         }
@@ -100,10 +98,6 @@ impl RenderBackend for ServerRenderBackend {
 
     fn free_rid(&self, rid: Rid) {
         if !Self::on_main_thread() {
-            // A wrong-thread free must never touch the engine; refuse it
-            // loudly instead of racing the render thread. The scripted
-            // backend treats any unaccounted free as a test failure, so a
-            // table bug that reaches this branch is caught in tests.
             godot_error!("[mornlea-terrain] refusing off-main-thread RID free");
             return;
         }

@@ -2,7 +2,6 @@ use super::{REGISTRY_ENTRY_BYTES, RegistryView, read_u16};
 use crate::native::contracts::{MeshModel, MeshRegistryEntry};
 
 impl RegistryView<'_> {
-    /// Decode the validated records once per consumer, including unaligned byte inputs.
     pub(crate) fn entries(&self) -> impl ExactSizeIterator<Item = MeshRegistryEntry> + '_ {
         self.entries
             .chunks_exact(REGISTRY_ENTRY_BYTES)
@@ -28,12 +27,6 @@ impl RegistryView<'_> {
     }
 }
 
-/// Resolves a neighborhood coordinate onto the 27-section cell index.
-///
-/// The byte lane and the typed lane share this rule: sections are ordered
-/// `(cx * 3 + cy) * 3 + cz` and a section cell packs `(ly << 8) | (lz << 4) | lx`
-/// with the low nibble per axis relative to its section. `None` means the
-/// coordinate lies outside the owned `-16..=31` neighborhood.
 pub(crate) fn typed_cell_index(x: i32, y: i32, z: i32) -> Option<usize> {
     let (cx, lx) = neighbor_cell(x)?;
     let (cy, ly) = neighbor_cell(y)?;
@@ -41,8 +34,6 @@ pub(crate) fn typed_cell_index(x: i32, y: i32, z: i32) -> Option<usize> {
     Some(((cx * 3 + cy) * 3 + cz) * 4096 + ((ly << 8) | (lz << 4) | lx))
 }
 
-/// Resolves a column coordinate onto `(column, cell)` of the 9x256 height
-/// tables; `None` means the coordinate lies outside the owned neighborhood.
 pub(crate) fn typed_height_slot(x: i32, z: i32) -> Option<(usize, usize)> {
     let (cx, lx) = neighbor_cell(x)?;
     let (cz, lz) = neighbor_cell(z)?;

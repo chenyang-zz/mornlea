@@ -1,28 +1,3 @@
-//! Topic module for domain.event remote-player/companion corpus cases.
-//!
-//! The six rules here are the visibility projections an authoritative session
-//! publishes about the other players and the companions one subscriber can
-//! see: each subject has a spawn, a per-tick state batch, and a despawn. Each
-//! executor parses the case input, selects the Go rejection rule from the raw
-//! values in the producer's stated precedence, and then verifies that the
-//! applicable Rust constructor returns the mapped `DomainError`: a classified
-//! acceptance must construct, and a classified rejection must fail with
-//! exactly the mapped variant. Accepted fields are read from the constructed
-//! Rust values; a rejected value has no getters, so its projection is built
-//! from the parsed input instead.
-//!
-//! Two protocol budgets deliberately stay out of this module, exactly as they
-//! stay out of the domain constructors: the seven-record remote-player and
-//! four-record companion wire maxima are transport budgets, and no frozen case
-//! exercises them. Submitted record order is never sorted: the Rust batch
-//! constructor verifies that submitted identities are already strictly
-//! increasing, and the classifier replays that check per adjacent pair in
-//! input order, after each otherwise valid record. The per-record rule
-//! differences are the Go ones and are kept exactly: a remote-player record
-//! accepts either playable dimension and any finite pitch, while a companion
-//! record accepts the overworld alone and a pitch inside the inclusive
-//! vertical look range.
-
 use super::support::{
     DispatchError, ExecutedCase, JsonMap, assert_domain_normalized, exact_array, execute_topic,
     input_object, invalid_case, normalize_f32, normalize_u64, normalize_uuid, normalized_error,
@@ -83,37 +58,17 @@ pub fn execute(case: &FrozenCase) -> Result<serde_json::Value, DispatchError> {
     }
 }
 
-/// One classified rejection: its normalized category, its exact Go rule name,
-/// and the `DomainError` the owning constructor must return.
-///
-/// The rule is a `String` because the batch rules are indexed by record
-/// (`remote_player_states.player_1.position_finite`). `error` is `None` for a
-/// classifier-only rejection whose bad raw value cannot enter any Rust type,
-/// so no constructor verdict exists to check.
 struct Rejection {
     category: &'static str,
     rule: String,
     error: Option<DomainError>,
 }
 
-/// Canonical display-name bounds, from the Go `core.NormalizeDisplayName`
-/// admission rule. They are private in the crate, so this module names them
-/// for the classifier it owns; the constructors remain the admission
-/// authority whose verdict is cross-checked.
 const DISPLAY_NAME_MAX_SCALARS: usize = 32;
 const DISPLAY_NAME_MAX_BYTES: usize = 128;
 
-/// Inclusive vertical look limit of a companion record, from the Go
-/// `validCompanionPose` bound `math.Pi/2`. It is a companion rule only: a
-/// remote-player record publishes no pitch bound at all.
 const COMPANION_PITCH_LIMIT: f32 = core::f32::consts::FRAC_PI_2;
 
-/// Fails closed when the Go-rule classification and the Rust constructor
-/// disagree about one case input.
-///
-/// A disagreement is a contract conflict rather than a corpus expectation: it
-/// means one side's rule moved, so reporting `InvalidCase` stops the topic
-/// instead of publishing whichever side happened to be consulted first.
 fn classification_conflict(case: &FrozenCase, subject: &str, rule: &str) -> DispatchError {
     let classified = if rule.is_empty() { "accept" } else { rule };
     invalid_case(
@@ -122,21 +77,14 @@ fn classification_conflict(case: &FrozenCase, subject: &str, rule: &str) -> Disp
     )
 }
 
-/// Maps one constructor error to a classification conflict, so every accepted
-/// construction failure names the contract conflict instead of panicking.
 fn construction_conflict(case: &FrozenCase, subject: &str, error: DomainError) -> DispatchError {
     classification_conflict(case, subject, &format!("{error:?}"))
 }
 
-/// The pinned control-character predicate the text rules consult, matching
-/// the domain crate's explicit ranges so classification cannot drift with a
-/// Unicode-version bump.
 fn is_pinned_control(ch: char) -> bool {
     matches!(ch, '\u{0000}'..='\u{001F}' | '\u{007F}'..='\u{009F}')
 }
 
-/// The pinned whitespace predicate behind the surrounding-whitespace and
-/// embedded-whitespace rules, matching the domain crate's explicit ranges.
 fn is_pinned_whitespace(ch: char) -> bool {
     matches!(
         ch,
@@ -154,10 +102,6 @@ fn is_pinned_whitespace(ch: char) -> bool {
     )
 }
 
-/// The identity rule suffix one raw 16-byte value breaks, in the Go
-/// validator's order: nonzero first, then the version nibble, then the
-/// RFC-4122 variant. Callers compose the suffix with their rule's own
-/// subject prefix. `None` means the identity is publishable.
 fn identity_rule(bytes: [u8; 16]) -> Option<&'static str> {
     if bytes == [0u8; 16] {
         Some("nonzero")
@@ -170,10 +114,6 @@ fn identity_rule(bytes: [u8; 16]) -> Option<&'static str> {
     }
 }
 
-/// The display-name rule suffix one canonical text breaks, in the Go
-/// validator's order. Invalid UTF-8 cannot occur in a Rust `String` or frozen
-/// JSON but remains the closed producer rule, so the `utf8` suffix stays in
-/// the classification table without ever being produced here.
 fn display_name_rule(text: &str) -> Option<&'static str> {
     let scalars = text.chars().count();
     if !(1..=DISPLAY_NAME_MAX_SCALARS).contains(&scalars) || text.len() > DISPLAY_NAME_MAX_BYTES {
@@ -189,8 +129,6 @@ fn display_name_rule(text: &str) -> Option<&'static str> {
     }
 }
 
-/// The name rule one companion name breaks: the display-name rules first,
-/// then the companion-only embedded-whitespace rule.
 fn companion_name_rule(text: &str) -> Option<&'static str> {
     if let Some(suffix) = display_name_rule(text) {
         return Some(suffix);
@@ -201,16 +139,10 @@ fn companion_name_rule(text: &str) -> Option<&'static str> {
     None
 }
 
-/// Reports whether one pitch is inside the inclusive companion vertical look
-/// range, on the exact `f32` the wire carries.
 fn companion_pitch_admits(pitch: f32) -> bool {
     (-COMPANION_PITCH_LIMIT..=COMPANION_PITCH_LIMIT).contains(&pitch)
 }
 
-/// Admits one raw dimension for a remote-player record: either playable
-/// dimension passes, any other fitting byte rejects with `InvalidDimension`,
-/// and a value outside the byte range cannot enter the constructor, so only
-/// the classifier decides.
 fn admit_remote_dimension(raw: i32) -> Result<u8, Option<DomainError>> {
     match u8::try_from(raw) {
         Ok(byte @ (0 | 1)) => Ok(byte),
@@ -219,10 +151,6 @@ fn admit_remote_dimension(raw: i32) -> Result<u8, Option<DomainError>> {
     }
 }
 
-/// Admits one raw dimension for a companion record: the overworld alone, the
-/// depths reject with `InvalidCompanionDimension`, any other fitting byte
-/// with `InvalidDimension`, and a value outside the byte range stays a
-/// classifier-only rejection.
 fn admit_companion_dimension(raw: i32) -> Result<u8, Option<DomainError>> {
     match u8::try_from(raw) {
         Ok(0) => Ok(0),
@@ -232,7 +160,6 @@ fn admit_companion_dimension(raw: i32) -> Result<u8, Option<DomainError>> {
     }
 }
 
-/// Parses one exact XYZ float-token position, preserving component order.
 fn parse_position(case: &FrozenCase, object: &JsonMap) -> Result<[f32; 3], DispatchError> {
     let values = required_array(case, object, "position")?;
     let slots = exact_array::<3>(case, "position", values)?;
@@ -244,12 +171,10 @@ fn parse_position(case: &FrozenCase, object: &JsonMap) -> Result<[f32; 3], Dispa
     Ok(position)
 }
 
-/// Parses one float-token look angle field.
 fn parse_angle(case: &FrozenCase, object: &JsonMap, key: &str) -> Result<f32, DispatchError> {
     parse_f32_token(case, key, required_string(case, object, key)?)
 }
 
-/// Renders one XYZ position in the normalized bit-exact form.
 fn position_value(position: [f32; 3]) -> Value {
     Value::Array(
         position
@@ -259,12 +184,10 @@ fn position_value(position: [f32; 3]) -> Value {
     )
 }
 
-/// Renders one look angle pair in the normalized bit-exact form.
 fn look_value(yaw: f32, pitch: f32) -> Value {
     serde_json::json!({ "yaw": normalize_f32(yaw), "pitch": normalize_f32(pitch) })
 }
 
-/// The parsed raw shape of one remote-player spawn.
 struct RawRemoteSpawn {
     player_id: [u8; 16],
     display_name: String,
@@ -275,12 +198,6 @@ struct RawRemoteSpawn {
     pitch: f32,
 }
 
-/// Executes one `remote-player-spawn` case.
-///
-/// The rule is selected from the raw values in the Go validator's precedence:
-/// the display name, the identity, the dimension, the position, and finally
-/// the rotation. A remote-player spawn publishes no pitch bound, so a pitch
-/// far outside the vertical look range stays publishable here.
 fn execute_remote_player_spawn(
     case: &FrozenCase,
     input: &JsonMap,
@@ -347,8 +264,6 @@ fn execute_remote_player_spawn(
     }
 }
 
-/// Selects the first rule one remote-player spawn breaks, in the Go
-/// validator's precedence: the display name fires before the identity.
 fn remote_spawn_rejection(raw: &RawRemoteSpawn) -> Option<Rejection> {
     if let Some(suffix) = display_name_rule(&raw.display_name) {
         return Some(Rejection {
@@ -388,8 +303,6 @@ fn remote_spawn_rejection(raw: &RawRemoteSpawn) -> Option<Rejection> {
     None
 }
 
-/// Verifies the constructor agreement for one classified remote-player spawn
-/// rejection.
 fn verify_remote_spawn_rejection(
     case: &FrozenCase,
     subject: &str,
@@ -412,8 +325,6 @@ fn verify_remote_spawn_rejection(
             DisplayName::try_from_canonical(raw.display_name.clone()).map(|_| ())
         }
         "remote_player_spawn.dimension" => {
-            // Only a fitting unknown byte reaches here with an expected
-            // error; a value outside the byte range is classifier-only.
             let byte = u8::try_from(raw.dimension)
                 .map_err(|_| classification_conflict(case, subject, &rejection.rule))?;
             Dimension::new(byte).map(|_| ())
@@ -430,8 +341,6 @@ fn verify_remote_spawn_rejection(
     }
 }
 
-/// Constructs the whole checked remote-player spawn chain for one admitted
-/// case, failing closed if any already-cleared stage rejects.
 fn construct_remote_spawn(
     case: &FrozenCase,
     subject: &str,
@@ -459,9 +368,6 @@ fn construct_remote_spawn(
     }))
 }
 
-/// Executes one `remote-player-despawn` case, whose entire payload is the
-/// checked identity. The producer intentionally reuses the shared identity
-/// rule name without a subject prefix.
 fn execute_remote_player_despawn(
     case: &FrozenCase,
     input: &JsonMap,
@@ -498,9 +404,6 @@ fn execute_remote_player_despawn(
     }
 }
 
-/// Executes one `companion-despawn` case, whose entire payload is the checked
-/// identity, with the same shared identity rule naming as the remote-player
-/// despawn.
 fn execute_companion_despawn(
     case: &FrozenCase,
     input: &JsonMap,
@@ -529,7 +432,6 @@ fn execute_companion_despawn(
     }
 }
 
-/// The parsed raw shape of one remote-player body record inside a batch.
 struct RawRemoteState {
     player_id: [u8; 16],
     dimension: i32,
@@ -539,7 +441,6 @@ struct RawRemoteState {
     reset: bool,
 }
 
-/// Parses one required ordered batch of remote-player body records.
 fn parse_remote_states(
     case: &FrozenCase,
     input: &JsonMap,
@@ -566,13 +467,6 @@ fn parse_remote_states(
         .collect()
 }
 
-/// Executes one `remote-player-states` case, whose payload is the publish
-/// tick and the ordered body batch.
-///
-/// The walk replays the Go validator exactly: each record's identity,
-/// dimension, position and rotation rules run in input order, and the
-/// strictly-increasing rule runs after each otherwise valid record against
-/// the previous identity. Submitted order is never sorted.
 fn execute_remote_player_states(
     case: &FrozenCase,
     input: &JsonMap,
@@ -643,8 +537,6 @@ fn execute_remote_player_states(
     }
 }
 
-/// Selects the first rule one remote-player batch breaks, in the Go
-/// validator's walk order.
 fn remote_states_rejection(states: &[RawRemoteState]) -> Option<Rejection> {
     if states.is_empty() {
         return Some(Rejection {
@@ -697,9 +589,6 @@ fn remote_states_rejection(states: &[RawRemoteState]) -> Option<Rejection> {
     None
 }
 
-/// Verifies the constructor agreement for one classified remote-player batch
-/// rejection. The empty-batch and order rules are owned by the batch
-/// constructor; the per-record rules by the record's own value constructors.
 fn verify_remote_states_rejection(
     case: &FrozenCase,
     subject: &str,
@@ -719,9 +608,6 @@ fn verify_remote_states_rejection(
             .map(|_| ())
         }
         "remote_player_states.strictly_increasing_ids" => {
-            // The order rule fires at the first non-increasing adjacent
-            // pair, so the constructor verdict is taken on the checked
-            // prefix that ends at that pair.
             let pair = states
                 .windows(2)
                 .position(|pair| pair[0].player_id >= pair[1].player_id)
@@ -754,7 +640,6 @@ fn verify_remote_states_rejection(
     }
 }
 
-/// Splits one indexed per-record rule into its record index and rule suffix.
 fn remote_state_rule_parts<'a>(
     case: &FrozenCase,
     subject: &str,
@@ -772,7 +657,6 @@ fn remote_state_rule_parts<'a>(
     Ok((index, suffix))
 }
 
-/// Runs one per-record remote-player constructor verdict for verification.
 fn verify_remote_state_rule(
     case: &FrozenCase,
     subject: &str,
@@ -794,7 +678,6 @@ fn verify_remote_state_rule(
     }
 }
 
-/// Constructs one checked remote-player record for an admitted case.
 fn construct_remote_state(
     case: &FrozenCase,
     subject: &str,
@@ -819,7 +702,6 @@ fn construct_remote_state(
     }))
 }
 
-/// The parsed raw shape of one companion spawn.
 struct RawCompanionSpawn {
     id: [u8; 16],
     name: String,
@@ -830,12 +712,6 @@ struct RawCompanionSpawn {
     pitch: f32,
 }
 
-/// Executes one `companion-spawn` case.
-///
-/// The rule is selected in the Go validator's precedence: the identity, the
-/// companion name, the companion dimension rule, the position, the rotation,
-/// and finally the companion-only inclusive pitch bound. The publish tick is
-/// read from the input `tick` field and published as `server_tick`.
 fn execute_companion_spawn(
     case: &FrozenCase,
     input: &JsonMap,
@@ -892,8 +768,6 @@ fn execute_companion_spawn(
     }
 }
 
-/// Selects the first rule one companion spawn breaks, in the Go validator's
-/// precedence.
 fn companion_spawn_rejection(raw: &RawCompanionSpawn) -> Option<Rejection> {
     if let Some(suffix) = identity_rule(raw.id) {
         return Some(Rejection {
@@ -940,9 +814,6 @@ fn companion_spawn_rejection(raw: &RawCompanionSpawn) -> Option<Rejection> {
     None
 }
 
-/// Verifies the constructor agreement for one classified companion spawn
-/// rejection. The depths-dimension and pitch rules are owned by the spawn
-/// constructor itself, so their verdicts run on the whole checked chain.
 fn verify_companion_spawn_rejection(
     case: &FrozenCase,
     subject: &str,
@@ -966,8 +837,6 @@ fn verify_companion_spawn_rejection(
             CompanionName::try_from_canonical(raw.name.clone()).map(|_| ())
         }
         "companion_spawn.dimension" => match admit_companion_dimension(raw.dimension) {
-            // The depths rejection is verified through the record
-            // constructor, which owns the companion dimension rule.
             Err(Some(DomainError::InvalidCompanionDimension)) => {
                 CompanionSpawn::try_new(companion_spawn_parts(case, subject, raw, 1)?).map(|_| ())
             }
@@ -981,9 +850,6 @@ fn verify_companion_spawn_rejection(
         "companion_spawn.position_finite" => FiniteVec3::try_new(raw.position).map(|_| ()),
         "companion_spawn.rotation_finite" => LookAngles::try_new(raw.yaw, raw.pitch).map(|_| ()),
         "companion_spawn.pitch_vertical_look_range" => {
-            // The pitch rule is owned by the record constructor, so the
-            // verdict runs on the whole checked chain with an admitted
-            // overworld dimension.
             CompanionSpawn::try_new(companion_spawn_parts(case, subject, raw, 0)?).map(|_| ())
         }
         _ => return Err(classification_conflict(case, subject, &rejection.rule)),
@@ -994,8 +860,6 @@ fn verify_companion_spawn_rejection(
     }
 }
 
-/// Builds the checked companion spawn parts one constructor-verdict
-/// verification needs, with the dimension forced to the given admitted byte.
 fn companion_spawn_parts(
     case: &FrozenCase,
     subject: &str,
@@ -1017,7 +881,6 @@ fn companion_spawn_parts(
     })
 }
 
-/// Constructs the whole checked companion spawn chain for one admitted case.
 fn construct_companion_spawn(
     case: &FrozenCase,
     subject: &str,
@@ -1041,7 +904,6 @@ fn construct_companion_spawn(
     .map_err(|error| construction_conflict(case, subject, error))
 }
 
-/// The parsed raw shape of one companion body record inside a batch.
 struct RawCompanionState {
     id: [u8; 16],
     dimension: i32,
@@ -1051,7 +913,6 @@ struct RawCompanionState {
     reset: bool,
 }
 
-/// Parses one required ordered batch of companion body records.
 fn parse_companion_states(
     case: &FrozenCase,
     input: &JsonMap,
@@ -1078,13 +939,6 @@ fn parse_companion_states(
         .collect()
 }
 
-/// Executes one `companion-states` case, whose payload is the publish tick
-/// and the ordered body batch.
-///
-/// The walk replays the Go validator exactly: each record's identity,
-/// companion dimension, position, rotation and pitch rules run in input
-/// order, and the strictly-increasing rule runs after each otherwise valid
-/// record against the previous identity. Submitted order is never sorted.
 fn execute_companion_states(
     case: &FrozenCase,
     input: &JsonMap,
@@ -1155,8 +1009,6 @@ fn execute_companion_states(
     }
 }
 
-/// Selects the first rule one companion batch breaks, in the Go validator's
-/// walk order.
 fn companion_states_rejection(states: &[RawCompanionState]) -> Option<Rejection> {
     if states.is_empty() {
         return Some(Rejection {
@@ -1216,10 +1068,6 @@ fn companion_states_rejection(states: &[RawCompanionState]) -> Option<Rejection>
     None
 }
 
-/// Verifies the constructor agreement for one classified companion batch
-/// rejection. The empty-batch and order rules are owned by the batch
-/// constructor; the per-record rules by the record constructor and the value
-/// constructors it composes.
 fn verify_companion_states_rejection(
     case: &FrozenCase,
     subject: &str,
@@ -1237,9 +1085,6 @@ fn verify_companion_states_rejection(
         })
         .map(|_| ()),
         "companion_states.strictly_increasing_ids" => {
-            // The order rule fires at the first non-increasing adjacent
-            // pair, so the constructor verdict is taken on the checked
-            // prefix that ends at that pair.
             let pair = states
                 .windows(2)
                 .position(|pair| pair[0].id >= pair[1].id)
@@ -1281,7 +1126,6 @@ fn verify_companion_states_rejection(
     }
 }
 
-/// Runs one per-record companion constructor verdict for verification.
 fn verify_companion_state_rule(
     case: &FrozenCase,
     subject: &str,
@@ -1294,8 +1138,6 @@ fn verify_companion_state_rule(
             Ok(CompanionId::try_from_bytes(state.id).map(|_| ()))
         }
         "dimension" => match admit_companion_dimension(state.dimension) {
-            // The depths rejection is verified through the record
-            // constructor, which owns the companion dimension rule.
             Err(Some(DomainError::InvalidCompanionDimension)) => Ok(CompanionState::try_new(
                 companion_state_parts(case, subject, state, 1)?,
             )
@@ -1309,21 +1151,14 @@ fn verify_companion_state_rule(
         },
         "position_finite" => Ok(FiniteVec3::try_new(state.position).map(|_| ())),
         "rotation_finite" => Ok(LookAngles::try_new(state.yaw, state.pitch).map(|_| ())),
-        "pitch_vertical_look_range" => {
-            // The pitch rule is owned by the record constructor, so the
-            // verdict runs on the whole checked chain with an admitted
-            // overworld dimension.
-            Ok(
-                CompanionState::try_new(companion_state_parts(case, subject, state, 0)?)
-                    .map(|_| ()),
-            )
-        }
+        "pitch_vertical_look_range" => Ok(CompanionState::try_new(companion_state_parts(
+            case, subject, state, 0,
+        )?)
+        .map(|_| ())),
         _ => Err(classification_conflict(case, subject, suffix)),
     }
 }
 
-/// Builds the checked companion state parts one constructor-verdict
-/// verification needs, with the dimension forced to the given admitted byte.
 fn companion_state_parts(
     case: &FrozenCase,
     subject: &str,
@@ -1343,7 +1178,6 @@ fn companion_state_parts(
     })
 }
 
-/// Constructs one checked companion record for an admitted case.
 fn construct_companion_state(
     case: &FrozenCase,
     subject: &str,
@@ -1373,9 +1207,6 @@ fn event_people_execute_46_cases() {
     }
 }
 
-/// Proves the shared comparator actually compares semantic fields: the
-/// produced accepted result matches its frozen expectation, while the same
-/// actual value no longer matches once one normalized field is mutated.
 #[test]
 fn event_people_comparator_detects_semantic_mutation() {
     let executed = execute_topic(EXPECTED_COUNT, owns, execute).expect("execute topic");

@@ -1,6 +1,5 @@
 extends SceneTree
 
-# The adapter only knows the intent sink. No bridge or server is instantiated.
 class Host extends Node:
 	var requests: Array[int] = []
 	var accept := true
@@ -124,7 +123,6 @@ func _run() -> void:
 	_check(host.requests.slice(-2) == [5, 5], "Rejected request changed the scroll base")
 	bar.call("deactivate_feature")
 
-	# Exercise the exact same canvas with a stand-alone UI producer.
 	var standalone := load("res://features/ui/hud/canvas.tscn").instantiate() as Control
 	root.add_child(standalone)
 	standalone.connect("swap_requested", func(): swaps += 1)
@@ -156,7 +154,6 @@ func _run() -> void:
 	_check(standalone.is_processing(), "Pickup should animate")
 	await create_timer(2.15).timeout
 	_check(not standalone.is_processing(), "Pickup animation did not settle")
-	# Identical stacks in adjacent slots must not restart the highlight.
 	inventory.selected = 5
 	_check(standalone.call("apply_hud", {"inventory": inventory}), "Matching stack rejected")
 	_check(not standalone.is_processing(), "Identical stack restarted the label")

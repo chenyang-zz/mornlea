@@ -100,7 +100,6 @@ def scan_godot_script_discipline(
                         )
                     )
 
-                # Protocol findings
                 for magic in GODOT_WIRE_MAGICS:
                     if magic in source:
                         findings.append(
@@ -149,7 +148,6 @@ def scan_godot_script_discipline(
                                 )
                             )
 
-                # Host findings
                 if is_host:
                     g_match = GODOT_GAMEPLAY_BRIDGE_CALL_REGEX.search(source)
                     if g_match:

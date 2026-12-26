@@ -28,9 +28,6 @@ THEORY OF LIABILITY, WHETHER IN CONTRACT, STRICT LIABILITY, OR TORT
 OF THIS SOFTWARE, EVEN IF ADVISED OF THE POSSIBILITY OF SUCH DAMAGE.
 */
 
-//! Compatibility port of Go 1.26.0 math/rand rng.go and rand.go.
-//! The cooked state and private Shuffle sampler preserve existing world seeds.
-
 mod cooked;
 use cooked::COOKED;
 

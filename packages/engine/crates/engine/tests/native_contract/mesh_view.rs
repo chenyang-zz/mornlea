@@ -1,10 +1,3 @@
-//! Typed mesh view contract: registry validation and the typed light entry.
-//!
-//! Only the public native surface is named here: the validated registry
-//! constructor, the borrowed section view and the typed light build. Level and
-//! queue internals stay crate-private contract state and are asserted by the
-//! `light` topic unit tests instead.
-
 use engine::native::contracts::{
     KernelError, MeshModel, MeshRegistry, MeshRegistryEntry, MeshScratch, MeshView,
 };
@@ -13,13 +6,9 @@ use engine::native::mesh::build_light;
 const AIR: u16 = 0;
 const STONE: u16 = 1;
 const LAMP: u16 = 2;
-/// Block ids absent from every fixture registry are valid world data; the
-/// typed lane must accept them rather than report a registry error.
 const UNKNOWN: u16 = 60_000;
 const BLOCKS: usize = 27 * 4096;
 
-/// One registry entry in the frozen typed shape; `STONE` is the only opaque id
-/// and every fixture entry starts at the neutral defaults.
 fn entry(id: u16) -> MeshRegistryEntry {
     MeshRegistryEntry {
         id,
@@ -33,12 +22,10 @@ fn entry(id: u16) -> MeshRegistryEntry {
     }
 }
 
-/// The exact visibility word count rule: `R * ceil(R / 64)` all-zero words.
 fn visibility(count: usize) -> Vec<u64> {
     vec![0_u64; count * count.div_ceil(64)]
 }
 
-/// Typed neighborhood cell index for a coordinate in `-16..=31`.
 fn cell(x: i32, y: i32, z: i32) -> usize {
     let shifted = |value: i32| value + 16;
     let section = (shifted(x) >> 4) * 3 + (shifted(y) >> 4);
@@ -47,7 +34,6 @@ fn cell(x: i32, y: i32, z: i32) -> usize {
     section * 4096 + offset as usize
 }
 
-/// Owned section fixture backing one borrowed [`MeshView`].
 struct Section {
     blocks: Box<[u16; BLOCKS]>,
     heights_present: Box<[bool; 9]>,
@@ -93,15 +79,11 @@ fn registry_accepts_96_entries_and_rejects_out_of_range_counts() {
         KernelError::InvalidRegistry,
     );
 
-    // A single entry cannot carry the two distinct sentinels the neighbor
-    // lookups fall back to, so even a structurally shaped one-entry table is
-    // refused by construction.
     assert_eq!(
         MeshRegistry::try_new(&[entry(AIR)], &visibility(1), AIR, STONE).unwrap_err(),
         KernelError::InvalidRegistry,
     );
 
-    // Exactly one visibility word per 64 ids, no slack in either direction.
     assert_eq!(
         MeshRegistry::try_new(&entries, &words[..191], AIR, STONE).unwrap_err(),
         KernelError::InvalidRegistry,
@@ -128,12 +110,10 @@ fn registry_rejects_unsorted_duplicate_and_sentinel_conflicts() {
         MeshRegistry::try_new(&[entry(AIR), entry(STONE)], &visibility(2), AIR, AIR).unwrap_err(),
         KernelError::InvalidRegistry,
     );
-    // Barrier sentinel absent.
     assert_eq!(
         MeshRegistry::try_new(&[entry(AIR), entry(LAMP)], &visibility(2), AIR, STONE).unwrap_err(),
         KernelError::InvalidRegistry,
     );
-    // Air sentinel absent.
     assert_eq!(
         MeshRegistry::try_new(&[entry(STONE), entry(LAMP)], &visibility(2), AIR, STONE)
             .unwrap_err(),
@@ -181,9 +161,6 @@ fn registry_entry_ranges_match_the_byte_lane() {
     let mut bed = entry(STONE);
     bed.model = MeshModel::Bed;
     assert!(ok(bed).is_ok(), "model tag 6 is the bed form");
-    // The rejected tag 7 cannot even be named here: `MeshModel` is the closed
-    // typed set, which is a stronger guarantee than the byte lane's range
-    // check (covered by the raw producer and the input unit tests).
 
     let mut bright = entry(STONE);
     bright.emission = 15;
@@ -237,8 +214,6 @@ fn typed_light_accepts_valid_sections_and_unknown_block_ids() {
     let mut scratch = MeshScratch::try_new().unwrap();
     assert_eq!(build_light(&bright, &mut scratch), Ok(()));
 
-    // Reusing the scratch for a dark section must be accepted too; the typed
-    // entry resets the complete level volume and queue before each build.
     let dark = Section::air();
     let dark = dark.view(&registry);
     assert_eq!(build_light(&dark, &mut scratch), Ok(()));

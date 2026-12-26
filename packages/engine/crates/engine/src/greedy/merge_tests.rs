@@ -1,8 +1,3 @@
-//! Greedy merge and AO tests for section meshing: isolated blocks, 16x16 slab
-//! merging, material boundaries, glass visibility, AO corner ordering, quad
-//! emission order, light sampling, `OutputOverflow`, and all-air early exit.
-//! Shared fixtures live in `greedy/support_tests.rs`.
-
 use super::support_tests::{STONE_ID, base_input, dark_light, parse, set_block, set_visibility};
 use super::{MeshError, compute_ao, mesh_section};
 use crate::light::{LIGHT_VOLUME, LightScratch};

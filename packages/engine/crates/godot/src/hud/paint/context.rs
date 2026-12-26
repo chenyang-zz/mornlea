@@ -1,6 +1,3 @@
-//! Contextual HUD data and drawing. Producers supply presentation values for
-//! mount charge, camera-relative waypoints and spectator actions.
-
 mod spectator;
 
 use super::{Painter, WIDTH, rect};
@@ -162,7 +159,6 @@ impl Locator {
                 color: color << 8 | 0xff,
             };
         }
-        // Draw distant waypoints behind nearer ones when their bearings overlap.
         markers[..len].sort_by(|a, b| b.distance.total_cmp(&a.distance));
         Some(Self { markers, len })
     }

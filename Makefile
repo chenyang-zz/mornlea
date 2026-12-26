@@ -2,9 +2,7 @@
 
 CARGO ?= rustup run 1.97.1 cargo
 export PATH := $(CURDIR)/packages/audit/.venv/bin:$(PATH)
-# Migration tests reject symlinked ancestors such as the macOS /var alias.
 export TMPDIR := $(shell cd "$${TMPDIR:-/tmp}" && pwd -P)
-# Share compiler results via .cargo/config.toml. Cargo locks and deployable libraries stay local.
 export CARGO_TARGET_DIR ?= $(CURDIR)/packages/engine/target/cargo
 RUST_DIR := packages/engine
 

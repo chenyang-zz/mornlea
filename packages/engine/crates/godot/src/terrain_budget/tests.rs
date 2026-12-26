@@ -15,9 +15,6 @@ use godot::prelude::*;
 use std::thread;
 use std::time::{Duration, Instant};
 
-/// Generous but finite bound for every poll in this suite; a correct
-/// stage settles in milliseconds, so hitting a deadline is a bug
-/// report, not a race.
 const TEST_TIMEOUT: Duration = Duration::from_secs(20);
 const POLL_STEP: Duration = Duration::from_millis(1);
 
@@ -53,7 +50,6 @@ fn grass_quad() -> u64 {
     .pack()
 }
 
-/// One overworld section identity at the given coordinates.
 fn section_at(x: i32, y: i32, z: i32, revision: u64) -> SectionId {
     SectionId {
         dimension: 0,
@@ -74,8 +70,6 @@ fn staged() -> (TerrainBudgetStage, ScriptedBackend) {
     (stage, script)
 }
 
-/// Poll a structural predicate until it holds, with a finite
-/// deadline and a named failure message — never a sleep-based race.
 fn poll_until(probe: impl Fn() -> bool, what: &str) {
     let deadline = Instant::now() + TEST_TIMEOUT;
     while !probe() {
@@ -87,9 +81,6 @@ fn poll_until(probe: impl Fn() -> bool, what: &str) {
     }
 }
 
-/// Submit `packed` sections and wait until the worker published
-/// every result, so the next `frame` observes a deterministically
-/// full completed queue.
 fn submit_and_prepare(stage: &mut TerrainBudgetStage, sections: Vec<(SectionId, Vec<u64>)>) {
     let expected = sections.len();
     for (id, packed) in sections {
@@ -105,10 +96,6 @@ fn submit_and_prepare(stage: &mut TerrainBudgetStage, sections: Vec<(SectionId, 
     );
 }
 
-/// Drive frames until no prepared result remains queued, and return
-/// the per-frame reports. Each frame drains at most the upload
-/// budget, so this converges in bounded frames for bounded test
-/// batches.
 fn drain_frames(stage: &mut TerrainBudgetStage, camera: CameraSection) -> Vec<FrameReport> {
     let mut reports = Vec::new();
     loop {
@@ -123,18 +110,10 @@ fn drain_frames(stage: &mut TerrainBudgetStage, camera: CameraSection) -> Vec<Fr
 
 #[test]
 fn terrain_budget_pins_budgets_view_radius_and_rid_constants() {
-    // Upload budget equals the replaced client's steady-state
-    // per-frame mesh budget (Go `SteadyFrameMeshWorkMax` = 64).
     assert_eq!(UPLOAD_BUDGET_SECTIONS, 64);
-    // The drop budget equals the upload budget in section count
-    // while each drop costs only two RID frees.
     assert_eq!(DROP_BUDGET_SECTIONS, UPLOAD_BUDGET_SECTIONS);
-    // The manifest's login-declared view distance (chunks) plus one
-    // is the authoritative subscription radius; chunk X/Z equals
-    // section X/Z so the radius is the same number in sections.
     assert_eq!(VIEW_DISTANCE_CHUNKS, 32);
     assert_eq!(VIEW_RADIUS_SECTIONS, 33);
-    // Exactly two table-owned RIDs per section: mesh plus instance.
     assert_eq!(RIDS_PER_SECTION, 2);
     assert_eq!(FIRST_EPOCH, 1);
 }
@@ -143,9 +122,6 @@ fn terrain_budget_pins_budgets_view_radius_and_rid_constants() {
 fn terrain_budget_frame_applies_at_most_the_upload_budget_and_continues() {
     let (mut stage, _script) = staged();
     let camera = camera_at(0, 0);
-    // More ready sections than the budget, all inside the view band:
-    // a ten-by-ten cluster, every section within Chebyshev distance
-    // ten of the camera.
     let sections: Vec<(SectionId, Vec<u64>)> = (0..100)
         .map(|index| {
             (
@@ -156,8 +132,6 @@ fn terrain_budget_frame_applies_at_most_the_upload_budget_and_continues() {
         .collect();
     submit_and_prepare(&mut stage, sections);
 
-    // Frame one submits exactly the budget; the remainder stays
-    // queued in FIFO order for the next frame.
     let first = stage.frame(camera);
     assert_eq!(first.uploads_applied, UPLOAD_BUDGET_SECTIONS);
     assert_eq!(first.drained_results, UPLOAD_BUDGET_SECTIONS);
@@ -172,8 +146,6 @@ fn terrain_budget_frame_applies_at_most_the_upload_budget_and_continues() {
     assert_eq!(facts.live_rids, UPLOAD_BUDGET_SECTIONS * RIDS_PER_SECTION);
     assert_eq!(facts.peak_sections, UPLOAD_BUDGET_SECTIONS);
 
-    // Frame two continues and finishes the backlog; frame three
-    // finds an empty queue.
     let second = stage.frame(camera);
     assert_eq!(second.uploads_applied, 100 - UPLOAD_BUDGET_SECTIONS);
     assert_eq!(stage.worker_facts().completed_jobs, 0);
@@ -189,7 +161,6 @@ fn terrain_budget_frame_applies_at_most_the_upload_budget_and_continues() {
 #[test]
 fn terrain_budget_applies_drops_before_uploads_within_a_frame() {
     let (mut stage, script) = staged();
-    // Three sections live around camera A.
     let camera_a = camera_at(0, 0);
     let old: Vec<(SectionId, Vec<u64>)> = (0..3)
         .map(|index| (section_at(index, -1, 0, 1), vec![stone_quad()]))
@@ -198,9 +169,6 @@ fn terrain_budget_applies_drops_before_uploads_within_a_frame() {
     drain_frames(&mut stage, camera_a);
     assert_eq!(stage.facts().live_sections, 3);
 
-    // Move far enough that every held section is out of view while
-    // three fresh sections are ready: one frame must both reclaim
-    // and upload, and reclamation must run first.
     let camera_b = camera_at(VIEW_RADIUS_SECTIONS as i32 + 10, 0);
     let fresh: Vec<(SectionId, Vec<u64>)> = (0..3)
         .map(|index| (section_at(camera_b.x + index, -1, 0, 1), vec![stone_quad()]))
@@ -219,8 +187,6 @@ fn terrain_budget_applies_drops_before_uploads_within_a_frame() {
     );
     assert_eq!(stage.facts().live_sections, 3);
 
-    // The free events of the reclaimed sections strictly precede the
-    // first new mesh allocation of the same frame: drop-priority-first.
     let tail = &script.events()[events_before..];
     let first_free = tail
         .iter()
@@ -244,31 +210,20 @@ fn terrain_budget_applies_drops_before_uploads_within_a_frame() {
 #[test]
 fn terrain_budget_reclaims_out_of_view_sections_under_the_drop_budget() {
     let (mut stage, script) = staged();
-    // Camera A sees the whole batch: 120 bulk sections at distance
-    // exactly on the boundary plus the two sections camera B keeps.
     let camera_a = camera_at(60, 0);
     let camera_b = camera_at(0, 0);
     let mut sections: Vec<(SectionId, Vec<u64>)> = Vec::new();
-    // Bulk: x in 34..=93, z in 0..=1 — chebyshev at most 33 from
-    // camera A (uploadable) and at least 34 from camera B (out of
-    // view after the move). 120 > DROP_BUDGET, so reclamation needs
-    // more than one frame.
     for x in 34..=93i32 {
         for z in 0..=1i32 {
             sections.push((section_at(x, -1, z, 1), vec![stone_quad()]));
         }
     }
-    // Kept under camera B: one section exactly at the view radius
-    // (the inclusive boundary) and one differing only in Y, which
-    // the horizontal metric must ignore.
     sections.push((section_at(33, -1, 0, 1), vec![stone_quad()]));
     sections.push((section_at(30, 500, 0, 1), vec![stone_quad()]));
     submit_and_prepare(&mut stage, sections);
     drain_frames(&mut stage, camera_a);
     assert_eq!(stage.facts().live_sections, 122);
 
-    // Frame one under camera B reclaims exactly the drop budget and
-    // reports the pending remainder; frame two finishes the sweep.
     let first = stage.frame(camera_b);
     assert_eq!(first.reclaimed_sections, DROP_BUDGET_SECTIONS);
     assert!(first.reclamation_pending);
@@ -279,16 +234,11 @@ fn terrain_budget_reclaims_out_of_view_sections_under_the_drop_budget() {
     assert_eq!(second.reclaimed_sections, 120 - DROP_BUDGET_SECTIONS);
     assert!(!second.reclamation_pending);
     let facts = stage.facts();
-    // Exactly the boundary section and the far-Y section remain: the
-    // inclusive radius keeps distance 33, and Y never participates.
     assert_eq!(facts.live_sections, 2);
     assert_eq!(facts.live_rids, 2 * RIDS_PER_SECTION);
     assert_eq!(facts.reclaimed_sections, 120);
     assert_eq!(facts.peak_sections, 122);
     assert_eq!(script.free_history().len(), 120 * RIDS_PER_SECTION);
-    // Uploads follow the worker's FIFO, so the two survivors were
-    // allocated last: exactly the boundary section's and the far-Y
-    // section's mesh-plus-instance RIDs stay live.
     assert_eq!(script.live_ids(), vec![241, 242, 243, 244]);
 }
 
@@ -296,8 +246,6 @@ fn terrain_budget_reclaims_out_of_view_sections_under_the_drop_budget() {
 fn terrain_budget_discards_drained_results_outside_the_view_or_undecodable() {
     let (mut stage, script) = staged();
     let camera = camera_at(0, 0);
-    // Two sections inside the band, one beyond the radius, and one
-    // whose payload decodes to an error word.
     let mut sections: Vec<(SectionId, Vec<u64>)> = vec![
         (section_at(0, -1, 0, 1), vec![stone_quad()]),
         (section_at(5, -1, 5, 1), vec![water_quad()]),
@@ -314,7 +262,6 @@ fn terrain_budget_discards_drained_results_outside_the_view_or_undecodable() {
     assert_eq!(report.uploads_applied, 2);
     assert_eq!(report.uploads_discarded, 2);
     assert_eq!(report.uploads_failed, 0);
-    // Only the two in-view sections reached the renderer.
     let mesh_creations = script
         .events()
         .iter()
@@ -324,8 +271,6 @@ fn terrain_budget_discards_drained_results_outside_the_view_or_undecodable() {
     let facts = stage.facts();
     assert_eq!(facts.live_sections, 2);
     assert_eq!(facts.uploads_discarded, 2);
-    // The error result contributed no expanded bytes; the two decoded
-    // ones did (pinned by the metrics test).
     assert!(facts.expanded_output_bytes > 0);
 }
 
@@ -338,9 +283,6 @@ fn terrain_budget_renderer_failure_preserves_state_and_allows_same_revision_retr
     drain_frames(&mut stage, camera);
     assert_eq!(stage.facts().live_sections, 1);
 
-    // The renderer refuses the replacement: the old section stays
-    // intact, the failure is counted, and no revision bookkeeping
-    // advances — proven by the same-revision retry below.
     script.fail_mesh_create();
     let replacement = section_at(0, -1, 0, 2);
     submit_and_prepare(&mut stage, vec![(replacement, vec![water_quad()])]);
@@ -352,15 +294,11 @@ fn terrain_budget_renderer_failure_preserves_state_and_allows_same_revision_retr
     assert_eq!(facts.uploads_failed, 1);
     assert_eq!(facts.peak_sections, 1);
 
-    // After backend recovery the producer resubmits the exact same
-    // revision and the upsert succeeds — legal only because neither
-    // the renderer nor the stage recorded the failed attempt.
     script.recover();
     submit_and_prepare(&mut stage, vec![(replacement, vec![water_quad()])]);
     let report = stage.frame(camera);
     assert_eq!(report.uploads_applied, 1);
     assert_eq!(stage.facts().live_sections, 1);
-    // The replaced old section was freed exactly once.
     assert_eq!(script.free_history().len(), RIDS_PER_SECTION);
 }
 
@@ -368,8 +306,6 @@ fn terrain_budget_renderer_failure_preserves_state_and_allows_same_revision_retr
 fn terrain_budget_reset_cancels_drains_clears_and_restarts_on_a_fresh_epoch() {
     let (mut stage, script) = staged();
     let camera = camera_at(0, 0);
-    // Two sections fully prepared and live, plus one more batch
-    // already submitted behind them.
     let first_batch: Vec<(SectionId, Vec<u64>)> = (0..2)
         .map(|index| (section_at(index, -1, 0, 1), vec![stone_quad()]))
         .collect();
@@ -390,9 +326,6 @@ fn terrain_budget_reset_cancels_drains_clears_and_restarts_on_a_fresh_epoch() {
 
     stage.reset();
 
-    // The completed results of the retired epoch were drained and
-    // discarded, the queued jobs were cancelled, and every held
-    // section was freed.
     poll_until(
         || {
             let facts = stage.worker_facts();
@@ -411,13 +344,8 @@ fn terrain_budget_reset_cancels_drains_clears_and_restarts_on_a_fresh_epoch() {
         "epochs are strictly monotonic"
     );
     assert!(script.live_ids().is_empty());
-    // Peaks survive reset by design: a high-water mark the reset
-    // cleared would hide exactly the spike reset exists for.
     assert_eq!((facts.peak_sections, facts.peak_rids), peaks_before);
 
-    // Subsequent frames work on the fresh epoch: a section the old
-    // epoch already used re-uploads at the same revision because the
-    // reset table holds nothing, and the frame reports it applied.
     let fresh: Vec<(SectionId, Vec<u64>)> = vec![
         (section_at(0, -1, 0, 1), vec![stone_quad()]),
         (section_at(1, -1, 0, 1), vec![leaves_quad()]),
@@ -454,11 +382,7 @@ fn terrain_budget_metrics_record_bytes_durations_and_peaks_honestly() {
     assert_eq!(report.uploads_applied, 2);
 
     let facts = stage.facts();
-    // Packed input is counted at submit: three quads, eight bytes
-    // each.
     assert_eq!(facts.packed_input_bytes, 3 * quad_decode::QUAD_BYTES as u64);
-    // Expanded output is counted at drain: each quad expands to four
-    // vertices and six indices in its surface class.
     let vertex_bytes = std::mem::size_of::<crate::quad_decode::ExpandedVertex>();
     assert!(
         vertex_bytes <= 28,
@@ -470,15 +394,9 @@ fn terrain_budget_metrics_record_bytes_durations_and_peaks_honestly() {
         3 * one_quad,
         "three expanded quads across three surface classes"
     );
-    // Prepare duration is the worker-side decode wall time: two
-    // decodes, each at least the injected floor.
     assert!(facts.prepare_duration >= 2 * DECODE_FLOOR);
-    // Upload duration is recorded (reclamation plus upserts), and
-    // the recording is additive — it never decreases.
     assert!(facts.upload_duration >= Duration::ZERO);
     let recorded_upload = facts.upload_duration;
-    // Peaks track the live maximum, and peak RIDs stay pinned at the
-    // per-section RID cost.
     assert_eq!(facts.live_sections, 2);
     assert_eq!(facts.peak_sections, 2);
     assert_eq!(facts.peak_rids, 2 * RIDS_PER_SECTION);
@@ -486,8 +404,6 @@ fn terrain_budget_metrics_record_bytes_durations_and_peaks_honestly() {
     assert!(facts.peak_sections >= facts.live_sections);
     assert!(facts.peak_surfaces >= facts.live_surfaces);
 
-    // A further frame adds no uploads and never lowers the recorded
-    // totals.
     stage.frame(camera);
     let later = stage.facts();
     assert_eq!(later.uploads_applied, 2);
@@ -500,9 +416,6 @@ fn terrain_budget_metrics_record_bytes_durations_and_peaks_honestly() {
 fn terrain_budget_terrain_path_is_section_granular_never_block_granular() {
     let (mut stage, script) = staged();
     let camera = camera_at(0, 0);
-    // A one-quad section and the maximal section: 24576 quads is the
-    // mesher's worst case of six quads per block across all 4096
-    // blocks of one section — the full block budget.
     let maximal = abi::MAX_SECTION_MESH_QUADS as usize;
     let sections: Vec<(SectionId, Vec<u64>)> = vec![
         (section_at(0, -1, 0, 1), vec![stone_quad()]),
@@ -511,11 +424,6 @@ fn terrain_budget_terrain_path_is_section_granular_never_block_granular() {
     submit_and_prepare(&mut stage, sections);
     drain_frames(&mut stage, camera);
 
-    // Both sections cost exactly the same table-owned RID count: one
-    // mesh plus one instance each. A one-Node-per-block design would
-    // hold at least 4096 nodes for the full section; the whole-
-    // section path holds two RIDs regardless of block count, and the
-    // per-section surface count stays at the class bound.
     let facts = stage.facts();
     assert_eq!(facts.live_sections, 2);
     assert_eq!(facts.live_rids, 2 * RIDS_PER_SECTION);
@@ -527,8 +435,6 @@ fn terrain_budget_terrain_path_is_section_granular_never_block_granular() {
         2 * RIDS_PER_SECTION,
         "RID cost per section is constant, independent of quad or block count"
     );
-    // The maximal section really carried its blocks: 24576 quads
-    // expanded, four vertices each, in one surface.
     let events = script.events();
     let maximal_surfaces = events
         .iter()
@@ -547,8 +453,6 @@ fn terrain_budget_terrain_path_is_section_granular_never_block_granular() {
 fn terrain_budget_smoke_pipeline_scripted_batch_visible_state() {
     let (mut stage, script) = staged();
     let camera = camera_at(0, 0);
-    // A synthetic mixed batch: opaque, cutout, water, and plant
-    // quads across three sections.
     let sections: Vec<(SectionId, Vec<u64>)> = vec![
         (section_at(0, -1, 0, 1), vec![stone_quad(), stone_quad()]),
         (section_at(1, -1, 0, 1), vec![leaves_quad(), water_quad()]),
@@ -564,9 +468,6 @@ fn terrain_budget_smoke_pipeline_scripted_batch_visible_state() {
         3
     );
 
-    // Visible state: one mesh plus one instance per section, each
-    // instance at its section world origin, every non-empty surface
-    // class wired to its material RID.
     let facts = stage.facts();
     assert_eq!(facts.live_sections, 3);
     assert_eq!(facts.live_rids, 3 * RIDS_PER_SECTION);
@@ -615,9 +516,6 @@ fn terrain_budget_smoke_pipeline_scripted_batch_visible_state() {
     assert!(materials.contains(&SCRIPT_CUTOUT));
     assert!(materials.contains(&SCRIPT_WATER));
 
-    // The producer drop path runs through the stage with revision
-    // discipline: a stale drop is refused without any renderer call,
-    // a newer drop frees the section exactly once.
     let events_before = script.events().len();
     assert_eq!(
         stage.drop_section(section_at(0, -1, 0, 1)),
@@ -631,7 +529,6 @@ fn terrain_budget_smoke_pipeline_scripted_batch_visible_state() {
     assert_eq!(facts.producer_drops_applied, 1);
     assert_eq!(script.free_history().len(), RIDS_PER_SECTION);
 
-    // Teardown frees everything the stage still holds.
     drop(stage);
     assert!(script.live_ids().is_empty());
 }
@@ -654,8 +551,6 @@ fn rust_uploads_yield_after_a_slow_section_and_resume_in_submit_order() {
     let slice = pacing.slice();
     let first = stage.frame_if(camera, Some(&mut pacing), |id| {
         seen.push(id);
-        // All results are already ready. Exhaust the time slice deliberately
-        // inside the first atomic upload, independently of worker scheduling.
         thread::sleep(slice + Duration::from_millis(1));
         true
     });
@@ -671,8 +566,6 @@ fn rust_uploads_yield_after_a_slow_section_and_resume_in_submit_order() {
     assert_eq!(seen, ids);
     assert_eq!(stage.facts().live_sections, count);
 
-    // Reclamation must continue on the next stationary frame even when there
-    // are no uploads. After the sweep, the idle path does no renderer work.
     let away = camera_at(100, 100);
     let moved = stage.frame_if(away, Some(&mut pacing), |_| true);
     assert_eq!(moved.reclaimed_sections, DROP_BUDGET_SECTIONS);

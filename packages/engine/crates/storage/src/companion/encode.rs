@@ -50,8 +50,6 @@ pub fn encode(save: &CompanionSave) -> StorageResult<Vec<u8>> {
     Ok(bytes)
 }
 
-/// Sorted emission indices produced by admission; consumed by length preflight
-/// and the caller-buffer writer in canonical ID order.
 struct CompanionEncodePlan {
     record_indices: Vec<usize>,
     lifecycle_indices: Vec<usize>,

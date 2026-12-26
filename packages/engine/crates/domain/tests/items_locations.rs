@@ -1,29 +1,10 @@
-//! Item, drop and container value contracts for `domain`, pinned
-//! against the verified Go baseline.
-//!
-//! The Go oracles are `core.ItemStackLimit`, `core.ItemMaxDurability` and
-//! `core.SmeltingOutput` in `packages/shared/core`, `core.ItemStack.Valid` for
-//! the ordinary slot value, `core.DropID.Valid` for the drop identity, and the
-//! `validFurnaceRef` / `validChestRef` container rules in
-//! `packages/shared/network/protocol/message_container.go`. Each table is
-//! transcribed independently below so the Rust table is compared against the
-//! Go source rather than against itself.
-
 use domain::{
     ChunkPos, ContainerKind, ContainerRef, DomainError, DropId, ItemStack, durability_max,
     is_smelting_product, item_stack_limit, smelting_output,
 };
 
-/// Exclusive upper bound of the registered item numbering, from the Go
-/// `core.ItemIDMax` sentinel: item 0 is the absent item and item 66 is the
-/// first unregistered number.
 const ITEM_ID_MAX: u16 = 66;
 
-/// Independent transcription of the Go `core.ItemStackLimit` switch arms.
-///
-/// The arms are written as the ranges the Go source lists rather than as the
-/// Rust constant array, so a drift in either direction fails here instead of
-/// silently agreeing with itself.
 fn go_item_stack_limit(item: u16) -> Option<u8> {
     match item {
         1..=9 | 14..=29 | 34..=46 | 53 | 54 | 57 | 63 | 64 => Some(64),
@@ -32,8 +13,6 @@ fn go_item_stack_limit(item: u16) -> Option<u8> {
     }
 }
 
-/// Independent transcription of the Go `core.ItemMaxDurability` switch,
-/// including the four armor-domain values it references.
 fn go_durability_max(item: u16) -> Option<u16> {
     match item {
         10 | 30 | 48 => Some(131),
@@ -48,7 +27,6 @@ fn go_durability_max(item: u16) -> Option<u16> {
     }
 }
 
-/// Independent transcription of the Go `core.SmeltingOutput` switch.
 fn go_smelting_output(item: u16) -> Option<u16> {
     match item {
         1 => Some(17),
@@ -65,8 +43,6 @@ fn go_smelting_product(item: u16) -> bool {
     matches!(item, 1 | 7 | 17 | 23 | 24 | 54)
 }
 
-/// Collects the registered item numbers, which is every number below the
-/// sentinel except the absent item.
 fn registered_items() -> impl Iterator<Item = u16> {
     (0..ITEM_ID_MAX).filter(|item| *item != 0)
 }
@@ -96,8 +72,6 @@ fn items_locations_item_tables_match_the_go_source_for_every_id() {
         );
     }
 
-    // The range itself is part of the contract: 1..=65 registered, the sentinel
-    // and everything above it unregistered.
     assert_eq!(item_stack_limit(ITEM_ID_MAX), None);
     assert_eq!(item_stack_limit(ITEM_ID_MAX + 1), None);
     assert_eq!(registered_items().count(), 65);
@@ -112,8 +86,6 @@ fn items_locations_smelting_product_set_is_the_smelting_output_range() {
     products.sort_unstable();
     assert_eq!(products, vec![1, 7, 17, 23, 24, 54]);
 
-    // Every product is reachable from exactly one input, so the derived set and
-    // the input table cannot describe different worlds.
     for product in products {
         let inputs: Vec<u16> = (0..ITEM_ID_MAX)
             .filter(|item| smelting_output(*item) == Some(product))
@@ -138,7 +110,6 @@ fn items_locations_item_stack_empty_is_exactly_the_zero_triple() {
         "the Go rule accepts the empty slot value, so the empty stack must be constructible"
     );
 
-    // The empty form is the only value the absent item number admits.
     assert_eq!(
         ItemStack::try_new(0, 1, 0),
         Err(DomainError::InvalidCount),
@@ -256,10 +227,6 @@ fn items_locations_item_stack_durability_boundaries_follow_the_durability_table(
 
 #[test]
 fn items_locations_broken_equipped_armor_stays_outside_the_ordinary_stack() {
-    // The player-save armor slots keep a worn piece at durability zero. That is
-    // raw historical fidelity for a separately owned slot, not a relaxation of
-    // the ordinary stack rule, so a durable item at durability zero is still
-    // rejected here.
     for armor in 58..=61u16 {
         assert_eq!(
             ItemStack::try_new(armor, 1, 0),
@@ -297,9 +264,6 @@ fn items_locations_chunk_pos_preserves_negative_coordinates() {
 
 #[test]
 fn items_locations_drop_id_retains_an_arbitrary_raw_dimension() {
-    // The Go `core.DropID.Valid` rule checks only the slot range and the
-    // generation, so a dimension the playable set does not name is still a
-    // publishable identity rather than a rejection.
     for dimension in [i32::MIN, -1, 0, 1, i32::MAX] {
         let drop = DropId::try_new(dimension, ChunkPos::new(0, 0), 0, 1)
             .expect("any dimension is retained");
@@ -338,8 +302,6 @@ fn items_locations_drop_id_slot_and_generation_bounds() {
         u32::MAX
     );
 
-    // The slot is reported before the generation, so a doubly invalid identity
-    // fails on the field the Go rule names first.
     assert_eq!(
         DropId::try_new(0, chunk, 32, 0),
         Err(DomainError::InvalidDropSlot)
@@ -384,8 +346,6 @@ fn items_locations_drop_id_orders_by_dimension_chunk_slot_then_generation() {
         ]
     );
 
-    // A reverse-sorted input has to reach the same order, so the comparison is
-    // a total order rather than an artifact of the initial sequence.
     let mut reversed = ordered.clone();
     reversed.reverse();
     reversed.sort();
@@ -417,8 +377,6 @@ fn items_locations_container_ref_furnace_and_chest_slot_bounds() {
         "slot 16 is outside the fixed per-chunk chest array"
     );
 
-    // A furnace slot that is legal for a furnace is not legal for a chest,
-    // because the two arrays have different sizes.
     assert_eq!(
         ContainerRef::try_new(chunk, ContainerKind::Chest, 31, 1),
         Err(DomainError::InvalidContainerSlot)
@@ -441,6 +399,5 @@ fn items_locations_container_ref_furnace_and_chest_slot_bounds() {
 
 #[test]
 fn items_locations_container_kind_orders_furnace_before_chest() {
-    // The furnace variant is the Go zero value, so it has to stay first.
     assert!(ContainerKind::Furnace < ContainerKind::Chest);
 }

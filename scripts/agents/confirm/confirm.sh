@@ -1,11 +1,4 @@
 #!/usr/bin/env bash
-# Mornlea 设备确认 CLI：把确认请求推送到你的设备（优先飞书），收到回复后写入本地。
-# 用法:
-#   confirm.sh ask   --id X-xx --title "..." [--category bounded|architectural] [--question "..."] [--design "..."] [--channel feishu|discussion|none|auto]
-#   confirm.sh wait  --id X-xx [--timeout-min 30] [--sleep-sec 5]
-#   confirm.sh reply --id X-xx --action approve|edit|reject [--text "..."]
-#   confirm.sh status X-xx | confirm.sh list
-# 环境变量: AGENT_CONFIRM_CHANNEL / MORNLEA_CONFIRM_DIR
 set -euo pipefail
 
 DIR="${MORNLEA_CONFIRM_DIR:-$HOME/.mornlea/confirm}"

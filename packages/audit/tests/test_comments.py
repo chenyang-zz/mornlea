@@ -322,7 +322,6 @@ def test_repo_scan_first_party_sources(repo_root: Path) -> None:
         lang = comment_language_for_path(s.path)
         assert lang is not None, f"Unsupported source returned: {s.path}"
         covered_languages.add(lang)
-        # Verify tokenization succeeds without error on all sources
         extract_comments(s.data, lang)
 
     for req_lang in ["rust", "c", "javascript", "gdscript", "python"]:

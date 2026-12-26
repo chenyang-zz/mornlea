@@ -1,10 +1,3 @@
-//! Byte primitives shared by the save codecs.
-
-/// Sequential little-endian reader over an immutable record.
-///
-/// Reads fail closed with [`crate::error::StorageError::Corrupt`] instead of
-/// returning partial values, so a truncated record never yields a half-parsed
-/// entity.
 pub(crate) struct ByteReader<'a> {
     data: &'a [u8],
     offset: usize,
@@ -73,7 +66,6 @@ impl<'a> ByteReader<'a> {
     }
 }
 
-/// Append-only little-endian writer used to build canonical save bytes.
 pub(crate) struct ByteWriter {
     data: Vec<u8>,
 }
@@ -83,8 +75,6 @@ impl ByteWriter {
         Self { data: Vec::new() }
     }
 
-    /// Reuses a caller-owned allocation after the caller has validated the
-    /// complete record, avoiding a fresh logical buffer on every encode.
     pub(crate) fn from_vec(mut data: Vec<u8>) -> Self {
         data.clear();
         Self { data }
@@ -115,9 +105,6 @@ impl ByteWriter {
     }
 }
 
-/// Infallible little-endian writer into a caller-reserved prefix of `dst`.
-///
-/// Every method assumes the caller already proved `pos + write_len <= dst.len()`.
 pub(crate) struct SliceWriter<'a> {
     dst: &'a mut [u8],
     pos: usize,
@@ -168,13 +155,11 @@ impl<'a> SliceWriter<'a> {
         self.pos = end;
     }
 
-    /// Rewrites one little-endian `u32` inside the prefix already written.
     pub(crate) fn patch_u32(&mut self, at: usize, value: u32) {
         self.dst[at..at + 4].copy_from_slice(&value.to_le_bytes());
     }
 }
 
-/// Reports whether every byte in `data` is zero.
 pub(crate) fn is_zero(data: &[u8]) -> bool {
     data.iter().all(|&byte| byte == 0)
 }

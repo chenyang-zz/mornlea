@@ -134,7 +134,6 @@ impl INode for MornleaClientBridge {
 impl MornleaClientBridge {
     #[cfg(feature = "runtime-qualification")]
     pub(crate) fn qualification_panic_result(&mut self) -> VarDictionary {
-        // The expected probe panic must not masquerade as an uncaught engine error.
         let previous = std::panic::take_hook();
         std::panic::set_hook(Box::new(|_| {
             eprintln!("[mornlea-rust-session] expected-native-panic");

@@ -81,9 +81,6 @@ pub(crate) fn classify(quad: &DecodedQuad) -> QuadClass {
     }
 }
 
-/// Axial-face vertex position: the cell corner offset by the positive-face
-/// step, plus the U and V corner parameters scaled by the quad's extent
-/// (1x1 for corner-height quads, `w`/`h` for merged quads).
 fn axial_position(face: Face, base: [f32; 3], u: f32, v: f32) -> [f32; 3] {
     let axis = face.axis();
     let ua = (axis + 1) % 3;
@@ -96,9 +93,6 @@ fn axial_position(face: Face, base: [f32; 3], u: f32, v: f32) -> [f32; 3] {
     position
 }
 
-/// Cross-diagonal vertex position: U is the horizontal walk along the
-/// diagonal and V the vertical rise; diagonal B mirrors the horizontal
-/// walk so the plane spans (x+1, z) to (x, z+1).
 fn diagonal_position(face: Face, base: [f32; 3], corner: usize) -> [f32; 3] {
     let s = CU[corner];
     let mut position = base;
@@ -112,10 +106,6 @@ fn diagonal_position(face: Face, base: [f32; 3], corner: usize) -> [f32; 3] {
     position
 }
 
-/// World-space UV of one final vertex position under the wgpu convention:
-/// X faces project (z, -y), Y faces (z, x), Z faces (x, -y), and the cross
-/// diagonals pin (x, -y) explicitly because their face field carries no
-/// axis semantics.
 fn face_uv(face: Face, position: [f32; 3]) -> [f32; 2] {
     match face {
         Face::NegX | Face::PosX => [position[2], -position[1]],
@@ -145,9 +135,6 @@ pub(crate) fn expand(quad: &DecodedQuad) -> ExpandedQuad {
             ),
             Shape::PlantDiagonal => (diagonal_position(quad.face, base, corner), 0),
         };
-        // Corner-height lift: a nonzero raw height places the vertex on
-        // the cell's top layer at (raw + 1) / 16; zero leaves the
-        // axis-face position, which is the block base for base corners.
         if raw != 0 {
             position[1] = f32::from(quad.y) + (f32::from(raw) + 1.0) / 16.0;
         }

@@ -1,6 +1,3 @@
-//! Bake the HUD sheet once per canvas from Mornlea's registered material layers
-//! and the original bitmap glyphs and meter silhouettes.
-
 use crate::bridge::{ATLAS_LAYER_BYTES, ATLAS_PIXELS_PATH};
 use domain::items::ITEM_ID_MAX;
 use godot::classes::{FileAccess, Image, ImageTexture, Texture2D, image::Format};
@@ -23,8 +20,6 @@ enum Icon {
     Block(usize, usize),
 }
 
-// Item id is the stable index. Layer numbers refer to the project's RGBA8
-// material atlas. A block samples its top and side, a sprite uses mip zero.
 const ITEMS: [(&str, Icon); ITEM_ID_MAX as usize] = {
     use Icon::*;
     [

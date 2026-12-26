@@ -1,21 +1,13 @@
 use super::*;
 
-/// Input byte length for runtime tree geometry.
 pub(crate) const TREE_BLOCKS_INPUT_BYTES: usize = 28;
-/// Only valid wire layout version for `MTB1` inputs.
 pub(crate) const TREE_BLOCKS_LAYOUT: u32 = 1;
-/// Output byte length per tree block record.
 pub(crate) const TREE_BLOCKS_RECORD_BYTES: usize = 8;
-/// Output header length (`count: u32`).
 pub(crate) const TREE_BLOCKS_COUNT_BYTES: usize = 4;
-/// Static output upper bound in bytes (`count` + max records).
 pub(crate) const TREE_BLOCKS_MAX_OUTPUT_BYTES: usize =
     TREE_BLOCKS_COUNT_BYTES + TREE_BLOCKS_MAX_RECORDS * TREE_BLOCKS_RECORD_BYTES;
-/// Maximum valid root Y (inclusive): the tallest normal oak (height 7) reaches
-/// `root_y + 8`, so higher roots are rejected rather than clipped.
 const TREE_BLOCKS_MAX_ROOT_Y: i32 = WORLD_MAX_Y - 9;
 
-/// Runtime tree geometry request: world seed and sapling root coordinates.
 pub(crate) struct TreeBlocksRequest {
     pub seed: i64,
     pub x: i32,
@@ -23,7 +15,6 @@ pub(crate) struct TreeBlocksRequest {
     pub z: i32,
 }
 
-/// Single runtime tree block record relative to the root cell.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) struct TreeBlock {
     pub dx: i8,
@@ -32,9 +23,6 @@ pub(crate) struct TreeBlock {
     pub block: u16,
 }
 
-/// Parses and validates a 28-byte `MTB1` layout-1 tree request, rejecting
-/// roots outside `[WORLD_MIN_Y, TREE_BLOCKS_MAX_ROOT_Y]` or whose `+/-2` X/Z
-/// neighborhood would overflow `i32`.
 pub(crate) fn parse_tree_blocks_input(bytes: &[u8]) -> Option<TreeBlocksRequest> {
     if bytes.len() != TREE_BLOCKS_INPUT_BYTES
         || &bytes[0..4] != b"MTB1"
@@ -48,7 +36,6 @@ pub(crate) fn parse_tree_blocks_input(bytes: &[u8]) -> Option<TreeBlocksRequest>
         y: read_i32(bytes, 20),
         z: read_i32(bytes, 24),
     };
-    // Reject roots whose `+/-2` horizontal neighborhood would wrap `i32`.
     let neighborhood_fits = request.x.checked_add(2).is_some()
         && request.x.checked_sub(2).is_some()
         && request.z.checked_add(2).is_some()
@@ -57,8 +44,6 @@ pub(crate) fn parse_tree_blocks_input(bytes: &[u8]) -> Option<TreeBlocksRequest>
     (neighborhood_fits && fits_world_height).then_some(request)
 }
 
-/// Derives a normal oak (`rare = false`, `branch_count = 0`, height `5..=7`,
-/// standard or fluffy canopy) from `(seed, root)` using `TREE_BLOCKS_SALT`.
 fn runtime_oak_tree(request: &TreeBlocksRequest) -> OakTree {
     let hash = ore_hash(
         request.seed,
@@ -79,11 +64,6 @@ fn runtime_oak_tree(request: &TreeBlocksRequest) -> OakTree {
     }
 }
 
-/// Traverses normal-oak runtime geometry relative to the root cell in fixed
-/// `dy -> dz -> dx` order (trunk base at `(0, 0, 0)` first), reusing
-/// `oak_tree_block_at`.
-///
-/// Returns `None` if `emit` returns `false` or the 128-record cap is exceeded.
 pub(crate) fn visit_tree_blocks(
     request: &TreeBlocksRequest,
     mut emit: impl FnMut(TreeBlock) -> bool,
@@ -123,7 +103,6 @@ pub(crate) fn visit_tree_blocks(
     Some(count)
 }
 
-/// Compute runtime tree block geometry: offsets relative to the root coordinate.
 pub(crate) fn tree_blocks(request: &TreeBlocksRequest) -> Option<Vec<TreeBlock>> {
     let mut records = Vec::with_capacity(TREE_BLOCKS_MAX_RECORDS);
     let count = visit_tree_blocks(request, |record| {
@@ -134,8 +113,6 @@ pub(crate) fn tree_blocks(request: &TreeBlocksRequest) -> Option<Vec<TreeBlock>>
     Some(records)
 }
 
-/// Encodes tree block records as `count: u32` LE plus 8-byte records with
-/// reserved bytes zeroed for deterministic wire output.
 pub(crate) fn encode_tree_blocks(records: &[TreeBlock], out: &mut [u8]) {
     debug_assert_eq!(
         out.len(),
@@ -152,12 +129,3 @@ pub(crate) fn encode_tree_blocks(records: &[TreeBlock], out: &mut [u8]) {
         out[offset + 6..offset + 8].fill(0);
     }
 }
-
-// ---- Shared worldgen wire header (`MGW1`, layout 3) ----
-//
-// Layout (566 bytes): magic `MGW1` (4) + layout version 3 (4) + seed (8)
-// + min_y (4) + max_y (4) + 15 material IDs as LE u16 (30, ending with
-// `water` at offset 50 and `short_grass` at offset 52) + 512-byte `perm`
-// starting at offset 54 (no trailing reserved padding).
-// Chunk requests append `chunk_x`/`chunk_z` (8 bytes); probe requests append
-// `record_count` (4 bytes) plus 16-byte `(mode, wx, wy, wz)` records.

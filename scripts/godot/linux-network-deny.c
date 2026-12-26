@@ -11,8 +11,6 @@
 #include <sys/syscall.h>
 #include <unistd.h>
 
-/* The qualification process and its children may use local IPC, but cannot
- * create network sockets. Fail closed if seccomp cannot install the policy. */
 int main(int argc, char **argv) {
     if (argc < 2) {
         fprintf(stderr, "usage: linux-network-deny EXECUTABLE [ARGUMENTS...]\n");
@@ -49,8 +47,6 @@ int main(int argc, char **argv) {
         perror("Linux qualification could not deny network access");
         return 1;
     }
-    /* Verify the installed policy in the process inherited by Godot. This
-     * keeps network operations entirely outside presentation Python. */
     const int network_families[] = {AF_INET, AF_INET6, AF_PACKET};
     for (size_t index = 0; index < sizeof(network_families) / sizeof(network_families[0]); index++) {
         errno = 0;

@@ -1,5 +1,3 @@
-//! `save.hostile`: the hostile-mob aggregate save (`hostile_mobs.bin`).
-
 use crate::bytes::{ByteReader, SliceWriter};
 use crate::error::{StorageResult, corrupt};
 use crate::identity::PlayerId;
@@ -19,8 +17,6 @@ const MAX_Y: f32 = 320.0;
 const MAX_HEALTH: f32 = 20.0;
 const COOLDOWN_PERIOD_TICKS: u8 = 20;
 
-/// One persisted hostile mob. Path and planning generation are deliberately
-/// absent: they are runtime-derived and re-planned on the first tick.
 #[derive(Clone, Debug, PartialEq)]
 pub struct HostileMob {
     pub id: u64,

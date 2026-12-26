@@ -1,7 +1,3 @@
-//! 3x3x3 section-neighborhood boundary tests for greedy meshing, verifying
-//! that border blocks cull faces against adjacent sections. Shared fixtures
-//! live in `greedy/support_tests.rs`.
-
 use super::mesh_section;
 use super::support_tests::{STONE_ID, base_input, dark_light, parse, set_block};
 
