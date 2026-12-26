@@ -599,6 +599,12 @@ fn terrain_upload_preserves_vertex_order_and_lighting_channels() {
 
 #[test]
 fn terrain_shaders_do_not_require_mesh_normals() {
+    let strip_comments = |source: &str| {
+        source
+            .lines()
+            .map(|line| line.split("//").next().unwrap())
+            .collect::<String>()
+    };
     for shader in [
         include_str!(
             "../../../../../../apps/mornlea-godot/features/world/terrain_near/terrain_near_opaque.gdshader"
@@ -610,13 +616,14 @@ fn terrain_shaders_do_not_require_mesh_normals() {
             "../../../../../../apps/mornlea-godot/features/world/terrain_near/terrain_near_water.gdshader"
         ),
     ] {
-        let code = shader
-            .lines()
-            .map(|line| line.split("//").next().unwrap())
-            .collect::<String>();
+        let code = strip_comments(shader);
         assert!(code.contains("unshaded"));
         assert!(!code.contains("NORMAL"));
     }
+    let shared = strip_comments(include_str!(
+        "../../../../../../apps/mornlea-godot/features/world/terrain_near/shading.gdshaderinc"
+    ));
+    assert!(!shared.contains("NORMAL"));
 }
 
 #[test]

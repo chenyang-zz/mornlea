@@ -24,6 +24,8 @@
 shader_type spatial;
 render_mode unshaded, cull_disabled, depth_draw_always;
 
+#include "res://features/world/terrain_near/shading.gdshaderinc"
+
 // Raw pixel data of the generated atlas; the Rust renderer builds the
 // layered texture from assets/generated/atlas.rgba8 and assigns it here,
 // because the raw bytes are not a Godot texture resource and Python must
@@ -43,18 +45,5 @@ void vertex() {
 
 void fragment() {
 	vec4 texel = texture(atlas, vec3(UV, terrain_data.w));
-	float level = clamp(daylight, 0.0, 1.0);
-	float gate = clamp((level - 0.15) / 0.35, 0.0, 1.0);
-	float day_t = gate * gate * (3.0 - 2.0 * gate);
-	float night_amb = mix(0.3, 1.0, day_t);
-	float night_expo = mix(0.5, 1.0, day_t);
-	float sky = terrain_data.y / 15.0;
-	float block = terrain_data.z / 15.0;
-	float base = max((0.08 + sky * (level - 0.08)) * night_amb, block);
-	vec3 linear = pow(texel.rgb, vec3(2.2)) * (terrain_data.x * base * night_expo);
-	ALBEDO = clamp(
-		(linear * (2.51 * linear + 0.03)) / (linear * (2.43 * linear + 0.59) + 0.14),
-		vec3(0.0),
-		vec3(1.0)
-	);
+	ALBEDO = terrain_near_shade(texel.rgb, terrain_data, daylight);
 }

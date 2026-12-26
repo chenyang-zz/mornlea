@@ -165,7 +165,7 @@ collect_project_text_files() {
         ;;
     esac
     case "${source_path}" in
-      *.cfg|*.gd|*.gdextension|*.godot|*.import|*.json|*.py|*.pyi|*.tres|*.tscn)
+      *.cfg|*.gd|*.gdextension|*.gdshader|*.gdshaderinc|*.godot|*.import|*.json|*.py|*.pyi|*.tres|*.tscn)
         printf '%s\0' "${source_path}"
         ;;
     esac
@@ -248,7 +248,7 @@ validate_uid_policy() {
     esac
     sidecar="${source_path}.uid"
     [[ -f "${sidecar}" ]] || reject "Godot identity sidecar is missing: ${relative_path}.uid"
-  done < <(find "${project_root}" -type f \( -name '*.gd' -o -name '*.gdshader' -o -name '*.gdextension' \) -print0)
+  done < <(find "${project_root}" -type f \( -name '*.gd' -o -name '*.gdshader' -o -name '*.gdshaderinc' -o -name '*.gdextension' \) -print0)
 }
 
 validate_comment_language() {
