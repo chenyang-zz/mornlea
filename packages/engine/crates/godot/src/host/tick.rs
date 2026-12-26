@@ -32,7 +32,9 @@ impl MornleaFeatureHost {
             }
         }
         let mesh_budget = self.mesh_budget;
-        let Ok(work) = ClientWorkBudget::try_new(RUST_STEP_MESSAGE_BUDGET, mesh_budget) else {
+        let Ok(work) = ClientWorkBudget::try_new(RUST_STEP_MESSAGE_BUDGET, mesh_budget)
+            .map(|w| w.with_far_terrain(false))
+        else {
             self.last_rust_failure = "step:InvalidInput".to_string();
             return;
         };
