@@ -42,23 +42,10 @@ LEGACY_IDENTITY_PATTERN = re.compile(_tok(r"(?i)(?:minecraft[-_]", r"go|mc", r"g
 # File path to expected match count in legacy identity allowlist
 EXPECTED_LEGACY_IDENTITY_ALLOWANCES: dict[str, int] = {
     "packages/engine/crates/server/src/runtime/config/resolve.rs": 1,
-    "packages/shared/config/config.go": 1,
-    "packages/shared/config/migration_test.go": 18,
-    "packages/shared/profile/profile.go": 1,
-    "packages/shared/profile/profile_test.go": 18,
-    "packages/client/cmd/mornlea/run_test.go": 1,
-    "packages/server/cmd/mornlea-server/main_test.go": 1,
-    "packages/server/storage/backup.go": 1,
-    "packages/server/storage/backup_test.go": 4,
 }
 
 CURRENT_IDENTITY_ROOTS = [
-    "go.work",
     "packages/contracts",
-    "packages/server",
-    "packages/shared",
-    "packages/client",
-    "packages/tools",
     "packages/audit",
     "packages/engine/Cargo.toml",
     "packages/engine/Cargo.lock",
@@ -100,15 +87,15 @@ def test_native_engine_library_identity(repo_root: Path) -> None:
     assert "@rpath/libmornlea_engine.dylib" in build_rs
     assert "libmornlea_mesh.dylib" not in build_rs
 
-    makefile = (repo_root / "Makefile").read_text(encoding="utf-8")
-    assert "libmornlea_engine.dylib" in makefile
-    assert "libmornlea_mesh.dylib" not in makefile
+    deploy_dylib = (repo_root / "scripts" / "engine" / "deploy-dylib.sh").read_text(
+        encoding="utf-8"
+    )
+    assert "libmornlea_engine.dylib" in deploy_dylib
+    assert "libmornlea_mesh.dylib" not in deploy_dylib
 
-    native_go = (
-        repo_root / "packages" / "shared" / "nativeabi" / "native.go"
-    ).read_text(encoding="utf-8")
-    assert "-lmornlea_engine" in native_go
-    assert "-lmornlea_mesh" not in native_go
+    makefile = (repo_root / "Makefile").read_text(encoding="utf-8")
+    assert "scripts/engine/deploy-dylib.sh" in makefile
+    assert "libmornlea_mesh.dylib" not in makefile
 
     for rel in [
         "instructions/architecture.md",
@@ -125,23 +112,15 @@ def test_native_engine_library_identity(repo_root: Path) -> None:
 
 def test_mornlea_current_identity(repo_root: Path) -> None:
     """Verify repository root identity, forbidden identity tokens, and legacy identity allowlist."""
-    # Root go.mod must not exist: go.work coordinates all modules
     assert not (repo_root / "go.mod").exists(), "Repository root must not retain go.mod"
 
     help_res = run_cmd(["make", "help"], cwd=repo_root)
     assert help_res.returncode == 0
-    assert (
-        "make build-linux-server 构建 Linux amd64 专服与同目录 Rust .so"
-        in help_res.stdout
-    )
-
-    local_check = (repo_root / "scripts/ci/local-check.sh").read_text(encoding="utf-8")
-    assert "make ci-native-linux" in local_check
 
     # Total allowance count assertions
     total_expected_matches = sum(EXPECTED_LEGACY_IDENTITY_ALLOWANCES.values())
-    assert len(EXPECTED_LEGACY_IDENTITY_ALLOWANCES) == 9
-    assert total_expected_matches == 46
+    assert len(EXPECTED_LEGACY_IDENTITY_ALLOWANCES) == 1
+    assert total_expected_matches == 1
 
     actual_allowance_matches: dict[str, int] = {
         k: 0 for k in EXPECTED_LEGACY_IDENTITY_ALLOWANCES
@@ -219,7 +198,6 @@ def test_claude_imports_agent_guidance(repo_root: Path) -> None:
     claude_paths = [
         repo_root / "CLAUDE.md",
         repo_root / "packages" / "engine" / "CLAUDE.md",
-        repo_root / "packages" / "client" / "cmd" / "mornlea" / "CLAUDE.md",
     ]
     for p in claude_paths:
         assert p.is_file(), f"{p} must exist"

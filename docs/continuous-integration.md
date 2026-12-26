@@ -1,6 +1,6 @@
 ---
 doc_id: continuous-integration
-doc_revision: 2026-12-26.1
+doc_revision: 2026-12-26.2
 language: en
 counterpart: continuous-integration.zh.md
 ---
@@ -22,4 +22,4 @@ Run `python3 scripts/ci/check-source.py` from the repository root to check stage
 
 - New, copied and renamed production files may contain up to **500 physical lines**, including comments, blank lines and a final line without a newline. A file that already exceeds the limit at the same path can still be edited. Once it fits, subsequent commits must keep it within the limit.
 - For new paths, use `remote/transport.rs` when a `remote/` directory exists in the proposed commit. Both `remote_transport.rs` beside that directory and `remote/remote_transport.rs` repeat the module name. The base file `remote.rs` can stay beside the directory. Existing paths can stay in place.
-- Tests follow the placement rule only. Keep discovery markers when moving them, for example `remote/transport_test.go`.
+- Tests follow the placement rule only. Keep discovery markers when moving them, for example `tests/test_transport.py`.

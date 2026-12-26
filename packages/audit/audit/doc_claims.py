@@ -13,8 +13,8 @@ BASELINE_VERSION_MAPPINGS = [
     {
         "name": "benchmark scenario",
         "doc_pattern": r"benchmark scenario v(\d+)",
-        "source_path": "packages/client/cmd/mornlea/benchmark/benchmark.go",
-        "code_pattern": r"scenarioVersion\s*=\s*(\w+)",
+        "source_path": "testdata/godot-pilot/baseline-manifest.json",
+        "code_pattern": r'"benchmark_scenario_version"\s*:\s*(\d+)',
     },
 ]
 

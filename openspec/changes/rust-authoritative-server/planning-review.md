@@ -27,7 +27,7 @@ Locations: [execution contract](plans/00-execution.md), line49; [session packet]
 
 `submit` requires a strictly increasing sequence at arrival and immediately commits that water mark. Current Go ingress does not prefilter sequence; `Engine.Step` sorts the tick batch and then checks the last applied sequence. The sealed positive authority fixture arrives as `9/select2`, `9/place`, `8/select1`, and executes 8 before the first 9. The proposed admission policy rejects 8 and changes the frozen result.
 
-Evidence: [engine_step.go](../../../packages/server/sim/runtime/engine_step.go), lines68 and96; [session_ingress.go](../../../packages/server/server/session_ingress.go), line373; [command_order_oracle_test.go](../../../packages/server/sim/runtime/command_order_oracle_test.go), line114.
+Evidence: `packages/server/sim/runtime/engine_step.go`, lines68 and96; `packages/server/server/session_ingress.go`, line373; `packages/server/sim/runtime/command_order_oracle_test.go`, line114.
 
 Required decision: distinguish queue admission from applied-sequence authority, freeze duplicate/out-of-order handling, and execute the sealed fixture through the real `submit` to `advance_tick` path.
 
@@ -37,7 +37,7 @@ Locations: [specification](specs/rust-authoritative-server/spec.md), line32; [co
 
 The spec says stale actions receive equivalent rejection. The sealed Go stale-sequence case is a silent discard with no `CommandRejection`. The plan does not map each `ServerEndpoint::submit` error to wire response, disconnection or silent no-effect. The v45 rejection vocabulary has no stale-sequence or Capacity reason; an implementation cannot invent either while preserving v45.
 
-Evidence: [authority producer](../../../packages/server/sim/runtime/command_order_oracle_test.go), lines319,702 and729; [command_rejected.rs](../../../packages/engine/crates/protocol/src/command_rejected.rs), lines7–21.
+Evidence: authority producer (`packages/server/sim/runtime/command_order_oracle_test.go`), lines319,702 and729; [command_rejected.rs](../../../packages/engine/crates/protocol/src/command_rejected.rs), lines7–21.
 
 Required decision: state the observable result for every rejection class, separate offline classification from wire publication, and freeze identical Memory/TCP mappings without changing the protocol.
 
@@ -57,7 +57,7 @@ Locations: [mutation packet](plans/01-server-slices.md), line17; [world mutation
 
 The packet describes one target/world change with a matching debit or credit. Existing mining also needs progress, target/tool-switch reset, tool durability, two-block door/bed footprints and container contents. Human products become world drops, while companion products are credited to inventory. Container removal and output capacity must be preflighted and committed together; a single-target signature without declared footprint and output ports does not settle that behavior.
 
-Evidence: [mining.go](../../../packages/server/sim/entity/mining.go), lines136,403,710,766 and799; [companion_mining_test.go](../../../packages/server/sim/entity/companion_mining_test.go), line176.
+Evidence: `packages/server/sim/entity/mining.go`, lines136,403,710,766 and799; `packages/server/sim/entity/companion_mining_test.go`, line176.
 
 Required decision: assign progress-state ownership, freeze bounded multi-block/per-chunk observations and actor-specific output types, and define the world/container/tool/inventory/drop atomic preflight and commit. Add cross-chunk door/bed, full-drop capacity and full companion inventory cases.
 
@@ -67,7 +67,7 @@ Locations: [crop packet](plans/01-server-slices.md), line33; [survival packet](p
 
 The actual random-tick path includes sapling tree growth, dry farmland degradation, grass spread and snow/melt branches beyond the packet's crop/trample list. Eating requires inventory/hunger atomic ownership despite survival excluding inventory. Tilling, bone meal, bucket operations, armor equipment, quick move and panel drop have no explicit algorithm and acceptance mapping in the current nodes.
 
-Evidence: [environment.go](../../../packages/server/sim/realm/environment.go), line1053; [eating.go](../../../packages/server/sim/entity/eating.go), line58.
+Evidence: `packages/server/sim/realm/environment.go`, line1053; `packages/server/sim/entity/eating.go`, line58.
 
 Required decision: enumerate every supported command and rule branch into a concrete node, owned source/test files and a decidable case. Inventory discovery may expose missing rows; it cannot silently grant unspecified work to the nearest provider.
 
@@ -77,7 +77,7 @@ Locations: [replay helpers](plans/02-core-seams.md), line21; [common provider pr
 
 Labels such as wet neighbor, exact recipe, deterministic carry and restart parity do not provide a concrete input schedule, expected event/state value, error class or budget counter. Helper parameter types and the real single-phase provider invocation are not fully declared. Farmland omits the scan window, candidate ordering, reservation and reinsertion policy; furnace progression omits the fact that invalid input/full output also pauses remaining fuel.
 
-Evidence: [environment.go](../../../packages/server/sim/realm/environment.go), lines16 and459, uses radius4 and a two-layer 162-read reservation; [furnace.go](../../../packages/server/sim/entity/furnace.go), line50, pins pause behavior. Other actor, projectile and sleep packets have the same need for explicit formulas/order and concrete boundary rows.
+Evidence: `packages/server/sim/realm/environment.go`, lines16 and459, uses radius4 and a two-layer 162-read reservation; `packages/server/sim/entity/furnace.go`, line50, pins pause behavior. Other actor, projectile and sleep packets have the same need for explicit formulas/order and concrete boundary rows.
 
 Required decision: give each node its non-obvious ordered algorithm, exact numeric boundaries and source-bound input/expected table. Declare helper types and ensure provider tests call real code independently of the contract double. Read-only legacy files supply evidence; they must not transfer design responsibility to workers.
 
@@ -87,7 +87,7 @@ Location: [projectile packet](plans/01-server-slices.md), line51.
 
 The 128/129 case is described as a reported rejection. Current production spawning evicts the minimum projectile ID at capacity and successfully inserts the new projectile. The Go regression asserts that the new ID exists and the oldest one disappears.
 
-Evidence: [projectile.go](../../../packages/server/sim/entity/projectile.go), line145; [projectile_set_test.go](../../../packages/server/sim/entity/projectile_set_test.go), line45.
+Evidence: `packages/server/sim/entity/projectile.go`, line145; `packages/server/sim/entity/projectile_set_test.go`, line45.
 
 Required decision: distinguish defensive collection insertion rejection from production spawning/eviction, and freeze the exact retained IDs and removal observations for the 129th spawn.
 
@@ -97,7 +97,7 @@ Location: [container packet](plans/01-server-slices.md), line43. The [readiness 
 
 The packet requires token/revision validation and token invalidation at close. Accepted `ContainerMove` carries `ContainerRef` plus from/to; the reference has chunk/kind/slot/generation. Go checks server-owned viewer relationships, generation and distance. No input token/revision exists. If the terms mean server-internal state, their owner and matching policy are unspecified.
 
-Evidence: [inventory.rs](../../../packages/engine/crates/domain/src/input/inventory.rs), line121; [container.go](../../../packages/server/sim/entity/container.go), lines25 and169.
+Evidence: [inventory.rs](../../../packages/engine/crates/domain/src/input/inventory.rs), line121; `packages/server/sim/entity/container.go`, lines25 and169.
 
 Required decision: freeze checks using available validated facts, define any private session/view state explicitly, and cover delayed move after close without expanding the wire contract.
 
@@ -107,7 +107,7 @@ Locations: [store packets](plans/01-server-slices.md), lines75–79; [save decla
 
 The mailbox schedules encoded work, but the plan does not assign an exact filesystem backend/commit algorithm. Recovery refers to a last complete checkpoint and corrupt/torn journal without defining either. Existing region persistence has a payload-sync, inactive-bank write and bank-sync boundary; the recovery oracle can return old payload with a newer logical revision and `NeedsRewrite`, without writing during load. F1 Rust storage supplies codecs and bank selection, not a complete I/O owner.
 
-Evidence: [region.go](../../../packages/server/storage/chunk/region.go), lines414–435; [region_recovery_test.go](../../../packages/server/storage/chunk/region_recovery_test.go), lines21–43.
+Evidence: `packages/server/storage/chunk/region.go`, lines414–435; `packages/server/storage/chunk/region_recovery_test.go`, lines21–43.
 
 Required decision: freeze the disk backend owner/files, codec-to-file mapping, durability ticket boundary, bank selection and exact crash points. Do not leave a worker to invent a journal or global checkpoint policy. Specify compatible recovery/rollback observations and validation before mutable access.
 
@@ -117,7 +117,7 @@ Locations: [shutdown packet](plans/04-refined-nodes.md), line31; [store interfac
 
 The packet needs final-reducer, worker-cancel, sync, close, clock and lease-release ports. S3 lists only submit/poll/poll_tick/flush and does not decide whether flush includes sync/close. Timeout is described but absent from the closed `ServerError` list. The error return does not explain how phase/outstanding/retry information survives. These gaps prevent a worker from implementing precise once-only phase retries.
 
-Evidence: [shutdown.go](../../../packages/server/server/shutdown.go), line175, keeps distinct sync/close progress.
+Evidence: `packages/server/server/shutdown.go`, line175, keeps distinct sync/close progress.
 
 Required decision: freeze the phase enum, callable lifecycle ports, clock injection and complete failure report. State what the next call does after failure in each phase; completed sync must not repeat merely because close failed.
 
@@ -127,7 +127,7 @@ Locations: [Agent packet](plans/01-server-slices.md), line81; [S4 interface](pla
 
 A real plan request requires lease/client/run/snapshot/digest/deadline/MCP endpoint/capability identity. Existing host behavior registers a frozen snapshot and owns MCP, Acquire/Heartbeat/Cancel/Release and memory/dialogue/reconcile flows. No F2 node/files define those owners; S4 submit/poll has no cancel/close lifecycle. Release failure after persistence must retain the same frozen lease, MCP server and snapshot registry for retry, which is not in the current shutdown packet.
 
-Evidence: [agent_client.go](../../../packages/shared/companion/agent_client.go), lines100–114; [companion_agent.go](../../../packages/server/server/companion_agent.go), lines616 and642; [host_shutdown.go](../../../packages/server/server/host_shutdown.go), lines105–150. Existing host shutdown tests pin retry with the same frozen lease and registry/MCP retention.
+Evidence: `packages/shared/companion/agent_client.go`, lines100–114; `packages/server/server/companion_agent.go`, lines616 and642; `packages/server/server/host_shutdown.go`, lines105–150. Existing host shutdown tests pin retry with the same frozen lease and registry/MCP retention.
 
 Required decision: assign these responsibilities and files, freeze request/snapshot/lease types and source-tick/digest lifetimes, and include cancel/release/retry ports in the shared landing. Keep the independent Python service boundary and bounded tick ownership.
 
@@ -145,7 +145,7 @@ Location: [capacity measurement packet](plans/04-refined-nodes.md), line15.
 
 The report separately measures queued, worker-held and retry jobs but does not explicitly include completed-but-unconsumed jobs. Go `saveCompletions` retains `Job.Snapshots` until the tick drains or moves it to retry. This ownership transfer can leave the 4 MiB proof incomplete if completion backlog is not sampled and included in ticket deduplication.
 
-Evidence: [world.go](../../../packages/server/server/persistence/world.go), lines263 and272.
+Evidence: `packages/server/server/persistence/world.go`, lines263 and272.
 
 Required decision: include a completion lane, sample enqueue/consume boundaries, and freeze the ownership sum/deduplication rule with a schedule that combines queued, held, completed and retry states.
 
@@ -179,7 +179,7 @@ Locations: [save declarations](plans/02-core-seams.md), line29; [scheduler packe
 
 Private authority/save state produces dirty, urgent, unload and metadata work, but S3 submit consumes an already encoded request and poll_tick receives only tick/budget. No exact seam gives the scheduler snapshots, returns failed ownership or applies committed revisions to authority. Current Go retains per-key committed/uncommitted results and rejects impossible acknowledgment revisions. The named Schedule/Retry/Backpressure/Flush filter does not execute several SaveCompletion/SaveError regressions.
 
-Evidence: [world.go](../../../packages/server/server/persistence/world.go), line284; `TestSaveErrorAcknowledgesOnlyCommittedAndRetainsUncommitted` and existing SaveCompletion cases.
+Evidence: `packages/server/server/persistence/world.go`, line284; `TestSaveErrorAcknowledgesOnlyCommittedAndRetainsUncommitted` and existing SaveCompletion cases.
 
 Required decision: freeze bounded snapshot selection, ownership transfer, per-ticket/per-key completion and acknowledgment interfaces; state partial, stale and future revision outcomes and select their real oracles.
 

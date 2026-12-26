@@ -3,27 +3,14 @@ set -euo pipefail
 
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
 platform=$(scripts/ci/platform-id.sh)
-make ci-preflight
-make ci-rust-quality
 case "$platform" in
-    linux-amd64)
-        make ci-native-linux
-        make ci-linux-quality
-        make ci-race-server
-        make ci-race-rest
-        make ci-integration-server
-        ;;
-    macos-arm64|macos-x86_64)
-        make ci-native-macos
-        make ci-verify-macos-artifact
-        make build
-        make vet
-        make test-race
-        scripts/ci/run-integration-server.sh
-        make ci-integration-client
-        ;;
+    linux-amd64|macos-arm64|macos-x86_64) ;;
     *) echo "Unsupported validation platform: $platform" >&2; exit 1 ;;
 esac
+
+make ci-preflight
+make ci-rust-quality
+make ci-integration-server
 
 scripts/ci/doctor.sh godot-static
 make godot-project-check
@@ -36,9 +23,9 @@ elif [[ -n "$(git status --porcelain --untracked-files=no)" ]]; then
 else
     base=$(git rev-parse --verify -q HEAD^ || git hash-object -t tree /dev/null)
 fi
-if git diff --quiet "$base" -- Makefile go.work go.work.sum apps/mornlea-godot \
-    packages/audit/tests/test_godot.py packages/audit/audit packages/client/{assets,client,cmd/mornlea-godot-core,mesh,presentation,render,runtime} \
-    packages/{client,server,tools}/go.{mod,sum} packages/{contracts,engine,shared} scripts/{ci,engine,godot}; then
+if git diff --quiet "$base" -- Makefile apps/mornlea-godot assets/packs/pastelcraft \
+    packages/audit/tests/test_godot.py packages/audit/audit \
+    packages/contracts packages/engine scripts/{ci,engine,godot}; then
     exit 0
 else
     result=$?

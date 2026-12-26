@@ -5,7 +5,7 @@ This crate owns v45 framing, packet codecs, and negotiation admission. Its produ
 ## Wire boundary
 
 - `src/frame.rs` owns the canonical uvarint length and packet ID. The length excludes its own prefix and limits the body to 2 MiB. `read_frame_ref` borrows one complete frame and reports bytes consumed. Reject empty, oversized, truncated, and noncanonical frames before exposing payload.
-- `src/registry.rs` dispatches on direction, state, and ID. The same ID can name different packets. Preserve the [Go v45 registry](../../../shared/network/protocol/registry.go). Keep exhaustive client and server enums and reject unknown keys. The registry's small payload cap is 64 KiB. Compressed snapshots use their own limits.
+- `src/registry.rs` dispatches on direction, state, and ID. The same ID can name different packets. Keep exhaustive client and server enums and reject unknown keys. The registry's small payload cap is 64 KiB. Compressed snapshots use their own limits.
 - `src/admission.rs` checks raw decoded hello and login values. Keep structural decoding separate so a structurally valid older hello reaches the version mismatch reply. Return stable typed errors.
 - Validate fields, size, then destination capacity before publishing into a caller buffer. Failure leaves the destination intact. Success writes only the exact prefix. Preserve per-family error order and the original ordering of bounded batches.
 

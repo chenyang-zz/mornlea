@@ -10,16 +10,16 @@ reject() {
   failures=1
 }
 
-legacy_targets=(build test run companion-agent-check)
+independent_targets=(rust-check companion-agent-check companion-agent-integration)
 makefile="${repository_root}/Makefile"
-for target in "${legacy_targets[@]}"; do
+for target in "${independent_targets[@]}"; do
   recipe="$(awk -v target="${target}" '
     $0 ~ "^"target":" {active=1; next}
     active && /^[^[:space:]#].*:/ {exit}
     active {print}
   ' "${makefile}")"
   if printf '%s\n' "${recipe}" | grep -E 'scripts/godot|godot-' >/dev/null; then
-    reject "legacy make target ${target} must stay independent of Godot"
+    reject "non-Godot make target ${target} must stay independent of Godot"
   fi
 done
 
@@ -54,15 +54,6 @@ fi
 
 if ! grep -q 'independently reversible' "${repository_root}/docs/architecture-target.md"; then
   reject "after P7 Go, later features must remain independently reversible"
-fi
-
-client_hits="$(grep -RInE 'godot|py4godot|mornlea-godot' \
-  --include='*.go' \
-  --exclude='*_test.go' \
-  "${repository_root}/packages/client/cmd/mornlea" || true)"
-if [[ -n "${client_hits}" ]]; then
-  printf '%s\n' "${client_hits}" >&2
-  reject "default client production sources must not probe Godot"
 fi
 
 if ((failures)); then

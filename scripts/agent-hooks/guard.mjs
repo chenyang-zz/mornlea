@@ -1,7 +1,5 @@
 #!/usr/bin/env node
 
-import { existsSync, readdirSync } from "node:fs";
-import { homedir } from "node:os";
 import { dirname, resolve } from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
@@ -101,24 +99,6 @@ export function runCommand(
     return direct;
   }
 
-  if (["go", "gofmt"].includes(command)) {
-    const roots = [environment.GOROOT, "/usr/local/go"];
-    const gvmRoot = resolve(homedir(), ".gvm/gos");
-    if (existsSync(gvmRoot)) {
-      roots.push(
-        ...readdirSync(gvmRoot)
-          .sort((left, right) => right.localeCompare(left, undefined, { numeric: true }))
-          .map((name) => resolve(gvmRoot, name)),
-      );
-    }
-    for (const root of roots.filter(Boolean)) {
-      const goTool = spawn(resolve(root, "bin", command), argumentsList, options);
-      if (goTool.error?.code !== "ENOENT") {
-        return goTool;
-      }
-    }
-  }
-
   for (const directory of ["/opt/homebrew/bin", "/usr/local/bin"]) {
     const installed = spawn(resolve(directory, command), argumentsList, options);
     if (installed.error?.code !== "ENOENT") {
@@ -179,24 +159,6 @@ export function changedPaths(execute = run) {
   );
 }
 
-function changedGoFiles(paths) {
-  return paths.filter((path) => path.endsWith(".go") && existsSync(resolve(repositoryRoot, path)));
-}
-
-function gofmtFailure(paths, execute = run) {
-  const files = changedGoFiles(paths);
-  if (files.length === 0) {
-    return null;
-  }
-  const result = execute("gofmt", ["-l", ...files], 30_000);
-  const failure = commandFailure("gofmt 检查", result);
-  if (failure) {
-    return failure;
-  }
-  const unformatted = (result.stdout ?? "").trim();
-  return unformatted ? `以下 Go 文件尚未 gofmt：\n${unformatted}` : null;
-}
-
 export function stopFailures(paths, execute = run) {
   const failures = [];
   const diffCheck = execute("git", ["diff", "--check"], 30_000);
@@ -250,11 +212,6 @@ async function main() {
 
   const paths = changedPaths();
   if (event === "PostToolUse") {
-    const failure = gofmtFailure(paths);
-    if (failure) {
-      fail(failure);
-      return;
-    }
     process.stdout.write("{}\n");
     return;
   }

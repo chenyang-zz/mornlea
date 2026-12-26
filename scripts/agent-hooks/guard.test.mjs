@@ -18,7 +18,7 @@ test("blocks recursive deletion of broad targets", () => {
 test("allows scoped and read-only commands", () => {
   assert.equal(findBlockedCommand("rm -rf ./bin"), null);
   assert.equal(findBlockedCommand("git status --short"), null);
-  assert.equal(findBlockedCommand("go test ./... -race"), null);
+  assert.equal(findBlockedCommand("cargo test --locked -p domain"), null);
 });
 
 test("stop checks whitespace and runs targeted changed checks when files changed", () => {
@@ -28,7 +28,7 @@ test("stop checks whitespace and runs targeted changed checks when files changed
     return { status: 0, stdout: "" };
   };
 
-  assert.deepEqual(stopFailures(["packages/server/server/host.go"], run), []);
+  assert.deepEqual(stopFailures(["packages/engine/crates/server/src/lib.rs"], run), []);
   assert.deepEqual(calls, [
     ["git", ["diff", "--check"]],
     ["make", ["check-changed"]],
@@ -43,7 +43,7 @@ test("stop reports changed-check failures and still reports diff-check failures"
     return { status: 2, stderr: "formatting failed" };
   };
 
-  const failures = stopFailures(["new-file.go"], run);
+  const failures = stopFailures(["new-file.rs"], run);
   assert.equal(failures.length, 2);
   assert.match(failures[0], /git diff --check/);
   assert.match(failures[1], /make check-changed/);
@@ -65,45 +65,12 @@ test("changed paths include tracked additions and untracked files", () => {
   const run = (command, argumentsList) => {
     assert.equal(command, "git");
     if (argumentsList[0] === "diff") {
-      return { status: 0, stdout: "tracked.go\0" };
+      return { status: 0, stdout: "tracked.rs\0" };
     }
-    return { status: 0, stdout: "untracked.go\0" };
+    return { status: 0, stdout: "untracked.rs\0" };
   };
 
-  assert.deepEqual(changedPaths(run), ["tracked.go", "untracked.go"]);
-});
-
-test("finds tools through the login shell when the hook PATH is incomplete", () => {
-  const calls = [];
-  const spawn = (command, argumentsList) => {
-    calls.push([command, argumentsList]);
-    if (
-      command === "gofmt" ||
-      (command.endsWith("/gofmt") && command !== "/toolchain/bin/gofmt")
-    ) {
-      return { error: Object.assign(new Error("spawnSync gofmt ENOENT"), { code: "ENOENT" }) };
-    }
-    if (command === "/bin/zsh") {
-      return { status: 0, stdout: "/toolchain/bin/gofmt\n" };
-    }
-    return { status: 0, stdout: "" };
-  };
-
-  const result = runCommand(
-    "gofmt",
-    ["-l", "packages/server/server/example.go"],
-    30_000,
-    spawn,
-    { SHELL: "/bin/zsh", PATH: "/usr/bin:/bin" },
-  );
-
-  assert.equal(result.status, 0);
-  assert.deepEqual(calls[0], ["gofmt", ["-l", "packages/server/server/example.go"]]);
-  assert.deepEqual(calls.at(-2), ["/bin/zsh", ["-lc", "command -v gofmt"]]);
-  assert.deepEqual(calls.at(-1), [
-    "/toolchain/bin/gofmt",
-    ["-l", "packages/server/server/example.go"],
-  ]);
+  assert.deepEqual(changedPaths(run), ["tracked.rs", "untracked.rs"]);
 });
 
 test("finds cargo through the login shell when PATH is incomplete", () => {
@@ -131,28 +98,6 @@ test("finds cargo through the login shell when PATH is incomplete", () => {
   assert.deepEqual(calls[0], ["cargo", ["fmt", "--check"]]);
   assert.deepEqual(calls.at(-2), ["/bin/zsh", ["-lc", "command -v cargo"]]);
   assert.deepEqual(calls.at(-1), ["/toolchain/bin/cargo", ["fmt", "--check"]]);
-});
-
-test("finds Go tools through GOROOT when the hook PATH is incomplete", () => {
-  const calls = [];
-  const spawn = (command, argumentsList) => {
-    calls.push([command, argumentsList]);
-    if (calls.length === 1) {
-      return { error: Object.assign(new Error("spawnSync go ENOENT"), { code: "ENOENT" }) };
-    }
-    return { status: 0, stdout: "" };
-  };
-
-  const result = runCommand("go", ["vet", "./..."], 30_000, spawn, {
-    GOROOT: "/toolchain",
-    PATH: "/usr/bin:/bin",
-  });
-
-  assert.equal(result.status, 0);
-  assert.deepEqual(calls, [
-    ["go", ["vet", "./..."]],
-    ["/toolchain/bin/go", ["vet", "./..."]],
-  ]);
 });
 
 test("finds tools in common installation directories when the hook PATH is incomplete", () => {

@@ -1,6 +1,6 @@
 ---
 doc_id: compatibility-guide
-doc_revision: 2026-12-24.2
+doc_revision: 2026-12-26.1
 language: zh-CN
 counterpart: compatibility.md
 ---
@@ -14,12 +14,12 @@ counterpart: compatibility.md
 
 | 契约 | 当前版本 | 权威源码常量 |
 |---|---|---|
-| benchmark scenario | v23 | `packages/client/cmd/mornlea/benchmark/benchmark.go` `scenarioVersion` |
+| benchmark scenario | v23 | `testdata/godot-pilot/baseline-manifest.json` `benchmark_scenario_version` |
 
 ## 线上协议
 
 - 线上协议在开发阶段只保留单一当前布局，不带版本号或版本协商握手（`packages/engine/crates/protocol/src/registry.rs`）；连接建立后直接发送 `LoginStart`，接收 `LoginSuccess` 或 `LoginReject`；服务端与客户端必须同构建替换，不提供降级解码；
-- `PlayerState` 使用 98 字节的 Horizon 浮点进度与冷却字段（`mining_state`、`target`、`mining_progress`、`mining_harvestable`、`mining_destroy_delay`）；更早的历史逐版语义仍见 `packages/shared/network/protocol/packet.go` 顶部注释；
+- `PlayerState` 使用 98 字节的 Horizon 浮点进度与冷却字段（`mining_state`、`target`、`mining_progress`、`mining_harvestable`、`mining_destroy_delay`）；更早的历史逐版语义记录在下方的历史章节中；
 - `PassiveState` 使用不含放牧标志位的 37 字节记录布局（`packages/engine/crates/protocol/src/passive/state.rs`）；
 - 客户端只声明按键意图，权威结算全在服务端；`SaturationZero` 是瞬态提示位、不入任何存档，饱和度与疲劳数值是纯服务端量、不占 wire 字段；`DayPhaseOffset` 只经世界 metadata 持久化，不进玩家存档。
 
@@ -69,7 +69,7 @@ Rust 服务端独占写入权。世界元数据、玩家、伙伴、敌对生物
 ## 内嵌默认材质包
 
 - 内嵌默认包为 Pastelcraft 子集（MIT，作者 XradicalD，版本 `Pastelcraft 1.21.11 [R21]`；
-  来源、改名映射与逐文件哈希见 `packages/client/assets/packs/pastelcraft/` 的
+  来源、改名映射与逐文件哈希见 `assets/packs/pastelcraft/` 的
   `ATTRIBUTION.md`/`PROVENANCE.json`），替代此前的 Pixel Perfection 子集
   （CC BY-SA 4.0）；牛肉图标仍沿用 OpenGameArt `16x16 Food`（CC0），牛皮与牛头
   仍是程序化像素；
@@ -80,8 +80,8 @@ Rust 服务端独占写入权。世界元数据、玩家、伙伴、敌对生物
 
 ## benchmark 报告兼容
 
-- benchmark producer 的当前 scenario 版本见上方矩阵，固定输入仍是七名远端玩家、零伙伴、不注入聊天，被测世界不注水且不含农业方块；scenario 版本变化记录的是被测进程本身的改变（HUD 固定上传布局与保留面最坏组合、每帧实例前缀字节数、HUD 图集列数、稳定方块与 mesh registry、worldgen ABI、权威 tick 工作量等），性能数值只在同 scenario 版本内可比；逐版理由见 `packages/client/cmd/mornlea/benchmark/benchmark.go` 中 `scenarioVersion` 处的注释与 [性能基线](perf-baseline.md)；
-- 旧 scenario 版本的报告仍可读取并做同版本比较；跨 scenario 比较只接受 `packages/tools/perfcheck/compare.go` 允许的唯一显式迁移，当前是 `--allow-scenario-upgrade 22:23`，更早的迁移授权已退役，只作归档证据；
+- benchmark producer 的当前 scenario 版本见上方矩阵（`testdata/godot-pilot/baseline-manifest.json` `benchmark_scenario_version`），固定输入仍是七名远端玩家、零伙伴、不注入聊天，被测世界不注水且不含农业方块；scenario 版本变化记录的是被测进程本身的改变（HUD 固定上传布局与保留面最坏组合、每帧实例前缀字节数、HUD 图集列数、稳定方块与 mesh registry、worldgen ABI、权威 tick 工作量等），性能数值只在同 scenario 版本内可比；逐版理由见 [性能基线](perf-baseline.md)；
+- 旧 scenario 版本的报告仍可读取并做同版本比较；历史 Go benchmark 比对工具已退役，早先的跨 scenario 迁移授权仅作为归档证据保留；
 - 跨 transport 比较要求两侧 scenario 版本与 `git_commit` 都一致，否则拒绝；
 - 性能数值只记录，不改变退出状态；报告结构、来源身份、真实 overflow、数据丢失和 I/O 错误仍然硬失败。
 

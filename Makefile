@@ -1,6 +1,5 @@
 .DEFAULT_GOAL := help
 
-GO := go
 CARGO ?= rustup run 1.97.1 cargo
 export PATH := $(CURDIR)/packages/audit/.venv/bin:$(PATH)
 # Migration tests reject symlinked ancestors such as the macOS /var alias.
@@ -8,31 +7,11 @@ export TMPDIR := $(shell cd "$${TMPDIR:-/tmp}" && pwd -P)
 # Share compiler results via .cargo/config.toml. Cargo locks and deployable libraries stay local.
 export CARGO_TARGET_DIR ?= $(CURDIR)/packages/engine/target/cargo
 RUST_DIR := packages/engine
-RUST_DYLIB := $(RUST_DIR)/target/release/libmornlea_engine.dylib
-RUST_SO := $(RUST_DIR)/target/release/libmornlea_engine.so
-APP := ./packages/client/cmd/mornlea
-BINARY := bin/mornlea
-SERVER := ./packages/server/cmd/mornlea-server
-SERVER_BINARY := bin/mornlea-server
-MORNLEA_DYLIB := bin/libmornlea_engine.dylib
-MORNLEA_SO := bin/libmornlea_engine.so
-PASTELCRAFT_NOTICE_DIR := assets/packs/pastelcraft
-PASTELCRAFT_NOTICE_DEST := bin/third-party/pastelcraft
-ARGS ?=
 
-CI_CANDIDATE_SHA ?= $(shell git rev-parse HEAD)
-export CI_CANDIDATE_SHA
-CI_LINUX_MANIFEST := build/ci/native-linux.manifest
-CI_MACOS_MANIFEST := build/ci/native-macos.manifest
-CI_VALIDATE_CANDIDATE_SHA = bash -c '[[ "$$CI_CANDIDATE_SHA" =~ ^([0-9a-f]{40}|[0-9a-f]{64})$$ ]] || { printf "invalid candidate SHA\\n" >&2; exit 1; }'
+.PHONY: help archcheck comment-language-check ci-preflight fmt rust rust-check dev-check companion-agent-check companion-agent-integration agent-planner agent-gates godot-build godot-export-linux godot-check godot-asset-check godot-project-check godot-smoke godot-capability-check
+.PHONY: ci-rust-quality ci-integration-server
+.PHONY: install-hooks check-changed install-rust-cache rust-cache-stats
 
-# Go workspace patterns do not cross module boundaries.
-GO_TEST_MODULES := ./packages/contracts ./packages/shared ./packages/server ./packages/client ./packages/tools
-
-.PHONY: help run build build-linux-server test test-race test-race-short test-race-changed test-multiplayer bench-multiplayer archcheck comment-language-check ci-preflight fmt clean visual-check visual-update rust rust-check dev-check companion-agent-check companion-agent-integration agent-planner agent-gates godot-build godot-export-linux godot-check godot-asset-check godot-project-check godot-smoke godot-capability-check
-.PHONY: ci-rust-quality ci-native-linux ci-native-macos ci-verify-linux-artifact ci-verify-macos-artifact ci-linux-quality ci-race-server ci-race-rest ci-race-client ci-integration-server ci-integration-client
-
-.PHONY: install-hooks check-changed vet
 install-hooks:
 	@set -e; current=$$(git config --get core.hooksPath || :); \
 	if [ "$$current" = scripts/ci ]; then exit 0; fi; \
@@ -43,65 +22,37 @@ install-hooks:
 	done; \
 	test -x scripts/ci/pre-commit; git config --local core.hooksPath scripts/ci
 
-vet:
-	for module in $(GO_TEST_MODULES); do $(GO) vet $$module/... || exit 1; done
-
 check-changed:
 	python3 scripts/ci/check-changed.py
 
-run test test-multiplayer bench-multiplayer visual-check visual-update: rust
-build: rust
-test-race: rust
-
 help:
 	@printf '%s\n' \
-		'常用命令：' \
-		'  make run              运行游戏，可通过 ARGS 传递参数' \
-		'  make build            构建 bin/mornlea、bin/mornlea-server 与同目录 Rust dylib' \
-		'  make build-linux-server 构建 Linux amd64 专服与同目录 Rust .so' \
-		'  make test-race-changed 只对改动包及其反向依赖跑 race(T1 层;RACE_BASE=ref 换基线)' \
-		'  make install-hooks    Enable staged formatting and whitespace checks' \
-		'  make check-changed    Run tests related to working tree changes' \
-		'  make install-rust-cache  Enable local Rust artifact reuse across Mornlea worktrees' \
-		'  make rust-cache-stats    Show shared Rust cache hits and disk usage' \
-		'  make ci-preflight     检查本地工具、代码规范和包分区' \
-		'  make ci-rust-quality  Run pinned Rust formatting, lint, and unit gates' \
-		'  make ci-native-linux  Build, load-check, and package the Linux server artifact' \
-		'  make ci-native-macos  Build and package the macOS native artifact' \
-		'  make ci-verify-linux-artifact Verify the candidate Linux artifact before use' \
-		'  make ci-verify-macos-artifact Verify the candidate macOS artifact before use' \
-		'  make ci-linux-quality Compile and vet supported Linux packages and run focused gates' \
-		'  make ci-race-server   Verify Linux artifacts and run the server race slice' \
-		'  make ci-race-rest     Verify Linux artifacts and run the neutral race slice' \
-		'  make ci-race-client   Verify macOS artifacts and run the client race slice' \
-		'  make ci-integration-server Run Agent process and server parity contracts' \
-		'  make ci-integration-client Run the independent server probe, reports, and benchmarks' \
-		'  make test-multiplayer 运行 M3C 八玩家与 v6 报告测试' \
-		'  make bench-multiplayer 运行三组 M3C 多人微基准' \
-		'  make archcheck        验证依赖闭包与无图形服务端边界' \
-		'  make comment-language-check 验证英文源码注释迁移基线只能下降' \
-		'  make rust             构建固定版本的 Rust cdylib' \
-		'  make companion-agent-check 运行伙伴 Agent locked 安装、格式、静态检查、类型检查与 Python 单测' \
-		'  make companion-agent-integration 运行无外网 Rust/Python 伙伴 Agent 真进程合同' \
-		'  make godot-build         Optional pilot gate: build the offline desktop distribution unit' \
-		'  make godot-export-linux  Optional pilot gate: export and verify the Linux production catalog' \
-		'  make godot-check         Optional pilot gate: load the Godot project headlessly' \
-		'  make godot-asset-check   Optional pilot gate: verify generated Godot assets match their inputs' \
-		'  make godot-project-check Optional pilot gate: validate the Godot project structure' \
-		'  make godot-smoke         Optional pilot gate: 100-iteration isolated Godot headless smoke' \
-		'  make godot-capability-check Optional pilot gate: validate disabled coarse capability reservations' \
-		'  make fmt              格式化全部 Rust 与 Go 源码' \
-		'  make visual-check     跑视觉场景并与 golden 基线比对（SCENES= 只跑场景子集、GIFS=1 生成 GIF 供人工审查）' \
-		'  make visual-update    重新生成 golden 基线（VISUAL_OUT 覆盖输出目录，SCENES= 只更新所列场景）' \
-		'  make clean            删除 bin 目录' \
-		'  make agent-planner    运行规划工具 (docs/agents/planner-prompt.md)' \
-		'  make agent-gates      Alias for check-changed' \
-		'  make help             显示此帮助'
+		'Common commands:' \
+		'  make install-hooks             Enable staged formatting and whitespace checks' \
+		'  make check-changed             Run tests related to working tree changes' \
+		'  make install-rust-cache        Enable local Rust artifact reuse across Mornlea worktrees' \
+		'  make rust-cache-stats          Show shared Rust cache hits and disk usage' \
+		'  make ci-preflight              Check local tools, hooks, comments, and repository audits' \
+		'  make ci-rust-quality           Run pinned Rust formatting, lint, and unit gates' \
+		'  make ci-integration-server     Run companion agent checks and Rust/Python process contracts' \
+		'  make archcheck                 Run repository architecture and governance audits' \
+		'  make comment-language-check    Check active source comment language and task ID rules' \
+		'  make rust                      Build and stage the pinned Rust engine library' \
+		'  make rust-check                Run Rust fmt, clippy, and workspace tests' \
+		'  make companion-agent-check     Run companion agent locked sync, ruff, mypy, and pytest' \
+		'  make companion-agent-integration Run offline Rust/Python companion agent process contracts' \
+		'  make godot-build               Build the offline Godot desktop GDExtension' \
+		'  make godot-export-linux        Export and verify the Linux production catalog' \
+		'  make godot-check               Load the Godot project headlessly' \
+		'  make godot-asset-check         Verify generated Godot assets match their inputs' \
+		'  make godot-project-check       Validate the Godot project structure' \
+		'  make godot-smoke               Run 100-iteration isolated Godot headless smoke' \
+		'  make godot-capability-check    Validate disabled coarse capability reservations' \
+		'  make fmt                       Format all Rust sources' \
+		'  make agent-planner             Run the planner agent prompt' \
+		'  make agent-gates               Alias for check-changed' \
+		'  make help                      Show this help'
 
-run:
-	$(GO) run $(APP) $(ARGS)
-
-.PHONY: install-rust-cache rust-cache-stats
 install-rust-cache:
 	scripts/engine/rust-cache.sh --install
 
@@ -110,8 +61,6 @@ rust-cache-stats:
 
 rust:
 	cd $(RUST_DIR) && $(CARGO) build --locked --release
-	@# dylib 部署与 macOS 的 @rpath 改写、codesign 统一收在
-	@# scripts/engine/deploy-dylib.sh，意图与边界见该脚本注释。
 	scripts/engine/deploy-dylib.sh "$(CARGO_TARGET_DIR)/release" "$(RUST_DIR)/target/release"
 
 rust-check:
@@ -119,46 +68,8 @@ rust-check:
 	cd $(RUST_DIR) && $(CARGO) clippy --workspace --all-targets -- -D warnings
 	cd $(RUST_DIR) && $(CARGO) test --workspace --locked
 
-build:
-	@mkdir -p $(dir $(BINARY))
-	$(GO) build -ldflags='-extldflags=-Wl,-rpath,@loader_path' -o $(BINARY) $(APP)
-	$(GO) build -ldflags='-extldflags=-Wl,-rpath,@loader_path' -o $(SERVER_BINARY) $(SERVER)
-	cp $(RUST_DYLIB) $(MORNLEA_DYLIB)
-	@mkdir -p $(PASTELCRAFT_NOTICE_DEST)
-	cp $(PASTELCRAFT_NOTICE_DIR)/ATTRIBUTION.md $(PASTELCRAFT_NOTICE_DEST)/ATTRIBUTION.md
-	cp $(PASTELCRAFT_NOTICE_DIR)/LICENSE.txt $(PASTELCRAFT_NOTICE_DEST)/LICENSE.txt
-	cp $(PASTELCRAFT_NOTICE_DIR)/PROVENANCE.json $(PASTELCRAFT_NOTICE_DEST)/PROVENANCE.json
-
-build-linux-server: rust
-	@mkdir -p $(dir $(SERVER_BINARY))
-	CGO_ENABLED=1 GOOS=linux GOARCH=amd64 $(GO) build \
-		-ldflags='-extldflags=-Wl,-rpath,$$ORIGIN' \
-		-o $(SERVER_BINARY) $(SERVER)
-	cp $(RUST_SO) $(MORNLEA_SO)
-
-test:
-	for module in $(GO_TEST_MODULES); do $(GO) test $$module/... || exit 1; done
-
-test-race:
-	for module in $(GO_TEST_MODULES); do $(GO) test $$module/... -race || exit 1; done
-
-test-race-short:
-	for module in $(GO_TEST_MODULES); do $(GO) test $$module/... -race -short || exit 1; done
-
-test-race-changed:
-	scripts/agents/race-changed.sh $(if $(RACE_BASE),--base $(RACE_BASE),)
-
-test-multiplayer:
-	$(GO) test ./packages/client/client ./packages/server/server ./packages/client/cmd/mornlea/benchmark ./packages/tools/perfcheck \
-		-run 'Test(PerfReportV6|ScenarioV6|PerfcheckV6|PerfcheckV5SameScenario|PerformanceThresholds|InterestObserver|HostStats|BenchmarkServerEpoch|BenchmarkServerMeasuredWindow)' -count=1
-
-bench-multiplayer:
-	$(GO) test ./packages/shared/network ./packages/server/server ./packages/client/render -run '^$$' \
-		-bench '(RemotePlayerStateCodec|EightPlayerInterest|RemoteAvatarNameTag)' -benchmem -count=3
-
 archcheck:
 	uv run pytest packages/audit
-	test -z "$$($(GO) list -deps $(SERVER) | grep -E 'packages/client/(client|mesh|render)|gfxspike|glfw|webgpu|x/image/font')"
 
 comment-language-check:
 	uv run pytest packages/audit/tests/test_comments.py
@@ -166,10 +77,8 @@ comment-language-check:
 ci-preflight:
 	scripts/ci/doctor.sh preflight
 	uv sync --locked --project packages/audit
-	bash -o pipefail -c 'gofmt_output="$$(git ls-files -z -- '\''*.go'\'' | xargs -0 gofmt -l)" || exit $$?; test -z "$$gofmt_output"'
 	node --test scripts/agent-hooks/guard.test.mjs
 	$(MAKE) comment-language-check
-	scripts/ci/package-inventory.sh --check
 	uv run pytest packages/audit
 
 ci-rust-quality:
@@ -177,51 +86,8 @@ ci-rust-quality:
 	$(MAKE) rust
 	scripts/ci/run-rust-quality.sh
 
-ci-native-linux:
-	@$(CI_VALIDATE_CANDIDATE_SHA)
-	scripts/ci/doctor.sh native-linux
-	$(MAKE) build-linux-server
-	$(GO) test ./packages/shared/nativeabi ./packages/shared/core ./packages/shared/physics ./packages/client/mesh -race -count=1
-	scripts/ci/verify-linux-bundle.sh --root "$(CURDIR)"
-	mkdir -p build/ci
-	scripts/ci/package-native-artifact.sh --platform linux-amd64 --sha "$(CI_CANDIDATE_SHA)" --root "$(CURDIR)" --manifest "$(CI_LINUX_MANIFEST)" -- \
-		bin/mornlea-server bin/libmornlea_engine.so packages/engine/target/release/libmornlea_engine.so
-
-ci-native-macos:
-	@$(CI_VALIDATE_CANDIDATE_SHA)
-	scripts/ci/doctor.sh native-macos
-	$(MAKE) rust
-	mkdir -p build/ci
-	@platform=$$(scripts/ci/platform-id.sh) && \
-		case "$$platform" in macos-arm64|macos-x86_64) ;; *) printf 'macOS artifact requires a macOS host\n' >&2; exit 1 ;; esac && \
-		scripts/ci/package-native-artifact.sh --platform "$$platform" --sha "$(CI_CANDIDATE_SHA)" --root "$(CURDIR)" --manifest "$(CI_MACOS_MANIFEST)" -- \
-		packages/engine/target/release/libmornlea_engine.dylib
-
-ci-verify-linux-artifact:
-	scripts/ci/verify-native-artifact.sh --platform linux-amd64 --sha "$(CI_CANDIDATE_SHA)" --root "$(CURDIR)" --manifest "$(CI_LINUX_MANIFEST)"
-
-ci-verify-macos-artifact:
-	@platform=$$(scripts/ci/platform-id.sh) && \
-		case "$$platform" in macos-arm64|macos-x86_64) ;; *) printf 'macOS artifact requires a macOS host\n' >&2; exit 1 ;; esac && \
-		scripts/ci/verify-native-artifact.sh --platform "$$platform" --sha "$(CI_CANDIDATE_SHA)" --root "$(CURDIR)" --manifest "$(CI_MACOS_MANIFEST)"
-
-ci-linux-quality: ci-verify-linux-artifact
-	scripts/ci/run-linux-quality.sh
-
-ci-race-server: ci-verify-linux-artifact
-	scripts/ci/run-go-race.sh server
-
-ci-race-rest: ci-verify-linux-artifact
-	scripts/ci/run-go-race.sh rest
-
-ci-race-client: ci-verify-macos-artifact
-	scripts/ci/run-go-race.sh client
-
-ci-integration-server: ci-verify-linux-artifact
+ci-integration-server:
 	scripts/ci/run-integration-server.sh
-
-ci-integration-client: ci-verify-macos-artifact
-	scripts/ci/run-integration-client.sh
 
 dev-check agent-gates: check-changed
 
@@ -245,30 +111,10 @@ companion-agent-integration:
 
 fmt:
 	cd $(RUST_DIR) && $(CARGO) fmt
-	find . -type f -name '*.go' \
-		-not -path './vendor/*' \
-		-not -path './.worktrees/*' \
-		-not -path './.claude/worktrees/*' \
-		-exec gofmt -w {} +
-
-# visual-check：SCENES= 传逗号分隔场景子集（如 SCENES=mining-crack-early,mining-crack-heavy）
-# 只比对所列场景；GIFS=1 让纯比对运行也生成 GIF 剧本到输出目录供人工审查。缺省跑全部场景且不生成 GIF。
-visual-check:
-	$(GO) run $(APP) --capture $(or $(VISUAL_OUT),build/visual) $(if $(SCENES),--capture-scenes $(SCENES)) $(if $(GIFS),--capture-gifs)
-
-# visual-update：SCENES= 传逗号分隔场景子集，只更新所列场景的 golden；GIF 基线恒生成，不受子集影响。
-visual-update:
-	$(GO) run $(APP) --capture $(or $(VISUAL_OUT),build/visual) --update-golden $(if $(SCENES),--capture-scenes $(SCENES))
-
-clean:
-	rm -rf bin
 
 agent-planner:
 	./scripts/agents/run-agent.sh planner
 
-# godot-*: optional pilot gates for the Godot client migration. They touch the
-# Godot Rust runtime ONLY when explicitly invoked; legacy targets (build,
-# test, run and friends) must not depend on them or probe scripts/godot.
 godot-build:
 	scripts/godot/build-extension.sh --profile debug
 	scripts/godot/build-extension.sh --profile release --verify

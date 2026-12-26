@@ -1,9 +1,8 @@
 # Mornlea
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Go-1.26-00ADD8" alt="Go 1.26">
   <img src="https://img.shields.io/badge/Rust-1.97.1-f74c00" alt="Rust 1.97.1">
-  <img src="https://img.shields.io/badge/client-macOS-9cf" alt="macOS 客户端">
+  <img src="https://img.shields.io/badge/Godot-4.7.2-478cbf" alt="Godot 4.7.2">
   <a href="docs/notes/compatibility.zh.md#当前版本矩阵"><img src="https://img.shields.io/badge/versions-compatibility%20matrix-blue" alt="版本矩阵"></a>
   <img src="https://img.shields.io/badge/license-MIT-green" alt="MIT">
 </p>
@@ -12,7 +11,7 @@
 
 Mornlea 是一个独立的体素生存游戏。客户端、权威服务端、世界格式和二进制协议都是自研的。它不兼容 Minecraft 协议，也不读取 Minecraft 存档或 Mojang 美术资源。
 
-单机和局域网走同一条登录与模拟路径。世界和玩家的结果由服务端决定。客户端只保留镜像、预测和呈现。
+本地游玩和 TCP 联机走同一条登录与模拟路径。世界和玩家的结果由服务端决定。客户端只保留镜像、预测和呈现。
 
 当前契约版本（协议、存档 schema、engine ABI、benchmark 场景）统一列在[版本矩阵](docs/notes/compatibility.zh.md#当前版本矩阵)中。
 
@@ -22,11 +21,11 @@ Mornlea 是一个独立的体素生存游戏。客户端、权威服务端、世
 
 **生存。** 挖掘与放置、带耐久的工具、个人 2×2 合成和 3×3 工作台、熔炉、箱子。可种植小麦、马铃薯和胡萝卜。饥饿、食物、氧气、生命、摔落和铁质护甲都由服务端结算。战斗包括剑、弓，以及两种敌对生物（夜行者与掷骨者）和被动的牛。按住 Shift 潜行，双击 `W` 疾跑。新玩家的初始背包是空的。世界难度为 `peaceful`、`normal` 或 `hard`。
 
-**多人。** 普通单机会在进程内启动服务端。`mornlea-server` 是面向可信局域网的无图形 TCP 服务端：没有认证或加密，最多 8 名玩家，也没有游戏内的服务器列表。用 `--connect` 连接。
+**多人。** `mornlea-server`（`packages/engine/crates/server`）是 Rust 权威无图形 TCP 服务端：没有认证或加密，最多 8 名玩家，也没有游戏内的服务器列表。当前本地运行仅绑定回环地址。
 
-**伙伴。** Go 服务端最多运行四名具名伙伴，并执行他们的 `go_to`、`follow`、`mine` 和 `place` 任务。可选的 Python 服务负责规划与台词，不能自行改写世界。
+**伙伴。** Rust 服务端最多运行四名具名伙伴，并执行他们的 `go_to`、`follow`、`mine` 和 `place` 任务。可选的 Python 服务（`packages/agent`）负责规划与台词，不能自行改写世界。
 
-**客户端。** macOS 上的默认客户端是 `mornlea`：Rust wgpu 渲染器、进程内 WebView 菜单（主菜单、设置、加载、暂停）和 WebView HUD。`F5` 在第一人称、第三人称背面和第三人称正面之间循环。`apps/mornlea-godot` 是可选的桌面试点，不是 `make run` 启动的程序。
+**客户端。** 桌面客户端是位于 `apps/mornlea-godot` 的 Godot + 纯 Rust（`godot-rust`）应用，由 `packages/engine/crates/godot` 和 `packages/engine/crates/client` 驱动。当前阶段面向纯 CPU 软件渲染。
 
 ## 截图
 
@@ -40,52 +39,43 @@ Mornlea 是一个独立的体素生存游戏。客户端、权威服务端、世
 
 ## 环境要求
 
-- 图形客户端需要 macOS。客户端入口使用 Darwin 构建约束，主要在 Apple Silicon 上验证。
-- Go 1.26。
 - 通过 rustup 安装的 Rust 1.97.1。版本钉在 `packages/engine/rust-toolchain.toml`。
-- C 工具链与 CGO。macOS 上是 Xcode Command Line Tools：
+- C/C++ 工具链。macOS 上是 Xcode Command Line Tools：
 
 ```bash
 xcode-select --install
 ```
 
 - Make。
-- 只有启用伙伴 Agent 时才需要 Python 3.12 和 `uv`。
-- 只有改可选试点时才需要 Godot 4.7.2。见 [apps/mornlea-godot/README.zh.md](apps/mornlea-godot/README.zh.md)。
-
-Linux 可以用 `make build-linux-server` 构建无图形服务端。该目标不产出图形客户端。
+- Python 3.12 和 `uv`，用于仓库审计（`packages/audit`）及可选的伙伴 Agent（`packages/agent`）。
+- 桌面客户端需要 Godot 4.7.2 Standard。见 [apps/mornlea-godot/README.zh.md](apps/mornlea-godot/README.zh.md)。
 
 ## 快速开始
 
 ```bash
 git clone https://github.com/chenyang-zz/mornlea.git
 cd mornlea
-make run
+make rust
+make godot-build
 ```
 
-首次启动会生成视距内的地形，比之后的启动更慢。默认存档是 `worlds/default`。
-
-```bash
-make run ARGS="--world worlds/demo"
-```
-
-`make run` 会先构建固定版本的 Rust 库，再启动客户端。不要把二进制和另一次构建的 `engine` 库混用。
+`make rust` 构建并部署固定版本的 Rust `engine` 库。`make godot-build` 构建并校验调试版与发布版 Godot GDExtension。
 
 ## 使用
 
-本地游玩会打开主菜单，然后进入进程内世界。远程游玩不创建那个本地世界：
+在一个终端中于本机回环地址启动 Rust 权威服务端：
 
 ```bash
-make rust
-go run ./packages/server/cmd/mornlea-server --listen :25565 --world worlds/lan --seed 42 --max-players 8
-go run ./packages/client/cmd/mornlea --connect 127.0.0.1:25565 --name PlayerA
+rustup run 1.97.1 cargo run --locked --manifest-path packages/engine/Cargo.toml -p server --bin mornlea-server -- --serve --world worlds/rust-local --listen 127.0.0.1:25565
 ```
 
-`--seed` 只在创建世界目录时生效。`--max-players` 只接受 `1..8`。不要把这个 TCP 端口暴露到公网。`--difficulty` 等更多服务端参数见 [docs/notes/lan-server.zh.md](docs/notes/lan-server.zh.md)。
+再启动 Godot 桌面客户端连接。macOS（软件渲染器）：
 
-`make build` 将两个可执行文件和所需的 Rust 动态库放入 `bin/`，并将内嵌 Pastelcraft 材质的许可、署名和来源记录复制到 `bin/third-party/pastelcraft/`。
+```bash
+scripts/godot/macos-cpu.sh -- --mornlea-rust-server=127.0.0.1:25565
+```
 
-`make build-linux-server` 产出 Linux amd64 无图形服务端，以及相邻的 `bin/libmornlea_engine.so`。这两个文件必须一起发布。
+在 Linux 上使用 Mesa `llvmpipe` 启动，或用 `make godot-export-linux` 导出 Linux x86_64 发行包，见 [apps/mornlea-godot/README.zh.md](apps/mornlea-godot/README.zh.md)。更多服务端参数见 [docs/notes/lan-server.zh.md](docs/notes/lan-server.zh.md)。
 
 ### 操作
 
@@ -110,23 +100,21 @@ go run ./packages/client/cmd/mornlea --connect 127.0.0.1:25565 --name PlayerA
 
 ## 项目结构
 
-仓库根目录不是 Go module。`go.work` 列出五个模块。Go 导入路径前缀仍是 `github.com/channing771/mornlea/packages/<unit>`，GitHub 仓库则是 `chenyang-zz/mornlea`。
+历史 Go 工作区和过渡期 `client_legacy` crate 均已退役。当前活跃代码位于 Rust、Godot 和 Python 包中：
 
 ```text
 packages/
-  contracts/   Go 与 Python 共用的 JSON 契约
-  shared/      领域类型、物理、网络、世界、engine ABI 桥
-  server/      权威模拟、流体、存储、mornlea-server
-  client/      镜像、预测、渲染 CPU 侧、mornlea
-  tools/       perfcheck、agent board 及其他开发工具
-  audit/       架构门禁
-  engine/      Rust workspace：engine、client，以及迁移中的 crate
+  engine/      Rust workspace：domain、engine、world、protocol、storage、client、server、godot
+  contracts/   Rust 与 Python 共用的 JSON 契约（companion-agent）
   agent/       可选的 Python 伙伴 Agent
+  audit/       架构与仓库治理审计
 apps/
-  mornlea-godot/   可选的 Godot 桌面试点
+  mornlea-godot/   Godot + 纯 Rust（godot-rust）桌面客户端
+assets/
+  packs/pastelcraft/   默认 Pastelcraft 材质子集与许可声明
 ```
 
-当前由 Go 持有正在运行的服务端、默认客户端使用的协议会话，以及存储。`engine` 是数值内核（网格、光照、碰撞、射线、物理、世界生成、流体）。过渡期 `client_legacy` crate 已退役。Go 不调用 WebGPU。Rust 的 domain、protocol、storage crate 以及 Godot 应用属于迁移工作。目标终态见 [docs/architecture-target.zh.md](docs/architecture-target.zh.md)；正在运行的系统见 [docs/architecture.zh.md](docs/architecture.zh.md)。
+Rust 负责权威服务端、协议、存储、客户端核心、Godot `godot-rust` 表现层扩展以及数值内核 `engine`（网格、光照、碰撞、射线、物理、世界生成、流体、寻路）。当前运行架构见 [docs/architecture.zh.md](docs/architecture.zh.md)，目标终态见 [docs/architecture-target.zh.md](docs/architecture-target.zh.md)。
 
 ## 文档
 
@@ -137,8 +125,8 @@ apps/
 | 局域网服务端 | [docs/notes/lan-server.zh.md](docs/notes/lan-server.zh.md) |
 | 材质包 | [docs/texture-packs.md](docs/texture-packs.md) |
 | 限制 | [docs/notes/limitations.zh.md](docs/notes/limitations.zh.md) |
-| 存档与协议升级 | [docs/notes/compatibility.md](docs/notes/compatibility.md) |
-| 视觉基线 | [docs/notes/visual-verification.md](docs/notes/visual-verification.md) |
+| 存档与协议升级 | [docs/notes/compatibility.zh.md](docs/notes/compatibility.zh.md) |
+| 视觉基线 | [docs/notes/visual-verification.zh.md](docs/notes/visual-verification.zh.md) |
 | 当前架构 | [docs/architecture.zh.md](docs/architecture.zh.md) |
 | 目标架构 | [docs/architecture-target.zh.md](docs/architecture-target.zh.md) |
 | 已交付内容 | [docs/notes/progress.zh.md](docs/notes/progress.zh.md) |
@@ -151,17 +139,16 @@ apps/
 | 命令 | 作用 |
 | --- | --- |
 | `make help` | 列出 Makefile 目标 |
-| `make run` | 构建 Rust 库并启动 macOS 客户端 |
-| `make build` | 打包两个可执行文件、Rust 引擎动态库和 Pastelcraft 许可声明 |
 | `make install-hooks` | 每次克隆后启用[本地提交前检查](docs/continuous-integration.zh.md) |
 | `make check-changed` | 只运行与工作区改动相关的测试 |
-| `make build-linux-server` | Linux amd64 无图形服务端以及 `libmornlea_engine.so` |
-| `make rust` | 构建固定版本的 Rust cdylib |
+| `make rust` | 构建并部署固定版本的 Rust `engine` 库 |
 | `make install-rust-cache` | 启用可选的 [Rust 工作树共享缓存](docs/notes/test-quickstart.zh.md#rust-工作树共享缓存)，每个用户安装一次 |
 | `make rust-cache-stats` | 查看缓存命中和磁盘占用 |
-| `make visual-check` | 把无头帧与视觉基线比较 |
+| `make godot-build` | 构建并校验调试版与发布版 Godot GDExtension |
+| `make godot-check` | 无窗口加载 Godot 项目 |
+| `make godot-export-linux` | 导出并验证 Linux x86_64 桌面发行包 |
 | `make companion-agent-check` | Python 格式、lint、类型和单元测试 |
-| `make companion-agent-integration` | 无外网的 Go/Python 进程合同 |
+| `make companion-agent-integration` | 无外网的 Rust/Python 进程合同 |
 
 [项目规范](AGENTS.md)
 

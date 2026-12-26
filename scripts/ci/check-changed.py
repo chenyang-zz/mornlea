@@ -25,17 +25,14 @@ FLUID_REPLAY_INPUTS = {
 }
 
 AUDIT_TESTS = {
-    "boundaries": "unit_boundary sim_authority godot documentation",
+    "boundaries": "godot documentation",
     "comment_js": "comments",
     "comment_lexers": "comments",
     "comments": "comments",
-    "common": "workspace dependency source_guards identity_and_baseline",
-    "dependencies": "dependency documentation source_guards",
-    "dependency_rules": "dependency documentation source_guards",
+    "common": "workspace identity_and_baseline",
     "doc_architecture": "documentation",
     "doc_claims": "documentation",
     "documentation": "documentation",
-    "workspace": "workspace unit_boundary",
 }
 AGENT_TESTS = {
     "app": "http_v1 gateway_cli",
@@ -138,7 +135,7 @@ def script_test(path):
 
 
 def commands(paths):
-    audit, agent, scripts, go = set(), set(), set(), set()
+    audit, agent, scripts = set(), set(), set()
     crates = defaultdict(set)
     rust_workspace = False
     for name in paths:
@@ -160,11 +157,6 @@ def commands(paths):
         ):
             agent.add(Path(AGENT, "tests/test_contracts.py"))
             audit.add("test_companion_agent.py")
-        elif name in {"go.work", "go.work.sum"} or path.name in {"go.mod", "go.sum"}:
-            audit.update(["test_workspace.py", "test_unit_boundary.py"])
-            go.add(name)
-        elif name.startswith("packages/") and name.endswith(".go"):
-            go.add(name)
         elif name == "scripts/ci/check-source.py":
             audit.add("test_source_gate.py")
         elif name in {
@@ -172,7 +164,6 @@ def commands(paths):
             "scripts/ci/check-changed.py",
             "scripts/ci/local-check.sh",
             "scripts/agents/gates.sh",
-            "scripts/agents/race-changed.sh",
         }:
             audit.add("test_local_validation.py")
             if name == "scripts/ci/pre-commit":
@@ -261,8 +252,6 @@ def commands(paths):
             crates["server"].add("server_replay")
         for crate, targets in sorted(crates.items()):
             yield from rust_checks(crate, targets)
-    if go:
-        yield ".", ["scripts/agents/race-changed.sh", "--files", *sorted(go)]
 
 
 def main():

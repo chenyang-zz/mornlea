@@ -1,9 +1,0 @@
-go 1.26.0
-
-use (
-	./packages/client
-	./packages/contracts
-	./packages/server
-	./packages/shared
-	./packages/tools
-)

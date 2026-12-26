@@ -485,9 +485,9 @@ def test_godot_rollback_rejects_missing_check_and_legacy_dependency(
         ),
         (
             "Makefile",
-            "build: rust",
-            "build: rust\n\tmake godot-build",
-            "legacy make target build",
+            "companion-agent-check:",
+            "companion-agent-check:\n\tmake godot-build",
+            "non-Godot make target companion-agent-check",
         ),
     ]:
         target = tmp_path / path

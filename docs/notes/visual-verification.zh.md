@@ -1,6 +1,6 @@
 ---
 doc_id: visual-verification-guide
-doc_revision: 2026-12-24.1
+doc_revision: 2026-12-26.1
 language: zh-CN
 counterpart: visual-verification.md
 ---
@@ -8,15 +8,10 @@ counterpart: visual-verification.md
 
 [English](visual-verification.md) · [基线清单](../../testdata/visual-golden/README.zh.md)
 
-| 证据 | 生成方 | 比对 | 替换已确认的基线 |
-| --- | --- | --- | --- |
-| 世界 PNG | 无窗口 `captureScenes` | `make visual-check` | `make visual-update` |
-| 动作 GIF | 逐 tick 抓帧 | `make visual-check GIFS=1` 供人工查看 | `make visual-update` |
+`testdata/visual-golden/` 下受跟踪的世界 PNG、界面 PNG 与动作 GIF 继续保留作为参考基线。历史 Go `captureScenes` 生成器与 `perfcheck` 视觉比对工具已随 Go 工作区退役。未经评审的生产者交接，请勿修改受跟踪基线。
 
-世界画面同时比较通道最大差值和变化像素比例。基线缺失时比对失败。可在 `VISUAL_OUT` 指定的输出目录查看 `*-actual.png` 与 `*-diff.png`。
+## Godot CPU 像素检查
 
-`make visual-check SCENES=mining-crack-early,mining-crack-heavy` 通过 `--capture-scenes` 按注册顺序选择场景。空名、重名和未知名称都会报错。局部更新仍检查近环 LOD 并重新生成全部动作 GIF。
+Godot 视觉场景映射记录在[视觉语义映射](../../testdata/godot-pilot/visual-semantics.json)。当前纯 CPU 运行阶段下，使用[专项测试](test-quickstart.zh.md)中的 Mesa `llvmpipe` 帧缓冲检查验证实际 HUD 绘制效果。
 
-## Godot 试验版
-
-试验版使用[独立映射](../../testdata/godot-pilot/visual-semantics.json)。用 `scripts/godot/visual-compare.sh --run-dir <run-directory>` 比对已有结果。报告只分类已映射的场景，身份信息需单独验证。无窗口虚拟渲染器无法提供 GPU 像素证据。截图无法验证音频播放或服务端行为。
+无窗口虚拟渲染器无法提供 GPU 像素证据。截图无法验证音频播放或服务端行为。

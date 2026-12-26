@@ -325,7 +325,7 @@ def test_repo_scan_first_party_sources(repo_root: Path) -> None:
         # Verify tokenization succeeds without error on all sources
         extract_comments(s.data, lang)
 
-    for req_lang in ["go", "rust", "c", "javascript", "gdscript", "python"]:
+    for req_lang in ["rust", "c", "javascript", "gdscript", "python"]:
         assert req_lang in covered_languages, (
             f"Missing language coverage in repo: {req_lang}"
         )
@@ -335,21 +335,10 @@ def test_repo_scan_first_party_sources(repo_root: Path) -> None:
 
 
 def test_active_non_go_sources_have_no_han_comments(repo_root: Path) -> None:
-    legacy_go_prefixes = (
-        "packages/client/",
-        "packages/contracts/",
-        "packages/server/",
-        "packages/shared/",
-        "packages/tools/",
-    )
-    active_sources = [
-        source
-        for source in collect_first_party_sources(repo_root)
-        if not source.path.startswith(legacy_go_prefixes)
-    ]
+    active_sources = collect_first_party_sources(repo_root)
     assert active_sources
     han_findings = scan_comment_language(active_sources)
     assert len(han_findings) == 0, (
-        "Non-English comments found in active non-Go sources: "
+        "Non-English comments found in active sources: "
         + ", ".join(f"{item.path}:{item.line}" for item in han_findings[:20])
     )
