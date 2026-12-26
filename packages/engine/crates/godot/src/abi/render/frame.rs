@@ -79,18 +79,13 @@ pub(crate) enum FrameProjection {
     SceneUi,
 }
 
-/// Check the whole snapshot before allocating either view. Native terrain
-/// still consumes this same snapshot, including the omitted records.
-pub(crate) fn render_projection(
+pub(crate) fn validate_producer_frame(
     frame: &PresentationFrame,
     limits: &ClientLimits,
-    projection: FrameProjection,
-) -> Result<BoundaryValue, ClientError> {
+) -> Result<(), ClientError> {
     use crate::feature_negotiation::RUST_PRODUCER_FAMILIES;
 
     frame.validate(limits)?;
-    // Validation already rejects duplicates. Matching all ten descriptors
-    // also rules out missing or incompatible unprojected families.
     if frame.families().len() != RUST_PRODUCER_FAMILIES.len() {
         return Err(ClientError::InvalidInput);
     }
@@ -104,15 +99,21 @@ pub(crate) fn render_projection(
             return Err(ClientError::InvalidInput);
         }
     }
+    Ok(())
+}
 
-    Ok(match projection {
+pub(crate) fn render_projection(
+    frame: &PresentationFrame,
+    projection: FrameProjection,
+) -> BoundaryValue {
+    match projection {
         FrameProjection::Scene => scene_frame(frame),
         FrameProjection::Ui => ui_frame(frame),
         FrameProjection::SceneUi => BoundaryValue::fields([
             ("scene_frame", scene_frame(frame)),
             ("ui_frame", ui_frame(frame)),
         ]),
-    })
+    }
 }
 
 fn ui_frame(frame: &PresentationFrame) -> BoundaryValue {

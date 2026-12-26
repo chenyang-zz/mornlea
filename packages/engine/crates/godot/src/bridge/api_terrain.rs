@@ -4,20 +4,7 @@ use super::*;
 impl MornleaClientBridge {
     #[func]
     fn bind_mining_overlay(&mut self, material: Gd<ShaderMaterial>) -> bool {
-        use ::client::contracts::ClientError;
-        abi::boundary::guard_native(Self::on_main_thread(), || {
-            let rid = material.get_rid();
-            if rid.is_invalid() {
-                return Err(ClientError::InvalidInput);
-            }
-            let atlas = self
-                .atlas_texture()
-                .map_err(|_| ClientError::InvalidState)?;
-            atlas.bind_material(&material);
-            self.terrain_atlas = Some(atlas);
-            Ok(())
-        })
-        .is_ok()
+        self.bind_mining_overlay_typed(material)
     }
 
     #[func]
@@ -34,19 +21,53 @@ impl MornleaClientBridge {
             result.set("detail", &GString::from(detail));
             result
         };
+        let inputs = TerrainInputs {
+            opaque: opaque.to_string(),
+            cutout: cutout.to_string(),
+            water: water.to_string(),
+            scenario: scenario_source.to_string(),
+        };
+        match self.attach_terrain_typed(inputs) {
+            Ok(()) => reply(abi::STATUS_OK, ""),
+            Err((status, detail)) => reply(status, &detail),
+        }
+    }
+
+    #[func]
+    fn terrain_detach(&mut self) -> bool {
+        self.detach_terrain_typed()
+    }
+}
+
+impl MornleaClientBridge {
+    pub(crate) fn bind_mining_overlay_typed(&mut self, material: Gd<ShaderMaterial>) -> bool {
+        use ::client::contracts::ClientError;
+        abi::boundary::guard_native(Self::on_main_thread(), || {
+            let rid = material.get_rid();
+            if rid.is_invalid() {
+                return Err(ClientError::InvalidInput);
+            }
+            let atlas = self
+                .atlas_texture()
+                .map_err(|_| ClientError::InvalidState)?;
+            atlas.bind_material(&material);
+            self.terrain_atlas = Some(atlas);
+            Ok(())
+        })
+        .is_ok()
+    }
+
+    pub(crate) fn attach_terrain_typed(
+        &mut self,
+        inputs: TerrainInputs,
+    ) -> Result<(), (u32, String)> {
         if !Self::on_main_thread() {
-            return reply(
+            return Err((
                 abi::STATUS_INTERNAL,
-                "the terrain attach ran off the main thread",
-            );
+                "the terrain attach ran off the main thread".to_string(),
+            ));
         }
         match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            let inputs = TerrainInputs {
-                opaque: opaque.to_string(),
-                cutout: cutout.to_string(),
-                water: water.to_string(),
-                scenario: scenario_source.to_string(),
-            };
             if let Some(existing) = self.terrain.as_ref().map(|terrain| &terrain.inputs) {
                 if *existing == inputs {
                     return Ok(());
@@ -61,23 +82,18 @@ impl MornleaClientBridge {
             self.terrain = Some(terrain);
             Ok(())
         })) {
-            Ok(Ok(())) => reply(abi::STATUS_OK, ""),
-            Ok(Err((status, detail))) => reply(status, &detail),
-            Err(_) => reply(abi::STATUS_PANIC, "the terrain attach panicked"),
+            Ok(result) => result,
+            Err(_) => Err((abi::STATUS_PANIC, "the terrain attach panicked".to_string())),
         }
     }
 
-    #[func]
-    fn terrain_detach(&mut self) -> bool {
+    pub(crate) fn detach_terrain_typed(&mut self) -> bool {
         abi::boundary::guard_native(Self::on_main_thread(), || {
             self.terrain = None;
             Ok(())
         })
         .is_ok()
     }
-}
-
-impl MornleaClientBridge {
     fn attach_terrain_resources(
         &self,
         inputs: &TerrainInputs,

@@ -165,6 +165,117 @@ impl MornleaClientBridge {
 }
 
 impl MornleaClientBridge {
+    pub(crate) fn open_core_typed(
+        &mut self,
+        spec: &crate::abi::boundary::CoreOpenSpec,
+    ) -> Result<CoreTokenValue, ::client::contracts::ClientError> {
+        crate::abi::boundary::guard_native(Self::on_main_thread(), || {
+            let token = self.rust_cores.open(
+                spec,
+                std::sync::Arc::new(::client::contracts::StdMonotonicClock),
+                std::sync::Arc::new(::client::contracts::ConnectorRegistry::new()),
+            )?;
+            retire_terrain(self.terrain.as_mut(), &self.rust_cores);
+            Ok(token)
+        })
+    }
+
+    pub(crate) fn connect_core_typed(
+        &mut self,
+        token: CoreTokenValue,
+        endpoint: ::client::contracts::Endpoint,
+        identity: ::client::contracts::ClientIdentity,
+    ) -> Result<::client::SessionEpoch, ::client::contracts::ClientError> {
+        crate::abi::boundary::guard_native(Self::on_main_thread(), || {
+            let epoch = self.rust_cores.connect(token, endpoint, identity)?;
+            retire_terrain(self.terrain.as_mut(), &self.rust_cores);
+            Ok(epoch)
+        })
+    }
+
+    pub(crate) fn submit_input_typed(
+        &mut self,
+        token: CoreTokenValue,
+        batch: ::client::input::InputBatch,
+    ) -> Result<::client::contracts::InputReceipt, ::client::contracts::ClientError> {
+        crate::abi::boundary::guard_native(Self::on_main_thread(), || {
+            let receipt = self.rust_cores.submit(token, batch)?;
+            retire_terrain(self.terrain.as_mut(), &self.rust_cores);
+            Ok(receipt)
+        })
+    }
+
+    pub(crate) fn step_typed(
+        &mut self,
+        token: CoreTokenValue,
+        epoch: ::client::SessionEpoch,
+        work: ::client::contracts::ClientWorkBudget,
+    ) -> Result<::client::contracts::StepReport, ::client::contracts::ClientError> {
+        crate::abi::boundary::guard_native(Self::on_main_thread(), || {
+            let report = self.rust_cores.step(token, epoch, work)?;
+            retire_terrain(self.terrain.as_mut(), &self.rust_cores);
+            Ok(report)
+        })
+    }
+
+    pub(crate) fn pull_frame_typed(
+        &mut self,
+        token: CoreTokenValue,
+        epoch: ::client::SessionEpoch,
+    ) -> Result<std::sync::Arc<::client::PresentationFrame>, ::client::contracts::ClientError> {
+        crate::abi::boundary::guard_native(Self::on_main_thread(), || {
+            let frame = self.rust_cores.pull_typed_snapshot(token, epoch)?;
+            retire_terrain(self.terrain.as_mut(), &self.rust_cores);
+            Ok(frame)
+        })
+    }
+
+    pub(crate) fn present_terrain_typed(
+        &mut self,
+        token: CoreTokenValue,
+        epoch: ::client::SessionEpoch,
+    ) -> Result<crate::terrain_bridge::RustTerrainReport, ::client::contracts::ClientError> {
+        crate::abi::boundary::guard_native(Self::on_main_thread(), || {
+            present_terrain(self.terrain.as_mut(), &self.rust_cores, token, epoch)
+        })
+    }
+
+    pub(crate) fn reset_typed(
+        &mut self,
+        token: CoreTokenValue,
+        epoch: ::client::SessionEpoch,
+    ) -> Result<::client::SessionEpoch, ::client::contracts::ClientError> {
+        crate::abi::boundary::guard_native(Self::on_main_thread(), || {
+            let next = self.rust_cores.reset(token, epoch)?;
+            retire_terrain(self.terrain.as_mut(), &self.rust_cores);
+            Ok(next)
+        })
+    }
+
+    pub(crate) fn close_typed(
+        &mut self,
+        token: CoreTokenValue,
+    ) -> Result<(), ::client::contracts::ClientError> {
+        crate::abi::boundary::guard_native(Self::on_main_thread(), || {
+            self.rust_cores.close(token)?;
+            retire_terrain(self.terrain.as_mut(), &self.rust_cores);
+            Ok(())
+        })
+    }
+
+    pub(crate) fn family_descriptors_typed(
+        &self,
+        token: CoreTokenValue,
+    ) -> Result<
+        &'static [crate::feature_negotiation::ProducerFamilyDescriptor],
+        ::client::contracts::ClientError,
+    > {
+        crate::abi::boundary::guard_native(Self::on_main_thread(), || {
+            self.rust_cores.validate_live_token(token)?;
+            Ok(crate::feature_negotiation::RUST_PRODUCER_FAMILIES.as_slice())
+        })
+    }
+
     fn rust_envelope<const READ_ONLY: bool>(
         value: &crate::abi::boundary::BoundaryValue,
     ) -> VarDictionary {
