@@ -70,7 +70,6 @@ fn bounded_terminal_control_accepts_110_and_checks_111_before_census() {
         state.residents.actors.push(actor);
     }
     state.preflight_mob_persistence().unwrap();
-    // Duplicate identity would fail census if the constant-time size guard were absent.
     state.residents.actors.push(template);
     assert_eq!(
         state.preflight_mob_persistence(),

@@ -1,8 +1,5 @@
 use super::*;
 
-/// Builds one commit request from the reservation; kept beside the owner so
-/// retries resubmit the identical operation, base revision, epoch, and
-/// summary.
 pub(super) fn commit_request_for(
     leased: LeasedIdentity,
     companion: CompanionId,
@@ -18,8 +15,6 @@ pub(super) fn commit_request_for(
     }
 }
 
-/// Builds one delete request advancing exactly one epoch toward the
-/// tombstone.
 pub(super) fn delete_request_for(
     leased: LeasedIdentity,
     companion: CompanionId,
@@ -36,8 +31,6 @@ pub(super) fn delete_request_for(
     }
 }
 
-/// Builds one reconcile request from the local mirror; an inactive mirror
-/// without a tombstone is refused before any side effect.
 pub(super) fn reconcile_request_for(
     leased: LeasedIdentity,
     companion: CompanionId,

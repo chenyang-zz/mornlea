@@ -20,7 +20,6 @@ mod preparation;
 
 #[cfg(test)]
 thread_local! {
-    // Logical prepared cells, differing updates, copied counts, recounted entries.
     static PAYLOAD_WORK: std::cell::Cell<(usize, usize, usize, usize)> = const { std::cell::Cell::new((0, 0, 0, 0)) };
     static PAGE_WORK: std::cell::Cell<(usize, usize, usize, usize)> = const { std::cell::Cell::new((0, 0, 0, 0)) };
     static MATERIALIZATIONS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
@@ -99,8 +98,6 @@ pub struct PreparedChunk {
     recovered: bool,
 }
 
-// Frequencies belong only to Ready/undo owners, never to immutable save views.
-// The registered block sentinel bounds each copy independently of section cells.
 struct SectionFrequencies {
     counts: [u16; 90],
 }
@@ -133,7 +130,6 @@ pub struct ReadyChunk {
     random_sections: RandomTickSectionIndex,
     section_estimates: [usize; 24],
     changed_sections: u32,
-    // Base storage never rebases; this union survives tick finalization.
     network_compact_sections: u32,
     estimated_payload: usize,
     estimate_valid: bool,
@@ -181,8 +177,6 @@ impl ReadyChunk {
         storage::chunk_logical_len(&save).map_err(|_| ServerError::InvalidInput {
             field: "ready_chunk",
         })?;
-        // Preserve the loaded representation, including unused palette entries.
-        // Physical slots cost the source fixed amount regardless of active flags.
         let section_estimates = std::array::from_fn(|index| {
             let section = &save.chunk.sections[index];
             match section.kind {
@@ -290,8 +284,6 @@ impl ReadyChunk {
                     count.set((prepared, updates + 1, copied, scans));
                 });
             } else {
-                // Private fixtures can write outside the checked production domain.
-                // Retain their pages, but never publish a fabricated source estimate.
                 self.estimate_valid = false;
             }
         }
@@ -309,9 +301,6 @@ impl ReadyChunk {
         self.blocks_dirty = true;
     }
 
-    /// One durable identity covers every accepted mutation in this tick.
-    /// Carried cell overlays alone never create another revision.
-    /// Refuses exhausted snapshot identity before immutable capture can panic.
     pub(crate) fn checked_pending_revision(&self, slots_dirty: bool) -> Result<u64, ServerError> {
         if self.blocks_dirty || slots_dirty {
             self.revision.checked_add(1).ok_or(ServerError::Internal {
@@ -332,8 +321,6 @@ impl ReadyChunk {
         }
     }
 
-    /// Commits durable identity and recounts only changed fixed frequency records.
-    /// Persistent pages already contain writes; body expansion stays off tick.
     pub(crate) fn finish_tick(&mut self, slots_dirty: bool) {
         #[cfg(test)]
         TICK_FINISHES.with(|count| count.set(count.get() + 1));
@@ -352,7 +339,6 @@ impl ReadyChunk {
                     let (prepared, updates, copied, scans) = count.get();
                     count.set((prepared, updates, copied, scans + 90));
                 });
-                // Source `Compact` rebuilds only modified sections at commit.
                 let estimate = match used {
                     1 => 0,
                     2..=16 => 2048 + used * 10,
@@ -368,9 +354,6 @@ impl ReadyChunk {
         self.blocks_dirty = false;
     }
 
-    /// Source logical scheduling metric, independent of RSS and store reservation.
-    /// Checked production writes preserve validity; private unregistered writes
-    /// make this cache unavailable for the remainder of that Ready owner's life.
     pub(crate) fn payload_estimate(&self) -> Option<usize> {
         self.estimate_valid.then_some(self.estimated_payload)
     }
@@ -423,8 +406,6 @@ impl ReadyChunk {
         }))
     }
 
-    /// Materializes only explicit replay/save snapshots. A changed chunk gets
-    /// one durable revision; per-cell overlay CAS counters are never persisted.
     pub(crate) fn snapshot<'a>(
         &self,
         writes: impl Iterator<Item = &'a BlockObservation>,
@@ -446,8 +427,6 @@ impl ReadyChunk {
     }
 }
 
-// The F1 validator has checked all widths, lengths, palettes and indices before
-// this read path is installed. Packed slots do not cross word boundaries.
 fn section_block(section: &ContainerSnapshot, index: usize) -> u16 {
     match section.kind {
         StorageKind::Single => section.single,

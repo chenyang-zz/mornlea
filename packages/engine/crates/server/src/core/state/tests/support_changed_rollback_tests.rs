@@ -1,8 +1,6 @@
 use super::*;
 use domain::{BlockPos, ChunkPos};
 
-/// A defensive compound failure must restore the mutation fact along
-/// with the staged block, even when an earlier change already existed.
 #[test]
 fn later_apply_failure_restores_changed_cells() {
     let mut authority = AuthorityState::try_new(
@@ -41,8 +39,6 @@ fn later_apply_failure_restores_changed_cells() {
             after: None,
         },
     ]);
-    // Directly exercise the defensive apply rollback: public `stage`
-    // validates every arm before applying any of them.
     assert_eq!(
         ctx.apply_effect(compound),
         Err(RuleReject::Wire(RejectReason::InvalidInput))

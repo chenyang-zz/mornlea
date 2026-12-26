@@ -1,26 +1,10 @@
 use super::*;
 
-/// The outcome of one settled bench open.
 pub(crate) enum OpenOutcome {
-    /// The grid, anchor or lease staging changed the view.
     Applied,
-    /// The grid already holds the bench size over the same anchor with no
-    /// lease to end, so the re-open stages nothing.
     Carried,
-    /// The ray hit nothing the bench arm owns.
     Refused,
 }
-/// The live command owner and raw lifecycle compatibility share this atomic arm.
-/// Settles one bench open through the authoritative ray, the
-/// `openContainer` workbench arm (`packages/server/sim/entity/container.go`):
-/// the same eye position, reach and loaded-cell walk the container opens
-/// use, but only a workbench hit settles. The hit stages one atomic
-/// compound: the widened grid, the anchor naming the hit block on the
-/// runtime lane, and the cleared container lease. A furnace, chest, other
-/// block, miss or uncertifiable cell refuses without effect and stays the
-/// container provider's or nobody's hit. Re-opening an already bench-sized
-/// grid re-anchors to the new hit and clears the lease again without
-/// touching the grid or size.
 pub(crate) fn settle_bench_open(
     ctx: &mut TickContext<'_>,
     envelope: &CommandEnvelope,
@@ -32,8 +16,6 @@ pub(crate) fn settle_bench_open(
         _ => OpenOutcome::Refused,
     }
 }
-/// Live semantic refusals retain their reason; raw lifecycle callers continue
-/// to count refusal, while trusted owner and compound errors stop live intake.
 pub(crate) fn admit_bench_open(
     ctx: &mut TickContext<'_>,
     envelope: &CommandEnvelope,
@@ -88,8 +70,6 @@ pub(crate) fn admit_bench_open(
     if hit.observed.block != WORKBENCH_BLOCK {
         return Ok(CommandDisposition::Refused(RejectReason::NoTarget));
     }
-    // Classify the target first; current held sneaking refuses without
-    // ending a prior view or recording a successful grid-open intent.
     if ctx
         .read()
         .runtime(actor)
@@ -144,7 +124,6 @@ pub(crate) fn admit_bench_open(
         });
     }
     if effects.is_empty() {
-        // A successful reopen restates the grid even when its anchor is unchanged.
         ctx.record_crafting_publication_dirty(session);
         return Ok(CommandDisposition::Settled(PhaseReport {
             examined: 1,
@@ -166,13 +145,6 @@ pub(super) fn stage_bench_effects(
             invariant: "bench staging",
         })
 }
-/// Reports whether the staged anchor still holds, the `workbenchAnchorValid`
-/// row (`packages/server/sim/entity/crafting.go`): the anchor chunk is
-/// Ready, the anchor cell still holds a workbench, and the eyes stay within
-/// `interaction_reach` of the block center. The lookup runs in the actor's
-/// current dimension, so a dimension move closes unless the same coordinates
-/// hold a workbench there too. A missing observation closes rather than
-/// vetoing the check, matching the interaction missing-cell philosophy.
 pub(super) fn anchor_valid(
     view: &AuthorityReadView<'_>,
     dimension: Dimension,

@@ -1,14 +1,8 @@
 use super::*;
 
 impl AuthorityState {
-    /// Advances every running companion task by one runner pass at a
-    /// tick boundary: delivered path outcomes are applied first, then
-    /// expiry, then step movement or interaction, in the Go tick order.
-    /// Movement, mining and placement actions and path searches are
-    /// returned as effects; the runtime runs the searches and hands their
-    /// outcomes back no earlier than the next pass, so a search never
-    /// moves a companion in the tick that issued it. Terminal effects finish through the existing
-    /// finish path, which clears only the current task slot.
+    /// Advances every running companion task at a tick boundary: applies delivered path outcomes,
+    /// checks expiry, then runs movement or interaction, returning actions and path requests.
     pub fn advance_companion_runners(
         &mut self,
         delivered: Vec<CompanionPathOutcome>,
@@ -119,9 +113,6 @@ impl AuthorityState {
                     }
                     _ => FollowObservation::NotFollow,
                 };
-                // Current revisions of the 3x3 chunk window around the
-                // companion, for carried-path revalidation; a chunk
-                // that is not Ready is simply absent and fails closed.
                 let center_chunk = domain::ChunkPos::new(
                     (position[0].floor() as i32).div_euclid(16),
                     (position[2].floor() as i32).div_euclid(16),
@@ -299,13 +290,6 @@ impl AuthorityState {
         Ok(output)
     }
 
-    /// Settled observations for a companion's current mine or place step.
-    ///
-    /// Every read is bounded: the approach goal inspects at most 36 cells
-    /// of the companion's 3x3 chunk window, and the remaining fields read
-    /// the target cell, the mining progress and the inventory once. Cells
-    /// above or below the world read as air, as the Go chunk view does;
-    /// cells in a chunk outside the window or not Ready are unreadable.
     pub(in super::super) fn interaction_observation(
         view: &AuthorityReadView<'_>,
         id: CompanionId,

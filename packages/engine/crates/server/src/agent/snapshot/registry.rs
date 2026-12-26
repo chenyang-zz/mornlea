@@ -87,8 +87,6 @@ impl SnapshotRegistry {
                 });
             }
         }
-        // Digest and identity work stays outside the owner lock; deadline and
-        // capacity are rechecked before the record becomes visible.
         let (_, digest) = canonical_snapshot_digest(&snapshot)?;
         let frozen = snapshot;
         let mut uuid_raw = [0u8; 32];
@@ -179,8 +177,6 @@ impl SnapshotRegistry {
                 Ok(mut core) => {
                     let records = Self::settle_close(&mut core);
                     drop(core);
-                    // Snapshot payload destruction belongs outside ownership
-                    // locking, after all retained lease flags are settled.
                     drop(records);
                     return Ok(());
                 }
@@ -206,8 +202,6 @@ impl SnapshotRegistry {
         if core.closed {
             return Vec::new();
         }
-        // At most REGISTRY_CAPACITY flags settle under the same mutex as the
-        // closed bit; direct and cross-service callers share this completion.
         for record in core.by_id.values() {
             record.cancelled.store(true, Ordering::SeqCst);
         }
@@ -293,9 +287,6 @@ impl SnapshotRegistry {
         if fields.cancelled.load(Ordering::SeqCst) {
             return Err(unavailable());
         }
-        // The stored snapshot is never mutated after insert, but presence and
-        // expiry are revalidated under the lock so a concurrent finish or
-        // expiry between the two passes cannot hand out a dead lease.
         let snapshot = {
             let mut core = self.shared.core.lock().unwrap();
             let record = core.by_id.get(&auth.id).ok_or_else(unavailable)?;

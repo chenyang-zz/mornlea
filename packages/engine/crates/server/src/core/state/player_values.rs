@@ -1,4 +1,3 @@
-//! Canonical player save construction and storage-bound validation.
 use super::*;
 
 pub(super) fn canonical_player(

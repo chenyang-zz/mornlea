@@ -1,8 +1,5 @@
 use super::*;
 
-/// Mailbox-exact drain counters. Every frozen envelope is counted exactly
-/// once across the three counters: dispatched into the rows, stale by
-/// watermark or retirement, or carried back by the budget split.
 pub(super) struct MailboxDrain {
     pub(super) dispatched: Vec<CommandEnvelope>,
     pub(super) commands: usize,

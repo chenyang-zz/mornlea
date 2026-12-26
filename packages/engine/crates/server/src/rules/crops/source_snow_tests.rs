@@ -268,8 +268,6 @@ fn passive_exclusion_context(a: &mut AuthorityState, actors: Vec<ActorRecord>) -
 
 #[test]
 fn registered_passive_stride_leaves_legacy_collection() {
-    // Unregistered: the legacy single-tick collector samples a full stride
-    // and the snow layer at the landing cell lowers one tier (87 -> 86).
     let mut a = source_snow_authority();
     let mut c = passive_exclusion_context(&mut a, vec![passive_record(7, [0.0, 1.0, 0.0])]);
     c.stage(RuleEffect::Actor(passive_record(7, [1.0, 1.0, 0.0])))
@@ -286,8 +284,6 @@ fn registered_passive_stride_leaves_legacy_collection() {
         Some(86)
     );
 
-    // Registered on its first movement tick: the retained producer owns
-    // the stride, the legacy collector never samples, the layer stays.
     let mut a = source_snow_authority();
     let mut c = passive_exclusion_context(&mut a, vec![passive_record(8, [0.0, 1.0, 0.0])]);
     c.record_passive_snow_owned(PassiveId::try_new(8).unwrap())

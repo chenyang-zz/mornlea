@@ -92,7 +92,6 @@ pub(super) fn parse_envelope(body: &[u8], protocol_headers: &[&str]) -> Result<E
     })
 }
 
-/// Request ids are nonempty strings or JSON integers, echoed verbatim.
 fn canonical_id(id: &JsonVal) -> Result<String, ()> {
     match id {
         JsonVal::Str(text) if !text.is_empty() => {

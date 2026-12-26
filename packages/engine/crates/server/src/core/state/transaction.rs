@@ -1,4 +1,3 @@
-//! Tick mutation transaction command surface.
 use super::*;
 
 pub struct MutationTxn<'ctx, 'auth> {

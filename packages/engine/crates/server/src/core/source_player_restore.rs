@@ -1,4 +1,3 @@
-//! Source login registration, exclusive scans, keyed Safe, retained trample/Snow capture and late action scalars.
 use super::actor_placement::{RestoreCandidate, TRAMPLE_CELLS_PER_PLAYER};
 use super::contracts::{
     ActorAux, ActorKey, ActorLifecycle, ActorRuntime, Resource, RuleEffect, ServerError, SessionKey,
@@ -20,15 +19,12 @@ pub(crate) use snow::{capture_snow, settle_snow};
 mod activation;
 pub(crate) use activation::{advance, checkpoint_safe, recover, settle_deaths};
 
-/// Exclusive live-session owner; scans are never cloned or reconstructed per tick.
 #[derive(Default)]
 pub(crate) struct SourcePlayerBook {
     pub(crate) entries: BTreeMap<SessionKey, SourcePlayerEntry>,
     tramples: SourceTrampleBatch,
     snow_pending: SourceSnowBatch,
 }
-/// Fixed copied coordinates survive actor reset and abandoned context loans.
-/// Each live source player contributes at most one landing; inactive tail stays retained.
 struct SourceTrampleBatch {
     cells: [crate::rules::crops::TrampleCandidate; SOURCE_TRAMPLE_CAPACITY],
     len: usize,
@@ -54,14 +50,11 @@ impl SourceTrampleBatch {
         positions: &[BlockPos],
         fall_distance: f32,
     ) -> Result<(), ServerError> {
-        // One landing covering more than the box footprint is a geometry fault.
         if positions.len() > TRAMPLE_CELLS_PER_PLAYER {
             return Err(ServerError::Internal {
                 invariant: "source player trample cells",
             });
         }
-        // Overflow counts cells beyond the fixed trample batch; refuse with the
-        // typed cell-count capacity error and keep the prefix intact.
         let observed = self.len.saturating_add(positions.len());
         if observed > SOURCE_TRAMPLE_CAPACITY {
             return Err(ServerError::Capacity {
@@ -95,7 +88,6 @@ impl SourcePlayerBook {
         (self.tramples.cells, self.tramples.len)
     }
 }
-/// Inline travel and dimensionless cell memory belongs to one live player entry.
 #[derive(Copy, Clone, Debug, PartialEq)]
 struct SourceSnowTracker {
     travel: f32,
@@ -120,7 +112,6 @@ impl SourceSnowTracker {
         let mut next = *self;
         let dx = after[0] - before[0];
         let dz = after[2] - before[2];
-        // Preserve source float squares and accumulation, with its widened square root.
         let distance = (f64::from(dx * dx + dz * dz).sqrt()) as f32;
         next.travel += distance;
         if next.travel < 0.6 {
@@ -136,7 +127,6 @@ impl SourceSnowTracker {
         Ok((next, Some(cell)))
     }
 }
-/// Copied candidates retain original coordinates through reset and abandoned loans.
 struct SourceSnowBatch {
     cells: [crate::rules::crops::FootprintCell; SOURCE_SNOW_CAPACITY],
     len: usize,
@@ -154,7 +144,6 @@ impl Default for SourceSnowBatch {
 }
 impl SourceSnowBatch {
     fn append(&mut self, dimension: Dimension, pos: BlockPos) -> Result<(), ServerError> {
-        // One candidate per live player per tick; overflow is a typed refusal.
         if self.len >= SOURCE_SNOW_CAPACITY {
             return Err(ServerError::Capacity {
                 resource: Resource::Players,
@@ -210,7 +199,6 @@ pub(crate) struct PreparedSourcePlayer {
     pub(crate) entry: SourcePlayerEntry,
 }
 
-/// Prepares every player owner before the handoff mutates any authority collection.
 pub(crate) fn prepare(
     session: SessionKey,
     save: &PlayerSave,
@@ -234,7 +222,6 @@ pub(crate) fn prepare(
             .map_err(|_| ServerError::InvalidInput { field: "velocity" })?,
         on_ground: false,
     });
-    // Missing canonical pose belongs to storage defaults and is never a restore candidate.
     let mut candidates = Vec::new();
     if loaded_current {
         candidates.push(candidate(&save.current, false)?);
@@ -242,9 +229,7 @@ pub(crate) fn prepare(
     if let Some(safe) = &save.safe {
         candidates.push(candidate(safe, true)?);
     }
-    // Shared initialization preserves hunger and all transient defaults; only bed rounding differs.
     let mut runtime = crate::rules::player_survival::merged_runtime(view, &seeded.actor)?;
-    // Source registration establishes the subscription independently of loaded geometry.
     runtime.has_view = true;
     runtime.aux = ActorAux::Player {
         respawn: source_bed(save),
@@ -294,14 +279,12 @@ fn source_bed(save: &PlayerSave) -> Option<(Dimension, BlockPos)> {
 }
 fn round_block(value: f32) -> Option<i32> {
     let value = f64::from(value).round();
-    // Check in the wider representation before any narrowing conversion.
     if !value.is_finite() || !(f64::from(i32::MIN)..=f64::from(i32::MAX)).contains(&value) {
         return None;
     }
     Some(value as i32)
 }
 
-/// A keyed registration check precedes borrowing one player's landing certificate.
 pub(crate) fn capture_trample(
     book: &mut SourcePlayerBook,
     context: &TickContext<'_>,
@@ -323,7 +306,6 @@ pub(crate) fn capture_trample(
     }
     Ok(())
 }
-/// Only successful fresh-cell settlement drains the prefix; missing environment retains it.
 pub(crate) fn settle_tramples(
     book: &mut SourcePlayerBook,
     context: &mut TickContext<'_>,
@@ -351,8 +333,6 @@ pub(crate) fn settle_tramples(
     Ok(report)
 }
 
-/// Sorted live registrations qualify late costs without moving any scan owner.
-/// Earlier scalar acceptance survives a later refusal; receipts remain tick-local.
 pub(crate) fn settle_action_costs(
     book: &SourcePlayerBook,
     context: &mut TickContext<'_>,

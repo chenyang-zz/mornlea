@@ -1,9 +1,6 @@
 use super::*;
 
 impl<'a> TickContext<'a> {
-    /// Collects the automatic source owner facts over this context's read
-    /// view plus the reducer's moved local books and the authority's real
-    /// source session radii.
     pub(crate) fn source_inputs(
         &self,
         players: &SourcePlayerBook,
@@ -19,18 +16,14 @@ impl<'a> TickContext<'a> {
         )
     }
 
-    /// Whether staged acquisition completions wait for the Acquire row.
     pub(crate) fn source_staged_present(&self) -> bool {
         self.authority.acquisition.has_staged()
     }
 
-    /// Current live record facts for one chunk key, if any.
     pub(crate) fn source_chunk_facts(&self, key: ChunkKey) -> Option<LiveChunkFacts> {
         self.authority.acquisition.facts(key)
     }
 
-    /// Replaces the authority's whole want set atomically through the
-    /// existing replacement contract.
     pub(crate) fn replace_source_chunk_wants(
         &mut self,
         wants: BTreeSet<ChunkKey>,
@@ -38,18 +31,14 @@ impl<'a> TickContext<'a> {
         self.authority.replace_chunk_wants(wants)
     }
 
-    /// Sets this tick's completion override union; only the source goals
-    /// call it, and only when staged completions exist.
     pub(crate) fn set_source_completion_wants(&mut self, wants: BTreeSet<ChunkKey>) {
         self.source_completion_wants = Some(wants);
     }
 
-    /// Takes this tick's freshly missing generation keys.
     pub(crate) fn take_source_generation_keys(&mut self) -> Vec<ChunkKey> {
         std::mem::take(&mut self.source_generation_keys)
     }
 
-    /// Consumes at most sixteen prepared owners at the existing Acquire row.
     pub(crate) fn apply_live_acquisition(&mut self) -> PhaseReport {
         let events = self.authority.acquisition.drain();
         #[cfg(test)]
@@ -66,8 +55,6 @@ impl<'a> TickContext<'a> {
             rejected: 0,
             carried: 0,
         };
-        // The source override is taken once: it adjusts only the completion
-        // records' wanted bits, never the whole want set.
         let completion_wants = self.source_completion_wants.take();
         for event in events {
             if !self.authority.acquisition.settle(&event) {
@@ -87,9 +74,6 @@ impl<'a> TickContext<'a> {
                 Ok(None) => {
                     self.authority.acquisition.missing(key);
                     report.applied += 1;
-                    // A wanted missing load under the source override is the
-                    // generation lane's fresh candidate; manual missing keeps
-                    // its existing behavior with no queued generation.
                     if completion_wants
                         .as_ref()
                         .is_some_and(|union| union.contains(&key))
@@ -130,7 +114,6 @@ impl<'a> TickContext<'a> {
 
     /// Installs already validated compact data; preparation belongs off the tick.
     pub fn preload_ready_chunk(&mut self, chunk: ReadyChunk) {
-        // Fixture replacement drops only this chunk's sparse owner off tick.
         self.blocks.take_chunk(chunk.key);
         self.changed.retain(|(key, _), _| *key != chunk.key);
         self.support_queue.retain_not_chunk(chunk.key);

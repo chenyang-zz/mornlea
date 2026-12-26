@@ -1,8 +1,6 @@
 use super::*;
 
 impl<'a> TickContext<'a> {
-    /// Settles only late action scalars through the indexed source player owners.
-    /// All qualification and arithmetic precede writes; foreign receipts retain order.
     pub(crate) fn settle_source_player_action_costs(
         &mut self,
         session: SessionKey,
@@ -38,7 +36,6 @@ impl<'a> TickContext<'a> {
         if actor.lifecycle != ActorLifecycle::Active {
             return Ok(report);
         }
-        // Reject a corrupt lane before scanning, including foreign-only work.
         if self.charges.len() > 4096 {
             return Err(ServerError::Capacity {
                 resource: Resource::Commands,
@@ -79,7 +76,6 @@ impl<'a> TickContext<'a> {
         .map_err(|_| ServerError::Internal {
             invariant: "source player action cost survival",
         })?;
-        // No fallible work remains: the checked indexed pair stays exclusively borrowed.
         let actor = &mut self.actors[slot];
         let ActorBody::Player(body) = &mut actor.body else {
             unreachable!("checked player body")
@@ -96,8 +92,6 @@ impl<'a> TickContext<'a> {
         Ok(report)
     }
 
-    /// Recovers one indexed Active source player before native motion.
-    /// Geometry retains bounded read-trace bookkeeping; restart belongs to the book owner.
     pub(crate) fn recover_source_player(
         &mut self,
         session: SessionKey,
@@ -125,7 +119,6 @@ impl<'a> TickContext<'a> {
         if actor.key != key {
             return Err(invalid);
         }
-        // Earlier legacy death may have settled this originally Active roster entry.
         if actor.lifecycle != ActorLifecycle::Active {
             return Ok(None);
         }
@@ -153,7 +146,6 @@ impl<'a> TickContext<'a> {
             return Ok(None);
         }
         for step in 1..=16 {
-            // Every lift starts at the original pose, preserving source float arithmetic.
             let mut candidate = position;
             candidate[1] = position[1] + (step as f32) / 16.0;
             let space =
@@ -175,7 +167,6 @@ impl<'a> TickContext<'a> {
                     velocity: original.velocity(),
                     on_ground: original.on_ground(),
                 });
-                // Rebase the existing owner so swimming never charges recovery displacement.
                 self.actors[slot].motion = lifted;
                 *pre_step = lifted;
                 return Ok(None);
@@ -185,8 +176,6 @@ impl<'a> TickContext<'a> {
         Ok(Some(dimension))
     }
 
-    /// Borrows the original landing-edge certificate before later death can replace the pose.
-    /// Qualification and geometry read no world owners and mutate no context state.
     pub(crate) fn capture_source_player_trample(
         &self,
         session: SessionKey,

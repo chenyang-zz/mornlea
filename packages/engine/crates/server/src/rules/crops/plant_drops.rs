@@ -1,7 +1,5 @@
 use super::*;
 
-/// The flood and footprint branches use one source-compatible plant policy.
-/// Human mining has different mature root yields and is deliberately separate.
 pub(crate) fn environment_plant_outputs(
     seed: i64,
     tick: u64,

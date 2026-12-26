@@ -1,4 +1,3 @@
-//! Complete saved-task transfers belong to the serial chat owner, with no disk or actor mutation.
 use super::*;
 use crate::core::contracts::{ActorAux, ActorKey, ActorRuntime};
 use std::convert::Infallible;
@@ -13,7 +12,6 @@ use storage::{
 /// Fresh task generations and saved runtime payloads, independent of actor placement.
 pub type RestoredCompanionTasks = BTreeMap<CompanionId, (u64, StoredCompanionTask)>;
 
-/// Source dirty comparison includes volatile task facts omitted by the durable wire format.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct CompanionTaskObservation {
     queue: StoredCompanionQueue,
@@ -30,8 +28,6 @@ const INVARIANT: ServerError = ServerError::Internal {
 };
 
 impl CompanionChatBook {
-    /// Captures bounded raw facts only after the complete normalized queue join is validated.
-    /// Idle slots are absent, matching the source owner's nil-to-empty quiet observation.
     pub(crate) fn persistence_observation(
         &self,
         queues: &[StoredCompanionQueue],
@@ -120,7 +116,6 @@ impl CompanionChatBook {
                         } else {
                             CompanionChatPhase::Queued
                         },
-                        // Saves carry no model summary; the checked steps stay in runtime ownership.
                         plan: None,
                     });
                     tasks.insert(id, (1, task));
@@ -295,7 +290,6 @@ impl CompanionChatBook {
         &self,
         loaded: &CompanionSave,
     ) -> Result<CompanionSave, ServerError> {
-        // The fixed-size body union can be prepared only after every collection count is bounded.
         if self.configured.len() > MAX_CONFIGURED_COMPANIONS
             || loaded.records.len() > storage::COMPANION_MAX_STORED
             || loaded.lifecycles.len() > storage::COMPANION_MAX_STORED

@@ -1,6 +1,5 @@
 use super::*;
 
-/// Preview and candidate acceptance precede committing retained travel.
 pub(crate) fn capture_snow(
     book: &mut SourcePlayerBook,
     context: &TickContext<'_>,
@@ -24,7 +23,6 @@ pub(crate) fn capture_snow(
     Ok(())
 }
 
-/// Settlement lane of a recorded source footprint cell.
 #[cfg(test)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum SettledFootprint {
@@ -34,15 +32,11 @@ pub(crate) enum SettledFootprint {
 
 #[cfg(test)]
 thread_local! {
-    /// Source cells handed to settlement, appended in call order, so
-    /// tick-driven tests can check the cross-lane order after the batches
-    /// drain. `TickContext::for_tick` clears it, so it holds one tick only.
     pub(crate) static SETTLED_FOOTPRINTS: std::cell::RefCell<
         Vec<(SettledFootprint, crate::rules::crops::FootprintCell)>,
     > = const { std::cell::RefCell::new(Vec::new()) };
 }
 
-/// Successful fresh-cell settlement drains only the active candidate prefix.
 pub(crate) fn settle_snow(
     book: &mut SourcePlayerBook,
     context: &mut TickContext<'_>,

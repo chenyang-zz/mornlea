@@ -15,11 +15,6 @@ pub(super) fn identity_request_id(request: &AgentRequest) -> AgentRequestId {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Route table and request encoding
-// ---------------------------------------------------------------------------
-
-/// The POST route of each request kind, mirroring the manifest route table.
 pub fn route_of(request: &AgentRequest) -> Result<&'static str, ServerError> {
     Ok(match request {
         AgentRequest::Acquire(_) => "/v1/namespaces/acquire",
@@ -34,18 +29,15 @@ pub fn route_of(request: &AgentRequest) -> Result<&'static str, ServerError> {
     })
 }
 
-/// Inclusive request body budget check, mirroring the Go boundary helper.
 pub fn request_body_within_limit(body: &[u8]) -> bool {
     body.len() <= MAX_REQUEST_BODY_BYTES
 }
 
-/// Inclusive response body budget check.
 pub fn response_body_within_limit(body: &[u8]) -> bool {
     body.len() <= MAX_RESPONSE_BODY_BYTES
 }
 
-/// Encodes the request JSON document with the schema key order and the
-/// pre-send text rules of the Go `validAgentRequest` gate.
+/// Encodes the request JSON document with closed-schema key order and text validation.
 pub fn request_json(request: &AgentRequest) -> Result<Json, ServerError> {
     fn base_json(base: &BaseIdentity) -> Json {
         Json::Object(vec![
@@ -218,7 +210,6 @@ pub fn request_json(request: &AgentRequest) -> Result<Json, ServerError> {
     Ok(value)
 }
 
-/// Encodes and applies the inclusive outbound body ceiling.
 pub fn request_body(request: &AgentRequest) -> Result<Vec<u8>, ServerError> {
     let bytes = request_json(request)?.write();
     if !request_body_within_limit(&bytes) {

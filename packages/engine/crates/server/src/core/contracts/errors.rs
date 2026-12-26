@@ -43,8 +43,7 @@ pub enum Resource {
     /// limit and observed values count cells, not players. Server-internal:
     /// no protocol code or cross-language mapping carries this variant.
     TrampleCells,
-    /// Concurrent trusted-observer attachments. Bound is `MAX_TRUSTED_OBSERVERS`
-    /// (Go's singular slot). Server-internal; not a wire code.
+    /// Concurrent trusted-observer attachments, bounded by `MAX_TRUSTED_OBSERVERS`; server-internal.
     TrustedObservers,
 }
 

@@ -1,14 +1,5 @@
 use super::*;
 
-// ---------------------------------------------------------------------------
-// Go-compatible canonical JSON.
-// ---------------------------------------------------------------------------
-
-/// Go `encoding/json` spelling of one finite `float32`: the shortest
-/// round-trip digits rendered plain between `1e-6` and `1e21` and scientific
-/// with a signed unpadded exponent outside that range. Negative zero renders
-/// as `-0`. Shared with the MCP tools so tool text and digests spell floats
-/// identically.
 pub(crate) fn go_float_text(value: f32) -> Result<String, ServerError> {
     if !value.is_finite() {
         return Err(invalid("snapshot_float"));
@@ -20,8 +11,6 @@ pub(crate) fn go_float_text(value: f32) -> Result<String, ServerError> {
             "0".to_owned()
         });
     }
-    // Rust `Display` is the shortest decimal expansion without an exponent;
-    // the transform below only repositions the point Go-style.
     let plain = format!("{value}");
     let (negative, digits) = match plain.strip_prefix('-') {
         Some(rest) => (true, rest),
@@ -38,7 +27,6 @@ pub(crate) fn go_float_text(value: f32) -> Result<String, ServerError> {
         significant.pop();
     }
     debug_assert!(!significant.is_empty());
-    // Value is `0.D x 10^point` with `D` the significant digits.
     let point = int_part.len() as i64 - leading as i64;
     let magnitude = (f64::from(value)).abs();
     let scientific = !(1e-6..1e21).contains(&magnitude);

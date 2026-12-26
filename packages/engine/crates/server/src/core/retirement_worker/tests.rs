@@ -68,8 +68,6 @@ fn fixture(x: i32, generation: u64, cells: bool) -> (RetiredChunk, Addresses) {
     (owner, addresses)
 }
 
-// Restoration checks the original nodes and scalar CAS/fixed-slot values;
-// rewrapping may replace only the small outer box allocation.
 fn preserved(owner: RetiredChunk, addresses: &Addresses) -> RetiredChunk {
     let id = owner.id();
     let (ready, drops, containers, observations) = owner.into_parts();
@@ -130,8 +128,6 @@ fn closing() -> ServerError {
     }
 }
 
-// Every wait shares the harness deadline. Unwinding releases remaining
-// permits, and disconnected probes never strand an accepted worker body.
 struct Harness {
     permits: Sender<()>,
     teardown: Sender<()>,
@@ -543,7 +539,6 @@ fn caller_drop_disconnects_and_actual_cpu_drains_started_and_queued_bodies() {
     harness.release();
     harness.disposed(second_id, worker, false);
     assert_eq!(harness.event(), Event::Exit { thread: worker });
-    // Drop detaches; an exit probe establishes disposal, not explicit join.
 }
 #[test]
 fn full_precedes_duplicate_and_closing_precedes_full_preserving_incoming_nodes() {
@@ -583,8 +578,6 @@ fn unknown_scalar_fault_retains_charges_and_running_join_until_same_pool_retry()
     let (incoming, _) = fixture(1, 7, false);
     let unknown = incoming.id();
     drop(incoming);
-    // Corrupt only the private scalar channel; this is fault evidence and
-    // cannot acknowledge successful disposal of the held body.
     let (inject, replies) = mpsc::channel();
     pool.replies = replies;
     inject.send(unknown).unwrap();

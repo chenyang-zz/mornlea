@@ -46,26 +46,20 @@ impl ConnectionCore {
     ) {
         self.shut(id, reason, None, endpoint);
     }
-    /// Number of live and retained terminal connection records.
     pub fn retained_connections(&self) -> usize {
         self.connections.len()
     }
-    /// Publication belongs to the session whose login handoff this connection
-    /// actually committed, even while a retired slow receiver is being drained.
     pub(crate) fn active_session(&self, id: ConnectionId) -> Option<SessionKey> {
         match self.connections.get(&id.get())?.phase {
             Phase::Play { session } => Some(session),
             _ => None,
         }
     }
-    /// Retained unconsumed inbound bytes for one connection.
     pub fn retained_len(&self, id: ConnectionId) -> Option<usize> {
         self.connections
             .get(&id.get())
             .map(|conn| conn.inbound.len())
     }
-    /// Replays a stored close, or applies a passed deadline as a timeout
-    /// close before the caller does any work.
     pub(super) fn replay_or_expire(
         &mut self,
         id: ConnectionId,
@@ -82,8 +76,6 @@ impl ConnectionCore {
             .and_then(|conn| conn.deadline())
             .is_some_and(|deadline| deadline.expired(now));
         if expired {
-            // Pre-play deadline expiry is silent on the wire; the typed
-            // timeout stays in the diagnostic class.
             let timeout = ServerError::Timeout {
                 operation: Operation::Transport,
             };
@@ -95,9 +87,6 @@ impl ConnectionCore {
     pub(super) fn replay(&self, id: ConnectionId) -> Option<ConnectionProgress> {
         self.connections.get(&id.get()).and_then(|conn| conn.closed)
     }
-    /// Closes a connection through the authority: cancel an unacknowledged
-    /// login, close an active session, release the reservation exactly once,
-    /// and record the replayable terminal view.
     pub(super) fn shut(
         &mut self,
         id: ConnectionId,
@@ -122,9 +111,6 @@ impl ConnectionCore {
             }
         };
         if let Some(ticket) = cancel {
-            // The handoff was never acknowledged, so the login is cancelled
-            // and the prepared session retires. A committed handoff never
-            // reaches this branch: commit moved the phase to Play first.
             endpoint.cancel_login(ticket);
         }
         self.record_close(id, reason, class)
@@ -137,7 +123,6 @@ impl ConnectionCore {
     ) -> ConnectionProgress {
         self.shut(id, close.0, close.1, endpoint)
     }
-    /// Records the terminal view without any authority interaction.
     pub(super) fn record_close(
         &mut self,
         id: ConnectionId,
@@ -157,8 +142,6 @@ impl ConnectionCore {
             .connections
             .get_mut(&id.get())
             .expect("connection exists");
-        // Terminal replay needs only its diagnostic and queued control frames.
-        // Drop receive capacity and compression contexts before retaining it.
         conn.inbound = Vec::new();
         conn.codec.take();
         conn.closed = Some(progress);
@@ -186,8 +169,6 @@ impl ConnectionCore {
             self.pending = self.pending.saturating_sub(1);
         }
     }
-    /// Queues one control packet on a connection, reporting queue failures in
-    /// the close vocabulary the state machine consumes.
     pub(super) fn queue_control(
         &mut self,
         id: ConnectionId,

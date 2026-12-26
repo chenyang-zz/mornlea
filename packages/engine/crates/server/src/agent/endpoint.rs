@@ -1,25 +1,10 @@
-//! Agent service endpoint: Go `AgentServiceSettings.Validate` acceptance and
-//! the exact request Go's `AgentClient` derives from an accepted endpoint.
-//!
-//! Acceptance follows Go 1.26 `url.Parse` with strict colons: scheme `http`
-//! in any case, no userinfo, an empty query and fragment, valid path
-//! escapes, an optional port in 1..65535 (leading zeros allowed), and a
-//! loopback IP literal host (IPv4-mapped loopback included, zones
-//! excluded). A bracketed literal starts the host, with no prefix or nested
-//! opening bracket, matching Go validation across supported patch versions.
-//!
-//! The request matches Go's `AgentClient.post`: trailing slashes are
-//! trimmed, the route is appended, and the joined text is parsed again, so a
-//! trailing `?` moves the route into the query and an empty `#` drops it.
-//! The request target is Go `URL.RequestURI`, the `Host` header is the URL
-//! host without an empty port, and the dial address is the host IP (IPv4
-//! for an IPv4-mapped literal) with the port or 80.
+//! Loopback HTTP endpoint parser and request-target builder for the Agent service.
 
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 
 use crate::contracts::ServerError;
 
-/// A Go-accepted Agent service endpoint.
+/// Validated loopback HTTP Agent service endpoint.
 #[derive(Clone, Debug)]
 pub struct AgentEndpoint {
     addr: SocketAddr,
@@ -28,25 +13,24 @@ pub struct AgentEndpoint {
 }
 
 impl AgentEndpoint {
-    /// Accepts exactly the endpoints Go `AgentServiceSettings.Validate`
-    /// accepts; every other text is `InvalidInput`.
+    /// Parses a loopback `http://` IP-literal endpoint without userinfo, query, or fragment.
     pub fn parse(endpoint: &str) -> Result<Self, ServerError> {
         accepted(endpoint).ok_or(ServerError::InvalidInput {
             field: "agent_endpoint",
         })
     }
 
-    /// Address Go dials.
+    /// Socket address to dial.
     pub fn socket_address(&self) -> SocketAddr {
         self.addr
     }
 
-    /// `Host` header value Go sends.
+    /// `Host` header value.
     pub fn host_header(&self) -> &str {
         &self.host
     }
 
-    /// Go `URL.RequestURI` of the trimmed endpoint with `route` appended.
+    /// HTTP request target for `route` appended to this endpoint.
     pub fn request_target(&self, route: &str) -> String {
         let joined = format!("{}{route}", self.tail);
         let before_fragment = joined
@@ -135,9 +119,7 @@ fn accepted(endpoint: &str) -> Option<AgentEndpoint> {
     if !ip.is_loopback() {
         return None;
     }
-    // Go `removeEmptyPort` on the request host.
     let host = host.strip_suffix(':').unwrap_or(host).to_owned();
-    // The authority holds no `/`, so trimming never reaches it.
     let trimmed = endpoint.trim_end_matches('/');
     let tail = trimmed
         .get(scheme.len() + 3 + authority.len()..)
@@ -174,7 +156,6 @@ fn valid_path_escapes(path: &str) -> bool {
     true
 }
 
-/// Go `shouldEscape(c, encodePath)`.
 fn path_byte_needs_escape(byte: u8) -> bool {
     !(byte.is_ascii_alphanumeric()
         || matches!(
@@ -194,8 +175,6 @@ fn path_byte_needs_escape(byte: u8) -> bool {
         ))
 }
 
-/// Go `URL.EscapedPath` for a parsed path: the raw text when it is a valid
-/// encoding, otherwise the decoded path escaped again.
 fn escaped_path(raw: &str) -> String {
     let valid_encoded = raw.bytes().all(|byte| {
         matches!(

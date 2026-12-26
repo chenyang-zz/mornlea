@@ -18,8 +18,6 @@ use super::world::PreparedChunk;
 
 const MAX_REQUESTS: usize = 8;
 
-// This private CPU dependency permits causal unit tests; public construction
-// always uses the accepted native generator with exclusively owned scratch.
 trait GenerateOperation: Send {
     fn generate(&mut self, key: ChunkKey, generation: u64) -> Result<PreparedChunk, ServerError>;
 }
@@ -50,7 +48,6 @@ struct Command {
 
 type GenerationWorker = Worker<ChunkRequestId, Command>;
 
-// Large completed records remain whole in the same capped ownership lane.
 #[allow(clippy::large_enum_variant)]
 enum RequestState {
     Queued,
@@ -109,8 +106,6 @@ impl GenerationPool {
         for mut operation in operations {
             let spawned = GenerationWorker::spawn("chunk-generation", move |commands| {
                 while let Ok(command) = commands.recv() {
-                    // A CPU failure belongs to this request and must not kill
-                    // the reusable owner or invent a successfully prepared base.
                     let result = catch_unwind(AssertUnwindSafe(|| {
                         let prepared = operation.generate(command.key, command.generation)?;
                         if prepared.key() != command.key
@@ -131,7 +126,6 @@ impl GenerationPool {
             match spawned {
                 Ok(worker) => pool.workers.push(worker),
                 Err(error) => {
-                    // Construction has admitted nothing: prior idle owners can be joined safely.
                     worker_support::disconnect_all(&mut pool.workers);
                     worker_support::join_idle_all(&mut pool.workers);
                     return Err(ServerError::Io {
@@ -380,7 +374,6 @@ impl WorkerLifecycle for GenerationPool {
 
 impl Drop for GenerationPool {
     fn drop(&mut self) {
-        // Drop disconnects owners but makes no quiescence or join claim.
         worker_support::disconnect_all(&mut self.workers);
     }
 }

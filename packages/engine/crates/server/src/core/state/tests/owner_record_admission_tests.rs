@@ -32,7 +32,6 @@ fn fixture(outbox: usize, players: u8) -> (AuthorityState, Vec<SessionKey>) {
 }
 
 fn project(state: &mut AuthorityState, dirty: &[SessionKey]) -> Vec<RoutedEvent> {
-    // Seeded actors and empty outcome lanes qualify the real projection consumer.
     state
         .project_tick_publication(
             0,
@@ -249,7 +248,6 @@ fn snapshot_key() -> ChunkKey {
 
 fn snapshot_fixture(outbox: usize, players: u8) -> (AuthorityState, Vec<SessionKey>) {
     let (mut state, sessions) = fixture(outbox, players);
-    // Prepared Ready geometry isolates the real projection and FIFO consumers.
     let chunk = Chunk {
         sections: vec![
             storage::ContainerSnapshot {
@@ -405,7 +403,6 @@ fn snapshot_admission_gap_retains_resync_until_queued() {
     let initial = snapshot_project(&mut state, None, false);
     state.publish(publication(initial)).unwrap();
     state.take_outbox(owner, 8, 1_048_576).unwrap();
-    // A prepared stale mirror tests the gap consumer without inventing a producer.
     state
         .session_views
         .get_mut(&owner)
@@ -478,7 +475,6 @@ fn delta_project(state: &mut AuthorityState, outcome: &TickOutcome) -> Vec<Route
 }
 
 fn delta_write(state: &mut AuthorityState, block: u16) -> TickOutcome {
-    // The trusted system transaction is real; staged geometry is its fixture input.
     let mut context = TickContext::for_tick(state, TickBudget::full());
     let observed = context
         .read()
@@ -500,7 +496,6 @@ fn delta_write(state: &mut AuthorityState, block: u16) -> TickOutcome {
 }
 
 fn prepared_delta(changes: Vec<BlockChange>) -> TickOutcome {
-    // Synthetic barrier/count inputs qualify consumers, not aggregate tick reachability.
     TickOutcome {
         source_inputs: None,
         block_batches: vec![(snapshot_key(), 9, 10, changes)],
@@ -641,7 +636,6 @@ fn overflow_changes() -> Vec<BlockChange> {
 }
 
 fn aggregate_write(state: &mut AuthorityState) -> TickOutcome {
-    // Two real bounded transactions share one tick-local aggregate capture.
     let mut context = TickContext::for_tick(state, TickBudget::full());
     for range in [0..4096, 4096..4097] {
         let writes = range
@@ -765,7 +759,6 @@ fn source_delta_validation_outside_height() {
 fn source_delta_validation_classified_prefix() {
     let (mut state, sessions) = delta_fixture(512, 1);
     let owner = sessions[0];
-    // Prepared old visibility qualifies the actual early despawn/Forget emitters.
     let mut bytes = [0u8; 16];
     bytes[0] = 99;
     bytes[6] = 64;
@@ -964,7 +957,6 @@ fn source_marker_saturated_prefix_keeps_retirement_owner() {
 
 fn remote_fixture(outbox: usize) -> (AuthorityState, Vec<SessionKey>) {
     let (mut state, sessions) = snapshot_fixture(outbox, 2);
-    // Prepared desired entries admit real captures without projecting discarded remote DTOs.
     let snapshot = state.chunk_snapshot_event(snapshot_key()).unwrap();
     let mut events = Vec::new();
     for session in &sessions {
@@ -1173,7 +1165,6 @@ fn remote_admission_same_uuid_replacement() {
     let login = admit_login(LoginStart::decode_inbound(&start.encode().unwrap()).unwrap()).unwrap();
     let replacement = state.admit(login, TransportKind::Memory).unwrap();
     assert_ne!(replacement, old);
-    // Session admission/retirement is real; the canonical Ready actor body is staged input.
     let mut context = TickContext::for_tick(&mut state, TickBudget::full());
     context
         .stage_login(seed_player(replacement, &canonical_player(player, "Ada").unwrap()).unwrap());
@@ -1227,7 +1218,6 @@ fn remote_admission_saturated_prefix_peer() {
         vec![frame(prefix.event())]
     );
     assert_eq!(state.take_outbox(peer, 512, 2_097_152).unwrap(), expected);
-    // This admitted captured DTO preserves the existing deferred cross-peer timing.
     remote_member(&state, peer, owner);
     assert_eq!(state.session(peer).unwrap().phase, SessionPhase::Active);
 }
@@ -1237,7 +1227,6 @@ fn remote_admission_unavailable_observer_preflight() {
     let (mut state, sessions) = remote_fixture(512);
     let (owner, target) = (sessions[0], sessions[1]);
     remote_initial(&mut state, &sessions);
-    // Prepared unavailable lifecycle qualifies the consumer, not an ordinary death producer.
     state
         .residents
         .actors
@@ -1268,8 +1257,6 @@ fn remote_admission_unavailable_observer_preflight() {
     remote_empty(&state, owner);
 }
 
-/// A retires between ticks; B's next projection sees RemotePlayerDespawn
-/// before any spawn/state (Go publishRemoteDespawns then spawns/states).
 #[test]
 fn cross_peer_retire_despawns_before_spawn_or_state() {
     let (mut state, sessions) = remote_fixture(512);
@@ -1306,8 +1293,6 @@ fn cross_peer_retire_despawns_before_spawn_or_state() {
     remote_empty(&state, watcher);
 }
 
-/// Same between-ticks window: A retires and C joins; watcher order is
-/// despawn then spawn (then later states), matching Go generation replacement.
 #[test]
 fn cross_peer_retire_and_join_orders_despawn_before_spawn() {
     let (mut state, mut sessions) = remote_fixture(512);
@@ -1315,7 +1300,6 @@ fn cross_peer_retire_and_join_orders_despawn_before_spawn() {
     let leaving = sessions[1];
     remote_initial(&mut state, &sessions);
     state.retire(leaving, CloseReason::PeerGone).unwrap();
-    // Admit a third player into the same interest square.
     let joining = {
         let mut bytes = [0u8; 16];
         bytes[0] = 3;
@@ -1375,11 +1359,6 @@ fn cross_peer_retire_and_join_orders_despawn_before_spawn() {
     }
 }
 
-/// With no Active player, the trusted observer still receives the late
-/// families (Go `sortedPublicationIDsLocked` always lists the observer).
-/// Chat and drops stay player-only: Go `publishChatDeliveries` and
-/// `publishDrops` skip the observer, so its FIFO holds only frames
-/// addressed to its own session.
 #[test]
 fn observer_only_publication_reaches_late_families() {
     let (mut state, sessions, hostiles) = hostile_fixture(512, 1);
@@ -1446,7 +1425,6 @@ fn observer_only_publication_reaches_late_families() {
     drop(context);
     assert!(state.active_speakers().is_empty(), "observer-only fixture");
     assert!(state.applied_trusted_observer_center(observer).is_some());
-    // A broadcast chat fact must not reach the observer.
     state
         .companion
         .chat
@@ -1495,7 +1473,6 @@ fn observer_only_publication_reaches_late_families() {
     assert_eq!(state.occupied, 0);
 }
 
-/// Maps one routed event onto its publication family.
 fn event_category(event: &Event) -> Option<super::super::publication_project::PublicationCategory> {
     use super::super::publication_project::PublicationCategory as C;
     Some(match event {
@@ -1523,11 +1500,6 @@ fn event_category(event: &Event) -> Option<super::super::publication_project::Pu
     })
 }
 
-/// Two publication ticks for the category table: tick one carries every
-/// entity family, a drop, owner records and broadcast, system and
-/// directed chat (the directed fact names the observer); tick two carries
-/// a block delta. Returns the categories each recipient actually received
-/// (session-addressed frames plus broadcast frames found in its FIFO).
 fn observer_table_run(
     with_players: bool,
 ) -> (
@@ -1698,9 +1670,6 @@ fn observer_table_run(
     (received.swap_remove(0), player)
 }
 
-/// The trusted-observer family table, asserted per category in both
-/// scenarios. Sent rows must arrive; unsent rows must never arrive, even
-/// when online players receive them in the same ticks.
 #[test]
 fn trusted_observer_category_table() {
     use super::super::publication_project::{
@@ -1729,7 +1698,6 @@ fn trusted_observer_category_table() {
             );
         }
         if with_players {
-            // The unsent rows are live in this fixture: a player gets them.
             for category in [C::Remote, C::Drop, C::PlayerRecord, C::Chat] {
                 assert!(
                     player.contains(&category),
@@ -1811,7 +1779,6 @@ fn delta_admission_stale_or_unsent_frame_cannot_seed_history() {
     let (mut state, sessions) = snapshot_fixture(512, 1);
     let owner = sessions[0];
     let initial = snapshot_project(&mut state, None, false);
-    // Direct manual frames qualify the receipt guard outside the normal emitter.
     let delta = Event::BlockChanges(
         domain::BlockChanges::try_new(domain::BlockChangesParts {
             dimension: Dimension::OVERWORLD,
@@ -1863,7 +1830,6 @@ fn delta_admission_stale_or_unsent_frame_cannot_seed_history() {
 }
 
 fn companion_lifecycle(state: &mut AuthorityState, id: CompanionId, lifecycle: ActorLifecycle) {
-    // Prepared lifecycle input preserves the real registration's body and runtime owners.
     let mut actor = state
         .residents
         .actors
@@ -2138,7 +2104,6 @@ fn companion_admission_saturated_prefix_peer() {
 #[test]
 fn companion_admission_targeted_and_broadcast_ownership() {
     let (mut state, sessions, ids) = companion_fixture(512, 1);
-    // A checked manual DTO isolates targeted versus Broadcast receipt ownership.
     let spawn = Event::CompanionSpawn(
         domain::CompanionSpawn::try_new(domain::CompanionSpawnParts {
             id: ids[0],
@@ -2189,7 +2154,6 @@ fn hostile_fixture(outbox: usize, count: u64) -> (AuthorityState, Vec<SessionKey
     let ids: Vec<_> = (1..=count)
         .map(|id| HostileId::try_new(id).unwrap())
         .collect();
-    // Prepared bodies isolate the real publication consumer without native mob creation.
     for id in &ids {
         let position = [0.5, 65.0, 0.5];
         let actor = ActorRecord::try_new(
@@ -2230,7 +2194,6 @@ fn hostile_fixture(outbox: usize, count: u64) -> (AuthorityState, Vec<SessionKey
 }
 
 fn hostile_lifecycle(state: &mut AuthorityState, id: HostileId, lifecycle: ActorLifecycle) {
-    // Prepared disappearance or arrival preserves the canonical identity and body fields.
     let mut actor = state
         .residents
         .actors
@@ -2494,7 +2457,6 @@ fn hostile_admission_maximum_batch_and_packet_preflight() {
     for session in &sessions {
         hostile_members(&state, *session, &[]);
     }
-    // Domain acceptance permits this complete batch; wire preflight must refuse it atomically.
     let too_many: Vec<_> = (1..=65).map(|id| HostileId::try_new(id).unwrap()).collect();
     let bad_spawn = hostile_spawn_event(&too_many);
     let bad_despawn = Event::HostileDespawn(
@@ -2562,7 +2524,6 @@ fn hostile_admission_maximum_batch_and_packet_preflight() {
 #[test]
 fn hostile_admission_targeted_and_broadcast_ownership() {
     let (mut state, sessions, ids) = hostile_fixture(512, 2);
-    // Manual frames qualify receipt ownership independently of source actor production.
     let spawn = hostile_spawn_event(&ids);
     state
         .publish(publication(vec![RoutedEvent::new(
@@ -2602,7 +2563,6 @@ fn passive_fixture(outbox: usize, count: u64) -> (AuthorityState, Vec<SessionKey
     let ids: Vec<_> = (1..=count)
         .map(|id| PassiveId::try_new(id).unwrap())
         .collect();
-    // Prepared bodies isolate the real publication consumer without native mob creation.
     for id in &ids {
         let position = [0.5, 65.0, 0.5];
         let actor = ActorRecord::try_new(
@@ -2635,7 +2595,6 @@ fn passive_fixture(outbox: usize, count: u64) -> (AuthorityState, Vec<SessionKey
 }
 
 fn passive_lifecycle(state: &mut AuthorityState, id: PassiveId, lifecycle: ActorLifecycle) {
-    // Prepared disappearance or arrival preserves the canonical identity and body fields.
     let mut actor = state
         .residents
         .actors
@@ -2855,7 +2814,6 @@ fn passive_admission_despawn_died_preflight_retry() {
 fn passive_admission_despawn_quiet_vanished_preflight_retry() {
     let (mut state, sessions, ids) = passive_fixture(512, 1);
     passive_initial(&mut state, &sessions, &ids);
-    // The same prepared quiet outcome is reused; no ordinary next-tick retry is asserted.
     passive_lifecycle(&mut state, ids[0], ActorLifecycle::Dead);
     let events = passive_project_with_quiet(&mut state, &ids);
     assert_eq!(events.len(), 2);
@@ -2950,7 +2908,6 @@ fn passive_admission_saturated_prefix_peer() {
 
 #[test]
 fn passive_admission_maximum_batch_and_packet_preflight() {
-    // This prepared population qualifies the wire cap, not the native population cap.
     let (mut state, sessions, ids) = passive_fixture(512, 64);
     let events = passive_project(&mut state);
     assert_eq!(events.len(), 2);
@@ -2958,7 +2915,6 @@ fn passive_admission_maximum_batch_and_packet_preflight() {
     for session in &sessions {
         passive_members(&state, *session, &[]);
     }
-    // Domain acceptance permits this complete batch; wire preflight must refuse it atomically.
     let too_many: Vec<_> = (1..=65).map(|id| PassiveId::try_new(id).unwrap()).collect();
     let bad_spawn = passive_spawn_event(&too_many);
     let bad_despawn = Event::PassiveDespawn(
@@ -3028,7 +2984,6 @@ fn passive_admission_maximum_batch_and_packet_preflight() {
 #[test]
 fn passive_admission_targeted_and_broadcast_ownership() {
     let (mut state, sessions, ids) = passive_fixture(512, 2);
-    // Manual frames qualify receipt ownership independently of source actor production.
     let spawn = passive_spawn_event(&ids);
     state
         .publish(publication(vec![RoutedEvent::new(
@@ -3078,7 +3033,6 @@ fn projectile_record(id: domain::ProjectileId, owner: SessionKey) -> ProjectileR
 }
 
 fn projectile_presence(state: &mut AuthorityState, id: domain::ProjectileId, present: bool) {
-    // Exact prepared edits exercise publication without bow or ranged-action production.
     let (before, after) = if present {
         (
             None,
@@ -3372,7 +3326,6 @@ fn projectile_admission_maximum_batch_and_packet_preflight() {
     for session in &sessions {
         projectile_members(&state, *session, &[]);
     }
-    // Domain acceptance permits this complete batch; wire preflight must refuse it atomically.
     let too_many: Vec<_> = (1..=129)
         .map(|id| domain::ProjectileId::try_new(id).unwrap())
         .collect();
@@ -3440,7 +3393,6 @@ fn projectile_admission_maximum_batch_and_packet_preflight() {
 #[test]
 fn projectile_admission_targeted_and_broadcast_ownership() {
     let (mut state, sessions, ids) = projectile_fixture(512, 2);
-    // Manual frames qualify receipt ownership independently of source actor production.
     let spawn = projectile_spawn_event(&ids);
     state
         .publish(publication(vec![RoutedEvent::new(
@@ -3588,7 +3540,6 @@ fn drop_edit(
     id: domain::DropId,
     edit: impl FnOnce(&mut storage::DropSlot),
 ) {
-    // Prepared physical inputs preserve the canonical refresh and existing dirty owner.
     let key = drop_key(id);
     let previous = &state.residents.drops[&key];
     let mut slots = previous.slots;
@@ -3962,7 +3913,6 @@ fn drop_admission_maximum_batch_and_packet_preflight() {
 #[test]
 fn drop_admission_targeted_and_broadcast_ownership() {
     let (mut state, sessions, values) = drop_fixture(512, 2);
-    // Manual frames qualify receipt ownership separately from physical production.
     let event = drop_upserts(&values);
     state
         .publish(publication(vec![RoutedEvent::new(
@@ -4075,7 +4025,6 @@ fn far_drop_projection(chunk: ChunkPos, block_index: u32) {
                 .find(|actor| actor.key == ActorKey::Player(*session))
                 .unwrap()
                 .clone();
-            // Prepared far geometry qualifies physical publication without a movement producer.
             actor.motion = MotionState::new(domain::MotionStateParts {
                 position: FiniteVec3::try_new([
                     chunk.x() as f32 * 16.0,
@@ -4176,7 +4125,6 @@ fn selection_key(x: i32, z: i32) -> ChunkKey {
 }
 
 fn selection_limits(state: &mut AuthorityState, chunks: usize, bytes: usize) {
-    // Prepared limits qualify the selection consumer, not a configuration loader.
     let previous = state.limits;
     state.limits = ServerLimits::try_new(
         previous.max_players(),
@@ -4201,7 +4149,6 @@ fn selection_ready(state: &mut AuthorityState, keys: &[ChunkKey], large: Option<
     for key in keys {
         let mut prepared = body.clone();
         if Some(*key) == large {
-            // An unchanged loaded indexed section has a hand-counted payload charge.
             let mut words = vec![0; 256];
             words[0] = 1;
             prepared.sections[0] = storage::ContainerSnapshot {
@@ -4444,7 +4391,6 @@ fn snapshot_selection_unavailable_costs_nothing() {
     let missing = selection_key(-1, 0);
     let keys = [selection_key(0, 0), selection_key(1, 0)];
     selection_ready(&mut state, &keys[1..], None);
-    // A retained desired flag qualifies unavailable capture cleanup without a producer claim.
     state
         .session_views
         .entry(owner)
@@ -4548,7 +4494,6 @@ fn foot_fixture(family: FootFamily) -> (AuthorityState, Vec<SessionKey>, Option<
 }
 
 fn foot_move(state: &mut AuthorityState, key: Option<ActorKey>) {
-    // Prepared motion qualifies the publication consumer independently of native movement.
     let position = FiniteVec3::try_new([16.5, 65.0, 0.5]).unwrap();
     let effect = if let Some(key) = key {
         let mut actor = state
@@ -4611,7 +4556,6 @@ fn foot_order(
     session: SessionKey,
     family: FootFamily,
 ) -> Vec<&'static str> {
-    // Only assertion classification is filtered; publication always receives the whole vector.
     events
         .iter()
         .filter(|event| event.recipient() == EventRecipient::Session(session.get()))
@@ -4787,7 +4731,6 @@ fn actor_foot_saturated_departure_prefix_peer() {
     foot_move(&mut state, key);
     selection_limits(&mut state, 1, 1_048_576);
     let previous = state.limits;
-    // Prepared legal capacity isolates FIFO prefix failure from transport scheduling.
     state.limits = ServerLimits::try_new(
         previous.max_players(),
         previous.queued_commands(),
@@ -4834,7 +4777,6 @@ fn actor_foot_admitted_does_not_require_global_ready() {
     let (mut state, sessions, _) = foot_fixture(FootFamily::Remote);
     let initial = foot_project(&mut state);
     foot_queue(&mut state, &sessions, initial);
-    // Prepared Active geometry removal does not model the native recovery producer.
     assert!(state.residents.ready.remove(&snapshot_key()).is_some());
     selection_limits(&mut state, 0, 1_048_576);
     let events = foot_project(&mut state);
@@ -4996,7 +4938,6 @@ fn encoded_snapshot_admission_closed_retry_and_peer() {
     );
     sent(&state, peer);
     encoded_admission_drain(&mut state, peer, pointer, &bytes);
-    // A prepared reopening qualifies admission, not transport reconnection.
     state.sessions.get_mut(&owner).unwrap().outbox_closed = false;
     let encoded = encoded_admission_cpu(&capture);
     let pointer = encoded.frame().as_bytes().as_ptr();
@@ -5135,7 +5076,6 @@ fn encoded_snapshot_admission_session_errors_keep_history() {
         state.enqueue_encoded_snapshot(unknown, &capture, encoded_admission_cpu(&capture)),
         Err(ServerError::StaleSession { session: unknown })
     );
-    // Prepared phase/context controls preserve the actual queue provider.
     state.sessions.get_mut(&owner).unwrap().phase = SessionPhase::Prepared;
     assert_eq!(
         state.enqueue_encoded_snapshot(owner, &capture, encoded_admission_cpu(&capture)),

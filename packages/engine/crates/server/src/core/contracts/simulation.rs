@@ -127,22 +127,16 @@ impl PassiveAux {
 pub enum ActorAux {
     Player {
         respawn: Option<(Dimension, BlockPos)>,
-        /// Transient workbench anchor: the hit block of the latest settled
-        /// bench open, meaningful only while `crafting_size` is Workbench.
-        /// The anchor is a runtime overlay staged beside the neutral fields,
-        /// never serialized, and stale values stay inert because every read
-        /// gates on the bench size first.
+        /// Transient workbench anchor, meaningful only while `crafting_size` is Workbench.
         workbench: Option<BlockPos>,
     },
     Companion {
         generation: u64,
         attempt: u64,
         task: StoredCompanionTask,
-        /// Held target survives progress interruption until an explicit release.
-        /// This is transient authority state and never enters companion saves.
+        /// Transient held target; survives progress interruption until explicit release.
         mining_target: Option<BlockPos>,
-        /// Authoritative receipt for a companion mine settled on the recorded tick.
-        /// Transient authority state, never enters companion saves.
+        /// Transient receipt for a companion mine settled on the recorded tick.
         completed_mine: Option<CompletedCompanionMine>,
     },
     Hostile(HostileAux),

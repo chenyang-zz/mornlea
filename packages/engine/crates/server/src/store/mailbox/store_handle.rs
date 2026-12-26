@@ -63,8 +63,6 @@ impl<B: DiskBackend> StoreHandle for StoreMailbox<B> {
                 phase: ServerPhase::Closed,
             });
         }
-        // Tick-path work is a memory-only handoff; selection cadence and
-        // backpressure belong to the scheduler node.
         self.collect_ready();
         self.dispatch();
         let stats = authority.save_stats();
@@ -92,8 +90,6 @@ impl<B: DiskBackend> StoreHandle for StoreMailbox<B> {
                     .snapshots,
             );
         }
-        // Worker-held and completed ownership stays store-held until poll;
-        // only unstarted snapshots come back here.
         Ok(cancelled)
     }
 
@@ -110,8 +106,6 @@ impl<B: DiskBackend> StoreHandle for StoreMailbox<B> {
         }
         let mut report = FlushReport::default();
         if !self.is_background() {
-            // Inline doubles keep virtual-clock ordering: all jobs execute
-            // before completions are applied, with no host-time wait.
             while !self.queue.is_empty() || self.worker_jobs() > 0 {
                 self.check_flush_deadline(deadline, clock)?;
                 self.dispatch();

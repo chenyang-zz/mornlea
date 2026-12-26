@@ -1,15 +1,11 @@
 //! Host-layer tick pacing at 20 TPS.
 //!
-//! Core exposes only [`crate::state::AuthorityState::advance_tick`] and knows
-//! nothing about clocks. This module owns the replaceable host clock and the
-//! overload policy from design.md (task 4.3): average rate ≤ 20 ticks/s; at
-//! most one missed tick is carried over and run immediately; further missed
-//! ticks are dropped; world time advances only on executed ticks (callers
-//! step only when this scheduler says so).
+//! Carries over at most one missed tick, drops further missed ticks, and
+//! advances world time only on executed ticks.
 
 use std::time::{Duration, Instant};
 
-/// 20 ticks per second (matches Go `time.NewTicker(50 * time.Millisecond)`).
+/// Tick interval for 20 TPS.
 pub const TICK_PERIOD: Duration = Duration::from_millis(50);
 
 /// Host-layer clock. Tests inject a manual clock; production uses wall time.
@@ -17,7 +13,6 @@ pub trait HostClock {
     fn now(&self) -> Instant;
 }
 
-/// Wall-clock host clock.
 #[derive(Debug, Default)]
 pub struct WallClock;
 
@@ -27,7 +22,7 @@ impl HostClock for WallClock {
     }
 }
 
-/// Manually advanced clock for the 4.3 host-loop proofs.
+/// Manually advanced [`HostClock`] for deterministic tests.
 #[derive(Debug)]
 pub struct ManualClock {
     now: Instant,
@@ -53,13 +48,11 @@ impl HostClock for ManualClock {
 #[derive(Debug)]
 pub struct HostTickScheduler<C> {
     clock: C,
-    /// Instant the next tick is due.
     next_due: Instant,
 }
 
 impl<C: HostClock> HostTickScheduler<C> {
-    /// Arms the first tick one period after `clock.now()`, matching Go's
-    /// `time.Ticker` (first fire after the interval, not immediately).
+    /// Arms the first tick one [`TICK_PERIOD`] after `clock.now()`.
     pub fn new(clock: C) -> Self {
         let next_due = clock.now() + TICK_PERIOD;
         Self { clock, next_due }
@@ -133,7 +126,6 @@ mod tests {
         let mut sched = HostTickScheduler::new(ManualClock::new(origin()));
         sched.clock_mut().advance(TICK_PERIOD);
         assert_eq!(sched.poll(), 1);
-        // Jump five periods late without polling.
         sched.clock_mut().advance(TICK_PERIOD * 5);
         assert_eq!(sched.poll(), 2, "at most one catch-up plus the due tick");
         assert_eq!(sched.poll(), 0);

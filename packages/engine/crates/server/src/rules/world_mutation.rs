@@ -1,36 +1,4 @@
 //! Placement geometry and door interaction settlement.
-//!
-//! This provider owns the interaction-phase geometry: a human `PlaceBlock`
-//! command resolves its authority ray from the command look and requested
-//! hotbar slot and settles through the accepted atomic transaction, while an
-//! authority-owned door interaction toggles the door the authority-owned look
-//! ray meets. Neither path accepts a client-supplied target or revision; every
-//! target cell, footprint, generation, revision and inventory debit is derived
-//! from authority state by the shared resolvers.
-//!
-//! Mirrored Go rows, each cited at its site:
-//!
-//! - `packages/server/sim/entity/placement.go` (`executePlacement`): the eye
-//!   origin, the `LookDirection` formula, the faceless-hit refusal, and the
-//!   door/bed footprint dispatch. The crop, sapling, torch and container
-//!   branches of that file stay with their own providers; this module consumes
-//!   the accepted resolver exactly as it stands.
-//! - `packages/server/sim/entity/door.go` (`tryPlaceDoor`,
-//!   `handleInteractDoor`, `executeInteractDoor`): the two-cell atomic door
-//!   footprint, the lower-only toggle with the upper half keeping its single
-//!   form, the well-formed partner requirement, and the silent no-op when the
-//!   ray meets a non-door block.
-//! - `packages/shared/core/block.go`: the door lower order (south, west,
-//!   north, east, closed before open) and the single upper form.
-//!
-//! The sneak gate in `executeInteractDoor` reads the held controls committed
-//! during player intake, after ray target classification. A non-door remains
-//! a silent no-op regardless of that bit. The bed interaction kind belongs to the sleep
-//! provider and refuses here without effect. The toggle commits through the
-//! system transaction entry because no actor-transaction resolver covers an
-//! interaction toggle; the frozen producer vocabulary names simulation causes
-//! only, and the commit drops the label without any overlay trace, so the
-//! choice carries no downstream meaning.
 
 use domain::{
     BlockPos, Command, CommandEnvelope, Dimension, Event, EventRecipient, PlacementSuccess,
@@ -51,15 +19,10 @@ const DOOR_LOWER_FIRST: u16 = domain::blocks::DOOR_LOWER_FIRST;
 const DOOR_LOWER_LAST: u16 = domain::blocks::DOOR_LOWER_LAST;
 const DOOR_UPPER: u16 = domain::blocks::DOOR_UPPER;
 
-/// Reports whether a block number is any door half (`core.IsDoor`).
 fn is_door(block: u16) -> bool {
     (DOOR_LOWER_FIRST..=DOOR_UPPER).contains(&block)
 }
 
-/// The observation basis the geometry needs: an active actor record with its
-/// current pose and dimension, plus the environment tunables. A missing actor
-/// or environment refuses exactly like the accepted resolvers treat an
-/// unavailable authority basis.
 struct ActorBasis {
     dimension: Dimension,
     eye: [f32; 3],
@@ -93,7 +56,6 @@ fn actor_basis(view: &AuthorityReadView<'_>, actor: ActorKey) -> Result<ActorBas
     })
 }
 
-/// One classified ray hit: the full observation of the first non-air cell.
 struct RayHit {
     observed: BlockObservation,
 }
@@ -117,12 +79,6 @@ fn cast_ray(
         .map_err(|_| REFUSAL)
 }
 
-/// Derives the door-toggle write from one authority-owned look: the ray meets
-/// a door cell, the lower half carries a valid direction, and the partner
-/// half is observed and well formed (`handleInteractDoor`,
-/// `packages/server/sim/entity/door.go`). Only the lower half flips; the
-/// upper half keeps its single form. A ray that meets a non-door block is the
-/// silent no-op the oracle pins, reported as no write.
 fn toggle_write(
     view: &AuthorityReadView<'_>,
     actor: ActorKey,
@@ -139,8 +95,6 @@ fn toggle_write(
     if !is_door(hit.observed.block) {
         return Ok(None);
     }
-    // Classify the target first: sneaking refuses a door interaction, while
-    // a non-door retains the source's silent no-op result.
     if view
         .runtime(actor)
         .and_then(|runtime| runtime.controls)
@@ -148,9 +102,6 @@ fn toggle_write(
     {
         return Err(REFUSAL);
     }
-    // The hit names the pair: a lower hit pairs upward, an upper hit pairs
-    // downward. Both halves are re-read so a malformed or unready partner
-    // refuses instead of toggling half a door.
     let (lower_pos, upper_pos) = if hit.observed.block == DOOR_UPPER {
         (
             BlockPos::new(
@@ -179,15 +130,12 @@ fn toggle_write(
     if !(DOOR_LOWER_FIRST..=DOOR_LOWER_LAST).contains(&lower.block) || upper.block != DOOR_UPPER {
         return Err(REFUSAL);
     }
-    // Lower forms pair closed before open, so one bit flips the open state
-    // while the direction bits stay untouched.
     let toggled = lower.block ^ 1;
     BlockWrite::try_new(lower, toggled)
         .map(Some)
         .map_err(|_| REFUSAL)
 }
 
-/// Classifies physical allocation separately from trusted transaction failures.
 fn placement_commit_failure(error: RuleReject) -> CommandResult {
     match error {
         RuleReject::Wire(RejectReason::ContainerCapacity) => {
@@ -199,8 +147,6 @@ fn placement_commit_failure(error: RuleReject) -> CommandResult {
     }
 }
 
-/// Only the live command consumer publishes outcomes; the raw rule entry
-/// retains its typed compatibility and authority-owned interaction behavior.
 pub(crate) fn settle_command(
     ctx: &mut TickContext<'_>,
     envelope: &CommandEnvelope,
@@ -239,13 +185,9 @@ pub(crate) fn settle_command(
         }
     };
     if let Err(error) = ctx.transaction().try_place(resolved) {
-        // Physical allocation is a gameplay capacity refusal; every other
-        // rehearsal failure retains trusted staging provenance.
         return placement_commit_failure(error);
     }
     ctx.record_inventory_publication_dirty(session);
-    // Confirmation follows atomic commit. A later emission failure keeps the
-    // accepted prefix and remains hard instead of inventing rollback.
     ctx.emit(RoutedEvent::new(
         EventRecipient::Session(session.get()),
         Event::PlaceBlockSucceeded(PlacementSuccess::new(envelope.sequence())),
@@ -258,7 +200,6 @@ pub(crate) fn settle_command(
     }))
 }
 
-/// Settles one raw human placement through the compatible typed rule entry.
 fn settle_place(
     ctx: &mut TickContext<'_>,
     actor: ActorKey,
@@ -281,9 +222,6 @@ fn settle_place(
     })
 }
 
-/// Settles one authority-owned door interaction: the look ray finds the door
-/// and the shared system entry commits the toggle atomically. The bed kind
-/// belongs to the sleep provider and refuses here without effect.
 fn settle_interaction(
     ctx: &mut TickContext<'_>,
     actor: ActorKey,
@@ -302,10 +240,6 @@ fn settle_interaction(
         });
     };
     ctx.transaction()
-        // No actor-transaction resolver covers an interaction toggle, so the
-        // toggle commits through the system entry whose validation is the
-        // same atomic basis check; the producer label is dropped by the
-        // commit and leaves no overlay trace.
         .try_system(SystemRule::Support, vec![write])
         .map_err(|_| ServerError::InvalidInput {
             field: "interaction",
@@ -383,7 +317,6 @@ mod checked_placement_command_tests {
             placement_commit_failure(RuleReject::Wire(RejectReason::ContainerCapacity)),
             Ok(CommandDisposition::Refused(RejectReason::ContainerCapacity))
         );
-        // Literal errors exercise classification only; native tests execute real physical providers.
         for error in [
             RuleReject::Wire(RejectReason::InvalidBlock),
             RuleReject::ResourceFull(Resource::RuleEffects),

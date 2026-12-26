@@ -110,7 +110,6 @@ fn trample_batch_capacity_is_atomic() {
     assert_eq!(batch.len, SOURCE_TRAMPLE_CAPACITY);
     assert_eq!(SOURCE_TRAMPLE_CAPACITY, 32);
     let before = (batch.cells, batch.len);
-    // Overflow is a typed cell-count capacity refusal, never an internal fault.
     assert_eq!(
         batch.append(Dimension::OVERWORLD, &[BlockPos::ORIGIN], 2.0),
         Err(ServerError::Capacity {

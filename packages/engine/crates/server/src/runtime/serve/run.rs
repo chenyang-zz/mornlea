@@ -212,7 +212,6 @@ pub fn run(options: ServeOptions, stop: Arc<AtomicBool>) -> Result<u64, ServeErr
             });
             match outcome_from_step(result) {
                 TickOutcome::Continued => {
-                    // Forward session outboxes onto committed TCP peers, then flush.
                     let mut live = Vec::with_capacity(connections.len());
                     for id in connections.drain(..) {
                         let session = transport.active_session(id);
@@ -262,7 +261,6 @@ pub fn run(options: ServeOptions, stop: Arc<AtomicBool>) -> Result<u64, ServeErr
     );
 
     let executed = ticks.get();
-    // Drop live peers before shutdown so sessions do not linger on the wire.
     for id in connections.drain(..) {
         transport.close(
             id,

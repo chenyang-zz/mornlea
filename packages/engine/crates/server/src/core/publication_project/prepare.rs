@@ -32,7 +32,6 @@ impl SourceProjectionWork {
         let inventories = state.resident_inventories().clone();
         let projectiles = state.resident_projectiles().to_vec();
         let drops = source_drop_values(state, &actors, &entities, &speakers);
-        // Resolve hard subscription failures before transferring any recipient books.
         let mut observers: Vec<Observer> = speakers
             .iter()
             .map(|speaker| {
@@ -78,11 +77,6 @@ impl SourceProjectionWork {
             .map(|(observer, view)| visibility_of(observer, view, &visibility_inputs, None))
             .collect();
         apply_resync_requests(&mut view_list, &observers, state, outcome);
-        // Resident Dead passive identities once per tick, minus the quiet
-        // fall-out removals: death is observer-independent, so Died wins a
-        // simultaneous death plus interest or dimension exit, while live
-        // view exits, missing actors and quiet movement terminations stay
-        // Vanished.
         let mut passive_deaths = BTreeSet::new();
         for actor in &actors {
             if actor.lifecycle != ActorLifecycle::Dead {
@@ -125,13 +119,10 @@ impl SourceProjectionWork {
         snapshots: &BTreeSet<(SessionKey, ChunkKey)>,
         events: &mut Vec<RoutedEvent>,
     ) {
-        // Same skip rule as `prepare`: a trusted observer alone is still a
-        // publication target (Go `sortedPublicationIDsLocked`).
         if self.speakers.is_empty() && state.trusted_observer_count() == 0 {
             self.restore(state);
             return;
         }
-        // The same late family order consumes only the successful selection lookahead.
         let Self {
             tick,
             ref actors,
@@ -164,8 +155,6 @@ impl SourceProjectionWork {
             passive_deaths,
         };
         emit_block_batches(observers, std::mem::take(deltas), snapshots, events);
-        // Selected snapshots precede every late actor frame for that recipient.
-        // Only actual FIFO admission may turn this lookahead into observer history.
         let visibilities: Vec<Visibility> = observers
             .iter()
             .zip(view_list.iter())

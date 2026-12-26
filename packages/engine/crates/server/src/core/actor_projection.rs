@@ -1,9 +1,4 @@
 //! Bounded, borrowed projection of settled fields into existing save records.
-//!
-//! These helpers choose neither persistability nor revision ownership. The
-//! caller supplies one actor and its fixed overlays; inputs stay untouched on
-//! every refusal. Safe observations, immutable identity and omitted transients
-//! remain with their existing owners.
 
 use super::contracts::{
     ActorAux, ActorBody, ActorKey, ActorRecord, ActorRuntime, InventoryRecord, ServerError,
@@ -55,7 +50,6 @@ pub fn project_player(
         if let Some((dimension, position)) = respawn {
             output.respawn_present = true;
             output.respawn_dimension = i32::from(dimension.get());
-            // Source respawn conversion stores each integer block coordinate as f32.
             output.respawn_position = [
                 position.x() as f32,
                 position.y() as f32,
@@ -154,9 +148,6 @@ fn project_inventory(output: &mut Inventory, inventory: &InventoryRecord) {
     output.hotbar.selected = inventory.selected.get();
 }
 
-/// Exact mirror of private storage::companion::validate_body. There is
-/// no standalone public body codec, and fabricated aggregate state would add
-/// unrelated lifecycle/namespace/entropy requirements to this borrowed helper.
 fn validate_companion_body(body: &CompanionBody) -> Result<(), ServerError> {
     if !body.id.is_valid()
         || body.dimension != 0

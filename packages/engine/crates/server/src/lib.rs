@@ -1,9 +1,4 @@
-//! Authoritative server crate.
-//!
-//! The crate owns session admission, tick staging, save ownership, and the
-//! agent host boundary. GPU rendering, Godot presentation, and the Python
-//! Agent process stay outside it. Imports are the foundation crates plus the
-//! numerical `PhysicsTuning` value stored on a rule snapshot.
+//! Authoritative server crate: session admission, tick staging, save ownership, and the agent host boundary.
 
 #![deny(unsafe_code)]
 

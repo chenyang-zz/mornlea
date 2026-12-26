@@ -20,7 +20,6 @@ fn add(state: &mut AuthorityState, tag: u8) -> (PlayerId, SessionKey) {
     assert!(!cached);
     (player, session)
 }
-/// Admits one player and reports whether its body was already cached.
 fn connect(state: &mut AuthorityState, tag: u8) -> (PlayerId, SessionKey, bool) {
     let mut bytes = [0; 16];
     bytes[0] = tag;
@@ -45,7 +44,6 @@ fn body(state: &AuthorityState, player: PlayerId) -> &PlayerSave {
     };
     body
 }
-// The source lifecycle bit is a prepared control, not an executed death producer.
 #[test]
 fn post_death_pending_final_capture_keeps_empty_inventory_and_current_pose() {
     let mut state = fixture();
@@ -94,9 +92,6 @@ fn assert_slots_match(state: &AuthorityState) {
         }
     }
 }
-/// With persistence on, retirement captures the final body first and the
-/// core lifecycle then releases the actor, so a replacement fills the
-/// eighth slot and the following ticks succeed.
 #[test]
 fn persisted_full_server_retirement_snapshots_then_frees_slot_for_replacement() {
     let mut state = fixture();
@@ -128,14 +123,10 @@ fn persisted_full_server_retirement_snapshots_then_frees_slot_for_replacement() 
     assert_eq!(state.residents.player_slots.len(), 8);
     assert_slots_match(&state);
 }
-/// Repeated connect and leave cycles below the player limit never
-/// accumulate resident actors, with persistence on. Same-identity cached
-/// reconnects run through the real transports in the persistence suite.
 #[test]
 fn persisted_reconnect_loop_below_full_keeps_one_actor_per_live_session() {
     let mut state = fixture();
     let (_, stayer) = add(&mut state, 1);
-    // Stay under the sixteen-body cache, which this unit test never flushes.
     for tag in 2..=12 {
         let (_, session, _) = connect(&mut state, tag);
         assert_eq!(state.residents.actors.len(), 2);
@@ -163,8 +154,6 @@ fn retire_mid_tick(context: &mut TickContext<'_>) -> Result<(), ServerError> {
     MID_TICK.with(|slot| slot.set(Some((session, result))));
     Ok(())
 }
-/// With persistence on, a mid-tick retirement refuses before the cache
-/// snapshot reads the loaned (empty) slots, so it never fences the server.
 #[test]
 fn persisted_mid_tick_retirement_refuses_without_failing_the_server() {
     let mut state = fixture();

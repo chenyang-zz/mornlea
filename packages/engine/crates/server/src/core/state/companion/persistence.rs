@@ -1,4 +1,3 @@
-//! Whole companion startup is an atomic handoff into the existing authority and save owners.
 use super::super::companion_chat::{CompanionChatBook, MAX_CONFIGURED_COMPANIONS};
 use super::*;
 use crate::core::actor_projection::project_companion;
@@ -38,7 +37,6 @@ impl AuthorityState {
         {
             return Err(INVALID);
         }
-        // Size checks precede scans, including overlays that a malformed trusted caller could add.
         if self.residents.actors.len() > 110 - definitions.len()
             || self.residents.runtimes.len() > 110 - definitions.len()
             || self.residents.inventories.len() > 12 - definitions.len()
@@ -98,7 +96,6 @@ impl AuthorityState {
             prepared.push((id, owner));
         }
         let persisted_revision = loaded.revision;
-        // This is the final fallible operation; all prepared resident transfers below are owned.
         self.actor_saves
             .as_mut()
             .unwrap()
@@ -216,7 +213,6 @@ impl AuthorityState {
         Ok(())
     }
 
-    /// Refuses incoherent trusted owners before a tick moves any book or resident collection.
     pub(crate) fn preflight_companion_persistence(&self) -> Result<(), ServerError> {
         if self.companion_persistence.is_none() {
             return Ok(());
@@ -309,7 +305,6 @@ impl AuthorityState {
         self.current_companion_aggregate()
     }
 
-    /// Observes complete settled bodies and raw task facts, including the unpublished final tick.
     pub(crate) fn capture_companion_saves(&mut self) -> Result<(), ServerError> {
         if self.companion_persistence.is_none() {
             return Ok(());
@@ -407,7 +402,6 @@ impl AuthorityState {
         else {
             return Err(OWNERSHIP);
         };
-        // Ledger admission already validates variable sizes; repeat fixed counts before cloning.
         if save.records.len() > 64 || save.lifecycles.len() > 64 || save.queues.len() > 4 {
             return Err(OWNERSHIP);
         }

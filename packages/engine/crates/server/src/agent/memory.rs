@@ -1,15 +1,5 @@
 //! Companion memory ownership: reconcile, commit, delete, and shutdown
-//! finalization over the loopback Agent boundary.
-//!
-//! The owner consumes the accepted wire and lease provider through
-//! [`AgentHandle`]. Reconcile runs on lease acquire and reacquire; a commit
-//! must echo the epoch and operation with `revision == base + 1`, and an
-//! unknown commit retries the same operation instead of opening a new
-//! dialogue. Delete advances the epoch by exactly one and bars the old epoch
-//! from resurrection. One companion's reconcile failure never stops the
-//! later companions, and retries back off `1, 2, 4, 8, 16, 32` ticks capped.
-//! Shutdown finalization uses a fresh context of at most 30 seconds per
-//! attempt and retains every unresolved operation identity.
+//! finalization over [`AgentHandle`].
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::num::NonZeroU64;
@@ -64,15 +54,10 @@ pub fn reconcile_wait_ticks(attempts: u32) -> u64 {
     }
 }
 
-/// Reports whether text fits the memory wire shape: byte-bounded with no
-/// NUL, mirroring the accepted `memory_summary` and `persona_text` rules.
 pub(crate) fn valid_memory_text(value: &str, maximum: usize) -> bool {
     value.len() <= maximum && !value.contains('\u{0000}')
 }
 
-/// Reports whether a dialogue line fits the wire shape: bounded nonempty
-/// text with no NUL, no controls, and no edge whitespace, mirroring the
-/// accepted `dialogue_line` codec rule.
 pub(crate) fn valid_dialogue_line(value: &str) -> bool {
     !value.is_empty()
         && value.len() <= MAX_COMMIT_LINE_BYTES
@@ -94,17 +79,11 @@ pub(crate) fn valid_dialogue_line(value: &str) -> bool {
 /// the mirror is never updated directly, only through a fenced commit.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CommitReservation {
-    /// Companion the memory belongs to.
     pub companion: CompanionId,
-    /// Epoch the reservation was composed under.
     pub memory_epoch: u64,
-    /// Reserved operation identity.
     pub operation: OperationId,
-    /// Revision the commit must advance from.
     pub base_revision: u64,
-    /// Proposed summary text.
     pub summary: String,
-    /// Dialogue line the commit carries.
     pub line: String,
 }
 
@@ -144,22 +123,15 @@ impl CommitReservation {
 /// tombstone, exactly like the durable lifecycle the tick side owns.
 #[derive(Clone, Debug, PartialEq)]
 pub struct MemoryMirror {
-    /// Whether the mirror holds live memory rather than a tombstone.
     pub active: bool,
-    /// Epoch of the mirror.
     pub epoch: u64,
-    /// Committed revision, zero when memory is absent.
     pub revision: u64,
-    /// Operation that wrote the revision, if any.
     pub operation: Option<OperationId>,
-    /// Committed summary text.
     pub summary: String,
-    /// Tombstone operation for an inactive mirror, if any.
     pub tombstone: Option<OperationId>,
 }
 
 impl MemoryMirror {
-    /// Absent memory at the zero epoch.
     pub fn absent() -> Self {
         Self {
             active: true,
@@ -171,7 +143,6 @@ impl MemoryMirror {
         }
     }
 
-    /// Renders the mirror as the reconcile wire state.
     pub fn state(&self) -> MemoryState {
         if !self.active || self.revision == 0 {
             return MemoryState::Absent;
@@ -193,23 +164,15 @@ impl MemoryMirror {
 /// Settled commit outcome.
 #[derive(Clone, Debug, PartialEq)]
 pub enum CommitSettled {
-    /// Commit applied with the committed revision.
     Applied {
-        /// Companion the commit belonged to.
         companion: CompanionId,
-        /// Committed revision.
         revision: u64,
     },
-    /// Response identities did not match the reservation; it is kept.
     Fenced {
-        /// Companion the commit belonged to.
         companion: CompanionId,
     },
-    /// Commit RPC failed; the same operation stays reserved for retry.
     Failed {
-        /// Companion the commit belonged to.
         companion: CompanionId,
-        /// Wire failure that keeps the reservation.
         error: ServerError,
     },
 }
@@ -217,23 +180,14 @@ pub enum CommitSettled {
 /// Settled reconcile outcome for one companion.
 #[derive(Clone, Debug, PartialEq)]
 pub enum ReconcileSettled {
-    /// Mirror converged with the service; an optional fulfilled reservation
-    /// carries the dialogue line the caller may now present.
     Ready {
-        /// Companion the reconcile belonged to.
         companion: CompanionId,
-        /// Reservation the remote state confirmed, if any.
         fulfilled: Option<CommitReservation>,
     },
-    /// Mirror diverged or the RPC failed; the companion retries on backoff
-    /// while later companions proceed.
     NotReady {
-        /// Companion the reconcile belonged to.
         companion: CompanionId,
     },
-    /// Response epoch did not match the request; nothing changed.
     Fenced {
-        /// Companion the reconcile belonged to.
         companion: CompanionId,
     },
 }
@@ -241,23 +195,15 @@ pub enum ReconcileSettled {
 /// Settled delete outcome.
 #[derive(Clone, Debug, PartialEq)]
 pub enum DeleteSettled {
-    /// Tombstone installed with the advanced epoch.
     Deleted {
-        /// Companion the delete belonged to.
         companion: CompanionId,
-        /// Epoch after the exact `+1` advance.
         epoch: u64,
     },
-    /// Response identities did not match; the mirror is kept.
     Fenced {
-        /// Companion the delete belonged to.
         companion: CompanionId,
     },
-    /// Delete RPC failed; the mirror is kept.
     Failed {
-        /// Companion the delete belonged to.
         companion: CompanionId,
-        /// Wire failure that keeps the mirror.
         error: ServerError,
     },
 }
@@ -265,36 +211,27 @@ pub enum DeleteSettled {
 /// Reconcile admission outcome: an armed backoff waits instead of erroring.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ReconcileAdmit {
-    /// Request admitted.
     Admitted,
-    /// Retry wait still armed; no request was sent.
-    Waiting {
-        /// Ticks still armed before the next attempt.
-        ticks: u64,
-    },
+    Waiting { ticks: u64 },
 }
 
-/// Per-companion reconcile retry state.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 struct ReconcileRetry {
     attempts: u32,
     wait_ticks: u64,
 }
 
-/// Admitted reconcile record for response binding.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 struct ReconcileInflight {
     request_id: AgentRequestId,
     epoch: u64,
 }
 
-/// Admitted commit record for response binding.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 struct CommitInflight {
     request_id: AgentRequestId,
 }
 
-/// Admitted delete record for response binding.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 struct DeleteInflight {
     request_id: AgentRequestId,
@@ -302,7 +239,6 @@ struct DeleteInflight {
     tombstone: OperationId,
 }
 
-/// A delete's semantic identity survives retirement of its HTTP attempt.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 struct DeleteIntent {
     new_epoch: u64,
@@ -334,7 +270,6 @@ pub struct MemoryOwner {
 }
 
 impl MemoryOwner {
-    /// Creates an owner over the Agent provider with the current lease.
     pub fn new(
         agent: Box<dyn AgentHandle>,
         clock: Arc<dyn Clock + Send + Sync>,
@@ -345,8 +280,6 @@ impl MemoryOwner {
         Self::new_with_lease(agent, clock, client, namespace, Some(lease))
     }
 
-    /// Creates an owner before the asynchronous lease worker has acquired a
-    /// namespace lease. Pending semantic work is retained until `set_lease`.
     pub(crate) fn new_waiting_for_lease(
         agent: Box<dyn AgentHandle>,
         clock: Arc<dyn Clock + Send + Sync>,

@@ -1,5 +1,3 @@
-//! Actual CPU outputs qualify the independent held-publication bound.
-
 use super::*;
 use crate::core::contracts::{ChunkKey, Deadline, Resource, ServerLimits, WorkerLifecycle};
 use crate::core::source_encoding::SourceSnapshotEncoding;
@@ -79,7 +77,6 @@ fn cpu(
     owner.wait(deadline()).unwrap();
     outputs.extend(owner.collect_ready());
     owner.close(deadline()).unwrap();
-    // All deliberately failing product assertions run after the actual owner joins.
     assert_eq!(outputs.len(), inputs.len());
     outputs
         .into_iter()
@@ -177,7 +174,6 @@ fn source_pass_budget_zero_preserves_token_precedence() {
     let b = capture(0);
     assert_ne!(a, b);
     let input = [(session(1), b), (session(1), a.clone())];
-    // Equal session/key inputs are collected in separate real owner passes.
     let mut encoded = cpu(&input[..1], 1);
     encoded.extend(cpu(&input[1..], 1));
     let mut encoded = encoded.into_iter();

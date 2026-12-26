@@ -1,9 +1,5 @@
 use super::*;
 
-// ---------------------------------------------------------------------------
-// Typed response decode and echo binding
-// ---------------------------------------------------------------------------
-
 /// Decodes a success body into the typed response, binding every echoed
 /// identity field to the exact request values before publication.
 pub fn decode_success(request: &AgentRequest, body: &[u8]) -> Result<AgentResponse, ServerError> {

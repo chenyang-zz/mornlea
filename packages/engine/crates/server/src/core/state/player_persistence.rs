@@ -1,4 +1,3 @@
-//! Source player lifecycle owns cache leases; the actor ledger exclusively owns bodies and flights.
 use super::super::actor_projection::project_player;
 use super::player_values::{canonical_player, checked_player_save};
 use super::*;
@@ -85,7 +84,6 @@ impl AuthorityState {
                 .entries
                 .get_mut(&player)
                 .unwrap();
-            // A positive ledger receipt proves the formerly missing identity is now stored.
             entry.missing &= persisted == 0;
             entry.confirmed &= entry.missing;
             entry.pending_session = Some(session);
@@ -294,12 +292,6 @@ impl AuthorityState {
         body.display_name = record.display_name.clone();
         Ok(Some(body))
     }
-    /// Captures only the current indexed players after settled ordinary or final execution.
-    ///
-    /// Once the shutdown has flushed players, the saved bodies are final:
-    /// Go detaches every session and flushes players before its final step,
-    /// so that step never reaches a player file. A later capture would leave
-    /// a dirty player no flush is left to write.
     pub(crate) fn capture_player_saves(&mut self) -> Result<(), ServerError> {
         if self.player_persistence.is_none() || self.players_flushed_for_shutdown() {
             return Ok(());
@@ -328,7 +320,6 @@ impl AuthorityState {
         }
         Ok(())
     }
-    /// Whether the shutdown already made the player bodies durable.
     fn players_flushed_for_shutdown(&self) -> bool {
         self.shutdown
             .completed
@@ -366,9 +357,6 @@ impl AuthorityState {
                 .remove(&player);
             return Ok(());
         }
-        // An active cached player must still own its indexed slot. This cache
-        // work only snapshots the body; the core lifecycle removes the
-        // resident lanes once the session is marked retired.
         if active && !self.residents.player_slots.contains_key(&session) {
             return Err(CACHE_IDENTITY);
         }

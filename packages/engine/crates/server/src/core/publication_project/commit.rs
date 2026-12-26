@@ -1,30 +1,6 @@
 use super::*;
 
 impl AuthorityState {
-    /// Projects one tick's publication families for every admitted session.
-    ///
-    /// The family order inside one tick mirrors the Go authority's per-session
-    /// publication order and is frozen: remote and companion despawns, forget
-    /// batches, snapshots (a session's resync-flagged columns first, then its
-    /// first sends), block deltas, companion spawns and states, remote spawns
-    /// and states, the hostile, projectile and passive families, item drops,
-    /// chat, then the owner-only record states. Families are grouped per
-    /// session in ascending session order, and within one family a session's
-    /// events follow the sub-order above. Provider-acknowledged events keep
-    /// their existing positions instead: `PlaceBlockSucceeded` and
-    /// `CommandRejected` are staged by their providers during dispatch, and
-    /// `PlayerState` and `CombatHit` follow this projection unchanged.
-    ///
-    /// Companion despawns are interest-exit diffs alone: this slice has no
-    /// companion death path, so a companion leaves a mirror only by leaving
-    /// the observer's wanted columns. Passive despawns publish the died
-    /// reason for resident death-settlement removals (even under a
-    /// simultaneous interest exit) and the vanished reason for live view
-    /// exits, missing actors and quiet movement terminations. An
-    /// entity whose checked record cannot be constructed is not published and
-    /// stays out of the session's visible set, so the next tick retries its
-    /// spawn instead of failing the tick. With no active sessions the
-    /// projection publishes nothing.
     pub(crate) fn project_source_publication(
         &mut self,
         tick: u64,
@@ -66,15 +42,6 @@ impl AuthorityState {
         projection.events
     }
 
-    /// Chat: drains the decided chat facts and emits one chat event per fact.
-    ///
-    /// Admission, queue-full, stop, and lifecycle outcomes were decided at
-    /// the tick boundary before provider dispatch; this family only assigns
-    /// the monotonic event ids in decided order at the existing family slot.
-    /// Accepted and lifecycle facts broadcast while sender-only rejections
-    /// address the issuing session. The pre-tick budget proves id headroom,
-    /// so allocation cannot run out. Source-invalid restatements consume their
-    /// allocated id but emit nothing; later valid facts and task mutations survive.
     pub(super) fn emit_chat(&mut self, _entities: &Entities, events: &mut Vec<RoutedEvent>) {
         for fact in self.take_decided_chat_facts() {
             let Some(event_id) = self.allocate_chat_event_id() else {
@@ -86,12 +53,10 @@ impl AuthorityState {
                 player_name: fact.player_name,
                 body: fact.body,
             }) else {
-                // Saved task text is broader than wire chat text; Go skips invalid facts too.
                 continue;
             };
             let event = Event::Chat(chat);
             let recipient = match fact.recipient {
-                // Broadcast routing consults the same table for observers.
                 None => EventRecipient::Broadcast,
                 Some(session)
                     if self.is_trusted_observer(session)
@@ -105,18 +70,6 @@ impl AuthorityState {
         }
     }
 
-    /// Owner records follow inventory, crafting, furnace, chest and close.
-    /// Valid physical views publish complete state every tick. The ephemeral
-    /// close facts name only final invalidations, never explicit releases.
-    ///
-    /// The inventory state and the crafting state are the two families with
-    /// an explicit command intent beside their record diffs: a session whose
-    /// accepted inventory, crafting or container commands marked the
-    /// tick-local dirty lane still publishes exactly one final owner state
-    /// even when the
-    /// settled wire record equals the last published snapshot (the select
-    /// round trip, accepted armor swap, crafting round trip, or a bite followed
-    /// by an identical pickup). Pending actors preserve both owner mirrors.
     pub(super) fn emit_records(
         &mut self,
         observers: &[Observer],
@@ -137,8 +90,6 @@ impl AuthorityState {
                 observer.has_actor && outcome.inventory_dirty.contains(&observer.session);
             let crafting_dirty =
                 observer.has_actor && outcome.crafting_dirty.contains(&observer.session);
-            // Record selection observes admitted mirrors; the FIFO owns their updates.
-            // The inventory state comes first.
             if observer.has_actor
                 && let Some(record) = record
             {
@@ -147,7 +98,6 @@ impl AuthorityState {
                     events.push(RoutedEvent::new(owner, Event::InventoryState(inventory)));
                 }
             }
-            // Crafting precedes both container kinds in the source wire order.
             if observer.has_actor
                 && let Some(record) = record
             {

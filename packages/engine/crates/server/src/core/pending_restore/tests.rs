@@ -35,7 +35,6 @@ fn player(candidates: Vec<RestoreCandidate>) -> PendingRestore {
     PendingRestore::try_new(RestoreKind::Player, D, ChunkPos::new(0, 0), 1, candidates).unwrap()
 }
 
-// Sparse test blocks are certified only when their whole Ready column is known.
 #[derive(Default)]
 struct CountingWorld {
     ready: BTreeMap<ChunkKey, u64>,
@@ -81,7 +80,6 @@ impl PlacementWorld for CountingWorld {
     }
     fn block_at(&self, d: Dimension, p: BlockPos) -> Option<u16> {
         self.block_calls.set(self.block_calls.get() + 1);
-        // Small fixtures alone retain traces, never the maximum water reader.
         self.trace.borrow_mut().push((d, p));
         if !(-64..320).contains(&p.y()) {
             return Some(0);
@@ -643,7 +641,6 @@ fn refused_oversized_candidates_preserve_completed_owner() {
         invalid("restore_candidates")
     );
 }
-// Deliberately inconsistent certificates qualify trusted-reader failure only.
 struct BrokenHeight(i32);
 impl PlacementWorld for BrokenHeight {
     fn ready_revision(&self, _k: ChunkKey) -> Option<u64> {
@@ -724,7 +721,6 @@ fn full_source_cadence_consumer() {
     assert!(actor.reset);
 }
 
-// A generic reader counts calls without expanding or cloning actual Ready data.
 struct CountingReader<W> {
     inner: W,
     ready: Cell<usize>,
@@ -866,7 +862,6 @@ fn actual_max_radius_air_and_current_write() {
     drop(ctx);
     empty_schedules(&a);
 }
-// Complete synthetic water returns an exact certificate and keeps no query log.
 struct WaterWorld {
     ready: BTreeMap<ChunkKey, u64>,
 }

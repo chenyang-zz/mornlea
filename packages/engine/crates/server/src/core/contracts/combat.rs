@@ -64,8 +64,6 @@ impl HostileMeleeBatch {
                 observed: entries.len(),
             });
         }
-        // The fixed population bound keeps this validation allocation-free;
-        // rejected duplicate policies cannot leave a partially owned batch.
         for (index, entry) in entries.iter().enumerate() {
             if entries[..index]
                 .iter()

@@ -32,9 +32,6 @@ impl<'a> TickContext<'a> {
         self.outcome.quiet_passive_removals.insert(id);
     }
 
-    /// Records one resident passive as owned by the retained Snow book for
-    /// this tick's legacy collection exclusion. A deduplicated id is a no-op;
-    /// a full lane refuses instead of dropping the resident silently.
     pub(crate) fn record_passive_snow_owned(&mut self, id: PassiveId) -> Result<(), ServerError> {
         if self
             .passive_snow_owned
@@ -56,21 +53,12 @@ impl<'a> TickContext<'a> {
         Ok(())
     }
 
-    /// Whether the retained passive Snow producer owns this identity this
-    /// tick; the legacy collector skips exactly these residents.
     pub(crate) fn passive_snow_owned(&self, id: PassiveId) -> bool {
         self.passive_snow_owned
             .iter()
             .any(|slot| slot.is_some_and(|held| held == id))
     }
 
-    /// Captures the publication projection's tick inputs before the carried
-    /// commit: block batches grouped per Ready chunk whose revision advances
-    /// this tick, plus the dispatch resync lane. The base revision is the
-    /// pre-commit committed revision and the new one includes this tick's
-    /// accepted work, exactly the transition the commit finalizes. A chunk
-    /// whose physical slots advanced without block changes emits one empty
-    /// barrier, preserving the next block delta's contiguous revision base.
     pub(crate) fn capture_publication_outcome(&mut self) -> TickOutcome {
         let mut batches: BTreeMap<ChunkKey, Vec<BlockChange>> = BTreeMap::new();
         for observed in self.changed.values() {

@@ -1,37 +1,4 @@
-//! Durable bounded store mailbox.
-//!
-//! [`StoreMailbox`] owns the submit/poll/worker-completion save pipeline over
-//! the frozen [`StoreHandle`] surface and a caller-supplied [`DiskBackend`].
-//! The backend is a dependency, never an assumption: this module performs no
-//! disk persistence itself.
-//!
-//! Ownership and limits:
-//!
-//! * Admission reserves the exact codec encoded length for every standalone
-//!   family record and the compression maximum (`MAX_COMPRESSED_CHUNK` plus
-//!   `CHUNK_ENVELOPE_LENGTH`) for every chunk, because a chunk's compressed
-//!   size is unknowable before encoding. The chunk worker shrinks each chunk
-//!   reservation to the actual encoded length right after encoding; an encode
-//!   failure persists nothing and returns the original snapshots through the
-//!   completion. Admission rejects a record the codec refuses, so the store
-//!   never holds an unencodable value and never invents a length.
-//! * One occupancy counter covers the queue, both worker slots and unconsumed
-//!   completions, so each allocation is charged exactly once wherever it
-//!   sits. A completed completion stays charged until its consumer polls it,
-//!   and a full lane or job returns the whole request instead of a partial
-//!   admission. Retry ownership returns through the completion itself; the
-//!   scheduler that owns autosave and retry cadence re-submits it as a fresh
-//!   allocation.
-//! * A duplicate or stale ticket completion — a backend answer wearing a
-//!   ticket other than the dispatched job's — is reported as an error on the
-//!   job's completion and none of its revisions are adopted, so it cannot
-//!   clear a newer in-flight snapshot.
-//!
-//! Tick safety: [`StoreMailbox::poll_tick`] only hands queued jobs to idle
-//! worker slots and reports the authority's save statistics. Background
-//! construction performs encoding and filesystem work on its sole owner thread;
-//! inline construction reserves synchronous drive for deterministic doubles.
-//! Only flush, sync and close may wait off the tick.
+//! Bounded save mailbox implementing [`StoreHandle`] over a [`DiskBackend`].
 
 use std::collections::VecDeque;
 use std::sync::{Arc, mpsc};
@@ -53,28 +20,21 @@ use crate::core::contracts::{
 };
 use domain::PlayerId;
 
-/// Reservation held for one owned chunk until encoding completes.
 pub(crate) const CHUNK_MAX_RESERVATION: usize =
     MAX_COMPRESSED_CHUNK as usize + CHUNK_ENVELOPE_LENGTH;
 
-/// One admitted save job: the caller's untouched request plus the store's
-/// current reservation per snapshot, aligned by index.
 struct Job {
     ticket: SaveTicket,
     request: Arc<SaveRequest>,
     reservations: Vec<usize>,
 }
 
-/// A finished job the consumer has not polled yet. The store keeps owning the
-/// snapshots and their reservations until the poll releases them.
 struct StoredCompletion {
     ticket: SaveTicket,
     completion: SaveCompletion,
     reservations: Vec<usize>,
 }
 
-/// Inline doubles keep their original execution semantics. The background
-/// variant transfers the backend and its codec to one filesystem owner.
 enum Owner<B> {
     Inline { backend: B, executor: SaveExecutor },
     Background(Background),
@@ -151,10 +111,6 @@ impl<B: DiskBackend> StoreMailbox<B> {
         matches!(self.owner, Owner::Background(_))
     }
 
-    /// Chunk-load admission slots for the automatic source acquisition
-    /// caller. An inline owner refuses before any drive; a frozen or closed
-    /// mailbox keeps its original phase refusal, and a live background store
-    /// forwards its free ledger slots.
     pub(crate) fn source_chunk_slots(&self) -> Result<usize, ServerError> {
         if !self.is_background() {
             return Err(ServerError::InvalidInput {
@@ -165,8 +121,6 @@ impl<B: DiskBackend> StoreMailbox<B> {
         Ok(self.loads.chunk_slots())
     }
 
-    /// Caller clocks govern inline doubles. Real host time additionally bounds
-    /// waits for the background owner, whose operation outlives a timed-out caller.
     pub(crate) fn check_flush_deadline(
         &self,
         deadline: Deadline,
@@ -193,28 +147,22 @@ impl<B: DiskBackend> StoreMailbox<B> {
         Ok(())
     }
 
-    /// Current owned occupancy: jobs and per-lane counts across the queue,
-    /// both workers and unconsumed completions, with reservation bytes.
     pub fn occupancy(&self) -> SaveOccupancy {
         self.occupancy.clone()
     }
 
-    /// Jobs accepted but not yet handed to a worker slot.
     pub fn queued_jobs(&self) -> usize {
         self.queue.len()
     }
 
-    /// Jobs currently held by a worker slot.
     pub fn worker_jobs(&self) -> usize {
         self.workers.iter().filter(|slot| slot.is_some()).count()
     }
 
-    /// Finished jobs waiting for their consumer to poll them.
     pub fn held_completions(&self) -> usize {
         self.completions.len()
     }
 
-    /// Nonblocking handoff leaves a full channel's original job queued.
     fn dispatch(&mut self) {
         if !self.saves_first {
             self.dispatch_loads();
@@ -301,8 +249,6 @@ impl<B: DiskBackend> StoreMailbox<B> {
         });
     }
 
-    /// Adopts facts only. The worker has released its Arc before publication,
-    /// so original snapshots move into completion without cloning their bodies.
     fn collect_ready(&mut self) -> usize {
         let mut completed = 0;
         for index in 0..self.workers.len() {
@@ -374,14 +320,9 @@ impl<B: DiskBackend> StoreMailbox<B> {
         }
     }
 
-    /// Reservation the store holds for one snapshot: the exact codec encoded
-    /// length for the standalone families, the compression maximum for a
-    /// chunk. A record the codec refuses is rejected here, before enqueue.
     fn reservation(snapshot: &OwnedSnapshot) -> Result<usize, ServerError> {
         match &snapshot.value {
             SaveValue::ChunkView(view) => {
-                // Immutable identity was checked at capture; recheck public outer
-                // fields without decoding or expanding the shared target.
                 if snapshot.key != SaveKey::Chunk(view.key())
                     || snapshot.revision != view.revision()
                     || view.generation() == 0
@@ -436,8 +377,6 @@ impl<B: DiskBackend> StoreMailbox<B> {
         SaveTicket::try_from_raw(self.next_ticket)
     }
 
-    /// Releases one job's occupancy: every allocation is dropped from its
-    /// lane, its reservation bytes leave the ceiling and the job slot frees.
     fn release(&mut self, snapshots: &[OwnedSnapshot], reservations: &[usize]) {
         for (snapshot, reservation) in snapshots.iter().zip(reservations) {
             let lane = match &snapshot.key {

@@ -125,15 +125,6 @@ pub fn freeze(
     freeze_with_limits(ctx, attacks, MAX_ACTORS, MAX_INTENTS)
 }
 
-// ---------------------------------------------------------------------
-// Hostile and player death outputs and reset (`settleHostileDeaths`,
-// `settleDeaths`, `beginReset`).
-// ---------------------------------------------------------------------
-
-/// Teleport target (`beginReset` with the bed-respawn preference): the live
-/// body respawn position wins when present and well-formed, else the world
-/// spawn anchor column at `MaxY + 1` with zeroed velocity. `None` only on
-/// corrupt metadata, which refuses the teleport lane alone.
 fn teleport_target(
     view: &AuthorityReadView<'_>,
     save: &storage::PlayerSave,

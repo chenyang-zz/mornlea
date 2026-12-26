@@ -37,8 +37,6 @@ impl ChunkSaveView {
         let invalid = || ServerError::InvalidInput {
             field: "chunk_network_snapshot",
         };
-        // Private unchecked edits retain their legacy disk pages, but cannot
-        // cross the checked network boundary, even if later edited back.
         if !self.0.estimate_valid || self.generation() == 0 || self.revision() == 0 {
             return Err(invalid());
         }
@@ -46,8 +44,6 @@ impl ChunkSaveView {
         let mut bytes = 0;
         for index in 0..24 {
             let (section, charge) = if self.0.network_compact_sections & (1 << index) == 0 {
-                // Untouched loaded storage keeps its exact palette and words,
-                // including unused entries and an uncompact Direct section.
                 let source = &self.0.base.sections[index];
                 match source.kind {
                     StorageKind::Single => (PalettedSection::single(source.single), 2),
@@ -65,9 +61,6 @@ impl ChunkSaveView {
                     ),
                 }
             } else {
-                // First appearance in YZX order matches source compaction.
-                // Only one section's cell-index scratch and fixed lookup live
-                // here; extraction acquires no frequency owners or physical slots.
                 let mut lookup = [u8::MAX; 90];
                 let mut palette = Vec::with_capacity(90);
                 let mut cells = [0u8; 4096];

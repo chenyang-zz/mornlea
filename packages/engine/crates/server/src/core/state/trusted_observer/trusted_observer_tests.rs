@@ -21,8 +21,6 @@ fn login(tag: u8, name: &str) -> protocol::AdmittedLogin {
     admit_login(inbound).unwrap()
 }
 
-/// Go `attachTrustedObserverLocked` refuses a disabled observer with
-/// `ErrInvalidSession`; the Rust equivalent is the invalid `session` input.
 #[test]
 fn disabled_attach_is_invalid_session() {
     let mut state = authority();
@@ -31,8 +29,6 @@ fn disabled_attach_is_invalid_session() {
     assert_eq!(state.trusted_observer_count(), 0);
 }
 
-/// Go `attachTrustedObserverLocked` returns `ErrInvalidSession` for a
-/// non-running server, the same error as the disabled branch.
 #[test]
 fn attach_on_closing_server_is_invalid_session() {
     let mut state = authority();
@@ -43,10 +39,6 @@ fn attach_on_closing_server_is_invalid_session() {
     assert_eq!(state.trusted_observer_count(), 0);
 }
 
-/// Go evaluates `lifecycle != serverRunning || !TrustedObserver` before
-/// `trustedObserver != nil`, so the first check decides the error:
-/// closing and disabled together, or closing with an observer already
-/// attached, both return `ErrInvalidSession` (never `ErrSessionExists`).
 #[test]
 fn attach_check_order_follows_go() {
     let mut state = authority();
@@ -76,7 +68,6 @@ fn attach_check_order_follows_go() {
     ));
 }
 
-/// Session-id exhaustion uses the same refusal as player admission.
 #[test]
 fn attach_with_exhausted_ids_matches_player_refusal() {
     let mut state = authority();
@@ -125,7 +116,6 @@ fn attach_does_not_consume_player_slot() {
             ..
         })
     ));
-    // No resident player actor for the observer session.
     assert!(
         !state
             .residents
@@ -219,8 +209,6 @@ fn set_center_when_disabled_is_typed_refusal() {
     ));
 }
 
-/// Go `setTrustedObserverCenterLocked` folds a non-running server into
-/// `ErrTrustedObserverDisabled`.
 #[test]
 fn set_center_on_closing_server_is_disabled_refusal() {
     let mut state = authority();
@@ -237,9 +225,6 @@ fn set_center_on_closing_server_is_disabled_refusal() {
     );
 }
 
-/// Go `setTrustedObserverCenterLocked` checks lifecycle before the
-/// dimension, so a closing server refuses a non-overworld center as
-/// disabled rather than as an invalid center.
 #[test]
 fn set_center_check_order_follows_go() {
     let mut state = authority();

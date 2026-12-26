@@ -25,7 +25,6 @@ pub(super) fn typed_memory_state(value: &Json) -> Result<MemoryState, ServerErro
     })
 }
 
-/// Builds the typed plan from a decoded plan object.
 pub(super) fn typed_plan(value: &Json) -> Result<AgentPlan, ServerError> {
     let summary = value
         .get("summary")

@@ -1,4 +1,3 @@
-//! Two bounded load ledgers. Values move from the sole owner to their consumer.
 use super::background::{Background, internal};
 use crate::core::contracts::{
     ChunkKey, ChunkLoadPoll, ChunkRequestId, Deadline, DiskBackend, LoadPoll, LoadedValue,
@@ -16,7 +15,6 @@ pub(super) enum LoadKey {
     Player(PlayerId),
     Chunk(ChunkKey, u64),
 }
-// Whole player/prepared values are bounded by the sixteen/eight entry ledgers.
 #[allow(clippy::large_enum_variant)]
 pub(super) enum LoadResult {
     Player(LoadPoll),
@@ -72,7 +70,6 @@ fn failed(key: LoadKey, e: ServerError) -> LoadResult {
         LoadKey::Chunk(_, _) => LoadResult::Chunk(ChunkLoadPoll::Failed(e)),
     }
 }
-// Each lane holds whole results only within its fixed admission ceiling.
 #[allow(clippy::large_enum_variant)]
 enum State {
     Queued,
@@ -108,8 +105,6 @@ impl Loads {
     pub fn retained(&self) -> bool {
         !self.players.is_empty() || !self.chunks.is_empty()
     }
-    /// Free chunk-load admission slots: queued, started and unconsumed
-    /// results all occupy the fixed eight-entry ledger.
     pub fn chunk_slots(&self) -> usize {
         8usize.saturating_sub(self.chunks.len())
     }
@@ -157,8 +152,6 @@ impl Loads {
         });
         ChunkRequestId::try_new(id)
     }
-    /// One bounded scan gathers replies and queued identities; dispatch uses those
-    /// identities without walking history or revisiting completed payloads.
     fn observe(&mut self) -> (VecDeque<usize>, VecDeque<usize>) {
         let mut candidates = (VecDeque::new(), VecDeque::new());
         for (lane, queued) in [
@@ -449,7 +442,6 @@ mod tests {
             && loads.players[1].id == p2.get()
             && matches!(loads.players[1].state, State::Queued);
         let released = release.send(());
-        // Open the fixture gate before assertions or lifecycle join.
         assert!(entered_result.is_ok());
         assert!(released.is_ok());
         assert!(matches!(save, Handoff::Sent(_)));

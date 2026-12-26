@@ -18,9 +18,8 @@ pub(super) fn serve_connection(inner: &Arc<ServiceInner>, mut stream: TcpStream)
 
 fn serve_request(inner: &Arc<ServiceInner>, stream: &mut TcpStream) -> Result<(), OuterError> {
     let head = read_head(stream)?;
-    // The body is consumed (up to the cap) before any refusal so a refused
-    // connection still closes cleanly instead of resetting with unread
-    // bytes. Check order below is unchanged, so every status is identical.
+    // Consume the request body (up to the cap) before closing on refusal so the
+    // socket does not send TCP RST with unread bytes in the receive buffer.
     let lengths = header_values(&head.headers, "Content-Length");
     if lengths.len() != 1 {
         return Err(OuterError::shaped(400, "invalid_request"));
@@ -81,7 +80,6 @@ fn serve_request(inner: &Arc<ServiceInner>, stream: &mut TcpStream) -> Result<()
     if lease.checkpoint().is_err() || inner.closing.load(Ordering::SeqCst) {
         return Err(OuterError::unavailable(503));
     }
-    // The SDK-equivalent layer: Accept first, then method dispatch.
     let accepts: Vec<&str> = header_values(&head.headers, "Accept");
     let accepted = accepts
         .iter()
@@ -128,8 +126,6 @@ fn serve_request(inner: &Arc<ServiceInner>, stream: &mut TcpStream) -> Result<()
                 .params
                 .as_ref()
                 .ok_or_else(|| OuterError::shaped(400, "invalid_request"))?;
-            // A missing, mistyped, or unknown tool name is a controlled
-            // method error, never an outer refusal or an input echo.
             let name = params
                 .get("name")
                 .and_then(|value| value.as_str())
@@ -143,7 +139,6 @@ fn serve_request(inner: &Arc<ServiceInner>, stream: &mut TcpStream) -> Result<()
     }
 }
 
-/// JSON-RPC method error with the controlled payload: no input echo.
 fn method_error(stream: &mut TcpStream, id_raw: &str) -> Result<(), OuterError> {
     let body = format!(
         "{{\"error\":{{\"code\":-32603,\"message\":\"unavailable\"}},\"id\":{id_raw},\"jsonrpc\":\"2.0\"}}"
@@ -172,8 +167,6 @@ fn call_tool(
     let raw = arguments.write_sorted();
     match inner.tools.execute(lease, name, raw.as_bytes()) {
         Ok(outcome) => {
-            // Structured content and text carry the same canonical value; the
-            // error flag is omitted when false.
             let canonical =
                 String::from_utf8(outcome.canonical).map_err(|_| OuterError::unavailable(502))?;
             let mut text = Vec::new();
@@ -189,13 +182,10 @@ fn call_tool(
     }
 }
 
-/// Tool-level failure: the result carries `isError: true` with the fixed
-/// payload and no structured content.
 fn tool_result_error(stream: &mut TcpStream, id_raw: &str) -> Result<(), OuterError> {
     let body = format!(
         "{{\"id\":{id_raw},\"jsonrpc\":\"2.0\",\"result\":{{\"content\":[{{\"text\":\"{{\\\"code\\\":\\\"unavailable\\\"}}\",\"type\":\"text\"}}],\"isError\":true}}}}"
     );
-    // The fixed payload is tiny; the bound below only guards the envelope.
     if body.len() > MAX_MCP_RESPONSE_BYTES {
         return Err(OuterError::unavailable(502));
     }
@@ -203,9 +193,6 @@ fn tool_result_error(stream: &mut TcpStream, id_raw: &str) -> Result<(), OuterEr
     Ok(())
 }
 
-/// Commits a response body after rechecking validity, the wire cap, and
-/// cancellation. The body is fully buffered before this point, matching the
-/// Go recorder: nothing commits after a cancellation.
 fn commit(
     inner: &Arc<ServiceInner>,
     lease: &SnapshotLease,

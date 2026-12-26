@@ -1,12 +1,9 @@
-//! Exclusive source tick ownership while the dedicated actual codec progresses.
-
 use super::*;
 use crate::core::source_encoding::SourceSnapshotEncoding;
 use crate::core::state::SourceTickContinuation;
 use std::time::Instant;
 
 /// Nonblocking progress of the same retained reduction.
-// One retained tick transfers its bounded complete report without a completion allocation.
 #[allow(clippy::large_enum_variant)]
 pub enum SourceAcquisitionPoll {
     Pending,
@@ -110,7 +107,6 @@ impl<B: DiskBackend> SourceAcquisitionPending<'_, B> {
 impl<B: DiskBackend> Drop for SourceAcquisitionPending<'_, B> {
     fn drop(&mut self) {
         if !self.terminal {
-            // Cancel routing only; started CPU ownership remains charged until its reply is collected.
             let _ = self.encoding.retain_current(|_, _, _, _| false);
         }
     }

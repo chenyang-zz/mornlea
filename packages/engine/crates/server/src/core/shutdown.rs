@@ -1,24 +1,4 @@
 //! Retryable shutdown: one final unpublished tick and ordered closure.
-//!
-//! This module owns the resumable phase machine behind the endpoint's
-//! shutdown boundary. A first attempt stops admission, flushes the players
-//! settled by the last ordinary tick, drains every accepted command into
-//! exactly one final unpublished tick, freezes the authority and the Agent
-//! lease, quiesces the workers, finalizes Agent memory, flushes the remaining
-//! save families in the fixed order companions, hostiles, passives, world
-//! chunks and metadata, syncs the store, releases the Agent lease, and
-//! only then closes the Agent, the MCP service, the store and the workers
-//! before the authority flips to `Closed`.
-//!
-//! Every phase boundary is a durability or ownership boundary. A completed
-//! phase is recorded on the authority and never replayed, so a retry resumes
-//! at the failed phase: a successful final tick is never executed twice, a
-//! successful store sync is never repeated, a failed release retries with the
-//! same lease the freeze retained instead of closing the Agent or the MCP
-//! service behind it, and a failed close never repeats the releases and
-//! closes that already succeeded. The final tick performs no publication:
-//! its reducer consumes accepted work through the state ports and no outbox
-//! frame is appended on the shutdown path.
 
 use std::time::{Duration, Instant};
 
@@ -30,12 +10,6 @@ use super::contracts::{
 use super::state::AuthorityState;
 
 /// Mutable lifecycle ports for one shutdown attempt.
-///
-/// The caller owns every double or real provider behind these fields. The
-/// MCP lifecycle close owns the snapshot registry and listener teardown
-/// together with the HTTP service, so the machine needs no separate snapshot
-/// port: registry teardown is not a substitute for the MCP service close and
-/// is not closed ahead of it.
 pub struct ShutdownPorts<'a> {
     pub reducer: &'a mut dyn FinalReducer,
     pub workers: &'a mut dyn WorkerLifecycle,
@@ -47,16 +21,7 @@ pub struct ShutdownPorts<'a> {
     pub clock: &'a dyn Clock,
 }
 
-/// Runs the resumable shutdown phase machine against one authority.
-///
-/// The machine reads the retained progress first: phases already listed as
-/// completed are never replayed, so a retry resumes at the failed phase. A
-/// `Closed` authority answers with the retained final report without
-/// touching any port, which makes a completed shutdown idempotent. On any
-/// phase error the failed phase stays `next` in the recorded report, the
-/// error is classified for retryability, and a still-running authority is
-/// flipped to `Closing` so no new work is admitted while the shutdown is
-/// retried.
+/// Runs the resumable shutdown phase machine; completed phases are never replayed and `Closed` is idempotent.
 pub fn shutdown(
     state: &mut AuthorityState,
     ports: &mut ShutdownPorts<'_>,
@@ -93,11 +58,6 @@ pub fn shutdown(
     Ok(state.shutdown_progress())
 }
 
-/// Executes one phase's boundary work.
-///
-/// The `report` accumulates the durability counters a failed or resumed
-/// attempt must preserve; it is written back to the authority by the caller
-/// after the phase succeeds.
 fn run_phase(
     state: &mut AuthorityState,
     ports: &mut ShutdownPorts<'_>,
@@ -107,26 +67,15 @@ fn run_phase(
 ) -> Result<(), ServerError> {
     match phase {
         ShutdownPhase::StopAdmission => {
-            // The first call flips Running to Closing and stops admission; a
-            // resume that reaches this phase with Closing already set
-            // completes it without further effect.
             let _ = state.begin_close();
             Ok(())
         }
         ShutdownPhase::FinalTick => {
-            // Exactly one final tick across every attempt: the state port is
-            // single-shot once the reducer succeeds, and this phase is never
-            // re-entered after it is recorded. The tick is unpublished; the
-            // reducer works through the state ports and appends nothing to
-            // any outbox.
             let tick = state.run_final(ports.reducer)?;
             report.final_tick = Some(tick);
             Ok(())
         }
         ShutdownPhase::Freeze => {
-            // Freezing the authority derives the flush identity, and freezing
-            // the Agent handle retains the lease this attempt releases only
-            // after the store sync; a failure before release keeps it.
             let _ = state.freeze();
             if let Some(lease) = ports.agent.freeze(ports.clock) {
                 ports.memory.bind_frozen_lease(&lease)?;
@@ -134,9 +83,6 @@ fn run_phase(
             Ok(())
         }
         ShutdownPhase::WaitWorkers => {
-            // Quiesce the worker plane as one boundary: refuse new work,
-            // cancel run and hostile work, then wait for the workers. All
-            // three are idempotent, so a retry of a failed wait is safe.
             ports.workers.stop_new()?;
             ports.workers.cancel()?;
             ports.workers.wait(deadline)
@@ -145,9 +91,6 @@ fn run_phase(
             finalize_memory(state, ports.memory, ports.clock, deadline, report)
         }
         ShutdownPhase::FlushPlayers => {
-            // The first phase after admission stops: a failed authority
-            // refuses here with its retained error, before any flush I/O or
-            // final tick, so the attempt stays permanently failed.
             if let Some(error) = state.tick_failure() {
                 return Err(error);
             }
@@ -160,18 +103,10 @@ fn run_phase(
         | ShutdownPhase::FlushMetadata => flush_family(state, ports, phase, deadline, report),
         ShutdownPhase::StoreSync => {
             ports.store.sync(deadline)?;
-            // A successful sync is the durability barrier for every flushed
-            // family, so the outstanding flush work clears here.
             report.outstanding = 0;
             Ok(())
         }
         ShutdownPhase::ReleaseAgent => {
-            // The handle keeps returning the lease retained at freeze time,
-            // so a release retry addresses the same lease identity instead
-            // of minting a new one. Without an active lease the phase is a
-            // no-op success. A failed release retains the lease, the Agent,
-            // the MCP service and the registry: none of the later closes
-            // have run at this boundary.
             if let Some(lease) = ports.agent.freeze(ports.clock) {
                 ports.agent.release(&lease, deadline)?;
             }
@@ -185,8 +120,6 @@ fn run_phase(
     }
 }
 
-/// Both public shutdown entry points share the same retained-memory barrier.
-/// The caller records the report and resumes at this phase after a failure.
 pub(crate) fn finalize_memory(
     authority: &mut AuthorityState,
     memory: &mut dyn MemoryFinalizer,
@@ -194,8 +127,6 @@ pub(crate) fn finalize_memory(
     deadline: Deadline,
     report: &mut ShutdownReport,
 ) -> Result<(), ServerError> {
-    // Retained semantic work and cleanup joins remain visible on every
-    // failure. A fresh phase attempt never replays earlier shutdown phases.
     report.outstanding = memory.pending().outstanding;
     let remaining = deadline
         .instant()
@@ -229,21 +160,13 @@ pub(crate) fn finalize_memory(
         if report.outstanding == 0 {
             return Ok(());
         }
-        // The wall bound also applies when an injected clock is fixed.
-        // Small waits let Agent workers finish without an unbounded spin.
         std::thread::sleep(
             Duration::from_millis(1).min(wall_deadline.saturating_duration_since(Instant::now())),
         );
     }
 }
 
-/// The six save families in the fixed order the shutdown flush visits
-/// them, mirroring Go: players (`host_shutdown.go:83`) before the server
-/// shutdown, then companions, hostiles and passives (`shutdown.go:152`,
-/// `:161`, `:169`), world chunks and metadata (`shutdown.go:175`, which is
-/// `persistence/world.go:196` then `:199`). Each family is a barrier: the
-/// next one starts only after the store reports the previous one durable,
-/// and a failed family stops the attempt at that family.
+/// Fixed shutdown flush barrier order; each family must become durable before the next starts.
 pub const FLUSH_ORDER: [ShutdownPhase; 6] = [
     ShutdownPhase::FlushPlayers,
     ShutdownPhase::FlushCompanions,
@@ -253,12 +176,7 @@ pub const FLUSH_ORDER: [ShutdownPhase; 6] = [
     ShutdownPhase::FlushMetadata,
 ];
 
-/// Selects the save keys one flush phase hands to the store, in order.
-///
-/// Pure over the frozen pending key set. The players and world lanes take
-/// only their own pending keys in the frozen order; the aggregate families
-/// and metadata are visited exactly once whether or not they are pending,
-/// like the unconditional Go `Flush` calls. Any other phase selects nothing.
+/// Selects the save keys for one flush phase; aggregate families and metadata are always visited once.
 pub fn family_keys(phase: ShutdownPhase, pending: &[SaveKey]) -> Vec<SaveKey> {
     match phase {
         ShutdownPhase::FlushPlayers | ShutdownPhase::FlushWorld => pending
@@ -287,12 +205,6 @@ pub fn flush_phase(key: &SaveKey) -> ShutdownPhase {
     }
 }
 
-/// Flushes one lane's frozen save keys.
-///
-/// The frozen authority is an idempotent read of the dirty and in-flight
-/// key set, so deriving it here observes every settled tick before the
-/// phase (the last ordinary tick for players, the final tick for the world)
-/// even on a resumed attempt, and a lane with no keys performs no flush call.
 fn flush_lane(
     state: &mut AuthorityState,
     ports: &mut ShutdownPorts<'_>,
@@ -308,11 +220,6 @@ fn flush_lane(
     Ok(())
 }
 
-/// Flushes one aggregate family.
-///
-/// The family's report carries the failed and outstanding counters the
-/// failure report preserves verbatim, so an interrupted flush leaves the
-/// retained report naming the work that has not completed.
 fn flush_family(
     state: &mut AuthorityState,
     ports: &mut ShutdownPorts<'_>,
@@ -329,10 +236,6 @@ fn flush_family(
     Ok(())
 }
 
-/// Records a failed phase and preserves its retry boundary.
-///
-/// The failed phase stays `next` and the error decides retryability, so the
-/// recorded report is the exact resume point for the next attempt.
 fn fail(
     state: &mut AuthorityState,
     mut report: ShutdownReport,
@@ -349,9 +252,6 @@ fn fail(
     ShutdownFailure { error, report }
 }
 
-/// Transient failures can clear on a later attempt: timeouts, I/O errors,
-/// cancellation, disconnection, and typed Agent conditions. Field, state,
-/// and invariant violations are permanent; retrying them cannot succeed.
 pub(crate) fn is_transient(error: &ServerError) -> bool {
     matches!(
         error,

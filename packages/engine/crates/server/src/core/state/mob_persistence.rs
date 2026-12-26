@@ -1,4 +1,3 @@
-//! Complete source mob startup and settled rosters share the existing actor ledger.
 use super::*;
 use crate::core::actor_projection::{project_hostile, project_passive};
 use domain::{HostileId, SurvivalState, SurvivalStateParts};
@@ -110,7 +109,6 @@ impl AuthorityState {
                 neutral_runtime(key, ActorAux::Passive(PassiveAux::restored())),
             );
         }
-        // All fallible construction and both ledger admissions precede resident transfer.
         self.actor_saves.as_mut().unwrap().retain_mob_pair(
             hostiles,
             hostile_persisted,
@@ -127,7 +125,6 @@ impl AuthorityState {
         self.mob_persistence
     }
 
-    /// Refuses unbounded trusted fixtures before moving any tick-owned state.
     pub(crate) fn preflight_mob_persistence(&self) -> Result<(), ServerError> {
         if !self.mob_persistence {
             return Ok(());
@@ -185,7 +182,6 @@ impl AuthorityState {
         Ok(())
     }
 
-    /// Prepares both complete bodies before observation or physical terminal erasure.
     pub(crate) fn capture_mob_saves(&mut self) -> Result<(), ServerError> {
         if !self.mob_persistence {
             return Ok(());
@@ -236,7 +232,6 @@ impl AuthorityState {
         let passive_persisted = ledger.current(&SaveKey::Passives).ok_or(OWNERSHIP)?.0;
         let hostile_eligible = !hostiles.records.is_empty() || hostile_persisted > 0;
         let passive_eligible = !passives.records.is_empty() || passive_persisted > 0;
-        // Both keys and codec-valid canonical values are prepared before either mutation.
         ledger.observe(SaveValue::Hostiles(hostiles), hostile_eligible, false)?;
         ledger.observe(SaveValue::Passives(passives), passive_eligible, false)?;
         let mut slot = 0;
@@ -264,7 +259,6 @@ impl AuthorityState {
 }
 
 impl TickContext<'_> {
-    /// Ordered compound siblings share the same active-family and retained-record ceiling.
     pub(super) fn admit_mob_actor(&self, record: &ActorRecord) -> Result<(), RuleReject> {
         if !self.authority.mob_persistence {
             return Ok(());

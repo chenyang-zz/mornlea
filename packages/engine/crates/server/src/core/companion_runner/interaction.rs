@@ -1,8 +1,6 @@
 use super::*;
 
 impl TaskRunner {
-    /// One interaction-phase tick: mine holds and reads the settled
-    /// progress, place checks reach and submits, then reads the block.
     pub(super) fn interact(
         &mut self,
         steps: &[PlanStep],
@@ -17,19 +15,13 @@ impl TaskRunner {
             PlanStep::Place { x, y, z, block } => {
                 let target = BlockPos::new(x, y, z);
                 let block = plan_block_id(block);
-                // A target chunk that is not Ready is never judged.
                 let Some(current) = observation.target_block else {
                     return Vec::new();
                 };
                 if current == block {
-                    // The planned block is in place: normally this
-                    // companion's placement settled on the previous tick.
-                    // Another actor placing the same block also meets the
-                    // step goal, so ownership is not distinguished.
                     return self.advance_step(steps);
                 }
                 if current != AIR_BLOCK {
-                    // Occupied by something else: never overwrite.
                     return self.fail(TaskFailure::WorldChanged);
                 }
                 if !observation.holds_item {
@@ -41,9 +33,6 @@ impl TaskRunner {
                     observation.reach,
                     target,
                 ) {
-                    // Placement settlement does not check distance, so this
-                    // gate is the only one: wait for the body to settle and
-                    // let the deadline bound the wait.
                     return Vec::new();
                 }
                 vec![RunnerEffect::Interact(CompanionAction::Place {
@@ -62,7 +51,6 @@ impl TaskRunner {
         observation: &InteractionObservation,
     ) -> Vec<RunnerEffect> {
         let Some(block) = observation.target_block else {
-            // Never judge a half-loaded world; the hold is left as is.
             return Vec::new();
         };
         let progress = observation
@@ -96,12 +84,6 @@ impl TaskRunner {
         vec![RunnerEffect::Interact(CompanionAction::MineHold { target })]
     }
 
-    /// Releases a mining hold the task has moved past. The authority keeps
-    /// a companion hold across ticks until a release, so a hold left on a
-    /// finished step could resume mining unattended. A terminal effect
-    /// needs no release action here: the finish path clears the hold and
-    /// the progress with the task, and the running generation that could
-    /// carry the action is already gone.
     pub(super) fn release_finished_mining(
         &mut self,
         steps: &[PlanStep],

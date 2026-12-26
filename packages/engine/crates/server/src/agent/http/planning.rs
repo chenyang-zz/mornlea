@@ -1,7 +1,5 @@
 use super::*;
 
-/// Decodes the MCP plan object: bounded summary, 1..=5000 steps, the step
-/// oneOf, and a follow that may only close the plan.
 pub(super) fn decode_plan(value: &Json) -> Result<Json, ServerError> {
     let fields = object_keys(value, &["summary", "steps"])?;
     if !valid_non_blank_text(field(&fields, "summary")?.as_str(), 512) {

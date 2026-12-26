@@ -107,8 +107,6 @@ fn family_keys_selects_each_family_only() {
         family_keys(ShutdownPhase::FlushWorld, &pending),
         vec![chunk(2), chunk(1)]
     );
-    // Aggregate families and metadata are visited once whether or not
-    // they are pending, like the unconditional Go Flush calls.
     for (phase, key) in [
         (ShutdownPhase::FlushCompanions, SaveKey::Companions),
         (ShutdownPhase::FlushHostiles, SaveKey::Hostiles),
@@ -134,7 +132,6 @@ fn family_keys_selects_each_family_only() {
         flush_phase(&SaveKey::Passives),
         ShutdownPhase::FlushPassives
     );
-    // Pure: the same input gives the same answer and is left untouched.
     assert_eq!(
         family_keys(ShutdownPhase::FlushWorld, &pending),
         family_keys(ShutdownPhase::FlushWorld, &pending)

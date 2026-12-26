@@ -24,8 +24,6 @@ impl AcquisitionState {
         ))
     }
 
-    /// The save target of one eligible chunk, independently of the eligible
-    /// order `next_save` follows; `None` when that chunk has nothing to save.
     pub(crate) fn save_target(&self, key: ChunkKey) -> Option<(usize, SaveUrgency)> {
         let ready = if self.eligible.contains(&(false, key)) {
             false
@@ -94,7 +92,6 @@ impl AcquisitionState {
         self.flights.get(&key) == Some(snapshot)
     }
 
-    // Validate every exact preimage before a batch mutates any durability fact.
     pub(crate) fn validate_saved(&self, snapshot: &OwnedSnapshot) -> Result<(), ServerError> {
         #[cfg(test)]
         self.save_work
@@ -158,7 +155,6 @@ impl AcquisitionState {
         }
     }
 
-    // This explicit enumeration belongs to off-tick freeze, never selection.
     pub(crate) fn save_keys(&self) -> Vec<SaveKey> {
         self.dirty
             .iter()

@@ -1,4 +1,3 @@
-//! Companion action intake, task orchestration, and tick-boundary staging.
 use super::super::companion_chat::{
     Addressed, CompanionChatBook, CompanionChatIssuer, CompanionChatQueueView, CompanionChatTask,
     DecidedChatFact, MAX_DECIDED_FACTS, MAX_EXTERNAL_LIFECYCLE, STOP_COMMAND, parse_chat_address,
@@ -32,7 +31,6 @@ pub(super) struct QueuedCompanion {
     envelope: CompanionActionEnvelope,
 }
 
-/// Mutable companion task, chat, and ingress state owned as one subsystem.
 pub(super) struct CompanionState {
     pub(super) action_inbox: Vec<QueuedCompanion>,
     pub(super) arrivals: BTreeMap<domain::CompanionId, u64>,
@@ -65,11 +63,6 @@ impl AuthorityState {
         if self.phase != ServerPhase::Running {
             return Err(ServerError::InvalidState { phase: self.phase });
         }
-        // Configured companions fence late actions against the serial
-        // current-task generation: only an action naming the running
-        // generation is admitted, so a delayed envelope from a stopped or
-        // finished task cannot execute. Unconfigured trusted fixtures keep
-        // the previous behavior.
         if self.companion.chat.is_configured(candidate.companion_id)
             && !self
                 .companion
@@ -125,19 +118,8 @@ impl AuthorityState {
         Ok(CompanionReceipt::new(self.next_tick, next))
     }
 
-    /// Submits the actions one task runner pass emitted, in pass order.
-    ///
-    /// Core owns the envelope: the generation is the companion's running
-    /// task generation, the tick is the next executable tick, and the
-    /// provenance identities are minted from a core serial (they name the
-    /// runner, never an Agent request), so the same pass always produces
-    /// the same envelopes. Every envelope goes through the checked
-    /// constructor and [`Self::submit_companion`], the same generation
-    /// fence, duplicate check and per-companion inbox bound as any other
-    /// companion action; there is no side path into the tick. A per-action
-    /// refusal is reported and skipped, the way the Go engine inbox drops
-    /// an action it cannot take; an authority that is not Running refuses
-    /// the whole call unchanged before anything is queued.
+    /// Submits one task runner pass's actions through `submit_companion` with core-minted provenance.
+    /// Per-action refusals are reported and skipped; a non-Running authority refuses the whole call unchanged.
     pub fn submit_runner_actions(
         &mut self,
         actions: Vec<(CompanionId, CompanionAction)>,
@@ -155,11 +137,6 @@ impl AuthorityState {
             let envelope = self.runner_envelope(companion, generation, action);
             match envelope.and_then(|envelope| self.submit_companion(envelope)) {
                 Ok(_) => submission.admitted.push(companion),
-                // Defensive: the phase check above already refused a
-                // non-Running authority and nothing in this loop changes
-                // the phase, so `submit_companion` cannot report it here.
-                // Should that ever change, the whole call still refuses
-                // rather than reporting a phase refusal per action.
                 Err(error @ ServerError::InvalidState { .. }) => return Err(error),
                 Err(error) => submission.refused.push((companion, error)),
             }
@@ -167,15 +144,12 @@ impl AuthorityState {
         Ok(submission)
     }
 
-    /// Builds one runner action envelope with core-minted provenance.
     pub(super) fn runner_envelope(
         &mut self,
         companion: CompanionId,
         generation: u64,
         action: CompanionAction,
     ) -> Result<CompanionActionEnvelope, ServerError> {
-        // Version-4 shaped bytes: a fixed kind tag in the first byte, the
-        // version and variant bits in place, and the value in the tail.
         pub(super) fn runner_uuid(kind: u8, value: u64) -> [u8; 16] {
             let mut bytes = [0u8; 16];
             bytes[0] = kind;
@@ -199,39 +173,30 @@ impl AuthorityState {
     }
 }
 impl AuthorityState {
-    /// Takes the per-session publication views for one projection pass.
     pub(crate) fn take_session_views(&mut self) -> BTreeMap<SessionKey, SessionView> {
         std::mem::take(&mut self.session_views)
     }
 
-    /// Returns the projection-updated publication views.
     pub(crate) fn restore_session_views(&mut self, views: BTreeMap<SessionKey, SessionView>) {
         self.session_views = views;
     }
 
-    /// Committed resident actor records in physical slot order.
     pub(crate) fn resident_actors(&self) -> &[ActorRecord] {
         &self.residents.actors
     }
 
-    /// Committed resident inventory records.
     pub(crate) fn resident_inventories(&self) -> &BTreeMap<ActorKey, InventoryRecord> {
         &self.residents.inventories
     }
 
-    /// Borrows committed runtime flags before tick-result capture consumes reset.
-    /// The projection loan ends before either source reset owner can mutate them.
     pub(crate) fn resident_runtimes(&self) -> &BTreeMap<ActorKey, ActorRuntime> {
         &self.residents.runtimes
     }
 
-    /// Committed resident projectile records.
     pub(crate) fn resident_projectiles(&self) -> &[ProjectileRecord] {
         &self.residents.projectiles
     }
 
-    /// The live container record a reference names, Ready-chunk state before
-    /// any sparse fixture owner.
     pub(crate) fn resident_container(&self, reference: ContainerRef) -> Option<ContainerRecord> {
         let key = ChunkKey {
             dimension: Dimension::OVERWORLD,
@@ -243,9 +208,6 @@ impl AuthorityState {
         self.residents.containers.get(&reference).cloned()
     }
 
-    /// Validate the bounded current views after all resident settlement.
-    /// Only invalidation produces a close fact; explicit close and replacement
-    /// already removed their lease and must not acquire an inferred notice.
     pub(crate) fn invalidate_container_views(&mut self) -> BTreeMap<SessionKey, ContainerRef> {
         let read = self.settled_read().expect("healthy publication authority");
         let mut invalid = BTreeMap::new();
@@ -275,7 +237,6 @@ impl AuthorityState {
                 let dx = (cell.x() as f32 + 0.5) - position[0];
                 let dy = (cell.y() as f32 + 0.5) - (position[1] + tunables.eye_height());
                 let dz = (cell.z() as f32 + 0.5) - position[2];
-                // Preserve source float32 vector length and inclusive reach.
                 ((dx * dx + dy * dy + dz * dz).sqrt() <= tunables.interaction_reach()).then_some(())
             })()
             .is_some();
@@ -302,20 +263,14 @@ impl AuthorityState {
         invalid
     }
 
-    /// The committed viewer lease one session holds, if any.
     pub(crate) fn committed_lease(&self, session: SessionKey) -> Option<ViewLease> {
         self.views.get(&session).copied()
     }
 
-    /// The committed revision of a Ready chunk column, if it is resident.
     pub(crate) fn ready_chunk_current_revision(&self, key: ChunkKey) -> Option<u64> {
         self.residents.ready.get(&key).map(|chunk| chunk.revision)
     }
 
-    /// Builds the wire-shaped chunk snapshot event of one Ready column from
-    /// the authoritative body. The sections equal the committed blocks; a
-    /// column that cannot cross the checked network boundary yields no event
-    /// so a publication never fails at encode time.
     #[cfg(test)]
     pub(crate) fn chunk_snapshot_event(&self, key: ChunkKey) -> Option<domain::ChunkSnapshot> {
         self.chunk_snapshot_publication(key)
@@ -324,8 +279,6 @@ impl AuthorityState {
             .map(|(snapshot, _)| snapshot)
     }
 
-    /// Keeps unavailable terrain distinct from a checked network refusal.
-    /// The source selector owns recipient-local closure after a malformed Ready capture.
     pub(crate) fn chunk_snapshot_publication(
         &self,
         key: ChunkKey,

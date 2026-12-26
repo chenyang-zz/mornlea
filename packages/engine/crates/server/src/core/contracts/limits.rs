@@ -12,7 +12,6 @@ pub struct ServerLimits {
     view_radius: usize,
 }
 
-/// The default server view bound matching the frozen Go `DefaultConfig`.
 const DEFAULT_VIEW_RADIUS: usize = 33;
 
 impl ServerLimits {
@@ -60,7 +59,6 @@ impl ServerLimits {
         self
     }
 
-    /// Returns the server view bound used to clamp per-session wanted.
     pub fn view_radius(self) -> usize {
         self.view_radius
     }
@@ -100,8 +98,6 @@ pub struct StoreLimits {
 }
 
 impl StoreLimits {
-    // The eight lane ceilings are the frozen S1 store contract record; grouping
-    // them would hide which ceiling each constructor position names.
     #[allow(clippy::too_many_arguments)]
     pub fn try_new(
         workers: usize,
@@ -207,7 +203,6 @@ impl StoreLimits {
         )
     }
 
-    /// Uses codec reservations without cloning snapshot bodies or changing caller estimates.
     pub(crate) fn try_admit_reserved(
         self,
         occupancy: &SaveOccupancy,

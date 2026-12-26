@@ -1,13 +1,4 @@
 //! Automatic source acquisition producer.
-//!
-//! [`SourceAcquisition`] exclusively owns one existing [`ChunkDriver`] plus
-//! the frozen private [`SourceGoals`] book, and borrows the background
-//! `AutosaveScheduler` and `GenerationPool` without taking, closing or
-//! cancelling those owners. The synchronous `advance` and retained
-//! `begin_encoded_tick` callers derive the same automatic goals, drive each
-//! borrowed provider once, poll the driver and reduce the real source tick.
-//! Both admit the same strict FIFO provider starts after successful publication;
-//! the retained caller moves actual CPU snapshot frames into that publication.
 
 use super::acquisition::LiveChunkPhase;
 pub use super::acquisition::SourceChunkKind;
@@ -60,15 +51,12 @@ impl SourceAcquisition {
     pub fn new() -> Self {
         Self::default()
     }
-    /// Forwards the driver's load ownership count.
     pub fn pending_loads(&self) -> usize {
         self.driver.pending_loads()
     }
-    /// Forwards the driver's CPU ownership count.
     pub fn pending_generations(&self) -> usize {
         self.driver.pending_generations()
     }
-    /// Retained unstarted FIFO candidate count.
     pub fn pending_candidates(&self) -> usize {
         self.goals.pending.len()
     }
@@ -103,7 +91,6 @@ impl SourceAcquisition {
         deadline: Deadline,
     ) -> Result<SourceAcquisitionTick, ServerError> {
         state.check_source_tick(budget)?;
-        // An inline or frozen store refuses before any provider drive.
         store.source_chunk_slots()?;
         if let Some(error) = self.driver.last_error() {
             return Err(error);
@@ -125,7 +112,6 @@ impl SourceAcquisition {
     }
 }
 
-/// Both source callers retain the same strict FIFO provider admission policy.
 #[allow(clippy::too_many_arguments)]
 fn admit_source_starts<B: DiskBackend>(
     driver: &mut ChunkDriver,
@@ -139,8 +125,6 @@ fn admit_source_starts<B: DiskBackend>(
 ) -> Result<SourceAcquisitionTick, ServerError> {
     let mut started = Vec::new();
     let mut first_start_error = None;
-    // The backpressure latch is externally poll-driven: retain every
-    // queued job with zero starts instead of forcing providers.
     if !store.backpressured() {
         for _ in 0..MAX_ADMISSION_ATTEMPTS {
             let Some(&key) = goals.pending.front() else {
@@ -151,8 +135,6 @@ fn admit_source_starts<B: DiskBackend>(
                 continue;
             }
             let kind = match state.live_chunk_facts(key).map(|facts| facts.phase) {
-                // Missing and Failed records load; NeedsGeneration
-                // generates; every owned record stays with its owner.
                 None | Some(LiveChunkPhase::Failed) => SourceChunkKind::Load,
                 Some(LiveChunkPhase::NeedsGeneration) => SourceChunkKind::Generate,
                 Some(_) => {
@@ -191,21 +173,14 @@ fn admit_source_starts<B: DiskBackend>(
                         first_start_error = Some(error);
                     }
                     if capacity {
-                        // The provider-aborted record stays Failed: keep
-                        // the front candidate as a future load; never
-                        // forge NeedsGeneration or roll back an owner.
                         break;
                     }
-                    // A typed refusal consumes this job without poisoning
-                    // the healthy authority; a disk error never becomes a
-                    // generation start for the same key.
                     goals.pop_front();
                     if goals.companion_owned(&key) {
                         goals.force = true;
                     }
                 }
             }
-            // A permanent driver correlation fault halts further starts.
             if driver.last_error().is_some() {
                 break;
             }
@@ -220,10 +195,8 @@ fn admit_source_starts<B: DiskBackend>(
     })
 }
 
-/// Strict front admission attempts per advance call.
 const MAX_ADMISSION_ATTEMPTS: usize = 16;
 
-/// Driver lanes and provider admission share the frozen eight-slot bound.
 const MAX_DRIVER_LANES: usize = 8;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Ord, PartialOrd)]
@@ -233,10 +206,6 @@ enum OwnerKey {
     Observer,
 }
 
-/// One retained source owner fact: the owner key plus copied lifecycle,
-/// dimension, foot-center column and effective radius scalars, and the
-/// bounded pending keys this owner still wants with their retained squared
-/// chunk distances. No actor, inventory or book state is ever cloned.
 #[derive(Clone, Debug, Eq, PartialEq)]
 struct SourceOwner {
     key: OwnerKey,
@@ -252,24 +221,16 @@ pub(crate) struct SourceInputs {
     owners: Vec<SourceOwner>,
 }
 
-/// Owner bounds: one owner per online player plus four registered
-/// companions, checked against the trusted registration ceiling instead of
-/// truncated.
 const MAX_SOURCE_PLAYERS: usize = MAX_PLAYERS as usize;
 const MAX_SOURCE_COMPANIONS: usize = 4;
 const MAX_SOURCE_OWNERS: usize = MAX_SOURCE_PLAYERS + MAX_SOURCE_COMPANIONS;
 
-/// Whole-want and FIFO queue ceiling shared by the goal book.
 const MAX_SOURCE_KEYS: usize = super::acquisition::MAX_WANTS;
 
-/// Pre-Acquire companion fact copies the goal book retains.
 const MAX_COMPANION_FACTS: usize = 36;
 
-/// Freshly missing keys one tick may queue for generation.
 const MAX_FRESH_MISSING: usize = 8;
 
-/// The frozen effective session radius: a declared zero selects the full
-/// server bound, any other declaration keeps the existing one-plus-one clamp.
 pub(crate) fn effective_radius(declared: u8, server_bound: u8) -> u8 {
     if declared == 0 {
         server_bound
@@ -278,20 +239,13 @@ pub(crate) fn effective_radius(declared: u8, server_bound: u8) -> u8 {
     }
 }
 
-/// The frozen automatic goal book: the last retained small inputs, the
-/// current whole want union and the FIFO admission queue with per-key dedup.
-/// The initial force flag guarantees one whole-want reconcile before any
-/// quiet pass can look settled.
 pub(crate) struct SourceGoals {
     last_inputs: Option<SourceInputs>,
     wanted: BTreeSet<ChunkKey>,
     pending: VecDeque<ChunkKey>,
     queued: BTreeSet<ChunkKey>,
     force: bool,
-    /// Pre-Acquire phase/generation copies for current companion wanted keys.
     prior_companion_facts: BTreeMap<ChunkKey, (LiveChunkPhase, u64)>,
-    /// Freshly missing keys the last Acquire produced, queued as generation
-    /// candidates after this tick's conditional load batch.
     fresh_missing: Vec<ChunkKey>,
 }
 

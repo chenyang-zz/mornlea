@@ -213,9 +213,6 @@ pub(super) fn valid_control(control: PlayerControl) -> bool {
         && control.look().pitch() <= MAX_PITCH
 }
 
-/// Yaw normalization mirror (`normalizeYaw` in
-/// `packages/server/sim/entity/placement.go`): float64 remainder, then into
-/// [-pi, pi).
 pub(super) fn normalize_yaw(yaw: f32) -> f32 {
     let mut normalized = (f64::from(yaw) + std::f64::consts::PI) % (2.0 * std::f64::consts::PI);
     if normalized < 0.0 {

@@ -1,11 +1,4 @@
 //! Opaque single-threaded authority.
-//!
-//! Sibling modules do not read these fields. They call the ports below.
-//! Staging a compound effect rehearses ordered inventory, container, drop and
-//! projectile edits on private scratch state, and applies the whole effect
-//! only after every component validates. A later rejection restores
-//! the overlay. Publication encodes control packets and routed events through
-//! the existing protocol conversion before it appends any frame.
 
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -128,15 +121,9 @@ mod trusted_observer;
 pub(crate) use source_tick::SourceTickContinuation;
 
 const COMPANION_INBOX: usize = 4;
-/// Freshly missing keys one Acquire row may stage for the source generation
-/// lane; the bounded lane matches the fresh-missing goal book ceiling.
 const SOURCE_GENERATION_KEYS_MAX: usize = 8;
-/// Fixed retained-producer ownership slots: one per resident under the global
-/// passive cap, mirroring the retained book's tracker bound.
 const PASSIVE_SNOW_OWNED_SLOTS: usize = 32;
 
-/// One Active session's published identity, the projection-side speaker
-/// facts the chat and remote families read.
 pub(crate) struct Speaker {
     pub(crate) session: SessionKey,
     pub(crate) player_id: PlayerId,
@@ -147,10 +134,8 @@ static SETTLED_PRE_STEP: BTreeMap<ActorKey, MotionState> = BTreeMap::new();
 
 #[cfg(test)]
 thread_local! {
-    // Private work observations count current-key lookups without changing decisions.
     static CURRENT_PUBLICATION_VISITS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
     static CURRENT_DUPLICATE_VISITS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
-    // One tick's bounded acquisition observation; no production hook is exposed.
     static ACQUIRE_AVAILABILITY: std::cell::Cell<Option<(ChunkKey,bool,bool)>> = const { std::cell::Cell::new(None) };
 }
 
@@ -163,7 +148,6 @@ struct SessionRecord {
     last_input_sequence: u64,
     next_arrival: u64,
     body: Option<PlayerSave>,
-    /// A successful stored load, separate from the canonical body for Missing.
     loaded_current: bool,
     outbox: VecDeque<PreparedFrame>,
     outbox_closed: bool,
@@ -183,16 +167,10 @@ pub struct AuthorityState {
     next_session: u64,
     ids_exhausted: bool,
     next_tick: u64,
-    /// First hard execution failure permanently fences new reduction and save capture.
     tick_failure: Option<ServerError>,
-    /// True exactly while a tick context borrows the residents: set by
-    /// `TickContext::for_tick` and cleared by the context's `Drop`, so it also
-    /// clears on unwind. Online membership (install, activate, retire) only
-    /// changes between ticks and refuses while this is set.
     tick_running: bool,
     world_seed: i64,
     sessions: BTreeMap<SessionKey, SessionRecord>,
-    /// Prepared and Active membership is bounded independently of retained history.
     current_sessions: BTreeSet<SessionKey>,
     occupied: usize,
     commands: Vec<CommandEnvelope>,
@@ -200,10 +178,8 @@ pub struct AuthorityState {
     interactions: Vec<AuthorityInteraction>,
     chunk_results: Vec<ChunkResult>,
     acquisition: AcquisitionState,
-    /// Opt-in bounded latest actor values and immutable persistence flights.
     actor_saves: Option<ActorSaveLedger>,
     actor_saves_next: bool,
-    /// Source cache leases share the actor ledger current and immutable flight owners.
     player_persistence: Option<player_persistence::PlayerPersistence>,
     mob_persistence: bool,
     companion_persistence: Option<companion_persistence::CompanionPersistence>,
@@ -217,25 +193,12 @@ pub struct AuthorityState {
     in_flight: Vec<OwnedSnapshot>,
     shutdown: ShutdownReport,
     final_consumed: bool,
-    /// Committed container viewer leases by session. The serial reducer owns
-    /// the overlay-commit leg that writes this store; providers only stage
-    /// viewer overlays on the tick context.
     views: BTreeMap<SessionKey, ViewLease>,
-    /// Carried fluid update and rescan schedule. The serial reducer takes
-    /// this value for its world row and returns it after, so future-due
-    /// requeues and unstarted sections resume next tick with their original
-    /// dues and cursors.
     fluid_schedule: FluidSchedule,
-    /// Resident tick state the reducer seeds and commits each tick.
     residents: ResidentTickState,
     source_player_radius: Option<u8>,
     source_players: SourcePlayerBook,
-    /// Retained source companion restore scans, owned exclusively like the
-    /// source player book and never cloned.
     source_companions: SourceCompanionBook,
-    /// Retained passive Snow book: fixed tracker slots plus the pending
-    /// candidate batch. The reducer moves it across the tick exactly like the
-    /// source book, so retained travel survives tick boundaries.
     passive_snow: PassiveSnowBook,
     session_views: BTreeMap<SessionKey, SessionView>,
     trusted_observer_enabled: bool,
@@ -245,8 +208,6 @@ pub struct AuthorityState {
 }
 
 impl AuthorityState {
-    /// One tick at full ceilings. Out-of-crate harnesses use this instead of
-    /// constructing [`TickBudget`] (constructors are crate-private).
     pub fn advance_tick_full(&mut self) -> Result<TickPublication, ServerError> {
         self.advance_tick(TickBudget::full())
     }
@@ -300,21 +261,16 @@ struct TickUsage {
 /// Isolated staging context. Only the step module and the test harness construct it.
 pub struct TickContext<'a> {
     authority: &'a mut AuthorityState,
-    /// Some records an exclusive resident loan and its original sleep presence.
     resident_loan: Option<bool>,
     sleep_record_touched: bool,
     dirty_chunks: BTreeSet<ChunkKey>,
     inventories: BTreeMap<ActorKey, InventoryRecord>,
     blocks: ChunkBlockObservations,
-    /// Successful block mutations only, keyed in source chunk/index order.
     changed: BTreeMap<(ChunkKey, u32), BlockObservation>,
     support_queue: SupportQueue,
     ready: BTreeMap<ChunkKey, ReadyChunk>,
     containers: BTreeMap<ContainerRef, ContainerRecord>,
     container_chunks: BTreeMap<ChunkKey, ContainerState>,
-    /// Staged viewer leases by session. The container provider is the single
-    /// writer through the viewer staging arm; the serial reducer commits the
-    /// net overlay into the authority store at overlay commit.
     viewers: BTreeMap<SessionKey, ViewLease>,
     drops: BTreeMap<ChunkKey, DropState>,
     world: Option<WorldState>,
@@ -325,57 +281,27 @@ pub struct TickContext<'a> {
     runtimes: BTreeMap<ActorKey, ActorRuntime>,
     mining: BTreeMap<ActorKey, MiningProgress>,
     environment: Option<EnvironmentState>,
-    /// Reducer-carried sleep record: the bed anchors plus the staged display
-    /// offset. The sleep provider is the single writer through the `Sleep`
-    /// staging arm; the serial reducer threads the record across the entry
-    /// and settlement calls and persists the settled copy here.
     sleep_record: SleepState,
-    /// Reducer-owned sleeping sessions in ascending order. Settlement shrinks
-    /// the set on wakes and the transition; a successful bed entry grows it.
     sleeping: BTreeSet<SessionKey>,
     budget: TickBudget,
     spent: TickUsage,
     outcome: TickOutcome,
     events: Vec<RoutedEvent>,
-    /// The serial reducer initializes the actual prefix once. Raw phase
-    /// harnesses intentionally have no production refusal publication owner.
     command_rejections: Option<CommandRejections>,
     projectiles: Vec<ProjectileRecord>,
     damage_intents: Vec<DamageIntent>,
     deferred: DeferredCommands,
-    /// Tick-local retained-producer ownership: passive identities the retained
-    /// Snow book registered this tick, from their first movement tick, one
-    /// fixed slot per resident. The legacy single-tick collector excludes
-    /// exactly these from its tracker lookup so no stride is double-counted;
-    /// the book-less public batch path leaves the lane empty.
     passive_snow_owned: [Option<PassiveId>; PASSIVE_SNOW_OWNED_SLOTS],
     charges: Vec<(ActorKey, ActionKind)>,
     landings: BTreeMap<ActorKey, f32>,
     damaged_players: BTreeSet<SessionKey>,
     suppressed_mining: BTreeSet<ActorKey>,
-    /// Pre-motion actor poses captured at construction. Only source recovery
-    /// may rebase an existing pose after its positional lift, before motion.
-    /// Jump takeoffs and swimming displacement consume this step-start owner
-    /// instead of re-deriving physics. Compounds never touch it; no rollback entry.
     pre_step: BTreeMap<ActorKey, MotionState>,
-    /// Tick-local completion override for the automatic source caller: the
-    /// current whole-want union the Acquire row applies record by record.
-    /// Manual ticks keep it empty and their settle behavior unchanged.
     source_completion_wants: Option<BTreeSet<ChunkKey>>,
-    /// Tick-local freshly missing keys the Acquire row produced for wanted
-    /// loads that returned no body; the source goals drain them as
-    /// generation candidates after this tick's conditional load batch.
     source_generation_keys: Vec<ChunkKey>,
 }
 
-/// Exhaustion charge receipt one action provider notes for the survival
-/// provider or late source-player consumer to settle.
-///
-/// Mining and till receipts fire exactly on their successful completion forks
-/// (refused or interrupted work notes nothing); melee receipts fire exactly on
-/// a successful hit in direct fixtures. Source players settle late receipts after
-/// Interaction and Mining; public direct fixtures retain next post-physics
-/// settlement. The existing direct melee debit remains separate.
+/// Exhaustion charge receipt noted by an action provider for survival or late source-player settlement.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ActionKind {
     Mining,
@@ -388,21 +314,14 @@ impl<'a> TickContext<'a> {
         Self::from_parts(authority, budget)
     }
 
-    /// Out-of-crate harness entry that does not need `TickBudget` constructors.
     pub fn harness_full(authority: &'a mut AuthorityState) -> Self {
         Self::harness(authority, TickBudget::full())
     }
 
-    /// Between-tick staging context seeded from the committed residents,
-    /// mirroring the production tick's seeding so fixtures staged between two
-    /// ticks preserve every resident lane. The caller commits through
-    /// `resident_snapshot` plus `commit_residents`, exactly like the harness
-    /// staging path; dropping the context restores the untouched residents.
     pub fn restage(authority: &'a mut AuthorityState, budget: TickBudget) -> Self {
         Self::for_tick(authority, budget)
     }
 
-    /// Out-of-crate harness entry that does not need `TickBudget` constructors.
     pub fn restage_full(authority: &'a mut AuthorityState) -> Self {
         Self::restage(authority, TickBudget::full())
     }

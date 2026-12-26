@@ -1,9 +1,5 @@
 use super::*;
 
-// ---------------------------------------------------------------------------
-// Canonical identifiers and text rules
-// ---------------------------------------------------------------------------
-
 pub(super) fn uuid_text(bytes: [u8; 16]) -> String {
     let hex: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
     format!(
@@ -30,8 +26,6 @@ pub fn parse_canonical_uuid(text: &str) -> Option<[u8; 16]> {
         .collect::<Option<Vec<u8>>>()?
         .try_into()
         .ok()?;
-    // Round-trip through the canonical text enforces the lowercase v4 layout
-    // the schema pattern pins.
     if text != uuid_text(raw) {
         return None;
     }
@@ -51,7 +45,6 @@ pub(super) fn unavailable() -> ServerError {
     }
 }
 
-/// The Go `validAgentText` rule: byte-bounded, no NUL, no Unicode controls.
 pub(super) fn valid_text(value: &str, maximum: usize, required: bool) -> bool {
     !(required && value.is_empty())
         && value.len() <= maximum
@@ -59,17 +52,14 @@ pub(super) fn valid_text(value: &str, maximum: usize, required: bool) -> bool {
         && !value.chars().any(char::is_control)
 }
 
-/// The Go `validAgentNonBlankText` rule.
 pub(super) fn valid_non_blank_text(value: &str, maximum: usize) -> bool {
     valid_text(value, maximum, true) && !value.trim().is_empty()
 }
 
-/// The Go `validAgentMemoryText` rule: byte-bounded, no NUL, controls allowed.
 pub(super) fn valid_memory_text(value: &str, maximum: usize) -> bool {
     value.len() <= maximum && !value.contains('\u{0000}')
 }
 
-/// The Go `validDialogueLine` rule: bounded text with no edge whitespace.
 pub(super) fn valid_dialogue_line(value: &str) -> bool {
     valid_text(value, 256, true)
         && value
@@ -89,18 +79,10 @@ pub(super) fn valid_sha256(value: &str) -> bool {
             .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
 }
 
-/// The Go `validMCPEndpoint` rule: `http://loopback-literal:port/mcp` with a
-/// required port and no userinfo, query, or fragment.
 pub(super) fn valid_mcp_endpoint(value: &str) -> bool {
     valid_text(value, 256, true) && parse_http_loopback_url(value, true).is_some()
 }
 
-/// Parses `http://<loopback-ip-literal>[:port][/path]` into a socket address.
-/// With `require_mcp_path` (the plan-request MCP endpoint field) the exact
-/// `/mcp` path and an explicit nonzero port are required, mirroring the Go
-/// `validMCPEndpoint` rejection of `parsed.Port() == ""`; without it (the
-/// service endpoint) any or no path is allowed and a missing port defaults to
-/// 80, mirroring `AgentServiceSettings.Validate`.
 fn parse_http_loopback_url(value: &str, require_mcp_path: bool) -> Option<SocketAddr> {
     let rest = value.strip_prefix("http://")?;
     if value.contains('?') || value.contains('#') {
@@ -118,8 +100,6 @@ fn parse_http_loopback_url(value: &str, require_mcp_path: bool) -> Option<Socket
         if path != "/mcp" {
             return None;
         }
-        // The MCP gate has no port default: the Go contract refuses a
-        // portless MCP endpoint before send.
         port?;
     }
     let ip: IpAddr = if host.starts_with('[') {
@@ -133,9 +113,6 @@ fn parse_http_loopback_url(value: &str, require_mcp_path: bool) -> Option<Socket
     Some(SocketAddr::new(ip, port.unwrap_or(80)))
 }
 
-/// Splits the authority into host and explicit port. A missing port is
-/// reported as `None` so each caller applies its own default; an explicit
-/// port must be nonzero in both endpoint contexts.
 fn split_host_port(authority: &str) -> Option<(&str, Option<u16>)> {
     if let Some(rest) = authority.strip_prefix('[') {
         let (host, tail) = rest.split_once(']')?;

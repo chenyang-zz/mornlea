@@ -96,8 +96,6 @@ fn decode(v: &EncodedChunkSnapshot) -> protocol::ChunkSnapshot {
         .decode_snapshot(wire.payload)
         .unwrap()
 }
-// Each wrapper runs the real codec after a causal gate. CPU counters are
-// reset on that owner, independently of the caller's thread-local counters.
 struct HeldCodecOperation {
     actual: CodecOperation,
     gate: Gate,
@@ -263,7 +261,6 @@ fn one_and_two_actual_codecs_charge_eight_cancelled_started_and_held_results() {
         assert_eq!(collected, 8);
         assert_eq!(pool.owned_jobs(), 7);
         assert!(matches!(pool.poll_encode(ids[0]), ChunkEncodePoll::Pending));
-        // Observe the completed cohort before admitting another real job.
         assert_eq!(counts.try_iter().count(), 8);
         let extra = pool.start_encode(capture(10)).unwrap();
         ids[0] = extra;
@@ -465,8 +462,6 @@ fn stop_and_wait_preserve_actual_held_result_until_explicit_cancel() {
     pool.close(deadline()).unwrap();
 }
 
-// These wrappers explicitly inject defensive failures, then use the actual
-// codec. They establish fault containment, not ordinary codec failures.
 struct FaultThenActual {
     actual: CodecOperation,
     attempt: usize,
@@ -692,8 +687,6 @@ fn captured_source_slots_remain_immutable_while_actual_network_sections_stay_equ
     assert_eq!(decode(&a).sections, decode(&b).sections);
     assert_eq!(counts.recv_timeout(Duration::from_secs(5)).unwrap(), (0, 0));
     assert_eq!(counts.recv_timeout(Duration::from_secs(5)).unwrap(), (0, 0));
-    // Explicit off-tick disk projection observes captured slots only after
-    // the independently measured CPU encoding counters were reported.
     assert_eq!(old.materialize().chunk.drops[31].age_ticks, 0);
     assert_eq!(changed.materialize().chunk.drops[31].age_ticks, 123);
     pool.close(deadline()).unwrap();

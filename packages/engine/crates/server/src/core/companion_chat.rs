@@ -1,11 +1,4 @@
 //! Configured companion chat admission and task ownership.
-//!
-//! This module is the single serial owner for configured companion chat
-//! addressing, bounded task FIFOs, captured issuer facts, the current
-//! generation and phase, and the decided chat facts the publication family
-//! drains. The existing external model networking and composition stay
-//! caller-owned; this module performs no I/O and never infers task state
-//! from position, path, or broadcast output.
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
@@ -37,7 +30,6 @@ pub const MAX_DECIDED_FACTS: usize = MAX_CHAT_INGRESS + 4;
 /// Install-started and terminal facts reserve this quota; tick-boundary
 /// ingress facts (including successful stop facts) never consume it.
 pub const MAX_EXTERNAL_LIFECYCLE: usize = 4;
-/// Exact trimmed stop instruction.
 pub const STOP_COMMAND: &str = "停止";
 
 /// Issuer facts captured at the authoritative chat ingress boundary.
@@ -45,15 +37,10 @@ pub const STOP_COMMAND: &str = "停止";
 pub struct CompanionChatIssuer {
     /// Original issuing session; restored provenance has no live human session.
     pub session: Option<SessionKey>,
-    /// Player identity of the issuer.
     pub player_id: PlayerId,
-    /// Display name of the issuer.
     pub player_name: DisplayName,
-    /// Actor position at ingress, or the source fallback.
     pub position: FiniteVec3,
-    /// Actor look at ingress, or zero look.
     pub look: LookAngles,
-    /// Ray hit at ingress, if any.
     pub look_hit: Option<BlockPos>,
 }
 
@@ -71,15 +58,11 @@ pub enum CompanionChatPhase {
 /// One current task with its captured ingress facts.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CompanionChatTask {
-    /// Checked generation naming this task.
     pub generation: u64,
     /// Exact admitted instruction, including source-valid saved whitespace.
     pub command: CommandText,
-    /// Original issuer captured at ingress.
     pub issuer: CompanionChatIssuer,
-    /// Tick that staged the instruction.
     pub source_tick: u64,
-    /// Current phase.
     pub phase: CompanionChatPhase,
     /// Installed model plan; restored running steps stay in the authoritative runtime.
     pub plan: Option<AgentPlan>,
@@ -88,28 +71,22 @@ pub struct CompanionChatTask {
 /// Bounded queue view cloned for one companion.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CompanionChatQueueView {
-    /// Current task, if any.
     pub current: Option<CompanionChatTask>,
-    /// Pending commands with captured issuers and source ticks.
     pub pending: Vec<(CommandText, CompanionChatIssuer, u64)>,
 }
 
-/// One slot: the generation counter and the bounded FIFO.
 #[derive(Clone, Debug, PartialEq)]
 struct ChatSlot {
     generation: u64,
     current: Option<CompanionChatTask>,
     pending: VecDeque<(CommandText, CompanionChatIssuer, u64)>,
-    /// Saved terminal-follow ownership without fabricating a missing model summary.
     restored_follow: bool,
 }
 
-/// One decided chat fact awaiting the publication drain.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct DecidedChatFact {
     pub(crate) player_id: PlayerId,
     pub(crate) player_name: DisplayName,
-    /// `None` broadcasts, `Some` rejects to the sender only.
     pub(crate) recipient: Option<SessionKey>,
     pub(crate) body: ChatBody,
 }
@@ -151,15 +128,10 @@ pub struct CompanionChatBook {
 }
 
 impl CompanionChatBook {
-    /// Empty book with no addressed companion.
     pub fn new() -> Self {
         Self::default()
     }
 
-    /// Atomically validates and installs the immutable configuration.
-    ///
-    /// At most four entries, no duplicate ids or names; the map stays
-    /// sorted by identity. Identical repeated configuration is idempotent.
     pub(crate) fn apply_configuration(
         &mut self,
         definitions: &[(CompanionId, CompanionName)],
@@ -204,13 +176,6 @@ impl CompanionChatBook {
         Ok(())
     }
 
-    /// Whether the exact configuration is already installed.
-    ///
-    /// Length alone never proves identity: the candidate pairs are checked
-    /// for unique ids and names first, so a duplicate-heavy request with a
-    /// matching length (for example existing `[A, B]` against `[A, A]`) is
-    /// not reported identical. Only the complete checked map comparison
-    /// decides.
     pub(crate) fn same_configuration(&self, definitions: &[(CompanionId, CompanionName)]) -> bool {
         if definitions.len() != self.configured.len() {
             return false;
@@ -229,7 +194,6 @@ impl CompanionChatBook {
         })
     }
 
-    /// Whether any task or decided fact exists.
     pub(crate) fn has_activity(&self) -> bool {
         !self.decided.is_empty()
             || self.slots.values().any(|slot| {
@@ -237,17 +201,14 @@ impl CompanionChatBook {
             })
     }
 
-    /// Whether one companion id is configured.
     pub(crate) fn is_configured(&self, id: CompanionId) -> bool {
         self.configured.contains_key(&id)
     }
 
-    /// Current task of one companion, if any.
     pub(crate) fn current_task(&self, id: CompanionId) -> Option<&CompanionChatTask> {
         self.slots.get(&id)?.current.as_ref()
     }
 
-    /// Bounded queue view for one companion.
     pub(crate) fn queue_view(&self, id: CompanionId) -> Option<CompanionChatQueueView> {
         let slot = self.slots.get(&id)?;
         Some(CompanionChatQueueView {
@@ -256,17 +217,14 @@ impl CompanionChatBook {
         })
     }
 
-    /// Generation counter for the companion slot (survives an empty current).
     pub(crate) fn slot_generation(&self, id: CompanionId) -> Option<u64> {
         Some(self.slots.get(&id)?.generation)
     }
 
-    /// Speaker for one configured companion.
     pub(crate) fn speaker(&self, id: CompanionId) -> Option<CompanionSpeaker> {
         Some(CompanionSpeaker::new(id, self.configured.get(&id)?.clone()))
     }
 
-    /// Pushes one decided fact within the bounded buffer.
     pub(crate) fn push_decided(&mut self, fact: DecidedChatFact) -> Result<(), ServerError> {
         if self.decided.len() >= MAX_DECIDED_FACTS {
             return Err(ServerError::Capacity {
@@ -279,25 +237,15 @@ impl CompanionChatBook {
         Ok(())
     }
 
-    /// Drains decided facts for one publication pass.
-    ///
-    /// Draining also resets the external lifecycle quota: a new budget of
-    /// install and terminal facts opens after every publication.
     pub(crate) fn take_decided(&mut self) -> Vec<DecidedChatFact> {
         self.external_lifecycle = 0;
         std::mem::take(&mut self.decided)
     }
 
-    /// External lifecycle facts reserved since the last drain.
     pub(crate) fn external_lifecycle_used(&self) -> usize {
         self.external_lifecycle
     }
 
-    /// Reserves one external lifecycle fact without mutating any task.
-    ///
-    /// Refuses once four external facts are already reserved. Decided-buffer
-    /// and event-id headroom stay the caller's atomic preflight, which covers
-    /// the already staged chat plus the new fact before any mutation.
     pub(crate) fn reserve_external_lifecycle(&mut self) -> Result<(), ServerError> {
         if self.external_lifecycle >= MAX_EXTERNAL_LIFECYCLE {
             return Err(ServerError::Capacity {

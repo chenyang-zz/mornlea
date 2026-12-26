@@ -7,8 +7,6 @@ impl AuthorityState {
             .is_some_and(|record| record.phase == SessionPhase::Active)
     }
 
-    /// Allocates the next strictly increasing chat event id, publishing
-    /// nothing further once the id space is exhausted.
     pub(crate) fn allocate_chat_event_id(&mut self) -> Option<u64> {
         let id = self.companion.next_chat_event_id;
         let next = id.checked_add(1)?;
@@ -16,25 +14,14 @@ impl AuthorityState {
         Some(id)
     }
 
-    /// Clones the bounded configured companion name map (at most four).
     pub(crate) fn configured_chat_names(&self) -> BTreeMap<CompanionId, CompanionName> {
         self.companion.chat.configured.clone()
     }
 
-    /// Drains the decided chat facts for one publication pass.
     pub(crate) fn take_decided_chat_facts(&mut self) -> Vec<DecidedChatFact> {
         self.companion.chat.take_decided()
     }
 
-    /// Processes staged chat into decided facts before provider dispatch.
-    ///
-    /// Runs at the tick boundary before the mailbox/companion drain: retired
-    /// senders stage no event, addressing parses against the immutable
-    /// configured names only, exact trimmed stop bypasses the FIFO cap while
-    /// normal text reserves a real pending entry before any Accepted fact,
-    /// and one pending head per idle companion promotes afterwards. The
-    /// fact/id budget is preflighted before any drain or task mutation, so a
-    /// refusal retains every staged input and task.
     pub(crate) fn prepare_companion_chat(&mut self) -> Result<(), ServerError> {
         let staged = self.companion.chat_queue.len();
         let decided = self.companion.chat.decided.len();
@@ -133,13 +120,6 @@ impl AuthorityState {
         self.companion.chat.promote_heads()
     }
 
-    /// Applies one exact trimmed stop instruction for a configured companion.
-    ///
-    /// A stoppable current task emits the original issuer and original
-    /// command as a broadcast stopped fact and clears this companion's
-    /// runtime and queued action envelopes; any other state emits a
-    /// sender-only not-following rejection with every queue and current
-    /// fact preserved and no accepted stop queued.
     pub(in super::super) fn apply_chat_stop(
         &mut self,
         id: CompanionId,
@@ -175,17 +155,7 @@ impl AuthorityState {
         Ok(())
     }
 
-    /// Clears one companion's stop-scoped runtime and queued action envelopes.
-    ///
-    /// Only this companion's held controls, path, mining target, mining
-    /// progress, running task state, and already queued action envelopes are
-    /// cleared; the pending chat FIFO and every other companion are kept.
     pub(in super::super) fn clear_stopped_companion_runtime(&mut self, id: CompanionId) {
-        // Runner state belongs to the cleared task: every path that
-        // clears or replaces a companion's current task (stop here, the
-        // terminal finish through the same helper) drops it, so a later
-        // task never inherits a stale generation, step index, deadline,
-        // or outstanding path request.
         self.companion.runners.remove(&id);
         let key = ActorKey::Companion(id);
         if let Some(runtime) = self.residents.runtimes.get_mut(&key) {
@@ -209,16 +179,6 @@ impl AuthorityState {
             .retain(|queued| queued.envelope.companion_id != id);
     }
 
-    /// Captures the issuer facts for one accepted chat instruction.
-    ///
-    /// The session identity comes from the staged entry while the pose and
-    /// look come from the committed live player actor, falling back to
-    /// `[0, 1, 0]` with a zero look when absent. The look hit walks the
-    /// native ray kernel from the eye origin over the interaction reach and
-    /// reports the first context-free solid cell inside the Ready fixed 3x3
-    /// around the foot chunk in the issuer's own dimension; missing cells,
-    /// cells outside the square, out-of-height cells, and a missing
-    /// environment all yield no hit. Captured facts are never reread later.
     pub(in super::super) fn capture_chat_issuer(
         &self,
         entry: &StagedChat,

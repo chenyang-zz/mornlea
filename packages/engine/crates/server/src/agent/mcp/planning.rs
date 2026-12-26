@@ -199,8 +199,6 @@ pub(super) fn validate_plan_tool(
             Ok(wire) => wire,
             Err(_) => return validator_failure(lease, "invalid_schema", HINT_INVALID_SCHEMA),
         };
-        // A fully addressed place step with an unknown block name is a domain
-        // refusal; every other place shape error is a schema violation.
         if wire.kind == "place"
             && wire.x.is_some()
             && wire.y.is_some()
@@ -213,8 +211,6 @@ pub(super) fn validate_plan_tool(
         }
         match decode_plan_step(&wire) {
             Ok(step) => {
-                // Coordinate steps outside the world span are domain
-                // refusals, matching the planner's out-of-bounds code.
                 let y = match step {
                     DecodedStep::GoTo { y, .. }
                     | DecodedStep::Mine { y, .. }
@@ -229,7 +225,6 @@ pub(super) fn validate_plan_tool(
             Err(_) => return validator_failure(lease, "invalid_schema", HINT_INVALID_SCHEMA),
         }
     }
-    // Structural sequence check: follow may only close the plan.
     for (index, step) in decoded.iter().enumerate() {
         tool_checkpoint(lease)?;
         if matches!(step, DecodedStep::Follow { .. }) && index + 1 != decoded.len() {
@@ -237,8 +232,6 @@ pub(super) fn validate_plan_tool(
         }
     }
     tool_checkpoint(lease)?;
-    // A corrupt frozen view reports a mismatch; cancellation aborts through
-    // the checkpoints above instead.
     let expected = lease.digest();
     let actual = match canonical_snapshot_digest(lease.snapshot()) {
         Ok((_, digest)) => digest,

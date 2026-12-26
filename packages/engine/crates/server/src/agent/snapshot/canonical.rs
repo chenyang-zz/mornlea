@@ -85,8 +85,6 @@ impl DigestWriter {
 pub fn canonical_terrain_digest(
     terrain: &crate::contracts::SnapshotTerrain,
 ) -> Result<Vec<u8>, ServerError> {
-    // Length and dimension checks run here so the digest owns the terrain
-    // shape even for callers that bypass snapshot validation.
     if terrain.dimensions != TERRAIN_DIMENSIONS
         || terrain.ready_columns.len() != TERRAIN_READY_BYTES
         || terrain.heights.len() != TERRAIN_COLUMNS
@@ -125,9 +123,7 @@ pub fn canonical_terrain_digest(
     Ok(writer.out)
 }
 
-/// Canonical snapshot digest JSON with its lowercase SHA-256. The legacy
-/// height list is not a field of the frozen snapshot, so only the dense
-/// height plane enters the digest.
+/// Canonical snapshot digest JSON with its lowercase SHA-256.
 pub fn canonical_snapshot_digest(
     snapshot: &PlanningSnapshot,
 ) -> Result<(Vec<u8>, [u8; 32]), ServerError> {

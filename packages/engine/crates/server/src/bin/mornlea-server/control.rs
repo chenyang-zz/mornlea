@@ -53,11 +53,7 @@ pub(super) fn write_control_reply(
             Err(_) => return,
         }
     }
-    // Both adapters are unbuffered sockets, so completion needs no flush
-    // that could perform another operation after the deadline.
 }
-/// Accepts local control connections until an orderly `shutdown` quiesces
-/// the store and exits the process, releasing the world lock exactly once.
 pub(super) fn serve_control(args: &Args, nonce: &str, files: &mut AtomicFiles) {
     #[cfg(unix)]
     {
@@ -86,7 +82,6 @@ pub(super) fn serve_control(args: &Args, nonce: &str, files: &mut AtomicFiles) {
         serve_control_tcp(args, nonce, files);
     }
 }
-/// Returns true once the process must exit after an orderly shutdown.
 pub(super) fn handle_connection(
     mut stream: impl ControlSocket,
     args: &Args,
@@ -94,8 +89,6 @@ pub(super) fn handle_connection(
     files: &mut AtomicFiles,
 ) -> bool {
     let deadline = Instant::now() + CONTROL_TIMEOUT;
-    // The extra byte detects an oversized request without waiting for its
-    // newline or allocating storage from a client-controlled length.
     let mut bytes = [0; MAX_CONTROL_REQUEST_BYTES + 1];
     let mut used = 0;
     let line_end = loop {

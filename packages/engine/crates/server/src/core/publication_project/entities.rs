@@ -1,7 +1,5 @@
 use super::*;
 
-/// Hostile despawn, spawn and survivor state batches split at the
-/// mob wire cap, with the exact body, kind and health of each record.
 pub(super) fn emit_hostiles(
     view_list: &mut [SessionView],
     observers: &[Observer],
@@ -178,8 +176,6 @@ pub(super) fn emit_passives(
     }
 }
 
-/// Projectile despawn, spawn and survivor state batches split at
-/// the projectile wire cap, carrying the exact flight values.
 pub(super) fn emit_projectiles(
     view_list: &mut [SessionView],
     observers: &[Observer],
@@ -258,15 +254,9 @@ pub(super) fn emit_projectiles(
                 ));
             }
         }
-        // The earlier admitted set survives projection; exact frame admission
-        // owns each departure and arrival independently of this desired set.
     }
 }
 
-/// Item-drop upserts for newly visible or changed stacks and the
-/// removes batch for the ones that left, both split at the drop wire cap.
-/// Removes precede changed/new upserts as in the source server. The mirror
-/// compares only the complete wire value, so lifecycle counters stay quiet.
 pub(super) fn emit_drops(
     view_list: &mut [SessionView],
     observers: &[Observer],

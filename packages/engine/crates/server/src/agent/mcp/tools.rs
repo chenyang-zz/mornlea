@@ -1,9 +1,5 @@
 use super::*;
 
-// ---------------------------------------------------------------------------
-// Tool execution.
-// ---------------------------------------------------------------------------
-
 /// Successful tool run: canonical bytes that serve as both the text content
 /// and the structured content. `domain_failure` marks a normal
 /// code-and-hint refusal, which still answers with `isError: false`.
@@ -114,7 +110,6 @@ pub(super) fn uuid_text(bytes: [u8; 16]) -> String {
     )
 }
 
-/// Canonical bytes of one already-shaped value with the tool bound applied.
 pub(super) fn encode_tool(
     lease: &SnapshotLease,
     name: &str,
@@ -242,9 +237,6 @@ fn affordances_tool(lease: &SnapshotLease, input: &[u8]) -> Result<ToolSuccess, 
             block.position.z(),
         ));
     }
-    // Longest coordinate-ordered complete prefix that fits the manifest cap;
-    // an empty source still encodes, while a source whose first item alone
-    // overflows is a hard failure.
     let prefix = bounded_prefix(lease, &players, &blocks)?;
     let mut out = String::from("{\"online_players\":");
     out.push_str(&players);

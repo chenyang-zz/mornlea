@@ -3,28 +3,37 @@ use super::*;
 /// Hard error from a present but unusable config file.
 #[derive(Debug)]
 pub enum ConfigError {
-    /// Filesystem failure other than "not found".
     Io(io::Error),
-    /// Filesystem failure while resolving a specific path.
-    Path { path: PathBuf, detail: String },
-    /// JSON syntax or top-level shape failure.
+    Path {
+        path: PathBuf,
+        detail: String,
+    },
     Parse(String),
-    /// `version` present but not [`CURRENT_VERSION`].
-    UnsupportedVersion { found: i64 },
-    /// A field had the wrong JSON type or failed a Go validation rule.
-    InvalidField { field: String, detail: String },
-    /// No exact key matched and several keys differ only by case. Go picks one
-    /// nondeterministically; Rust refuses (documented known difference).
-    AmbiguousKey { field: String, keys: Vec<String> },
-    /// Checked tunable construction refused the clamped values.
+    UnsupportedVersion {
+        found: i64,
+    },
+    InvalidField {
+        field: String,
+        detail: String,
+    },
+    /// No exact key matched and multiple keys differed only by case.
+    AmbiguousKey {
+        field: String,
+        keys: Vec<String>,
+    },
     Tunables(ServerError),
-    /// The default config file or directory failed Go's permission gates.
-    InsecurePath { path: PathBuf, detail: String },
-    /// The default config file changed identity between checks.
-    Replaced { path: PathBuf },
-    /// Only the legacy pre-rename file exists; Go must migrate it first.
-    LegacyConfigNeedsMigration { legacy: PathBuf, current: PathBuf },
-    /// The user config directory cannot be determined.
+    InsecurePath {
+        path: PathBuf,
+        detail: String,
+    },
+    Replaced {
+        path: PathBuf,
+    },
+    /// Only the legacy pre-rename config file exists.
+    LegacyConfigNeedsMigration {
+        legacy: PathBuf,
+        current: PathBuf,
+    },
     NoConfigDir(String),
 }
 impl fmt::Display for ConfigError {
@@ -71,25 +80,32 @@ impl From<io::Error> for ConfigError {
         Self::Io(err)
     }
 }
-/// Non-fatal finding, mirroring the `slog.Warn` calls in Go `decodeConfig`.
+/// Non-fatal configuration warning.
 #[derive(Clone, Debug, PartialEq)]
 pub enum ConfigWarning {
-    /// Unknown key ignored.
-    UnknownField { field: String },
-    /// Out-of-range number clamped.
+    UnknownField {
+        field: String,
+    },
     Clamped {
         field: String,
         value: f64,
         clamped: f64,
     },
-    /// Wrong type ignored (`render.lodEnabled`).
-    InvalidTypeIgnored { field: String, want: &'static str },
-    /// Illegal value replaced by its default (`render.lodStep`, `cameraMode`).
-    Defaulted { field: String, value: String },
-    /// Unknown log level name; the default level stays.
-    UnknownLogLevel { field: String, value: String },
-    /// Retired `ai` key ignored because no companion is configured.
-    RetiredFieldIgnored { field: String },
+    InvalidTypeIgnored {
+        field: String,
+        want: &'static str,
+    },
+    Defaulted {
+        field: String,
+        value: String,
+    },
+    UnknownLogLevel {
+        field: String,
+        value: String,
+    },
+    RetiredFieldIgnored {
+        field: String,
+    },
 }
 impl fmt::Display for ConfigWarning {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {

@@ -427,7 +427,6 @@ fn install_failure_retires_and_deadline_is_forwarded_without_clock_policy() {
     let mut a = authority();
     let mut d = LoginDriver::new();
     let mut l = Loads::default();
-    // The common core, rather than this borrowed provider, observes its clock.
     let past = Deadline::after(
         Instant::now() - Duration::from_secs(20),
         Duration::from_secs(1),

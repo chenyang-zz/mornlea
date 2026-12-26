@@ -13,10 +13,6 @@ impl AuthorityState {
         self.require_live_chunks(true)
     }
 
-    /// The automatic source tick: the same ordinary validation, the source
-    /// reducer threading the private goal book, and the successful counter
-    /// bump only after the reducer returns. Errors leave the counter
-    /// unchanged and ordinary `advance_tick` semantics untouched.
     pub(crate) fn advance_source_tick(
         &mut self,
         work: TickBudget,

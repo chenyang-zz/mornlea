@@ -1,14 +1,6 @@
-//! Namespace lease provider over the Agent control wire.
+//! Namespace lease controller over the Agent control wire.
 //!
-//! The frozen machine is `Absent -> AcquirePending -> Active{lease, fence,
-//! expiry} -> HeartbeatPending or Frozen -> Closed`, mirroring the Go
-//! `companionAgentLeaseController` in
-//! `packages/server/server/companion_agent.go`. Two counters have distinct
-//! jobs: a checked `control_revision` increments before every control RPC so
-//! a late outcome can never install, and a `lease_fence` changes only on
-//! acquire, so a successful heartbeat preserves the fencing identity business
-//! plans are admitted under. TTL 15000 ms and heartbeat cadence 5000 ms are
-//! frozen; each control RPC runs under `min(now + 5 s, expiry)`.
+//! State machine: `Absent -> AcquirePending -> Active -> HeartbeatPending | Frozen -> Closed`.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -36,12 +28,10 @@ pub const HEARTBEAT_EVERY_MS: u64 = 5_000;
 pub const LEASE_TTL: Duration = Duration::from_millis(crate::contracts::LEASE_EXPIRES_IN_MS);
 /// Upper bound of one control RPC: `min(now + 5 s, lease expiry)`.
 pub const CONTROL_RPC_TIMEOUT: Duration = Duration::from_secs(5);
-/// Caller-owned release bound, mirroring the Go `companionAgentReleaseTimeout`.
+/// Caller-owned lease release timeout.
 pub const RELEASE_TIMEOUT: Duration = Duration::from_secs(5);
 
-/// Transport seam behind the lease controller and business workers. Methods
-/// take `&self` with interior mutability so concurrent RPCs stay independent,
-/// like Go's per-call goroutines over one shared client.
+/// Thread-safe Agent RPC transport seam supporting concurrent calls.
 pub trait AgentWire: Send + Sync {
     fn rpc(&self, request: AgentRequest, deadline: Deadline) -> Result<AgentResponse, ServerError> {
         self.rpc_cancellable(request, deadline, &RpcCancellation::default())
@@ -83,7 +73,6 @@ pub enum ControlPhase {
     Closed,
 }
 
-/// Immutable identity this controller acquires and heartbeats for.
 #[derive(Clone, Copy, Debug)]
 pub struct LeaseConfig {
     pub client_instance_id: ClientInstanceId,
@@ -114,8 +103,6 @@ enum BusinessState {
     Done(AgentPoll),
 }
 
-// Admission installs the join before releasing the core lock. Terminal results
-// retain this ownership and capacity until their consumer explicitly retires them.
 struct BusinessSlot {
     cancel: RpcCancellation,
     state: Arc<Mutex<BusinessState>>,
@@ -214,7 +201,6 @@ impl LeaseController {
         let cancel = RpcCancellation::default();
         let shared = self.shared.clone();
         let worker_cancel = cancel.clone();
-        // Install actual producer ownership before it can acquire the core lock.
         let join = std::thread::Builder::new()
             .spawn(move || {
                 loop {
@@ -285,8 +271,6 @@ impl LeaseController {
             .as_ref()
             .is_some_and(|active| active.expires_at <= now)
         {
-            // The lease lapsed between refreshes: drop it here so this
-            // round reacquires instead of heartbeating a dead identity.
             core.active = None;
         }
         let deadline = match &core.active {
@@ -336,7 +320,6 @@ impl LeaseController {
             .unwrap_or(false)
             && core.control_revision == round.revision;
         if !matches {
-            // Late outcome from a superseded or fenced-off round.
             return;
         }
         core.inflight = None;
@@ -365,7 +348,6 @@ impl LeaseController {
                 core.phase = ControlPhase::Active;
             }
             (AgentRequest::Heartbeat(leased), AgentResponse::Heartbeat(_)) => {
-                // A successful heartbeat preserves the lease fence.
                 let fence = core.active.as_ref().map(|active| active.fence);
                 let Some(fence) = fence else {
                     core.active = None;
@@ -386,12 +368,10 @@ impl LeaseController {
         }
     }
 
-    /// The live machine phase.
     pub fn control_phase(&self) -> ControlPhase {
         self.shared.core.lock().unwrap().phase
     }
 
-    /// The current unexpired lease identity and its fence, if any.
     pub fn current_lease(&self) -> Option<(LeaseId, u64)> {
         let core = self.shared.core.lock().unwrap();
         eligible_business_lease(&core, false, self.shared.clock.monotonic())
@@ -419,7 +399,6 @@ impl LeaseController {
         usize::from(self.shared.core.lock().unwrap().worker.is_some())
     }
 
-    /// Reports whether the retained control producer has finished.
     pub fn pending_control_worker(&self) -> bool {
         self.shared
             .core

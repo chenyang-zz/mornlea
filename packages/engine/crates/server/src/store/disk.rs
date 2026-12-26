@@ -189,7 +189,6 @@ impl DiskStore {
                 }
                 Err(error) => return Err(io_error(Operation::Load, error)),
             }
-            // Repeating the parent barrier also repairs an earlier uncertain create.
             self.sync_directory(parent)?;
         }
         Ok(())
@@ -234,8 +233,6 @@ impl DiskStore {
                 })
                 .expect("nonzero cap");
             self.regions[victim].owner.sync()?;
-            // RegionIo consumes its descriptor even when native close reports
-            // failure. Keep the lease, report that failure, and reopen on retry.
             let closed = self.regions[victim].owner.close();
             self.regions.remove(victim);
             closed?;
@@ -448,8 +445,6 @@ fn save_rank(key: &SaveKey) -> u8 {
 }
 
 fn select_and_validate(snapshots: &[OwnedSnapshot]) -> Result<Vec<OwnedSnapshot>, ServerError> {
-    // Direct callers also normalize on their disk owner. Completions retain
-    // original captures; equal duplicate targets compare codec payload values.
     let mut selected = snapshots.to_vec();
     for snapshot in &mut selected {
         if let SaveValue::ChunkView(view) = &snapshot.value {

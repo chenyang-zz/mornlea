@@ -1,10 +1,6 @@
 use super::*;
 
 impl ConnectionCore {
-    /// Runs one bounded poll over the retained inbound bytes: at most
-    /// [`POLL_FRAME_BUDGET`] frames and [`POLL_BYTE_BUDGET`] bytes of frame
-    /// envelope per call, with a single larger valid frame processed alone,
-    /// and the unconsumed suffix retained for the next poll.
     pub(super) fn drive(
         &mut self,
         id: ConnectionId,
@@ -25,11 +21,7 @@ impl ConnectionCore {
             };
             let frame = match parsed {
                 Ok(frame) => frame,
-                // An incomplete frame waits for more bytes; the caller's
-                // terminal evidence decides whether that wait ever ends.
                 Err(ProtocolError::Truncated) => break,
-                // Every other framing refusal is a malformed frame: the
-                // connection closes silently before any payload is used.
                 Err(_) => {
                     self.shut(
                         id,
@@ -75,7 +67,6 @@ impl ConnectionCore {
             ConnectionProgress::AwaitMore
         }
     }
-    /// Advances the state machine by exactly one decoded frame.
     pub(super) fn process_frame(
         &mut self,
         id: ConnectionId,
@@ -119,8 +110,6 @@ impl ConnectionCore {
                     Err(error) => self.queue_login_reject(id, begin_reject_code(&error)),
                 }
             }
-            // The session is prepared but not active, so any further frame is
-            // unauthenticated play and the login is cancelled by the close.
             Phase::Loading { .. } | Phase::Handoff { .. } => Err(frame_refused()),
             Phase::Play { session } => {
                 let packet =
@@ -134,8 +123,6 @@ impl ConnectionCore {
             Phase::Closed => Ok(()),
         }
     }
-    /// Queues the best-effort login rejection for one of the shared failure
-    /// gates and reports the follow-on close.
     pub(super) fn queue_login_reject(&mut self, id: ConnectionId, code: u8) -> Result<(), Close> {
         let record = LoginReject::new(code, reject_message(code)).map_err(|_| packet_refused())?;
         self.queue_control(id, &ServerPacket::LoginReject(record))?;

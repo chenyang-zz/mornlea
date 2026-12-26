@@ -11,7 +11,6 @@ impl MemoryOwner {
         self.reconcile_admit(companion, request_id, None)
     }
 
-    /// Only finalization may dispatch without waiting for ordinary tick backoff.
     pub(super) fn reconcile_admit(
         &mut self,
         companion: CompanionId,

@@ -54,7 +54,6 @@ impl PreparedChunk {
         self.recovered
     }
 
-    /// Moves fixed slot owners prepared off tick alongside the immutable base.
     pub(crate) fn into_live_parts(
         self,
     ) -> (ReadyChunk, DropState, ContainerState, u64, bool, bool) {

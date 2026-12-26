@@ -1,62 +1,4 @@
 //! Player motion authority: validated intake, kernel advance, held staging.
-//!
-//! This provider owns two calls: the `PlayerCommand`-phase control intake for
-//! `PlayerInput` commands, and the per-actor `PlayerMotion`-phase advance. The
-//! intake validates one envelope, commits held controls and look before action
-//! advancement, and defers it to the motion phase through [`TickContext::defer`].
-//! Initialized command-prefix advancement uses the canonical admitted runtime
-//! controls, including a later placement look; raw direct calls resolve their
-//! supplied deferred input. Both paths step the accepted F1 kernels, and an idle
-//! tick retains held controls. Intake order
-//! is arrival order, so the first envelope kept at a tied sequence is the
-//! earliest arrival, matching the ordering layer's tie rule (`order_commands`
-//! in `domain`).
-//!
-//! Mirrored Go rows, each cited at its site:
-//!
-//! - `packages/server/sim/entity/placement.go` (`validPlayerInput`,
-//!   `validPlayerLook`, `normalizeYaw`): authority input range -1..=1 per move
-//!   axis, finite yaw, finite pitch inside +/-(pi/2 - 0.01).
-//! - `packages/server/sim/entity/tick.go` (`ApplyPlayerCommands`): the intake
-//!   admits only active players, records the sequence before validating, and an
-//!   invalid input zeroes movement, keeps yaw, and clears held bits.
-//! - `packages/server/sim/runtime/engine_step.go`: the ordering layer admits a
-//!   command only above the session's last admitted sequence; the silent
-//!   stale/duplicate skip surfaces here as the rejected report.
-//! - `packages/shared/physics/step.go` (`StepWithTunables`, `stepSweepBounds`,
-//!   `stepPrismFor`, `encodeStepInput`): the fixed-step snapshot discipline,
-//!   sweep and collision prism now owned by the engine and actor motion.
-//! - `packages/shared/physics/types.go` (`BlockCollisionBoxes`,
-//!   `PlayerBounds`): the per-block collision shapes and the feet-centered
-//!   player box used for the grid and the submersion scan.
-//! - `packages/shared/physics/submersion.go`
-//!   (`SubmersionFlagsWithTunables`): body immersion derived from the staged
-//!   blocks; unobserved cells read as non-fluid, so immersion is never invented
-//!   from missing data.
-//!
-//! The advance runs the accepted F1 kernels: `PreparedMotion` steps one fixed
-//! step at the snapshot `fixed_delta_seconds` (0.05 at source defaults) while
-//! `NativeCollision` resolves against the staged grid, where unobserved cells
-//! stay unloaded so the kernel treats them as blocking. Tunables
-//! ([`RuleTunables`]) are snapshotted from the staged environment once per
-//! motion call and never reread mid-tick. Publication motion is the staged
-//! kernel output itself, never a prediction, and this provider emits no events.
-//!
-//! Held controls live in
-//! [`ActorRuntime::controls`](crate::core::contracts::ActorRuntime::controls) for the
-//! Interaction-phase sneak gate: this provider is the single writer, staging
-//! the resolved control (`Some` for the latest validated input, `None` once
-//! cleared or never held) during intake and on every successful advance. Invalid
-//! input also interrupts eating, bow and mining progress before action providers
-//! run. The remaining runtime fields retain the current record unchanged
-//! because the shared staging surface replaces the whole record. A first
-//! control call uses the survival
-//! initializer to preserve the saved hunger and respawn defaults.
-//!
-//! Oxygen, fall damage and exhaustion belong to the survival provider;
-//! trample and snow-footprint collection belong to the crops provider.
-//! Sneak-edge clamping and safe-location tracking still require separate
-//! qualification at their motion and lifecycle boundaries.
 
 use domain::{
     Command, CommandEnvelope, LookAngles, MotionState, MotionStateParts, PlayerControl,
@@ -72,26 +14,10 @@ use crate::core::contracts::{
 use crate::core::state::TickContext;
 use crate::rules::player_survival::{initial_runtime, merged_runtime};
 
-/// Pitch bound mirror of `validPlayerLook` in
-/// `packages/server/sim/entity/placement.go`: `float32(math.Pi/2 - 0.01)`.
 const MAX_PITCH: f32 = (std::f64::consts::PI / 2.0 - 0.01) as f32;
 
 /// Settles one `PlayerInput` envelope or advances one active player, exactly
 /// one of which the call shape names.
-///
-/// Intake (`RulePhase::PlayerCommand` with a command and no actor) admits the
-/// envelope only above the session's last deferred sequence, then validates
-/// the control: a valid envelope stages controls and look, then reports applied;
-/// a stale or duplicate envelope reports rejected with nothing deferred, and an invalid
-/// envelope defers its tombstone, clears controls and action progress, and
-/// returns [`ServerError::InvalidInput`]. This admitted cleanup keeps pose and
-/// look unchanged. Malformed shapes and missing sessions stage nothing.
-///
-/// Advance (`RulePhase::PlayerMotion` with a player actor and no command)
-/// snapshots the tick-start tunables, resolves the latest deferred control for
-/// the session (retaining held input when absent), steps the F1 kernels, and
-/// stages the advanced actor plus the held-controls runtime record. Any other
-/// shape refuses without effect.
 pub fn run(ctx: &mut TickContext<'_>, call: RuleCall<'_>) -> Result<PhaseReport, ServerError> {
     match call.phase {
         RulePhase::PlayerCommand => run_intake(ctx, &call),
@@ -100,9 +26,6 @@ pub fn run(ctx: &mut TickContext<'_>, call: RuleCall<'_>) -> Result<PhaseReport,
     }
 }
 
-/// Consumes live input admission without routing a refused tombstone to other
-/// providers. Only the intake's explicit control refusal is a wire outcome;
-/// reservation, initialization and trusted staging errors remain hard failures.
 pub(crate) fn admit_input(ctx: &mut TickContext<'_>, envelope: &CommandEnvelope) -> CommandResult {
     if !matches!(envelope.command(), Command::PlayerInput(_)) {
         return Ok(CommandDisposition::Unowned);
@@ -132,8 +55,6 @@ pub(crate) fn admit_input(ctx: &mut TickContext<'_>, envelope: &CommandEnvelope)
     }
 }
 
-/// Placement admission owns look before actor actions, independently of the
-/// later physical placement outcome. It preserves held actions and their progress.
 pub(crate) fn admit_placement_look(
     ctx: &mut TickContext<'_>,
     envelope: &CommandEnvelope,
@@ -162,7 +83,6 @@ pub(crate) fn admit_placement_look(
                 invariant: "placement admission look",
             }
         })?;
-    // Reserve the bounded interaction before committing the control basis.
     ctx.defer(*envelope, RulePhase::Interaction)?;
     ctx.update_player_look_and_runtime(
         session,
@@ -186,9 +106,6 @@ pub(crate) fn admit_placement_look(
     }))
 }
 
-/// One intake: validate a `PlayerInput` envelope and commit controls and look
-/// before action advancement, mirroring `ApplyPlayerCommands`
-/// (`packages/server/sim/entity/tick.go`).
 fn run_intake(ctx: &mut TickContext<'_>, call: &RuleCall<'_>) -> Result<PhaseReport, ServerError> {
     if call.actor.is_some() || call.internal.is_some() {
         return Err(ServerError::InvalidInput { field: "phase" });
@@ -220,9 +137,6 @@ fn run_intake(ctx: &mut TickContext<'_>, call: &RuleCall<'_>) -> Result<PhaseRep
             rejected: 1,
         });
     }
-    // Reserve the admitted sequence before changing state. An invalid latest
-    // is a tombstone, not a release: clear draw progress before BowDraw can
-    // interpret the cleared primary bit as firing an arrow.
     ctx.defer(*envelope, RulePhase::PlayerMotion)?;
     if !valid_control(control) {
         let record = ctx

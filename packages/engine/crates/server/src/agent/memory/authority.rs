@@ -1,4 +1,3 @@
-//! Authoritative memory adapters preserve terminal proposal ownership through ledger acceptance.
 use super::*;
 use crate::contracts::{FrozenLease, SaveKey, SaveValue};
 use crate::core::state::AuthorityState;
@@ -6,14 +5,11 @@ use crate::core::state::AuthorityState;
 /// One terminal result with a whole reservation available for a later checked presentation effect.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CommitSettlement {
-    /// The remote operation's fenced acceptance result.
     pub outcome: CommitSettled,
-    /// The complete proposal, supplied once after acceptance.
     pub fulfilled: Option<CommitReservation>,
 }
 
 impl MemoryOwner {
-    // Public reservation fields remain mutable, so admission boundaries recheck their bounds.
     pub(super) fn valid_authority_proposal(proposal: &CommitReservation) -> bool {
         proposal.memory_epoch != 0
             && proposal.base_revision != u64::MAX
@@ -229,7 +225,6 @@ impl MemoryOwner {
                 Some((revision, *operation_id, summary.as_str()))
             }
         };
-        // Every fallible authority operation precedes readiness and semantic release.
         let mirror = match self.authoritative_mirror(authority, companion) {
             Ok(value) => value,
             Err(_) => {

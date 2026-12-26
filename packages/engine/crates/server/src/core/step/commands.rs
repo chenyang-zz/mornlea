@@ -1,13 +1,5 @@
 use super::*;
 
-/// Settles lifecycle envelopes against their sorted prefix before actor actions.
-/// Ordinary envelopes run every intake provider whose gate accepts them;
-/// physical transfers retain their later chunk-write phase.
-/// A `Command::Resync` envelope is provider-owned intake:
-/// it records its resync request on the tick outcome's lane and counts as
-/// applied here, never riding the interaction bag. Resource and sequencing
-/// failures stop the tick; gate refusals fall through. An envelope no intake
-/// owns rides the ordered interaction bag the combat-close loop drains.
 pub(super) fn admit_command(
     context: &mut TickContext<'_>,
     envelope: &CommandEnvelope,
@@ -22,8 +14,6 @@ pub(super) fn admit_command(
         return Ok(());
     }
     context.record_player_input(envelope);
-    // Lifecycle commands settle against the command prefix before actor actions.
-    // Physical transfers keep their later chunk-write phase.
     match envelope.command() {
         Command::PlayerInput(_) => {
             match player_motion::admit_input(context, envelope)? {
@@ -117,8 +107,6 @@ pub(super) fn admit_command(
             return Ok(());
         }
         Command::SelectHotbar(_) => {
-            // Actors retain the admission-time selection; this envelope settles
-            // in prefix order with drops and other deferred interactions.
             context.defer(*envelope, RulePhase::Interaction)?;
             return Ok(());
         }

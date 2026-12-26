@@ -1,18 +1,11 @@
 use super::*;
 
-/// Effective grid edge length for one crafting size: a personal grid is 2x2
-/// and a bench 3x3 (`CraftingGridSizePersonal` / `CraftingGridSizeWorkbench`
-/// in `packages/server/sim/entity/crafting.go`).
 pub(crate) fn grid_extent(size: CraftingSize) -> u8 {
     match size {
         CraftingSize::Personal => 2,
         CraftingSize::Workbench => 3,
     }
 }
-/// Collapses count-zero residue into empty cells and refuses residue beyond
-/// the effective size, the shared normalization of `MatchCraftingGrid` and
-/// `ConsumeRecipe`: a personal grid keeps its extended cells empty, so a
-/// shrunken grid cannot keep matching over stale content.
 pub(super) fn normalized_cells(
     size: u8,
     slots: &[ItemStack; CRAFTING_GRID_SLOTS],
@@ -28,9 +21,6 @@ pub(super) fn normalized_cells(
     }
     Some(cells)
 }
-/// The non-empty bounding box of one normalized grid at stride `size`; an
-/// all-empty grid has no match (`trimPattern` in
-/// `packages/shared/core/recipe.go`).
 pub(super) fn trimmed_box(
     size: u8,
     cells: &[u16; CRAFTING_GRID_SLOTS],
@@ -57,9 +47,6 @@ pub(super) fn trimmed_box(
     }
     Some((min_x, min_y, max_x - min_x + 1, max_y - min_y + 1))
 }
-/// Compares one already-trimmed grid against a pattern at the bounding-box
-/// origin, reversing the pattern columns for the horizontal mirror attempt
-/// (`matchesPattern` in `packages/shared/core/recipe.go`).
 pub(super) fn covers(
     size: u8,
     cells: &[u16; CRAFTING_GRID_SLOTS],
@@ -79,14 +66,6 @@ pub(super) fn covers(
     }
     true
 }
-/// Matches one grid against the fixed registry and returns the hit with its
-/// complete output (`MatchCraftingGrid` in
-/// `packages/shared/core/recipe.go`): size 2 or 3 only, residue outside the
-/// effective cells refuses, the trim keeps interior holes, recipes compare
-/// in ascending order, and the mirror retries once only where the flag
-/// allows it. Rotations and vertical flips are never in the semantics.
-/// This is the frozen recipe matcher shared by the take provider and the
-/// crafting publication.
 pub(crate) enum CraftMatch {
     Shaped { index: usize, output: ItemStack },
     Repair { output: ItemStack },
@@ -196,13 +175,6 @@ pub(crate) fn match_grid(
     }
     None
 }
-/// Decrements every pattern-covered cell of one candidate copy by exactly
-/// one, the single-alignment form of `consumeAligned` in
-/// `packages/shared/core/inventory.go`. The consume pass is stricter than
-/// the match: a pattern hole must hold a true zero stack, a covered cell
-/// must hold the material with a positive count, and a durability item is
-/// never an ingredient (`ConsumeRecipe`: nonzero-durability items never
-/// settle as shape material). Any failed cell abandons the whole attempt.
 pub(super) fn consume_aligned(
     candidate: &mut [ItemStack; CRAFTING_GRID_SLOTS],
     size: u8,
@@ -239,11 +211,6 @@ pub(super) fn consume_aligned(
     }
     true
 }
-/// Consumes one matched shape on a copy of the grid and returns the consumed
-/// grid (`ConsumeRecipe` in `packages/shared/core/inventory.go`): the same
-/// normalization and alignment as the match, one decrement per covered cell,
-/// and the mirror retry in the same order the match ran. Failure returns
-/// nothing and leaves the caller's grid untouched.
 pub(super) fn consume_grid(
     size: u8,
     slots: &[ItemStack; CRAFTING_GRID_SLOTS],

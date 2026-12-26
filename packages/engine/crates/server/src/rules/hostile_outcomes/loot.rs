@@ -1,9 +1,6 @@
 use super::*;
 use crate::rules::mobs::{HostileKind, splitmix64};
 
-/// One whole player slot at one ring candidate (`placeDeathDrops`). Only a
-/// successful cumulative preview clears the slot; durable armor keeps its
-/// original form, and refused stacks remain available to later candidates.
 #[allow(clippy::too_many_arguments)]
 pub(crate) fn drop_player_stack(
     rehearsal: &mut DropRehearsal<'_>,

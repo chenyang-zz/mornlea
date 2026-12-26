@@ -144,8 +144,6 @@ pub struct PlanningSnapshot {
 }
 
 impl PlanningSnapshot {
-    // The snapshot sections mirror the frozen Agent MCP snapshot payload; each
-    // position names one bounded section of the same record.
     #[allow(clippy::too_many_arguments)]
     pub fn try_new(
         source_tick: u64,
@@ -180,24 +178,15 @@ impl PlanningSnapshot {
     }
 }
 
-/// Current-world projection the tick side rebuilds for outcome install.
-///
-/// The Agent host never reads authority state directly; the authority builds
-/// this bounded view at the tick boundary and plan install revalidates the
-/// arriving plan against it, the way the Go authority rebuilds the plan
-/// snapshot before accepting a planner outcome.
+/// Bounded current-world projection rebuilt at the tick boundary for plan install revalidation.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CurrentWorld {
-    /// Authority tick the view was taken at.
     pub tick: u64,
-    /// Dense current blocks for the planned region; absence means the cell
-    /// is not ready, so lookup fails closed.
+    /// Dense current blocks for the planned region; absence fails closed.
     pub blocks: BTreeMap<BlockPos, u16>,
-    /// Current revision per planned chunk; a missing entry fails closed.
+    /// Current revision per planned chunk; absence fails closed.
     pub chunk_revisions: BTreeMap<ChunkPos, u64>,
-    /// Companion inventory, all 36 slots.
     pub inventory: [ItemStack; 36],
-    /// Online players by id with their current positions.
     pub online_players: BTreeMap<PlayerId, [f32; 3]>,
 }
 

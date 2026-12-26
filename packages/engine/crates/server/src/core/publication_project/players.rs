@@ -1,8 +1,5 @@
 use super::*;
 
-/// Companion spawns, then the persisting state batch split at the
-/// companion wire cap. Newly spawned identities are excluded from the state
-/// batch of their spawn tick.
 pub(super) fn emit_companions(
     view_list: &mut [SessionView],
     observers: &[Observer],
@@ -18,7 +15,6 @@ pub(super) fn emit_companions(
         .zip(visibilities)
         .zip(early_visibilities)
     {
-        // A planned early departure requires a fresh arrival after the foot snapshot.
         for id in visibility
             .companions
             .iter()
@@ -33,8 +29,6 @@ pub(super) fn emit_companions(
                 continue;
             };
             let actor = &inputs.actors[*index];
-            // Configured companions publish their configured chat name; the
-            // derived form stays the fallback for unconfigured fixtures.
             let Some(name) = configured
                 .get(id)
                 .cloned()
@@ -98,8 +92,6 @@ pub(super) fn emit_companions(
     }
 }
 
-/// Remote-player spawns, then one persisting state batch per
-/// observer split at the remote wire cap.
 pub(super) fn emit_remotes(
     view_list: &mut [SessionView],
     observers: &[Observer],
@@ -115,7 +107,6 @@ pub(super) fn emit_remotes(
         .zip(early_visibilities)
     {
         for (id, session) in &visibility.remotes {
-            // The early cut is lookahead only; admitted books still own delivery history.
             if view.visible_remotes.get(id) == Some(session)
                 && early.remotes.get(id) == Some(session)
             {

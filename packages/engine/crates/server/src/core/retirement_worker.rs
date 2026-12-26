@@ -13,7 +13,6 @@ use super::chunk_retirement::{
 use super::contracts::{Deadline, Operation, Resource, ServerError, ServerPhase};
 use super::worker_support;
 
-// Caller metadata never owns a body, including completed but uncollected jobs.
 struct Entry {
     id: RetiredChunkId,
     complete: bool,
@@ -68,8 +67,6 @@ impl BackgroundChunkRetirement {
         })
     }
 
-    // Failure never frees a lost obligation or claims a successful close. A
-    // running handle remains retryable; a finished handle is explicitly joined.
     fn failed_close(&mut self) -> Result<(), ServerError> {
         drop(self.sender.take());
         if self.join.as_ref().is_some_and(JoinHandle::is_finished) {
@@ -115,8 +112,6 @@ impl ChunkRetirementPort for BackgroundChunkRetirement {
         let id = owner.id();
         match sender.try_send(owner) {
             Ok(()) => {
-                // Admission cannot refuse after the irreversible whole-body
-                // transfer. The preallocated scalar lane retains its charge.
                 self.entries.push_back(Entry {
                     id,
                     complete: false,
@@ -138,8 +133,6 @@ impl ChunkRetirementPort for BackgroundChunkRetirement {
         if self.failed {
             return Err(worker_failure());
         }
-        // At most eight jobs can produce replies. Matching and polling remain
-        // bounded even for zero reports, and malformed private replies stick.
         for _ in 0..MAX_CHUNK_RETIREMENTS {
             match self.replies.try_recv() {
                 Ok(id) => {
@@ -208,8 +201,6 @@ impl ChunkRetirementPort for BackgroundChunkRetirement {
             }
             worker_support::pause(deadline, Operation::Retire)?;
         }
-        // Disconnect only after collecting all successful disposal charges.
-        // A join-only timeout retains this same handle after disconnection.
         drop(self.sender.take());
         loop {
             if deadline.expired(Instant::now()) {
@@ -236,8 +227,6 @@ impl ChunkRetirementPort for BackgroundChunkRetirement {
 
 impl Drop for BackgroundChunkRetirement {
     fn drop(&mut self) {
-        // The sole receiver and every queued body stay on the CPU owner. The
-        // handle detaches naturally; Drop makes no explicit-join assertion.
         drop(self.sender.take());
     }
 }
@@ -257,15 +246,12 @@ fn run(
         } else {
             drop(owner);
         }
-        // Replies contain no body. Their logical ceiling is the eight retained
-        // charges; caller Drop may lose reports but cannot interrupt drainage.
         let _ = replies.send(id);
     }
     #[cfg(test)]
     if let Some(hooks) = hooks {
         hooks.finish();
     }
-    // Unwinding also destroys the receiver's queued owners on this CPU thread.
 }
 
 fn full() -> ServerError {
@@ -285,8 +271,6 @@ fn retirement_timeout() -> ServerError {
         operation: Operation::Retire,
     }
 }
-// Causal hooks exist only in tests. Every successful or unwinding operation
-// still executes the actual whole-owner destructor before its disposal probe.
 #[cfg(test)]
 #[derive(Debug, PartialEq)]
 enum Event {

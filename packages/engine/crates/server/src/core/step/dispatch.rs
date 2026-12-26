@@ -1,8 +1,5 @@
 use super::*;
 
-/// Runs every dispatch row in the frozen order. The first error stops later
-/// rows and prevents successful commit and delivery. The carried schedules
-/// arrive as locals because the context owns the authority borrow.
 #[allow(clippy::too_many_arguments, clippy::too_many_lines)]
 pub(super) fn dispatch_rows(
     context: &mut TickContext<'_>,
@@ -24,11 +21,6 @@ pub(super) fn dispatch_rows(
         }
         Ok::<(), ServerError>(())
     })?;
-    // Bed-kind internal entries are collected here for the row loop below:
-    // intake owns validation and queueing while execution waits for its
-    // phase, the two-phase shape Go pins (`ApplyPlayerCommands` validates
-    // and queues bed commands, `SettleGameplay` executes them,
-    // `packages/server/sim/entity/tick.go`).
     let mut bed_entries: Vec<AuthorityInteraction> = context
         .read()
         .interactions()
@@ -56,8 +48,6 @@ pub(super) fn dispatch_rows(
         )?;
         per_actor(context, RulePhase::Eating, actor, eating::run)?;
         per_actor(context, RulePhase::BowDraw, actor, projectiles::run)?;
-        // Regen and action interruption still run during reset. Physics and
-        // its oxygen/exhaustion settlement resume after the reset tick.
         if context
             .read()
             .runtime(actor)
@@ -81,13 +71,11 @@ pub(super) fn dispatch_rows(
             actor,
             player_survival::run,
         )?;
-        // Capture coordinates and sample Safe after fall settlement, before later death resets the pose.
         source_player_restore::capture_trample(source_players, context, session)?;
         source_player_restore::capture_snow(source_players, context, session)?;
         source_player_restore::checkpoint_safe(source_players, context, session)?;
     }
     companions::run(context, batch_call(RulePhase::CompanionMotion))?;
-    // Keep refreshed subscriptions through late death; the next tick owns the new anchor.
     let inputs = if let Some(goals) = goals.as_deref_mut() {
         goals.reconcile(context, source_players, source_companions)?
     } else {
@@ -103,7 +91,6 @@ pub(super) fn dispatch_rows(
     let scopes = projectile_scopes(context)?;
     let flight = projectiles::advance(context, &scopes)?;
     hostile_outcomes::run(context, batch_call(RulePhase::HostilePlayerDeaths))?;
-    // The sole source book consumer settles after all damage and defers scan advancement.
     source_player_restore::settle_deaths(source_players, context)?;
     let mut victims: Vec<SessionKey> = combat
         .damaged_players
@@ -123,7 +110,6 @@ pub(super) fn dispatch_rows(
     for envelope in context.deferred(RulePhase::Interaction) {
         route_interaction(context, &envelope)?;
     }
-    // Late Till costs precede every later interaction-region hunger consumer.
     source_player_restore::settle_action_costs(source_players, context)?;
     for interaction in context.read().interactions().to_vec() {
         if interaction.kind != InteractionKind::Door {
@@ -131,12 +117,6 @@ pub(super) fn dispatch_rows(
         }
         route_door(context, &interaction)?;
     }
-    // Bed entries execute here in sequence order, threading the record the
-    // settlement batch below consumes. This is the refined table's
-    // deferred-loop placement and Go's `SettleGameplay` execution half; the
-    // intake collection above is the `ApplyPlayerCommands` half. Ordinary
-    // refusals (daytime beds, silent geometry) skip without stopping the
-    // row; any other failure stops the tick.
     bed_entries.sort_by_key(|interaction| interaction.sequence);
     for interaction in &bed_entries {
         let record = context.sleep_record().clone();
@@ -144,9 +124,6 @@ pub(super) fn dispatch_rows(
             Ok((report, entered)) => {
                 context.set_sleep_record(entered);
                 if report.applied == 1 {
-                    // A recorded anchor means the session fell asleep: entry
-                    // is the only grow path for the reducer-owned sleeping
-                    // set.
                     let mut sleeping = context.sleeping();
                     if !sleeping.contains(&interaction.session) {
                         sleeping.push(interaction.session);
@@ -184,15 +161,10 @@ pub(super) fn dispatch_rows(
     fluids::update(fluid_schedule, context, tick, fluid_delay)?;
     crops::run(context, batch_call(RulePhase::Trample))?;
     source_player_restore::settle_tramples(source_players, context)?;
-    // Source candidates settle from captured coordinates; legacy collection stays late.
-    // Source Snow retains its own bounded tracker; the generic schedule remains per tick.
     let mut footprints = crops::FootprintSchedule::new();
     crops::settle_tramples(&mut footprints, context)?;
     crops::run(context, batch_call(RulePhase::SnowFootprint))?;
     source_player_restore::settle_snow(source_players, context)?;
-    // The retained passive book settles its copied candidates through the
-    // same fresh-cell consumer, after the source rows and before the generic
-    // single-tick schedule.
     passives::settle_snow(passive_snow, context)?;
     crops::settle_snow_footprints(&mut footprints, context)?;
     random_blocks::run(context, batch_call(RulePhase::RandomBlock))?;
@@ -201,7 +173,6 @@ pub(super) fn dispatch_rows(
     for actor in mining_actors(context) {
         per_actor(context, RulePhase::MiningStep, actor, mining::run)?;
     }
-    // Completed human Mining costs are visible to final player projection.
     source_player_restore::settle_action_costs(source_players, context)?;
     crafting::run(context, batch_call(RulePhase::WorkbenchLifecycle))?;
     supports::run(context, batch_call(RulePhase::Support))?;
@@ -210,7 +181,6 @@ pub(super) fn dispatch_rows(
     Ok(())
 }
 
-/// One shape-gated batch call: no actor, command or internal payload.
 fn batch_call(phase: RulePhase) -> RuleCall<'static> {
     RuleCall {
         phase,

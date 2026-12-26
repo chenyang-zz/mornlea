@@ -157,7 +157,6 @@ impl RegionIo {
             |owner| {
                 let directory = File::open(parent)?;
                 let synced = directory.sync_all();
-                // Close is part of the durability barrier even if sync failed.
                 let closed = owner.io.close(directory);
                 synced.and(closed)
             },
@@ -185,8 +184,6 @@ impl RegionIo {
             .io
             .boundary(IoFaultPoint::Rename, IoPhase::After)
             .map_err(|error| io_error(Operation::Replace, error));
-        // Publication cannot be undone by an after-hook error. Attempt its
-        // barrier regardless, retaining the original failure precedence.
         let barrier = self.sync_parent();
         after.and(barrier)
     }

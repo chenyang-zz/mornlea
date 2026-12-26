@@ -1,10 +1,5 @@
 use super::*;
 
-// ---------------------------------------------------------------------------
-// Closed-schema decode
-// ---------------------------------------------------------------------------
-
-/// Checks the exact closed key set and returns the fields in schema order.
 pub(super) fn object_keys<'a>(
     value: &'a Json,
     expected: &[&str],

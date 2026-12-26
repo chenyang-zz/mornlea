@@ -3,8 +3,6 @@ use super::*;
 pub(super) fn serve_loop(inner: Arc<ServiceInner>, listener: TcpListener) {
     listener.set_nonblocking(true).unwrap_or_default();
     loop {
-        // Retained shutdown clones keep the socket alive after a worker exits;
-        // idle collection restores ordinary peer EOF without a new admission.
         inner.retire_connections();
         if inner.closing.load(Ordering::SeqCst) {
             let _ = inner.done.send(Ok(()));
@@ -91,8 +89,6 @@ pub(super) fn read_head(stream: &mut TcpStream) -> Result<RequestHead, OuterErro
         Some((path, query)) => (path.to_owned(), query.to_owned()),
         None => (target, String::new()),
     };
-    // Origin-form targets carry the path directly; absolute-form targets
-    // name the same loopback authority the Host check pins below.
     let path = match path.strip_prefix("http://") {
         Some(rest) => rest
             .split_once('/')
@@ -188,8 +184,6 @@ pub(super) fn respond_error(stream: &mut TcpStream, error: &OuterError) {
     );
 }
 
-/// Reads exactly the declared body, or discards up to one byte past the cap
-/// and reports over-limit without consuming an unbounded sender.
 pub(super) fn read_body_limited(
     stream: &mut TcpStream,
     declared: usize,

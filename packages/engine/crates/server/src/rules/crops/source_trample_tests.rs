@@ -179,7 +179,6 @@ fn source_trample_refusal_and_silent_skips() {
     let mut a = source_trample_authority();
     let c = source_trample_context(&mut a);
     let env = c.read().environment().unwrap().clone();
-    // A detached context permits an explicit missing-environment fixture.
     let f = c.snapshot_state(source_trample_world());
     drop(c);
     let mut c = TickContext::from_fixture(&mut a, &f, TickBudget::full());

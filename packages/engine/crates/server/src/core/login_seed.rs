@@ -1,8 +1,4 @@
 //! Save-to-actor login staging.
-//!
-//! Pure save-to-actor mapping for tick-start login seeding. These functions
-//! read save records only and never touch authority state; the serial reducer
-//! owns session iteration and overlay staging.
 
 use domain::{
     CraftingSize, Dimension, FiniteVec3, HotbarSlot, LookAngles, MotionState, MotionStateParts,
@@ -14,12 +10,8 @@ use super::contracts::{
     ActorBody, ActorKey, ActorLifecycle, ActorRecord, InventoryRecord, ServerError, SessionKey,
 };
 
-/// Full health for saves that carry none (`core.MaxHealth`, the
-/// registration fallback in `packages/server/sim/entity/player.go`).
 const FULL_HEALTH: u8 = 20;
 
-/// Full oxygen at login. Oxygen never reaches saves, so every login starts
-/// full (`core.MaxOxygenTicks`, same source).
 const FULL_OXYGEN: u16 = 300;
 
 /// Seeded tick state for one login: the initial actor plus its inventory.
@@ -31,20 +23,8 @@ pub struct SeededPlayer {
     pub inventory: InventoryRecord,
 }
 
-/// Maps one save body to its initial actor and inventory.
-///
-/// The pose carries the save position with a zeroed velocity and a false
-/// ground bit, the look carries the restore yaw and pitch, health falls back
-/// to full when the save carries none, hunger carries the save triple with
-/// the saturation hint derived from its quantity, crafting is always the
-/// empty personal grid (grids never persist), the unified slots join the
-/// save hotbar and backpack under the save selection, armor copies slot-wise,
-/// and the actor runs Active in the save dimension. Every default follows the
-/// Go registration path (`RegisterPlayer` in
-/// `packages/server/sim/entity/player.go`, the hunger reset in
-/// `packages/server/sim/entity/hunger.go`, the grid sizes in
-/// `packages/server/sim/entity/crafting.go`, and the unified inventory length
-/// in the crafting provider).
+/// Maps one save body to its initial Active actor and unified inventory with
+/// zeroed velocity, false ground state, full default health, and an empty personal grid.
 pub fn seed_player(session: SessionKey, save: &PlayerSave) -> Result<SeededPlayer, ServerError> {
     let dimension = Dimension::new(
         u8::try_from(save.current.dimension)

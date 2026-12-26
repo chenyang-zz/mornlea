@@ -1,9 +1,3 @@
-//! End-to-end companion mine/place execution through the real authority
-//! tick: the runner pass decides at the tick boundary, its actions are
-//! submitted as the running generation, and the authority mining and
-//! placement providers settle them. The scenarios mirror the Go
-//! interaction tests in `packages/server/server/companion_interact_test.go`.
-
 use super::super::companion_runner::{CompanionPathOutcome, PathOutcome};
 use super::super::world::PreparedChunk;
 use super::*;
@@ -45,8 +39,6 @@ fn chunk_key(x: i32, z: i32) -> ChunkKey {
     }
 }
 
-/// A flat stone floor topping out at y=-1 with the listed blocks set in
-/// the y=0..15 section, so every y=0 cell stands on stone.
 fn floor_chunk(blocks: &[(i32, i32, i32, u16)]) -> Chunk {
     let empty = ContainerSnapshot {
         kind: StorageKind::Single,
@@ -89,8 +81,6 @@ fn new_authority() -> AuthorityState {
     .unwrap()
 }
 
-/// Loads the 3x3 chunks around the origin chunk as Ready, each body and
-/// revision supplied by `chunk`.
 fn load_window(a: &mut AuthorityState, chunk: impl Fn(ChunkKey) -> (Chunk, u64)) {
     let keys: BTreeSet<ChunkKey> = (-1..=1)
         .flat_map(|x| (-1..=1).map(move |z| chunk_key(x, z)))
@@ -120,7 +110,6 @@ fn load_window(a: &mut AuthorityState, chunk: impl Fn(ChunkKey) -> (Chunk, u64))
             result: Ok(Some(prepared)),
         })
         .unwrap();
-        // At most eight loads are in flight; settle each batch.
         if index % 8 == 7 {
             a.advance_tick(TickBudget::full()).unwrap();
         }
@@ -138,10 +127,6 @@ fn floor_window(blocks: &[(i32, i32, i32, u16)]) -> impl Fn(ChunkKey) -> (Chunk,
     }
 }
 
-/// Live authority with the 3x3 chunks around the origin chunk Ready; the
-/// origin chunk carries the listed blocks. Chat configuration is sealed
-/// after the first tick, so the companions are configured before any
-/// chunk load settles.
 fn world(
     blocks: &[(i32, i32, i32, u16)],
     definitions: &[(CompanionId, CompanionName)],
@@ -186,7 +171,6 @@ fn companion_actor(id: CompanionId, position: [f32; 3]) -> ActorRecord {
     .unwrap()
 }
 
-/// Stages one companion actor with its runtime and inventory.
 fn add_companion(
     a: &mut AuthorityState,
     id: CompanionId,
@@ -278,14 +262,12 @@ fn inventory_with(slots: &[(usize, ItemStack)]) -> InventoryRecord {
     inventory
 }
 
-/// Every one of the 36 slots holds a full stone stack.
 fn full_of_stone() -> InventoryRecord {
     let mut inventory = InventoryRecord::empty();
     inventory.slots = [stack(ITEM_STONE, 64); 36];
     inventory
 }
 
-/// A Ready world with the companions placed and configured for chat.
 struct Harness {
     a: AuthorityState,
     session: Option<SessionKey>,
@@ -317,7 +299,6 @@ impl Harness {
         }
     }
 
-    /// Issues a chat command and installs the plan as the running task.
     fn run_plan(&mut self, name: &str, id: CompanionId, steps: Vec<PlanStep>, minutes: u32) {
         self.a
             .submit(
@@ -345,14 +326,11 @@ impl Harness {
         self.collect_facts();
     }
 
-    /// Decided facts are published by the next tick, so they are drained
-    /// at every boundary before the tick runs.
     fn collect_facts(&mut self) {
         let facts = self.a.take_decided_chat_facts();
         self.facts.extend(facts);
     }
 
-    /// Moves world time to the running task's deadline.
     fn reach_deadline(&mut self, id: CompanionId) {
         let deadline = self.stored(id).deadline_ticks;
         self.a.metadata.world_time_ticks = deadline;
@@ -361,9 +339,6 @@ impl Harness {
         }
     }
 
-    /// One runtime pass: deliver held path outcomes, run the runner pass,
-    /// search the requested paths for the next pass, submit the actions as
-    /// the running generation, then advance the authority tick.
     fn step(&mut self) {
         let delivered = std::mem::take(&mut self.pending);
         let output = self.a.advance_companion_runners(delivered).unwrap();
@@ -435,8 +410,6 @@ impl Harness {
         self.a.companion_chat_queue(id).unwrap().current.is_some()
     }
 
-    /// Steps until the companion's task leaves the slot; panics past the
-    /// bound so a stuck task is a failure, not a hang.
     fn run_to_end(&mut self, id: CompanionId, bound: usize) -> usize {
         for ticks in 0..bound {
             if !self.running(id) {
@@ -478,7 +451,6 @@ impl Harness {
         }
     }
 
-    /// Task states announced for the companion since the last drain.
     fn task_facts(&self, id: CompanionId) -> Vec<TaskState> {
         self.facts
             .iter()
@@ -491,7 +463,6 @@ impl Harness {
             .collect()
     }
 
-    /// World drops across the Ready window.
     fn drops(&self) -> usize {
         let view = self.a.settled_read().unwrap();
         (-1..=1)
@@ -501,7 +472,6 @@ impl Harness {
     }
 }
 
-/// Another actor's edit between ticks, staged as a system block write.
 fn set_block(a: &mut AuthorityState, at: BlockPos, block: u16) {
     let mut ctx = TickContext::for_tick(a, TickBudget::full());
     let observed = ctx.read().observation(Dimension::OVERWORLD, at).unwrap();
@@ -541,9 +511,6 @@ fn total(inventory: &InventoryRecord, item: u16) -> u32 {
         .sum()
 }
 
-/// Mirrors `TestCompanionManagerMineCompletesWithEventsAndLoot`: the
-/// broken block's single product merges into the companion inventory,
-/// nothing is dropped in the world, and the task completes.
 #[test]
 fn mine_credits_the_product_into_the_companion_inventory() {
     let (id, name) = amu();
@@ -572,8 +539,6 @@ fn mine_credits_the_product_into_the_companion_inventory() {
     assert!(!h.a.residents.mining.contains_key(&ActorKey::Companion(id)));
 }
 
-/// With every slot full but one matching stack short of its cap, the
-/// product still merges: capacity is judged per stack, not per slot.
 #[test]
 fn mine_into_a_full_inventory_merges_into_a_matching_stack() {
     let (id, name) = amu();
@@ -592,9 +557,6 @@ fn mine_into_a_full_inventory_merges_into_a_matching_stack() {
     assert_eq!(h.stored(id).state, COMPANION_TASK_COMPLETED);
 }
 
-/// Mirrors `TestCompanionManagerMineInventoryFullKeepsBlock`: with no
-/// room for the product the block is kept, the inventory is untouched,
-/// and only this task fails as inventory full.
 #[test]
 fn mine_without_capacity_keeps_the_block_and_fails_inventory_full() {
     let (id, name) = amu();
@@ -626,8 +588,6 @@ fn mine_without_capacity_keeps_the_block_and_fails_inventory_full() {
     );
 }
 
-/// Mirrors `TestCompanionManagerPlaceAtomicConsumeAndDepletion`: one
-/// successful placement debits exactly one item.
 #[test]
 fn place_success_deducts_exactly_one() {
     let (id, name) = amu();
@@ -647,8 +607,6 @@ fn place_success_deducts_exactly_one() {
     assert_eq!(h.task_facts(id).last(), Some(&TaskState::Completed));
 }
 
-/// Depletion keeps the first placement and fails the second step as
-/// inventory full, with the emptied inventory left as it was.
 #[test]
 fn place_depletion_keeps_prior_placement_and_fails_inventory_full() {
     let (id, name) = amu();
@@ -678,9 +636,6 @@ fn place_depletion_keeps_prior_placement_and_fails_inventory_full() {
     );
 }
 
-/// Mirrors `TestCompanionManagerPlaceTargetOccupiedFailsWorldChanged`:
-/// an occupied target is never overwritten and the inventory stays
-/// byte-identical.
 #[test]
 fn place_into_an_occupied_target_fails_world_changed_with_inventory_identical() {
     let (id, name) = amu();
@@ -702,9 +657,6 @@ fn place_into_an_occupied_target_fails_world_changed_with_inventory_identical() 
     );
 }
 
-/// Mirrors `TestCompanionManagerMineTargetReplacedFailsWorldChanged` for
-/// a target already gone before mining: only that companion's task fails
-/// as world changed; the other companion keeps mining to completion.
 #[test]
 fn world_changed_before_mine_fails_only_that_task() {
     let a_def = amu();
@@ -748,8 +700,6 @@ fn world_changed_before_mine_fails_only_that_task() {
     }
 }
 
-/// A target replaced mid-mine (progress regresses or the required ticks
-/// change) fails world changed and the new block is never mined.
 #[test]
 fn target_replaced_mid_mine_fails_world_changed() {
     let (id, name) = amu();
@@ -758,7 +708,6 @@ fn target_replaced_mid_mine_fails_world_changed() {
         &[((id, name), [9.5, 0.0, 8.5], InventoryRecord::empty())],
     );
     h.run_plan("阿木", id, vec![mine(10, 0, 8)], 5);
-    // Run until progress is observed on the target.
     for _ in 0..30 {
         h.step();
         if h.a
@@ -775,7 +724,6 @@ fn target_replaced_mid_mine_fails_world_changed() {
             break;
         }
     }
-    // Another actor swaps the block for stone, a different block/tool key.
     set_block(&mut h.a, pos(10, 0, 8), STONE);
     h.run_to_end(id, 60);
     assert_eq!(
@@ -789,8 +737,6 @@ fn target_replaced_mid_mine_fails_world_changed() {
     assert_eq!(stored.fail_reason, COMPANION_TASK_FAIL_WORLD_CHANGED);
 }
 
-/// Steps run in plan order: walk, mine, walk, place. The mined product
-/// is the item the placement consumes, so nothing is duplicated or lost.
 #[test]
 fn go_to_mine_go_to_place_runs_in_order_to_completion() {
     let (id, name) = amu();
@@ -830,8 +776,6 @@ fn go_to_mine_go_to_place_runs_in_order_to_completion() {
     );
 }
 
-/// Timing out mid-mine is still a timeout: the hold and progress are
-/// cleared, the block and inventory are untouched.
 #[test]
 fn timeout_during_mine_is_timed_out() {
     let (id, name) = amu();
@@ -863,14 +807,12 @@ fn timeout_during_mine_is_timed_out() {
     assert_eq!(h.task_facts(id).last(), Some(&TaskState::TimedOut));
 }
 
-/// Timing out while waiting to place leaves the inventory identical.
 #[test]
 fn timeout_during_place_is_timed_out_with_inventory_identical() {
     let (id, name) = amu();
     let inventory = inventory_with(&[(0, stack(ITEM_DIRT, 2))]);
     let mut h = Harness::new(&[], &[((id, name), [9.5, 0.0, 8.5], inventory)]);
     h.run_plan("阿木", id, vec![place(10, 0, 8)], 5);
-    // Approach completes, but the deadline lands before the submission.
     while !h.a.companion.runners[&id].interaction_ready() {
         h.step();
     }
@@ -881,9 +823,6 @@ fn timeout_during_place_is_timed_out_with_inventory_identical() {
     assert_eq!(h.inventory(id), inventory);
 }
 
-/// A target emptied by another actor while progress sits two ticks short
-/// of the requirement is a world change, not a completion: only the last
-/// tick before settlement counts as evidence.
 #[test]
 fn target_emptied_two_ticks_short_fails_world_changed() {
     let (id, name) = amu();
@@ -908,8 +847,6 @@ fn target_emptied_two_ticks_short_fails_world_changed() {
         assert!(h.running(id) && h.block(pos(10, 0, 8)) == Some(DIRT));
     };
     assert!(target_ticks >= 1, "dirt needs several ticks by hand");
-    // The runner records this progress on its next pass, then the block
-    // is gone before the settlement tick.
     set_block(&mut h.a, pos(10, 0, 8), AIR);
     h.run_to_end(id, 60);
     let stored = h.stored(id);
@@ -926,8 +863,6 @@ fn target_emptied_two_ticks_short_fails_world_changed() {
     );
 }
 
-/// Two mine steps in a row: the second starts from its own approach and
-/// fresh progress memory, so both blocks are mined and both products kept.
 #[test]
 fn consecutive_mine_steps_each_start_fresh() {
     let (id, name) = amu();
@@ -951,9 +886,6 @@ fn consecutive_mine_steps_each_start_fresh() {
     );
 }
 
-/// Holding only other items is the same as holding nothing for the
-/// planned block: the task fails inventory full at once, without
-/// submitting placements that would be refused until the deadline.
 #[test]
 fn place_without_the_planned_item_fails_inventory_full() {
     let (id, name) = amu();
@@ -976,9 +908,6 @@ fn place_without_the_planned_item_fails_inventory_full() {
     );
 }
 
-/// Mirrors `TestCompanionManagerMineCompletesWithEventsAndLoot` exactly:
-/// a stone pickaxe mines coal ore, the coal lands in the inventory and
-/// the pickaxe wears by one.
 #[test]
 fn pickaxe_mines_coal_with_one_durability_of_wear() {
     let (id, name) = amu();
@@ -1045,8 +974,6 @@ fn one_tick_leaves_mine_with_iron_hoe_completes_without_world_changed() {
     );
 }
 
-/// Mirrors `TestCompanionManagerMineApproachesBeforeMining`: a target
-/// beyond reach is approached first, and mining starts only in reach.
 #[test]
 fn distant_target_is_approached_before_mining() {
     let (id, name) = amu();
@@ -1087,10 +1014,6 @@ fn distant_target_is_approached_before_mining() {
     );
 }
 
-/// Startup through the real companion persistence path: the aggregate is
-/// installed by `enable_companion_persistence` (chat book restore plus
-/// `source_companion_restore::prepare`), the chunks come from `chunk`, and
-/// the companion activates through the source restore scan.
 fn persisted(
     definition: (CompanionId, CompanionName),
     loaded: storage::CompanionSave,
@@ -1154,8 +1077,6 @@ fn stored_step(step: &PlanStep) -> StoredPlanStep {
     }
 }
 
-/// A first boot whose saved aggregate already carries a running task, so
-/// the task is owned by the persistence path from the start.
 fn first_boot(
     blocks: &[(i32, i32, i32, u16)],
     position: [f32; 3],
@@ -1202,10 +1123,6 @@ fn first_boot(
     persisted((id, name), loaded, floor_window(blocks))
 }
 
-/// Saves through the real capture (`capture_companion_saves` into the
-/// actor save ledger, and the durable chunk snapshots) and boots a second
-/// authority from exactly those bytes. The runner, the mining progress
-/// and queued envelopes are process memory and do not survive.
 fn restart(h: &mut Harness) -> Harness {
     let (id, name) = amu();
     assert_eq!(h.stored(id).state, COMPANION_TASK_RUNNING);
@@ -1219,7 +1136,6 @@ fn restart(h: &mut Harness) -> Harness {
     let SaveValue::Companions(save) = value else {
         unreachable!()
     };
-    // Both saves cross their on-disk codecs, as a restart reads them.
     let bytes = storage::CompanionSave {
         revision,
         ..save.clone()
@@ -1249,8 +1165,6 @@ fn restart(h: &mut Harness) -> Harness {
     persisted((id, name), loaded, |key| chunks[&key].clone())
 }
 
-/// Steps until the mining progress on the companion first appears and
-/// returns its elapsed ticks.
 fn first_progress(h: &mut Harness, id: CompanionId) -> u32 {
     for _ in 0..30 {
         h.step();
@@ -1263,9 +1177,6 @@ fn first_progress(h: &mut Harness, id: CompanionId) -> u32 {
     panic!("mining never started");
 }
 
-/// Restoring mid-mine re-approaches and mines from zero progress: the
-/// saved progress is not carried, and the block yields exactly one
-/// product across the restart.
 #[test]
 fn restore_mid_mine_restarts_and_credits_exactly_once() {
     let id = amu().0;
@@ -1308,9 +1219,6 @@ fn restore_mid_mine_restarts_and_credits_exactly_once() {
     assert_eq!(total(&restored.inventory(id), ITEM_DIRT), 2);
 }
 
-/// Restoring after the block settled but before the step advanced finds
-/// the target gone with no progress evidence and fails world changed, as
-/// Go does; the credited product is kept exactly once.
 #[test]
 fn restore_after_mine_settled_fails_world_changed_without_losing_the_product() {
     let id = amu().0;
@@ -1345,8 +1253,6 @@ fn restore_after_mine_settled_fails_world_changed_without_losing_the_product() {
     assert_eq!(total(&restored.inventory(id), ITEM_DIRT), 1);
 }
 
-/// Restoring a place step after its placement settled completes the step
-/// from the observed block without placing or debiting again.
 #[test]
 fn restore_after_place_settled_completes_without_a_second_debit() {
     let id = amu().0;
@@ -1372,12 +1278,8 @@ fn restore_after_place_settled_completes_without_a_second_debit() {
     assert_eq!(restored.inventory(id).slots[0], stack(ITEM_DIRT, 2));
 }
 
-/// A player-mining target out of the companion's way: the player stands
-/// at (3.5, 0, 3.5) and looks along +Z and down into (3, 0, 5).
 const PLAYER_TARGET: (i32, i32, i32, u16) = (3, 0, 5, STONE);
 
-/// A harness with one restored, Active player holding the primary action
-/// on stone, beside the configured companion.
 fn with_mining_player(
     companion: ((CompanionId, CompanionName), [f32; 3], InventoryRecord),
 ) -> Harness {
@@ -1473,8 +1375,6 @@ fn with_mining_player(
     }
 }
 
-/// What the companion must never touch on the player: inventory, pose and
-/// in-progress mining.
 fn player_state(h: &Harness) -> (InventoryRecord, [f32; 3], Option<MiningProgress>) {
     let key = ActorKey::Player(h.session.unwrap());
     let actor =
@@ -1491,8 +1391,6 @@ fn player_state(h: &Harness) -> (InventoryRecord, [f32; 3], Option<MiningProgres
     )
 }
 
-/// A companion's failed placement leaves a player mining in the same
-/// ticks exactly as a control run without the companion task does.
 #[test]
 fn companion_failure_leaves_a_mining_player_untouched() {
     let (id, name) = amu();
@@ -1549,10 +1447,6 @@ fn step_move() -> CompanionAction {
     }
 }
 
-/// Runner actions enter the tick only through the ordinary companion
-/// fence: core builds the envelope as the running generation at the next
-/// tick, the minted identities are deterministic and unique per action,
-/// and the same pass on an identical authority yields identical envelopes.
 #[test]
 fn runner_actions_enter_through_the_companion_fence_deterministically() {
     let (id, name) = amu();
@@ -1591,10 +1485,6 @@ fn runner_actions_enter_through_the_companion_fence_deterministically() {
     assert_ne!(queued[0].request_id, queued[1].request_id);
 }
 
-/// The fence refuses per action, exactly as for any companion action: an
-/// idle companion has no running generation, a non-finite yaw fails the
-/// checked constructor, and the per-companion inbox bound holds. Refused
-/// actions queue nothing; admitted ones in the same pass still queue.
 #[test]
 fn runner_actions_share_every_companion_refusal() {
     let (id, name) = amu();
@@ -1645,8 +1535,6 @@ fn runner_actions_share_every_companion_refusal() {
     assert_eq!(h.a.drain_companions(usize::MAX).len(), COMPANION_INBOX);
 }
 
-/// An authority that is not Running refuses the whole call unchanged and
-/// queues nothing.
 #[test]
 fn runner_actions_refuse_whole_when_not_running() {
     let (id, name) = amu();

@@ -1,10 +1,3 @@
-//! Single-key save selection for the shutdown flush barrier.
-//!
-//! The shutdown machine flushes one save family at a time; the store asks
-//! the authority for exactly that key's pending snapshot and waits for it to
-//! become durable before the next family starts. Selection keeps the same
-//! ownership rules as the autosave `select`: a chosen snapshot moves to its
-//! in-flight owner, and its completion or `return_dirty` settles it.
 use super::*;
 
 impl AuthorityState {
@@ -46,8 +39,6 @@ impl AuthorityState {
         }
     }
 
-    /// One live chunk's target under the same flight cap and identity
-    /// checks as the autosave chunk selection.
     fn select_live_chunk(&mut self, key: ChunkKey) -> Vec<OwnedSnapshot> {
         if self.acquisition.stats().in_flight >= 8 {
             return Vec::new();
@@ -77,15 +68,12 @@ impl AuthorityState {
         self.pending_save_keys().contains(key)
     }
 
-    /// Unique dirty and in-flight save keys across live chunks, the actor
-    /// ledger and the fixture lists, in that order.
     pub(super) fn pending_save_keys(&self) -> Vec<SaveKey> {
         let mut save_keys = if self.acquisition.enabled() {
             self.acquisition.save_keys()
         } else {
             Vec::new()
         };
-        // Closing preserves ledger selection until the final flush consumes it.
         if let Some(ledger) = &self.actor_saves {
             for key in ledger.save_keys() {
                 if !save_keys.contains(&key) {
@@ -139,7 +127,6 @@ mod tests {
         assert_eq!(chosen, vec![snapshot(SaveKey::Passives)]);
         assert_eq!(a.dirty, vec![snapshot(SaveKey::Hostiles)]);
         assert_eq!(a.in_flight, vec![snapshot(SaveKey::Passives)]);
-        // In flight is still pending until its completion settles it.
         assert!(a.has_pending_save(&SaveKey::Passives));
         assert!(a.has_pending_save(&SaveKey::Hostiles));
         assert!(!a.has_pending_save(&SaveKey::Companions));
@@ -163,10 +150,6 @@ mod tests {
 
     #[test]
     fn shutdown_flush_core_names_no_store_type() {
-        // The shutdown flush reaches the store only through core ports: the
-        // phase machine, its port contracts, family selection and the actor
-        // ledger never name a store item. Older core files that already do
-        // are outside this boundary and are not widened by it.
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/core");
         let mut offenders = Vec::new();
         for file in [

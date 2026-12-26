@@ -1,5 +1,3 @@
-/// Drop `#[cfg(test)]` items (brace-matched) and line comments so an early
-/// test module cannot hide later production source from the guard.
 pub(super) fn production_source(text: &str) -> String {
     strip_cfg_test_items(text)
         .lines()
@@ -14,7 +12,6 @@ fn strip_cfg_test_items(source: &str) -> String {
     let mut i = 0;
     while i < lines.len() {
         let trimmed = lines[i].trim_start();
-        // Same-line form: `#[cfg(test)] hooks: ...` — drop the whole line.
         if trimmed.starts_with("#[cfg(test)]") && trimmed != "#[cfg(test)]" {
             i += 1;
             continue;

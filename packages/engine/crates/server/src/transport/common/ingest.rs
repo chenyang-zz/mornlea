@@ -29,9 +29,6 @@ impl ConnectionCore {
         };
         conn.inbound.extend_from_slice(&bytes);
         let progress = self.drive(id, endpoint, clock);
-        // End-of-stream evidence: no further bytes can arrive, so an
-        // unconsumed tail can never complete. The connection ends without a
-        // wire answer, like the Go driver's EOF path.
         if terminal
             && self
                 .connections
@@ -84,10 +81,6 @@ impl ConnectionCore {
                 Err(close) => self.shut_with(id, close, endpoint),
             },
             LoginPoll::Failed { error, reject } => {
-                // The endpoint already cancelled the load and retired the
-                // prepared slot before reporting the failure, so the close
-                // records only: cancelling again would double-retire. The
-                // best-effort reject still reaches the peer first.
                 let queued = (|| {
                     let record = LoginReject::new(reject, reject_message(reject))
                         .map_err(|_| (CloseReason::PeerGone, Some(reject_error(reject))))?;
@@ -142,8 +135,6 @@ impl ConnectionCore {
                     .get_mut(&id.get())
                     .expect("connection exists");
                 conn.phase = Phase::Play { session };
-                // A committed connection no longer holds a prelogin slot; it
-                // holds an active session slot instead.
                 self.release_reservation(id);
                 ConnectionProgress::Advanced {
                     frames: marked.max(1),

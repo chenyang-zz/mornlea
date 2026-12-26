@@ -1,21 +1,5 @@
 //! Runtime shutdown assembly: session teardown, tick-error handoff, and
 //! Agent/MCP ports for [`crate::core::shutdown::shutdown`].
-//!
-//! Core owns the phase machine. This module is the production input side:
-//!
-//! 1. An ordinary [`crate::runtime::tick_loop::ServerTick::step`] error is
-//!    handed to shutdown unchanged — never rewritten as world-changed, and
-//!    never handled by failing companions one by one.
-//! 2. Before the final tick, live sessions are retired so their queued
-//!    commands are discarded on the input side (Go `host_shutdown.go:78`
-//!    detach; Go `session_ingress.go:379-381` drops detached input). Core
-//!    then sees a queue without those commands and needs no shutdown
-//!    special case.
-//! 3. Agent lease release and Agent/MCP close go through separate
-//!    [`crate::contracts::AgentHandle`] / [`crate::contracts::McpLifecycle`]
-//!    borrows from [`crate::runtime::companion::AgentServices`], matching
-//!    Go `host_shutdown.go:108-153` (release first; on failure keep lease,
-//!    Agent and MCP for retry; on success close in core phase order).
 
 use crate::contracts::{
     ActorPersistence, AgentHandle, Clock, CloseReason, Deadline, FinalReducer, McpLifecycle,
@@ -35,12 +19,10 @@ pub struct TickShutdownTrigger {
 }
 
 impl TickShutdownTrigger {
-    /// Builds a trigger from a tick error. The error is stored unchanged.
     pub fn from_tick_error(error: ServerError) -> Self {
         Self { error }
     }
 
-    /// The unchanged tick error that forced shutdown.
     pub fn error(&self) -> ServerError {
         self.error
     }
@@ -53,17 +35,12 @@ impl TickShutdownTrigger {
 /// it is never mapped to a companion world-changed failure.
 #[derive(Debug)]
 pub enum TickOutcome {
-    /// The tick completed.
     Continued,
-    /// The tick error must enter shutdown unchanged.
     BeginShutdown(TickShutdownTrigger),
 }
 
-/// Maps a [`Result`] from `ServerTick::step` onto [`TickOutcome`].
-///
-/// The error arm preserves the value bit-for-bit. A mutation that swallowed
-/// the error as "world changed" or dropped companions would fail the pin
-/// tests in this module.
+/// Maps a [`Result`] from `ServerTick::step` onto [`TickOutcome`], preserving
+/// any error unchanged.
 pub fn outcome_from_step<T>(result: Result<T, ServerError>) -> TickOutcome {
     match result {
         Ok(_) => TickOutcome::Continued,
@@ -105,13 +82,7 @@ pub struct RuntimeShutdownPorts<'a> {
     pub clock: &'a dyn Clock,
 }
 
-/// Tears down sessions, then runs the core shutdown machine.
-///
-/// Order matches Go `Host.Shutdown`: detach sessions (and discard their
-/// queued commands) before the world shutdown's final step. The optional
-/// `tick_trigger` is recorded only so callers can assert the tick error was
-/// preserved; core shutdown still reads the authority's retained failure /
-/// phase for its own refusals.
+/// Tears down live sessions, then runs the core shutdown machine.
 pub fn run_shutdown(
     state: &mut AuthorityState,
     ports: &mut RuntimeShutdownPorts<'_>,
@@ -137,7 +108,6 @@ pub fn run_shutdown(
     core_shutdown(state, &mut core_ports, deadline)
 }
 
-/// Convenience: split [`AgentServices`] into the two core shutdown ports.
 pub fn agent_shutdown_ports(
     services: &mut AgentServices,
 ) -> (&mut dyn AgentHandle, &mut dyn McpLifecycle) {
@@ -194,9 +164,6 @@ mod tests {
         assert!(matches!(outcome_from_step(Ok(())), TickOutcome::Continued));
     }
 
-    /// A swallow that rewrote the tick error as a benign continue (the
-    /// "world-changed / drop companions" class of mistake) must go RED
-    /// against the real helper.
     #[test]
     fn swallow_mutation_would_lose_the_tick_error() {
         let error = ServerError::InvalidState {
@@ -207,7 +174,6 @@ mod tests {
             matches!(outcome, TickOutcome::BeginShutdown(_)),
             "production must begin shutdown"
         );
-        // Mutated swallow shape (forbidden):
         let swallowed = match Err::<(), _>(error) {
             Ok(()) => TickOutcome::Continued,
             Err(_) => TickOutcome::Continued,
@@ -225,7 +191,6 @@ mod tests {
         let session = state
             .prepare(admitted(1, "Ada"), TransportKind::Memory)
             .unwrap();
-        // Activate so accept admits sequenced commands.
         state.install(session, None).unwrap();
         state.activate(session).unwrap();
         let look = domain::LookAngles::try_new(0.0, -1.4).unwrap();
@@ -251,9 +216,6 @@ mod tests {
 
     #[test]
     fn agent_services_has_no_combined_close_until() {
-        // AgentServices must not offer a combined close_until that closed
-        // MCP before the lease (the old Go-mismatched order). McpService
-        // and SnapshotRegistry keep their own close_until.
         let text = include_str!("companion.rs");
         let mut in_impl = false;
         for (index, line) in text.lines().enumerate() {
@@ -304,7 +266,6 @@ mod tests {
             text.contains("pub struct ShutdownIo"),
             "ShutdownIo must remain for tests"
         );
-        // Every ShutdownIo definition must also sit behind the same cfg.
         let mut cfg_before_io = false;
         let mut io_gated = false;
         for line in text.lines() {

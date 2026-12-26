@@ -1,20 +1,7 @@
-//! Frozen planning snapshot registry and digest.
+//! Frozen planning snapshot registry and canonical SHA-256 digest.
 //!
-//! The registry holds at most four frozen snapshots, mirroring the Go
-//! `SnapshotRegistry` in `packages/shared/companion/snapshot_registry.go`.
-//! Registration validates identity, deadline, and snapshot shape, encodes the
-//! digest outside the owner lock, then rechecks deadline and capacity before
-//! inserting. Expiry is `deadline + 5 s`; expiration is observed synchronously
-//! at the next registry interaction, which keeps every outcome deterministic
-//! under a fake clock. Completing, cancelling, expiring, or closing a record
-//! fires its cancellation flag and invalidates the capability; every failed
-//! authorization or materialization reports the same unavailable error so no
-//! existence detail leaks.
-//!
-//! The digest is the canonical JSON of the frozen snapshot with sorted keys,
-//! compact UTF-8, no trailing newline, and Go-compatible `float32` numeric
-//! text, followed by lowercase SHA-256. `source_tick` and any attempt counter
-//! stay private correlation and are never serialized.
+//! Holds at most [`REGISTRY_CAPACITY`] snapshots; expiry is
+//! `deadline + SNAPSHOT_EXPIRY_GRACE`, observed synchronously.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -60,8 +47,6 @@ const BLOCK_Y_MIN: i32 = -64;
 const BLOCK_Y_MAX: i32 = 320;
 const MAX_EXPOSED_BLOCKS: usize = 256;
 const MAX_CHUNK_REVISIONS: usize = 9;
-/// Planning snapshots list every online player, matching the authority's
-/// snapshot constructor bound.
 const MAX_ONLINE_PLAYERS: usize = crate::core::contracts::MAX_PLAYERS as usize;
 const MAX_INSTRUCTION_BYTES: usize = 1024;
 const MAX_STATUS_BYTES: usize = 96;
@@ -76,10 +61,6 @@ fn unavailable() -> ServerError {
         status: crate::contracts::AgentErrorCode::AgentUnavailable.status(),
     }
 }
-
-// ---------------------------------------------------------------------------
-// Registry.
-// ---------------------------------------------------------------------------
 
 /// Entropy source for snapshot UUIDs and the 32 capability bytes. Tests
 /// inject a deterministic cycle; production uses operating-system entropy.

@@ -1,19 +1,8 @@
-//! Read-only companion planning projections over settled authority state.
-//!
-//! Both projections port the Go companion snapshot path one to one: the dense
-//! 33x17x33 terrain window around the companion's floor cell, the exposed
-//! block summary derived from that frozen window, the 3x3 ready chunk
-//! revisions, the bounded online player set, the companion inventory, the
-//! current task status and the world time. The planning snapshot feeds the
-//! Agent request; the current world is the same projection rebuilt when a
-//! planner outcome arrives, so plan install compares like with like.
-
 use super::*;
 use storage::ItemStack;
 
 use crate::core::companion_chat::CompanionChatPhase;
 
-/// Window extent in blocks along x, y and z; the snapshot contract checks it.
 const WINDOW: [u8; 3] = [33, 17, 33];
 const WINDOW_X: usize = WINDOW[0] as usize;
 const WINDOW_Y: usize = WINDOW[1] as usize;
@@ -23,12 +12,9 @@ const RADIUS_XZ: i32 = (WINDOW_X as i32 - 1) / 2;
 const RADIUS_Y: i32 = (WINDOW_Y as i32 - 1) / 2;
 const WORLD_MIN_Y: i32 = domain::MIN_Y;
 const WORLD_MAX_Y: i32 = domain::MAX_Y;
-/// Ready-but-empty column height sentinel.
 const EMPTY_COLUMN_HEIGHT: i32 = WORLD_MIN_Y - 1;
-/// Exposed block summary cap; traversal stops once it is reached.
 const MAX_EXPOSED_BLOCKS: usize = 256;
 
-/// Frozen terrain window and the facts derived from it.
 struct PlanningProjection {
     origin: BlockPos,
     ready_columns: Vec<u8>,
@@ -52,8 +38,6 @@ impl PlanningProjection {
         self.ready_columns[column / 8] & (1 << (column % 8)) != 0
     }
 
-    /// Frozen block at a ready, world-valid window cell; anything else fails
-    /// closed rather than exposing normalized air.
     fn lookup(&self, pos: BlockPos) -> Option<u16> {
         if !(WORLD_MIN_Y..WORLD_MAX_Y).contains(&pos.y()) {
             return None;
@@ -67,8 +51,6 @@ impl PlanningProjection {
         Some(self.blocks[(dx * WINDOW_Y + dy as usize) * WINDOW_Z + dz])
     }
 
-    /// Neighbors outside the world height count as air; neighbors outside
-    /// the window or in unready columns are unknown and count as solid.
     fn has_air_neighbor(&self, pos: BlockPos) -> bool {
         let (x, y, z) = (pos.x(), pos.y(), pos.z());
         [
@@ -86,7 +68,6 @@ impl PlanningProjection {
         })
     }
 
-    /// Exposed non-air cells in `(x, y, z)` order, capped at the summary bound.
     fn derive_exposed(&mut self) {
         let mut exposed = Vec::with_capacity(MAX_EXPOSED_BLOCKS);
         'scan: for dx in 0..WINDOW_X as i32 {
@@ -117,7 +98,6 @@ impl PlanningProjection {
     }
 }
 
-/// Live companion facts the projections share.
 struct PlanningCompanion<'a> {
     actor: &'a ActorRecord,
     inventory: [ItemStack; 36],
@@ -129,13 +109,7 @@ fn terrain_error() -> ServerError {
     }
 }
 
-/// The two ways rebuilding one companion's current world can refuse,
-/// distinct from an authority failure.
-///
-/// A refusal means only that this companion's world changed: the caller
-/// discards the plan as world changed, like Go
-/// `plannerOutcomeMatchesCurrentAuthority` returning false. It concerns
-/// this companion only and is never an authority error.
+/// Per-companion current-world refusal; discards only this companion's plan without failing the authority.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum WorldChanged {
     /// The companion is not active, or its inventory is missing or invalid.
@@ -146,8 +120,6 @@ pub enum WorldChanged {
     TerrainUnavailable,
 }
 
-/// The settled-authority error the planning snapshot has always returned
-/// for a world-changed refusal; the snapshot signature is unchanged.
 fn world_changed_error(changed: WorldChanged) -> ServerError {
     match changed {
         WorldChanged::CompanionUnavailable => ServerError::InvalidInput {
@@ -162,16 +134,7 @@ fn block_y_valid(pos: Option<BlockPos>) -> bool {
 }
 
 impl AuthorityState {
-    /// Planning snapshot for one companion's current task.
-    ///
-    /// Instruction and issuer come from the task frozen at ingress; terrain,
-    /// revisions, players, inventory, status and time are read from settled
-    /// authority now. Work is bounded by the fixed window and player cap.
-    ///
-    /// The source tick is `next_tick`, the number of completed ticks. Go's
-    /// `PlanSnapshot` has no tick field; Go builds the snapshot in
-    /// `dispatchPlanning` before `engine.StepWithTunables`, where the authority
-    /// tick is `engine.TickCount()`, the same completed-step count.
+    /// Builds the bounded planning snapshot for one companion's current task using `next_tick` as `source_tick`.
     pub fn companion_planning_snapshot(
         &self,
         companion: CompanionId,
@@ -231,22 +194,9 @@ impl AuthorityState {
         )
     }
 
-    /// Current-world view for revalidating one companion's planner outcome.
+    /// Rebuilds the companion's current-world view for plan install revalidation.
     ///
-    /// Rebuilds the same projection as the planning snapshot from current
-    /// authority. Every ready, world-valid window cell is present; absent
-    /// cells and chunks fail closed in plan install. `tick` is the same
-    /// completed-tick count as the planning snapshot's source tick.
-    ///
-    /// The inner result distinguishes a per-companion world change from
-    /// success: an inactive companion, a missing or invalid inventory, a
-    /// window past the coordinate range, or an unreadable ready cell yields
-    /// `Ok(Err(WorldChanged))`, and the caller discards only that
-    /// companion's plan. Only the settled read itself can return an
-    /// authority state error (an already fenced or closed authority),
-    /// which this projection passes through unchanged as the outer error;
-    /// the caller must not fence the tick or fail the server on a world
-    /// change, and must never treat an authority error as one.
+    /// Returns `Ok(Err(WorldChanged))` for per-companion changes and `Err` only for authority state errors.
     pub fn companion_current_world(
         &self,
         companion: CompanionId,
@@ -307,7 +257,6 @@ impl AuthorityState {
         }))
     }
 
-    /// Active companion actor with a canonical inventory.
     fn planning_companion<'a>(
         &self,
         view: &AuthorityReadView<'a>,
@@ -326,8 +275,6 @@ impl AuthorityState {
         Ok(PlanningCompanion { actor, inventory })
     }
 
-    /// Online players sorted by id bytes, deduplicated and capped. Look hits
-    /// are not sampled: follow validation reads only id and position.
     fn planning_players(&self, view: &AuthorityReadView<'_>) -> Vec<SnapshotPlayer> {
         let mut players: Vec<SnapshotPlayer> = view
             .online_players()
@@ -351,7 +298,6 @@ impl AuthorityState {
     }
 }
 
-/// Dense window around the companion floor cell plus the derived summaries.
 fn planning_projection(
     view: &AuthorityReadView<'_>,
     actor: &ActorRecord,

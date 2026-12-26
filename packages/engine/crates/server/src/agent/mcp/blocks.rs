@@ -1,8 +1,3 @@
-// ---------------------------------------------------------------------------
-// Block and item tables from the frozen core registry.
-// ---------------------------------------------------------------------------
-
-/// Canonical block names by stable number, from the Go core registry.
 const BLOCK_NAMES: [&str; 90] = [
     "air",
     "barrier",
@@ -96,8 +91,6 @@ const BLOCK_NAMES: [&str; 90] = [
     "oak_sapling",
 ];
 
-/// Canonical item names by stable number, from the Go core registry: explicit
-/// machine names win, otherwise the placed block name is reused.
 const ITEM_NAMES: [&str; 66] = [
     "",
     "stone",
@@ -197,10 +190,6 @@ fn block_drop(block: u16) -> Option<u16> {
 
 use domain::mining::{block_mining_spec, is_crop, is_farmland, is_torch};
 
-/// Mine semantics and drop name of one exposed block, from the planner rule:
-/// containers batch, mature multi-drop crops stay undelivered, crops,
-/// farmland, torches, and wild grass are forbidden, and everything else
-/// follows the single-drop table.
 pub(super) fn mine_description(block: u16) -> (String, Option<String>) {
     let semantics = if block == 11 || block == 9 {
         "container_batch"

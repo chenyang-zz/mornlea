@@ -1,8 +1,3 @@
-//! The authority-projected planning snapshot hashes to the Go digests.
-//!
-//! Fixtures come from the Go `buildPlanSnapshot` generator; the Rust
-//! projection over the same inputs must produce byte-identical canonical
-//! terrain and snapshot digests.
 use super::*;
 use crate::core::state::companion_planning::tests::{FIXTURES, planning_fixture};
 

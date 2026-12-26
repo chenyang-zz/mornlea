@@ -1,7 +1,5 @@
 use super::*;
 
-// Validate before canonical sorting or mutation. Envelope normalization affects
-// semantic comparison alone; no source field or queue/plan order is discarded.
 pub(super) fn canonical(mut value: SaveValue) -> Result<(Key, u64, SaveValue, usize), ServerError> {
     let (key, revision, estimate) = match &value {
         SaveValue::Player(player) => (
@@ -54,8 +52,6 @@ pub(super) fn stamp(value: &mut SaveValue, revision: u64) {
     }
 }
 
-// Derived PartialEq is the source semantic comparator, not immutable identity:
-// signed zero differs in encoded bodies, and valid absent respawn NaN is nonreflexive.
 pub(super) fn exact_value(left: &SaveValue, right: &SaveValue) -> bool {
     match (left, right) {
         (SaveValue::Player(a), SaveValue::Player(b)) => {

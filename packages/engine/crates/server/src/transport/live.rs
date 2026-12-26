@@ -1,7 +1,4 @@
-//! Bounded login ownership over borrowed authority and its existing load owner.
-//!
-//! The runtime retains ticks, shutdown and storage lifecycle. This driver owns
-//! only uncommitted login aliases; validated bodies move directly into authority.
+//! Bounded login ownership over borrowed authority and its load owner.
 
 use super::common::{MAX_PENDING_LOGINS, TransportAuthority, TransportSessionPort};
 use crate::contracts::{
@@ -29,7 +26,6 @@ struct Record {
     session: SessionKey,
     player: PlayerId,
     state: State,
-    // Logical login aliases never substitute for a provider load identity.
     load_ticket: Option<LoginTicket>,
 }
 
@@ -97,8 +93,6 @@ impl LoginDriver {
         let Some(record) = self.records.get_mut(&ticket) else {
             return Ok(false);
         };
-        // Retirement releases player capacity once; a retained alias still fences
-        // a late load result until the same owner accepts cancellation.
         if authority
             .session(record.session)
             .is_some_and(|facts| facts.phase == SessionPhase::Prepared)
@@ -144,7 +138,6 @@ impl TransportSessionPort for LiveEndpoint<'_> {
         self.authority.close_session(session, reason)
     }
 }
-// Borrowed delivery forwards owners directly; the endpoint retains no queue.
 impl PreparedPublicationPort for LiveEndpoint<'_> {
     fn enqueue_prepared(
         &mut self,
@@ -253,7 +246,6 @@ impl TransportAuthority for LiveEndpoint<'_> {
             .values()
             .any(|record| record.load_ticket == Some(original))
         {
-            // A repeated identity cannot overwrite or cancel the older owner.
             let _ = self.authority.close_session(session, CloseReason::PeerGone);
             return Err(ServerError::Internal {
                 invariant: "login load ticket identity",

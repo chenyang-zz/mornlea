@@ -1,4 +1,3 @@
-//! Session identity, admission, sequencing, and retirement ownership.
 use super::companion_state::{CHAT_QUEUE_CAP, StagedChat};
 use super::player_values::{canonical_player, checked_player_save};
 use super::*;
@@ -27,9 +26,6 @@ impl AuthorityState {
         self.reserve(login, SessionPhase::Prepared)
     }
 
-    /// Online membership only changes between ticks. Install, activate and
-    /// retire share this guard; a mid-tick call is a typed refusal that leaves
-    /// state unchanged and never fences the server.
     pub(super) fn require_between_ticks(&self) -> Result<(), ServerError> {
         if self.tick_running {
             return Err(ServerError::InvalidState { phase: self.phase });
@@ -124,8 +120,6 @@ impl AuthorityState {
                     invariant: "source player registration",
                 });
             }
-            // The live book is sized by the structural player ceiling; a full
-            // book is a typed player-plane refusal, not an internal fault.
             let live = self.source_players.entries.len();
             if live >= usize::from(MAX_PLAYERS) {
                 return Err(ServerError::Capacity {
@@ -135,7 +129,6 @@ impl AuthorityState {
                 });
             }
             self.confirm_player_cache(session)?;
-            // All checked construction precedes the owner transfer and Active handoff.
             let slot = self.residents.actors.len();
             self.residents.actors.push(prepared.seeded.actor);
             self.residents
@@ -172,10 +165,7 @@ impl AuthorityState {
     /// Core retirement releases the player's actor; persistence only
     /// snapshots it first.
     pub fn retire(&mut self, key: SessionKey, _reason: CloseReason) -> Result<(), ServerError> {
-        // Checked before the cache snapshot and not via `fail_tick`: during a
-        // tick the slots are loaned out, and a cache read would fence the server.
         self.require_between_ticks()?;
-        // A stale transport close is an ordinary refusal, before source capture can fail hard.
         if !self
             .sessions
             .get(&key)
@@ -183,8 +173,6 @@ impl AuthorityState {
         {
             return Err(ServerError::StaleSession { session: key });
         }
-        // A corrupt slot index would make the release below remove the wrong
-        // actor or none; verify it before anything mutates.
         let slot = match self.retired_player_slot(key) {
             Ok(slot) => slot,
             Err(error) => return Err(self.fail_tick(error)),
@@ -203,23 +191,13 @@ impl AuthorityState {
         record.outbox_closed = true;
         self.current_sessions.remove(&key);
         self.occupied = self.occupied.saturating_sub(1);
-        // The publication view belongs to the live session only.
         self.session_views.remove(&key);
-        // Sleep participation belongs to the live session. The player's actor
-        // and per-player lanes are released below; durable respawn anchors
-        // stay with the snapshot persistence took above.
         if let Some(sleep) = &mut self.residents.sleep_record {
             sleep.beds.retain(|(session, _, _)| *session != key);
         }
         self.residents.sleeping.remove(&key);
         self.release_player_resident(key, slot);
         self.source_players.entries.remove(&key);
-        // Drop every command and staged chat still owned by this session.
-        // No ack and no partial effect: later ticks must see a queue that
-        // never carried them. Matches Go `session_ingress.go:379-381`
-        // dropping a detached session's input before enqueue. This is
-        // session lifecycle, not a shutdown special case in the phase
-        // machine.
         let raw = key.get();
         self.commands.retain(|envelope| envelope.session() != raw);
         self.companion
@@ -228,12 +206,6 @@ impl AuthorityState {
         Ok(())
     }
 
-    /// Removes a retiring player's resident lanes in the same call, matching
-    /// the Go engine's `UnregisterSession`, which deletes the session and its
-    /// player before the next tick. The online roster read by every per-tick
-    /// consumer therefore never carries a retired session. Removal is
-    /// constant time and repairs the moved player's physical slot.
-    /// `slot` comes from `retired_player_slot`, verified before any mutation.
     pub(super) fn release_player_resident(&mut self, session: SessionKey, slot: Option<usize>) {
         let key = ActorKey::Player(session);
         self.residents.player_slots.remove(&session);
@@ -252,10 +224,6 @@ impl AuthorityState {
         self.views.remove(&session);
     }
 
-    /// Physical slot of the retiring player's actor. An indexed slot must
-    /// name this session's actor; a mismatch is an `Internal` failure, never a
-    /// skip. An unindexed session (Prepared, or a detached harness snapshot
-    /// installed by `commit_residents`) is located by key in one bounded scan.
     pub(super) fn retired_player_slot(
         &self,
         session: SessionKey,
@@ -307,18 +275,12 @@ impl AuthorityState {
         };
         let _ = phase;
         match intent {
-            // Chat keeps its existing wire receipt while the staged entry
-            // waits for tick-boundary ingress processing, which owns the
-            // addressing outcome and the sender-only rejects.
             PlayIntent::Chat(chat) => {
                 self.stage_chat(session, chat.text().clone())?;
                 Ok(SubmissionReceipt::ControlAccepted)
             }
             PlayIntent::KeepAliveReply { .. } => Ok(SubmissionReceipt::ControlAccepted),
             PlayIntent::Sequenced { sequence, command } => {
-                // Intake order is seam-fixed: validate the whole payload before
-                // queue or arrival capacity, so a combined violation reports
-                // the payload boundary and never consumes capacity state.
                 let envelope = CommandEnvelope::try_new(CommandEnvelopeParts {
                     tick: self.next_tick,
                     session: session.get(),
@@ -364,13 +326,6 @@ impl AuthorityState {
         true
     }
 
-    /// Stages one chat instruction on the bounded intake FIFO.
-    ///
-    /// The 257th arrival between two ticks is refused with a transport
-    /// capacity error before any mutation; no marker is staged and nothing
-    /// is silently discarded. A chat staged before the sender's session is
-    /// Active stays queued, bounded by the cap, and is drained on the first
-    /// tick with an Active session or dropped with the session at retire.
     pub(super) fn stage_chat(
         &mut self,
         session: SessionKey,

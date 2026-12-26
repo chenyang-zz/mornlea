@@ -1,8 +1,3 @@
-// ---------------------------------------------------------------------------
-// SHA-256 over the canonical bytes.
-// ---------------------------------------------------------------------------
-
-/// Minimal SHA-256 (FIPS 180-4) so the digest needs no extra dependency.
 pub(super) fn sha256(message: &[u8]) -> [u8; 32] {
     const K: [u32; 64] = [
         0x428a2f98, 0x71374491, 0xb5c0fbcf, 0xe9b5dba5, 0x3956c25b, 0x59f111f1, 0x923f82a4,
@@ -81,10 +76,6 @@ pub(super) fn sha256(message: &[u8]) -> [u8; 32] {
     digest
 }
 
-// ---------------------------------------------------------------------------
-// Base64 planes and capability bearer.
-// ---------------------------------------------------------------------------
-
 pub(super) const STD_ALPHABET: &[u8; 64] =
     b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
 
@@ -127,8 +118,6 @@ fn base64_value(byte: u8) -> Option<u32> {
     }
 }
 
-/// Strict unpadded base64url decode: the re-encode must reproduce the input,
-/// so padded or non-canonical spellings never authenticate.
 pub(super) fn base64_url_decode(text: &str) -> Option<Vec<u8>> {
     if text.is_empty() || text.len() % 4 == 1 || !text.is_ascii() {
         return None;
@@ -140,7 +129,6 @@ pub(super) fn base64_url_decode(text: &str) -> Option<Vec<u8>> {
         for (index, byte) in chunk.iter().enumerate() {
             word |= base64_value(*byte)? << (18 - 6 * index);
         }
-        // A short final quantum must have zero padding bits.
         let unused = match chunk.len() {
             4 => 0,
             3 => 2,
@@ -164,7 +152,6 @@ pub(super) fn base64_url_decode(text: &str) -> Option<Vec<u8>> {
     Some(out)
 }
 
-/// Constant-time byte comparison for capability checks.
 pub(super) fn constant_time_eq(left: &[u8], right: &[u8]) -> bool {
     if left.len() != right.len() {
         return false;

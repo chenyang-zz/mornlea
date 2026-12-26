@@ -1,5 +1,3 @@
-//! Sequential per-recipient selection over actual CPU results and retained view books.
-
 use super::terrain::snapshot_candidates;
 use super::*;
 use crate::core::chunk_encoding::{
@@ -20,7 +18,6 @@ struct EncodedRecipient {
     refused: bool,
 }
 
-/// One original projection, whose recipient cursors never replay committed simulation.
 pub(crate) struct EncodedSourceProjectionWork {
     projection: SourceProjectionWork,
     rows: Vec<EncodedRecipient>,
@@ -58,7 +55,6 @@ impl EncodedSourceProjectionWork {
         encoding: &mut SourceSnapshotEncoding,
     ) -> Result<bool, ServerError> {
         let limits = state.limits();
-        // The dedicated owner contains at most one request per checked recipient.
         for result in encoding.collect_ready() {
             let (session, request, capture, result) = result.into_parts();
             let row = self
@@ -129,7 +125,6 @@ impl EncodedSourceProjectionWork {
                 let request = encoding.request(row.session, capture.clone())?;
                 row.pending = Some((request, capture));
             }
-            // Exhaustion itself costs no candidate admission and may finish an empty row.
             if row.pending.is_none() && row.cursor == row.candidates.len() {
                 row.stopped = true;
             }
@@ -182,7 +177,6 @@ pub(crate) struct EncodedSourceProjection {
     refused_sessions: Vec<SessionKey>,
 }
 impl EncodedSourceProjection {
-    /// Append-only pairing preserves original CPU frames and ordered recipient cuts.
     pub(crate) fn append_to(
         self,
         batch: &mut PreparedSourcePublication,

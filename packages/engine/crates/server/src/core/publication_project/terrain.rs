@@ -1,10 +1,5 @@
 use super::*;
 
-/// Remote-player and companion despawn diffs. A remote authority incarnation
-/// change despawns the old identity even when interest remains unchanged;
-/// companions retain their interest-exit boundary. Both memberships advance
-/// only after queue admission, so refused departures remain retryable. Other
-/// visibility families retain their projection-owned migration state.
 pub(super) fn emit_despawns(
     view_list: &mut [SessionView],
     observers: &[Observer],
@@ -32,8 +27,6 @@ pub(super) fn emit_despawns(
     }
 }
 
-/// One forget batch per dimension per session for the columns that left
-/// the interest set, chunks sorted x-then-z and split at the wire cap.
 pub(super) fn emit_forgets(
     view_list: &mut [SessionView],
     observers: &[Observer],
@@ -66,10 +59,6 @@ pub(super) fn emit_forgets(
     }
 }
 
-/// Selects each recipient's resyncs before first sends, by center distance
-/// then chunk key. Exact section-payload budgets allow one oversized first
-/// column; later oversized work stops the pass without bypassing priority.
-/// Selection is delta coverage only; actual queue admission owns history.
 pub(super) fn snapshot_candidates(observer: &Observer, view: &SessionView) -> Vec<ChunkKey> {
     let center = observer.center;
     let mut candidates: Vec<ChunkKey> = observer
@@ -90,7 +79,6 @@ pub(super) fn snapshot_candidates(observer: &Observer, view: &SessionView) -> Ve
         let distance = center
             .filter(|center| center.dimension == key.dimension)
             .map_or(i64::MAX, |center| {
-                // Wanted keys share the checked bounded square, so differences cannot overflow.
                 let dx = i64::from(key.pos.x()) - i64::from(center.pos.x());
                 let dz = i64::from(key.pos.z()) - i64::from(center.pos.z());
                 dx * dx + dz * dz
@@ -111,7 +99,6 @@ pub(super) fn emit_snapshots(
     let mut refusals = Vec::new();
     let limits = state.limits();
     for (observer, view) in observers.iter().zip(view_list.iter_mut()) {
-        // A pre-snapshot delta refusal has already stopped this recipient's source pass.
         if refused_sessions.contains(&observer.session)
             || !receives(observer, PublicationCategory::Snapshot)
         {
@@ -127,19 +114,16 @@ pub(super) fn emit_snapshots(
             let (snapshot, charge) = match state.chunk_snapshot_publication(key) {
                 Ok(Some(value)) => value,
                 Ok(None) => {
-                    // Unavailable desired requests cost nothing and discard their resync flag.
                     if let Some(entry) = view.chunks.get_mut(&key) {
                         entry.resync_queued = false;
                     }
                     continue;
                 }
                 Err(_) => {
-                    // A malformed Ready column closes only this recipient after its valid prefix.
                     refusals.push((events.len(), observer.session));
                     break;
                 }
             };
-            // Checked columns have twenty-four bounded sections, so totals fit usize.
             if selected_chunks > 0 && selected_bytes + charge > limits.snapshot_bytes() {
                 break;
             }
@@ -155,8 +139,6 @@ pub(super) fn emit_snapshots(
     (emitted, refusals)
 }
 
-/// Validate eligible whole revisions before snapshots. One invalid batch
-/// discards all classified deltas for its recipient, preserving earlier families.
 pub(super) fn classify_block_batches(
     view_list: &mut [SessionView],
     observers: &[Observer],
@@ -166,7 +148,6 @@ pub(super) fn classify_block_batches(
     let mut refused = Vec::new();
     for (observer, view) in observers.iter().zip(view_list.iter_mut()) {
         let mut deltas = Vec::new();
-        // An empty entry keeps the per-recipient alignment for unrouted chunks.
         if !receives(observer, PublicationCategory::Chunks) {
             classified.push(deltas);
             continue;
@@ -188,7 +169,6 @@ pub(super) fn classify_block_batches(
                 entry.resync_queued = true;
                 continue;
             }
-            // Count-first refusal bounds the allocation and never splits one revision.
             let batch = (changes.len() <= BLOCK_CHANGES_CAP).then(|| {
                 BlockChanges::try_new(BlockChangesParts {
                     dimension: key.dimension,
@@ -210,7 +190,6 @@ pub(super) fn classify_block_batches(
     (classified, refused)
 }
 
-/// A same-pass settled full capture covers every classified delta for that key.
 pub(super) fn emit_block_batches(
     observers: &[Observer],
     classified: Vec<Vec<BlockChanges>>,

@@ -57,7 +57,6 @@ impl PlanHost {
         report
     }
 
-    /// Installs one plan outcome against its slot and the current world.
     #[allow(clippy::too_many_arguments)]
     fn install_plan(
         &mut self,
@@ -96,8 +95,6 @@ impl PlanHost {
             });
             return;
         }
-        // One core entry decides: frozen-snapshot (decode-time) rules first,
-        // then the current world; the host only maps the outcome.
         if let Err(failure) = validate_plan_against_snapshots(&slot.frozen, &response.plan, world) {
             self.plans.remove(&companion);
             report.rejected.push(InstallRejection {
@@ -138,7 +135,6 @@ impl PlanHost {
         report.envelopes.push(envelope);
     }
 
-    /// Installs one dialogue outcome against its slot.
     fn install_dialogue(
         &mut self,
         report: &mut InstallReport,
@@ -220,10 +216,6 @@ impl PlanHost {
     }
 }
 
-/// Emits the first-step action for a validated plan: mine holds, places,
-/// and clamped single-step moves toward go-to and follow targets. This is
-/// the task runner's emission site; the envelopes it builds are what the
-/// companion action provider admits.
 fn first_action(slot: &PlanSlot, tick: u64, plan: &AgentPlan) -> Option<CompanionActionEnvelope> {
     let first = plan.steps.first()?;
     let action = match first {

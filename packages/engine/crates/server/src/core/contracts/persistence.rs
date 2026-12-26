@@ -28,8 +28,6 @@ impl Default for SaveBudget {
     }
 }
 
-// Save payloads are the frozen storage value union; each lane is bounded by
-// its own StoreLimits ceiling rather than by boxing the enum.
 #[allow(clippy::large_enum_variant)]
 #[derive(Clone, Debug, PartialEq)]
 pub enum SaveValue {

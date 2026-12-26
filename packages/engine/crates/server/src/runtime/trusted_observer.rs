@@ -1,10 +1,4 @@
-//! Host AttachTrustedObserver / center / close surface.
-//!
-//! Mirrors Go `Server.AttachTrustedObserver`, `CloseTrustedObserver`,
-//! `SetTrustedObserverCenter`, and `AppliedTrustedObserverCenter`. The
-//! authority library (`state_trusted_observer`) owns session mutation; this
-//! host owns the singular attached endpoint and routes center/close through
-//! the between-ticks gate.
+//! Host-side singular trusted-observer attachment over the authority session.
 
 use domain::{ChunkPos, Dimension};
 
@@ -14,10 +8,7 @@ use crate::state::AuthorityState;
 use crate::transport::tcp::TcpObserver;
 
 /// Peer endpoint owned by the host for the attached trusted observer.
-///
-/// Go's `network.ServerEndpoint.Close` is the model: close returns the
-/// endpoint's own error (if any) after detach has already cleared the
-/// session. Implementations must be safe to close once.
+/// Implementations must be safe to close once.
 pub trait ObserverEndpoint: Send {
     fn forward(
         &mut self,
@@ -44,7 +35,7 @@ impl ObserverEndpoint for TcpObserver {
     }
 }
 
-/// Singular host-side trusted-observer attachment (Go `server.trustedObserver`).
+/// Singular host-side trusted-observer attachment.
 #[derive(Default)]
 pub struct TrustedObserverHost {
     session: Option<SessionKey>,
@@ -53,36 +44,25 @@ pub struct TrustedObserverHost {
 }
 
 impl TrustedObserverHost {
-    /// Empty host with no attached observer.
     pub fn new() -> Self {
         Self::default()
     }
 
-    /// Session key of the attached observer, if any.
     pub fn session(&self) -> Option<SessionKey> {
         self.session
     }
 
-    /// Whether an observer endpoint is currently attached.
     pub fn is_attached(&self) -> bool {
         self.session.is_some()
     }
 
-    /// Go `AttachTrustedObserver`: attach through authority and retain the
-    /// endpoint. A nil-equivalent (caller must not pass a dead box) refusal
-    /// matches Go's `endpoint == nil` → `ErrInvalidSession`.
+    /// Attaches a trusted observer through the authority and retains its endpoint.
     pub fn attach(
         &mut self,
         state: &mut AuthorityState,
         endpoint: Box<dyn ObserverEndpoint>,
     ) -> Result<SessionKey, ServerError> {
-        // Cap / disabled / phase refusals come from authority; host only
-        // refuses a second live attachment the same way Go checks
-        // `trustedObserver != nil` after the enable/running gate.
         if self.session.is_some() {
-            // Authority would refuse Capacity/TrustedObservers; keep host and
-            // authority in sync by asking authority first when we somehow
-            // drifted. Prefer authority's attach when host thinks empty.
             return Err(ServerError::Capacity {
                 resource: crate::contracts::Resource::TrustedObservers,
                 limit: 1,
@@ -103,9 +83,7 @@ impl TrustedObserverHost {
         Ok(())
     }
 
-    /// Go `CloseTrustedObserver`: detach the session, then close the endpoint.
-    /// Idempotent when nothing is attached (returns Ok). Returns the
-    /// endpoint's close error after detach succeeds.
+    /// Detaches the observer session, then closes the endpoint. Idempotent when detached.
     pub fn close(&mut self, state: &mut AuthorityState) -> Result<(), ServerError> {
         let Some(session) = self.session.take() else {
             self.endpoint = None;
@@ -113,7 +91,6 @@ impl TrustedObserverHost {
             return Ok(());
         };
         self.generation = 0;
-        // Detach first so a close error cannot leave a live observer session.
         let detach = state.detach_trusted_observer(session);
         let close_result = self.endpoint.take().map(|mut endpoint| endpoint.close());
         detach?;
@@ -123,7 +100,7 @@ impl TrustedObserverHost {
         }
     }
 
-    /// Go `SetTrustedObserverCenter`: queue center for the attached observer.
+    /// Queues a center update for the attached observer.
     pub fn set_center(
         &mut self,
         state: &mut AuthorityState,
@@ -138,8 +115,7 @@ impl TrustedObserverHost {
         state.set_trusted_observer_center(session, dimension, center)
     }
 
-    /// Go `AppliedTrustedObserverCenter`: last center applied at a tick
-    /// boundary, if any (sequence > 0).
+    /// Last center applied at a tick boundary, if any (`sequence > 0`).
     pub fn applied_center(&self, state: &AuthorityState) -> Option<(Dimension, ChunkPos, u64)> {
         let session = self.session?;
         state.applied_trusted_observer_center(session)
@@ -255,7 +231,6 @@ mod tests {
         );
         assert!(!state.is_trusted_observer(key));
         assert_eq!(*closed.lock().unwrap(), 1);
-        // Second close is idempotent.
         host.close(&mut state).unwrap();
         assert_eq!(*closed.lock().unwrap(), 1);
     }

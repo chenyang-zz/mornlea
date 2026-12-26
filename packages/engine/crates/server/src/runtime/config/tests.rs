@@ -80,11 +80,9 @@ fn present_file_overrides_and_clamps() {
         }"#;
     let cfg = RuntimeConfig::decode(json).expect("valid");
     assert!(!cfg.fluid_enabled());
-    // Clamp to Fields() max 65536 / min 1 (config.go:1466-1467).
     assert_eq!(cfg.fluid_updates_per_tick(), 65_536);
     assert_eq!(cfg.fluid_rescan_cells_per_tick(), 1);
     assert_eq!(cfg.rule_tunables().interaction_reach(), 2.5);
-    // walkSpeed min 0.5 (config.go:1437)
     assert_eq!(cfg.rule_tunables().physics().walk_speed, 0.5);
 }
 
@@ -118,7 +116,6 @@ fn load_never_writes_existing_file() {
     let _ = fs::remove_dir_all(&dir);
 }
 
-/// Source-scan: modules that must not depend on `runtime`.
 #[test]
 fn dependency_direction_forbids_runtime_imports() {
     let crate_src = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src");
@@ -147,9 +144,6 @@ fn dependency_direction_forbids_runtime_imports() {
     );
 }
 
-/// `\bruntime::` (any path into the module, including grouped `use
-/// crate::{runtime::..}` and `super::super::runtime::..`) or a bare
-/// `crate::runtime` / `server::runtime` import.
 fn mentions_runtime_module(line: &str) -> bool {
     let word_path = line.match_indices("runtime::").any(|(index, _)| {
         line[..index]
@@ -195,7 +189,6 @@ fn version_must_be_an_integer_literal() {
 
 #[test]
 fn audio_volume_rounds_the_literal_once_like_go() {
-    // Go reads 1.0000001 (one float32 rounding) and refuses it as above 1.
     assert!(matches!(
         RuntimeConfig::decode(br#"{"audioVolume":1.00000005960464477539062500000000001}"#),
         Err(ConfigError::InvalidField { ref field, .. }) if field == "audioVolume"
@@ -206,15 +199,12 @@ fn audio_volume_rounds_the_literal_once_like_go() {
 
 #[test]
 fn negative_zero_integer_literal_decodes_as_zero_in_every_int_field() {
-    // cameraMode: Go reads 0, a valid mode, with no warning.
     let cfg = RuntimeConfig::decode(br#"{"cameraMode":-0}"#).expect("cameraMode -0");
     assert!(cfg.warnings().is_empty());
-    // version: Go reads 0 and refuses it as an unsupported version.
     assert!(matches!(
         RuntimeConfig::decode(br#"{"version":-0}"#),
         Err(ConfigError::UnsupportedVersion { found: 0 })
     ));
-    // ai.taskTimeoutMinutes: Go reads 0 and refuses it by range.
     let ai = |minutes: &str| {
         format!(
             r#"{{"ai":{{"agentService":{{"endpoint":"http://127.0.0.1:8765","apiKeyEnv":"K"}},"companions":[{{"id":"3f2b8c1e-4a5d-4e6f-8a7b-9c0d1e2f3a4b","name":"Mira"}}],"taskTimeoutMinutes":{minutes}}}}}"#
@@ -227,7 +217,6 @@ fn negative_zero_integer_literal_decodes_as_zero_in_every_int_field() {
                 if field == "ai.taskTimeoutMinutes" && detail.contains("outside 1..60")),
         "{err}"
     );
-    // Zeros with a fraction or exponent stay type errors, as in Go.
     for (body, field) in [
         (r#"{"cameraMode":-0.0}"#.to_owned(), "cameraMode"),
         (r#"{"cameraMode":-0e0}"#.to_owned(), "cameraMode"),
@@ -344,8 +333,6 @@ fn exact_key_wins_over_case_variants() {
 
 #[test]
 fn case_only_duplicates_without_exact_key_are_ambiguous() {
-    // Go picks one of these at random, so it accepts or rejects this file
-    // nondeterministically; Rust always refuses.
     let err = RuntimeConfig::decode(br#"{"sim":{"SpawnRadius":8,"SPAWNRADIUS":"x"}}"#)
         .expect_err("ambiguous");
     match err {
@@ -370,7 +357,6 @@ fn logging_is_parsed_and_kept() {
     let logging = cfg.logging();
     assert_eq!(logging.default, LogLevel::Debug);
     assert_eq!(logging.default.slog_value(), -4);
-    // Repeated `modules` objects merge, as Go decoding into one map does.
     assert_eq!(logging.modules.get("net"), Some(&LogLevel::Warn));
     assert_eq!(logging.modules.get("store"), Some(&LogLevel::Error));
     assert!(!logging.modules.contains_key("sim"));
@@ -491,10 +477,6 @@ fn ai_is_judged_only_with_companions() {
     ));
 }
 
-/// `TickBudget` construction is visibility-gated (`pub(crate)` / test-support).
-/// Text guards pin trait/derive/field paths; constructor call sites are
-/// scanned by `tick_budget_constructors_stay_on_tick_startup_path`.
-/// `try_new` / `full` stay `pub(crate)` unless `test-support` is on.
 #[test]
 fn tick_budget_constructors_are_pub_crate_without_test_support() {
     let contracts =
@@ -549,18 +531,14 @@ fn tick_budget_forbids_trait_impl_and_public_fields() {
     }
 }
 
-/// Owen: production code outside `TickStartup` (tick_loop.rs) must not
-/// call `TickBudget::try_new` / `TickBudget::full`. Allowlisted:
-/// tick_loop (TickStartup), core/state harness helpers, core/step
-/// FinalReducer/revalidation. Serve must construct only via TickStartup.
 #[test]
 fn tick_budget_constructors_stay_on_tick_startup_path() {
     let src = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src");
     let allow = [
-        "core/contracts.rs", // definitions
+        "core/contracts.rs",
         "runtime/tick_loop.rs",
-        "core/state.rs", // advance_tick_full / advance_tick_commands
-        "core/step.rs",  // FinalReducer + revalidation
+        "core/state.rs",
+        "core/step.rs",
     ];
     let mut offenders = Vec::new();
     for entry in walkdir(&src) {
@@ -572,7 +550,6 @@ fn tick_budget_constructors_stay_on_tick_startup_path() {
         if rel.contains("tests") || rel.ends_with("_tests.rs") {
             continue;
         }
-        // Skip cfg(test) modules roughly by filename conventions already.
         if allow.iter().any(|a| rel.ends_with(a)) {
             continue;
         }
@@ -588,8 +565,6 @@ fn tick_budget_constructors_stay_on_tick_startup_path() {
     );
 }
 
-/// Owen: production code must not call `advance_tick_full` (serve uses
-/// `ServerTick::step`). The helper may remain for out-of-crate harnesses.
 #[test]
 fn production_code_does_not_call_advance_tick_full() {
     let src = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src");
@@ -601,7 +576,7 @@ fn production_code_does_not_call_advance_tick_full() {
             .to_string_lossy()
             .replace('\\', "/");
         if rel.ends_with("core/state.rs") {
-            continue; // definition
+            continue;
         }
         if rel.contains("tests") || rel.ends_with("_tests.rs") {
             continue;
@@ -612,7 +587,6 @@ fn production_code_does_not_call_advance_tick_full() {
             offenders.push(rel);
         }
     }
-    // Also scan the binary.
     let bin = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("src/bin/mornlea-server.rs");
     let bin_text = fs::read_to_string(&bin).unwrap();
     if production_source(&bin_text).contains("advance_tick_full") {
@@ -624,12 +598,9 @@ fn production_code_does_not_call_advance_tick_full() {
     );
 }
 
-/// Owen: no Cargo.toml outside `server` enables `test-support`
-/// (Godot facade, cmd, and every other workspace crate stay clean).
 #[test]
 fn test_support_feature_stays_inside_server_cargo_toml() {
     let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    // packages/engine/crates/server -> packages/
     let packages = manifest_dir
         .ancestors()
         .nth(3)
@@ -690,9 +661,6 @@ mod late_tests {
     assert!(!prod.contains("late_tests"), "{prod}");
 }
 
-/// Source text without line comments, whitespace collapsed to single
-/// spaces and none around `::`, so a line break or spacing cannot hide
-/// a path from the guards above.
 fn code_tokens(text: &str) -> String {
     let code = text
         .lines()

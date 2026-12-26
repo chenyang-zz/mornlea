@@ -1,31 +1,11 @@
 //! Owned tick publication and bounded slow-receiver outboxes.
-//!
-//! This module owns the delivery semantics the endpoint exports for one
-//! tick's owned output: publishing the encoded events and control replies a
-//! tick produced into per-session frame outboxes, draining a receiver's
-//! outbox under explicit frame and byte budgets, and closing a receiver.
-//! Publication never waits on a receiver: an outbox that reaches its frame
-//! limit is closed and its session retired with the frozen slow-receiver
-//! reason inside the state port, silently, without appending a Disconnect
-//! frame, so one slow receiver can neither block the tick nor disturb any
-//! peer's ordered delivery. World rules, tick reduction, and transport stay
-//! outside this module.
 
 use super::contracts::{CloseReason, MAX_PLAYERS, ServerError, SessionKey, TickPublication};
 use super::state::{AuthorityState, encode_packet};
 use protocol::{PacketKey, ProtocolCodec, ServerPacket};
 use std::{fmt, sync::Arc};
 
-/// Publishes one tick's owned events and control replies.
-///
-/// Events are encoded through the protocol conversion before any append;
-/// a session-directed frame lands only on its recipient and a broadcast
-/// frame expands once over the sessions present at publish time. A receiver
-/// whose outbox is already closed keeps nothing. When an append would exceed
-/// the per-session frame limit, the overflowing frame is dropped and that
-/// receiver alone is retired with the slow-receiver reason, so publishing
-/// succeeds without blocking or erroring on a slow receiver. Delegates to
-/// `AuthorityState::publish`.
+/// Encodes and appends one tick's events and control replies; saturating receivers are retired with `SlowReceiver`.
 pub fn publish_tick(
     state: &mut AuthorityState,
     publication: TickPublication,
@@ -33,14 +13,7 @@ pub fn publish_tick(
     state.publish(publication)
 }
 
-/// Drains one receiver's outbox under explicit budgets.
-///
-/// Complete protocol frames retain their packet IDs and leave in publication
-/// order; the drain stops at whichever budget
-/// bites first, always delivering at least one frame when the outbox is
-/// nonempty, and the undelivered suffix stays queued for the next drain.
-/// Draining a retired receiver returns the frames it already held. Delegates
-/// to `AuthorityState::take_outbox`.
+/// Drains one receiver's outbox in order under frame/byte budgets, delivering at least one frame when nonempty.
 pub fn drain_outbox(
     state: &mut AuthorityState,
     session: SessionKey,
@@ -50,28 +23,15 @@ pub fn drain_outbox(
     state.take_outbox(session, max_frames, max_bytes)
 }
 
-/// Closes one receiver's outbox without retiring the session.
-///
-/// Closing is idempotent and stops further appends only; the frames already
-/// queued remain drainable. This is the publication-side control for a
-/// receiver the endpoint has decided to stop feeding; full session
-/// retirement stays on the session port. Delegates to
-/// `AuthorityState::close_outbox`.
+/// Idempotently stops further appends to one receiver's outbox without retiring the session.
 pub fn close_receiver(state: &mut AuthorityState, session: SessionKey, reason: CloseReason) {
     state.close_outbox(session, reason)
 }
 
-/// Ordered delivery positions for at most one refusal per online recipient.
 pub(crate) type SourceRefusals = Vec<(usize, SessionKey)>;
 
 pub(crate) const MAX_SOURCE_REFUSALS: usize = MAX_PLAYERS as usize;
 
-/// Snapshot frames the plain builder accepts. This counts encoded frames in
-/// one independent CPU batch, not players, so it is the encoding owner's
-/// request ceiling: a batch never holds more frames than requests can be
-/// queued, started or held complete at once. Whole source passes use
-/// `for_source_tick`, which multiplies the checked player and per-session
-/// snapshot limits.
 const PLAIN_SNAPSHOT_FRAMES: usize = super::chunk_encoding::MAX_CHUNK_ENCODE_REQUESTS;
 
 /// Owns immutable semantic output paired with a bounded set of CPU snapshot frames.
@@ -101,7 +61,6 @@ impl PreparedSourcePublication {
         publication: TickPublication,
         limits: super::contracts::ServerLimits,
     ) -> Self {
-        // Checked limits cap this product at eight recipients times sixty-four snapshots.
         Self {
             publication,
             snapshots: Vec::new(),
@@ -122,7 +81,6 @@ impl PreparedSourcePublication {
         self.refuse_at(self.publication.events.len(), session)
     }
 
-    /// Translates a projector position without replacing any event or CPU frame.
     pub(crate) fn refuse_at(
         &mut self,
         before: usize,
@@ -158,8 +116,6 @@ impl PreparedSourcePublication {
         expected: &super::world::ChunkSaveView,
         encoded: super::chunk_encoding::EncodedChunkSnapshot,
     ) -> Result<(), ServerError> {
-        // Token refusal precedes capacity and neither can change the batch.
-        // The caller separately owns current source relevance and selection.
         if encoded.capture() != expected {
             return Err(ServerError::InvalidInput {
                 field: "chunk_encode_capture",
@@ -232,10 +188,6 @@ impl PreparedFrame {
         &self.0.bytes
     }
 
-    /// Observes legacy bytes off tick, transferring a unique allocation or
-    /// explicitly copying a shared one. Actual prepared publication and transport
-    /// paths must transfer frame owners and must never call this compatibility
-    /// observation; it grants no on-tick cloning exemption.
     pub(crate) fn into_legacy_bytes(self) -> Vec<u8> {
         match Arc::try_unwrap(self.0) {
             Ok(inner) => inner.bytes,
@@ -244,7 +196,6 @@ impl PreparedFrame {
     }
 }
 
-// Diagnostics expose identity and size without scanning or disclosing bodies.
 impl fmt::Debug for PreparedFrame {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
         formatter

@@ -1,5 +1,3 @@
-//! Current immutable source captures stay separate from save scheduling.
-
 use super::{AuthorityState, ChunkKey, ServerError, ServerPhase};
 use crate::core::acquisition::LiveChunkPhase;
 use crate::core::world::{ChunkSaveView, ReadyChunk};
@@ -29,7 +27,6 @@ impl AuthorityState {
         let Some(chunk) = self.source_snapshot_ready(key)? else {
             return Ok(None);
         };
-        // Refuse overflow before the legacy capture's checked-write assumption.
         self.source_snapshot_revision(key, chunk)?;
         Ok(Some(chunk.capture(
             self.residents.drops.get(&key),
@@ -53,7 +50,6 @@ impl AuthorityState {
             else {
                 return Ok(None);
             };
-            // Managed readiness belongs to both the scalar book and exact body.
             if !chunk.is_some_and(|r| {
                 r.key == key && r.generation == facts.generation && r.revision == facts.revision
             }) {

@@ -1,9 +1,3 @@
-//! Go-generated fixtures pin the companion planning projections.
-//!
-//! Each fixture under `packages/server/server/testdata/companion_planning/`
-//! records the inputs and the Go `buildPlanSnapshot` output produced by
-//! `TestCompanionPlanningProjectionFixtures`. The authority is rebuilt from
-//! the same inputs here and every projected part must match exactly.
 use super::*;
 use crate::core::companion_chat::CompanionChatIssuer;
 
@@ -26,7 +20,6 @@ pub(crate) const FIXTURES: [(&str, &str); 3] = [
     ),
 ];
 
-/// One rebuilt fixture authority with the companion under test.
 pub(crate) struct PlanningFixture {
     pub(crate) authority: AuthorityState,
     pub(crate) companion: CompanionId,
@@ -61,7 +54,6 @@ fn base64(text: &str) -> Vec<u8> {
     out
 }
 
-/// Go encodes empty slices as null; both mean no entries.
 fn items(value: &Value) -> &[Value] {
     match value {
         Value::Null => &[],
@@ -103,7 +95,6 @@ fn inventory(value: &Value) -> [ItemStack; 36] {
     slots
 }
 
-/// Builds one compact chunk: layers fill every column, then explicit blocks.
 fn fixture_chunk(input: &Value) -> Chunk {
     let chunk_x = i32_of(&input["x"]);
     let chunk_z = i32_of(&input["z"]);
@@ -191,7 +182,6 @@ fn admit(authority: &mut AuthorityState, id: PlayerId, name: &str) -> SessionKey
     session
 }
 
-/// Rebuilds the fixture inputs as settled authority state.
 pub(crate) fn planning_fixture(text: &str) -> PlanningFixture {
     let fixture: Value = serde_json::from_str(text).expect("fixture json");
     let input = &fixture["input"];
@@ -199,7 +189,6 @@ pub(crate) fn planning_fixture(text: &str) -> PlanningFixture {
     let mut metadata = AuthorityState::try_new(limits, 42).unwrap().metadata;
     metadata.world_time_ticks = input["worldTimeTicks"].as_u64().unwrap();
     let mut authority = AuthorityState::try_new_with_metadata(limits, metadata).unwrap();
-    // Go's engine tick counter counts completed steps, as `next_tick` does.
     authority.next_tick = input["ticks"].as_u64().expect("fixture ticks");
     let dimension = Dimension::new(input["dimension"].as_u64().unwrap() as u8).unwrap();
 
@@ -326,7 +315,6 @@ pub(crate) fn planning_fixture(text: &str) -> PlanningFixture {
     }
 }
 
-/// Decoded dense planes of one expected projection.
 struct ExpectedTerrain {
     origin: BlockPos,
     ready: Vec<u8>,
@@ -570,7 +558,6 @@ pub(crate) fn companion_actor(
 #[test]
 fn planning_snapshot_requires_a_current_task() {
     let mut fixture = planning_fixture(FIXTURES[0].1);
-    // A live companion the chat book holds no task for.
     let idle = CompanionId::try_from_bytes(uuid("c0ffee00-0000-4000-8000-0000000000dd")).unwrap();
     let busy = fixture.companion;
     companion_actor(&mut fixture.authority, busy).key = ActorKey::Companion(idle);
@@ -591,7 +578,6 @@ fn planning_snapshot_requires_a_current_task() {
             field: "planning_task"
         })
     );
-    // The current-world rebuild does not depend on the task.
     assert!(matches!(
         fixture.authority.companion_current_world(idle),
         Ok(Ok(_))
@@ -712,8 +698,6 @@ fn current_world_missing_companion_is_companion_unavailable() {
 
 #[test]
 fn current_world_closed_or_failed_authority_is_outer_error_unchanged() {
-    // A failed authority: the settled-read error must come back as the
-    // outer error, exactly as stored, never as a world-changed refusal.
     let mut fixture = planning_fixture(FIXTURES[0].1);
     let companion = fixture.companion;
     let failure = ServerError::Internal {
@@ -726,7 +710,6 @@ fn current_world_closed_or_failed_authority_is_outer_error_unchanged() {
         Err(failure),
         "settled-read failure must propagate unchanged as the outer error"
     );
-    // And it is not a world-changed classification in either kind.
     assert!(!matches!(
         fixture.authority.companion_current_world(companion),
         Ok(Err(
@@ -734,11 +717,6 @@ fn current_world_closed_or_failed_authority_is_outer_error_unchanged() {
         ))
     ));
 
-    // A closed authority: mark_closed flips the phase the settled read
-    // checks, so the result must be the outer InvalidState error with the
-    // exact Closed payload, never an inner world change. Matching the
-    // outer Err here is the discrimination itself: an inner refusal would
-    // arrive as Ok(Err(_)) and fail this assertion.
     let mut closed = planning_fixture(FIXTURES[0].1);
     let companion = closed.companion;
     closed.authority.mark_closed();
@@ -756,8 +734,6 @@ fn current_world_closed_or_failed_authority_is_outer_error_unchanged() {
     );
 }
 
-/// A companion runtime record with an empty stored task, as the install
-/// seam requires of a live companion.
 pub(crate) fn companion_runtime_record(id: CompanionId) -> ActorRuntime {
     ActorRuntime {
         drag: None,
@@ -788,8 +764,6 @@ pub(crate) fn companion_runtime_record(id: CompanionId) -> ActorRuntime {
     }
 }
 
-/// A planning fixture whose companion also carries a runtime record, so
-/// the checked install seam can land a validated plan on it.
 pub(crate) fn planning_fixture_with_runtime(text: &str) -> PlanningFixture {
     let mut fixture = planning_fixture(text);
     let id = fixture.companion;
@@ -803,7 +777,6 @@ pub(crate) fn planning_fixture_with_runtime(text: &str) -> PlanningFixture {
     fixture
 }
 
-/// The stored task a companion runtime currently records.
 pub(crate) fn stored_task(
     authority: &AuthorityState,
     id: CompanionId,
@@ -820,8 +793,6 @@ pub(crate) fn stored_task(
     }
 }
 
-/// Admits one more command for a configured companion and promotes the
-/// queue head, mirroring the fixture's initial admission.
 pub(crate) fn admit_command(
     authority: &mut AuthorityState,
     id: CompanionId,
@@ -841,8 +812,6 @@ pub(crate) fn admit_command(
     authority.companion.chat.promote_heads().unwrap();
 }
 
-/// Adds a second configured companion sharing the fixture companion's
-/// position, with its own runtime, inventory, and queued command.
 pub(crate) fn add_companion(
     fixture: &mut PlanningFixture,
     id: CompanionId,
@@ -889,8 +858,6 @@ pub(crate) fn add_companion(
     admit_command(&mut fixture.authority, id, command, issuer);
 }
 
-/// Moves one online player's actor five cells along x, so a frozen
-/// follow target no longer matches the current world.
 pub(crate) fn drift_online_player(authority: &mut AuthorityState, player_id: PlayerId) {
     let actor = authority
         .residents
@@ -909,7 +876,6 @@ pub(crate) fn drift_online_player(authority: &mut AuthorityState, player_id: Pla
     actor.motion = motion(position);
 }
 
-/// Empties one companion's inventory, as if every held item left it.
 pub(crate) fn clear_companion_inventory(authority: &mut AuthorityState, id: CompanionId) {
     authority
         .residents
@@ -919,14 +885,10 @@ pub(crate) fn clear_companion_inventory(authority: &mut AuthorityState, id: Comp
         .slots = [ItemStack::default(); 36];
 }
 
-/// The unbounded per-tick work budget for runtime tests, which never
-/// construct the budget themselves.
 pub(crate) fn full_tick_budget() -> crate::contracts::TickBudget {
     crate::contracts::TickBudget::full()
 }
 
-/// Gives every player actor an empty inventory, which a whole authority
-/// tick requires and the planning fixtures do not carry.
 pub(crate) fn give_players_inventories(authority: &mut AuthorityState) {
     let players: Vec<ActorKey> = authority
         .residents

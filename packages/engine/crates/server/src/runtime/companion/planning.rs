@@ -1,15 +1,4 @@
-//! Runtime assembly for the companion plan loop.
-//!
-//! The loop owns no authority state and performs no model work itself:
-//! the Agent host dispatches and polls off the tick, outcomes are settled
-//! at the tick boundary, the core installs or finishes tasks through its
-//! checked seams, and the task runner owns all movement. One drive is one
-//! tick-boundary pass in the Go order: apply planner outcomes, expire and
-//! run tasks (inside the runner drive), then dispatch new planning. The
-//! dialogue and memory lanes keep their place in that order and are
-//! driven for real: speech lines are published, idle dialogue is
-//! dispatched through the Agent handle, and terminal memory reservations
-//! submit and poll Commit requests on the same handle.
+//! Tick-boundary companion planning, dialogue, and memory loop.
 
 use std::collections::BTreeMap;
 
@@ -29,58 +18,34 @@ use crate::core::companion_runner::TaskTimeoutMinutes;
 use crate::runtime::companion_runner::{PendingCompanionPaths, drive_companion_runners};
 use crate::state::AuthorityState;
 
-/// Bare identities and service handles one drive borrows. The lease is a
-/// plain frozen value read from the lease owner by the caller; identity
-/// minting stays with the caller so the loop never reaches for entropy.
+/// Borrowed service handles and caller-minted identity source for one planning pass.
 pub struct CompanionPlanningPorts<'a> {
-    /// Agent business handle (dispatch and poll).
     pub agent: &'a mut dyn AgentHandle,
-    /// Frozen-snapshot registry port.
     pub snapshots: &'a mut dyn SnapshotPort,
-    /// Clock for deadlines; the loop reads no other time source.
     pub clock: &'a dyn Clock,
-    /// Client instance presented on every Agent request.
     pub client: ClientInstanceId,
-    /// Agent namespace from the durable companion aggregate.
     pub namespace: NamespaceId,
-    /// Current lease and fence, if the lease owner holds one.
     pub lease: Option<(LeaseId, u64)>,
     /// Mints raw UUIDv4 bytes for request and run identities.
     pub mint_id: &'a mut dyn FnMut() -> Result<[u8; 16], ServerError>,
 }
 
-/// What one drive did, for the caller and for tests.
 #[derive(Debug, Default, PartialEq)]
 pub struct CompanionPlanningReport {
-    /// Movement actions the task runner emitted this pass.
     pub actions: Vec<(CompanionId, crate::contracts::CompanionAction)>,
-    /// Companions a new planning request was dispatched for.
     pub dispatched: Vec<CompanionId>,
-    /// Companions whose plan was installed into the core this pass.
     pub installed: Vec<CompanionId>,
-    /// Companions whose current task was finished as failed this pass.
     pub failed: Vec<(CompanionId, TaskFailure)>,
-    /// First-action envelopes the Agent host produced at install and the
-    /// loop deliberately did not submit: the task runner owns movement.
     pub ignored_first_actions: usize,
-    /// Speech lines published from dialogue install this pass.
     pub dialogue_lines: usize,
-    /// Idle (or other) dialogue requests actually submitted this pass.
     pub dialogues_dispatched: usize,
-    /// Terminal memory reservations accepted this pass.
     pub memory_reserved: usize,
-    /// Memory Commit requests submitted this pass.
     pub memory_commits_submitted: usize,
-    /// Memory Commit polls that reached a terminal outcome this pass.
     pub memory_commits_settled: usize,
 }
 
-/// Agent plan deadline handed to the host: thirty seconds from the
-/// caller's clock, mirroring the Go planner bridge default.
 const PLAN_DEADLINE_MS: i64 = 30_000;
 
-/// Finishes one companion's current task as failed through the core
-/// seam, recording it in the report when the task was really finished.
 fn finish_failed(
     state: &mut AuthorityState,
     report: &mut CompanionPlanningReport,
@@ -94,47 +59,31 @@ fn finish_failed(
     Ok(())
 }
 
-/// One tracked in-flight dispatch: the core generation it belongs to and
-/// the host attempt that names it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct TrackedDispatch {
     generation: u64,
     attempt: u64,
 }
 
-/// The companion plan loop: an Agent host plus the dispatches this loop
-/// has in flight, held across tick boundaries, and the task timeout frozen
-/// at startup that every install stamps.
+/// Holds in-flight companion planning, dialogue, and memory state across tick boundaries.
 pub struct CompanionPlanLoop {
     host: PlanHost,
     tracked: BTreeMap<CompanionId, TrackedDispatch>,
     task_timeout: TaskTimeoutMinutes,
-    /// Last known chat issuer per companion (idle dialogue + speech).
     last_issuers: BTreeMap<CompanionId, CompanionChatIssuer>,
-    /// Tick at which the next idle dialogue opportunity fires.
     idle_due_tick: BTreeMap<CompanionId, u64>,
-    /// Terminal reservations awaiting Commit submit.
     memory_reservations: BTreeMap<CompanionId, CommitReservation>,
-    /// In-flight memory Commit request ids.
     memory_commits: BTreeMap<CompanionId, AgentRequestId>,
 }
 
-/// Go `pathfind.PathWindowHorizontalRadius` — idle audience uses the same
-/// horizontal radius as the path window (16 blocks, XZ only).
 const IDLE_DIALOGUE_DISTANCE_RADIUS: f32 = 16.0;
 
-/// Go `withinIdleDialogueDistance`: dx²+dz² ≤ radius² (radius = path window).
 fn within_idle_dialogue_distance(from: [f32; 3], to: [f32; 3]) -> bool {
     let dx = from[0] - to[0];
     let dz = from[2] - to[2];
     dx * dx + dz * dz <= IDLE_DIALOGUE_DISTANCE_RADIUS * IDLE_DIALOGUE_DISTANCE_RADIUS
 }
 
-/// Go `idleDialogueAudience`: follow target online (by player id) and within
-/// path-window horizontal distance of the companion body. Restored-only skips
-/// stay with Go's `issuer.restored` when that bit is plumbed onto last_issuers;
-/// fixtures capture live issuers with `session: None`, so session absence alone
-/// is not the restored gate.
 fn idle_dialogue_audience(
     state: &AuthorityState,
     issuer: &CompanionChatIssuer,
@@ -163,9 +112,6 @@ fn idle_dialogue_audience(
 }
 
 impl CompanionPlanLoop {
-    /// An empty loop with no in-flight planning. The timeout is taken
-    /// once here and has no setter: every install of this loop's lifetime
-    /// stamps the same startup value.
     pub fn new(task_timeout: TaskTimeoutMinutes) -> Self {
         Self {
             host: PlanHost::default(),
@@ -178,7 +124,6 @@ impl CompanionPlanLoop {
         }
     }
 
-    /// The startup-frozen task timeout this loop stamps on install.
     pub fn task_timeout(&self) -> TaskTimeoutMinutes {
         self.task_timeout
     }
@@ -204,22 +149,18 @@ impl CompanionPlanLoop {
         Ok(entries)
     }
 
-    /// The Agent host, for callers that drive dialogue or inspect gates.
     pub fn host(&self) -> &PlanHost {
         &self.host
     }
 
-    /// The Agent host, mutably, for the dialogue lane's own dispatch.
     pub fn host_mut(&mut self) -> &mut PlanHost {
         &mut self.host
     }
 
-    /// Whether this loop tracks a planning dispatch for the companion.
     pub fn planning_in_flight(&self, companion: CompanionId) -> bool {
         self.tracked.contains_key(&companion)
     }
 
-    /// Publishes install-report speech lines using the current or last issuer.
     fn publish_dialogue_lines(
         &self,
         state: &mut AuthorityState,
@@ -240,7 +181,6 @@ impl CompanionPlanLoop {
         Ok(published)
     }
 
-    /// Accepts terminal reservations and submits Commit requests on `agent`.
     fn accept_memory_reservations(
         &mut self,
         agent: &mut dyn AgentHandle,
@@ -302,7 +242,6 @@ impl CompanionPlanLoop {
         Ok((reserved, submitted))
     }
 
-    /// Polls in-flight memory Commits; returns how many reached a terminal poll.
     fn poll_memory_commits(
         &mut self,
         state: &mut AuthorityState,
@@ -363,7 +302,6 @@ impl CompanionPlanLoop {
         Ok(settled)
     }
 
-    /// Dispatches idle dialogue for companions with no current/pending task.
     fn dispatch_idle_dialogues(
         &mut self,
         state: &mut AuthorityState,
@@ -401,13 +339,11 @@ impl CompanionPlanLoop {
             let Some(issuer) = self.last_issuers.get(&companion).cloned() else {
                 continue;
             };
-            // Go idleDialogueAudience: online follow target within path-window.
             if !idle_dialogue_audience(state, &issuer, companion) {
                 continue;
             }
             match self.idle_due_tick.get(&companion).copied() {
                 None => {
-                    // First idle opportunity: arm at the current tick (fires next drive).
                     self.idle_due_tick.insert(companion, now);
                     continue;
                 }

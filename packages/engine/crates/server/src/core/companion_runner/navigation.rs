@@ -4,7 +4,6 @@ pub fn plan_block_id(block: PlanBlock) -> u16 {
     block.block_id()
 }
 
-/// Block id of air.
 pub(super) const AIR_BLOCK: u16 = 0;
 
 /// Whether the eye-to-target-centre distance is within the interaction

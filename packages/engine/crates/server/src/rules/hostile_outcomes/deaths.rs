@@ -1,24 +1,11 @@
 use super::*;
 
-/// Anchor respawn height (`core.MaxY + 1`, `packages/shared/core/pos.go`):
-/// the anchor column stands above the buildable span, so the reset pose
-/// always falls back into the world instead of inside a block.
 pub(super) const ANCHOR_RESPAWN_Y: f32 = 321.0;
-/// One actor's settlement shape. A refused stage leaves nothing behind by
-/// construction (the context validates a `Compound` before applying it), so
-/// a skipped actor retries automatically on the next tick.
 pub(super) enum Settlement {
     Settled,
     Skipped,
-    /// The death settled but the teleport lane refused: the report counts the
-    /// actor both settled and rejected, so the partial settlement stays
-    /// visible.
     Partial,
 }
-/// Settles zero-health hostiles in hostile-ID ascending order, then zero-health
-/// legacy players in session order (`tick.go`). Actual source players wait for
-/// the following serial consumer. One-time gates admit only still-`Active`
-/// records, excluding already-`Dead` hostiles and reset `Respawning` players.
 pub(super) fn settle_deaths(ctx: &mut TickContext<'_>) -> Result<PhaseReport, ServerError> {
     let mut dying_hostiles = Vec::new();
     let mut dying_players = Vec::new();
@@ -76,10 +63,6 @@ pub(super) fn settle_deaths(ctx: &mut TickContext<'_>) -> Result<PhaseReport, Se
     }
     Ok(report)
 }
-/// Settles one hostile death with its deterministic loot in the same
-/// `Compound` (`settleHostileDeaths` with `dropHostileLoot`): an empty batch
-/// skips the rehearsal, an all-full ring omits the loot, and the `Dead` record
-/// still stages either way.
 pub(super) fn settle_hostile_death(
     ctx: &mut TickContext<'_>,
     environment: &EnvironmentState,
@@ -128,11 +111,6 @@ pub(super) fn settle_hostile_death(
         Err(_) => Ok(Settlement::Skipped),
     }
 }
-/// Settles one player death in a single `Compound` (`settleDeath` with
-/// `beginReset`): repack-first, per-slot ring drops with clear-on-success,
-/// full stat reset and anchor teleport. Repack-impossible preserves everything
-/// for the next tick; unplaceable slots stay with the player; corrupt spawn
-/// metadata refuses the teleport lane only.
 pub(super) fn settle_player_death(
     ctx: &mut TickContext<'_>,
     environment: &EnvironmentState,
@@ -191,9 +169,6 @@ pub(super) fn settle_player_death(
         return Ok(Settlement::Skipped);
     }
     let teleport = teleport_target(&view, &save);
-    // Death discards pending exhaustion receipts with the hunger reset,
-    // mirroring `resetHunger` zeroing the exhaustion lanes; every other
-    // actor's receipts re-note untouched.
     for (charged, kind) in ctx.take_charges() {
         if charged == key {
             continue;
@@ -209,7 +184,6 @@ pub(super) fn settle_player_death(
                 on_ground: false,
             }),
         ),
-        // A refused teleport keeps the pose: the reset still settles below.
         None => (record.dimension, record.motion),
     };
     let survival = SurvivalState::try_new(SurvivalStateParts {
@@ -269,10 +243,6 @@ pub(super) fn settle_player_death(
         Err(_) => Ok(Settlement::Skipped),
     }
 }
-/// Ready-chunk candidates of one death dimension in ring order: the death
-/// chunk first, then outward rings with column order breaking ties inside one
-/// ring (`deathDropChunks`). The set is bounded by the ready set, so the walk
-/// never touches an unloaded chunk.
 pub(crate) fn death_candidates(
     view: &AuthorityReadView<'_>,
     dimension: Dimension,
@@ -287,11 +257,6 @@ pub(crate) fn death_candidates(
     candidates.sort_by_key(|key| ring_order_key(center, key.pos));
     candidates
 }
-/// First-fit rehearsal of one whole batch over the ring candidates
-/// (`dropHostileLoot`): per-chunk `check_drop_batch` rehearsal, the first
-/// success takes the whole batch, all-full yields `None` with the death still
-/// completing. The batch is drawn once per kill and never re-rolled on a
-/// refused placement.
 pub(super) fn rehearse_loot(
     ctx: &TickContext<'_>,
     actor: ActorKey,

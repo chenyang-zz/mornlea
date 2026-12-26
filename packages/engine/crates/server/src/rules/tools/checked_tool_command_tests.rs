@@ -194,7 +194,6 @@ fn checked_tool_trace_capacity_contract_example() {
         };
         context.preload_block(BlockObservation::try_new(key, 1, 1, pos, AIR).unwrap());
     }
-    // Extended reach is a prepared trace consumer, not a default gameplay producer.
     assert!(matches!(
         prepare_tool(
             &context,

@@ -72,7 +72,6 @@ impl ChunkBlockObservations {
         self.chunks.into_values().flat_map(BTreeMap::into_values)
     }
 
-    /// Refusal returns the original whole tree; exclusive ownership prevents overlap.
     pub(crate) fn restore_chunk(&mut self, key: ChunkKey, owner: InnerMap) {
         debug_assert!(!self.chunks.contains_key(&key));
         if owner.is_empty() {
@@ -82,8 +81,6 @@ impl ChunkBlockObservations {
         self.chunks.insert(key, owner);
     }
 
-    /// Transfers existing tree nodes without visiting cells. The receiving
-    /// retirement policy owns their eventual destruction.
     pub(crate) fn take_chunk(&mut self, key: ChunkKey) -> Option<InnerMap> {
         let owner = self.chunks.remove(&key)?;
         self.len -= owner.len();
@@ -138,7 +135,6 @@ mod tests {
                     BlockPos::new(1, 2, 1),
                 ] {
                     let cell = (key(dimension, x), pos);
-                    // Detached fixtures retain supplied keys even when the value names another cell.
                     let value = observed(
                         key(Dimension::OVERWORLD, 99),
                         BlockPos::new(8, 9, 10),

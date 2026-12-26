@@ -1,27 +1,4 @@
 //! Pure companion task runner transitions.
-//!
-//! The runner is a value state machine: it receives the current tick, the
-//! world time, the companion pose and any path outcome delivered at this
-//! tick boundary, and returns effects for the caller to apply. It never
-//! waits, spawns threads, reads a clock, or touches authority state, so
-//! the same inputs always produce the same effects. Pending path work and
-//! its deferral live with the runtime caller; this module only decides.
-//!
-//! The numbers mirror the Go runner one to one: a task deadline is the
-//! world time at Running entry plus the timeout minutes converted at
-//! 1200 ticks per minute, a follow-tail plan keeps a zero deadline and
-//! never expires, path replans wait a fixed 20-tick cooldown, and the
-//! third consecutive path failure ends the task as path unreachable.
-//!
-//! Mine and place steps run through the same runner in plan step order,
-//! mirroring the Go interaction runner one to one: the companion first
-//! paths to a standing cell adjacent to the target with the go_to movement
-//! semantics, then the interaction phase holds mining or submits one
-//! placement per tick and judges completion only from settled authority
-//! observations. The block rules themselves (reach ray, mineability, break
-//! timing, product crediting, placement validity and debit) stay with the
-//! authority mining and placement providers; this module never reimplements
-//! them, it only decides which action to submit and how to read the result.
 
 use domain::{BlockPos, CompanionId, TaskFailure, TaskState};
 use engine::native::contracts::pathfind::PathGrid;
@@ -46,22 +23,14 @@ pub use pathfinding::{
     CompanionPathOutcome, CompanionPathRequest, CompanionRunnerOutput, build_path_grid,
 };
 
-/// World ticks in one minute at the fixed 20 ticks per second rate.
 pub const TICKS_PER_MINUTE: u64 = 1200;
-/// Default timeout minutes when the frozen value carries the unset form.
 pub const DEFAULT_TIMEOUT_MINUTES: u32 = 10;
-/// Fixed cooldown between path replans, in ticks.
 pub const PATH_REPLAN_COOLDOWN_TICKS: u64 = 20;
-/// Consecutive path failures that end a task as path unreachable.
 pub const MAX_CONSECUTIVE_PATH_FAILURES: u32 = 3;
-/// Horizontal distance within which a follower holds position.
 pub const FOLLOW_DISTANCE_BLOCKS: f32 = 4.0;
-/// Follower path goal drift, in blocks, that discards the current path.
 pub const FOLLOW_REPLAN_DRIFT_BLOCKS: f32 = 2.0;
 
-/// Smallest accepted task timeout, in minutes (Go `ValidateTaskTimeoutMinutes`).
 pub const MIN_TIMEOUT_MINUTES: u32 = 1;
-/// Largest accepted task timeout, in minutes (Go `ValidateTaskTimeoutMinutes`).
 pub const MAX_TIMEOUT_MINUTES: u32 = 60;
 
 #[derive(Clone, Debug, PartialEq)]
@@ -134,9 +103,7 @@ impl TaskRunner {
         }
     }
 
-    /// State restored from a stored running task: step index and deadline
-    /// carry over, while the failure budget starts full and a mine or place
-    /// step restarts from its approach, matching the Go restore discipline.
+    /// Restores step index and deadline with a full failure budget; mine/place steps restart from approach.
     pub fn restored(generation: u64, step_index: usize, deadline_ticks: u64) -> Self {
         Self {
             step_index,
@@ -144,12 +111,10 @@ impl TaskRunner {
         }
     }
 
-    /// The generation this runner serves; stale deliveries are discarded.
     pub fn generation(&self) -> u64 {
         self.generation
     }
 
-    /// Current step index within the installed plan.
     pub fn step_index(&self) -> usize {
         self.step_index
     }
@@ -159,28 +124,22 @@ impl TaskRunner {
         self.deadline_ticks
     }
 
-    /// Whether the runner currently holds a usable path.
     pub fn has_path(&self) -> bool {
         self.path.is_some()
     }
 
-    /// Whether a path request is currently outstanding.
     pub fn path_outstanding(&self) -> bool {
         self.outstanding
     }
 
-    /// Consecutive path failures recorded for this task.
     pub fn consecutive_failures(&self) -> u32 {
         self.consecutive_failures
     }
 
-    /// Whether this runner already produced a terminal effect.
     pub fn is_finished(&self) -> bool {
         self.finished
     }
 
-    /// Whether the current mine or place step finished its approach and is
-    /// in the interaction phase.
     pub fn interaction_ready(&self) -> bool {
         self.interaction_ready && self.interact_step == Some(self.step_index)
     }
@@ -236,9 +195,7 @@ impl TaskRunner {
         self.outstanding = false;
     }
 
-    /// Advances the task by one tick. Expiry is judged first, before any
-    /// movement, matching the Go tick order. A mining hold left behind by a
-    /// step the task has moved past is released in the same pass.
+    /// Advances the task by one tick, checking expiry before movement and releasing stale mining holds.
     pub fn on_tick(&mut self, steps: &[PlanStep], input: &RunnerTick) -> Vec<RunnerEffect> {
         let mut effects = self.advance(steps, input);
         self.release_finished_mining(steps, &mut effects);
@@ -266,9 +223,6 @@ impl TaskRunner {
             },
             PlanStep::Mine { .. } | PlanStep::Place { .. } => {
                 if self.interact_step != Some(self.step_index) {
-                    // A new interaction step (or a leftover from an earlier
-                    // one): its interaction memory starts over from the
-                    // approach.
                     self.interact_step = Some(self.step_index);
                     self.interaction_ready = false;
                     self.mine_progress = 0.0;
@@ -284,10 +238,6 @@ impl TaskRunner {
         if self.outstanding {
             return Vec::new();
         }
-        // Every tick revalidates the carried path against the current
-        // settled window before any waypoint is consumed: a missing or
-        // changed revision discards the path and starts the fixed
-        // cooldown, without counting a path failure.
         if self.path.is_some() && !self.path_still_valid(input) {
             self.path = None;
             self.follow_goal = None;
@@ -329,9 +279,6 @@ impl TaskRunner {
                 }];
             }
             if interaction {
-                // The approach reached the adjacent standing cell. No
-                // action is submitted on this tick; the interaction starts
-                // on the next one, keeping the one-tick observation lag.
                 self.interaction_ready = true;
                 self.replan_at = None;
                 return Vec::new();
@@ -344,8 +291,6 @@ impl TaskRunner {
         }
     }
 
-    /// Marks the current step done: a non-final step reports progress and
-    /// the final one completes the task.
     fn advance_step(&mut self, steps: &[PlanStep]) -> Vec<RunnerEffect> {
         self.step_index += 1;
         if self.step_index >= steps.len() {
@@ -357,15 +302,11 @@ impl TaskRunner {
         }]
     }
 
-    /// Ends the task with a failure reason through the finish path.
     fn fail(&mut self, reason: TaskFailure) -> Vec<RunnerEffect> {
         self.finished = true;
         vec![RunnerEffect::Finish(TaskState::Failed(reason))]
     }
 
-    /// Whether the carried path may still be used: the waypoint cursor
-    /// must be inside the path and every carried chunk revision must be
-    /// present with the same value in the current window.
     fn path_still_valid(&self, input: &RunnerTick) -> bool {
         let Some(active) = &self.path else {
             return false;
@@ -381,8 +322,6 @@ impl TaskRunner {
         })
     }
 
-    /// Resolves the dynamic follow goal for this tick, or the effects
-    /// that end or hold the task when there is no goal to chase.
     fn follow_goal_for(&mut self, input: &RunnerTick) -> Result<BlockPos, Vec<RunnerEffect>> {
         match input.follow {
             FollowObservation::Online { position } => {
@@ -397,8 +336,6 @@ impl TaskRunner {
                         .follow_goal
                         .is_some_and(|known| drifted(known, position))
                 {
-                    // The target moved on: drop the stale path and let the
-                    // caller search again toward the current goal.
                     self.path = None;
                     self.follow_goal = Some(goal);
                 }

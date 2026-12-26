@@ -70,8 +70,6 @@ fn mixed_resolved_placement_and_inventory_chain_is_atomic() {
             middle.slots[0].count = 1;
             let mut after = middle;
             after.slots[0] = ItemStack::default();
-            // Resolve against the actual inventory basis consumed at this
-            // position in the compound, then restore its initial preimage.
             if ordinary_first && !stale {
                 ctx.preload_inventory(actor, middle);
             }

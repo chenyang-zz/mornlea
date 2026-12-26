@@ -1,9 +1,6 @@
 use super::*;
 use crate::core::companion_chat::{Addressed, parse_chat_address};
 
-/// The derivation pins its exact form: the `companion-` prefix plus the
-/// lowercase hex of the first eight identity bytes, canonical and far
-/// inside the thirty-two scalar cap, and stable across calls.
 #[test]
 fn companion_name_derivation_is_canonical_and_bounded() {
     let mut bytes = [0u8; 16];
@@ -18,8 +15,6 @@ fn companion_name_derivation_is_canonical_and_bounded() {
     assert_eq!(companion_display_name(id).unwrap(), name);
 }
 
-/// The chat parser accepts the exact addressing shape and rejects every
-/// malformed or unknown form.
 #[test]
 fn chat_addressing_parses_the_frozen_shape() {
     let mut names = BTreeMap::new();

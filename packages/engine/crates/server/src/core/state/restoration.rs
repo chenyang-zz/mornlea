@@ -64,9 +64,6 @@ impl AuthorityState {
         &mut self.passive_snow
     }
 
-    /// Source-only effective session radius: a declared zero selects the
-    /// full server view bound; any other declaration keeps the publication
-    /// clamp. Non-Active sessions keep no automatic goals.
     pub(super) fn source_session_radius(&self, session: SessionKey) -> Option<u8> {
         let record = self.sessions.get(&session)?;
         if record.phase != SessionPhase::Active {
@@ -76,8 +73,6 @@ impl AuthorityState {
         Some(effective_radius(record.view_distance, bound))
     }
 
-    /// Collects the bounded automatic source owner facts over the settled
-    /// read view and the real retained source books.
     pub(crate) fn source_inputs_settled(&self) -> Result<SourceInputs, ServerError> {
         let view = self.settled_read()?;
         SourceInputs::collect(
@@ -139,7 +134,6 @@ impl AuthorityState {
                 field: "source_companion_capacity",
             });
         }
-        // All checked construction precedes the resident handoff.
         let prepared = super::super::source_companion_restore::prepare(id, anchor, body)?;
         self.residents.actors.push(prepared.actor);
         self.residents.inventories.insert(key, prepared.inventory);
@@ -157,9 +151,6 @@ impl AuthorityState {
         keys.into_iter().collect()
     }
 
-    /// Clears the publication reset marker for registered Active companions
-    /// through the module owner, with disjoint book and resident borrows and
-    /// no observer requirement.
     pub(crate) fn finish_source_companion_resets(&mut self) {
         super::super::source_companion_restore::finish_publication(
             &self.source_companions,

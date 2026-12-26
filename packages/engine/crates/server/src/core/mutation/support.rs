@@ -1,8 +1,6 @@
 use super::*;
 use world::{SupportFace, SupportType};
 
-/// One observed cell that must be air; unobserved reports `unobserved` and a
-/// non-air cell reports `Occupied`.
 pub(super) fn require_air(
     view: &AuthorityReadView<'_>,
     dimension: Dimension,
@@ -16,7 +14,6 @@ pub(super) fn require_air(
     }
 }
 
-/// Outside-world support is immutable air, not an unavailable mutation cell.
 fn placement_support_block(
     view: &AuthorityReadView<'_>,
     dimension: Dimension,
@@ -129,8 +126,6 @@ pub(super) fn placement_overlaps_player(form: u16, target: BlockPos, position: [
     placement_overlaps_body(form, target, position, 1.8)
 }
 
-/// All support offsets are checked before observation so unavailable world
-/// coordinates retain the same refusal as an unavailable support cell.
 pub(super) fn require_single_cell_support(
     view: &AuthorityReadView<'_>,
     dimension: Dimension,

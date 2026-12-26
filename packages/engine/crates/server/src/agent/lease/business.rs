@@ -13,8 +13,6 @@ impl AgentHandle for LeaseController {
                 field: "agent_request_id",
             });
         }
-        // Freeze closes planner work while finalization keeps the retained
-        // identity until release. A caller cannot borrow another namespace.
         let now = self.shared.clock.monotonic();
         let (lease_snapshot, fence_snapshot) =
             eligible_business_lease(&core, finalizer, now).ok_or_else(unavailable)?;
@@ -37,8 +35,6 @@ impl AgentHandle for LeaseController {
         let worker_cancel = cancel.clone();
         let worker_state = state.clone();
         let shared = self.shared.clone();
-        // One RPC per admission. The correlation lock also prevents the worker
-        // from publishing before its actual join is installed in the owner map.
         let join = std::thread::Builder::new()
             .spawn(move || {
                 let outcome = shared
@@ -102,8 +98,6 @@ impl AgentHandle for LeaseController {
         loop {
             let retired = {
                 let mut core = self.shared.core.lock().unwrap();
-                // Another shared handle may already have consumed the join.
-                // Proven absence completes retirement, including after a panic.
                 let Some(slot) = core.business.get(&id) else {
                     return Ok(());
                 };
@@ -114,8 +108,6 @@ impl AgentHandle for LeaseController {
                 }
             };
             if let Some(mut slot) = retired {
-                // Only a finished producer can relinquish its charged slot;
-                // joining outside the core lock consumes its outcome exactly once.
                 return slot
                     .join
                     .take()
@@ -131,8 +123,6 @@ impl AgentHandle for LeaseController {
             let expiry = match wall_expiry {
                 Some(expiry) => expiry,
                 None => {
-                    // A paused controller clock cannot extend caller ownership
-                    // waits. The real clock only bounds this retirement attempt.
                     let expiry = Instant::now()
                         .checked_add(deadline.instant().saturating_duration_since(now))
                         .ok_or(ServerError::InvalidInput { field: "deadline" })?;
@@ -157,7 +147,6 @@ impl AgentHandle for LeaseController {
     fn freeze(&mut self, clock: &dyn Clock) -> Option<FrozenLease> {
         let mut core = self.shared.core.lock().unwrap();
         if !core.closed {
-            // Fence every late outcome without relinquishing its producer handle.
             match core.control_revision.checked_add(1) {
                 Some(revision) => {
                     core.control_revision = revision;
@@ -171,8 +160,6 @@ impl AgentHandle for LeaseController {
             core.inflight = None;
         }
         if let Some(worker) = &core.worker {
-            // Freeze has no caller deadline, so it can only signal the producer.
-            // Close still owns the join if fencing overflowed or an RPC hangs.
             worker.cancel.cancel();
         }
         if core.closed {
@@ -194,7 +181,6 @@ impl AgentHandle for LeaseController {
                 });
             }
         }
-        // Release retries retain the same frozen identity until success/expiry.
         core.frozen
             .clone()
             .filter(|lease| lease.expires_at > clock.monotonic())
@@ -210,8 +196,6 @@ impl AgentHandle for LeaseController {
                 return Ok(());
             }
             let Some(frozen) = &core.frozen else {
-                // Nothing retained: the machine phase records the skip
-                // instead of inventing a receipt.
                 core.released = true;
                 return Ok(());
             };
@@ -223,7 +207,6 @@ impl AgentHandle for LeaseController {
                 return Err(ServerError::InvalidInput { field: "lease" });
             }
             if frozen.expires_at <= self.shared.clock.monotonic() {
-                // Expiry permits the skip.
                 core.released = true;
                 return Ok(());
             }
@@ -249,7 +232,6 @@ impl AgentHandle for LeaseController {
                 Ok(())
             }
             Ok(_) => Err(unavailable()),
-            // A failed release keeps the frozen identity for the retry.
             Err(error) => Err(error),
         }
     }
@@ -257,8 +239,6 @@ impl AgentHandle for LeaseController {
     fn close(&mut self, deadline: Deadline) -> Result<(), ServerError> {
         let first_close = {
             let mut core = self.shared.core.lock().unwrap();
-            // Closed phase alone may reflect revision overflow, not wire close.
-            // The separate marker makes retries resume all retained ownership.
             let first_close = !core.close_started;
             core.close_started = true;
             core.closed = true;
@@ -278,8 +258,6 @@ impl AgentHandle for LeaseController {
             first_close
         };
         if first_close {
-            // Interrupt request sockets before any producer wait. Unfinished
-            // joins remain retained if a provider cannot yet observe the signal.
             self.shared.wire.close();
         }
         let mut wall_expiry = None;
@@ -326,8 +304,6 @@ impl AgentHandle for LeaseController {
             let expiry = match wall_expiry {
                 Some(expiry) => expiry,
                 None => {
-                    // A fixed authority clock cannot extend a caller's close
-                    // budget; wall time bounds only this ownership wait.
                     let expiry = Instant::now()
                         .checked_add(deadline.instant().saturating_duration_since(now))
                         .ok_or(ServerError::InvalidInput { field: "deadline" })?;

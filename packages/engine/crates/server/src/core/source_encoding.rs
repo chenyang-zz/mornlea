@@ -54,7 +54,6 @@ impl SourceEncodeResult {
     }
 }
 impl SourceSnapshotEncoding {
-    /// A new pass requires idle, live codec ownership before any provider is driven.
     pub(crate) fn check_source_pass(&self) -> Result<(), ServerError> {
         if self.closed || self.stopping {
             return Err(ServerError::InvalidState {
@@ -86,8 +85,6 @@ impl SourceSnapshotEncoding {
         session: SessionKey,
         capture: ChunkSaveView,
     ) -> Result<ChunkEncodeRequestId, ServerError> {
-        // Relevance never replaces a capture: duplicate keys require explicit
-        // cancellation, and refused admissions consume no provider identity.
         if self.closed || self.stopping {
             return Err(ServerError::InvalidState {
                 phase: if self.closed {
@@ -147,8 +144,6 @@ impl SourceSnapshotEncoding {
                 index += 1;
                 continue;
             }
-            // Do not drive first: a cancelled started request keeps its real
-            // provider charge until its actual reply is collected.
             self.pool.cancel_encode(record.request)?;
             self.requests.remove(index);
             cancelled += 1;
@@ -205,8 +200,6 @@ impl WorkerLifecycle for SourceSnapshotEncoding {
     }
     fn close(&mut self, deadline: Deadline) -> Result<(), ServerError> {
         self.stop_new()?;
-        // Pool close cancels outstanding results. On refusal, retain this same
-        // shutdown owner for close retry, without promising result recovery.
         self.pool.close(deadline)?;
         self.requests.clear();
         self.closed = true;

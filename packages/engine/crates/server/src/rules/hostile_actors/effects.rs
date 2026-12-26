@@ -127,9 +127,6 @@ pub(super) fn hostile_burn_distant(ctx: &mut TickContext<'_>) -> Result<PhaseRep
             (false, false)
         };
 
-        // Horizon `Entity.baseTick` (ai.rs:2141-2156) runs fire damage/countdown
-        // before `Mob.aiStep` -> `burn_undead` (ai.rs:2664), so a newly ignited
-        // undead takes its first OnFire damage on the following tick.
         if entry.aux.fire_ticks > 0 {
             if wet {
                 entry.aux.fire_ticks = 0;

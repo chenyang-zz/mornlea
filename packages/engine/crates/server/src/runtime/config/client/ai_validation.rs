@@ -1,6 +1,5 @@
 use super::*;
 
-/// Mirrors `knownAIFieldKeys`; anything else under `ai` only warns.
 pub(super) const KNOWN_AI_FIELDS: [&str; 6] = [
     "companions",
     "agentService",
@@ -10,10 +9,6 @@ pub(super) const KNOWN_AI_FIELDS: [&str; 6] = [
     "taskTimeoutMinutes",
 ];
 pub(super) const RETIRED_AI_FIELDS: [&str; 3] = ["endpoint", "model", "apiKeyEnv"];
-/// Go `applyAI`. The group is only judged in depth when `companions` is a
-/// non-empty array; otherwise everything but the object shape and key
-/// collisions is ignored, retired keys included, and no [`AiConfig`] is
-/// frozen. Acceptance is unchanged from validation-only decoding.
 pub(in crate::runtime::config) fn validate_ai(
     raw: &JsonValue,
     env_is_set: &dyn Fn(&str) -> bool,
@@ -100,10 +95,8 @@ pub(in crate::runtime::config) fn validate_ai(
             go_string_into(raw, "ai.agentService.apiKeyEnv", &mut api_key_env)?;
         }
     }
-    // Mirrors `companion.TaskTimeoutDefaultMinutes`, used when the key is absent.
     let mut task_timeout_minutes = TaskTimeoutMinutes::DEFAULT;
     if let Some(raw) = lookup(fields, "taskTimeoutMinutes", "ai")? {
-        // Null leaves the zero value, which the range check then refuses.
         let minutes = super::go_int(raw, "ai.taskTimeoutMinutes")?.unwrap_or(0);
         if !TASK_TIMEOUT_MINUTES.contains(&minutes) {
             return Err(invalid(
@@ -141,8 +134,6 @@ pub(in crate::runtime::config) fn validate_ai(
                 });
             }
         }
-        // `companion.ID` is a `TextUnmarshaler`: strings must parse, null
-        // leaves the zero ID, and any other JSON kind is a type error.
         let mut id = None;
         if let Some(raw) = lookup(entry_fields, "id", &path)? {
             match raw {
@@ -175,7 +166,6 @@ pub(in crate::runtime::config) fn validate_ai(
         definitions.push((id, name));
     }
 
-    // `companion.ValidateDefinitions`.
     if definitions.len() > MAX_ACTIVE_COMPANIONS {
         return Err(invalid(
             "ai.companions",
@@ -206,8 +196,6 @@ pub(in crate::runtime::config) fn validate_ai(
         }
         seen_ids.push(*id);
         seen_names.push(name);
-        // Both constructors enforce the rules checked above, so refusal here
-        // is an internal disagreement and stays a hard error.
         let id = CompanionId::try_from_bytes(*id)
             .map_err(|_| invalid(format!("ai.companions[{index}].id"), "invalid"))?;
         let name = CompanionName::try_from_canonical(name.clone())
@@ -245,7 +233,6 @@ pub(in crate::runtime::config) fn validate_ai(
         task_timeout_minutes,
     }))
 }
-/// Go `json.Unmarshal` into `string`: null keeps the previous value.
 pub(super) fn go_string_into(
     raw: &JsonValue,
     field: &str,
@@ -263,8 +250,6 @@ pub(super) fn go_string_into(
         )),
     }
 }
-/// Go `rejectCaseFoldCollisions`: distinct map keys whose `strings.ToLower`
-/// forms collide are refused, unknown keys included.
 pub(super) fn reject_case_fold_collisions(
     fields: &JsonObject,
     path: &str,
@@ -280,7 +265,6 @@ pub(super) fn reject_case_fold_collisions(
     }
     Ok(())
 }
-/// Go `core.ParsePlayerID` plus `Valid`: canonical lowercase UUIDv4 text.
 pub(super) fn parse_uuid_v4(text: &str) -> Option<[u8; 16]> {
     let bytes = text.as_bytes();
     if bytes.len() != 36 {
@@ -306,16 +290,9 @@ pub(super) fn parse_uuid_v4(text: &str) -> Option<[u8; 16]> {
     let valid = id != [0; 16] && id[6] >> 4 == 4 && id[8] & 0xc0 == 0x80;
     valid.then_some(id)
 }
-/// Go `companion.ValidateName`: the name must equal its trimmed form, so with
-/// the whitespace ban it reduces to no whitespace, no control characters,
-/// 1..32 runes and at most 128 bytes. The domain constructor owns that rule,
-/// so the frozen definition and the accepted file can never disagree.
 pub(super) fn valid_companion_name(name: &str) -> bool {
     CompanionName::try_from_canonical(name.to_owned()).is_ok()
 }
-/// Go `AgentServiceSettings.Validate` endpoint rules. The Agent wire owns
-/// the one parser, so every endpoint this file accepts also constructs the
-/// wire with Go's dial address, `Host` header, and request target.
 pub(in crate::runtime::config) fn valid_agent_endpoint(endpoint: &str) -> bool {
     AgentEndpoint::parse(endpoint).is_ok()
 }

@@ -1,8 +1,5 @@
 use super::*;
 
-// A route has exactly ten branches. Persistent path copying retains at most
-// one current leaf per page; old paths exist only while a save/undo owns them.
-// Keeping the fixed leaf inline makes each copied leaf one node allocation.
 #[allow(clippy::large_enum_variant)]
 pub(super) enum PageNode {
     Branch {

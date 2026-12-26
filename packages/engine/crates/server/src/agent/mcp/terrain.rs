@@ -25,8 +25,6 @@ pub(super) fn find_blocks_tool(
         }
         seen.push(text);
     }
-    // Every name is text-valid before any lookup, so a schema violation is
-    // never masked by an earlier domain failure.
     let mut wanted = Vec::with_capacity(names.len());
     for name in seen {
         tool_checkpoint(lease)?;
@@ -161,10 +159,6 @@ pub(super) fn terrain_tool(lease: &SnapshotLease, input: &[u8]) -> Result<ToolSu
         false,
     )
 }
-
-// ---------------------------------------------------------------------------
-// Plan validation.
-// ---------------------------------------------------------------------------
 
 pub(super) const HINT_INVALID_SCHEMA: &str = "candidate plan does not match the strict schema";
 

@@ -104,8 +104,6 @@ struct Record {
     complete: bool,
 }
 
-/// This deterministic double executes ownership obligations without a CPU
-/// thread. Its explicit_joined flag is only a simulated lifecycle result.
 #[derive(Default)]
 struct OwnershipDouble {
     records: VecDeque<Record>,
@@ -198,7 +196,6 @@ fn eight_charges_include_started_held_and_queued_and_refusal_preserves_nodes() {
         ids.push(owner.id());
         double.submit(owner).unwrap();
     }
-    // One started label and six queued bodies accompany one held report.
     assert_eq!(double.finish_next(), Some(ids[0]));
     assert!(double.records[1].owner.is_some());
     assert_eq!(

@@ -1,51 +1,4 @@
 //! Companion action execution: intent validation, shared-exit motion, atomic placement.
-//!
-//! This provider owns the three companion batch calls, each with
-//! actor/command/internal all `None`; any other shape refuses with
-//! [`ServerError::InvalidInput`] field `"companion_call"` before effects:
-//!
-//! - `RulePhase::CompanionIntent` validates every envelope on
-//!   [`AuthorityReadView::companion_actions`] in arrival order and selects the
-//!   first valid action per companion ID. Invalid payloads, unknown or
-//!   inactive companions, and same-ID later duplicates are ignored with zero
-//!   effects and zero staged state; they count `rejected`, never error.
-//! - `RulePhase::CompanionMotion` steps every active companion through the
-//!   accepted motion kernel path: a selected `Move` steers with its
-//!   components, jump and normalized yaw, while any other selection or no
-//!   selection steps neutral input retaining the current yaw.
-//! - `RulePhase::CompanionPlacement` settles selected `Place` intents in
-//!   companion-ID byte order through the shared transaction.
-//!
-//! Selection is recomputed from the view on every call and shared with mining.
-//! Movement and placement last one tick; mining owns its separately retained
-//! hold in companion runtime, so an interrupted progress record cannot release it.
-//!
-//! Mirrored Go rows, each cited at its site:
-//!
-//! - `packages/server/sim/entity/companion_action.go` (`validCompanionAction`,
-//!   `applyCompanionActions`, `advanceActiveCompanions`): the payload defense
-//!   (move components in [-1, 1] with finite yaw, mine/place target Y in
-//!   [-64, 320), place block non-air and registered), first-valid-per-ID in
-//!   arrival order, neutral input retaining yaw for non-`Move` companions with
-//!   no persistence across ticks, and the shared player physics exit
-//!   (`TestCompanionActionSharesPlayerPhysicsExit`).
-//! - `packages/server/sim/entity/companion_placement.go`
-//!   (`settleCompanionPlacements`, `completeCompanionPlacement`): ID byte-order
-//!   settle, first-commit-wins on competing claims, and silent refusal with no
-//!   staged failure entry.
-//! - `packages/server/sim/entity/placement.go` (`normalizeYaw`): the yaw
-//!   convention `atan2(-x, -z)` normalized into [-pi, pi).
-//! - `packages/shared/physics/step.go`, `collision.go`, `submersion.go` and
-//!   `types.go`: the kernel-facing sweep, prism, grid and submersion mirrors,
-//!   identical in shape to the accepted player-motion plumbing because the Go
-//!   companion advance runs the same `StepWithTunables`.
-//!
-//! Deliberate boundaries. Provenance (generation/attempt/digest/run/snapshot)
-//! stays ingress-owned at admit time: no provider-visible gate accessor
-//! exists, so the provider never re-reads gates. Placement reuses
-//! [`resolve_companion_place`] plus [`MutationTxn::try_place`] as-is; every
-//! refusal stages nothing and counts `rejected`. Placement-before-interaction
-//! order is a reducer constraint, not provider code.
 
 use domain::{
     BlockPos, CompanionId, FiniteVec3, LookAngles, MotionState, MotionStateParts, registered_block,
@@ -61,9 +14,7 @@ use crate::core::contracts::{
 use crate::core::mutation::resolve_companion_place;
 use crate::core::state::{AuthorityReadView, TickContext};
 
-/// Lowest world Y, inclusive (`core.MinY`, `packages/shared/core/pos.go`).
 const MIN_Y: i32 = -64;
-/// Highest world Y, exclusive (`core.MaxY`).
 const MAX_Y: i32 = 320;
 
 /// The three batch calls this provider owns: intent validation, motion
@@ -95,13 +46,6 @@ pub fn run(ctx: &mut TickContext<'_>, call: RuleCall<'_>) -> Result<PhaseReport,
     }
 }
 
-/// Payload defense mirror (`validCompanionAction` in
-/// `packages/server/sim/entity/companion_action.go`): `Move` components in
-/// [-1, 1] with finite yaw, mine/place targets inside the world vertical
-/// range, and `Place` additionally non-air and registered. `MineRelease`
-/// carries no payload constraint. The envelope constructor already enforces
-/// the structural half; the provider re-checks because a raw literal can
-/// bypass it.
 fn valid_action(action: &CompanionAction) -> bool {
     match action {
         CompanionAction::Move {
@@ -118,18 +62,10 @@ fn valid_action(action: &CompanionAction) -> bool {
     }
 }
 
-/// Target vertical bound mirror (`validCompanionActionTarget`): X/Z name any
-/// column while Y must land inside the world height range.
 fn valid_target(target: BlockPos) -> bool {
     (MIN_Y..MAX_Y).contains(&target.y())
 }
 
-/// First valid action per companion ID in arrival order
-/// (`applyCompanionActions`): an envelope already holding a selection for its
-/// ID is a duplicate, an invalid payload is refused, and only `Active`
-/// [`ActorKey::Companion`] records are selectable. Returns the selections
-/// with the envelope count; the caller derives `rejected` as the ignored
-/// remainder.
 pub(crate) fn select(view: &AuthorityReadView<'_>) -> (Vec<(CompanionId, CompanionAction)>, usize) {
     let envelopes = view.companion_actions();
     let examined = envelopes.len();
@@ -165,8 +101,6 @@ pub(crate) fn select_for(
         .map(|envelope| envelope.action.clone())
 }
 
-/// Intent validation: count the arrival-order selections without staging
-/// anything, so ignored envelopes leave no effects and no staged state.
 fn run_intent(ctx: &mut TickContext<'_>) -> Result<PhaseReport, ServerError> {
     let view = ctx.read();
     let (selected, examined) = select(&view);
@@ -179,13 +113,6 @@ fn run_intent(ctx: &mut TickContext<'_>) -> Result<PhaseReport, ServerError> {
     })
 }
 
-/// Motion advance (`advanceActiveCompanions`): every active companion steps
-/// once through the shared kernels in ID byte order. A selected `Move`
-/// steers with its components, jump passthrough and normalized yaw; any
-/// other selection or none steps neutral input retaining the current yaw,
-/// following the player-motion neutral convention. Inputs never persist:
-/// the selection is recomputed from the view and only stepped actor records
-/// are staged.
 fn run_motion(ctx: &mut TickContext<'_>) -> Result<PhaseReport, ServerError> {
     let tunables = ctx
         .read()
@@ -241,11 +168,6 @@ fn run_motion(ctx: &mut TickContext<'_>) -> Result<PhaseReport, ServerError> {
     })
 }
 
-/// One authoritative physics step for a companion, mirroring the player
-/// advance shape: finite-pose gate, tick-start tunables, the kernel call
-/// over the staged grid, and the advanced actor record. A `Move` selection
-/// also turns the staged facing to the normalized action yaw; a neutral
-/// step keeps the current look.
 fn step_companion(
     ctx: &mut TickContext<'_>,
     id: CompanionId,
@@ -326,12 +248,6 @@ fn step_companion(
         })
 }
 
-/// Placement settle (`settleCompanionPlacements`): selected `Place` intents
-/// commit in companion-ID byte order through the shared transaction, so
-/// competing claims resolve first-commit-wins through the ordinary revision
-/// advance. Every refusal (stale, unobserved, consumed, missing item,
-/// competing write) stages nothing and counts `rejected`; no failure entry
-/// is staged anywhere.
 fn run_placement(ctx: &mut TickContext<'_>) -> Result<PhaseReport, ServerError> {
     let view = ctx.read();
     let (selected, _) = select(&view);

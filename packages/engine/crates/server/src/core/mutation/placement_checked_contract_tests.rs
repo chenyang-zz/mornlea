@@ -55,7 +55,6 @@ fn placement_checked_contract_missing_owned_basis() {
 
 #[test]
 fn placement_checked_contract_invalid_derived_write() {
-    // An invalid derived replacement is trusted even though its raw error has a wire shape.
     let observed = BlockObservation::try_new(
         ChunkKey {
             dimension: Dimension::OVERWORLD,

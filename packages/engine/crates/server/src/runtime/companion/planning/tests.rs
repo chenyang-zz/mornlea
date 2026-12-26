@@ -15,7 +15,6 @@ use crate::core::state::companion_planning::tests::{
     drift_online_player, motion, planning_fixture_with_runtime, stored_task,
 };
 
-/// The frozen timeout every loop in these tests is built with.
 pub(crate) fn timeout() -> TaskTimeoutMinutes {
     TaskTimeoutMinutes::try_new(7).unwrap()
 }
@@ -179,7 +178,6 @@ impl AgentHandle for FakeAgent {
 
 #[derive(Default)]
 pub(crate) struct FakeSnapshots {
-    /// Source tick of every registered planning snapshot, in order.
     pub(crate) source_ticks: Vec<u64>,
 }
 impl SnapshotPort for FakeSnapshots {
@@ -227,8 +225,6 @@ impl Rig {
         }
     }
 
-    /// Lends one ports value to `run`; minted identities keep
-    /// advancing across calls so no two requests share an id.
     pub(crate) fn with_ports<R>(&mut self, run: impl FnOnce(CompanionPlanningPorts<'_>) -> R) -> R {
         let tag = &mut self.mint_tag;
         let mut mint = || {
@@ -246,12 +242,10 @@ impl Rig {
         })
     }
 
-    /// The fake snapshot registry, to inspect registrations.
     pub(crate) fn snapshots(&self) -> &FakeSnapshots {
         &self.snapshots
     }
 
-    /// The fake Agent, to answer or inspect requests.
     pub(crate) fn agent(&mut self) -> &mut FakeAgent {
         &mut self.agent
     }
@@ -321,7 +315,6 @@ fn plan_loop_dispatches_queued_task_once_and_holds_in_flight() {
     assert_eq!(report.dispatched, vec![id]);
     assert_eq!(rig.agent.plan_requests().len(), 1);
     assert!(plan_loop.planning_in_flight(id));
-    // A second pass with the request still pending dispatches nothing.
     let report = drive(
         &mut plan_loop,
         &mut fixture.authority,
@@ -367,7 +360,6 @@ fn plan_loop_dialogue_in_flight_fails_planner_unavailable_same_drive() {
     let (mut fixture, id) = queued_fixture();
     let mut plan_loop = CompanionPlanLoop::new(timeout());
     let mut rig = Rig::new();
-    // Occupy the companion's dialogue gate directly through the host.
     let dispatch = DialogueDispatch {
         companion: id,
         generation: 1,
@@ -420,7 +412,6 @@ fn plan_loop_capacity_full_fails_planner_unavailable_same_drive() {
     let (mut fixture, id) = queued_fixture();
     let mut plan_loop = CompanionPlanLoop::new(timeout());
     let mut rig = Rig::new();
-    // Fill every worker slot with dialogue for other companions.
     for tag in 0..4u8 {
         let other = CompanionId::try_from_bytes(uuid(50 + tag)).unwrap();
         let dispatch = DialogueDispatch {
@@ -597,19 +588,12 @@ fn plan_loop_installs_and_runner_completes_without_double_drive() {
         report.ignored_first_actions, 1,
         "host first action must not drive movement"
     );
-    // Deadline stamped at Running entry from the bare frozen minutes.
     let stored = stored_task(&fixture.authority, id);
     assert_eq!(
         stored.deadline_ticks,
         stored.start_tick + u64::from(timeout().get()) * 1200
     );
     assert_ne!(stored.start_tick, 0);
-    // The runner issued its path search this pass; the outcome lands
-    // no earlier than the next pass, which completes the go_to.
-    // The path outcome lands on this pass and the runner starts
-    // moving; the loop's caller owns the physics that would move
-    // the body, so the test places the body on the goal cell the
-    // movement aimed at, and the next pass completes the step.
     let report = drive(
         &mut plan_loop,
         &mut fixture.authority,
@@ -650,7 +634,6 @@ fn plan_loop_installs_and_runner_completes_without_double_drive() {
 #[test]
 fn plan_loop_follow_tail_install_keeps_deadline_exemption() {
     let (mut fixture, id) = queued_fixture();
-    // A follow target from the frozen snapshot's online set.
     let snapshot = fixture.authority.companion_planning_snapshot(id).unwrap();
     let player = snapshot.online_players[0].player_id;
     let mut plan_loop = CompanionPlanLoop::new(timeout());
@@ -706,7 +689,6 @@ fn plan_loop_world_changed_at_install_fails_only_that_companion_and_no_replan() 
     .unwrap();
     assert_eq!(rig.agent.plan_requests().len(), 2);
     let failed_generation = rig.agent.plan_requests()[0].generation;
-    // A second FIFO command waits behind the first companion's task.
     let issuer = fixture
         .authority
         .companion_chat_queue(id)
@@ -719,8 +701,6 @@ fn plan_loop_world_changed_at_install_fails_only_that_companion_and_no_replan() 
     for request in rig.agent.plan_requests() {
         rig.agent.complete(&request, go_home_plan());
     }
-    // The first companion's body leaves before install: its current
-    // world can no longer be rebuilt, a per-companion world change.
     companion_actor(&mut fixture.authority, id).lifecycle = crate::contracts::ActorLifecycle::Dead;
     let report = drive(
         &mut plan_loop,
@@ -738,8 +718,6 @@ fn plan_loop_world_changed_at_install_fails_only_that_companion_and_no_replan() 
     );
     assert!(report.dispatched.is_empty(), "nothing re-planned this pass");
     assert_eq!(rig.agent.plan_requests().len(), 2);
-    // The next FIFO command was promoted but its body is inactive, so
-    // it stays queued, exactly as Go keeps an inactive body's task.
     let view = fixture.authority.companion_chat_queue(id).unwrap();
     assert_eq!(
         view.current.unwrap().phase,
@@ -754,8 +732,6 @@ fn plan_loop_world_changed_at_install_fails_only_that_companion_and_no_replan() 
     )
     .unwrap();
     assert_eq!(rig.agent.plan_requests().len(), 2);
-    // Once the body is active again only the NEXT command plans; the
-    // failed generation is never dispatched again.
     companion_actor(&mut fixture.authority, id).lifecycle =
         crate::contracts::ActorLifecycle::Active;
     let report = drive(
@@ -783,10 +759,6 @@ fn plan_loop_world_changed_at_install_fails_only_that_companion_and_no_replan() 
 
 #[test]
 fn plan_loop_next_fifo_task_dispatches_same_drive_after_install_failure() {
-    // Go applies planner outcomes before dispatchPlanning in one tick
-    // (companion_manager.go:432,439), and dispatchPlanning promotes the
-    // freed FIFO head with BeginHead (:1045) and dispatches it in the
-    // same pass. The failed command itself is never re-planned.
     let (mut fixture, id) = queued_fixture();
     let mut plan_loop = CompanionPlanLoop::new(timeout());
     let mut rig = Rig::new();
@@ -809,8 +781,6 @@ fn plan_loop_next_fifo_task_dispatches_same_drive_after_install_failure() {
         .issuer
         .clone();
     admit_command(&mut fixture.authority, id, "again", issuer);
-    // A follow target outside the frozen online set: rejected at
-    // install, terminal for the current task only.
     let stranger = PlayerId::try_from_bytes(uuid(99)).unwrap();
     let plan = crate::contracts::AgentPlan::try_new(
         "follow".to_owned(),
@@ -845,7 +815,6 @@ fn plan_loop_next_fifo_task_dispatches_same_drive_after_install_failure() {
 }
 
 fn place_plan(block: crate::contracts::PlanBlock) -> crate::contracts::AgentPlan {
-    // Air above the companion's standing cell, inside a ready chunk.
     crate::contracts::AgentPlan::try_new(
         "place".to_owned(),
         vec![PlanStep::Place {
@@ -860,9 +829,6 @@ fn place_plan(block: crate::contracts::PlanBlock) -> crate::contracts::AgentPlan
 
 #[test]
 fn plan_loop_frozen_place_inventory_fails_invalid_plan() {
-    // Go decode-time check (planner.go:282-284) against the frozen
-    // snapshot is InvalidPlan (companion_agent.go:666-669 ->
-    // companion_manager.go:605-606); the stored reason is visible.
     let (mut fixture, id) = queued_fixture();
     let mut plan_loop = CompanionPlanLoop::new(timeout());
     let mut rig = Rig::new();
@@ -876,7 +842,6 @@ fn plan_loop_frozen_place_inventory_fails_invalid_plan() {
     )
     .unwrap();
     let request = rig.agent.plan_requests()[0].clone();
-    // The fixture companion holds cobblestone, never stone.
     rig.agent
         .complete(&request, place_plan(crate::contracts::PlanBlock::Stone));
     let report = drive(
@@ -898,9 +863,6 @@ fn plan_loop_frozen_place_inventory_fails_invalid_plan() {
 
 #[test]
 fn plan_loop_frozen_mine_not_mineable_fails_invalid_plan() {
-    // Go decode-time check (planner.go:268-276) against the frozen
-    // snapshot is InvalidPlan (companion_agent.go:666-669 ->
-    // companion_manager.go:605-606); the stored reason is visible.
     let (mut fixture, id) = queued_fixture();
     let mut plan_loop = CompanionPlanLoop::new(timeout());
     let mut rig = Rig::new();
@@ -914,8 +876,6 @@ fn plan_loop_frozen_mine_not_mineable_fails_invalid_plan() {
     )
     .unwrap();
     let request = rig.agent.plan_requests()[0].clone();
-    // Air above the standing cell: readable in the frozen projection
-    // but never mineable; the current world is unchanged.
     let plan = crate::contracts::AgentPlan::try_new(
         "mine".to_owned(),
         vec![PlanStep::Mine {
@@ -945,8 +905,6 @@ fn plan_loop_frozen_mine_not_mineable_fails_invalid_plan() {
 
 #[test]
 fn plan_loop_current_place_inventory_fails_world_changed() {
-    // Go install-time revalidation against the current snapshot
-    // (companion_manager.go:651-653) fails as WorldChanged (:586-588).
     let (mut fixture, id) = queued_fixture();
     let mut plan_loop = CompanionPlanLoop::new(timeout());
     let mut rig = Rig::new();
@@ -964,7 +922,6 @@ fn plan_loop_current_place_inventory_fails_world_changed() {
         &request,
         place_plan(crate::contracts::PlanBlock::Cobblestone),
     );
-    // The held cobblestone leaves the companion after the freeze.
     clear_companion_inventory(&mut fixture.authority, id);
     let report = drive(
         &mut plan_loop,
@@ -1014,7 +971,6 @@ fn plan_loop_outer_authority_error_propagates_unchanged_and_fails_nobody() {
         error, failure,
         "the settled-read error propagates unchanged"
     );
-    // Nobody was failed or dropped: the task is still Planning.
     let view = fixture.authority.companion_chat_queue(id).unwrap();
     assert_eq!(
         view.current.unwrap().phase,
@@ -1039,7 +995,6 @@ fn plan_loop_outcome_for_replaced_task_discarded_silently() {
     .unwrap();
     let request = rig.agent.plan_requests()[0].clone();
     rig.agent.complete(&request, go_home_plan());
-    // The task ends outside the loop before its outcome lands.
     let issuer = fixture
         .authority
         .companion_chat_queue(id)
@@ -1056,8 +1011,6 @@ fn plan_loop_outcome_for_replaced_task_discarded_silently() {
             DomainTaskState::Failed(TaskFailure::PlannerUnavailable),
         )
         .unwrap();
-    // The manual finish above emitted exactly one failed fact; this
-    // call drains it, so anything counted afterwards is new.
     assert_eq!(failed_facts(&mut fixture.authority), 1);
     let report = drive(
         &mut plan_loop,
@@ -1073,7 +1026,6 @@ fn plan_loop_outcome_for_replaced_task_discarded_silently() {
         0,
         "the stale outcome adds no failure"
     );
-    // The companion can still plan its next command: nothing wedged.
     admit_command(&mut fixture.authority, id, "again", issuer);
     drive(
         &mut plan_loop,
@@ -1101,7 +1053,6 @@ fn plan_loop_identity_mismatch_clears_gate_and_fails_task() {
     )
     .unwrap();
     let request = rig.agent.plan_requests()[0].clone();
-    // Echo the plan under a different run identity than dispatched.
     let mut response = PlanResponse {
         leased: request.leased.clone(),
         run_id: RunId::try_from_bytes(uuid(77)).unwrap(),
@@ -1146,7 +1097,6 @@ fn plan_loop_identity_mismatch_clears_gate_and_fails_task() {
             .current
             .is_none()
     );
-    // And the next command can plan immediately.
     admit_command(&mut fixture.authority, id, "again", issuer);
     drive(
         &mut plan_loop,
@@ -1202,15 +1152,12 @@ fn plan_loop_follow_target_drift_at_install_is_world_changed() {
     );
 }
 
-/// Dialogue lane: a completed Dialogue RPC is drained, installed, and
-/// published as ChatBody::Speech — real send + receive in the tick.
 #[test]
 fn plan_loop_dialogue_line_publishes_speech_after_agent_roundtrip() {
     let (mut fixture, id) = queued_fixture();
     let mut plan_loop = CompanionPlanLoop::new(timeout());
     let mut rig = Rig::new();
     let mut pending = PendingCompanionPaths::new();
-    // Take planning so last_issuers is populated for speech publish.
     drive(
         &mut plan_loop,
         &mut fixture.authority,
@@ -1266,8 +1213,6 @@ fn plan_loop_dialogue_line_publishes_speech_after_agent_roundtrip() {
     assert_eq!(speech, 1, "speech fact must be published");
 }
 
-/// Idle dialogue lane: after the companion is idle with a remembered
-/// issuer, the next armed drive submits a real Dialogue Idle RPC.
 #[test]
 fn plan_loop_idle_dialogue_submits_after_arm() {
     let (mut fixture, id) = queued_fixture();
@@ -1282,7 +1227,6 @@ fn plan_loop_idle_dialogue_submits_after_arm() {
         &mut rig,
     )
     .unwrap();
-    // Fail the plan so the companion becomes idle with last_issuers set.
     let plan = rig.agent.plan_requests()[0].clone();
     rig.agent.fail(
         &plan,
@@ -1291,7 +1235,6 @@ fn plan_loop_idle_dialogue_submits_after_arm() {
             status: 503,
         },
     );
-    // Failing the plan clears the current task; idle arms on that same drive.
     let report = drive(
         &mut plan_loop,
         &mut fixture.authority,
@@ -1301,7 +1244,6 @@ fn plan_loop_idle_dialogue_submits_after_arm() {
     )
     .unwrap();
     assert_eq!(report.dialogues_dispatched, 0, "fail drive only arms idle");
-    // Next drive fires the armed idle dialogue.
     let report = drive(
         &mut plan_loop,
         &mut fixture.authority,
@@ -1320,8 +1262,6 @@ fn plan_loop_idle_dialogue_submits_after_arm() {
     assert_eq!(idle, 1, "idle Dialogue must be submitted on the agent");
 }
 
-/// Idle audience refuses when the online issuer is outside the path-window
-/// horizontal radius (Go withinIdleDialogueDistance).
 #[test]
 fn plan_loop_idle_dialogue_skips_when_issuer_out_of_range() {
     let (mut fixture, id) = queued_fixture();
@@ -1333,7 +1273,6 @@ fn plan_loop_idle_dialogue_skips_when_issuer_out_of_range() {
         .unwrap()
         .issuer
         .player_id;
-    // Path window radius is 16; drift 5 cells per call — eight times → 40.
     for _ in 0..8 {
         crate::core::state::companion_planning::tests::drift_online_player(
             &mut fixture.authority,

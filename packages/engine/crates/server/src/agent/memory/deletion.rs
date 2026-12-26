@@ -42,7 +42,6 @@ impl MemoryOwner {
             new_epoch,
             tombstone,
         };
-        // A retry keeps the original tombstone identity after HTTP retirement.
         if let Some(retained) = self.delete_intents.get(&companion) {
             if *retained != intent {
                 return Err(ServerError::InvalidInput {

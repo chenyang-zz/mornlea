@@ -77,7 +77,6 @@ impl<'a> TickContext<'a> {
                         .into_iter()
                         .filter_map(|reference| owner.record(*key, reference))
                         .map(|mut record| {
-                            // Replay aliases name the materialized chunk, not the old tick basis.
                             record.revision = revisions[key];
                             record
                         })
@@ -152,7 +151,6 @@ impl<'a> TickContext<'a> {
         if !matches!(actor, ActorKey::Player(_)) {
             return Err(ServerError::InvalidInput { field: "actor" });
         }
-        // At most one suppression entry per online player.
         let limit = usize::from(MAX_PLAYERS);
         if !self.suppressed_mining.contains(&actor) && self.suppressed_mining.len() >= limit {
             return Err(ServerError::Capacity {
