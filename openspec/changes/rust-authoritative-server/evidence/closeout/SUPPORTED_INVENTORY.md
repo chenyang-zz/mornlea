@@ -4,7 +4,7 @@ The opt-in `--serve` binary owns one world on loopback. The LAN default remains 
 
 ## Supported outcomes
 
-The [checker](check_supported_inventory.py) joins every ID in the [Go inventory](../../../../../testdata/runtime-migration/server/capability-inventory.json) to Rust tests. It takes 71 bindings from the [historical mapping](../../../../../zcode-37-r3-evidence/inventory-binding-v2.json). Seven event rows now use projection tests covering chat, forgotten chunks, companion spawn and despawn, and remote player spawn, state and despawn. Historical test results do not count toward this run.
+The [checker](check_supported_inventory.py) joins every ID in the [Go inventory](../../../../../testdata/runtime-migration/server/capability-inventory.json) to Rust tests. It takes 71 bindings from the [historical mapping](inventory-binding-v2.json). Seven event rows now use projection tests covering chat, forgotten chunks, companion spawn and despawn, and remote player spawn, state and despawn. Historical test results do not count toward this run.
 
 On the working tree based on `4ce494b9c`, all 78 outcomes mapped to 70 distinct passing Rust tests. A test can cover multiple outcomes. The checker prints one row per outcome and fails on duplicate IDs, missing rows, failed tests, or any selector without exactly one passing result. This checks the supported inventory. The full suites also cover source fixture digests, replay determinism, malformed input, transport parity and recovery.
 
