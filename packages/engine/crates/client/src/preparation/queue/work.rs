@@ -11,6 +11,26 @@ impl PreparationQueue {
         self.parallel_near
     }
 
+    pub(crate) fn has_pending_or_completed_section(
+        &self,
+        epoch: SessionEpoch,
+        dimension: Dimension,
+        section: SectionKey,
+        content_revision: u64,
+    ) -> bool {
+        let terrain = TerrainKey::Section(section);
+        let matches = |key: &PreparedResourceKey| {
+            key.epoch() == epoch
+                && key.dimension() == dimension
+                && *key.key() == terrain
+                && key.content_revision() == content_revision
+                && !self.is_stale_delivery(key)
+        };
+        self.pending.iter().any(|unit| {
+            !unit.cancelled.load(std::sync::atomic::Ordering::Relaxed) && matches(unit.job.key())
+        }) || self.completed.iter().any(|unit| matches(unit.result.key()))
+    }
+
     pub(super) fn worker_bytes(&self) -> usize {
         self.workers.as_deref().map_or(0, Workers::bytes)
     }

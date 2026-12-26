@@ -97,6 +97,14 @@ fn held_revision(view: &ProjectionView<'_>, dimension: Dimension, chunk: ChunkPo
         .copied()
 }
 
+fn held_section_revision(
+    view: &ProjectionView<'_>,
+    dimension: Dimension,
+    section: crate::preparation::SectionKey,
+) -> Option<u64> {
+    view.mirror().world().section_revision(dimension, section)
+}
+
 /// The visibility class of one full terrain key; it always matches the key
 /// tag, which the checked record constructor enforces again.
 fn visibility_of(key: &TerrainKey) -> TerrainVisibility {

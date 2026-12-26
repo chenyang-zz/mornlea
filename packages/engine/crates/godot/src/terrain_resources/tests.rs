@@ -618,3 +618,25 @@ fn terrain_shaders_do_not_require_mesh_normals() {
         assert!(!code.contains("NORMAL"));
     }
 }
+
+#[test]
+fn software_terrain_targets_apple_software_renderer_and_linux_llvmpipe() {
+    use super::uses_software_terrain;
+
+    for (os, adapter, expected) in [
+        ("macos", "Apple Software Renderer", true),
+        ("macos", "Apple M2", false),
+        ("macos", "llvmpipe (LLVM 20.1.2, 256 bits)", false),
+        ("linux", "llvmpipe (LLVM 20.1.2, 256 bits)", true),
+        ("linux", "LLVMPIPE", true),
+        ("linux", "AMD Radeon RX 7900 XTX", false),
+        ("linux", "Apple Software Renderer", false),
+        ("windows", "llvmpipe (LLVM 20.1.2, 256 bits)", false),
+    ] {
+        assert_eq!(
+            uses_software_terrain(os, adapter),
+            expected,
+            "os={os} adapter={adapter}"
+        );
+    }
+}

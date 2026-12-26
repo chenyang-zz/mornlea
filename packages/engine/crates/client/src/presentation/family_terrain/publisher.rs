@@ -121,7 +121,7 @@ impl TerrainPublisher {
                 if let TerrainKey::LodTile(tile) = *key.key()
                     && let Some(source) = queue.replacement_source(&key)
                     && let TerrainKey::Section(section) = source.key()
-                    && held_revision(view, source.dimension(), section.chunk())
+                    && held_section_revision(view, source.dimension(), *section)
                         == Some(source.content_revision())
                 {
                     selection.cancel_replacement(tile);
@@ -240,7 +240,7 @@ impl TerrainPublisher {
         }
         match key.key() {
             TerrainKey::Section(section)
-                if held_revision(view, key.dimension(), section.chunk())
+                if held_section_revision(view, key.dimension(), *section)
                     == Some(key.content_revision()) =>
             {
                 self.summaries
@@ -271,7 +271,7 @@ impl TerrainPublisher {
         }
         match key.key() {
             TerrainKey::Section(section) => {
-                held_revision(view, key.dimension(), section.chunk())
+                held_section_revision(view, key.dimension(), *section)
                     == Some(key.content_revision())
             }
             TerrainKey::LodTile(tile) => {

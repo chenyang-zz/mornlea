@@ -13,6 +13,20 @@ struct Column {
     ready: u32,
 }
 
+fn section_is_live(
+    queue: &PreparationQueue,
+    key: &PreparedResourceKey,
+    dimension: Dimension,
+    section: crate::preparation::SectionKey,
+    current_revision: Option<u64>,
+) -> bool {
+    current_revision.is_some_and(|current| {
+        current == key.content_revision()
+            || (queue.streaming_near()
+                && queue.has_pending_or_completed_section(key.epoch(), dimension, section, current))
+    })
+}
+
 fn coverage<'a>(
     view: &ProjectionView<'_>,
     selection: &LodSelection,
@@ -27,7 +41,13 @@ fn coverage<'a>(
             continue;
         };
         if let Some(&required) = surfaces.get(key)
-            && held_revision(view, dimension, section.chunk()) == Some(key.content_revision())
+            && section_is_live(
+                queue,
+                key,
+                dimension,
+                *section,
+                held_section_revision(view, dimension, *section),
+            )
         {
             let column = sections.entry(section.chunk()).or_default();
             column.required |= required;
@@ -177,10 +197,10 @@ impl TerrainPublisher {
                 TerrainKey::Section(_) if incoming.contains(key.key()) => retire.push(key),
                 TerrainKey::Section(section) => {
                     let chunk = section.chunk();
-                    let revision = held_revision(view, key.dimension(), chunk);
+                    let revision = held_section_revision(view, key.dimension(), section);
                     let tile = lod::tile_from_chunk(chunk);
                     let waiting = revision.is_none() && selection.waiting_for_shell(tile);
-                    if revision == Some(key.content_revision()) || waiting {
+                    if section_is_live(queue, &key, key.dimension(), section, revision) || waiting {
                         kept.push(key);
                     } else {
                         retire.push(key);

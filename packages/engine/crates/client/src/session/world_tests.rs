@@ -526,7 +526,15 @@ fn neighbor_stamps_cover_local_edits_and_remote_sky_changes() {
         assert_eq!(stamps(&world, si), expected, "window {si}");
     }
     assert_eq!(
+        world.mesh_neighborhood(dim, east).unwrap().stamps(Some(4))[4],
+        Some(3)
+    );
+    assert_eq!(
         world.mesh_neighborhood(dim, east).unwrap().stamps(Some(23))[4],
+        Some(1)
+    );
+    assert_eq!(
+        world.mesh_neighborhood(dim, east).unwrap().stamps(None)[4],
         Some(3)
     );
     world
@@ -534,6 +542,54 @@ fn neighbor_stamps_cover_local_edits_and_remote_sky_changes() {
         .unwrap();
     assert_eq!(stamps(&world, 1), 2);
     assert_eq!(stamps(&world, 10), 4);
+}
+
+#[test]
+fn opaque_same_optics_and_noop_edits_limit_invalidation_to_the_edited_section() {
+    use domain::blocks::{DIRT, GRASS, STONE};
+    let limits = ClientLimits::try_new().unwrap();
+    let mut world = WorldConfirmed::default();
+    let dim = Dimension::OVERWORLD;
+    let center = ChunkPos::new(0, 0);
+    let east = ChunkPos::new(1, 0);
+    world
+        .apply_snapshot(&snapshot(dim, center, 1, [STONE; 24]), &limits)
+        .unwrap();
+    world
+        .apply_snapshot(&snapshot(dim, east, 1, [GRASS; 24]), &limits)
+        .unwrap();
+
+    world
+        .apply_changes(&delta(east, 1, &[(0, 69, 0, DIRT)]), &limits)
+        .unwrap();
+    for si in 0..24u8 {
+        let east_center = world.mesh_neighborhood(dim, east).unwrap().stamps(Some(si))[4];
+        let seen_by_center = world
+            .mesh_neighborhood(dim, center)
+            .unwrap()
+            .stamps(Some(si))[7];
+        assert_eq!(
+            east_center,
+            Some(if si == 8 { 2 } else { 1 }),
+            "center {si}"
+        );
+        assert_eq!(seen_by_center, Some(1), "neighbor {si}");
+    }
+
+    world
+        .apply_changes(&delta(east, 2, &[(0, 69, 0, DIRT)]), &limits)
+        .unwrap();
+    assert_eq!(
+        world.mesh_neighborhood(dim, east).unwrap().stamps(Some(8))[4],
+        Some(2)
+    );
+    assert_eq!(
+        world
+            .mesh_neighborhood(dim, center)
+            .unwrap()
+            .stamps(Some(8))[7],
+        Some(1)
+    );
 }
 
 #[test]

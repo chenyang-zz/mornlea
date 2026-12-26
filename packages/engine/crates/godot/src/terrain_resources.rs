@@ -126,6 +126,14 @@ struct ServerRenderBackend {
     software: Option<software::TerrainPass>,
 }
 
+fn uses_software_terrain(target_os: &str, adapter: &str) -> bool {
+    match target_os {
+        "macos" => adapter == "Apple Software Renderer",
+        "linux" => adapter.to_ascii_lowercase().contains("llvmpipe"),
+        _ => false,
+    }
+}
+
 /// The production backend constructor, in the `production_core_calls`
 /// style. Never call it from cargo tests: without a live Godot engine the
 /// first singleton access is not a decodable failure.
@@ -135,9 +143,10 @@ pub(crate) fn production_render_backend(
     scenario: Rid,
     atlas: Rc<TerrainAtlas>,
 ) -> Result<Box<dyn RenderBackend>, (u32, String)> {
-    let software = if cfg!(target_os = "macos")
-        && RenderingServer::singleton().get_video_adapter_name() == "Apple Software Renderer"
-    {
+    let adapter = RenderingServer::singleton()
+        .get_video_adapter_name()
+        .to_string();
+    let software = if uses_software_terrain(std::env::consts::OS, &adapter) {
         let viewport = node.get_viewport().ok_or_else(|| {
             (
                 abi::STATUS_INPUT_REJECTED,
