@@ -67,7 +67,7 @@ use crate::state::{AuthorityReadView, TickContext};
 /// `packages/shared/core/recipe.go`).
 const CRAFTING_GRID_SLOTS: usize = 9;
 
-const WORKBENCH_BLOCK: u16 = 45;
+const WORKBENCH_BLOCK: u16 = domain::blocks::WORKBENCH;
 
 /// One trimmed fixed-shape recipe (`core.RecipePattern`,
 /// `packages/shared/core/recipe.go`). Cells stay in the stride-3 layout: the

@@ -237,14 +237,9 @@ pub struct AuthorityState {
     /// candidate batch. The reducer moves it across the tick exactly like the
     /// source book, so retained travel survives tick boundaries.
     passive_snow: PassiveSnowBook,
-    /// Per-session publication view state for the tick-end projection.
-    /// Entries appear lazily during projection and leave at retirement.
     session_views: BTreeMap<SessionKey, SessionView>,
-    /// Plain trusted-observer enable flag (config wiring is gap 3).
     trusted_observer_enabled: bool,
-    /// Attached trusted observers; capped at `MAX_TRUSTED_OBSERVERS`.
     trusted_observers: BTreeMap<SessionKey, trusted_observer::TrustedObserverRecord>,
-    trusted_observer_generation: u64,
     path_scratch: Option<engine::native::contracts::pathfind::PathScratch>,
     mob_light_scratch: Option<crate::rules::mobs::light::MobLightScratch>,
 }

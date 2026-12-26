@@ -21,8 +21,8 @@ const WINDOW_Z: usize = WINDOW[2] as usize;
 const WINDOW_COLUMNS: usize = WINDOW_X * WINDOW_Z;
 const RADIUS_XZ: i32 = (WINDOW_X as i32 - 1) / 2;
 const RADIUS_Y: i32 = (WINDOW_Y as i32 - 1) / 2;
-const WORLD_MIN_Y: i32 = -64;
-const WORLD_MAX_Y: i32 = 320;
+const WORLD_MIN_Y: i32 = domain::MIN_Y;
+const WORLD_MAX_Y: i32 = domain::MAX_Y;
 /// Ready-but-empty column height sentinel.
 const EMPTY_COLUMN_HEIGHT: i32 = WORLD_MIN_Y - 1;
 /// Exposed block summary cap; traversal stops once it is reached.
