@@ -36,6 +36,28 @@ fn terminal_disconnect_reason(reason: &CloseReason) -> String {
 }
 
 impl MornleaFeatureHost {
+    pub(crate) fn hud_hidden(&self) -> bool {
+        self.hud_hidden
+    }
+
+    pub(crate) fn toggle_hud_hidden(&mut self) -> bool {
+        self.hud_hidden = !self.hud_hidden;
+        self.hud_hidden
+    }
+
+    pub(crate) fn third_person(&self) -> bool {
+        self.third_person
+    }
+
+    pub(crate) fn set_third_person(&mut self, third_person: bool) {
+        self.third_person = third_person;
+    }
+
+    pub(super) fn reset_hud_view_state(&mut self) {
+        self.hud_hidden = false;
+        self.third_person = false;
+    }
+
     pub(super) fn dispatch_tick(&mut self) {
         let (Some(mut bridge), Some(token), Some(epoch)) =
             (self.bridge.clone(), self.rust_token, self.rust_epoch)
@@ -92,6 +114,7 @@ impl MornleaFeatureHost {
             self.terrain_stats = None;
             self.ui_mode = DesktopUiMode::Playing;
             self.debug_overlay_open = false;
+            self.reset_hud_view_state();
             for (_, instance) in &mut self.instances {
                 if let super::mounted::MountedFeature::DesktopInput(input) = instance {
                     input.bind_mut().leave_scene_on_disconnect();
