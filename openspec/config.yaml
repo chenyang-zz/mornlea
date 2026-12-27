@@ -1,9 +1,0 @@
-schema: spec-driven
-
-context: |
-  Mornlea is an independent voxel game. Project guidance is indexed in AGENTS.md.
-  Current architecture: docs/architecture.md
-  Target architecture: docs/architecture-target.md
-  Runtime interfaces: docs/runtime-interface-architecture.md
-  Version contracts: docs/notes/compatibility.md
-  Documentation standards: instructions/documentation.md
