@@ -3,26 +3,27 @@ use domain::{
     is_smelting_product, item_stack_limit, smelting_output,
 };
 
-const ITEM_ID_MAX: u16 = 66;
+const ITEM_ID_MAX: u16 = 72;
 
 fn go_item_stack_limit(item: u16) -> Option<u8> {
     match item {
         1..=9 | 14..=29 | 34..=46 | 53 | 54 | 57 | 63 | 64 => Some(64),
-        10..=13 | 30..=33 | 47..=52 | 55 | 56 | 58..=62 | 65 => Some(1),
+        10..=13 | 30..=33 | 47..=52 | 55 | 56 | 58..=62 | 65..=71 => Some(1),
         _ => None,
     }
 }
 
 fn go_durability_max(item: u16) -> Option<u16> {
     match item {
-        10 | 30 | 48 => Some(131),
-        11 | 31 | 49 => Some(250),
+        10 | 30 | 48 | 66 => Some(131),
+        11 | 31 | 49 | 67 => Some(250),
         47 => Some(59),
         58 => Some(165),
         59 => Some(240),
         60 => Some(225),
         61 => Some(195),
         62 => Some(384),
+        70 => Some(238),
         _ => None,
     }
 }
@@ -74,7 +75,7 @@ fn items_locations_item_tables_match_the_go_source_for_every_id() {
 
     assert_eq!(item_stack_limit(ITEM_ID_MAX), None);
     assert_eq!(item_stack_limit(ITEM_ID_MAX + 1), None);
-    assert_eq!(registered_items().count(), 65);
+    assert_eq!(registered_items().count(), 71);
     assert!(registered_items().all(|item| item_stack_limit(item).is_some()));
 }
 

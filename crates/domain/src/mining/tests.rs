@@ -73,7 +73,16 @@ fn horizon_ground_tick_counts_and_harvest_rules() {
         (8, ITEM_STONE_PICKAXE, 23, 23, true),
         (8, ITEM_IRON_PICKAXE, 15, 15, true),
         (85, ITEM_NONE, 10, 10, false),
+        (85, ITEM_STONE_SHOVEL, 1, 1, true),
+        (85, ITEM_IRON_SHOVEL, 1, 1, true),
+        (86, ITEM_STONE_SHOVEL, 1, 1, true),
+        (87, ITEM_STONE_SHOVEL, 1, 1, true),
+        (88, ITEM_STONE_SHOVEL, 1, 1, true),
         (25, ITEM_NONE, 20, 20, false),
+        (25, ITEM_STONE_SHOVEL, 2, 2, true),
+        (25, ITEM_IRON_SHOVEL, 1, 1, true),
+        (22, ITEM_NONE, 24, 24, true),
+        (22, ITEM_SHEARS, 5, 5, true),
         (20, ITEM_NONE, 9, 9, true),
         (19, ITEM_NONE, 6, 6, true),
         (19, ITEM_WOODEN_SWORD, 4, 4, true),
@@ -121,6 +130,9 @@ fn broken_tools_match_bare_hand_speed_drop_and_wear() {
         ITEM_BROKEN_STONE_SWORD,
         ITEM_BROKEN_IRON_SWORD,
         ITEM_BROKEN_BOW,
+        ITEM_BROKEN_STONE_SHOVEL,
+        ITEM_BROKEN_IRON_SHOVEL,
+        ITEM_BROKEN_SHEARS,
     ];
     for item in broken_items {
         for block in 0..90u16 {

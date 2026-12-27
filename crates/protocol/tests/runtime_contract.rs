@@ -2048,7 +2048,7 @@ fn inventory_state_rejects_unknown_selected_and_malformed_payload() {
         protocol::InventoryState::decode(&trailing),
         Err(protocol::ProtocolError::TrailingBytes)
     );
-    assert!(protocol::ItemStack::try_new(66, 1, 0).is_err());
+    assert!(protocol::ItemStack::try_new(72, 1, 0).is_err());
     let mut hotbar = empty_hotbar;
     hotbar[3] = protocol::ItemStack::try_new(65, 1, 0).expect("item");
     let encoded =

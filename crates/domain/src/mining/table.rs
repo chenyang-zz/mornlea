@@ -1,7 +1,7 @@
 use crate::blocks::{COBBLESTONE, STONE};
 use crate::items::{
-    ITEM_IRON_HOE, ITEM_IRON_PICKAXE, ITEM_IRON_SWORD, ITEM_STONE_HOE, ITEM_STONE_PICKAXE,
-    ITEM_STONE_SWORD, ITEM_WOODEN_SWORD,
+    ITEM_IRON_HOE, ITEM_IRON_PICKAXE, ITEM_IRON_SHOVEL, ITEM_IRON_SWORD, ITEM_SHEARS,
+    ITEM_STONE_HOE, ITEM_STONE_PICKAXE, ITEM_STONE_SHOVEL, ITEM_STONE_SWORD, ITEM_WOODEN_SWORD,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -195,6 +195,27 @@ const fn tool_spec(item: u16) -> ToolSpec {
             kind: ToolKind::Hoe,
             tier: ToolTier::Iron,
             speed: 6.0,
+            damage_per_block: 1,
+            sword: false,
+        },
+        ITEM_STONE_SHOVEL => ToolSpec {
+            kind: ToolKind::Shovel,
+            tier: ToolTier::Stone,
+            speed: 4.0,
+            damage_per_block: 1,
+            sword: false,
+        },
+        ITEM_IRON_SHOVEL => ToolSpec {
+            kind: ToolKind::Shovel,
+            tier: ToolTier::Iron,
+            speed: 6.0,
+            damage_per_block: 1,
+            sword: false,
+        },
+        ITEM_SHEARS => ToolSpec {
+            kind: ToolKind::Shears,
+            tier: ToolTier::Hand,
+            speed: 5.0,
             damage_per_block: 1,
             sword: false,
         },
