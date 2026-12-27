@@ -1,5 +1,3 @@
-//! Headless GDExtension probe for validating texture-pack composition over the bundled base atlas.
-
 use std::path::Path;
 
 use godot::prelude::*;

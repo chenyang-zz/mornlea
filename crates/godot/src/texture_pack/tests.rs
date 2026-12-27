@@ -4,10 +4,10 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use super::broken::broken_variant;
-use super::compose::{DecodedPack, build_layer, compose, validate_alpha};
+use super::compose::{DecodedPack, DecodedSlotTexture, build_layer, compose, validate_alpha};
 use super::slots::{
     AlphaRule, BASE_LAYER_COUNT, BROKEN_TOOL_PAIRS, BreakMaterial, LAYER_BYTES, LEVEL0_BYTES,
-    SLOTS, ToolShape, uses_cutout_mip,
+    SLOTS, SlotDef, ToolShape, mip_alpha_for_layer,
 };
 use super::source::{
     PACK_MANIFEST_LIMIT, PACK_TEXTURE_LIMIT, SelectionSaver, discover, discover_with_manifests,
@@ -46,10 +46,10 @@ fn solid_tile(r: u8, g: u8, b: u8, a: u8) -> [u8; LEVEL0_BYTES] {
     tile
 }
 
-fn slot_index(name: &str) -> usize {
+fn slot_by_name(name: &str) -> &'static SlotDef {
     SLOTS
         .iter()
-        .position(|s| s.name == name)
+        .find(|s| s.name == name)
         .unwrap_or_else(|| panic!("missing slot {name}"))
 }
 
@@ -61,7 +61,7 @@ fn base_atlas_mips_match_every_layer() {
         let expected = &BASE_ATLAS[offset..offset + LAYER_BYTES];
         let mut level0 = [0u8; LEVEL0_BYTES];
         level0.copy_from_slice(&expected[..LEVEL0_BYTES]);
-        let rebuilt = build_layer(&level0, uses_cutout_mip(layer as u16));
+        let rebuilt = build_layer(&level0, mip_alpha_for_layer(layer as u16));
         assert_eq!(&rebuilt[..], expected, "mip mismatch on base layer {layer}");
     }
 }
@@ -115,8 +115,6 @@ fn broken_variant_tailors_each_shape_and_handles_edge_tiles() {
         outputs.insert(derived);
     }
 
-    // Distinct tool families and materials produce multiple distinct fracture profiles rather than
-    // one uniform diagonal crop.
     assert!(
         outputs.len() >= 6,
         "expected distinct per-tool fracture silhouettes, got {}",
@@ -164,47 +162,61 @@ fn slot_table_is_unique_bounded_and_covers_pastelcraft() {
 
 #[test]
 fn compose_enforces_priority_fallthrough_and_broken_derivation() {
-    let stone_idx = slot_index("stone");
-    let dirt_idx = slot_index("dirt");
-    let pick_idx = slot_index("stone_pickaxe");
-    let broken_pick_idx = slot_index("broken_stone_pickaxe");
-    let iron_pick_idx = slot_index("iron_pickaxe");
-    let broken_iron_pick_idx = slot_index("broken_iron_pickaxe");
+    let stone_slot = slot_by_name("stone");
+    let dirt_slot = slot_by_name("dirt");
+    let pick_slot = slot_by_name("stone_pickaxe");
+    let broken_pick_slot = slot_by_name("broken_stone_pickaxe");
+    let iron_pick_slot = slot_by_name("iron_pickaxe");
+    let broken_iron_pick_slot = slot_by_name("broken_iron_pickaxe");
 
     let high_pack = DecodedPack {
         name: "High".to_string(),
         textures: vec![
-            (stone_idx, solid_tile(10, 20, 30, 255)),
-            (broken_iron_pick_idx, solid_tile(99, 88, 77, 255)),
+            DecodedSlotTexture {
+                slot: stone_slot,
+                rgba: solid_tile(10, 20, 30, 255),
+            },
+            DecodedSlotTexture {
+                slot: broken_iron_pick_slot,
+                rgba: solid_tile(99, 88, 77, 255),
+            },
         ],
     };
     let low_pack = DecodedPack {
         name: "Low".to_string(),
         textures: vec![
-            (stone_idx, solid_tile(1, 2, 3, 255)),
-            (dirt_idx, solid_tile(40, 50, 60, 255)),
-            (pick_idx, solid_tile(200, 100, 50, 255)),
-            (iron_pick_idx, solid_tile(210, 110, 60, 255)),
+            DecodedSlotTexture {
+                slot: stone_slot,
+                rgba: solid_tile(1, 2, 3, 255),
+            },
+            DecodedSlotTexture {
+                slot: dirt_slot,
+                rgba: solid_tile(40, 50, 60, 255),
+            },
+            DecodedSlotTexture {
+                slot: pick_slot,
+                rgba: solid_tile(200, 100, 50, 255),
+            },
+            DecodedSlotTexture {
+                slot: iron_pick_slot,
+                rgba: solid_tile(210, 110, 60, 255),
+            },
         ],
     };
 
     let out = compose(BASE_ATLAS, &[high_pack, low_pack]).expect("compose");
-    let stone_layer = usize::from(SLOTS[stone_idx].layer) * LAYER_BYTES;
-    let dirt_layer = usize::from(SLOTS[dirt_idx].layer) * LAYER_BYTES;
-    let grass_layer = usize::from(SLOTS[slot_index("grass_top")].layer) * LAYER_BYTES;
-    let broken_pick_layer = usize::from(SLOTS[broken_pick_idx].layer) * LAYER_BYTES;
-    let broken_iron_layer = usize::from(SLOTS[broken_iron_pick_idx].layer) * LAYER_BYTES;
+    let stone_layer = usize::from(stone_slot.layer) * LAYER_BYTES;
+    let dirt_layer = usize::from(dirt_slot.layer) * LAYER_BYTES;
+    let grass_layer = usize::from(slot_by_name("grass_top").layer) * LAYER_BYTES;
+    let broken_pick_layer = usize::from(broken_pick_slot.layer) * LAYER_BYTES;
+    let broken_iron_layer = usize::from(broken_iron_pick_slot.layer) * LAYER_BYTES;
 
-    // Higher pack overrides lower pack for stone.
     assert_eq!(&out[stone_layer..stone_layer + 4], &[10, 20, 30, 255]);
-    // Missing slot in high pack falls through to low pack.
     assert_eq!(&out[dirt_layer..dirt_layer + 4], &[40, 50, 60, 255]);
-    // Slot missing in both falls through to base.
     assert_eq!(
         &out[grass_layer..grass_layer + LAYER_BYTES],
         &BASE_ATLAS[grass_layer..grass_layer + LAYER_BYTES]
     );
-    // Derived broken tool replaces base when intact came from a pack and broken did not.
     let expected_broken = broken_variant(
         &solid_tile(200, 100, 50, 255),
         ToolShape::Pickaxe,
@@ -214,7 +226,6 @@ fn compose_enforces_priority_fallthrough_and_broken_derivation() {
         &out[broken_pick_layer..broken_pick_layer + LEVEL0_BYTES],
         &expected_broken[..]
     );
-    // Explicit broken PNG from a pack wins over derivation.
     assert_eq!(
         &out[broken_iron_layer..broken_iron_layer + 4],
         &[99, 88, 77, 255]
@@ -232,7 +243,10 @@ fn compose_rejects_invalid_alpha_with_pack_and_slot_names() {
         assert!(validate_alpha(&tile, rule).is_err());
         let pack = DecodedPack {
             name: "BadAlpha".to_string(),
-            textures: vec![(slot_index(slot_name), tile)],
+            textures: vec![DecodedSlotTexture {
+                slot: slot_by_name(slot_name),
+                rgba: tile,
+            }],
         };
         let err = compose(BASE_ATLAS, &[pack]).unwrap_err().to_string();
         assert!(err.contains("BadAlpha"), "missing pack name in: {err}");
@@ -265,8 +279,6 @@ fn source_discovers_sorted_packs_and_persists_selection() {
     let names: Vec<_> = found.iter().map(|d| d.dir_name.as_str()).collect();
     assert_eq!(names, vec![" My Pack ", "alpha", "zeta"]);
 
-    // Leading/trailing spaces in real directory names survive persistence verbatim; blank and
-    // traversal entries are still ignored.
     let raw_selection = "\nzeta\n   \n My Pack \n\nalpha\nzeta\n../escape\n";
     let parsed = parse_selection(raw_selection);
     assert_eq!(parsed, vec!["zeta", " My Pack ", "alpha"]);
@@ -320,7 +332,7 @@ fn selection_saver_serializes_burst_writes_in_application_order() {
             let selection = vec![format!("pack_{i}")];
             assert!(saver.enqueue(root.clone(), selection));
         }
-    } // Drop flushes and joins the single writer thread.
+    }
 
     assert!(errors.lock().unwrap().is_empty());
     assert_eq!(load_selection(&root), vec!["pack_31".to_string()]);
@@ -332,7 +344,6 @@ fn source_enforces_size_limits_regular_files_and_ignores_unknown_pngs() {
     let root = temp_dir("limits");
     let _guard = TempCleanup(root.clone());
 
-    // Valid pack with an unknown texture file.
     let good = root.join("good");
     fs::create_dir_all(good.join("textures")).unwrap();
     fs::write(good.join("pack.json"), b"{\"format\":1,\"name\":\"Good\"}").unwrap();
@@ -340,9 +351,8 @@ fn source_enforces_size_limits_regular_files_and_ignores_unknown_pngs() {
     fs::write(good.join("textures/stone.png"), b"fake-png").unwrap();
     let raw = read_pack(&good, "good").expect("read valid pack");
     assert_eq!(raw.textures.len(), 1);
-    assert_eq!(SLOTS[raw.textures[0].0].name, "stone");
+    assert_eq!(raw.textures[0].slot.name, "stone");
 
-    // Oversized manifest rejected.
     let big_manifest = root.join("big_manifest");
     fs::create_dir_all(&big_manifest).unwrap();
     fs::write(
@@ -352,7 +362,6 @@ fn source_enforces_size_limits_regular_files_and_ignores_unknown_pngs() {
     .unwrap();
     assert!(read_pack(&big_manifest, "big_manifest").is_err());
 
-    // Oversized known texture rejected.
     let big_tex = root.join("big_tex");
     fs::create_dir_all(big_tex.join("textures")).unwrap();
     fs::write(
@@ -368,7 +377,6 @@ fn source_enforces_size_limits_regular_files_and_ignores_unknown_pngs() {
     let err = read_pack(&big_tex, "big_tex").unwrap_err();
     assert!(err.contains("stone"), "missing slot name in: {err}");
 
-    // Non-regular slot entry (directory named stone.png) rejected.
     let non_reg = root.join("non_reg");
     fs::create_dir_all(non_reg.join("textures/stone.png")).unwrap();
     fs::write(

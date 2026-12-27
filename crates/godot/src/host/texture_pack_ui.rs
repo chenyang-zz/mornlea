@@ -1,5 +1,3 @@
-//! In-game and pre-connect Texture Packs selection overlay styled after `ConnectOverlay`.
-
 mod state;
 
 use std::collections::BTreeMap;

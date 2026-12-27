@@ -1,11 +1,9 @@
-//! Pure atlas composition, mip generation, alpha validation, and broken-tool derivation.
-
 use std::fmt;
 
 use super::broken::broken_variant;
 use super::slots::{
-    AlphaRule, BROKEN_TOOL_PAIRS, LAYER_BYTES, LEVEL0_BYTES, SLOTS, TILE_SIDE, slot_by_layer,
-    uses_cutout_mip,
+    AlphaRule, BROKEN_TOOL_PAIRS, LAYER_BYTES, LEVEL0_BYTES, MipAlphaMode, SlotDef, TILE_SIDE,
+    mip_alpha_for_layer, slot_by_layer,
 };
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -50,15 +48,18 @@ impl fmt::Display for PackError {
     }
 }
 
-/// Decoded pack textures ready to composite over the base atlas.
+#[derive(Clone, Debug)]
+pub(crate) struct DecodedSlotTexture {
+    pub(crate) slot: &'static SlotDef,
+    pub(crate) rgba: [u8; LEVEL0_BYTES],
+}
+
 #[derive(Clone, Debug)]
 pub(crate) struct DecodedPack {
     pub(crate) name: String,
-    /// Pairs of `(slot_index_in_SLOTS, rgba8_16x16_pixels)`.
-    pub(crate) textures: Vec<(usize, [u8; LEVEL0_BYTES])>,
+    pub(crate) textures: Vec<DecodedSlotTexture>,
 }
 
-/// Validates that a 16x16 RGBA8 tile satisfies the slot's render-pass alpha rule.
 pub(crate) fn validate_alpha(pixels: &[u8; LEVEL0_BYTES], rule: AlphaRule) -> Result<(), String> {
     match rule {
         AlphaRule::Opaque => {
@@ -91,11 +92,10 @@ pub(crate) fn validate_alpha(pixels: &[u8; LEVEL0_BYTES], rule: AlphaRule) -> Re
     }
 }
 
-/// Builds a full 1364-byte layer (mips 16/8/4/2/1) from a 16x16 RGBA8 level-0 image.
-///
-/// Cutout layers preserve the maximum alpha of each 2x2 parent block so thin silhouettes do not
-/// vanish under cutout discard; all other layers box-average RGBA channels equally.
-pub(crate) fn build_layer(level0: &[u8; LEVEL0_BYTES], cutout_mip: bool) -> [u8; LAYER_BYTES] {
+pub(crate) fn build_layer(
+    level0: &[u8; LEVEL0_BYTES],
+    mip_alpha: MipAlphaMode,
+) -> [u8; LAYER_BYTES] {
     let mut out = [0u8; LAYER_BYTES];
     out[..LEVEL0_BYTES].copy_from_slice(level0);
 
@@ -118,17 +118,18 @@ pub(crate) fn build_layer(level0: &[u8; LEVEL0_BYTES], cutout_mip: bool) -> [u8;
                         + u16::from(out[p11 + c]);
                     out[dst + c] = (sum / 4) as u8;
                 }
-                out[dst + 3] = if cutout_mip {
-                    out[p00 + 3]
+                out[dst + 3] = match mip_alpha {
+                    MipAlphaMode::MaxAlpha => out[p00 + 3]
                         .max(out[p10 + 3])
                         .max(out[p01 + 3])
-                        .max(out[p11 + 3])
-                } else {
-                    let sum = u16::from(out[p00 + 3])
-                        + u16::from(out[p10 + 3])
-                        + u16::from(out[p01 + 3])
-                        + u16::from(out[p11 + 3]);
-                    (sum / 4) as u8
+                        .max(out[p11 + 3]),
+                    MipAlphaMode::BoxAverage => {
+                        let sum = u16::from(out[p00 + 3])
+                            + u16::from(out[p10 + 3])
+                            + u16::from(out[p01 + 3])
+                            + u16::from(out[p11 + 3]);
+                        (sum / 4) as u8
+                    }
                 };
             }
         }
@@ -140,12 +141,37 @@ pub(crate) fn build_layer(level0: &[u8; LEVEL0_BYTES], cutout_mip: bool) -> [u8;
     out
 }
 
-/// Composites `stack` (ordered highest-priority first) over `base`.
-///
-/// The highest-priority pack providing a slot wins; missing slots fall through to lower packs and
-/// finally to `base`. When a broken tool slot falls through to `base` while its intact tool slot
-/// came from a pack, the broken layer is derived from the composed intact level-0 image.
-pub(crate) fn compose(base: &[u8], stack: &[DecodedPack]) -> Result<Vec<u8>, PackError> {
+fn validate_pack(pack: &DecodedPack, layer_count: usize) -> Result<(), PackError> {
+    for entry in &pack.textures {
+        let layer = usize::from(entry.slot.layer);
+        if layer >= layer_count {
+            return Err(PackError::slot(
+                &pack.name,
+                entry.slot.name,
+                format!("layer {layer} out of range ({layer_count})"),
+            ));
+        }
+        if let Err(reason) = validate_alpha(&entry.rgba, entry.slot.alpha) {
+            return Err(PackError::slot(&pack.name, entry.slot.name, reason));
+        }
+    }
+    Ok(())
+}
+
+fn overlay_pack(pack: &DecodedPack, out: &mut [u8], overridden: &mut [bool]) {
+    for entry in &pack.textures {
+        let layer = usize::from(entry.slot.layer);
+        let built = build_layer(&entry.rgba, entry.slot.mip_alpha);
+        let offset = layer * LAYER_BYTES;
+        out[offset..offset + LAYER_BYTES].copy_from_slice(&built);
+        overridden[layer] = true;
+    }
+}
+
+pub(crate) fn compose(
+    base: &[u8],
+    packs_highest_first: &[DecodedPack],
+) -> Result<Vec<u8>, PackError> {
     if base.is_empty() || !base.len().is_multiple_of(LAYER_BYTES) {
         return Err(PackError::manifest(
             "base",
@@ -153,35 +179,14 @@ pub(crate) fn compose(base: &[u8], stack: &[DecodedPack]) -> Result<Vec<u8>, Pac
         ));
     }
     let layer_count = base.len() / LAYER_BYTES;
+    for pack in packs_highest_first {
+        validate_pack(pack, layer_count)?;
+    }
+
     let mut out = base.to_vec();
     let mut overridden = vec![false; layer_count];
-
-    // Iterate lowest-to-highest priority so higher packs overwrite lower ones, while validating
-    // every texture in every enabled pack so malformed files always fail loudly.
-    for pack in stack.iter().rev() {
-        for &(slot_idx, ref pixels) in &pack.textures {
-            let Some(slot) = SLOTS.get(slot_idx) else {
-                return Err(PackError::manifest(
-                    &pack.name,
-                    format!("unknown slot index {slot_idx}"),
-                ));
-            };
-            let layer = usize::from(slot.layer);
-            if layer >= layer_count {
-                return Err(PackError::slot(
-                    &pack.name,
-                    slot.name,
-                    format!("layer {layer} out of range ({layer_count})"),
-                ));
-            }
-            if let Err(reason) = validate_alpha(pixels, slot.alpha) {
-                return Err(PackError::slot(&pack.name, slot.name, reason));
-            }
-            let built = build_layer(pixels, uses_cutout_mip(slot.layer));
-            let offset = layer * LAYER_BYTES;
-            out[offset..offset + LAYER_BYTES].copy_from_slice(&built);
-            overridden[layer] = true;
-        }
+    for pack in packs_highest_first.iter().rev() {
+        overlay_pack(pack, &mut out, &mut overridden);
     }
 
     for spec in BROKEN_TOOL_PAIRS {
@@ -203,7 +208,7 @@ pub(crate) fn compose(base: &[u8], stack: &[DecodedPack]) -> Result<Vec<u8>, Pac
                     "broken tool derivation produced an empty image",
                 ));
             }
-            let built = build_layer(&derived, uses_cutout_mip(spec.broken_layer));
+            let built = build_layer(&derived, mip_alpha_for_layer(spec.broken_layer));
             let broken_offset = broken * LAYER_BYTES;
             out[broken_offset..broken_offset + LAYER_BYTES].copy_from_slice(&built);
         }

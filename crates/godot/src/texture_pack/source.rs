@@ -1,12 +1,10 @@
-//! Pure std filesystem discovery, bounded reading, and serialized selection persistence.
-
 use std::fs::{self, File};
 use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc;
 use std::thread;
 
-use super::slots::SLOTS;
+use super::slots::{SLOTS, SlotDef};
 
 pub(crate) const PACK_DIR_NAME: &str = "texturepacks";
 pub(crate) const SELECTION_FILE_NAME: &str = "texture_packs.txt";
@@ -28,14 +26,18 @@ pub(crate) struct DiscoveredPack {
 }
 
 #[derive(Clone, Debug)]
+pub(crate) struct RawSlotTexture {
+    pub(crate) slot: &'static SlotDef,
+    pub(crate) png_bytes: Vec<u8>,
+}
+
+#[derive(Clone, Debug)]
 pub(crate) struct RawPack {
     pub(crate) dir_name: String,
     pub(crate) manifest_bytes: Vec<u8>,
-    pub(crate) textures: Vec<(usize, Vec<u8>)>,
+    pub(crate) textures: Vec<RawSlotTexture>,
 }
 
-/// Single-writer background queue that persists `texture_packs.txt` in strict application order,
-/// preventing concurrent temporary-file collisions or stale overwrites.
 pub(crate) struct SelectionSaver {
     tx: Option<mpsc::Sender<(PathBuf, Vec<String>)>>,
     handle: Option<thread::JoinHandle<()>>,
@@ -46,8 +48,6 @@ impl SelectionSaver {
         let (tx, rx) = mpsc::channel::<(PathBuf, Vec<String>)>();
         let handle = thread::spawn(move || {
             while let Ok(mut pending) = rx.recv() {
-                // Coalesce burst saves for the same directory while preserving strict order across
-                // different directories.
                 loop {
                     match rx.try_recv() {
                         Ok(next) if next.0 == pending.0 => pending = next,
@@ -95,7 +95,6 @@ pub(crate) fn selection_path(user_data_dir: &Path) -> PathBuf {
     user_data_dir.join(SELECTION_FILE_NAME)
 }
 
-/// Discovers candidate pack directories containing a `pack.json`, sorted by directory name.
 pub(crate) fn discover(root: &Path) -> Vec<PackDir> {
     let Ok(entries) = fs::read_dir(root) else {
         return Vec::new();
@@ -109,7 +108,6 @@ pub(crate) fn discover(root: &Path) -> Vec<PackDir> {
         if !meta.file_type().is_dir() {
             continue;
         }
-        // Inspect without opening so a pack.json FIFO cannot block discovery.
         if fs::symlink_metadata(path.join("pack.json")).is_err() {
             continue;
         }
@@ -128,10 +126,6 @@ pub(crate) fn discover(root: &Path) -> Vec<PackDir> {
     found
 }
 
-/// Discovers packs under `root` and reads each `pack.json` with regular-file and 4 KiB limits.
-///
-/// Non-regular files (symlinks, directories, FIFOs) and oversized manifests yield `None` so
-/// display labels fall back to `dir_name` without blocking or exhausting memory.
 pub(crate) fn discover_with_manifests(root: &Path) -> Vec<DiscoveredPack> {
     discover(root)
         .into_iter()
@@ -146,8 +140,6 @@ pub(crate) fn discover_with_manifests(root: &Path) -> Vec<DiscoveredPack> {
         .collect()
 }
 
-/// Parses `texture_packs.txt`, skipping blank or invalid lines while preserving exact directory
-/// names (including leading or trailing spaces) and priority order.
 pub(crate) fn parse_selection(text: &str) -> Vec<String> {
     let mut out = Vec::new();
     for line in text.lines() {
@@ -183,7 +175,6 @@ pub(crate) fn load_selection(user_data_dir: &Path) -> Vec<String> {
     parse_selection(&text)
 }
 
-/// Atomically writes `texture_packs.txt` via a sibling temporary file and rename.
 pub(crate) fn save_selection(user_data_dir: &Path, enabled: &[String]) -> Result<(), String> {
     fs::create_dir_all(user_data_dir)
         .map_err(|err| format!("create user data directory failed: {err}"))?;
@@ -198,7 +189,6 @@ pub(crate) fn save_selection(user_data_dir: &Path, enabled: &[String]) -> Result
     })
 }
 
-/// Reads a pack manifest and all present known slot PNGs with regular-file and size checks.
 pub(crate) fn read_pack(dir: &Path, dir_name: &str) -> Result<RawPack, String> {
     let meta = fs::symlink_metadata(dir)
         .map_err(|err| format!("pack \"{dir_name}\": cannot inspect directory: {err}"))?;
@@ -218,15 +208,16 @@ pub(crate) fn read_pack(dir: &Path, dir_name: &str) -> Result<RawPack, String> {
         if !tex_meta.file_type().is_dir() {
             return Err(format!("pack \"{dir_name}\": textures is not a directory"));
         }
-        for (slot_idx, slot) in SLOTS.iter().enumerate() {
+        for slot in SLOTS {
             let file_path = textures_dir.join(format!("{}.png", slot.name));
             if !file_path.exists() && fs::symlink_metadata(&file_path).is_err() {
                 continue;
             }
-            let bytes = read_regular_limited(&file_path, PACK_TEXTURE_LIMIT).map_err(|reason| {
-                format!("pack \"{dir_name}\" slot \"{}\": {reason}", slot.name)
-            })?;
-            textures.push((slot_idx, bytes));
+            let png_bytes =
+                read_regular_limited(&file_path, PACK_TEXTURE_LIMIT).map_err(|reason| {
+                    format!("pack \"{dir_name}\" slot \"{}\": {reason}", slot.name)
+                })?;
+            textures.push(RawSlotTexture { slot, png_bytes });
         }
     }
 

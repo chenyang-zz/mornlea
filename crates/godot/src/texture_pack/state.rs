@@ -1,5 +1,3 @@
-//! Main-thread texture-pack state, worker coordination, and Godot PNG/JSON decoding.
-
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -13,8 +11,8 @@ use godot::prelude::*;
 
 use crate::bridge::ATLAS_PIXELS_PATH;
 
-use super::compose::{DecodedPack, PackError, compose};
-use super::slots::{LAYER_BYTES, LEVEL0_BYTES, SLOTS};
+use super::compose::{DecodedPack, DecodedSlotTexture, PackError, compose};
+use super::slots::{LAYER_BYTES, LEVEL0_BYTES};
 use super::source::{
     DiscoveredPack, PACK_FORMAT_VERSION, PACK_NAME_MAX_BYTES, RawPack, SelectionSaver,
     discover_with_manifests, load_selection, packs_root, read_pack,
@@ -101,7 +99,6 @@ fn load_base_pixels() -> Option<Rc<[u8]>> {
     Some(rc)
 }
 
-/// Returns the currently active composed atlas bytes (loading the bundled base on first access).
 pub(crate) fn active_pixels() -> Option<Rc<[u8]>> {
     if let Some(active) = STATE.with(|cell| cell.borrow().active_pixels.clone()) {
         return Some(active);
@@ -117,7 +114,6 @@ pub(crate) fn active_pixels() -> Option<Rc<[u8]>> {
     })
 }
 
-/// Monotonic generation counter incremented whenever the active atlas pixels change.
 pub(crate) fn generation() -> u64 {
     STATE.with(|cell| cell.borrow().generation)
 }
@@ -144,7 +140,6 @@ pub(crate) fn user_data_dir() -> Option<PathBuf> {
     STATE.with(|cell| cell.borrow().user_data_dir.clone())
 }
 
-/// Starts loading the saved selection from `<user_data_dir>/texture_packs.txt` on a worker thread.
 pub(crate) fn start_saved_selection(user_data_dir: PathBuf) {
     set_user_data_dir(user_data_dir.clone());
     let _ = active_pixels();
@@ -169,13 +164,10 @@ pub(crate) fn start_saved_selection(user_data_dir: PathBuf) {
     let _ = request_catalog_refresh(catalog_dir);
 }
 
-/// Starts a background scan of `<user_data_dir>/texturepacks/` with bounded regular-file manifest
-/// reads and returns the most recently cached catalog snapshot so the UI never blocks.
 pub(crate) fn request_catalog_refresh(user_data_dir: PathBuf) -> Option<CatalogSnapshot> {
     let (tx, rx) = mpsc::channel();
     let cached = STATE.with(|cell| {
         let mut state = cell.borrow_mut();
-        // Replacing `pending_catalog` drops the previous receiver so stale scans are ignored.
         state.pending_catalog = Some(PendingCatalog { rx });
         state.catalog.clone()
     });
@@ -186,7 +178,6 @@ pub(crate) fn request_catalog_refresh(user_data_dir: PathBuf) -> Option<CatalogS
     cached
 }
 
-/// Polls any in-flight catalog scan and parses manifest display names on the main thread.
 pub(crate) fn poll_catalog() -> Option<CatalogSnapshot> {
     let scanned = STATE.with(|cell| {
         let mut state = cell.borrow_mut();
@@ -234,7 +225,6 @@ fn build_catalog_snapshot(packs: Vec<DiscoveredPack>) -> CatalogSnapshot {
     }
 }
 
-/// Requests an asynchronous reload with `enabled` (ordered highest-priority first).
 pub(crate) fn request_apply(enabled: Vec<String>) -> Result<(), String> {
     let dir = user_data_dir().ok_or_else(|| "user data directory unavailable".to_string())?;
     if is_loading() {
@@ -263,7 +253,6 @@ pub(crate) fn request_apply(enabled: Vec<String>) -> Result<(), String> {
     Ok(())
 }
 
-/// Polls any in-flight pack load on the main thread and applies decoded pixels atomically.
 pub(crate) fn poll() -> Option<ApplyOutcome> {
     let worker_result = STATE.with(|cell| {
         let mut state = cell.borrow_mut();
@@ -373,7 +362,6 @@ fn read_stack(user_data_dir: &Path, enabled: &[String]) -> Result<Vec<RawPack>, 
     Ok(packs)
 }
 
-/// Synchronously composes a single pack directory over the base atlas for headless checks.
 pub(crate) fn probe_pack(dir: &Path) -> ProbeResult {
     let Some(base) = load_base_pixels() else {
         return ProbeResult {
@@ -408,11 +396,13 @@ pub(crate) fn probe_pack(dir: &Path) -> ProbeResult {
 fn decode_raw_pack(raw: RawPack) -> Result<DecodedPack, PackError> {
     let name = parse_manifest(&raw.manifest_bytes, &raw.dir_name, true)?;
     let mut textures = Vec::with_capacity(raw.textures.len());
-    for (slot_idx, bytes) in raw.textures {
-        let slot_name = SLOTS.get(slot_idx).map_or("unknown", |s| s.name);
-        let pixels =
-            decode_png_16x16(&bytes).map_err(|reason| PackError::slot(&name, slot_name, reason))?;
-        textures.push((slot_idx, pixels));
+    for entry in raw.textures {
+        let rgba = decode_png_16x16(&entry.png_bytes)
+            .map_err(|reason| PackError::slot(&name, entry.slot.name, reason))?;
+        textures.push(DecodedSlotTexture {
+            slot: entry.slot,
+            rgba,
+        });
     }
     Ok(DecodedPack { name, textures })
 }

@@ -193,7 +193,6 @@ impl Sheet {
         (self.texture.borrow().get_height() / 16).max(1)
     }
 
-    /// Re-bakes the sprite sheet in place if the active texture-pack generation changed.
     pub(crate) fn refresh(&self) -> bool {
         let next_gen = texture_pack::generation();
         if self.generation.get() == next_gen {

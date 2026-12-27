@@ -1,5 +1,3 @@
-//! Pure state machine and row projection for the Texture Packs overlay.
-
 use std::collections::BTreeMap;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -111,7 +109,6 @@ impl TexturePackUiState {
         if let Some(pos) = self.draft.iter().position(|name| name == folder) {
             self.draft.remove(pos);
         } else if self.discovered.iter().any(|name| name == folder) {
-            // Newly enabled packs start at the top of the priority stack.
             self.draft.insert(0, folder.to_string());
         }
         self.status.clear();
@@ -137,7 +134,6 @@ impl TexturePackUiState {
         }
     }
 
-    /// Returns `Some(draft)` if an async apply should start, or `None` if already closed/unchanged.
     pub(crate) fn begin_done(&mut self) -> Option<Vec<String>> {
         if self.loading {
             return None;

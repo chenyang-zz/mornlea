@@ -1,20 +1,20 @@
-//! Single source of truth for texture-pack slot names, atlas layers, and alpha rules.
-
 #[cfg(test)]
 pub(crate) const BASE_LAYER_COUNT: usize = 179;
 pub(crate) const TILE_SIDE: usize = 16;
 pub(crate) const LEVEL0_BYTES: usize = TILE_SIDE * TILE_SIDE * 4;
 pub(crate) const LAYER_BYTES: usize = (16 * 16 + 8 * 8 + 4 * 4 + 2 * 2 + 1) * 4;
 
-/// Alpha rule matching the terrain render pass for each slot.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum AlphaRule {
-    /// Every texel must have alpha 255.
     Opaque,
-    /// Every texel must have binary alpha (0 or 255).
     Cutout,
-    /// Any alpha value is permitted (water, cracks, entities, item icons).
     Any,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum MipAlphaMode {
+    BoxAverage,
+    MaxAlpha,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -22,9 +22,9 @@ pub(crate) struct SlotDef {
     pub(crate) name: &'static str,
     pub(crate) layer: u16,
     pub(crate) alpha: AlphaRule,
+    pub(crate) mip_alpha: MipAlphaMode,
 }
 
-/// Silhouette family governing how a broken tool icon is derived from its intact icon.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum ToolShape {
     Pickaxe,
@@ -35,7 +35,6 @@ pub(crate) enum ToolShape {
     Bow,
 }
 
-/// Material fracture character governing edge jaggedness and splintering style.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum BreakMaterial {
     Wood,
@@ -43,7 +42,6 @@ pub(crate) enum BreakMaterial {
     Iron,
 }
 
-/// Deterministic broken-tool derivation mapping from an intact atlas layer to its broken layer.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct BrokenToolSpec {
     pub(crate) intact_layer: u16,
@@ -66,7 +64,6 @@ const fn broken_spec(
     }
 }
 
-/// Deterministic broken-tool derivations paired with tool shape and material fracture style.
 pub(crate) const BROKEN_TOOL_PAIRS: &[BrokenToolSpec] = &[
     broken_spec(86, 88, ToolShape::Pickaxe, BreakMaterial::Stone),
     broken_spec(87, 89, ToolShape::Pickaxe, BreakMaterial::Iron),
@@ -81,170 +78,161 @@ pub(crate) const BROKEN_TOOL_PAIRS: &[BrokenToolSpec] = &[
     broken_spec(169, 172, ToolShape::Bow, BreakMaterial::Wood),
 ];
 
-const fn slot(name: &'static str, layer: u16, alpha: AlphaRule) -> SlotDef {
-    SlotDef { name, layer, alpha }
+const fn slot(
+    name: &'static str,
+    layer: u16,
+    alpha: AlphaRule,
+    mip_alpha: MipAlphaMode,
+) -> SlotDef {
+    SlotDef {
+        name,
+        layer,
+        alpha,
+        mip_alpha,
+    }
 }
 
 use AlphaRule::{Any, Cutout, Opaque};
+use MipAlphaMode::{BoxAverage, MaxAlpha};
 
-/// All pack-overridable atlas slots. Layers 114..161 (internal avatar faces) are excluded.
 pub(crate) const SLOTS: &[SlotDef] = &[
-    // Terrain blocks (0..30)
-    slot("stone", 0, Opaque),
-    slot("dirt", 1, Opaque),
-    slot("grass_top", 2, Opaque),
-    slot("grass_side", 3, Opaque),
-    slot("bedrock", 4, Opaque),
-    slot("stone_brick", 5, Opaque),
-    slot("coal_ore", 6, Opaque),
-    slot("iron_ore", 7, Opaque),
-    slot("furnace", 8, Opaque),
-    slot("iron_block", 9, Opaque),
-    slot("chest", 10, Opaque),
-    slot("light_block", 11, Opaque),
-    slot("leaves", 12, Cutout),
-    slot("glass", 13, Cutout),
-    slot("cobblestone", 14, Opaque),
-    slot("smooth_stone", 15, Opaque),
-    slot("sand", 16, Opaque),
-    slot("gravel", 17, Opaque),
-    slot("oak_log_side", 18, Opaque),
-    slot("oak_log_top", 19, Opaque),
-    slot("oak_planks", 20, Opaque),
-    slot("brick", 21, Opaque),
-    slot("white_wool", 22, Opaque),
-    slot("roof_tile", 23, Opaque),
-    slot("clay", 24, Opaque),
-    slot("snow_top", 25, Opaque),
-    slot("snow_side", 26, Opaque),
-    slot("mossy_cobblestone", 27, Opaque),
-    slot("water", 28, Any),
-    slot("farmland_dry", 29, Opaque),
-    slot("farmland_wet", 30, Opaque),
-    // Crops (31..54)
-    slot("wheat_0", 31, Cutout),
-    slot("wheat_1", 32, Cutout),
-    slot("wheat_2", 33, Cutout),
-    slot("wheat_3", 34, Cutout),
-    slot("wheat_4", 35, Cutout),
-    slot("wheat_5", 36, Cutout),
-    slot("wheat_6", 37, Cutout),
-    slot("wheat_7", 38, Cutout),
-    slot("potato_0", 39, Cutout),
-    slot("potato_1", 40, Cutout),
-    slot("potato_2", 41, Cutout),
-    slot("potato_3", 42, Cutout),
-    slot("potato_4", 43, Cutout),
-    slot("potato_5", 44, Cutout),
-    slot("potato_6", 45, Cutout),
-    slot("potato_7", 46, Cutout),
-    slot("carrot_0", 47, Cutout),
-    slot("carrot_1", 48, Cutout),
-    slot("carrot_2", 49, Cutout),
-    slot("carrot_3", 50, Cutout),
-    slot("carrot_4", 51, Cutout),
-    slot("carrot_5", 52, Cutout),
-    slot("carrot_6", 53, Cutout),
-    slot("carrot_7", 54, Cutout),
-    // Functional blocks, bed, flora (55..68)
-    slot("door", 55, Opaque),
-    slot("workbench_top", 56, Opaque),
-    slot("workbench_side", 57, Opaque),
-    slot("workbench_bottom", 58, Opaque),
-    slot("torch", 59, Cutout),
-    slot("bed_foot_south", 60, Opaque),
-    slot("bed_foot_west", 61, Opaque),
-    slot("bed_foot_north", 62, Opaque),
-    slot("bed_foot_east", 63, Opaque),
-    slot("bed_head_south", 64, Opaque),
-    slot("bed_head_west", 65, Opaque),
-    slot("bed_head_north", 66, Opaque),
-    slot("bed_head_east", 67, Opaque),
-    slot("short_grass", 68, Cutout),
-    // Mining cracks (69..78)
-    slot("crack_0", 69, Any),
-    slot("crack_1", 70, Any),
-    slot("crack_2", 71, Any),
-    slot("crack_3", 72, Any),
-    slot("crack_4", 73, Any),
-    slot("crack_5", 74, Any),
-    slot("crack_6", 75, Any),
-    slot("crack_7", 76, Any),
-    slot("crack_8", 77, Any),
-    slot("crack_9", 78, Any),
-    // Cow and beef (79..82)
-    slot("cow_hide", 79, Any),
-    slot("cow_head", 80, Any),
-    slot("raw_beef", 81, Any),
-    slot("cooked_beef", 82, Any),
-    // Item icons (83..113)
-    slot("coal", 83, Any),
-    slot("raw_iron", 84, Any),
-    slot("iron_ingot", 85, Any),
-    slot("stone_pickaxe", 86, Any),
-    slot("iron_pickaxe", 87, Any),
-    slot("broken_stone_pickaxe", 88, Any),
-    slot("broken_iron_pickaxe", 89, Any),
-    slot("stone_hoe", 90, Any),
-    slot("iron_hoe", 91, Any),
-    slot("broken_stone_hoe", 92, Any),
-    slot("broken_iron_hoe", 93, Any),
-    slot("wheat_seeds", 94, Any),
-    slot("wheat", 95, Any),
-    slot("bread", 96, Any),
-    slot("stick", 97, Any),
-    slot("bone_meal", 98, Any),
-    slot("potato", 99, Any),
-    slot("carrot", 100, Any),
-    slot("poisonous_potato", 101, Any),
-    slot("door_item", 102, Any),
-    slot("torch_item", 103, Any),
-    slot("rotten_flesh", 104, Any),
-    slot("bed", 105, Any),
-    slot("wooden_sword", 106, Any),
-    slot("stone_sword", 107, Any),
-    slot("iron_sword", 108, Any),
-    slot("broken_wooden_sword", 109, Any),
-    slot("broken_stone_sword", 110, Any),
-    slot("broken_iron_sword", 111, Any),
-    slot("bucket", 112, Any),
-    slot("water_bucket", 113, Any),
-    // Snow layers, sapling, armor, ranged (162..172)
-    slot("snow_layer_top", 162, Opaque),
-    slot("snow_layer_side", 163, Opaque),
-    slot("sapling", 164, Cutout),
-    slot("iron_helmet", 165, Any),
-    slot("iron_chestplate", 166, Any),
-    slot("iron_leggings", 167, Any),
-    slot("iron_boots", 168, Any),
-    slot("bow", 169, Any),
-    slot("arrow", 170, Any),
-    slot("bone", 171, Any),
-    slot("broken_bow", 172, Any),
-    // Shovels and shears (173..178)
-    slot("stone_shovel", 173, Any),
-    slot("iron_shovel", 174, Any),
-    slot("broken_stone_shovel", 175, Any),
-    slot("broken_iron_shovel", 176, Any),
-    slot("shears", 177, Any),
-    slot("broken_shears", 178, Any),
+    slot("stone", 0, Opaque, BoxAverage),
+    slot("dirt", 1, Opaque, BoxAverage),
+    slot("grass_top", 2, Opaque, BoxAverage),
+    slot("grass_side", 3, Opaque, BoxAverage),
+    slot("bedrock", 4, Opaque, BoxAverage),
+    slot("stone_brick", 5, Opaque, BoxAverage),
+    slot("coal_ore", 6, Opaque, BoxAverage),
+    slot("iron_ore", 7, Opaque, BoxAverage),
+    slot("furnace", 8, Opaque, BoxAverage),
+    slot("iron_block", 9, Opaque, BoxAverage),
+    slot("chest", 10, Opaque, BoxAverage),
+    slot("light_block", 11, Opaque, BoxAverage),
+    slot("leaves", 12, Cutout, MaxAlpha),
+    slot("glass", 13, Cutout, MaxAlpha),
+    slot("cobblestone", 14, Opaque, BoxAverage),
+    slot("smooth_stone", 15, Opaque, BoxAverage),
+    slot("sand", 16, Opaque, BoxAverage),
+    slot("gravel", 17, Opaque, BoxAverage),
+    slot("oak_log_side", 18, Opaque, BoxAverage),
+    slot("oak_log_top", 19, Opaque, BoxAverage),
+    slot("oak_planks", 20, Opaque, BoxAverage),
+    slot("brick", 21, Opaque, BoxAverage),
+    slot("white_wool", 22, Opaque, BoxAverage),
+    slot("roof_tile", 23, Opaque, BoxAverage),
+    slot("clay", 24, Opaque, BoxAverage),
+    slot("snow_top", 25, Opaque, BoxAverage),
+    slot("snow_side", 26, Opaque, BoxAverage),
+    slot("mossy_cobblestone", 27, Opaque, BoxAverage),
+    slot("water", 28, Any, BoxAverage),
+    slot("farmland_dry", 29, Opaque, BoxAverage),
+    slot("farmland_wet", 30, Opaque, BoxAverage),
+    slot("wheat_0", 31, Cutout, MaxAlpha),
+    slot("wheat_1", 32, Cutout, MaxAlpha),
+    slot("wheat_2", 33, Cutout, MaxAlpha),
+    slot("wheat_3", 34, Cutout, MaxAlpha),
+    slot("wheat_4", 35, Cutout, MaxAlpha),
+    slot("wheat_5", 36, Cutout, MaxAlpha),
+    slot("wheat_6", 37, Cutout, MaxAlpha),
+    slot("wheat_7", 38, Cutout, MaxAlpha),
+    slot("potato_0", 39, Cutout, MaxAlpha),
+    slot("potato_1", 40, Cutout, MaxAlpha),
+    slot("potato_2", 41, Cutout, MaxAlpha),
+    slot("potato_3", 42, Cutout, MaxAlpha),
+    slot("potato_4", 43, Cutout, MaxAlpha),
+    slot("potato_5", 44, Cutout, MaxAlpha),
+    slot("potato_6", 45, Cutout, MaxAlpha),
+    slot("potato_7", 46, Cutout, MaxAlpha),
+    slot("carrot_0", 47, Cutout, MaxAlpha),
+    slot("carrot_1", 48, Cutout, MaxAlpha),
+    slot("carrot_2", 49, Cutout, MaxAlpha),
+    slot("carrot_3", 50, Cutout, MaxAlpha),
+    slot("carrot_4", 51, Cutout, MaxAlpha),
+    slot("carrot_5", 52, Cutout, MaxAlpha),
+    slot("carrot_6", 53, Cutout, MaxAlpha),
+    slot("carrot_7", 54, Cutout, MaxAlpha),
+    slot("door", 55, Opaque, BoxAverage),
+    slot("workbench_top", 56, Opaque, BoxAverage),
+    slot("workbench_side", 57, Opaque, BoxAverage),
+    slot("workbench_bottom", 58, Opaque, BoxAverage),
+    slot("torch", 59, Cutout, MaxAlpha),
+    slot("bed_foot_south", 60, Opaque, BoxAverage),
+    slot("bed_foot_west", 61, Opaque, BoxAverage),
+    slot("bed_foot_north", 62, Opaque, BoxAverage),
+    slot("bed_foot_east", 63, Opaque, BoxAverage),
+    slot("bed_head_south", 64, Opaque, BoxAverage),
+    slot("bed_head_west", 65, Opaque, BoxAverage),
+    slot("bed_head_north", 66, Opaque, BoxAverage),
+    slot("bed_head_east", 67, Opaque, BoxAverage),
+    slot("short_grass", 68, Cutout, MaxAlpha),
+    slot("crack_0", 69, Any, MaxAlpha),
+    slot("crack_1", 70, Any, MaxAlpha),
+    slot("crack_2", 71, Any, MaxAlpha),
+    slot("crack_3", 72, Any, MaxAlpha),
+    slot("crack_4", 73, Any, MaxAlpha),
+    slot("crack_5", 74, Any, MaxAlpha),
+    slot("crack_6", 75, Any, MaxAlpha),
+    slot("crack_7", 76, Any, MaxAlpha),
+    slot("crack_8", 77, Any, MaxAlpha),
+    slot("crack_9", 78, Any, MaxAlpha),
+    slot("cow_hide", 79, Any, BoxAverage),
+    slot("cow_head", 80, Any, BoxAverage),
+    slot("raw_beef", 81, Any, MaxAlpha),
+    slot("cooked_beef", 82, Any, MaxAlpha),
+    slot("coal", 83, Any, MaxAlpha),
+    slot("raw_iron", 84, Any, MaxAlpha),
+    slot("iron_ingot", 85, Any, MaxAlpha),
+    slot("stone_pickaxe", 86, Any, MaxAlpha),
+    slot("iron_pickaxe", 87, Any, MaxAlpha),
+    slot("broken_stone_pickaxe", 88, Any, MaxAlpha),
+    slot("broken_iron_pickaxe", 89, Any, MaxAlpha),
+    slot("stone_hoe", 90, Any, MaxAlpha),
+    slot("iron_hoe", 91, Any, MaxAlpha),
+    slot("broken_stone_hoe", 92, Any, MaxAlpha),
+    slot("broken_iron_hoe", 93, Any, MaxAlpha),
+    slot("wheat_seeds", 94, Any, MaxAlpha),
+    slot("wheat", 95, Any, MaxAlpha),
+    slot("bread", 96, Any, MaxAlpha),
+    slot("stick", 97, Any, MaxAlpha),
+    slot("bone_meal", 98, Any, MaxAlpha),
+    slot("potato", 99, Any, MaxAlpha),
+    slot("carrot", 100, Any, MaxAlpha),
+    slot("poisonous_potato", 101, Any, MaxAlpha),
+    slot("door_item", 102, Any, MaxAlpha),
+    slot("torch_item", 103, Any, MaxAlpha),
+    slot("rotten_flesh", 104, Any, MaxAlpha),
+    slot("bed", 105, Any, MaxAlpha),
+    slot("wooden_sword", 106, Any, MaxAlpha),
+    slot("stone_sword", 107, Any, MaxAlpha),
+    slot("iron_sword", 108, Any, MaxAlpha),
+    slot("broken_wooden_sword", 109, Any, MaxAlpha),
+    slot("broken_stone_sword", 110, Any, MaxAlpha),
+    slot("broken_iron_sword", 111, Any, MaxAlpha),
+    slot("bucket", 112, Any, MaxAlpha),
+    slot("water_bucket", 113, Any, MaxAlpha),
+    slot("snow_layer_top", 162, Opaque, BoxAverage),
+    slot("snow_layer_side", 163, Opaque, BoxAverage),
+    slot("sapling", 164, Cutout, MaxAlpha),
+    slot("iron_helmet", 165, Any, MaxAlpha),
+    slot("iron_chestplate", 166, Any, MaxAlpha),
+    slot("iron_leggings", 167, Any, MaxAlpha),
+    slot("iron_boots", 168, Any, MaxAlpha),
+    slot("bow", 169, Any, MaxAlpha),
+    slot("arrow", 170, Any, MaxAlpha),
+    slot("bone", 171, Any, MaxAlpha),
+    slot("broken_bow", 172, Any, MaxAlpha),
+    slot("stone_shovel", 173, Any, MaxAlpha),
+    slot("iron_shovel", 174, Any, MaxAlpha),
+    slot("broken_stone_shovel", 175, Any, MaxAlpha),
+    slot("broken_iron_shovel", 176, Any, MaxAlpha),
+    slot("shears", 177, Any, MaxAlpha),
+    slot("broken_shears", 178, Any, MaxAlpha),
 ];
 
 pub(crate) fn slot_by_layer(layer: u16) -> Option<&'static SlotDef> {
     SLOTS.iter().find(|slot| slot.layer == layer)
 }
 
-/// Returns whether a layer preserves max alpha during mip downsampling, matching the original
-/// atlas generator so thin cutout, crack, and item-icon silhouettes stay visible at lower mips.
-pub(crate) const fn uses_cutout_mip(layer: u16) -> bool {
-    matches!(
-        layer,
-        12 | 13
-            | 31..=54
-            | 59
-            | 68
-            | 69..=78
-            | 81..=113
-            | 164..=178
-    )
+pub(crate) fn mip_alpha_for_layer(layer: u16) -> MipAlphaMode {
+    slot_by_layer(layer).map_or(MipAlphaMode::BoxAverage, |slot| slot.mip_alpha)
 }
