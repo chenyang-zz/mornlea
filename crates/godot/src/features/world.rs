@@ -1,11 +1,17 @@
+use ::client::contracts::SessionEpoch;
 use ::client::presentation::frame::PresentationFrame;
 use godot::classes::{FileAccess, INode, Json, Node, Node3D, ResourceLoader, ShaderMaterial};
 use godot::prelude::*;
 
+use crate::abi::boundary::CoreTokenValue;
 use crate::bridge::MornleaClientBridge;
+use crate::host::feature_host::MornleaFeatureHost;
 use crate::terrain_bridge::TerrainInputs;
+use crate::terrain_lod::FarTerrainRenderer;
 
 use super::environment::MornleaEnvironmentFeature;
+use super::particles::ParticleRenderer;
+use super::weather::WeatherRenderer;
 
 pub(crate) const OPAQUE_MATERIAL_PATH: &str = "res://features/world/terrain_near/opaque.tres";
 pub(crate) const CUTOUT_MATERIAL_PATH: &str = "res://features/world/terrain_near/cutout.tres";
@@ -158,6 +164,11 @@ pub(crate) struct MornleaWorldFeature {
     bridge: Option<Gd<MornleaClientBridge>>,
     terrain_near: Option<Gd<Node3D>>,
     environment: Option<Gd<MornleaEnvironmentFeature>>,
+    weather: WeatherRenderer,
+    particles: ParticleRenderer,
+    terrain_lod: FarTerrainRenderer,
+    cached_session: Option<(CoreTokenValue, SessionEpoch)>,
+    far_terrain_pending_enable: bool,
     epoch: i64,
     active: bool,
     #[base]
@@ -171,6 +182,11 @@ impl INode for MornleaWorldFeature {
             bridge: None,
             terrain_near: None,
             environment: None,
+            weather: WeatherRenderer::default(),
+            particles: ParticleRenderer::default(),
+            terrain_lod: FarTerrainRenderer::default(),
+            cached_session: None,
+            far_terrain_pending_enable: false,
             epoch: 0,
             active: false,
             base,
@@ -181,6 +197,27 @@ impl INode for MornleaWorldFeature {
         self.environment = self
             .base()
             .try_get_node_as::<MornleaEnvironmentFeature>("Environment");
+    }
+
+    fn process(&mut self, delta: f64) {
+        if !self.active {
+            return;
+        }
+        // MornleaFeatureHost is unborrowed during child _process ticks, so enabling
+        // far terrain and reading session handles here avoids re-entrant Gd borrows.
+        if self.far_terrain_pending_enable {
+            self.sync_host_far_terrain();
+        }
+        self.refresh_session_and_flush_lod();
+
+        let dt = delta as f32;
+        let thunder_flash = self.weather.step(dt);
+        self.particles.step(dt);
+        if let Some(environment) = self.environment.as_mut() {
+            let mut env = environment.bind_mut();
+            env.set_thunder_flash(thunder_flash);
+            self.terrain_lod.set_daylight(env.current_daylight());
+        }
     }
 }
 
@@ -225,6 +262,13 @@ impl MornleaWorldFeature {
     #[func]
     fn deactivate_feature(&mut self) {
         self.deactivate();
+    }
+
+    #[func]
+    fn sync_host_far_terrain_deferred(&mut self) {
+        if self.active && self.far_terrain_pending_enable {
+            self.sync_host_far_terrain();
+        }
     }
 }
 
@@ -273,18 +317,40 @@ impl MornleaWorldFeature {
             bridge.bind_mut().detach_terrain_typed();
             return Err(err.to_string());
         }
+        let mut base = self.base().clone();
+        self.weather.mount(&mut base);
+        self.particles.mount(&mut base);
+        self.terrain_lod.mount(&mut base);
+        self.cached_session = None;
+        self.far_terrain_pending_enable = true;
+        self.base_mut()
+            .call_deferred("sync_host_far_terrain_deferred", &[]);
         Ok(())
     }
 
     pub(crate) fn reset(&mut self, epoch: i64) {
         self.epoch = epoch;
+        self.cached_session = None;
+        self.weather.reset();
+        self.particles.reset();
+        self.terrain_lod.reset();
         if let Some(environment) = self.environment.as_mut() {
             environment.bind_mut().reset();
+        }
+        if self.active {
+            self.far_terrain_pending_enable = true;
+            self.base_mut()
+                .call_deferred("sync_host_far_terrain_deferred", &[]);
         }
     }
 
     pub(crate) fn deactivate(&mut self) {
         self.active = false;
+        self.far_terrain_pending_enable = false;
+        self.cached_session = None;
+        self.weather.deactivate();
+        self.particles.deactivate();
+        self.terrain_lod.deactivate();
         if let Some(bridge) = self.bridge.as_mut() {
             bridge.bind_mut().detach_terrain_typed();
         }
@@ -301,7 +367,47 @@ impl MornleaWorldFeature {
         let Some(environment) = self.environment.as_mut() else {
             return Err("the environment presentation is missing".to_string());
         };
-        environment.bind_mut().apply_frame(frame);
+        let daylight = {
+            let mut env = environment.bind_mut();
+            env.apply_frame(frame);
+            env.current_daylight()
+        };
+        self.weather.apply_frame(frame);
+        self.particles.apply_frame(frame);
+        self.terrain_lod.set_daylight(daylight);
+        self.terrain_lod
+            .apply_frame(frame, self.bridge.as_ref(), self.cached_session);
         Ok(())
+    }
+
+    fn sync_host_far_terrain(&mut self) {
+        let Some(mut host) = self
+            .base()
+            .get_parent()
+            .and_then(|parent| parent.try_cast::<MornleaFeatureHost>().ok())
+        else {
+            return;
+        };
+        host.bind_mut().set_far_terrain_enabled(true);
+        self.far_terrain_pending_enable = false;
+        if let Some((_, token, epoch)) = host.bind().session_handles() {
+            self.cached_session = Some((token, epoch));
+        }
+    }
+
+    fn refresh_session_and_flush_lod(&mut self) {
+        let Some(host) = self
+            .base()
+            .get_parent()
+            .and_then(|parent| parent.try_cast::<MornleaFeatureHost>().ok())
+        else {
+            return;
+        };
+        let Some((bridge, token, epoch)) = host.bind().session_handles() else {
+            self.cached_session = None;
+            return;
+        };
+        self.cached_session = Some((token, epoch));
+        self.terrain_lod.flush_pending(&bridge, token, epoch);
     }
 }

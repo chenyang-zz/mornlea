@@ -15,6 +15,7 @@ mod qualification;
 mod rust_core;
 mod terrain_bridge;
 mod terrain_budget;
+mod terrain_lod;
 mod terrain_resources;
 
 use godot::prelude::*;

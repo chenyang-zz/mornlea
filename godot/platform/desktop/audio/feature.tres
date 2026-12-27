@@ -9,6 +9,6 @@ metadata/entry_scene_path = "res://platform/desktop/audio/feature_root.tscn"
 metadata/dependencies = PackedStringArray("platform.desktop.lifecycle")
 metadata/required_bridge_families = PackedStringArray("audio-cues@1.0")
 metadata/required = false
-metadata/enabled = false
+metadata/enabled = true
 metadata/budget_class = "light"
 metadata/reset_policy = "reset"
