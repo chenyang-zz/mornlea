@@ -12,6 +12,7 @@ fn base_mob(id: u64) -> PassiveMob {
         on_ground: false,
         yaw: 0.0,
         health: 1.0,
+        kind: 0,
     }
 }
 
@@ -113,7 +114,7 @@ fn position_y_boundaries() {
 }
 
 #[test]
-fn health_boundaries() {
+fn health_and_kind_boundaries() {
     let mut one = base_mob(1);
     one.health = 0.5;
     encode_passive_mobs(&valid_save(vec![one])).expect("health 0.5");
@@ -121,6 +122,22 @@ fn health_boundaries() {
     let mut ten = base_mob(2);
     ten.health = 10.0;
     encode_passive_mobs(&valid_save(vec![ten])).expect("health 10");
+
+    let mut chicken = base_mob(6);
+    chicken.kind = 1;
+    chicken.health = 4.0;
+    let encoded_chicken = encode_passive_mobs(&valid_save(vec![chicken.clone()])).expect("chicken");
+    let decoded_chicken = decode_passive_mobs(&encoded_chicken).expect("decode chicken");
+    assert_eq!(decoded_chicken.records, vec![chicken]);
+
+    let mut chicken_over = base_mob(7);
+    chicken_over.kind = 1;
+    chicken_over.health = 4.5;
+    assert!(encode_passive_mobs(&valid_save(vec![chicken_over])).is_err());
+
+    let mut unknown_kind = base_mob(8);
+    unknown_kind.kind = 2;
+    assert!(encode_passive_mobs(&valid_save(vec![unknown_kind])).is_err());
 
     let mut zero = base_mob(3);
     zero.health = 0.0;
@@ -137,11 +154,14 @@ fn health_boundaries() {
 
 #[test]
 fn one_record_is_seventy_two_bytes_with_zero_reserved_tail() {
-    let encoded = encode_passive_mobs(&valid_save(vec![base_mob(1)])).expect("encode");
+    let mut chicken = base_mob(1);
+    chicken.kind = 1;
+    let encoded = encode_passive_mobs(&valid_save(vec![chicken])).expect("encode");
     assert_eq!(encoded.len(), 24 + 72);
     let record = &encoded[24..24 + 72];
     assert_eq!(record.len(), 72);
-    assert!(record[45..72].iter().all(|&b| b == 0));
+    assert_eq!(record[45], 1);
+    assert!(record[46..72].iter().all(|&b| b == 0));
 }
 
 #[test]

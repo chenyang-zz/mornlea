@@ -66,6 +66,15 @@ fn mining_case(
     held_item: u16,
     held_durability: u16,
 ) -> (Option<Vec<ItemStack>>, ItemStack) {
+    mining_case_with_seed(7, target_block, held_item, held_durability)
+}
+
+fn mining_case_with_seed(
+    seed: i64,
+    target_block: u16,
+    held_item: u16,
+    held_durability: u16,
+) -> (Option<Vec<ItemStack>>, ItemStack) {
     use crate::core::contracts::{
         ActorBody, ActorRecord, EnvironmentState, RuleEffect, RuleTunables, TransportKind,
     };
@@ -75,7 +84,7 @@ fn mining_case(
 
     let mut authority = AuthorityState::try_new(
         ServerLimits::try_new(8, 4096, 512, 64, 64, 1_048_576).unwrap(),
-        7,
+        seed,
     )
     .unwrap();
     let mut bytes = [0u8; 16];
@@ -92,7 +101,7 @@ fn mining_case(
     let mut context = TickContext::harness(&mut authority, TickBudget::full());
     context
         .stage(RuleEffect::Environment(EnvironmentState {
-            seed: 7,
+            seed,
             next_tick: 0,
             world_time: 0,
             day_phase_offset: 0,
@@ -287,4 +296,29 @@ fn snow_and_wool_mining_drops_and_tool_breakage_follow_registry() {
             "breakage for tool {tool} on block {block}"
         );
     }
+}
+
+#[test]
+fn gravel_mining_drops_flint_at_ten_percent_and_gravel_otherwise() {
+    let mut flint_count = 0usize;
+    let mut gravel_count = 0usize;
+    let total = 200usize;
+    for seed in 0..total as i64 {
+        let (drops, _) = mining_case_with_seed(seed, GRAVEL, ITEM_NONE, 0);
+        let drops = drops.expect("gravel always drops one item");
+        assert_eq!(drops.len(), 1);
+        assert_eq!(drops[0].count, 1);
+        assert_eq!(drops[0].durability, 0);
+        match drops[0].item {
+            ITEM_FLINT => flint_count += 1,
+            ITEM_GRAVEL => gravel_count += 1,
+            other => panic!("unexpected gravel drop item {other}"),
+        }
+    }
+    assert_eq!(flint_count + gravel_count, total);
+    assert!(
+        (8..=36).contains(&flint_count),
+        "expected ~10% flint drops over {total} trials (~20), got {flint_count}"
+    );
+    assert_eq!(block_drop(GRAVEL).standard_item(), Some(ITEM_GRAVEL));
 }

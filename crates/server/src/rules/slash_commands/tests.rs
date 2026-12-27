@@ -425,6 +425,17 @@ fn parser_validates_all_slash_commands_and_rejects_invalid_boundaries() {
             }))
         );
     }
+    for (name, item, count) in [("flint", ITEM_FLINT, 8), ("feather", ITEM_FEATHER, 4)] {
+        assert_eq!(
+            parse_slash_command(&format!("/give {name} {count}")),
+            Ok(SlashCommand::Give(ItemStack {
+                item,
+                count,
+                durability: 0,
+            }))
+        );
+        assert_eq!(item_label(item), name);
+    }
     assert_eq!(
         parse_slash_command("/tp 10 70 -5.5"),
         Ok(SlashCommand::Teleport {
@@ -458,7 +469,7 @@ fn parser_validates_all_slash_commands_and_rejects_invalid_boundaries() {
         "/dimension minecraft:depths",
         "/dimension depths extra",
         "/give 0 1",
-        "/give 72 1",
+        "/give 74 1",
         "/give nonexistent 1",
         "/give stone 0",
         "/give stone 65",

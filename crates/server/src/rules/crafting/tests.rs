@@ -421,3 +421,45 @@ fn shovels_and_shears_craft_in_expected_grids() {
         assert_eq!(consumed_3x3, [ItemStack::default(); CRAFTING_GRID_SLOTS]);
     }
 }
+
+#[test]
+fn arrow_crafts_from_flint_stick_feather_in_workbench_and_rejects_gravel_recipe() {
+    use domain::items::ITEM_GRAVEL;
+
+    let flint_arrow = [
+        stack(ITEM_FLINT, 1),
+        ItemStack::default(),
+        ItemStack::default(),
+        stack(ITEM_STICK, 1),
+        ItemStack::default(),
+        ItemStack::default(),
+        stack(ITEM_FEATHER, 1),
+        ItemStack::default(),
+        ItemStack::default(),
+    ];
+    let (consumed, output) =
+        consume_grid_any(3, &flint_arrow).expect("flint + stick + feather crafts 4 arrows");
+    assert_eq!(output, stack(ITEM_ARROW, 4));
+    assert_eq!(consumed, [ItemStack::default(); CRAFTING_GRID_SLOTS]);
+    assert!(
+        match_grid_any(2, &flint_arrow).is_none(),
+        "1x3 arrow recipe requires workbench"
+    );
+
+    let legacy_gravel_arrow = [
+        stack(ITEM_GRAVEL, 1),
+        ItemStack::default(),
+        ItemStack::default(),
+        stack(ITEM_STICK, 1),
+        ItemStack::default(),
+        ItemStack::default(),
+        ItemStack::default(),
+        ItemStack::default(),
+        ItemStack::default(),
+    ];
+    assert!(
+        match_grid_any(3, &legacy_gravel_arrow).is_none(),
+        "legacy gravel+stick arrow recipe is removed"
+    );
+    assert!(match_grid_any(2, &legacy_gravel_arrow).is_none());
+}

@@ -595,6 +595,11 @@ fn domain_passive_spawn(count: usize) -> DomainPassiveSpawn {
                 position: position(),
                 yaw: 1.5,
                 health: 14,
+                kind: if index % 2 == 0 {
+                    domain::PassiveKind::Cow
+                } else {
+                    domain::PassiveKind::Chicken
+                },
             })
             .expect("a passive spawn record")
         })

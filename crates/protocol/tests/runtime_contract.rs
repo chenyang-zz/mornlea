@@ -3256,20 +3256,22 @@ fn passive_spawn_round_trip_preserves_batch_bytes() {
                 position: [2.5, 1.0, -3.25],
                 yaw: 1.25,
                 health: 14,
+                kind: protocol::PASSIVE_KIND_COW,
             },
             protocol::PassiveSpawnRecord {
                 id: passive_id(9),
                 dimension: domain::Dimension::OVERWORLD,
                 position: [-8.5, 65.5, 12.75],
                 yaw: -2.5,
-                health: 20,
+                health: 4,
+                kind: protocol::PASSIVE_KIND_CHICKEN,
             },
         ],
     )
     .expect("spawn");
     let payload = spawn.encode().expect("encode");
     assert_eq!(protocol::PassiveSpawn::PACKET_ID, 26);
-    assert_eq!(payload.len(), 8 + 1 + 2 * 29);
+    assert_eq!(payload.len(), 8 + 1 + 2 * 30);
     assert_eq!(&payload[..8], &0x0102_0304_0506_0708u64.to_le_bytes());
     assert_eq!(payload[8], 2);
     assert_eq!(&payload[9..17], &[0x07, 0, 0, 0, 0, 0, 0, 0]);
@@ -3277,8 +3279,10 @@ fn passive_spawn_round_trip_preserves_batch_bytes() {
     assert_eq!(&payload[21..25], &[0x00, 0x00, 0x20, 0x40]);
     assert_eq!(&payload[33..37], &[0x00, 0x00, 0xa0, 0x3f]);
     assert_eq!(payload[37], 14);
-    assert_eq!(&payload[38..46], &[0x09, 0, 0, 0, 0, 0, 0, 0]);
-    assert_eq!(payload[66], 20);
+    assert_eq!(payload[38], protocol::PASSIVE_KIND_COW);
+    assert_eq!(&payload[39..47], &[0x09, 0, 0, 0, 0, 0, 0, 0]);
+    assert_eq!(payload[67], 4);
+    assert_eq!(payload[68], protocol::PASSIVE_KIND_CHICKEN);
     assert_eq!(
         protocol::PassiveSpawn::decode(&payload).expect("decode"),
         spawn
@@ -3293,6 +3297,7 @@ fn passive_spawn_rejects_invalid_records_and_malformed_payload() {
         position: [1.0, 2.0, 3.0],
         yaw: 0.5,
         health: 10,
+        kind: protocol::PASSIVE_KIND_COW,
     };
 
     let mut foreign = record;
@@ -3303,7 +3308,9 @@ fn passive_spawn_rejects_invalid_records_and_malformed_payload() {
     over_health.health = 21;
     let mut bad_yaw = record;
     bad_yaw.yaw = f32::NAN;
-    for bad in [foreign, bad_health, over_health, bad_yaw] {
+    let mut bad_kind = record;
+    bad_kind.kind = 2;
+    for bad in [foreign, bad_health, over_health, bad_yaw, bad_kind] {
         assert!(
             protocol::PassiveSpawn::new(1, vec![bad]).is_err(),
             "accepted invalid passive spawn record"
@@ -3322,7 +3329,7 @@ fn passive_spawn_rejects_invalid_records_and_malformed_payload() {
         "rejected a full passive spawn batch"
     );
     let mut zero_id = vec![0, 0, 0, 0, 0, 0, 0, 0, 0x01];
-    zero_id.extend_from_slice(&[0u8; 29]);
+    zero_id.extend_from_slice(&[0u8; 30]);
     assert_eq!(
         protocol::PassiveSpawn::decode(&zero_id),
         Err(protocol::ProtocolError::InvalidIdentity)

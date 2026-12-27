@@ -1,9 +1,10 @@
-//! Passive cow lifecycle aligned with Horizon `5c0aadc`: 400-tick creature pack
-//! spawning on bright Overworld grass, goal-driven movement (`Float`, `Panic`,
-//! `Tempt`, `Stroll::avoiding_water`, `LookAtPlayer` / `RandomLookAround`),
-//! quiet fall-out removal, and `1..=3` raw beef death settlement.
+//! Passive farm animal lifecycle aligned with Horizon `57d9f04`: 400-tick pack
+//! spawning of cows and chickens on bright Overworld grass, goal-driven movement
+//! (`Float`, `Panic`, `Tempt`, `Stroll::avoiding_water`, `LookAtPlayer` / `RandomLookAround`),
+//! chicken slow-fall without fall damage, quiet fall-out removal, and death loot
+//! (`1..=3` raw beef for cows, `0..=2` feathers for chickens).
 
-use domain::items::{ITEM_RAW_BEEF, ITEM_WHEAT};
+use domain::items::{ITEM_FEATHER, ITEM_RAW_BEEF};
 use domain::{
     BlockPos, ChunkPos, Dimension, FiniteVec3, LookAngles, MotionState, MotionStateParts,
     SurvivalState, SurvivalStateParts,
@@ -26,7 +27,7 @@ use crate::core::state::{AuthorityReadView, TickContext};
 use crate::rules::mobs::light::{local_block_light, local_sky_light};
 use crate::rules::mobs::loot::{death_block, death_origin, ring_order_key};
 use crate::rules::mobs::{
-    COW_PROFILE, distance_sq_3d, horizontal_distance_sq, normalize_yaw, roll_f32,
+    MobProfile, PassiveKind, distance_sq_3d, horizontal_distance_sq, normalize_yaw, roll_f32,
     spawn_category_cap, splitmix64,
 };
 

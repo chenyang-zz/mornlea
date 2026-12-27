@@ -367,6 +367,7 @@ impl TryFrom<ServerPacket> for Event {
                             position: finite_vec3(record.position)?,
                             yaw: record.yaw,
                             health: record.health,
+                            kind: passive_kind(record.kind)?,
                         })
                         .map_err(wire_error)?,
                     );

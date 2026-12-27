@@ -190,6 +190,7 @@ fn passive() -> ActorRecord {
             on_ground: false,
             yaw: 0.1,
             health: 8.0,
+            kind: 0,
         }),
     )
 }

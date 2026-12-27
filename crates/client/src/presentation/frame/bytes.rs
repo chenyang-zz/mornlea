@@ -89,7 +89,7 @@ pub(super) fn actor_record_bytes(record: &ActorRecord) -> usize {
                     }
                     ActorDetail::Drop { .. } => 4 + 1 + 2 + 1 + 2,
                     ActorDetail::Hostile { .. } => 2,
-                    ActorDetail::Passive { .. } => 3,
+                    ActorDetail::Passive { .. } => 4,
                     ActorDetail::Projectile { .. } => 1,
                     ActorDetail::Companion { name, reset } => {
                         name.as_ref().map_or(0, |text| 1 + text.as_str().len())

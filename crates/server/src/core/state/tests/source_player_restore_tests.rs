@@ -2061,6 +2061,7 @@ fn ctx_reset_rejects_missing_or_mismatched_pair() {
                     on_ground: true,
                     yaw: 0.,
                     health: 7.0,
+                    kind: 0,
                 })
             }
             6 => {
@@ -2574,6 +2575,7 @@ fn ctx_recover_refusals_preserve_owned_state() {
                 on_ground: true,
                 yaw: 0.,
                 health: 7.0,
+                kind: 0,
             });
         }
         let expected = match case {
@@ -2781,6 +2783,7 @@ fn ctx_death_refusals_preserve_owners() {
                     on_ground: true,
                     yaw: 0.,
                     health: 7.0,
+                    kind: 0,
                 })
             }
             8 => {
@@ -3922,6 +3925,7 @@ fn ctx_safe_checkpoint_refusals_and_abandonment() {
                     on_ground: true,
                     yaw: 0.,
                     health: 7.0,
+                    kind: 0,
                 })
             }
             4 => {
@@ -4242,6 +4246,7 @@ fn ctx_trample_refusal_and_prefix_drop() {
                     on_ground: true,
                     yaw: 0.,
                     health: 7.0,
+                    kind: 0,
                 })
             }
             4 => {
@@ -4535,6 +4540,7 @@ fn ctx_snow_quiet_and_refusal_precedence() {
                     on_ground: true,
                     yaw: 0.,
                     health: 7.0,
+                    kind: 0,
                 })
             }
             4 => {
@@ -5003,6 +5009,7 @@ fn ctx_action_costs_quiet_and_refusal_precedence() {
                                 on_ground: true,
                                 yaw: 0.,
                                 health: 7.0,
+                                kind: 0,
                             });
                         }
                     }
@@ -5027,6 +5034,7 @@ fn ctx_action_costs_quiet_and_refusal_precedence() {
                     on_ground: true,
                     yaw: 0.,
                     health: 7.0,
+                    kind: 0,
                 });
                 Err(invalid)
             }
@@ -5340,6 +5348,7 @@ fn pending_fixture(kind: PendingEntity) -> (AuthorityState, SessionKey, SessionK
                         on_ground: true,
                         yaw: 0.,
                         health: 20.0,
+                        kind: 0,
                     }),
                 )
             };

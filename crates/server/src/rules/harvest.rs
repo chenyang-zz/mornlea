@@ -51,3 +51,8 @@ pub fn short_grass(seed: i64, dimension: u32, pos: BlockPos) -> bool {
 pub fn leaf_sapling(seed: i64, dimension: u32, pos: BlockPos) -> bool {
     position_hash(mix(seed as u64 ^ 0x5341_504c_494e_4753), dimension, pos) & 7 == 0
 }
+
+/// Completion-tick flint roll for gravel mining (10% chance, matching Horizon/vanilla).
+pub fn gravel_flint(seed: i64, tick: u64, dimension: u32, pos: BlockPos) -> bool {
+    crop_hash(seed, 0x4752_4156_454c_464c, tick, dimension, pos).is_multiple_of(10)
+}

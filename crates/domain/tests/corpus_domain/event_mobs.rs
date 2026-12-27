@@ -9,9 +9,9 @@ use domain::{
     HostileKind, HostileSpawn, HostileSpawnParts, HostileSpawnRecord, HostileSpawnRecordParts,
     HostileState, HostileStateParts, HostileStateRecord, HostileStateRecordParts,
     MAX_SEMANTIC_BATCH_RECORDS, PassiveDespawn, PassiveDespawnParts, PassiveDespawnReason,
-    PassiveDespawnRecord, PassiveId, PassiveSpawn, PassiveSpawnParts, PassiveSpawnRecord,
-    PassiveSpawnRecordParts, PassiveState, PassiveStateParts, PassiveStateRecord,
-    PassiveStateRecordParts,
+    PassiveDespawnRecord, PassiveId, PassiveKind, PassiveSpawn, PassiveSpawnParts,
+    PassiveSpawnRecord, PassiveSpawnRecordParts, PassiveState, PassiveStateParts,
+    PassiveStateRecord, PassiveStateRecordParts,
 };
 use serde_json::Value;
 
@@ -149,6 +149,13 @@ fn hostile_kind_value(kind: HostileKind) -> Value {
     }
 }
 
+fn passive_kind_value(kind: PassiveKind) -> Value {
+    match kind {
+        PassiveKind::Cow => Value::from(0),
+        PassiveKind::Chicken => Value::from(1),
+    }
+}
+
 fn passive_reason_value(reason: PassiveDespawnReason) -> Value {
     match reason {
         PassiveDespawnReason::Vanished => Value::from(0),
@@ -220,6 +227,7 @@ struct RawPassiveSpawn {
     position: [f32; 3],
     yaw: f32,
     health: u8,
+    kind: u8,
 }
 
 struct RawPassiveState {
@@ -318,6 +326,7 @@ fn parse_passive_spawns(
                 position: parse_position(case, object)?,
                 yaw: parse_yaw(case, object)?,
                 health: required_u8(case, object, "health")?,
+                kind: required_u8(case, object, "kind")?,
             })
         })
         .collect()
@@ -1115,6 +1124,7 @@ fn execute_passive_spawn(
                         "position": position_value(record.position().get()),
                         "yaw": normalize_f32(record.yaw()),
                         "health": record.health(),
+                        "kind": passive_kind_value(record.kind()),
                     })
                 })
                 .collect(),
@@ -1184,6 +1194,12 @@ fn passive_spawn_record_rejection(
             rule: format!("{subject}.record_{index}.health"),
             error: Some(DomainError::InvalidSurvivalValue),
         });
+    }
+    if spawn.kind > 1 {
+        return Some(Rejection::classifier(
+            "invalid-enum",
+            format!("{subject}.record_{index}.kind"),
+        ));
     }
     None
 }
@@ -1274,6 +1290,7 @@ fn minimal_passive_spawn_records(count: usize) -> Box<[PassiveSpawnRecord]> {
                 position,
                 yaw: 0.0,
                 health: 1,
+                kind: PassiveKind::Cow,
             })
             .expect("valid synthetic record")
         })
@@ -1288,6 +1305,11 @@ fn passive_spawn_record_parts(
 ) -> Result<PassiveSpawnRecordParts, DispatchError> {
     let byte = u8::try_from(dimension)
         .map_err(|_| classification_conflict(case, subject, "dimension outside the byte range"))?;
+    let kind = match spawn.kind {
+        0 => PassiveKind::Cow,
+        1 => PassiveKind::Chicken,
+        _ => return Err(classification_conflict(case, subject, "passive kind")),
+    };
     Ok(PassiveSpawnRecordParts {
         id: PassiveId::try_new(spawn.id)
             .map_err(|error| construction_conflict(case, subject, error))?,
@@ -1297,6 +1319,7 @@ fn passive_spawn_record_parts(
             .map_err(|error| construction_conflict(case, subject, error))?,
         yaw: spawn.yaw,
         health: spawn.health,
+        kind,
     })
 }
 
@@ -1325,6 +1348,7 @@ fn passive_spawns_raw_value(spawns: &[RawPassiveSpawn]) -> Value {
                     "position": position_value(spawn.position),
                     "yaw": normalize_f32(spawn.yaw),
                     "health": spawn.health,
+                    "kind": spawn.kind,
                 })
             })
             .collect(),

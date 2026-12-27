@@ -20,7 +20,7 @@ pub use mobs::{
     HostileDespawn, HostileDespawnParts, HostileKind, HostileSpawn, HostileSpawnParts,
     HostileSpawnRecord, HostileSpawnRecordParts, HostileState, HostileStateParts,
     HostileStateRecord, HostileStateRecordParts, PassiveDespawn, PassiveDespawnParts,
-    PassiveDespawnReason, PassiveDespawnRecord, PassiveSpawn, PassiveSpawnParts,
+    PassiveDespawnReason, PassiveDespawnRecord, PassiveKind, PassiveSpawn, PassiveSpawnParts,
     PassiveSpawnRecord, PassiveSpawnRecordParts, PassiveState, PassiveStateParts,
     PassiveStateRecord, PassiveStateRecordParts,
 };

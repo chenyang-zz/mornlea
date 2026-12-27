@@ -913,6 +913,7 @@ fn height_actor(
                 on_ground: false,
                 yaw: 0.,
                 health: 10.0,
+                kind: 0,
             }),
             ActorAux::Passive(PassiveAux::restored()),
         ),
@@ -1625,6 +1626,8 @@ fn death_fixture(producer: DeathProducer, bed: bool) -> (Fixture, AuthorityState
         },
         saturation_zero: matches!(producer, DeathProducer::Starvation),
         armor_points: 0,
+        attack_ticker: domain::combat::MAX_ATTACK_TICKER,
+        freeze_ticks: 0,
     })
     .unwrap();
     let runtime = residents.runtimes.get_mut(&player_key).unwrap();
@@ -3041,6 +3044,7 @@ fn passive_snow_actual_stage(aux: ActorAux) -> (Fixture, AuthorityState, Session
             on_ground: true,
             yaw: 0.,
             health: 10.0,
+            kind: 0,
         }),
     )
     .unwrap();
@@ -3279,6 +3283,7 @@ fn passive_snow_actual_custom_stage(
             on_ground: true,
             yaw: 0.,
             health: 10.0,
+            kind: 0,
         }),
     )
     .unwrap();

@@ -34,6 +34,57 @@ impl HostileKind {
     }
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum PassiveKind {
+    Cow,
+    Chicken,
+}
+
+impl PassiveKind {
+    pub(crate) const fn from_wire(raw: u8) -> Option<Self> {
+        match raw {
+            0 => Some(Self::Cow),
+            1 => Some(Self::Chicken),
+            _ => None,
+        }
+    }
+
+    pub(crate) const fn to_wire(self) -> u8 {
+        match self {
+            Self::Cow => 0,
+            Self::Chicken => 1,
+        }
+    }
+
+    pub(crate) const fn profile(self) -> &'static MobProfile {
+        match self {
+            Self::Cow => &COW_PROFILE,
+            Self::Chicken => &CHICKEN_PROFILE,
+        }
+    }
+
+    pub(crate) const fn tempt_item(self) -> u16 {
+        match self {
+            Self::Cow => domain::items::ITEM_WHEAT,
+            Self::Chicken => domain::items::ITEM_WHEAT_SEEDS,
+        }
+    }
+
+    pub(crate) const fn panic_speed_mult(self) -> f32 {
+        match self {
+            Self::Cow => 2.0,
+            Self::Chicken => 1.4,
+        }
+    }
+
+    pub(crate) const fn tempt_speed_mult(self) -> f32 {
+        match self {
+            Self::Cow => 1.25,
+            Self::Chicken => 1.0,
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct MobProfile {
     pub(crate) max_health: f32,
@@ -86,6 +137,17 @@ pub(crate) const COW_PROFILE: MobProfile = MobProfile {
     attr_speed: 0.20,
 };
 
+pub(crate) const CHICKEN_PROFILE: MobProfile = MobProfile {
+    max_health: 4.0,
+    width: 0.4,
+    height: 0.7,
+    eye_height: 0.644,
+    follow_range: 16.0,
+    burns_in_daylight: false,
+    removed_when_far: false,
+    attr_speed: 0.25,
+};
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct ActorHitbox {
     pub(crate) half_width: f32,
@@ -110,10 +172,15 @@ pub(crate) fn actor_hitbox(
                 height: profile.height,
             }
         }
-        crate::core::contracts::ActorBody::Passive(_) => ActorHitbox {
-            half_width: COW_PROFILE.width * 0.5,
-            height: COW_PROFILE.height,
-        },
+        crate::core::contracts::ActorBody::Passive(body) => {
+            let profile = PassiveKind::from_wire(body.kind)
+                .unwrap_or(PassiveKind::Cow)
+                .profile();
+            ActorHitbox {
+                half_width: profile.width * 0.5,
+                height: profile.height,
+            }
+        }
         crate::core::contracts::ActorBody::Companion(_) => ActorHitbox {
             half_width: crate::rules::combat::PLAYER_HALF_WIDTH,
             height: crate::core::actor_motion::DEFAULT_BODY_HEIGHT,
@@ -203,6 +270,32 @@ mod tests {
         assert_eq!(HostileKind::BoneThrower.to_wire(), 1);
         assert_eq!(HostileKind::Nightwalker.profile(), &NIGHTWALKER_PROFILE);
         assert_eq!(HostileKind::BoneThrower.profile(), &BONE_THROWER_PROFILE);
+    }
+
+    #[test]
+    fn passive_kind_round_trips_wire_values_and_profiles() {
+        assert_eq!(PassiveKind::from_wire(0), Some(PassiveKind::Cow));
+        assert_eq!(PassiveKind::from_wire(1), Some(PassiveKind::Chicken));
+        assert_eq!(PassiveKind::from_wire(2), None);
+        assert_eq!(PassiveKind::Cow.to_wire(), 0);
+        assert_eq!(PassiveKind::Chicken.to_wire(), 1);
+        assert_eq!(PassiveKind::Cow.profile(), &COW_PROFILE);
+        assert_eq!(PassiveKind::Chicken.profile(), &CHICKEN_PROFILE);
+        assert_eq!(PassiveKind::Cow.tempt_item(), domain::items::ITEM_WHEAT);
+        assert_eq!(
+            PassiveKind::Chicken.tempt_item(),
+            domain::items::ITEM_WHEAT_SEEDS
+        );
+        assert_eq!(CHICKEN_PROFILE.max_health, 4.0);
+        assert_eq!(CHICKEN_PROFILE.width, 0.4);
+        assert_eq!(CHICKEN_PROFILE.height, 0.7);
+        assert_eq!(CHICKEN_PROFILE.eye_height, 0.644);
+        assert_eq!(CHICKEN_PROFILE.follow_range, 16.0);
+        assert_eq!(CHICKEN_PROFILE.attr_speed, 0.25);
+        const {
+            assert!(!CHICKEN_PROFILE.burns_in_daylight);
+            assert!(!CHICKEN_PROFILE.removed_when_far);
+        }
     }
 
     #[test]

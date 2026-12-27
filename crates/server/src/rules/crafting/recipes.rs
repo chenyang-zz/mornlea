@@ -350,10 +350,10 @@ pub(super) const RECIPES: [RecipePattern; 37] = [
     ),
     shaped(
         1,
-        2,
-        [ITEM_GRAVEL, 0, 0, ITEM_STICK, 0, 0, 0, 0, 0],
+        3,
+        [ITEM_FLINT, 0, 0, ITEM_STICK, 0, 0, ITEM_FEATHER, 0, 0],
         ITEM_ARROW,
-        2,
+        4,
         0,
         true,
     ),

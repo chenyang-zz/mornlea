@@ -129,6 +129,7 @@ pub enum ActorDetail {
         health: u8,
     },
     Passive {
+        archetype: Option<u8>,
         health: Option<u8>,
         despawn_reason: Option<domain::PassiveDespawnReason>,
     },

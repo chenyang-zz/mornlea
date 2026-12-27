@@ -309,6 +309,7 @@ impl TryFrom<Event> for ServerPacket {
                         position: record.position().get(),
                         yaw: record.yaw(),
                         health: record.health(),
+                        kind: wire_passive_kind(record.kind()),
                     })
                     .collect();
                 Ok(ServerPacket::PassiveSpawn(PassiveSpawn::new(

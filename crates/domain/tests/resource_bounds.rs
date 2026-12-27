@@ -6,9 +6,9 @@ use domain::{
     HostileState, HostileStateParts, HostileStateRecord, HostileStateRecordParts, ItemDrop,
     ItemDropParts, ItemDropRemoves, ItemDropRemovesParts, ItemDropUpserts, ItemDropUpsertsParts,
     ItemStack, LookAngles, MAX_SEMANTIC_BATCH_RECORDS, PassiveDespawn, PassiveDespawnParts,
-    PassiveDespawnReason, PassiveDespawnRecord, PassiveId, PassiveSpawn, PassiveSpawnParts,
-    PassiveSpawnRecord, PassiveSpawnRecordParts, PassiveState, PassiveStateParts,
-    PassiveStateRecord, PassiveStateRecordParts, PlayerId, ProjectileDespawn,
+    PassiveDespawnReason, PassiveDespawnRecord, PassiveId, PassiveKind, PassiveSpawn,
+    PassiveSpawnParts, PassiveSpawnRecord, PassiveSpawnRecordParts, PassiveState,
+    PassiveStateParts, PassiveStateRecord, PassiveStateRecordParts, PlayerId, ProjectileDespawn,
     ProjectileDespawnParts, ProjectileId, ProjectileKind, ProjectileSpawn, ProjectileSpawnParts,
     ProjectileSpawnRecord, ProjectileSpawnRecordParts, ProjectileState, ProjectileStateParts,
     ProjectileStateRecord, ProjectileStateRecordParts, RemotePlayerState, RemotePlayerStateParts,
@@ -223,6 +223,7 @@ fn passive_spawn_record(id: PassiveId) -> PassiveSpawnRecord {
         position: FiniteVec3::try_new([7.0, 67.0, 8.0]).expect("finite seed position"),
         yaw: 0.25,
         health: 20,
+        kind: PassiveKind::Cow,
     })
     .expect("overworld passive spawn inside the health range")
 }

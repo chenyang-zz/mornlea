@@ -1,10 +1,19 @@
-use domain::{Dimension, Event, PassiveId};
+use domain::{Dimension, Event, PassiveId, PassiveKind};
+
+use protocol::{PASSIVE_KIND_CHICKEN, PASSIVE_KIND_COW};
 
 use crate::contracts::{ClientError, FamilyOperation, RecordHeader};
 use crate::presentation::frame::{ActorDetail, ActorDimension, ActorId, ActorKind, ActorRecord};
 use crate::presentation::{
     AcceptedObservation, OrderedRecord, ProjectionOrder, ProjectionView, StableRecordKey,
 };
+
+fn archetype(kind: PassiveKind) -> u8 {
+    match kind {
+        PassiveKind::Cow => PASSIVE_KIND_COW,
+        PassiveKind::Chicken => PASSIVE_KIND_CHICKEN,
+    }
+}
 
 fn widened(components: [f32; 3]) -> [f64; 3] {
     [
@@ -82,6 +91,7 @@ pub fn project_passive(
                         None,
                         None,
                         Some(ActorDetail::Passive {
+                            archetype: Some(archetype(record.kind())),
                             health: Some(record.health()),
                             despawn_reason: None,
                         }),
@@ -113,6 +123,7 @@ pub fn project_passive(
                         None,
                         Some(widened(record.velocity().get())),
                         Some(ActorDetail::Passive {
+                            archetype: None,
                             health: Some(record.health()),
                             despawn_reason: None,
                         }),
@@ -141,6 +152,7 @@ pub fn project_passive(
                         None,
                         None,
                         Some(ActorDetail::Passive {
+                            archetype: None,
                             health: None,
                             despawn_reason: Some(record.reason()),
                         }),

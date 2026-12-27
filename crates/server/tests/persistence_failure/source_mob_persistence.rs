@@ -37,6 +37,7 @@ fn passive(id: u64) -> PassiveMob {
         on_ground: true,
         yaw: 0.5,
         health: 7.0,
+        kind: 0,
     }
 }
 fn loaded(h: usize, p: usize) -> (HostileMobs, PassiveMobs) {

@@ -367,6 +367,7 @@ mod tests {
                         on_ground: true,
                         yaw: 0.0,
                         health: 7.0,
+                        kind: 0,
                     })
                 }
                 2 => runtime.key = ActorKey::Player(SessionKey::from_raw(2).unwrap()),

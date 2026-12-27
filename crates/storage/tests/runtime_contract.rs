@@ -116,9 +116,14 @@ fn passive_decode_rejects_corrupt_and_partial_records() {
     assert!(decode_passive_mobs(&oversized_file).is_err());
 
     let mut nonzero_reserved = encoded.clone();
-    nonzero_reserved[24 + 45] = 1;
+    nonzero_reserved[24 + 46] = 1;
     reseal_passive(&mut nonzero_reserved);
     assert!(decode_passive_mobs(&nonzero_reserved).is_err());
+
+    let mut unknown_kind = encoded.clone();
+    unknown_kind[24 + 45] = 2;
+    reseal_passive(&mut unknown_kind);
+    assert!(decode_passive_mobs(&unknown_kind).is_err());
 
     let mut broken_crc = encoded.clone();
     broken_crc[24 + 41..24 + 45].copy_from_slice(&9.0f32.to_le_bytes());
@@ -152,7 +157,10 @@ fn passive_decode_rejects_corrupt_and_partial_records() {
         assert!(decode_passive_mobs(&invalid).is_err(), "{field}");
     }
 
-    for (offset, raw) in [(36, 2)].into_iter().chain((45..72).map(|i| (i, 1))) {
+    for (offset, raw) in [(36, 2), (45, 2)]
+        .into_iter()
+        .chain((46..72).map(|i| (i, 1)))
+    {
         let mut invalid = encoded.clone();
         invalid[24 + offset] = raw;
         reseal_passive(&mut invalid);
@@ -240,6 +248,7 @@ fn passive_mob(id: u64, x: f32, y: f32, z: f32) -> PassiveMob {
         on_ground: true,
         yaw: 1.25,
         health: 10.0,
+        kind: 0,
     }
 }
 

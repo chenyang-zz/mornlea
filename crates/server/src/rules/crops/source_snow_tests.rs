@@ -196,6 +196,7 @@ fn passive_record(id: u64, position: [f32; 3]) -> ActorRecord {
             on_ground: true,
             yaw: 0.0,
             health: 10.0,
+            kind: 0,
         }),
     )
     .unwrap()

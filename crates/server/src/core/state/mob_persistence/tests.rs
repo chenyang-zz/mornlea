@@ -43,6 +43,7 @@ fn fixture() -> AuthorityState {
                     on_ground: true,
                     yaw: 0.0,
                     health: 10.0,
+                    kind: 0,
                 }],
             },
         )

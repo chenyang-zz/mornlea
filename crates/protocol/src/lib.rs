@@ -155,10 +155,10 @@ pub use menu_click::{
 pub use passive::{
     MAX_PASSIVE_RECORDS, MAX_PASSIVE_SPAWN_RECORDS, MAX_PASSIVE_STATE_RECORDS,
     PASSIVE_DESPAWN_DIED, PASSIVE_DESPAWN_MAX_WIRE_BYTES, PASSIVE_DESPAWN_VANISHED,
-    PASSIVE_DESPAWN_WIRE_BYTES, PASSIVE_ID_WIRE_BYTES, PASSIVE_SPAWN_MAX_WIRE_BYTES,
-    PASSIVE_SPAWN_WIRE_BYTES, PASSIVE_STATE_MAX_WIRE_BYTES, PASSIVE_STATE_WIRE_BYTES,
-    PassiveDespawn, PassiveDespawnRecord, PassiveId, PassiveSpawn, PassiveSpawnRecord,
-    PassiveState, PassiveStateRecord,
+    PASSIVE_DESPAWN_WIRE_BYTES, PASSIVE_ID_WIRE_BYTES, PASSIVE_KIND_CHICKEN, PASSIVE_KIND_COW,
+    PASSIVE_SPAWN_MAX_WIRE_BYTES, PASSIVE_SPAWN_WIRE_BYTES, PASSIVE_STATE_MAX_WIRE_BYTES,
+    PASSIVE_STATE_WIRE_BYTES, PassiveDespawn, PassiveDespawnRecord, PassiveId, PassiveSpawn,
+    PassiveSpawnRecord, PassiveState, PassiveStateRecord,
 };
 pub use place::{PlaceBlock, PlaceBlockSucceeded, PlaceWater};
 pub use player::{

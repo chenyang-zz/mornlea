@@ -83,7 +83,13 @@ impl EntityPresentationState {
                 && e.health > 0
                 && hits(e.pose.current_pos, 0.3, e.archetype.height())
         }) || self.mobs.passives().iter().any(|(_, e)| {
-            e.dimension == dim && e.health != Some(0) && hits(e.pose.current_pos, 0.45, 1.4)
+            e.dimension == dim
+                && e.health != Some(0)
+                && hits(
+                    e.pose.current_pos,
+                    e.archetype.half_width(),
+                    e.archetype.height(),
+                )
         }) || self
             .remote_tracks
             .values()

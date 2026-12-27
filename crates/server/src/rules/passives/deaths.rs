@@ -1,12 +1,20 @@
 use super::*;
 
 const COW_DROP_SALT: u64 = 0x434F_5744_524F_5021;
+const CHICKEN_DROP_SALT: u64 = 0x4348_4943_4B45_4E21;
 
 fn cow_raw_beef_count(seed: i64, world_time: u64, id: u64) -> u8 {
     let mut hash = splitmix64((seed as u64) ^ COW_DROP_SALT);
     hash = splitmix64(hash ^ world_time);
     hash = splitmix64(hash ^ id);
     1 + (hash % 3) as u8
+}
+
+fn chicken_feather_count(seed: i64, world_time: u64, id: u64) -> u8 {
+    let mut hash = splitmix64((seed as u64) ^ CHICKEN_DROP_SALT);
+    hash = splitmix64(hash ^ world_time);
+    hash = splitmix64(hash ^ id);
+    (hash % 3) as u8
 }
 
 pub(super) fn settle_deaths(
@@ -39,7 +47,7 @@ fn settle_dead_with_loot(
     record: &ActorRecord,
     environment: &EnvironmentState,
 ) -> Result<(), ServerError> {
-    if let Some(batch) = rehearse_beef(ctx, record, environment) {
+    if let Some(batch) = rehearse_loot(ctx, record, environment) {
         let dead = dead_record(record)?;
         ctx.stage(RuleEffect::Compound(vec![
             RuleEffect::Actor(dead),
@@ -53,7 +61,7 @@ fn settle_dead_with_loot(
     stage_dead(ctx, record)
 }
 
-fn rehearse_beef(
+fn rehearse_loot(
     ctx: &TickContext<'_>,
     record: &ActorRecord,
     environment: &EnvironmentState,
@@ -61,6 +69,23 @@ fn rehearse_beef(
     let ActorKey::Passive(id) = record.key else {
         return None;
     };
+    let ActorBody::Passive(body) = &record.body else {
+        return None;
+    };
+    let kind = PassiveKind::from_wire(body.kind).unwrap_or(PassiveKind::Cow);
+    let (item, count) = match kind {
+        PassiveKind::Cow => (
+            ITEM_RAW_BEEF,
+            cow_raw_beef_count(environment.seed, environment.world_time, id.get()),
+        ),
+        PassiveKind::Chicken => (
+            ITEM_FEATHER,
+            chicken_feather_count(environment.seed, environment.world_time, id.get()),
+        ),
+    };
+    if count == 0 {
+        return None;
+    }
     let view = ctx.read();
     let delay = environment.tunables.drop_pickup_delay_ticks();
     let tick = view.tick();
@@ -72,7 +97,6 @@ fn rehearse_beef(
         .filter(|key| key.dimension == record.dimension)
         .collect();
     candidates.sort_by_key(|key| ring_order_key(center, key.pos));
-    let count = cow_raw_beef_count(environment.seed, environment.world_time, id.get());
     for key in candidates {
         let origin = death_origin(block, key.pos)?;
         let Ok(batch) = DropBatch::try_new(
@@ -83,7 +107,7 @@ fn rehearse_beef(
             record.dimension,
             origin,
             vec![ItemStack {
-                item: ITEM_RAW_BEEF,
+                item,
                 count,
                 durability: 0,
             }],

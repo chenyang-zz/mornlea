@@ -728,7 +728,7 @@
         "domain.event/1/item-drop-upserts-reversed",
         "domain.event/1/item-drop-upserts-seed",
         "domain.event/1/item-drop-upserts-slot-32",
-        "domain.event/1/item-drop-upserts-unregistered-item-72",
+        "domain.event/1/item-drop-upserts-unregistered-item-74",
         "domain.event/1/item-drop-upserts-zero-count",
         "domain.event/1/item-drop-upserts-zero-generation",
         "domain.event/1/item-drop-upserts-zero-tick",
@@ -1098,7 +1098,9 @@
         "domain.values/current/item-table-069",
         "domain.values/current/item-table-070",
         "domain.values/current/item-table-071",
-        "domain.values/current/item-table-072"
+        "domain.values/current/item-table-072",
+        "domain.values/current/item-table-073",
+        "domain.values/current/item-table-074"
       ]
     },
     {
@@ -8643,12 +8645,12 @@
       "operation": "admit",
       "input": {
         "path": "testdata/runtime-migration/cases/domain/event_inventory/chest-state-unregistered-item.input.json",
-        "sha256": "sha256:65301b256cc75b3724b8b7afb4c4f02ed3a1baebc5c6b26248c227e39bcfe37d"
+        "sha256": "sha256:32cbe8f03c9a9e741c177d4f616049caaedc899120764aecab3ca5d92f75b410"
       },
       "input_format": "json",
       "expected": {
         "path": "testdata/runtime-migration/cases/domain/event_inventory/chest-state-unregistered-item.expected.json",
-        "sha256": "sha256:92fc27f481bdb8e5f6e09bc0629ca004f25cd6881f2e2b7b19a419037ff393c5"
+        "sha256": "sha256:d6b764922d1515a4695c8d95f0d8c27ad32d225e6c7a6f114b5e543ffe89a528"
       },
       "checkpoints": [
         "0"
@@ -10334,12 +10336,12 @@
       "operation": "admit",
       "input": {
         "path": "testdata/runtime-migration/cases/domain/event_inventory/furnace-state-input-unregistered-item.input.json",
-        "sha256": "sha256:ccbc65a3ce50a7cd51c4acf613cc76fa50ceaccc945d5851e02bc025d095e4d4"
+        "sha256": "sha256:8a2a605feda263026ad907bd8305a386ac394abf14ad3eebabc4af9c100905f4"
       },
       "input_format": "json",
       "expected": {
         "path": "testdata/runtime-migration/cases/domain/event_inventory/furnace-state-input-unregistered-item.expected.json",
-        "sha256": "sha256:44fb4ee024fdd70eebba0be5c89e45d11243be2c44977367d6a3bdcd46356aac"
+        "sha256": "sha256:c104d3dfc00b7bae564cfdc2762bcf242933815efe63076af364dcefb4421ab9"
       },
       "checkpoints": [
         "0"
@@ -11563,18 +11565,18 @@
       "rust_consumer": "mornlea_domain"
     },
     {
-      "id": "domain.event/1/item-drop-upserts-unregistered-item-72",
+      "id": "domain.event/1/item-drop-upserts-unregistered-item-74",
       "family": "domain.event",
       "version": "1",
       "operation": "admit",
       "input": {
-        "path": "testdata/runtime-migration/cases/domain/event_objects/item-drop-upserts-unregistered-item-72.input.json",
-        "sha256": "sha256:5140f0ff6517465a5c60a3379bbfe2821e89ff4e49bc2ef743261aee29d9a1b0"
+        "path": "testdata/runtime-migration/cases/domain/event_objects/item-drop-upserts-unregistered-item-74.input.json",
+        "sha256": "sha256:85af45dfd8d5dde1f8827225a0f03a293a8c1909e0271e990b940eb50b03b75e"
       },
       "input_format": "json",
       "expected": {
-        "path": "testdata/runtime-migration/cases/domain/event_objects/item-drop-upserts-unregistered-item-72.expected.json",
-        "sha256": "sha256:cf1722d882149c9829e5203217c4140637dd2e2d0106e3ee7f43f728ae4848a9"
+        "path": "testdata/runtime-migration/cases/domain/event_objects/item-drop-upserts-unregistered-item-74.expected.json",
+        "sha256": "sha256:7094b3e4c3abc8de21aeb24ad69cc180247e63103ecd92991f4c0ec2ac763391"
       },
       "checkpoints": [
         "0"
@@ -11778,12 +11780,12 @@
       "operation": "admit",
       "input": {
         "path": "testdata/runtime-migration/cases/domain/event_mobs/passive-spawn-depths-dimension.input.json",
-        "sha256": "sha256:a6e64fcc6424c70ca549a693134dfb14576bf30232c7cb10692f2b73b3020932"
+        "sha256": "sha256:b2b2f2cd390a141a732d19907ca25aee9974f69922f4de38e16b0772c996c6d3"
       },
       "input_format": "json",
       "expected": {
         "path": "testdata/runtime-migration/cases/domain/event_mobs/passive-spawn-depths-dimension.expected.json",
-        "sha256": "sha256:00652e165edceda78d3a6d1da683c894fac5a8dee2d77a82554334b910ca2165"
+        "sha256": "sha256:96b25904b5717dd0fbeb0d447167de9ccbbc6c7a30af36f5f092928092a07ddb"
       },
       "checkpoints": [
         "0"
@@ -11797,12 +11799,12 @@
       "operation": "admit",
       "input": {
         "path": "testdata/runtime-migration/cases/domain/event_mobs/passive-spawn-duplicate.input.json",
-        "sha256": "sha256:924db1173948aeb649a49da3e3d7dbfd4f669d01cdc6f242390e276f46c53f80"
+        "sha256": "sha256:8b06bf352a11e63e0d11775be51f22795361bf76f9b2b556e53f1cfb4757a541"
       },
       "input_format": "json",
       "expected": {
         "path": "testdata/runtime-migration/cases/domain/event_mobs/passive-spawn-duplicate.expected.json",
-        "sha256": "sha256:c80f355e3f761a13b38f595ffa2991aeecffa673a346c707264d28763978c8ba"
+        "sha256": "sha256:fbcfdbba4cc6c6817b715fec5d223ac268d28fd9ab1475f86bdd0e74b8a64549"
       },
       "checkpoints": [
         "0"
@@ -11816,7 +11818,7 @@
       "operation": "admit",
       "input": {
         "path": "testdata/runtime-migration/cases/domain/event_mobs/passive-spawn-empty.input.json",
-        "sha256": "sha256:3ad50820e779a1d8440fea493ff0c7cec392a746cfb98b1a12fac6c1235eca36"
+        "sha256": "sha256:79722504c01f66b2da05894d48cf3c35addc3c1d0b186500546cdc50bb85479b"
       },
       "input_format": "json",
       "expected": {
@@ -11835,12 +11837,12 @@
       "operation": "admit",
       "input": {
         "path": "testdata/runtime-migration/cases/domain/event_mobs/passive-spawn-health-one.input.json",
-        "sha256": "sha256:1fe297ec515083cd15b99ec3c096d16eb5e44afb1357732618bb1c90503109cd"
+        "sha256": "sha256:86ba79208e5f812c3bdf77ed67bf55561185b1c26a8acf5aa778bfe0671c2205"
       },
       "input_format": "json",
       "expected": {
         "path": "testdata/runtime-migration/cases/domain/event_mobs/passive-spawn-health-one.expected.json",
-        "sha256": "sha256:8bb97a7c70aa21d857afc9fcb94ec9e34176352d304bc552a55f887e4d545988"
+        "sha256": "sha256:b0ef9a7bd1a1c4174aa1e17345448d883ec29ce61a36af757f689a0e017d2014"
       },
       "checkpoints": [
         "0"
@@ -11854,12 +11856,12 @@
       "operation": "admit",
       "input": {
         "path": "testdata/runtime-migration/cases/domain/event_mobs/passive-spawn-health-twenty.input.json",
-        "sha256": "sha256:b23d3a42cf82b3fb01bdf256eff1f797bb116b34d96779a6af96ba6f41cd2639"
+        "sha256": "sha256:6b59fd3130ff9d87804a113e86c31ca3b76fc0e521a22773836a0c9e3f4609a3"
       },
       "input_format": "json",
       "expected": {
         "path": "testdata/runtime-migration/cases/domain/event_mobs/passive-spawn-health-twenty.expected.json",
-        "sha256": "sha256:c7fcaacc4a53d7bde7a9a2b0c9596dce819fd121f1bac7f419f9381e1d45cb2c"
+        "sha256": "sha256:b627c898aa593ca9bee0260c7c5e70400b03131bf4b9700c3dd20f9001130362"
       },
       "checkpoints": [
         "0"
@@ -11873,12 +11875,12 @@
       "operation": "admit",
       "input": {
         "path": "testdata/runtime-migration/cases/domain/event_mobs/passive-spawn-health-twenty-one.input.json",
-        "sha256": "sha256:9b9cc926cdde56ff0549cd2b815055f5110356d8030e94bce883f0496a2f043f"
+        "sha256": "sha256:7ac528ab16b711f32095a9280fc70a3decc0749192fd853a330cd370ffc3b6d5"
       },
       "input_format": "json",
       "expected": {
         "path": "testdata/runtime-migration/cases/domain/event_mobs/passive-spawn-health-twenty-one.expected.json",
-        "sha256": "sha256:4601bf659bdc94e259cbc6f82ffa0dd3ce5817c23896b5f457ce812b673b356a"
+        "sha256": "sha256:71ffcf963636acaaf060f2fea830b01210323a502a6ba9190499bcc5e093f581"
       },
       "checkpoints": [
         "0"
@@ -11892,12 +11894,12 @@
       "operation": "admit",
       "input": {
         "path": "testdata/runtime-migration/cases/domain/event_mobs/passive-spawn-health-zero.input.json",
-        "sha256": "sha256:e664a9199f7aebec59e17bb30f22a5d9ea6033459a48d390083d219e2dfe73cf"
+        "sha256": "sha256:7804d586ed0b64258955cb5efefc2bdb56c0d3c5e9ff1486f97b23ab16c2b6dc"
       },
       "input_format": "json",
       "expected": {
         "path": "testdata/runtime-migration/cases/domain/event_mobs/passive-spawn-health-zero.expected.json",
-        "sha256": "sha256:55a86e0b5cc24eedbf98b8bab134a082c88893284478a394726eb39b14fda5c6"
+        "sha256": "sha256:847a9852d5c01d844251427174a91ca76a0839296cb5f2b34b01ad854197b8c3"
       },
       "checkpoints": [
         "0"
@@ -11911,12 +11913,12 @@
       "operation": "admit",
       "input": {
         "path": "testdata/runtime-migration/cases/domain/event_mobs/passive-spawn-non-finite-position.input.json",
-        "sha256": "sha256:24fa5a36d7e6d36038ee7dcf94663e7c92cdc5f383e23ab8f1a80ccd2a0d6c6b"
+        "sha256": "sha256:fbdbb220a50697fb87dc182b155dae1fe1ddfd90f520244b311cab75d262a8e3"
       },
       "input_format": "json",
       "expected": {
         "path": "testdata/runtime-migration/cases/domain/event_mobs/passive-spawn-non-finite-position.expected.json",
-        "sha256": "sha256:31a0e95d0b1d6ad9daa2b419fd69cfd4b258a00cb745767c786a7c57a5183842"
+        "sha256": "sha256:b7153965127ee16f6ed2171150678b65e37cf8378e4fdba037276f8c9be35622"
       },
       "checkpoints": [
         "0"
@@ -11930,12 +11932,12 @@
       "operation": "admit",
       "input": {
         "path": "testdata/runtime-migration/cases/domain/event_mobs/passive-spawn-non-finite-yaw.input.json",
-        "sha256": "sha256:25df0c0cf4870b44793112776b26917b3dbe3a0da196ea3bf9d65a8beb5eb823"
+        "sha256": "sha256:9c62a948bd5313b69d3cc926696dea27304b0c324ff1c9413971d4e1fde15882"
       },
       "input_format": "json",
       "expected": {
         "path": "testdata/runtime-migration/cases/domain/event_mobs/passive-spawn-non-finite-yaw.expected.json",
-        "sha256": "sha256:e46c47766ca231944cda3a0d79158966e0da152f1cb8713749c510e84d92976c"
+        "sha256": "sha256:ea7535f4b9403bc760a1ca6fe3221b788371007c85c96f91d68a103c7e709087"
       },
       "checkpoints": [
         "0"
@@ -11949,12 +11951,12 @@
       "operation": "admit",
       "input": {
         "path": "testdata/runtime-migration/cases/domain/event_mobs/passive-spawn-reversed.input.json",
-        "sha256": "sha256:d4b7e0c7f9efe7e0cc364add49c8f87e47f0650f68a7655b4b188988a7c1b110"
+        "sha256": "sha256:25f8b0eb78666cefe025b328686b4459a7cb1d00702171adb1d930b833f27dfa"
       },
       "input_format": "json",
       "expected": {
         "path": "testdata/runtime-migration/cases/domain/event_mobs/passive-spawn-reversed.expected.json",
-        "sha256": "sha256:38c44ded9ef330a8c54152c90bc0735abf0a31d1ae2ac4be8ca883ce264a0ef6"
+        "sha256": "sha256:a398ecae84f6ad6671e305f52ff09b5ece912d27ef20821b99f95a2a2ccbb2ab"
       },
       "checkpoints": [
         "0"
@@ -11968,12 +11970,12 @@
       "operation": "admit",
       "input": {
         "path": "testdata/runtime-migration/cases/domain/event_mobs/passive-spawn-seed.input.json",
-        "sha256": "sha256:4f54dc2515c8fdad5cf90c2e22802eb9b48fce548c019a08db00f629b8c235e9"
+        "sha256": "sha256:2846ef32e84f6a2e8e3578a1c61065d46d014d45f2b33a280d80f30094c6c874"
       },
       "input_format": "json",
       "expected": {
         "path": "testdata/runtime-migration/cases/domain/event_mobs/passive-spawn-seed.expected.json",
-        "sha256": "sha256:8313a7e6cef8107eb100b1caac7a661d9bb1600e7d494716ab64f485e80fb266"
+        "sha256": "sha256:abb3b404d7b9605061793d2e0f17c562d091854e03a793871991c52a60f7ed4b"
       },
       "checkpoints": [
         "0"
@@ -11987,12 +11989,12 @@
       "operation": "admit",
       "input": {
         "path": "testdata/runtime-migration/cases/domain/event_mobs/passive-spawn-zero-id.input.json",
-        "sha256": "sha256:b796369c98e42c76f888bc6c41849d4cd7bbe840b80d1f0d3ec1000b61bd3f09"
+        "sha256": "sha256:6a4483989ef6ff133d0af169096613195757a4fc95b320fc5ecb68539b7c5a89"
       },
       "input_format": "json",
       "expected": {
         "path": "testdata/runtime-migration/cases/domain/event_mobs/passive-spawn-zero-id.expected.json",
-        "sha256": "sha256:3a7dcc0514f61402f8a74e0f2a5935b50e5fce13968e3d05a0dc4b765bb25d04"
+        "sha256": "sha256:b80557f537a04cf9b3d4bbbe3f5a64c14931c14c861b3a7bc84b52fb734751bf"
       },
       "checkpoints": [
         "0"
@@ -12006,12 +12008,12 @@
       "operation": "admit",
       "input": {
         "path": "testdata/runtime-migration/cases/domain/event_mobs/passive-spawn-zero-tick.input.json",
-        "sha256": "sha256:466f6d1b4432bf93ca040664c2c2120a27f31d0420fd76d882a69e9a9cd0b7f4"
+        "sha256": "sha256:e4bf46e411e37e54afdfbbef2eeb600f704536a5444ae583d2ae80f7a8b60448"
       },
       "input_format": "json",
       "expected": {
         "path": "testdata/runtime-migration/cases/domain/event_mobs/passive-spawn-zero-tick.expected.json",
-        "sha256": "sha256:4dbd3eb060fe3257c634425d78a3077104499019f94fa13715ae7f419460d142"
+        "sha256": "sha256:80e73d479dd97126cf082ef2e78a0a356d9f3bde91ee5268c00e31796828c42d"
       },
       "checkpoints": [
         "0"
@@ -14761,12 +14763,12 @@
       "operation": "admit",
       "input": {
         "path": "testdata/runtime-migration/cases/domain-values/item-stack-unregistered-above-sentinel.input.json",
-        "sha256": "sha256:af253bbe20710a8c4c14218b6f295545d158f8b0a92a5c04d9a6870ce37cfdf8"
+        "sha256": "sha256:7492ae6e7267f0cc1a52ce642a05d51d54724359f00cc7bee7e6dfacae454098"
       },
       "input_format": "json",
       "expected": {
         "path": "testdata/runtime-migration/cases/domain-values/item-stack-unregistered-above-sentinel.expected.json",
-        "sha256": "sha256:2d0338c889bbd493cd2d84620d058a0926ebeca19622fd6e393f1911d92cdaa4"
+        "sha256": "sha256:12250e2bea617c77b7545ee7c6b077cbd73ef6a51064012dff73d38469faaa94"
       },
       "checkpoints": [
         "0"
@@ -14780,12 +14782,12 @@
       "operation": "admit",
       "input": {
         "path": "testdata/runtime-migration/cases/domain-values/item-stack-unregistered-sentinel.input.json",
-        "sha256": "sha256:bc487d7704327a7cfa3e3ea8badd30a951b1c2a40376deeaa3e43bacae5e4c10"
+        "sha256": "sha256:2963304bc933e83da9382cfbdf48be881b52c30657933b5f53d831aeaa53a3ea"
       },
       "input_format": "json",
       "expected": {
         "path": "testdata/runtime-migration/cases/domain-values/item-stack-unregistered-sentinel.expected.json",
-        "sha256": "sha256:aea9b7aa08c803367c5f14044f1060d3b992fc5246fafb9f8ab3e0e5e34d985f"
+        "sha256": "sha256:01ce37d7d8519604ac82ef46926800ef3a5024d07aefafc67f45e740634bbcfe"
       },
       "checkpoints": [
         "0"
@@ -16172,7 +16174,45 @@
       "input_format": "json",
       "expected": {
         "path": "testdata/runtime-migration/cases/domain-values/item-table-072.expected.json",
-        "sha256": "sha256:9e802cecdc25ddbf0d630d83f743c0427672698eeeea10c616311fa5d521ae61"
+        "sha256": "sha256:4d524c7796d7f21354af209ad2c0c44830e0d651137be2b0975b8913ea06c1b2"
+      },
+      "checkpoints": [
+        "0"
+      ],
+      "rust_consumer": "mornlea_domain"
+    },
+    {
+      "id": "domain.values/current/item-table-073",
+      "family": "domain.values",
+      "version": "current",
+      "operation": "admit",
+      "input": {
+        "path": "testdata/runtime-migration/cases/domain-values/item-table-073.input.json",
+        "sha256": "sha256:82b5e5350906b0b0eca270f07e150c96ad097d60c57115ff2be5e2eafa653206"
+      },
+      "input_format": "json",
+      "expected": {
+        "path": "testdata/runtime-migration/cases/domain-values/item-table-073.expected.json",
+        "sha256": "sha256:dbda1232f17d9ef6960a807793214f4cd0efb5652e8564777b798537e4124310"
+      },
+      "checkpoints": [
+        "0"
+      ],
+      "rust_consumer": "mornlea_domain"
+    },
+    {
+      "id": "domain.values/current/item-table-074",
+      "family": "domain.values",
+      "version": "current",
+      "operation": "admit",
+      "input": {
+        "path": "testdata/runtime-migration/cases/domain-values/item-table-074.input.json",
+        "sha256": "sha256:90bcc9b8bae712d85556842e9453b6027f72aa8c91693f81f3c62f284ae10993"
+      },
+      "input_format": "json",
+      "expected": {
+        "path": "testdata/runtime-migration/cases/domain-values/item-table-074.expected.json",
+        "sha256": "sha256:a82ded223e1b0dcfc6a19a49558bf344741d3968ad53b13da6604de95b8b538e"
       },
       "checkpoints": [
         "0"
@@ -23830,12 +23870,12 @@
       },
       "input": {
         "path": "testdata/runtime-migration/cases/protocol/PassiveSpawn/decode-count-sixty-four.input.bin",
-        "sha256": "sha256:4eee360ec9169240555fc3bffa72aafb994154a9125ea1780b186b83bdde80f9"
+        "sha256": "sha256:573c4fbee308f83df40e3fd6b1ca39e9bda650789f8532687fff0548dc3e663c"
       },
       "input_format": "binary",
       "expected": {
         "path": "testdata/runtime-migration/cases/protocol/PassiveSpawn/decode-count-sixty-four.expected.json",
-        "sha256": "sha256:34894b38bbd14c78f683d414d12db35aff99eead129fd28b3fa37902a5dee864"
+        "sha256": "sha256:293afe6b31558ec527b3826de10c606df96ae93ed9180b1ee3c7067e9e3685d6"
       },
       "checkpoints": [
         "0"
@@ -23854,7 +23894,7 @@
       },
       "input": {
         "path": "testdata/runtime-migration/cases/protocol/PassiveSpawn/decode-dimension-depths.input.bin",
-        "sha256": "sha256:9ec761712a4eed1cfca6c73069a9a7abb021229ffda0a3b9e513230717e175e0"
+        "sha256": "sha256:5487bb98d46d4ba9b0b054dd6ec1ba0593b2f0f61fdf4ed7e0651c6a2c609269"
       },
       "input_format": "binary",
       "expected": {
@@ -23878,7 +23918,7 @@
       },
       "input": {
         "path": "testdata/runtime-migration/cases/protocol/PassiveSpawn/decode-health-above.input.bin",
-        "sha256": "sha256:7168a23bb8664ef1fd1fc267eca34fd5a4eb84cf3936c58bffaa5091f5b8cea7"
+        "sha256": "sha256:ed662690855ea0cbebe0ee9bf9f95b3e3704b3f372d4889ccd86c4ced4a85ee7"
       },
       "input_format": "binary",
       "expected": {
@@ -23902,7 +23942,7 @@
       },
       "input": {
         "path": "testdata/runtime-migration/cases/protocol/PassiveSpawn/decode-health-zero.input.bin",
-        "sha256": "sha256:fc821771997a2d914bc0191bab2fe2d629ce657da0f4c1722c00beb4ea071f86"
+        "sha256": "sha256:303f7bb419ab6511d869761f49fc16e043702d5268d59139b2b02994115dc86d"
       },
       "input_format": "binary",
       "expected": {
@@ -23926,7 +23966,7 @@
       },
       "input": {
         "path": "testdata/runtime-migration/cases/protocol/PassiveSpawn/decode-id-zero.input.bin",
-        "sha256": "sha256:24ad90a19774308415840ec518b63be8a8046a0ecaa7f590e68d545b5b125e46"
+        "sha256": "sha256:4a2ad5fbb6f4f80a83016fc2cd8b79d65aea1f4d0763e7fcdac91536a567e35e"
       },
       "input_format": "binary",
       "expected": {
@@ -23950,7 +23990,7 @@
       },
       "input": {
         "path": "testdata/runtime-migration/cases/protocol/PassiveSpawn/decode-nan-position.input.bin",
-        "sha256": "sha256:ab4a0fcd3ce7e2a1787dfa979a0d8b5995f440bd5edf2d9d2b609dc0a587ba86"
+        "sha256": "sha256:4cae0a68f1a1c93e1ca16d3c0f91dce5a8be9c6b1b2ab7112d91f967cbc11636"
       },
       "input_format": "binary",
       "expected": {
@@ -23974,7 +24014,7 @@
       },
       "input": {
         "path": "testdata/runtime-migration/cases/protocol/PassiveSpawn/decode-reversed-ids.input.bin",
-        "sha256": "sha256:1c3fc8c4f1bcd7714320fc2e6d08c799bae14cdd8f741db308d098d6d4475898"
+        "sha256": "sha256:9011d280d9f699d8994b03548ed85adb9db91aef8fcd797347635731d90f9080"
       },
       "input_format": "binary",
       "expected": {
@@ -23998,7 +24038,7 @@
       },
       "input": {
         "path": "testdata/runtime-migration/cases/protocol/PassiveSpawn/decode-trailing-byte.input.bin",
-        "sha256": "sha256:06d9e2d7d5f39fe48734d4bf317d00d6a708931e26691c6201c6dc965ab15cf6"
+        "sha256": "sha256:6e2738d26b0476a88928188046e355d625d2d468b845ecfca750fc22bdbe5741"
       },
       "input_format": "binary",
       "expected": {
@@ -24022,12 +24062,12 @@
       },
       "input": {
         "path": "testdata/runtime-migration/cases/protocol/PassiveSpawn/decode-valid.input.bin",
-        "sha256": "sha256:c616b8792c05ed82ec094cf2791906c8bcb646888e0d34222a0011505eb8ff07"
+        "sha256": "sha256:b16b2741862e2ffd0cf87c29a24e8e9f2bd0a2d74ff9acddd3b028f1c7391c17"
       },
       "input_format": "binary",
       "expected": {
         "path": "testdata/runtime-migration/cases/protocol/PassiveSpawn/decode-valid.expected.json",
-        "sha256": "sha256:5021792afd93f0be5882dad2d6525b4d5518ba947ea9d41b062c183d504715d8"
+        "sha256": "sha256:bcc1058d623b8587210ef117eab45fc2a81e54ec7ed9e93e51db98f56e66166e"
       },
       "checkpoints": [
         "0"
@@ -24046,7 +24086,7 @@
       },
       "input": {
         "path": "testdata/runtime-migration/cases/protocol/PassiveSpawn/encode-health-above.input.json",
-        "sha256": "sha256:1d5231303258f1c27af68426d984128924e33fdd26da6fe1dc164fe9b19b40ac"
+        "sha256": "sha256:2307a551ca2fc0e0cccaba164ad67f8909dd3ef50e7a764ee7e33095a8dd46e2"
       },
       "input_format": "json",
       "expected": {
@@ -24070,12 +24110,12 @@
       },
       "input": {
         "path": "testdata/runtime-migration/cases/protocol/PassiveSpawn/encode-valid.input.json",
-        "sha256": "sha256:2381c418645d252769fbe822f934a169617f86ce381ba29c9cefdb71fb60d02c"
+        "sha256": "sha256:453b4b420749ebd2835cdb35690aad201bd1ac977909e338b31b0f178bc78879"
       },
       "input_format": "json",
       "expected": {
         "path": "testdata/runtime-migration/cases/protocol/PassiveSpawn/encode-valid.expected.json",
-        "sha256": "sha256:a84b4fbe371de08ca4c1f8108b158470d3c5e3d5ec6321a93c573927892f228e"
+        "sha256": "sha256:123558fbc83e09ca03ee51a46122475acb4d47be655fdbd1dfb32e316fb1178a"
       },
       "checkpoints": [
         "0"

@@ -171,6 +171,7 @@ fn passive_actor(
             on_ground: true,
             yaw,
             health: f32::from(health),
+            kind: 0,
         }),
     )
     .expect("passive actor")
@@ -781,11 +782,16 @@ fn resident_32_33_and_restore_transient() {
     );
     for id in &spawned_ids {
         let spawned = context.read().actor(passive_key(*id)).expect("spawned");
-        assert_eq!(spawned.survival.health(), 10);
         let ActorBody::Passive(body) = &spawned.body else {
             panic!("passive body");
         };
-        assert_eq!(body.health, 10.0);
+        let expected_health = match body.kind {
+            0 => 10.0,
+            1 => 4.0,
+            other => panic!("unexpected passive kind {other}"),
+        };
+        assert_eq!(spawned.survival.health(), expected_health as u8);
+        assert_eq!(body.health, expected_health);
         assert!(
             !aux_of(&context, *id).fresh,
             "fresh skip flag clears on spawn tick"

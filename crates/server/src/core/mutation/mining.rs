@@ -135,6 +135,19 @@ fn resolve_mine_inner(
                     stacks.push(output_stack(ITEM_SAPLING, 1));
                 }
             }
+            BlockDrop::GravelOrFlint if harvestable && spec.drops_without_silk_touch => {
+                let seed = view
+                    .environment()
+                    .ok_or(MiningResolveFailure::Trusted(RuleReject::StaleObservation))?
+                    .seed;
+                let dimension = u32::from(basis.dimension.get());
+                let item = if harvest::gravel_flint(seed, view.tick(), dimension, observed.pos) {
+                    ITEM_FLINT
+                } else {
+                    ITEM_GRAVEL
+                };
+                stacks.push(output_stack(item, 1));
+            }
             BlockDrop::Standard(item) if harvestable && spec.drops_without_silk_touch => {
                 let seed = view
                     .environment()
@@ -164,7 +177,7 @@ fn resolve_mine_inner(
                     _ => stacks.push(output_stack(item, 1)),
                 }
             }
-            BlockDrop::Standard(_) | BlockDrop::None => {}
+            BlockDrop::Standard(_) | BlockDrop::GravelOrFlint | BlockDrop::None => {}
         }
     }
     let patch = wear_selected_tool(&inventory, observed.block)

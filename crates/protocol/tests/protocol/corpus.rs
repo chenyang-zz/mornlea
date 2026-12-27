@@ -1785,7 +1785,8 @@ fn passive_spawn_record_fields(record: &protocol::PassiveSpawnRecord) -> serde_j
             float_bits_text(record.position[2])
         ],
         "yaw": float_bits_text(record.yaw),
-        "health": record.health
+        "health": record.health,
+        "kind": record.kind
     })
 }
 
@@ -1873,12 +1874,14 @@ fn passive_spawn_record_request(
         record_bits_array(entry, "position").map_err(|_| protocol::ProtocolError::InvalidFloat)?;
     let yaw = record_bits_text(entry, "yaw").map_err(|_| protocol::ProtocolError::InvalidFloat)?;
     let health = record_byte(entry, "health").map_err(|_| protocol::ProtocolError::InvalidRange)?;
+    let kind = record_byte(entry, "kind").map_err(|_| protocol::ProtocolError::InvalidEnum)?;
     Ok(protocol::PassiveSpawnRecord {
         id,
         dimension,
         position,
         yaw,
         health,
+        kind,
     })
 }
 

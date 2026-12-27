@@ -582,6 +582,7 @@ fn passive_actor(id: u64, position: [f32; 3]) -> ActorRecord {
             on_ground: true,
             yaw: 0.0,
             health: 10.0,
+            kind: 0,
         }),
     )
     .unwrap()
@@ -1325,6 +1326,7 @@ fn projection_passive_lifecycle_events() {
                 position: body.motion.position(),
                 yaw: body.look.yaw(),
                 health: body.survival.health(),
+                kind: domain::PassiveKind::Cow,
             })
             .unwrap(),
         ]
@@ -1542,6 +1544,7 @@ fn projection_passive_quiet_fallout_reports_vanished() {
                 on_ground: false,
                 yaw: 0.0,
                 health: 10.0,
+                kind: 0,
             }),
         )
         .unwrap();

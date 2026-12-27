@@ -37,7 +37,6 @@ const ITEM_STONE_PICKAXE: u16 = 10;
 const ITEM_IRON_PICKAXE: u16 = 11;
 const ITEM_CHEST: u16 = 14;
 const ITEM_LIGHT_BLOCK: u16 = 15;
-const ITEM_GRAVEL: u16 = 19;
 const ITEM_OAK_LOG: u16 = 20;
 const ITEM_OAK_PLANKS: u16 = 21;
 const ITEM_GLASS: u16 = 23;
@@ -59,6 +58,8 @@ const ITEM_IRON_CHESTPLATE: u16 = 59;
 const ITEM_IRON_LEGGINGS: u16 = 60;
 const ITEM_IRON_BOOTS: u16 = 61;
 const ITEM_ARROW: u16 = 63;
+const ITEM_FLINT: u16 = 72;
+const ITEM_FEATHER: u16 = 73;
 
 struct FrozenRecipe {
     name: &'static str,
@@ -489,10 +490,10 @@ const FROZEN_RECIPES: [FrozenRecipe; 25] = [
     FrozenRecipe {
         name: "RecipeArrow",
         width: 1,
-        height: 2,
-        cells: [ITEM_GRAVEL, 0, 0, ITEM_STICK, 0, 0, 0, 0, 0],
+        height: 3,
+        cells: [ITEM_FLINT, 0, 0, ITEM_STICK, 0, 0, ITEM_FEATHER, 0, 0],
         output_item: ITEM_ARROW,
-        output_count: 2,
+        output_count: 4,
         output_durability: 0,
         mirror: true,
     },
