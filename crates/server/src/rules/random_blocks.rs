@@ -4,7 +4,6 @@
 //! staged write, including the height cache, and uses checked transactions.
 
 use std::borrow::Cow;
-use std::f64::consts::PI;
 
 use crate::core::{
     contracts::{
@@ -13,7 +12,6 @@ use crate::core::{
     },
     state::TickContext,
 };
-use crate::rules::environment::{effective_day_phase_at, year_phase_at};
 use crate::rules::farmland;
 use domain::blocks::{
     AIR, CARROT_FIRST, CARROT_MATURE, DIRT, GRASS, POTATO_FIRST, POTATO_MATURE, SAPLING,
@@ -27,7 +25,9 @@ use engine::native::{
 };
 use world::{SnowSupport, snow_support};
 
+mod climate;
 mod leaves;
+use climate::{climate_at_base, climate_base};
 
 const CROP_GROWTH_SALT: u64 = 0xc0ffee5eedca11ed;
 const SAPLING_GROWTH_SALT: u64 = 0x5341504c47524f57;
@@ -92,34 +92,8 @@ pub(crate) fn roll(seed: i64, tick: u64, dim: Dimension, pos: BlockPos, salt: u6
     hash
 }
 
-fn climate_base(env: &EnvironmentState, dim: Dimension) -> f64 {
-    let year = year_phase_at(env.world_time, env.season_offset);
-    let phase = effective_day_phase_at(env.world_time, env.day_phase_offset, env.season_offset);
-    let precip = if dim.facts().allows_precipitation()
-        && matches!(env.weather, Weather::Rain | Weather::Thunder)
-    {
-        -4.0
-    } else {
-        0.0
-    };
-    11.0 + 19.0 * (2.0 * PI * year).sin()
-        + 5.0 * (2.0 * PI * (f64::from(phase) - 6000.0) / 24_000.0).sin()
-        + precip
-}
-
-fn climate_at_base(base: f64, y: i32) -> f32 {
-    let lapse = if y > 64 {
-        -1.25 * f64::from(y - 64)
-    } else {
-        0.0
-    };
-    (base + lapse).clamp(-40.0, 45.0) as f32
-}
-
 #[cfg(test)]
-pub(crate) fn climate(env: &EnvironmentState, y: i32) -> f32 {
-    climate_at_base(climate_base(env, Dimension::OVERWORLD), y)
-}
+pub(crate) use climate::climate;
 
 fn write(ctx: &mut TickContext<'_>, old: BlockObservation, new: u16) -> bool {
     let Ok(write) = BlockWrite::try_new(old, new) else {
