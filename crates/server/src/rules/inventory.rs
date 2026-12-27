@@ -1,4 +1,4 @@
-use domain::items::{ARMOR_SLOTS, MAX_ARMOR_POINTS, armor_slot_for_item};
+use domain::items::{ARMOR_SLOTS, MAX_ARMOR_POINTS, armor_slot_for_item, armor_toughness_for_item};
 use domain::{Command, CommandEnvelope, RejectReason};
 use storage::ItemStack;
 
@@ -27,8 +27,33 @@ pub fn armor_points(worn: &[ItemStack; ARMOR_SLOTS]) -> u8 {
     total.min(u16::from(MAX_ARMOR_POINTS)) as u8
 }
 
+fn sum_armor_toughness(
+    worn: &[ItemStack; ARMOR_SLOTS],
+    item_toughness: impl Fn(u16) -> f32,
+) -> f32 {
+    let mut total = 0.0_f32;
+    for (slot, stack) in worn.iter().enumerate() {
+        let mapped = armor_slot_for_item(stack.item).is_some_and(|(expected, _)| expected == slot);
+        let intact = domain::durability_max(stack.item).is_some_and(|max| {
+            stack.count >= 1 && stack.durability >= 1 && stack.durability <= max
+        });
+        if mapped && intact {
+            total += item_toughness(stack.item);
+        }
+    }
+    total
+}
+
+pub fn armor_toughness(worn: &[ItemStack; ARMOR_SLOTS]) -> f32 {
+    sum_armor_toughness(worn, armor_toughness_for_item)
+}
+
 pub fn reduced_damage(damage: f32, points: u8) -> f32 {
-    combat::after_armor(damage, f32::from(points), 0.0)
+    reduced_damage_with_toughness(damage, points, 0.0)
+}
+
+pub fn reduced_damage_with_toughness(damage: f32, points: u8, toughness: f32) -> f32 {
+    combat::after_armor(damage, f32::from(points), toughness)
 }
 
 pub fn damage_armor_durability(worn: &mut [ItemStack; ARMOR_SLOTS], wear: u16) -> bool {
@@ -65,10 +90,11 @@ pub fn settle_damage(
     if !damage.is_finite() || damage <= 0.0 {
         return 0.0;
     }
+    let toughness = armor_toughness(worn);
     if points > 0 {
         damage_armor_durability(worn, combat::armor_wear_amount(damage));
     }
-    reduced_damage(damage, points)
+    reduced_damage_with_toughness(damage, points, toughness)
 }
 
 fn equip_armor(record: &mut InventoryRecord) -> bool {
@@ -234,5 +260,91 @@ mod tests {
             })
         );
         assert!(context.events().is_empty());
+    }
+
+    fn armor_piece(item: u16, count: u8, durability: u16) -> ItemStack {
+        ItemStack {
+            item,
+            count,
+            durability,
+        }
+    }
+
+    #[test]
+    fn armor_toughness_filters_slot_and_integrity_and_sums_intact_pieces() {
+        use domain::items::{
+            ITEM_IRON_BOOTS, ITEM_IRON_CHESTPLATE, ITEM_IRON_HELMET, ITEM_IRON_LEGGINGS, ITEM_STONE,
+        };
+
+        let empty = [ItemStack::default(); ARMOR_SLOTS];
+        assert_eq!(armor_toughness(&empty), 0.0);
+
+        let full_iron = [
+            armor_piece(ITEM_IRON_HELMET, 1, 165),
+            armor_piece(ITEM_IRON_CHESTPLATE, 1, 240),
+            armor_piece(ITEM_IRON_LEGGINGS, 1, 225),
+            armor_piece(ITEM_IRON_BOOTS, 1, 195),
+        ];
+        assert_eq!(armor_toughness(&full_iron), 0.0);
+
+        let two_per_piece = |item| match item {
+            ITEM_IRON_HELMET | ITEM_IRON_CHESTPLATE | ITEM_IRON_LEGGINGS | ITEM_IRON_BOOTS => 2.0,
+            _ => 9.0,
+        };
+        assert_eq!(sum_armor_toughness(&full_iron, two_per_piece), 8.0);
+
+        let mixed_invalid = [
+            armor_piece(ITEM_IRON_HELMET, 1, 0),
+            armor_piece(ITEM_IRON_HELMET, 1, 165),
+            armor_piece(ITEM_IRON_LEGGINGS, 0, 225),
+            armor_piece(ITEM_IRON_BOOTS, 1, 196),
+        ];
+        assert_eq!(sum_armor_toughness(&mixed_invalid, two_per_piece), 0.0);
+
+        let partial_valid = [
+            ItemStack::default(),
+            armor_piece(ITEM_IRON_CHESTPLATE, 1, 1),
+            armor_piece(ITEM_STONE, 1, 0),
+            armor_piece(ITEM_IRON_BOOTS, 1, 195),
+        ];
+        assert_eq!(sum_armor_toughness(&partial_valid, two_per_piece), 4.0);
+    }
+
+    #[test]
+    fn reduced_damage_applies_nonzero_toughness_per_horizon_formula() {
+        assert!((reduced_damage(20.0, 20) - 12.0).abs() < 1e-5);
+        assert!((reduced_damage_with_toughness(20.0, 20, 0.0) - 12.0).abs() < 1e-5);
+        assert!((reduced_damage_with_toughness(20.0, 20, 8.0) - 8.0).abs() < 1e-5);
+        assert!((reduced_damage_with_toughness(20.0, 20, 12.0) - 7.2).abs() < 1e-5);
+    }
+
+    #[test]
+    fn settle_damage_reduces_melee_and_projectile_and_leaves_fall_unreduced() {
+        use domain::items::{
+            ITEM_IRON_BOOTS, ITEM_IRON_CHESTPLATE, ITEM_IRON_HELMET, ITEM_IRON_LEGGINGS,
+        };
+
+        let full_iron = [
+            armor_piece(ITEM_IRON_HELMET, 1, 165),
+            armor_piece(ITEM_IRON_CHESTPLATE, 1, 240),
+            armor_piece(ITEM_IRON_LEGGINGS, 1, 225),
+            armor_piece(ITEM_IRON_BOOTS, 1, 195),
+        ];
+
+        let mut melee = full_iron;
+        let melee_out = settle_damage(DamageCause::Melee, 10.0, 15, &mut melee);
+        assert!((melee_out - 6.0).abs() < 1e-5);
+        assert_eq!(melee[0].durability, 163);
+        assert_eq!(melee[1].durability, 238);
+
+        let mut projectile = full_iron;
+        let projectile_out = settle_damage(DamageCause::Projectile, 8.0, 15, &mut projectile);
+        assert!((projectile_out - 4.48).abs() < 1e-5);
+        assert_eq!(projectile[0].durability, 163);
+
+        let mut fall = full_iron;
+        let fall_out = settle_damage(DamageCause::Fall, 6.0, 15, &mut fall);
+        assert_eq!(fall_out, 6.0);
+        assert_eq!(fall, full_iron);
     }
 }
