@@ -70,7 +70,6 @@ pub(crate) fn extract_body_sample(record: &PlayerViewRecord) -> Option<PlayerBod
     })
 }
 
-#[cfg(test)]
 pub(crate) fn extract_camera_pose(record: &PlayerViewRecord) -> Option<CameraPose> {
     let sample = extract_body_sample(record)?;
     Some(CameraPose {
