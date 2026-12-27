@@ -1,0 +1,62 @@
+# Compatibility contracts
+
+Mornlea does not maintain backward compatibility across development builds. Build and deploy matching server, client, C ABI, and Godot extension artifacts together.
+
+## Wire protocol
+
+The binary protocol uses a single unversioned layout defined in [../crates/protocol/src/registry.rs](../crates/protocol/src/registry.rs). There is no protocol version number, version-negotiation handshake, or downgrade decoder.
+
+- Connections begin directly with `LoginStart` and receive `LoginSuccess` or `LoginReject`.
+- `PlayerState` uses a fixed 98-byte layout ([../crates/protocol/src/player/state.rs](../crates/protocol/src/player/state.rs)) containing float mining progress (`mining_active`, `mining_target`, `mining_progress`, `mining_harvestable`) and `day_phase_offset` (`0` to `23999`). The client computes display time as `(world_time_ticks + day_phase_offset) % 24000`, and only world metadata persists `day_phase_offset`.
+- `PassiveState` uses a 37-byte record per mob with no grazing flag ([../crates/protocol/src/passive/state.rs](../crates/protocol/src/passive/state.rs)).
+- `saturation_zero` is a transient hint bit that is never saved. Saturation and exhaustion remain server-only values with no wire fields.
+- Clients send input intent only. The server resolves all outcomes authoritatively.
+
+## Rust save format
+
+`crates/server` is the sole world writer, using codecs in `crates/storage`. World metadata, players, companions, hostile mobs, passive mobs, chunks, and region indexes each use one unversioned layout. The server provides no automatic migration between development layouts. Regenerate old development worlds or restore from a matching backup when a record layout changes.
+
+Readers validate record identifiers, byte lengths, CRC-32C checksums, zstd chunk envelopes with xxhash-64 content checksums, and field bounds before accepting data. Write revisions order updates and retries. Each region selects the highest valid committed generation across two index banks (`bank A` and `bank B`). If a chunk record is corrupt, the server recovers a valid standby record and rewrites it at a higher revision. Individual files recover independently after an interrupted write, with no cross-file transactions.
+
+## Engine C ABI
+
+The engine C ABI uses a single unversioned header at [../crates/engine/include/mornlea_engine.h](../crates/engine/include/mornlea_engine.h), implemented in `crates/engine/src/ffi.rs`. There is no ABI version handshake or fallback path. Build and replace the header and `libmornlea_engine` together.
+
+Exported functions:
+
+- `mornlea_mesh_section`
+- `mornlea_worldgen_chunk`
+- `mornlea_worldgen_probe`
+- `mornlea_tree_blocks`
+- `mornlea_lod_shell`
+
+Status codes run from `MORNLEA_STATUS_OK` (`0`) to `MORNLEA_STATUS_PANIC` (`9`). Every entry point validates pointers, lengths, alignment, buffer overlap, and output capacity before reading or writing, catches Rust panics, leaves output untouched on failure, and retains no caller pointers after return. `mornlea_lod_shell` uses a two-phase capacity probe: when `output_capacity` is too small, it returns `MORNLEA_STATUS_OUTPUT_OVERFLOW`, writes the required byte count to `*output_len`, and leaves `output` untouched.
+
+## Backup and restore
+
+Copy a world directory only after a clean server shutdown and flush, or take a named backup under the server's exclusive `world.lock` lease. Backup metadata in `.mornlea-world-backup.json` records the source directory and world seed.
+
+For disposable runs with atomic rollback, place the world copy and backup in separate directories under one run directory and use `tools/server/rust-server-opt-in.sh`:
+
+```bash
+tools/server/rust-server-opt-in.sh activate \
+  --world /path/to/run/world \
+  --backup /path/to/run/backup \
+  --run-dir /path/to/run \
+  --rust-bin target/release/mornlea-server
+```
+
+Pass `--dry-run` to validate the manifest, lock, and world metadata without starting the server. To restore:
+
+```bash
+tools/server/rust-server-opt-in.sh restore \
+  --manifest /path/to/run/activation-manifest.json
+```
+
+Restore delegates to `tools/server/rust-server-restore.py`. It verifies backup identity and digest, stops the active writer, atomically swaps the directories, retains the displaced world, and leaves the server stopped. Retrying with the same manifest after an interruption converges safely.
+
+## Default Pastelcraft assets
+
+Default block textures come from a renamed subset of `Pastelcraft 1.21.11 [R21]` (MIT, by XradicalD and Square Dreams), supplemented by two CC0 beef icons from OpenGameArt `16x16 Food` and procedural fallback pixels for unmapped slots.
+
+Authoritative notices and hashes live under `assets/packs/pastelcraft/` (`LICENSE.txt`, `ATTRIBUTION.md`, and `PROVENANCE.json`). `tools/godot/sync-assets.sh` (`tools/godot/sync_assets.py`) builds and verifies the deterministic Godot atlas, font files, notices, and SHA-256 checksums in `godot/assets/generated/`. See [texture-packs.md](texture-packs.md) for pack format rules.

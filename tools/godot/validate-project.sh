@@ -1,0 +1,433 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+command -v python3 >/dev/null 2>&1 || { printf 'missing required executable: python3\n' >&2; exit 1; }
+
+script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
+repository_root="$(cd -- "${script_dir}/../.." && pwd -P)"
+project_root="${MORNLEA_GODOT_PROJECT_ROOT:-${repository_root}/godot}"
+failures=0
+scan_findings=""
+
+usage() { printf 'usage: %s [--script-ownership] [--desktop-only-fixtures]\n' "${0##*/}" >&2; }
+reject() { printf '%s\n' "$*" >&2; failures=1; }
+is_generated_path() { [[ "$1" == .godot/* ]]; }
+
+scan_pattern() {
+  local status=0 script
+  script=$(cat <<'PY'
+import fnmatch, os, re, sys
+
+fixed = ignore_case = False
+globs, args = [], []
+it = iter(sys.argv[1:])
+for arg in it:
+    if arg == "--fixed-strings":
+        fixed = True
+    elif arg == "-i":
+        ignore_case = True
+    elif arg == "-g":
+        globs.append(next(it))
+    else:
+        args.append(arg)
+
+pattern_text, targets = args[0], args[1:]
+regex = None if fixed else re.compile(pattern_text, re.IGNORECASE if ignore_case else 0)
+needle = pattern_text.lower() if (fixed and ignore_case) else pattern_text
+
+def match_line(line: str) -> bool:
+    if fixed:
+        return needle in (line.lower() if ignore_case else line)
+    return regex.search(line) is not None
+
+def matches_glob(name: str) -> bool:
+    return not globs or any(fnmatch.fnmatch(name, g) for g in globs)
+
+def iter_files(items):
+    for target in items:
+        if os.path.isfile(target):
+            if matches_glob(os.path.basename(target)):
+                yield target
+        elif os.path.isdir(target):
+            for dirpath, dirnames, filenames in os.walk(target):
+                dirnames.sort()
+                for name in sorted(filenames):
+                    if matches_glob(name):
+                        yield os.path.join(dirpath, name)
+
+hits = []
+if not targets:
+    for lineno, raw in enumerate(sys.stdin.read().splitlines(), 1):
+        if match_line(raw):
+            hits.append(f"{lineno}:{raw}")
+else:
+    for path in iter_files(targets):
+        with open(path, "r", encoding="utf-8", errors="replace") as handle:
+            for lineno, raw in enumerate(handle, 1):
+                line = raw.rstrip("\r\n")
+                if match_line(line):
+                    hits.append(f"{path}:{lineno}:{line}")
+
+if hits:
+    sys.stdout.write("\n".join(hits) + "\n")
+    sys.exit(0)
+sys.exit(1)
+PY
+)
+  scan_findings="$(python3 -c "${script}" "$@")" || status=$?
+  ((status <= 1)) || reject "pattern scan failed (exit $status)"
+  return "$status"
+}
+
+validate_script_ownership() {
+  local source_path relative_path
+  while IFS= read -r -d '' source_path; do
+    relative_path="${source_path#${project_root}/}"
+    case "${relative_path}" in
+      tests/*|.godot/*|app/bootstrap/bootstrap.gd|app/bootstrap/setup_required.gd) continue ;;
+    esac
+    reject "production GDScript is outside the bootstrap allowlist: ${relative_path}"
+  done < <(find "${project_root}" -type f -name '*.gd' -print0)
+
+  while IFS= read -r -d '' source_path; do
+    relative_path="${source_path#${project_root}/}"
+    is_generated_path "${relative_path}" && continue
+    reject "embedded Python artifact is forbidden in Godot project: ${relative_path}"
+  done < <(find "${project_root}" \( -name '*.py' -o -name '*.pyi' -o -name 'pyproject.toml' -o -name 'uv.lock' -o -name 'py4godot' \) -print0)
+}
+
+validate_project_root() {
+  local count source_path relative_path resolved
+  [[ -f "${project_root}/project.godot" ]] || reject "Godot project descriptor is missing from the project root"
+  count="$(find "${project_root}" -path '*/.godot' -prune -o -type f -name project.godot -print | wc -l | tr -d '[:space:]')"
+  [[ "${count}" == "1" ]] || reject "Godot project root must contain exactly one project.godot; found ${count}"
+
+  while IFS= read -r -d '' source_path; do
+    relative_path="${source_path#${project_root}/}"
+    is_generated_path "${relative_path}" && continue
+    if ! resolved="$(realpath "${source_path}" 2>/dev/null)"; then
+      reject "symbolic link is broken: ${relative_path}"
+      continue
+    fi
+    case "${resolved}" in
+      "${project_root}"|"${project_root}/"*) ;;
+      *) reject "symbolic link escapes the project root: ${relative_path} -> ${resolved}" ;;
+    esac
+  done < <(find "${project_root}" -type l -print0)
+
+  while IFS= read -r -d '' source_path; do
+    relative_path="${source_path#${project_root}/}"
+    is_generated_path "${relative_path}" && continue
+    reject "Mojang-named file is forbidden in Godot project: ${relative_path}"
+  done < <(find "${project_root}" -iname '*mojang*' -print0)
+}
+
+collect_project_text_files() {
+  local source_path relative_path
+  while IFS= read -r -d '' source_path; do
+    relative_path="${source_path#${project_root}/}"
+    is_generated_path "${relative_path}" && continue
+    [[ "${relative_path}" == tests/* ]] && continue
+    case "${source_path}" in
+      *.cfg|*.gd|*.gdextension|*.gdshader|*.gdshaderinc|*.godot|*.import|*.json|*.tres|*.tscn)
+        printf '%s\0' "${source_path}" ;;
+    esac
+  done < <(find "${project_root}" -type f -print0)
+}
+
+validate_resource_closure() {
+  local source_path relative_path autoloads descriptor line library_path
+  local -a text_files=()
+  while IFS= read -r -d '' source_path; do
+    text_files+=("${source_path}")
+  done < <(collect_project_text_files)
+
+  if ((${#text_files[@]} > 0)); then
+    if scan_pattern --fixed-strings 'res://../' "${text_files[@]}"; then
+      printf '%s\n' "${scan_findings}" >&2
+      reject "resource path escapes the project root"
+    fi
+    if scan_pattern '(?:^|[=\"'"'"'( ])(?:/(?:[A-Za-z0-9._-]+/)+[A-Za-z0-9._-]+|[A-Za-z]:[\\/])' "${text_files[@]}"; then
+      printf '%s\n' "${scan_findings}" >&2
+      reject "absolute development-machine path is forbidden"
+    fi
+    if scan_pattern '\b(?:PYTHONPATH|PYTHONHOME|LD_LIBRARY_PATH|DYLD_LIBRARY_PATH)\b' "${text_files[@]}"; then
+      printf '%s\n' "${scan_findings}" >&2
+      reject "system Python or dynamic-library search is forbidden"
+    fi
+  fi
+
+  autoloads="$(awk '
+    /^\[autoload\][[:space:]]*$/ { active=1; next }
+    /^\[/ { active=0 }
+    active && /^[[:space:]]*[^;#[:space:]][^=]*=/ { print }
+  ' "${project_root}/project.godot")"
+  if [[ -n "${autoloads}" ]]; then
+    printf '%s\n' "${autoloads}" >&2
+    reject "unregistered autoload is forbidden; use the explicit Rust feature catalog"
+  fi
+
+  while IFS= read -r -d '' descriptor; do
+    relative_path="${descriptor#${project_root}/}"
+    while IFS= read -r line; do
+      [[ "${line}" == *"="* ]] || continue
+      library_path="${line#*=}"
+      library_path="${library_path#*\"}"
+      library_path="${library_path%%\"*}"
+      case "${library_path}" in
+        res://*) ;;
+        /*|[A-Za-z]:[\\/]*|*../*) reject "GDExtension library is not project-local: ${relative_path}: ${library_path}" ;;
+      esac
+    done < <(awk '/^\[libraries\]/{active=1; next} /^\[/{active=0} active && /=/{print}' "${descriptor}")
+  done < <(find "${project_root}" -type f -name '*.gdextension' -print0)
+}
+
+validate_uid_policy() {
+  local ignore_file="${project_root}/.gitignore"
+  local source_path relative_path
+  [[ -f "${ignore_file}" ]] || { reject "Godot project .gitignore is missing"; return; }
+  grep -Eq '^[[:space:]]*/?\.godot/[[:space:]]*$' "${ignore_file}" || reject ".godot/ must be ignored"
+  grep -En '^[[:space:]]*[^#].*\.uid' "${ignore_file}" >/dev/null && reject "UID sidecars must remain tracked"
+  grep -En '^[[:space:]]*[^#[:space:]].*\.import([[:space:]]|$)' "${ignore_file}" >/dev/null && reject "Godot import sidecars must remain tracked"
+
+  while IFS= read -r -d '' source_path; do
+    relative_path="${source_path#${project_root}/}"
+    case "${relative_path}" in tests/*|.godot/*) continue ;; esac
+    [[ -f "${source_path}.uid" ]] || reject "Godot identity sidecar is missing: ${relative_path}.uid"
+  done < <(find "${project_root}" -type f \( -name '*.gd' -o -name '*.gdshader' -o -name '*.gdshaderinc' -o -name '*.gdextension' \) -print0)
+}
+
+validate_comment_language() {
+  local source_path relative_path
+  local -a architecture_sources=()
+  while IFS= read -r -d '' source_path; do
+    relative_path="${source_path#${project_root}/}"
+    case "${relative_path}" in tests/*|.godot/*) continue ;; esac
+    architecture_sources+=("${source_path}")
+  done < <(find "${project_root}" -type f -name '*.gd' -print0)
+  if ((${#architecture_sources[@]} > 0)) && \
+    scan_pattern '#[^\r\n]*[\u3400-\u4dbf\u4e00-\u9fff\uf900-\ufaff\u2e80-\u2fdf\u3005\u3190-\u319f\U00020000-\U0002ebef\U00030000-\U000323af]' "${architecture_sources[@]}"; then
+    printf '%s\n' "${scan_findings}" >&2
+    reject "non-English source comment is forbidden in Godot architecture code"
+  fi
+}
+
+validate_desktop_only() {
+  local source_path relative_path input_map
+  if [[ -d "${project_root}/platform" ]]; then
+    while IFS= read -r -d '' source_path; do
+      relative_path="${source_path#${project_root}/}"
+      [[ "${relative_path}" == "platform/desktop" ]] || \
+        reject "unsupported mobile lifecycle or platform adapter: ${relative_path}"
+    done < <(find "${project_root}/platform" -mindepth 1 -maxdepth 1 -type d -print0)
+  fi
+
+  input_map="$(awk '/^\[input\][[:space:]]*$/{active=1; next} /^\[/{active=0} active{print}' "${project_root}/project.godot")"
+  if scan_pattern -i '(?:touch(?:screen)?|screen_(?:touch|drag)|accelerometer|gyroscope|magnetometer|gravity_sensor|virtual_joystick)' <<<"${input_map}"; then
+    printf '%s\n' "${scan_findings}" >&2
+    reject "unsupported touch or mobile-sensor input"
+  fi
+
+  while IFS= read -r -d '' source_path; do
+    relative_path="${source_path#${project_root}/}"
+    case "${relative_path}" in tests/*|.godot/*) continue ;; esac
+    if [[ "${relative_path}" =~ (^|/)(mobile|android|ios|web|console)[_/-]?(lifecycle|pause|resume)?\.gd$ ]]; then
+      reject "unsupported mobile lifecycle or platform adapter: ${relative_path}"
+    fi
+  done < <(find "${project_root}" -type f -name '*.gd' -print0)
+}
+
+validate_gdscript_runtime_boundary() {
+  local source_path relative_path
+  local -a production_gdscript=()
+  while IFS= read -r -d '' source_path; do
+    relative_path="${source_path#${project_root}/}"
+    case "${relative_path}" in tests/*|.godot/*) continue ;; esac
+    production_gdscript+=("${source_path}")
+  done < <(find "${project_root}" -type f -name '*.gd' -print0)
+  ((${#production_gdscript[@]} > 0)) || return
+
+  if scan_pattern '\b(?:HTTPClient|HTTPRequest|WebSocketPeer|StreamPeerTCP)\b|\bOS\.(?:execute|create_process)\s*\(' "${production_gdscript[@]}"; then
+    printf '%s\n' "${scan_findings}" >&2
+    reject "forbidden Godot runtime network, download, or process call"
+  fi
+}
+
+validate_export_preset() {
+  local preset_name="$1" platform="$2" exclusions="$3" include_filter="$4" required
+  local -a common_exclusions=(
+    'tests/**' 'README*' 'assets/provenance/**'
+    'assets/generated/**/*.provenance.json' 'assets/generated/**/PROVENANCE.json'
+  )
+  [[ -n "${platform}" ]] || { reject "export preset is missing a platform: ${preset_name}"; return; }
+  case "${platform}" in
+    macOS) common_exclusions+=('addons/mornlea_bridge/bin/linux-x86_64/**' 'addons/mornlea_bridge/bin/windows-x86_64/**') ;;
+    'Windows Desktop') common_exclusions+=('addons/mornlea_bridge/bin/macos-universal/**' 'addons/mornlea_bridge/bin/linux-x86_64/**') ;;
+    'Linux/X11') common_exclusions+=('addons/mornlea_bridge/bin/macos-universal/**' 'addons/mornlea_bridge/bin/windows-x86_64/**') ;;
+    *) reject "unsupported export platform: ${platform}"; return ;;
+  esac
+  for required in "${common_exclusions[@]}"; do
+    [[ ",${exclusions}," == *",${required},"* ]] || reject "export exclusion is missing: ${required} (${preset_name})"
+  done
+  local -a exclusion_patterns=()
+  local dependency pattern
+  IFS=',' read -r -a exclusion_patterns <<<"${exclusions}"
+  for dependency in app/bootstrap/bootstrap.gd app/bootstrap/setup_required.tscn app/bootstrap/setup_required.gd; do
+    for pattern in "${exclusion_patterns[@]}"; do
+      [[ "${dependency}" == ${pattern} ]] && reject "export excludes required Bootstrap dependency: ${dependency} (${preset_name})"
+    done
+  done
+  if [[ "${include_filter}" =~ (tests/|assets/provenance/) ]]; then
+    reject "export include filter contains development or provenance content (${preset_name})"
+  fi
+}
+
+validate_export_closure() {
+  local presets="${project_root}/export_presets.cfg"
+  local line preset_name="" platform="" exclusions="" include_filter="" custom_template="" lower_template=""
+  local preset_count=0 relative_path catalog capability_registry
+  [[ -f "${presets}" ]] || { reject "export_presets.cfg is missing"; return; }
+
+  while IFS= read -r line || [[ -n "${line}" ]]; do
+    if [[ "${line}" =~ ^\[preset\.[0-9]+\]$ ]]; then
+      ((preset_count > 0)) && validate_export_preset "${preset_name}" "${platform}" "${exclusions}" "${include_filter}"
+      preset_count=$((preset_count + 1))
+      preset_name="${line}"; platform=""; exclusions=""; include_filter=""
+      continue
+    fi
+    case "${line}" in
+      name=\"*\") preset_name="${line#name=\"}"; preset_name="${preset_name%\"}" ;;
+      platform=\"*\") platform="${line#platform=\"}"; platform="${platform%\"}" ;;
+      exclude_filter=\"*\") exclusions="${line#exclude_filter=\"}"; exclusions="${exclusions%\"}" ;;
+      include_filter=\"*\") include_filter="${line#include_filter=\"}"; include_filter="${include_filter%\"}" ;;
+      custom_template/*=\"*\")
+        custom_template="${line#*=\"}"
+        custom_template="${custom_template%\"}"
+        lower_template="$(printf '%s' "${custom_template}" | tr '[:upper:]' '[:lower:]')"
+        if [[ "${lower_template}" =~ (android|ios|web|wasm|console|xbox|playstation|switch) ]]; then
+          reject "unsupported export template dependency: ${custom_template}"
+        fi ;;
+    esac
+  done < "${presets}"
+  ((preset_count > 0)) || reject "export_presets.cfg contains no export preset"
+  ((preset_count > 0)) && validate_export_preset "${preset_name}" "${platform}" "${exclusions}" "${include_filter}"
+
+  if scan_pattern -i '^\s*(?:android|ios|web|wasm|console|xbox|playstation|switch)\.' -g '*.gdextension' "${project_root}/addons/mornlea_bridge"; then
+    printf '%s\n' "${scan_findings}" >&2
+    reject "unsupported platform selector in GDExtension descriptor"
+  fi
+
+  catalog="${project_root}/config/feature_catalog.tres"
+  [[ -f "${catalog}" ]] || return
+  capability_registry="${project_root}/catalog/capability_registry.tres"
+  while IFS= read -r -d '' manifest; do
+    relative_path="${manifest#${project_root}/}"
+    grep -Fq "res://${relative_path}" "${catalog}" && continue
+    [[ -f "${capability_registry}" ]] && grep -Fq "res://${relative_path}" "${capability_registry}" && continue
+    reject "feature is not selected by the export catalog: ${relative_path}"
+  done < <(find "${project_root}/features" "${project_root}/platform/desktop" -type f -name feature.tres -print0 2>/dev/null || true)
+}
+
+run_full_validation() {
+  failures=0
+  validate_project_root
+  validate_resource_closure
+  validate_uid_policy
+  validate_script_ownership
+  validate_comment_language
+  validate_gdscript_runtime_boundary
+  validate_desktop_only
+  validate_export_closure
+  ((failures == 0))
+}
+
+new_fixture_root() {
+  local fixture
+  fixture="$(mktemp -d "${TMPDIR:-/tmp}/mornlea-godot-validate.XXXXXX")"
+  mkdir -p "${fixture}/app/bootstrap" "${fixture}/addons/mornlea_bridge"
+  printf '%s\n' '.godot/' 'addons/mornlea_bridge/bin/' > "${fixture}/.gitignore"
+  printf '%s\n' 'config_version=5' '' '[application]' 'run/main_scene="res://app/bootstrap/bootstrap.tscn"' > "${fixture}/project.godot"
+  printf '%s\n' \
+    '[preset.0]' 'name="Mornlea macOS"' 'platform="macOS"' 'runnable=true' 'export_filter="all_resources"' \
+    'include_filter="assets/generated/**"' \
+    'exclude_filter="tests/**,README*,assets/provenance/**,assets/generated/**/*.provenance.json,assets/generated/**/PROVENANCE.json,addons/mornlea_bridge/bin/linux-x86_64/**,addons/mornlea_bridge/bin/windows-x86_64/**"' \
+    'export_path=""' '' '[preset.0.options]' > "${fixture}/export_presets.cfg"
+  printf '%s\n' 'extends Node' '# Bootstrap owns dependency diagnostics before the Rust host loads.' > "${fixture}/app/bootstrap/bootstrap.gd"
+  printf '%s\n' 'uid://bootstrapfixture' > "${fixture}/app/bootstrap/bootstrap.gd.uid"
+  printf '%s\n' 'extends Control' '# Setup diagnostics never own gameplay behavior.' > "${fixture}/app/bootstrap/setup_required.gd"
+  printf '%s\n' 'uid://setupfixture' > "${fixture}/app/bootstrap/setup_required.gd.uid"
+  printf '%s\n' '[configuration]' 'entry_symbol = "gdext_rust_init"' '' '[libraries]' \
+    'macos.debug.arm64 = "res://addons/mornlea_bridge/bin/macos-universal/debug/libmornlea_godot.dylib"' > "${fixture}/addons/mornlea_bridge/mornlea_bridge.gdextension"
+  printf '%s\n' 'uid://bridgefixture' > "${fixture}/addons/mornlea_bridge/mornlea_bridge.gdextension.uid"
+  printf '%s\n' "${fixture}"
+}
+
+expect_fixture_rejection() {
+  local name="$1" expected="$2" mutation="$3" fixture output status
+  fixture="$(new_fixture_root)"
+  case "${mutation}" in
+    export:*) printf '\n[preset.1]\nname="fixture"\nplatform="%s"\n' "${mutation#export:}" >> "${fixture}/export_presets.cfg" ;;
+    action:*) printf '\n[input]\n%s={\n}\n' "${mutation#action:}" >> "${fixture}/project.godot" ;;
+    lifecycle) mkdir -p "${fixture}/platform/mobile"; printf 'extends Node\n' > "${fixture}/platform/mobile/lifecycle.gd" ;;
+    embedded-python) mkdir -p "${fixture}/features/world"; printf 'x = 1\n' > "${fixture}/features/world/world_feature.py" ;;
+    mojang) mkdir -p "${fixture}/assets/generated"; printf 'x\n' > "${fixture}/assets/generated/mojang_sample.txt" ;;
+    selector:*) printf '\n%s = "res://addons/mornlea_bridge/bin/unsupported/library"\n' "${mutation#selector:}" >> "${fixture}/addons/mornlea_bridge/mornlea_bridge.gdextension" ;;
+    *) rm -rf "${fixture}"; printf 'unknown validation fixture mutation: %s\n' "${mutation}" >&2; return 2 ;;
+  esac
+  project_root="${fixture}"
+  set +e
+  output="$(run_full_validation 2>&1)"
+  status=$?
+  set -e
+  rm -rf "${fixture}"
+  if ((status == 0)) || [[ "${output}" != *"${expected}"* ]]; then
+    printf 'fixture %s was not rejected as expected:\n%s\n' "${name}" "${output}" >&2
+    return 1
+  fi
+  printf 'fixture rejected: %s\n' "${name}"
+}
+
+validate_desktop_only_fixtures() {
+  local platform selector action
+  for platform in Android iOS Web 'Nintendo Switch'; do
+    expect_fixture_rejection "${platform} export preset" "unsupported export platform" "export:${platform}"
+  done
+  for selector in android.debug.arm64 ios.debug.arm64 web.debug.wasm32 switch.debug.arm64; do
+    expect_fixture_rejection "${selector} selector" "unsupported platform selector" "selector:${selector}"
+  done
+  for action in touch_primary accelerometer_x; do
+    expect_fixture_rejection "${action} input" "unsupported touch or mobile-sensor input" "action:${action}"
+  done
+  expect_fixture_rejection "mobile lifecycle" "unsupported mobile lifecycle or platform adapter" lifecycle
+  expect_fixture_rejection "embedded Python" "embedded Python artifact is forbidden" embedded-python
+  expect_fixture_rejection "Mojang-named file" "Mojang-named file is forbidden" mojang
+}
+
+mode="full"
+desktop_only_fixtures=0
+(($# <= 1)) || { usage; exit 2; }
+for argument in "$@"; do
+  case "${argument}" in
+    --script-ownership) mode="script-ownership" ;;
+    --desktop-only-fixtures) desktop_only_fixtures=1 ;;
+    *) usage; exit 2 ;;
+  esac
+done
+
+[[ -d "${project_root}" ]] || { printf 'Godot project root is missing: %s\n' "${project_root}" >&2; exit 1; }
+project_root="$(cd -- "${project_root}" && pwd -P)"
+
+if [[ "${mode}" == "script-ownership" ]]; then
+  validate_script_ownership
+  ((failures == 0)) || exit 1
+  printf 'Godot script ownership validation passed.\n'
+  exit 0
+fi
+
+if ((desktop_only_fixtures)); then
+  validate_desktop_only_fixtures
+  exit 0
+fi
+
+run_full_validation || exit 1
+printf 'Godot project closure validation passed.\n'

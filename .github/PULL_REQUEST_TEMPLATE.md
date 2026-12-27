@@ -1,7 +1,7 @@
 ## Summary
 
 - <change bullet 1>
-- <change bullet 2, including contract/schema/version impact>
+- <change bullet 2, including contract, schema, or compatibility impact>
 
 ## Validation
 

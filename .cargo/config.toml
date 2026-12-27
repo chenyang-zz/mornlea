@@ -1,3 +1,2 @@
-# Cover both --manifest-path from the repository root and Cargo inside packages/engine.
 [build]
-rustc-wrapper = "scripts/engine/rust-cache.sh"
+rustc-wrapper = "tools/rust-cache/rust-cache.sh"

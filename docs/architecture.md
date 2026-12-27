@@ -1,82 +1,115 @@
----
-doc_id: architecture
-doc_revision: 2026-12-26.2
-language: en
-counterpart: architecture.zh.md
----
-# Mornlea current architecture
+# Mornlea architecture
 
-The [target architecture](architecture-target.md) defines the long-term runtime boundaries for server, client, and presentation ownership.
+Mornlea runs on three runtime components: a root Rust workspace (`crates/`), a Godot 4.7.2 desktop client (`godot/`), and an optional Python companion agent (`agent/`). Shared cross-language schemas live under `contracts/companion-agent/`.
 
-## Godot desktop client
+For crate dependency rules, see [layers.md](layers.md). For wire, save, and C ABI rules, see [compatibility.md](compatibility.md).
 
-The desktop client project root is `apps/mornlea-godot/`, organized around coarse features and a `platform/desktop` target for macOS, Windows, and Linux only. The Godot client uses pure Rust `godot-rust` (`packages/engine/crates/godot`) for both the `client` session adapter and Godot host/feature presentation nodes, with pure GDScript limited to `app/bootstrap/{bootstrap,setup_required}.gd` for missing-native diagnostics. Android, iOS, Web, and consoles are out of scope.
-
-## 1. System overview
-
-Mornlea consists of the Rust workspace (`packages/engine`), the Godot desktop project (`apps/mornlea-godot`), and an independent Python companion Agent service (`packages/agent`). The legacy Go workspace and the transitional `client_legacy` window and GPU crate have been retired. Rust owns authoritative simulation, protocol and transport, storage, client mirrors and prediction, the windowless numerical kernel (`engine`), and Godot presentation orchestration (`godot`). Python runs only Planner, Dialogue, and compact memory. Rust and Python cooperate only through loopback HTTP/MCP contracts (`packages/contracts/companion-agent`). There is no interchangeable second authoritative implementation.
-
-## 2. Server authority and client mirrors
-
-The server is the sole authority for world, player, companion, inventory, and gameplay state. Clients submit input intent, keep validated authoritative mirrors, and may make reversible predictions for local responsiveness; a prediction can never confirm a server outcome.
-
-Authoritative state changes are settled serially through fixed phases of the server tick and then published through the protocol. Client rendering and UI consume only mirrors and local presentation state; they neither read nor modify authoritative simulation directly.
-
-## 3. Shared Memory/TCP path
-
-Local/in-process runs use the Memory transport and remote/loopback runs use TCP. Both reuse the same packet/codec contract (`packages/engine/crates/protocol`), login admission state machine, session assembly, and authoritative simulation (`packages/engine/crates/server`). Memory changes only the delivery medium; it does not provide a same-process privileged path around login, input validation, or server adjudication.
-
-The server and simulation layers consume the same validated commands across both transports, so local and remote modes share behavioral semantics.
-
-## 4. Independent companion Agent service
-
-The companion path has the following fixed dependency and write-authority boundary:
+## Runtime topology
 
 ```text
-Rust Server / Agent HTTP client ──loopback HTTP v1──> Python FastAPI / LangGraph
-Python MCP SDK                  ──loopback MCP v1───> Rust frozen SnapshotRegistry
-Rust tick ──strict decode + current-world revalidation──> Task Runner ──> world writes
-Python SQLite <──compact MemoryState CAS──> Rust companions.ai recovery mirror
+Godot desktop client (godot/ + crates/godot, pure Rust godot-rust)
+        | typed semantic input batches and immutable PresentationFrame
+        v
+Rust client core (crates/client)
+        | unversioned binary protocol (Memory or TCP)
+        v
+Rust authoritative server (crates/server) ---> Rust storage (crates/storage)
+        |                                           |
+        v                                           v
+Rust world and engine (crates/world, crates/engine)   world files on disk
+
+Optional Python companion agent (agent/)
+        <--- loopback HTTP v1 / MCP v1 (contracts/companion-agent/) --->
+        crates/server (revalidates candidates at tick boundary)
 ```
 
-The Rust server alone owns companion bodies, inventories, tasks/FIFO, generation, snapshots, final plan validation, and every world write. Python returns candidate Plans, Dialogue proposals, and memory results. The six MCP tools only read the 33×17×33 frozen terrain projection or perform pure candidate validation; they cannot submit `CompanionAction`. The server does not shell out to, use FFI with, or embed Python, and it does not start or supervise the Agent process.
+Rust owns authoritative simulation, binary protocol codecs, save codecs, client mirrors and prediction, the numerical kernel (`crates/engine`), and Godot presentation orchestration (`crates/godot`). Python owns only companion planning, dialogue generation, and compact memory summaries.
 
-When Agent, MCP, or provider access is unavailable, the authoritative world, existing Running tasks, and FIFO continue. New planning fails with stable `PlannerUnavailable`, and Dialogue is skipped. No failure introduces a direct-model fallback or makes a recovery mirror a normal Dialogue prompt source.
+## Server authority and client mirrors
 
-The Python service uses Python 3.12, FastAPI, LangChain/LangGraph, one Uvicorn worker, and one SQLite writer. Planner and Dialogue create a transient graph for each request and retain no checkpoint. SQLite stores only namespace lease/fencing, per-companion epochs, summary/revision/operation, and tombstone/CAS metadata; it does not store plans, tasks, FIFO, snapshots, prompts, messages, personas, lines, or proposals. Python is the runtime summary authority; the server `companions.ai` mirror is used only to reconcile after database loss or process restart.
+`crates/server` is the sole authority for world state, players, companions, inventories, combat, fluids, and persistence. The server settles authoritative mutations serially through fixed tick phases and publishes validated protocol frames.
 
-The server and Python each cap global Planner/Dialogue runs at four, permit one in-flight request per companion with no waiting queue, and use default/hard limits of 3/5 model calls, 4/8 autonomous tools, and 30/60 seconds total duration. The snapshot registry retains at most four immutable snapshots for the caller deadline plus a five-second TTL. Cancellation immediately rejects new lookups; handlers that already acquired a view observe cancellation at bounded-loop, encoding, and response-commit checkpoints, then discard the complete result. The authoritative tick only publishes or receives bounded immutable values and performs no Agent HTTP, MCP, model, SQLite, or JSON-encoding I/O.
+`crates/client` submits player input intent, maintains confirmed mirrors of authoritative observations, and runs reversible local prediction for responsiveness. Client prediction never confirms a server outcome, alters chunk revisions, or changes inventory truth. When the server rejects an input, `crates/client` discards the rejected state and replays remaining pending inputs against the confirmed mirror.
 
-Terminal Dialogue first returns an uncommitted proposal. After revalidation at the tick boundary, the server creates an accepted reservation; a subsequent generation change does not revoke it. The server updates the mirror and broadcasts one line only after the matching operation/epoch CAS commit succeeds. Every active-to-inactive or inactive-to-active transition advances the memory epoch; active canonical-zero, active nonzero mirror, and inactive tombstone each have strict replay identities, while a higher epoch fences every older result. Safe shutdown stops new chat, cancels and waits for workers, freezes queues/actors, saves final state, flushes the world, releases the namespace, and then closes MCP and world storage. A save or flush failure leaves the component retryable.
+## Shared Memory and TCP transport
 
-## 5. Workspace and dependencies
+In-process runs use the Memory transport and network runs use TCP. Both transports use the same `crates/protocol` codecs, login admission state machine, session assembly, and `crates/server` simulation path.
 
-The [Rust workspace](../packages/engine/AGENTS.md) coordinates the core crates (`domain`, `engine`, `world`, `protocol`, `storage`, [server](../packages/engine/crates/server/AGENTS.md), [client](../packages/engine/crates/client/AGENTS.md), and `godot`). Shared companion contracts live under `packages/contracts/companion-agent`, and the optional companion service lives under `packages/agent`. Production server code has no client dependency.
+Memory changes only byte delivery. It provides no privileged bypass around login admission, sequence validation, or server tick adjudication.
 
-The independent [Python audit package](../packages/audit/AGENTS.md) checks module boundaries, runtime isolation, and documentation contracts. The [version matrix](notes/compatibility.md) lists current contract versions.
+## Numerical kernel and C ABI
 
-## 6. `engine`
+`crates/engine` is the sole production implementation for section meshing, lighting, collision queries, raycasts, physics tick integration, procedural world generation, distant LOD shells, fluid evaluation and rescan traversal, and pathfinding. It is windowless, performs no disk or network I/O, and holds no authoritative world or session state.
 
-`engine` is the sole production implementation for mesh/light, collision, raycasts, physics-tick integration, world generation, LOD shells, fluid-rule evaluation/rescan traversal, and pathfinding. The crate remains windowless, owns no authoritative world state, performs no file or network I/O, and carries no business rules such as damage, inventory, permissions, or tick orchestration.
+Workspace crates (`crates/world`, `crates/client`, and `crates/server`) call the safe Rust facade in `crates/engine/src/native/`. External C callers bind `crates/engine/include/mornlea_engine.h`, implemented in `crates/engine/src/ffi.rs`. Every C ABI entry point contains Rust panics, checks pointers, lengths, alignment, overlap, and output capacity before accessing memory, writes no partial output on error, and retains no caller pointers after return.
 
-Safe Rust callers (`packages/engine/crates/world`, `packages/engine/crates/server`, and `packages/engine/crates/client`) use the [native contracts](../packages/engine/crates/engine/src/native/AGENTS.md). External C ABI bindings (`packages/engine/include/mornlea_engine.h`, `packages/engine/crates/engine/src/ffi.rs`) and boundary tests evolve together; neither side may retain the other side's pointers after a call returns.
+## Godot desktop client and feature host
 
-## 7. Retired legacy components
+`godot/` is the desktop client root for macOS, Windows, and Linux. Mobile, Web, console, touch, and sensor targets are out of scope. In the current phase, the client targets the [CPU-only runtime](../godot/README.md#cpu-only-runtime) with software rendering.
 
-Both the legacy Go workspace and the transitional `client_legacy` crate (Darwin window, in-process WKWebView frontend, wgpu renderer, and `mornlea_client.h` C ABI) have been retired. Desktop presentation targets the Godot host under `apps/mornlea-godot/`.
+`crates/godot` uses `godot-rust` (`0.5.5`, `api-4-7`) to implement `MornleaClientBridge`, `MornleaAppRoot`, `MornleaFeatureHost`, and native presentation feature nodes under `crates/godot/src/host/` and `crates/godot/src/features/`. Production GDScript is limited to `godot/app/bootstrap/bootstrap.gd` and `godot/app/bootstrap/setup_required.gd` for missing-native diagnostics. Embedded Python (`py4godot`, bundled CPython, or `.py` and `.pyi` files inside `godot/`) is forbidden.
 
-## 8. Release units
+`godot/config/feature_catalog.tres` lists coarse `feature.tres` manifests explicitly rather than scanning directories. `MornleaFeatureHost` runs a deterministic lifecycle:
 
-The headless Rust server `mornlea-server` (`packages/engine/crates/server`) does not depend on windows or a GPU stack.
+1. Validate the catalog and required semantic families.
+2. Instantiate features in sorted dependency order.
+3. Run `validate_feature` and `bind_host` on each feature node.
+4. Call `activate_feature` for the current session epoch.
+5. Call `reset_feature` on reconnect, and `deactivate_feature` in reverse dependency order on teardown.
 
-The Godot desktop distribution packages the Godot binary, project `.pck`, and the Rust GDExtension (`libmornlea_godot`) as one matching unit that cannot be mixed across builds.
+A required feature failure stops activation and rolls back already active features in reverse order. An optional feature failure disables only that feature and its dependents.
 
-## 9. Concurrency and data boundaries
+## Ten semantic families and failure semantics
 
-[Architecture standards](../instructions/architecture.md) define message ownership and limits on real-time work. [Persistence](../packages/engine/crates/server/src/store/AGENTS.md) isolates disk I/O through bounded queues. Protocol, storage, and FFI entry points validate types, lengths, counts, capacity, and versions before allocation, traversal, or writes.
+`crates/client` publishes one immutable `Arc<PresentationFrame>` per validated step, tagged with `session_epoch`, `confirmed_revision`, and `frame_index`. Native Rust feature nodes consume that frame directly inside `crates/godot` without Godot Variant marshaling. Ten logical semantic families cover client presentation:
 
-## 10. Behavior specifications, implementation progress, and historical design entry points
+| Family | Direction | Contents |
+| --- | --- | --- |
+| `session` | client to host | Connection phase, session epoch, player identity, and terminal reason |
+| `input` | host to client | Ordered typed semantic actions, container tokens, ray intent, and receipts |
+| `terrain` | client to world feature | Dimension, near-section and far-tile keys, visibility, revision, mesh and light references, upserts, and removals |
+| `actors` | client to actor features | Stable entity kind and ID, dimension, transform, velocity, animation, and spawn, update, or despawn order |
+| `player-view` | client to player feature | Confirmed and predicted pose attribution, look target, movement state, correction markers, and mining state |
+| `inventory-ui` | client to UI feature | Selected slot, item stacks, open container reference, crafting and furnace state, and rejection or close outcomes |
+| `world-ui` | client to UI feature | Time, weather, survival vitals, chat, companion task state, and interaction prompts |
+| `audio-cues` | client to audio feature | Cue ID, provenance, spatial flag, playback parameters, and epoch-scoped deduplication key |
+| `lifecycle` | client and bridge to host | Epoch open, reset, close, and resource invalidation order |
+| `diagnostics` | client and bridge to host | Queue high-water marks, rejected-work counters, producer identity, and frame correlation |
 
-Code, tests, and [`openspec/specs/`](../openspec/specs/) define current observable behavior. Changes in progress are recorded in [`openspec/changes/`](../openspec/changes/).
+Boundaries classify errors into twelve stable failure categories: `InvalidInput`, `IncompatibleVersion`, `InvalidState`, `StaleEpoch`, `StaleRevision`, `Capacity`, `Timeout`, `Cancelled`, `Disconnected`, `Unavailable`, `Io`, and `Internal`.
 
-[Development status](notes/progress.md) summarizes current work. [Archived changes](../openspec/changes/archive/) record historical decisions. See the [documentation index](README.md).
+Every boundary validates identity, declared counts, byte bounds, field ranges, epoch and revision ordering, and required capacity before mutating state or publishing output. A failed batch has no partial effect. Terrain removals precede section-key reuse, and late mesh completions with mismatched epochs or revisions are discarded.
+
+## Optional companion agent
+
+The companion agent (`agent/`) runs as an independent local process with fixed authority boundaries:
+
+```text
+crates/server HTTP client  -- loopback HTTP v1 --> agent/ (FastAPI + LangGraph)
+agent/ MCP client          -- loopback MCP v1 ---> crates/server frozen SnapshotRegistry
+crates/server tick         -- strict decode + revalidation --> Task Runner --> world writes
+agent/ SQLite store        <-- compact MemoryState CAS ------> crates/server companions.ai mirror
+```
+
+`crates/server` owns companion bodies, inventories, task queues, generations, frozen snapshots, plan revalidation, and every world write. `agent/` returns candidate plans, dialogue proposals, and compact memory updates. Its six MCP tools only read the frozen 33x17x33 terrain snapshot or perform pure candidate validation. `crates/server` never shells out to, embeds, or supervises Python.
+
+When the agent, MCP endpoint, or model provider is unavailable, the world, active running tasks, and queued tasks continue unaffected. New planning fails with `PlannerUnavailable`, and dialogue is skipped without falling back to a direct model call.
+
+`agent/` runs on Python 3.12 with FastAPI, LangChain, LangGraph, one Uvicorn worker, and one SQLite writer. Each Planner or Dialogue request creates a transient graph with no checkpoint retention. SQLite stores only namespace leases and fencing tokens, per-companion epochs, summary revisions and operations, and tombstone CAS metadata. It never stores plans, tasks, snapshots, prompts, chat messages, personas, or credentials.
+
+Bounded execution limits apply on both sides:
+
+- At most 4 concurrent global Planner and Dialogue runs, and 1 in-flight request per companion with no waiting queue.
+- Model calls default to 3 (hard limit 5), autonomous tool calls default to 4 (hard limit 8), and request duration defaults to 30 s (hard limit 60 s).
+- The frozen snapshot registry retains at most 4 immutable snapshots for the caller deadline plus a 5 s TTL.
+
+Terminal dialogue returns an uncommitted proposal. After tick-boundary revalidation, the server reserves the proposal, commits the matching operation and epoch through CAS, updates the `companions.ai` recovery mirror, and broadcasts one chat line. Every active-to-inactive or inactive-to-active transition increments the memory epoch so higher epochs fence stale results. Safe shutdown stops new chat, cancels and joins workers, freezes actors, saves state, flushes world files, releases the namespace lease, and closes MCP and storage.
+
+## Concurrency and release units
+
+Cross-thread messages and buffers are immutable after send. Blocking disk, network, agent, and GPU work stay off tick, render, and network paths. `crates/server/src/store/` isolates disk writes behind bounded queues and an exclusive `world.lock` file lease.
+
+Mornlea ships two matching release units:
+
+- The headless Rust server `mornlea-server` (`crates/server`), with no window or GPU dependencies.
+- The Godot desktop bundle (`mornlea.x86_64`, `mornlea.pck`, and `libmornlea_godot`), packaged and distributed as one matched unit.

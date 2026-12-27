@@ -16,28 +16,28 @@
       "supported_versions": [
         "v1"
       ],
-      "source": "packages/contracts/companion-agent/http-v1/manifest.json",
+      "source": "contracts/companion-agent/http-v1/manifest.json",
       "eventual_owner": "companion-agent-service",
       "numeric_semantics": "JSON request/response contracts; bounded bodies; loopback-only service",
       "sources": [
         {
-          "path": "packages/contracts/companion-agent/http-v1/manifest.json",
+          "path": "contracts/companion-agent/http-v1/manifest.json",
           "sha256": "sha256:fcee776de48c054f51c54aa33d5dc2405dd2d8791db422d645a8800f03975df4"
         },
         {
-          "path": "packages/contracts/companion-agent/http-v1/schema.json",
+          "path": "contracts/companion-agent/http-v1/schema.json",
           "sha256": "sha256:ebac9cb27c34ed667a83f747902a5f3190d996186bf5cbcf141914ef187e6366"
         },
         {
-          "path": "packages/contracts/companion-agent/http-v1/golden/valid.json",
+          "path": "contracts/companion-agent/http-v1/golden/valid.json",
           "sha256": "sha256:51431edaa821e1631615d1ac394262f1d06e4e2291a32e4c971a1ddc3cea4d23"
         },
         {
-          "path": "packages/contracts/companion-agent/http-v1/golden/invalid.json",
+          "path": "contracts/companion-agent/http-v1/golden/invalid.json",
           "sha256": "sha256:d9218c4b40e977c877b6efc88a36fcee13d21b8cec07ccdee129288870ce6521"
         },
         {
-          "path": "packages/contracts/companion-agent/mcp-v1/schema.json",
+          "path": "contracts/companion-agent/mcp-v1/schema.json",
           "sha256": "sha256:9498f1f7aba9268d7ce7179b3f518c5652d17138f46cdd1b3d91f54fdad0e4a0"
         }
       ],
@@ -128,28 +128,28 @@
       "supported_versions": [
         "v1"
       ],
-      "source": "packages/contracts/companion-agent/mcp-v1/manifest.json",
+      "source": "contracts/companion-agent/mcp-v1/manifest.json",
       "eventual_owner": "companion-agent-service",
       "numeric_semantics": "JSON tool contracts; deterministic array order; bounded result bytes",
       "sources": [
         {
-          "path": "packages/contracts/companion-agent/mcp-v1/manifest.json",
+          "path": "contracts/companion-agent/mcp-v1/manifest.json",
           "sha256": "sha256:2b4b822c099e43fd7eb3486692ff68fc43d684dc5c890bcde6c65d4fab79eeaa"
         },
         {
-          "path": "packages/contracts/companion-agent/mcp-v1/schema.json",
+          "path": "contracts/companion-agent/mcp-v1/schema.json",
           "sha256": "sha256:9498f1f7aba9268d7ce7179b3f518c5652d17138f46cdd1b3d91f54fdad0e4a0"
         },
         {
-          "path": "packages/contracts/companion-agent/mcp-v1/golden/valid.json",
+          "path": "contracts/companion-agent/mcp-v1/golden/valid.json",
           "sha256": "sha256:5cec42c9335eec73a90ead41163b5489d752208295b9549b1fadec4f1d3100d4"
         },
         {
-          "path": "packages/contracts/companion-agent/mcp-v1/golden/invalid.json",
+          "path": "contracts/companion-agent/mcp-v1/golden/invalid.json",
           "sha256": "sha256:1817914d3b784f4a5b1394393a60a13136a4df89b5f00e984ba70b837a237417"
         },
         {
-          "path": "packages/contracts/companion-agent/mcp-v1/golden/mine-validation.json",
+          "path": "contracts/companion-agent/mcp-v1/golden/mine-validation.json",
           "sha256": "sha256:8f4ac695e628c1c3a12e43d2d84064946749fd5d7fe09c648dcf0af01f315035"
         }
       ],
@@ -907,15 +907,15 @@
       "numeric_semantics": "little-endian integers; IEEE-754 binary32; canonical uvarint; reject NaN/Inf and unknown IDs",
       "sources": [
         {
-          "path": "packages/engine/crates/domain/src/input/order.rs",
+          "path": "crates/domain/src/input/order.rs",
           "sha256": "sha256:bf791c88aad5b35a61022650030f072f8f75a7d36b2f3a92a0eca5376ee6d66c"
         },
         {
-          "path": "packages/engine/crates/domain/tests/command_order.rs",
+          "path": "crates/domain/tests/command_order.rs",
           "sha256": "sha256:ed441bf0761cd78b84b11967d28c8b8235400eb6ed72793a91bdd47e497eceaf"
         },
         {
-          "path": "packages/engine/crates/domain/tests/corpus_domain.rs",
+          "path": "crates/domain/tests/corpus_domain.rs",
           "sha256": "sha256:aae023dc65effb12fc18ac7ccac5011d5fc5a10c6b698817aaac72d03c7309b7"
         },
         {
@@ -1103,76 +1103,76 @@
       "supported_versions": [
         "current"
       ],
-      "source": "packages/engine/include/mornlea_engine.h",
+      "source": "crates/engine/include/mornlea_engine.h",
       "eventual_owner": "mornlea_engine",
       "numeric_semantics": "deterministic integer worldgen; little-endian packed voxels; layout-versioned MGW1/MTB1",
       "sources": [
         {
-          "path": "packages/engine/crates/engine/src/ffi.rs",
+          "path": "crates/engine/src/ffi.rs",
           "sha256": "sha256:a99cd1cebda80c525db732148795f85033cd50d015391cf56646e79e0a7a9fc1"
         },
         {
-          "path": "packages/engine/crates/engine/src/ffi/common.rs",
+          "path": "crates/engine/src/ffi/common.rs",
           "sha256": "sha256:b494b86613707721d900469ed6d791af409662eee526b4ad95c7ba243af9a02f"
         },
         {
-          "path": "packages/engine/crates/engine/src/ffi/lod.rs",
-          "sha256": "sha256:085510658cb9a56d0811956383a0e821b6345fde9af211e01d1c366025d90085"
+          "path": "crates/engine/src/ffi/lod.rs",
+          "sha256": "sha256:3e2dcb2bb4edccea67e6e80c12b725d9c2a2e6fe839e0438a94ea9e33ee04620"
         },
         {
-          "path": "packages/engine/crates/engine/src/lib.rs",
-          "sha256": "sha256:268016ab61a292214bc9a57ca72d451fde641a5efed842901ba5ad7327b8278a"
+          "path": "crates/engine/src/lib.rs",
+          "sha256": "sha256:37c65a17793b03c64040fd5f33f82460821fd77981ca274dc3935bdededf3a21"
         },
         {
-          "path": "packages/engine/crates/engine/src/lod.rs",
+          "path": "crates/engine/src/lod.rs",
           "sha256": "sha256:841f2e404d7040f2773f26171e49db5593738536c6ac32a046e2003766fd86a7"
         },
         {
-          "path": "packages/engine/crates/engine/src/native/contracts/mod.rs",
+          "path": "crates/engine/src/native/contracts/mod.rs",
           "sha256": "sha256:9a217dc805124a5bb008948320d3db1a876f9c097dcb08fe31e2c3104439593b"
         },
         {
-          "path": "packages/engine/crates/engine/src/native/contracts/world.rs",
+          "path": "crates/engine/src/native/contracts/world.rs",
           "sha256": "sha256:84babfb277213a946d2762d29009d6219fc9e1c5c67aecd749dd735558acfe54"
         },
         {
-          "path": "packages/engine/crates/engine/src/native/lod.rs",
+          "path": "crates/engine/src/native/lod.rs",
           "sha256": "sha256:91f55338ea405a86115df9a09bddcb9e474cbffff166537069ad3dacbf98813c"
         },
         {
-          "path": "packages/engine/crates/engine/src/native/mod.rs",
-          "sha256": "sha256:374bee82e93093550802a9ad4b7e6e82e59b1619e2278de16d59aff3c5e5a5f7"
+          "path": "crates/engine/src/native/mod.rs",
+          "sha256": "sha256:78895737e48783e5b06e5894f686ea8692c206fd20409a2cfb30e5ce12ee9537"
         },
         {
-          "path": "packages/engine/crates/engine/src/worldgen.rs",
+          "path": "crates/engine/src/worldgen.rs",
           "sha256": "sha256:cd01ba1a9ac284d828b1ef8b1da2272e8537f1207ebc2da1dfa511592d584ea1"
         },
         {
-          "path": "packages/engine/crates/engine/src/worldgen/noise.rs",
+          "path": "crates/engine/src/worldgen/noise.rs",
           "sha256": "sha256:6e2f1f805fb5656a476e21c75f1ecd0051831737519c922adfaf1991baa2bb7e"
         },
         {
-          "path": "packages/engine/crates/engine/src/worldgen/probe.rs",
+          "path": "crates/engine/src/worldgen/probe.rs",
           "sha256": "sha256:6aaefce3721dd809e13edb496ec458b842b704dedf56fc5059ee00d1df6fcb5e"
         },
         {
-          "path": "packages/engine/crates/engine/src/worldgen/terrain.rs",
+          "path": "crates/engine/src/worldgen/terrain.rs",
           "sha256": "sha256:b44f00fa3b74cb64ab4b187768b8a657db474032acbedba81f3de5eeace3174e"
         },
         {
-          "path": "packages/engine/crates/engine/tests/numerical_migration.rs",
-          "sha256": "sha256:a5aacf7dcca0ddf28a072d742c8dc8841ecfeb6d6276b9835db0f0c3b5c4f877"
+          "path": "crates/engine/tests/numerical_migration.rs",
+          "sha256": "sha256:8aaa7f00bfb9030383eb6d1b1f9a037dc5aa742697774080e603585bcdbadc8b"
         },
         {
-          "path": "packages/engine/crates/engine/tests/numerical_migration/lod.rs",
+          "path": "crates/engine/tests/numerical_migration/lod.rs",
           "sha256": "sha256:8b170e0450db1d53ca3edf706217c1261bf3a732527d48f991fe91dee6115ff2"
         },
         {
-          "path": "packages/engine/include/mornlea_engine.h",
+          "path": "crates/engine/include/mornlea_engine.h",
           "sha256": "sha256:13a8d0c50c110907a3c870c4aeff3b1dee99de81a34ff3730fb7cfdf559d8687"
         },
         {
-          "path": "packages/engine/tests/runtime_corpus.rs",
+          "path": "tests/runtime_corpus.rs",
           "sha256": "sha256:27bc8feba1cbc26e310df704a515b3a1230cfc34a30d900c1c10edf34c286e63"
         }
       ],
@@ -1191,100 +1191,100 @@
       "supported_versions": [
         "current"
       ],
-      "source": "packages/engine/include/mornlea_engine.h",
+      "source": "crates/engine/include/mornlea_engine.h",
       "eventual_owner": "mornlea_engine",
       "numeric_semantics": "little-endian packed records; fail closed on invalid layout, aliasing, or overflow",
       "sources": [
         {
-          "path": "packages/engine/crates/engine/src/ffi.rs",
+          "path": "crates/engine/src/ffi.rs",
           "sha256": "sha256:a99cd1cebda80c525db732148795f85033cd50d015391cf56646e79e0a7a9fc1"
         },
         {
-          "path": "packages/engine/crates/engine/src/ffi/common.rs",
+          "path": "crates/engine/src/ffi/common.rs",
           "sha256": "sha256:b494b86613707721d900469ed6d791af409662eee526b4ad95c7ba243af9a02f"
         },
         {
-          "path": "packages/engine/crates/engine/src/ffi/mesh.rs",
+          "path": "crates/engine/src/ffi/mesh.rs",
           "sha256": "sha256:c59cb8844fba5ca661060709921c462b18ef74fb076c94b9619910b17fb41f3b"
         },
         {
-          "path": "packages/engine/crates/engine/src/greedy/bed.rs",
+          "path": "crates/engine/src/greedy/bed.rs",
           "sha256": "sha256:4809d4d8a383b252733846c332bb8b897f445a881314c5370f5880c093292f9b"
         },
         {
-          "path": "packages/engine/crates/engine/src/greedy/mask.rs",
+          "path": "crates/engine/src/greedy/mask.rs",
           "sha256": "sha256:177db4701149cc703c71c47dfe27a5d69e0d179bc10b3ee81b6fb103ca4008fd"
         },
         {
-          "path": "packages/engine/crates/engine/src/greedy/mod.rs",
+          "path": "crates/engine/src/greedy/mod.rs",
           "sha256": "sha256:7f7ca7f95f9f30167d13bc06a0066e16919a45b6a41e07112db313d0d15d5184"
         },
         {
-          "path": "packages/engine/crates/engine/src/greedy/padded.rs",
+          "path": "crates/engine/src/greedy/padded.rs",
           "sha256": "sha256:e156cb1a1742bb306d2aaec71ae610c65c4ec4e88a9a36c2c97ff84e9cc9db20"
         },
         {
-          "path": "packages/engine/crates/engine/src/greedy/shapes.rs",
+          "path": "crates/engine/src/greedy/shapes.rs",
           "sha256": "sha256:a161a1652442355b4074ef8b48416e07916bdbc602b608504609f0d6dd662302"
         },
         {
-          "path": "packages/engine/crates/engine/src/greedy/table.rs",
+          "path": "crates/engine/src/greedy/table.rs",
           "sha256": "sha256:c6f38dab8ad1211ff9fb0a285ca0ce4e9e96203a30ee76144cae84c88a75880a"
         },
         {
-          "path": "packages/engine/crates/engine/src/greedy/torch.rs",
+          "path": "crates/engine/src/greedy/torch.rs",
           "sha256": "sha256:3d9056d027361e55d02bb0323458fe12373b17ce90ea46e550e0eb626bef2f35"
         },
         {
-          "path": "packages/engine/crates/engine/src/input.rs",
+          "path": "crates/engine/src/input.rs",
           "sha256": "sha256:148f258187a222798998191a1bd32ad3f697cd272b4613bb0c5afe083ec06bf9"
         },
         {
-          "path": "packages/engine/crates/engine/src/input/typed_view.rs",
+          "path": "crates/engine/src/input/typed_view.rs",
           "sha256": "sha256:70684eea1958f6bb97f4ef017c9503b9714caf082aca7073a59ec665e83e88c6"
         },
         {
-          "path": "packages/engine/crates/engine/src/lib.rs",
-          "sha256": "sha256:268016ab61a292214bc9a57ca72d451fde641a5efed842901ba5ad7327b8278a"
+          "path": "crates/engine/src/lib.rs",
+          "sha256": "sha256:37c65a17793b03c64040fd5f33f82460821fd77981ca274dc3935bdededf3a21"
         },
         {
-          "path": "packages/engine/crates/engine/src/light.rs",
+          "path": "crates/engine/src/light.rs",
           "sha256": "sha256:e48a2c09fb81f94bbced61db47f1c4304f38b3f31a561a045d69029fed544078"
         },
         {
-          "path": "packages/engine/crates/engine/src/native/contracts/mesh.rs",
+          "path": "crates/engine/src/native/contracts/mesh.rs",
           "sha256": "sha256:40b5fdf68cc2dd87a296b6ef186eb736499e5feedcddb05b39605fedac165ba8"
         },
         {
-          "path": "packages/engine/crates/engine/src/native/contracts/mod.rs",
+          "path": "crates/engine/src/native/contracts/mod.rs",
           "sha256": "sha256:9a217dc805124a5bb008948320d3db1a876f9c097dcb08fe31e2c3104439593b"
         },
         {
-          "path": "packages/engine/crates/engine/src/native/mesh.rs",
+          "path": "crates/engine/src/native/mesh.rs",
           "sha256": "sha256:c7e9057056a893bb7e95a64369c3b58eb23b1929f574d01820b9050e4abe1b18"
         },
         {
-          "path": "packages/engine/crates/engine/src/native/mod.rs",
-          "sha256": "sha256:374bee82e93093550802a9ad4b7e6e82e59b1619e2278de16d59aff3c5e5a5f7"
+          "path": "crates/engine/src/native/mod.rs",
+          "sha256": "sha256:78895737e48783e5b06e5894f686ea8692c206fd20409a2cfb30e5ce12ee9537"
         },
         {
-          "path": "packages/engine/crates/engine/src/quad.rs",
+          "path": "crates/engine/src/quad.rs",
           "sha256": "sha256:50c8bd0d41167c2ed8eeda98749df8e7b2ed1675f963576b9e67d0dba129ef6c"
         },
         {
-          "path": "packages/engine/crates/engine/tests/numerical_migration.rs",
-          "sha256": "sha256:a5aacf7dcca0ddf28a072d742c8dc8841ecfeb6d6276b9835db0f0c3b5c4f877"
+          "path": "crates/engine/tests/numerical_migration.rs",
+          "sha256": "sha256:8aaa7f00bfb9030383eb6d1b1f9a037dc5aa742697774080e603585bcdbadc8b"
         },
         {
-          "path": "packages/engine/crates/engine/tests/numerical_migration/mesh.rs",
+          "path": "crates/engine/tests/numerical_migration/mesh.rs",
           "sha256": "sha256:861980720fd17d0fbf4da4638968d8d95fec2ec41b9ad818a49611088571e2d7"
         },
         {
-          "path": "packages/engine/include/mornlea_engine.h",
+          "path": "crates/engine/include/mornlea_engine.h",
           "sha256": "sha256:13a8d0c50c110907a3c870c4aeff3b1dee99de81a34ff3730fb7cfdf559d8687"
         },
         {
-          "path": "packages/engine/tests/runtime_corpus.rs",
+          "path": "tests/runtime_corpus.rs",
           "sha256": "sha256:27bc8feba1cbc26e310df704a515b3a1230cfc34a30d900c1c10edf34c286e63"
         }
       ],
@@ -1302,72 +1302,72 @@
       "supported_versions": [
         "current"
       ],
-      "source": "packages/engine/include/mornlea_engine.h",
+      "source": "crates/engine/include/mornlea_engine.h",
       "eventual_owner": "mornlea_engine",
       "numeric_semantics": "deterministic integer worldgen; little-endian packed voxels; layout-versioned MGW1/MTB1",
       "sources": [
         {
-          "path": "packages/engine/crates/engine/src/ffi.rs",
+          "path": "crates/engine/src/ffi.rs",
           "sha256": "sha256:a99cd1cebda80c525db732148795f85033cd50d015391cf56646e79e0a7a9fc1"
         },
         {
-          "path": "packages/engine/crates/engine/src/ffi/common.rs",
+          "path": "crates/engine/src/ffi/common.rs",
           "sha256": "sha256:b494b86613707721d900469ed6d791af409662eee526b4ad95c7ba243af9a02f"
         },
         {
-          "path": "packages/engine/crates/engine/src/ffi/worldgen.rs",
+          "path": "crates/engine/src/ffi/worldgen.rs",
           "sha256": "sha256:f29a8ba6e18462420cd3b69137136c171a3e836063ddbeb8099dc6d432c8dfe8"
         },
         {
-          "path": "packages/engine/crates/engine/src/lib.rs",
-          "sha256": "sha256:268016ab61a292214bc9a57ca72d451fde641a5efed842901ba5ad7327b8278a"
+          "path": "crates/engine/src/lib.rs",
+          "sha256": "sha256:37c65a17793b03c64040fd5f33f82460821fd77981ca274dc3935bdededf3a21"
         },
         {
-          "path": "packages/engine/crates/engine/src/native/contracts/mod.rs",
+          "path": "crates/engine/src/native/contracts/mod.rs",
           "sha256": "sha256:9a217dc805124a5bb008948320d3db1a876f9c097dcb08fe31e2c3104439593b"
         },
         {
-          "path": "packages/engine/crates/engine/src/native/contracts/world.rs",
+          "path": "crates/engine/src/native/contracts/world.rs",
           "sha256": "sha256:84babfb277213a946d2762d29009d6219fc9e1c5c67aecd749dd735558acfe54"
         },
         {
-          "path": "packages/engine/crates/engine/src/native/mod.rs",
-          "sha256": "sha256:374bee82e93093550802a9ad4b7e6e82e59b1619e2278de16d59aff3c5e5a5f7"
+          "path": "crates/engine/src/native/mod.rs",
+          "sha256": "sha256:78895737e48783e5b06e5894f686ea8692c206fd20409a2cfb30e5ce12ee9537"
         },
         {
-          "path": "packages/engine/crates/engine/src/native/tree.rs",
+          "path": "crates/engine/src/native/tree.rs",
           "sha256": "sha256:6a386d7d738d403c8d77ebcdea806285f89157c595c00b44fd1b1b656786518a"
         },
         {
-          "path": "packages/engine/crates/engine/src/worldgen.rs",
+          "path": "crates/engine/src/worldgen.rs",
           "sha256": "sha256:cd01ba1a9ac284d828b1ef8b1da2272e8537f1207ebc2da1dfa511592d584ea1"
         },
         {
-          "path": "packages/engine/crates/engine/src/worldgen/probe.rs",
+          "path": "crates/engine/src/worldgen/probe.rs",
           "sha256": "sha256:6aaefce3721dd809e13edb496ec458b842b704dedf56fc5059ee00d1df6fcb5e"
         },
         {
-          "path": "packages/engine/crates/engine/src/worldgen/tree_blocks.rs",
+          "path": "crates/engine/src/worldgen/tree_blocks.rs",
           "sha256": "sha256:c4767cf80aad00612bd01d15c70e28fda01242995f4ca779978f715baf02e3b4"
         },
         {
-          "path": "packages/engine/crates/engine/src/worldgen/trees.rs",
+          "path": "crates/engine/src/worldgen/trees.rs",
           "sha256": "sha256:81d8752e90320465ee71022437c424736044d0a6f015d1c300a70307a85d2c8e"
         },
         {
-          "path": "packages/engine/crates/engine/tests/numerical_migration.rs",
-          "sha256": "sha256:a5aacf7dcca0ddf28a072d742c8dc8841ecfeb6d6276b9835db0f0c3b5c4f877"
+          "path": "crates/engine/tests/numerical_migration.rs",
+          "sha256": "sha256:8aaa7f00bfb9030383eb6d1b1f9a037dc5aa742697774080e603585bcdbadc8b"
         },
         {
-          "path": "packages/engine/crates/engine/tests/numerical_migration/tree_blocks.rs",
+          "path": "crates/engine/tests/numerical_migration/tree_blocks.rs",
           "sha256": "sha256:9d53696b0bdcb0642ccfee9d455f2a33ee97dd970dd022a97e590cf55fd6ae2b"
         },
         {
-          "path": "packages/engine/include/mornlea_engine.h",
+          "path": "crates/engine/include/mornlea_engine.h",
           "sha256": "sha256:13a8d0c50c110907a3c870c4aeff3b1dee99de81a34ff3730fb7cfdf559d8687"
         },
         {
-          "path": "packages/engine/tests/runtime_corpus.rs",
+          "path": "tests/runtime_corpus.rs",
           "sha256": "sha256:27bc8feba1cbc26e310df704a515b3a1230cfc34a30d900c1c10edf34c286e63"
         }
       ],
@@ -1385,76 +1385,76 @@
       "supported_versions": [
         "current"
       ],
-      "source": "packages/engine/include/mornlea_engine.h",
+      "source": "crates/engine/include/mornlea_engine.h",
       "eventual_owner": "mornlea_engine",
       "numeric_semantics": "deterministic integer worldgen; little-endian packed voxels; layout-versioned MGW1/MTB1",
       "sources": [
         {
-          "path": "packages/engine/crates/engine/src/ffi.rs",
+          "path": "crates/engine/src/ffi.rs",
           "sha256": "sha256:a99cd1cebda80c525db732148795f85033cd50d015391cf56646e79e0a7a9fc1"
         },
         {
-          "path": "packages/engine/crates/engine/src/ffi/common.rs",
+          "path": "crates/engine/src/ffi/common.rs",
           "sha256": "sha256:b494b86613707721d900469ed6d791af409662eee526b4ad95c7ba243af9a02f"
         },
         {
-          "path": "packages/engine/crates/engine/src/ffi/worldgen.rs",
+          "path": "crates/engine/src/ffi/worldgen.rs",
           "sha256": "sha256:f29a8ba6e18462420cd3b69137136c171a3e836063ddbeb8099dc6d432c8dfe8"
         },
         {
-          "path": "packages/engine/crates/engine/src/lib.rs",
-          "sha256": "sha256:268016ab61a292214bc9a57ca72d451fde641a5efed842901ba5ad7327b8278a"
+          "path": "crates/engine/src/lib.rs",
+          "sha256": "sha256:37c65a17793b03c64040fd5f33f82460821fd77981ca274dc3935bdededf3a21"
         },
         {
-          "path": "packages/engine/crates/engine/src/native/contracts/mod.rs",
+          "path": "crates/engine/src/native/contracts/mod.rs",
           "sha256": "sha256:9a217dc805124a5bb008948320d3db1a876f9c097dcb08fe31e2c3104439593b"
         },
         {
-          "path": "packages/engine/crates/engine/src/native/contracts/world.rs",
+          "path": "crates/engine/src/native/contracts/world.rs",
           "sha256": "sha256:84babfb277213a946d2762d29009d6219fc9e1c5c67aecd749dd735558acfe54"
         },
         {
-          "path": "packages/engine/crates/engine/src/native/mod.rs",
-          "sha256": "sha256:374bee82e93093550802a9ad4b7e6e82e59b1619e2278de16d59aff3c5e5a5f7"
+          "path": "crates/engine/src/native/mod.rs",
+          "sha256": "sha256:78895737e48783e5b06e5894f686ea8692c206fd20409a2cfb30e5ce12ee9537"
         },
         {
-          "path": "packages/engine/crates/engine/src/native/worldgen.rs",
+          "path": "crates/engine/src/native/worldgen.rs",
           "sha256": "sha256:e0ab05a37aa0a6f3a105000f0ac1e20f04c239296e82060839da59857cbfcea0"
         },
         {
-          "path": "packages/engine/crates/engine/src/worldgen.rs",
+          "path": "crates/engine/src/worldgen.rs",
           "sha256": "sha256:cd01ba1a9ac284d828b1ef8b1da2272e8537f1207ebc2da1dfa511592d584ea1"
         },
         {
-          "path": "packages/engine/crates/engine/src/worldgen/noise.rs",
+          "path": "crates/engine/src/worldgen/noise.rs",
           "sha256": "sha256:6e2f1f805fb5656a476e21c75f1ecd0051831737519c922adfaf1991baa2bb7e"
         },
         {
-          "path": "packages/engine/crates/engine/src/worldgen/probe.rs",
+          "path": "crates/engine/src/worldgen/probe.rs",
           "sha256": "sha256:6aaefce3721dd809e13edb496ec458b842b704dedf56fc5059ee00d1df6fcb5e"
         },
         {
-          "path": "packages/engine/crates/engine/src/worldgen/terrain.rs",
+          "path": "crates/engine/src/worldgen/terrain.rs",
           "sha256": "sha256:b44f00fa3b74cb64ab4b187768b8a657db474032acbedba81f3de5eeace3174e"
         },
         {
-          "path": "packages/engine/crates/engine/src/worldgen/trees.rs",
+          "path": "crates/engine/src/worldgen/trees.rs",
           "sha256": "sha256:81d8752e90320465ee71022437c424736044d0a6f015d1c300a70307a85d2c8e"
         },
         {
-          "path": "packages/engine/crates/engine/tests/numerical_migration.rs",
-          "sha256": "sha256:a5aacf7dcca0ddf28a072d742c8dc8841ecfeb6d6276b9835db0f0c3b5c4f877"
+          "path": "crates/engine/tests/numerical_migration.rs",
+          "sha256": "sha256:8aaa7f00bfb9030383eb6d1b1f9a037dc5aa742697774080e603585bcdbadc8b"
         },
         {
-          "path": "packages/engine/crates/engine/tests/numerical_migration/worldgen_chunk.rs",
+          "path": "crates/engine/tests/numerical_migration/worldgen_chunk.rs",
           "sha256": "sha256:d127625f64d0f47be27d0c8d750e9fefe70ee3e3087aa9be66ae1096c48bcd97"
         },
         {
-          "path": "packages/engine/include/mornlea_engine.h",
+          "path": "crates/engine/include/mornlea_engine.h",
           "sha256": "sha256:13a8d0c50c110907a3c870c4aeff3b1dee99de81a34ff3730fb7cfdf559d8687"
         },
         {
-          "path": "packages/engine/tests/runtime_corpus.rs",
+          "path": "tests/runtime_corpus.rs",
           "sha256": "sha256:27bc8feba1cbc26e310df704a515b3a1230cfc34a30d900c1c10edf34c286e63"
         }
       ],
@@ -1472,76 +1472,76 @@
       "supported_versions": [
         "current"
       ],
-      "source": "packages/engine/include/mornlea_engine.h",
+      "source": "crates/engine/include/mornlea_engine.h",
       "eventual_owner": "mornlea_engine",
       "numeric_semantics": "deterministic integer worldgen; little-endian packed voxels; layout-versioned MGW1/MTB1",
       "sources": [
         {
-          "path": "packages/engine/crates/engine/src/ffi.rs",
+          "path": "crates/engine/src/ffi.rs",
           "sha256": "sha256:a99cd1cebda80c525db732148795f85033cd50d015391cf56646e79e0a7a9fc1"
         },
         {
-          "path": "packages/engine/crates/engine/src/ffi/common.rs",
+          "path": "crates/engine/src/ffi/common.rs",
           "sha256": "sha256:b494b86613707721d900469ed6d791af409662eee526b4ad95c7ba243af9a02f"
         },
         {
-          "path": "packages/engine/crates/engine/src/ffi/worldgen.rs",
+          "path": "crates/engine/src/ffi/worldgen.rs",
           "sha256": "sha256:f29a8ba6e18462420cd3b69137136c171a3e836063ddbeb8099dc6d432c8dfe8"
         },
         {
-          "path": "packages/engine/crates/engine/src/lib.rs",
-          "sha256": "sha256:268016ab61a292214bc9a57ca72d451fde641a5efed842901ba5ad7327b8278a"
+          "path": "crates/engine/src/lib.rs",
+          "sha256": "sha256:37c65a17793b03c64040fd5f33f82460821fd77981ca274dc3935bdededf3a21"
         },
         {
-          "path": "packages/engine/crates/engine/src/native/contracts/mod.rs",
+          "path": "crates/engine/src/native/contracts/mod.rs",
           "sha256": "sha256:9a217dc805124a5bb008948320d3db1a876f9c097dcb08fe31e2c3104439593b"
         },
         {
-          "path": "packages/engine/crates/engine/src/native/contracts/world.rs",
+          "path": "crates/engine/src/native/contracts/world.rs",
           "sha256": "sha256:84babfb277213a946d2762d29009d6219fc9e1c5c67aecd749dd735558acfe54"
         },
         {
-          "path": "packages/engine/crates/engine/src/native/mod.rs",
-          "sha256": "sha256:374bee82e93093550802a9ad4b7e6e82e59b1619e2278de16d59aff3c5e5a5f7"
+          "path": "crates/engine/src/native/mod.rs",
+          "sha256": "sha256:78895737e48783e5b06e5894f686ea8692c206fd20409a2cfb30e5ce12ee9537"
         },
         {
-          "path": "packages/engine/crates/engine/src/native/world_probe.rs",
+          "path": "crates/engine/src/native/world_probe.rs",
           "sha256": "sha256:ed3be188c84fce7f8936c402e3849abadeb8086aea70347f55c3337504a632aa"
         },
         {
-          "path": "packages/engine/crates/engine/src/worldgen.rs",
+          "path": "crates/engine/src/worldgen.rs",
           "sha256": "sha256:cd01ba1a9ac284d828b1ef8b1da2272e8537f1207ebc2da1dfa511592d584ea1"
         },
         {
-          "path": "packages/engine/crates/engine/src/worldgen/noise.rs",
+          "path": "crates/engine/src/worldgen/noise.rs",
           "sha256": "sha256:6e2f1f805fb5656a476e21c75f1ecd0051831737519c922adfaf1991baa2bb7e"
         },
         {
-          "path": "packages/engine/crates/engine/src/worldgen/probe.rs",
+          "path": "crates/engine/src/worldgen/probe.rs",
           "sha256": "sha256:6aaefce3721dd809e13edb496ec458b842b704dedf56fc5059ee00d1df6fcb5e"
         },
         {
-          "path": "packages/engine/crates/engine/src/worldgen/terrain.rs",
+          "path": "crates/engine/src/worldgen/terrain.rs",
           "sha256": "sha256:b44f00fa3b74cb64ab4b187768b8a657db474032acbedba81f3de5eeace3174e"
         },
         {
-          "path": "packages/engine/crates/engine/src/worldgen/trees.rs",
+          "path": "crates/engine/src/worldgen/trees.rs",
           "sha256": "sha256:81d8752e90320465ee71022437c424736044d0a6f015d1c300a70307a85d2c8e"
         },
         {
-          "path": "packages/engine/crates/engine/tests/numerical_migration.rs",
-          "sha256": "sha256:a5aacf7dcca0ddf28a072d742c8dc8841ecfeb6d6276b9835db0f0c3b5c4f877"
+          "path": "crates/engine/tests/numerical_migration.rs",
+          "sha256": "sha256:8aaa7f00bfb9030383eb6d1b1f9a037dc5aa742697774080e603585bcdbadc8b"
         },
         {
-          "path": "packages/engine/crates/engine/tests/numerical_migration/worldgen_probe.rs",
+          "path": "crates/engine/tests/numerical_migration/worldgen_probe.rs",
           "sha256": "sha256:0637d53a61ddf19ab93b757481ad7a831992a56897240c58bf295d2ec44d605b"
         },
         {
-          "path": "packages/engine/include/mornlea_engine.h",
+          "path": "crates/engine/include/mornlea_engine.h",
           "sha256": "sha256:13a8d0c50c110907a3c870c4aeff3b1dee99de81a34ff3730fb7cfdf559d8687"
         },
         {
-          "path": "packages/engine/tests/runtime_corpus.rs",
+          "path": "tests/runtime_corpus.rs",
           "sha256": "sha256:27bc8feba1cbc26e310df704a515b3a1230cfc34a30d900c1c10edf34c286e63"
         }
       ],
@@ -1565,59 +1565,59 @@
       "numeric_semantics": "integer path costs; fixed neighbor expansion order; bounded node budget; distinct unreachable and budget failures",
       "sources": [
         {
-          "path": "packages/engine/crates/engine/src/lib.rs",
-          "sha256": "sha256:268016ab61a292214bc9a57ca72d451fde641a5efed842901ba5ad7327b8278a"
+          "path": "crates/engine/src/lib.rs",
+          "sha256": "sha256:37c65a17793b03c64040fd5f33f82460821fd77981ca274dc3935bdededf3a21"
         },
         {
-          "path": "packages/engine/crates/engine/src/native/contracts/mod.rs",
+          "path": "crates/engine/src/native/contracts/mod.rs",
           "sha256": "sha256:9a217dc805124a5bb008948320d3db1a876f9c097dcb08fe31e2c3104439593b"
         },
         {
-          "path": "packages/engine/crates/engine/src/native/contracts/pathfind.rs",
+          "path": "crates/engine/src/native/contracts/pathfind.rs",
           "sha256": "sha256:ddcc1e4fc234f07a6274013650e547490b8114e00071e6a39636ea55b99020b2"
         },
         {
-          "path": "packages/engine/crates/engine/src/native/mod.rs",
-          "sha256": "sha256:374bee82e93093550802a9ad4b7e6e82e59b1619e2278de16d59aff3c5e5a5f7"
+          "path": "crates/engine/src/native/mod.rs",
+          "sha256": "sha256:78895737e48783e5b06e5894f686ea8692c206fd20409a2cfb30e5ce12ee9537"
         },
         {
-          "path": "packages/engine/crates/engine/src/native/pathfind.rs",
+          "path": "crates/engine/src/native/pathfind.rs",
           "sha256": "sha256:fb8a9696c6140c2a095bf2d2ad8bf10947310cbd3f7aa3e39f765dbce999f70b"
         },
         {
-          "path": "packages/engine/crates/engine/src/pathfind.rs",
+          "path": "crates/engine/src/pathfind.rs",
           "sha256": "sha256:04878dcaf5f514818e1750a7c683441b980390eb2651b0d4cdee295bebdc07dd"
         },
         {
-          "path": "packages/engine/crates/engine/src/pathfind/buffers.rs",
+          "path": "crates/engine/src/pathfind/buffers.rs",
           "sha256": "sha256:ab0b281fb7a9fac0024b1d2bbbfc7519c99e8bd3af6517b349ca6af91842bbe0"
         },
         {
-          "path": "packages/engine/crates/engine/src/pathfind/classify.rs",
+          "path": "crates/engine/src/pathfind/classify.rs",
           "sha256": "sha256:eadb8fdbaa0a09bb7b7a43d1dfdacec56b5876e7ae232d329d3ca90d5bd14ec0"
         },
         {
-          "path": "packages/engine/crates/engine/src/pathfind/expand.rs",
+          "path": "crates/engine/src/pathfind/expand.rs",
           "sha256": "sha256:d4d5a29e9a48ece3011fe88f9899862c740aa4ae90492429e7e1e4f2b96c690e"
         },
         {
-          "path": "packages/engine/crates/engine/src/pathfind/heap.rs",
+          "path": "crates/engine/src/pathfind/heap.rs",
           "sha256": "sha256:442b8bd1da44a5926b3c610bcb19cabe65170c14552c0849583a2f915af2b1e5"
         },
         {
-          "path": "packages/engine/crates/engine/tests/numerical_migration.rs",
-          "sha256": "sha256:a5aacf7dcca0ddf28a072d742c8dc8841ecfeb6d6276b9835db0f0c3b5c4f877"
+          "path": "crates/engine/tests/numerical_migration.rs",
+          "sha256": "sha256:8aaa7f00bfb9030383eb6d1b1f9a037dc5aa742697774080e603585bcdbadc8b"
         },
         {
-          "path": "packages/engine/crates/engine/tests/numerical_migration/path_grid.rs",
+          "path": "crates/engine/tests/numerical_migration/path_grid.rs",
           "sha256": "sha256:b1e2fc70a79e7c72969c2efae3f7aa063f6dbb0fff3ac31cf58f02d5de2ae89f"
         },
         {
-          "path": "packages/engine/crates/engine/tests/numerical_migration/path_search.rs",
+          "path": "crates/engine/tests/numerical_migration/path_search.rs",
           "sha256": "sha256:28d7f053af8fd66b748e7d73a2875cf05b986b9417f7e4ba54165343956a89bf"
         },
         {
-          "path": "packages/engine/tests/runtime_corpus.rs",
+          "path": "tests/runtime_corpus.rs",
           "sha256": "sha256:27bc8feba1cbc26e310df704a515b3a1230cfc34a30d900c1c10edf34c286e63"
         }
       ],
@@ -1939,7 +1939,7 @@
       "supported_versions": [
         "current"
       ],
-      "source": "packages/engine/crates/protocol/src/menu_click.rs",
+      "source": "crates/protocol/src/menu_click.rs",
       "eventual_owner": "mornlea_protocol",
       "numeric_semantics": "little-endian integers; 30-byte MenuClick packet; Horizon slot bounds 45/46/63/39",
       "sources": [],
