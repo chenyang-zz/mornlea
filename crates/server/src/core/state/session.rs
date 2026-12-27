@@ -424,7 +424,8 @@ impl AuthorityState {
             },
         );
         self.current_sessions.insert(key);
-        if self.operators.is_empty() {
+        if !self.auto_op_assigned {
+            self.auto_op_assigned = true;
             self.operators.insert(login.player_id());
         }
         self.occupied += 1;

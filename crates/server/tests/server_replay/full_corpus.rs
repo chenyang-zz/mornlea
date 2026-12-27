@@ -114,7 +114,7 @@ fn repository_root() -> PathBuf {
 }
 
 #[test]
-fn inventory_source_digests_match_go_fixtures() {
+fn inventory_rows_and_active_fixtures_are_valid() {
     let root = repository_root();
     let path = root.join("testdata/runtime-migration/server/capability-inventory.json");
     let text = std::fs::read_to_string(&path).expect("capability inventory");

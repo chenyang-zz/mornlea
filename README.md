@@ -2,7 +2,7 @@
 
 <p align="center">
   <img src="https://img.shields.io/badge/Rust-1.97.1-f74c00" alt="Rust 1.97.1">
-  <img src="https://img.shields.io/badge/Godot-4.7.2-478cbf" alt="Godot 4.7.2">
+  <img src="https://img.shields.io/badge/Godot-4.8-478cbf" alt="Godot 4.8">
   <a href="docs/compatibility.md"><img src="https://img.shields.io/badge/contracts-compatibility-blue" alt="compatibility contracts"></a>
   <img src="https://img.shields.io/badge/license-MIT-green" alt="MIT">
 </p>
@@ -23,7 +23,7 @@ Current wire, save, C ABI, and asset contracts live in [docs/compatibility.md](d
 
 **Companions.** The server runs up to four named companions with `go_to`, `follow`, `mine`, and `place` tasks. An optional Python service in `agent/` generates candidate plans, dialogue proposals, and memory summaries over loopback HTTP v1 and MCP v1. It cannot write to the world directly.
 
-**Client.** The desktop client is a Godot 4.7.2 and pure Rust (`godot-rust`) application in `godot/`, driven by `crates/godot` and `crates/client`. The current phase targets CPU-only software rendering.
+**Client.** The desktop client is a Godot 4.8 and pure Rust (`godot-rust`) application in `godot/`, driven by `crates/godot` and `crates/client`. The current phase targets CPU-only software rendering.
 
 ## Screenshots
 
@@ -46,7 +46,7 @@ xcode-select --install
 
 - Make and Python 3 for repository checks and tooling in `tools/`.
 - Python 3.12 and `uv` for the optional companion agent in `agent/`.
-- Godot 4.7.2 Standard for the desktop client. See [godot/README.md](godot/README.md).
+- Godot 4.8 Standard for the desktop client. See [godot/README.md](godot/README.md).
 
 ## Quick start
 
@@ -103,7 +103,7 @@ Inventory clicks move a whole stack, split a stack, or quick-move it under serve
 ```text
 Cargo.toml          Root Rust workspace and unified target/ build directory
 crates/             domain, engine, world, protocol, storage, client, server, godot
-godot/              Godot 4.7.2 + pure Rust (godot-rust) desktop client
+godot/              Godot 4.8 + pure Rust (godot-rust) desktop client
 agent/              Optional Python companion agent service
 contracts/          Shared HTTP v1 and MCP v1 companion-agent contracts
 assets/             Pastelcraft default textures and Mornlea model sources

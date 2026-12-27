@@ -198,6 +198,10 @@ impl MornleaDesktopInput {
     pub(crate) fn reset(&mut self, epoch: i64) {
         self.epoch = epoch;
         self.cached_ui_blocked = false;
+        self.leave_scene_on_disconnect();
+    }
+
+    pub(crate) fn leave_scene_on_disconnect(&mut self) {
         if self.state.leave_scene() {
             Input::singleton().set_mouse_mode(MouseMode::VISIBLE);
         }

@@ -268,7 +268,7 @@ impl ConnectOverlay {
             if !was_visible && self.address_input.is_inside_tree() {
                 self.address_input.grab_focus();
                 self.address_input
-                    .set_caret_column(self.state.address.len() as i32);
+                    .set_caret_column(self.state.address.chars().count() as i32);
             }
         }
     }

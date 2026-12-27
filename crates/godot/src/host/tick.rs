@@ -92,6 +92,11 @@ impl MornleaFeatureHost {
             self.terrain_stats = None;
             self.ui_mode = DesktopUiMode::Playing;
             self.debug_overlay_open = false;
+            for (_, instance) in &mut self.instances {
+                if let super::mounted::MountedFeature::DesktopInput(input) = instance {
+                    input.bind_mut().leave_scene_on_disconnect();
+                }
+            }
             self.disconnected_reason = Some(terminal_disconnect_reason(reason));
         }
     }
