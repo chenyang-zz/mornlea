@@ -63,4 +63,5 @@ pub const SNOW_LAYER_2: u16 = 86;
 pub const SNOW_LAYER_3: u16 = 87;
 pub const SNOW_LAYER_4: u16 = 88;
 pub const SAPLING: u16 = 89;
-pub const BLOCK_ID_MAX: u16 = 90;
+pub const LAVA_SOURCE: u16 = 90;
+pub const BLOCK_ID_MAX: u16 = 91;

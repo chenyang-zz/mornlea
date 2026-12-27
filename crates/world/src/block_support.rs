@@ -1,10 +1,10 @@
 use domain::blocks::{
     AIR, BARRIER, BED_FOOT_SOUTH, BED_HEAD_EAST, BLOCK_ID_MAX, CARROT_FIRST, CARROT_MATURE, DIRT,
     DOOR_LOWER_FIRST, DOOR_LOWER_LAST, DOOR_UPPER, FARMLAND_DRY, FARMLAND_WET, GLASS, GRASS,
-    GRAVEL, LEAVES, OAK_LOG, POTATO_FIRST, POTATO_MATURE, SAND, SAPLING, SHORT_GRASS, SNOW_BLOCK,
-    SNOW_LAYER_1, SNOW_LAYER_4, STONE, TORCH_STANDING, TORCH_WALL_NEG_X, TORCH_WALL_NEG_Z,
-    TORCH_WALL_POS_X, TORCH_WALL_POS_Z, WATER_FALLING, WATER_LEVEL_7, WATER_SOURCE, WHEAT_FIRST,
-    WHEAT_MATURE,
+    GRAVEL, LAVA_SOURCE, LEAVES, OAK_LOG, POTATO_FIRST, POTATO_MATURE, SAND, SAPLING, SHORT_GRASS,
+    SNOW_BLOCK, SNOW_LAYER_1, SNOW_LAYER_4, STONE, TORCH_STANDING, TORCH_WALL_NEG_X,
+    TORCH_WALL_NEG_Z, TORCH_WALL_POS_X, TORCH_WALL_POS_Z, WATER_FALLING, WATER_LEVEL_7,
+    WATER_SOURCE, WHEAT_FIRST, WHEAT_MATURE,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -98,6 +98,7 @@ pub fn is_face_sturdy(
         AIR
         | LEAVES
         | WATER_SOURCE..=WATER_LEVEL_7
+        | LAVA_SOURCE
         | WHEAT_FIRST..=WHEAT_MATURE
         | POTATO_FIRST..=POTATO_MATURE
         | CARROT_FIRST..=CARROT_MATURE
@@ -261,6 +262,7 @@ mod tests {
                         AIR
                         | LEAVES
                         | WATER_SOURCE..=WATER_LEVEL_7
+                        | LAVA_SOURCE
                         | WHEAT_FIRST..=WHEAT_MATURE
                         | POTATO_FIRST..=POTATO_MATURE
                         | CARROT_FIRST..=CARROT_MATURE
@@ -413,8 +415,10 @@ mod tests {
                 ),
                 "farmland survives under {id}"
             );
-            let expected_grass_alive =
-                !matches!(id, BLOCK_ID_MAX | WATER_SOURCE | WORKBENCH | 2..=18 | 21..=26);
+            let expected_grass_alive = !matches!(
+                id,
+                BLOCK_ID_MAX | WATER_SOURCE | LAVA_SOURCE | WORKBENCH | 2..=18 | 21..=26
+            );
             assert_eq!(
                 grass_survives_under(id),
                 expected_grass_alive,
@@ -434,6 +438,8 @@ mod tests {
                 "core random tick {id}"
             );
         }
+        assert!(!farmland_survives_under(LAVA_SOURCE));
+        assert!(!grass_survives_under(LAVA_SOURCE));
         assert!(!is_core_random_tick_block(DIRT));
         assert!(is_face_sturdy(
             GLASS,

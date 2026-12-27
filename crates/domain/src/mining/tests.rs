@@ -1,5 +1,5 @@
 use super::*;
-use crate::blocks::{COBBLESTONE, STONE};
+use crate::blocks::{BLOCK_ID_MAX, COBBLESTONE, LAVA_SOURCE, STONE};
 use crate::items::*;
 use crate::locations::BlockPos;
 use crate::values::HotbarSlot;
@@ -112,11 +112,13 @@ fn horizon_ground_tick_counts_and_harvest_rules() {
             "f32 loop mismatch block {block} held {held}"
         );
     }
-    for unbreakable in [0, 1, 5, 27, 34, 90] {
+    for unbreakable in [0, 1, 5, 27, 34, LAVA_SOURCE, BLOCK_ID_MAX] {
         assert!(block_mining_spec(unbreakable).hardness < 0.0);
         assert!(!has_correct_tool_for_drops(unbreakable, ITEM_NONE));
         assert!(!has_correct_tool_for_drops(unbreakable, ITEM_IRON_PICKAXE));
     }
+    assert!(is_fluid(LAVA_SOURCE));
+    assert!(!is_fluid(BLOCK_ID_MAX));
 }
 
 #[test]
@@ -135,7 +137,7 @@ fn broken_tools_match_bare_hand_speed_drop_and_wear() {
         ITEM_BROKEN_SHEARS,
     ];
     for item in broken_items {
-        for block in 0..90u16 {
+        for block in 0..BLOCK_ID_MAX {
             assert_eq!(
                 tool_speed(block, item).to_bits(),
                 tool_speed(block, ITEM_NONE).to_bits(),

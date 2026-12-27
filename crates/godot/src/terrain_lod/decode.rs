@@ -80,6 +80,7 @@ pub(crate) fn block_tint_rgb(material: u16) -> [f32; 3] {
         | blocks::SNOW_LAYER_3
         | blocks::SNOW_LAYER_4 => [0.91, 0.94, 0.98],
         blocks::WATER_SOURCE..=blocks::WATER_LEVEL_7 => [0.20, 0.46, 0.76],
+        blocks::LAVA_SOURCE => [0.92, 0.36, 0.08],
         blocks::BRICK | blocks::ROOF_TILE => [0.64, 0.33, 0.28],
         blocks::WHITE_WOOL => [0.90, 0.90, 0.88],
         blocks::GLASS => [0.76, 0.88, 0.92],

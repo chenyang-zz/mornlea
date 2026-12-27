@@ -55,10 +55,10 @@ mod tests {
     fn mesh_registry_matches_world_optics_and_visibility_rules() {
         use domain::blocks::{
             AIR, BARRIER, BED_FOOT_SOUTH, BED_HEAD_EAST, CARROT_FIRST, CARROT_MATURE,
-            DOOR_LOWER_FIRST, DOOR_UPPER, FARMLAND_DRY, FARMLAND_WET, GLASS, GRASS, LEAVES,
-            OAK_LOG, POTATO_FIRST, POTATO_MATURE, SAPLING, SHORT_GRASS, SNOW_BLOCK, SNOW_LAYER_1,
-            SNOW_LAYER_4, TORCH_STANDING, TORCH_WALL_NEG_Z, WATER_LEVEL_7, WATER_SOURCE,
-            WHEAT_FIRST, WHEAT_MATURE, WORKBENCH,
+            DOOR_LOWER_FIRST, DOOR_UPPER, FARMLAND_DRY, FARMLAND_WET, GLASS, GRASS, LAVA_SOURCE,
+            LEAVES, OAK_LOG, POTATO_FIRST, POTATO_MATURE, SAPLING, SHORT_GRASS, SNOW_BLOCK,
+            SNOW_LAYER_1, SNOW_LAYER_4, STONE, TORCH_STANDING, TORCH_WALL_NEG_Z, WATER_LEVEL_7,
+            WATER_SOURCE, WHEAT_FIRST, WHEAT_MATURE, WORKBENCH,
         };
         use engine::native::contracts::MeshModel;
 
@@ -79,10 +79,10 @@ mod tests {
                 world::block_light_attenuation(id),
                 "attenuation {id}"
             );
-            let expected_fluid = if (WATER_SOURCE..=WATER_LEVEL_7).contains(&id) {
-                14 - (id - WATER_SOURCE) as u8
-            } else {
-                0
+            let expected_fluid = match id {
+                WATER_SOURCE..=WATER_LEVEL_7 => 14 - (id - WATER_SOURCE) as u8,
+                LAVA_SOURCE => 14,
+                _ => 0,
             };
             assert_eq!(entry.fluid_height, expected_fluid, "fluid {id}");
             let expected_top = match id {
@@ -123,6 +123,12 @@ mod tests {
             MeshModel::WallTorchNegZ
         );
         assert_eq!(registry.entry(SAPLING).unwrap().material, [164; 6]);
+        let lava = registry.entry(LAVA_SOURCE).unwrap();
+        assert_eq!(lava.emission, 15);
+        assert_eq!(lava.fluid_height, 14);
+        assert!(!lava.opaque);
+        assert_eq!(lava.light_attenuation, 0);
+        assert_eq!(lava.material, [181; 6]);
 
         let vis = registry.visibility();
         let bit = |id: u16, adj: u16| -> bool {
@@ -144,6 +150,7 @@ mod tests {
                     | WATER_SOURCE..=WATER_LEVEL_7
                     | TORCH_STANDING..=TORCH_WALL_NEG_Z
                     | SNOW_LAYER_1..=SNOW_LAYER_4 => adj == AIR,
+                    LAVA_SOURCE => adj != LAVA_SOURCE && !world::is_block_opaque(adj),
                     _ => !world::is_block_opaque(adj),
                 };
                 assert_eq!(bit(id, adj), expected, "vis ({id}, {adj})");
@@ -152,19 +159,23 @@ mod tests {
         assert!(bit(DOOR_LOWER_FIRST, AIR));
         assert!(bit(DOOR_UPPER, GLASS));
         assert!(bit(DOOR_LOWER_FIRST, DOOR_UPPER));
+        assert!(bit(LAVA_SOURCE, AIR));
+        assert!(!bit(LAVA_SOURCE, LAVA_SOURCE));
+        assert!(!bit(LAVA_SOURCE, STONE));
+        assert!(bit(LAVA_SOURCE, WATER_SOURCE));
     }
 
     #[test]
     fn collision_shapes_preserve_loaded_empty_and_registered_bounds() {
         assert_eq!(
-            block_collision_box(90, || None),
+            block_collision_box(BLOCK_ID_MAX, || None),
             Err(ClientError::InvalidInput)
         );
         assert_eq!(
             block_collision_box(u16::MAX, || None),
             Err(ClientError::InvalidInput)
         );
-        for id in [0, 27, 34, 37, 44, 46, 61, 70, 71, 75, 84, 85, 88, 89] {
+        for id in [0, 27, 34, 37, 44, 46, 61, 70, 71, 75, 84, 85, 88, 89, 90] {
             assert_eq!(block_collision_box(id, || None).unwrap(), None, "id {id}");
         }
         for id in [1, 2, 19, 26] {
@@ -238,14 +249,20 @@ mod tests {
     }
 
     #[test]
-    fn native_mesh_uses_real_stone_water_plant_snow_and_bed() {
+    fn native_mesh_uses_real_stone_water_plant_snow_bed_and_lava() {
+        use domain::blocks::LAVA_SOURCE;
+
         let registry = mesh_registry().unwrap();
-        assert_eq!(registry.entries().len(), 90);
-        assert_eq!(registry.visibility().len(), 180);
+        assert_eq!(registry.entries().len(), usize::from(BLOCK_ID_MAX));
+        assert_eq!(registry.visibility().len(), usize::from(BLOCK_ID_MAX) * 2);
         assert_eq!((registry.air(), registry.barrier()), (0, 1));
         assert_eq!(registry.entries()[89].material, [164; 6]);
+        assert_eq!(
+            registry.entries()[usize::from(LAVA_SOURCE)].material,
+            [181; 6]
+        );
         let mut scratch = MeshScratch::try_new().unwrap();
-        for (id, count) in [(2, 6), (27, 6), (84, 4), (85, 6), (76, 5)] {
+        for (id, count) in [(2, 6), (27, 6), (84, 4), (85, 6), (76, 5), (LAVA_SOURCE, 6)] {
             let mut blocks = vec![0; 110592].into_boxed_slice();
             blocks[13 * 4096 + (8 * 16 + 8) * 16 + 8] = id;
             let blocks: &[u16; 110592] = blocks.as_ref().try_into().unwrap();
@@ -276,6 +293,60 @@ mod tests {
             }
             if id == 76 {
                 assert!(output[..actual].iter().any(|q| q.corners() == [8; 4]));
+            }
+            if id == LAVA_SOURCE {
+                assert!(
+                    output[..actual]
+                        .iter()
+                        .all(|q| q.material() == 181 && q.light() == 0x0e),
+                    "dark lava quads: {:?}",
+                    &output[..actual]
+                );
+                assert!(
+                    output[..actual]
+                        .iter()
+                        .any(|q| q.face() == 3 && q.corners() == [14; 4])
+                );
+                let mut sky_heights = [[-65_i16; 256]; 9];
+                sky_heights[4][8 * 16 + 8] = 8;
+                let sky_view = MeshView {
+                    blocks,
+                    heights_present: &[true; 9],
+                    heights: &sky_heights,
+                    section_origin_y: 0,
+                    registry: &registry,
+                };
+                let sky_actual = NativeMesh
+                    .mesh(&sky_view, &mut scratch, &mut output)
+                    .unwrap();
+                assert_eq!(sky_actual, 6);
+                for q in &output[..sky_actual] {
+                    assert_eq!(q.material(), 181);
+                    let expected = if q.face() == 2 { 0xee } else { 0xfe };
+                    assert_eq!(q.light(), expected, "open-sky lava quad {q:?}");
+                }
+
+                // Stone directly under lava samples the lava cell itself (block light 15).
+                let mut stone_under = vec![0; 110592].into_boxed_slice();
+                stone_under[13 * 4096 + (7 * 16 + 8) * 16 + 8] = 2;
+                stone_under[13 * 4096 + (8 * 16 + 8) * 16 + 8] = LAVA_SOURCE;
+                let stone_under: &[u16; 110592] = stone_under.as_ref().try_into().unwrap();
+                for (heights_present, expected_top_light) in [([false; 9], 0x0f), ([true; 9], 0xef)]
+                {
+                    let view = MeshView {
+                        blocks: stone_under,
+                        heights_present: &heights_present,
+                        heights: &sky_heights,
+                        section_origin_y: 0,
+                        registry: &registry,
+                    };
+                    let n = NativeMesh.mesh(&view, &mut scratch, &mut output).unwrap();
+                    let top = output[..n]
+                        .iter()
+                        .find(|q| q.face() == 3 && q.x() == 8 && q.y() == 7 && q.z() == 8)
+                        .expect("stone top face under lava");
+                    assert_eq!(top.light(), expected_top_light);
+                }
             }
         }
     }
@@ -347,8 +418,9 @@ mod tests {
                 27
             );
         }
-        for id in 0..=90 {
+        for id in 0..=BLOCK_ID_MAX {
             assert_eq!(world::is_water(id), (27..=34).contains(&id));
+            assert_eq!(world::is_lava(id), id == domain::blocks::LAVA_SOURCE);
         }
         assert!(!world::is_water(u16::MAX));
         assert!(Dimension::new(2).is_err());

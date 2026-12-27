@@ -129,7 +129,7 @@ pub(crate) struct WorldgenParams {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum TerrainPreset {
     Base,
-    Overworld { snow_layer: u16 },
+    Overworld { snow_layer: u16, lava: u16 },
     Depths,
 }
 
@@ -167,7 +167,9 @@ impl WorldgenParams {
             return self.materials.short_grass;
         }
         if y == column.height.max(tree_top) + 1
-            && let TerrainPreset::Overworld { snow_layer: layer } = self.preset
+            && let TerrainPreset::Overworld {
+                snow_layer: layer, ..
+            } = self.preset
             && climate::snow_at(self.seed, [x, y, z])
         {
             return layer;
@@ -213,7 +215,10 @@ impl WorldgenParams {
         self.apply_oak_trees(chunk_x, chunk_z, dense, &mut tops);
         self.flood_sea_level(dense);
         self.apply_short_grass(base_x, base_z, &heights, dense);
-        if let TerrainPreset::Overworld { snow_layer: layer } = self.preset {
+        if let TerrainPreset::Overworld {
+            snow_layer: layer, ..
+        } = self.preset
+        {
             self.apply_snow(base_x, base_z, &tops, layer, dense);
         }
     }

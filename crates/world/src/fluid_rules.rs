@@ -174,7 +174,9 @@ mod tests {
 
     #[test]
     fn table_covers_all_registered_blocks_and_horizon_rules() {
-        for id in 0..=90u16 {
+        use domain::blocks::LAVA_SOURCE;
+
+        for id in 0..=BLOCK_ID_MAX {
             let info = block_fluid_info(id);
             match id {
                 0 => assert!(info.is_spread_target() && !info.solid_support),
@@ -205,6 +207,7 @@ mod tests {
         assert!(!is_fluid_washable_non_water(0));
         assert!(!is_fluid_washable_non_water(27));
         assert!(!is_fluid_washable_non_water(28));
+        assert_eq!(block_fluid_info(LAVA_SOURCE), FluidBlockInfo::SEALED);
     }
 
     #[test]
@@ -221,7 +224,7 @@ mod tests {
     #[test]
     fn flow_and_height_helpers_cover_all_registered_blocks() {
         let called = std::cell::Cell::new(false);
-        for id in 0..90u16 {
+        for id in 0..BLOCK_ID_MAX {
             called.set(false);
             let h = fluid_height_at(id, || {
                 called.set(true);

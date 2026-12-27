@@ -3,7 +3,7 @@ use crate::presentation::{BoundedText, TextKind};
 
 #[test]
 fn registered_label_matches_go_table() {
-    let expected: [(u16, &str); 10] = [
+    let expected: [(u16, &str); 11] = [
         (0, "空气"),
         (2, "石头"),
         (4, "草方块"),
@@ -14,20 +14,22 @@ fn registered_label_matches_go_table() {
         (62, "木门下半_南关"),
         (76, "床尾_南"),
         (89, "橡树树苗"),
+        (90, "岩浆源"),
     ];
     for (id, label) in expected {
         assert_eq!(registered_label(id), Some(label), "id {id} label");
     }
     assert!(registered_label(88).is_some());
     assert_eq!(registered_label(89), Some("橡树树苗"));
+    assert_eq!(registered_label(90), Some("岩浆源"));
 }
 
 #[test]
 fn registered_label_unknown_ids_are_absent() {
-    assert_eq!(registered_label(90), None);
     assert_eq!(registered_label(91), None);
+    assert_eq!(registered_label(92), None);
     assert_eq!(registered_label(u16::MAX), None);
-    assert_eq!(registered_label_text(90), Ok(None));
+    assert_eq!(registered_label_text(91), Ok(None));
     assert_eq!(registered_label_text(u16::MAX), Ok(None));
     let checked = registered_label_text(2)
         .expect("registered id checks")

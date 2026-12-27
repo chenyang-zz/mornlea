@@ -140,8 +140,13 @@ pub(crate) fn descent_steer(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use domain::blocks::{DOOR_LOWER_FIRST, DOOR_LOWER_LAST};
+    use domain::blocks::{DOOR_LOWER_FIRST, DOOR_LOWER_LAST, LAVA_SOURCE};
     use world::{SupportFace, door_lower_slab_face};
+
+    #[test]
+    fn world_path_table_blocks_lava_source() {
+        assert_eq!(world_path_table().path_type(LAVA_SOURCE), PathType::Blocked);
+    }
 
     #[test]
     fn world_path_table_door_open_directions_match_slab_faces() {

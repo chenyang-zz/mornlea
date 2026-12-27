@@ -1,10 +1,10 @@
 use crate::block_support::{SupportFace, door_lower_slab_face};
 use domain::blocks::{
     AIR, BED_FOOT_SOUTH, BED_HEAD_EAST, CARROT_FIRST, CARROT_MATURE, DOOR_LOWER_FIRST,
-    DOOR_LOWER_LAST, DOOR_UPPER, FARMLAND_DRY, FARMLAND_WET, GLASS, POTATO_FIRST, POTATO_MATURE,
-    SAPLING, SHORT_GRASS, SNOW_LAYER_1, SNOW_LAYER_4, TORCH_STANDING, TORCH_WALL_NEG_X,
-    TORCH_WALL_NEG_Z, TORCH_WALL_POS_X, TORCH_WALL_POS_Z, WATER_LEVEL_7, WATER_SOURCE, WHEAT_FIRST,
-    WHEAT_MATURE,
+    DOOR_LOWER_LAST, DOOR_UPPER, FARMLAND_DRY, FARMLAND_WET, GLASS, LAVA_SOURCE, POTATO_FIRST,
+    POTATO_MATURE, SAPLING, SHORT_GRASS, SNOW_LAYER_1, SNOW_LAYER_4, TORCH_STANDING,
+    TORCH_WALL_NEG_X, TORCH_WALL_NEG_Z, TORCH_WALL_POS_X, TORCH_WALL_POS_Z, WATER_LEVEL_7,
+    WATER_SOURCE, WHEAT_FIRST, WHEAT_MATURE,
 };
 use engine::native::contracts::raycast::{RayBlockMode, RayBox, RayFluidMode, RayShape};
 
@@ -16,6 +16,10 @@ pub const fn is_water(block: u16) -> bool {
 
 pub const fn is_water_source(block: u16) -> bool {
     block == WATER_SOURCE
+}
+
+pub const fn is_lava(block: u16) -> bool {
+    block == LAVA_SOURCE
 }
 
 pub(crate) fn door_lower_box(block: u16) -> RayBox {
@@ -38,7 +42,7 @@ pub fn block_ray_shape(
     below: impl FnOnce() -> Option<u16>,
 ) -> RayShape {
     match block {
-        AIR | WATER_SOURCE..=WATER_LEVEL_7 => RayShape::Empty,
+        AIR | WATER_SOURCE..=WATER_LEVEL_7 | LAVA_SOURCE => RayShape::Empty,
         FARMLAND_DRY | FARMLAND_WET => {
             RayShape::Box(RayBox::new([0.0, 0.0, 0.0], [1.0, 15.0 * PX, 1.0]))
         }
@@ -154,21 +158,26 @@ mod tests {
 
     #[test]
     fn block_ray_shapes_cover_all_registered_blocks_and_modes() {
+        use domain::blocks::BLOCK_ID_MAX;
+
         let below_called = std::cell::Cell::new(false);
-        for id in 0..90u16 {
+        for id in 0..BLOCK_ID_MAX {
             let shape = block_ray_shape(id, RayBlockMode::Outline, || {
                 below_called.set(true);
                 Some(62)
             });
-            let expected_empty = matches!(id, 0 | 27..=34);
+            let expected_empty = matches!(id, AIR | WATER_SOURCE..=WATER_LEVEL_7 | LAVA_SOURCE);
             assert_eq!(shape.is_empty(), expected_empty, "outline id {id}");
             if id != 70 {
                 assert!(!below_called.get(), "unexpected below query for id {id}");
             }
             below_called.set(false);
         }
+        assert!(is_lava(LAVA_SOURCE));
+        assert!(!is_lava(WATER_SOURCE));
+        assert!(!is_lava(BLOCK_ID_MAX));
         assert_eq!(
-            block_ray_shape(90, RayBlockMode::Outline, || panic!("unused")),
+            block_ray_shape(BLOCK_ID_MAX, RayBlockMode::Outline, || panic!("unused")),
             RayShape::Box(RayBox::UNIT)
         );
         assert!(block_ray_shape(20, RayBlockMode::Visual, || None).is_empty());

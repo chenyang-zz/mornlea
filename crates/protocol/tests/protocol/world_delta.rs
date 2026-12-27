@@ -321,7 +321,7 @@ fn world_delta_mutations() -> Vec<WorldDeltaMutation> {
                 x: -1,
                 y: -64,
                 z: 0,
-                block: 90,
+                block: 91,
             }],
             chunks: Vec::new(),
             base_revision: 1,
@@ -455,7 +455,7 @@ fn world_delta_the_variant_split_is_pinned() {
         x: -1,
         y: -64,
         z: 0,
-        block: 90,
+        block: 91,
     };
     assert_eq!(
         BlockChanges::new(Dimension::DEPTHS, -1, 0, 1, 2, vec![unregistered_block]),
@@ -675,7 +675,7 @@ fn world_delta_decode_rejects_the_pinned_invalid_values() {
     );
     let unregistered_block = {
         let mut wire = BLOCK_CHANGES_WIRE.to_vec();
-        wire[41..43].copy_from_slice(&90u16.to_le_bytes());
+        wire[41..43].copy_from_slice(&91u16.to_le_bytes());
         wire
     };
     assert_eq!(

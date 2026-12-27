@@ -101,9 +101,9 @@ fn mixed_sections() -> Vec<SectionData> {
             0..=5 => SectionData::single(y as i32, y as u16),
             6..=11 => SectionData::indexed(y as i32, 4, vec![1, 2], packed_words(4, 2, y)),
             12..=17 => {
-                SectionData::indexed(y as i32, 8, (0..90u16).collect(), packed_words(8, 90, y))
+                SectionData::indexed(y as i32, 8, (0..91u16).collect(), packed_words(8, 91, y))
             }
-            23 => SectionData::direct(y as i32, packed_words_with_last(15, 1, 89)),
+            23 => SectionData::direct(y as i32, packed_words_with_last(15, 1, 90)),
             _ => SectionData::direct(y as i32, packed_words_uniform(15, 1)),
         };
         sections.push(section);
@@ -224,7 +224,7 @@ fn snapshot_logical_encoding_round_trips_deterministically() {
     let logical = snapshot
         .encode_logical_checked()
         .expect("the mixed snapshot encodes logically");
-    assert_eq!(logical.len(), 87_267);
+    assert_eq!(logical.len(), 87_279);
     assert_eq!(
         protocol::ChunkSnapshot::decode_logical(&logical).expect("logical decode"),
         snapshot
@@ -430,7 +430,7 @@ fn snapshot_short_destination_is_refused_with_every_byte_unchanged() {
         padded[needed..].iter().all(|byte| *byte == SENTINEL),
         "the padded write touched bytes beyond the record"
     );
-    assert_eq!(logical.len(), 87_267);
+    assert_eq!(logical.len(), 87_279);
 }
 
 #[test]

@@ -278,6 +278,10 @@ mod tests {
                 "block id {id} PathType mismatch"
             );
         }
+        assert_eq!(
+            table.path_type(domain::blocks::LAVA_SOURCE),
+            PathType::Blocked
+        );
         assert_eq!(table.path_type(BLOCK_ID_MAX), PathType::Blocked);
         assert_eq!(table.path_type(u16::MAX), PathType::Blocked);
     }

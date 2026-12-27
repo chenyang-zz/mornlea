@@ -71,12 +71,16 @@ impl WorldgenParams {
         })
     }
 
-    /// Selects the climate-driven terrain and its thin snow material together.
-    pub fn with_overworld(mut self, snow_layer: u16) -> Result<Self, KernelError> {
-        if self.materials.as_slice().contains(&snow_layer) {
+    /// Selects the climate-driven terrain with its thin snow and underground lava materials.
+    pub fn with_overworld(mut self, snow_layer: u16, lava: u16) -> Result<Self, KernelError> {
+        let materials = self.materials.as_slice();
+        if materials.contains(&snow_layer)
+            || snow_layer == lava
+            || (lava != self.materials.air && materials.contains(&lava))
+        {
             return Err(KernelError::InvalidInput);
         }
-        self.preset = TerrainPreset::Overworld { snow_layer };
+        self.preset = TerrainPreset::Overworld { snow_layer, lava };
         Ok(self)
     }
 
