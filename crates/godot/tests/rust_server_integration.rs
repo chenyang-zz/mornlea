@@ -29,8 +29,8 @@ fn actual_tcp_login_reaches_owned_godot_frame() {
 }
 
 use ::client::{
-    ActorId, ClientError, ClientIntent, FamilyOperation, FamilyRecords, InputAction,
-    InventoryUiView, PresentationFrame, WorldUiView,
+    ActorId, ClientError, ClientIntent, EnvironmentView, FamilyOperation, FamilyRecords,
+    InputAction, InventoryUiView, PresentationFrame, WorldUiView,
 };
 use abi::boundary::{
     BoundaryValue,
@@ -572,7 +572,7 @@ fn assert_source_values(rig: &rust_server::Rig) {
             },
             Event::PlayerState(state)=>{
                 assert!(player.iter().any(|record|record.header().source_tick().is_none() && record.confirmed_pose().position()==state.motion().position().get().map(f64::from) && record.confirmed_pose().yaw()==f64::from(state.look().yaw()) && record.confirmed_pose().pitch()==f64::from(state.look().pitch()) && record.mining()==&state.mining()));
-                assert!(world.iter().any(|record|record.header().source_tick()==Some(state.server_tick()) && matches!(record.view(),WorldUiView::Environment(observed) if observed==&state.world())));
+                assert!(world.iter().any(|record|record.header().source_tick()==Some(state.server_tick()) && matches!(record.view(),WorldUiView::Environment(observed) if observed==&EnvironmentView::new(state.dimension(), state.world()))));
                 assert!(world.iter().any(|record|record.header().source_tick()==Some(state.server_tick()) && matches!(record.view(),WorldUiView::Survival(observed) if observed==&state.survival())));
             }
             Event::RemotePlayerSpawn(spawn)=>assert!(actors.iter().any(|record|record.id()==&ActorId::RemotePlayer(spawn.player_id()) && record.header().source_tick()==Some(spawn.server_tick()) && record.position()==Some(spawn.position().get().map(f64::from)) && record.yaw()==Some(f64::from(spawn.look().yaw())) && record.pitch()==Some(f64::from(spawn.look().pitch())) && record.velocity().is_none() && matches!(record.detail(),Some(::client::ActorDetail::RemotePlayer{display_name:Some(name),reset:None}) if name.as_str()==spawn.display_name().as_str()))),

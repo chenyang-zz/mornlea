@@ -230,32 +230,56 @@ pub(super) fn inventory_view(view: &InventoryUiView) -> BoundaryValue {
 
 pub(super) fn world_view(view: &WorldUiView) -> BoundaryValue {
     match view {
-        WorldUiView::Environment(state) => BoundaryValue::tagged(
-            "Environment",
-            BoundaryValue::fields([
-                (
-                    "day_phase_offset",
-                    BoundaryValue::Int(i64::from(state.day_phase_offset())),
-                ),
-                ("world_time_ticks", u64_text(state.world_time_ticks())),
-                (
-                    "weather",
-                    BoundaryValue::Text(format!("{:?}", state.weather())),
-                ),
-                (
-                    "season",
-                    BoundaryValue::Text(format!("{:?}", state.season())),
-                ),
-                (
-                    "season_progress",
-                    BoundaryValue::Int(i64::from(state.season_progress())),
-                ),
-                (
-                    "temperature",
-                    BoundaryValue::Int(i64::from(state.temperature())),
-                ),
-            ]),
-        ),
+        WorldUiView::Environment(environment) => {
+            let state = environment.world();
+            let facts = environment.facts();
+            BoundaryValue::tagged(
+                "Environment",
+                BoundaryValue::fields([
+                    (
+                        "day_phase_offset",
+                        BoundaryValue::Int(i64::from(state.day_phase_offset())),
+                    ),
+                    ("world_time_ticks", u64_text(state.world_time_ticks())),
+                    (
+                        "weather",
+                        BoundaryValue::Text(format!("{:?}", state.weather())),
+                    ),
+                    (
+                        "season",
+                        BoundaryValue::Text(format!("{:?}", state.season())),
+                    ),
+                    (
+                        "season_progress",
+                        BoundaryValue::Int(i64::from(state.season_progress())),
+                    ),
+                    (
+                        "temperature",
+                        BoundaryValue::Int(i64::from(state.temperature())),
+                    ),
+                    (
+                        "dimension",
+                        BoundaryValue::Int(i64::from(environment.dimension().get())),
+                    ),
+                    (
+                        "skybox",
+                        BoundaryValue::Text(format!("{:?}", facts.skybox())),
+                    ),
+                    (
+                        "fog",
+                        BoundaryValue::Text(format!("{:?}", facts.fog_type())),
+                    ),
+                    (
+                        "precipitation",
+                        BoundaryValue::Bool(facts.allows_precipitation()),
+                    ),
+                    (
+                        "sky_light_level",
+                        BoundaryValue::Int(i64::from(facts.skylight().light_level())),
+                    ),
+                ]),
+            )
+        }
         WorldUiView::Survival(state) => BoundaryValue::tagged(
             "Survival",
             BoundaryValue::fields([

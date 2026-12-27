@@ -1,6 +1,6 @@
 use std::f32::consts::TAU;
 
-use domain::{Season, Weather};
+use domain::{Dimension, FogType, Season, Skybox, Weather};
 
 pub(crate) const DAY_TICKS: u64 = 24_000;
 pub(crate) const MIN_DAYLIGHT: f32 = 0.08;
@@ -16,21 +16,34 @@ pub(crate) struct SkyAtmosphere {
     pub(crate) fog_density: f32,
     pub(crate) ambient_color: [f32; 3],
     pub(crate) ambient_energy: f32,
+    pub(crate) skybox: Skybox,
+    pub(crate) fog_type: FogType,
 }
 
 impl Default for SkyAtmosphere {
     fn default() -> Self {
-        compute_atmosphere(6_000, Weather::Clear, Season::Spring, 0.0)
+        compute_atmosphere(
+            Dimension::OVERWORLD,
+            6_000,
+            Weather::Clear,
+            Season::Spring,
+            0.0,
+        )
     }
 }
 
 pub(crate) fn compute_atmosphere(
+    dimension: Dimension,
     display_time: u16,
     weather: Weather,
     season: Season,
     thunder_flash: f32,
 ) -> SkyAtmosphere {
     let wrapped = display_time % (DAY_TICKS as u16);
+    let facts = dimension.facts();
+    if !facts.skylight().has_skylight() || facts.skybox() == Skybox::None {
+        return enclosed_atmosphere(wrapped, facts.skylight().light_level());
+    }
     let sun_angle = (f32::from(wrapped) / (DAY_TICKS as f32)) * TAU;
     let sun_elevation = sun_angle.sin();
     let flash = if thunder_flash.is_finite() {
@@ -124,6 +137,24 @@ pub(crate) fn compute_atmosphere(
         fog_density,
         ambient_color,
         ambient_energy,
+        skybox: facts.skybox(),
+        fog_type: facts.fog_type(),
+    }
+}
+
+fn enclosed_atmosphere(display_time: u16, skylight_level: u8) -> SkyAtmosphere {
+    let daylight = (f32::from(skylight_level) / 15.0).clamp(MIN_DAYLIGHT, MAX_DAYLIGHT);
+    SkyAtmosphere {
+        display_time,
+        sun_angle: 0.0,
+        daylight,
+        sky_color: [0.012, 0.016, 0.028],
+        fog_color: [0.024, 0.030, 0.046],
+        fog_density: 0.08,
+        ambient_color: [0.08, 0.10, 0.16],
+        ambient_energy: 0.12,
+        skybox: Skybox::None,
+        fog_type: FogType::Enclosed,
     }
 }
 
@@ -206,25 +237,67 @@ mod tests {
 
         let winter_phase = world(216_000, 10_000, Season::Winter, 0).effective_day_phase();
         assert_eq!(winter_phase, 13_230);
-        let winter_atmo = compute_atmosphere(winter_phase, Weather::Clear, Season::Winter, 0.0);
-        let spring_atmo = compute_atmosphere(10_000, Weather::Clear, Season::Spring, 0.0);
+        let winter_atmo = compute_atmosphere(
+            Dimension::OVERWORLD,
+            winter_phase,
+            Weather::Clear,
+            Season::Winter,
+            0.0,
+        );
+        let spring_atmo = compute_atmosphere(
+            Dimension::OVERWORLD,
+            10_000,
+            Weather::Clear,
+            Season::Spring,
+            0.0,
+        );
         assert!(winter_atmo.daylight < 0.25);
         assert!(spring_atmo.daylight > 0.9);
 
         let summer_phase = world(72_000, 13_000, Season::Summer, 0).effective_day_phase();
         assert_eq!(summer_phase, 10_000);
-        let summer_atmo = compute_atmosphere(summer_phase, Weather::Clear, Season::Summer, 0.0);
-        let autumn_atmo = compute_atmosphere(13_000, Weather::Clear, Season::Autumn, 0.0);
+        let summer_atmo = compute_atmosphere(
+            Dimension::OVERWORLD,
+            summer_phase,
+            Weather::Clear,
+            Season::Summer,
+            0.0,
+        );
+        let autumn_atmo = compute_atmosphere(
+            Dimension::OVERWORLD,
+            13_000,
+            Weather::Clear,
+            Season::Autumn,
+            0.0,
+        );
         assert!(summer_atmo.daylight > 0.9);
         assert!(autumn_atmo.daylight < 0.3);
     }
 
     #[test]
     fn day_night_curve_reaches_peak_at_noon_and_floor_at_midnight() {
-        let noon = compute_atmosphere(6_000, Weather::Clear, Season::Spring, 0.0);
-        let dawn = compute_atmosphere(0, Weather::Clear, Season::Spring, 0.0);
-        let dusk = compute_atmosphere(12_000, Weather::Clear, Season::Spring, 0.0);
-        let midnight = compute_atmosphere(18_000, Weather::Clear, Season::Spring, 0.0);
+        let noon = compute_atmosphere(
+            Dimension::OVERWORLD,
+            6_000,
+            Weather::Clear,
+            Season::Spring,
+            0.0,
+        );
+        let dawn = compute_atmosphere(Dimension::OVERWORLD, 0, Weather::Clear, Season::Spring, 0.0);
+        let dusk = compute_atmosphere(
+            Dimension::OVERWORLD,
+            12_000,
+            Weather::Clear,
+            Season::Spring,
+            0.0,
+        );
+        let midnight = compute_atmosphere(
+            Dimension::OVERWORLD,
+            18_000,
+            Weather::Clear,
+            Season::Spring,
+            0.0,
+        );
 
         assert!((noon.daylight - MAX_DAYLIGHT).abs() < 1e-4);
         assert!((midnight.daylight - MIN_DAYLIGHT).abs() < 1e-4);
@@ -236,10 +309,34 @@ mod tests {
 
     #[test]
     fn weather_and_season_modulate_sky_fog_and_daylight() {
-        let clear = compute_atmosphere(6_000, Weather::Clear, Season::Spring, 0.0);
-        let rain = compute_atmosphere(6_000, Weather::Rain, Season::Spring, 0.0);
-        let thunder = compute_atmosphere(6_000, Weather::Thunder, Season::Spring, 0.0);
-        let flash = compute_atmosphere(6_000, Weather::Thunder, Season::Spring, 1.0);
+        let clear = compute_atmosphere(
+            Dimension::OVERWORLD,
+            6_000,
+            Weather::Clear,
+            Season::Spring,
+            0.0,
+        );
+        let rain = compute_atmosphere(
+            Dimension::OVERWORLD,
+            6_000,
+            Weather::Rain,
+            Season::Spring,
+            0.0,
+        );
+        let thunder = compute_atmosphere(
+            Dimension::OVERWORLD,
+            6_000,
+            Weather::Thunder,
+            Season::Spring,
+            0.0,
+        );
+        let flash = compute_atmosphere(
+            Dimension::OVERWORLD,
+            6_000,
+            Weather::Thunder,
+            Season::Spring,
+            1.0,
+        );
 
         assert!(rain.daylight < clear.daylight);
         assert!(thunder.daylight < rain.daylight);
@@ -249,10 +346,99 @@ mod tests {
         assert!(flash.sky_color[0] > thunder.sky_color[0]);
         assert!(flash.daylight > thunder.daylight);
 
-        let autumn = compute_atmosphere(6_000, Weather::Clear, Season::Autumn, 0.0);
-        let winter = compute_atmosphere(6_000, Weather::Clear, Season::Winter, 0.0);
+        let autumn = compute_atmosphere(
+            Dimension::OVERWORLD,
+            6_000,
+            Weather::Clear,
+            Season::Autumn,
+            0.0,
+        );
+        let winter = compute_atmosphere(
+            Dimension::OVERWORLD,
+            6_000,
+            Weather::Clear,
+            Season::Winter,
+            0.0,
+        );
         assert!(autumn.sky_color[0] > winter.sky_color[0]);
         assert!(winter.sky_color[2] > autumn.sky_color[2]);
         assert!(winter.fog_density > clear.fog_density);
+    }
+
+    #[test]
+    fn depths_holds_a_dark_fixed_enclosed_atmosphere() {
+        let overworld_noon = compute_atmosphere(
+            Dimension::OVERWORLD,
+            6_000,
+            Weather::Clear,
+            Season::Spring,
+            0.0,
+        );
+        let overworld_midnight = compute_atmosphere(
+            Dimension::OVERWORLD,
+            18_000,
+            Weather::Clear,
+            Season::Spring,
+            0.0,
+        );
+        let depths_noon = compute_atmosphere(
+            Dimension::DEPTHS,
+            6_000,
+            Weather::Clear,
+            Season::Spring,
+            0.0,
+        );
+        let depths_midnight = compute_atmosphere(
+            Dimension::DEPTHS,
+            18_000,
+            Weather::Clear,
+            Season::Spring,
+            0.0,
+        );
+        let depths_rain =
+            compute_atmosphere(Dimension::DEPTHS, 6_000, Weather::Rain, Season::Winter, 0.0);
+        let depths_thunder = compute_atmosphere(
+            Dimension::DEPTHS,
+            6_000,
+            Weather::Thunder,
+            Season::Autumn,
+            1.0,
+        );
+        let depths_thunder_quiet = compute_atmosphere(
+            Dimension::DEPTHS,
+            6_000,
+            Weather::Thunder,
+            Season::Autumn,
+            0.0,
+        );
+
+        assert_eq!(overworld_noon.skybox, Skybox::Overworld);
+        assert_eq!(overworld_noon.fog_type, FogType::Atmospheric);
+        assert_eq!(depths_noon.skybox, Skybox::None);
+        assert_eq!(depths_noon.fog_type, FogType::Enclosed);
+        assert!(depths_noon.daylight >= MIN_DAYLIGHT);
+        assert!(depths_noon.daylight < overworld_noon.daylight);
+        assert!(depths_noon.sky_color[2] < overworld_midnight.sky_color[2]);
+        assert!(depths_noon.fog_color[2] < overworld_midnight.fog_color[2]);
+        assert!(depths_noon.fog_density > overworld_noon.fog_density);
+        assert!(depths_noon.ambient_energy < overworld_noon.ambient_energy);
+
+        for fixed in [
+            depths_midnight,
+            depths_rain,
+            depths_thunder,
+            depths_thunder_quiet,
+        ] {
+            assert_eq!(fixed.skybox, Skybox::None);
+            assert_eq!(fixed.fog_type, FogType::Enclosed);
+            assert_eq!(fixed.daylight, depths_noon.daylight);
+            assert_eq!(fixed.sky_color, depths_noon.sky_color);
+            assert_eq!(fixed.fog_color, depths_noon.fog_color);
+            assert_eq!(fixed.fog_density, depths_noon.fog_density);
+            assert_eq!(fixed.ambient_color, depths_noon.ambient_color);
+            assert_eq!(fixed.ambient_energy, depths_noon.ambient_energy);
+        }
+        assert_eq!(depths_thunder.sky_color, depths_thunder_quiet.sky_color);
+        assert_eq!(depths_thunder.daylight, depths_thunder_quiet.daylight);
     }
 }

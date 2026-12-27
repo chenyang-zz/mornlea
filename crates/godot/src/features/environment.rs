@@ -2,7 +2,7 @@ pub(crate) mod sky;
 
 use ::client::presentation::WorldUiView;
 use ::client::presentation::frame::{FamilyRecords, PresentationFrame};
-use domain::{Season, Weather};
+use domain::{Dimension, FogType, Season, Weather};
 use godot::classes::environment::{AmbientSource, FogMode};
 use godot::classes::{INode, Node, ResourceLoader, ShaderMaterial, WorldEnvironment};
 use godot::prelude::*;
@@ -46,6 +46,7 @@ pub(crate) struct MornleaEnvironmentFeature {
     active: bool,
     weather_state: Weather,
     season_state: Season,
+    dimension: Dimension,
     display_time_ticks: u16,
     thunder_flash: f32,
     atmosphere: SkyAtmosphere,
@@ -62,6 +63,7 @@ impl INode for MornleaEnvironmentFeature {
             active: false,
             weather_state: Weather::Clear,
             season_state: Season::Spring,
+            dimension: Dimension::OVERWORLD,
             display_time_ticks: 6_000,
             thunder_flash: 0.0,
             atmosphere: SkyAtmosphere::default(),
@@ -186,11 +188,15 @@ impl MornleaEnvironmentFeature {
         for family in frame.families() {
             if let FamilyRecords::WorldUi(records) = family.records() {
                 for record in records.iter().rev() {
-                    if let WorldUiView::Environment(state) = record.view() {
+                    if let WorldUiView::Environment(environment) = record.view() {
+                        let state = environment.world();
+                        self.dimension = environment.dimension();
                         self.weather_state = state.weather();
                         self.season_state = state.season();
                         self.display_time_ticks = state.effective_day_phase();
-                        if self.weather_state != Weather::Thunder {
+                        if self.weather_state != Weather::Thunder
+                            || !self.dimension.facts().allows_precipitation()
+                        {
                             self.thunder_flash = 0.0;
                         }
                         self.sync_visuals();
@@ -205,7 +211,10 @@ impl MornleaEnvironmentFeature {
         if !self.active {
             return;
         }
-        let next = if self.weather_state == Weather::Thunder && flash.is_finite() {
+        let next = if self.dimension.facts().allows_precipitation()
+            && self.weather_state == Weather::Thunder
+            && flash.is_finite()
+        {
             flash.clamp(0.0, 1.0)
         } else {
             0.0
@@ -223,6 +232,7 @@ impl MornleaEnvironmentFeature {
     fn clear(&mut self) {
         self.weather_state = Weather::Clear;
         self.season_state = Season::Spring;
+        self.dimension = Dimension::OVERWORLD;
         self.display_time_ticks = 6_000;
         self.thunder_flash = 0.0;
         self.atmosphere = SkyAtmosphere::default();
@@ -230,6 +240,7 @@ impl MornleaEnvironmentFeature {
 
     fn sync_visuals(&mut self) {
         let atmosphere = compute_atmosphere(
+            self.dimension,
             self.display_time_ticks,
             self.weather_state,
             self.season_state,
@@ -245,9 +256,18 @@ impl MornleaEnvironmentFeature {
             let [ar, ag, ab] = atmosphere.ambient_color;
             env.set_bg_color(Color::from_rgb(sr, sg, sb));
             env.set_fog_enabled(true);
-            env.set_fog_mode(FogMode::EXPONENTIAL);
+            match atmosphere.fog_type {
+                FogType::Atmospheric => {
+                    env.set_fog_mode(FogMode::EXPONENTIAL);
+                    env.set_fog_density(atmosphere.fog_density);
+                }
+                FogType::Enclosed => {
+                    env.set_fog_mode(FogMode::DEPTH);
+                    env.set_fog_depth_begin(0.0);
+                    env.set_fog_depth_end(48.0);
+                }
+            }
             env.set_fog_light_color(Color::from_rgb(fr, fg, fb));
-            env.set_fog_density(atmosphere.fog_density);
             env.set_ambient_source(AmbientSource::COLOR);
             env.set_ambient_light_color(Color::from_rgb(ar, ag, ab));
             env.set_ambient_light_energy(atmosphere.ambient_energy);
