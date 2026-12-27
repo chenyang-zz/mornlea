@@ -1,6 +1,6 @@
 # Mornlea architecture
 
-Mornlea runs on three runtime components: a root Rust workspace (`crates/`), a Godot 4.7.2 desktop client (`godot/`), and an optional Python companion agent (`agent/`). Shared cross-language schemas live under `contracts/companion-agent/`.
+Mornlea runs on three runtime components: a root Rust workspace (`crates/`), a Godot 4.8 desktop client (`godot/`), and an optional Python companion agent (`agent/`). Shared cross-language schemas live under `contracts/companion-agent/`.
 
 For crate dependency rules, see [layers.md](layers.md). For wire, save, and C ABI rules, see [compatibility.md](compatibility.md).
 
@@ -47,7 +47,7 @@ Workspace crates (`crates/world`, `crates/client`, and `crates/server`) call the
 
 `godot/` is the desktop client root for macOS, Windows, and Linux. Mobile, Web, console, touch, and sensor targets are out of scope. In the current phase, the client targets the [CPU-only runtime](../godot/README.md#cpu-only-runtime) with software rendering.
 
-`crates/godot` uses `godot-rust` (`0.5.5`, `api-4-7`) to implement `MornleaClientBridge`, `MornleaAppRoot`, `MornleaFeatureHost`, and native presentation feature nodes under `crates/godot/src/host/` and `crates/godot/src/features/`. Production GDScript is limited to `godot/app/bootstrap/bootstrap.gd` and `godot/app/bootstrap/setup_required.gd` for missing-native diagnostics. Embedded Python (`py4godot`, bundled CPython, or `.py` and `.pyi` files inside `godot/`) is forbidden.
+`crates/godot` uses `godot-rust` (`0.5.6`, `api-4-8`) to implement `MornleaClientBridge`, `MornleaAppRoot`, `MornleaFeatureHost`, and native presentation feature nodes under `crates/godot/src/host/` and `crates/godot/src/features/`. Production GDScript is limited to `godot/app/bootstrap/bootstrap.gd` and `godot/app/bootstrap/setup_required.gd` for missing-native diagnostics. Embedded Python (`py4godot`, bundled CPython, or `.py` and `.pyi` files inside `godot/`) is forbidden.
 
 `godot/config/feature_catalog.tres` lists coarse `feature.tres` manifests explicitly rather than scanning directories. `MornleaFeatureHost` runs a deterministic lifecycle:
 

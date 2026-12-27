@@ -62,6 +62,8 @@ impl AuthorityState {
             world_seed,
             sessions: BTreeMap::new(),
             current_sessions: BTreeSet::new(),
+            operators: BTreeSet::new(),
+            auto_op_assigned: false,
             occupied: 0,
             commands,
             companion: CompanionState::default(),

@@ -106,4 +106,14 @@ impl RenderBackend for ServerRenderBackend {
         }
         Self::server().free_rid(rid);
     }
+
+    fn set_daylight(&self, daylight: f32) {
+        if !Self::on_main_thread() {
+            godot_error!("[mornlea-terrain] refusing off-main-thread daylight update");
+            return;
+        }
+        if let Some(pass) = &self.software {
+            pass.set_daylight(daylight);
+        }
+    }
 }

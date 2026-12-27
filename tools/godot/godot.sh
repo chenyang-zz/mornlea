@@ -9,7 +9,8 @@ source "${script_dir}/version.env"
 cache_root="${MORNLEA_GODOT_CACHE_DIR:-/tmp/mornlea-godot-cache}"
 case "$(uname -s):$(uname -m)" in
   Linux:x86_64) cached_binary="${cache_root}/${GODOT_VERSION}/linux-x86_64/Godot_v${GODOT_VERSION}_linux.x86_64" ;;
-  *) cached_binary="${cache_root}/${GODOT_VERSION}/darwin-universal/Godot.app/Contents/MacOS/Godot" ;;
+  Darwin:x86_64) cached_binary="${cache_root}/${GODOT_VERSION}/darwin-x86_64/Godot.app/Contents/MacOS/Godot" ;;
+  *) cached_binary="${cache_root}/${GODOT_VERSION}/darwin-arm64/Godot.app/Contents/MacOS/Godot" ;;
 esac
 application_binary="/Applications/Godot.app/Contents/MacOS/Godot"
 

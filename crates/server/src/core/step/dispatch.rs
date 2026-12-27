@@ -120,8 +120,8 @@ pub(super) fn dispatch_rows(
     bed_entries.sort_by_key(|interaction| interaction.sequence);
     for interaction in &bed_entries {
         let record = context.sleep_record().clone();
-        match sleep::enter(context, &record, interaction) {
-            Ok((report, entered)) => {
+        match sleep::enter_classified(context, &record, interaction) {
+            Ok(sleep::SleepEnterOutcome::Settled(report, entered)) => {
                 context.set_sleep_record(entered);
                 if report.applied == 1 {
                     let mut sleeping = context.sleeping();
@@ -130,6 +130,9 @@ pub(super) fn dispatch_rows(
                         context.set_sleeping(sleeping);
                     }
                 }
+            }
+            Ok(sleep::SleepEnterOutcome::Refused(reason)) => {
+                context.push_system_chat(interaction.session, reason.message())?;
             }
             Err(ServerError::InvalidInput { .. }) => {}
             Err(error) => return Err(error),

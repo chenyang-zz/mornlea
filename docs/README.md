@@ -7,7 +7,7 @@ All documentation describes shipped behavior in single-source English Markdown.
 - [Architecture](architecture.md) explains the Rust workspace, server authority, Godot host, ten semantic families, companion agent boundary, and C ABI.
 - [Crate layers](layers.md) defines the workspace layer rules enforced by `tools/layers.json` and `tools/check_layers.py`.
 - [Compatibility](compatibility.md) documents the unversioned wire protocol, Rust save records, engine C ABI, atomic backup and restore, and Pastelcraft asset sync.
-- [Status and limitations](status.md) summarizes shipped capabilities, current limits, and open items.
+- [Status and limitations](status.md) summarizes shipped capabilities, current limits, and open items, including the Horizon parity gap tracker in [Issue #104](https://github.com/chenyang-zz/mornlea/issues/104).
 
 ## Playing and operating
 

@@ -1,6 +1,6 @@
 # Mornlea Godot client
 
-This directory is the Godot 4.7.2 project root for the desktop client. Open `godot/` directly in Godot Project Manager rather than the repository root.
+This directory is the Godot 4.8 project root for the desktop client. Open `godot/` directly in Godot Project Manager rather than the repository root.
 
 ## CPU-only runtime
 
@@ -14,7 +14,7 @@ Use `--headless` to check input through confirmed HUD updates. Use the [CPU fram
 
 ## Open the project
 
-The project requires Godot 4.7.2 Standard. Verify the pinned official archive checksums without downloading them:
+The project requires Godot 4.8 Standard. Verify the pinned official archive checksums without downloading them:
 
 ```bash
 tools/godot/fetch.sh --verify-only
@@ -30,9 +30,9 @@ tools/godot/godot.sh --headless --path godot --editor --quit-after 120
 tools/godot/godot.sh --headless --path godot --editor --quit
 ```
 
-On Linux, Godot 4.7.2's EditorHelp documentation callback can outlive immediate shutdown after a cold import. The 120-frame bound lets that callback finish before exit.
+On Linux, Godot 4.8's EditorHelp documentation callback can outlive immediate shutdown after a cold import. The 120-frame bound lets that callback finish before exit.
 
-You may set `MORNLEA_GODOT_BIN` to an absolute path for a matching Godot 4.7.2 executable. On macOS, `tools/godot/godot.sh` also accepts `/Applications/Godot.app` when its version matches `tools/godot/version.env`.
+You may set `MORNLEA_GODOT_BIN` to an absolute path for a matching Godot 4.8 executable. On macOS, `tools/godot/godot.sh` also accepts `/Applications/Godot.app` when its version matches `tools/godot/version.env`.
 
 The main scene starts in pure GDScript (`godot/app/bootstrap/bootstrap.gd` and `godot/app/bootstrap/setup_required.gd`) with built-in Godot nodes only. Native libraries are optional when opening the editor. Bootstrap reports missing bridge files, incompatible Godot or extension descriptors, the detected desktop target, and the build command without loading `app/host/app_root.tscn` or connecting to a server.
 
@@ -63,9 +63,9 @@ On Linux with Mesa, join a running server at its loopback TCP address after buil
 LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe tools/godot/godot.sh --path godot -- --mornlea-rust-server=127.0.0.1:25565
 ```
 
-Omit `--mornlea-rust-server` for an offline launch. The production catalog opens `crates/client` and activates six features offline. A later `AppRoot.request_connect(address)` connects through the same host. The first join creates `user://player.uuid` for subsequent logins.
+Omit `--mornlea-rust-server` for an offline launch. The production catalog opens `crates/client` and activates eleven features offline. A later `AppRoot.request_connect(address)` connects through the same host. The first join creates `user://player.uuid` for subsequent logins.
 
-The scene requests a view distance of 2. Each step requests up to 64 messages and 32 mesh jobs. Native Rust scene and HUD features consume one validated `PresentationFrame` directly inside `crates/godot` with near terrain only. HUD-only catalogs request zero mesh jobs. Only qualification probes calling `apply_typed_frame` set `far_terrain` to `true`. Rebuild the GDExtension whenever you change `crates/godot` or its workspace dependencies.
+The scene requests a view distance of 2. Each step requests up to 64 messages and 32 mesh jobs. Native Rust scene and HUD features consume one validated `PresentationFrame` directly inside `crates/godot` with near and far-LOD terrain enabled when `MornleaWorldFeature` is mounted. HUD-only catalogs request zero mesh jobs. Rebuild the GDExtension whenever you change `crates/godot` or its workspace dependencies.
 
 The desktop HUD forwards number keys `1` to `9`, clicks, and scroll gestures to the Rust session. The selection outline moves only when the server confirms the slot. See [docs/testing.md](../docs/testing.md#godot-hud-fixtures) for standalone HUD tests and bridge view methods.
 
@@ -85,7 +85,7 @@ The default output directory is the ignored `build/godot-linux/` directory. Dist
 
 `tools/godot/fetch.sh` verifies editor and export template SHA-256 digests against `tools/godot/version.env`.
 
-`make godot-build` compiles debug and release GDExtension artifacts. `make godot-export-linux` checks project closure and generated assets, exports the release bundle, and verifies Bootstrap readiness (`host=rust session=host-owned`), six active features (session, actors, desktop input, player view, UI, and world), two disabled capability skeletons (audio and lifecycle), and clean teardown headlessly. To export into another absolute path outside source directories:
+`make godot-build` compiles debug and release GDExtension artifacts. `make godot-export-linux` checks project closure and generated assets, exports the release bundle, and verifies Bootstrap readiness (`host=rust session=host-owned`), eleven active features (`session`, `actors`, `chat`, `containers`, `menus`, `platform.desktop.lifecycle`, `platform.desktop.audio`, `platform.desktop.input`, `player_view`, `ui`, and `world`), and clean teardown headlessly. To export into another absolute path outside source directories:
 
 ```bash
 tools/godot/export-linux.sh --verify --output /absolute/path/mornlea-linux
@@ -106,7 +106,7 @@ The checker validates the layer-major, mip-major RGBA8 atlas layout, the font im
 
 ## Rust host and project checks
 
-Host orchestration and presentation features live in pure Rust (`godot-rust` 0.5.5, `api-4-7`) under `crates/godot/src/host/` and `crates/godot/src/features/`. Embedded Python (`*.py`, `*.pyi`) is forbidden inside `godot/`. Production GDScript is limited to `godot/app/bootstrap/bootstrap.gd` and `godot/app/bootstrap/setup_required.gd`.
+Host orchestration and presentation features live in pure Rust (`godot-rust` 0.5.6, `api-4-8`) under `crates/godot/src/host/` and `crates/godot/src/features/`. Embedded Python (`*.py`, `*.pyi`) is forbidden inside `godot/`. Production GDScript is limited to `godot/app/bootstrap/bootstrap.gd` and `godot/app/bootstrap/setup_required.gd`.
 
 Run project closure, desktop-only fixture, script ownership, Rust crate, and lifecycle smoke checks with:
 

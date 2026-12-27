@@ -13,7 +13,7 @@ config_version=5
 config/name="Mornlea Godot Pilot"
 config/description="Desktop-only presentation pilot for the Mornlea client"
 run/main_scene="res://app/bootstrap/bootstrap.tscn"
-config/features=PackedStringArray("4.7")
+config/features=PackedStringArray("4.8")
 
 [display]
 

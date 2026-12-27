@@ -95,6 +95,12 @@ pub(crate) struct TerrainBudgetStage {
     peak_rids: usize,
 }
 
+impl TerrainBudgetStage {
+    pub(crate) fn set_daylight(&self, daylight: f32) {
+        self.renderer.set_daylight(daylight);
+    }
+}
+
 fn chebyshev_sections(camera: CameraSection, coord: SectionCoord) -> i64 {
     let dx = (i64::from(coord.x) - i64::from(camera.x)).abs();
     let dz = (i64::from(coord.z) - i64::from(camera.z)).abs();

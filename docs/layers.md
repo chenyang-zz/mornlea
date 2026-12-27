@@ -31,7 +31,7 @@ Every normal, build, and platform-specific workspace dependency in `crates/*/Car
 | `server` | `runtime` | `domain`, `engine`, `world`, `protocol`, `storage` | Sole authoritative tick, rules, Memory and TCP transports, async persistence, and companion HTTP and MCP adapters |
 | `godot` | `presentation` | `client`, `domain`, `protocol` | GDExtension (`libmornlea_godot`), `MornleaClientBridge`, `MornleaFeatureHost`, and native presentation feature nodes |
 
-Select the local presentation crate with `-p godot@0.1.0` because upstream `godot` 0.5.5 is present in `Cargo.lock` under the dependency alias `godot_api`. Dev-dependencies (`server` and `storage` in `crates/godot/Cargo.toml`) are limited to tests and never enter production builds.
+Select the local presentation crate with `-p godot@0.1.0` because upstream `godot` 0.5.6 is present in `Cargo.lock` under the dependency alias `godot_api`. Dev-dependencies (`server` and `storage` in `crates/godot/Cargo.toml`) are limited to tests and never enter production builds.
 
 ## Why same-layer isolation matters
 

@@ -89,7 +89,7 @@ if [[ "${verify}" == true ]]; then
     printf '%s\n' "${run_output}" >&2; fail 'exported production main scene failed'
   fi
   printf '%s\n' "${run_output}"
-  [[ "${run_output}" != *'ERROR:'* && "${run_output}" == *'[mornlea-bootstrap] state=ready target=x86_64-unknown-linux-gnu missing=none mismatched=none'* && "${run_output}" == *'[mornlea-host] catalog={"disabled":["platform.desktop.audio","platform.desktop.lifecycle"],"disabled_reasons":{},"errors":[],"ok":true,"order":["session","actors","platform.desktop.input","player_view","ui","world"]}'* && "${run_output}" == *'[mornlea-lifecycle] host-deinit=bridge'* ]] || fail 'exported production catalog did not activate and close cleanly'
+  [[ "${run_output}" != *'ERROR:'* && "${run_output}" == *'[mornlea-bootstrap] state=ready target=x86_64-unknown-linux-gnu missing=none mismatched=none'* && "${run_output}" == *'[mornlea-host] catalog={"disabled":[],"disabled_reasons":{},"errors":[],"ok":true,"order":["session","actors","chat","containers","menus","platform.desktop.lifecycle","platform.desktop.audio","platform.desktop.input","player_view","ui","world"]}'* && "${run_output}" == *'[mornlea-lifecycle] host-deinit=bridge'* ]] || fail 'exported production catalog did not activate and close cleanly'
 fi
 printf '%s\n' 'mornlea-linux-x86_64-v1' > "${bundle}/${owner_name}"
 cat > "${bundle}/distribution.env" <<PROVENANCE

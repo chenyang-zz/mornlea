@@ -22,7 +22,7 @@ fn go_durability_max(item: u16) -> Option<u16> {
         59 => Some(240),
         60 => Some(225),
         61 => Some(195),
-        62 => Some(120),
+        62 => Some(384),
         _ => None,
     }
 }

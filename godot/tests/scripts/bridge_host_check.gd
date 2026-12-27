@@ -9,10 +9,10 @@ func _ready() -> void:
 	_expect(host != null, "FeatureHost node is missing", failures)
 	if bridge != null:
 		_expect(bridge.call("godot_api_major") == 4, "Godot API major mismatch", failures)
-		_expect(bridge.call("godot_api_minor") == 7, "Godot API minor mismatch", failures)
-		_expect(bridge.call("godot_rust_version") == "0.5.5", "godot-rust version mismatch", failures)
-		_expect(bridge.call("supports_godot_api", 4, 7) == true, "Godot API 4.7 rejected", failures)
-		_expect(bridge.call("supports_godot_api", 4, 6) == false, "wrong Godot API accepted", failures)
+		_expect(bridge.call("godot_api_minor") == 8, "Godot API minor mismatch", failures)
+		_expect(bridge.call("godot_rust_version") == "0.5.6", "godot-rust version mismatch", failures)
+		_expect(bridge.call("supports_godot_api", 4, 8) == true, "Godot API 4.8 rejected", failures)
+		_expect(bridge.call("supports_godot_api", 4, 7) == false, "wrong Godot API accepted", failures)
 		_expect(bridge.call("lifecycle_stage") == "main-loop", "lifecycle stage mismatch", failures)
 		for method in ["open_core", "pull_scene_frame", "present_terrain"]:
 			_expect(bridge.has_method(method), "Rust facade method is missing: %s" % method, failures)

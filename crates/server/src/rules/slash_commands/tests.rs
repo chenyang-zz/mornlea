@@ -1,33 +1,37 @@
 use super::*;
 use crate::core::contracts::{
-    ActorBody, ActorKey, ActorLifecycle, ActorRecord, InventoryRecord, RuleEffect, ServerLimits,
-    SessionKey, TickBudget, TransportKind,
+    ActorBody, ActorKey, ActorLifecycle, ActorRecord, ChunkKey, InventoryRecord, RuleEffect,
+    ServerLimits, SessionKey, TickBudget, TransportKind,
 };
 use crate::core::state::{AuthorityState, TickContext};
+use crate::core::world::ReadyChunk;
 use domain::{
-    ChatBody, ChatIntent, CommandText, Dimension, Event, EventRecipient, LookAngles, MotionState,
-    MotionStateParts, PlayerId, SurvivalState, SurvivalStateParts,
+    BlockPos, ChatBody, ChatIntent, ChunkPos, CommandText, Dimension, Event, EventRecipient,
+    LookAngles, MotionState, MotionStateParts, PlayerId, SurvivalState, SurvivalStateParts,
 };
 use protocol::{LoginStart, PlayIntent, admit_login};
 use storage::{PlayerLocation, PlayerSave};
 
-fn test_authority() -> (AuthorityState, SessionKey) {
-    let mut state = AuthorityState::try_new(
-        ServerLimits::try_new(8, 4096, 512, 64, 64, 1_048_576).unwrap(),
-        42,
-    )
-    .unwrap();
-    let player_id =
-        PlayerId::try_from_bytes([1, 0, 0, 0, 0, 0, 0x40, 0, 0x80, 0, 0, 0, 0, 0, 0, 1]).unwrap();
-    let login = LoginStart::new(player_id, "Ada", 8).unwrap();
+fn player_id(tag: u8) -> PlayerId {
+    PlayerId::try_from_bytes([tag, 0, 0, 0, 0, 0, 0x40, 0, 0x80, 0, 0, 0, 0, 0, 0, tag]).unwrap()
+}
+
+fn admit_player_with_health(
+    state: &mut AuthorityState,
+    tag: u8,
+    name: &str,
+    health: u8,
+) -> (SessionKey, PlayerId) {
+    let id = player_id(tag);
+    let login = LoginStart::new(id, name, 8).unwrap();
     let inbound = LoginStart::decode_inbound(&login.encode().unwrap()).unwrap();
     let session = state
         .admit(admit_login(inbound).unwrap(), TransportKind::Memory)
         .unwrap();
     let save = PlayerSave {
-        player_id: storage::PlayerId::from_bytes(player_id.bytes()),
+        player_id: storage::PlayerId::from_bytes(id.bytes()),
         revision: 1,
-        display_name: "Ada".to_owned(),
+        display_name: name.to_owned(),
         current: PlayerLocation {
             dimension: 0,
             position: [0.5, 65.0, 0.5],
@@ -36,7 +40,7 @@ fn test_authority() -> (AuthorityState, SessionKey) {
         pitch: 0.0,
         safe: None,
         inventory: storage::Inventory::default(),
-        health: 20.0,
+        health: f32::from(health),
         hunger: 20,
         saturation: 5.0,
         exhaustion: 0.0,
@@ -56,7 +60,7 @@ fn test_authority() -> (AuthorityState, SessionKey) {
         }),
         LookAngles::try_new(0.0, 0.0).unwrap(),
         SurvivalState::try_new(SurvivalStateParts {
-            health: 20,
+            health,
             oxygen: 300,
             hunger: 20,
             saturation_zero: false,
@@ -66,12 +70,84 @@ fn test_authority() -> (AuthorityState, SessionKey) {
         ActorBody::Player(save),
     )
     .unwrap();
-    let mut ctx = TickContext::restage(&mut state, TickBudget::full());
+    let mut ctx = TickContext::restage(state, TickBudget::full());
     ctx.stage(RuleEffect::Actor(actor)).unwrap();
     ctx.preload_inventory(ActorKey::Player(session), InventoryRecord::empty());
     let residents = ctx.resident_snapshot();
     drop(ctx);
     state.commit_residents(residents);
+    (session, id)
+}
+
+fn flat_chunk_with_blocks(blocks: &[(BlockPos, u16)]) -> storage::Chunk {
+    let mut section_cells = [[0u16; 4096]; 24];
+    for x in 0..16 {
+        for z in 0..16 {
+            section_cells[4][z * 16 + x] = domain::blocks::STONE;
+        }
+    }
+    for &(pos, block) in blocks {
+        let sec = ((pos.y() + 64) / 16) as usize;
+        let ly = ((pos.y() + 64) % 16) as usize;
+        let lx = pos.x().rem_euclid(16) as usize;
+        let lz = pos.z().rem_euclid(16) as usize;
+        section_cells[sec][ly * 256 + lz * 16 + lx] = block;
+    }
+    let sections = section_cells
+        .iter()
+        .map(|cells| {
+            if cells.iter().all(|&b| b == cells[0]) {
+                storage::ContainerSnapshot {
+                    kind: storage::StorageKind::Single,
+                    bits: 0,
+                    single: cells[0],
+                    palette: Vec::new(),
+                    packed: Vec::new(),
+                }
+            } else {
+                let mut packed = vec![0u64; 1024];
+                for (i, &block) in cells.iter().enumerate() {
+                    packed[i / 4] |= u64::from(block) << ((i % 4) * 15);
+                }
+                storage::ContainerSnapshot {
+                    kind: storage::StorageKind::Direct,
+                    bits: 15,
+                    single: 0,
+                    palette: Vec::new(),
+                    packed,
+                }
+            }
+        })
+        .collect();
+    storage::Chunk {
+        sections,
+        drops: vec![Default::default(); 32],
+        furnaces: vec![Default::default(); 32],
+        chests: vec![Default::default(); 16],
+    }
+}
+
+fn preload_chunk(state: &mut AuthorityState, pos: ChunkPos, blocks: &[(BlockPos, u16)]) {
+    let key = ChunkKey {
+        dimension: Dimension::OVERWORLD,
+        pos,
+    };
+    let mut ctx = TickContext::restage(state, TickBudget::full());
+    ctx.preload_ready_chunk(
+        ReadyChunk::try_new(key, 1, 1, flat_chunk_with_blocks(blocks)).unwrap(),
+    );
+    let residents = ctx.resident_snapshot();
+    drop(ctx);
+    state.commit_residents(residents);
+}
+
+fn test_authority() -> (AuthorityState, SessionKey) {
+    let mut state = AuthorityState::try_new(
+        ServerLimits::try_new(8, 4096, 512, 64, 64, 1_048_576).unwrap(),
+        42,
+    )
+    .unwrap();
+    let (session, _) = admit_player_with_health(&mut state, 1, "Ada", 20);
     (state, session)
 }
 
@@ -181,6 +257,7 @@ fn parser_validates_all_slash_commands_and_rejects_invalid_boundaries() {
 #[test]
 fn slash_commands_mutate_world_inventory_and_teleport_with_reset_flag() {
     let (mut state, session) = test_authority();
+    preload_chunk(&mut state, ChunkPos::new(0, -1), &[]);
     send_chat(&mut state, session, "/help");
     let help_tick = state.advance_tick_full().unwrap();
     let replies = speech_events(&help_tick.events);
@@ -239,4 +316,232 @@ fn slash_commands_mutate_world_inventory_and_teleport_with_reset_flag() {
     let offset = day_phase_offset_for(1_234, 60_000, 13_000);
     let effective = display_time(1_234, offset, 60_000);
     assert!((12_999..=13_001).contains(&effective));
+}
+
+#[test]
+fn non_operator_can_query_and_help_but_mutating_commands_are_denied() {
+    let (mut state, first) = test_authority();
+    let (second, second_id) = admit_player_with_health(&mut state, 2, "Bob", 20);
+    preload_chunk(&mut state, ChunkPos::new(0, 0), &[]);
+    assert!(state.is_operator(player_id(1)));
+    assert!(!state.is_operator(second_id));
+
+    send_chat(&mut state, second, "/help");
+    send_chat(&mut state, second, "/time query");
+    for denied in [
+        "/time set night",
+        "/weather rain",
+        "/difficulty hard",
+        "/give stone 4",
+        "/tp 4.5 65.0 4.5",
+    ] {
+        send_chat(&mut state, second, denied);
+    }
+    let tick = state.advance_tick_full().unwrap();
+    let replies = speech_events(&tick.events);
+    assert_eq!(replies.len(), 7);
+    assert!(
+        replies
+            .iter()
+            .all(|(recipient, _)| *recipient == EventRecipient::Session(second.get())),
+        "non-operator responses stay sender-only"
+    );
+    assert_eq!(replies[0].1, HELP_TEXT);
+    assert!(replies[1].1.starts_with("Time is "));
+    for (_, text) in &replies[2..] {
+        assert_eq!(text, "Permission denied: operator privileges required.");
+    }
+    let env = state.residents().environment.expect("environment");
+    assert_eq!(env.weather, Weather::Clear);
+    assert_eq!(env.difficulty, SurvivalDifficulty::Normal.to_wire());
+    assert_eq!(
+        state.residents().inventories[&ActorKey::Player(second)].slots[0],
+        ItemStack::default()
+    );
+    let bob_pos = state
+        .residents()
+        .actors
+        .iter()
+        .find(|a| a.key == ActorKey::Player(second))
+        .unwrap()
+        .motion
+        .position()
+        .get();
+    assert_eq!(bob_pos, [0.5, 65.0, 0.5]);
+
+    state.set_operator(second_id, true);
+    state.set_operator(player_id(1), false);
+    assert!(state.is_operator(second_id));
+    assert!(!state.is_operator(player_id(1)));
+
+    send_chat(&mut state, first, "/weather rain");
+    send_chat(&mut state, second, "/weather rain");
+    let promoted = state.advance_tick_full().unwrap();
+    assert_eq!(
+        speech_events(&promoted.events),
+        vec![
+            (
+                EventRecipient::Session(first.get()),
+                "Permission denied: operator privileges required.".to_owned(),
+            ),
+            (EventRecipient::Broadcast, "Weather set to rain.".to_owned()),
+        ]
+    );
+}
+
+#[test]
+fn failed_prepared_login_does_not_consume_first_operator_assignment() {
+    let mut state = AuthorityState::try_new(
+        ServerLimits::try_new(8, 4096, 512, 64, 64, 1_048_576).unwrap(),
+        0,
+    )
+    .unwrap();
+
+    let login = |tag: u8, name: &str| {
+        let id = player_id(tag);
+        let start = protocol::LoginStart::new(id, name, 8).unwrap();
+        let inbound = protocol::LoginStart::decode_inbound(&start.encode().unwrap()).unwrap();
+        (id, protocol::admit_login(inbound).unwrap())
+    };
+
+    let (failed_id, failed_login) = login(1, "FailedFirst");
+    let failed_session = state.prepare(failed_login, TransportKind::Memory).unwrap();
+    assert!(!state.is_operator(failed_id));
+    state
+        .retire(failed_session, crate::contracts::CloseReason::PeerGone)
+        .unwrap();
+    assert!(!state.is_operator(failed_id));
+
+    let (first_active_id, first_active_login) = login(2, "FirstActive");
+    let first_active_session = state
+        .prepare(first_active_login, TransportKind::Memory)
+        .unwrap();
+    assert!(!state.is_operator(first_active_id));
+    state.install(first_active_session, None).unwrap();
+    assert!(!state.is_operator(first_active_id));
+    state.activate(first_active_session).unwrap();
+    assert!(state.is_operator(first_active_id));
+
+    let (second_active_id, second_active_login) = login(3, "SecondActive");
+    let second_active_session = state
+        .prepare(second_active_login, TransportKind::Memory)
+        .unwrap();
+    state.install(second_active_session, None).unwrap();
+    state.activate(second_active_session).unwrap();
+    assert!(!state.is_operator(second_active_id));
+}
+
+#[test]
+fn dead_player_cannot_use_give_or_teleport() {
+    let mut state = AuthorityState::try_new(
+        ServerLimits::try_new(8, 4096, 512, 64, 64, 1_048_576).unwrap(),
+        42,
+    )
+    .unwrap();
+    let (session, _) = admit_player_with_health(&mut state, 1, "Ada", 0);
+    preload_chunk(&mut state, ChunkPos::new(0, 0), &[]);
+
+    send_chat(&mut state, session, "/give stone 8");
+    send_chat(&mut state, session, "/tp 4.5 65.0 4.5");
+    let tick = state.advance_tick_full().unwrap();
+    assert_eq!(
+        speech_events(&tick.events),
+        vec![
+            (
+                EventRecipient::Session(session.get()),
+                "Cannot use this command while dead.".to_owned(),
+            ),
+            (
+                EventRecipient::Session(session.get()),
+                "Cannot use this command while dead.".to_owned(),
+            ),
+        ]
+    );
+    assert_eq!(
+        state.residents().inventories[&ActorKey::Player(session)].slots[0],
+        ItemStack::default()
+    );
+    let pos = state
+        .residents()
+        .actors
+        .iter()
+        .find(|a| a.key == ActorKey::Player(session))
+        .unwrap()
+        .motion
+        .position()
+        .get();
+    assert_eq!(pos, [0.5, 65.0, 0.5]);
+}
+
+#[test]
+fn safe_teleport_rejects_unloaded_and_obstructed_targets_and_wakes_sleepers() {
+    let (mut state, session) = test_authority();
+    let (_awake, _) = admit_player_with_health(&mut state, 2, "Bob", 20);
+    preload_chunk(
+        &mut state,
+        ChunkPos::new(0, 0),
+        &[(BlockPos::new(5, 66, 5), domain::blocks::STONE)],
+    );
+    {
+        let mut ctx = TickContext::restage(&mut state, TickBudget::full());
+        ctx.set_sleeping(vec![session]);
+        let residents = ctx.resident_snapshot();
+        drop(ctx);
+        state.commit_residents(residents);
+    }
+
+    send_chat(&mut state, session, "/tp 64.5 65.0 64.5");
+    send_chat(&mut state, session, "/tp 5.5 65.0 5.5");
+    let refused = state.advance_tick_full().unwrap();
+    assert_eq!(
+        speech_events(&refused.events),
+        vec![
+            (
+                EventRecipient::Session(session.get()),
+                "Target chunk is not loaded.".to_owned(),
+            ),
+            (
+                EventRecipient::Session(session.get()),
+                "Target position is obstructed.".to_owned(),
+            ),
+        ]
+    );
+    assert!(
+        state.residents().sleeping.contains(&session),
+        "refused teleport keeps sleeping state"
+    );
+    let pos_after_refusal = state
+        .residents()
+        .actors
+        .iter()
+        .find(|a| a.key == ActorKey::Player(session))
+        .unwrap()
+        .motion
+        .position()
+        .get();
+    assert_eq!(pos_after_refusal, [0.5, 65.0, 0.5]);
+
+    send_chat(&mut state, session, "/tp 8.5 65.0 8.5");
+    let accepted = state.advance_tick_full().unwrap();
+    assert_eq!(
+        speech_events(&accepted.events),
+        vec![(
+            EventRecipient::Session(session.get()),
+            "Teleported to 8.5 65.0 8.5.".to_owned(),
+        )]
+    );
+    assert!(
+        !state.residents().sleeping.contains(&session),
+        "successful teleport wakes sleeping player"
+    );
+    let player_state = accepted
+        .events
+        .iter()
+        .find_map(|event| match event.event() {
+            Event::PlayerState(ps) => Some(ps),
+            _ => None,
+        })
+        .expect("player state published");
+    assert!(player_state.reset());
+    assert_eq!(player_state.motion().position().get(), [8.5, 65.0, 8.5]);
 }

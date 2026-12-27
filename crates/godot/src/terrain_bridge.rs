@@ -85,6 +85,10 @@ impl BridgeTerrain {
         self.rust = None;
     }
 
+    pub(crate) fn set_daylight(&self, daylight: f32) {
+        self.pipeline.stage.set_daylight(daylight);
+    }
+
     pub(crate) fn facts(&self) -> crate::terrain_budget::TerrainBudgetFacts {
         self.pipeline.stage.facts()
     }

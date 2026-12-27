@@ -172,6 +172,8 @@ pub struct AuthorityState {
     world_seed: i64,
     sessions: BTreeMap<SessionKey, SessionRecord>,
     current_sessions: BTreeSet<SessionKey>,
+    operators: BTreeSet<PlayerId>,
+    auto_op_assigned: bool,
     occupied: usize,
     commands: Vec<CommandEnvelope>,
     companion: CompanionState,

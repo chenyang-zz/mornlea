@@ -94,6 +94,16 @@ impl MornleaClientBridge {
         })
         .is_ok()
     }
+
+    pub(crate) fn set_terrain_daylight_typed(&self, daylight: f32) {
+        let _ = abi::boundary::guard_native(Self::on_main_thread(), || {
+            if let Some(terrain) = &self.terrain {
+                terrain.set_daylight(daylight);
+            }
+            Ok(())
+        });
+    }
+
     fn attach_terrain_resources(
         &self,
         inputs: &TerrainInputs,
@@ -139,20 +149,16 @@ impl MornleaClientBridge {
         }
 
         let atlas = self.atlas_texture()?;
-        let materials = TerrainMaterials {
-            opaque: opaque.get_rid(),
-            cutout: cutout.get_rid(),
-            water: water.get_rid(),
-        };
-
         let bound_handles = [opaque.clone(), cutout.clone(), water.clone()];
+        let material_resources = TerrainMaterialResources {
+            opaque,
+            cutout,
+            water,
+        };
+        let materials: TerrainMaterials = material_resources.rids();
         let renderer = TerrainRenderer::new(
             production_render_backend(
-                TerrainMaterialResources {
-                    opaque,
-                    cutout,
-                    water,
-                },
+                material_resources,
                 &scenario_node,
                 scenario_rid,
                 Rc::clone(&atlas),

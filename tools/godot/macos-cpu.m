@@ -7,7 +7,7 @@ typedef id (*FormatInitializer)(id, SEL, const NSOpenGLPixelFormatAttribute *);
 static FormatInitializer initializeFormat;
 
 static id cpuFormat(id object, SEL selector, const NSOpenGLPixelFormatAttribute *request __unused) {
-    // Pin the same profile and buffer sizes as Godot 4.7.2's macOS window.
+    // Pin the same profile and buffer sizes as Godot 4.8's macOS window.
     const NSOpenGLPixelFormatAttribute attributes[] = {
         NSOpenGLPFARendererID, kCGLRendererGenericFloatID,
         NSOpenGLPFADoubleBuffer, NSOpenGLPFAClosestPolicy,

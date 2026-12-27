@@ -18,6 +18,8 @@ mod lifecycle;
 mod planning;
 #[path = "companion/runner.rs"]
 mod runner;
+#[path = "companion/slash_commands.rs"]
+mod slash_commands;
 
 pub(super) const CHAT_QUEUE_CAP: usize = 256;
 

@@ -2,7 +2,7 @@ extends Node
 
 const SETUP_REQUIRED_SCENE: PackedScene = preload("res://app/bootstrap/setup_required.tscn")
 const APP_ROOT_SCENE_PATH := "res://app/host/app_root.tscn"
-const EXPECTED_GODOT_VERSION := "4.7.2-stable"
+const EXPECTED_GODOT_VERSION := "4.8-stable"
 const BRIDGE_DESCRIPTOR := "res://addons/mornlea_bridge/mornlea_bridge.gdextension"
 
 
@@ -86,12 +86,12 @@ func _identity_mismatches(target: String) -> PackedStringArray:
 	var platform := "linux" if OS.get_name() == "Linux" else "macos"
 	var selector := "%s.%s.%s" % [platform, profile, Engine.get_architecture_name()]
 	var version := Engine.get_version_info()
-	var actual_godot_version := "%s.%s.%s-%s" % [
-		version.get("major", -1),
-		version.get("minor", -1),
-		version.get("patch", -1),
-		version.get("status", "unknown"),
-	]
+	var patch: int = version.get("patch", -1)
+	var actual_godot_version := (
+		"%s.%s-%s" % [version.get("major", -1), version.get("minor", -1), version.get("status", "unknown")]
+		if patch == 0
+		else "%s.%s.%s-%s" % [version.get("major", -1), version.get("minor", -1), patch, version.get("status", "unknown")]
+	)
 	if actual_godot_version != EXPECTED_GODOT_VERSION:
 		mismatched.append("godot-version")
 	if target.begins_with("unsupported-"):
@@ -99,7 +99,7 @@ func _identity_mismatches(target: String) -> PackedStringArray:
 	if FileAccess.file_exists(BRIDGE_DESCRIPTOR):
 		if not _file_contains(BRIDGE_DESCRIPTOR, 'entry_symbol = "gdext_rust_init"'):
 			mismatched.append("project-bridge-entry-symbol")
-		if not _file_contains(BRIDGE_DESCRIPTOR, 'compatibility_minimum = "4.7"'):
+		if not _file_contains(BRIDGE_DESCRIPTOR, 'compatibility_minimum = "4.8"'):
 			mismatched.append("project-bridge-godot-api")
 		var bridge_platform := "linux-x86_64" if OS.get_name() == "Linux" else "macos-universal"
 		var bridge_suffix := "so" if OS.get_name() == "Linux" else "dylib"

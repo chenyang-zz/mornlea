@@ -138,7 +138,12 @@ impl AuthorityState {
             self.residents.player_slots.insert(session, slot);
             self.source_players.entries.insert(session, prepared.entry);
         }
-        self.sessions.get_mut(&session).unwrap().phase = SessionPhase::Active;
+        let player_id = {
+            let record = self.sessions.get_mut(&session).unwrap();
+            record.phase = SessionPhase::Active;
+            record.player_id
+        };
+        self.assign_first_operator(player_id);
         Ok(())
     }
 
@@ -149,6 +154,18 @@ impl AuthorityState {
             last_applied_sequence: record.last_applied_sequence,
             next_arrival: record.next_arrival,
         })
+    }
+
+    pub fn set_operator(&mut self, player_id: PlayerId, enabled: bool) {
+        if enabled {
+            self.operators.insert(player_id);
+        } else {
+            self.operators.remove(&player_id);
+        }
+    }
+
+    pub fn is_operator(&self, player_id: PlayerId) -> bool {
+        self.operators.contains(&player_id)
     }
 
     /// Live session keys the runtime retires before the final shutdown tick.
@@ -412,7 +429,17 @@ impl AuthorityState {
             },
         );
         self.current_sessions.insert(key);
+        if phase == SessionPhase::Active {
+            self.assign_first_operator(login.player_id());
+        }
         self.occupied += 1;
         Ok(key)
+    }
+
+    fn assign_first_operator(&mut self, player_id: PlayerId) {
+        if !self.auto_op_assigned {
+            self.auto_op_assigned = true;
+            self.operators.insert(player_id);
+        }
     }
 }

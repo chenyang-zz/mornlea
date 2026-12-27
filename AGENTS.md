@@ -5,7 +5,7 @@ Mornlea is an independent voxel survival game built on a single Rust workspace (
 ## Workspace layout
 
 - `Cargo.toml`, `rust-toolchain.toml`, `crates/`: root Rust workspace (Rust 1.97.1) with `domain`, `engine`, `world`, `protocol`, `storage`, `client`, `server`, and `godot`.
-- `godot/`: Godot 4.7.2 desktop client driven by pure Rust (`godot-rust`).
+- `godot/`: Godot 4.8 desktop client driven by pure Rust (`godot-rust`).
 - `agent/`: optional Python 3.12 companion agent service (`app/`, `harness/`, `tests/`, `uv.lock`).
 - `contracts/companion-agent/`: shared loopback HTTP v1 and MCP v1 JSON schemas.
 - `assets/`, `testdata/`, `tests/`: Pastelcraft and model sources, active runtime corpus (`testdata/runtime-migration/`), and workspace corpus test (`tests/runtime_corpus.rs`).
@@ -14,8 +14,9 @@ Mornlea is an independent voxel survival game built on a single Rust workspace (
 
 ## Check Horizon first
 
-Before every feature or architecture change, inspect the relevant source, tests, `Cargo.toml`, and `tools/layers.json` in [Horizon](https://github.com/horizon-rust/horizon). Cite the inspected paths and revision SHA in your plan or summary.
+Before every feature or architecture change, inspect the relevant source, tests, `Cargo.toml`, and `tools/layers.json` in [Horizon](https://github.com/horizon-rust/horizon). Prefer the local sibling checkout at `../horizon` before fetching over the network, and cite the inspected paths and revision SHA (`git -C ../horizon rev-parse HEAD`) in your plan or summary. If `../horizon` is missing or needs newer commits, clone or update it with `git clone --depth 1 --single-branch https://github.com/horizon-rust/horizon.git ../horizon` or `git -C ../horizon pull --ff-only`.
 
+- Before scoping new gameplay or parity work, review the verified Horizon parity gap tracker and phased roadmap in [Issue #104](https://github.com/chenyang-zz/mornlea/issues/104) (also referenced in [docs/status.md](docs/status.md)).
 - Adapt Horizon's approach directly when it meets the request and fits Mornlea's architecture and [compatibility contracts](docs/compatibility.md).
 - When the request goes further or conflicts with Mornlea's constraints, compare extending Horizon's approach with at least one alternative and explain the tradeoff.
 - If no equivalent exists or upstream source is unreachable, state what you checked and proceed from Mornlea's requirements.
