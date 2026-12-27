@@ -120,7 +120,17 @@ impl Fixture {
         .unwrap();
         let other = authority.admit(login(2), TransportKind::Memory).unwrap();
         let mailbox = StoreMailbox::try_new_background(
-            StoreLimits::try_new(2, 16, 3, 3, 3, 1, 8, 4_194_304).unwrap(),
+            StoreLimits::try_new(StoreLimitsParts {
+                workers: 2,
+                player_snapshots: 16,
+                companion_snapshots: 3,
+                hostile_snapshots: 3,
+                passive_snapshots: 3,
+                metadata_snapshots: 1,
+                max_owned_chunks: 8,
+                max_owned_encoded_bytes: 4_194_304,
+            })
+            .unwrap(),
             disk,
         )
         .unwrap();

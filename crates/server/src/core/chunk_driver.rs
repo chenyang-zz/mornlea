@@ -1,4 +1,3 @@
-//! Bounded request correlation over borrowed store and native CPU owners.
 use std::collections::BTreeMap;
 
 use super::{

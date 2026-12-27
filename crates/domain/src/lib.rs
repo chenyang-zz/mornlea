@@ -9,9 +9,6 @@
 //! - `text` enforces pinned whitespace and control rules. Admission trims with
 //!   `trim_pinned_whitespace` before canonical construction; persisted instructions use
 //!   `CommandText::try_from_persisted`, while human chat requires canonical input.
-//! - `input` carries intent with chat unsequenced. Server ingress attaches tick, session,
-//!   sequence, and arrival index in `CommandEnvelope`. `TakeCraftingOutput` requires a nonzero
-//!   sequence, and `order_commands` validates duplicates and scratch capacity before reordering.
 //! - `event` carries checked publications with explicit `RoutedEvent` routing, keeping
 //!   handshake, wire IDs, and worker lifecycle out of `Event`.
 //! - Batch builders enforce `MAX_SEMANTIC_BATCH_RECORDS` before scanning, copying, or sorting

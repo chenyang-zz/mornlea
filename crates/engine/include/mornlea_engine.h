@@ -89,11 +89,15 @@ uint32_t mornlea_tree_blocks(
  * MORNLEA_STATUS_OUTPUT_OVERFLOW, writes the required byte count to
  * *output_len, and leaves output untouched; retrying with capacity >= required
  * succeeds and stores the written byte count in *output_len. Other status
- * codes match existing exports: pointer, range, or overlap violations return
- * MORNLEA_STATUS_INVALID_ARGUMENT; malformed input (length, header, columns,
- * step, tile bounds) returns MORNLEA_STATUS_INPUT; Rust panics map to
- * MORNLEA_STATUS_PANIC. On all non-overflow failures, *output_len is set to 0
- * and output is untouched.
+ * codes match existing exports: pointer violations, overlap violations, and
+ * invalid output ranges return MORNLEA_STATUS_INVALID_ARGUMENT; invalid input
+ * ranges and malformed input (length, header, columns, step, tile bounds)
+ * return MORNLEA_STATUS_INPUT; Rust panics map to MORNLEA_STATUS_PANIC.
+ * Pointer, range, and overlap violations leave *output_len untouched and
+ * output untouched. Once those validations pass, *output_len is cleared to 0
+ * before parsing; malformed input and panics leave it at 0 and output
+ * untouched. Overflow and success overwrite it with the required or written
+ * byte count respectively.
  */
 uint32_t mornlea_lod_shell(
     const uint8_t *input,

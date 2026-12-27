@@ -209,12 +209,51 @@ fn shade_pixel(rgb: [f32; 3], light: f32, depth: f32) -> [f32; 4] {
     [r, g, b, depth.min(1.0)]
 }
 
-#[inline]
-fn footprint_terms(d: Interpolants, u: f64, v: f64, inv_w: f64, offset: f64) -> (f64, f64) {
-    let du = d.u_over_w - u * d.inv_w;
-    let dv = d.v_over_w - v * d.inv_w;
-    let denom = inv_w + offset * d.inv_w;
-    (du * du + dv * dv, denom * denom)
+#[derive(Clone, Copy)]
+struct NeighborMipFootprint {
+    uv_over_w_delta_sq: f64,
+    neighbor_reciprocal_w_sq: f64,
+}
+
+impl Interpolants {
+    #[inline]
+    fn neighbor_mip_footprint(
+        self,
+        pixel_u: f64,
+        pixel_v: f64,
+        pixel_inv_w: f64,
+        neighbor_sign: f64,
+    ) -> NeighborMipFootprint {
+        let neighbor_inv_w = pixel_inv_w + neighbor_sign * self.inv_w;
+        let u_over_w_delta = self.u_over_w - pixel_u * self.inv_w;
+        let v_over_w_delta = self.v_over_w - pixel_v * self.inv_w;
+        NeighborMipFootprint {
+            uv_over_w_delta_sq: u_over_w_delta * u_over_w_delta + v_over_w_delta * v_over_w_delta,
+            neighbor_reciprocal_w_sq: neighbor_inv_w * neighbor_inv_w,
+        }
+    }
+}
+
+impl NeighborMipFootprint {
+    #[inline]
+    fn has_nonzero_reciprocal_w(self) -> bool {
+        self.neighbor_reciprocal_w_sq > 0.0
+    }
+
+    #[inline]
+    fn within_mip0_texel(self) -> bool {
+        self.uv_over_w_delta_sq * 256.0 <= self.neighbor_reciprocal_w_sq
+    }
+
+    #[inline]
+    fn reaches_mip4(self) -> bool {
+        self.uv_over_w_delta_sq >= self.neighbor_reciprocal_w_sq
+    }
+
+    #[inline]
+    fn texel_footprint_area(self) -> f64 {
+        self.uv_over_w_delta_sq / self.neighbor_reciprocal_w_sq
+    }
 }
 
 #[inline]
@@ -295,21 +334,27 @@ fn rasterize_triangle(
             let w = inv_w.recip();
             let u = (row_values.u_over_w + dx.u_over_w * fx) * w;
             let v = (row_values.v_over_w + dx.v_over_w * fx) * w;
-            // Match the shader's 2x2 fragment derivatives. The finite
-            // difference of (u/w)/(1/w) uses the neighbor's reciprocal
-            // w, which matters at a cutout alpha threshold.
             let gx = if x % 2 == 0 { 1.0 } else { -1.0 };
-            let (num_x, den_x) = footprint_terms(dx, u, v, inv_w, gx);
-            let (num_y, den_y) = footprint_terms(dy, u, v, inv_w, gy);
-            let rgb =
-                if den_x > 0.0 && den_y > 0.0 && num_x * 256.0 <= den_x && num_y * 256.0 <= den_y {
-                    material.sample_mip0(u as f32, v as f32, ctx.linear)
-                } else if den_x > 0.0 && den_y > 0.0 && (num_x >= den_x || num_y >= den_y) {
-                    material.sample_mip4(ctx.linear)
-                } else {
-                    let area = (num_x / den_x).max(num_y / den_y) * 256.0;
-                    material.sample(u as f32, v as f32, area as f32, ctx.linear, ctx.log2_table)
-                };
+            let footprint_x = dx.neighbor_mip_footprint(u, v, inv_w, gx);
+            let footprint_y = dy.neighbor_mip_footprint(u, v, inv_w, gy);
+            let rgb = if footprint_x.has_nonzero_reciprocal_w()
+                && footprint_y.has_nonzero_reciprocal_w()
+                && footprint_x.within_mip0_texel()
+                && footprint_y.within_mip0_texel()
+            {
+                material.sample_mip0(u as f32, v as f32, ctx.linear)
+            } else if footprint_x.has_nonzero_reciprocal_w()
+                && footprint_y.has_nonzero_reciprocal_w()
+                && (footprint_x.reaches_mip4() || footprint_y.reaches_mip4())
+            {
+                material.sample_mip4(ctx.linear)
+            } else {
+                let area = footprint_x
+                    .texel_footprint_area()
+                    .max(footprint_y.texel_footprint_area())
+                    * 256.0;
+                material.sample(u as f32, v as f32, area as f32, ctx.linear, ctx.log2_table)
+            };
             if let Some(rgb) = rgb {
                 let light = ((row_values.light_over_w + dx.light_over_w * fx) * w) as f32;
                 *pixel = shade_pixel(rgb, light, d);

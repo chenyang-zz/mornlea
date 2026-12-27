@@ -1,12 +1,5 @@
 use super::*;
 
-/// Bounded display text with an explicit kind. `Name` admits at most 32
-/// scalars and 128 bytes; `Command` 1024 bytes; `Speech` 256 bytes; `Target`
-/// 64 bytes, where an empty target means a cleared local target. `Control`
-/// admits the exact protocol control-message set: any valid UTF-8 up to 256
-/// bytes and 256 scalars, including empty, padded and control-containing
-/// values. Other kinds keep the accepted domain rules for trimming, control
-/// and emptiness.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum TextKind {
     Name,
@@ -32,21 +25,30 @@ impl BoundedText {
     pub const CONTROL_MAX_SCALARS: usize = 256;
 
     pub fn try_new(bytes: String, kind: TextKind) -> Result<Self, ClientError> {
-        let scalars = bytes.chars().count();
-        let ok = match kind {
+        let valid = match kind {
             TextKind::Name => {
-                (1..=Self::NAME_MAX_SCALARS).contains(&scalars)
-                    && bytes.len() <= Self::NAME_MAX_BYTES
-                    && !bytes.is_empty()
+                bytes.len() <= Self::NAME_MAX_BYTES
+                    && domain::DisplayName::try_from_canonical(bytes.clone()).is_ok()
             }
-            TextKind::Command => !bytes.is_empty() && bytes.len() <= Self::COMMAND_MAX_BYTES,
-            TextKind::Speech => !bytes.is_empty() && bytes.len() <= Self::SPEECH_MAX_BYTES,
-            TextKind::Target => bytes.len() <= Self::TARGET_MAX_BYTES,
+            TextKind::Command => {
+                bytes.len() <= Self::COMMAND_MAX_BYTES
+                    && domain::CommandText::try_from_canonical(bytes.clone()).is_ok()
+            }
+            TextKind::Speech => {
+                bytes.len() <= Self::SPEECH_MAX_BYTES
+                    && domain::SpeechText::try_from_canonical(bytes.clone()).is_ok()
+            }
+            TextKind::Target => {
+                bytes.is_empty()
+                    || (bytes.len() <= Self::TARGET_MAX_BYTES
+                        && domain::SpeechText::try_from_canonical(bytes.clone()).is_ok())
+            }
             TextKind::Control => {
-                scalars <= Self::CONTROL_MAX_SCALARS && bytes.len() <= Self::CONTROL_MAX_BYTES
+                bytes.len() <= Self::CONTROL_MAX_BYTES
+                    && bytes.chars().count() <= Self::CONTROL_MAX_SCALARS
             }
         };
-        if !ok {
+        if !valid {
             return Err(ClientError::InvalidInput);
         }
         Ok(Self { bytes, kind })

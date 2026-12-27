@@ -196,21 +196,6 @@ fn walking_grid(cells: &[CollisionCell]) -> CollisionGrid<'_> {
     CollisionGrid::try_new(WALK_ORIGIN, WALK_DIMS, cells).expect("walking fixture grid")
 }
 
-fn unload_cell(cells: &mut [CollisionCell], origin: [i32; 3], dims: [u32; 3], cell: [i32; 3]) {
-    let offset =
-        |axis: usize| usize::try_from(cell[axis] - origin[axis]).expect("inside the fixture");
-    let index = (offset(1) * dims[0] as usize + offset(0)) * dims[2] as usize + offset(2);
-    cells[index] = CollisionCell::try_new(
-        false,
-        [Aabb {
-            minimum: [0.0; 3],
-            maximum: [0.0; 3],
-        }; 8],
-        0,
-    )
-    .expect("checked hole cell");
-}
-
 fn transcript_grid(cells: &[CollisionCell]) -> CollisionGrid<'_> {
     CollisionGrid::try_new(TRANSCRIPT_ORIGIN, TRANSCRIPT_DIMS, cells).expect("transcript grid")
 }
@@ -597,64 +582,22 @@ impl WrongReplayDouble {
     fn journal(&self) -> Vec<u64> {
         self.journal.iter().map(|(sequence, _)| *sequence).collect()
     }
-
-    fn snapshot(&self) -> Snapshot {
-        Snapshot {
-            confirmed_position: self.confirmed.map(|state| state.position.map(f64::from)),
-            predicted_position: if self.journal.is_empty() {
-                None
-            } else {
-                Some(self.predicted.position.map(f64::from))
-            },
-            predicted_on_ground: if self.journal.is_empty() {
-                None
-            } else {
-                Some(self.predicted.on_ground)
-            },
-            journal: self.journal(),
-            correction: self.correction,
-            look_ray_origin: None,
-            look_reach: None,
-            movement_control_present: !self.journal.is_empty(),
-            source_mining: self.mining,
-            projection_mining: self.mining,
-            confirmed_target: None,
-            predicted_target: None,
-        }
-    }
 }
-
-enum Driver {
-    Double,
-    Provider,
-}
-
-const DRIVER: Driver = Driver::Provider;
 
 struct UnderTest {
-    double: WrongReplayDouble,
-    provider: Option<client::prediction::PredictionReplay>,
+    provider: client::prediction::PredictionReplay,
 }
 
 impl UnderTest {
     fn new(epoch: SessionEpoch, limits: ClientLimits) -> Self {
         Self {
-            double: WrongReplayDouble::new(),
-            provider: Some(
-                client::prediction::PredictionReplay::try_new(epoch, limits).expect("replay owner"),
-            ),
+            provider: client::prediction::PredictionReplay::try_new(epoch, limits)
+                .expect("replay owner"),
         }
     }
 
     fn begin_frame(&mut self) {
-        match DRIVER {
-            Driver::Double => {}
-            Driver::Provider => self
-                .provider
-                .as_mut()
-                .expect("provider under test")
-                .begin_frame(),
-        }
+        self.provider.begin_frame();
     }
 
     fn predict(
@@ -663,27 +606,18 @@ impl UnderTest {
         control: PlayerControl,
         grid: &CollisionGrid<'_>,
     ) -> Result<StepOutcome, ClientError> {
-        match DRIVER {
-            Driver::Double => Ok(self.double.predict(sequence, control, grid)),
-            Driver::Provider => {
-                let world = world_from_grid(grid);
-                step_replay_world(
-                    self.provider.as_mut().expect("provider under test"),
-                    sequence,
-                    control,
-                    &world,
-                )
-                .map(|witness| StepOutcome {
-                    sequence: witness.sequence(),
-                    position: witness.pose().position(),
-                    velocity: witness.velocity(),
-                    on_ground: witness.on_ground(),
-                    clipped: witness.clipped(),
-                    used_step: witness.used_step(),
-                    hit_unknown: witness.hit_unknown(),
-                })
+        let world = world_from_grid(grid);
+        step_replay_world(&mut self.provider, sequence, control, &world).map(|witness| {
+            StepOutcome {
+                sequence: witness.sequence(),
+                position: witness.pose().position(),
+                velocity: witness.velocity(),
+                on_ground: witness.on_ground(),
+                clipped: witness.clipped(),
+                used_step: witness.used_step(),
+                hit_unknown: witness.hit_unknown(),
             }
-        }
+        })
     }
 
     fn confirm(
@@ -692,21 +626,14 @@ impl UnderTest {
         state: &PlayerState,
         grid: &CollisionGrid<'_>,
     ) -> Result<CorrectionCounts, ClientError> {
-        match DRIVER {
-            Driver::Double => Ok(self.double.confirm(state, grid)),
-            Driver::Provider => {
-                let world = world_from_grid(grid);
-                self.provider
-                    .as_mut()
-                    .expect("provider under test")
-                    .apply_world(key, state, &world)
-                    .map(|witness| CorrectionCounts {
-                        acknowledged: witness.acknowledged(),
-                        replayed: witness.replayed(),
-                        reset: witness.reset(),
-                    })
-            }
-        }
+        let world = world_from_grid(grid);
+        self.provider
+            .apply_world(key, state, &world)
+            .map(|witness| CorrectionCounts {
+                acknowledged: witness.acknowledged(),
+                replayed: witness.replayed(),
+                reset: witness.reset(),
+            })
     }
 
     fn reject(
@@ -714,90 +641,64 @@ impl UnderTest {
         sequence: u64,
         grid: &CollisionGrid<'_>,
     ) -> Result<Option<u64>, ClientError> {
-        match DRIVER {
-            Driver::Double => Ok(self.double.reject(sequence)),
-            Driver::Provider => {
-                let world = world_from_grid(grid);
-                self.provider
-                    .as_mut()
-                    .expect("provider under test")
-                    .reject_world(sequence, &world, Dimension::OVERWORLD)
-                    .map(|removed| removed.map(|rejected| rejected.sequence()))
-            }
-        }
+        let world = world_from_grid(grid);
+        self.provider
+            .reject_world(sequence, &world, Dimension::OVERWORLD)
+            .map(|removed| removed.map(|rejected| rejected.sequence()))
     }
 
     fn reset(&mut self, epoch: SessionEpoch) -> Result<(), ClientError> {
-        match DRIVER {
-            Driver::Double => {
-                self.double.reset();
-                Ok(())
-            }
-            Driver::Provider => self
-                .provider
-                .as_mut()
-                .expect("provider under test")
-                .reset_epoch(epoch),
-        }
+        self.provider.reset_epoch(epoch)
     }
 
     fn journal(&self) -> Vec<u64> {
-        match DRIVER {
-            Driver::Double => self.double.journal(),
-            Driver::Provider => self
-                .provider
-                .as_ref()
-                .and_then(|owner| owner.projection().ok())
-                .map(|projection| {
-                    projection
-                        .journal()
-                        .iter()
-                        .map(|entry| entry.sequence())
-                        .collect()
-                })
-                .unwrap_or_default(),
-        }
+        self.provider
+            .projection()
+            .ok()
+            .map(|projection| {
+                projection
+                    .journal()
+                    .iter()
+                    .map(|entry| entry.sequence())
+                    .collect()
+            })
+            .unwrap_or_default()
     }
 
     fn snapshot(&self) -> Snapshot {
-        match DRIVER {
-            Driver::Double => self.double.snapshot(),
-            Driver::Provider => {
-                let owner = self.provider.as_ref().expect("provider under test");
-                let Ok(projection) = owner.projection() else {
-                    return Snapshot {
-                        source_mining: owner.source_mining(),
-                        confirmed_target: owner.confirmed_target().as_ref().map(target_view),
-                        predicted_target: owner.predicted_target().as_ref().map(target_view),
-                        ..Snapshot::empty()
-                    };
-                };
-                Snapshot {
-                    confirmed_position: Some(projection.confirmed_pose().position()),
-                    predicted_position: projection.predicted_pose().map(|pose| pose.position()),
-                    predicted_on_ground: projection
-                        .predicted_pose()
-                        .map(|_| projection.movement().on_ground()),
-                    journal: projection
-                        .journal()
-                        .iter()
-                        .map(|entry| entry.sequence())
-                        .collect(),
-                    correction: projection.correction().map(|correction| {
-                        (
-                            correction.last_input_sequence(),
-                            reason_tag(correction.reason()),
-                        )
-                    }),
-                    look_ray_origin: projection.look_ray().map(|ray| ray.origin()),
-                    look_reach: projection.look_ray().map(|ray| ray.reach()),
-                    movement_control_present: projection.movement().control().is_some(),
-                    source_mining: owner.source_mining(),
-                    projection_mining: Some(*projection.mining()),
-                    confirmed_target: projection.confirmed_target().map(target_view),
-                    predicted_target: projection.predicted_target().map(target_view),
-                }
-            }
+        let owner = &self.provider;
+        let Ok(projection) = owner.projection() else {
+            return Snapshot {
+                source_mining: owner.source_mining(),
+                confirmed_target: owner.confirmed_target().as_ref().map(target_view),
+                predicted_target: owner.predicted_target().as_ref().map(target_view),
+                ..Snapshot::empty()
+            };
+        };
+        Snapshot {
+            confirmed_position: Some(projection.confirmed_pose().position()),
+            predicted_position: projection.predicted_pose().map(|pose| pose.position()),
+            predicted_on_ground: projection
+                .predicted_pose()
+                .map(|_| projection.movement().on_ground()),
+            journal: projection
+                .journal()
+                .iter()
+                .map(|entry| entry.sequence())
+                .collect(),
+            correction: projection.correction().map(|correction| {
+                (
+                    correction.last_input_sequence(),
+                    reason_tag(correction.reason()),
+                )
+            }),
+            look_ray_origin: projection.look_ray().map(|ray| ray.origin()),
+            look_reach: projection.look_ray().map(|ray| ray.reach()),
+            movement_control_present: projection.movement().control().is_some(),
+            source_mining: owner.source_mining(),
+            projection_mining: Some(*projection.mining()),
+            confirmed_target: projection.confirmed_target().map(target_view),
+            predicted_target: projection.predicted_target().map(target_view),
         }
     }
 }

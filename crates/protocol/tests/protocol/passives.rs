@@ -7,6 +7,11 @@ use protocol::{
     PassiveStateRecord, ProtocolError,
 };
 
+use crate::support::{
+    EncodeInto, InvalidValueBatchCase, InvalidValueCase, RoundTrip, ShortDestinationCase,
+    assert_round_trip,
+};
+
 const SENTINEL: u8 = 0xa5;
 
 const PASSIVE_SPAWN_WIRE: [u8; 69] = [
@@ -180,87 +185,22 @@ fn passive_despawn_bytes(tick: u64, records: &[PassiveDespawnRecord]) -> Vec<u8>
     wire
 }
 
-fn assert_round_trip(
-    label: &str,
-    payload: &[u8],
-    validate: impl FnOnce() -> Result<(), ProtocolError>,
-    encoded_len: impl FnOnce() -> Result<usize, ProtocolError>,
-    encode_into: impl Fn(&mut [u8]) -> Result<usize, ProtocolError>,
-    encode: impl FnOnce() -> Result<Vec<u8>, ProtocolError>,
-    decode: impl Fn(&[u8]) -> Result<(), ProtocolError>,
-    re_encode: impl FnOnce() -> Result<Vec<u8>, ProtocolError>,
-    equals: impl FnOnce() -> bool,
-) {
-    validate().unwrap_or_else(|err| panic!("{label}: valid batch fails validation: {err:?}"));
-    let length = encoded_len().unwrap_or_else(|err| panic!("{label}: encoded_len fails: {err:?}"));
-    assert_eq!(
-        length,
-        payload.len(),
-        "{label}: encoded_len disagrees with the reviewed payload"
-    );
-
-    let mut exact = vec![0u8; length];
-    let written =
-        encode_into(&mut exact).unwrap_or_else(|err| panic!("{label}: encode_into fails: {err:?}"));
-    assert_eq!(
-        written, length,
-        "{label}: encode_into reports a short write"
-    );
-    assert_eq!(
-        exact, payload,
-        "{label}: encode_into published unexpected bytes"
-    );
-
-    let mut padded = vec![SENTINEL; length + 3];
-    let written = encode_into(&mut padded)
-        .unwrap_or_else(|err| panic!("{label}: padded encode_into fails: {err:?}"));
-    assert_eq!(
-        written, length,
-        "{label}: padded write reports a short length"
-    );
-    assert_eq!(
-        &padded[..length],
-        payload,
-        "{label}: padded prefix differs from the reviewed payload"
-    );
-    assert!(
-        padded[length..].iter().all(|byte| *byte == SENTINEL),
-        "{label}: padded write touched bytes beyond the record"
-    );
-
-    let allocated = encode().unwrap_or_else(|err| panic!("{label}: encode fails: {err:?}"));
-    assert_eq!(
-        allocated, payload,
-        "{label}: encode disagrees with encode_into"
-    );
-
-    decode(payload).unwrap_or_else(|err| panic!("{label}: decode fails: {err:?}"));
-    assert!(
-        equals(),
-        "{label}: decoded batch differs from the encoded one"
-    );
-    let reencoded = re_encode().unwrap_or_else(|err| panic!("{label}: re-encode fails: {err:?}"));
-    assert_eq!(
-        reencoded, payload,
-        "{label}: re-encoded payload differs from the reviewed bytes"
-    );
-}
-
 #[test]
 fn passive_spawn_round_trips_through_the_fallible_surface() {
     let spawn = canonical_spawn();
     let decoded = PassiveSpawn::decode(&PASSIVE_SPAWN_WIRE).expect("decode");
-    assert_round_trip(
-        "passive spawn",
-        &PASSIVE_SPAWN_WIRE,
-        || spawn.validate(),
-        || spawn.encoded_len(),
-        |dst| spawn.encode_into(dst),
-        || spawn.encode(),
-        |payload| PassiveSpawn::decode(payload).map(|_| ()),
-        || decoded.encode(),
-        || decoded == spawn,
-    );
+    assert_round_trip(RoundTrip {
+        label: "passive spawn",
+        noun: "batch",
+        payload: &PASSIVE_SPAWN_WIRE,
+        validate: || spawn.validate(),
+        encoded_len: || spawn.encoded_len(),
+        encode_into: |dst: &mut [u8]| spawn.encode_into(dst),
+        encode: || spawn.encode(),
+        decode: |payload: &[u8]| PassiveSpawn::decode(payload).map(|_| ()),
+        re_encode: || decoded.encode(),
+        equals: || decoded == spawn,
+    });
     assert_eq!(
         PASSIVE_SPAWN_WIRE.len(),
         8 + 1 + 2 * PASSIVE_SPAWN_WIRE_BYTES
@@ -282,17 +222,18 @@ fn passive_spawn_round_trips_through_the_fallible_surface() {
 fn passive_state_round_trips_through_the_fallible_surface() {
     let state = canonical_state();
     let decoded = PassiveState::decode(&PASSIVE_STATE_WIRE).expect("decode");
-    assert_round_trip(
-        "passive state",
-        &PASSIVE_STATE_WIRE,
-        || state.validate(),
-        || state.encoded_len(),
-        |dst| state.encode_into(dst),
-        || state.encode(),
-        |payload| PassiveState::decode(payload).map(|_| ()),
-        || decoded.encode(),
-        || decoded == state,
-    );
+    assert_round_trip(RoundTrip {
+        label: "passive state",
+        noun: "batch",
+        payload: &PASSIVE_STATE_WIRE,
+        validate: || state.validate(),
+        encoded_len: || state.encoded_len(),
+        encode_into: |dst: &mut [u8]| state.encode_into(dst),
+        encode: || state.encode(),
+        decode: |payload: &[u8]| PassiveState::decode(payload).map(|_| ()),
+        re_encode: || decoded.encode(),
+        equals: || decoded == state,
+    });
     assert_eq!(
         PASSIVE_STATE_WIRE.len(),
         8 + 1 + 2 * PASSIVE_STATE_WIRE_BYTES
@@ -309,17 +250,18 @@ fn passive_state_round_trips_through_the_fallible_surface() {
 fn passive_despawn_round_trips_through_the_fallible_surface() {
     let despawn = canonical_despawn();
     let decoded = PassiveDespawn::decode(&PASSIVE_DESPAWN_WIRE).expect("decode");
-    assert_round_trip(
-        "passive despawn",
-        &PASSIVE_DESPAWN_WIRE,
-        || despawn.validate(),
-        || despawn.encoded_len(),
-        |dst| despawn.encode_into(dst),
-        || despawn.encode(),
-        |payload| PassiveDespawn::decode(payload).map(|_| ()),
-        || decoded.encode(),
-        || decoded == despawn,
-    );
+    assert_round_trip(RoundTrip {
+        label: "passive despawn",
+        noun: "batch",
+        payload: &PASSIVE_DESPAWN_WIRE,
+        validate: || despawn.validate(),
+        encoded_len: || despawn.encoded_len(),
+        encode_into: |dst: &mut [u8]| despawn.encode_into(dst),
+        encode: || despawn.encode(),
+        decode: |payload: &[u8]| PassiveDespawn::decode(payload).map(|_| ()),
+        re_encode: || decoded.encode(),
+        equals: || decoded == despawn,
+    });
     assert_eq!(
         PASSIVE_DESPAWN_WIRE.len(),
         8 + 1 + 2 * PASSIVE_DESPAWN_WIRE_BYTES
@@ -699,62 +641,69 @@ fn passive_spawn_invalid_value_wins_over_short_capacity() {
     let mut empty = canonical_spawn();
     empty.spawns.clear();
 
-    let cases: Vec<(
-        &str,
-        ProtocolError,
-        usize,
-        Vec<Box<dyn Fn(&mut [u8]) -> Result<usize, ProtocolError>>>,
-    )> = vec![
-        (
-            "spawn dimension is foreign",
-            ProtocolError::InvalidEnum,
-            PASSIVE_SPAWN_WIRE.len(),
-            vec![Box::new(move |dst: &mut [u8]| {
+    let cases = vec![
+        InvalidValueBatchCase {
+            label: "spawn dimension is foreign",
+            error: ProtocolError::InvalidEnum,
+            needed: PASSIVE_SPAWN_WIRE.len(),
+            encoders: vec![EncodeInto::new(move |dst: &mut [u8]| {
                 PassiveSpawn {
                     server_tick: 0,
                     spawns: vec![over_dimension],
                 }
                 .encode_into(dst)
             })],
-        ),
-        (
-            "spawn health is above the maximum",
-            ProtocolError::InvalidRange,
-            PASSIVE_SPAWN_WIRE.len(),
-            vec![Box::new(move |dst: &mut [u8]| {
+        },
+        InvalidValueBatchCase {
+            label: "spawn health is above the maximum",
+            error: ProtocolError::InvalidRange,
+            needed: PASSIVE_SPAWN_WIRE.len(),
+            encoders: vec![EncodeInto::new(move |dst: &mut [u8]| {
                 PassiveSpawn {
                     server_tick: 0,
                     spawns: vec![over_health],
                 }
                 .encode_into(dst)
             })],
-        ),
-        (
-            "spawn records are descending",
-            ProtocolError::InvalidRange,
-            PASSIVE_SPAWN_WIRE.len(),
-            vec![Box::new(move |dst: &mut [u8]| reversed.encode_into(dst))],
-        ),
-        (
-            "spawn batch carries a duplicate",
-            ProtocolError::InvalidRange,
-            8 + 1 + 3 * PASSIVE_SPAWN_WIRE_BYTES,
-            vec![Box::new(move |dst: &mut [u8]| duplicate.encode_into(dst))],
-        ),
-        (
-            "spawn batch is empty",
-            ProtocolError::InvalidRange,
-            8 + 1,
-            vec![Box::new(move |dst: &mut [u8]| empty.encode_into(dst))],
-        ),
+        },
+        InvalidValueBatchCase {
+            label: "spawn records are descending",
+            error: ProtocolError::InvalidRange,
+            needed: PASSIVE_SPAWN_WIRE.len(),
+            encoders: vec![EncodeInto::new(move |dst: &mut [u8]| {
+                reversed.encode_into(dst)
+            })],
+        },
+        InvalidValueBatchCase {
+            label: "spawn batch carries a duplicate",
+            error: ProtocolError::InvalidRange,
+            needed: 8 + 1 + 3 * PASSIVE_SPAWN_WIRE_BYTES,
+            encoders: vec![EncodeInto::new(move |dst: &mut [u8]| {
+                duplicate.encode_into(dst)
+            })],
+        },
+        InvalidValueBatchCase {
+            label: "spawn batch is empty",
+            error: ProtocolError::InvalidRange,
+            needed: 8 + 1,
+            encoders: vec![EncodeInto::new(move |dst: &mut [u8]| {
+                empty.encode_into(dst)
+            })],
+        },
     ];
 
-    for (label, error, needed, encoders) in cases {
+    for InvalidValueBatchCase {
+        label,
+        error,
+        needed,
+        encoders,
+    } in cases
+    {
         for encode_into in &encoders {
             for available in [0usize, needed - 1, needed] {
                 let mut dst = vec![SENTINEL; available];
                 assert_eq!(
-                    encode_into(&mut dst),
+                    encode_into.call(&mut dst),
                     Err(error),
                     "{label}: a destination of {available} bytes masks the value error"
                 );
@@ -765,7 +714,7 @@ fn passive_spawn_invalid_value_wins_over_short_capacity() {
             }
             let mut exact = vec![0u8; needed];
             assert_eq!(
-                encode_into(&mut exact),
+                encode_into.call(&mut exact),
                 Err(error),
                 "{label}: the exact destination still refuses the value error"
             );
@@ -780,39 +729,40 @@ fn passive_state_invalid_value_wins_over_short_capacity() {
     let mut over_health = state_record_one();
     over_health.health = 0;
 
-    let cases: Vec<(
-        &str,
-        ProtocolError,
-        usize,
-        Box<dyn Fn(&mut [u8]) -> Result<usize, ProtocolError>>,
-    )> = vec![
-        (
-            "state velocity is not finite",
-            ProtocolError::InvalidFloat,
-            PASSIVE_STATE_WIRE.len(),
-            Box::new(move |dst: &mut [u8]| {
+    let cases = vec![
+        InvalidValueCase {
+            label: "state velocity is not finite",
+            error: ProtocolError::InvalidFloat,
+            needed: PASSIVE_STATE_WIRE.len(),
+            encode_into: EncodeInto::new(move |dst: &mut [u8]| {
                 let mut batch = canonical_state();
                 batch.states[0] = over_velocity;
                 batch.encode_into(dst)
             }),
-        ),
-        (
-            "state health is zero",
-            ProtocolError::InvalidRange,
-            PASSIVE_STATE_WIRE.len(),
-            Box::new(move |dst: &mut [u8]| {
+        },
+        InvalidValueCase {
+            label: "state health is zero",
+            error: ProtocolError::InvalidRange,
+            needed: PASSIVE_STATE_WIRE.len(),
+            encode_into: EncodeInto::new(move |dst: &mut [u8]| {
                 let mut batch = canonical_state();
                 batch.states[0] = over_health;
                 batch.encode_into(dst)
             }),
-        ),
+        },
     ];
 
-    for (label, error, needed, encode_into) in cases {
+    for InvalidValueCase {
+        label,
+        error,
+        needed,
+        encode_into,
+    } in cases
+    {
         for available in [0usize, needed - 1, needed] {
             let mut dst = vec![SENTINEL; available];
             assert_eq!(
-                encode_into(&mut dst),
+                encode_into.call(&mut dst),
                 Err(error),
                 "{label}: a destination of {available} bytes masks the value error"
             );
@@ -823,7 +773,7 @@ fn passive_state_invalid_value_wins_over_short_capacity() {
         }
         let mut exact = vec![0u8; needed];
         assert_eq!(
-            encode_into(&mut exact),
+            encode_into.call(&mut exact),
             Err(error),
             "{label}: the exact destination still refuses the value error"
         );
@@ -844,43 +794,44 @@ fn passive_despawn_invalid_value_wins_over_short_capacity() {
     let mut empty = canonical_despawn();
     empty.despawns.clear();
 
-    let cases: Vec<(
-        &str,
-        ProtocolError,
-        usize,
-        Box<dyn Fn(&mut [u8]) -> Result<usize, ProtocolError>>,
-    )> = vec![
-        (
-            "despawn reason is outside the closed pair",
-            ProtocolError::InvalidEnum,
-            PASSIVE_DESPAWN_WIRE.len(),
-            Box::new(move |dst: &mut [u8]| over_reason.encode_into(dst)),
-        ),
-        (
-            "despawn batch carries a duplicate",
-            ProtocolError::InvalidRange,
-            8 + 1 + 3 * PASSIVE_DESPAWN_WIRE_BYTES,
-            Box::new(move |dst: &mut [u8]| duplicate.encode_into(dst)),
-        ),
-        (
-            "despawn batch is descending",
-            ProtocolError::InvalidRange,
-            8 + 1 + 2 * PASSIVE_DESPAWN_WIRE_BYTES,
-            Box::new(move |dst: &mut [u8]| reversed.encode_into(dst)),
-        ),
-        (
-            "despawn batch is empty",
-            ProtocolError::InvalidRange,
-            8 + 1,
-            Box::new(move |dst: &mut [u8]| empty.encode_into(dst)),
-        ),
+    let cases = vec![
+        InvalidValueCase {
+            label: "despawn reason is outside the closed pair",
+            error: ProtocolError::InvalidEnum,
+            needed: PASSIVE_DESPAWN_WIRE.len(),
+            encode_into: EncodeInto::new(move |dst: &mut [u8]| over_reason.encode_into(dst)),
+        },
+        InvalidValueCase {
+            label: "despawn batch carries a duplicate",
+            error: ProtocolError::InvalidRange,
+            needed: 8 + 1 + 3 * PASSIVE_DESPAWN_WIRE_BYTES,
+            encode_into: EncodeInto::new(move |dst: &mut [u8]| duplicate.encode_into(dst)),
+        },
+        InvalidValueCase {
+            label: "despawn batch is descending",
+            error: ProtocolError::InvalidRange,
+            needed: 8 + 1 + 2 * PASSIVE_DESPAWN_WIRE_BYTES,
+            encode_into: EncodeInto::new(move |dst: &mut [u8]| reversed.encode_into(dst)),
+        },
+        InvalidValueCase {
+            label: "despawn batch is empty",
+            error: ProtocolError::InvalidRange,
+            needed: 8 + 1,
+            encode_into: EncodeInto::new(move |dst: &mut [u8]| empty.encode_into(dst)),
+        },
     ];
 
-    for (label, error, needed, encode_into) in cases {
+    for InvalidValueCase {
+        label,
+        error,
+        needed,
+        encode_into,
+    } in cases
+    {
         for available in [0usize, needed - 1, needed] {
             let mut dst = vec![SENTINEL; available];
             assert_eq!(
-                encode_into(&mut dst),
+                encode_into.call(&mut dst),
                 Err(error),
                 "{label}: a destination of {available} bytes masks the value error"
             );
@@ -891,7 +842,7 @@ fn passive_despawn_invalid_value_wins_over_short_capacity() {
         }
         let mut exact = vec![0u8; needed];
         assert_eq!(
-            encode_into(&mut exact),
+            encode_into.call(&mut exact),
             Err(error),
             "{label}: the exact destination still refuses the value error"
         );
@@ -1043,46 +994,49 @@ fn passive_decode_rejects_one_trailing_byte() {
 
 #[test]
 fn passive_encode_into_leaves_a_short_destination_unchanged() {
-    let cases: Vec<(
-        &str,
-        usize,
-        Box<dyn Fn(&mut [u8]) -> Result<usize, ProtocolError>>,
-    )> = vec![
-        (
-            "passive spawn",
-            PASSIVE_SPAWN_WIRE.len(),
-            Box::new(|dst: &mut [u8]| canonical_spawn().encode_into(dst)),
-        ),
-        (
-            "passive spawn at the ceiling",
-            8 + 1 + MAX_PASSIVE_SPAWN_RECORDS as usize * PASSIVE_SPAWN_WIRE_BYTES,
-            Box::new(|dst: &mut [u8]| full_spawn().encode_into(dst)),
-        ),
-        (
-            "passive state",
-            PASSIVE_STATE_WIRE.len(),
-            Box::new(|dst: &mut [u8]| canonical_state().encode_into(dst)),
-        ),
-        (
-            "passive state at the ceiling",
-            8 + 1 + MAX_PASSIVE_STATE_RECORDS as usize * PASSIVE_STATE_WIRE_BYTES,
-            Box::new(|dst: &mut [u8]| full_state().encode_into(dst)),
-        ),
-        (
-            "passive despawn",
-            PASSIVE_DESPAWN_WIRE.len(),
-            Box::new(|dst: &mut [u8]| canonical_despawn().encode_into(dst)),
-        ),
-        (
-            "passive despawn at the ceiling",
-            8 + 1 + MAX_PASSIVE_RECORDS as usize * PASSIVE_DESPAWN_WIRE_BYTES,
-            Box::new(|dst: &mut [u8]| full_despawn().encode_into(dst)),
-        ),
+    let cases = vec![
+        ShortDestinationCase {
+            label: "passive spawn",
+            length: PASSIVE_SPAWN_WIRE.len(),
+            encode_into: EncodeInto::new(|dst: &mut [u8]| canonical_spawn().encode_into(dst)),
+        },
+        ShortDestinationCase {
+            label: "passive spawn at the ceiling",
+            length: 8 + 1 + MAX_PASSIVE_SPAWN_RECORDS as usize * PASSIVE_SPAWN_WIRE_BYTES,
+            encode_into: EncodeInto::new(|dst: &mut [u8]| full_spawn().encode_into(dst)),
+        },
+        ShortDestinationCase {
+            label: "passive state",
+            length: PASSIVE_STATE_WIRE.len(),
+            encode_into: EncodeInto::new(|dst: &mut [u8]| canonical_state().encode_into(dst)),
+        },
+        ShortDestinationCase {
+            label: "passive state at the ceiling",
+            length: 8 + 1 + MAX_PASSIVE_STATE_RECORDS as usize * PASSIVE_STATE_WIRE_BYTES,
+            encode_into: EncodeInto::new(|dst: &mut [u8]| full_state().encode_into(dst)),
+        },
+        ShortDestinationCase {
+            label: "passive despawn",
+            length: PASSIVE_DESPAWN_WIRE.len(),
+            encode_into: EncodeInto::new(|dst: &mut [u8]| canonical_despawn().encode_into(dst)),
+        },
+        ShortDestinationCase {
+            label: "passive despawn at the ceiling",
+            length: 8 + 1 + MAX_PASSIVE_RECORDS as usize * PASSIVE_DESPAWN_WIRE_BYTES,
+            encode_into: EncodeInto::new(|dst: &mut [u8]| full_despawn().encode_into(dst)),
+        },
     ];
-    for (label, length, encode_into) in cases {
+    for ShortDestinationCase {
+        label,
+        length,
+        encode_into,
+    } in cases
+    {
         for available in [0usize, length - 1, length - 3] {
             let mut dst = vec![SENTINEL; available];
-            let error = encode_into(&mut dst).expect_err("a short destination must be refused");
+            let error = encode_into
+                .call(&mut dst)
+                .expect_err("a short destination must be refused");
             assert_eq!(
                 error,
                 ProtocolError::OutputTooSmall {

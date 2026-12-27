@@ -1,18 +1,30 @@
 use super::*;
 use crate::rules::mobs::{HostileKind, splitmix64};
 
-#[allow(clippy::too_many_arguments)]
-pub(crate) fn drop_player_stack(
-    rehearsal: &mut DropRehearsal<'_>,
-    actor: ActorKey,
-    tick: u64,
-    dimension: Dimension,
-    block: BlockPos,
-    candidate: ChunkKey,
-    stack: &mut ItemStack,
-    pickup_delay: u8,
-    drops: &mut Vec<RuleEffect>,
-) {
+pub(crate) struct DeathDrop<'a, 'rehearsal> {
+    pub(crate) rehearsal: &'a mut DropRehearsal<'rehearsal>,
+    pub(crate) actor: ActorKey,
+    pub(crate) tick: u64,
+    pub(crate) dimension: Dimension,
+    pub(crate) block: BlockPos,
+    pub(crate) candidate: ChunkKey,
+    pub(crate) stack: &'a mut ItemStack,
+    pub(crate) pickup_delay: u8,
+    pub(crate) drops: &'a mut Vec<RuleEffect>,
+}
+
+pub(crate) fn drop_player_stack(request: DeathDrop<'_, '_>) {
+    let DeathDrop {
+        rehearsal,
+        actor,
+        tick,
+        dimension,
+        block,
+        candidate,
+        stack,
+        pickup_delay,
+        drops,
+    } = request;
     if stack.item == ITEM_NONE {
         return;
     }

@@ -86,6 +86,18 @@ impl ServerLimits {
 /// Per-lane snapshot ceilings: workers 2, players 16, companions 3, hostiles 3,
 /// passives 3, metadata 1, chunks 8, encoded bytes 4194304.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct StoreLimitsParts {
+    pub workers: usize,
+    pub player_snapshots: usize,
+    pub companion_snapshots: usize,
+    pub hostile_snapshots: usize,
+    pub passive_snapshots: usize,
+    pub metadata_snapshots: usize,
+    pub max_owned_chunks: usize,
+    pub max_owned_encoded_bytes: usize,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct StoreLimits {
     workers: usize,
     player_snapshots: usize,
@@ -98,17 +110,17 @@ pub struct StoreLimits {
 }
 
 impl StoreLimits {
-    #[allow(clippy::too_many_arguments)]
-    pub fn try_new(
-        workers: usize,
-        player_snapshots: usize,
-        companion_snapshots: usize,
-        hostile_snapshots: usize,
-        passive_snapshots: usize,
-        metadata_snapshots: usize,
-        max_owned_chunks: usize,
-        max_owned_encoded_bytes: usize,
-    ) -> Result<Self, ServerError> {
+    pub fn try_new(parts: StoreLimitsParts) -> Result<Self, ServerError> {
+        let StoreLimitsParts {
+            workers,
+            player_snapshots,
+            companion_snapshots,
+            hostile_snapshots,
+            passive_snapshots,
+            metadata_snapshots,
+            max_owned_chunks,
+            max_owned_encoded_bytes,
+        } = parts;
         check_ceiling(Resource::Snapshots, workers, MAX_STORE_WORKERS)?;
         check_ceiling(Resource::Snapshots, player_snapshots, MAX_PLAYER_SNAPSHOTS)?;
         check_ceiling(

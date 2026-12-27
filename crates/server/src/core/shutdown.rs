@@ -1,5 +1,3 @@
-//! Retryable shutdown: one final unpublished tick and ordered closure.
-
 use std::time::{Duration, Instant};
 
 use super::contracts::{
@@ -9,7 +7,6 @@ use super::contracts::{
 };
 use super::state::AuthorityState;
 
-/// Mutable lifecycle ports for one shutdown attempt.
 pub struct ShutdownPorts<'a> {
     pub reducer: &'a mut dyn FinalReducer,
     pub workers: &'a mut dyn WorkerLifecycle,

@@ -86,7 +86,6 @@ impl TcpObserver {
     }
 }
 
-/// Loopback TCP transport over the shared admission core.
 pub struct TcpTransport {
     listener: TcpListener,
     core: ConnectionCore,
@@ -387,13 +386,8 @@ impl TcpTransport {
         self.core.retained_len(id)
     }
 
-    /// Drains queued core frames without acknowledging them. This is an
-    /// assertion seam for cases that must observe the queue after a close;
-    /// it must not interleave with `flush_out` on a live connection, since
-    /// taken-but-unacknowledged frames would skew the send ledger.
-    pub fn pending_control_frames(&mut self, id: ConnectionId) -> Vec<Vec<u8>> {
-        self.core
-            .take_frames(id, FLUSH_FRAME_BUDGET, FLUSH_BYTE_BUDGET)
+    pub fn pending_control_len(&self, id: ConnectionId) -> Option<usize> {
+        self.core.pending_control_len(id)
     }
 
     fn shut_locked(

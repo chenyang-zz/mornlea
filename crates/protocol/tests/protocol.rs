@@ -1,7 +1,8 @@
-#![allow(clippy::too_many_arguments, clippy::type_complexity)]
-
 #[path = "../../../tests/runtime_corpus.rs"]
 pub(crate) mod runtime_corpus;
+
+#[path = "protocol/support.rs"]
+mod support;
 
 #[path = "protocol/admission.rs"]
 mod admission;

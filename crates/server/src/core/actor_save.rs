@@ -1,5 +1,3 @@
-//! Bounded latest actor values and immutable selected save targets.
-
 use std::collections::BTreeMap;
 
 use domain::PlayerId;

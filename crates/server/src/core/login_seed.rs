@@ -1,5 +1,3 @@
-//! Save-to-actor login staging.
-
 use domain::{
     CraftingSize, Dimension, FiniteVec3, HotbarSlot, LookAngles, MotionState, MotionStateParts,
     SurvivalState, SurvivalStateParts,

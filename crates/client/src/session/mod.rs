@@ -257,10 +257,6 @@ pub struct ConfirmedMirror {
 }
 
 impl ConfirmedMirror {
-    /// Publishes a mirror from validated parts. The revision must agree with
-    /// the phase: a pending connection is at revision zero, and only
-    /// session, lifecycle, diagnostics and local input records may exist
-    /// there, so a world store staged at revision zero is invalid.
     pub fn try_new(parts: ConfirmedMirrorParts) -> Result<Self, ClientError> {
         if parts.revision.get() == 0
             && parts

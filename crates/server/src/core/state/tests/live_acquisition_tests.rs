@@ -570,7 +570,17 @@ fn live_save_actual_owned_commit_old_ack_fresh_refusal_and_settled_cycles() {
         AutosaveScheduler::try_new(
             SchedulerConfig::default(),
             StoreMailbox::try_new_background(
-                StoreLimits::try_new(2, 16, 3, 3, 3, 1, 8, bytes).unwrap(),
+                StoreLimits::try_new(StoreLimitsParts {
+                    workers: 2,
+                    player_snapshots: 16,
+                    companion_snapshots: 3,
+                    hostile_snapshots: 3,
+                    passive_snapshots: 3,
+                    metadata_snapshots: 1,
+                    max_owned_chunks: 8,
+                    max_owned_encoded_bytes: bytes,
+                })
+                .unwrap(),
                 disk,
             )
             .unwrap(),
@@ -1470,7 +1480,17 @@ fn offer_and_actual_tick_installation_clone_and_materialize_no_ready_body() {
     drop(fixture);
     let deadline = || Deadline::after(Instant::now(), Duration::from_secs(5)).unwrap();
     let mut store = StoreMailbox::try_new_background(
-        StoreLimits::try_new(2, 16, 3, 3, 3, 1, 8, 4_194_304).unwrap(),
+        StoreLimits::try_new(StoreLimitsParts {
+            workers: 2,
+            player_snapshots: 16,
+            companion_snapshots: 3,
+            hostile_snapshots: 3,
+            passive_snapshots: 3,
+            metadata_snapshots: 1,
+            max_owned_chunks: 8,
+            max_owned_encoded_bytes: 4_194_304,
+        })
+        .unwrap(),
         DiskStore::open(
             &root.0,
             DiskOptions {
@@ -1947,19 +1967,19 @@ fn ordinary_tick_selects_companion_before_acquire_and_moves_player_after_install
         packed,
     };
     queue(&mut a, floor);
-    let action = CompanionActionEnvelope::try_new(
-        companion,
-        a.next_tick(),
-        AgentRequestId::try_from_bytes(uuid(3)).unwrap(),
-        RunId::try_from_bytes(uuid(4)).unwrap(),
-        SnapshotId::try_from_bytes(uuid(5)).unwrap(),
-        1,
-        1,
-        [0; 32],
-        CompanionAction::MineHold {
+    let action = CompanionActionEnvelope::try_new(CompanionActionEnvelopeParts {
+        companion_id: companion,
+        source_tick: a.next_tick(),
+        request_id: AgentRequestId::try_from_bytes(uuid(3)).unwrap(),
+        run_id: RunId::try_from_bytes(uuid(4)).unwrap(),
+        snapshot_id: SnapshotId::try_from_bytes(uuid(5)).unwrap(),
+        generation: 1,
+        attempt: 1,
+        snapshot_digest: [0; 32],
+        action: CompanionAction::MineHold {
             target: BlockPos::new(9, 0, 8),
         },
-    )
+    })
     .unwrap();
     a.submit_companion(action).unwrap();
     world::reset_ready_clones();

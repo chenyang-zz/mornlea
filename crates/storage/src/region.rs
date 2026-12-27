@@ -88,8 +88,6 @@ pub struct Entry {
     pub payload_crc32c: u32,
 }
 
-/// One of the two backing bank indexes inside a region file. Its boxed array
-/// keeps slot cardinality fixed without placing the full bank on the stack.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Bank {
     pub generation: u64,
@@ -186,8 +184,6 @@ pub fn encode_region_bank_into(
     Ok(BANK_SIZE)
 }
 
-/// Decodes and validates one region bank. `file_size` is the physical region
-/// file size in bytes and is only consulted when `check_file_size` is set.
 pub fn decode_region_bank(key: RegionKey, encoded: &[u8], file_size: i64) -> StorageResult<Bank> {
     if encoded.len() != BANK_SIZE {
         return Err(corrupt(

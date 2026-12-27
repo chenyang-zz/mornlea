@@ -27,7 +27,6 @@ impl AuthorityState {
         self.companion.chat.apply_configuration(definitions)
     }
 
-    /// Clones the bounded queue view for one configured companion.
     pub fn companion_chat_queue(&self, id: CompanionId) -> Option<CompanionChatQueueView> {
         self.companion.chat.queue_view(id)
     }

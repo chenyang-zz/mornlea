@@ -7,8 +7,8 @@ use protocol::{LoginStart, admit_login};
 use server::contracts::{
     ActorAux, ActorBody, ActorLifecycle, ActorRecord, ActorRuntime, AuthorityInteraction,
     BlockObservation, ChunkKey, EnvironmentState, InteractionKind, PhaseReport, RuleCall,
-    RuleEffect, RulePhase, RuleTunables, ServerError, ServerLimits, SessionKey, SleepState,
-    TickBudget, TransportKind,
+    RuleEffect, RulePhase, RuleTunables, RuleTunablesParts, ServerError, ServerLimits, SessionKey,
+    SleepState, TickBudget, TransportKind,
 };
 use server::rules::sleep as provider;
 use server::state::{AuthorityState, TickContext};
@@ -140,9 +140,7 @@ fn player_actor(session: SessionKey, position: [f32; 3], yaw: f32, pitch: f32) -
     .expect("player actor")
 }
 
-#[allow(clippy::too_many_arguments)]
-fn stage_controls(
-    context: &mut TickContext<'_>,
+struct StageControlsRequest {
     actor: server::contracts::ActorKey,
     move_x: i8,
     move_z: i8,
@@ -150,7 +148,18 @@ fn stage_controls(
     sprinting: bool,
     sneaking: bool,
     yaw: f32,
-) {
+}
+
+fn stage_controls(context: &mut TickContext<'_>, request: StageControlsRequest) {
+    let StageControlsRequest {
+        actor,
+        move_x,
+        move_z,
+        jump,
+        sprinting,
+        sneaking,
+        yaw,
+    } = request;
     context
         .stage(RuleEffect::Runtime(ActorRuntime {
             drag: None,
@@ -463,13 +472,15 @@ fn movement_and_damage_wake_keep_respawn_record() {
         .expect("environment");
     stage_controls(
         &mut context,
-        server::contracts::ActorKey::Player(one),
-        1,
-        0,
-        false,
-        false,
-        false,
-        0.0,
+        StageControlsRequest {
+            actor: server::contracts::ActorKey::Player(one),
+            move_x: 1,
+            move_z: 0,
+            jump: false,
+            sprinting: false,
+            sneaking: false,
+            yaw: 0.0,
+        },
     );
     let outcome = provider::settle(&mut context, &record, &[one, two], &[one, two], &[])
         .expect("move-wake settlement");
@@ -488,13 +499,15 @@ fn movement_and_damage_wake_keep_respawn_record() {
         .expect("environment");
     stage_controls(
         &mut context,
-        server::contracts::ActorKey::Player(one),
-        0,
-        -1,
-        false,
-        false,
-        false,
-        0.0,
+        StageControlsRequest {
+            actor: server::contracts::ActorKey::Player(one),
+            move_x: 0,
+            move_z: -1,
+            jump: false,
+            sprinting: false,
+            sneaking: false,
+            yaw: 0.0,
+        },
     );
     let outcome = provider::settle(&mut context, &record, &[one, two], &[one, two], &[])
         .expect("movez-wake settlement");
@@ -511,13 +524,15 @@ fn movement_and_damage_wake_keep_respawn_record() {
         .expect("environment");
     stage_controls(
         &mut context,
-        server::contracts::ActorKey::Player(one),
-        0,
-        0,
-        true,
-        false,
-        false,
-        0.0,
+        StageControlsRequest {
+            actor: server::contracts::ActorKey::Player(one),
+            move_x: 0,
+            move_z: 0,
+            jump: true,
+            sprinting: false,
+            sneaking: false,
+            yaw: 0.0,
+        },
     );
     let outcome = provider::settle(&mut context, &record, &[one, two], &[one, two], &[])
         .expect("jump-wake settlement");
@@ -534,13 +549,15 @@ fn movement_and_damage_wake_keep_respawn_record() {
         .expect("environment");
     stage_controls(
         &mut context,
-        server::contracts::ActorKey::Player(one),
-        0,
-        0,
-        false,
-        false,
-        false,
-        0.5,
+        StageControlsRequest {
+            actor: server::contracts::ActorKey::Player(one),
+            move_x: 0,
+            move_z: 0,
+            jump: false,
+            sprinting: false,
+            sneaking: false,
+            yaw: 0.5,
+        },
     );
     let outcome = provider::settle(&mut context, &record, &[one, two], &[one, two], &[])
         .expect("look-only settlement");
@@ -558,13 +575,15 @@ fn movement_and_damage_wake_keep_respawn_record() {
         .expect("environment");
     stage_controls(
         &mut context,
-        server::contracts::ActorKey::Player(one),
-        0,
-        0,
-        false,
-        true,
-        false,
-        0.0,
+        StageControlsRequest {
+            actor: server::contracts::ActorKey::Player(one),
+            move_x: 0,
+            move_z: 0,
+            jump: false,
+            sprinting: true,
+            sneaking: false,
+            yaw: 0.0,
+        },
     );
     let outcome = provider::settle(&mut context, &record, &[one, two], &[one, two], &[])
         .expect("sprint-only settlement");
@@ -817,13 +836,15 @@ fn sneak_day_and_miss_refusals_keep_record() {
     );
     stage_controls(
         &mut context,
-        server::contracts::ActorKey::Player(one),
-        0,
-        0,
-        false,
-        false,
-        true,
-        yaw,
+        StageControlsRequest {
+            actor: server::contracts::ActorKey::Player(one),
+            move_x: 0,
+            move_z: 0,
+            jump: false,
+            sprinting: false,
+            sneaking: true,
+            yaw,
+        },
     );
     let outcome = provider::enter(&mut context, &sentinel, &interaction);
     assert_eq!(
@@ -1296,7 +1317,18 @@ fn replacement_session_full_record_refuses_without_effect() {
         )))
         .expect("actor");
     let actor = server::contracts::ActorKey::Player(ninth);
-    stage_controls(&mut context, actor, 0, 0, false, false, false, 0.0);
+    stage_controls(
+        &mut context,
+        StageControlsRequest {
+            actor,
+            move_x: 0,
+            move_z: 0,
+            jump: false,
+            sprinting: false,
+            sneaking: false,
+            yaw: 0.0,
+        },
+    );
     let mut inventory = server::contracts::InventoryRecord::empty();
     inventory.slots[0] = ItemStack {
         item: 2,
@@ -1343,19 +1375,19 @@ fn stage_edge_scene(
         yaw = -std::f32::consts::FRAC_PI_2;
         context.preload_block(observation(BlockPos::new(4, 2, i32::MIN), AIR));
     } else if target.x() == i32::MAX || target.z() == i32::MAX {
-        baseline.tunables = RuleTunables::try_new(
-            RuleTunables::source_defaults().physics(),
-            32,
-            1600,
-            200,
-            5,
-            3,
-            130.0,
-            1.62,
-            10,
-            40,
-            6000,
-        )
+        baseline.tunables = RuleTunables::try_new(RuleTunablesParts {
+            physics: RuleTunables::source_defaults().physics(),
+            eating_ticks: 32,
+            furnace_burn_ticks: 1600,
+            furnace_smelt_ticks: 200,
+            fluid_delay: 5,
+            random_attempts: 3,
+            interaction_reach: 130.0,
+            eye_height: 1.62,
+            drop_pickup_delay_ticks: 10,
+            player_drop_pickup_delay_ticks: 40,
+            drop_lifetime_ticks: 6000,
+        })
         .expect("edge reach");
         let origin = i32::MAX - 127;
         if target.x() == i32::MAX {
@@ -1380,13 +1412,15 @@ fn stage_edge_scene(
         .expect("actor");
     stage_controls(
         context,
-        server::contracts::ActorKey::Player(session),
-        0,
-        0,
-        false,
-        false,
-        false,
-        yaw,
+        StageControlsRequest {
+            actor: server::contracts::ActorKey::Player(session),
+            move_x: 0,
+            move_z: 0,
+            jump: false,
+            sprinting: false,
+            sneaking: false,
+            yaw,
+        },
     );
     context.preload_block(observation(target, block));
     let direction = server::core::interaction::look_direction(yaw, 0.0);

@@ -1,5 +1,3 @@
-#![allow(dead_code)]
-
 #[path = "../src/feature_negotiation.rs"]
 mod feature_negotiation;
 

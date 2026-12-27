@@ -27,7 +27,9 @@ use crate::contracts::{
     SessionEpoch, SessionPhase, StepReport, TransportPoll, TransportTicket,
 };
 use crate::input::{ClientIntentKind, InputAdmissionState, InputBatch, InputTranslator};
-use crate::prediction::{MiningFeedback, PlayerProjectionState, PredictionReplay};
+use crate::prediction::{
+    MiningFeedback, PlayerProjectionParts, PlayerProjectionState, PredictionReplay,
+};
 use crate::preparation::{LodConfig, LodStep, PreparationQueue};
 use crate::preparation::{lod::LodSelection, near::NearScheduler};
 use crate::presentation::AudioProjectionState;
@@ -38,7 +40,8 @@ use crate::presentation::frame::{
 };
 use crate::presentation::{AcceptedObservation, BoundedText, LifecycleProjectionState, TextKind};
 use crate::presentation::{
-    MovementIntent, Pose, ProjectionView, PublicationConsumption, PublicationOwners,
+    MovementIntent, Pose, ProjectionView, ProjectionViewParts, PublicationConsumption,
+    PublicationOwners,
 };
 use crate::session::io::TcpConnector;
 use crate::session::lifecycle::{

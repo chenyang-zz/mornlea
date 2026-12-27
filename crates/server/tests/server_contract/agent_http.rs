@@ -14,8 +14,8 @@ use server::agent::http::{
 use server::agent::lease::{AgentWire, RpcCancellation};
 use server::contracts::{
     AgentErrorCode, AgentRequest, AgentRequestId, AgentResponse, BaseIdentity, ClientInstanceId,
-    Clock, Deadline, LeaseId, LeasedIdentity, NamespaceId, Operation, PlanRequest, RunId,
-    ServerError, SnapshotId,
+    Clock, Deadline, LeaseId, LeasedIdentity, NamespaceId, Operation, PlanRequest,
+    PlanRequestParts, RunId, ServerError, SnapshotId,
 };
 
 struct WallClock;
@@ -43,21 +43,21 @@ fn uuid(tag: u8) -> [u8; 16] {
 }
 
 fn plan_request_with_endpoint(endpoint: &str) -> PlanRequest {
-    PlanRequest::try_new(
-        LeasedIdentity {
+    PlanRequest::try_new(PlanRequestParts {
+        leased: LeasedIdentity {
             base: base_identity(4),
             lease_id: LeaseId::try_from_bytes(uuid(8)).unwrap(),
         },
-        RunId::try_from_bytes(uuid(5)).unwrap(),
-        CompanionId::try_from_bytes(uuid(6)).unwrap(),
-        9,
-        SnapshotId::try_from_bytes(uuid(7)).unwrap(),
-        [0xaa; 32],
-        1_800_000_000_000,
-        endpoint.to_owned(),
-        "test-capability".to_owned(),
-        CommandText::try_from_canonical("采一块石头".to_owned()).unwrap(),
-    )
+        run_id: RunId::try_from_bytes(uuid(5)).unwrap(),
+        companion_id: CompanionId::try_from_bytes(uuid(6)).unwrap(),
+        generation: 9,
+        snapshot_id: SnapshotId::try_from_bytes(uuid(7)).unwrap(),
+        snapshot_digest: [0xaa; 32],
+        deadline_unix_ms: 1_800_000_000_000,
+        mcp_endpoint: endpoint.to_owned(),
+        capability: "test-capability".to_owned(),
+        instruction: CommandText::try_from_canonical("采一块石头".to_owned()).unwrap(),
+    })
     .unwrap()
 }
 

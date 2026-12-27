@@ -1,5 +1,3 @@
-//! In-process Memory transport adapter over [`ConnectionCore`](super::common::ConnectionCore).
-
 use std::time::Instant;
 
 use protocol::{ClientPacket, ProtocolError, encode_client_into, write_frame};
@@ -11,7 +9,6 @@ use crate::contracts::{
 use super::common::{ConnectionCore, HandshakeLimits, TransportAuthority};
 use crate::core::publication::{PreparedFrame, PreparedPublicationPort};
 
-/// In-process transport endpoint over the shared connection core.
 pub struct MemoryTransport {
     core: ConnectionCore,
 }

@@ -20,7 +20,7 @@ impl RegionIo {
             self.io
                 .close(temp)
                 .map_err(|e| io_error(Operation::Close, e))?;
-            self.publish_temporary(&temp_path)
+            self.publish_and_sync_parent(&temp_path)
         })();
         if result.is_err() {
             let _ = fs::remove_file(&temp_path);
@@ -30,7 +30,7 @@ impl RegionIo {
     pub(super) fn reopen(&mut self) -> Result<(), ServerError> {
         self.bank = None;
         self.standby = None;
-        self.parent_uncertain = true;
+        self.parent_sync_required = true;
         self.file = Some(
             OpenOptions::new()
                 .read(true)
@@ -162,23 +162,21 @@ impl RegionIo {
             },
         );
         if result.is_ok() {
-            self.parent_uncertain = false;
+            self.parent_sync_required = false;
         }
         result
     }
     pub(super) fn repair_parent(&mut self) -> Result<(), ServerError> {
-        if self.parent_uncertain {
+        if self.parent_sync_required {
             self.sync_parent()?;
         }
         Ok(())
     }
-    pub(super) fn publish_temporary(&mut self, temporary: &Path) -> Result<(), ServerError> {
+    pub(super) fn publish_and_sync_parent(&mut self, temporary: &Path) -> Result<(), ServerError> {
         self.io
             .boundary(IoFaultPoint::Rename, IoPhase::Before)
             .map_err(|error| io_error(Operation::Replace, error))?;
-        // Retain the obligation before publication so neither a late fault nor
-        // reopening can turn file durability into directory durability.
-        self.parent_uncertain = true;
+        self.parent_sync_required = true;
         fs::rename(temporary, &self.path).map_err(|error| io_error(Operation::Replace, error))?;
         let after = self
             .io

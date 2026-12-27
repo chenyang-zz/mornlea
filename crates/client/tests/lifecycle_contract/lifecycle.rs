@@ -245,76 +245,6 @@ fn lifecycle_records(frame: &PresentationFrame) -> Vec<LifecycleRecord> {
     records
 }
 
-#[allow(clippy::too_many_arguments)]
-fn publish(
-    value: u64,
-    next_index: u64,
-    phase: SessionPhase,
-    visible: &mut Arc<PresentationFrame>,
-    observations: &mut Vec<AcceptedObservation>,
-    admission: &mut InputAdmissionState,
-    audio: &mut AudioProjectionState,
-    lifecycle: &mut LifecycleProjectionState,
-) -> Arc<PresentationFrame> {
-    let owned = lifecycle.pending().to_vec();
-    let header = RecordHeader::try_new(
-        epoch(value),
-        ConfirmedRevision::new(0),
-        None,
-        FamilyOperation::Upsert,
-    )
-    .expect("session header");
-    let mut families = vec![
-        FamilyFrame::try_new(
-            FamilyKey::try_new(FAMILY_SESSION).expect("session key"),
-            FamilyRecords::Session(vec![
-                SessionRecord::try_new(header, phase, None, None).expect("session record"),
-            ]),
-        )
-        .expect("session family"),
-    ];
-    families.push(
-        FamilyFrame::try_new(
-            FamilyKey::try_new(FAMILY_LIFECYCLE).expect("lifecycle key"),
-            FamilyRecords::Lifecycle(owned),
-        )
-        .expect("lifecycle family"),
-    );
-    for records in [
-        FamilyRecords::Input(vec![]),
-        FamilyRecords::Terrain(vec![]),
-        FamilyRecords::Actors(vec![]),
-        FamilyRecords::PlayerView(vec![]),
-        FamilyRecords::InventoryUi(vec![]),
-        FamilyRecords::WorldUi(vec![]),
-        FamilyRecords::AudioCues(vec![]),
-        FamilyRecords::Diagnostics(vec![]),
-    ] {
-        families.push(FamilyFrame::try_new(records.key(), records).expect("empty family"));
-    }
-    let candidate = PresentationFrame::try_new(
-        epoch(value),
-        ConfirmedRevision::new(0),
-        next_index,
-        families,
-    )
-    .expect("candidate frame");
-    let mut input_owner =
-        InputAdmissionOwner::try_new(admission.projection().clone()).expect("input owner");
-    let consume =
-        PublicationConsumption::try_new(0, 0, 0, lifecycle.pending().len()).expect("cursors");
-    let delta = AudioDedupDelta::try_new(Vec::new(), Vec::new()).expect("empty delta");
-    let reservation = {
-        let bundle = publication_owners(visible, observations, &mut input_owner, audio, lifecycle)
-            .expect("owners bundle");
-        prepare_publication(&bundle, candidate, delta, consume, &limits())
-            .expect("the lifecycle candidate reserves")
-    };
-    let mut bundle = publication_owners(visible, observations, &mut input_owner, audio, lifecycle)
-        .expect("owners bundle");
-    commit_publication(&mut bundle, reservation)
-}
-
 struct Stack {
     connector: Arc<MemoryConnectorDouble>,
     owner: LifecycleOwner,
@@ -367,16 +297,7 @@ impl Stack {
             "the fresh epoch stages exactly one Open record"
         );
         self.visible = bootstrap(value.get());
-        let committed = publish(
-            value.get(),
-            1,
-            SessionPhase::Admitted,
-            &mut self.visible,
-            &mut self.observations,
-            &mut self.admission,
-            &mut self.audio,
-            &mut self.lifecycle,
-        );
+        let committed = self.publish(value.get(), 1, SessionPhase::Admitted);
         assert!(
             self.lifecycle.pending().is_empty(),
             "the Open publication consumes its record exactly once"
@@ -388,14 +309,81 @@ impl Stack {
         value
     }
 
-    fn invalidation(&mut self) -> LifecycleInvalidation<'_> {
-        LifecycleInvalidation::try_new(
+    fn publish(
+        &mut self,
+        value: u64,
+        next_index: u64,
+        phase: SessionPhase,
+    ) -> Arc<PresentationFrame> {
+        let owned = self.lifecycle.pending().to_vec();
+        let header = RecordHeader::try_new(
+            epoch(value),
+            ConfirmedRevision::new(0),
+            None,
+            FamilyOperation::Upsert,
+        )
+        .expect("session header");
+        let mut families = vec![
+            FamilyFrame::try_new(
+                FamilyKey::try_new(FAMILY_SESSION).expect("session key"),
+                FamilyRecords::Session(vec![
+                    SessionRecord::try_new(header, phase, None, None).expect("session record"),
+                ]),
+            )
+            .expect("session family"),
+        ];
+        families.push(
+            FamilyFrame::try_new(
+                FamilyKey::try_new(FAMILY_LIFECYCLE).expect("lifecycle key"),
+                FamilyRecords::Lifecycle(owned),
+            )
+            .expect("lifecycle family"),
+        );
+        for records in [
+            FamilyRecords::Input(vec![]),
+            FamilyRecords::Terrain(vec![]),
+            FamilyRecords::Actors(vec![]),
+            FamilyRecords::PlayerView(vec![]),
+            FamilyRecords::InventoryUi(vec![]),
+            FamilyRecords::WorldUi(vec![]),
+            FamilyRecords::AudioCues(vec![]),
+            FamilyRecords::Diagnostics(vec![]),
+        ] {
+            families.push(FamilyFrame::try_new(records.key(), records).expect("empty family"));
+        }
+        let candidate = PresentationFrame::try_new(
+            epoch(value),
+            ConfirmedRevision::new(0),
+            next_index,
+            families,
+        )
+        .expect("candidate frame");
+        let mut input_owner =
+            InputAdmissionOwner::try_new(self.admission.projection().clone()).expect("input owner");
+        let consume = PublicationConsumption::try_new(0, 0, 0, self.lifecycle.pending().len())
+            .expect("cursors");
+        let delta = AudioDedupDelta::try_new(Vec::new(), Vec::new()).expect("empty delta");
+        let reservation = {
+            let bundle = publication_owners(
+                &mut self.visible,
+                &mut self.observations,
+                &mut input_owner,
+                &mut self.audio,
+                &mut self.lifecycle,
+            )
+            .expect("owners bundle");
+            prepare_publication(&bundle, candidate, delta, consume, &limits())
+                .expect("the lifecycle candidate reserves")
+        };
+        let mut bundle = publication_owners(
+            &mut self.visible,
             &mut self.observations,
-            &mut self.admission,
+            &mut input_owner,
             &mut self.audio,
             &mut self.lifecycle,
         )
-        .expect("invalidation bundle")
+        .expect("owners bundle");
+        commit_publication(&mut bundle, reservation)
     }
 
     fn reset(&mut self) -> ResetOutcome {
@@ -485,16 +473,7 @@ impl Stack {
     }
 
     fn publish_dying(&mut self, dying: SessionEpoch, next_index: u64) -> Arc<PresentationFrame> {
-        publish(
-            dying.get(),
-            next_index,
-            SessionPhase::Admitted,
-            &mut self.visible,
-            &mut self.observations,
-            &mut self.admission,
-            &mut self.audio,
-            &mut self.lifecycle,
-        )
+        self.publish(dying.get(), next_index, SessionPhase::Admitted)
     }
 
     fn submit(&mut self, actions: Vec<InputAction>) -> InputReceipt {

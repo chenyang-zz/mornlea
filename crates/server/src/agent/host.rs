@@ -1,5 +1,3 @@
-//! Companion plan and dialogue task host over [`AgentHandle`] and [`SnapshotPort`].
-
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::time::{Duration, Instant};
 
@@ -9,11 +7,11 @@ use super::memory::{CommitReservation, valid_dialogue_line, valid_memory_text};
 use crate::contracts::{
     AgentErrorCode, AgentHandle, AgentPlan, AgentPoll, AgentRequest, AgentRequestId, AgentResponse,
     BaseIdentity, CancelRequest, ClientInstanceId, Clock, CompanionAction, CompanionActionEnvelope,
-    Deadline, DialogueEnvironment, DialogueFact, DialogueRequest, DialogueResponse, LeaseId,
-    LeasedIdentity, NamespaceId, PlanRequest, PlanResponse, PlanStep, Resource, RunId, ServerError,
-    SnapshotId, SnapshotPort,
+    CompanionActionEnvelopeParts, Deadline, DialogueEnvironment, DialogueFact, DialogueRequest,
+    DialogueResponse, LeaseId, LeasedIdentity, NamespaceId, PlanRequest, PlanRequestParts,
+    PlanResponse, PlanStep, Resource, RunId, ServerError, SnapshotId, SnapshotPort,
 };
-use crate::core::companion_ingress::CompanionTaskGate;
+use crate::core::companion_ingress::{CompanionTaskGate, CompanionTaskGateParts};
 use crate::core::companion_runner::plan_block_id;
 use crate::core::plan_validation::{PlanCheckFailure, validate_plan_against_snapshots};
 
@@ -111,7 +109,6 @@ pub enum DialogueAdmit {
     Skipped,
 }
 
-/// Tick install rejection cause.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum InstallReject {
     StaleIdentities,

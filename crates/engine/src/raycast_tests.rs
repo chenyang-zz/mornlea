@@ -121,7 +121,11 @@ fn traverse_blocks_enforces_visit_limit_and_handles_i32_max_finitely() {
 
 #[test]
 fn approximate_nearest_matches_horizon_tie_order() {
-    assert_eq!(RayFace::approximate_nearest([0.0, 0.0, 0.0]), RayFace::NegZ);
+    assert_eq!(RayFace::approximate_nearest([0.0, 0.0, 0.0]), RayFace::NegY);
+    assert_eq!(
+        RayFace::approximate_nearest([f64::NAN, 0.0, 0.0]),
+        RayFace::NegZ
+    );
     assert_eq!(
         RayFace::approximate_nearest([0.0, -1.0, -1.0]),
         RayFace::NegY

@@ -50,6 +50,7 @@ const MAX_CHUNK_REVISIONS: usize = 9;
 const MAX_ONLINE_PLAYERS: usize = crate::core::contracts::MAX_PLAYERS as usize;
 const MAX_INSTRUCTION_BYTES: usize = 1024;
 const MAX_STATUS_BYTES: usize = 96;
+const CLOSE_TIMEOUT: Duration = Duration::from_secs(5);
 
 fn invalid(field: &'static str) -> ServerError {
     ServerError::InvalidInput { field }
@@ -153,8 +154,7 @@ impl SnapshotPort for SnapshotRegistry {
     }
 
     fn close(&mut self) -> Result<(), ServerError> {
-        self.close_shared();
-        Ok(())
+        self.close_until_shared(Deadline::after(Instant::now(), CLOSE_TIMEOUT)?)
     }
 }
 

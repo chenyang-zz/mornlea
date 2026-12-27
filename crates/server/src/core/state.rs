@@ -1,5 +1,3 @@
-//! Opaque single-threaded authority.
-
 use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
@@ -160,7 +158,6 @@ pub struct ChunkRetirementReport {
     pub first_error: Option<ServerError>,
 }
 
-/// Private world, sessions, queues, tick, and publication owner.
 pub struct AuthorityState {
     limits: ServerLimits,
     phase: ServerPhase,

@@ -39,7 +39,9 @@ pub use input::{
     InputAction, InputAdmissionState, InputBatch, InputTranslator, LocalCueSource,
     LocalViewValidity, ValidatedInputBatch,
 };
-pub use prediction::{CrosshairTarget, JournalEntry, PlayerProjectionState, TargetedBlock};
+pub use prediction::{
+    CrosshairTarget, JournalEntry, PlayerProjectionParts, PlayerProjectionState, TargetedBlock,
+};
 pub use preparation::{
     InvalidationReport, LightSummary, LodConfig, LodStep, OwnedLodRequest, OwnedMeshView,
     PreparationJob, PreparationPayload, PreparationResult, PreparationTicket, PreparedGeometry,
@@ -54,8 +56,8 @@ pub use presentation::{
     FamilyFrame, FamilyRecords, FinitePositive, FiniteRay, FiniteUnit, InputAdmissionOwner,
     InputReceiptState, InputRecord, InventoryTopic, InventoryUiRecord, InventoryUiView,
     LifecycleProjectionState, LifecycleRecord, LifecycleTransition, MovementIntent, OrderedRecord,
-    PlayerViewRecord, PresentationFrame, ProjectionOrder, ProjectionView, PromptView,
-    PublicationConsumption, PublicationOwners, PublicationReservation, QueueCounters,
+    PlayerViewRecord, PresentationFrame, ProjectionOrder, ProjectionView, ProjectionViewParts,
+    PromptView, PublicationConsumption, PublicationOwners, PublicationReservation, QueueCounters,
     ResolvedActor, ResourceKey, SessionRecord, StableRecordKey, SurvivalView, TaskView,
     TerrainMaterial, TerrainRecord, TextKind, UiOutcome, WorldTopic, WorldUiRecord, WorldUiView,
 };

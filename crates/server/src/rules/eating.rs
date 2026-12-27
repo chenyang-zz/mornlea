@@ -1,6 +1,3 @@
-//! Atomic eating progression: hold ticks, interrupt precedence and the
-//! one-item hunger/saturation settlement.
-
 use domain::items::ITEM_NONE;
 use domain::{HotbarSlot, SurvivalState, SurvivalStateParts};
 use storage::ItemStack;
@@ -109,14 +106,16 @@ fn settle_actor(
     }
     settle_completion(
         ctx,
-        runtime,
-        record,
-        inventory,
-        slot,
-        stack,
-        hunger,
-        props.nutrition,
-        props.saturation,
+        CompletionRequest {
+            runtime,
+            record,
+            inventory,
+            slot,
+            stack,
+            hunger,
+            hunger_gain: props.nutrition,
+            saturation_gain: props.saturation,
+        },
     )
 }
 
@@ -134,10 +133,8 @@ fn stage_progress(
     Ok(step_report(true))
 }
 
-#[allow(clippy::too_many_arguments)]
-fn settle_completion(
-    ctx: &mut TickContext<'_>,
-    mut runtime: ActorRuntime,
+struct CompletionRequest {
+    runtime: ActorRuntime,
     record: ActorRecord,
     inventory: InventoryRecord,
     slot: HotbarSlot,
@@ -145,7 +142,22 @@ fn settle_completion(
     hunger: u8,
     hunger_gain: u8,
     saturation_gain: f32,
+}
+
+fn settle_completion(
+    ctx: &mut TickContext<'_>,
+    request: CompletionRequest,
 ) -> Result<PhaseReport, ServerError> {
+    let CompletionRequest {
+        mut runtime,
+        record,
+        inventory,
+        slot,
+        stack,
+        hunger,
+        hunger_gain,
+        saturation_gain,
+    } = request;
     const STAGE: ServerError = ServerError::InvalidInput { field: "eating" };
     let index = usize::from(slot.get());
     if stack.item == ITEM_NONE || stack.count == 0 {

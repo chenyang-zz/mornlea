@@ -1,5 +1,3 @@
-//! Shared mob domain profiles, deterministic primitives, optics, despawn, and loot helpers.
-
 pub(crate) mod despawn;
 pub(crate) mod light;
 pub(crate) mod loot;

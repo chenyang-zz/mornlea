@@ -1,9 +1,3 @@
-//! Passive farm animal lifecycle aligned with Horizon `57d9f04`: 400-tick pack
-//! spawning of cows and chickens on bright Overworld grass, goal-driven movement
-//! (`Float`, `Panic`, `Tempt`, `Stroll::avoiding_water`, `LookAtPlayer` / `RandomLookAround`),
-//! chicken slow-fall without fall damage, quiet fall-out removal, and death loot
-//! (`1..=3` raw beef for cows, `0..=2` feathers for chickens).
-
 use domain::items::{ITEM_FEATHER, ITEM_RAW_BEEF};
 use domain::{
     BlockPos, ChunkPos, Dimension, FiniteVec3, LookAngles, MotionState, MotionStateParts,

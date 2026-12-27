@@ -112,18 +112,18 @@ pub(super) fn advance_movement(
             .in_water;
 
         let feet = block_pos_of(pose.position)?;
-        let (move_z, mut goal_jump, next_yaw, speed_mult) = evaluate_goals(
-            &view,
-            record.dimension,
+        let (move_z, mut goal_jump, next_yaw, speed_mult) = evaluate_goals(GoalRequest {
+            view: &view,
+            dimension: record.dimension,
             kind,
             pose,
             feet,
-            id.get(),
-            environment.seed,
+            id: id.get(),
+            seed: environment.seed,
             now,
             players,
-            &mut aux,
-        )?;
+            aux: &mut aux,
+        })?;
         goal_jump |= float_jump;
         (move_z, goal_jump, next_yaw, speed_mult)
     };
@@ -196,9 +196,8 @@ pub(super) fn advance_movement(
     Ok(())
 }
 
-#[allow(clippy::too_many_arguments)]
-fn evaluate_goals(
-    view: &AuthorityReadView<'_>,
+struct GoalRequest<'a, 'view> {
+    view: &'a AuthorityReadView<'view>,
     dimension: Dimension,
     kind: PassiveKind,
     pose: Pose,
@@ -206,9 +205,23 @@ fn evaluate_goals(
     id: u64,
     seed: i64,
     now: u64,
-    players: &[PassivePlayerFact],
-    aux: &mut PassiveAux,
-) -> Result<(i8, bool, f32, f32), ServerError> {
+    players: &'a [PassivePlayerFact],
+    aux: &'a mut PassiveAux,
+}
+
+fn evaluate_goals(request: GoalRequest<'_, '_>) -> Result<(i8, bool, f32, f32), ServerError> {
+    let GoalRequest {
+        view,
+        dimension,
+        kind,
+        pose,
+        feet,
+        id,
+        seed,
+        now,
+        players,
+        aux,
+    } = request;
     let panic_speed_mult = kind.panic_speed_mult();
     let tempt_speed_mult = kind.tempt_speed_mult();
     let hurt_active = aux

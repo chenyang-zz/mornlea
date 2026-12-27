@@ -1,4 +1,3 @@
-//! Disposable real TCP authority for the external native session qualification.
 #[path = "../tests/support/rust_server.rs"]
 mod rust_server;
 use std::path::PathBuf;

@@ -1,6 +1,3 @@
-//! Pre-physics hostile action production aligned with Horizon `5c0aadc`:
-//! walker melee intent batches and BoneThrower bow draw, timing, and shots.
-
 use domain::{BlockPos, Dimension, FiniteVec3, ProjectileKind};
 use engine::native::contracts::collision::PLAYER_WIDTH as PLAYER_WIDTH_F64;
 

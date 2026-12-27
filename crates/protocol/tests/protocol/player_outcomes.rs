@@ -6,6 +6,11 @@ use protocol::{
     reject_reason_from_wire, reject_reason_to_wire,
 };
 
+use crate::support::{
+    EncodeInto, InvalidValueBatchCase, OwnedDecodeCase, RoundTrip, ShortDestinationCase,
+    assert_round_trip,
+};
+
 const SENTINEL: u8 = 0xa5;
 
 fn mutate_player_state_wire(mutator: impl FnOnce(&mut [u8])) -> Vec<u8> {
@@ -95,88 +100,23 @@ fn active_mining_player_state() -> protocol::PlayerState {
     state
 }
 
-fn assert_round_trip(
-    label: &str,
-    payload: &[u8],
-    validate: impl FnOnce() -> Result<(), ProtocolError>,
-    encoded_len: impl FnOnce() -> Result<usize, ProtocolError>,
-    encode_into: impl Fn(&mut [u8]) -> Result<usize, ProtocolError>,
-    encode: impl FnOnce() -> Result<Vec<u8>, ProtocolError>,
-    decode: impl Fn(&[u8]) -> Result<(), ProtocolError>,
-    re_encode: impl FnOnce() -> Result<Vec<u8>, ProtocolError>,
-    equals: impl FnOnce() -> bool,
-) {
-    validate().unwrap_or_else(|err| panic!("{label}: valid record fails validation: {err:?}"));
-    let length = encoded_len().unwrap_or_else(|err| panic!("{label}: encoded_len fails: {err:?}"));
-    assert_eq!(
-        length,
-        payload.len(),
-        "{label}: encoded_len disagrees with the reviewed payload"
-    );
-
-    let mut exact = vec![0u8; length];
-    let written =
-        encode_into(&mut exact).unwrap_or_else(|err| panic!("{label}: encode_into fails: {err:?}"));
-    assert_eq!(
-        written, length,
-        "{label}: encode_into reports a short write"
-    );
-    assert_eq!(
-        exact, payload,
-        "{label}: encode_into published unexpected bytes"
-    );
-
-    let mut padded = vec![SENTINEL; length + 3];
-    let written = encode_into(&mut padded)
-        .unwrap_or_else(|err| panic!("{label}: padded encode_into fails: {err:?}"));
-    assert_eq!(
-        written, length,
-        "{label}: padded write reports a short length"
-    );
-    assert_eq!(
-        &padded[..length],
-        payload,
-        "{label}: padded prefix differs from the reviewed payload"
-    );
-    assert!(
-        padded[length..].iter().all(|byte| *byte == SENTINEL),
-        "{label}: padded write touched bytes beyond the record"
-    );
-
-    let allocated = encode().unwrap_or_else(|err| panic!("{label}: encode fails: {err:?}"));
-    assert_eq!(
-        allocated, payload,
-        "{label}: encode disagrees with encode_into"
-    );
-
-    decode(payload).unwrap_or_else(|err| panic!("{label}: decode fails: {err:?}"));
-    assert!(
-        equals(),
-        "{label}: decoded record differs from the encoded one"
-    );
-    let reencoded = re_encode().unwrap_or_else(|err| panic!("{label}: re-encode fails: {err:?}"));
-    assert_eq!(
-        reencoded, payload,
-        "{label}: re-encoded payload differs from the reviewed bytes"
-    );
-}
-
 #[test]
 fn player_outcomes_player_state_round_trips_through_the_fallible_surface() {
     let record = canonical_player_state();
     let decoded =
         protocol::PlayerState::decode(&PLAYER_STATE_WIRE).expect("decode the canonical payload");
-    assert_round_trip(
-        "player state",
-        &PLAYER_STATE_WIRE,
-        || record.validate(),
-        || record.encoded_len(),
-        |dst| record.encode_into(dst),
-        || record.encode(),
-        |payload| protocol::PlayerState::decode(payload).map(|_| ()),
-        || decoded.encode(),
-        || decoded == record,
-    );
+    assert_round_trip(RoundTrip {
+        label: "player state",
+        noun: "record",
+        payload: &PLAYER_STATE_WIRE,
+        validate: || record.validate(),
+        encoded_len: || record.encoded_len(),
+        encode_into: |dst: &mut [u8]| record.encode_into(dst),
+        encode: || record.encode(),
+        decode: |payload: &[u8]| protocol::PlayerState::decode(payload).map(|_| ()),
+        re_encode: || decoded.encode(),
+        equals: || decoded == record,
+    });
     assert_eq!(PLAYER_STATE_WIRE.len(), 100);
     assert_eq!(decoded.position[0].to_bits(), 0x8000_0000);
     assert_eq!(decoded.pitch.to_bits(), 0x8000_0000);
@@ -214,17 +154,18 @@ fn player_outcomes_player_state_active_mining_round_trips() {
 fn player_outcomes_command_rejected_round_trips_through_the_fallible_surface() {
     let record = canonical_command_rejected();
     let decoded = CommandRejected::decode(&COMMAND_REJECTED_WIRE).expect("decode");
-    assert_round_trip(
-        "command rejected",
-        &COMMAND_REJECTED_WIRE,
-        || record.validate(),
-        || record.encoded_len(),
-        |dst| record.encode_into(dst),
-        || record.encode(),
-        |payload| CommandRejected::decode(payload).map(|_| ()),
-        || decoded.encode(),
-        || decoded == record,
-    );
+    assert_round_trip(RoundTrip {
+        label: "command rejected",
+        noun: "record",
+        payload: &COMMAND_REJECTED_WIRE,
+        validate: || record.validate(),
+        encoded_len: || record.encoded_len(),
+        encode_into: |dst: &mut [u8]| record.encode_into(dst),
+        encode: || record.encode(),
+        decode: |payload: &[u8]| CommandRejected::decode(payload).map(|_| ()),
+        re_encode: || decoded.encode(),
+        equals: || decoded == record,
+    });
     assert_eq!(COMMAND_REJECTED_WIRE.len(), 9);
     assert_eq!(decoded.sequence, 0);
     assert_eq!(decoded.reason, 1);
@@ -234,17 +175,18 @@ fn player_outcomes_command_rejected_round_trips_through_the_fallible_surface() {
 fn player_outcomes_place_block_succeeded_round_trips_through_the_fallible_surface() {
     let record = canonical_place_block_succeeded();
     let decoded = PlaceBlockSucceeded::decode(&PLACE_BLOCK_SUCCEEDED_WIRE).expect("decode");
-    assert_round_trip(
-        "place block succeeded",
-        &PLACE_BLOCK_SUCCEEDED_WIRE,
-        || record.validate(),
-        || record.encoded_len(),
-        |dst| record.encode_into(dst),
-        || record.encode(),
-        |payload| PlaceBlockSucceeded::decode(payload).map(|_| ()),
-        || decoded.encode(),
-        || decoded == record,
-    );
+    assert_round_trip(RoundTrip {
+        label: "place block succeeded",
+        noun: "record",
+        payload: &PLACE_BLOCK_SUCCEEDED_WIRE,
+        validate: || record.validate(),
+        encoded_len: || record.encoded_len(),
+        encode_into: |dst: &mut [u8]| record.encode_into(dst),
+        encode: || record.encode(),
+        decode: |payload: &[u8]| PlaceBlockSucceeded::decode(payload).map(|_| ()),
+        re_encode: || decoded.encode(),
+        equals: || decoded == record,
+    });
     assert_eq!(PLACE_BLOCK_SUCCEEDED_WIRE.len(), 8);
     assert_eq!(decoded.sequence, 0x1122_3344_5566_7788);
 }
@@ -253,17 +195,18 @@ fn player_outcomes_place_block_succeeded_round_trips_through_the_fallible_surfac
 fn player_outcomes_combat_hit_round_trips_through_the_fallible_surface() {
     let record = canonical_combat_hit();
     let decoded = CombatHit::decode(&COMBAT_HIT_WIRE).expect("decode");
-    assert_round_trip(
-        "combat hit",
-        &COMBAT_HIT_WIRE,
-        || record.validate(),
-        || record.encoded_len(),
-        |dst| record.encode_into(dst),
-        || record.encode(),
-        |payload| CombatHit::decode(payload).map(|_| ()),
-        || decoded.encode(),
-        || decoded == record,
-    );
+    assert_round_trip(RoundTrip {
+        label: "combat hit",
+        noun: "record",
+        payload: &COMBAT_HIT_WIRE,
+        validate: || record.validate(),
+        encoded_len: || record.encoded_len(),
+        encode_into: |dst: &mut [u8]| record.encode_into(dst),
+        encode: || record.encode(),
+        decode: |payload: &[u8]| CombatHit::decode(payload).map(|_| ()),
+        re_encode: || decoded.encode(),
+        equals: || decoded == record,
+    });
     assert_eq!(COMBAT_HIT_WIRE.len(), 10);
     assert_eq!(decoded.server_tick, 1);
     assert_eq!(decoded.damage, 1);
@@ -464,74 +407,87 @@ fn player_outcomes_invalid_value_wins_over_short_capacity() {
     let mut bad_kind = canonical_combat_hit();
     bad_kind.target_kind = 0;
 
-    let cases: Vec<(
-        &str,
-        ProtocolError,
-        Vec<Box<dyn Fn(&mut [u8]) -> Result<usize, ProtocolError>>>,
-        usize,
-    )> = vec![
-        (
-            "player state health above the maximum",
-            ProtocolError::InvalidRange,
-            {
+    let cases = vec![
+        InvalidValueBatchCase {
+            label: "player state health above the maximum",
+            error: ProtocolError::InvalidRange,
+            encoders: {
                 let record = bad_health.clone();
-                vec![Box::new(move |dst: &mut [u8]| record.encode_into(dst))]
+                vec![EncodeInto::new(move |dst: &mut [u8]| {
+                    record.encode_into(dst)
+                })]
             },
-            PLAYER_STATE_WIRE_BYTES,
-        ),
-        (
-            "player state non-finite position",
-            ProtocolError::InvalidFloat,
-            {
+            needed: PLAYER_STATE_WIRE_BYTES,
+        },
+        InvalidValueBatchCase {
+            label: "player state non-finite position",
+            error: ProtocolError::InvalidFloat,
+            encoders: {
                 let record = bad_position.clone();
-                vec![Box::new(move |dst: &mut [u8]| record.encode_into(dst))]
+                vec![EncodeInto::new(move |dst: &mut [u8]| {
+                    record.encode_into(dst)
+                })]
             },
-            PLAYER_STATE_WIRE_BYTES,
-        ),
-        (
-            "player state weather above the maximum",
-            ProtocolError::InvalidEnum,
-            {
+            needed: PLAYER_STATE_WIRE_BYTES,
+        },
+        InvalidValueBatchCase {
+            label: "player state weather above the maximum",
+            error: ProtocolError::InvalidEnum,
+            encoders: {
                 let record = bad_weather.clone();
-                vec![Box::new(move |dst: &mut [u8]| record.encode_into(dst))]
+                vec![EncodeInto::new(move |dst: &mut [u8]| {
+                    record.encode_into(dst)
+                })]
             },
-            PLAYER_STATE_WIRE_BYTES,
-        ),
-        (
-            "command rejected reason zero",
-            ProtocolError::InvalidEnum,
-            {
+            needed: PLAYER_STATE_WIRE_BYTES,
+        },
+        InvalidValueBatchCase {
+            label: "command rejected reason zero",
+            error: ProtocolError::InvalidEnum,
+            encoders: {
                 let record = bad_reason;
-                vec![Box::new(move |dst: &mut [u8]| record.encode_into(dst))]
+                vec![EncodeInto::new(move |dst: &mut [u8]| {
+                    record.encode_into(dst)
+                })]
             },
-            COMMAND_REJECTED_WIRE.len(),
-        ),
-        (
-            "combat hit zero server tick",
-            ProtocolError::InvalidRange,
-            {
+            needed: COMMAND_REJECTED_WIRE.len(),
+        },
+        InvalidValueBatchCase {
+            label: "combat hit zero server tick",
+            error: ProtocolError::InvalidRange,
+            encoders: {
                 let record = bad_tick;
-                vec![Box::new(move |dst: &mut [u8]| record.encode_into(dst))]
+                vec![EncodeInto::new(move |dst: &mut [u8]| {
+                    record.encode_into(dst)
+                })]
             },
-            COMBAT_HIT_WIRE.len(),
-        ),
-        (
-            "combat hit unknown target kind",
-            ProtocolError::InvalidEnum,
-            {
+            needed: COMBAT_HIT_WIRE.len(),
+        },
+        InvalidValueBatchCase {
+            label: "combat hit unknown target kind",
+            error: ProtocolError::InvalidEnum,
+            encoders: {
                 let record = bad_kind;
-                vec![Box::new(move |dst: &mut [u8]| record.encode_into(dst))]
+                vec![EncodeInto::new(move |dst: &mut [u8]| {
+                    record.encode_into(dst)
+                })]
             },
-            COMBAT_HIT_WIRE.len(),
-        ),
+            needed: COMBAT_HIT_WIRE.len(),
+        },
     ];
 
-    for (label, error, encoders, needed) in cases {
+    for InvalidValueBatchCase {
+        label,
+        error,
+        needed,
+        encoders,
+    } in cases
+    {
         for encode_into in &encoders {
             for available in [0usize, needed - 1, needed] {
                 let mut dst = vec![SENTINEL; available];
                 assert_eq!(
-                    encode_into(&mut dst),
+                    encode_into.call(&mut dst),
                     Err(error),
                     "{label}: a destination of {available} bytes masks the value error"
                 );
@@ -542,7 +498,7 @@ fn player_outcomes_invalid_value_wins_over_short_capacity() {
             }
             let mut exact = vec![0u8; needed];
             assert_eq!(
-                encode_into(&mut exact),
+                encode_into.call(&mut exact),
                 Err(error),
                 "{label}: the exact destination still refuses the value error"
             );
@@ -567,25 +523,34 @@ fn player_outcomes_invalid_value_wins_over_short_capacity() {
 
 #[test]
 fn player_outcomes_decode_rejects_every_proper_truncation() {
-    let cases: Vec<(&str, Vec<u8>, fn(&[u8]) -> Result<(), ProtocolError>)> = vec![
-        ("player state", PLAYER_STATE_WIRE.to_vec(), |payload| {
-            protocol::PlayerState::decode(payload).map(|_| ())
-        }),
-        (
-            "command rejected",
-            COMMAND_REJECTED_WIRE.to_vec(),
-            |payload| CommandRejected::decode(payload).map(|_| ()),
-        ),
-        (
-            "place block succeeded",
-            PLACE_BLOCK_SUCCEEDED_WIRE.to_vec(),
-            |payload| PlaceBlockSucceeded::decode(payload).map(|_| ()),
-        ),
-        ("combat hit", COMBAT_HIT_WIRE.to_vec(), |payload| {
-            CombatHit::decode(payload).map(|_| ())
-        }),
+    let cases = vec![
+        OwnedDecodeCase {
+            label: "player state",
+            payload: PLAYER_STATE_WIRE.to_vec(),
+            decode: |payload: &[u8]| protocol::PlayerState::decode(payload).map(|_| ()),
+        },
+        OwnedDecodeCase {
+            label: "command rejected",
+            payload: COMMAND_REJECTED_WIRE.to_vec(),
+            decode: |payload: &[u8]| CommandRejected::decode(payload).map(|_| ()),
+        },
+        OwnedDecodeCase {
+            label: "place block succeeded",
+            payload: PLACE_BLOCK_SUCCEEDED_WIRE.to_vec(),
+            decode: |payload: &[u8]| PlaceBlockSucceeded::decode(payload).map(|_| ()),
+        },
+        OwnedDecodeCase {
+            label: "combat hit",
+            payload: COMBAT_HIT_WIRE.to_vec(),
+            decode: |payload: &[u8]| CombatHit::decode(payload).map(|_| ()),
+        },
     ];
-    for (label, payload, decode) in cases {
+    for OwnedDecodeCase {
+        label,
+        payload,
+        decode,
+    } in cases
+    {
         for cut in 0..payload.len() {
             let error = decode(&payload[..cut])
                 .err()
@@ -601,45 +566,50 @@ fn player_outcomes_decode_rejects_every_proper_truncation() {
 
 #[test]
 fn player_outcomes_decode_rejects_one_trailing_byte() {
-    let cases: Vec<(&str, Vec<u8>, fn(&[u8]) -> Result<(), ProtocolError>)> = vec![
-        (
-            "player state",
-            {
+    let cases = vec![
+        OwnedDecodeCase {
+            label: "player state",
+            payload: {
                 let mut wire = PLAYER_STATE_WIRE.to_vec();
                 wire.push(0x00);
                 wire
             },
-            |payload| protocol::PlayerState::decode(payload).map(|_| ()),
-        ),
-        (
-            "command rejected",
-            {
+            decode: |payload: &[u8]| protocol::PlayerState::decode(payload).map(|_| ()),
+        },
+        OwnedDecodeCase {
+            label: "command rejected",
+            payload: {
                 let mut wire = COMMAND_REJECTED_WIRE.to_vec();
                 wire.push(0x00);
                 wire
             },
-            |payload| CommandRejected::decode(payload).map(|_| ()),
-        ),
-        (
-            "place block succeeded",
-            {
+            decode: |payload: &[u8]| CommandRejected::decode(payload).map(|_| ()),
+        },
+        OwnedDecodeCase {
+            label: "place block succeeded",
+            payload: {
                 let mut wire = PLACE_BLOCK_SUCCEEDED_WIRE.to_vec();
                 wire.push(0x00);
                 wire
             },
-            |payload| PlaceBlockSucceeded::decode(payload).map(|_| ()),
-        ),
-        (
-            "combat hit",
-            {
+            decode: |payload: &[u8]| PlaceBlockSucceeded::decode(payload).map(|_| ()),
+        },
+        OwnedDecodeCase {
+            label: "combat hit",
+            payload: {
                 let mut wire = COMBAT_HIT_WIRE.to_vec();
                 wire.push(0x00);
                 wire
             },
-            |payload| CombatHit::decode(payload).map(|_| ()),
-        ),
+            decode: |payload: &[u8]| CombatHit::decode(payload).map(|_| ()),
+        },
     ];
-    for (label, payload, decode) in cases {
+    for OwnedDecodeCase {
+        label,
+        payload,
+        decode,
+    } in cases
+    {
         let error = decode(&payload)
             .err()
             .unwrap_or_else(|| panic!("{label}: one trailing byte decoded"));
@@ -786,36 +756,45 @@ fn player_outcomes_decode_rejects_the_pinned_invalid_values() {
 
 #[test]
 fn player_outcomes_encode_into_leaves_a_short_destination_unchanged() {
-    let cases: Vec<(
-        &str,
-        usize,
-        Box<dyn Fn(&mut [u8]) -> Result<usize, ProtocolError>>,
-    )> = vec![
-        (
-            "player state",
-            PLAYER_STATE_WIRE.len(),
-            Box::new(|dst: &mut [u8]| canonical_player_state().encode_into(dst)),
-        ),
-        (
-            "command rejected",
-            COMMAND_REJECTED_WIRE.len(),
-            Box::new(|dst: &mut [u8]| canonical_command_rejected().encode_into(dst)),
-        ),
-        (
-            "place block succeeded",
-            PLACE_BLOCK_SUCCEEDED_WIRE.len(),
-            Box::new(|dst: &mut [u8]| canonical_place_block_succeeded().encode_into(dst)),
-        ),
-        (
-            "combat hit",
-            COMBAT_HIT_WIRE.len(),
-            Box::new(|dst: &mut [u8]| canonical_combat_hit().encode_into(dst)),
-        ),
+    let cases = vec![
+        ShortDestinationCase {
+            label: "player state",
+            length: PLAYER_STATE_WIRE.len(),
+            encode_into: EncodeInto::new(|dst: &mut [u8]| {
+                canonical_player_state().encode_into(dst)
+            }),
+        },
+        ShortDestinationCase {
+            label: "command rejected",
+            length: COMMAND_REJECTED_WIRE.len(),
+            encode_into: EncodeInto::new(|dst: &mut [u8]| {
+                canonical_command_rejected().encode_into(dst)
+            }),
+        },
+        ShortDestinationCase {
+            label: "place block succeeded",
+            length: PLACE_BLOCK_SUCCEEDED_WIRE.len(),
+            encode_into: EncodeInto::new(|dst: &mut [u8]| {
+                canonical_place_block_succeeded().encode_into(dst)
+            }),
+        },
+        ShortDestinationCase {
+            label: "combat hit",
+            length: COMBAT_HIT_WIRE.len(),
+            encode_into: EncodeInto::new(|dst: &mut [u8]| canonical_combat_hit().encode_into(dst)),
+        },
     ];
-    for (label, length, encode_into) in cases {
+    for ShortDestinationCase {
+        label,
+        length,
+        encode_into,
+    } in cases
+    {
         for available in [0usize, length - 1, length - 3] {
             let mut dst = vec![SENTINEL; available];
-            let error = encode_into(&mut dst).expect_err("a short destination must be refused");
+            let error = encode_into
+                .call(&mut dst)
+                .expect_err("a short destination must be refused");
             assert_eq!(
                 error,
                 ProtocolError::OutputTooSmall {

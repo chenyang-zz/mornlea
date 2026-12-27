@@ -24,7 +24,6 @@ pub struct ChunkPos {
     pub z: i32,
 }
 
-/// A world metadata record.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Metadata {
     pub seed: i64,
@@ -98,7 +97,6 @@ pub fn encode_into(metadata: &Metadata, dst: &mut [u8]) -> StorageResult<usize> 
     Ok(RECORD_LENGTH)
 }
 
-/// Encodes `metadata` as the world metadata record.
 pub fn encode(metadata: &Metadata) -> StorageResult<Vec<u8>> {
     let needed = encoded_len(metadata)?;
     let mut bytes = vec![0u8; needed];

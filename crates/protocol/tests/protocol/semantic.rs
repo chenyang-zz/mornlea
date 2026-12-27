@@ -1271,54 +1271,112 @@ fn semantic_a_five_record_companion_batch_rejects_one_wire_conversion() {
 
 #[test]
 fn semantic_every_wire_batch_cap_fires_before_the_copy() {
-    let cases: Vec<(&str, usize, usize, fn(usize) -> Event)> = vec![
-        ("companion states", 4, 5, |count| {
-            Event::CompanionStates(domain_companion_states(count))
-        }),
-        ("remote player states", 7, 8, |count| {
-            Event::RemotePlayerStates(domain_remote_player_states(count))
-        }),
-        ("item drop upserts", 32, 33, |count| {
-            Event::ItemDropUpserts(domain_item_drop_upserts(count))
-        }),
-        ("item drop removes", 32, 33, |count| {
-            Event::ItemDropRemoves(domain_item_drop_removes(count))
-        }),
-        ("hostile spawn", 64, 65, |count| {
-            Event::HostileSpawn(domain_hostile_spawn(count))
-        }),
-        ("hostile state", 64, 65, |count| {
-            Event::HostileState(domain_hostile_state(count))
-        }),
-        ("hostile despawn", 64, 65, |count| {
-            Event::HostileDespawn(domain_hostile_despawn(count))
-        }),
-        ("passive spawn", 64, 65, |count| {
-            Event::PassiveSpawn(domain_passive_spawn(count))
-        }),
-        ("passive state", 64, 65, |count| {
-            Event::PassiveState(domain_passive_state(count))
-        }),
-        ("passive despawn", 64, 65, |count| {
-            Event::PassiveDespawn(domain_passive_despawn(count))
-        }),
-        ("projectile spawn", 128, 129, |count| {
-            Event::ProjectileSpawn(domain_projectile_spawn(count))
-        }),
-        ("projectile state", 128, 129, |count| {
-            Event::ProjectileState(domain_projectile_state(count))
-        }),
-        ("projectile despawn", 128, 129, |count| {
-            Event::ProjectileDespawn(domain_projectile_despawn(count))
-        }),
-        ("block changes", 4096, 4097, |count| {
-            Event::BlockChanges(domain_block_changes(count))
-        }),
-        ("forget chunks", 4096, 4097, |count| {
-            Event::ForgetChunks(domain_forget_chunks(count))
-        }),
+    struct BatchCapCase {
+        name: &'static str,
+        admitted: usize,
+        refused: usize,
+        build: fn(usize) -> Event,
+    }
+
+    let cases = vec![
+        BatchCapCase {
+            name: "companion states",
+            admitted: 4,
+            refused: 5,
+            build: |count| Event::CompanionStates(domain_companion_states(count)),
+        },
+        BatchCapCase {
+            name: "remote player states",
+            admitted: 7,
+            refused: 8,
+            build: |count| Event::RemotePlayerStates(domain_remote_player_states(count)),
+        },
+        BatchCapCase {
+            name: "item drop upserts",
+            admitted: 32,
+            refused: 33,
+            build: |count| Event::ItemDropUpserts(domain_item_drop_upserts(count)),
+        },
+        BatchCapCase {
+            name: "item drop removes",
+            admitted: 32,
+            refused: 33,
+            build: |count| Event::ItemDropRemoves(domain_item_drop_removes(count)),
+        },
+        BatchCapCase {
+            name: "hostile spawn",
+            admitted: 64,
+            refused: 65,
+            build: |count| Event::HostileSpawn(domain_hostile_spawn(count)),
+        },
+        BatchCapCase {
+            name: "hostile state",
+            admitted: 64,
+            refused: 65,
+            build: |count| Event::HostileState(domain_hostile_state(count)),
+        },
+        BatchCapCase {
+            name: "hostile despawn",
+            admitted: 64,
+            refused: 65,
+            build: |count| Event::HostileDespawn(domain_hostile_despawn(count)),
+        },
+        BatchCapCase {
+            name: "passive spawn",
+            admitted: 64,
+            refused: 65,
+            build: |count| Event::PassiveSpawn(domain_passive_spawn(count)),
+        },
+        BatchCapCase {
+            name: "passive state",
+            admitted: 64,
+            refused: 65,
+            build: |count| Event::PassiveState(domain_passive_state(count)),
+        },
+        BatchCapCase {
+            name: "passive despawn",
+            admitted: 64,
+            refused: 65,
+            build: |count| Event::PassiveDespawn(domain_passive_despawn(count)),
+        },
+        BatchCapCase {
+            name: "projectile spawn",
+            admitted: 128,
+            refused: 129,
+            build: |count| Event::ProjectileSpawn(domain_projectile_spawn(count)),
+        },
+        BatchCapCase {
+            name: "projectile state",
+            admitted: 128,
+            refused: 129,
+            build: |count| Event::ProjectileState(domain_projectile_state(count)),
+        },
+        BatchCapCase {
+            name: "projectile despawn",
+            admitted: 128,
+            refused: 129,
+            build: |count| Event::ProjectileDespawn(domain_projectile_despawn(count)),
+        },
+        BatchCapCase {
+            name: "block changes",
+            admitted: 4096,
+            refused: 4097,
+            build: |count| Event::BlockChanges(domain_block_changes(count)),
+        },
+        BatchCapCase {
+            name: "forget chunks",
+            admitted: 4096,
+            refused: 4097,
+            build: |count| Event::ForgetChunks(domain_forget_chunks(count)),
+        },
     ];
-    for (name, admitted, refused, build) in cases {
+    for BatchCapCase {
+        name,
+        admitted,
+        refused,
+        build,
+    } in cases
+    {
         assert!(
             ServerPacket::try_from(build(admitted)).is_ok(),
             "{name}: {admitted} records are one wire packet"

@@ -1,9 +1,11 @@
 use domain::{BlockPos, CompanionId};
 use server::contracts::{
-    AgentRequestId, CompanionAction, CompanionActionEnvelope, Resource, RunId, ServerError,
-    SnapshotId,
+    AgentRequestId, CompanionAction, CompanionActionEnvelope, CompanionActionEnvelopeParts,
+    Resource, RunId, ServerError, SnapshotId,
 };
-use server::core::companion_ingress::{CompanionIngress, CompanionTaskGate, SessionlessCandidate};
+use server::core::companion_ingress::{
+    CompanionIngress, CompanionTaskGate, CompanionTaskGateParts, SessionlessCandidate,
+};
 
 fn assert_sessionless<C: SessionlessCandidate>() {}
 
@@ -21,30 +23,30 @@ fn companion(tag: u8) -> CompanionId {
 
 fn gate_for(id: CompanionId) -> CompanionTaskGate {
     let tag = id.bytes()[0];
-    CompanionTaskGate::try_new(
-        id,
-        AgentRequestId::try_from_bytes(uuid(tag.wrapping_add(0xA0))).unwrap(),
-        RunId::try_from_bytes(uuid(tag.wrapping_add(0xB0))).unwrap(),
-        SnapshotId::try_from_bytes(uuid(tag.wrapping_add(0xC0))).unwrap(),
-        [0xAB; 32],
-        5,
-        7,
-    )
+    CompanionTaskGate::try_new(CompanionTaskGateParts {
+        companion_id: id,
+        request_id: AgentRequestId::try_from_bytes(uuid(tag.wrapping_add(0xA0))).unwrap(),
+        run_id: RunId::try_from_bytes(uuid(tag.wrapping_add(0xB0))).unwrap(),
+        snapshot_id: SnapshotId::try_from_bytes(uuid(tag.wrapping_add(0xC0))).unwrap(),
+        snapshot_digest: [0xAB; 32],
+        generation: 5,
+        attempt: 7,
+    })
     .unwrap()
 }
 
 fn envelope_for(id: CompanionId, gate: &CompanionTaskGate) -> CompanionActionEnvelope {
-    CompanionActionEnvelope::try_new(
-        id,
-        10,
-        gate.request_id(),
-        gate.run_id(),
-        gate.snapshot_id(),
-        gate.generation(),
-        gate.attempt(),
-        gate.snapshot_digest(),
-        CompanionAction::MineRelease,
-    )
+    CompanionActionEnvelope::try_new(CompanionActionEnvelopeParts {
+        companion_id: id,
+        source_tick: 10,
+        request_id: gate.request_id(),
+        run_id: gate.run_id(),
+        snapshot_id: gate.snapshot_id(),
+        generation: gate.generation(),
+        attempt: gate.attempt(),
+        snapshot_digest: gate.snapshot_digest(),
+        action: CompanionAction::MineRelease,
+    })
     .unwrap()
 }
 

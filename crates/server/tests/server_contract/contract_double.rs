@@ -124,8 +124,32 @@ fn valid_receipt() {
     assert!(ServerLimits::try_new(8, 4097, 512, 64, 64, 1_048_576).is_err());
     assert!(TickBudget::try_new(4097, 0, 0).is_err());
     assert!(TickBudget::try_new(0, 0, 0).is_ok());
-    assert!(StoreLimits::try_new(2, 16, 3, 3, 3, 1, 8, 4_194_304).is_ok());
-    assert!(StoreLimits::try_new(3, 16, 3, 3, 3, 1, 8, 4_194_304).is_err());
+    assert!(
+        StoreLimits::try_new(StoreLimitsParts {
+            workers: 2,
+            player_snapshots: 16,
+            companion_snapshots: 3,
+            hostile_snapshots: 3,
+            passive_snapshots: 3,
+            metadata_snapshots: 1,
+            max_owned_chunks: 8,
+            max_owned_encoded_bytes: 4_194_304,
+        })
+        .is_ok()
+    );
+    assert!(
+        StoreLimits::try_new(StoreLimitsParts {
+            workers: 3,
+            player_snapshots: 16,
+            companion_snapshots: 3,
+            hostile_snapshots: 3,
+            passive_snapshots: 3,
+            metadata_snapshots: 1,
+            max_owned_chunks: 8,
+            max_owned_encoded_bytes: 4_194_304,
+        })
+        .is_err()
+    );
 
     let mut endpoint = server();
     let admitted = login(1, "Ada");
@@ -523,7 +547,17 @@ fn shutdown_failure_retains_report() {
 
 #[test]
 fn completion_returns_ownership() {
-    let limits = StoreLimits::try_new(2, 16, 3, 3, 3, 1, 8, 4_194_304).unwrap();
+    let limits = StoreLimits::try_new(StoreLimitsParts {
+        workers: 2,
+        player_snapshots: 16,
+        companion_snapshots: 3,
+        hostile_snapshots: 3,
+        passive_snapshots: 3,
+        metadata_snapshots: 1,
+        max_owned_chunks: 8,
+        max_owned_encoded_bytes: 4_194_304,
+    })
+    .unwrap();
     let mut store = MemoryStore::with_limits(limits);
     store
         .submit(SaveRequest {
@@ -663,8 +697,20 @@ struct MemoryStore {
 
 impl MemoryStore {
     fn new(fail_sync: bool) -> Self {
-        Self::with_limits(StoreLimits::try_new(2, 16, 3, 3, 3, 1, 8, 4_194_304).unwrap())
-            .failing(fail_sync)
+        Self::with_limits(
+            StoreLimits::try_new(StoreLimitsParts {
+                workers: 2,
+                player_snapshots: 16,
+                companion_snapshots: 3,
+                hostile_snapshots: 3,
+                passive_snapshots: 3,
+                metadata_snapshots: 1,
+                max_owned_chunks: 8,
+                max_owned_encoded_bytes: 4_194_304,
+            })
+            .unwrap(),
+        )
+        .failing(fail_sync)
     }
 
     fn with_limits(limits: StoreLimits) -> Self {
@@ -877,6 +923,14 @@ impl ActorPersistence for IdlePersistence {
     fn flush(&mut self, _family: SaveKey, _deadline: Deadline) -> Result<FlushReport, ServerError> {
         Ok(FlushReport::default())
     }
+    fn flush_authority(
+        &mut self,
+        _authority: &mut AuthorityState,
+        family: SaveKey,
+        deadline: Deadline,
+    ) -> Result<FlushReport, ServerError> {
+        self.flush(family, deadline)
+    }
 }
 
 struct FailingPersistence;
@@ -886,6 +940,14 @@ impl ActorPersistence for FailingPersistence {
             operation: Operation::Flush,
             kind: std::io::ErrorKind::Other,
         })
+    }
+    fn flush_authority(
+        &mut self,
+        _authority: &mut AuthorityState,
+        family: SaveKey,
+        deadline: Deadline,
+    ) -> Result<FlushReport, ServerError> {
+        self.flush(family, deadline)
     }
 }
 
@@ -937,27 +999,27 @@ fn planning_snapshot(tag: u8) -> PlanningSnapshot {
     let look = LookAngles::try_new(0.0, 0.0).unwrap();
     let position = FiniteVec3::try_new([0.0, 0.0, 0.0]).unwrap();
     let player = PlayerId::try_from_bytes(uuid(tag)).unwrap();
-    PlanningSnapshot::try_new(
-        1,
-        0,
-        CommandText::try_from_canonical("ping".to_owned()).unwrap(),
-        SnapshotIssuer {
+    PlanningSnapshot::try_new(PlanningSnapshotParts {
+        source_tick: 1,
+        world_time_ticks: 0,
+        instruction: CommandText::try_from_canonical("ping".to_owned()).unwrap(),
+        issuer: SnapshotIssuer {
             player_id: player,
             position,
             look,
             look_hit: None,
         },
-        SnapshotCompanion {
+        companion: SnapshotCompanion {
             companion_id: companion(tag),
             position,
             look,
             task_status: SnapshotTaskStatusText::idle(),
             inventory: [ItemStack::default(); 36],
         },
-        Vec::new(),
-        Vec::new(),
-        Vec::new(),
-        SnapshotTerrain::try_new(
+        online_players: Vec::new(),
+        chunk_revisions: Vec::new(),
+        exposed_blocks: Vec::new(),
+        terrain: SnapshotTerrain::try_new(
             BlockPos::ORIGIN,
             [33, 17, 33],
             vec![0; 137],
@@ -965,7 +1027,7 @@ fn planning_snapshot(tag: u8) -> PlanningSnapshot {
             vec![0; 18_513],
         )
         .unwrap(),
-    )
+    })
     .unwrap()
 }
 

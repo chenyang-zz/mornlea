@@ -1,5 +1,12 @@
 use super::*;
 
+pub(crate) struct TerrainPrepareRequest<'a> {
+    pub(crate) center: ChunkPos,
+    pub(crate) params: &'a Arc<WorldgenParams>,
+    pub(crate) budget: ClientWorkBudget,
+    pub(crate) far_jobs: u16,
+}
+
 impl TerrainPublisher {
     pub fn try_new() -> Result<Self, ClientError> {
         Ok(Self {
@@ -61,24 +68,28 @@ impl TerrainPublisher {
             view,
             queue,
             selection,
-            center,
-            params,
-            budget,
-            budget.meshes(),
+            TerrainPrepareRequest {
+                center,
+                params,
+                budget,
+                far_jobs: budget.meshes(),
+            },
         )
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub(crate) fn prepare_with_dispatch_limit(
         &mut self,
         view: &ProjectionView<'_>,
         queue: &mut PreparationQueue,
         selection: &mut LodSelection,
-        center: ChunkPos,
-        params: &Arc<WorldgenParams>,
-        budget: ClientWorkBudget,
-        far_jobs: u16,
+        request: TerrainPrepareRequest<'_>,
     ) -> Result<TerrainPublication, ClientError> {
+        let TerrainPrepareRequest {
+            center,
+            params,
+            budget,
+            far_jobs,
+        } = request;
         if selection.epoch() != view.frame_epoch() {
             return Err(ClientError::StaleEpoch);
         }

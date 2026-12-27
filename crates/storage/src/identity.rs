@@ -5,17 +5,14 @@ use crate::error::{StorageResult, corrupt};
 pub struct PlayerId([u8; 16]);
 
 impl PlayerId {
-    /// Wraps sixteen raw wire bytes.
     pub const fn from_bytes(bytes: [u8; 16]) -> Self {
         Self(bytes)
     }
 
-    /// Borrows the raw wire bytes.
     pub const fn to_bytes(&self) -> [u8; 16] {
         self.0
     }
 
-    /// Reports whether every byte is zero.
     pub fn is_zero(&self) -> bool {
         self.0 == [0u8; 16]
     }
@@ -26,12 +23,10 @@ impl PlayerId {
     }
 }
 
-/// Converts a raw save identity into a domain player identity.
 pub fn checked_player_id(raw: PlayerId) -> StorageResult<domain::PlayerId> {
     domain::PlayerId::try_from_bytes(raw.to_bytes()).map_err(|_| corrupt("player ID", "not UUIDv4"))
 }
 
-/// Converts a raw save identity into a domain companion identity.
 pub fn checked_companion_id(raw: PlayerId) -> StorageResult<domain::CompanionId> {
     domain::CompanionId::try_from_bytes(raw.to_bytes())
         .map_err(|_| corrupt("companion ID", "not UUIDv4"))

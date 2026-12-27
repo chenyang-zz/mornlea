@@ -1,5 +1,3 @@
-//! Bounded CPU ownership of whole detached chunk destruction.
-
 use std::collections::VecDeque;
 use std::sync::mpsc::{self, Receiver, Sender, SyncSender, TryRecvError, TrySendError};
 use std::thread::{self, JoinHandle};

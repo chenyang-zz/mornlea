@@ -1,5 +1,7 @@
 use super::*;
-use crate::core::contracts::{RuleEffect, RuleTunables, ServerLimits, TickBudget};
+use crate::core::contracts::{
+    RuleEffect, RuleTunables, RuleTunablesParts, ServerLimits, TickBudget,
+};
 use crate::core::state::AuthorityState;
 use crate::core::world::ReadyChunk;
 use domain::ChunkPos;
@@ -109,19 +111,19 @@ fn sapling_grows_on_one_in_seven_and_rejects_one_in_eight_only_roll() {
             difficulty: 0,
             tunables: RuleTunables::source_defaults(),
         };
-        env.tunables = RuleTunables::try_new(
-            env.tunables.physics(),
-            32,
-            1600,
-            200,
-            5,
-            1,
-            6.0,
-            1.62,
-            10,
-            40,
-            6000,
-        )
+        env.tunables = RuleTunables::try_new(RuleTunablesParts {
+            physics: env.tunables.physics(),
+            eating_ticks: 32,
+            furnace_burn_ticks: 1600,
+            furnace_smelt_ticks: 200,
+            fluid_delay: 5,
+            random_attempts: 1,
+            interaction_reach: 6.0,
+            eye_height: 1.62,
+            drop_pickup_delay_ticks: 10,
+            player_drop_pickup_delay_ticks: 40,
+            drop_lifetime_ticks: 6000,
+        })
         .unwrap();
         ctx.stage(RuleEffect::Environment(env)).unwrap();
         advance(&mut ctx, &[key]).unwrap();

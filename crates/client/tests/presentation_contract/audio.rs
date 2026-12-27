@@ -254,7 +254,6 @@ impl ViewFixture {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn view<'a>(
         &'a self,
         player: &'a client::prediction::PlayerProjectionState,
@@ -266,7 +265,6 @@ impl ViewFixture {
         self.view_with_input(&self.input, player, mirror, observations, value, revision)
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn view_with_input<'a>(
         &'a self,
         input: &'a InputProjectionState,
@@ -276,19 +274,19 @@ impl ViewFixture {
         value: u64,
         revision: ConfirmedRevision,
     ) -> ProjectionView<'a> {
-        ProjectionView::try_new(
+        ProjectionView::try_new(client::presentation::ProjectionViewParts {
             mirror,
             observations,
             input,
             player,
-            &self.audio,
-            &self.lifecycle,
-            &self.diagnostics,
-            epoch(value),
-            revision,
-            5,
-            &self.limits,
-        )
+            audio: &self.audio,
+            lifecycle: &self.lifecycle,
+            diagnostics: &self.diagnostics,
+            frame_epoch: epoch(value),
+            frame_revision: revision,
+            frame_index: 5,
+            limits: &self.limits,
+        })
         .expect("projection view")
     }
 
@@ -311,16 +309,16 @@ impl ViewFixture {
 
 fn idle_player(value: u64) -> client::prediction::PlayerProjectionState {
     use client::prediction::PlayerProjectionState;
-    PlayerProjectionState::try_new(
-        epoch(value),
-        ConfirmedRevision::new(1),
-        Pose::try_new([0.5, 0.0, 0.5], 0.2, -0.1).expect("finite fixture pose"),
-        None,
-        Vec::new(),
-        None,
-        None,
-        MovementIntent::try_new(None, true).expect("checked movement intent"),
-    )
+    PlayerProjectionState::try_new(client::prediction::PlayerProjectionParts {
+        epoch: epoch(value),
+        revision: ConfirmedRevision::new(1),
+        confirmed_pose: Pose::try_new([0.5, 0.0, 0.5], 0.2, -0.1).expect("finite fixture pose"),
+        predicted_pose: None,
+        journal: Vec::new(),
+        correction: None,
+        look_ray: None,
+        movement: MovementIntent::try_new(None, true).expect("checked movement intent"),
+    })
     .expect("checked player projection state")
 }
 

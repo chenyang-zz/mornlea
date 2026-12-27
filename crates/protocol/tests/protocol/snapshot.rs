@@ -316,47 +316,54 @@ fn snapshot_sections_pop_after_construction_returns_a_typed_error() {
 
 #[test]
 fn snapshot_invalid_value_wins_over_short_capacity() {
-    let mutations: Vec<(
-        &str,
-        Box<dyn Fn(&mut protocol::ChunkSnapshot)>,
-        ProtocolError,
-    )> = vec![
-        (
-            "revision zero after construction",
-            Box::new(|snapshot: &mut protocol::ChunkSnapshot| snapshot.revision = 0),
-            ProtocolError::InvalidRange,
-        ),
-        (
-            "section removed after construction",
-            Box::new(|snapshot: &mut protocol::ChunkSnapshot| {
+    struct SnapshotMutationCase<'a> {
+        label: &'a str,
+        mutate: Box<dyn Fn(&mut protocol::ChunkSnapshot) + 'a>,
+        error: ProtocolError,
+    }
+
+    let mutations = vec![
+        SnapshotMutationCase {
+            label: "revision zero after construction",
+            mutate: Box::new(|snapshot: &mut protocol::ChunkSnapshot| snapshot.revision = 0),
+            error: ProtocolError::InvalidRange,
+        },
+        SnapshotMutationCase {
+            label: "section removed after construction",
+            mutate: Box::new(|snapshot: &mut protocol::ChunkSnapshot| {
                 snapshot.sections.pop();
             }),
-            ProtocolError::InvalidRange,
-        ),
-        (
-            "adjacent sections with swapped Y after construction",
-            Box::new(|snapshot: &mut protocol::ChunkSnapshot| {
+            error: ProtocolError::InvalidRange,
+        },
+        SnapshotMutationCase {
+            label: "adjacent sections with swapped Y after construction",
+            mutate: Box::new(|snapshot: &mut protocol::ChunkSnapshot| {
                 snapshot.sections.swap(3, 4);
             }),
-            ProtocolError::InvalidRange,
-        ),
-        (
-            "palette slot beyond the palette after construction",
-            Box::new(|snapshot: &mut protocol::ChunkSnapshot| {
+            error: ProtocolError::InvalidRange,
+        },
+        SnapshotMutationCase {
+            label: "palette slot beyond the palette after construction",
+            mutate: Box::new(|snapshot: &mut protocol::ChunkSnapshot| {
                 snapshot.sections[6].packed[0] |= 2;
             }),
-            ProtocolError::InvalidRange,
-        ),
-        (
-            "direct word with high bits after construction",
-            Box::new(|snapshot: &mut protocol::ChunkSnapshot| {
+            error: ProtocolError::InvalidRange,
+        },
+        SnapshotMutationCase {
+            label: "direct word with high bits after construction",
+            mutate: Box::new(|snapshot: &mut protocol::ChunkSnapshot| {
                 snapshot.sections[18].packed[0] |= 1 << 60;
             }),
-            ProtocolError::InvalidRange,
-        ),
+            error: ProtocolError::InvalidRange,
+        },
     ];
     let mut codec = ProtocolCodec::new().expect("snapshot codec");
-    for (label, mutate, error) in mutations {
+    for SnapshotMutationCase {
+        label,
+        mutate,
+        error,
+    } in mutations
+    {
         let mut snapshot = mixed_snapshot();
         mutate(&mut snapshot);
         assert_eq!(

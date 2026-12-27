@@ -188,10 +188,6 @@ fn inventory_click(slot: u8) -> ClientIntent {
     )
 }
 
-fn inventory_move(_from: u8, _to: u8) -> ClientIntent {
-    inventory_click(36)
-}
-
 fn workbench_click(slot: u8) -> ClientIntent {
     ClientIntent::MenuClick(
         MenuClick::try_new(MenuTarget::Workbench, MenuAction::QuickMove { slot })

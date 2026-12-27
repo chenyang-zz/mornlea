@@ -1,5 +1,4 @@
-#![allow(dead_code)]
-
+#[allow(dead_code)]
 #[path = "support/mod.rs"]
 mod support;
 

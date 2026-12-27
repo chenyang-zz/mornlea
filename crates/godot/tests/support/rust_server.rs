@@ -1,4 +1,3 @@
-#![allow(dead_code)]
 use domain::*;
 use protocol::{ClientPacket, LoginStart};
 #[cfg(test)]
@@ -14,7 +13,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::num::NonZeroU64;
 #[cfg(test)]
 use std::sync::{Arc, Mutex};
-use std::time::{Duration, Instant};
+#[cfg(test)]
+use std::time::Duration;
+use std::time::Instant;
 use storage::{
     ChestSlot, Chunk, CompanionBody, ContainerSnapshot, FurnaceSlot, HostileMob, Inventory,
     ItemStack as StorageStack, PassiveMob, PlayerId as SavePlayerId, PlayerLocation, PlayerSave,
@@ -25,6 +26,7 @@ const GRASS_BLOCK: u16 = 4;
 const CHEST_BLOCK: u16 = 11;
 const FURNACE_BLOCK: u16 = 9;
 const ITEM_COAL: u16 = 5;
+#[cfg(test)]
 pub const DEADLINE: Duration = Duration::from_secs(10);
 
 pub struct RealClock;
@@ -346,24 +348,12 @@ fn drop_record(slot: u8, age: u32, position: [f32; 3]) -> DropRecord {
     }
 }
 
-fn stack(item: u16, count: u8) -> ItemStack {
-    ItemStack::try_new(item, count, 0).unwrap()
-}
-
 fn storage(item: u16, count: u8) -> StorageStack {
     StorageStack {
         item,
         count,
         durability: 0,
     }
-}
-
-fn storage_array<const N: usize>(filled: &[(usize, u16, u8)]) -> [StorageStack; N] {
-    let mut slots = [StorageStack::default(); N];
-    for (index, item, count) in filled {
-        slots[*index] = storage(*item, *count);
-    }
-    slots
 }
 
 fn stored_player(
@@ -468,7 +458,6 @@ pub struct Server {
     driver: LoginDriver,
     loads: ImmediateLoad,
     fixture_transport: MemoryTransport,
-    fixture_conn: ConnectionId,
     pub ticks: u64,
     pub packets: u64,
     pub submissions: Vec<(SessionKey, protocol::PlayIntent)>,
@@ -540,7 +529,6 @@ impl Server {
             driver: LoginDriver::new(),
             loads: ImmediateLoad::default(),
             fixture_transport,
-            fixture_conn,
             ticks: 0,
             packets: 0,
             submissions: Vec::new(),
@@ -668,6 +656,7 @@ impl Server {
         self.finish_tick(publication)
     }
 
+    #[cfg(test)]
     pub fn tick_commands(&mut self, commands: usize) -> TickPublication {
         let publication = self
             .authority

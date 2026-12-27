@@ -137,15 +137,15 @@ impl PlanHost {
             dispatch.snapshot,
             deadline,
         )?;
-        let _gate = CompanionTaskGate::try_new(
-            dispatch.companion,
-            dispatch.request_id,
-            dispatch.run_id,
-            registration.id,
-            registration.digest,
-            dispatch.generation,
+        let _gate = CompanionTaskGate::try_new(CompanionTaskGateParts {
+            companion_id: dispatch.companion,
+            request_id: dispatch.request_id,
+            run_id: dispatch.run_id,
+            snapshot_id: registration.id,
+            snapshot_digest: registration.digest,
+            generation: dispatch.generation,
             attempt,
-        )
+        })
         .inspect_err(|_| {
             let _ = snapshots.cancel(registration.id);
         })?;
@@ -157,18 +157,18 @@ impl PlanHost {
             },
             lease_id: dispatch.lease,
         };
-        let request = PlanRequest::try_new(
+        let request = PlanRequest::try_new(PlanRequestParts {
             leased,
-            dispatch.run_id,
-            dispatch.companion,
-            dispatch.generation,
-            registration.id,
-            registration.digest,
-            dispatch.deadline_unix_ms,
-            registration.mcp_endpoint.clone(),
-            base64url_unpadded(&registration.capability),
+            run_id: dispatch.run_id,
+            companion_id: dispatch.companion,
+            generation: dispatch.generation,
+            snapshot_id: registration.id,
+            snapshot_digest: registration.digest,
+            deadline_unix_ms: dispatch.deadline_unix_ms,
+            mcp_endpoint: registration.mcp_endpoint.clone(),
+            capability: base64url_unpadded(&registration.capability),
             instruction,
-        )
+        })
         .inspect_err(|_| {
             let _ = snapshots.cancel(registration.id);
         })?;

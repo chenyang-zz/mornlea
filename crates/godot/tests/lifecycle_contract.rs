@@ -1,11 +1,12 @@
-#![allow(dead_code)]
-
+#[allow(dead_code)]
 #[path = "../src/abi.rs"]
 mod abi;
 
+#[allow(dead_code)]
 #[path = "../src/rust_core.rs"]
 mod rust_core;
 
+#[allow(dead_code)]
 #[path = "../src/feature_negotiation.rs"]
 mod feature_negotiation;
 

@@ -18,10 +18,12 @@ use server::agent::snapshot::{SnapshotEntropy, SnapshotRegistry};
 use server::contracts::{
     AgentErrorCode, AgentHandle, AgentPlan, AgentPoll, AgentRequest, AgentRequestId, AgentResponse,
     CancelResponse, ClientInstanceId, Clock, Deadline, DialogueEnvironment, DialogueFact, LeaseId,
-    LeaseResponse, LeasedIdentity, NamespaceId, PlanRequest, PlanResponse, PlanStep, Resource,
-    RunId, ServerError, SnapshotId, SnapshotPort,
+    LeaseResponse, LeasedIdentity, NamespaceId, PlanRequest, PlanResponse, PlanStep,
+    PlanningSnapshotParts, Resource, RunId, ServerError, SnapshotId, SnapshotPort,
 };
-use server::core::companion_ingress::{CompanionIngress, CompanionTaskGate};
+use server::core::companion_ingress::{
+    CompanionIngress, CompanionTaskGate, CompanionTaskGateParts,
+};
 use storage::ItemStack;
 
 struct StepClock {
@@ -129,38 +131,38 @@ fn fixture_snapshot(source_tick: u64) -> server::contracts::PlanningSnapshot {
         count: 3,
         durability: 0,
     };
-    PlanningSnapshot::try_new(
+    PlanningSnapshot::try_new(PlanningSnapshotParts {
         source_tick,
-        6000,
-        CommandText::try_from_canonical("采一块石头".to_owned()).unwrap(),
-        SnapshotIssuer {
+        world_time_ticks: 6000,
+        instruction: CommandText::try_from_canonical("采一块石头".to_owned()).unwrap(),
+        issuer: SnapshotIssuer {
             player_id: player(),
             position: position([8.5, 65.0, -1.5]),
             look: look(0.25, -0.1),
             look_hit: Some(BlockPos::new(9, 64, -1)),
         },
-        SnapshotCompanion {
+        companion: SnapshotCompanion {
             companion_id: companion(),
             position: position([6.5, 65.0, 0.5]),
             look: look(3.0, 0.0),
             task_status: SnapshotTaskStatusText::try_new("空闲".to_owned()).unwrap(),
             inventory,
         },
-        vec![server::contracts::SnapshotPlayer {
+        online_players: vec![server::contracts::SnapshotPlayer {
             player_id: player(),
             position: position([8.5, 65.0, -1.5]),
             look: look(0.25, -0.1),
             look_hit: Some(BlockPos::new(9, 64, -1)),
         }],
-        vec![SnapshotChunkRevision {
+        chunk_revisions: vec![SnapshotChunkRevision {
             pos: target_chunk(),
             revision: 12,
         }],
-        vec![SnapshotBlock {
+        exposed_blocks: vec![SnapshotBlock {
             position: target(),
             block_id: 11,
         }],
-        SnapshotTerrain::try_new(
+        terrain: SnapshotTerrain::try_new(
             BlockPos::new(-10, 57, -16),
             [33, 17, 33],
             ready,
@@ -168,7 +170,7 @@ fn fixture_snapshot(source_tick: u64) -> server::contracts::PlanningSnapshot {
             blocks,
         )
         .expect("fixture terrain"),
-    )
+    })
     .expect("fixture snapshot")
 }
 
@@ -519,15 +521,15 @@ fn plan_current_world_revalidation() {
     );
 
     let mut ingress = CompanionIngress::try_new().unwrap();
-    let gate = CompanionTaskGate::try_new(
-        envelope.companion_id,
-        envelope.request_id,
-        envelope.run_id,
-        envelope.snapshot_id,
-        envelope.snapshot_digest,
-        envelope.generation,
-        envelope.attempt,
-    )
+    let gate = CompanionTaskGate::try_new(CompanionTaskGateParts {
+        companion_id: envelope.companion_id,
+        request_id: envelope.request_id,
+        run_id: envelope.run_id,
+        snapshot_id: envelope.snapshot_id,
+        snapshot_digest: envelope.snapshot_digest,
+        generation: envelope.generation,
+        attempt: envelope.attempt,
+    })
     .unwrap();
     let receipt = ingress
         .admit(&gate, 102, envelope)

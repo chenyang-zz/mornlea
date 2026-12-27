@@ -12,9 +12,10 @@ use ::client::presentation::{
 };
 use domain::{BlockPos, MiningState, SurvivalState, SurvivalStateParts};
 
+use super::attenuation::LinearAttenuation;
 use super::synth::{
-    AudioFrameTracker, POOL_2D_SIZE, SoundEffect, VoiceAllocator, linear_attenuation_gain,
-    linear_to_db, pcm_to_le_bytes, synthesize_pcm,
+    AudioFrameTracker, POOL_2D_SIZE, SoundEffect, VoiceAllocator, linear_to_db, pcm_to_le_bytes,
+    synthesize_pcm,
 };
 
 fn epoch() -> SessionEpoch {
@@ -150,9 +151,9 @@ fn voice_allocator_and_linear_attenuation_enforce_pool_and_distance_bounds() {
     assert_eq!(alloc.allocate(playing), 0);
     assert_eq!(alloc.allocate(playing), 1);
 
-    let full = linear_attenuation_gain([0.0, 0.0, 0.0], [0.0, 0.0, 0.0], 1.0, 32.0);
-    let mid = linear_attenuation_gain([0.0, 0.0, 0.0], [16.0, 0.0, 0.0], 1.0, 32.0);
-    let far = linear_attenuation_gain([0.0, 0.0, 0.0], [40.0, 0.0, 0.0], 1.0, 32.0);
+    let full = LinearAttenuation::gain([0.0, 0.0, 0.0], [0.0, 0.0, 0.0], 1.0);
+    let mid = LinearAttenuation::gain([0.0, 0.0, 0.0], [16.0, 0.0, 0.0], 1.0);
+    let far = LinearAttenuation::gain([0.0, 0.0, 0.0], [40.0, 0.0, 0.0], 1.0);
     assert!((full - 1.0).abs() < 1e-5);
     assert!((mid - 0.5).abs() < 1e-5);
     assert_eq!(far, 0.0);

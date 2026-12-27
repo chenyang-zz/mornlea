@@ -104,7 +104,17 @@ fn actual_disk_start_poll_offer_and_acquire_preserve_body_without_cloning_or_mat
     let store = AutosaveScheduler::try_new(
         SchedulerConfig::default(),
         StoreMailbox::try_new_background(
-            StoreLimits::try_new(2, 16, 3, 3, 3, 1, 8, 4_194_304).unwrap(),
+            StoreLimits::try_new(StoreLimitsParts {
+                workers: 2,
+                player_snapshots: 16,
+                companion_snapshots: 3,
+                hostile_snapshots: 3,
+                passive_snapshots: 3,
+                metadata_snapshots: 1,
+                max_owned_chunks: 8,
+                max_owned_encoded_bytes: 4_194_304,
+            })
+            .unwrap(),
             DiskStore::open(
                 &root.0,
                 DiskOptions {

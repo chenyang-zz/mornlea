@@ -140,16 +140,16 @@ impl ViewFixture {
     fn new() -> Self {
         Self {
             input: InputProjectionState::try_new(1).expect("input projection state"),
-            player: PlayerProjectionState::try_new(
-                epoch(),
-                ConfirmedRevision::new(1),
-                Pose::try_new([0.0, 64.0, 0.0], 0.0, 0.0).expect("finite pose"),
-                None,
-                Vec::new(),
-                None,
-                None,
-                MovementIntent::try_new(None, false).expect("movement intent"),
-            )
+            player: PlayerProjectionState::try_new(client::prediction::PlayerProjectionParts {
+                epoch: epoch(),
+                revision: ConfirmedRevision::new(1),
+                confirmed_pose: Pose::try_new([0.0, 64.0, 0.0], 0.0, 0.0).expect("finite pose"),
+                predicted_pose: None,
+                journal: Vec::new(),
+                correction: None,
+                look_ray: None,
+                movement: MovementIntent::try_new(None, false).expect("movement intent"),
+            })
             .expect("player projection state"),
             audio: AudioProjectionState::try_new().expect("audio projection state"),
             lifecycle: LifecycleProjectionState::try_new(1).expect("lifecycle projection state"),
@@ -165,19 +165,19 @@ impl ViewFixture {
 
     fn view_of<'a>(&'a self, provider: &'a MirrorProvider) -> ProjectionView<'a> {
         let revision = ConfirmedRevision::new(provider.mirror().revision().get() + 1);
-        ProjectionView::try_new(
-            provider.mirror(),
-            provider.observations(),
-            &self.input,
-            &self.player,
-            &self.audio,
-            &self.lifecycle,
-            &self.diagnostics,
-            provider.mirror().epoch(),
-            revision,
-            5,
-            &self.limits,
-        )
+        ProjectionView::try_new(client::presentation::ProjectionViewParts {
+            mirror: provider.mirror(),
+            observations: provider.observations(),
+            input: &self.input,
+            player: &self.player,
+            audio: &self.audio,
+            lifecycle: &self.lifecycle,
+            diagnostics: &self.diagnostics,
+            frame_epoch: provider.mirror().epoch(),
+            frame_revision: revision,
+            frame_index: 5,
+            limits: &self.limits,
+        })
         .expect("projection view")
     }
 }

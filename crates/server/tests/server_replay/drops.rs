@@ -7,7 +7,7 @@ use protocol::{LoginStart, admit_login};
 use server::contracts::{
     ActorBody, ActorKey, ActorLifecycle, ActorRecord, ChunkKey, CloseReason, DropBatch, DropSource,
     EnvironmentState, FixtureState, InventoryRecord, RuleEffect, RulePhase, RuleTunables,
-    SessionKey, TransportKind,
+    RuleTunablesParts, SessionKey, TransportKind,
 };
 use server::core::world::ReadyChunk;
 use server::rules::drops as provider;
@@ -519,8 +519,20 @@ fn nondefault_lifetime_and_range_are_used() {
     let player = session(1);
     let initial = seeded(0, 1, &[(player, [1.85, 0.5, 0.5])]);
     let base = RuleTunables::source_defaults();
-    let tunables =
-        RuleTunables::try_new(base.physics(), 32, 1600, 200, 5, 3, 6.0, 1.62, 10, 40, 2).unwrap();
+    let tunables = RuleTunables::try_new(RuleTunablesParts {
+        physics: base.physics(),
+        eating_ticks: 32,
+        furnace_burn_ticks: 1600,
+        furnace_smelt_ticks: 200,
+        fluid_delay: 5,
+        random_attempts: 3,
+        interaction_reach: 6.0,
+        eye_height: 1.62,
+        drop_pickup_delay_ticks: 10,
+        player_drop_pickup_delay_ticks: 40,
+        drop_lifetime_ticks: 2,
+    })
+    .unwrap();
     let mut authority = AuthorityState::try_new(limits(), 0).unwrap();
     let mut ctx = TickContext::from_fixture(&mut authority, &initial, TickBudget::full());
     ctx.stage(RuleEffect::Environment(environment(tunables)))

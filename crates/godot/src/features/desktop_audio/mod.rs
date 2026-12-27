@@ -1,17 +1,17 @@
+mod attenuation;
 pub(crate) mod synth;
 
 use ::client::presentation::frame::PresentationFrame;
-use godot::classes::audio_stream_player_3d::AttenuationModel;
 use godot::classes::audio_stream_wav::Format;
 use godot::classes::{AudioStreamPlayer, AudioStreamPlayer3D, AudioStreamWav, INode, Node};
 use godot::prelude::*;
 
 use crate::bridge::MornleaClientBridge;
 
+use attenuation::LinearAttenuation;
 use synth::{
-    AudioFrameTracker, MAX_SPATIAL_DISTANCE, POOL_2D_SIZE, POOL_3D_SIZE, PlaybackCommand,
-    SAMPLE_RATE, SoundEffect, VoiceAllocator, linear_attenuation_gain, linear_to_db,
-    pcm_to_le_bytes, synthesize_pcm,
+    AudioFrameTracker, POOL_2D_SIZE, POOL_3D_SIZE, PlaybackCommand, SAMPLE_RATE, SoundEffect,
+    VoiceAllocator, linear_to_db, pcm_to_le_bytes, synthesize_pcm,
 };
 
 #[derive(GodotClass)]
@@ -196,9 +196,7 @@ impl MornleaDesktopAudio {
                 let mut player = AudioStreamPlayer3D::new_alloc();
                 let name = format!("Voice3D_{idx}");
                 player.set_name(name.as_str());
-                // Apply Horizon linear distance attenuation explicitly while keeping 3D panning.
-                player.set_attenuation_model(AttenuationModel::DISABLED);
-                player.set_max_distance(MAX_SPATIAL_DISTANCE);
+                LinearAttenuation::configure(&mut player);
                 self.base_mut().add_child(&player);
                 self.pool_3d.push(player);
             }
@@ -219,7 +217,7 @@ impl MornleaDesktopAudio {
                 return;
             }
             let listener = self.tracker.listener_position().unwrap_or(pos);
-            let gain = linear_attenuation_gain(listener, pos, cmd.gain, MAX_SPATIAL_DISTANCE);
+            let gain = LinearAttenuation::gain(listener, pos, cmd.gain);
             if gain <= 1e-4 {
                 return;
             }

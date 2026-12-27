@@ -1,5 +1,3 @@
-//! Tick-boundary companion planning, dialogue, and memory loop.
-
 use std::collections::BTreeMap;
 
 use domain::{CompanionId, TaskFailure, TaskState};

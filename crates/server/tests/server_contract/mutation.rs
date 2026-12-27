@@ -487,19 +487,19 @@ fn resolved_place_rechecks_support_without_written_cell_changes() {
 }
 
 fn mutation_tunables(reach: f32) -> RuleTunables {
-    RuleTunables::try_new(
-        RuleTunables::source_defaults().physics(),
-        32,
-        1600,
-        200,
-        5,
-        3,
-        reach,
-        1.62,
-        10,
-        40,
-        6000,
-    )
+    RuleTunables::try_new(RuleTunablesParts {
+        physics: RuleTunables::source_defaults().physics(),
+        eating_ticks: 32,
+        furnace_burn_ticks: 1600,
+        furnace_smelt_ticks: 200,
+        fluid_delay: 5,
+        random_attempts: 3,
+        interaction_reach: reach,
+        eye_height: 1.62,
+        drop_pickup_delay_ticks: 10,
+        player_drop_pickup_delay_ticks: 40,
+        drop_lifetime_ticks: 6000,
+    })
     .unwrap()
 }
 

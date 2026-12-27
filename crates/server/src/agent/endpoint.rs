@@ -1,5 +1,3 @@
-//! Loopback HTTP endpoint parser and request-target builder for the Agent service.
-
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
 
 use crate::contracts::ServerError;
@@ -20,12 +18,10 @@ impl AgentEndpoint {
         })
     }
 
-    /// Socket address to dial.
     pub fn socket_address(&self) -> SocketAddr {
         self.addr
     }
 
-    /// `Host` header value.
     pub fn host_header(&self) -> &str {
         &self.host
     }

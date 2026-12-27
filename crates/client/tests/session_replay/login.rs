@@ -15,13 +15,6 @@ use client::{ClientEndpoint, Connector};
 use domain::{HeldActions, LookAngles, Movement, PlayerControl, PlayerControlParts, PlayerId};
 use protocol::{LoginReject, LoginStart, LoginSuccess, ServerPacket, write_frame};
 
-enum Driver {
-    Double,
-    Provider,
-}
-
-const DRIVER: Driver = Driver::Provider;
-
 struct UnderTest {
     harness: ReplayHarness,
     identity: ClientIdentity,
@@ -31,10 +24,7 @@ struct UnderTest {
 
 impl UnderTest {
     fn new() -> Self {
-        match DRIVER {
-            Driver::Double => Self::double(),
-            Driver::Provider => Self::provider(),
-        }
+        Self::provider()
     }
 
     fn double() -> Self {

@@ -22,7 +22,6 @@ const fn crc32c_table() -> [u32; 256] {
 
 static CRC32C_TABLE: [u32; 256] = crc32c_table();
 
-/// Computes the CRC-32C checksum of `data`.
 pub fn crc32c(data: &[u8]) -> u32 {
     crc32c_join(&[data])
 }

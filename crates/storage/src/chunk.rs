@@ -86,7 +86,6 @@ pub struct ContainerSnapshot {
     pub packed: Vec<u64>,
 }
 
-/// One fixed drop slot inside a chunk.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct DropSlot {
     pub generation: u32,
@@ -97,7 +96,6 @@ pub struct DropSlot {
     pub pickup_delay_ticks: u8,
 }
 
-/// One fixed furnace slot inside a chunk.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct FurnaceSlot {
     pub generation: u32,
@@ -137,7 +135,6 @@ impl FurnaceSlot {
     }
 }
 
-/// One fixed chest slot inside a chunk.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct ChestSlot {
     pub generation: u32,

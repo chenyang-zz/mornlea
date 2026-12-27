@@ -209,6 +209,14 @@ impl ActorPersistence for ActorDouble {
             outstanding: self.outstanding,
         })
     }
+    fn flush_authority(
+        &mut self,
+        _authority: &mut AuthorityState,
+        family: SaveKey,
+        deadline: Deadline,
+    ) -> Result<FlushReport, ServerError> {
+        self.flush(family, deadline)
+    }
 }
 
 struct StoreDouble {

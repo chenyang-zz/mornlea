@@ -1,5 +1,3 @@
-//! Bounded off-tick chunk framing with independent codecs and retryable joins.
-
 use std::collections::VecDeque;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::mpsc::{self, Receiver, SyncSender, TryRecvError, TrySendError};

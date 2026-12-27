@@ -19,9 +19,10 @@ use domain::{
 use protocol::{AdmittedLogin, LoginStart, PlayIntent, admit_login};
 use server::contracts::{
     ActorAux, ActorBody, ActorKey, ActorLifecycle, ActorRecord, ActorRuntime, AgentPlan,
-    AgentRequestId, ChunkKey, CloseReason, CompanionAction, CompanionActionEnvelope, DropRecord,
-    EnvironmentState, PlanStep, ProjectileRecord, Resource, RuleEffect, RuleTunables, RunId,
-    ServerError, ServerLimits, SessionKey, SnapshotId, TickBudget, TransportKind,
+    AgentRequestId, ChunkKey, CloseReason, CompanionAction, CompanionActionEnvelope,
+    CompanionActionEnvelopeParts, DropRecord, EnvironmentState, PlanStep, ProjectileRecord,
+    Resource, RuleEffect, RuleTunables, RuleTunablesParts, RunId, ServerError, ServerLimits,
+    SessionKey, SnapshotId, TickBudget, TransportKind,
 };
 use server::core::companion_chat::CompanionChatPhase;
 use server::core::world::ReadyChunk;
@@ -258,16 +259,26 @@ fn chest_in_chunk(chunk: &mut Chunk, pos: BlockPos, items: [StorageStack; 27]) -
     .unwrap()
 }
 
-#[allow(clippy::too_many_arguments)]
-fn furnace_in_chunk(
-    chunk: &mut Chunk,
+struct FurnaceInChunkParts<'a> {
+    chunk: &'a mut Chunk,
     pos: BlockPos,
     input: StorageStack,
     fuel: StorageStack,
     output: StorageStack,
     burn_ticks: u16,
     progress_ticks: u8,
-) -> ContainerRef {
+}
+
+fn furnace_in_chunk(parts: FurnaceInChunkParts<'_>) -> ContainerRef {
+    let FurnaceInChunkParts {
+        chunk,
+        pos,
+        input,
+        fuel,
+        output,
+        burn_ticks,
+        progress_ticks,
+    } = parts;
     set_cell(chunk, pos, 9);
     let index = domain::chunk_block_index(pos) as u32;
     chunk.furnaces[1] = FurnaceSlot {
@@ -409,17 +420,17 @@ fn chat_envelope(
     tag: u8,
     action: CompanionAction,
 ) -> CompanionActionEnvelope {
-    CompanionActionEnvelope::try_new(
-        id,
-        0,
-        AgentRequestId::try_from_bytes(uuid(tag)).unwrap(),
-        RunId::try_from_bytes(uuid(tag + 1)).unwrap(),
-        SnapshotId::try_from_bytes(uuid(tag + 2)).unwrap(),
+    CompanionActionEnvelope::try_new(CompanionActionEnvelopeParts {
+        companion_id: id,
+        source_tick: 0,
+        request_id: AgentRequestId::try_from_bytes(uuid(tag)).unwrap(),
+        run_id: RunId::try_from_bytes(uuid(tag + 1)).unwrap(),
+        snapshot_id: SnapshotId::try_from_bytes(uuid(tag + 2)).unwrap(),
         generation,
-        1,
-        [0u8; 32],
+        attempt: 1,
+        snapshot_digest: [0u8; 32],
         action,
-    )
+    })
     .unwrap()
 }
 
@@ -2915,19 +2926,19 @@ fn projection_chat_contract_issuer_capture_and_ray() {
     });
     let _ = state.advance_tick(TickBudget::full()).unwrap();
     let base = RuleTunables::source_defaults();
-    let far_reach = RuleTunables::try_new(
-        base.physics(),
-        base.eating_ticks(),
-        base.furnace_burn_ticks(),
-        base.furnace_smelt_ticks(),
-        base.fluid_delay(),
-        base.random_attempts(),
-        40.0,
-        base.eye_height(),
-        base.drop_pickup_delay_ticks(),
-        base.player_drop_pickup_delay_ticks(),
-        base.drop_lifetime_ticks(),
-    )
+    let far_reach = RuleTunables::try_new(RuleTunablesParts {
+        physics: base.physics(),
+        eating_ticks: base.eating_ticks(),
+        furnace_burn_ticks: base.furnace_burn_ticks(),
+        furnace_smelt_ticks: base.furnace_smelt_ticks(),
+        fluid_delay: base.fluid_delay(),
+        random_attempts: base.random_attempts(),
+        interaction_reach: 40.0,
+        eye_height: base.eye_height(),
+        drop_pickup_delay_ticks: base.drop_pickup_delay_ticks(),
+        player_drop_pickup_delay_ticks: base.player_drop_pickup_delay_ticks(),
+        drop_lifetime_ticks: base.drop_lifetime_ticks(),
+    })
     .unwrap();
     stage(&mut state, |context| {
         let mut env = environment(1_000);
@@ -3178,15 +3189,15 @@ fn projection_record_states_inventory_chest_container_crafting_furnace() {
         context.preload_ready_chunk(ReadyChunk::try_new(chunk_key(0, -1), 1, 1, front).unwrap());
         let _chest_ref = chest_ref;
         let mut home = ground_chunk();
-        let furnace_ref = furnace_in_chunk(
-            &mut home,
-            BlockPos::new(0, 66, 1),
-            storage(ITEM_RAW_IRON, 2),
-            storage(ITEM_COAL, 2),
-            StorageStack::default(),
-            0,
-            0,
-        );
+        let furnace_ref = furnace_in_chunk(FurnaceInChunkParts {
+            chunk: &mut home,
+            pos: BlockPos::new(0, 66, 1),
+            input: storage(ITEM_RAW_IRON, 2),
+            fuel: storage(ITEM_COAL, 2),
+            output: StorageStack::default(),
+            burn_ticks: 0,
+            progress_ticks: 0,
+        });
         context.preload_ready_chunk(ReadyChunk::try_new(chunk_key(0, 0), 1, 1, home).unwrap());
         let _furnace_ref = furnace_ref;
     });
@@ -4625,15 +4636,15 @@ fn projection_container_dirty_fixture(
             BlockPos::new(0, 66, -1),
             storage_array(&[(0, ITEM_DIRT, 5)]),
         ),
-        ContainerKind::Furnace => furnace_in_chunk(
-            &mut front,
-            BlockPos::new(0, 66, -1),
-            storage(ITEM_RAW_IRON, 2),
-            StorageStack::default(),
-            StorageStack::default(),
-            0,
-            0,
-        ),
+        ContainerKind::Furnace => furnace_in_chunk(FurnaceInChunkParts {
+            chunk: &mut front,
+            pos: BlockPos::new(0, 66, -1),
+            input: storage(ITEM_RAW_IRON, 2),
+            fuel: StorageStack::default(),
+            output: StorageStack::default(),
+            burn_ticks: 0,
+            progress_ticks: 0,
+        }),
     };
     stage(&mut state, |context| {
         context.preload_ready_chunk(ReadyChunk::try_new(chunk_key(0, -1), 1, 1, front).unwrap());

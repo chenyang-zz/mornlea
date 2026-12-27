@@ -104,7 +104,6 @@ pub fn cast_world_ray(
     }
 }
 
-/// Walks the Horizon-aligned outline ray with a selectable fluid mode.
 pub fn cast_target_ray_with_fluid(
     view: &AuthorityReadView<'_>,
     dimension: Dimension,
@@ -125,7 +124,6 @@ pub fn cast_target_ray_with_fluid(
     )
 }
 
-/// Walks the Horizon-aligned outline ray ignoring fluids.
 pub fn cast_target_ray(
     view: &AuthorityReadView<'_>,
     dimension: Dimension,

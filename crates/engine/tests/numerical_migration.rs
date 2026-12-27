@@ -1,28 +1,21 @@
-#[allow(dead_code)]
 #[path = "numerical_migration/worldgen_chunk.rs"]
 mod worldgen_chunk;
 
-#[allow(dead_code)]
 #[path = "numerical_migration/worldgen_probe.rs"]
 mod worldgen_probe;
 
-#[allow(dead_code)]
 #[path = "numerical_migration/tree_blocks.rs"]
 mod tree_blocks;
 
-#[allow(dead_code)]
 #[path = "numerical_migration/lod.rs"]
 mod lod;
 
-#[allow(dead_code)]
 #[path = "numerical_migration/mesh.rs"]
 mod mesh;
 
-#[allow(dead_code)]
 #[path = "numerical_migration/path_grid.rs"]
 mod path_grid;
 
-#[allow(dead_code)]
 #[path = "numerical_migration/path_search.rs"]
 mod path_search;
 

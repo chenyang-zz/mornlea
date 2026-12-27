@@ -1,5 +1,3 @@
-//! Environment rule provider: the authoritative climate clock.
-
 use domain::{Season, Weather, WorldState, WorldStateParts};
 
 use crate::core::contracts::{

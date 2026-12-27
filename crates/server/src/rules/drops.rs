@@ -1,5 +1,3 @@
-//! Checked player drop commands, Ready drop aging and atomic pickup settlement.
-
 use crate::core::actor_motion::actor_body_height;
 use crate::core::command_outcome::{CommandDisposition, CommandResult};
 use crate::core::contracts::{
@@ -24,8 +22,6 @@ struct PickupCandidate {
     height: f32,
 }
 
-/// The batch call validates its shape; the reducer passes active Ready keys
-/// separately because the frozen call record has no interest-set field.
 pub fn run(ctx: &mut TickContext<'_>, call: RuleCall<'_>) -> Result<PhaseReport, ServerError> {
     if call.actor.is_some() || call.internal.is_some() {
         return Err(ServerError::InvalidInput { field: "phase" });

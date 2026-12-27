@@ -104,6 +104,14 @@ pub(crate) struct NearScheduler {
     next_job_id: u64,
 }
 
+pub(crate) struct NearDispatch<'a> {
+    pub(crate) world: &'a WorldConfirmed,
+    pub(crate) dimension: Dimension,
+    pub(crate) predicted_break: Option<BlockPos>,
+    pub(crate) registry: &'a Arc<MeshRegistry>,
+    pub(crate) budget: ClientWorkBudget,
+}
+
 impl NearScheduler {
     pub(crate) fn new(epoch: SessionEpoch, limits: ClientLimits) -> Self {
         Self {
@@ -115,17 +123,19 @@ impl NearScheduler {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
     pub(crate) fn dispatch(
         &mut self,
-        world: &WorldConfirmed,
-        dimension: Dimension,
-        predicted_break: Option<BlockPos>,
-        registry: &Arc<MeshRegistry>,
+        request: NearDispatch<'_>,
         publisher: &mut TerrainPublisher,
         queue: &mut PreparationQueue,
-        budget: ClientWorkBudget,
     ) -> Result<usize, ClientError> {
+        let NearDispatch {
+            world,
+            dimension,
+            predicted_break,
+            registry,
+            budget,
+        } = request;
         let allowance = usize::from(budget.meshes());
         if allowance == 0 && !queue.streaming_near() {
             return Ok(0);

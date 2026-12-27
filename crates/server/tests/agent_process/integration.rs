@@ -18,12 +18,14 @@ use server::contracts::{
     CancelRequest, Clock, CompanionAction, Deadline, LeaseId, LeasedIdentity, ServerError,
     SnapshotPort,
 };
-use server::core::companion_ingress::{CompanionIngress, CompanionTaskGate};
+use server::core::companion_ingress::{
+    CompanionIngress, CompanionTaskGate, CompanionTaskGateParts,
+};
 
 use super::process::{
-    StepClock, acquire_lease, await_block_marker, client_id, companion_id, drain_plan_until,
-    namespace_id, operation, plan_snapshot, plan_world, poll_request_until, request_id, run_id,
-    serve_mcp, spawn_helper, target_pos, wall_deadline_ms,
+    BlockMarkerWait, StepClock, acquire_lease, await_block_marker, client_id, companion_id,
+    drain_plan_until, namespace_id, operation, plan_snapshot, plan_world, poll_request_until,
+    request_id, run_id, serve_mcp, spawn_helper, target_pos, wall_deadline_ms,
 };
 
 pub(super) static HELPER_SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
@@ -104,15 +106,15 @@ fn rust_plan_python_mcp_and_authority() {
 
     let snapshot_id = envelope.snapshot_id;
     let mut ingress = CompanionIngress::try_new().expect("ingress");
-    let gate = CompanionTaskGate::try_new(
-        envelope.companion_id,
-        envelope.request_id,
-        envelope.run_id,
-        envelope.snapshot_id,
-        envelope.snapshot_digest,
-        envelope.generation,
-        envelope.attempt,
-    )
+    let gate = CompanionTaskGate::try_new(CompanionTaskGateParts {
+        companion_id: envelope.companion_id,
+        request_id: envelope.request_id,
+        run_id: envelope.run_id,
+        snapshot_id: envelope.snapshot_id,
+        snapshot_digest: envelope.snapshot_digest,
+        generation: envelope.generation,
+        attempt: envelope.attempt,
+    })
     .expect("task gate");
     let receipt = ingress
         .admit(&gate, 99, envelope)
@@ -124,7 +126,8 @@ fn rust_plan_python_mcp_and_authority() {
         "drain completes its own registration exactly once"
     );
     snapshots.close().expect("registry closes");
-    mcp.close();
+    mcp.close_until(Deadline::at(Instant::now() + Duration::from_secs(5)))
+        .expect("mcp closes");
     assert!(
         mcp.wait_done(Duration::from_secs(5)).is_some(),
         "model serve loop settles"
@@ -317,17 +320,17 @@ fn block_cancel_deadline_and_shutdown() {
         .dispatch_plan(&mut agent, &mut snapshots, &*clock, dispatch(40, 41, 200))
         .expect("blocking dispatch admits");
     assert_eq!(first.attempt, 1);
-    await_block_marker(
-        &mut host,
-        &mut agent,
-        &mut snapshots,
-        &mcp,
-        &clock,
-        child.marker(),
-        request_id(40),
-        Duration::from_secs(10),
-        "first block",
-    );
+    await_block_marker(BlockMarkerWait {
+        host: &mut host,
+        agent: &mut agent,
+        snapshots: &mut snapshots,
+        mcp: &mcp,
+        clock: &clock,
+        marker: child.marker(),
+        request_id: request_id(40),
+        timeout: Duration::from_secs(10),
+        what: "first block",
+    });
     assert!(
         cancel_run_until(&mut agent, lease_id, 42, 41, Duration::from_secs(10)),
         "connected run is cancelled remotely"
@@ -354,17 +357,17 @@ fn block_cancel_deadline_and_shutdown() {
     let second = host
         .dispatch_plan(&mut agent, &mut snapshots, &*clock, dispatch(44, 45, 201))
         .expect("second blocking dispatch admits");
-    await_block_marker(
-        &mut host,
-        &mut agent,
-        &mut snapshots,
-        &mcp,
-        &clock,
-        child.marker(),
-        request_id(44),
-        Duration::from_secs(10),
-        "second block",
-    );
+    await_block_marker(BlockMarkerWait {
+        host: &mut host,
+        agent: &mut agent,
+        snapshots: &mut snapshots,
+        mcp: &mcp,
+        clock: &clock,
+        marker: child.marker(),
+        request_id: request_id(44),
+        timeout: Duration::from_secs(10),
+        what: "second block",
+    });
     let retained_before = agent.retained_requests();
     let cancel_started = Instant::now();
     agent
@@ -476,7 +479,8 @@ fn block_cancel_deadline_and_shutdown() {
             .is_err(),
         "closed registry admits nothing"
     );
-    mcp.close();
+    mcp.close_until(Deadline::at(Instant::now() + Duration::from_secs(5)))
+        .expect("mcp closes");
     assert!(
         mcp.wait_done(Duration::from_secs(5)).is_some(),
         "model serve loop settles"

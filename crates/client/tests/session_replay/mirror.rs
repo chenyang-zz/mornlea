@@ -2001,16 +2001,16 @@ fn freshness_mixed_actor_states_preserve_original_packet_and_projection_ordinals
         let epoch = mirror.mirror().epoch();
         let revision = mirror.mirror().revision();
         let input = InputProjectionState::try_new(1).unwrap();
-        let player = PlayerProjectionState::try_new(
+        let player = PlayerProjectionState::try_new(client::prediction::PlayerProjectionParts {
             epoch,
             revision,
-            Pose::try_new([0.0, 64.0, 0.0], 0.0, 0.0).unwrap(),
-            None,
-            vec![],
-            None,
-            None,
-            MovementIntent::try_new(None, false).unwrap(),
-        )
+            confirmed_pose: Pose::try_new([0.0, 64.0, 0.0], 0.0, 0.0).unwrap(),
+            predicted_pose: None,
+            journal: vec![],
+            correction: None,
+            look_ray: None,
+            movement: MovementIntent::try_new(None, false).unwrap(),
+        })
         .unwrap();
         let audio = AudioProjectionState::try_new().unwrap();
         let lifecycle = LifecycleProjectionState::try_new(1).unwrap();
@@ -2021,19 +2021,19 @@ fn freshness_mixed_actor_states_preserve_original_packet_and_projection_ordinals
         )
         .unwrap();
         let limits = ClientLimits::try_new().unwrap();
-        let view = ProjectionView::try_new(
-            mirror.mirror(),
-            mirror.observations(),
-            &input,
-            &player,
-            &audio,
-            &lifecycle,
-            &diagnostics,
-            epoch,
-            revision,
-            1,
-            &limits,
-        )
+        let view = ProjectionView::try_new(client::presentation::ProjectionViewParts {
+            mirror: mirror.mirror(),
+            observations: mirror.observations(),
+            input: &input,
+            player: &player,
+            audio: &audio,
+            lifecycle: &lifecycle,
+            diagnostics: &diagnostics,
+            frame_epoch: epoch,
+            frame_revision: revision,
+            frame_index: 1,
+            limits: &limits,
+        })
         .unwrap();
         let records = match kind {
             0 => project_hostile(&view),

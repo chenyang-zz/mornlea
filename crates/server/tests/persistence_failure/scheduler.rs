@@ -6,7 +6,7 @@ use domain::{ChunkPos, Dimension, PlayerId};
 use server::contracts::{
     AckReport, ChunkKey, Clock, Deadline, DiskBackend, Operation, OwnedSnapshot, Resource,
     SaveAuthority, SaveBudget, SaveCompletion, SaveKey, SaveMode, SaveRequest, SaveStats,
-    SaveTicket, SaveUrgency, SaveValue, ServerError, StoreHandle, StoreLimits,
+    SaveTicket, SaveUrgency, SaveValue, ServerError, StoreHandle, StoreLimits, StoreLimitsParts,
 };
 use server::store::mailbox::StoreMailbox;
 use server::store::scheduler::{
@@ -25,7 +25,17 @@ const TEST_BASE: u64 = 20;
 const TEST_MAX: u64 = 1200;
 
 fn accepted_limits() -> StoreLimits {
-    StoreLimits::try_new(2, 16, 3, 3, 3, 1, 8, 4_194_304).expect("accepted maxima")
+    StoreLimits::try_new(StoreLimitsParts {
+        workers: 2,
+        player_snapshots: 16,
+        companion_snapshots: 3,
+        hostile_snapshots: 3,
+        passive_snapshots: 3,
+        metadata_snapshots: 1,
+        max_owned_chunks: 8,
+        max_owned_encoded_bytes: 4_194_304,
+    })
+    .expect("accepted maxima")
 }
 
 fn uuid(tag: u8) -> [u8; 16] {
@@ -652,7 +662,17 @@ fn selection_first_oversized() {
     );
 
     let (backend, _script) = BackendDouble::new();
-    let tiny = StoreLimits::try_new(2, 16, 3, 3, 3, 1, 8, 100).expect("tiny byte ceiling");
+    let tiny = StoreLimits::try_new(StoreLimitsParts {
+        workers: 2,
+        player_snapshots: 16,
+        companion_snapshots: 3,
+        hostile_snapshots: 3,
+        passive_snapshots: 3,
+        metadata_snapshots: 1,
+        max_owned_chunks: 8,
+        max_owned_encoded_bytes: 100,
+    })
+    .expect("tiny byte ceiling");
     let mut store = scheduler(backend, tiny, 512 << 20);
     let mut authority = AuthorityDouble::new();
     authority.add_dirty(chunk_snapshot(0, 1, SaveUrgency::Autosave));

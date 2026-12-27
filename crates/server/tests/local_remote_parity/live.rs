@@ -261,7 +261,17 @@ fn held_read(kind: TransportKind, defer_login_input: bool) {
 }
 
 fn store_limits() -> StoreLimits {
-    StoreLimits::try_new(2, 16, 3, 3, 3, 1, 8, 4_194_304).unwrap()
+    StoreLimits::try_new(StoreLimitsParts {
+        workers: 2,
+        player_snapshots: 16,
+        companion_snapshots: 3,
+        hostile_snapshots: 3,
+        passive_snapshots: 3,
+        metadata_snapshots: 1,
+        max_owned_chunks: 8,
+        max_owned_encoded_bytes: 4_194_304,
+    })
+    .unwrap()
 }
 fn scheduler<B: DiskBackend + Send + 'static>(backend: B) -> AutosaveScheduler<B> {
     AutosaveScheduler::try_new(

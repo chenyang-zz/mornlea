@@ -84,33 +84,35 @@ pub struct ProjectionView<'a> {
     limits: &'a ClientLimits,
 }
 
+#[derive(Clone, Copy)]
+pub struct ProjectionViewParts<'a> {
+    pub mirror: &'a ConfirmedMirror,
+    pub observations: &'a [AcceptedObservation],
+    pub input: &'a InputProjectionState,
+    pub player: &'a crate::prediction::PlayerProjectionState,
+    pub audio: &'a AudioProjectionState,
+    pub lifecycle: &'a LifecycleProjectionState,
+    pub diagnostics: &'a DiagnosticProjectionState,
+    pub frame_epoch: SessionEpoch,
+    pub frame_revision: ConfirmedRevision,
+    pub frame_index: u64,
+    pub limits: &'a ClientLimits,
+}
+
 impl<'a> ProjectionView<'a> {
-    #[allow(clippy::too_many_arguments)]
-    pub fn try_new(
-        mirror: &'a ConfirmedMirror,
-        observations: &'a [AcceptedObservation],
-        input: &'a InputProjectionState,
-        player: &'a crate::prediction::PlayerProjectionState,
-        audio: &'a AudioProjectionState,
-        lifecycle: &'a LifecycleProjectionState,
-        diagnostics: &'a DiagnosticProjectionState,
-        frame_epoch: SessionEpoch,
-        frame_revision: ConfirmedRevision,
-        frame_index: u64,
-        limits: &'a ClientLimits,
-    ) -> Result<Self, ClientError> {
+    pub fn try_new(parts: ProjectionViewParts<'a>) -> Result<Self, ClientError> {
         Ok(Self {
-            mirror,
-            observations,
-            input,
-            player,
-            audio,
-            lifecycle,
-            diagnostics,
-            frame_epoch,
-            frame_revision,
-            frame_index,
-            limits,
+            mirror: parts.mirror,
+            observations: parts.observations,
+            input: parts.input,
+            player: parts.player,
+            audio: parts.audio,
+            lifecycle: parts.lifecycle,
+            diagnostics: parts.diagnostics,
+            frame_epoch: parts.frame_epoch,
+            frame_revision: parts.frame_revision,
+            frame_index: parts.frame_index,
+            limits: parts.limits,
         })
     }
 

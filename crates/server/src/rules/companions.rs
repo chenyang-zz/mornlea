@@ -1,5 +1,3 @@
-//! Companion action execution: intent validation, shared-exit motion, atomic placement.
-
 use domain::{
     BlockPos, CompanionId, FiniteVec3, LookAngles, MotionState, MotionStateParts, registered_block,
 };

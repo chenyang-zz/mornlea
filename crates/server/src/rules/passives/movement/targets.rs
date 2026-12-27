@@ -174,26 +174,25 @@ fn pick_random_standable(
             continue;
         };
         let start_y = feet.y().saturating_add(dy).clamp(min_y, max_y);
-        if let Some(cy) = snap_standable_y(
+        if let Some(cy) = snap_standable_y(StandableSnap {
             view,
             dimension,
-            cx,
-            cz,
-            feet.y(),
+            x: cx,
+            z: cz,
+            origin_y: feet.y(),
             start_y,
             min_y,
             max_y,
             avoid_water,
-        ) {
+        }) {
             return Some(BlockPos::new(cx, cy, cz));
         }
     }
     None
 }
 
-#[allow(clippy::too_many_arguments)]
-fn snap_standable_y(
-    view: &AuthorityReadView<'_>,
+struct StandableSnap<'a, 'view> {
+    view: &'a AuthorityReadView<'view>,
     dimension: Dimension,
     x: i32,
     z: i32,
@@ -202,7 +201,20 @@ fn snap_standable_y(
     min_y: i32,
     max_y: i32,
     avoid_water: bool,
-) -> Option<i32> {
+}
+
+fn snap_standable_y(snap: StandableSnap<'_, '_>) -> Option<i32> {
+    let StandableSnap {
+        view,
+        dimension,
+        x,
+        z,
+        origin_y,
+        start_y,
+        min_y,
+        max_y,
+        avoid_water,
+    } = snap;
     let valid = |y: i32| {
         let pos = BlockPos::new(x, y, z);
         if avoid_water {

@@ -1,5 +1,3 @@
-//! Session admission, bounded sequenced intake, and the control plane.
-
 use domain::{CommandEnvelope, CommandOrderScratch, order_commands};
 use protocol::{AdmittedLogin, PlayIntent};
 
@@ -81,7 +79,6 @@ pub fn attach_trusted_observer(state: &mut AuthorityState) -> Result<SessionKey,
     state.attach_trusted_observer()
 }
 
-/// Detaches one trusted observer between ticks.
 pub fn detach_trusted_observer(
     state: &mut AuthorityState,
     session: SessionKey,

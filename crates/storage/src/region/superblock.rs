@@ -1,6 +1,5 @@
 use super::*;
 
-/// Encodes the region superblock for `key`.
 pub fn encode_superblock(key: RegionKey) -> [u8; SUPERBLOCK_LENGTH] {
     let mut encoded = [0u8; SUPERBLOCK_LENGTH];
     encode_superblock_into(key, &mut encoded).expect("fixed superblock output capacity");

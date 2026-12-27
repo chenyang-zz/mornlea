@@ -1,5 +1,3 @@
-//! Actor trampling of farmland and snow-layer footprints.
-
 use std::collections::BTreeMap;
 
 use domain::{BlockPos, Dimension, FiniteVec3};
@@ -39,7 +37,6 @@ fn is_crop(block: u16) -> bool {
     (37..=44).contains(&block) || (46..=53).contains(&block) || (54..=61).contains(&block)
 }
 
-/// One collected footprint candidate cell.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct FootprintCell {
     pub dimension: Dimension,
@@ -54,7 +51,6 @@ pub struct TrampleCandidate {
 
 const TRAMPLE_SALT: u64 = 0x7a4d_0e1b_5f2c_8a91;
 
-/// Settlement outcome of [`commit_trample`].
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum TrampleCommit {
     Complete,
@@ -62,7 +58,6 @@ pub enum TrampleCommit {
     Refused,
 }
 
-/// The frozen batch entry for both footprint phases.
 pub fn run(_ctx: &mut TickContext<'_>, call: RuleCall<'_>) -> Result<PhaseReport, ServerError> {
     if (!matches!(call.phase, RulePhase::Trample | RulePhase::SnowFootprint))
         || call.actor.is_some()

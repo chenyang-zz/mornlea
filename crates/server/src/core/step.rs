@@ -1,5 +1,3 @@
-//! Serial authoritative tick reducer.
-
 use std::collections::BTreeSet;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
@@ -30,7 +28,7 @@ pub use schedules::feed_fluid_schedule;
 mod mailbox;
 use mailbox::drain_mailbox;
 mod dispatch;
-use dispatch::dispatch_rows;
+use dispatch::{DispatchRows, dispatch_rows};
 mod commands;
 use commands::admit_command;
 mod interaction;
@@ -229,16 +227,16 @@ fn reduce_tick_to_commit(
         for action in companions {
             context.push_companion_action(action);
         }
-        dispatch_rows(
-            &mut context,
+        dispatch_rows(DispatchRows {
+            context: &mut context,
             tick,
-            &drained.dispatched,
-            &mut fluid_schedule,
-            &mut source_companions,
-            &mut source_players,
-            &mut passive_snow,
-            &mut goals,
-        )?;
+            dispatched: &drained.dispatched,
+            fluid_schedule: &mut fluid_schedule,
+            source_companions: &mut source_companions,
+            source_players: &mut source_players,
+            passive_snow: &mut passive_snow,
+            goals: &mut goals,
+        })?;
         let overlay = context.viewer_leases();
         let (hits, events): (Vec<_>, Vec<_>) = context
             .drain_events()

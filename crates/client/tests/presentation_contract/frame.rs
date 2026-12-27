@@ -303,16 +303,16 @@ fn forward(yaw: f32) -> PlayerControl {
 }
 
 fn idle_player(value: u64, revision: ConfirmedRevision) -> PlayerProjectionState {
-    PlayerProjectionState::try_new(
-        epoch(value),
+    PlayerProjectionState::try_new(client::prediction::PlayerProjectionParts {
+        epoch: epoch(value),
         revision,
-        Pose::try_new([0.5, 0.0, 0.5], 0.2, -0.1).expect("finite fixture pose"),
-        None,
-        Vec::new(),
-        None,
-        None,
-        MovementIntent::try_new(None, true).expect("checked movement intent"),
-    )
+        confirmed_pose: Pose::try_new([0.5, 0.0, 0.5], 0.2, -0.1).expect("finite fixture pose"),
+        predicted_pose: None,
+        journal: Vec::new(),
+        correction: None,
+        look_ray: None,
+        movement: MovementIntent::try_new(None, true).expect("checked movement intent"),
+    })
     .expect("checked player projection state")
 }
 
@@ -396,19 +396,19 @@ impl FrameFixture {
         revision: ConfirmedRevision,
         index: u64,
     ) -> ProjectionView<'a> {
-        ProjectionView::try_new(
-            self.mirror.mirror(),
-            &self.observations,
-            self.input_owner.projection(),
-            player_state,
-            &self.audio,
-            &self.lifecycle,
-            &self.diagnostics,
-            self.epoch,
-            revision,
-            index,
-            &self.limits,
-        )
+        ProjectionView::try_new(client::presentation::ProjectionViewParts {
+            mirror: self.mirror.mirror(),
+            observations: &self.observations,
+            input: self.input_owner.projection(),
+            player: player_state,
+            audio: &self.audio,
+            lifecycle: &self.lifecycle,
+            diagnostics: &self.diagnostics,
+            frame_epoch: self.epoch,
+            frame_revision: revision,
+            frame_index: index,
+            limits: &self.limits,
+        })
         .expect("projection view")
     }
 

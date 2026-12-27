@@ -1,5 +1,3 @@
-//! Validated compact chunk bases prepared away from the authoritative tick.
-
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
