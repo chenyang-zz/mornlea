@@ -16,7 +16,6 @@ dependencies = [
 
 [project.scripts]
 mornlea-agent = "app.gateway.cli:entrypoint"
-mornlea-companion-agent = "app.gateway.cli_compat:entrypoint"
 
 [tool.uv.sources]
 mornlea-harness = { workspace = true }

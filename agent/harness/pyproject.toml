@@ -24,5 +24,5 @@ dependencies = [
 packages = ["src/harness"]
 
 [tool.hatch.build.targets.wheel.force-include]
-"../../../packages/contracts/companion-agent/mcp-v1/manifest.json" = "harness/_contracts/mcp-v1/manifest.json"
-"../../../packages/contracts/companion-agent/mcp-v1/schema.json" = "harness/_contracts/mcp-v1/schema.json"
+"../../contracts/companion-agent/mcp-v1/manifest.json" = "harness/_contracts/mcp-v1/manifest.json"
+"../../contracts/companion-agent/mcp-v1/schema.json" = "harness/_contracts/mcp-v1/schema.json"

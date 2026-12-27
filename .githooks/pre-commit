@@ -32,10 +32,10 @@ parent=$(git rev-parse --verify -q HEAD || git hash-object -t tree /dev/null)
         esac
     done < "$candidate/sources"
     if (( ${#rust[@]} )); then
-        (cd packages/engine && rustfmt --edition 2024 --config skip_children=true "${rust[@]}")
+        rustfmt --edition 2024 --config skip_children=true "${rust[@]}"
     fi
     if (( ${#python[@]} )); then
-        uv run --locked --only-dev --project packages/agent ruff format --force-exclude "${python[@]}"
+        uv run --locked --only-dev --project agent ruff format --force-exclude "${python[@]}"
     fi
 
     git --literal-pathspecs add -u --pathspec-from-file="$candidate/sources" --pathspec-file-nul

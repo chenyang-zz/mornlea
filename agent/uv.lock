@@ -6,7 +6,6 @@ requires-python = "==3.12.*"
 members = [
     "mornlea-agent",
     "mornlea-agent-app",
-    "mornlea-extension-api",
     "mornlea-harness",
 ]
 
@@ -603,7 +602,6 @@ version = "0.1.0"
 source = { virtual = "." }
 dependencies = [
     { name = "mornlea-agent-app" },
-    { name = "mornlea-extension-api" },
     { name = "mornlea-harness" },
     { name = "pydantic" },
 ]
@@ -619,7 +617,6 @@ dev = [
 [package.metadata]
 requires-dist = [
     { name = "mornlea-agent-app", editable = "app" },
-    { name = "mornlea-extension-api", editable = "extension-api" },
     { name = "mornlea-harness", editable = "harness" },
     { name = "pydantic", specifier = ">=2.12.5,<3" },
 ]
@@ -650,17 +647,6 @@ requires-dist = [
     { name = "pydantic", specifier = ">=2.12.5,<3" },
     { name = "uvicorn", specifier = ">=0.41.0,<1" },
 ]
-
-[[package]]
-name = "mornlea-extension-api"
-version = "0.1.0"
-source = { editable = "extension-api" }
-dependencies = [
-    { name = "pydantic" },
-]
-
-[package.metadata]
-requires-dist = [{ name = "pydantic", specifier = ">=2.12.5,<3" }]
 
 [[package]]
 name = "mornlea-harness"

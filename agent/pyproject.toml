@@ -5,7 +5,6 @@ description = "Mornlea agent workspace root (virtual)"
 requires-python = ">=3.12,<3.13"
 dependencies = [
   "mornlea-agent-app",
-  "mornlea-extension-api",
   "mornlea-harness",
   "pydantic>=2.12.5,<3",
 ]
@@ -14,11 +13,10 @@ dependencies = [
 package = false
 
 [tool.uv.workspace]
-members = ["app", "harness", "extension-api"]
+members = ["app", "harness"]
 
 [tool.uv.sources]
 mornlea-agent-app = { workspace = true }
-mornlea-extension-api = { workspace = true }
 mornlea-harness = { workspace = true }
 
 [dependency-groups]
@@ -32,8 +30,8 @@ dev = [
 [tool.mypy]
 python_version = "3.12"
 strict = true
-packages = ["app", "harness", "extension_api"]
-mypy_path = ["app/src", "harness/src", "extension-api/src"]
+packages = ["app", "harness"]
+mypy_path = ["app/src", "harness/src"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
@@ -46,4 +44,4 @@ line-length = 100
 select = ["B", "E", "F", "I", "UP"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["app", "extension_api", "harness"]
+known-first-party = ["app", "harness"]
