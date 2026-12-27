@@ -5,7 +5,7 @@ Mornlea is an independent voxel survival game built on a single Rust workspace (
 ## Workspace layout
 
 - `Cargo.toml`, `rust-toolchain.toml`, `crates/`: root Rust workspace (Rust 1.97.1) with `domain`, `engine`, `world`, `protocol`, `storage`, `client`, `server`, and `godot`.
-- `godot/`: Godot 4.7.2 desktop client driven by pure Rust (`godot-rust`).
+- `godot/`: Godot 4.8 desktop client driven by pure Rust (`godot-rust`).
 - `agent/`: optional Python 3.12 companion agent service (`app/`, `harness/`, `tests/`, `uv.lock`).
 - `contracts/companion-agent/`: shared loopback HTTP v1 and MCP v1 JSON schemas.
 - `assets/`, `testdata/`, `tests/`: Pastelcraft and model sources, active runtime corpus (`testdata/runtime-migration/`), and workspace corpus test (`tests/runtime_corpus.rs`).

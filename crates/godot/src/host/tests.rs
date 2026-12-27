@@ -50,7 +50,7 @@ fn catalog_plan_orders_desktop_features_deterministically() {
             &[],
             &["lifecycle@1.0"],
             false,
-            false,
+            true,
         ),
         manifest("platform.desktop.input", &[], &["input@1.0"], true, true),
         manifest(
@@ -58,7 +58,7 @@ fn catalog_plan_orders_desktop_features_deterministically() {
             &["platform.desktop.lifecycle"],
             &["audio-cues@1.0"],
             false,
-            false,
+            true,
         ),
         manifest("session", &[], &["session@1.0"], true, true),
         manifest(
@@ -83,6 +83,27 @@ fn catalog_plan_orders_desktop_features_deterministically() {
             true,
         ),
         manifest(
+            "chat",
+            &["session"],
+            &["session@1.0", "world-ui@1.0", "input@1.0"],
+            false,
+            true,
+        ),
+        manifest(
+            "containers",
+            &["session"],
+            &["session@1.0", "inventory-ui@1.0", "input@1.0"],
+            false,
+            true,
+        ),
+        manifest(
+            "menus",
+            &["session"],
+            &["session@1.0", "world-ui@1.0", "player-view@1.0"],
+            false,
+            true,
+        ),
+        manifest(
             "ui",
             &["session"],
             &[
@@ -102,16 +123,18 @@ fn catalog_plan_orders_desktop_features_deterministically() {
         vec![
             "session",
             "actors",
+            "chat",
+            "containers",
+            "menus",
+            "platform.desktop.lifecycle",
+            "platform.desktop.audio",
             "platform.desktop.input",
             "player_view",
             "ui",
             "world",
         ]
     );
-    assert_eq!(
-        plan.disabled,
-        vec!["platform.desktop.audio", "platform.desktop.lifecycle"]
-    );
+    assert!(plan.disabled.is_empty());
     assert!(plan.to_json().contains("\"ok\":true"));
 }
 

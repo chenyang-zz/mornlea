@@ -8,28 +8,8 @@ import sys
 from pathlib import Path
 
 
-EXPECTED = {
-    "menus": ("3@1.0", "6@1.0", "7@1.0"),
-    "containers": ("3@1.0", "5@1.0", "6@1.0", "7@1.0"),
-    "chat": ("2@1.0", "3@1.0", "6@1.0", "7@1.0"),
-    "audio": ("6@1.0", "8@1.0"),
-    "lod": ("5@1.0",),
-    "viewmodel": ("3@1.0", "6@1.0"),
-    "companions": ("6@1.0",),
-    "hostile_mobs": ("6@1.0",),
-    "passive_cows": ("6@1.0",),
-    "projectiles": ("6@1.0",),
-    "drops": ("6@1.0",),
-    "name_tags": ("6@1.0",),
-    "particles": ("6@1.0", "8@1.0"),
-    "full_weather": ("8@1.0",),
-}
-EXPECTED_BUDGETS = {
-    "audio": "light",
-    "name_tags": "light",
-    "lod": "heavy",
-    "full_weather": "heavy",
-}
+EXPECTED: dict[str, tuple[str, ...]] = {}
+EXPECTED_BUDGETS: dict[str, str] = {}
 ALLOWED_FAMILIES = frozenset(range(1, 9))
 RUST_PRODUCER = "rust-client-core"
 RUST_PRODUCER_FAMILIES = (

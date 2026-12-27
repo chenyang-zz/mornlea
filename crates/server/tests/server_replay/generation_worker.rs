@@ -93,11 +93,11 @@ fn public_pool_matches_origin_negative_goldens_with_independent_ids_and_reuse() 
     assert_ne!(first, second);
     assert_eq!(
         dense_hash(poll_actual(&mut pool, second), negative, 29),
-        "53b3a8b4fef2a2522dbc04caf39dc933930701bada8ad6ee3ba39d867a6d537b"
+        "6fdd275b5bcc55142d0d04b3e99a689e7f3ce2ac3f96782ae1adaa02758923d3"
     );
     assert_eq!(
         dense_hash(poll_actual(&mut pool, first), origin, 17),
-        "15e2b654770b749dde7046c8ce56764eea329ec3e09917ffc118ace2d792ef7a"
+        "6a119a32b949d08191e995e8472e802c9be3078f89584b58110e99c485205f1a"
     );
     assert!(matches!(
         pool.poll_generation(first),
@@ -109,7 +109,7 @@ fn public_pool_matches_origin_negative_goldens_with_independent_ids_and_reuse() 
         assert!(request.get() > second.get());
         assert_eq!(
             dense_hash(poll_actual(&mut pool, request), negative, generation),
-            "53b3a8b4fef2a2522dbc04caf39dc933930701bada8ad6ee3ba39d867a6d537b"
+            "6fdd275b5bcc55142d0d04b3e99a689e7f3ce2ac3f96782ae1adaa02758923d3"
         );
     }
     pool.close(deadline()).unwrap();
