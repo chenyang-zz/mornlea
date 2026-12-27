@@ -174,19 +174,10 @@ fn resolve_mine_inner(
                         item,
                         harvest::carrot(seed, view.tick(), dimension, observed.pos),
                     )),
-                    COPPER_ORE | DEEPSLATE_COPPER_ORE => stacks.push(output_stack(
+                    block => stacks.push(output_stack(
                         item,
-                        harvest::copper_ore(seed, view.tick(), dimension, observed.pos),
+                        ore_or_single_drop_count(block, seed, view.tick(), dimension, observed.pos),
                     )),
-                    REDSTONE_ORE | DEEPSLATE_REDSTONE_ORE => stacks.push(output_stack(
-                        item,
-                        harvest::redstone_ore(seed, view.tick(), dimension, observed.pos),
-                    )),
-                    LAPIS_ORE | DEEPSLATE_LAPIS_ORE => stacks.push(output_stack(
-                        item,
-                        harvest::lapis_ore(seed, view.tick(), dimension, observed.pos),
-                    )),
-                    _ => stacks.push(output_stack(item, 1)),
                 }
             }
             BlockDrop::Standard(_) | BlockDrop::GravelOrFlint | BlockDrop::None => {}

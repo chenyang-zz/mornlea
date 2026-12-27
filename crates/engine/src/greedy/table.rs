@@ -4,6 +4,9 @@ use crate::input::MeshInput;
 use crate::native::contracts::{MeshModel, MeshRegistry};
 use crate::quad::plant_material;
 
+const _: () = assert!(MAX_REGISTRY_ENTRIES <= 128);
+const _: () = assert!(MAX_REGISTRY_ENTRIES < u8::MAX as usize);
+
 pub(super) const UNKNOWN_ROW: u8 = MAX_REGISTRY_ENTRIES as u8;
 const TABLE_SLOTS: usize = MAX_REGISTRY_ENTRIES + 1;
 
@@ -172,7 +175,7 @@ impl GreedyTable {
     #[inline]
     pub(super) fn face_visible(&self, row: u8, adj: u8) -> bool {
         let col = usize::from(adj);
-        self.vis[usize::from(row)][col >> 6] & (1_u64 << (col & 63)) != 0
+        col < self.len && self.vis[usize::from(row)][col >> 6] & (1_u64 << (col & 63)) != 0
     }
 
     #[inline]

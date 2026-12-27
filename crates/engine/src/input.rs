@@ -4,7 +4,7 @@ const BLOCKS_BYTES: usize = 27 * 4096 * 2;
 const HEIGHTS_PRESENT_BYTES: usize = 9;
 const HEIGHTS_BYTES: usize = 9 * 256 * 2;
 const REGISTRY_ENTRY_BYTES: usize = 20;
-pub(crate) const MAX_REGISTRY_ENTRIES: usize = 256;
+pub(crate) const MAX_REGISTRY_ENTRIES: usize = 128;
 
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum InputError {

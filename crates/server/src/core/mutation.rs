@@ -195,6 +195,21 @@ pub(crate) fn block_drop(block: u16) -> BlockDrop {
     }
 }
 
+pub(super) fn ore_or_single_drop_count(
+    block: u16,
+    seed: i64,
+    tick: u64,
+    dimension: u32,
+    pos: BlockPos,
+) -> u8 {
+    match block {
+        COPPER_ORE | DEEPSLATE_COPPER_ORE => harvest::copper_ore(seed, tick, dimension, pos),
+        REDSTONE_ORE | DEEPSLATE_REDSTONE_ORE => harvest::redstone_ore(seed, tick, dimension, pos),
+        LAPIS_ORE | DEEPSLATE_LAPIS_ORE => harvest::lapis_ore(seed, tick, dimension, pos),
+        _ => 1,
+    }
+}
+
 fn item_broken_form(item: u16) -> Option<u16> {
     match item {
         ITEM_STONE_PICKAXE => Some(ITEM_BROKEN_STONE_PICKAXE),
