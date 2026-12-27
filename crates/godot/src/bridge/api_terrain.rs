@@ -129,6 +129,15 @@ impl MornleaClientBridge {
         });
     }
 
+    pub(crate) fn set_terrain_sky_light_floor_typed(&self, sky_light_floor: f32) {
+        let _ = abi::boundary::guard_native(Self::on_main_thread(), || {
+            if let Some(terrain) = &self.terrain {
+                terrain.set_sky_light_floor(sky_light_floor);
+            }
+            Ok(())
+        });
+    }
+
     fn attach_terrain_resources(
         &self,
         inputs: &TerrainInputs,

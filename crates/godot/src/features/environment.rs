@@ -229,6 +229,10 @@ impl MornleaEnvironmentFeature {
         self.atmosphere.daylight
     }
 
+    pub(crate) fn current_sky_light_floor(&self) -> f32 {
+        self.atmosphere.sky_light_floor
+    }
+
     fn clear(&mut self) {
         self.weather_state = Weather::Clear;
         self.season_state = Season::Spring;
@@ -274,8 +278,10 @@ impl MornleaEnvironmentFeature {
         }
 
         let daylight_variant = Variant::from(atmosphere.daylight);
+        let sky_light_floor_variant = Variant::from(atmosphere.sky_light_floor);
         for material in self.terrain_materials.iter_mut().flatten() {
             material.set_shader_parameter("daylight", &daylight_variant);
+            material.set_shader_parameter("sky_light_floor", &sky_light_floor_variant);
         }
     }
 }

@@ -22,6 +22,7 @@ fn camera(size: usize) -> Camera {
             [0.0, 0.0, -1.0, 0.0],
         ],
         daylight: 1.0,
+        sky_light_floor: 0.0,
     }
 }
 
@@ -170,6 +171,31 @@ fn daylight_and_block_light_use_the_terrain_shader_exposure_and_tone_curve() {
         );
         assert!((out[0][0] - expected).abs() < 1e-6);
     }
+}
+
+#[test]
+fn enclosed_sky_light_floor_lifts_unlit_terrain_without_changing_overworld() {
+    let mut face = quad(2., 0);
+    face.sky = 0;
+    let mut camera = camera(2);
+    camera.daylight = 0.85;
+    let mut out = [[0.; 4]; 4];
+    render(
+        &camera,
+        &[solid(&[face])],
+        &[255; ATLAS_LAYER_BYTES],
+        &mut out,
+    );
+    let unlit = out[0][0];
+    assert!(unlit > 0.0 && unlit < 0.12);
+    camera.sky_light_floor = 4.0 / 15.0;
+    render(
+        &camera,
+        &[solid(&[face])],
+        &[255; ATLAS_LAYER_BYTES],
+        &mut out,
+    );
+    assert!(out[0][0] > 0.3 && out[0][0] > unlit * 3.0);
 }
 
 #[test]

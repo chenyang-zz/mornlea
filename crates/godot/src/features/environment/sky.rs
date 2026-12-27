@@ -5,12 +5,14 @@ use domain::{Dimension, DimensionFacts, FogType, Season, Skybox, Weather};
 pub(crate) const DAY_TICKS: u64 = 24_000;
 pub(crate) const MIN_DAYLIGHT: f32 = 0.08;
 pub(crate) const MAX_DAYLIGHT: f32 = 1.0;
+const ENCLOSED_DAYLIGHT: f32 = 0.85;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct SkyAtmosphere {
     pub(crate) display_time: u16,
     pub(crate) sun_angle: f32,
     pub(crate) daylight: f32,
+    pub(crate) sky_light_floor: f32,
     pub(crate) sky_color: [f32; 3],
     pub(crate) fog_color: [f32; 3],
     pub(crate) fog_density: f32,
@@ -132,6 +134,7 @@ pub(crate) fn compute_atmosphere(
         display_time: wrapped,
         sun_angle,
         daylight,
+        sky_light_floor: 0.0,
         sky_color: clamp_rgb(sky_color),
         fog_color: clamp_rgb(fog_color),
         fog_density,
@@ -143,12 +146,12 @@ pub(crate) fn compute_atmosphere(
 }
 
 fn enclosed_atmosphere(display_time: u16, facts: &DimensionFacts) -> SkyAtmosphere {
-    let daylight =
-        (f32::from(facts.skylight().light_level()) / 15.0).clamp(MIN_DAYLIGHT, MAX_DAYLIGHT);
+    let sky_light_floor = f32::from(facts.skylight().light_level()) / 15.0;
     SkyAtmosphere {
         display_time,
         sun_angle: 0.0,
-        daylight,
+        daylight: ENCLOSED_DAYLIGHT,
+        sky_light_floor,
         sky_color: [0.012, 0.016, 0.028],
         fog_color: [0.024, 0.030, 0.046],
         fog_density: 0.08,
@@ -420,6 +423,12 @@ mod tests {
         );
         assert_eq!(depths_noon.skybox, Dimension::DEPTHS.facts().skybox());
         assert_eq!(depths_noon.fog_type, Dimension::DEPTHS.facts().fog_type());
+        assert_eq!(overworld_noon.sky_light_floor, 0.0);
+        assert_eq!(
+            depths_noon.sky_light_floor,
+            f32::from(Dimension::DEPTHS.facts().skylight().light_level()) / 15.0
+        );
+        assert!(depths_noon.sky_light_floor > 0.0);
         assert!(depths_noon.daylight >= MIN_DAYLIGHT);
         assert!(depths_noon.daylight < overworld_noon.daylight);
         assert!(depths_noon.sky_color[2] < overworld_midnight.sky_color[2]);
@@ -436,6 +445,7 @@ mod tests {
             assert_eq!(fixed.skybox, Dimension::DEPTHS.facts().skybox());
             assert_eq!(fixed.fog_type, Dimension::DEPTHS.facts().fog_type());
             assert_eq!(fixed.daylight, depths_noon.daylight);
+            assert_eq!(fixed.sky_light_floor, depths_noon.sky_light_floor);
             assert_eq!(fixed.sky_color, depths_noon.sky_color);
             assert_eq!(fixed.fog_color, depths_noon.fog_color);
             assert_eq!(fixed.fog_density, depths_noon.fog_density);

@@ -135,6 +135,7 @@ impl Scene {
 pub(super) struct TerrainPass {
     pub(super) scene: Rc<RefCell<Scene>>,
     daylight: Rc<Cell<f32>>,
+    sky_light_floor: Rc<Cell<f32>>,
     callback: Callable,
     instance: Rid,
     _mesh: Gd<QuadMesh>,
@@ -167,8 +168,10 @@ impl TerrainPass {
 
         let scene = Rc::new(RefCell::new(Scene::default()));
         let daylight = Rc::new(Cell::new(1.0));
+        let sky_light_floor = Rc::new(Cell::new(0.0));
         let contents = Rc::clone(&scene);
         let daylight_cell = Rc::clone(&daylight);
+        let sky_light_floor_cell = Rc::clone(&sky_light_floor);
         let mut last_gen = atlas.borrow().0;
         let mut target = Target {
             bytes: PackedByteArray::new(),
@@ -183,13 +186,16 @@ impl TerrainPass {
                 last_gen = atlas_guard.0;
                 scene.invalidate();
             }
-            let drawn = scene.draw(camera(&viewport, daylight_cell.get()), |view, surfaces| {
-                let updated = target.update(view, surfaces, atlas_guard.1.as_slice());
-                if !updated {
-                    godot_error!("could not update the software terrain texture");
-                }
-                updated
-            });
+            let drawn = scene.draw(
+                camera(&viewport, daylight_cell.get(), sky_light_floor_cell.get()),
+                |view, surfaces| {
+                    let updated = target.update(view, surfaces, atlas_guard.1.as_slice());
+                    if !updated {
+                        godot_error!("could not update the software terrain texture");
+                    }
+                    updated
+                },
+            );
             RenderingServer::singleton().instance_set_visible(instance, drawn);
         });
         if server.connect("frame_pre_draw", &callback) != godot::global::Error::OK {
@@ -199,6 +205,7 @@ impl TerrainPass {
         Ok(Self {
             scene,
             daylight,
+            sky_light_floor,
             callback,
             instance,
             _mesh: mesh,
@@ -207,6 +214,10 @@ impl TerrainPass {
 
     pub(super) fn set_daylight(&self, level: f32) {
         self.daylight.set(sanitize_daylight(level));
+    }
+
+    pub(super) fn set_sky_light_floor(&self, level: f32) {
+        self.sky_light_floor.set(sanitize_daylight(level));
     }
 }
 
@@ -239,7 +250,7 @@ pub(super) fn sanitize_daylight(level: f32) -> f32 {
     }
 }
 
-fn camera(viewport: &Gd<Viewport>, daylight: f32) -> Option<Camera> {
+fn camera(viewport: &Gd<Viewport>, daylight: f32, sky_light_floor: f32) -> Option<Camera> {
     if !viewport.is_instance_valid() || !daylight.is_finite() {
         return None;
     }
@@ -259,6 +270,7 @@ fn camera(viewport: &Gd<Viewport>, daylight: f32) -> Option<Camera> {
             std::array::from_fn(|j| projection.cols[j].to_array()[i])
         }),
         daylight,
+        sky_light_floor: sanitize_daylight(sky_light_floor),
     })
 }
 
