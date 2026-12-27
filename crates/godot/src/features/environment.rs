@@ -9,7 +9,7 @@ use godot::prelude::*;
 
 use super::frame_admitted;
 use super::world::{CUTOUT_MATERIAL_PATH, OPAQUE_MATERIAL_PATH, WATER_MATERIAL_PATH};
-use sky::{SkyAtmosphere, compute_atmosphere, display_time_ticks};
+use sky::{SkyAtmosphere, compute_atmosphere};
 
 pub(crate) const WEATHER_CLEAR: i64 = 0;
 pub(crate) const WEATHER_RAIN: i64 = 1;
@@ -189,8 +189,7 @@ impl MornleaEnvironmentFeature {
                     if let WorldUiView::Environment(state) = record.view() {
                         self.weather_state = state.weather();
                         self.season_state = state.season();
-                        self.display_time_ticks =
-                            display_time_ticks(state.world_time_ticks(), state.day_phase_offset());
+                        self.display_time_ticks = state.effective_day_phase();
                         if self.weather_state != Weather::Thunder {
                             self.thunder_flash = 0.0;
                         }

@@ -17,7 +17,7 @@ use domain::{
 
 use crate::host::ui_mode::DesktopUiMode;
 
-use super::input::{ActiveTarget, ContainerClickState, MouseClickButton};
+use super::input::{ActiveTarget, ContainerClickState, MouseClickButton, sync_active_screen};
 use super::layout::{ContainerLayout, HitTarget, SLOT_PITCH, ScreenKind, SlotRole};
 use super::paint::furnace_ratios;
 use super::{ContainersState, HostModeSync};
@@ -511,4 +511,107 @@ fn state_ingests_all_six_inventory_ui_variants_and_emits_host_mode_syncs() {
     assert_eq!(close_personal.intent, ClientIntent::CloseContainer);
     assert_eq!(close_personal.crafting, Some(personal_token));
     assert!(close_personal.container.is_none());
+}
+
+#[test]
+fn token_only_screen_refresh_preserves_hover_and_double_click_tracking() {
+    let chest_a = container_ref(ContainerKind::Chest);
+    let chest_b = ContainerRef::try_new(ChunkPos::new(0, 0), ContainerKind::Chest, 3, 4).unwrap();
+    let token_r1 = ContainerToken::try_new(epoch(), chest_a, ConfirmedRevision::new(1)).unwrap();
+    let token_r2 = ContainerToken::try_new(epoch(), chest_a, ConfirmedRevision::new(2)).unwrap();
+    let token_b = ContainerToken::try_new(epoch(), chest_b, ConfirmedRevision::new(3)).unwrap();
+
+    let mut active_screen = None;
+    let mut clicks = ContainerClickState::default();
+    let mut hovered_slot = None;
+
+    let open = sync_active_screen(
+        &mut active_screen,
+        &mut clicks,
+        &mut hovered_slot,
+        Some((ScreenKind::Chest, ActiveTarget::Container(token_r1))),
+    );
+    assert!(open.screen_changed && open.became_open && open.now_open);
+
+    hovered_slot = Some(4);
+    assert_eq!(
+        clicks.on_mouse_press(HitTarget::Slot(4), MouseClickButton::Left, false, true, 100),
+        Some(MenuAction::Pickup {
+            slot: 4,
+            primary: true,
+        })
+    );
+
+    let refresh = sync_active_screen(
+        &mut active_screen,
+        &mut clicks,
+        &mut hovered_slot,
+        Some((ScreenKind::Chest, ActiveTarget::Container(token_r2))),
+    );
+    assert!(!refresh.screen_changed && !refresh.became_open && refresh.now_open);
+    assert_eq!(
+        active_screen,
+        Some((ScreenKind::Chest, ActiveTarget::Container(token_r2)))
+    );
+    assert_eq!(hovered_slot, Some(4));
+    assert_eq!(
+        clicks.on_mouse_press(
+            HitTarget::Slot(4),
+            MouseClickButton::Left,
+            false,
+            false,
+            200,
+        ),
+        Some(MenuAction::PickupAll { slot: 4 })
+    );
+    assert_eq!(
+        clicks.on_hotbar_key(hovered_slot, 2, true),
+        Some(MenuAction::Swap {
+            slot: 4,
+            hotbar: HotbarSlot::new(2).unwrap(),
+        })
+    );
+
+    let switched = sync_active_screen(
+        &mut active_screen,
+        &mut clicks,
+        &mut hovered_slot,
+        Some((ScreenKind::Chest, ActiveTarget::Container(token_b))),
+    );
+    assert!(switched.screen_changed && !switched.became_open && switched.now_open);
+    assert_eq!(hovered_slot, None);
+    assert_eq!(
+        clicks.on_mouse_press(HitTarget::Slot(4), MouseClickButton::Left, false, true, 220),
+        Some(MenuAction::Pickup {
+            slot: 4,
+            primary: true,
+        })
+    );
+
+    let wb_r1 =
+        CraftingViewToken::try_new(epoch(), ConfirmedRevision::new(4), CraftingSize::Workbench)
+            .unwrap();
+    let wb_r2 =
+        CraftingViewToken::try_new(epoch(), ConfirmedRevision::new(5), CraftingSize::Workbench)
+            .unwrap();
+    let to_wb = sync_active_screen(
+        &mut active_screen,
+        &mut clicks,
+        &mut hovered_slot,
+        Some((ScreenKind::Workbench, ActiveTarget::Workbench(wb_r1))),
+    );
+    assert!(to_wb.screen_changed);
+    hovered_slot = Some(1);
+    let wb_refresh = sync_active_screen(
+        &mut active_screen,
+        &mut clicks,
+        &mut hovered_slot,
+        Some((ScreenKind::Workbench, ActiveTarget::Workbench(wb_r2))),
+    );
+    assert!(!wb_refresh.screen_changed);
+    assert_eq!(hovered_slot, Some(1));
+    assert_eq!(
+        active_screen,
+        Some((ScreenKind::Workbench, ActiveTarget::Workbench(wb_r2)))
+    );
 }

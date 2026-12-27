@@ -312,6 +312,15 @@ impl CoreArena {
         Ok(next)
     }
 
+    pub fn disconnect(&mut self, token: CoreTokenValue) -> Result<(), ClientError> {
+        let slot = self.slot_mut(token)?;
+        slot.endpoint.close()?;
+        slot.visible_envelope = None;
+        slot.terrain_frame = None;
+        slot.expected_scene = None;
+        Ok(())
+    }
+
     pub fn close(&mut self, token: CoreTokenValue) -> Result<(), ClientError> {
         let Some(index) = self.live_index(token) else {
             return Ok(());

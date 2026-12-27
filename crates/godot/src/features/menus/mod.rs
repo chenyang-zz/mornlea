@@ -291,7 +291,7 @@ impl MornleaMenusFeature {
     }
 
     // Runs deferred after input() releases the GdMut borrow on this node,
-    // avoiding re-entrant borrow failure when request_disconnect deactivates features.
+    // avoiding re-entrant borrow failure when request_disconnect resets features.
     #[func(gd_self)]
     fn perform_disconnect(this: Gd<Self>) {
         let host = this.bind().host.clone();

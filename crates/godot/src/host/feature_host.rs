@@ -324,6 +324,18 @@ impl MornleaFeatureHost {
             })?;
         self.rust_epoch = Some(epoch);
         self.mesh_budget = RUST_STEP_MESH_BUDGET;
+        self.last_rust_failure.clear();
+        self.admitted = false;
+        self.terrain_stats = None;
+        self.last_frame_stamp = None;
+        self.ui_mode = DesktopUiMode::Playing;
+        self.debug_overlay_open = false;
+        if epoch.get() > 1 {
+            let epoch_i64 = epoch.get() as i64;
+            for (_, instance) in &mut self.instances {
+                instance.reset(epoch_i64);
+            }
+        }
         Ok(())
     }
 
@@ -410,7 +422,24 @@ impl MornleaFeatureHost {
     pub(crate) fn request_disconnect(&mut self) {
         self.ui_mode = DesktopUiMode::Playing;
         self.debug_overlay_open = false;
-        self.deactivate();
+        if self.rust_retiring {
+            return;
+        }
+        if let (Some(bridge), Some(token)) = (self.bridge.as_mut(), self.rust_token)
+            && let Err(err) = bridge.bind_mut().disconnect_core_typed(token)
+        {
+            self.last_rust_failure = format!("disconnect:{}", error_label(err));
+            return;
+        }
+        self.rust_epoch = None;
+        self.mesh_budget = RUST_STEP_MESH_BUDGET;
+        self.last_rust_failure.clear();
+        self.admitted = false;
+        self.terrain_stats = None;
+        self.last_frame_stamp = None;
+        for (_, instance) in &mut self.instances {
+            instance.reset(0);
+        }
     }
 
     pub(crate) fn reset_session(&mut self, epoch: i64) {

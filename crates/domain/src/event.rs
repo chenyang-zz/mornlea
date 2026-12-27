@@ -26,9 +26,10 @@ pub use mobs::{
 };
 pub use objects::{
     ItemDrop, ItemDropParts, ItemDropRemoves, ItemDropRemovesParts, ItemDropUpserts,
-    ItemDropUpsertsParts, ProjectileDespawn, ProjectileDespawnParts, ProjectileKind,
-    ProjectileSpawn, ProjectileSpawnParts, ProjectileSpawnRecord, ProjectileSpawnRecordParts,
-    ProjectileState, ProjectileStateParts, ProjectileStateRecord, ProjectileStateRecordParts,
+    ItemDropUpsertsParts, MAX_RESIDENT_PROJECTILES, ProjectileDespawn, ProjectileDespawnParts,
+    ProjectileKind, ProjectileSpawn, ProjectileSpawnParts, ProjectileSpawnRecord,
+    ProjectileSpawnRecordParts, ProjectileState, ProjectileStateParts, ProjectileStateRecord,
+    ProjectileStateRecordParts,
 };
 pub use outcome::{CombatHit, CombatTarget, CommandRejection, PlacementSuccess, RejectReason};
 pub use people::{
@@ -40,7 +41,7 @@ pub use people::{
 pub use player::{
     ActiveMining, ActiveMiningParts, MiningState, MiningStateParts, MotionState, MotionStateParts,
     PlayerState, PlayerStateParts, Season, SurvivalState, SurvivalStateParts, Weather, WorldState,
-    WorldStateParts,
+    WorldStateParts, day_arc_ticks, effective_day_phase, year_phase_from_season,
 };
 pub use world::{
     BlockChange, BlockChanges, BlockChangesParts, ChunkSnapshot, ChunkSnapshotParts, ForgetChunks,

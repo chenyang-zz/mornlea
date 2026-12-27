@@ -24,12 +24,6 @@ impl Default for SkyAtmosphere {
     }
 }
 
-pub(crate) fn display_time_ticks(world_time_ticks: u64, day_phase_offset: u16) -> u16 {
-    let base = world_time_ticks % DAY_TICKS;
-    let offset = u64::from(day_phase_offset) % DAY_TICKS;
-    ((base + offset) % DAY_TICKS) as u16
-}
-
 pub(crate) fn compute_atmosphere(
     display_time: u16,
     weather: Weather,
@@ -174,14 +168,55 @@ fn clamp_rgb(c: [f32; 3]) -> [f32; 3] {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use domain::{WorldState, WorldStateParts};
+
+    fn world(
+        world_time_ticks: u64,
+        day_phase_offset: u16,
+        season: Season,
+        season_progress: u8,
+    ) -> WorldState {
+        WorldState::try_new(WorldStateParts {
+            day_phase_offset,
+            world_time_ticks,
+            weather: Weather::Clear,
+            season,
+            season_progress,
+            temperature: 20,
+        })
+        .unwrap()
+    }
 
     #[test]
-    fn display_time_wraps_modulo_day_without_u64_overflow() {
-        assert_eq!(display_time_ticks(0, 0), 0);
-        assert_eq!(display_time_ticks(23_999, 1), 0);
-        assert_eq!(display_time_ticks(24_000, 6_000), 6_000);
-        assert_eq!(display_time_ticks(u64::MAX, 0), 15_615);
-        assert_eq!(display_time_ticks(u64::MAX, 23_999), 15_614);
+    fn effective_day_phase_applies_seasonal_day_arc_and_wraps_without_overflow() {
+        assert_eq!(world(0, 0, Season::Spring, 0).effective_day_phase(), 0);
+        assert_eq!(world(23_999, 1, Season::Spring, 0).effective_day_phase(), 0);
+        assert_eq!(
+            world(24_000, 6_000, Season::Spring, 0).effective_day_phase(),
+            6_000
+        );
+        assert_eq!(
+            world(u64::MAX, 0, Season::Spring, 0).effective_day_phase(),
+            15_615
+        );
+        assert_eq!(
+            world(u64::MAX, 23_999, Season::Spring, 0).effective_day_phase(),
+            15_614
+        );
+
+        let winter_phase = world(216_000, 10_000, Season::Winter, 0).effective_day_phase();
+        assert_eq!(winter_phase, 13_230);
+        let winter_atmo = compute_atmosphere(winter_phase, Weather::Clear, Season::Winter, 0.0);
+        let spring_atmo = compute_atmosphere(10_000, Weather::Clear, Season::Spring, 0.0);
+        assert!(winter_atmo.daylight < 0.25);
+        assert!(spring_atmo.daylight > 0.9);
+
+        let summer_phase = world(72_000, 13_000, Season::Summer, 0).effective_day_phase();
+        assert_eq!(summer_phase, 10_000);
+        let summer_atmo = compute_atmosphere(summer_phase, Weather::Clear, Season::Summer, 0.0);
+        let autumn_atmo = compute_atmosphere(13_000, Weather::Clear, Season::Autumn, 0.0);
+        assert!(summer_atmo.daylight > 0.9);
+        assert!(autumn_atmo.daylight < 0.3);
     }
 
     #[test]

@@ -24,7 +24,7 @@ use crate::rules::crafting::{add_stack, can_repack};
 use crate::rules::inventory;
 use crate::rules::player_survival::SurvivalDifficulty;
 
-const MAX_PROJECTILES: usize = 128;
+const MAX_PROJECTILES: usize = domain::MAX_RESIDENT_PROJECTILES;
 const MAX_SCOPES: usize = MAX_PLAYERS as usize;
 const MAX_RAY_CELLS: usize = 512;
 const MIN_Y: f32 = -64.0;

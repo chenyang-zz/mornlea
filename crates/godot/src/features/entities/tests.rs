@@ -33,7 +33,8 @@ use super::name_tags::{
     NAME_TAG_HEIGHT_OFFSET, NAME_TAG_MAX_DISTANCE, NameTagKey, is_name_tag_visible,
 };
 use super::projectiles::{
-    ProjectileArchetype, ProjectilePoolState, direction_to_quaternion, rotate_vec3_by_quat,
+    MAX_PROJECTILES, ProjectileArchetype, ProjectilePoolState, direction_to_quaternion,
+    rotate_vec3_by_quat,
 };
 
 fn header(op: FamilyOperation) -> RecordHeader {
@@ -358,20 +359,24 @@ fn projectile_pool_retains_archetype_and_computes_heading_from_position_delta() 
     let arrow_id = ProjectileId::try_new(7).unwrap();
     let shard_id = ProjectileId::try_new(8).unwrap();
 
-    projectiles.apply_record(&projectile_record(
-        7,
-        FamilyOperation::Upsert,
-        Some([0.0, 70.0, 0.0]),
-        Some([0.0, 0.0, -10.0]),
-        Some(PROJECTILE_KIND_ARROW),
-    ));
-    projectiles.apply_record(&projectile_record(
-        8,
-        FamilyOperation::Upsert,
-        Some([2.0, 70.0, 2.0]),
-        Some([1.0, 0.0, 0.0]),
-        Some(PROJECTILE_KIND_SHARD),
-    ));
+    projectiles
+        .apply_record(&projectile_record(
+            7,
+            FamilyOperation::Upsert,
+            Some([0.0, 70.0, 0.0]),
+            Some([0.0, 0.0, -10.0]),
+            Some(PROJECTILE_KIND_ARROW),
+        ))
+        .unwrap();
+    projectiles
+        .apply_record(&projectile_record(
+            8,
+            FamilyOperation::Upsert,
+            Some([2.0, 70.0, 2.0]),
+            Some([1.0, 0.0, 0.0]),
+            Some(PROJECTILE_KIND_SHARD),
+        ))
+        .unwrap();
     assert_eq!(projectiles.active_count(), 2);
     assert_eq!(
         projectiles.get(arrow_id).unwrap().1.archetype,
@@ -382,13 +387,15 @@ fn projectile_pool_retains_archetype_and_computes_heading_from_position_delta() 
         ProjectileArchetype::Shard
     );
 
-    projectiles.apply_record(&projectile_record(
-        7,
-        FamilyOperation::Upsert,
-        Some([2.0, 69.0, 0.0]),
-        None,
-        None,
-    ));
+    projectiles
+        .apply_record(&projectile_record(
+            7,
+            FamilyOperation::Upsert,
+            Some([2.0, 69.0, 0.0]),
+            None,
+            None,
+        ))
+        .unwrap();
     let (_, entry) = projectiles.get(arrow_id).unwrap();
     assert_eq!(entry.archetype, ProjectileArchetype::Arrow);
     let forward = rotate_vec3_by_quat(entry.orientation, [0.0, 0.0, -1.0]);
@@ -396,6 +403,45 @@ fn projectile_pool_retains_archetype_and_computes_heading_from_position_delta() 
     assert!((forward[0] - 2.0 * inv).abs() < 1e-4);
     assert!((forward[1] + inv).abs() < 1e-4);
     assert!(forward[2].abs() < 1e-4);
+}
+
+#[test]
+fn projectile_pool_supports_server_capacity_and_reports_overflow() {
+    assert_eq!(MAX_PROJECTILES, domain::MAX_RESIDENT_PROJECTILES);
+    let mut state = EntityPresentationState::default();
+    let mut records = Vec::with_capacity(MAX_PROJECTILES);
+    for id in 1..=(MAX_PROJECTILES as u64) {
+        records.push(projectile_record(
+            id,
+            FamilyOperation::Upsert,
+            Some([id as f64, 70.0, 0.0]),
+            Some([0.0, 0.0, -5.0]),
+            Some(PROJECTILE_KIND_ARROW),
+        ));
+    }
+    state.apply_actor_records(&records).unwrap();
+    assert_eq!(state.projectiles.active_count(), MAX_PROJECTILES);
+
+    state
+        .apply_actor_records(&[projectile_record(
+            1,
+            FamilyOperation::Upsert,
+            Some([1.5, 70.0, -1.0]),
+            Some([0.0, 0.0, -5.0]),
+            None,
+        )])
+        .unwrap();
+    assert_eq!(state.projectiles.active_count(), MAX_PROJECTILES);
+
+    let overflow = state.apply_actor_records(&[projectile_record(
+        (MAX_PROJECTILES as u64) + 1,
+        FamilyOperation::Upsert,
+        Some([0.0, 70.0, 0.0]),
+        Some([0.0, 0.0, -5.0]),
+        Some(PROJECTILE_KIND_SHARD),
+    )]);
+    assert!(overflow.is_err());
+    assert_eq!(state.projectiles.active_count(), MAX_PROJECTILES);
 }
 
 #[test]
@@ -600,7 +646,7 @@ fn name_tags_hover_above_head_and_cull_by_64_block_range_and_dimension() {
     )
     .unwrap();
 
-    state.apply_frame(&frame);
+    state.apply_frame(&frame).unwrap();
     assert_eq!(state.viewer_dimension(), Some(0));
     assert_eq!(state.name_tags.active_count(), 3);
 
@@ -650,7 +696,7 @@ fn name_tags_hover_above_head_and_cull_by_64_block_range_and_dimension() {
         ],
     )
     .unwrap();
-    state.apply_frame(&closing_frame);
+    state.apply_frame(&closing_frame).unwrap();
     assert_eq!(state.name_tags.active_count(), 0);
     assert_eq!(state.companions.active_count(), 0);
     assert_eq!(state.viewer_dimension(), None);

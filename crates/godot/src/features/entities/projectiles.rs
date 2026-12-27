@@ -10,7 +10,7 @@ use super::interpolate::{
     make_box_mesh, make_material,
 };
 
-pub(crate) const MAX_PROJECTILES: usize = 64;
+pub(crate) const MAX_PROJECTILES: usize = domain::MAX_RESIDENT_PROJECTILES;
 
 const IDENTITY_QUAT: [f32; 4] = [0.0, 0.0, 0.0, 1.0];
 const DEFAULT_FORWARD: [f32; 3] = [0.0, 0.0, -1.0];
@@ -120,19 +120,19 @@ impl ProjectilePoolState {
         self.pool.clear();
     }
 
-    pub(crate) fn apply_record(&mut self, record: &ActorRecord) {
+    pub(crate) fn apply_record(&mut self, record: &ActorRecord) -> Result<(), &'static str> {
         if record.kind() != ActorKind::Projectile {
-            return;
+            return Ok(());
         }
         let ActorId::Projectile(id) = *record.id() else {
-            return;
+            return Ok(());
         };
         if record.header().operation() == FamilyOperation::Remove {
             self.pool.remove(&id);
-            return;
+            return Ok(());
         }
         let Some(pos) = record.position().and_then(finite_pos) else {
-            return;
+            return Ok(());
         };
         let velocity = finite_vel(record.velocity());
         let dimension = actor_dimension_i64(record.dimension());
@@ -142,7 +142,7 @@ impl ProjectilePoolState {
             }) => Some(ProjectileArchetype::from_wire(*code)),
             _ => None,
         };
-        self.pool.upsert(
+        let inserted = self.pool.upsert(
             id,
             || {
                 let direction = velocity
@@ -195,6 +195,10 @@ impl ProjectilePoolState {
                     .apply_target(pos, 0.0, 0.0, effective_velocity, false);
             },
         );
+        if inserted.is_none() {
+            return Err("the projectile updates exceed the pool capacity");
+        }
+        Ok(())
     }
 
     pub(crate) fn step(&mut self, dt: f32) {

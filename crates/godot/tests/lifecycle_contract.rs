@@ -786,4 +786,56 @@ mod lifecycle_contract {
         assert_eq!(ownership.releases(), 1);
         assert_eq!(ownership.retained_consumers(), 0);
     }
+
+    #[test]
+    fn disconnect_keeps_core_token_reusable_for_a_new_connection() {
+        let (peer, config) = memory_stack();
+        let login = LoginSession::new(config).expect("login session");
+        let mut arena = CoreArena::new();
+        let token = arena
+            .open_with_endpoint(&open_spec(), Box::new(login))
+            .expect("open core slot");
+        let endpoint = Endpoint::Memory {
+            connector_id: NonZeroU64::new(1).expect("one"),
+        };
+        let identity = ClientIdentity::try_new(
+            protocol::LoginStart::new(player(7), "driver".to_string(), 9).expect("login start"),
+        )
+        .expect("identity");
+        let work = ClientWorkBudget::try_new(4, 0).expect("work");
+
+        let epoch1 = arena
+            .connect(token, endpoint, identity.clone())
+            .expect("initial connect");
+        assert_eq!(epoch1.get(), 1);
+        peer.feed(&login_success_frame(player(7)))
+            .expect("enqueue login success");
+        let step1 = arena.step(token, epoch1, work).expect("admit epoch 1");
+        assert!(step1.terminal().is_none());
+        let frame1 = arena
+            .pull_typed_snapshot(token, epoch1)
+            .expect("snapshot epoch 1");
+        assert_eq!(frame1.session_epoch(), epoch1);
+
+        arena.disconnect(token).expect("disconnect active session");
+        assert_eq!(arena.releases(), 0, "disconnect preserves the core slot");
+        assert!(!arena.owns_terrain(token));
+        assert!(arena.validate_live_token(token).is_ok());
+
+        let epoch2 = arena
+            .connect(token, endpoint, identity)
+            .expect("reconnect on the same core token");
+        assert_eq!(epoch2.get(), 2);
+        peer.feed(&login_success_frame(player(7)))
+            .expect("enqueue second login success");
+        let step2 = arena.step(token, epoch2, work).expect("step epoch 2");
+        assert!(step2.terminal().is_none());
+        let frame2 = arena
+            .pull_typed_snapshot(token, epoch2)
+            .expect("snapshot epoch 2");
+        assert_eq!(frame2.session_epoch(), epoch2);
+
+        arena.close(token).expect("final close");
+        assert_eq!(arena.releases(), 1);
+    }
 }

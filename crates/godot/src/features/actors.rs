@@ -159,7 +159,7 @@ impl MornleaActorsFeature {
         };
         remote_players.bind_mut().apply_frame(frame)?;
         let mut entities = self.ensure_entities();
-        entities.bind_mut().apply_frame(frame);
+        entities.bind_mut().apply_frame(frame)?;
         Ok(())
     }
 }

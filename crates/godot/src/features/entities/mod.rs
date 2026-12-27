@@ -67,10 +67,10 @@ impl EntityPresentationState {
         self.viewer_dimension
     }
 
-    pub(crate) fn apply_frame(&mut self, frame: &PresentationFrame) {
+    pub(crate) fn apply_frame(&mut self, frame: &PresentationFrame) -> Result<(), String> {
         if !frame_admitted(frame) {
             self.clear();
-            return;
+            return Ok(());
         }
         for family in frame.families() {
             match family.records() {
@@ -95,14 +95,20 @@ impl EntityPresentationState {
                 _ => {}
             }
         }
+        let mut first_error = None;
         for family in frame.families() {
-            if let FamilyRecords::Actors(records) = family.records() {
-                self.apply_actor_records(records);
+            if let FamilyRecords::Actors(records) = family.records()
+                && let Err(err) = self.apply_actor_records(records)
+                && first_error.is_none()
+            {
+                first_error = Some(err);
             }
         }
+        first_error.map_or(Ok(()), Err)
     }
 
-    pub(crate) fn apply_actor_records(&mut self, records: &[ActorRecord]) {
+    pub(crate) fn apply_actor_records(&mut self, records: &[ActorRecord]) -> Result<(), String> {
+        let mut first_error = None;
         for record in records {
             match record.kind() {
                 ActorKind::Hostile | ActorKind::Passive => self.mobs.apply_record(record),
@@ -129,10 +135,17 @@ impl EntityPresentationState {
                     }
                 }
                 ActorKind::Drop => self.drops.apply_record(record),
-                ActorKind::Projectile => self.projectiles.apply_record(record),
+                ActorKind::Projectile => {
+                    if let Err(err) = self.projectiles.apply_record(record)
+                        && first_error.is_none()
+                    {
+                        first_error = Some(err.to_string());
+                    }
+                }
                 ActorKind::RemotePlayer => self.apply_remote_player_tag(record),
             }
         }
+        first_error.map_or(Ok(()), Err)
     }
 
     fn apply_remote_player_tag(&mut self, record: &ActorRecord) {
@@ -332,14 +345,15 @@ impl MornleaEntityPresentation {
         }
     }
 
-    pub(crate) fn apply_frame(&mut self, frame: &PresentationFrame) {
+    pub(crate) fn apply_frame(&mut self, frame: &PresentationFrame) -> Result<(), String> {
         self.ensure_visuals();
-        self.state.apply_frame(frame);
+        let result = self.state.apply_frame(frame);
         if !self.state.has_viewer_pos {
             self.refresh_camera_position();
         }
         if let Some(visuals) = self.visuals.as_mut() {
             visuals.sync(&self.state);
         }
+        result
     }
 }

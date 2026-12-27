@@ -144,7 +144,7 @@ impl INode for MornleaDesktopLifecycle {
                     return;
                 }
                 // Defer host disconnect so this node releases its &mut self borrow before
-                // MornleaFeatureHost::request_disconnect() calls deactivate_feature on us.
+                // MornleaFeatureHost::request_disconnect() resets this feature.
                 let host = self
                     .base()
                     .get_parent()

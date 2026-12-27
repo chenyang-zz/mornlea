@@ -271,6 +271,10 @@ impl ActiveTarget {
         }
     }
 
+    pub(crate) fn same_screen(self, other: Self) -> bool {
+        self.menu_target() == other.menu_target()
+    }
+
     pub(crate) fn build_input_action(self, action: MenuAction) -> Option<InputAction> {
         let click = MenuClick::try_new(self.menu_target(), action).ok()?;
         let (container, crafting) = match self {
@@ -299,6 +303,51 @@ impl ActiveTarget {
                 crafting: None,
             }),
         }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct ScreenSyncOutcome {
+    pub screen_changed: bool,
+    pub closed_inventory: bool,
+    pub became_open: bool,
+    pub now_open: bool,
+}
+
+pub(crate) fn sync_active_screen(
+    current: &mut Option<(ScreenKind, ActiveTarget)>,
+    clicks: &mut ContainerClickState,
+    hovered_slot: &mut Option<u8>,
+    next: Option<(ScreenKind, ActiveTarget)>,
+) -> ScreenSyncOutcome {
+    let same_identity = match (*current, next) {
+        (None, None) => true,
+        (Some((cur_kind, cur_target)), Some((next_kind, next_target))) => {
+            cur_kind == next_kind && cur_target.same_screen(next_target)
+        }
+        _ => false,
+    };
+    if same_identity {
+        *current = next;
+        let now_open = current.is_some();
+        return ScreenSyncOutcome {
+            screen_changed: false,
+            closed_inventory: false,
+            became_open: false,
+            now_open,
+        };
+    }
+    let was_inventory = matches!(*current, Some((ScreenKind::Inventory, _)));
+    let was_open = current.is_some();
+    *current = next;
+    clicks.reset();
+    *hovered_slot = None;
+    let now_open = current.is_some();
+    ScreenSyncOutcome {
+        screen_changed: true,
+        closed_inventory: was_inventory && !now_open,
+        became_open: now_open && !was_open,
+        now_open,
     }
 }
 

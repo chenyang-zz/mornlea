@@ -270,6 +270,17 @@ impl MornleaClientBridge {
         })
     }
 
+    pub(crate) fn disconnect_core_typed(
+        &mut self,
+        token: CoreTokenValue,
+    ) -> Result<(), ::client::contracts::ClientError> {
+        crate::abi::boundary::guard_native(Self::on_main_thread(), || {
+            self.rust_cores.disconnect(token)?;
+            retire_terrain(self.terrain.as_mut(), &self.rust_cores);
+            Ok(())
+        })
+    }
+
     pub(crate) fn close_typed(
         &mut self,
         token: CoreTokenValue,

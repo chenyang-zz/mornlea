@@ -23,7 +23,7 @@ use crate::host::ui_mode::{EscapeOutcome, InventoryToggleOutcome};
 use crate::hud::atlas;
 
 use super::frame_admitted;
-use input::{ActiveTarget, ContainerClickState, MouseClickButton};
+use input::{ActiveTarget, ContainerClickState, MouseClickButton, sync_active_screen};
 pub(crate) use input::{ContainersState, HostModeSync};
 use layout::{ContainerLayout, HitTarget, ScreenKind};
 
@@ -95,28 +95,29 @@ impl IControl for MornleaContainersFeature {
         } else {
             None
         };
-        if next_screen != self.active_screen {
-            let was_inventory = matches!(self.active_screen, Some((ScreenKind::Inventory, _)));
-            let was_open = self.active_screen.is_some();
-            self.active_screen = next_screen;
-            self.clicks.reset();
-            self.hovered_slot = None;
-            let open = self.active_screen.is_some();
-            if was_inventory
-                && !open
+        let sync = sync_active_screen(
+            &mut self.active_screen,
+            &mut self.clicks,
+            &mut self.hovered_slot,
+            next_screen,
+        );
+        if sync.screen_changed {
+            if sync.closed_inventory
                 && self.admitted
                 && let Some(action) = self.state.personal_close_action()
             {
                 self.submit_action(action);
             }
-            self.base_mut().set_visible(open);
-            self.base_mut().set_mouse_filter(if open {
+            self.base_mut().set_visible(sync.now_open);
+            self.base_mut().set_mouse_filter(if sync.now_open {
                 MouseFilter::STOP
             } else {
                 MouseFilter::IGNORE
             });
-            if open && !was_open {
+            if sync.became_open {
                 Input::singleton().set_mouse_mode(MouseMode::VISIBLE);
+            }
+            if sync.now_open {
                 self.cursor = self.base().get_local_mouse_position();
                 self.refresh_hover();
             }
