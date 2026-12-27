@@ -143,17 +143,29 @@ impl TexturePackOverlay {
     pub(crate) fn open_from_store(&mut self, from_pause: bool) {
         let user_dir = texture_pack::user_data_dir()
             .unwrap_or_else(|| PathBuf::from(Os::singleton().get_user_data_dir().to_string()));
-        let discovered = texture_pack::discover_names(&user_dir);
-        let mut display_names = BTreeMap::new();
-        for dir_name in &discovered {
-            let label = texture_pack::read_pack_name(&user_dir, dir_name);
-            display_names.insert(dir_name.clone(), label);
-        }
+        let cached = texture_pack::request_catalog_refresh(user_dir).unwrap_or_default();
         let applied = texture_pack::enabled_packs();
         let last_error = texture_pack::last_error();
-        self.state
-            .open(discovered, display_names, applied, last_error, from_pause);
+        self.state.open(
+            cached.discovered,
+            cached.display_names,
+            applied,
+            last_error,
+            from_pause,
+            true,
+        );
         self.sync_nodes();
+    }
+
+    pub(crate) fn on_catalog_loaded(
+        &mut self,
+        discovered: Vec<String>,
+        display_names: BTreeMap<String, String>,
+    ) {
+        self.state.on_catalog_loaded(discovered, display_names);
+        if self.state.visible {
+            self.sync_nodes();
+        }
     }
 
     pub(crate) fn open_folder(&mut self) {
@@ -213,7 +225,7 @@ impl TexturePackOverlay {
         let has_status = !self.state.status.is_empty();
         self.status_label.set_text(&self.state.status);
         self.status_label.set_visible(has_status);
-        let status_color = if self.state.loading {
+        let status_color = if self.state.loading || self.state.scanning {
             tint(0xd8e0f5ff)
         } else {
             tint(0xf4b4a8ff)

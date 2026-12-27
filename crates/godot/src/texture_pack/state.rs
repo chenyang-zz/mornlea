@@ -1,6 +1,7 @@
 //! Main-thread texture-pack state, worker coordination, and Godot PNG/JSON decoding.
 
 use std::cell::RefCell;
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::mpsc::{self, Receiver, TryRecvError};
@@ -15,8 +16,8 @@ use crate::bridge::ATLAS_PIXELS_PATH;
 use super::compose::{DecodedPack, PackError, compose};
 use super::slots::{LAYER_BYTES, LEVEL0_BYTES, SLOTS};
 use super::source::{
-    PACK_FORMAT_VERSION, PACK_NAME_MAX_BYTES, RawPack, discover, load_selection, packs_root,
-    read_pack, save_selection,
+    DiscoveredPack, PACK_FORMAT_VERSION, PACK_NAME_MAX_BYTES, RawPack, SelectionSaver,
+    discover_with_manifests, load_selection, packs_root, read_pack,
 };
 
 struct WorkerResult {
@@ -29,7 +30,18 @@ struct PendingLoad {
     rx: Receiver<WorkerResult>,
 }
 
+struct PendingCatalog {
+    rx: Receiver<Vec<DiscoveredPack>>,
+}
+
+#[derive(Clone, Debug, Default)]
+pub(crate) struct CatalogSnapshot {
+    pub(crate) discovered: Vec<String>,
+    pub(crate) display_names: BTreeMap<String, String>,
+}
+
 /// Plain-Rust main-thread state. Holds no `Gd` handles or `PackedByteArray` so teardown stays safe.
+#[derive(Default)]
 struct AtlasState {
     base_pixels: Option<Rc<[u8]>>,
     active_pixels: Option<Rc<[u8]>>,
@@ -38,20 +50,9 @@ struct AtlasState {
     user_data_dir: Option<PathBuf>,
     last_error: Option<String>,
     pending: Option<PendingLoad>,
-}
-
-impl Default for AtlasState {
-    fn default() -> Self {
-        Self {
-            base_pixels: None,
-            active_pixels: None,
-            generation: 0,
-            enabled: Vec::new(),
-            user_data_dir: None,
-            last_error: None,
-            pending: None,
-        }
-    }
+    catalog: Option<CatalogSnapshot>,
+    pending_catalog: Option<PendingCatalog>,
+    saver: Option<SelectionSaver>,
 }
 
 thread_local! {
@@ -151,6 +152,7 @@ pub(crate) fn start_saved_selection(user_data_dir: PathBuf) {
     STATE.with(|cell| {
         cell.borrow_mut().pending = Some(PendingLoad { rx });
     });
+    let catalog_dir = user_data_dir.clone();
     thread::spawn(move || {
         let requested = load_selection(&user_data_dir);
         let result = if requested.is_empty() {
@@ -164,6 +166,72 @@ pub(crate) fn start_saved_selection(user_data_dir: PathBuf) {
             startup: true,
         });
     });
+    let _ = request_catalog_refresh(catalog_dir);
+}
+
+/// Starts a background scan of `<user_data_dir>/texturepacks/` with bounded regular-file manifest
+/// reads and returns the most recently cached catalog snapshot so the UI never blocks.
+pub(crate) fn request_catalog_refresh(user_data_dir: PathBuf) -> Option<CatalogSnapshot> {
+    let (tx, rx) = mpsc::channel();
+    let cached = STATE.with(|cell| {
+        let mut state = cell.borrow_mut();
+        // Replacing `pending_catalog` drops the previous receiver so stale scans are ignored.
+        state.pending_catalog = Some(PendingCatalog { rx });
+        state.catalog.clone()
+    });
+    thread::spawn(move || {
+        let scanned = discover_with_manifests(&packs_root(&user_data_dir));
+        let _ = tx.send(scanned);
+    });
+    cached
+}
+
+/// Polls any in-flight catalog scan and parses manifest display names on the main thread.
+pub(crate) fn poll_catalog() -> Option<CatalogSnapshot> {
+    let scanned = STATE.with(|cell| {
+        let mut state = cell.borrow_mut();
+        let pending = state.pending_catalog.as_ref()?;
+        match pending.rx.try_recv() {
+            Ok(packs) => {
+                state.pending_catalog = None;
+                Some(Some(packs))
+            }
+            Err(TryRecvError::Empty) => None,
+            Err(TryRecvError::Disconnected) => {
+                state.pending_catalog = None;
+                Some(None)
+            }
+        }
+    })?;
+
+    let snapshot = match scanned {
+        Some(packs) => build_catalog_snapshot(packs),
+        None => STATE
+            .with(|cell| cell.borrow().catalog.clone())
+            .unwrap_or_default(),
+    };
+    STATE.with(|cell| {
+        cell.borrow_mut().catalog = Some(snapshot.clone());
+    });
+    Some(snapshot)
+}
+
+fn build_catalog_snapshot(packs: Vec<DiscoveredPack>) -> CatalogSnapshot {
+    let mut discovered = Vec::with_capacity(packs.len());
+    let mut display_names = BTreeMap::new();
+    for pack in packs {
+        let label = pack
+            .manifest_bytes
+            .as_deref()
+            .and_then(|bytes| parse_manifest(bytes, &pack.dir_name, false).ok())
+            .unwrap_or_else(|| pack.dir_name.clone());
+        display_names.insert(pack.dir_name.clone(), label);
+        discovered.push(pack.dir_name);
+    }
+    CatalogSnapshot {
+        discovered,
+        display_names,
+    }
 }
 
 /// Requests an asynchronous reload with `enabled` (ordered highest-priority first).
@@ -250,7 +318,7 @@ fn finish_apply(result: WorkerResult) -> ApplyOutcome {
                 (state.user_data_dir.clone(), !startup)
             });
             if should_save && let Some(dir) = save_dir {
-                spawn_save_selection(dir, requested.clone());
+                enqueue_save_selection(dir, requested.clone());
             }
             ApplyOutcome::Applied { enabled: requested }
         }
@@ -271,7 +339,7 @@ fn finish_apply(result: WorkerResult) -> ApplyOutcome {
             if startup {
                 godot_print!("[mornlea-texpack] startup-fallback error={error}");
                 if let Some(dir) = save_dir {
-                    spawn_save_selection(dir, Vec::new());
+                    enqueue_save_selection(dir, Vec::new());
                 }
             }
             ApplyOutcome::Failed {
@@ -283,11 +351,15 @@ fn finish_apply(result: WorkerResult) -> ApplyOutcome {
     }
 }
 
-fn spawn_save_selection(user_data_dir: PathBuf, enabled: Vec<String>) {
-    thread::spawn(move || {
-        if let Err(err) = save_selection(&user_data_dir, &enabled) {
-            godot_print!("[mornlea-texpack] save-selection-failed error={err}");
-        }
+fn enqueue_save_selection(user_data_dir: PathBuf, enabled: Vec<String>) {
+    STATE.with(|cell| {
+        let mut state = cell.borrow_mut();
+        let saver = state.saver.get_or_insert_with(|| {
+            SelectionSaver::spawn_with_error_handler(|err| {
+                godot_print!("[mornlea-texpack] save-selection-failed error={err}");
+            })
+        });
+        let _ = saver.enqueue(user_data_dir, enabled);
     });
 }
 
@@ -299,24 +371,6 @@ fn read_stack(user_data_dir: &Path, enabled: &[String]) -> Result<Vec<RawPack>, 
         packs.push(read_pack(&dir, dir_name)?);
     }
     Ok(packs)
-}
-
-pub(crate) fn discover_names(user_data_dir: &Path) -> Vec<String> {
-    discover(&packs_root(user_data_dir))
-        .into_iter()
-        .map(|d| d.dir_name)
-        .collect()
-}
-
-pub(crate) fn read_pack_name(user_data_dir: &Path, dir_name: &str) -> String {
-    let manifest_path = packs_root(user_data_dir).join(dir_name).join("pack.json");
-    let Ok(bytes) = std::fs::read(&manifest_path) else {
-        return dir_name.to_string();
-    };
-    if bytes.len() > super::source::PACK_MANIFEST_LIMIT {
-        return dir_name.to_string();
-    }
-    parse_manifest(&bytes, dir_name).unwrap_or_else(|_| dir_name.to_string())
 }
 
 /// Synchronously composes a single pack directory over the base atlas for headless checks.
@@ -352,7 +406,7 @@ pub(crate) fn probe_pack(dir: &Path) -> ProbeResult {
 }
 
 fn decode_raw_pack(raw: RawPack) -> Result<DecodedPack, PackError> {
-    let name = parse_manifest(&raw.manifest_bytes, &raw.dir_name)?;
+    let name = parse_manifest(&raw.manifest_bytes, &raw.dir_name, true)?;
     let mut textures = Vec::with_capacity(raw.textures.len());
     for (slot_idx, bytes) in raw.textures {
         let slot_name = SLOTS.get(slot_idx).map_or("unknown", |s| s.name);
@@ -363,7 +417,11 @@ fn decode_raw_pack(raw: RawPack) -> Result<DecodedPack, PackError> {
     Ok(DecodedPack { name, textures })
 }
 
-fn parse_manifest(bytes: &[u8], fallback_name: &str) -> Result<String, PackError> {
+fn parse_manifest(
+    bytes: &[u8],
+    fallback_name: &str,
+    warn_unknown: bool,
+) -> Result<String, PackError> {
     let text = std::str::from_utf8(bytes)
         .map_err(|_| PackError::manifest(fallback_name, "pack.json is not valid UTF-8"))?;
     let parsed = Json::parse_string(text);
@@ -396,12 +454,14 @@ fn parse_manifest(bytes: &[u8], fallback_name: &str) -> Result<String, PackError
         ));
     }
 
-    for key in dict.keys_shared() {
-        let key_str = key.to_string();
-        if key_str != "format" && key_str != "name" {
-            godot_print!(
-                "[mornlea-texpack] pack=\"{name}\" ignoring unknown manifest field \"{key_str}\""
-            );
+    if warn_unknown {
+        for key in dict.keys_shared() {
+            let key_str = key.to_string();
+            if key_str != "format" && key_str != "name" {
+                godot_print!(
+                    "[mornlea-texpack] pack=\"{name}\" ignoring unknown manifest field \"{key_str}\""
+                );
+            }
         }
     }
     Ok(name)

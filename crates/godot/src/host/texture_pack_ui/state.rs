@@ -16,6 +16,7 @@ pub(crate) struct TexturePackUiState {
     pub(crate) visible: bool,
     pub(crate) from_pause: bool,
     pub(crate) loading: bool,
+    pub(crate) scanning: bool,
     pub(crate) close_on_apply: bool,
     discovered: Vec<String>,
     display_names: BTreeMap<String, String>,
@@ -32,19 +33,38 @@ impl TexturePackUiState {
         applied: Vec<String>,
         last_error: Option<String>,
         from_pause: bool,
+        scanning: bool,
     ) {
         self.visible = true;
         self.from_pause = from_pause;
         self.close_on_apply = false;
+        self.scanning = scanning;
         self.discovered = discovered;
         self.display_names = display_names;
         self.applied = applied.clone();
         self.draft = applied;
         self.status = if self.loading {
             "Loading...".to_string()
+        } else if let Some(err) = last_error {
+            err
+        } else if scanning {
+            "Scanning...".to_string()
         } else {
-            last_error.unwrap_or_default()
+            String::new()
         };
+    }
+
+    pub(crate) fn on_catalog_loaded(
+        &mut self,
+        discovered: Vec<String>,
+        display_names: BTreeMap<String, String>,
+    ) {
+        self.discovered = discovered;
+        self.display_names = display_names;
+        self.scanning = false;
+        if self.status == "Scanning..." {
+            self.status.clear();
+        }
     }
 
     pub(crate) fn rows(&self) -> Vec<PackRow> {
@@ -124,10 +144,12 @@ impl TexturePackUiState {
         }
         if self.draft == self.applied {
             self.visible = false;
+            self.scanning = false;
             self.status.clear();
             return None;
         }
         self.loading = true;
+        self.scanning = false;
         self.close_on_apply = true;
         self.status = "Loading...".to_string();
         Some(self.draft.clone())
@@ -138,6 +160,7 @@ impl TexturePackUiState {
             return false;
         }
         self.draft = self.applied.clone();
+        self.scanning = false;
         self.status.clear();
         self.visible = false;
         true
@@ -176,10 +199,23 @@ mod tests {
     #[test]
     fn toggle_reorder_apply_and_revert_follow_stack_priority() {
         let mut state = TexturePackUiState::default();
+        state.open(
+            Vec::new(),
+            BTreeMap::new(),
+            vec!["alpha".to_string()],
+            None,
+            false,
+            true,
+        );
+        assert!(state.scanning);
+        assert_eq!(state.status, "Scanning...");
+
         let discovered = vec!["alpha".to_string(), "beta".to_string(), "gamma".to_string()];
         let mut names = BTreeMap::new();
         names.insert("alpha".to_string(), "Alpha Pack".to_string());
-        state.open(discovered, names, vec!["alpha".to_string()], None, false);
+        state.on_catalog_loaded(discovered, names);
+        assert!(!state.scanning);
+        assert!(state.status.is_empty());
 
         assert_eq!(state.rows()[0].label, "Alpha Pack");
         assert!(state.rows()[0].enabled);

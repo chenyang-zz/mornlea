@@ -10,8 +10,8 @@ use super::slots::{
     SLOTS, ToolShape, uses_cutout_mip,
 };
 use super::source::{
-    PACK_MANIFEST_LIMIT, PACK_TEXTURE_LIMIT, discover, format_selection, parse_selection,
-    read_pack, save_selection,
+    PACK_MANIFEST_LIMIT, PACK_TEXTURE_LIMIT, SelectionSaver, discover, discover_with_manifests,
+    format_selection, load_selection, parse_selection, read_pack, save_selection,
 };
 
 const BASE_ATLAS: &[u8] = include_bytes!("../../../../godot/assets/generated/atlas.rgba8");
@@ -247,25 +247,84 @@ fn source_discovers_sorted_packs_and_persists_selection() {
 
     let p_b = root.join("zeta");
     let p_a = root.join("alpha");
+    let p_ws = root.join(" My Pack ");
     let p_skip = root.join("no_manifest");
     fs::create_dir_all(&p_b).unwrap();
     fs::create_dir_all(&p_a).unwrap();
+    fs::create_dir_all(&p_ws).unwrap();
     fs::create_dir_all(&p_skip).unwrap();
     fs::write(p_b.join("pack.json"), b"{\"format\":1,\"name\":\"Z\"}").unwrap();
     fs::write(p_a.join("pack.json"), b"{\"format\":1,\"name\":\"A\"}").unwrap();
+    fs::write(
+        p_ws.join("pack.json"),
+        b"{\"format\":1,\"name\":\"Spaced\"}",
+    )
+    .unwrap();
 
     let found = discover(&root);
     let names: Vec<_> = found.iter().map(|d| d.dir_name.as_str()).collect();
-    assert_eq!(names, vec!["alpha", "zeta"]);
+    assert_eq!(names, vec![" My Pack ", "alpha", "zeta"]);
 
-    let raw_selection = "\nzeta\n\nalpha\nzeta\n../escape\n";
+    // Leading/trailing spaces in real directory names survive persistence verbatim; blank and
+    // traversal entries are still ignored.
+    let raw_selection = "\nzeta\n   \n My Pack \n\nalpha\nzeta\n../escape\n";
     let parsed = parse_selection(raw_selection);
-    assert_eq!(parsed, vec!["zeta", "alpha"]);
-    assert_eq!(format_selection(&parsed), "zeta\nalpha\n");
+    assert_eq!(parsed, vec!["zeta", " My Pack ", "alpha"]);
+    assert_eq!(format_selection(&parsed), "zeta\n My Pack \nalpha\n");
 
     save_selection(&root, &parsed).unwrap();
-    let loaded = fs::read_to_string(root.join("texture_packs.txt")).unwrap();
-    assert_eq!(loaded, "zeta\nalpha\n");
+    assert_eq!(load_selection(&root), parsed);
+    assert!(read_pack(&root.join(&parsed[1]), &parsed[1]).is_ok());
+}
+
+#[test]
+fn discover_with_manifests_enforces_size_and_regular_file_bounds() {
+    let root = temp_dir("catalog_bounds");
+    let _guard = TempCleanup(root.clone());
+
+    let ok_pack = root.join("ok");
+    let huge_pack = root.join("huge");
+    let dir_manifest = root.join("dir_manifest");
+    fs::create_dir_all(&ok_pack).unwrap();
+    fs::create_dir_all(&huge_pack).unwrap();
+    fs::create_dir_all(dir_manifest.join("pack.json")).unwrap();
+    fs::write(ok_pack.join("pack.json"), b"{\"format\":1,\"name\":\"Ok\"}").unwrap();
+    fs::write(
+        huge_pack.join("pack.json"),
+        vec![b' '; PACK_MANIFEST_LIMIT + 1],
+    )
+    .unwrap();
+
+    let scanned = discover_with_manifests(&root);
+    assert_eq!(scanned.len(), 3);
+    assert_eq!(scanned[0].dir_name, "dir_manifest");
+    assert!(scanned[0].manifest_bytes.is_none());
+    assert_eq!(scanned[1].dir_name, "huge");
+    assert!(scanned[1].manifest_bytes.is_none());
+    assert_eq!(scanned[2].dir_name, "ok");
+    assert!(scanned[2].manifest_bytes.is_some());
+}
+
+#[test]
+fn selection_saver_serializes_burst_writes_in_application_order() {
+    let root = temp_dir("saver_order");
+    let _guard = TempCleanup(root.clone());
+
+    let errors = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+    let errors_clone = std::sync::Arc::clone(&errors);
+    {
+        let saver = SelectionSaver::spawn_with_error_handler(move |err| {
+            errors_clone.lock().unwrap().push(err);
+        });
+        for i in 0..32 {
+            let selection = vec![format!("pack_{i}")];
+            assert!(saver.enqueue(root.clone(), selection));
+        }
+    } // Drop flushes and joins the single writer thread.
+
+    assert!(errors.lock().unwrap().is_empty());
+    assert_eq!(load_selection(&root), vec!["pack_31".to_string()]);
+    assert!(!root.join("texture_packs.txt.tmp").exists());
 }
 
 #[test]

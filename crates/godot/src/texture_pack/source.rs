@@ -1,8 +1,10 @@
-//! Pure std filesystem discovery, bounded reading, and selection persistence for texture packs.
+//! Pure std filesystem discovery, bounded reading, and serialized selection persistence.
 
 use std::fs::{self, File};
 use std::io::Read;
 use std::path::{Path, PathBuf};
+use std::sync::mpsc;
+use std::thread;
 
 use super::slots::SLOTS;
 
@@ -20,10 +22,69 @@ pub(crate) struct PackDir {
 }
 
 #[derive(Clone, Debug)]
+pub(crate) struct DiscoveredPack {
+    pub(crate) dir_name: String,
+    pub(crate) manifest_bytes: Option<Vec<u8>>,
+}
+
+#[derive(Clone, Debug)]
 pub(crate) struct RawPack {
     pub(crate) dir_name: String,
     pub(crate) manifest_bytes: Vec<u8>,
     pub(crate) textures: Vec<(usize, Vec<u8>)>,
+}
+
+/// Single-writer background queue that persists `texture_packs.txt` in strict application order,
+/// preventing concurrent temporary-file collisions or stale overwrites.
+pub(crate) struct SelectionSaver {
+    tx: Option<mpsc::Sender<(PathBuf, Vec<String>)>>,
+    handle: Option<thread::JoinHandle<()>>,
+}
+
+impl SelectionSaver {
+    pub(crate) fn spawn_with_error_handler(on_error: impl Fn(String) + Send + 'static) -> Self {
+        let (tx, rx) = mpsc::channel::<(PathBuf, Vec<String>)>();
+        let handle = thread::spawn(move || {
+            while let Ok(mut pending) = rx.recv() {
+                // Coalesce burst saves for the same directory while preserving strict order across
+                // different directories.
+                loop {
+                    match rx.try_recv() {
+                        Ok(next) if next.0 == pending.0 => pending = next,
+                        Ok(next) => {
+                            if let Err(err) = save_selection(&pending.0, &pending.1) {
+                                on_error(err);
+                            }
+                            pending = next;
+                        }
+                        Err(_) => break,
+                    }
+                }
+                if let Err(err) = save_selection(&pending.0, &pending.1) {
+                    on_error(err);
+                }
+            }
+        });
+        Self {
+            tx: Some(tx),
+            handle: Some(handle),
+        }
+    }
+
+    pub(crate) fn enqueue(&self, user_data_dir: PathBuf, enabled: Vec<String>) -> bool {
+        self.tx
+            .as_ref()
+            .is_some_and(|tx| tx.send((user_data_dir, enabled)).is_ok())
+    }
+}
+
+impl Drop for SelectionSaver {
+    fn drop(&mut self) {
+        self.tx.take();
+        if let Some(handle) = self.handle.take() {
+            let _ = handle.join();
+        }
+    }
 }
 
 pub(crate) fn packs_root(user_data_dir: &Path) -> PathBuf {
@@ -42,10 +103,14 @@ pub(crate) fn discover(root: &Path) -> Vec<PackDir> {
     let mut found = Vec::new();
     for entry in entries.flatten() {
         let path = entry.path();
-        if !path.is_dir() {
+        let Ok(meta) = fs::symlink_metadata(&path) else {
+            continue;
+        };
+        if !meta.file_type().is_dir() {
             continue;
         }
-        if !path.join("pack.json").exists() {
+        // Inspect without opening so a pack.json FIFO cannot block discovery.
+        if fs::symlink_metadata(path.join("pack.json")).is_err() {
             continue;
         }
         let Some(name) = entry.file_name().to_str().map(str::to_string) else {
@@ -63,16 +128,34 @@ pub(crate) fn discover(root: &Path) -> Vec<PackDir> {
     found
 }
 
-/// Parses `texture_packs.txt`, ignoring blank lines and preserving priority order.
+/// Discovers packs under `root` and reads each `pack.json` with regular-file and 4 KiB limits.
+///
+/// Non-regular files (symlinks, directories, FIFOs) and oversized manifests yield `None` so
+/// display labels fall back to `dir_name` without blocking or exhausting memory.
+pub(crate) fn discover_with_manifests(root: &Path) -> Vec<DiscoveredPack> {
+    discover(root)
+        .into_iter()
+        .map(|entry| {
+            let manifest_bytes =
+                read_regular_limited(&entry.path.join("pack.json"), PACK_MANIFEST_LIMIT).ok();
+            DiscoveredPack {
+                dir_name: entry.dir_name,
+                manifest_bytes,
+            }
+        })
+        .collect()
+}
+
+/// Parses `texture_packs.txt`, skipping blank or invalid lines while preserving exact directory
+/// names (including leading or trailing spaces) and priority order.
 pub(crate) fn parse_selection(text: &str) -> Vec<String> {
     let mut out = Vec::new();
     for line in text.lines() {
-        let trimmed = line.trim();
-        if trimmed.is_empty() || !is_valid_dir_name(trimmed) {
+        if !is_valid_dir_name(line) {
             continue;
         }
-        if !out.iter().any(|existing| existing == trimmed) {
-            out.push(trimmed.to_string());
+        if !out.iter().any(|existing| existing == line) {
+            out.push(line.to_string());
         }
     }
     out
@@ -81,9 +164,8 @@ pub(crate) fn parse_selection(text: &str) -> Vec<String> {
 pub(crate) fn format_selection(enabled: &[String]) -> String {
     let mut out = String::new();
     for name in enabled {
-        let trimmed = name.trim();
-        if !trimmed.is_empty() && is_valid_dir_name(trimmed) {
-            out.push_str(trimmed);
+        if is_valid_dir_name(name) {
+            out.push_str(name);
             out.push('\n');
         }
     }
@@ -92,7 +174,10 @@ pub(crate) fn format_selection(enabled: &[String]) -> String {
 
 pub(crate) fn load_selection(user_data_dir: &Path) -> Vec<String> {
     let path = selection_path(user_data_dir);
-    let Ok(text) = fs::read_to_string(path) else {
+    let Ok(bytes) = read_regular_limited(&path, PACK_TEXTURE_LIMIT) else {
+        return Vec::new();
+    };
+    let Ok(text) = String::from_utf8(bytes) else {
         return Vec::new();
     };
     parse_selection(&text)
@@ -163,7 +248,13 @@ fn read_regular_limited(path: &Path, limit: usize) -> Result<Vec<u8>, String> {
         return Err(format!("{label} is not a regular file"));
     }
     let file = File::open(path).map_err(|err| format!("cannot open {label}: {err}"))?;
-    let mut data = Vec::with_capacity(meta.len().min(limit as u64 + 1) as usize);
+    let opened_meta = file
+        .metadata()
+        .map_err(|err| format!("cannot inspect open {label}: {err}"))?;
+    if !opened_meta.file_type().is_file() {
+        return Err(format!("{label} is not a regular file"));
+    }
+    let mut data = Vec::with_capacity(opened_meta.len().min(limit as u64 + 1) as usize);
     file.take(limit as u64 + 1)
         .read_to_end(&mut data)
         .map_err(|err| format!("cannot read {label}: {err}"))?;
@@ -174,5 +265,8 @@ fn read_regular_limited(path: &Path, limit: usize) -> Result<Vec<u8>, String> {
 }
 
 fn is_valid_dir_name(name: &str) -> bool {
-    !name.is_empty() && name != "." && name != ".." && !name.contains(['/', '\\', '\r', '\n', '\0'])
+    !name.trim().is_empty()
+        && name != "."
+        && name != ".."
+        && !name.contains(['/', '\\', '\r', '\n', '\0'])
 }

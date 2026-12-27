@@ -225,6 +225,11 @@ impl INode for MornleaAppRoot {
         if let Some(outcome) = texture_pack::poll() {
             self.handle_texture_pack_outcome(outcome);
         }
+        if let Some(catalog) = texture_pack::poll_catalog()
+            && let Some(overlay) = self.texture_pack_overlay.as_mut()
+        {
+            overlay.on_catalog_loaded(catalog.discovered, catalog.display_names);
+        }
         let (notice, mode) = match self
             .base()
             .try_get_node_as::<MornleaFeatureHost>("FeatureHost")
