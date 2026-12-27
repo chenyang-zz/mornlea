@@ -1,16 +1,17 @@
 use super::*;
 use crate::core::acquisition::AcquiredChunkEvent;
 use crate::core::contracts::{
-    ActorBody, ActorKey, ActorLifecycle, ActorRecord, ChunkKey, ChunkRequestId, InventoryRecord,
-    MiningEntry, MiningProgress, RecoveredChunk, RuleEffect, ServerLimits, SessionKey, TickBudget,
-    TransportKind,
+    ActorAux, ActorBody, ActorKey, ActorLifecycle, ActorRecord, ChunkKey, ChunkRequestId,
+    InventoryRecord, MenuDragState, MiningEntry, MiningProgress, RecoveredChunk, RuleEffect,
+    ServerLimits, SessionKey, TickBudget, TransportKind, ViewLease,
 };
 use crate::core::source_acquisition::SourceGoals;
 use crate::core::state::{AuthorityState, TickContext};
 use crate::core::world::{PreparedChunk, ReadyChunk};
 use domain::{
-    BlockPos, ChatBody, ChatIntent, ChunkPos, CommandText, Dimension, Event, EventRecipient,
-    LookAngles, MotionState, MotionStateParts, PlayerId, SurvivalState, SurvivalStateParts,
+    BlockPos, ChatBody, ChatIntent, ChunkPos, CommandText, ContainerKind, ContainerRef,
+    CraftingSize, Dimension, DragMode, Event, EventRecipient, LookAngles, MenuTarget, MotionState,
+    MotionStateParts, PlayerId, SurvivalState, SurvivalStateParts,
 };
 use protocol::{LoginStart, PlayIntent, admit_login};
 use storage::{PlayerLocation, PlayerSave};
@@ -150,17 +151,24 @@ fn preload_chunk(state: &mut AuthorityState, pos: ChunkPos, blocks: &[(BlockPos,
     preload_chunk_in(state, Dimension::OVERWORLD, pos, blocks);
 }
 
-fn offer_source_chunk(state: &mut AuthorityState, key: ChunkKey) {
+fn offer_source_chunk_with(
+    state: &mut AuthorityState,
+    key: ChunkKey,
+    blocks: &[(BlockPos, u16)],
+    drops: Vec<storage::DropSlot>,
+) {
     let reservation = state
         .reserve_chunk_load(key)
         .expect("SourceGoals should want the target chunk");
     let request = ChunkRequestId::try_new(reservation.generation()).unwrap();
     state.bind_chunk_load(reservation, request).unwrap();
+    let mut chunk = flat_chunk_with_blocks(blocks);
+    chunk.drops = drops;
     let prepared = PreparedChunk::try_new(
         key,
         reservation.generation(),
         RecoveredChunk {
-            chunk: flat_chunk_with_blocks(&[]),
+            chunk,
             revision: 1,
             persisted_revision: 1,
             needs_rewrite: false,
@@ -176,6 +184,83 @@ fn offer_source_chunk(state: &mut AuthorityState, key: ChunkKey) {
             result: Ok(Some(prepared)),
         })
         .unwrap();
+}
+
+fn offer_source_chunk(state: &mut AuthorityState, key: ChunkKey) {
+    offer_source_chunk_with(state, key, &[], vec![Default::default(); 32]);
+}
+
+fn persisted_source_authority() -> AuthorityState {
+    let mut state = AuthorityState::try_new_with_metadata(
+        ServerLimits::try_new(8, 4096, 512, 64, 64, 1_048_576).unwrap(),
+        storage::Metadata {
+            seed: 42,
+            spawn_dimension: i32::from(Dimension::OVERWORLD.get()),
+            spawn_anchor: storage::MetadataChunkPos { x: 0, z: 0 },
+            world_time_ticks: 0,
+            day_phase_offset: 0,
+            weather_kind: 0,
+            weather_ticks_remaining: 0,
+            depths_spawn_anchor: storage::MetadataChunkPos { x: 0, z: 0 },
+            depths_seed_salt: 0x9e37_79b9_7f4a_7c15,
+            difficulty: 0,
+        },
+    )
+    .unwrap();
+    state.enable_source_player_restoration(1).unwrap();
+    state.enable_live_chunks().unwrap();
+    state.enable_actor_saves().unwrap();
+    state.enable_player_persistence().unwrap();
+    state
+}
+
+fn connect_persisted_player(state: &mut AuthorityState, tag: u8, name: &str) -> SessionKey {
+    let login = LoginStart::new(player_id(tag), name, 2).unwrap();
+    let inbound = LoginStart::decode_inbound(&login.encode().unwrap()).unwrap();
+    let session = state
+        .prepare(admit_login(inbound).unwrap(), TransportKind::Memory)
+        .unwrap();
+    assert!(!state.prepare_player_cache(session).unwrap());
+    state.install(session, None).unwrap();
+    state.activate(session).unwrap();
+    session
+}
+
+fn full_inventory_with_transient_items() -> InventoryRecord {
+    let mut inv = InventoryRecord::empty();
+    inv.slots = [ItemStack {
+        item: ITEM_STONE,
+        count: 64,
+        durability: 0,
+    }; 36];
+    inv.carried = ItemStack {
+        item: ITEM_TORCH,
+        count: 3,
+        durability: 0,
+    };
+    inv.crafting[0] = ItemStack {
+        item: ITEM_STICK,
+        count: 2,
+        durability: 0,
+    };
+    inv.crafting_size = CraftingSize::Workbench;
+    inv
+}
+
+fn sample_drag() -> MenuDragState {
+    MenuDragState {
+        target: MenuTarget::Inventory,
+        mode: DragMode::EvenSplit,
+        len: 1,
+        slots: [0; 63],
+    }
+}
+
+fn sample_view_lease(session: SessionKey) -> ViewLease {
+    ViewLease::new(
+        session,
+        ContainerRef::try_new(ChunkPos::new(0, 0), ContainerKind::Chest, 0, 1).unwrap(),
+    )
 }
 
 fn test_authority() -> (AuthorityState, SessionKey) {
@@ -844,6 +929,20 @@ fn ready_chunk_dimension_switch_and_cross_dimension_tp_update_actor_save_and_sta
         .expect("player state published");
     assert!(!repeat_ps.reset(), "idempotent /dimension does not reset");
 
+    {
+        let mut residents = state.residents();
+        residents
+            .runtimes
+            .get_mut(&ActorKey::Player(session))
+            .expect("player runtime")
+            .drag = Some(sample_drag());
+        state.commit_residents(residents);
+    }
+    state.commit_viewers(std::collections::BTreeMap::from([(
+        session,
+        sample_view_lease(session),
+    )]));
+
     send_chat(&mut state, session, "/tp overworld 8.5 65.0 8.5");
     let tp_back_tick = state.advance_tick_full().unwrap();
     assert_eq!(
@@ -853,6 +952,11 @@ fn ready_chunk_dimension_switch_and_cross_dimension_tp_update_actor_save_and_sta
             "Teleported to overworld 8.5 65.0 8.5.".to_owned(),
         )]
     );
+    assert_eq!(
+        state.residents().runtimes[&ActorKey::Player(session)].drag,
+        None
+    );
+    assert_eq!(state.committed_lease(session), None);
     let tp_back_ps = tp_back_tick
         .events
         .iter()
@@ -1105,4 +1209,450 @@ fn unloaded_cross_dimension_travel_refuses_non_source_and_activates_source_playe
     assert!(tp_arrived_ps.ready());
     assert!(tp_arrived_ps.reset());
     assert_eq!(tp_arrived_ps.motion().position().get(), [80.5, 65.0, 80.5]);
+}
+
+#[test]
+fn pending_cross_dimension_travel_settles_overflow_before_disconnect_under_persistence() {
+    for command in ["/dimension depths", "/tp depths 80.5 65.0 80.5"] {
+        let mut state = persisted_source_authority();
+        let ada = connect_persisted_player(&mut state, 1, "Ada");
+        let bob = connect_persisted_player(&mut state, 2, "Bob");
+        let mut goals = SourceGoals::default();
+        let origin_chunk = ChunkKey {
+            dimension: Dimension::OVERWORLD,
+            pos: ChunkPos::new(0, 0),
+        };
+        state
+            .advance_source_tick(TickBudget::full(), &mut goals)
+            .unwrap();
+        offer_source_chunk(&mut state, origin_chunk);
+        state
+            .advance_source_tick(TickBudget::full(), &mut goals)
+            .unwrap();
+
+        let ada_key = ActorKey::Player(ada);
+        let full_inv = full_inventory_with_transient_items();
+        {
+            let mut residents = state.residents();
+            residents.inventories.insert(ada_key, full_inv);
+            let runtime = residents.runtimes.get_mut(&ada_key).expect("ada runtime");
+            runtime.drag = Some(sample_drag());
+            if let ActorAux::Player { workbench, .. } = &mut runtime.aux {
+                *workbench = Some(BlockPos::new(1, 1, 1));
+            }
+            state.commit_residents(residents);
+        }
+        state.commit_viewers(std::collections::BTreeMap::from([(
+            ada,
+            sample_view_lease(ada),
+        )]));
+
+        let origin_rev_before = state
+            .ready_chunk_current_revision(origin_chunk)
+            .expect("origin chunk ready");
+        send_chat(&mut state, ada, command);
+        let travel_tick = state
+            .advance_source_tick(TickBudget::full(), &mut goals)
+            .unwrap();
+        assert_eq!(
+            speech_events(&travel_tick.events),
+            vec![(
+                EventRecipient::Session(ada.get()),
+                "Traveling to depths...".to_owned(),
+            )],
+            "command={command}"
+        );
+        let pending_actor = state
+            .residents()
+            .actors
+            .into_iter()
+            .find(|a| a.key == ada_key)
+            .unwrap();
+        assert_eq!(pending_actor.lifecycle, ActorLifecycle::Pending);
+        assert_eq!(pending_actor.dimension, Dimension::DEPTHS);
+
+        let pre_retire_inv = state.residents().inventories[&ada_key];
+        let pre_retire_runtime = state.residents().runtimes[&ada_key].clone();
+        let pre_retire_view = state.committed_lease(ada);
+
+        let retire_result = state.retire(ada, crate::contracts::CloseReason::PeerGone);
+        assert_eq!(retire_result, Ok(()), "command={command}");
+        assert_eq!(state.tick_failure(), None, "command={command}");
+        assert_eq!(
+            state.phase(),
+            crate::contracts::ServerPhase::Running,
+            "command={command}"
+        );
+        state
+            .advance_source_tick(TickBudget::full(), &mut goals)
+            .expect("server must keep ticking for Bob after Ada disconnects mid-travel");
+        assert!(
+            state
+                .residents()
+                .actors
+                .iter()
+                .any(|a| a.key == ActorKey::Player(bob) && a.lifecycle == ActorLifecycle::Active),
+            "command={command}"
+        );
+
+        assert_eq!(pre_retire_inv.carried, ItemStack::default());
+        assert_eq!(pre_retire_inv.crafting, [ItemStack::default(); 9]);
+        assert_eq!(pre_retire_inv.crafting_size, CraftingSize::Personal);
+        assert_eq!(pre_retire_inv.slots, full_inv.slots);
+        assert_eq!(pre_retire_runtime.drag, None);
+        assert!(matches!(
+            pre_retire_runtime.aux,
+            ActorAux::Player {
+                workbench: None,
+                ..
+            }
+        ));
+        assert_eq!(pre_retire_view, None);
+
+        let origin_drops: Vec<(u16, u8)> = state
+            .residents()
+            .ready_snapshot()
+            .into_iter()
+            .find(|(key, _, _, _)| *key == origin_chunk)
+            .expect("origin chunk snapshot")
+            .3
+            .drops
+            .into_iter()
+            .filter(|slot| slot.active)
+            .map(|slot| (slot.stack.item, slot.stack.count))
+            .collect();
+        assert_eq!(
+            origin_drops,
+            vec![(ITEM_TORCH, 3), (ITEM_STICK, 2)],
+            "command={command}"
+        );
+        assert!(
+            state.ready_chunk_current_revision(origin_chunk).unwrap() > origin_rev_before,
+            "origin chunk revision must advance for persisted drops (command={command})"
+        );
+    }
+}
+
+fn dispatch_slash_before_chunk_recovery(
+    state: &mut AuthorityState,
+    session: SessionKey,
+    command: &str,
+) -> Vec<String> {
+    send_chat(state, session, command);
+    state.prepare_companion_chat().unwrap();
+    state
+        .take_decided_chat_facts()
+        .into_iter()
+        .filter_map(|fact| match fact.body {
+            ChatBody::Speech { text, .. } => Some(text.as_str().to_owned()),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn pending_cross_dimension_travel_refuses_atomically_when_origin_drops_cannot_fit() {
+    let full_drop_slots: Vec<storage::DropSlot> = (0..32u32)
+        .map(|index| storage::DropSlot {
+            generation: index + 1,
+            active: true,
+            stack: ItemStack {
+                item: ITEM_STONE,
+                count: 64,
+                durability: 0,
+            },
+            block_index: 33_024,
+            age_ticks: 100,
+            pickup_delay_ticks: 2,
+        })
+        .collect();
+
+    for origin_unloaded in [false, true] {
+        let mut state = persisted_source_authority();
+        let ada = connect_persisted_player(&mut state, 1, "Ada");
+        let mut goals = SourceGoals::default();
+        let origin_chunk = ChunkKey {
+            dimension: Dimension::OVERWORLD,
+            pos: ChunkPos::new(0, 0),
+        };
+        state
+            .advance_source_tick(TickBudget::full(), &mut goals)
+            .unwrap();
+        let drops = if origin_unloaded {
+            vec![Default::default(); 32]
+        } else {
+            full_drop_slots.clone()
+        };
+        offer_source_chunk_with(&mut state, origin_chunk, &[], drops);
+        state
+            .advance_source_tick(TickBudget::full(), &mut goals)
+            .unwrap();
+
+        let ada_key = ActorKey::Player(ada);
+        let mut inv = full_inventory_with_transient_items();
+        inv.crafting_size = CraftingSize::Personal;
+        {
+            let mut residents = state.residents();
+            residents.inventories.insert(ada_key, inv);
+            let runtime = residents.runtimes.get_mut(&ada_key).expect("ada runtime");
+            runtime.drag = Some(sample_drag());
+            if origin_unloaded {
+                let actor = residents
+                    .actors
+                    .iter_mut()
+                    .find(|a| a.key == ada_key)
+                    .unwrap();
+                actor.motion = MotionState::new(MotionStateParts {
+                    position: FiniteVec3::try_new([64.5, 1.0, 64.5]).unwrap(),
+                    velocity: FiniteVec3::try_new([0.0; 3]).unwrap(),
+                    on_ground: true,
+                });
+            }
+            state.commit_residents(residents);
+        }
+
+        let drops_before: Vec<_> = state
+            .residents()
+            .drop_records()
+            .into_iter()
+            .map(|drop| (drop.id, drop.stack))
+            .collect();
+
+        if origin_unloaded {
+            let replies =
+                dispatch_slash_before_chunk_recovery(&mut state, ada, "/dimension depths");
+            assert_eq!(
+                replies,
+                vec!["Inventory has unsettled items; clear space before traveling.".to_owned()],
+            );
+        } else {
+            send_chat(&mut state, ada, "/dimension depths");
+            let tick = state
+                .advance_source_tick(TickBudget::full(), &mut goals)
+                .unwrap();
+            assert_eq!(
+                speech_events(&tick.events),
+                vec![(
+                    EventRecipient::Session(ada.get()),
+                    "Inventory has unsettled items; clear space before traveling.".to_owned(),
+                )],
+            );
+        }
+
+        let actor_after = state
+            .residents()
+            .actors
+            .into_iter()
+            .find(|a| a.key == ada_key)
+            .unwrap();
+        assert_eq!(actor_after.dimension, Dimension::OVERWORLD);
+        assert_eq!(actor_after.lifecycle, ActorLifecycle::Active);
+        assert_eq!(state.residents().inventories[&ada_key], inv);
+        assert_eq!(
+            state.residents().runtimes[&ada_key].drag,
+            Some(sample_drag())
+        );
+        let drops_after: Vec<_> = state
+            .residents()
+            .drop_records()
+            .into_iter()
+            .map(|drop| (drop.id, drop.stack))
+            .collect();
+        assert_eq!(drops_after, drops_before);
+        let entry = &state.source_players_mut().entries[&ada];
+        assert!(
+            entry.restore.pending_keys().is_empty(),
+            "refused travel must not restart entry.restore (origin_unloaded={origin_unloaded})"
+        );
+        assert!(
+            entry.restore.player_reset_anchor().is_ok(),
+            "entry.restore must remain completed after refusal (origin_unloaded={origin_unloaded})"
+        );
+    }
+}
+
+#[test]
+fn pending_cross_dimension_travel_repacks_transient_items_without_overflow() {
+    let mut state = persisted_source_authority();
+    let ada = connect_persisted_player(&mut state, 1, "Ada");
+    let mut goals = SourceGoals::default();
+    let origin_chunk = ChunkKey {
+        dimension: Dimension::OVERWORLD,
+        pos: ChunkPos::new(0, 0),
+    };
+    state
+        .advance_source_tick(TickBudget::full(), &mut goals)
+        .unwrap();
+    let bench_pos = BlockPos::new(1, 1, 0);
+    offer_source_chunk_with(
+        &mut state,
+        origin_chunk,
+        &[(bench_pos, domain::blocks::WORKBENCH)],
+        vec![Default::default(); 32],
+    );
+    state
+        .advance_source_tick(TickBudget::full(), &mut goals)
+        .unwrap();
+
+    let ada_key = ActorKey::Player(ada);
+    let mut inv = InventoryRecord::empty();
+    inv.slots[0] = ItemStack {
+        item: ITEM_STONE,
+        count: 10,
+        durability: 0,
+    };
+    inv.carried = ItemStack {
+        item: ITEM_TORCH,
+        count: 3,
+        durability: 0,
+    };
+    inv.crafting[0] = ItemStack {
+        item: ITEM_STICK,
+        count: 2,
+        durability: 0,
+    };
+    inv.crafting_size = CraftingSize::Workbench;
+    {
+        let mut residents = state.residents();
+        residents.inventories.insert(ada_key, inv);
+        let runtime = residents.runtimes.get_mut(&ada_key).expect("ada runtime");
+        runtime.drag = Some(sample_drag());
+        if let ActorAux::Player { workbench, .. } = &mut runtime.aux {
+            *workbench = Some(bench_pos);
+        }
+        state.commit_residents(residents);
+    }
+    let open_bench_tick = state
+        .advance_source_tick(TickBudget::full(), &mut goals)
+        .unwrap();
+    let initial_craft = open_bench_tick
+        .events
+        .iter()
+        .find_map(|event| match event.event() {
+            Event::CraftingState(craft_state) => Some(craft_state),
+            _ => None,
+        })
+        .expect("open workbench crafting grid published before traveling");
+    assert_eq!(initial_craft.size(), CraftingSize::Workbench);
+    state.commit_viewers(std::collections::BTreeMap::from([(
+        ada,
+        sample_view_lease(ada),
+    )]));
+
+    let origin_rev_before = state
+        .ready_chunk_current_revision(origin_chunk)
+        .expect("origin chunk ready");
+    send_chat(&mut state, ada, "/dimension depths");
+    let travel_tick = state
+        .advance_source_tick(TickBudget::full(), &mut goals)
+        .unwrap();
+    assert_eq!(
+        speech_events(&travel_tick.events),
+        vec![(
+            EventRecipient::Session(ada.get()),
+            "Traveling to depths...".to_owned(),
+        )]
+    );
+
+    let pending_actor = state
+        .residents()
+        .actors
+        .into_iter()
+        .find(|a| a.key == ada_key)
+        .unwrap();
+    assert_eq!(pending_actor.lifecycle, ActorLifecycle::Pending);
+    assert_eq!(pending_actor.dimension, Dimension::DEPTHS);
+
+    let repacked = state.residents().inventories[&ada_key];
+    assert_eq!(repacked.carried, ItemStack::default());
+    assert_eq!(repacked.crafting, [ItemStack::default(); 9]);
+    assert_eq!(repacked.crafting_size, CraftingSize::Personal);
+    assert_eq!(
+        repacked.slots[0],
+        ItemStack {
+            item: ITEM_STONE,
+            count: 10,
+            durability: 0,
+        }
+    );
+    assert_eq!(
+        repacked.slots[1],
+        ItemStack {
+            item: ITEM_TORCH,
+            count: 3,
+            durability: 0,
+        }
+    );
+    assert_eq!(
+        repacked.slots[2],
+        ItemStack {
+            item: ITEM_STICK,
+            count: 2,
+            durability: 0,
+        }
+    );
+    assert!(state.residents().drop_records().is_empty());
+    assert_eq!(
+        state.ready_chunk_current_revision(origin_chunk),
+        Some(origin_rev_before)
+    );
+    assert_eq!(state.residents().runtimes[&ada_key].drag, None);
+    assert!(matches!(
+        state.residents().runtimes[&ada_key].aux,
+        ActorAux::Player {
+            workbench: None,
+            ..
+        }
+    ));
+    assert_eq!(state.committed_lease(ada), None);
+
+    offer_source_chunk(
+        &mut state,
+        ChunkKey {
+            dimension: Dimension::DEPTHS,
+            pos: ChunkPos::new(0, 0),
+        },
+    );
+    let arrived_tick = state
+        .advance_source_tick(TickBudget::full(), &mut goals)
+        .unwrap();
+    let arrived = state
+        .residents()
+        .actors
+        .into_iter()
+        .find(|a| a.key == ada_key)
+        .unwrap();
+    assert_eq!(arrived.lifecycle, ActorLifecycle::Active);
+    assert_eq!(arrived.dimension, Dimension::DEPTHS);
+    assert_eq!(state.residents().inventories[&ada_key], repacked);
+
+    let published_inv = arrived_tick
+        .events
+        .iter()
+        .find_map(|event| match event.event() {
+            Event::InventoryState(inv_state) => Some(inv_state),
+            _ => None,
+        })
+        .expect("repacked inventory published upon arrival");
+    assert_eq!(published_inv.carried(), domain::ItemStack::EMPTY);
+    assert_eq!(published_inv.hotbar()[1].item(), ITEM_TORCH);
+    assert_eq!(published_inv.hotbar()[1].count(), 3);
+    assert_eq!(published_inv.hotbar()[2].item(), ITEM_STICK);
+    assert_eq!(published_inv.hotbar()[2].count(), 2);
+
+    let published_craft = arrived_tick
+        .events
+        .iter()
+        .find_map(|event| match event.event() {
+            Event::CraftingState(craft_state) => Some(craft_state),
+            _ => None,
+        })
+        .expect("cleared crafting grid published upon arrival");
+    assert_eq!(published_craft.size(), CraftingSize::Personal);
+    assert!(
+        published_craft
+            .slots()
+            .iter()
+            .all(|stack| *stack == domain::ItemStack::EMPTY)
+    );
 }

@@ -10,19 +10,22 @@ impl AuthorityState {
         session: SessionKey,
         overflow: &[storage::ItemStack],
     ) -> Result<(ChunkKey, DropState), ServerError> {
-        let slot = self
-            .residents
-            .player_slots
-            .get(&session)
-            .ok_or(OVERFLOW_FAILURE)?;
+        self.prepare_player_overflow_drops(session, overflow)
+            .ok_or(OVERFLOW_FAILURE)
+    }
+
+    pub(in crate::core::state) fn prepare_player_overflow_drops(
+        &self,
+        session: SessionKey,
+        overflow: &[storage::ItemStack],
+    ) -> Option<(ChunkKey, DropState)> {
+        let slot = self.residents.player_slots.get(&session)?;
         let actor = self
             .residents
             .actors
             .get(*slot)
-            .filter(|a| a.key == ActorKey::Player(session))
-            .ok_or(OVERFLOW_FAILURE)?;
-        let (chunk_key, _) = drop_store::location(actor.dimension, actor.motion.position())
-            .map_err(|_| OVERFLOW_FAILURE)?;
+            .filter(|a| a.key == ActorKey::Player(session))?;
+        let (chunk_key, _) = drop_store::location(actor.dimension, actor.motion.position()).ok()?;
         if !self.acquisition.available(chunk_key)
             || !self
                 .residents
@@ -30,14 +33,9 @@ impl AuthorityState {
                 .get(&chunk_key)
                 .is_some_and(|chunk| chunk.revision < u64::MAX)
         {
-            return Err(OVERFLOW_FAILURE);
+            return None;
         }
-        let mut next_drops = self
-            .residents
-            .drops
-            .get(&chunk_key)
-            .ok_or(OVERFLOW_FAILURE)?
-            .clone();
+        let mut next_drops = self.residents.drops.get(&chunk_key)?.clone();
         let pickup_delay = self.residents.environment.as_ref().map_or(
             RuleTunables::source_defaults().player_drop_pickup_delay_ticks(),
             |env| env.tunables.player_drop_pickup_delay_ticks(),
@@ -53,15 +51,21 @@ impl AuthorityState {
                 chunk.to_vec(),
                 pickup_delay,
             )
-            .map_err(|_| OVERFLOW_FAILURE)?;
-            next_drops
-                .insert(chunk_key, &batch)
-                .map_err(|_| OVERFLOW_FAILURE)?;
+            .ok()?;
+            next_drops.insert(chunk_key, &batch).ok()?;
         }
-        Ok((chunk_key, next_drops))
+        Some((chunk_key, next_drops))
     }
 
     pub(super) fn commit_retire_overflow_drops(
+        &mut self,
+        chunk_key: ChunkKey,
+        next_drops: DropState,
+    ) {
+        self.commit_player_overflow_drops(chunk_key, next_drops);
+    }
+
+    pub(in crate::core::state) fn commit_player_overflow_drops(
         &mut self,
         chunk_key: ChunkKey,
         mut next_drops: DropState,

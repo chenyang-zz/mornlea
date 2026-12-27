@@ -229,19 +229,16 @@ impl AuthorityState {
                 dimension,
                 candidate,
                 reply,
-            } => {
-                if self.commit_pending_dimension_restore(
-                    session,
-                    index,
-                    new_runtime,
-                    dimension,
-                    candidate,
-                ) {
-                    SlashOutcome::reply(reply)
-                } else {
-                    SlashOutcome::reply("Dimension travel unavailable right now.")
-                }
-            }
+            } => match self.commit_pending_dimension_restore(
+                session,
+                index,
+                new_runtime,
+                dimension,
+                candidate,
+            ) {
+                Ok(()) => SlashOutcome::reply(reply),
+                Err(message) => SlashOutcome::reply(message),
+            },
         }
     }
 
@@ -274,11 +271,47 @@ impl AuthorityState {
         if let Some(runtime) = self.residents.runtimes.get_mut(&actor_key) {
             runtime.reset = true;
             runtime.fall_distance = 0.0;
+            if changed_dimension {
+                runtime.drag = None;
+            }
         }
         if changed_dimension {
             self.residents.mining.remove(&actor_key);
+            self.views.remove(&session);
         }
         self.residents.sleeping.remove(&session);
+    }
+
+    fn stage_origin_transient_inventory(
+        &self,
+        session: SessionKey,
+    ) -> Result<
+        Option<(
+            InventoryRecord,
+            InventoryRecord,
+            Option<(ChunkKey, DropState)>,
+        )>,
+        &'static str,
+    > {
+        const UNSETTLED: &str = "Inventory has unsettled items; clear space before traveling.";
+        let Some(inventory) = self
+            .residents
+            .inventories
+            .get(&ActorKey::Player(session))
+            .copied()
+        else {
+            return Ok(None);
+        };
+        let (repacked, overflow) = crate::rules::menu::clear_inventory_with_crafting(inventory);
+        let overflow_drops = if overflow.is_empty() {
+            None
+        } else {
+            Some(
+                self.prepare_player_overflow_drops(session, &overflow)
+                    .ok_or(UNSETTLED)?,
+            )
+        };
+        Ok(Some((inventory, repacked, overflow_drops)))
     }
 
     fn commit_pending_dimension_restore(
@@ -288,44 +321,59 @@ impl AuthorityState {
         new_runtime: Option<ActorRuntime>,
         dimension: Dimension,
         candidate: Option<RestoreCandidate>,
-    ) -> bool {
+    ) -> Result<(), &'static str> {
+        const UNAVAILABLE: &str = "Dimension travel unavailable right now.";
+
         let actor_key = ActorKey::Player(session);
-        let Some(entry) = self.source_players.entries.get_mut(&session) else {
-            return false;
-        };
+        let staged_inventory = self.stage_origin_transient_inventory(session)?;
         let mut staged_actor = self.residents.actors[actor_index].clone();
         let mut staged_runtime = match new_runtime {
             Some(runtime) => runtime,
-            None => match self.residents.runtimes.get(&actor_key) {
-                Some(runtime) => runtime.clone(),
-                None => return false,
-            },
+            None => self
+                .residents
+                .runtimes
+                .get(&actor_key)
+                .cloned()
+                .ok_or(UNAVAILABLE)?,
         };
-        if crate::core::source_player_reset::begin_reset(
+        let entry = self
+            .source_players
+            .entries
+            .get_mut(&session)
+            .ok_or(UNAVAILABLE)?;
+        crate::core::source_player_reset::begin_reset(
             &mut staged_actor,
             &mut staged_runtime,
             &entry.restore,
         )
-        .is_err()
-        {
-            return false;
-        }
-        if entry
+        .map_err(|_| UNAVAILABLE)?;
+        entry
             .restore
             .restart_player(dimension, candidate.into_iter().collect())
-            .is_err()
-        {
-            return false;
-        }
+            .map_err(|_| UNAVAILABLE)?;
+
         staged_actor.dimension = dimension;
         if let ActorBody::Player(save) = &mut staged_actor.body {
             save.current.dimension = i32::from(dimension.get());
+        }
+        staged_runtime.drag = None;
+        if let ActorAux::Player { workbench, .. } = &mut staged_runtime.aux {
+            *workbench = None;
+        }
+        if let Some((inventory, repacked, overflow_drops)) = staged_inventory {
+            if let Some((chunk_key, next_drops)) = overflow_drops {
+                self.commit_player_overflow_drops(chunk_key, next_drops);
+            }
+            if repacked != inventory {
+                self.residents.inventories.insert(actor_key, repacked);
+            }
         }
         self.residents.actors[actor_index] = staged_actor;
         self.residents.runtimes.insert(actor_key, staged_runtime);
         self.residents.mining.remove(&actor_key);
         self.residents.sleeping.remove(&session);
-        true
+        self.views.remove(&session);
+        Ok(())
     }
 }
 
