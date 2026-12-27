@@ -8,16 +8,22 @@ use engine::native::{collision::NativeCollision, mesh::NativeMesh};
 #[test]
 fn mesh_registry_matches_world_optics_and_visibility_rules() {
     use domain::blocks::{
-        AIR, Axis, BARRIER, BED_FOOT_SOUTH, BED_HEAD_EAST, BlockId, BlockState, ChestType,
-        DOOR_LOWER_FIRST, DOOR_UPPER, DoorHalf, DoorHinge, FARMLAND_DRY, FARMLAND_WET, GLASS,
-        GRASS, HorizontalFacing, LAVA_SOURCE, OAK_LOG, SAPLING, SNOW_BLOCK, SNOW_LAYER_1,
-        SNOW_LAYER_4, STONE, TORCH_STANDING, TORCH_WALL_NEG_Z, WATER_LEVEL_7, WATER_SOURCE,
-        WORKBENCH, block_id,
+        ACACIA_LEAVES, ACACIA_LOG, ACACIA_PLANKS, ACACIA_SAPLING, AIR, ALLIUM, AZURE_BLUET, Axis,
+        BARRIER, BED_FOOT_SOUTH, BED_HEAD_EAST, BIRCH_LEAVES, BIRCH_LOG, BIRCH_PLANKS,
+        BIRCH_SAPLING, BLUE_ORCHID, BROWN_MUSHROOM, BlockId, BlockState, CACTUS, CORNFLOWER,
+        ChestType, DANDELION, DOOR_LOWER_FIRST, DOOR_UPPER, DoorHalf, DoorHinge, FARMLAND_DRY,
+        FARMLAND_WET, FERN, GLASS, GRASS, HorizontalFacing, JUNGLE_LEAVES, JUNGLE_LOG,
+        JUNGLE_PLANKS, JUNGLE_SAPLING, LARGE_FERN_LOWER, LARGE_FERN_UPPER, LAVA_SOURCE,
+        LILY_OF_THE_VALLEY, MELON, OAK_LOG, OXEYE_DAISY, POPPY, PUMPKIN, RED_MUSHROOM, SAPLING,
+        SHORT_GRASS, SNOW_BLOCK, SNOW_LAYER_1, SNOW_LAYER_4, SPRUCE_LEAVES, SPRUCE_LOG,
+        SPRUCE_PLANKS, SPRUCE_SAPLING, STONE, SUGAR_CANE, TALL_GRASS_LOWER, TALL_GRASS_UPPER,
+        TORCH_STANDING, TORCH_WALL_NEG_Z, WATER_LEVEL_7, WATER_SOURCE, WORKBENCH, WoodSpecies,
+        block_id,
     };
     use engine::native::contracts::MeshModel;
 
     const WORDS_PER_ROW: usize = (BLOCK_ID_MAX as usize).div_ceil(64);
-    assert_eq!(WORDS_PER_ROW, 3);
+    assert_eq!(WORDS_PER_ROW, 5);
 
     let registry = mesh_registry().unwrap();
     assert_eq!(registry.entries().len(), usize::from(BLOCK_ID_MAX));
@@ -138,6 +144,95 @@ fn mesh_registry_matches_world_optics_and_visibility_rules() {
             .material,
         [196; 6]
     );
+    for (species, side, top, planks, leaves, sapling) in [
+        (WoodSpecies::Birch, 204, 205, 212, 222, 226),
+        (WoodSpecies::Spruce, 206, 207, 213, 223, 227),
+        (WoodSpecies::Jungle, 208, 209, 214, 224, 228),
+        (WoodSpecies::Acacia, 210, 211, 215, 225, 229),
+    ] {
+        assert_eq!(
+            registry
+                .entry(BlockState::wood_log(species, Axis::Y).id())
+                .unwrap()
+                .material,
+            [side, side, top, top, side, side]
+        );
+        assert_eq!(
+            registry
+                .entry(BlockState::wood_log(species, Axis::X).id())
+                .unwrap()
+                .material,
+            [top, top, side, side, side, side]
+        );
+        assert_eq!(
+            registry
+                .entry(BlockState::wood_log(species, Axis::Z).id())
+                .unwrap()
+                .material,
+            [side, side, side, side, top, top]
+        );
+        assert_eq!(
+            registry
+                .entry(species.planks_block().default_state_id())
+                .unwrap()
+                .material,
+            [planks; 6]
+        );
+        assert_eq!(
+            registry
+                .entry(species.sapling_block().default_state_id())
+                .unwrap()
+                .material,
+            [sapling; 6]
+        );
+        for distance in 1..=7u8 {
+            for persistent in [false, true] {
+                let leaf = BlockState::wood_leaves(species, distance, persistent)
+                    .unwrap()
+                    .id();
+                assert_eq!(registry.entry(leaf).unwrap().material, [leaves; 6]);
+            }
+        }
+    }
+    for (id, expected) in [
+        (BIRCH_LOG, [204, 204, 205, 205, 204, 204]),
+        (SPRUCE_LOG, [206, 206, 207, 207, 206, 206]),
+        (JUNGLE_LOG, [208, 208, 209, 209, 208, 208]),
+        (ACACIA_LOG, [210, 210, 211, 211, 210, 210]),
+        (BIRCH_PLANKS, [212; 6]),
+        (SPRUCE_PLANKS, [213; 6]),
+        (JUNGLE_PLANKS, [214; 6]),
+        (ACACIA_PLANKS, [215; 6]),
+        (BIRCH_LEAVES, [222; 6]),
+        (SPRUCE_LEAVES, [223; 6]),
+        (JUNGLE_LEAVES, [224; 6]),
+        (ACACIA_LEAVES, [225; 6]),
+        (BIRCH_SAPLING, [226; 6]),
+        (SPRUCE_SAPLING, [227; 6]),
+        (JUNGLE_SAPLING, [228; 6]),
+        (ACACIA_SAPLING, [229; 6]),
+        (DANDELION, [230; 6]),
+        (POPPY, [231; 6]),
+        (BLUE_ORCHID, [232; 6]),
+        (ALLIUM, [233; 6]),
+        (AZURE_BLUET, [234; 6]),
+        (OXEYE_DAISY, [235; 6]),
+        (CORNFLOWER, [236; 6]),
+        (LILY_OF_THE_VALLEY, [237; 6]),
+        (FERN, [238; 6]),
+        (TALL_GRASS_LOWER, [239; 6]),
+        (TALL_GRASS_UPPER, [240; 6]),
+        (LARGE_FERN_LOWER, [241; 6]),
+        (LARGE_FERN_UPPER, [242; 6]),
+        (SUGAR_CANE, [243; 6]),
+        (CACTUS, [217, 217, 216, 216, 217, 217]),
+        (BROWN_MUSHROOM, [244; 6]),
+        (RED_MUSHROOM, [245; 6]),
+        (PUMPKIN, [219, 219, 218, 218, 219, 219]),
+        (MELON, [221, 221, 220, 220, 221, 221]),
+    ] {
+        assert_eq!(registry.entry(id).unwrap().material, expected, "block {id}");
+    }
 
     let vis = registry.visibility();
     let bit = |id: u16, adj: u16| -> bool {
@@ -147,24 +242,41 @@ fn mesh_registry_matches_world_optics_and_visibility_rules() {
     };
     for id in 0..BLOCK_ID_MAX {
         for adj in 0..BLOCK_ID_MAX {
-            let expected = match block_id(id).expect("registered") {
-                BlockId::Air
-                | BlockId::Wheat
-                | BlockId::Potato
-                | BlockId::Carrot
-                | BlockId::ShortGrass
-                | BlockId::Sapling => false,
-                BlockId::Leaves
-                | BlockId::Glass
-                | BlockId::Water
-                | BlockId::Torch
-                | BlockId::SnowLayer => adj == AIR,
-                BlockId::LavaSource => adj != LAVA_SOURCE && !world::is_block_opaque(adj),
-                _ => !world::is_block_opaque(adj),
+            let block = block_id(id).expect("registered");
+            let expected = if block.is_sapling() || block.is_flower() || block.is_mushroom() {
+                false
+            } else if block.is_leaves() {
+                adj == AIR
+            } else {
+                match block {
+                    BlockId::Air
+                    | BlockId::Wheat
+                    | BlockId::Potato
+                    | BlockId::Carrot
+                    | BlockId::ShortGrass
+                    | BlockId::Fern
+                    | BlockId::TallGrass
+                    | BlockId::LargeFern
+                    | BlockId::SugarCane => false,
+                    BlockId::Glass | BlockId::Water | BlockId::Torch | BlockId::SnowLayer => {
+                        adj == AIR
+                    }
+                    BlockId::LavaSource => adj != LAVA_SOURCE && !world::is_block_opaque(adj),
+                    BlockId::Cactus => {
+                        block_id(adj) != Some(BlockId::Cactus) && !world::is_block_opaque(adj)
+                    }
+                    _ => !world::is_block_opaque(adj),
+                }
             };
             assert_eq!(bit(id, adj), expected, "vis ({id}, {adj})");
         }
     }
+    let aged_cactus = BlockState::cactus(7).unwrap().id();
+    assert!(bit(CACTUS, AIR));
+    assert!(bit(CACTUS, SHORT_GRASS));
+    assert!(!bit(CACTUS, CACTUS));
+    assert!(!bit(CACTUS, aged_cactus));
+    assert!(!bit(CACTUS, STONE));
     for distance in 1..=7u8 {
         for persistent in [false, true] {
             let leaf = BlockState::leaves(distance, persistent).unwrap().id();
@@ -224,6 +336,29 @@ fn collision_shapes_preserve_loaded_empty_and_registered_bounds() {
                 Some(CollisionBox::new([0.0; 3], [1.0, height, 1.0]))
             );
         }
+    }
+    for (id, expected) in [
+        (
+            domain::blocks::CACTUS,
+            Some(CollisionBox::new(
+                [1.0 / 16.0, 0.0, 1.0 / 16.0],
+                [15.0 / 16.0, 1.0, 15.0 / 16.0],
+            )),
+        ),
+        (domain::blocks::PUMPKIN, Some(CollisionBox::UNIT)),
+        (domain::blocks::MELON, Some(CollisionBox::UNIT)),
+        (domain::blocks::BIRCH_LOG, Some(CollisionBox::UNIT)),
+        (domain::blocks::BIRCH_LEAVES, Some(CollisionBox::UNIT)),
+        (domain::blocks::DANDELION, None),
+        (domain::blocks::FERN, None),
+        (domain::blocks::TALL_GRASS_LOWER, None),
+        (domain::blocks::TALL_GRASS_UPPER, None),
+        (domain::blocks::LARGE_FERN_LOWER, None),
+        (domain::blocks::SUGAR_CANE, None),
+        (domain::blocks::BROWN_MUSHROOM, None),
+        (domain::blocks::BIRCH_SAPLING, None),
+    ] {
+        assert_eq!(block_collision_box(id).unwrap(), expected, "id {id}");
     }
     for facing in HorizontalFacing::ALL {
         for half in DoorHalf::ALL {
@@ -298,8 +433,12 @@ fn native_mesh_uses_real_stone_water_plant_snow_bed_and_lava() {
     use domain::blocks::LAVA_SOURCE;
 
     let registry = mesh_registry().unwrap();
+    let words_per_row = usize::from(BLOCK_ID_MAX).div_ceil(64);
     assert_eq!(registry.entries().len(), usize::from(BLOCK_ID_MAX));
-    assert_eq!(registry.visibility().len(), usize::from(BLOCK_ID_MAX) * 3);
+    assert_eq!(
+        registry.visibility().len(),
+        usize::from(BLOCK_ID_MAX) * words_per_row
+    );
     assert_eq!((registry.air(), registry.barrier()), (0, 1));
     assert_eq!(registry.entries()[89].material, [164; 6]);
     assert_eq!(
@@ -390,6 +529,106 @@ fn native_mesh_uses_real_stone_water_plant_snow_bed_and_lava() {
                     .expect("stone top face under lava");
                 assert_eq!(top.light(), expected_top_light);
             }
+        }
+    }
+}
+
+#[test]
+fn native_mesh_renders_flora_cross_quads_and_culls_stacked_cactus_seams() {
+    use domain::blocks::{
+        BIRCH_SAPLING, BROWN_MUSHROOM, CACTUS, DANDELION, MELON, PUMPKIN, SUGAR_CANE,
+        TALL_GRASS_UPPER,
+    };
+
+    let registry = mesh_registry().unwrap();
+    let mut scratch = MeshScratch::try_new().unwrap();
+    let mut output = [MeshQuad::default(); 64];
+    let cell = |x: usize, y: usize, z: usize| 13 * 4096 + y * 256 + z * 16 + x;
+
+    for (id, expected_material) in [
+        (BIRCH_SAPLING, 226),
+        (DANDELION, 230),
+        (TALL_GRASS_UPPER, 240),
+        (SUGAR_CANE, 243),
+        (BROWN_MUSHROOM, 244),
+    ] {
+        let mut blocks = Box::new([0_u16; 110592]);
+        blocks[cell(8, 8, 8)] = id;
+        let view = MeshView {
+            blocks: &blocks,
+            heights_present: &[false; 9],
+            heights: &[[0; 256]; 9],
+            section_origin_y: 0,
+            registry: &registry,
+        };
+        let n = NativeMesh.mesh(&view, &mut scratch, &mut output).unwrap();
+        assert_eq!(n, 4, "flora block {id} must emit 4 cross quads");
+        assert!(
+            output[..n]
+                .iter()
+                .all(|q| (q.face() == 6 || q.face() == 7) && q.material() == expected_material),
+            "flora block {id} quads: {:?}",
+            &output[..n]
+        );
+    }
+
+    let mut stacked_cactus = Box::new([0_u16; 110592]);
+    stacked_cactus[cell(8, 8, 8)] = CACTUS;
+    stacked_cactus[cell(8, 9, 8)] = CACTUS;
+    let cactus_view = MeshView {
+        blocks: &stacked_cactus,
+        heights_present: &[false; 9],
+        heights: &[[0; 256]; 9],
+        section_origin_y: 0,
+        registry: &registry,
+    };
+    let n = NativeMesh
+        .mesh(&cactus_view, &mut scratch, &mut output)
+        .unwrap();
+    let mut top_faces = 0usize;
+    let mut bottom_faces = 0usize;
+    let mut side_faces = 0usize;
+    for q in &output[..n] {
+        match q.face() {
+            2 => {
+                bottom_faces += 1;
+                assert_eq!(q.material(), 216);
+                assert_eq!(q.y(), 8, "only lower cactus exposes bottom face");
+            }
+            3 => {
+                top_faces += 1;
+                assert_eq!(q.material(), 216);
+                assert_eq!(q.y(), 9, "only upper cactus exposes top face");
+            }
+            0 | 1 | 4 | 5 => {
+                side_faces += 1;
+                assert_eq!(q.material(), 217);
+            }
+            other => panic!("unexpected cactus face {other}"),
+        }
+    }
+    assert_eq!((bottom_faces, top_faces), (1, 1));
+    assert!(side_faces >= 4, "stacked cactus keeps outer side faces");
+
+    for (id, cap, side) in [(PUMPKIN, 218, 219), (MELON, 220, 221)] {
+        let mut blocks = Box::new([0_u16; 110592]);
+        blocks[cell(8, 8, 8)] = id;
+        let view = MeshView {
+            blocks: &blocks,
+            heights_present: &[false; 9],
+            heights: &[[0; 256]; 9],
+            section_origin_y: 0,
+            registry: &registry,
+        };
+        let n = NativeMesh.mesh(&view, &mut scratch, &mut output).unwrap();
+        assert_eq!(n, 6, "cube block {id}");
+        for q in &output[..n] {
+            let expected = if q.face() == 2 || q.face() == 3 {
+                cap
+            } else {
+                side
+            };
+            assert_eq!(q.material(), expected, "block {id} face {}", q.face());
         }
     }
 }

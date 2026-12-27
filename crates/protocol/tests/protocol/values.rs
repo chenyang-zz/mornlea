@@ -172,7 +172,7 @@ fn item_stack_rules_come_from_the_domain_tables() {
             "furnace output whitelist diverged from the domain product set for item {item}"
         );
     }
-    assert!(protocol::ItemStack::try_new(83, 1, 0).is_err());
+    assert!(protocol::ItemStack::try_new(domain::items::ITEM_ID_MAX, 1, 0).is_err());
     assert!(protocol::ItemStack::try_new(1, 0, 0).is_err());
 }
 
