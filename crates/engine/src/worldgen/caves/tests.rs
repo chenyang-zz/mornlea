@@ -603,7 +603,6 @@ fn overworld_chunk_matches_pointwise_determinism_and_order_independence() {
         }
     }
 
-    // Also verify snowy/forest negative chunk parity across all voxels.
     let snowy = overworld_params(12345, true);
     for (cx, cz) in [(-16, 16), (40, 40)] {
         let mut dense = vec![0u16; CHUNK_VOLUME];
@@ -625,7 +624,6 @@ fn overworld_chunk_matches_pointwise_determinism_and_order_independence() {
         }
     }
 
-    // Verify terrain_block_at returns post-carve caves/fluids and ignores trees/sea/snow/grass.
     let mut dense0 = vec![0u16; CHUNK_VOLUME];
     params.generate_chunk(0, 0, &mut dense0);
     let mut saw_cave_air = false;

@@ -1,5 +1,3 @@
-//! Overworld underground caves, worm/canyon carvers, local aquifers, and cave-wall springs.
-
 mod aquifer;
 mod carver;
 mod noise;
@@ -31,7 +29,6 @@ impl WorldgenParams {
         }
     }
 
-    /// Returns true if the Overworld surface voxel `(x, surface_y, z)` is carved away.
     pub(crate) fn overworld_surface_carved(&self, x: i32, surface_y: i32, z: i32) -> bool {
         if !self.is_overworld()
             || surface_y <= WORLD_MIN_Y
@@ -51,7 +48,6 @@ impl WorldgenParams {
         aquifer_fill(self, x, surface_y, z, surface_y) != CarvedFill::Barrier
     }
 
-    /// Evaluates one pre-spring Overworld terrain block (terrain + caves + aquifers).
     pub(super) fn overworld_pre_spring_block(&self, x: i32, y: i32, z: i32, lava: u16) -> u16 {
         if !(WORLD_MIN_Y..WORLD_MAX_Y).contains(&y) {
             return self.materials.air;
@@ -79,7 +75,6 @@ impl WorldgenParams {
         column.block_at(y)
     }
 
-    /// Evaluates one post-spring Overworld terrain block (terrain + caves + aquifers + springs).
     pub(super) fn overworld_terrain_block_at(&self, x: i32, y: i32, z: i32, lava: u16) -> u16 {
         if !(WORLD_MIN_Y..WORLD_MAX_Y).contains(&y) {
             return self.materials.air;
@@ -126,8 +121,6 @@ impl WorldgenParams {
         block
     }
 
-    /// Carves 3D noise caves, worm/canyon carvers, aquifers, and cave-wall springs into an
-    /// Overworld chunk buffer already populated by `write_terrain`.
     pub(super) fn apply_overworld_caves(
         &self,
         chunk_x: i32,
@@ -149,7 +142,6 @@ impl WorldgenParams {
             }
         }
 
-        // Apply worm cave and canyon carvers first.
         if !mask.is_empty() {
             for lz in 0..SECTION_SIZE {
                 let wz = base_z.wrapping_add(lz);
@@ -176,7 +168,6 @@ impl WorldgenParams {
             }
         }
 
-        // Union 3D noise caves (skip cells already carved by the carver mask).
         visit_chunk_noise_caves(self, base_x, base_z, heights, max_surface_y, |lx, y, lz| {
             let height = heights[lz as usize][lx as usize];
             if is_seabed_protected(y, height) || mask.is_carved(lx, y, lz) {
@@ -191,7 +182,6 @@ impl WorldgenParams {
             }
         });
 
-        // Place cave-wall springs from the immutable pre-spring chunk snapshot.
         if m.water == m.air && lava == m.air {
             return;
         }

@@ -326,7 +326,6 @@ mod tests {
                     assert_eq!(q.light(), expected, "open-sky lava quad {q:?}");
                 }
 
-                // Stone directly under lava samples the lava cell itself (block light 15).
                 let mut stone_under = vec![0; 110592].into_boxed_slice();
                 stone_under[13 * 4096 + (7 * 16 + 8) * 16 + 8] = 2;
                 stone_under[13 * 4096 + (8 * 16 + 8) * 16 + 8] = LAVA_SOURCE;

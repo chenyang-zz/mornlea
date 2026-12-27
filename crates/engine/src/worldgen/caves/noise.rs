@@ -1,6 +1,3 @@
-//! 3D Perlin noise caves on a 4x4x4 trilinear lattice: cheese caverns with stone
-//! pillars, dual-field spaghetti tunnels with inland surface entrances, and noodle tunnels.
-
 use super::super::{OVERWORLD_WATER_TOP, SECTION_SIZE, WORLD_MIN_Y, WorldgenParams, noise};
 
 pub(super) const CELL: i32 = 4;
@@ -178,8 +175,76 @@ fn range_crosses_band(vals: [f64; 8], radius: f64) -> bool {
     lo <= radius && hi >= -radius
 }
 
-/// Evaluates whether a single Overworld voxel is carved by 3D noise caves using the
-/// exact same 4x4x4 corner lattice and trilinear interpolation as chunk generation.
+struct CellFields {
+    cheese: [f64; 8],
+    s1: [f64; 8],
+    s2: [f64; 8],
+    n1: [f64; 8],
+    n2: [f64; 8],
+}
+
+impl CellFields {
+    fn from_corners(corners: &[NoiseCorner; 8]) -> Self {
+        Self {
+            cheese: extract(corners, |c| c.cheese),
+            s1: extract(corners, |c| c.s1),
+            s2: extract(corners, |c| c.s2),
+            n1: extract(corners, |c| c.n1),
+            n2: extract(corners, |c| c.n2),
+        }
+    }
+
+    fn cell_flags(&self, cell_y: i32) -> [bool; 3] {
+        [
+            cell_y <= CHEESE_MAX_Y && self.cheese.iter().any(|&v| v > CHEESE_THRESHOLD - 1e-6),
+            cell_y <= SPAGHETTI_MAX_Y
+                && range_crosses_band(self.s1, SPAGHETTI_BOUND_R)
+                && range_crosses_band(self.s2, SPAGHETTI_BOUND_R),
+            cell_y <= NOODLE_MAX_Y
+                && range_crosses_band(self.n1, NOODLE_BOUND_R)
+                && range_crosses_band(self.n2, NOODLE_BOUND_R),
+        ]
+    }
+
+    #[inline]
+    fn carves_voxel(
+        &self,
+        wy: i32,
+        surface_y: i32,
+        col: ColumnNoiseInfo,
+        [tx, ty, tz]: [f64; 3],
+        [can_cheese, can_spaghetti, can_noodle]: [bool; 3],
+    ) -> bool {
+        if can_cheese && wy <= CHEESE_MAX_Y && wy <= surface_y - 4 {
+            let cheese = noise::trilerp(self.cheese, tx, ty, tz);
+            if cheese_carves(wy, surface_y, cheese, col.pillar_pen) {
+                return true;
+            }
+        }
+        if can_spaghetti {
+            let spag_r2 = spaghetti_radius_sq(wy, surface_y, col.entrance);
+            if spag_r2 > 0.0 {
+                let s1 = noise::trilerp(self.s1, tx, ty, tz);
+                let s2 = noise::trilerp(self.s2, tx, ty, tz);
+                if s1 * s1 + s2 * s2 < spag_r2 {
+                    return true;
+                }
+            }
+        }
+        if can_noodle {
+            let nood_r2 = noodle_radius_sq(wy, surface_y);
+            if nood_r2 > 0.0 {
+                let n1 = noise::trilerp(self.n1, tx, ty, tz);
+                let n2 = noise::trilerp(self.n2, tx, ty, tz);
+                if n1 * n1 + n2 * n2 < nood_r2 {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+}
+
 pub(super) fn is_noise_cave_at(
     params: &WorldgenParams,
     x: i32,
@@ -191,10 +256,12 @@ pub(super) fn is_noise_cave_at(
         return false;
     }
     let col = column_noise_info(params, x, z, surface_y);
-    let spag_r2 = spaghetti_radius_sq(y, surface_y, col.entrance);
-    let nood_r2 = noodle_radius_sq(y, surface_y);
-    let allow_cheese = y <= CHEESE_MAX_Y && y <= surface_y - 4;
-    if !allow_cheese && spag_r2 <= 0.0 && nood_r2 <= 0.0 {
+    let flags = [
+        y <= CHEESE_MAX_Y && y <= surface_y - 4,
+        spaghetti_radius_sq(y, surface_y, col.entrance) > 0.0,
+        noodle_radius_sq(y, surface_y) > 0.0,
+    ];
+    if !flags.iter().any(|&active| active) {
         return false;
     }
 
@@ -215,28 +282,7 @@ pub(super) fn is_noise_cave_at(
         corner_at(params, cx, cy + 1, cz + 1),
         corner_at(params, cx + 1, cy + 1, cz + 1),
     ];
-
-    if allow_cheese {
-        let cheese = noise::trilerp(extract(&corners, |c| c.cheese), tx, ty, tz);
-        if cheese_carves(y, surface_y, cheese, col.pillar_pen) {
-            return true;
-        }
-    }
-    if spag_r2 > 0.0 {
-        let s1 = noise::trilerp(extract(&corners, |c| c.s1), tx, ty, tz);
-        let s2 = noise::trilerp(extract(&corners, |c| c.s2), tx, ty, tz);
-        if s1 * s1 + s2 * s2 < spag_r2 {
-            return true;
-        }
-    }
-    if nood_r2 > 0.0 {
-        let n1 = noise::trilerp(extract(&corners, |c| c.n1), tx, ty, tz);
-        let n2 = noise::trilerp(extract(&corners, |c| c.n2), tx, ty, tz);
-        if n1 * n1 + n2 * n2 < nood_r2 {
-            return true;
-        }
-    }
-    false
+    CellFields::from_corners(&corners).carves_voxel(y, surface_y, col, [tx, ty, tz], flags)
 }
 
 #[inline]
@@ -244,8 +290,6 @@ fn grid_index(cx: usize, cy: usize, cz: usize) -> usize {
     (cy * CORNER_XZ + cz) * CORNER_XZ + cx
 }
 
-/// Evaluates all 3D noise caves for one chunk up to `max_surface_y`, invoking `visit(lx, y, lz)`
-/// for every voxel where any noise cave type (cheese, spaghetti, or noodle) carves.
 pub(super) fn visit_chunk_noise_caves(
     params: &WorldgenParams,
     base_x: i32,
@@ -318,21 +362,9 @@ pub(super) fn visit_chunk_noise_caves(
                     grid[grid_index(cx, cy + 1, cz + 1)],
                     grid[grid_index(cx + 1, cy + 1, cz + 1)],
                 ];
-                let cheese_c = extract(&corners, |c| c.cheese);
-                let s1_c = extract(&corners, |c| c.s1);
-                let s2_c = extract(&corners, |c| c.s2);
-                let n1_c = extract(&corners, |c| c.n1);
-                let n2_c = extract(&corners, |c| c.n2);
-
-                let can_cheese =
-                    cell_y <= CHEESE_MAX_Y && cheese_c.iter().any(|&v| v > CHEESE_THRESHOLD - 1e-6);
-                let can_spaghetti = cell_y <= SPAGHETTI_MAX_Y
-                    && range_crosses_band(s1_c, SPAGHETTI_BOUND_R)
-                    && range_crosses_band(s2_c, SPAGHETTI_BOUND_R);
-                let can_noodle = cell_y <= NOODLE_MAX_Y
-                    && range_crosses_band(n1_c, NOODLE_BOUND_R)
-                    && range_crosses_band(n2_c, NOODLE_BOUND_R);
-                if !can_cheese && !can_spaghetti && !can_noodle {
+                let fields = CellFields::from_corners(&corners);
+                let flags = fields.cell_flags(cell_y);
+                if !flags.iter().any(|&active| active) {
                     continue;
                 }
 
@@ -353,28 +385,7 @@ pub(super) fn visit_chunk_noise_caves(
                             }
                             let tx = f64::from(dx) * CELL_INV;
                             let col = cols[lz as usize][lx as usize];
-                            let mut carved = false;
-                            if can_cheese && wy <= CHEESE_MAX_Y && wy <= surface_y - 4 {
-                                let cheese = noise::trilerp(cheese_c, tx, ty, tz);
-                                carved = cheese_carves(wy, surface_y, cheese, col.pillar_pen);
-                            }
-                            if !carved && can_spaghetti {
-                                let spag_r2 = spaghetti_radius_sq(wy, surface_y, col.entrance);
-                                if spag_r2 > 0.0 {
-                                    let s1 = noise::trilerp(s1_c, tx, ty, tz);
-                                    let s2 = noise::trilerp(s2_c, tx, ty, tz);
-                                    carved = s1 * s1 + s2 * s2 < spag_r2;
-                                }
-                            }
-                            if !carved && can_noodle {
-                                let nood_r2 = noodle_radius_sq(wy, surface_y);
-                                if nood_r2 > 0.0 {
-                                    let n1 = noise::trilerp(n1_c, tx, ty, tz);
-                                    let n2 = noise::trilerp(n2_c, tx, ty, tz);
-                                    carved = n1 * n1 + n2 * n2 < nood_r2;
-                                }
-                            }
-                            if carved {
+                            if fields.carves_voxel(wy, surface_y, col, [tx, ty, tz], flags) {
                                 visit(lx, wy, lz);
                             }
                         }

@@ -1,9 +1,3 @@
-//! Horizon-adapted deep lava sea, 16x12x16 Voronoi local aquifers with barrier dams,
-//! and 6-neighbor cave-wall water and lava springs.
-//!
-//! References Horizon `horizon-world/src/worldgen/aquifer.rs`,
-//! `aquifer/noise_based.rs`, and `spring.rs`.
-
 use super::super::{WorldgenParams, ore_hash};
 
 pub(super) const DEEP_LAVA_MAX_Y: i32 = -55;
@@ -22,9 +16,11 @@ pub(super) const SPRING_MIN_COVER: i32 = 6;
 const WATER_SPRING_ODDS: u64 = 96;
 const LAVA_SPRING_ODDS: u64 = 192;
 
-// For y in -54..=36, gy = (y + 1).div_euclid(12) spans -5..=3, so gy + dy spans -6..=4 (11 cells).
-const GY_MIN: i32 = -6;
-const GY_COUNT: usize = 11;
+const AQUIFER_CELL_Y: i32 = 12;
+const LOCAL_AQUIFER_MIN_Y: i32 = DEEP_LAVA_MAX_Y + 1;
+const GY_MIN: i32 = (LOCAL_AQUIFER_MIN_Y + 1).div_euclid(AQUIFER_CELL_Y) - 1;
+const GY_MAX: i32 = (LOCAL_AQUIFER_MAX_Y + 1).div_euclid(AQUIFER_CELL_Y) + 1;
+const GY_COUNT: usize = (GY_MAX - GY_MIN + 1) as usize;
 const GXZ_COUNT: usize = 3;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -138,13 +134,12 @@ fn resolve_closest_pair(
     f1
 }
 
-/// Evaluates the aquifer fluid or rock barrier for a single carved voxel.
-pub(super) fn aquifer_fill(
+#[inline]
+fn eval_aquifer_neighborhood(
     params: &WorldgenParams,
-    x: i32,
-    y: i32,
-    z: i32,
+    [x, y, z]: [i32; 3],
     column_height: i32,
+    cell_at: impl Fn(i32, i32, i32) -> VoronoiCell,
 ) -> CarvedFill {
     if y <= DEEP_LAVA_MAX_Y {
         return CarvedFill::Lava;
@@ -154,7 +149,7 @@ pub(super) fn aquifer_fill(
     }
 
     let gx = x.wrapping_sub(5) >> 4;
-    let gy = y.wrapping_add(1).div_euclid(12);
+    let gy = y.wrapping_add(1).div_euclid(AQUIFER_CELL_Y);
     let gz = z.wrapping_sub(5) >> 4;
 
     let mut d1 = i32::MAX;
@@ -165,8 +160,7 @@ pub(super) fn aquifer_fill(
     for dx in 0..=1i32 {
         for dy in -1..=1i32 {
             for dz in 0..=1i32 {
-                let cell = cell_data(
-                    params.seed,
+                let cell = cell_at(
                     gx.wrapping_add(dx),
                     gy.wrapping_add(dy),
                     gz.wrapping_add(dz),
@@ -191,8 +185,18 @@ pub(super) fn aquifer_fill(
     resolve_closest_pair(params, [x, y, z], (d1, s1), (d2, s2))
 }
 
-/// Stack-allocated Voronoi grid for one chunk (`3 x 11 x 3 = 99` cells), matching
-/// `aquifer_fill` in loop order and tie-breaking bit-for-bit.
+pub(super) fn aquifer_fill(
+    params: &WorldgenParams,
+    x: i32,
+    y: i32,
+    z: i32,
+    column_height: i32,
+) -> CarvedFill {
+    eval_aquifer_neighborhood(params, [x, y, z], column_height, |cx, cy, cz| {
+        cell_data(params.seed, cx, cy, cz)
+    })
+}
+
 pub(super) struct AquiferChunkCache {
     gx_min: i32,
     gz_min: i32,
@@ -237,51 +241,16 @@ impl AquiferChunkCache {
         z: i32,
         column_height: i32,
     ) -> CarvedFill {
-        if y <= DEEP_LAVA_MAX_Y {
-            return CarvedFill::Lava;
-        }
-        if y > LOCAL_AQUIFER_MAX_Y || y > column_height - AQUIFER_MIN_COVER {
-            return CarvedFill::Air;
-        }
-        let gx = x.wrapping_sub(5) >> 4;
-        let gy = y.wrapping_add(1).div_euclid(12);
-        let gz = z.wrapping_sub(5) >> 4;
-        let bx = gx.wrapping_sub(self.gx_min) as usize;
-        let by = gy.wrapping_sub(GY_MIN) as usize;
-        let bz = gz.wrapping_sub(self.gz_min) as usize;
-
-        let mut d1 = i32::MAX;
-        let mut d2 = i32::MAX;
-        let mut s1 = AquiferFluid::Dry;
-        let mut s2 = AquiferFluid::Dry;
-
-        for dx in 0..=1usize {
-            for dy in 0..=2usize {
-                for dz in 0..=1usize {
-                    let cell = self.cells[Self::idx(bx + dx, by + dy - 1, bz + dz)];
-                    let ox = cell.px.wrapping_sub(x);
-                    let oy = cell.py.wrapping_sub(y);
-                    let oz = cell.pz.wrapping_sub(z);
-                    let dist_sq = ox * ox + oy * oy + oz * oz;
-                    if dist_sq < d1 {
-                        d2 = d1;
-                        s2 = s1;
-                        d1 = dist_sq;
-                        s1 = cell.status;
-                    } else if dist_sq < d2 {
-                        d2 = dist_sq;
-                        s2 = cell.status;
-                    }
-                }
-            }
-        }
-
-        resolve_closest_pair(params, [x, y, z], (d1, s1), (d2, s2))
+        eval_aquifer_neighborhood(params, [x, y, z], column_height, |cx, cy, cz| {
+            self.cells[Self::idx(
+                cx.wrapping_sub(self.gx_min) as usize,
+                cy.wrapping_sub(GY_MIN) as usize,
+                cz.wrapping_sub(self.gz_min) as usize,
+            )]
+        })
     }
 }
 
-/// Sparse deterministic hash gate for cave-wall springs. Disjoint buckets ensure
-/// water and lava spring candidates never overlap on the same voxel.
 #[inline]
 pub(super) fn spring_candidate(
     seed: i64,
@@ -292,23 +261,19 @@ pub(super) fn spring_candidate(
     lava: u16,
     air: u16,
 ) -> Option<u16> {
+    const { assert!(LAVA_SPRING_ODDS == WATER_SPRING_ODDS * 2) };
     let can_water = water != air && (WATER_SPRING_MIN_Y..=WATER_SPRING_MAX_Y).contains(&y);
     let can_lava = lava != air && (LAVA_SPRING_MIN_Y..=LAVA_SPRING_MAX_Y).contains(&y);
     if !can_water && !can_lava {
         return None;
     }
-    let h = ore_hash(seed, x, y, z, SPRING_SALT);
-    if can_water && h.is_multiple_of(WATER_SPRING_ODDS) {
-        return Some(water);
+    match ore_hash(seed, x, y, z, SPRING_SALT) % LAVA_SPRING_ODDS {
+        0 | WATER_SPRING_ODDS if can_water => Some(water),
+        1 if can_lava => Some(lava),
+        _ => None,
     }
-    if can_lava && h % LAVA_SPRING_ODDS == 1 {
-        return Some(lava);
-    }
-    None
 }
 
-/// Checks Horizon's 6-neighbor wall cavity condition on pre-spring blocks:
-/// solid above and below, and horizontally 3 solid rock walls + 1 carved dry air hole.
 #[inline]
 pub(super) fn spring_cavity_matches(
     above: u16,

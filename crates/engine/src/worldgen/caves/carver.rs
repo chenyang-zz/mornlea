@@ -1,8 +1,3 @@
-//! Horizon-adapted worm cave carver, vertical terraced canyon carver, and packed CarvingMask.
-//!
-//! References Horizon `horizon-world/src/worldgen/carver.rs`, `carver/canyon.rs`,
-//! `carver/generation.rs`, and `horizon-core/src/carving{,.rs,/ellipsoid.rs}`.
-
 use super::super::{SECTION_SHIFT, WORLD_MAX_Y, WORLD_MIN_Y, ore_hash};
 use std::cell::RefCell;
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
@@ -12,10 +7,9 @@ const WORLD_HEIGHT: usize = (WORLD_MAX_Y - WORLD_MIN_Y) as usize;
 const WORDS_PER_COLUMN: usize = WORLD_HEIGHT / 64;
 const MASK_WORDS: usize = 256 * WORDS_PER_COLUMN;
 
-// Origin scan radius in chunks: max displacement <= 84 steps + 7.5 radius = 91.5 blocks,
-// strictly less than the 97-block minimum gap from distance 7 chunks.
-const SCAN_RADIUS: i32 = 6;
 const MAX_CARVER_STEPS: i32 = 84;
+const MAX_ELLIPSOID_RADIUS: i32 = 8;
+const SCAN_RADIUS: i32 = (MAX_CARVER_STEPS + MAX_ELLIPSOID_RADIUS + 15) / 16;
 
 const CAVE_SALT: u64 = 0x4341_5645_574F_524D;
 const CANYON_SALT: u64 = 0x4341_4E59_4F4E_5256;
@@ -27,7 +21,6 @@ const CANYON_WIDTH_SMOOTHNESS: i32 = 3;
 
 const MASK_CACHE_LEN: usize = 8;
 
-/// Compact 16x384x16 bitmask covering `WORLD_MIN_Y..WORLD_MAX_Y` (6 u64 words per column).
 pub(super) struct CarvingMask {
     words: Box<[u64; MASK_WORDS]>,
     any: bool,
@@ -87,7 +80,6 @@ impl CarvingMask {
     }
 }
 
-/// Deterministic 64-bit SplitMix stream for carver trajectories.
 #[derive(Clone, Copy)]
 struct CarverRng {
     state: u64,
