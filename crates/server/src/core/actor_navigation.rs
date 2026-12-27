@@ -152,7 +152,6 @@ mod tests {
                 }
             }
         }
-        // Explicit left vs right hinge open-swing parity across all 4 facings.
         for (facing, left_open, right_open) in [
             (
                 HorizontalFacing::South,

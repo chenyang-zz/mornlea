@@ -353,7 +353,6 @@ fn oak_log_axis_placement_and_mining_drop() {
         ReadyChunk::try_new(key, 1, 1, flat_chunk(&[(anchor, STONE)])).unwrap(),
     );
 
-    // PosY -> Axis::Y, NegY -> Axis::Y, PosX/NegX -> Axis::X, PosZ/NegZ -> Axis::Z.
     let cases = [
         (
             [8.5, 4.0, 6.5],
@@ -401,7 +400,6 @@ fn oak_log_axis_placement_and_mining_drop() {
         );
     }
 
-    // Mining rotated Axis::X and Axis::Z oak logs drops ITEM_OAK_LOG.
     mine_from(&mut ctx, session, 1, [11.5, 2.0, 8.5], [9.5, 3.5, 8.5], 0);
     mine_from(&mut ctx, session, 1, [8.5, 2.0, 11.5], [8.5, 3.5, 9.5], 0);
     let read = ctx.read();
@@ -428,7 +426,6 @@ fn furnace_facing_lit_sync_emission_item_preservation_and_mining() {
     let furnace_pos = BlockPos::new(6, 1, 8);
     let wall_pos = BlockPos::new(7, 1, 8);
 
-    // Stage world and place furnace while facing East (+X) so furnace faces West.
     {
         let mut ctx = TickContext::restage(&mut state, TickBudget::full());
         ctx.preload_ready_chunk(
@@ -466,7 +463,6 @@ fn furnace_facing_lit_sync_emission_item_preservation_and_mining() {
         .expect("furnace slot allocated")
         .reference;
 
-    // Tick 0: deliver and drain initial ChunkSnapshot so subsequent block mutations emit BlockChanges.
     let init_tick = state.advance_tick_full().unwrap();
     assert!(
         init_tick
@@ -477,7 +473,6 @@ fn furnace_facing_lit_sync_emission_item_preservation_and_mining() {
     );
     let _ = state.take_outbox(session, 64, 1_048_576).unwrap();
 
-    // Tick 1: open rotated furnace and move raw iron + coal into input/fuel slots over wire.
     let look_furnace = look_at([4.5, 2.62, 8.5], [6.5, 1.5, 8.5]);
     for (seq, command) in [
         (1, Command::OpenContainer(look_furnace)),
@@ -521,8 +516,6 @@ fn furnace_facing_lit_sync_emission_item_preservation_and_mining() {
     state.advance_tick_full().unwrap();
     let _ = state.take_outbox(session, 64, 1_048_576).unwrap();
 
-    // Tick 2 (ignition): furnace consumes coal, flips block to lit=true preserving West facing,
-    // emits BlockChanges, and preserves container slot + generation + open viewer lease.
     let tick2 = state.advance_tick_full().unwrap();
     let _ = state.take_outbox(session, 64, 1_048_576).unwrap();
     let settled_lit = state.settled_read().unwrap();
@@ -551,7 +544,6 @@ fn furnace_facing_lit_sync_emission_item_preservation_and_mining() {
         "viewer lease stays open across lit flip"
     );
 
-    // Advance 3 more ticks: smelting completes and fuel expires -> lit=false with BlockChanges.
     let mut burnout_events = Vec::new();
     for _ in 0..3 {
         burnout_events.extend(state.advance_tick_full().unwrap().events);
@@ -580,7 +572,6 @@ fn furnace_facing_lit_sync_emission_item_preservation_and_mining() {
             if slots[2].item == ITEM_IRON_INGOT && slots[2].count == 1
     ));
 
-    // Also test furnaces::advance lit sync + mining a lit rotated furnace drops furnace + items.
     let mut ctx = TickContext::restage(&mut state, TickBudget::full());
     let reload_before = ctx
         .read()
@@ -643,7 +634,6 @@ fn chest_facing_pairing_sneak_pairing_unpairing_and_mining() {
     .unwrap();
     ctx.preload_ready_chunk(ReadyChunk::try_new(key, 1, 1, flat_chunk(&[])).unwrap());
 
-    // Look with yaw = PI (yaw_to_facing = North) -> chest faces opposite = South, Single.
     let look_north = LookAngles::try_new(std::f32::consts::PI, -0.7).unwrap();
     place_with_look(
         &mut ctx,
@@ -658,7 +648,6 @@ fn chest_facing_pairing_sneak_pairing_unpairing_and_mining() {
         Some(BlockState::chest(HorizontalFacing::South, ChestType::Single).id())
     );
 
-    // Put coal inside chest A so pairing and unpairing must preserve its slot and items.
     let a_before = ctx
         .read()
         .container_at(Dimension::OVERWORLD, chest_a, ContainerKind::Chest)
@@ -674,7 +663,6 @@ fn chest_facing_pairing_sneak_pairing_unpairing_and_mining() {
     })
     .unwrap();
 
-    // Non-sneak placement at chest_b (West = South.clockwise() from A) pairs atomically.
     place_with_look(
         &mut ctx,
         session,
@@ -697,7 +685,6 @@ fn chest_facing_pairing_sneak_pairing_unpairing_and_mining() {
         .expect("chest A slot survives pairing");
     assert_eq!(a_after_pair.slots, ContainerSlots::Chest(a_items));
 
-    // Store raw iron in chest B, mine B, and run Support -> drops chest + iron, A resets to Single.
     let b_before = ctx
         .read()
         .container_at(Dimension::OVERWORLD, chest_b, ContainerKind::Chest)
@@ -729,7 +716,6 @@ fn chest_facing_pairing_sneak_pairing_unpairing_and_mining() {
     assert!(dropped_items.contains(&ITEM_CHEST));
     assert!(dropped_items.contains(&ITEM_RAW_IRON));
 
-    // Sneak-placing against the East (PosX) face of A adopts A's South facing and pairs.
     let sneak_look = look_at([11.5, 2.62, 8.5], [9.0, 1.5, 8.5]);
     ctx.stage(RuleEffect::Actor(player_actor(
         session,
@@ -802,7 +788,6 @@ fn leaves_persistent_placement_distance_cascade_and_random_tick_decay() {
         .unwrap(),
     );
 
-    // Player-placed leaves set persistent=true with computed distance (1 next to log, 7 isolated).
     let placed_near = BlockPos::new(8, 3, 8);
     let placed_far = BlockPos::new(3, 1, 3);
     place_from(
@@ -830,7 +815,6 @@ fn leaves_persistent_placement_distance_cascade_and_random_tick_decay() {
         Some(BlockState::leaves(7, true).unwrap().id())
     );
 
-    // Breaking the trunk cascades all disconnected leaves to distance=7 preserving persistent.
     let trunk_obs = ctx.read().observation(Dimension::OVERWORLD, trunk).unwrap();
     ctx.transaction()
         .try_system(
@@ -852,7 +836,6 @@ fn leaves_persistent_placement_distance_cascade_and_random_tick_decay() {
         "player-placed leaf updates distance while staying persistent"
     );
 
-    // Random ticks decay natural distance=7 leaves (dropping sapling on hit) and spare persistent.
     for tick in 2..400u64 {
         ctx.stage(RuleEffect::Environment(env_with_tunables(
             seed, tick, tunables,
@@ -899,8 +882,6 @@ fn door_hinge_selection_dual_half_toggle_and_collision_raycast() {
         RuleTunables::source_defaults(),
     )))
     .unwrap();
-    // Place a solid wall at (3, 1..=2, 8) (West = right side when facing South) and an existing
-    // lower door at (11, 1, 8) (East = left side when facing South).
     ctx.preload_ready_chunk(
         ReadyChunk::try_new(
             key,
@@ -934,7 +915,6 @@ fn door_hinge_selection_dual_half_toggle_and_collision_raycast() {
         .unwrap(),
     );
 
-    // 1. Click-position hinge bias (yaw near 0 -> facing South; East=+X is left, West=-X is right).
     let click_left = BlockPos::new(7, 1, 8);
     let click_right = BlockPos::new(13, 1, 8);
     place_from(
@@ -1004,7 +984,6 @@ fn door_hinge_selection_dual_half_toggle_and_collision_raycast() {
         )
     );
 
-    // 2. Adjacent solid wall on right side forces Right hinge even when clicking left half.
     let wall_door = BlockPos::new(4, 1, 8);
     place_from(
         &mut ctx,
@@ -1020,7 +999,6 @@ fn door_hinge_selection_dual_half_toggle_and_collision_raycast() {
         Some(DoorHinge::Right)
     );
 
-    // 3. Adjacent lower door on left side (11,1,8) forces Right hinge for double-door symmetry.
     let pair_door = BlockPos::new(10, 1, 8);
     place_from(
         &mut ctx,
@@ -1056,7 +1034,6 @@ fn door_hinge_selection_dual_half_toggle_and_collision_raycast() {
         )
     );
 
-    // 4. Toggling by hitting the UPPER half flips open on BOTH halves atomically.
     let toggle_pos = [13.5, 1.0, 10.5];
     let toggle_look = look_at([13.5, 2.62, 10.5], [13.5, 2.5, 8.9]);
     ctx.stage(RuleEffect::Actor(player_actor(
@@ -1107,7 +1084,6 @@ fn door_hinge_selection_dual_half_toggle_and_collision_raycast() {
         Some(open_right_upper)
     );
 
-    // 5. Right-hinge open South door swings clockwise to West (-X), opposite of Left-hinge (+X).
     let open_left_lower = BlockState::door(
         HorizontalFacing::South,
         DoorHalf::Lower,

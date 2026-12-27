@@ -389,12 +389,6 @@ const fn build_all_states() -> [BlockState; BLOCK_ID_MAX as usize] {
     table
 }
 
-// Compile-time bijection proof for `ALL_STATES` <-> `state_id`:
-// 1. Total length equals `BLOCK_ID_MAX` (146).
-// 2. Sum of `BlockId::state_count()` across `BlockId::ALL` equals 146.
-// 3. Every `id in 0..146` round-trips through `state_id(ALL_STATES[id]) == id`,
-//    which guarantees all 146 entries are pairwise distinct.
-// 4. Each `BlockId` accounts for exactly `state_count()` distinct entries.
 const _: () = {
     assert!(ALL_STATES.len() == BLOCK_ID_MAX as usize);
 
