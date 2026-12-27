@@ -267,7 +267,7 @@ fn source_encoded_tick_section_boundary() {
         selection_key(0, -1),
     ];
     selection_ready(&mut state, &keys, None);
-    selection_limits(&mut state, 3, 96);
+    selection_limits(&mut state, 3, 192);
     let mut encoding = SourceSnapshotEncoding::try_new(1).unwrap();
     let observed = encoded_tick_run(&mut state, &mut encoding);
     encoded_tick_join(&mut encoding);

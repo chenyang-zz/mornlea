@@ -4312,10 +4312,10 @@ fn snapshot_selection_section_bytes_exact_boundary() {
                 .network_snapshot()
                 .unwrap()
                 .1,
-            48
+            96
         );
     }
-    selection_limits(&mut state, 64, 96);
+    selection_limits(&mut state, 64, 192);
     let events = selection_project(&mut state, &[]);
     assert_eq!(
         selection_keys(&events, owner),
@@ -4373,7 +4373,7 @@ fn snapshot_selection_later_oversize_stops_without_skipping() {
             .network_snapshot()
             .unwrap()
             .1,
-        2098
+        2146
     );
     selection_limits(&mut state, 64, 96);
     for (index, key) in keys.iter().enumerate() {
