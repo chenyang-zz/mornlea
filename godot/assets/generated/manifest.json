@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "generator": "scripts/godot/sync_assets.py",
+  "generator": "tools/godot/sync_assets.py",
   "output_checksum": "f7bf5cfbf8d9a8793df8687b9a2da629cef8c84e6bcf8e3efb816859cf799628",
   "atlas": {
     "path": "atlas.rgba8",

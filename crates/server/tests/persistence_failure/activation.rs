@@ -34,15 +34,14 @@ fn rust_bin() -> PathBuf {
 }
 
 fn repo_root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("..")
-        .join("..")
-        .join("..")
-        .join("..")
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("..")
 }
 
 fn optin_script() -> PathBuf {
-    repo_root().join("scripts").join("rust-server-opt-in.sh")
+    repo_root()
+        .join("tools")
+        .join("server")
+        .join("rust-server-opt-in.sh")
 }
 
 struct Scope {
@@ -347,7 +346,9 @@ fn run_script_functions(scope: &Scope, action: &str, args: &[&str]) -> (i32, Str
         &script,
         format!(
             "{definitions}\nRESTORE_HELPER=\"{}\"\n{action}\n",
-            repo_root().join("scripts/rust-server-restore.py").display()
+            repo_root()
+                .join("tools/server/rust-server-restore.py")
+                .display()
         ),
     )
     .expect("write exact script definitions fixture");

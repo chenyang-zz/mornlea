@@ -7,7 +7,7 @@ use super::*;
 /// (566 bytes) followed by `tile_x: i32`, `tile_z: i32`, `columns: u32` (must
 /// be 64), and `lod_step: u32` (2, 4, or 8). Output is a stream of 20-byte LE
 /// shell quads (layout defined by `lod::encode_shell` and documented in
-/// `packages/engine/include/mornlea_engine.h`).
+/// `crates/engine/include/mornlea_engine.h`).
 ///
 /// Generation completes in a local buffer before publishing. If
 /// `output_capacity` is smaller than the encoded stream, returns

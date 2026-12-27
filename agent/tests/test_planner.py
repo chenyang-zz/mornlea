@@ -41,8 +41,8 @@ from harness.models.chat_openai import (
     ChatOpenAIPlannerModel,
 )
 
-REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
-CONTRACT_ROOT = REPOSITORY_ROOT / "packages/contracts/companion-agent"
+REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
+CONTRACT_ROOT = REPOSITORY_ROOT / "contracts/companion-agent"
 PROVIDER_RESPONSE_LIMIT = PROVIDER_RESPONSE_BODY_LIMIT
 
 

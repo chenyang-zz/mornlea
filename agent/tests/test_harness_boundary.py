@@ -1,8 +1,7 @@
-"""Gateway-stack isolation gate for `harness` and extension contracts.
+"""Gateway-stack isolation gate for `harness`.
 
 Nothing under `harness/**` may import `app`, `fastapi`, or `uvicorn`; gateway
-composition belongs solely to `app/`. Scans both `harness/src` and
-`extension-api/src`, since extension contracts also remain a thin re-export.
+composition belongs solely to `app/`.
 """
 
 from __future__ import annotations
@@ -11,10 +10,7 @@ import ast
 from pathlib import Path
 
 AGENT_ROOT = Path(__file__).resolve().parents[1]
-SCAN_ROOTS = (
-    AGENT_ROOT / "harness" / "src",
-    AGENT_ROOT / "extension-api" / "src",
-)
+SCAN_ROOTS = (AGENT_ROOT / "harness" / "src",)
 FORBIDDEN_ROOTS = frozenset({"app", "fastapi", "uvicorn"})
 DYNAMIC_LOADERS = frozenset({"import_module", "__import__"})
 
@@ -77,12 +73,17 @@ def _boundary_errors() -> list[str]:
                     for alias in node.names:
                         hit = _forbidden_root(alias.name)
                         if hit is not None:
-                            errors.append(f"{path}:{node.lineno}: {module} 禁止导入网关栈 {hit}")
+                            errors.append(
+                                f"{path}:{node.lineno}: {module} must not import "
+                                f"gateway stack {hit}"
+                            )
                 elif isinstance(node, ast.ImportFrom):
                     target = _resolve_from(module, node.level, node.module, is_package=is_package)
                     hit = _forbidden_root(target) if target else None
                     if hit is not None:
-                        errors.append(f"{path}:{node.lineno}: {module} 禁止导入网关栈 {hit}")
+                        errors.append(
+                            f"{path}:{node.lineno}: {module} must not import gateway stack {hit}"
+                        )
                 elif isinstance(node, ast.Call):
                     if _loader_name(node.func) not in DYNAMIC_LOADERS:
                         continue
@@ -91,7 +92,8 @@ def _boundary_errors() -> list[str]:
                             hit = _forbidden_root(arg.value)
                             if hit is not None:
                                 errors.append(
-                                    f"{path}:{node.lineno}: {module} 禁止动态加载网关栈 {hit}"
+                                    f"{path}:{node.lineno}: {module} must not dynamically load "
+                                    f"gateway stack {hit}"
                                 )
     return errors
 

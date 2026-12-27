@@ -41,7 +41,7 @@ provider:
 
 
 def _write_documented_config(path: Path) -> Path:
-    repository_root = Path(__file__).resolve().parents[3]
+    repository_root = Path(__file__).resolve().parents[2]
     example = (repository_root / "config.example.yaml").read_text(encoding="utf-8")
     path.write_text(example, encoding="utf-8")
     return path

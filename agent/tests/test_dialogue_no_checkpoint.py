@@ -20,8 +20,8 @@ from harness.domain.memory import (
 )
 from harness.store.sqlite_memory import SQLiteMemoryStore
 
-REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
-HTTP_GOLDEN = REPOSITORY_ROOT / "packages/contracts/companion-agent/http-v1/golden/valid.json"
+REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
+HTTP_GOLDEN = REPOSITORY_ROOT / "contracts/companion-agent/http-v1/golden/valid.json"
 
 
 def run(coroutine: Awaitable[object]) -> object:

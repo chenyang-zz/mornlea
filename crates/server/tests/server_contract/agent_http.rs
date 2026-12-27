@@ -263,7 +263,7 @@ fn http_json_preserves_string_escape_bytes() {
 
 fn golden_path(name: &str) -> String {
     format!(
-        "{}/../../../../packages/contracts/companion-agent/http-v1/golden/{}",
+        "{}/../../contracts/companion-agent/http-v1/golden/{}",
         env!("CARGO_MANIFEST_DIR"),
         name
     )

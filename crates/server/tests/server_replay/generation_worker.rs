@@ -120,7 +120,7 @@ fn public_pool_matches_origin_negative_goldens_with_independent_ids_and_reuse() 
 #[test]
 fn public_pool_matches_depths_seed_fixture_and_preserves_prepared_facts() {
     let fixture: serde_json::Value = serde_json::from_str(include_str!(
-        "../../../../../../testdata/runtime-migration/server/worldgen-seeding.json"
+        "../../../../testdata/runtime-migration/server/worldgen-seeding.json"
     ))
     .unwrap();
     let expected = fixture["chunks"]

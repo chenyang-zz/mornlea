@@ -1,4 +1,21 @@
-//! Shared identifiers, value rules, and semantic input/event records.
+//! Shared identifiers, value rules, compact sections, and semantic input/event records.
+//!
+//! This crate has no production dependencies. Session lifecycle, gameplay policy,
+//! wire layouts, and persistence live with callers.
+//!
+//! # Invariants
+//! - `identity` keeps `Identities::current` aligned with `testdata/runtime-migration/contracts.json`.
+//!   Player and companion IDs are distinct UUIDv4 values; wire sentinels stay in codecs.
+//! - `text` enforces pinned whitespace and control rules. Admission trims with
+//!   `trim_pinned_whitespace` before canonical construction; persisted instructions use
+//!   `CommandText::try_from_persisted`, while human chat requires canonical input.
+//! - `input` carries intent with chat unsequenced. Server ingress attaches tick, session,
+//!   sequence, and arrival index in `CommandEnvelope`. `TakeCraftingOutput` requires a nonzero
+//!   sequence, and `order_commands` validates duplicates and scratch capacity before reordering.
+//! - `event` carries checked publications with explicit `RoutedEvent` routing, keeping
+//!   handshake, wire IDs, and worker lifecycle out of `Event`.
+//! - Batch builders enforce `MAX_SEMANTIC_BATCH_RECORDS` before scanning, copying, or sorting
+//!   and preserve event-specific ordering and error precedence.
 
 #![deny(unsafe_code)]
 

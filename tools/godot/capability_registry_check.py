@@ -183,7 +183,7 @@ def validate(root: Path) -> None:
 
 def main() -> int:
     root = (
-        Path(__file__).resolve().parents[2] / "apps/mornlea-godot"
+        Path(__file__).resolve().parents[2] / "godot"
         if len(sys.argv) == 1
         else Path(sys.argv[1]).resolve()
     )

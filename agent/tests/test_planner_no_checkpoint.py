@@ -25,8 +25,8 @@ from harness.domain.planner import (
     PlanningToolSessionFactory,
 )
 
-REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
-HARNESS_ROOT = REPOSITORY_ROOT / "packages/agent/harness/src/harness"
+REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
+HARNESS_ROOT = REPOSITORY_ROOT / "agent/harness/src/harness"
 
 
 def run(coroutine: Awaitable[object]) -> object:
@@ -34,7 +34,7 @@ def run(coroutine: Awaitable[object]) -> object:
 
 
 def golden_value(contract: str, name: str) -> dict[str, Any]:
-    path = REPOSITORY_ROOT / f"packages/contracts/companion-agent/{contract}/golden/valid.json"
+    path = REPOSITORY_ROOT / f"contracts/companion-agent/{contract}/golden/valid.json"
     document = json.loads(path.read_text(encoding="utf-8"))
     return next(case["value"] for case in document["cases"] if case["name"] == name)
 

@@ -27,7 +27,7 @@ func _ready() -> void:
 	var missing := _missing_artifacts()
 	var mismatched := _identity_mismatches(target)
 	var prepare_command := (
-		"scripts/godot/build-extension.sh --target %s --profile debug --verify" % target
+		"tools/godot/build-extension.sh --target %s --profile debug --verify" % target
 	)
 	if missing.is_empty() and mismatched.is_empty():
 		if not ClassDB.class_exists("MornleaClientBridge"):

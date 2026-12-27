@@ -1,3 +1,18 @@
+//! Shared test-only loader for the frozen contract corpus in
+//! `testdata/runtime-migration/contracts.json`.
+//!
+//! Keep live transports, simulation, and production dependencies outside `tests/`.
+//!
+//! # Invariants
+//! - Resolves the repository root once, bounds manifest/case/asset reads, rejects noncanonical
+//!   relative paths and symlinks on every path component, and requires regular files under root.
+//! - Validates manifest schema, unique family/case IDs, supported versions, registered operations
+//!   and consumers, decimal checkpoints, strict JSON (no duplicate keys or trailing content), and
+//!   every input/expected/asset SHA-256 digest before returning a case.
+//! - Consumers dispatch each case to its registered operation (C ABI exports for binary kernel
+//!   cases, public typed pathfinder for JSON kernel cases) and verify status, digests, float bits,
+//!   and waypoint order against frozen expectations.
+
 use serde::de::{DeserializeSeed, Deserializer, MapAccess, SeqAccess, Visitor};
 use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};

@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any
 
 SCHEMA_VERSION = 1
-GENERATOR = "scripts/godot/sync_assets.py"
+GENERATOR = "tools/godot/sync_assets.py"
 MANIFEST_NAME = "manifest.json"
 
 ATLAS_PATH = "atlas.rgba8"
@@ -312,9 +312,12 @@ def sync_directory(
 
 
 def main(argv: list[str] | None = None) -> int:
+    default_root = (
+        Path(__file__).resolve().parents[2] / "godot" / "assets" / "generated"
+    )
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--source", type=Path, required=True)
-    parser.add_argument("--output", type=Path, required=True)
+    parser.add_argument("--source", type=Path, default=default_root)
+    parser.add_argument("--output", type=Path, default=default_root)
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--check", action="store_true")
     mode.add_argument("--refresh-manifest", action="store_true")

@@ -3,7 +3,7 @@ set -euo pipefail
 
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 repository_root="$(cd -- "${script_dir}/../.." && pwd -P)"
-project_root="${repository_root}/apps/mornlea-godot"
+project_root="${repository_root}/godot"
 source "${script_dir}/version.env"
 output_dir="${repository_root}/build/godot-linux"
 verify="false"
@@ -32,7 +32,7 @@ while (($#)); do
   case "$1" in
     --output) (($# >= 2)) || fail '--output requires an absolute path'; output_dir="$2"; shift 2 ;;
     --verify) verify="true"; shift ;;
-    --help|-h) printf '%s\n' 'usage: scripts/godot/export-linux.sh [--verify] [--output ABSOLUTE_PATH]'; exit 0 ;;
+    --help|-h) printf '%s\n' 'usage: tools/godot/export-linux.sh [--verify] [--output ABSOLUTE_PATH]'; exit 0 ;;
     *) fail "unsupported argument: $1" ;;
   esac
 done
@@ -62,7 +62,7 @@ for native in debug/libmornlea_godot.so release/libmornlea_godot.so; do
 done
 cache_root="${MORNLEA_GODOT_CACHE_DIR:-/tmp/mornlea-godot-cache}"
 template_archive="${cache_root}/${GODOT_VERSION}/linux-x86_64/Godot_v${GODOT_VERSION}_export_templates.tpz"
-[[ -f "${template_archive}" ]] || fail 'missing export-template cache; run scripts/godot/fetch.sh --target linux-x86_64'
+[[ -f "${template_archive}" ]] || fail 'missing export-template cache; run tools/godot/fetch.sh --target linux-x86_64'
 [[ "$(sha256sum "${template_archive}" | awk '{print $1}')" == "${GODOT_EXPORT_TEMPLATES_SHA256}" ]] || fail 'export-template checksum mismatch'
 godot_binary="$("${script_dir}/godot.sh" --print-path)"
 work_dir="$(mktemp -d "${output_parent}/.mornlea-linux-export.XXXXXX")"

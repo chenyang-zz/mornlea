@@ -22,8 +22,8 @@ from harness.domain.mcp_v1 import (
     QueryTerrainSuccessResult,
 )
 
-REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
-CONTRACT_ROOT = REPOSITORY_ROOT / "packages/contracts/companion-agent"
+REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
+CONTRACT_ROOT = REPOSITORY_ROOT / "contracts/companion-agent"
 
 
 def _load(path: Path) -> dict[str, Any]:

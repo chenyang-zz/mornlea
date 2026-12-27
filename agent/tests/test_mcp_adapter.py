@@ -25,8 +25,8 @@ from harness.tools.mcp_session import (
     MCPToolSessionFactory,
 )
 
-REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
-CONTRACT_ROOT = REPOSITORY_ROOT / "packages/contracts/companion-agent"
+REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
+CONTRACT_ROOT = REPOSITORY_ROOT / "contracts/companion-agent"
 PROTOCOL_VERSION = "2025-11-25"
 MCP_WIRE_LIMIT = MCP_RESPONSE_BODY_LIMIT
 TOOL_NAMES = (

@@ -4,7 +4,7 @@ use std::collections::BTreeSet;
 fn capability_inventory_rows_are_unique_and_complete() {
     let path = concat!(
         env!("CARGO_MANIFEST_DIR"),
-        "/../../../../testdata/runtime-migration/server/capability-inventory.json"
+        "/../../testdata/runtime-migration/server/capability-inventory.json"
     );
     let text = std::fs::read_to_string(path).expect("capability inventory");
     let rows = rows_array(&text);

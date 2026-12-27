@@ -3,10 +3,10 @@ set -euo pipefail
 
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 repository_root="$(cd -- "${script_dir}/../.." && pwd -P)"
-project_root="${repository_root}/apps/mornlea-godot"
+project_root="${repository_root}/godot"
 
 if (($# != 1)) || [[ "${1:-}" != "--without-native" ]]; then
-  printf 'usage: scripts/godot/openable-smoke.sh --without-native\n' >&2
+  printf 'usage: tools/godot/openable-smoke.sh --without-native\n' >&2
   exit 2
 fi
 
@@ -56,7 +56,7 @@ assert_output() {
 assert_common_output() {
   assert_output "[mornlea-bootstrap] state=setup-required"
   assert_output "target=${expected_target}"
-  assert_output "prepare=scripts/godot/build-extension.sh --target ${expected_target} --profile debug --verify"
+  assert_output "prepare=tools/godot/build-extension.sh --target ${expected_target} --profile debug --verify"
   assert_output "host=not-loaded"
   assert_output "network=not-started"
 }

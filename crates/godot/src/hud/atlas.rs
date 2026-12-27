@@ -173,8 +173,7 @@ mod tests {
     use super::*;
     #[test]
     fn registered_items_have_visible_icons_and_mip_offsets_are_bounded() {
-        let src =
-            include_bytes!("../../../../../../apps/mornlea-godot/assets/generated/atlas.rgba8");
+        let src = include_bytes!("../../../../godot/assets/generated/atlas.rgba8");
         let mut pixels = vec![0; TILE_BYTES * TILES];
         assert!(bake(&src[..src.len() - ATLAS_LAYER_BYTES], &mut pixels).is_none());
         bake(src, &mut pixels).unwrap();

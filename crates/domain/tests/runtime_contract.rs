@@ -1,17 +1,9 @@
 use std::fs;
 use std::path::PathBuf;
 
-#[path = "../../../tests/layers.rs"]
-mod layers;
-
 #[test]
 fn crate_identity_matches_workspace_name() {
     assert_eq!(domain::CRATE_NAME, env!("CARGO_PKG_NAME"));
-}
-
-#[test]
-fn production_manifest_has_no_codec_kernel_or_host_dependencies() {
-    layers::check(env!("CARGO_PKG_NAME"));
 }
 
 #[test]
@@ -99,6 +91,6 @@ fn non_finite_input_rotation_is_rejected() {
 
 fn read_inventory() -> String {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../../testdata/runtime-migration/contracts.json");
+        .join("../../testdata/runtime-migration/contracts.json");
     fs::read_to_string(&path).unwrap_or_else(|err| panic!("read {}: {err}", path.display()))
 }

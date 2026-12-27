@@ -281,9 +281,11 @@ def source_identity(repository):
             "--porcelain",
             "--untracked-files=all",
             "--",
-            "packages/engine",
-            "apps/mornlea-godot",
-            "scripts/godot",
+            "Cargo.toml",
+            "Cargo.lock",
+            "crates",
+            "godot",
+            "tools/godot",
         ],
         text=True,
     )
@@ -301,7 +303,7 @@ def source_identity(repository):
 
 def contract_sha(repository):
     digest = hashlib.sha256()
-    root = repository / "packages/engine/crates/client"
+    root = repository / "crates/client"
     sources = (root / "contract-sources.txt").read_text(encoding="utf-8").splitlines()
     if not sources:
         raise ValueError("empty contract source list")
@@ -319,12 +321,12 @@ def main():
     if sys.platform != "darwin" or os.uname().machine != "arm64":
         parser.error("Rust native session qualification requires Darwin arm64")
     repository = args.repository_root.resolve()
-    project = repository / "apps/mornlea-godot"
+    project = repository / "godot"
     directory = Path(
         tempfile.mkdtemp(prefix="mornlea-rust-session-smoke.", dir="/private/tmp")
     )
     print("Rust session qualification report retained: " + str(directory), flush=True)
-    server = repository / "packages/engine/target/debug/examples/rust_session_server"
+    server = repository / "target/debug/examples/rust_session_server"
     native = (
         project
         / "addons/mornlea_bridge/bin/macos-universal/debug/libmornlea_godot.dylib"

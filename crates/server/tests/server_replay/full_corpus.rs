@@ -108,7 +108,7 @@ fn row_objects(rows: &str) -> Vec<&str> {
 fn repository_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
         .ancestors()
-        .nth(4)
+        .nth(2)
         .expect("repository root")
         .to_path_buf()
 }
@@ -584,7 +584,7 @@ fn spawn_helper(tag: &str, token: &str) -> ChildOwner {
     let deadline = started + READINESS_TIMEOUT;
     let python = python_fixture();
     let root = repository_root();
-    let helper = root.join("packages/agent/tests/integration/process.py");
+    let helper = root.join("agent/tests/integration/process.py");
     assert!(helper.is_file(), "helper source is missing");
     let source_sha = sha256_file(&helper, "helper source");
     let executable_sha = sha256_file(&python, "helper interpreter");
@@ -592,7 +592,7 @@ fn spawn_helper(tag: &str, token: &str) -> ChildOwner {
     let temp = TempDir::new(tag);
     let sqlite = temp.join("memory.sqlite3");
     let marker = temp.join("model-ready");
-    let agent_dir = root.join("packages/agent");
+    let agent_dir = root.join("agent");
 
     let gateway = TcpListener::bind("127.0.0.1:0").expect("gateway listener");
     let port = gateway.local_addr().expect("gateway addr").port();

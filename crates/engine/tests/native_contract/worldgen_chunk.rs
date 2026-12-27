@@ -125,7 +125,7 @@ fn success_overwrites_every_destination_cell() {
 #[test]
 fn seeded_params_matches_all_independent_go_headers() {
     let fixture: serde_json::Value = serde_json::from_str(include_str!(
-        "../../../../../../testdata/runtime-migration/server/worldgen-seeding.json"
+        "../../../../testdata/runtime-migration/server/worldgen-seeding.json"
     ))
     .unwrap();
     let rows = fixture["headers"].as_array().unwrap();

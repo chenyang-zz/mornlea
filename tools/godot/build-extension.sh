@@ -4,8 +4,7 @@ set -euo pipefail
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 repository_root="${MORNLEA_REPOSITORY_ROOT:-$(cd -- "${script_dir}/../.." && pwd -P)}"
 repository_root="$(cd -- "${repository_root}" && pwd -P)"
-engine_root="${repository_root}/packages/engine"
-project_root="${MORNLEA_GODOT_PROJECT_ROOT:-${repository_root}/apps/mornlea-godot}"
+project_root="${MORNLEA_GODOT_PROJECT_ROOT:-${repository_root}/godot}"
 profile="debug"
 verify="false"
 
@@ -70,7 +69,7 @@ host_target="$(rustup run 1.97.1 rustc -vV | awk '/^host:/ {print $2}')"
 }
 
 if [[ -z "${CARGO_TARGET_DIR:-}" ]]; then
-  cargo_target_dir="${engine_root}/target"
+  cargo_target_dir="${repository_root}/target"
 elif [[ "${CARGO_TARGET_DIR}" == /* ]]; then
   cargo_target_parent="$(dirname -- "${CARGO_TARGET_DIR}")"
   mkdir -p -- "${cargo_target_parent}"
@@ -90,14 +89,14 @@ source_profile_dir="debug"
 if [[ "${profile}" == "release" ]]; then
   source_profile_dir="release"
   rustup run 1.97.1 cargo build \
-    --manifest-path "${engine_root}/Cargo.toml" \
+    --manifest-path "${repository_root}/Cargo.toml" \
     --package godot@0.1.0 \
     --locked \
     --target "${target}" \
     --release
 else
   rustup run 1.97.1 cargo build \
-    --manifest-path "${engine_root}/Cargo.toml" \
+    --manifest-path "${repository_root}/Cargo.toml" \
     --package godot@0.1.0 \
     --locked \
     --target "${target}"

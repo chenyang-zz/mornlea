@@ -73,9 +73,8 @@ fn invalid(field: &'static str) -> ServerError {
 }
 
 const MANIFEST_JSON: &str =
-    include_str!("../../../../../../packages/contracts/companion-agent/mcp-v1/manifest.json");
-const SCHEMA_JSON: &str =
-    include_str!("../../../../../../packages/contracts/companion-agent/mcp-v1/schema.json");
+    include_str!("../../../../contracts/companion-agent/mcp-v1/manifest.json");
+const SCHEMA_JSON: &str = include_str!("../../../../contracts/companion-agent/mcp-v1/schema.json");
 
 fn constant_time_eq(left: &[u8], right: &[u8]) -> bool {
     if left.len() != right.len() {

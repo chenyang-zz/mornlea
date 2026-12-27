@@ -24,7 +24,7 @@ fail() {
 
 usage() {
   printf '%s\n' \
-    'usage: scripts/godot/fetch.sh [--verify-only] [--target darwin-universal|linux-x86_64] [--cache-dir ABSOLUTE_PATH]'
+    'usage: tools/godot/fetch.sh [--verify-only] [--target darwin-universal|linux-x86_64] [--cache-dir ABSOLUTE_PATH]'
 }
 
 cleanup() {

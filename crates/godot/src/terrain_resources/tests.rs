@@ -549,22 +549,16 @@ fn terrain_shaders_do_not_require_mesh_normals() {
             .collect::<String>()
     };
     for shader in [
-        include_str!(
-            "../../../../../../apps/mornlea-godot/features/world/terrain_near/opaque.gdshader"
-        ),
-        include_str!(
-            "../../../../../../apps/mornlea-godot/features/world/terrain_near/cutout.gdshader"
-        ),
-        include_str!(
-            "../../../../../../apps/mornlea-godot/features/world/terrain_near/water.gdshader"
-        ),
+        include_str!("../../../../godot/features/world/terrain_near/opaque.gdshader"),
+        include_str!("../../../../godot/features/world/terrain_near/cutout.gdshader"),
+        include_str!("../../../../godot/features/world/terrain_near/water.gdshader"),
     ] {
         let code = strip_comments(shader);
         assert!(code.contains("unshaded"));
         assert!(!code.contains("NORMAL"));
     }
     let shared = strip_comments(include_str!(
-        "../../../../../../apps/mornlea-godot/features/world/terrain_near/shading.gdshaderinc"
+        "../../../../godot/features/world/terrain_near/shading.gdshaderinc"
     ));
     assert!(!shared.contains("NORMAL"));
 }

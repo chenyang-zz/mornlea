@@ -1,3 +1,19 @@
+//! Semantic client session, confirmed mirror, reversible prediction, and presentation frames.
+//!
+//! Depends only on `domain`, `protocol`, `world`, and `engine`; keep server, storage, and
+//! presentation host code outside this crate.
+//!
+//! # Invariants
+//! - Start at [`ClientCore::new`] and [`ClientEndpoint`] in [`contracts`]; [`session`] owns
+//!   login, confirmed mirrors, and lifecycle over shared `protocol` codecs for Memory and TCP.
+//! - [`input`] validates each bounded semantic input batch as a whole before advancing sequence
+//!   numbers or committing view tokens; [`prediction`] replays pending inputs in the current epoch.
+//! - `session::publication` assembles a complete candidate before consuming source state or
+//!   retiring resources, and `presentation::frame` validates epoch, revision, family records,
+//!   and resource budgets before publication so rejected frames leave the prior frame intact.
+//! - The confirmed mirror owns compact immutable columns retired on chunk forget or epoch reset;
+//!   [`preparation`] holds near/far terrain resource charges until reclaimed and drops stale epochs.
+
 #![deny(unsafe_code)]
 
 pub mod contracts;

@@ -1,4 +1,11 @@
 //! Native numerical engine entry points and shared contracts.
+//!
+//! [`contracts`] defines checked requests, results, errors, and operation traits for Rust
+//! callers; provider modules implement individual kernels without owning authority or host state.
+//! External C callers use the separate C ABI in `crate::ffi`.
+//!
+//! `go_random` provides the fixed seed permutation, and `worldgen::seeded_params` validates
+//! caller-supplied materials while callers retain ownership of block IDs and dimension policy.
 
 pub mod contracts;
 

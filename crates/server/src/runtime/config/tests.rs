@@ -601,15 +601,18 @@ fn production_code_does_not_call_advance_tick_full() {
 #[test]
 fn test_support_feature_stays_inside_server_cargo_toml() {
     let manifest_dir = PathBuf::from(env!("CARGO_MANIFEST_DIR"));
-    let packages = manifest_dir
+    let workspace_root = manifest_dir
         .ancestors()
-        .nth(3)
-        .expect("packages/")
+        .nth(2)
+        .expect("workspace root")
         .to_path_buf();
-    assert!(packages.ends_with("packages"), "{packages:?}");
+    assert!(
+        workspace_root.join("Cargo.toml").is_file(),
+        "{workspace_root:?}"
+    );
     let server_cargo = manifest_dir.join("Cargo.toml");
     let mut offenders = Vec::new();
-    let mut stack = vec![packages];
+    let mut stack = vec![workspace_root];
     while let Some(dir) = stack.pop() {
         let Ok(entries) = fs::read_dir(&dir) else {
             continue;
@@ -617,6 +620,12 @@ fn test_support_feature_stays_inside_server_cargo_toml() {
         for entry in entries.flatten() {
             let path = entry.path();
             if path.is_dir() {
+                if matches!(
+                    path.file_name().and_then(|n| n.to_str()),
+                    Some("target" | ".git" | ".venv")
+                ) {
+                    continue;
+                }
                 stack.push(path);
                 continue;
             }

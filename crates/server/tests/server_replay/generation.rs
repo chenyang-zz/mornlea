@@ -9,7 +9,7 @@ use storage::{ChestSlot, Chunk, DropSlot, FurnaceSlot, checked_section};
 
 fn fixture() -> Value {
     serde_json::from_str(include_str!(
-        "../../../../../../testdata/runtime-migration/server/worldgen-seeding.json"
+        "../../../../testdata/runtime-migration/server/worldgen-seeding.json"
     ))
     .expect("Go fixture")
 }

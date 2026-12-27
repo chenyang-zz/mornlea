@@ -64,10 +64,10 @@ impl fmt::Display for ConfigError {
             ),
             Self::LegacyConfigNeedsMigration { legacy, current } => write!(
                 f,
-                "config: found legacy config {} but no {}; start Mornlea once with the Go \
-                 server or client to migrate it (the Rust server never reads or migrates \
-                 the legacy file)",
+                "config: found legacy config {} but no {}; move or rewrite it at {} to use it \
+                 with mornlea-server",
                 legacy.display(),
+                current.display(),
                 current.display()
             ),
             Self::NoConfigDir(detail) => write!(f, "config: no user config directory: {detail}"),

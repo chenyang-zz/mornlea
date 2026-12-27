@@ -1,3 +1,21 @@
+//! Unversioned save record codecs and validation.
+//!
+//! Production dependencies are restricted to `domain` and `zstd`. Filesystem ownership,
+//! durability barriers, revisions, and the world lease live in `server::store`.
+//!
+//! # Record invariants
+//! - Records use little-endian fixed-width fields with CRC-32C checksums, exact magic headers,
+//!   and checked reserved bytes while preserving caller recovery metadata.
+//! - Encoders validate records and exact encoded length before writing into caller buffers;
+//!   invalid records or short destinations leave the entire buffer intact, and success preserves
+//!   trailing bytes beyond the written prefix.
+//! - `chunk` owns the `CHNK` envelope, zstd frame, `MCGC` logical chunk, and reusable bounded
+//!   `ChunkCodec` scratch/contexts.
+//! - `region` selects the highest valid committed generation (bank A on identical ties; fails on
+//!   divergent ties or no committed bank; generation zero is standby).
+//! - `companion::merge` performs pure configuration merges with caller-supplied entropy and
+//!   never publishes a partial aggregate on rejection.
+
 #![deny(unsafe_code)]
 
 mod bytes;

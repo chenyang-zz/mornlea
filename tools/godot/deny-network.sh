@@ -3,7 +3,7 @@ set -euo pipefail
 
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 repository_root="$(cd -- "${script_dir}/../.." && pwd -P)"
-[[ $# -gt 0 ]] || { printf 'usage: scripts/godot/deny-network.sh EXECUTABLE [ARGUMENTS...]\n' >&2; exit 2; }
+[[ $# -gt 0 ]] || { printf 'usage: tools/godot/deny-network.sh EXECUTABLE [ARGUMENTS...]\n' >&2; exit 2; }
 
 case "$(uname -s)-$(uname -m)" in
   Darwin-*)

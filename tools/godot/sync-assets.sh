@@ -3,12 +3,12 @@ set -euo pipefail
 
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
 repository_root="$(cd -- "${script_dir}/../.." && pwd -P)"
-authoritative_root="${repository_root}/apps/mornlea-godot/assets/generated"
+authoritative_root="${repository_root}/godot/assets/generated"
 generated_root="${MORNLEA_GODOT_GENERATED_ROOT:-${authoritative_root}}"
 mode="generate"
 
 if (($# > 1)); then
-  printf 'usage: scripts/godot/sync-assets.sh [--check|--refresh-manifest]\n' >&2
+  printf 'usage: tools/godot/sync-assets.sh [--check|--refresh-manifest]\n' >&2
   exit 2
 fi
 if (($# == 1)); then

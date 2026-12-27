@@ -1,3 +1,10 @@
+//! In-game HUD control and presentation state.
+//!
+//! Layout and presentation bindings compare against Horizon's
+//! `crates/horizon-client-render/src/hud_layout.rs` and `crates/horizon-client/src/game.rs`
+//! (revision `5c0aadc`). Bind confirmed Rust state to the HUD and exercise unavailable
+//! capabilities with standalone presentation fixtures.
+
 mod atlas;
 pub(crate) mod model;
 mod paint;

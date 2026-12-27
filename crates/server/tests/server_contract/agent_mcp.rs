@@ -223,7 +223,7 @@ fn bearer(capability: &[u8]) -> String {
 
 fn contract_path(name: &str) -> String {
     format!(
-        "{}/../../../../packages/contracts/companion-agent/mcp-v1/{}",
+        "{}/../../contracts/companion-agent/mcp-v1/{}",
         env!("CARGO_MANIFEST_DIR"),
         name
     )

@@ -1,10 +1,9 @@
 """Layered Python import boundary gate for the agent workspace.
 
-Dependency direction is strictly one-way: `app` composes `harness` and
-`extension_api`, inner `harness` layers depend downward on `domain`, and
-`extension_api` only re-exports `harness.domain`. Neither `domain` nor
-factories may touch the gateway stack, and internal imports cannot use the
-legacy `mornlea` prefix.
+Dependency direction is strictly one-way: `app` composes `harness`, and inner
+`harness` layers depend downward on `domain`. Neither `domain` nor factories
+may touch the gateway stack, and internal imports cannot use the legacy
+`mornlea` prefix.
 """
 
 from __future__ import annotations
@@ -21,7 +20,6 @@ import pytest
 AGENT_ROOT = Path(__file__).resolve().parents[1]
 SRC_ROOTS = {
     "harness": AGENT_ROOT / "harness" / "src",
-    "extension_api": AGENT_ROOT / "extension-api" / "src",
     "app": AGENT_ROOT / "app" / "src",
 }
 KNOWN_AREAS = {
@@ -30,18 +28,13 @@ KNOWN_AREAS = {
             "agents",
             "config",
             "domain",
-            "extensions",
             "models",
             "persistence",
             "runtime",
-            "sandbox",
-            "skills",
             "store",
-            "subagents",
             "tools",
         }
     ),
-    "extension_api": frozenset({"contracts"}),
     "app": frozenset({"gateway"}),
 }
 HEAVY_IMPORTS = {
@@ -69,12 +62,7 @@ LOCAL_ALLOWED = {
     "harness.models": {"harness.domain", "harness.models", "harness.tools"},
     "harness.tools": {"harness.domain", "harness.tools"},
     "harness.agents": {"harness.agents", "harness.domain"},
-    "harness.extensions": {"harness.extensions"},
-    "harness.sandbox": {"harness.sandbox"},
-    "harness.skills": {"harness.skills"},
-    "harness.subagents": {"harness.subagents"},
-    "extension_api": {"extension_api", "harness.domain"},
-    "app": {"app", "extension_api"},
+    "app": {"app"},
 }
 THIRD_PARTY_ALLOWED = {
     "harness.root": set(),
@@ -86,11 +74,6 @@ THIRD_PARTY_ALLOWED = {
     "harness.models": {"httpx", "langchain_core", "langchain_openai", "pydantic"},
     "harness.tools": {"httpx", "mcp", "pydantic"},
     "harness.agents": {"langgraph", "pydantic"},
-    "harness.extensions": set(),
-    "harness.sandbox": set(),
-    "harness.skills": set(),
-    "harness.subagents": set(),
-    "extension_api": {"pydantic"},
     "app": {"fastapi", "pydantic", "starlette", "uvicorn"},
 }
 
@@ -133,7 +116,7 @@ def _layer(module: str) -> str:
     if head == "harness":
         area, _, _ = rest.partition(".")
         return f"harness.{area}" if area else "harness.root"
-    if head in {"extension_api", "app"}:
+    if head == "app":
         return head
     return "external"
 
@@ -240,12 +223,11 @@ def _boundary_errors(src_roots: dict[str, Path] = SRC_ROOTS) -> list[str]:
 
 
 def _write_fake_tree(root: Path, files: dict[str, str]) -> dict[str, Path]:
-    """Build a temporary `harness|extension_api|app/src` fixture tree."""
+    """Build a temporary `harness|app/src` fixture tree."""
 
     roots: dict[str, Path] = {}
     for dist, src in (
         ("harness", root / "harness" / "src"),
-        ("extension_api", root / "extension-api" / "src"),
         ("app", root / "app" / "src"),
     ):
         roots[dist] = src
@@ -364,18 +346,12 @@ def test_protected_layers_forbid_dynamic_import_surfaces(
         ("harness.models", "harness.store"),
         ("harness.agents", "fastapi"),
         ("harness.agents", "harness.store"),
-        ("extension_api", "httpx"),
-        ("extension_api", "harness.store"),
-        ("extension_api", "app.gateway.app"),
     ],
 )
 def test_future_layers_reject_out_of_role_dependencies(
     tmp_path: Path, layer: str, module: str
 ) -> None:
-    if layer == "extension_api":
-        relative = "extension-api/src/extension_api/contracts.py"
-    else:
-        relative = f"harness/src/{layer.replace('.', '/')}/__init__.py"
+    relative = f"harness/src/{layer.replace('.', '/')}/__init__.py"
     roots = _write_fake_tree(tmp_path, {relative: f"import {module}\n"})
     errors = _boundary_errors(roots)
     assert any("forbidden" in error for error in errors), errors
@@ -396,8 +372,6 @@ def test_future_layers_reject_out_of_role_dependencies(
         ("harness.models", "harness.tools.response_limit"),
         ("harness.tools", "mcp"),
         ("harness.agents", "langgraph"),
-        ("extension_api", "pydantic"),
-        ("extension_api", "harness.domain"),
         ("app", "fastapi"),
         ("app", "uvicorn"),
         ("app", "harness.config"),
@@ -407,9 +381,7 @@ def test_future_layers_reject_out_of_role_dependencies(
 def test_future_layers_allow_role_specific_dependencies(
     tmp_path: Path, layer: str, module: str
 ) -> None:
-    if layer == "extension_api":
-        relative = "extension-api/src/extension_api/contracts.py"
-    elif layer == "app":
+    if layer == "app":
         relative = "app/src/app/gateway/app.py"
     else:
         relative = f"harness/src/{layer.replace('.', '/')}/__init__.py"
@@ -448,7 +420,7 @@ def test_scanner_rejects_empty_unknown_dunder_layers(tmp_path: Path, relative: s
     assert any("unknown package layer" in error for error in errors), errors
 
 
-@pytest.mark.parametrize("module", ["harness", "extension_api"])
+@pytest.mark.parametrize("module", ["harness"])
 def test_lightweight_modules_do_not_eager_import_runtime_dependencies(module: str) -> None:
     script = (
         "import importlib, sys; "

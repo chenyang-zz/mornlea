@@ -20,7 +20,7 @@ elif [[ -x "${cached_binary}" ]]; then
 elif [[ -x "${application_binary}" ]]; then
   godot_binary="${application_binary}"
 else
-  printf 'Godot %s was not found. Run scripts/godot/fetch.sh to materialize the verified editor outside the repository.\n' "${GODOT_VERSION}" >&2
+  printf 'Godot %s was not found. Run tools/godot/fetch.sh to materialize the verified editor outside the repository.\n' "${GODOT_VERSION}" >&2
   exit 1
 fi
 

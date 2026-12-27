@@ -1,4 +1,22 @@
-//! Wire framing, login admission, and packet codecs.
+//! Wire framing, login admission, and packet codecs for protocol v45.
+//!
+//! Production dependencies are restricted to `domain` and `zstd`. Sessions, transport I/O,
+//! routing, and server authority live outside this crate.
+//!
+//! # Wire boundary
+//! - `frame` owns the canonical uvarint length and packet ID (body capped at 2 MiB, excluding
+//!   the length prefix). `read_frame_ref` rejects empty, oversized, truncated, and noncanonical
+//!   frames before exposing payload bytes.
+//! - `registry` dispatches on direction, state, and ID with exhaustive enums and a 64 KiB cap
+//!   for small payloads; compressed snapshots enforce their own limits.
+//! - `admission` validates decoded hello and login values separately from structural decoding
+//!   so older hellos still reach a version-mismatch reply with typed errors.
+//! - Encoders validate fields, size, and destination capacity before writing; failures leave
+//!   caller buffers intact and successes write only the exact prefix.
+//! - `semantic` maps `PlayIntent` and observations to checked `domain` values while preserving
+//!   raw wire sentinels at the codec boundary (for example `ContainerRef` zero-record absence).
+//! - Server Play ID 0 wraps zstd chunk snapshots in an eight-byte decoded/compressed length
+//!   header; `chunk_snapshot` validates lengths, zstd window, and section bounds before allocating.
 
 #![deny(unsafe_code)]
 

@@ -21,7 +21,7 @@ case "$(uname -s):$(uname -m)" in
 esac
 
 script_dir="$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd -P)"
-project="${MORNLEA_GODOT_PROJECT_ROOT:-${script_dir}/../../apps/mornlea-godot}"
+project="${MORNLEA_GODOT_PROJECT_ROOT:-${script_dir}/../../godot}"
 bridge="addons/mornlea_bridge/bin/macos-universal"
 library="libmornlea_godot.dylib"
 extension_list="${project}/.godot/extension_list.cfg"

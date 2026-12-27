@@ -2,4 +2,4 @@
 set -eu
 
 repo_root=$(CDPATH= cd -- "$(dirname -- "$0")/../.." && pwd)
-exec python3 "$repo_root/scripts/godot/capability_registry_check.py" "$repo_root/apps/mornlea-godot"
+exec python3 "$repo_root/tools/godot/capability_registry_check.py" "$repo_root/godot"

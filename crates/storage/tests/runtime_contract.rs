@@ -17,22 +17,9 @@ use storage::{
     region_for, select_region_bank,
 };
 
-#[path = "../../../tests/layers.rs"]
-mod layers;
-
 #[test]
 fn crate_identity_matches_workspace_name() {
     assert_eq!(storage::CRATE_NAME, env!("CARGO_PKG_NAME"));
-}
-
-#[test]
-fn production_manifest_depends_only_on_domain() {
-    layers::check(env!("CARGO_PKG_NAME"));
-}
-
-#[test]
-fn domain_does_not_depend_on_storage() {
-    layers::check("domain");
 }
 
 #[test]

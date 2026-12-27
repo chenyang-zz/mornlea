@@ -65,7 +65,7 @@ class RunnerTests(unittest.TestCase):
     def test_contract_digest_follows_manifest_order_and_requires_nested_sources(self):
         with tempfile.TemporaryDirectory() as directory:
             repo = Path(directory)
-            core = repo / "packages/engine/crates/client"
+            core = repo / "crates/client"
             frame = "src/presentation/frame/terrain.rs"
             family = "src/contracts/family.rs"
             for name in (frame, family):
@@ -179,7 +179,7 @@ class RunnerTests(unittest.TestCase):
     def test_source_identity_refuses_dirty_runtime_source(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
-            engine = root / "packages/engine"
+            engine = root / "crates"
             engine.mkdir(parents=True)
             source = engine / "source.rs"
             source.write_text("original")

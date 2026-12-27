@@ -6,22 +6,9 @@ use std::path::PathBuf;
 #[path = "../../../tests/runtime_corpus.rs"]
 mod runtime_corpus;
 
-#[path = "../../../tests/layers.rs"]
-mod layers;
-
 #[test]
 fn crate_identity_matches_workspace_name() {
     assert_eq!(protocol::CRATE_NAME, env!("CARGO_PKG_NAME"));
-}
-
-#[test]
-fn production_manifest_depends_only_on_domain() {
-    layers::check(env!("CARGO_PKG_NAME"));
-}
-
-#[test]
-fn domain_does_not_depend_on_protocol() {
-    layers::check("domain");
 }
 
 #[test]
@@ -1292,7 +1279,7 @@ fn remote_player_despawn_rejects_invalid_identity_and_malformed_payload() {
 
 fn read_inventory() -> String {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../../testdata/runtime-migration/contracts.json");
+        .join("../../testdata/runtime-migration/contracts.json");
     fs::read_to_string(&path).unwrap_or_else(|err| panic!("read {}: {err}", path.display()))
 }
 

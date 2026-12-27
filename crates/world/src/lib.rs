@@ -1,4 +1,8 @@
-//! Common domain-to-kernel inputs for authority and prediction.
+//! Common domain-to-kernel inputs for world generation, support rules, fluids, and collision.
+//!
+//! Converts `domain` values into inputs shared by authority and prediction. Keep sessions,
+//! persistence, and protocol framing out of this crate.
+
 #![forbid(unsafe_code)]
 
 use domain::Dimension;

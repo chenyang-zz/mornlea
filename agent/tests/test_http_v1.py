@@ -38,8 +38,8 @@ from harness.domain.mcp_v1 import Plan
 from harness.domain.memory import LeaseIdentity, MemoryLookup
 from harness.store.sqlite_memory import SQLiteMemoryStore
 
-REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
-CONTRACT_ROOT = REPOSITORY_ROOT / "packages/contracts/companion-agent/http-v1"
+REPOSITORY_ROOT = Path(__file__).resolve().parents[2]
+CONTRACT_ROOT = REPOSITORY_ROOT / "contracts/companion-agent/http-v1"
 TOKEN = "HTTP_TEST_BEARER_TOKEN_4fbe93"
 
 
