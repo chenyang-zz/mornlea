@@ -174,7 +174,10 @@ fn resolve_mine_inner(
                         item,
                         harvest::carrot(seed, view.tick(), dimension, observed.pos),
                     )),
-                    _ => stacks.push(output_stack(item, 1)),
+                    block => stacks.push(output_stack(
+                        item,
+                        ore_or_single_drop_count(block, seed, view.tick(), dimension, observed.pos),
+                    )),
                 }
             }
             BlockDrop::Standard(_) | BlockDrop::GravelOrFlint | BlockDrop::None => {}

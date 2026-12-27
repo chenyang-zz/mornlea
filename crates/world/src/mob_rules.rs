@@ -3,7 +3,7 @@
 use domain::blocks::{BlockId, block_id, state_of};
 
 use crate::block_support::{SupportFace, SupportType, is_face_sturdy};
-use crate::{is_empty_collision_block, is_water};
+use crate::{is_empty_collision_block, is_lava, is_water};
 
 /// Emitted block-light level for a registered block ID.
 pub const fn block_emission(block: u16) -> u8 {
@@ -11,7 +11,7 @@ pub const fn block_emission(block: u16) -> u8 {
         return 0;
     };
     match state.block() {
-        BlockId::LightBlock => 15,
+        BlockId::LightBlock | BlockId::LavaSource => 15,
         BlockId::Torch => 14,
         BlockId::Furnace => match state.lit() {
             Some(true) => 13,
@@ -38,6 +38,7 @@ pub const fn is_block_opaque(block: u16) -> bool {
                 | BlockId::Glass
                 | BlockId::Leaves
                 | BlockId::Water
+                | BlockId::LavaSource
                 | BlockId::Wheat
                 | BlockId::Potato
                 | BlockId::Carrot
@@ -54,7 +55,11 @@ pub const fn is_block_opaque(block: u16) -> bool {
 
 /// Reports whether `block` interrupts an unobstructed level-15 vertical skylight column.
 pub const fn blocks_direct_sky(block: u16) -> bool {
-    is_block_opaque(block) || matches!(block_id(block), Some(BlockId::Leaves | BlockId::Water))
+    is_block_opaque(block)
+        || matches!(
+            block_id(block),
+            Some(BlockId::Leaves | BlockId::Water | BlockId::LavaSource)
+        )
 }
 
 /// Horizon Overworld (`ambient_light = 0.0`) brightness curve for a light level in `0..=15`.
@@ -92,6 +97,7 @@ pub fn is_monster_spawn_surface(block: u16) -> bool {
                     | BlockId::Glass
                     | BlockId::Leaves
                     | BlockId::Water
+                    | BlockId::LavaSource
             )
     ) && is_face_sturdy(block, SupportFace::Up, SupportType::Full)
 }
@@ -101,9 +107,9 @@ pub const fn is_animal_spawn_surface(block: u16) -> bool {
     matches!(block_id(block), Some(BlockId::Grass))
 }
 
-/// Reports whether a block cell provides empty, non-water clearance for mob spawning.
+/// Reports whether a block cell provides empty, non-fluid clearance for mob spawning.
 pub const fn is_valid_mob_spawn_clearance(block: u16) -> bool {
-    is_empty_collision_block(block) && !is_water(block)
+    is_empty_collision_block(block) && !is_water(block) && !is_lava(block)
 }
 
 /// Horizon `Monster.isDarkEnoughToSpawn` (`mobs/spawn_rules.rs:264-282`) with
@@ -152,8 +158,8 @@ mod tests {
     use super::*;
     use domain::blocks::{
         Axis, BARRIER, BEDROCK, BLOCK_ID_MAX, BlockState, ChestType, DOOR_LOWER_LAST, DOOR_UPPER,
-        FARMLAND_DRY, FARMLAND_WET, GLASS, HorizontalFacing, LEAVES, LIGHT_BLOCK, STONE,
-        WATER_FALLING, WATER_SOURCE,
+        FARMLAND_DRY, FARMLAND_WET, GLASS, HorizontalFacing, LAVA_SOURCE, LEAVES, LIGHT_BLOCK,
+        STONE, WATER_FALLING, WATER_SOURCE,
     };
 
     #[test]
@@ -161,7 +167,7 @@ mod tests {
         for id in 0..=BLOCK_ID_MAX {
             let state = state_of(id);
             let expected_emission = match state.map(BlockState::block) {
-                Some(BlockId::LightBlock) => 15,
+                Some(BlockId::LightBlock | BlockId::LavaSource) => 15,
                 Some(BlockId::Torch) => 14,
                 Some(BlockId::Furnace) if state.and_then(BlockState::lit) == Some(true) => 13,
                 _ => 0,
@@ -192,6 +198,7 @@ mod tests {
                         | BlockId::Glass
                         | BlockId::Leaves
                         | BlockId::Water
+                        | BlockId::LavaSource
                         | BlockId::Wheat
                         | BlockId::Potato
                         | BlockId::Carrot
@@ -204,8 +211,11 @@ mod tests {
                 )
             );
             assert_eq!(is_block_opaque(id), !transparent, "opaque {id}");
-            let expected_sky_block =
-                !transparent || matches!(kind, Some(BlockId::Leaves | BlockId::Water));
+            let expected_sky_block = !transparent
+                || matches!(
+                    kind,
+                    Some(BlockId::Leaves | BlockId::Water | BlockId::LavaSource)
+                );
             assert_eq!(blocks_direct_sky(id), expected_sky_block, "direct sky {id}");
         }
         for distance in 1..=7u8 {
@@ -236,6 +246,8 @@ mod tests {
         assert!(blocks_direct_sky(LEAVES));
         assert!(!is_block_opaque(WATER_SOURCE));
         assert!(blocks_direct_sky(WATER_FALLING));
+        assert!(!is_block_opaque(LAVA_SOURCE));
+        assert!(blocks_direct_sky(LAVA_SOURCE));
         assert!(!is_block_opaque(BLOCK_ID_MAX));
     }
 
@@ -298,6 +310,20 @@ mod tests {
                         | BlockId::SnowBlock
                         | BlockId::MossyCobblestone
                         | BlockId::Workbench
+                        | BlockId::Deepslate
+                        | BlockId::CobbledDeepslate
+                        | BlockId::CopperOre
+                        | BlockId::GoldOre
+                        | BlockId::RedstoneOre
+                        | BlockId::LapisOre
+                        | BlockId::DiamondOre
+                        | BlockId::DeepslateCoalOre
+                        | BlockId::DeepslateIronOre
+                        | BlockId::DeepslateCopperOre
+                        | BlockId::DeepslateGoldOre
+                        | BlockId::DeepslateRedstoneOre
+                        | BlockId::DeepslateLapisOre
+                        | BlockId::DeepslateDiamondOre
                 )
             );
             assert_eq!(
@@ -349,10 +375,12 @@ mod tests {
         assert!(!is_monster_spawn_surface(GLASS));
         assert!(!is_monster_spawn_surface(LEAVES));
         assert!(!is_monster_spawn_surface(WATER_SOURCE));
+        assert!(!is_monster_spawn_surface(LAVA_SOURCE));
         assert!(!is_monster_spawn_surface(FARMLAND_DRY));
         assert!(!is_monster_spawn_surface(DOOR_LOWER_LAST));
         assert!(!is_monster_spawn_surface(DOOR_UPPER));
         assert!(!is_valid_mob_spawn_clearance(WATER_SOURCE));
+        assert!(!is_valid_mob_spawn_clearance(LAVA_SOURCE));
         assert!(!is_valid_mob_spawn_clearance(DOOR_UPPER));
     }
 

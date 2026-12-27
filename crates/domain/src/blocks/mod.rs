@@ -1,7 +1,7 @@
 //! Typed block identities, state properties, and compact `u16` state ID mapping.
 //!
-//! Existing IDs `0..=89` stay pinned to their legacy meanings for save and
-//! protocol compatibility. Extended property combinations occupy `90..146`.
+//! Existing IDs `0..=104` stay pinned to their legacy meanings for save and
+//! protocol compatibility. Extended property combinations occupy `105..161`.
 
 mod props;
 mod state;
@@ -81,4 +81,19 @@ pub const SNOW_LAYER_2: u16 = 86;
 pub const SNOW_LAYER_3: u16 = 87;
 pub const SNOW_LAYER_4: u16 = 88;
 pub const SAPLING: u16 = 89;
-pub const BLOCK_ID_MAX: u16 = 146;
+pub const LAVA_SOURCE: u16 = 90;
+pub const DEEPSLATE: u16 = 91;
+pub const COBBLED_DEEPSLATE: u16 = 92;
+pub const COPPER_ORE: u16 = 93;
+pub const GOLD_ORE: u16 = 94;
+pub const REDSTONE_ORE: u16 = 95;
+pub const LAPIS_ORE: u16 = 96;
+pub const DIAMOND_ORE: u16 = 97;
+pub const DEEPSLATE_COAL_ORE: u16 = 98;
+pub const DEEPSLATE_IRON_ORE: u16 = 99;
+pub const DEEPSLATE_COPPER_ORE: u16 = 100;
+pub const DEEPSLATE_GOLD_ORE: u16 = 101;
+pub const DEEPSLATE_REDSTONE_ORE: u16 = 102;
+pub const DEEPSLATE_LAPIS_ORE: u16 = 103;
+pub const DEEPSLATE_DIAMOND_ORE: u16 = 104;
+pub const BLOCK_ID_MAX: u16 = 161;

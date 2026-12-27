@@ -18,7 +18,7 @@ pub const DEFAULT_EYE_HEIGHT: f32 = 1.62;
 pub const MINING_DESTROY_DELAY: u8 = 5;
 
 pub const fn is_fluid(block: u16) -> bool {
-    matches!(block_id(block), Some(BlockId::Water))
+    matches!(block_id(block), Some(BlockId::Water | BlockId::LavaSource))
 }
 
 pub const fn is_farmland(block: u16) -> bool {

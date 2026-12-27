@@ -139,7 +139,7 @@ fn item_stack_rules_come_from_the_domain_tables() {
     let shared: domain::ItemStack = protocol::ItemStack::EMPTY;
     assert_eq!(shared.count(), 0);
 
-    for item in 1..=65u16 {
+    for item in 1..domain::items::ITEM_ID_MAX {
         let limit = domain::item_stack_limit(item)
             .unwrap_or_else(|| panic!("registered item {item} has no stack limit"));
         let durability = domain::durability_max(item);
@@ -169,7 +169,7 @@ fn item_stack_rules_come_from_the_domain_tables() {
             "furnace output whitelist diverged from the domain product set for item {item}"
         );
     }
-    assert!(protocol::ItemStack::try_new(74, 1, 0).is_err());
+    assert!(protocol::ItemStack::try_new(83, 1, 0).is_err());
     assert!(protocol::ItemStack::try_new(1, 0, 0).is_err());
 }
 

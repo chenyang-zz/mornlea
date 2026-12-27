@@ -6,7 +6,7 @@ use domain::blocks::{
 
 #[test]
 fn registered_label_matches_legacy_and_extended_block_states() {
-    let expected: [(u16, &str); 17] = [
+    let expected: [(u16, &str); 22] = [
         (0, "空气"),
         (2, "石头"),
         (4, "草方块"),
@@ -17,6 +17,11 @@ fn registered_label_matches_legacy_and_extended_block_states() {
         (62, "木门下半_南关"),
         (76, "床尾_南"),
         (89, "橡树树苗"),
+        (90, "岩浆源"),
+        (91, "深板岩"),
+        (93, "铜矿石"),
+        (97, "钻石矿石"),
+        (104, "深层钻石矿石"),
         (BlockState::oak_log(Axis::X).id(), "橡木原木"),
         (
             BlockState::furnace(HorizontalFacing::South, false).id(),

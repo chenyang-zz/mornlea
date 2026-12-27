@@ -155,6 +155,8 @@ mod tests {
 
     #[test]
     fn table_covers_all_registered_blocks_and_horizon_rules() {
+        use domain::blocks::LAVA_SOURCE;
+
         for id in 0..=BLOCK_ID_MAX {
             let info = block_fluid_info(id);
             match state_of(id) {
@@ -200,6 +202,7 @@ mod tests {
         assert!(!is_fluid_washable_non_water(0));
         assert!(!is_fluid_washable_non_water(27));
         assert!(!is_fluid_washable_non_water(28));
+        assert_eq!(block_fluid_info(LAVA_SOURCE), FluidBlockInfo::SEALED);
     }
 
     #[test]

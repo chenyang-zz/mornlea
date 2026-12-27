@@ -177,7 +177,7 @@ impl GreedyTable {
             return false;
         }
         let col = usize::from(adj);
-        self.vis[usize::from(row)][col >> 6] & (1_u64 << (col & 63)) != 0
+        col < self.len && self.vis[usize::from(row)][col >> 6] & (1_u64 << (col & 63)) != 0
     }
 
     #[inline]

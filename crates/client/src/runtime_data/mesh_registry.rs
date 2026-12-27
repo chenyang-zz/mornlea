@@ -1,7 +1,8 @@
 use std::sync::Arc;
 
 use domain::blocks::{
-    AIR, Axis, BARRIER, BLOCK_ID_MAX, BedPart, BlockId, HorizontalFacing, TorchMount, state_of,
+    AIR, Axis, BARRIER, BLOCK_ID_MAX, BedPart, BlockId, HorizontalFacing, LAVA_SOURCE, TorchMount,
+    state_of,
 };
 use engine::native::contracts::{MeshModel, MeshRegistry, MeshRegistryEntry};
 
@@ -104,6 +105,21 @@ const fn block_material(id: u16) -> [u16; 6] {
         BlockId::ShortGrass => [68; 6],
         BlockId::SnowLayer => [163, 163, 163, 162, 163, 163],
         BlockId::Sapling => [164; 6],
+        BlockId::LavaSource => [181; 6],
+        BlockId::Deepslate => [183, 183, 182, 182, 183, 183],
+        BlockId::CobbledDeepslate => [184; 6],
+        BlockId::CopperOre => [185; 6],
+        BlockId::GoldOre => [186; 6],
+        BlockId::RedstoneOre => [187; 6],
+        BlockId::LapisOre => [188; 6],
+        BlockId::DiamondOre => [189; 6],
+        BlockId::DeepslateCoalOre => [190; 6],
+        BlockId::DeepslateIronOre => [191; 6],
+        BlockId::DeepslateCopperOre => [192; 6],
+        BlockId::DeepslateGoldOre => [193; 6],
+        BlockId::DeepslateRedstoneOre => [194; 6],
+        BlockId::DeepslateLapisOre => [195; 6],
+        BlockId::DeepslateDiamondOre => [196; 6],
     }
 }
 
@@ -129,9 +145,13 @@ const fn fluid_height_raw(id: u16) -> u8 {
     let Some(state) = state_of(id) else {
         unreachable!()
     };
-    match state.water_level() {
-        Some(level) => 14 - level,
-        None => 0,
+    match state.block() {
+        BlockId::Water => match state.water_level() {
+            Some(level) => 14 - level,
+            None => unreachable!(),
+        },
+        BlockId::LavaSource => 14,
+        _ => 0,
     }
 }
 
@@ -163,6 +183,7 @@ const fn face_visible(id: u16, adjacent: u16) -> bool {
         BlockId::Leaves | BlockId::Glass | BlockId::Water | BlockId::Torch | BlockId::SnowLayer => {
             adjacent == AIR
         }
+        BlockId::LavaSource => adjacent != LAVA_SOURCE && !world::is_block_opaque(adjacent),
         _ => !world::is_block_opaque(adjacent),
     }
 }

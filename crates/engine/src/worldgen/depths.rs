@@ -26,73 +26,12 @@ const DEPTHS_Y_CELLS: usize =
 const DEPTHS_CORNER_Y: usize = DEPTHS_Y_CELLS + 1;
 const LAYER_CELLS: usize = (SECTION_SIZE as usize) * (SECTION_SIZE as usize);
 
-fn grad3(h: u8, x: f64, y: f64, z: f64) -> f64 {
-    let h = h & 15;
-    let u = if h < 8 { x } else { y };
-    let v = if h < 4 {
-        y
-    } else if h == 12 || h == 14 {
-        x
-    } else {
-        z
-    };
-    let first = if h & 1 == 0 { u } else { -u };
-    let second = if h & 2 == 0 { v } else { -v };
-    first + second
-}
-
-#[inline]
-fn trilerp(corners: [f64; 8], tx: f64, ty: f64, tz: f64) -> f64 {
-    let x00 = noise::lerp(corners[0], corners[1], tx);
-    let x10 = noise::lerp(corners[2], corners[3], tx);
-    let x01 = noise::lerp(corners[4], corners[5], tx);
-    let x11 = noise::lerp(corners[6], corners[7], tx);
-    let y0 = noise::lerp(x00, x10, ty);
-    let y1 = noise::lerp(x01, x11, ty);
-    noise::lerp(y0, y1, tz)
-}
-
 #[inline]
 fn corner_index(cx: usize, cy: usize, cz: usize) -> usize {
     (cy * DEPTHS_CORNER_XZ + cz) * DEPTHS_CORNER_XZ + cx
 }
 
 impl WorldgenParams {
-    fn noise3_at(&self, x: f64, y: f64, z: f64) -> f64 {
-        let fx = x.floor();
-        let fy = y.floor();
-        let fz = z.floor();
-        let xi = ((fx as i64) & 255) as usize;
-        let yi = ((fy as i64) & 255) as usize;
-        let zi = ((fz as i64) & 255) as usize;
-        let xf = x - fx;
-        let yf = y - fy;
-        let zf = z - fz;
-        let u = noise::fade(xf);
-        let v = noise::fade(yf);
-        let w = noise::fade(zf);
-
-        let perm = &self.perm;
-        let a = perm[xi] as usize + yi;
-        let aa = perm[a] as usize + zi;
-        let ab = perm[a + 1] as usize + zi;
-        let b = perm[xi + 1] as usize + yi;
-        let ba = perm[b] as usize + zi;
-        let bb = perm[b + 1] as usize + zi;
-
-        let corners = [
-            grad3(perm[aa], xf, yf, zf),
-            grad3(perm[ba], xf - 1.0, yf, zf),
-            grad3(perm[ab], xf, yf - 1.0, zf),
-            grad3(perm[bb], xf - 1.0, yf - 1.0, zf),
-            grad3(perm[aa + 1], xf, yf, zf - 1.0),
-            grad3(perm[ba + 1], xf - 1.0, yf, zf - 1.0),
-            grad3(perm[ab + 1], xf, yf - 1.0, zf - 1.0),
-            grad3(perm[bb + 1], xf - 1.0, yf - 1.0, zf - 1.0),
-        ];
-        trilerp(corners, u, v, w)
-    }
-
     fn depths_corner_density(&self, cx: i64, cy: i64, cz: i64) -> f64 {
         let wx = (cx * i64::from(DEPTHS_CELL)) as f64;
         let wy = (cy * i64::from(DEPTHS_CELL)) as f64;
@@ -163,7 +102,7 @@ impl WorldgenParams {
             self.depths_corner_density(cx, cy + 1, cz + 1),
             self.depths_corner_density(cx + 1, cy + 1, cz + 1),
         ];
-        self.depths_cell_block(x, y, z, trilerp(corners, tx, ty, tz))
+        self.depths_cell_block(x, y, z, noise::trilerp(corners, tx, ty, tz))
     }
 
     /// Writes an enclosed cave chunk with bedrock floor/roof, 3D caverns, and ores.
@@ -217,7 +156,7 @@ impl WorldgenParams {
                                 let lx = cell_x + dx;
                                 let wx = base_x.wrapping_add(lx);
                                 let tx = f64::from(dx) * DEPTHS_CELL_INV;
-                                let density = trilerp(corners, tx, ty, tz);
+                                let density = noise::trilerp(corners, tx, ty, tz);
                                 dense[dense_index(lx, wy, lz)] =
                                     self.depths_cell_block(wx, wy, wz, density);
                             }

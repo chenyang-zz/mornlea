@@ -1,8 +1,8 @@
 use super::*;
 use crate::ray_shapes::door_box;
 use domain::blocks::{
-    Axis, BLOCK_ID_MAX, BlockState, ChestType, DIRT, DoorHalf, GLASS, LEAVES, TORCH_STANDING,
-    WATER_SOURCE,
+    Axis, BLOCK_ID_MAX, BlockState, ChestType, DIRT, DoorHalf, GLASS, LAVA_SOURCE, LEAVES,
+    TORCH_STANDING, WATER_SOURCE,
 };
 
 fn slab_covers_face(b: engine::native::contracts::raycast::RayBox, face: SupportFace) -> bool {
@@ -42,6 +42,7 @@ fn face_sturdiness_covers_all_registered_blocks_and_unregistered_sentinel() {
                         BlockId::Air
                         | BlockId::Leaves
                         | BlockId::Water
+                        | BlockId::LavaSource
                         | BlockId::Wheat
                         | BlockId::Potato
                         | BlockId::Carrot
@@ -233,6 +234,8 @@ fn torch_attachment_and_survival_predicates_match_table() {
     assert!(!grass_survives_under(
         BlockState::chest(HorizontalFacing::East, ChestType::Left).id()
     ));
+    assert!(!farmland_survives_under(LAVA_SOURCE));
+    assert!(!grass_survives_under(LAVA_SOURCE));
     assert!(!is_core_random_tick_block(DIRT));
     assert!(is_face_sturdy(GLASS, SupportFace::Up, SupportType::Full));
     assert!(!is_face_sturdy(

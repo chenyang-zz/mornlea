@@ -100,6 +100,7 @@ pub const fn is_face_sturdy(block: u16, face: SupportFace, kind: SupportType) ->
         BlockId::Air
         | BlockId::Leaves
         | BlockId::Water
+        | BlockId::LavaSource
         | BlockId::Wheat
         | BlockId::Potato
         | BlockId::Carrot

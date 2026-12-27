@@ -143,6 +143,34 @@ const fn build_table() -> [BlockMiningSpec; BlockId::COUNT] {
     table[BlockId::SnowLayer.index()] =
         BlockMiningSpec::required(0.1, ToolKind::Shovel, ToolTier::Hand);
     table[BlockId::Sapling.index()] = BlockMiningSpec::instant();
+    table[BlockId::Deepslate.index()] =
+        BlockMiningSpec::required(3.0, ToolKind::Pickaxe, ToolTier::Hand);
+    table[BlockId::CobbledDeepslate.index()] =
+        BlockMiningSpec::required(3.5, ToolKind::Pickaxe, ToolTier::Hand);
+    table[BlockId::CopperOre.index()] =
+        BlockMiningSpec::required(3.0, ToolKind::Pickaxe, ToolTier::Stone);
+    table[BlockId::GoldOre.index()] =
+        BlockMiningSpec::required(3.0, ToolKind::Pickaxe, ToolTier::Iron);
+    table[BlockId::RedstoneOre.index()] =
+        BlockMiningSpec::required(3.0, ToolKind::Pickaxe, ToolTier::Iron);
+    table[BlockId::LapisOre.index()] =
+        BlockMiningSpec::required(3.0, ToolKind::Pickaxe, ToolTier::Stone);
+    table[BlockId::DiamondOre.index()] =
+        BlockMiningSpec::required(3.0, ToolKind::Pickaxe, ToolTier::Iron);
+    table[BlockId::DeepslateCoalOre.index()] =
+        BlockMiningSpec::required(4.5, ToolKind::Pickaxe, ToolTier::Hand);
+    table[BlockId::DeepslateIronOre.index()] =
+        BlockMiningSpec::required(4.5, ToolKind::Pickaxe, ToolTier::Stone);
+    table[BlockId::DeepslateCopperOre.index()] =
+        BlockMiningSpec::required(4.5, ToolKind::Pickaxe, ToolTier::Stone);
+    table[BlockId::DeepslateGoldOre.index()] =
+        BlockMiningSpec::required(4.5, ToolKind::Pickaxe, ToolTier::Iron);
+    table[BlockId::DeepslateRedstoneOre.index()] =
+        BlockMiningSpec::required(4.5, ToolKind::Pickaxe, ToolTier::Iron);
+    table[BlockId::DeepslateLapisOre.index()] =
+        BlockMiningSpec::required(4.5, ToolKind::Pickaxe, ToolTier::Stone);
+    table[BlockId::DeepslateDiamondOre.index()] =
+        BlockMiningSpec::required(4.5, ToolKind::Pickaxe, ToolTier::Iron);
     table
 }
 

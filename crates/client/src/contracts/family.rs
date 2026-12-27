@@ -100,7 +100,7 @@ impl RecordHeader {
     }
 }
 
-static BLOCK_DISPLAY_NAMES: [&str; 90] = [
+static BLOCK_DISPLAY_NAMES: [&str; 105] = [
     "空气",
     "屏障",
     "石头",
@@ -191,6 +191,21 @@ static BLOCK_DISPLAY_NAMES: [&str; 90] = [
     "雪层3档",
     "雪层4档",
     "橡树树苗",
+    "岩浆源",
+    "深板岩",
+    "深板岩圆石",
+    "铜矿石",
+    "金矿石",
+    "红石矿石",
+    "青金石矿石",
+    "钻石矿石",
+    "深层煤矿石",
+    "深层铁矿石",
+    "深层铜矿石",
+    "深层金矿石",
+    "深层红石矿石",
+    "深层青金石矿石",
+    "深层钻石矿石",
 ];
 
 /// The registered display label of one block id, or `None` when the id is

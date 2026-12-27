@@ -30,6 +30,7 @@ const fn build_world_path_types() -> [PathType; BLOCK_ID_MAX as usize] {
                 | BlockId::SnowLayer
                 | BlockId::Sapling => PathType::Open,
                 BlockId::Water => PathType::Water,
+                BlockId::LavaSource => PathType::Lava,
                 BlockId::Door => match (state.door_half(), state.open()) {
                     (Some(DoorHalf::Upper), _) => PathType::DoorUpper,
                     (Some(DoorHalf::Lower), Some(false)) => PathType::DoorWoodClosed,
@@ -119,8 +120,144 @@ pub(crate) fn descent_steer(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use domain::blocks::{BlockState, DoorHalf, DoorHinge, HorizontalFacing};
+    use crate::core::companion_runner::interaction_goal;
+    use domain::blocks::{
+        AIR, BlockState, DoorHalf, DoorHinge, HorizontalFacing, LAVA_SOURCE, STONE,
+    };
+    use engine::native::contracts::pathfind::{PathCell, PathError, PathGrid, PathScratch};
+    use engine::native::pathfind::{find_path, is_standing, node_path_type};
     use world::{SupportFace, door_slab_face};
+
+    fn make_grid(size: [u32; 3], write: impl Fn(i32, i32, i32) -> u16) -> PathGrid {
+        let total = size[0] as usize * size[1] as usize * size[2] as usize;
+        let mut blocks = Vec::with_capacity(total);
+        for x in 0..size[0] as i32 {
+            for z in 0..size[2] as i32 {
+                for y in 0..size[1] as i32 {
+                    blocks.push(write(x, y, z));
+                }
+            }
+        }
+        PathGrid::try_new(
+            PathCell { x: 0, y: 0, z: 0 },
+            size,
+            blocks.into_boxed_slice(),
+            world_path_table(),
+            Vec::new(),
+        )
+        .unwrap()
+    }
+
+    #[test]
+    fn lava_source_is_not_walkable_support_and_paths_avoid_lava_pools() {
+        let table = world_path_table();
+        assert!(!table.is_passable(LAVA_SOURCE));
+
+        let lava_trench = make_grid([5, 4, 1], |x, y, _| {
+            if y == 0 {
+                if (1..=3).contains(&x) {
+                    LAVA_SOURCE
+                } else {
+                    STONE
+                }
+            } else {
+                AIR
+            }
+        });
+        assert_eq!(
+            node_path_type(&lava_trench, PathCell { x: 2, y: 1, z: 0 }),
+            PathType::Open
+        );
+        assert!(!is_standing(&lava_trench, PathCell { x: 2, y: 1, z: 0 }));
+        let mut scratch = PathScratch::try_with_capacity(20).unwrap();
+        assert_eq!(
+            find_path(
+                &lava_trench,
+                PathCell { x: 0, y: 1, z: 0 },
+                PathCell { x: 4, y: 1, z: 0 },
+                &mut scratch,
+            ),
+            Err(PathError::Unreachable)
+        );
+
+        let lava_with_bridge = make_grid([5, 4, 2], |x, y, z| {
+            if y == 0 {
+                if z == 0 && (1..=3).contains(&x) {
+                    LAVA_SOURCE
+                } else {
+                    STONE
+                }
+            } else {
+                AIR
+            }
+        });
+        let mut bridge_scratch = PathScratch::try_with_capacity(40).unwrap();
+        let detour = find_path(
+            &lava_with_bridge,
+            PathCell { x: 0, y: 1, z: 0 },
+            PathCell { x: 4, y: 1, z: 0 },
+            &mut bridge_scratch,
+        )
+        .unwrap();
+        assert!(detour.reached());
+        assert!(
+            detour
+                .waypoints()
+                .iter()
+                .all(|wp| !(wp.z == 0 && (1..=3).contains(&wp.x))),
+            "path must detour around lava pool instead of walking over it: {:?}",
+            detour.waypoints()
+        );
+
+        let lava_drop = make_grid([2, 6, 1], |x, y, _| {
+            if x == 0 && y <= 2 {
+                STONE
+            } else if x == 1 && y == 1 {
+                LAVA_SOURCE
+            } else if y == 0 {
+                STONE
+            } else {
+                AIR
+            }
+        });
+        let mut drop_scratch = PathScratch::try_with_capacity(12).unwrap();
+        assert_eq!(
+            find_path(
+                &lava_drop,
+                PathCell { x: 0, y: 3, z: 0 },
+                PathCell { x: 1, y: 2, z: 0 },
+                &mut drop_scratch,
+            ),
+            Err(PathError::Unreachable)
+        );
+
+        let target = BlockPos::new(2, 1, 2);
+        let goal = interaction_goal(target, |pos| {
+            if pos == target {
+                Some(STONE)
+            } else if pos.y() == 0 {
+                Some(if pos.x() == 1 && pos.z() == 2 {
+                    LAVA_SOURCE
+                } else {
+                    STONE
+                })
+            } else {
+                Some(AIR)
+            }
+        });
+        assert_eq!(
+            goal,
+            BlockPos::new(3, 1, 2),
+            "interaction_goal must not pick an air cell directly above lava"
+        );
+    }
+
+    #[test]
+    fn world_path_table_blocks_lava_source() {
+        let table = world_path_table();
+        assert_eq!(table.path_type(LAVA_SOURCE), PathType::Lava);
+        assert!(!table.is_passable(LAVA_SOURCE));
+    }
 
     #[test]
     fn world_path_table_door_open_directions_match_slab_faces() {

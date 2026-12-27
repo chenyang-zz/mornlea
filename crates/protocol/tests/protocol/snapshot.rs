@@ -231,7 +231,7 @@ fn snapshot_logical_encoding_round_trips_deterministically() {
     let logical = snapshot
         .encode_logical_checked()
         .expect("the mixed snapshot encodes logically");
-    assert_eq!(logical.len(), 87_945);
+    assert_eq!(logical.len(), 88_125);
     assert_eq!(
         protocol::ChunkSnapshot::decode_logical(&logical).expect("logical decode"),
         snapshot
@@ -437,7 +437,7 @@ fn snapshot_short_destination_is_refused_with_every_byte_unchanged() {
         padded[needed..].iter().all(|byte| *byte == SENTINEL),
         "the padded write touched bytes beyond the record"
     );
-    assert_eq!(logical.len(), 87_945);
+    assert_eq!(logical.len(), 88_125);
 }
 
 #[test]

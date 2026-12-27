@@ -35,13 +35,13 @@ To move a full stack, left-click the source and destination slots in order. Righ
 | 4 oak planks | 1 oak log |
 | 4 sticks | 2 oak planks in a vertical column |
 | 1 workbench | 2x2 square of oak planks |
-| 1 stone or iron pickaxe | Top row of 3 cobblestone, stone, or iron ingots with 2 sticks down the center |
-| 1 stone or iron hoe | 2 cobblestone, stone, or iron ingots in the top row with 2 sticks down the right column |
-| 1 wood, stone, or iron sword | 2 oak planks, cobblestone, stone, or iron ingots above 1 stick in a column |
-| 1 stone or iron shovel | 1 cobblestone, stone, or iron ingot above 2 sticks in a column in a 3x3 workbench grid |
+| 1 stone or iron pickaxe | Top row of 3 cobblestone, cobbled deepslate, stone, or iron ingots with 2 sticks down the center |
+| 1 stone or iron hoe | 2 cobblestone, cobbled deepslate, stone, or iron ingots in the top row with 2 sticks down the right column |
+| 1 wood, stone, or iron sword | 2 oak planks, cobblestone, cobbled deepslate, stone, or iron ingots above 1 stick in a column |
+| 1 stone or iron shovel | 1 cobblestone, cobbled deepslate, stone, or iron ingot above 2 sticks in a column in a 3x3 workbench grid |
 | 1 shears | 2 iron ingots placed diagonally |
 | 4 torches | 1 coal above 1 stick |
-| 1 furnace | 3x3 ring of cobblestone or stone with an empty center |
+| 1 furnace | 3x3 ring of cobblestone, cobbled deepslate, or stone with an empty center |
 | 1 chest | 3x3 ring of oak planks with an empty center |
 | 3 wood doors | 2 columns of 3 oak planks each |
 | 1 loaf of bread | 3 wheat in a horizontal row |
@@ -55,11 +55,11 @@ To move a full stack, left-click the source and destination slots in order. Righ
 
 ## Materials, smelting, and shelter
 
-When a new world is created, the server searches for dry land in the Overworld because the origin may lie in ocean water. Oak logs grow in forests. Trees are sparse on snowy plains, and snow can settle on oak canopies in cold forests.
+When a new world is created, the server searches for dry land in the Overworld because the origin may lie in ocean water. Beneath the surface, Overworld chunks generate interconnected 3D noise caverns, branching worm tunnels, vertical terraced canyons, local underground water aquifers, flowing cave-wall water springs, glowing lava pools below `y = -54` and in deep pockets, a deepslate layer at `y <= 0` with a linear stone-to-deepslate transition across `y = 1..=7`, and multi-voxel 3D ore vein clusters spanning chunk boundaries for coal, iron, copper, gold, redstone, lapis lazuli, and diamond in both stone and deepslate host variants. Oak logs grow in forests. Trees are sparse on snowy plains, and snow can settle on oak canopies in cold forests.
 
-New players start with an empty inventory. Mine oak logs and stone by hand, craft planks, sticks, and a workbench, and make a stone pickaxe to mine coal and raw iron ore.
+New players start with an empty inventory. Mine oak logs and stone by hand, craft planks, sticks, and a workbench, and make a stone pickaxe to mine coal, iron, copper, lapis lazuli, and deepslate (which drops cobbled deepslate for stone-tier tools and furnaces). Upgrade to an iron pickaxe to harvest gold, redstone, and diamond ores; copper drops 2 to 5 raw copper, redstone drops 4 to 5 redstone dust, and lapis ore drops 4 to 9 lapis lazuli.
 
-Right-click a furnace to open it. Burn coal to smelt raw iron into ingots, sand into glass, clay into bricks, or raw beef into cooked beef. Craft iron ingots into tools, armor, and buckets. Mining gravel has a 10% chance to drop flint instead of gravel. Snow blocks drop only when mined with a shovel, a shovel also clears snow layers faster, and shears cut white wool faster. Right-click a chest for 27 shared storage slots. Hold Left Shift while placing blocks against a workbench, chest, or furnace.
+Right-click a furnace to open it. Burn coal to smelt raw iron, raw copper, and raw gold into ingots, cobbled deepslate back into deepslate, cobblestone into stone, stone into smooth stone, sand into glass, clay into bricks, or raw beef into cooked beef. Craft iron ingots into tools, armor, and buckets. Mining gravel has a 10% chance to drop flint instead of gravel. Snow blocks drop only when mined with a shovel, a shovel also clears snow layers faster, and shears cut white wool faster. Right-click a chest for 27 shared storage slots. Hold Left Shift while placing blocks against a workbench, chest, or furnace.
 
 Doors require two clear vertical cells and toggle on right-click. Beds require two clear side-by-side cells with solid blocks underneath; right-clicking an unoccupied bed at night sets your respawn point and sleeps through the night, while daytime, sneaking, occupied, or out-of-reach attempts reply with a chat reason.
 

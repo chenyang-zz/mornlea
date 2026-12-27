@@ -6,18 +6,21 @@ use super::types::{
 };
 use super::{
     AIR, BARRIER, BED_FOOT_SOUTH, BED_HEAD_SOUTH, BEDROCK, BLOCK_ID_MAX, BRICK, CARROT_FIRST,
-    CHEST, CLAY, COAL_ORE, COBBLESTONE, DIRT, DOOR_LOWER_SOUTH_CLOSED, DOOR_UPPER, FARMLAND_DRY,
-    FURNACE, GLASS, GRASS, GRAVEL, IRON_BLOCK, IRON_ORE, LEAVES, LIGHT_BLOCK, MOSSY_COBBLESTONE,
-    OAK_LOG, OAK_PLANKS, POTATO_FIRST, ROOF_TILE, SAND, SAPLING, SHORT_GRASS, SMOOTH_STONE,
+    CHEST, CLAY, COAL_ORE, COBBLED_DEEPSLATE, COBBLESTONE, COPPER_ORE, DEEPSLATE,
+    DEEPSLATE_COAL_ORE, DEEPSLATE_COPPER_ORE, DEEPSLATE_DIAMOND_ORE, DEEPSLATE_GOLD_ORE,
+    DEEPSLATE_IRON_ORE, DEEPSLATE_LAPIS_ORE, DEEPSLATE_REDSTONE_ORE, DIAMOND_ORE, DIRT,
+    DOOR_LOWER_SOUTH_CLOSED, DOOR_UPPER, FARMLAND_DRY, FURNACE, GLASS, GOLD_ORE, GRASS, GRAVEL,
+    IRON_BLOCK, IRON_ORE, LAPIS_ORE, LAVA_SOURCE, LEAVES, LIGHT_BLOCK, MOSSY_COBBLESTONE, OAK_LOG,
+    OAK_PLANKS, POTATO_FIRST, REDSTONE_ORE, ROOF_TILE, SAND, SAPLING, SHORT_GRASS, SMOOTH_STONE,
     SNOW_BLOCK, SNOW_LAYER_1, STONE, STONE_BRICK, TORCH_STANDING, WATER_SOURCE, WHEAT_FIRST,
     WHITE_WOOL, WORKBENCH,
 };
 
-const OAK_LOG_EXTRA_BASE: u16 = 90;
-const FURNACE_EXTRA_BASE: u16 = 92;
-const CHEST_EXTRA_BASE: u16 = 99;
-const LEAVES_EXTRA_BASE: u16 = 110;
-const DOOR_EXTRA_BASE: u16 = 123;
+const OAK_LOG_EXTRA_BASE: u16 = 105;
+const FURNACE_EXTRA_BASE: u16 = 107;
+const CHEST_EXTRA_BASE: u16 = 114;
+const LEAVES_EXTRA_BASE: u16 = 125;
+const DOOR_EXTRA_BASE: u16 = 138;
 
 pub const ALL_STATES: [BlockState; BLOCK_ID_MAX as usize] = build_all_states();
 
@@ -197,6 +200,21 @@ pub const fn state_id(state: BlockState) -> u16 {
             None => unreachable!(),
         },
         BlockId::Sapling => SAPLING,
+        BlockId::LavaSource => LAVA_SOURCE,
+        BlockId::Deepslate => DEEPSLATE,
+        BlockId::CobbledDeepslate => COBBLED_DEEPSLATE,
+        BlockId::CopperOre => COPPER_ORE,
+        BlockId::GoldOre => GOLD_ORE,
+        BlockId::RedstoneOre => REDSTONE_ORE,
+        BlockId::LapisOre => LAPIS_ORE,
+        BlockId::DiamondOre => DIAMOND_ORE,
+        BlockId::DeepslateCoalOre => DEEPSLATE_COAL_ORE,
+        BlockId::DeepslateIronOre => DEEPSLATE_IRON_ORE,
+        BlockId::DeepslateCopperOre => DEEPSLATE_COPPER_ORE,
+        BlockId::DeepslateGoldOre => DEEPSLATE_GOLD_ORE,
+        BlockId::DeepslateRedstoneOre => DEEPSLATE_REDSTONE_ORE,
+        BlockId::DeepslateLapisOre => DEEPSLATE_LAPIS_ORE,
+        BlockId::DeepslateDiamondOre => DEEPSLATE_DIAMOND_ORE,
     }
 }
 
@@ -291,6 +309,21 @@ const fn build_all_states() -> [BlockState; BLOCK_ID_MAX as usize] {
     }
 
     table[SAPLING as usize] = BlockState::default_of(BlockId::Sapling);
+    table[LAVA_SOURCE as usize] = BlockState::default_of(BlockId::LavaSource);
+    table[DEEPSLATE as usize] = BlockState::default_of(BlockId::Deepslate);
+    table[COBBLED_DEEPSLATE as usize] = BlockState::default_of(BlockId::CobbledDeepslate);
+    table[COPPER_ORE as usize] = BlockState::default_of(BlockId::CopperOre);
+    table[GOLD_ORE as usize] = BlockState::default_of(BlockId::GoldOre);
+    table[REDSTONE_ORE as usize] = BlockState::default_of(BlockId::RedstoneOre);
+    table[LAPIS_ORE as usize] = BlockState::default_of(BlockId::LapisOre);
+    table[DIAMOND_ORE as usize] = BlockState::default_of(BlockId::DiamondOre);
+    table[DEEPSLATE_COAL_ORE as usize] = BlockState::default_of(BlockId::DeepslateCoalOre);
+    table[DEEPSLATE_IRON_ORE as usize] = BlockState::default_of(BlockId::DeepslateIronOre);
+    table[DEEPSLATE_COPPER_ORE as usize] = BlockState::default_of(BlockId::DeepslateCopperOre);
+    table[DEEPSLATE_GOLD_ORE as usize] = BlockState::default_of(BlockId::DeepslateGoldOre);
+    table[DEEPSLATE_REDSTONE_ORE as usize] = BlockState::default_of(BlockId::DeepslateRedstoneOre);
+    table[DEEPSLATE_LAPIS_ORE as usize] = BlockState::default_of(BlockId::DeepslateLapisOre);
+    table[DEEPSLATE_DIAMOND_ORE as usize] = BlockState::default_of(BlockId::DeepslateDiamondOre);
 
     let mut cursor = OAK_LOG_EXTRA_BASE as usize;
 

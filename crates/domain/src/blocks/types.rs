@@ -48,10 +48,25 @@ pub enum BlockId {
     ShortGrass = 36,
     SnowLayer = 37,
     Sapling = 38,
+    LavaSource = 39,
+    Deepslate = 40,
+    CobbledDeepslate = 41,
+    CopperOre = 42,
+    GoldOre = 43,
+    RedstoneOre = 44,
+    LapisOre = 45,
+    DiamondOre = 46,
+    DeepslateCoalOre = 47,
+    DeepslateIronOre = 48,
+    DeepslateCopperOre = 49,
+    DeepslateGoldOre = 50,
+    DeepslateRedstoneOre = 51,
+    DeepslateLapisOre = 52,
+    DeepslateDiamondOre = 53,
 }
 
 impl BlockId {
-    pub const COUNT: usize = 39;
+    pub const COUNT: usize = 54;
 
     pub const ALL: [Self; Self::COUNT] = [
         Self::Air,
@@ -93,6 +108,21 @@ impl BlockId {
         Self::ShortGrass,
         Self::SnowLayer,
         Self::Sapling,
+        Self::LavaSource,
+        Self::Deepslate,
+        Self::CobbledDeepslate,
+        Self::CopperOre,
+        Self::GoldOre,
+        Self::RedstoneOre,
+        Self::LapisOre,
+        Self::DiamondOre,
+        Self::DeepslateCoalOre,
+        Self::DeepslateIronOre,
+        Self::DeepslateCopperOre,
+        Self::DeepslateGoldOre,
+        Self::DeepslateRedstoneOre,
+        Self::DeepslateLapisOre,
+        Self::DeepslateDiamondOre,
     ];
 
     pub const fn index(self) -> usize {
@@ -140,6 +170,21 @@ impl BlockId {
             Self::ShortGrass => "short_grass",
             Self::SnowLayer => "snow_layer",
             Self::Sapling => "sapling",
+            Self::LavaSource => "lava_source",
+            Self::Deepslate => "deepslate",
+            Self::CobbledDeepslate => "cobbled_deepslate",
+            Self::CopperOre => "copper_ore",
+            Self::GoldOre => "gold_ore",
+            Self::RedstoneOre => "redstone_ore",
+            Self::LapisOre => "lapis_ore",
+            Self::DiamondOre => "diamond_ore",
+            Self::DeepslateCoalOre => "deepslate_coal_ore",
+            Self::DeepslateIronOre => "deepslate_iron_ore",
+            Self::DeepslateCopperOre => "deepslate_copper_ore",
+            Self::DeepslateGoldOre => "deepslate_gold_ore",
+            Self::DeepslateRedstoneOre => "deepslate_redstone_ore",
+            Self::DeepslateLapisOre => "deepslate_lapis_ore",
+            Self::DeepslateDiamondOre => "deepslate_diamond_ore",
         }
     }
 
@@ -184,6 +229,21 @@ impl BlockId {
             "short_grass" => Some(Self::ShortGrass),
             "snow_layer" => Some(Self::SnowLayer),
             "sapling" => Some(Self::Sapling),
+            "lava_source" => Some(Self::LavaSource),
+            "deepslate" => Some(Self::Deepslate),
+            "cobbled_deepslate" => Some(Self::CobbledDeepslate),
+            "copper_ore" => Some(Self::CopperOre),
+            "gold_ore" => Some(Self::GoldOre),
+            "redstone_ore" => Some(Self::RedstoneOre),
+            "lapis_ore" => Some(Self::LapisOre),
+            "diamond_ore" => Some(Self::DiamondOre),
+            "deepslate_coal_ore" => Some(Self::DeepslateCoalOre),
+            "deepslate_iron_ore" => Some(Self::DeepslateIronOre),
+            "deepslate_copper_ore" => Some(Self::DeepslateCopperOre),
+            "deepslate_gold_ore" => Some(Self::DeepslateGoldOre),
+            "deepslate_redstone_ore" => Some(Self::DeepslateRedstoneOre),
+            "deepslate_lapis_ore" => Some(Self::DeepslateLapisOre),
+            "deepslate_diamond_ore" => Some(Self::DeepslateDiamondOre),
             _ => None,
         }
     }

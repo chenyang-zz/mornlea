@@ -93,10 +93,13 @@ impl WorldgenParams {
         if !(WORLD_MIN_Y..WORLD_MAX_Y).contains(&y) {
             return self.materials.air;
         }
-        if self.preset == TerrainPreset::Depths {
-            return self.depths_block_at(x, y, z);
+        match self.preset {
+            TerrainPreset::Depths => self.depths_block_at(x, y, z),
+            TerrainPreset::Overworld {
+                lava, underground, ..
+            } => self.overworld_terrain_block_at(x, y, z, lava, underground),
+            TerrainPreset::Base => self.column_at(x, z).block_at(y),
         }
-        self.column_at(x, z).block_at(y)
     }
 
     pub(super) fn write_terrain(
@@ -137,6 +140,9 @@ impl WorldgenParams {
     #[inline]
     pub(super) fn stone_at(&self, x: i32, y: i32, z: i32) -> u16 {
         let m = &self.materials;
+        if let TerrainPreset::Overworld { underground, .. } = self.preset {
+            return ores::overworld_rock_at(self.seed, x, y, z, m.stone, underground.deepslate);
+        }
         if y < IRON_MAX_Y && ore_hash(self.seed, x, y, z, IRON_SALT).is_multiple_of(IRON_ODDS) {
             return m.iron_ore;
         }

@@ -1,5 +1,10 @@
 use super::*;
-use crate::blocks::{BLOCK_ID_MAX, BlockId, COBBLESTONE, STONE, state_of};
+use crate::blocks::{
+    BLOCK_ID_MAX, BlockId, COBBLED_DEEPSLATE, COBBLESTONE, COPPER_ORE, DEEPSLATE,
+    DEEPSLATE_COAL_ORE, DEEPSLATE_COPPER_ORE, DEEPSLATE_DIAMOND_ORE, DEEPSLATE_GOLD_ORE,
+    DEEPSLATE_IRON_ORE, DEEPSLATE_LAPIS_ORE, DEEPSLATE_REDSTONE_ORE, DIAMOND_ORE, GOLD_ORE,
+    LAPIS_ORE, LAVA_SOURCE, REDSTONE_ORE, STONE, state_of,
+};
 use crate::items::*;
 use crate::locations::BlockPos;
 use crate::values::HotbarSlot;
@@ -92,6 +97,32 @@ fn horizon_ground_tick_counts_and_harvest_rules() {
         (75, ITEM_NONE, 1, 1, true),
         (76, ITEM_NONE, 6, 6, true),
         (62, ITEM_NONE, 90, 90, true),
+        (DEEPSLATE, ITEM_NONE, 300, 301, false),
+        (DEEPSLATE, ITEM_STONE_PICKAXE, 23, 23, true),
+        (DEEPSLATE, ITEM_IRON_PICKAXE, 15, 15, true),
+        (COBBLED_DEEPSLATE, ITEM_NONE, 350, 350, false),
+        (COBBLED_DEEPSLATE, ITEM_STONE_PICKAXE, 27, 27, true),
+        (COBBLED_DEEPSLATE, ITEM_IRON_PICKAXE, 18, 18, true),
+        (COPPER_ORE, ITEM_NONE, 300, 301, false),
+        (COPPER_ORE, ITEM_STONE_PICKAXE, 23, 23, true),
+        (LAPIS_ORE, ITEM_STONE_PICKAXE, 23, 23, true),
+        (GOLD_ORE, ITEM_STONE_PICKAXE, 75, 76, false),
+        (GOLD_ORE, ITEM_IRON_PICKAXE, 15, 15, true),
+        (REDSTONE_ORE, ITEM_STONE_PICKAXE, 75, 76, false),
+        (REDSTONE_ORE, ITEM_IRON_PICKAXE, 15, 15, true),
+        (DIAMOND_ORE, ITEM_STONE_PICKAXE, 75, 76, false),
+        (DIAMOND_ORE, ITEM_IRON_PICKAXE, 15, 15, true),
+        (DEEPSLATE_COAL_ORE, ITEM_NONE, 450, 450, false),
+        (DEEPSLATE_COAL_ORE, ITEM_STONE_PICKAXE, 34, 34, true),
+        (DEEPSLATE_IRON_ORE, ITEM_STONE_PICKAXE, 34, 34, true),
+        (DEEPSLATE_COPPER_ORE, ITEM_STONE_PICKAXE, 34, 34, true),
+        (DEEPSLATE_LAPIS_ORE, ITEM_STONE_PICKAXE, 34, 34, true),
+        (DEEPSLATE_GOLD_ORE, ITEM_STONE_PICKAXE, 113, 113, false),
+        (DEEPSLATE_GOLD_ORE, ITEM_IRON_PICKAXE, 23, 23, true),
+        (DEEPSLATE_REDSTONE_ORE, ITEM_STONE_PICKAXE, 113, 113, false),
+        (DEEPSLATE_REDSTONE_ORE, ITEM_IRON_PICKAXE, 23, 23, true),
+        (DEEPSLATE_DIAMOND_ORE, ITEM_STONE_PICKAXE, 113, 113, false),
+        (DEEPSLATE_DIAMOND_ORE, ITEM_IRON_PICKAXE, 23, 23, true),
     ];
     for (block, held, formula_ticks, loop_ticks, expected_harvest) in cases {
         let spec = block_mining_spec(block);
@@ -112,16 +143,18 @@ fn horizon_ground_tick_counts_and_harvest_rules() {
             "f32 loop mismatch block {block} held {held}"
         );
     }
-    for unbreakable in [0, 1, 5, 27, 34, BLOCK_ID_MAX] {
+    for unbreakable in [0, 1, 5, 27, 34, LAVA_SOURCE, BLOCK_ID_MAX] {
         assert!(block_mining_spec(unbreakable).hardness < 0.0);
         assert!(!has_correct_tool_for_drops(unbreakable, ITEM_NONE));
         assert!(!has_correct_tool_for_drops(unbreakable, ITEM_IRON_PICKAXE));
     }
+    assert!(is_fluid(LAVA_SOURCE));
+    assert!(!is_fluid(BLOCK_ID_MAX));
 }
 
 #[test]
 fn extended_block_states_inherit_block_id_mining_specs_and_predicates() {
-    for id in 90..BLOCK_ID_MAX {
+    for id in 105..BLOCK_ID_MAX {
         let state = state_of(id).expect("extended state id must be registered");
         let block = state.block();
         assert_eq!(

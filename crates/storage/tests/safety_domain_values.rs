@@ -73,7 +73,7 @@ fn stack_ordinary_rules_follow_domain_and_armor_stays_raw() {
     ));
     assert!(matches!(
         storage::checked_item_stack(ItemStack {
-            item: 66,
+            item: 83,
             count: 1,
             durability: 0,
         }),
@@ -108,7 +108,7 @@ fn stack_ordinary_rules_follow_domain_and_armor_stays_raw() {
         Err(StorageError::Corrupt(_))
     ));
 
-    for item in 0..=74u16 {
+    for item in 0..=83u16 {
         for count in [0u8, 1, 64, 65] {
             for durability in [0u16, 1, 131, 132] {
                 let raw = ItemStack {
@@ -223,7 +223,7 @@ fn section_checked_conversions_preserve_compact_views_and_reject_residue() {
     use domain::blocks::BLOCK_ID_MAX;
     let last_block = BLOCK_ID_MAX - 1;
 
-    for block in [0u16, last_block] {
+    for block in [0u16, 103, 104, last_block] {
         let raw = single_section(block);
         let section = checked_section(&raw).expect("registered single section");
         assert_eq!(section.as_single(), Some(block));

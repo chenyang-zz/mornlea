@@ -1,25 +1,26 @@
 use domain::blocks::{
     AIR, Axis, BED_FOOT_SOUTH, BRICK, BedPart, BlockId, BlockState, CARROT_FIRST, CARROT_MATURE,
-    CHEST as CHEST_BLOCK, CLAY, COBBLESTONE, ChestType, DIRT, DOOR_LOWER_FIRST, DoorHalf,
-    DoorHinge, FURNACE as FURNACE_BLOCK, GLASS, GRASS, GRAVEL, HorizontalFacing, IRON_BLOCK,
-    LEAVES, LIGHT_BLOCK, MOSSY_COBBLESTONE, OAK_LOG, OAK_PLANKS, POTATO_FIRST, POTATO_MATURE,
-    ROOF_TILE, SAND, SAPLING, SMOOTH_STONE, SNOW_BLOCK, STONE, STONE_BRICK, TORCH_STANDING,
-    TORCH_WALL_NEG_X, TORCH_WALL_NEG_Z, TORCH_WALL_POS_X, TORCH_WALL_POS_Z, WHEAT_FIRST,
-    WHEAT_MATURE, WHITE_WOOL, WORKBENCH, block_id, state_of,
+    CHEST as CHEST_BLOCK, CLAY, COBBLED_DEEPSLATE, COBBLESTONE, ChestType, DEEPSLATE, DIRT,
+    DOOR_LOWER_FIRST, DoorHalf, DoorHinge, FURNACE as FURNACE_BLOCK, GLASS, GRASS, GRAVEL,
+    HorizontalFacing, IRON_BLOCK, LEAVES, LIGHT_BLOCK, MOSSY_COBBLESTONE, OAK_LOG, OAK_PLANKS,
+    POTATO_FIRST, POTATO_MATURE, ROOF_TILE, SAND, SAPLING, SMOOTH_STONE, SNOW_BLOCK, STONE,
+    STONE_BRICK, TORCH_STANDING, TORCH_WALL_NEG_X, TORCH_WALL_NEG_Z, TORCH_WALL_POS_X,
+    TORCH_WALL_POS_Z, WHEAT_FIRST, WHEAT_MATURE, WHITE_WOOL, WORKBENCH, block_id, state_of,
 };
 use domain::items::{
     INVENTORY_SLOTS, ITEM_BED, ITEM_BOW, ITEM_BRICK, ITEM_BROKEN_BOW, ITEM_BROKEN_IRON_HOE,
     ITEM_BROKEN_IRON_PICKAXE, ITEM_BROKEN_IRON_SHOVEL, ITEM_BROKEN_IRON_SWORD, ITEM_BROKEN_SHEARS,
     ITEM_BROKEN_STONE_HOE, ITEM_BROKEN_STONE_PICKAXE, ITEM_BROKEN_STONE_SHOVEL,
     ITEM_BROKEN_STONE_SWORD, ITEM_BROKEN_WOODEN_SWORD, ITEM_CARROT, ITEM_CHEST, ITEM_CLAY,
-    ITEM_COAL, ITEM_COBBLESTONE, ITEM_DIRT, ITEM_DOOR, ITEM_FLINT, ITEM_FURNACE, ITEM_GLASS,
-    ITEM_GRASS, ITEM_GRAVEL, ITEM_IRON_BLOCK, ITEM_IRON_HOE, ITEM_IRON_PICKAXE, ITEM_IRON_SHOVEL,
-    ITEM_IRON_SWORD, ITEM_LEAVES, ITEM_LIGHT_BLOCK, ITEM_MOSSY_COBBLESTONE, ITEM_NONE,
-    ITEM_OAK_LOG, ITEM_OAK_PLANKS, ITEM_POISONOUS_POTATO, ITEM_POTATO, ITEM_RAW_IRON,
-    ITEM_ROOF_TILE, ITEM_SAND, ITEM_SAPLING, ITEM_SHEARS, ITEM_SMOOTH_STONE, ITEM_SNOW_BLOCK,
-    ITEM_STONE, ITEM_STONE_BRICK, ITEM_STONE_HOE, ITEM_STONE_PICKAXE, ITEM_STONE_SHOVEL,
-    ITEM_STONE_SWORD, ITEM_TORCH, ITEM_WHEAT, ITEM_WHEAT_SEEDS, ITEM_WHITE_WOOL, ITEM_WOODEN_SWORD,
-    ITEM_WORKBENCH,
+    ITEM_COAL, ITEM_COBBLED_DEEPSLATE, ITEM_COBBLESTONE, ITEM_DEEPSLATE, ITEM_DIAMOND, ITEM_DIRT,
+    ITEM_DOOR, ITEM_FLINT, ITEM_FURNACE, ITEM_GLASS, ITEM_GRASS, ITEM_GRAVEL, ITEM_IRON_BLOCK,
+    ITEM_IRON_HOE, ITEM_IRON_PICKAXE, ITEM_IRON_SHOVEL, ITEM_IRON_SWORD, ITEM_LAPIS_LAZULI,
+    ITEM_LEAVES, ITEM_LIGHT_BLOCK, ITEM_MOSSY_COBBLESTONE, ITEM_NONE, ITEM_OAK_LOG,
+    ITEM_OAK_PLANKS, ITEM_POISONOUS_POTATO, ITEM_POTATO, ITEM_RAW_COPPER, ITEM_RAW_GOLD,
+    ITEM_RAW_IRON, ITEM_REDSTONE, ITEM_ROOF_TILE, ITEM_SAND, ITEM_SAPLING, ITEM_SHEARS,
+    ITEM_SMOOTH_STONE, ITEM_SNOW_BLOCK, ITEM_STONE, ITEM_STONE_BRICK, ITEM_STONE_HOE,
+    ITEM_STONE_PICKAXE, ITEM_STONE_SHOVEL, ITEM_STONE_SWORD, ITEM_TORCH, ITEM_WHEAT,
+    ITEM_WHEAT_SEEDS, ITEM_WHITE_WOOL, ITEM_WOODEN_SWORD, ITEM_WORKBENCH,
 };
 pub(crate) use domain::mining::{
     block_mining_spec, has_correct_tool_for_drops, is_crop, is_farmland, is_fluid, is_plant,
@@ -124,6 +125,8 @@ fn item_placement(item: u16) -> Option<ItemPlacement> {
         ITEM_BED => Some(ItemPlacement::Fixed(BED_FOOT_SOUTH)),
         ITEM_SAPLING => Some(ItemPlacement::Fixed(SAPLING)),
         ITEM_TORCH => Some(ItemPlacement::TorchByFace),
+        ITEM_DEEPSLATE => Some(ItemPlacement::Fixed(DEEPSLATE)),
+        ITEM_COBBLED_DEEPSLATE => Some(ItemPlacement::Fixed(COBBLED_DEEPSLATE)),
         _ => None,
     }
 }
@@ -155,8 +158,16 @@ pub(crate) fn block_drop(block: u16) -> BlockDrop {
         BlockId::Stone => BlockDrop::Standard(ITEM_COBBLESTONE),
         BlockId::Dirt | BlockId::Grass | BlockId::Farmland => BlockDrop::Standard(ITEM_DIRT),
         BlockId::StoneBrick => BlockDrop::Standard(ITEM_STONE_BRICK),
-        BlockId::CoalOre => BlockDrop::Standard(ITEM_COAL),
-        BlockId::IronOre => BlockDrop::Standard(ITEM_RAW_IRON),
+        BlockId::CoalOre | BlockId::DeepslateCoalOre => BlockDrop::Standard(ITEM_COAL),
+        BlockId::IronOre | BlockId::DeepslateIronOre => BlockDrop::Standard(ITEM_RAW_IRON),
+        BlockId::CopperOre | BlockId::DeepslateCopperOre => BlockDrop::Standard(ITEM_RAW_COPPER),
+        BlockId::GoldOre | BlockId::DeepslateGoldOre => BlockDrop::Standard(ITEM_RAW_GOLD),
+        BlockId::RedstoneOre | BlockId::DeepslateRedstoneOre => BlockDrop::Standard(ITEM_REDSTONE),
+        BlockId::LapisOre | BlockId::DeepslateLapisOre => BlockDrop::Standard(ITEM_LAPIS_LAZULI),
+        BlockId::DiamondOre | BlockId::DeepslateDiamondOre => BlockDrop::Standard(ITEM_DIAMOND),
+        BlockId::Deepslate | BlockId::CobbledDeepslate => {
+            BlockDrop::Standard(ITEM_COBBLED_DEEPSLATE)
+        }
         BlockId::Furnace => BlockDrop::Standard(ITEM_FURNACE),
         BlockId::IronBlock => BlockDrop::Standard(ITEM_IRON_BLOCK),
         BlockId::Chest => BlockDrop::Standard(ITEM_CHEST),
@@ -187,6 +198,27 @@ pub(crate) fn block_drop(block: u16) -> BlockDrop {
         BlockId::ShortGrass => BlockDrop::ShortGrassSeeds,
         BlockId::Leaves => BlockDrop::LeavesSapling,
         _ => BlockDrop::None,
+    }
+}
+
+pub(super) fn ore_or_single_drop_count(
+    block: u16,
+    seed: i64,
+    tick: u64,
+    dimension: u32,
+    pos: BlockPos,
+) -> u8 {
+    match block_id(block) {
+        Some(BlockId::CopperOre | BlockId::DeepslateCopperOre) => {
+            harvest::copper_ore(seed, tick, dimension, pos)
+        }
+        Some(BlockId::RedstoneOre | BlockId::DeepslateRedstoneOre) => {
+            harvest::redstone_ore(seed, tick, dimension, pos)
+        }
+        Some(BlockId::LapisOre | BlockId::DeepslateLapisOre) => {
+            harvest::lapis_ore(seed, tick, dimension, pos)
+        }
+        _ => 1,
     }
 }
 

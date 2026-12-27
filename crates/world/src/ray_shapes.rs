@@ -17,6 +17,10 @@ pub const fn is_water_source(block: u16) -> bool {
     }
 }
 
+pub const fn is_lava(block: u16) -> bool {
+    matches!(block_id(block), Some(BlockId::LavaSource))
+}
+
 pub(crate) fn door_box(block: u16) -> RayBox {
     let thin = 3.0 * PX;
     let wide = 1.0 - thin;
@@ -35,7 +39,7 @@ pub fn block_ray_shape(block: u16, mode: RayBlockMode) -> RayShape {
         return RayShape::Box(RayBox::UNIT);
     };
     match state.block() {
-        BlockId::Air | BlockId::Water => RayShape::Empty,
+        BlockId::Air | BlockId::Water | BlockId::LavaSource => RayShape::Empty,
         BlockId::Farmland => RayShape::Box(RayBox::new([0.0, 0.0, 0.0], [1.0, 15.0 * PX, 1.0])),
         BlockId::Bed => RayShape::Box(RayBox::new([0.0, 0.0, 0.0], [1.0, 9.0 * PX, 1.0])),
         BlockId::Door => RayShape::Box(door_box(block)),
@@ -145,15 +149,23 @@ pub fn fluid_ray_shape(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use domain::blocks::{BLOCK_ID_MAX, BlockState, DoorHalf, DoorHinge, HorizontalFacing};
+    use domain::blocks::{
+        BLOCK_ID_MAX, BlockState, DoorHalf, DoorHinge, HorizontalFacing, LAVA_SOURCE, WATER_SOURCE,
+    };
 
     #[test]
     fn block_ray_shapes_cover_all_registered_blocks_and_modes() {
         for id in 0..BLOCK_ID_MAX {
             let shape = block_ray_shape(id, RayBlockMode::Outline);
-            let expected_empty = matches!(block_id(id), Some(BlockId::Air | BlockId::Water));
+            let expected_empty = matches!(
+                block_id(id),
+                Some(BlockId::Air | BlockId::Water | BlockId::LavaSource)
+            );
             assert_eq!(shape.is_empty(), expected_empty, "outline id {id}");
         }
+        assert!(is_lava(LAVA_SOURCE));
+        assert!(!is_lava(WATER_SOURCE));
+        assert!(!is_lava(BLOCK_ID_MAX));
         assert_eq!(
             block_ray_shape(BLOCK_ID_MAX, RayBlockMode::Outline),
             RayShape::Box(RayBox::UNIT)

@@ -7,16 +7,24 @@
 
 use domain::Dimension;
 use domain::blocks::{
-    AIR, BEDROCK, BlockId, CLAY, COAL_ORE, DIRT, GRASS, GRAVEL, IRON_ORE, LEAVES, OAK_LOG, SAND,
-    SHORT_GRASS, SNOW_BLOCK, SNOW_LAYER_1, STONE, WATER_SOURCE, block_id, state_of,
+    AIR, BEDROCK, BlockId, CLAY, COAL_ORE, COPPER_ORE, DEEPSLATE, DEEPSLATE_COAL_ORE,
+    DEEPSLATE_COPPER_ORE, DEEPSLATE_DIAMOND_ORE, DEEPSLATE_GOLD_ORE, DEEPSLATE_IRON_ORE,
+    DEEPSLATE_LAPIS_ORE, DEEPSLATE_REDSTONE_ORE, DIAMOND_ORE, DIRT, GOLD_ORE, GRASS, GRAVEL,
+    IRON_ORE, LAPIS_ORE, LAVA_SOURCE, LEAVES, OAK_LOG, REDSTONE_ORE, SAND, SHORT_GRASS, SNOW_BLOCK,
+    SNOW_LAYER_1, STONE, WATER_SOURCE, block_id, state_of,
 };
-use engine::native::contracts::{CollisionBox, KernelError, Materials, WorldgenParams};
+use engine::native::contracts::{
+    CollisionBox, KernelError, Materials, OverworldUnderground, WorldgenParams,
+};
 use engine::native::worldgen::seeded_params;
 
 pub mod block_support;
 pub mod fluid_rules;
 pub mod mob_rules;
 pub mod ray_shapes;
+
+#[cfg(test)]
+mod overworld_tests;
 pub use block_support::{
     SnowSupport, SupportFace, SupportType, TorchAttachment, door_slab_face,
     farmland_survives_under, grass_survives_under, is_core_random_tick_block, is_face_sturdy,
@@ -33,7 +41,7 @@ pub use mob_rules::{
     is_block_opaque, is_bright_for_animal, is_dark_enough_for_monster, is_daylight,
     is_monster_spawn_surface, is_valid_mob_spawn_clearance, lightmap_brightness, sky_darken,
 };
-pub use ray_shapes::{block_ray_shape, fluid_ray_shape, is_water, is_water_source};
+pub use ray_shapes::{block_ray_shape, fluid_ray_shape, is_lava, is_water, is_water_source};
 
 pub const THICK_SNOW_SPEED_MULTIPLIER: f32 = 0.7;
 
@@ -73,7 +81,25 @@ pub fn worldgen_params(
     };
     let params = seeded_params(seed, materials)?;
     match dimension {
-        Dimension::OVERWORLD => params.with_overworld(SNOW_LAYER_1),
+        Dimension::OVERWORLD => {
+            let lava = if fluid_enabled { LAVA_SOURCE } else { AIR };
+            let underground = OverworldUnderground {
+                deepslate: DEEPSLATE,
+                copper_ore: COPPER_ORE,
+                gold_ore: GOLD_ORE,
+                redstone_ore: REDSTONE_ORE,
+                lapis_ore: LAPIS_ORE,
+                diamond_ore: DIAMOND_ORE,
+                deepslate_coal_ore: DEEPSLATE_COAL_ORE,
+                deepslate_iron_ore: DEEPSLATE_IRON_ORE,
+                deepslate_copper_ore: DEEPSLATE_COPPER_ORE,
+                deepslate_gold_ore: DEEPSLATE_GOLD_ORE,
+                deepslate_redstone_ore: DEEPSLATE_REDSTONE_ORE,
+                deepslate_lapis_ore: DEEPSLATE_LAPIS_ORE,
+                deepslate_diamond_ore: DEEPSLATE_DIAMOND_ORE,
+            };
+            params.with_overworld(SNOW_LAYER_1, lava, underground)
+        }
         Dimension::DEPTHS => Ok(params.with_depths()),
         _ => Ok(params),
     }
@@ -86,6 +112,7 @@ pub const fn is_empty_collision_block(block: u16) -> bool {
         Some(
             BlockId::Air
                 | BlockId::Water
+                | BlockId::LavaSource
                 | BlockId::Wheat
                 | BlockId::Potato
                 | BlockId::Carrot
@@ -106,6 +133,7 @@ pub fn block_collision_box(block: u16) -> Option<CollisionBox> {
     match state.block() {
         BlockId::Air
         | BlockId::Water
+        | BlockId::LavaSource
         | BlockId::Wheat
         | BlockId::Potato
         | BlockId::Carrot
@@ -439,6 +467,8 @@ mod tests {
         }
         assert!(!is_thick_snow(0));
         assert!(!is_thick_snow(SAPLING));
+        assert_eq!(block_collision_box(LAVA_SOURCE), None);
+        assert!(is_empty_collision_block(LAVA_SOURCE));
         assert_eq!(block_collision_box(BLOCK_ID_MAX), Some(CollisionBox::UNIT));
     }
 }

@@ -21,7 +21,7 @@ const ALL_KEYS: [PropertyKey; 15] = [
 ];
 
 #[test]
-fn pinned_legacy_ids_zero_through_89_preserve_exact_semantics() {
+fn pinned_legacy_ids_zero_through_104_preserve_exact_semantics() {
     let single_pins = [
         (AIR, BlockId::Air),
         (BARRIER, BlockId::Barrier),
@@ -49,6 +49,21 @@ fn pinned_legacy_ids_zero_through_89_preserve_exact_semantics() {
         (WORKBENCH, BlockId::Workbench),
         (SHORT_GRASS, BlockId::ShortGrass),
         (SAPLING, BlockId::Sapling),
+        (LAVA_SOURCE, BlockId::LavaSource),
+        (DEEPSLATE, BlockId::Deepslate),
+        (COBBLED_DEEPSLATE, BlockId::CobbledDeepslate),
+        (COPPER_ORE, BlockId::CopperOre),
+        (GOLD_ORE, BlockId::GoldOre),
+        (REDSTONE_ORE, BlockId::RedstoneOre),
+        (LAPIS_ORE, BlockId::LapisOre),
+        (DIAMOND_ORE, BlockId::DiamondOre),
+        (DEEPSLATE_COAL_ORE, BlockId::DeepslateCoalOre),
+        (DEEPSLATE_IRON_ORE, BlockId::DeepslateIronOre),
+        (DEEPSLATE_COPPER_ORE, BlockId::DeepslateCopperOre),
+        (DEEPSLATE_GOLD_ORE, BlockId::DeepslateGoldOre),
+        (DEEPSLATE_REDSTONE_ORE, BlockId::DeepslateRedstoneOre),
+        (DEEPSLATE_LAPIS_ORE, BlockId::DeepslateLapisOre),
+        (DEEPSLATE_DIAMOND_ORE, BlockId::DeepslateDiamondOre),
     ];
     for (id, block) in single_pins {
         assert_eq!(state_of(id), Some(BlockState::default_of(block)));
@@ -151,33 +166,33 @@ fn pinned_legacy_ids_zero_through_89_preserve_exact_semantics() {
 
 #[test]
 fn extended_state_table_is_bijective_and_in_deterministic_order() {
-    assert_eq!(BLOCK_ID_MAX, 146);
-    assert_eq!(all_states().len(), 146);
-    assert_eq!(state_of(90), Some(BlockState::oak_log(Axis::X)));
-    assert_eq!(state_of(91), Some(BlockState::oak_log(Axis::Z)));
+    assert_eq!(BLOCK_ID_MAX, 161);
+    assert_eq!(all_states().len(), 161);
+    assert_eq!(state_of(105), Some(BlockState::oak_log(Axis::X)));
+    assert_eq!(state_of(106), Some(BlockState::oak_log(Axis::Z)));
     assert_eq!(
-        state_of(92),
+        state_of(107),
         Some(BlockState::furnace(HorizontalFacing::South, false))
     );
     assert_eq!(
-        state_of(98),
+        state_of(113),
         Some(BlockState::furnace(HorizontalFacing::East, true))
     );
     assert_eq!(
-        state_of(99),
+        state_of(114),
         Some(BlockState::chest(
             HorizontalFacing::South,
             ChestType::Single
         ))
     );
     assert_eq!(
-        state_of(109),
+        state_of(124),
         Some(BlockState::chest(HorizontalFacing::East, ChestType::Right))
     );
-    assert_eq!(state_of(110), BlockState::leaves(1, true));
-    assert_eq!(state_of(122), BlockState::leaves(7, true));
+    assert_eq!(state_of(125), BlockState::leaves(1, true));
+    assert_eq!(state_of(137), BlockState::leaves(7, true));
     assert_eq!(
-        state_of(123),
+        state_of(138),
         Some(BlockState::door(
             HorizontalFacing::South,
             DoorHalf::Lower,
@@ -186,7 +201,7 @@ fn extended_state_table_is_bijective_and_in_deterministic_order() {
         ))
     );
     assert_eq!(
-        state_of(145),
+        state_of(160),
         Some(BlockState::door(
             HorizontalFacing::East,
             DoorHalf::Upper,

@@ -43,6 +43,8 @@ fn event_world_single_air_section_is_admitted_and_reads_every_cell() {
     assert_eq!(section.block_at(SECTION_CELLS), None);
 
     assert!(registered_block(0));
+    assert!(registered_block(89));
+    assert!(registered_block(104));
     assert!(registered_block(LAST_REGISTERED_BLOCK));
     assert!(!registered_block(BLOCK_ID_MAX));
     let last = PalettedSection::single(LAST_REGISTERED_BLOCK).expect("the last registered block");
