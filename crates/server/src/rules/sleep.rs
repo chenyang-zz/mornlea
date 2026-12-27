@@ -169,7 +169,7 @@ pub fn enter_classified(
     if is_bed_occupied_by_other(ctx, record, interaction.session, dimension, foot) {
         return Ok(SleepEnterOutcome::Refused(SleepRefusal::Occupied));
     }
-    if bed_rule.can_set_spawn().allows(dark_outside) {
+    let respawn_runtime = if bed_rule.can_set_spawn().allows(dark_outside) {
         let mut runtime = crate::rules::player_survival::merged_runtime(&ctx.read(), &view_record)?;
         let bench = match runtime.aux {
             ActorAux::Player { workbench, .. } => workbench,
@@ -179,11 +179,10 @@ pub fn enter_classified(
             respawn: Some((dimension, foot)),
             workbench: bench,
         };
-        ctx.stage(RuleEffect::Runtime(runtime))
-            .map_err(|_| ServerError::Internal {
-                invariant: "sleep respawn staging",
-            })?;
-    }
+        Some(runtime)
+    } else {
+        None
+    };
     let mut beds = record.beds.clone();
     match beds
         .iter()
@@ -194,6 +193,12 @@ pub fn enter_classified(
     }
     let updated = SleepState::try_new(beds, record.day_phase_offset, record.pending_offset)
         .map_err(|_| REFUSAL)?;
+    if let Some(runtime) = respawn_runtime {
+        ctx.stage(RuleEffect::Runtime(runtime))
+            .map_err(|_| ServerError::Internal {
+                invariant: "sleep respawn staging",
+            })?;
+    }
     Ok(SleepEnterOutcome::Settled(
         PhaseReport {
             examined: 1,

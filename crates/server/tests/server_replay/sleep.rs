@@ -1318,7 +1318,14 @@ fn replacement_session_full_record_refuses_without_effect() {
     let carried = SleepState::try_new(
         sessions
             .iter()
-            .map(|session| (*session, Dimension::OVERWORLD, foot))
+            .enumerate()
+            .map(|(index, session)| {
+                (
+                    *session,
+                    Dimension::OVERWORLD,
+                    BlockPos::new(4 + index as i32, 1, 5),
+                )
+            })
             .collect(),
         1234,
         Some(5678),
