@@ -29,6 +29,8 @@ Rust owns authoritative simulation, binary protocol codecs, save codecs, client 
 
 `crates/server` is the sole authority for world state, players, companions, inventories, combat, fluids, and persistence. The server settles authoritative mutations serially through fixed tick phases and publishes validated protocol frames.
 
+`domain::DimensionFacts` is the single rules table for each dimension's height range, logical height cap, sky light, skybox and fog style, precipitation permission, coordinate scale, and bed use. Server rules read the table directly. Environment presentation records pair the confirmed world state with the player's dimension, so the client derives the same rules without a wire change.
+
 `crates/client` submits player input intent, maintains confirmed mirrors of authoritative observations, and runs reversible local prediction for responsiveness. Client prediction never confirms a server outcome, alters chunk revisions, or changes inventory truth. When the server rejects an input, `crates/client` discards the rejected state and replays remaining pending inputs against the confirmed mirror.
 
 ## Shared Memory and TCP transport
