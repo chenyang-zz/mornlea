@@ -1,63 +1,38 @@
-# 编译产物
+# Build outputs
 /bin/
+/build/
+/target/
 *.exe
-*.test
 *.out
 
-# go build ./packages/client/cmd/mornlea 的本地产物
-/mornlea
+# Godot local cache and staged native libraries
+godot/.godot/
+godot/addons/mornlea_bridge/bin/
 
-# make visual-check / visual-update 默认输出目录（实拍图与差异图，仅调试用）
-/build/
+# Python environments and caches
+__pycache__/
+*.pyc
+agent/.venv/
+agent/.mypy_cache/
+agent/.pytest_cache/
+agent/.ruff_cache/
 
-# 依赖缓存
-/vendor/
-/packages/engine/target/
-
-# 编辑器
+# Editors
 .DS_Store
 .idea/
 .vscode/
 
-# 仓库内隔离工作区
+# Local worktrees and assistant state
 /.worktrees/
-# Claude Code 在仓库内开辟的 worktree（同属隔离工作区，不入库）
 /.claude/worktrees/
-
-# GitNexus 本机索引
+/.claude/settings.local.json
 /.gitnexus/
-
-# ZCode 本机会话产物（计划文件等运行态）
+/.superpowers/
 /.zcode/
 
-# 本机 Claude Code 权限配置（可能包含宽泛的 shell 授权）
-/.claude/settings.local.json
-
-# 运行时产生的世界存档
+# Runtime saves and local configuration
 /saves/
 /worlds/
-
-# 性能剖析产物
-*.pprof
-cpu.prof
-mem.prof
-
-# SDD 工作区（子代理驱动开发的账本与评审包）
-/.superpowers/
-# gfxspike 的 `go build` 产物：根路径覆盖仓库根发起的构建，
-# 包内路径覆盖在 packages/tools/gfxspike 目录下发起的构建
-/gfxspike
-/packages/tools/gfxspike/gfxspike
-/midscene_run/
-
-# 设备确认通道（scripts/agents/confirm）的 Node 工具链产物
-**/node_modules/
-
-# Python bytecode caches
-__pycache__/
-scripts/agents/.npm-cache/
-
-# 伙伴 Agent 本机运行配置（由根 config.example.yaml 复制，不入库）
 /config.yaml
 
 # Archive new model videos and complete ZIP packages in the file library.

@@ -1,13 +1,14 @@
-"""Check physical source lines and module placement in the proposed Git index."""
+#!/usr/bin/env python3
+"""Check physical source lines and module placement in Git or across tracked sources."""
 
 import argparse
 import os
 import subprocess
 import sys
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
 
 LIMIT = 500
-ROOTS = ("apps", "packages")
+ROOTS = ("crates", "godot", "agent")
 CODE = {
     "asm",
     "astro",
@@ -35,7 +36,6 @@ CODE = {
     "gdshader",
     "gdshaderinc",
     "glsl",
-    "go",
     "gql",
     "graphql",
     "groovy",
@@ -117,6 +117,22 @@ def git(*args):
     return subprocess.check_output(["git", *args])
 
 
+def count_lines(data):
+    if b"\0" in data or not data:
+        return 0
+    return data.count(b"\n") + int(not data.endswith(b"\n"))
+
+
+def physical_lines(blob_id):
+    return count_lines(git("cat-file", "blob", blob_id))
+
+
+def is_checked_source(path):
+    if path.suffix[1:].lower() not in CODE:
+        return False
+    return not EXCLUDED.intersection(part.lower() for part in path.parts[:-1])
+
+
 def changed_sources(base):
     raw = git(
         "diff",
@@ -133,18 +149,9 @@ def changed_sources(base):
     for header in entries:
         old_mode, mode, old_id, new_id, _ = header[1:].split()
         path = PurePosixPath(os.fsdecode(next(entries)))
-        if not mode.startswith(b"100") or path.suffix[1:].lower() not in CODE:
-            continue
-        if EXCLUDED.intersection(part.lower() for part in path.parts[:-1]):
+        if not mode.startswith(b"100") or not is_checked_source(path):
             continue
         yield path, old_id if old_mode.startswith(b"100") else None, new_id
-
-
-def physical_lines(blob_id):
-    data = git("cat-file", "blob", blob_id)
-    if b"\0" in data or not data:
-        return 0
-    return data.count(b"\n") + int(not data.endswith(b"\n"))
 
 
 def module_name(path):
@@ -196,14 +203,51 @@ def violations(base):
             yield f"{path}: {lines} physical lines (limit {LIMIT}), split or shorten the file"
 
 
+def all_violations(roots=None):
+    scope = tuple(roots) if roots else ROOTS
+    tracked = git("ls-files", "-z", "--", *scope)
+    paths = [
+        PurePosixPath(os.fsdecode(entry)) for entry in tracked.split(b"\0") if entry
+    ]
+    directories = {parent for path in paths for parent in path.parents}
+    for rel in paths:
+        if not is_checked_source(rel):
+            continue
+        disk = Path(*rel.parts)
+        if not disk.is_file() or disk.is_symlink():
+            continue
+        stem, marker, test = module_name(rel)
+        target = layout_target(rel, stem, marker, directories)
+        if target is not None:
+            yield f"{rel}: module layout, use {target}"
+        if test:
+            continue
+        lines = count_lines(disk.read_bytes())
+        if lines > LIMIT:
+            yield f"{rel}: {lines} physical lines (limit {LIMIT}), split or shorten the file"
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument(
         "--base", help="Check HEAD against this parent instead of checking the index."
     )
+    mode.add_argument(
+        "--all",
+        action="store_true",
+        help="Check all tracked production sources for length and module placement.",
+    )
+    parser.add_argument(
+        "paths",
+        nargs="*",
+        help="Optional tracked roots or files to check when --all is set.",
+    )
     args = parser.parse_args()
+    if args.paths and not args.all:
+        parser.error("positional paths require --all")
     try:
-        errors = list(violations(args.base))
+        errors = list(all_violations(args.paths) if args.all else violations(args.base))
     except (OSError, subprocess.CalledProcessError) as error:
         print(f"source check failed: {error}", file=sys.stderr)
         sys.exit(2)

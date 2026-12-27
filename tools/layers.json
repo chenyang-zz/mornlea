@@ -1,0 +1,123 @@
+{
+  "_doc": "docs/layers.md. Crate layers and production dependency rules checked by tools/check_layers.py via cargo metadata.",
+  "workspaces": [
+    "Cargo.toml"
+  ],
+  "may_depend": {
+    "foundation": [
+      "foundation"
+    ],
+    "codec": [
+      "foundation"
+    ],
+    "runtime": [
+      "foundation",
+      "codec"
+    ],
+    "presentation": [
+      "foundation",
+      "codec",
+      "runtime"
+    ],
+    "tool": [
+      "foundation",
+      "codec",
+      "runtime",
+      "presentation",
+      "tool"
+    ]
+  },
+  "crates": {
+    "domain": {
+      "layer": "foundation",
+      "workspace_deps": [],
+      "external_deps": []
+    },
+    "engine": {
+      "layer": "foundation",
+      "workspace_deps": [],
+      "external_deps": [
+        "sha2"
+      ]
+    },
+    "world": {
+      "layer": "foundation",
+      "workspace_deps": [
+        "domain",
+        "engine"
+      ],
+      "external_deps": [],
+      "exact": true
+    },
+    "protocol": {
+      "layer": "codec",
+      "workspace_deps": [
+        "domain"
+      ],
+      "external_deps": [
+        "zstd"
+      ],
+      "exact": true
+    },
+    "storage": {
+      "layer": "codec",
+      "workspace_deps": [
+        "domain"
+      ],
+      "external_deps": [
+        "zstd"
+      ],
+      "exact": true
+    },
+    "client": {
+      "layer": "runtime",
+      "workspace_deps": [
+        "domain",
+        "engine",
+        "world",
+        "protocol"
+      ],
+      "external_deps": [],
+      "required_workspace_deps": [
+        "world"
+      ]
+    },
+    "server": {
+      "layer": "runtime",
+      "workspace_deps": [
+        "domain",
+        "engine",
+        "world",
+        "protocol",
+        "storage"
+      ],
+      "external_deps": [
+        "getrandom",
+        "serde",
+        "serde_json",
+        "libc",
+        "windows-sys"
+      ],
+      "required_workspace_deps": [
+        "world"
+      ]
+    },
+    "godot": {
+      "layer": "presentation",
+      "workspace_deps": [
+        "client",
+        "domain",
+        "protocol"
+      ],
+      "external_deps": [
+        "godot",
+        "block2",
+        "objc2-app-kit",
+        "objc2-core-foundation",
+        "objc2-core-graphics",
+        "objc2-core-video",
+        "objc2-foundation"
+      ]
+    }
+  }
+}
