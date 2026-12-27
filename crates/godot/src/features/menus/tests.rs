@@ -44,8 +44,9 @@ fn companion(name: &str) -> CompanionSpeaker {
 fn pause_buttons_center_and_hit_test_without_overlap() {
     let buttons = pause_buttons(1280.0, 720.0);
     assert_eq!(buttons[0].action, PauseAction::Resume);
-    assert_eq!(buttons[1].action, PauseAction::Disconnect);
-    assert_eq!(buttons[2].action, PauseAction::Quit);
+    assert_eq!(buttons[1].action, PauseAction::TexturePacks);
+    assert_eq!(buttons[2].action, PauseAction::Disconnect);
+    assert_eq!(buttons[3].action, PauseAction::Quit);
     for (i, btn) in buttons.iter().enumerate() {
         let cx = btn.x + btn.w * 0.5;
         let cy = btn.y + btn.h * 0.5;

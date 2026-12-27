@@ -5,6 +5,7 @@ pub(crate) mod feature_host;
 mod lifecycle;
 pub(crate) mod loader;
 pub(crate) mod mounted;
+pub(crate) mod texture_pack_ui;
 mod tick;
 pub(crate) mod ui_mode;
 

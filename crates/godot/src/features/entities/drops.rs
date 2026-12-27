@@ -16,7 +16,7 @@ use domain::items::{
     ITEM_WHEAT, ITEM_WHEAT_SEEDS, ITEM_WHITE_WOOL, ITEM_WOODEN_SWORD, ITEM_WORKBENCH,
 };
 use godot::classes::base_material_3d::{CullMode, TextureFilter, TextureParam, Transparency};
-use godot::classes::{BoxMesh, MeshInstance3D, Node3D, QuadMesh, StandardMaterial3D, Texture2D};
+use godot::classes::{BoxMesh, MeshInstance3D, Node3D, QuadMesh, StandardMaterial3D};
 use godot::prelude::*;
 
 use crate::hud::atlas;
@@ -201,7 +201,7 @@ struct DropSlotNode {
 
 pub(crate) struct DropVisuals {
     root: Gd<Node3D>,
-    atlas_texture: Option<Gd<Texture2D>>,
+    atlas_sheet: Option<atlas::Sheet>,
     atlas_tiles: i32,
     quad_mesh: Gd<QuadMesh>,
     fallback_box_mesh: Gd<BoxMesh>,
@@ -212,10 +212,8 @@ pub(crate) struct DropVisuals {
 impl DropVisuals {
     pub(crate) fn new(parent: &mut Node3D) -> Self {
         let root = add_pivot(parent, "Drops", Vector3::ZERO);
-        let atlas_texture = atlas::load();
-        let atlas_tiles = atlas_texture
-            .as_ref()
-            .map_or(1, |tex| (tex.get_height() / 16).max(1));
+        let atlas_sheet = atlas::Sheet::load();
+        let atlas_tiles = atlas_sheet.as_ref().map_or(1, atlas::Sheet::tile_count);
         let mut quad_mesh = QuadMesh::new_gd();
         quad_mesh.set_size(Vector2::new(1.0, 1.0));
         let fallback_box_mesh = make_box_mesh(1.0, 1.0, 1.0);
@@ -223,7 +221,7 @@ impl DropVisuals {
         slots.resize_with(MAX_DROPS, || None);
         Self {
             root,
-            atlas_texture,
+            atlas_sheet,
             atlas_tiles,
             quad_mesh,
             fallback_box_mesh,
@@ -242,12 +240,13 @@ impl DropVisuals {
         if let Some(existing) = self.materials.get(&item_id) {
             return existing.clone();
         }
-        let material = if let Some(texture) = self.atlas_texture.as_ref()
+        let material = if let Some(sheet) = self.atlas_sheet.as_ref()
             && item_id > 0
             && item_id < ITEM_ID_MAX
         {
             let mut mat = StandardMaterial3D::new_gd();
-            mat.set_texture(TextureParam::ALBEDO, texture);
+            let texture = sheet.texture();
+            mat.set_texture(TextureParam::ALBEDO, &texture);
             mat.set_texture_filter(TextureFilter::NEAREST);
             mat.set_transparency(Transparency::ALPHA_SCISSOR);
             mat.set_cull_mode(CullMode::DISABLED);
@@ -266,7 +265,10 @@ impl DropVisuals {
     }
 
     pub(crate) fn sync(&mut self, state: &DropPoolState, viewer_dimension: Option<i64>) {
-        let has_atlas = self.atlas_texture.is_some();
+        if let Some(sheet) = self.atlas_sheet.as_ref() {
+            sheet.refresh();
+        }
+        let has_atlas = self.atlas_sheet.is_some();
         for slot_idx in 0..MAX_DROPS {
             match state.pool().get_slot(slot_idx) {
                 Some(entry) if viewer_dimension.is_none_or(|d| d == entry.dimension) => {

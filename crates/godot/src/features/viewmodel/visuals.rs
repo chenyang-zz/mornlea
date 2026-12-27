@@ -15,8 +15,9 @@ use domain::items::{
     ITEM_WOODEN_SWORD, ITEM_WORKBENCH,
 };
 
-use crate::bridge::{ATLAS_LAYER_BYTES, ATLAS_PIXELS_PATH};
-use godot::classes::{FileAccess, Image, ImageTexture, Texture2D, image::Format};
+use crate::bridge::ATLAS_LAYER_BYTES;
+use crate::texture_pack;
+use godot::classes::{Image, ImageTexture, Texture2D, image::Format};
 use godot::prelude::*;
 
 const TILE_SIDE: i32 = 16;
@@ -137,10 +138,9 @@ pub(crate) fn load_layer_texture(atlas_bytes: &[u8], layer: usize) -> Option<Gd<
 }
 
 pub(crate) fn load_atlas_bytes() -> Option<Vec<u8>> {
-    let bytes = FileAccess::get_file_as_bytes(ATLAS_PIXELS_PATH);
-    let slice = bytes.as_slice();
-    if slice.is_empty() || !slice.len().is_multiple_of(ATLAS_LAYER_BYTES) {
+    let bytes = texture_pack::active_pixels()?;
+    if bytes.is_empty() || !bytes.len().is_multiple_of(ATLAS_LAYER_BYTES) {
         return None;
     }
-    Some(slice.to_vec())
+    Some(bytes.to_vec())
 }

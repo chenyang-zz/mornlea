@@ -8,6 +8,7 @@ const BUTTON_GAP: f32 = 12.0;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum PauseAction {
     Resume,
+    TexturePacks,
     Disconnect,
     Quit,
 }
@@ -28,9 +29,9 @@ impl PauseButton {
     }
 }
 
-pub(crate) fn pause_buttons(viewport_w: f32, viewport_h: f32) -> [PauseButton; 3] {
+pub(crate) fn pause_buttons(viewport_w: f32, viewport_h: f32) -> [PauseButton; 4] {
     let x = ((viewport_w - BUTTON_W) * 0.5).floor();
-    let total_h = BUTTON_H * 3.0 + BUTTON_GAP * 2.0;
+    let total_h = BUTTON_H * 4.0 + BUTTON_GAP * 3.0;
     let y0 = ((viewport_h - total_h) * 0.5 + 16.0).floor();
     let step = BUTTON_H + BUTTON_GAP;
     [
@@ -47,12 +48,20 @@ pub(crate) fn pause_buttons(viewport_w: f32, viewport_h: f32) -> [PauseButton; 3
             y: y0 + step,
             w: BUTTON_W,
             h: BUTTON_H,
+            label: "Texture Packs",
+            action: PauseAction::TexturePacks,
+        },
+        PauseButton {
+            x,
+            y: y0 + step * 2.0,
+            w: BUTTON_W,
+            h: BUTTON_H,
             label: "Disconnect",
             action: PauseAction::Disconnect,
         },
         PauseButton {
             x,
-            y: y0 + step * 2.0,
+            y: y0 + step * 3.0,
             w: BUTTON_W,
             h: BUTTON_H,
             label: "Quit",

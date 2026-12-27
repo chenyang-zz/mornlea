@@ -6,6 +6,7 @@ pub(crate) enum DesktopUiMode {
     #[default]
     Playing,
     Paused,
+    TexturePacks,
     Inventory,
     Workbench {
         token: CraftingViewToken,
@@ -43,6 +44,10 @@ impl DesktopUiMode {
             Self::Paused => {
                 *self = Self::Playing;
                 EscapeOutcome::ResumedGame
+            }
+            Self::TexturePacks => {
+                *self = Self::Paused;
+                EscapeOutcome::ClosedTexturePacks
             }
             Self::Chat => {
                 *self = Self::Playing;
@@ -86,7 +91,9 @@ impl DesktopUiMode {
                 *self = Self::Playing;
                 InventoryToggleOutcome::ClosedContainer(token)
             }
-            Self::Paused | Self::Chat | Self::Dead => InventoryToggleOutcome::Ignored,
+            Self::Paused | Self::TexturePacks | Self::Chat | Self::Dead => {
+                InventoryToggleOutcome::Ignored
+            }
         }
     }
 
@@ -130,6 +137,7 @@ impl DesktopUiMode {
 pub(crate) enum EscapeOutcome {
     OpenedPause,
     ResumedGame,
+    ClosedTexturePacks,
     ClosedChat,
     ClosedInventory,
     ClosedWorkbench(CraftingViewToken),
@@ -167,6 +175,11 @@ mod tests {
         assert_eq!(mode.on_escape(), EscapeOutcome::OpenedPause);
         assert!(mode.blocks_world_input());
         assert!(!mode.open_chat());
+        mode = DesktopUiMode::TexturePacks;
+        assert!(mode.blocks_world_input());
+        assert_eq!(mode.on_inventory_toggle(), InventoryToggleOutcome::Ignored);
+        assert_eq!(mode.on_escape(), EscapeOutcome::ClosedTexturePacks);
+        assert_eq!(mode, DesktopUiMode::Paused);
         assert_eq!(mode.on_escape(), EscapeOutcome::ResumedGame);
         assert_eq!(mode, DesktopUiMode::Playing);
 

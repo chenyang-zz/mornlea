@@ -243,7 +243,8 @@ impl ContainersState {
             DesktopUiMode::Playing
             | DesktopUiMode::Paused
             | DesktopUiMode::Chat
-            | DesktopUiMode::Dead => None,
+            | DesktopUiMode::Dead
+            | DesktopUiMode::TexturePacks => None,
         }
     }
 }

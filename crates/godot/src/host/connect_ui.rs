@@ -198,6 +198,12 @@ impl ConnectOverlay {
         quit_button.connect("pressed", &on_quit);
         actions.add_child(&quit_button);
 
+        let mut packs_button =
+            build_button("TexturePacksButton", "Texture Packs", font.as_ref(), false);
+        let on_packs = Callable::from_object_method(app_root, "on_texture_packs_pressed");
+        packs_button.connect("pressed", &on_packs);
+        column.add_child(&packs_button);
+
         let mut status_label = Label::new_alloc();
         status_label.set_name("Status");
         status_label.set_horizontal_alignment(HorizontalAlignment::CENTER);

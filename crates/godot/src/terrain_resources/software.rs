@@ -89,6 +89,10 @@ impl Scene {
         }
     }
 
+    pub(super) fn invalidate(&mut self) {
+        self.rendered = None;
+    }
+
     fn draw(
         &mut self,
         camera: Option<Camera>,
@@ -140,7 +144,7 @@ impl TerrainPass {
     pub(super) fn new(
         viewport: Gd<Viewport>,
         scenario: Rid,
-        atlas: &PackedByteArray,
+        atlas: Rc<RefCell<(u64, PackedByteArray)>>,
     ) -> Result<Self, &'static str> {
         let mut shader = Shader::new_gd();
         shader.set_code(include_str!("software/composite.gdshader"));
@@ -165,7 +169,7 @@ impl TerrainPass {
         let daylight = Rc::new(Cell::new(1.0));
         let contents = Rc::clone(&scene);
         let daylight_cell = Rc::clone(&daylight);
-        let atlas = atlas.clone();
+        let mut last_gen = atlas.borrow().0;
         let mut target = Target {
             bytes: PackedByteArray::new(),
             scratch: raster::Scratch::default(),
@@ -173,16 +177,19 @@ impl TerrainPass {
             material,
         };
         let callback = Callable::from_fn("draw_software_terrain", move |_| {
-            let drawn = contents.borrow_mut().draw(
-                camera(&viewport, daylight_cell.get()),
-                |view, surfaces| {
-                    let updated = target.update(view, surfaces, atlas.as_slice());
-                    if !updated {
-                        godot_error!("could not update the software terrain texture");
-                    }
-                    updated
-                },
-            );
+            let atlas_guard = atlas.borrow();
+            let mut scene = contents.borrow_mut();
+            if atlas_guard.0 != last_gen {
+                last_gen = atlas_guard.0;
+                scene.invalidate();
+            }
+            let drawn = scene.draw(camera(&viewport, daylight_cell.get()), |view, surfaces| {
+                let updated = target.update(view, surfaces, atlas_guard.1.as_slice());
+                if !updated {
+                    godot_error!("could not update the software terrain texture");
+                }
+                updated
+            });
             RenderingServer::singleton().instance_set_visible(instance, drawn);
         });
         if server.connect("frame_pre_draw", &callback) != godot::global::Error::OK {

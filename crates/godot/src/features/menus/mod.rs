@@ -209,21 +209,21 @@ impl IControl for MornleaMenusFeature {
             match self.mode {
                 DesktopUiMode::Paused => match key.get_keycode() {
                     Key::UP => {
-                        self.pause_focus = (self.pause_focus + 2) % 3;
+                        self.pause_focus = (self.pause_focus + 3) % 4;
                         self.pause_hover = None;
                         self.dirty = true;
                         viewport.set_input_as_handled();
                     }
                     Key::DOWN | Key::TAB => {
-                        let step = if key.is_shift_pressed() { 2 } else { 1 };
-                        self.pause_focus = (self.pause_focus + step) % 3;
+                        let step = if key.is_shift_pressed() { 3 } else { 1 };
+                        self.pause_focus = (self.pause_focus + step) % 4;
                         self.pause_hover = None;
                         self.dirty = true;
                         viewport.set_input_as_handled();
                     }
                     Key::ENTER | Key::KP_ENTER | Key::SPACE => {
                         let buttons = pause_buttons(size.x, size.y);
-                        self.execute_pause_action(buttons[self.pause_focus % 3].action);
+                        self.execute_pause_action(buttons[self.pause_focus % 4].action);
                         viewport.set_input_as_handled();
                     }
                     _ => {}
@@ -457,6 +457,11 @@ impl MornleaMenusFeature {
                         mode.on_escape();
                         host.bind_mut().set_ui_mode(mode);
                     }
+                }
+            }
+            PauseAction::TexturePacks => {
+                if let Some(mut host) = self.host.clone() {
+                    host.bind_mut().set_ui_mode(DesktopUiMode::TexturePacks);
                 }
             }
             PauseAction::Disconnect => self.schedule_disconnect(),

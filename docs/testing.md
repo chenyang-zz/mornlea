@@ -26,6 +26,7 @@ Run commands from the repository root. Preview which checks cover your current w
 | Rust and Python companion process contract | `MORNLEA_AGENT_PYTHON="$PWD/agent/.venv/bin/python" rustup run 1.97.1 cargo test --locked -p server --test agent_process` |
 | Godot project structure and assets | `tools/godot/validate-project.sh && tools/godot/sync-assets.sh --check` |
 | Godot HUD bar check (after debug extension build) | `tools/godot/godot.sh --headless --path godot --script res://tests/scripts/hud_bar_check.gd` |
+| Godot texture pack probe (after debug extension build) | `tools/godot/godot.sh --headless --path godot --script res://tests/scripts/texture_pack_check.gd` |
 
 To narrow pytest further, pass a node ID or `-k <expression>`.
 

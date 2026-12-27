@@ -305,6 +305,12 @@ impl MornleaHud {
         true
     }
 
+    pub(crate) fn refresh_atlas(&mut self) {
+        if self.art.as_ref().is_some_and(paint::Art::refresh_atlas) {
+            self.base_mut().queue_redraw();
+        }
+    }
+
     pub(crate) fn assets_ready_typed(&self) -> bool {
         self.art.is_some()
     }
