@@ -1,12 +1,13 @@
 use std::collections::BTreeSet;
 
-use domain::ContainerRef;
+use domain::blocks::{BlockId, state_of};
 use domain::items::{ITEM_COAL, ITEM_NONE, MAX_STACK_COUNT};
+use domain::{ContainerRef, Dimension};
 use storage::{FurnaceSlot, ItemStack};
 
 use crate::core::contracts::{
-    ChunkKey, ContainerRecord, ContainerSlots, PhaseReport, RuleCall, RuleEffect, RulePhase,
-    ServerError,
+    BlockWrite, ChunkKey, ContainerRecord, ContainerSlots, PhaseReport, RuleCall, RuleEffect,
+    RulePhase, ServerError, SystemRule,
 };
 use crate::core::state::TickContext;
 
@@ -70,8 +71,25 @@ pub fn advance(
     let mut applied = 0usize;
     for before in present {
         if let Some(after) = advance_furnace(&before, coal_burn_ticks, smelt_ticks)? {
+            let should_be_lit =
+                matches!(after.slots, ContainerSlots::Furnace { fuel, .. } if fuel > 0);
+            let reference = before.reference;
             ctx.stage(RuleEffect::Container { before, after })
                 .map_err(|_| ServerError::InvalidInput { field: "furnace" })?;
+            if let Some(pos) = ctx.read().container_position(reference)
+                && let Some(obs) = ctx.read().observation(Dimension::OVERWORLD, pos)
+                && let Some(state) = state_of(obs.block)
+                && state.block() == BlockId::Furnace
+                && state.lit() != Some(should_be_lit)
+            {
+                let next_block = state.with_lit(should_be_lit).expect("furnace state").id();
+                ctx.transaction()
+                    .try_system(
+                        SystemRule::Support,
+                        vec![BlockWrite::try_new(obs, next_block).expect("registered furnace")],
+                    )
+                    .map_err(|_| ServerError::InvalidInput { field: "furnace" })?;
+            }
             applied += 1;
         }
     }

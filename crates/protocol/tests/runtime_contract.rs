@@ -1386,7 +1386,7 @@ fn block_changes_rejects_invalid_revision_position_and_malformed_payload() {
                 x: 16,
                 y: -64,
                 z: -1,
-                block: 105,
+                block: domain::blocks::BLOCK_ID_MAX,
             }],
         ),
         Err(protocol::ProtocolError::InvalidEnum)

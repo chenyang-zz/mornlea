@@ -30,6 +30,10 @@ pub mod survival;
 mod text;
 mod values;
 
+pub use blocks::{
+    Axis, BedPart, BlockId, BlockState, ChestType, DoorHalf, DoorHinge, HorizontalFacing,
+    PropertyKey, PropertyValue, TorchMount,
+};
 pub use dimension::{
     BedRule, BedRuleTest, Dimension, DimensionFacts, DimensionHeight, FogType, SkyLight, Skybox,
 };

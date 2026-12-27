@@ -138,7 +138,7 @@ fn is_dry_standable(view: &AuthorityReadView<'_>, dimension: Dimension, pos: Blo
         return false;
     };
     !world::is_water(below)
-        && is_face_sturdy(below, || None, SupportFace::Up, SupportType::Full)
+        && is_face_sturdy(below, SupportFace::Up, SupportType::Full)
         && is_valid_mob_spawn_clearance(feet)
         && is_valid_mob_spawn_clearance(head)
 }

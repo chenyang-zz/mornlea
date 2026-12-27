@@ -1,6 +1,6 @@
 use ::client::CrosshairTarget;
 use ::client::input::{ClientIntent, ContainerToken, CraftingViewToken, InputAction};
-use domain::blocks::{CHEST, DIRT, FURNACE, GRASS, WORKBENCH};
+use domain::blocks::{BlockId, DIRT, GRASS, block_id};
 use domain::items::{
     ITEM_BED, ITEM_BONE_MEAL, ITEM_BREAD, ITEM_BRICK, ITEM_CARROT, ITEM_CHEST, ITEM_CLAY,
     ITEM_COBBLED_DEEPSLATE, ITEM_COBBLESTONE, ITEM_COOKED_BEEF, ITEM_DEEPSLATE, ITEM_DIRT,
@@ -52,8 +52,11 @@ pub(crate) enum SecondaryUseOutcome {
     Pass,
 }
 
-pub(crate) const fn is_container_block(block_id: u16) -> bool {
-    matches!(block_id, CHEST | FURNACE | WORKBENCH)
+pub(crate) const fn is_container_block(block: u16) -> bool {
+    matches!(
+        block_id(block),
+        Some(BlockId::Chest | BlockId::Furnace | BlockId::Workbench)
+    )
 }
 
 pub(crate) const fn is_edible_food(item_id: u16) -> bool {

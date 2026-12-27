@@ -110,11 +110,7 @@ impl CollisionWorld for AuthorityCollisionReader<'_> {
         let Some(block) = self.live_block(pos) else {
             return Ok(CellBoxes::Unloaded);
         };
-        let below = || {
-            let below_y = pos[1].checked_sub(1)?;
-            self.live_block([pos[0], below_y, pos[2]])
-        };
-        Ok(match world::block_collision_box(block, below) {
+        Ok(match world::block_collision_box(block) {
             Some(bounds) => CellBoxes::One(bounds),
             None => CellBoxes::Empty,
         })

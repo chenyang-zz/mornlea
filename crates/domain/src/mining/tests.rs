@@ -1,9 +1,9 @@
 use super::*;
 use crate::blocks::{
-    BLOCK_ID_MAX, COBBLED_DEEPSLATE, COBBLESTONE, COPPER_ORE, DEEPSLATE, DEEPSLATE_COAL_ORE,
-    DEEPSLATE_COPPER_ORE, DEEPSLATE_DIAMOND_ORE, DEEPSLATE_GOLD_ORE, DEEPSLATE_IRON_ORE,
-    DEEPSLATE_LAPIS_ORE, DEEPSLATE_REDSTONE_ORE, DIAMOND_ORE, GOLD_ORE, LAPIS_ORE, LAVA_SOURCE,
-    REDSTONE_ORE, STONE,
+    BLOCK_ID_MAX, BlockId, COBBLED_DEEPSLATE, COBBLESTONE, COPPER_ORE, DEEPSLATE,
+    DEEPSLATE_COAL_ORE, DEEPSLATE_COPPER_ORE, DEEPSLATE_DIAMOND_ORE, DEEPSLATE_GOLD_ORE,
+    DEEPSLATE_IRON_ORE, DEEPSLATE_LAPIS_ORE, DEEPSLATE_REDSTONE_ORE, DIAMOND_ORE, GOLD_ORE,
+    LAPIS_ORE, LAVA_SOURCE, REDSTONE_ORE, STONE, state_of,
 };
 use crate::items::*;
 use crate::locations::BlockPos;
@@ -150,6 +150,29 @@ fn horizon_ground_tick_counts_and_harvest_rules() {
     }
     assert!(is_fluid(LAVA_SOURCE));
     assert!(!is_fluid(BLOCK_ID_MAX));
+}
+
+#[test]
+fn extended_block_states_inherit_block_id_mining_specs_and_predicates() {
+    for id in 105..BLOCK_ID_MAX {
+        let state = state_of(id).expect("extended state id must be registered");
+        let block = state.block();
+        assert_eq!(
+            block_mining_spec(id),
+            block_mining_spec(block.default_state_id()),
+            "mining spec drift for extended state {id} ({block:?})"
+        );
+        assert_eq!(is_oak_log(id), block == BlockId::OakLog);
+        assert_eq!(is_furnace(id), block == BlockId::Furnace);
+        assert_eq!(is_chest(id), block == BlockId::Chest);
+        assert_eq!(is_leaves(id), block == BlockId::Leaves);
+        assert_eq!(is_door(id), block == BlockId::Door);
+    }
+    assert!(!is_oak_log(BLOCK_ID_MAX));
+    assert!(!is_furnace(BLOCK_ID_MAX));
+    assert!(!is_chest(BLOCK_ID_MAX));
+    assert!(!is_leaves(BLOCK_ID_MAX));
+    assert!(!is_door(BLOCK_ID_MAX));
 }
 
 #[test]

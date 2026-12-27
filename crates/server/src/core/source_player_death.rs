@@ -91,7 +91,7 @@ pub(super) fn prepare_bed(
     if head_form != form + 4 {
         return Ok(invalid);
     }
-    let top = world::block_collision_box(form, || None)
+    let top = world::block_collision_box(form)
         .ok_or(super::contracts::ServerError::Internal {
             invariant: "source player death bed",
         })?

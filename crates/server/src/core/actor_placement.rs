@@ -159,9 +159,8 @@ pub fn body_space(
                         ready: false,
                     });
                 };
-                if let Some(local) = world::block_collision_box(block, || {
-                    world.block_at(dimension, BlockPos::new(x as i32, (y - 1) as i32, z as i32))
-                }) && overlaps(shape.bounds, translated_box(local, x, y, z))
+                if let Some(local) = world::block_collision_box(block)
+                    && overlaps(shape.bounds, translated_box(local, x, y, z))
                 {
                     return Ok(BodySpace {
                         free: false,
@@ -194,9 +193,7 @@ pub fn support_contact(
             let mut supported = false;
             if let Some(block) =
                 world.block_at(dimension, BlockPos::new(x as i32, y as i32, z as i32))
-                && let Some(local) = world::block_collision_box(block, || {
-                    world.block_at(dimension, BlockPos::new(x as i32, (y - 1) as i32, z as i32))
-                })
+                && let Some(local) = world::block_collision_box(block)
             {
                 let b = translated_box(local, x, y, z);
                 if b.maximum[1] >= position[1] - GROUND_PROBE - EPSILON

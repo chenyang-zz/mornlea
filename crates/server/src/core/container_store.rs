@@ -1,3 +1,4 @@
+use domain::blocks::{BlockId, block_id};
 use domain::{BlockPos, ContainerKind, ContainerRef, RejectReason, chunk_block_index};
 use storage::{ChestSlot, Chunk, FurnaceSlot};
 
@@ -75,16 +76,7 @@ impl ContainerState {
             ContainerKind::Chest => self.chests[usize::from(reference.slot())].block_index,
             ContainerKind::Furnace => self.furnaces[usize::from(reference.slot())].block_index,
         };
-        if index >= 16 * 16 * 384 {
-            return None;
-        }
-        let x = i64::from(key.pos.x()) * 16 + i64::from(index & 15);
-        let z = i64::from(key.pos.z()) * 16 + i64::from((index >> 4) & 15);
-        Some(BlockPos::new(
-            i32::try_from(x).ok()?,
-            i32::try_from(index >> 8).ok()? - 64,
-            i32::try_from(z).ok()?,
-        ))
+        decode_block_index(key, index)
     }
 
     pub(crate) fn at(
@@ -203,7 +195,9 @@ impl ContainerState {
         write: &BlockWrite,
         captures: &[CapturedContainer],
     ) -> Result<(), RuleReject> {
-        if write.observed.block == write.replacement {
+        if write.observed.block == write.replacement
+            || kind(write.observed.block) == kind(write.replacement)
+        {
             return Ok(());
         }
         if let Some(kind) = kind(write.observed.block) {
@@ -306,10 +300,23 @@ pub(crate) fn validate_slots(record: &ContainerRecord) -> Result<(), RuleReject>
     if valid { Ok(()) } else { Err(invalid()) }
 }
 
+pub(crate) fn decode_block_index(key: ChunkKey, index: u32) -> Option<BlockPos> {
+    if index >= 16 * 16 * 384 {
+        return None;
+    }
+    let x = i64::from(key.pos.x()) * 16 + i64::from(index & 15);
+    let z = i64::from(key.pos.z()) * 16 + i64::from((index >> 4) & 15);
+    Some(BlockPos::new(
+        i32::try_from(x).ok()?,
+        i32::try_from(index >> 8).ok()? - 64,
+        i32::try_from(z).ok()?,
+    ))
+}
+
 pub(crate) fn kind(block: u16) -> Option<ContainerKind> {
-    match block {
-        9 => Some(ContainerKind::Furnace),
-        11 => Some(ContainerKind::Chest),
+    match block_id(block) {
+        Some(BlockId::Furnace) => Some(ContainerKind::Furnace),
+        Some(BlockId::Chest) => Some(ContainerKind::Chest),
         _ => None,
     }
 }

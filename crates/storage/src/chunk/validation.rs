@@ -85,7 +85,10 @@ pub(super) fn validate_chunk(chunk: &Chunk) -> StorageResult<()> {
             ));
         }
         seen_furnaces.push(furnace.block_index);
-        if sections[section].block_at(local) != Some(FURNACE_BLOCK) {
+        if !sections[section]
+            .block_at(local)
+            .is_some_and(domain::mining::is_furnace)
+        {
             return Err(corrupt(
                 "furnace slot",
                 format!("{slot} does not point at a furnace block"),
@@ -116,7 +119,10 @@ pub(super) fn validate_chunk(chunk: &Chunk) -> StorageResult<()> {
             ));
         }
         seen_chests.push(chest.block_index);
-        if sections[section].block_at(local) != Some(CHEST_BLOCK) {
+        if !sections[section]
+            .block_at(local)
+            .is_some_and(domain::mining::is_chest)
+        {
             return Err(corrupt(
                 "chest slot",
                 format!("{slot} does not point at a chest block"),

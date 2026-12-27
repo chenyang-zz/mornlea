@@ -25,29 +25,27 @@ pub(super) fn find_blocks_tool(
         }
         seen.push(text);
     }
-    let mut wanted = Vec::with_capacity(names.len());
-    for name in seen {
+    for name in &seen {
         tool_checkpoint(lease)?;
-        match block_by_name(name) {
-            Some(block) => wanted.push(block),
-            None => {
-                return encode_tool(
-                    lease,
-                    "find_visible_blocks",
-                    "{\"code\":\"unknown_block\",\"hint\":\"unknown canonical block name\"}",
-                    true,
-                );
-            }
+        if block_by_name(name).is_none() {
+            return encode_tool(
+                lease,
+                "find_visible_blocks",
+                "{\"code\":\"unknown_block\",\"hint\":\"unknown canonical block name\"}",
+                true,
+            );
         }
     }
     let mut matches = String::from("[");
     let mut count = 0i64;
     for block in &lease.snapshot().exposed_blocks {
         tool_checkpoint(lease)?;
-        if !wanted.contains(&block.block_id) {
+        let Some(name) = block_name(block.block_id) else {
+            continue;
+        };
+        if !seen.contains(&name) {
             continue;
         }
-        let name = block_name(block.block_id).ok_or(ToolFault::Unavailable)?;
         let (_, drop) = mine_description(block.block_id);
         let drop_text = match drop {
             Some(name) => {

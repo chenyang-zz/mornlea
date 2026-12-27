@@ -72,12 +72,13 @@ fn initial_source_formula_preserves_unused_palette_and_direct_storage() {
         r.finish_tick(false);
         assert_eq!(r.payload_estimate(), Some(expected));
     }
-    assert!(ReadyChunk::try_new(key(), 7, 5, chunk(single(domain::blocks::BLOCK_ID_MAX))).is_err());
+    let invalid_id = domain::blocks::BLOCK_ID_MAX;
+    assert!(ReadyChunk::try_new(key(), 7, 5, chunk(single(invalid_id))).is_err());
     let mut invalid = indexed(4, 2);
-    invalid.palette[1] = domain::blocks::BLOCK_ID_MAX;
+    invalid.palette[1] = invalid_id;
     assert!(ReadyChunk::try_new(key(), 7, 5, chunk(invalid)).is_err());
     let mut invalid = direct();
-    invalid.packed[0] = u64::from(domain::blocks::BLOCK_ID_MAX);
+    invalid.packed[0] = u64::from(invalid_id);
     assert!(ReadyChunk::try_new(key(), 7, 5, chunk(invalid)).is_err());
 }
 
@@ -99,7 +100,7 @@ fn compact_formula_recounts_only_changed_sections_and_preserves_pinned_metadata(
     r.set_block(position(0), 1);
     r.set_block(position(1), 1);
     r.set_block(position(1), 1);
-    assert_eq!(payload_work(), (0, 2, BLOCK_COUNT, 0));
+    assert_eq!(payload_work(), (0, 2, BLOCK_STATE_COUNT, 0));
     for section in 0..24 {
         assert_eq!(
             Arc::ptr_eq(&r.frequencies[section], &pinned.frequencies[section]),
@@ -108,7 +109,7 @@ fn compact_formula_recounts_only_changed_sections_and_preserves_pinned_metadata(
     }
     r.mark_blocks_dirty();
     r.finish_tick(false);
-    assert_eq!(payload_work(), (0, 2, BLOCK_COUNT, BLOCK_COUNT));
+    assert_eq!(payload_work(), (0, 2, BLOCK_STATE_COUNT, BLOCK_STATE_COUNT));
     assert_eq!(r.payload_estimate(), Some(6164));
     assert_eq!(pinned.payload_estimate(), Some(12288));
     assert_eq!(pinned.frequencies[0].counts[0], 4096);
@@ -123,7 +124,7 @@ fn compact_formula_recounts_only_changed_sections_and_preserves_pinned_metadata(
     drop(pinned);
     r.set_block(position(4096), 89);
     r.finish_tick(false);
-    assert_eq!(payload_work(), (0, 1, 0, BLOCK_COUNT));
+    assert_eq!(payload_work(), (0, 1, 0, BLOCK_STATE_COUNT));
     assert_eq!(r.payload_estimate(), Some(8232));
     assert_eq!(save.revision(), 5);
 }
@@ -136,7 +137,7 @@ fn all_changed_sections_scan_at_most_fixed_frequency_records() {
         r.set_block(position(section * 4096), 89);
     }
     r.finish_tick(false);
-    assert_eq!(payload_work(), (0, 24, 0, 24 * BLOCK_COUNT));
+    assert_eq!(payload_work(), (0, 24, 0, 24 * BLOCK_STATE_COUNT));
     assert_eq!(r.payload_estimate(), Some(4096 + 24 * 2068));
 }
 

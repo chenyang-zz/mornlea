@@ -95,9 +95,7 @@ pub fn scan_spawn_column(
                 site: None,
             });
         };
-        let Some(local) = world::block_collision_box(block, || {
-            world.block_at(dimension, BlockPos::new(column.x, y - 1, column.z))
-        }) else {
+        let Some(local) = world::block_collision_box(block) else {
             continue;
         };
         let top = local.maximum[1] as f32;

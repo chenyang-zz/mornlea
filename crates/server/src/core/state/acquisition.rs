@@ -96,6 +96,7 @@ impl<'a> TickContext<'a> {
                     self.ready.insert(key, ready);
                     self.drops.insert(key, drops);
                     self.container_chunks.insert(key, containers);
+                    self.support_queue.on_chunk_ready(key);
                     report.applied += 1;
                 }
                 Err(error) => {
@@ -114,22 +115,24 @@ impl<'a> TickContext<'a> {
 
     /// Installs already validated compact data; preparation belongs off the tick.
     pub fn preload_ready_chunk(&mut self, chunk: ReadyChunk) {
-        self.blocks.take_chunk(chunk.key);
-        self.changed.retain(|(key, _), _| *key != chunk.key);
-        self.support_queue.retain_not_chunk(chunk.key);
-        self.dirty_chunks.remove(&chunk.key);
+        let key = chunk.key;
+        self.blocks.take_chunk(key);
+        self.changed
+            .retain(|(changed_key, _), _| *changed_key != key);
+        self.support_queue.retain_not_chunk(key);
+        self.dirty_chunks.remove(&key);
         self.drops.insert(
-            chunk.key,
+            key,
             DropState::new(
-                chunk.key,
+                key,
                 chunk
                     .drop_slots()
                     .try_into()
                     .expect("Ready chunks own exactly 32 drop slots"),
             ),
         );
-        self.container_chunks
-            .insert(chunk.key, chunk.container_state());
-        self.ready.insert(chunk.key, chunk);
+        self.container_chunks.insert(key, chunk.container_state());
+        self.ready.insert(key, chunk);
+        self.support_queue.on_chunk_ready(key);
     }
 }
