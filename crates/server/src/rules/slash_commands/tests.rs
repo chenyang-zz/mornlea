@@ -409,6 +409,20 @@ fn parser_validates_all_slash_commands_and_rejects_invalid_boundaries() {
             durability: 131,
         }))
     );
+    for (name, item, durability) in [
+        ("stone_shovel", ITEM_STONE_SHOVEL, 131),
+        ("iron_shovel", ITEM_IRON_SHOVEL, 250),
+        ("shears", ITEM_SHEARS, 238),
+    ] {
+        assert_eq!(
+            parse_slash_command(&format!("/give {name}")),
+            Ok(SlashCommand::Give(ItemStack {
+                item,
+                count: 1,
+                durability,
+            }))
+        );
+    }
     assert_eq!(
         parse_slash_command("/tp 10 70 -5.5"),
         Ok(SlashCommand::Teleport {
@@ -442,7 +456,7 @@ fn parser_validates_all_slash_commands_and_rejects_invalid_boundaries() {
         "/dimension minecraft:depths",
         "/dimension depths extra",
         "/give 0 1",
-        "/give 66 1",
+        "/give 72 1",
         "/give nonexistent 1",
         "/give stone 0",
         "/give stone 65",

@@ -75,9 +75,21 @@ const fn sword(blade: u16, item: u16, durability: u16) -> RecipePattern {
     )
 }
 
+const fn shovel(head: u16, item: u16, durability: u16) -> RecipePattern {
+    shaped(
+        1,
+        3,
+        [head, 0, 0, ITEM_STICK, 0, 0, ITEM_STICK, 0, 0],
+        item,
+        1,
+        durability,
+        true,
+    )
+}
+
 const _: u16 = ITEM_NONE;
 
-pub(super) const RECIPES: [RecipePattern; 33] = [
+pub(super) const RECIPES: [RecipePattern; 37] = [
     shaped(
         2,
         2,
@@ -351,4 +363,16 @@ pub(super) const RECIPES: [RecipePattern; 33] = [
     pickaxe(ITEM_STONE, ITEM_STONE_PICKAXE, 131),
     hoe(ITEM_STONE, ITEM_STONE_HOE, 131),
     sword(ITEM_STONE, ITEM_STONE_SWORD, 131),
+    shovel(ITEM_COBBLESTONE, ITEM_STONE_SHOVEL, 131),
+    shovel(ITEM_STONE, ITEM_STONE_SHOVEL, 131),
+    shovel(ITEM_IRON_INGOT, ITEM_IRON_SHOVEL, 250),
+    shaped(
+        2,
+        2,
+        [0, ITEM_IRON_INGOT, 0, ITEM_IRON_INGOT, 0, 0, 0, 0, 0],
+        ITEM_SHEARS,
+        1,
+        238,
+        true,
+    ),
 ];
