@@ -1,8 +1,8 @@
 //! Pure atlas composition, mip generation, alpha validation, and broken-tool derivation.
 
-use std::collections::VecDeque;
 use std::fmt;
 
+use super::broken::broken_variant;
 use super::slots::{
     AlphaRule, BROKEN_TOOL_PAIRS, LAYER_BYTES, LEVEL0_BYTES, SLOTS, TILE_SIDE, slot_by_layer,
     uses_cutout_mip,
@@ -140,74 +140,6 @@ pub(crate) fn build_layer(level0: &[u8; LEVEL0_BYTES], cutout_mip: bool) -> [u8;
     out
 }
 
-/// Derives a broken tool icon deterministically from the intact 16x16 RGBA8 tile.
-pub(crate) fn broken_variant(intact: &[u8; LEVEL0_BYTES]) -> [u8; LEVEL0_BYTES] {
-    let mut buf = *intact;
-    for y in 0..TILE_SIDE {
-        for x in 0..TILE_SIDE {
-            if x + (15 - y) >= 21 {
-                let off = (y * TILE_SIDE + x) * 4;
-                buf[off..off + 4].fill(0);
-            }
-        }
-    }
-
-    // Seed is the opaque pixel with max (y - x), ties broken first in row-major order.
-    let mut seed: Option<(usize, usize)> = None;
-    let mut best_score: Option<i32> = None;
-    for y in 0..TILE_SIDE {
-        for x in 0..TILE_SIDE {
-            let alpha = buf[(y * TILE_SIDE + x) * 4 + 3];
-            if alpha > 0 {
-                let score = y as i32 - x as i32;
-                if best_score.is_none_or(|best| score > best) {
-                    best_score = Some(score);
-                    seed = Some((x, y));
-                }
-            }
-        }
-    }
-
-    let Some(start) = seed else {
-        return [0u8; LEVEL0_BYTES];
-    };
-
-    let mut seen = [[false; TILE_SIDE]; TILE_SIDE];
-    let mut queue = VecDeque::new();
-    seen[start.1][start.0] = true;
-    queue.push_back(start);
-
-    while let Some((cx, cy)) = queue.pop_front() {
-        for dy in -1i32..=1 {
-            for dx in -1i32..=1 {
-                if dx == 0 && dy == 0 {
-                    continue;
-                }
-                let nx = cx as i32 + dx;
-                let ny = cy as i32 + dy;
-                if !(0..TILE_SIDE as i32).contains(&nx) || !(0..TILE_SIDE as i32).contains(&ny) {
-                    continue;
-                }
-                let (ux, uy) = (nx as usize, ny as usize);
-                if !seen[uy][ux] && buf[(uy * TILE_SIDE + ux) * 4 + 3] > 0 {
-                    seen[uy][ux] = true;
-                    queue.push_back((ux, uy));
-                }
-            }
-        }
-    }
-
-    for y in 0..TILE_SIDE {
-        for x in 0..TILE_SIDE {
-            let off = (y * TILE_SIDE + x) * 4;
-            if buf[off + 3] > 0 && !seen[y][x] {
-                buf[off..off + 4].fill(0);
-            }
-        }
-    }
-    buf
-}
-
 /// Composites `stack` (ordered highest-priority first) over `base`.
 ///
 /// The highest-priority pack providing a slot wins; missing slots fall through to lower packs and
@@ -252,9 +184,9 @@ pub(crate) fn compose(base: &[u8], stack: &[DecodedPack]) -> Result<Vec<u8>, Pac
         }
     }
 
-    for &(intact_layer, broken_layer) in BROKEN_TOOL_PAIRS {
-        let intact = usize::from(intact_layer);
-        let broken = usize::from(broken_layer);
+    for spec in BROKEN_TOOL_PAIRS {
+        let intact = usize::from(spec.intact_layer);
+        let broken = usize::from(spec.broken_layer);
         if intact >= layer_count || broken >= layer_count {
             continue;
         }
@@ -262,16 +194,16 @@ pub(crate) fn compose(base: &[u8], stack: &[DecodedPack]) -> Result<Vec<u8>, Pac
             let intact_offset = intact * LAYER_BYTES;
             let mut intact_level0 = [0u8; LEVEL0_BYTES];
             intact_level0.copy_from_slice(&out[intact_offset..intact_offset + LEVEL0_BYTES]);
-            let derived = broken_variant(&intact_level0);
+            let derived = broken_variant(&intact_level0, spec.shape, spec.material);
             if derived.chunks_exact(4).all(|px| px[3] == 0) {
-                let name = slot_by_layer(broken_layer).map_or("broken", |s| s.name);
+                let name = slot_by_layer(spec.broken_layer).map_or("broken", |s| s.name);
                 return Err(PackError::slot(
                     "derived",
                     name,
                     "broken tool derivation produced an empty image",
                 ));
             }
-            let built = build_layer(&derived, uses_cutout_mip(broken_layer));
+            let built = build_layer(&derived, uses_cutout_mip(spec.broken_layer));
             let broken_offset = broken * LAYER_BYTES;
             out[broken_offset..broken_offset + LAYER_BYTES].copy_from_slice(&built);
         }

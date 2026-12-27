@@ -3,10 +3,11 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
-use super::compose::{DecodedPack, broken_variant, build_layer, compose, validate_alpha};
+use super::broken::broken_variant;
+use super::compose::{DecodedPack, build_layer, compose, validate_alpha};
 use super::slots::{
-    AlphaRule, BASE_LAYER_COUNT, BROKEN_TOOL_PAIRS, LAYER_BYTES, LEVEL0_BYTES, SLOTS,
-    uses_cutout_mip,
+    AlphaRule, BASE_LAYER_COUNT, BROKEN_TOOL_PAIRS, BreakMaterial, LAYER_BYTES, LEVEL0_BYTES,
+    SLOTS, ToolShape, uses_cutout_mip,
 };
 use super::source::{
     PACK_MANIFEST_LIMIT, PACK_TEXTURE_LIMIT, discover, format_selection, parse_selection,
@@ -67,23 +68,60 @@ fn base_atlas_mips_match_every_layer() {
 
 #[test]
 fn broken_tool_derivation_matches_shipped_tool_layers() {
-    for &(intact_layer, broken_layer) in BROKEN_TOOL_PAIRS {
-        // Bow (169 -> 172) uses original independent art rather than the diagonal chop.
-        if intact_layer == 169 && broken_layer == 172 {
-            continue;
-        }
-        let intact_offset = usize::from(intact_layer) * LAYER_BYTES;
-        let broken_offset = usize::from(broken_layer) * LAYER_BYTES;
+    for spec in BROKEN_TOOL_PAIRS {
+        let intact_offset = usize::from(spec.intact_layer) * LAYER_BYTES;
+        let broken_offset = usize::from(spec.broken_layer) * LAYER_BYTES;
         let mut intact_level0 = [0u8; LEVEL0_BYTES];
         intact_level0.copy_from_slice(&BASE_ATLAS[intact_offset..intact_offset + LEVEL0_BYTES]);
-        let derived = broken_variant(&intact_level0);
+        let derived = broken_variant(&intact_level0, spec.shape, spec.material);
         let expected = &BASE_ATLAS[broken_offset..broken_offset + LEVEL0_BYTES];
         assert_eq!(
             &derived[..],
             expected,
-            "broken derivation mismatch for {intact_layer} -> {broken_layer}"
+            "broken derivation mismatch for {} -> {}",
+            spec.intact_layer,
+            spec.broken_layer
+        );
+        assert_ne!(
+            &derived[..],
+            &intact_level0[..],
+            "broken tool must differ visibly from intact layer {}",
+            spec.intact_layer
+        );
+        assert!(
+            derived.chunks_exact(4).any(|px| px[3] > 0),
+            "broken tool must remain non-empty for layer {}",
+            spec.broken_layer
         );
     }
+}
+
+#[test]
+fn broken_variant_tailors_each_shape_and_handles_edge_tiles() {
+    let empty = [0u8; LEVEL0_BYTES];
+    let solid = solid_tile(180, 140, 100, 255);
+    let mut outputs = HashSet::new();
+
+    for spec in BROKEN_TOOL_PAIRS {
+        assert_eq!(broken_variant(&empty, spec.shape, spec.material), empty);
+        let derived = broken_variant(&solid, spec.shape, spec.material);
+        assert!(
+            derived.chunks_exact(4).any(|px| px[3] > 0),
+            "solid tile derivation must stay non-empty for {:?}/{:?}",
+            spec.shape,
+            spec.material
+        );
+        assert_ne!(derived, solid, "solid tile must be fractured");
+        outputs.insert(derived);
+    }
+
+    // Distinct tool families and materials produce multiple distinct fracture profiles rather than
+    // one uniform diagonal crop.
+    assert!(
+        outputs.len() >= 6,
+        "expected distinct per-tool fracture silhouettes, got {}",
+        outputs.len()
+    );
 }
 
 #[test]
@@ -167,7 +205,11 @@ fn compose_enforces_priority_fallthrough_and_broken_derivation() {
         &BASE_ATLAS[grass_layer..grass_layer + LAYER_BYTES]
     );
     // Derived broken tool replaces base when intact came from a pack and broken did not.
-    let expected_broken = broken_variant(&solid_tile(200, 100, 50, 255));
+    let expected_broken = broken_variant(
+        &solid_tile(200, 100, 50, 255),
+        ToolShape::Pickaxe,
+        BreakMaterial::Stone,
+    );
     assert_eq!(
         &out[broken_pick_layer..broken_pick_layer + LEVEL0_BYTES],
         &expected_broken[..]

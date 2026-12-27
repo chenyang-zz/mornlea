@@ -1,5 +1,6 @@
 //! Layered texture-pack discovery, validation, composition, and live reload state.
 
+mod broken;
 mod compose;
 mod probe;
 mod slots;

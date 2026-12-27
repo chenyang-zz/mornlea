@@ -69,12 +69,9 @@ Copied verbatim without pixel transformations from `assets/minecraft/textures/it
 - `iron_shovel.png` → `textures/iron_shovel.png` (atlas layer `174`, broken `176`)
 - `shears.png` → `textures/shears.png` (atlas layer `177`, broken `178`)
 
-The PNG files under `assets/packs/pastelcraft/textures/` are unmodified upstream assets. Broken tool variants exist only as derived layers in `godot/assets/generated/atlas.rgba8`, produced deterministically from the matching intact 16x16 icon (0-indexed coordinates, `x` right, `y` down):
+The PNG files under `assets/packs/pastelcraft/textures/` are unmodified upstream assets. Broken tool variants exist only as derived layers in `godot/assets/generated/atlas.rgba8`, produced deterministically from the matching intact 16x16 icon by the shape- and material-aware broken-tool derivation in `crates/godot/src/texture_pack/broken.rs` (tailored per tool silhouette — pickaxe prong snap, hoe blade break, sword serrated shatter, shovel scoop tear, shears single-blade snap — with fracture-edge shading derived from the icon's own palette and 8-connected handle retention).
 
-1. Clear every pixel with `x + (15 - y) >= 21` to `(0, 0, 0, 0)`.
-2. Keep only the 8-connected opaque component containing the handle seed pixel, chosen as the opaque pixel maximizing `y - x` (breaking ties in row-major order: `y` first, then `x`); clear all other opaque pixels to `(0, 0, 0, 0)`.
-
-Lower mip levels use 2x2 box averaging for RGB (integer floor division by 4) and logical-OR alpha (`255` if any child pixel has alpha `> 0`, else `0`).
+Lower mip levels use 2x2 box averaging for RGB (integer floor division by 4) and max alpha (`max` across the 2x2 child block).
 
 ## 未映射槽位（程序化回退）
 

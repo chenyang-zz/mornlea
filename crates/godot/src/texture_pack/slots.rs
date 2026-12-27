@@ -24,19 +24,61 @@ pub(crate) struct SlotDef {
     pub(crate) alpha: AlphaRule,
 }
 
-/// Deterministic broken-tool derivations: `(intact_layer, broken_layer)`.
-pub(crate) const BROKEN_TOOL_PAIRS: &[(u16, u16)] = &[
-    (86, 88),   // stone_pickaxe -> broken_stone_pickaxe
-    (87, 89),   // iron_pickaxe -> broken_iron_pickaxe
-    (90, 92),   // stone_hoe -> broken_stone_hoe
-    (91, 93),   // iron_hoe -> broken_iron_hoe
-    (106, 109), // wooden_sword -> broken_wooden_sword
-    (107, 110), // stone_sword -> broken_stone_sword
-    (108, 111), // iron_sword -> broken_iron_sword
-    (173, 175), // stone_shovel -> broken_stone_shovel
-    (174, 176), // iron_shovel -> broken_iron_shovel
-    (177, 178), // shears -> broken_shears
-    (169, 172), // bow -> broken_bow
+/// Silhouette family governing how a broken tool icon is derived from its intact icon.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum ToolShape {
+    Pickaxe,
+    Hoe,
+    Sword,
+    Shovel,
+    Shears,
+    Bow,
+}
+
+/// Material fracture character governing edge jaggedness and splintering style.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) enum BreakMaterial {
+    Wood,
+    Stone,
+    Iron,
+}
+
+/// Deterministic broken-tool derivation mapping from an intact atlas layer to its broken layer.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct BrokenToolSpec {
+    pub(crate) intact_layer: u16,
+    pub(crate) broken_layer: u16,
+    pub(crate) shape: ToolShape,
+    pub(crate) material: BreakMaterial,
+}
+
+const fn broken_spec(
+    intact_layer: u16,
+    broken_layer: u16,
+    shape: ToolShape,
+    material: BreakMaterial,
+) -> BrokenToolSpec {
+    BrokenToolSpec {
+        intact_layer,
+        broken_layer,
+        shape,
+        material,
+    }
+}
+
+/// Deterministic broken-tool derivations paired with tool shape and material fracture style.
+pub(crate) const BROKEN_TOOL_PAIRS: &[BrokenToolSpec] = &[
+    broken_spec(86, 88, ToolShape::Pickaxe, BreakMaterial::Stone),
+    broken_spec(87, 89, ToolShape::Pickaxe, BreakMaterial::Iron),
+    broken_spec(90, 92, ToolShape::Hoe, BreakMaterial::Stone),
+    broken_spec(91, 93, ToolShape::Hoe, BreakMaterial::Iron),
+    broken_spec(106, 109, ToolShape::Sword, BreakMaterial::Wood),
+    broken_spec(107, 110, ToolShape::Sword, BreakMaterial::Stone),
+    broken_spec(108, 111, ToolShape::Sword, BreakMaterial::Iron),
+    broken_spec(173, 175, ToolShape::Shovel, BreakMaterial::Stone),
+    broken_spec(174, 176, ToolShape::Shovel, BreakMaterial::Iron),
+    broken_spec(177, 178, ToolShape::Shears, BreakMaterial::Iron),
+    broken_spec(169, 172, ToolShape::Bow, BreakMaterial::Wood),
 ];
 
 const fn slot(name: &'static str, layer: u16, alpha: AlphaRule) -> SlotDef {

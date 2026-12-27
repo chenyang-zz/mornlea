@@ -1,7 +1,7 @@
 {
   "schema_version": 1,
   "generator": "tools/godot/sync_assets.py",
-  "output_checksum": "c955a0e7a093e6047c6ae2d274327e9c3497023968a5cdb5d967db00930fe6f2",
+  "output_checksum": "ba28c75f0f427cb66c0d449d8150112dfe402837b8883e2eaab7a11ccb54d7ab",
   "atlas": {
     "path": "atlas.rgba8",
     "format": "RGBA8",
@@ -10,13 +10,13 @@
     "layers": 179,
     "mip_levels": 5,
     "storage_order": "layer-major,mip-major",
-    "sha256": "78920437b5cc6c8c172539f6ca8030bfcdc6c586069b05004944d187f3059aa4",
+    "sha256": "31db22c2062a38af06e3ab49c2b6cc58289e03bd451479957d5128c813f022bb",
     "bytes": 244156
   },
   "outputs": [
     {
       "path": "atlas.rgba8",
-      "sha256": "78920437b5cc6c8c172539f6ca8030bfcdc6c586069b05004944d187f3059aa4",
+      "sha256": "31db22c2062a38af06e3ab49c2b6cc58289e03bd451479957d5128c813f022bb",
       "bytes": 244156
     },
     {
@@ -41,8 +41,8 @@
     },
     {
       "path": "licenses/pastelcraft/ATTRIBUTION.md",
-      "sha256": "636b6b4bdb5f324d8214daaa2979403d0cdeb7c9637f36097c9848354a5fbdc0",
-      "bytes": 6846
+      "sha256": "3d823011a7f537f6022a03fb1a6936185ddb35b6fe4f8975ea7f1770aabc0153",
+      "bytes": 6818
     },
     {
       "path": "licenses/pastelcraft/LICENSE.txt",
@@ -51,8 +51,8 @@
     },
     {
       "path": "licenses/pastelcraft/PROVENANCE.json",
-      "sha256": "24de181a16c5472543dba64381b676852e9ac47f510cf6d525938ed6f1aae685",
-      "bytes": 12715
+      "sha256": "0d3c1c0efcae8edd8ae29fc3540300bac659e98a06be052dcb3d36097f8d7ef6",
+      "bytes": 12718
     }
   ]
 }

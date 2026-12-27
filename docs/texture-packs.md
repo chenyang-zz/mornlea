@@ -63,7 +63,7 @@ The slot table below mirrors [slots.rs](../crates/godot/src/texture_pack/slots.r
 
 ### Broken-tool derivation
 
-When a pack overrides an intact tool icon without explicitly providing its matching broken layer, the client deterministically derives the broken layer from the intact icon:
+When a pack overrides an intact tool icon without explicitly providing its matching broken layer, the client deterministically derives the broken layer on top of that icon's own silhouette and palette (`crates/godot/src/texture_pack/broken.rs`): pickaxes snap one prong and chip the other, hoes snap the outer blade stub while keeping the shaft and neck, swords shatter with jagged material-specific fractures (wood splinters, stone chips, iron shears), shovels tear the digging scoop while retaining the spade shoulders, shears snap one jaw short and notch the surviving blade, and bows snap across the upper limb with a loose string:
 
 - `stone_pickaxe` -> `broken_stone_pickaxe`
 - `iron_pickaxe` -> `broken_iron_pickaxe`
