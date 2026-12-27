@@ -249,8 +249,7 @@ mod tests {
                 if state.open() == Some(false) {
                     PathType::DoorWoodClosed
                 } else {
-                    let panel =
-                        world::block_collision_box(id, || None).expect("open door collision box");
+                    let panel = world::block_collision_box(id).expect("open door collision box");
                     if panel.minimum[0] > 0.5 {
                         PathType::DoorOpenPosX
                     } else if panel.maximum[0] < 0.5 {

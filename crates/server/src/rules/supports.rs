@@ -183,22 +183,6 @@ impl<'a, 'b> SupportSweep<'a, 'b> {
         self.write_batch(vec![write], stacks.map(|s| (observed, s)))
     }
 
-    fn face_sturdy(
-        &self,
-        dim: Dimension,
-        pos: BlockPos,
-        block: u16,
-        face: SupportFace,
-        kind: SupportType,
-    ) -> bool {
-        world::is_face_sturdy(
-            block,
-            || offset(pos, 0, -1, 0).and_then(|below| self.ctx.read().block(dim, below)),
-            face,
-            kind,
-        )
-    }
-
     fn settle_below(&mut self, dim: Dimension, pos: BlockPos, cur_block: u16) {
         let Some(below_pos) = offset(pos, 0, -1, 0) else {
             return;
@@ -260,13 +244,7 @@ impl<'a, 'b> SupportSweep<'a, 'b> {
             }
             block
                 if is_door_lower(block)
-                    && !self.face_sturdy(
-                        dim,
-                        pos,
-                        cur_block,
-                        SupportFace::Up,
-                        SupportType::Full,
-                    ) =>
+                    && !world::is_face_sturdy(cur_block, SupportFace::Up, SupportType::Full) =>
             {
                 let Some(above_obs) = self.ctx.read().observation(dim, above_pos) else {
                     return;
@@ -292,7 +270,7 @@ impl<'a, 'b> SupportSweep<'a, 'b> {
                 }
             }
             TORCH_STANDING
-                if !self.face_sturdy(dim, pos, cur_block, SupportFace::Up, SupportType::Center) =>
+                if !world::is_face_sturdy(cur_block, SupportFace::Up, SupportType::Center) =>
             {
                 if let Some(above_obs) = self.ctx.read().observation(dim, above_pos) {
                     cleared_above =
@@ -317,9 +295,7 @@ impl<'a, 'b> SupportSweep<'a, 'b> {
             if let Some(attachment) = world::torch_attachment(neighbor_block) {
                 let (adx, ady, adz) = attachment.support_offset;
                 if offset(neighbor_pos, adx, ady, adz) == Some(pos)
-                    && !self.face_sturdy(
-                        dim,
-                        pos,
+                    && !world::is_face_sturdy(
                         cur_block,
                         attachment.required_support_face,
                         attachment.support_type,
@@ -343,7 +319,7 @@ impl<'a, 'b> SupportSweep<'a, 'b> {
         }
     }
 
-    fn settle_door_upper_torches(&mut self, dim: Dimension, pos: BlockPos, cur_block: u16) {
+    fn settle_door_upper_torches(&mut self, dim: Dimension, pos: BlockPos) {
         let Some(above_pos) = offset(pos, 0, 1, 0) else {
             return;
         };
@@ -369,7 +345,6 @@ impl<'a, 'b> SupportSweep<'a, 'b> {
                 ) == Some(above_pos)
                 && !world::is_face_sturdy(
                     upper_block,
-                    || Some(cur_block),
                     attachment.required_support_face,
                     attachment.support_type,
                 )
@@ -394,7 +369,7 @@ impl<'a, 'b> SupportSweep<'a, 'b> {
             self.settle_above(dim, pos, cur_block);
             self.settle_horizontal(dim, pos, cur_block);
             if is_door_lower(cur_block) {
-                self.settle_door_upper_torches(dim, pos, cur_block);
+                self.settle_door_upper_torches(dim, pos);
             }
             self.settle_leaves_neighbors(dim, pos);
         }

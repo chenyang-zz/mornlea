@@ -18,7 +18,7 @@ pub mod fluid_rules;
 pub mod mob_rules;
 pub mod ray_shapes;
 pub use block_support::{
-    SnowSupport, SupportFace, SupportType, TorchAttachment, door_lower_slab_face, door_slab_face,
+    SnowSupport, SupportFace, SupportType, TorchAttachment, door_slab_face,
     farmland_survives_under, grass_survives_under, is_core_random_tick_block, is_face_sturdy,
     is_snow_canopy_block, is_snow_ground_block, snow_support, supports_crop, supports_sapling,
     supports_short_grass, torch_attachment,
@@ -98,11 +98,8 @@ pub const fn is_empty_collision_block(block: u16) -> bool {
 }
 
 /// Returns the authoritative collision box for a block ID.
-/// `below` is queried lazily only for legacy `DOOR_UPPER`; snow layers stay empty.
-pub fn block_collision_box(
-    block: u16,
-    below: impl FnOnce() -> Option<u16>,
-) -> Option<CollisionBox> {
+/// Snow layers keep an empty collision box.
+pub fn block_collision_box(block: u16) -> Option<CollisionBox> {
     let Some(state) = state_of(block) else {
         return Some(CollisionBox::UNIT);
     };
@@ -125,7 +122,7 @@ pub fn block_collision_box(
             [1.0, 9.0 * ray_shapes::PX, 1.0],
         )),
         BlockId::Door => {
-            let b = ray_shapes::door_box(block_support::resolve_door_block(block, below));
+            let b = ray_shapes::door_box(block);
             Some(CollisionBox::new(b.min, b.max))
         }
         _ => Some(CollisionBox::UNIT),
@@ -403,66 +400,45 @@ mod tests {
     }
 
     #[test]
-    fn block_collision_boxes_align_door_upper_and_preserve_empty_snow() {
+    fn block_collision_boxes_align_door_states_and_preserve_empty_snow() {
         use domain::blocks::{
             BLOCK_ID_MAX, BlockState, DOOR_UPPER, DoorHalf, DoorHinge, HorizontalFacing, SAPLING,
         };
         use engine::native::contracts::raycast::{RayBlockMode, RayBox, RayShape};
 
-        let called = std::cell::Cell::new(false);
         for id in 0..=BLOCK_ID_MAX {
-            called.set(false);
-            let box_opt = block_collision_box(id, || {
-                called.set(true);
-                Some(62)
-            });
-            if id != DOOR_UPPER {
-                assert!(!called.get(), "unexpected below query for {id}");
-            }
+            let box_opt = block_collision_box(id);
             assert_eq!(is_empty_collision_block(id), box_opt.is_none(), "id {id}");
         }
         for facing in HorizontalFacing::ALL {
             let left = BlockState::door(facing, DoorHalf::Lower, DoorHinge::Left, true).id();
             let right = BlockState::door(facing, DoorHalf::Lower, DoorHinge::Right, true).id();
-            assert_ne!(
-                block_collision_box(left, || None),
-                block_collision_box(right, || None)
-            );
-            for half in DoorHalf::ALL {
-                for hinge in DoorHinge::ALL {
-                    for open in [false, true] {
-                        let id = BlockState::door(facing, half, hinge, open).id();
-                        let col = block_collision_box(id, || None).expect("door box");
-                        let ray = ray_shapes::block_ray_shape(id, RayBlockMode::Collider, || None);
+            assert_ne!(block_collision_box(left), block_collision_box(right));
+            for hinge in DoorHinge::ALL {
+                for open in [false, true] {
+                    let lower = BlockState::door(facing, DoorHalf::Lower, hinge, open).id();
+                    let upper = BlockState::door(facing, DoorHalf::Upper, hinge, open).id();
+                    let lower_col = block_collision_box(lower).expect("lower door box");
+                    assert_eq!(block_collision_box(upper), Some(lower_col));
+                    for id in [lower, upper] {
+                        let ray = ray_shapes::block_ray_shape(id, RayBlockMode::Collider);
                         assert_eq!(
                             ray,
-                            RayShape::Box(RayBox::new(col.minimum, col.maximum)),
+                            RayShape::Box(RayBox::new(lower_col.minimum, lower_col.maximum)),
                             "door {id}"
                         );
-                        if half == DoorHalf::Lower {
-                            assert_eq!(block_collision_box(DOOR_UPPER, || Some(id)), Some(col));
-                        }
                     }
                 }
             }
         }
-        let own_upper = Some(CollisionBox::new(
-            ray_shapes::door_box(DOOR_UPPER).min,
-            ray_shapes::door_box(DOOR_UPPER).max,
-        ));
-        assert_eq!(block_collision_box(DOOR_UPPER, || None), own_upper);
-        assert_eq!(block_collision_box(DOOR_UPPER, || Some(STONE)), own_upper);
         assert!(!is_empty_collision_block(DOOR_UPPER));
         for snow in 85..=88u16 {
-            assert_eq!(block_collision_box(snow, || None), None);
+            assert_eq!(block_collision_box(snow), None);
             assert!(is_empty_collision_block(snow));
             assert_eq!(is_thick_snow(snow), snow >= 87);
         }
         assert!(!is_thick_snow(0));
         assert!(!is_thick_snow(SAPLING));
-        assert_eq!(
-            block_collision_box(BLOCK_ID_MAX, || None),
-            Some(CollisionBox::UNIT)
-        );
+        assert_eq!(block_collision_box(BLOCK_ID_MAX), Some(CollisionBox::UNIT));
     }
 }

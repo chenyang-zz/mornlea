@@ -694,19 +694,19 @@ fn resolved_place_rechecks_missing_classifier_partner() {
     fixture_case(
         AIR,
         AIR,
-        70,
+        STONE,
         ItemStack {
-            item: ITEM_DIRT,
+            item: ITEM_CHEST,
             count: 3,
             durability: 0,
         },
         |ctx, session| {
             let actor = ActorKey::Player(session);
-            let lower = BlockPos::new(0, 64, 2);
-            assert_eq!(ctx.read().observation(Dimension::OVERWORLD, lower), None);
+            let partner = BlockPos::new(1, 65, 1);
+            assert_eq!(ctx.read().observation(Dimension::OVERWORLD, partner), None);
             let resolved = resolve_place(actor, &south_intent(), &ctx.read()).unwrap();
-            ctx.preload_block(observation(lower, 63));
-            let cells = [lower, BlockPos::new(0, 65, 1), BlockPos::new(0, 65, 2)];
+            ctx.preload_block(observation(partner, CHEST));
+            let cells = [partner, BlockPos::new(0, 65, 1), BlockPos::new(0, 65, 2)];
             let before = probe(ctx, &cells, &[actor], &[], &[]);
             assert_eq!(
                 ctx.transaction().try_place(resolved),

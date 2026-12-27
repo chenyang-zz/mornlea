@@ -244,3 +244,42 @@ fn far_bookkeeping_extracts_far_records_dedups_versions_and_evicts_on_remove_or_
 
     assert!(far_daylight_brightness(1.0) > far_daylight_brightness(0.08));
 }
+
+#[test]
+fn extended_block_states_match_their_default_block_tints() {
+    use blocks::{Axis, BlockState, ChestType, DoorHalf, DoorHinge, HorizontalFacing};
+
+    let pairs = [
+        (BlockState::oak_log(Axis::X).id(), blocks::OAK_LOG),
+        (
+            BlockState::furnace(HorizontalFacing::South, true).id(),
+            blocks::FURNACE,
+        ),
+        (
+            BlockState::chest(HorizontalFacing::East, ChestType::Left).id(),
+            blocks::CHEST,
+        ),
+        (BlockState::leaves(7, true).unwrap().id(), blocks::LEAVES),
+        (
+            BlockState::door(
+                HorizontalFacing::West,
+                DoorHalf::Upper,
+                DoorHinge::Right,
+                true,
+            )
+            .id(),
+            blocks::DOOR_LOWER_SOUTH_CLOSED,
+        ),
+    ];
+    for (extended, default_id) in pairs {
+        assert_eq!(
+            block_tint_rgb(extended),
+            block_tint_rgb(default_id),
+            "extended state {extended} vs default {default_id}"
+        );
+    }
+    assert_eq!(
+        block_tint_rgb(blocks::BLOCK_ID_MAX),
+        block_tint_rgb(blocks::BLOCK_ID_MAX)
+    );
+}

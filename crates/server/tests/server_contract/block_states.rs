@@ -1115,8 +1115,8 @@ fn door_hinge_selection_dual_half_toggle_and_collision_raycast() {
         true,
     )
     .id();
-    let right_box = world::block_collision_box(open_right_lower, || None).unwrap();
-    let left_box = world::block_collision_box(open_left_lower, || None).unwrap();
+    let right_box = world::block_collision_box(open_right_lower).unwrap();
+    let left_box = world::block_collision_box(open_left_lower).unwrap();
     assert_eq!(
         right_box,
         CollisionBox::new([0.0, 0.0, 0.0], [3.0 / 16.0, 1.0, 1.0])
@@ -1126,7 +1126,7 @@ fn door_hinge_selection_dual_half_toggle_and_collision_raycast() {
         CollisionBox::new([13.0 / 16.0, 0.0, 0.0], [1.0, 1.0, 1.0])
     );
     assert_eq!(
-        world::block_collision_box(open_right_upper, || None),
+        world::block_collision_box(open_right_upper),
         Some(right_box)
     );
 

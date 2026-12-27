@@ -197,10 +197,30 @@ static BLOCK_DISPLAY_NAMES: [&str; 90] = [
 /// outside the registry. Unregistered ids have no label: the caller renders
 /// no invented text for them.
 pub fn registered_label(block: u16) -> Option<&'static str> {
-    if !domain::registered_block(block) {
-        return None;
+    if let Some(&label) = BLOCK_DISPLAY_NAMES.get(block as usize) {
+        return Some(label);
     }
-    Some(BLOCK_DISPLAY_NAMES[block as usize])
+    let state = domain::blocks::state_of(block)?;
+    Some(match state.block() {
+        domain::blocks::BlockId::OakLog => "橡木原木",
+        domain::blocks::BlockId::Furnace => {
+            if state.lit() == Some(true) {
+                "燃烧中的熔炉"
+            } else {
+                "熔炉"
+            }
+        }
+        domain::blocks::BlockId::Chest => "箱子",
+        domain::blocks::BlockId::Leaves => "树叶",
+        domain::blocks::BlockId::Door => {
+            if state.door_half() == Some(domain::blocks::DoorHalf::Upper) {
+                "木门上半"
+            } else {
+                "木门下半"
+            }
+        }
+        _ => return None,
+    })
 }
 
 /// The registered display label as a checked `Target` bounded text, the form

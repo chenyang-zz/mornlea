@@ -183,10 +183,7 @@ impl CollisionWorld for ClientMovementWorld<'_> {
         let Some(block) = self.cursor.block_at(BlockPos::new(pos[0], pos[1], pos[2])) else {
             return Ok(CellBoxes::Unloaded);
         };
-        let bounds = runtime_data::block_collision_box(block, || {
-            let below_y = pos[1].checked_sub(1)?;
-            self.cursor.block_at(BlockPos::new(pos[0], below_y, pos[2]))
-        })?;
+        let bounds = runtime_data::block_collision_box(block)?;
         Ok(match bounds {
             Some(bounds) => CellBoxes::One(bounds),
             None => CellBoxes::Empty,

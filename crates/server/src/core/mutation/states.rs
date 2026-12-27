@@ -171,8 +171,7 @@ pub(super) fn resolve_door_hinge(
     let right_state = sample(target, right);
     let right_above = sample(above, right);
     let full = |b: u16| {
-        world::block_collision_box(b, || None)
-            == Some(engine::native::contracts::CollisionBox::UNIT)
+        world::block_collision_box(b) == Some(engine::native::contracts::CollisionBox::UNIT)
     };
     let lower_door = |b: u16| {
         state_of(b)

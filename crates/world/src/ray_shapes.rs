@@ -1,4 +1,4 @@
-use crate::block_support::{SupportFace, door_slab_face, resolve_door_block};
+use crate::block_support::{SupportFace, door_slab_face};
 use domain::blocks::{BlockId, TorchMount, block_id, state_of};
 use engine::native::contracts::raycast::{RayBlockMode, RayBox, RayFluidMode, RayShape};
 
@@ -30,12 +30,7 @@ pub(crate) fn door_box(block: u16) -> RayBox {
 }
 
 /// Returns the ray-clipping shape for a block ID and mode.
-/// `below` is queried lazily only for legacy `DOOR_UPPER`.
-pub fn block_ray_shape(
-    block: u16,
-    mode: RayBlockMode,
-    below: impl FnOnce() -> Option<u16>,
-) -> RayShape {
+pub fn block_ray_shape(block: u16, mode: RayBlockMode) -> RayShape {
     let Some(state) = state_of(block) else {
         return RayShape::Box(RayBox::UNIT);
     };
@@ -43,7 +38,7 @@ pub fn block_ray_shape(
         BlockId::Air | BlockId::Water => RayShape::Empty,
         BlockId::Farmland => RayShape::Box(RayBox::new([0.0, 0.0, 0.0], [1.0, 15.0 * PX, 1.0])),
         BlockId::Bed => RayShape::Box(RayBox::new([0.0, 0.0, 0.0], [1.0, 9.0 * PX, 1.0])),
-        BlockId::Door => RayShape::Box(door_box(resolve_door_block(block, below))),
+        BlockId::Door => RayShape::Box(door_box(block)),
         BlockId::Torch => {
             if mode != RayBlockMode::Outline {
                 return RayShape::Empty;
@@ -150,97 +145,68 @@ pub fn fluid_ray_shape(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use domain::blocks::{
-        BLOCK_ID_MAX, BlockState, DOOR_UPPER, DoorHalf, DoorHinge, HorizontalFacing, STONE,
-    };
+    use domain::blocks::{BLOCK_ID_MAX, BlockState, DoorHalf, DoorHinge, HorizontalFacing};
 
     #[test]
     fn block_ray_shapes_cover_all_registered_blocks_and_modes() {
-        let below_called = std::cell::Cell::new(false);
         for id in 0..BLOCK_ID_MAX {
-            let shape = block_ray_shape(id, RayBlockMode::Outline, || {
-                below_called.set(true);
-                Some(62)
-            });
+            let shape = block_ray_shape(id, RayBlockMode::Outline);
             let expected_empty = matches!(block_id(id), Some(BlockId::Air | BlockId::Water));
             assert_eq!(shape.is_empty(), expected_empty, "outline id {id}");
-            if id != DOOR_UPPER {
-                assert!(!below_called.get(), "unexpected below query for id {id}");
-            }
-            below_called.set(false);
         }
         assert_eq!(
-            block_ray_shape(BLOCK_ID_MAX, RayBlockMode::Outline, || panic!("unused")),
+            block_ray_shape(BLOCK_ID_MAX, RayBlockMode::Outline),
             RayShape::Box(RayBox::UNIT)
         );
-        assert!(block_ray_shape(20, RayBlockMode::Visual, || None).is_empty());
-        assert!(!block_ray_shape(20, RayBlockMode::Collider, || None).is_empty());
-        assert!(!block_ray_shape(20, RayBlockMode::Outline, || None).is_empty());
+        assert!(block_ray_shape(20, RayBlockMode::Visual).is_empty());
+        assert!(!block_ray_shape(20, RayBlockMode::Collider).is_empty());
+        assert!(!block_ray_shape(20, RayBlockMode::Outline).is_empty());
     }
 
     #[test]
-    fn door_ray_shapes_cover_all_32_states_and_upper_bridge() {
-        let below_called = std::cell::Cell::new(false);
+    fn door_ray_shapes_cover_all_32_states() {
         for facing in HorizontalFacing::ALL {
             let left_open = BlockState::door(facing, DoorHalf::Lower, DoorHinge::Left, true).id();
             let right_open = BlockState::door(facing, DoorHalf::Lower, DoorHinge::Right, true).id();
             assert_ne!(door_box(left_open), door_box(right_open));
-            for half in DoorHalf::ALL {
-                for hinge in DoorHinge::ALL {
-                    for open in [false, true] {
-                        let id = BlockState::door(facing, half, hinge, open).id();
-                        let expected = RayShape::Box(door_box(id));
-                        for mode in [
-                            RayBlockMode::Outline,
-                            RayBlockMode::Collider,
-                            RayBlockMode::Visual,
-                        ] {
-                            below_called.set(false);
-                            let shape = block_ray_shape(id, mode, || {
-                                below_called.set(true);
-                                None
-                            });
-                            if id != DOOR_UPPER {
-                                assert!(!below_called.get(), "unexpected below query for {id}");
-                            }
-                            assert_eq!(shape, expected, "door {id} mode {mode:?}");
-                        }
-                        if half == DoorHalf::Lower {
-                            for mode in [RayBlockMode::Outline, RayBlockMode::Collider] {
-                                assert_eq!(
-                                    block_ray_shape(DOOR_UPPER, mode, || Some(id)),
-                                    expected,
-                                    "upper over lower {id} mode {mode:?}"
-                                );
-                            }
-                        }
+            for hinge in DoorHinge::ALL {
+                for open in [false, true] {
+                    let lower = BlockState::door(facing, DoorHalf::Lower, hinge, open).id();
+                    let upper = BlockState::door(facing, DoorHalf::Upper, hinge, open).id();
+                    let expected = RayShape::Box(door_box(lower));
+                    for mode in [
+                        RayBlockMode::Outline,
+                        RayBlockMode::Collider,
+                        RayBlockMode::Visual,
+                    ] {
+                        assert_eq!(
+                            block_ray_shape(lower, mode),
+                            expected,
+                            "lower door {lower} mode {mode:?}"
+                        );
+                        assert_eq!(
+                            block_ray_shape(upper, mode),
+                            expected,
+                            "upper door {upper} mode {mode:?}"
+                        );
                     }
                 }
             }
-        }
-        let own_upper = RayShape::Box(door_box(DOOR_UPPER));
-        for mode in [
-            RayBlockMode::Outline,
-            RayBlockMode::Collider,
-            RayBlockMode::Visual,
-        ] {
-            assert_eq!(block_ray_shape(DOOR_UPPER, mode, || None), own_upper);
-            assert_eq!(block_ray_shape(DOOR_UPPER, mode, || Some(STONE)), own_upper);
         }
     }
 
     #[test]
     fn sub_voxel_dimensions_match_contract() {
         assert_eq!(
-            block_ray_shape(35, RayBlockMode::Outline, || None),
+            block_ray_shape(35, RayBlockMode::Outline),
             RayShape::Box(RayBox::new([0.0, 0.0, 0.0], [1.0, 15.0 / 16.0, 1.0]))
         );
         assert_eq!(
-            block_ray_shape(76, RayBlockMode::Outline, || None),
+            block_ray_shape(76, RayBlockMode::Outline),
             RayShape::Box(RayBox::new([0.0, 0.0, 0.0], [1.0, 9.0 / 16.0, 1.0]))
         );
         assert_eq!(
-            block_ray_shape(71, RayBlockMode::Outline, || None),
+            block_ray_shape(71, RayBlockMode::Outline),
             RayShape::Box(RayBox::new(
                 [6.0 / 16.0, 0.0, 6.0 / 16.0],
                 [10.0 / 16.0, 10.0 / 16.0, 10.0 / 16.0]
@@ -256,14 +222,14 @@ mod tests {
             (85, 2.0 / 16.0),
             (88, 5.0 / 16.0),
         ] {
-            let RayShape::Box(b) = block_ray_shape(id, RayBlockMode::Outline, || None) else {
+            let RayShape::Box(b) = block_ray_shape(id, RayBlockMode::Outline) else {
                 panic!("expected box for {id}");
             };
             assert!((b.max[1] - expected_h).abs() < 1e-12, "id {id}");
-            assert!(block_ray_shape(id, RayBlockMode::Collider, || None).is_empty());
+            assert!(block_ray_shape(id, RayBlockMode::Collider).is_empty());
         }
-        assert!(block_ray_shape(84, RayBlockMode::Collider, || None).is_empty());
-        assert!(block_ray_shape(89, RayBlockMode::Collider, || None).is_empty());
+        assert!(block_ray_shape(84, RayBlockMode::Collider).is_empty());
+        assert!(block_ray_shape(89, RayBlockMode::Collider).is_empty());
     }
 
     #[test]

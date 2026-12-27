@@ -1,6 +1,4 @@
-use domain::blocks::{
-    BlockId, DOOR_UPPER, DoorHalf, DoorHinge, HorizontalFacing, TorchMount, block_id, state_of,
-};
+use domain::blocks::{BlockId, DoorHinge, HorizontalFacing, TorchMount, block_id, state_of};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum SupportFace {
@@ -92,39 +90,8 @@ pub const fn door_slab_face(block: u16) -> Option<SupportFace> {
     })
 }
 
-pub const fn door_lower_slab_face(block: u16) -> Option<SupportFace> {
-    let Some(state) = state_of(block) else {
-        return None;
-    };
-    if matches!(state.door_half(), Some(DoorHalf::Lower)) {
-        door_slab_face(block)
-    } else {
-        None
-    }
-}
-
-/// Resolves the temporary legacy `DOOR_UPPER` bridge from the lower door state.
-/// All other door states carry their own properties and never invoke `below`.
-pub(crate) fn resolve_door_block(block: u16, below: impl FnOnce() -> Option<u16>) -> u16 {
-    if block == DOOR_UPPER
-        && let Some(lower) = below()
-        && state_of(lower).is_some_and(|s| {
-            s.block() == BlockId::Door && matches!(s.door_half(), Some(DoorHalf::Lower))
-        })
-    {
-        return lower;
-    }
-    block
-}
-
 /// Reports whether `block` provides `kind` support on `face`.
-/// `below` is queried lazily only for legacy `DOOR_UPPER`.
-pub fn is_face_sturdy(
-    block: u16,
-    below: impl FnOnce() -> Option<u16>,
-    face: SupportFace,
-    kind: SupportType,
-) -> bool {
+pub const fn is_face_sturdy(block: u16, face: SupportFace, kind: SupportType) -> bool {
     let _ = kind;
     let Some(state) = state_of(block) else {
         return false;
@@ -141,7 +108,10 @@ pub fn is_face_sturdy(
         | BlockId::SnowLayer
         | BlockId::Sapling => false,
         BlockId::Farmland | BlockId::Bed => matches!(face, SupportFace::Down),
-        BlockId::Door => door_slab_face(resolve_door_block(block, below)) == Some(face),
+        BlockId::Door => match door_slab_face(block) {
+            Some(slab) => slab as u8 == face as u8,
+            None => false,
+        },
         _ => true,
     }
 }

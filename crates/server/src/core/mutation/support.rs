@@ -27,40 +27,13 @@ fn placement_support_block(
         .ok_or(RuleReject::Wire(RejectReason::ChunkNotReady))
 }
 
-fn support_face_sturdy(
-    view: &AuthorityReadView<'_>,
-    dimension: Dimension,
-    pos: BlockPos,
-    block: u16,
-    face: SupportFace,
-    kind: SupportType,
-) -> bool {
-    world::is_face_sturdy(
-        block,
-        || {
-            pos.y()
-                .checked_sub(1)
-                .and_then(|y| view.block(dimension, BlockPos::new(pos.x(), y, pos.z())))
-        },
-        face,
-        kind,
-    )
-}
-
 pub(super) fn require_door_support(
     view: &AuthorityReadView<'_>,
     dimension: Dimension,
     pos: BlockPos,
 ) -> Result<(), RuleReject> {
     let block = placement_support_block(view, dimension, pos)?;
-    if support_face_sturdy(
-        view,
-        dimension,
-        pos,
-        block,
-        SupportFace::Up,
-        SupportType::Full,
-    ) {
+    if world::is_face_sturdy(block, SupportFace::Up, SupportType::Full) {
         Ok(())
     } else {
         Err(RuleReject::Wire(RejectReason::InvalidBlock))
@@ -173,10 +146,7 @@ pub(super) fn require_single_cell_support(
         target.z().checked_add(dz).ok_or(unavailable)?,
     );
     let block = placement_support_block(view, dimension, support)?;
-    if support_face_sturdy(
-        view,
-        dimension,
-        support,
+    if world::is_face_sturdy(
         block,
         attachment.required_support_face,
         attachment.support_type,

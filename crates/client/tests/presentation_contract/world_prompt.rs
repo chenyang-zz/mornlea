@@ -459,7 +459,7 @@ fn registered_label_boundary_pins() {
     );
 
     assert_eq!(
-        registered_label_text(90),
+        registered_label_text(domain::blocks::BLOCK_ID_MAX),
         Ok(None),
         "the first unregistered id has no label and none is invented"
     );

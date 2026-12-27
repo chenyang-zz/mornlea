@@ -93,7 +93,7 @@ pub fn is_monster_spawn_surface(block: u16) -> bool {
                     | BlockId::Leaves
                     | BlockId::Water
             )
-    ) && is_face_sturdy(block, || None, SupportFace::Up, SupportType::Full)
+    ) && is_face_sturdy(block, SupportFace::Up, SupportType::Full)
 }
 
 /// Reports whether `block` is a valid Overworld animal spawn surface.

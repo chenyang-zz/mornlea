@@ -42,13 +42,10 @@ impl RayWorld for QueryRayWorld<'_> {
     fn block_shape(
         &mut self,
         block: Self::Block,
-        cell: [i32; 3],
+        _cell: [i32; 3],
         mode: RayBlockMode,
     ) -> Result<RayShape, Self::Error> {
-        Ok(::world::block_ray_shape(block, mode, || {
-            self.cursor
-                .block_at(BlockPos::new(cell[0], cell[1].saturating_sub(1), cell[2]))
-        }))
+        Ok(::world::block_ray_shape(block, mode))
     }
 
     fn fluid_shape(

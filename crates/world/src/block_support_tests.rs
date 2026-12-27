@@ -1,10 +1,9 @@
 use super::*;
 use crate::ray_shapes::door_box;
 use domain::blocks::{
-    Axis, BLOCK_ID_MAX, BlockState, ChestType, DIRT, DOOR_LOWER_FIRST, GLASS, LEAVES, STONE,
-    TORCH_STANDING, WATER_SOURCE,
+    Axis, BLOCK_ID_MAX, BlockState, ChestType, DIRT, DoorHalf, GLASS, LEAVES, TORCH_STANDING,
+    WATER_SOURCE,
 };
-use std::cell::Cell;
 
 fn slab_covers_face(b: engine::native::contracts::raycast::RayBox, face: SupportFace) -> bool {
     let full_x = b.min[0] == 0.0 && b.max[0] == 1.0;
@@ -33,23 +32,10 @@ fn support_face_offsets_and_opposites_are_involutions() {
 
 #[test]
 fn face_sturdiness_covers_all_registered_blocks_and_unregistered_sentinel() {
-    let called = Cell::new(false);
     for id in 0..=BLOCK_ID_MAX {
         for face in SupportFace::ALL {
             for kind in [SupportType::Full, SupportType::Center] {
-                called.set(false);
-                let sturdy = is_face_sturdy(
-                    id,
-                    || {
-                        called.set(true);
-                        Some(DOOR_LOWER_FIRST)
-                    },
-                    face,
-                    kind,
-                );
-                if id != DOOR_UPPER {
-                    assert!(!called.get(), "unexpected below query for block {id}");
-                }
+                let sturdy = is_face_sturdy(id, face, kind);
                 let expected = match state_of(id).map(BlockState::block) {
                     None => false,
                     Some(
@@ -65,14 +51,7 @@ fn face_sturdiness_covers_all_registered_blocks_and_unregistered_sentinel() {
                         | BlockId::Sapling,
                     ) => false,
                     Some(BlockId::Farmland | BlockId::Bed) => face == SupportFace::Down,
-                    Some(BlockId::Door) => {
-                        let target = if id == DOOR_UPPER {
-                            DOOR_LOWER_FIRST
-                        } else {
-                            id
-                        };
-                        door_slab_face(target) == Some(face)
-                    }
+                    Some(BlockId::Door) => door_slab_face(id) == Some(face),
                     Some(_) => true,
                 };
                 assert_eq!(sturdy, expected, "block {id} face {face:?} kind {kind:?}");
@@ -94,10 +73,8 @@ fn door_slab_faces_and_sturdiness_cover_all_32_states() {
         (69, SupportFace::North),
     ] {
         assert_eq!(door_slab_face(legacy_id), Some(expected_face));
-        assert_eq!(door_lower_slab_face(legacy_id), Some(expected_face));
     }
 
-    let called = Cell::new(false);
     for facing in HorizontalFacing::ALL {
         for half in DoorHalf::ALL {
             let left_open = BlockState::door(facing, half, DoorHinge::Left, true).id();
@@ -105,54 +82,27 @@ fn door_slab_faces_and_sturdiness_cover_all_32_states() {
             let left_face = door_slab_face(left_open).expect("left open face");
             let right_face = door_slab_face(right_open).expect("right open face");
             assert_eq!(left_face.opposite(), right_face, "facing {facing:?}");
-            for hinge in DoorHinge::ALL {
-                for open in [false, true] {
-                    let id = BlockState::door(facing, half, hinge, open).id();
-                    let expected_face = door_slab_face(id).expect("door slab face");
-                    assert_eq!(
-                        door_lower_slab_face(id),
-                        (half == DoorHalf::Lower).then_some(expected_face)
-                    );
+        }
+        for hinge in DoorHinge::ALL {
+            for open in [false, true] {
+                let lower = BlockState::door(facing, DoorHalf::Lower, hinge, open).id();
+                let upper = BlockState::door(facing, DoorHalf::Upper, hinge, open).id();
+                let expected_face = door_slab_face(lower).expect("door slab face");
+                assert_eq!(door_slab_face(upper), Some(expected_face));
+                for id in [lower, upper] {
                     let b = door_box(id);
                     for face in SupportFace::ALL {
                         let covers = slab_covers_face(b, face);
                         assert_eq!(covers, face == expected_face, "door {id} face {face:?}");
-                        called.set(false);
-                        let sturdy = is_face_sturdy(
-                            id,
-                            || {
-                                called.set(true);
-                                None
-                            },
-                            face,
-                            SupportType::Full,
+                        assert_eq!(
+                            is_face_sturdy(id, face, SupportType::Full),
+                            covers,
+                            "door {id} face {face:?}"
                         );
-                        if id != DOOR_UPPER {
-                            assert!(!called.get(), "unexpected below query for {id}");
-                        }
-                        assert_eq!(sturdy, covers, "door {id} face {face:?}");
-                        if half == DoorHalf::Lower {
-                            assert_eq!(
-                                is_face_sturdy(DOOR_UPPER, || Some(id), face, SupportType::Full),
-                                covers,
-                                "upper over {id} face {face:?}"
-                            );
-                        }
                     }
                 }
             }
         }
-    }
-    for face in SupportFace::ALL {
-        let expected = face == SupportFace::South;
-        assert_eq!(
-            is_face_sturdy(DOOR_UPPER, || None, face, SupportType::Full),
-            expected
-        );
-        assert_eq!(
-            is_face_sturdy(DOOR_UPPER, || Some(STONE), face, SupportType::Full),
-            expected
-        );
     }
 }
 
@@ -284,15 +234,9 @@ fn torch_attachment_and_survival_predicates_match_table() {
         BlockState::chest(HorizontalFacing::East, ChestType::Left).id()
     ));
     assert!(!is_core_random_tick_block(DIRT));
-    assert!(is_face_sturdy(
-        GLASS,
-        || None,
-        SupportFace::Up,
-        SupportType::Full
-    ));
+    assert!(is_face_sturdy(GLASS, SupportFace::Up, SupportType::Full));
     assert!(!is_face_sturdy(
         LEAVES,
-        || None,
         SupportFace::Up,
         SupportType::Center
     ));

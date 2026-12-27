@@ -12,14 +12,11 @@ pub(crate) fn mesh_registry() -> Result<Arc<MeshRegistry>, ClientError> {
     mesh_registry::build_mesh_registry()
 }
 
-pub(crate) fn block_collision_box(
-    block: u16,
-    below: impl FnOnce() -> Option<u16>,
-) -> Result<Option<CollisionBox>, ClientError> {
+pub(crate) fn block_collision_box(block: u16) -> Result<Option<CollisionBox>, ClientError> {
     if block >= BLOCK_ID_MAX {
         return Err(ClientError::InvalidInput);
     }
-    Ok(world::block_collision_box(block, below))
+    Ok(world::block_collision_box(block))
 }
 
 pub(crate) fn worldgen_params(
@@ -37,7 +34,6 @@ pub(crate) fn interaction_target(block: u16) -> bool {
         && !world::block_ray_shape(
             block,
             engine::native::contracts::raycast::RayBlockMode::Outline,
-            || None,
         )
         .is_empty()
 }
@@ -54,17 +50,23 @@ mod tests {
     #[test]
     fn mesh_registry_matches_world_optics_and_visibility_rules() {
         use domain::blocks::{
-            AIR, BARRIER, BED_FOOT_SOUTH, BED_HEAD_EAST, CARROT_FIRST, CARROT_MATURE,
-            DOOR_LOWER_FIRST, DOOR_UPPER, FARMLAND_DRY, FARMLAND_WET, GLASS, GRASS, LEAVES,
-            OAK_LOG, POTATO_FIRST, POTATO_MATURE, SAPLING, SHORT_GRASS, SNOW_BLOCK, SNOW_LAYER_1,
-            SNOW_LAYER_4, TORCH_STANDING, TORCH_WALL_NEG_Z, WATER_LEVEL_7, WATER_SOURCE,
-            WHEAT_FIRST, WHEAT_MATURE, WORKBENCH,
+            AIR, Axis, BARRIER, BED_FOOT_SOUTH, BED_HEAD_EAST, BlockId, BlockState, ChestType,
+            DOOR_LOWER_FIRST, DOOR_UPPER, DoorHalf, DoorHinge, FARMLAND_DRY, FARMLAND_WET, GLASS,
+            GRASS, HorizontalFacing, OAK_LOG, SAPLING, SNOW_BLOCK, SNOW_LAYER_1, SNOW_LAYER_4,
+            STONE, TORCH_STANDING, TORCH_WALL_NEG_Z, WATER_LEVEL_7, WATER_SOURCE, WORKBENCH,
+            block_id,
         };
         use engine::native::contracts::MeshModel;
 
+        const WORDS_PER_ROW: usize = (BLOCK_ID_MAX as usize).div_ceil(64);
+        assert_eq!(WORDS_PER_ROW, 3);
+
         let registry = mesh_registry().unwrap();
         assert_eq!(registry.entries().len(), usize::from(BLOCK_ID_MAX));
-        assert_eq!(registry.visibility().len(), usize::from(BLOCK_ID_MAX) * 2);
+        assert_eq!(
+            registry.visibility().len(),
+            usize::from(BLOCK_ID_MAX) * WORDS_PER_ROW
+        );
         assert_eq!((registry.air(), registry.barrier()), (AIR, BARRIER));
         assert_eq!(registry.entry(BLOCK_ID_MAX), None);
         assert_eq!(registry.entry(u16::MAX), None);
@@ -99,6 +101,44 @@ mod tests {
             [18, 18, 19, 19, 18, 18]
         );
         assert_eq!(
+            registry
+                .entry(BlockState::oak_log(Axis::X).id())
+                .unwrap()
+                .material,
+            [19, 19, 18, 18, 18, 18]
+        );
+        assert_eq!(
+            registry
+                .entry(BlockState::oak_log(Axis::Z).id())
+                .unwrap()
+                .material,
+            [18, 18, 18, 18, 19, 19]
+        );
+        for (facing, face_idx) in [
+            (HorizontalFacing::West, 0usize),
+            (HorizontalFacing::East, 1),
+            (HorizontalFacing::North, 4),
+            (HorizontalFacing::South, 5),
+        ] {
+            for lit in [false, true] {
+                let entry = registry
+                    .entry(BlockState::furnace(facing, lit).id())
+                    .unwrap();
+                let mut expected = [15; 6];
+                expected[face_idx] = 8;
+                assert_eq!(entry.material, expected, "furnace {facing:?} lit={lit}");
+                assert_eq!(entry.emission, if lit { 13 } else { 0 });
+            }
+            for chest_type in ChestType::ALL {
+                let entry = registry
+                    .entry(BlockState::chest(facing, chest_type).id())
+                    .unwrap();
+                let mut expected = [20; 6];
+                expected[face_idx] = 10;
+                assert_eq!(entry.material, expected, "chest {facing:?} {chest_type:?}");
+            }
+        }
+        assert_eq!(
             registry.entry(SNOW_BLOCK).unwrap().material,
             [26, 26, 26, 25, 26, 26]
         );
@@ -126,27 +166,49 @@ mod tests {
 
         let vis = registry.visibility();
         let bit = |id: u16, adj: u16| -> bool {
-            let row = usize::from(id) * 2;
+            let row = usize::from(id) * WORDS_PER_ROW;
             let col = usize::from(adj);
             vis[row + (col >> 6)] & (1_u64 << (col & 63)) != 0
         };
         for id in 0..BLOCK_ID_MAX {
             for adj in 0..BLOCK_ID_MAX {
-                let expected = match id {
-                    AIR
-                    | WHEAT_FIRST..=WHEAT_MATURE
-                    | POTATO_FIRST..=POTATO_MATURE
-                    | CARROT_FIRST..=CARROT_MATURE
-                    | SHORT_GRASS
-                    | SAPLING => false,
-                    LEAVES
-                    | GLASS
-                    | WATER_SOURCE..=WATER_LEVEL_7
-                    | TORCH_STANDING..=TORCH_WALL_NEG_Z
-                    | SNOW_LAYER_1..=SNOW_LAYER_4 => adj == AIR,
+                let expected = match block_id(id).expect("registered") {
+                    BlockId::Air
+                    | BlockId::Wheat
+                    | BlockId::Potato
+                    | BlockId::Carrot
+                    | BlockId::ShortGrass
+                    | BlockId::Sapling => false,
+                    BlockId::Leaves
+                    | BlockId::Glass
+                    | BlockId::Water
+                    | BlockId::Torch
+                    | BlockId::SnowLayer => adj == AIR,
                     _ => !world::is_block_opaque(adj),
                 };
                 assert_eq!(bit(id, adj), expected, "vis ({id}, {adj})");
+            }
+        }
+        for distance in 1..=7u8 {
+            for persistent in [false, true] {
+                let leaf = BlockState::leaves(distance, persistent).unwrap().id();
+                assert_eq!(registry.entry(leaf).unwrap().material, [12; 6]);
+                assert!(bit(leaf, AIR));
+                assert!(!bit(leaf, GLASS));
+                assert!(!bit(leaf, leaf));
+            }
+        }
+        for facing in HorizontalFacing::ALL {
+            for half in DoorHalf::ALL {
+                for hinge in DoorHinge::ALL {
+                    for open in [false, true] {
+                        let door = BlockState::door(facing, half, hinge, open).id();
+                        assert_eq!(registry.entry(door).unwrap().material, [55; 6]);
+                        assert!(bit(door, AIR));
+                        assert!(bit(door, GLASS));
+                        assert!(!bit(door, STONE));
+                    }
+                }
             }
         }
         assert!(bit(DOOR_LOWER_FIRST, AIR));
@@ -156,22 +218,21 @@ mod tests {
 
     #[test]
     fn collision_shapes_preserve_loaded_empty_and_registered_bounds() {
+        use domain::blocks::{BlockState, DoorHalf, DoorHinge, HorizontalFacing};
+
         assert_eq!(
-            block_collision_box(90, || None),
+            block_collision_box(BLOCK_ID_MAX),
             Err(ClientError::InvalidInput)
         );
         assert_eq!(
-            block_collision_box(u16::MAX, || None),
+            block_collision_box(u16::MAX),
             Err(ClientError::InvalidInput)
         );
-        for id in [0, 27, 34, 37, 44, 46, 61, 70, 71, 75, 84, 85, 88, 89] {
-            assert_eq!(block_collision_box(id, || None).unwrap(), None, "id {id}");
+        for id in [0, 27, 34, 37, 44, 46, 61, 71, 75, 84, 85, 88, 89] {
+            assert_eq!(block_collision_box(id).unwrap(), None, "id {id}");
         }
         for id in [1, 2, 19, 26] {
-            assert_eq!(
-                block_collision_box(id, || None).unwrap(),
-                Some(CollisionBox::UNIT)
-            );
+            assert_eq!(block_collision_box(id).unwrap(), Some(CollisionBox::UNIT));
         }
         for (ids, height) in [
             (&[35, 36][..], 15.0 / 16.0),
@@ -179,22 +240,37 @@ mod tests {
         ] {
             for &id in ids {
                 assert_eq!(
-                    block_collision_box(id, || None).unwrap(),
+                    block_collision_box(id).unwrap(),
                     Some(CollisionBox::new([0.0; 3], [1.0, height, 1.0]))
                 );
             }
         }
-        for (ids, minimum, maximum) in [
-            ([62, 65], [0.0, 0.0, 13.0 / 16.0], [1.0; 3]),
-            ([64, 67], [0.0; 3], [3.0 / 16.0, 1.0, 1.0]),
-            ([66, 69], [0.0; 3], [1.0, 1.0, 3.0 / 16.0]),
-            ([68, 63], [13.0 / 16.0, 0.0, 0.0], [1.0; 3]),
-        ] {
-            for id in ids {
-                assert_eq!(
-                    block_collision_box(id, || None).unwrap(),
-                    Some(CollisionBox::new(minimum, maximum))
-                );
+        for facing in HorizontalFacing::ALL {
+            for half in DoorHalf::ALL {
+                for hinge in DoorHinge::ALL {
+                    for open in [false, true] {
+                        let id = BlockState::door(facing, half, hinge, open).id();
+                        let dir = if !open {
+                            facing
+                        } else {
+                            match hinge {
+                                DoorHinge::Left => facing.counter_clockwise(),
+                                DoorHinge::Right => facing.clockwise(),
+                            }
+                        };
+                        let (minimum, maximum) = match dir {
+                            HorizontalFacing::South => ([0.0, 0.0, 13.0 / 16.0], [1.0; 3]),
+                            HorizontalFacing::West => ([0.0; 3], [3.0 / 16.0, 1.0, 1.0]),
+                            HorizontalFacing::North => ([0.0; 3], [1.0, 1.0, 3.0 / 16.0]),
+                            HorizontalFacing::East => ([13.0 / 16.0, 0.0, 0.0], [1.0; 3]),
+                        };
+                        assert_eq!(
+                            block_collision_box(id).unwrap(),
+                            Some(CollisionBox::new(minimum, maximum)),
+                            "door {id} facing={facing:?} half={half:?} hinge={hinge:?} open={open}"
+                        );
+                    }
+                }
             }
         }
     }
@@ -207,7 +283,7 @@ mod tests {
                 minimum: [0.0; 3],
                 maximum: [0.0; 3],
             }; 8];
-            match block_collision_box(id, || None).unwrap() {
+            match block_collision_box(id).unwrap() {
                 Some(b) => {
                     boxes[0] = Aabb {
                         minimum: b.minimum.map(|v| v as f32),
@@ -240,8 +316,8 @@ mod tests {
     #[test]
     fn native_mesh_uses_real_stone_water_plant_snow_and_bed() {
         let registry = mesh_registry().unwrap();
-        assert_eq!(registry.entries().len(), 90);
-        assert_eq!(registry.visibility().len(), 180);
+        assert_eq!(registry.entries().len(), usize::from(BLOCK_ID_MAX));
+        assert_eq!(registry.visibility().len(), usize::from(BLOCK_ID_MAX) * 3);
         assert_eq!((registry.air(), registry.barrier()), (0, 1));
         assert_eq!(registry.entries()[89].material, [164; 6]);
         let mut scratch = MeshScratch::try_new().unwrap();
@@ -281,20 +357,22 @@ mod tests {
     }
 
     #[test]
-    fn native_mesh_lights_stone_under_a_torch_and_all_water_levels() {
+    fn native_mesh_lights_stone_under_a_torch_water_and_lit_furnace() {
+        use domain::blocks::{BlockState, HorizontalFacing};
+
         let registry = mesh_registry().unwrap();
         let mut blocks = Box::new([0_u16; 110592]);
         let mut heights = [[-65_i16; 256]; 9];
-        let cell = |x: usize, y: usize| 13 * 4096 + y * 256 + 8 * 16 + x;
+        let cell = |x: usize, y: usize, z: usize| 13 * 4096 + y * 256 + z * 16 + x;
         let mut scratch = MeshScratch::try_new().unwrap();
         let mut output = [MeshQuad::default(); 128];
         for x in [7, 8] {
-            blocks[cell(x, 0)] = 2;
+            blocks[cell(x, 0, 8)] = 2;
             heights[4][8 * 16 + x] = 1;
         }
-        blocks[cell(7, 1)] = 71;
+        blocks[cell(7, 1, 8)] = 71;
         for water in 27..=34 {
-            blocks[cell(8, 1)] = water;
+            blocks[cell(8, 1, 8)] = water;
             let view = MeshView {
                 blocks: &blocks,
                 heights_present: &[true; 9],
@@ -312,6 +390,30 @@ mod tests {
             };
             assert_eq!(floor_light(7), 0xfe, "direct sun and torch emission");
             assert_eq!(floor_light(8), 0xed, "water id {water}");
+        }
+
+        let mut dark = Box::new([0_u16; 110592]);
+        dark[cell(8, 0, 9)] = 2;
+        for (lit, expected_light) in [(false, 0x00_u8), (true, 0x0c_u8)] {
+            dark[cell(8, 1, 8)] = BlockState::furnace(HorizontalFacing::South, lit).id();
+            let view = MeshView {
+                blocks: &dark,
+                heights_present: &[false; 9],
+                heights: &[[0; 256]; 9],
+                section_origin_y: 0,
+                registry: &registry,
+            };
+            let n = NativeMesh.mesh(&view, &mut scratch, &mut output).unwrap();
+            let front = output[..n]
+                .iter()
+                .find(|q| q.face() == 5 && q.x() == 8 && q.y() == 1 && q.z() == 8)
+                .expect("furnace south face");
+            assert_eq!(front.material(), 8);
+            let adj_floor = output[..n]
+                .iter()
+                .find(|q| q.face() == 3 && q.x() == 8 && q.y() == 0 && q.z() == 9)
+                .expect("adjacent stone top");
+            assert_eq!(adj_floor.light(), expected_light, "furnace lit={lit}");
         }
     }
 
@@ -347,7 +449,7 @@ mod tests {
                 27
             );
         }
-        for id in 0..=90 {
+        for id in 0..=BLOCK_ID_MAX {
             assert_eq!(world::is_water(id), (27..=34).contains(&id));
         }
         assert!(!world::is_water(u16::MAX));

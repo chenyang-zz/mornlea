@@ -1,5 +1,5 @@
 use ::client::{LodFace, LodQuad, TilePos};
-use domain::blocks;
+use domain::blocks::{self, BlockId};
 
 pub(crate) const LOD_TILE_COLUMNS: i32 = 64;
 
@@ -58,41 +58,36 @@ pub(crate) fn face_shade_factor(face: LodFace, raw_shade: u8) -> f32 {
 }
 
 pub(crate) fn block_tint_rgb(material: u16) -> [f32; 3] {
-    match material {
-        blocks::GRASS | blocks::SHORT_GRASS => [0.43, 0.66, 0.30],
-        blocks::DIRT | blocks::FARMLAND_DRY | blocks::FARMLAND_WET => [0.54, 0.38, 0.25],
-        blocks::STONE | blocks::SMOOTH_STONE => [0.52, 0.54, 0.56],
-        blocks::COBBLESTONE | blocks::STONE_BRICK => [0.48, 0.49, 0.51],
-        blocks::MOSSY_COBBLESTONE => [0.43, 0.52, 0.41],
-        blocks::BEDROCK => [0.22, 0.23, 0.25],
-        blocks::COAL_ORE => [0.36, 0.37, 0.39],
-        blocks::IRON_ORE => [0.60, 0.55, 0.50],
-        blocks::IRON_BLOCK => [0.80, 0.82, 0.84],
-        blocks::SAND => [0.84, 0.79, 0.58],
-        blocks::GRAVEL => [0.56, 0.54, 0.52],
-        blocks::CLAY => [0.61, 0.65, 0.70],
-        blocks::OAK_LOG | blocks::WORKBENCH | blocks::CHEST => [0.46, 0.33, 0.20],
-        blocks::OAK_PLANKS => [0.68, 0.53, 0.34],
-        blocks::LEAVES | blocks::SAPLING => [0.28, 0.52, 0.24],
-        blocks::SNOW_BLOCK
-        | blocks::SNOW_LAYER_1
-        | blocks::SNOW_LAYER_2
-        | blocks::SNOW_LAYER_3
-        | blocks::SNOW_LAYER_4 => [0.91, 0.94, 0.98],
-        blocks::WATER_SOURCE..=blocks::WATER_LEVEL_7 => [0.20, 0.46, 0.76],
-        blocks::BRICK | blocks::ROOF_TILE => [0.64, 0.33, 0.28],
-        blocks::WHITE_WOOL => [0.90, 0.90, 0.88],
-        blocks::GLASS => [0.76, 0.88, 0.92],
-        blocks::LIGHT_BLOCK => [0.96, 0.92, 0.68],
-        blocks::WHEAT_FIRST..=blocks::WHEAT_MATURE => [0.76, 0.68, 0.30],
-        blocks::POTATO_FIRST..=blocks::POTATO_MATURE
-        | blocks::CARROT_FIRST..=blocks::CARROT_MATURE => [0.38, 0.59, 0.27],
-        blocks::FURNACE => [0.46, 0.46, 0.48],
-        blocks::DOOR_LOWER_FIRST..=blocks::DOOR_UPPER => [0.58, 0.42, 0.25],
-        blocks::TORCH_STANDING..=blocks::TORCH_WALL_NEG_Z => [0.92, 0.76, 0.34],
-        blocks::BED_FOOT_SOUTH..=blocks::BED_HEAD_EAST => [0.72, 0.24, 0.24],
-        other => {
-            let hash = u32::from(other)
+    match blocks::block_id(material) {
+        Some(BlockId::Grass | BlockId::ShortGrass) => [0.43, 0.66, 0.30],
+        Some(BlockId::Dirt | BlockId::Farmland) => [0.54, 0.38, 0.25],
+        Some(BlockId::Stone | BlockId::SmoothStone) => [0.52, 0.54, 0.56],
+        Some(BlockId::Cobblestone | BlockId::StoneBrick) => [0.48, 0.49, 0.51],
+        Some(BlockId::MossyCobblestone) => [0.43, 0.52, 0.41],
+        Some(BlockId::Bedrock) => [0.22, 0.23, 0.25],
+        Some(BlockId::CoalOre) => [0.36, 0.37, 0.39],
+        Some(BlockId::IronOre) => [0.60, 0.55, 0.50],
+        Some(BlockId::IronBlock) => [0.80, 0.82, 0.84],
+        Some(BlockId::Sand) => [0.84, 0.79, 0.58],
+        Some(BlockId::Gravel) => [0.56, 0.54, 0.52],
+        Some(BlockId::Clay) => [0.61, 0.65, 0.70],
+        Some(BlockId::OakLog | BlockId::Workbench | BlockId::Chest) => [0.46, 0.33, 0.20],
+        Some(BlockId::OakPlanks) => [0.68, 0.53, 0.34],
+        Some(BlockId::Leaves | BlockId::Sapling) => [0.28, 0.52, 0.24],
+        Some(BlockId::SnowBlock | BlockId::SnowLayer) => [0.91, 0.94, 0.98],
+        Some(BlockId::Water) => [0.20, 0.46, 0.76],
+        Some(BlockId::Brick | BlockId::RoofTile) => [0.64, 0.33, 0.28],
+        Some(BlockId::WhiteWool) => [0.90, 0.90, 0.88],
+        Some(BlockId::Glass) => [0.76, 0.88, 0.92],
+        Some(BlockId::LightBlock) => [0.96, 0.92, 0.68],
+        Some(BlockId::Wheat) => [0.76, 0.68, 0.30],
+        Some(BlockId::Potato | BlockId::Carrot) => [0.38, 0.59, 0.27],
+        Some(BlockId::Furnace) => [0.46, 0.46, 0.48],
+        Some(BlockId::Door) => [0.58, 0.42, 0.25],
+        Some(BlockId::Torch) => [0.92, 0.76, 0.34],
+        Some(BlockId::Bed) => [0.72, 0.24, 0.24],
+        Some(BlockId::Air | BlockId::Barrier) | None => {
+            let hash = u32::from(material)
                 .wrapping_mul(2_654_435_761)
                 .wrapping_add(1_013_904_223);
             let r = 0.35 + ((hash & 0xFF) as f32 / 255.0) * 0.45;
