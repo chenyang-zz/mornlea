@@ -232,43 +232,42 @@ impl ContainerClickState {
         if self.drag.is_some() {
             return None;
         }
+        if let HitTarget::Slot(slot) = target
+            && button == MouseClickButton::Left
+            && !shift
+        {
+            let is_double = self.last_left_click.is_some_and(|(at, prev_slot)| {
+                prev_slot == slot && now_ms.saturating_sub(at) < DOUBLE_CLICK_WINDOW_MS
+            });
+            if is_double {
+                self.last_left_click = None;
+                return Some(MenuAction::PickupAll { slot });
+            }
+            self.last_left_click = Some((now_ms, slot));
+        } else {
+            self.last_left_click = None;
+        }
+
         if state.carried() == ItemStack::EMPTY {
             return match target {
-                HitTarget::Outside | HitTarget::Panel => {
-                    self.last_left_click = None;
-                    None
-                }
+                HitTarget::Outside | HitTarget::Panel => None,
                 HitTarget::Slot(slot) => match button {
-                    MouseClickButton::Left => {
-                        if shift {
-                            self.last_left_click = None;
-                            Some(MenuAction::QuickMove { slot })
-                        } else {
-                            self.last_left_click = Some((now_ms, slot));
-                            Some(MenuAction::Pickup {
-                                slot,
-                                primary: true,
-                            })
-                        }
-                    }
-                    MouseClickButton::Right => {
-                        self.last_left_click = None;
-                        Some(MenuAction::Pickup {
-                            slot,
-                            primary: false,
-                        })
-                    }
+                    MouseClickButton::Left if shift => Some(MenuAction::QuickMove { slot }),
+                    MouseClickButton::Left => Some(MenuAction::Pickup {
+                        slot,
+                        primary: true,
+                    }),
+                    MouseClickButton::Right => Some(MenuAction::Pickup {
+                        slot,
+                        primary: false,
+                    }),
                 },
             };
         }
 
         match target {
-            HitTarget::Panel => {
-                self.last_left_click = None;
-                None
-            }
+            HitTarget::Panel => None,
             HitTarget::Outside => {
-                self.last_left_click = None;
                 self.drag = Some(ActiveDrag {
                     mode: button.drag_mode(),
                     slots: Vec::new(),
@@ -276,18 +275,6 @@ impl ContainerClickState {
                 None
             }
             HitTarget::Slot(slot) => {
-                if button == MouseClickButton::Left && !shift {
-                    let is_double = self.last_left_click.is_some_and(|(at, prev_slot)| {
-                        prev_slot == slot && now_ms.saturating_sub(at) < DOUBLE_CLICK_WINDOW_MS
-                    });
-                    if is_double {
-                        self.last_left_click = None;
-                        return Some(MenuAction::PickupAll { slot });
-                    }
-                    self.last_left_click = Some((now_ms, slot));
-                } else {
-                    self.last_left_click = None;
-                }
                 let mut slots = Vec::new();
                 if !shift && slot_accepts_drag(kind, state, slot, &slots) {
                     slots.push(slot);

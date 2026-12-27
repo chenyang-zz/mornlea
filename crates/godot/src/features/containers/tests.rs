@@ -1496,4 +1496,41 @@ fn double_click_pickup_all_fires_immediately_without_starting_drag() {
         clicks.on_mouse_release(&carried, HitTarget::Slot(10), MouseClickButton::Left, true),
         vec![MenuAction::QuickMove { slot: 10 }]
     );
+
+    assert_eq!(
+        clicks.on_mouse_press(
+            ScreenKind::Inventory,
+            &empty,
+            HitTarget::Slot(10),
+            MouseClickButton::Left,
+            false,
+            900,
+        ),
+        Some(MenuAction::Pickup {
+            slot: 10,
+            primary: true,
+        })
+    );
+    assert!(
+        clicks
+            .on_mouse_release(&empty, HitTarget::Slot(10), MouseClickButton::Left, false)
+            .is_empty()
+    );
+    assert_eq!(
+        clicks.on_mouse_press(
+            ScreenKind::Inventory,
+            &empty,
+            HitTarget::Slot(10),
+            MouseClickButton::Left,
+            false,
+            1020,
+        ),
+        Some(MenuAction::PickupAll { slot: 10 })
+    );
+    assert!(!clicks.is_dragging());
+    assert!(
+        clicks
+            .on_mouse_release(&empty, HitTarget::Slot(10), MouseClickButton::Left, false)
+            .is_empty()
+    );
 }
