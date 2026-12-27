@@ -153,4 +153,4 @@ Contributor rules live in [AGENTS.md](AGENTS.md).
 
 Mornlea is licensed under [MIT](LICENSE).
 
-The bundled default block textures are a renamed subset of [Pastelcraft](https://modrinth.com/resourcepack/pastelcraft) by XradicalD (Square Dreams), also MIT. Attribution and provenance records live in [assets/packs/pastelcraft/ATTRIBUTION.md](assets/packs/pastelcraft/ATTRIBUTION.md). Unmapped slots fall back to procedural textures.
+[Pastelcraft](https://modrinth.com/resourcepack/pastelcraft) by XradicalD (Square Dreams, MIT) is Mornlea's default texture set for block textures and tool icons (with broken tool atlas layers derived deterministically from the intact icons). Attribution and provenance records live in [assets/packs/pastelcraft/ATTRIBUTION.md](assets/packs/pastelcraft/ATTRIBUTION.md). Unmapped slots fall back to procedural textures.
