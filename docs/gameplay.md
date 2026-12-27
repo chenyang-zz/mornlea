@@ -19,6 +19,7 @@ See the [README](../README.md) to build and launch Mornlea, and [compatibility.m
 | `Enter` or `T` | Open chat or send a message |
 | Backspace | Delete a character in chat |
 | Tab | Release or recapture the mouse during play |
+| `F1` | Toggle HUD visibility |
 | `F5` | Cycle first person, third person behind, and third person front |
 | Esc | Close the active panel, cancel chat, or toggle the pause menu |
 | `F3` | Toggle the debug panel when launched with `--dev` |
@@ -42,7 +43,8 @@ To move a full stack, left-click the source and destination slots in order. Righ
 | 1 chest | 3x3 ring of oak planks with an empty center |
 | 3 wood doors | 2 columns of 3 oak planks each |
 | 1 loaf of bread | 3 wheat in a horizontal row |
-| 1 bed | Top row of 3 wheat, empty middle row, bottom row of 3 oak planks |
+| 1 bed | Top row of 3 white wool above 3 oak planks (or 3 wheat, empty middle row, 3 oak planks) |
+| 1 bow | 3 sticks in a curved column beside 3 white wool in a 3x3 workbench grid |
 | 1 bucket | 2 iron ingots in the top corners and 1 centered below them |
 | 4 iron armor pieces | Standard helmet (5 ingots), chestplate (8), leggings (7), and boots (4) shapes |
 | 1 iron block / 9 iron ingots | 3x3 grid of iron ingots to pack, or 1 iron block to unpack |
@@ -63,9 +65,9 @@ Doors require two clear vertical cells and toggle on right-click. Beds require t
 
 Break short grass for a chance to collect wheat seeds. Nightwalkers killed by players have a rare chance to drop potatoes or carrots. Right-click dirt or grass with a hoe to till farmland. Plant wheat seeds, potatoes, or carrots on farmland near water with open sky overhead. Craft bones from bone throwers into bone meal to advance crop growth, or break mature crops to harvest them.
 
-Hold right-click with food selected when your hunger bar is below full. Eat bread from wheat or cooked beef from cattle. Monitor your oxygen bar underwater.
+Hold right-click with food selected when your hunger bar is below full. Eat bread from wheat or cooked beef from cattle. Monitor your oxygen bar underwater. In freezing temperatures (`-10 C` or below), stand near a furnace, torch, or light block or wear intact iron armor to prevent hypothermia damage.
 
-Nightwalkers close in for melee attacks. Bone throwers attack at range and can drop bows and bones. Keep arrows in your inventory to shoot a bow. Right-click an iron armor piece to equip it.
+Nightwalkers close in for melee attacks. Watch the crosshair recharge bar and ready mark over targets within melee reach. Bone throwers attack at range and can drop bows and bones. Keep arrows in your inventory to shoot a bow. Right-click an iron armor piece to equip it.
 
 On death, you drop carried items and equipped armor. Any items that do not fit as world drops stay in your inventory. You respawn with full health and hunger at the world spawn or an intact bed respawn point.
 
@@ -73,7 +75,7 @@ On death, you drop carried items and equipped armor. Any items that do not fit a
 
 When companions are configured on the server, open chat and type `@name command`. Use the companion's exact case-sensitive name followed by a request to go to a location, follow, mine, or place blocks (`go_to`, `follow`, `mine`, and `place`). Each companion executes one task at a time and posts status updates in chat. Send `@name stop` (or `@name 停止`) to end an active follow task. See [configuration.md](configuration.md) to configure companions.
 
-Server chat also accepts slash commands: `/help`, `/time query`, and `/difficulty` (query) work for all active players, while `/time set <day|noon|night|midnight|ticks>`, `/weather <clear|rain|thunder>`, `/difficulty <peaceful|easy|normal|hard>`, `/give <item_id_or_name> [count]`, and `/tp <x> <y> <z>` require operator privileges (granted automatically to the first admitted player). `/give` and `/tp` require a living player, and `/tp` checks that the target chunk is loaded and unobstructed before waking any sleeper and moving the player.
+Server chat also accepts slash commands: `/help`, `/time query`, `/difficulty` (query), and `/dimension` (query) work for all active players, while `/time set <day|noon|night|midnight|ticks>`, `/weather <clear|rain|thunder>`, `/difficulty <peaceful|easy|normal|hard>`, `/dimension <overworld|depths>`, `/give <item_id_or_name> [count]`, and `/tp [overworld|depths] <x> <y> <z>` require operator privileges (granted automatically to the first admitted player). `/dimension <overworld|depths>`, `/give`, and `/tp` require a living player. Same-dimension `/tp` checks that the target chunk is loaded and unobstructed before waking any sleeper and moving the player. Cross-dimension `/dimension` and `/tp` land immediately when the target chunk is ready or transition through safe chunk restoration.
 
 ## Pausing, disconnecting, difficulty, and saving
 
