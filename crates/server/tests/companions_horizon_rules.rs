@@ -350,3 +350,134 @@ fn plan_validation_rejects_silk_touch_only_blocks_while_runtime_mining_breaks_le
         );
     }
 }
+
+#[test]
+fn companion_mining_applies_multi_drop_ore_yields_and_capacity_preflight() {
+    use domain::blocks::{
+        COPPER_ORE, DEEPSLATE_COPPER_ORE, DEEPSLATE_LAPIS_ORE, DEEPSLATE_REDSTONE_ORE, LAPIS_ORE,
+        REDSTONE_ORE,
+    };
+    use domain::items::{
+        ITEM_IRON_PICKAXE, ITEM_LAPIS_LAZULI, ITEM_RAW_COPPER, ITEM_REDSTONE, ITEM_STONE,
+        ITEM_STONE_PICKAXE,
+    };
+
+    let id = CompanionId::try_from_bytes(uuid(12)).unwrap();
+    let actor = ActorKey::Companion(id);
+    let target = BlockPos::new(2, 65, 0);
+
+    for (block, tool, tool_dur, expected_item, min_count, max_count) in [
+        (
+            COPPER_ORE,
+            ITEM_STONE_PICKAXE,
+            131,
+            ITEM_RAW_COPPER,
+            2u8,
+            5u8,
+        ),
+        (
+            DEEPSLATE_COPPER_ORE,
+            ITEM_STONE_PICKAXE,
+            131,
+            ITEM_RAW_COPPER,
+            2,
+            5,
+        ),
+        (REDSTONE_ORE, ITEM_IRON_PICKAXE, 250, ITEM_REDSTONE, 4, 5),
+        (
+            DEEPSLATE_REDSTONE_ORE,
+            ITEM_IRON_PICKAXE,
+            250,
+            ITEM_REDSTONE,
+            4,
+            5,
+        ),
+        (LAPIS_ORE, ITEM_STONE_PICKAXE, 131, ITEM_LAPIS_LAZULI, 4, 9),
+        (
+            DEEPSLATE_LAPIS_ORE,
+            ITEM_STONE_PICKAXE,
+            131,
+            ITEM_LAPIS_LAZULI,
+            4,
+            9,
+        ),
+    ] {
+        let mut counts = std::collections::BTreeSet::new();
+        for sample in 0..24u64 {
+            let mut state = authority();
+            let mut ctx = TickContext::harness(&mut state, TickBudget::full());
+            let mut e = env();
+            e.seed = 200 + sample as i64;
+            e.next_tick = sample * 17 + 1;
+            ctx.stage(RuleEffect::Environment(e)).unwrap();
+            ctx.stage(RuleEffect::Actor(companion_actor(id, [0.5, 64.0, 0.5])))
+                .unwrap();
+            ctx.preload_inventory(actor, inventory_with(tool, 1, tool_dur));
+            for x in 0..=2 {
+                for y in 64..=66 {
+                    ctx.preload_block(obs(BlockPos::new(x, y, 0), AIR));
+                }
+            }
+            ctx.preload_block(obs(target, block));
+
+            let resolved = resolve_companion_mine(id, target, &ctx.read())
+                .unwrap_or_else(|err| panic!("companion mine block {block} failed: {err:?}"));
+            ctx.transaction().try_mine(resolved).unwrap();
+            let inv = ctx.read().inventory(actor).unwrap();
+            let total: u8 = inv
+                .slots
+                .iter()
+                .filter(|slot| slot.item == expected_item)
+                .map(|slot| slot.count)
+                .sum();
+            assert!(
+                (min_count..=max_count).contains(&total),
+                "companion yield {total} outside {min_count}..={max_count} for block {block}"
+            );
+            counts.insert(total);
+        }
+        assert!(
+            counts.len() >= 2,
+            "companion ore yield for block {block} should vary across seeds/ticks, got {counts:?}"
+        );
+    }
+
+    let mut state = authority();
+    let mut ctx = TickContext::harness(&mut state, TickBudget::full());
+    ctx.stage(RuleEffect::Environment(env())).unwrap();
+    ctx.stage(RuleEffect::Actor(companion_actor(id, [0.5, 64.0, 0.5])))
+        .unwrap();
+    let mut almost_full = InventoryRecord::empty();
+    almost_full.slots = [storage::ItemStack {
+        item: ITEM_STONE,
+        count: 64,
+        durability: 0,
+    }; 36];
+    almost_full.slots[0] = storage::ItemStack {
+        item: ITEM_STONE_PICKAXE,
+        count: 1,
+        durability: 131,
+    };
+    almost_full.slots[1] = storage::ItemStack {
+        item: ITEM_RAW_COPPER,
+        count: 63,
+        durability: 0,
+    };
+    ctx.preload_inventory(actor, almost_full);
+    for x in 0..=2 {
+        for y in 64..=66 {
+            ctx.preload_block(obs(BlockPos::new(x, y, 0), AIR));
+        }
+    }
+    ctx.preload_block(obs(target, COPPER_ORE));
+    assert_eq!(
+        resolve_companion_mine(id, target, &ctx.read()),
+        Err(RuleReject::Wire(RejectReason::HotbarFull)),
+        "only 1 slot space remains, so copper's 2..=5 yield must fail capacity preflight"
+    );
+    assert_eq!(
+        ctx.read().block(Dimension::OVERWORLD, target),
+        Some(COPPER_ORE),
+        "failed capacity preflight must leave the ore block untouched"
+    );
+}
