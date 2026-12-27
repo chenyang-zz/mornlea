@@ -22,20 +22,45 @@ impl AuthorityState {
         self.companion.chat.take_decided()
     }
 
-    pub(crate) fn push_system_chat(&mut self, session: SessionKey, message: &str) {
+    pub(crate) fn push_system_chat(
+        &mut self,
+        session: SessionKey,
+        message: &str,
+    ) -> Result<(), ServerError> {
         let Some(record) = self
             .sessions
             .get(&session)
             .filter(|record| record.phase == SessionPhase::Active)
         else {
-            return;
+            return Ok(());
         };
-        let Ok(display_name) = DisplayName::try_from_canonical(record.display_name.clone()) else {
-            return;
-        };
-        let Ok(text) = domain::SpeechText::try_from_canonical(message.to_owned()) else {
-            return;
-        };
+        let display_name =
+            DisplayName::try_from_canonical(record.display_name.clone()).map_err(|_| {
+                ServerError::InvalidInput {
+                    field: "display_name",
+                }
+            })?;
+        let text = domain::SpeechText::try_from_canonical(message.to_owned())
+            .map_err(|_| ServerError::InvalidInput { field: "message" })?;
+        let next_total =
+            self.companion
+                .chat
+                .decided
+                .len()
+                .checked_add(1)
+                .ok_or(ServerError::Capacity {
+                    resource: Resource::Commands,
+                    limit: MAX_DECIDED_FACTS,
+                    observed: usize::MAX,
+                })?;
+        let usable = u64::MAX.saturating_sub(self.companion.next_chat_event_id);
+        if (next_total as u64) > usable {
+            return Err(ServerError::Capacity {
+                resource: Resource::Commands,
+                limit: usize::MAX,
+                observed: usize::MAX,
+            });
+        }
         let fact = DecidedChatFact::sender_only(
             record.player_id,
             display_name,
@@ -45,7 +70,7 @@ impl AuthorityState {
                 text,
             },
         );
-        let _ = self.companion.chat.push_decided(fact);
+        self.companion.chat.push_decided(fact)
     }
 
     pub(crate) fn prepare_companion_chat(&mut self) -> Result<(), ServerError> {
@@ -164,159 +189,6 @@ impl AuthorityState {
             }
         }
         self.companion.chat.promote_heads()
-    }
-
-    fn execute_slash_command(
-        &mut self,
-        session: SessionKey,
-        player_id: PlayerId,
-        raw: &str,
-    ) -> crate::rules::slash_commands::SlashOutcome {
-        use crate::rules::slash_commands::{
-            HELP_TEXT, SlashCommand, SlashOutcome, WEATHER_COMMAND_DURATION_TICKS,
-            day_phase_offset_for, display_time, item_label, parse_slash_command,
-        };
-        let command = match parse_slash_command(raw) {
-            Ok(command) => command,
-            Err(message) => return SlashOutcome::reply(message),
-        };
-        if command.requires_operator() && !self.is_operator(player_id) {
-            return SlashOutcome::reply("Permission denied: operator privileges required.");
-        }
-        if command.requires_alive_actor()
-            && self
-                .residents
-                .actors
-                .iter()
-                .find(|a| a.key == ActorKey::Player(session))
-                .is_some_and(|a| a.lifecycle == ActorLifecycle::Dead || a.survival.health() == 0)
-        {
-            return SlashOutcome::reply("Cannot use this command while dead.");
-        }
-        match command {
-            SlashCommand::Help => SlashOutcome::reply(HELP_TEXT),
-            SlashCommand::TimeSet(ticks) => {
-                let initial = self.initial_environment(RuleTunables::source_defaults());
-                let env = self.residents.environment.get_or_insert(initial);
-                env.day_phase_offset =
-                    day_phase_offset_for(env.world_time, env.season_offset, ticks);
-                SlashOutcome::broadcast(format!("Time set to {ticks}."))
-            }
-            SlashCommand::TimeQuery => {
-                let env =
-                    self.residents.environment.clone().unwrap_or_else(|| {
-                        self.initial_environment(RuleTunables::source_defaults())
-                    });
-                let phase = display_time(env.world_time, env.day_phase_offset, env.season_offset);
-                SlashOutcome::reply(format!("Time is {phase} (world_time={}).", env.world_time))
-            }
-            SlashCommand::Weather(weather) => {
-                let initial = self.initial_environment(RuleTunables::source_defaults());
-                let env = self.residents.environment.get_or_insert(initial);
-                env.weather = weather;
-                env.weather_remaining = WEATHER_COMMAND_DURATION_TICKS;
-                let label = match weather {
-                    Weather::Clear => "clear",
-                    Weather::Rain => "rain",
-                    Weather::Thunder => "thunder",
-                };
-                SlashOutcome::broadcast(format!("Weather set to {label}."))
-            }
-            SlashCommand::Difficulty(difficulty) => {
-                let initial = self.initial_environment(RuleTunables::source_defaults());
-                let env = self.residents.environment.get_or_insert(initial);
-                env.difficulty = difficulty.to_wire();
-                self.metadata.difficulty = difficulty.to_wire();
-                let label = match difficulty {
-                    crate::rules::player_survival::SurvivalDifficulty::Peaceful => "peaceful",
-                    crate::rules::player_survival::SurvivalDifficulty::Easy => "easy",
-                    crate::rules::player_survival::SurvivalDifficulty::Normal => "normal",
-                    crate::rules::player_survival::SurvivalDifficulty::Hard => "hard",
-                };
-                SlashOutcome::broadcast(format!("Difficulty set to {label}."))
-            }
-            SlashCommand::Give(stack) => {
-                let actor = ActorKey::Player(session);
-                let Some(inv) = self.residents.inventories.get_mut(&actor) else {
-                    return SlashOutcome::reply("Player inventory unavailable.");
-                };
-                let (slots, leftover) =
-                    crate::rules::menu::transfer::insert_into_inventory(inv.slots, stack);
-                let granted = stack.count.saturating_sub(leftover.count);
-                if granted == 0 {
-                    return SlashOutcome::reply("Inventory full.");
-                }
-                inv.slots = slots;
-                SlashOutcome::reply(format!("Gave {granted}x {}.", item_label(stack.item)))
-            }
-            SlashCommand::Teleport(target) => {
-                let actor_key = ActorKey::Player(session);
-                let Some(index) = self
-                    .residents
-                    .actors
-                    .iter()
-                    .position(|a| a.key == actor_key && a.lifecycle == ActorLifecycle::Active)
-                else {
-                    return SlashOutcome::reply("Player actor unavailable.");
-                };
-                let dimension = self.residents.actors[index].dimension;
-                let [x, y, z] = target.get();
-                let target_chunk = ChunkKey {
-                    dimension,
-                    pos: ChunkPos::new((x.floor() as i32) >> 4, (z.floor() as i32) >> 4),
-                };
-                let missing_runtime = !self.residents.runtimes.contains_key(&actor_key);
-                let new_runtime = {
-                    let Ok(view) = self.settled_read() else {
-                        return SlashOutcome::reply("Teleport failed.");
-                    };
-                    if !view.ready_chunk(target_chunk) {
-                        return SlashOutcome::reply("Target chunk is not loaded.");
-                    }
-                    let Ok(space) =
-                        crate::core::actor_placement::body_space(&view, dimension, [x, y, z])
-                    else {
-                        return SlashOutcome::reply("Teleport failed.");
-                    };
-                    if !space.ready {
-                        return SlashOutcome::reply("Target chunk is not loaded.");
-                    }
-                    if !space.free {
-                        return SlashOutcome::reply("Target position is obstructed.");
-                    }
-                    if missing_runtime {
-                        let Ok(runtime) = crate::rules::player_survival::merged_runtime(
-                            &view,
-                            &self.residents.actors[index],
-                        ) else {
-                            return SlashOutcome::reply("Teleport failed.");
-                        };
-                        Some(runtime)
-                    } else {
-                        None
-                    }
-                };
-                if let Some(runtime) = new_runtime {
-                    self.residents.runtimes.insert(actor_key, runtime);
-                }
-                let zero = FiniteVec3::try_new([0.0; 3]).expect("zero velocity is finite");
-                let actor = &mut self.residents.actors[index];
-                actor.motion = MotionState::new(domain::MotionStateParts {
-                    position: target,
-                    velocity: zero,
-                    on_ground: false,
-                });
-                if let ActorBody::Player(save) = &mut actor.body {
-                    save.current.position = [x, y, z];
-                }
-                if let Some(runtime) = self.residents.runtimes.get_mut(&actor_key) {
-                    runtime.reset = true;
-                    runtime.fall_distance = 0.0;
-                }
-                self.residents.sleeping.remove(&session);
-                SlashOutcome::reply(format!("Teleported to {x:.1} {y:.1} {z:.1}."))
-            }
-        }
     }
 
     pub(in super::super) fn apply_chat_stop(

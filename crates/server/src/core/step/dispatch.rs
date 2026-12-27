@@ -132,7 +132,7 @@ pub(super) fn dispatch_rows(
                 }
             }
             Ok(sleep::SleepEnterOutcome::Refused(reason)) => {
-                context.push_system_chat(interaction.session, reason.message());
+                context.push_system_chat(interaction.session, reason.message())?;
             }
             Err(ServerError::InvalidInput { .. }) => {}
             Err(error) => return Err(error),

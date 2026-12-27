@@ -553,3 +553,74 @@ fn bed_refusals_emit_sender_only_feedback_and_non_bed_hits_stay_silent() {
         )]
     );
 }
+
+#[test]
+fn bed_refusal_feedback_propagates_capacity_overflow_instead_of_dropping() {
+    let mut state = authority();
+    let alice = admit_player(&mut state, 1, "Alice");
+    let bed_foot = BlockPos::new(5, 1, 3);
+    let bed_head = BlockPos::new(5, 1, 4);
+    let key = ChunkKey {
+        dimension: Dimension::OVERWORLD,
+        pos: ChunkPos::new(0, 0),
+    };
+    let chunk = flat_chunk_with_blocks(&[
+        (bed_foot, domain::blocks::BED_FOOT_SOUTH),
+        (bed_head, domain::blocks::BED_HEAD_SOUTH),
+    ]);
+    let mut ctx = TickContext::restage(&mut state, TickBudget::full());
+    ctx.preload_ready_chunk(server::core::world::ReadyChunk::try_new(key, 1, 1, chunk).unwrap());
+    ctx.stage(RuleEffect::Environment(EnvironmentState {
+        seed: 0,
+        next_tick: 0,
+        world_time: 6_000,
+        day_phase_offset: 0,
+        season_offset: 0,
+        weather: domain::Weather::Clear,
+        weather_remaining: 1000,
+        difficulty: 0,
+        tunables: RuleTunables::source_defaults(),
+    }))
+    .unwrap();
+    ctx.stage(RuleEffect::Actor(wire_player_actor(
+        alice,
+        1,
+        "Alice",
+        [5.5, 1.0, 5.5],
+    )))
+    .unwrap();
+    ctx.preload_inventory(ActorKey::Player(alice), InventoryRecord::empty());
+    let residents = ctx.resident_snapshot();
+    drop(ctx);
+    state.commit_residents(residents);
+
+    let day_look = look_at([5.5, 2.62, 5.5], [5.5, 1.3, 3.5]);
+    let help = domain::CommandText::try_from_canonical("/help".to_owned()).unwrap();
+    for _ in 0..256 {
+        state
+            .submit(
+                alice,
+                protocol::PlayIntent::Chat(domain::ChatIntent::try_new(help.clone()).unwrap()),
+            )
+            .unwrap();
+    }
+    for seq in 1..=5 {
+        state
+            .submit(
+                alice,
+                protocol::PlayIntent::Sequenced {
+                    sequence: seq,
+                    command: domain::Command::SleepBed(day_look),
+                },
+            )
+            .unwrap();
+    }
+    let err = state.advance_tick_full().unwrap_err();
+    assert!(matches!(
+        err,
+        ServerError::Capacity {
+            resource: Resource::Commands,
+            ..
+        }
+    ));
+}

@@ -138,7 +138,12 @@ impl AuthorityState {
             self.residents.player_slots.insert(session, slot);
             self.source_players.entries.insert(session, prepared.entry);
         }
-        self.sessions.get_mut(&session).unwrap().phase = SessionPhase::Active;
+        let player_id = {
+            let record = self.sessions.get_mut(&session).unwrap();
+            record.phase = SessionPhase::Active;
+            record.player_id
+        };
+        self.assign_first_operator(player_id);
         Ok(())
     }
 
@@ -424,11 +429,17 @@ impl AuthorityState {
             },
         );
         self.current_sessions.insert(key);
-        if !self.auto_op_assigned {
-            self.auto_op_assigned = true;
-            self.operators.insert(login.player_id());
+        if phase == SessionPhase::Active {
+            self.assign_first_operator(login.player_id());
         }
         self.occupied += 1;
         Ok(key)
+    }
+
+    fn assign_first_operator(&mut self, player_id: PlayerId) {
+        if !self.auto_op_assigned {
+            self.auto_op_assigned = true;
+            self.operators.insert(player_id);
+        }
     }
 }

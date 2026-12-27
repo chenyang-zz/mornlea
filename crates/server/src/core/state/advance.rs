@@ -23,7 +23,11 @@ impl AuthorityState {
 }
 
 impl<'a> TickContext<'a> {
-    pub(crate) fn push_system_chat(&mut self, session: SessionKey, message: &str) {
-        self.authority.push_system_chat(session, message);
+    pub(crate) fn push_system_chat(
+        &mut self,
+        session: SessionKey,
+        message: &str,
+    ) -> Result<(), ServerError> {
+        self.authority.push_system_chat(session, message)
     }
 }

@@ -390,6 +390,48 @@ fn non_operator_can_query_and_help_but_mutating_commands_are_denied() {
 }
 
 #[test]
+fn failed_prepared_login_does_not_consume_first_operator_assignment() {
+    let mut state = AuthorityState::try_new(
+        ServerLimits::try_new(8, 4096, 512, 64, 64, 1_048_576).unwrap(),
+        0,
+    )
+    .unwrap();
+
+    let login = |tag: u8, name: &str| {
+        let id = player_id(tag);
+        let start = protocol::LoginStart::new(id, name, 8).unwrap();
+        let inbound = protocol::LoginStart::decode_inbound(&start.encode().unwrap()).unwrap();
+        (id, protocol::admit_login(inbound).unwrap())
+    };
+
+    let (failed_id, failed_login) = login(1, "FailedFirst");
+    let failed_session = state.prepare(failed_login, TransportKind::Memory).unwrap();
+    assert!(!state.is_operator(failed_id));
+    state
+        .retire(failed_session, crate::contracts::CloseReason::PeerGone)
+        .unwrap();
+    assert!(!state.is_operator(failed_id));
+
+    let (first_active_id, first_active_login) = login(2, "FirstActive");
+    let first_active_session = state
+        .prepare(first_active_login, TransportKind::Memory)
+        .unwrap();
+    assert!(!state.is_operator(first_active_id));
+    state.install(first_active_session, None).unwrap();
+    assert!(!state.is_operator(first_active_id));
+    state.activate(first_active_session).unwrap();
+    assert!(state.is_operator(first_active_id));
+
+    let (second_active_id, second_active_login) = login(3, "SecondActive");
+    let second_active_session = state
+        .prepare(second_active_login, TransportKind::Memory)
+        .unwrap();
+    state.install(second_active_session, None).unwrap();
+    state.activate(second_active_session).unwrap();
+    assert!(!state.is_operator(second_active_id));
+}
+
+#[test]
 fn dead_player_cannot_use_give_or_teleport() {
     let mut state = AuthorityState::try_new(
         ServerLimits::try_new(8, 4096, 512, 64, 64, 1_048_576).unwrap(),
