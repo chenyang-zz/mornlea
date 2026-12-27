@@ -45,8 +45,8 @@ use std::cell::RefCell;
 
 mod support;
 use support::{
-    placement_overlaps_body, require_air, require_door_support, require_single_cell_support,
-    shape_overlaps_body,
+    placement_overlaps_body, require_air, require_bed_support, require_door_support,
+    require_single_cell_support, shape_overlaps_body,
 };
 mod inventory;
 use inventory::{consume_first_item, consume_hotbar_one, credit_batch, wear_selected_tool};

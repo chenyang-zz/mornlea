@@ -340,3 +340,74 @@ fn invalid_prepared_view_closes_without_any_prior_container_mirror() {
     });
     assert_invalidated(&mut state, owner, other, reference);
 }
+
+#[test]
+fn out_of_range_close_uses_pose_eye_height_and_drops_carried_overflow() {
+    let (mut state, owner, other, reference, _) = opened(ContainerKind::Chest);
+    // Stand on a stone shelf at y=59.0 directly below the chest at (0, 66, -1):
+    // chest center is (0.5, 66.5, -0.5); standing eye is 60.62 (distance 5.88 <= 6.0),
+    // while crouching eye is 60.27 (distance 6.23 > 6.0 -> invalidates!).
+    let mut front = ground_chunk();
+    chest_in_chunk(
+        &mut front,
+        BlockPos::new(0, 66, -1),
+        storage_array(&[(0, ITEM_DIRT, 5)]),
+    );
+    set_cell(&mut front, BlockPos::new(0, 58, -1), domain::blocks::STONE);
+    stage(&mut state, |context| {
+        context.preload_ready_chunk(ReadyChunk::try_new(chunk_key(0, -1), 1, 1, front).unwrap());
+    });
+    prepare_pose(
+        &mut state,
+        owner,
+        [0.5, 59.0, -0.5],
+        ActorLifecycle::Active,
+        Dimension::OVERWORLD,
+    );
+    let stayed_open = state.advance_tick(TickBudget::full()).unwrap();
+    assert!(
+        container_events(&events_for(&stayed_open, owner))
+            .iter()
+            .any(|event| matches!(event, Event::ChestState(_))),
+        "standing eye height stays within reach"
+    );
+
+    stage(&mut state, |context| {
+        let actor = ActorKey::Player(owner);
+        let mut inv = *context.read().inventory(actor).unwrap();
+        inv.slots = [storage(ITEM_DIRT, 64); 36];
+        inv.carried = storage(ITEM_STONE, 3);
+        context.preload_inventory(actor, inv);
+    });
+    submit(
+        &mut state,
+        owner,
+        2,
+        Command::PlayerInput(domain::PlayerControl::new(domain::PlayerControlParts {
+            movement: domain::Movement {
+                move_x: 0,
+                move_z: 0,
+                jump: false,
+            },
+            look: look(0.0, 0.0),
+            actions: domain::HeldActions {
+                primary: false,
+                eating: false,
+                sprinting: false,
+                sneaking: true,
+            },
+        })),
+    );
+
+    assert_invalidated(&mut state, owner, other, reference);
+    let actor = ActorKey::Player(owner);
+    let inv = state.residents().inventories[&actor];
+    assert_eq!(inv.carried, StorageStack::default());
+    let drops = state.residents().drop_records();
+    assert!(
+        drops
+            .iter()
+            .any(|drop| drop.stack == storage(ITEM_STONE, 3)),
+        "carried overflow must drop into the player's chunk when inventory is full"
+    );
+}

@@ -59,6 +59,7 @@ pub struct HostileAux {
     pub look_ticks: u16,
     pub look_yaw: f32,
     pub fresh: bool,
+    pub hurt_by_player: bool,
 }
 
 impl HostileAux {
@@ -76,6 +77,7 @@ impl HostileAux {
             look_ticks: 0,
             look_yaw: 0.0,
             fresh: false,
+            hurt_by_player: false,
         }
     }
 

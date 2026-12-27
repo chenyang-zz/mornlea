@@ -1167,13 +1167,10 @@ fn passive_invulnerability_survives_fleeing_movement() {
     stage_env(&mut ctx, 0);
     let attacker_key = ActorKey::Player(attacker);
     let cow_key = ActorKey::Passive(PassiveId::try_new(20).expect("id"));
-    ctx.stage(RuleEffect::Actor(make_player(
-        attacker,
-        1,
-        [0.5, 1.0, 0.5],
-        true,
-    )))
-    .expect("attacker");
+    let mut attacker_actor = make_player(attacker, 1, [0.5, 1.0, 0.5], true);
+    attacker_actor.look = LookAngles::try_new(0.0, -0.45).expect("look");
+    ctx.stage(RuleEffect::Actor(attacker_actor))
+        .expect("attacker");
     ctx.stage(RuleEffect::Runtime(make_runtime(
         attacker_key,
         true,
@@ -1231,13 +1228,15 @@ fn passive_invulnerability_survives_fleeing_movement() {
         .motion
         .position()
         .get();
-    ctx.stage(RuleEffect::Actor(make_player(
+    let mut repositioned = make_player(
         attacker,
         1,
         [moved_cow[0], moved_cow[1], moved_cow[2] + 1.5],
         true,
-    )))
-    .expect("reposition attacker");
+    );
+    repositioned.look = LookAngles::try_new(0.0, -0.45).expect("look");
+    ctx.stage(RuleEffect::Actor(repositioned))
+        .expect("reposition attacker");
     ctx.stage(RuleEffect::Runtime(make_runtime(
         attacker_key,
         true,

@@ -1279,47 +1279,62 @@ fn placement_preflight_source_partner_readiness_before_fluid() {
 }
 
 #[test]
-fn placement_preflight_floating_bed_succeeds_without_ground_support() {
+fn placement_preflight_bed_requires_solid_support_under_both_halves() {
     let look = LookAngles::try_new(std::f32::consts::PI, 0.0).unwrap();
-    let mut state = authority();
-    let session = state
-        .admit(admitted(1, "Ada"), TransportKind::Memory)
-        .unwrap();
-    let mut context = harness_context(&mut state);
-    let cells = [
-        (BlockPos::new(0, 65, 0), AIR),
-        (BlockPos::new(0, 65, 1), AIR),
-        (BlockPos::new(0, 65, 2), STONE),
-        (BlockPos::new(0, 64, 1), AIR),
-    ];
-    let actor = placement_preflight_source_scene(
-        &mut context,
-        session,
-        [0.5, 64.0, 0.5],
-        look,
-        ITEM_BED,
-        &cells,
-    );
-    let resolved = resolve_place(
-        actor,
-        &PlacementIntent::try_new(look, 0).unwrap(),
-        &context.read(),
-    )
-    .expect("floating bed placement succeeds under Horizon rules");
-    context.transaction().try_place(resolved).unwrap();
-    assert_eq!(
-        context
-            .read()
-            .block(Dimension::OVERWORLD, BlockPos::new(0, 65, 1)),
-        Some(78)
-    );
-    assert_eq!(
-        context
-            .read()
-            .block(Dimension::OVERWORLD, BlockPos::new(0, 65, 0)),
-        Some(82)
-    );
-    assert_eq!(context.read().inventory(actor).unwrap().slots[0].count, 1);
+    for (foot_support, head_support, expected_err) in [
+        (AIR, STONE, Some(RejectReason::InvalidBlock)),
+        (STONE, AIR, Some(RejectReason::InvalidBlock)),
+        (STONE, STONE, None),
+    ] {
+        let mut state = authority();
+        let session = state
+            .admit(admitted(1, "Ada"), TransportKind::Memory)
+            .unwrap();
+        let mut context = harness_context(&mut state);
+        let cells = [
+            (BlockPos::new(0, 65, 0), AIR),
+            (BlockPos::new(0, 65, 1), AIR),
+            (BlockPos::new(0, 65, 2), STONE),
+            (BlockPos::new(0, 64, 1), foot_support),
+            (BlockPos::new(0, 64, 0), head_support),
+        ];
+        let actor = placement_preflight_source_scene(
+            &mut context,
+            session,
+            [0.5, 64.0, 0.5],
+            look,
+            ITEM_BED,
+            &cells,
+        );
+        let result = resolve_place(
+            actor,
+            &PlacementIntent::try_new(look, 0).unwrap(),
+            &context.read(),
+        );
+        match expected_err {
+            Some(reason) => {
+                assert_eq!(result, Err(RuleReject::Wire(reason)));
+                assert_eq!(context.read().inventory(actor).unwrap().slots[0].count, 2);
+            }
+            None => {
+                let resolved = result.expect("bed with solid floor under both halves succeeds");
+                context.transaction().try_place(resolved).unwrap();
+                assert_eq!(
+                    context
+                        .read()
+                        .block(Dimension::OVERWORLD, BlockPos::new(0, 65, 1)),
+                    Some(78)
+                );
+                assert_eq!(
+                    context
+                        .read()
+                        .block(Dimension::OVERWORLD, BlockPos::new(0, 65, 0)),
+                    Some(82)
+                );
+                assert_eq!(context.read().inventory(actor).unwrap().slots[0].count, 1);
+            }
+        }
+    }
 }
 
 #[test]

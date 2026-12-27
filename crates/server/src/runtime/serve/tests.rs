@@ -92,3 +92,86 @@ fn production_serve_source_does_not_call_advance_tick_full() {
         "production serve must enable the trusted observer flag"
     );
 }
+
+#[derive(Clone)]
+struct SharedClock(std::rc::Rc<std::cell::Cell<Instant>>);
+
+impl SharedClock {
+    fn new(start: Instant) -> Self {
+        Self(std::rc::Rc::new(std::cell::Cell::new(start)))
+    }
+
+    fn advance(&self, by: Duration) {
+        self.0.set(self.0.get() + by);
+    }
+}
+
+impl HostClock for SharedClock {
+    fn now(&self) -> Instant {
+        self.0.get()
+    }
+}
+
+#[test]
+fn sustained_overload_tracks_dropped_ticks_and_max_tick_duration() {
+    let clock = SharedClock::new(Instant::now());
+    let ticks = std::cell::Cell::new(0u64);
+    let durations = [
+        Duration::from_millis(75),
+        Duration::from_millis(180),
+        Duration::from_millis(75),
+        Duration::from_millis(60),
+    ];
+    // Arm scheduler first, then advance to the first due instant.
+    let scheduler = HostTickScheduler::new(clock.clone());
+    clock.advance(TICK_PERIOD);
+    let metrics = run_paced_loop(
+        scheduler,
+        |_| ticks.get() >= durations.len() as u64,
+        || {
+            let index = ticks.get() as usize;
+            clock.advance(durations[index]);
+            ticks.set(ticks.get() + 1);
+        },
+        None,
+    );
+    assert_eq!(ticks.get(), durations.len() as u64);
+    assert!(
+        metrics.dropped_ticks > 0,
+        "sustained >50ms ticks must drop periods"
+    );
+    assert_eq!(metrics.max_tick_duration, Duration::from_millis(180));
+}
+
+#[test]
+fn max_ticks_boundary_stops_before_catch_up_when_due_is_two() {
+    let scheduler = HostTickScheduler::new(ManualClock::new(Instant::now()));
+    let ticks = std::cell::Cell::new(0u64);
+    let cap = 3u64;
+    let phase = std::cell::Cell::new(0u8);
+    let metrics = run_paced_loop(
+        scheduler,
+        |sched| {
+            if ticks.get() >= cap {
+                return true;
+            }
+            match phase.get() {
+                0 => sched.clock_mut().advance(TICK_PERIOD),
+                1 => sched.clock_mut().advance(TICK_PERIOD),
+                // Third tick arrives 4 periods late (due == 2), hitting cap after due tick.
+                2 => sched.clock_mut().advance(TICK_PERIOD * 4),
+                _ => {}
+            }
+            phase.set(phase.get().saturating_add(1));
+            false
+        },
+        || ticks.set(ticks.get() + 1),
+        None,
+    );
+    assert_eq!(
+        ticks.get(),
+        cap,
+        "max_ticks cap must stop after the due tick without running the catch-up tick"
+    );
+    assert_eq!(metrics.dropped_ticks, 2);
+}

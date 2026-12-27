@@ -67,6 +67,25 @@ pub(super) fn require_door_support(
     }
 }
 
+/// Enforces full sturdy support beneath both the foot and head cells of a bed.
+pub(super) fn require_bed_support(
+    view: &AuthorityReadView<'_>,
+    dimension: Dimension,
+    foot: BlockPos,
+    head: BlockPos,
+) -> Result<(), RuleReject> {
+    let unavailable = RuleReject::Wire(RejectReason::ChunkNotReady);
+    for cell in [foot, head] {
+        let below = BlockPos::new(
+            cell.x(),
+            cell.y().checked_sub(1).ok_or(unavailable)?,
+            cell.z(),
+        );
+        require_door_support(view, dimension, below)?;
+    }
+    Ok(())
+}
+
 pub(super) fn placement_shape(form: u16) -> Option<[[f32; 3]; 2]> {
     if form == AIR
         || is_fluid(form)

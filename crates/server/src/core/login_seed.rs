@@ -47,7 +47,7 @@ pub fn seed_player(session: SessionKey, save: &PlayerSave) -> Result<SeededPlaye
         oxygen: FULL_OXYGEN,
         hunger: save.hunger,
         saturation_zero: save.saturation == 0.0,
-        armor_points: 0,
+        armor_points: crate::rules::inventory::armor_points(&save.armor),
     })
     .map_err(|_| ServerError::InvalidInput { field: "survival" })?;
     let actor = ActorRecord::try_new(

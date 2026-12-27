@@ -1286,7 +1286,7 @@ fn fixture_case(
 
 #[test]
 fn wrong_tool_clears_without_body_or_drop_capacity() {
-    for block in [2, 10] {
+    for block in [7, 10] {
         fixture_case(AIR, AIR, block, ItemStack::default(), |context, session| {
             let actor = ActorKey::Player(session);
             let target = BlockPos::new(0, 65, 2);

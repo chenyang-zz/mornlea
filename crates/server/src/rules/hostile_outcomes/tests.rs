@@ -150,6 +150,66 @@ fn reach_and_parallel_box() {
 }
 
 #[test]
+fn entity_specific_hitboxes_match_mob_profiles() {
+    use crate::rules::hostile_outcomes::freeze::aabb_distance_with_size;
+    use crate::rules::mobs::{BONE_THROWER_PROFILE, COW_PROFILE, NIGHTWALKER_PROFILE};
+
+    // Cow (0.9w x 1.4h): wider than a player (0.45 half-width) and shorter (1.4 height).
+    assert!(
+        aabb_distance_with_size(
+            [0.40, 1.0, 0.0],
+            [0.0, 0.0, -1.0],
+            [0.0, 0.0, -2.0],
+            COW_PROFILE.width * 0.5,
+            COW_PROFILE.height,
+        )
+        .is_some()
+    );
+    assert!(
+        aabb_distance_with_size(
+            [0.0, 1.6, 0.0],
+            [0.0, 0.0, -1.0],
+            [0.0, 0.0, -2.0],
+            COW_PROFILE.width * 0.5,
+            COW_PROFILE.height,
+        )
+        .is_none()
+    );
+
+    // Nightwalker (0.6w x 1.95h) and BoneThrower (0.6w x 1.99h) extend above 1.8.
+    assert!(
+        aabb_distance_with_size(
+            [0.0, 1.90, 0.0],
+            [0.0, 0.0, -1.0],
+            [0.0, 0.0, -2.0],
+            NIGHTWALKER_PROFILE.width * 0.5,
+            NIGHTWALKER_PROFILE.height,
+        )
+        .is_some()
+    );
+    assert!(
+        aabb_distance_with_size(
+            [0.0, 1.97, 0.0],
+            [0.0, 0.0, -1.0],
+            [0.0, 0.0, -2.0],
+            BONE_THROWER_PROFILE.width * 0.5,
+            BONE_THROWER_PROFILE.height,
+        )
+        .is_some()
+    );
+    assert!(
+        aabb_distance_with_size(
+            [0.0, 1.97, 0.0],
+            [0.0, 0.0, -1.0],
+            [0.0, 0.0, -2.0],
+            NIGHTWALKER_PROFILE.width * 0.5,
+            NIGHTWALKER_PROFILE.height,
+        )
+        .is_none()
+    );
+}
+
+#[test]
 fn actor_ceiling_one_refuses_two_actors() {
     let mut state = unit_authority();
     let mut ctx = TickContext::harness(&mut state, TickBudget::full());
@@ -228,8 +288,8 @@ fn bone_thrower_rolls_and_batch_follow_horizon_ranges() {
         if bow {
             bow_hits += 1;
         }
-        let batch = hostile_loot_batch(1, 42, 4000, id);
-        assert_eq!(batch, hostile_loot_batch(1, 42, 4000, id));
+        let batch = hostile_loot_batch(1, 42, 4000, id, false);
+        assert_eq!(batch, hostile_loot_batch(1, 42, 4000, id, true));
         if bones == 0 && arrows == 0 && !bow {
             saw_empty = true;
             assert!(batch.is_empty());
@@ -272,8 +332,8 @@ fn nightwalker_batch_drops_zero_to_two_rotten_flesh() {
         let count = nightwalker_rotten_flesh_count(7, 4000, id);
         assert!(count <= 2);
         saw[usize::from(count)] = true;
-        let batch = hostile_loot_batch(0, 7, 4000, id);
-        assert_eq!(batch, hostile_loot_batch(7, 7, 4000, id));
+        let batch = hostile_loot_batch(0, 7, 4000, id, false);
+        assert_eq!(batch, hostile_loot_batch(7, 7, 4000, id, false));
         if count == 0 {
             assert!(batch.is_empty());
         } else {
@@ -288,6 +348,45 @@ fn nightwalker_batch_drops_zero_to_two_rotten_flesh() {
         }
     }
     assert!(saw.into_iter().all(|v| v));
+}
+
+#[test]
+fn nightwalker_player_kill_rarely_drops_potato_or_carrot() {
+    let mut potatoes = 0usize;
+    let mut carrots = 0usize;
+    const SAMPLES: u64 = 2000;
+    for id in 1..=SAMPLES {
+        let non_player = hostile_loot_batch(0, 7, 4000, id, false);
+        assert!(
+            non_player
+                .iter()
+                .all(|stack| stack.item != ITEM_POTATO && stack.item != ITEM_CARROT)
+        );
+        let player_kill = hostile_loot_batch(0, 7, 4000, id, true);
+        assert_eq!(player_kill, hostile_loot_batch(0, 7, 4000, id, true));
+        match nightwalker_rare_crop(7, 4000, id) {
+            Some(ITEM_POTATO) => {
+                potatoes += 1;
+                assert!(player_kill.contains(&ItemStack {
+                    item: ITEM_POTATO,
+                    count: 1,
+                    durability: 0,
+                }));
+            }
+            Some(ITEM_CARROT) => {
+                carrots += 1;
+                assert!(player_kill.contains(&ItemStack {
+                    item: ITEM_CARROT,
+                    count: 1,
+                    durability: 0,
+                }));
+            }
+            other => assert!(other.is_none()),
+        }
+    }
+    let total = potatoes + carrots;
+    assert!(potatoes > 0 && carrots > 0);
+    assert!((25..=80).contains(&total), "rare crop hits {total}");
 }
 
 #[test]

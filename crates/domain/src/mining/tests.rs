@@ -30,10 +30,20 @@ fn ticks_to_break(block: u16, held: u16, eye_in_water: bool, on_ground: bool) ->
 
 #[test]
 fn horizon_ground_tick_counts_and_harvest_rules() {
+    // Stone (2) and cobblestone (13) permit slow bare-hand harvest because
+    // Mornlea's frozen 65-item catalog omits Horizon's wooden pickaxe; stone
+    // and iron pickaxes still mine 4x and 6x faster, while ores/furnaces stay gated.
     let cases = [
-        (2, ITEM_NONE, 150, 151, false),
+        (2, ITEM_NONE, 45, 45, true),
         (2, ITEM_STONE_PICKAXE, 12, 12, true),
         (2, ITEM_IRON_PICKAXE, 8, 8, true),
+        (13, ITEM_NONE, 60, 61, true),
+        (13, ITEM_STONE_PICKAXE, 15, 15, true),
+        (13, ITEM_IRON_PICKAXE, 10, 10, true),
+        (7, ITEM_NONE, 300, 301, false),
+        (7, ITEM_STONE_PICKAXE, 23, 23, true),
+        (9, ITEM_NONE, 350, 350, false),
+        (9, ITEM_STONE_PICKAXE, 27, 27, true),
         (3, ITEM_NONE, 15, 15, true),
         (4, ITEM_NONE, 18, 18, true),
         (17, ITEM_NONE, 60, 61, true),

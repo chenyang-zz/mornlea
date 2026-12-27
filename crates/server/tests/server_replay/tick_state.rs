@@ -132,7 +132,7 @@ fn expected_actor(session: SessionKey, save: &PlayerSave) -> ActorRecord {
             oxygen: 300,
             hunger: save.hunger,
             saturation_zero: false,
-            armor_points: 0,
+            armor_points: server::rules::inventory::armor_points(&save.armor),
         })
         .unwrap(),
         ActorBody::Player(save.clone()),
@@ -196,7 +196,7 @@ fn login_session_becomes_actor_on_live_tick() {
     assert_eq!(actor.survival.health(), want.survival.health());
     assert_eq!(actor.survival.hunger(), want.survival.hunger());
     assert_eq!(actor.survival.oxygen(), want.survival.oxygen());
-    assert_eq!(actor.survival.armor_points(), 0);
+    assert_eq!(actor.survival.armor_points(), 6);
     assert_eq!(
         actor.survival.saturation_zero(),
         want.survival.saturation_zero()

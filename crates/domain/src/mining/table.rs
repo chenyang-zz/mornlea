@@ -76,7 +76,10 @@ impl BlockMiningSpec {
 
 const fn build_table() -> [BlockMiningSpec; 90] {
     let mut table = [BlockMiningSpec::UNBREAKABLE; 90];
-    table[2] = BlockMiningSpec::required(1.5, ToolKind::Pickaxe, ToolTier::Hand);
+    // Mornlea's frozen 65-item set has no wooden pickaxe (unlike Horizon), so
+    // stone and cobblestone allow slow bare-hand harvest to reach a stone
+    // pickaxe while ores, iron blocks, and furnaces remain pickaxe-gated.
+    table[2] = BlockMiningSpec::basic(1.5, ToolKind::Pickaxe);
     table[3] = BlockMiningSpec::basic(0.5, ToolKind::Shovel);
     table[4] = BlockMiningSpec::basic(0.6, ToolKind::Shovel);
     table[6] = BlockMiningSpec::required(1.5, ToolKind::Pickaxe, ToolTier::Hand);
@@ -86,7 +89,7 @@ const fn build_table() -> [BlockMiningSpec; 90] {
     table[10] = BlockMiningSpec::required(5.0, ToolKind::Pickaxe, ToolTier::Stone);
     table[11] = BlockMiningSpec::basic(2.5, ToolKind::Axe);
     table[12] = BlockMiningSpec::basic(0.3, ToolKind::None);
-    table[13] = BlockMiningSpec::required(2.0, ToolKind::Pickaxe, ToolTier::Hand);
+    table[13] = BlockMiningSpec::basic(2.0, ToolKind::Pickaxe);
     table[14] = BlockMiningSpec::required(2.0, ToolKind::Pickaxe, ToolTier::Hand);
     table[15] = BlockMiningSpec::basic(0.5, ToolKind::Shovel);
     table[16] = BlockMiningSpec::basic(0.6, ToolKind::Shovel);

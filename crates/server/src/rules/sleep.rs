@@ -121,6 +121,9 @@ pub fn enter(
     let Some((foot, _head)) = bed_half_positions(hit.pos, hit.block) else {
         return Err(REFUSAL);
     };
+    if is_bed_occupied_by_other(ctx, record, interaction.session, dimension, foot) {
+        return Err(REFUSAL);
+    }
     let mut runtime = crate::rules::player_survival::merged_runtime(&ctx.read(), &view_record)?;
     let bench = match runtime.aux {
         ActorAux::Player { workbench, .. } => workbench,
@@ -269,4 +272,4 @@ fn effective_morning_offset(world_time: u64, day_arc: u16, morning_phase: u16) -
 
 mod beds;
 pub(crate) use self::beds::{bed_dir, bed_head_neighbor, is_bed_foot};
-use self::beds::{bed_half_positions, cast_ray, is_bed};
+use self::beds::{bed_half_positions, cast_ray, is_bed, is_bed_occupied_by_other};

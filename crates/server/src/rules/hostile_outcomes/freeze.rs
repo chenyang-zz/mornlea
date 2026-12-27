@@ -83,7 +83,7 @@ pub(super) fn freeze_with_limits(
                 invariant: "combat actor runtime",
             });
         }
-        let body_height = actor_body_height(&view, key);
+        let (half_width, body_height) = crate::rules::mobs::actor_hitbox(&view, actor);
         let prev_combat = runtime.combat;
         let (
             body_identity,
@@ -171,6 +171,7 @@ pub(super) fn freeze_with_limits(
             body_identity,
             dimension: actor.dimension,
             position,
+            half_width,
             body_height,
             on_ground: actor.motion.on_ground(),
             in_water: runtime.locomotion.was_touching_water,
@@ -275,14 +276,16 @@ pub(super) fn freeze_with_limits(
             {
                 continue;
             }
-            if let Some(distance) =
-                aabb_distance_with_height(eye, direction, target.position, target.body_height)
-                && chosen.is_none_or(|(old_idx, current)| {
-                    distance < current
-                        || distance == current
-                            && key_rank(target.key) < key_rank(actors[old_idx].key)
-                })
-            {
+            if let Some(distance) = aabb_distance_with_size(
+                eye,
+                direction,
+                target.position,
+                target.half_width,
+                target.body_height,
+            ) && chosen.is_none_or(|(old_idx, current)| {
+                distance < current
+                    || distance == current && key_rank(target.key) < key_rank(actors[old_idx].key)
+            }) {
                 chosen = Some((target_idx, distance));
             }
         }
@@ -368,17 +371,26 @@ pub(super) fn aabb_distance(
     direction: [f32; 3],
     position: [f32; 3],
 ) -> Option<f32> {
-    aabb_distance_with_height(origin, direction, position, 1.8)
+    aabb_distance_with_size(origin, direction, position, 0.3, 1.8)
 }
 
-pub(super) fn aabb_distance_with_height(
+pub(super) fn aabb_distance_with_size(
     origin: [f32; 3],
     direction: [f32; 3],
     position: [f32; 3],
+    half_width: f32,
     height: f32,
 ) -> Option<f32> {
-    let min = [position[0] - 0.3, position[1], position[2] - 0.3];
-    let max = [position[0] + 0.3, position[1] + height, position[2] + 0.3];
+    let min = [
+        position[0] - half_width,
+        position[1],
+        position[2] - half_width,
+    ];
+    let max = [
+        position[0] + half_width,
+        position[1] + height,
+        position[2] + half_width,
+    ];
     let (mut near, mut far) = (-f32::MAX, f32::MAX);
     for axis in 0..3 {
         if direction[axis].abs() < 1e-6 {

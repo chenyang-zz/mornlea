@@ -1,6 +1,7 @@
 use super::super::companion_chat::{
     Addressed, CompanionChatBook, CompanionChatIssuer, CompanionChatQueueView, CompanionChatTask,
-    DecidedChatFact, MAX_DECIDED_FACTS, MAX_EXTERNAL_LIFECYCLE, STOP_COMMAND, parse_chat_address,
+    DecidedChatFact, MAX_DECIDED_FACTS, MAX_EXTERNAL_LIFECYCLE, is_stop_command,
+    parse_chat_address,
 };
 use super::super::companion_runner::{
     CompanionPathOutcome, CompanionPathRequest, CompanionRunnerOutput, FollowObservation,
@@ -234,8 +235,13 @@ impl AuthorityState {
                     .position(key, reference)?;
                 let tunables = read.environment()?.tunables;
                 let position = actor.motion.position().get();
+                let eye_height = crate::core::actor_motion::actor_eye_height(
+                    &read,
+                    ActorKey::Player(session),
+                    tunables.eye_height(),
+                );
                 let dx = (cell.x() as f32 + 0.5) - position[0];
-                let dy = (cell.y() as f32 + 0.5) - (position[1] + tunables.eye_height());
+                let dy = (cell.y() as f32 + 0.5) - (position[1] + eye_height);
                 let dz = (cell.z() as f32 + 0.5) - position[2];
                 ((dx * dx + dy * dy + dz * dz).sqrt() <= tunables.interaction_reach()).then_some(())
             })()
@@ -244,13 +250,13 @@ impl AuthorityState {
                 invalid.insert(session, reference);
             }
         }
-        for session in invalid.keys() {
-            self.views.remove(session);
-            let actor = ActorKey::Player(*session);
+        for &session in invalid.keys() {
+            self.views.remove(&session);
+            let actor = ActorKey::Player(session);
             if let Some(runtime) = self.residents.runtimes.get_mut(&actor) {
                 runtime.drag = None;
             }
-            if let Some(inv) = self.residents.inventories.get_mut(&actor)
+            let leftover = if let Some(inv) = self.residents.inventories.get_mut(&actor)
                 && inv.carried.item != domain::items::ITEM_NONE
                 && inv.carried.count > 0
             {
@@ -258,9 +264,87 @@ impl AuthorityState {
                     crate::rules::menu::transfer::insert_into_inventory(inv.slots, inv.carried);
                 inv.slots = slots;
                 inv.carried = leftover;
+                (leftover.item != domain::items::ITEM_NONE && leftover.count > 0)
+                    .then_some(leftover)
+            } else {
+                None
+            };
+            if let Some(stack) = leftover
+                && self.try_drop_carried_overflow(session, stack)
+                && let Some(inv) = self.residents.inventories.get_mut(&actor)
+            {
+                inv.carried = storage::ItemStack::default();
             }
         }
         invalid
+    }
+
+    fn try_drop_carried_overflow(
+        &mut self,
+        session: SessionKey,
+        stack: storage::ItemStack,
+    ) -> bool {
+        let actor_key = ActorKey::Player(session);
+        let Some(actor) =
+            self.residents.actors.iter().find(|record| {
+                record.key == actor_key && record.lifecycle == ActorLifecycle::Active
+            })
+        else {
+            return false;
+        };
+        let Ok((chunk_key, _)) = drop_store::location(actor.dimension, actor.motion.position())
+        else {
+            return false;
+        };
+        if !self
+            .residents
+            .ready
+            .get(&chunk_key)
+            .is_some_and(|chunk| chunk.revision < u64::MAX)
+        {
+            return false;
+        }
+        let pickup_delay = self.residents.environment.as_ref().map_or(
+            RuleTunables::source_defaults().player_drop_pickup_delay_ticks(),
+            |env| env.tunables.player_drop_pickup_delay_ticks(),
+        );
+        let Ok(batch) = DropBatch::try_new(
+            DropSource::Panel {
+                session,
+                sequence: self.next_tick,
+            },
+            actor.dimension,
+            actor.motion.position(),
+            vec![stack],
+            pickup_delay,
+        ) else {
+            return false;
+        };
+        let mut next_drops = self
+            .residents
+            .drops
+            .get(&chunk_key)
+            .cloned()
+            .unwrap_or_else(|| DropState::new(chunk_key, [storage::DropSlot::default(); 32]));
+        if next_drops.insert(chunk_key, &batch).is_err() {
+            return false;
+        }
+        let dirty = next_drops.dirty;
+        next_drops.dirty = false;
+        self.residents.drops.insert(chunk_key, next_drops);
+        let chunk = self
+            .residents
+            .ready
+            .get_mut(&chunk_key)
+            .expect("validated ready chunk");
+        chunk.finish_tick(dirty);
+        self.acquisition.committed(
+            chunk_key,
+            chunk.generation,
+            chunk.revision,
+            chunk.payload_estimate(),
+        );
+        true
     }
 
     pub(crate) fn committed_lease(&self, session: SessionKey) -> Option<ViewLease> {

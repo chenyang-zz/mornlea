@@ -44,18 +44,32 @@ impl HostClock for ManualClock {
     }
 }
 
+/// Cumulative overload and tick-duration counters tracked by [`HostTickScheduler`].
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub struct HostTickMetrics {
+    pub dropped_ticks: u64,
+    pub max_tick_duration: Duration,
+}
+
 /// Decides how many production ticks to run for the current host instant.
 #[derive(Debug)]
 pub struct HostTickScheduler<C> {
     clock: C,
     next_due: Instant,
+    dropped_ticks: u64,
+    max_tick_duration: Duration,
 }
 
 impl<C: HostClock> HostTickScheduler<C> {
     /// Arms the first tick one [`TICK_PERIOD`] after `clock.now()`.
     pub fn new(clock: C) -> Self {
         let next_due = clock.now() + TICK_PERIOD;
-        Self { clock, next_due }
+        Self {
+            clock,
+            next_due,
+            dropped_ticks: 0,
+            max_tick_duration: Duration::ZERO,
+        }
     }
 
     pub fn clock(&self) -> &C {
@@ -66,11 +80,32 @@ impl<C: HostClock> HostTickScheduler<C> {
         &mut self.clock
     }
 
+    pub fn dropped_ticks(&self) -> u64 {
+        self.dropped_ticks
+    }
+
+    pub fn max_tick_duration(&self) -> Duration {
+        self.max_tick_duration
+    }
+
+    pub fn record_tick_duration(&mut self, duration: Duration) {
+        if duration > self.max_tick_duration {
+            self.max_tick_duration = duration;
+        }
+    }
+
+    pub fn metrics(&self) -> HostTickMetrics {
+        HostTickMetrics {
+            dropped_ticks: self.dropped_ticks,
+            max_tick_duration: self.max_tick_duration,
+        }
+    }
+
     /// How many ticks to execute now (0, 1, or 2). Updates the schedule.
     ///
-    /// Policy: on time → 1; one period late → 2 (due + one catch-up);
+    /// Policy: on time -> 1; one period late -> 2 (due + one catch-up);
     /// further lateness drops extra periods by snapping `next_due` forward
-    /// without running them.
+    /// without running them and increments `dropped_ticks`.
     pub fn poll(&mut self) -> u8 {
         let now = self.clock.now();
         if now < self.next_due {
@@ -78,8 +113,12 @@ impl<C: HostClock> HostTickScheduler<C> {
         }
         let late = now.duration_since(self.next_due);
         let period_nanos = TICK_PERIOD.as_nanos();
+        let periods_overdue = u64::try_from(late.as_nanos() / period_nanos).unwrap_or(u64::MAX);
         let remainder_nanos = late.as_nanos() % period_nanos;
-        let to_run: u8 = if late >= TICK_PERIOD { 2 } else { 1 };
+        let to_run: u8 = if periods_overdue >= 1 { 2 } else { 1 };
+        self.dropped_ticks = self
+            .dropped_ticks
+            .saturating_add(periods_overdue.saturating_sub(1));
         let until_next = TICK_PERIOD - Duration::from_nanos(remainder_nanos as u64);
         self.next_due = now + until_next;
         to_run
@@ -101,6 +140,7 @@ mod tests {
         sched.clock_mut().advance(TICK_PERIOD);
         assert_eq!(sched.poll(), 1);
         assert_eq!(sched.poll(), 0, "same instant does not double-fire");
+        assert_eq!(sched.dropped_ticks(), 0);
     }
 
     #[test]
@@ -119,6 +159,7 @@ mod tests {
             executed >= 19,
             "executed {executed} ticks in 1s, expected ~20"
         );
+        assert_eq!(sched.dropped_ticks(), 0);
     }
 
     #[test]
@@ -126,8 +167,10 @@ mod tests {
         let mut sched = HostTickScheduler::new(ManualClock::new(origin()));
         sched.clock_mut().advance(TICK_PERIOD);
         assert_eq!(sched.poll(), 1);
+        assert_eq!(sched.dropped_ticks(), 0);
         sched.clock_mut().advance(TICK_PERIOD * 5);
         assert_eq!(sched.poll(), 2, "at most one catch-up plus the due tick");
+        assert_eq!(sched.dropped_ticks(), 3);
         assert_eq!(sched.poll(), 0);
     }
 
@@ -138,8 +181,10 @@ mod tests {
         assert_eq!(sched.poll(), 1);
         sched.clock_mut().advance(TICK_PERIOD * 10);
         assert_eq!(sched.poll(), 2);
+        assert_eq!(sched.dropped_ticks(), 8);
         sched.clock_mut().advance(TICK_PERIOD);
         assert_eq!(sched.poll(), 1, "no backlog remains after the drop");
+        assert_eq!(sched.dropped_ticks(), 8);
     }
 
     #[test]
@@ -149,10 +194,69 @@ mod tests {
             .clock_mut()
             .advance(TICK_PERIOD * u32::MAX + TICK_PERIOD + Duration::from_millis(7));
         assert_eq!(sched.poll(), 2);
+        assert_eq!(sched.dropped_ticks(), u64::from(u32::MAX) - 1);
         assert_eq!(sched.poll(), 0);
         sched.clock_mut().advance(Duration::from_millis(42));
         assert_eq!(sched.poll(), 0);
         sched.clock_mut().advance(Duration::from_millis(1));
         assert_eq!(sched.poll(), 1);
+    }
+
+    #[test]
+    fn exact_due_instant_and_sub_millisecond_jitter_keep_phase_without_drops() {
+        let mut sched = HostTickScheduler::new(ManualClock::new(origin()));
+        // Exact now == next_due boundary fires once without drops.
+        sched.clock_mut().advance(TICK_PERIOD);
+        assert_eq!(sched.poll(), 1);
+        assert_eq!(sched.poll(), 0);
+        assert_eq!(sched.dropped_ticks(), 0);
+
+        // Sub-millisecond early poll stays quiet; crossing by 250us fires once and keeps phase.
+        sched
+            .clock_mut()
+            .advance(TICK_PERIOD - Duration::from_micros(250));
+        assert_eq!(sched.poll(), 0);
+        sched.clock_mut().advance(Duration::from_micros(500));
+        assert_eq!(sched.poll(), 1);
+        assert_eq!(sched.dropped_ticks(), 0);
+
+        // Next due is 49.75ms away, preserving the original 50ms phase grid.
+        sched
+            .clock_mut()
+            .advance(TICK_PERIOD - Duration::from_micros(251));
+        assert_eq!(sched.poll(), 0);
+        sched.clock_mut().advance(Duration::from_micros(1));
+        assert_eq!(sched.poll(), 1);
+        assert_eq!(sched.dropped_ticks(), 0);
+    }
+
+    #[test]
+    fn sustained_over_50ms_overload_tracks_dropped_ticks_and_max_duration() {
+        let mut sched = HostTickScheduler::new(ManualClock::new(origin()));
+        sched.clock_mut().advance(TICK_PERIOD);
+        assert_eq!(sched.poll(), 1);
+        sched.record_tick_duration(Duration::from_millis(65));
+
+        // First tick at t=50ms advances next_due to t=100ms.
+        // 160ms elapsed -> t=210ms (late=110ms, 2 periods overdue -> 2 due, 1 dropped, next_due=250ms).
+        sched.clock_mut().advance(Duration::from_millis(160));
+        assert_eq!(sched.poll(), 2);
+        assert_eq!(sched.dropped_ticks(), 1);
+        sched.record_tick_duration(Duration::from_millis(160));
+        sched.record_tick_duration(Duration::from_millis(80));
+
+        // 240ms elapsed -> t=450ms (late=200ms, 4 periods overdue -> 2 due, 3 dropped).
+        // Total 9 periods in 450ms: 5 executed + 4 dropped = 9.
+        sched.clock_mut().advance(Duration::from_millis(240));
+        assert_eq!(sched.poll(), 2);
+        sched.record_tick_duration(Duration::from_millis(110));
+
+        assert_eq!(
+            sched.metrics(),
+            HostTickMetrics {
+                dropped_ticks: 4,
+                max_tick_duration: Duration::from_millis(160),
+            }
+        );
     }
 }

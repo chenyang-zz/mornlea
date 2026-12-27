@@ -86,6 +86,32 @@ pub(crate) const COW_PROFILE: MobProfile = MobProfile {
     attr_speed: 0.20,
 };
 
+/// Returns `(half_width, height)` for combat and projectile AABB checks.
+pub(crate) fn actor_hitbox(
+    view: &crate::core::state::AuthorityReadView<'_>,
+    actor: &crate::core::contracts::ActorRecord,
+) -> (f32, f32) {
+    match &actor.body {
+        crate::core::contracts::ActorBody::Player(_) => (
+            crate::rules::combat::PLAYER_HALF_WIDTH,
+            crate::core::actor_motion::actor_body_height(view, actor.key),
+        ),
+        crate::core::contracts::ActorBody::Hostile(body) => {
+            let profile = HostileKind::from_wire(body.kind)
+                .unwrap_or(HostileKind::Nightwalker)
+                .profile();
+            (profile.width * 0.5, profile.height)
+        }
+        crate::core::contracts::ActorBody::Passive(_) => {
+            (COW_PROFILE.width * 0.5, COW_PROFILE.height)
+        }
+        crate::core::contracts::ActorBody::Companion(_) => (
+            crate::rules::combat::PLAYER_HALF_WIDTH,
+            crate::core::actor_motion::DEFAULT_BODY_HEIGHT,
+        ),
+    }
+}
+
 pub(crate) const fn splitmix64(mut x: u64) -> u64 {
     x = x.wrapping_add(0x9e37_79b9_7f4a_7c15);
     x = (x ^ (x >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);

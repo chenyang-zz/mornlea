@@ -22,9 +22,61 @@ const fn shaped(
     }
 }
 
+const fn single(input: u16, item: u16, count: u8) -> RecipePattern {
+    shaped(1, 1, [input, 0, 0, 0, 0, 0, 0, 0, 0], item, count, 0, true)
+}
+
+const fn ring(edge: u16, item: u16) -> RecipePattern {
+    shaped(
+        3,
+        3,
+        [edge, edge, edge, edge, 0, edge, edge, edge, edge],
+        item,
+        1,
+        0,
+        true,
+    )
+}
+
+const fn pickaxe(head: u16, item: u16, durability: u16) -> RecipePattern {
+    shaped(
+        3,
+        3,
+        [head, head, head, 0, ITEM_STICK, 0, 0, ITEM_STICK, 0],
+        item,
+        1,
+        durability,
+        false,
+    )
+}
+
+const fn hoe(head: u16, item: u16, durability: u16) -> RecipePattern {
+    shaped(
+        2,
+        3,
+        [head, head, 0, 0, ITEM_STICK, 0, 0, ITEM_STICK, 0],
+        item,
+        1,
+        durability,
+        true,
+    )
+}
+
+const fn sword(blade: u16, item: u16, durability: u16) -> RecipePattern {
+    shaped(
+        1,
+        3,
+        [blade, 0, 0, blade, 0, 0, ITEM_STICK, 0, 0],
+        item,
+        1,
+        durability,
+        true,
+    )
+}
+
 const _: u16 = ITEM_NONE;
 
-pub(super) const RECIPES: [RecipePattern; 25] = [
+pub(super) const RECIPES: [RecipePattern; 31] = [
     shaped(
         2,
         2,
@@ -424,4 +476,10 @@ pub(super) const RECIPES: [RecipePattern; 25] = [
         0,
         true,
     ),
+    single(ITEM_BONE, ITEM_BONE_MEAL, 3),
+    single(ITEM_IRON_BLOCK, ITEM_IRON_INGOT, 9),
+    ring(ITEM_STONE, ITEM_FURNACE),
+    pickaxe(ITEM_STONE, ITEM_STONE_PICKAXE, 131),
+    hoe(ITEM_STONE, ITEM_STONE_HOE, 131),
+    sword(ITEM_STONE, ITEM_STONE_SWORD, 131),
 ];

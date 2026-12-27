@@ -65,7 +65,7 @@ fn real_paced_loop_and_authority_stay_at_twenty_ticks_per_second() {
     let elapsed_ms = Cell::new(0u16);
     let ticks = Cell::new(0u8);
 
-    run_paced_loop(
+    let metrics = run_paced_loop(
         scheduler,
         |scheduler| {
             if elapsed_ms.get() == 1000 {
@@ -83,6 +83,7 @@ fn real_paced_loop_and_authority_stay_at_twenty_ticks_per_second() {
     );
 
     assert_eq!(ticks.get(), 20);
+    assert_eq!(metrics.dropped_ticks, 0);
     assert_eq!(state.next_tick(), start_tick + 20);
     assert_eq!(
         state.settled_read().unwrap().world_time(),
@@ -105,7 +106,7 @@ fn dropped_ticks_keep_ordered_session_actions_and_never_catch_up_later() {
     let elapsed = Cell::new(Duration::ZERO);
     let outcomes = RefCell::new(Vec::new());
 
-    run_paced_loop(
+    let metrics = run_paced_loop(
         scheduler,
         |scheduler| {
             match phase.get() {
@@ -141,6 +142,8 @@ fn dropped_ticks_keep_ordered_session_actions_and_never_catch_up_later() {
         },
         None,
     );
+
+    assert_eq!(metrics.dropped_ticks, 3);
 
     assert_eq!(
         executed_at,

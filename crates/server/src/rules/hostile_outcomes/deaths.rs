@@ -80,7 +80,17 @@ pub(super) fn settle_hostile_death(
     let ActorBody::Hostile(body) = &record.body else {
         return Err(REFUSAL);
     };
-    let batch = hostile_loot_batch(body.kind, environment.seed, environment.world_time, body.id);
+    let killed_by_player = ctx
+        .read()
+        .runtime(key)
+        .is_some_and(|runtime| matches!(runtime.aux, ActorAux::Hostile(aux) if aux.hurt_by_player));
+    let batch = hostile_loot_batch(
+        body.kind,
+        environment.seed,
+        environment.world_time,
+        body.id,
+        killed_by_player,
+    );
     let mut dead_body = body.clone();
     dead_body.health = 0.0;
     let dead = ActorRecord::try_new(

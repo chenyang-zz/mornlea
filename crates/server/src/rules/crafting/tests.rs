@@ -117,3 +117,95 @@ fn bench_stale_compound_remains_hard() {
     assert!(context.read().viewer(session).is_none());
     assert!(context.events().is_empty());
 }
+
+#[test]
+fn survival_recipes_cover_bonemeal_iron_unpack_and_stone_variants() {
+    let mut grid = [ItemStack::default(); CRAFTING_GRID_SLOTS];
+    grid[0] = stack(ITEM_BONE, 1);
+    assert_eq!(
+        match_grid_any(2, &grid).map(|m| m.output()),
+        Some(stack(ITEM_BONE_MEAL, 3))
+    );
+
+    grid[0] = stack(ITEM_IRON_BLOCK, 1);
+    assert_eq!(
+        match_grid_any(2, &grid).map(|m| m.output()),
+        Some(stack(ITEM_IRON_INGOT, 9))
+    );
+
+    let stone_pick = [
+        stack(ITEM_STONE, 1),
+        stack(ITEM_STONE, 1),
+        stack(ITEM_STONE, 1),
+        ItemStack::default(),
+        stack(ITEM_STICK, 1),
+        ItemStack::default(),
+        ItemStack::default(),
+        stack(ITEM_STICK, 1),
+        ItemStack::default(),
+    ];
+    assert_eq!(
+        match_grid_any(3, &stone_pick).map(|m| m.output()),
+        Some(ItemStack {
+            item: ITEM_STONE_PICKAXE,
+            count: 1,
+            durability: 131,
+        })
+    );
+
+    let stone_hoe_mirrored = [
+        stack(ITEM_STONE, 1),
+        stack(ITEM_STONE, 1),
+        ItemStack::default(),
+        stack(ITEM_STICK, 1),
+        ItemStack::default(),
+        ItemStack::default(),
+        stack(ITEM_STICK, 1),
+        ItemStack::default(),
+        ItemStack::default(),
+    ];
+    assert_eq!(
+        match_grid_any(3, &stone_hoe_mirrored).map(|m| m.output()),
+        Some(ItemStack {
+            item: ITEM_STONE_HOE,
+            count: 1,
+            durability: 131,
+        })
+    );
+
+    let stone_sword = [
+        stack(ITEM_STONE, 1),
+        ItemStack::default(),
+        ItemStack::default(),
+        stack(ITEM_STONE, 1),
+        ItemStack::default(),
+        ItemStack::default(),
+        stack(ITEM_STICK, 1),
+        ItemStack::default(),
+        ItemStack::default(),
+    ];
+    assert_eq!(
+        match_grid_any(3, &stone_sword).map(|m| m.output()),
+        Some(ItemStack {
+            item: ITEM_STONE_SWORD,
+            count: 1,
+            durability: 131,
+        })
+    );
+
+    let stone_furnace = [
+        stack(ITEM_STONE, 1),
+        stack(ITEM_STONE, 1),
+        stack(ITEM_STONE, 1),
+        stack(ITEM_STONE, 1),
+        ItemStack::default(),
+        stack(ITEM_STONE, 1),
+        stack(ITEM_STONE, 1),
+        stack(ITEM_STONE, 1),
+        stack(ITEM_STONE, 1),
+    ];
+    assert_eq!(
+        match_grid_any(3, &stone_furnace).map(|m| m.output()),
+        Some(stack(ITEM_FURNACE, 1))
+    );
+}

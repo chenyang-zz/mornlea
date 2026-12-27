@@ -609,12 +609,27 @@ fn passive_hit_arms_flee_and_preserves_vertical_velocity() {
     let mut ctx = TickContext::harness(&mut state, TickBudget::full());
     environment(&mut ctx);
     stage_player(&mut ctx, attacker, 1, [0.5, 1.0, 0.5], true);
+    let mut aimed = ctx
+        .read()
+        .actor(ActorKey::Player(attacker))
+        .unwrap()
+        .clone();
+    aimed.look = LookAngles::try_new(0.0, -0.45).unwrap();
+    ctx.stage(RuleEffect::Actor(aimed)).unwrap();
     let victim = ActorKey::Passive(PassiveId::try_new(11).unwrap());
     ctx.stage(RuleEffect::Actor(passive(11, [0.5, 1.0, -1.0])))
         .unwrap();
     ctx.stage(RuleEffect::Runtime(passive_runtime(victim)))
         .unwrap();
     air_ray(&mut ctx, None);
+    for z in -4..=2 {
+        let pos = BlockPos::new(0, 1, z);
+        let key = ChunkKey {
+            dimension: Dimension::OVERWORLD,
+            pos: ChunkPos::new(0, z.div_euclid(16)),
+        };
+        ctx.preload_block(BlockObservation::try_new(key, 1, 1, pos, 0).unwrap());
+    }
     let batch = HostileMeleeBatch::try_new(ctx.read().tick(), &[]).unwrap();
     let outcome = provider::advance(&mut ctx, &batch).unwrap();
     assert_eq!(outcome.report.applied, 1);

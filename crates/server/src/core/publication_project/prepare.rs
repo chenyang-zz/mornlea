@@ -27,6 +27,7 @@ impl SourceProjectionWork {
                 early: Vec::new(),
             });
         }
+        let invalidated_containers = state.invalidate_container_views();
         let actors = state.resident_actors().to_vec();
         let entities = classify_entities(&actors);
         let inventories = state.resident_inventories().clone();
@@ -58,7 +59,6 @@ impl SourceProjectionWork {
                 trusted: true,
             });
         }
-        let invalidated_containers = state.invalidate_container_views();
         let mut views = state.take_session_views();
         let mut view_list: Vec<SessionView> = observers
             .iter()

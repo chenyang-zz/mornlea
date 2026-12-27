@@ -247,6 +247,9 @@ pub(super) fn settle_intent(
             victim_runtime.combat.last_hurt = gate.next_last_hurt;
             if let ActorAux::Hostile(aux) = &mut victim_runtime.aux {
                 aux.no_action_ticks = 0;
+                if intent.player_attack {
+                    aux.hurt_by_player = true;
+                }
             }
             (health, gate.damage)
         }
