@@ -166,8 +166,8 @@ fn pinned_legacy_ids_zero_through_104_preserve_exact_semantics() {
 
 #[test]
 fn extended_state_table_is_bijective_and_in_deterministic_order() {
-    assert_eq!(BLOCK_ID_MAX, 161);
-    assert_eq!(all_states().len(), 161);
+    assert_eq!(BLOCK_ID_MAX, 286);
+    assert_eq!(all_states().len(), 286);
     assert_eq!(state_of(105), Some(BlockState::oak_log(Axis::X)));
     assert_eq!(state_of(106), Some(BlockState::oak_log(Axis::Z)));
     assert_eq!(
@@ -210,6 +210,93 @@ fn extended_state_table_is_bijective_and_in_deterministic_order() {
         ))
     );
 
+    for (base, species) in [
+        (BIRCH_LOG, WoodSpecies::Birch),
+        (SPRUCE_LOG, WoodSpecies::Spruce),
+        (JUNGLE_LOG, WoodSpecies::Jungle),
+        (ACACIA_LOG, WoodSpecies::Acacia),
+    ] {
+        assert_eq!(state_of(base), Some(BlockState::wood_log(species, Axis::Y)));
+        assert_eq!(
+            state_of(base + 1),
+            Some(BlockState::wood_log(species, Axis::X))
+        );
+        assert_eq!(
+            state_of(base + 2),
+            Some(BlockState::wood_log(species, Axis::Z))
+        );
+        assert_eq!(species.log_block().default_state_id(), base);
+    }
+
+    for (id, block) in [
+        (BIRCH_PLANKS, BlockId::BirchPlanks),
+        (SPRUCE_PLANKS, BlockId::SprucePlanks),
+        (JUNGLE_PLANKS, BlockId::JunglePlanks),
+        (ACACIA_PLANKS, BlockId::AcaciaPlanks),
+        (BIRCH_SAPLING, BlockId::BirchSapling),
+        (SPRUCE_SAPLING, BlockId::SpruceSapling),
+        (JUNGLE_SAPLING, BlockId::JungleSapling),
+        (ACACIA_SAPLING, BlockId::AcaciaSapling),
+        (DANDELION, BlockId::Dandelion),
+        (POPPY, BlockId::Poppy),
+        (BLUE_ORCHID, BlockId::BlueOrchid),
+        (ALLIUM, BlockId::Allium),
+        (AZURE_BLUET, BlockId::AzureBluet),
+        (OXEYE_DAISY, BlockId::OxeyeDaisy),
+        (CORNFLOWER, BlockId::Cornflower),
+        (LILY_OF_THE_VALLEY, BlockId::LilyOfTheValley),
+        (FERN, BlockId::Fern),
+        (BROWN_MUSHROOM, BlockId::BrownMushroom),
+        (RED_MUSHROOM, BlockId::RedMushroom),
+        (PUMPKIN, BlockId::Pumpkin),
+        (MELON, BlockId::Melon),
+    ] {
+        assert_eq!(state_of(id), Some(BlockState::default_of(block)));
+        assert_eq!(block.default_state_id(), id);
+    }
+
+    for (base, species) in [
+        (BIRCH_LEAVES, WoodSpecies::Birch),
+        (SPRUCE_LEAVES, WoodSpecies::Spruce),
+        (JUNGLE_LEAVES, WoodSpecies::Jungle),
+        (ACACIA_LEAVES, WoodSpecies::Acacia),
+    ] {
+        assert_eq!(species.leaves_block().default_state_id(), base);
+        for distance in 1..=7u8 {
+            for persistent in [false, true] {
+                let offset = u16::from(distance - 1) * 2 + u16::from(persistent);
+                assert_eq!(
+                    state_of(base + offset),
+                    BlockState::wood_leaves(species, distance, persistent)
+                );
+            }
+        }
+    }
+
+    assert_eq!(
+        state_of(TALL_GRASS_LOWER),
+        Some(BlockState::tall_grass(PlantHalf::Lower))
+    );
+    assert_eq!(
+        state_of(TALL_GRASS_UPPER),
+        Some(BlockState::tall_grass(PlantHalf::Upper))
+    );
+    assert_eq!(
+        state_of(LARGE_FERN_LOWER),
+        Some(BlockState::large_fern(PlantHalf::Lower))
+    );
+    assert_eq!(
+        state_of(LARGE_FERN_UPPER),
+        Some(BlockState::large_fern(PlantHalf::Upper))
+    );
+    for age in 0..=15u8 {
+        assert_eq!(
+            state_of(SUGAR_CANE + u16::from(age)),
+            BlockState::sugar_cane(age)
+        );
+        assert_eq!(state_of(CACTUS + u16::from(age)), BlockState::cactus(age));
+    }
+
     let mut seen = HashSet::new();
     for id in 0..BLOCK_ID_MAX {
         let state = BlockState::from_id(id).expect("registered id");
@@ -237,6 +324,16 @@ fn property_get_and_with_roundtrip_and_reject_invalid_values() {
 
     assert_eq!(BlockState::leaves(0, false), None);
     assert_eq!(BlockState::leaves(8, true), None);
+    assert_eq!(BlockState::wood_leaves(WoodSpecies::Birch, 0, false), None);
+    assert_eq!(BlockState::wood_leaves(WoodSpecies::Acacia, 8, true), None);
+    assert_eq!(BlockState::leaves_of(BlockId::Stone, 1, false), None);
+    assert_eq!(BlockState::log(BlockId::Stone, Axis::Y), None);
+    assert_eq!(
+        BlockState::double_plant(BlockId::ShortGrass, PlantHalf::Lower),
+        None
+    );
+    assert_eq!(BlockState::sugar_cane(16), None);
+    assert_eq!(BlockState::cactus(16), None);
     assert_eq!(BlockState::water(8), None);
     assert_eq!(BlockState::farmland(2), None);
     assert_eq!(BlockState::wheat(8), None);
@@ -278,6 +375,14 @@ fn property_get_and_with_roundtrip_and_reject_invalid_values() {
     assert_eq!(decayed.persistent(), Some(true));
 
     let door = BlockState::default_of(BlockId::Door);
+    assert_eq!(
+        door.with(
+            PropertyKey::Half,
+            PropertyValue::PlantHalf(PlantHalf::Upper)
+        ),
+        None,
+        "door must reject PlantHalf values"
+    );
     let upper_right_open = door
         .with_facing(HorizontalFacing::North)
         .and_then(|s| s.with_door_half(DoorHalf::Upper))
@@ -288,6 +393,65 @@ fn property_get_and_with_roundtrip_and_reject_invalid_values() {
     assert_eq!(upper_right_open.door_half(), Some(DoorHalf::Upper));
     assert_eq!(upper_right_open.door_hinge(), Some(DoorHinge::Right));
     assert_eq!(upper_right_open.open(), Some(true));
+
+    for species in WoodSpecies::ALL {
+        let log = BlockState::log(species.log_block(), Axis::Y).expect("log constructor");
+        let rotated = log.with_axis(Axis::Z).expect("log axis update");
+        assert_eq!(rotated.block(), species.log_block());
+        assert_eq!(rotated.axis(), Some(Axis::Z));
+
+        let leaves =
+            BlockState::leaves_of(species.leaves_block(), 2, false).expect("leaves constructor");
+        let updated = leaves
+            .with_leaf_distance(6)
+            .and_then(|s| s.with_persistent(true))
+            .expect("leaves update");
+        assert_eq!(updated.block(), species.leaves_block());
+        assert_eq!(updated.leaf_distance(), Some(6));
+        assert_eq!(updated.persistent(), Some(true));
+        assert_eq!(leaves.with_leaf_distance(0), None);
+        assert_eq!(leaves.with_leaf_distance(8), None);
+    }
+
+    for block in [BlockId::TallGrass, BlockId::LargeFern] {
+        let lower = BlockState::double_plant(block, PlantHalf::Lower).expect("double plant");
+        assert_eq!(
+            lower.with(PropertyKey::Half, PropertyValue::DoorHalf(DoorHalf::Upper)),
+            None,
+            "double plant must reject DoorHalf values"
+        );
+        let upper = lower.with_plant_half(PlantHalf::Upper).expect("plant half");
+        assert_eq!(upper.block(), block);
+        assert_eq!(upper.plant_half(), Some(PlantHalf::Upper));
+        assert_eq!(
+            upper.get(PropertyKey::Half),
+            Some(PropertyValue::PlantHalf(PlantHalf::Upper))
+        );
+        assert_eq!(
+            lower.with(
+                PropertyKey::Half,
+                PropertyValue::PlantHalf(PlantHalf::Upper)
+            ),
+            Some(upper)
+        );
+    }
+
+    let wheat = BlockState::default_of(BlockId::Wheat);
+    assert_eq!(wheat.with_age(7), BlockState::wheat(7));
+    assert_eq!(wheat.with_age(8), None);
+
+    for block in [BlockId::SugarCane, BlockId::Cactus] {
+        let base = BlockState::default_of(block);
+        let max_age = base.with_age(15).expect("age 15 valid");
+        assert_eq!(max_age.block(), block);
+        assert_eq!(max_age.age(), Some(15));
+        assert_eq!(max_age.get(PropertyKey::Age), Some(PropertyValue::U8(15)));
+        assert_eq!(
+            base.with(PropertyKey::Age, PropertyValue::U8(15)),
+            Some(max_age)
+        );
+        assert_eq!(base.with_age(16), None);
+    }
 }
 
 #[test]
@@ -339,6 +503,11 @@ fn block_names_and_property_enum_invariants() {
         assert_eq!(DoorHalf::from_name(half.name()), Some(half));
         assert_eq!(half.opposite().opposite(), half);
     }
+    for half in PlantHalf::ALL {
+        assert_eq!(PlantHalf::from_name(half.name()), Some(half));
+        assert_eq!(half.opposite().opposite(), half);
+    }
+    assert_eq!(PlantHalf::from_name("middle"), None);
     for hinge in DoorHinge::ALL {
         assert_eq!(DoorHinge::from_name(hinge.name()), Some(hinge));
         assert_eq!(hinge.opposite().opposite(), hinge);
@@ -352,4 +521,116 @@ fn block_names_and_property_enum_invariants() {
     }
     let key_names: HashSet<_> = ALL_KEYS.into_iter().map(PropertyKey::name).collect();
     assert_eq!(key_names.len(), ALL_KEYS.len());
+}
+
+#[test]
+fn wood_species_and_flora_predicates_partition_blocks_and_items() {
+    use crate::items;
+
+    let expected_species = [
+        (
+            WoodSpecies::Oak,
+            "oak",
+            BlockId::OakLog,
+            BlockId::OakPlanks,
+            BlockId::Leaves,
+            BlockId::Sapling,
+            items::ITEM_OAK_LOG,
+            items::ITEM_OAK_PLANKS,
+            items::ITEM_LEAVES,
+            items::ITEM_SAPLING,
+        ),
+        (
+            WoodSpecies::Birch,
+            "birch",
+            BlockId::BirchLog,
+            BlockId::BirchPlanks,
+            BlockId::BirchLeaves,
+            BlockId::BirchSapling,
+            items::ITEM_BIRCH_LOG,
+            items::ITEM_BIRCH_PLANKS,
+            items::ITEM_BIRCH_LEAVES,
+            items::ITEM_BIRCH_SAPLING,
+        ),
+        (
+            WoodSpecies::Spruce,
+            "spruce",
+            BlockId::SpruceLog,
+            BlockId::SprucePlanks,
+            BlockId::SpruceLeaves,
+            BlockId::SpruceSapling,
+            items::ITEM_SPRUCE_LOG,
+            items::ITEM_SPRUCE_PLANKS,
+            items::ITEM_SPRUCE_LEAVES,
+            items::ITEM_SPRUCE_SAPLING,
+        ),
+        (
+            WoodSpecies::Jungle,
+            "jungle",
+            BlockId::JungleLog,
+            BlockId::JunglePlanks,
+            BlockId::JungleLeaves,
+            BlockId::JungleSapling,
+            items::ITEM_JUNGLE_LOG,
+            items::ITEM_JUNGLE_PLANKS,
+            items::ITEM_JUNGLE_LEAVES,
+            items::ITEM_JUNGLE_SAPLING,
+        ),
+        (
+            WoodSpecies::Acacia,
+            "acacia",
+            BlockId::AcaciaLog,
+            BlockId::AcaciaPlanks,
+            BlockId::AcaciaLeaves,
+            BlockId::AcaciaSapling,
+            items::ITEM_ACACIA_LOG,
+            items::ITEM_ACACIA_PLANKS,
+            items::ITEM_ACACIA_LEAVES,
+            items::ITEM_ACACIA_SAPLING,
+        ),
+    ];
+
+    for (
+        idx,
+        (species, name, log_b, planks_b, leaves_b, sapling_b, log_i, planks_i, leaves_i, sapling_i),
+    ) in expected_species.into_iter().enumerate()
+    {
+        assert_eq!(WoodSpecies::ALL[idx], species);
+        assert_eq!(species.name(), name);
+        assert_eq!(species.log_block(), log_b);
+        assert_eq!(species.planks_block(), planks_b);
+        assert_eq!(species.leaves_block(), leaves_b);
+        assert_eq!(species.sapling_block(), sapling_b);
+        assert_eq!(species.log_item(), log_i);
+        assert_eq!(species.planks_item(), planks_i);
+        assert_eq!(species.leaves_item(), leaves_i);
+        assert_eq!(species.sapling_item(), sapling_i);
+        assert_eq!(WoodSpecies::from_log_block(log_b), Some(species));
+        assert_eq!(WoodSpecies::from_planks_block(planks_b), Some(species));
+        assert_eq!(WoodSpecies::from_leaves_block(leaves_b), Some(species));
+        assert_eq!(WoodSpecies::from_sapling_block(sapling_b), Some(species));
+        assert_eq!(log_b.wood_species(), Some(species));
+        assert_eq!(planks_b.wood_species(), Some(species));
+        assert_eq!(leaves_b.wood_species(), Some(species));
+        assert_eq!(sapling_b.wood_species(), Some(species));
+    }
+
+    assert_eq!(BlockId::ALL.iter().filter(|b| b.is_log()).count(), 5);
+    assert_eq!(BlockId::ALL.iter().filter(|b| b.is_planks()).count(), 5);
+    assert_eq!(BlockId::ALL.iter().filter(|b| b.is_leaves()).count(), 5);
+    assert_eq!(BlockId::ALL.iter().filter(|b| b.is_sapling()).count(), 5);
+    assert_eq!(
+        BlockId::ALL
+            .iter()
+            .filter(|b| b.wood_species().is_some())
+            .count(),
+        20
+    );
+    assert_eq!(BlockId::ALL.iter().filter(|b| b.is_flower()).count(), 8);
+    assert_eq!(
+        BlockId::ALL.iter().filter(|b| b.is_double_plant()).count(),
+        2
+    );
+    assert_eq!(BlockId::ALL.iter().filter(|b| b.is_mushroom()).count(), 2);
+    assert_eq!(BlockId::Stone.wood_species(), None);
 }

@@ -1,19 +1,23 @@
 //! Typed block identities, state properties, and compact `u16` state ID mapping.
 //!
 //! Existing IDs `0..=104` stay pinned to their legacy meanings for save and
-//! protocol compatibility. Extended property combinations occupy `105..161`.
+//! protocol compatibility. Extended legacy property combinations occupy `105..161`,
+//! and multi-species wood and flora states occupy `161..286`.
 
+mod encode;
+mod ops;
 mod props;
 mod state;
 mod table;
 #[cfg(test)]
 mod tests;
 pub mod types;
+mod wood;
 
 pub use table::{ALL_STATES, all_states, block_id, state_id, state_of};
 pub use types::{
     Axis, BedPart, BlockId, BlockState, ChestType, DoorHalf, DoorHinge, HorizontalFacing,
-    PropertyKey, PropertyValue, TorchMount,
+    PlantHalf, PropertyKey, PropertyValue, TorchMount, WoodSpecies,
 };
 
 pub const AIR: u16 = 0;
@@ -96,4 +100,39 @@ pub const DEEPSLATE_GOLD_ORE: u16 = 101;
 pub const DEEPSLATE_REDSTONE_ORE: u16 = 102;
 pub const DEEPSLATE_LAPIS_ORE: u16 = 103;
 pub const DEEPSLATE_DIAMOND_ORE: u16 = 104;
-pub const BLOCK_ID_MAX: u16 = 161;
+pub const BIRCH_LOG: u16 = 161;
+pub const SPRUCE_LOG: u16 = 164;
+pub const JUNGLE_LOG: u16 = 167;
+pub const ACACIA_LOG: u16 = 170;
+pub const BIRCH_PLANKS: u16 = 173;
+pub const SPRUCE_PLANKS: u16 = 174;
+pub const JUNGLE_PLANKS: u16 = 175;
+pub const ACACIA_PLANKS: u16 = 176;
+pub const BIRCH_LEAVES: u16 = 177;
+pub const SPRUCE_LEAVES: u16 = 191;
+pub const JUNGLE_LEAVES: u16 = 205;
+pub const ACACIA_LEAVES: u16 = 219;
+pub const BIRCH_SAPLING: u16 = 233;
+pub const SPRUCE_SAPLING: u16 = 234;
+pub const JUNGLE_SAPLING: u16 = 235;
+pub const ACACIA_SAPLING: u16 = 236;
+pub const DANDELION: u16 = 237;
+pub const POPPY: u16 = 238;
+pub const BLUE_ORCHID: u16 = 239;
+pub const ALLIUM: u16 = 240;
+pub const AZURE_BLUET: u16 = 241;
+pub const OXEYE_DAISY: u16 = 242;
+pub const CORNFLOWER: u16 = 243;
+pub const LILY_OF_THE_VALLEY: u16 = 244;
+pub const FERN: u16 = 245;
+pub const TALL_GRASS_LOWER: u16 = 246;
+pub const TALL_GRASS_UPPER: u16 = 247;
+pub const LARGE_FERN_LOWER: u16 = 248;
+pub const LARGE_FERN_UPPER: u16 = 249;
+pub const SUGAR_CANE: u16 = 250;
+pub const CACTUS: u16 = 266;
+pub const BROWN_MUSHROOM: u16 = 282;
+pub const RED_MUSHROOM: u16 = 283;
+pub const PUMPKIN: u16 = 284;
+pub const MELON: u16 = 285;
+pub const BLOCK_ID_MAX: u16 = 286;

@@ -81,28 +81,30 @@ fn event_world_indexed4_palette_two_with_one_cell_set() {
 }
 
 #[test]
-fn event_world_indexed8_all_registered_ids() {
-    let palette: Vec<u16> = (0..BLOCK_ID_MAX).collect();
-    let words = packed_words(
-        8,
-        &[
-            (0, u64::from(LAST_REGISTERED_BLOCK)),
-            (SECTION_CELLS - 1, 0),
-        ],
-    );
+fn event_world_indexed8_full_palette_and_overflow_rejection() {
+    let mut palette: Vec<u16> = (0..255u16).collect();
+    palette.push(LAST_REGISTERED_BLOCK);
+    let words = packed_words(8, &[(0, 255), (SECTION_CELLS - 1, 0)]);
     let section = PalettedSection::indexed(8, palette.into_boxed_slice(), words.into_boxed_slice())
-        .expect("all registered IDs fit an 8-bit palette");
+        .expect("a 256-entry palette including the last registered ID fits 8 bits");
 
     let (bits, palette, words) = section.as_indexed().expect("the indexed union member");
     assert_eq!(bits, 8);
-    assert_eq!(palette.len(), usize::from(BLOCK_ID_MAX));
-    assert_eq!(
-        palette[usize::from(LAST_REGISTERED_BLOCK)],
-        LAST_REGISTERED_BLOCK
-    );
+    assert_eq!(palette.len(), 256);
+    assert_eq!(palette[255], LAST_REGISTERED_BLOCK);
     assert_eq!(words.len(), 512);
     assert_eq!(section.block_at(0), Some(LAST_REGISTERED_BLOCK));
     assert_eq!(section.block_at(SECTION_CELLS - 1), Some(0));
+
+    let oversized: Vec<u16> = (0..257u16).collect();
+    assert_eq!(
+        PalettedSection::indexed(
+            8,
+            oversized.into_boxed_slice(),
+            vec![0u64; 512].into_boxed_slice(),
+        ),
+        Err(DomainError::InvalidSectionPalette)
+    );
 }
 
 #[test]
