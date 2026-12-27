@@ -67,6 +67,10 @@ impl TerrainRenderer {
         self.surfaces = 0;
     }
 
+    pub(crate) fn set_daylight(&self, daylight: f32) {
+        self.backend.set_daylight(daylight);
+    }
+
     #[cfg(test)]
     pub(crate) fn sections_in_dimension(&self, dimension: u32) -> Vec<SectionCoord> {
         self.sections_in_dimension_iter(dimension).collect()

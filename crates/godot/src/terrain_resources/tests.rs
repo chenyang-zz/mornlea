@@ -584,3 +584,80 @@ fn software_terrain_targets_apple_software_renderer_and_linux_llvmpipe() {
         );
     }
 }
+
+#[test]
+fn terrain_resources_set_daylight_forwards_to_backend() {
+    use super::{RenderBackend, TerrainMaterials};
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
+    struct DaylightBackend {
+        levels: Rc<RefCell<Vec<f32>>>,
+    }
+
+    impl RenderBackend for DaylightBackend {
+        fn mesh_create(&self) -> Result<Rid, u32> {
+            Err(abi::STATUS_INTERNAL)
+        }
+
+        fn mesh_add_surface(
+            &self,
+            _mesh: Rid,
+            _surface: &SurfaceGeometry,
+            _material: Rid,
+        ) -> Result<(), u32> {
+            Err(abi::STATUS_INTERNAL)
+        }
+
+        fn instance_create(
+            &self,
+            _mesh: Rid,
+            _scenario: Rid,
+            _transform: Transform3D,
+        ) -> Result<Rid, u32> {
+            Err(abi::STATUS_INTERNAL)
+        }
+
+        fn free_rid(&self, _rid: Rid) {}
+
+        fn set_daylight(&self, daylight: f32) {
+            self.levels.borrow_mut().push(daylight);
+        }
+    }
+
+    let levels = Rc::new(RefCell::new(Vec::new()));
+    let renderer = TerrainRenderer::new(
+        Box::new(DaylightBackend {
+            levels: Rc::clone(&levels),
+        }),
+        SCRIPT_SCENARIO,
+        TerrainMaterials {
+            opaque: SCRIPT_OPAQUE,
+            cutout: SCRIPT_CUTOUT,
+            water: SCRIPT_WATER,
+        },
+    );
+
+    renderer.set_daylight(1.0);
+    renderer.set_daylight(0.325);
+    renderer.set_daylight(0.08);
+    assert_eq!(*levels.borrow(), vec![1.0, 0.325, 0.08]);
+}
+
+#[test]
+fn software_terrain_sanitizes_daylight_levels() {
+    use super::software::sanitize_daylight;
+
+    for (input, expected) in [
+        (0.0, 0.0),
+        (0.325, 0.325),
+        (1.0, 1.0),
+        (-0.5, 0.0),
+        (1.5, 1.0),
+        (f32::NAN, 0.0),
+        (f32::INFINITY, 0.0),
+        (f32::NEG_INFINITY, 0.0),
+    ] {
+        assert_eq!(sanitize_daylight(input), expected, "input={input}");
+    }
+}

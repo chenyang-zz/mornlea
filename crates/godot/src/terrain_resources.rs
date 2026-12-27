@@ -61,12 +61,24 @@ pub(crate) trait RenderBackend {
     -> Result<Rid, u32>;
 
     fn free_rid(&self, rid: Rid);
+
+    fn set_daylight(&self, _daylight: f32) {}
 }
 
 pub(crate) struct TerrainMaterialResources {
     pub(crate) opaque: Gd<ShaderMaterial>,
     pub(crate) cutout: Gd<ShaderMaterial>,
     pub(crate) water: Gd<ShaderMaterial>,
+}
+
+impl TerrainMaterialResources {
+    pub(crate) fn rids(&self) -> TerrainMaterials {
+        TerrainMaterials {
+            opaque: self.opaque.get_rid(),
+            cutout: self.cutout.get_rid(),
+            water: self.water.get_rid(),
+        }
+    }
 }
 
 struct ServerRenderBackend {
@@ -102,7 +114,7 @@ pub(crate) fn production_render_backend(
             )
         })?;
         Some(
-            software::TerrainPass::new(viewport, scenario, &materials.opaque, &atlas.pixels)
+            software::TerrainPass::new(viewport, scenario, &atlas.pixels)
                 .map_err(|message| (abi::STATUS_INTERNAL, message.to_owned()))?,
         )
     } else {

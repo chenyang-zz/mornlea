@@ -7,7 +7,7 @@ use godot::classes::{
 };
 use godot::prelude::*;
 use raster::{Camera, Quad, Surface};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
@@ -130,6 +130,7 @@ impl Scene {
 
 pub(super) struct TerrainPass {
     pub(super) scene: Rc<RefCell<Scene>>,
+    daylight: Rc<Cell<f32>>,
     callback: Callable,
     instance: Rid,
     _mesh: Gd<QuadMesh>,
@@ -139,7 +140,6 @@ impl TerrainPass {
     pub(super) fn new(
         viewport: Gd<Viewport>,
         scenario: Rid,
-        opaque: &Gd<ShaderMaterial>,
         atlas: &PackedByteArray,
     ) -> Result<Self, &'static str> {
         let mut shader = Shader::new_gd();
@@ -162,8 +162,9 @@ impl TerrainPass {
         server.instance_set_scenario(instance, scenario);
 
         let scene = Rc::new(RefCell::new(Scene::default()));
+        let daylight = Rc::new(Cell::new(1.0));
         let contents = Rc::clone(&scene);
-        let opaque = opaque.clone();
+        let daylight_cell = Rc::clone(&daylight);
         let atlas = atlas.clone();
         let mut target = Target {
             bytes: PackedByteArray::new(),
@@ -172,15 +173,16 @@ impl TerrainPass {
             material,
         };
         let callback = Callable::from_fn("draw_software_terrain", move |_| {
-            let drawn = contents
-                .borrow_mut()
-                .draw(camera(&viewport, &opaque), |view, surfaces| {
+            let drawn = contents.borrow_mut().draw(
+                camera(&viewport, daylight_cell.get()),
+                |view, surfaces| {
                     let updated = target.update(view, surfaces, atlas.as_slice());
                     if !updated {
                         godot_error!("could not update the software terrain texture");
                     }
                     updated
-                });
+                },
+            );
             RenderingServer::singleton().instance_set_visible(instance, drawn);
         });
         if server.connect("frame_pre_draw", &callback) != godot::global::Error::OK {
@@ -189,10 +191,15 @@ impl TerrainPass {
         }
         Ok(Self {
             scene,
+            daylight,
             callback,
             instance,
             _mesh: mesh,
         })
+    }
+
+    pub(super) fn set_daylight(&self, level: f32) {
+        self.daylight.set(sanitize_daylight(level));
     }
 }
 
@@ -217,21 +224,16 @@ fn viewport_dimensions(width: f32, height: f32) -> Option<(usize, usize)> {
     Some((width as usize, height as usize))
 }
 
-fn parse_daylight(value: Variant) -> Option<f32> {
-    let daylight = if value.is_nil() {
-        1.0
-    } else if let Ok(level) = value.try_to::<f32>() {
-        level
-    } else if let Ok(level) = value.try_to::<i64>() {
-        level as f32
+pub(super) fn sanitize_daylight(level: f32) -> f32 {
+    if level.is_finite() {
+        level.clamp(0.0, 1.0)
     } else {
-        return None;
-    };
-    daylight.is_finite().then_some(daylight)
+        0.0
+    }
 }
 
-fn camera(viewport: &Gd<Viewport>, opaque: &Gd<ShaderMaterial>) -> Option<Camera> {
-    if !viewport.is_instance_valid() {
+fn camera(viewport: &Gd<Viewport>, daylight: f32) -> Option<Camera> {
+    if !viewport.is_instance_valid() || !daylight.is_finite() {
         return None;
     }
     let camera = viewport.get_camera_3d()?;
@@ -249,7 +251,7 @@ fn camera(viewport: &Gd<Viewport>, opaque: &Gd<ShaderMaterial>) -> Option<Camera
         projection: std::array::from_fn(|i| {
             std::array::from_fn(|j| projection.cols[j].to_array()[i])
         }),
-        daylight: parse_daylight(opaque.get_shader_parameter("daylight"))?,
+        daylight,
     })
 }
 

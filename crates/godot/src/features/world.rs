@@ -202,9 +202,12 @@ impl INode for MornleaWorldFeature {
         let thunder_flash = self.weather.step(dt);
         self.particles.step(dt);
         if let Some(environment) = self.environment.as_mut() {
-            let mut env = environment.bind_mut();
-            env.set_thunder_flash(thunder_flash);
-            self.terrain_lod.set_daylight(env.current_daylight());
+            let daylight = {
+                let mut env = environment.bind_mut();
+                env.set_thunder_flash(thunder_flash);
+                env.current_daylight()
+            };
+            self.push_daylight(daylight);
         }
     }
 }
@@ -291,17 +294,25 @@ impl MornleaWorldFeature {
         }
         self.epoch = epoch;
         self.active = true;
-        if let Some(environment) = self.environment.as_mut()
-            && let Err(err) = environment.bind_mut().activate()
-        {
-            self.active = false;
-            bridge.bind_mut().detach_terrain_typed();
-            return Err(err.to_string());
-        }
+        let daylight = if let Some(environment) = self.environment.as_mut() {
+            let mut env = environment.bind_mut();
+            if let Err(err) = env.activate() {
+                drop(env);
+                self.active = false;
+                bridge.bind_mut().detach_terrain_typed();
+                return Err(err.to_string());
+            }
+            Some(env.current_daylight())
+        } else {
+            None
+        };
         let mut base = self.base().clone();
         self.weather.mount(&mut base);
         self.particles.mount(&mut base);
         self.terrain_lod.mount(&mut base);
+        if let Some(daylight) = daylight {
+            self.push_daylight(daylight);
+        }
         Ok(())
     }
 
@@ -311,7 +322,12 @@ impl MornleaWorldFeature {
         self.particles.reset();
         self.terrain_lod.reset();
         if let Some(environment) = self.environment.as_mut() {
-            environment.bind_mut().reset();
+            let daylight = {
+                let mut env = environment.bind_mut();
+                env.reset();
+                env.current_daylight()
+            };
+            self.push_daylight(daylight);
         }
     }
 
@@ -348,9 +364,16 @@ impl MornleaWorldFeature {
         };
         self.weather.apply_frame(frame);
         self.particles.apply_frame(frame);
-        self.terrain_lod.set_daylight(daylight);
+        self.push_daylight(daylight);
         self.terrain_lod
             .apply_frame(frame, self.bridge.as_ref(), Some((token, epoch)));
         Ok(())
+    }
+
+    fn push_daylight(&mut self, daylight: f32) {
+        self.terrain_lod.set_daylight(daylight);
+        if let Some(bridge) = self.bridge.as_ref() {
+            bridge.bind().set_terrain_daylight_typed(daylight);
+        }
     }
 }
