@@ -1,4 +1,4 @@
-"""网关路由聚合：按健康、租约、计划、台词、记忆、运行顺序装配 11 条路由。"""
+"""Gateway router assembly registering all 11 routes in fixed group order."""
 
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ from app.gateway.runtime import _AgentRuntime
 def build_routers(
     runtime: _AgentRuntime,
 ) -> list[tuple[str, Callable[..., Coroutine[Any, Any, Response]], list[str]]]:
-    """聚合全部路由，分组顺序与原应用注册顺序一致。"""
+    """Collect all routes in health, namespace, plan, dialogue, memory, and run order."""
 
     return [
         *build_health_routes(runtime),

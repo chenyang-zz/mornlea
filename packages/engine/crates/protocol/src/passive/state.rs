@@ -1,8 +1,8 @@
 use super::despawn::MAX_PASSIVE_RECORDS;
 use super::id::{self, PASSIVE_ID_WIRE_BYTES, PassiveId};
 use crate::batch::ByteCountBatch;
+use crate::bytes::ByteDecoder;
 use crate::bytes::publish_packet;
-use crate::bytes::{ByteDecoder, SliceWriter};
 use crate::error::ProtocolError;
 
 /// Maximum passive state records one payload may carry, the same protocol

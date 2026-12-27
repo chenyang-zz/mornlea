@@ -13,8 +13,8 @@
 
 use super::id::{self, HOSTILE_ID_WIRE_BYTES, HostileId};
 use crate::batch::{ByteCountBatch, strictly_increasing};
+use crate::bytes::ByteDecoder;
 use crate::bytes::publish_packet;
-use crate::bytes::{ByteDecoder, SliceWriter};
 use crate::error::ProtocolError;
 
 /// Maximum hostile records one payload may carry, copied from the Go

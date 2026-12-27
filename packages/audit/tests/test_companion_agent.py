@@ -1,10 +1,10 @@
 """Tests for companion agent service boundaries, contracts, and Go production isolation."""
 
-from collections import deque
 import os
+from collections import deque
 from pathlib import Path
-import re
 
+from audit.boundaries import extract_go_imports
 
 COMPANION_GO_PRODUCTION_ROOTS = [
     "packages/client/cmd/mornlea",
@@ -30,40 +30,6 @@ COMPANION_GO_FORBIDDEN_IMPORT_ALLOWLIST = {
 }
 
 
-def _extract_go_imports(content: str) -> list[str]:
-    """Extract raw import paths from Go source code."""
-    text = re.sub(r"/\*.*?\*/", "", content, flags=re.DOTALL)
-    imports: list[str] = []
-    in_import_block = False
-
-    for raw in text.splitlines():
-        line = raw.split("//")[0].strip()
-        if not line:
-            continue
-
-        if in_import_block:
-            if line == ")" or line.startswith(")"):
-                in_import_block = False
-                continue
-            match = re.search(r"\"([^\"]+)\"", line)
-            if match:
-                imports.append(match.group(1).strip())
-        else:
-            if line.startswith("import (") or line == "import(":
-                in_import_block = True
-                continue
-            if line.startswith("import ") or line.startswith("import\t"):
-                rest = line[len("import") :].strip()
-                if rest == "(":
-                    in_import_block = True
-                    continue
-                match = re.search(r"\"([^\"]+)\"", rest)
-                if match:
-                    imports.append(match.group(1).strip())
-
-    return imports
-
-
 def load_companion_production_import_graph(root: Path) -> dict[str, list[str]]:
     """Build Go production import graph covering all top-level repository packages."""
     graph: dict[str, list[str]] = {}
@@ -74,14 +40,13 @@ def load_companion_production_import_graph(root: Path) -> dict[str, list[str]]:
         "packages/server",
         "packages/client",
         "packages/tools",
-        "packages/audit",
     ]
 
     for top in top_dirs:
         top_path = root / top
         if not top_path.is_dir():
             continue
-        for current, dirs, files in os.walk(top_path):
+        for current, _dirs, files in os.walk(top_path):
             current_path = Path(current)
             go_files = [
                 f for f in files if f.endswith(".go") and not f.endswith("_test.go")
@@ -92,7 +57,7 @@ def load_companion_production_import_graph(root: Path) -> dict[str, list[str]]:
             imports_set: set[str] = set()
             for gf in go_files:
                 content = (current_path / gf).read_text(encoding="utf-8")
-                for imp in _extract_go_imports(content):
+                for imp in extract_go_imports(content):
                     if imp.startswith(module_prefix):
                         imp = imp[len(module_prefix) :]
                     imports_set.add(imp)
@@ -259,8 +224,8 @@ def test_companion_go_production_does_not_embed_python(repo_root: Path) -> None:
     violations = companion_go_production_boundary_violations(
         graph, COMPANION_GO_PRODUCTION_ROOTS
     )
-    assert not violations, (
-        f"companion Go production boundary violations:\n" + "\n".join(violations)
+    assert not violations, "companion Go production boundary violations:\n" + "\n".join(
+        violations
     )
 
 

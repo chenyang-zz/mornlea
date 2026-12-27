@@ -6,10 +6,6 @@ use crate::item_stack::{self, ItemStack};
 const CRAFTING_GRID_SLOTS: usize = 9;
 const CRAFTING_GRID_SLOTS_USIZE: usize = CRAFTING_GRID_SLOTS;
 
-/// Fixed crafting grid slot count carried by one payload. The grid command
-/// family already pins this count, so this module reuses that constant instead
-/// of defining a second copy.
-
 /// Personal grid edge length, the only size that bounds the used grid cells.
 pub const CRAFTING_GRID_SIZE_PERSONAL: u8 = 2;
 

@@ -1,4 +1,4 @@
-"""Planner 与 Dialogue 共用的无队列运行槽。"""
+"""Shared non-queuing run slots for Planner and Dialogue execution."""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ from harness.runtime.leases import (
 
 
 class RunHandle:
-    """持有一个运行槽；cancel 只发信号，`finish` 才安全释放槽。"""
+    """Own a run slot; cancel only signals, and `finish` safely releases the slot."""
 
     __slots__ = (
         "_cancelled",
@@ -87,7 +87,7 @@ class RunHandle:
 
 
 class RunGate:
-    """用即时检查实现共享槽，避免 `Semaphore` 隐式形成等待队列。"""
+    """Check slot capacity immediately so `Semaphore` never queues callers implicitly."""
 
     def __init__(
         self,
@@ -171,7 +171,7 @@ class RunGate:
             return tuple(handle.run_id for handle in matches)
 
     async def cancel_all(self) -> tuple[str, ...]:
-        """关服时取消全部 run，但仍由各 runner 的 `finish` 释放槽。"""
+        """Cancel active runs on shutdown while leaving slot release to each runner's `finish`."""
 
         async with self._lock:
             matches = tuple(self._by_run.values())

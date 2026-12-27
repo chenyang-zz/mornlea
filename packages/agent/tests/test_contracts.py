@@ -6,9 +6,11 @@ from copy import deepcopy
 from pathlib import Path
 from typing import Any
 
+import pytest
+from pydantic import TypeAdapter, ValidationError
+
 import harness.domain.common as common_domain
 import harness.domain.mcp_v1 as mcp_domain
-import pytest
 from harness.domain import CONTRACT_ADAPTERS, adapter_for
 from harness.domain.http_v1 import PlanResponse
 from harness.domain.mcp_v1 import (
@@ -19,7 +21,6 @@ from harness.domain.mcp_v1 import (
     QueryTerrainFailureResult,
     QueryTerrainSuccessResult,
 )
-from pydantic import TypeAdapter, ValidationError
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
 CONTRACT_ROOT = REPOSITORY_ROOT / "packages/contracts/companion-agent"

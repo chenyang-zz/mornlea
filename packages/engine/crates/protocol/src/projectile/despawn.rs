@@ -19,8 +19,8 @@
 
 use super::id::{self, PROJECTILE_ID_WIRE_BYTES, ProjectileId};
 use crate::batch::ByteCountBatch;
+use crate::bytes::ByteDecoder;
 use crate::bytes::publish_packet;
-use crate::bytes::{ByteDecoder, SliceWriter};
 use crate::error::ProtocolError;
 
 /// Maximum projectile records one payload may carry, copied from the Go

@@ -1,5 +1,5 @@
+use crate::bytes::ByteDecoder;
 use crate::bytes::publish_packet;
-use crate::bytes::{ByteDecoder, SliceWriter};
 use crate::error::ProtocolError;
 use domain::LookAngles;
 
@@ -28,6 +28,7 @@ pub struct PlayerInput {
 impl PlayerInput {
     pub const PACKET_ID: u32 = 0;
 
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         sequence: u64,
         move_x: i8,

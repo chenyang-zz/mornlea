@@ -1,4 +1,4 @@
-"""Planner graph 的稳定领域端口、预算与失败。"""
+"""Stable domain ports, budgets, and failures for the Planner graph."""
 
 from __future__ import annotations
 
@@ -50,7 +50,7 @@ _TOOL_OUTPUT_ADAPTERS: Mapping[str, TypeAdapter[Any]] = {
 
 
 class PlannerFailure(Exception):
-    """不携带上游正文的稳定 Planner 失败。"""
+    """Stable Planner failure that never carries upstream payloads."""
 
     code: ClassVar[str] = "agent_unavailable"
     public_message: ClassVar[str] = "planner operation failed"
@@ -75,7 +75,7 @@ class InvalidModelOutput(PlannerFailure):
 
 
 class PlannerLimits(StrictModel):
-    """单次 run 的预算；硬上限由领域模型直接钉死。"""
+    """Per-run budget with hard ceilings enforced directly by the domain model."""
 
     model_calls: StrictInt = Field(default=3, ge=1, le=5)
     tool_calls: StrictInt = Field(default=4, ge=1, le=8)
@@ -148,7 +148,7 @@ def _reject_constant(value: str) -> object:
 
 
 def strict_json_object(value: str) -> dict[str, object]:
-    """只解码一个无重复键、无非有限数值的 JSON object。"""
+    """Decode exactly one JSON object with no duplicate keys or non-finite numbers."""
 
     try:
         decoded = json.loads(

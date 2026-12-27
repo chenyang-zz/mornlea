@@ -1,12 +1,11 @@
 use super::*;
 
-/// 构造一条根坐标取世界高度中段(远离上下界)的请求。
+/// Builds a request with root Y in the middle of the world height range.
 fn request(seed: i64, x: i32, z: i32) -> TreeBlocksRequest {
     TreeBlocksRequest { seed, x, y: 64, z }
 }
 
-/// 树干高度:根列上的原木条数。运行时几何只把根列写为原木(无分杈),
-/// 因此它同时是树高。
+/// Counts oak-log records in the root column, which equals trunk height (no branches).
 fn trunk_height(records: &[TreeBlock]) -> i32 {
     records
         .iter()
@@ -14,7 +13,7 @@ fn trunk_height(records: &[TreeBlock]) -> i32 {
         .count() as i32
 }
 
-/// 指定层上满足条件的树叶条数。
+/// Counts leaf records on layer `dy` matching `keep(dx, dz)`.
 fn leaves_matching(records: &[TreeBlock], dy: i32, keep: impl Fn(i32, i32) -> bool) -> usize {
     records
         .iter()
@@ -42,7 +41,7 @@ fn geometry_is_deterministic_and_bounded() {
             assert_eq!(first, second, "同输入必须逐记录一致");
 
             assert!(first.len() <= TREE_BLOCKS_MAX_RECORDS);
-            // 根格自身是第一条记录,且恒为树干底。
+            // The root cell is always the first record and is the trunk base.
             assert_eq!(
                 (first[0].dx, first[0].dy, first[0].dz, first[0].block),
                 (0, 0, 0, TREE_BLOCKS_OAK_LOG)
@@ -60,7 +59,7 @@ fn geometry_is_deterministic_and_bounded() {
                     "几何只允许原木与树叶"
                 );
                 if record.block == TREE_BLOCKS_OAK_LOG {
-                    // 无分杈:原木只出现在根列。
+                    // No branches: logs only appear in the root column.
                     assert_eq!((record.dx, record.dz), (0, 0), "原木偏离根列");
                 }
             }
@@ -90,7 +89,7 @@ fn geometry_reuses_normal_crown_tiers() {
         if fluffy && fluffy_checked || !fluffy && standard_checked {
             continue;
         }
-        // 顶下两层:去角 5×5 各 21 格,中心被树干占用,故树叶 20 条。
+        // Lower two canopy tiers: corner-clipped 5x5 (21 cells) minus center trunk = 20 leaves.
         for dy in [height - 3, height - 2] {
             assert_eq!(
                 leaves_matching(&records, dy, |dx, dz| !(dx.abs() == 2 && dz.abs() == 2)),
@@ -98,26 +97,26 @@ fn geometry_reuses_normal_crown_tiers() {
                 "层 dy={dy} 不是去角 5×5"
             );
         }
-        // 顶下层:3×3 去掉中心树干,树叶 8 条。
+        // Upper tier: 3x3 minus center trunk = 8 leaves.
         assert_eq!(
             leaves_matching(&records, height - 1, |dx, dz| dx.abs() <= 1
                 && dz.abs() <= 1),
             8,
             "顶下层不是 3×3"
         );
-        // 顶层:十字 5 条。
+        // Crown top: 5-cell plus shape.
         assert_eq!(
             leaves_matching(&records, height, |dx, dz| dx.abs() + dz.abs() <= 1),
             5,
             "顶层不是十字"
         );
-        // 蓬松档在顶上再加一层同形十字;标准档顶上第二层为空。
+        // Fluffy variant adds one extra plus layer above the top; standard omits it.
         assert_eq!(
             leaves_matching(&records, height + 1, |dx, dz| dx.abs() + dz.abs() <= 1),
             if fluffy { 5 } else { 0 },
             "蓬松层不符"
         );
-        // 总条数 = 树干 + 两层去角 5×5 + 3×3 + 十字 + 可选蓬松十字。
+        // Total records = trunk + two clipped 5x5s + 3x3 + plus + optional fluffy plus.
         let expected = height as usize + 20 + 20 + 8 + 5 + if fluffy { 5 } else { 0 };
         assert_eq!(records.len(), expected, "记录条数与普通档层形不符");
         if fluffy {
@@ -134,11 +133,10 @@ fn geometry_reuses_normal_crown_tiers() {
 
 #[test]
 fn geometry_is_independent_of_worldgen_and_short_grass_salts() {
-    // 独立冻结 salt 是「生长几何与世界生成结果无关」的根因;一旦复用
-    // 任一既有 salt,同一坐标的生长几何会与世界生成树形产生耦合。
+    // Independent frozen salt decouples runtime growth from worldgen placement.
     assert_ne!(TREE_BLOCKS_SALT, OAK_TREE_SALT);
     assert_ne!(TREE_BLOCKS_SALT, SHORT_GRASS_GENERATION_SALT);
-    // 同一坐标在世界生成候选格 salt 与运行时 salt 下必须给出不同的哈希。
+    // The same coordinates hash differently under runtime vs. worldgen salts.
     assert_ne!(
         ore_hash(42, 3, 64, -5, TREE_BLOCKS_SALT),
         ore_hash(42, 3, 64, -5, OAK_TREE_SALT)
@@ -175,7 +173,7 @@ fn parse_rejects_bad_input() {
     too_short.pop();
     let mut too_long = valid.clone();
     too_long.push(0);
-    // 根坐标越界:低于世界下界、以及高到最矮的普通橡树也放不下。
+    // Out-of-bounds roots: below `WORLD_MIN_Y` or too high to fit a normal oak.
     let below_world = {
         let mut bytes = valid.clone();
         bytes[20..24].copy_from_slice(&(WORLD_MIN_Y - 1).to_le_bytes());
@@ -186,7 +184,7 @@ fn parse_rejects_bad_input() {
         bytes[20..24].copy_from_slice(&(WORLD_MAX_Y - 8).to_le_bytes());
         bytes
     };
-    // 水平邻域越出 i32 值域:坐标本身合法,但根 ±2 会回绕,必须拒绝。
+    // Horizontal neighborhood overflows `i32` at `root +/- 2`.
     let x_at_max = {
         let mut bytes = valid.clone();
         bytes[16..20].copy_from_slice(&i32::MAX.to_le_bytes());
@@ -212,12 +210,12 @@ fn parse_rejects_bad_input() {
             "{name} 必须被拒绝"
         );
     }
-    // i32 值域内最靠边的合法根坐标仍必须接受:邻域恰好不越界。
+    // Extreme roots whose `+/-2` neighborhood stays inside `i32` must be accepted.
     let mut edge = valid.clone();
     edge[16..20].copy_from_slice(&(i32::MAX - 2).to_le_bytes());
     edge[24..28].copy_from_slice(&(i32::MIN + 2).to_le_bytes());
     parse_tree_blocks_input(&edge).expect("i32 边界内 2 格的根坐标必须被接受");
-    // 最高合法根坐标:最坏普通橡树(高 7)恰好落在世界上界内。
+    // Highest legal root Y: tallest normal oak (height 7) stays below `WORLD_MAX_Y`.
     let mut highest = valid.clone();
     highest[20..24].copy_from_slice(&(WORLD_MAX_Y - 9).to_le_bytes());
     let parsed = parse_tree_blocks_input(&highest).expect("最高合法根坐标必须被接受");
@@ -255,8 +253,7 @@ fn encode_writes_count_and_fixed_records() {
 
 #[test]
 fn runtime_block_ids_match_go_core() {
-    // 运行时几何写入的方块编号是协议稳定值,与 Go `core` 的 `AirID`(0)、
-    // `OakLogID`(17)、`LeavesID`(19)逐一对应;重排即破坏跨语言契约。
+    // Protocol-stable runtime block IDs: air = 0, oak_log = 17, leaves = 19.
     assert_eq!(Materials::RUNTIME_TREE.air, 0);
     assert_eq!(TREE_BLOCKS_OAK_LOG, 17);
     assert_eq!(TREE_BLOCKS_LEAVES, 19);

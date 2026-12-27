@@ -1,4 +1,4 @@
-"""真实 Go/Python 合同测试使用的受限子进程入口。"""
+"""Restricted subprocess entrypoint for live Rust/Python contract integration tests."""
 
 from __future__ import annotations
 
@@ -10,6 +10,9 @@ from pathlib import Path
 from typing import Any
 
 import uvicorn
+from pydantic import BaseModel, ConfigDict, SecretStr
+
+from app.gateway.app import AppComponents, create_app
 from harness.agents.companion.dialogue_factory import DialogueHarness
 from harness.agents.companion.planner_factory import PlannerHarness
 from harness.config import AgentConfig, ResolvedSecrets
@@ -21,9 +24,6 @@ from harness.domain.mcp_v1 import Plan, QueryTerrainSuccessResult
 from harness.domain.planner import ModelOutput, PlannerMessage, PlannerUnavailable
 from harness.store.sqlite_memory import SQLiteMemoryStore
 from harness.tools.mcp_session import MCP_PROTOCOL_VERSION, MCPToolSessionFactory
-from pydantic import BaseModel, ConfigDict, SecretStr
-
-from app.gateway.app import AppComponents, create_app
 
 
 class _ProbeInput(BaseModel):

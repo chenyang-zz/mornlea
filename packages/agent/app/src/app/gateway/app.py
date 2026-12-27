@@ -1,4 +1,4 @@
-"""伙伴 Agent 的固定 HTTP v1 application、生命周期与 Uvicorn 入口。"""
+"""Fixed HTTP v1 application, lifespan, and Uvicorn entrypoint for the Companion Agent."""
 
 from __future__ import annotations
 
@@ -9,7 +9,6 @@ from contextlib import asynccontextmanager
 
 import uvicorn
 from fastapi import FastAPI
-from harness.config import AgentConfig, ResolvedSecrets
 from pydantic import SecretStr
 
 from app.gateway.http_gate import (
@@ -29,6 +28,7 @@ from app.gateway.runtime import (
     _close_unowned_components,
     _default_component_factory,
 )
+from harness.config import AgentConfig, ResolvedSecrets
 
 
 def create_app(
@@ -37,7 +37,7 @@ def create_app(
     *,
     component_factory: ComponentFactory | None = None,
 ) -> FastAPI:
-    """创建不带 docs、OpenAPI、redirect 或隐式 route 的固定应用。"""
+    """Create a fixed app without docs, OpenAPI, redirects, or implicit routes."""
 
     runtime = _AgentRuntime()
     factory = component_factory or _default_component_factory
@@ -103,7 +103,7 @@ def create_app(
 
 
 def serve(config: AgentConfig, secrets: ResolvedSecrets) -> int:
-    """以前台单 worker、h11 有界 header 配置运行 application。"""
+    """Run the application in the foreground with a single worker and bounded h11 headers."""
 
     uvicorn.run(
         create_app(config, secrets),

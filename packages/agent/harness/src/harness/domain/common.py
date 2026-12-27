@@ -1,4 +1,4 @@
-"""HTTP 与 MCP v1 共用的严格领域标量。"""
+"""Shared strict domain scalars for HTTP v1 and MCP v1 contracts."""
 
 from __future__ import annotations
 
@@ -33,7 +33,7 @@ _SHA256 = re.compile(r"^[0-9a-f]{64}$")
 
 
 class StrictModel(BaseModel):
-    """所有 application contract object 的共同 strict/frozen 规则。"""
+    """Common strict, frozen Pydantic rules for all application contract objects."""
 
     model_config = ConfigDict(extra="forbid", frozen=True, strict=True)
     exact_constants: ClassVar[Mapping[str, object]] = {}

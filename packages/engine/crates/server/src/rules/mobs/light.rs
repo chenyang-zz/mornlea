@@ -16,8 +16,8 @@ const CENTER_INDEX: usize = (LIGHT_RADIUS as usize * LIGHT_SIDE + LIGHT_RADIUS a
     * LIGHT_SIDE
     + LIGHT_RADIUS as usize;
 const UNOBSERVED: u16 = u16::MAX;
-const WORLD_MIN_Y: i32 = -64;
-const WORLD_MAX_Y: i32 = 320;
+const WORLD_MIN_Y: i32 = domain::MIN_Y;
+const WORLD_MAX_Y: i32 = domain::MAX_Y;
 
 #[derive(Debug)]
 pub(crate) struct MobLightScratch {

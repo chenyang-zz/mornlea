@@ -33,6 +33,7 @@ pub struct PlayerProjectionState {
 }
 
 impl PlayerProjectionState {
+    #[allow(clippy::too_many_arguments)]
     pub fn try_new(
         epoch: SessionEpoch,
         revision: ConfirmedRevision,

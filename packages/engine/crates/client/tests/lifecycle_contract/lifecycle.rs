@@ -278,6 +278,7 @@ fn lifecycle_records(frame: &PresentationFrame) -> Vec<LifecycleRecord> {
 /// Publishes one candidate carrying the pending lifecycle records verbatim
 /// at revision zero through the real serial assembly transaction, consuming
 /// exactly the pending records. The controller role the wiring will hold.
+#[allow(clippy::too_many_arguments)]
 fn publish(
     value: u64,
     next_index: u64,

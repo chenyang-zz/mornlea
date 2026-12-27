@@ -47,14 +47,9 @@ use crate::core::interaction::{cast_target_ray, look_direction};
 use crate::core::mutation::{PlacementResolveFailure, resolve_place, resolve_place_checked};
 use crate::core::state::{AuthorityReadView, TickContext};
 
-/// First door-lower form (`core.DoorLowerSouthClosed`).
-const DOOR_LOWER_FIRST: u16 = 62;
-
-/// Last door-lower form (`core.DoorLowerEastOpen`).
-const DOOR_LOWER_LAST: u16 = 69;
-
-/// Single door-upper form (`core.DoorUpper`).
-const DOOR_UPPER: u16 = 70;
+const DOOR_LOWER_FIRST: u16 = domain::blocks::DOOR_LOWER_FIRST;
+const DOOR_LOWER_LAST: u16 = domain::blocks::DOOR_LOWER_LAST;
+const DOOR_UPPER: u16 = domain::blocks::DOOR_UPPER;
 
 /// Reports whether a block number is any door half (`core.IsDoor`).
 fn is_door(block: u16) -> bool {

@@ -14,8 +14,8 @@
 
 use super::id::{self, DROP_ID_WIRE_BYTES, DropId, MAX_ITEM_DROP_BATCH};
 use crate::batch::{UvarintCountBatch, strictly_increasing};
+use crate::bytes::ByteDecoder;
 use crate::bytes::publish_packet;
-use crate::bytes::{ByteDecoder, SliceWriter};
 use crate::error::ProtocolError;
 use crate::varint::canonical_uvarint_length;
 

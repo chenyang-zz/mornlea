@@ -83,26 +83,13 @@ pub(crate) const SOURCE_SNOW_CAPACITY: usize = MAX_PLAYERS as usize;
 const _: () = assert!(SOURCE_TRAMPLE_CAPACITY >= MAX_PLAYERS as usize * TRAMPLE_CELLS_PER_PLAYER);
 const _: () = assert!(SOURCE_SNOW_CAPACITY >= MAX_PLAYERS as usize);
 
-/// Air cell (`core.AirID`, `packages/shared/core/block.go`).
-const AIR: u16 = 0;
-
-/// Dirt, the trampled farmland's revert target (`core.DirtID`).
-const DIRT: u16 = 3;
-
-/// Dry farmland (`core.FarmlandDryID`).
-const FARMLAND_DRY: u16 = 35;
-
-/// Wet farmland (`core.FarmlandWetID`).
-const FARMLAND_WET: u16 = 36;
-
-/// Mature wheat (`core.WheatStage7ID`).
-const WHEAT_MATURE: u16 = 44;
-
-/// First snow-layer form (`core.SnowLayer1BlockID`).
-const SNOW_LAYER_FIRST: u16 = 85;
-
-/// Last snow-layer form (`core.SnowLayer4BlockID`).
-const SNOW_LAYER_LAST: u16 = 88;
+const AIR: u16 = domain::blocks::AIR;
+const DIRT: u16 = domain::blocks::DIRT;
+const FARMLAND_DRY: u16 = domain::blocks::FARMLAND_DRY;
+const FARMLAND_WET: u16 = domain::blocks::FARMLAND_WET;
+const WHEAT_MATURE: u16 = domain::blocks::WHEAT_MATURE;
+const SNOW_LAYER_FIRST: u16 = domain::blocks::SNOW_LAYER_1;
+const SNOW_LAYER_LAST: u16 = domain::blocks::SNOW_LAYER_4;
 
 /// Ground-support probe tolerance (`physics.GroundProbe`,
 /// `packages/shared/physics/types.go`): keeps a foot at an exact block top on

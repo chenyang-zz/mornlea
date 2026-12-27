@@ -1,6 +1,6 @@
 ---
 doc_id: lan-server-guide
-doc_revision: 2026-12-21.1
+doc_revision: 2026-12-26.1
 language: zh-CN
 counterpart: lan-server.md
 ---
@@ -39,7 +39,7 @@ Linux amd64 可用 `make build-linux-server` 构建无图形服务端。部署�
 局域网联机默认仍使用 Go 服务端。Rust 游戏服务端仅接受回环地址。请在仓库根目录运行以下命令，并使用单独的世界目录。
 
 ```sh
-rustup run 1.97.1 cargo run --locked --manifest-path packages/engine/Cargo.toml -p mornlea_server --bin mornlea-server -- --serve --world worlds/rust-local --listen 127.0.0.1:25565
+rustup run 1.97.1 cargo run --locked --manifest-path packages/engine/Cargo.toml -p server --bin mornlea-server -- --serve --world worlds/rust-local --listen 127.0.0.1:25565
 ```
 
 可用 `--config PATH` 指定配置文件。省略时，服务端会读取已有的默认配置文件。服务端只读配置。启用同伴需要运行 Agent 服务，且世界出生点必须位于主世界。

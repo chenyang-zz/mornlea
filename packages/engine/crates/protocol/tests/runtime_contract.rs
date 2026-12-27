@@ -1,3 +1,5 @@
+#![allow(clippy::type_complexity)]
+
 //! Foundation registration, dependency-direction, and framing contracts for
 //! `protocol`. Remaining packet-family ports land one inventory row
 //! at a time.
@@ -4049,7 +4051,7 @@ fn snapshot_section_offsets(logical: &[u8]) -> Vec<SnapshotSectionOffsets> {
 /// golden snapshot is the same logical value the committed fixture carries.
 fn snapshot_packed_words(bits: u8, modulus: usize, seed: usize) -> Vec<u64> {
     let per_word = 64 / bits as usize;
-    let words = (protocol::BLOCKS_PER_SECTION + per_word - 1) / per_word;
+    let words = protocol::BLOCKS_PER_SECTION.div_ceil(per_word);
     let mut packed = vec![0u64; words];
     for index in 0..protocol::BLOCKS_PER_SECTION {
         let value = ((index + seed) % modulus) as u64;

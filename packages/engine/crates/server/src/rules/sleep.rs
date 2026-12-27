@@ -59,12 +59,10 @@ use crate::rules::environment::{
     day_arc_ticks, effective_day_phase_at, season_at, season_progress_at, year_phase_at,
 };
 
-/// First bed-foot form, south (`core.BedFootSouthID`); the eight bed forms
-/// run foot south/west/north/east then head south/west/north/east.
-const BED_FOOT_SOUTH: u16 = 76;
-const BED_FOOT_EAST: u16 = 79;
-const BED_HEAD_SOUTH: u16 = 80;
-const BED_HEAD_EAST: u16 = 83;
+const BED_FOOT_SOUTH: u16 = domain::blocks::BED_FOOT_SOUTH;
+const BED_FOOT_EAST: u16 = domain::blocks::BED_FOOT_EAST;
+const BED_HEAD_SOUTH: u16 = domain::blocks::BED_HEAD_SOUTH;
+const BED_HEAD_EAST: u16 = domain::blocks::BED_HEAD_EAST;
 /// Display day length (`core.DayLengthTicks`).
 const DAY_LENGTH_TICKS: u32 = 24_000;
 /// Seasonized-phase midpoint (`core` `halfDayTicks`).

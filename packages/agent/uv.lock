@@ -621,7 +621,7 @@ requires-dist = [
     { name = "mornlea-agent-app", editable = "app" },
     { name = "mornlea-extension-api", editable = "extension-api" },
     { name = "mornlea-harness", editable = "harness" },
-    { name = "pydantic", specifier = ">=2.13.5" },
+    { name = "pydantic", specifier = ">=2.12.5,<3" },
 ]
 
 [package.metadata.requires-dev]

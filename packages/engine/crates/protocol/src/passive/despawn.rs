@@ -13,8 +13,8 @@
 
 use super::id::{self, PASSIVE_ID_WIRE_BYTES, PassiveId};
 use crate::batch::ByteCountBatch;
+use crate::bytes::ByteDecoder;
 use crate::bytes::publish_packet;
-use crate::bytes::{ByteDecoder, SliceWriter};
 use crate::error::ProtocolError;
 
 /// Maximum passive mob records one payload may carry, copied from the Go

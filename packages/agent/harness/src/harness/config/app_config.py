@@ -1,4 +1,4 @@
-"""伙伴 Agent 服务应用级配置：组装模型、密钥解析与配置文件寻址。"""
+"""Application-level agent configuration, config path lookup, and secret resolution."""
 
 from __future__ import annotations
 
@@ -20,7 +20,7 @@ _CONFIG_ENV_VAR = "MORNLEA_AGENT_CONFIG"
 
 
 class ConfigError(ValueError):
-    """表示配置无效，消息只描述字段而不包含 secret。"""
+    """Invalid configuration error describing fields without leaking secrets."""
 
 
 class AgentConfig(_StrictFrozenModel):
@@ -81,7 +81,7 @@ def _format_validation_fields(error: ValidationError) -> str:
 
 
 def resolve_config_path(explicit: str | os.PathLike[str] | None = None) -> Path:
-    """按显式参数、`MORNLEA_AGENT_CONFIG`、当前目录默认值逐级确定配置文件路径。"""
+    """Resolve config path from explicit arg, `MORNLEA_AGENT_CONFIG`, or default."""
 
     if explicit is not None:
         return Path(explicit)
@@ -92,7 +92,7 @@ def resolve_config_path(explicit: str | os.PathLike[str] | None = None) -> Path:
 
 
 def load_config(path: str | os.PathLike[str]) -> AgentConfig:
-    """加载一个 YAML mapping，并相对配置文件解析持久数据库路径。"""
+    """Load a YAML mapping and resolve SQLite paths relative to the config file."""
 
     try:
         config_path = Path(path).expanduser().resolve(strict=False)
@@ -135,7 +135,7 @@ def resolve_secrets(
     config: AgentConfig,
     environment: Mapping[str, str] | None = None,
 ) -> ResolvedSecrets:
-    """在结构校验完成后解析 secret，错误与 repr 均不暴露 secret 值。"""
+    """Resolve secrets after structural validation without exposing values in errors or repr."""
 
     source = os.environ if environment is None else environment
     return ResolvedSecrets(

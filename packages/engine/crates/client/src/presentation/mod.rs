@@ -12,7 +12,6 @@
 //! implements them early.
 
 mod values;
-pub(crate) use values::bump;
 pub use values::{
     BoundedText, Correction, CorrectionReason, CueId, CueProvenance, EnvironmentView,
     FinitePositive, FiniteRay, FiniteUnit, InventoryUiView, MovementIntent, Pose, PromptView,

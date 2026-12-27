@@ -3,6 +3,7 @@ use super::*;
 impl TerrainRecord {
     /// Publishes a terrain record whose visibility tag must match the key
     /// tag: a near section is `Near`, a far tile is `Far`.
+    #[allow(clippy::too_many_arguments)]
     pub fn try_new(
         header: RecordHeader,
         dimension: domain::Dimension,

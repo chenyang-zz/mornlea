@@ -1,5 +1,5 @@
+use crate::bytes::ByteDecoder;
 use crate::bytes::publish_packet;
-use crate::bytes::{ByteDecoder, SliceWriter};
 use crate::error::ProtocolError;
 
 /// Fixed wire stride of one collect water payload: the 8-byte sequence and the

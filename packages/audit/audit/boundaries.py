@@ -1,24 +1,16 @@
 """Module boundary and architectural isolation verification for Mornlea units."""
 
 import os
-from pathlib import Path
 import re
+from pathlib import Path
 
 from audit.common import get_repo_root
 from audit.workspace import get_workspace_modules
 
-# Allowed direct sibling require edges for each package unit's go.mod.
-# Keys and values represent directory names under packages/.
-# Legitimate dependency direction is strictly downward:
-#   server  -> shared, contracts, client (client edge is for testing only, guarded at source level)
-#   client  -> shared, server (server edge is for command entrypoint only, guarded at source level)
-#   tools   -> shared, server, client, contracts (e.g. perfcheck benchmarks both server and client)
-#   audit, contracts, shared are leaves with no sibling dependencies.
 ALLOWED_SIBLING_REQUIRES: dict[str, set[str]] = {
     "server": {"shared", "contracts", "client"},
     "client": {"shared", "server"},
     "tools": {"shared", "server", "client", "contracts"},
-    "audit": set(),
     "contracts": set(),
     "shared": set(),
 }
@@ -159,7 +151,7 @@ def verify_workspace_modules_match_units(repo_root: Path | None = None) -> list[
     return []
 
 
-def _extract_go_imports(content: str) -> list[str]:
+def extract_go_imports(content: str) -> list[str]:
     """Extract raw import paths from Go source code.
 
     Parses imports line by line after stripping block comments. Inline comments are
@@ -215,7 +207,7 @@ def server_client_import_violations(sources: dict[str, str]) -> list[str]:
     for path in sorted(sources.keys()):
         source = sources[path]
         is_test_file = path.endswith("_test.go")
-        imports = _extract_go_imports(source)
+        imports = extract_go_imports(source)
 
         for imp in imports:
             target = ""

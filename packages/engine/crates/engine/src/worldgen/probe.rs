@@ -1,28 +1,28 @@
 use super::*;
 
-/// 共用 header 字节数。
+/// Shared `MGW1` header length in bytes.
 pub(crate) const WORLDGEN_HEADER_BYTES: usize = 566;
-/// chunk 入口输入总字节数:header + chunk_x/chunk_z。
+/// Chunk entry input length: header + `chunk_x`/`chunk_z`.
 pub(crate) const WORLDGEN_CHUNK_INPUT_BYTES: usize = WORLDGEN_HEADER_BYTES + 8;
-/// chunk 入口输出字节数:98304 个 u16 LE。
+/// Chunk entry output length: 98304 little-endian `u16` block IDs.
 pub(crate) const WORLDGEN_CHUNK_OUTPUT_BYTES: usize = CHUNK_VOLUME * 2;
-/// probe 入口单批最大记录数,沿用 raycast 的 64-record batch 约定。
+/// Maximum probe records per batch.
 pub(crate) const WORLDGEN_PROBE_MAX_RECORDS: usize = 64;
-/// probe 输入记录字节数:mode(4) + wx/wy/wz(12)。
+/// Probe input record length: `mode` (4) + `wx/wy/wz` (12).
 pub(crate) const WORLDGEN_PROBE_RECORD_BYTES: usize = 16;
-/// probe 输出记录字节数:height(4) + block(2) + reserved(2)。
+/// Probe output record length: `height` (4) + `block` (2) + `reserved` (2).
 pub(crate) const WORLDGEN_PROBE_OUTPUT_RECORD_BYTES: usize = 8;
 
 fn read_u16(bytes: &[u8], offset: usize) -> u16 {
     u16::from_le_bytes([bytes[offset], bytes[offset + 1]])
 }
 
-/// 从字节流读取小端 u32;lod 模块解析 tile 输入时共用(避免第二份解码)。
+/// Reads a little-endian `u32` (shared with `lod` tile parsing).
 pub(crate) fn read_u32(bytes: &[u8], offset: usize) -> u32 {
     u32::from_le_bytes(bytes[offset..offset + 4].try_into().unwrap())
 }
 
-/// 从字节流读取小端 i32;lod 模块解析 tile 坐标与列数时共用。
+/// Reads a little-endian `i32` (shared with `lod` tile parsing).
 pub(crate) fn read_i32(bytes: &[u8], offset: usize) -> i32 {
     i32::from_le_bytes(bytes[offset..offset + 4].try_into().unwrap())
 }
@@ -31,20 +31,13 @@ pub(crate) fn read_i64(bytes: &[u8], offset: usize) -> i64 {
     i64::from_le_bytes(bytes[offset..offset + 8].try_into().unwrap())
 }
 
-/// 解析并校验共用 header;任何违约返回 None(FFI 层转为 StatusInput)。
+/// Parses and validates the shared `MGW1` layout-3 header, returning `None` on
+/// any violation (mapped to `MORNLEA_STATUS_INPUT` by FFI).
 ///
-/// 校验项:magic/layout 精确匹配、Y 范围必须与内核常量一致(防止 Go/Rust
-/// 世界高度漂移)、材料表 15 项两两互异(air 是哨兵,重复 ID 会破坏与 Go
-/// 语义的对应关系)。perm 为 u8,取值域即合法域。
-///
-/// v3 的 `reserved != 0` 校验随字段一起消失:偏移 50 已被 water 正当占用,
-/// 校验对象不复存在。混装由 ABI 版本号与 layout version 两道拦截。
-///
-/// 互异性的**唯一豁免**是 `water == air`:这是 Go 侧 `fluidEnabled` 关闭时
-/// 的门控编码(design D6),water 只被写入、从不参与等值比较,取 air 编号
-/// 即让注水退化为空操作。water 与其余 13 项重复仍然拒绝——那只可能是
-/// Go/Rust 材料表漂移。`short_grass` 参与装饰写入,与任何材料(含 air 和
-/// water)重复都不豁免。
+/// Checks exact magic/layout, matching world Y bounds (`WORLD_MIN_Y..WORLD_MAX_Y`),
+/// and pairwise distinctness across all 15 materials with one exemption:
+/// `water == air` disables sea-level flooding as a branchless no-op. Any other
+/// duplicate (including `short_grass`) is rejected.
 pub(crate) fn parse_header(bytes: &[u8]) -> Option<WorldgenParams> {
     if bytes.len() < WORLDGEN_HEADER_BYTES
         || &bytes[0..4] != b"MGW1"
@@ -73,8 +66,8 @@ pub(crate) fn parse_header(bytes: &[u8]) -> Option<WorldgenParams> {
         short_grass: read_u16(bytes, 52),
     };
     let ids = materials.as_array();
-    // as_array 的顺序:0 = air,13 = water,14 = short_grass。
-    // (0, 13) 这一对是门控豁免;short_grass 不参与任何豁免。
+    // `as_array` order: 0 = `air`, 13 = `water`, 14 = `short_grass`.
+    // Only `(0, 13)` is exempt; `short_grass` is never exempt.
     const AIR_INDEX: usize = 0;
     const WATER_INDEX: usize = 13;
     for i in 0..ids.len() {
@@ -94,7 +87,7 @@ pub(crate) fn parse_header(bytes: &[u8]) -> Option<WorldgenParams> {
     })
 }
 
-/// 解析 chunk 入口输入,返回参数与区块坐标。
+/// Parses chunk worldgen input, returning `(params, chunk_x, chunk_z)`.
 pub(crate) fn parse_chunk_input(bytes: &[u8]) -> Option<(WorldgenParams, i32, i32)> {
     if bytes.len() != WORLDGEN_CHUNK_INPUT_BYTES {
         return None;
@@ -105,7 +98,7 @@ pub(crate) fn parse_chunk_input(bytes: &[u8]) -> Option<(WorldgenParams, i32, i3
     Some((params, chunk_x, chunk_z))
 }
 
-/// 单条 probe 查询记录。mode:0=HeightAt,1=TerrainBlockAt,2=BaseBlockAt。
+/// Single point probe record (`mode`: 0 = `HeightAt`, 1 = `TerrainBlockAt`, 2 = `BaseBlockAt`).
 pub(crate) struct ProbeRecord {
     pub mode: u32,
     pub wx: i32,
@@ -113,8 +106,7 @@ pub(crate) struct ProbeRecord {
     pub wz: i32,
 }
 
-/// 解析 probe 入口输入,返回参数与查询记录;record_count 必须在 1..=64,
-/// 长度必须与记录数精确匹配,mode 越界拒绝。
+/// Parses batched probe input (`1..=64` records, exact byte length, `mode <= 2`).
 pub(crate) fn parse_probe_input(bytes: &[u8]) -> Option<(WorldgenParams, Vec<ProbeRecord>)> {
     if bytes.len() < WORLDGEN_HEADER_BYTES + 4 {
         return None;
@@ -144,10 +136,10 @@ pub(crate) fn parse_probe_input(bytes: &[u8]) -> Option<(WorldgenParams, Vec<Pro
     Some((params, records))
 }
 
-/// 执行一批 probe 查询,把结果按输出布局写入 out(每条 8 字节)。
+/// Runs a batch of probe queries and encodes 8-byte output records into `out`.
 ///
-/// mode 0 写 height 字段,mode 1/2 写 block 字段;未使用字段保持零,
-/// 保证输出字节完全由输入决定。
+/// Mode 0 populates `height`; modes 1 and 2 populate `block`. Unused fields
+/// and reserved bytes are always written as zero for deterministic output.
 pub(crate) fn run_probe(params: &WorldgenParams, records: &[ProbeRecord], out: &mut [u8]) {
     debug_assert_eq!(
         out.len(),

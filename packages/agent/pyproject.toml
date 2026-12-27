@@ -7,7 +7,7 @@ dependencies = [
   "mornlea-agent-app",
   "mornlea-extension-api",
   "mornlea-harness",
-  "pydantic>=2.13.5",
+  "pydantic>=2.12.5,<3",
 ]
 
 [tool.uv]
@@ -46,4 +46,4 @@ line-length = 100
 select = ["B", "E", "F", "I", "UP"]
 
 [tool.ruff.lint.isort]
-known-first-party = ["app"]
+known-first-party = ["app", "extension_api", "harness"]

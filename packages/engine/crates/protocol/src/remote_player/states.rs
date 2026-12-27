@@ -10,8 +10,8 @@
 //! the pitch is unrestricted here.
 
 use crate::batch::{UvarintCountBatch, strictly_increasing_ids};
+use crate::bytes::ByteDecoder;
 use crate::bytes::publish_packet;
-use crate::bytes::{ByteDecoder, SliceWriter};
 use crate::error::ProtocolError;
 use crate::player::id::{self, PlayerId};
 use crate::varint::canonical_uvarint_length;

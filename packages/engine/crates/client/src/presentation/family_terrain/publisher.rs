@@ -79,6 +79,7 @@ impl TerrainPublisher {
     }
 
     /// Near and far admissions share a step allowance while queued work keeps its full budget.
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn prepare_with_dispatch_limit(
         &mut self,
         view: &ProjectionView<'_>,

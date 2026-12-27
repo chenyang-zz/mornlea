@@ -4,7 +4,7 @@ const BLOCKS_OFFSET: usize = 16;
 const HEIGHTS_PRESENT_OFFSET: usize = BLOCKS_OFFSET + 27 * 4096 * 2;
 const HEIGHTS_OFFSET: usize = HEIGHTS_PRESENT_OFFSET + 9;
 const REGISTRY_OFFSET: usize = HEIGHTS_OFFSET + 9 * 256 * 2;
-/// 测试夹具复用生产常量，避免条目布局再扩容时夹具默默错位。
+/// Reuse the production entry size constant so fixtures stay aligned with layout changes.
 pub(crate) const ENTRY_BYTES: usize = super::REGISTRY_ENTRY_BYTES;
 
 pub(crate) fn valid_input() -> Vec<u8> {
@@ -43,16 +43,15 @@ pub(crate) fn valid_input() -> Vec<u8> {
     input
 }
 
-/// input_with_registry_entries 造一份除条目数外一切合法的输入,用来把
-/// MAX_REGISTRY_ENTRIES 这个纯数字常量钉在可执行断言上——否则它被改动时
-/// 没有任何测试会变红。
+/// Builds a valid input with `count` registry entries to test the
+/// `MAX_REGISTRY_ENTRIES` boundary directly.
 fn input_with_registry_entries(count: usize) -> Vec<u8> {
     let words_per_row = count.div_ceil(64);
     let mut input = vec![0; REGISTRY_OFFSET + count * ENTRY_BYTES + count * words_per_row * 8];
     input[0..4].copy_from_slice(b"MGM1");
     input[8..10].copy_from_slice(&(count as u16).to_le_bytes());
     input[10..12].copy_from_slice(&(words_per_row as u16).to_le_bytes());
-    // air=0、barrier=1,条目 id 取 0..count 保证严格递增。
+    // air=0, barrier=1; entry IDs 0..count are strictly increasing.
     input[12..14].copy_from_slice(&0_u16.to_le_bytes());
     input[14..16].copy_from_slice(&1_u16.to_le_bytes());
     for index in 0..count {
@@ -62,13 +61,8 @@ fn input_with_registry_entries(count: usize) -> Vec<u8> {
     input
 }
 
-/// registry 条目上限必须正好是 MAX_REGISTRY_ENTRIES:恰好装满要被接受,多
-/// 一条要被拒绝。上限少于 Go 侧烘焙的条目数,整批 mesh 调用会被拒绝(水与
-/// 作物直接画不出来);多于 Go 侧上限,两侧对输入长度的期望就会分叉。
-///
-/// 断言直接引用常量而不是把 48 抄成字面量:抄字面量的话,常量被改动时本用例
-/// 会跟着一起"正确",变成恒真的空转。真正把数字钉住的是 Go 侧
-/// TestNativeAcceptsRegistryAtGoCapacity——它拿 Go 的上限喂进本解析器。
+/// The registry entry cap must accept exactly `MAX_REGISTRY_ENTRIES` entries
+/// and reject `MAX_REGISTRY_ENTRIES + 1`.
 #[test]
 fn accepts_exactly_max_registry_entries() {
     assert!(MeshInput::parse(&input_with_registry_entries(MAX_REGISTRY_ENTRIES)).is_ok());
@@ -107,11 +101,8 @@ fn parses_unaligned_little_endian_input_without_typed_casts() {
     assert!(!parsed.registry.face_visible(30000, 0));
 }
 
-/// model tag 的域读回：第 20 字节（offset 19）真的跨过 ABI 边界。
-///
-/// 夹具刻意不改 `valid_input` 本身——它被 greedy/light/ffi 多个主题共享，
-/// 而是把石头（id=1）的 model 改写成 3（火把墙 −X）做局部验证：若编码
-/// 丢失会读回 0（默认），与未登记编号的缺省口径一致。
+/// Verifies model tag readback from byte offset 19 without mutating the
+/// shared `valid_input` fixture used by other test suites.
 #[test]
 fn model_byte_is_parsed_from_offset_nineteen() {
     let mut tagged = valid_input();
@@ -121,8 +112,7 @@ fn model_byte_is_parsed_from_offset_nineteen() {
     assert_eq!(parsed.registry.model(0), 0, "空气条目保持默认 model 0");
     assert_eq!(parsed.registry.model(30000), 0, "未登记编号缺省为默认 0");
 
-    // 边界对照：六个 tag（1..=5 火把五形态与 6=床）全部合法，逐个改写
-    // 都要放行。
+    // All six non-default model tags (1..=5 torch forms, 6 bed) must be accepted.
     for tag in 1_u8..=6 {
         let mut bytes = valid_input();
         bytes[REGISTRY_OFFSET + ENTRY_BYTES + 19] = tag;
@@ -133,10 +123,8 @@ fn model_byte_is_parsed_from_offset_nineteen() {
     }
 }
 
-/// model tag 的封闭集合：7 起的未知值必须在条目校验就被拒绝（返回
-/// Registry 拒绝）——放行会让 mesher 静默回退到默认几何。拒绝发生在
-/// parse 期、任何几何产出之前。床 tag 6 已由床功能行消费（见上一条
-/// 边界对照），不再属于拒绝集合。
+/// Closed model tag set: values >= 7 must be rejected during entry validation
+/// with `InputError::Registry` rather than silently falling back to default geometry.
 #[test]
 fn unknown_model_tags_are_rejected() {
     for tag in [7_u8, 8, 255] {
@@ -150,16 +138,12 @@ fn unknown_model_tags_are_rejected() {
     }
 }
 
-/// block_top_raw 的域读回、fluid 互斥与哨兵语义。
-///
-/// 夹具刻意不改 `valid_input` 本身——它被 greedy/light/ffi 多个主题共享，
-/// 把其中的石头改成短方块会让那些主题的期望集体失真——而是在本用例内
-/// 做局部改写。
+/// Verifies `block_top_raw` readback, fluid mutual exclusion, and sentinel
+/// semantics on a local copy of `valid_input`.
 #[test]
 fn block_top_raw_readback_mutex_and_sentinel() {
-    // 非流体条目（id=1 的石头）携带 14 合法，且能原样读回：证明第 19 字节
-    // 真的跨过了 ABI 边界（若编码丢失会读回 None）。0 是满格哨兵、未登记
-    // 编码同样返回 None，与 opaque/emission 的缺省口径一致。
+    // A non-fluid entry (id=1) carrying 14 is valid and reads back as Some(14);
+    // sentinel 0 and unregistered IDs read back as None.
     let mut sinkable = valid_input();
     sinkable[REGISTRY_OFFSET + ENTRY_BYTES + 18] = 14;
     let parsed = MeshInput::parse(&sinkable).unwrap();
@@ -168,9 +152,8 @@ fn block_top_raw_readback_mutex_and_sentinel() {
     assert_eq!(parsed.registry.block_top_raw(40000), None);
     assert_eq!(parsed.registry.block_top_raw(30000), None);
 
-    // 与 fluid_height 互斥：id=40000 冒充流体（h_raw=9），再塞非零顶面
-    // 高度必须整体拒绝——流体的角高度由 mesher 邻域平均现算，两条几何
-    // 路径不得叠加在同一条目上。
+    // Mutually exclusive with `fluid_height`: id=40000 has fluid_height=9, so
+    // setting a non-zero block_top_raw must fail registry validation.
     let mut conflict = valid_input();
     conflict[REGISTRY_OFFSET + 2 * ENTRY_BYTES + 18] = 1;
     assert_eq!(
@@ -178,8 +161,7 @@ fn block_top_raw_readback_mutex_and_sentinel() {
         InputError::Registry
     );
 
-    // 边界对照：同一条目把顶面高度写回哨兵 0 后恢复合法，证明拒绝确实
-    // 来自互斥规则而不是别的字段。
+    // Control case: resetting block_top_raw to sentinel 0 restores validity.
     let mut fluid_plain = valid_input();
     fluid_plain[REGISTRY_OFFSET + 2 * ENTRY_BYTES + 18] = 0;
     assert!(MeshInput::parse(&fluid_plain).is_ok());
@@ -231,8 +213,8 @@ fn rejects_malformed_registry_and_overbright_emission() {
         InputError::Emission
     );
 
-    // fluid_height 的合法域是 0..=14：15 被保留给「上方也是流体」的满格情形，
-    // 只能由 mesher 现算，出现在条目里就是编码方写错了。
+    // Valid `fluid_height` domain is 0..=14; 15 is reserved for the mesher's
+    // "fluid above" full-cell case and must never appear in an input entry.
     let mut fluid_height = valid_input();
     fluid_height[REGISTRY_OFFSET + 2 * ENTRY_BYTES + 16] = 15;
     assert_eq!(
@@ -247,14 +229,13 @@ fn rejects_malformed_registry_and_overbright_emission() {
         MeshInput::parse(&attenuation).unwrap_err(),
         InputError::Registry
     );
-    // 1 仍然合法：上面那条不是把整个字段一起否掉。
+    // Value 1 remains valid (the rejection above is strictly for > 1).
     let mut attenuation_one = valid_input();
     attenuation_one[REGISTRY_OFFSET + 2 * ENTRY_BYTES + 17] = 1;
     assert!(MeshInput::parse(&attenuation_one).is_ok());
 
-    // block_top_raw 的合法域是 0..=14：0 是「满格」哨兵，非零即短方块；
-    // 15 无从表达任何合法几何（满格必须写哨兵 0），放行会破坏 mesher
-    // 「非零即短」的单一判定。
+    // Valid `block_top_raw` domain is 0..=14; 0 is the full-cube sentinel and
+    // 15 is invalid so non-zero uniquely identifies short blocks.
     let mut block_top_raw = valid_input();
     block_top_raw[REGISTRY_OFFSET + ENTRY_BYTES + 18] = 15;
     assert_eq!(

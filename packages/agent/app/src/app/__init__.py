@@ -1,1 +1,1 @@
-"""伙伴 Agent 网关包（`app.gateway.*` 对外导入根）。"""
+"""Companion Agent gateway package (public import root for `app.gateway.*`)."""

@@ -32,6 +32,7 @@ impl ActorRecord {
     /// Publishes an actor record after checking that the identity, kind and
     /// dimension tags agree, that every value is finite, and that the raw
     /// drop dimension is used by drops alone.
+    #[allow(clippy::too_many_arguments)]
     pub fn try_new(
         header: RecordHeader,
         kind: ActorKind,

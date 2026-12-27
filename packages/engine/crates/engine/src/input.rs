@@ -3,56 +3,41 @@ use crate::native::contracts::KernelError;
 const BLOCKS_BYTES: usize = 27 * 4096 * 2;
 const HEIGHTS_PRESENT_BYTES: usize = 9;
 const HEIGHTS_BYTES: usize = 9 * 256 * 2;
-/// 单条 registry 条目的字节数。
+/// Byte size of one serialized registry entry.
 ///
-/// 布局（小端）：`id: u16` | `opaque: u8` | `emission: u8` | `material: [u16; 6]`
-/// | `fluid_height: u8` | `light_attenuation: u8` | `block_top_raw: u8`
-/// | `model: u8`，共 20 字节。
+/// Little-endian layout (20 bytes total): `id: u16` | `opaque: u8`
+/// | `emission: u8` | `material: [u16; 6]` | `fluid_height: u8`
+/// | `light_attenuation: u8` | `block_top_raw: u8` | `model: u8`.
 ///
-/// 后四个字节与 `emission` 同形状——每方块一个字节、由 Go 侧
-/// `internal/mesh.BlockProperties` 烘焙、`encodeNativeInput` 按同一顺序写出：
+/// Semantics of the trailing four single-byte fields:
 ///
-/// - `fluid_height`：该格**孤立时**的 4-bit 高度原值 `h_raw`（实际高度 `(h_raw+1)/16`）。
-///   `0` 是「非流体」哨兵：`h_raw = 14 - level` 且 `level <= 7`，所以真流体的 `h_raw`
-///   恒在 `7..=14`，`0` 永远不会是合法的流体高度，于是不必再额外花一个标志位。
-///   Rust 侧只消费这个数，**不知道也不需要知道流体等级**——等级→高度的映射是 Go 的
-///   单一真值源（`internal/assets.Registry.FluidHeight`）。
-/// - `light_attenuation` is dampening (0 or 1). Water stops direct sun and
+/// - `fluid_height`: isolated 4-bit raw fluid height `h_raw` (actual height
+///   `(h_raw + 1) / 16`). `0` is the non-fluid sentinel because valid fluids
+///   satisfy `h_raw = 14 - level` with `level <= 7`, so real values always fall
+///   in `7..=14`. The mesher consumes `h_raw` directly without interpreting
+///   fluid levels.
+/// - `light_attenuation`: dampening (0 or 1). Water stops direct sun and
 ///   accepts both propagated channels at the minimum cost of one level.
-/// - `block_top_raw`：非满格方块的 4-bit 顶面高度原值（实际高度 `(h_raw+1)/16`），
-///   由 mesher 的常量角高度路径消费。`0` 是「满格方块」哨兵：绝大多数方块是整格
-///   立方体，取 0 让既有条目零改动，与 `fluid_height` 的「0=非流体」同构；
-///   `1..=14` 表示全部可见面的上缘按该高度下沉（首个消费者是干/湿耕地的 14，
-///   即 15/16，恰等于物理碰撞高度）；`15` 无从表达任何合法几何——满格必须写
-///   哨兵 0，「非零即短方块」才能保持单一判定。本字段与 `fluid_height` 互斥：
-///   流体的角高度由 mesher 邻域平均现算、短方块由本字段常量驱动，两条几何路径
-///   不得叠加在同一条目上（见 `RegistryView::validate`）。
-/// - `model`：有限模型 tag 的封闭集合。`0` 是「默认」——无模型覆写，满格、短
-///   方块、流体与植物继续走既有判定（植物仍按 material 区间识别），火把是
-///   model tag 的第一个消费者，故 0 取「默认」而非「cube」，避免为既有四条
-///   几何路径重复造 tag；`1..=5` 是火把五种形态（1=落地、2..=5=墙面
-///   +X/−X/+Z/−Z，与火把方块编号 72..75 同序）；`6` 是床（床尾/床头 × 4 朝向
-///   八形态共用的半高板几何，朝向差异由逐形态材质层表达）；其余值未知拒绝。
-///   这是固定 tag 而不是数据驱动格式——见 `RegistryView::validate` 与 greedy
-///   的 model dispatcher。
+/// - `block_top_raw`: 4-bit raw top height `(h_raw + 1) / 16` for short blocks
+///   using the mesher's constant corner-height path. `0` is the full-cube
+///   sentinel; `1..=14` lowers the top edge of visible faces (e.g. farmland
+///   uses 14 for 15/16 height); `15` is rejected so non-zero uniquely means
+///   short block. Mutually exclusive with `fluid_height` (checked in
+///   `RegistryView::validate`).
+/// - `model`: closed model tag set. `0` means default (no model override;
+///   full cubes, short blocks, fluids, and plants follow their standard paths);
+///   `1..=5` select torch forms (1 = standing, 2..=5 = wall +X/-X/+Z/-Z);
+///   `6` selects bed half-height slab geometry (orientation is encoded in
+///   per-variant face materials); higher values are rejected.
 const REGISTRY_ENTRY_BYTES: usize = 20;
-/// registry 条目表的容量上限。
+/// Maximum number of entries allowed in a mesh registry snapshot.
 ///
-/// 96 是**上限**而不是当前条目数：Go 侧 `internal/assets.NewRegistry()` 把
-/// `core.AirID..core.BlockIDMax-1` 的全部已注册方块烘焙进 mesh registry snapshot，今天
-/// 是 85 条（27 个基础材料 + 8 个流体 + 27 个农业编号含工作台 + 9 个门编号 +
-/// 5 个火把形态 + 8 个床形态 + 1 个短草）。
-/// 留出余量是为了避免每次追加方块编号都要做一次跨语言的常量同步。
+/// 96 is a capacity ceiling with headroom above the active registered block
+/// count so adding blocks does not immediately break the wire ABI.
+/// Callers encoding the binary mesh input must stay within this limit.
 ///
-/// 本常量此前是 35，即"恰好等于当时的条目数"；那种写法会在 Go 侧追加编号时
-/// 静默分叉，因为 Go 侧的对应常量当时是从末位方块编号推导出来的、会自己长大。
-/// Go 侧对应的 `internal/mesh.nativeMaxRegistryEntries` 必须与本常量一起改，
-/// 两侧各自独立定义、没有共享常量或生成步骤，只能人手同步（一次跨语言
-/// engine ABI 变更）。Go 侧的 `TestNativeAcceptsRegistryAtGoCapacity` 会真的
-/// 喂满一次调用，两侧不同步即变红。
-///
-/// **注意**：本文件开头 `BLOCKS_BYTES = 27 * 4096 * 2` 里的 27 是 3×3×3 邻域的
-/// 区段数，与本常量只是数字撞了，两者语义无关，改一个绝不能牵动另一个。
+/// Note: the factor 27 in `BLOCKS_BYTES = 27 * 4096 * 2` is the 3x3x3 section
+/// neighborhood count and is unrelated to this constant.
 pub(crate) const MAX_REGISTRY_ENTRIES: usize = 96;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -168,6 +153,7 @@ pub(crate) struct MeshInput<'a> {
 }
 
 impl<'a> MeshInput<'a> {
+    #[cfg(test)]
     pub(crate) fn parse(input: &'a [u8]) -> Result<Self, InputError> {
         let parsed = Self::parse_structural(input)?;
         parsed.validate_registry(true)?;
@@ -223,8 +209,10 @@ impl<'a> MeshInput<'a> {
         let entries_end = heights_end + registry_bytes;
         let registry = RegistryView {
             entries: &input[heights_end..entries_end],
+            #[cfg(test)]
             visibility: &input[entries_end..],
             count: registry_count,
+            #[cfg(test)]
             words_per_row,
         };
         let air_id = read_u16(input, 12);
@@ -266,8 +254,10 @@ impl<'a> MeshInput<'a> {
 #[derive(Debug)]
 pub(crate) struct RegistryView<'a> {
     entries: &'a [u8],
+    #[cfg(test)]
     visibility: &'a [u8],
     count: usize,
+    #[cfg(test)]
     words_per_row: usize,
 }
 
@@ -308,7 +298,10 @@ impl RegistryView<'_> {
         }
         Ok(())
     }
+}
 
+#[cfg(test)]
+impl RegistryView<'_> {
     fn index(&self, id: u16) -> Option<usize> {
         let mut low = 0;
         let mut high = self.count;
@@ -328,10 +321,9 @@ impl RegistryView<'_> {
             .is_some_and(|index| self.entries[index * REGISTRY_ENTRY_BYTES + 2] != 0)
     }
 
-    /// fluid_height 返回该方块**孤立时**的 4-bit 高度原值 `h_raw`，非流体返回 `None`。
-    ///
-    /// 见 `REGISTRY_ENTRY_BYTES` 的布局说明：`0` 是非流体哨兵，真流体恒在 `7..=14`。
-    /// 未登记的方块编号同样返回 `None`。
+    /// Returns the isolated 4-bit raw fluid height `h_raw` for `id`, or `None`
+    /// for non-fluid or unregistered block IDs (`0` is the non-fluid sentinel;
+    /// valid fluids lie in `7..=14`).
     pub(crate) fn fluid_height(&self, id: u16) -> Option<u8> {
         let index = self.index(id)?;
         match self.entries[index * REGISTRY_ENTRY_BYTES + 16] {
@@ -340,12 +332,8 @@ impl RegistryView<'_> {
         }
     }
 
-    /// block_top_raw 返回该方块非满格时的 4-bit 顶面高度原值，满格返回 `None`。
-    ///
-    /// 见 `REGISTRY_ENTRY_BYTES` 的布局说明：`0` 是满格哨兵，mesher 的常量角
-    /// 高度路径只对 `Some(raw)` 的方块下沉（首个消费者是干/湿耕地的 14，即
-    /// 15/16）。未登记的方块编号同样返回 `None`（与 `opaque`/`emission` 的
-    /// 缺省口径一致）。
+    /// Returns the 4-bit raw top height for short blocks, or `None` for full
+    /// cubes (`0` sentinel) and unregistered block IDs.
     pub(crate) fn block_top_raw(&self, id: u16) -> Option<u8> {
         let index = self.index(id)?;
         match self.entries[index * REGISTRY_ENTRY_BYTES + 18] {
@@ -354,12 +342,9 @@ impl RegistryView<'_> {
         }
     }
 
-    /// model 返回该方块的有限模型 tag。
-    ///
-    /// 封闭集合见 `REGISTRY_ENTRY_BYTES` 的布局说明：`0` 是默认（无模型覆写），
-    /// `1..=5` 是火把五形态、`6` 是床；7 起的未知值在 `validate` 就被拒绝，
-    /// 走不到这里。未登记的方块编号返回默认 0（与 `opaque`/`emission` 的缺省
-    /// 口径一致）。
+    /// Returns the closed model tag for `id` (`0` = default, `1..=5` = torch
+    /// forms, `6` = bed). Higher values are rejected during `validate`;
+    /// unregistered block IDs default to `0`.
     pub(crate) fn model(&self, id: u16) -> u8 {
         self.index(id)
             .map_or(0, |index| self.entries[index * REGISTRY_ENTRY_BYTES + 19])

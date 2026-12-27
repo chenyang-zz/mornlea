@@ -1,8 +1,7 @@
-//! greedy mesh 的贪心合并与 AO 测试，属 greedy mesh 测试集（`greedy/mod.rs`）。
-//!
-//! 覆盖：孤立块的六面出面、16×16 顶面贪心合并、不同材质不合并、玻璃可见性
-//! 边界、AO 的 Go 角序与四角分辨、quad 输出次序、光照打包采样、输出缓冲不足
-//! 报 `OutputOverflow`、全空气早退。共享夹具见 `greedy/test_support.rs`。
+//! Greedy merge and AO tests for section meshing: isolated blocks, 16x16 slab
+//! merging, material boundaries, glass visibility, AO corner ordering, quad
+//! emission order, light sampling, `OutputOverflow`, and all-air early exit.
+//! Shared fixtures live in `greedy/test_support.rs`.
 
 use super::test_support::{STONE_ID, base_input, dark_light, parse, set_block, set_visibility};
 use super::{MeshError, compute_ao, mesh_section};

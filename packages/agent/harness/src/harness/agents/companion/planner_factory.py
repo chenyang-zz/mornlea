@@ -1,4 +1,4 @@
-"""无 checkpoint 的有界 Planner LangGraph harness。"""
+"""Checkpoint-free bounded Planner LangGraph harness."""
 
 from __future__ import annotations
 
@@ -271,7 +271,7 @@ class _PlannerRun:
 
 
 class PlannerHarness:
-    """为每个请求建立独立无持久化 graph state。"""
+    """Create an isolated non-persistent graph state for each request."""
 
     def __init__(
         self,

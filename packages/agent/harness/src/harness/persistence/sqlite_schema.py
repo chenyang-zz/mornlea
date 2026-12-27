@@ -1,4 +1,4 @@
-"""SQLite schema 权威定义：DDL、列形状与版本常量。"""
+"""Authoritative SQLite schema definitions: DDL, column shapes, and version constants."""
 
 from __future__ import annotations
 

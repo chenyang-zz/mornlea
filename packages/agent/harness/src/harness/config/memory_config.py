@@ -1,4 +1,4 @@
-"""伙伴 Agent 服务存储配置：持久 SQLite 文件路径（相对路径按配置文件所在目录解析）。"""
+"""Storage configuration for the persistent SQLite path (resolved relative to config file)."""
 
 from __future__ import annotations
 

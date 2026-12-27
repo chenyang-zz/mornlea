@@ -8,6 +8,8 @@ from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
+from langgraph.graph import StateGraph
+
 from harness.agents.companion.planner_factory import PlannerHarness
 from harness.domain.http_v1 import PlanRequest
 from harness.domain.mcp_v1 import (
@@ -22,7 +24,6 @@ from harness.domain.planner import (
     PlanningToolSession,
     PlanningToolSessionFactory,
 )
-from langgraph.graph import StateGraph
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
 HARNESS_ROOT = REPOSITORY_ROOT / "packages/agent/harness/src/harness"

@@ -1,23 +1,23 @@
-//! greedy mesh 的植物交叉斜面测试（`plant-visual-presentation` 的几何），
-//! 属 greedy mesh 测试集（`greedy/mod.rs`）。共享夹具见 `greedy/test_support.rs`。
+//! Crossed-plant geometry tests for greedy meshing.
+//! Shared fixtures live in `greedy/test_support.rs`.
 
 use super::test_support::{ENTRY_BYTES, REGISTRY_OFFSET, dark_light, parse, set_block};
 use super::{MeshError, PLANT_QUADS, PLANT_QUADS_PER_CELL, mesh_section};
 use crate::light::{LIGHT_VOLUME, LightScratch};
 use crate::quad::{Face, PLANT_MATERIAL_FIRST, Quad};
 
-// ---- 植物交叉斜面 --------------------------------------------------
+// ---- Crossed-plant geometry ----------------------------------------
 //
-// 植物的 registry 夹具：id 0 = 空气、id 1 = 石头（同时是 barrier）、
-// id 20 = 小麦（非不透明、material 落在植物区间、非流体、不额外衰减天空光）。
-// 可见性位图按 assets.FaceVisible 的规则烘焙：石头对空气与小麦都出面，
-// **小麦对谁都不出面**——轴向面一条不出，几何全部来自 mesh_plants。
+// Fixture registry: 0 = air, 1 = stone (also barrier), 20 = wheat (non-opaque,
+// material in the plant set, non-fluid). Visibility bitmap: stone shows
+// against air and wheat, while wheat has an all-zero row so all plant quads
+// come from `mesh_plants`.
 
 const PLANT_ENTRIES: usize = 3;
 const WHEAT_ID: u16 = 20;
-/// 夹具里小麦用的材质层，取植物区间的第一层。
+/// Fixture wheat material layer (first entry of the contiguous plant range).
 const WHEAT_MATERIAL: u16 = PLANT_MATERIAL_FIRST;
-/// 短草追加在既有非植物层之后，形成植物材质集合的离散单点。
+/// Discrete short-grass material layer outside the contiguous crop range.
 const SHORT_GRASS_MATERIAL: u16 = 68;
 
 fn plant_input() -> Vec<u8> {
@@ -45,7 +45,7 @@ fn plant_input_with_material(material: u16) -> Vec<u8> {
     write_entry(1, 1, true, 1);
     write_entry(2, WHEAT_ID, false, material);
 
-    // 石头 = 对空气(列 0)与小麦(列 2)出面；空气与小麦整行为 0。
+    // Stone shows against air (col 0) and wheat (col 2); air and wheat rows are 0.
     for (index, row) in [0_u64, 1 | 1 << 2, 0].into_iter().enumerate() {
         let offset = REGISTRY_OFFSET + PLANT_ENTRIES * ENTRY_BYTES + index * 8;
         bytes[offset..offset + 8].copy_from_slice(&row.to_le_bytes());
@@ -53,7 +53,7 @@ fn plant_input_with_material(material: u16) -> Vec<u8> {
     bytes
 }
 
-/// mesh_with_light 网格化一份夹具并解包成 Quad，光照体积由调用方给定。
+/// Meshes a fixture with caller-supplied light levels and unpacks all emitted quads.
 fn mesh_with_light(bytes: Vec<u8>, levels: Vec<u8>) -> Vec<Quad> {
     let input = parse(bytes);
     let light = LightScratch::new(
@@ -65,22 +65,18 @@ fn mesh_with_light(bytes: Vec<u8>, levels: Vec<u8>) -> Vec<Quad> {
     output[..count].iter().copied().map(Quad::unpack).collect()
 }
 
-/// mesh_plant_fixture 网格化一份植物夹具（全暗光照）。
+/// Meshes a plant fixture with zeroed lighting.
 fn mesh_plant_fixture(bytes: Vec<u8>) -> Vec<Quad> {
     mesh_with_light(bytes, vec![0; LIGHT_VOLUME])
 }
 
-/// light_slot 复刻 `light::light_index`，供夹具直接写某一格的光照值。
+/// Mirrors `light::light_index` so fixtures can write individual light cells directly.
 fn light_slot(x: i32, y: i32, z: i32) -> usize {
     ((x + 16) as usize * 48 + (y + 16) as usize) * 48 + (z + 16) as usize
 }
 
-/// 一株孤立作物恰好出 4 条交叉斜面，且**一条轴向面都不出**。
-///
-/// 断言是位置性的：不只数条数，还逐条钉住 `(face, back)` 的次序、`w`/`h`
-/// 与 material。若植物退回轴向满面，face 会落回 0..5，这条立刻红。
-/// 末尾的对照断言承重——同一帧里紧挨着的石头**必须**照常出朝向作物的那一面，
-/// 否则"作物不出轴向面"可能只是"这个夹具什么都没画"。
+/// An isolated plant emits exactly 4 crossed diagonal quads and no axial faces,
+/// while adjacent stone still emits its face toward the non-opaque plant.
 #[test]
 fn isolated_plant_emits_four_cross_quads_and_no_axial_face() {
     let mut bytes = plant_input();
@@ -108,7 +104,7 @@ fn isolated_plant_emits_four_cross_quads_and_no_axial_face() {
         assert_eq!(quad.corners, [0; 4], "植物 quad 不带角高度");
         assert!(quad.face.plant(), "植物 quad 的 face 必须是 6 或 7");
     }
-    // 石头朝 +X（也就是朝作物）的那一面必须还在：作物非不透明、不遮挡邻居出面。
+    // Control: adjacent stone emits its `+X` face toward the non-opaque plant.
     assert!(
         quads
             .iter()
@@ -117,7 +113,7 @@ fn isolated_plant_emits_four_cross_quads_and_no_axial_face() {
     );
 }
 
-/// 离散的短草材质层复用同一条真实 mesher 路径，每格仍是四条 `u64` 实例。
+/// Discrete short-grass material follows the same 4x 8-byte crossed-quad path.
 #[test]
 fn short_grass_material_emits_four_eight_byte_instances() {
     let mut bytes = plant_input_with_material(SHORT_GRASS_MATERIAL);
@@ -140,10 +136,8 @@ fn short_grass_material_emits_four_eight_byte_instances() {
     );
 }
 
-/// 相邻作物不合并：一整层 16×16 作物必须出 256 × 4 条 1×1 quad。
-///
-/// 对照组是同一片面积的石头板——它**会**合并成一条 16×16 顶面。两组放在一起，
-/// "不合并"才是一条位置性断言而不是"这里恰好只有一格"。
+/// Adjacent plants never merge: a 16x16 layer emits `256 * 4` `1x1` quads,
+/// contrasted with a 16x16 stone layer that merges into a single top quad.
 #[test]
 fn adjacent_plants_never_merge() {
     let mut bytes = plant_input();
@@ -161,8 +155,7 @@ fn adjacent_plants_never_merge() {
     assert_eq!(plant.len(), 256 * PLANT_QUADS_PER_CELL);
     assert!(plant.iter().all(|quad| quad.w == 1 && quad.h == 1));
 
-    // 每一格都必须各自拥有整整 4 条：数量对得上、分布却塌到某几格上，
-    // 上面那条断言照样绿。
+    // Verify every individual cell received exactly `PLANT_QUADS_PER_CELL` quads.
     let mut per_cell = std::collections::BTreeMap::new();
     for quad in &plant {
         *per_cell.entry((quad.x, quad.y, quad.z)).or_insert(0_usize) += 1;
@@ -173,8 +166,7 @@ fn adjacent_plants_never_merge() {
         "存在每格面实例数不等于 {PLANT_QUADS_PER_CELL} 的格子"
     );
 
-    // 对照组：同样一整层石头顶面会贪心合并成一条，说明"不合并"确实是
-    // 植物独有的规则，而不是这个 mesher 根本不会合并。
+    // Control: a 16x16 stone layer merges its top faces into 1 quad.
     let mut stone_bytes = plant_input();
     for x in 0..16 {
         for z in 0..16 {
@@ -191,10 +183,8 @@ fn adjacent_plants_never_merge() {
     );
 }
 
-/// 光照取**正上方**相邻格，而不是植物自身那格、也不是任何侧邻。
-///
-/// 夹具刻意让六个方向的光照两两不同：上方 0x9a、下方 0x34、四个侧邻各不相同、
-/// 植物自身 0x12。取错任何一个采样点，读数都会变——这正是"位置性"的要求。
+/// Plant lighting samples the cell directly above (`y + 1`) rather than self or
+/// any other neighbor, checked with distinct light values on every neighbor.
 #[test]
 fn plant_light_is_sampled_from_the_cell_above() {
     let mut bytes = plant_input();
@@ -222,7 +212,7 @@ fn plant_light_is_sampled_from_the_cell_above() {
     );
 }
 
-/// 输出缓冲差一条时，植物同样要报 OutputOverflow，而不是静默截断。
+/// Short output slices return `OutputOverflow` rather than truncating plant quads.
 #[test]
 fn plant_output_overflow_is_reported() {
     let mut bytes = plant_input();
@@ -236,10 +226,8 @@ fn plant_output_overflow_is_reported() {
     );
 }
 
-/// 整段塞满作物时，面实例总数恰好是 `4 × 4096`，仍在 Go 侧
-/// `maxNativeQuads = 6 * BlocksPerSection` 之内。
-///
-/// 这条是"固定上界"的最坏情况证据：上界一旦从 4 涨上去，这里立刻红。
+/// A section completely filled with plants emits `4 * 4096` quads, staying
+/// within the `6 * 4096` section output capacity bound.
 #[test]
 fn a_section_full_of_plants_stays_within_the_fixed_bound() {
     let mut bytes = plant_input();

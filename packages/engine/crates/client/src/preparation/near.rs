@@ -117,6 +117,7 @@ impl NearScheduler {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub(crate) fn dispatch(
         &mut self,
         world: &WorldConfirmed,

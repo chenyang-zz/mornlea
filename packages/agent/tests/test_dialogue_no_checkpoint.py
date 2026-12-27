@@ -6,6 +6,8 @@ from collections.abc import Awaitable
 from copy import deepcopy
 from pathlib import Path
 
+from langgraph.graph import StateGraph
+
 from harness.agents.companion.dialogue_factory import DialogueHarness
 from harness.domain.dialogue import DialogueMessage
 from harness.domain.http_v1 import DialogueTerminalRequest
@@ -17,7 +19,6 @@ from harness.domain.memory import (
     MemoryStateZero,
 )
 from harness.store.sqlite_memory import SQLiteMemoryStore
-from langgraph.graph import StateGraph
 
 REPOSITORY_ROOT = Path(__file__).resolve().parents[3]
 HTTP_GOLDEN = REPOSITORY_ROOT / "packages/contracts/companion-agent/http-v1/golden/valid.json"

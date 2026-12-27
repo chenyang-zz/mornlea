@@ -1,3 +1,5 @@
+#![allow(clippy::too_many_arguments, clippy::type_complexity)]
+
 #[path = "../../../tests/runtime_corpus.rs"]
 pub(crate) mod runtime_corpus;
 

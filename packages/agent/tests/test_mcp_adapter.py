@@ -9,6 +9,7 @@ from typing import Any
 
 import httpx
 import pytest
+
 from harness.domain.http_v1 import PlanRequest
 from harness.domain.mcp_v1 import (
     FindVisibleBlocksFailureResult,

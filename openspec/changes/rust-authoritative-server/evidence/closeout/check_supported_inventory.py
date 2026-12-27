@@ -10,7 +10,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[5]
 INVENTORY = ROOT / "testdata/runtime-migration/server/capability-inventory.json"
-BINDINGS = ROOT / "zcode-37-r3-evidence/inventory-binding-v2.json"
+BINDINGS = Path(__file__).resolve().with_name("inventory-binding-v2.json")
 
 REMOTE = "projection_remote_lifecycle_spawn_states_despawn_order"
 COMPANION = "projection_companion_lifecycle_spawn_states_despawn"
@@ -28,7 +28,9 @@ PROJECTIONS = {
 def main():
     ids = [row["id"] for row in json.loads(INVENTORY.read_text())["rows"]]
     bindings = json.loads(BINDINGS.read_text())
-    if len(ids) != len(set(ids)) or sorted(ids) != sorted(row["id"] for row in bindings):
+    if len(ids) != len(set(ids)) or sorted(ids) != sorted(
+        row["id"] for row in bindings
+    ):
         sys.exit("Duplicate, missing or unrecognized capability IDs")
 
     tests = {}
@@ -38,14 +40,26 @@ def main():
             tests[key] = ["publication_projection::" + PROJECTIONS[key]]
         elif row["status"] == "BOUND":
             tests[key] = [
-                item["test"] for item in row["evidence"] if item["role"] in ("test", "test2")
+                item["test"]
+                for item in row["evidence"]
+                if item["role"] in ("test", "test2")
             ]
         if not tests.get(key):
             sys.exit(f"No test for {key}")
 
     selectors = sorted({name for names in tests.values() for name in names})
     result = subprocess.run(
-        ["cargo", "test", "--locked", "-p", "mornlea_server", "--tests", "--", "--exact", *selectors],
+        [
+            "cargo",
+            "test",
+            "--locked",
+            "-p",
+            "server",
+            "--tests",
+            "--",
+            "--exact",
+            *selectors,
+        ],
         cwd=ROOT / "packages/engine",
         stdout=subprocess.PIPE,
         text=True,

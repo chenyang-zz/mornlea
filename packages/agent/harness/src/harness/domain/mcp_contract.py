@@ -1,4 +1,4 @@
-"""读取随 wheel 分发的 MCP v1 manifest 与精确 JSON Schema。"""
+"""Load the packaged MCP v1 manifest and exact JSON Schema distributed with the wheel."""
 
 from __future__ import annotations
 
@@ -17,7 +17,7 @@ _SOURCE_ROOT = (
 
 @dataclass(frozen=True, slots=True)
 class MCPToolContract:
-    """单个 MCP 工具在 wire 上必须广告的不可漂移定义。"""
+    """Immutable wire definition that an MCP tool must advertise without drift."""
 
     name: str
     model_visible: bool
@@ -123,7 +123,7 @@ def _load_contracts() -> tuple[MCPToolContract, ...]:
 
 
 def mcp_tool_contracts() -> tuple[MCPToolContract, ...]:
-    """返回独立副本，避免 SDK 或 provider 修改进程级契约。"""
+    """Return independent copies so SDKs or providers cannot mutate process contracts."""
 
     return tuple(
         MCPToolContract(

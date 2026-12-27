@@ -1,4 +1,4 @@
-"""在上层 SDK 缓冲前限制异步 HTTP 响应正文。"""
+"""Bound asynchronous HTTP response bodies before upper SDK layers buffer them."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ _DECIMAL = re.compile(r"^[0-9]+$")
 
 
 class ResponseBodyLimitError(httpx.TransportError):
-    """响应 framing 或正文突破本地硬边界。"""
+    """Response framing or body exceeded the local hard boundary."""
 
 
 class _BoundedAsyncByteStream(httpx.AsyncByteStream):
@@ -74,7 +74,7 @@ def _requires_decoding(headers: httpx.Headers) -> bool:
 
 
 class BoundedAsyncTransport(httpx.AsyncBaseTransport):
-    """限制 raw body，并拒绝可在限制后膨胀的 content encoding。"""
+    """Bound raw bodies and reject content encodings that could expand past the limit."""
 
     def __init__(
         self,

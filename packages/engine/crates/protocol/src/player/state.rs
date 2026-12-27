@@ -6,8 +6,8 @@
 //! ranges live here rather than in a shared value module because no other
 //! ported family carries them; promoting them later is a one-line move.
 
+use crate::bytes::ByteDecoder;
 use crate::bytes::publish_packet;
-use crate::bytes::{ByteDecoder, SliceWriter};
 use crate::combat_hit::MAX_HEALTH;
 use crate::error::ProtocolError;
 use domain::Dimension;
@@ -110,6 +110,7 @@ impl PlayerState {
     /// domain is a protocol violation rather than a normalizable reading.
     /// Season progress and temperature have no sub-range: they are a whole
     /// `u8` and an `i8` respectively.
+    #[allow(clippy::too_many_arguments)]
     pub fn new(
         server_tick: u64,
         last_input_sequence: u64,

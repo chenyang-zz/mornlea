@@ -2,8 +2,8 @@ use engine::native::contracts::fluid::{FluidBlockInfo, FluidRescanWorld, FluidWo
 
 use super::*;
 
-const WORLD_HEIGHT: std::ops::Range<i32> = -64..320;
-const WORLD_MIN_Y: i32 = -64;
+const WORLD_HEIGHT: std::ops::Range<i32> = domain::MIN_Y..domain::MAX_Y;
+const WORLD_MIN_Y: i32 = domain::MIN_Y;
 
 #[derive(Clone, Copy)]
 struct CachedChunk<'a> {

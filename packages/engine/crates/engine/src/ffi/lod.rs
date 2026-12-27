@@ -1,18 +1,21 @@
 use super::*;
 
-/// 远环 LOD 壳生成生产入口(两段式容量探测)。
+/// Production FFI entry point for distant-ring LOD shell generation (two-phase
+/// capacity probe).
 ///
-/// 输入为与 `mornlea_worldgen_chunk` 完全一致的 `MGW1` header(566 字节),
-/// 追加 tile_x i32、tile_z i32、columns u32(必须等于 64)与 lod_step u32
-/// (合法值 2/4/8),共 582 字节;输出为壳 quad 字节流(单 quad 20 字节
-/// LE,位布局见 `lod::encode_shell` 与 `packages/engine/include/mornlea_engine.h`
-/// 的同步注释)。
+/// Input (582 bytes): an `MGW1` header identical to `mornlea_worldgen_chunk`
+/// (566 bytes) followed by `tile_x: i32`, `tile_z: i32`, `columns: u32` (must
+/// be 64), and `lod_step: u32` (2, 4, or 8). Output is a stream of 20-byte LE
+/// shell quads (layout defined by `lod::encode_shell` and documented in
+/// `packages/engine/include/mornlea_engine.h`).
 ///
-/// 容量语义(两段式探测):生成先在本地缓冲完成,`output_capacity` 不足
-/// 时返回 `MORNLEA_STATUS_OUTPUT_OVERFLOW` 并把所需字节数写入
-/// `*output_len`(不触碰输出缓冲),调用方扩容后重试即成功;成功时
-/// `*output_len` 为实际写入字节数。其余任何失败路径 `*output_len` 恒为
-/// 0 且输出缓冲原样;Rust panic 一律收敛为 status 9。
+/// Generation completes in a local buffer before publishing. If
+/// `output_capacity` is smaller than the encoded stream, returns
+/// `MORNLEA_STATUS_OUTPUT_OVERFLOW`, writes the required byte count to
+/// `*output_len`, and leaves `output` untouched; retrying with sufficient
+/// capacity succeeds and writes the actual byte count to `*output_len`. All
+/// other error paths zero `*output_len` without touching `output`; panics
+/// converge to status 9.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn mornlea_lod_shell(
     input: *const u8,
@@ -21,7 +24,8 @@ pub unsafe extern "C" fn mornlea_lod_shell(
     output_capacity: usize,
     output_len: *mut usize,
 ) -> u32 {
-    // SAFETY: C 调用方提供原始缓冲区；helper 会在解引用前验证指针、范围、长度与重叠。
+    // SAFETY: the C caller supplies raw pointers; `lod_shell_with` validates
+    // non-null, alignment, address bounds, and non-overlap before dereferencing.
     unsafe { lod_shell_with(input, input_len, output, output_capacity, output_len) }
 }
 
@@ -141,7 +145,8 @@ pub(super) unsafe fn lod_shell_with(
     unsafe { output_len.write(0) };
 
     let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-        // SAFETY: input 非空，范围不超过 isize::MAX 且地址加法不回绕；已验证与 output/output_len 不重叠。
+        // SAFETY: `input` is non-null, `input_len <= isize::MAX`, address
+        // arithmetic does not wrap, and the range is disjoint from `output` and `output_len`.
         let bytes = unsafe { std::slice::from_raw_parts(input, input_len) };
         let request = parse_lod_input(bytes).ok_or(MORNLEA_STATUS_INPUT)?;
         // Route the validated request through the shared native shell:
@@ -166,7 +171,8 @@ pub(super) unsafe fn lod_shell_with(
             Err(KernelError::InvalidInput) => return Err(MORNLEA_STATUS_INPUT),
             Err(_) => return Err(MORNLEA_STATUS_INPUT),
         };
-        // 先在本地缓冲生成并编码,成功后一次拷贝,保证失败路径不触碰调用方输出。
+        // Generate and encode into a local buffer first so failures never touch
+        // caller output and success publishes in a single copy.
         let needed = count
             .checked_mul(LOD_SHELL_QUAD_BYTES)
             .ok_or(MORNLEA_STATUS_INPUT)?;
@@ -180,13 +186,14 @@ pub(super) unsafe fn lod_shell_with(
         Ok(Ok(encoded)) => {
             let needed = encoded.len();
             if output_capacity < needed {
-                // 两段式探测第一段:所需容量只有生成完成后才可知,这里向调用方
-                // 报告精确字节数(输出缓冲保持原样);扩容重试即进入第二段。
-                // SAFETY: output_len 已验证非空、对齐且地址不回绕。
+                // Two-phase probe phase 1: report the exact required byte count
+                // while leaving `output` untouched so the caller can resize and retry.
+                // SAFETY: `output_len` is non-null, aligned, and address-valid.
                 unsafe { output_len.write(needed) };
                 return MORNLEA_STATUS_OUTPUT_OVERFLOW;
             }
-            // SAFETY: output 非空、范围有效且与 input/output_len 不重叠；只在完整成功后一次发布。
+            // SAFETY: `output` is non-null, range-valid, and disjoint from
+            // `input` and `output_len`; publish once after full success.
             unsafe {
                 std::ptr::copy_nonoverlapping(encoded.as_ptr(), output, needed);
                 output_len.write(needed);

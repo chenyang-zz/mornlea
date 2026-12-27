@@ -6,8 +6,8 @@
 //! domain's checked `CompanionId`, so the absent zero form the chat event
 //! carries as raw wire bytes never becomes a packet value here.
 
+use crate::bytes::ByteDecoder;
 use crate::bytes::publish_packet;
-use crate::bytes::{ByteDecoder, SliceWriter};
 use crate::entity_id::{self, CompanionId};
 use crate::error::ProtocolError;
 

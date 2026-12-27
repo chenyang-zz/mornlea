@@ -1,11 +1,6 @@
-//! greedy mesh 测试的共享夹具中心。
-//!
-//! 这里原先内联在 `greedy.rs` 的 `mod tests` 头尾：`base_input`/`set_block`/
-//! `parse`/`dark_light` 等夹具与 `REGISTRY_OFFSET` 等布局常量被贪心合并、水面
-//! 角高度、植物、区段边界多个主题测试文件共用，按「被多于一个测试文件引用的
-//! helper 迁入共享中心」的编排规则集中到这里。跨文件成员的可见性跟随
-//! `input.rs::tests` 的 `pub(crate)` 先例；仅本中心内部使用的常量保持私有。
-//! `fill_slab`/`GLASS_ID` 等单主题私有的夹具留在各自的主题测试文件里。
+//! Shared fixtures and layout constants for greedy mesh tests (`base_input`,
+//! `set_block`, `parse`, `dark_light`, and registry offsets). Theme-specific
+//! helpers such as `fill_slab` and `GLASS_ID` remain in their own test files.
 
 use crate::input::{MeshInput, tests::valid_input};
 use crate::light::{LIGHT_VOLUME, LightScratch};

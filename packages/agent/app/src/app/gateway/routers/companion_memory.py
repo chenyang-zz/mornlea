@@ -1,4 +1,4 @@
-"""伙伴记忆路由：对账、提交与删除。"""
+"""Companion memory routes for reconcile, commit, and delete operations."""
 
 from __future__ import annotations
 
@@ -6,6 +6,9 @@ from collections.abc import Callable, Coroutine
 from typing import Any, cast
 
 from fastapi import Request, Response
+
+from app.gateway.http_wire import _HTTPFailure, _request_value, _response
+from app.gateway.runtime import _AgentRuntime, _lease_identity
 from harness.domain.http_v1 import (
     MemoryCommitRequest,
     MemoryCommitResponse,
@@ -18,14 +21,11 @@ from harness.domain.http_v1 import (
 )
 from harness.domain.memory import MemoryCommit, MemoryDelete, MemoryReconcile
 
-from app.gateway.http_wire import _HTTPFailure, _request_value, _response
-from app.gateway.runtime import _AgentRuntime, _lease_identity
-
 
 def build_memory_routes(
     runtime: _AgentRuntime,
 ) -> list[tuple[str, Callable[..., Coroutine[Any, Any, Response]], list[str]]]:
-    """组装伙伴记忆路由，保持记忆语义不变。"""
+    """Assemble companion memory routes while preserving memory semantics."""
 
     async def reconcile(request: Request) -> Response:
         raw = getattr(request.state, "contract_request", None)

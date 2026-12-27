@@ -1,5 +1,5 @@
+use crate::bytes::ByteDecoder;
 use crate::bytes::publish_packet;
-use crate::bytes::{ByteDecoder, SliceWriter};
 use crate::error::ProtocolError;
 
 /// Target kinds confirmed by an authoritative melee hit. The values are

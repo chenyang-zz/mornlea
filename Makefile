@@ -29,7 +29,7 @@ CI_VALIDATE_CANDIDATE_SHA = bash -c '[[ "$$CI_CANDIDATE_SHA" =~ ^([0-9a-f]{40}|[
 # Go workspace patterns do not cross module boundaries.
 GO_TEST_MODULES := ./packages/contracts ./packages/shared ./packages/server ./packages/client ./packages/tools
 
-.PHONY: help run build build-linux-server test test-race test-race-short test-race-changed test-multiplayer bench-multiplayer archcheck comment-language-check ci-preflight fmt clean visual-check visual-update rust rust-check dev-check companion-agent-check companion-agent-integration agent-planner agent-implementer agent-gates godot-build godot-export-linux godot-check godot-asset-check godot-project-check godot-smoke godot-capability-check
+.PHONY: help run build build-linux-server test test-race test-race-short test-race-changed test-multiplayer bench-multiplayer archcheck comment-language-check ci-preflight fmt clean visual-check visual-update rust rust-check dev-check companion-agent-check companion-agent-integration agent-planner agent-gates godot-build godot-export-linux godot-check godot-asset-check godot-project-check godot-smoke godot-capability-check
 .PHONY: ci-rust-quality ci-native-linux ci-native-macos ci-verify-linux-artifact ci-verify-macos-artifact ci-linux-quality ci-race-server ci-race-rest ci-race-client ci-integration-server ci-integration-client
 
 .PHONY: install-hooks check-changed vet
@@ -265,9 +265,6 @@ clean:
 
 agent-planner:
 	./scripts/agents/run-agent.sh planner
-
-agent-implementer:
-	./scripts/agents/run-agent.sh implementer
 
 # godot-*: optional pilot gates for the Godot client migration. They touch the
 # Godot Rust runtime ONLY when explicitly invoked; legacy targets (build,

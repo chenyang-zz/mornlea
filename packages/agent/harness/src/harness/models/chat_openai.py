@@ -1,4 +1,4 @@
-"""把 OpenAI-compatible LangChain chat model 收窄为 Planner 领域端口。"""
+"""Narrow OpenAI-compatible LangChain chat models into Planner/Dialogue domain ports."""
 
 from __future__ import annotations
 
@@ -53,7 +53,7 @@ _MODEL_TOOL_DEFINITIONS = tuple(
 async def _close_factory_resource(
     resource: httpx.AsyncClient | httpx.AsyncBaseTransport,
 ) -> None:
-    """即使 factory 调用方同时取消，也先完成已创建资源的关闭。"""
+    """Finish closing created resources even if the caller is cancelled concurrently."""
 
     close_task = asyncio.create_task(resource.aclose())
     cancellation: asyncio.CancelledError | None = None
@@ -69,7 +69,7 @@ async def _close_factory_resource(
 
 
 class ChatOpenAIPlannerModel:
-    """禁用 provider retry、streaming 与多候选的模型适配器。"""
+    """Model adapter disabling provider retries, streaming, and multiple candidates."""
 
     def __init__(
         self,
@@ -118,7 +118,7 @@ class ChatOpenAIPlannerModel:
         return cls(chat_model, http_client=http_client)
 
     async def aclose(self) -> None:
-        """关闭该适配器拥有的 provider client；直接注入模型时为空操作。"""
+        """Close the owned provider client; no-op when a model was injected directly."""
 
         if self._http_client is None:
             return
@@ -185,7 +185,7 @@ class ChatOpenAIPlannerModel:
 
 
 class ChatOpenAIDialogueModel:
-    """把未绑定工具的原始 chat model 收窄为 Dialogue 端口。"""
+    """Narrow an unbound raw chat model into the Dialogue domain port."""
 
     def __init__(self, chat_model: BaseChatModel) -> None:
         self._chat_model = chat_model
@@ -219,7 +219,7 @@ class ChatOpenAIDialogueModel:
 
 
 class ChatOpenAIModelAdapters:
-    """让 Planner 与 Dialogue 共享同一个有界 provider client。"""
+    """Share a single bounded provider client across Planner and Dialogue adapters."""
 
     def __init__(
         self,

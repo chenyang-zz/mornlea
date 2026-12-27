@@ -1,4 +1,4 @@
-"""共享 application contract 的 Pydantic TypeAdapter registry。"""
+"""Pydantic TypeAdapter registry for shared application contracts."""
 
 from __future__ import annotations
 
@@ -21,7 +21,7 @@ CONTRACT_ADAPTERS: dict[str, dict[str, TypeAdapter[Any]]] = {
 
 
 def adapter_for(contract: str, schema: str) -> TypeAdapter[Any]:
-    """返回 checked-in contract/schema 对应的唯一运行时 adapter。"""
+    """Return the canonical runtime adapter for a checked-in contract schema."""
 
     try:
         return CONTRACT_ADAPTERS[contract][schema]

@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-# 从 docs/feature-backlog.md 重新生成 Discussion #71 的「状态列表」正文并推送。
-# 用法: scripts/agents/refresh-discussion.py [--update]
-#   --update   生成后直接更新讨论（需 gh auth）；缺省只打印正文供检查。
-# 规范: 讨论是仓库表的镜像——按精确状态分组、紧凑表仅列 ID+名称+备注、完整明细以仓库为准。
-import json, os, re, subprocess, sys
+import json
+import os
+import re
+import subprocess
+import sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 BACKLOG = os.path.join(ROOT, "docs", "feature-backlog.md")
-DISCUSSION_ID = "D_kwDOToJS8M4Aou6G"
+DISCUSSION_71_NODE_ID = "D_kwDOToJS8M4Aou6G"
 
 GROUPS = [
     ("开发中", "🟡", False),
@@ -20,6 +20,7 @@ GROUPS = [
     ("已取消", "⚪", True),
 ]
 KNOWN_STATUSES = {status for status, _, _ in GROUPS}
+
 
 def parse_rows(path=BACKLOG):
     rows = []
@@ -39,13 +40,26 @@ def parse_rows(path=BACKLOG):
             note = cells[-1] if len(cells) > st_idx + 1 else ""
             pm = re.search(r"PR #\d+[^；|]*", note)
             pr = pm.group(0).strip() if pm else ""
-            rows.append({"id": rid, "name": cells[1] if len(cells) > 1 else "", "status": status, "who": who, "pr": pr})
+            rows.append(
+                {
+                    "id": rid,
+                    "name": cells[1] if len(cells) > 1 else "",
+                    "status": status,
+                    "who": who,
+                    "pr": pr,
+                }
+            )
     return rows
 
+
 def build_body(rows):
-    unknown = sorted({row["status"] for row in rows if row["status"] not in KNOWN_STATUSES})
+    unknown = sorted(
+        {row["status"] for row in rows if row["status"] not in KNOWN_STATUSES}
+    )
     if unknown:
-        raise ValueError("未知任务状态: " + ", ".join(repr(status) for status in unknown))
+        raise ValueError(
+            "未知任务状态: " + ", ".join(repr(status) for status in unknown)
+        )
     out = ["> [功能清单](../../blob/dev/docs/feature-backlog.md)按状态汇总。", ""]
     for label, icon, compact in GROUPS:
         lst = [r for r in rows if r["status"] == label]
@@ -56,22 +70,45 @@ def build_body(rows):
             out.append("| ID | 功能 | 备注 |")
             out.append("|---|---|---|")
             for r in lst:
-                out.append("| " + r["id"] + " | " + r["name"] + " | " + (r["pr"] or "—") + " |")
+                out.append(
+                    "| " + r["id"] + " | " + r["name"] + " | " + (r["pr"] or "—") + " |"
+                )
         else:
             out.append("| ID | 功能 | 认领者 | 备注 |")
             out.append("|---|---|---|---|")
             for r in lst:
-                out.append("| " + r["id"] + " | " + r["name"] + " | " + r["who"] + " | " + (r["pr"] or "—") + " |")
+                out.append(
+                    "| "
+                    + r["id"]
+                    + " | "
+                    + r["name"]
+                    + " | "
+                    + r["who"]
+                    + " | "
+                    + (r["pr"] or "—")
+                    + " |"
+                )
         out.append("")
     return "\n".join(out).rstrip() + "\n"
 
+
 def update_discussion(body):
-    query = "mutation($b:String!){ updateDiscussion(input:{discussionId:\"" + DISCUSSION_ID + "\", body:$b}){ discussion { number url } } }"
+    query = (
+        'mutation($b:String!){ updateDiscussion(input:{discussionId:"'
+        + DISCUSSION_71_NODE_ID
+        + '", body:$b}){ discussion { number url } } }'
+    )
     payload = json.dumps({"query": query, "variables": {"b": body}})
-    p = subprocess.run(["gh", "api", "graphql", "--input", "-"], input=payload, capture_output=True, text=True)
+    p = subprocess.run(
+        ["gh", "api", "graphql", "--input", "-"],
+        input=payload,
+        capture_output=True,
+        text=True,
+    )
     if p.returncode != 0:
         raise SystemExit("gh 调用失败: " + p.stderr)
     print(p.stdout)
+
 
 def main():
     rows = parse_rows()
@@ -84,6 +121,7 @@ def main():
         print("已刷新讨论（" + str(len(rows)) + " 行）")
     else:
         print(body)
+
 
 if __name__ == "__main__":
     main()

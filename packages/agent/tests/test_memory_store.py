@@ -7,6 +7,8 @@ from collections.abc import Awaitable, Callable, Iterator
 from pathlib import Path
 
 import pytest
+from pydantic import ValidationError
+
 from harness.domain.common import UINT64_MAX
 from harness.domain.memory import (
     LeaseIdentity,
@@ -23,7 +25,6 @@ from harness.domain.memory import (
 )
 from harness.runtime.leases import NamespaceLeaseManager
 from harness.store.sqlite_memory import SQLiteMemoryStore
-from pydantic import ValidationError
 
 NAMESPACE = "11111111-1111-4111-8111-111111111111"
 CLIENT = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"

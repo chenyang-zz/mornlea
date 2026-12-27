@@ -100,6 +100,7 @@ pub(super) struct BuiltFrame {
     pub(super) audio: AudioDedupDelta,
 }
 
+#[allow(clippy::too_many_arguments)]
 pub(super) fn complete(
     view: &ProjectionView<'_>,
     phase: SessionPhase,

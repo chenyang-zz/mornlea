@@ -205,7 +205,7 @@ def commands(paths):
                 audit.add("test_godot.py")
                 scripts.add(("make", "godot-project-check"))
             elif name.startswith("scripts/engine/"):
-                audit.add("test_identity_and_baseline.py")
+                audit.update(("test_identity_and_baseline.py", "test_rust_cache.py"))
             elif name.startswith("scripts/rust-server-"):
                 crates["server"].add("persistence_failure")
         elif path.is_relative_to(ENGINE) and path.name in {"Cargo.toml", "Cargo.lock"}:

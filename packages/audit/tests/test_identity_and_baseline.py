@@ -2,13 +2,17 @@
 
 import json
 import os
-from pathlib import Path
 import re
 import subprocess
+from pathlib import Path
 
 import pytest
-
 from audit.common import run_cmd
+from audit.doc_claims import (
+    BASELINE_VERSION_MAPPINGS,
+    resolve_baseline_constant,
+    strip_historical_markdown_sections,
+)
 
 MODULE_PATH = "github.com/channing771/mornlea"
 
@@ -68,77 +72,10 @@ CURRENT_IDENTITY_ROOTS = [
 
 CLAUDE_AGENT_IMPORT = "@AGENTS.md\n"
 
-BASELINE_VERSION_MAPPINGS = [
-    {
-        "name": "benchmark_scenario",
-        "doc_pattern": r"benchmark scenario v(\d+)",
-        "source_path": "packages/client/cmd/mornlea/benchmark/benchmark.go",
-        "code_pattern": r"scenarioVersion\s*=\s*(\w+)",
-    },
-]
-
 HARDCODED_VERSION_CLAIM_PATTERN = re.compile(
     r"(?i)(protocol|协议|ABI|metadata|scenario)\s*(为|is)?\s*v\d+"
     r"|(player|chunk|玩家|区块|companions\.ai`?|hostile_mobs`?|passive_mobs`?)[^\n，。；;]{0,12}schema\s*(为|is)?\s*v\d+"
 )
-
-
-def resolve_baseline_constant(source_text: str, code_pattern: str) -> str:
-    """Extract constant value, resolving indirect constant definitions up to 4 hops."""
-    match = re.search(code_pattern, source_text)
-    if not match:
-        raise ValueError(f"Pattern {code_pattern} did not match source text")
-
-    val = match.group(1).strip()
-    max_hops = 4
-    for _ in range(max_hops):
-        if val.isdigit():
-            return val
-        indirect_pattern = (
-            rf"(?m)^\s*(?:const\s+)?{re.escape(val)}\s+(?:uint32\s*=\s*|\s*=\s*)(\w+)"
-        )
-        next_match = re.search(indirect_pattern, source_text)
-        if not next_match:
-            # Fallback pattern for indirect definitions
-            next_match = re.search(
-                rf"\b{re.escape(val)}\s+uint32\s*=\s*(\w+)", source_text
-            )
-            if not next_match:
-                raise ValueError(f"Indirect constant {val} not found in source text")
-        val = next_match.group(1).strip()
-
-    if not val.isdigit():
-        raise ValueError(
-            f"Constant {val} could not be resolved to digits within {max_hops} hops"
-        )
-    return val
-
-
-def strip_historical_markdown_sections(text: str) -> str:
-    """Filter out sections under headings that discuss historical migrations or context."""
-    lines = text.splitlines()
-    output: list[str] = []
-    skip_level = 0
-
-    for line in lines:
-        stripped = line.lstrip()
-        count = 0
-        while count < len(stripped) and stripped[count] == "#":
-            count += 1
-
-        if count > 0 and len(stripped) > count and stripped[count] == " ":
-            heading = stripped[count + 1 :].strip()
-            if skip_level > 0 and count <= skip_level:
-                skip_level = 0
-            lower = heading.lower()
-            if "historical" in lower or "历史" in heading:
-                skip_level = count
-                continue
-
-        if skip_level == 0:
-            output.append(line)
-
-    return "\n".join(output)
 
 
 def test_native_engine_library_identity(repo_root: Path) -> None:

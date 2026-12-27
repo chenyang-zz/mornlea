@@ -1,8 +1,3 @@
-// This module's `#![allow(dead_code)]` era ended when the bridge terrain
-// surface became its production consumer: every item below is either
-// production code (the table, the backend, the constructors the bridge
-// assembles through) or test-only through an explicit `#[cfg(test)]`.
-
 mod renderer;
 mod server;
 mod software;

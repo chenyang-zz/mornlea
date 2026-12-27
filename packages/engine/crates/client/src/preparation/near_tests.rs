@@ -73,6 +73,7 @@ fn owners(limits: ClientLimits) -> (NearScheduler, PreparationQueue, TerrainPubl
     )
 }
 
+#[allow(clippy::too_many_arguments)]
 fn stage(
     world: &WorldConfirmed,
     epoch: SessionEpoch,

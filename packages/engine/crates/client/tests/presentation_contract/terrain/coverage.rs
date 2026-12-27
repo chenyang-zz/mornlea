@@ -167,7 +167,9 @@ fn unrelated_far_results_cannot_retire_a_waiting_near_surface() {
     panic!("far replacement never arrived");
 }
 
-fn enclose_tile(h: &mut Harness) -> (Vec<(Dimension, i32, i32, u64)>, Arc<PreparedGeometry>) {
+type ChunkRevision = (Dimension, i32, i32, u64);
+
+fn enclose_tile(h: &mut Harness) -> (Vec<ChunkRevision>, Arc<PreparedGeometry>) {
     set_mirror(h, &[]);
     let outside = ChunkPos::new(-1, 0);
     publish(h, outside, full_budget()).unwrap();

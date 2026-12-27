@@ -50,13 +50,15 @@ pub(super) fn catch_and_publish(
 }
 
 pub(super) unsafe fn light_scratch_from_raw<'a>(scratch: *mut u8) -> LightScratch<'a> {
-    // SAFETY: 调用者已验证起始地址、精确布局长度与可写性；两个切片由 split_at_mut 保证不重叠。
+    // SAFETY: caller validated the start address, exact layout length, and
+    // writability; `split_at_mut` guarantees the two slices do not overlap.
     let bytes = unsafe { std::slice::from_raw_parts_mut(scratch, SCRATCH_BYTES) };
     let (levels, rest) = bytes.split_at_mut(LIGHT_VOLUME);
     let (_, queue_bytes) = rest.split_at_mut(SCRATCH_PADDING);
     let queue_ptr = queue_bytes.as_mut_ptr().cast::<u32>();
     debug_assert!((queue_ptr as usize).is_multiple_of(align_of::<u32>()));
-    // SAFETY: queue 起点已按 u32 对齐，剩余区域恰好容纳 LIGHT_VOLUME 个 u32。
+    // SAFETY: `queue_ptr` is `u32`-aligned and the remaining tail holds
+    // exactly `LIGHT_VOLUME` `u32` elements.
     let queue = unsafe { std::slice::from_raw_parts_mut(queue_ptr, LIGHT_VOLUME) };
     LightScratch::new(levels, queue)
 }

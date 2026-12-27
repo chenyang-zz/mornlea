@@ -1,4 +1,4 @@
-"""Mornlea 伙伴 Agent 服务命令行入口。"""
+"""Command-line entrypoint for the Mornlea Companion Agent service."""
 
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ class ServeRunner(Protocol):
 
 def build_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
-        prog="mornlea-companion-agent",
+        prog="mornlea-agent",
         description="Mornlea companion Agent service",
     )
     parser.add_argument("--version", action="version", version=f"%(prog)s {__version__}")
@@ -30,7 +30,7 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def _load_serve_runner() -> ServeRunner:
-    """延迟导入 app，避免帮助和版本命令初始化服务依赖。"""
+    """Import the app lazily so help and version commands skip service dependencies."""
 
     try:
         module = import_module("app.gateway.app")

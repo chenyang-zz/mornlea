@@ -73,7 +73,7 @@ fn go_fixture_with_zstd_window(window_descriptor: u8) -> Vec<u8> {
 /// golden snapshot is the same logical value the committed fixture carries.
 fn packed_words(bits: u8, modulus: usize, seed: usize) -> Vec<u64> {
     let per_word = 64 / bits as usize;
-    let words = (BLOCKS_PER_SECTION + per_word - 1) / per_word;
+    let words = BLOCKS_PER_SECTION.div_ceil(per_word);
     let mut packed = vec![0u64; words];
     for index in 0..BLOCKS_PER_SECTION {
         let value = ((index + seed) % modulus) as u64;
@@ -85,7 +85,7 @@ fn packed_words(bits: u8, modulus: usize, seed: usize) -> Vec<u64> {
 /// Packs one section whose cells all carry `value`.
 fn packed_words_uniform(bits: u8, value: u64) -> Vec<u64> {
     let per_word = 64 / bits as usize;
-    let words = (BLOCKS_PER_SECTION + per_word - 1) / per_word;
+    let words = BLOCKS_PER_SECTION.div_ceil(per_word);
     let mask = (1u64 << bits) - 1;
     let mut packed = vec![0u64; words];
     for index in 0..BLOCKS_PER_SECTION {

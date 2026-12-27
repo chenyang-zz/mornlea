@@ -2,8 +2,8 @@
 
 import json
 import os
-from pathlib import Path
 import re
+from pathlib import Path
 
 from audit.common import get_repo_root, run_cmd
 from audit.dependency_rules import (
@@ -328,17 +328,8 @@ def verify_one_way_dependencies(
             violations.append(f"unregistered internal package: {pkg}")
 
     if check_all_registered:
-        workspace_mods: list[str] = []
-        if repo_root is not None:
-            try:
-                workspace_mods = get_workspace_modules(repo_root)
-            except Exception:
-                pass
-
         for pkg in sorted(ALLOWED_DEPENDENCIES.keys()):
             if pkg not in package_imports:
-                if pkg == "packages/audit" and "packages/audit" not in workspace_mods:
-                    continue
                 violations.append(
                     f"package {pkg} in allowed dependencies was not found in workspace"
                 )

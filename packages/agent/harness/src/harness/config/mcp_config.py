@@ -1,6 +1,6 @@
-"""伙伴 Agent 服务 MCP 配置槽位（预留）。
+"""Reserved MCP configuration slot for the Companion Agent service.
 
-配置 schema v1 暂无 MCP 配置节：MCP 端点形状校验收敛在领域契约
-（`harness.domain` 的端点规则），不属于启动配置。新增 MCP 配置节
-需要独立的契约变更，本文件届时承载其结构定义。
+Config schema v1 has no MCP section: MCP endpoint shape validation lives in
+the domain contract (`harness.domain`) rather than startup config. Adding an
+MCP config section requires a dedicated contract change hosted here.
 """

@@ -103,11 +103,6 @@
 //! section) costs exactly the same two table-owned RIDs as a one-quad
 //! section.
 
-// This module's `#![allow(dead_code)]` era ended when the bridge terrain
-// surface became its production consumer: the bridge session owns one
-// stage, submits pulled batches, drives one frame per Godot frame, and
-// reports the facts, so every stage surface below is production code.
-
 mod stage;
 
 use std::time::{Duration, Instant};

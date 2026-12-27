@@ -57,6 +57,7 @@ pub(super) fn neighbor_cell(value: i32) -> Option<(usize, usize)> {
     Some(((shifted >> 4) as usize, (shifted & 15) as usize))
 }
 
+#[cfg(test)]
 pub(crate) fn read_u64(bytes: &[u8], offset: usize) -> u64 {
     u64::from_le_bytes([
         bytes[offset],

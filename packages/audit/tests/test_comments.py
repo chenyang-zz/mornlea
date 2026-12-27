@@ -232,13 +232,13 @@ def test_scan_comment_task_ids() -> None:
     bad_source = [
         Source(
             path="bad.go",
-            data=f"package sample\n// Wait for {bad_prefix} done\n".encode("utf-8"),
+            data=f"package sample\n// Wait for {bad_prefix} done\n".encode(),
         ),
         Source(
             path="bad.rs",
-            data=f"// Wait for {chr(66)}-02 done\nfn main() {{}}\n".encode("utf-8"),
+            data=f"// Wait for {chr(66)}-02 done\nfn main() {{}}\n".encode(),
         ),
-        Source(path="bad.py", data=f"# Wait for {chr(67)}-03 done\n".encode("utf-8")),
+        Source(path="bad.py", data=f"# Wait for {chr(67)}-03 done\n".encode()),
     ]
     findings = scan_comment_task_ids(bad_source)
     assert len(findings) == 3
@@ -253,19 +253,15 @@ def test_scan_comment_task_ids() -> None:
     string_literals = [
         Source(
             path="strings.go",
-            data=f"package sample\nconst task = `{'A'}-01 // {'B'}-02`\n".encode(
-                "utf-8"
-            ),
+            data=f"package sample\nconst task = `{'A'}-01 // {'B'}-02`\n".encode(),
         ),
         Source(
             path="strings.rs",
-            data=f'const A: &str = "{chr(67)}-03 // {chr(68)}-04";\nconst B: &str = r#"{chr(69)}-05 /* {chr(70)}-06 */"#;\n'.encode(
-                "utf-8"
-            ),
+            data=f'const A: &str = "{chr(67)}-03 // {chr(68)}-04";\nconst B: &str = r#"{chr(69)}-05 /* {chr(70)}-06 */"#;\n'.encode(),
         ),
         Source(
             path="strings.py",
-            data=f'task = "{chr(65)}-01 # {chr(66)}-02"\n'.encode("utf-8"),
+            data=f'task = "{chr(65)}-01 # {chr(66)}-02"\n'.encode(),
         ),
     ]
     assert len(scan_comment_task_ids(string_literals)) == 0
@@ -334,6 +330,26 @@ def test_repo_scan_first_party_sources(repo_root: Path) -> None:
             f"Missing language coverage in repo: {req_lang}"
         )
 
-    # Repository should pass task ID scan
     findings = scan_comment_task_ids(repo_root)
     assert len(findings) == 0, f"Task IDs found in repository comments: {findings}"
+
+
+def test_active_non_go_sources_have_no_han_comments(repo_root: Path) -> None:
+    legacy_go_prefixes = (
+        "packages/client/",
+        "packages/contracts/",
+        "packages/server/",
+        "packages/shared/",
+        "packages/tools/",
+    )
+    active_sources = [
+        source
+        for source in collect_first_party_sources(repo_root)
+        if not source.path.startswith(legacy_go_prefixes)
+    ]
+    assert active_sources
+    han_findings = scan_comment_language(active_sources)
+    assert len(han_findings) == 0, (
+        "Non-English comments found in active non-Go sources: "
+        + ", ".join(f"{item.path}:{item.line}" for item in han_findings[:20])
+    )

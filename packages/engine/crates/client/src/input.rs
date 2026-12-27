@@ -285,10 +285,6 @@ impl LocalViewValidity {
             self.tombstones.push((reference, revision));
         }
     }
-
-    pub(crate) fn clear(&mut self) {
-        self.tombstones.clear();
-    }
 }
 
 /// The C1-owned single-owner admission state: outbound queue, prediction

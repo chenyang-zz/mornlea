@@ -73,10 +73,10 @@ use domain::{
 use protocol::{
     CHAT_EVENT_ACCEPTED, CHAT_EVENT_REJECTED, CHAT_REJECT_INVALID_FORMAT, CHAT_REJECT_NONE,
     CONTAINER_KIND_FURNACE, ChatEvent, ClientPacket, ContainerRef, DISCONNECT_SLOW_CLIENT,
-    Direction, Disconnect, FurnaceState, InboundLoginStart, LOGIN_SERVER_FULL, LoginReject,
-    LoginStart, LoginSuccess, MENU_ACTION_QUICK_MOVE, MENU_TARGET_CONTAINER,
-    MenuClick as WireMenuClick, PacketKey, PlayIntent, ProtocolCodec, ProtocolError, SectionData,
-    ServerPacket, State, decode_client, encode_client_into,
+    Direction, Disconnect, FurnaceState, LOGIN_SERVER_FULL, LoginReject, LoginStart, LoginSuccess,
+    MENU_ACTION_QUICK_MOVE, MENU_TARGET_CONTAINER, MenuClick as WireMenuClick, PacketKey,
+    PlayIntent, ProtocolCodec, ProtocolError, ServerPacket, State, decode_client,
+    encode_client_into,
 };
 
 /// Lowest block Y inside the world, so a full-section batch of block changes

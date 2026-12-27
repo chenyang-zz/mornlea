@@ -1,4 +1,4 @@
-"""命名空间租约路由：获取、心跳与释放。"""
+"""Namespace lease routes for acquire, heartbeat, and release."""
 
 from __future__ import annotations
 
@@ -6,6 +6,9 @@ from collections.abc import Callable, Coroutine
 from typing import Any, cast
 
 from fastapi import Request, Response
+
+from app.gateway.http_wire import _HTTPFailure, _request_value, _response
+from app.gateway.runtime import _AgentRuntime, _lease_identity
 from harness.domain.http_v1 import (
     AcquireRequest,
     AcquireResponse,
@@ -14,14 +17,11 @@ from harness.domain.http_v1 import (
     ReleaseResponse,
 )
 
-from app.gateway.http_wire import _HTTPFailure, _request_value, _response
-from app.gateway.runtime import _AgentRuntime, _lease_identity
-
 
 def build_namespace_routes(
     runtime: _AgentRuntime,
 ) -> list[tuple[str, Callable[..., Coroutine[Any, Any, Response]], list[str]]]:
-    """组装命名空间租约路由，保持租约语义不变。"""
+    """Assemble namespace lease routes while preserving lease semantics."""
 
     async def acquire(request: Request) -> Response:
         value = cast(AcquireRequest, _request_value(request, AcquireRequest))

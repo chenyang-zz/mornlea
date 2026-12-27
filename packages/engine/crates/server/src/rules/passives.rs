@@ -34,8 +34,8 @@ const MAX_PASSIVES: usize = 32;
 const CREATURE_CATEGORY_LIMIT: usize = 10;
 const CREATURE_SPAWN_INTERVAL: u64 = 400;
 const SPAWN_REHASH_BUDGET: u64 = 64;
-const WORLD_MIN_Y: i32 = -64;
-const WORLD_MAX_Y: i32 = 320;
+const WORLD_MIN_Y: i32 = domain::MIN_Y;
+const WORLD_MAX_Y: i32 = domain::MAX_Y;
 
 /// Settles one [`RulePhase::PassiveStepDeaths`] batch without the retained Snow book.
 pub fn run(ctx: &mut TickContext<'_>, call: RuleCall<'_>) -> Result<PhaseReport, ServerError> {

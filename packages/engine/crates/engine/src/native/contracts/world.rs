@@ -92,7 +92,6 @@ impl WorldgenParams {
         &self.perm
     }
 
-    #[allow(dead_code)]
     pub(crate) fn as_legacy(&self) -> crate::worldgen::WorldgenParams {
         crate::worldgen::WorldgenParams {
             seed: self.seed,
@@ -270,9 +269,7 @@ pub struct LodRequest<'a> {
 }
 
 pub struct LodScratch {
-    #[allow(dead_code)]
     pub(crate) samples: Box<[[i32; 2]; 1156]>,
-    #[allow(dead_code)]
     pub(crate) stage: Box<[LodQuad; 3136]>,
 }
 

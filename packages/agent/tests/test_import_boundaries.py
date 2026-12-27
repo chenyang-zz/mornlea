@@ -1,8 +1,10 @@
-"""工作区 Python 分层边界门禁。
+"""Layered Python import boundary gate for the agent workspace.
 
-依赖方向只有一条：`app` 组合 `harness`/`extension_api`，`harness` 内层只
-向下依赖 `domain`，`extension_api` 只做 `harness.domain` 薄转调。`domain`
-与工厂不得触碰网关栈；内部导入不得使用旧 `mornlea` 前缀。
+Dependency direction is strictly one-way: `app` composes `harness` and
+`extension_api`, inner `harness` layers depend downward on `domain`, and
+`extension_api` only re-exports `harness.domain`. Neither `domain` nor
+factories may touch the gateway stack, and internal imports cannot use the
+legacy `mornlea` prefix.
 """
 
 from __future__ import annotations
@@ -101,7 +103,7 @@ class ImportEdge:
 
 
 def _module_name(path: Path, src_root: Path) -> str:
-    """由源码路径推导点分模块名，相对各分发包的 `src` 目录。"""
+    """Derive a dotted module name relative to each distribution's `src` directory."""
 
     relative = path.relative_to(src_root).with_suffix("")
     parts = relative.parts
@@ -111,7 +113,7 @@ def _module_name(path: Path, src_root: Path) -> str:
 
 
 def _resolve_from(source: str, level: int, module: str | None, *, is_package: bool) -> str:
-    """解析相对导入的目标模块名；非法层级返回哨兵。"""
+    """Resolve a relative import target module; return a sentinel on invalid level."""
 
     source_parts = source.split(".")
     package_parts = source_parts if is_package else source_parts[:-1]
@@ -125,7 +127,7 @@ def _resolve_from(source: str, level: int, module: str | None, *, is_package: bo
 
 
 def _layer(module: str) -> str:
-    """把点分模块名折叠到门禁层；未知首段标为外部。"""
+    """Map a dotted module name to its boundary layer, tagging unknown roots as external."""
 
     head, _, rest = module.partition(".")
     if head == "harness":
@@ -137,7 +139,7 @@ def _layer(module: str) -> str:
 
 
 def _dynamic_surface_errors(tree: ast.AST, source: str) -> list[str]:
-    """非缝合层的动态导入面一律拒绝，缝合层放行懒导出写法。"""
+    """Reject dynamic import surfaces outside seam layers that permit lazy exports."""
 
     source_layer = _layer(source)
     if source_layer in DYNAMIC_SEAM_LAYERS:
@@ -170,7 +172,7 @@ def _dynamic_surface_errors(tree: ast.AST, source: str) -> list[str]:
 def _scan(
     src_roots: dict[str, Path] = SRC_ROOTS,
 ) -> tuple[list[ImportEdge], list[str]]:
-    """扫描全部源码根，返回导入边与解析错误。"""
+    """Scan all source roots and return collected import edges and parse errors."""
 
     edges: list[ImportEdge] = []
     errors: list[str] = []
@@ -196,7 +198,7 @@ def _scan(
 
 
 def _boundary_errors(src_roots: dict[str, Path] = SRC_ROOTS) -> list[str]:
-    """校验层间方向、第三方白名单与已知区域，返回违规描述。"""
+    """Validate layer directions, third-party allowlists, and known areas."""
 
     edges, errors = _scan(src_roots)
     for edge in edges:
@@ -238,7 +240,7 @@ def _boundary_errors(src_roots: dict[str, Path] = SRC_ROOTS) -> list[str]:
 
 
 def _write_fake_tree(root: Path, files: dict[str, str]) -> dict[str, Path]:
-    """在临时目录搭出 `harness|extension_api|app/src` 三段式假树。"""
+    """Build a temporary `harness|extension_api|app/src` fixture tree."""
 
     roots: dict[str, Path] = {}
     for dist, src in (

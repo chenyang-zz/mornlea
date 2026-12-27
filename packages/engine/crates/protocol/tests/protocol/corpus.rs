@@ -579,29 +579,6 @@ fn client_ray_fields(sequence: u64, yaw: f32, pitch: f32) -> serde_json::Value {
     })
 }
 
-/// Reads one move encode case's canonical request fields: the sequence and the
-/// two slot bytes.
-fn client_move_request(case: &FrozenCase) -> (u64, u8, u8) {
-    (
-        unsigned_field(case, "sequence"),
-        byte_field(case, "from"),
-        byte_field(case, "to"),
-    )
-}
-
-/// Renders the semantic fields one move command packet publishes.
-///
-/// The sequence renders as a decimal string so the full u64 range stays
-/// lossless, and the two slots render as JSON numbers, which is the canonical
-/// field encoding the Go producer records.
-fn client_move_fields(sequence: u64, from: u8, to: u8) -> serde_json::Value {
-    serde_json::json!({
-        "sequence": sequence.to_string(),
-        "from": from,
-        "to": to
-    })
-}
-
 /// Renders the semantic fields one sequence-only command packet publishes.
 fn client_sequence_fields(sequence: u64) -> serde_json::Value {
     serde_json::json!({

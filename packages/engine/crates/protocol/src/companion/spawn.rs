@@ -15,8 +15,8 @@
 //! private representation makes the absent zero form unconstructible on this
 //! surface.
 
+use crate::bytes::ByteDecoder;
 use crate::bytes::publish_packet;
-use crate::bytes::{ByteDecoder, SliceWriter};
 use crate::entity_id::{self, CompanionId, valid_companion_name};
 use crate::error::ProtocolError;
 use crate::varint::canonical_uvarint_length;

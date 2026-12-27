@@ -1,10 +1,12 @@
 use super::*;
 
-/// 候选橡树:根方块世界坐标、树干高度与哈希确定的形态特征。
+/// Candidate oak tree: world root coordinates, trunk height, and hash-derived
+/// shape parameters.
 ///
-/// `fluffy` 只对普通树有意义(珍异树恒为球状大冠);`branch_count` 为 0
-/// 表示无分杈(全部普通树),珍异树取 1..2;`branch_dir` 的两个方向编码按
-/// `branch_offset` 解释,第二条分杈不存在时其方向位被忽略。
+/// `fluffy` applies only to normal trees (rare trees always use the large
+/// rounded crown). `branch_count` is `0` for normal trees and `1..=2` for rare
+/// trees; `branch_dir` directions map through `branch_offset` (second entry
+/// ignored when `branch_count < 2`).
 pub(super) struct OakTree {
     pub(super) root_x: i32,
     pub(super) root_y: i32,
@@ -16,10 +18,8 @@ pub(super) struct OakTree {
     pub(super) branch_dir: [u8; 2],
 }
 
-/// 分杈方向编码的水平偏移:0/+X、1/−X、2/+Z、3/−Z。
-///
-/// 位域外的取值不可能出现(调用方只传入哈希低两位);`& 3` 是防御性收敛,
-/// 保证越界输入仍映射到合法水平方向而不是 panic。
+/// Horizontal unit vector for branch direction code (`0 = +X, 1 = -X, 2 = +Z, 3 = -Z`).
+/// Masked with `& 3` so out-of-range inputs still map cleanly without panicking.
 pub(super) fn branch_offset(dir: u8) -> (i32, i32) {
     match dir & 3 {
         0 => (1, 0),
@@ -29,15 +29,13 @@ pub(super) fn branch_offset(dir: u8) -> (i32, i32) {
     }
 }
 
-/// 树形在指定世界坐标的方块,树干优先于树叶,与 Go `oakTreeBlockAt` 一致。
+/// Evaluates an oak tree's block at world `(x, y, z)`, with trunk and branches
+/// taking precedence over leaves.
 ///
-/// 普通树冠是冻结的四层:顶下两层去角 5×5、顶层满 3×3、顶上一层十字;
-/// 蓬松档在顶上再加一层去角 3×3(3×3 去角后恰为十字,形状与顶上层同)。
-/// 珍异大冠是以树干顶为中心的多层去角方形叠加:底宽层去角 7×7、中层满
-/// 5×5、上层满 3×3、顶十字,旁侧突出主干 3 格。分杈是横向原木段,第 `i`
-/// 条长在顶下 `4 + i` 层、从主干向 `branch_dir[i]` 方向伸 3 格;分杈与树干
-/// 同为原木优先级,但是否落笔由调用方按原始空气过滤(见 `apply_oak_trees`
-/// 与 `base_block_at`),本函数只做形状判定。
+/// Normal crowns have four frozen tiers (two corner-clipped 5x5s, a 3x3, and a
+/// top plus; fluffy adds one extra plus layer above). Rare crowns stack larger
+/// corner-clipped tiers up to radius 3, with horizontal 3-block log branches at
+/// `top_y - 4 - i` along `branch_dir[i]`. Callers filter placement against air.
 pub(super) fn oak_tree_block_at(tree: &OakTree, m: &Materials, x: i32, y: i32, z: i32) -> u16 {
     if tree.root_y < WORLD_MIN_Y || tree.root_y + tree.height + 1 >= WORLD_MAX_Y {
         return m.air;
@@ -47,8 +45,7 @@ pub(super) fn oak_tree_block_at(tree: &OakTree, m: &Materials, x: i32, y: i32, z
         return m.oak_log;
     }
     for i in 0..tree.branch_count {
-        // 第 `i` 条分杈长在顶下 `4 + i` 层:顺轴投影 1..=3、侧偏为零才命中,
-        // 对角格天然被排除,分杈是严格的横向单列。
+        // Branch `i` sits at `top_y - 4 - i`, extending 1..=3 cells strictly along axis.
         let (dx, dz) = branch_offset(tree.branch_dir[i as usize]);
         if y != top_y - 4 - i32::from(i) {
             continue;

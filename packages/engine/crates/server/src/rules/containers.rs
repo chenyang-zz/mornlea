@@ -12,8 +12,8 @@ use crate::core::interaction::{TargetRayError, cast_target_ray, look_direction};
 use crate::rules::{crafting, drops, menu};
 use crate::state::{AuthorityReadView, TickContext};
 
-const FURNACE_BLOCK: u16 = 9;
-const CHEST_BLOCK: u16 = 11;
+const FURNACE_BLOCK: u16 = domain::blocks::FURNACE;
+const CHEST_BLOCK: u16 = domain::blocks::CHEST;
 
 mod commands;
 pub(crate) use self::commands::drain_commands;

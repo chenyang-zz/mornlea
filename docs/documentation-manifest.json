@@ -195,13 +195,6 @@
       ]
     },
     {
-      "id": "agent-run-log",
-      "classification": "generated",
-      "paths": [
-        "docs/notes/agent-runs.md"
-      ]
-    },
-    {
       "id": "compatibility-guide",
       "classification": "bilingual",
       "paths": [
@@ -222,23 +215,6 @@
       "english_path": "docs/notes/configuration.md",
       "chinese_path": "docs/notes/configuration.zh.md",
       "revision": "2026-12-12.2"
-    },
-    {
-      "id": "development-capture-guide",
-      "classification": "legacy",
-      "paths": [
-        "docs/notes/dev-capture.md"
-      ]
-    },
-    {
-      "id": "grass-texture-repair-history",
-      "classification": "historical",
-      "paths": [
-        "docs/notes/fix-grass-block-texture/brief-r2.md",
-        "docs/notes/fix-grass-block-texture/brief.md",
-        "docs/notes/fix-grass-block-texture/ledger.md",
-        "docs/notes/fix-grass-block-texture/report-implementer-r2.md"
-      ]
     },
     {
       "id": "gameplay-guide",
@@ -271,7 +247,7 @@
       ],
       "english_path": "docs/notes/lan-server.md",
       "chinese_path": "docs/notes/lan-server.zh.md",
-      "revision": "2026-12-21.1"
+      "revision": "2026-12-26.1"
     },
     {
       "id": "limitations-guide",
@@ -289,13 +265,6 @@
       "classification": "historical",
       "paths": [
         "docs/notes/lod-perf-notes.md"
-      ]
-    },
-    {
-      "id": "project-rename-migration",
-      "classification": "legacy",
-      "paths": [
-        "docs/notes/mornlea-migration.md"
       ]
     },
     {
@@ -351,13 +320,6 @@
       "english_path": "docs/notes/visual-verification.md",
       "chinese_path": "docs/notes/visual-verification.zh.md",
       "revision": "2026-12-24.1"
-    },
-    {
-      "id": "webgpu-api-reference",
-      "classification": "legacy",
-      "paths": [
-        "docs/notes/webgpu-api.md"
-      ]
     },
     {
       "id": "texture-pack-guide",

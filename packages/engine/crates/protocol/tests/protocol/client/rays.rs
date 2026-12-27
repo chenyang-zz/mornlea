@@ -178,9 +178,8 @@ fn decode_of(label: &str, payload: &[u8]) -> Result<ClientRayRecord, ProtocolErr
     Ok(decoded)
 }
 
-/// The offset each look angle occupies in the shared 16-byte payload.
+/// The offset the yaw angle occupies in the shared 16-byte payload.
 const YAW_OFFSET: usize = 8;
-const PITCH_OFFSET: usize = 12;
 
 #[test]
 fn client_ray_records_round_trip_through_the_fallible_surface() {
