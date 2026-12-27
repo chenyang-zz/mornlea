@@ -114,7 +114,7 @@ impl<'a> AuthorityReadView<'a> {
         &self,
         key: ChunkKey,
         snow_precip_active: bool,
-        section_can_freeze: impl Fn(usize) -> bool,
+        section_can_freeze: impl Fn(usize, i8) -> bool,
     ) -> Option<u32> {
         if !self.available(key) {
             return None;

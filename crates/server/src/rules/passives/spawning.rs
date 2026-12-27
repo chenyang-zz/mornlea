@@ -6,7 +6,6 @@ const SPAWN_MIN_DISTANCE_SQ: f32 = 24.0 * 24.0;
 const SPAWN_MAX_DISTANCE_SQ: f32 = 128.0 * 128.0;
 const SPAWN_CHUNK_DISTANCE_SQ: f64 = 128.0 * 128.0;
 const SPAWN_ANCHOR_CHUNK_RADIUS: i64 = 8;
-const MAX_PACK_SIZE: u64 = 4;
 
 pub(super) fn resident_keys(ctx: &TickContext<'_>) -> Vec<ActorKey> {
     let mut keys: Vec<ActorKey> = ctx
@@ -69,7 +68,7 @@ pub(super) fn advance_spawn(
     let anchor_cx = i64::from(anchor_cell.x() >> 4);
     let anchor_cz = i64::from(anchor_cell.z() >> 4);
 
-    let (base_x, base_z, cap, kind, mut walk_hash) = {
+    let (base_x, base_z, cap, domain_kind, kind, min_pack, max_pack, mut walk_hash) = {
         let view = ctx.read();
         let mut spawnable_chunks = 0usize;
         for key in view.ready_chunk_keys() {
@@ -130,17 +129,42 @@ pub(super) fn advance_spawn(
             .checked_mul(16)
             .and_then(|base| base.checked_add(rz))
             .ok_or(ServerError::InvalidInput { field: "actor" })?;
-        let kind = if splitmix64(h1 ^ PASSIVE_KIND_SALT) & 1 == 0 {
-            PassiveKind::Cow
-        } else {
-            PassiveKind::Chicken
+        let Some(highest) = view.highest_non_air(Dimension::OVERWORLD, x, z) else {
+            report.rejected += 1;
+            return Ok(());
         };
-        (x, z, cap, kind, splitmix64(h1))
+        let anchor_y = highest
+            .saturating_add(1)
+            .clamp(WORLD_MIN_Y, WORLD_MAX_Y - 1);
+        let anchor_biome = view
+            .biome(Dimension::OVERWORLD, BlockPos::new(x, anchor_y, z))
+            .unwrap_or(domain::BiomeId::PLAINS);
+        let Some((domain_kind, min_pack, max_pack)) =
+            world::select_passive_spawn(anchor_biome, splitmix64(h1 ^ PASSIVE_KIND_SALT))
+        else {
+            report.rejected += 1;
+            return Ok(());
+        };
+        let kind = match domain_kind {
+            domain::PassiveKind::Cow => PassiveKind::Cow,
+            domain::PassiveKind::Chicken => PassiveKind::Chicken,
+        };
+        (
+            x,
+            z,
+            cap,
+            domain_kind,
+            kind,
+            min_pack,
+            max_pack,
+            splitmix64(h1),
+        )
     };
 
     let profile = kind.profile();
     let remaining = cap.saturating_sub(keys.len());
-    let desired_pack = (1 + (walk_hash % MAX_PACK_SIZE) as usize).min(remaining);
+    let span = u64::from(max_pack.saturating_sub(min_pack)) + 1;
+    let desired_pack = (usize::from(min_pack) + (walk_hash % span) as usize).min(remaining);
 
     let mut light_scratch = ctx.take_mob_light_scratch().unwrap_or_default();
     let plan_result = (|| -> Result<Vec<(domain::PassiveId, [f32; 3])>, ServerError> {
@@ -150,6 +174,7 @@ pub(super) fn advance_spawn(
             &overworld_players,
             &mut light_scratch,
             profile,
+            domain_kind,
             base_x,
             base_z,
         )?
@@ -188,6 +213,7 @@ pub(super) fn advance_spawn(
                 &overworld_players,
                 &mut light_scratch,
                 profile,
+                domain_kind,
                 cur_x,
                 cur_z,
             )?
@@ -237,12 +263,23 @@ fn validate_spawn_column(
     overworld_players: &[PassivePlayerFact],
     light_scratch: &mut crate::rules::mobs::light::MobLightScratch,
     profile: &MobProfile,
+    domain_kind: domain::PassiveKind,
     x: i32,
     z: i32,
 ) -> Result<Option<(i32, [f32; 3])>, ServerError> {
     let Some(y) = find_animal_spawn_y(view, Dimension::OVERWORLD, profile, x, z) else {
         return Ok(None);
     };
+    let cell = BlockPos::new(x, y, z);
+    // Reject columns whose persisted biome forbids this pack's species.
+    if !view.biome(Dimension::OVERWORLD, cell).is_some_and(|biome| {
+        world::biome_profile(biome)
+            .passive_spawns
+            .iter()
+            .any(|entry| entry.kind == domain_kind)
+    }) {
+        return Ok(None);
+    }
     let candidate = [x as f32 + 0.5, y as f32, z as f32 + 0.5];
     let mut nearest_sq: Option<f32> = None;
     for player in overworld_players {
@@ -258,7 +295,6 @@ fn validate_spawn_column(
     if !nearest_sq.is_some_and(|sq| sq <= SPAWN_MAX_DISTANCE_SQ) {
         return Ok(None);
     }
-    let cell = BlockPos::new(x, y, z);
     let sky_light = local_sky_light(view, Dimension::OVERWORLD, cell, light_scratch)?;
     let block_light = if sky_light <= 8 {
         local_block_light(view, Dimension::OVERWORLD, cell, light_scratch)?

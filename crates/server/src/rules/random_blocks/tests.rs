@@ -159,10 +159,91 @@ fn section_mask_falls_back_when_unregistered_write_invalidates_estimate() {
         chests: vec![Default::default(); 16],
     };
     let mut ready = ReadyChunk::try_new(key, 1, 1, empty).unwrap();
-    assert_eq!(ready.random_tick_section_mask(false, |_| true), 0);
+    assert_eq!(ready.random_tick_section_mask(false, |_, _| true), 0);
     ready.set_block(BlockPos::new(0, 64, 0), domain::blocks::BLOCK_ID_MAX);
     assert_eq!(
-        ready.random_tick_section_mask(false, |_| false),
+        ready.random_tick_section_mask(false, |_, _| false),
         (1u32 << 24) - 1
+    );
+}
+
+#[test]
+fn section_mask_respects_biome_precipitation_and_temperature_offset() {
+    let key = ChunkKey {
+        dimension: Dimension::OVERWORLD,
+        pos: ChunkPos::new(0, 0),
+    };
+    let stone_at_y63 = |biomes: Vec<storage::BiomeSnapshot>| {
+        let mut sections = vec![
+            ContainerSnapshot {
+                kind: StorageKind::Single,
+                bits: 0,
+                single: 0,
+                palette: vec![],
+                packed: vec![],
+            };
+            24
+        ];
+        sections[7] = ContainerSnapshot {
+            kind: StorageKind::Direct,
+            bits: 15,
+            single: 0,
+            palette: vec![],
+            packed: vec![0; 1024],
+        };
+        let index = 15 * 256;
+        sections[7].packed[index / 4] |= u64::from(domain::blocks::STONE) << ((index % 4) * 15);
+        ReadyChunk::try_new(
+            key,
+            1,
+            1,
+            Chunk {
+                sections,
+                biomes,
+                drops: vec![Default::default(); 32],
+                furnaces: vec![Default::default(); 32],
+                chests: vec![Default::default(); 16],
+            },
+        )
+        .unwrap()
+    };
+
+    let desert = stone_at_y63(storage::uniform_biome_sections(
+        domain::BiomeId::DESERT.get(),
+    ));
+    assert_eq!(desert.section_min_precip_temp_offset_c(7), None);
+    assert_eq!(desert.random_tick_section_mask(true, |_, _| true), 0);
+
+    let plains = stone_at_y63(storage::uniform_biome_sections(
+        domain::BiomeId::PLAINS.get(),
+    ));
+    assert_eq!(plains.section_min_precip_temp_offset_c(7), Some(0));
+    assert_eq!(
+        plains.random_tick_section_mask(true, |_, offset| 10 + i32::from(offset) <= 0),
+        0
+    );
+
+    let snowy = stone_at_y63(storage::uniform_biome_sections(
+        domain::BiomeId::SNOWY_PLAINS.get(),
+    ));
+    assert_eq!(snowy.section_min_precip_temp_offset_c(7), Some(-18));
+    assert_eq!(
+        snowy.random_tick_section_mask(true, |_, offset| 10 + i32::from(offset) <= 0),
+        1u32 << 7
+    );
+
+    let mut mixed_cells = [domain::BiomeId::DESERT.get(); domain::BIOMES_PER_SECTION];
+    mixed_cells[17] = domain::BiomeId::MOUNTAINS.get();
+    let mut mixed_biomes = storage::uniform_biome_sections(domain::BiomeId::DESERT.get());
+    mixed_biomes[7] = storage::BiomeSnapshot::Dense(Box::new(mixed_cells));
+    let mixed = stone_at_y63(mixed_biomes);
+    assert_eq!(mixed.section_min_precip_temp_offset_c(7), Some(-10));
+
+    let mut upper_snow_biomes = storage::uniform_biome_sections(domain::BiomeId::DESERT.get());
+    upper_snow_biomes[8] = storage::BiomeSnapshot::Single(domain::BiomeId::SNOWY_PLAINS.get());
+    let upper_snow = stone_at_y63(upper_snow_biomes);
+    assert_eq!(
+        upper_snow.random_tick_section_mask(true, |_, offset| 10 + i32::from(offset) <= 0),
+        1u32 << 7
     );
 }

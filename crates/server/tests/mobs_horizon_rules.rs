@@ -2482,3 +2482,229 @@ fn chicken_loot_drops_deterministic_zero_to_two_feathers() {
         "counts 0, 1, and 2 feathers must all occur"
     );
 }
+
+fn preload_biome_surface_chunk(
+    ctx: &mut TickContext<'_>,
+    cx: i32,
+    cz: i32,
+    rev: u64,
+    surface: u16,
+    biome: domain::BiomeId,
+) {
+    let mut chunk = empty_chunk();
+    chunk.biomes = storage::uniform_biome_sections(biome.get());
+    for rx in 0..16 {
+        for rz in 0..16 {
+            set_cell(
+                &mut chunk,
+                BlockPos::new(cx * 16 + rx, 0, cz * 16 + rz),
+                surface,
+            );
+        }
+    }
+    let key = ChunkKey {
+        dimension: Dimension::OVERWORLD,
+        pos: ChunkPos::new(cx, cz),
+    };
+    ctx.preload_ready_chunk(ReadyChunk::try_new(key, 1, rev, chunk).expect("biome chunk"));
+}
+
+#[test]
+fn hostile_spawning_follows_persisted_biome_weights() {
+    let sample_counts = |biome: domain::BiomeId| -> (usize, usize) {
+        let mut state = authority();
+        let session = admit_session(&mut state, 1, "hostile-biome");
+        let mut ctx = TickContext::harness(&mut state, TickBudget::full());
+        ctx.stage(RuleEffect::Actor(player_actor(session, 1, [0.5, 1.0, 0.5])))
+            .expect("player");
+        for (idx, cx) in (2..=7).enumerate() {
+            preload_biome_surface_chunk(&mut ctx, cx, 0, 10 + idx as u64, GRASS, biome);
+        }
+        let (mut walkers, mut throwers) = (0usize, 0usize);
+        for offset in 0..400u64 {
+            stage_env(&mut ctx, 18_000 + offset, DIFF_NORMAL, Weather::Clear);
+            hostile_actors::run(&mut ctx, call(RulePhase::HostileMotion)).expect("hostile spawn");
+            for mob in active_hostiles(&ctx) {
+                match mob.kind {
+                    NIGHTWALKER => walkers += 1,
+                    BONE_THROWER => throwers += 1,
+                    other => panic!("unexpected hostile kind {other}"),
+                }
+                let mut dead = find_hostile(&ctx, mob.id).clone();
+                dead.lifecycle = ActorLifecycle::Dead;
+                ctx.stage(RuleEffect::Actor(dead)).expect("retire mob");
+            }
+        }
+        (walkers, throwers)
+    };
+
+    let (desert_walkers, desert_throwers) = sample_counts(domain::BiomeId::DESERT);
+    let (snowy_walkers, snowy_throwers) = sample_counts(domain::BiomeId::SNOWY_PLAINS);
+    let desert_total = desert_walkers + desert_throwers;
+    let snowy_total = snowy_walkers + snowy_throwers;
+    assert!(
+        desert_total >= 80,
+        "expected >= 80 desert spawns, got {desert_total}"
+    );
+    assert!(
+        snowy_total >= 80,
+        "expected >= 80 snowy spawns, got {snowy_total}"
+    );
+    assert!(
+        desert_walkers > desert_throwers && desert_throwers > 0,
+        "desert 70/30 weights should favor nightwalkers: walkers={desert_walkers} throwers={desert_throwers}"
+    );
+    assert!(
+        snowy_throwers > snowy_walkers && snowy_walkers > 0,
+        "snowy plains 30/70 weights should favor bone throwers: walkers={snowy_walkers} throwers={snowy_throwers}"
+    );
+    assert!(
+        desert_walkers * snowy_total > snowy_walkers * desert_total,
+        "desert walker share ({desert_walkers}/{desert_total}) must exceed snowy plains ({snowy_walkers}/{snowy_total})"
+    );
+}
+
+#[test]
+fn passive_spawning_enforces_biome_species_pack_bounds_and_boundaries() {
+    for empty_biome in [
+        domain::BiomeId::DESERT,
+        domain::BiomeId::OCEAN,
+        domain::BiomeId::BEACH,
+    ] {
+        let mut state = authority();
+        let session = admit_session(&mut state, 1, "empty-biome");
+        let mut ctx = TickContext::harness(&mut state, TickBudget::full());
+        ctx.stage(RuleEffect::Actor(player_actor(session, 1, [0.5, 1.0, 0.5])))
+            .expect("player");
+        for (idx, cx) in (2..=6).enumerate() {
+            preload_biome_surface_chunk(&mut ctx, cx, 0, 10 + idx as u64, GRASS, empty_biome);
+        }
+        for mult in 1..=40u64 {
+            stage_env(&mut ctx, mult * 400, DIFF_NORMAL, Weather::Clear);
+            passives::run(&mut ctx, call(RulePhase::PassiveStepDeaths)).expect("empty biome spawn");
+            assert!(
+                active_passives(&ctx).is_empty(),
+                "{empty_biome:?} must never spawn passive mobs even on sunlit grass"
+            );
+        }
+    }
+
+    {
+        let mut state = authority();
+        let session = admit_session(&mut state, 1, "snowy-biome");
+        let mut ctx = TickContext::harness(&mut state, TickBudget::full());
+        ctx.stage(RuleEffect::Actor(player_actor(session, 1, [0.5, 1.0, 0.5])))
+            .expect("player");
+        for (idx, cx) in (2..=6).enumerate() {
+            preload_biome_surface_chunk(
+                &mut ctx,
+                cx,
+                0,
+                10 + idx as u64,
+                GRASS,
+                domain::BiomeId::SNOWY_PLAINS,
+            );
+        }
+        let mut packs = 0usize;
+        for mult in 1..=40u64 {
+            stage_env(&mut ctx, mult * 400, DIFF_NORMAL, Weather::Clear);
+            passives::run(&mut ctx, call(RulePhase::PassiveStepDeaths)).expect("snowy spawn");
+            let spawned = active_passives(&ctx);
+            if !spawned.is_empty() {
+                packs += 1;
+                assert!(
+                    (1..=2).contains(&spawned.len()),
+                    "snowy plains cow pack must stay in 1..=2, got {}",
+                    spawned.len()
+                );
+                for animal in spawned {
+                    assert_eq!(animal.kind, 0, "snowy plains spawns only cows");
+                    let mut dead = find_passive(&ctx, animal.id).clone();
+                    dead.lifecycle = ActorLifecycle::Dead;
+                    ctx.stage(RuleEffect::Actor(dead)).expect("retire passive");
+                }
+            }
+        }
+        assert!(packs >= 10, "expected >= 10 snowy packs, got {packs}");
+    }
+
+    {
+        let mut state = authority();
+        let session = admit_session(&mut state, 1, "plains-biome");
+        let mut ctx = TickContext::harness(&mut state, TickBudget::full());
+        ctx.stage(RuleEffect::Actor(player_actor(session, 1, [0.5, 1.0, 0.5])))
+            .expect("player");
+        for (idx, cx) in (2..=6).enumerate() {
+            preload_biome_surface_chunk(
+                &mut ctx,
+                cx,
+                0,
+                10 + idx as u64,
+                GRASS,
+                domain::BiomeId::PLAINS,
+            );
+        }
+        let (mut cows, mut chickens) = (0usize, 0usize);
+        for mult in 1..=40u64 {
+            stage_env(&mut ctx, mult * 400, DIFF_NORMAL, Weather::Clear);
+            passives::run(&mut ctx, call(RulePhase::PassiveStepDeaths)).expect("plains spawn");
+            for animal in active_passives(&ctx) {
+                match animal.kind {
+                    0 => cows += 1,
+                    1 => chickens += 1,
+                    other => panic!("unexpected passive kind {other}"),
+                }
+                let mut dead = find_passive(&ctx, animal.id).clone();
+                dead.lifecycle = ActorLifecycle::Dead;
+                ctx.stage(RuleEffect::Actor(dead)).expect("retire passive");
+            }
+        }
+        assert!(
+            cows > 0 && chickens > 0,
+            "plains spawns both cows ({cows}) and chickens ({chickens})"
+        );
+    }
+
+    {
+        let mut state = authority();
+        let session = admit_session(&mut state, 1, "boundary-biome");
+        let mut ctx = TickContext::harness(&mut state, TickBudget::full());
+        ctx.stage(RuleEffect::Actor(player_actor(session, 1, [0.5, 1.0, 0.5])))
+            .expect("player");
+        preload_biome_surface_chunk(&mut ctx, 2, 0, 10, GRASS, domain::BiomeId::PLAINS);
+        for (idx, (cx, cz)) in [(3, 0), (2, -1), (2, 1), (3, -1), (3, 1)]
+            .into_iter()
+            .enumerate()
+        {
+            preload_biome_surface_chunk(
+                &mut ctx,
+                cx,
+                cz,
+                20 + idx as u64,
+                GRASS,
+                domain::BiomeId::DESERT,
+            );
+        }
+        let mut plains_spawned = 0usize;
+        for mult in 1..=60u64 {
+            stage_env(&mut ctx, mult * 400, DIFF_NORMAL, Weather::Clear);
+            passives::run(&mut ctx, call(RulePhase::PassiveStepDeaths)).expect("boundary spawn");
+            for animal in active_passives(&ctx) {
+                let bx = animal.position[0].floor() as i32;
+                let bz = animal.position[2].floor() as i32;
+                assert!(
+                    (32..48).contains(&bx) && (0..16).contains(&bz),
+                    "pack member spilled into desert chunk at ({bx}, {bz})"
+                );
+                plains_spawned += 1;
+                let mut dead = find_passive(&ctx, animal.id).clone();
+                dead.lifecycle = ActorLifecycle::Dead;
+                ctx.stage(RuleEffect::Actor(dead)).expect("retire passive");
+            }
+        }
+        assert!(
+            plains_spawned > 0,
+            "plains anchor chunk should spawn passives"
+        );
+    }
+}

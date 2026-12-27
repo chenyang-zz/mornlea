@@ -4,7 +4,6 @@
 //! staged write, including the height cache, and uses checked transactions.
 
 use std::borrow::Cow;
-use std::f64::consts::PI;
 
 use crate::core::{
     contracts::{
@@ -13,7 +12,7 @@ use crate::core::{
     },
     state::TickContext,
 };
-use crate::rules::environment::{effective_day_phase_at, year_phase_at};
+use crate::rules::environment::{clear_climate_base, climate_at_base};
 use crate::rules::farmland;
 use domain::blocks::{
     AIR, CARROT_FIRST, CARROT_MATURE, DIRT, GRASS, POTATO_FIRST, POTATO_MATURE, SAPLING,
@@ -90,31 +89,23 @@ pub(crate) fn roll(seed: i64, tick: u64, dim: Dimension, pos: BlockPos, salt: u6
     hash
 }
 
-fn climate_base(env: &EnvironmentState) -> f64 {
-    let year = year_phase_at(env.world_time, env.season_offset);
-    let phase = effective_day_phase_at(env.world_time, env.day_phase_offset, env.season_offset);
-    let precip = if matches!(env.weather, Weather::Rain | Weather::Thunder) {
-        -4.0
-    } else {
-        0.0
-    };
-    11.0 + 19.0 * (2.0 * PI * year).sin()
-        + 5.0 * (2.0 * PI * (f64::from(phase) - 6000.0) / 24_000.0).sin()
-        + precip
-}
-
-fn climate_at_base(base: f64, y: i32) -> f32 {
-    let lapse = if y > 64 {
-        -1.25 * f64::from(y - 64)
-    } else {
-        0.0
-    };
-    (base + lapse).clamp(-40.0, 45.0) as f32
-}
-
 #[cfg(test)]
 pub(crate) fn climate(env: &EnvironmentState, y: i32) -> f32 {
-    climate_at_base(climate_base(env), y)
+    climate_at_base(clear_climate_base(env), env.weather, f64::from(y), None)
+}
+
+fn biome_and_precip(
+    ctx: &TickContext<'_>,
+    dim: Dimension,
+    pos: BlockPos,
+    above: BlockPos,
+) -> (Option<domain::BiomeId>, world::BiomePrecipitation) {
+    let view = ctx.read();
+    let biome = view.biome(dim, above).or_else(|| view.biome(dim, pos));
+    let precip = biome.map_or(world::BiomePrecipitation::Rain, |b| {
+        world::biome_precipitation_at(b, above.y().min(319))
+    });
+    (biome, precip)
 }
 
 fn write(ctx: &mut TickContext<'_>, old: BlockObservation, new: u16) -> bool {
@@ -218,7 +209,7 @@ pub(crate) fn try_build_oak_tree_writes(
 fn settle_snow(
     ctx: &mut TickContext<'_>,
     env: &EnvironmentState,
-    base_temp: f64,
+    clear_base: f64,
     dim: Dimension,
     pos: BlockPos,
     block: u16,
@@ -233,10 +224,12 @@ fn settle_snow(
     let Some(layer) = ctx.read().observation(dim, above) else {
         return false;
     };
+    let (biome, precip) = biome_and_precip(ctx, dim, pos, above);
     let can_accumulate = matches!(support, SnowSupport::Ground)
-        && matches!(env.weather, Weather::Rain | Weather::Thunder);
+        && matches!(env.weather, Weather::Rain | Weather::Thunder)
+        && precip != world::BiomePrecipitation::None;
+    let temp = climate_at_base(clear_base, env.weather, f64::from(above.y()), biome);
     if is_snow_layer(layer.block) {
-        let temp = climate_at_base(base_temp, above.y());
         if temp > 2.0 {
             let next = if layer.block == SNOW_LAYER_1 {
                 AIR
@@ -253,7 +246,7 @@ fn settle_snow(
     }
     layer.block == AIR
         && can_accumulate
-        && climate_at_base(base_temp, above.y()) <= 0.0
+        && temp <= 0.0
         && ctx.read().highest_non_air(dim, pos.x(), pos.z()) == Some(pos.y())
         && write(ctx, layer, SNOW_LAYER_1)
 }
@@ -318,7 +311,7 @@ fn settle_grass(
 fn settle(
     ctx: &mut TickContext<'_>,
     env: &EnvironmentState,
-    base_temp: f64,
+    clear_base: f64,
     dim: Dimension,
     pos: BlockPos,
 ) -> usize {
@@ -341,9 +334,16 @@ fn settle(
     }
     if farmland::is_farmland(block) {
         let (sky_exposed, temp_c) = if matches!(env.weather, Weather::Rain | Weather::Thunder) {
+            let (biome, precip) = biome_and_precip(ctx, dim, pos, above);
             (
-                pos.y() >= 319 || sky(ctx, dim, above),
-                climate_at_base(base_temp, above.y().min(319)),
+                precip != world::BiomePrecipitation::None
+                    && (pos.y() >= 319 || sky(ctx, dim, above)),
+                climate_at_base(
+                    clear_base,
+                    env.weather,
+                    f64::from(above.y().min(319)),
+                    biome,
+                ),
             )
         } else {
             (false, 0.0)
@@ -386,7 +386,7 @@ fn settle(
             return applied;
         }
     }
-    if settle_snow(ctx, env, base_temp, dim, pos, block, above) {
+    if settle_snow(ctx, env, clear_base, dim, pos, block, above) {
         applied += 1;
     }
     applied
@@ -444,13 +444,19 @@ pub fn advance(ctx: &mut TickContext<'_>, active: &[ChunkKey]) -> Result<PhaseRe
         Cow::Owned(owned)
     };
     let snow_precip_active = matches!(env.weather, Weather::Rain | Weather::Thunder);
-    let base_temp = climate_base(&env);
+    let clear_base = clear_climate_base(&env);
+    let wet_base = clear_base + if snow_precip_active { -4.0 } else { 0.0 };
     for &key in keys.as_ref() {
         let Some(mut mask) =
             ctx.read()
-                .random_tick_section_mask(key, snow_precip_active, |section| {
+                .random_tick_section_mask(key, snow_precip_active, |section, min_offset| {
                     let max_above_y = (-64 + (section as i32) * 16 + 16).min(319);
-                    climate_at_base(base_temp, max_above_y) <= 0.0
+                    let lapse = if max_above_y > 64 {
+                        -1.25 * f64::from(max_above_y - 64)
+                    } else {
+                        0.0
+                    };
+                    ((wet_base + lapse + f64::from(min_offset)).clamp(-40.0, 45.0) as f32) <= 0.0
                 })
         else {
             continue;
@@ -469,7 +475,7 @@ pub fn advance(ctx: &mut TickContext<'_>, active: &[ChunkKey]) -> Result<PhaseRe
                     base_z + i32::from((cell >> 4) & 15),
                 );
                 report.examined += 1;
-                report.applied += settle(ctx, &env, base_temp, key.dimension, pos);
+                report.applied += settle(ctx, &env, clear_base, key.dimension, pos);
             }
         }
     }

@@ -856,3 +856,67 @@ fn melee_and_jump_exhaustion_accumulate_before_regen_drain() {
             < 1.0e-5
     );
 }
+
+#[test]
+fn biome_temperature_freezes_in_snowy_plains_and_keeps_desert_warm_in_rain() {
+    let biome_chunk = |biome: domain::BiomeId| storage::Chunk {
+        sections: vec![
+            storage::ContainerSnapshot {
+                kind: storage::StorageKind::Single,
+                bits: 0,
+                single: 0,
+                palette: vec![],
+                packed: vec![],
+            };
+            24
+        ],
+        biomes: storage::uniform_biome_sections(biome.get()),
+        drops: vec![Default::default(); 32],
+        furnaces: vec![Default::default(); 32],
+        chests: vec![Default::default(); 16],
+    };
+
+    let run_ticks = |biome: domain::BiomeId, y: f32, world_time: u64, season_offset: u32| {
+        let mut state = authority();
+        let session = state
+            .admit(admitted(1, "Ada"), TransportKind::Memory)
+            .unwrap();
+        let mut ctx = TickContext::harness_full(&mut state);
+        let key = ChunkKey {
+            dimension: Dimension::OVERWORLD,
+            pos: ChunkPos::new(0, 0),
+        };
+        ctx.preload_ready_chunk(
+            server::core::world::ReadyChunk::try_new(key, 1, 1, biome_chunk(biome)).unwrap(),
+        );
+        let mut env = environment_with(0);
+        env.world_time = world_time;
+        env.season_offset = season_offset;
+        env.weather = Weather::Rain;
+        ctx.stage(RuleEffect::Environment(env)).unwrap();
+        let actor = ActorKey::Player(session);
+        ctx.stage(RuleEffect::Actor(player_actor(
+            session,
+            [0.5, y, 0.5],
+            [0.0; 3],
+            true,
+            MAX_HEALTH,
+            MAX_AIR_SUPPLY,
+            MAX_HUNGER,
+        )))
+        .unwrap();
+        for _ in 0..3 {
+            provider::run(&mut ctx, call(RulePhase::PlayerRegenStarvation, actor)).unwrap();
+        }
+        ctx.read().runtime(actor).unwrap().freeze_ticks
+    };
+
+    assert_eq!(run_ticks(domain::BiomeId::PLAINS, 64.0, 6_000, 282_000), 0);
+    assert_eq!(
+        run_ticks(domain::BiomeId::SNOWY_PLAINS, 64.0, 6_000, 282_000),
+        3
+    );
+    assert_eq!(run_ticks(domain::BiomeId::DESERT, 64.0, 6_000, 282_000), 0);
+    // Winter rain at y=73: -13 - 11.25 + 16 = -8.25 C in dry Desert, vs -12.25 C if rain cooled it.
+    assert_eq!(run_ticks(domain::BiomeId::DESERT, 73.0, 216_000, 0), 0);
+}
