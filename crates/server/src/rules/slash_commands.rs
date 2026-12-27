@@ -34,6 +34,16 @@ pub(crate) enum SlashCommand {
     Teleport(FiniteVec3),
 }
 
+impl SlashCommand {
+    pub(crate) fn requires_operator(self) -> bool {
+        !matches!(self, Self::Help | Self::TimeQuery)
+    }
+
+    pub(crate) fn requires_alive_actor(self) -> bool {
+        matches!(self, Self::Give(_) | Self::Teleport(_))
+    }
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub(crate) struct SlashOutcome {
     pub(crate) broadcast: bool,

@@ -31,6 +31,33 @@ pub struct SettledSleep {
     pub sleeping: Vec<SessionKey>,
 }
 
+/// Player-facing reason a bed interaction could not enter sleep.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum SleepRefusal {
+    Daytime,
+    Sneaking,
+    Occupied,
+    TooFar,
+}
+
+impl SleepRefusal {
+    pub fn message(self) -> &'static str {
+        match self {
+            Self::Daytime => "You may only sleep at night.",
+            Self::Sneaking => "You cannot sleep while sneaking.",
+            Self::Occupied => "This bed is occupied.",
+            Self::TooFar => "Bed is too far away.",
+        }
+    }
+}
+
+/// Outcome of attempting to enter a bed on one authority interaction.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum SleepEnterOutcome {
+    Settled(PhaseReport, SleepState),
+    Refused(SleepRefusal),
+}
+
 /// The frozen phase entry for the sleeping settlement.
 pub fn run(_ctx: &mut TickContext<'_>, call: RuleCall<'_>) -> Result<PhaseReport, ServerError> {
     if call.phase != RulePhase::SleepSettlement
@@ -57,6 +84,19 @@ pub fn enter(
     record: &SleepState,
     interaction: &AuthorityInteraction,
 ) -> Result<(PhaseReport, SleepState), ServerError> {
+    match enter_classified(ctx, record, interaction)? {
+        SleepEnterOutcome::Settled(report, updated) => Ok((report, updated)),
+        SleepEnterOutcome::Refused(_) => Err(ServerError::InvalidInput { field: "sleep" }),
+    }
+}
+
+/// Settles one authority bed interaction and classifies player-facing refusals
+/// separately from internal or malformed-input errors.
+pub fn enter_classified(
+    ctx: &mut TickContext<'_>,
+    record: &SleepState,
+    interaction: &AuthorityInteraction,
+) -> Result<SleepEnterOutcome, ServerError> {
     const REFUSAL: ServerError = ServerError::InvalidInput { field: "sleep" };
     let actor = ActorKey::Player(interaction.session);
     let environment = ctx
@@ -90,10 +130,10 @@ pub fn enter(
         environment.tunables.interaction_reach(),
     )?
     else {
-        return Err(REFUSAL);
+        return Ok(SleepEnterOutcome::Refused(SleepRefusal::TooFar));
     };
     if !is_bed(hit.block) {
-        return Ok((
+        return Ok(SleepEnterOutcome::Settled(
             PhaseReport {
                 examined: 1,
                 applied: 0,
@@ -109,20 +149,20 @@ pub fn enter(
         .and_then(|runtime| runtime.controls)
         .is_some_and(|control| control.actions().sneaking)
     {
-        return Err(REFUSAL);
+        return Ok(SleepEnterOutcome::Refused(SleepRefusal::Sneaking));
     }
     if !is_display_night_phase(effective_day_phase_at(
         environment.world_time,
         environment.day_phase_offset,
         environment.season_offset,
     )) {
-        return Err(REFUSAL);
+        return Ok(SleepEnterOutcome::Refused(SleepRefusal::Daytime));
     }
     let Some((foot, _head)) = bed_half_positions(hit.pos, hit.block) else {
         return Err(REFUSAL);
     };
     if is_bed_occupied_by_other(ctx, record, interaction.session, dimension, foot) {
-        return Err(REFUSAL);
+        return Ok(SleepEnterOutcome::Refused(SleepRefusal::Occupied));
     }
     let mut runtime = crate::rules::player_survival::merged_runtime(&ctx.read(), &view_record)?;
     let bench = match runtime.aux {
@@ -147,7 +187,7 @@ pub fn enter(
         .map_err(|_| ServerError::Internal {
             invariant: "sleep respawn staging",
         })?;
-    Ok((
+    Ok(SleepEnterOutcome::Settled(
         PhaseReport {
             examined: 1,
             applied: 1,

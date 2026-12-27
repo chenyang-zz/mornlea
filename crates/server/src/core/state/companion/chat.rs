@@ -22,6 +22,32 @@ impl AuthorityState {
         self.companion.chat.take_decided()
     }
 
+    pub(crate) fn push_system_chat(&mut self, session: SessionKey, message: &str) {
+        let Some(record) = self
+            .sessions
+            .get(&session)
+            .filter(|record| record.phase == SessionPhase::Active)
+        else {
+            return;
+        };
+        let Ok(display_name) = DisplayName::try_from_canonical(record.display_name.clone()) else {
+            return;
+        };
+        let Ok(text) = domain::SpeechText::try_from_canonical(message.to_owned()) else {
+            return;
+        };
+        let fact = DecidedChatFact::sender_only(
+            record.player_id,
+            display_name,
+            session,
+            ChatBody::Speech {
+                companion: crate::rules::slash_commands::system_speaker(),
+                text,
+            },
+        );
+        let _ = self.companion.chat.push_decided(fact);
+    }
+
     pub(crate) fn prepare_companion_chat(&mut self) -> Result<(), ServerError> {
         let staged = self.companion.chat_queue.len();
         let decided = self.companion.chat.decided.len();
@@ -55,7 +81,8 @@ impl AuthorityState {
                 continue;
             }
             if entry.text.as_str().starts_with('/') {
-                let outcome = self.execute_slash_command(entry.session, entry.text.as_str());
+                let outcome =
+                    self.execute_slash_command(entry.session, entry.player_id, entry.text.as_str());
                 let body = ChatBody::Speech {
                     companion: crate::rules::slash_commands::system_speaker(),
                     text: outcome.text,
@@ -142,6 +169,7 @@ impl AuthorityState {
     fn execute_slash_command(
         &mut self,
         session: SessionKey,
+        player_id: PlayerId,
         raw: &str,
     ) -> crate::rules::slash_commands::SlashOutcome {
         use crate::rules::slash_commands::{
@@ -152,6 +180,19 @@ impl AuthorityState {
             Ok(command) => command,
             Err(message) => return SlashOutcome::reply(message),
         };
+        if command.requires_operator() && !self.is_operator(player_id) {
+            return SlashOutcome::reply("Permission denied: operator privileges required.");
+        }
+        if command.requires_alive_actor()
+            && self
+                .residents
+                .actors
+                .iter()
+                .find(|a| a.key == ActorKey::Player(session))
+                .is_some_and(|a| a.lifecycle == ActorLifecycle::Dead || a.survival.health() == 0)
+        {
+            return SlashOutcome::reply("Cannot use this command while dead.");
+        }
         match command {
             SlashCommand::Help => SlashOutcome::reply(HELP_TEXT),
             SlashCommand::TimeSet(ticks) => {
@@ -218,15 +259,44 @@ impl AuthorityState {
                 else {
                     return SlashOutcome::reply("Player actor unavailable.");
                 };
-                if !self.residents.runtimes.contains_key(&actor_key) {
-                    let record = self.residents.actors[index].clone();
+                let dimension = self.residents.actors[index].dimension;
+                let [x, y, z] = target.get();
+                let target_chunk = ChunkKey {
+                    dimension,
+                    pos: ChunkPos::new((x.floor() as i32) >> 4, (z.floor() as i32) >> 4),
+                };
+                let missing_runtime = !self.residents.runtimes.contains_key(&actor_key);
+                let new_runtime = {
                     let Ok(view) = self.settled_read() else {
                         return SlashOutcome::reply("Teleport failed.");
                     };
-                    let Ok(runtime) = crate::rules::player_survival::merged_runtime(&view, &record)
+                    if !view.ready_chunk(target_chunk) {
+                        return SlashOutcome::reply("Target chunk is not loaded.");
+                    }
+                    let Ok(space) =
+                        crate::core::actor_placement::body_space(&view, dimension, [x, y, z])
                     else {
                         return SlashOutcome::reply("Teleport failed.");
                     };
+                    if !space.ready {
+                        return SlashOutcome::reply("Target chunk is not loaded.");
+                    }
+                    if !space.free {
+                        return SlashOutcome::reply("Target position is obstructed.");
+                    }
+                    if missing_runtime {
+                        let Ok(runtime) = crate::rules::player_survival::merged_runtime(
+                            &view,
+                            &self.residents.actors[index],
+                        ) else {
+                            return SlashOutcome::reply("Teleport failed.");
+                        };
+                        Some(runtime)
+                    } else {
+                        None
+                    }
+                };
+                if let Some(runtime) = new_runtime {
                     self.residents.runtimes.insert(actor_key, runtime);
                 }
                 let zero = FiniteVec3::try_new([0.0; 3]).expect("zero velocity is finite");
@@ -237,13 +307,13 @@ impl AuthorityState {
                     on_ground: false,
                 });
                 if let ActorBody::Player(save) = &mut actor.body {
-                    save.current.position = target.get();
+                    save.current.position = [x, y, z];
                 }
                 if let Some(runtime) = self.residents.runtimes.get_mut(&actor_key) {
                     runtime.reset = true;
                     runtime.fall_distance = 0.0;
                 }
-                let [x, y, z] = target.get();
+                self.residents.sleeping.remove(&session);
                 SlashOutcome::reply(format!("Teleported to {x:.1} {y:.1} {z:.1}."))
             }
         }

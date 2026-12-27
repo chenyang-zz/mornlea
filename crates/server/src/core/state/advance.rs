@@ -21,3 +21,9 @@ impl AuthorityState {
         self.begin_source_tick(work, goals)?.complete()
     }
 }
+
+impl<'a> TickContext<'a> {
+    pub(crate) fn push_system_chat(&mut self, session: SessionKey, message: &str) {
+        self.authority.push_system_chat(session, message);
+    }
+}

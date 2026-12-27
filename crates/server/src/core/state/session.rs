@@ -151,6 +151,18 @@ impl AuthorityState {
         })
     }
 
+    pub fn set_operator(&mut self, player_id: PlayerId, enabled: bool) {
+        if enabled {
+            self.operators.insert(player_id);
+        } else {
+            self.operators.remove(&player_id);
+        }
+    }
+
+    pub fn is_operator(&self, player_id: PlayerId) -> bool {
+        self.operators.contains(&player_id)
+    }
+
     /// Live session keys the runtime retires before the final shutdown tick.
     ///
     /// Order is ascending by key so teardown is deterministic. Retired
@@ -412,6 +424,9 @@ impl AuthorityState {
             },
         );
         self.current_sessions.insert(key);
+        if self.operators.is_empty() {
+            self.operators.insert(login.player_id());
+        }
         self.occupied += 1;
         Ok(key)
     }
