@@ -1,5 +1,3 @@
-//! Host-side singular trusted-observer attachment over the authority session.
-
 use domain::{ChunkPos, Dimension};
 
 use crate::contracts::{ServerError, SessionKey};
@@ -35,7 +33,6 @@ impl ObserverEndpoint for TcpObserver {
     }
 }
 
-/// Singular host-side trusted-observer attachment.
 #[derive(Default)]
 pub struct TrustedObserverHost {
     session: Option<SessionKey>,

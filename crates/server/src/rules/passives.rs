@@ -1,8 +1,3 @@
-//! Passive cow lifecycle aligned with Horizon `5c0aadc`: 400-tick creature pack
-//! spawning on bright Overworld grass, goal-driven movement (`Float`, `Panic`,
-//! `Tempt`, `Stroll::avoiding_water`, `LookAtPlayer` / `RandomLookAround`),
-//! quiet fall-out removal, and `1..=3` raw beef death settlement.
-
 use domain::items::{ITEM_RAW_BEEF, ITEM_WHEAT};
 use domain::{
     BlockPos, ChunkPos, Dimension, FiniteVec3, LookAngles, MotionState, MotionStateParts,

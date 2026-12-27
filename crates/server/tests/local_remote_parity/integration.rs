@@ -16,8 +16,8 @@ use protocol::{
     SelectHotbar, ServerPacket, State, TillSoil, admit_login, read_frame_ref, write_frame,
 };
 use server::contracts::{
-    Clock, CloseReason, CompanionActionEnvelope, CompanionReceipt, ConnectionId,
-    ConnectionProgress, Deadline, LoadPoll, LoginPoll, LoginTicket, PlayerLoadPort,
+    Clock, CloseReason, CompanionActionEnvelope, CompanionActionEnvelopeParts, CompanionReceipt,
+    ConnectionId, ConnectionProgress, Deadline, LoadPoll, LoginPoll, LoginTicket, PlayerLoadPort,
     PublicationPort, ServerEndpoint, ServerError, ServerLimits, SessionFacts, SessionKey,
     SessionPhase, ShutdownFailure, SubmissionReceipt, TickBudget, TickPublication, TransportKind,
 };
@@ -2353,17 +2353,17 @@ fn contract_envelope(
     tag: u8,
     action: CompanionAction,
 ) -> CompanionActionEnvelope {
-    CompanionActionEnvelope::try_new(
-        id,
-        0,
-        AgentRequestId::try_from_bytes(uuid(tag)).unwrap(),
-        RunId::try_from_bytes(uuid(tag + 1)).unwrap(),
-        SnapshotId::try_from_bytes(uuid(tag + 2)).unwrap(),
+    CompanionActionEnvelope::try_new(CompanionActionEnvelopeParts {
+        companion_id: id,
+        source_tick: 0,
+        request_id: AgentRequestId::try_from_bytes(uuid(tag)).unwrap(),
+        run_id: RunId::try_from_bytes(uuid(tag + 1)).unwrap(),
+        snapshot_id: SnapshotId::try_from_bytes(uuid(tag + 2)).unwrap(),
         generation,
-        1,
-        [0u8; 32],
+        attempt: 1,
+        snapshot_digest: [0u8; 32],
         action,
-    )
+    })
     .unwrap()
 }
 

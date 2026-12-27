@@ -1,5 +1,3 @@
-//! Checked off-tick chunk framing and bounded CPU request ownership.
-
 use std::num::NonZeroU64;
 
 use domain::Event;

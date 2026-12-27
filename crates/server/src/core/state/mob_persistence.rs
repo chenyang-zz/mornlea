@@ -78,15 +78,15 @@ impl AuthorityState {
         let mut runtimes = BTreeMap::new();
         for body in &hostiles.records {
             let key = ActorKey::Hostile(HostileId::try_new(body.id).map_err(|_| INVALID)?);
-            actors.push(restored_actor(
+            actors.push(restored_actor(RestoredActorParts {
                 key,
-                body.position,
-                body.velocity,
-                body.on_ground,
-                body.yaw,
-                domain::survival::health_to_wire(body.health),
-                ActorBody::Hostile(body.clone()),
-            )?);
+                position: body.position,
+                velocity: body.velocity,
+                on_ground: body.on_ground,
+                yaw: body.yaw,
+                health: domain::survival::health_to_wire(body.health),
+                body: ActorBody::Hostile(body.clone()),
+            })?);
             let runtime = neutral_runtime(
                 key,
                 ActorAux::Hostile(HostileAux::restored(body.no_action_ticks, body.fire_ticks)),
@@ -95,15 +95,15 @@ impl AuthorityState {
         }
         for body in &passives.records {
             let key = ActorKey::Passive(PassiveId::try_new(body.id).map_err(|_| INVALID)?);
-            actors.push(restored_actor(
+            actors.push(restored_actor(RestoredActorParts {
                 key,
-                body.position,
-                body.velocity,
-                body.on_ground,
-                body.yaw,
-                domain::survival::health_to_wire(body.health),
-                ActorBody::Passive(body.clone()),
-            )?);
+                position: body.position,
+                velocity: body.velocity,
+                on_ground: body.on_ground,
+                yaw: body.yaw,
+                health: domain::survival::health_to_wire(body.health),
+                body: ActorBody::Passive(body.clone()),
+            })?);
             runtimes.insert(
                 key,
                 neutral_runtime(key, ActorAux::Passive(PassiveAux::restored())),
@@ -303,8 +303,7 @@ impl TickContext<'_> {
         Ok(())
     }
 }
-#[allow(clippy::too_many_arguments)]
-fn restored_actor(
+struct RestoredActorParts {
     key: ActorKey,
     position: [f32; 3],
     velocity: [f32; 3],
@@ -312,7 +311,18 @@ fn restored_actor(
     yaw: f32,
     health: u8,
     body: ActorBody,
-) -> Result<ActorRecord, ServerError> {
+}
+
+fn restored_actor(parts: RestoredActorParts) -> Result<ActorRecord, ServerError> {
+    let RestoredActorParts {
+        key,
+        position,
+        velocity,
+        on_ground,
+        yaw,
+        health,
+        body,
+    } = parts;
     ActorRecord::try_new(
         key,
         ActorLifecycle::Active,

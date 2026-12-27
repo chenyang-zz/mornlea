@@ -22,7 +22,6 @@ impl std::fmt::Display for StorageError {
 
 impl std::error::Error for StorageError {}
 
-/// Convenience alias for save-codec results.
 pub type StorageResult<T> = Result<T, StorageError>;
 
 pub(crate) fn corrupt(field: &str, detail: impl std::fmt::Display) -> StorageError {

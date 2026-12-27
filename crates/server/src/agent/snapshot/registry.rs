@@ -158,16 +158,6 @@ impl SnapshotRegistry {
         Ok(())
     }
 
-    /// Idempotent blocking compatibility close. Deadline-aware owners use
-    /// `close_until_shared` so contention cannot extend their cleanup budget.
-    pub fn close_shared(&self) {
-        let records = {
-            let mut core = self.shared.core.lock().unwrap();
-            Self::settle_close(&mut core)
-        };
-        drop(records);
-    }
-
     /// Closes shared capabilities within one real monotonic deadline. Core
     /// contention times out without discarding records, allowing same-owner
     /// retry. Closed observation always follows complete lease cancellation.
@@ -316,7 +306,6 @@ impl SnapshotRegistry {
         })
     }
 
-    /// Authorize-then-materialize for direct callers.
     pub fn lookup(&self, capability: &str) -> Result<SnapshotLease, ServerError> {
         let auth = self.authorize(capability)?;
         self.materialize(&auth)

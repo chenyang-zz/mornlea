@@ -86,6 +86,19 @@ pub enum CompanionAction {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+pub struct CompanionActionEnvelopeParts {
+    pub companion_id: CompanionId,
+    pub source_tick: u64,
+    pub request_id: AgentRequestId,
+    pub run_id: RunId,
+    pub snapshot_id: SnapshotId,
+    pub generation: u64,
+    pub attempt: u64,
+    pub snapshot_digest: [u8; 32],
+    pub action: CompanionAction,
+}
+
+#[derive(Clone, Debug, PartialEq)]
 pub struct CompanionActionEnvelope {
     pub companion_id: CompanionId,
     pub source_tick: u64,
@@ -99,18 +112,18 @@ pub struct CompanionActionEnvelope {
 }
 
 impl CompanionActionEnvelope {
-    #[allow(clippy::too_many_arguments)]
-    pub fn try_new(
-        companion_id: CompanionId,
-        source_tick: u64,
-        request_id: AgentRequestId,
-        run_id: RunId,
-        snapshot_id: SnapshotId,
-        generation: u64,
-        attempt: u64,
-        snapshot_digest: [u8; 32],
-        action: CompanionAction,
-    ) -> Result<Self, ServerError> {
+    pub fn try_new(parts: CompanionActionEnvelopeParts) -> Result<Self, ServerError> {
+        let CompanionActionEnvelopeParts {
+            companion_id,
+            source_tick,
+            request_id,
+            run_id,
+            snapshot_id,
+            generation,
+            attempt,
+            snapshot_digest,
+            action,
+        } = parts;
         if generation == 0 || attempt == 0 {
             return Err(ServerError::InvalidInput {
                 field: "companion_generation",

@@ -28,7 +28,7 @@ use std::path::{Path, PathBuf};
 use domain::{CompanionId, CompanionName};
 use engine::native::contracts::PhysicsTuning;
 
-use crate::core::contracts::{RuleTunables, ServerError};
+use crate::core::contracts::{RuleTunables, RuleTunablesParts, ServerError};
 
 pub use client::{LogLevel, LoggingConfig};
 use json::{JsonObject, JsonValue, go_equal_fold, go_to_lower};
@@ -232,19 +232,19 @@ impl RuntimeConfig {
             sprint_speed_multiplier: physics.sprint_speed_multiplier,
             sneak_speed_multiplier: physics.sneak_speed_multiplier,
         };
-        let rule_tunables = RuleTunables::try_new(
-            tuning,
-            sim.eating_ticks,
-            sim.furnace_burn_ticks,
-            sim.furnace_smelt_ticks,
-            u64::from(sim.fluid_flow_delay_ticks),
-            sim.random_ticks_per_section,
-            sim.interaction_reach,
-            physics.eye_height,
-            sim.drop_pickup_delay_ticks,
-            sim.player_drop_pickup_delay_ticks,
-            sim.drop_lifetime_ticks,
-        )
+        let rule_tunables = RuleTunables::try_new(RuleTunablesParts {
+            physics: tuning,
+            eating_ticks: sim.eating_ticks,
+            furnace_burn_ticks: sim.furnace_burn_ticks,
+            furnace_smelt_ticks: sim.furnace_smelt_ticks,
+            fluid_delay: u64::from(sim.fluid_flow_delay_ticks),
+            random_attempts: sim.random_ticks_per_section,
+            interaction_reach: sim.interaction_reach,
+            eye_height: physics.eye_height,
+            drop_pickup_delay_ticks: sim.drop_pickup_delay_ticks,
+            player_drop_pickup_delay_ticks: sim.player_drop_pickup_delay_ticks,
+            drop_lifetime_ticks: sim.drop_lifetime_ticks,
+        })
         .map_err(ConfigError::Tunables)?;
         Ok(Self {
             version,

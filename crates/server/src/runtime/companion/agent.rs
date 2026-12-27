@@ -52,7 +52,7 @@ pub(super) fn start_agent(
     let mcp = match McpService::try_new_with(snapshots.clone(), Arc::new(FrozenTools), listener) {
         Ok(mcp) => mcp,
         Err(error) => {
-            snapshots.close_shared();
+            let _ = snapshots.close_until_shared(close_deadline());
             return Err(close_lease(&mut lease, error));
         }
     };

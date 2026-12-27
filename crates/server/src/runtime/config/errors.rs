@@ -80,7 +80,6 @@ impl From<io::Error> for ConfigError {
         Self::Io(err)
     }
 }
-/// Non-fatal configuration warning.
 #[derive(Clone, Debug, PartialEq)]
 pub enum ConfigWarning {
     UnknownField {

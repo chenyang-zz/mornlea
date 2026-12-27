@@ -1389,6 +1389,20 @@ fn limits_bounds_and_layout_compat() {
         BoundedText::try_new("x".repeat(257), TextKind::Control),
         Err(ClientError::InvalidInput)
     );
+    for kind in [
+        TextKind::Name,
+        TextKind::Command,
+        TextKind::Speech,
+        TextKind::Target,
+    ] {
+        for rejected in [" padded", "padded ", "\u{00a0}padded", "a\u{0007}b", "a\nb"] {
+            assert_eq!(
+                BoundedText::try_new(rejected.to_owned(), kind.clone()),
+                Err(ClientError::InvalidInput),
+                "{kind:?} must reject {rejected:?}"
+            );
+        }
+    }
 
     assert!(
         CueId::try_new(6).is_ok(),

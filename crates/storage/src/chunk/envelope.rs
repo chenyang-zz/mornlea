@@ -1,6 +1,5 @@
 use super::*;
 
-/// Encodes one chunk as a bounded `CHNK` envelope.
 pub fn encode(save: &ChunkSave) -> StorageResult<Vec<u8>> {
     let logical_len = chunk_logical_len(save)?;
     let logical = append_logical(save.key, save.revision, &save.chunk);
@@ -24,7 +23,6 @@ pub fn encode(save: &ChunkSave) -> StorageResult<Vec<u8>> {
     Ok(payload)
 }
 
-/// Verifies one `CHNK` envelope and reconstructs the requested chunk.
 pub fn decode(key: ChunkKey, revision: u64, payload: &[u8]) -> StorageResult<ChunkSave> {
     decode_with(key, revision, payload, None)
 }

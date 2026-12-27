@@ -149,16 +149,16 @@ pub(super) fn advance_spawn(
             return Ok(Vec::new());
         };
         let mut planned = Vec::with_capacity(desired_pack);
-        let Some(anchor_id) = unique_passive_id(
-            &view,
-            &planned,
-            environment.seed,
+        let Some(anchor_id) = unique_passive_id(PassiveIdRequest {
+            view: &view,
+            planned: &planned,
+            seed: environment.seed,
             now,
-            base_x,
-            anchor_y,
-            base_z,
-            0,
-        ) else {
+            x: base_x,
+            y: anchor_y,
+            z: base_z,
+            member: 0,
+        }) else {
             return Ok(Vec::new());
         };
         planned.push((anchor_id, anchor_pos));
@@ -180,16 +180,16 @@ pub(super) fn advance_spawn(
             else {
                 continue;
             };
-            if let Some(id) = unique_passive_id(
-                &view,
-                &planned,
-                environment.seed,
+            if let Some(id) = unique_passive_id(PassiveIdRequest {
+                view: &view,
+                planned: &planned,
+                seed: environment.seed,
                 now,
-                cur_x,
+                x: cur_x,
                 y,
-                cur_z,
-                member as u64,
-            ) {
+                z: cur_z,
+                member: member as u64,
+            }) {
                 planned.push((id, pos));
             }
         }
@@ -283,17 +283,28 @@ fn find_animal_spawn_y(
     None
 }
 
-#[allow(clippy::too_many_arguments)]
-fn unique_passive_id(
-    view: &AuthorityReadView<'_>,
-    planned: &[(domain::PassiveId, [f32; 3])],
+struct PassiveIdRequest<'a, 'view> {
+    view: &'a AuthorityReadView<'view>,
+    planned: &'a [(domain::PassiveId, [f32; 3])],
     seed: i64,
     now: u64,
     x: i32,
     y: i32,
     z: i32,
     member: u64,
-) -> Option<domain::PassiveId> {
+}
+
+fn unique_passive_id(request: PassiveIdRequest<'_, '_>) -> Option<domain::PassiveId> {
+    let PassiveIdRequest {
+        view,
+        planned,
+        seed,
+        now,
+        x,
+        y,
+        z,
+        member,
+    } = request;
     let mut id = candidate_hash(seed, now, x, y, z, member);
     for _ in 0..SPAWN_REHASH_BUDGET {
         if let Ok(candidate_id) = domain::PassiveId::try_new(id)

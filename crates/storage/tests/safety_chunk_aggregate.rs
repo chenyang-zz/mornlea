@@ -4,9 +4,9 @@ use storage::{
     ContainerSnapshot, DropSlot, StorageError, StorageKind, decode_chunk, decode_chunk_logical,
     encode_chunk, encode_chunk_logical,
 };
-use support::chunk_safety::{
-    LAST_BLOCK_INDEX, activate_chest, activate_furnace, empty_save, set_section_block,
-};
+use support::chunk_safety::{activate_chest, activate_furnace, empty_save, set_section_block};
+
+const LAST_BLOCK_INDEX: u32 = 24 * 4096 - 1;
 
 fn assert_corrupt(save: &storage::ChunkSave) {
     match encode_chunk(save) {

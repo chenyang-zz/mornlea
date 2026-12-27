@@ -1,5 +1,3 @@
-//! Sleeping settlement and the seasonal morning transition.
-
 use domain::{BlockPos, Dimension, WorldState, WorldStateParts};
 
 use crate::core::contracts::{
@@ -57,7 +55,6 @@ pub enum SleepEnterOutcome {
     Refused(SleepRefusal),
 }
 
-/// The frozen phase entry for the sleeping settlement.
 pub fn run(_ctx: &mut TickContext<'_>, call: RuleCall<'_>) -> Result<PhaseReport, ServerError> {
     if call.phase != RulePhase::SleepSettlement
         || call.actor.is_some()

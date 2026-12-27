@@ -495,6 +495,14 @@ impl ActorPersistence for ForbiddenIo {
     fn flush(&mut self, _: SaveKey, _: Deadline) -> Result<FlushReport, ServerError> {
         panic!("unexpected post-failure shutdown I/O")
     }
+    fn flush_authority(
+        &mut self,
+        _: &mut AuthorityState,
+        family: SaveKey,
+        deadline: Deadline,
+    ) -> Result<FlushReport, ServerError> {
+        ActorPersistence::flush(self, family, deadline)
+    }
 }
 impl MemoryFinalizer for ForbiddenIo {
     fn pending(&self) -> MemoryFinalizationReport {

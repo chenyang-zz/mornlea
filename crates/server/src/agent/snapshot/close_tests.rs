@@ -35,7 +35,8 @@ fn identity(tag: u8) -> [u8; 16] {
 
 fn leased_registry() -> (SnapshotRegistry, Vec<SnapshotLease>) {
     use crate::contracts::{
-        SnapshotCompanion, SnapshotIssuer, SnapshotTaskStatusText, SnapshotTerrain,
+        PlanningSnapshotParts, SnapshotCompanion, SnapshotIssuer, SnapshotTaskStatusText,
+        SnapshotTerrain,
     };
     use domain::{BlockPos, CommandText, CompanionId, FiniteVec3, LookAngles, PlayerId};
     use storage::ItemStack;
@@ -43,17 +44,17 @@ fn leased_registry() -> (SnapshotRegistry, Vec<SnapshotLease>) {
     let position = FiniteVec3::try_new([0.0, 64.0, 0.0]).unwrap();
     let look = LookAngles::try_new(0.0, 0.0).unwrap();
     let companion = CompanionId::try_from_bytes(identity(0x66)).unwrap();
-    let snapshot = PlanningSnapshot::try_new(
-        1,
-        0,
-        CommandText::try_from_canonical("planning".to_owned()).unwrap(),
-        SnapshotIssuer {
+    let snapshot = PlanningSnapshot::try_new(PlanningSnapshotParts {
+        source_tick: 1,
+        world_time_ticks: 0,
+        instruction: CommandText::try_from_canonical("planning".to_owned()).unwrap(),
+        issuer: SnapshotIssuer {
             player_id: PlayerId::try_from_bytes(identity(0x99)).unwrap(),
             position,
             look,
             look_hit: None,
         },
-        SnapshotCompanion {
+        companion: SnapshotCompanion {
             companion_id: companion,
             position,
             look,
@@ -64,10 +65,10 @@ fn leased_registry() -> (SnapshotRegistry, Vec<SnapshotLease>) {
                 durability: 0,
             }; 36],
         },
-        Vec::new(),
-        Vec::new(),
-        Vec::new(),
-        SnapshotTerrain::try_new(
+        online_players: Vec::new(),
+        chunk_revisions: Vec::new(),
+        exposed_blocks: Vec::new(),
+        terrain: SnapshotTerrain::try_new(
             BlockPos::new(-16, 56, -16),
             TERRAIN_DIMENSIONS,
             vec![0; TERRAIN_READY_BYTES],
@@ -75,7 +76,7 @@ fn leased_registry() -> (SnapshotRegistry, Vec<SnapshotLease>) {
             vec![0; TERRAIN_BLOCKS],
         )
         .unwrap(),
-    )
+    })
     .unwrap();
     let registry = registry();
     let mut leases = Vec::new();
@@ -161,7 +162,9 @@ fn shared_direct_and_mcp_close_complete_all_actual_lease_cancellation() {
     let direct_start = start.clone();
     let direct_close = std::thread::spawn(move || {
         direct_start.wait();
-        direct.close_shared();
+        direct
+            .close_until_shared(Deadline::at(Instant::now() + WAIT))
+            .expect("direct close");
         direct_leases
             .iter()
             .all(|lease| lease.checkpoint().is_err())

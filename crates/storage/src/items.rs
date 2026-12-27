@@ -23,7 +23,6 @@ impl ItemStack {
     }
 }
 
-/// Converts one ordinary save slot into a domain stack.
 pub fn checked_item_stack(raw: ItemStack) -> crate::error::StorageResult<domain::ItemStack> {
     domain::ItemStack::try_new(raw.item, raw.count, raw.durability)
         .map_err(|_| crate::error::corrupt("item stack", "not an ordinary stack"))

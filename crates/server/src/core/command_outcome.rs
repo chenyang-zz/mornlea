@@ -1,4 +1,3 @@
-//! Checked command ownership and bounded, source-ordered refusal publication.
 use super::contracts::{MAX_PLAYERS, PhaseReport, Resource, ServerError, SessionKey};
 use super::state::TickContext;
 use domain::{CommandEnvelope, CommandRejection, Event, EventRecipient, RejectReason, RoutedEvent};
@@ -14,7 +13,6 @@ pub enum CommandDisposition {
 
 /// Ordinary gameplay refusal is a value; trusted hard failures stay errors.
 pub type CommandResult = Result<CommandDisposition, ServerError>;
-/// Shared callable shape for checked providers and independently tested consumers.
 pub type CommandProvider = fn(&mut TickContext<'_>, &CommandEnvelope) -> CommandResult;
 
 /// Source admission refusals precede all later gameplay refusals. Insertion

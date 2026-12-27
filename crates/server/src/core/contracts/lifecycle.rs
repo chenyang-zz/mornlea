@@ -95,16 +95,12 @@ pub trait WorkerLifecycle {
 
 pub trait ActorPersistence {
     fn flush(&mut self, family: SaveKey, deadline: Deadline) -> Result<FlushReport, ServerError>;
-    /// Flushes one save key against `authority`; production stores must override the default fallback.
     fn flush_authority(
         &mut self,
         authority: &mut crate::core::state::AuthorityState,
         family: SaveKey,
         deadline: Deadline,
-    ) -> Result<FlushReport, ServerError> {
-        let _ = authority;
-        self.flush(family, deadline)
-    }
+    ) -> Result<FlushReport, ServerError>;
 }
 
 pub trait McpLifecycle {

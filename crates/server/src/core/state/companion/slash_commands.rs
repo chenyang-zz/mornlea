@@ -2,6 +2,12 @@ use super::*;
 use crate::core::actor_placement::{RestoreCandidate, SpawnColumn, body_space, scan_spawn_column};
 use crate::rules::slash_commands::{SlashOutcome, dimension_label};
 
+type OriginTransientInventory = (
+    InventoryRecord,
+    InventoryRecord,
+    Option<(ChunkKey, DropState)>,
+);
+
 enum TravelRequest {
     SwitchDimension(Dimension),
     Teleport {
@@ -285,14 +291,7 @@ impl AuthorityState {
     fn stage_origin_transient_inventory(
         &self,
         session: SessionKey,
-    ) -> Result<
-        Option<(
-            InventoryRecord,
-            InventoryRecord,
-            Option<(ChunkKey, DropState)>,
-        )>,
-        &'static str,
-    > {
+    ) -> Result<Option<OriginTransientInventory>, &'static str> {
         const UNSETTLED: &str = "Inventory has unsettled items; clear space before traveling.";
         let Some(inventory) = self
             .residents

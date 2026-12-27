@@ -1,8 +1,5 @@
 //! Unversioned save record codecs and validation.
 //!
-//! Production dependencies are restricted to `domain` and `zstd`. Filesystem ownership,
-//! durability barriers, revisions, and the world lease live in `server::store`.
-//!
 //! # Record invariants
 //! - Records use little-endian fixed-width fields with CRC-32C checksums, exact magic headers,
 //!   and checked reserved bytes while preserving caller recovery metadata.

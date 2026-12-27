@@ -208,8 +208,21 @@ pub struct ActorRuntime {
     pub aux: ActorAux,
 }
 
-/// Checked simulation snapshot. Eye height is stored beside physics because
-/// the numerical tuning value has no eye-height field.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct RuleTunablesParts {
+    pub physics: PhysicsTuning,
+    pub eating_ticks: u16,
+    pub furnace_burn_ticks: u16,
+    pub furnace_smelt_ticks: u8,
+    pub fluid_delay: u64,
+    pub random_attempts: u8,
+    pub interaction_reach: f32,
+    pub eye_height: f32,
+    pub drop_pickup_delay_ticks: u8,
+    pub player_drop_pickup_delay_ticks: u8,
+    pub drop_lifetime_ticks: u32,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct RuleTunables {
     physics: PhysicsTuning,
@@ -226,20 +239,20 @@ pub struct RuleTunables {
 }
 
 impl RuleTunables {
-    #[allow(clippy::too_many_arguments)]
-    pub fn try_new(
-        physics: PhysicsTuning,
-        eating_ticks: u16,
-        furnace_burn_ticks: u16,
-        furnace_smelt_ticks: u8,
-        fluid_delay: u64,
-        random_attempts: u8,
-        interaction_reach: f32,
-        eye_height: f32,
-        drop_pickup_delay_ticks: u8,
-        player_drop_pickup_delay_ticks: u8,
-        drop_lifetime_ticks: u32,
-    ) -> Result<Self, ServerError> {
+    pub fn try_new(parts: RuleTunablesParts) -> Result<Self, ServerError> {
+        let RuleTunablesParts {
+            physics,
+            eating_ticks,
+            furnace_burn_ticks,
+            furnace_smelt_ticks,
+            fluid_delay,
+            random_attempts,
+            interaction_reach,
+            eye_height,
+            drop_pickup_delay_ticks,
+            player_drop_pickup_delay_ticks,
+            drop_lifetime_ticks,
+        } = parts;
         if !physics_finite(physics) || !interaction_reach.is_finite() || !eye_height.is_finite() {
             return Err(ServerError::InvalidInput { field: "tunables" });
         }
@@ -268,19 +281,19 @@ impl RuleTunables {
     /// Source defaults. Eye height is `1.62`. Drop pickup delays are `10` for
     /// mined drops and `40` for player-dropped items.
     pub fn source_defaults() -> Self {
-        Self::try_new(
-            source_physics(),
-            32,
-            MAX_FURNACE_BURN,
-            MAX_FURNACE_SMELT,
-            5,
-            3,
-            6.0,
-            1.62,
-            10,
-            40,
-            6000,
-        )
+        Self::try_new(RuleTunablesParts {
+            physics: source_physics(),
+            eating_ticks: 32,
+            furnace_burn_ticks: MAX_FURNACE_BURN,
+            furnace_smelt_ticks: MAX_FURNACE_SMELT,
+            fluid_delay: 5,
+            random_attempts: 3,
+            interaction_reach: 6.0,
+            eye_height: 1.62,
+            drop_pickup_delay_ticks: 10,
+            player_drop_pickup_delay_ticks: 40,
+            drop_lifetime_ticks: 6000,
+        })
         .expect("source defaults are inside the checked ranges")
     }
 

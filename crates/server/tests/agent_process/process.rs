@@ -16,8 +16,9 @@ use server::agent::mcp::{FrozenTools, MCP_ENDPOINT_PATH, McpService, PlanningToo
 use server::agent::snapshot::{SnapshotEntropy, SnapshotRegistry};
 use server::contracts::{
     AgentHandle, AgentPoll, AgentRequestId, ClientInstanceId, Clock, NamespaceId, OperationId,
-    PlanningSnapshot, RunId, ServerError, SnapshotBlock, SnapshotChunkRevision, SnapshotCompanion,
-    SnapshotIssuer, SnapshotPlayer, SnapshotTaskStatusText, SnapshotTerrain,
+    PlanningSnapshot, PlanningSnapshotParts, RunId, ServerError, SnapshotBlock,
+    SnapshotChunkRevision, SnapshotCompanion, SnapshotIssuer, SnapshotPlayer,
+    SnapshotTaskStatusText, SnapshotTerrain,
 };
 use sha2::{Digest, Sha256};
 use storage::ItemStack;
@@ -558,40 +559,41 @@ pub fn plan_snapshot(instruction: &str, source_tick: u64) -> PlanningSnapshot {
     let dy = (target_pos().y() - origin.y()) as usize;
     let dz = (target_pos().z() - origin.z()) as usize;
     blocks[(dx * 17 + dy) * 33 + dz] = 2;
-    PlanningSnapshot::try_new(
+    PlanningSnapshot::try_new(PlanningSnapshotParts {
         source_tick,
-        1200,
-        CommandText::try_from_canonical(instruction.to_owned()).expect("snapshot instruction"),
-        SnapshotIssuer {
+        world_time_ticks: 1200,
+        instruction: CommandText::try_from_canonical(instruction.to_owned())
+            .expect("snapshot instruction"),
+        issuer: SnapshotIssuer {
             player_id: issuer_id(),
             position: finite([4.5, 64.0, -1.5]),
             look: angles(90.0, 0.0),
             look_hit: Some(target_pos()),
         },
-        SnapshotCompanion {
+        companion: SnapshotCompanion {
             companion_id: companion_id(),
             position: finite([5.5, 64.0, -1.5]),
             look: angles(0.0, 0.0),
             task_status: SnapshotTaskStatusText::try_new("规划中".to_owned()).expect("task status"),
             inventory: fixture_inventory(),
         },
-        vec![SnapshotPlayer {
+        online_players: vec![SnapshotPlayer {
             player_id: issuer_id(),
             position: finite([4.5, 64.0, -1.5]),
             look: angles(90.0, 0.0),
             look_hit: Some(target_pos()),
         }],
-        vec![SnapshotChunkRevision {
+        chunk_revisions: vec![SnapshotChunkRevision {
             pos: target_chunk(),
             revision: 17,
         }],
-        vec![SnapshotBlock {
+        exposed_blocks: vec![SnapshotBlock {
             position: target_pos(),
             block_id: 2,
         }],
-        SnapshotTerrain::try_new(origin, [33, 17, 33], ready, heights, blocks)
+        terrain: SnapshotTerrain::try_new(origin, [33, 17, 33], ready, heights, blocks)
             .expect("fixture terrain"),
-    )
+    })
     .expect("fixture snapshot")
 }
 
@@ -611,18 +613,30 @@ pub fn plan_world(tick: u64) -> CurrentWorld {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-pub fn await_block_marker(
-    host: &mut PlanHost,
-    agent: &mut LeaseController,
-    snapshots: &mut SnapshotRegistry,
-    mcp: &McpService,
-    clock: &Arc<StepClock>,
-    marker: &Path,
-    request_id: AgentRequestId,
-    timeout: Duration,
-    what: &str,
-) {
+pub struct BlockMarkerWait<'a> {
+    pub host: &'a mut PlanHost,
+    pub agent: &'a mut LeaseController,
+    pub snapshots: &'a mut SnapshotRegistry,
+    pub mcp: &'a McpService,
+    pub clock: &'a Arc<StepClock>,
+    pub marker: &'a Path,
+    pub request_id: AgentRequestId,
+    pub timeout: Duration,
+    pub what: &'a str,
+}
+
+pub fn await_block_marker(wait: BlockMarkerWait<'_>) {
+    let BlockMarkerWait {
+        host,
+        agent,
+        snapshots,
+        mcp,
+        clock,
+        marker,
+        request_id,
+        timeout,
+        what,
+    } = wait;
     let deadline = Instant::now() + timeout;
     loop {
         if marker.exists() {

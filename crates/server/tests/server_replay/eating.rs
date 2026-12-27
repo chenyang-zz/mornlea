@@ -198,19 +198,19 @@ fn eating_environment(ticks: u16) -> EnvironmentState {
         weather: domain::Weather::Clear,
         weather_remaining: 100,
         difficulty: 0,
-        tunables: RuleTunables::try_new(
-            defaults.physics(),
-            ticks,
-            1600,
-            200,
-            5,
-            3,
-            6.0,
-            1.62,
-            10,
-            40,
-            6000,
-        )
+        tunables: RuleTunables::try_new(RuleTunablesParts {
+            physics: defaults.physics(),
+            eating_ticks: ticks,
+            furnace_burn_ticks: 1600,
+            furnace_smelt_ticks: 200,
+            fluid_delay: 5,
+            random_attempts: 3,
+            interaction_reach: 6.0,
+            eye_height: 1.62,
+            drop_pickup_delay_ticks: 10,
+            player_drop_pickup_delay_ticks: 40,
+            drop_lifetime_ticks: 6000,
+        })
         .unwrap(),
     }
 }

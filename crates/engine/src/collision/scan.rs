@@ -19,55 +19,50 @@ impl TaggedBox {
     };
 }
 
-#[allow(clippy::large_enum_variant)]
-pub(super) enum InlineColliders {
-    Inline {
-        items: [TaggedBox; INLINE_COLLIDERS_CAP],
-        len: usize,
-    },
-    Heap(Vec<TaggedBox>),
+pub(super) struct InlineColliders {
+    items: [TaggedBox; INLINE_COLLIDERS_CAP],
+    len: usize,
+    overflow: Vec<TaggedBox>,
 }
 
 impl InlineColliders {
     #[inline]
     pub(super) fn new() -> Self {
-        Self::Inline {
+        Self {
             items: [TaggedBox::ZERO; INLINE_COLLIDERS_CAP],
             len: 0,
+            overflow: Vec::new(),
         }
     }
 
     #[inline]
     pub(super) fn clear(&mut self) {
-        match self {
-            Self::Inline { len, .. } => *len = 0,
-            Self::Heap(vec) => vec.clear(),
-        }
+        self.len = 0;
+        self.overflow.clear();
     }
 
     #[inline]
     pub(super) fn as_slice(&self) -> &[TaggedBox] {
-        match self {
-            Self::Inline { items, len } => &items[..*len],
-            Self::Heap(vec) => vec.as_slice(),
+        if self.overflow.is_empty() {
+            &self.items[..self.len]
+        } else {
+            &self.overflow
         }
     }
 
     #[inline]
     pub(super) fn push(&mut self, value: TaggedBox) {
-        match self {
-            Self::Inline { items, len } => {
-                if *len < INLINE_COLLIDERS_CAP {
-                    items[*len] = value;
-                    *len += 1;
-                } else {
-                    let mut vec = Vec::with_capacity(INLINE_COLLIDERS_CAP * 2);
-                    vec.extend_from_slice(&items[..*len]);
-                    vec.push(value);
-                    *self = Self::Heap(vec);
-                }
-            }
-            Self::Heap(vec) => vec.push(value),
+        if !self.overflow.is_empty() {
+            self.overflow.push(value);
+        } else if self.len < INLINE_COLLIDERS_CAP {
+            self.items[self.len] = value;
+            self.len += 1;
+        } else {
+            let len = self.len;
+            self.overflow.reserve(INLINE_COLLIDERS_CAP * 2);
+            self.overflow.extend_from_slice(&self.items[..len]);
+            self.overflow.push(value);
+            self.len = 0;
         }
     }
 }

@@ -390,17 +390,17 @@ impl Harness {
             self.next_request += 1;
             let mut request = raw(200);
             request[12..16].copy_from_slice(&self.next_request.to_be_bytes());
-            let envelope = CompanionActionEnvelope::try_new(
-                id,
-                self.a.next_tick(),
-                AgentRequestId::try_from_bytes(request).unwrap(),
-                RunId::try_from_bytes(raw(4)).unwrap(),
-                SnapshotId::try_from_bytes(raw(5)).unwrap(),
+            let envelope = CompanionActionEnvelope::try_new(CompanionActionEnvelopeParts {
+                companion_id: id,
+                source_tick: self.a.next_tick(),
+                request_id: AgentRequestId::try_from_bytes(request).unwrap(),
+                run_id: RunId::try_from_bytes(raw(4)).unwrap(),
+                snapshot_id: SnapshotId::try_from_bytes(raw(5)).unwrap(),
                 generation,
-                1,
-                [0; 32],
+                attempt: 1,
+                snapshot_digest: [0; 32],
                 action,
-            )
+            })
             .unwrap();
             self.a.submit_companion(envelope).unwrap();
         }

@@ -312,36 +312,36 @@ fn checked_random_tunable_endpoints() {
     let defaults = RuleTunables::source_defaults();
     assert_eq!(defaults.random_attempts(), 3);
     for attempts in [0, 64] {
-        let tunables = RuleTunables::try_new(
-            defaults.physics(),
-            32,
-            1600,
-            200,
-            5,
-            attempts,
-            6.0,
-            1.62,
-            10,
-            40,
-            6000,
-        )
+        let tunables = RuleTunables::try_new(RuleTunablesParts {
+            physics: defaults.physics(),
+            eating_ticks: 32,
+            furnace_burn_ticks: 1600,
+            furnace_smelt_ticks: 200,
+            fluid_delay: 5,
+            random_attempts: attempts,
+            interaction_reach: 6.0,
+            eye_height: 1.62,
+            drop_pickup_delay_ticks: 10,
+            player_drop_pickup_delay_ticks: 40,
+            drop_lifetime_ticks: 6000,
+        })
         .unwrap();
         assert_eq!(tunables.random_attempts(), attempts);
     }
     assert!(
-        RuleTunables::try_new(
-            defaults.physics(),
-            32,
-            1600,
-            200,
-            5,
-            65,
-            6.0,
-            1.62,
-            10,
-            40,
-            6000,
-        )
+        RuleTunables::try_new(RuleTunablesParts {
+            physics: defaults.physics(),
+            eating_ticks: 32,
+            furnace_burn_ticks: 1600,
+            furnace_smelt_ticks: 200,
+            fluid_delay: 5,
+            random_attempts: 65,
+            interaction_reach: 6.0,
+            eye_height: 1.62,
+            drop_pickup_delay_ticks: 10,
+            player_drop_pickup_delay_ticks: 40,
+            drop_lifetime_ticks: 6000,
+        })
         .is_err()
     );
 }
@@ -358,19 +358,19 @@ fn complete_rule_timing_snapshot_preserves_configured_values() {
     let defaults = RuleTunables::source_defaults();
     assert_eq!(timing(defaults), (32, 1600, 200));
     for values in [(9, 91, 23), (0, 0, 0)] {
-        let tuned = RuleTunables::try_new(
-            defaults.physics(),
-            values.0,
-            values.1,
-            values.2,
-            5,
-            3,
-            6.0,
-            1.62,
-            10,
-            40,
-            6000,
-        )
+        let tuned = RuleTunables::try_new(RuleTunablesParts {
+            physics: defaults.physics(),
+            eating_ticks: values.0,
+            furnace_burn_ticks: values.1,
+            furnace_smelt_ticks: values.2,
+            fluid_delay: 5,
+            random_attempts: 3,
+            interaction_reach: 6.0,
+            eye_height: 1.62,
+            drop_pickup_delay_ticks: 10,
+            player_drop_pickup_delay_ticks: 40,
+            drop_lifetime_ticks: 6000,
+        })
         .unwrap();
         assert_eq!(timing(tuned), values);
     }

@@ -181,11 +181,6 @@ pub(crate) struct JournalEntry {
     confirmed: bool,
 }
 
-/// A pending local cue-source event emitted by an accepted semantic UI
-/// action. The audio projection reads these without consuming them until a
-/// successful publication commits them. The local event sequence is native to
-/// the admission owner's epoch — it is not the input sequence and never
-/// claims server confirmation.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct LocalCueSource {
     pub local_event_sequence: u64,

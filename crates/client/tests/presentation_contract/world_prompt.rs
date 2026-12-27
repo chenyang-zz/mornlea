@@ -110,16 +110,16 @@ impl ViewFixture {
     fn with_pose(predicted: Option<Pose>) -> Self {
         Self {
             input: InputProjectionState::try_new(1).expect("input projection state"),
-            player: PlayerProjectionState::try_new(
-                SessionEpoch::try_new(EPOCH).expect("epoch"),
-                ConfirmedRevision::new(1),
-                Pose::try_new([0.0, 64.0, 0.0], 0.0, 0.0).expect("finite pose"),
-                predicted,
-                Vec::new(),
-                None,
-                None,
-                MovementIntent::try_new(None, false).expect("movement intent"),
-            )
+            player: PlayerProjectionState::try_new(client::prediction::PlayerProjectionParts {
+                epoch: SessionEpoch::try_new(EPOCH).expect("epoch"),
+                revision: ConfirmedRevision::new(1),
+                confirmed_pose: Pose::try_new([0.0, 64.0, 0.0], 0.0, 0.0).expect("finite pose"),
+                predicted_pose: predicted,
+                journal: Vec::new(),
+                correction: None,
+                look_ray: None,
+                movement: MovementIntent::try_new(None, false).expect("movement intent"),
+            })
             .expect("player projection state"),
             audio: AudioProjectionState::try_new().expect("audio projection state"),
             lifecycle: LifecycleProjectionState::try_new(1).expect("lifecycle projection state"),
@@ -155,19 +155,19 @@ impl ViewFixture {
         epoch: SessionEpoch,
         revision: ConfirmedRevision,
     ) -> ProjectionView<'a> {
-        ProjectionView::try_new(
+        ProjectionView::try_new(client::presentation::ProjectionViewParts {
             mirror,
             observations,
-            &self.input,
-            &self.player,
-            &self.audio,
-            &self.lifecycle,
-            &self.diagnostics,
-            epoch,
-            revision,
-            5,
-            &self.limits,
-        )
+            input: &self.input,
+            player: &self.player,
+            audio: &self.audio,
+            lifecycle: &self.lifecycle,
+            diagnostics: &self.diagnostics,
+            frame_epoch: epoch,
+            frame_revision: revision,
+            frame_index: 5,
+            limits: &self.limits,
+        })
         .expect("projection view")
     }
 

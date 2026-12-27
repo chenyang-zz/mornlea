@@ -5,6 +5,11 @@ use protocol::{
     HOTBAR_SLOTS, INVENTORY_STATE_WIRE_BYTES, InventoryState, ItemStack, ProtocolError,
 };
 
+use crate::support::{
+    EncodeInto, InvalidValueBatchCase, OwnedDecodeCase, RoundTrip, ShortDestinationCase,
+    assert_round_trip,
+};
+
 const SENTINEL: u8 = 0xa5;
 
 fn stack(item: u16, count: u8, durability: u16) -> ItemStack {
@@ -133,87 +138,22 @@ fn canonical_closed_chest() -> ContainerClosed {
     ContainerClosed::new(CHEST_REF).expect("the canonical chest closure is valid")
 }
 
-fn assert_round_trip(
-    label: &str,
-    payload: &[u8],
-    validate: impl FnOnce() -> Result<(), ProtocolError>,
-    encoded_len: impl FnOnce() -> Result<usize, ProtocolError>,
-    encode_into: impl Fn(&mut [u8]) -> Result<usize, ProtocolError>,
-    encode: impl FnOnce() -> Result<Vec<u8>, ProtocolError>,
-    decode: impl Fn(&[u8]) -> Result<(), ProtocolError>,
-    re_encode: impl FnOnce() -> Result<Vec<u8>, ProtocolError>,
-    equals: impl FnOnce() -> bool,
-) {
-    validate().unwrap_or_else(|err| panic!("{label}: valid record fails validation: {err:?}"));
-    let length = encoded_len().unwrap_or_else(|err| panic!("{label}: encoded_len fails: {err:?}"));
-    assert_eq!(
-        length,
-        payload.len(),
-        "{label}: encoded_len disagrees with the reviewed payload"
-    );
-
-    let mut exact = vec![0u8; length];
-    let written =
-        encode_into(&mut exact).unwrap_or_else(|err| panic!("{label}: encode_into fails: {err:?}"));
-    assert_eq!(
-        written, length,
-        "{label}: encode_into reports a short write"
-    );
-    assert_eq!(
-        exact, payload,
-        "{label}: encode_into published unexpected bytes"
-    );
-
-    let mut padded = vec![SENTINEL; length + 3];
-    let written = encode_into(&mut padded)
-        .unwrap_or_else(|err| panic!("{label}: padded encode_into fails: {err:?}"));
-    assert_eq!(
-        written, length,
-        "{label}: padded write reports a short length"
-    );
-    assert_eq!(
-        &padded[..length],
-        payload,
-        "{label}: padded prefix differs from the reviewed payload"
-    );
-    assert!(
-        padded[length..].iter().all(|byte| *byte == SENTINEL),
-        "{label}: padded write touched bytes beyond the record"
-    );
-
-    let allocated = encode().unwrap_or_else(|err| panic!("{label}: encode fails: {err:?}"));
-    assert_eq!(
-        allocated, payload,
-        "{label}: encode disagrees with encode_into"
-    );
-
-    decode(payload).unwrap_or_else(|err| panic!("{label}: decode fails: {err:?}"));
-    assert!(
-        equals(),
-        "{label}: decoded record differs from the encoded one"
-    );
-    let reencoded = re_encode().unwrap_or_else(|err| panic!("{label}: re-encode fails: {err:?}"));
-    assert_eq!(
-        reencoded, payload,
-        "{label}: re-encoded payload differs from the reviewed bytes"
-    );
-}
-
 #[test]
 fn inventory_publication_inventory_state_round_trips_through_the_fallible_surface() {
     let record = canonical_inventory();
     let decoded = InventoryState::decode(&INVENTORY_STATE_WIRE).expect("decode");
-    assert_round_trip(
-        "inventory state",
-        &INVENTORY_STATE_WIRE,
-        || record.validate(),
-        || record.encoded_len(),
-        |dst| record.encode_into(dst),
-        || record.encode(),
-        |payload| InventoryState::decode(payload).map(|_| ()),
-        || decoded.encode(),
-        || decoded == record,
-    );
+    assert_round_trip(RoundTrip {
+        label: "inventory state",
+        noun: "record",
+        payload: &INVENTORY_STATE_WIRE,
+        validate: || record.validate(),
+        encoded_len: || record.encoded_len(),
+        encode_into: |dst: &mut [u8]| record.encode_into(dst),
+        encode: || record.encode(),
+        decode: |payload: &[u8]| InventoryState::decode(payload).map(|_| ()),
+        re_encode: || decoded.encode(),
+        equals: || decoded == record,
+    });
     assert_eq!(INVENTORY_STATE_WIRE.len(), 206);
     assert_eq!(decoded.selected, 8);
     assert_eq!(decoded.hotbar[8], stack(10, 1, 60));
@@ -224,17 +164,18 @@ fn inventory_publication_inventory_state_round_trips_through_the_fallible_surfac
 fn inventory_publication_crafting_state_round_trips_through_the_fallible_surface() {
     let record = canonical_crafting();
     let decoded = CraftingState::decode(&CRAFTING_STATE_WIRE).expect("decode");
-    assert_round_trip(
-        "crafting state",
-        &CRAFTING_STATE_WIRE,
-        || record.validate(),
-        || record.encoded_len(),
-        |dst| record.encode_into(dst),
-        || record.encode(),
-        |payload| CraftingState::decode(payload).map(|_| ()),
-        || decoded.encode(),
-        || decoded == record,
-    );
+    assert_round_trip(RoundTrip {
+        label: "crafting state",
+        noun: "record",
+        payload: &CRAFTING_STATE_WIRE,
+        validate: || record.validate(),
+        encoded_len: || record.encoded_len(),
+        encode_into: |dst: &mut [u8]| record.encode_into(dst),
+        encode: || record.encode(),
+        decode: |payload: &[u8]| CraftingState::decode(payload).map(|_| ()),
+        re_encode: || decoded.encode(),
+        equals: || decoded == record,
+    });
     assert_eq!(CRAFTING_STATE_WIRE.len(), 51);
     assert_eq!(decoded.size, CRAFTING_GRID_SIZE_PERSONAL);
     assert_eq!(decoded.output, stack(4, 1, 0));
@@ -244,17 +185,18 @@ fn inventory_publication_crafting_state_round_trips_through_the_fallible_surface
 fn inventory_publication_furnace_state_round_trips_through_the_fallible_surface() {
     let record = canonical_furnace();
     let decoded = FurnaceState::decode(&FURNACE_STATE_WIRE).expect("decode");
-    assert_round_trip(
-        "furnace state",
-        &FURNACE_STATE_WIRE,
-        || record.validate(),
-        || record.encoded_len(),
-        |dst| record.encode_into(dst),
-        || record.encode(),
-        |payload| FurnaceState::decode(payload).map(|_| ()),
-        || decoded.encode(),
-        || decoded == record,
-    );
+    assert_round_trip(RoundTrip {
+        label: "furnace state",
+        noun: "record",
+        payload: &FURNACE_STATE_WIRE,
+        validate: || record.validate(),
+        encoded_len: || record.encoded_len(),
+        encode_into: |dst: &mut [u8]| record.encode_into(dst),
+        encode: || record.encode(),
+        decode: |payload: &[u8]| FurnaceState::decode(payload).map(|_| ()),
+        re_encode: || decoded.encode(),
+        equals: || decoded == record,
+    });
     assert_eq!(FURNACE_STATE_WIRE.len(), 38);
     assert_eq!(&FURNACE_STATE_WIRE[..18], &FURNACE_REF_WIRE);
     assert_eq!(decoded.furnace, FURNACE_REF);
@@ -266,17 +208,18 @@ fn inventory_publication_furnace_state_round_trips_through_the_fallible_surface(
 fn inventory_publication_chest_state_round_trips_through_the_fallible_surface() {
     let record = canonical_chest();
     let decoded = ChestState::decode(&CHEST_STATE_WIRE).expect("decode");
-    assert_round_trip(
-        "chest state",
-        &CHEST_STATE_WIRE,
-        || record.validate(),
-        || record.encoded_len(),
-        |dst| record.encode_into(dst),
-        || record.encode(),
-        |payload| ChestState::decode(payload).map(|_| ()),
-        || decoded.encode(),
-        || decoded == record,
-    );
+    assert_round_trip(RoundTrip {
+        label: "chest state",
+        noun: "record",
+        payload: &CHEST_STATE_WIRE,
+        validate: || record.validate(),
+        encoded_len: || record.encoded_len(),
+        encode_into: |dst: &mut [u8]| record.encode_into(dst),
+        encode: || record.encode(),
+        decode: |payload: &[u8]| ChestState::decode(payload).map(|_| ()),
+        re_encode: || decoded.encode(),
+        equals: || decoded == record,
+    });
     assert_eq!(CHEST_STATE_WIRE.len(), 153);
     assert_eq!(&CHEST_STATE_WIRE[..18], &CHEST_REF_WIRE);
     assert_eq!(decoded.chest, CHEST_REF);
@@ -286,30 +229,32 @@ fn inventory_publication_chest_state_round_trips_through_the_fallible_surface() 
 fn inventory_publication_container_closed_round_trips_through_the_fallible_surface() {
     let furnace = canonical_closed_furnace();
     let decoded_furnace = ContainerClosed::decode(&FURNACE_REF_WIRE).expect("decode");
-    assert_round_trip(
-        "container closed furnace",
-        &FURNACE_REF_WIRE,
-        || furnace.validate(),
-        || furnace.encoded_len(),
-        |dst| furnace.encode_into(dst),
-        || furnace.encode(),
-        |payload| ContainerClosed::decode(payload).map(|_| ()),
-        || decoded_furnace.encode(),
-        || decoded_furnace == furnace,
-    );
+    assert_round_trip(RoundTrip {
+        label: "container closed furnace",
+        noun: "record",
+        payload: &FURNACE_REF_WIRE,
+        validate: || furnace.validate(),
+        encoded_len: || furnace.encoded_len(),
+        encode_into: |dst: &mut [u8]| furnace.encode_into(dst),
+        encode: || furnace.encode(),
+        decode: |payload: &[u8]| ContainerClosed::decode(payload).map(|_| ()),
+        re_encode: || decoded_furnace.encode(),
+        equals: || decoded_furnace == furnace,
+    });
     let chest = canonical_closed_chest();
     let decoded_chest = ContainerClosed::decode(&CHEST_REF_WIRE).expect("decode");
-    assert_round_trip(
-        "container closed chest",
-        &CHEST_REF_WIRE,
-        || chest.validate(),
-        || chest.encoded_len(),
-        |dst| chest.encode_into(dst),
-        || chest.encode(),
-        |payload| ContainerClosed::decode(payload).map(|_| ()),
-        || decoded_chest.encode(),
-        || decoded_chest == chest,
-    );
+    assert_round_trip(RoundTrip {
+        label: "container closed chest",
+        noun: "record",
+        payload: &CHEST_REF_WIRE,
+        validate: || chest.validate(),
+        encoded_len: || chest.encoded_len(),
+        encode_into: |dst: &mut [u8]| chest.encode_into(dst),
+        encode: || chest.encode(),
+        decode: |payload: &[u8]| ContainerClosed::decode(payload).map(|_| ()),
+        re_encode: || decoded_chest.encode(),
+        equals: || decoded_chest == chest,
+    });
     assert_eq!(FURNACE_REF_WIRE.len(), 18);
     assert_eq!(CHEST_REF_WIRE.len(), 18);
 }
@@ -425,119 +370,142 @@ fn inventory_publication_invalid_value_wins_over_short_capacity() {
     let mut bad_unknown_kind = canonical_closed_furnace();
     bad_unknown_kind.container.kind = 2;
 
-    let cases: Vec<(
-        &str,
-        ProtocolError,
-        usize,
-        Vec<Box<dyn Fn(&mut [u8]) -> Result<usize, ProtocolError>>>,
-    )> = vec![
-        (
-            "inventory state selected above the hotbar",
-            ProtocolError::InvalidRange,
-            INVENTORY_STATE_WIRE.len(),
-            {
+    let cases = vec![
+        InvalidValueBatchCase {
+            label: "inventory state selected above the hotbar",
+            error: ProtocolError::InvalidRange,
+            needed: INVENTORY_STATE_WIRE.len(),
+            encoders: {
                 let record = bad_selected.clone();
-                vec![Box::new(move |dst: &mut [u8]| record.encode_into(dst))]
+                vec![EncodeInto::new(move |dst: &mut [u8]| {
+                    record.encode_into(dst)
+                })]
             },
-        ),
-        (
-            "crafting state unknown size",
-            ProtocolError::InvalidRange,
-            CRAFTING_STATE_WIRE.len(),
-            {
+        },
+        InvalidValueBatchCase {
+            label: "crafting state unknown size",
+            error: ProtocolError::InvalidRange,
+            needed: CRAFTING_STATE_WIRE.len(),
+            encoders: {
                 let record = bad_size.clone();
-                vec![Box::new(move |dst: &mut [u8]| record.encode_into(dst))]
+                vec![EncodeInto::new(move |dst: &mut [u8]| {
+                    record.encode_into(dst)
+                })]
             },
-        ),
-        (
-            "crafting state personal residue",
-            ProtocolError::InvalidRange,
-            CRAFTING_STATE_WIRE.len(),
-            {
+        },
+        InvalidValueBatchCase {
+            label: "crafting state personal residue",
+            error: ProtocolError::InvalidRange,
+            needed: CRAFTING_STATE_WIRE.len(),
+            encoders: {
                 let record = bad_residue.clone();
-                vec![Box::new(move |dst: &mut [u8]| record.encode_into(dst))]
+                vec![EncodeInto::new(move |dst: &mut [u8]| {
+                    record.encode_into(dst)
+                })]
             },
-        ),
-        (
-            "furnace state progress at the requirement",
-            ProtocolError::InvalidRange,
-            FURNACE_STATE_WIRE.len(),
-            {
+        },
+        InvalidValueBatchCase {
+            label: "furnace state progress at the requirement",
+            error: ProtocolError::InvalidRange,
+            needed: FURNACE_STATE_WIRE.len(),
+            encoders: {
                 let record = bad_progress.clone();
-                vec![Box::new(move |dst: &mut [u8]| record.encode_into(dst))]
+                vec![EncodeInto::new(move |dst: &mut [u8]| {
+                    record.encode_into(dst)
+                })]
             },
-        ),
-        (
-            "furnace state fuel is not coal",
-            ProtocolError::InvalidRange,
-            FURNACE_STATE_WIRE.len(),
-            {
+        },
+        InvalidValueBatchCase {
+            label: "furnace state fuel is not coal",
+            error: ProtocolError::InvalidRange,
+            needed: FURNACE_STATE_WIRE.len(),
+            encoders: {
                 let record = bad_fuel.clone();
-                vec![Box::new(move |dst: &mut [u8]| record.encode_into(dst))]
+                vec![EncodeInto::new(move |dst: &mut [u8]| {
+                    record.encode_into(dst)
+                })]
             },
-        ),
-        (
-            "furnace state reference names a chest",
-            ProtocolError::InvalidEnum,
-            FURNACE_STATE_WIRE.len(),
-            {
+        },
+        InvalidValueBatchCase {
+            label: "furnace state reference names a chest",
+            error: ProtocolError::InvalidEnum,
+            needed: FURNACE_STATE_WIRE.len(),
+            encoders: {
                 let record = bad_kind.clone();
-                vec![Box::new(move |dst: &mut [u8]| record.encode_into(dst))]
+                vec![EncodeInto::new(move |dst: &mut [u8]| {
+                    record.encode_into(dst)
+                })]
             },
-        ),
-        (
-            "chest state reference names a furnace",
-            ProtocolError::InvalidEnum,
-            CHEST_STATE_WIRE.len(),
-            {
+        },
+        InvalidValueBatchCase {
+            label: "chest state reference names a furnace",
+            error: ProtocolError::InvalidEnum,
+            needed: CHEST_STATE_WIRE.len(),
+            encoders: {
                 let record = bad_chest_kind.clone();
-                vec![Box::new(move |dst: &mut [u8]| record.encode_into(dst))]
+                vec![EncodeInto::new(move |dst: &mut [u8]| {
+                    record.encode_into(dst)
+                })]
             },
-        ),
-        (
-            "chest state reference generation is zero",
-            ProtocolError::InvalidRange,
-            CHEST_STATE_WIRE.len(),
-            {
+        },
+        InvalidValueBatchCase {
+            label: "chest state reference generation is zero",
+            error: ProtocolError::InvalidRange,
+            needed: CHEST_STATE_WIRE.len(),
+            encoders: {
                 let record = bad_generation.clone();
-                vec![Box::new(move |dst: &mut [u8]| record.encode_into(dst))]
+                vec![EncodeInto::new(move |dst: &mut [u8]| {
+                    record.encode_into(dst)
+                })]
             },
-        ),
-        (
-            "chest state reference slot above the array",
-            ProtocolError::InvalidRange,
-            CHEST_STATE_WIRE.len(),
-            {
+        },
+        InvalidValueBatchCase {
+            label: "chest state reference slot above the array",
+            error: ProtocolError::InvalidRange,
+            needed: CHEST_STATE_WIRE.len(),
+            encoders: {
                 let record = bad_slot.clone();
-                vec![Box::new(move |dst: &mut [u8]| record.encode_into(dst))]
+                vec![EncodeInto::new(move |dst: &mut [u8]| {
+                    record.encode_into(dst)
+                })]
             },
-        ),
-        (
-            "container closed generation is zero",
-            ProtocolError::InvalidRange,
-            FURNACE_REF_WIRE.len(),
-            {
+        },
+        InvalidValueBatchCase {
+            label: "container closed generation is zero",
+            error: ProtocolError::InvalidRange,
+            needed: FURNACE_REF_WIRE.len(),
+            encoders: {
                 let record = bad_none;
-                vec![Box::new(move |dst: &mut [u8]| record.encode_into(dst))]
+                vec![EncodeInto::new(move |dst: &mut [u8]| {
+                    record.encode_into(dst)
+                })]
             },
-        ),
-        (
-            "container closed unknown kind",
-            ProtocolError::InvalidEnum,
-            FURNACE_REF_WIRE.len(),
-            {
+        },
+        InvalidValueBatchCase {
+            label: "container closed unknown kind",
+            error: ProtocolError::InvalidEnum,
+            needed: FURNACE_REF_WIRE.len(),
+            encoders: {
                 let record = bad_unknown_kind;
-                vec![Box::new(move |dst: &mut [u8]| record.encode_into(dst))]
+                vec![EncodeInto::new(move |dst: &mut [u8]| {
+                    record.encode_into(dst)
+                })]
             },
-        ),
+        },
     ];
 
-    for (label, error, needed, encoders) in cases {
+    for InvalidValueBatchCase {
+        label,
+        error,
+        needed,
+        encoders,
+    } in cases
+    {
         for encode_into in &encoders {
             for available in [0usize, needed - 1, needed] {
                 let mut dst = vec![SENTINEL; available];
                 assert_eq!(
-                    encode_into(&mut dst),
+                    encode_into.call(&mut dst),
                     Err(error),
                     "{label}: a destination of {available} bytes masks the value error"
                 );
@@ -548,7 +516,7 @@ fn inventory_publication_invalid_value_wins_over_short_capacity() {
             }
             let mut exact = vec![0u8; needed];
             assert_eq!(
-                encode_into(&mut exact),
+                encode_into.call(&mut exact),
                 Err(error),
                 "{label}: the exact destination still refuses the value error"
             );
@@ -574,26 +542,39 @@ fn inventory_publication_invalid_value_wins_over_short_capacity() {
 
 #[test]
 fn inventory_publication_decode_rejects_every_proper_truncation() {
-    let cases: Vec<(&str, Vec<u8>, fn(&[u8]) -> Result<(), ProtocolError>)> = vec![
-        (
-            "inventory state",
-            INVENTORY_STATE_WIRE.to_vec(),
-            |payload| InventoryState::decode(payload).map(|_| ()),
-        ),
-        ("crafting state", CRAFTING_STATE_WIRE.to_vec(), |payload| {
-            CraftingState::decode(payload).map(|_| ())
-        }),
-        ("furnace state", FURNACE_STATE_WIRE.to_vec(), |payload| {
-            FurnaceState::decode(payload).map(|_| ())
-        }),
-        ("chest state", CHEST_STATE_WIRE.to_vec(), |payload| {
-            ChestState::decode(payload).map(|_| ())
-        }),
-        ("container closed", FURNACE_REF_WIRE.to_vec(), |payload| {
-            ContainerClosed::decode(payload).map(|_| ())
-        }),
+    let cases = vec![
+        OwnedDecodeCase {
+            label: "inventory state",
+            payload: INVENTORY_STATE_WIRE.to_vec(),
+            decode: |payload: &[u8]| InventoryState::decode(payload).map(|_| ()),
+        },
+        OwnedDecodeCase {
+            label: "crafting state",
+            payload: CRAFTING_STATE_WIRE.to_vec(),
+            decode: |payload: &[u8]| CraftingState::decode(payload).map(|_| ()),
+        },
+        OwnedDecodeCase {
+            label: "furnace state",
+            payload: FURNACE_STATE_WIRE.to_vec(),
+            decode: |payload: &[u8]| FurnaceState::decode(payload).map(|_| ()),
+        },
+        OwnedDecodeCase {
+            label: "chest state",
+            payload: CHEST_STATE_WIRE.to_vec(),
+            decode: |payload: &[u8]| ChestState::decode(payload).map(|_| ()),
+        },
+        OwnedDecodeCase {
+            label: "container closed",
+            payload: FURNACE_REF_WIRE.to_vec(),
+            decode: |payload: &[u8]| ContainerClosed::decode(payload).map(|_| ()),
+        },
     ];
-    for (label, payload, decode) in cases {
+    for OwnedDecodeCase {
+        label,
+        payload,
+        decode,
+    } in cases
+    {
         for cut in 0..payload.len() {
             let error = decode(&payload[..cut])
                 .err()
@@ -609,54 +590,59 @@ fn inventory_publication_decode_rejects_every_proper_truncation() {
 
 #[test]
 fn inventory_publication_decode_rejects_one_trailing_byte() {
-    let cases: Vec<(&str, Vec<u8>, fn(&[u8]) -> Result<(), ProtocolError>)> = vec![
-        (
-            "inventory state",
-            {
+    let cases = vec![
+        OwnedDecodeCase {
+            label: "inventory state",
+            payload: {
                 let mut wire = INVENTORY_STATE_WIRE.to_vec();
                 wire.push(0x00);
                 wire
             },
-            |payload| InventoryState::decode(payload).map(|_| ()),
-        ),
-        (
-            "crafting state",
-            {
+            decode: |payload: &[u8]| InventoryState::decode(payload).map(|_| ()),
+        },
+        OwnedDecodeCase {
+            label: "crafting state",
+            payload: {
                 let mut wire = CRAFTING_STATE_WIRE.to_vec();
                 wire.push(0x00);
                 wire
             },
-            |payload| CraftingState::decode(payload).map(|_| ()),
-        ),
-        (
-            "furnace state",
-            {
+            decode: |payload: &[u8]| CraftingState::decode(payload).map(|_| ()),
+        },
+        OwnedDecodeCase {
+            label: "furnace state",
+            payload: {
                 let mut wire = FURNACE_STATE_WIRE.to_vec();
                 wire.push(0x00);
                 wire
             },
-            |payload| FurnaceState::decode(payload).map(|_| ()),
-        ),
-        (
-            "chest state",
-            {
+            decode: |payload: &[u8]| FurnaceState::decode(payload).map(|_| ()),
+        },
+        OwnedDecodeCase {
+            label: "chest state",
+            payload: {
                 let mut wire = CHEST_STATE_WIRE.to_vec();
                 wire.push(0x00);
                 wire
             },
-            |payload| ChestState::decode(payload).map(|_| ()),
-        ),
-        (
-            "container closed",
-            {
+            decode: |payload: &[u8]| ChestState::decode(payload).map(|_| ()),
+        },
+        OwnedDecodeCase {
+            label: "container closed",
+            payload: {
                 let mut wire = FURNACE_REF_WIRE.to_vec();
                 wire.push(0x00);
                 wire
             },
-            |payload| ContainerClosed::decode(payload).map(|_| ()),
-        ),
+            decode: |payload: &[u8]| ContainerClosed::decode(payload).map(|_| ()),
+        },
     ];
-    for (label, payload, decode) in cases {
+    for OwnedDecodeCase {
+        label,
+        payload,
+        decode,
+    } in cases
+    {
         let error = decode(&payload)
             .err()
             .unwrap_or_else(|| panic!("{label}: one trailing byte decoded"));
@@ -834,41 +820,46 @@ fn inventory_publication_decode_rejects_the_pinned_invalid_values() {
 
 #[test]
 fn inventory_publication_encode_into_leaves_a_short_destination_unchanged() {
-    let cases: Vec<(
-        &str,
-        usize,
-        Box<dyn Fn(&mut [u8]) -> Result<usize, ProtocolError>>,
-    )> = vec![
-        (
-            "inventory state",
-            INVENTORY_STATE_WIRE.len(),
-            Box::new(|dst: &mut [u8]| canonical_inventory().encode_into(dst)),
-        ),
-        (
-            "crafting state",
-            CRAFTING_STATE_WIRE.len(),
-            Box::new(|dst: &mut [u8]| canonical_crafting().encode_into(dst)),
-        ),
-        (
-            "furnace state",
-            FURNACE_STATE_WIRE.len(),
-            Box::new(|dst: &mut [u8]| canonical_furnace().encode_into(dst)),
-        ),
-        (
-            "chest state",
-            CHEST_STATE_WIRE.len(),
-            Box::new(|dst: &mut [u8]| canonical_chest().encode_into(dst)),
-        ),
-        (
-            "container closed",
-            FURNACE_REF_WIRE.len(),
-            Box::new(|dst: &mut [u8]| canonical_closed_furnace().encode_into(dst)),
-        ),
+    let cases = vec![
+        ShortDestinationCase {
+            label: "inventory state",
+            length: INVENTORY_STATE_WIRE.len(),
+            encode_into: EncodeInto::new(|dst: &mut [u8]| canonical_inventory().encode_into(dst)),
+        },
+        ShortDestinationCase {
+            label: "crafting state",
+            length: CRAFTING_STATE_WIRE.len(),
+            encode_into: EncodeInto::new(|dst: &mut [u8]| canonical_crafting().encode_into(dst)),
+        },
+        ShortDestinationCase {
+            label: "furnace state",
+            length: FURNACE_STATE_WIRE.len(),
+            encode_into: EncodeInto::new(|dst: &mut [u8]| canonical_furnace().encode_into(dst)),
+        },
+        ShortDestinationCase {
+            label: "chest state",
+            length: CHEST_STATE_WIRE.len(),
+            encode_into: EncodeInto::new(|dst: &mut [u8]| canonical_chest().encode_into(dst)),
+        },
+        ShortDestinationCase {
+            label: "container closed",
+            length: FURNACE_REF_WIRE.len(),
+            encode_into: EncodeInto::new(|dst: &mut [u8]| {
+                canonical_closed_furnace().encode_into(dst)
+            }),
+        },
     ];
-    for (label, length, encode_into) in cases {
+    for ShortDestinationCase {
+        label,
+        length,
+        encode_into,
+    } in cases
+    {
         for available in [0usize, length - 1, length - 3] {
             let mut dst = vec![SENTINEL; available];
-            let error = encode_into(&mut dst).expect_err("a short destination must be refused");
+            let error = encode_into
+                .call(&mut dst)
+                .expect_err("a short destination must be refused");
             assert_eq!(
                 error,
                 ProtocolError::OutputTooSmall {

@@ -13,8 +13,8 @@ use server::contracts::{
     BaseIdentity, CancelRequest, CancelResponse, ClientInstanceId, Clock, CommitRequest, Deadline,
     DeleteRequest, DialogueEnvironment, DialogueFact, DialogueRequest, FrozenLease,
     LEASE_EXPIRES_IN_MS, LeaseId, LeaseResponse, LeasedIdentity, MemoryState, NamespaceId,
-    Operation, OperationId, PlanRequest, PlanResponse, PlanStep, ReconcileRequest, RunId,
-    ServerError, SnapshotId,
+    Operation, OperationId, PlanRequest, PlanRequestParts, PlanResponse, PlanStep,
+    ReconcileRequest, RunId, ServerError, SnapshotId,
 };
 
 const SECOND: Duration = Duration::from_secs(1);
@@ -245,21 +245,21 @@ fn release_response(request: &AgentRequest) -> AgentResponse {
 }
 
 fn plan_request(lease: LeaseId) -> PlanRequest {
-    PlanRequest::try_new(
-        LeasedIdentity {
+    PlanRequest::try_new(PlanRequestParts {
+        leased: LeasedIdentity {
             base: base_identity(4),
             lease_id: lease,
         },
-        RunId::try_from_bytes(uuid(5)).unwrap(),
-        CompanionId::try_from_bytes(uuid(6)).unwrap(),
-        9,
-        SnapshotId::try_from_bytes(uuid(7)).unwrap(),
-        [0xaa; 32],
-        1_800_000_000_000,
-        "http://127.0.0.1:45831/mcp".to_owned(),
-        "test-capability".to_owned(),
-        CommandText::try_from_canonical("采一块石头".to_owned()).unwrap(),
-    )
+        run_id: RunId::try_from_bytes(uuid(5)).unwrap(),
+        companion_id: CompanionId::try_from_bytes(uuid(6)).unwrap(),
+        generation: 9,
+        snapshot_id: SnapshotId::try_from_bytes(uuid(7)).unwrap(),
+        snapshot_digest: [0xaa; 32],
+        deadline_unix_ms: 1_800_000_000_000,
+        mcp_endpoint: "http://127.0.0.1:45831/mcp".to_owned(),
+        capability: "test-capability".to_owned(),
+        instruction: CommandText::try_from_canonical("采一块石头".to_owned()).unwrap(),
+    })
     .unwrap()
 }
 

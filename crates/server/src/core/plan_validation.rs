@@ -1,11 +1,8 @@
-//! The single snapshot validation entry for an arriving companion plan.
-
 use domain::{BlockPos, ChunkPos};
 
 use super::contracts::{AgentPlan, CurrentWorld, PlanStep, PlanningSnapshot};
 use super::mutation::plan_mineable_block;
 
-/// Why an arriving plan failed snapshot validation.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum PlanCheckFailure {
     /// A frozen-snapshot (decode-time) rule refused the plan.

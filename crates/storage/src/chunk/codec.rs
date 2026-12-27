@@ -1,7 +1,6 @@
 use super::*;
 
 impl ChunkCodec {
-    /// Creates the zstd context pair and scratch buffers this codec reuses.
     pub fn try_new() -> StorageResult<Self> {
         let mut compressor = zstd::bulk::Compressor::new(COMPRESSION_LEVEL)
             .map_err(|err| corrupt("create zstd compressor", err))?;
@@ -27,7 +26,6 @@ impl ChunkCodec {
         })
     }
 
-    /// Encodes one chunk into `dst` and returns the bytes written.
     pub fn encode_into(&mut self, save: &ChunkSave, dst: &mut [u8]) -> StorageResult<usize> {
         self.clear_visible_scratch();
         let logical_len = chunk_logical_len(save)?;
@@ -73,7 +71,6 @@ impl ChunkCodec {
         Ok(total)
     }
 
-    /// Verifies one envelope and returns its owned chunk.
     pub fn decode(
         &mut self,
         key: ChunkKey,

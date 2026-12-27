@@ -6,6 +6,11 @@ use protocol::{
     HostileStateRecord, MAX_HOSTILE_RECORDS, ProtocolError,
 };
 
+use crate::support::{
+    EncodeInto, InvalidValueBatchCase, InvalidValueCase, RoundTrip, ShortDestinationCase,
+    assert_round_trip,
+};
+
 const SENTINEL: u8 = 0xa5;
 
 const HOSTILE_SPAWN_WIRE: [u8; 69] = [
@@ -164,87 +169,22 @@ fn hostile_despawn_bytes(tick: u64, ids: &[HostileId]) -> Vec<u8> {
     wire
 }
 
-fn assert_round_trip(
-    label: &str,
-    payload: &[u8],
-    validate: impl FnOnce() -> Result<(), ProtocolError>,
-    encoded_len: impl FnOnce() -> Result<usize, ProtocolError>,
-    encode_into: impl Fn(&mut [u8]) -> Result<usize, ProtocolError>,
-    encode: impl FnOnce() -> Result<Vec<u8>, ProtocolError>,
-    decode: impl Fn(&[u8]) -> Result<(), ProtocolError>,
-    re_encode: impl FnOnce() -> Result<Vec<u8>, ProtocolError>,
-    equals: impl FnOnce() -> bool,
-) {
-    validate().unwrap_or_else(|err| panic!("{label}: valid batch fails validation: {err:?}"));
-    let length = encoded_len().unwrap_or_else(|err| panic!("{label}: encoded_len fails: {err:?}"));
-    assert_eq!(
-        length,
-        payload.len(),
-        "{label}: encoded_len disagrees with the reviewed payload"
-    );
-
-    let mut exact = vec![0u8; length];
-    let written =
-        encode_into(&mut exact).unwrap_or_else(|err| panic!("{label}: encode_into fails: {err:?}"));
-    assert_eq!(
-        written, length,
-        "{label}: encode_into reports a short write"
-    );
-    assert_eq!(
-        exact, payload,
-        "{label}: encode_into published unexpected bytes"
-    );
-
-    let mut padded = vec![SENTINEL; length + 3];
-    let written = encode_into(&mut padded)
-        .unwrap_or_else(|err| panic!("{label}: padded encode_into fails: {err:?}"));
-    assert_eq!(
-        written, length,
-        "{label}: padded write reports a short length"
-    );
-    assert_eq!(
-        &padded[..length],
-        payload,
-        "{label}: padded prefix differs from the reviewed payload"
-    );
-    assert!(
-        padded[length..].iter().all(|byte| *byte == SENTINEL),
-        "{label}: padded write touched bytes beyond the record"
-    );
-
-    let allocated = encode().unwrap_or_else(|err| panic!("{label}: encode fails: {err:?}"));
-    assert_eq!(
-        allocated, payload,
-        "{label}: encode disagrees with encode_into"
-    );
-
-    decode(payload).unwrap_or_else(|err| panic!("{label}: decode fails: {err:?}"));
-    assert!(
-        equals(),
-        "{label}: decoded batch differs from the encoded one"
-    );
-    let reencoded = re_encode().unwrap_or_else(|err| panic!("{label}: re-encode fails: {err:?}"));
-    assert_eq!(
-        reencoded, payload,
-        "{label}: re-encoded payload differs from the reviewed bytes"
-    );
-}
-
 #[test]
 fn hostile_spawn_round_trips_through_the_fallible_surface() {
     let spawn = canonical_spawn();
     let decoded = HostileSpawn::decode(&HOSTILE_SPAWN_WIRE).expect("decode");
-    assert_round_trip(
-        "hostile spawn",
-        &HOSTILE_SPAWN_WIRE,
-        || spawn.validate(),
-        || spawn.encoded_len(),
-        |dst| spawn.encode_into(dst),
-        || spawn.encode(),
-        |payload| HostileSpawn::decode(payload).map(|_| ()),
-        || decoded.encode(),
-        || decoded == spawn,
-    );
+    assert_round_trip(RoundTrip {
+        label: "hostile spawn",
+        noun: "batch",
+        payload: &HOSTILE_SPAWN_WIRE,
+        validate: || spawn.validate(),
+        encoded_len: || spawn.encoded_len(),
+        encode_into: |dst: &mut [u8]| spawn.encode_into(dst),
+        encode: || spawn.encode(),
+        decode: |payload: &[u8]| HostileSpawn::decode(payload).map(|_| ()),
+        re_encode: || decoded.encode(),
+        equals: || decoded == spawn,
+    });
     assert_eq!(
         HOSTILE_SPAWN_WIRE.len(),
         8 + 1 + 2 * HOSTILE_SPAWN_WIRE_BYTES
@@ -266,17 +206,18 @@ fn hostile_spawn_round_trips_through_the_fallible_surface() {
 fn hostile_state_round_trips_through_the_fallible_surface() {
     let state = canonical_state();
     let decoded = HostileState::decode(&HOSTILE_STATE_WIRE).expect("decode");
-    assert_round_trip(
-        "hostile state",
-        &HOSTILE_STATE_WIRE,
-        || state.validate(),
-        || state.encoded_len(),
-        |dst| state.encode_into(dst),
-        || state.encode(),
-        |payload| HostileState::decode(payload).map(|_| ()),
-        || decoded.encode(),
-        || decoded == state,
-    );
+    assert_round_trip(RoundTrip {
+        label: "hostile state",
+        noun: "batch",
+        payload: &HOSTILE_STATE_WIRE,
+        validate: || state.validate(),
+        encoded_len: || state.encoded_len(),
+        encode_into: |dst: &mut [u8]| state.encode_into(dst),
+        encode: || state.encode(),
+        decode: |payload: &[u8]| HostileState::decode(payload).map(|_| ()),
+        re_encode: || decoded.encode(),
+        equals: || decoded == state,
+    });
     assert_eq!(
         HOSTILE_STATE_WIRE.len(),
         8 + 1 + 2 * HOSTILE_STATE_WIRE_BYTES
@@ -295,17 +236,18 @@ fn hostile_state_round_trips_through_the_fallible_surface() {
 fn hostile_despawn_round_trips_through_the_fallible_surface() {
     let despawn = canonical_despawn();
     let decoded = HostileDespawn::decode(&HOSTILE_DESPAWN_WIRE).expect("decode");
-    assert_round_trip(
-        "hostile despawn",
-        &HOSTILE_DESPAWN_WIRE,
-        || despawn.validate(),
-        || despawn.encoded_len(),
-        |dst| despawn.encode_into(dst),
-        || despawn.encode(),
-        |payload| HostileDespawn::decode(payload).map(|_| ()),
-        || decoded.encode(),
-        || decoded == despawn,
-    );
+    assert_round_trip(RoundTrip {
+        label: "hostile despawn",
+        noun: "batch",
+        payload: &HOSTILE_DESPAWN_WIRE,
+        validate: || despawn.validate(),
+        encoded_len: || despawn.encoded_len(),
+        encode_into: |dst: &mut [u8]| despawn.encode_into(dst),
+        encode: || despawn.encode(),
+        decode: |payload: &[u8]| HostileDespawn::decode(payload).map(|_| ()),
+        re_encode: || decoded.encode(),
+        equals: || decoded == despawn,
+    });
     assert_eq!(
         HOSTILE_DESPAWN_WIRE.len(),
         8 + 1 + 2 * HOSTILE_DESPAWN_WIRE_BYTES
@@ -651,74 +593,81 @@ fn hostile_spawn_invalid_value_wins_over_short_capacity() {
     let mut empty = canonical_spawn();
     empty.spawns.clear();
 
-    let cases: Vec<(
-        &str,
-        ProtocolError,
-        usize,
-        Vec<Box<dyn Fn(&mut [u8]) -> Result<usize, ProtocolError>>>,
-    )> = vec![
-        (
-            "spawn kind is outside the closed set",
-            ProtocolError::InvalidEnum,
-            HOSTILE_SPAWN_WIRE.len(),
-            vec![Box::new(move |dst: &mut [u8]| {
+    let cases = vec![
+        InvalidValueBatchCase {
+            label: "spawn kind is outside the closed set",
+            error: ProtocolError::InvalidEnum,
+            needed: HOSTILE_SPAWN_WIRE.len(),
+            encoders: vec![EncodeInto::new(move |dst: &mut [u8]| {
                 HostileSpawn {
                     server_tick: 0,
                     spawns: vec![over_kind],
                 }
                 .encode_into(dst)
             })],
-        ),
-        (
-            "spawn dimension is foreign",
-            ProtocolError::InvalidEnum,
-            HOSTILE_SPAWN_WIRE.len(),
-            vec![Box::new(move |dst: &mut [u8]| {
+        },
+        InvalidValueBatchCase {
+            label: "spawn dimension is foreign",
+            error: ProtocolError::InvalidEnum,
+            needed: HOSTILE_SPAWN_WIRE.len(),
+            encoders: vec![EncodeInto::new(move |dst: &mut [u8]| {
                 HostileSpawn {
                     server_tick: 0,
                     spawns: vec![over_dimension],
                 }
                 .encode_into(dst)
             })],
-        ),
-        (
-            "spawn health is above the maximum",
-            ProtocolError::InvalidRange,
-            HOSTILE_SPAWN_WIRE.len(),
-            vec![Box::new(move |dst: &mut [u8]| {
+        },
+        InvalidValueBatchCase {
+            label: "spawn health is above the maximum",
+            error: ProtocolError::InvalidRange,
+            needed: HOSTILE_SPAWN_WIRE.len(),
+            encoders: vec![EncodeInto::new(move |dst: &mut [u8]| {
                 HostileSpawn {
                     server_tick: 0,
                     spawns: vec![over_health],
                 }
                 .encode_into(dst)
             })],
-        ),
-        (
-            "spawn records are descending",
-            ProtocolError::InvalidRange,
-            HOSTILE_SPAWN_WIRE.len(),
-            vec![Box::new(move |dst: &mut [u8]| reversed.encode_into(dst))],
-        ),
-        (
-            "spawn batch carries a duplicate",
-            ProtocolError::InvalidRange,
-            8 + 1 + 3 * HOSTILE_SPAWN_WIRE_BYTES,
-            vec![Box::new(move |dst: &mut [u8]| duplicate.encode_into(dst))],
-        ),
-        (
-            "spawn batch is empty",
-            ProtocolError::InvalidRange,
-            8 + 1,
-            vec![Box::new(move |dst: &mut [u8]| empty.encode_into(dst))],
-        ),
+        },
+        InvalidValueBatchCase {
+            label: "spawn records are descending",
+            error: ProtocolError::InvalidRange,
+            needed: HOSTILE_SPAWN_WIRE.len(),
+            encoders: vec![EncodeInto::new(move |dst: &mut [u8]| {
+                reversed.encode_into(dst)
+            })],
+        },
+        InvalidValueBatchCase {
+            label: "spawn batch carries a duplicate",
+            error: ProtocolError::InvalidRange,
+            needed: 8 + 1 + 3 * HOSTILE_SPAWN_WIRE_BYTES,
+            encoders: vec![EncodeInto::new(move |dst: &mut [u8]| {
+                duplicate.encode_into(dst)
+            })],
+        },
+        InvalidValueBatchCase {
+            label: "spawn batch is empty",
+            error: ProtocolError::InvalidRange,
+            needed: 8 + 1,
+            encoders: vec![EncodeInto::new(move |dst: &mut [u8]| {
+                empty.encode_into(dst)
+            })],
+        },
     ];
 
-    for (label, error, needed, encoders) in cases {
+    for InvalidValueBatchCase {
+        label,
+        error,
+        needed,
+        encoders,
+    } in cases
+    {
         for encode_into in &encoders {
             for available in [0usize, needed - 1, needed] {
                 let mut dst = vec![SENTINEL; available];
                 assert_eq!(
-                    encode_into(&mut dst),
+                    encode_into.call(&mut dst),
                     Err(error),
                     "{label}: a destination of {available} bytes masks the value error"
                 );
@@ -729,7 +678,7 @@ fn hostile_spawn_invalid_value_wins_over_short_capacity() {
             }
             let mut exact = vec![0u8; needed];
             assert_eq!(
-                encode_into(&mut exact),
+                encode_into.call(&mut exact),
                 Err(error),
                 "{label}: the exact destination still refuses the value error"
             );
@@ -746,49 +695,50 @@ fn hostile_state_invalid_value_wins_over_short_capacity() {
     let mut over_health = state_record_one();
     over_health.health = 0;
 
-    let cases: Vec<(
-        &str,
-        ProtocolError,
-        usize,
-        Box<dyn Fn(&mut [u8]) -> Result<usize, ProtocolError>>,
-    )> = vec![
-        (
-            "state kind is outside the closed set",
-            ProtocolError::InvalidEnum,
-            HOSTILE_STATE_WIRE.len(),
-            Box::new(move |dst: &mut [u8]| {
+    let cases = vec![
+        InvalidValueCase {
+            label: "state kind is outside the closed set",
+            error: ProtocolError::InvalidEnum,
+            needed: HOSTILE_STATE_WIRE.len(),
+            encode_into: EncodeInto::new(move |dst: &mut [u8]| {
                 let mut batch = canonical_state();
                 batch.states[0] = over_kind;
                 batch.encode_into(dst)
             }),
-        ),
-        (
-            "state velocity is not finite",
-            ProtocolError::InvalidFloat,
-            HOSTILE_STATE_WIRE.len(),
-            Box::new(move |dst: &mut [u8]| {
+        },
+        InvalidValueCase {
+            label: "state velocity is not finite",
+            error: ProtocolError::InvalidFloat,
+            needed: HOSTILE_STATE_WIRE.len(),
+            encode_into: EncodeInto::new(move |dst: &mut [u8]| {
                 let mut batch = canonical_state();
                 batch.states[0] = over_velocity;
                 batch.encode_into(dst)
             }),
-        ),
-        (
-            "state health is zero",
-            ProtocolError::InvalidRange,
-            HOSTILE_STATE_WIRE.len(),
-            Box::new(move |dst: &mut [u8]| {
+        },
+        InvalidValueCase {
+            label: "state health is zero",
+            error: ProtocolError::InvalidRange,
+            needed: HOSTILE_STATE_WIRE.len(),
+            encode_into: EncodeInto::new(move |dst: &mut [u8]| {
                 let mut batch = canonical_state();
                 batch.states[0] = over_health;
                 batch.encode_into(dst)
             }),
-        ),
+        },
     ];
 
-    for (label, error, needed, encode_into) in cases {
+    for InvalidValueCase {
+        label,
+        error,
+        needed,
+        encode_into,
+    } in cases
+    {
         for available in [0usize, needed - 1, needed] {
             let mut dst = vec![SENTINEL; available];
             assert_eq!(
-                encode_into(&mut dst),
+                encode_into.call(&mut dst),
                 Err(error),
                 "{label}: a destination of {available} bytes masks the value error"
             );
@@ -799,7 +749,7 @@ fn hostile_state_invalid_value_wins_over_short_capacity() {
         }
         let mut exact = vec![0u8; needed];
         assert_eq!(
-            encode_into(&mut exact),
+            encode_into.call(&mut exact),
             Err(error),
             "{label}: the exact destination still refuses the value error"
         );
@@ -815,37 +765,38 @@ fn hostile_despawn_invalid_value_wins_over_short_capacity() {
     let mut empty = canonical_despawn();
     empty.ids.clear();
 
-    let cases: Vec<(
-        &str,
-        ProtocolError,
-        usize,
-        Box<dyn Fn(&mut [u8]) -> Result<usize, ProtocolError>>,
-    )> = vec![
-        (
-            "despawn batch carries a duplicate",
-            ProtocolError::InvalidRange,
-            8 + 1 + 3 * HOSTILE_DESPAWN_WIRE_BYTES,
-            Box::new(move |dst: &mut [u8]| duplicate.encode_into(dst)),
-        ),
-        (
-            "despawn batch is descending",
-            ProtocolError::InvalidRange,
-            8 + 1 + 2 * HOSTILE_DESPAWN_WIRE_BYTES,
-            Box::new(move |dst: &mut [u8]| reversed.encode_into(dst)),
-        ),
-        (
-            "despawn batch is empty",
-            ProtocolError::InvalidRange,
-            8 + 1,
-            Box::new(move |dst: &mut [u8]| empty.encode_into(dst)),
-        ),
+    let cases = vec![
+        InvalidValueCase {
+            label: "despawn batch carries a duplicate",
+            error: ProtocolError::InvalidRange,
+            needed: 8 + 1 + 3 * HOSTILE_DESPAWN_WIRE_BYTES,
+            encode_into: EncodeInto::new(move |dst: &mut [u8]| duplicate.encode_into(dst)),
+        },
+        InvalidValueCase {
+            label: "despawn batch is descending",
+            error: ProtocolError::InvalidRange,
+            needed: 8 + 1 + 2 * HOSTILE_DESPAWN_WIRE_BYTES,
+            encode_into: EncodeInto::new(move |dst: &mut [u8]| reversed.encode_into(dst)),
+        },
+        InvalidValueCase {
+            label: "despawn batch is empty",
+            error: ProtocolError::InvalidRange,
+            needed: 8 + 1,
+            encode_into: EncodeInto::new(move |dst: &mut [u8]| empty.encode_into(dst)),
+        },
     ];
 
-    for (label, error, needed, encode_into) in cases {
+    for InvalidValueCase {
+        label,
+        error,
+        needed,
+        encode_into,
+    } in cases
+    {
         for available in [0usize, needed - 1, needed] {
             let mut dst = vec![SENTINEL; available];
             assert_eq!(
-                encode_into(&mut dst),
+                encode_into.call(&mut dst),
                 Err(error),
                 "{label}: a destination of {available} bytes masks the value error"
             );
@@ -856,7 +807,7 @@ fn hostile_despawn_invalid_value_wins_over_short_capacity() {
         }
         let mut exact = vec![0u8; needed];
         assert_eq!(
-            encode_into(&mut exact),
+            encode_into.call(&mut exact),
             Err(error),
             "{label}: the exact destination still refuses the value error"
         );
@@ -997,46 +948,49 @@ fn hostile_decode_rejects_one_trailing_byte() {
 
 #[test]
 fn hostile_encode_into_leaves_a_short_destination_unchanged() {
-    let cases: Vec<(
-        &str,
-        usize,
-        Box<dyn Fn(&mut [u8]) -> Result<usize, ProtocolError>>,
-    )> = vec![
-        (
-            "hostile spawn",
-            HOSTILE_SPAWN_WIRE.len(),
-            Box::new(|dst: &mut [u8]| canonical_spawn().encode_into(dst)),
-        ),
-        (
-            "hostile spawn at the ceiling",
-            8 + 1 + HOSTILE_SPAWN_MAX_RECORDS as usize * HOSTILE_SPAWN_WIRE_BYTES,
-            Box::new(|dst: &mut [u8]| full_spawn().encode_into(dst)),
-        ),
-        (
-            "hostile state",
-            HOSTILE_STATE_WIRE.len(),
-            Box::new(|dst: &mut [u8]| canonical_state().encode_into(dst)),
-        ),
-        (
-            "hostile state at the ceiling",
-            8 + 1 + HOSTILE_STATE_MAX_RECORDS as usize * HOSTILE_STATE_WIRE_BYTES,
-            Box::new(|dst: &mut [u8]| full_state().encode_into(dst)),
-        ),
-        (
-            "hostile despawn",
-            HOSTILE_DESPAWN_WIRE.len(),
-            Box::new(|dst: &mut [u8]| canonical_despawn().encode_into(dst)),
-        ),
-        (
-            "hostile despawn at the ceiling",
-            8 + 1 + MAX_HOSTILE_RECORDS as usize * HOSTILE_DESPAWN_WIRE_BYTES,
-            Box::new(|dst: &mut [u8]| full_despawn().encode_into(dst)),
-        ),
+    let cases = vec![
+        ShortDestinationCase {
+            label: "hostile spawn",
+            length: HOSTILE_SPAWN_WIRE.len(),
+            encode_into: EncodeInto::new(|dst: &mut [u8]| canonical_spawn().encode_into(dst)),
+        },
+        ShortDestinationCase {
+            label: "hostile spawn at the ceiling",
+            length: 8 + 1 + HOSTILE_SPAWN_MAX_RECORDS as usize * HOSTILE_SPAWN_WIRE_BYTES,
+            encode_into: EncodeInto::new(|dst: &mut [u8]| full_spawn().encode_into(dst)),
+        },
+        ShortDestinationCase {
+            label: "hostile state",
+            length: HOSTILE_STATE_WIRE.len(),
+            encode_into: EncodeInto::new(|dst: &mut [u8]| canonical_state().encode_into(dst)),
+        },
+        ShortDestinationCase {
+            label: "hostile state at the ceiling",
+            length: 8 + 1 + HOSTILE_STATE_MAX_RECORDS as usize * HOSTILE_STATE_WIRE_BYTES,
+            encode_into: EncodeInto::new(|dst: &mut [u8]| full_state().encode_into(dst)),
+        },
+        ShortDestinationCase {
+            label: "hostile despawn",
+            length: HOSTILE_DESPAWN_WIRE.len(),
+            encode_into: EncodeInto::new(|dst: &mut [u8]| canonical_despawn().encode_into(dst)),
+        },
+        ShortDestinationCase {
+            label: "hostile despawn at the ceiling",
+            length: 8 + 1 + MAX_HOSTILE_RECORDS as usize * HOSTILE_DESPAWN_WIRE_BYTES,
+            encode_into: EncodeInto::new(|dst: &mut [u8]| full_despawn().encode_into(dst)),
+        },
     ];
-    for (label, length, encode_into) in cases {
+    for ShortDestinationCase {
+        label,
+        length,
+        encode_into,
+    } in cases
+    {
         for available in [0usize, length - 1, length - 3] {
             let mut dst = vec![SENTINEL; available];
-            let error = encode_into(&mut dst).expect_err("a short destination must be refused");
+            let error = encode_into
+                .call(&mut dst)
+                .expect_err("a short destination must be refused");
             assert_eq!(
                 error,
                 ProtocolError::OutputTooSmall {

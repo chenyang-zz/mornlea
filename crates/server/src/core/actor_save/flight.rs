@@ -88,7 +88,6 @@ impl ActorSaveLedger {
         Ok(selected)
     }
 
-    /// Reports whether an exact key/revision currently has a selected owner.
     pub fn has_target(&self, key: &SaveKey, revision: u64) -> bool {
         Key::from_save(key)
             .and_then(|key| self.entries.get(&key))

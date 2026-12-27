@@ -13,15 +13,15 @@ pub(super) fn scene(kind: ContainerKind) -> (AuthorityState, SessionKey, Session
             BlockPos::new(0, 66, -1),
             storage_array(&[(0, ITEM_DIRT, 5)]),
         ),
-        ContainerKind::Furnace => furnace_in_chunk(
-            &mut front,
-            BlockPos::new(0, 66, -1),
-            StorageStack::default(),
-            StorageStack::default(),
-            StorageStack::default(),
-            0,
-            0,
-        ),
+        ContainerKind::Furnace => furnace_in_chunk(FurnaceInChunkParts {
+            chunk: &mut front,
+            pos: BlockPos::new(0, 66, -1),
+            input: StorageStack::default(),
+            fuel: StorageStack::default(),
+            output: StorageStack::default(),
+            burn_ticks: 0,
+            progress_ticks: 0,
+        }),
     };
     stage(&mut state, |context| {
         for x in -1..=1 {

@@ -346,7 +346,8 @@ fn store_io_error(error: StorageError) -> ServerError {
 mod chunk_view_tests {
     use super::*;
     use crate::core::contracts::{
-        LoadedValue, OwnedSnapshot, SaveCompletion, SavePoll, SaveUrgency, StoreHandle, StoreLimits,
+        LoadedValue, OwnedSnapshot, SaveCompletion, SavePoll, SaveUrgency, StoreHandle,
+        StoreLimits, StoreLimitsParts,
     };
     use crate::core::world::{ReadyChunk, materializations, reset_materializations};
     use crate::store::mailbox::StoreMailbox;
@@ -420,7 +421,17 @@ mod chunk_view_tests {
         .unwrap();
         let (send, receive) = mpsc::sync_channel(2);
         let mut store = StoreMailbox::try_new_background(
-            StoreLimits::try_new(2, 16, 3, 3, 3, 1, 8, 4_194_304).unwrap(),
+            StoreLimits::try_new(StoreLimitsParts {
+                workers: 2,
+                player_snapshots: 16,
+                companion_snapshots: 3,
+                hostile_snapshots: 3,
+                passive_snapshots: 3,
+                metadata_snapshots: 1,
+                max_owned_chunks: 8,
+                max_owned_encoded_bytes: 4_194_304,
+            })
+            .unwrap(),
             MeasuredBackend(send),
         )
         .unwrap();

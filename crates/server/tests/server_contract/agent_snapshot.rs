@@ -8,9 +8,9 @@ use server::agent::snapshot::{
     SnapshotEntropy, SnapshotRegistry, canonical_snapshot_digest, canonical_terrain_digest,
 };
 use server::contracts::{
-    Clock, Deadline, NamespaceId, PlanningSnapshot, Resource, ServerError, SnapshotBlock,
-    SnapshotChunkRevision, SnapshotCompanion, SnapshotId, SnapshotIssuer, SnapshotPlayer,
-    SnapshotPort, SnapshotTaskStatusText, SnapshotTerrain,
+    Clock, Deadline, NamespaceId, PlanningSnapshot, PlanningSnapshotParts, Resource, ServerError,
+    SnapshotBlock, SnapshotChunkRevision, SnapshotCompanion, SnapshotId, SnapshotIssuer,
+    SnapshotPlayer, SnapshotPort, SnapshotTaskStatusText, SnapshotTerrain,
 };
 use storage::ItemStack;
 
@@ -163,24 +163,24 @@ fn fixture_snapshot(source_tick: u64) -> PlanningSnapshot {
         count: 3,
         durability: 0,
     };
-    PlanningSnapshot::try_new(
+    PlanningSnapshot::try_new(PlanningSnapshotParts {
         source_tick,
-        6000,
-        CommandText::try_from_canonical("去那棵橡树旁边".to_owned()).unwrap(),
-        SnapshotIssuer {
+        world_time_ticks: 6000,
+        instruction: CommandText::try_from_canonical("去那棵橡树旁边".to_owned()).unwrap(),
+        issuer: SnapshotIssuer {
             player_id: player_id("0f2a3b4c-5d6e-4f7a-8b9c-0d1e2f3a4b5c"),
             position: position([8.5, 65.0, -1.5]),
             look: look(0.25, -0.1),
             look_hit: Some(BlockPos::new(9, 64, -1)),
         },
-        SnapshotCompanion {
+        companion: SnapshotCompanion {
             companion_id: companion_id("1a2b3c4d-5e6f-4a7b-9c8d-0e1f2a3b4c5d"),
             position: position([6.5, 65.0, 0.5]),
             look: look(3.0, 0.0),
             task_status: SnapshotTaskStatusText::try_new("空闲".to_owned()).unwrap(),
             inventory,
         },
-        vec![
+        online_players: vec![
             SnapshotPlayer {
                 player_id: player_id("0f2a3b4c-5d6e-4f7a-8b9c-0d1e2f3a4b5c"),
                 position: position([8.5, 65.0, -1.5]),
@@ -194,11 +194,11 @@ fn fixture_snapshot(source_tick: u64) -> PlanningSnapshot {
                 look_hit: None,
             },
         ],
-        vec![SnapshotChunkRevision {
+        chunk_revisions: vec![SnapshotChunkRevision {
             pos: ChunkPos::new(0, -1),
             revision: 7,
         }],
-        vec![
+        exposed_blocks: vec![
             SnapshotBlock {
                 position: BlockPos::new(8, 63, -2),
                 block_id: 4,
@@ -212,8 +212,8 @@ fn fixture_snapshot(source_tick: u64) -> PlanningSnapshot {
                 block_id: 17,
             },
         ],
-        fixture_terrain(),
-    )
+        terrain: fixture_terrain(),
+    })
     .expect("fixture snapshot")
 }
 

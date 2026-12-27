@@ -3,7 +3,7 @@ use domain::{ChunkPos, ContainerKind, ContainerRef, PlayerId};
 use protocol::{LoginStart, admit_login};
 use server::contracts::{
     ContainerRecord, ContainerSlots, EnvironmentState, RuleEffect, RulePhase, RuleTunables,
-    SessionKey, TransportKind,
+    RuleTunablesParts, SessionKey, TransportKind,
 };
 use server::rules::furnaces as provider;
 use storage::ItemStack;
@@ -417,19 +417,19 @@ fn furnace_environment(burn: u16, smelt: u8) -> EnvironmentState {
         weather: domain::Weather::Clear,
         weather_remaining: 0,
         difficulty: 0,
-        tunables: RuleTunables::try_new(
-            defaults.physics(),
-            32,
-            burn,
-            smelt,
-            5,
-            3,
-            6.0,
-            1.62,
-            10,
-            40,
-            6000,
-        )
+        tunables: RuleTunables::try_new(RuleTunablesParts {
+            physics: defaults.physics(),
+            eating_ticks: 32,
+            furnace_burn_ticks: burn,
+            furnace_smelt_ticks: smelt,
+            fluid_delay: 5,
+            random_attempts: 3,
+            interaction_reach: 6.0,
+            eye_height: 1.62,
+            drop_pickup_delay_ticks: 10,
+            player_drop_pickup_delay_ticks: 40,
+            drop_lifetime_ticks: 6000,
+        })
         .unwrap(),
     }
 }

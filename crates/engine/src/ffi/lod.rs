@@ -8,14 +8,6 @@ use super::*;
 /// be 64), and `lod_step: u32` (2, 4, or 8). Output is a stream of 20-byte LE
 /// shell quads (layout defined by `lod::encode_shell` and documented in
 /// `crates/engine/include/mornlea_engine.h`).
-///
-/// Generation completes in a local buffer before publishing. If
-/// `output_capacity` is smaller than the encoded stream, returns
-/// `MORNLEA_STATUS_OUTPUT_OVERFLOW`, writes the required byte count to
-/// `*output_len`, and leaves `output` untouched; retrying with sufficient
-/// capacity succeeds and writes the actual byte count to `*output_len`. All
-/// other error paths zero `*output_len` without touching `output`; panics
-/// converge to status 9.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn mornlea_lod_shell(
     input: *const u8,

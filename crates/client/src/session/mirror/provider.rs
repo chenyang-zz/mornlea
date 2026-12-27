@@ -5,7 +5,6 @@ impl MirrorProvider {
         Self::from_parts(ConfirmedMirrorParts::pending(epoch), limits)
     }
 
-    /// Adopts an already-validated mirror.
     pub fn from_parts(
         parts: ConfirmedMirrorParts,
         limits: ClientLimits,
@@ -127,11 +126,13 @@ impl MirrorProvider {
             &event,
             revision,
             &self.limits,
-            &mut world,
-            &mut actors,
-            &mut inventory,
-            &mut world_ui,
-            &mut resolved,
+            StagedMirror {
+                world: &mut world,
+                actors: &mut actors,
+                inventory: &mut inventory,
+                world_ui: &mut world_ui,
+                resolved: &mut resolved,
+            },
         )?;
         check_actor_capacity(&actors, &self.limits)?;
         let mut freshness = self.freshness.clone();

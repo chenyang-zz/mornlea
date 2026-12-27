@@ -19,7 +19,9 @@ use server::contracts::{
     AgentHandle, Clock, CompanionAction, Deadline, ServerError, ServerLimits, SessionKey,
     SnapshotPort, TickBudget, TransportKind,
 };
-use server::core::companion_ingress::{CompanionIngress, CompanionTaskGate};
+use server::core::companion_ingress::{
+    CompanionIngress, CompanionTaskGate, CompanionTaskGateParts,
+};
 use server::state::AuthorityState;
 use sha2::{Digest, Sha256};
 use storage::ItemStack;
@@ -783,17 +785,18 @@ fn plan_snapshot(instruction: &str, source_tick: u64) -> server::contracts::Plan
     let dy = (target_pos().y() - origin.y()) as usize;
     let dz = (target_pos().z() - origin.z()) as usize;
     blocks[(dx * 17 + dy) * 33 + dz] = 2;
-    server::contracts::PlanningSnapshot::try_new(
+    server::contracts::PlanningSnapshot::try_new(server::contracts::PlanningSnapshotParts {
         source_tick,
-        1200,
-        CommandText::try_from_canonical(instruction.to_owned()).expect("snapshot instruction"),
-        server::contracts::SnapshotIssuer {
+        world_time_ticks: 1200,
+        instruction: CommandText::try_from_canonical(instruction.to_owned())
+            .expect("snapshot instruction"),
+        issuer: server::contracts::SnapshotIssuer {
             player_id: issuer_id(),
             position: finite([4.5, 64.0, -1.5]),
             look: angles(90.0, 0.0),
             look_hit: Some(target_pos()),
         },
-        server::contracts::SnapshotCompanion {
+        companion: server::contracts::SnapshotCompanion {
             companion_id: companion_id(),
             position: finite([5.5, 64.0, -1.5]),
             look: angles(0.0, 0.0),
@@ -801,23 +804,29 @@ fn plan_snapshot(instruction: &str, source_tick: u64) -> server::contracts::Plan
                 .expect("task status"),
             inventory: fixture_inventory(),
         },
-        vec![server::contracts::SnapshotPlayer {
+        online_players: vec![server::contracts::SnapshotPlayer {
             player_id: issuer_id(),
             position: finite([4.5, 64.0, -1.5]),
             look: angles(90.0, 0.0),
             look_hit: Some(target_pos()),
         }],
-        vec![server::contracts::SnapshotChunkRevision {
+        chunk_revisions: vec![server::contracts::SnapshotChunkRevision {
             pos: target_chunk(),
             revision: 17,
         }],
-        vec![server::contracts::SnapshotBlock {
+        exposed_blocks: vec![server::contracts::SnapshotBlock {
             position: target_pos(),
             block_id: 2,
         }],
-        server::contracts::SnapshotTerrain::try_new(origin, [33, 17, 33], ready, heights, blocks)
-            .expect("fixture terrain"),
-    )
+        terrain: server::contracts::SnapshotTerrain::try_new(
+            origin,
+            [33, 17, 33],
+            ready,
+            heights,
+            blocks,
+        )
+        .expect("fixture terrain"),
+    })
     .expect("fixture snapshot")
 }
 
@@ -922,15 +931,15 @@ fn real_agent_candidate_admitted_and_stale_refused() {
     }
 
     let mut ingress = CompanionIngress::try_new().expect("ingress");
-    let gate = CompanionTaskGate::try_new(
-        envelope.companion_id,
-        envelope.request_id,
-        envelope.run_id,
-        envelope.snapshot_id,
-        envelope.snapshot_digest,
-        envelope.generation,
-        envelope.attempt,
-    )
+    let gate = CompanionTaskGate::try_new(CompanionTaskGateParts {
+        companion_id: envelope.companion_id,
+        request_id: envelope.request_id,
+        run_id: envelope.run_id,
+        snapshot_id: envelope.snapshot_id,
+        snapshot_digest: envelope.snapshot_digest,
+        generation: envelope.generation,
+        attempt: envelope.attempt,
+    })
     .expect("task gate");
     let receipt = ingress
         .admit(&gate, 99, envelope.clone())
@@ -960,15 +969,15 @@ fn real_agent_candidate_admitted_and_stale_refused() {
         "duplicate candidate reports its refusal"
     );
 
-    let superseded = CompanionTaskGate::try_new(
-        envelope.companion_id,
-        envelope.request_id,
-        envelope.run_id,
-        envelope.snapshot_id,
-        envelope.snapshot_digest,
-        envelope.generation + 1,
-        envelope.attempt,
-    )
+    let superseded = CompanionTaskGate::try_new(CompanionTaskGateParts {
+        companion_id: envelope.companion_id,
+        request_id: envelope.request_id,
+        run_id: envelope.run_id,
+        snapshot_id: envelope.snapshot_id,
+        snapshot_digest: envelope.snapshot_digest,
+        generation: envelope.generation + 1,
+        attempt: envelope.attempt,
+    })
     .expect("superseding gate");
     assert_eq!(
         ingress.admit(&superseded, 99, envelope),
@@ -979,7 +988,8 @@ fn real_agent_candidate_admitted_and_stale_refused() {
     );
 
     snapshots.close().expect("registry closes");
-    mcp.close();
+    mcp.close_until(Deadline::at(Instant::now() + Duration::from_secs(5)))
+        .expect("mcp closes");
     assert!(
         mcp.wait_done(Duration::from_secs(5)).is_some(),
         "model serve loop settles"

@@ -131,6 +131,19 @@ impl SnapshotTerrain {
 }
 
 #[derive(Clone, Debug, PartialEq)]
+pub struct PlanningSnapshotParts {
+    pub source_tick: u64,
+    pub world_time_ticks: u64,
+    pub instruction: CommandText,
+    pub issuer: SnapshotIssuer,
+    pub companion: SnapshotCompanion,
+    pub online_players: Vec<SnapshotPlayer>,
+    pub chunk_revisions: Vec<SnapshotChunkRevision>,
+    pub exposed_blocks: Vec<SnapshotBlock>,
+    pub terrain: SnapshotTerrain,
+}
+
+#[derive(Clone, Debug, PartialEq)]
 pub struct PlanningSnapshot {
     source_tick: u64,
     pub world_time_ticks: u64,
@@ -144,18 +157,18 @@ pub struct PlanningSnapshot {
 }
 
 impl PlanningSnapshot {
-    #[allow(clippy::too_many_arguments)]
-    pub fn try_new(
-        source_tick: u64,
-        world_time_ticks: u64,
-        instruction: CommandText,
-        issuer: SnapshotIssuer,
-        companion: SnapshotCompanion,
-        online_players: Vec<SnapshotPlayer>,
-        chunk_revisions: Vec<SnapshotChunkRevision>,
-        exposed_blocks: Vec<SnapshotBlock>,
-        terrain: SnapshotTerrain,
-    ) -> Result<Self, ServerError> {
+    pub fn try_new(parts: PlanningSnapshotParts) -> Result<Self, ServerError> {
+        let PlanningSnapshotParts {
+            source_tick,
+            world_time_ticks,
+            instruction,
+            issuer,
+            companion,
+            online_players,
+            chunk_revisions,
+            exposed_blocks,
+            terrain,
+        } = parts;
         if online_players.len() > MAX_PLAYERS as usize || chunk_revisions.len() > 9 {
             return Err(ServerError::InvalidInput { field: "snapshot" });
         }

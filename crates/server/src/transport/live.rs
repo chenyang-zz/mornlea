@@ -47,7 +47,6 @@ impl LoginDriver {
     pub fn stop_new(&mut self) {
         self.stopped = true;
     }
-    /// Borrows all three owners for one bounded transport operation.
     pub fn bind<'a>(
         &'a mut self,
         authority: &'a mut AuthorityState,

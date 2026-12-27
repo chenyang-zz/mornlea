@@ -24,11 +24,11 @@ pub const MAX_PENDING_LOGINS: usize = 16;
 /// Login deadline including `LoginStart`, player load, and the success
 /// handoff.
 pub const LOGIN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
+/// Canonical uvarint length of [`MAX_FRAME_BYTES`]: a 2 MiB body needs four bytes.
+pub const MAX_FRAME_PREFIX_BYTES: usize = 4;
 /// Total admitted receive storage per connection: one retained maximal frame
-/// plus one bounded incoming chunk of the same size. A frame carries at most
-/// a 2 MiB body and a 5-byte worst-case length prefix, so the budget is
-/// `2 * (2 MiB + 5)` bytes.
-pub const RECEIVE_BUFFER_CAP: usize = 2 * (MAX_FRAME_BYTES as usize + 5);
+/// plus one bounded incoming chunk of the same size.
+pub const RECEIVE_BUFFER_CAP: usize = 2 * (MAX_FRAME_BYTES as usize + MAX_FRAME_PREFIX_BYTES);
 const POLL_FRAME_BUDGET: usize = 64;
 const POLL_BYTE_BUDGET: usize = 1 << 20;
 const TERMINAL_CONNECTION_CAP: usize = 64;

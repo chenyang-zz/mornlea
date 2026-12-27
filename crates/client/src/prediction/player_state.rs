@@ -20,27 +20,29 @@ pub struct PlayerProjectionState {
     eye_height: f32,
 }
 
+#[derive(Clone, Debug)]
+pub struct PlayerProjectionParts {
+    pub epoch: SessionEpoch,
+    pub revision: ConfirmedRevision,
+    pub confirmed_pose: Pose,
+    pub predicted_pose: Option<Pose>,
+    pub journal: Vec<JournalEntry>,
+    pub correction: Option<Correction>,
+    pub look_ray: Option<FiniteRay>,
+    pub movement: MovementIntent,
+}
+
 impl PlayerProjectionState {
-    #[allow(clippy::too_many_arguments)]
-    pub fn try_new(
-        epoch: SessionEpoch,
-        revision: ConfirmedRevision,
-        confirmed_pose: Pose,
-        predicted_pose: Option<Pose>,
-        journal: Vec<JournalEntry>,
-        correction: Option<Correction>,
-        look_ray: Option<FiniteRay>,
-        movement: MovementIntent,
-    ) -> Result<Self, ClientError> {
+    pub fn try_new(parts: PlayerProjectionParts) -> Result<Self, ClientError> {
         Ok(Self {
-            epoch,
-            revision,
-            confirmed_pose,
-            predicted_pose,
-            journal,
-            correction,
-            look_ray,
-            movement,
+            epoch: parts.epoch,
+            revision: parts.revision,
+            confirmed_pose: parts.confirmed_pose,
+            predicted_pose: parts.predicted_pose,
+            journal: parts.journal,
+            correction: parts.correction,
+            look_ray: parts.look_ray,
+            movement: parts.movement,
             mining: MiningState::Idle,
             mining_feedback: MiningFeedback::Idle,
             confirmed_target: None,

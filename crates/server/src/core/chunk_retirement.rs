@@ -1,5 +1,3 @@
-//! Whole detached chunk ownership for bounded off-tick disposal.
-
 use std::{collections::BTreeMap, fmt};
 
 use domain::BlockPos;

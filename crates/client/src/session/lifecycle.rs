@@ -167,11 +167,13 @@ impl LifecycleOwner {
         Self::try_new_after(0, limits)
     }
 
-    /// Builds the owner naming the last epoch value already issued.
-    pub fn try_new_after(counter: u64, limits: ClientLimits) -> Result<Self, ClientError> {
+    pub fn try_new_after(
+        last_issued_epoch: u64,
+        limits: ClientLimits,
+    ) -> Result<Self, ClientError> {
         Ok(Self {
             limits,
-            counter,
+            counter: last_issued_epoch,
             live: None,
         })
     }

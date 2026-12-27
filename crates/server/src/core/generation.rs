@@ -1,5 +1,3 @@
-//! Off-tick terrain preparation over the checked native worldgen provider.
-
 use domain::{BLOCKS_PER_SECTION, Dimension, SECTIONS_PER_CHUNK};
 use engine::native::contracts::world::{WorldgenOp, WorldgenParams};
 use engine::native::worldgen::NativeWorldgen;
@@ -15,7 +13,6 @@ pub struct ChunkGenerator {
 }
 
 impl ChunkGenerator {
-    /// Prepares canonical materials and seeded permutations for both dimensions.
     pub fn try_new(seed: i64, fluid_enabled: bool) -> Result<Self, ServerError> {
         let make = |dimension| {
             world::worldgen_params(seed, dimension, fluid_enabled).map_err(|_| {
@@ -30,7 +27,6 @@ impl ChunkGenerator {
         })
     }
 
-    /// Returns the checked parameters for a supported dimension.
     pub fn parameters(&self, dimension: Dimension) -> &WorldgenParams {
         &self.parameters[usize::from(dimension.get())]
     }

@@ -250,16 +250,16 @@ impl ViewFixture {
     fn new(epoch: SessionEpoch, revision: ConfirmedRevision) -> Self {
         Self {
             input: InputProjectionState::try_new(1).expect("input projection state"),
-            player: PlayerProjectionState::try_new(
+            player: PlayerProjectionState::try_new(client::prediction::PlayerProjectionParts {
                 epoch,
                 revision,
-                Pose::try_new([0.0, 64.0, 0.0], 0.0, 0.0).expect("finite pose"),
-                None,
-                Vec::new(),
-                None,
-                None,
-                MovementIntent::try_new(None, false).expect("movement intent"),
-            )
+                confirmed_pose: Pose::try_new([0.0, 64.0, 0.0], 0.0, 0.0).expect("finite pose"),
+                predicted_pose: None,
+                journal: Vec::new(),
+                correction: None,
+                look_ray: None,
+                movement: MovementIntent::try_new(None, false).expect("movement intent"),
+            })
             .expect("player projection state"),
             audio: AudioProjectionState::try_new().expect("audio projection state"),
             lifecycle: LifecycleProjectionState::try_new(1).expect("lifecycle projection state"),
@@ -276,19 +276,19 @@ impl ViewFixture {
     fn view_of<'a>(&'a self, provider: &'a MirrorProvider) -> ProjectionView<'a> {
         let epoch = SessionEpoch::try_new(EPOCH).expect("epoch");
         let revision = ConfirmedRevision::new(provider.mirror().revision().get() + 1);
-        ProjectionView::try_new(
-            provider.mirror(),
-            provider.observations(),
-            &self.input,
-            &self.player,
-            &self.audio,
-            &self.lifecycle,
-            &self.diagnostics,
-            epoch,
-            revision,
-            5,
-            &self.limits,
-        )
+        ProjectionView::try_new(client::presentation::ProjectionViewParts {
+            mirror: provider.mirror(),
+            observations: provider.observations(),
+            input: &self.input,
+            player: &self.player,
+            audio: &self.audio,
+            lifecycle: &self.lifecycle,
+            diagnostics: &self.diagnostics,
+            frame_epoch: epoch,
+            frame_revision: revision,
+            frame_index: 5,
+            limits: &self.limits,
+        })
         .expect("projection view")
     }
 }
@@ -662,19 +662,19 @@ fn interleaved_equal_and_absent_ticks_keep_private_source_order() {
 
     let fixture = view_fixture();
     let limits = ClientLimits::try_new().expect("limits");
-    let view = ProjectionView::try_new(
-        provider.mirror(),
-        &observations,
-        &fixture.input,
-        &fixture.player,
-        &fixture.audio,
-        &fixture.lifecycle,
-        &fixture.diagnostics,
-        provider.mirror().epoch(),
-        ConfirmedRevision::new(7),
-        5,
-        &fixture.limits,
-    )
+    let view = ProjectionView::try_new(client::presentation::ProjectionViewParts {
+        mirror: provider.mirror(),
+        observations: &observations,
+        input: &fixture.input,
+        player: &fixture.player,
+        audio: &fixture.audio,
+        lifecycle: &fixture.lifecycle,
+        diagnostics: &fixture.diagnostics,
+        frame_epoch: provider.mirror().epoch(),
+        frame_revision: ConfirmedRevision::new(7),
+        frame_index: 5,
+        limits: &fixture.limits,
+    })
     .unwrap();
     let assembled = assemble_actors(
         view.frame_epoch(),

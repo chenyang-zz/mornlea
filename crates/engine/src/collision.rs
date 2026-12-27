@@ -183,11 +183,8 @@ fn round_down_f32(target: f64) -> f32 {
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-fn narrow_position<W: CollisionWorld>(
-    world: &mut W,
+struct NarrowInput {
     scanned: CollisionBox,
-    colliders: &[TaggedBox],
     origin: [f32; 3],
     resolved: [f64; 3],
     requested: [f64; 3],
@@ -196,7 +193,24 @@ fn narrow_position<W: CollisionWorld>(
     used_step: bool,
     step_hit_ceiling: bool,
     height: f64,
+}
+
+fn narrow_position<W: CollisionWorld>(
+    world: &mut W,
+    colliders: &[TaggedBox],
+    input: NarrowInput,
 ) -> Result<[f32; 3], ()> {
+    let NarrowInput {
+        scanned,
+        origin,
+        resolved,
+        requested,
+        clipped,
+        on_ground,
+        used_step,
+        step_hit_ceiling,
+        height,
+    } = input;
     let mut cur_pos = [0.0f64; 3];
     for axis in 0..3 {
         let target = f64::from(origin[axis]) + resolved[axis];
@@ -390,16 +404,18 @@ pub(crate) fn resolve_move_world_with_height<W: CollisionWorld>(
     let on_ground = movement[1] < 0.0 && final_clipped[1];
     let final_position = narrow_position(
         world,
-        scanned,
         colliders.as_slice(),
-        position,
-        final_resolved,
-        movement,
-        final_clipped,
-        on_ground,
-        used_step,
-        step_hit_ceiling,
-        height,
+        NarrowInput {
+            scanned,
+            origin: position,
+            resolved: final_resolved,
+            requested: movement,
+            clipped: final_clipped,
+            on_ground,
+            used_step,
+            step_hit_ceiling,
+            height,
+        },
     )
     .map_err(|()| CollisionError::InvalidInput)?;
 

@@ -140,16 +140,16 @@ impl PredictionReplay {
             .map(|state| state.on_ground)
             .unwrap_or(base.state.on_ground);
         let movement = MovementIntent::try_new(last_control, on_ground)?;
-        let mut projection = PlayerProjectionState::try_new(
-            self.epoch,
-            base.revision,
+        let mut projection = PlayerProjectionState::try_new(PlayerProjectionParts {
+            epoch: self.epoch,
+            revision: base.revision,
             confirmed_pose,
             predicted_pose,
             journal,
-            self.correction,
-            Some(look_ray),
+            correction: self.correction,
+            look_ray: Some(look_ray),
             movement,
-        )?
+        })?
         .with_mining(base.mining)
         .with_world_dimension(base.dimension)
         .with_confirmed_target(self.confirmed_target)

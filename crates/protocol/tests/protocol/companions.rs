@@ -4,6 +4,10 @@ use protocol::{
     MAX_COMPANION_STATES, ProtocolError,
 };
 
+use crate::support::{
+    EncodeInto, InvalidValueBatchCase, RoundTrip, ShortDestinationCase, assert_round_trip,
+};
+
 const SENTINEL: u8 = 0xa5;
 
 const COMPANION_SPAWN_WIRE: [u8; 53] = [
@@ -114,87 +118,22 @@ fn full_states() -> CompanionStates {
     CompanionStates::new(0, states).expect("the full batch is valid")
 }
 
-fn assert_round_trip(
-    label: &str,
-    payload: &[u8],
-    validate: impl FnOnce() -> Result<(), ProtocolError>,
-    encoded_len: impl FnOnce() -> Result<usize, ProtocolError>,
-    encode_into: impl Fn(&mut [u8]) -> Result<usize, ProtocolError>,
-    encode: impl FnOnce() -> Result<Vec<u8>, ProtocolError>,
-    decode: impl Fn(&[u8]) -> Result<(), ProtocolError>,
-    re_encode: impl FnOnce() -> Result<Vec<u8>, ProtocolError>,
-    equals: impl FnOnce() -> bool,
-) {
-    validate().unwrap_or_else(|err| panic!("{label}: valid record fails validation: {err:?}"));
-    let length = encoded_len().unwrap_or_else(|err| panic!("{label}: encoded_len fails: {err:?}"));
-    assert_eq!(
-        length,
-        payload.len(),
-        "{label}: encoded_len disagrees with the reviewed payload"
-    );
-
-    let mut exact = vec![0u8; length];
-    let written =
-        encode_into(&mut exact).unwrap_or_else(|err| panic!("{label}: encode_into fails: {err:?}"));
-    assert_eq!(
-        written, length,
-        "{label}: encode_into reports a short write"
-    );
-    assert_eq!(
-        exact, payload,
-        "{label}: encode_into published unexpected bytes"
-    );
-
-    let mut padded = vec![SENTINEL; length + 3];
-    let written = encode_into(&mut padded)
-        .unwrap_or_else(|err| panic!("{label}: padded encode_into fails: {err:?}"));
-    assert_eq!(
-        written, length,
-        "{label}: padded write reports a short length"
-    );
-    assert_eq!(
-        &padded[..length],
-        payload,
-        "{label}: padded prefix differs from the reviewed payload"
-    );
-    assert!(
-        padded[length..].iter().all(|byte| *byte == SENTINEL),
-        "{label}: padded write touched bytes beyond the record"
-    );
-
-    let allocated = encode().unwrap_or_else(|err| panic!("{label}: encode fails: {err:?}"));
-    assert_eq!(
-        allocated, payload,
-        "{label}: encode disagrees with encode_into"
-    );
-
-    decode(payload).unwrap_or_else(|err| panic!("{label}: decode fails: {err:?}"));
-    assert!(
-        equals(),
-        "{label}: decoded record differs from the encoded one"
-    );
-    let reencoded = re_encode().unwrap_or_else(|err| panic!("{label}: re-encode fails: {err:?}"));
-    assert_eq!(
-        reencoded, payload,
-        "{label}: re-encoded payload differs from the reviewed bytes"
-    );
-}
-
 #[test]
 fn companions_spawn_round_trips_through_the_fallible_surface() {
     let spawn = canonical_spawn();
     let decoded = CompanionSpawn::decode(&COMPANION_SPAWN_WIRE).expect("decode");
-    assert_round_trip(
-        "companion spawn",
-        &COMPANION_SPAWN_WIRE,
-        || spawn.validate(),
-        || spawn.encoded_len(),
-        |dst| spawn.encode_into(dst),
-        || spawn.encode(),
-        |payload| CompanionSpawn::decode(payload).map(|_| ()),
-        || decoded.encode(),
-        || decoded == spawn,
-    );
+    assert_round_trip(RoundTrip {
+        label: "companion spawn",
+        noun: "record",
+        payload: &COMPANION_SPAWN_WIRE,
+        validate: || spawn.validate(),
+        encoded_len: || spawn.encoded_len(),
+        encode_into: |dst: &mut [u8]| spawn.encode_into(dst),
+        encode: || spawn.encode(),
+        decode: |payload: &[u8]| CompanionSpawn::decode(payload).map(|_| ()),
+        re_encode: || decoded.encode(),
+        equals: || decoded == spawn,
+    });
     assert_eq!(COMPANION_SPAWN_WIRE.len(), 16 + 1 + 4 + 8 + 4 + 12 + 4 + 4);
     assert_eq!(decoded.companion_id(), control_companion());
     assert_eq!(decoded.name, "Mira");
@@ -211,17 +150,18 @@ fn companions_spawn_round_trips_through_the_fallible_surface() {
 fn companions_despawn_round_trips_through_the_fallible_surface() {
     let despawn = canonical_despawn();
     let decoded = CompanionDespawn::decode(&COMPANION_DESPAWN_WIRE).expect("decode");
-    assert_round_trip(
-        "companion despawn",
-        &COMPANION_DESPAWN_WIRE,
-        || despawn.validate(),
-        || despawn.encoded_len(),
-        |dst| despawn.encode_into(dst),
-        || despawn.encode(),
-        |payload| CompanionDespawn::decode(payload).map(|_| ()),
-        || decoded.encode(),
-        || decoded == despawn,
-    );
+    assert_round_trip(RoundTrip {
+        label: "companion despawn",
+        noun: "record",
+        payload: &COMPANION_DESPAWN_WIRE,
+        validate: || despawn.validate(),
+        encoded_len: || despawn.encoded_len(),
+        encode_into: |dst: &mut [u8]| despawn.encode_into(dst),
+        encode: || despawn.encode(),
+        decode: |payload: &[u8]| CompanionDespawn::decode(payload).map(|_| ()),
+        re_encode: || decoded.encode(),
+        equals: || decoded == despawn,
+    });
     assert_eq!(COMPANION_DESPAWN_WIRE.len(), 16);
     assert_eq!(decoded.companion, control_companion());
 }
@@ -230,17 +170,18 @@ fn companions_despawn_round_trips_through_the_fallible_surface() {
 fn companions_states_round_trips_through_the_fallible_surface() {
     let states = canonical_states();
     let decoded = CompanionStates::decode(&COMPANION_STATES_WIRE).expect("decode");
-    assert_round_trip(
-        "companion states",
-        &COMPANION_STATES_WIRE,
-        || states.validate(),
-        || states.encoded_len(),
-        |dst| states.encode_into(dst),
-        || states.encode(),
-        |payload| CompanionStates::decode(payload).map(|_| ()),
-        || decoded.encode(),
-        || decoded == states,
-    );
+    assert_round_trip(RoundTrip {
+        label: "companion states",
+        noun: "record",
+        payload: &COMPANION_STATES_WIRE,
+        validate: || states.validate(),
+        encoded_len: || states.encoded_len(),
+        encode_into: |dst: &mut [u8]| states.encode_into(dst),
+        encode: || states.encode(),
+        decode: |payload: &[u8]| CompanionStates::decode(payload).map(|_| ()),
+        re_encode: || decoded.encode(),
+        equals: || decoded == states,
+    });
     assert_eq!(
         COMPANION_STATES_WIRE.len(),
         8 + 1 + COMPANION_STATE_WIRE_BYTES
@@ -499,155 +440,186 @@ fn companions_invalid_value_wins_over_short_capacity() {
     let mut empty_batch = canonical_states();
     empty_batch.states.clear();
 
-    let cases: Vec<(
-        &str,
-        ProtocolError,
-        usize,
-        Vec<Box<dyn Fn(&mut [u8]) -> Result<usize, ProtocolError>>>,
-    )> = vec![
-        (
-            "spawn name carries an embedded space",
-            ProtocolError::InvalidString,
-            COMPANION_SPAWN_WIRE.len(),
-            {
+    let cases = vec![
+        InvalidValueBatchCase {
+            label: "spawn name carries an embedded space",
+            error: ProtocolError::InvalidString,
+            needed: COMPANION_SPAWN_WIRE.len(),
+            encoders: {
                 let record = spaced_name.clone();
-                vec![Box::new(move |dst: &mut [u8]| record.encode_into(dst))]
+                vec![EncodeInto::new(move |dst: &mut [u8]| {
+                    record.encode_into(dst)
+                })]
             },
-        ),
-        (
-            "spawn name is padded",
-            ProtocolError::InvalidString,
-            COMPANION_SPAWN_WIRE.len(),
-            {
+        },
+        InvalidValueBatchCase {
+            label: "spawn name is padded",
+            error: ProtocolError::InvalidString,
+            needed: COMPANION_SPAWN_WIRE.len(),
+            encoders: {
                 let record = padded_name.clone();
-                vec![Box::new(move |dst: &mut [u8]| record.encode_into(dst))]
+                vec![EncodeInto::new(move |dst: &mut [u8]| {
+                    record.encode_into(dst)
+                })]
             },
-        ),
-        (
-            "spawn name is empty",
-            ProtocolError::InvalidString,
-            COMPANION_SPAWN_WIRE.len(),
-            {
+        },
+        InvalidValueBatchCase {
+            label: "spawn name is empty",
+            error: ProtocolError::InvalidString,
+            needed: COMPANION_SPAWN_WIRE.len(),
+            encoders: {
                 let record = empty_name.clone();
-                vec![Box::new(move |dst: &mut [u8]| record.encode_into(dst))]
+                vec![EncodeInto::new(move |dst: &mut [u8]| {
+                    record.encode_into(dst)
+                })]
             },
-        ),
-        (
-            "spawn name exceeds the rune bound",
-            ProtocolError::InvalidString,
-            COMPANION_SPAWN_WIRE.len(),
-            {
+        },
+        InvalidValueBatchCase {
+            label: "spawn name exceeds the rune bound",
+            error: ProtocolError::InvalidString,
+            needed: COMPANION_SPAWN_WIRE.len(),
+            encoders: {
                 let record = long_name;
-                vec![Box::new(move |dst: &mut [u8]| record.encode_into(dst))]
+                vec![EncodeInto::new(move |dst: &mut [u8]| {
+                    record.encode_into(dst)
+                })]
             },
-        ),
-        (
-            "spawn name carries a control character",
-            ProtocolError::InvalidString,
-            COMPANION_SPAWN_WIRE.len(),
-            {
+        },
+        InvalidValueBatchCase {
+            label: "spawn name carries a control character",
+            error: ProtocolError::InvalidString,
+            needed: COMPANION_SPAWN_WIRE.len(),
+            encoders: {
                 let record = control_name;
-                vec![Box::new(move |dst: &mut [u8]| record.encode_into(dst))]
+                vec![EncodeInto::new(move |dst: &mut [u8]| {
+                    record.encode_into(dst)
+                })]
             },
-        ),
-        (
-            "spawn names a foreign dimension",
-            ProtocolError::InvalidEnum,
-            COMPANION_SPAWN_WIRE.len(),
-            {
+        },
+        InvalidValueBatchCase {
+            label: "spawn names a foreign dimension",
+            error: ProtocolError::InvalidEnum,
+            needed: COMPANION_SPAWN_WIRE.len(),
+            encoders: {
                 let record = foreign.clone();
-                vec![Box::new(move |dst: &mut [u8]| record.encode_into(dst))]
+                vec![EncodeInto::new(move |dst: &mut [u8]| {
+                    record.encode_into(dst)
+                })]
             },
-        ),
-        (
-            "spawn pitch is above the inclusive limit",
-            ProtocolError::InvalidFloat,
-            COMPANION_SPAWN_WIRE.len(),
-            {
+        },
+        InvalidValueBatchCase {
+            label: "spawn pitch is above the inclusive limit",
+            error: ProtocolError::InvalidFloat,
+            needed: COMPANION_SPAWN_WIRE.len(),
+            encoders: {
                 let record = bad_pitch.clone();
-                vec![Box::new(move |dst: &mut [u8]| record.encode_into(dst))]
+                vec![EncodeInto::new(move |dst: &mut [u8]| {
+                    record.encode_into(dst)
+                })]
             },
-        ),
-        (
-            "spawn yaw is NaN",
-            ProtocolError::InvalidFloat,
-            COMPANION_SPAWN_WIRE.len(),
-            {
+        },
+        InvalidValueBatchCase {
+            label: "spawn yaw is NaN",
+            error: ProtocolError::InvalidFloat,
+            needed: COMPANION_SPAWN_WIRE.len(),
+            encoders: {
                 let record = nan_yaw.clone();
-                vec![Box::new(move |dst: &mut [u8]| record.encode_into(dst))]
+                vec![EncodeInto::new(move |dst: &mut [u8]| {
+                    record.encode_into(dst)
+                })]
             },
-        ),
-        (
-            "spawn position is infinite",
-            ProtocolError::InvalidFloat,
-            COMPANION_SPAWN_WIRE.len(),
-            {
+        },
+        InvalidValueBatchCase {
+            label: "spawn position is infinite",
+            error: ProtocolError::InvalidFloat,
+            needed: COMPANION_SPAWN_WIRE.len(),
+            encoders: {
                 let record = bad_position.clone();
-                vec![Box::new(move |dst: &mut [u8]| record.encode_into(dst))]
+                vec![EncodeInto::new(move |dst: &mut [u8]| {
+                    record.encode_into(dst)
+                })]
             },
-        ),
-        (
-            "state names a foreign dimension",
-            ProtocolError::InvalidEnum,
-            COMPANION_STATES_WIRE.len(),
-            {
+        },
+        InvalidValueBatchCase {
+            label: "state names a foreign dimension",
+            error: ProtocolError::InvalidEnum,
+            needed: COMPANION_STATES_WIRE.len(),
+            encoders: {
                 let record = record_foreign.clone();
-                vec![Box::new(move |dst: &mut [u8]| record.encode_into(dst))]
+                vec![EncodeInto::new(move |dst: &mut [u8]| {
+                    record.encode_into(dst)
+                })]
             },
-        ),
-        (
-            "state pitch is above the inclusive limit",
-            ProtocolError::InvalidFloat,
-            COMPANION_STATES_WIRE.len(),
-            {
+        },
+        InvalidValueBatchCase {
+            label: "state pitch is above the inclusive limit",
+            error: ProtocolError::InvalidFloat,
+            needed: COMPANION_STATES_WIRE.len(),
+            encoders: {
                 let record = record_pitch.clone();
-                vec![Box::new(move |dst: &mut [u8]| record.encode_into(dst))]
+                vec![EncodeInto::new(move |dst: &mut [u8]| {
+                    record.encode_into(dst)
+                })]
             },
-        ),
-        (
-            "state position is NaN",
-            ProtocolError::InvalidFloat,
-            COMPANION_STATES_WIRE.len(),
-            {
+        },
+        InvalidValueBatchCase {
+            label: "state position is NaN",
+            error: ProtocolError::InvalidFloat,
+            needed: COMPANION_STATES_WIRE.len(),
+            encoders: {
                 let record = record_position.clone();
-                vec![Box::new(move |dst: &mut [u8]| record.encode_into(dst))]
+                vec![EncodeInto::new(move |dst: &mut [u8]| {
+                    record.encode_into(dst)
+                })]
             },
-        ),
-        (
-            "states carry a duplicate identity",
-            ProtocolError::InvalidRange,
-            COMPANION_STATES_FOUR_WIRE.len(),
-            {
+        },
+        InvalidValueBatchCase {
+            label: "states carry a duplicate identity",
+            error: ProtocolError::InvalidRange,
+            needed: COMPANION_STATES_FOUR_WIRE.len(),
+            encoders: {
                 let record = duplicate.clone();
-                vec![Box::new(move |dst: &mut [u8]| record.encode_into(dst))]
+                vec![EncodeInto::new(move |dst: &mut [u8]| {
+                    record.encode_into(dst)
+                })]
             },
-        ),
-        (
-            "states are descending",
-            ProtocolError::InvalidRange,
-            COMPANION_STATES_FOUR_WIRE.len(),
-            {
+        },
+        InvalidValueBatchCase {
+            label: "states are descending",
+            error: ProtocolError::InvalidRange,
+            needed: COMPANION_STATES_FOUR_WIRE.len(),
+            encoders: {
                 let record = reversed.clone();
-                vec![Box::new(move |dst: &mut [u8]| record.encode_into(dst))]
+                vec![EncodeInto::new(move |dst: &mut [u8]| {
+                    record.encode_into(dst)
+                })]
             },
-        ),
-        (
-            "states batch is empty",
-            ProtocolError::InvalidRange,
-            COMPANION_STATES_WIRE.len(),
-            {
+        },
+        InvalidValueBatchCase {
+            label: "states batch is empty",
+            error: ProtocolError::InvalidRange,
+            needed: COMPANION_STATES_WIRE.len(),
+            encoders: {
                 let record = empty_batch;
-                vec![Box::new(move |dst: &mut [u8]| record.encode_into(dst))]
+                vec![EncodeInto::new(move |dst: &mut [u8]| {
+                    record.encode_into(dst)
+                })]
             },
-        ),
+        },
     ];
 
-    for (label, error, needed, encoders) in cases {
+    for InvalidValueBatchCase {
+        label,
+        error,
+        needed,
+        encoders,
+    } in cases
+    {
         for encode_into in &encoders {
             for available in [0usize, needed - 1, needed] {
                 let mut dst = vec![SENTINEL; available];
                 assert_eq!(
-                    encode_into(&mut dst),
+                    encode_into.call(&mut dst),
                     Err(error),
                     "{label}: a destination of {available} bytes masks the value error"
                 );
@@ -658,7 +630,7 @@ fn companions_invalid_value_wins_over_short_capacity() {
             }
             let mut exact = vec![0u8; needed];
             assert_eq!(
-                encode_into(&mut exact),
+                encode_into.call(&mut exact),
                 Err(error),
                 "{label}: the exact destination still refuses the value error"
             );
@@ -818,36 +790,39 @@ fn companions_decode_rejects_one_trailing_byte() {
 
 #[test]
 fn companions_encode_into_leaves_a_short_destination_unchanged() {
-    let cases: Vec<(
-        &str,
-        usize,
-        Box<dyn Fn(&mut [u8]) -> Result<usize, ProtocolError>>,
-    )> = vec![
-        (
-            "companion spawn",
-            COMPANION_SPAWN_WIRE.len(),
-            Box::new(|dst: &mut [u8]| canonical_spawn().encode_into(dst)),
-        ),
-        (
-            "companion despawn",
-            COMPANION_DESPAWN_WIRE.len(),
-            Box::new(|dst: &mut [u8]| canonical_despawn().encode_into(dst)),
-        ),
-        (
-            "companion states",
-            COMPANION_STATES_WIRE.len(),
-            Box::new(|dst: &mut [u8]| canonical_states().encode_into(dst)),
-        ),
-        (
-            "companion states at the ceiling",
-            COMPANION_STATES_FOUR_WIRE.len(),
-            Box::new(|dst: &mut [u8]| full_states().encode_into(dst)),
-        ),
+    let cases = vec![
+        ShortDestinationCase {
+            label: "companion spawn",
+            length: COMPANION_SPAWN_WIRE.len(),
+            encode_into: EncodeInto::new(|dst: &mut [u8]| canonical_spawn().encode_into(dst)),
+        },
+        ShortDestinationCase {
+            label: "companion despawn",
+            length: COMPANION_DESPAWN_WIRE.len(),
+            encode_into: EncodeInto::new(|dst: &mut [u8]| canonical_despawn().encode_into(dst)),
+        },
+        ShortDestinationCase {
+            label: "companion states",
+            length: COMPANION_STATES_WIRE.len(),
+            encode_into: EncodeInto::new(|dst: &mut [u8]| canonical_states().encode_into(dst)),
+        },
+        ShortDestinationCase {
+            label: "companion states at the ceiling",
+            length: COMPANION_STATES_FOUR_WIRE.len(),
+            encode_into: EncodeInto::new(|dst: &mut [u8]| full_states().encode_into(dst)),
+        },
     ];
-    for (label, length, encode_into) in cases {
+    for ShortDestinationCase {
+        label,
+        length,
+        encode_into,
+    } in cases
+    {
         for available in [0usize, length - 1, length - 3] {
             let mut dst = vec![SENTINEL; available];
-            let error = encode_into(&mut dst).expect_err("a short destination must be refused");
+            let error = encode_into
+                .call(&mut dst)
+                .expect_err("a short destination must be refused");
             assert_eq!(
                 error,
                 ProtocolError::OutputTooSmall {

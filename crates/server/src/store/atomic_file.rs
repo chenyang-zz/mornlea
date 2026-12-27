@@ -1,5 +1,3 @@
-//! Standalone save files under an exclusively owned world root.
-
 use crate::core::contracts::{
     IoFaultPoint, LoadedValue, Operation, OwnedSnapshot, SaveKey, SaveValue, ServerError,
     StorageFailure,

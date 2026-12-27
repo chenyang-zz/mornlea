@@ -490,6 +490,15 @@ impl ActorPersistence for IdlePersistence {
     fn flush(&mut self, _family: SaveKey, _deadline: Deadline) -> Result<FlushReport, ServerError> {
         Ok(FlushReport::default())
     }
+
+    fn flush_authority(
+        &mut self,
+        _authority: &mut AuthorityState,
+        family: SaveKey,
+        deadline: Deadline,
+    ) -> Result<FlushReport, ServerError> {
+        self.flush(family, deadline)
+    }
 }
 
 struct IdleMcp;
@@ -1045,8 +1054,9 @@ fn slow_receiver_isolated() {
             .close_slow_receiver(slow_id, &mut harness.endpoint),
     );
     assert_eq!(reason, CloseReason::SlowReceiver);
-    assert!(
-        harness.server.pending_control_frames(slow_id).is_empty(),
+    assert_eq!(
+        harness.server.pending_control_len(slow_id),
+        Some(0),
         "no disconnect frame is appended on the slow-receiver close"
     );
 

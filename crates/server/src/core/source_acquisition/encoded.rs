@@ -3,7 +3,6 @@ use crate::core::source_encoding::SourceSnapshotEncoding;
 use crate::core::state::SourceTickContinuation;
 use std::time::Instant;
 
-/// Nonblocking progress of the same retained reduction.
 #[allow(clippy::large_enum_variant)]
 pub enum SourceAcquisitionPoll {
     Pending,
@@ -83,7 +82,7 @@ impl<B: DiskBackend> SourceAcquisitionPending<'_, B> {
                 let poll = self.poll;
                 self.continuation
                     .complete_encoded_with(|state, goals, publication| {
-                        admit_source_starts(
+                        admit_source_starts(SourceStartRequest {
                             driver,
                             goals,
                             state,
@@ -92,7 +91,7 @@ impl<B: DiskBackend> SourceAcquisitionPending<'_, B> {
                             publication,
                             poll,
                             deadline,
-                        )
+                        })
                     })
                     .map(SourceAcquisitionPoll::Ready)
             }

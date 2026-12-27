@@ -98,17 +98,29 @@ pub(super) struct BuiltFrame {
     pub(super) audio: AudioDedupDelta,
 }
 
-#[allow(clippy::too_many_arguments)]
+pub(super) struct FrameInputs<'a> {
+    pub(super) phase: SessionPhase,
+    pub(super) player_id: Option<PlayerId>,
+    pub(super) terminal: Option<CloseReason>,
+    pub(super) terrain: Vec<TerrainRecord>,
+    pub(super) lifecycle: Vec<LifecycleRecord>,
+    pub(super) emit_player: bool,
+    pub(super) confirmations: &'a [(u64, ClientIntentKind, Option<u64>)],
+}
+
 pub(super) fn complete(
     view: &ProjectionView<'_>,
-    phase: SessionPhase,
-    player_id: Option<PlayerId>,
-    terminal: Option<CloseReason>,
-    terrain: Vec<TerrainRecord>,
-    lifecycle: Vec<LifecycleRecord>,
-    emit_player: bool,
-    confirmations: &[(u64, ClientIntentKind, Option<u64>)],
+    inputs: FrameInputs<'_>,
 ) -> Result<BuiltFrame, ClientError> {
+    let FrameInputs {
+        phase,
+        player_id,
+        terminal,
+        terrain,
+        lifecycle,
+        emit_player,
+        confirmations,
+    } = inputs;
     let revision = view.frame_revision();
     let session = vec![SessionRecord::try_new(
         RecordHeader::try_new(view.frame_epoch(), revision, None, FamilyOperation::Upsert)?,

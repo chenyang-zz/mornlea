@@ -1,5 +1,3 @@
-//! Private authority state and the checked contracts rule modules consume.
-
 pub mod acquisition;
 pub(crate) mod actor_motion;
 pub(crate) mod actor_navigation;

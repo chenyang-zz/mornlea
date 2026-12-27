@@ -27,7 +27,6 @@ impl ConfigPaths {
     }
 }
 
-/// Resolves the platform user config directory.
 pub fn user_config_dir(getenv: impl Fn(&str) -> Option<OsString>) -> Result<PathBuf, ConfigError> {
     let get = |name: &str| getenv(name).filter(|value| !value.is_empty());
     if cfg!(windows) {
@@ -60,7 +59,6 @@ pub fn user_config_dir(getenv: impl Fn(&str) -> Option<OsString>) -> Result<Path
 }
 
 impl RuntimeConfig {
-    /// Resolves and loads the default config file read-only.
     pub fn resolve() -> Result<Self, ConfigError> {
         let config = Self::resolve_paths(&ConfigPaths::from_env()?)?;
         config.emit_warnings();

@@ -118,16 +118,16 @@ impl ViewFixture {
     fn new(epoch: SessionEpoch, revision: ConfirmedRevision) -> Self {
         Self {
             input: InputProjectionState::try_new(1).expect("input projection state"),
-            player: PlayerProjectionState::try_new(
+            player: PlayerProjectionState::try_new(client::prediction::PlayerProjectionParts {
                 epoch,
                 revision,
-                Pose::try_new([0.0, 64.0, 0.0], 0.0, 0.0).expect("finite pose"),
-                None,
-                Vec::new(),
-                None,
-                None,
-                MovementIntent::try_new(None, false).expect("movement intent"),
-            )
+                confirmed_pose: Pose::try_new([0.0, 64.0, 0.0], 0.0, 0.0).expect("finite pose"),
+                predicted_pose: None,
+                journal: Vec::new(),
+                correction: None,
+                look_ray: None,
+                movement: MovementIntent::try_new(None, false).expect("movement intent"),
+            })
             .expect("player projection state"),
             audio: AudioProjectionState::try_new().expect("audio projection state"),
             lifecycle: LifecycleProjectionState::try_new(1).expect("lifecycle projection state"),
@@ -144,17 +144,21 @@ impl ViewFixture {
     fn with_divergent_local_state(epoch: SessionEpoch, revision: ConfirmedRevision) -> Self {
         let mut fixture = Self::new(epoch, revision);
         fixture.input = InputProjectionState::try_new(77).expect("input projection state");
-        fixture.player = PlayerProjectionState::try_new(
-            epoch,
-            revision,
-            Pose::try_new([12.0, 70.0, -4.0], 1.25, -0.5).expect("finite divergent pose"),
-            Some(Pose::try_new([12.5, 70.0, -4.0], 1.25, -0.5).expect("finite predicted pose")),
-            Vec::new(),
-            None,
-            None,
-            MovementIntent::try_new(None, true).expect("movement intent"),
-        )
-        .expect("player projection state");
+        fixture.player =
+            PlayerProjectionState::try_new(client::prediction::PlayerProjectionParts {
+                epoch,
+                revision,
+                confirmed_pose: Pose::try_new([12.0, 70.0, -4.0], 1.25, -0.5)
+                    .expect("finite divergent pose"),
+                predicted_pose: Some(
+                    Pose::try_new([12.5, 70.0, -4.0], 1.25, -0.5).expect("finite predicted pose"),
+                ),
+                journal: Vec::new(),
+                correction: None,
+                look_ray: None,
+                movement: MovementIntent::try_new(None, true).expect("movement intent"),
+            })
+            .expect("player projection state");
         fixture.lifecycle = LifecycleProjectionState::try_new(9).expect("lifecycle state");
         fixture
     }
@@ -166,19 +170,19 @@ impl ViewFixture {
         epoch: SessionEpoch,
         revision: ConfirmedRevision,
     ) -> ProjectionView<'a> {
-        ProjectionView::try_new(
+        ProjectionView::try_new(client::presentation::ProjectionViewParts {
             mirror,
             observations,
-            &self.input,
-            &self.player,
-            &self.audio,
-            &self.lifecycle,
-            &self.diagnostics,
-            epoch,
-            revision,
-            5,
-            &self.limits,
-        )
+            input: &self.input,
+            player: &self.player,
+            audio: &self.audio,
+            lifecycle: &self.lifecycle,
+            diagnostics: &self.diagnostics,
+            frame_epoch: epoch,
+            frame_revision: revision,
+            frame_index: 5,
+            limits: &self.limits,
+        })
         .expect("projection view")
     }
 

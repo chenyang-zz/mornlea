@@ -162,17 +162,20 @@ impl AuthorityState {
             bytes
         }
         self.companion.runner_action_serial = self.companion.runner_action_serial.saturating_add(1);
-        CompanionActionEnvelope::try_new(
-            companion,
-            self.next_tick,
-            AgentRequestId::try_from_bytes(runner_uuid(0x52, self.companion.runner_action_serial))?,
-            RunId::try_from_bytes(runner_uuid(0x72, generation))?,
-            SnapshotId::try_from_bytes(runner_uuid(0x73, generation))?,
+        CompanionActionEnvelope::try_new(CompanionActionEnvelopeParts {
+            companion_id: companion,
+            source_tick: self.next_tick,
+            request_id: AgentRequestId::try_from_bytes(runner_uuid(
+                0x52,
+                self.companion.runner_action_serial,
+            ))?,
+            run_id: RunId::try_from_bytes(runner_uuid(0x72, generation))?,
+            snapshot_id: SnapshotId::try_from_bytes(runner_uuid(0x73, generation))?,
             generation,
-            1,
-            [0; 32],
+            attempt: 1,
+            snapshot_digest: [0; 32],
             action,
-        )
+        })
     }
 }
 impl AuthorityState {

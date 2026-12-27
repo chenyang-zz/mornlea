@@ -178,7 +178,7 @@ fn snow_candidate(s: Surface) -> Option<(Biome, depth::BiomeDistances)> {
     }
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Biome {
     Snowy,
     FrozenOcean,
@@ -204,11 +204,41 @@ impl Biome {
     }
 }
 
+const COLD_THRESHOLD: i32 = -4500;
+const COAST_THRESHOLD: i32 = -1100;
+const INLAND_THRESHOLD: i32 = 300;
+const FAR_INLAND_THRESHOLD: i32 = 3000;
+const EROSION_THRESHOLDS: [i32; 6] = [-7799, -3750, -2225, 500, 4500, 5500];
+const RIDGE_THRESHOLDS: [i32; 12] = [
+    -9333, -7666, -5666, -4000, -2666, -500, 500, 2666, 4000, 5666, 7666, 9333,
+];
+const POSITIVE_VALLEY_RIDGE: usize = 7;
+const PEAK_RIDGES: [usize; 2] = [2, 10];
+const VALLEY_RIDGES: [usize; 3] = [5, 6, 7];
+const HIGH_RIDGES: [usize; 6] = [1, 2, 3, 9, 10, 11];
+
+fn is_cold(temperature: i32, ridge: usize) -> bool {
+    temperature < COLD_THRESHOLD
+        || (temperature == COLD_THRESHOLD && ridge == POSITIVE_VALLEY_RIDGE)
+}
+
+fn is_coast(continentalness: i32, cold: bool) -> bool {
+    continentalness < COAST_THRESHOLD || (continentalness == COAST_THRESHOLD && !cold)
+}
+
+fn erosion_band(erosion: i32) -> usize {
+    EROSION_THRESHOLDS.partition_point(|&threshold| erosion >= threshold)
+}
+
+fn ridge_band(ridge: i32) -> usize {
+    RIDGE_THRESHOLDS
+        .partition_point(|&threshold| ridge > threshold || (ridge == threshold && threshold < 0))
+}
+
 fn biome([t, h, c, e, w]: [i32; 5]) -> Biome {
     use Biome::*;
-    // Resolve shared edges without depending on the worker's previous query.
-    // The positive valley bank retains its frozen river at the cold threshold.
-    let cold = t < -4500 || (t == -4500 && (501..=2666).contains(&w));
+    let ridge = ridge_band(w);
+    let cold = is_cold(t, ridge);
     if c < -1900 {
         return if !cold || c < -10500 {
             Mild
@@ -218,17 +248,13 @@ fn biome([t, h, c, e, w]: [i32; 5]) -> Biome {
             FrozenOcean
         };
     }
-    let coast = c < -1100 || (c == -1100 && !cold);
-    let inland = c >= 300;
-    let far = c >= 3000;
-    let erosion = [-7799, -3750, -2225, 500, 4500, 5500].partition_point(|&a| e >= a);
-    let ridge = [
-        -9333, -7666, -5666, -4000, -2666, -500, 500, 2666, 4000, 5666, 7666, 9333,
-    ]
-    .partition_point(|&a| w > a || (w == a && a < 0));
-    let peak = matches!(ridge, 2 | 10);
-    let valley = matches!(ridge, 5..=7);
-    let high = matches!(ridge, 1..=3 | 9..=11);
+    let coast = is_coast(c, cold);
+    let inland = c >= INLAND_THRESHOLD;
+    let far = c >= FAR_INLAND_THRESHOLD;
+    let erosion = erosion_band(e);
+    let peak = PEAK_RIDGES.contains(&ridge);
+    let valley = VALLEY_RIDGES.contains(&ridge);
+    let high = HIGH_RIDGES.contains(&ridge);
     if coast && erosion <= 2 && matches!(ridge, 0 | 4 | 5 | 7 | 8 | 12) {
         return Windy;
     }
@@ -310,5 +336,59 @@ mod tests {
         ] {
             assert_eq!(snow_at(seed, pos), expected, "{seed} {pos:?}");
         }
+    }
+
+    #[test]
+    fn cold_threshold_edge_keeps_positive_valley_bank_frozen() {
+        for (coords, expected) in [
+            ([-4500, 0, -2000, -5000, 500], Biome::Mild),
+            ([-4500, 0, -2000, -5000, 501], Biome::FrozenOcean),
+            ([-4500, 0, -2000, -5000, 1500], Biome::FrozenOcean),
+            ([-4500, 0, -2000, -5000, 2666], Biome::FrozenOcean),
+            ([-4500, 0, -2000, -5000, 2667], Biome::Mild),
+            ([-4500, 0, -2000, -5000, -1000], Biome::Mild),
+            ([-4500, 0, -2000, -5000, 0], Biome::Mild),
+            ([-4501, 0, -2000, -5000, 500], Biome::FrozenOcean),
+            ([-4501, 0, -2000, -5000, 2667], Biome::FrozenOcean),
+        ] {
+            assert_eq!(biome(coords), expected, "{coords:?}");
+        }
+    }
+
+    #[test]
+    fn coast_threshold_at_minus_1100_depends_on_cold_bank() {
+        for (coords, expected) in [
+            ([-5000, 0, -1100, -8000, -9500], Biome::Snowy),
+            ([-5000, 0, -1101, -8000, -9500], Biome::Windy),
+            ([0, 0, -1100, -8000, -9500], Biome::Windy),
+            ([0, 0, -1099, -8000, -9500], Biome::Snowy),
+        ] {
+            assert_eq!(biome(coords), expected, "{coords:?}");
+        }
+    }
+
+    #[test]
+    fn snow_queries_do_not_depend_on_query_order() {
+        let seed = 12345;
+        let points = [
+            [1931, 66, 1536],
+            [1931, 67, 1536],
+            [1931, 94, 1536],
+            [-30027, 79, -13959],
+            [-3613, 74, -4457],
+            [20758, 106, 14079],
+            [-2617, 94, -22486],
+            [-19761, 87, -32105],
+            [-19463, 100, -12438],
+        ];
+        let forward = std::thread::spawn(move || points.map(|pos| snow_at(seed, pos)));
+        let backward = std::thread::spawn(move || {
+            let mut order = points;
+            order.reverse();
+            let mut results = order.map(|pos| snow_at(seed, pos));
+            results.reverse();
+            results
+        });
+        assert_eq!(forward.join().unwrap(), backward.join().unwrap());
     }
 }

@@ -153,17 +153,17 @@ pub(super) fn settle_player_death(
                 .chain(after.slots.iter_mut())
                 .chain(after.armor.iter_mut())
             {
-                drop_player_stack(
-                    &mut rehearsal,
-                    key,
+                drop_player_stack(DeathDrop {
+                    rehearsal: &mut rehearsal,
+                    actor: key,
                     tick,
-                    record.dimension,
+                    dimension: record.dimension,
                     block,
                     candidate,
                     stack,
-                    player_delay,
-                    &mut drops,
-                );
+                    pickup_delay: player_delay,
+                    drops: &mut drops,
+                });
             }
         }
     }

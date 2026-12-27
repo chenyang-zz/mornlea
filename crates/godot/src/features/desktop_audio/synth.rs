@@ -11,7 +11,6 @@ use crate::features::frame_admitted;
 pub(crate) const SAMPLE_RATE: i32 = 22_050;
 pub(crate) const POOL_2D_SIZE: usize = 8;
 pub(crate) const POOL_3D_SIZE: usize = 8;
-pub(crate) const MAX_SPATIAL_DISTANCE: f32 = 32.0;
 
 const CUE_UI_CLICK: u16 = 0;
 const CUE_MINING_BREAK: u16 = 1;
@@ -175,31 +174,6 @@ pub(crate) fn pcm_to_le_bytes(samples: &[i16]) -> Vec<u8> {
         bytes.extend_from_slice(&sample.to_le_bytes());
     }
     bytes
-}
-
-pub(crate) fn linear_attenuation_gain(
-    listener: [f32; 3],
-    source: [f32; 3],
-    base_gain: f32,
-    max_distance: f32,
-) -> f32 {
-    if !base_gain.is_finite()
-        || base_gain <= 0.0
-        || !max_distance.is_finite()
-        || max_distance <= 0.0
-    {
-        return 0.0;
-    }
-    let dx = source[0] - listener[0];
-    let dy = source[1] - listener[1];
-    let dz = source[2] - listener[2];
-    let dist_sq = dx * dx + dy * dy + dz * dz;
-    if !dist_sq.is_finite() {
-        return 0.0;
-    }
-    let dist = dist_sq.sqrt();
-    let falloff = (1.0 - dist / max_distance).clamp(0.0, 1.0);
-    (base_gain * falloff).clamp(0.0, 2.0)
 }
 
 pub(crate) fn linear_to_db(gain: f32) -> f32 {

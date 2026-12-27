@@ -17,13 +17,6 @@ use client::session::login::LoginSession;
 use domain::PlayerId;
 use protocol::{LoginStart, LoginSuccess, ServerPacket, write_frame};
 
-enum Driver {
-    Double,
-    Provider,
-}
-
-const DRIVER: Driver = Driver::Provider;
-
 const WAIT: Duration = Duration::from_secs(5);
 
 fn identity() -> ClientIdentity {
@@ -94,15 +87,11 @@ struct UnderTest {
     double: Option<Arc<MemoryConnectorDouble>>,
     provider: Option<Arc<MemoryConnector>>,
     peer: Option<MemoryPeer>,
-    sent_seen: usize,
 }
 
 impl UnderTest {
     fn new() -> Self {
-        match DRIVER {
-            Driver::Double => Self::double(),
-            Driver::Provider => Self::provider(),
-        }
+        Self::provider()
     }
 
     fn double() -> Self {
@@ -112,7 +101,6 @@ impl UnderTest {
             double: Some(Arc::new(MemoryConnectorDouble::new())),
             provider: None,
             peer: None,
-            sent_seen: 0,
         }
     }
 
@@ -125,7 +113,6 @@ impl UnderTest {
             double: None,
             provider: Some(provider),
             peer: Some(peer),
-            sent_seen: 0,
         }
     }
 
@@ -174,24 +161,11 @@ impl UnderTest {
     }
 
     fn sent_depth(&self) -> usize {
-        match (&self.double, &self.peer) {
-            (Some(double), None) => double.sent().len(),
-            (None, Some(peer)) => peer.sent_depth(),
-            _ => panic!("one driver"),
-        }
+        self.peer.as_ref().expect("provider peer").sent_depth()
     }
 
     fn take_sent(&mut self) -> Vec<Vec<u8>> {
-        match (&self.double, &self.peer) {
-            (Some(double), None) => {
-                let sent = double.sent();
-                let fresh = sent[self.sent_seen..].to_vec();
-                self.sent_seen = sent.len();
-                fresh
-            }
-            (None, Some(peer)) => peer.drain_sent(),
-            _ => panic!("one driver"),
-        }
+        self.peer.as_mut().expect("provider peer").drain_sent()
     }
 
     fn drain(
@@ -199,23 +173,7 @@ impl UnderTest {
         ticket: TransportTicket,
         work: ClientWorkBudget,
     ) -> Result<Vec<Vec<u8>>, ClientError> {
-        match DRIVER {
-            Driver::Provider => drain_frames(self.connector(), ticket, work),
-            Driver::Double => {
-                if usize::from(work.messages()) > usize::from(ClientWorkBudget::MAX_PER_STEP) {
-                    return Err(ClientError::Capacity);
-                }
-                let mut drained = Vec::new();
-                while drained.len() < usize::from(work.messages()) {
-                    match self.connector().poll(ticket) {
-                        TransportPoll::Frame(bytes) => drained.push(bytes),
-                        TransportPoll::Pending | TransportPoll::Connected => break,
-                        TransportPoll::Closed(error) => return Err(error),
-                    }
-                }
-                Ok(drained)
-            }
-        }
+        drain_frames(self.connector(), ticket, work)
     }
 }
 

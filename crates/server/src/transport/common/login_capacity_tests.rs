@@ -3,7 +3,7 @@ use crate::contracts::{ServerLimits, TransportKind};
 use crate::core::contracts::MAX_PLAYERS;
 use crate::state::AuthorityState;
 use domain::PlayerId;
-use protocol::{LoginStart, admit_login};
+use protocol::{LoginStart, admit_login, encode_uvarint};
 
 fn login(tag: u8) -> protocol::AdmittedLogin {
     let mut id = [0; 16];
@@ -12,6 +12,14 @@ fn login(tag: u8) -> protocol::AdmittedLogin {
     id[8] = 128;
     let start = LoginStart::new(PlayerId::try_from_bytes(id).unwrap(), "Ada", 8).unwrap();
     admit_login(LoginStart::decode_inbound(&start.encode().unwrap()).unwrap()).unwrap()
+}
+
+#[test]
+fn frame_prefix_bound_matches_canonical_uvarint() {
+    assert_eq!(
+        MAX_FRAME_PREFIX_BYTES,
+        encode_uvarint(MAX_FRAME_BYTES).len()
+    );
 }
 
 #[test]

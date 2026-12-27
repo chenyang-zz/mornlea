@@ -232,17 +232,17 @@ fn companion_envelope(
     tag: u8,
     action: CompanionAction,
 ) -> CompanionActionEnvelope {
-    CompanionActionEnvelope::try_new(
-        id,
-        0,
-        AgentRequestId::try_from_bytes(uuid(tag)).expect("request id"),
-        RunId::try_from_bytes(uuid(tag + 1)).expect("run id"),
-        SnapshotId::try_from_bytes(uuid(tag + 2)).expect("snapshot id"),
-        1,
-        1,
-        [0u8; 32],
+    CompanionActionEnvelope::try_new(CompanionActionEnvelopeParts {
+        companion_id: id,
+        source_tick: 0,
+        request_id: AgentRequestId::try_from_bytes(uuid(tag)).expect("request id"),
+        run_id: RunId::try_from_bytes(uuid(tag + 1)).expect("run id"),
+        snapshot_id: SnapshotId::try_from_bytes(uuid(tag + 2)).expect("snapshot id"),
+        generation: 1,
+        attempt: 1,
+        snapshot_digest: [0u8; 32],
         action,
-    )
+    })
     .expect("companion envelope")
 }
 

@@ -1,5 +1,3 @@
-//! Bounded restoration progress without actor, scheduling or publication ownership.
-
 use super::actor_placement::{
     PlacementWorld, RestoreCandidate, SpawnColumn, SpawnSite, SpawnTier, candidate_chunks,
     scan_spawn_column, spawn_chunk_keys, spawn_columns, validate_restore,

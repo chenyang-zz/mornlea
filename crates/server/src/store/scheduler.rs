@@ -1,5 +1,3 @@
-//! Autosave scheduling layer over [`StoreMailbox`](super::mailbox::StoreMailbox).
-
 use domain::PlayerId;
 use std::collections::HashMap;
 
@@ -13,7 +11,6 @@ use crate::core::shutdown::flush_phase;
 use crate::core::state::AuthorityState;
 use crate::store::mailbox::StoreMailbox;
 
-/// Checked autosave, retry backoff, and backpressure configuration.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct SchedulerConfig {
     autosave_interval: u64,
@@ -124,7 +121,6 @@ struct TrackedSubmit {
     kind: TrackedKind,
 }
 
-/// Autosave, retry, backpressure, and flush scheduler over [`StoreMailbox`].
 pub struct AutosaveScheduler<B: DiskBackend> {
     store: StoreMailbox<B>,
     config: SchedulerConfig,

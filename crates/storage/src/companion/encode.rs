@@ -42,7 +42,6 @@ pub fn encode_into(save: &CompanionSave, dst: &mut [u8]) -> StorageResult<usize>
     Ok(needed)
 }
 
-/// Encodes a companion aggregate into its canonical on-disk form.
 pub fn encode(save: &CompanionSave) -> StorageResult<Vec<u8>> {
     let needed = encoded_len(save)?;
     let mut bytes = vec![0u8; needed];

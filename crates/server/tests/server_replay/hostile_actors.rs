@@ -89,7 +89,6 @@ fn uuid_bytes(tag: u8) -> [u8; 16] {
     bytes
 }
 
-#[allow(clippy::too_many_arguments)]
 fn player_actor(session: SessionKey, player_tag: u8, position: [f32; 3]) -> ActorRecord {
     let mut body = storage::PlayerSave {
         player_id: StoredPlayerId::from_bytes(uuid_bytes(player_tag)),
@@ -137,19 +136,18 @@ fn player_actor(session: SessionKey, player_tag: u8, position: [f32; 3]) -> Acto
 }
 
 fn hostile_actor(id: u64, position: [f32; 3], kind: u8) -> ActorRecord {
-    hostile_actor_with(
+    hostile_actor_with(HostileActorParts {
         id,
         position,
         kind,
-        0,
-        0,
-        false,
-        StoredPlayerId::from_bytes([0u8; 16]),
-    )
+        fire_ticks: 0,
+        no_action_ticks: 0,
+        has_target: false,
+        target: StoredPlayerId::from_bytes([0u8; 16]),
+    })
 }
 
-#[allow(clippy::too_many_arguments)]
-fn hostile_actor_with(
+struct HostileActorParts {
     id: u64,
     position: [f32; 3],
     kind: u8,
@@ -157,7 +155,18 @@ fn hostile_actor_with(
     no_action_ticks: u16,
     has_target: bool,
     target: StoredPlayerId,
-) -> ActorRecord {
+}
+
+fn hostile_actor_with(parts: HostileActorParts) -> ActorRecord {
+    let HostileActorParts {
+        id,
+        position,
+        kind,
+        fire_ticks,
+        no_action_ticks,
+        has_target,
+        target,
+    } = parts;
     let body = HostileMob {
         id,
         dimension: 0,
@@ -655,15 +664,15 @@ fn night_tie_capacity_distance() {
         &mut context,
         &[
             player_actor(anchor, 1, [0.5, 1.0, 0.5]),
-            hostile_actor_with(
-                25,
-                [31.5, 1.0, 0.5],
-                NIGHTWALKER,
-                0,
-                599,
-                false,
-                StoredPlayerId::from_bytes([0u8; 16]),
-            ),
+            hostile_actor_with(HostileActorParts {
+                id: 25,
+                position: [31.5, 1.0, 0.5],
+                kind: NIGHTWALKER,
+                fire_ticks: 0,
+                no_action_ticks: 599,
+                has_target: false,
+                target: StoredPlayerId::from_bytes([0u8; 16]),
+            }),
         ],
     );
     provider::run(&mut context, burn_call()).expect("within-32 tick");
@@ -706,15 +715,15 @@ fn night_tie_capacity_distance() {
         &mut context,
         &[
             player_actor(anchor, 1, [0.5, 1.0, 0.5]),
-            hostile_actor_with(
-                24,
-                [130.5, 1.0, 0.5],
-                NIGHTWALKER,
-                0,
-                0,
-                false,
-                StoredPlayerId::from_bytes([0u8; 16]),
-            ),
+            hostile_actor_with(HostileActorParts {
+                id: 24,
+                position: [130.5, 1.0, 0.5],
+                kind: NIGHTWALKER,
+                fire_ticks: 0,
+                no_action_ticks: 0,
+                has_target: false,
+                target: StoredPlayerId::from_bytes([0u8; 16]),
+            }),
         ],
     );
     provider::run(&mut context, burn_call()).expect("far despawn tick");
@@ -1619,15 +1628,15 @@ fn walker_attack_stop_unchanged() {
 }
 
 fn burn_health_actor(id: u64, health: u8, fire_ticks: u16) -> ActorRecord {
-    let mut record = hostile_actor_with(
+    let mut record = hostile_actor_with(HostileActorParts {
         id,
-        [2.5, 1.0, 2.5],
-        NIGHTWALKER,
+        position: [2.5, 1.0, 2.5],
+        kind: NIGHTWALKER,
         fire_ticks,
-        17,
-        false,
-        StoredPlayerId::from_bytes([0; 16]),
-    );
+        no_action_ticks: 17,
+        has_target: false,
+        target: StoredPlayerId::from_bytes([0; 16]),
+    });
     record.survival = SurvivalState::try_new(SurvivalStateParts {
         health,
         oxygen: 17,
@@ -1958,24 +1967,24 @@ fn geometry_burn_refusal_preserves_entire_batch() {
         stage_actors(
             &mut ctx,
             &[
-                hostile_actor_with(
-                    21,
-                    [0.5, 40.0, 0.5],
-                    NIGHTWALKER,
-                    20,
-                    7,
-                    false,
-                    StoredPlayerId::from_bytes([0; 16]),
-                ),
-                hostile_actor_with(
-                    22,
-                    pos,
-                    NIGHTWALKER,
-                    20,
-                    599,
-                    false,
-                    StoredPlayerId::from_bytes([0; 16]),
-                ),
+                hostile_actor_with(HostileActorParts {
+                    id: 21,
+                    position: [0.5, 40.0, 0.5],
+                    kind: NIGHTWALKER,
+                    fire_ticks: 20,
+                    no_action_ticks: 7,
+                    has_target: false,
+                    target: StoredPlayerId::from_bytes([0; 16]),
+                }),
+                hostile_actor_with(HostileActorParts {
+                    id: 22,
+                    position: pos,
+                    kind: NIGHTWALKER,
+                    fire_ticks: 20,
+                    no_action_ticks: 599,
+                    has_target: false,
+                    target: StoredPlayerId::from_bytes([0; 16]),
+                }),
             ],
         );
         for y in 41..320 {

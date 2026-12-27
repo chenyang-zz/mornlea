@@ -96,46 +96,44 @@ impl ViewFixture {
     fn new(epoch_value: u64, revision: u64) -> Self {
         Self {
             input: InputProjectionState::try_new(1).expect("input projection state"),
-            player: PlayerProjectionState::try_new(
-                epoch(epoch_value),
-                ConfirmedRevision::new(revision),
-                Pose::try_new([0.0, 64.0, 0.0], 0.0, 0.0).expect("finite pose"),
-                None,
-                Vec::new(),
-                None,
-                None,
-                MovementIntent::try_new(None, false).expect("movement intent"),
-            )
+            player: PlayerProjectionState::try_new(client::prediction::PlayerProjectionParts {
+                epoch: epoch(epoch_value),
+                revision: ConfirmedRevision::new(revision),
+                confirmed_pose: Pose::try_new([0.0, 64.0, 0.0], 0.0, 0.0).expect("finite pose"),
+                predicted_pose: None,
+                journal: Vec::new(),
+                correction: None,
+                look_ray: None,
+                movement: MovementIntent::try_new(None, false).expect("movement intent"),
+            })
             .expect("player projection state"),
             audio: AudioProjectionState::try_new().expect("audio projection state"),
             lifecycle: LifecycleProjectionState::try_new(1).expect("lifecycle projection state"),
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
     fn view<'a>(
         &'a self,
         diagnostics: &'a DiagnosticProjectionState,
         mirror: &'a ConfirmedMirror,
         observations: &'a [AcceptedObservation],
-        frame_epoch: SessionEpoch,
         frame_revision: ConfirmedRevision,
         frame_index: u64,
         limits: &'a ClientLimits,
     ) -> ProjectionView<'a> {
-        ProjectionView::try_new(
+        ProjectionView::try_new(client::presentation::ProjectionViewParts {
             mirror,
             observations,
-            &self.input,
-            &self.player,
-            &self.audio,
-            &self.lifecycle,
+            input: &self.input,
+            player: &self.player,
+            audio: &self.audio,
+            lifecycle: &self.lifecycle,
             diagnostics,
-            frame_epoch,
+            frame_epoch: mirror.epoch(),
             frame_revision,
             frame_index,
             limits,
-        )
+        })
         .expect("projection view")
     }
 }
@@ -177,7 +175,6 @@ fn record_carries_identity_correlation_and_counter_snapshots_only() {
         &state,
         &mirror,
         &observations,
-        epoch(EPOCH),
         ConfirmedRevision::new(9),
         5,
         &limits,
@@ -221,15 +218,7 @@ fn queue_saturation_counts_once_per_event_not_per_poll() {
     let fixture = ViewFixture::new(EPOCH, 4);
     let mirror = pending_mirror(EPOCH);
     let limits = ClientLimits::try_new().expect("frozen limits");
-    let view = fixture.view(
-        &state,
-        &mirror,
-        &[],
-        epoch(EPOCH),
-        ConfirmedRevision::new(4),
-        12,
-        &limits,
-    );
+    let view = fixture.view(&state, &mirror, &[], ConfirmedRevision::new(4), 12, &limits);
     let first = project_diagnostics(&view).expect("first poll projects");
     assert_eq!(first.len(), 1);
     assert_eq!(first[0].queue_high_water(), &queues(3, 0, 0));
@@ -246,7 +235,6 @@ fn queue_saturation_counts_once_per_event_not_per_poll() {
         &next_state,
         &mirror,
         &[],
-        epoch(EPOCH),
         ConfirmedRevision::new(4),
         13,
         &limits,
@@ -273,7 +261,6 @@ fn reset_clears_epoch_scoped_counters_under_the_new_epoch() {
         &state,
         &old_mirror,
         &[],
-        epoch(EPOCH),
         ConfirmedRevision::new(3),
         2,
         &limits,
@@ -291,7 +278,6 @@ fn reset_clears_epoch_scoped_counters_under_the_new_epoch() {
         &reset_state,
         &new_mirror,
         &[],
-        owner.epoch,
         ConfirmedRevision::new(0),
         3,
         &limits,
@@ -329,15 +315,7 @@ fn unset_producer_identity_rejects_typed() {
         let state =
             DiagnosticProjectionState::try_new(identity, QueueCounters::default(), rejected(1, 0))
                 .expect("checked state");
-        let view = fixture.view(
-            &state,
-            &mirror,
-            &[],
-            epoch(EPOCH),
-            ConfirmedRevision::new(2),
-            1,
-            &limits,
-        );
+        let view = fixture.view(&state, &mirror, &[], ConfirmedRevision::new(2), 1, &limits);
         assert_eq!(
             project_diagnostics(&view),
             Err(ClientError::InvalidInput),
@@ -349,15 +327,7 @@ fn unset_producer_identity_rejects_typed() {
     let state =
         DiagnosticProjectionState::try_new(attributed, QueueCounters::default(), rejected(1, 0))
             .expect("checked state");
-    let view = fixture.view(
-        &state,
-        &mirror,
-        &[],
-        epoch(EPOCH),
-        ConfirmedRevision::new(2),
-        1,
-        &limits,
-    );
+    let view = fixture.view(&state, &mirror, &[], ConfirmedRevision::new(2), 1, &limits);
     assert!(
         project_diagnostics(&view).is_ok(),
         "an attributed identity projects"
@@ -375,15 +345,7 @@ fn saturated_counter_publishes_incomplete_evidence_without_wrap() {
     let fixture = ViewFixture::new(EPOCH, 6);
     let mirror = pending_mirror(EPOCH);
     let limits = ClientLimits::try_new().expect("frozen limits");
-    let view = fixture.view(
-        &state,
-        &mirror,
-        &[],
-        epoch(EPOCH),
-        ConfirmedRevision::new(6),
-        9,
-        &limits,
-    );
+    let view = fixture.view(&state, &mirror, &[], ConfirmedRevision::new(6), 9, &limits);
     let records = project_diagnostics(&view).expect("a saturated snapshot still publishes");
     assert_eq!(records.len(), 1);
     assert_eq!(
@@ -403,7 +365,6 @@ fn saturated_counter_publishes_incomplete_evidence_without_wrap() {
         &next_state,
         &mirror,
         &[],
-        epoch(EPOCH),
         ConfirmedRevision::new(6),
         10,
         &limits,
@@ -425,15 +386,7 @@ fn oversized_record_rejects_and_keeps_the_previous_publication() {
     let fixture = ViewFixture::new(EPOCH, 8);
     let mirror = pending_mirror(EPOCH);
     let limits = ClientLimits::try_new().expect("frozen limits");
-    let view = fixture.view(
-        &state,
-        &mirror,
-        &[],
-        epoch(EPOCH),
-        ConfirmedRevision::new(8),
-        4,
-        &limits,
-    );
+    let view = fixture.view(&state, &mirror, &[], ConfirmedRevision::new(8), 4, &limits);
     let accepted = project_diagnostics(&view).expect("the frozen limits admit the record");
     assert_eq!(accepted.len(), 1);
 
@@ -452,15 +405,7 @@ fn oversized_record_rejects_and_keeps_the_previous_publication() {
         1,
     )
     .expect("tight but legal limits");
-    let oversize_view = fixture.view(
-        &state,
-        &mirror,
-        &[],
-        epoch(EPOCH),
-        ConfirmedRevision::new(8),
-        5,
-        &tight,
-    );
+    let oversize_view = fixture.view(&state, &mirror, &[], ConfirmedRevision::new(8), 5, &tight);
     assert_eq!(
         project_diagnostics(&oversize_view),
         Err(ClientError::Capacity),
@@ -480,15 +425,7 @@ fn pending_revision_zero_projects_the_local_record() {
     let fixture = ViewFixture::new(EPOCH, 0);
     let mirror = pending_mirror(EPOCH);
     let limits = ClientLimits::try_new().expect("frozen limits");
-    let view = fixture.view(
-        &state,
-        &mirror,
-        &[],
-        epoch(EPOCH),
-        ConfirmedRevision::new(0),
-        0,
-        &limits,
-    );
+    let view = fixture.view(&state, &mirror, &[], ConfirmedRevision::new(0), 0, &limits);
     let records = project_diagnostics(&view).expect("revision zero admits diagnostics");
     assert_eq!(records.len(), 1);
     assert_eq!(records[0].header().revision(), ConfirmedRevision::new(0));
