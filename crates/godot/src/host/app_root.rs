@@ -198,7 +198,6 @@ impl INode for MornleaAppRoot {
     }
 
     fn exit_tree(&mut self) {
-        // Drop child handles before Godot tears down the scene subtree.
         self.connect_overlay = None;
         if let Some(mut host) = self
             .base()

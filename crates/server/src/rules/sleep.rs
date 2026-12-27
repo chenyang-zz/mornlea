@@ -51,7 +51,6 @@ impl SleepRefusal {
     }
 }
 
-/// Outcome of attempting to enter a bed on one authority interaction.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum SleepEnterOutcome {
     Settled(PhaseReport, SleepState),
