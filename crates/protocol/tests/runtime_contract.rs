@@ -4002,8 +4002,15 @@ fn golden_chunk_snapshot() -> protocol::ChunkSnapshot {
         };
         sections.push(section);
     }
-    protocol::ChunkSnapshot::new(domain::Dimension::OVERWORLD, -3, 7, 19, sections)
-        .expect("golden snapshot")
+    protocol::ChunkSnapshot::new(
+        domain::Dimension::OVERWORLD,
+        -3,
+        7,
+        19,
+        sections,
+        protocol::uniform_biome_sections(0),
+    )
+    .expect("golden snapshot")
 }
 
 fn read_go_snapshot_fixture() -> Vec<u8> {
@@ -4024,8 +4031,8 @@ fn snapshot_envelope(decoded_length: u32, compressed: &[u8]) -> Vec<u8> {
 fn chunk_snapshot_round_trip_preserves_golden_bytes() {
     let snapshot = golden_chunk_snapshot();
     let logical = snapshot.encode_logical_checked().expect("golden logical");
-    assert_eq!(logical.len(), 86_295);
-    assert_eq!(snapshot.logical_size(), 86_295);
+    assert_eq!(logical.len(), 86_343);
+    assert_eq!(snapshot.logical_size(), 86_343);
     assert_eq!(&logical[0..4], &0i32.to_le_bytes());
     assert_eq!(&logical[4..8], &(-3i32).to_le_bytes());
     assert_eq!(&logical[8..12], &7i32.to_le_bytes());
@@ -4035,8 +4042,8 @@ fn chunk_snapshot_round_trip_preserves_golden_bytes() {
 
     let fixture = read_go_snapshot_fixture();
     let envelope = protocol::ChunkSnapshot::decode_envelope(&fixture).expect("fixture envelope");
-    assert_eq!(envelope.decoded_length(), 86_295);
-    assert_eq!(envelope.compressed().len(), 439);
+    assert_eq!(envelope.decoded_length(), 86_343);
+    assert_eq!(envelope.compressed().len(), 451);
     assert_eq!(envelope.decompress().expect("fixture logical"), logical);
     assert_eq!(
         protocol::ChunkSnapshot::decode(&fixture).expect("fixture decode"),
@@ -4070,7 +4077,7 @@ fn chunk_snapshot_round_trips_through_committed_fixture() {
     assert_eq!(&fixture_frame[5..9], &rust_frame[5..9]);
     assert_eq!(
         &fixture_frame[5..9],
-        &(86_295u32).to_le_bytes(),
+        &(86_343u32).to_le_bytes(),
         "frame content size must equal the logical length"
     );
     assert_eq!(
@@ -4078,7 +4085,7 @@ fn chunk_snapshot_round_trips_through_committed_fixture() {
         &rust_frame[rust_frame.len() - 4..],
         "xxhash-64 content checksum must match across implementations"
     );
-    assert_eq!(&reencoded[0..4], &(86_295u32).to_le_bytes());
+    assert_eq!(&reencoded[0..4], &(86_343u32).to_le_bytes());
 }
 
 #[test]
@@ -4225,6 +4232,17 @@ fn chunk_snapshot_rejects_malformed_logical_payload() {
             let at = offsets[3].first_word;
             let word = u64::from_le_bytes(data[at..at + 8].try_into().unwrap());
             data[at..at + 8].copy_from_slice(&(word | 1 << 60).to_le_bytes());
+        })),
+    });
+    let biome_offset = logical.len() - protocol::SECTIONS_PER_CHUNK * 2;
+    cases.push(MalformedLogicalCase {
+        name: "unknown biome storage",
+        mutate: MutateFn(Box::new(move |data: &mut Vec<u8>| data[biome_offset] = 2)),
+    });
+    cases.push(MalformedLogicalCase {
+        name: "unregistered biome ID",
+        mutate: MutateFn(Box::new(move |data: &mut Vec<u8>| {
+            data[biome_offset + 1] = domain::BIOME_ID_MAX
         })),
     });
     cases.push(MalformedLogicalCase {

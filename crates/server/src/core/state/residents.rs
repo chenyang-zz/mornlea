@@ -106,6 +106,7 @@ impl AuthorityState {
                 refused.push(session);
                 continue;
             };
+            let biome = self.resident_biome(actor.dimension, actor.motion.position().get());
             match super::super::player_publication::project(
                 tick,
                 record.last_input_sequence,
@@ -114,6 +115,7 @@ impl AuthorityState {
                 self.residents.runtimes.get(&key),
                 self.residents.mining.get(&key),
                 environment,
+                biome,
             ) {
                 Ok(state) => {
                     events.push(RoutedEvent::new(
@@ -134,6 +136,22 @@ impl AuthorityState {
             let _ = self.retire(session, CloseReason::InvalidPlay);
         }
         events
+    }
+
+    fn resident_biome(&self, dimension: Dimension, position: [f32; 3]) -> Option<domain::BiomeId> {
+        let pos = BlockPos::new(
+            crate::core::actor_motion::checked_floor(position[0]).ok()?,
+            crate::core::actor_motion::checked_floor(position[1]).ok()?,
+            crate::core::actor_motion::checked_floor(position[2]).ok()?,
+        );
+        if !(-64..320).contains(&pos.y()) {
+            return None;
+        }
+        let key = block_key(dimension, pos);
+        if self.acquisition.enabled() && !self.acquisition.available(key) {
+            return None;
+        }
+        self.residents.ready.get(&key)?.biome(pos)
     }
 
     /// Cloned resident tick state for inspection and replay assertions.

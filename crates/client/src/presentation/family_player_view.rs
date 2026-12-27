@@ -25,6 +25,19 @@ pub fn project_player_view(
         player.movement().control().copied(),
         player.movement().on_ground(),
     )?;
+    let biome = player.world_dimension().and_then(|dimension| {
+        let [x, y, z] = player
+            .predicted_pose()
+            .unwrap_or(player.confirmed_pose())
+            .position();
+        let to_block = |coord: f64| {
+            let floored = coord.floor();
+            (floored >= f64::from(i32::MIN) && floored <= f64::from(i32::MAX))
+                .then_some(floored as i32)
+        };
+        let pos = domain::BlockPos::new(to_block(x)?, to_block(y)?, to_block(z)?);
+        view.mirror().world().biome_at(dimension, pos)
+    });
     let record = PlayerViewRecord::try_new(
         RecordHeader::try_new(
             view.frame_epoch(),
@@ -40,6 +53,7 @@ pub fn project_player_view(
         *player.mining(),
     )?
     .with_mining_feedback(player.mining_feedback())?
-    .with_pose(player.pose());
+    .with_pose(player.pose())
+    .with_biome(biome);
     Ok(vec![record])
 }

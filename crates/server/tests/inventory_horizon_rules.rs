@@ -76,6 +76,7 @@ fn air_chunk() -> Chunk {
                 packed: Vec::new(),
             })
             .collect(),
+        biomes: storage::uniform_biome_sections(0),
         drops: vec![DropSlot::default(); 32],
         furnaces: vec![FurnaceSlot::default(); 32],
         chests: vec![ChestSlot::default(); 16],

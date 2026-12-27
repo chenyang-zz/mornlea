@@ -127,6 +127,7 @@ fn flat_chunk_with_blocks(blocks: &[(BlockPos, u16)]) -> storage::Chunk {
         .collect();
     storage::Chunk {
         sections,
+        biomes: storage::uniform_biome_sections(0),
         drops: vec![Default::default(); 32],
         furnaces: vec![Default::default(); 32],
         chests: vec![Default::default(); 16],

@@ -1,13 +1,15 @@
 mod section;
 
-use self::section::{ConfirmedSection, section_bytes, unpack_section};
+use self::section::{
+    ConfirmedSection, biome_section_bytes, same_external_optics, section_bytes, unpack_section,
+};
 use super::WorldConfirmed;
 use crate::preparation::near::SectionSummary;
 use crate::preparation::{OwnedMeshView, SectionKey};
 use crate::{ClientError, ClientLimits};
 use domain::{
-    BLOCKS_PER_SECTION, BlockChanges, BlockPos, ChunkPos, ChunkSnapshot, Dimension,
-    PalettedSection, chunk_block_index,
+    BLOCKS_PER_SECTION, BiomeId, BiomeSection, BlockChanges, BlockPos, ChunkPos, ChunkSnapshot,
+    Dimension, PalettedSection, chunk_biome_cell, chunk_block_index,
 };
 use engine::native::contracts::MeshRegistry;
 use protocol::{MAX_Y, MIN_Y};
@@ -47,23 +49,11 @@ impl SectionRevisions {
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct ChunkContent {
     sections: Box<[Arc<ConfirmedSection>; 24]>,
+    biomes: Box<[BiomeSection; 24]>,
     heights: [i16; 256],
     revision: u64,
     revisions: SectionRevisions,
     pub(super) bytes: usize,
-}
-
-fn is_full_opaque_non_emitter(block: u16) -> bool {
-    world::is_block_opaque(block)
-        && world::block_emission(block) == 0
-        && !matches!(
-            block,
-            domain::blocks::BARRIER | domain::blocks::FARMLAND_DRY | domain::blocks::FARMLAND_WET
-        )
-}
-
-fn same_external_optics(old: u16, new: u16) -> bool {
-    old == new || (is_full_opaque_non_emitter(old) && is_full_opaque_non_emitter(new))
 }
 
 pub(crate) struct MeshNeighborhood<'a>([Option<&'a ChunkContent>; 9]);
@@ -115,12 +105,20 @@ impl ChunkContent {
 
     fn charge<'a>(
         sections: impl Iterator<Item = &'a PalettedSection>,
+        biomes: &[BiomeSection],
     ) -> Result<usize, ClientError> {
-        let mut bytes =
-            512 + std::mem::size_of::<Self>() + std::mem::size_of::<[Arc<ConfirmedSection>; 24]>();
+        let mut bytes = 512
+            + std::mem::size_of::<Self>()
+            + std::mem::size_of::<[Arc<ConfirmedSection>; 24]>()
+            + std::mem::size_of::<[BiomeSection; 24]>();
         for section in sections {
             bytes = bytes
                 .checked_add(section_bytes(section))
+                .ok_or(ClientError::Capacity)?;
+        }
+        for biome in biomes {
+            bytes = bytes
+                .checked_add(biome_section_bytes(biome))
                 .ok_or(ClientError::Capacity)?;
         }
         Ok(bytes)
@@ -300,6 +298,17 @@ impl WorldConfirmed {
         content.block_at(position)
     }
 
+    /// Returns a confirmed 4x4x4 biome only; absent columns or out-of-range heights return `None`.
+    pub fn biome_at(&self, dimension: Dimension, position: BlockPos) -> Option<BiomeId> {
+        let (section, cell) = chunk_biome_cell(position)?;
+        let key = (
+            dimension.get(),
+            i64::from(position.x() >> 4),
+            i64::from(position.z() >> 4),
+        );
+        self.content.get(&key)?.biomes[section].biome_at(cell)
+    }
+
     fn replacement_charge(
         &self,
         key: &(u8, i64, i64),
@@ -340,10 +349,13 @@ impl WorldConfirmed {
         {
             return Err(ClientError::InvalidInput);
         }
-        let bytes = ChunkContent::charge(snapshot.sections().iter())?;
+        let bytes = ChunkContent::charge(snapshot.sections().iter(), snapshot.biomes())?;
         let next = self.replacement_charge(&key, bytes, limits)?;
         let sections = Box::new(std::array::from_fn(|index| {
             Arc::new(ConfirmedSection::new(snapshot.sections()[index].clone()))
+        }));
+        let biomes = Box::new(std::array::from_fn(|index| {
+            snapshot.biomes()[index].clone()
         }));
         let heights =
             std::array::from_fn(|column| ChunkContent::column_top(&sections, column, MAX_Y));
@@ -351,6 +363,7 @@ impl WorldConfirmed {
             key,
             Arc::new(ChunkContent {
                 sections,
+                biomes,
                 heights,
                 revision: snapshot.revision(),
                 revisions: SectionRevisions::uniform(snapshot.revision()),
@@ -436,7 +449,9 @@ impl WorldConfirmed {
                 revisions.record_local_edit(section, changes.new_revision());
             }
         }
-        let bytes = ChunkContent::charge(sections.iter().map(|section| &section.blocks))?;
+        let biomes = prior.biomes.clone();
+        let bytes =
+            ChunkContent::charge(sections.iter().map(|section| &section.blocks), &biomes[..])?;
         let next = self.replacement_charge(&key, bytes, limits)?;
         let mut heights = prior.heights;
         let mut touched = [false; 256];
@@ -463,6 +478,7 @@ impl WorldConfirmed {
             key,
             Arc::new(ChunkContent {
                 sections,
+                biomes,
                 heights,
                 revision: changes.new_revision(),
                 revisions,

@@ -32,12 +32,12 @@ mod world_metadata;
 #[doc(hidden)]
 pub use chunk::chunk_logical_wire_len_for_test;
 pub use chunk::{
-    COMPRESSION_ZSTD as CHUNK_COMPRESSION_ZSTD, ChestSlot, Chunk, ChunkCodec, ChunkSave,
-    ContainerSnapshot, DropSlot, ENVELOPE_LENGTH as CHUNK_ENVELOPE_LENGTH, FurnaceSlot,
+    BiomeSnapshot, COMPRESSION_ZSTD as CHUNK_COMPRESSION_ZSTD, ChestSlot, Chunk, ChunkCodec,
+    ChunkSave, ContainerSnapshot, DropSlot, ENVELOPE_LENGTH as CHUNK_ENVELOPE_LENGTH, FurnaceSlot,
     LogicalPayload, MAX_DECODED_CHUNK as CHUNK_MAX_DECODED_CHUNK, StorageKind, checked_section,
     chunk_logical_len, decode as decode_chunk, decode_envelope as decode_chunk_envelope,
     decode_logical as decode_chunk_logical, encode as encode_chunk,
-    encode_logical as encode_chunk_logical,
+    encode_logical as encode_chunk_logical, uniform_biome_sections,
 };
 pub use companion::{
     BorrowedCompanionQueue, BorrowedCompanionTask, CompanionBody, CompanionMergeError,

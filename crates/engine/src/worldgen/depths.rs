@@ -207,7 +207,7 @@ mod tests {
         };
         WorldgenParams {
             seed,
-            preset: TerrainPreset::Depths,
+            preset: TerrainPreset::Depths { biome: 10 },
             materials,
             perm,
         }

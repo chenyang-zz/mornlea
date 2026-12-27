@@ -1075,6 +1075,7 @@ fn chunk_snapshot(index: i32, revision: u64) -> OwnedSnapshot {
             revision,
             chunk: Chunk {
                 sections: Vec::new(),
+                biomes: storage::uniform_biome_sections(0),
                 drops: Vec::new(),
                 furnaces: Vec::new(),
                 chests: Vec::new(),
@@ -1094,6 +1095,7 @@ fn chunk_result(raw: u64) -> ChunkResult {
         generation: 1,
         result: Ok(Chunk {
             sections: Vec::new(),
+            biomes: storage::uniform_biome_sections(0),
             drops: Vec::new(),
             furnaces: Vec::new(),
             chests: Vec::new(),

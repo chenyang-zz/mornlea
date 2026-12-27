@@ -12,6 +12,7 @@ use crate::core::{
     },
     state::TickContext,
 };
+use crate::rules::environment::{clear_climate_base, climate_at_base};
 use crate::rules::farmland;
 use domain::blocks::{
     AIR, CARROT_FIRST, CARROT_MATURE, DIRT, GRASS, POTATO_FIRST, POTATO_MATURE, SAPLING,
@@ -25,9 +26,7 @@ use engine::native::{
 };
 use world::{SnowSupport, snow_support};
 
-mod climate;
 mod leaves;
-use climate::{climate_at_base, climate_base};
 
 const CROP_GROWTH_SALT: u64 = 0xc0ffee5eedca11ed;
 const SAPLING_GROWTH_SALT: u64 = 0x5341504c47524f57;
@@ -93,7 +92,29 @@ pub(crate) fn roll(seed: i64, tick: u64, dim: Dimension, pos: BlockPos, salt: u6
 }
 
 #[cfg(test)]
-pub(crate) use climate::climate;
+pub(crate) fn climate(env: &EnvironmentState, y: i32) -> f32 {
+    climate_at_base(
+        clear_climate_base(env),
+        env.weather,
+        f64::from(y),
+        None,
+        Dimension::OVERWORLD,
+    )
+}
+
+fn biome_and_precip(
+    ctx: &TickContext<'_>,
+    dim: Dimension,
+    pos: BlockPos,
+    above: BlockPos,
+) -> (Option<domain::BiomeId>, world::BiomePrecipitation) {
+    let view = ctx.read();
+    let biome = view.biome(dim, above).or_else(|| view.biome(dim, pos));
+    let precip = biome.map_or(world::BiomePrecipitation::Rain, |b| {
+        world::biome_precipitation_at(b, above.y().min(319))
+    });
+    (biome, precip)
+}
 
 fn write(ctx: &mut TickContext<'_>, old: BlockObservation, new: u16) -> bool {
     let Ok(write) = BlockWrite::try_new(old, new) else {
@@ -198,7 +219,7 @@ pub(crate) fn try_build_oak_tree_writes(
 fn settle_snow(
     ctx: &mut TickContext<'_>,
     env: &EnvironmentState,
-    base_temp: f64,
+    clear_base: f64,
     dim: Dimension,
     pos: BlockPos,
     block: u16,
@@ -214,11 +235,13 @@ fn settle_snow(
     let Some(layer) = ctx.read().observation(dim, above) else {
         return false;
     };
+    let (biome, precip) = biome_and_precip(ctx, dim, pos, above);
     let can_accumulate = matches!(support, SnowSupport::Ground)
         && dim.facts().allows_precipitation()
-        && matches!(env.weather, Weather::Rain | Weather::Thunder);
+        && matches!(env.weather, Weather::Rain | Weather::Thunder)
+        && precip != world::BiomePrecipitation::None;
+    let temp = climate_at_base(clear_base, env.weather, f64::from(above.y()), biome, dim);
     if is_snow_layer(layer.block) {
-        let temp = climate_at_base(base_temp, above.y());
         if temp > 2.0 {
             let next = if layer.block == SNOW_LAYER_1 {
                 AIR
@@ -235,7 +258,7 @@ fn settle_snow(
     }
     layer.block == AIR
         && can_accumulate
-        && climate_at_base(base_temp, above.y()) <= 0.0
+        && temp <= 0.0
         && ctx.read().highest_non_air(dim, pos.x(), pos.z()) == Some(pos.y())
         && write(ctx, layer, SNOW_LAYER_1)
 }
@@ -302,7 +325,7 @@ fn settle_grass(
 fn settle(
     ctx: &mut TickContext<'_>,
     env: &EnvironmentState,
-    base_temp: f64,
+    clear_base: f64,
     dim: Dimension,
     pos: BlockPos,
 ) -> usize {
@@ -328,9 +351,17 @@ fn settle(
         let raining = dim.facts().allows_precipitation()
             && matches!(env.weather, Weather::Rain | Weather::Thunder);
         let (sky_exposed, temp_c) = if raining {
+            let (biome, precip) = biome_and_precip(ctx, dim, pos, above);
             (
-                !height.contains(above.y()) || sky(ctx, dim, above),
-                climate_at_base(base_temp, above.y().min(height.logical_cap_y() - 1)),
+                precip != world::BiomePrecipitation::None
+                    && (!height.contains(above.y()) || sky(ctx, dim, above)),
+                climate_at_base(
+                    clear_base,
+                    env.weather,
+                    f64::from(above.y().min(height.logical_cap_y() - 1)),
+                    biome,
+                    dim,
+                ),
             )
         } else {
             (false, 0.0)
@@ -378,7 +409,7 @@ fn settle(
             return applied;
         }
     }
-    if settle_snow(ctx, env, base_temp, dim, pos, block, above) {
+    if settle_snow(ctx, env, clear_base, dim, pos, block, above) {
         applied += 1;
     }
     applied
@@ -436,18 +467,24 @@ pub fn advance(ctx: &mut TickContext<'_>, active: &[ChunkKey]) -> Result<PhaseRe
         Cow::Owned(owned)
     };
     let weather_precip = matches!(env.weather, Weather::Rain | Weather::Thunder);
+    let clear_base = clear_climate_base(&env);
+    let wet_base = clear_base + if weather_precip { -4.0 } else { 0.0 };
     for &key in keys.as_ref() {
         let facts = key.dimension.facts();
         let height = facts.height();
         let min_y = height.min_y();
         let logical_cap_y = height.logical_cap_y();
         let snow_precip_active = facts.allows_precipitation() && weather_precip;
-        let base_temp = climate_base(&env, key.dimension);
         let Some(mut mask) =
             ctx.read()
-                .random_tick_section_mask(key, snow_precip_active, |section| {
+                .random_tick_section_mask(key, snow_precip_active, |section, min_offset| {
                     let max_above_y = (min_y + (section as i32) * 16 + 16).min(logical_cap_y - 1);
-                    climate_at_base(base_temp, max_above_y) <= 0.0
+                    let lapse = if max_above_y > 64 {
+                        -1.25 * f64::from(max_above_y - 64)
+                    } else {
+                        0.0
+                    };
+                    ((wet_base + lapse + f64::from(min_offset)).clamp(-40.0, 45.0) as f32) <= 0.0
                 })
         else {
             continue;
@@ -469,7 +506,7 @@ pub fn advance(ctx: &mut TickContext<'_>, active: &[ChunkKey]) -> Result<PhaseRe
                     continue;
                 }
                 report.examined += 1;
-                report.applied += settle(ctx, &env, base_temp, key.dimension, pos);
+                report.applied += settle(ctx, &env, clear_base, key.dimension, pos);
             }
         }
     }

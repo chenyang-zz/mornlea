@@ -1,3 +1,4 @@
+mod biomes;
 mod caves;
 mod climate;
 mod depths;
@@ -7,7 +8,7 @@ pub(crate) mod spawn;
 mod terrain;
 mod trees;
 mod vegetation;
-use crate::native::contracts::world::OverworldUnderground;
+use crate::native::contracts::world::{OverworldBiomes, OverworldUnderground};
 use trees::*;
 mod tree_blocks;
 pub(crate) use tree_blocks::*;
@@ -136,8 +137,11 @@ pub(crate) enum TerrainPreset {
         snow_layer: u16,
         lava: u16,
         underground: OverworldUnderground,
+        biomes: OverworldBiomes,
     },
-    Depths,
+    Depths {
+        biome: u8,
+    },
 }
 
 type HeightMap = [[i32; SECTION_SIZE as usize]; SECTION_SIZE as usize];
@@ -151,7 +155,7 @@ impl WorldgenParams {
         if !(WORLD_MIN_Y..WORLD_MAX_Y).contains(&y) {
             return self.materials.air;
         }
-        if self.preset == TerrainPreset::Depths {
+        if matches!(self.preset, TerrainPreset::Depths { .. }) {
             return self.depths_block_at(x, y, z);
         }
         let mut column = self.column_at(x, z);
@@ -176,7 +180,7 @@ impl WorldgenParams {
             self.is_overworld() && self.overworld_surface_carved(x, column.height, z);
         if y == column.height + 1
             && !surface_carved
-            && self.short_grass_candidate(x, z)
+            && self.short_grass_candidate(x, column.height, z)
             && column.surface_block() == self.materials.grass
         {
             return self.materials.short_grass;
@@ -193,7 +197,7 @@ impl WorldgenParams {
             let top = surface_top.max(tree_top);
             if y == top + 1
                 && (WORLD_MIN_Y..WORLD_MAX_Y - 1).contains(&top)
-                && climate::snow_at(self.seed, [x, y, z])
+                && self.overworld_snow_at(x, y, z)
             {
                 return layer;
             }
@@ -219,13 +223,24 @@ impl WorldgenParams {
 
     pub(crate) fn snow_at_surface(&self, x: i32, top: i32, z: i32, material: u16) -> bool {
         top < WORLD_MAX_Y - 1
-            && !(material == self.materials.grass && self.short_grass_candidate(x, z))
-            && climate::snow_at(self.seed, [x, top + 1, z])
+            && !(material == self.materials.grass && self.short_grass_candidate(x, top, z))
+            && self.overworld_snow_at(x, top + 1, z)
+    }
+
+    pub(crate) fn generate_chunk_with_biomes(
+        &self,
+        chunk_x: i32,
+        chunk_z: i32,
+        dense: &mut [u16],
+        biomes: &mut [u8],
+    ) {
+        self.generate_chunk(chunk_x, chunk_z, dense);
+        self.generate_chunk_biomes(chunk_x, chunk_z, biomes);
     }
 
     pub(crate) fn generate_chunk(&self, chunk_x: i32, chunk_z: i32, dense: &mut [u16]) {
         debug_assert_eq!(dense.len(), CHUNK_VOLUME);
-        if self.preset == TerrainPreset::Depths {
+        if matches!(self.preset, TerrainPreset::Depths { .. }) {
             self.generate_depths_chunk(chunk_x, chunk_z, dense);
             return;
         }
@@ -307,7 +322,11 @@ impl WorldgenParams {
                 let y = top + 1;
                 let index = dense_index(x as i32, y, z as i32);
                 if dense[index] == m.air
-                    && climate::snow_at(self.seed, [base_x + x as i32, y, base_z + z as i32])
+                    && self.overworld_snow_at(
+                        base_x.wrapping_add(x as i32),
+                        y,
+                        base_z.wrapping_add(z as i32),
+                    )
                 {
                     dense[index] = layer;
                 }
@@ -334,7 +353,7 @@ impl WorldgenParams {
                 {
                     continue;
                 }
-                if self.short_grass_candidate(wx, wz) {
+                if self.short_grass_candidate(wx, surface, wz) {
                     dense[dense_index(lx, target, lz)] = m.short_grass;
                 }
             }

@@ -192,6 +192,12 @@ pub(crate) fn observation_queue_bytes(
                     add(&mut total, storage(&section.palette)?)?;
                     add(&mut total, storage(&section.packed)?)?;
                 }
+                add(&mut total, storage(&snapshot.biomes)?)?;
+                for biome in &snapshot.biomes {
+                    if let protocol::BiomeSectionData::Dense(cells) = biome {
+                        add(&mut total, storage(cells)?)?;
+                    }
+                }
             }
             BlockChanges(packet) => add(&mut total, storage(&packet.changes)?)?,
             ForgetChunks(packet) => add(&mut total, storage(&packet.chunks)?)?,

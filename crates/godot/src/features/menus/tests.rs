@@ -7,7 +7,7 @@ use ::client::presentation::{
     QueueCounters, TaskView, TextKind,
 };
 use domain::{
-    ActiveMining, ActiveMiningParts, BlockPos, CommandText, CompanionId, CompanionName,
+    ActiveMining, ActiveMiningParts, BiomeId, BlockPos, CommandText, CompanionId, CompanionName,
     CompanionSpeaker, MiningState, PlayerPose, Season, TaskFailure, TaskState, Weather, WorldState,
     WorldStateParts,
 };
@@ -168,10 +168,21 @@ fn debug_f3_formats_left_and_right_groups_with_negative_chunk_coords() {
     assert_eq!(player_group.rows[2].1, "-3 64 5 (50%)");
 
     let world_group = &left[3];
+    assert_eq!(world_group.rows.len(), 4);
     assert_eq!(world_group.rows[0].1, "30000 (day 1, 6000)");
     assert_eq!(world_group.rows[1].1, "Rain");
     assert_eq!(world_group.rows[2].1, "Autumn (55%)");
     assert_eq!(world_group.rows[3].1, "14 C");
+
+    let pv_with_biome = pv.with_biome(Some(BiomeId::BIRCH_FOREST));
+    snap.apply_player_view(&pv_with_biome);
+    let (left_with_biome, _) = build_columns(&snap);
+    let world_with_biome = &left_with_biome[3];
+    assert_eq!(world_with_biome.rows.len(), 5);
+    assert_eq!(
+        world_with_biome.rows[4],
+        ("Biome".to_string(), "Birch Forest".to_string())
+    );
 
     let terrain_group = &right[0];
     assert_eq!(terrain_group.rows[0].1, "18");

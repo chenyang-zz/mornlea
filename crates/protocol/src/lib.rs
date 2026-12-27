@@ -74,8 +74,9 @@ pub use chat::{
     TASK_FAIL_PLANNER_UNAVAILABLE, TASK_FAIL_WORLD_CHANGED,
 };
 pub use chunk_snapshot::{
-    ChunkSnapshot, MAX_COMPRESSED_SNAPSHOT, MAX_DECODED_SNAPSHOT, SNAPSHOT_ENVELOPE_LENGTH,
-    SectionData, SectionStorage, SnapshotEnvelope, compress_logical,
+    BiomeSectionData, ChunkSnapshot, MAX_COMPRESSED_SNAPSHOT, MAX_DECODED_SNAPSHOT,
+    SNAPSHOT_ENVELOPE_LENGTH, SectionData, SectionStorage, SnapshotEnvelope, compress_logical,
+    uniform_biome_sections,
 };
 pub use codec::ProtocolCodec;
 pub use collect_water::CollectWater;

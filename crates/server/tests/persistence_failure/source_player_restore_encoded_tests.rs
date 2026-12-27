@@ -167,12 +167,27 @@ fn encoded_acquisition_actual(saved: bool, workers: usize) {
             }
         })
         .collect();
+    let expected_biomes = expected
+        .biomes
+        .into_iter()
+        .map(|biome| match biome {
+            storage::BiomeSnapshot::Single(id) => protocol::BiomeSectionData::Single(id),
+            storage::BiomeSnapshot::Dense(cells) => {
+                if cells[1..].iter().all(|&id| id == cells[0]) {
+                    protocol::BiomeSectionData::Single(cells[0])
+                } else {
+                    protocol::BiomeSectionData::Dense(cells.to_vec())
+                }
+            }
+        })
+        .collect();
     let expected_wire = protocol::ChunkSnapshot::new(
         Dimension::OVERWORLD,
         0,
         0,
         if saved { 9 } else { 1 },
         expected_sections,
+        expected_biomes,
     )
     .unwrap();
     assert_eq!(snapshot, &expected_wire);

@@ -28,6 +28,7 @@ fn completion(request: u64, generation: u64, item: ChunkKey) -> ChunkResult {
         generation,
         result: Ok(Chunk {
             sections: Vec::new(),
+            biomes: storage::uniform_biome_sections(0),
             drops: Vec::new(),
             furnaces: Vec::new(),
             chests: Vec::new(),

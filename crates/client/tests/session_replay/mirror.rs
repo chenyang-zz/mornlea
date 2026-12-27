@@ -886,7 +886,15 @@ fn chunk_map(chunks: Vec<((i32, i32), u64)>) -> std::collections::BTreeMap<(u8, 
 fn snapshot(dimension: Dimension, chunk_x: i32, chunk_z: i32, revision: u64) -> ServerPacket {
     let sections = (0..24).map(|y| SectionData::single(y, BLOCK_AIR)).collect();
     ServerPacket::ChunkSnapshot(
-        ChunkSnapshot::new(dimension, chunk_x, chunk_z, revision, sections).expect("snapshot"),
+        ChunkSnapshot::new(
+            dimension,
+            chunk_x,
+            chunk_z,
+            revision,
+            sections,
+            protocol::uniform_biome_sections(0),
+        )
+        .expect("snapshot"),
     )
 }
 
@@ -1297,7 +1305,15 @@ fn repaired_capacity_compressed_snapshot_charges_decoded_heap() {
         .map(|index| SectionData::direct(index as i32, vec![0; 1024]))
         .collect();
     let packet = ServerPacket::ChunkSnapshot(
-        ChunkSnapshot::new(Dimension::OVERWORLD, 0, 0, 1, sections).unwrap(),
+        ChunkSnapshot::new(
+            Dimension::OVERWORLD,
+            0,
+            0,
+            1,
+            sections,
+            protocol::uniform_biome_sections(0),
+        )
+        .unwrap(),
     );
     let mut codec = protocol::ProtocolCodec::new().unwrap();
     let mut wire = vec![0; 2 << 20];
@@ -1554,6 +1570,7 @@ fn real_mirror_retains_snapshot_blocks_delta_and_forget_at_negative_coordinates(
             (0..24)
                 .map(|section| SectionData::single(section, BLOCK_STONE))
                 .collect(),
+            protocol::uniform_biome_sections(0),
         )
         .unwrap(),
     );

@@ -19,6 +19,17 @@ fn logical_payload_len(chunk: &Chunk) -> StorageResult<usize> {
             ));
         }
     }
+    for (index, biome) in chunk.biomes.iter().enumerate() {
+        total = total
+            .checked_add(biome_section_wire_len(biome))
+            .ok_or_else(|| corrupt("logical payload length", "overflow"))?;
+        if total > MAX_DECODED_CHUNK {
+            return Err(corrupt(
+                "decoded chunk",
+                format!("{total} exceeds limit {MAX_DECODED_CHUNK} at biome section {index}"),
+            ));
+        }
+    }
     total = total
         .checked_add(
             DROPS_PER_CHUNK
@@ -39,11 +50,22 @@ fn logical_payload_len(chunk: &Chunk) -> StorageResult<usize> {
 
 const LOGICAL_HEADER_LEN: usize = 28;
 
+const BIOME_SINGLE_WIRE_LEN: usize = 2;
+
+const BIOME_DENSE_WIRE_LEN: usize = 1 + BIOMES_PER_SECTION;
+
 const DROP_SLOT_WITH_DURABILITY_LEN: usize = 19;
 
 const FURNACE_SLOT_LEN: usize = 29;
 
 const CHEST_SLOT_LEN: usize = 144;
+
+fn biome_section_wire_len(biome: &BiomeSnapshot) -> usize {
+    match biome {
+        BiomeSnapshot::Single(_) => BIOME_SINGLE_WIRE_LEN,
+        BiomeSnapshot::Dense(_) => BIOME_DENSE_WIRE_LEN,
+    }
+}
 
 fn section_wire_len(section: &ContainerSnapshot) -> StorageResult<usize> {
     let palette_bytes = section
@@ -108,6 +130,9 @@ fn write_logical_payload(logical: &mut ByteWriter, key: ChunkKey, revision: u64,
     for (index, section) in chunk.sections.iter().enumerate() {
         append_section(logical, index as u32, section);
     }
+    for biome in &chunk.biomes {
+        append_biome_section(logical, biome);
+    }
     for drop in &chunk.drops {
         append_drop_slot(logical, drop);
     }
@@ -164,6 +189,12 @@ pub fn decode_logical(key: ChunkKey, revision: u64, data: &[u8]) -> StorageResul
             .map_err(|detail| corrupt("section", format!("{index}: {detail}")))?;
         sections.push(section);
     }
+    let mut biomes = Vec::with_capacity(SECTIONS_PER_CHUNK);
+    for index in 0..SECTIONS_PER_CHUNK {
+        let biome = decode_biome_section(&mut logical)
+            .map_err(|detail| corrupt("biome section", format!("{index}: {detail}")))?;
+        biomes.push(biome);
+    }
     let mut drops = Vec::with_capacity(DROPS_PER_CHUNK);
     for slot in 0..DROPS_PER_CHUNK {
         drops.push(
@@ -190,6 +221,7 @@ pub fn decode_logical(key: ChunkKey, revision: u64, data: &[u8]) -> StorageResul
     }
     Ok(Chunk {
         sections,
+        biomes,
         drops,
         furnaces,
         chests,

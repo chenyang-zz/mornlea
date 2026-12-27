@@ -1048,6 +1048,7 @@ fn ready_air_chunk() -> storage::Chunk {
             };
             24
         ],
+        biomes: storage::uniform_biome_sections(0),
         drops: vec![Default::default(); 32],
         furnaces: vec![Default::default(); 32],
         chests: vec![Default::default(); 16],
@@ -1729,6 +1730,7 @@ fn lethal_daylight_burn_reaches_real_death_settlement_once() {
                             };
                             24
                         ],
+                        biomes: storage::uniform_biome_sections(0),
                         drops: vec![Default::default(); 32],
                         furnaces: vec![Default::default(); 32],
                         chests: vec![Default::default(); 16],

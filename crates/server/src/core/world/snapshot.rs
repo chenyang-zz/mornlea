@@ -111,11 +111,33 @@ impl ChunkSaveView {
             .into_boxed_slice()
             .try_into()
             .map_err(|_| invalid())?;
+        if self.0.base.biomes.len() != domain::SECTIONS_PER_CHUNK {
+            return Err(invalid());
+        }
+        let mut biomes = Vec::with_capacity(domain::SECTIONS_PER_CHUNK);
+        for source in &self.0.base.biomes {
+            let biome = match source {
+                storage::BiomeSnapshot::Single(id) => domain::BiomeSection::from_raw_single(*id),
+                storage::BiomeSnapshot::Dense(cells) => domain::BiomeSection::from_raw_dense(cells),
+            }
+            .map_err(|_| invalid())?;
+            bytes += if biome.as_single().is_some() {
+                2
+            } else {
+                1 + domain::BIOMES_PER_SECTION
+            };
+            biomes.push(biome);
+        }
+        let biomes = biomes
+            .into_boxed_slice()
+            .try_into()
+            .map_err(|_| invalid())?;
         let snapshot = ChunkSnapshot::try_new(ChunkSnapshotParts {
             dimension: self.key().dimension,
             chunk: self.key().pos,
             revision: self.revision(),
             sections,
+            biomes,
         })
         .map_err(|_| invalid())?;
         Ok((snapshot, bytes))

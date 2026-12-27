@@ -64,6 +64,16 @@ impl WorldgenOp for DoubleWorldgen {
     ) -> Result<usize, KernelError> {
         Ok(98304)
     }
+
+    fn generate_chunk_with_biomes(
+        &self,
+        _params: &WorldgenParams,
+        _chunk: [i32; 2],
+        _blocks: &mut [u16],
+        _biomes: &mut [u8],
+    ) -> Result<(usize, usize), KernelError> {
+        Ok((98304, CHUNK_BIOME_VOLUME))
+    }
 }
 
 struct DoubleProbe;
