@@ -5,6 +5,7 @@ pub(crate) mod containers;
 pub(crate) mod desktop_audio;
 pub(crate) mod desktop_input;
 pub(crate) mod desktop_lifecycle;
+pub(crate) mod entities;
 pub(crate) mod environment;
 pub(crate) mod hud_bar;
 pub(crate) mod menus;
