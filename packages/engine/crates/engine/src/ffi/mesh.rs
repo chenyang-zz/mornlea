@@ -16,10 +16,6 @@ pub unsafe extern "C" fn mornlea_mesh_section(
     {
         return MORNLEA_STATUS_INVALID_ARGUMENT;
     }
-    // The `output_len` pointer itself is validated above by address only; the
-    // metadata word stays untouched through every check below, and the clear
-    // runs only after the complete range and overlap preflight, so an aliased
-    // `output_len` is never stored through.
     if input.is_null() || scratch.is_null() || output.is_null() {
         return MORNLEA_STATUS_INVALID_ARGUMENT;
     }
@@ -66,9 +62,6 @@ pub unsafe extern "C" fn mornlea_mesh_section(
         return MORNLEA_STATUS_INVALID_ARGUMENT;
     }
 
-    // The metadata word is cleared here: every range and overlap check above
-    // passed, so `output_len` is exclusive for this call, and a valid
-    // non-aliased pointer reads zero on every later error path.
     // SAFETY: `output_len` is non-null, aligned, address-valid, and disjoint
     // from every other buffer.
     unsafe { output_len.write(0) };
@@ -101,13 +94,6 @@ pub unsafe extern "C" fn mornlea_mesh_section(
             LightError::EmissionOutOfRange => MORNLEA_STATUS_EMISSION,
             LightError::QueueOverflow => MORNLEA_STATUS_QUEUE_OVERFLOW,
         })?;
-        // Stage the complete quad stream in a separate owned `MeshScratch`
-        // before touching the caller output: `mesh_typed` runs on a
-        // field-for-field decode of the validated byte input, the fixed stage
-        // bounds the whole stream, and
-        // the caller slice is written only after the staged count passes the
-        // capacity check — so a short buffer reports status 7 with metadata
-        // zero and every payload slot untouched instead of a partial prefix.
         let registry_count = usize::from(u16::from_le_bytes([bytes[8], bytes[9]]));
         let words_per_row = usize::from(u16::from_le_bytes([bytes[10], bytes[11]]));
         let mut blocks = Box::new([0u16; 110592]);
@@ -133,9 +119,6 @@ pub unsafe extern "C" fn mornlea_mesh_section(
             let word: [u8; 8] = word.try_into().expect("exact-size chunk");
             visibility.push(u64::from_le_bytes(word));
         }
-        // Rebuild the registry through the shared typed constructor: the byte
-        // lane already accepted this exact table, so only an invariant breach
-        // can fail here, converging to the mapped status below.
         let registry = MeshRegistry::try_new(&entries, &visibility, input.air_id, input.barrier_id)
             .map_err(|error| match error {
                 KernelError::EmissionOutOfRange => MORNLEA_STATUS_EMISSION,
@@ -149,16 +132,8 @@ pub unsafe extern "C" fn mornlea_mesh_section(
             section_origin_y: input.section_origin_y,
             registry: &registry,
         };
-        // The 552960-byte legacy scratch above stays the light workspace; the
-        // staged geometry lives in this separate owned `MeshScratch` (heap
-        // boxes, so the two lanes never alias and no typed state is stuffed
-        // into the legacy buffer).
         let mut typed = MeshScratch::try_new().map_err(|_| MORNLEA_STATUS_PANIC)?;
         let mut staged = MeshStage::new(&mut typed.stage[..]);
-        // `MeshStage` fails only with `OutputInvariant`: the 40960-quad stage
-        // bound covers every accepted registry, so exhaustion means the
-        // geometry contract itself broke and converges to status 9 with the
-        // caller output untouched.
         mesh_typed(&view, &scratch, &mut staged).map_err(|_| MORNLEA_STATUS_PANIC)?;
         let staged = staged.output();
         // SAFETY: `output` is non-null, aligned, range-valid, and disjoint

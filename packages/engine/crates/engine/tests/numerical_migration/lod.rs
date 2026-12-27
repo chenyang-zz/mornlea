@@ -4,15 +4,10 @@ use engine::native::contracts::world::{
 };
 use engine::native::lod::NativeLod;
 
-/// Stage ceiling of the caller-owned scratch, used only to size destinations.
 const STAGE_QUADS: usize = 3136;
 
 const SEA_LEVEL_Y: i32 = 64;
 
-/// Material table and permutation matching the Go-side ABI observation
-/// header: distinct entries 1..=15 in wire order and identity permutation.
-/// `gated_fluid` applies the fluid-disabled gate by reusing the air id for the
-/// water entry.
 fn release_abi_params(gated_fluid: bool) -> WorldgenParams {
     let materials = Materials {
         air: 1,
@@ -38,7 +33,6 @@ fn release_abi_params(gated_fluid: bool) -> WorldgenParams {
     WorldgenParams::try_new(0, materials, perm).unwrap()
 }
 
-/// Ordered quad fields in the observation tuple order.
 type QuadFields = (i32, i32, i32, u16, u16, LodFace, u16, u8);
 
 fn fields(quad: &LodQuad) -> QuadFields {
@@ -54,8 +48,6 @@ fn fields(quad: &LodQuad) -> QuadFields {
     )
 }
 
-/// Encodes one quad into the 20-byte little-endian ABI record so parity is
-/// checked on the exact wire bytes the Go oracle digests.
 fn encode_quad(quad: &LodQuad) -> [u8; 20] {
     let mut record = [0u8; 20];
     record[0..4].copy_from_slice(&quad.x().to_le_bytes());
@@ -77,8 +69,6 @@ fn encode_shell(quads: &[LodQuad]) -> Vec<u8> {
     out
 }
 
-/// FNV-1a 64-bit digest over raw bytes, matching the Go oracle's `hash/fnv`
-/// New64a over the same stream.
 fn fnv1a64(bytes: &[u8]) -> u64 {
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
     for byte in bytes {
@@ -88,8 +78,6 @@ fn fnv1a64(bytes: &[u8]) -> u64 {
     hash
 }
 
-/// FNV-1a 64-bit digest over the encoded shell, matching the Go oracle's
-/// `hash/fnv` New64a over the same bytes.
 fn shell_digest(quads: &[LodQuad]) -> u64 {
     fnv1a64(&encode_shell(quads))
 }
@@ -112,9 +100,6 @@ fn build(gated_fluid: bool, tile: [i32; 2], step: LodStep) -> Vec<LodQuad> {
     dst[..count].to_vec()
 }
 
-/// Pinned release-ABI observations shared with `TestLodShell` in the Go
-/// runtime oracle: identical case inputs, counts, stream digests and spot
-/// fields. Literals are captured from the Go-oracle observation run.
 struct Observation {
     name: &'static str,
     tile: [i32; 2],
@@ -215,8 +200,6 @@ fn ordered_quads_match_go_abi_observations() {
 
 #[test]
 fn skirt_case_matches_go_abi_observations() {
-    // The first skirt of the step-eight case, pinned field by field against
-    // the Go-oracle observation run.
     let quads = build(false, [7, -5], LodStep::Eight);
     let skirt = quads
         .iter()
@@ -231,9 +214,6 @@ fn skirt_case_matches_go_abi_observations() {
 
 #[test]
 fn sea_clamp_case_matches_go_abi_observations() {
-    // The clamped water surface of the basin tile and the unclamped terrain
-    // top covering the same window once the fluid gate is off, pinned against
-    // the Go-oracle observation run.
     let clamped = build(false, [-3, 2], LodStep::Four);
     let water_top = clamped
         .iter()
@@ -277,9 +257,6 @@ fn ordered_quads_are_deterministic() {
 
 #[test]
 fn required_counts_match_go_abi_observations() {
-    // The count reported on a short destination is exactly the count observed
-    // on the Go side for the same request; the stage ceiling never leaks into
-    // the required-size report.
     for case in observations() {
         let params = release_abi_params(case.gated_fluid);
         let mut scratch = LodScratch::try_new().unwrap();
@@ -317,21 +294,14 @@ unsafe extern "C" {
 
 const ABI_CANARY: u8 = 0xA5;
 
-/// ABI status codes mirrored from the engine exports: only success and
-/// output-overflow appear in this adapter test.
 const LOD_STATUS_OK: u32 = 0;
 const LOD_STATUS_OUTPUT_OVERFLOW: u32 = 7;
 
-/// LOD shell ABI framing: the shared 566-byte `MGW1` worldgen header plus
-/// tile_x/tile_z i32, columns u32 (fixed 64) and step u32.
 const LOD_ABI_HEADER_BYTES: usize = 566;
 const LOD_ABI_INPUT_BYTES: usize = 582;
 const LOD_ABI_TILE_COLUMNS: u32 = 64;
 const LOD_ABI_QUAD_BYTES: usize = 20;
 
-/// Builds the raw 582-byte `MGW1` LOD shell request: layout 3, material
-/// table ids 1..=15 in wire order, identity permutation, then the tile
-/// coordinates with columns fixed at 64 and the requested step.
 fn lod_abi_input(tile: [i32; 2], step: u32) -> Vec<u8> {
     let mut bytes = vec![0u8; LOD_ABI_INPUT_BYTES];
     bytes[0..4].copy_from_slice(b"MGW1");
@@ -355,10 +325,6 @@ fn lod_abi_input(tile: [i32; 2], step: u32) -> Vec<u8> {
     bytes
 }
 
-/// Calls the real exported `mornlea_lod_shell` symbol with a canary-filled
-/// destination, returning the status, the metadata word, and the destination
-/// bytes. The caller keeps no aliasing: input, output and metadata are
-/// disjoint by construction.
 fn call_lod_abi(input: &[u8], output_len: usize) -> (u32, usize, Vec<u8>) {
     let mut output = vec![ABI_CANARY; output_len];
     let mut written = usize::MAX;
@@ -414,11 +380,6 @@ fn abi_cases() -> Vec<AbiCase> {
 
 #[test]
 fn lod_abi_exact_needed() {
-    // Each adapter case pins the full ordered 20-byte stream through the real
-    // exported symbol: byte-identical to the typed provider's encoded quads,
-    // with the frozen count and stream digest. The exact-needed retry per
-    // step probes `needed - 1` bytes first (status 7, canary untouched,
-    // metadata exactly `needed`) and retries with exact capacity.
     for case in abi_cases() {
         let input = lod_abi_input(case.tile, case.raw_step);
         let expected = encode_shell(&build(false, case.tile, case.step));

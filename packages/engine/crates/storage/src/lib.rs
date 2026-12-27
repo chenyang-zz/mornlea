@@ -1,7 +1,3 @@
-//! This crate may depend on `domain` and must not depend on protocol
-//! codecs, the numerical kernel, a graphical host, or an online authority.
-//! Standalone entity families stay first-class save rows.
-
 #![deny(unsafe_code)]
 
 mod bytes;
@@ -90,8 +86,6 @@ pub use world_metadata::{
     valid_difficulty, valid_weather,
 };
 
-/// Workspace crate identity consumed by the foundation registration tests.
 pub const CRATE_NAME: &str = env!("CARGO_PKG_NAME");
 
-/// Domain crate identity that save records share.
 pub const DOMAIN_CRATE_NAME: &str = domain::CRATE_NAME;

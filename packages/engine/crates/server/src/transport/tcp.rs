@@ -1,35 +1,4 @@
-//! Loopback TCP adapter over the shared transport admission core.
-//!
-//! This module owns the socket half of the remote transport: a loopback
-//! listener with ephemeral ports, one nonblocking stream per accepted peer,
-//! and the pump calls that move bytes between those streams and the single
-//! shared [`ConnectionCore`]. Every decoded frame travels through the core,
-//! so hello validation, the prelogin reservation, login admission, and play
-//! conversion are never duplicated here; the adapter moves opaque envelopes
-//! in and out.
-//!
-//! The serving model is synchronous and caller-driven: the owner calls
-//! `accept_one`, `pump_in`, `flush_out`, and `poll` as its loop schedules
-//! them. No call blocks and no call sleeps; each does bounded work per
-//! connection. All deadlines come from the injected clock the caller passes
-//! through, so virtual time alone drives the hello and login expiries.
-//!
-//! Outbound traffic has three ownership lanes. Control frames the core queues
-//! (hello answers, rejects, the login success record) are already complete
-//! envelopes and leave through `flush_out`, which reports them sent through
-//! the core acknowledgment ledger; only the acknowledged success handoff
-//! admits play. Publication frames already own their packet identity and
-//! canonical framing. `forward_outbox` transfers them to the committed
-//! session's socket without reconstructing packet IDs or re-encoding bytes.
-//! `forward_prepared_outbox` moves immutable prepared owners without copying
-//! encoded bodies. All lanes share one per-connection send queue with the same
-//! frame bound the authority applies per session, so a peer that stops reading cannot
-//! grow the adapter without limit.
-//!
-//! Saturation detection stays with the publication owner: when the
-//! authority retires a receiver, the serving loop reaps the connection
-//! through `close_slow_receiver`. The adapter owns the close mechanics for
-//! that reap and never appends a disconnect frame of its own.
+//! Synchronous, nonblocking loopback TCP adapter over [`ConnectionCore`].
 
 mod queue;
 use queue::{Queued, drain_queue};
@@ -44,30 +13,19 @@ use crate::contracts::{
 use crate::core::publication::{PreparedFrame, PreparedPublicationPort};
 use crate::transport::common::{ConnectionCore, HandshakeLimits, TransportAuthority};
 
-/// Bytes read per nonblocking socket read.
 const READ_CHUNK: usize = 4096;
-/// Reads attempted per `pump_in` call, bounding one pump's socket work.
 const READS_PER_PUMP: usize = 16;
-/// Core frames moved per `flush_out` call, matching the core poll budget.
 const FLUSH_FRAME_BUDGET: usize = 64;
-/// Envelope bytes moved per `flush_out` call, matching the core poll budget.
 const FLUSH_BYTE_BUDGET: usize = 1 << 20;
-/// Every write, including interrupted attempts, consumes one unit of work.
 const WRITE_ATTEMPT_BUDGET: usize = 64;
-/// Per-connection queued send frames, mirroring the per-session outbox bound
-/// the authority enforces. A peer that stops reading trips this ceiling
-/// instead of growing the adapter without limit.
 const MAX_QUEUED_SEND_FRAMES: usize = 512;
 
-/// One accepted peer: its nonblocking stream, the ordered send queue shared
-/// by all outbound lanes, and the written prefix of the queue head.
 struct TcpConn {
     stream: TcpStream,
     queue: VecDeque<Queued>,
     head: usize,
 }
 
-/// Completed core frames remain acknowledgeable even if a later write fails.
 struct DrainResult {
     sent_core: usize,
     fatal: Option<io::Error>,
@@ -101,7 +59,6 @@ impl TcpConn {
     }
 }
 
-/// A read-only peer has no login reservation or player ingress.
 pub(crate) struct TcpObserver(TcpConn);
 
 impl TcpObserver {
@@ -137,14 +94,12 @@ pub struct TcpTransport {
 }
 
 impl TcpTransport {
-    /// Binds a nonblocking loopback listener on an ephemeral port with the
-    /// frozen source handshake limits.
+    /// Binds a nonblocking loopback listener on an ephemeral port.
     pub fn bind_loopback() -> io::Result<Self> {
         let listener = TcpListener::bind(("127.0.0.1", 0))?;
         Self::from_listener(listener)
     }
 
-    /// Takes ownership of an already-bound loopback listener (for `--listen`).
     pub fn from_listener(listener: TcpListener) -> io::Result<Self> {
         listener.set_nonblocking(true)?;
         Ok(Self {
@@ -154,12 +109,10 @@ impl TcpTransport {
         })
     }
 
-    /// The loopback address peers connect to.
     pub fn local_addr(&self) -> io::Result<SocketAddr> {
         self.listener.local_addr()
     }
 
-    /// The play session the core has handed this connection, when Play is live.
     pub fn active_session(&self, id: ConnectionId) -> Option<SessionKey> {
         self.core.active_session(id)
     }
@@ -243,8 +196,6 @@ impl TcpTransport {
                 Outcome::Data(bytes) => {
                     let progress = self.core.ingest(id, bytes, false, endpoint, clock);
                     if matches!(progress, ConnectionProgress::Closed { .. }) {
-                        // Give a queued rejection one bounded send opportunity,
-                        // then release the socket even if the peer cannot read.
                         let _ = self.flush_out(id, endpoint);
                         self.drop_stream(id);
                         return progress;
@@ -252,18 +203,12 @@ impl TcpTransport {
                     last = progress;
                 }
                 Outcome::Eof => {
-                    // End of stream is terminal evidence: a truncated tail
-                    // can never complete, so the core closes it silently.
                     let progress = self.core.ingest(id, Vec::new(), true, endpoint, clock);
                     self.drop_stream(id);
                     return progress;
                 }
                 Outcome::Wait => break,
                 Outcome::Reset => {
-                    // Abrupt peer loss closes the core connection through
-                    // the ordinary lane, cancelling an unacknowledged login
-                    // or retiring the session, and drops the dead socket so
-                    // no half-open reservation survives.
                     self.core.close(id, CloseReason::PeerGone, endpoint);
                     self.drop_stream(id);
                     return ConnectionProgress::Closed {
@@ -299,7 +244,6 @@ impl TcpTransport {
             return (0, self.shut_locked(id, CloseReason::SlowReceiver, endpoint));
         }
         let result = conn.drain_queue();
-        // A completed login handoff wins even if a later queued write failed.
         let mut progress = self.core.ack_sent(id, result.sent_core, endpoint);
         if result.fatal.is_some() {
             progress = self.shut_locked(id, CloseReason::PeerGone, endpoint);
@@ -338,12 +282,8 @@ impl TcpTransport {
         let _ = self.shut_locked(id, reason, endpoint);
     }
 
-    /// Reaps a connection whose session the publication path already retired
-    /// as a slow receiver. The core close tolerates the already-retired
-    /// session lane, and no disconnect frame is queued: the peer observes
-    /// the held frames already flushed, then end of stream. Saturation
-    /// detection itself stays with the publication owner; this call owns
-    /// only the close mechanics.
+    /// Reaps a connection whose session was retired as a slow receiver without
+    /// queueing a disconnect frame.
     pub fn close_slow_receiver(
         &mut self,
         id: ConnectionId,
@@ -439,14 +379,10 @@ impl TcpTransport {
         Ok(moved)
     }
 
-    /// Number of sockets still owned by the adapter.
     pub fn retained_sockets(&self) -> usize {
         self.streams.len()
     }
 
-    /// Retained unconsumed inbound bytes for one connection, mirroring the
-    /// core count. Cases use it to prove a split frame arrived before it
-    /// could complete.
     pub fn retained_len(&self, id: ConnectionId) -> Option<usize> {
         self.core.retained_len(id)
     }
@@ -460,8 +396,6 @@ impl TcpTransport {
             .take_frames(id, FLUSH_FRAME_BUDGET, FLUSH_BYTE_BUDGET)
     }
 
-    /// Closes the core connection and releases its socket, reporting the
-    /// terminal view.
     fn shut_locked(
         &mut self,
         id: ConnectionId,
@@ -473,8 +407,6 @@ impl TcpTransport {
         self.core.ack_sent(id, 0, endpoint)
     }
 
-    /// Shuts a socket down and forgets it. Shutdown errors are ignored: a
-    /// dead peer needs no graceful goodbye.
     fn drop_stream(&mut self, id: ConnectionId) {
         if let Some(conn) = self.streams.remove(&id.get()) {
             let _ = conn.stream.shutdown(Shutdown::Both);

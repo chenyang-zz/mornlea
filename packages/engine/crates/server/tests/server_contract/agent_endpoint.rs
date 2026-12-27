@@ -265,7 +265,6 @@ fn acquire() -> AgentRequest {
     })
 }
 
-/// One loopback port listening on both IPv4 and IPv6 loopback.
 struct DualListener {
     port: u16,
     v4: TcpListener,
@@ -297,8 +296,6 @@ fn with_port(form: &str, port: u16) -> String {
     form.replace("{P}", &port.to_string())
 }
 
-/// Sends one acquire through the real Rust wire and returns the request line
-/// and `Host` header the listener received.
 fn rust_capture(wire: &AgentHttpWire, listener: &TcpListener) -> (String, String) {
     let listener = listener.try_clone().unwrap();
     let peer = thread::spawn(move || {

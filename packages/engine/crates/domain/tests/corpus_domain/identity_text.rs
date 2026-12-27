@@ -1,13 +1,3 @@
-//! Topic module for domain.identity_values corpus cases.
-//!
-//! The five rules here are the Go producer's identity and canonical-text
-//! admissions. Each executor parses the case input, selects the Go rejection
-//! rule from the raw value in the producer's own precedence, and then proves
-//! the matching public Rust constructor agrees: a classified acceptance must
-//! construct, and a classified rejection must return the mapped `DomainError`.
-//! Accepted fields are read back from the constructed Rust value, never from
-//! the parsed input or the frozen expectation.
-
 use super::support::{
     DispatchError, ExecutedCase, JsonMap, assert_domain_normalized, execute_topic, input_object,
     invalid_case, normalize_uuid, normalized_error, normalized_ok, optional_string, parse_uuid_hex,
@@ -27,18 +17,9 @@ const RULES: &[&str] = &[
     "speech-text",
 ];
 
-/// Scalar limit of the Go `core.NormalizeDisplayName` length rule.
 const DISPLAY_NAME_MAX_SCALARS: usize = 32;
-/// UTF-8 byte limit of the Go `core.NormalizeDisplayName` length rule.
 const DISPLAY_NAME_MAX_BYTES: usize = 128;
-/// Byte bound of the Go `protocol.ChatCommandTextMaxBytes` command slot.
-///
-/// This mirrors the private bound in `domain::text`, which the domain
-/// crate keeps unexported. The agreement check in `execute_bounded_text` fails
-/// closed if the two drift, so a stale copy cannot silently widen or narrow the
-/// accepted set.
 const COMMAND_TEXT_MAX_BYTES: usize = 1024;
-/// Byte bound of the Go `protocol.ChatSpeechTextMaxBytes` speech slot.
 const SPEECH_TEXT_MAX_BYTES: usize = 256;
 
 pub fn owns(case: &FrozenCase) -> bool {
@@ -73,11 +54,6 @@ pub fn execute(case: &FrozenCase) -> Result<serde_json::Value, DispatchError> {
     }
 }
 
-/// Executes one `player-id` case.
-///
-/// The schema defaults an absent `uuid` to the empty string, so both a missing
-/// and an empty identity reach the strict 32-hex decoder as hard schema
-/// failures rather than as a normalized identity rejection.
 fn execute_player_id(
     case: &FrozenCase,
     input: &JsonMap,
@@ -106,11 +82,6 @@ fn execute_player_id(
     }
 }
 
-/// Executes one `display-name` or `companion-name` case.
-///
-/// The accepted name comes from the constructed value's own getter; the
-/// rejected projection echoes the raw input because a rejected value has no
-/// getter to read.
 fn execute_name(
     case: &FrozenCase,
     input: &JsonMap,
@@ -141,7 +112,6 @@ fn execute_name(
     }
 }
 
-/// Executes one `command-text` or `speech-text` case.
 fn execute_bounded_text(
     case: &FrozenCase,
     input: &JsonMap,
@@ -174,12 +144,6 @@ fn execute_bounded_text(
     }
 }
 
-/// Fails closed when the Go-rule classification and the Rust constructor
-/// disagree about one case input.
-///
-/// A disagreement is a contract conflict rather than a corpus expectation: it
-/// means one side's rule moved, so reporting `InvalidCase` stops the topic
-/// instead of publishing whichever side happened to be consulted first.
 fn classification_conflict(case: &FrozenCase, subject: &str, rule: &str) -> DispatchError {
     let classified = if rule.is_empty() { "accept" } else { rule };
     invalid_case(
@@ -188,7 +152,6 @@ fn classification_conflict(case: &FrozenCase, subject: &str, rule: &str) -> Disp
     )
 }
 
-/// The two canonical-name slots, which share the display-name rule.
 #[derive(Clone, Copy)]
 enum NameSlot {
     Display,
@@ -210,8 +173,6 @@ impl NameSlot {
         }
     }
 
-    /// Builds the accepted value through the real public constructor, so the
-    /// normalized field can only carry a value the domain actually admits.
     fn construct(self, name: String) -> Result<String, DomainError> {
         match self {
             NameSlot::Display => {
@@ -224,8 +185,6 @@ impl NameSlot {
     }
 }
 
-/// The two bounded-text slots, whose rejection suffixes are identical but
-/// whose prefix, byte bound and accepted category differ.
 #[derive(Clone, Copy)]
 enum TextSlot {
     Command,
@@ -254,7 +213,6 @@ impl TextSlot {
         }
     }
 
-    /// Builds the accepted value through the real public constructor.
     fn construct(self, text: String) -> Result<String, DomainError> {
         match self {
             TextSlot::Command => {
@@ -267,12 +225,6 @@ impl TextSlot {
     }
 }
 
-/// Selects the Go identity rejection rule from the raw wire bytes.
-///
-/// The order is the Go `core.PlayerID.Valid` order: the zero value first, then
-/// the version nibble, then the RFC-4122 variant bits. An empty result means
-/// the identity is admitted, which the caller proves with
-/// `PlayerId::try_from_bytes`.
 fn player_id_rule(bytes: [u8; 16]) -> &'static str {
     if bytes == [0; 16] {
         return "player_id.nonzero";
@@ -286,13 +238,6 @@ fn player_id_rule(bytes: [u8; 16]) -> &'static str {
     ""
 }
 
-/// Selects the Go display-name rejection rule from the raw name.
-///
-/// The Go rule trims first and applies the length and control checks to the
-/// trimmed form, so a surrounding whitespace character is reported as
-/// `display_name.canonical_trim` rather than as a length or control failure.
-/// Invalid UTF-8 cannot reach this classifier because the input is already a
-/// Rust `String`; that closed producer rule has no frozen case.
 fn display_name_rule(name: &str) -> &'static str {
     let trimmed = name.trim_matches(is_go_whitespace);
     if trimmed.is_empty()
@@ -310,11 +255,6 @@ fn display_name_rule(name: &str) -> &'static str {
     ""
 }
 
-/// Selects the Go companion-name rejection rule from the raw name.
-///
-/// The companion rule is the display-name rule first, then a rejection of any
-/// Unicode whitespace in the raw name, which is what keeps the interior space
-/// that a display name legitimately carries.
 fn companion_name_rule(name: &str) -> &'static str {
     let display = display_name_rule(name);
     if !display.is_empty() {
@@ -326,12 +266,6 @@ fn companion_name_rule(name: &str) -> &'static str {
     ""
 }
 
-/// Selects the Go bounded-text rejection suffix from the raw text.
-///
-/// The order is the Go `domainIdentityBoundedTextRule` order: byte range, then
-/// trimming, then the control scan. A `None` result means the text is admitted,
-/// which the caller proves with the slot's constructor. The Go UTF-8 arm is
-/// unreachable from a Rust `String` and has no frozen case.
 fn bounded_text_rule(text: &str, limit: usize) -> Option<&'static str> {
     if text.is_empty() || text.len() > limit {
         return Some("byte_range");
@@ -345,12 +279,6 @@ fn bounded_text_rule(text: &str, limit: usize) -> Option<&'static str> {
     None
 }
 
-/// Reports whether `ch` is Unicode whitespace exactly as Go's
-/// `unicode.IsSpace` (the `White_Space` property) reports it.
-///
-/// The ranges are written out rather than delegated to a Unicode table crate
-/// so the classifier cannot drift with a table version bump. This is the same
-/// pinned set the domain crate's private predicate uses.
 fn is_go_whitespace(ch: char) -> bool {
     matches!(
         ch,
@@ -368,8 +296,6 @@ fn is_go_whitespace(ch: char) -> bool {
     )
 }
 
-/// Reports whether `ch` is a control character exactly as Go's
-/// `unicode.IsControl` (the `Cc` category) reports it, including U+0000.
 fn is_go_control(ch: char) -> bool {
     matches!(ch, '\u{0000}'..='\u{001F}' | '\u{007F}'..='\u{009F}')
 }
@@ -382,9 +308,6 @@ fn identity_text_execute_31_cases() {
     }
 }
 
-/// Proves the shared comparator actually compares semantic fields: the produced
-/// accepted result matches its frozen expectation, while the same actual value
-/// no longer matches once one normalized field is mutated.
 #[test]
 fn identity_text_comparator_detects_semantic_mutation() {
     let executed = execute_topic(EXPECTED_COUNT, owns, execute).expect("execute topic");

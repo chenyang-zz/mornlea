@@ -1,5 +1,3 @@
-//! Attributes diagnostics at build time; live sessions never read files or spawn commands.
-
 use std::{
     env, fs,
     io::Write,
@@ -50,7 +48,6 @@ fn main() {
         );
     }
     let mut bytes = Vec::new();
-    // Keep the digest order shared with the independent Godot session check.
     println!("cargo:rerun-if-changed=contract-sources.txt");
     let sources = include_str!("contract-sources.txt");
     assert!(!sources.is_empty(), "empty contract source list");

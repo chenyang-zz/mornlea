@@ -10,7 +10,6 @@ CFG="$DIR/feishu.json"
 mkdir -p "$DIR" "$HOME/Library/LaunchAgents"
 chmod 700 "$DIR"
 
-# 1) 配置骨架（已有则不覆盖，保留你的填写）
 if [ ! -f "$CFG" ]; then
   cat > "$CFG" <<CONF
 {
@@ -27,7 +26,6 @@ else
   echo "[install] 配置已存在，保留原内容: $CFG"
 fi
 
-# 2) launchd 保活 plist（真实 node/仓库路径）
 cat > "$PLIST" <<PLIST
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -46,7 +44,6 @@ cat > "$PLIST" <<PLIST
 PLIST
 echo "[install] 已生成 launchd plist: $PLIST"
 
-# 3) 有凭据才启动；否则提示剩余人工项
 if [ -n "$(jq -r '.appId // empty' "$CFG")" ] && [ -n "$(jq -r '.appSecret // empty' "$CFG")" ]; then
   launchctl unload "$PLIST" 2>/dev/null || true
   launchctl load "$PLIST"

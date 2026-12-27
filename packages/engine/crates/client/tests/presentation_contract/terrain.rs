@@ -37,8 +37,6 @@ fn frozen_limits() -> ClientLimits {
     ClientLimits::try_new().expect("frozen limits")
 }
 
-/// A legal tighter configuration: the frozen limits with only the family
-/// record count and frame byte cap replaced.
 fn limits_with(family_records: usize, frame_bytes: usize) -> ClientLimits {
     let base = frozen_limits();
     ClientLimits::try_new_with(
@@ -74,14 +72,10 @@ fn far_config(
     .expect("checked lod config")
 }
 
-/// The per-job static precharge of the fixture step.
 fn charge() -> u32 {
     lod::static_charge_bytes(LodStep::Four)
 }
 
-/// The shared near-mesh registry fixture: stone, water, a cutout plant and
-/// an emissive torch, so the material and light derivations have real
-/// registry facts to read.
 fn rich_registry() -> Arc<MeshRegistry> {
     let entries = [
         MeshRegistryEntry {
@@ -188,9 +182,6 @@ fn new_harness(
     }
 }
 
-/// Rebuilds the confirmed mirror with exactly the held chunk columns. This
-/// is the committed effect of the snapshot, delta and forget events the
-/// real mirror provider commits.
 fn set_mirror(h: &mut Harness, chunks: &[(Dimension, i32, i32, u64)]) {
     let mut world = WorldConfirmed::try_new(BTreeMap::new()).expect("world");
     for (dimension, x, z, revision) in chunks {
@@ -208,7 +199,6 @@ fn set_mirror(h: &mut Harness, chunks: &[(Dimension, i32, i32, u64)]) {
     .expect("checked mirror");
 }
 
-/// One owned near payload filled with a single registry id.
 fn near_payload(h: &Harness, section: u8, fill: u16) -> OwnedMeshView {
     OwnedMeshView::try_new(
         Box::new([fill; 110592]),
@@ -220,8 +210,6 @@ fn near_payload(h: &Harness, section: u8, fill: u16) -> OwnedMeshView {
     .expect("checked mesh view")
 }
 
-/// One complete paired near job for one chunk section at a content
-/// revision, with a fresh family-issued job identity.
 fn near_job(
     h: &mut Harness,
     chunk: ChunkPos,
@@ -243,8 +231,6 @@ fn near_job(
     PreparationJob::try_new(key, PreparationPayload::Near(payload)).expect("paired near job")
 }
 
-/// One complete paired far job of an arbitrary generation, submitted
-/// outside the selection to stage rogue far work.
 fn far_job(h: &mut Harness, tile: TilePos, generation: u64) -> PreparationJob {
     h.job_id += 1;
     let key = PreparedResourceKey::try_new(
@@ -292,7 +278,6 @@ fn publish(
     Ok(records)
 }
 
-/// The work budget that drains everything the fixtures stage.
 fn full_budget() -> ClientWorkBudget {
     ClientWorkBudget::try_new(0, 4096).expect("budget")
 }
@@ -303,8 +288,6 @@ fn cheb(tile: TilePos, center: TilePos) -> i64 {
     dx.abs().max(dz.abs())
 }
 
-/// The minimal terrain-only frame's measured size, computed through the
-/// accepted validator's own accounting.
 fn minimal_frame_size(h: &Harness, records: &[TerrainRecord]) -> usize {
     PresentationFrame::try_new(
         h.epoch,
@@ -323,7 +306,6 @@ fn minimal_frame_size(h: &Harness, records: &[TerrainRecord]) -> usize {
     .expect("measured size")
 }
 
-/// Every upsert's complete resource reference resolves in the real arena.
 fn assert_resources_resolve(h: &Harness, records: &[TerrainRecord]) {
     for record in records {
         if let Some(key) = record.resource() {
@@ -335,27 +317,16 @@ fn assert_resources_resolve(h: &Harness, records: &[TerrainRecord]) {
     }
 }
 
-// --- the six named cases ---
-
-/// `terrain::near_far_coexist_without_overlap`: one frame publishes near
-/// section and far tile records together, every far tile stays in the
-/// closed band strictly outside the near disk, a rogue far job inside the
-/// near disk never publishes, and every reference resolves.
 #[test]
 fn near_far_coexist_without_overlap() {
-    // View distance 2: the near disk is the center tile, the closed far
-    // band is Chebyshev distance 1..=2, so 24 tiles.
     let mut h = new_harness(1, 7, far_config(true, 2, 3, 24 * charge()), frozen_limits());
     set_mirror(&mut h, &[(Dimension::OVERWORLD, 0, 0, 5)]);
     let center = ChunkPos::new(0, 0);
     let center_tile = lod::tile_from_chunk(center);
 
-    // Frame one selects the ring; nothing has completed yet.
     let records = publish(&mut h, center, full_budget()).expect("first frame publishes");
     assert!(records.is_empty(), "the selection frame dispatches first");
 
-    // A rogue far job inside the near disk — submitted outside the ring —
-    // and a legitimate near section complete alongside the ring work.
     let rogue = far_job(&mut h, center_tile, 7);
     let rogue_key = *rogue.key();
     h.queue.try_submit(rogue).expect("rogue admission");
@@ -378,7 +349,6 @@ fn near_far_coexist_without_overlap() {
     assert_eq!(near.len(), 1, "exactly one near record");
     assert_eq!(far.len(), 24, "the full closed band");
 
-    // Matching visibility and identity on both classes.
     for record in near.iter() {
         assert_eq!(*record.visibility(), TerrainVisibility::Near);
         assert_eq!(record.dimension(), Dimension::OVERWORLD);
@@ -406,8 +376,6 @@ fn near_far_coexist_without_overlap() {
             "the near-disk center tile never publishes"
         );
     }
-    // The rogue far job's tile is the near-disk center: it released and
-    // never published.
     assert!(
         records
             .iter()
@@ -421,11 +389,6 @@ fn near_far_coexist_without_overlap() {
     assert_resources_resolve(&h, &records);
 }
 
-/// `terrain::fluid_material_and_light_summaries`: the material class and
-/// light channels come from the real payload through the real registry —
-/// a fluid section publishes `Water`, a cutout section `Cutout`, the block
-/// channel is the brightest referenced emission and the sky channel is
-/// full exactly when the section contains air.
 #[test]
 fn fluid_material_and_light_summaries() {
     let mut h = new_harness(
@@ -436,7 +399,6 @@ fn fluid_material_and_light_summaries() {
     );
     set_mirror(&mut h, &[(Dimension::OVERWORLD, 0, 0, 5)]);
     let chunk = ChunkPos::new(0, 0);
-    // Sections 0..=4 filled with stone, water, plant, torch and air.
     admit_section(&mut h, chunk, 0, 5, 1, "stone admission");
     admit_section(&mut h, chunk, 1, 5, 2, "water admission");
     admit_section(&mut h, chunk, 2, 5, 3, "plant admission");
@@ -540,10 +502,6 @@ fn empty_center_retires_geometry_but_keeps_the_neighbor_summary() {
     );
 }
 
-/// `terrain::section_replacement`: a newer confirmed chunk revision
-/// replaces the published mesh through one ordered remove before the same
-/// full key is reused at the new revision, and the arena retains only the
-/// replacement.
 #[test]
 fn section_replacement() {
     let mut h = new_harness(
@@ -562,7 +520,6 @@ fn section_replacement() {
     let first_key = *first[0].resource().expect("referenced resource");
     assert_eq!(h.publisher.published_resources(), &[first_key]);
 
-    // The confirmed chunk revision advances; the replacement mesh lands.
     set_mirror(&mut h, &[(Dimension::OVERWORLD, 2, 3, 6)]);
     admit_section(&mut h, chunk, 2, 6, 1, "replacement admission");
     let second = publish(&mut h, chunk, full_budget()).expect("replacement frame publishes");
@@ -601,10 +558,6 @@ fn section_replacement() {
     );
 }
 
-/// `terrain::stale_mesh_reset`: an invalidated epoch releases the retained
-/// mesh — never republished and typed stale at the arena — and a far
-/// result of an old generation submitted outside the ring releases
-/// instead of publishing.
 #[test]
 fn stale_mesh_reset() {
     let mut h = new_harness(
@@ -619,9 +572,6 @@ fn stale_mesh_reset() {
     let first = publish(&mut h, chunk, full_budget()).expect("first mesh publishes");
     let stale_key = *first[0].resource().expect("resource");
 
-    // The epoch invalidates: the arena retires the retained mesh. The
-    // delivered geometry joins the released bytes without its own count,
-    // because it was already delivered.
     let report = h.queue.invalidate(h.epoch);
     assert_eq!(report.jobs_cancelled(), 0);
     assert_eq!(report.results_stale(), 0);
@@ -632,8 +582,6 @@ fn stale_mesh_reset() {
         "the retired arena lookup is typed stale"
     );
 
-    // A fresh epoch and selection over the same queue: the old reference
-    // resets without a record and nothing stale publishes.
     let epoch = SessionEpoch::try_new(2).expect("epoch");
     h.epoch = epoch;
     h.selection = LodSelection::new(
@@ -650,8 +598,6 @@ fn stale_mesh_reset() {
         "the cross-epoch reference reset"
     );
 
-    // A far result of an old generation — submitted outside the ring —
-    // releases instead of publishing.
     let rogue = far_job(&mut h, TilePos::new(5, 5), 6);
     let rogue_key = *rogue.key();
     h.queue.try_submit(rogue).expect("rogue admission");
@@ -668,13 +614,8 @@ fn stale_mesh_reset() {
     );
 }
 
-/// `terrain::full_range_negative_tile`: negative centers select the exact
-/// negative band — arithmetic-shift centers, both closed radius edges, the
-/// near-disk center excluded — and the extreme corner never wraps.
 #[test]
 fn full_range_negative_tile() {
-    // A negative chunk center: the band is exact on the negative side and
-    // the near section of a negative chunk publishes its exact key.
     let mut h = new_harness(1, 7, far_config(true, 2, 2, 24 * charge()), frozen_limits());
     set_mirror(&mut h, &[(Dimension::OVERWORLD, -1, -1, 5)]);
     let center = ChunkPos::new(-1, -1);
@@ -710,8 +651,6 @@ fn full_range_negative_tile() {
     assert_eq!(*near.visibility(), TerrainVisibility::Near);
     assert_resources_resolve(&h, &records);
 
-    // Selection accepts the full chunk plane, but native sampling rejects
-    // tiles outside its representable block plane without publishing geometry.
     let corner = ChunkPos::new(i32::MIN, i32::MIN);
     let mut h = new_harness(2, 7, far_config(true, 2, 2, 24 * charge()), frozen_limits());
     publish(&mut h, corner, full_budget()).expect("corner selection frame");
@@ -722,18 +661,10 @@ fn full_range_negative_tile() {
     assert!(h.publisher.published_resources().is_empty());
 }
 
-/// `terrain::record_and_byte_caps_preserve_prior_output`: the family admits
-/// a 4096-record change vector at the frozen count and byte cap through the
-/// real owners at ring scale, while a vector one record over a configured
-/// cap — or one record over a configured frame byte cap — rejects with the
-/// typed capacity error and preserves the prior output and references.
 #[test]
 fn record_and_byte_caps_preserve_prior_output() {
     let center = ChunkPos::new(0, 0);
 
-    // Ring scale under the frozen limits: the 8320-tile band of a wide
-    // view distance fills the arena to its exact 4096 held-record bound
-    // and the next frame publishes all 4096 far upserts.
     let mut h = new_harness(
         1,
         7,
@@ -773,9 +704,6 @@ fn record_and_byte_caps_preserve_prior_output() {
         "the 4096-record vector fits the frozen frame byte cap"
     );
 
-    // The record count cap admits exactly N and rejects N plus one: with
-    // the count configured at four, four far upserts publish and a later
-    // eight-record removal vector rejects, preserving the prior output.
     let mut h = new_harness(
         1,
         7,
@@ -797,9 +725,6 @@ fn record_and_byte_caps_preserve_prior_output() {
     );
     assert_eq!(four.len(), 4, "the prior output stays the caller's vector");
 
-    // The frame byte cap admits a vector at exactly the measured size and
-    // rejects one record more, preserving the prior output; one byte of
-    // slack admits the same two-record vector again.
     let measure = {
         let mut h = new_harness(1, 7, far_config(true, 2, 3, 2 * charge()), frozen_limits());
         publish(&mut h, center, full_budget()).expect("selection frame");
@@ -835,16 +760,8 @@ fn record_and_byte_caps_preserve_prior_output() {
     }
 }
 
-/// `terrain::rejected_upserts_retry_and_dropped_release`: a frame rejected
-/// by the record cap preserves the prior output and references, forgets
-/// every drained geometry whose key was never published (the arena returns
-/// to its prior state for those keys), keeps the rejected upserts
-/// retry-owned — neither consumed nor forgotten — and publishes them on the
-/// next frame once capacity frees.
 #[test]
 fn rejected_upserts_retry_and_dropped_release() {
-    // An eight-tile band, a four-job frame allowance and a record cap of
-    // four: the first two frames publish the first four tiles.
     let mut h = new_harness(
         1,
         7,
@@ -860,10 +777,6 @@ fn rejected_upserts_retry_and_dropped_release() {
     let references = h.publisher.published_resources().to_vec();
     assert_eq!(references.len(), 4);
 
-    // The accepted frame's tail dispatches the remaining four tiles; a
-    // rogue far job inside the near disk and one water near section join
-    // them in the queue, and the frame that drains all six is rejected:
-    // five valid upserts over a cap of four.
     let near = near_job(&mut h, center, 0, 5, 2);
     let near_key = *near.key();
     admit_near(&mut h, near).expect("near admission");
@@ -879,8 +792,6 @@ fn rejected_upserts_retry_and_dropped_release() {
         references,
         "the prior references are preserved"
     );
-    // The never-published rogue released at rejection; the rejected valid
-    // upserts stay retry-owned with their geometries retained.
     assert!(
         h.queue.prepared_resource(&rogue_key).is_err(),
         "a never-published drained geometry is forgotten at rejection"
@@ -902,7 +813,6 @@ fn rejected_upserts_retry_and_dropped_release() {
         );
     }
 
-    // Capacity frees and the next frame publishes the retry-owned upserts.
     h.limits = limits_with(6, frozen_limits().frame_bytes());
     let records = publish(&mut h, center, full_budget()).expect("the retry frame publishes");
     assert_eq!(
@@ -936,8 +846,6 @@ fn rejected_upserts_retry_and_dropped_release() {
     );
     assert_resources_resolve(&h, &records);
 
-    // A stale retry entry never resurrects: the mirror advanced past the
-    // rejected sections' revision after the rejection.
     let mut h = new_harness(
         1,
         7,
@@ -977,12 +885,6 @@ fn rejected_upserts_retry_and_dropped_release() {
     );
 }
 
-/// `terrain::summary_slots_stay_bounded`: admission-summary slots exist only
-/// while their exact admission is live in publication, in flight, or
-/// retry-owned — sections removed by the mirror, replaced by a newer
-/// revision, reset across an epoch, dead as stale retries, or dropped from
-/// a rebased drain stop holding slots, and a re-admitted section records
-/// its summary again.
 #[test]
 fn summary_slots_stay_bounded() {
     let mut h = new_harness(
@@ -1003,7 +905,6 @@ fn summary_slots_stay_bounded() {
         ],
     );
 
-    // Three admissions record three slots before anything publishes.
     assert_eq!(h.publisher.summary_slots(), 0);
     admit_section(&mut h, a, 0, 5, 1, "a admission");
     admit_section(&mut h, b, 0, 5, 1, "b admission");
@@ -1021,7 +922,6 @@ fn summary_slots_stay_bounded() {
         "published sections keep their slots"
     );
 
-    // A chunk the mirror dropped releases its slot with its removal record.
     set_mirror(
         &mut h,
         &[
@@ -1038,8 +938,6 @@ fn summary_slots_stay_bounded() {
         "the removed section releases its slot"
     );
 
-    // A revision the mirror advanced past releases its slot too, even
-    // though no replacement was admitted yet.
     set_mirror(
         &mut h,
         &[
@@ -1054,8 +952,6 @@ fn summary_slots_stay_bounded() {
         "the superseded section releases its slot"
     );
 
-    // A cross-epoch reset releases the last slot without a record, and a
-    // re-admitted section records its summary again.
     let epoch = SessionEpoch::try_new(2).expect("epoch");
     h.epoch = epoch;
     h.selection = LodSelection::new(
@@ -1086,10 +982,6 @@ fn summary_slots_stay_bounded() {
         "the re-recorded summary is real"
     );
 
-    // An old-epoch in-flight admission whose result only drains after the
-    // epoch rebased dies as a never-published drain drop: it releases both
-    // its geometry and its summary slot, even though it never appeared in
-    // the published set.
     let mut h = new_harness(
         1,
         7,

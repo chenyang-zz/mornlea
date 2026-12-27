@@ -1,4 +1,3 @@
-//! Actual Python HTTP settlement accepts a complete authority ledger without claiming a disk flush.
 use super::*;
 use domain::CompanionName;
 use server::{

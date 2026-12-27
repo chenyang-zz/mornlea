@@ -1,5 +1,3 @@
-//! Bounded melee freeze and live settlement replay.
-
 use super::*;
 use domain::{
     BlockPos, ChunkPos, CraftingSize, Dimension, Event, EventRecipient, FiniteVec3, HeldActions,
@@ -676,9 +674,6 @@ fn mutual_lethal_frozen_players_both_settle() {
 
 #[test]
 fn stale_batch_tick_refuses_without_effects() {
-    // A batch minted for another tick is not this tick's choices: the freeze
-    // rejects it before any cooldown, inventory, event or suppression edit,
-    // so the overlaid snapshot reads back identical.
     let mut state = authority();
     let victim = session(&mut state, 1);
     let mut ctx = TickContext::harness(&mut state, TickBudget::full());
@@ -740,8 +735,6 @@ fn stale_batch_tick_refuses_without_effects() {
 
 #[test]
 fn malformed_actor_position_refuses_before_effects() {
-    // Coordinates outside the `i32` floor bounds cannot enter the numerical
-    // walks: the freeze reports the malformed record before any effect.
     let mut state = authority();
     let victim = session(&mut state, 1);
     let mut ctx = TickContext::harness(&mut state, TickBudget::full());
@@ -778,7 +771,6 @@ fn malformed_actor_position_refuses_before_effects() {
 
 #[test]
 fn missing_prerequisites_refuse_without_effects() {
-    // A missing environment record refuses with the environment invariant.
     let mut state = authority();
     let victim = session(&mut state, 1);
     let mut ctx = TickContext::harness(&mut state, TickBudget::full());
@@ -798,8 +790,6 @@ fn missing_prerequisites_refuse_without_effects() {
     );
     assert!(ctx.events().is_empty());
 
-    // A staged actor without its runtime record refuses with the runtime
-    // invariant and leaves the staged snapshot alone.
     let mut state = authority();
     let victim = session(&mut state, 2);
     let mut ctx = TickContext::harness(&mut state, TickBudget::full());
@@ -822,8 +812,6 @@ fn missing_prerequisites_refuse_without_effects() {
     );
     assert!(ctx.events().is_empty());
 
-    // A hostile actor paired with a player-aux runtime refuses with the aux
-    // invariant instead of settling anything.
     let mut state = authority();
     let victim = session(&mut state, 3);
     let mut ctx = TickContext::harness(&mut state, TickBudget::full());
@@ -855,9 +843,6 @@ fn missing_prerequisites_refuse_without_effects() {
 
 #[test]
 fn just_outside_reach_misses() {
-    // The reach is inclusive at exactly three: a target box entered one
-    // hundredth past the reach is no target at all, with no hit, event or
-    // suppression edit.
     let mut state = authority();
     let attacker = session(&mut state, 1);
     let victim = session(&mut state, 2);
@@ -884,9 +869,6 @@ fn just_outside_reach_misses() {
 
 #[test]
 fn symmetric_targets_prefer_kind_then_id() {
-    // Two equidistant off-axis targets hit the same slab distance: the wire
-    // kind (`Player` 1, `Hostile` 2, `Passive` 3) outranks geometry, so the
-    // player takes the hit even though the hostile snapshot comes first.
     let mut state = authority();
     let attacker = session(&mut state, 1);
     let victim = session(&mut state, 2);
@@ -914,8 +896,6 @@ fn symmetric_targets_prefer_kind_then_id() {
     );
     assert_eq!(ctx.read().actor(rival).unwrap().survival.health(), 20);
 
-    // Within one family the numeric ID breaks the tie: hostile 3 wins over
-    // hostile 9 at the mirrored position.
     let mut state = authority();
     let attacker = session(&mut state, 1);
     let mut ctx = TickContext::harness(&mut state, TickBudget::full());
@@ -942,8 +922,6 @@ fn symmetric_targets_prefer_kind_then_id() {
 
 #[test]
 fn equal_distance_wall_permits_hit() {
-    // Occlusion needs a strictly nearer block: a closed wall entered at
-    // exactly the target distance permits the hit.
     let mut state = authority();
     let attacker = session(&mut state, 1);
     let victim = session(&mut state, 2);
@@ -968,7 +946,6 @@ fn equal_distance_wall_permits_hit() {
 
 #[test]
 fn open_doors_pass_melee_ray() {
-    // An open lower door never blocks the ray.
     let mut state = authority();
     let attacker = session(&mut state, 1);
     let victim = session(&mut state, 2);
@@ -989,8 +966,6 @@ fn open_doors_pass_melee_ray() {
         19
     );
 
-    // An open upper door over an open lower door passes as well: the upper
-    // half consults the cell below before blocking.
     let mut state = authority();
     let attacker = session(&mut state, 1);
     let victim = session(&mut state, 2);
@@ -1035,8 +1010,6 @@ fn open_doors_pass_melee_ray() {
 
 #[test]
 fn unavailable_traversed_chunk_suppresses_hit() {
-    // A ray crossing a chunk the overlay never preloaded suppresses the
-    // intent instead of swinging through unknown geometry.
     let mut state = authority();
     let attacker = session(&mut state, 1);
     let victim = session(&mut state, 2);
@@ -1070,8 +1043,6 @@ fn unavailable_traversed_chunk_suppresses_hit() {
 
 #[test]
 fn both_bow_forms_are_excluded() {
-    // Either bow wire form (`62` or `65`) in the primary hand never starts a
-    // melee intent, no matter how clean the ray is.
     for item in [62, 65] {
         let mut state = authority();
         let attacker = session(&mut state, 1);
@@ -1112,8 +1083,6 @@ fn both_bow_forms_are_excluded() {
 
 #[test]
 fn hostile_honors_choice_over_nearest() {
-    // The batch choice is the attack: a hostile ordered onto the farther
-    // player leaves the nearer one untouched.
     let mut state = authority();
     let near = session(&mut state, 1);
     let far = session(&mut state, 2);
@@ -1155,8 +1124,6 @@ fn hostile_honors_choice_over_nearest() {
 
 #[test]
 fn absent_batch_entry_means_no_hostile_attack() {
-    // A saved chase target without a batch entry never swings: an empty
-    // batch over an in-range pair settles nothing.
     let mut state = authority();
     let victim = session(&mut state, 1);
     let mut ctx = TickContext::harness(&mut state, TickBudget::full());
@@ -1192,8 +1159,6 @@ fn absent_batch_entry_means_no_hostile_attack() {
 
 #[test]
 fn wrong_dimension_excludes_hostile_attack() {
-    // Horizontal range alone never qualifies: a victim in the depths is not
-    // in the attacker's dimension.
     let mut state = authority();
     let victim = session(&mut state, 1);
     let mut ctx = TickContext::harness(&mut state, TickBudget::full());
@@ -1239,8 +1204,6 @@ fn wrong_dimension_excludes_hostile_attack() {
 
 #[test]
 fn out_of_range_hostile_does_not_attack() {
-    // Past `1.8` blocks of horizontal distance the batch entry is only a
-    // wish: no intent, no cooldown spend beyond the decrement, no event.
     let mut state = authority();
     let victim = session(&mut state, 1);
     let mut ctx = TickContext::harness(&mut state, TickBudget::full());
@@ -1274,7 +1237,6 @@ fn out_of_range_hostile_does_not_attack() {
 
 #[test]
 fn dead_combatants_are_excluded() {
-    // A zero-health hostile cannot start an attack.
     let mut state = authority();
     let victim = session(&mut state, 1);
     let mut ctx = TickContext::harness(&mut state, TickBudget::full());
@@ -1309,7 +1271,6 @@ fn dead_combatants_are_excluded() {
     );
     assert!(ctx.events().is_empty());
 
-    // A zero-health target cannot be selected either.
     let mut state = authority();
     let victim = session(&mut state, 2);
     let mut ctx = TickContext::harness(&mut state, TickBudget::full());
@@ -1347,8 +1308,6 @@ fn dead_combatants_are_excluded() {
 
 #[test]
 fn hurler_never_melees() {
-    // The `BoneThrower` kind (`1`) hurls from range: even a valid batch
-    // entry at touching distance builds no intent.
     let mut state = authority();
     let victim = session(&mut state, 1);
     let mut ctx = TickContext::harness(&mut state, TickBudget::full());
@@ -1386,8 +1345,6 @@ fn hurler_never_melees() {
 
 #[test]
 fn hostile_cooldown_one_permits_two_refuses() {
-    // Cooldowns decrement in the frozen copy: `1` reaches zero and permits
-    // the hit, `2` only steps down to one and refuses it.
     let mut state = authority();
     let victim = session(&mut state, 1);
     let mut ctx = TickContext::harness(&mut state, TickBudget::full());
@@ -1474,9 +1431,6 @@ fn hostile_cooldown_one_permits_two_refuses() {
 
 #[test]
 fn lower_hostile_id_wins_single_victim() {
-    // Batch construction sorts entries by attacker, so the lower family ID
-    // reserves the shared victim even when listed second: one hit, one
-    // rejection, and the loser's cooldowns stay decremented, not spent.
     let mut state = authority();
     let victim = session(&mut state, 1);
     let mut ctx = TickContext::harness(&mut state, TickBudget::full());
@@ -1530,9 +1484,6 @@ fn lower_hostile_id_wins_single_victim() {
 
 #[test]
 fn hostile_reservation_blocks_later_player_hit() {
-    // Hostile intents are produced before player intents, so the hostile
-    // reserves the shared victim: its hit lands while the player's later
-    // intent is rejected with no charge, wear, event or suppression.
     let mut state = authority();
     let player_key = session(&mut state, 1);
     let victim = session(&mut state, 2);
@@ -1631,8 +1582,6 @@ fn hostile_reservation_blocks_later_player_hit() {
 
 #[test]
 fn zero_health_actor_still_advances_cooldowns() {
-    // Zero-health actors stay in the snapshot for cooldown progress even
-    // though they can neither attack nor be selected.
     let mut state = authority();
     let victim = session(&mut state, 1);
     let mut ctx = TickContext::harness(&mut state, TickBudget::full());
@@ -1678,8 +1627,6 @@ fn zero_health_actor_still_advances_cooldowns() {
 
 #[test]
 fn stale_selected_slot_refuses_hit() {
-    // Only the frozen slot identifies the swing: moving the selection after
-    // the freeze leaves every hit effect absent.
     let mut state = authority();
     let attacker = session(&mut state, 1);
     let victim = session(&mut state, 2);
@@ -1763,8 +1710,6 @@ fn stale_selected_slot_refuses_hit() {
 
 #[test]
 fn stale_selected_count_refuses_hit() {
-    // The frozen count is identity too: splitting the stack after the freeze
-    // refuses the hit with no partial sword spend.
     let mut state = authority();
     let attacker = session(&mut state, 1);
     let victim = session(&mut state, 2);
@@ -1826,8 +1771,6 @@ fn stale_selected_count_refuses_hit() {
 
 #[test]
 fn stale_dimension_refuses_hit() {
-    // A victim that changed dimension after the freeze is no longer the
-    // frozen victim: no damage, no hurt cooldown, no attacker spend.
     let mut state = authority();
     let attacker = session(&mut state, 1);
     let victim = session(&mut state, 2);
@@ -1878,8 +1821,6 @@ fn stale_dimension_refuses_hit() {
 
 #[test]
 fn stale_lifecycle_refuses_hit() {
-    // A victim that left `Active` after the freeze fails live validation:
-    // the frozen hit settles nothing.
     let mut state = authority();
     let attacker = session(&mut state, 1);
     let victim = session(&mut state, 2);
@@ -1919,9 +1860,6 @@ fn stale_lifecycle_refuses_hit() {
 
 #[test]
 fn unreduced_hits_wear_no_armor() {
-    // Bare fists against bare skin deal raw `2` at zero points with nothing
-    // to wear: the victim loses 2 health and both inventories read back
-    // identical.
     let mut state = authority();
     let attacker = session(&mut state, 1);
     let victim = session(&mut state, 2);
@@ -1955,9 +1893,6 @@ fn unreduced_hits_wear_no_armor() {
         before_victim.armor
     );
 
-    // The helper lower-bound row the settlement relies on: raw `1` at two
-    // points floors to effective `1`, which equals the raw damage, so no
-    // piece wears.
     let mut armor = [ItemStack::default(); 4];
     let effective = server::rules::inventory::settle_damage(DamageCause::Melee, 1.0, 2, &mut armor);
     assert!((effective - 0.94).abs() < 1e-5);
@@ -1966,8 +1901,6 @@ fn unreduced_hits_wear_no_armor() {
 
 #[test]
 fn non_sword_holds_no_wear() {
-    // Only intact swords (`47..=49`) spend durability: a generic held item
-    // keeps its exact stack across a successful hit.
     let mut state = authority();
     let attacker = session(&mut state, 1);
     let mut ctx = TickContext::harness(&mut state, TickBudget::full());
@@ -2018,8 +1951,6 @@ fn non_sword_holds_no_wear() {
 
 #[test]
 fn victim_eating_and_bow_reset_on_hit() {
-    // A landed hit interrupts the victim: eating progress and bow draw both
-    // clear while the damage timer restarts.
     let mut state = authority();
     let victim = session(&mut state, 1);
     let mut ctx = TickContext::harness(&mut state, TickBudget::full());
@@ -2071,9 +2002,6 @@ fn victim_eating_and_bow_reset_on_hit() {
 
 #[test]
 fn two_attackers_single_victim_single_charge() {
-    // One victim takes exactly one hit no matter how many attackers select
-    // it: the first intent reserves the victim, and only the winner spends a
-    // sword point, takes the exhaustion charge and owns the `CombatHit`.
     let mut state = authority();
     let first = session(&mut state, 1);
     let second = session(&mut state, 2);
@@ -2181,8 +2109,6 @@ fn two_attackers_single_victim_single_charge() {
 
 #[test]
 fn bucket_suppression_survives_successful_melee() {
-    // A pre-existing mining suppression (such as a bucket receipt) is never
-    // cleared: the successful hit keeps it while landing its own damage.
     let mut state = authority();
     let attacker = session(&mut state, 1);
     let victim = session(&mut state, 2);
@@ -2205,11 +2131,6 @@ fn bucket_suppression_survives_successful_melee() {
     );
     assert!(ctx.mining_suppressed(ActorKey::Player(attacker)));
 }
-
-// ---------------------------------------------------------------------
-// Hostile and player death outputs and reset (`settleHostileDeaths`,
-// `settleDeaths`, `packages/server/sim/entity/hostile.go` and `death.go`).
-// ---------------------------------------------------------------------
 
 fn death_call() -> RuleCall<'static> {
     RuleCall {
@@ -2295,9 +2216,6 @@ fn drop_stacks(ctx: &TickContext<'_>, key: ChunkKey) -> Vec<ItemStack> {
         .collect()
 }
 
-/// Fills every physical drop slot of one ready chunk with single stones at
-/// distinct cells, so later rehearsals refuse with exhausted capacity while
-/// earlier fixtures stay observable.
 fn fill_chunk(ctx: &mut TickContext<'_>, key: ChunkKey) {
     let tick = ctx.read().tick();
     for cell in 0..32 {
@@ -2341,8 +2259,6 @@ fn sorted_stacks(mut stacks: Vec<ItemStack>) -> Vec<ItemStack> {
 
 #[test]
 fn death_call_shape_refusals() {
-    // Any shape beyond the bare batch call refuses before effects: a foreign
-    // phase and a populated actor lane both report the combat call field.
     let mut state = authority();
     let victim = session(&mut state, 1);
     let mut ctx = TickContext::harness(&mut state, TickBudget::full());
@@ -2389,8 +2305,6 @@ fn death_call_shape_refusals() {
 
 #[test]
 fn walker_death_drops_single_flesh_and_marks_dead() {
-    // A zero-health walker drops one rotten flesh at its death chunk and
-    // leaves `Active` in the same settlement (`settleHostileDeaths`).
     let mut state = authority();
     let mut ctx = TickContext::harness(&mut state, TickBudget::full());
     environment(&mut ctx);
@@ -2502,9 +2416,6 @@ fn hurler_empty_batch_skips_drops_but_marks_dead() {
 
 #[test]
 fn walker_ring_spills_to_neighbor_when_death_chunk_full() {
-    // A full death chunk refuses the rehearsal, so the first-fit walk spills
-    // the whole batch onto the nearest ready ring neighbor at its clamped
-    // column (`deathDropChunks` ring order).
     let mut state = authority();
     let mut ctx = TickContext::harness(&mut state, TickBudget::full());
     environment(&mut ctx);
@@ -2533,8 +2444,6 @@ fn walker_ring_spills_to_neighbor_when_death_chunk_full() {
 
 #[test]
 fn walker_all_chunks_full_omits_loot_but_completes_death() {
-    // No ready chunk with room omits the loot deterministically while the
-    // death still completes; the omission is not a rejection.
     let mut state = authority();
     let mut ctx = TickContext::harness(&mut state, TickBudget::full());
     environment(&mut ctx);
@@ -2562,8 +2471,6 @@ fn walker_all_chunks_full_omits_loot_but_completes_death() {
 
 #[test]
 fn lower_hostile_id_loot_lands_first() {
-    // Hostile deaths settle in hostile-ID ascending order, so the walker's
-    // flesh occupies the first physical slot ahead of the hurler pair.
     let mut state = authority();
     let mut ctx = TickContext::harness(&mut state, TickBudget::full());
     environment_with(&mut ctx, 0, 4000);
@@ -2586,8 +2493,6 @@ fn lower_hostile_id_loot_lands_first() {
 
 #[test]
 fn walker_invalid_pose_marks_dead_without_loot() {
-    // An out-of-span death pose refuses the block walk, so the death completes
-    // lootless instead of saturating into a chunk.
     let mut state = authority();
     let mut ctx = TickContext::harness(&mut state, TickBudget::full());
     environment(&mut ctx);
@@ -2619,8 +2524,6 @@ fn walker_invalid_pose_marks_dead_without_loot() {
 
 #[test]
 fn dead_hostile_record_is_not_resettled() {
-    // A `Dead` record is terminal: the runner sees no candidate and stages
-    // nothing.
     let mut state = authority();
     let mut ctx = TickContext::harness(&mut state, TickBudget::full());
     environment(&mut ctx);
@@ -2651,9 +2554,6 @@ fn dead_hostile_record_is_not_resettled() {
 
 #[test]
 fn player_death_repacks_drops_resets_and_teleports_to_anchor() {
-    // One death settles repack-first, per-slot ring drops with clear-on-
-    // success, full stat reset and anchor teleport in a single settlement
-    // (`settleDeath` plus `beginReset`).
     let mut state = authority();
     let victim = session(&mut state, 1);
     let mut ctx = TickContext::harness(&mut state, TickBudget::full());
@@ -2685,8 +2585,6 @@ fn player_death_repacks_drops_resets_and_teleports_to_anchor() {
             rejected: 0,
         }
     );
-    // The grid recovered into the pack before the drop walk, and every placed
-    // slot cleared: wheat from the grid merged with the pack wheat.
     let after = ctx.read().inventory(key).unwrap();
     assert_eq!(after.crafting_size, CraftingSize::Personal);
     assert_eq!(after.crafting, [ItemStack::default(); 9]);
@@ -2702,7 +2600,6 @@ fn player_death_repacks_drops_resets_and_teleports_to_anchor() {
         )),
         sorted_stacks(vec![stack(1, 10, 0), stack(35, 13, 0), stack(58, 1, 2)])
     );
-    // Full stat reset with the bed record preserved and no events.
     let (anchor_dim, anchor_chunk) = ctx.read().spawn_anchor().unwrap();
     let expected_anchor = [
         anchor_chunk.x() as f32 * 16.0 + 0.5,
@@ -2791,8 +2688,6 @@ fn player_repack_impossible_preserves_everything_for_retry() {
 
 #[test]
 fn player_unplaceable_slots_stay_for_respawn() {
-    // Slots no ready chunk can take stay with the player: the death still
-    // completes and nothing is destroyed.
     let mut state = authority();
     let victim = session(&mut state, 1);
     let mut ctx = TickContext::harness(&mut state, TickBudget::full());
@@ -3169,8 +3064,6 @@ fn cumulative_player_death_later_player_observes_prior_death_drops() {
 
 #[test]
 fn player_teleport_prefers_live_respawn_position() {
-    // A live bed respawn wins over the world anchor: the reset lands exactly
-    // on the recorded position and dimension.
     let mut state = authority();
     let victim = session(&mut state, 1);
     let mut ctx = TickContext::harness(&mut state, TickBudget::full());
@@ -3208,8 +3101,6 @@ fn player_teleport_prefers_live_respawn_position() {
 
 #[test]
 fn player_double_settle_noop_across_survival_provider() {
-    // The runner flips the lifecycle exactly once: the survival provider then
-    // refuses the already-reset record instead of settling again.
     let mut state = authority();
     let victim = session(&mut state, 1);
     let mut ctx = TickContext::harness(&mut state, TickBudget::full());
@@ -3269,7 +3160,6 @@ fn player_double_settle_noop_across_survival_provider() {
 
 #[test]
 fn respawning_player_is_not_a_death_candidate() {
-    // An already-reset record is skipped silently: no candidate, no staging.
     let mut state = authority();
     let victim = session(&mut state, 1);
     let mut ctx = TickContext::harness(&mut state, TickBudget::full());
@@ -3294,17 +3184,8 @@ fn respawning_player_is_not_a_death_candidate() {
     assert_eq!(ctx.read().actor(key).unwrap(), &record);
 }
 
-// ---------------------------------------------------------------------
-// Combat-to-death integration: `Combat` then `HostilePlayerDeaths` in one
-// tick (`settleHostileDeaths`, plus `settleDeath` with `beginReset` for the
-// mutual case).
-// ---------------------------------------------------------------------
-
 #[test]
 fn lethal_player_hit_settles_hostile_death_once() {
-    // The death phase stages nothing before combat kills: the negative pins
-    // the order, then one killing intent settles loot plus `Dead` exactly
-    // once across a repeated death phase.
     let mut state = authority();
     let attacker = session(&mut state, 1);
     let mut ctx = TickContext::harness(&mut state, TickBudget::full());
@@ -3327,7 +3208,6 @@ fn lethal_player_hit_settles_hostile_death_once() {
     };
     preload_empty(&mut ctx, Dimension::OVERWORLD, 0, -1);
 
-    // Death before combat stages nothing: nobody sits at zero health yet.
     let report = provider::run(&mut ctx, death_call()).unwrap();
     assert_eq!(
         (report.examined, report.applied, report.rejected),
@@ -3339,8 +3219,6 @@ fn lethal_player_hit_settles_hostile_death_once() {
     assert!(drop_stacks(&ctx, home).is_empty());
     assert!(ctx.events().is_empty());
 
-    // One bare-fist hit (`2` damage) lands the killing blow without settling
-    // the death itself.
     let batch = HostileMeleeBatch::try_new(ctx.read().tick(), &[]).unwrap();
     let outcome = provider::advance(&mut ctx, &batch).unwrap();
     assert_eq!(outcome.report.applied, 1);
@@ -3350,7 +3228,6 @@ fn lethal_player_hit_settles_hostile_death_once() {
     assert_eq!(record.lifecycle, ActorLifecycle::Active);
     assert_eq!(ctx.events().len(), 1);
 
-    // The same-tick death phase settles loot plus `Dead` without new events.
     let report = provider::run(&mut ctx, death_call()).unwrap();
     assert_eq!(
         (report.examined, report.applied, report.rejected),
@@ -3362,8 +3239,6 @@ fn lethal_player_hit_settles_hostile_death_once() {
     assert_eq!(drop_stacks(&ctx, home), vec![stack(45, 1, 0)]);
     assert_eq!(ctx.events().len(), 1);
 
-    // A repeated death phase settles nothing further: no second loot and no
-    // duplicate removal.
     let report = provider::run(&mut ctx, death_call()).unwrap();
     assert_eq!(
         (report.examined, report.applied, report.rejected),
@@ -3379,8 +3254,6 @@ fn lethal_player_hit_settles_hostile_death_once() {
 
 #[test]
 fn mutual_lethal_hostile_and_player_both_settle() {
-    // Simultaneous hostile-plus-player killing intents settle both deaths in
-    // one death phase, each with its own loot staged.
     let mut state = authority();
     let player_key = session(&mut state, 1);
     let mut ctx = TickContext::harness(&mut state, TickBudget::full());
@@ -3397,7 +3270,6 @@ fn mutual_lethal_hostile_and_player_both_settle() {
     ctx.stage(RuleEffect::Actor(doomed)).unwrap();
     ctx.stage(RuleEffect::Runtime(hostile_runtime(hostile_key)))
         .unwrap();
-    // Lower the attacker to exactly one hostile hit (`3` damage).
     let mut frail = ctx
         .read()
         .actor(ActorKey::Player(player_key))
@@ -3421,7 +3293,6 @@ fn mutual_lethal_hostile_and_player_both_settle() {
         pos: ChunkPos::new(0, -1),
     };
 
-    // Death before combat stages nothing for either side.
     let report = provider::run(&mut ctx, death_call()).unwrap();
     assert_eq!(
         (report.examined, report.applied, report.rejected),
@@ -3438,8 +3309,6 @@ fn mutual_lethal_hostile_and_player_both_settle() {
     assert_eq!(ctx.read().actor(hostile_key).unwrap().survival.health(), 1);
     assert!(ctx.events().is_empty());
 
-    // Both intents land: the hostile hit kills the player while the bare-fist
-    // reply kills the hostile.
     let batch = HostileMeleeBatch::try_new(
         ctx.read().tick(),
         &[HostileMeleeAttack::new(hostile_id, player_key)],
@@ -3470,8 +3339,6 @@ fn mutual_lethal_hostile_and_player_both_settle() {
     );
     assert_eq!(ctx.events().len(), 1);
 
-    // One death phase settles both: `Dead` plus flesh for the hostile,
-    // `Respawning` with an empty drop chunk for the looted-nothing player.
     let report = provider::run(&mut ctx, death_call()).unwrap();
     assert_eq!(
         (report.examined, report.applied, report.rejected),
@@ -3486,8 +3353,6 @@ fn mutual_lethal_hostile_and_player_both_settle() {
     assert_eq!(settled.survival.health(), 20);
     assert_eq!(drop_stacks(&ctx, hostile_chunk), vec![stack(45, 1, 0)]);
     assert!(drop_stacks(&ctx, player_chunk).is_empty());
-    // No death or despawn events are fabricated: the only event stays the
-    // attacker-only `CombatHit`.
     assert_eq!(ctx.events().len(), 1);
     assert_eq!(
         ctx.events()[0].recipient(),
@@ -3498,8 +3363,6 @@ fn mutual_lethal_hostile_and_player_both_settle() {
 
 #[test]
 fn stale_batches_refuse_without_effects() {
-    // A batch minted for another tick refuses before any cooldown, loot,
-    // health or event edit.
     let mut state = authority();
     let victim = session(&mut state, 1);
     let mut ctx = TickContext::harness(&mut state, TickBudget::full());
@@ -3547,9 +3410,6 @@ fn stale_batches_refuse_without_effects() {
     assert!(drop_stacks(&ctx, home).is_empty());
     assert!(ctx.events().is_empty());
 
-    // A batch naming a removed (`Dead`) actor settles nothing: the kill below
-    // stages loot plus `Dead`, and the late batch leaves loot, health and
-    // events exactly as the settlement left them.
     let mut state = authority();
     let hunter = session(&mut state, 1);
     let mut ctx = TickContext::harness(&mut state, TickBudget::full());
@@ -3603,8 +3463,6 @@ fn stale_batches_refuse_without_effects() {
     assert_eq!(drop_stacks(&ctx, grave), vec![stack(45, 1, 0)]);
     assert_eq!(ctx.events().len(), 1);
 
-    // A reordered identity refuses: swapping the hostile mob id after the
-    // freeze rejects the hit with no damage, loot or event.
     let mut state = authority();
     let striker = session(&mut state, 1);
     let mut ctx = TickContext::harness(&mut state, TickBudget::full());
@@ -3639,8 +3497,6 @@ fn stale_batches_refuse_without_effects() {
 
 #[test]
 fn death_phase_follows_combat_phase_with_passives_untouched() {
-    // The death phase visibly follows the combat phase in-fixture: kills land
-    // only after combat staged them, and passive advancement is untouched.
     let mut state = authority();
     let attacker = session(&mut state, 1);
     let mut ctx = TickContext::harness(&mut state, TickBudget::full());
@@ -3670,7 +3526,6 @@ fn death_phase_follows_combat_phase_with_passives_untouched() {
     let before_body = ctx.read().actor(stray).unwrap().clone();
     let before_runtime = ctx.read().runtime(stray).unwrap().clone();
 
-    // Death before combat stages nothing: the kill has not been staged yet.
     let report = provider::run(&mut ctx, death_call()).unwrap();
     assert_eq!(
         (report.examined, report.applied, report.rejected),
@@ -3681,8 +3536,6 @@ fn death_phase_follows_combat_phase_with_passives_untouched() {
     assert_eq!(record.lifecycle, ActorLifecycle::Active);
     assert!(drop_stacks(&ctx, home).is_empty());
 
-    // Combat through the phase dispatcher stages the kill but leaves the
-    // record `Active`: settlement belongs to the death phase.
     let report = provider::run(
         &mut ctx,
         RuleCall {
@@ -3699,8 +3552,6 @@ fn death_phase_follows_combat_phase_with_passives_untouched() {
     assert_eq!(record.lifecycle, ActorLifecycle::Active);
     assert!(drop_stacks(&ctx, home).is_empty());
 
-    // The death phase visibly follows: it settles the staged kill with loot
-    // plus `Dead`.
     let report = provider::run(&mut ctx, death_call()).unwrap();
     assert_eq!(
         (report.examined, report.applied, report.rejected),
@@ -3712,15 +3563,12 @@ fn death_phase_follows_combat_phase_with_passives_untouched() {
     );
     assert_eq!(drop_stacks(&ctx, home), vec![stack(45, 1, 0)]);
 
-    // The stray passive never advanced: combat and death left it identical.
     assert_eq!(ctx.read().actor(stray).unwrap(), &before_body);
     assert_eq!(ctx.read().runtime(stray).unwrap(), &before_runtime);
 }
 
 #[test]
 fn combat_hit_events_precede_death_staging() {
-    // Attacker-only `CombatHit` events precede death staging, and the death
-    // providers fabricate no death or despawn events.
     let mut state = authority();
     let attacker = session(&mut state, 1);
     let mut ctx = TickContext::harness(&mut state, TickBudget::full());
@@ -3744,7 +3592,6 @@ fn combat_hit_events_precede_death_staging() {
     };
     assert!(ctx.events().is_empty());
 
-    // The hit lands first with exactly one attacker-only `CombatHit`.
     let batch = HostileMeleeBatch::try_new(ctx.read().tick(), &[]).unwrap();
     let outcome = provider::advance(&mut ctx, &batch).unwrap();
     assert_eq!(outcome.report.applied, 1);
@@ -3755,8 +3602,6 @@ fn combat_hit_events_precede_death_staging() {
     );
     assert!(matches!(ctx.events()[0].event(), Event::CombatHit(_)));
 
-    // Death staging settles loot plus `Dead` while the event lane stays
-    // exactly as combat left it.
     let report = provider::run(&mut ctx, death_call()).unwrap();
     assert_eq!((report.examined, report.applied), (1, 1));
     assert_eq!(

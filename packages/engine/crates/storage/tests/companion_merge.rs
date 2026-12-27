@@ -1,4 +1,3 @@
-//! Companion configuration merges preserve stored state and publish atomically.
 use storage::{
     COMPANION_TASK_RUNNING, CompanionBody, CompanionMergeError, CompanionSave, Inventory, PlanStep,
     PlayerId, StorageError, StoredCompanionLifecycle, StoredCompanionQueue, StoredCompanionTask,

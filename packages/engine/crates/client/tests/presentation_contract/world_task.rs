@@ -1,18 +1,3 @@
-//! Task lifecycle projection contract tests.
-//!
-//! The table pins the accepted task semantics against the landed mirror
-//! provider: the Started→Progress→Completed chain plus the TimedOut, Stopped
-//! and Failed facts arrive as confirmed chat observations whose body is the
-//! accepted task branch, and each projects exactly one upsert carrying the
-//! checked companion speaker, the restated command and the closed lifecycle
-//! state. The identity of every record is the actual observation key the
-//! mirror issued — never an invented task id, generation, percentage,
-//! Pending/Running state or fabricated tick — because the accepted schema has
-//! no such wire field at all. Duplicate observation identities never
-//! double-emit, observations from another epoch reject the whole projection,
-//! and every foreign topic (accepted chat, speech, player publications,
-//! combat hits) contributes nothing.
-
 use client::contracts::{
     ClientError, ClientLimits, ConfirmedRevision, FamilyOperation, ObservationKey, SessionEpoch,
 };
@@ -36,10 +21,8 @@ use domain::{
 };
 use protocol::{KeepAlive, ServerPacket};
 
-/// The epoch every fixture mirror and observation key carries.
 const EPOCH: u64 = 33;
 
-/// A checked UUIDv4 companion identity, the addressed executor of the task.
 fn companion_id() -> CompanionId {
     let mut bytes = [0u8; 16];
     bytes[0] = 0x22;
@@ -49,8 +32,6 @@ fn companion_id() -> CompanionId {
     CompanionId::try_from_bytes(bytes).expect("checked uuid v4 companion identity")
 }
 
-/// A checked UUIDv4 player identity for the chat fixtures that name the
-/// issuing player.
 fn player_id() -> PlayerId {
     let mut bytes = [0u8; 16];
     bytes[0] = 0x11;
@@ -76,8 +57,6 @@ fn command_text(text: &str) -> CommandText {
     CommandText::try_from_canonical(text.to_owned()).expect("canonical command text")
 }
 
-/// One task lifecycle chat observation for the addressed command: the
-/// authority restates the original instruction and names one closed state.
 fn task_event(event_id: u64, state: TaskState) -> Event {
     Event::Chat(
         ChatEvent::try_new(ChatEventParts {
@@ -94,8 +73,6 @@ fn task_event(event_id: u64, state: TaskState) -> Event {
     )
 }
 
-/// One addressing-accepted chat observation: a foreign world-ui topic the
-/// chat provider owns, never a task record.
 fn accepted_chat_event(event_id: u64) -> Event {
     Event::Chat(
         ChatEvent::try_new(ChatEventParts {
@@ -111,8 +88,6 @@ fn accepted_chat_event(event_id: u64) -> Event {
     )
 }
 
-/// One companion speech observation: the only branch that never restates the
-/// command and never carries a task state.
 fn speech_chat_event(event_id: u64) -> Event {
     Event::Chat(
         ChatEvent::try_new(ChatEventParts {
@@ -129,8 +104,6 @@ fn speech_chat_event(event_id: u64) -> Event {
     )
 }
 
-/// One overworld player publication at the caller's server tick: a foreign
-/// topic whose server tick must never shift onto a task record.
 fn player_event(tick: u64) -> Event {
     Event::PlayerState(PlayerState::new(PlayerStateParts {
         server_tick: tick,
@@ -166,8 +139,6 @@ fn player_event(tick: u64) -> Event {
     }))
 }
 
-/// One combat-hit observation against the player: a confirmed damage fact
-/// that carries a server tick but no task fact.
 fn combat_hit_event(tick: u64) -> Event {
     Event::CombatHit(CombatHit::try_new(tick, 5, CombatTarget::Player).expect("checked combat hit"))
 }
@@ -176,7 +147,6 @@ fn packet(event: Event) -> ServerPacket {
     ServerPacket::try_from(event).expect("observation converts to its packet")
 }
 
-/// An admitted real mirror provider with no observations yet.
 fn admitted_mirror(epoch: u64) -> MirrorProvider {
     let epoch = SessionEpoch::try_new(epoch).expect("epoch");
     let mut provider =
@@ -185,8 +155,6 @@ fn admitted_mirror(epoch: u64) -> MirrorProvider {
     provider
 }
 
-/// Commits one publication through the real mirror provider, so the retained
-/// observation queue carries the actual source keys and the derived tick.
 fn commit(provider: &mut MirrorProvider, event: Event) -> ConfirmedRevision {
     let next = provider.mirror().revision().get() + 1;
     let key = ObservationKey::try_new(provider.mirror().epoch(), ConfirmedRevision::new(next), 0)
@@ -196,8 +164,6 @@ fn commit(provider: &mut MirrorProvider, event: Event) -> ConfirmedRevision {
     provider.commit(&staged).expect("committed observation")
 }
 
-/// The projection-view state owners a fixture keeps alive beside the
-/// borrowed mirror and observation queue.
 struct ViewFixture {
     input: InputProjectionState,
     player: PlayerProjectionState,
@@ -234,9 +200,6 @@ impl ViewFixture {
         }
     }
 
-    /// A deliberately different local-state fixture: another input sequence,
-    /// predicted pose and lifecycle generation beside the same confirmed
-    /// mirror facts, pinning that no local owner feeds the task records.
     fn with_divergent_local_state(epoch: SessionEpoch, revision: ConfirmedRevision) -> Self {
         let mut fixture = Self::new(epoch, revision);
         fixture.input = InputProjectionState::try_new(77).expect("input projection state");
@@ -255,8 +218,6 @@ impl ViewFixture {
         fixture
     }
 
-    /// Builds one immutable projection view over the supplied mirror and
-    /// observation queue.
     fn view<'a>(
         &'a self,
         mirror: &'a ConfirmedMirror,
@@ -280,8 +241,6 @@ impl ViewFixture {
         .expect("projection view")
     }
 
-    /// The candidate view of one provider's committed state: the next
-    /// revision the coherent frame would carry.
     fn view_of<'a>(&'a self, provider: &'a MirrorProvider) -> ProjectionView<'a> {
         let revision = ConfirmedRevision::new(provider.mirror().revision().get() + 1);
         self.view(
@@ -293,8 +252,6 @@ impl ViewFixture {
     }
 }
 
-/// The shared fixture owners; the per-view epoch and revision are supplied
-/// when the view itself is built.
 fn view_fixture() -> ViewFixture {
     ViewFixture::new(
         SessionEpoch::try_new(EPOCH).expect("epoch"),
@@ -309,10 +266,6 @@ fn task_view(entry: &OrderedRecord<WorldUiRecord>) -> &client::presentation::Tas
     }
 }
 
-/// The shared stable-key assertion: the task topic tag beside the actual
-/// observation identity, because each task fact is its own record and the
-/// identity comes from the mirror-issued key, never an invented task id or
-/// the chat event's acknowledgment id.
 fn assert_stable_key(entry: &OrderedRecord<WorldUiRecord>, key: &ObservationKey) {
     assert_eq!(
         *entry.stable_key(),
@@ -323,8 +276,6 @@ fn assert_stable_key(entry: &OrderedRecord<WorldUiRecord>, key: &ObservationKey)
     );
 }
 
-/// Asserts one entry is server-sourced with the exact observation identity
-/// and packet record ordinal, never a reconstructed or local order.
 fn assert_confirmed_order(entry: &OrderedRecord<WorldUiRecord>, revision: u64, ordinal: u32) {
     match entry.order() {
         ProjectionOrder::Confirmed {
@@ -339,9 +290,6 @@ fn assert_confirmed_order(entry: &OrderedRecord<WorldUiRecord>, revision: u64, o
     }
 }
 
-/// The closed task lifecycle set, matched exhaustively without a wildcard so
-/// a state or failure reason added later fails to compile here: there is no
-/// Pending or Running member and no percentage payload to project.
 fn assert_closed_state(state: TaskState) {
     match state {
         TaskState::Started | TaskState::Progress | TaskState::Completed => {}
@@ -356,11 +304,6 @@ fn assert_closed_state(state: TaskState) {
     }
 }
 
-/// `Started→Progress→Completed` plus `TimedOut/Stopped/Failed`: the chain is
-/// six confirmed chat observations, and each projects exactly one upsert
-/// carrying the checked speaker, the restated command and the closed state in
-/// actual source order, with the actual observation identity as the stable
-/// identity and no invented source tick — chat observations carry none.
 #[test]
 fn task_lifecycle_chain_projects_in_accepted_order() {
     let chain = [
@@ -411,9 +354,6 @@ fn task_lifecycle_chain_projects_in_accepted_order() {
     assert!(records[4].order() < records[5].order());
 }
 
-/// The failed fact's reason payload is the closed five-reason set the Go
-/// oracle sweeps, and each reason projects exactly as published, never
-/// coalesced or renumbered.
 #[test]
 fn failed_reasons_are_the_closed_five() {
     let reasons = [
@@ -440,15 +380,6 @@ fn failed_reasons_are_the_closed_five() {
     }
 }
 
-/// `no invented ID/generation/%/Pending/Running`: the task record's every
-/// fact is the authority's own — the identity is the actual observation key,
-/// the command and speaker are the restated payload, no progress percentage
-/// or task generation exists to project, a command text plus-one over its
-/// accepted cap refuses typed at the checked domain boundary before any
-/// observation exists, foreign topics contribute nothing, a ticked
-/// publication's tick never shifts onto a task record, local owners never
-/// feed the records, and the projection is pure. A packet that is not a
-/// checked event publication rejects the whole projection.
 #[test]
 fn task_records_carry_no_invented_facts() {
     let mut provider = admitted_mirror(EPOCH);
@@ -497,8 +428,6 @@ fn task_records_carry_no_invented_facts() {
         "local input, prediction and lifecycle owners never feed the task records"
     );
 
-    // The command cap is the checked domain boundary: 1024 bytes admit and
-    // the 1025th byte refuses typed before any observation could exist.
     let at_cap = "a".repeat(1024);
     assert_eq!(at_cap.len(), 1024);
     assert!(
@@ -534,13 +463,6 @@ fn task_records_carry_no_invented_facts() {
     );
 }
 
-/// `duplicate/old epoch`: a duplicate observation identity is refused by the
-/// accepted mirror before this projection ever sees it — the committed
-/// revision, the observation queue and the projected output all stay
-/// unchanged — and an identity handed to the projection twice never
-/// double-emits. An old-epoch observation rejects the whole projection under
-/// a fresh frame epoch, and a mixed queue rejects whole, never a partial
-/// prefix.
 #[test]
 fn duplicate_and_old_epoch_inputs_reject_whole() {
     let mut provider = admitted_mirror(EPOCH);
@@ -589,8 +511,6 @@ fn duplicate_and_old_epoch_inputs_reject_whole() {
         "the refused duplicates leave the projection unchanged"
     );
 
-    // The provider-level duplicate rule: the same observation identity
-    // handed to the projection twice emits exactly one record, never two.
     let duplicated = vec![
         provider.observations()[0].clone(),
         provider.observations()[0].clone(),

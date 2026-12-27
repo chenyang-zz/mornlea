@@ -1,9 +1,5 @@
 use super::*;
 
-/// `(year_phase, day_arc)` pins taken from the Go `core.DayArcTicks`
-/// arithmetic in `packages/shared/core/day_phase.go`: the solstice and
-/// equinox anchors, the quarter-year points, and the wrap past one full
-/// year (including a negative phase) that the sinusoid folds back.
 const DAY_ARC_PINS: [(f64, u16); 13] = [
     (0.0, 12_000),
     (0.125, 14_546),
@@ -20,11 +16,6 @@ const DAY_ARC_PINS: [(f64, u16); 13] = [
     (1.0 / 3.0, 15_118),
 ];
 
-/// `(world_time, offset, day_arc, phase)` pins taken from the Go
-/// `core.EffectiveDayPhase` arithmetic: the equinox identity (including
-/// the day wrap and the `u64` extreme), the summer and winter branch
-/// edges on either side of the arc, the extreme legal arcs, and every
-/// illegal arc shape returning zero.
 const EFFECTIVE_PHASE_PINS: [(u64, u16, u16, u16); 38] = [
     (0, 0, 12_000, 0),
     (1, 0, 12_000, 1),
@@ -66,13 +57,8 @@ const EFFECTIVE_PHASE_PINS: [(u64, u16, u16, u16); 38] = [
     (12_345, 6_000, 12_001, 0),
 ];
 
-/// Illegal day arcs beyond the table above share the zero contract.
 const ILLEGAL_ARCS: [u16; 4] = [3, 23_999, 24_001, u16::MAX];
 
-/// `(world_time, offset, season_offset, phase)` pins taken from the Go
-/// `core.EffectiveDayPhaseAt` arithmetic: the summer and winter solstice
-/// anchors, the equinox identity at the year wrap, a seed-offset point
-/// whose arc moves between adjacent ticks, and the `u64`/`u32` extremes.
 const EFFECTIVE_PHASE_AT_PINS: [(u64, u16, u32, u16); 19] = [
     (0, 0, 0, 0),
     (72_000, 0, 0, 0),
@@ -125,7 +111,5 @@ fn day_arc_derivation_matches_go_pins() {
             "effective_day_phase_at({world_time}, {offset}, {season_offset})"
         );
     }
-    // The extra combined pin below exercises a winter arc reached
-    // through a season offset rather than a solstice world time.
     assert_eq!(effective_day_phase_at(144_000, 12_000, 72_000), 14_769);
 }

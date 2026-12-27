@@ -1,12 +1,4 @@
 //! Session admission, bounded sequenced intake, and the control plane.
-//!
-//! This module owns the session lifecycle semantics the endpoint exports:
-//! admitting a protocol-checked login into the active session plane, routing
-//! an intent into the sequenced or control plane, retiring a session exactly
-//! once, and the reduction-side example that orders one tick's frozen batch
-//! and advances the per-session sequence watermark. Every entry point reaches
-//! the authority only through the frozen state ports; world rules, tick
-//! reduction, and transport stay outside this module.
 
 use domain::{CommandEnvelope, CommandOrderScratch, order_commands};
 use protocol::{AdmittedLogin, PlayIntent};
@@ -16,12 +8,7 @@ use super::contracts::{
 };
 use super::state::AuthorityState;
 
-/// Admits a protocol-checked login into the active session plane.
-///
-/// Protocol version negotiation belongs to the upstream admission that
-/// produced the `AdmittedLogin`; this boundary rechecks running phase, live
-/// player capacity, and duplicate live identity, and publishes a monotonic
-/// nonzero session key. Delegates to `AuthorityState::allocate`.
+/// Admits a protocol-checked login into the active session plane, returning a monotonic nonzero key.
 pub fn admit(
     state: &mut AuthorityState,
     login: AdmittedLogin,
@@ -30,15 +17,7 @@ pub fn admit(
     state.allocate(login, transport)
 }
 
-/// Routes one intent into its intake plane.
-///
-/// Chat and keepalive replies are control traffic: they are acknowledged
-/// without enqueueing a domain command and without consuming an arrival
-/// index. A sequenced intent enters the bounded command queue and receives
-/// the earliest eligible tick plus the session's next arrival index.
-/// Out-of-order and duplicate sequences are accepted here; the sequence
-/// watermark advances only inside the sorted reduction. Delegates to
-/// `AuthorityState::accept`.
+/// Routes control intents immediately and enqueues sequenced intents without advancing the sequence watermark.
 pub fn submit(
     state: &mut AuthorityState,
     session: SessionKey,
@@ -47,11 +26,7 @@ pub fn submit(
     state.accept(session, intent)
 }
 
-/// Retires a session once and closes it to further intake.
-///
-/// Retiring the same key a second time reports the session as stale, so a
-/// retired key can be neither re-closed nor reused for submissions.
-/// Delegates to `AuthorityState::retire`.
+/// Retires a session once; a second retirement reports `StaleSession`.
 pub fn close_session(
     state: &mut AuthorityState,
     session: SessionKey,
@@ -60,16 +35,8 @@ pub fn close_session(
     state.retire(session, reason)
 }
 
-/// Freezes, orders, and applies one tick's sequenced batch.
-///
-/// This is the reduction-side example of the intake contract: the eligible
-/// batch is frozen, ordered in place by the domain's
-/// `(tick, session, sequence, arrival_index)` rule, and then walked in that
-/// order so the per-session sequence watermark decides admission. An envelope
-/// whose sequence is at or below the watermark is a stale duplicate and is
-/// silently discarded; the returned vector holds the applied envelopes in
-/// applied order. A refused sort returns the frozen work to the queue before
-/// the typed error, so no accepted command is lost.
+/// Freezes, sorts by `(tick, session, sequence, arrival_index)`, and applies one tick's sequenced batch.
+/// Discards stale duplicates; restores the frozen batch to the queue if sorting fails.
 pub fn apply_sorted_batch(
     state: &mut AuthorityState,
     tick: u64,
@@ -77,9 +44,6 @@ pub fn apply_sorted_batch(
     let queued_before_freeze = state.queued_command_len();
     let mut batch = state.freeze_eligible(tick);
     if let Err(error) = sort_batch(&mut batch) {
-        // The refusal must not drop accepted work. The drained batch goes
-        // back into the slots it held before the freeze; only a broken queue
-        // bound replaces the sort refusal with an internal error.
         state.requeue_frozen(batch, queued_before_freeze)?;
         return Err(error);
     }
@@ -95,12 +59,6 @@ pub fn apply_sorted_batch(
     Ok(applied)
 }
 
-/// Sorts one frozen batch with reusable key scratch.
-///
-/// The scratch is sized for exactly the batch, so an unreservable request is
-/// a commands-plane capacity refusal for that many envelopes, and a domain
-/// ordering rejection (only a synthetic carried envelope can trigger it) is
-/// the packet input error for the arrival key.
 fn sort_batch(batch: &mut [CommandEnvelope]) -> Result<(), ServerError> {
     let mut scratch =
         CommandOrderScratch::try_with_capacity(batch.len()).map_err(|_| ServerError::Capacity {
@@ -111,7 +69,6 @@ fn sort_batch(batch: &mut [CommandEnvelope]) -> Result<(), ServerError> {
     order_commands(batch, &mut scratch).map_err(|_| ServerError::InvalidInput { field: "arrival" })
 }
 
-/// Enables or disables trusted-observer attach (plain bool; config is gap 3).
 pub fn set_trusted_observer_enabled(
     state: &mut AuthorityState,
     enabled: bool,

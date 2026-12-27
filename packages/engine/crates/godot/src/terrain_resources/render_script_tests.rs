@@ -6,17 +6,11 @@ use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::rc::Rc;
 
-/// Borrowed caller-owned RIDs, far above the scripted allocator's
-/// range so an accidental table free of them cannot alias an
-/// allocated fake RID.
 pub(crate) const SCRIPT_SCENARIO: Rid = Rid::new(900_000);
 pub(crate) const SCRIPT_OPAQUE: Rid = Rid::new(900_001);
 pub(crate) const SCRIPT_CUTOUT: Rid = Rid::new(900_002);
 pub(crate) const SCRIPT_WATER: Rid = Rid::new(900_003);
 
-/// One recorded backend interaction; tests assert on the event
-/// history to prove submission order, material wiring, instance
-/// origins, and the free sequence.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum ScriptEvent {
     MeshCreated {
@@ -37,21 +31,17 @@ pub(crate) enum ScriptEvent {
     },
 }
 
-/// The mutable half of the scripted backend.
 struct ScriptState {
     next_rid: u64,
     allocated: Vec<u64>,
     live: BTreeSet<u64>,
     events: Vec<ScriptEvent>,
     fail_mesh_create: bool,
-    /// Fail the mesh_add_surface call when this many surface calls
-    /// remain; each successful call spends one.
     fail_surface_in: Option<usize>,
     fail_instance: bool,
 }
 
 impl ScriptState {
-    /// Monotonic fake RID allocation; ids are never reused.
     fn allocate(&mut self) -> Rid {
         self.next_rid += 1;
         let rid = Rid::new(self.next_rid);
@@ -61,14 +51,6 @@ impl ScriptState {
     }
 }
 
-/// A scripted render backend shared with the test through an `Rc`, in
-/// the bridge's `ScriptedCore` style: the renderer owns its boxed
-/// copy while the test keeps scripting and inspecting the same
-/// state. The backend doubles as the correctness oracle — freeing an
-/// unknown or already-freed RID, or submitting to a freed mesh,
-/// panics with a named message, so every test using it proves the
-/// absence of double frees, leaks into the engine, and
-/// use-after-free.
 #[derive(Clone)]
 pub(crate) struct ScriptedBackend {
     state: Rc<RefCell<ScriptState>>,
@@ -89,23 +71,18 @@ impl ScriptedBackend {
         }
     }
 
-    /// Make the next mesh allocation fail once.
     pub(crate) fn fail_mesh_create(&self) {
         self.state.borrow_mut().fail_mesh_create = true;
     }
 
-    /// Make the `remaining`-th surface submission from now fail
-    /// (0 = the very next one); earlier calls succeed.
     pub(crate) fn fail_surface_in(&self, remaining: usize) {
         self.state.borrow_mut().fail_surface_in = Some(remaining);
     }
 
-    /// Make the next instance registration fail once.
     pub(crate) fn fail_instance(&self) {
         self.state.borrow_mut().fail_instance = true;
     }
 
-    /// Clear every injected failure.
     pub(crate) fn recover(&self) {
         let mut state = self.state.borrow_mut();
         state.fail_mesh_create = false;
@@ -121,7 +98,6 @@ impl ScriptedBackend {
         self.state.borrow().live.contains(&rid.to_u64())
     }
 
-    /// The freed RID ids in free order.
     pub(crate) fn free_history(&self) -> Vec<u64> {
         self.state
             .borrow()
@@ -134,12 +110,10 @@ impl ScriptedBackend {
             .collect()
     }
 
-    /// Every id the backend ever allocated, in allocation order.
     pub(crate) fn allocated(&self) -> Vec<u64> {
         self.state.borrow().allocated.clone()
     }
 
-    /// The ids still holding a live fake resource.
     pub(crate) fn live_ids(&self) -> Vec<u64> {
         self.state.borrow().live.iter().copied().collect()
     }
@@ -156,8 +130,6 @@ impl ScriptedBackend {
         )
     }
 
-    /// One scripted renderer plus the shared script handle, the
-    /// seam-test assembly shared by the table and budget suites.
     pub(crate) fn scripted_renderer() -> (TerrainRenderer, ScriptedBackend) {
         let backend = ScriptedBackend::new();
         let renderer = backend.renderer();

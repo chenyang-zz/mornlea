@@ -13,16 +13,10 @@ use super::{
 };
 use crate::contracts::{ClientError, PreparationPort, SessionEpoch};
 
-/// Chunks per far-tile axis: one tile spans a fixed 4x4 chunk grid, so its
-/// center conversion shifts by two bits.
 const TILE_CHUNKS: u32 = 4;
 
-/// Columns per tile axis; the fixed native far-tile shape.
 const TILE_COLUMNS: u32 = 64;
 
-/// The fixed 20-byte width of one far quad: x/z/y i32 + w/d u16 + face u8 +
-/// material u16 + shade u8, the same width the accepted native shell
-/// stream bills.
 const QUAD_BYTES: u32 = 20;
 
 /// The far-tile center of one chunk column: an arithmetic shift along the
@@ -103,12 +97,10 @@ pub struct SelectionReport {
 }
 
 impl SelectionReport {
-    /// Jobs the port admitted this frame.
     pub fn dispatched(&self) -> u32 {
         self.dispatched
     }
 
-    /// Current-generation results retained this frame.
     pub fn accepted_results(&self) -> u32 {
         self.accepted_results
     }
@@ -124,7 +116,6 @@ impl SelectionReport {
         self.abandoned_released
     }
 
-    /// Tiles still pending after this frame.
     pub fn retained_pending(&self) -> u32 {
         self.retained_pending
     }
@@ -164,7 +155,6 @@ impl LodSelection {
         }
     }
 
-    /// The closed Chebyshev ring bounds of the checked configuration.
     pub fn ring_bounds(&self) -> (u32, u32) {
         (
             near_tile_radius(self.config.view_distance()),
@@ -172,38 +162,30 @@ impl LodSelection {
         )
     }
 
-    /// The selection's epoch.
     pub fn epoch(&self) -> SessionEpoch {
         self.epoch
     }
 
-    /// The selection's dimension.
     pub fn dimension(&self) -> Dimension {
         self.dimension
     }
 
-    /// The checked configuration.
     pub fn config(&self) -> &LodConfig {
         &self.config
     }
 
-    /// The current checked seed/config generation.
     pub fn generation(&self) -> u64 {
         self.generation
     }
 
-    /// Tiles queued but not yet dispatched.
     pub fn pending_len(&self) -> usize {
         self.pending.len()
     }
 
-    /// Tiles dispatched and admitted by the port whose results have not
-    /// arrived.
     pub fn in_flight_len(&self) -> usize {
         self.in_flight.len()
     }
 
-    /// Tiles whose current-generation results are retained.
     pub fn retained_len(&self) -> usize {
         self.retained.len()
     }

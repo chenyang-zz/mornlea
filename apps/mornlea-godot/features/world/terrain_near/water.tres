@@ -1,0 +1,8 @@
+[gd_resource type="ShaderMaterial" load_steps=2 format=3]
+
+[ext_resource type="Shader" path="res://features/world/terrain_near/water.gdshader" id="1_shader"]
+
+[resource]
+resource_name = "terrain_near_water"
+shader = ExtResource("1_shader")
+shader_parameter/daylight = 1.0

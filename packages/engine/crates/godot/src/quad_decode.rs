@@ -1,97 +1,47 @@
 use crate::abi;
 
-/// Bit offset of the section-local X cell coordinate (4 bits). The
-/// production decode masks X literally (`& 0xF`, the zero-shift field), so
-/// the named offset is fixture vocabulary for the test packer.
 #[cfg(test)]
 pub(crate) const SHIFT_X: u32 = 0;
-/// Bit offset of the section-local Y cell coordinate (4 bits).
 pub(crate) const SHIFT_Y: u32 = 4;
-/// Bit offset of the section-local Z cell coordinate (4 bits).
 pub(crate) const SHIFT_Z: u32 = 8;
-/// Bit offset of the merged-quad width minus one (4 bits) or corner 0's
-/// raw height on corner-height quads and the plant back flag's byte.
 pub(crate) const SHIFT_W: u32 = 12;
-/// Bit offset of the merged-quad height minus one (4 bits) or corner 1's
-/// raw height on corner-height quads.
 pub(crate) const SHIFT_H: u32 = 16;
-/// Bit offset of the 3-bit face field.
 pub(crate) const SHIFT_FACE: u32 = 20;
-/// Bit offset of the 16-bit atlas material layer, spanning the low word's
-/// top 9 bits and the high word's bottom 7 bits.
 pub(crate) const SHIFT_MAT: u32 = 23;
-/// Bit offset of the packed ambient-occlusion byte (four 2-bit levels).
 pub(crate) const SHIFT_AO: u32 = 39;
-/// Bit offset of the packed light byte (high nibble sky, low block).
 pub(crate) const SHIFT_LIGHT: u32 = 47;
-/// Bit offset of corner 2's raw height (4 bits) on corner-height quads.
 pub(crate) const SHIFT_CORNER2: u32 = 55;
-/// Bit offset of corner 3's raw height (4 bits) on corner-height quads.
 pub(crate) const SHIFT_CORNER3: u32 = 59;
-/// Bit offset of the plant cross-diagonal front/back flag, borrowed from
-/// the always-one width field. Equal to [`SHIFT_W`].
 pub(crate) const SHIFT_PLANT_BACK: u32 = SHIFT_W;
-/// Reserved bits 13..19 of a cross-diagonal quad: the width/height byte
-/// minus the plant back flag. Must be zero; both packers reject it.
 pub(crate) const PLANT_RESERVED_MASK: u64 = (0xFF << SHIFT_W) ^ (1 << SHIFT_PLANT_BACK);
 
-/// Wire bytes of one packed quad.
 pub(crate) const QUAD_BYTES: usize = 8;
 
-/// First material layer of the contiguous crop (plant) range, pinned
-/// against `quad.go` and the engine's `quad.rs` by the source tests below.
 pub(crate) const PLANT_MATERIAL_FIRST: u16 = 31;
-/// Last material layer of the contiguous crop (plant) range.
 pub(crate) const PLANT_MATERIAL_LAST: u16 = 54;
-/// Discrete short-grass material layer of the plant set.
 pub(crate) const PLANT_MATERIAL_SHORT_GRASS: u16 = 68;
-/// Discrete sapling material layer of the plant set.
 pub(crate) const PLANT_MATERIAL_SAPLING: u16 = 164;
-/// Door material layer. Named by the mesh contract because it is the
-/// first non-plant layer after the crop range; its texture is fully
-/// opaque, so it classifies as opaque, not cutout. Test-pinned contract
-/// vocabulary: no production path classifies by the door layer yet, so it
-/// stays test-only until the Godot material routing consumes it.
 #[cfg(test)]
 pub(crate) const DOOR_MATERIAL: u16 = 55;
 pub(crate) const WATER_MATERIAL: u16 = 28;
-/// Dry-farmland material layer; farmland is a constant-corner short block.
-/// Consumed by the test-only routing alarm set below.
 #[cfg(test)]
 pub(crate) const FARMLAND_MATERIAL_FIRST: u16 = 29;
-/// Wet-farmland material layer. Consumed by the test-only routing alarm
-/// set below.
 #[cfg(test)]
 pub(crate) const FARMLAND_MATERIAL_LAST: u16 = 30;
-/// Torch material layer; wall-torch slants are corner-height quads.
 pub(crate) const TORCH_MATERIAL: u16 = 59;
-/// First bed-surface material layer; beds are corner-height short blocks.
-/// Consumed by the test-only routing alarm set below.
 #[cfg(test)]
 pub(crate) const BED_MATERIAL_FIRST: u16 = 60;
-/// Last bed-surface material layer. Consumed by the test-only routing
-/// alarm set below.
 #[cfg(test)]
 pub(crate) const BED_MATERIAL_LAST: u16 = 67;
-/// Leaves material layer; a cutout-class terrain material.
 pub(crate) const CUTOUT_MATERIAL_LEAVES: u16 = 12;
-/// Glass material layer; a cutout-class terrain material.
 pub(crate) const CUTOUT_MATERIAL_GLASS: u16 = 13;
 
-/// Membership of the plant material set (crops, short grass, sapling).
 pub(crate) fn plant_material(material: u16) -> bool {
     (PLANT_MATERIAL_FIRST..=PLANT_MATERIAL_LAST).contains(&material)
         || material == PLANT_MATERIAL_SHORT_GRASS
         || material == PLANT_MATERIAL_SAPLING
 }
 
-/// Membership of the corner-height material routing set: the short-block
-/// and torch-slab layers the shader routes by material. Routing is
-/// completed by the corner-2 structural discriminator, so a short block
-/// outside these sets still expands correctly (the bed side boards rely on
-/// exactly that catch). Test-pinned routing alarm: the production decode
-/// discriminates structurally (corner 2), so this set exists to detect
-/// cross-language layer drift and no production path calls it yet.
 #[cfg(test)]
 pub(crate) fn corner_height_material(material: u16) -> bool {
     (FARMLAND_MATERIAL_FIRST..=FARMLAND_MATERIAL_LAST).contains(&material)
@@ -99,12 +49,6 @@ pub(crate) fn corner_height_material(material: u16) -> bool {
         || (BED_MATERIAL_FIRST..=BED_MATERIAL_LAST).contains(&material)
 }
 
-/// Membership of the cutout set for terrain-stream quads: binary-alpha
-/// layers drawn through the terrain pass's discard. Pinned against the Go
-/// asset registry's `isCutoutLayer` (the layers it lists that can appear
-/// as quad materials): leaves, glass, the plant set, and torch. Crack,
-/// beef, and item-icon layers are also cutout in Go but never appear as
-/// quad materials, so they are not repeated here.
 pub(crate) fn cutout_material(material: u16) -> bool {
     material == CUTOUT_MATERIAL_LEAVES
         || material == CUTOUT_MATERIAL_GLASS
@@ -112,8 +56,6 @@ pub(crate) fn cutout_material(material: u16) -> bool {
         || plant_material(material)
 }
 
-/// One of the six axis faces or the two plant cross diagonals, mirroring
-/// `mesh.Face` and the engine's `quad.rs` `Face`.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Face {
     NegX = 0,
@@ -122,67 +64,39 @@ pub(crate) enum Face {
     PosY,
     NegZ,
     PosZ,
-    /// Cross diagonal from in-cell `(x, z)` to `(x+1, z+1)`.
     PlantDiagA,
-    /// Cross diagonal from in-cell `(x+1, z)` to `(x, z+1)`.
     PlantDiagB,
 }
 
 impl Face {
-    /// Whether this face is one of the two cross diagonals; they carry no
-    /// axis semantics.
     pub(crate) fn plant(self) -> bool {
         matches!(self, Face::PlantDiagA | Face::PlantDiagB)
     }
 
-    /// Normal axis of an axial face: 0 = X, 1 = Y, 2 = Z. Only meaningful
-    /// for faces 0..=5; `decode_quad` guarantees cross diagonals never
-    /// reach axial-only consumers.
     pub(crate) fn axis(self) -> usize {
         (self as usize) >> 1
     }
 
-    /// Whether an axial face's normal points at the positive axis end.
     pub(crate) fn positive(self) -> bool {
         (self as usize & 1) == 1
     }
 }
 
-/// The geometry routing of one decoded quad, decided by the same three-way
-/// discriminator as `UnpackQuad` and the shader's vertex construction.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum Shape {
-    /// Plain greedily merged axis-face quad; width and height in 1..=16.
-    Merged {
-        w: u8,
-        h: u8,
-    },
-    /// Corner-height quad (fluids, short blocks, torch slants): always
-    /// 1x1, carrying four 4-bit raw corner heights. Real height is
-    /// `(raw + 1) / 16`; zero means the vertex sits on the block base.
-    CornerHeights {
-        corners: [u8; 4],
-    },
+    Merged { w: u8, h: u8 },
+    CornerHeights { corners: [u8; 4] },
     PlantDiagonal,
 }
 
-/// The typed, validated view of one packed quad. Decode guarantees the
-/// face/shape pairing: cross diagonals only appear as
-/// [`Shape::PlantDiagonal`] and axial faces only as [`Shape::Merged`] or
-/// [`Shape::CornerHeights`].
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct DecodedQuad {
-    /// Section-local cell coordinates, each 0..=15.
     pub(crate) x: u8,
     pub(crate) y: u8,
     pub(crate) z: u8,
     pub(crate) face: Face,
-    /// Atlas material layer; the full u16 domain is legal because the quad
-    /// contract does not bound the layer by the atlas size.
     pub(crate) material: u16,
-    /// Four 2-bit ambient-occlusion levels, one per corner in corner order.
     pub(crate) ao: u8,
-    /// Packed light: high nibble sky, low nibble block.
     pub(crate) light: u8,
     pub(crate) shape: Shape,
 }
@@ -204,34 +118,25 @@ pub(crate) struct ExpandedVertex {
     pub(crate) shade: f32,
 }
 
-/// One decoded quad expanded to its four vertices.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct ExpandedQuad {
     pub(crate) vertices: [ExpandedVertex; 4],
 }
 
-/// Triangle indices of one expanded quad, matching the wgpu client's
-/// shared quad index buffer (triangle list, counter-clockwise front face,
-/// no face culling in the terrain and water pipelines).
 pub(crate) const QUAD_INDICES: [u32; 6] = [0, 1, 2, 0, 2, 3];
 
-/// Corner parameter table shared by the shader family: vertex index `i`
-/// maps to local `(u, v)` corner `(CU[i], CV[i])`, which is also the
-/// ambient-occlusion and corner-height corner order.
 const CU: [f32; 4] = [0.0, 1.0, 1.0, 0.0];
 const CV: [f32; 4] = [0.0, 0.0, 1.0, 1.0];
 
 mod geometry;
 pub(crate) use geometry::{classify, decode_quad, expand};
 
-/// The expanded geometry of one surface class of one section.
 #[derive(Default, Debug, PartialEq)]
 pub(crate) struct SurfaceGeometry {
     pub(crate) vertices: Vec<ExpandedVertex>,
     pub(crate) indices: Vec<u32>,
 }
 
-/// The three-surface expansion of one section mesh payload.
 #[derive(Default, Debug, PartialEq)]
 pub(crate) struct SectionGeometry {
     pub(crate) opaque: SurfaceGeometry,

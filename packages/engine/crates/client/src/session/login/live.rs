@@ -40,7 +40,6 @@ impl LiveSession {
         if self.player_source.is_some() {
             return self.prediction.projection();
         }
-        // The pending context carries no player fact into an emitted family.
         PlayerProjectionState::try_new(
             self.epoch,
             self.mirror.mirror().revision(),

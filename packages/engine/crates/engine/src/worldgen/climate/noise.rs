@@ -1,10 +1,6 @@
-//! Seeded horizontal climate fields. Each octave has two independently
-//! permuted gradients. Frequencies use f64 and interpolation uses f32.
-
 type Seed = [u64; 2];
 
 // MD5 of each namespaced field and octave name, read as big-endian words.
-// These fixed keys keep string allocation and hashing out of world generation.
 const OFFSET: Seed = [0x080518cf6af25384, 0x3f3dfb40a54febd5];
 const TEMPERATURE: Seed = [0x5c7e6b29735f0d7f, 0xf7d86f1bbc734988];
 const VEGETATION: Seed = [0x81bb4d22e8dc168e, 0xf1c8b4bea16303cd];

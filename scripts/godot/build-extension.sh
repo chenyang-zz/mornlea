@@ -69,8 +69,6 @@ host_target="$(rustup run 1.97.1 rustc -vV | awk '/^host:/ {print $2}')"
   exit 1
 }
 
-# Cargo and the packaging consumer share this exported root so an inherited
-# override cannot make the produced library invisible to the distribution step.
 if [[ -z "${CARGO_TARGET_DIR:-}" ]]; then
   cargo_target_dir="${engine_root}/target"
 elif [[ "${CARGO_TARGET_DIR}" == /* ]]; then
@@ -78,8 +76,6 @@ elif [[ "${CARGO_TARGET_DIR}" == /* ]]; then
   mkdir -p -- "${cargo_target_parent}"
   cargo_target_dir="$(cd -- "${cargo_target_parent}" && pwd -P)/$(basename -- "${CARGO_TARGET_DIR}")"
 else
-  # Relative overrides remain under the repository; traversal is rejected
-  # before Cargo can create an output outside that ownership boundary.
   case "/${CARGO_TARGET_DIR}/" in
     */../*)
       printf "%s\n" "relative CARGO_TARGET_DIR must not contain '..'" >&2

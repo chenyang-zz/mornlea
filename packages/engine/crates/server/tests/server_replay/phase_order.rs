@@ -1,24 +1,3 @@
-//! Serial reducer order pins.
-//!
-//! The reducer's contract is call order: every provider runs in the frozen Go
-//! order with retired-session filtering, explicit damage-victim routing and
-//! bounded scopes. Two layers pin it here. The source guard below asserts the
-//! exact dispatch call sequence in the reducer source the way the Go
-//! step-sequence oracle pins its own call order, so a swapped row fails
-//! loudly; the negative control proves the guard bites. The behavioral cases
-//! prove the sorted mailbox walk the order depends on: swapped arrivals still
-//! dispatch in sequence and budget pressure carries across ticks.
-//!
-//! The four named row tests assert the exact provider subsequence each row
-//! depends on. Actual source-player death recipes in persistence failure
-//! execute five damage producers and the consumer between projectile and
-//! passive advancement. Actual native landing and top-floor Safe recipes qualify
-//! per-player checkpoint after fall settlement and before late death. Trample markers
-//! pin capture before Safe and copied-cell settlement before legacy collection. These
-//! Snow markers pin its retained player capture and bounded copied-cell settlement. These
-//! source guards separately qualify call order; other provider integration
-//! coverage retains its existing owners.
-
 use domain::{
     BlockPos, ChunkPos, Command, CommandEnvelope, CommandEnvelopeParts, Dimension, FiniteVec3,
     LookAngles, MotionState, MotionStateParts, PlacementIntent, PlayerId, SurvivalState,
@@ -65,11 +44,6 @@ fn tiny_commands() -> TickBudget {
     TickBudget::try_new(1, 0, 0).unwrap()
 }
 
-/// Reducer source with line comments and import statements stripped. The
-/// guard below asserts dispatch call order, and imports carry no dispatch
-/// semantics; both are noise the scanner drops. The reducer carries no web
-/// addresses or comment-like sequences in literals, so the plain cuts keep
-/// every real call site while silencing prose.
 fn code_without_comments(source: &str) -> String {
     let mut code = String::with_capacity(source.len());
     let mut in_import = false;
@@ -111,9 +85,6 @@ fn step_source() -> String {
     .collect()
 }
 
-/// Body of one reducer function by brace balance. Each dispatch chain below
-/// is scoped to the function that owns it, so helper placement elsewhere in
-/// the file can never disturb the order pins.
 fn fn_body<'a>(code: &'a str, name: &str) -> &'a str {
     let head = code
         .find(name)
@@ -133,9 +104,6 @@ fn fn_body<'a>(code: &'a str, name: &str) -> &'a str {
     panic!("unbalanced fn body: {name}");
 }
 
-/// Positions of one ordered marker chain inside the code. Every marker must
-/// appear after the previous one; a missing or swapped marker fails with the
-/// exact break point.
 fn chain_positions(code: &str, markers: &[&str]) -> Vec<usize> {
     let mut positions = Vec::with_capacity(markers.len());
     let mut cursor = 0;
@@ -150,14 +118,10 @@ fn chain_positions(code: &str, markers: &[&str]) -> Vec<usize> {
     positions
 }
 
-/// Counts of one marker inside the code.
 fn marker_count(code: &str, marker: &str) -> usize {
     code.match_indices(marker).count()
 }
 
-/// The preparation order: mailbox drain, companion feed, environment freeze,
-/// row dispatch and viewer commit. The separate tail guard below preserves
-/// projection and delivery after this exclusive context has returned its owners.
 const WRAPPER_CHAIN: &[&str] = &[
     "drain_mailbox",
     "drain_companions",
@@ -167,13 +131,8 @@ const WRAPPER_CHAIN: &[&str] = &[
     "commit_viewers",
 ];
 
-/// The mailbox composition: eligible freeze then the domain sort. The
-/// budget split and watermark walk have no provider call sites of their
-/// own; the behavioral cases below pin their accounting.
 const MAILBOX_CHAIN: &[&str] = &["freeze_eligible", "order_commands"];
 
-/// Lifecycle commands settle before the ordinary intake chain below.
-/// Other envelopes retain motion, inventory, container and crafting admission.
 const ADMIT_CHAIN: &[&str] = &[
     "source_player_command_ready",
     "record_player_input",
@@ -183,17 +142,8 @@ const ADMIT_CHAIN: &[&str] = &[
     "crafting::run",
 ];
 
-/// The interaction gates in loop order: placement and door geometry, tools
-/// and buckets, then panel drops.
 const GATE_CHAIN: &[&str] = &["world_mutation::run", "tools::run", "drops::run"];
 
-/// The full frozen dispatch chain in source order: intake loop with bed
-/// collection, intent, acquire, the per-actor survival line, companion
-/// motion, hostile planning through player deaths, passive deaths, companion
-/// placement, the single ordered interaction loop with its door arm and
-/// sequence-ordered bed entries, sleep settlement, drops, furnaces, the world
-/// sweep row, container moves, mining, workbench lifecycle, support and the
-/// single climate close.
 const DISPATCH_CHAIN: &[&str] = &[
     "admit_command",
     "companions::run",
@@ -286,8 +236,6 @@ fn dispatch_chain_runs_in_frozen_order() {
     chain_positions(fn_body(&code, "fn dispatch_rows"), DISPATCH_CHAIN);
 }
 
-/// Swaps the first occurrences of two markers, keeping both present so the
-/// control probes order sensitivity rather than mere presence.
 fn swap_markers(code: &str, first: &str, second: &str) -> String {
     let early = code.find(first).expect("early marker");
     let late = code.find(second).expect("late marker");
@@ -300,10 +248,6 @@ fn swap_markers(code: &str, first: &str, second: &str) -> String {
 
 #[test]
 fn dispatch_guard_rejects_a_swapped_row() {
-    // The negative control mirrors the Go swapped-order oracle: a dispatch
-    // body with the random sweep ahead of the moisture row must not satisfy
-    // the moisture-before-random probe, proving the guard above actually
-    // bites instead of passing any source.
     let code = step_source();
     let body = fn_body(&code, "fn dispatch_rows").to_owned();
     let swapped = swap_markers(&body, "fluids::update", "random_blocks::advance");
@@ -337,9 +281,6 @@ fn environment_close_and_publication_run_exactly_once() {
 
 #[test]
 fn combat_projectile_death_sandwich() {
-    // A projectile kill settles after the projectile phase and before the
-    // passive phase, with hostile player deaths closed in between: combat,
-    // then flight, then player deaths, then passives.
     let code = step_source();
     let body = fn_body(&code, "fn dispatch_rows");
     chain_positions(
@@ -355,9 +296,6 @@ fn combat_projectile_death_sandwich() {
 
 #[test]
 fn eating_before_motion() {
-    // Hunger settles before the physics step every tick: the eating call
-    // precedes the motion call on the per-actor line, and the whole intake
-    // loop precedes that line.
     let code = step_source();
     let body = fn_body(&code, "fn dispatch_rows");
     chain_positions(
@@ -368,9 +306,6 @@ fn eating_before_motion() {
 
 #[test]
 fn deferred_interactions_keep_order() {
-    // One deferred loop merges every interaction bag by envelope sequence in
-    // the original sorted order, routing each envelope to the single
-    // provider whose gate accepts it.
     let code = step_source();
     assert_eq!(
         marker_count(&code, "deferred(RulePhase::Interaction)"),
@@ -392,14 +327,11 @@ fn deferred_interactions_keep_order() {
         fn_body(&code, "fn route_interaction"),
         &["world_mutation::run", "tools::run", "drops::run"],
     );
-    // Door toggles settle through placement geometry in the row loop.
     chain_positions(fn_body(&code, "fn route_door"), &["world_mutation::run"]);
 }
 
 #[test]
 fn containers_before_mining_after_random() {
-    // The container drain settles before mining progress, and both run after
-    // the random-block sweep closed the world row.
     let code = step_source();
     let body = fn_body(&code, "fn dispatch_rows");
     chain_positions(
@@ -466,14 +398,11 @@ fn budget_carry_over_two_ticks() {
     assert_eq!(third.counters.stale, 0);
 }
 
-// Stable block numbers mirrored from the frozen const block in
-// `packages/shared/core/block.go`.
 const AIR: u16 = 0;
 const STONE: u16 = 2;
 const DIRT: u16 = 3;
 const FARMLAND_DRY: u16 = 35;
 const SHORT_GRASS: u16 = 84;
-// Stable item numbers mirrored from `packages/shared/core/item.go`.
 const ITEM_DIRT: u16 = 2;
 const ITEM_STONE_HOE: u16 = 30;
 
@@ -819,9 +748,6 @@ fn snow_capture_order() {
     let body = fn_body(&code, "fn dispatch_rows");
     let capture = "source_player_restore::capture_snow";
     let settle = "source_player_restore::settle_snow";
-    // The passive capture rides the PassiveStepDeaths dispatch after the
-    // source-player deaths, and its copied cells settle between the
-    // source-player and legacy generic Snow regions (Go players-then-passives).
     let passive_capture = "passives::run_with_snow";
     let passive_settle = "passives::settle_snow";
     let chain = [
@@ -892,8 +818,6 @@ fn action_costs_source_regions_order() {
 
 #[test]
 fn dispatch_guard_rejects_player_restore_before_companion() {
-    // Companion pending advancement must precede pending players: the swap
-    // keeps both markers present, so only the order probe can refuse.
     let code = step_source();
     let body = fn_body(&code, "fn dispatch_rows");
     let swapped = swap_markers(
@@ -915,9 +839,6 @@ fn dispatch_guard_rejects_player_restore_before_companion() {
 
 #[test]
 fn source_acquisition_completion_phase_order() {
-    // The independently bounded acquisition phase closes the dispatch goals
-    // before the world acquisition runs and reopens them before companion
-    // restoration, so no provider call site can straddle the boundary.
     let code = step_source();
     let body = fn_body(&code, "fn dispatch_rows");
     let chain = [
@@ -927,8 +848,6 @@ fn source_acquisition_completion_phase_order() {
         "source_companion_restore::advance(",
     ];
     chain_positions(body, &chain);
-    // Negative control: swapping two of this guard's own markers must break
-    // the order probe, proving the chain actually bites.
     let swapped = swap_markers(body, "goals.before_acquire(", "world_acquisition::run(");
     assert!(
         std::panic::catch_unwind(|| chain_positions(&swapped, &chain)).is_err(),
@@ -938,8 +857,6 @@ fn source_acquisition_completion_phase_order() {
 
 #[test]
 fn source_acquisition_reconcile_phase_order() {
-    // Companion motion goals reconcile before hostile planning, so the
-    // bounded phase always settles its own goals ahead of hostile intent.
     let code = step_source();
     let body = fn_body(&code, "fn dispatch_rows");
     let chain = [
@@ -955,7 +872,6 @@ fn source_acquisition_reconcile_phase_order() {
     );
 }
 
-/// Encoded completion shares the original fenced family and save tail.
 #[test]
 fn encoded_completion_uses_shared_fenced_tail() {
     let code = step_source();
@@ -1015,7 +931,6 @@ fn bounded_encoded_caller(code: &str) -> bool {
     .all(|call| !code.contains(call))
 }
 
-/// A synchronous codec or simulation replay cannot hide behind the new caller.
 #[test]
 fn encoded_caller_excludes_normalizer_wait_and_replay() {
     for file in [

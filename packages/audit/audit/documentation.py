@@ -14,22 +14,13 @@ from audit.doc_architecture import (
     GODOT_PROJECT_ROOT as GODOT_PROJECT_ROOT,
 )
 from audit.doc_architecture import (
-    PILOT_GO_CLIENT_CORE_PACKAGE as PILOT_GO_CLIENT_CORE_PACKAGE,
-)
-from audit.doc_architecture import (
     architecture_engine_access_from_texts as architecture_engine_access_from_texts,
 )
 from audit.doc_architecture import (
     architecture_gdscript_violations as architecture_gdscript_violations,
 )
 from audit.doc_architecture import (
-    architecture_go_host_boundary_from_imports as architecture_go_host_boundary_from_imports,
-)
-from audit.doc_architecture import (
     architecture_godot_engine_access_violations as architecture_godot_engine_access_violations,
-)
-from audit.doc_architecture import (
-    architecture_realtime_growth_violations as architecture_realtime_growth_violations,
 )
 from audit.doc_claims import (
     BASELINE_VERSION_MAPPINGS as BASELINE_VERSION_MAPPINGS,

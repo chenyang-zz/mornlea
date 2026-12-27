@@ -1,107 +1,8 @@
-"""Local release packaging and commit checks."""
+"""Local validation and commit checks."""
 
 from pathlib import Path
 import shutil
 import subprocess
-
-
-def test_desktop_package_ships_native_libraries_and_default_notices(
-    repo_root: Path, tmp_path: Path
-):
-    shutil.copy(repo_root / "Makefile", tmp_path)
-    release = tmp_path / "packages/engine/target/release"
-    release.mkdir(parents=True)
-    (release / "libmornlea_engine.dylib").write_text("engine")
-    pack = Path("packages/client/assets/packs/pastelcraft")
-    notices = ("ATTRIBUTION.md", "LICENSE.txt", "PROVENANCE.json")
-    (tmp_path / pack).mkdir(parents=True)
-    for name in notices:
-        shutil.copy(repo_root / pack / name, tmp_path / pack)
-    subprocess.run(
-        ["make", "-o", "rust", "build", "GO=true", "CI_CANDIDATE_SHA=" + "a" * 40],
-        cwd=tmp_path,
-        check=True,
-    )
-    assert (tmp_path / "bin/libmornlea_engine.dylib").read_text() == "engine"
-    for name in notices:
-        assert (tmp_path / "bin/third-party/pastelcraft" / name).read_bytes() == (
-            repo_root / pack / name
-        ).read_bytes()
-
-
-def test_native_artifact_clis_share_checks_and_remain_standalone(
-    repo_root: Path, tmp_path: Path
-):
-    scripts = tmp_path / "scripts/ci"
-    scripts.mkdir(parents=True)
-    for name in (
-        "package-native-artifact.sh",
-        "verify-native-artifact.sh",
-        "native-artifact-common.sh",
-    ):
-        shutil.copy(repo_root / "scripts/ci" / name, scripts / name)
-
-    artifacts = {
-        "bin/libmornlea_engine.so": b"engine",
-        "bin/mornlea-server": b"server",
-        "packages/engine/target/release/libmornlea_engine.so": b"release engine",
-    }
-    for path, value in artifacts.items():
-        destination = tmp_path / path
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        destination.write_bytes(value)
-    (tmp_path / "build").mkdir()
-
-    sha = "a" * 40
-    manifest = "build/native.manifest"
-    arguments = ["--platform", "linux-amd64", "--sha", sha, "--root", str(tmp_path)]
-
-    def invoke(script: str, *args: str):
-        return subprocess.run(
-            ["bash", script, *arguments, *args],
-            cwd=scripts,
-            check=False,
-            capture_output=True,
-            text=True,
-        )
-
-    package = invoke(
-        "package-native-artifact.sh", "--manifest", manifest, "--", *reversed(artifacts)
-    )
-    assert package.returncode == 0, package.stderr
-    records = (tmp_path / manifest).read_text(encoding="utf-8").splitlines()
-    assert records[:3] == ["version 1", f"sha {sha}", "platform linux-amd64"]
-    assert [line.split()[1] for line in records[3:]] == sorted(artifacts)
-
-    verify = invoke("verify-native-artifact.sh", "--manifest", manifest)
-    assert verify.returncode == 0, verify.stderr
-    assert (
-        tmp_path / "packages/engine/target/release/deps/libmornlea_engine.so"
-    ).read_bytes() == artifacts["packages/engine/target/release/libmornlea_engine.so"]
-
-    for script, mode in (
-        ("package-native-artifact.sh", "packaging"),
-        ("verify-native-artifact.sh", "verification"),
-    ):
-        suffix = ("--", *artifacts) if mode == "packaging" else ()
-        refused = invoke(script, "--manifest", "../outside.manifest", *suffix)
-        assert refused.returncode != 0
-        assert f"native artifact {mode} failed: invalid repository-relative path" in (
-            refused.stderr
-        )
-
-    outside = tmp_path / "outside"
-    outside.mkdir()
-    (tmp_path / "bin/escape").symlink_to(outside, target_is_directory=True)
-    refused = invoke(
-        "package-native-artifact.sh",
-        "--manifest",
-        manifest,
-        "--",
-        "bin/escape/engine.so",
-    )
-    assert refused.returncode != 0
-    assert "repository path contains symlink component" in refused.stderr
 
 
 def test_remote_workflows_are_absent(repo_root: Path):
@@ -168,7 +69,6 @@ def test_local_checks_route_by_host_and_stop_at_first_failure(
     _write_executable(bin_dir / "uv", _ci_recorder_source("uv"))
     for script in (
         "ci/doctor.sh",
-        "ci/run-integration-server.sh",
         "godot/rollback-check.sh",
         "godot/fetch.sh",
         "godot/openable-smoke.sh",
@@ -205,32 +105,25 @@ def test_local_checks_route_by_host_and_stop_at_first_failure(
         return log.read_text().splitlines()
 
     mac = run("macos-arm64")
-    assert mac[:2] == [
+    assert mac[:6] == [
         "make\tci-preflight",
         "make\tci-rust-quality",
+        "make\tci-integration-server",
+        "ci/doctor.sh\tgodot-static",
+        "make\tgodot-project-check",
+        "godot/rollback-check.sh\t",
     ]
-    assert (
-        mac.index("make\tci-native-macos")
-        < mac.index("make\tci-verify-macos-artifact")
-        < mac.index("make\ttest-race")
-    )
-    assert (
-        "ci/run-integration-server.sh\t" in mac and "make\tci-integration-client" in mac
-    )
-    assert "ci/doctor.sh\tgodot-static" in mac
-    assert mac[-1] == "godot/openable-smoke.sh\t--without-native"
+    assert mac[6:] == [
+        "make\tgodot-asset-check",
+        "ci/doctor.sh\tgodot-runtime",
+        "godot/fetch.sh\t",
+        "make\tgodot-build",
+        "make\tgodot-smoke",
+        "godot/openable-smoke.sh\t--without-native",
+    ]
     assert run("macos-arm64", 2) == mac[:2]
     linux = run("linux-amd64")
-    assert linux[2:7] == [
-        f"make\tci-{name}"
-        for name in (
-            "native-linux",
-            "linux-quality",
-            "race-server",
-            "race-rest",
-            "integration-server",
-        )
-    ]
+    assert linux == mac[:7]
     assert "make\tgodot-smoke" not in linux
 
     (tmp_path / "README.md").write_text("docs")
@@ -433,17 +326,6 @@ def test_dependency_metadata_selects_runtime_tests(repo_root: Path, monkeypatch)
     monkeypatch.chdir(repo_root)
     commands = runpy.run_path("scripts/ci/check-changed.py")["commands"]
     for name in (
-        "go.work",
-        "go.work.sum",
-        "packages/server/go.mod",
-        "packages/server/go.sum",
-    ):
-        plan = list(commands({name}))
-        assert (".", ["scripts/agents/race-changed.sh", "--files", name]) in plan
-        assert any(
-            "packages/audit/tests/test_workspace.py" in command for _, command in plan
-        )
-    for name in (
         "packages/engine/Cargo.toml",
         "packages/engine/Cargo.lock",
         "packages/engine/crates/protocol/Cargo.toml",
@@ -506,28 +388,3 @@ def test_hook_leaves_pytest_to_explicit_changed_checks(
     subprocess.run(["make", "check-changed"], cwd=tmp_path, check=True)
     assert git("show", "HEAD:packages/audit/tests/test_comments.py").stdout == "staged"
     assert candidate.read_text() == "unstaged"
-
-
-def test_go_test_edits_only_add_their_own_package(repo_root: Path):
-    def selected(*paths: str) -> set[str]:
-        output = subprocess.check_output(
-            ["scripts/agents/race-changed.sh", "--diff", "--files", *paths],
-            cwd=repo_root,
-            text=True,
-        )
-        return {
-            line.split("/packages/")[1]
-            for line in output.splitlines()
-            if "/packages/" in line
-        }
-
-    assert selected("packages/shared/tuning/tunables_test.go") == {"shared/tuning"}
-    source = "packages/server/fluid/eval_native.go"
-    dependent = "packages/server/sim/realm/crop_growth_rules_test.go"
-    affected = selected(source)
-    assert "server/server" in affected
-    assert selected(source, dependent) == affected
-    workspace = selected("go.work")
-    assert {"server/server", "shared/network/codec"} <= workspace
-    for path in ("go.work.sum", "packages/server/go.mod", "packages/server/go.sum"):
-        assert selected(path) == workspace

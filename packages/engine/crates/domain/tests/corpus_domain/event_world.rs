@@ -1,21 +1,3 @@
-//! Topic module for domain.event world corpus cases.
-//!
-//! The three rules here are the compact world observations an authoritative
-//! session publishes: the initial 24-section `chunk-snapshot` column, the
-//! per-tick `block-changes` delta, and the `forget-chunks` batch that retires
-//! columns. Each executor parses the case input, selects the Go rejection
-//! rule in the producer's own precedence, and then proves the matching public
-//! Rust constructor agrees: a classified acceptance must construct, and a
-//! classified rejection must return the mapped `DomainError`. Accepted
-//! fields are read from the constructed Rust values; a rejected value has no
-//! getters, so its projection is built from the parsed input instead.
-//!
-//! This family travels server-to-client: no record enters a
-//! `CommandEnvelope`, and the 4096 wire batch caps and the wire-only section
-//! Y stay in the protocol layer, so this adapter imposes neither. The empty
-//! block-change batch is the legal revision barrier the Go validator allows
-//! and is executed as an accepted record.
-
 use super::support::{
     DispatchError, ExecutedCase, JsonMap, assert_domain_normalized, exact_array, execute_topic,
     input_object, invalid_case, normalize_u64, normalized_error, normalized_ok, optional_array,
@@ -63,11 +45,6 @@ pub fn execute(case: &FrozenCase) -> Result<serde_json::Value, DispatchError> {
     }
 }
 
-/// One classified rejection: its normalized category, its exact Go rule name,
-/// and the `DomainError` the owning constructor must return.
-///
-/// `error` is `None` for a classifier-only rejection whose bad value cannot
-/// enter any Rust type, so no constructor verdict exists to check.
 struct Rejection {
     category: &'static str,
     rule: &'static str,
@@ -75,8 +52,6 @@ struct Rejection {
 }
 
 impl Rejection {
-    /// A rejection only the classifier can decide, because the rejected raw
-    /// value has no constructible Rust representation.
     fn classifier(category: &'static str, rule: &'static str) -> Self {
         Self {
             category,
@@ -86,31 +61,18 @@ impl Rejection {
     }
 }
 
-/// Overworld dimension ID, from the Go `core.Overworld`.
 const DIMENSION_OVERWORLD: i32 = 0;
 
-/// Depths dimension ID, from the Go `core.Depths`.
 const DIMENSION_DEPTHS: i32 = 1;
 
-/// Sections in one chunk column, from the Go `core.SectionsPerChunk`.
 const SECTIONS_PER_CHUNK: usize = 24;
 
-/// Section storage kind `protocol.SectionSingle`.
 const STORAGE_SINGLE: u8 = 0;
 
-/// Section storage kind `protocol.SectionIndexed`.
 const STORAGE_INDEXED: u8 = 1;
 
-/// Section storage kind `protocol.SectionDirect`.
 const STORAGE_DIRECT: u8 = 2;
 
-/// Selects the first rule one raw dimension breaks, in the shape all three
-/// world records share.
-///
-/// A fitting byte reaches `Dimension::new` and is verified there; a negative
-/// or above-byte dimension cannot enter any Rust value, so only the
-/// classifier decides. Each rule prefixes the shared name with its own
-/// subject.
 fn dimension_rejection(dimension: i32, rule: &'static str) -> Option<Rejection> {
     if dimension == DIMENSION_OVERWORLD || dimension == DIMENSION_DEPTHS {
         return None;
@@ -125,12 +87,6 @@ fn dimension_rejection(dimension: i32, rule: &'static str) -> Option<Rejection> 
     })
 }
 
-/// Fails closed when the Go-rule classification and the Rust constructor
-/// disagree about one case input.
-///
-/// A disagreement is a contract conflict rather than a corpus expectation: it
-/// means one side's rule moved, so reporting `InvalidCase` stops the topic
-/// instead of publishing whichever side happened to be consulted first.
 fn classification_conflict(case: &FrozenCase, subject: &str, rule: &str) -> DispatchError {
     let classified = if rule.is_empty() { "accept" } else { rule };
     invalid_case(
@@ -139,10 +95,6 @@ fn classification_conflict(case: &FrozenCase, subject: &str, rule: &str) -> Disp
     )
 }
 
-/// The parsed shape of one wire section: the storage kind plus exactly the
-/// fields that kind names. The palette keeps absent (`None`) and explicit
-/// empty (`Some(empty)`) distinct, and a nil packed list renders as empty
-/// exactly as the Go producer's nil slice does.
 enum SectionShape {
     Single {
         block: u16,
@@ -157,7 +109,6 @@ enum SectionShape {
     },
 }
 
-/// The parsed raw shape of one chunk snapshot.
 struct RawSnapshot {
     dimension: i32,
     chunk: [i32; 2],
@@ -165,7 +116,6 @@ struct RawSnapshot {
     sections: Vec<SectionShape>,
 }
 
-/// The parsed raw shape of one block-change batch.
 struct RawChanges {
     dimension: i32,
     chunk: [i32; 2],
@@ -174,14 +124,11 @@ struct RawChanges {
     changes: Vec<([i32; 3], u16)>,
 }
 
-/// The parsed raw shape of one forget batch.
 struct RawForget {
     dimension: i32,
     chunks: Vec<[i32; 2]>,
 }
 
-/// Executes one `chunk-snapshot` case, the only record in this family that
-/// carries a section array.
 fn execute_chunk_snapshot(
     case: &FrozenCase,
     input: &JsonMap,
@@ -205,8 +152,6 @@ fn execute_chunk_snapshot(
     }
 }
 
-/// Executes one `block-changes` case, the per-tick delta that continues one
-/// chunk history. The explicit empty batch is the accepted revision barrier.
 fn execute_block_changes(
     case: &FrozenCase,
     input: &JsonMap,
@@ -230,8 +175,6 @@ fn execute_block_changes(
     }
 }
 
-/// Executes one `forget-chunks` case, whose entire payload is the dimension
-/// and the chunk list. Submitted order is preserved in every projection.
 fn execute_forget_chunks(
     case: &FrozenCase,
     input: &JsonMap,
@@ -255,9 +198,6 @@ fn execute_forget_chunks(
     }
 }
 
-/// Parses one chunk snapshot. Every field is required, because the record is
-/// complete by definition: a missing field or a value outside its declared
-/// width is a hard schema failure, never a normalized rejection.
 fn parse_snapshot(case: &FrozenCase, input: &JsonMap) -> Result<RawSnapshot, DispatchError> {
     let dimension = required_i32(case, input, "dimension")?;
     let chunk = parse_chunk(case, input)?;
@@ -275,8 +215,6 @@ fn parse_snapshot(case: &FrozenCase, input: &JsonMap) -> Result<RawSnapshot, Dis
     })
 }
 
-/// Parses one block-change batch. The `changes` key is required even when the
-/// batch is the explicit empty revision barrier.
 fn parse_block_changes(case: &FrozenCase, input: &JsonMap) -> Result<RawChanges, DispatchError> {
     let dimension = required_i32(case, input, "dimension")?;
     let chunk = parse_chunk(case, input)?;
@@ -307,8 +245,6 @@ fn parse_block_changes(case: &FrozenCase, input: &JsonMap) -> Result<RawChanges,
     })
 }
 
-/// Parses one forget batch. An empty batch is carried, not absent, exactly as
-/// the producer's pointer rendering keeps it.
 fn parse_forget(case: &FrozenCase, input: &JsonMap) -> Result<RawForget, DispatchError> {
     let dimension = required_i32(case, input, "dimension")?;
     let chunk_values = required_array(case, input, "chunks")?;
@@ -325,7 +261,6 @@ fn parse_forget(case: &FrozenCase, input: &JsonMap) -> Result<RawForget, Dispatc
     Ok(RawForget { dimension, chunks })
 }
 
-/// Parses the shared two-coordinate chunk field.
 fn parse_chunk(case: &FrozenCase, input: &JsonMap) -> Result<[i32; 2], DispatchError> {
     let values = required_array(case, input, "chunk")?;
     let slots = exact_array::<2>(case, "chunk", values)?;
@@ -335,9 +270,6 @@ fn parse_chunk(case: &FrozenCase, input: &JsonMap) -> Result<[i32; 2], DispatchE
     ])
 }
 
-/// Parses one section from its frozen rendering. An unknown storage kind has
-/// no Go normalized rule, so it is a schema failure, and the fields each
-/// storage kind names are required exactly where the producer requires them.
 fn parse_section(
     case: &FrozenCase,
     path: &str,
@@ -377,8 +309,6 @@ fn parse_section(
     }
 }
 
-/// Parses one section's packed-word list. A nil list renders as empty, which
-/// the owning constructor then rejects wherever an exact count is required.
 fn parse_words(
     case: &FrozenCase,
     path: &str,
@@ -393,9 +323,6 @@ fn parse_words(
     Ok(words)
 }
 
-/// Builds one section through the real constructor. Every raw section value
-/// can enter its constructor, so section admission is decided there and the
-/// raw classifier never re-implements a section rule.
 fn build_section(shape: &SectionShape) -> Result<PalettedSection, DomainError> {
     match shape {
         SectionShape::Single { block } => PalettedSection::single(*block),
@@ -414,11 +341,6 @@ fn build_section(shape: &SectionShape) -> Result<PalettedSection, DomainError> {
     }
 }
 
-/// Maps one section constructor verdict to its published rule, prefixed with
-/// the snapshot subject. The palette length disambiguates the two
-/// `InvalidSectionPalette` rules the way the Go validator's own check order
-/// does: bounds before per-entry uniqueness. An unmapped verdict is a
-/// contract conflict the caller reports as `InvalidCase`.
 fn section_rule(shape: &SectionShape, error: &DomainError) -> Option<(&'static str, &'static str)> {
     match (shape, error) {
         (SectionShape::Single { .. }, DomainError::InvalidBlock) => {
@@ -457,8 +379,6 @@ fn section_rule(shape: &SectionShape, error: &DomainError) -> Option<(&'static s
     }
 }
 
-/// Selects the first rule one section breaks, from the owning constructor's
-/// verdict.
 fn section_rejection(shape: &SectionShape) -> Option<Rejection> {
     let error = build_section(shape).err()?;
     let (category, rule) = section_rule(shape, &error)?;
@@ -469,9 +389,6 @@ fn section_rejection(shape: &SectionShape) -> Option<Rejection> {
     })
 }
 
-/// Selects the first rule one snapshot breaks, in the same order the Go
-/// validator checks them: the dimension, the revision, the column length,
-/// and then every section in column order.
 fn snapshot_rejection(raw: &RawSnapshot) -> Option<Rejection> {
     if let Some(rejection) = dimension_rejection(raw.dimension, "chunk_snapshot.dimension") {
         return Some(rejection);
@@ -484,9 +401,6 @@ fn snapshot_rejection(raw: &RawSnapshot) -> Option<Rejection> {
         });
     }
     if raw.sections.len() != SECTIONS_PER_CHUNK {
-        // The Rust snapshot carries the fixed 24-section array, so a wrong
-        // column length cannot enter any constructor: the classifier alone
-        // decides.
         return Some(Rejection::classifier(
             "invalid-value",
             "chunk_snapshot.section_count",
@@ -500,9 +414,6 @@ fn snapshot_rejection(raw: &RawSnapshot) -> Option<Rejection> {
     None
 }
 
-/// Builds the fixed 24-section column through the real section constructors.
-/// Any build failure here means the classified rule and the constructors
-/// disagree, so the topic fails closed.
 fn build_column(
     case: &FrozenCase,
     shapes: &[SectionShape],
@@ -517,7 +428,6 @@ fn build_column(
         .map_err(|_| classification_conflict(case, "chunk-snapshot", "section_count"))
 }
 
-/// Verifies the constructor agreement for one classified snapshot rejection.
 fn verify_snapshot_rejection(
     case: &FrozenCase,
     raw: &RawSnapshot,
@@ -526,17 +436,11 @@ fn verify_snapshot_rejection(
     let Some(expected) = rejection.error else {
         return Ok(());
     };
-    // Section rules are classified by the owning constructor itself in
-    // `section_rejection`, so the verdict quoted there is already the
-    // constructor's and needs no second call.
     if rejection.rule.starts_with("chunk_snapshot.section_") {
         return Ok(());
     }
     let verdict = match rejection.rule {
         "chunk_snapshot.dimension" => Dimension::new(raw.dimension as u8).map(|_| ()),
-        // The revision rule is checked before any section is examined, so a
-        // column that cannot enter the fixed array leaves no constructor
-        // verdict to obtain.
         "chunk_snapshot.revision_nonzero" => match build_column(case, &raw.sections) {
             Ok(sections) => snapshot_value(raw, raw.dimension as u8, sections).map(|_| ()),
             Err(_) => Ok(()),
@@ -559,7 +463,6 @@ fn verify_snapshot_rejection(
     }
 }
 
-/// Assembles one snapshot value from already-parsed parts.
 fn snapshot_value(
     raw: &RawSnapshot,
     dimension_id: u8,
@@ -573,9 +476,6 @@ fn snapshot_value(
     })
 }
 
-/// Constructs the full checked chain for one admitted snapshot: the real
-/// section constructors, the exact fixed-array conversion, and the snapshot
-/// wrapper whose revision rule is the only relation left to check.
 fn construct_snapshot(
     case: &FrozenCase,
     raw: &RawSnapshot,
@@ -587,8 +487,6 @@ fn construct_snapshot(
         .map_err(|_| classification_conflict(case, "chunk-snapshot", ""))
 }
 
-/// Builds the accepted snapshot projection from the constructed record's
-/// accessors, preserving column order exactly.
 fn snapshot_fields(snapshot: &ChunkSnapshot) -> JsonMap {
     let mut fields = JsonMap::new();
     fields.insert(
@@ -616,8 +514,6 @@ fn snapshot_fields(snapshot: &ChunkSnapshot) -> JsonMap {
     fields
 }
 
-/// Builds the rejected snapshot projection from the parsed input, because a
-/// rejected Rust value has no getters to read.
 fn snapshot_projection(raw: &RawSnapshot) -> JsonMap {
     let mut fields = JsonMap::new();
     fields.insert("dimension".to_string(), Value::from(raw.dimension));
@@ -638,9 +534,6 @@ fn snapshot_projection(raw: &RawSnapshot) -> JsonMap {
     fields
 }
 
-/// Projects one constructed section's representation: the single block, the
-/// indexed width with its ordered palette and packed words, or the direct
-/// packed words.
 fn section_fields(section: &PalettedSection) -> JsonMap {
     if let Some(block) = section.as_single() {
         let mut fields = JsonMap::new();
@@ -668,8 +561,6 @@ fn section_fields(section: &PalettedSection) -> JsonMap {
     unreachable!("PalettedSection has no representation outside the three accessors")
 }
 
-/// Projects one parsed section for a rejected snapshot: the same fields its
-/// storage kind names, read from the parsed input.
 fn section_shape_fields(shape: &SectionShape) -> JsonMap {
     match shape {
         SectionShape::Single { block } => {
@@ -702,15 +593,10 @@ fn section_shape_fields(shape: &SectionShape) -> JsonMap {
     }
 }
 
-/// Renders packed words as the decimal strings the normalized vocabulary
-/// uses for a u64 field.
 fn words_value(words: &[u64]) -> Value {
     Value::Array(words.iter().map(|word| normalize_u64(*word)).collect())
 }
 
-/// Builds one ordered list of per-change values through the real constructor.
-/// Any unexpected failure means the classified rule and the constructors
-/// disagree, so the topic fails closed.
 fn build_change_list(
     case: &FrozenCase,
     raw: &RawChanges,
@@ -731,7 +617,6 @@ fn build_change_list(
     Ok(changes.into_boxed_slice())
 }
 
-/// Assembles one batch value from already-parsed parts.
 fn changes_value(
     raw: &RawChanges,
     dimension_id: u8,
@@ -746,15 +631,6 @@ fn changes_value(
     })
 }
 
-/// Selects the first rule one change batch breaks, in the same order the Go
-/// validator checks them: the dimension, the revision transition, and then
-/// every change's block, Y span, chunk membership and canonical index.
-///
-/// The revision transition is selected from the raw values because a
-/// saturated base cannot be continued without wrapping. The per-change block
-/// rule runs the real constructor in input order, and the batch relations
-/// come from the owning constructor, whose per-change order matches the Go
-/// validator exactly after the block rule.
 fn block_changes_rejection(raw: &RawChanges) -> Option<Rejection> {
     if let Some(rejection) = dimension_rejection(raw.dimension, "block_changes.dimension") {
         return Some(rejection);
@@ -779,8 +655,6 @@ fn block_changes_rejection(raw: &RawChanges) -> Option<Rejection> {
                     error: Some(DomainError::InvalidBlock),
                 });
             }
-            // Another verdict cannot occur; the accepted path below fails
-            // closed through its own construction if one ever did.
             Err(_) => return None,
         }
     }
@@ -809,14 +683,10 @@ fn block_changes_rejection(raw: &RawChanges) -> Option<Rejection> {
             rule: "block_changes.strictly_increasing_index",
             error: Some(DomainError::InvalidChangeOrder),
         }),
-        // Another verdict cannot occur after the raw transition check; the
-        // accepted path below fails closed through its own construction if
-        // one ever did.
         Err(_) => None,
     }
 }
 
-/// Verifies the constructor agreement for one classified batch rejection.
 fn verify_block_changes_rejection(
     case: &FrozenCase,
     raw: &RawChanges,
@@ -870,7 +740,6 @@ fn verify_block_changes_rejection(
     }
 }
 
-/// Constructs the full checked chain for one admitted batch.
 fn construct_block_changes(
     case: &FrozenCase,
     raw: &RawChanges,
@@ -882,8 +751,6 @@ fn construct_block_changes(
         .map_err(|_| classification_conflict(case, "block-changes", ""))
 }
 
-/// Builds the accepted batch projection from the constructed record's
-/// getters, preserving change order exactly.
 fn changes_fields(batch: &BlockChanges) -> JsonMap {
     let mut fields = JsonMap::new();
     fields.insert(
@@ -928,7 +795,6 @@ fn changes_fields(batch: &BlockChanges) -> JsonMap {
     fields
 }
 
-/// Builds the rejected batch projection from the parsed input.
 fn changes_projection(raw: &RawChanges) -> JsonMap {
     let mut fields = JsonMap::new();
     fields.insert("dimension".to_string(), Value::from(raw.dimension));
@@ -962,10 +828,6 @@ fn changes_projection(raw: &RawChanges) -> JsonMap {
     fields
 }
 
-/// Selects the first rule one forget batch breaks: the dimension, then the
-/// nonempty and unique position rules. The uniqueness rule comes from the
-/// owning constructor, which checks emptiness first and sorts a copy, so the
-/// submitted order stays untouched in every projection.
 fn forget_rejection(raw: &RawForget) -> Option<Rejection> {
     if let Some(rejection) = dimension_rejection(raw.dimension, "forget_chunks.dimension") {
         return Some(rejection);
@@ -984,13 +846,10 @@ fn forget_rejection(raw: &RawForget) -> Option<Rejection> {
             rule: "forget_chunks.unique_positions",
             error: Some(DomainError::InvalidForgetChunks),
         }),
-        // Another verdict cannot occur; the accepted path below fails closed
-        // through its own construction if one ever did.
         Err(_) => None,
     }
 }
 
-/// Assembles one forget value from already-parsed parts.
 fn forget_value(raw: &RawForget, dimension_id: u8) -> Result<ForgetChunks, DomainError> {
     let chunks: Vec<ChunkPos> = raw
         .chunks
@@ -1003,7 +862,6 @@ fn forget_value(raw: &RawForget, dimension_id: u8) -> Result<ForgetChunks, Domai
     })
 }
 
-/// Verifies the constructor agreement for one classified forget rejection.
 fn verify_forget_rejection(
     case: &FrozenCase,
     raw: &RawForget,
@@ -1037,15 +895,12 @@ fn verify_forget_rejection(
     }
 }
 
-/// Constructs the full checked chain for one admitted forget batch.
 fn construct_forget(case: &FrozenCase, raw: &RawForget) -> Result<ForgetChunks, DispatchError> {
     let dimension_id = u8::try_from(raw.dimension)
         .map_err(|_| classification_conflict(case, "forget-chunks", "dimension"))?;
     forget_value(raw, dimension_id).map_err(|_| classification_conflict(case, "forget-chunks", ""))
 }
 
-/// Builds the accepted forget projection from the constructed record's
-/// getters, preserving submitted order exactly.
 fn forget_fields(forget: &ForgetChunks) -> JsonMap {
     let mut fields = JsonMap::new();
     fields.insert(
@@ -1065,7 +920,6 @@ fn forget_fields(forget: &ForgetChunks) -> JsonMap {
     fields
 }
 
-/// Builds the rejected forget projection from the parsed input.
 fn forget_projection(raw: &RawForget) -> JsonMap {
     let mut fields = JsonMap::new();
     fields.insert("dimension".to_string(), Value::from(raw.dimension));
@@ -1089,9 +943,6 @@ fn event_world_execute_38_cases() {
     }
 }
 
-/// Proves the shared comparator actually compares semantic fields: the
-/// produced accepted result matches its frozen expectation, while the same
-/// actual value no longer matches once one normalized field is mutated.
 #[test]
 fn event_world_comparator_detects_semantic_mutation() {
     let executed = execute_topic(EXPECTED_COUNT, owns, execute).expect("execute topic");

@@ -22,8 +22,6 @@ pub fn build_light(view: &MeshView<'_>, scratch: &mut MeshScratch) -> Result<(),
 }
 
 fn validate_view(view: &MeshView<'_>) -> Result<(), KernelError> {
-    // Native callers receive a typed rejection before the shared solver adds
-    // neighborhood offsets. The transitional ABI retains its own admission.
     if view.heights_present.contains(&true)
         && (view.section_origin_y.checked_sub(16).is_none()
             || view.section_origin_y.checked_add(31).is_none())
@@ -44,7 +42,6 @@ pub fn can_skip_meshing(view: &MeshView<'_>) -> Result<bool, KernelError> {
 }
 
 fn center_is_air(view: &MeshView<'_>) -> bool {
-    // The center is section 13 of the 3x3x3 neighborhood.
     view.blocks[13 * 4096..14 * 4096]
         .iter()
         .all(|&block| block == view.registry.air())

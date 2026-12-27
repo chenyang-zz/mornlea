@@ -1,42 +1,18 @@
-//! JSON document model with Go `encoding/json` lookup semantics.
-//!
-//! `serde_json::Value` collapses duplicate object keys and loses each number's
-//! source literal, but Go's config decoder observes both: struct targets
-//! (`logging`) see every duplicate key, maps keep the last duplicate, and Go
-//! parses each number literal straight into its target type (`int` accepts
-//! `-0` and refuses `-0.0`, `float32` rounds the literal once). This model
-//! keeps every entry in source order plus a last-wins index, and keeps every
-//! number's exact source literal.
-//!
-//! Parsing still goes through serde_json, so its stricter input rules (invalid
-//! UTF-8, lone surrogate escapes, 128 or more nested containers, float
-//! literals that overflow `f64`) reject files Go accepts. Those are documented
-//! known differences, not parity bugs. serde_json's number values are not
-//! used: after it accepts a document, `parse` scans the bytes once for number
-//! literals and pairs them with the parsed numbers in source order.
-
 use std::collections::HashMap;
 use std::fmt;
 
 use serde::de::{self, Deserialize, Deserializer, MapAccess, SeqAccess, Visitor};
 
-/// A JSON number kept as its exact source literal, converted the way Go's
-/// `encoding/json` converts it for each target type.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct JsonNumber {
     literal: Box<str>,
 }
 
 impl JsonNumber {
-    /// Go `json.Unmarshal` into `int`: `strconv.ParseInt(literal, 10, 64)`.
-    /// Accepts `-0` as 0; refuses any fraction or exponent and `int64`
-    /// overflow.
     pub(crate) fn as_go_int(&self) -> Option<i64> {
         self.literal.parse().ok()
     }
 
-    /// Go `json.Unmarshal` into `float64`: `strconv.ParseFloat(literal, 64)`,
-    /// correctly rounded once; values that round to infinity are refused.
     pub(crate) fn as_go_f64(&self) -> Option<f64> {
         self.literal
             .parse::<f64>()
@@ -44,9 +20,6 @@ impl JsonNumber {
             .filter(|value| value.is_finite())
     }
 
-    /// Go `json.Unmarshal` into `float32`: `strconv.ParseFloat(literal, 32)`,
-    /// rounded once from the literal, never through `f64`; values that round
-    /// to infinity are refused.
     pub(crate) fn as_go_f32(&self) -> Option<f32> {
         self.literal
             .parse::<f32>()
@@ -89,7 +62,6 @@ impl JsonValue {
     }
 }
 
-/// Object entries in source order, duplicates included.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct JsonObject {
     entries: Vec<(String, JsonValue)>,
@@ -102,14 +74,12 @@ impl JsonObject {
         self.entries.push((key, value));
     }
 
-    /// Every entry including duplicates, as Go struct decoding sees them.
     pub(crate) fn all_entries(&self) -> impl Iterator<Item = (&str, &JsonValue)> {
         self.entries
             .iter()
             .map(|(key, value)| (key.as_str(), value))
     }
 
-    /// Distinct keys with their last value, as a Go `map` holds them.
     pub(crate) fn map_entries(&self) -> impl Iterator<Item = (&str, &JsonValue)> {
         self.entries
             .iter()
@@ -118,15 +88,11 @@ impl JsonObject {
             .map(|(_, (key, value))| (key.as_str(), value))
     }
 
-    /// Go map index `m[key]`: exact key, last duplicate wins.
     pub(crate) fn get_exact(&self, key: &str) -> Option<&JsonValue> {
         self.last.get(key).map(|&index| &self.entries[index].1)
     }
 }
 
-/// Go `strings.EqualFold` restricted to an ASCII `key`. Simple case folding
-/// maps only two non-ASCII runes onto ASCII letters: KELVIN SIGN onto `k` and
-/// LATIN SMALL LETTER LONG S onto `s`.
 pub(crate) fn go_equal_fold(candidate: &str, key: &str) -> bool {
     let mut chars = candidate.chars();
     for expected in key.chars() {
@@ -143,8 +109,6 @@ pub(crate) fn go_equal_fold(candidate: &str, key: &str) -> bool {
     chars.next().is_none()
 }
 
-/// Go `strings.ToLower`: per-rune simple lowercase mapping. Only U+0130 has a
-/// multi-rune full mapping, and its simple mapping is `i`.
 pub(crate) fn go_to_lower(text: &str) -> String {
     text.chars()
         .map(|c| {
@@ -169,9 +133,6 @@ pub(crate) fn parse(bytes: &[u8]) -> Result<JsonValue, serde_json::Error> {
     Ok(value)
 }
 
-/// Every number literal in source order. Only called on bytes serde_json
-/// accepted, so outside strings a number starts with `-` or a digit and runs
-/// until the first byte that cannot continue a JSON number.
 fn number_literals(bytes: &[u8]) -> Vec<Box<str>> {
     let mut literals = Vec::new();
     let mut index = 0;
@@ -191,7 +152,6 @@ fn number_literals(bytes: &[u8]) -> Vec<Box<str>> {
                 {
                     index += 1;
                 }
-                // JSON number bytes are ASCII.
                 literals.push(String::from_utf8_lossy(&bytes[start..index]).into());
             }
             _ => index += 1,
@@ -200,8 +160,6 @@ fn number_literals(bytes: &[u8]) -> Vec<Box<str>> {
     literals
 }
 
-/// Pairs numbers with literals in source order: arrays in order, object
-/// entries in source order with every duplicate. False if literals run out.
 fn attach_literals(value: &mut JsonValue, literals: &mut impl Iterator<Item = Box<str>>) -> bool {
     match value {
         JsonValue::Number(number) => match literals.next() {
@@ -239,7 +197,6 @@ impl<'de> Visitor<'de> for JsonValueVisitor {
         Ok(JsonValue::Bool(value))
     }
 
-    // The literal is attached by `parse` after serde_json accepts the file.
     fn visit_i64<E: de::Error>(self, _value: i64) -> Result<JsonValue, E> {
         Ok(JsonValue::Number(JsonNumber::pending()))
     }
@@ -311,8 +268,6 @@ mod tests {
             other => panic!("{other:?}"),
         };
         assert_eq!(int("1"), Some(1));
-        // Go `strconv.ParseInt` accepts `-0` as 0 but refuses every zero
-        // written with a fraction or exponent.
         assert_eq!(int("-0"), Some(0));
         assert_eq!(int("0"), Some(0));
         for text in ["-0.0", "-0e0", "-0E0", "-0.0e0", "-0e-0", "0.0", "0e0"] {
@@ -365,9 +320,7 @@ mod tests {
             Some(JsonValue::Number(number)) => number.as_go_int(),
             other => panic!("{other:?}"),
         };
-        // Map view: the last duplicate wins and keeps its own literal.
         assert_eq!(int_of(object.get_exact("a")), None);
-        // Struct view: every duplicate keeps its own literal, in order.
         let all: Vec<Option<i64>> = object
             .all_entries()
             .filter(|(key, _)| *key == "a")
@@ -386,7 +339,6 @@ mod tests {
             JsonValue::Number(number) => number,
             other => panic!("{other:?}"),
         };
-        // Go `strconv.ParseFloat("-0")` is negative zero.
         let f = number("-0").as_go_f64().unwrap();
         assert!(f == 0.0 && f.is_sign_negative());
         let f = number("-0").as_go_f32().unwrap();
@@ -413,9 +365,6 @@ mod tests {
             other => panic!("{other:?}"),
         };
         assert_eq!(f32_of("1.00000001"), Some(1.0));
-        // Go `strconv.ParseFloat(s, 32)` rounds the literal once. Rounding to
-        // `f64` first lands exactly on the float32 midpoint and then ties to
-        // 1.0, which would accept an `audioVolume` Go refuses.
         assert!(f32_of("1.00000005960464477539062500000000001").unwrap() > 1.0);
         assert_eq!(f32_of("1.000000059604644775390625"), Some(1.0));
         assert!(f32_of("1.0000001").unwrap() > 1.0);

@@ -1,13 +1,8 @@
-//! Fixed persistent drop slots and bounded tick-local rehearsal.
-
 use domain::{BlockPos, ChunkPos, Dimension, DropId, FiniteVec3, RejectReason, chunk_block_index};
 use storage::{DropSlot, ItemStack, item_stack_limit};
 
 use super::contracts::{ChunkKey, DropBatch, DropRecord, DropSource, Resource, RuleReject};
 
-/// Inactive generations remain owned even when the active observation is empty.
-/// Counter-only aging is intentionally not a durable mutation, matching the
-/// source dirty selector; any later dirty save includes the latest counters.
 #[derive(Clone)]
 pub(crate) struct DropState {
     pub(crate) slots: [DropSlot; 32],
@@ -49,10 +44,7 @@ impl DropState {
         }
     }
 
-    /// Fixture seeding cannot alias two generations into one physical slot.
     pub(crate) fn seed(&mut self, key: ChunkKey, record: DropRecord) -> Result<(), RuleReject> {
-        // A compact save already owns the exact block index. Never reconstruct
-        // it from the lossy float center when replay repeats that observation.
         if self.records.iter().any(|current| current == &record) {
             return Ok(());
         }
@@ -81,7 +73,6 @@ impl DropState {
         Ok(())
     }
 
-    /// All changes stay on this bounded rehearsal until the caller accepts it.
     pub(crate) fn insert(&mut self, key: ChunkKey, batch: &DropBatch) -> Result<(), RuleReject> {
         validate_batch(batch)?;
         let (owner, index) = batch_location(batch)?;
@@ -186,8 +177,6 @@ pub(crate) fn validate_batch(batch: &DropBatch) -> Result<(), RuleReject> {
     Ok(())
 }
 
-/// Block producers retain their integer authority target; actor-origin drops
-/// floor a pose. A rendered float center must never become a new block index.
 pub(crate) fn batch_location(batch: &DropBatch) -> Result<(ChunkKey, u32), RuleReject> {
     let target = match batch.source {
         DropSource::Mining { target, .. } | DropSource::System { target, .. } => target,
@@ -244,8 +233,6 @@ pub(crate) fn location(
 }
 
 fn center(key: ChunkKey, index: u32) -> FiniteVec3 {
-    // The source inverse index wraps in int32 before converting to float32;
-    // adding the half cell in float64 would also change large-coordinate rounding.
     let x = key
         .pos
         .x()

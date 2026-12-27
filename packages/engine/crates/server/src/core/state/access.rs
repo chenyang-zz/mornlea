@@ -17,10 +17,6 @@ impl AuthorityState {
         self.limits
     }
 
-    /// Returns the authoritative per-session publication radius.
-    ///
-    /// The admitted declared distance plus one, clamped to the server view
-    /// bound. Absent sessions yield no wanted set.
     pub(crate) fn session_view_radius(&self, session: SessionKey) -> Option<u8> {
         let record = self.sessions.get(&session)?;
         let derived = usize::from(record.view_distance).saturating_add(1);
@@ -48,7 +44,6 @@ impl AuthorityState {
         self.tick_failure
     }
 
-    /// Partial mutations retain ownership, but this authority cannot resume or save them.
     pub(crate) fn fail_tick(&mut self, error: ServerError) -> ServerError {
         let retained = *self.tick_failure.get_or_insert(error);
         if self.phase == ServerPhase::Running {

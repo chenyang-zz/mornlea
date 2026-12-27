@@ -1,20 +1,3 @@
-//! Survival (health, oxygen, hunger, saturation, armor) projection contract
-//! tests.
-//!
-//! The table pins the accepted survival semantics against the landed mirror
-//! provider: the damage→death→respawn chain is a sequence of confirmed
-//! player-state publications — health descending under damage, the zero the
-//! accepted schema admits as death, and the respawn publication restoring the
-//! exact spawn scalars — and every confirmed publication projects exactly one
-//! upsert carrying the complete published value. Health, hunger and armor
-//! admit at most 20 and oxygen at most 300; each plus-one refuses typed at the
-//! checked domain boundary before any observation exists, never clamped back
-//! into range. Survival facts come from the authority's own publications
-//! alone: a combat-hit observation never changes the projected scalars, local
-//! input and prediction state never leaks into the records, and late,
-//! duplicate, old-epoch and non-publication inputs leave the committed state
-//! unchanged or reject whole without partial output.
-
 use client::contracts::{
     ClientError, ClientLimits, ConfirmedRevision, FamilyOperation, ObservationKey, SessionEpoch,
 };
@@ -37,11 +20,8 @@ use domain::{
 };
 use protocol::{KeepAlive, ServerPacket};
 
-/// The epoch every fixture mirror and observation key carries.
 const EPOCH: u64 = 21;
 
-/// One neutral world record, the non-survival half of a player publication
-/// the fixtures keep constant.
 fn world_state() -> WorldState {
     WorldState::try_new(WorldStateParts {
         day_phase_offset: 1_000,
@@ -54,8 +34,6 @@ fn world_state() -> WorldState {
     .expect("checked world fixture")
 }
 
-/// One checked survival record at the caller's exact scalars, refusing
-/// nothing a real authority could publish inside the accepted bounds.
 fn survival(
     health: u8,
     oxygen: u16,
@@ -73,9 +51,6 @@ fn survival(
     .expect("checked survival fixture")
 }
 
-/// One overworld player publication at the caller's server tick and survival
-/// scalars: ready, unreset, idle mining and a neutral pose, so the survival
-/// record alone distinguishes two fixtures.
 fn player_event(tick: u64, state: SurvivalState) -> Event {
     Event::PlayerState(PlayerState::new(PlayerStateParts {
         server_tick: tick,
@@ -96,17 +71,12 @@ fn player_event(tick: u64, state: SurvivalState) -> Event {
     }))
 }
 
-/// One combat-hit observation against the player: a confirmed damage fact the
-/// survival projection must not fold into the projected scalars, because the
-/// authority publishes survival only through the player-state publication.
 fn combat_hit_event(tick: u64, damage: u8) -> Event {
     Event::CombatHit(
         CombatHit::try_new(tick, damage, CombatTarget::Player).expect("checked combat hit"),
     )
 }
 
-/// One filler observation of a foreign world-UI topic, used beside the
-/// survival publication without contributing survival facts.
 fn closed_event(generation: u32) -> Event {
     Event::ContainerClosed(ContainerClosed::new(
         ContainerRef::try_new(ChunkPos::new(-3, 7), ContainerKind::Chest, 5, generation)
@@ -118,7 +88,6 @@ fn packet(event: Event) -> ServerPacket {
     ServerPacket::try_from(event).expect("publication converts to its packet")
 }
 
-/// An admitted real mirror provider with no observations yet.
 fn admitted_mirror(epoch: u64) -> MirrorProvider {
     let epoch = SessionEpoch::try_new(epoch).expect("epoch");
     let mut provider =
@@ -127,8 +96,6 @@ fn admitted_mirror(epoch: u64) -> MirrorProvider {
     provider
 }
 
-/// Commits one publication through the real mirror provider, so the retained
-/// observation queue carries the actual source keys and the derived tick.
 fn commit(provider: &mut MirrorProvider, event: Event) -> ConfirmedRevision {
     let next = provider.mirror().revision().get() + 1;
     let key = ObservationKey::try_new(provider.mirror().epoch(), ConfirmedRevision::new(next), 0)
@@ -138,8 +105,6 @@ fn commit(provider: &mut MirrorProvider, event: Event) -> ConfirmedRevision {
     provider.commit(&staged).expect("committed observation")
 }
 
-/// The projection-view state owners a fixture keeps alive beside the
-/// borrowed mirror and observation queue.
 struct ViewFixture {
     input: InputProjectionState,
     player: PlayerProjectionState,
@@ -176,9 +141,6 @@ impl ViewFixture {
         }
     }
 
-    /// A deliberately different local-state fixture: another input sequence,
-    /// predicted pose and lifecycle generation beside the same confirmed
-    /// mirror facts, pinning that no local owner feeds the survival records.
     fn with_divergent_local_state(epoch: SessionEpoch, revision: ConfirmedRevision) -> Self {
         let mut fixture = Self::new(epoch, revision);
         fixture.input = InputProjectionState::try_new(77).expect("input projection state");
@@ -197,8 +159,6 @@ impl ViewFixture {
         fixture
     }
 
-    /// Builds one immutable projection view over the supplied mirror and
-    /// observation queue.
     fn view<'a>(
         &'a self,
         mirror: &'a ConfirmedMirror,
@@ -222,8 +182,6 @@ impl ViewFixture {
         .expect("projection view")
     }
 
-    /// The candidate view of one provider's committed state: the next
-    /// revision the coherent frame would carry.
     fn view_of<'a>(&'a self, provider: &'a MirrorProvider) -> ProjectionView<'a> {
         let revision = ConfirmedRevision::new(provider.mirror().revision().get() + 1);
         self.view(
@@ -235,8 +193,6 @@ impl ViewFixture {
     }
 }
 
-/// The shared fixture owners; the per-view epoch and revision are supplied
-/// when the view itself is built.
 fn view_fixture() -> ViewFixture {
     ViewFixture::new(
         SessionEpoch::try_new(EPOCH).expect("epoch"),
@@ -244,8 +200,6 @@ fn view_fixture() -> ViewFixture {
     )
 }
 
-/// The survival payload of one record, refusing a foreign view tag: this
-/// projection publishes the survival view alone.
 fn survival_view(entry: &OrderedRecord<WorldUiRecord>) -> SurvivalState {
     match entry.record().view() {
         WorldUiView::Survival(state) => *state,
@@ -253,10 +207,6 @@ fn survival_view(entry: &OrderedRecord<WorldUiRecord>) -> SurvivalState {
     }
 }
 
-/// The shared stable-key assertion: the survival topic tag with no event
-/// identity, because survival is a singleton current-state topic whose
-/// identity is the tag itself, never a fabricated observation or tick
-/// identity.
 fn assert_stable_key(entry: &OrderedRecord<WorldUiRecord>) {
     assert_eq!(
         *entry.stable_key(),
@@ -267,8 +217,6 @@ fn assert_stable_key(entry: &OrderedRecord<WorldUiRecord>) {
     );
 }
 
-/// Asserts one entry is server-sourced with the exact observation identity
-/// and packet record ordinal, never a reconstructed or local order.
 fn assert_confirmed_order(entry: &OrderedRecord<WorldUiRecord>, revision: u64, ordinal: u32) {
     match entry.order() {
         ProjectionOrder::Confirmed {
@@ -283,13 +231,6 @@ fn assert_confirmed_order(entry: &OrderedRecord<WorldUiRecord>, revision: u64, o
     }
 }
 
-/// `damage→death→respawn`: the chain is exactly four confirmed publications
-/// — spawn at full health, damage lowering it, the zero-health death the
-/// accepted schema admits, and the respawn publication restoring the exact
-/// spawn scalars — and each projects one complete upsert in actual source
-/// order, with the actual server ticks, the singleton stable key and the
-/// confirmed observation order. The client never derives a transition: the
-/// respawn value appears only when the authority publishes it.
 #[test]
 fn damage_death_respawn_chain_projects_exactly() {
     let spawn = survival(20, 300, 20, false, 15);
@@ -340,11 +281,6 @@ fn damage_death_respawn_chain_projects_exactly() {
     assert!(records[2].order() < records[3].order());
 }
 
-/// `health/hunger/armor up to 20, oxygen up to 300`, the refusing half: each
-/// plus-one refuses typed at the checked domain boundary before any
-/// observation exists — the exact boundary the Go HUD oracle pins, never
-/// clamped back into range — while the maxima and the legal zeros project
-/// exactly, including the saturation-zero presentation hint both ways.
 #[test]
 fn bounds_admit_maxima_and_zeros_and_reject_plus_one() {
     assert_eq!(
@@ -396,7 +332,6 @@ fn bounds_admit_maxima_and_zeros_and_reject_plus_one() {
     let zeros = survival(0, 0, 0, true, 0);
     let mut provider = admitted_mirror(EPOCH);
     commit(&mut provider, player_event(7, maxima));
-    // Pure reader evidence: repeated or backward player ticks are not admitted by ingress.
     let mut observations = provider.observations().to_vec();
     observations.push(
         AcceptedObservation::try_new(
@@ -438,11 +373,6 @@ fn bounds_admit_maxima_and_zeros_and_reject_plus_one() {
     );
 }
 
-/// `stale update`: late, duplicate and ahead-of-sequence observation
-/// identities are refused by the accepted mirror before this projection ever
-/// sees them — the committed revision, the observation queue and the
-/// projected output all stay unchanged — and an old-epoch observation rejects
-/// the whole projection under a fresh frame epoch, never a partial prefix.
 #[test]
 fn stale_updates_leave_committed_state_unchanged() {
     let confirmed = survival(20, 300, 20, false, 15);
@@ -541,11 +471,6 @@ fn stale_updates_leave_committed_state_unchanged() {
     );
 }
 
-/// `no client authority`: the survival scalars come from the authority's own
-/// confirmed publications alone — a confirmed combat hit against the player
-/// never changes them, foreign topics are ignored wholesale, differing local
-/// input and prediction owners project identical records, and a packet that
-/// is not a checked event publication rejects the whole projection.
 #[test]
 fn survival_values_come_from_server_confirmations_only() {
     let published = survival(20, 300, 20, false, 15);

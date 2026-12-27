@@ -1,5 +1,3 @@
-//! Only subsequent inputs may see pending targets. Rendering always reads
-//! the last published inventory. No processing is needed while awaiting it.
 use domain::items::HOTBAR_SLOTS;
 use std::collections::VecDeque;
 
@@ -24,7 +22,6 @@ impl Selection {
     }
 
     pub fn target(&mut self, confirmed: usize, now: u64) -> usize {
-        // A dropped request cannot anchor a later, unrelated wheel gesture.
         if now.saturating_sub(self.last_event) > 1000 {
             self.pending.clear();
         }

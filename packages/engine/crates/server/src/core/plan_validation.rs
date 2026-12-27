@@ -1,13 +1,4 @@
 //! The single snapshot validation entry for an arriving companion plan.
-//!
-//! Pure functions over values only (no IO, no clock, no authority access):
-//! the frozen planning snapshot the plan was asked for, the plan, and the
-//! companion's current world. The frozen half replays the Go decode-time
-//! rules (`validatePlanStepsAgainstSnapshot` on the frozen snapshot), whose
-//! violations are invalid plans; the current half replays the Go
-//! install-time revalidation (`plannerOutcomeMatchesCurrentAuthority`),
-//! whose violations are world changes. Callers map the outcome to their own
-//! rejection type.
 
 use domain::{BlockPos, ChunkPos};
 
@@ -23,10 +14,8 @@ pub enum PlanCheckFailure {
     WorldChanged,
 }
 
-/// Validates one plan against its frozen snapshot first and then against
-/// the companion's current world. A missing current world is a world
-/// change; it is only consulted once the frozen half has passed, the order
-/// in which Go decodes the plan before the outcome reaches the tick.
+/// Validates a plan against its frozen snapshot first, then against the current world.
+/// A missing current world yields `WorldChanged` only after the frozen check passes.
 pub fn validate_plan_against_snapshots(
     frozen: &PlanningSnapshot,
     plan: &AgentPlan,
@@ -41,8 +30,6 @@ fn target_chunk(target: BlockPos) -> ChunkPos {
     ChunkPos::new(target.x() >> 4, target.z() >> 4)
 }
 
-/// Reads one dense terrain cell: the position must sit inside the frozen
-/// `[33, 17, 33]` projection and its column must be marked ready.
 fn terrain_lookup(
     origin: BlockPos,
     ready_columns: &[u8],
@@ -62,14 +49,6 @@ fn terrain_lookup(
     blocks.get(((dx * 17 + dy) * 33 + dz) as usize).copied()
 }
 
-/// Checks every plan step against the frozen snapshot the plan was asked
-/// for, in step order: a follow target must be in the frozen online set,
-/// a mine target must read from the frozen projection and be mineable
-/// there, and the placing item of a place block must be held in the
-/// frozen inventory. These are the Go decode-time rules
-/// (`validatePlanStepsAgainstSnapshot`); a violation is an invalid plan,
-/// never a world change. The place block registry is enforced by the
-/// `PlanBlock` type itself.
 fn validate_against_frozen(
     frozen: &PlanningSnapshot,
     plan: &AgentPlan,
@@ -114,13 +93,6 @@ fn validate_against_frozen(
     Ok(())
 }
 
-/// Revalidates every plan step against the current world.
-///
-/// Mine and place targets must read the same dense value frozen and now,
-/// mine targets must stay minable, place blocks must stay held, follow
-/// targets must stay online at the same position, and every mine or place
-/// chunk revision must be present and unchanged on both sides. A missing
-/// cell or revision fails closed, mirroring the Go authority rebuild.
 fn validate_against_current(
     frozen_snapshot: &PlanningSnapshot,
     plan: &AgentPlan,
@@ -197,8 +169,6 @@ fn validate_against_current(
     Ok(())
 }
 
-/// Checks the planned target chunk revision is present and unchanged on both
-/// sides; a missing entry fails closed.
 fn check_revision(
     frozen_snapshot: &PlanningSnapshot,
     world: &CurrentWorld,

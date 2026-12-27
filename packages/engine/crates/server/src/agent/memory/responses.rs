@@ -1,7 +1,6 @@
 use super::*;
 
 impl MemoryOwner {
-    /// Builds the leased identity every memory RPC names.
     pub(super) fn leased(&self, request_id: AgentRequestId) -> Result<LeasedIdentity, ServerError> {
         Ok(LeasedIdentity {
             base: BaseIdentity {
@@ -15,7 +14,6 @@ impl MemoryOwner {
         })
     }
 
-    /// Arms one more retry wait for the companion, capped at six attempts.
     pub(super) fn arm_retry(&mut self, companion: CompanionId) {
         let retry = self.retries.entry(companion).or_default();
         retry.attempts = retry.attempts.saturating_add(1).min(RECONCILE_MAX_ATTEMPTS);
@@ -23,14 +21,11 @@ impl MemoryOwner {
         self.ready.insert(companion, false);
     }
 
-    /// Clears the retry state after convergence.
     pub(super) fn clear_retry(&mut self, companion: CompanionId) {
         self.retries.remove(&companion);
         self.ready.insert(companion, true);
     }
 
-    /// Resolves a pending reservation against confirmed remote state: an
-    /// exact epoch, revision, operation, and summary match fulfills it.
     pub(super) fn resolve_reservation(
         &mut self,
         companion: CompanionId,
@@ -50,9 +45,6 @@ impl MemoryOwner {
         self.reservations.remove(&companion)
     }
 
-    /// Applies one commit response against the reservation fence: exact
-    /// epoch, operation, and `revision == base + 1` apply, anything else
-    /// keeps the reservation for the same-operation retry.
     pub(super) fn apply_commit_response(
         &mut self,
         companion: CompanionId,
@@ -90,8 +82,6 @@ impl MemoryOwner {
         }
     }
 
-    /// Applies one reconcile response against the admitted epoch and the
-    /// local mirror, converging, diverging, or fencing per companion.
     pub(super) fn apply_reconcile_response(
         &mut self,
         companion: CompanionId,
@@ -156,7 +146,6 @@ impl MemoryOwner {
         }
     }
 
-    /// Applies an active reconcile response against the local mirror.
     fn apply_active_reconcile(
         &mut self,
         companion: CompanionId,
@@ -217,8 +206,6 @@ impl MemoryOwner {
         }
     }
 
-    /// Applies one delete response against the admitted tombstone: exact new
-    /// epoch and tombstone install, anything else keeps the mirror.
     pub(super) fn apply_delete_response(
         &mut self,
         record: &DeleteInflight,

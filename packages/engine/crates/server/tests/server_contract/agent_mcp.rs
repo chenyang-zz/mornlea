@@ -1,13 +1,3 @@
-//! Frozen MCP service: contract matrix, cancellation, and byte limits.
-//!
-//! Expected values mirror the frozen contract sources: the MCP v1 manifest
-//! and schema under `packages/contracts/companion-agent/mcp-v1/`, the goldens
-//! beside them, and `packages/server/server/companion_mcp*.go` (outer
-//! validation order, SDK dispatch shape, loopback service lifecycle). The
-//! service is a stateless HTTP POST endpoint at loopback `/mcp` speaking
-//! protocol `2025-11-25`; there are no sessions, SSE, batches, or extra
-//! capabilities.
-
 use std::collections::HashMap;
 use std::io::{Read, Write};
 use std::net::{TcpListener, TcpStream};
@@ -30,10 +20,6 @@ use server::contracts::{
     SnapshotTaskStatusText, SnapshotTerrain,
 };
 use storage::ItemStack;
-
-// ---------------------------------------------------------------------------
-// Fixtures shared by this topic.
-// ---------------------------------------------------------------------------
 
 struct StepClock {
     now: Mutex<Instant>,
@@ -95,8 +81,6 @@ const ISSUER_ID: &str = "99999999-9999-4999-8999-999999999999";
 const COMPANION_ID: &str = "66666666-6666-4666-8666-666666666666";
 const NAMESPACE_ID: &str = "4d5e6f70-8192-4aa3-8b4f-3a4b5c6d7e8f";
 
-/// Inventory shared by every MCP fixture: stone x64 in slot 0, chest x1 in
-/// slot 4, matching the checked-in inventory golden.
 fn fixture_inventory() -> [ItemStack; 36] {
     let mut inventory = [ItemStack {
         item: 0,
@@ -133,9 +117,6 @@ fn terrain_with(origin: BlockPos, blocks: &[(BlockPos, u16)], height: i16) -> Sn
     SnapshotTerrain::try_new(origin, [33, 17, 33], ready, heights, plane).expect("terrain")
 }
 
-/// Base snapshot both golden comparisons build on: issuer `9999…` at
-/// `(4.5, 64, -1.5)` looking at `(8, 63, -2)`, companion `6666…` at
-/// `(5.5, 64, -1.5)` with the planning-status fixture, world time 1200, one revision.
 fn base_snapshot(
     instruction: &str,
     exposed: Vec<SnapshotBlock>,
@@ -219,7 +200,6 @@ fn harness(snapshot: PlanningSnapshot) -> Harness {
     }
 }
 
-/// Renders raw capability bytes as unpadded base64url, the HTTP/MCP bearer.
 fn bearer(capability: &[u8]) -> String {
     const ALPHABET: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
     let mut text = String::with_capacity(43);
@@ -252,10 +232,6 @@ fn contract_path(name: &str) -> String {
 fn load_text(name: &str) -> Vec<u8> {
     std::fs::read(contract_path(name)).expect("contract file readable")
 }
-
-// ---------------------------------------------------------------------------
-// Raw HTTP loopback client.
-// ---------------------------------------------------------------------------
 
 struct Response {
     status: u16,
@@ -445,10 +421,6 @@ fn assert_outer_error(response: &Response) {
     );
 }
 
-// ---------------------------------------------------------------------------
-// Counting and gated tool doubles.
-// ---------------------------------------------------------------------------
-
 struct CountingTools {
     calls: AtomicUsize,
     inner: FrozenTools,
@@ -506,10 +478,6 @@ impl PlanningTools for FixedTools {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Tests.
-// ---------------------------------------------------------------------------
-
 #[test]
 fn schema_tools_protocol_matrix() {
     let manifest: serde_json::Value =
@@ -560,7 +528,6 @@ fn schema_tools_protocol_matrix() {
             "call budget drift for {}",
             tool.name
         );
-        // Resolved schemas carry no `$ref` and decode to objects.
         assert!(
             !tool.input_schema.contains("$ref"),
             "unresolved input {}",
@@ -619,7 +586,6 @@ fn schema_tools_protocol_matrix() {
         ]
     );
 
-    // The place enum is the fixed 23-name delivery set in manifest order.
     let place_names = [
         "brick",
         "chest",
@@ -665,8 +631,6 @@ fn schema_tools_protocol_matrix() {
     }
     assert_eq!(names, place_names, "place enum drift");
 
-    // Golden tool results equal live tool output on matching fixtures, modulo
-    // the fake golden digest.
     let goldens: serde_json::Value =
         serde_json::from_slice(&load_text("golden/valid.json")).expect("valid goldens");
     let golden = |schema_name: &str, case: &str| -> serde_json::Value {
@@ -774,8 +738,6 @@ fn schema_tools_protocol_matrix() {
         "query output drifted from golden"
     );
 
-    // The delivered validate_plan golden input is accepted against a fixture
-    // carrying its mine target, place stock, and follow target.
     let validate_harness = harness(base_snapshot(
         "采一块石头",
         vec![block_at(8, 63, -2, 2)],
@@ -804,7 +766,6 @@ fn schema_tools_protocol_matrix() {
         "canonical plan echo drift"
     );
 
-    // Invalid goldens fail on the matching tool path.
     let invalid: serde_json::Value =
         serde_json::from_slice(&load_text("golden/invalid.json")).expect("invalid goldens");
     let invalid_cases: HashMap<(&str, &str), serde_json::Value> = invalid["cases"]
@@ -874,7 +835,6 @@ fn schema_tools_protocol_matrix() {
     ] {
         rejects_input(tool, input);
     }
-    // Every `bounded_name` golden is rejected as a block name argument.
     let bounded: Vec<&serde_json::Value> = invalid["cases"]
         .as_array()
         .unwrap()
@@ -887,8 +847,6 @@ fn schema_tools_protocol_matrix() {
         let input = format!("{{\"block_names\":[{name}],\"limit\":1}}");
         rejects_input("find_visible_blocks", input.as_bytes());
     }
-    // A bad name never masks a later schema violation: unknown registered
-    // names resolve first, so this is a domain failure, not invalid input.
     let domain = tools
         .execute(
             &validate_harness.lease,
@@ -902,8 +860,6 @@ fn schema_tools_protocol_matrix() {
         serde_json::Value::String("unknown_block".to_owned())
     );
 
-    // Validator failures carry one stable code and a bounded hint, and never
-    // the success fields.
     let failures = [
         (
             r#"{"plan":{"summary":"向前走","steps":[{"kind":"go_to","x":1,"y":64,"z":0}],"tool":"move"}}"#.as_bytes(),
@@ -934,9 +890,6 @@ fn schema_tools_protocol_matrix() {
         let hint = value["hint"].as_str().expect("hint text");
         assert!(!hint.is_empty() && hint.len() <= 256, "hint bound");
     }
-    // The empty-terrain context has only air outside its frozen blocks: the
-    // same mine one voxel past the projection edge is out of bounds there,
-    // proving validation reads the frozen projection.
     let oob = tools
         .execute(
             &context_harness.lease,
@@ -951,9 +904,6 @@ fn schema_tools_protocol_matrix() {
         serde_json::Value::String("out_of_bounds".to_owned())
     );
 
-    // Protocol matrix over raw HTTP: every malformed request is refused
-    // before dispatch, and two valid origins each dispatch exactly once.
-    // The closure receives method, headers, body, and path to mutate.
     let counting = Arc::new(CountingTools {
         calls: AtomicUsize::new(0),
         inner: FrozenTools,
@@ -1155,7 +1105,6 @@ fn schema_tools_protocol_matrix() {
         ),
     ];
     for (name, body, mutate, protocol) in matrix {
-        // `invalid_utf8` is handled separately below because it is not UTF-8.
         let response = call(&live, &context_harness, protocol, mutate, &body);
         assert_outer_error(&response);
         assert_eq!(
@@ -1177,8 +1126,6 @@ fn schema_tools_protocol_matrix() {
     }
     assert_eq!(counting.calls.load(Ordering::SeqCst), 0);
 
-    // A wrong capability yields the identical body for a valid and an
-    // invalid envelope, so envelope validity never leaks through errors.
     let mut wrong_bodies = Vec::new();
     for body in [&valid_initialize, "{\"not\":\"an MCP envelope\"}"] {
         let response = call(
@@ -1197,9 +1144,6 @@ fn schema_tools_protocol_matrix() {
     );
     assert_eq!(wrong_bodies[0], "{\"error\":{\"code\":\"unauthorized\"}}");
 
-    // Both allowed origins dispatch exactly once. The probe is a real tool
-    // call, since initialize and tools/list are answered by the dispatcher
-    // without reaching the tool runner.
     for origin in [None, Some(format!("http://{}", live.addr))] {
         let response = call(
             &live,
@@ -1225,9 +1169,6 @@ fn schema_tools_protocol_matrix() {
     }
     assert_eq!(counting.calls.load(Ordering::SeqCst), 2);
 
-    // Initialize advertises exactly the frozen capability set and version,
-    // notifications answer 202 with an empty body, and tools/list follows
-    // the manifest order with identical schemas.
     let initialized = call(
         &live,
         &context_harness,
@@ -1272,8 +1213,6 @@ fn schema_tools_protocol_matrix() {
         assert_eq!(served_tool["outputSchema"], served_output);
     }
 
-    // Unknown tools and transport failures are controlled errors: no input
-    // echo, no structured content.
     let unknown = call(
         &live,
         &context_harness,
@@ -1291,7 +1230,6 @@ fn schema_tools_protocol_matrix() {
             .contains("LEAK-ME-NOT")
     );
 
-    // A missing tool name is the same controlled method error.
     let nameless = call(
         &live,
         &context_harness,
@@ -1304,8 +1242,6 @@ fn schema_tools_protocol_matrix() {
         "{\"error\":{\"code\":-32603,\"message\":\"unavailable\"},\"id\":9,\"jsonrpc\":\"2.0\"}"
     );
 
-    // Invalid tool input is a controlled tool error: `isError: true` with
-    // the fixed text and no structured content.
     let invalid_call = call(
         &live,
         &context_harness,
@@ -1330,10 +1266,6 @@ fn schema_tools_protocol_matrix() {
     live.service.close();
 }
 
-/// Slow-arriving bodies wait instead of refusing: accepted sockets inherit
-/// the nonblocking listener mode, and the server restores blocking reads so
-/// an early read waits for bytes rather than surfacing `WouldBlock` as a
-/// bogus 400 or 503.
 #[test]
 fn slow_body_waits_for_bytes() {
     let harness = harness(base_snapshot("采一块石头", Vec::new(), &[]));
@@ -1392,10 +1324,6 @@ fn cancel_before_after_encode() {
     });
     let live = live_service(&pre_harness, counting.clone());
 
-    // A record cancelled before dispatch never reaches the tools: the outer
-    // layer answers unauthorized (the capability no longer authorizes)
-    // without running or encoding anything. Deeper 503/502 paths cover
-    // races where the record dies after authorization.
     let victim = pre_harness
         .registry
         .lookup(&pre_harness.bearer)
@@ -1419,8 +1347,6 @@ fn cancel_before_after_encode() {
     );
     live.service.close();
 
-    // Cancellation during tool execution is rechecked before the response is
-    // committed: the gated run is released only after its lease dies.
     let gated_harness = harness(base_snapshot("采一块石头", Vec::new(), &[]));
     let (release, gate) = mpsc::channel::<()>();
     let gated = Arc::new(GateTools {
@@ -1441,7 +1367,6 @@ fn cancel_before_after_encode() {
         let body = tool_call_body(12, "get_planning_context", "{}");
         roundtrip(&addr, &request("POST", "/mcp", &headers, body.as_bytes()))
     });
-    // Wait until the gated tool is inside execution, then cancel the record.
     std::thread::sleep(Duration::from_millis(200));
     let victim = gated_harness
         .registry
@@ -1465,7 +1390,6 @@ fn cancel_before_after_encode() {
         "cancelled run leaked tool output"
     );
 
-    // An expired record no longer authorizes after the clock advances.
     gated_harness.clock.advance(Duration::from_secs(61));
     let expired = call(
         &live,
@@ -1490,8 +1414,6 @@ fn exact_byte_limits() {
     });
     let live = live_service(&harness, counting);
 
-    // A request of exactly the limit is accepted; trailing spaces are valid
-    // JSON whitespace. One byte more is refused before dispatch.
     let prefix = envelope(
         21,
         "tools/call",
@@ -1508,8 +1430,6 @@ fn exact_byte_limits() {
     assert_eq!(refused.status, 413, "oversize request accepted");
     assert_outer_error(&refused);
 
-    // A response of exactly the limit is accepted; one byte more fails after
-    // dispatch without committing the oversized bytes.
     let probe = FixedTools {
         canonical: b"{\"padding\":\"\"}".to_vec(),
     };
@@ -1538,8 +1458,6 @@ fn exact_byte_limits() {
         |_, _, _, _| {},
         &tool_call_body(23, "get_planning_context", "{}"),
     );
-    // Padding grows the body two bytes per character, so a parity miss lands
-    // one byte short; a one-digit-longer id recovers the exact limit.
     let exact_response = if exact_response.body.len() == MAX_MCP_RESPONSE_BYTES - 1 {
         call(
             &exact_live,
@@ -1575,8 +1493,6 @@ fn exact_byte_limits() {
     assert_outer_error(&over_response);
     assert!(over_response.body.len() <= 1024);
 
-    // A validate_plan candidate past the 64 KiB canonical bound is a domain
-    // failure, not a transport error: the method contract still answers.
     let big_summary = "界".repeat(22_000);
     let big_input = format!(
         "{{\"plan\":{{\"summary\":\"{big_summary}\",\"steps\":[{{\"kind\":\"go_to\",\"x\":1,\"y\":64,\"z\":1}}]}}}}"
@@ -1607,7 +1523,6 @@ fn service_loopback_close_and_serve_failure_isolation() {
     assert_eq!(service.endpoint(), format!("http://{addr}/mcp"));
     assert!(addr.starts_with("127.0.0.1:"));
 
-    // The live endpoint answers tools/list over real TCP.
     let auth = format!("Bearer {}", main.bearer);
     let headers = [
         ("Host", addr.as_str()),
@@ -1627,7 +1542,6 @@ fn service_loopback_close_and_serve_failure_isolation() {
     );
     assert_eq!(response.status, 200);
 
-    // Close is idempotent, closes the registry first, then the listener.
     service.close();
     service.close();
     assert!(
@@ -1643,8 +1557,6 @@ fn service_loopback_close_and_serve_failure_isolation() {
         "close did not settle serve"
     );
 
-    // A dead listener settles the serve channel with an error while the
-    // registry and the rest of the process stay usable.
     let fresh = harness(base_snapshot("采一块石头", Vec::new(), &[]));
     let poisoned = McpService::try_new_with(
         fresh.registry.clone(),
@@ -1667,8 +1579,6 @@ fn service_loopback_close_and_serve_failure_isolation() {
 fn closed_listener() -> TcpListener {
     use std::net::UdpSocket;
     use std::os::unix::io::{FromRawFd, IntoRawFd};
-    // A bound datagram socket has an address but refuses accept, which is
-    // exactly the serve failure path without touching the network.
     let fd = UdpSocket::bind("127.0.0.1:0")
         .expect("udp bind")
         .into_raw_fd();

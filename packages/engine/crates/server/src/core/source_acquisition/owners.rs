@@ -1,8 +1,5 @@
 use super::*;
 
-/// Retained player pending keys: every key measures dimensionlessly against
-/// the owner's captured or current center, so a cross-dimension restore key
-/// keeps a real squared distance instead of a manufactured zero.
 fn player_pending_facts(scan: &PendingRestore, center: ChunkPos) -> BTreeMap<ChunkKey, i64> {
     scan.pending_keys()
         .into_iter()
@@ -14,8 +11,6 @@ fn player_pending_facts(scan: &PendingRestore, center: ChunkPos) -> BTreeMap<Chu
         .collect()
 }
 
-/// Retained companion pending keys with their retained scan distances; keys
-/// without a valid retained distance contribute no manufactured value.
 fn companion_pending_facts(scan: &PendingRestore) -> BTreeMap<ChunkKey, i64> {
     scan.pending_keys()
         .into_iter()
@@ -23,11 +18,6 @@ fn companion_pending_facts(scan: &PendingRestore) -> BTreeMap<ChunkKey, i64> {
         .collect()
 }
 
-/// The squared distance one owner holds toward one queried key, or `None`
-/// when this owner does not want the key. Membership is the owner's own
-/// inclusive square (both axis deltas within the radius) or an exact
-/// retained pending key; owners never want other dimensions' squares, and
-/// pending companions want their retained pending keys only.
 pub(super) fn owner_distance(owner: &SourceOwner, key: &ChunkKey) -> Option<i64> {
     owner_want_distance(
         matches!(owner.key, OwnerKey::Player(_)),
@@ -40,10 +30,6 @@ pub(super) fn owner_distance(owner: &SourceOwner, key: &ChunkKey) -> Option<i64>
     )
 }
 
-/// Owner membership and distance core over copied scalar facts: pending
-/// keys keep their retained distance, squares include every column with
-/// both axis deltas within the radius in the owner's own dimension, and
-/// distances widen before subtraction with no clipping.
 pub(super) fn owner_want_distance(
     player: bool,
     active: bool,
@@ -57,7 +43,6 @@ pub(super) fn owner_want_distance(
         return Some(*distance);
     }
     if !active && !player {
-        // Pending companions want their retained pending keys only.
         return None;
     }
     let dx = (i64::from(key.pos.x()) - i64::from(center.x())).abs();
@@ -69,15 +54,12 @@ pub(super) fn owner_want_distance(
     Some(dx * dx + dz * dz)
 }
 
-/// Sorts candidate rankings by distance, then by chunk key order.
 pub(super) fn rank_keys(candidates: impl Iterator<Item = (i64, ChunkKey)>) -> Vec<ChunkKey> {
     let mut ranked: Vec<(i64, ChunkKey)> = candidates.collect();
     ranked.sort_unstable();
     ranked.into_iter().map(|(_, key)| key).collect()
 }
 
-/// Sorts one whole-want union by priority: each key ranks by the minimum
-/// squared distance any wanting owner holds, then by chunk key order.
 pub(super) fn select_by_priority(
     inputs: &SourceInputs,
     wanted: &BTreeSet<ChunkKey>,
@@ -93,11 +75,6 @@ pub(super) fn select_by_priority(
 }
 
 impl SourceInputs {
-    /// Collects the bounded owner facts over the borrowed read view and the
-    /// reducer's real retained source books: at most eight players and four
-    /// registered companions, sorted by actor key. Removed actors, non-Active
-    /// sessions and unregistered scans contribute nothing; no fabricated
-    /// scan facts are assigned.
     pub(crate) fn collect(
         read: &AuthorityReadView<'_>,
         players: &SourcePlayerBook,
@@ -108,8 +85,6 @@ impl SourceInputs {
         let mut owners: Vec<SourceOwner> = Vec::with_capacity(MAX_SOURCE_OWNERS);
         let mut player_owners = 0usize;
         for (session, entry) in players.entries.iter() {
-            // A registered session with an Active-scoped radius admits one
-            // owner; non-Active sessions keep no automatic goals.
             let Some(radius) = session_radius(*session) else {
                 continue;
             };
@@ -128,9 +103,6 @@ impl SourceInputs {
                     }
                 }
                 Some(record) if record.lifecycle == ActorLifecycle::Pending => {
-                    // Pending registered player: the exact captured anchor
-                    // keeps the full radius square in the actor dimension,
-                    // plus the retained pending keys including cross-D.
                     let anchor = entry.restore.subscription_anchor();
                     SourceOwner {
                         key: OwnerKey::Player(*session),
@@ -141,7 +113,6 @@ impl SourceInputs {
                         pending: player_pending_facts(&entry.restore, anchor),
                     }
                 }
-                // Dead, respawning or absent actors keep no automatic goals.
                 _ => continue,
             };
             player_owners += 1;
@@ -163,28 +134,19 @@ impl SourceInputs {
                         pending: companion_pending_facts(scan),
                     }
                 }
-                Some(record) if record.lifecycle == ActorLifecycle::Pending => {
-                    // Pending registered companions want their retained
-                    // pending keys only.
-                    SourceOwner {
-                        key: OwnerKey::Companion(*id),
-                        active: false,
-                        dimension: record.dimension,
-                        center: scan.subscription_anchor(),
-                        radius: 1,
-                        pending: companion_pending_facts(scan),
-                    }
-                }
-                // Completed, dead, respawning or absent actors contribute
-                // nothing even while the book retains their entry.
+                Some(record) if record.lifecycle == ActorLifecycle::Pending => SourceOwner {
+                    key: OwnerKey::Companion(*id),
+                    active: false,
+                    dimension: record.dimension,
+                    center: scan.subscription_anchor(),
+                    radius: 1,
+                    pending: companion_pending_facts(scan),
+                },
                 _ => continue,
             };
             companion_owners += 1;
             owners.push(owner);
         }
-        // The books bound registration, so an exceeded bound is refused rather
-        // than silently truncated. Player overflow is the typed player-plane
-        // capacity error; companion overflow remains an invariant failure.
         if player_owners > MAX_SOURCE_PLAYERS {
             return Err(ServerError::Capacity {
                 resource: Resource::Players,
@@ -211,8 +173,6 @@ impl SourceInputs {
         Ok(Self { owners })
     }
 
-    /// One registered player's captured subscription, independent of other owners.
-    /// Geometry and count failures remain hard errors; no partial wanted set escapes.
     pub(crate) fn player_subscription(
         &self,
         session: SessionKey,
@@ -242,9 +202,6 @@ impl SourceInputs {
         )))
     }
 
-    /// The full whole-want union: every player or active owner contributes
-    /// its own-dimension checked square, and every owner contributes its
-    /// retained pending keys. One aggregate ceiling refuses overflow.
     pub(crate) fn wanted(&self) -> Result<BTreeSet<ChunkKey>, ServerError> {
         let mut union = BTreeSet::new();
         for owner in &self.owners {
@@ -272,8 +229,6 @@ impl SourceInputs {
         Ok(union)
     }
 
-    /// The keys companion owners want this tick: an active radius-one square
-    /// plus retained pending keys, bounded by the four-owner registration.
     pub(crate) fn companion_keys(&self) -> Result<Vec<ChunkKey>, ServerError> {
         let mut keys = BTreeSet::new();
         for owner in &self.owners {

@@ -1,13 +1,7 @@
 use super::*;
 
-// ---------------------------------------------------------------------------
-// Minimal JSON value model with strict parsing and canonical output.
-// ---------------------------------------------------------------------------
-
-/// Strict JSON value: duplicate object keys, trailing data, and non-finite
-/// numbers are refused at parse time. Numbers keep their literal text so a
-/// canonical re-encode preserves the sender's spelling exactly like the Go
-/// `json.Number` round trip.
+/// Strict JSON value refusing duplicate object keys, trailing data, and
+/// non-finite numbers while preserving raw number literals.
 #[derive(Clone, Debug)]
 pub enum JsonVal {
     Null,
@@ -366,8 +360,7 @@ impl JsonVal {
         matches!(self, JsonVal::Null)
     }
 
-    /// Canonical encoding: object keys sorted, compact, Go string escaping,
-    /// number literals preserved.
+    /// Canonical compact JSON encoding with sorted object keys and preserved number literals.
     pub fn write_sorted(&self) -> String {
         let mut out = Vec::new();
         self.write_into(&mut out);

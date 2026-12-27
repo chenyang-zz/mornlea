@@ -1,7 +1,6 @@
 use super::*;
 
 impl PlanHost {
-    /// Retries reclamation without repeating a transferred semantic outcome.
     pub(super) fn reap_retirements(&mut self, agent: &mut dyn AgentHandle, clock: &dyn Clock) {
         self.pending_retirements
             .retain(|id| agent.cancel(*id, Deadline::at(clock.monotonic())).is_err());
@@ -18,7 +17,6 @@ impl PlanHost {
         }
     }
 
-    /// Transfer conserves a charged HTTP slot even when retirement refuses.
     fn check_business_capacity(&self) -> Result<(), ServerError> {
         let active = self
             .plans
@@ -55,11 +53,6 @@ impl PlanHost {
         }
     }
 
-    /// Mints a fresh v4 correlation id for a `CancelRun` request.
-    ///
-    /// Business request and run ids stay caller-minted; only the cancel
-    /// envelope needs a new identity, and a deterministic `SplitMix64`
-    /// stream over the host counter keeps every dispatch reproducible.
     pub(super) fn mint_cancel_id(&mut self) -> AgentRequestId {
         loop {
             self.cancel_counter = self.cancel_counter.wrapping_add(1);
@@ -144,8 +137,6 @@ impl PlanHost {
             dispatch.snapshot,
             deadline,
         )?;
-        // The gate constructor re-checks the frozen identities before the
-        // request becomes visible; a refusal cancels the registration.
         let _gate = CompanionTaskGate::try_new(
             dispatch.companion,
             dispatch.request_id,
@@ -303,11 +294,6 @@ impl PlanHost {
     }
 }
 
-/// Cancels one admitted run within the independent failure budget.
-///
-/// The cancel carries the frozen lease of the failed request; a best-effort
-/// attempt that never blocks the caller past the budget. An admitted request
-/// that cannot retire in that window returns its identity to the host ledger.
 fn cancel_admitted_run(
     agent: &mut dyn AgentHandle,
     clock: &dyn Clock,

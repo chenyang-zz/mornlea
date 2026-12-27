@@ -1,5 +1,4 @@
 //! Checked off-tick chunk framing and bounded CPU request ownership.
-//! Publication eligibility and authority state remain with their consumers.
 
 use std::num::NonZeroU64;
 
@@ -59,8 +58,6 @@ impl EncodedChunkSnapshot {
     /// compression and persistence estimate, and is 48 bytes for all-air data.
     pub fn encode(capture: ChunkSaveView, codec: &mut ProtocolCodec) -> Result<Self, ServerError> {
         let (snapshot, section_payload_bytes) = capture.network_snapshot()?;
-        // Existing packet conversion consumes its value. Retain the semantic
-        // owner here so later publication moves it without another expansion.
         let packet = ServerPacket::try_from(Event::ChunkSnapshot(snapshot.clone()))
             .map_err(|_| ServerError::InvalidInput { field: "packet" })?;
         let frame = PreparedFrame::encode(codec, &packet)?;
@@ -114,38 +111,11 @@ pub enum ChunkEncodePoll {
     Failed(ServerError),
 }
 
-/// Narrow caller operations for a separately owned bounded CPU lane.
+/// Nonblocking off-tick chunk encoding lane capped at [`MAX_CHUNK_ENCODE_REQUESTS`] live requests.
 ///
-/// Providers retain at most eight queued, started or held-complete requests
-/// across one or two OS owners, with one started job per owner. Caller start,
-/// poll and cancel move only bounded owners: no expansion, packing, framing,
-/// codec allocation, disk/authority/socket lock or wait runs on the caller.
-///
-/// Admission precedence is stopping/closed (InvalidState Closing/Closed), then
-/// zero capture generation or revision (InvalidInput chunk_network_snapshot),
-/// then capacity (ChunkEncodes, limit 8, observed 9), then checked monotonic ID
-/// exhaustion (Internal chunk encode request space). IDs are consumed only on
-/// successful admission and never recycled. Other invalid capture facts fail
-/// on the actual CPU factory and transfer as Failed, never a successful frame.
-///
-/// Successful admission retains the supplied capture until whole Ready/Failed
-/// transfer or safe cancellation collection. Unknown, consumed or cancelled
-/// polls are Pending; consumers correlate their own records before polling and
-/// compare exact capture tokens before accepting a frame. Equal numeric
-/// key/generation/revision identities are not interchangeable.
-///
-/// Unknown cancellation is idempotent Ok. Queued or held-complete cancellation
-/// drops its record immediately. Started cancellation suppresses delivery but
-/// retains its charge and capture/frame owners until the real reply is collected.
-///
-/// Concrete providers also implement the existing WorkerLifecycle: stop_new
-/// fences admission; cancel removes idle/completed and marks started records;
-/// wait(deadline) drains real queued/started work and may retain held results.
-/// Successful close cancels, drains, disconnects and joins every actual owner.
-/// Timeout retains handles and ownership for same-provider retry. Drop only
-/// disconnects, making no join or quiescence claim. CPU code is not force
-/// cancelled and completion is never invented. Contract doubles alone cannot
-/// establish actual thread, started-cancellation charge or join behavior.
+/// Admission checks stopping/closed, then nonzero capture generation/revision, then capacity (8),
+/// then monotonic ID space. Started cancellation suppresses delivery while retaining its charge
+/// until the worker reply is collected; callers correlate results by exact capture token.
 pub trait ChunkEncodePort {
     fn start_encode(&mut self, capture: ChunkSaveView)
     -> Result<ChunkEncodeRequestId, ServerError>;

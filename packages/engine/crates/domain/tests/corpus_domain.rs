@@ -1,5 +1,3 @@
-//! Closed domain corpus dispatcher integration test.
-
 #[path = "../../../tests/runtime_corpus.rs"]
 pub(crate) mod runtime_corpus;
 
@@ -45,20 +43,13 @@ use support::{
     DispatchError, ExecuteCase, ExecutedCase, OwnsCase, assert_domain_normalized, execute_checked,
 };
 
-/// Input evidence stays with `external:runtime-authority` because ordering
-/// alone cannot produce admitted/discarded world effects. Independent
-/// `command_order` tests prove the pure domain ordering contract.
 const EXTERNAL_AUTHORITY_CASE_IDS: [&str; 2] = [
     "domain.input/current/session-sequence-arrival",
     "domain.input/current/stale-sequence-no-effect",
 ];
 
-/// Exact integrated total across the eleven closed topics.
 const TOTAL_DOMAIN_CASES: usize = 495;
 
-/// One closed topic adapter: its frozen count, ownership predicate, and
-/// executor. Counts are consumed from each topic's own frozen constant so the
-/// gate cannot drift from the per-topic contracts those topics pin themselves.
 struct TopicAdapter {
     name: &'static str,
     exact_count: usize,
@@ -66,8 +57,6 @@ struct TopicAdapter {
     execute: ExecuteCase,
 }
 
-/// The frozen partition. Order does not affect dispatch, but the counts are
-/// part of the exact single-ownership contract.
 const TOPICS: &[TopicAdapter] = &[
     TopicAdapter {
         name: "identity_text",
@@ -137,13 +126,6 @@ const TOPICS: &[TopicAdapter] = &[
     },
 ];
 
-/// Loads the domain corpus once and dispatches every case to its single owner.
-///
-/// The retained `FrozenCase` inside each `ExecutedCase` stays the comparison
-/// source: no topic reloads its case, and no path here re-reads expectation
-/// files inside the dispatch loop. Gaps (a case owned by nobody), overlaps
-/// (a case owned by several topics), and duplicates (a repeated case id) all
-/// fail here, and every topic must execute exactly its frozen count.
 fn dispatch_domain_partition() -> Result<Vec<ExecutedCase>, DispatchError> {
     let root = runtime_corpus::find_repo_root();
     let domain_cases =
@@ -276,15 +258,11 @@ fn corpus_domain_comparator_detects_semantic_drift() {
         .find(|case| case.actual.get("kind").and_then(|kind| kind.as_str()) == Some("ok"))
         .expect("at least one accepted domain case");
 
-    // The unmutated pair passes comparison before the drift is injected.
     assert_domain_normalized(&ExecutedCase {
         case: accepted.case.clone(),
         actual: accepted.actual.clone(),
     });
 
-    // Mutate exactly one non-wire semantic field of the frozen expectation.
-    // The retained FrozenCase is the comparison source, so the mutation models
-    // expectation drift rather than a reloaded or regenerated outcome.
     let mut mutated_case = accepted.case.clone();
     let fields = mutated_case
         .normalized
@@ -345,15 +323,6 @@ fn corpus_domain_rejects_mutated_input_consumer_at_dispatch() {
     }
 }
 
-/// Proves one frozen expectation is semantically load-bearing: it clones the
-/// loaded `FrozenCase`, applies exactly one mutation to its frozen expected
-/// normalized JSON, keeps the independently executed actual value, and
-/// requires the frozen comparator to panic inside `catch_unwind`.
-///
-/// The unmutated pair passes comparison first — outside `catch_unwind`, so a
-/// baseline mismatch fails the test on its own — which makes the later panic
-/// attributable to the mutation alone rather than to a hash, path or JSON
-/// shape problem.
 fn require_expectation_drift_panics(case_id: &str, mutate: impl FnOnce(&mut serde_json::Value)) {
     let executed = dispatch_domain_partition().expect("dispatch domain partition");
     let source = executed
@@ -361,7 +330,6 @@ fn require_expectation_drift_panics(case_id: &str, mutate: impl FnOnce(&mut serd
         .find(|case| case.case.id == case_id)
         .unwrap_or_else(|| panic!("missing case {case_id}"));
 
-    // The unmutated expectation passes comparison.
     assert_domain_normalized(source);
 
     let mut mutated = source.case.clone();
@@ -455,7 +423,6 @@ fn corpus_domain_rejects_mutated_chat_branch_semantics() {
 fn corpus_structure() {
     let root = runtime_corpus::find_repo_root();
 
-    // 1. Verify consumer counts
     let domain_cases =
         try_load_cases_from_root(&root, CorpusConsumer::Domain).expect("load domain cases");
     assert_eq!(domain_cases.len(), 495, "expected exactly 495 domain cases");
@@ -485,7 +452,6 @@ fn corpus_structure() {
         "expected exactly 3 corpus_frame cases"
     );
 
-    // 2. Verify all domain cases are json format and operation admit
     for case in &domain_cases {
         assert_eq!(
             case.operation, "admit",
@@ -500,7 +466,6 @@ fn corpus_structure() {
         );
     }
 
-    // Authority observations remain outside every pure domain topic.
     for authority_case in &authority_cases {
         for topic in TOPICS {
             assert!(
@@ -511,7 +476,6 @@ fn corpus_structure() {
         }
     }
 
-    // 4. Exact single ownership of every domain case
     let mut seen_ids = HashSet::new();
     let mut identity_text_count = 0;
     let mut values_count = 0;

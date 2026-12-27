@@ -3,14 +3,6 @@ use crate::native::contracts::KernelError;
 use crate::native::contracts::world::{LodFace, LodOp, LodQuad, LodRequest, LodScratch, LodStep};
 
 /// Zero-sized native provider for bounded LOD shell generation.
-///
-/// Ownership: the provider is stateless and keeps no storage of its own.
-/// Window samples and staged quads live in the caller-owned `LodScratch`, so a
-/// warm caller reuses one allocation across every step size and tile; the only
-/// per-call allocation is the claimed mask inside the shared walk. Quads are
-/// staged first and only the used prefix is published into `dst` after the
-/// exact required count is known, so a short destination never receives a
-/// partial shell and surplus slots stay untouched.
 pub struct NativeLod;
 
 /// Near chunks that can hide this tile's tops and cliff skirts.
@@ -142,8 +134,6 @@ fn owning_chunks(quad: LodQuad) -> impl Iterator<Item = (i32, i32)> + Clone {
     axis(quad.z, span_z).flat_map(move |z| axis(quad.x, span_x).map(move |x| (x, z)))
 }
 
-/// Maps the shell face onto the contract face at the typed boundary; the two
-/// enums share discriminants but stay independent contracts.
 fn map_face(face: ShellFace) -> LodFace {
     match face {
         ShellFace::Top => LodFace::Top,

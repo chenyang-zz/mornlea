@@ -1,16 +1,3 @@
-//! Replay cases for the inventory authority provider.
-//!
-//! Every expected value mirrors a frozen Go oracle row, cited at each case:
-//! the 36-slot move primitives from `packages/shared/core/inventory.go`, the
-//! half/single amount derivation from `stackSplitAmount` in
-//! `packages/server/sim/entity/container.go`, quick-move regions from
-//! `packages/server/sim/entity/quick_move.go`, equip and wear from
-//! `packages/server/sim/entity/armor.go` plus `packages/shared/core/armor.go`,
-//! and the runtime command rows from
-//! `packages/server/sim/runtime/inventory_test.go` with the duplicate gate in
-//! `packages/server/sim/runtime/engine_step.go`. No case chooses a value the
-//! oracle does not pin.
-
 use std::collections::BTreeMap;
 
 use super::*;
@@ -26,8 +13,6 @@ use server::contracts::{
 use server::rules::inventory as provider;
 use storage::ItemStack;
 
-// Stable item numbers, mirrored from the frozen const block in
-// `packages/shared/core/item.go`.
 const ITEM_STONE: u16 = 1;
 const ITEM_STONE_SWORD: u16 = 48;
 const ITEM_IRON_HELMET: u16 = 58;
@@ -35,9 +20,6 @@ const ITEM_IRON_CHESTPLATE: u16 = 59;
 const ITEM_IRON_LEGGINGS: u16 = 60;
 const ITEM_IRON_BOOTS: u16 = 61;
 
-/// Mints one session identity through the real admission path. Session keys
-/// are process-local nonzero ids, so a key minted on a throwaway authority is
-/// a valid fixture identity for the replay authority.
 fn player_session() -> SessionKey {
     let mut bytes = [0u8; 16];
     bytes[6] = 0x40;
@@ -58,8 +40,6 @@ fn stack(item: u16, count: u8) -> ItemStack {
     }
 }
 
-/// One wearable armor stack: armor pieces never stack above one
-/// (`core.ItemStackLimit`, `packages/shared/core/item.go`).
 fn armor_stack(item: u16, durability: u16) -> ItemStack {
     ItemStack {
         item,
@@ -72,9 +52,6 @@ fn empty_armor() -> [ItemStack; 4] {
     [ItemStack::default(); 4]
 }
 
-/// A full iron set at each ceiling, the `intactIronArmor` fixture values
-/// (`packages/server/sim/entity/armor_test.go`; the ceilings are the armor
-/// domain constants in `packages/shared/core/armor.go`).
 fn intact_iron_armor() -> [ItemStack; 4] {
     [
         armor_stack(ITEM_IRON_HELMET, 165),
@@ -84,8 +61,6 @@ fn intact_iron_armor() -> [ItemStack; 4] {
     ]
 }
 
-/// The zero-durability historical form of the full set, `brokenIronArmor`
-/// (`packages/server/sim/entity/armor_test.go`): kept in place, zero points.
 fn broken_iron_armor() -> [ItemStack; 4] {
     [
         armor_stack(ITEM_IRON_HELMET, 0),
@@ -95,9 +70,6 @@ fn broken_iron_armor() -> [ItemStack; 4] {
     ]
 }
 
-/// Builds one inventory record. Slots and armor hold raw storage triples so a
-/// case can stage the zero-durability armor form the domain constructor
-/// rejects outside the armor region.
 fn record(selected: u8, slots: &[(usize, ItemStack)], armor: [ItemStack; 4]) -> InventoryRecord {
     let mut value = InventoryRecord::empty().with_selected(HotbarSlot::new(selected).unwrap());
     for (index, item) in slots {
@@ -165,8 +137,6 @@ fn fixture(actor: ActorKey, start: InventoryRecord) -> Fixture {
     }
 }
 
-/// Settles one call over a fixture-held inventory and returns the outcome with
-/// the resulting record, so cases can pin exact slot values.
 fn settle_call(
     actor: ActorKey,
     start: InventoryRecord,
@@ -266,9 +236,6 @@ fn settle(
     settle_call(actor, start, command_call(envelope))
 }
 
-/// The conservation invariant: the multiset of item counts keyed by item and
-/// durability form over slots plus armor. A settlement may regroup stacks but
-/// never mints or destroys a count.
 fn item_totals(value: &InventoryRecord) -> Vec<((u16, u16), u64)> {
     let mut totals: BTreeMap<(u16, u16), u64> = BTreeMap::new();
     for held in value.slots.iter().chain(value.armor.iter()) {
@@ -284,10 +251,6 @@ fn armor_swap_and_zero() {
     let session = player_session();
     let actor = ActorKey::Player(session);
 
-    // Empty-slot wear: the selected single helmet stack lands in the
-    // piece-derived head slot and the hotbar slot empties
-    // (`TestEquipArmorSwapsHotbarAndArmorSlot`, empty-slot arm; the derived
-    // slot comes from `core.ArmorSlotOf`).
     let start = record(0, &[(0, armor_stack(ITEM_IRON_HELMET, 165))], empty_armor());
     let (outcome, after) = settle(actor, start, &envelope(session, 7, Command::EquipArmor));
     assert!(outcome.is_ok());
@@ -295,8 +258,6 @@ fn armor_swap_and_zero() {
     assert_eq!(after.slots[0], ItemStack::default());
     assert_eq!(item_totals(&after), item_totals(&start));
 
-    // Occupied swap: the worn piece returns to the selected hotbar slot as
-    // the raw storage triple (occupied-swap arm of the same oracle test).
     let worn_first = armor_stack(ITEM_IRON_HELMET, 100);
     let swap_start = record(
         0,
@@ -318,9 +279,6 @@ fn armor_swap_and_zero() {
     assert_eq!(after.slots[0], worn_first);
     assert_eq!(item_totals(&after), item_totals(&swap_start));
 
-    // Only the derived slot changes: equipping a chestplate leaves the worn
-    // helmet untouched and the points projection reads 2 + 6
-    // (cross-slot arm; point values are the `armorPieceOf` table).
     let cross_start = record(
         0,
         &[(0, armor_stack(ITEM_IRON_CHESTPLATE, 240))],
@@ -342,8 +300,6 @@ fn armor_swap_and_zero() {
     assert_eq!(after.slots[0], ItemStack::default());
     assert_eq!(provider::armor_points(&after.armor), 8);
 
-    // A non-armor selected stack refuses with every slot and armor cell
-    // unchanged (`RejectNotArmor`, non-armor arm of the same oracle test).
     let refused = record(
         0,
         &[(
@@ -360,10 +316,6 @@ fn armor_swap_and_zero() {
     assert!(outcome.is_err());
     assert_eq!(after, refused);
 
-    // The zero-durability historical form is wearable, stays in place and
-    // contributes zero points
-    // (`TestEquipBrokenArmorFormIsWearable`; `armorRestoreValid` admits
-    // durability zero only in the armor region).
     let zero_start = record(0, &[(0, armor_stack(ITEM_IRON_HELMET, 0))], empty_armor());
     let (outcome, after) = settle(
         actor,
@@ -375,8 +327,6 @@ fn armor_swap_and_zero() {
     assert_eq!(after.slots[0], ItemStack::default());
     assert_eq!(provider::armor_points(&after.armor), 0);
 
-    // Physical damage over a full intact iron set (15 armor, 0 toughness):
-    // protection = clamp(15 - 3/2, 3, 20) = 13.5, effective = 3 * (1 - 13.5/25) = 1.38.
     let mut melee_worn = intact_iron_armor();
     let points = provider::armor_points(&melee_worn);
     assert_eq!(points, 15);
@@ -387,39 +337,33 @@ fn armor_swap_and_zero() {
     assert_eq!(melee_worn[2].durability, 224);
     assert_eq!(melee_worn[3].durability, 194);
 
-    // Projectile damage shares the Horizon armor formula and wear = max(1, floor(damage / 4)).
     let mut shot_worn = intact_iron_armor();
     let effective = provider::settle_damage(DamageCause::Projectile, 8.0, 15, &mut shot_worn);
     assert!((effective - 4.48).abs() < 1e-5);
     assert_eq!(shot_worn[0].durability, 163);
 
-    // Small damage (1.0) still absorbs and wears 1 durability under Horizon rules.
     let mut small = intact_iron_armor();
     let effective = provider::settle_damage(DamageCause::Melee, 1.0, 15, &mut small);
     assert!((effective - 0.42).abs() < 1e-5);
     assert_eq!(small[0].durability, 164);
 
-    // Zero-point armor takes raw damage without wear.
     let mut broken = broken_iron_armor();
     assert_eq!(provider::armor_points(&broken), 0);
     let effective = provider::settle_damage(DamageCause::Melee, 3.0, 0, &mut broken);
     assert_eq!(effective, 3.0);
     assert_eq!(broken, broken_iron_armor());
 
-    // Durability one clears the worn slot on break (Horizon rule).
     let mut last_point = [ItemStack::default(); 4];
     last_point[0] = armor_stack(ITEM_IRON_HELMET, 1);
     let effective = provider::settle_damage(DamageCause::Melee, 5.0, 2, &mut last_point);
     assert!((effective - 4.92).abs() < 1e-5);
     assert_eq!(last_point[0], ItemStack::default());
 
-    // Fall damage bypasses armor and never wears pieces.
     let mut fallen = intact_iron_armor();
     let effective = provider::settle_damage(DamageCause::Fall, 3.0, 15, &mut fallen);
     assert_eq!(effective, 3.0);
     assert_eq!(fallen, intact_iron_armor());
 
-    // Per-piece armor values 2/6/5/2 through Horizon's after_armor(10.0, points, 0.0).
     for (points, expected) in [(2u8, 9.84f32), (6, 9.52), (5, 9.6), (2, 9.84)] {
         assert!((provider::reduced_damage(10.0, points) - expected).abs() < 1e-5);
     }
@@ -472,10 +416,6 @@ fn conservation_and_duplicate_command() {
         );
     }
 
-    // A select that changes the hotbar stages one inventory effect the
-    // canonical replay hash observes, and the expected hash is minted from
-    // the fixture state carrying the selected slot (`CommandSelectHotbar`
-    // settlement in `packages/server/sim/entity/tick.go`).
     let start = record(0, &[(0, stack(ITEM_STONE, 5))], empty_armor());
     let selected = start.with_selected(HotbarSlot::new(4).unwrap());
     let mut expected_state = fixture(actor, start).initial;
@@ -508,10 +448,6 @@ fn conservation_and_duplicate_command() {
     );
     assert_eq!(after, selected);
 
-    // A duplicate select of the already-selected slot settles idempotently:
-    // the Go settlement writes and publishes nothing when the slot is
-    // unchanged, and never rejects (`tick.go` select settlement guards the
-    // write with `Selected != Slot`).
     let (outcome, after) = settle(
         actor,
         start,

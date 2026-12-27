@@ -149,9 +149,6 @@ fn reach_and_parallel_box() {
     );
 }
 
-/// Lowered actor ceiling refuses before any snapshot work: two staged
-/// actors against a ceiling of one report the selected ceiling and leave
-/// cooldowns, inventory, events and suppression untouched.
 #[test]
 fn actor_ceiling_one_refuses_two_actors() {
     let mut state = unit_authority();
@@ -215,8 +212,6 @@ fn actor_ceiling_one_refuses_two_actors() {
     assert!(!ctx.mining_suppressed(ActorKey::Player(victim)));
 }
 
-/// Horizon Skeleton drops: 0..=2 bones, 0..=2 arrows, and 8.5% intact bow,
-/// deterministic for `(seed, world_time, id)`.
 #[test]
 fn bone_thrower_rolls_and_batch_follow_horizon_ranges() {
     let mut saw_empty = false;
@@ -270,7 +265,6 @@ fn bone_thrower_rolls_and_batch_follow_horizon_ranges() {
     assert!((120..=220).contains(&bow_hits), "bow hits {bow_hits}");
 }
 
-/// Horizon Zombie drops: 0..=2 rotten flesh deterministically (empty on 0).
 #[test]
 fn nightwalker_batch_drops_zero_to_two_rotten_flesh() {
     let mut saw = [false; 3];
@@ -296,9 +290,6 @@ fn nightwalker_batch_drops_zero_to_two_rotten_flesh() {
     assert!(saw.into_iter().all(|v| v));
 }
 
-/// Ring keys order by Chebyshev ring first, then column: the first-fit
-/// walk meets the death chunk before its neighbors and scans one ring
-/// completely before reaching further.
 #[test]
 fn ring_key_orders_by_ring_then_column() {
     use domain::ChunkPos;
@@ -327,8 +318,6 @@ fn ring_key_orders_by_ring_then_column() {
     );
 }
 
-/// Clamping pins an out-of-chunk death block to the nearest column of
-/// the candidate chunk and leaves an inside column untouched.
 #[test]
 fn clamp_pins_to_nearest_column() {
     use domain::{BlockPos, ChunkPos};
@@ -346,8 +335,6 @@ fn clamp_pins_to_nearest_column() {
     );
 }
 
-/// The rehearsal origin is the clamped block center, so the drop store
-/// floors it back onto the intended chunk cell.
 #[test]
 fn death_origin_targets_clamped_center() {
     use domain::{BlockPos, ChunkPos};
@@ -357,8 +344,6 @@ fn death_origin_targets_clamped_center() {
     );
 }
 
-/// The death block floors the pose inside the int32 span and refuses an
-/// out-of-range pose instead of saturating silently.
 #[test]
 fn death_block_floors_pose_and_refuses_overflow() {
     use domain::BlockPos;
@@ -366,10 +351,6 @@ fn death_block_floors_pose_and_refuses_overflow() {
     assert_eq!(death_block([1e20, 1.0, 0.0]), None);
 }
 
-/// Lowered intent ceiling refuses a valid attack before any commit: the
-/// single hostile intent against a zero ceiling reports the selected
-/// ceiling and leaves cooldowns, inventory, events and suppression
-/// untouched.
 #[test]
 fn intent_ceiling_zero_refuses_one_attack() {
     let mut state = unit_authority();

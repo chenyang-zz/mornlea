@@ -1,5 +1,3 @@
-//! Fixed preparation for one source player death; scan ownership remains external.
-
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct SourceDeathReset {
     pub(crate) dimension: domain::Dimension,
@@ -17,8 +15,6 @@ pub(super) struct PreparedDeathBed {
     pub(super) candidate: Option<super::actor_placement::RestoreCandidate>,
 }
 
-/// Repack losslessly, then clear only slots accepted by one cumulative rehearsal.
-/// The context checks the Ready cardinality before this bounded candidate walk.
 pub(super) fn prepare_inventory(
     view: &super::state::AuthorityReadView<'_>,
     actor: super::contracts::ActorKey,

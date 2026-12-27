@@ -1,5 +1,3 @@
-//! Positions in logical GUI pixels follow Horizon 5c0aadc's hotbar, health
-//! and experience passes. The palette and sprites belong to Mornlea.
 pub(super) mod context;
 mod lettering;
 pub(super) mod meters;
@@ -36,8 +34,6 @@ impl Layout {
         if settings.force_unicode && scale % 2. != 0. {
             scale += 1.;
         }
-        // Round into logical pixels before centering. Computing the physical
-        // midpoint first moves every slot at e.g. 1280x720 auto scale.
         let gui = (size / scale).ceil();
         let origin = Vector2::new((gui.x / 2.).floor() - 91., gui.y - 22.) * scale;
         Some(Self { origin, gui, scale })
@@ -316,7 +312,6 @@ mod tests {
     use super::*;
     #[test]
     fn window_to_gui_rounding_matches_reference_draw_list() {
-        // Horizon 5c0aadc, auto GUI scale, unicode disabled.
         for (w, h, scale, x, y) in [
             (640., 360., 1., 229., 338.),
             (960., 540., 2., 298., 496.),

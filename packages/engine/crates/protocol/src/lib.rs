@@ -1,15 +1,4 @@
-//! Framing, login admission, and packet-family codecs.
-//!
-//! This crate may depend on `domain` and must not depend on save
-//! codecs, the numerical kernel, a graphical host, or an online authority.
-//! Packet families are ported one inventory row at a time. Framing rejects
-//! empty, oversized, truncated, and non-canonical length prefixes before
-//! publishing a payload.
-//!
-//! Inbound login is split in two: `login` decodes a structurally valid record
-//! and keeps the peer's raw fields (`decode_inbound`), and the pure admission
-//! function in [`login`] decides whether those raw fields are usable. No
-//! admission function owns a session, a deadline or a transport.
+//! Wire framing, login admission, and packet codecs.
 
 #![deny(unsafe_code)]
 
@@ -96,10 +85,6 @@ pub use container::{
 pub use crafting_state::{
     CRAFTING_GRID_SIZE_PERSONAL, CRAFTING_GRID_SIZE_WORKBENCH, CraftingState,
 };
-// The domain chat union the bidirectional `ChatEvent` conversion targets. A
-// consumer of this crate names the conversion's other side without depending
-// on `domain` directly, and the alias keeps the two `ChatEvent` types
-// distinguishable at the call site.
 pub use disconnect::{
     DISCONNECT_INTERNAL_ERROR, DISCONNECT_PROTOCOL_VIOLATION, DISCONNECT_SERVER_SHUTDOWN,
     DISCONNECT_SLOW_CLIENT, DISCONNECT_TIMEOUT, Disconnect,
@@ -181,8 +166,6 @@ pub use semantic::PlayIntent;
 pub use till_soil::TillSoil;
 pub use varint::{decode_uvarint, encode_uvarint};
 
-/// Workspace crate identity consumed by the foundation registration tests.
 pub const CRATE_NAME: &str = env!("CARGO_PKG_NAME");
 
-/// Domain crate identity that protocol records share.
 pub const DOMAIN_CRATE_NAME: &str = domain::CRATE_NAME;

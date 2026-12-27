@@ -47,9 +47,6 @@ pub(crate) struct MobProfile {
 }
 
 impl MobProfile {
-    /// Horizon `control.rs:269-272` + `living.rs`: `set_speed(eff)` sets both `speed` and `zza`,
-    /// producing horizontal acceleration proportional to `eff * eff.min(1.0)` against the player
-    /// `0.1 * 0.98 = 0.098` baseline.
     pub(crate) fn scaled_walk_speed(self, player_walk_speed: f32, goal_multiplier: f32) -> f32 {
         let eff = (self.attr_speed * goal_multiplier).max(0.0);
         player_walk_speed * (eff * eff.min(1.0) / 0.098)
@@ -115,8 +112,6 @@ pub(crate) fn distance_sq_3d(from: [f32; 3], to: [f32; 3]) -> f32 {
     dx * dx + dy * dy + dz * dz
 }
 
-/// Horizon `Mob::within_melee_range` (`crates/horizon-client/src/mobs/goals.rs:770-776`,
-/// `mobs.rs:4002-4011`): horizontal AABB inflation by `sqrt(2.04) - 0.6` and strict box overlap.
 pub(crate) fn within_melee_range(
     attacker_pos: [f32; 3],
     attacker_width: f32,

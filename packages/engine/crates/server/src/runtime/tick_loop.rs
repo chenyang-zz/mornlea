@@ -1,23 +1,5 @@
-//! The production single-tick assembly.
-//!
-//! One [`ServerTick::step`] is one authoritative tick in the Go server
-//! order (`server.go` `step`: companion task orchestration before the
-//! engine step, publication after it):
-//!
-//! 1. the companion plan loop runs exactly once: planner outcomes, then
-//!    expiry and the task runner pass, then new planning dispatch;
-//! 2. the runner actions of that pass are submitted through the core
-//!    companion fence, so this tick's step consumes them;
-//! 3. the authority advances one tick;
-//! 4. the tick is published to the session outboxes. The authority
-//!    publishes inside the chosen reduction, including the retained
-//!    source tick when the host owns live chunk workers.
-//!
-//! Session input is queued in the core when it arrives, before the step.
-//! Values that steer the tick are frozen at startup in [`TickStartup`] and
-//! handed down by value; nothing here reads configuration or the
-//! environment. Tick pacing, the host clock and dropped-tick policy are
-//! not part of this assembly.
+//! Single-tick assembly: companion plan loop, companion action fence,
+//! authority step, and tick publication over startup-frozen values.
 
 use domain::CompanionId;
 
@@ -39,7 +21,6 @@ pub struct TickStartup {
 }
 
 impl TickStartup {
-    /// Startup values from already frozen parts.
     pub fn new(task_timeout: TaskTimeoutMinutes, budget: TickBudget) -> Self {
         Self {
             task_timeout,
@@ -47,8 +28,7 @@ impl TickStartup {
         }
     }
 
-    /// Full-ceiling budget owned by the tick-startup module (Owen: TickStartup
-    /// may construct `TickBudget`).
+    /// Full-ceiling tick budget constructed by [`TickStartup`].
     pub fn with_full_budget(task_timeout: TaskTimeoutMinutes) -> Self {
         Self::new(task_timeout, TickBudget::full())
     }
@@ -82,36 +62,27 @@ impl TickStartup {
         ))
     }
 
-    /// Startup values for a started companion runtime: its frozen task
-    /// timeout is read exactly once, here.
     pub fn for_companions(runtime: &CompanionRuntime, budget: TickBudget) -> Self {
         Self::new(runtime.task_timeout_minutes(), budget)
     }
 
-    /// Companion timeout plus a full-ceiling budget.
     pub fn for_companions_full(runtime: &CompanionRuntime) -> Self {
         Self::with_full_budget(runtime.task_timeout_minutes())
     }
 
-    /// The frozen companion task timeout.
     pub fn task_timeout(&self) -> TaskTimeoutMinutes {
         self.task_timeout
     }
 
-    /// The per-tick work budget.
     pub fn budget(&self) -> TickBudget {
         self.budget
     }
 }
 
-/// What one tick did.
 #[derive(Debug, PartialEq)]
 pub struct TickReport {
-    /// The published tick.
     pub publication: TickPublication,
-    /// The plan loop pass, including the runner actions it emitted.
     pub planning: CompanionPlanningReport,
-    /// How the core fence took those runner actions.
     pub submission: RunnerSubmission,
     /// Path searches issued this tick; their outcomes are delivered to the
     /// runner on the next tick, never this one.
@@ -128,8 +99,6 @@ pub struct ServerTick {
 }
 
 impl ServerTick {
-    /// Builds the assembly for the configured companions. The frozen
-    /// timeout moves into the plan loop here and has no setter.
     pub fn new(startup: TickStartup, companions: Vec<CompanionId>) -> Self {
         Self {
             budget: startup.budget(),
@@ -146,7 +115,6 @@ impl ServerTick {
         runtime.prepare_shutdown_memory(self.plan_loop.take_memory_handoff()?)
     }
 
-    /// The task timeout every install of this assembly stamps.
     pub fn task_timeout(&self) -> TaskTimeoutMinutes {
         self.plan_loop.task_timeout()
     }
@@ -216,8 +184,6 @@ mod tests {
         }
     }
 
-    /// The planning fixture with an empty inventory for every player, so
-    /// the authority can run whole ticks over it.
     fn tickable_fixture() -> (
         crate::core::state::companion_planning::tests::PlanningFixture,
         CompanionId,
@@ -234,8 +200,6 @@ mod tests {
         )
     }
 
-    /// The plan loop reads the authority before the tick advances: the
-    /// planning snapshot names the tick this step then publishes.
     #[test]
     fn plan_loop_runs_before_the_tick_advances() {
         let (mut fixture, id) = tickable_fixture();
@@ -253,8 +217,6 @@ mod tests {
         assert_eq!(fixture.authority.next_tick(), before + 1);
     }
 
-    /// Runner actions are submitted before the tick advances, so the step
-    /// that emitted them also consumes them and leaves nothing queued.
     #[test]
     fn runner_actions_are_consumed_by_the_same_step() {
         let (mut fixture, id) = tickable_fixture();
@@ -283,9 +245,6 @@ mod tests {
         assert!(moved, "the runner emitted a movement action");
     }
 
-    /// A failed or closing authority refuses before any stage runs, with
-    /// the error the tick itself would return: no planning is dispatched
-    /// and no tick advances.
     #[test]
     fn unhealthy_authority_refuses_before_any_stage() {
         let (mut fixture, id) = tickable_fixture();

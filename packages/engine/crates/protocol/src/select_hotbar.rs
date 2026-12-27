@@ -2,12 +2,8 @@ use crate::bytes::ByteDecoder;
 use crate::bytes::publish_packet;
 use crate::error::ProtocolError;
 
-/// Fixed wire stride of one hotbar selection payload: the 8-byte sequence and
-/// the selected slot byte.
 const SELECT_HOTBAR_WIRE_BYTES: usize = 9;
 
-/// Play SelectHotbar payload. Slot must be inside the domain hotbar range
-/// `0..HotbarSlot::COUNT-1`; unknown slots fail before publication.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct SelectHotbar {
     pub sequence: u64,
@@ -23,12 +19,6 @@ impl SelectHotbar {
         Ok(selection)
     }
 
-    /// The single value gate shared by `new`, `encode_into` and `decode`.
-    ///
-    /// The fields are public, so the gate runs on every encode instead of only
-    /// at construction: a record mutated into an out-of-range slot after
-    /// construction is refused rather than silently published, which is what
-    /// keeps the admitted set identical to the Go validator's.
     pub fn validate(&self) -> Result<(), ProtocolError> {
         self.valid()
     }
@@ -38,21 +28,11 @@ impl SelectHotbar {
         Ok(())
     }
 
-    /// The exact encoded length, which is the fixed payload stride.
-    ///
-    /// The value gate runs first, so an invalid record reports its slot error
-    /// here instead of reaching a size or capacity decision.
     pub fn encoded_len(&self) -> Result<usize, ProtocolError> {
         self.valid()?;
         Ok(SELECT_HOTBAR_WIRE_BYTES)
     }
 
-    /// Publishes the record into a caller-owned buffer and returns the bytes
-    /// written.
-    ///
-    /// The field order is the Go encoder's — sequence, then the slot byte — and
-    /// the destination is tested before the first byte is written, so a short
-    /// call leaves every destination byte unchanged.
     pub fn encode_into(&self, dst: &mut [u8]) -> Result<usize, ProtocolError> {
         let length = self.encoded_len()?;
         publish_packet(length, dst, |writer| {
@@ -61,10 +41,6 @@ impl SelectHotbar {
         })
     }
 
-    /// The allocating compatibility wrapper.
-    ///
-    /// It reserves exactly the validated length and publishes through
-    /// `encode_into`, so the two entry points always agree byte for byte.
     pub fn encode(&self) -> Result<Vec<u8>, ProtocolError> {
         let length = self.encoded_len()?;
         let mut wire = vec![0u8; length];

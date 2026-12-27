@@ -9,62 +9,23 @@ const SHIFT_FACE: u32 = 20;
 const SHIFT_MATERIAL: u32 = 23;
 const SHIFT_AO: u32 = 39;
 const SHIFT_LIGHT: u32 = 47;
-/// Bit shifts for corner heights 2 and 3.
-///
-/// Bits 55..62 are the remaining spare bits in the 64-bit quad layout (bit 63
-/// stays reserved/zero). Corner-height quads (fluids and short blocks) never
-/// greedy-merge, so `w` and `h` are always 1 and bits 12..19 hold corners 0..1
-/// while bits 55..62 hold corners 2..3 (four 4-bit raw heights total):
-///
-/// | Bits | Field |
-/// |---|---|
-/// | 12..15 | Corner 0 height |
-/// | 16..19 | Corner 1 height |
-/// | 55..58 | Corner 2 height |
-/// | 59..62 | Corner 3 height |
-///
-/// Each packed quad remains an 8-byte `u64`.
 const SHIFT_CORNER2: u32 = 55;
 const SHIFT_CORNER3: u32 = 59;
-/// Back-face flag bit for crossed plant quads.
-///
-/// Plant quads never greedy-merge (`w` and `h` are always 1) and reuse bits
-/// 12..19: bit 12 stores front/back, while bits 13..19 are reserved and must
-/// be zero so `pack` and `unpack` reject malformed encodings.
-///
-/// | Bits | Plant quad field |
-/// |---|---|
-/// | 12 | 0 = front, 1 = back |
-/// | 13..19 | Reserved, must be 0 |
-/// | 20..22 | Face: 6 = diagonal A, 7 = diagonal B |
-///
-/// Each packed quad remains an 8-byte `u64` with bit 63 unused.
 const SHIFT_PLANT_BACK: u32 = SHIFT_W;
-/// Mask over reserved bits 13..19, checked on unpack (pack never sets them).
 #[cfg(test)]
 const PLANT_RESERVED_MASK: u64 = (0xff << SHIFT_W) ^ (1 << SHIFT_PLANT_BACK);
 
-/// Plant material set: `material in [FIRST, LAST] U {SHORT_GRASS, SAPLING}`.
-///
-/// Plant identity is determined purely by material layer rather than consuming
-/// quad bits (bit 63 stays reserved) or adding a registry entry field. The
-/// contiguous range `31..=54` covers 24 crop growth stages (wheat, potato, and
-/// carrot, 8 stages each), plus discrete layers for short grass (`68`) and
-/// saplings (`164`).
 pub(crate) const PLANT_MATERIAL_FIRST: u16 = 31;
 pub(crate) const PLANT_MATERIAL_LAST: u16 = 54;
 pub(crate) const PLANT_MATERIAL_SHORT_GRASS: u16 = 68;
-/// Sapling layer ID, allocated as a discrete entry outside the crop range.
 pub(crate) const PLANT_MATERIAL_SAPLING: u16 = 164;
 
-/// Reports whether a material layer belongs to the crossed-plant set.
 pub(crate) fn plant_material(material: u16) -> bool {
     (PLANT_MATERIAL_FIRST..=PLANT_MATERIAL_LAST).contains(&material)
         || material == PLANT_MATERIAL_SHORT_GRASS
         || material == PLANT_MATERIAL_SAPLING
 }
 
-/// Full-cell raw fluid height used when fluid also occupies the cell above: `(15 + 1) / 16 = 1`.
 pub(crate) const FULL_FLUID_HEIGHT: u8 = 15;
 
 #[derive(Copy, Clone, Debug, Eq, PartialEq)]
@@ -76,17 +37,11 @@ pub(crate) enum Face {
     PosY = 3,
     NegZ = 4,
     PosZ = 5,
-    /// First crossed-plant diagonal running horizontally from `(x, z)` to `(x + 1, z + 1)`.
-    ///
-    /// Uses spare 3-bit `face` values 6 and 7 so the 64-bit quad layout stays
-    /// unchanged. These faces are non-axial (`face >> 1` and `face & 1` do not apply).
     PlantDiagA = 6,
-    /// Second crossed-plant diagonal running horizontally from `(x + 1, z)` to `(x, z + 1)`.
     PlantDiagB = 7,
 }
 
 impl Face {
-    /// Reports whether this face is a crossed-plant diagonal.
     pub(crate) fn plant(self) -> bool {
         matches!(self, Face::PlantDiagA | Face::PlantDiagB)
     }
@@ -103,41 +58,11 @@ pub(crate) struct Quad {
     pub material: u16,
     pub ao: u8,
     pub light: u8,
-    /// Four 4-bit raw vertex heights for corner-height quads (fluids and short
-    /// blocks), ordered like `compute_ao`: `(du, dv)` = `(-1,-1), (1,-1), (1,1), (-1,1)`,
-    /// i.e. local `(u, v)` = `(0,0), (1,0), (1,1), (0,1)`.
-    ///
-    /// Only vertices on the cell's top plane carry heights; bottom vertices
-    /// (lower edge of side faces, all four vertices of `NegY`) are 0. Plain
-    /// cubes and plants leave all four entries at 0.
-    ///
-    /// Corner 2 always lies on the top plane for any face carrying heights,
-    /// and its raw height is always non-zero (fluids `>= 7`, short blocks
-    /// `1..=14`), so `bits 55..58 != 0` uniquely identifies a corner-height
-    /// quad on unpack without an extra flag bit.
     pub corners: [u8; 4],
-    /// Front (`false`) vs. back (`true`) side of a crossed-plant diagonal.
-    ///
-    /// Geometry is identical; the opposite normal lets face culling keep one
-    /// instance per diagonal from any horizontal view direction.
     pub back: bool,
 }
 
 impl Quad {
-    /// Validates every field domain the packed encoding relies on.
-    ///
-    /// The byte ABI lane keeps packing through `pack`'s panic (a caught panic
-    /// is status 9); the staged native lane calls this first so the same
-    /// violation becomes a typed `OutputInvariant` before any destination slot
-    /// is published. The checks run in the order the packing asserts used to,
-    /// so the first reported violation never changes.
-    ///
-    /// One constraint is deliberately one-way: a plant material on an axial
-    /// face is rejected — a greedy-merged plant face would otherwise reach the
-    /// shader, which discriminates cross quads by `face >= 6`, and be painted
-    /// as a plain slab — while a cross face carrying a non-plant material is
-    /// legal because the standing torch shares that encoding. The Go
-    /// `quad.go` packer treats the same direction as part of the format.
     pub(crate) fn validate(&self) -> Result<(), &'static str> {
         if !(1..=16).contains(&self.w) || !(1..=16).contains(&self.h) {
             return Err("quad 宽高必须落在 1..=16");
@@ -178,12 +103,6 @@ impl Quad {
         Ok(())
     }
 
-    /// Converts one emitted quad into the frozen staging record after the same
-    /// field-domain validation `pack` runs.
-    ///
-    /// The staged native lane stores contract records rather than packed
-    /// words, so a malformed emission is reported as a typed result instead of
-    /// unwinding across the ABI boundary.
     pub(crate) fn staged(self) -> Result<MeshQuad, &'static str> {
         self.validate()?;
         Ok(MeshQuad {
@@ -205,8 +124,6 @@ impl Quad {
         if let Err(violation) = self.validate() {
             panic!("{violation}");
         }
-        // Both corner-height and plant quads repurpose the 8 w/h bits and
-        // never greedy-merge, so both must be 1x1.
         let (low, high) = if self.face.plant() {
             (u64::from(self.back) << SHIFT_PLANT_BACK, 0)
         } else if self.corners == [0; 4] {
@@ -232,12 +149,6 @@ impl Quad {
             | high
     }
 
-    /// Inverse of `pack`, for tests and debugging.
-    ///
-    /// Discriminates in order: `face in {6, 7}` is a plant quad (bits 12..19
-    /// hold the back flag and zero-checked reserved bits); otherwise a non-zero
-    /// corner 2 (bits 55..58) selects a corner-height quad; everything else is
-    /// a plain merged quad.
     #[cfg(test)]
     pub(crate) fn unpack(packed: u64) -> Self {
         assert_eq!(packed >> 63, 0, "quad 占用了必须留空的 bit 63");
@@ -352,9 +263,6 @@ mod tests {
         assert_eq!(Quad::unpack(want), quad);
     }
 
-    /// Exhaustive `pack`/`unpack` round-trip across all valid corner-height
-    /// tuples from `{0, 7..=15}` with non-zero corner 2, verifying every bit
-    /// shift and that bit 63 stays zero.
     #[test]
     fn corner_heights_survive_pack_unpack_round_trip() {
         let values = [0u8, 7, 8, 9, 10, 11, 12, 13, 14, 15];
@@ -381,7 +289,6 @@ mod tests {
                         };
                         let packed = quad.pack();
                         assert_eq!(Quad::unpack(packed), quad, "corners={:?}", quad.corners);
-                        // Packed quads stay 8 bytes with bit 63 reserved at 0.
                         assert_eq!(packed >> 63, 0, "corners={:?}", quad.corners);
                         checked += 1;
                     }
@@ -391,8 +298,6 @@ mod tests {
         assert_eq!(checked, 10 * 10 * 9 * 10);
     }
 
-    /// A plant material on an axial face must panic immediately so a
-    /// greedy-merged plant face can never reach the renderer as a flat slab.
     #[test]
     #[should_panic(expected = "植物 material 只允许出现在 face 6/7 上")]
     fn plant_material_on_an_axial_face_is_rejected() {
@@ -412,8 +317,6 @@ mod tests {
         .pack();
     }
 
-    /// Plain quads share bits 12..19 with corner heights and must unpack back
-    /// to full 16x16 dimensions with zeroed corners.
     #[test]
     fn plain_quads_keep_width_and_height_semantics() {
         let quad = Quad {

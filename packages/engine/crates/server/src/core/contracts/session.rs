@@ -35,11 +35,7 @@ pub enum SubmissionReceipt {
     ControlAccepted,
 }
 
-/// Admission receipt for one sessionless companion action.
-///
-/// The seam plans name this receipt and do not list a second field set, so it
-/// carries the same earliest-tick and arrival identity as a queued command.
-/// It is not a protocol record.
+/// Admission receipt for one sessionless companion action (not a protocol record).
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct CompanionReceipt {
     tick: u64,

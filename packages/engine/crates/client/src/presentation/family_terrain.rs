@@ -1,13 +1,3 @@
-//! Terrain publication over the confirmed mirror and bounded preparation owners.
-//!
-//! Near admission summaries name exact accepted resource keys. Preparation may
-//! advance workers and the far ring, but keeps drained upserts retry-owned and
-//! preserves every previously published reference until whole-frame commit.
-//! The staged proposal carries ordered records, prebuilt next references and
-//! exact retirements; commit releases those keys and moves the prepared state.
-//! Rejected admission changes no summary, and rejected publication consumes no
-//! previously published resource. Never-published stale results release promptly.
-
 use std::sync::Arc;
 
 use domain::{ChunkPos, Dimension};
@@ -33,24 +23,14 @@ mod publisher;
 
 use coverage::EvictedShells;
 
-/// The far-shell light summary: the procedural shell renders a sky-lit
-/// opaque surface, so the sky channel is full and the block channel has no
-/// source. Material and light for a near record come from its recorded
-/// admission summary instead.
 fn far_shell_light() -> LightSummary {
     LightSummary::try_new(15, 0).expect("checked shell summary")
 }
 
-/// The empty summary a removal carries: a drop names its full key and no
-/// content, so the record's material and light fields are the neutral
-/// values the checked constructor admits.
 fn removal_light() -> LightSummary {
     LightSummary::try_new(0, 0).expect("checked removal summary")
 }
 
-/// The far-shell admission summary: the same neutral class a fresh far
-/// upsert carries, kept beside the retry entry so a re-attempt needs no
-/// other state.
 fn far_shell_summary() -> SectionSummary {
     SectionSummary {
         material: TerrainMaterial::Opaque,
@@ -87,8 +67,6 @@ impl TerrainPublication {
     }
 }
 
-/// The confirmed content revision of one chunk column, if the mirror holds
-/// it. The lookup key is the mirror's own typed triple.
 fn held_revision(view: &ProjectionView<'_>, dimension: Dimension, chunk: ChunkPos) -> Option<u64> {
     view.mirror()
         .world()
@@ -105,8 +83,6 @@ fn held_section_revision(
     view.mirror().world().section_revision(dimension, section)
 }
 
-/// The visibility class of one full terrain key; it always matches the key
-/// tag, which the checked record constructor enforces again.
 fn visibility_of(key: &TerrainKey) -> TerrainVisibility {
     match key {
         TerrainKey::Section(_) => TerrainVisibility::Near,
@@ -114,9 +90,6 @@ fn visibility_of(key: &TerrainKey) -> TerrainVisibility {
     }
 }
 
-/// One ordered removal record: the full key names what leaves publication;
-/// the material and light fields carry the neutral summary because a drop
-/// has no content.
 fn removal_record(
     view: &ProjectionView<'_>,
     key: PreparedResourceKey,
@@ -140,8 +113,6 @@ fn removal_record(
     )
 }
 
-/// One upsert record: the complete prepared-resource reference beside the
-/// full key and the identity the resource was built from.
 fn upsert_record(
     view: &ProjectionView<'_>,
     key: PreparedResourceKey,
@@ -167,17 +138,6 @@ fn upsert_record(
     )
 }
 
-/// The transparent port probe: a `PreparationPort` adapter over the real
-/// bounded queue that records the exact identity of every drained result
-/// and whether the real arena delivered a geometry for it.
-///
-/// `LodSelection::dispatch_frame` drops every result it classifies as
-/// stale, untracked or foreign — including any near-section result that
-/// shares the port — after the real `poll_ready` already retained its
-/// geometry. The probe is the only place those identities survive, which is
-/// what lets the publication owner release the dropped geometries instead
-/// of leaking them. Admission shares the remaining step allowance; errors
-/// retain their actual native class while the queue owns all storage.
 struct PortProbe<'a> {
     queue: &'a mut PreparationQueue,
     drained: Vec<(PreparedResourceKey, bool)>,

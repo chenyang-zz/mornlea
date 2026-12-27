@@ -92,7 +92,6 @@ pub enum MutationProducer {
     System(SystemRule),
 }
 
-/// Opaque resolver preimages include read-only geometry, not just written cells.
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct MutationReadBasis {
     pub actor: ActorKey,
@@ -160,8 +159,6 @@ pub struct MutationOutcome {
     pub drops_created: usize,
 }
 
-// The variant payloads are the pinned S1 rule-effect record; each variant owns
-// its complete effect so staging stays a single move with no allocation.
 #[allow(clippy::large_enum_variant)]
 #[derive(Clone, Debug, PartialEq)]
 pub enum RuleEffect {

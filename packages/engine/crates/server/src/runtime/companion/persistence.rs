@@ -1,7 +1,5 @@
 use super::*;
 
-/// Merges the configured bodies into the stored aggregate and, when the
-/// merge changed it, saves the result durably before returning it.
 pub(super) fn merge_and_save(
     disk: &mut dyn DiskBackend,
     loaded: &CompanionSave,

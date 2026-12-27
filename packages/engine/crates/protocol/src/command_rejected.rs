@@ -3,7 +3,6 @@ use crate::bytes::publish_packet;
 use crate::error::ProtocolError;
 use domain::RejectReason;
 
-/// Command reject reason IDs copied from the Go `CommandRejectReasonID` pin.
 pub const REJECT_INVALID_RAY: u8 = 1;
 pub const REJECT_NO_TARGET: u8 = 2;
 pub const REJECT_CHUNK_NOT_READY: u8 = 3;
@@ -24,14 +23,6 @@ fn valid_reject_reason(reason: u8) -> bool {
     (REJECT_INVALID_RAY..=REJECT_NOT_ARMOR).contains(&reason)
 }
 
-/// Translates one domain reject reason into the wire value it publishes.
-///
-/// The Go internal enum runs `0..14` while the wire enum runs `1..15`, so the
-/// wire value is never the discriminant. This is a closed match over the
-/// fifteen published variants — no cast and no catch-all arm — so adding a
-/// domain variant fails to compile here instead of silently publishing the
-/// next number. The returned `Result` keeps the fallible surface uniform even
-/// though every admitted reason has a row.
 pub fn reject_reason_to_wire(reason: RejectReason) -> Result<u8, ProtocolError> {
     Ok(match reason {
         RejectReason::InvalidRay => REJECT_INVALID_RAY,
@@ -52,12 +43,6 @@ pub fn reject_reason_to_wire(reason: RejectReason) -> Result<u8, ProtocolError> 
     })
 }
 
-/// Translates one wire reject reason into the domain reason it names.
-///
-/// The inbound half of the same closed matrix: each frozen wire value maps to
-/// exactly one domain variant, and every other byte — including the retired
-/// zero and the first number above the interval — is an unknown reason the
-/// Go decoder answers with the same sentinel.
 pub fn reject_reason_from_wire(reason: u8) -> Result<RejectReason, ProtocolError> {
     match reason {
         REJECT_INVALID_RAY => Ok(RejectReason::InvalidRay),
@@ -79,12 +64,8 @@ pub fn reject_reason_from_wire(reason: u8) -> Result<RejectReason, ProtocolError
     }
 }
 
-/// Fixed wire stride of one command rejection: the 8-byte sequence and the
-/// one-byte reject reason.
 const COMMAND_REJECTED_WIRE_BYTES: usize = 9;
 
-/// Play CommandRejected payload. Unknown reason IDs fail before publication.
-/// A zero sequence is legal and is copied as-is.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct CommandRejected {
     pub sequence: u64,
@@ -100,14 +81,6 @@ impl CommandRejected {
         Ok(rejection)
     }
 
-    /// The single value gate shared by `new`, `encode_into` and `decode`.
-    ///
-    /// The fields are public, so the gate runs on every encode instead of only
-    /// at construction: a record mutated into an unregistered reason after
-    /// construction is refused rather than silently published with the retired
-    /// zero byte the Go encoder would have written for it. The closed interval
-    /// is the Go `CommandRejectReasonID` table, so both implementations refuse
-    /// the same bytes with the same error variant.
     pub fn validate(&self) -> Result<(), ProtocolError> {
         self.valid()
     }
@@ -119,21 +92,11 @@ impl CommandRejected {
         Ok(())
     }
 
-    /// The exact encoded length, which is the fixed payload stride.
-    ///
-    /// The value gate runs first, so an invalid record reports its reason
-    /// error here instead of reaching a size or capacity decision.
     pub fn encoded_len(&self) -> Result<usize, ProtocolError> {
         self.valid()?;
         Ok(COMMAND_REJECTED_WIRE_BYTES)
     }
 
-    /// Publishes the record into a caller-owned buffer and returns the bytes
-    /// written.
-    ///
-    /// The field order is the Go encoder's — sequence, then the reason byte —
-    /// and the destination is tested before the first byte is written, so a
-    /// short call leaves every destination byte unchanged.
     pub fn encode_into(&self, dst: &mut [u8]) -> Result<usize, ProtocolError> {
         let length = self.encoded_len()?;
         publish_packet(length, dst, |writer| {
@@ -142,10 +105,6 @@ impl CommandRejected {
         })
     }
 
-    /// The allocating compatibility wrapper.
-    ///
-    /// It reserves exactly the validated length and publishes through
-    /// `encode_into`, so the two entry points always agree byte for byte.
     pub fn encode(&self) -> Result<Vec<u8>, ProtocolError> {
         let length = self.encoded_len()?;
         let mut wire = vec![0u8; length];

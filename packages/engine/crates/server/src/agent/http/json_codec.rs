@@ -1,9 +1,5 @@
 use super::*;
 
-// ---------------------------------------------------------------------------
-// Strict JSON value
-// ---------------------------------------------------------------------------
-
 /// Parsed JSON value restricted to the shapes the HTTP v1 contract uses: no
 /// floating-point numbers and no duplicate object keys.
 #[derive(Clone, Debug, PartialEq)]
@@ -36,7 +32,6 @@ impl Json {
         Ok(value)
     }
 
-    /// Serializes the value back to JSON bytes.
     pub fn write(&self) -> Vec<u8> {
         let mut out = Vec::new();
         self.write_into(&mut out);
@@ -109,7 +104,6 @@ impl Json {
         }
     }
 
-    /// Clones the object with one key's value replaced, preserving order.
     pub fn set(&self, key: &str, value: Json) -> Json {
         match self {
             Json::Object(entries) => Json::Object(
@@ -176,7 +170,6 @@ struct Parser<'a> {
     depth: usize,
 }
 
-/// Bounds recursive descent so a hostile body cannot exhaust the stack.
 const MAX_JSON_DEPTH: usize = 128;
 
 impl<'a> Parser<'a> {
@@ -317,7 +310,6 @@ impl<'a> Parser<'a> {
                         b'u' => {
                             let high = self.parse_hex4()?;
                             let character = if (0xd800..0xdc00).contains(&high) {
-                                // A high surrogate must pair with a low one.
                                 if self.peek() != Some(b'\\')
                                     || self.input.as_bytes().get(self.pos + 1) != Some(&b'u')
                                 {
@@ -379,8 +371,6 @@ impl<'a> Parser<'a> {
         if digit_count > 1 && self.input.as_bytes()[digits_start] == b'0' {
             return Err(self.invalid());
         }
-        // The HTTP v1 contract has no floating-point fields, so a fractional
-        // or exponent form is refused instead of rounded.
         if matches!(self.peek(), Some(b'.') | Some(b'e') | Some(b'E')) {
             return Err(self.invalid());
         }

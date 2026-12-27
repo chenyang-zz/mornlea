@@ -1,11 +1,5 @@
 use super::*;
 
-/// `(world_time, season_offset, year_index)` pins taken from the Go
-/// `core.yearIndex` / `core.YearPhaseAt` arithmetic in
-/// `packages/shared/core/season.go`: season-quarter anchors (0, 0.25, 0.5),
-/// the year wrap, the seed-42 offset, and the `u64`/`u32` extremes. Year
-/// phase is the index divided by 288000; exact float anchors 0, 0.25 and
-/// 0.5 match `TestYearPhaseAtAnchors`.
 const YEAR_INDEX_PINS: [(u64, u32, u64); 14] = [
     (0, 0, 0),
     (1, 0, 1),

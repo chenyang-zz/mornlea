@@ -87,7 +87,6 @@ pub(crate) fn backup(
         fs::set_permissions(&temporary, root_permissions)
             .map_err(|error| io_error(Operation::Replace, error))?;
         cancel.check()?;
-        // Child directories reach stable storage before the temporary root.
         for directory in directories.into_iter().rev() {
             sync_directory(&directory, io.as_mut())?;
         }
@@ -105,8 +104,6 @@ pub(crate) fn backup(
             .map_err(|error| io_error(Operation::Replace, error))?;
         fs::rename(&temporary, &target).map_err(|error| io_error(Operation::Replace, error))?;
         published = true;
-        // Publication has happened; report hook and parent failures, but do not
-        // let cancellation turn a complete named backup into an unknown result.
         let after = io
             .boundary(IoFaultPoint::Rename, IoPhase::After)
             .map_err(|error| io_error(Operation::Replace, error));
@@ -120,8 +117,6 @@ pub(crate) fn backup(
 }
 
 fn cleanup_temporary(path: &Path) {
-    // Copied directory modes can be read-only. Restore traversal permission
-    // only inside this attempt's private sibling before removing it.
     fn permit_removal(path: &Path) -> io::Result<()> {
         let info = fs::symlink_metadata(path)?;
         if !info.is_dir() || info.file_type().is_symlink() {

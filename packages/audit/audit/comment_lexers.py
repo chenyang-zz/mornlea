@@ -294,6 +294,52 @@ def python_comment_tokens(source: bytes) -> list[CommentToken]:
     return comments
 
 
+def shell_comment_tokens(source: bytes) -> list[CommentToken]:
+    """Extract `#` comments from POSIX/bash shell scripts outside quotes."""
+    comments: list[CommentToken] = []
+    idx = 0
+    n = len(source)
+    if source.startswith(b"#!"):
+        idx = hash_comment_end(source, 0)
+    in_single = False
+    in_double = False
+    while idx < n:
+        b = source[idx]
+        if in_single:
+            if b == 0x27:
+                in_single = False
+            idx += 1
+            continue
+        if in_double:
+            if b == 0x5C and idx + 1 < n:
+                idx += 2
+                continue
+            if b == 0x22:
+                in_double = False
+            idx += 1
+            continue
+        if b == 0x5C and idx + 1 < n:
+            idx += 2
+            continue
+        if b == 0x27:
+            in_single = True
+            idx += 1
+            continue
+        if b == 0x22:
+            in_double = True
+            idx += 1
+            continue
+        if b == 0x23 and (idx == 0 or source[idx - 1] in b" \t\r\n;|&("):
+            end = hash_comment_end(source, idx)
+            line = source[:idx].count(b"\n") + 1
+            text = source[idx:end].decode("utf-8", errors="replace")
+            comments.append(CommentToken(text=text, line=line, offset=idx))
+            idx = end
+            continue
+        idx += 1
+    return comments
+
+
 def extract_comments(source_bytes: bytes, lang: str) -> list[CommentToken]:
     """Extract all comment tokens from source bytes for the given language."""
     norm = lang.lower()
@@ -301,8 +347,12 @@ def extract_comments(source_bytes: bytes, lang: str) -> list[CommentToken]:
         return go_comment_tokens(source_bytes)
     if norm in ("rust", "rs", ".rs"):
         return rust_comment_tokens(source_bytes)
-    if norm in ("c", "h", ".c", ".h"):
+    if norm in ("c", "h", "m", ".c", ".h", ".m"):
         return c_comment_tokens(source_bytes)
+    if norm in ("shader", ".gdshader", ".gdshaderinc"):
+        return c_comment_tokens(source_bytes)
+    if norm in ("shell", "sh", ".sh"):
+        return shell_comment_tokens(source_bytes)
     if norm in ("python", "py", ".py"):
         return python_comment_tokens(source_bytes)
     if norm in ("gdscript", "gd", ".gd"):

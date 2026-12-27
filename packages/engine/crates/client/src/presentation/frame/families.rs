@@ -1,7 +1,6 @@
 use super::*;
 
 impl FamilyRecords {
-    /// The logical family name this variant publishes under.
     pub fn key(&self) -> FamilyKey {
         let name = match self {
             FamilyRecords::Session(_) => FAMILY_SESSION,
@@ -33,8 +32,6 @@ impl FamilyRecords {
         }
     }
 
-    /// Whether this family may carry records at confirmed revision zero:
-    /// only session, lifecycle, diagnostics and local input records may.
     fn allowed_at_revision_zero(&self) -> bool {
         matches!(
             self,
@@ -45,7 +42,6 @@ impl FamilyRecords {
         )
     }
 
-    /// The family's entire owned payload in bytes.
     pub(crate) fn owned_bytes(&self) -> usize {
         let record_bytes = match self {
             FamilyRecords::Session(records) => {
@@ -75,7 +71,6 @@ impl FamilyRecords {
                 records.iter().map(diagnostic_record_bytes).sum::<usize>()
             }
         };
-        // One vector length field plus the key tag beside the record payload.
         record_bytes.saturating_add(8).saturating_add(1)
     }
 }
@@ -150,7 +145,6 @@ impl PresentationFrame {
     pub fn validated_size(&self) -> Result<usize, ClientError> {
         let mut total: usize = 2 + 2 + 8 + 8 + 8 + 8;
         for family in &self.families {
-            // Logical-name byte length, major/minor and the records vector.
             total = total
                 .checked_add(family.key.logical_name.len())
                 .and_then(|value| value.checked_add(2 + 2))
@@ -199,8 +193,6 @@ impl PresentationFrame {
     }
 }
 
-/// Header coherence: every record header must carry the frame's epoch and
-/// revision, because child headers are rebased onto the coherent candidate.
 fn check_family_headers(
     family: &FamilyFrame,
     epoch: SessionEpoch,

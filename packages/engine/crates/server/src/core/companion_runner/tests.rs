@@ -19,19 +19,14 @@ fn tick(tick: u64, world_time: u64, position: [f32; 3]) -> RunnerTick {
 
 #[test]
 fn deadline_stamped_at_running_entry_not_before() {
-    // 10 minutes at 1200 ticks per minute from the entry world time.
     assert_eq!(task_deadline_ticks(500, 10, false), 500 + 12_000);
     assert_eq!(task_deadline_ticks(0, 1, false), 1200);
-    // Follow-tail plans keep the zero exemption.
     assert_eq!(task_deadline_ticks(500, 10, true), 0);
-    // Unset minutes fall back to the default.
     assert_eq!(task_deadline_ticks(0, 0, false), 12_000);
 }
 
 #[test]
 fn task_timeout_accepts_only_the_go_config_range() {
-    // Go config.go validates taskTimeoutMinutes to 1..=60 and
-    // defaults an absent key to 10.
     for minutes in [0, MAX_TIMEOUT_MINUTES + 1, u32::MAX] {
         assert_eq!(
             TaskTimeoutMinutes::try_new(minutes),
@@ -55,16 +50,11 @@ fn timeout_is_pure_tick_comparison() {
     assert!(!matches!(before.as_slice(), [RunnerEffect::Finish(_)]));
     let at = runner.on_tick(&steps, &tick(11, 100 + 1200, [0.5, 64.0, 0.5]));
     assert_eq!(at, vec![RunnerEffect::Finish(TaskState::TimedOut)]);
-    // A zero deadline never expires.
     let mut exempt = TaskRunner::installed(1, 0);
     let never = exempt.on_tick(&steps, &tick(12, u64::MAX - 1, [0.5, 64.0, 0.5]));
     assert!(!matches!(never.as_slice(), [RunnerEffect::Finish(_)]));
 }
 
-/// Timing out is terminal for the runner: it reports `TimedOut` once,
-/// then every later pass and any late path outcome for the search it
-/// had in flight yields nothing, so the finish can never repeat or be
-/// followed by movement.
 #[test]
 fn timeout_finishes_the_runner_exactly_once() {
     let steps = vec![go_to(3, 64, 0)];
@@ -114,13 +104,11 @@ fn single_outstanding_and_cooldown_and_third_failure() {
             goal: BlockPos::new(10, 64, 0)
         }]
     );
-    // No second request while one is outstanding.
     assert!(
         runner
             .on_tick(&steps, &tick(101, 0, [0.5, 64.0, 0.5]))
             .is_empty()
     );
-    // First failure: cooldown until tick 121, no request before it.
     assert!(
         runner
             .on_path_outcome(101, 7, PathOutcome::Failed)
@@ -148,7 +136,6 @@ fn single_outstanding_and_cooldown_and_third_failure() {
             .len(),
         1
     );
-    // Third consecutive failure finishes as path unreachable.
     let third = runner.on_path_outcome(141, 7, PathOutcome::Failed);
     assert_eq!(
         third,
@@ -156,7 +143,6 @@ fn single_outstanding_and_cooldown_and_third_failure() {
             TaskFailure::PathUnreachable
         ))]
     );
-    // A fresh runner for the next task starts with a full budget.
     let mut next = TaskRunner::installed(8, 0);
     assert_eq!(next.consecutive_failures(), 0);
     assert_eq!(
@@ -170,7 +156,6 @@ fn stale_outcome_discarded_and_defer_costs_no_failure() {
     let steps = vec![go_to(10, 64, 0)];
     let mut runner = TaskRunner::installed(3, 0);
     let _ = runner.on_tick(&steps, &tick(1, 0, [0.5, 64.0, 0.5]));
-    // Wrong generation: discarded, request still outstanding.
     assert!(
         runner
             .on_path_outcome(1, 99, PathOutcome::Failed)
@@ -178,7 +163,6 @@ fn stale_outcome_discarded_and_defer_costs_no_failure() {
     );
     assert!(runner.path_outstanding());
     assert_eq!(runner.consecutive_failures(), 0);
-    // Grid-not-ready deferral clears the request at no failure cost.
     runner.defer_outstanding();
     assert!(!runner.path_outstanding());
     assert_eq!(runner.consecutive_failures(), 0);
@@ -193,7 +177,6 @@ fn path_result_moves_only_on_a_later_tick() {
     let steps = vec![go_to(1, 64, 0), go_to(2, 64, 0)];
     let mut runner = TaskRunner::installed(1, 0);
     let _ = runner.on_tick(&steps, &tick(1, 0, [0.5, 64.0, 0.5]));
-    // Delivering the result produces no movement by itself.
     let delivered = runner.on_path_outcome(
         1,
         1,
@@ -204,13 +187,10 @@ fn path_result_moves_only_on_a_later_tick() {
         },
     );
     assert!(delivered.is_empty());
-    // The next tick moves toward the first unreached waypoint.
     let moved = runner.on_tick(&steps, &tick(2, 0, [0.5, 64.0, 0.5]));
     assert!(matches!(moved.as_slice(), [RunnerEffect::Move(_)]));
-    // Reaching the final waypoint of step one reports progress.
     let progress = runner.on_tick(&steps, &tick(3, 0, [1.5, 64.0, 0.5]));
     assert_eq!(progress, vec![RunnerEffect::StepProgress { step_index: 1 }]);
-    // The second step requests a fresh path, then completes the task.
     let _ = runner.on_tick(&steps, &tick(4, 0, [1.5, 64.0, 0.5]));
     let _ = runner.on_path_outcome(
         4,
@@ -239,8 +219,6 @@ fn stale_path_revisions_discard_without_strike_and_cool_down() {
             reached: true,
         },
     );
-    // The world underfoot changed after the result returned: the
-    // path is discarded, a 20-tick cooldown starts, no strike lands.
     let mut changed = tick(11, 0, [0.5, 64.0, 0.5]);
     changed.current_revisions = vec![(domain::ChunkPos::new(0, 0), 6)];
     assert!(runner.on_tick(&steps, &changed).is_empty());
@@ -276,7 +254,6 @@ fn matching_path_revisions_consume_normally() {
     let moved = runner.on_tick(&steps, &current);
     assert!(matches!(moved.as_slice(), [RunnerEffect::Move(_)]));
 
-    // A missing current revision also fails closed, without a strike.
     let mut missing = tick(12, 0, [0.5, 64.0, 0.5]);
     missing.current_revisions = Vec::new();
     assert!(runner.on_tick(&steps, &missing).is_empty());
@@ -315,10 +292,8 @@ fn follow_moves_toward_target_and_holds_when_close() {
     );
     let moved = runner.on_tick(&steps, &input);
     assert!(matches!(moved.as_slice(), [RunnerEffect::Move(_)]));
-    // Inside follow distance the companion holds and never completes.
     input.position = [7.5, 64.0, 0.5];
     assert!(runner.on_tick(&steps, &input).is_empty());
-    // Offline target fails the follow task as world changed.
     input.follow = FollowObservation::Away { offline: true };
     let failed = runner.on_tick(&steps, &input);
     assert_eq!(

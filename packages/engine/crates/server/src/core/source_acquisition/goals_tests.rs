@@ -298,8 +298,6 @@ fn pending_players_keep_the_anchor_square_and_cross_dimension_keys() {
         owners: vec![player_owner(false, overworld, (0, 0), 1, &[(cross, 100)])],
     };
     let wanted = inputs.wanted().expect("union");
-    // The own-dimension radius square plus the cross-dimension pending
-    // key with its owner-centered distance.
     assert_eq!(wanted.len(), 10);
     assert!(wanted.contains(&cross));
     assert!(wanted.contains(&key(overworld, 1, 1)));
@@ -345,8 +343,6 @@ fn late_input_change_carries_force_without_a_second_reconcile() {
     };
     goals.carry_force(&changed);
     assert!(goals.force);
-    // The tick-end capture only flags the next tick; the reconcile union
-    // stays exactly what the mid-tick reconcile captured.
     assert_eq!(goals.wanted.len(), 1);
     goals.force = false;
     goals.carry_force(&settled);
@@ -372,16 +368,12 @@ fn final_prune_uses_scalar_membership_without_full_union() {
         ..SourceGoals::default()
     };
     goals.prune_unstarted(&final_inputs);
-    // Cross-dimension pending key and the inclusive square corner stay;
-    // a key no owner wants through membership is pruned.
     assert!(goals.queued.contains(&cross));
     assert!(goals.queued.contains(&corner));
     assert!(!goals.queued.contains(&outside));
     assert_eq!(goals.pending.len(), 2);
-    // Unchanged final inputs carry no force.
     goals.carry_force(&final_inputs);
     assert!(!goals.force);
-    // A late owner change only flags the next tick's reconcile.
     let changed = SourceInputs {
         owners: vec![player_owner(true, dimension, (5, 0), 1, &[])],
     };
@@ -432,14 +424,9 @@ fn quiet_fresh_missing_never_reconciles_or_retries_failed_keys() {
     goals
         .reconcile(&mut context, &players, &companions)
         .expect("quiet reconcile");
-    // No whole-want replacement, no dirty selection of the Failed player
-    // key, and the fresh missing key queues nothing without a
-    // NeedsGeneration record.
     assert!(!goals.force);
     assert_eq!(goals.pending.len(), 1);
     assert_eq!(goals.queued.len(), 1);
-    // The context keeps the authority borrow until drop, so the final
-    // phase check reads through the context's own facts port.
     assert_eq!(
         context
             .source_chunk_facts(failed_key)
@@ -502,8 +489,6 @@ fn quiet_missing_queues_generation_behind_existing_fifo_without_failed_retry() {
     let companions = SourceCompanionBook::default();
     let mut context = TickContext::for_tick(&mut state, TickBudget::full());
 
-    // Prepared completion injection isolates the quiet consumer branch;
-    // actual disk and native generation have separate integration cases.
     context.set_source_completion_wants(goals.wanted.clone());
     assert_eq!(context.apply_live_acquisition().applied, 1);
     goals.after_acquire(&mut context).expect("fresh missing");

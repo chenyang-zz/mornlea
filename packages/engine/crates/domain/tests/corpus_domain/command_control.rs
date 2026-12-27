@@ -1,18 +1,3 @@
-//! Topic module for domain.command_control corpus cases.
-//!
-//! The nine rules here are the Go producer's movement and ray command
-//! admissions. Each executor parses the case input, selects the Go rejection
-//! rule from the raw values in the producer's own precedence, and then proves
-//! the matching public Rust constructor agrees: a classified acceptance must
-//! construct, and a classified rejection must return the mapped `DomainError`.
-//! Accepted fields are read back from the constructed Rust values, never from
-//! the parsed input or the frozen expectation.
-//!
-//! Every accepted payload is wrapped in a `CommandEnvelope`. The producer
-//! supplies only the sequence, so the tick, session and arrival index are
-//! synthesized here; they are intake metadata that never reaches the
-//! normalized projection.
-
 use super::support::{
     DispatchError, ExecutedCase, JsonMap, assert_domain_normalized, execute_topic, input_object,
     invalid_case, normalize_f32, normalize_u64, normalized_error, normalized_ok, parse_f32_token,
@@ -76,11 +61,6 @@ pub fn execute(case: &FrozenCase) -> Result<serde_json::Value, DispatchError> {
     }
 }
 
-/// Executes one `player-input` case.
-///
-/// The move axes keep their full `i8` range and the four held flags have no
-/// range rule, so the finite rotation is the only rejection this payload
-/// publishes. The accepted projection is read from the constructed control.
 fn execute_player_input(
     case: &FrozenCase,
     input: &JsonMap,
@@ -151,10 +131,6 @@ fn execute_player_input(
     }
 }
 
-/// Executes one `place-block` case.
-///
-/// The precedence is the Go DTO's own check order: the rotation before the
-/// hotbar slot range, so a multiply-invalid payload reports the rotation.
 fn execute_place_block(
     case: &FrozenCase,
     input: &JsonMap,
@@ -199,8 +175,6 @@ fn execute_place_block(
     }
 }
 
-/// Executes one `select-hotbar` case, whose only payload bound is the slot
-/// range.
 fn execute_select_hotbar(
     case: &FrozenCase,
     input: &JsonMap,
@@ -236,13 +210,6 @@ fn execute_select_hotbar(
     }
 }
 
-/// Executes one `chunk-resync` case.
-///
-/// The dimension is an enumerated payload field, so an unknown one is an enum
-/// rejection rather than a range rejection. A dimension outside the `u8` width
-/// the Rust constructor takes has no constructible Rust value, so it is decided
-/// by the pre-construction classifier alone; a fitting unknown dimension is
-/// additionally proved against `Dimension::new`.
 fn execute_chunk_resync(
     case: &FrozenCase,
     input: &JsonMap,
@@ -258,8 +225,6 @@ fn execute_chunk_resync(
 
     match classified {
         Some(expected) => {
-            // Only a dimension the constructor can represent has an
-            // independent Rust verdict to check against the classifier.
             if let Ok(id) = u8::try_from(dimension) {
                 match ResyncIntent::try_new(id, chunk, have_revision) {
                     Err(error) if error == expected.error => {}
@@ -303,8 +268,6 @@ fn execute_chunk_resync(
     }
 }
 
-/// Executes one of the five ray intents, whose entire payload is the sequence
-/// and the two look angles.
 fn execute_ray(
     case: &FrozenCase,
     input: &JsonMap,
@@ -346,8 +309,6 @@ fn execute_ray(
     }
 }
 
-/// The five ray intents, which share one payload shape and one finite-angle
-/// rule but differ in their normalized category and their Go rule prefix.
 #[derive(Clone, Copy)]
 enum RayRule {
     TillSoil,
@@ -368,9 +329,6 @@ impl RayRule {
         }
     }
 
-    /// The Go rule prefix, which uses hyphens for these intents and an
-    /// underscore for `place_block`. The spelling is part of the frozen
-    /// vocabulary, so the two forms are pinned separately.
     fn rule_name(self) -> &'static str {
         match self {
             RayRule::TillSoil => "till-soil.finite_rotation",
@@ -392,20 +350,12 @@ impl RayRule {
     }
 }
 
-/// One classified rejection: its normalized category, its exact Go rule name,
-/// and the `DomainError` the matching constructor must return.
 struct Rejection {
     category: &'static str,
     rule: &'static str,
     error: DomainError,
 }
 
-/// Wraps one control payload in an envelope with the synthesized intake
-/// metadata.
-///
-/// The producer names only the sequence, so the tick, session and arrival
-/// index are the fixed zeros this adapter records. None of the three reaches
-/// the normalized projection.
 fn wrap(sequence: u64, command: Command) -> Result<CommandEnvelope, DomainError> {
     CommandEnvelope::try_new(CommandEnvelopeParts {
         tick: 0,
@@ -416,19 +366,15 @@ fn wrap(sequence: u64, command: Command) -> Result<CommandEnvelope, DomainError>
     })
 }
 
-/// Reads one required angle from its float-token text.
 fn required_angle(case: &FrozenCase, input: &JsonMap, key: &str) -> Result<f32, DispatchError> {
     let text = required_string(case, input, key)?;
     parse_f32_token(case, key, text)
 }
 
-/// Selects the one rejection a movement payload publishes: its rotation.
 fn player_input_rule(yaw: f32, pitch: f32) -> Option<Rejection> {
     finite_rotation(yaw, pitch, "player_input.finite_rotation")
 }
 
-/// Selects the placement rejection in the Go DTO's check order: the rotation,
-/// then the hotbar slot range.
 fn place_block_rule(yaw: f32, pitch: f32, slot: u8) -> Option<Rejection> {
     if let Some(rejection) = finite_rotation(yaw, pitch, "place_block.finite_rotation") {
         return Some(rejection);
@@ -443,7 +389,6 @@ fn place_block_rule(yaw: f32, pitch: f32, slot: u8) -> Option<Rejection> {
     None
 }
 
-/// Selects the hotbar-selection rejection: the slot range.
 fn select_hotbar_rule(slot: u8) -> Option<Rejection> {
     if slot >= HotbarSlot::COUNT {
         return Some(Rejection {
@@ -455,11 +400,6 @@ fn select_hotbar_rule(slot: u8) -> Option<Rejection> {
     None
 }
 
-/// Selects the resync rejection: an unknown dimension is an enum rejection.
-///
-/// Only the overworld and depths identifiers are in range, so both a negative
-/// and an above-`u8` value report the same normalized rule rather than a hard
-/// failure.
 fn chunk_resync_rule(dimension: i32) -> Option<Rejection> {
     if dimension == i32::from(Dimension::OVERWORLD.get())
         || dimension == i32::from(Dimension::DEPTHS.get())
@@ -473,12 +413,10 @@ fn chunk_resync_rule(dimension: i32) -> Option<Rejection> {
     })
 }
 
-/// Selects the shared finite-angle rejection one ray intent publishes.
 fn ray_rule(yaw: f32, pitch: f32, rule: &'static str) -> Option<Rejection> {
     finite_rotation(yaw, pitch, rule)
 }
 
-/// Reports the shared finite-rotation rejection under one exact rule name.
 fn finite_rotation(yaw: f32, pitch: f32, rule: &'static str) -> Option<Rejection> {
     if yaw.is_finite() && pitch.is_finite() {
         return None;
@@ -490,8 +428,6 @@ fn finite_rotation(yaw: f32, pitch: f32, rule: &'static str) -> Option<Rejection
     })
 }
 
-/// Builds the rejected movement projection from the parsed input, because a
-/// rejected Rust value has no getters to read.
 #[allow(clippy::too_many_arguments)]
 fn player_input_projection(
     sequence: u64,
@@ -519,7 +455,6 @@ fn player_input_projection(
     fields
 }
 
-/// Builds the rejected placement projection from the parsed input.
 fn place_block_projection(sequence: u64, yaw: f32, pitch: f32, slot: u8) -> JsonMap {
     let mut fields = JsonMap::new();
     fields.insert("sequence".to_string(), normalize_u64(sequence));
@@ -529,7 +464,6 @@ fn place_block_projection(sequence: u64, yaw: f32, pitch: f32, slot: u8) -> Json
     fields
 }
 
-/// Builds the rejected hotbar-selection projection from the parsed input.
 fn select_hotbar_projection(sequence: u64, slot: u8) -> JsonMap {
     let mut fields = JsonMap::new();
     fields.insert("sequence".to_string(), normalize_u64(sequence));
@@ -537,9 +471,6 @@ fn select_hotbar_projection(sequence: u64, slot: u8) -> JsonMap {
     fields
 }
 
-/// Builds the rejected resync projection from the parsed input. The dimension
-/// is rendered from the raw `i32`, so a value the Rust dimension type cannot
-/// represent still publishes the value the case named.
 fn chunk_resync_projection(
     sequence: u64,
     dimension: i32,
@@ -556,7 +487,6 @@ fn chunk_resync_projection(
     fields
 }
 
-/// Builds the rejected ray projection from the parsed input.
 fn ray_projection(sequence: u64, yaw: f32, pitch: f32) -> JsonMap {
     let mut fields = JsonMap::new();
     fields.insert("sequence".to_string(), normalize_u64(sequence));
@@ -565,12 +495,6 @@ fn ray_projection(sequence: u64, yaw: f32, pitch: f32) -> JsonMap {
     fields
 }
 
-/// Fails closed when the Go-rule classification and the Rust constructor
-/// disagree about one case input.
-///
-/// A disagreement is a contract conflict rather than a corpus expectation: it
-/// means one side's rule moved, so reporting `InvalidCase` stops the topic
-/// instead of publishing whichever side happened to be consulted first.
 fn classification_conflict(case: &FrozenCase, subject: &str, rule: &str) -> DispatchError {
     let classified = if rule.is_empty() { "accept" } else { rule };
     invalid_case(
@@ -587,9 +511,6 @@ fn command_control_execute_28_cases() {
     }
 }
 
-/// Proves the shared comparator actually compares semantic fields: the produced
-/// accepted result matches its frozen expectation, while the same actual value
-/// no longer matches once one normalized field is mutated.
 #[test]
 fn command_control_comparator_detects_semantic_mutation() {
     let executed = execute_topic(EXPECTED_COUNT, owns, execute).expect("execute topic");

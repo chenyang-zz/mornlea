@@ -14,7 +14,6 @@ pub fn resolve_mine(
     resolve_mine_checked(actor, control, view).map_err(MiningResolveFailure::into_raw)
 }
 
-/// Human completion keeps gameplay preflight separate from owned construction failures.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum MiningResolveFailure {
     Refused(RejectReason),
@@ -29,7 +28,6 @@ impl MiningResolveFailure {
         }
     }
 
-    // Only ray and structural preflight helpers may unwrap a semantic wire refusal.
     fn from_preflight(error: RuleReject) -> Self {
         match error {
             RuleReject::Wire(reason) => Self::Refused(reason),
@@ -38,7 +36,6 @@ impl MiningResolveFailure {
     }
 }
 
-/// The bounded trace must pass before an apparent gameplay refusal can escape.
 pub(crate) fn resolve_mine_checked(
     actor: ActorKey,
     control: &PlayerControl,

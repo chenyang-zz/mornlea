@@ -1,18 +1,3 @@
-//! Complete actor family assembly contract tests.
-//!
-//! The table pins the serial actor family assembly against the six accepted
-//! real per-kind providers over real committed observations: the six checked
-//! vectors combine into one coherent `actors@1` vector where retained order
-//! keys — never the parts order and never equal or absent source ticks —
-//! determine the interleaving; equal underlying bytes or digits behind
-//! different tagged identities never collide because the stable key carries
-//! the actor kind and the typed identity; one identity may legally carry
-//! several records (spawn, state, remove and reuse) while a removal without
-//! a live identity, a duplicate removal, two envelopes claiming one retained
-//! order slot, an envelope that disagrees with its record, a foreign epoch or
-//! revision, and a family count or frame byte cap plus one each reject the
-//! whole family with the previous output retained.
-
 use client::contracts::{
     ClientError, ClientLimits, ConfirmedRevision, FAMILY_ACTORS, FamilyKey, FamilyOperation,
     ObservationKey, RecordHeader, SessionEpoch,
@@ -47,13 +32,10 @@ use domain::{
 };
 use protocol::ServerPacket;
 
-/// The epoch every fixture mirror and observation key carries.
 const EPOCH: u64 = 7;
 
-/// The candidate frame revision the hand-built envelope fixtures rebase onto.
 const FRAME_REVISION: u64 = 10;
 
-/// A checked UUIDv4 identity whose raw byte order follows `first`.
 fn player_id(first: u8) -> PlayerId {
     let mut bytes = [0u8; 16];
     bytes[0] = first;
@@ -62,13 +44,10 @@ fn player_id(first: u8) -> PlayerId {
     PlayerId::try_from_bytes(bytes).expect("checked uuid v4 player identity")
 }
 
-/// A checked UUIDv4 companion identity whose raw bytes are the exact `bytes`
-/// given, so a player fixture can carry the same underlying byte pattern.
 fn companion_from(bytes: [u8; 16]) -> CompanionId {
     CompanionId::try_from_bytes(bytes).expect("checked uuid v4 companion identity")
 }
 
-/// A checked UUIDv4 player identity from the same raw byte pattern.
 fn player_from(bytes: [u8; 16]) -> PlayerId {
     PlayerId::try_from_bytes(bytes).expect("checked uuid v4 player identity")
 }
@@ -237,7 +216,6 @@ fn packet(event: Event) -> ServerPacket {
     ServerPacket::try_from(event).expect("publication converts to its packet")
 }
 
-/// An admitted real mirror provider with no observations yet.
 fn admitted_mirror() -> MirrorProvider {
     let epoch = SessionEpoch::try_new(EPOCH).expect("epoch");
     let mut provider =
@@ -246,8 +224,6 @@ fn admitted_mirror() -> MirrorProvider {
     provider
 }
 
-/// Commits one publication through the real mirror provider, so the retained
-/// observation queue carries the actual source keys and identity resolution.
 fn commit(provider: &mut MirrorProvider, event: Event) -> ConfirmedRevision {
     let next = provider.mirror().revision().get() + 1;
     let key = ObservationKey::try_new(
@@ -261,8 +237,6 @@ fn commit(provider: &mut MirrorProvider, event: Event) -> ConfirmedRevision {
     provider.commit(&staged).expect("committed observation")
 }
 
-/// The projection-view state owners a fixture keeps alive beside the
-/// borrowed mirror and observation queue.
 struct ViewFixture {
     input: InputProjectionState,
     player: PlayerProjectionState,
@@ -299,8 +273,6 @@ impl ViewFixture {
         }
     }
 
-    /// The candidate view of the provider's committed state: the next
-    /// revision the coherent frame would carry.
     fn view_of<'a>(&'a self, provider: &'a MirrorProvider) -> ProjectionView<'a> {
         let epoch = SessionEpoch::try_new(EPOCH).expect("epoch");
         let revision = ConfirmedRevision::new(provider.mirror().revision().get() + 1);
@@ -328,7 +300,6 @@ fn view_fixture() -> ViewFixture {
     )
 }
 
-/// The six provider vectors of one view, in the packet's provider order.
 fn provider_parts(view: &ProjectionView<'_>) -> [Vec<OrderedRecord<ActorRecord>>; 6] {
     [
         project_remote_player(view).expect("remote-player projection"),
@@ -340,8 +311,6 @@ fn provider_parts(view: &ProjectionView<'_>) -> [Vec<OrderedRecord<ActorRecord>>
     ]
 }
 
-/// Assembles the six real provider vectors of one committed fixture state
-/// under the supplied limits.
 fn assemble(
     fixture: &ViewFixture,
     provider: &MirrorProvider,
@@ -358,8 +327,6 @@ fn assemble(
     )
 }
 
-/// Tightened frozen-ceiling limits: every bound at its frozen value except
-/// the family record count and the frame byte cap.
 fn limits_with(family_records: usize, frame_bytes: usize) -> ClientLimits {
     let frozen = ClientLimits::try_new().expect("frozen limits");
     ClientLimits::try_new_with(
@@ -379,8 +346,6 @@ fn limits_with(family_records: usize, frame_bytes: usize) -> ClientLimits {
     .expect("tightened limits")
 }
 
-/// The exact minimal actors-only frame size of one assembled vector, through
-/// the accepted frame accounting the assembler itself uses.
 fn minimal_frame_size(records: &[ActorRecord]) -> usize {
     PresentationFrame::try_new(
         SessionEpoch::try_new(EPOCH).expect("epoch"),
@@ -398,8 +363,6 @@ fn minimal_frame_size(records: &[ActorRecord]) -> usize {
     .validated_size()
     .expect("checked size")
 }
-
-// --- hand-built envelope fixtures for sequences the mirror can never commit ---
 
 fn header(operation: FamilyOperation) -> RecordHeader {
     RecordHeader::try_new(
@@ -433,7 +396,6 @@ fn envelope(
     .expect("checked envelope")
 }
 
-/// A minimal checked passive upsert record for the hand-built sequences.
 fn passive_upsert(id: PassiveId) -> ActorRecord {
     ActorRecord::try_new(
         header(FamilyOperation::Upsert),
@@ -449,7 +411,6 @@ fn passive_upsert(id: PassiveId) -> ActorRecord {
     .expect("checked passive upsert record")
 }
 
-/// A minimal checked passive remove record for the hand-built sequences.
 fn passive_remove(id: PassiveId) -> ActorRecord {
     ActorRecord::try_new(
         header(FamilyOperation::Remove),
@@ -496,12 +457,6 @@ fn assemble_hand_built(
     )
 }
 
-// --- the table ---
-
-/// `all-six-kinds`: the six real providers' vectors of one committed view
-/// assemble into one family vector in actual observation order, every kind
-/// present exactly once, and the parts order — not the observation order —
-/// is free: a rotated parts array yields the identical vector.
 #[test]
 fn all_six_kinds_assemble_in_observation_order_any_parts_order() {
     let mut provider = admitted_mirror();
@@ -569,8 +524,6 @@ fn all_six_kinds_assemble_in_observation_order_any_parts_order() {
     assert_eq!(*assembled[4].id(), ActorId::Companion(companion));
     assert_eq!(*assembled[5].id(), ActorId::Drop(drop));
 
-    // The emitted vector is the unchanged record payload: the envelopes are
-    // stripped and nothing else about a record changes.
     let mut expected: Vec<OrderedRecord<ActorRecord>> = parts.concat();
     expected.sort_by(|left, right| {
         left.order()
@@ -583,8 +536,6 @@ fn all_six_kinds_assemble_in_observation_order_any_parts_order() {
         .collect();
     assert_eq!(assembled, expected, "records are emitted unchanged");
 
-    // A rotated parts array — the drop vector first — yields the identical
-    // output because retained order keys, not parts order, interleave.
     let rotated = [
         parts[5].clone(),
         parts[0].clone(),
@@ -604,10 +555,6 @@ fn all_six_kinds_assemble_in_observation_order_any_parts_order() {
     assert_eq!(assembled, rotated, "parts order never reorders the family");
 }
 
-/// `cross-kind collision impossible`: equal underlying digits behind the
-/// hostile, passive and projectile tags and equal underlying UUID bytes
-/// behind the player and companion tags stay distinct identities, because
-/// the stable key carries the actor kind and the typed identity.
 #[test]
 fn equal_underlying_digits_and_bytes_across_tags_stay_distinct() {
     let mut provider = admitted_mirror();
@@ -667,10 +614,6 @@ fn equal_underlying_digits_and_bytes_across_tags_stay_distinct() {
     );
 }
 
-/// `interleaving`: player, hostile and drop observations carrying one equal
-/// source tick — and one despawn carrying none — keep their private
-/// observation-key order after the merge; the output interleaves by actual
-/// source order instead of batching by topic.
 #[test]
 fn interleaved_equal_and_absent_ticks_keep_private_source_order() {
     let mut provider = admitted_mirror();
@@ -688,7 +631,6 @@ fn interleaved_equal_and_absent_ticks_keep_private_source_order() {
     );
     commit(&mut provider, drop_upserts_event(equal_tick, drop));
     commit(&mut provider, remote_despawn_event(player));
-    // Pure reader evidence: ingress suppresses the equal hostile tick; readers preserve input order.
     let mut observations = provider.observations().to_vec();
     observations.push(
         AcceptedObservation::try_new(
@@ -810,9 +752,6 @@ fn interleaved_equal_and_absent_ticks_keep_private_source_order() {
     );
 }
 
-/// `remove before reuse`: one identity legally carries several records — a
-/// spawn, its removal and the reuse spawn after it — in retained source
-/// order with one shared stable identity.
 #[test]
 fn remove_precedes_reused_identity_lifecycle() {
     let mut provider = admitted_mirror();
@@ -849,9 +788,6 @@ fn remove_precedes_reused_identity_lifecycle() {
     );
 }
 
-/// `misordered reuse`: a removal with no live identity — a remove-first
-/// envelope and a duplicated removal after the removal — rejects the whole
-/// family before any output exists.
 #[test]
 fn misordered_or_duplicate_removal_rejects_whole_family() {
     let id = PassiveId::try_new(77).expect("checked passive identity");
@@ -873,19 +809,10 @@ fn misordered_or_duplicate_removal_rejects_whole_family() {
     assert_eq!(error, ClientError::InvalidInput);
 }
 
-/// `ambiguous duplicate slot`: two envelopes claiming one retained order slot
-/// for one identity — the same observation key, record ordinal and stable key
-/// — are indistinguishable source observations. Repeated upserts of a live
-/// identity are legal and an upsert followed by its removal is legal, so in
-/// both rows below the duplicated slot alone is the malformation: the family
-/// rejects instead of letting the parts order silently decide the order of
-/// two records the retained keys cannot tell apart.
 #[test]
 fn duplicate_order_slot_rejects_whole_family() {
     let id = PassiveId::try_new(79).expect("checked passive identity");
 
-    // Two state samples of one live identity: legal in every other
-    // arrangement, malformed only because they share one order slot.
     let mut double_upsert = empty_parts();
     double_upsert[2] = vec![
         envelope(1, 0, passive_key(id), passive_upsert(id)),
@@ -895,9 +822,6 @@ fn duplicate_order_slot_rejects_whole_family() {
         .expect_err("two envelopes claiming one order slot reject");
     assert_eq!(error, ClientError::InvalidInput);
 
-    // An upsert and its removal in one slot cannot be ordered against each
-    // other — which came first is ambiguous — so the reuse walk alone would
-    // accept the pair and only the slot check rejects it.
     let mut upsert_remove = empty_parts();
     upsert_remove[2] = vec![
         envelope(1, 0, passive_key(id), passive_upsert(id)),
@@ -908,9 +832,6 @@ fn duplicate_order_slot_rejects_whole_family() {
     assert_eq!(error, ClientError::InvalidInput);
 }
 
-/// `kind/typed ID/dimension validation`: an envelope whose stable identity
-/// disagrees with the record it wraps — a foreign kind tag or a foreign
-/// dimension — rejects the whole family.
 #[test]
 fn envelope_identity_disagreeing_with_record_rejects() {
     let passive = PassiveId::try_new(88).expect("checked passive identity");
@@ -947,10 +868,6 @@ fn envelope_identity_disagreeing_with_record_rejects() {
     assert_eq!(error, ClientError::InvalidInput);
 }
 
-/// `coherent epoch and revision`: parts projected for one epoch and
-/// candidate revision assemble only under exactly that identity — a foreign
-/// epoch is stale and a foreign revision is incoherent, both without any
-/// partial output.
 #[test]
 fn foreign_epoch_or_revision_rejects_without_partial_output() {
     let mut provider = admitted_mirror();
@@ -986,9 +903,6 @@ fn foreign_epoch_or_revision_rejects_without_partial_output() {
     assert_eq!(incoherent, ClientError::InvalidInput);
 }
 
-/// `family count cap plus one`: an assembly at exactly the frozen family
-/// record count publishes, one record more is a typed capacity rejection,
-/// and the caller's retained previous output stays exactly as it was.
 #[test]
 fn family_count_cap_plus_one_retains_old_output() {
     let mut provider = admitted_mirror();
@@ -1027,9 +941,6 @@ fn family_count_cap_plus_one_retains_old_output() {
     assert_eq!(old[2].id(), &ActorId::Passive(third));
 }
 
-/// `frame byte cap plus one`: an assembly whose minimal actors-only frame
-/// exactly fits the frame byte cap publishes, one record more is a typed
-/// capacity rejection, and the retained previous output stays intact.
 #[test]
 fn frame_byte_cap_plus_one_retains_old_output() {
     let mut provider = admitted_mirror();

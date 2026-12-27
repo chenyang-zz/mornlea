@@ -175,8 +175,6 @@ fn shard_velocity(
     ]
 }
 
-/// Horizon `rangedAttackUncertainty` (`undead.rs:285`): `14 - 4 * difficulty_level`
-/// (`Easy = 10`, `Normal = 6`, `Hard = 2`) scaled by `0.0075` rad/component.
 fn shot_spread(seed: i64, tick: u64, id: u64, difficulty: SurvivalDifficulty) -> (f32, f32) {
     let uncertainty = (14.0 - 4.0 * difficulty_level(difficulty)).max(0.0);
     let bound = uncertainty * SPREAD_PER_UNCERTAINTY;

@@ -4,11 +4,6 @@ pub(super) fn valid_dimension(dimension: i32) -> bool {
     matches!(dimension, OVERWORLD | DEPTHS)
 }
 
-/// Rejects a save that could never be read back, before any allocation.
-///
-/// Key and revision admission stay here. Section, drop, furnace, chest, and
-/// active-container checks are the same `validate_chunk` path decode uses, so
-/// an encoder cannot publish a chunk the decoder would reject.
 pub(super) fn validate_save(save: &ChunkSave) -> StorageResult<()> {
     if save.revision == 0 {
         return Err(corrupt("chunk revision", "zero revision"));
@@ -22,7 +17,6 @@ pub(super) fn validate_save(save: &ChunkSave) -> StorageResult<()> {
     validate_chunk(&save.chunk)
 }
 
-/// Rejects a chunk whose fixed slot arrays have the wrong length.
 fn validate_chunk_shape(chunk: &Chunk) -> StorageResult<()> {
     if chunk.sections.len() != SECTIONS_PER_CHUNK {
         return Err(corrupt(
@@ -51,13 +45,8 @@ fn validate_chunk_shape(chunk: &Chunk) -> StorageResult<()> {
     Ok(())
 }
 
-/// Rejects a chunk that decodes but could not have been a live chunk: every
-/// section snapshot must be a loadable container, and every active furnace or
-/// chest slot must point at a matching block inside the chunk.
 pub(super) fn validate_chunk(chunk: &Chunk) -> StorageResult<()> {
     validate_chunk_shape(chunk)?;
-    // One domain section per snapshot. Active containers read `block_at`
-    // instead of scanning the 98,304 cells into a dense buffer.
     let mut sections = Vec::with_capacity(chunk.sections.len());
     for (index, snapshot) in chunk.sections.iter().enumerate() {
         sections.push(checked_section(snapshot).map_err(|err| match err {
@@ -137,7 +126,6 @@ pub(super) fn validate_chunk(chunk: &Chunk) -> StorageResult<()> {
     Ok(())
 }
 
-/// Reports whether the output slot is empty or holds a smelting product.
 pub(super) fn valid_furnace_output(stack: ItemStack) -> bool {
     if !stack.is_valid() {
         return false;
@@ -145,8 +133,6 @@ pub(super) fn valid_furnace_output(stack: ItemStack) -> bool {
     stack.item == ITEM_NONE || domain::is_smelting_product(stack.item)
 }
 
-/// Splits a compact chunk block index into a section index and a linear index
-/// inside that section, or reports that it lies outside the chunk.
 pub(super) fn split_block_index(index: u32) -> Option<(usize, usize)> {
     let index = index as usize;
     if index >= SECTIONS_PER_CHUNK * BLOCKS_PER_SECTION {

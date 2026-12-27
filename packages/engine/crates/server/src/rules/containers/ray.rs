@@ -1,9 +1,5 @@
 use super::*;
 
-/// The observation basis the open needs: an active actor record with its
-/// current pose and dimension, plus the environment tunables. A missing actor
-/// or environment refuses exactly like the accepted resolvers treat an
-/// unavailable authority basis.
 pub(super) struct ActorBasis {
     pub(super) dimension: Dimension,
     pub(super) eye: [f32; 3],
@@ -30,7 +26,6 @@ pub(super) fn actor_basis(
         reach: environment.tunables.interaction_reach(),
     })
 }
-/// One classified ray hit: the full observation of the first interaction target.
 pub(super) struct RayHit {
     pub(super) observed: BlockObservation,
 }
@@ -38,11 +33,6 @@ pub(super) enum RayFailure {
     Unavailable,
     Invalid,
 }
-/// Walks the numerical ray kernel batch by batch and classifies every
-/// traversed cell against the authority view, the same walk the accepted
-/// resolvers perform: an unobserved cell refuses because the authority cannot
-/// certify geometry it has not observed. Fluids and open doors pass through
-/// under the shared interaction classifier. No hit within reach reports empty.
 pub(super) fn cast_ray(
     view: &AuthorityReadView<'_>,
     dimension: Dimension,

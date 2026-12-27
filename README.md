@@ -1,9 +1,8 @@
 # Mornlea
 
 <p align="center">
-  <img src="https://img.shields.io/badge/Go-1.26-00ADD8" alt="Go 1.26">
   <img src="https://img.shields.io/badge/Rust-1.97.1-f74c00" alt="Rust 1.97.1">
-  <img src="https://img.shields.io/badge/client-macOS-9cf" alt="macOS client">
+  <img src="https://img.shields.io/badge/Godot-4.7.2-478cbf" alt="Godot 4.7.2">
   <a href="docs/notes/compatibility.md#current-version-matrix"><img src="https://img.shields.io/badge/versions-compatibility%20matrix-blue" alt="version matrix"></a>
   <img src="https://img.shields.io/badge/license-MIT-green" alt="MIT">
 </p>
@@ -12,7 +11,7 @@ English · [简体中文](README.zh.md)
 
 Mornlea is an independent voxel survival game. It has its own client, authoritative server, world format, and binary protocol. It does not speak the Minecraft protocol, and it does not load Minecraft saves or Mojang assets.
 
-Local play and LAN play use the same login and simulation path. The server decides world and player outcomes. The client keeps mirrors, prediction, and presentation.
+Local play and TCP play use the same login and simulation path. The server decides world and player outcomes. The client keeps mirrors, prediction, and presentation.
 
 Current contract versions (protocol, save schemas, engine ABI, benchmark scenario) are listed in one place: the [version matrix](docs/notes/compatibility.md#current-version-matrix).
 
@@ -22,11 +21,11 @@ Current contract versions (protocol, save schemas, engine ABI, benchmark scenari
 
 **Survival.** Break and place blocks, tools with durability, personal 2×2 crafting and a 3×3 workbench, furnaces, and chests. Farm wheat, potatoes, and carrots. Hunger, food, oxygen, health, fall damage, and iron armor are server-authoritative. Combat includes swords, bows, and two hostile kinds (nightwalkers and bone throwers), plus passive cattle. Hold Shift to sneak and double-tap `W` to sprint. A new player starts with an empty inventory. World difficulty is `peaceful`, `normal`, or `hard`.
 
-**Multiplayer.** Ordinary single-player starts an in-process server. `mornlea-server` is a headless TCP server for a trusted LAN: no authentication or encryption, at most 8 players, and no in-game server browser. Connect with `--connect`.
+**Multiplayer.** `mornlea-server` (`packages/engine/crates/server`) is the Rust authoritative headless TCP server: no authentication or encryption, at most 8 players, and no in-game server browser. Currently it binds loopback addresses for local runs.
 
-**Companions.** The Go server can run up to four named companions and their `go_to`, `follow`, `mine`, and `place` tasks. An optional Python service plans and speaks; it cannot write the world by itself.
+**Companions.** The Rust server can run up to four named companions and their `go_to`, `follow`, `mine`, and `place` tasks. An optional Python service (`packages/agent`) plans and speaks; it cannot write the world by itself.
 
-**Client.** On macOS the default client is `mornlea`: a Rust wgpu renderer, an in-process WebView menu (main menu, settings, loading, pause), and a WebView HUD. `F5` cycles first person, third person behind, and third person in front. `apps/mornlea-godot` is an optional desktop pilot and is not what `make run` starts.
+**Client.** The desktop client is the Godot + pure Rust (`godot-rust`) application in `apps/mornlea-godot`, driven by `packages/engine/crates/godot` and `packages/engine/crates/client`. In the current phase it targets CPU-only software rendering.
 
 ## Screenshots
 
@@ -40,52 +39,43 @@ Headless visual baselines, 640×360. They are the tracked world scenes, not a li
 
 ## Requirements
 
-- macOS for the graphical client. The client entry point is built with Darwin constraints and is exercised mainly on Apple Silicon.
-- Go 1.26.
 - Rust 1.97.1 from rustup. The pin is `packages/engine/rust-toolchain.toml`.
-- A C toolchain and CGO. On macOS that is Xcode Command Line Tools:
+- A C/C++ toolchain. On macOS that is Xcode Command Line Tools:
 
 ```bash
 xcode-select --install
 ```
 
 - Make.
-- Python 3.12 and `uv` only if you enable the companion agent.
-- Godot 4.7.2 only if you work on the optional pilot. See [apps/mornlea-godot/README.md](apps/mornlea-godot/README.md).
-
-Linux can build the headless server with `make build-linux-server`. That target does not produce the graphical client.
+- Python 3.12 and `uv` for repository audits (`packages/audit`) and the optional companion agent (`packages/agent`).
+- Godot 4.7.2 Standard for the desktop client. See [apps/mornlea-godot/README.md](apps/mornlea-godot/README.md).
 
 ## Quick start
 
 ```bash
 git clone https://github.com/chenyang-zz/mornlea.git
 cd mornlea
-make run
+make rust
+make godot-build
 ```
 
-The first launch generates terrain inside the view distance and is slower than later launches. The default save is `worlds/default`.
-
-```bash
-make run ARGS="--world worlds/demo"
-```
-
-`make run` builds the pinned Rust libraries, then starts the client. Do not mix a binary with a `engine` library from another build.
+`make rust` builds and stages the pinned Rust `engine` library. `make godot-build` builds and verifies the debug and release Godot GDExtension.
 
 ## Usage
 
-Local play opens a main menu, then an in-process world. Remote play skips that local world:
+Start the Rust authoritative server on loopback in one terminal:
 
 ```bash
-make rust
-go run ./packages/server/cmd/mornlea-server --listen :25565 --world worlds/lan --seed 42 --max-players 8
-go run ./packages/client/cmd/mornlea --connect 127.0.0.1:25565 --name PlayerA
+rustup run 1.97.1 cargo run --locked --manifest-path packages/engine/Cargo.toml -p server --bin mornlea-server -- --serve --world worlds/rust-local --listen 127.0.0.1:25565
 ```
 
-`--seed` applies only when the world directory is created. `--max-players` accepts `1..8`. Do not expose this TCP port to the public internet. More server flags, including `--difficulty`, are in [docs/notes/lan-server.md](docs/notes/lan-server.md).
+Then connect with the Godot desktop client. On macOS (software renderer):
 
-`make build` places both executables and their Rust libraries in `bin/`. It copies the license, attribution, and provenance for the embedded Pastelcraft textures to `bin/third-party/pastelcraft/`.
+```bash
+scripts/godot/macos-cpu.sh -- --mornlea-rust-server=127.0.0.1:25565
+```
 
-`make build-linux-server` writes the Linux amd64 headless server and an adjacent `bin/libmornlea_engine.so`. Ship those two files together.
+On Linux with Mesa `llvmpipe`, or to export a Linux x86_64 bundle with `make godot-export-linux`, see [apps/mornlea-godot/README.md](apps/mornlea-godot/README.md). More server flags are in [docs/notes/lan-server.md](docs/notes/lan-server.md).
 
 ### Controls
 
@@ -110,23 +100,21 @@ Inventory clicks can move a whole stack, split a stack, or quick-move it. The se
 
 ## Project structure
 
-The repository root is not a Go module. `go.work` lists five Go modules. Go import paths still use the prefix `github.com/channing771/mornlea/packages/<unit>` even though the GitHub repository is `chenyang-zz/mornlea`.
+The legacy Go workspace and transitional `client_legacy` crate have been retired. Active code lives in Rust, Godot, and Python packages:
 
 ```text
 packages/
-  contracts/   JSON contracts shared by Go and Python
-  shared/      domain types, physics, network, world, engine ABI bridge
-  server/      authoritative simulation, fluids, storage, mornlea-server
-  client/      mirrors, prediction, CPU-side render prep, mornlea
-  tools/       perfcheck, agent board, and other dev tools
-  audit/       architecture gates
-  engine/      Rust workspace: engine, client, and migration crates
+  engine/      Rust workspace: domain, engine, world, protocol, storage, client, server, godot
+  contracts/   JSON contracts shared by Rust and Python (companion-agent)
   agent/       optional Python companion agent
+  audit/       architecture and repository governance audits
 apps/
-  mornlea-godot/   optional Godot desktop pilot
+  mornlea-godot/   Godot + pure Rust (godot-rust) desktop client
+assets/
+  packs/pastelcraft/   default Pastelcraft texture subset and notices
 ```
 
-Today, Go owns the live server, protocol session used by the default client, and storage. `engine` is the numerical kernel (mesh, light, collision, raycast, physics, worldgen, fluids). The transitional `client_legacy` crate has been retired. Go does not call WebGPU. The Rust domain, protocol, and storage crates, and the Godot app, are migration work. The intended end state is described in [docs/architecture-target.md](docs/architecture-target.md); the running system is described in [docs/architecture.md](docs/architecture.md).
+Rust owns the authoritative server, protocol, storage, client core, Godot `godot-rust` presentation extension, and numerical kernel `engine` (mesh, light, collision, raycast, physics, worldgen, fluids, pathfinding). The running architecture is described in [docs/architecture.md](docs/architecture.md), and the target end state is described in [docs/architecture-target.md](docs/architecture-target.md).
 
 ## Documentation
 
@@ -151,17 +139,16 @@ Several player notes are written in Chinese.
 | Command | What it does |
 | --- | --- |
 | `make help` | List Makefile targets |
-| `make run` | Build Rust libraries and start the macOS client |
-| `make build` | Package both executables, the Rust engine library and the Pastelcraft notices |
 | `make install-hooks` | Enable [local pre-commit checks](docs/continuous-integration.md) once per clone |
 | `make check-changed` | Run tests for the changes in your working tree |
-| `make build-linux-server` | Linux amd64 headless server plus `libmornlea_engine.so` |
-| `make rust` | Build the pinned Rust cdylibs |
+| `make rust` | Build and stage the pinned Rust `engine` library |
 | `make install-rust-cache` | Enable the optional [Rust cache across worktrees](docs/notes/test-quickstart.md#rust-worktree-cache) once per user |
 | `make rust-cache-stats` | Show cache hits and disk usage |
-| `make visual-check` | Compare headless frames with the visual baselines |
+| `make godot-build` | Build and verify the debug and release Godot GDExtension |
+| `make godot-check` | Load the Godot project headlessly |
+| `make godot-export-linux` | Export and verify the Linux x86_64 desktop bundle |
 | `make companion-agent-check` | Python format, lint, types, and unit tests |
-| `make companion-agent-integration` | Go/Python process contract, no external network |
+| `make companion-agent-integration` | Rust/Python process contract, no external network |
 
 [Project standards](AGENTS.md)
 
@@ -169,4 +156,4 @@ Several player notes are written in Chinese.
 
 The project is [MIT](LICENSE).
 
-The embedded default block textures are a renamed subset of [Pastelcraft](https://modrinth.com/resourcepack/pastelcraft) by XradicalD (Square Dreams), also MIT. Attribution is in [packages/client/assets/packs/pastelcraft/ATTRIBUTION.md](packages/client/assets/packs/pastelcraft/ATTRIBUTION.md). Unmapped layers fall back to procedural textures.
+The embedded default block textures are a renamed subset of [Pastelcraft](https://modrinth.com/resourcepack/pastelcraft) by XradicalD (Square Dreams), also MIT. Attribution is in [assets/packs/pastelcraft/ATTRIBUTION.md](assets/packs/pastelcraft/ATTRIBUTION.md). Unmapped layers fall back to procedural textures.

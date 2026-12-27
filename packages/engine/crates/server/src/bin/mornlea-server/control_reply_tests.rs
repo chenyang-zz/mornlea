@@ -3,8 +3,6 @@ use super::control::write_control_reply;
 use std::io::{self, Read, Write};
 use std::time::{Duration, Instant};
 
-/// Models a partial socket write that consumes the absolute deadline;
-/// the control owner must stop before asking the socket to write again.
 struct DeadlineConsumingSocket {
     deadline: Instant,
     writes: usize,

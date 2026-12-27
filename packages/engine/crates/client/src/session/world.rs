@@ -1,6 +1,3 @@
-//! Immutable compact block ownership shared by prediction, preparation and prompts.
-//! Only mirror admission replaces a column; readers never maintain a second world.
-
 mod section;
 
 use self::section::{ConfirmedSection, section_bytes, unpack_section};
@@ -50,9 +47,7 @@ impl SectionRevisions {
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct ChunkContent {
     sections: Box<[Arc<ConfirmedSection>; 24]>,
-    // Heights count every non-air block and publish with the immutable sections.
     heights: [i16; 256],
-    // Metadata revisions cannot replace the identity of held block content.
     revision: u64,
     revisions: SectionRevisions,
     pub(super) bytes: usize,
@@ -121,7 +116,6 @@ impl ChunkContent {
     fn charge<'a>(
         sections: impl Iterator<Item = &'a PalettedSection>,
     ) -> Result<usize, ClientError> {
-        // Reserve a full sparse tree node per entry, including its key and edges.
         let mut bytes =
             512 + std::mem::size_of::<Self>() + std::mem::size_of::<[Arc<ConfirmedSection>; 24]>();
         for section in sections {
@@ -133,7 +127,6 @@ impl ChunkContent {
     }
 }
 
-// Validate the entire horizontal neighborhood before allocating mesh input.
 fn mesh_columns(dimension: Dimension, chunk: ChunkPos) -> Result<[(u8, i64, i64); 9], ClientError> {
     let mut keys = [(dimension.get(), 0, 0); 9];
     for cx in 0..3 {
@@ -153,8 +146,6 @@ fn mesh_columns(dimension: Dimension, chunk: ChunkPos) -> Result<[(u8, i64, i64)
 }
 
 impl WorldConfirmed {
-    /// Only a known, single-valued air section is safe to omit before
-    /// materializing its neighborhood. Unloaded columns remain barriers.
     pub(crate) fn single_air(&self, dimension: Dimension, section: SectionKey, air: u16) -> bool {
         let chunk = section.chunk();
         self.content
@@ -193,7 +184,6 @@ impl WorldConfirmed {
                     .map_err(|_| ClientError::InvalidInput)?;
             }
         }
-        // Allocate on the heap without constructing the native arrays on the stack.
         let mut blocks = Vec::new();
         blocks
             .try_reserve_exact(110592)
@@ -265,7 +255,6 @@ impl WorldConfirmed {
         Ok((view, summary))
     }
 
-    /// Metadata-only columns never enter the scheduler's content invalidation signature.
     pub(crate) fn mesh_neighborhood(
         &self,
         dimension: Dimension,
@@ -460,8 +449,6 @@ impl WorldConfirmed {
                 let old = heights[column];
                 heights[column] = top;
                 if old != top {
-                    // A roof edit can change the direct sky seed many sections
-                    // below it. Compare the height as seen by each 48-cell solve.
                     for si in 0..24 {
                         let origin = MIN_Y + 16 * si as i32;
                         let relative = |height: i16| (i32::from(height) - origin).clamp(-17, 31);

@@ -1,6 +1,3 @@
-//! Consumer contract doubles prove receipts and ownership, not an actual outbox.
-//! Factory cases separately exercise the existing canonical protocol encoder.
-
 use std::collections::{BTreeMap, VecDeque};
 
 use domain::{
@@ -85,8 +82,6 @@ impl PublicationDouble {
     }
 }
 
-// This executing double owns only phase/open flags and two queued frame owners.
-// It neither implements nor qualifies the authority or transport provider.
 impl PreparedPublicationPort for PublicationDouble {
     fn enqueue_prepared(
         &mut self,

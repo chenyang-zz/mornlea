@@ -1,4 +1,3 @@
-//! Borrowed real owners drive requests; successful paths never offer manually.
 use domain::{ChunkPos, Dimension};
 use server::core::{acquisition::LiveChunkPhase, generation_worker::GenerationPool};
 use server::store::{
@@ -699,8 +698,6 @@ fn closed_authority_retains_completion_without_permanent_fault_and_stop_is_idemp
     assert!(loads.cancels.is_empty());
 }
 
-// Panic cleanup releases any held backend first, then explicitly closes its
-// owner. Only the observed successful close below qualifies a joined owner.
 struct StoreGuard<B: DiskBackend> {
     owner: AutosaveScheduler<B>,
     release: Option<Release>,
@@ -847,8 +844,6 @@ fn actual_missing_load_then_native_generation_has_pending_and_ready_durability()
     let loaded = drive_until_empty(&mut driver, &mut state, &mut store.owner, &mut pool.owner);
     let missing_tick = state.advance_tick(TickBudget::full());
     let missing_phase = state.live_chunk_facts(key(0)).unwrap().phase;
-    // These real native jobs make the driver's job follow existing CPU work;
-    // they are not a deterministic held-native integration gate.
     let warm: Vec<_> = (0..7)
         .map(|_| pool.owner.start_generation(key(1), 1).unwrap())
         .collect();
@@ -1084,7 +1079,6 @@ impl Drop for Release {
         self.open();
     }
 }
-// This gates entry to the real DiskStore load, not a native read syscall.
 struct HeldDisk {
     disk: DiskStore,
     entered: mpsc::SyncSender<()>,
@@ -1566,8 +1560,6 @@ fn prematurely_consumed_alias_returns_stale_completion_without_repolling() {
         .start_load(&mut state, &mut loads, key(0), deadline())
         .unwrap();
     let original = state.live_chunk_facts(key(0)).unwrap();
-    // Only this negative ownership fixture prematurely consumes a driver's
-    // alias. Real-provider success recipes never deliver events manually.
     state
         .offer_acquired(AcquiredChunkEvent::Load {
             key: key(0),
@@ -1619,8 +1611,6 @@ fn current_key_duplicate_across_sources_refuses_before_provider_start() {
         .start_load(&mut state, &mut loads, key(0), deadline())
         .unwrap();
     let generation = state.live_chunk_facts(key(0)).unwrap().generation;
-    // Premature settlement is an ownership fault fixture. Its stale driver
-    // record must still fence the key before another source can start it.
     state
         .offer_acquired(AcquiredChunkEvent::Load {
             key: key(0),
@@ -1641,14 +1631,6 @@ fn current_key_duplicate_across_sources_refuses_before_provider_start() {
     assert_eq!(driver.pending_generations(), 0);
 }
 
-// ---------------------------------------------------------------------------
-// Appended source acquisition lifecycle cases: real Disk owners, one real
-// Memory login and the automatic acquisition caller only. No manual wants,
-// driver starts or offered completions exist below, and every helper above
-// stays byte-for-byte unchanged.
-// ---------------------------------------------------------------------------
-
-/// Frozen clock for the appended Memory login recipe.
 struct SourceAcquisitionClock(Instant);
 impl Clock for SourceAcquisitionClock {
     fn monotonic(&self) -> Instant {
@@ -1659,7 +1641,6 @@ impl Clock for SourceAcquisitionClock {
     }
 }
 
-/// One fully decoded Memory frame; partial reads never settle.
 fn source_acquisition_decode(bytes: &[u8], state: protocol::State) -> protocol::ServerPacket {
     use protocol::{ProtocolCodec, read_frame_ref};
     let frame = read_frame_ref(bytes).unwrap();
@@ -1670,7 +1651,6 @@ fn source_acquisition_decode(bytes: &[u8], state: protocol::State) -> protocol::
         .unwrap()
 }
 
-/// Next inbound Memory frame with a bounded wait.
 fn source_acquisition_receive(
     transport: &mut server::transport::memory::MemoryTransport,
     id: ConnectionId,
@@ -1755,19 +1735,11 @@ fn source_acquisition_memory_login(
     (login, transport, connection, session, clock)
 }
 
-/// The retired source owner's already-started held loads survive retirement
-/// while its queued view key is forgotten: the eight started view loads stay
-/// pending against the real held Disk backend, the queued ninth view key
-/// drops to zero at retire, and after the gate opens the
-/// same resident saved body finishes installed and unloads off-tick without
-/// any generation for the forgotten missing neighbors.
 #[test]
 fn source_acquisition_actual_forget_queued_and_keep_started() {
     use server::core::source_acquisition::{SourceAcquisition, SourceChunkKind};
     let root = Root::new();
     let expected = slotted_chunk();
-    // The initial ordinary background Disk owner saves the real body and
-    // admits the Memory login; the HeldDisk backend never gates this login.
     let mut initial = StoreGuard::new(store(&root));
     save(&mut initial.owner, key(0), expected.clone());
     let mut state = AuthorityState::try_new_with_metadata(
@@ -1779,14 +1751,9 @@ fn source_acquisition_actual_forget_queued_and_keep_started() {
     .unwrap();
     state.enable_source_player_restoration(1).unwrap();
     state.enable_live_chunks().unwrap();
-    // The missing player save is fine: the login settles with the default
-    // body, never a manually prepared session.
     let (_login, _transport, _connection, session, _clock) =
         source_acquisition_memory_login(&mut initial.owner, &mut state);
-    // The Memory session is really admitted without any authority tick yet.
     assert_eq!(state.next_tick(), 0);
-    // Close the initial owner to release the Disk world lease before the
-    // same tree reopens inside the held backend.
     initial.finish().unwrap();
     let (entered_tx, entered) = mpsc::sync_channel(8);
     let release = Release(Arc::new((Mutex::new(false), Condvar::new())));
@@ -1798,7 +1765,6 @@ fn source_acquisition_actual_forget_queued_and_keep_started() {
         threads,
     };
     let mut store = StoreGuard::new(scheduler(disk));
-    // A cloned Release inside the guard guarantees the hold unblocks on panic.
     store.release = Some(Release(release.0.clone()));
     let mut pool = PoolGuard::new();
     let mut acquisition = SourceAcquisition::new();
@@ -1811,14 +1777,9 @@ fn source_acquisition_actual_forget_queued_and_keep_started() {
             deadline(),
         )
         .expect("first automatic acquisition tick");
-    // Only real wants exist here: with no saved current player body the view
-    // interest is nine plain view keys — eight started loads (one of them the
-    // saved key 0 body) and one queued view key, no manual input at all.
     assert_eq!(first.started.len(), 8);
     assert_eq!(first.queued, 1);
     assert_eq!(acquisition.pending_loads(), 8);
-    // The next advance dispatches the real job; the held backend entry is the
-    // authoritative proof the actual Disk load is held mid-flight.
     acquisition
         .advance(
             &mut state,
@@ -1832,13 +1793,7 @@ fn source_acquisition_actual_forget_queued_and_keep_started() {
         entered.recv_timeout(Duration::from_secs(10)).is_ok(),
         "actual Disk entry hold"
     );
-    // Retire the real session before any further automatic tick: the queued
-    // candidate is forgotten while the started loads stay pending, with no
-    // fabricated cancellation of the in-flight work.
     state.retire(session, CloseReason::PeerGone).unwrap();
-    // The retire is not a synchronous prune callback: the next real automatic
-    // tick forgets the queued candidate while the started held loads stay
-    // pending, with no fabricated cancellation of the in-flight work.
     let pruned = acquisition
         .advance(
             &mut state,
@@ -1865,7 +1820,6 @@ fn source_acquisition_actual_forget_queued_and_keep_started() {
             )
             .expect("post-release automatic acquisition tick");
         assert_eq!(report.queued, 0);
-        // Forgotten missing neighbors never turn into generations.
         assert!(
             report
                 .started
@@ -1897,17 +1851,12 @@ fn source_acquisition_actual_forget_queued_and_keep_started() {
         ),
         (LiveChunkPhase::Unloading, false, 9, 9)
     );
-    // The finished held owner's resident body stays installed off-tick; the
-    // retired session keeps that durable resident and publishes nothing.
     assert_eq!(materialized(&state, key(0)), expected);
     assert_eq!(state.session(session).unwrap().phase, SessionPhase::Retired);
     assert!(
         report.publication.events.is_empty(),
         "no routed publication after retirement"
     );
-    // Test-only cleanup: latch the real scheduler backpressure so the drain
-    // settles the started provider jobs without any new start, qualifying
-    // the borrowed owners' close.
     drain_acquisition_providers(
         &mut state,
         &mut store.owner,
@@ -1921,11 +1870,6 @@ fn source_acquisition_actual_forget_queued_and_keep_started() {
     drop(release);
 }
 
-/// The automatic acquisition caller refuses an inline store mailbox before
-/// any provider work: the advance fails with the typed store field, the
-/// counted backend records zero loads and the authority stays unticked with
-/// no target facts. The inline backend is still a real Disk owner, so a bug
-/// that drove it would answer quickly rather than block the test.
 #[test]
 fn source_acquisition_actual_inline_refused() {
     use domain::CompanionId;
@@ -1965,8 +1909,6 @@ fn source_acquisition_actual_inline_refused() {
         .register_source_companion(id, ChunkPos::new(0, 0), None)
         .unwrap();
     let mut acquisition = SourceAcquisition::new();
-    // SourceAcquisitionTick carries no Debug, so the success branch is
-    // refused by match instead of unwrap_err.
     let refused = acquisition.advance(
         &mut state,
         &mut store.owner,
@@ -1993,21 +1935,11 @@ fn source_acquisition_actual_inline_refused() {
     pool.finish().unwrap();
 }
 
-/// The automatic acquisition caller consumes the real scheduler backpressure
-/// latch: with the ceiling exceeded the retained FIFO candidate starts
-/// nothing, and only a strictly-below-threshold poll_tick that clears the
-/// latch lets the same original candidate start its single load. The
-/// authority here is a documented stats-only double, so this qualifies latch
-/// consumption only, never the automatic save producer.
 #[test]
 fn source_acquisition_scheduler_backpressure_retains_fifo() {
     use domain::CompanionId;
     use server::core::source_acquisition::{SourceAcquisition, SourceChunkKind, SourceChunkStart};
 
-    /// Stats-only save authority double: empty selection, no-op dirty
-    /// return, a zeroed completion acknowledgment, the configurable unsaved
-    /// byte estimate the latch reads and the frozen immutable metadata
-    /// snapshot. It is not an automatic Save producer.
     struct StatsAuthority {
         estimated_unsaved_bytes: usize,
     }
@@ -2091,8 +2023,6 @@ fn source_acquisition_scheduler_backpressure_retains_fifo() {
             deadline(),
         )
         .expect("backpressured automatic acquisition tick");
-    // The wanted candidate is retained FIFO with zero starts and no target
-    // facts while the real latch is set.
     assert!(held.started.is_empty());
     assert!(held.queued >= 1);
     assert!(acquisition.pending_candidates() > 0);
@@ -2113,7 +2043,6 @@ fn source_acquisition_scheduler_backpressure_retains_fifo() {
             deadline(),
         )
         .expect("released automatic acquisition tick");
-    // The original retained candidate starts its single load first.
     assert_eq!(
         released.started,
         vec![SourceChunkStart {
@@ -2121,8 +2050,6 @@ fn source_acquisition_scheduler_backpressure_retains_fifo() {
             kind: SourceChunkKind::Load,
         }]
     );
-    // Test-only cleanup: latch the real scheduler backpressure again so the
-    // started load settles without any new start, qualifying the close.
     drain_acquisition_providers(
         &mut state,
         &mut store.owner,
@@ -2131,18 +2058,10 @@ fn source_acquisition_scheduler_backpressure_retains_fifo() {
         3,
         options().create,
     );
-    // Close the real owners even with a metadata save still pending.
     store.finish().unwrap();
     pool.finish().unwrap();
 }
 
-/// Test-only cleanup between the frozen business assertions and the borrowed
-/// owners' close: a stats-only `SaveAuthority` double (empty selection, no-op
-/// dirty return, zeroed acknowledgment and a `usize::MAX` unsaved estimate)
-/// latches the real scheduler backpressure on one finite tick, then bounded
-/// automatic advances poll the already-started provider jobs to settlement
-/// without admitting any new start. Retained unstarted candidates are not
-/// provider ownership, so the loop never waits on the candidate FIFO.
 fn drain_acquisition_providers<B: DiskBackend>(
     state: &mut AuthorityState,
     store: &mut AutosaveScheduler<B>,

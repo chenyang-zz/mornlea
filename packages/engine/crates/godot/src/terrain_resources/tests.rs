@@ -9,8 +9,6 @@ use crate::mesh_worker::SectionId;
 use crate::quad_decode::{ExpandedVertex, QUAD_INDICES, SectionGeometry, SurfaceGeometry};
 use godot::prelude::*;
 
-/// One scripted renderer plus its shared script handle: the
-/// seam-test assembly of this suite.
 fn scripted_renderer() -> (TerrainRenderer, ScriptedBackend) {
     ScriptedBackend::scripted_renderer()
 }
@@ -26,8 +24,6 @@ fn vertex(layer: u16) -> ExpandedVertex {
     }
 }
 
-/// One surface of `quads` quads; zero quads is the empty class the
-/// table must skip.
 fn quad_surface(layer: u16, quads: usize) -> SurfaceGeometry {
     SurfaceGeometry {
         vertices: vec![vertex(layer); quads * 4],
@@ -55,7 +51,6 @@ fn section(dimension: u32, x: i32, revision: u64) -> SectionId {
     }
 }
 
-/// The instance origin the table must place one section at.
 fn expected_origin(id: SectionId) -> Transform3D {
     Transform3D::new(
         Basis::IDENTITY,
@@ -88,9 +83,6 @@ fn terrain_resources_maps_storage_section_y_to_world_height() {
 
 #[test]
 fn terrain_resources_pins_the_frozen_section_bounds() {
-    // The mesher worst case is six quads per block of a 16x16x16
-    // section, and one section carries at most the three surface
-    // classes — the accounting bounds of this table derive from them.
     assert_eq!(SECTION_EDGE_BLOCKS, 16);
     assert_eq!(abi::MAX_SECTION_MESH_QUADS, 6 * 16 * 16 * 16);
     assert_eq!(SECTION_SURFACE_CLASSES, 3);
@@ -109,9 +101,6 @@ fn terrain_resources_upsert_builds_surfaces_and_instance() {
             surfaces: 3
         }
     );
-    // The first upsert allocates mesh then instance, submits the
-    // non-empty classes in stable order with their material RIDs, and
-    // frees nothing.
     assert_eq!(
         script.events(),
         vec![
@@ -140,7 +129,6 @@ fn terrain_resources_upsert_builds_surfaces_and_instance() {
     );
     assert!(script.free_history().is_empty());
     drop(renderer);
-    // Drop is reset: the instance frees before the mesh it draws.
     assert_eq!(script.free_history(), vec![2, 1]);
 }
 
@@ -151,7 +139,6 @@ fn terrain_resources_upsert_skips_empty_surface_classes() {
         renderer.upsert_section(section(1, 2, 1), &geometry(0, 0, 3)),
         Ok(())
     );
-    // Only the water class is non-empty: one surface, one material.
     assert_eq!(
         renderer.facts(),
         RendererFacts {
@@ -188,7 +175,6 @@ fn terrain_resources_replacement_swaps_the_whole_section() {
         Ok(())
     );
 
-    // One live section whose surface accounting follows the new mesh.
     assert_eq!(
         renderer.facts(),
         RendererFacts {
@@ -196,15 +182,11 @@ fn terrain_resources_replacement_swaps_the_whole_section() {
             surfaces: 2
         }
     );
-    // The old section is freed exactly once, instance before mesh,
-    // only after the new section is fully live.
     assert_eq!(script.free_history(), vec![2, 1]);
     assert!(!script.is_alive(old_mesh));
     assert!(!script.is_alive(old_instance));
     assert!(script.is_alive(Rid::new(3)));
     assert!(script.is_alive(Rid::new(4)));
-    // The instance registration is the last event of the new build;
-    // the old section's frees follow it.
     match script.events().last() {
         Some(ScriptEvent::Freed { rid }) => assert_eq!(*rid, old_mesh),
         other => panic!("expected the old mesh free last, got {other:?}"),
@@ -218,8 +200,6 @@ fn terrain_resources_refuses_stale_equal_and_zero_revisions() {
     assert_eq!(renderer.upsert_section(id, &geometry(1, 1, 1)), Ok(()));
     let events_before = script.events().len();
 
-    // Zero, equal, and older upserts are refused with the input
-    // rejection word and consume no backend call and no revision.
     for stale in [0, 7, 3] {
         assert_eq!(
             renderer.upsert_section(
@@ -232,7 +212,6 @@ fn terrain_resources_refuses_stale_equal_and_zero_revisions() {
             Err(abi::STATUS_INPUT_REJECTED)
         );
     }
-    // Stale and zero drops are refused the same way.
     for stale in [0, 7, 2] {
         assert_eq!(
             renderer.drop_section(SectionId {
@@ -252,7 +231,6 @@ fn terrain_resources_refuses_stale_equal_and_zero_revisions() {
         }
     );
 
-    // A strictly newer revision still replaces the section.
     assert_eq!(
         renderer.upsert_section(SectionId { revision: 8, ..id }, &geometry(1, 0, 0)),
         Ok(())
@@ -270,7 +248,6 @@ fn terrain_resources_failure_mid_surface_preserves_the_old_section() {
         let old_instance = Rid::new(2);
         let events_before = script.events().len();
 
-        // Fail the fail_at-th surface submission of the replacement.
         script.fail_surface_in(fail_at);
         let second = section(0, 1, 11);
         assert_eq!(
@@ -279,9 +256,6 @@ fn terrain_resources_failure_mid_surface_preserves_the_old_section() {
             "surface {fail_at} must fail the whole upsert"
         );
 
-        // The old section is exactly intact: still live, never freed,
-        // still the recorded revision, and the only freed RID is the
-        // partially built new mesh.
         assert!(script.is_alive(old_mesh));
         assert!(script.is_alive(old_instance));
         assert_eq!(script.free_history(), vec![3], "failure at {fail_at}");
@@ -298,10 +272,6 @@ fn terrain_resources_failure_mid_surface_preserves_the_old_section() {
             "mesh creation, {fail_at} surfaces, and the rollback free; the failing surface records no event"
         );
 
-        // After backend recovery the same revision retries cleanly:
-        // the failed attempt recorded no revision, so it is not
-        // stale, and the swap completes with the old section freed
-        // exactly once.
         script.recover();
         assert_eq!(renderer.upsert_section(second, &geometry(1, 1, 1)), Ok(()));
         assert_eq!(script.free_history(), vec![3, 2, 1]);
@@ -317,8 +287,6 @@ fn terrain_resources_failure_mid_surface_preserves_the_old_section() {
 
 #[test]
 fn terrain_resources_failure_at_allocation_or_instance_preserves_the_old_section() {
-    // Mesh allocation failure: nothing is allocated, nothing freed,
-    // the old section untouched.
     let (mut renderer, script) = scripted_renderer();
     assert_eq!(
         renderer.upsert_section(section(0, 2, 4), &geometry(1, 1, 1)),
@@ -339,8 +307,6 @@ fn terrain_resources_failure_at_allocation_or_instance_preserves_the_old_section
         }
     );
 
-    // Instance registration failure: the fully surfaced new mesh is
-    // freed, the old section untouched.
     script.recover();
     script.fail_instance();
     assert_eq!(
@@ -357,7 +323,6 @@ fn terrain_resources_failure_at_allocation_or_instance_preserves_the_old_section
         }
     );
 
-    // Recovery completes the replacement on the same revision.
     script.recover();
     assert_eq!(
         renderer.upsert_section(section(0, 2, 6), &geometry(1, 0, 0)),
@@ -375,7 +340,6 @@ fn terrain_resources_drop_frees_once_and_missing_drop_is_a_noop() {
     );
     assert_eq!(renderer.drop_section(section(0, 3, 2)), Ok(()));
 
-    // The section's RIDs are freed exactly once, instance first.
     assert_eq!(script.free_history(), vec![2, 1]);
     assert_eq!(
         renderer.facts(),
@@ -385,9 +349,6 @@ fn terrain_resources_drop_frees_once_and_missing_drop_is_a_noop() {
         }
     );
 
-    // Dropping a section the table does not hold succeeds without
-    // any backend call — the presentation contract allows a
-    // batch-valid drop of an absent section.
     let events_before = script.events().len();
     assert_eq!(renderer.drop_section(section(0, 3, 9)), Ok(()));
     assert_eq!(renderer.drop_section(section(4, 8, 1)), Ok(()));
@@ -405,7 +366,6 @@ fn terrain_resources_dimensions_key_independently() {
     );
     assert_eq!(renderer.upsert_section(depths, &geometry(0, 0, 1)), Ok(()));
 
-    // Same coordinates in another dimension are distinct sections.
     assert_eq!(
         renderer.facts(),
         RendererFacts {
@@ -423,7 +383,6 @@ fn terrain_resources_dimensions_key_independently() {
     );
     assert!(renderer.sections_in_dimension(7).is_empty());
 
-    // Dropping one dimension's section leaves the other untouched.
     assert_eq!(renderer.drop_section(section(0, 6, 2)), Ok(()));
     assert_eq!(script.free_history(), vec![2, 1]);
     assert!(script.is_alive(Rid::new(3)));
@@ -446,9 +405,6 @@ fn terrain_resources_reset_frees_every_section_in_coordinate_order() {
     for id in [first, second, third] {
         assert_eq!(renderer.upsert_section(id, &geometry(1, 0, 0)), Ok(()));
     }
-    // Allocation order: first=1,2 second=3,4 third=5,6. The map order
-    // is (dimension, x, y, z), so reset frees third, first, second —
-    // instance before mesh within each section.
     renderer.reset();
     assert_eq!(script.free_history(), vec![6, 5, 2, 1, 4, 3]);
     assert!(script.live_ids().is_empty());
@@ -460,7 +416,6 @@ fn terrain_resources_reset_frees_every_section_in_coordinate_order() {
         }
     );
 
-    // The emptied table accepts fresh upserts at fresh revisions.
     assert_eq!(
         renderer.upsert_section(
             SectionId {
@@ -483,19 +438,16 @@ fn terrain_resources_reset_frees_every_section_in_coordinate_order() {
 #[test]
 fn terrain_resources_rejects_degenerate_geometry_without_backend_calls() {
     let (mut renderer, script) = scripted_renderer();
-    // No non-empty surface class at all: removing a section is a drop.
     assert_eq!(
         renderer.upsert_section(section(0, 1, 1), &geometry(0, 0, 0)),
         Err(abi::STATUS_INPUT_REJECTED)
     );
-    // A surface without indices cannot be drawn.
     let mut unindexed = geometry(1, 0, 0);
     unindexed.opaque.indices.clear();
     assert_eq!(
         renderer.upsert_section(section(0, 1, 1), &unindexed),
         Err(abi::STATUS_INPUT_REJECTED)
     );
-    // A surface above the frozen per-section vertex bound.
     let oversized = SectionGeometry {
         opaque: SurfaceGeometry {
             vertices: vec![vertex(11); abi::MAX_SECTION_MESH_QUADS as usize * 4 + 1],
@@ -538,14 +490,9 @@ fn terrain_resources_rid_allocation_is_unique_and_monotonic() {
         Ok(())
     );
 
-    // Every allocated id is distinct and strictly increasing, so no
-    // freed RID is ever recycled into a live resource.
     let allocated = script.allocated();
-    // Three sections, then the fresh upsert after reset: eight
-    // mesh-plus-instance allocations in total.
     assert_eq!(allocated.len(), 8);
     assert!(allocated.windows(2).all(|pair| pair[0] < pair[1]));
-    // The fresh section is live right now, and teardown frees it.
     assert_eq!(script.live_ids(), vec![7, 8]);
     drop(renderer);
     assert!(script.live_ids().is_empty());
@@ -563,10 +510,6 @@ fn terrain_resources_drop_without_reset_still_frees_everything() {
         Ok(())
     );
     drop(renderer);
-    // Drop is reset: every table-owned RID was freed exactly once and
-    // nothing leaks into the scripted engine; sections free in
-    // coordinate order (overworld before depths), instance before
-    // mesh within each.
     assert_eq!(script.free_history(), vec![2, 1, 4, 3]);
     assert!(script.live_ids().is_empty());
 }
@@ -607,13 +550,13 @@ fn terrain_shaders_do_not_require_mesh_normals() {
     };
     for shader in [
         include_str!(
-            "../../../../../../apps/mornlea-godot/features/world/terrain_near/terrain_near_opaque.gdshader"
+            "../../../../../../apps/mornlea-godot/features/world/terrain_near/opaque.gdshader"
         ),
         include_str!(
-            "../../../../../../apps/mornlea-godot/features/world/terrain_near/terrain_near_cutout.gdshader"
+            "../../../../../../apps/mornlea-godot/features/world/terrain_near/cutout.gdshader"
         ),
         include_str!(
-            "../../../../../../apps/mornlea-godot/features/world/terrain_near/terrain_near_water.gdshader"
+            "../../../../../../apps/mornlea-godot/features/world/terrain_near/water.gdshader"
         ),
     ] {
         let code = strip_comments(shader);

@@ -149,7 +149,6 @@ fn spawn_tier(
     );
     let eye_fluid = is_fluid(world.block_at(dimension, eye));
     let shape = geometry(position)?;
-    // Source fluid sampling alone clamps empty upper spans to their lower cell.
     let xs = shape.x.lower..=shape.x.upper.max(shape.x.lower);
     let ys = shape.y.lower..=shape.y.upper.max(shape.y.lower);
     let zs = shape.z.lower..=shape.z.upper.max(shape.z.lower);

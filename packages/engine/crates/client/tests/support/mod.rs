@@ -1,14 +1,3 @@
-//! Deterministic test support for the four registered contract targets.
-//!
-//! This module owns the deterministic clock and transport doubles, the
-//! replay harness and the deterministic session consumer double. The double
-//! uses real checked constructors, the real `InputTranslator` admission path
-//! and the real frame validator; its pending storage, mirror staging and
-//! publication behavior stand in for the later provider owners and are
-//! replaced by them node by node. It also carries the deliberately wrong
-//! mode used for the behavioral reds: a non-atomic, mixed-frame consumer the
-//! real validator must reject.
-
 use std::collections::VecDeque;
 use std::num::NonZeroU64;
 use std::sync::{Arc, Mutex};
@@ -34,17 +23,12 @@ use client::presentation::{InputReceiptState, InputRecord};
 use client::session::{ConfirmedMirror, ConfirmedMirrorParts};
 use protocol::{ProtocolCodec, ServerPacket, State, read_frame_ref};
 
-/// Which consumer behavior the harness double runs: the checked contract
-/// mode, or the deliberately wrong mode used to demonstrate the behavioral
-/// reds (mixed-frame publication and non-atomic admission).
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum DoubleMode {
     Contract,
     Broken,
 }
 
-/// Deterministic monotonic clock. `now` advances only when the test advances
-/// it, so deadline behavior is exact.
 #[derive(Default)]
 pub struct DeterministicClock {
     elapsed: Mutex<Duration>,
@@ -67,7 +51,6 @@ impl MonotonicClock for DeterministicClock {
     }
 }
 
-/// The scripted send policy of the memory connector double.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum SendPolicy {
     AlwaysOk,
@@ -85,8 +68,6 @@ struct MemoryInner {
     releases: u32,
 }
 
-/// The deterministic memory transport double: scripted incoming frames,
-/// observable sent frames and an injectable send failure policy.
 pub struct MemoryConnectorDouble {
     inner: Mutex<MemoryInner>,
 }
@@ -197,7 +178,6 @@ impl Connector for MemoryConnectorDouble {
     }
 }
 
-/// Builds a registry with one memory connector under id 1.
 pub fn registry_with_memory(connector: Arc<MemoryConnectorDouble>) -> Arc<ConnectorRegistry> {
     let mut registry = ConnectorRegistry::new();
     registry
@@ -206,9 +186,6 @@ pub fn registry_with_memory(connector: Arc<MemoryConnectorDouble>) -> Arc<Connec
     Arc::new(registry)
 }
 
-/// Encodes one server packet into a complete prefix-inclusive v45 frame. The
-/// concrete packet encoder is the family's own gate; this helper only sizes
-/// and frames the payload, so no second encoder exists.
 pub fn frame_server_packet(packet: &ServerPacket) -> Vec<u8> {
     let payload = encode_server_payload(packet);
     protocol::write_frame(packet.key().id, &payload).expect("fixture frame fits")
@@ -260,15 +237,6 @@ fn encode_server_payload(packet: &ServerPacket) -> Vec<u8> {
     buffer
 }
 
-/// The deterministic session consumer double.
-///
-/// In `Contract` mode it is atomic and publishes only validator-checked
-/// frames: observation application runs on staged copies, and the visible
-/// Arc, frame index, pending queues and revision only change when the whole
-/// candidate validates. In `Broken` mode it is the deliberately wrong double:
-/// it publishes mixed-revision frames without validation and advances the
-/// sequence even when a batch is rejected. Provider tests replace this double
-/// with the real provider.
 pub struct ContractDouble {
     mode: DoubleMode,
     limits: ClientLimits,
@@ -327,7 +295,6 @@ impl ContractDouble {
         }
     }
 
-    /// The registered memory connector for release-count inspection.
     pub fn with_connector(mut self, connector: Arc<MemoryConnectorDouble>) -> Self {
         self.connector = Some(connector);
         self
@@ -355,8 +322,6 @@ impl ContractDouble {
         self.session_phase_published = SessionPhase::Connecting;
         self.lifecycle_open_pending = true;
         self.epoch = Some(epoch);
-        // The pending frame publishes at index zero: revision zero carries
-        // only session, lifecycle, diagnostics and local input records.
         let mirror = self.mirror.clone().expect("connected");
         let candidate =
             self.build_candidate(epoch, ConfirmedRevision::new(0), &mirror, &[], 0, false)?;
@@ -365,8 +330,6 @@ impl ContractDouble {
         Ok(epoch)
     }
 
-    /// The checked admitted-session transition the double's input cases use.
-    /// The real login path is the login provider's owner.
     pub fn admit(&mut self) -> Result<(), ClientError> {
         let epoch = self.epoch.expect("connected");
         self.phase = SessionPhase::Admitted;
@@ -383,8 +346,6 @@ impl ContractDouble {
         Ok(())
     }
 
-    /// Feeds arbitrary receive bytes; complete frames are staged as accepted
-    /// observations, fragmented input is retained until it completes.
     pub fn receive_bytes(&mut self, bytes: &[u8]) -> Result<usize, ClientError> {
         self.receive_buffer.extend_from_slice(bytes);
         let mut consumed = 0usize;
@@ -406,8 +367,6 @@ impl ContractDouble {
         Ok(consumed)
     }
 
-    /// Stages one decoded packet as a complete accepted observation with its
-    /// actual source key and optional tick.
     pub fn stage_observation(
         &mut self,
         epoch: SessionEpoch,
@@ -426,12 +385,6 @@ impl ContractDouble {
         Ok(())
     }
 
-    /// Drains the staged observations into one committed mirror revision and
-    /// one validated visible frame. Observation application runs on staged
-    /// copies, so a validation failure leaves every owner, the pending
-    /// observations, the frame index and the old Arc untouched. In `Broken`
-    /// mode the candidate carries mixed revision headers and skips
-    /// validation.
     pub fn step(&mut self, work: ClientWorkBudget) -> Result<StepReport, ClientError> {
         let epoch = self.epoch.expect("connected");
         let mut processed = 0u16;
@@ -466,9 +419,6 @@ impl ContractDouble {
             let effective = self.effective_limits()?;
             candidate.validate(&effective)?;
         }
-        // The single atomic commit: staged state becomes visible exactly once
-        // and every proposal the candidate carried is consumed exactly once,
-        // including the proposed audio dedup delta.
         self.mirror = Some(staged_mirror);
         self.revision = staged_revision;
         self.pending.drain(..processed as usize);
@@ -491,8 +441,6 @@ impl ContractDouble {
         )
     }
 
-    /// The visible immutable frame, or an invalid-state error before the
-    /// first publication.
     pub fn snapshot(&self, epoch: SessionEpoch) -> Result<Arc<PresentationFrame>, ClientError> {
         if self.epoch != Some(epoch) {
             return Err(ClientError::StaleEpoch);
@@ -500,9 +448,6 @@ impl ContractDouble {
         self.visible.clone().ok_or(ClientError::InvalidState)
     }
 
-    /// The real whole-batch admission path: read-only validation, then the
-    /// single-owner atomic commit into the admission owner. In `Broken` mode
-    /// a rejected batch still advances the sequence witness.
     pub fn submit_input(
         &mut self,
         _epoch: SessionEpoch,
@@ -518,9 +463,6 @@ impl ContractDouble {
             InputTranslator::validate_batch(&batch, &mirror, &self.limits).and_then(|validated| {
                 let sequenced = u64::from(validated.sequenced_count());
                 let admission = self.admission.as_mut().expect("connected");
-                // The frozen two-argument commit: the validated batch carries
-                // its validate-time mirror snapshot and the admission owner
-                // carries its frozen limits.
                 InputTranslator::commit(validated, admission).map(|receipt| (receipt, sequenced))
             });
         match admitted {
@@ -533,8 +475,6 @@ impl ContractDouble {
             }
             Err(error) => {
                 if self.mode == DoubleMode::Broken {
-                    // The deliberate non-atomic wrong behavior: the sequence
-                    // advances even though the batch was rejected.
                     self.broken_sequence += demanded.max(1);
                 }
                 Err(error)
@@ -542,8 +482,6 @@ impl ContractDouble {
         }
     }
 
-    /// Resets to a fresh epoch; every epoch-scoped owner is cleared and old
-    /// work cannot cross.
     pub fn reset(&mut self, epoch: SessionEpoch) -> Result<SessionEpoch, ClientError> {
         if self.epoch != Some(epoch) {
             return Err(ClientError::StaleEpoch);
@@ -576,8 +514,6 @@ impl ContractDouble {
         }
         Ok(())
     }
-
-    // --- read-only inspection used by the named cases ---
 
     pub fn epoch(&self) -> Option<SessionEpoch> {
         self.epoch
@@ -615,9 +551,6 @@ impl ContractDouble {
         &self.pending_removals
     }
 
-    /// The sequence witness the input cases inspect: the real admission
-    /// owner's next sequence in contract mode, the broken double's own
-    /// counter in broken mode.
     pub fn sequence_witness(&self) -> u64 {
         match self.mode {
             DoubleMode::Contract => self
@@ -628,8 +561,6 @@ impl ContractDouble {
         }
     }
 
-    /// The size the next publication would carry: the candidate built from
-    /// the current staged state.
     pub fn candidate_size_hint(&self) -> usize {
         let epoch = self.epoch.expect("connected");
         let mirror = self.mirror.clone().expect("connected");
@@ -646,8 +577,6 @@ impl ContractDouble {
         candidate.validated_size().expect("checked size")
     }
 
-    /// Test-only frame cap override: the next publication validates against
-    /// a copy of the frozen limits whose frame byte cap is `cap`.
     pub fn set_frame_cap_for_test(&mut self, cap: usize) {
         self.frame_cap_override = Some(cap);
     }
@@ -691,8 +620,6 @@ impl ContractDouble {
         })
         .ok();
     }
-
-    // --- internals ---
 
     fn effective_limits(&self) -> Result<ClientLimits, ClientError> {
         match self.frame_cap_override {
@@ -754,7 +681,6 @@ impl ContractDouble {
         let upsert = FamilyOperation::Upsert;
         let mut families = Vec::new();
 
-        // The session record is rebased onto the coherent candidate revision.
         let header = RecordHeader::try_new(epoch, revision, None, upsert)?;
         families.push(FamilyFrame::try_new(
             FamilyKey::try_new(FAMILY_SESSION)?,
@@ -821,8 +747,6 @@ impl ContractDouble {
             )?);
         }
         if mixed {
-            // The deliberate mixed-frame wrong behavior: the session
-            // family's records carry a revision ahead of the frame parent.
             let mixed_header = RecordHeader::try_new(
                 epoch,
                 ConfirmedRevision::new(revision.get() + 1),
@@ -843,9 +767,6 @@ impl ContractDouble {
     }
 }
 
-/// The optional server tick a packet carries. Valid packets without a tick —
-/// including `ForgetChunks` — keep `None`; the mirror assigns the revision
-/// and transport order without inventing one.
 fn packet_source_tick(packet: &ServerPacket) -> Option<u64> {
     let event = domain::Event::try_from(packet.clone()).ok()?;
     match event {
@@ -866,10 +787,6 @@ fn packet_source_tick(packet: &ServerPacket) -> Option<u64> {
     }
 }
 
-/// Applies one complete accepted observation to a staged confirmed mirror.
-/// The staging here is the deterministic stand-in for the mirror provider:
-/// it keeps container, crafting, actor, chunk and chat facts the named cases
-/// inspect, and invents nothing else.
 fn apply_observation(
     mirror: &mut ConfirmedMirror,
     observation: &AcceptedObservation,
@@ -981,15 +898,6 @@ fn apply_observation(
     Ok(())
 }
 
-/// The deterministic delayed-completion preparation double.
-///
-/// A submitted job is admitted with the same charge accounting as the port
-/// double, but it completes only when the harness advances it: `advance`
-/// moves up to `count` FIFO pending jobs into the completed results queue, so
-/// a test scripts the exact completion timing with no sleeps and no
-/// scheduling dependence. `poll_ready` transfers one FIFO completed result
-/// and debits its queue ownership; `invalidate` releases stale work exactly
-/// once.
 pub struct PreparationFaucet {
     limits: ClientLimits,
     pending: std::collections::VecDeque<(PreparationTicket, PreparationJob, usize)>,
@@ -1050,9 +958,6 @@ impl PreparationFaucet {
         }
     }
 
-    /// The delayed-completion operation: moves up to `count` FIFO pending
-    /// jobs into the completed results queue. Until this runs, an admitted
-    /// job has no result at all.
     pub fn advance(&mut self, count: usize) -> usize {
         let mut advanced = 0usize;
         while advanced < count {
@@ -1141,10 +1046,6 @@ impl PreparationPort for PreparationFaucet {
     }
 }
 
-/// Harness combining the deterministic clock, transport and consumer double
-/// with the checked configuration. Fixture-driven operations follow the
-/// contract: connect/submit/step/snapshot/reset/close, clock advance,
-/// complete/fragmented receive, send Capacity/Io and read-only inspection.
 pub struct ReplayHarness {
     pub clock: Arc<DeterministicClock>,
     pub connector: Arc<MemoryConnectorDouble>,
@@ -1206,7 +1107,6 @@ impl ReplayHarness {
         self.double.snapshot(epoch)
     }
 
-    /// The checked close of one live epoch; a stale epoch is rejected.
     pub fn double_close_checked(&mut self, epoch: SessionEpoch) -> Result<(), ClientError> {
         if self.double.epoch() != Some(epoch) {
             return Err(ClientError::StaleEpoch);
@@ -1214,12 +1114,10 @@ impl ReplayHarness {
         self.double.close()
     }
 
-    /// Direct transport polling for ticket contract checks.
     pub fn connector_poll(&self, ticket: TransportTicket) -> TransportPoll {
         self.connector.poll(ticket)
     }
 
-    /// Admits one preparation job into the delayed-completion facility.
     pub fn submit_preparation(
         &mut self,
         job: PreparationJob,
@@ -1227,29 +1125,22 @@ impl ReplayHarness {
         self.preparations.try_submit(job)
     }
 
-    /// The delayed preparation completion operation: advances up to `count`
-    /// FIFO admitted jobs into completed results. A job completes only when
-    /// this runs, so completion timing is scripted and deterministic.
     pub fn advance_preparations(&mut self, count: usize) -> usize {
         self.preparations.advance(count)
     }
 
-    /// Transfers one FIFO completed preparation result.
     pub fn poll_preparation(&mut self) -> Option<PreparationResult> {
         self.preparations.poll_ready()
     }
 
-    /// Releases stale preparation work by epoch, exactly once.
     pub fn invalidate_preparations(&mut self, epoch: SessionEpoch) -> InvalidationReport {
         self.preparations.invalidate(epoch)
     }
 
-    /// Read-only preparation inspection: pending jobs not yet advanced.
     pub fn pending_preparations(&self) -> usize {
         self.preparations.pending_preparations()
     }
 
-    /// Read-only preparation inspection: completed results not yet polled.
     pub fn completed_preparations(&self) -> usize {
         self.preparations.completed_preparations()
     }

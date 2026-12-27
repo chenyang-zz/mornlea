@@ -1,5 +1,3 @@
-//! Bounded near admission from the one immutable confirmed world owner.
-
 use std::collections::BTreeMap;
 use std::ops::Bound::{Excluded, Included};
 use std::sync::Arc;
@@ -167,9 +165,6 @@ impl NearScheduler {
                 }
                 Err(error) => return Err(error),
             };
-            // The publisher removes any older center revision on its own.
-            // Predicted mining in a non-air section still builds an empty
-            // replacement if it removes the last visible block.
             if streaming && world.single_air(dimension, section, registry.air()) {
                 if from_cursor {
                     self.advance(section);
@@ -249,8 +244,6 @@ impl NearScheduler {
         let mut edits = Vec::new();
         let mut focus = target;
         let streaming = queue.streaming_near();
-        // One ordered lookup per admission replaces a full arena scan. The
-        // queue may cancel work while these copied identities are inspected.
         let mut owned: Vec<_> = queue.owned_keys().copied().collect();
         owned.sort_unstable();
         let mut stamps_cache = None;

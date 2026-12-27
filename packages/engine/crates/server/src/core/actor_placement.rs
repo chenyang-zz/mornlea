@@ -1,5 +1,4 @@
 //! Bounded borrowed source geometry for restoration, Safe checkpoints, trample/Snow capture and spawn reads.
-//! Actor lifecycle, subscriptions and scan cadence remain caller-owned.
 
 use super::contracts::{ChunkKey, ServerError};
 use super::state::AuthorityReadView;
@@ -68,7 +67,6 @@ impl PlacementWorld for AuthorityReadView<'_> {
         self.ready_chunk_revision(key)
     }
     fn block_at(&self, dimension: Dimension, pos: BlockPos) -> Option<u16> {
-        // Only placement reads normalize source out-of-height air, before readiness.
         if !(-64..320).contains(&pos.y()) {
             return Some(0);
         }
@@ -225,8 +223,6 @@ pub fn support_contact(
     Ok(contact)
 }
 
-/// Safe writing checks source geometry independently of restore height eligibility.
-/// Whole-footprint readiness precedes every cell read; complete support may be fluid-covered.
 pub(crate) fn safe_location(
     world: &impl PlacementWorld,
     dimension: Dimension,
@@ -251,18 +247,11 @@ pub(crate) fn safe_location(
     Ok(space.ready && space.free && contact.complete)
 }
 
-/// Support columns one player box can cover per horizontal axis. The box is
-/// `2 * HALF_WIDTH` wide and half-open, so a width of at most one block
-/// straddles at most two columns; `span` still refuses a wider result at
-/// runtime.
 const TRAMPLE_COLUMNS_PER_AXIS: i64 = 2;
-/// Upper bound of support-layer cells one landing player can trample.
 pub(crate) const TRAMPLE_CELLS_PER_PLAYER: usize =
     (TRAMPLE_COLUMNS_PER_AXIS * TRAMPLE_COLUMNS_PER_AXIS) as usize;
 const _: () = assert!(HALF_WIDTH <= 0.5);
 
-/// Copies source-f32 support-layer coverage without world reads or retained allocation.
-/// Checked endpoints refuse before narrowing, including collapsed spans at the integer limits.
 pub(crate) fn trample_cells(
     position: [f32; 3],
 ) -> Result<([BlockPos; TRAMPLE_CELLS_PER_PLAYER], usize), ServerError> {
@@ -288,7 +277,6 @@ pub(crate) fn trample_cells(
     Ok((cells, len))
 }
 
-/// Copies a checked source foot cell without support or world reads.
 pub(crate) fn snow_cell(position: [f32; 3]) -> Result<BlockPos, ServerError> {
     Ok(BlockPos::new(
         checked_floor(position[0])?,
@@ -321,7 +309,6 @@ fn invalid_geometry() -> ServerError {
     }
 }
 
-// Bounds round in source f32 order; only endpoint qualification uses f64.
 fn bounds(position: [f32; 3]) -> Aabb {
     Aabb {
         minimum: [

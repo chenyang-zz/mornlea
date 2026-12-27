@@ -1,23 +1,3 @@
-//! Topic module for domain.event player/outcome corpus cases.
-//!
-//! The four rules here are the Go producer's player publication and the three
-//! command outcomes: the per-session `PlayerState` record, a refused
-//! `CommandRejected`, a confirmed `PlaceBlockSucceeded` and a landed
-//! `CombatHit`. Each executor parses the case input, selects the Go rejection
-//! rule from the raw values in the producer's own precedence, and then proves
-//! the matching public Rust constructor agrees: a classified acceptance must
-//! construct, and a classified rejection must return the mapped
-//! `DomainError`. Accepted fields are read from the constructed Rust values;
-//! a rejected value has no getters, so its projection is built from the
-//! parsed input instead.
-//!
-//! This family travels server-to-client: no record enters a
-//! `CommandEnvelope`, and no case synthesizes a sequence envelope. The
-//! classification runs on raw input because several Go rules share one Rust
-//! error variant (four survival fields share `InvalidSurvivalValue`, two
-//! mining shapes share `InvalidMiningState`), so only the raw field and its
-//! precedence select the exact published rule.
-
 use super::support::{
     DispatchError, ExecutedCase, JsonMap, assert_domain_normalized, exact_array, execute_topic,
     input_object, invalid_case, normalize_f32, normalize_u64, normalized_error, normalized_ok,
@@ -73,14 +53,6 @@ pub fn execute(case: &FrozenCase) -> Result<serde_json::Value, DispatchError> {
     }
 }
 
-/// Executes one `player-state` case, the only record in this family that
-/// carries a full field map.
-///
-/// Every field is required, because the record is complete by definition and
-/// a zero is a meaningful value on most of them. The rule is selected from
-/// the raw values in the Go validator's precedence, then the owning
-/// constructor verdict is cross-checked before the normalized result is
-/// published.
 fn execute_player_state(
     case: &FrozenCase,
     input: &JsonMap,
@@ -105,8 +77,6 @@ fn execute_player_state(
     }
 }
 
-/// Executes one `command-rejected` case, whose entire payload is the
-/// sequence and one published reason name.
 fn execute_command_rejected(
     case: &FrozenCase,
     input: &JsonMap,
@@ -125,9 +95,6 @@ fn execute_command_rejected(
             );
             Ok(normalized_ok("command-rejected", fields))
         }
-        // Rust publishes no raw-string `RejectReason` parser, so an unknown
-        // reason text is a classifier-only rejection: no Rust value can
-        // represent it and there is no constructor verdict to check.
         None => {
             let mut fields = JsonMap::new();
             fields.insert("sequence".to_string(), normalize_u64(sequence));
@@ -142,9 +109,6 @@ fn execute_command_rejected(
     }
 }
 
-/// Executes one `place-block-succeeded` case. The Go packet publishes no rule
-/// of its own beyond the registry entry, so every sequence is admitted and
-/// the classifier has nothing to name.
 fn execute_place_block_succeeded(
     case: &FrozenCase,
     input: &JsonMap,
@@ -156,12 +120,6 @@ fn execute_place_block_succeeded(
     Ok(normalized_ok("place-block-succeeded", fields))
 }
 
-/// Executes one `combat-hit` case, whose entire payload is the server tick,
-/// the damage and the target kind.
-///
-/// The tick and the damage are selected from the raw input before the closed
-/// target is attempted, because the Go validator checks them in that order;
-/// the constructor verdict then replays the same order.
 fn execute_combat_hit(
     case: &FrozenCase,
     input: &JsonMap,
@@ -172,9 +130,6 @@ fn execute_combat_hit(
 
     match combat_hit_rejection(server_tick, damage, target_kind) {
         Some(rejection) => {
-            // Replay the Go order in the constructor chain: the target first,
-            // then the hit, so the first error returned is the classified
-            // one whenever the classification agrees with the constructors.
             let constructed = match CombatTarget::try_new(target_kind) {
                 Err(error) => Err(error),
                 Ok(target) => CombatHit::try_new(server_tick, damage, target).map(|_| ()),
@@ -209,11 +164,6 @@ fn execute_combat_hit(
     }
 }
 
-/// One classified rejection: its normalized category, its exact Go rule name,
-/// and the `DomainError` the owning constructor must return.
-///
-/// `error` is `None` for a classifier-only rejection whose bad value cannot
-/// enter any Rust type, so no constructor verdict exists to check.
 struct Rejection {
     category: &'static str,
     rule: &'static str,
@@ -221,8 +171,6 @@ struct Rejection {
 }
 
 impl Rejection {
-    /// A rejection only the classifier can decide, because the rejected raw
-    /// value has no constructible Rust representation.
     fn classifier(category: &'static str, rule: &'static str) -> Self {
         Self {
             category,
@@ -232,36 +180,24 @@ impl Rejection {
     }
 }
 
-/// Authoritative health maximum, from the Go `core.MaxHealth`. The combat
-/// damage bound reuses it because that is the Go rule.
 const MAX_HEALTH: u8 = 20;
 
-/// Authoritative oxygen maximum, from the Go `core.MaxOxygenTicks`.
 const MAX_OXYGEN: u16 = 300;
 
-/// Authoritative hunger maximum, from the Go `core.MaxHunger`.
 const MAX_HUNGER: u8 = 20;
 
-/// Authoritative armor-points maximum, from the Go `core.MaxArmorPoints`.
 const MAX_ARMOR_POINTS: u8 = 20;
 
-/// Length of one display day in ticks, from the Go `core.DayLengthTicks`.
-/// The day phase offset has to stay strictly below it.
 const DAY_LENGTH_TICKS: u16 = 24000;
 
-/// Highest published weather kind, from the Go `core.WeatherThunder`.
 const WEATHER_THUNDER: u8 = 2;
 
-/// Highest published season, from the Go `core.SeasonWinter`.
 const SEASON_WINTER: u8 = 3;
 
-/// Overworld dimension ID, from the Go `core.Overworld`.
 const DIMENSION_OVERWORLD: i32 = 0;
 
-/// Depths dimension ID, from the Go `core.Depths`.
 const DIMENSION_DEPTHS: i32 = 1;
 
-/// The parsed raw shape of one player publication.
 struct RawPlayerState {
     server_tick: u64,
     last_input_sequence: u64,
@@ -291,11 +227,6 @@ struct RawPlayerState {
     armor_points: u8,
 }
 
-/// Parses one complete player-publication envelope.
-///
-/// Every field the record carries is required; a missing field or a value
-/// outside its declared width is a hard schema failure, never a normalized
-/// rejection, because the producer's own decoder treats both the same way.
 fn parse_player_state(case: &FrozenCase, input: &JsonMap) -> Result<RawPlayerState, DispatchError> {
     Ok(RawPlayerState {
         server_tick: required_u64(case, input, "server_tick")?,
@@ -327,7 +258,6 @@ fn parse_player_state(case: &FrozenCase, input: &JsonMap) -> Result<RawPlayerSta
     })
 }
 
-/// Parses one exact three-component float-token vector.
 fn parse_vec3(case: &FrozenCase, input: &JsonMap, key: &str) -> Result<[f32; 3], DispatchError> {
     let values = required_array(case, input, key)?;
     let slots = exact_array::<3>(case, key, values)?;
@@ -340,13 +270,11 @@ fn parse_vec3(case: &FrozenCase, input: &JsonMap, key: &str) -> Result<[f32; 3],
     Ok(out)
 }
 
-/// Parses one float-token look angle.
 fn parse_angle(case: &FrozenCase, input: &JsonMap, key: &str) -> Result<f32, DispatchError> {
     let text = required_string(case, input, key)?;
     parse_f32_token(case, key, text)
 }
 
-/// Parses one exact three-coordinate block position.
 fn parse_block_pos(
     case: &FrozenCase,
     input: &JsonMap,
@@ -362,22 +290,8 @@ fn parse_block_pos(
     Ok(out)
 }
 
-/// Selects the first rule one raw player publication breaks, in the same
-/// order the Go validator checks them: the dimension, the three finite float
-/// fields, the bounded survival scalars, the day phase offset, the two
-/// enumerated world scalars, the armor points, and finally the mining union,
-/// whose inactive member has to be entirely empty and whose active member
-/// needs a progress strictly inside its requirement.
-///
-/// The raw precedence is what disambiguates shared `DomainError` variants:
-/// four rules share `InvalidSurvivalValue`, two share `InvalidMiningState`,
-/// and the two vector rules share the finite-vector error. The field, not
-/// the error, names the published rule.
 fn player_state_rejection(raw: &RawPlayerState) -> Option<Rejection> {
     if raw.dimension != DIMENSION_OVERWORLD && raw.dimension != DIMENSION_DEPTHS {
-        // A fitting byte reaches `Dimension::new` and is verified there; a
-        // negative or above-byte dimension cannot enter any Rust value, so
-        // only the classifier decides.
         return Some(match u8::try_from(raw.dimension) {
             Ok(_) => Rejection {
                 category: "invalid-enum",
@@ -388,8 +302,6 @@ fn player_state_rejection(raw: &RawPlayerState) -> Option<Rejection> {
         });
     }
     if raw.position.iter().any(|value| !value.is_finite()) {
-        // Vector finiteness reports `NonFiniteValue`; the rotation slots keep
-        // the narrower `NonFiniteRotation` error.
         return Some(Rejection {
             category: "invalid-value",
             rule: "player_state.finite_position",
@@ -483,10 +395,6 @@ fn player_state_rejection(raw: &RawPlayerState) -> Option<Rejection> {
     None
 }
 
-/// Verifies the constructor agreement for one classified player-state
-/// rejection: the constructor that owns the classified rule must fail with
-/// exactly the mapped error, otherwise the Go rule and the Rust constructor
-/// disagree and the topic fails closed.
 fn verify_player_state_rejection(
     case: &FrozenCase,
     raw: &RawPlayerState,
@@ -556,10 +464,6 @@ fn verify_player_state_rejection(
     }
 }
 
-/// Constructs the full checked chain for one admitted publication: the
-/// dimension, both motion vectors, the look angles, the mining union, the
-/// survival and world records, and finally the total `PlayerState::new`
-/// aggregate over the already-validated parts.
 fn construct_player_state(
     case: &FrozenCase,
     raw: &RawPlayerState,
@@ -614,8 +518,6 @@ fn construct_player_state(
     }))
 }
 
-/// Constructs the world record, whose weather and season parts are checked
-/// enums the record carries as already-validated values.
 fn world_state_checked(raw: &RawPlayerState) -> Result<WorldState, DomainError> {
     let weather = Weather::try_new(raw.weather_kind)?;
     let season = Season::try_new(raw.season)?;
@@ -629,8 +531,6 @@ fn world_state_checked(raw: &RawPlayerState) -> Result<WorldState, DomainError> 
     })
 }
 
-/// Builds the rejected player-state projection from the parsed input, because
-/// a rejected Rust value has no getters to read.
 fn player_state_projection(raw: &RawPlayerState) -> JsonMap {
     let mut fields = JsonMap::new();
     fields.insert("server_tick".to_string(), normalize_u64(raw.server_tick));
@@ -694,9 +594,6 @@ fn player_state_projection(raw: &RawPlayerState) -> JsonMap {
     fields
 }
 
-/// Builds the accepted player-state projection from the constructed record's
-/// getters. An idle mining block projects the canonical empty block the
-/// `MiningState` constructor pins; an active block reads its four fields.
 fn player_state_fields(state: &PlayerState, raw: &RawPlayerState) -> JsonMap {
     let mut fields = JsonMap::new();
     fields.insert(
@@ -795,8 +692,6 @@ fn player_state_fields(state: &PlayerState, raw: &RawPlayerState) -> JsonMap {
     fields
 }
 
-/// Renders one three-component vector as the hexadecimal IEEE 754 bit strings
-/// the normalized corpus vocabulary uses, so signed zeros stay observable.
 fn vec_bits(components: [f32; 3]) -> Value {
     Value::Array(
         components
@@ -806,8 +701,6 @@ fn vec_bits(components: [f32; 3]) -> Value {
     )
 }
 
-/// Maps one published reason name to its `RejectReason` variant. The names
-/// are the frozen Go `protocol.RejectReason` strings.
 fn reason_variant(text: &str) -> Option<RejectReason> {
     match text {
         "invalid_ray" => Some(RejectReason::InvalidRay),
@@ -829,8 +722,6 @@ fn reason_variant(text: &str) -> Option<RejectReason> {
     }
 }
 
-/// The exhaustive inverse of `reason_variant`: the stable text one
-/// constructed variant publishes, from a match rather than the raw input.
 fn reason_text(reason: RejectReason) -> &'static str {
     match reason {
         RejectReason::InvalidRay => "invalid_ray",
@@ -851,8 +742,6 @@ fn reason_text(reason: RejectReason) -> &'static str {
     }
 }
 
-/// Selects the first rule one combat hit breaks, in the same order the Go
-/// validator checks them: the tick, the damage, then the target kind.
 fn combat_hit_rejection(server_tick: u64, damage: u8, target_kind: u8) -> Option<Rejection> {
     if server_tick == 0 {
         return Some(Rejection {
@@ -878,12 +767,6 @@ fn combat_hit_rejection(server_tick: u64, damage: u8, target_kind: u8) -> Option
     None
 }
 
-/// Fails closed when the Go-rule classification and the Rust constructor
-/// disagree about one case input.
-///
-/// A disagreement is a contract conflict rather than a corpus expectation: it
-/// means one side's rule moved, so reporting `InvalidCase` stops the topic
-/// instead of publishing whichever side happened to be consulted first.
 fn classification_conflict(case: &FrozenCase, subject: &str, rule: &str) -> DispatchError {
     let classified = if rule.is_empty() { "accept" } else { rule };
     invalid_case(
@@ -900,9 +783,6 @@ fn event_player_execute_47_cases() {
     }
 }
 
-/// Proves the shared comparator actually compares semantic fields: the
-/// produced accepted result matches its frozen expectation, while the same
-/// actual value no longer matches once one normalized field is mutated.
 #[test]
 fn event_player_comparator_detects_semantic_mutation() {
     let executed = execute_topic(EXPECTED_COUNT, owns, execute).expect("execute topic");

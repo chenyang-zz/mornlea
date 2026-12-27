@@ -1,13 +1,3 @@
-//! Configured companion startup over the actual `DiskStore`, authority, and
-//! Agent service constructors.
-//!
-//! Expected values mirror `packages/server/server/companion_bootstrap_test.go`:
-//! the bootstrap merge saves before any runtime starts, inactive records keep
-//! their metadata, a retired configuration tombstones once, corrupt
-//! aggregates refuse before any write, and a failed save stops startup. The
-//! namespace lease runs on its own control worker, so a refused acquire never
-//! blocks startup or a tick.
-
 use std::collections::BTreeSet;
 use std::fs;
 use std::io::{Read, Write};
@@ -95,7 +85,6 @@ fn uuid_text(tag: u8) -> String {
     )
 }
 
-/// A loopback port with nothing listening: every Agent RPC is refused.
 fn dead_endpoint() -> String {
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let port = listener.local_addr().unwrap().port();
@@ -103,9 +92,6 @@ fn dead_endpoint() -> String {
     format!("http://127.0.0.1:{port}")
 }
 
-/// Decodes a real config file. `apiKeyEnv` names `PATH`, which the test
-/// process always has, so Go's non-empty check passes; the credential value
-/// itself comes from the injected lookup, never from the environment.
 fn config(tags: &[(u8, &str)], endpoint: &str) -> RuntimeConfig {
     let companions: Vec<String> = tags
         .iter()
@@ -171,7 +157,6 @@ fn write(disk: &mut DiskStore, value: SaveValue) {
     assert_eq!(completion.committed.len(), 1);
 }
 
-/// Opens a world whose spawn chunk is a flat stone floor.
 fn open_world(root: &Root) -> DiskStore {
     open_world_in(root, 0)
 }
@@ -222,7 +207,6 @@ fn body(tag: u8, x: f32) -> CompanionBody {
     }
 }
 
-/// Deterministic UUIDv4 identities `0x80, 0x81, ...` with a call counter.
 struct Identities {
     next: u8,
     calls: usize,
@@ -244,9 +228,6 @@ impl Identities {
     }
 }
 
-/// Builds a canonical aggregate through the production merge: `active`
-/// bodies are configured, `retired` bodies were configured earlier (at most
-/// four at a time) and are now inactive tombstones.
 fn seeded(active: &[CompanionBody], retired: &[CompanionBody]) -> CompanionSave {
     let mut ids = Identities::new();
     ids.next = 0xa0;
@@ -286,7 +267,6 @@ fn start(
     start_with_disk(config, disk, state, ids)
 }
 
-/// Runs startup against any disk backend, including write-counting doubles.
 fn start_with_disk(
     config: &RuntimeConfig,
     disk: &mut dyn DiskBackend,
@@ -306,7 +286,6 @@ fn start_with_disk(
     )
 }
 
-/// Delegates to a real `DiskStore` while counting every backend write.
 struct WriteCountingDisk<'a> {
     inner: &'a mut DiskStore,
     writes: usize,
@@ -352,7 +331,6 @@ fn companion_lifecycles(state: &AuthorityState) -> Vec<(ActorKey, ActorLifecycle
         .collect()
 }
 
-/// Joins one new player through the persistent login path after startup.
 fn join_player(state: &mut AuthorityState) -> SessionKey {
     let mut bytes = [0x31; 16];
     bytes[6] = 0x40;
@@ -367,8 +345,6 @@ fn join_player(state: &mut AuthorityState) -> SessionKey {
     session
 }
 
-/// Hands the world store to the background scheduler, loads the spawn
-/// chunk through the actual chunk driver, and runs the first tick.
 fn first_tick(state: &mut AuthorityState, disk: DiskStore) -> AutosaveScheduler<DiskStore> {
     let mut store = AutosaveScheduler::try_new(
         SchedulerConfig::default(),
@@ -415,8 +391,6 @@ fn close(mut runtime: CompanionRuntime) {
     assert_eq!(runtime.agent().lease_phase(), ControlPhase::Closed);
 }
 
-/// Go `TestNewHostSkipsCompanionStoreWhenAIDisabled`: no configuration and
-/// no aggregate start nothing and write nothing.
 #[test]
 fn unconfigured_world_without_aggregate_starts_nothing() {
     let root = Root::new();
@@ -431,10 +405,6 @@ fn unconfigured_world_without_aggregate_starts_nothing() {
     disk.close().unwrap();
 }
 
-/// Go `TestNewHostRestoresConfiguredBodiesAndPreservesInactiveRecords`, with
-/// two configured companions: the canonical aggregate is not rewritten,
-/// the inactive record keeps its metadata, and the first tick activates both
-/// configured bodies.
 #[test]
 fn two_configured_companions_restore_from_save_and_activate_on_first_tick() {
     let root = Root::new();
@@ -469,7 +439,6 @@ fn two_configured_companions_restore_from_save_and_activate_on_first_tick() {
         vec![(companion(1), "Mira".into()), (companion(2), "Tove".into())]
     );
     assert_eq!(runtime.task_timeout_minutes().get(), 7);
-    // The configured timeout reaches the tick assembly frozen at startup.
     let startup = TickStartup::for_companions(&runtime, TickBudget::full());
     assert_eq!(startup.task_timeout().get(), 7);
     assert_eq!(ServerTick::new(startup, Vec::new()).task_timeout().get(), 7);
@@ -477,7 +446,6 @@ fn two_configured_companions_restore_from_save_and_activate_on_first_tick() {
         runtime.agent().namespace().bytes(),
         aggregate.agent_namespace_id.to_bytes()
     );
-    // Only the client instance identity is minted; the save needed none.
     assert_eq!(ids.calls, 1);
     assert_eq!(runtime.agent().client().bytes(), raw_id(0x80));
     let pending = vec![
@@ -498,10 +466,6 @@ fn two_configured_companions_restore_from_save_and_activate_on_first_tick() {
     store.close(deadline()).unwrap();
 }
 
-/// Go `TestNewHostAddsConfiguredIDWithoutDeletingInactiveRecords`: a stored
-/// companion with no definition is retired to metadata only, the configured
-/// one is added at the spawn anchor, the merge saves once, and startup
-/// proceeds to activate only the configured companion.
 #[test]
 fn missing_definition_keeps_metadata_and_does_not_block_startup() {
     let root = Root::new();
@@ -555,9 +519,6 @@ fn missing_definition_keeps_metadata_and_does_not_block_startup() {
     store.close(deadline()).unwrap();
 }
 
-/// Go `TestNewHostPersistsCompanionIdentityBeforeRuntimeConstruction`: a new
-/// world saves the generated namespace and anchor body before the Agent
-/// client identity is minted and before the authority sees the aggregate.
 #[test]
 fn new_world_persists_identity_before_runtime_construction() {
     let root = Root::new();
@@ -589,7 +550,6 @@ fn new_world_persists_identity_before_runtime_construction() {
     disk.close().unwrap();
 }
 
-/// Fails the companion payload sync, never replacing the disk backend.
 struct FailCompanionSync {
     armed: Arc<AtomicBool>,
     companion_payload: bool,
@@ -613,7 +573,6 @@ impl DiskIo for FailCompanionSync {
     }
 }
 
-/// Go `TestNewHostBootstrapSaveFailureStopsBeforeRuntimeConstruction`.
 #[test]
 fn bootstrap_save_failure_stops_startup_before_agent_and_authority() {
     let root = Root::new();
@@ -649,7 +608,6 @@ fn bootstrap_save_failure_stops_startup_before_agent_and_authority() {
         })
     );
     assert!(!armed.load(Ordering::Acquire));
-    // The namespace was minted for the merge; no Agent client identity was.
     assert_eq!(ids.calls, 1);
     assert!(!state.companion_persistence_enabled());
     assert!(companion_lifecycles(&state).is_empty());
@@ -697,7 +655,6 @@ fn corrupt_aggregate_refuses_before_any_write() {
     }
 }
 
-/// Go `TestNewHostRejectsSixtyFifthDistinctStoredOrNewCompanion`.
 #[test]
 fn sixty_fifth_distinct_companion_refuses_without_write() {
     let root = Root::new();
@@ -722,8 +679,6 @@ fn sixty_fifth_distinct_companion_refuses_without_write() {
     disk.close().unwrap();
 }
 
-/// Go `TestNewHostRetiresExistingCompanionsWhenConfigEmpty` and
-/// `TestNewHostDoesNotRepeatInactiveRetirement`.
 #[test]
 fn unconfigured_world_retires_active_companions_exactly_once() {
     let root = Root::new();
@@ -759,8 +714,6 @@ fn unconfigured_world_retires_active_companions_exactly_once() {
     disk.close().unwrap();
 }
 
-/// Go `bootstrapCompanionPersistence`: an empty credential refuses before
-/// any companion save I/O.
 #[test]
 fn missing_credential_refuses_before_save_io() {
     let root = Root::new();
@@ -785,10 +738,6 @@ fn missing_credential_refuses_before_save_io() {
     disk.close().unwrap();
 }
 
-/// A refused namespace lease acquire stays on the control worker: startup
-/// succeeds, ticks keep running, every configured companion still activates,
-/// a player joining afterwards goes Active, and the worker keeps retrying
-/// without holding a lease.
 #[test]
 fn refused_lease_acquire_never_blocks_startup_or_ticks() {
     let root = Root::new();
@@ -838,9 +787,6 @@ fn refused_lease_acquire_never_blocks_startup_or_ticks() {
     store.close(deadline()).unwrap();
 }
 
-/// Loopback Agent stand-in that answers every request `404` without a JSON
-/// body and records each request target, like an Agent that has no route
-/// for a misdirected request.
 struct NotFoundAgent {
     port: u16,
     targets: Arc<Mutex<Vec<String>>>,
@@ -910,12 +856,6 @@ impl Drop for NotFoundAgent {
     }
 }
 
-/// Go-accepted endpoints that can never serve the Agent contract start
-/// normally and take the lease-failure path: Go moves the route into the
-/// query (`?`) or drops it with the fragment (`#`), so the Agent sees the
-/// same wrong target and refuses; the canonical IPv6 endpoint dials an
-/// unused port. Ticks keep running, both companions activate, a player
-/// joins, and the worker keeps retrying without a lease.
 #[test]
 fn unusable_go_endpoints_take_the_lease_failure_path() {
     let agent = NotFoundAgent::serve();
@@ -1002,11 +942,6 @@ fn unusable_go_endpoints_take_the_lease_failure_path() {
     );
 }
 
-/// Go `bootstrapCompanionPersistence` builds configured bodies at the
-/// metadata spawn dimension and `MergeCompanionsV5` validation refuses a
-/// body outside the Overworld, so configured startup stops before any
-/// merge, save, Agent start, or identity mint: the stored aggregate keeps
-/// its bytes, no backend write happens, and nothing spawns.
 #[test]
 fn non_overworld_spawn_refuses_configured_startup_without_write() {
     let root = Root::new();
@@ -1042,7 +977,6 @@ fn non_overworld_spawn_refuses_configured_startup_without_write() {
     disk.close().unwrap();
     assert_eq!(fs::read(root.companions_file()).unwrap(), before);
 
-    // A new world in a non-Overworld spawn writes no aggregate at all.
     let fresh = Root::new();
     let mut disk = open_world_in(&fresh, 1);
     let mut state = authority(&disk);
@@ -1071,9 +1005,6 @@ fn non_overworld_spawn_refuses_configured_startup_without_write() {
     disk.close().unwrap();
 }
 
-/// Go builds no active bodies when nothing is configured, so a
-/// non-Overworld spawn alone never refuses the unconfigured path: an
-/// existing aggregate is still retired exactly as in the Overworld.
 #[test]
 fn unconfigured_non_overworld_spawn_still_retires_without_refusal() {
     let root = Root::new();
@@ -1098,10 +1029,6 @@ fn unconfigured_non_overworld_spawn_still_retires_without_refusal() {
     disk.close().unwrap();
 }
 
-/// The dimension refusal follows the same order as Go: the credential
-/// check and the aggregate load still come first, so a missing credential
-/// or an unreadable aggregate reports its own error even when the spawn
-/// dimension is outside the Overworld.
 #[test]
 fn non_overworld_spawn_keeps_credential_and_load_order() {
     let root = Root::new();
@@ -1154,8 +1081,6 @@ fn non_overworld_spawn_keeps_credential_and_load_order() {
     disk.close().unwrap();
 }
 
-/// Closing mid-flight: ServerTick::step's InvalidState(Closing) becomes the
-/// shutdown trigger unchanged (checklist B).
 #[test]
 fn server_tick_closing_error_is_the_shutdown_trigger() {
     let mut state = AuthorityState::try_new(
@@ -1164,8 +1089,6 @@ fn server_tick_closing_error_is_the_shutdown_trigger() {
     )
     .unwrap();
     assert!(state.begin_close());
-    // Without companion ports, drive the same Closing refusal through the
-    // authority's ordinary tick fence that ServerTick::step also hits.
     let err = state.advance_tick(TickBudget::full()).unwrap_err();
     let TickOutcome::BeginShutdown(trigger) = outcome_from_step::<()>(Err(err)) else {
         panic!("must begin shutdown");

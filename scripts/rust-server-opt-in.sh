@@ -37,9 +37,6 @@ if __name__ == "__main__":
 EOF
 }
 
-# Every helper routed through `py` imports only the standard library, so
-# `-S` (skip `site` initialization) and `-E` (ignore PYTHON* environment
-# overrides) reduce interpreter startup cost without changing semantics.
 py() {
     python3 -S -E - "$@"
 }
@@ -97,7 +94,6 @@ sys.exit(0 if fields[0] == "Z" else 1)
 EOF
 }
 
-# Canonicalizes one path; refuses when resolution fails.
 canon() {
     py "$1" <<'EOF'
 import os, sys
@@ -140,16 +136,6 @@ else:
 EOF
 }
 
-# Reads several named fields from one manifest record in a single
-# interpreter start and prints one decoded value per field, NUL-separated,
-# in the argument order. Decoding matches `manifest_get` exactly,
-# including the empty value for an absent field, so batching removes
-# startup cost only. JSON `\u0000` decodes to a literal NUL inside a
-# string field, so a field carrying one would be treated as a separator
-# and misalign every later consumer. Fields are checked and emitted one by
-# one in argument order, so refusing a later field can leave earlier
-# fields already printed; the consumers therefore treat any short batch as
-# the typed `invalid_manifest` refusal and never consume a partial stream.
 manifest_get_batch() {
     py "$@" <<'EOF'
 import json, sys
@@ -172,7 +158,6 @@ for name in sys.argv[2:]:
 EOF
 }
 
-# Atomically replaces the manifest record with rendered JSON text.
 manifest_put() {
     local manifest="$1"
     local text="$2"
@@ -193,8 +178,6 @@ finally:
 EOF
 }
 
-# Probes the OS world lock without taking ownership: prints FREE when no
-# writer holds it and LOCKED otherwise. A missing lock file means no owner.
 lock_probe() {
     py "$1" <<'EOF'
 import fcntl, os, stat, sys
@@ -218,8 +201,6 @@ else:
 EOF
 }
 
-# Sends one JSON request over the local control socket and prints the
-# one-line JSON reply. Prints CONTROL_DOWN when no owner answers.
 control_rpc() {
     local socket="$1"
     local request="$2"
@@ -264,13 +245,6 @@ backup_verify() {
     [ "$actual" = "$3" ] || fail "backup_mismatch" "backup tree diverges from the manifest"
 }
 
-# Confines every managed path inside the disposable run root, which itself
-# must live inside a system temporary tree. Rejects leaf symlink aliases:
-# confinement runs on canonical paths, so an alias can never point outside
-# the disposable root, and refusing the leaf keeps the manifest binding
-# exactly the directory the operator named. One interpreter start performs
-# every canonicalization and alias check in the original order, and each
-# refusal keeps its exact typed identity and message.
 confine_paths() {
     py "$1" "$2" "$3" <<'EOF' || exit 1
 import os, sys
@@ -340,7 +314,6 @@ manifest_require() {
     python3 "$RESTORE_HELPER" check-manifest "$1" || exit 1
 }
 
-# The open directory descriptor serializes manifest changes across commands.
 lock_run_directory() {
     exec 9<"$1" || fail "invalid_manifest" "run directory is unavailable"
     py <<'EOF' || exit 1

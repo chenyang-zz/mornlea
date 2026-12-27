@@ -134,7 +134,6 @@ impl Climate {
             })
     }
 
-    /// Select the closest jittered corner of a four-block biome cell.
     fn quart(&self, pos: [i32; 3]) -> [i32; 3] {
         let shifted = pos.map(|n| n.wrapping_sub(2));
         let mix = |s: u64, k: u64| {
@@ -205,8 +204,6 @@ impl Biome {
     }
 }
 
-/// Project the surface biome intervals onto precipitation classes.
-/// Climate coordinates are quantized to ten-thousandths before comparison.
 fn biome([t, h, c, e, w]: [i32; 5]) -> Biome {
     use Biome::*;
     // Resolve shared edges without depending on the worker's previous query.
@@ -288,7 +285,6 @@ mod tests {
 
     #[test]
     fn precipitation_changes_with_height_in_the_same_column() {
-        // A lush cave below snowy taiga, then a stony shore above the snow line.
         for (x, z, rain, snow) in [(-51706, -49734, 46, 94), (68702, -84586, 94, 126)] {
             assert!(!snow_at(12345, [x, rain, z]));
             assert!(snow_at(12345, [x, snow, z]));
@@ -298,8 +294,6 @@ mod tests {
 
     #[test]
     fn precipitation_matches_normal_overworld_at_block_positions() {
-        // Positions span snowy plains, taiga, desert, high forest,
-        // shallow and deep frozen ocean, windswept hills and a cave.
         for (seed, pos, expected) in [
             (12345, [1931, 66, 1536], true),
             (12345, [-30027, 79, -13959], true),

@@ -99,8 +99,6 @@ pub struct CompanionActionEnvelope {
 }
 
 impl CompanionActionEnvelope {
-    // Provenance identity is the frozen Agent admission record; every field is
-    // individually validated before any state changes.
     #[allow(clippy::too_many_arguments)]
     pub fn try_new(
         companion_id: CompanionId,

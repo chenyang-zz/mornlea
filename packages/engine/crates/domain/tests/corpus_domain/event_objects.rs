@@ -1,38 +1,3 @@
-//! Topic module for domain.event projectile and item-drop corpus cases.
-//!
-//! The five rules here are the transient-object observations an
-//! authoritative session publishes to a subscribed client: a spawn, state
-//! and despawn triple for the projectiles in flight, and an upserts and a
-//! removes batch for the dropped item stacks. Each executor parses the case
-//! input, selects the Go rejection rule from the raw values in the
-//! producer's stated precedence, and then proves the applicable Rust
-//! constructor agrees: a classified acceptance must construct, and a
-//! classified rejection must fail with exactly the mapped `DomainError`.
-//! Accepted fields are read from the constructed Rust values; a rejected
-//! value has no getters, so its projection is built from the parsed input
-//! instead.
-//!
-//! Two raw byte domains stay classifier-only because no closed Rust type
-//! can carry their unknown values: a projectile kind byte outside {0, 1}
-//! and a dimension byte outside the two playable ones. The adapter still
-//! emits the exact Go category and rule for them, but no constructor
-//! verdict exists to check, and no `Unknown` enum variant is invented. The
-//! 128-record projectile and 32-record drop packet maxima are transport
-//! budgets no frozen case exercises; the semantic walk below bounds work
-//! with the shared 4,096 cap first, exactly as the batch constructors do.
-//!
-//! A drop's raw dimension stays deliberately unvalidated — the Go
-//! `DropID.Valid` rule checks only the slot range and the generation — so a
-//! raw dimension of `-1` constructs and is published back losslessly, and
-//! the strict batch order compares the full identity key (dimension, chunk
-//! column, slot, generation) with the raw dimension first.
-//!
-//! Submitted record order is never sorted: the classifier replays each
-//! record in input order and checks the strictly-increasing identity rule
-//! against the previous record after each otherwise valid one, and both the
-//! accepted and the rejected projection publish the batch exactly as it was
-//! submitted.
-
 use super::support::{
     DispatchError, JsonMap, assert_domain_normalized, exact_array, execute_topic, input_object,
     invalid_case, normalize_f32, normalize_u64, normalized_error, normalized_ok, parse_f32_token,
@@ -96,13 +61,6 @@ pub fn execute(case: &FrozenCase) -> Result<serde_json::Value, DispatchError> {
     }
 }
 
-/// One classified rejection: its normalized category, its exact Go rule name,
-/// and the `DomainError` the owning constructor must return.
-///
-/// The rule is a `String` because the per-record rules are indexed by record
-/// (`projectile_spawn.record_0.kind`). `error` is `None` for a
-/// classifier-only rejection whose bad raw value cannot enter any Rust type,
-/// so no constructor verdict exists to check.
 struct Rejection {
     category: &'static str,
     rule: String,
@@ -110,8 +68,6 @@ struct Rejection {
 }
 
 impl Rejection {
-    /// A rejection only the classifier can decide, because the rejected raw
-    /// value has no constructible Rust representation.
     fn classifier(category: &'static str, rule: String) -> Self {
         Self {
             category,
@@ -121,23 +77,12 @@ impl Rejection {
     }
 }
 
-/// The shared semantic batch cap the domain constructors bound work with.
 const SEMANTIC_BATCH_CAP: usize = MAX_SEMANTIC_BATCH_RECORDS;
 
-/// Per-chunk drop slot count, from the Go `core.DropsPerChunk`: a drop slot
-/// at or above it names no slot at all.
 const DROPS_PER_CHUNK: u8 = 32;
 
-/// Exclusive upper bound of a chunk-local block index, matching the private
-/// domain constant behind `ItemDrop::try_new`'s `InvalidBlockIndex`.
 const MAX_CHUNK_BLOCK_INDEX: u32 = 98_304;
 
-/// Fails closed when the Go-rule classification and the Rust constructor
-/// disagree about one case input.
-///
-/// A disagreement is a contract conflict rather than a corpus expectation: it
-/// means one side's rule moved, so reporting `InvalidCase` stops the topic
-/// instead of publishing whichever side happened to be consulted first.
 fn classification_conflict(case: &FrozenCase, subject: &str, rule: &str) -> DispatchError {
     let classified = if rule.is_empty() { "accept" } else { rule };
     invalid_case(
@@ -146,14 +91,10 @@ fn classification_conflict(case: &FrozenCase, subject: &str, rule: &str) -> Disp
     )
 }
 
-/// Maps one constructor error to a classification conflict, so every accepted
-/// construction failure names the contract conflict instead of panicking.
 fn construction_conflict(case: &FrozenCase, subject: &str, error: DomainError) -> DispatchError {
     classification_conflict(case, subject, &format!("{error:?}"))
 }
 
-/// Parses one decimal `u64` token, the lossless rendering the frozen inputs
-/// use for ticks and entity identities.
 fn parse_decimal_u64(case: &FrozenCase, path: &str, text: &str) -> Result<u64, DispatchError> {
     text.parse::<u64>().map_err(|_| {
         invalid_case(
@@ -163,8 +104,6 @@ fn parse_decimal_u64(case: &FrozenCase, path: &str, text: &str) -> Result<u64, D
     })
 }
 
-/// Parses the required decimal-string server tick every rule carries. A zero
-/// tick is a meaningful publish instant, so it stays admitted.
 fn parse_server_tick(case: &FrozenCase, input: &JsonMap) -> Result<u64, DispatchError> {
     parse_decimal_u64(
         case,
@@ -173,7 +112,6 @@ fn parse_server_tick(case: &FrozenCase, input: &JsonMap) -> Result<u64, Dispatch
     )
 }
 
-/// Parses one exact XYZ float-token vector, preserving component order.
 fn parse_vec3(case: &FrozenCase, object: &JsonMap, key: &str) -> Result<[f32; 3], DispatchError> {
     let values = required_array(case, object, key)?;
     let slots = exact_array::<3>(case, key, values)?;
@@ -185,9 +123,6 @@ fn parse_vec3(case: &FrozenCase, object: &JsonMap, key: &str) -> Result<[f32; 3]
     Ok(vector)
 }
 
-/// Renders one XYZ vector in the normalized bit-exact form. A non-finite
-/// component renders its exact bits, so a rejection shows the exact value
-/// the record carried rather than a rounded decimal.
 fn vector_value(vector: [f32; 3]) -> Value {
     Value::Array(
         vector
@@ -197,13 +132,10 @@ fn vector_value(vector: [f32; 3]) -> Value {
     )
 }
 
-/// Renders one identity in the normalized decimal-string form.
 fn id_value(id: u64) -> Value {
     normalize_u64(id)
 }
 
-/// Renders one projectile kind through its exhaustive match, so adding a
-/// variant is a compile error here rather than a silent renumbering.
 fn projectile_kind_value(kind: ProjectileKind) -> Value {
     match kind {
         ProjectileKind::Shard => Value::from(0),
@@ -211,8 +143,6 @@ fn projectile_kind_value(kind: ProjectileKind) -> Value {
     }
 }
 
-/// The batch-level count rejection shared by all five rules: a raw count
-/// above the semantic cap classifies first, then an empty batch.
 fn count_rejection(subject: &str, count: usize) -> Option<Rejection> {
     if count > SEMANTIC_BATCH_CAP {
         return Some(Rejection {
@@ -231,7 +161,6 @@ fn count_rejection(subject: &str, count: usize) -> Option<Rejection> {
     None
 }
 
-/// The strictly-increasing identity rejection shared by all five rules.
 fn order_rejection(subject: &str) -> Rejection {
     Rejection {
         category: "invalid-value",
@@ -240,10 +169,6 @@ fn order_rejection(subject: &str) -> Rejection {
     }
 }
 
-/// Admits one raw dimension for a projectile spawn record: both playable
-/// dimensions pass, any other fitting byte rejects with the record
-/// constructor's `InvalidDimension`, and a value outside the byte range
-/// cannot enter any Rust type, so only the classifier decides.
 fn admit_dimension(raw: i32) -> Result<Dimension, Option<DomainError>> {
     if let Ok(byte) = u8::try_from(raw) {
         return Dimension::new(byte).map_err(Some);
@@ -251,7 +176,6 @@ fn admit_dimension(raw: i32) -> Result<Dimension, Option<DomainError>> {
     Err(None)
 }
 
-/// The parsed raw shape of one projectile spawn record.
 struct RawProjectileSpawn {
     id: u64,
     kind: u8,
@@ -260,14 +184,11 @@ struct RawProjectileSpawn {
     velocity: [f32; 3],
 }
 
-/// The parsed raw shape of one projectile state record.
 struct RawProjectileState {
     id: u64,
     position: [f32; 3],
 }
 
-/// The parsed raw shape of one drop identity: the raw i32 dimension stays
-/// untouched because the Go `DropID.Valid` rule leaves it unvalidated.
 struct RawDropId {
     dimension: i32,
     chunk: [i32; 2],
@@ -275,28 +196,23 @@ struct RawDropId {
     generation: u32,
 }
 
-/// The parsed raw shape of one carried stack.
 struct RawStack {
     item: u16,
     count: u8,
     durability: u16,
 }
 
-/// The parsed raw shape of one item-drop upsert record.
 struct RawDrop {
     id: RawDropId,
     block_index: u32,
     stack: RawStack,
 }
 
-/// The full `DropId` ordering key the strict batch order compares: the raw
-/// dimension first, then the chunk column, the slot and the generation.
 fn raw_drop_id_less(a: &RawDropId, b: &RawDropId) -> bool {
     (a.dimension, a.chunk[0], a.chunk[1], a.slot, a.generation)
         < (b.dimension, b.chunk[0], b.chunk[1], b.slot, b.generation)
 }
 
-/// Parses one required ordered batch of projectile spawn records.
 fn parse_projectile_spawns(
     case: &FrozenCase,
     input: &JsonMap,
@@ -322,7 +238,6 @@ fn parse_projectile_spawns(
         .collect()
 }
 
-/// Parses one required ordered batch of projectile state records.
 fn parse_projectile_states(
     case: &FrozenCase,
     input: &JsonMap,
@@ -345,7 +260,6 @@ fn parse_projectile_states(
         .collect()
 }
 
-/// Parses one required ordered batch of decimal-string identities.
 fn parse_ids(case: &FrozenCase, input: &JsonMap) -> Result<Vec<u64>, DispatchError> {
     required_array(case, input, "ids")?
         .iter()
@@ -357,7 +271,6 @@ fn parse_ids(case: &FrozenCase, input: &JsonMap) -> Result<Vec<u64>, DispatchErr
         .collect()
 }
 
-/// Parses one raw drop identity from its frozen object rendering.
 fn parse_drop_id(case: &FrozenCase, path: &str, value: &Value) -> Result<RawDropId, DispatchError> {
     let object = value_object(case, path, value)?;
     let chunk_values = required_array(case, object, "chunk")?;
@@ -373,8 +286,6 @@ fn parse_drop_id(case: &FrozenCase, path: &str, value: &Value) -> Result<RawDrop
     })
 }
 
-/// Parses one raw stack from its frozen object rendering. The inner result
-/// scope keeps `?` from returning before the record path is attached.
 fn parse_stack(case: &FrozenCase, path: &str, object: &JsonMap) -> Result<RawStack, DispatchError> {
     let parse = || {
         Ok(RawStack {
@@ -386,8 +297,6 @@ fn parse_stack(case: &FrozenCase, path: &str, object: &JsonMap) -> Result<RawSta
     parse().map_err(|error| repath(error, path))
 }
 
-/// Rewrites one helper error's field path to carry its record prefix, so a
-/// malformed stack field names the drop it belongs to.
 fn repath(error: DispatchError, prefix: &str) -> DispatchError {
     match error {
         DispatchError::InvalidCase { case_id, message } => DispatchError::InvalidCase {
@@ -398,7 +307,6 @@ fn repath(error: DispatchError, prefix: &str) -> DispatchError {
     }
 }
 
-/// Parses one required ordered batch of item-drop upsert records.
 fn parse_drops(case: &FrozenCase, input: &JsonMap) -> Result<Vec<RawDrop>, DispatchError> {
     required_array(case, input, "drops")?
         .iter()
@@ -426,7 +334,6 @@ fn parse_drops(case: &FrozenCase, input: &JsonMap) -> Result<Vec<RawDrop>, Dispa
         .collect()
 }
 
-/// Parses one required ordered batch of raw drop identities.
 fn parse_drop_ids(case: &FrozenCase, input: &JsonMap) -> Result<Vec<RawDropId>, DispatchError> {
     required_array(case, input, "ids")?
         .iter()
@@ -435,13 +342,6 @@ fn parse_drop_ids(case: &FrozenCase, input: &JsonMap) -> Result<Vec<RawDropId>, 
         .collect()
 }
 
-/// Executes one `projectile-spawn` case.
-///
-/// The walk replays the Go validator exactly: the raw count bound, then each
-/// record's identity, kind domain, playable dimension, finite pose and finite
-/// velocity in submitted order, then the strictly-increasing identity rule
-/// after each otherwise valid record. The kind byte outside {0, 1} is
-/// classifier-only.
 fn execute_projectile_spawn(
     case: &FrozenCase,
     input: &JsonMap,
@@ -502,7 +402,6 @@ fn execute_projectile_spawn(
     Ok(normalized_ok(subject, fields))
 }
 
-/// Publishes one classified projectile spawn rejection from the raw batch.
 fn projectile_spawn_error(
     case: &FrozenCase,
     server_tick: u64,
@@ -515,8 +414,6 @@ fn projectile_spawn_error(
     normalized_error(case, rejection.category, &rejection.rule, fields)
 }
 
-/// Selects the first rule one projectile spawn record breaks, in the Go
-/// validator's order. The kind byte outside {0, 1} is classifier-only.
 fn projectile_spawn_record_rejection(
     subject: &str,
     index: usize,
@@ -565,8 +462,6 @@ fn projectile_spawn_record_rejection(
     None
 }
 
-/// Verifies the constructor agreement for one classified projectile spawn
-/// rejection.
 fn verify_projectile_spawn_rejection(
     case: &FrozenCase,
     subject: &str,
@@ -638,9 +533,6 @@ fn verify_projectile_spawn_rejection(
     }
 }
 
-/// Builds `count` minimal valid projectile spawn records with strictly
-/// increasing identities, the synthetic payload the count-overflow verdict
-/// runs on. Both kinds are legal in both dimensions, so one kind suffices.
 fn minimal_projectile_spawn_records(count: usize) -> Box<[ProjectileSpawnRecord]> {
     let vector = FiniteVec3::try_new([0.0, 0.0, 0.0]).expect("finite synthetic vector");
     (1..=count as u64)
@@ -656,9 +548,6 @@ fn minimal_projectile_spawn_records(count: usize) -> Box<[ProjectileSpawnRecord]
         .collect()
 }
 
-/// Builds one checked projectile spawn record's parts from the raw record.
-/// The kind and dimension bytes the classifier already cleared must
-/// construct here; a failure names the contract conflict.
 fn projectile_spawn_record_parts(
     case: &FrozenCase,
     subject: &str,
@@ -696,7 +585,6 @@ fn projectile_spawn_record_parts(
     })
 }
 
-/// Constructs one checked projectile spawn record for an admitted case.
 fn construct_projectile_spawn_record(
     case: &FrozenCase,
     subject: &str,
@@ -707,7 +595,6 @@ fn construct_projectile_spawn_record(
     )?))
 }
 
-/// Renders one raw projectile spawn batch in the normalized field map.
 fn projectile_spawns_raw_value(spawns: &[RawProjectileSpawn]) -> Value {
     Value::Array(
         spawns
@@ -725,9 +612,6 @@ fn projectile_spawns_raw_value(spawns: &[RawProjectileSpawn]) -> Value {
     )
 }
 
-/// Executes one `projectile-state` case, whose records carry no kind,
-/// dimension or velocity because all three are fixed at spawn and the mirror
-/// replays them from there.
 fn execute_projectile_state(
     case: &FrozenCase,
     input: &JsonMap,
@@ -790,7 +674,6 @@ fn execute_projectile_state(
     Ok(normalized_ok(subject, fields))
 }
 
-/// Publishes one classified projectile state rejection from the raw batch.
 fn projectile_state_error(
     case: &FrozenCase,
     server_tick: u64,
@@ -803,8 +686,6 @@ fn projectile_state_error(
     normalized_error(case, rejection.category, &rejection.rule, fields)
 }
 
-/// Selects the first rule one projectile state record breaks, in the Go
-/// validator's order: the identity, then the finite pose.
 fn projectile_state_record_rejection(
     subject: &str,
     index: usize,
@@ -827,8 +708,6 @@ fn projectile_state_record_rejection(
     None
 }
 
-/// Verifies the constructor agreement for one classified projectile state
-/// rejection.
 fn verify_projectile_state_rejection(
     case: &FrozenCase,
     subject: &str,
@@ -897,8 +776,6 @@ fn verify_projectile_state_rejection(
     }
 }
 
-/// Builds `count` minimal valid projectile state records with strictly
-/// increasing identities.
 fn minimal_projectile_state_records(count: usize) -> Box<[ProjectileStateRecord]> {
     let vector = FiniteVec3::try_new([0.0, 0.0, 0.0]).expect("finite synthetic vector");
     (1..=count as u64)
@@ -911,7 +788,6 @@ fn minimal_projectile_state_records(count: usize) -> Box<[ProjectileStateRecord]
         .collect()
 }
 
-/// Renders one raw projectile state batch in the normalized field map.
 fn projectile_states_raw_value(states: &[RawProjectileState]) -> Value {
     Value::Array(
         states
@@ -926,8 +802,6 @@ fn projectile_states_raw_value(states: &[RawProjectileState]) -> Value {
     )
 }
 
-/// Executes one `projectile-despawn` case, whose records are bare decimal
-/// identities.
 fn execute_projectile_despawn(
     case: &FrozenCase,
     input: &JsonMap,
@@ -981,7 +855,6 @@ fn execute_projectile_despawn(
     Ok(normalized_ok(subject, fields))
 }
 
-/// Publishes one classified projectile despawn rejection from the raw batch.
 fn projectile_despawn_error(
     case: &FrozenCase,
     server_tick: u64,
@@ -997,8 +870,6 @@ fn projectile_despawn_error(
     normalized_error(case, rejection.category, &rejection.rule, fields)
 }
 
-/// Verifies the constructor agreement for one classified projectile despawn
-/// rejection.
 fn verify_projectile_despawn_rejection(
     case: &FrozenCase,
     subject: &str,
@@ -1058,14 +929,6 @@ fn verify_projectile_despawn_rejection(
     }
 }
 
-/// Executes one `item-drop-upserts` case.
-///
-/// The walk replays the Go validator exactly: the raw count bound, then each
-/// record's identity slot range, identity generation, block index and
-/// carried stack in submitted order, then the strictly-increasing full
-/// `DropId` order after each otherwise valid record. The raw dimension is
-/// deliberately not named because the Go `DropID.Valid` rule leaves it
-/// unvalidated.
 fn execute_item_drop_upserts(
     case: &FrozenCase,
     input: &JsonMap,
@@ -1124,7 +987,6 @@ fn execute_item_drop_upserts(
     Ok(normalized_ok(subject, fields))
 }
 
-/// Publishes one classified item-drop upserts rejection from the raw batch.
 fn drop_upserts_error(
     case: &FrozenCase,
     server_tick: u64,
@@ -1137,9 +999,6 @@ fn drop_upserts_error(
     normalized_error(case, rejection.category, &rejection.rule, fields)
 }
 
-/// Selects the first rule one item-drop upsert record breaks: the identity's
-/// slot range and generation, the block index inside the announced chunk,
-/// and the carried stack, in the Go validator's precedence.
 fn drop_record_rejection(subject: &str, index: usize, drop: &RawDrop) -> Option<Rejection> {
     if drop.id.slot >= DROPS_PER_CHUNK {
         return Some(Rejection {
@@ -1165,15 +1024,6 @@ fn drop_record_rejection(subject: &str, index: usize, drop: &RawDrop) -> Option<
     stack_rejection(&format!("{subject}.drop_{index}"), &drop.stack)
 }
 
-/// Selects the first rule one carried stack breaks, in the precedence the Go
-/// `core.ItemStack.Valid` rule applies: registration first, then the count,
-/// then the durability. The exactly-zero triple is the canonical empty stack
-/// and stays admitted.
-///
-/// The Go rule reports one shared `stack.item` rejection for every value the
-/// absent item number cannot carry, while the Rust constructor names the
-/// finer `InvalidCount`/`InvalidDurability` for the same inputs, so that
-/// corner maps the shared Go rule onto the constructor's own error.
 fn stack_rejection(prefix: &str, stack: &RawStack) -> Option<Rejection> {
     if item_stack_limit(stack.item).is_none() {
         if stack.item == 0 && stack.count == 0 && stack.durability == 0 {
@@ -1215,10 +1065,6 @@ fn stack_rejection(prefix: &str, stack: &RawStack) -> Option<Rejection> {
     None
 }
 
-/// Verifies the constructor agreement for one classified item-drop upserts
-/// rejection. The stack rules are verified through the shared
-/// `ItemStack::try_new`, the identity rules through `DropId::try_new`, and
-/// the block index through the record constructor.
 fn verify_drop_upserts_rejection(
     case: &FrozenCase,
     subject: &str,
@@ -1301,9 +1147,6 @@ fn verify_drop_upserts_rejection(
     }
 }
 
-/// Builds `count` minimal valid drops with strictly increasing full identity
-/// keys, the synthetic payload the count-overflow verdict runs on. The empty
-/// stack is a valid slot value, so the synthetic drops carry it.
 fn minimal_item_drops(count: usize) -> Box<[ItemDrop]> {
     (0..count)
         .map(|index| {
@@ -1317,8 +1160,6 @@ fn minimal_item_drops(count: usize) -> Box<[ItemDrop]> {
         .collect()
 }
 
-/// Builds one synthetic strictly ordered drop identity from its linear
-/// index: the chunk column carries the overflow past the per-chunk slots.
 fn synthetic_drop_id(index: usize) -> DropId {
     DropId::try_new(
         0,
@@ -1329,7 +1170,6 @@ fn synthetic_drop_id(index: usize) -> DropId {
     .expect("valid synthetic drop identity")
 }
 
-/// Constructs one checked `DropId` from a raw identity.
 fn construct_drop_id(
     case: &FrozenCase,
     subject: &str,
@@ -1344,7 +1184,6 @@ fn construct_drop_id(
     .map_err(|error| construction_conflict(case, subject, error))
 }
 
-/// Constructs one checked `ItemStack` from a raw stack.
 fn construct_stack(
     case: &FrozenCase,
     subject: &str,
@@ -1354,7 +1193,6 @@ fn construct_stack(
         .map_err(|error| construction_conflict(case, subject, error))
 }
 
-/// Constructs one checked drop for an admitted case.
 fn construct_item_drop(
     case: &FrozenCase,
     subject: &str,
@@ -1368,9 +1206,6 @@ fn construct_item_drop(
     .map_err(|error| construction_conflict(case, subject, error))
 }
 
-/// Renders one checked drop identity in the normalized field map: the object
-/// of its five ordered key fields, keeping the raw dimension exactly as the
-/// record carried it.
 fn drop_id_value(id: DropId) -> Value {
     serde_json::json!({
         "dimension": id.dimension(),
@@ -1380,7 +1215,6 @@ fn drop_id_value(id: DropId) -> Value {
     })
 }
 
-/// Renders one checked stack in the normalized field map.
 fn stack_value(stack: ItemStack) -> Value {
     serde_json::json!({
         "item": stack.item(),
@@ -1389,7 +1223,6 @@ fn stack_value(stack: ItemStack) -> Value {
     })
 }
 
-/// Renders one raw drop identity in the normalized field map.
 fn raw_drop_id_value(id: &RawDropId) -> Value {
     serde_json::json!({
         "dimension": id.dimension,
@@ -1399,7 +1232,6 @@ fn raw_drop_id_value(id: &RawDropId) -> Value {
     })
 }
 
-/// Renders one raw item-drop upsert batch in the normalized field map.
 fn drops_raw_value(drops: &[RawDrop]) -> Value {
     Value::Array(
         drops
@@ -1419,8 +1251,6 @@ fn drops_raw_value(drops: &[RawDrop]) -> Value {
     )
 }
 
-/// Executes one `item-drop-removes` case, whose records are bare drop
-/// identities.
 fn execute_item_drop_removes(
     case: &FrozenCase,
     input: &JsonMap,
@@ -1467,7 +1297,6 @@ fn execute_item_drop_removes(
     Ok(normalized_ok(subject, fields))
 }
 
-/// Publishes one classified item-drop removes rejection from the raw batch.
 fn drop_removes_error(
     case: &FrozenCase,
     server_tick: u64,
@@ -1483,8 +1312,6 @@ fn drop_removes_error(
     normalized_error(case, rejection.category, &rejection.rule, fields)
 }
 
-/// Selects the first rule one bare drop identity breaks: the slot range,
-/// then the nonzero generation.
 fn drop_id_rejection(subject: &str, index: usize, id: &RawDropId) -> Option<Rejection> {
     if id.slot >= DROPS_PER_CHUNK {
         return Some(Rejection {
@@ -1503,8 +1330,6 @@ fn drop_id_rejection(subject: &str, index: usize, id: &RawDropId) -> Option<Reje
     None
 }
 
-/// Verifies the constructor agreement for one classified item-drop removes
-/// rejection.
 fn verify_drop_removes_rejection(
     case: &FrozenCase,
     subject: &str,
@@ -1567,14 +1392,10 @@ fn verify_drop_removes_rejection(
     }
 }
 
-/// Builds `count` minimal valid drop identities with strictly increasing
-/// full identity keys.
 fn minimal_drop_ids(count: usize) -> Box<[DropId]> {
     (0..count).map(synthetic_drop_id).collect()
 }
 
-/// Runs the checked `DropId` constructor verdict on one raw identity, the
-/// shape the identity-rule verdicts compare against their mapped error.
 fn raw_drop_id_verdict(id: &RawDropId) -> Result<DropId, DomainError> {
     DropId::try_new(
         id.dimension,
@@ -1584,9 +1405,6 @@ fn raw_drop_id_verdict(id: &RawDropId) -> Result<DropId, DomainError> {
     )
 }
 
-/// Splits one indexed per-record rule into its record index and its trailing
-/// field path, for the `drop_<index>.<field>` and `id_<index>.<field>`
-/// shapes the two drop rules publish.
 fn drop_rule_index<'a>(
     case: &FrozenCase,
     subject: &str,
@@ -1605,7 +1423,6 @@ fn drop_rule_index<'a>(
     Ok((index, field))
 }
 
-/// Splits one indexed per-record rule into its record index.
 fn record_index(
     case: &FrozenCase,
     subject: &str,
@@ -1624,11 +1441,6 @@ fn record_index(
         .map_err(|_| classification_conflict(case, subject, rule))
 }
 
-/// Returns the exclusive prefix end for the order-rule verdict: the position
-/// after the first non-increasing adjacent pair, or `None` when the batch has
-/// no such pair. The classifier fires the order rule at the first such pair,
-/// so the constructor verdict runs on exactly the checked prefix that ends
-/// there.
 fn order_prefix_end<F>(len: usize, non_increasing: F) -> Option<usize>
 where
     F: Fn(usize) -> bool,
@@ -1649,11 +1461,6 @@ fn event_objects_execute_45_cases() {
     }
 }
 
-/// Pins the exact normalized content of the boundary cases: the complete
-/// kind-by-dimension matrix, the lossless raw drop dimension, the accepted
-/// empty stack, every stack rejection rule, both block-index ends, the slot
-/// and generation identity bounds, the zero tick, and the reversed and
-/// duplicate identity orders with the submitted order preserved.
 #[test]
 fn event_objects_pin_seed_and_boundary_outcomes() {
     let executed = execute_topic(EXPECTED_COUNT, owns, execute).expect("execute topic");
@@ -1664,9 +1471,6 @@ fn event_objects_pin_seed_and_boundary_outcomes() {
             .unwrap_or_else(|| panic!("missing case {id}"))
     };
 
-    // The seed batch enumerates every kind-by-dimension combination and the
-    // authority admits the whole batch, with the first record's exact pose
-    // and velocity bits.
     let seed = by_id("domain.event/1/projectile-spawn-all-kind-dimension-combinations");
     assert_eq!(seed.actual["kind"], "ok");
     let spawns = seed.actual["fields"]["spawns"].as_array().unwrap();
@@ -1690,8 +1494,6 @@ fn event_objects_pin_seed_and_boundary_outcomes() {
     assert_eq!(spawns[0]["position"][1], "42800000");
     assert_eq!(spawns[0]["position"][2], "c0500000");
     assert_eq!(spawns[0]["velocity"][0], "3e800000");
-    // The unknown kind and dimension bytes reject as enums and keep their
-    // raw values in the rejection.
     for (id, field, raw) in [
         ("projectile-spawn-unknown-kind", "kind", 2),
         ("projectile-spawn-unknown-dimension", "dimension", 2),
@@ -1707,8 +1509,6 @@ fn event_objects_pin_seed_and_boundary_outcomes() {
         assert_eq!(rejected.actual["fields"]["spawns"][0][field], raw, "{id}");
     }
 
-    // The raw dimension -1 is admitted and published back losslessly by
-    // both drop rules.
     for rule in ["item-drop-upserts", "item-drop-removes"] {
         let admitted = by_id(&format!("domain.event/1/{rule}-raw-dimension-negative-one"));
         assert_eq!(admitted.actual["kind"], "ok", "{rule}");
@@ -1725,7 +1525,6 @@ fn event_objects_pin_seed_and_boundary_outcomes() {
         assert_eq!(subject, -1, "{rule}");
     }
 
-    // The canonical empty stack is an admitted stack value.
     let empty_stack = by_id("domain.event/1/item-drop-upserts-empty-stack");
     assert_eq!(empty_stack.actual["kind"], "ok");
     assert_eq!(empty_stack.actual["fields"]["drops"][0]["stack"]["item"], 0);
@@ -1738,7 +1537,6 @@ fn event_objects_pin_seed_and_boundary_outcomes() {
         0
     );
 
-    // Every stack rejection keeps its exact Go verdict and category.
     for (id, field) in [
         ("unregistered-item-66", "item"),
         ("zero-count", "count"),
@@ -1754,8 +1552,6 @@ fn event_objects_pin_seed_and_boundary_outcomes() {
         );
     }
 
-    // The inclusive block-index end stays admitted while the exclusive end
-    // one step above it is the rejection.
     let inclusive = by_id("domain.event/1/item-drop-upserts-block-index-98303");
     assert_eq!(inclusive.actual["kind"], "ok");
     assert_eq!(
@@ -1770,8 +1566,6 @@ fn event_objects_pin_seed_and_boundary_outcomes() {
         "item_drop_upserts.drop_0.block_index"
     );
 
-    // The slot and generation identity bounds reject as identities in both
-    // drop rules.
     for (id, subject, prefix, field) in [
         (
             "item-drop-upserts-slot-32",
@@ -1808,7 +1602,6 @@ fn event_objects_pin_seed_and_boundary_outcomes() {
         );
     }
 
-    // The zero tick is an admitted publish instant for every rule.
     for id in [
         "projectile-spawn-zero-tick",
         "projectile-state-zero-tick",
@@ -1821,9 +1614,6 @@ fn event_objects_pin_seed_and_boundary_outcomes() {
         assert_eq!(zero.actual["fields"]["server_tick"], "0", "{id}");
     }
 
-    // The reversed and duplicate orders reject with the shared rule, and the
-    // rejection publishes the records in the submitted order: the reversed
-    // batch leads with the identity that was submitted first.
     for (id, subject) in [
         ("projectile-spawn-reversed", "projectile_spawn"),
         ("projectile-spawn-duplicate", "projectile_spawn"),
@@ -1852,12 +1642,6 @@ fn event_objects_pin_seed_and_boundary_outcomes() {
     assert_eq!(reversed_drops.actual["fields"]["drops"][1]["id"]["slot"], 1);
 }
 
-/// Pins the full `DropId` ordering with raw probes: a batch whose first
-/// record carries a smaller raw dimension stays admitted even when every
-/// later ordering field is greater, and the same records with their
-/// dimensions equalized flip to the strict-order rejection because the chunk
-/// column then decides. The dimension is compared as a raw number first,
-/// exactly as the derived domain ordering does.
 #[test]
 fn event_objects_drop_ordering_uses_raw_dimension_first() {
     let first = serde_json::json!({
@@ -1902,14 +1686,10 @@ fn event_objects_drop_ordering_uses_raw_dimension_first() {
         outcome["fields"]["rule"],
         "item_drop_upserts.strictly_increasing_ids"
     );
-    // The submitted order is preserved in the rejection: the greater chunk
-    // column stays first.
     assert_eq!(outcome["fields"]["drops"][0]["id"]["chunk"][0], 5);
     assert_eq!(outcome["fields"]["drops"][1]["id"]["chunk"][0], -9);
 }
 
-/// A malformed record must identify the submitted drop and field; a bare
-/// `stack` diagnostic is ambiguous when the batch has multiple records.
 #[test]
 fn event_objects_malformed_stack_identifies_drop_path() {
     let mut case = probe_case(
@@ -1944,10 +1724,6 @@ fn event_objects_malformed_stack_identifies_drop_path() {
     );
 }
 
-/// Proves the frozen precedence with direct raw probes: a raw batch count
-/// above the semantic cap classifies as the count rule even when its first
-/// record is also invalid, and the adapter never sorts a submitted batch
-/// before publishing it.
 #[test]
 fn event_objects_raw_probe_count_overflow_and_no_sorting() {
     let overflow = probe_case(
@@ -2003,10 +1779,6 @@ fn event_objects_raw_probe_count_overflow_and_no_sorting() {
     assert_eq!(outcome["fields"]["rule"], "item_drop_removes.count_range");
 }
 
-/// Builds one synthetic case around a raw input object, the shape the raw
-/// probes execute. The frozen `normalized` value stays null because the
-/// probes compare the executed outcome directly rather than through the
-/// frozen comparator.
 fn probe_case(id: &str, input: serde_json::Value) -> FrozenCase {
     FrozenCase {
         id: id.to_string(),

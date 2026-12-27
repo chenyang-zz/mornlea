@@ -1,7 +1,3 @@
-//! Replay cases for the hostile lifecycle provider: Horizon `5c0aadc` natural
-//! spawning, deterministic targeting, kernel movement, navigation caching,
-//! sunlight burn, and despawn.
-
 use super::*;
 use domain::{
     ChunkPos, Dimension, FiniteVec3, LookAngles, MotionState, MotionStateParts, SurvivalState,
@@ -15,7 +11,6 @@ use server::contracts::{
 use server::rules::hostile_actors as provider;
 use storage::{HostileMob, ItemStack, PlayerId as StoredPlayerId};
 
-// Block ids and world bounds matching `world` crate definitions.
 const AIR: u16 = 0;
 const STONE: u16 = 2;
 const GRASS: u16 = 4;
@@ -23,15 +18,12 @@ const WATER: u16 = 27;
 const TORCH_STANDING: u16 = 71;
 const MAX_Y: i32 = 320;
 
-// Hostile kind bytes (nightwalker 0, bone thrower 1).
 const NIGHTWALKER: u8 = 0;
 const HURLER: u8 = 1;
 
-// Night window and season clock constants.
 const NIGHT_START: u64 = 13000;
 const YEAR_TICKS: u64 = 288_000;
 
-// World seed used by every scene below.
 const SEED: i64 = 7;
 
 fn authority() -> AuthorityState {
@@ -42,7 +34,6 @@ fn authority() -> AuthorityState {
     .expect("authority")
 }
 
-/// Mints two real session keys (1 and 2) through the admission path.
 fn two_sessions(state: &mut AuthorityState) -> (SessionKey, SessionKey) {
     let first = admit_session(state, 1, "hostile-one");
     let second = admit_session(state, 2, "hostile-two");
@@ -76,10 +67,6 @@ fn environment(world_time: u64, difficulty: u8) -> EnvironmentState {
     }
 }
 
-/// Season offset that puts the tick on the equinox (`DayArcTicks` 12000), so
-/// the season warp is the identity and the effective phase equals
-/// `worldtime % 24000`. Mirrors the `yearIndex == 0` anchor of
-/// `TestHostileBurnFollowsSeasonalEffectivePhase` (equinox case).
 fn equinox_offset(world_time: u64) -> u32 {
     ((YEAR_TICKS - world_time % YEAR_TICKS) % YEAR_TICKS) as u32
 }
@@ -90,9 +77,6 @@ fn stage_environment(context: &mut TickContext<'_>, world_time: u64, difficulty:
         .expect("environment");
 }
 
-/// Mints one real session key through the admission path; session keys are
-/// process-local nonzero ids, so a key minted before the harness context
-/// borrows the authority is a valid fixture identity.
 fn anchor_session(state: &mut AuthorityState) -> SessionKey {
     admit_session(state, 1, "hostile-anchor")
 }
@@ -152,7 +136,6 @@ fn player_actor(session: SessionKey, player_tag: u8, position: [f32; 3]) -> Acto
     .expect("player actor")
 }
 
-/// One restored hostile record: full health, unlit fire timer (0), grounded.
 fn hostile_actor(id: u64, position: [f32; 3], kind: u8) -> ActorRecord {
     hostile_actor_with(
         id,
@@ -324,8 +307,6 @@ fn assert_fluid_entry(position: [f32; 3], water: Option<[i32; 3]>, immersed: boo
 
     let mut state = authority();
     let mut context = TickContext::harness(&mut state, TickBudget::full());
-    // Tick chosen so neither water Float nor RandomLookAround triggers,
-    // isolating pure immersion parity with `step_mob_world`.
     const FLOAT_SALT: u64 = 0x464C_4F41_5421_2121;
     const LOOK_SALT: u64 = 0x4C4F_4F4B_4152_4F55;
     let quiet_tick = (1000u64..1500)
@@ -495,7 +476,6 @@ fn splitmix64(mut x: u64) -> u64 {
     x ^ (x >> 31)
 }
 
-/// Builds a Ready chunk with solid grass at y=0 and open air above.
 fn preload_ready_flat_chunk(context: &mut TickContext<'_>, cx: i32, cz: i32, rev: u64) {
     let mut chunk = ready_air_chunk();
     for rx in 0..16 {
@@ -516,8 +496,6 @@ fn preload_ready_flat_chunk(context: &mut TickContext<'_>, cx: i32, cz: i32, rev
     );
 }
 
-/// Loads five Ready flat chunks at `cx_start..cx_start+5, cz=0` so Horizon's
-/// chunk-scaled monster cap `70 * chunks / 289 >= 1`.
 fn preload_spawn_strip(context: &mut TickContext<'_>, cx_start: i32, rev_base: u64) {
     for (idx, cx) in (cx_start..cx_start + 5).enumerate() {
         preload_ready_flat_chunk(context, cx, 0, rev_base + idx as u64);
@@ -542,14 +520,8 @@ fn find_hostile<'a>(context: &'a TickContext<'_>, id: u64) -> &'a ActorRecord {
         .expect("hostile record")
 }
 
-/// Horizon hostile lifecycle replay: night spawns within 24..=128 blocks, bright
-/// daylight open-air refuses, global cap 64 refuses the 65th, equal-distance
-/// targeting breaks ties by smaller player UUID, and Horizon despawn distance
-/// tiers (< 32 resets, 32..=128 increments and despawns on 1/800 past 600,
-/// > 128 removes immediately with no loot).
 #[test]
 fn night_tie_capacity_distance() {
-    // --- Night admits a spawn on dark ready chunks within 24..=128 blocks. ---
     let mut spawned_tick = None;
     let mut spawned_record = None;
     for offset in 0..64u64 {
@@ -599,7 +571,6 @@ fn night_tie_capacity_distance() {
     );
     assert!(matches!(body.kind, NIGHTWALKER | HURLER));
 
-    // --- Open-air bright daylight refuses monster spawning. ---
     for offset in 0..32u64 {
         let mut state = authority();
         let anchor = anchor_session(&mut state);
@@ -611,7 +582,6 @@ fn night_tie_capacity_distance() {
         assert_eq!(hostile_count(&context), 0, "bright daylight refuses spawn");
     }
 
-    // --- Global resident cap: 64 residents refuse the 65th. ---
     let mut residents = Vec::new();
     for id in 1..=64u64 {
         residents.push(hostile_actor(
@@ -630,7 +600,6 @@ fn night_tie_capacity_distance() {
     provider::run(&mut context, motion_call()).expect("capped tick");
     assert_eq!(hostile_count(&context), 64, "the 65th resident is refused");
 
-    // --- Equal-distance targeting picks the stable smaller player UUID. ---
     let mut state = authority();
     let (first, second) = two_sessions(&mut state);
     let mut context = TickContext::harness(&mut state, TickBudget::full());
@@ -677,8 +646,6 @@ fn night_tie_capacity_distance() {
     assert!(moved[0] > 100.5, "moved toward the +x target");
     assert!((moved[2] - 100.5).abs() < 1e-4, "no z drift");
 
-    // --- Horizon despawn distance tiers: < 32 resets no_action_ticks,
-    // 32..=128 increments, > 128 removes immediately with no drop. ---
     let mut state = authority();
     let anchor = anchor_session(&mut state);
     let mut context = TickContext::harness(&mut state, TickBudget::full());
@@ -714,7 +681,6 @@ fn night_tie_capacity_distance() {
     };
     assert_eq!(aux.no_action_ticks, 0);
 
-    // At 65 blocks (32..=128 band), counter increments from 0 to 1.
     let mut shifted = kept.clone();
     if let ActorBody::Hostile(body) = &mut shifted.body {
         body.position = [65.5, 1.0, 0.5];
@@ -731,7 +697,6 @@ fn night_tie_capacity_distance() {
     };
     assert_eq!(moved_body.no_action_ticks, 1, "beyond 32 accumulates");
 
-    // Beyond 128 blocks removes immediately with no loot.
     let mut state = authority();
     let anchor = anchor_session(&mut state);
     let mut context = TickContext::harness(&mut state, TickBudget::full());
@@ -763,9 +728,6 @@ fn night_tie_capacity_distance() {
     );
 }
 
-/// The spawn anchor follows session order (`world_time % len`), not player UUID
-/// order: session 1 carries uuid 9 near x=0 and session 2 carries uuid 3 near
-/// x=500, with disjoint ready strips around each player.
 #[test]
 fn anchor_follows_session_order() {
     let probe = |even: bool, expected_min_x: f32, expected_max_x: f32| {
@@ -807,14 +769,10 @@ fn anchor_follows_session_order() {
         panic!("no spawn found at parity even={even}");
     };
 
-    // Even ticks index session 1 near x=0 (chunks 2..7 -> x in 32..112).
     probe(true, 32.0, 112.0);
-    // Odd ticks index session 2 near x=500 (chunks 33..38 -> x in 528..608).
     probe(false, 528.0, 608.0);
 }
 
-/// Peaceful difficulty refuses the exact tick that Normal admits, and wrong
-/// call shapes are refused without effect.
 #[test]
 fn spawn_gates_peaceful_hash_and_kind() {
     let mut spawning_tick = None;
@@ -846,7 +804,6 @@ fn spawn_gates_peaceful_hash_and_kind() {
     }
     let tick = spawning_tick.expect("normal spawning tick");
 
-    // Peaceful refuses the exact same tick and clears nothing silently.
     let mut state = authority();
     let anchor = anchor_session(&mut state);
     let mut context = TickContext::harness(&mut state, TickBudget::full());
@@ -856,7 +813,6 @@ fn spawn_gates_peaceful_hash_and_kind() {
     provider::run(&mut context, motion_call()).expect("peaceful tick");
     assert_eq!(hostile_count(&context), 0, "peaceful never spawns");
 
-    // Wrong shapes are refused without effect.
     let mut state = authority();
     let mut context = TickContext::harness(&mut state, TickBudget::full());
     stage_environment(&mut context, tick, 0);
@@ -886,9 +842,6 @@ fn spawn_gates_peaceful_hash_and_kind() {
     );
 }
 
-/// Horizon monster block-light boundary: `block_light == 0` is required, so a
-/// standing torch (emission 14) 13 blocks away lifts light to 1 and refuses,
-/// while at 14 blocks light drops to 0 and admits the exact same spawn tick.
 #[test]
 fn bright_light_boundary() {
     let preload_strip = |context: &mut TickContext<'_>| {
@@ -925,7 +878,6 @@ fn bright_light_boundary() {
     }
     let (tick, x, z) = found.expect("unlit night spawn candidate");
 
-    // Torch 13 cells away along +x lifts block light to 14 - 13 = 1 > 0 -> refused.
     let mut state = authority();
     let anchor = anchor_session(&mut state);
     let mut context = TickContext::harness(&mut state, TickBudget::full());
@@ -947,7 +899,6 @@ fn bright_light_boundary() {
     provider::run(&mut context, motion_call()).expect("lit tick");
     assert_eq!(hostile_count(&context), 0, "block light 1 refuses spawn");
 
-    // Moving the torch to distance 14 leaves candidate block light 0 -> admits.
     let mut state = authority();
     let anchor = anchor_session(&mut state);
     let mut context = TickContext::harness(&mut state, TickBudget::full());
@@ -970,13 +921,8 @@ fn bright_light_boundary() {
     assert_eq!(hostile_count(&context), 1, "block light 0 admits spawn");
 }
 
-/// Movement transients and Horizon daylight ignition/fire ticks: a fresh spawn
-/// consumes its fresh skip on the spawn tick; open-sky daylight ignites to
-/// `fire_ticks = 160` and deals 1 damage on the next `baseTick` (`160 % 20 == 0`);
-/// night does not re-ignite.
 #[test]
 fn fresh_skip_neutral_move_and_burn() {
-    // Spawn under night, verify fresh flag clears on spawn tick.
     let mut spawned_id = None;
     let mut spawn_pos = [0.0; 3];
     for offset in 0..64u64 {
@@ -1013,8 +959,6 @@ fn fresh_skip_neutral_move_and_burn() {
     assert!(spawned_id.is_some());
     assert_eq!(spawn_pos[1], 1.0);
 
-    // --- Horizon sunburn: daylight ignition sets fire_ticks = 160 (`baseTick`
-    // ran before `burn_undead`, so first damage occurs on the next tick). ---
     let mut state = authority();
     let anchor = anchor_session(&mut state);
     let mut context = TickContext::harness(&mut state, TickBudget::full());
@@ -1052,7 +996,6 @@ fn fresh_skip_neutral_move_and_burn() {
     };
     assert_eq!(body.health, 19.0, "160 % 20 == 0 deals 1 fire damage");
 
-    // Night never re-ignites an unlit undead and lets existing fire tick down.
     stage_environment(&mut context, 15000, 0);
     let mut partial = find_hostile(&context, 21).clone();
     if let ActorBody::Hostile(body) = &mut partial.body {
@@ -1078,15 +1021,6 @@ fn fresh_skip_neutral_move_and_burn() {
     };
     assert_eq!(body.health, 19.0, "night non-multiple tick deals no damage");
 }
-
-// -----------------------------------------------------------------------
-// Hurler distance bands (`advanceHurlerBand` in
-// `packages/server/server/hostile_manager.go`): beyond 14 blocks the hurler
-// approaches through the path machinery, 6..=14 holds position with no path,
-// below 6 retreats along the straight target-minus-hostile line without
-// pathfinding. Walkers keep the 1.8 attack stop. These cases assert
-// positions only, never intents.
-// -----------------------------------------------------------------------
 
 fn ready_air_chunk() -> storage::Chunk {
     storage::Chunk {
@@ -1141,7 +1075,6 @@ fn ready_window_chunk(context: &TickContext<'_>, key: ChunkKey) -> storage::Chun
     chunk
 }
 
-/// Prepare validated compact bases from exact sparse terrain off-tick.
 fn preload_ready_window(context: &mut TickContext<'_>, x: i32, z: i32) {
     for dx in -1..=1 {
         for dz in -1..=1 {
@@ -1162,7 +1095,6 @@ fn preload_ready_window(context: &mut TickContext<'_>, x: i32, z: i32) {
     }
 }
 
-/// Flat 33x9x33 walk volume around the scene: stone below y=40, air above.
 fn preload_band_world(context: &mut TickContext<'_>) {
     preload_sparse_band_world(context);
     preload_ready_window(context, 100, 100);
@@ -1267,30 +1199,18 @@ fn hurler_runtime_path(context: &TickContext<'_>, id: u64) -> bool {
         .is_some_and(|runtime| runtime.path.is_some())
 }
 
-/// Scene configuration for one native motion guard: the starting ground
-/// contact, a stationary variant and the foot block present before the first
-/// chase/path search runs.
 struct SnowScene {
     grounded: bool,
     stationary: bool,
     initial_foot: u16,
 }
 
-/// One hostile motion tick over a borrowed foot cell, through the real
-/// provider only (no NativePhysics double). The source oracle pins dt 0.05,
-/// walk speed 4.3 and ground acceleration 40, so a full-speed -z approach
-/// settles at walk 3.01 over thick Snow (cells 87 and 88, which carry zero
-/// collision) and keeps 4.3 over AIR: displacement 0.1505 thick / 0.215 AIR
-/// from [100.5, 40, 100.5].
 fn assert_motion_snow_case(kind: u8, scene: SnowScene, foot: u16, want_z: f32, want_vz: f32) {
     let mut state = authority();
     let anchor = anchor_session(&mut state);
     let mut context = TickContext::harness(&mut state, TickBudget::full());
     stage_environment(&mut context, 1000, 0);
     preload_band_world(&mut context);
-    // The foot block is staged through live Ready transactions so the first
-    // chase/path search runs against the real native scene; a requested foot
-    // that differs from the staged one rewrites the cell on the same tick.
     let foot_cell = domain::BlockPos::new(100, 40, 100);
     let mut staged_foot = AIR;
     for target in [scene.initial_foot, foot] {
@@ -1316,14 +1236,11 @@ fn assert_motion_snow_case(kind: u8, scene: SnowScene, foot: u16, want_z: f32, w
         ],
     );
     provider::run(&mut context, motion_call()).expect("live chase tick");
-    // The chase must point exactly -z before any pinned snow number applies.
     let chased = find_hostile(&context, 21).motion.position().get();
     assert!(
         (chased[0] - 100.5).abs() < 1e-6 && chased[2] < 100.5,
         "fixture chase must point exactly -z, got {chased:?}"
     );
-    // The stationary guard parks the holder on the hostile itself and clears
-    // any cached Hurler chase path so both kinds emit a genuine zero move intent.
     if scene.stationary {
         stage_actors(
             &mut context,
@@ -1337,9 +1254,6 @@ fn assert_motion_snow_case(kind: u8, scene: SnowScene, foot: u16, want_z: f32, w
             }
         }
     }
-    // Restage the chased hostile at the start pose with the scene's ground
-    // contact and speed; the established target, repath deadline and runtime
-    // path stay live.
     let speed = 0.0;
     let mut prepared = find_hostile(&context, 21).clone();
     prepared.motion = MotionState::new(MotionStateParts {
@@ -1443,7 +1357,6 @@ fn assert_motion_snow_case(kind: u8, scene: SnowScene, foot: u16, want_z: f32, w
     assert_eq!(context.events(), events);
 }
 
-/// The grounded wrapper: the foot cell holds air before the final foot write.
 fn assert_motion_snow_native_displacement(kind: u8, foot: u16, want_z: f32, want_vz: f32) {
     assert_motion_snow_case(
         kind,
@@ -1458,11 +1371,6 @@ fn assert_motion_snow_native_displacement(kind: u8, foot: u16, want_z: f32, want
     );
 }
 
-/// Thick Snow (87 and 88) under the foot cell consumes the shared snow tuning
-/// for both hostile kinds inside the actual native motion pass using Horizon
-/// per-species ground speeds (`Nightwalker`: attr 0.23 -> 0.0529 / 0.03703 thick;
-/// `BoneThrower`: attr 0.25 -> 0.0625 / 0.04375 thick); airborne starts ignore
-/// the foot block and stationary intents hold the start pose.
 #[test]
 fn motion_snow_thick_native_displacement() {
     for (kind, normal_z, normal_vz, thick_z, thick_vz) in [
@@ -1484,8 +1392,6 @@ fn motion_snow_thick_native_displacement() {
         ] {
             assert_motion_snow_native_displacement(kind, foot, want_z, want_vz);
         }
-        // An airborne start ignores the foot block until it lands, and a
-        // holder on the hostile itself holds the start pose for both kinds.
         for foot in [AIR, 87, 88] {
             assert_motion_snow_case(
                 kind,
@@ -1511,8 +1417,6 @@ fn motion_snow_thick_native_displacement() {
             );
         }
     }
-    // Same-tick foot rewrites through the Ready transaction: clearing thick
-    // Snow keeps the uncut speed, writing it mid-tick consumes the tuning.
     assert_motion_snow_case(
         NIGHTWALKER,
         SnowScene {
@@ -1537,9 +1441,6 @@ fn motion_snow_thick_native_displacement() {
     );
 }
 
-// The isolated tests each qualify one native consumer directly, so a negative
-// control shows the snow scaling for both kinds before the first failure
-// stops the composite fixture.
 #[test]
 fn motion_snow_isolated_nightwalker_87() {
     assert_motion_snow_native_displacement(NIGHTWALKER, 87, 100.462_97, -0.020_218_38);
@@ -1570,8 +1471,6 @@ fn hurler_with_see_time(id: u64, see_time: i32) -> ActorRuntime {
     rt
 }
 
-/// Sixteen blocks out (within 16-block follow range, past 15-block bow radius),
-/// the hurler dispatches a path and steps toward the target on the same tick.
 #[test]
 fn hurler_far_approaches_along_path() {
     let mut state = authority();
@@ -1596,8 +1495,6 @@ fn hurler_far_approaches_along_path() {
     assert!((moved[2] - 100.5).abs() < 1e-4, "no z drift");
 }
 
-/// Ten blocks out with `see_time >= 20`, Horizon `BowAttack` stops pathing and
-/// strafes facing the target.
 #[test]
 fn hurler_mid_band_holds() {
     let mut state = authority();
@@ -1627,8 +1524,6 @@ fn hurler_mid_band_holds() {
     );
 }
 
-/// Horizon `BowAttack` radius boundary: at exactly 15.0 blocks with `see_time >= 20`
-/// it strafes without pathing; at 15.5 blocks (inside 16.0 follow range) it chases.
 #[test]
 fn hurler_band_edges_hold() {
     let mut state = authority();
@@ -1674,8 +1569,6 @@ fn hurler_band_edges_hold() {
     );
 }
 
-/// Three blocks out (`dist_sq < 0.25 * 225`) with `see_time >= 20`, Horizon
-/// `BowAttack` clamps `strafe_back = true` and backs away while strafing.
 #[test]
 fn hurler_close_retreats_straight_line() {
     let mut state = authority();
@@ -1702,7 +1595,6 @@ fn hurler_close_retreats_straight_line() {
     assert!(moved[0] > 103.5, "the hurler backed away from the target");
 }
 
-/// Walkers stop inside Horizon `within_melee_range` (`sqrt(2.04) ≈ 1.428` blocks).
 #[test]
 fn walker_attack_stop_unchanged() {
     let mut state = authority();
@@ -1788,7 +1680,6 @@ fn daylight_burn_updates_authoritative_health_without_resetting_survival() {
 
 #[test]
 fn lethal_daylight_burn_reaches_real_death_settlement_once() {
-    // Pick a deterministic hostile id that rolls >= 1 rotten flesh under Horizon loot.
     let drop_id = (1u64..100)
         .find(|&id| {
             let h = splitmix64(splitmix64((SEED as u64) ^ 1000) ^ id);
@@ -2035,9 +1926,6 @@ fn geometry_spawn_candidate_offsets_refuse() {
 
 #[test]
 fn geometry_spawn_light_window_refuses() {
-    // Load 5 chunks starting at cx = i32::MIN >> 4 so chunk 0 contains x = i32::MIN.
-    // Pick a dark night tick where spawn admission picks chunk 0 with rx < 14,
-    // triggering checked_sub overflow in local_block_light's 14-block window.
     let min_cx = i32::MIN >> 4;
     let tick = (18_000u64..20_000)
         .find(|&t| {
@@ -2050,8 +1938,6 @@ fn geometry_spawn_light_window_refuses() {
     let session = anchor_session(&mut state);
     let mut ctx = TickContext::harness(&mut state, TickBudget::full());
     stage_environment(&mut ctx, tick, 0);
-    // Anchor 40 blocks south along +z at exact x = i32::MIN so distance to
-    // chunk (min_cx, 0) sits in 25..=43 blocks while candidate x < i32::MIN + 14.
     stage_actors(
         &mut ctx,
         &[player_actor(session, 1, [i32::MIN as f32, 1.0, 40.5])],
@@ -2160,8 +2046,6 @@ fn geometry_loaded_edge_windows_preserve_exact_cells() {
         let session = anchor_session(&mut state);
         let mut ctx = TickContext::harness(&mut state, TickBudget::full());
         stage_environment(&mut ctx, 1000, 0);
-        // Player sits 20 blocks along +z (within 35-block follow range, past
-        // the 16-block window radius so the path goal clamps to z = 116).
         stage_actors(
             &mut ctx,
             &[
@@ -2191,8 +2075,6 @@ fn geometry_loaded_edge_windows_preserve_exact_cells() {
 
 #[test]
 fn geometry_goal_y_distance_widens_before_subtraction() {
-    // Player at extreme Y outside 3D follow_range does not panic or overflow
-    // and is excluded by 3D follow_range targeting.
     let mut state = authority();
     let session = anchor_session(&mut state);
     let mut ctx = TickContext::harness(&mut state, TickBudget::full());
@@ -2496,7 +2378,6 @@ fn cadence_success_deadline_uses_frozen_calendar_time() {
 
 #[test]
 fn cadence_hurler_bands_follow_owned_uuid_live_position_between_dispatches() {
-    // 15.5 blocks sits inside BoneThrower 16-block follow range and past 15-block bow radius.
     let (mut state, owned) = cadence_seed([116.0, 40.0, 100.5], 1000, true);
     let mut residents = state.residents();
     let ActorBody::Hostile(body) = &mut residents
@@ -2532,8 +2413,6 @@ fn cadence_hurler_bands_follow_owned_uuid_live_position_between_dispatches() {
         approaching.player_id,
         StoredPlayerId::from_bytes(uuid_bytes(1))
     );
-    // Once the owned player enters 15-block bow range with see_time >= 20,
-    // Horizon BowAttack switches from chase pathing to strafing facing the owned target.
     cadence_move_player(&mut state, owned, [108.5, 40.0, 100.5]);
     let mut residents = state.residents();
     let key = ActorKey::Hostile(domain::HostileId::try_new(21).unwrap());
@@ -2653,8 +2532,6 @@ fn geometry_both_edge_axes_complete_at_the_exhaustion_retry() {
         let session = anchor_session(&mut state);
         let mut ctx = TickContext::harness(&mut state, TickBudget::full());
         stage_environment(&mut ctx, 1000, 0);
-        // Player sits 3 blocks above on the same edge cell: within 35-block
-        // follow range and outside vertical melee reach.
         stage_actors(
             &mut ctx,
             &[
@@ -2674,8 +2551,6 @@ fn geometry_both_edge_axes_complete_at_the_exhaustion_retry() {
             }
         }
         preload_ready_window(&mut ctx, center, center);
-        // Float32 projects every horizontal cell center in this window to
-        // the same position, so all arrived waypoints clear in this call.
         provider::run(&mut ctx, motion_call()).expect("representable signed axes");
         let actor = find_hostile(&ctx, 21);
         assert!(ctx.read().runtime(actor.key).unwrap().path.is_none());
@@ -2690,8 +2565,6 @@ fn geometry_both_edge_axes_complete_at_the_exhaustion_retry() {
     }
 }
 
-/// Public replay hydration materializes carried values before Ready install.
-/// No sparse preload can override Ready height or revision ownership.
 fn ready_hydrate(
     ctx: &mut TickContext<'_>,
     residents: &server::state::ResidentTickState,
@@ -2731,8 +2604,6 @@ fn ready_commit_hydrated(
 ) -> server::state::ResidentTickState {
     let mut next = ctx.resident_snapshot();
     let changed = ctx.changed_blocks();
-    // Materialization preserves values; restore untouched carried CAS lanes.
-    // Changed cells retain their newly admitted transaction observations.
     for (key, observed) in &before.blocks {
         if !changed.iter().any(|cell| (cell.key, cell.pos) == *key) {
             next.blocks.insert(*key, *observed);
@@ -2765,9 +2636,6 @@ fn ready_saved_revision(state: &AuthorityState, key: ChunkKey) -> u64 {
         .2
 }
 
-/// Admit real writes through the public transaction/commit boundary, then
-/// let actual reducer ticks consume the carried state. This is not network
-/// command admission; changed cell CAS may rebase when materialized here.
 fn ready_admit_writes(
     state: &mut AuthorityState,
     pos: domain::BlockPos,
@@ -2816,7 +2684,6 @@ fn ready_sparse_chunk_samples_defer_without_ready_ownership() {
             observe(&mut ctx, domain::BlockPos::new(x, 36, z), AIR);
         }
     }
-    // A valid sparse corridor makes the old search succeed without Ready data.
     for x in 100..=110 {
         for y in 39..=41 {
             observe(
@@ -3164,8 +3031,6 @@ fn ready_actual_container_change_invalidates_carried_path() {
     let (mut state, _) = cadence_seed([130.5, 40.0, 100.5], 1000, true);
     let pos = domain::BlockPos::new(84, 60, 84);
     let key = overworld_cell(pos);
-    // Establish the physical chest before the first path; this is setup,
-    // separate from the later accepted container mutation being measured.
     ready_admit_writes(&mut state, pos, &[11]);
     cadence_tick(&mut state, 1000);
     let residents = state.residents();

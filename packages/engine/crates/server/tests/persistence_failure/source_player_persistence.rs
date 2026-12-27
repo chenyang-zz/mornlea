@@ -1,4 +1,3 @@
-//! Source lifecycle controls use literal loaded fixtures; physical consumer cases are separate.
 use domain::PlayerId;
 use protocol::{AdmittedLogin, LoginStart, admit_login};
 use server::core::actor_save::ActorSaveLedger;
@@ -306,7 +305,6 @@ fn actual_shared_login_driver_uses_latest_cache_before_load_start() {
     assert_eq!(current(&s, 1).display_name, "Ada");
 }
 
-// A detached fixture qualifies the exit boundary, not the original inventory writer.
 fn fixture_exit_inventory(s: &mut AuthorityState, k: SessionKey, full: bool) {
     let mut residents = s.residents();
     let slot = residents
@@ -374,7 +372,6 @@ fn stale_retirement_does_not_poison_an_enabled_healthy_authority() {
     s.activate(next).unwrap();
 }
 
-// Background disk and native acquisition are actual consumers; reload failure is injected.
 mod physical {
     use domain::{ChunkPos, Dimension, Identities, PlayerId};
     use protocol::{
@@ -530,7 +527,6 @@ mod physical {
             1000
         }
     }
-    // Both owners must close before the world directory is reused or removed.
     struct Fixture {
         wanted: BTreeSet<ChunkKey>,
         chunks: ChunkDriver,
@@ -669,7 +665,6 @@ mod physical {
         fn drop(&mut self) {
             let generated = self.generation.close(deadline());
             let stored = self.store.close(deadline());
-            // Failed joins preserve the fixture tree for the still-owning process.
             self.root.1 = generated.is_ok() && stored.is_ok();
         }
     }
@@ -945,7 +940,6 @@ mod physical {
             saved_player().current.position
         );
         assert_eq!(fixture.loads.load(Ordering::SeqCst), 1);
-        // Hold an exact older target, then settle a different current value before reconnect.
         let held = state.select(SaveMode::All, SaveBudget::default());
         assert_eq!(held.len(), 1);
         memory.send(
@@ -972,7 +966,6 @@ mod physical {
         assert_eq!(fixture.loads.load(Ordering::SeqCst), 1);
         assert_eq!(current(&state).inventory.hotbar.selected, 6);
         assert_eq!(state.save_stats().in_flight, 1);
-        // This is an explicit refused-admission control; actual scheduler durability follows.
         for snapshot in held {
             state.return_dirty(snapshot);
         }
@@ -1014,13 +1007,6 @@ mod physical {
         reopened.close().unwrap();
     }
 
-    /// Go detaches every session (`host_shutdown.go:78`, which unregisters the
-    /// player from the engine) and flushes players (`host_shutdown.go:83`)
-    /// before `world.Shutdown` (`:93`) runs the final step
-    /// (`shutdown.go:75`). The saved player is therefore the body settled by
-    /// the last ordinary tick: a command still queued at shutdown never
-    /// reaches the player file. The core shutdown machine must save the same
-    /// body even though the final tick still drains that command.
     #[test]
     fn actual_shutdown_saves_the_player_settled_before_the_final_step() {
         use server::core::shutdown::{ShutdownPorts, shutdown};
@@ -1051,8 +1037,6 @@ mod physical {
                 &mut login.bind(&mut state, &mut fixture.store),
                 &clock,
             );
-            // Only the first selection settles in an ordinary tick; the
-            // second is still queued when the shutdown starts.
             if sequence == 1 {
                 state.advance_tick(TickBudget::full()).unwrap();
             }
@@ -1079,9 +1063,7 @@ mod physical {
         let report = shutdown(&mut state, &mut ports, deadline()).unwrap();
         assert_eq!(report.next, ShutdownPhase::Closed);
         assert!(report.final_tick.is_some());
-        // The final tick leaves no player save behind that no flush writes.
         assert_eq!(state.save_stats(), SaveStats::default());
-        // The durable player is still the body the last ordinary tick settled.
         fixture.store.sync(deadline()).unwrap();
         fixture.store.close(deadline()).unwrap();
         let mut reopened = DiskStore::open(
@@ -1220,10 +1202,6 @@ mod physical {
         (fixture, state, chunk_key)
     }
 
-    /// Queued place-block at shutdown must not appear in the saved world.
-    /// Runtime retires sessions (discarding commands) before the final tick;
-    /// skipping `teardown_sessions` in `run_shutdown` turns this RED (witness:
-    /// `queued_place_lands_in_saved_world_when_teardown_is_skipped`).
     #[test]
     fn actual_shutdown_discards_queued_place_before_final_tick_world_save() {
         use domain::BlockPos;
@@ -1249,8 +1227,6 @@ mod physical {
             mcp: &mut mcp,
             clock: &clock,
         };
-        // Production path: teardown_sessions inside run_shutdown discards the
-        // queued place before FinalTick.
         let report = run_shutdown(&mut state, &mut ports, deadline(), None).unwrap();
         assert_eq!(report.next, ShutdownPhase::Closed);
         assert!(report.final_tick.is_some());
@@ -1274,8 +1250,6 @@ mod physical {
         reopened.close().unwrap();
     }
 
-    /// Skip-teardown mutation witness: FinalTick applies the queued place and
-    /// FlushWorld persists it. Production `run_shutdown` calls teardown first.
     #[test]
     fn queued_place_lands_in_saved_world_when_teardown_is_skipped() {
         use domain::BlockPos;
@@ -1323,7 +1297,6 @@ mod physical {
         reopened.close().unwrap();
     }
 
-    /// Ordinary-tick geometry pin for the shutdown place-block tests above.
     #[test]
     fn ordinary_tick_places_stone_against_south_wall() {
         use domain::{BlockPos, Command, LookAngles, PlacementIntent};
@@ -1386,7 +1359,6 @@ mod physical {
         );
     }
 
-    /// Hands each family to the production per-family flush barrier.
     struct FamilyFlush<'a> {
         store: &'a mut AutosaveScheduler<CountingDisk>,
         clock: &'a dyn Clock,
@@ -1407,7 +1379,6 @@ mod physical {
                 .flush_family(deadline, authority, &family, self.clock)
         }
     }
-    /// The store lifecycle port; the test syncs and closes the real store.
     struct IdleStore;
     impl StoreHandle for IdleStore {
         fn submit(&mut self, request: SaveRequest) -> Result<SaveTicket, SubmitSaveError> {
@@ -1566,7 +1537,6 @@ mod physical {
                     peer,
                     ..
                 } => {
-                    // Test-peer writes are small and deadline bounded, outside authority.
                     peer.set_nonblocking(false).unwrap();
                     peer.write_all(&bytes).unwrap();
                     peer.set_nonblocking(true).unwrap();

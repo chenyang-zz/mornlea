@@ -1,6 +1,3 @@
-//! The sole live session composes the accepted transport, mirror and publication owners.
-//! Wire packets use the shared protocol codec; observations retire only at full-frame commit.
-
 use std::collections::VecDeque;
 use std::num::NonZeroU64;
 
@@ -51,11 +48,6 @@ use crate::session::mirror::MirrorProvider;
 use engine::native::contracts::{MeshRegistry, WorldgenParams};
 
 /// The login/session state machine over the injected substitution ports.
-///
-/// One `LoginSession` owns at most one live epoch. Every mutation runs through
-/// the checked paths of the contract landing: epochs are issued from a checked
-/// nonzero counter, the transport is acquired through `try_connect` and
-/// released exactly once, and every publication is a validator-checked frame.
 pub struct LoginSession {
     pub(crate) parallel_near: bool,
     limits: ClientLimits,
@@ -67,7 +59,6 @@ pub struct LoginSession {
     session: Option<LiveSession>,
 }
 
-/// The state of one live epoch.
 struct LiveSession {
     epoch: SessionEpoch,
     phase: SessionPhase,
@@ -76,8 +67,6 @@ struct LiveSession {
     connector: Arc<dyn Connector>,
     ticket: TransportTicket,
     login_deadline: Instant,
-    /// Complete outbound frames retained after a `Capacity` or `Io` send
-    /// refusal; the head is retried before any new poll.
     outbound: VecDeque<Vec<u8>>,
     codec: ProtocolCodec,
     mirror: MirrorProvider,
@@ -86,7 +75,6 @@ struct LiveSession {
     effects_cursor: usize,
     world_seed: Option<u64>,
     admission: InputAdmissionState,
-    /// Correlated journal facts remain owned until their whole publication commits.
     confirmations: Vec<(u64, ClientIntentKind, Option<u64>)>,
     limits: ClientLimits,
     lifecycle: LifecycleProjectionState,
@@ -103,7 +91,6 @@ struct LiveSession {
     visible: Option<Arc<PresentationFrame>>,
     frame_index: u64,
     queue_high_water: crate::presentation::QueueCounters,
-    /// Invalid wire observations remain visible in epoch diagnostics after consumption.
     rejected_inbound: u64,
 }
 

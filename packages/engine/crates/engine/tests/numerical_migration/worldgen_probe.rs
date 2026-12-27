@@ -3,10 +3,6 @@ use engine::native::contracts::world::{
 };
 use engine::native::world_probe::NativeWorldProbe;
 
-/// Material table and permutation matching the Go-side ABI observation
-/// header: distinct entries 1..=15 in wire order and identity permutation.
-/// `mutate_perm` applies the same one-entry perturbation as the Go oracle's
-/// modified-permutation case.
 fn release_abi_params(seed: i64, mutate_perm: bool) -> WorldgenParams {
     let materials = Materials {
         air: 1,
@@ -35,10 +31,6 @@ fn release_abi_params(seed: i64, mutate_perm: bool) -> WorldgenParams {
     WorldgenParams::try_new(seed, materials, perm).unwrap()
 }
 
-/// The shared ordinary-coordinate query batch, in the same order as the Go
-/// oracle's observation records: all modes at positive and negative X/Z, a
-/// pair of height lookups at one column, a terrain/base pair at a seeded
-/// decoration column, and a seed-sensitive terrain cell.
 fn ordinary_queries() -> Vec<ProbeQuery> {
     vec![
         ProbeQuery::Height { x: 3, z: 5 },
@@ -83,9 +75,6 @@ fn probe_values(params: &WorldgenParams, queries: &[ProbeQuery]) -> Vec<ProbeVal
     dst
 }
 
-/// FNV-1a 64-bit digest over the 8-byte ABI output records (height LE +
-/// block LE + two zero reserved bytes), matching the Go oracle's `hash/fnv`
-/// New64a over the same output buffer.
 fn probe_digest(values: &[ProbeValue]) -> u64 {
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
     for value in values {
@@ -173,9 +162,6 @@ fn height_ignores_caller_y() {
     let params = release_abi_params(0, false);
     let op = NativeWorldProbe;
 
-    // The typed height query has no Y field at all, so equality across
-    // differently positioned query contexts is structural; pin it plus the
-    // Go-observed value.
     let mut low = [ProbeValue::default(); 2];
     let res = op.probe(
         &params,
@@ -211,10 +197,6 @@ fn height_ignores_caller_y() {
 fn extreme_coordinate_probes_are_deterministic() {
     let params = release_abi_params(0, false);
 
-    // Includes base probes whose oak-tree fringe crosses i32::MIN and
-    // i32::MAX. Full debug/release ABI parity at signed extremes is deferred
-    // to the ABI adapter layer; here the frozen contract is no panic and
-    // call-to-call determinism.
     let queries = [
         ProbeQuery::Height {
             x: i32::MIN,
@@ -260,8 +242,6 @@ const PROBE_OUTPUT_RECORD_BYTES: usize = 8;
 const PROBE_MAX_RECORDS: usize = 64;
 const ABI_CANARY: u8 = 0xA5;
 
-/// Raw ABI records matching `ordinary_queries` order; the two height lookups
-/// at (20,-40) carry raw Y 12345 and -12345 to pin mode-0 Y-independence.
 fn ordinary_raw_records() -> Vec<(u32, i32, i32, i32)> {
     vec![
         (0, 3, 0, 5),
@@ -280,7 +260,6 @@ fn ordinary_raw_records() -> Vec<(u32, i32, i32, i32)> {
     ]
 }
 
-/// Raw ABI records for the signed-extreme batch, in typed-test order.
 fn extreme_raw_records() -> Vec<(u32, i32, i32, i32)> {
     vec![
         (0, i32::MIN, 0, i32::MIN),
@@ -293,9 +272,6 @@ fn extreme_raw_records() -> Vec<(u32, i32, i32, i32)> {
     ]
 }
 
-/// Builds the raw `MGW1` layout-3 probe request from the typed params: the
-/// 566-byte header with the material table in wire order, the 512-byte
-/// permutation, then the u32 count and the 16-byte records.
 fn probe_abi_input(params: &WorldgenParams, records: &[(u32, i32, i32, i32)]) -> Vec<u8> {
     let mut bytes = vec![0u8; PROBE_HEADER_BYTES + 4 + records.len() * PROBE_RECORD_BYTES];
     bytes[0..4].copy_from_slice(b"MGW1");
@@ -319,8 +295,6 @@ fn probe_abi_input(params: &WorldgenParams, records: &[(u32, i32, i32, i32)]) ->
     bytes
 }
 
-/// Encodes typed `ProbeValue` results as 8-byte ABI output records (height
-/// LE + block LE + two zero reserved bytes).
 fn probe_encoded(values: &[ProbeValue]) -> Vec<u8> {
     let mut bytes = Vec::with_capacity(values.len() * PROBE_OUTPUT_RECORD_BYTES);
     for value in values {
@@ -335,8 +309,6 @@ fn probe_encoded(values: &[ProbeValue]) -> Vec<u8> {
     bytes
 }
 
-/// FNV-1a 64-bit digest over the raw ABI output bytes, matching the Go
-/// oracle's digest over the same buffer.
 fn abi_bytes_digest(bytes: &[u8]) -> u64 {
     let mut hash: u64 = 0xcbf2_9ce4_8422_2325;
     for byte in bytes {
@@ -346,8 +318,6 @@ fn abi_bytes_digest(bytes: &[u8]) -> u64 {
     hash
 }
 
-/// Calls the real exported `mornlea_worldgen_probe` symbol with a
-/// canary-filled destination, returning the status and the destination bytes.
 fn call_probe_abi(input: &[u8], output_len: usize) -> (u32, Vec<u8>) {
     let mut output = vec![ABI_CANARY; output_len];
     let status = unsafe {
@@ -363,8 +333,6 @@ fn call_probe_abi(input: &[u8], output_len: usize) -> (u32, Vec<u8>) {
 
 #[test]
 fn worldgen_probe_abi_modes() {
-    // Seed-0 ordinary batch: full output bytes must equal the typed
-    // provider's encoded bytes, with the release digest pinned.
     let params = release_abi_params(0, false);
     let records = ordinary_raw_records();
     let input = probe_abi_input(&params, &records);
@@ -377,16 +345,12 @@ fn worldgen_probe_abi_modes() {
         0x57d1_f3de_f502_2eba,
         "ordinary batch digest"
     );
-    // Mode 0 ignores the raw Y field: the two height records at (20,-40)
-    // with raw Y 12345 and -12345 must produce identical 8-byte outputs.
     assert_eq!(
         output[8 * 8..8 * 9],
         output[8 * 9..8 * 10],
         "mode-0 Y-independence bytes"
     );
 
-    // Signed extremes: replay the release observations against the merged
-    // provider.
     let extreme = extreme_raw_records();
     let extreme_input = probe_abi_input(&release_abi_params(0, false), &extreme);
     let (status, extreme_output) =
@@ -398,7 +362,6 @@ fn worldgen_probe_abi_modes() {
         "extreme batch digest"
     );
 
-    // Mode 3 record: input rejection with the output canary untouched.
     let mut bad_mode = ordinary_raw_records();
     bad_mode[0].0 = 3;
     let bad_input = probe_abi_input(&release_abi_params(0, false), &bad_mode);
@@ -407,14 +370,11 @@ fn worldgen_probe_abi_modes() {
     assert_eq!(status, 3, "mode-3 record status");
     assert_eq!(output, before, "mode-3 rejection keeps the canary");
 
-    // 65-query input: the parse rejects before sizing, so status 3.
     let wide: Vec<(u32, i32, i32, i32)> = vec![(1, 3, 0, 5); PROBE_MAX_RECORDS + 1];
     let wide_input = probe_abi_input(&release_abi_params(0, false), &wide);
     let (status, _) = call_probe_abi(&wide_input, wide.len() * PROBE_OUTPUT_RECORD_BYTES);
     assert_eq!(status, 3, "65-query input status");
 
-    // 64-query boundary: exact success, then one byte short gives status 7
-    // with the full canary untouched; the exact retry matches byte-for-byte.
     let full: Vec<(u32, i32, i32, i32)> = vec![(1, 3, 0, 5); PROBE_MAX_RECORDS];
     let full_input = probe_abi_input(&release_abi_params(0, false), &full);
     let exact_len = full.len() * PROBE_OUTPUT_RECORD_BYTES;

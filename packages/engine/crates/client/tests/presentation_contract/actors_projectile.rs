@@ -1,20 +1,3 @@
-//! Projectile actor projection contract tests.
-//!
-//! The table pins the accepted projectile semantics against the landed mirror
-//! provider, following the measured Go projectile mirror transcript: a launch
-//! is one upsert carrying the position, the velocity and the archetype exactly
-//! and no orientation; a state batch is one upsert per record carrying the
-//! position alone — the launch velocity is never re-estimated or re-attributed
-//! from a position sample, and no archetype is republished; a despawn is a
-//! remove-only record naming no cause. A `CombatHit` observation names a
-//! target category and cannot even name a projectile identity, so it
-//! contributes no hit marker and no projectile link; an old-epoch observation
-//! rejects the whole projection; and duplicate spawn, duplicate despawn and
-//! late unknown-identity inputs are refused by the real mirror, leaving the
-//! committed revision, the observation queue and the projected output
-//! unchanged. Order keys are the actual observation keys with packet record
-//! ordinals; equal or absent source ticks never reconstruct order.
-
 use client::contracts::{
     ClientError, ClientLimits, ConfirmedRevision, FamilyOperation, ObservationKey, SessionEpoch,
 };
@@ -38,7 +21,6 @@ use domain::{
 };
 use protocol::{PROJECTILE_KIND_ARROW, PROJECTILE_KIND_SHARD, ServerPacket};
 
-/// The epoch every fixture mirror and observation key carries.
 const EPOCH: u64 = 7;
 
 fn projectile_id(value: u64) -> ProjectileId {
@@ -102,9 +84,6 @@ fn despawn_event(tick: u64, ids: Vec<ProjectileId>) -> Event {
     )
 }
 
-/// A combat hit against a hostile-kind target: the publication names a target
-/// category alone and the closed target union has no projectile variant at
-/// all, so no projectile identity or link can ever be drawn from it.
 fn combat_hit_event(tick: u64, damage: u8) -> Event {
     Event::CombatHit(
         CombatHit::try_new(tick, damage, CombatTarget::Hostile).expect("checked combat hit"),
@@ -115,7 +94,6 @@ fn packet(event: Event) -> ServerPacket {
     ServerPacket::try_from(event).expect("publication converts to its packet")
 }
 
-/// An admitted real mirror provider with no observations yet.
 fn admitted_mirror() -> MirrorProvider {
     let epoch = SessionEpoch::try_new(EPOCH).expect("epoch");
     let mut provider =
@@ -124,8 +102,6 @@ fn admitted_mirror() -> MirrorProvider {
     provider
 }
 
-/// Commits one publication through the real mirror provider, so the retained
-/// observation queue carries the actual source keys and identity resolution.
 fn commit(provider: &mut MirrorProvider, event: Event) -> ConfirmedRevision {
     let next = provider.mirror().revision().get() + 1;
     let key = ObservationKey::try_new(
@@ -139,8 +115,6 @@ fn commit(provider: &mut MirrorProvider, event: Event) -> ConfirmedRevision {
     provider.commit(&staged).expect("committed observation")
 }
 
-/// Stages one observation without committing it, for the malformed doubles
-/// the prevalidated identity resolution would never carry.
 fn staged(event: Event, revision: u64, resolved: Vec<ResolvedActor>) -> AcceptedObservation {
     AcceptedObservation::try_new(
         ObservationKey::try_new(
@@ -156,8 +130,6 @@ fn staged(event: Event, revision: u64, resolved: Vec<ResolvedActor>) -> Accepted
     .expect("staged")
 }
 
-/// The projection-view state owners a fixture keeps alive beside the
-/// borrowed mirror and observation queue.
 struct ViewFixture {
     input: InputProjectionState,
     player: PlayerProjectionState,
@@ -194,8 +166,6 @@ impl ViewFixture {
         }
     }
 
-    /// Builds one immutable projection view over the supplied mirror and
-    /// observation queue.
     fn view<'a>(
         &'a self,
         mirror: &'a ConfirmedMirror,
@@ -219,8 +189,6 @@ impl ViewFixture {
         .expect("projection view")
     }
 
-    /// The candidate view of one provider's committed state: the next
-    /// revision the coherent frame would carry.
     fn view_of<'a>(&'a self, provider: &'a MirrorProvider) -> ProjectionView<'a> {
         let epoch = SessionEpoch::try_new(EPOCH).expect("epoch");
         let revision = ConfirmedRevision::new(provider.mirror().revision().get() + 1);
@@ -228,8 +196,6 @@ impl ViewFixture {
     }
 }
 
-/// The shared fixture owners; the per-view epoch and revision are supplied
-/// when the view itself is built.
 fn view_fixture() -> ViewFixture {
     ViewFixture::new(
         SessionEpoch::try_new(EPOCH).expect("epoch"),
@@ -237,8 +203,6 @@ fn view_fixture() -> ViewFixture {
     )
 }
 
-/// Asserts one entry is server-sourced with the exact observation identity
-/// and packet record ordinal, never a reconstructed or local order.
 fn assert_confirmed_order(entry: &OrderedRecord<ActorRecord>, revision: u64, ordinal: u32) {
     match entry.order() {
         ProjectionOrder::Confirmed {
@@ -253,9 +217,6 @@ fn assert_confirmed_order(entry: &OrderedRecord<ActorRecord>, revision: u64, ord
     }
 }
 
-/// The projectile archetype detail, refusing a foreign detail tag: `None`
-/// means the record carries no detail at all, which is exactly the shape a
-/// position-only state or a causeless despawn must keep.
 fn archetype_detail(entry: &OrderedRecord<ActorRecord>) -> Option<u8> {
     match entry.record().detail() {
         None => None,
@@ -264,9 +225,6 @@ fn archetype_detail(entry: &OrderedRecord<ActorRecord>) -> Option<u8> {
     }
 }
 
-/// Asserts every record of one projection keeps the launch's orientation-free
-/// shape: the projectile publications carry no yaw and no pitch, because the
-/// client derives orientation from the launch velocity, so none is invented.
 fn assert_no_angles(records: &[OrderedRecord<ActorRecord>]) {
     for entry in records {
         assert_eq!(entry.record().yaw(), None, "projectiles carry no yaw");
@@ -274,10 +232,6 @@ fn assert_no_angles(records: &[OrderedRecord<ActorRecord>]) {
     }
 }
 
-/// `launch`: one upsert per spawn record carrying the typed identity, the
-/// actual spawn dimension, the exact finite position and velocity widened
-/// from f32, and the wire archetype detail — the launch values and nothing
-/// else, exactly as the measured transcript's first row publishes them.
 #[test]
 fn launch_carries_position_velocity_and_archetype_exactly() {
     let mut provider = admitted_mirror();
@@ -331,14 +285,6 @@ fn launch_carries_position_velocity_and_archetype_exactly() {
     assert_no_angles(&records);
 }
 
-/// `state`: one upsert per batch entry in published packet order carrying the
-/// position alone. The launch velocity is never re-attributed — the legacy
-/// pilot re-estimates it by position diffing, and the packet-02 contract
-/// forbids exactly that — and no archetype is republished because the state
-/// record has no additional actor fields. The dimension comes from the
-/// prevalidated identity resolution, and every sample keeps its own exact
-/// position and source tick; the projection never merges, interpolates or
-/// collapses to the newest sample.
 #[test]
 fn state_updates_carry_position_only_without_velocity_re_attribution() {
     let mut provider = admitted_mirror();
@@ -376,9 +322,6 @@ fn state_updates_carry_position_only_without_velocity_re_attribution() {
             ],
         ),
     );
-    // A zero-displacement sample still publishes position only: the legacy
-    // pilot would keep its last velocity estimate, this contract re-publishes
-    // nothing the wire does not carry.
     commit(
         &mut provider,
         state_event(102, vec![state_record(shard, [1.0, 1.0, 1.0])]),
@@ -445,11 +388,6 @@ fn state_updates_carry_position_only_without_velocity_re_attribution() {
     assert_no_angles(&records);
 }
 
-/// A `CombatHit` publishes no projectile link: the closed target union has no
-/// projectile variant, so the observation contributes no record, marks no hit
-/// on any live projectile and draws no cause onto a despawn — the despawn
-/// remains a removal alone with no detail, and a hit after the removal
-/// publishes nothing at all.
 #[test]
 fn combat_hit_publishes_no_projectile_link_or_hit_marker() {
     let mut provider = admitted_mirror();
@@ -483,8 +421,6 @@ fn combat_hit_publishes_no_projectile_link_or_hit_marker() {
     for entry in &records {
         assert_eq!(*entry.record().id(), ActorId::Projectile(id));
     }
-    // The published values stay the publications' own: no hit marker, no
-    // attacker and no projectile-to-projectile link exists on any record.
     assert_eq!(records[0].record().position(), Some([0.0, 64.0, 0.0]));
     assert_eq!(records[0].record().velocity(), Some([0.0, -1.0, -2.0]));
     assert_eq!(archetype_detail(&records[0]), Some(PROJECTILE_KIND_ARROW));
@@ -493,7 +429,6 @@ fn combat_hit_publishes_no_projectile_link_or_hit_marker() {
     assert_eq!(archetype_detail(&records[1]), None);
 
     commit(&mut provider, despawn_event(103, vec![id]));
-    // A hit after the removal still names no projectile identity.
     commit(&mut provider, combat_hit_event(104, 3));
     let after = project_projectile(&fixture.view_of(&provider)).expect("projection succeeds");
     assert_eq!(after.len(), 3);
@@ -521,10 +456,6 @@ fn combat_hit_publishes_no_projectile_link_or_hit_marker() {
     assert_no_angles(&after);
 }
 
-/// An observation key from another epoch rejects the whole projection with no
-/// partial output — even when a valid projectile observation precedes it —
-/// and the same identity may launch again after its despawn, keeping its
-/// stable key through the reuse.
 #[test]
 fn old_epoch_rejects_whole_projection_without_partial_output() {
     let epoch = SessionEpoch::try_new(EPOCH).expect("epoch");
@@ -562,8 +493,6 @@ fn old_epoch_rejects_whole_projection_without_partial_output() {
         Vec::new(),
     )
     .expect("staged in another epoch");
-    // The valid committed observation precedes the stale one: the rejection
-    // still swallows the whole candidate, never a partial prefix.
     let mut queue: Vec<AcceptedObservation> = provider.observations().to_vec();
     queue.push(stale_epoch);
     assert_eq!(
@@ -588,7 +517,6 @@ fn old_epoch_rejects_whole_projection_without_partial_output() {
         assert_eq!(*entry.stable_key(), stable);
     }
 
-    // Reuse: the same identity launches again after its removal.
     commit(
         &mut provider,
         spawn_event(
@@ -618,13 +546,6 @@ fn old_epoch_rejects_whole_projection_without_partial_output() {
     assert_no_angles(&reused);
 }
 
-/// The measured transcript's unchanged-state rows through the real mirror: a
-/// duplicate launch of a live identity, a state or despawn for an identity
-/// the mirror never confirmed, a late state that cannot resurrect a despawn
-/// and a duplicate despawn all refuse to commit, leaving the revision, the
-/// observation queue and the projected output exactly as they were, while a
-/// valid state advances position only and a fresh epoch starts empty and
-/// works again.
 #[test]
 fn duplicate_and_late_inputs_leave_committed_state_unchanged() {
     let mut provider = admitted_mirror();
@@ -689,8 +610,6 @@ fn duplicate_and_late_inputs_leave_committed_state_unchanged() {
         "the refused inputs leave the projection unchanged"
     );
 
-    // A valid state advances the position alone; the launch velocity is not
-    // re-estimated from the sample the way the legacy mirror diffed it.
     commit(
         &mut provider,
         state_event(101, vec![state_record(id, [1.0, 1.0, 1.0])]),
@@ -713,8 +632,6 @@ fn duplicate_and_late_inputs_leave_committed_state_unchanged() {
         FamilyOperation::Remove
     );
 
-    // A late state cannot resurrect the despawned identity and a duplicate
-    // despawn is an orphan removal; both leave everything unchanged.
     let late_state = state_event(99, vec![state_record(id, [6.0, 6.0, 6.0])]);
     assert!(
         provider.commit(&staged(late_state, 4, Vec::new())).is_err(),
@@ -735,8 +652,6 @@ fn duplicate_and_late_inputs_leave_committed_state_unchanged() {
         "the refused late inputs leave the projection unchanged"
     );
 
-    // The reset row of the transcript: a fresh epoch's mirror starts empty
-    // and accepts a launch again.
     let mut fresh = MirrorProvider::new(
         SessionEpoch::try_new(EPOCH + 1).expect("next epoch"),
         ClientLimits::try_new().expect("limits"),
@@ -781,10 +696,6 @@ fn duplicate_and_late_inputs_leave_committed_state_unchanged() {
     );
 }
 
-/// Malformed prevalidation doubles reject the whole projection with no
-/// partial output: a dimensionless state or despawn without its resolved
-/// identity, a resolution naming another identity, and a resolution that is
-/// ambiguous between two dimensions.
 #[test]
 fn invalid_identity_doubles_reject_without_partial_output() {
     let epoch = SessionEpoch::try_new(EPOCH).expect("epoch");
@@ -857,8 +768,6 @@ fn invalid_identity_doubles_reject_without_partial_output() {
         "an ambiguous resolution rejects"
     );
 
-    // The untouched baseline still projects exactly its committed records:
-    // the rejected doubles changed no owner state.
     assert!(
         project_projectile(&fixture.view_of(&provider))
             .expect("empty queue projects")

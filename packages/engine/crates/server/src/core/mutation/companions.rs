@@ -1,13 +1,7 @@
 use super::*;
 
-/// Resolves one companion placement proposal against current authority: the
-/// proposed block must be on the companion placeable registry, the target
-/// must be observed air, and the debit comes from the first matching stack
-/// in the companion's inventory (`completeCompanionPlacement` and
-/// `companionPlaceableBlock`, `packages/server/sim/entity/companion_placement.go`).
-/// A stale, unobserved or already-consumed target refuses — never a silent
-/// success — and competing claims resolve first-commit-wins through the
-/// ordinary revision advance when committed.
+/// Resolves a companion placement proposal against current authority: the block must be
+/// companion-placeable, the target observed air, and debited from the first matching inventory stack.
 pub fn resolve_companion_place(
     actor: CompanionId,
     target: BlockPos,
@@ -54,13 +48,8 @@ fn resolve_companion_place_inner(
     Ok(ResolvedPlacement { txn })
 }
 
-/// Resolves one companion mining proposal against current authority: the ray
-/// from the companion's eye to the target center must hit exactly the
-/// proposed cell (`advanceCompanionMining`,
-/// `packages/server/sim/entity/mining.go`), the block must be on the
-/// companion mineable registry (`companionMineableBlock`), and the output
-/// batch credits into the companion's inventory instead of staging world
-/// drops, refusing whole when no slot can take it.
+/// Resolves a companion mining proposal against current authority: the eye-to-target ray
+/// must hit the proposed mineable cell and outputs credit into companion inventory (refusing whole if full).
 pub fn resolve_companion_mine(
     actor: CompanionId,
     target: BlockPos,
@@ -134,9 +123,6 @@ fn resolve_companion_mine_inner(
             record,
         });
     }
-    // Source AddStack settles the output first, then the selected slot wears
-    // in that credited copy. An empty selected slot may thus receive a tool
-    // from a container and wear it during this same accepted mine.
     let credited =
         credit_batch(&inventory, &stacks).ok_or(RuleReject::Wire(RejectReason::HotbarFull))?;
     let after = wear_selected_tool(&credited, observed.block).unwrap_or(credited);

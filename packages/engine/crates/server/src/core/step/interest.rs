@@ -1,7 +1,5 @@
 use super::*;
 
-/// Sorted active player sessions: the per-actor line, the sleep roster and
-/// every interest derivation share this single ascending source.
 pub(super) fn active_players(context: &TickContext<'_>) -> Vec<SessionKey> {
     let mut players: Vec<SessionKey> = context
         .read()
@@ -15,8 +13,6 @@ pub(super) fn active_players(context: &TickContext<'_>) -> Vec<SessionKey> {
     players
 }
 
-/// Human and companion actors in key order for the mining pass. Any other
-/// kind refuses inside the provider.
 pub(super) fn mining_actors(context: &TickContext<'_>) -> Vec<ActorKey> {
     let mut actors = Vec::new();
     for record in context.read().actors() {
@@ -28,9 +24,6 @@ pub(super) fn mining_actors(context: &TickContext<'_>) -> Vec<ActorKey> {
     actors
 }
 
-/// Radius-two chunk columns around every active player in its dimension,
-/// sorted and deduped. Eight players cap the set at two hundred columns
-/// structurally, so the providers' refusal bound never fires here.
 pub(super) fn active_keys(context: &TickContext<'_>) -> Vec<ChunkKey> {
     let mut keys = BTreeSet::new();
     for actor in context.read().actors() {
@@ -55,9 +48,6 @@ pub(super) fn active_keys(context: &TickContext<'_>) -> Vec<ChunkKey> {
     keys.into_iter().collect()
 }
 
-/// One Ready flight square per active player sharing the active-set radius.
-/// More online players than the player limit refuse the tick with a typed
-/// capacity error instead of silently dropping scopes.
 pub(super) fn projectile_scopes(
     context: &TickContext<'_>,
 ) -> Result<Vec<projectiles::ProjectileScope>, ServerError> {
@@ -87,8 +77,6 @@ pub(super) fn projectile_scopes(
     Ok(scopes)
 }
 
-/// Per-dimension attribution of one spent lane. Only dimensions with charged
-/// work appear; an idle tick reports neither.
 pub(super) fn dimension_counters(
     context: &TickContext<'_>,
     spent: impl Fn(&TickContext<'_>, Dimension) -> usize,

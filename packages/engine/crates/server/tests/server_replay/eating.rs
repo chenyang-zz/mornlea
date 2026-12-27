@@ -1,36 +1,3 @@
-//! Atomic eating progression replay.
-//!
-//! Every scene below mirrors a frozen Go oracle row, cited at each case:
-//!
-//! - Hold ticks and the `(slot, item)` progress key from `advanceEating`
-//!   (`packages/server/sim/entity/eating.go`): the starting tick counts as 1,
-//!   an unchanged key increments once per tick, a changed key restarts at 1,
-//!   and the zero progress value is the empty state
-//!   (`TestEatingSettlesExactlyAtEatingTicksWithFixedValues` pins the tick
-//!   positionality; `TestEatingSlotSwitchRestartsAndConsumesNeitherSlot` pins
-//!   the key).
-//! - Interrupt precedence from the same function: release, position reset,
-//!   non-food, full hunger, an open container view and an unready view all
-//!   clear before the settlement branch, so an interrupt landing on the
-//!   settlement tick consumes nothing
-//!   (`TestEatingContainerOpenOnSettlementTickDoesNotSettle`).
-//! - Settlement arithmetic from the same function: one item consumed through
-//!   the `Hotbar.Consume` normalization (`packages/shared/core/item.go`),
-//!   hunger `min(20, old+gain)` and saturation `min(new_hunger*1000, old+gain)`
-//!   over wide intermediates, with saturation clamped against the updated
-//!   hunger and progress reset in the same atomic step.
-//! - The food table from `FoodValue` (`packages/shared/core/hunger.go`):
-//!   bread 5/6000, potato 1/600, carrot 3/3600, poisonous potato 2/1200,
-//!   rotten flesh 4/0, raw beef 3/1800, cooked beef 8/12800. The poisonous
-//!   potato settles as plain food while the status-effect system is absent,
-//!   exactly like the Go table.
-//! - Damage interruption itself is owned by the accepted survival provider
-//!   (`applyDamage` in `packages/server/sim/entity/player.go` clears eating on
-//!   actual health loss only); these cases drive the eating side of that lane
-//!   and never reimplement the damage entry.
-//!
-//! No case chooses a value the oracle does not pin.
-
 use domain::{
     ChunkPos, ContainerKind, ContainerRef, Dimension, FiniteVec3, HeldActions, HotbarSlot,
     LookAngles, MotionState, MotionStateParts, Movement, PlayerControl, PlayerControlParts,
@@ -42,15 +9,13 @@ use server::rules::eating as provider;
 use server::state::{AuthorityState, TickContext};
 use storage::{ItemStack, PlayerLocation, PlayerSave};
 
-// Stable item numbers, mirrored from the frozen const block in
-// `packages/shared/core/item.go`.
-const ITEM_BREAD: u16 = 36; // `core.ItemBread`
-const ITEM_POTATO: u16 = 40; // `core.ItemPotato`
-const ITEM_CARROT: u16 = 41; // `core.ItemCarrot`
-const ITEM_POISONOUS_POTATO: u16 = 42; // `core.ItemPoisonousPotato`
-const ITEM_ROTTEN_FLESH: u16 = 45; // `core.ItemRottenFlesh`
-const ITEM_RAW_BEEF: u16 = 53; // `core.ItemRawBeef`
-const ITEM_COOKED_BEEF: u16 = 54; // `core.ItemCookedBeef`
+const ITEM_BREAD: u16 = 36;
+const ITEM_POTATO: u16 = 40;
+const ITEM_CARROT: u16 = 41;
+const ITEM_POISONOUS_POTATO: u16 = 42;
+const ITEM_ROTTEN_FLESH: u16 = 45;
+const ITEM_RAW_BEEF: u16 = 53;
+const ITEM_COOKED_BEEF: u16 = 54;
 
 fn authority() -> AuthorityState {
     AuthorityState::try_new(
@@ -143,8 +108,6 @@ fn uuid(tag: u8) -> [u8; 16] {
     bytes
 }
 
-/// Held control with only the eating bit pressed, the motion-owned intake the
-/// provider reads back through the runtime lane.
 fn hold_control(held: bool) -> PlayerControl {
     PlayerControl::new(PlayerControlParts {
         movement: Movement {
@@ -162,8 +125,6 @@ fn hold_control(held: bool) -> PlayerControl {
     })
 }
 
-/// Motion-owned runtime record with a ready view, the held eating control and
-/// the saturation lane under test; eating progress starts empty.
 fn hold_runtime(actor: ActorKey, saturation: f32, held: bool) -> ActorRuntime {
     ActorRuntime {
         drag: None,
@@ -199,9 +160,6 @@ fn inventory_with(slots: &[(u8, ItemStack)], selected: u8) -> InventoryRecord {
     inventory.with_selected(slot(selected))
 }
 
-/// One eating scene: an active player with the given hunger lanes, a hotbar of
-/// `slots` with `selected` held, and the ready-view runtime carrying the
-/// pressed eating control.
 fn eating_scene(
     context: &mut TickContext<'_>,
     session: SessionKey,
@@ -394,15 +352,10 @@ fn chest_reference() -> ContainerRef {
         .expect("container reference")
 }
 
-/// Progress on the staged runtime lane after one call.
 fn held_progress(context: &TickContext<'_>, actor: ActorKey) -> Option<EatingProgress> {
     context.read().runtime(actor).expect("runtime").eating
 }
 
-/// Hold progress from `advanceEating`: 31 ticks of bread leave the stack, the
-/// hunger lanes and the running count untouched at tick 31, and tick 32
-/// settles atomically — one bread gone, hunger 15, saturation 6000, progress
-/// reset to the empty state.
 #[test]
 fn tick_31_32_atomic() {
     let mut state = authority();
@@ -464,10 +417,6 @@ fn tick_31_32_atomic() {
     assert_eq!(runtime.eating, None, "tick 32 resets the progress");
 }
 
-/// Interrupt precedence from `advanceEating` via
-/// `TestEatingContainerOpenOnSettlementTickDoesNotSettle`: the container view
-/// opening on the settlement tick short-circuits before the settlement
-/// branch, so the would-complete hold consumes nothing and pays no hunger.
 #[test]
 fn interrupt_on_completion() {
     let mut state = authority();
@@ -496,8 +445,6 @@ fn interrupt_on_completion() {
             "fixture self-check: the hold must reach tick 31"
         );
     }
-    // The container view opens while the eating input stays pressed, the same
-    // moment the Go fixture expresses with `viewContainer = true`.
     context
         .stage(RuleEffect::Viewer {
             session,
@@ -518,11 +465,6 @@ fn interrupt_on_completion() {
     assert_eq!(runtime.eating, None, "the interrupt clears the progress");
 }
 
-/// Slot-switch restart from `TestEatingSlotSwitchRestartsAndConsumesNeitherSlot`
-/// plus the restore leg: switching the selected slot restarts the hold at 1
-/// without touching either stack, restoring the original slot restarts from
-/// zero (the banked ticks are gone), and the restored hold still settles
-/// atomically on its own 32nd tick.
 #[test]
 fn slot_change_and_restore() {
     let mut state = authority();
@@ -551,8 +493,6 @@ fn slot_change_and_restore() {
         }),
         "fixture self-check: 17 banked ticks on slot 0"
     );
-    // Switch to the other food slot with the input still held: the changed
-    // slot restarts at 1 and neither stack pays.
     context.preload_inventory(
         actor,
         inventory_with(&[(0, stack(ITEM_BREAD, 2)), (1, stack(ITEM_BREAD, 3))], 1),
@@ -571,8 +511,6 @@ fn slot_change_and_restore() {
     let inventory = view.inventory(actor).expect("inventory");
     assert_eq!(inventory.slots[0].count, 2, "the old slot keeps its stack");
     assert_eq!(inventory.slots[1].count, 3, "the new slot keeps its stack");
-    // Restore the original slot: the recorded key no longer matches, so the
-    // hold restarts from zero instead of resuming the banked ticks.
     context.preload_inventory(
         actor,
         inventory_with(&[(0, stack(ITEM_BREAD, 2)), (1, stack(ITEM_BREAD, 3))], 0),
@@ -587,8 +525,6 @@ fn slot_change_and_restore() {
         }),
         "restoring the original slot restarts from zero"
     );
-    // Ticks 2..=31 after the restart must not settle: had the banked 17 ticks
-    // survived the switch away, tick 31 would already consume.
     for tick in 2..=31u16 {
         provider::run(&mut context, call).expect("restored hold");
         assert_eq!(
@@ -620,10 +556,6 @@ fn slot_change_and_restore() {
     assert_eq!(runtime.eating, None);
 }
 
-/// Every `FoodValue` row settles exactly, hunger clamps at the ceiling and
-/// saturation clamps against the updated hunger, each over the same 32-tick
-/// atomic settlement (`TestEatingSettlesExactlyAtEatingTicksWithFixedValues`
-/// and `TestFoodValueCoversExactlySevenFoods`).
 #[test]
 fn all_food_and_clamp() {
     let rows: [(&str, u16, u8, f32, u8, f32); 9] = [

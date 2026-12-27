@@ -1,9 +1,3 @@
-//! Exclusive post-commit source tick ownership.
-//!
-//! A held continuation prevents external authority and goal mutation until the
-//! original reduction completes. Normal abandonment fences committed state;
-//! callers must retain this private owner across waits rather than replay a tick.
-
 use super::*;
 use crate::core::publication_project::EncodedSourceProjectionWork;
 use crate::core::step::ReducedTick;
@@ -61,7 +55,6 @@ impl SourceTickContinuation<'_> {
         crate::core::step::tick_fence(self.authority, |state| projection.poll(state, encoding))
     }
 
-    /// Retains the exclusive references after moving the original result to its caller.
     pub(crate) fn complete_encoded_with<T>(
         &mut self,
         then: impl FnOnce(
@@ -93,7 +86,6 @@ impl SourceTickContinuation<'_> {
         self.authority.fail_tick(error)
     }
 
-    /// Consumes the original reduction; no second dispatch can occur.
     pub(crate) fn complete(mut self) -> Result<TickPublication, ServerError> {
         if self.state().next_tick() != self.tick() {
             return Err(self.abort(ServerError::Internal {
@@ -110,7 +102,6 @@ impl SourceTickContinuation<'_> {
         }
     }
 
-    /// A cancelled committed tick is a hard authority failure, not a rollback.
     pub(crate) fn abort(mut self, error: ServerError) -> ServerError {
         self.fail_encoding(error)
     }
@@ -182,7 +173,6 @@ mod tests {
             .unwrap();
         a.install(session, None).unwrap();
         a.activate(session).unwrap();
-        // This prepared bodyless session isolates continuation ownership from login seeding.
         a.sessions.get_mut(&session).unwrap().body = None;
         a.enable_live_chunks().unwrap();
         a.advance_tick(budget()).unwrap();

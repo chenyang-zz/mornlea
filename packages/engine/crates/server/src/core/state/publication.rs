@@ -1,4 +1,3 @@
-//! Checked publication receipts and frame append outcomes.
 use super::*;
 
 #[path = "publication/outbox.rs"]
@@ -10,8 +9,6 @@ pub(super) enum AppendOutcome {
     Saturated,
 }
 
-/// A fixed-capacity, non-empty prefix copied from already checked wire values.
-/// The count is narrow by construction: every protocol batch ceiling fits u8.
 #[derive(Clone, Copy)]
 pub(super) struct CheckedPrefix<T: Copy, const N: usize> {
     values: [T; N],
@@ -41,8 +38,6 @@ impl<T: Copy, const N: usize> CheckedPrefix<T, N> {
     }
 }
 
-/// Checked mirror metadata stays paired with its immutable encoded frame.
-/// Other publication mirrors retain their separate migration ownership.
 #[derive(Clone, Copy)]
 pub(super) enum QueuedPublicationMirror {
     ItemDropUpserts(CheckedPrefix<domain::ItemDrop, { protocol::MAX_ITEM_DROP_BATCH as usize }>),
@@ -80,45 +75,33 @@ pub(super) enum QueuedPublicationMirror {
 impl QueuedPublicationMirror {
     pub(super) fn from_event(event: &domain::Event, state: &AuthorityState) -> Option<Self> {
         match event {
-            // Conversion and encoding certify the complete wire batch; copy its
-            // values without borrowing physical slots or authority counters.
             domain::Event::ItemDropUpserts(value) => Some(Self::ItemDropUpserts(
                 CheckedPrefix::from_iter(value.drops().iter().copied())?,
             )),
             domain::Event::ItemDropRemoves(value) => Some(Self::ItemDropRemoves(
                 CheckedPrefix::from_iter(value.ids().iter().copied())?,
             )),
-            // Encoding already certifies the narrower wire cap. Copy the complete
-            // checked prefix without body allocation or source-liveness policy.
             domain::Event::HostileSpawn(value) => Some(Self::HostileSpawn(
                 CheckedPrefix::from_iter(value.spawns().iter().map(|record| record.id()))?,
             )),
             domain::Event::HostileDespawn(value) => Some(Self::HostileDespawn(
                 CheckedPrefix::from_iter(value.ids().iter().copied())?,
             )),
-            // Conversion and encoding already certify the complete projectile wire cap;
-            // observer membership never revalidates its source owner or flight policy.
             domain::Event::ProjectileSpawn(value) => Some(Self::ProjectileSpawn(
                 CheckedPrefix::from_iter(value.spawns().iter().map(|record| record.id()))?,
             )),
             domain::Event::ProjectileDespawn(value) => Some(Self::ProjectileDespawn(
                 CheckedPrefix::from_iter(value.ids().iter().copied())?,
             )),
-            // Passive despawn reasons belong to the immutable wire record, while
-            // membership needs only its complete checked ID prefix after encoding.
             domain::Event::PassiveSpawn(value) => Some(Self::PassiveSpawn(
                 CheckedPrefix::from_iter(value.spawns().iter().map(|record| record.id()))?,
             )),
             domain::Event::PassiveDespawn(value) => Some(Self::PassiveDespawn(
                 CheckedPrefix::from_iter(value.despawns().iter().map(|record| record.id()))?,
             )),
-            // Companion wire identity is its own checked UUID namespace; source
-            // registration and reset consumption remain separate authority owners.
             domain::Event::CompanionSpawn(value) => Some(Self::CompanionSpawn(value.id())),
             domain::Event::CompanionDespawn(value) => Some(Self::CompanionDespawn(value.id())),
             domain::Event::RemotePlayerSpawn(value) => {
-                // Wire UUIDs omit the authority incarnation. Resolve only bounded
-                // current keys, never retained history or a fabricated session key.
                 let player = value.player_id();
                 let incarnation = state.current_sessions.iter().copied().find(|key| {
                     state.sessions.get(key).is_some_and(|record| {
@@ -187,7 +170,6 @@ impl AuthorityState {
         self.publish_prepared_source(batch, 0, Vec::new())
     }
 
-    /// Scalar refusals share whole-publication preflight and the exact source family boundary.
     pub(crate) fn publish_source(
         &mut self,
         publication: TickPublication,
@@ -202,7 +184,6 @@ impl AuthorityState {
         .map(|_| ())
     }
 
-    /// Source refusal markers retain their existing whole-preflight and retirement order.
     pub(crate) fn publish_prepared_source(
         &mut self,
         batch: super::super::publication::PreparedSourcePublication,
@@ -237,7 +218,6 @@ impl AuthorityState {
                 return Err(ServerError::StaleSession { session: *session });
             }
         }
-        // Stable positions merge the legacy early boundary with later source failures.
         markers.sort_by_key(|(position, _)| *position);
         let mut markers = markers.into_iter().peekable();
         let mut codec =
@@ -255,8 +235,6 @@ impl AuthorityState {
                 .peek()
                 .is_some_and(|(position, _)| *position == index)
             {
-                // Opaque builder construction pairs this immutable event with
-                // its original CPU frame; do not clone or encode the body here.
                 snapshots.next().expect("matched prepared snapshot").1
             } else {
                 let packet = ServerPacket::try_from(event.event().clone())
@@ -280,7 +258,6 @@ impl AuthorityState {
                 EventRecipient::Broadcast => pending.push(PendingFrame::Broadcast { frame }),
             }
         }
-        // The terminal position precedes controls and preserves all queued event prefixes.
         pending.extend(markers.map(|(_, session)| PendingFrame::Refuse { session }));
         for reply in &publication.control {
             if !self.sessions.contains_key(&reply.session) {
@@ -299,8 +276,6 @@ impl AuthorityState {
         for item in pending {
             match item {
                 PendingFrame::Refuse { session } => {
-                    // Saturation retains its existing deferred retirement owner.
-                    // Successful source refusal closes only this recipient, preserving its prefix.
                     if self.session_active(session) && !slow.contains(&session) {
                         self.retire(session, CloseReason::InvalidPlay)?;
                     }
@@ -319,8 +294,6 @@ impl AuthorityState {
                     AppendOutcome::Closed => {}
                 },
                 PendingFrame::Broadcast { frame } => {
-                    // Broadcast carries player chat only; trusted observers join
-                    // only if the publication table routes chat to them.
                     let mut sessions: Vec<SessionKey> =
                         self.current_sessions.iter().copied().collect();
                     if trusted_observer_receives(PublicationCategory::Chat) {
@@ -339,13 +312,8 @@ impl AuthorityState {
                 }
             }
         }
-        // A saturated receiver is retired only after the append loop so one
-        // session flips at most once per publication. Retirement frees the
-        // player slot exactly like a peer-gone close; the overflowing frame
-        // was dropped by the append and no Disconnect frame is appended.
         for session in slow {
             if self.is_trusted_observer(session) {
-                // Go closePublicationSessionLocked detaches only the observer.
                 let _ = self.detach_trusted_observer_unchecked(session);
             } else {
                 let _ = self.retire(session, CloseReason::SlowReceiver);
@@ -354,8 +322,6 @@ impl AuthorityState {
         Ok(publication)
     }
 
-    /// Distinguishes a real append from existing closure and newly saturated closure.
-    /// Only saturation transfers slow-receiver retirement to the caller.
     fn append_frame(&mut self, session: SessionKey, frame: PreparedFrame) -> AppendOutcome {
         let Some(record) = self.sessions.get_mut(&session) else {
             return AppendOutcome::Closed;
@@ -371,8 +337,6 @@ impl AuthorityState {
         AppendOutcome::Queued
     }
 
-    /// The checked record belongs to the exact frame that the FIFO just accepted.
-    /// Projection and byte preparation alone never certify a client observation.
     fn accept_publication_mirror(&mut self, session: SessionKey, mirror: QueuedPublicationMirror) {
         if !self.session_active(session) {
             return;
@@ -431,8 +395,6 @@ impl AuthorityState {
                 player,
                 incarnation,
             } => {
-                // The scalar identity belongs to the admitted frame, even if another
-                // recipient's retirement removed its source after preflight.
                 view.visible_remotes.insert(player, incarnation);
             }
             QueuedPublicationMirror::RemoteDespawn(player) => {
@@ -449,7 +411,6 @@ impl AuthorityState {
                 base_revision,
                 new_revision,
             } => {
-                // A delta cannot create history or roll an admitted mirror backward.
                 if let Some(entry) = view.chunks.get_mut(&key)
                     && entry.snapshot_sent
                     && entry.last_revision == base_revision

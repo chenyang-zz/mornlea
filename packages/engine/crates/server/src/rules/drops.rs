@@ -1,8 +1,4 @@
 //! Checked player drop commands, Ready drop aging and atomic pickup settlement.
-//!
-//! The reducer owns the bounded active-interest set and item producers. This
-//! provider debits authoritative player stacks and transfers existing world
-//! quantities into active inventories through the accepted staging contract.
 
 use crate::core::actor_motion::actor_body_height;
 use crate::core::command_outcome::{CommandDisposition, CommandResult};
@@ -18,7 +14,6 @@ use storage::ItemStack;
 
 const MAX_ACTIVE_KEYS: usize = 200;
 const MAX_DROP_BATCH_STACKS: usize = 36;
-/// Pickup candidates are the Active players, at most one per online player.
 const MAX_ACTIVE_PLAYERS: usize = MAX_PLAYERS as usize;
 
 #[derive(Clone, Copy)]
@@ -196,7 +191,6 @@ pub fn advance(ctx: &mut TickContext<'_>, active: &[ChunkKey]) -> Result<PhaseRe
                     },
                 ]))
                 .map_err(|_| ServerError::InvalidInput { field: "drop_step" })?;
-                // Publication observes the final inventory even if an earlier bite cancels its diff.
                 ctx.record_inventory_publication_dirty(session);
                 changed = true;
                 match next {
@@ -212,8 +206,6 @@ pub fn advance(ctx: &mut TickContext<'_>, active: &[ChunkKey]) -> Result<PhaseRe
     Ok(report)
 }
 
-/// Keep physical capacity refusals distinct from invalid trusted preparation.
-/// Raw callers recover their original typed error; live callers retain provenance.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum PlayerDropFailure {
     Refused(RejectReason),
@@ -235,8 +227,6 @@ pub(crate) enum DropActorGate {
     AnyLifecycle,
 }
 
-/// Prepare one foot-position output without debiting its source. Container
-/// settlement reuses this check, then atomically stages its own source debit.
 #[cfg(test)]
 pub(crate) fn prepare_player_drop_checked(
     ctx: &TickContext<'_>,
@@ -348,7 +338,6 @@ fn owns_inline(command: Command) -> bool {
     matches!(command, Command::DropSelectedItem)
 }
 
-/// Live owner absence is an invariant; lifecycle refusal remains ordinary.
 fn check_inline_owner(
     ctx: &TickContext<'_>,
     envelope: &CommandEnvelope,
@@ -379,7 +368,6 @@ fn check_inline_owner(
     Ok(true)
 }
 
-/// Cheap grid extent validation precedes actors; debits wait for Interaction.
 pub(crate) fn admit_inline(ctx: &mut TickContext<'_>, envelope: &CommandEnvelope) -> CommandResult {
     if !owns_inline(envelope.command()) {
         return Ok(CommandDisposition::Unowned);
@@ -396,7 +384,6 @@ pub(crate) fn admit_inline(ctx: &mut TickContext<'_>, envelope: &CommandEnvelope
     }))
 }
 
-/// Only this provider owns inline drops; trusted preparation never becomes refusal.
 pub(crate) fn settle_inline_command(
     ctx: &mut TickContext<'_>,
     envelope: &CommandEnvelope,
@@ -417,8 +404,6 @@ pub(crate) fn settle_inline_command(
     }
 }
 
-/// Settle one admitted player's selected or inline panel drop. The current
-/// source is read at settlement, so preceding commands cannot mint stale items.
 fn settle_owned(
     ctx: &mut TickContext<'_>,
     envelope: &CommandEnvelope,

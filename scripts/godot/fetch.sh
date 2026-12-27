@@ -33,7 +33,6 @@ cleanup() {
     rm -f -- "${partial_path}"
   fi
   if [[ -n "${materialization_dir}" ]]; then
-    # A failed publication must leave the previously qualified editor usable.
     if [[ -n "${previous_editor}" && ! -e "${artifact_dir}/${editor_name}" && ! -L "${artifact_dir}/${editor_name}" ]]; then
       if ! mv -- "${previous_editor}" "${artifact_dir}/${editor_name}"; then
         printf 'godot fetch: editor recovery remains at %s\n' "${previous_editor}" >&2
@@ -153,8 +152,6 @@ download_artifact() {
 }
 
 materialize_editor() {
-  # Stage beside the destination so only a complete, verified application is
-  # published; downloaded bytes alone cannot satisfy headless runtime checks.
   materialization_dir="$(mktemp -d "${artifact_dir}/.godot-extract.XXXXXX")"
   if [[ "${target}" == "darwin-universal" ]]; then
     ditto -x -k "${engine_path}" "${materialization_dir}" || fail "could not extract the verified Godot editor"

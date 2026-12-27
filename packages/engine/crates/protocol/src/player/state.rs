@@ -1,51 +1,29 @@
-//! The authoritative per-tick player state payload.
-//!
-//! This is the only message that carries the survival and world-time values a
-//! session needs, so the module owns the value ranges the Go side pins for
-//! health, oxygen, hunger, day phase, weather, season, and armor points. The
-//! ranges live here rather than in a shared value module because no other
-//! ported family carries them; promoting them later is a one-line move.
-
 use crate::bytes::ByteDecoder;
 use crate::bytes::publish_packet;
 use crate::combat_hit::MAX_HEALTH;
 use crate::error::ProtocolError;
 use domain::Dimension;
 
-/// Exclusive upper bound of the day phase offset. The display phase is
-/// `(world_time_ticks + day_phase_offset) % DAY_PHASE_TICKS_MAX`, so an offset
-/// at or above the bound names no reachable phase.
+/// Exclusive upper bound of `day_phase_offset`.
 pub const DAY_PHASE_TICKS_MAX: u16 = 24000;
 
-/// Authoritative oxygen upper bound. Legal oxygen is `0..=MAX_OXYGEN_TICKS`.
 pub const MAX_OXYGEN_TICKS: u16 = 300;
 
-/// Authoritative hunger upper bound. Legal hunger is `0..=MAX_HUNGER`.
 pub const MAX_HUNGER: u8 = 20;
 
-/// Summed armor-point upper bound of the four worn armor slots.
 pub const MAX_ARMOR_POINTS: u8 = 20;
 
-/// Weather kinds on the wire: clear, rain, and thunderstorm.
 pub const WEATHER_CLEAR: u8 = 0;
 pub const WEATHER_RAIN: u8 = 1;
 pub const WEATHER_THUNDER: u8 = 2;
 
-/// Seasons on the wire: spring, summer, autumn, and winter.
 pub const SEASON_SPRING: u8 = 0;
 pub const SEASON_SUMMER: u8 = 1;
 pub const SEASON_AUTUMN: u8 = 2;
 pub const SEASON_WINTER: u8 = 3;
 
-/// Fixed encoded length of the whole payload. Every field is fixed width, so
-/// the length is a frozen contract: any layout change moves it.
 pub const PLAYER_STATE_WIRE_BYTES: usize = 98;
 
-/// Absolute block position of the block the player is currently mining.
-///
-/// The wire carries no world-span check: the authority names a block it has
-/// already resolved, and the protocol layer only rejects a non-zero target
-/// while mining is inactive.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct BlockPos {
     pub x: i32,
@@ -54,7 +32,6 @@ pub struct BlockPos {
 }
 
 impl BlockPos {
-    /// The zero position, the only legal target while mining is inactive.
     pub const ZERO: Self = Self { x: 0, y: 0, z: 0 };
 
     fn is_zero(self) -> bool {
@@ -62,8 +39,6 @@ impl BlockPos {
     }
 }
 
-/// Play PlayerState payload: the authoritative body, survival, and world-time
-/// values of one session for one tick.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PlayerState {
     pub server_tick: u64,
@@ -101,15 +76,6 @@ pub struct PlayerState {
 impl PlayerState {
     pub const PACKET_ID: u32 = 3;
 
-    /// Builds a validated player state.
-    ///
-    /// Health, oxygen, and hunger accept zero because a dead or fully drained
-    /// player is still a publishable state. The weather, season, and armor
-    /// bytes are rejected outright when out of range instead of being clamped,
-    /// matching the Go decision that a wire value outside the authoritative
-    /// domain is a protocol violation rather than a normalizable reading.
-    /// Season progress and temperature have no sub-range: they are a whole
-    /// `u8` and an `i8` respectively.
     #[allow(clippy::too_many_arguments)]
     pub fn new(
         server_tick: u64,
@@ -179,20 +145,6 @@ impl PlayerState {
         Ok(state)
     }
 
-    /// The single validation gate shared by `new`, `encode_into` and `decode`.
-    ///
-    /// The mining block is validated as one unit: an inactive block must be
-    /// entirely empty so a client never has to guess whether a stale target
-    /// still applies, and an active block must report progress strictly below
-    /// the requirement so a completed swing is published as inactive instead.
-    ///
-    /// The dimension carries no check here because the field is the checked
-    /// domain value: an unknown dimension cannot be constructed, which is the
-    /// same situation the Go validator's first branch guards against on the
-    /// wire. The remaining order is the Go validator's — position, velocity,
-    /// rotation, health, oxygen, hunger, day phase offset, weather, season,
-    /// armor, then the mining union — and both sides publish one category for
-    /// the same bytes.
     pub fn validate(&self) -> Result<(), ProtocolError> {
         if !self
             .position
@@ -246,23 +198,11 @@ impl PlayerState {
         Ok(())
     }
 
-    /// The exact encoded length, which is the fixed payload stride.
-    ///
-    /// The value gate runs first, so an invalid record reports its union,
-    /// range or float error here instead of reaching a size or capacity
-    /// decision.
     pub fn encoded_len(&self) -> Result<usize, ProtocolError> {
         self.validate()?;
         Ok(PLAYER_STATE_WIRE_BYTES)
     }
 
-    /// Publishes the record into a caller-owned buffer and returns the bytes
-    /// written.
-    ///
-    /// The field order is the Go encoder's, and the destination is tested
-    /// before the first byte is written, so a short call leaves every
-    /// destination byte unchanged. The look angles are published as their
-    /// exact IEEE-754 bits, so a `-0.0` yaw or pitch survives the round trip.
     pub fn encode_into(&self, dst: &mut [u8]) -> Result<usize, ProtocolError> {
         let length = self.encoded_len()?;
         publish_packet(length, dst, |writer| {
@@ -305,10 +245,6 @@ impl PlayerState {
         })
     }
 
-    /// The allocating compatibility wrapper.
-    ///
-    /// It reserves exactly the validated length and publishes through
-    /// `encode_into`, so the two entry points always agree byte for byte.
     pub fn encode(&self) -> Result<Vec<u8>, ProtocolError> {
         let length = self.encoded_len()?;
         let mut wire = vec![0u8; length];

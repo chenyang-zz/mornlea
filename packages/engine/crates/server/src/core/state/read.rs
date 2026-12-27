@@ -1,6 +1,5 @@
 use super::*;
 
-/// One resolver owns this bounded trace; ordinary authority reads do not record.
 #[derive(Default)]
 pub(crate) struct ObservationTrace {
     pub(super) cells: BTreeMap<(Dimension, domain::BlockPos), Option<BlockObservation>>,
@@ -34,9 +33,6 @@ impl ObservationTrace {
     }
 }
 
-/// Private cumulative output preview: failed attempts never consume capacity
-/// or mutate the immutable authority base. One player death admits at most
-/// forty slot batches; final compound staging remains the publication owner.
 pub(crate) struct DropRehearsal<'a> {
     pub(super) acquisition: Option<&'a AcquisitionState>,
     pub(super) drops: &'a BTreeMap<ChunkKey, DropState>,
@@ -66,7 +62,6 @@ impl DropRehearsal<'_> {
         {
             return Err(RuleReject::StaleObservation);
         }
-        // Install only a complete successful preview, including revision admission.
         self.pending.insert(key, next);
         Ok(())
     }
@@ -76,7 +71,6 @@ impl<'a> AuthorityReadView<'a> {
     pub(super) fn available(&self, key: ChunkKey) -> bool {
         self.acquisition.is_none_or(|book| book.available(key))
     }
-    /// A shorter borrowed view keeps the collector local to one resolution.
     pub(crate) fn with_observation_trace<'b>(
         &'b self,
         trace: &'b RefCell<ObservationTrace>,
@@ -298,7 +292,6 @@ impl<'a> AuthorityReadView<'a> {
         if let Some(chunk) = self.container_chunks.get(&key) {
             return chunk.at(key, pos, kind);
         }
-        // Sparse fixtures retain their explicit historical first-slot convention.
         let reference = ContainerRef::try_new(key.pos, kind, 0, 1).ok()?;
         self.world_container(dimension, reference)
     }
@@ -326,8 +319,6 @@ impl<'a> AuthorityReadView<'a> {
         }
         self.drops.get(&key).map(DropState::records).unwrap_or(&[])
     }
-    /// Serialization copies the physical integer cell, never its lossy numerical center.
-    /// Fixed-slot iteration preserves the numerical read and allocates no per-key buffer.
     pub(crate) fn drop_publication_values(
         &self,
         key: ChunkKey,
@@ -362,7 +353,6 @@ impl<'a> AuthorityReadView<'a> {
                 .ok()
             })
     }
-    /// Cumulative preview borrows the base and retains only successful chunk copies.
     pub(crate) fn drop_rehearsal(&self) -> DropRehearsal<'a> {
         DropRehearsal {
             acquisition: self.acquisition,

@@ -54,9 +54,6 @@ fn envelope_layout_is_thirty_six_bytes() {
         u32::from_le_bytes(encoded[24..28].try_into().unwrap()),
         COMPRESSION_ZSTD
     );
-    // The payload writes every container section: 24 fixed
-    // sixteen-byte single-storage records, then the fixed drop, furnace and
-    // chest slot arrays.
     let logical_length = 28
         + SECTIONS_PER_CHUNK * 16
         + DROPS_PER_CHUNK * 19
@@ -259,8 +256,6 @@ fn dimension_allowlist_rejects_unknown_dimensions() {
     }
 }
 
-/// An active slot that points at air is not a readable aggregate, so the
-/// encoder rejects it before any bytes are published.
 #[test]
 fn active_container_slots_must_point_at_their_block() {
     let mut chunk = air_chunk();

@@ -1,28 +1,20 @@
 use super::*;
 
-/// Shared `MGW1` header length in bytes.
 pub(crate) const WORLDGEN_HEADER_BYTES: usize = 566;
-/// Chunk entry input length: header + `chunk_x`/`chunk_z`.
 pub(crate) const WORLDGEN_CHUNK_INPUT_BYTES: usize = WORLDGEN_HEADER_BYTES + 8;
-/// Chunk entry output length: 98304 little-endian `u16` block IDs.
 pub(crate) const WORLDGEN_CHUNK_OUTPUT_BYTES: usize = CHUNK_VOLUME * 2;
-/// Maximum probe records per batch.
 pub(crate) const WORLDGEN_PROBE_MAX_RECORDS: usize = 64;
-/// Probe input record length: `mode` (4) + `wx/wy/wz` (12).
 pub(crate) const WORLDGEN_PROBE_RECORD_BYTES: usize = 16;
-/// Probe output record length: `height` (4) + `block` (2) + `reserved` (2).
 pub(crate) const WORLDGEN_PROBE_OUTPUT_RECORD_BYTES: usize = 8;
 
 fn read_u16(bytes: &[u8], offset: usize) -> u16 {
     u16::from_le_bytes([bytes[offset], bytes[offset + 1]])
 }
 
-/// Reads a little-endian `u32` (shared with `lod` tile parsing).
 pub(crate) fn read_u32(bytes: &[u8], offset: usize) -> u32 {
     u32::from_le_bytes(bytes[offset..offset + 4].try_into().unwrap())
 }
 
-/// Reads a little-endian `i32` (shared with `lod` tile parsing).
 pub(crate) fn read_i32(bytes: &[u8], offset: usize) -> i32 {
     i32::from_le_bytes(bytes[offset..offset + 4].try_into().unwrap())
 }
@@ -31,13 +23,6 @@ pub(crate) fn read_i64(bytes: &[u8], offset: usize) -> i64 {
     i64::from_le_bytes(bytes[offset..offset + 8].try_into().unwrap())
 }
 
-/// Parses and validates the shared `MGW1` layout-3 header, returning `None` on
-/// any violation (mapped to `MORNLEA_STATUS_INPUT` by FFI).
-///
-/// Checks exact magic/layout, matching world Y bounds (`WORLD_MIN_Y..WORLD_MAX_Y`),
-/// and pairwise distinctness across all 15 materials with one exemption:
-/// `water == air` disables sea-level flooding as a branchless no-op. Any other
-/// duplicate (including `short_grass`) is rejected.
 pub(crate) fn parse_header(bytes: &[u8]) -> Option<WorldgenParams> {
     if bytes.len() < WORLDGEN_HEADER_BYTES
         || &bytes[0..4] != b"MGW1"
@@ -66,8 +51,6 @@ pub(crate) fn parse_header(bytes: &[u8]) -> Option<WorldgenParams> {
         short_grass: read_u16(bytes, 52),
     };
     let ids = materials.as_array();
-    // `as_array` order: 0 = `air`, 13 = `water`, 14 = `short_grass`.
-    // Only `(0, 13)` is exempt; `short_grass` is never exempt.
     const AIR_INDEX: usize = 0;
     const WATER_INDEX: usize = 13;
     for i in 0..ids.len() {
@@ -87,7 +70,6 @@ pub(crate) fn parse_header(bytes: &[u8]) -> Option<WorldgenParams> {
     })
 }
 
-/// Parses chunk worldgen input, returning `(params, chunk_x, chunk_z)`.
 pub(crate) fn parse_chunk_input(bytes: &[u8]) -> Option<(WorldgenParams, i32, i32)> {
     if bytes.len() != WORLDGEN_CHUNK_INPUT_BYTES {
         return None;
@@ -98,7 +80,6 @@ pub(crate) fn parse_chunk_input(bytes: &[u8]) -> Option<(WorldgenParams, i32, i3
     Some((params, chunk_x, chunk_z))
 }
 
-/// Single point probe record (`mode`: 0 = `HeightAt`, 1 = `TerrainBlockAt`, 2 = `BaseBlockAt`).
 pub(crate) struct ProbeRecord {
     pub mode: u32,
     pub wx: i32,
@@ -106,7 +87,6 @@ pub(crate) struct ProbeRecord {
     pub wz: i32,
 }
 
-/// Parses batched probe input (`1..=64` records, exact byte length, `mode <= 2`).
 pub(crate) fn parse_probe_input(bytes: &[u8]) -> Option<(WorldgenParams, Vec<ProbeRecord>)> {
     if bytes.len() < WORLDGEN_HEADER_BYTES + 4 {
         return None;
@@ -136,10 +116,6 @@ pub(crate) fn parse_probe_input(bytes: &[u8]) -> Option<(WorldgenParams, Vec<Pro
     Some((params, records))
 }
 
-/// Runs a batch of probe queries and encodes 8-byte output records into `out`.
-///
-/// Mode 0 populates `height`; modes 1 and 2 populate `block`. Unused fields
-/// and reserved bytes are always written as zero for deterministic output.
 pub(crate) fn run_probe(params: &WorldgenParams, records: &[ProbeRecord], out: &mut [u8]) {
     debug_assert_eq!(
         out.len(),

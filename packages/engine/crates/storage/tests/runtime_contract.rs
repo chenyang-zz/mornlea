@@ -1,5 +1,3 @@
-//! Foundation registration and dependency-direction contracts for `storage`.
-
 use storage::{
     BANK_A_START_SECTOR, BANK_B_START_SECTOR, BANK_SIZE, CHUNK_ENVELOPE_LENGTH,
     CHUNK_MAX_DECODED_CHUNK, COMPANION_MAX_FIFO_ENTRIES, COMPANION_MAX_FILE_LENGTH,
@@ -178,8 +176,6 @@ fn passive_decode_rejects_corrupt_and_partial_records() {
     }
 }
 
-/// Recomputes the passive envelope checksum in place so a semantic mutation
-/// is rejected by the record validator rather than the CRC gate.
 fn reseal_passive(bytes: &mut [u8]) {
     let checksum = crc32c_join(&[&bytes[4..20], &bytes[24..]]);
     bytes[20..24].copy_from_slice(&checksum.to_le_bytes());
@@ -489,8 +485,6 @@ fn hostile_encode_rejects_invalid_saves() {
     );
 }
 
-/// Recomputes the hostile envelope checksum in place so a semantic mutation is
-/// rejected by the record validator rather than the CRC gate.
 fn reseal_hostile(bytes: &mut [u8]) {
     let checksum = crc32c_join(&[&bytes[4..20], &bytes[24..]]);
     bytes[20..24].copy_from_slice(&checksum.to_le_bytes());
@@ -687,7 +681,6 @@ fn region_superblock_exact_layout_and_round_trip() {
     }
     assert!(encoded[36..4092].iter().all(|byte| *byte == 0));
     assert_eq!(u32_at(&encoded, 4092), crc32c(&encoded[..4092]));
-    // Frozen layout constants the format contract depends on.
     assert_eq!(BANK_A_START_SECTOR, 1);
     assert_eq!(BANK_B_START_SECTOR, 8);
     assert_eq!(BANK_SIZE, 7 * SECTOR_SIZE as usize);
@@ -955,7 +948,6 @@ fn region_bank_rejects_corruption() {
         );
     }
 
-    // Overlapping extents need a second populated slot.
     let mut overlap = put_bank_entry_u32(&valid, 1, 0, 16);
     overlap = put_bank_entry_u32(&overlap, 1, 4, 1);
     overlap = put_bank_entry_u32(&overlap, 1, 8, 1);
@@ -1081,8 +1073,6 @@ fn region_select_bank_validity_and_ties() {
     assert_eq!(bank, committed);
     assert!(select_region_bank(Ok(committed.clone()), Ok(different)).is_err());
 
-    // A structurally valid generation-zero bank is an uncommitted standby: it
-    // loses against a committed peer but is an error when the peer also fails.
     let standby = RegionBank::empty();
     assert!(select_region_bank(Ok(standby.clone()), invalid()).is_err());
     assert!(select_region_bank(Ok(standby.clone()), Ok(standby.clone())).is_err());
@@ -1337,13 +1327,10 @@ fn companion_decode_rejects_corrupt_and_partial_bytes() {
         Err(StorageError::Corrupt(detail)) if detail.contains("CRC32C")
     ));
 
-    // Reject counts above the record cap before allocation.
     let mut oversized_count = encoded.clone();
     oversized_count[12..16].copy_from_slice(&(COMPANION_MAX_STORED as u32 + 1).to_le_bytes());
     assert!(decode_companions(&oversized_count).is_err());
 
-    // Resealing after the mutation proves the rejection comes from the record
-    // validator rather than the CRC gate.
     let mut unsorted = encoded.clone();
     unsorted[24 + 16..24 + 32].copy_from_slice(&companion_id(9).to_bytes());
     reseal_companion(&mut unsorted);
@@ -1404,7 +1391,6 @@ fn companion_encode_rejects_invalid_couplings() {
     ];
     assert!(encode_companions(&duplicate).is_err());
 
-    // A lifecycle set that does not line up with the record set is rejected.
     let mut mismatched = CompanionSave {
         revision: 1,
         agent_namespace_id: agent_identity(0x70),
@@ -1417,7 +1403,6 @@ fn companion_encode_rejects_invalid_couplings() {
         .push(fixture_lifecycle(companion_id(3), false));
     assert!(encode_companions(&mismatched).is_err());
 
-    // An inactive companion may not carry a task or FIFO payload.
     let mut inactive_with_queue = CompanionSave {
         revision: 1,
         agent_namespace_id: agent_identity(0x70),
@@ -1431,7 +1416,6 @@ fn companion_encode_rejects_invalid_couplings() {
     };
     assert!(encode_companions(&inactive_with_queue).is_err());
 
-    // An active queue with task data is persisted.
     inactive_with_queue.lifecycles[0] = fixture_lifecycle(bodies[1].id, true);
     assert!(encode_companions(&inactive_with_queue).is_ok());
 
@@ -1457,7 +1441,6 @@ fn companion_encode_rejects_invalid_couplings() {
     };
     assert!(encode_companions(&follow_with_deadline).is_err());
 
-    // Zero revision and an invalid namespace are rejected up front.
     let mut zero_revision = CompanionSave {
         revision: 0,
         agent_namespace_id: agent_identity(0x70),
@@ -1471,8 +1454,6 @@ fn companion_encode_rejects_invalid_couplings() {
     assert!(encode_companions(&zero_revision).is_err());
 }
 
-/// Recomputes the companion envelope checksum in place so a semantic mutation
-/// is rejected by the record validator rather than the CRC gate.
 fn reseal_companion(bytes: &mut [u8]) {
     let checksum = crc32c_join(&[&bytes[4..20], &bytes[24..]]);
     bytes[20..24].copy_from_slice(&checksum.to_le_bytes());
@@ -1526,7 +1507,6 @@ fn companion_stack(item: u16, count: u8, durability: u16) -> ItemStack {
     }
 }
 
-/// The fixture's "high" companion body.
 fn companion_high() -> CompanionBody {
     let mut body = CompanionBody {
         id: companion_id(2),
@@ -1543,7 +1523,6 @@ fn companion_high() -> CompanionBody {
     body
 }
 
-/// The fixture's "low" companion body.
 fn companion_low() -> CompanionBody {
     let mut body = CompanionBody {
         id: companion_id(1),
@@ -1595,8 +1574,6 @@ fn companion_queues() -> Vec<StoredCompanionQueue> {
     }]
 }
 
-/// A companion aggregate, with a nonzero mirror, a canonical-zero
-/// mirror, an inactive tombstone, and one task-bearing queue.
 fn companion_fixture() -> CompanionSave {
     let bodies = companion_bodies();
     let mut inactive_body = bodies[0].clone();
@@ -1753,12 +1730,10 @@ fn player_decode_rejects_corrupt_and_partial_bytes() {
     broken_crc[last] ^= 0xff;
     assert!(decode_player(player_id(), &broken_crc).is_err());
 
-    // A declared payload above the size limit is rejected before allocation.
     let mut oversized_payload = encoded.clone();
     oversized_payload[28..32].copy_from_slice(&(PLAYER_MAX_PAYLOAD as u32 + 1).to_le_bytes());
     assert!(decode_player(player_id(), &oversized_payload).is_err());
 
-    // A truncated payload fails layout validation even with a valid checksum.
     let mut short_inventory = encoded.clone();
     short_inventory.pop();
     let declared = u32_at(&short_inventory, 28);
@@ -1809,7 +1784,6 @@ fn player_encode_rejects_invalid_saves() {
     assert!(encode_player(&zero_revision).is_err());
 }
 
-/// Identity used by the generated chunk records.
 const CHUNK_FIXTURE_KEY: ChunkKey = ChunkKey {
     dimension: 0,
     x: -3,
@@ -1817,8 +1791,6 @@ const CHUNK_FIXTURE_KEY: ChunkKey = ChunkKey {
 };
 const CHUNK_FIXTURE_REVISION: u64 = 19;
 
-/// Packs `values` into the non-crossing word layout the paletted container
-/// uses: `64 / bits` slots per word, the remaining bits unused.
 fn pack_section_words(bits: u8, values: &[u32]) -> Vec<u64> {
     let per_word = 64 / bits as usize;
     let mut words = vec![0u64; 4096_usize.div_ceil(per_word)];
@@ -1829,8 +1801,6 @@ fn pack_section_words(bits: u8, values: &[u32]) -> Vec<u64> {
     words
 }
 
-/// A chunk with one section per storage kind plus every container section
-/// populated, so the encode/decode path covers drops, furnaces and chests.
 fn synthetic_chunk() -> Chunk {
     let mut sections = Vec::with_capacity(24);
     sections.push(ContainerSnapshot {
@@ -1847,8 +1817,6 @@ fn synthetic_chunk() -> Chunk {
         palette: (0..16u16).collect(),
         packed: pack_section_words(4, &[0, 1, 2, 3, 15, 0, 0, 0]),
     });
-    // Section 2 is direct storage holding a furnace and a chest block so the
-    // container slots decoded from it can point at real furnace/chest blocks.
     let mut direct_values = vec![0u32; 4096];
     direct_values[0] = 9;
     direct_values[1] = 11;
@@ -1967,8 +1935,6 @@ fn chunk_envelope_contains_the_logical_payload() {
     assert_eq!(decoded, save.chunk);
 }
 
-/// A synthetic chunk exercises drops, furnaces and chests together with all
-/// three paletted storage kinds.
 #[test]
 fn chunk_synthetic_chunk_round_trip_preserves_every_section() {
     let chunk = synthetic_chunk();
@@ -2040,7 +2006,6 @@ fn chunk_decode_rejects_corrupt_and_partial_payloads() {
         );
     }
 
-    // The requested identity is part of the envelope contract.
     let err = decode_chunk(
         ChunkKey {
             dimension: 0,
@@ -2058,8 +2023,6 @@ fn chunk_decode_rejects_corrupt_and_partial_payloads() {
     let err = decode_chunk(CHUNK_FIXTURE_KEY, 0, &encoded).expect_err("zero revision was accepted");
     assert!(matches!(err, StorageError::Corrupt(_)), "error = {err}");
 
-    // Logical-layer corruption: the frame still decompresses, so only the
-    // logical contract can reject it.
     let logical_cases: Vec<(&str, Vec<u8>)> = vec![
         ("wrong logical magic", {
             let mut bytes = logical.clone();
@@ -2128,7 +2091,6 @@ fn chunk_encode_rejects_invalid_saves() {
     wrong_chest_count.chunk.chests.pop();
     assert!(encode_chunk(&wrong_chest_count).is_err());
 
-    // An indexed palette longer than its bit width cannot be read back.
     let mut oversized_palette = valid.clone();
     oversized_palette.chunk.sections[1] = ContainerSnapshot {
         kind: StorageKind::Indexed,
@@ -2139,7 +2101,6 @@ fn chunk_encode_rejects_invalid_saves() {
     };
     assert!(encode_chunk(&oversized_palette).is_err());
 
-    // A furnace slot that breaks its own tick ceilings is not a valid save.
     let mut broken_furnace = valid.clone();
     broken_furnace.chunk.furnaces[0] = FurnaceSlot {
         generation: 5,
@@ -2155,9 +2116,6 @@ fn chunk_encode_rejects_invalid_saves() {
     assert!(encode_chunk(&broken_furnace).is_err());
 }
 
-/// A slot that is itself valid but points at the wrong block, or shares its
-/// block with another active slot, is rejected by the encoder. Decode uses the
-/// same aggregate check, so those saves never become bytes.
 #[test]
 fn chunk_decode_rejects_container_slots_pointing_at_the_wrong_block() {
     let mut chunk = synthetic_chunk();
@@ -2178,7 +2136,6 @@ fn chunk_decode_rejects_container_slots_pointing_at_the_wrong_block() {
     };
     assert!(matches!(encode_chunk(&save), Err(StorageError::Corrupt(_))));
 
-    // Two active furnaces sharing one block index are rejected too.
     let mut shared = synthetic_chunk();
     shared.furnaces[1] = FurnaceSlot {
         generation: 6,
@@ -2209,7 +2166,6 @@ fn chunk_frame_declares_content_length_and_checks_checksum() {
     assert!(matches!(err, StorageError::Corrupt(_)), "error = {err}");
 }
 
-/// Asserts the zstd frame header for the generated chunk.
 fn assert_frame_header(frame: &[u8], declared_decoded_length: &[u8]) {
     assert_eq!(&frame[..4], &[0x28, 0xB5, 0x2F, 0xFD], "zstd frame magic");
     // Single segment (bit 5), content checksum (bit 2), two-byte content size
@@ -2225,7 +2181,6 @@ fn assert_frame_header(frame: &[u8], declared_decoded_length: &[u8]) {
 }
 
 fn payload_prefix_length(encoded: &[u8]) -> usize {
-    // Name, location, and rotation precede the safe-location flag.
     let name_length = u32::from_le_bytes(
         encoded[PLAYER_ENVELOPE_LENGTH..PLAYER_ENVELOPE_LENGTH + 4]
             .try_into()
@@ -2234,8 +2189,6 @@ fn payload_prefix_length(encoded: &[u8]) -> usize {
     4 + name_length + 4 + 12 + 4 + 4
 }
 
-/// Recomputes the MCPL envelope checksum in place so a semantic mutation is
-/// rejected by the record validator rather than the CRC gate.
 fn reseal_player(bytes: &mut [u8]) {
     let checksum = crc32c_join(&[&bytes[4..32], &bytes[PLAYER_ENVELOPE_LENGTH..]]);
     bytes[32..36].copy_from_slice(&checksum.to_le_bytes());

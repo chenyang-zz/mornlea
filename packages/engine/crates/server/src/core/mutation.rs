@@ -1,18 +1,4 @@
 //! Authority-resolved atomic world transactions.
-//!
-//! The resolvers turn human intent and companion proposals into complete,
-//! fully prefetched transactions over the authority read view; the
-//! `MutationTxn` entry points on `TickContext` then validate and commit them
-//! atomically. Every target cell, generation, revision, footprint and
-//! inventory debit is derived from authority state — neither a client intent
-//! nor a companion proposal ever supplies a target or a revision. Later rule
-//! providers consume exactly these entry points; they never construct
-//! resolved values themselves.
-//!
-//! Block and item numbering, footprints, typed reject reasons, tool
-//! durability and output capacities are mirrored from the frozen Go tables,
-//! each cited at its table below. Where this module deliberately narrows a Go
-//! behavior, the boundary comment names the provider that owns the rest.
 
 use domain::blocks::{
     AIR, BED_FOOT_SOUTH, BED_HEAD_EAST, BRICK, CARROT_FIRST, CARROT_MATURE, CHEST as CHEST_BLOCK,
@@ -225,29 +211,18 @@ fn yaw_to_facing(yaw: f32) -> u8 {
     }
 }
 
-/// Closed door-lower form of one facing (`doorLowerID`,
-/// `packages/server/sim/entity/door.go`; the frozen order in
-/// `packages/shared/core/block.go` runs south/west/north/east, closed before
-/// open).
 fn door_lower_closed(facing: u8) -> u16 {
     DOOR_LOWER_FIRST + u16::from(facing) * 2
 }
 
-/// Bed foot form of one facing (`core.BedFootID` over `bedFootIDs`,
-/// `packages/shared/core/bed.go`).
 fn bed_foot_id(facing: u8) -> u16 {
     BED_FOOT_SOUTH + u16::from(facing)
 }
 
-/// Bed head form of one facing (`core.BedHeadID`): the head block is the
-/// same-facing foot form shifted by four (`bedHeadIDs`, `core/bed.go`).
 fn bed_head_id(facing: u8) -> u16 {
     BED_FOOT_SOUTH + u16::from(facing) + 4
 }
 
-/// Head-cell offset from the foot cell of one facing (`bedHeadOffsets`,
-/// `packages/shared/core/bed.go`): south `+Z`, west `-X`, north `-Z`,
-/// east `+X`.
 fn bed_head_offset(facing: u8) -> (i32, i32) {
     match facing {
         0 => (0, 1),
@@ -257,15 +232,10 @@ fn bed_head_offset(facing: u8) -> (i32, i32) {
     }
 }
 
-/// Chunk column of a world position (`core.BlockPos.Chunk`,
-/// `packages/shared/core/pos.go`; the domain keeps its copy private to the
-/// section codec). The shift is arithmetic so negative coordinates floor
-/// toward negative infinity.
 fn chunk_of(pos: BlockPos) -> ChunkPos {
     ChunkPos::new(pos.x() >> 4, pos.z() >> 4)
 }
 
-/// Chunk key of a cell in one dimension.
 fn chunk_key(dimension: Dimension, pos: BlockPos) -> ChunkKey {
     ChunkKey {
         dimension,
@@ -273,7 +243,6 @@ fn chunk_key(dimension: Dimension, pos: BlockPos) -> ChunkKey {
     }
 }
 
-/// World center of one block cell, the anchor a mined batch drops at.
 fn block_center(pos: BlockPos) -> FiniteVec3 {
     FiniteVec3::try_new([
         pos.x() as f32 + 0.5,
@@ -283,8 +252,6 @@ fn block_center(pos: BlockPos) -> FiniteVec3 {
     .expect("block centers are finite")
 }
 
-/// One classified ray hit: the full observation of the first target cell and
-/// the face the ray entered it through.
 struct RayHit {
     observed: BlockObservation,
     face: RayFace,
@@ -312,8 +279,6 @@ fn cast_interaction_ray(
     }
 }
 
-/// The neighbor cell across one entry face, the `adjacentBlock` translation
-/// (`packages/server/sim/entity/placement.go`).
 fn adjacent(cell: BlockPos, face: RayFace) -> BlockPos {
     let (dx, dy, dz) = match face {
         RayFace::NegX => (-1, 0, 0),
@@ -326,11 +291,6 @@ fn adjacent(cell: BlockPos, face: RayFace) -> BlockPos {
     BlockPos::new(cell.x() + dx, cell.y() + dy, cell.z() + dz)
 }
 
-/// The observation basis every resolver must be able to certify: an active
-/// actor record with its current pose and dimension, plus the environment
-/// tunables. A missing actor or environment is `StaleObservation` rather
-/// than a wire reject because it is the authority's own basis that is
-/// unavailable, not the client payload that is invalid.
 struct ActorBasis {
     dimension: Dimension,
     position: [f32; 3],

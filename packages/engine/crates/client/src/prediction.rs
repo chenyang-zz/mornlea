@@ -1,30 +1,3 @@
-//! The prediction and correction seam's state owner and replay provider.
-//!
-//! The player prediction state is the immutable projection input the
-//! `player-view` projection borrows: the checked confirmed pose, the
-//! explicitly attributed predicted pose, the last correction, the finite
-//! look ray, the movement intent and the accepted source mining state. It
-//! carries no elapsed local time, because authoritative mining progress is
-//! never reconstructed from it.
-//!
-//! `PredictionReplay` owns the replay half: an epoch-scoped journal of
-//! pending predicted steps keyed by the admission owner's issued sequence,
-//! acknowledge-once authoritative corrections, rejection removal, and the
-//! replay of the remaining entries in sequence order from the latest
-//! confirmed state. Every step — prediction and replay alike — runs through
-//! the frozen F1 numerical kernel (`engine`'s native physics step,
-//! the accepted port of the Go integrator), never a locally re-derived
-//! integrator: the sweep envelope supplied to the kernel is the caller half
-//! of that frozen ABI, mirrored operation-for-operation from the accepted
-//! rule. The world facts the ABI needs beside the control — the borrowed
-//! collision grid and the body-in-fluid bit — come from the borrowed
-//! confirmed world or the legacy caller-supplied grid. World views rebuild
-//! bounded grids at each actual step and ray position, without owning a
-//! second block mirror. Each step and replay walks the accepted engine
-//! raycast kernel along the confirmed and predicted poses' look rays,
-//! recording the first target cell each reaches, stamped with the confirmed base's revision; no grid is read
-//! outside step time and no hit is ever invented.
-
 use crate::contracts::{
     ClientError, ClientLimits, ConfirmedRevision, ObservationKey, SessionEpoch,
 };
@@ -93,15 +66,8 @@ impl JournalEntry {
     }
 }
 
-/// The frozen per-frame fixed-step ceiling: one rendered frame may consume at
-/// most five predicted steps, the accepted Go predictor's frozen
-/// `maxPredictionSteps`. The ceiling-plus-one step rejects with a typed
-/// `Capacity` before any journal or state mutation.
 pub const MAX_STEPS_PER_FRAME: u16 = 5;
 
-/// The outcome of one predicted fixed step: the sequence it attests, the
-/// attributed predicted pose, the kernel state's velocity and ground bit, and
-/// the frozen kernel's clip/step/unknown flags.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct StepWitness {
     sequence: u64,
@@ -143,10 +109,6 @@ impl StepWitness {
     }
 }
 
-/// The counts of one authoritative correction: how many pending predictions
-/// the acknowledgement confirmed, how many remaining entries the replay
-/// re-applied, and whether the correction was an authoritative reset that
-/// cleared the journal instead of acknowledging it.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct CorrectionWitness {
     acknowledged: usize,
@@ -176,10 +138,6 @@ impl CorrectionWitness {
     }
 }
 
-/// The attribution key of one removed pending prediction: the epoch and input
-/// sequence the audio family's predicted-cue dedup keys carry, so a rejected
-/// input cancels its cue attribution exactly once. No cue id or device
-/// concept exists on this owner.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct RejectedPrediction {
     epoch: SessionEpoch,
@@ -203,11 +161,6 @@ impl RejectedPrediction {
     }
 }
 
-/// One journaled pending prediction: the sequence the admission owner issued
-/// for the step beside the effective control actually stepped — the sprint
-/// bit already gated by the confirmed hunger, exactly the input the accepted
-/// predictor journals after gating — so replay reproduces the original step
-/// bit-for-bit.
 #[derive(Clone)]
 struct PendingStep {
     mined: Option<(BlockPos, u16)>,
@@ -221,9 +174,6 @@ struct PendingStep {
     post_fall_distance: f32,
 }
 
-/// The latest confirmed authoritative base a replay starts from: the kernel
-/// state, the authority's look, mining and hunger, the confirmed revision of
-/// the observation that carried it, and whether the authority was ready.
 #[derive(Clone)]
 struct ConfirmedBase {
     mining_base: PredictedMining,
@@ -239,11 +189,6 @@ struct ConfirmedBase {
     ready: bool,
 }
 
-/// One recorded ray-target hit: the world cell the accepted raycast kernel
-/// reached and the confirmed revision of the base whose borrowed grid the
-/// hit was observed against. The position is a checked domain block
-/// position; no face, distance or block identity is invented here, because
-/// the projection seam consumes only the target cell and its source.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct RayTarget {
     position: BlockPos,
@@ -270,7 +215,6 @@ impl RayTarget {
     }
 }
 
-/// Matches the presentation stride rule without contributing gameplay state.
 #[derive(Clone, Copy, Default)]
 struct SnowStride {
     position: Option<[f32; 3]>,
@@ -298,19 +242,6 @@ impl SnowStride {
     }
 }
 
-/// The prediction journal and authoritative correction replay owner.
-///
-/// The journal is this owner's replay state by epoch and sequence — the
-/// admission owner's accepted-input journal stays read-only to it and the
-/// caller wires each admitted sequence to `predict_step`. Acknowledgement is
-/// idempotent-once: a re-delivered observation with the same server tick is
-/// a no-op, and a stale tick never rolls anything back. A rejection removes
-/// its pending prediction and publishes the removed attribution key. Every
-/// mutation of the journal — acknowledgement, rejection, reset — rebuilds
-/// the attributed predicted pose by replaying the remaining entries in
-/// sequence order from the latest confirmed state through the frozen kernel.
-/// A correction from another epoch rejects with `StaleEpoch` before any
-/// state changes, so an old epoch can never affect a new one.
 #[derive(Clone)]
 pub struct PredictionReplay {
     epoch: SessionEpoch,

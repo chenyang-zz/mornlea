@@ -95,12 +95,7 @@ pub trait WorkerLifecycle {
 
 pub trait ActorPersistence {
     fn flush(&mut self, family: SaveKey, deadline: Deadline) -> Result<FlushReport, ServerError>;
-    /// Flushes one save key against the authority that owns its snapshots;
-    /// the shutdown machine calls only this entry point. The default forwards
-    /// to the authority-free `flush` and exists for doubles that keep no
-    /// store. A production store must override it: without the authority it
-    /// cannot select the family's snapshot, so the fallback would write
-    /// nothing.
+    /// Flushes one save key against `authority`; production stores must override the default fallback.
     fn flush_authority(
         &mut self,
         authority: &mut crate::core::state::AuthorityState,
@@ -155,8 +150,6 @@ pub enum ConnectionProgress {
     },
 }
 
-// The login success packet is carried whole so the poll hands the caller one
-// owned record; login lanes are bounded by the pending-login ceiling.
 #[allow(clippy::large_enum_variant)]
 #[derive(Clone, Debug, PartialEq)]
 pub enum LoginPoll {
@@ -171,8 +164,6 @@ pub enum LoginPoll {
     },
 }
 
-// A missing player initializes a canonical new player; the loaded record is
-// transferred whole to the session installer without a second copy.
 #[allow(clippy::large_enum_variant)]
 #[derive(Clone, Debug, PartialEq)]
 pub enum LoadPoll {
@@ -189,8 +180,6 @@ pub trait PlayerLoadPort {
 
 /// A chunk load transfers its checked compact base and source durability facts.
 /// Only a typed missing file is absence; failed decoding never means generation.
-// The eight-entry chunk lane transfers prepared records whole; their large
-// compact storage stays shared rather than adding a second payload allocation.
 #[allow(clippy::large_enum_variant)]
 pub enum ChunkLoadPoll {
     Pending,
@@ -212,8 +201,6 @@ pub trait ChunkLoadPort {
 }
 
 /// Generation transfers one prepared base whole from an independent CPU owner.
-// The eight-entry generation lane follows the compact load lane's whole-record
-// convention without another payload allocation on the tick.
 #[allow(clippy::large_enum_variant)]
 pub enum GenerationPoll {
     Pending,
@@ -263,8 +250,6 @@ pub trait SessionPort {
 pub trait MailboxPort {
     fn freeze_eligible(&mut self, tick: u64) -> Vec<CommandEnvelope>;
     fn carry(&mut self, batch: Vec<CommandEnvelope>) -> Result<(), ServerError>;
-    // Refusal returns the original owned chunk result so the producer keeps
-    // ownership; the mailbox never stores or copies a rejected record.
     #[allow(clippy::result_large_err)]
     fn admit_chunk(&mut self, result: ChunkResult) -> Result<(), ChunkResult>;
     fn drain_chunks(&mut self, max: usize) -> Vec<ChunkResult>;

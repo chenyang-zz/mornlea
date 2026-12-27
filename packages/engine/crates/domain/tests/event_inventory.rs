@@ -1,28 +1,3 @@
-//! Inventory, crafting and container publication contracts for `domain`.
-//!
-//! The Go baseline is the `protocol.InventoryState`, `protocol.CraftingState`,
-//! `protocol.FurnaceState`, `protocol.ChestState` and `protocol.ContainerClosed`
-//! wire records in `packages/shared/network/protocol`: the inventory and the
-//! crafting grid are the complete authoritative item state of one session, the
-//! furnace and chest records are what the current viewer of one container
-//! receives, and the closure notification retires a container both kinds
-//! share. Every value rule below is the Go validator's rule, so a record this
-//! crate admits is a record the protocol layer admits and the other way
-//! around.
-//!
-//! Three Go rules deliberately stay out of this file. A container reference's
-//! wire dimension is validated by the protocol conversion before a
-//! `ContainerRef` exists, so the domain value carries no dimension to get
-//! wrong; the per-chunk slot counts and the nonzero generation are enforced by
-//! `ContainerRef` itself; and every slot value is already a validated
-//! `ItemStack`, so the stack rules are not restated here. No timer consistency
-//! rule relating the progress, the burn time and the three stacks exists in
-//! the Go validator, and none is invented here.
-//!
-//! No record carries an equipped-armor array. Armor slots are a player-save
-//! concern the inventory publication does not mirror, exactly as the private
-//! player publication carries no inventory.
-
 use domain::{
     ChestState, ChestStateParts, ChunkPos, ContainerClosed, ContainerKind, ContainerRef,
     CraftingSize, CraftingState, CraftingStateParts, DomainError, FurnaceState, FurnaceStateParts,
@@ -30,19 +5,12 @@ use domain::{
     smelting_output,
 };
 
-/// Fixed hotbar slots one inventory publishes, from the Go `core.HotbarSlots`.
 const HOTBAR_SLOTS: usize = 9;
 
-/// Fixed backpack slots one inventory publishes, from the Go
-/// `core.BackpackSlots`.
 const BACKPACK_SLOTS: usize = 27;
 
-/// Fixed crafting grid slots one crafting state publishes, from the Go
-/// `core.CraftingGridSlots`.
 const CRAFTING_GRID_SLOTS: usize = 9;
 
-/// Seed inventory: the last hotbar slot selected and every slot empty, which
-/// is the canonical empty publication.
 fn empty_inventory() -> InventoryStateParts {
     InventoryStateParts {
         selected: HotbarSlot::new(8).expect("the last hotbar slot is selectable"),
@@ -53,20 +21,16 @@ fn empty_inventory() -> InventoryStateParts {
     }
 }
 
-/// One furnace reference inside the fixed per-chunk furnace array.
 fn furnace_ref() -> ContainerRef {
     ContainerRef::try_new(ChunkPos::new(2, -3), ContainerKind::Furnace, 31, 9)
         .expect("slot 31 and a nonzero generation are a legal furnace reference")
 }
 
-/// One chest reference inside the fixed per-chunk chest array.
 fn chest_ref() -> ContainerRef {
     ContainerRef::try_new(ChunkPos::new(-4, 5), ContainerKind::Chest, 15, 4)
         .expect("slot 15 and a nonzero generation are a legal chest reference")
 }
 
-/// Seed furnace state: raw iron smelting into an iron ingot on a coal fire one
-/// tick short of the requirement and at the burn maximum.
 fn seed_furnace() -> FurnaceStateParts {
     FurnaceStateParts {
         container: furnace_ref(),
@@ -79,7 +43,6 @@ fn seed_furnace() -> FurnaceStateParts {
     }
 }
 
-/// One empty crafting grid with the named size.
 fn empty_crafting(size: CraftingSize) -> CraftingStateParts {
     CraftingStateParts {
         size,
@@ -111,9 +74,6 @@ fn event_inventory_state_all_empty_with_selected_eight_is_admitted() {
 
 #[test]
 fn event_inventory_state_keeps_the_selected_slot_and_every_stack() {
-    // The publication is a mirror, so the selected index and both arrays are
-    // preserved exactly: a stone stack in the first hotbar slot, coal in the
-    // last one and an iron ingot in the last backpack slot.
     let mut parts = empty_inventory();
     parts.selected = HotbarSlot::new(0).expect("the first hotbar slot is selectable");
     parts.hotbar[0] = ItemStack::try_new(1, 64, 0).expect("a full stone stack is valid");
@@ -131,9 +91,6 @@ fn event_inventory_state_keeps_the_selected_slot_and_every_stack() {
 
 #[test]
 fn event_inventory_crafting_personal_grid_rejects_residue_beyond_its_own_slots() {
-    // A personal grid is 2x2, so slots 4..8 are the cells the grid does not
-    // have. The Go validator rejects a residue there because a client would
-    // otherwise have to guess whether a stale slot still applies.
     for slot in [4, 8] {
         let mut parts = empty_crafting(CraftingSize::Personal);
         parts.slots[slot] = ItemStack::try_new(1, 1, 0).expect("a stone stack is valid");
@@ -144,9 +101,6 @@ fn event_inventory_crafting_personal_grid_rejects_residue_beyond_its_own_slots()
         );
     }
 
-    // The four usable slots accept any valid stack, and the output slot is
-    // derived by the server rather than declared, so it carries its own rule
-    // only through the ordinary stack validity.
     let mut parts = empty_crafting(CraftingSize::Personal);
     parts.slots[3] = ItemStack::try_new(1, 1, 0).expect("a stone stack is valid");
     parts.output = ItemStack::try_new(7, 1, 0).expect("an iron ingot is valid");
@@ -159,8 +113,6 @@ fn event_inventory_crafting_personal_grid_rejects_residue_beyond_its_own_slots()
 
 #[test]
 fn event_inventory_crafting_workbench_allows_slot_eight() {
-    // The workbench is 3x3, so all nine slots are usable and the last one is
-    // the case the personal rule refuses.
     let mut parts = empty_crafting(CraftingSize::Workbench);
     parts.slots[8] = ItemStack::try_new(1, 1, 0).expect("a stone stack is valid");
 
@@ -182,8 +134,6 @@ fn event_inventory_furnace_seed_is_admitted_and_keeps_every_field() {
     assert_eq!(state.progress_ticks(), 199);
     assert_eq!(state.burn_ticks(), 1600);
 
-    // Every one of the three stacks also accepts the empty stack, which is how
-    // an idle furnace is published.
     let mut idle = seed_furnace();
     idle.input = ItemStack::EMPTY;
     idle.fuel = ItemStack::EMPTY;
@@ -259,8 +209,6 @@ fn event_inventory_furnace_progress_stays_below_the_requirement() {
         FurnaceState::try_new(parts)
     };
 
-    // The bound is exclusive: a progress at the requirement is a completed
-    // swing, which the Go validator rejects instead of publishing as active.
     assert!(admitted(199).is_ok());
     assert_eq!(admitted(200), Err(DomainError::InvalidFurnaceTimers));
 }
@@ -273,7 +221,6 @@ fn event_inventory_furnace_burn_stays_at_or_below_the_maximum() {
         FurnaceState::try_new(parts)
     };
 
-    // The bound is inclusive on the burn time, unlike the progress bound.
     assert!(admitted(1600).is_ok());
     assert_eq!(admitted(1601), Err(DomainError::InvalidFurnaceTimers));
 }
@@ -320,8 +267,6 @@ fn event_inventory_chest_rejects_a_furnace_reference() {
 
 #[test]
 fn event_inventory_container_closed_accepts_both_kinds() {
-    // The Go packet is named `FurnaceEnd` for historical reasons but carries
-    // both container kinds, so the closure notification accepts either one.
     let furnace = ContainerClosed::new(furnace_ref());
     let chest = ContainerClosed::new(chest_ref());
 

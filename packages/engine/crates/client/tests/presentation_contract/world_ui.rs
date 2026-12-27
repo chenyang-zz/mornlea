@@ -1,28 +1,3 @@
-//! Complete world UI family assembly contract tests.
-//!
-//! The table pins the serial world-UI family assembly against the five
-//! accepted real providers over real committed observations: the five checked
-//! vectors combine into one coherent `world-ui@1` vector where retained
-//! order keys — never the parts order and never equal or absent source
-//! ticks — determine the interleaving, so weather, task and chat records
-//! assemble together in actual source order. The bounded chat window the
-//! chat provider exposes is merged exactly as emitted, never re-derived,
-//! extended or re-filtered here. The derived prompt topic invents no source
-//! event: without an actual dimension the prompt provider emits no fact,
-//! and a derived prompt envelope under the
-//! `AfterConfirmed` order validates under the same rules and merges after
-//! every confirmed entry at its sampled revision. Repeated stable keys
-//! across observations are the accepted latest-wins lifecycles of the
-//! singleton current-state topics, schema-bound and resolved by retained
-//! source order alone. A foreign epoch or revision, a stale derived order
-//! key, an ambiguous duplicate order slot, an envelope disagreeing with its
-//! record, and a family count or frame byte cap plus one each reject the
-//! whole family typed with the previous output retained. The assembler is
-//! pure per frame: the family reflects the retained-observation window of
-//! the sampled revision alone, and whether the presentation consumer keeps
-//! the last window visible across empty frames is that consumer's concern,
-//! never state built here.
-
 use client::contracts::{
     ClientError, ClientLimits, ConfirmedRevision, FAMILY_WORLD_UI, FamilyKey, FamilyOperation,
     ObservationKey, RecordHeader, SessionEpoch,
@@ -52,18 +27,14 @@ use domain::{
 };
 use protocol::ServerPacket;
 
-/// The epoch every fixture mirror and observation key carries.
 const EPOCH: u64 = 57;
 
-/// The candidate frame revision the hand-built envelope fixtures rebase onto.
 const FRAME_REVISION: u64 = 10;
 
 fn epoch() -> SessionEpoch {
     SessionEpoch::try_new(EPOCH).expect("epoch")
 }
 
-/// One checked world state at the caller's exact scalars, refusing nothing a
-/// real authority could publish inside the accepted domains.
 fn world_state(
     day_phase_offset: u16,
     world_time_ticks: u64,
@@ -83,8 +54,6 @@ fn world_state(
     .expect("checked world state")
 }
 
-/// One checked survival record at the caller's health and armor, the rest of
-/// the scalars the fixtures keep constant.
 fn survival(health: u8, armor_points: u8) -> SurvivalState {
     SurvivalState::try_new(SurvivalStateParts {
         health,
@@ -96,9 +65,6 @@ fn survival(health: u8, armor_points: u8) -> SurvivalState {
     .expect("checked survival state")
 }
 
-/// One overworld player publication at the caller's server tick, world and
-/// survival scalars: one publication is one environment record and one
-/// survival record beside each other.
 fn player_event(tick: u64, world: WorldState, state: SurvivalState) -> Event {
     Event::PlayerState(PlayerState::new(PlayerStateParts {
         server_tick: tick,
@@ -119,8 +85,6 @@ fn player_event(tick: u64, world: WorldState, state: SurvivalState) -> Event {
     }))
 }
 
-/// A checked UUIDv4 player identity whose raw byte order follows `first`, so
-/// two fixture senders are distinct actual identities.
 fn player_id(first: u8) -> PlayerId {
     let mut bytes = [0u8; 16];
     bytes[0] = first;
@@ -133,7 +97,6 @@ fn player_name() -> DisplayName {
     DisplayName::try_from_canonical("Chen".to_owned()).expect("canonical player name")
 }
 
-/// A checked UUIDv4 companion identity for the bodies that name one.
 fn companion_id(last: u8) -> CompanionId {
     let mut bytes = [0u8; 16];
     bytes[0] = 0x12;
@@ -155,7 +118,6 @@ fn command_text(text: &str) -> CommandText {
     CommandText::try_from_canonical(text.to_owned()).expect("canonical command text")
 }
 
-/// One addressing-accepted chat fact, the chat topic's own record shape.
 fn accepted_fact(event_id: u64, sender: PlayerId) -> ChatEvent {
     ChatEvent::try_new(ChatEventParts {
         event_id,
@@ -169,9 +131,6 @@ fn accepted_fact(event_id: u64, sender: PlayerId) -> ChatEvent {
     .expect("checked chat event")
 }
 
-/// One task lifecycle chat fact: a chat publication whose body is the task
-/// branch, so one observation projects the chat record and the task record
-/// beside each other.
 fn task_fact(event_id: u64, sender: PlayerId, state: TaskState) -> ChatEvent {
     ChatEvent::try_new(ChatEventParts {
         event_id,
@@ -194,7 +153,6 @@ fn packet(event: Event) -> ServerPacket {
     ServerPacket::try_from(event).expect("publication converts to its packet")
 }
 
-/// An admitted real mirror provider with no observations yet.
 fn admitted_mirror() -> MirrorProvider {
     let mut provider =
         MirrorProvider::new(epoch(), ClientLimits::try_new().expect("limits")).expect("mirror");
@@ -202,8 +160,6 @@ fn admitted_mirror() -> MirrorProvider {
     provider
 }
 
-/// Commits one publication through the real mirror provider, so the retained
-/// observation queue carries the actual source keys and the derived tick.
 fn commit(provider: &mut MirrorProvider, event: Event) -> ConfirmedRevision {
     let next = provider.mirror().revision().get() + 1;
     let key = ObservationKey::try_new(provider.mirror().epoch(), ConfirmedRevision::new(next), 0)
@@ -213,8 +169,6 @@ fn commit(provider: &mut MirrorProvider, event: Event) -> ConfirmedRevision {
     provider.commit(&staged).expect("committed observation")
 }
 
-/// The projection-view state owners a fixture keeps alive beside the
-/// borrowed mirror and observation queue.
 struct ViewFixture {
     input: InputProjectionState,
     player: PlayerProjectionState,
@@ -251,8 +205,6 @@ impl ViewFixture {
         }
     }
 
-    /// Builds one immutable projection view over the supplied mirror and
-    /// observation queue.
     fn view<'a>(
         &'a self,
         mirror: &'a ConfirmedMirror,
@@ -276,8 +228,6 @@ impl ViewFixture {
         .expect("projection view")
     }
 
-    /// The candidate view of the provider's committed state: the next
-    /// revision the coherent frame would carry.
     fn view_of<'a>(&'a self, provider: &'a MirrorProvider) -> ProjectionView<'a> {
         let revision = ConfirmedRevision::new(provider.mirror().revision().get() + 1);
         self.view(
@@ -293,8 +243,6 @@ fn view_fixture() -> ViewFixture {
     ViewFixture::new()
 }
 
-/// The five provider vectors of one view, in the packet's provider order:
-/// environment, survival, chat, task, prompt.
 fn provider_parts(view: &ProjectionView<'_>) -> [Vec<OrderedRecord<WorldUiRecord>>; 5] {
     [
         project_environment(view).expect("environment projection"),
@@ -305,8 +253,6 @@ fn provider_parts(view: &ProjectionView<'_>) -> [Vec<OrderedRecord<WorldUiRecord
     ]
 }
 
-/// Assembles the five real provider vectors of one committed fixture state
-/// under the supplied limits.
 fn assemble(
     fixture: &ViewFixture,
     provider: &MirrorProvider,
@@ -317,8 +263,6 @@ fn assemble(
     assemble_world_ui(view.frame_epoch(), view.frame_revision(), parts, limits)
 }
 
-/// Tightened frozen-ceiling limits: every bound at its frozen value except
-/// the family record count and the frame byte cap.
 fn limits_with(family_records: usize, frame_bytes: usize) -> ClientLimits {
     let frozen = ClientLimits::try_new().expect("frozen limits");
     ClientLimits::try_new_with(
@@ -338,9 +282,6 @@ fn limits_with(family_records: usize, frame_bytes: usize) -> ClientLimits {
     .expect("tightened limits")
 }
 
-/// The exact minimal world-ui-only frame size of one assembled vector at
-/// the assembly identity, through the accepted frame accounting the
-/// assembler itself uses.
 fn minimal_frame_size(
     frame_epoch: SessionEpoch,
     revision: ConfirmedRevision,
@@ -363,8 +304,6 @@ fn minimal_frame_size(
     .expect("checked size")
 }
 
-/// The topic tag one assembled record carries, for interleaving assertions
-/// that never depend on payload details.
 fn view_tag(record: &WorldUiRecord) -> WorldTopic {
     match record.view() {
         WorldUiView::Environment(_) => WorldTopic::Environment,
@@ -375,9 +314,6 @@ fn view_tag(record: &WorldUiRecord) -> WorldTopic {
     }
 }
 
-// Hand-built envelopes isolate assembly ordering and rejection cases.
-
-/// The rebased coherent candidate header of one hand-built record.
 fn hand_header(operation: FamilyOperation) -> RecordHeader {
     RecordHeader::try_new(
         epoch(),
@@ -392,8 +328,6 @@ fn world_key(topic: WorldTopic, identity: Option<ObservationKey>) -> StableRecor
     StableRecordKey::World { topic, identity }
 }
 
-/// One confirmed envelope at the named observation revision and packet record
-/// ordinal, wrapping the given record under the given stable identity.
 fn envelope(
     observation_revision: u64,
     record_ordinal: u32,
@@ -416,10 +350,6 @@ fn envelope(
     .expect("checked envelope")
 }
 
-/// One locally derived envelope at the named epoch, sampled revision, local
-/// sequence and packet record ordinal, wrapping the given record under the
-/// given stable identity. The derived prompt uses this order variant,
-/// whose assembly rules stay pinned here.
 fn after_envelope(
     epoch_value: u64,
     sampled_revision: u64,
@@ -441,7 +371,6 @@ fn after_envelope(
     .expect("checked envelope")
 }
 
-/// A minimal checked environment upsert record for the hand-built sequences.
 fn environment_record(world: WorldState) -> WorldUiRecord {
     WorldUiRecord::try_new(
         hand_header(FamilyOperation::Upsert),
@@ -450,7 +379,6 @@ fn environment_record(world: WorldState) -> WorldUiRecord {
     .expect("checked environment record")
 }
 
-/// A minimal checked chat upsert record for the hand-built sequences.
 fn chat_record(fact: &ChatEvent) -> WorldUiRecord {
     WorldUiRecord::try_new(
         hand_header(FamilyOperation::Upsert),
@@ -459,9 +387,6 @@ fn chat_record(fact: &ChatEvent) -> WorldUiRecord {
     .expect("checked chat record")
 }
 
-/// A minimal checked derived prompt record: the mirror-derived ray target
-/// beside its registered display label, the kind the landed prompt seam
-/// would project once its position-to-id link lands.
 fn prompt_record(target: PromptView) -> WorldUiRecord {
     WorldUiRecord::try_new(
         hand_header(FamilyOperation::Upsert),
@@ -470,8 +395,6 @@ fn prompt_record(target: PromptView) -> WorldUiRecord {
     .expect("checked prompt record")
 }
 
-/// One checked derived prompt view at the named position and registered
-/// label.
 fn prompt_view(x: i32, y: i32, z: i32, label: &str) -> PromptView {
     PromptView::try_new(
         BlockPos::new(x, y, z),
@@ -495,18 +418,6 @@ fn assemble_hand_built(
     )
 }
 
-// --- the table ---
-
-/// `weather/task/chat together`: the five real providers' vectors of one
-/// committed view assemble into one family vector in actual observation
-/// order — weather and survival scalars interleaved with task and chat
-/// facts — and the parts order is free: a rotated parts array yields the
-/// identical vector. One task publication is one chat observation, so its
-/// chat and task records share one order slot under distinct stable
-/// identities and interleave by the stable-key tiebreak. Every record is
-/// emitted unchanged with the envelope stripped after validation, and the
-/// bounded chat window merges exactly as the provider emitted it, never
-/// re-derived, extended or re-filtered here.
 #[test]
 fn weather_task_and_chat_assemble_together() {
     let morning = world_state(1_000, 20_000, Weather::Clear, Season::Spring, 10, 5);
@@ -558,21 +469,14 @@ fn weather_task_and_chat_assemble_together() {
             "one coherent candidate revision across the merged family"
         );
     }
-    // The ticked publications carry their own ticks; the chat-family records
-    // carry none, and no record carries an invented tick.
     let ticks = [Some(17), Some(17), None, None, None, Some(18), Some(18)];
     for (record, tick) in assembled.iter().zip(ticks) {
         assert_eq!(record.header().source_tick(), tick);
     }
 
-    // The task publication's chat and task records share one order slot under
-    // distinct stable identities: the stable-key tiebreak resolves the tie in
-    // topic variant order, chat before task.
     assert_eq!(view_tag(&assembled[2]), WorldTopic::Chat);
     assert_eq!(view_tag(&assembled[3]), WorldTopic::Task);
 
-    // The emitted vector is the unchanged record payload: the envelopes are
-    // stripped after validation and nothing else about a record changes.
     let mut expected_records: Vec<OrderedRecord<WorldUiRecord>> = parts.concat();
     expected_records.sort_by(|left, right| {
         left.order()
@@ -585,8 +489,6 @@ fn weather_task_and_chat_assemble_together() {
         .collect();
     assert_eq!(assembled, expected_records, "records are emitted unchanged");
 
-    // The bounded chat window is merged exactly as the chat provider emitted
-    // it: never re-derived, extended or filtered here.
     let emitted_chat = parts[2].len();
     let merged_chat = assembled
         .iter()
@@ -597,8 +499,6 @@ fn weather_task_and_chat_assemble_together() {
         "the bounded chat window merges as emitted"
     );
 
-    // A rotated parts array — the prompt vector first — yields the identical
-    // output because retained order keys, not parts order, interleave.
     let rotated = [
         parts[4].clone(),
         parts[3].clone(),
@@ -611,12 +511,6 @@ fn weather_task_and_chat_assemble_together() {
     assert_eq!(assembled, rotated, "parts order never reorders the family");
 }
 
-/// `interleaved equal/absent ticks`: three player publications at the same
-/// server tick — the legal zero included — and a tickless chat publication
-/// between the first two keep their actual source order after the envelope
-/// merge: equal or absent ticks never decide anything, the retained
-/// observation keys alone do, and every record preserves its own
-/// observation's tick verbatim.
 #[test]
 fn equal_or_absent_ticks_retain_actual_source_order() {
     let first = world_state(0, 100, Weather::Clear, Season::Spring, 0, 0);
@@ -627,7 +521,6 @@ fn equal_or_absent_ticks_retain_actual_source_order() {
     let mut provider = admitted_mirror();
     commit(&mut provider, player_event(0, first, neutral));
     commit(&mut provider, chat_event(accepted_fact(1, sender)));
-    // Pure reader evidence: equal player ticks retain order in supplied immutable inputs.
     let mut observations = provider.observations().to_vec();
     for (revision, world) in [(3, second), (4, third)] {
         observations.push(
@@ -679,16 +572,11 @@ fn equal_or_absent_ticks_retain_actual_source_order() {
     for (record, tick) in assembled.iter().zip(ticks) {
         assert_eq!(record.header().source_tick(), tick, "no tick is shifted");
     }
-    // The interleaved weather scalars prove the order is the observations',
-    // never a tick comparison: the second and third publications share tick
-    // zero with the first yet follow it in committed order.
     assert_eq!(assembled[0].view(), &WorldUiView::Environment(first));
     assert_eq!(assembled[3].view(), &WorldUiView::Environment(second));
     assert_eq!(assembled[5].view(), &WorldUiView::Environment(third));
 }
 
-/// Derived prompts clear absent targets after confirmed records without
-/// inventing a source event, tick or observation identity.
 #[test]
 fn derived_prompt_merges_after_confirmed_without_invented_event() {
     let mut provider = admitted_mirror();
@@ -710,12 +598,6 @@ fn derived_prompt_merges_after_confirmed_without_invented_event() {
     assert_eq!(assembled.last().unwrap().view(), &WorldUiView::Prompt(None));
     assert_eq!(assembled.last().unwrap().header().source_tick(), None);
 
-    // The schema-admitted derived shape: two confirmed environment
-    // republications and one confirmed chat fact beside two derived prompt
-    // envelopes. Every derived entry sorts after every confirmed entry —
-    // even after the confirmed revision 5 that exceeds the sampled 4 — and
-    // the derived entries order among themselves by sampled revision, then
-    // local sequence and record ordinal.
     let mut accepted = empty_parts();
     accepted[0] = vec![
         envelope(
@@ -785,17 +667,8 @@ fn derived_prompt_merges_after_confirmed_without_invented_event() {
     );
 }
 
-/// `stale prompt`: a derived order key from another epoch is stale, a
-/// derived record rebased onto a revision other than the coherent candidate
-/// is incoherent, and a chat or task envelope under the derived order is
-/// incoherent too — a chat or task identity is the observation of its
-/// carrying publication, and a derived envelope has no carrying publication
-/// to name, so admitting one would fabricate the identity. Each rejects the
-/// whole family beside otherwise valid parts, without partial output.
 #[test]
 fn stale_or_misrebased_derived_records_reject_typed() {
-    // A foreign epoch inside the derived prompt order key is stale, and the
-    // whole family rejects beside an otherwise valid confirmed part.
     let mut stale = empty_parts();
     stale[0] = vec![envelope(
         1,
@@ -816,8 +689,6 @@ fn stale_or_misrebased_derived_records_reject_typed() {
         ClientError::StaleEpoch
     );
 
-    // A derived record rebased onto its sampled revision instead of the
-    // frame's coherent candidate disagrees with the frame it rides.
     let mut misrebased = empty_parts();
     misrebased[4] = vec![
         OrderedRecord::try_new(
@@ -849,8 +720,6 @@ fn stale_or_misrebased_derived_records_reject_typed() {
         ClientError::InvalidInput
     );
 
-    // A chat envelope under the derived order cannot name the observation
-    // identity its record carries.
     let mut derived_chat = empty_parts();
     derived_chat[2] = vec![after_envelope(
         EPOCH,
@@ -867,9 +736,6 @@ fn stale_or_misrebased_derived_records_reject_typed() {
     );
 }
 
-/// `mixed revision`: parts projected for one epoch and candidate revision
-/// assemble only under exactly that identity — a foreign epoch is stale and
-/// a foreign revision is incoherent, both without any partial output.
 #[test]
 fn foreign_epoch_or_revision_rejects_without_partial_output() {
     let mut provider = admitted_mirror();
@@ -906,23 +772,12 @@ fn foreign_epoch_or_revision_rejects_without_partial_output() {
     assert_eq!(incoherent, ClientError::InvalidInput);
 }
 
-/// `duplicate, ambiguous and disagreeing envelopes`: two envelopes claiming
-/// one retained order slot for one stable identity — in one part or across
-/// two parts — an envelope whose stable identity disagrees with the record
-/// it wraps or with its own order key, and a record under a removal tag
-/// each reject the whole family typed. Distinct identities never reject:
-/// two equal chat facts under distinct observation identities are the
-/// cross-consumption duplicate admission shape — the resend of a consumed
-/// observation enters as a fresh record under a new identity — and both
-/// merge in retained order.
 #[test]
 fn duplicate_ambiguous_or_disagreeing_envelopes_reject_typed() {
     let observation = |revision: u64| {
         ObservationKey::try_new(epoch(), ConfirmedRevision::new(revision), 0).expect("staged key")
     };
 
-    // Two environment envelopes claiming one order slot for the singleton
-    // identity, in one part.
     let mut duplicate_in_part = empty_parts();
     duplicate_in_part[0] = vec![
         envelope(
@@ -944,8 +799,6 @@ fn duplicate_ambiguous_or_disagreeing_envelopes_reject_typed() {
         ClientError::InvalidInput
     );
 
-    // The same duplicated slot spread across two parts is the same
-    // malformation: the parts order must never decide which record wins.
     let fact = accepted_fact(1, player_id(0xA4));
     let chat_key = world_key(WorldTopic::Chat, Some(observation(1)));
     let mut duplicate_across_parts = empty_parts();
@@ -957,8 +810,6 @@ fn duplicate_ambiguous_or_disagreeing_envelopes_reject_typed() {
         ClientError::InvalidInput
     );
 
-    // A chat envelope whose stable identity names another observation than
-    // the one its own order key retained.
     let mut foreign_identity = empty_parts();
     foreign_identity[2] = vec![envelope(
         1,
@@ -972,7 +823,6 @@ fn duplicate_ambiguous_or_disagreeing_envelopes_reject_typed() {
         ClientError::InvalidInput
     );
 
-    // A task view wrapped under a chat identity disagrees with the record.
     let mut foreign_topic = empty_parts();
     foreign_topic[2] = vec![envelope(
         1,
@@ -997,7 +847,6 @@ fn duplicate_ambiguous_or_disagreeing_envelopes_reject_typed() {
         ClientError::InvalidInput
     );
 
-    // A world record under a removal tag: no accepted provider emits one.
     let mut removed = empty_parts();
     removed[0] = vec![envelope(
         1,
@@ -1014,11 +863,6 @@ fn duplicate_ambiguous_or_disagreeing_envelopes_reject_typed() {
         ClientError::InvalidInput
     );
 
-    // The cross-consumption duplicate admission: two equal chat facts under
-    // distinct observation identities at distinct order slots are fresh
-    // records, never a malformation — the resent duplicate of a consumed
-    // observation enters under its new identity and both merge in retained
-    // order.
     let mut admission = empty_parts();
     admission[2] = vec![
         envelope(
@@ -1046,9 +890,6 @@ fn duplicate_ambiguous_or_disagreeing_envelopes_reject_typed() {
         "the equal payloads ride distinct identities"
     );
 
-    // The real-provider shape of the same ruling: after the original
-    // observation was consumed between frames, the resend alone in the
-    // retained queue projects as one fresh record under its new identity.
     let mut provider = admitted_mirror();
     commit(&mut provider, chat_event(fact.clone()));
     let consumed_resend =
@@ -1074,9 +915,6 @@ fn duplicate_ambiguous_or_disagreeing_envelopes_reject_typed() {
     assert_eq!(view_tag(&fresh[0]), WorldTopic::Chat);
 }
 
-/// `family count cap plus one`: an assembly at exactly the tightened family
-/// record count publishes, one record more is a typed capacity rejection,
-/// and the caller's retained previous output stays exactly as it was.
 #[test]
 fn family_count_cap_plus_one_retains_old_output() {
     let sender = player_id(0xA5);
@@ -1104,9 +942,6 @@ fn family_count_cap_plus_one_retains_old_output() {
     );
 }
 
-/// `frame byte cap plus one`: an assembly whose minimal world-ui-only frame
-/// exactly fits the frame byte cap publishes, one record more is a typed
-/// capacity rejection, and the retained previous output stays intact.
 #[test]
 fn frame_byte_cap_plus_one_retains_old_output() {
     let sender = player_id(0xA6);
@@ -1139,12 +974,6 @@ fn frame_byte_cap_plus_one_retains_old_output() {
     );
 }
 
-/// `empty retained window`: an assembly over empty parts publishes the empty
-/// family and repeated calls agree — the assembler is pure per frame and
-/// builds no HUD persistence state: the family reflects the
-/// retained-observation window of the sampled revision alone, and whether
-/// the presentation consumer keeps the last window visible across empty
-/// frames is that consumer's concern, never a state this family owns.
 #[test]
 fn empty_parts_assemble_empty_without_invented_state() {
     let first = assemble_hand_built(empty_parts()).expect("empty parts assemble empty");

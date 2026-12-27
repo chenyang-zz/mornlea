@@ -20,8 +20,6 @@ impl AuthorityState {
             return None;
         }
         let chunk = self.residents.ready.get(&key)?;
-        // Live captures use the source scheduling metric; mailbox admission
-        // independently reserves its compression maximum. Legacy fixtures keep it.
         let estimate = if self.acquisition.enabled() {
             chunk.payload_estimate()?
         } else {
@@ -68,7 +66,6 @@ impl AuthorityState {
         chosen
     }
 
-    // Selection consults only the ordered dirty index and captures admitted keys.
     pub(super) fn select_live_chunks(
         &mut self,
         mode: SaveMode,
@@ -126,8 +123,6 @@ impl AuthorityState {
         if self.acquisition.enabled() {
             return self.apply_live_completion(completion);
         }
-        // The scheduler owns ticket correlation; this owner verifies the
-        // echoed immutable preimages before touching any selected token.
         let identities_match = completion.submitted.len() == completion.snapshots.len()
             && completion.submitted.iter().zip(&completion.snapshots).all(
                 |((key, revision), snapshot)| {
@@ -139,8 +134,6 @@ impl AuthorityState {
                 .iter()
                 .all(|identity| completion.submitted.contains(identity))
             && completion.snapshots.iter().all(|snapshot| {
-                // Independent captures can share a revision; only one exact
-                // held preimage must match. Unknown identities retain their lanes.
                 let mut candidates = self
                     .in_flight
                     .iter()
@@ -167,8 +160,6 @@ impl AuthorityState {
         let mut retry = Vec::new();
         for snapshot in completion.snapshots {
             let position = self.in_flight.iter().position(|held| held == &snapshot);
-            // Metadata has an explicit direct-scheduler lane: unlike actor
-            // and chunk saves, metadata_snapshot is submitted without select.
             if position.is_none() && !matches!(snapshot.key, SaveKey::Metadata) {
                 continue;
             }
@@ -182,8 +173,6 @@ impl AuthorityState {
                 }
             } else {
                 released += 1;
-                // Backoff owns a payload copy while this token remains
-                // charged; return_dirty or its retry ack releases the token.
                 retry.push(snapshot);
             }
         }
@@ -278,7 +267,6 @@ impl AuthorityState {
                 .contains(&(snapshot.key.clone(), snapshot.revision))
             {
                 if held {
-                    // Whole-batch validation above makes this key-local update infallible.
                     self.acquisition
                         .saved(&snapshot)
                         .expect("validated live save preimage");
@@ -286,7 +274,6 @@ impl AuthorityState {
                 acked += 1;
             } else {
                 released += 1;
-                // The scheduler retries this exact capture while the flight stays charged.
                 retry.push(snapshot);
             }
         }

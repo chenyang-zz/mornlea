@@ -96,16 +96,13 @@ fn duplicate_material_rejected_unless_water_air() {
 
     let mut m = dummy_materials();
 
-    // Valid: water == air
     m.water = 0;
     assert!(WorldgenParams::try_new(1, m, perm).is_ok());
 
-    // Invalid: stone == dirt
     m.water = 13;
     m.dirt = 1;
     assert!(WorldgenParams::try_new(1, m, perm).is_err());
 
-    // Invalid: short_grass == air
     m.dirt = 2;
     m.short_grass = 0;
     assert!(WorldgenParams::try_new(1, m, perm).is_err());
@@ -119,8 +116,6 @@ fn success_overwrites_every_destination_cell() {
 
     let res = op.generate_chunk(&params, [0, 0], &mut dst);
     assert_eq!(res, Ok(98304));
-    // Every dense cell must be written: a success that leaves canary cells
-    // behind would silently under-generate the chunk.
     assert!(
         !dst.contains(&0xABCD),
         "unwritten canary cell left in destination"

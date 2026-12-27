@@ -328,7 +328,6 @@ def test_godot_build_extension_uses_effective_cargo_target_directory(
         (eng / "Cargo.toml").write_text("", encoding="utf-8")
         return proj
 
-    # Traversal rejection
     fake_repo = tmp_path / "fake_repo_escape"
     proj_root = make_ext_fixture(fake_repo)
     bin_dir = tmp_path / "bin_fake"
@@ -453,12 +452,10 @@ fi
 def test_godot_is_optional_for_legacy_build(repo_root: Path) -> None:
     """Verify Godot entry points remain optional and do not contaminate legacy build/test targets."""
     makefile = (repo_root / "Makefile").read_text(encoding="utf-8")
-    # Makefile checks
     for target in GODOT_ENTRYPOINT_TARGETS:
         assert _make_target_is_phony(makefile, target), f"{target} not phony"
         assert f"make {target}" in makefile
 
-    # Recipe checks
     for target, required_cmds in GODOT_ENTRYPOINT_RECIPES.items():
         recipe = _make_target_recipe(makefile, target)
         for req in required_cmds:
@@ -485,9 +482,9 @@ def test_godot_rollback_rejects_missing_check_and_legacy_dependency(
         ),
         (
             "Makefile",
-            "build: rust",
-            "build: rust\n\tmake godot-build",
-            "legacy make target build",
+            "companion-agent-check:",
+            "companion-agent-check:\n\tmake godot-build",
+            "non-Godot make target companion-agent-check",
         ),
     ]:
         target = tmp_path / path
@@ -760,7 +757,6 @@ def test_godot_project_root_rejects_escapes(repo_root: Path, tmp_path: Path) -> 
     )
     assert code == 0, f"validation failed: {out}"
 
-    # Symbolic link escape
     fix = new_godot_closure_fixture(tmp_path / "fix_esc")
     external = tmp_path / "outside.tres"
     external.write_text("[gd_resource format=3]\n", encoding="utf-8")
@@ -771,7 +767,6 @@ def test_godot_project_root_rejects_escapes(repo_root: Path, tmp_path: Path) -> 
     assert code != 0
     assert "symbolic link escapes the project root" in out
 
-    # Absolute path
     fix = new_godot_closure_fixture(tmp_path / "fix_abs")
     abs_tres = fix / "features" / "absolute.tres"
     abs_tres.parent.mkdir(parents=True, exist_ok=True)
@@ -830,7 +825,6 @@ def test_godot_uid_policy_keeps_generated_state_out_and_identity_in(
         p = repo_root / "apps" / "mornlea-godot" / rel
         assert p.is_file(), f"missing identity sidecar {rel}"
 
-    # Ignored sidecars in .gitignore rejected
     fix = new_godot_closure_fixture(tmp_path / "fix_uid_ignore")
     (fix / ".gitignore").write_text(".godot/\n*.uid\n", encoding="utf-8")
     out, code = run_godot_project_validator(repo_root, fix)

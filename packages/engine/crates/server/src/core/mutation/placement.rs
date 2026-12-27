@@ -17,7 +17,6 @@ pub fn resolve_place(
     resolve_place_checked(actor, intent, view).map_err(PlacementResolveFailure::into_raw)
 }
 
-/// Keeps gameplay preflight refusals distinct from trusted construction failures.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum PlacementResolveFailure {
     Refused(RejectReason),
@@ -32,7 +31,6 @@ impl PlacementResolveFailure {
         }
     }
 
-    // Only semantic preflight helpers may erase the raw wire wrapper.
     fn from_preflight(error: RuleReject) -> Self {
         match error {
             RuleReject::Wire(reason) => Self::Refused(reason),
@@ -41,7 +39,6 @@ impl PlacementResolveFailure {
     }
 }
 
-/// Resolves through the same raw provider while preserving failure provenance.
 pub(crate) fn resolve_place_checked(
     actor: ActorKey,
     intent: &PlacementIntent,
@@ -61,7 +58,6 @@ pub(crate) fn resolve_place_checked(
     Ok(resolved)
 }
 
-// A derived write is trusted even when its constructor returns a wire-shaped error.
 pub(super) fn placement_write(
     observed: BlockObservation,
     replacement: u16,
@@ -105,14 +101,11 @@ fn resolve_place_inner(
     let target_observed = view
         .observation(basis.dimension, target)
         .ok_or(Refused(RejectReason::ChunkNotReady))?;
-    // Admission uses the source item form before yaw expands door/bed writes.
     if (target_observed.block != AIR && !is_fluid(target_observed.block))
         || placement_overlaps_body(form, target, basis.position, basis.body_height)
     {
         return Err(Refused(RejectReason::Occupied));
     }
-    // Paired forms read their partner before strict occupancy; plants and
-    // torches reject a fluid destination before support admission.
     if target_observed.block != AIR && (is_crop(form) || is_sapling(form) || is_torch(form)) {
         return Err(Refused(RejectReason::InvalidBlock));
     }

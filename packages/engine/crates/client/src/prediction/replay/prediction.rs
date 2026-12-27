@@ -1,9 +1,6 @@
 use super::super::*;
 
 impl PredictionReplay {
-    /// Publishes the empty owner for one epoch under the frozen limits. The
-    /// sequence space starts empty: nothing is issued or acknowledged until
-    /// the first authority begins prediction.
     pub fn try_new(epoch: SessionEpoch, limits: ClientLimits) -> Result<Self, ClientError> {
         Ok(Self {
             epoch,
@@ -36,15 +33,10 @@ impl PredictionReplay {
         self.epoch
     }
 
-    /// The highest input sequence this epoch has acknowledged. Everything at
-    /// or below it left the journal through confirmation, not rejection.
     pub fn last_acknowledged_sequence(&self) -> u64 {
         self.last_acknowledged
     }
 
-    /// The source mining state of the latest confirmed authority. It is a
-    /// purely authoritative value this owner mirrors and never reconstructs
-    /// from elapsed local time.
     pub fn source_mining(&self) -> Option<MiningState> {
         self.confirmed.as_ref().map(|base| base.mining)
     }
@@ -53,21 +45,14 @@ impl PredictionReplay {
         self.mining.as_mining_state()
     }
 
-    /// The recorded target of the confirmed pose's look ray at the latest
-    /// step-time derivation. Unlike the projection field, this reads even
-    /// while no confirmed base exists, so an emptied owner reports its
-    /// emptiness directly.
     pub fn confirmed_target(&self) -> Option<RayTarget> {
         self.confirmed_target
     }
 
-    /// The recorded target of the predicted pose's own look ray at the
-    /// latest step-time derivation, readable the same way.
     pub fn predicted_target(&self) -> Option<RayTarget> {
         self.predicted_target
     }
 
-    /// The latest predicted locomotion state, if at least one step is pending.
     pub fn predicted_locomotion(&self) -> Option<domain::LocomotionState> {
         self.predicted_locomotion
     }
@@ -105,11 +90,6 @@ impl PredictionReplay {
         self.held = held;
     }
 
-    /// The immutable projection input for the `player-view` family: the
-    /// checked confirmed pose beside the explicitly attributed predicted
-    /// pose, the retained correction, the finite look ray, the movement
-    /// intent and the journal of still-pending predictions. Before the first
-    /// confirmed authority nothing can be projected.
     pub fn projection(&self) -> Result<PlayerProjectionState, ClientError> {
         let base = self.confirmed.as_ref().ok_or(ClientError::InvalidState)?;
         let confirmed_pose = Pose::try_new(
@@ -118,9 +98,6 @@ impl PredictionReplay {
             f64::from(base.look.pitch()),
         )?;
         let last_control = self.pending.last().map(|step| step.control);
-        // The predicted pose exists only while unconfirmed steps are
-        // attributed; a correction that acknowledges everything relabels
-        // nothing and leaves the confirmed pose alone.
         let predicted_pose = match (self.predicted, last_control) {
             (Some(state), Some(control)) => Some(Pose::try_new(
                 state.position.map(f64::from),
@@ -158,14 +135,8 @@ impl PredictionReplay {
             Some(look_ray),
             movement,
         )?
-        // The persisted source mining of the confirmed base rides beside the
-        // poses so the projection input role carries it; the owner-level
-        // accessor reports the same value.
         .with_mining(base.mining)
         .with_world_dimension(base.dimension)
-        // The step-time recorded ray targets ride beside their poses. The
-        // re-derivation happened inside the step or replay that borrowed the
-        // grid; reporting here is pure, so a repeated projection is equal.
         .with_confirmed_target(self.confirmed_target)
         .with_predicted_target(self.predicted_target)
         .with_predicted_snow_cues(self.snow_cues.clone())?
@@ -174,9 +145,7 @@ impl PredictionReplay {
         Ok(projection)
     }
 
-    /// Opens the next rendered frame's step budget. The per-frame ceiling
-    /// exists so one long frame cannot journal an unbounded burst of steps;
-    /// the ceiling-plus-one step rejects typed until this runs.
+    /// Opens the next rendered frame's step budget.
     pub fn begin_frame(&mut self) {
         self.frame_steps = 0;
         self.snow_sampled = false;

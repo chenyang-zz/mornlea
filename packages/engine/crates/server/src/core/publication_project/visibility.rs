@@ -1,9 +1,5 @@
 use super::*;
 
-/// One observer's inputs: identity plus per-session wanted derived from its
-/// player actor and the authoritative session radius. The session view keeps
-/// the previous tick's wanted set until the closing commit, so the forget
-/// diff can read it.
 pub(super) fn observer_of(
     actors: &[ActorRecord],
     speaker: &Speaker,
@@ -22,7 +18,6 @@ pub(super) fn observer_of(
     let (center, wanted) = if let Some((center, wanted)) = subscription {
         (Some(center), wanted)
     } else {
-        // Unregistered raw fixtures retain their established Active actor basis.
         let center = active.map(|index| {
             position_chunk(
                 actors[index].dimension,
@@ -44,8 +39,6 @@ pub(super) fn observer_of(
     })
 }
 
-/// Copies only physical Ready drop slots in the Active players' source interest.
-/// Eight players contribute at most two hundred keys and thirty-two slots per key.
 pub(super) fn source_drop_values(
     state: &AuthorityState,
     actors: &[ActorRecord],
@@ -62,7 +55,6 @@ pub(super) fn source_drop_values(
             keys.extend(wanted_columns(&actors[index], 2));
         }
     }
-    // Projection runs only after the healthy reducer has committed its exclusive loan.
     let view = state.settled_read().expect("healthy publication authority");
     let mut records = Vec::new();
     for key in keys {
@@ -73,25 +65,15 @@ pub(super) fn source_drop_values(
     records
 }
 
-/// The per-session wanted chunk columns around one actor's foot position in
-/// its own dimension: the inclusive square centered on floor(X/Z) >> 4 with
-/// the given radius.
 fn wanted_columns(actor: &ActorRecord, radius: u8) -> BTreeSet<ChunkKey> {
     let position = actor.motion.position().get();
     let center = ChunkPos::new(
         (position[0].floor() as i32) >> 4,
         (position[2].floor() as i32) >> 4,
     );
-    // The foot center stays inside the physical chunk range (+/- 134217728)
-    // and the session radius ceiling (33) keeps every offset far from the
-    // i32 limits, so the shared checked square cannot refuse here.
     wanted_square(actor.dimension, center, radius).expect("physical chunk square")
 }
 
-/// The inclusive square of chunk columns around one center in one dimension,
-/// shared by publication projection and automatic source acquisition. Every
-/// offset is a checked add: a center no physical chunk can move away from
-/// refuses instead of saturating into a wrapped square.
 pub(crate) fn wanted_square(
     dimension: Dimension,
     center: ChunkPos,
@@ -112,14 +94,12 @@ pub(crate) fn wanted_square(
     Ok(keys)
 }
 
-/// The one refusal the shared checked square produces.
 fn square_refusal() -> ServerError {
     ServerError::InvalidInput {
         field: "source_acquisition_geometry",
     }
 }
 
-/// The chunk column one world position sits in.
 pub(crate) fn position_chunk(dimension: Dimension, position: [f32; 3]) -> ChunkKey {
     ChunkKey {
         dimension,
@@ -130,9 +110,6 @@ pub(crate) fn position_chunk(dimension: Dimension, position: [f32; 3]) -> ChunkK
     }
 }
 
-/// Classifies the resident actors into the entity families the visibility
-/// diff consumes. Every non-player family is ascending by identity and
-/// restricted to the dimensions its wire records admit.
 pub(super) fn classify_entities(actors: &[ActorRecord]) -> Entities {
     let mut entities = Entities {
         players: Vec::new(),
@@ -145,8 +122,6 @@ pub(super) fn classify_entities(actors: &[ActorRecord]) -> Entities {
             continue;
         }
         match actor.key {
-            // Not `online_players()`: this one pass needs actor indices for
-            // every family; its Active-player filter is the same roster.
             ActorKey::Player(_) => entities.players.push(index),
             ActorKey::Companion(id) if actor.dimension == Dimension::OVERWORLD => {
                 entities.companions.push((id, index));
@@ -177,7 +152,6 @@ fn hostile_kind_of(kind: u8) -> Option<HostileKind> {
     }
 }
 
-/// A foot snapshot belongs to this observer, independently of global Ready state.
 fn actor_foot_visible(
     observer: &Observer,
     view: &SessionView,
@@ -194,7 +168,6 @@ fn actor_foot_visible(
             || snapshots.is_some_and(|selected| selected.contains(&(observer.session, key))))
 }
 
-/// Actor cuts use admitted or preceding selected foot snapshots; drops keep physical interest.
 pub(super) fn visibility_of(
     observer: &Observer,
     view: &SessionView,
@@ -216,8 +189,6 @@ pub(super) fn visibility_of(
         projectiles: BTreeSet::new(),
         drops: BTreeSet::new(),
     };
-    // Remote players go only to a receiver with an Active player actor
-    // (Go `visibleCandidates`); the table keeps them off a trusted observer.
     if observer.has_actor && receives(observer, PublicationCategory::Remote) {
         for &index in &entities.players {
             let actor = &actors[index];
@@ -293,12 +264,9 @@ pub(super) fn visibility_of(
             visibility.projectiles.insert(record.id);
         }
     }
-    // Four entity families consume subscription history while the player is Pending.
-    // Physical drops retain their separate Active-observer interest contract.
     if !observer.has_actor || !receives(observer, PublicationCategory::Drop) {
         return visibility;
     }
-    // Drops use physical radius two even when snapshot interest is narrower or wider.
     let drop_wanted = entities
         .players
         .iter()
@@ -321,7 +289,6 @@ pub(super) fn visibility_of(
     visibility
 }
 
-/// The observer's own actor dimension, overworld when the actor is missing.
 fn observer_dimension(actors: &[ActorRecord], observer: &Observer) -> Dimension {
     actors
         .iter()
@@ -329,10 +296,6 @@ fn observer_dimension(actors: &[ActorRecord], observer: &Observer) -> Dimension 
         .map_or(Dimension::OVERWORLD, |actor| actor.dimension)
 }
 
-/// Records the provider resync requests that name a wanted, Ready column.
-/// `HaveRevision` is deliberately ignored, mirroring the provider leg: the
-/// reply is always the full current snapshot. Other requests are silently
-/// dropped.
 pub(super) fn apply_resync_requests(
     view_list: &mut [SessionView],
     observers: &[Observer],

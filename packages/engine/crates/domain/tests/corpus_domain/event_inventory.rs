@@ -1,25 +1,3 @@
-//! Topic module for domain.event inventory corpus cases.
-//!
-//! The five rules here are the records an authoritative session publishes to
-//! the one player that owns them: the complete inventory, the current crafting
-//! grid, the furnace or chest a player is viewing, and the notification that a
-//! viewed container went away. Each executor parses the case input, selects
-//! the Go rejection rule from the raw values in the producer's stated
-//! precedence, and then verifies that the applicable Rust constructor returns
-//! the mapped `DomainError`: a classified acceptance must construct, and a
-//! classified rejection must fail with exactly the mapped variant. Accepted
-//! fields are read from the constructed Rust values; a rejected value has no
-//! getters, so its projection is built from the parsed input instead.
-//!
-//! The raw precedence is what disambiguates the field-context rules: one
-//! `DomainError` can name several slots (`InvalidFurnaceSlot` covers the input,
-//! fuel and output whitelists; `InvalidFurnaceTimers` covers both timers), so
-//! only the raw field and its order select the exact published rule. Slot
-//! values themselves are never re-validated here: `ItemStack::try_new` and the
-//! furnace and chest constructors enforce the registered-item, count,
-//! durability and whitelist rules through the shared tables, and this module
-//! only maps the returned variants.
-
 use super::support::{
     DispatchError, ExecutedCase, JsonMap, assert_domain_normalized, exact_array, execute_topic,
     input_object, invalid_case, normalized_error, normalized_ok, optional_object, required_array,
@@ -77,61 +55,36 @@ pub fn execute(case: &FrozenCase) -> Result<serde_json::Value, DispatchError> {
     }
 }
 
-/// One classified rejection: its normalized category, its exact Go rule name,
-/// and the `DomainError` the owning constructor must return.
-///
-/// The rule is a `String` because several inventory rules are indexed by slot
-/// (`inventory_state.hotbar_slot_3`). `error` is `None` for a
-/// classifier-only rejection whose bad raw value cannot enter any Rust type,
-/// so no constructor verdict exists to check.
 struct Rejection {
     category: &'static str,
     rule: String,
     error: Option<DomainError>,
 }
 
-/// Authoritative fixed slot counts, from the Go `core` inventory, crafting and
-/// chest layouts. `HotbarSlot::COUNT` is the exported domain constant for the
-/// hotbar; the rest are private in the crate, so this module names them for
-/// the fixed-array parse it owns.
 const BACKPACK_SLOTS: usize = 27;
 const CRAFTING_GRID_SLOTS: usize = 9;
 const CHEST_SLOTS: usize = 27;
 
-/// Crafting grid side lengths the Go packet publishes, from the Go producer's
-/// `domainEventInventoryCraftingPersonal`/`Workbench`.
 const CRAFTING_PERSONAL: u8 = 2;
 const CRAFTING_WORKBENCH: u8 = 3;
 
-/// Usable cells of the personal grid, the side length squared. The five cells
-/// beyond them have to stay empty on a personal grid.
 const PERSONAL_GRID_USABLE: usize = CRAFTING_PERSONAL as usize * CRAFTING_PERSONAL as usize;
 
-/// Fixed furnace array size of one chunk, from the Go `core.FurnacesPerChunk`.
 const FURNACES_PER_CHUNK: u8 = 32;
 
-/// Fixed chest array size of one chunk, from the Go `core.ChestsPerChunk`.
 const CHESTS_PER_CHUNK: u8 = 16;
 
-/// Furnace smelt requirement, from the Go `core.FurnaceSmeltTicks`. The
-/// progress has to stay strictly below it.
 const FURNACE_SMELT_TICKS: u8 = 200;
 
-/// Furnace burn maximum, from the Go `core.FurnaceBurnTicks`. Unlike the
-/// progress bound this one is inclusive.
 const FURNACE_BURN_TICKS: u16 = 1600;
 
-/// The absent item number, from the Go `core.ItemNone`.
 const ITEM_NONE: u16 = 0;
 
-/// The parsed raw shape of one slot value, beside the `ItemStack::try_new`
-/// verdict for that triple.
 struct ParsedStack {
     raw: RawStack,
     resolved: Result<ItemStack, DomainError>,
 }
 
-/// The raw slot triple exactly as the frozen envelope carries it.
 #[derive(Clone, Copy, Eq, PartialEq)]
 struct RawStack {
     item: u16,
@@ -149,8 +102,6 @@ impl RawStack {
     }
 }
 
-/// The raw container reference exactly as the frozen envelope carries it,
-/// including a kind byte the closed Rust enum cannot represent.
 struct RawContainer {
     kind: u8,
     chunk: [i32; 2],
@@ -159,7 +110,6 @@ struct RawContainer {
 }
 
 impl RawContainer {
-    /// The `ContainerKind` this raw byte names, when it names a published one.
     fn known_kind(&self) -> Option<ContainerKind> {
         match self.kind {
             0 => Some(ContainerKind::Furnace),
@@ -169,9 +119,6 @@ impl RawContainer {
     }
 }
 
-/// Parses one slot triple from its envelope object and resolves it through
-/// the real `ItemStack` constructor. A missing field or a value outside its
-/// declared width is a hard schema failure, never a normalized rejection.
 fn stack_from_object(
     case: &FrozenCase,
     path: &str,
@@ -198,7 +145,6 @@ fn stack_from_object(
     Ok(ParsedStack { raw, resolved })
 }
 
-/// Looks up one nested object field, failing closed when it is absent.
 fn required_field<'a>(
     case: &FrozenCase,
     path: &str,
@@ -210,7 +156,6 @@ fn required_field<'a>(
         .ok_or_else(|| invalid_case(case, format!("missing required field '{path}.{key}'")))
 }
 
-/// Parses one exact fixed-count slot array, preserving submitted order.
 fn parse_stack_array(
     case: &FrozenCase,
     input: &JsonMap,
@@ -235,9 +180,6 @@ fn parse_stack_array(
         .collect()
 }
 
-/// Parses one required container reference. The raw kind byte is preserved
-/// because a value outside the two published kinds is a normalized
-/// rejection, not a schema failure.
 fn parse_container(case: &FrozenCase, input: &JsonMap) -> Result<RawContainer, DispatchError> {
     let object = required_object(case, input, "container")?;
     let kind = required_u8(case, object, "kind")?;
@@ -255,10 +197,6 @@ fn parse_container(case: &FrozenCase, input: &JsonMap) -> Result<RawContainer, D
     })
 }
 
-/// The category one stack rejection publishes: an unregistered item number is
-/// an enumeration failure, every other stack rule a value failure. This is
-/// the values family's classification, applied to the slot rules this family
-/// reuses.
 fn stack_rejection(parsed: &ParsedStack) -> Option<(&'static str, DomainError)> {
     match parsed.resolved {
         Err(DomainError::InvalidItem) => Some(("invalid-enum", DomainError::InvalidItem)),
@@ -269,8 +207,6 @@ fn stack_rejection(parsed: &ParsedStack) -> Option<(&'static str, DomainError)> 
     }
 }
 
-/// Constructs one container reference from the parsed raw shape, failing
-/// closed when the classification said this reference should have built.
 fn construct_container_ref(
     case: &FrozenCase,
     subject: &str,
@@ -293,8 +229,6 @@ fn construct_container_ref(
     })
 }
 
-/// Unwraps one parsed stack whose classification said it must resolve,
-/// failing closed otherwise.
 fn resolved_stack(
     case: &FrozenCase,
     subject: &str,
@@ -308,8 +242,6 @@ fn resolved_stack(
     })
 }
 
-/// Unwraps every parsed stack of an array whose classification said the array
-/// resolves, preserving order.
 fn resolved_stacks(
     case: &FrozenCase,
     subject: &str,
@@ -321,12 +253,6 @@ fn resolved_stacks(
         .collect()
 }
 
-/// Fails closed when the Go-rule classification and the Rust constructor
-/// disagree about one case input.
-///
-/// A disagreement is a contract conflict rather than a corpus expectation: it
-/// means one side's rule moved, so reporting `InvalidCase` stops the topic
-/// instead of publishing whichever side happened to be consulted first.
 fn classification_conflict(case: &FrozenCase, subject: &str, rule: &str) -> DispatchError {
     let classified = if rule.is_empty() { "accept" } else { rule };
     invalid_case(
@@ -335,9 +261,6 @@ fn classification_conflict(case: &FrozenCase, subject: &str, rule: &str) -> Disp
     )
 }
 
-/// Renders one raw kind byte as the stable text the normalized corpus
-/// vocabulary uses. An unknown kind names itself as such rather than
-/// collapsing onto a published one.
 fn raw_kind_text(kind: u8) -> &'static str {
     match kind {
         0 => "furnace",
@@ -346,7 +269,6 @@ fn raw_kind_text(kind: u8) -> &'static str {
     }
 }
 
-/// The stable text one constructed reference publishes.
 fn kind_text(kind: ContainerKind) -> &'static str {
     match kind {
         ContainerKind::Furnace => "furnace",
@@ -354,7 +276,6 @@ fn kind_text(kind: ContainerKind) -> &'static str {
     }
 }
 
-/// Renders one raw slot triple in the normalized shape.
 fn raw_stack_fields(stack: &RawStack) -> JsonMap {
     let mut fields = JsonMap::new();
     fields.insert("item".to_string(), Value::from(stack.item));
@@ -363,7 +284,6 @@ fn raw_stack_fields(stack: &RawStack) -> JsonMap {
     fields
 }
 
-/// Renders one raw slot array in order.
 fn raw_stack_list(stacks: &[ParsedStack]) -> Value {
     Value::Array(
         stacks
@@ -373,7 +293,6 @@ fn raw_stack_list(stacks: &[ParsedStack]) -> Value {
     )
 }
 
-/// Renders one constructed slot value from its getters.
 fn stack_fields(stack: ItemStack) -> JsonMap {
     let mut fields = JsonMap::new();
     fields.insert("item".to_string(), Value::from(stack.item()));
@@ -382,7 +301,6 @@ fn stack_fields(stack: ItemStack) -> JsonMap {
     fields
 }
 
-/// Renders one constructed slot array in order.
 fn stack_list(stacks: &[ItemStack]) -> Value {
     Value::Array(
         stacks
@@ -392,7 +310,6 @@ fn stack_list(stacks: &[ItemStack]) -> Value {
     )
 }
 
-/// Renders one raw container reference in the normalized shape.
 fn raw_container_fields(container: &RawContainer) -> JsonMap {
     let mut fields = JsonMap::new();
     fields.insert(
@@ -408,7 +325,6 @@ fn raw_container_fields(container: &RawContainer) -> JsonMap {
     fields
 }
 
-/// Renders one constructed container reference from its getters.
 fn container_fields(reference: ContainerRef) -> JsonMap {
     let mut fields = JsonMap::new();
     fields.insert(
@@ -430,13 +346,6 @@ fn container_fields(reference: ContainerRef) -> JsonMap {
     fields
 }
 
-/// Executes one `inventory-state` case, whose payload is the selected hotbar
-/// index and the two fixed slot arrays.
-///
-/// The rule is selected from the raw values in the Go validator's precedence:
-/// the selected index first, then every hotbar slot, then every backpack
-/// slot. `InventoryState::new` is total, so an accepted case must construct
-/// and a rejected case is verified against the owning slot constructor.
 fn execute_inventory_state(
     case: &FrozenCase,
     input: &JsonMap,
@@ -497,8 +406,6 @@ fn execute_inventory_state(
     }
 }
 
-/// Selects the first rule one inventory publication breaks, in the same order
-/// the Go validator checks them.
 fn inventory_rejection(
     selected: u8,
     hotbar: &[ParsedStack],
@@ -532,9 +439,6 @@ fn inventory_rejection(
     None
 }
 
-/// Verifies the constructor agreement for one classified inventory
-/// rejection: the selected-index rule is owned by `HotbarSlot`, each slot rule
-/// by `ItemStack`.
 fn verify_inventory_rejection(
     case: &FrozenCase,
     subject: &str,
@@ -572,14 +476,6 @@ fn verify_inventory_rejection(
     }
 }
 
-/// Executes one `crafting-state` case, whose payload is the grid size, the
-/// nine grid slots and the derived output.
-///
-/// The Go validator checks the size, then walks the slots in grid order, and
-/// inside that walk it checks the personal residue per slot before moving on,
-/// then the output. The classifier replays that walk exactly, so the first
-/// nonempty personal-residue cell names the rule even when a later slot would
-/// also break.
 fn execute_crafting_state(
     case: &FrozenCase,
     input: &JsonMap,
@@ -638,7 +534,6 @@ fn execute_crafting_state(
     }
 }
 
-/// The published grid a raw side length names.
 fn crafting_size(size: u8) -> Option<CraftingSize> {
     match size {
         CRAFTING_PERSONAL => Some(CraftingSize::Personal),
@@ -647,7 +542,6 @@ fn crafting_size(size: u8) -> Option<CraftingSize> {
     }
 }
 
-/// The normalized text a raw crafting size publishes.
 fn raw_kind_crafting_text(size: u8) -> &'static str {
     match size {
         CRAFTING_PERSONAL => "personal",
@@ -656,13 +550,8 @@ fn raw_kind_crafting_text(size: u8) -> &'static str {
     }
 }
 
-/// Selects the first rule one crafting publication breaks, in the same order
-/// the Go validator checks them. The personal residue applies only to the
-/// personal grid's five unused cells, checked inside the slot walk.
 fn crafting_rejection(size: u8, slots: &[ParsedStack], output: &ParsedStack) -> Option<Rejection> {
     if crafting_size(size).is_none() {
-        // A raw size outside the two published lengths has no Rust
-        // representation, so only the classifier decides.
         return Some(Rejection {
             category: "invalid-enum",
             rule: "crafting_state.size".to_string(),
@@ -695,7 +584,6 @@ fn crafting_rejection(size: u8, slots: &[ParsedStack], output: &ParsedStack) -> 
     None
 }
 
-/// Verifies the constructor agreement for one classified crafting rejection.
 fn verify_crafting_rejection(
     case: &FrozenCase,
     subject: &str,
@@ -740,13 +628,6 @@ fn verify_crafting_rejection(
     }
 }
 
-/// Executes one `furnace-state` case, whose payload is the furnace reference,
-/// the three slots and the two timers.
-///
-/// The slot whitelist itself is never reimplemented here: the classifier only
-/// decides which slot the case breaks by consulting the same shared smelting
-/// tables the constructor reads, and `FurnaceState::try_new` remains the
-/// admission authority whose verdict is cross-checked.
 fn execute_furnace_state(
     case: &FrozenCase,
     input: &JsonMap,
@@ -820,8 +701,6 @@ fn execute_furnace_state(
     }
 }
 
-/// Parses one optional slot triple, defaulting an absent field to the empty
-/// stack the furnace publication carries.
 fn parse_optional_stack(
     case: &FrozenCase,
     input: &JsonMap,
@@ -840,7 +719,6 @@ fn parse_optional_stack(
     }
 }
 
-/// The parsed raw shape of one furnace publication.
 struct RawFurnace {
     container: RawContainer,
     input: ParsedStack,
@@ -851,9 +729,6 @@ struct RawFurnace {
     burn_total: u16,
 }
 
-/// Selects the first rule one furnace publication breaks, in the same order
-/// the Go validator checks them: the reference kind, slot and generation, the
-/// two timers, and then the input, fuel and output slot rules.
 fn furnace_rejection(raw: &RawFurnace) -> Option<Rejection> {
     match raw.container.known_kind() {
         Some(ContainerKind::Chest) => {
@@ -863,8 +738,6 @@ fn furnace_rejection(raw: &RawFurnace) -> Option<Rejection> {
                 error: Some(DomainError::InvalidContainerKind),
             });
         }
-        // A kind byte neither container array names cannot enter any Rust
-        // value, so only the classifier decides.
         None => {
             return Some(Rejection {
                 category: "invalid-enum",
@@ -922,9 +795,6 @@ fn furnace_rejection(raw: &RawFurnace) -> Option<Rejection> {
     None
 }
 
-/// Selects the rule one furnace slot breaks: a nested stack rule when the
-/// triple itself is invalid, otherwise the whitelist rule when the recorded
-/// item is one the slot cannot contain.
 fn furnace_slot_rejection(
     parsed: &ParsedStack,
     slot: &str,
@@ -947,10 +817,6 @@ fn furnace_slot_rejection(
     })
 }
 
-/// Verifies the constructor agreement for one classified furnace rejection.
-/// The kind rule is owned by `FurnaceState`, the reference slot and
-/// generation rules by `ContainerRef`, the timer and whitelist rules by
-/// `FurnaceState`, and a nested stack rule by `ItemStack`.
 fn verify_furnace_rejection(
     case: &FrozenCase,
     subject: &str,
@@ -962,9 +828,6 @@ fn verify_furnace_rejection(
     };
     let constructed: Result<(), DomainError> = match rejection.rule.as_str() {
         "furnace_state.ref_kind" => {
-            // The recorded kind is a published one whose record constructor
-            // rejects; the classifier branch for an unknown byte never has an
-            // error to check.
             let kind = raw
                 .container
                 .known_kind()
@@ -1019,8 +882,6 @@ fn verify_furnace_rejection(
     }
 }
 
-/// Builds the furnace parts every timer and whitelist verification shares,
-/// with every already-classified part resolved through its own constructor.
 fn furnace_parts_checked(
     case: &FrozenCase,
     subject: &str,
@@ -1041,7 +902,6 @@ fn furnace_parts_checked(
     })
 }
 
-/// Constructs the whole checked furnace chain for one admitted publication.
 fn construct_furnace_state(
     case: &FrozenCase,
     subject: &str,
@@ -1051,8 +911,6 @@ fn construct_furnace_state(
         .map_err(|error| classification_conflict(case, subject, &format!("{error:?}")))
 }
 
-/// Executes one `chest-state` case, whose payload is the chest reference and
-/// the twenty-seven chest slots.
 fn execute_chest_state(
     case: &FrozenCase,
     input: &JsonMap,
@@ -1096,9 +954,6 @@ fn execute_chest_state(
     }
 }
 
-/// Selects the first rule one chest publication breaks, in the same order the
-/// Go validator checks them: the reference kind, slot and generation, then
-/// every chest slot.
 fn chest_rejection(container: &RawContainer, items: &[ParsedStack]) -> Option<Rejection> {
     match container.known_kind() {
         Some(ContainerKind::Furnace) => {
@@ -1108,8 +963,6 @@ fn chest_rejection(container: &RawContainer, items: &[ParsedStack]) -> Option<Re
                 error: Some(DomainError::InvalidContainerKind),
             });
         }
-        // A kind byte neither container array names has no Rust
-        // representation, so only the classifier decides.
         None => {
             return Some(Rejection {
                 category: "invalid-enum",
@@ -1145,7 +998,6 @@ fn chest_rejection(container: &RawContainer, items: &[ParsedStack]) -> Option<Re
     None
 }
 
-/// Verifies the constructor agreement for one classified chest rejection.
 fn verify_chest_rejection(
     case: &FrozenCase,
     subject: &str,
@@ -1197,9 +1049,6 @@ fn verify_chest_rejection(
     }
 }
 
-/// Executes one `container-closed` case, whose entire payload is the container
-/// reference. Both published kinds are accepted and `ContainerClosed::new` is
-/// total, so only the reference rules can reject.
 fn execute_container_closed(
     case: &FrozenCase,
     input: &JsonMap,
@@ -1233,12 +1082,7 @@ fn execute_container_closed(
     }
 }
 
-/// Selects the first rule one closure notification breaks. The record is
-/// container-neutral, so both published kinds pass the kind rule and the slot
-/// bound is the addressed kind's own per-chunk array size.
 fn container_closed_rejection(container: &RawContainer) -> Option<Rejection> {
-    // A kind byte neither container array names has no Rust representation,
-    // so only the classifier decides.
     if container.known_kind().is_none() {
         return Some(Rejection {
             category: "invalid-enum",
@@ -1267,8 +1111,6 @@ fn container_closed_rejection(container: &RawContainer) -> Option<Rejection> {
     None
 }
 
-/// Verifies the constructor agreement for one classified closure rejection.
-/// The reference constructor owns both the slot and the generation rule.
 fn verify_container_closed_rejection(
     case: &FrozenCase,
     subject: &str,
@@ -1302,9 +1144,6 @@ fn event_inventory_execute_33_cases() {
     }
 }
 
-/// Proves the shared comparator actually compares semantic fields: the
-/// produced accepted result matches its frozen expectation, while the same
-/// actual value no longer matches once one normalized field is mutated.
 #[test]
 fn event_inventory_comparator_detects_semantic_mutation() {
     let executed = execute_topic(EXPECTED_COUNT, owns, execute).expect("execute topic");

@@ -31,14 +31,6 @@ EXPECTED_BUDGETS = {
     "full_weather": "heavy",
 }
 ALLOWED_FAMILIES = frozenset(range(1, 9))
-# The frozen rust-client-core descriptor table, mirroring the Rust
-# `RUST_PRODUCER_FAMILIES` table in
-# packages/engine/crates/godot/src/feature_negotiation.rs: ten logical
-# families in contract order with numeric IDs 1..10, every family at major
-# 1 / minor 0. The per-family record limit mirrors the accepted client-core
-# `ClientLimits::MAX_FAMILY_RECORDS` (4096); records are variable-length
-# semantic values, so the fixed per-record size is 0. Registry tokens encode
-# each descriptor as name@major.minor:numeric_id:record_limit:record_bytes.
 RUST_PRODUCER = "rust-client-core"
 RUST_PRODUCER_FAMILIES = (
     ("session", 1),
@@ -162,8 +154,6 @@ def validate_rust_producer(fields: dict[str, str]) -> None:
         resolved[name] = int(numeric_id)
     if len(set(resolved.values())) != len(resolved):
         raise ValueError("rust producer table contains duplicate numeric IDs")
-    # Features resolve symbolic logical names to descriptors before any
-    # feature is instantiated; these two names must resolve through the table.
     for name in ("audio-cues", "lifecycle"):
         if name not in resolved:
             raise ValueError(

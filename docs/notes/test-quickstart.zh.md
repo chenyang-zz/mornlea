@@ -1,6 +1,6 @@
 ---
 doc_id: test-quickstart
-doc_revision: 2026-12-26.1
+doc_revision: 2026-12-26.2
 language: zh-CN
 counterpart: test-quickstart.md
 ---
@@ -15,11 +15,11 @@ counterpart: test-quickstart.md
 | 暂存区格式化和空白检查（不运行测试） | `scripts/ci/pre-commit` |
 | 暂存区源码行数与模块位置 | `python3 scripts/ci/check-source.py` |
 | 提交格式化 | `uv run --project packages/audit --locked pytest packages/audit/tests/test_commit_formatting.py` |
-| Go 物理包 | `go test ./packages/shared/physics` |
+| Rust 数值引擎 | `cargo test --manifest-path packages/engine/Cargo.toml --locked -p engine` |
 | Rust 协议包 | `cd packages/engine && cargo test -p protocol --locked` |
 | 存储编解码 | `cargo test --manifest-path packages/engine/Cargo.toml --locked -p storage` |
 | 服务端持久化与还原 | `cargo test --manifest-path packages/engine/Cargo.toml --locked -p server --test persistence_failure` |
-| 自分支分叉以来改动的 Go 包及其依赖方 | `make test-race-changed` |
+| 预览工作区改动对应的检查范围 | `python3 scripts/ci/check-changed.py --dry-run` |
 | Rust 服务端契约 | `cargo test --manifest-path packages/engine/Cargo.toml --locked -p server --test server_contract` |
 | Godot HUD（先构建调试版扩展） | `scripts/godot/godot.sh --headless --path apps/mornlea-godot --script res://tests/scripts/hud_bar_check.gd` |
 | Python 规划器 | `cd packages/agent && uv run --locked pytest tests/test_planner.py` |

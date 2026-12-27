@@ -1,8 +1,5 @@
-//! Tick compound rollback owns exact affected-key preimages.
 use super::*;
 
-/// Compound-entry preimages own only affected keys. Fixed slot rehearsals stay
-/// outside this journal and publish only after the complete apply succeeds.
 #[derive(Default)]
 pub(super) struct CompoundUndo {
     inventories: BTreeMap<ActorKey, Option<InventoryRecord>>,
@@ -156,7 +153,6 @@ impl CompoundUndo {
 
     pub(super) fn restore(self, context: &mut TickContext<'_>) {
         restore_preimages(&mut context.inventories, self.inventories);
-        // Restore only journaled cells; removal also retires an empty sparse owner.
         for (cell, original) in self.blocks {
             if let Some(original) = original {
                 context.blocks.insert(cell, original);
@@ -170,7 +166,6 @@ impl CompoundUndo {
         restore_preimages(&mut context.viewers, self.viewers);
         restore_preimages(&mut context.runtimes, self.runtimes);
         restore_preimages(&mut context.mining, self.mining);
-        // Actor application replaces in place or appends, never removes.
         context.actors.truncate(self.actors_len);
         for (index, record) in self.actors.into_values().flatten() {
             context.actors[index] = record;

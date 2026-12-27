@@ -1,24 +1,12 @@
-//! Trusted observer attach/detach/center freeze.
-//!
-//! Mirrors Go `session_registry.go` attach/detach/setTrustedObserverCenter:
-//! observers subscribe only, never occupy a `MAX_PLAYERS` slot, and never
-//! appear in `online_players()`. Lifecycle mutations require the between-ticks
-//! gate. Cap is `MAX_TRUSTED_OBSERVERS` (= 1), matching Go's singular slot.
-
 use super::*;
 use domain::{ChunkPos, Dimension, PlayerId};
 
 pub(crate) const TRUSTED_OBSERVER_DISABLED: &str = "trusted_observer_disabled";
 
-/// Sentinel v4 UUID bytes for observer session records (not a playable
-/// identity): version nibble 4 at byte 6, RFC 4122 variant at byte 8. Fixed so
-/// attach never depends on entropy. Excluded from player duplicate checks
-/// because observers skip `current_sessions`.
 const OBSERVER_PLACEHOLDER_BYTES: [u8; 16] = [
     0x7e, 0x52, 0x75, 0x53, 0x74, 0x45, 0x40, 0x62, 0x80, 0x73, 0x65, 0x72, 0x76, 0x65, 0x72, 0x01,
 ];
 
-/// Builds the placeholder identity; a refusal is a typed internal error.
 fn observer_placeholder_player_id() -> Result<PlayerId, ServerError> {
     PlayerId::try_from_bytes(OBSERVER_PLACEHOLDER_BYTES).map_err(|_| ServerError::Internal {
         invariant: "observer placeholder id",
@@ -38,7 +26,6 @@ impl AuthorityState {
         self.require_between_ticks()?;
         self.trusted_observer_enabled = enabled;
         if !enabled {
-            // Detach any live observer when the flag turns off.
             let keys: Vec<SessionKey> = self.trusted_observers.keys().copied().collect();
             for key in keys {
                 let _ = self.detach_trusted_observer(key);
@@ -59,12 +46,7 @@ impl AuthorityState {
         self.trusted_observers.contains_key(&session)
     }
 
-    /// Attach one observer. Does not increment `occupied` / take a player slot.
-    ///
-    /// Refusal order follows Go `attachTrustedObserverLocked`: a non-running
-    /// server or a disabled flag returns `ErrInvalidSession` (here the invalid
-    /// `session` input) before the occupied slot (`ErrSessionExists`, here
-    /// Capacity) is considered.
+    /// Attaches one trusted observer between ticks without taking a player slot; checks running/enabled before capacity.
     pub fn attach_trusted_observer(&mut self) -> Result<SessionKey, ServerError> {
         self.require_between_ticks()?;
         if self.phase != ServerPhase::Running || !self.trusted_observer_enabled {
@@ -77,7 +59,6 @@ impl AuthorityState {
                 observed: self.trusted_observers.len() + 1,
             });
         }
-        // Session-id exhaustion refuses exactly like player admission.
         if self.ids_exhausted {
             return Err(ServerError::Capacity {
                 resource: Resource::Players,
@@ -95,8 +76,6 @@ impl AuthorityState {
         } else {
             self.next_session = raw + 1;
         }
-        // Engine upper-bound subscription: view_distance such that
-        // view_distance+1 clamps to limits.view_radius().
         let view_distance =
             u8::try_from(self.limits.view_radius().saturating_sub(1)).unwrap_or(u8::MAX);
         self.insert_observer_session(key, placeholder, view_distance);
@@ -119,7 +98,6 @@ impl AuthorityState {
         self.detach_trusted_observer_unchecked(session)
     }
 
-    /// Internal detach used by publication saturation (may run while cleaning up).
     pub(crate) fn detach_trusted_observer_unchecked(
         &mut self,
         session: SessionKey,
@@ -146,8 +124,6 @@ impl AuthorityState {
         center: ChunkPos,
     ) -> Result<(), ServerError> {
         self.require_between_ticks()?;
-        // Go `setTrustedObserverCenterLocked` folds a non-running server, a
-        // disabled flag and a missing observer into `ErrTrustedObserverDisabled`.
         if self.phase != ServerPhase::Running || !self.trusted_observer_enabled {
             return Err(ServerError::InvalidInput {
                 field: TRUSTED_OBSERVER_DISABLED,
@@ -167,7 +143,6 @@ impl AuthorityState {
         Ok(())
     }
 
-    /// Applied center after the last tick boundary, if any.
     pub fn applied_trusted_observer_center(
         &self,
         session: SessionKey,
@@ -180,7 +155,6 @@ impl AuthorityState {
         Some((dimension, center, observer.applied_sequence))
     }
 
-    /// Promote pending centers at the tick boundary (called from `for_tick`).
     pub(crate) fn apply_trusted_observer_centers(&mut self) {
         for observer in self.trusted_observers.values_mut() {
             if let Some((dimension, center)) = observer.pending_center.take() {
@@ -190,7 +164,6 @@ impl AuthorityState {
         }
     }
 
-    /// Applied center facts for publication (session, dimension, center, radius).
     pub(crate) fn trusted_observer_view_facts(
         &self,
     ) -> Option<(SessionKey, Dimension, ChunkPos, u8)> {
@@ -217,7 +190,6 @@ impl AuthorityState {
                 outbox_closed: false,
             },
         );
-        // Intentionally NOT inserted into current_sessions and NOT counted in occupied.
     }
 }
 

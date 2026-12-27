@@ -18,13 +18,13 @@ For the Godot HUD, compare `crates/horizon-client-render/src/hud_layout.rs` and 
 
 Follow the [CPU-only runtime target](apps/mornlea-godot/README.md#cpu-only-runtime) for the current Godot and Rust application. Use software rendering for pixel checks. GPU adaptation and hardware GPU benchmarks are outside this phase.
 
-## Legacy Go code
+## Active workspace
 
-Work in the active Rust, Godot, and Python packages (`packages/engine`, `apps/mornlea-godot`, `packages/agent`, `packages/audit`). The Go workspace in [go.work](go.work) (`packages/client`, `packages/contracts`, `packages/server`, `packages/shared`, `packages/tools`) is legacy: do not read, edit, keep parity with, or run tests on Go code unless the user explicitly asks to work on Go.
+Work in the active Rust, Godot, and Python packages (`packages/engine`, `apps/mornlea-godot`, `packages/contracts/companion-agent`, `packages/agent`, `packages/audit`). The legacy Go workspace (`go.work`, `packages/client`, `packages/server`, `packages/shared`, `packages/tools`) has been retired.
 
 ## Never run full test suites
 
-Run only the tests that cover the change. This rule applies throughout the repository, including hooks, scripts, and delegated work. Never run repository-wide or workspace-wide tests, directly or through wrappers such as `make local-check`, `scripts/ci/local-check.sh`, `make test`, `make test-race`, `make dev-check`, or `make rust-check`. Do not run `go test ./...`, `cargo test --workspace`, or unscoped `pytest`.
+Run only the tests that cover the change. This rule applies throughout the repository, including hooks, scripts, and delegated work. Never run repository-wide or workspace-wide tests, directly or through wrappers such as `make local-check`, `scripts/ci/local-check.sh`, `make dev-check`, or `make rust-check`. Do not run `cargo test --workspace` or unscoped `pytest`.
 
 Select the affected package, crate, test file, or test case explicitly. Git hooks must never launch tests.
 

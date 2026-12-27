@@ -1,5 +1,3 @@
-//! Reusable bounded native CPU scratch; output never succeeds with placeholder geometry.
-
 use super::{PreparationPayload, PreparedGeometry, PreparedResourceKey};
 use crate::ClientError;
 use engine::native::contracts::{KernelError, LodQuad, LodScratch, MeshQuad, MeshScratch};
@@ -103,7 +101,6 @@ impl NativePreparation {
                 }
                 let view = view.as_mesh_view();
                 if can_skip_meshing(&view).map_err(kernel_error)? {
-                    // Publishing an empty resource retires any previous geometry.
                     return PreparedGeometry::try_new(PreparedGeometry::Near(Vec::new()));
                 }
                 let scratch = self.near.as_mut().expect("initialized scratch");
@@ -139,8 +136,6 @@ impl NativePreparation {
     }
 }
 
-// The owner charges the entire bound before the first retained snapshot.
-// Revisions and predictions are inputs to compare, not separate cache keys.
 fn section_history<'a>(
     history: &'a mut VecDeque<(PreparedResourceKey, SceneLighting)>,
     key: &PreparedResourceKey,

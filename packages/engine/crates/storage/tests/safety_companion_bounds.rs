@@ -1,5 +1,3 @@
-//! Constructed companion saves reject unbounded aggregates before cloning.
-
 use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 

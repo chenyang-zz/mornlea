@@ -1,13 +1,3 @@
-//! Frozen planning snapshot registry: digest parity and lifecycle.
-//!
-//! Expected values mirror the frozen contract sources:
-//! `packages/shared/companion/snapshot_digest.go` (canonical JSON, SHA-256,
-//! byte bounds), `packages/shared/companion/snapshot_registry.go` (capacity 4,
-//! deadline-checked registration, uniform unavailability, deep-copy freeze),
-//! and `packages/shared/companion/terrain_projection.go` (dense data plane).
-//! Float spellings follow Go `encoding/json` for `float32`: `0.1` stays
-//! `0.1` and negative zero renders as `-0`, never `-0.0`.
-
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
@@ -24,7 +14,6 @@ use server::contracts::{
 };
 use storage::ItemStack;
 
-/// Step clock the harness can advance across registry expiry boundaries.
 struct StepClock {
     now: Mutex<Instant>,
 }
@@ -56,7 +45,6 @@ impl Clock for StepClock {
     }
 }
 
-/// Deterministic entropy mirroring the Go `snapshotTestEntropy` byte cycle.
 struct CycleEntropy {
     next: Mutex<u8>,
     fail: Mutex<bool>,
@@ -90,8 +78,6 @@ fn entropy() -> Arc<CycleEntropy> {
     })
 }
 
-/// Snapshot bearers must depend on operating-system entropy rather than
-/// observable process state, even when the entropy provider fails.
 #[test]
 fn system_entropy_uses_os_rng_without_predictable_fallback() {
     let source = include_str!("../../src/agent/snapshot.rs");
@@ -146,9 +132,6 @@ fn contains(haystack: &[u8], needle: &[u8]) -> bool {
         .any(|window| window == needle)
 }
 
-/// Dense terrain projection matching the Go `testSnapshot` data plane:
-/// origin `(-10, 57, -16)`, every column ready at height 64, grass at
-/// `(8, 63, -2)` and stone at `(6, 64, 0)`.
 fn fixture_terrain() -> SnapshotTerrain {
     let mut ready = vec![0u8; 137];
     for byte in ready.iter_mut().take(136) {
@@ -157,7 +140,6 @@ fn fixture_terrain() -> SnapshotTerrain {
     ready[136] = 0x01;
     let heights = vec![64i16; 1089];
     let mut blocks = vec![0u16; 18_513];
-    // Voxel `(dx * 17 + dy) * 33 + dz` relative to the projection origin.
     blocks[(18 * 17 + 6) * 33 + 14] = 4;
     blocks[(16 * 17 + 7) * 33 + 16] = 2;
     SnapshotTerrain::try_new(
@@ -170,8 +152,6 @@ fn fixture_terrain() -> SnapshotTerrain {
     .expect("fixture terrain")
 }
 
-/// Planning snapshot matching the Go `testSnapshot` field for field, so the
-/// golden digests below are cross-language byte equality checks.
 fn fixture_snapshot(source_tick: u64) -> PlanningSnapshot {
     let mut inventory = [ItemStack {
         item: 0,
@@ -299,8 +279,6 @@ fn digest_matches_go_goldens() {
         "terrain golden digest drift"
     );
 
-    // The `0.1f32` pitch spelling is the Go-compatible float form, and a
-    // terrain change alters the digest.
     assert!(
         contains(&canonical, b"\"pitch\":-0.1"),
         "missing Go float spelling"
@@ -313,8 +291,6 @@ fn digest_matches_go_goldens() {
 
 #[test]
 fn negative_zero_spelling_matches_go() {
-    // Negative zero must render as `-0`, matching Go `encoding/json`; a
-    // `-0.0` spelling would be serializer drift.
     let mut snapshot = fixture_snapshot(7);
     snapshot.companion.look = look(-0.0, 0.0);
     let (canonical, digest) = canonical_snapshot_digest(&snapshot).expect("digest");
@@ -411,7 +387,6 @@ fn four_then_five_expire_cancel() {
         )
         .expect("complete did not free capacity");
 
-    // Cancel fires the outstanding read lease while the record is live.
     let live = registry
         .lookup(&bearer(&registrations[1].capability))
         .expect("lookup live");
@@ -465,8 +440,6 @@ fn four_then_five_expire_cancel() {
 
 #[test]
 fn copy_and_source_tick_not_wire() {
-    // The registry freezes a deep copy: mutating the submitted value after
-    // registration never reaches the stored snapshot.
     let (start, clock) = StepClock::start();
     let entropy = entropy();
     let mut registry = test_registry(&clock, &entropy);
@@ -490,8 +463,6 @@ fn copy_and_source_tick_not_wire() {
     assert_eq!(lease.snapshot().exposed_blocks[0].block_id, 4);
     assert_eq!(lease.snapshot().chunk_revisions[0].revision, 7);
 
-    // `source_tick` is private correlation: two snapshots differing only in
-    // it share one digest, and the canonical bytes never name it.
     let (canonical, digest) = canonical_snapshot_digest(&fixture_snapshot(1)).expect("digest a");
     let (_, other) = canonical_snapshot_digest(&fixture_snapshot(2)).expect("digest b");
     assert_eq!(digest, other, "source_tick leaked into digest");
@@ -503,8 +474,6 @@ fn copy_and_source_tick_not_wire() {
 
 #[test]
 fn planning_status_digest_and_validation() {
-    // The task-status text enters the digest exactly; an empty status is a
-    // valid schema boundary.
     let mut planning = fixture_snapshot(3);
     planning.companion.task_status = SnapshotTaskStatusText::try_new("规划中".to_owned()).unwrap();
     let (canonical, digest) = canonical_snapshot_digest(&planning).expect("planning digest");
@@ -519,7 +488,6 @@ fn planning_status_digest_and_validation() {
     empty.companion.task_status = SnapshotTaskStatusText::try_new(String::new()).unwrap();
     canonical_snapshot_digest(&empty).expect("empty status valid");
 
-    // Structural violations fail closed instead of being silently fixed.
     let mut unordered = fixture_snapshot(3);
     unordered.exposed_blocks.swap(0, 1);
     assert!(
@@ -636,11 +604,6 @@ fn register_rejects_bad_identity_and_deadline() {
     }
 }
 
-// ---------------------------------------------------------------------------
-// Helpers local to this topic.
-// ---------------------------------------------------------------------------
-
-/// Renders raw capability bytes as unpadded base64url, the HTTP/MCP bearer.
 fn bearer(capability: &[u8]) -> String {
     const ALPHABET: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
     let mut text = String::with_capacity(43);

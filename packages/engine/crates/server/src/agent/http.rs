@@ -1,13 +1,7 @@
 //! Loopback Agent HTTP v1 client wire.
 //!
-//! The expected values are frozen by the HTTP v1 contract sources: the schema
-//! and goldens under `packages/contracts/companion-agent/http-v1/` and
-//! `packages/shared/companion/agent_client.go`. The wire is one request per
-//! connection against a loopback IP literal: no DNS, no proxy, no redirect
-//! follow, and no automatic retry; the fixed bearer credential is the only
-//! authentication. Every byte ceiling is inclusive at the limit and refused
-//! one byte past it, and a response is published only after the
-//! closed-schema decode and the exact request echo binding both pass.
+//! One request per connection against a loopback IP literal; no DNS, proxy,
+//! redirect following, or automatic retry.
 
 use std::io::{Read, Write};
 use std::net::{IpAddr, SocketAddr, TcpStream};
@@ -67,23 +61,17 @@ mod failures;
 pub use failures::error_failure;
 use failures::{plan_success_body_failure, stable_error_code};
 
-/// Outbound JSON body ceiling (256 KiB), mirroring the Go client's
-/// `AgentMaxRequestBodyBytes`.
+/// Inclusive outbound JSON body ceiling (256 KiB).
 pub const MAX_REQUEST_BODY_BYTES: usize = 262_144;
-/// Inbound JSON body ceiling (64 KiB), mirroring `AgentMaxResponseBodyBytes`.
+/// Inclusive inbound JSON body ceiling (64 KiB).
 pub const MAX_RESPONSE_BODY_BYTES: usize = 65_536;
-/// HTTP header ceiling (16 KiB) in both directions, mirroring
-/// `AgentMaxHeaderBytes`.
+/// Inclusive HTTP header ceiling (16 KiB) in both directions.
 pub const MAX_HEADER_BYTES: usize = 16_384;
 /// Fixed wire user agent so the header budget cannot drift with a default.
 pub const USER_AGENT: &str = "mornlea-companion-agent-http-v1";
 
-/// Business RPC bound, mirroring the Go planner's default 30 s timeout.
+/// Default business RPC timeout (30 s).
 pub const BUSINESS_RPC_TIMEOUT: Duration = Duration::from_secs(30);
-
-// ---------------------------------------------------------------------------
-// Endpoint and wire
-// ---------------------------------------------------------------------------
 
 /// The loopback HTTP client wire. One short-lived connection per RPC with
 /// `Connection: close`; failures surface as typed errors instead of a second
@@ -114,8 +102,6 @@ impl AgentHttpWire {
         })
     }
 
-    /// Builds the request head with the frozen header set and refuses heads
-    /// over the header ceiling.
     fn request_head(&self, route: &str, body_len: usize) -> Result<String, ServerError> {
         let content_length = body_len.to_string();
         let headers = [
@@ -146,7 +132,6 @@ impl AgentHttpWire {
         Ok(head)
     }
 
-    /// Remaining real time until the deadline, measured on this wire's clock.
     fn timeout_until(&self, deadline: Deadline) -> Result<Duration, ServerError> {
         if self.closed.load(Ordering::SeqCst) {
             return Err(unavailable());
@@ -174,8 +159,6 @@ impl AgentWire for AgentHttpWire {
         let route = route_of(&request)?;
         let body = request_body(&request)?;
         let head = self.request_head(route, body.len())?;
-        // A single loopback connect attempt uses the same short syscall
-        // slice as response I/O, so retirement never waits a business timeout.
         let timeout = self.timeout_until(deadline)?.min(Duration::from_millis(20));
         let mut stream = TcpStream::connect_timeout(&self.endpoint.socket_address(), timeout)
             .map_err(|_| unavailable())?;
@@ -190,12 +173,9 @@ impl AgentWire for AgentHttpWire {
         io.write_all(&outbound)?;
         let response = read_http_response(&mut io)?;
         let status = response.status;
-        // A 3xx never redirects: the boundary forbids following, so a
-        // redirect status is a wire failure.
         if (300..400).contains(&status) {
             return Err(unavailable());
         }
-        // Exactly one Content-Type value, exactly application/json.
         let content_types: Vec<&str> = response
             .headers
             .iter()

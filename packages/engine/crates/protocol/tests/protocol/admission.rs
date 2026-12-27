@@ -1,51 +1,19 @@
-//! Structural negotiation and pure admission for the inbound handshake and
-//! login path.
-//!
-//! This suite is the Rust half of the node's paired evidence: the Go login
-//! driver observes the same named cases in
-//! `packages/shared/network/protocol_admission_oracle_test.go` through the real
-//! `BeginServerLogin` decision. The case identities below are the same strings
-//! the Go table carries, so a reviewer can match them one to one.
-//!
-//! The split under test is the architectural contract: `decode_inbound`
-//! applies only the structural rules and keeps the peer's raw fields, and
-//! `validate_hello` / `admit_login` own every policy decision. A decoder that
-//! refused a semantically invalid record would destroy the record the peer has
-//! to be answered about, so every rejection here names the function that owns
-//! it.
-
 use protocol::{
     AdmittedLogin, InboundLoginStart, LoginAdmissionError, LoginStart, MAX_SMALL_PAYLOAD_BYTES,
     ProtocolError, admit_login,
 };
 
-/// `login-zero-id-distance-one`: an all-zero identity together with an
-/// out-of-domain distance, which must report the identity rule.
 const CASE_LOGIN_ZERO_ID_DISTANCE_ONE: &str = "login-zero-id-distance-one";
-/// `login-distance-one`: a valid identity and name with the distance one below
-/// the published interval.
 const CASE_LOGIN_DISTANCE_ONE: &str = "login-distance-one";
-/// `login-distance-65`: the same record one above the published interval.
 const CASE_LOGIN_DISTANCE_65: &str = "login-distance-65";
-/// `login-name-trimmed`: a name the pinned whitespace set trims into a
-/// canonical name, whose declared distance must survive admission unchanged.
 const CASE_LOGIN_NAME_TRIMMED: &str = "login-name-trimmed";
-/// `login-long-raw-name`: 128 leading spaces plus `Alice`, admitted by the Go
-/// driver because the canonical byte bound applies after the trim.
 const CASE_LOGIN_LONG_RAW_NAME: &str = "login-long-raw-name";
-/// `login-33-scalars`: a name of 33 scalars after trim.
 const CASE_LOGIN_33_SCALARS: &str = "login-33-scalars";
-/// `login-control-character`: a name carrying the control scalar U+0001.
 const CASE_LOGIN_CONTROL_CHARACTER: &str = "login-control-character";
-/// `login-missing-distance`: a login start whose trailing distance byte is
-/// absent.
 const CASE_LOGIN_MISSING_DISTANCE: &str = "login-missing-distance";
-/// `login-trailing-byte`: a login start followed by one excess byte.
 const CASE_LOGIN_TRAILING_BYTE: &str = "login-trailing-byte";
-/// `login-invalid-utf8-name`: a name field that is not valid UTF-8.
 const CASE_LOGIN_INVALID_UTF8_NAME: &str = "login-invalid-utf8-name";
 
-/// A well-formed UUIDv4: version nibble 4, variant bits 10.
 fn valid_uuidv4() -> [u8; 16] {
     let mut bytes = [0u8; 16];
     for (index, slot) in bytes.iter_mut().enumerate() {
@@ -56,8 +24,6 @@ fn valid_uuidv4() -> [u8; 16] {
     bytes
 }
 
-/// Builds the LoginStart payload the Go inbound decoder reads: 16 identity
-/// bytes, a canonical length-prefixed name, and the trailing distance byte.
 fn login_payload(player_id: [u8; 16], name: &[u8], view_distance: u8) -> Vec<u8> {
     let mut payload = player_id.to_vec();
     payload.extend(protocol::encode_uvarint(
@@ -73,8 +39,6 @@ fn admit(payload: &[u8]) -> Result<AdmittedLogin, LoginAdmissionError> {
     admit_login(inbound)
 }
 
-/// The identity rule is decided before the view-distance rule, which is what
-/// the Go driver's `LoginInvalidIdentity` answer encodes.
 #[test]
 fn login_identity_is_decided_before_view_distance() {
     let payload = login_payload([0u8; 16], b"Alice", 1);
@@ -122,10 +86,6 @@ fn login_name_is_trimmed_by_the_pinned_set_and_keeps_the_distance() {
     assert_eq!(admitted.view_distance(), 2);
 }
 
-/// The canonical byte bound applies after the pinned trim, so a raw name of 128
-/// leading spaces plus five scalars is admitted with the trimmed result. The
-/// payload stays far inside the 64 KiB small-payload ceiling, which is the
-/// size bound the structural decoder does enforce.
 #[test]
 fn login_long_raw_name_trims_into_a_canonical_name() {
     let raw = format!("{}Alice", " ".repeat(128));
@@ -194,8 +154,6 @@ fn login_invalid_utf8_name_is_a_structural_rejection() {
     );
 }
 
-/// An oversized payload is refused before any field is read, matching the Go
-/// decoder's small-payload ceiling check.
 #[test]
 fn login_payload_over_the_small_ceiling_is_a_size_refusal_before_any_field() {
     let mut payload = login_payload(valid_uuidv4(), b"Alice", 2);
@@ -210,8 +168,6 @@ fn login_payload_over_the_small_ceiling_is_a_size_refusal_before_any_field() {
     );
 }
 
-/// The inbound form is a plain owned value: it can be moved into admission
-/// without borrowing the payload it was decoded from.
 #[test]
 fn inbound_login_start_keeps_the_raw_fields_admission_reads() {
     let payload = login_payload(valid_uuidv4(), b"  Alice  ", 2);

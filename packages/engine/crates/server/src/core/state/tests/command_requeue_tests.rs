@@ -12,7 +12,6 @@ fn envelope(sequence: u64) -> CommandEnvelope {
     .unwrap()
 }
 
-/// A full queue of `count` envelopes under a `cap` command limit.
 fn queue(cap: usize, count: u64) -> AuthorityState {
     let mut state = AuthorityState::try_new(
         ServerLimits::try_new(8, cap, 512, 64, 64, 1_048_576).unwrap(),
@@ -42,9 +41,6 @@ fn requeue_at_the_limit_restores_the_taken_suffix() {
     );
 }
 
-/// Returning more envelopes than were taken breaks the queue bound: debug
-/// builds stop on the assertion, release builds fail with an internal
-/// error instead of silently leaving an over-full queue.
 #[test]
 #[cfg_attr(
     debug_assertions,

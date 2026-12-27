@@ -43,7 +43,6 @@ impl Write for Writer {
         Ok(())
     }
 }
-// Scripted writes prove queue ownership and ordering, not kernel failures.
 #[test]
 fn prepared_partial_interrupted_would_block_keeps_identity_and_exact_suffix() {
     let owner = frame();
@@ -68,7 +67,6 @@ fn prepared_partial_interrupted_would_block_keeps_identity_and_exact_suffix() {
         panic!("prepared lane lost");
     };
     assert_eq!(held.packet_key(), key);
-    // Later control traffic appends behind the unchanged prepared suffix.
     queue.push_back(Queued::Core(vec![42]));
     let result = drain_queue(&mut writer, &mut queue, &mut head);
     assert_eq!(result.sent_core, 1);
@@ -166,7 +164,6 @@ impl Clock for StepClock {
         1000
     }
 }
-// Immediate loads only control the private handoff; actual disk proof is separate.
 struct ImmediateLoads;
 impl PlayerLoadPort for ImmediateLoads {
     fn start(&mut self, _: PlayerId, _: Deadline) -> Result<LoginTicket, ServerError> {

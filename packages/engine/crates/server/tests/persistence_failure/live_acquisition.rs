@@ -1,4 +1,3 @@
-//! Actual providers followed through the authoritative Acquire row.
 use domain::{ChunkPos, Dimension};
 use server::store::{
     disk::{DiskOptions, DiskStore},

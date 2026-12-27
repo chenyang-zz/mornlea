@@ -1,11 +1,5 @@
 use super::*;
 
-/// One passive mob the subscriber can newly see.
-///
-/// The record is the complete body of one passive mob at the tick it entered
-/// the subscribed chunks. It carries no kind because a passive mob has no
-/// behaviour category to publish, which is why the hostile record names one
-/// and this one does not.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PassiveSpawnRecord {
     id: PassiveId,
@@ -15,7 +9,6 @@ pub struct PassiveSpawnRecord {
     health: u8,
 }
 
-/// Parts of one passive spawn record.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PassiveSpawnRecordParts {
     pub id: PassiveId,
@@ -26,13 +19,7 @@ pub struct PassiveSpawnRecordParts {
 }
 
 impl PassiveSpawnRecord {
-    /// Wraps one passive spawn, checking dimension, yaw and health in that
-    /// order.
-    ///
-    /// The rules and the order are the hostile spawn's: the overworld alone,
-    /// then a finite yaw (`NonFiniteRotation`), then health inside
-    /// `1..=MAX_HEALTH` (`InvalidSurvivalValue`). Identity and position
-    /// finiteness are already enforced by the checked parts.
+    /// Checks dimension (overworld), finite yaw, and health in `1..=MAX_HEALTH`.
     pub fn try_new(parts: PassiveSpawnRecordParts) -> Result<Self, DomainError> {
         if parts.dimension != Dimension::OVERWORLD {
             return Err(DomainError::InvalidDimension);
@@ -73,10 +60,6 @@ impl PassiveSpawnRecord {
     }
 }
 
-/// One passive mob's body at one tick inside a visibility batch.
-///
-/// The record omits the enclosing tick and the dimension for the same
-/// reasons the hostile state record does.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PassiveStateRecord {
     id: PassiveId,
@@ -86,7 +69,6 @@ pub struct PassiveStateRecord {
     health: u8,
 }
 
-/// Parts of one passive state record.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PassiveStateRecordParts {
     pub id: PassiveId,
@@ -97,11 +79,7 @@ pub struct PassiveStateRecordParts {
 }
 
 impl PassiveStateRecord {
-    /// Wraps one passive state record, checking yaw then health.
-    ///
-    /// The rules and the order are the hostile state's: a finite yaw reports
-    /// `NonFiniteRotation` before an out-of-range health reports
-    /// `InvalidSurvivalValue`.
+    /// Checks finite yaw and health in `1..=MAX_HEALTH`.
     pub fn try_new(parts: PassiveStateRecordParts) -> Result<Self, DomainError> {
         if !parts.yaw.is_finite() {
             return Err(DomainError::NonFiniteRotation);
@@ -139,11 +117,6 @@ impl PassiveStateRecord {
     }
 }
 
-/// One passive mob that left the subscriber's visibility.
-///
-/// Unlike a hostile despawn this record carries a reason, because the Go
-/// packet publishes the closed vanished/died pair: a client shows a death
-/// differently from a quiet removal.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct PassiveDespawnRecord {
     id: PassiveId,
@@ -151,12 +124,6 @@ pub struct PassiveDespawnRecord {
 }
 
 impl PassiveDespawnRecord {
-    /// Wraps one passive despawn record.
-    ///
-    /// Construction is total because every part is already a checked domain
-    /// value: the identity is a nonzero `PassiveId` and the reason one of
-    /// the two closed variants, which together are the whole Go
-    /// `PassiveDespawnRecord.validate` rule.
     pub fn new(id: PassiveId, reason: PassiveDespawnReason) -> Self {
         Self { id, reason }
     }
@@ -170,14 +137,12 @@ impl PassiveDespawnRecord {
     }
 }
 
-/// Parts of one passive spawn batch.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PassiveSpawnParts {
     pub server_tick: u64,
     pub spawns: Box<[PassiveSpawnRecord]>,
 }
 
-/// The spawn batch for the passive mobs entering a subscriber's visibility.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PassiveSpawn {
     server_tick: u64,
@@ -185,14 +150,7 @@ pub struct PassiveSpawn {
 }
 
 impl PassiveSpawn {
-    /// Wraps one batch, checking the work cap, emptiness and strict identity
-    /// order in that order.
-    ///
-    /// Every record is already a validated `PassiveSpawnRecord`, so this
-    /// constructor owns only the shared batch relations. The 64-record packet
-    /// maximum is a transport budget the protocol layer applies, the
-    /// submitted order is preserved with no copy or sort, and a zero tick is
-    /// admitted.
+    /// Rejects batches above `MAX_SEMANTIC_BATCH_RECORDS`, empty batches, or non-increasing IDs.
     pub fn try_new(parts: PassiveSpawnParts) -> Result<Self, DomainError> {
         if parts.spawns.len() > crate::MAX_SEMANTIC_BATCH_RECORDS {
             return Err(DomainError::BatchTooLarge);
@@ -213,20 +171,17 @@ impl PassiveSpawn {
         self.server_tick
     }
 
-    /// The batch's records in the order the authority published them.
     pub fn spawns(&self) -> &[PassiveSpawnRecord] {
         &self.spawns
     }
 }
 
-/// Parts of one passive state batch.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PassiveStateParts {
     pub server_tick: u64,
     pub states: Box<[PassiveStateRecord]>,
 }
 
-/// The per-tick body batch for the passive mobs one subscriber can see.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PassiveState {
     server_tick: u64,
@@ -234,14 +189,7 @@ pub struct PassiveState {
 }
 
 impl PassiveState {
-    /// Wraps one batch, applying the same cap, emptiness and strict identity
-    /// order sequence as the other passive batches.
-    ///
-    /// Every record is already a validated `PassiveStateRecord`, and the
-    /// 64-record packet maximum stays a transport budget in the protocol
-    /// layer, so the relations this constructor owns are exactly the shared
-    /// batch ones. Submitted order is preserved with no copy or sort, and a
-    /// zero tick is admitted.
+    /// Rejects batches above `MAX_SEMANTIC_BATCH_RECORDS`, empty batches, or non-increasing IDs.
     pub fn try_new(parts: PassiveStateParts) -> Result<Self, DomainError> {
         if parts.states.len() > crate::MAX_SEMANTIC_BATCH_RECORDS {
             return Err(DomainError::BatchTooLarge);
@@ -262,20 +210,17 @@ impl PassiveState {
         self.server_tick
     }
 
-    /// The batch's records in the order the authority published them.
     pub fn states(&self) -> &[PassiveStateRecord] {
         &self.states
     }
 }
 
-/// Parts of one passive despawn batch.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct PassiveDespawnParts {
     pub server_tick: u64,
     pub despawns: Box<[PassiveDespawnRecord]>,
 }
 
-/// The despawn batch for the passive mobs leaving a subscriber's visibility.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct PassiveDespawn {
     server_tick: u64,
@@ -283,14 +228,7 @@ pub struct PassiveDespawn {
 }
 
 impl PassiveDespawn {
-    /// Wraps one batch, applying the same cap, emptiness and strict identity
-    /// order sequence as the other passive batches.
-    ///
-    /// Every record is already a checked `PassiveDespawnRecord`, and the
-    /// 64-record packet maximum stays a transport budget in the protocol
-    /// layer, so the relations this constructor owns are exactly the shared
-    /// batch ones. Submitted order is preserved with no copy or sort, and a
-    /// zero tick is admitted.
+    /// Rejects batches above `MAX_SEMANTIC_BATCH_RECORDS`, empty batches, or non-increasing IDs.
     pub fn try_new(parts: PassiveDespawnParts) -> Result<Self, DomainError> {
         if parts.despawns.len() > crate::MAX_SEMANTIC_BATCH_RECORDS {
             return Err(DomainError::BatchTooLarge);
@@ -315,7 +253,6 @@ impl PassiveDespawn {
         self.server_tick
     }
 
-    /// The batch's records in the order the authority published them.
     pub fn despawns(&self) -> &[PassiveDespawnRecord] {
         &self.despawns
     }

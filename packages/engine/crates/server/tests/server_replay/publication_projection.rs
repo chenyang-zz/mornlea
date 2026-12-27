@@ -1,13 +1,3 @@
-//! Per-tick publication projection cases.
-//!
-//! These tests pin the tick-end projection that constructs the visibility and
-//! record event families beside the existing private player observation: the
-//! frozen family order inside one tick, the exact payloads built through the
-//! same checked domain constructors the projection uses, the resync provider
-//! leg, the chat addressing outcomes, and the refusal boundaries (chunks that
-//! are not Ready, resyncs outside interest, refused commands, and the chat
-//! queue ceiling).
-
 use domain::{
     self, BlockChange, BlockPos, ChatBody, ChatEvent, ChatEventParts, ChatIntent, ChunkPos,
     Command, CommandText, CompanionDespawn, CompanionId, CompanionName, CompanionSpawn,
@@ -225,8 +215,6 @@ fn air_chunk() -> Chunk {
     }
 }
 
-/// Writes one block cell into a compact chunk, converting the touched section
-/// to direct storage the way the container fixtures do.
 fn set_cell(chunk: &mut Chunk, pos: BlockPos, block: u16) {
     let index = domain::chunk_block_index(pos) as usize;
     let section = &mut chunk.sections[index / 4096];
@@ -242,7 +230,6 @@ fn set_cell(chunk: &mut Chunk, pos: BlockPos, block: u16) {
     section.packed[(index % 4096) / 4] |= u64::from(block) << ((index % 4) * 15);
 }
 
-/// A walkable chunk: one grass layer at y 64 across the whole column.
 fn ground_chunk() -> Chunk {
     let mut chunk = air_chunk();
     for x in 0..16 {
@@ -253,7 +240,6 @@ fn ground_chunk() -> Chunk {
     chunk
 }
 
-/// Installs one active chest slot at the given cell and returns its reference.
 fn chest_in_chunk(chunk: &mut Chunk, pos: BlockPos, items: [StorageStack; 27]) -> ContainerRef {
     set_cell(chunk, pos, 11);
     let index = domain::chunk_block_index(pos) as u32;
@@ -272,7 +258,6 @@ fn chest_in_chunk(chunk: &mut Chunk, pos: BlockPos, items: [StorageStack; 27]) -
     .unwrap()
 }
 
-/// Installs one active furnace slot at the given cell and returns its reference.
 #[allow(clippy::too_many_arguments)]
 fn furnace_in_chunk(
     chunk: &mut Chunk,
@@ -305,8 +290,6 @@ fn furnace_in_chunk(
     .unwrap()
 }
 
-/// Stages fixtures between production ticks on a context seeded from the
-/// committed residents, so every existing lane survives the round trip.
 fn stage(state: &mut AuthorityState, stage: impl FnOnce(&mut TickContext<'_>)) {
     let mut context = TickContext::restage(state, TickBudget::full());
     stage(&mut context);
@@ -333,8 +316,6 @@ fn companion_id(tag: u8) -> CompanionId {
     CompanionId::try_from_bytes(uuid(tag)).unwrap()
 }
 
-/// The deterministic published companion name: `companion-` plus the
-/// lowercase hex of the identity's first eight bytes.
 fn derived_name(id: CompanionId) -> String {
     let mut text = String::from("companion-");
     for byte in &id.bytes()[..8] {
@@ -343,24 +324,20 @@ fn derived_name(id: CompanionId) -> String {
     text
 }
 
-/// The configured chat companion: real identity tag 9 with the name `U+963F U+6728`.
 fn amu_id() -> CompanionId {
     companion_id(9)
 }
 
-/// The configured chat name `U+963F U+6728`.
 fn amu_name() -> CompanionName {
     CompanionName::try_from_canonical("阿木".to_owned()).unwrap()
 }
 
-/// Registers the configured `U+963F U+6728` companion before the first tick.
 fn configure_amu(state: &mut AuthorityState) {
     state
         .configure_companion_chat(&[(amu_id(), amu_name())])
         .unwrap();
 }
 
-/// A second configured companion for independent-bound probes.
 fn second_pair() -> (CompanionId, CompanionName) {
     (
         companion_id(10),
@@ -368,7 +345,6 @@ fn second_pair() -> (CompanionId, CompanionName) {
     )
 }
 
-/// A neutral companion runtime with provider-owned attempt 7 and no task.
 fn companion_chat_runtime(id: CompanionId) -> ActorRuntime {
     ActorRuntime {
         drag: None,
@@ -399,7 +375,6 @@ fn companion_chat_runtime(id: CompanionId) -> ActorRuntime {
     }
 }
 
-/// Stages one active companion actor with a neutral companion runtime.
 fn stage_companion_with_runtime(state: &mut AuthorityState, id: CompanionId, position: [f32; 3]) {
     stage(state, |context| {
         context
@@ -411,7 +386,6 @@ fn stage_companion_with_runtime(state: &mut AuthorityState, id: CompanionId, pos
     });
 }
 
-/// A checked terminal-follow plan for the issuer's player identity.
 fn follow_plan(player: PlayerId) -> AgentPlan {
     AgentPlan::try_new(
         "跟随我".to_owned(),
@@ -420,7 +394,6 @@ fn follow_plan(player: PlayerId) -> AgentPlan {
     .unwrap()
 }
 
-/// A checked finite plan with no terminal follow.
 fn finite_plan() -> AgentPlan {
     AgentPlan::try_new(
         "前进".to_owned(),
@@ -429,7 +402,6 @@ fn finite_plan() -> AgentPlan {
     .unwrap()
 }
 
-/// One companion action envelope naming an explicit task generation.
 fn chat_envelope(
     id: CompanionId,
     generation: u64,
@@ -450,7 +422,6 @@ fn chat_envelope(
     .unwrap()
 }
 
-/// Every broadcast chat event in one publication, in publication order.
 fn broadcast_chats(publication: &server::contracts::TickPublication) -> Vec<domain::ChatEvent> {
     publication
         .events
@@ -463,7 +434,6 @@ fn broadcast_chats(publication: &server::contracts::TickPublication) -> Vec<doma
         .collect()
 }
 
-/// Every chat event in one publication regardless of recipient, in order.
 fn all_chats(publication: &server::contracts::TickPublication) -> Vec<domain::ChatEvent> {
     publication
         .events
@@ -475,10 +445,6 @@ fn all_chats(publication: &server::contracts::TickPublication) -> Vec<domain::Ch
         .collect()
 }
 
-/// Every chat event addressed to one session, in publication order.
-///
-/// Returns owned clones (test-only, bounded by the 256 intake ceiling) so
-/// callers can borrow the temporary session view without escaping it.
 fn session_chats(events: &[Event]) -> Vec<ChatEvent> {
     events
         .iter()
@@ -489,8 +455,6 @@ fn session_chats(events: &[Event]) -> Vec<ChatEvent> {
         .collect()
 }
 
-/// Asserts one sender-only rejection: the exact body at one monotonic id,
-/// session-only delivery, chat-quiet observers, and no broadcast fact.
 fn assert_sender_only_rejection(
     publication: &server::contracts::TickPublication,
     sender: SessionKey,
@@ -618,8 +582,6 @@ fn passive_actor(id: u64, position: [f32; 3]) -> ActorRecord {
     .unwrap()
 }
 
-/// The neutral passive runtime the combat settlement row requires: an
-/// inactive graze lane at home beside the spawn column.
 fn passive_runtime(id: PassiveId) -> ActorRuntime {
     ActorRuntime {
         drag: None,
@@ -686,7 +648,6 @@ fn item_array<const N: usize>(filled: &[(usize, u16, u8)]) -> [ItemStack; N] {
     slots
 }
 
-/// One tick's events addressed to one session, in publication order.
 fn events_for(publication: &server::contracts::TickPublication, session: SessionKey) -> Vec<Event> {
     publication
         .events
@@ -696,7 +657,6 @@ fn events_for(publication: &server::contracts::TickPublication, session: Session
         .collect()
 }
 
-/// The first event of one variant addressed to one session.
 fn find_event(events: &[Event], predicate: impl Fn(&Event) -> bool) -> Option<&Event> {
     events.iter().find(|event| predicate(event))
 }
@@ -719,8 +679,6 @@ fn submit_chat(state: &mut AuthorityState, session: SessionKey, text: &str) {
         .unwrap();
 }
 
-/// Seeds the shared world fixture: the day environment, the standing ground
-/// chunk under the spawn column, and no other residents.
 fn seed_world(state: &mut AuthorityState) {
     stage(state, |context| {
         context
@@ -732,20 +690,16 @@ fn seed_world(state: &mut AuthorityState) {
     });
 }
 
-/// projection::idle_authority_publishes_nothing — no active sessions, one
-/// advance_tick, publication.events is empty.
 #[test]
 fn projection_idle_authority_publishes_nothing() {
     let mut state = authority();
     let publication = state.advance_tick(TickBudget::full()).unwrap();
     assert!(publication.events.is_empty());
-    // A prepared-only session is not an admitted observer either.
     let _ = state
         .prepare(admitted(1, "Ada"), TransportKind::Memory)
         .unwrap();
     let publication = state.advance_tick(TickBudget::full()).unwrap();
     assert!(publication.events.is_empty());
-    // A retired session keeps the projection silent.
     let session = state
         .prepare(admitted(2, "Bo"), TransportKind::Memory)
         .unwrap();
@@ -754,16 +708,12 @@ fn projection_idle_authority_publishes_nothing() {
     assert!(publication.events.is_empty());
 }
 
-/// projection::remote_lifecycle_spawn_states_despawn_order — two logged-in
-/// players staged in the same area exchange spawn, state and despawn events in
-/// the frozen family order, and a distant peer never spawns.
 #[test]
 fn projection_remote_lifecycle_spawn_states_despawn_order() {
     let mut state = authority();
     seed_world(&mut state);
     let first = login(&mut state, 1, "Ada", [0.5, 65.0, 0.5], 0.0, 0.0);
     let second = login(&mut state, 2, "Ben", [4.5, 65.0, 4.5], 0.75, -0.25);
-    // Tick A: each observer sees the other spawn, no state batch yet.
     let tick_a = state.advance_tick(TickBudget::full()).unwrap();
     let first_events = events_for(&tick_a, first);
     let expected_spawn = RemotePlayerSpawn::new(RemotePlayerSpawnParts {
@@ -791,7 +741,6 @@ fn projection_remote_lifecycle_spawn_states_despawn_order() {
             .iter()
             .any(|event| matches!(event, Event::RemotePlayerStates(_)))
     );
-    // The snapshot precedes the spawn inside tick A.
     let snapshot = first_events
         .iter()
         .position(|event| matches!(event, Event::ChunkSnapshot(_)))
@@ -801,7 +750,6 @@ fn projection_remote_lifecycle_spawn_states_despawn_order() {
         .position(|event| matches!(event, Event::RemotePlayerSpawn(_)))
         .unwrap();
     assert!(snapshot < spawn);
-    // Tick B: no motion, so both persist with one exact state batch.
     let tick_b = state.advance_tick(TickBudget::full()).unwrap();
     let first_events = events_for(&tick_b, first);
     let expected_state = RemotePlayerStates::try_new(domain::RemotePlayerStatesParts {
@@ -824,8 +772,6 @@ fn projection_remote_lifecycle_spawn_states_despawn_order() {
         Some(&Event::RemotePlayerStates(expected_state)),
         "one exact persisting state batch and no second spawn"
     );
-    // Move the second player far away and stage one newly ready chunk: the
-    // same tick must order despawn before snapshot.
     stage(&mut state, |context| {
         let mut actor = context
             .read()
@@ -864,7 +810,6 @@ fn projection_remote_lifecycle_spawn_states_despawn_order() {
             .iter()
             .any(|event| matches!(event, Event::RemotePlayerStates(_)))
     );
-    // A distant third player never becomes visible to the first observer.
     let _far = login(&mut state, 3, "Cleo", [200.5, 65.0, 0.5], 0.0, 0.0);
     for _ in 0..2 {
         let publication = state.advance_tick(TickBudget::full()).unwrap();
@@ -876,7 +821,6 @@ fn projection_remote_lifecycle_spawn_states_despawn_order() {
             ))
         );
     }
-    // The projection families all precede the private player observation.
     let publication = state.advance_tick(TickBudget::full()).unwrap();
     for event in publication.events.iter() {
         if matches!(event.event(), Event::PlayerState(_)) {
@@ -899,9 +843,6 @@ fn projection_remote_lifecycle_spawn_states_despawn_order() {
     }
 }
 
-/// projection::companion_lifecycle_spawn_states_despawn — one companion near
-/// the player publishes its derived-name spawn, a static state batch, and a
-/// despawn when the observer's interest exits.
 #[test]
 fn projection_companion_lifecycle_spawn_states_despawn() {
     let mut state = authority();
@@ -960,7 +901,6 @@ fn projection_companion_lifecycle_spawn_states_despawn() {
         find_event(&events, |event| matches!(event, Event::CompanionStates(_))),
         Some(&Event::CompanionStates(expected_states))
     );
-    // Move the observer's interest away: the companion leaves visibility.
     stage(&mut state, |context| {
         let mut actor = context
             .read()
@@ -987,10 +927,6 @@ fn projection_companion_lifecycle_spawn_states_despawn() {
     );
 }
 
-/// projection::chunk_snapshot_then_block_changes_then_forget — the first Ready
-/// contact publishes the exact column, later writes publish contiguous deltas,
-/// a late subscriber gets one snapshot instead of a delta, and leaving
-/// interest forgets the exact sorted column list.
 #[test]
 fn projection_chunk_snapshot_then_block_changes_then_forget() {
     let mut state = authority();
@@ -1024,7 +960,6 @@ fn projection_chunk_snapshot_then_block_changes_then_forget() {
     }
     assert_eq!(snapshot.sections()[0].block_at(0), Some(0));
 
-    // One placed block becomes one exact contiguous delta.
     submit(
         &mut state,
         first,
@@ -1053,8 +988,6 @@ fn projection_chunk_snapshot_then_block_changes_then_forget() {
         Some(&Event::BlockChanges(expected))
     );
 
-    // A late subscriber first sees the chunk after two revision steps: the
-    // first contact is a snapshot, and the next write is a contiguous delta.
     submit(
         &mut state,
         first,
@@ -1106,7 +1039,6 @@ fn projection_chunk_snapshot_then_block_changes_then_forget() {
         Some(&Event::BlockChanges(expected))
     );
 
-    // Both observers see one more contiguous delta after the late snapshot.
     submit(
         &mut state,
         first,
@@ -1137,7 +1069,6 @@ fn projection_chunk_snapshot_then_block_changes_then_forget() {
         );
     }
 
-    // Leaving interest forgets the exact sorted column list.
     stage(&mut state, |context| {
         let mut actor = context
             .read()
@@ -1170,7 +1101,6 @@ fn projection_chunk_snapshot_then_block_changes_then_forget() {
     );
 }
 
-/// Collects chunk columns in the x-then-z order the forget batch carries.
 #[derive(Default)]
 struct BTreeColumnOrder(Vec<ChunkPos>);
 
@@ -1181,18 +1111,12 @@ impl BTreeColumnOrder {
     }
 }
 
-/// projection::resync_replies_full_snapshot_and_ignores_have_revision — each
-/// provider resync re-sends the full current snapshot before ordinary
-/// first-sends, HaveRevision is ignored, and out-of-interest or unready
-/// requests produce no event while still consuming their sequence.
 #[test]
 fn projection_resync_replies_full_snapshot_and_ignores_have_revision() {
     let mut state = authority();
     seed_world(&mut state);
     let session = login(&mut state, 1, "Ada", [0.5, 65.0, 0.5], 0.0, 0.0);
     let _ = state.advance_tick(TickBudget::full()).unwrap();
-    // One newly ready chunk beside the resync target, staged after the first
-    // contact so the same tick carries one resync and one first send.
     stage(&mut state, |context| {
         context.preload_ready_chunk(
             ReadyChunk::try_new(chunk_key(1, 0), 1, 1, ground_chunk()).unwrap(),
@@ -1234,7 +1158,6 @@ fn projection_resync_replies_full_snapshot_and_ignores_have_revision() {
     assert_eq!(snapshots[0].chunk(), ChunkPos::new(0, 0));
     assert_eq!(snapshots[0].revision(), 1);
     assert_eq!(snapshots[1].chunk(), ChunkPos::new(1, 0));
-    // A second resync with a different HaveRevision replies the same payload.
     submit(
         &mut state,
         session,
@@ -1269,9 +1192,6 @@ fn projection_resync_replies_full_snapshot_and_ignores_have_revision() {
     });
 }
 
-/// projection::hostile_lifecycle_events — one staged hostile becomes visible
-/// with an exact spawn record, persists with one exact state batch, and its
-/// death leaves only the despawn.
 #[test]
 fn projection_hostile_lifecycle_events() {
     let mut state = authority();
@@ -1310,7 +1230,6 @@ fn projection_hostile_lifecycle_events() {
             .iter()
             .any(|event| matches!(event, Event::HostileState(_)))
     );
-    // Tick B: the persisting body batch reflects the settled actor record.
     let tick_b = state.advance_tick(TickBudget::full()).unwrap();
     let events = events_for(&tick_b, session);
     let body = state
@@ -1340,7 +1259,6 @@ fn projection_hostile_lifecycle_events() {
         find_event(&events, |event| matches!(event, Event::HostileState(_))),
         Some(&Event::HostileState(expected))
     );
-    // Death: the actor leaves the visible set, so only the despawn remains.
     stage(&mut state, |context| {
         let mut actor = context
             .read()
@@ -1369,8 +1287,6 @@ fn projection_hostile_lifecycle_events() {
     );
 }
 
-/// projection::passive_lifecycle_events — the same three shapes for a staged
-/// cow, with the died despawn reason for the death-settlement removal.
 #[test]
 fn projection_passive_lifecycle_events() {
     let mut state = authority();
@@ -1464,11 +1380,6 @@ fn projection_passive_lifecycle_events() {
     );
 }
 
-/// projection::passive_death_beats_simultaneous_view_exit — a killed cow and
-/// a living cow both leave the observer's interest in the same tick: the
-/// death publishes Died, the live exit publishes Vanished, both records ride
-/// one ascending batch, a session that never observed them sees no despawn,
-/// and the next tick repeats nothing.
 #[test]
 fn projection_passive_death_beats_simultaneous_view_exit() {
     let mut state = authority();
@@ -1506,8 +1417,6 @@ fn projection_passive_death_beats_simultaneous_view_exit() {
             .any(|event| matches!(event, Event::PassiveDespawn(_))),
         "the distant session observes neither cow"
     );
-    // Between ticks the observer walks out of interest while one cow dies:
-    // death wins the simultaneous exit for the killed cow only.
     stage(&mut state, |context| {
         let mut gone = context
             .read()
@@ -1550,7 +1459,6 @@ fn projection_passive_death_beats_simultaneous_view_exit() {
             .any(|event| matches!(event, Event::PassiveDespawn(_))),
         "only sessions that previously observed them see the despawn"
     );
-    // The follow-up tick repeats neither record.
     let tick_c = state.advance_tick(TickBudget::full()).unwrap();
     assert!(
         !events_for(&tick_c, observer)
@@ -1560,16 +1468,9 @@ fn projection_passive_death_beats_simultaneous_view_exit() {
     );
 }
 
-/// projection::passive_quiet_fallout_reports_vanished — a cow staged just
-/// above the world floor with a downward velocity falls through it under the
-/// real movement kernel: the producer marks the quiet removal, so the despawn
-/// publishes Vanished rather than Died, exactly once.
 #[test]
 fn projection_passive_quiet_fallout_reports_vanished() {
     let mut state = authority();
-    // Managed acquisition for the standing column: tick 0 installs it Ready
-    // so the real movement kernel falls through open air instead of
-    // colliding with an unmanaged sparse cell at the floor.
     state.enable_live_chunks().unwrap();
     stage(&mut state, |context| {
         context
@@ -1649,8 +1550,6 @@ fn projection_passive_quiet_fallout_reports_vanished() {
         )),
         "the falling cow is visible for one tick before it crosses the floor"
     );
-    // The kernel crosses the floor within a bounded fall; the first despawn
-    // naming this cow carries vanished, never died.
     let mut vanished = false;
     for _ in 0..40 {
         let publication = state.advance_tick(TickBudget::full()).unwrap();
@@ -1689,8 +1588,6 @@ fn projection_passive_quiet_fallout_reports_vanished() {
     );
 }
 
-/// projection::projectile_lifecycle_events — one staged projectile publishes
-/// its exact spawn, its moved flight body, and its age-expiry removal.
 #[test]
 fn projection_projectile_lifecycle_events() {
     let mut state = authority();
@@ -1744,7 +1641,6 @@ fn projection_projectile_lifecycle_events() {
         find_event(&events, |event| matches!(event, Event::ProjectileSpawn(_))),
         Some(&Event::ProjectileSpawn(expected))
     );
-    // Tick B: the flight moved the body; the state batch is exact.
     let tick_b = state.advance_tick(TickBudget::full()).unwrap();
     let events = events_for(&tick_b, session);
     let record = state
@@ -1767,7 +1663,6 @@ fn projection_projectile_lifecycle_events() {
         find_event(&events, |event| matches!(event, Event::ProjectileState(_))),
         Some(&Event::ProjectileState(expected))
     );
-    // Tick D: the age ceiling removes the projectile from the visible set.
     let _ = state.advance_tick(TickBudget::full()).unwrap();
     let tick_d = state.advance_tick(TickBudget::full()).unwrap();
     let events = events_for(&tick_d, session);
@@ -1791,14 +1686,11 @@ fn projection_projectile_lifecycle_events() {
     );
 }
 
-/// projection::item_drop_upserts_and_removes — one staged drop publishes its
-/// exact upsert, and the age ceiling removes it with one exact batch.
 #[test]
 fn projection_item_drop_upserts_and_removes() {
     let mut state = authority();
     seed_world(&mut state);
     let session = login(&mut state, 1, "Ada", [0.5, 65.0, 0.5], 0.0, 0.0);
-    // Staged out of identity order: the published batch still ascends.
     stage(&mut state, |context| {
         context.preload_drop(drop_record(3, 5_997, [0.5, 65.5, 2.5]));
         context.preload_drop(drop_record(2, 5_997, [1.5, 65.5, 2.5]));
@@ -1828,7 +1720,6 @@ fn projection_item_drop_upserts_and_removes() {
         find_event(&events, |event| matches!(event, Event::ItemDropUpserts(_))),
         Some(&Event::ItemDropUpserts(expected))
     );
-    // Two more aged ticks reach the 6000-tick lifetime and remove both drops.
     let _ = state.advance_tick(TickBudget::full()).unwrap();
     let tick_c = state.advance_tick(TickBudget::full()).unwrap();
     let events = events_for(&tick_c, session);
@@ -1853,11 +1744,6 @@ fn projection_item_drop_upserts_and_removes() {
     );
 }
 
-/// projection::chat_contract_config_atomic_bounds_and_idempotence — the
-/// immutable address book holds at most four pairs, duplicate ids or names
-/// refuse atomically, identical repeats are idempotent across ticks, later
-/// differing configurations (including the length-matching duplicate
-/// `[A, A]`) refuse, and an explicit empty configuration seals the same way.
 #[test]
 fn projection_chat_contract_config_atomic_bounds_and_idempotence() {
     let pair = |tag: u8, name: &str| {
@@ -1875,7 +1761,6 @@ fn projection_chat_contract_config_atomic_bounds_and_idempotence() {
         field: "companion_chat_config",
     });
 
-    // Five pairs exceed the bound of four.
     let mut state = authority();
     assert_eq!(
         state.configure_companion_chat(&[
@@ -1887,12 +1772,10 @@ fn projection_chat_contract_config_atomic_bounds_and_idempotence() {
         ]),
         config_err
     );
-    // The refusal is atomic: a smaller configuration still installs after it.
     state
         .configure_companion_chat(&[(a_id, a_name.clone())])
         .unwrap();
 
-    // Duplicate ids refuse, and duplicate names refuse.
     let mut state = authority();
     assert_eq!(
         state.configure_companion_chat(&[(a_id, a_name.clone()), (a_id, b_name.clone())]),
@@ -1903,7 +1786,6 @@ fn projection_chat_contract_config_atomic_bounds_and_idempotence() {
         config_err
     );
 
-    // Identical repeats are idempotent, before and after the first tick.
     let mut state = authority();
     seed_world(&mut state);
     let _ = login(&mut state, 1, "Ada", [0.5, 65.0, 0.5], 0.0, 0.0);
@@ -1918,19 +1800,15 @@ fn projection_chat_contract_config_atomic_bounds_and_idempotence() {
         .configure_companion_chat(&[(a_id, a_name.clone()), (b_id, b_name.clone())])
         .unwrap();
 
-    // Existing [A, B] then the length-matching duplicate [A, A]: refused,
-    // never reported identical.
     assert_eq!(
         state.configure_companion_chat(&[(a_id, a_name.clone()), (a_id, a_name.clone())]),
         config_err
     );
-    // Any later differing configuration refuses once sealed.
     assert_eq!(
         state.configure_companion_chat(&[(a_id, a_name.clone())]),
         config_err
     );
 
-    // An explicit empty configuration seals the same way.
     let mut state = authority();
     state.configure_companion_chat(&[]).unwrap();
     assert_eq!(
@@ -1939,12 +1817,8 @@ fn projection_chat_contract_config_atomic_bounds_and_idempotence() {
     );
 }
 
-/// projection::chat_contract_inactive_admission_and_unknown — an unconfigured
-/// active companion's derived name is unknown with no queue view, while a
-/// configured companion admits while inactive as a real capacity receipt.
 #[test]
 fn projection_chat_contract_inactive_admission_and_unknown() {
-    // Unconfigured: the live derived name addresses nobody.
     let mut state = authority();
     seed_world(&mut state);
     let sender = login(&mut state, 1, "Ada", [0.5, 65.0, 0.5], 0.0, 0.0);
@@ -1976,7 +1850,6 @@ fn projection_chat_contract_inactive_admission_and_unknown() {
     assert!(session_chats(&events_for(&tick, listener)).is_empty());
     assert!(state.companion_chat_queue(id).is_none());
 
-    // Configured while inactive: the pending entry is a real reservation.
     let mut state = authority();
     seed_world(&mut state);
     let sender = login(&mut state, 1, "Ada", [0.5, 65.0, 0.5], 0.0, 0.0);
@@ -2001,12 +1874,6 @@ fn projection_chat_contract_inactive_admission_and_unknown() {
     assert!(view.pending.is_empty());
 }
 
-/// projection::chat_contract_fifo_capacity_two_slots — one current task plus
-/// sixteen pending commands are actually queued before the eighteenth
-/// instruction rejects queue-full with the snapshot preserved; two
-/// companions are independently bounded; a sixteen-command batch promotes its
-/// head leaving fifteen pending; and an exact stop bypasses the full FIFO as
-/// not-following instead of queue-full.
 #[test]
 fn projection_chat_contract_fifo_capacity_two_slots() {
     let mut state = authority();
@@ -2018,8 +1885,6 @@ fn projection_chat_contract_fifo_capacity_two_slots() {
         .configure_companion_chat(&[(amu_id(), amu_name()), (second_id, second_name.clone())])
         .unwrap();
 
-    // The first instruction becomes the current task; the next sixteen fill
-    // the pending FIFO, and every admission broadcasts exactly once.
     submit_chat(&mut state, sender, "@阿木 dig 0");
     let _ = state.advance_tick(TickBudget::full()).unwrap();
     for n in 1..17 {
@@ -2038,8 +1903,6 @@ fn projection_chat_contract_fifo_capacity_two_slots() {
     assert_eq!(view.pending[0].0.as_str(), "dig 1");
     assert_eq!(view.pending[15].0.as_str(), "dig 16");
 
-    // The eighteenth instruction rejects queue-full with no queue effect,
-    // while the second companion admits independently in the same tick.
     submit_chat(&mut state, sender, "@阿木 dig overflow");
     submit_chat(&mut state, sender, "@阿火 hello");
     let tick_b = state.advance_tick(TickBudget::full()).unwrap();
@@ -2072,8 +1935,6 @@ fn projection_chat_contract_fifo_capacity_two_slots() {
     assert_eq!(other.current.as_ref().unwrap().command.as_str(), "hello");
     assert!(other.pending.is_empty());
 
-    // A fresh sixteen-command batch promotes its head, leaving fifteen
-    // pending; the next tick admits the sixteenth pending entry.
     let mut state = authority();
     seed_world(&mut state);
     let sender = login(&mut state, 1, "Ada", [0.5, 65.0, 0.5], 0.0, 0.0);
@@ -2093,8 +1954,6 @@ fn projection_chat_contract_fifo_capacity_two_slots() {
     assert_eq!(view.pending.len(), 16);
     assert_eq!(view.pending[15].0.as_str(), "dig 16");
 
-    // The exact stop bypasses the full FIFO: the queued task answers
-    // not-following instead of queue-full, preserving every queue fact.
     submit_chat(&mut state, sender, "@阿木 停止");
     let tick = state.advance_tick(TickBudget::full()).unwrap();
     let sender_chats = session_chats(&events_for(&tick, sender));
@@ -2111,11 +1970,6 @@ fn projection_chat_contract_fifo_capacity_two_slots() {
     assert_eq!(view.pending.len(), 16);
 }
 
-/// projection::chat_contract_intake_limit_and_stop_phrases — 256 staged
-/// entries are admitted to staging while the 257th refuses with the
-/// transport capacity error before mutation and no fake overflow fact; the
-/// ordinary phrases `U+505C U+6B62 U+79FB U+52A8` and `stop` admit while the trimmed exact
-/// `U+505C U+6B62` takes the stop path and is never queued.
 #[test]
 fn projection_chat_contract_intake_limit_and_stop_phrases() {
     let mut state = authority();
@@ -2140,8 +1994,6 @@ fn projection_chat_contract_intake_limit_and_stop_phrases() {
     );
     let tick = state.advance_tick(TickBudget::full()).unwrap();
     let all = all_chats(&tick);
-    // Sixteen admissions plus two hundred forty queue-full rejections: every
-    // staged entry yields exactly one real fact, nothing silent or fake.
     assert_eq!(all.len(), 256);
     assert_eq!(
         all.iter()
@@ -2159,7 +2011,6 @@ fn projection_chat_contract_intake_limit_and_stop_phrases() {
     assert!(view.current.is_some());
     assert_eq!(view.pending.len(), 15);
 
-    // Ordinary phrases admit; the trimmed exact stop does not queue.
     let mut state = authority();
     seed_world(&mut state);
     let sender = login(&mut state, 1, "Ada", [0.5, 65.0, 0.5], 0.0, 0.0);
@@ -2196,11 +2047,6 @@ fn projection_chat_contract_intake_limit_and_stop_phrases() {
     assert_eq!(view.pending[0].0.as_str(), "stop");
 }
 
-/// projection::chat_contract_stop_rejections_and_take_once — idle, queued,
-/// planning, and running-finite tasks all answer a stop with a sender-only
-/// not-following rejection that preserves every task and FIFO fact; the
-/// planning receipt is returned exactly once with monotonic observer-quiet
-/// event ids.
 #[test]
 fn projection_chat_contract_stop_rejections_and_take_once() {
     let mut state = authority();
@@ -2212,10 +2058,8 @@ fn projection_chat_contract_stop_rejections_and_take_once() {
         companion: CompanionSpeaker::new(amu_id(), amu_name()),
         command: CommandText::try_from_canonical("停止".to_owned()).unwrap(),
     };
-    // The companion actor exists throughout; only the task phase varies.
     stage_companion_with_runtime(&mut state, amu_id(), [8.5, 65.0, 8.5]);
 
-    // Idle: no current task at all.
     submit_chat(&mut state, sender, "@阿木 停止");
     let tick = state.advance_tick(TickBudget::full()).unwrap();
     assert_sender_only_rejection(&tick, sender, listener, 1, &stop_body);
@@ -2223,7 +2067,6 @@ fn projection_chat_contract_stop_rejections_and_take_once() {
     assert!(view.current.is_none());
     assert!(view.pending.is_empty());
 
-    // Queued: admission without any planning take.
     submit_chat(&mut state, sender, "@阿木 collect stone");
     let _ = state.advance_tick(TickBudget::full()).unwrap();
     submit_chat(&mut state, sender, "@阿木 停止");
@@ -2236,8 +2079,6 @@ fn projection_chat_contract_stop_rejections_and_take_once() {
         CompanionChatPhase::Queued
     );
 
-    // Planning: the receipt is returned exactly once, then the stop still
-    // rejects with the planning task preserved.
     let first = state
         .take_companion_chat_planning(amu_id())
         .unwrap()
@@ -2260,7 +2101,6 @@ fn projection_chat_contract_stop_rejections_and_take_once() {
         CompanionChatPhase::Planning
     );
 
-    // Running with a finite plan: still not following.
     assert!(
         state
             .install_companion_chat_plan(amu_id(), 1, finite_plan())
@@ -2289,12 +2129,6 @@ fn projection_chat_contract_stop_rejections_and_take_once() {
     assert!(view.pending.is_empty());
 }
 
-/// projection::chat_contract_install_stop_runtime_fence — the real install
-/// seam produces a running terminal-follow task the runtime agrees with; a
-/// different stopper stops it with the original issuer and original command
-/// broadcast while the full pending FIFO is preserved and the head promotes
-/// in the same tick; controls, path, mining, and already queued actions are
-/// cleared; stale generations refuse and other companions stay unaffected.
 #[test]
 fn projection_chat_contract_install_stop_runtime_fence() {
     let mut state = authority();
@@ -2317,8 +2151,6 @@ fn projection_chat_contract_install_stop_runtime_fence() {
             .install_companion_chat_plan(amu_id(), 1, follow_plan(player))
             .unwrap()
     );
-    // The authoritative runtime agrees: generation and stored task facts are
-    // set while the provider-owned attempt is untouched.
     let runtime = state
         .residents()
         .runtimes
@@ -2344,8 +2176,6 @@ fn projection_chat_contract_install_stop_runtime_fence() {
         _ => panic!("companion aux"),
     }
 
-    // Fill the pending FIFO, queue one live action at the running
-    // generation, then stop from a different session in the same window.
     for n in 1..17 {
         submit_chat(&mut state, sender, &format!("@阿木 dig {}", n));
     }
@@ -2365,8 +2195,6 @@ fn projection_chat_contract_install_stop_runtime_fence() {
     submit_chat(&mut state, stopper, "@阿木 停止");
     let tick = state.advance_tick(TickBudget::full()).unwrap();
 
-    // One started fact, sixteen admissions, one stopped fact: the stop
-    // carries the original issuer Ada and the original command.
     let chats = broadcast_chats(&tick);
     assert_eq!(chats.len(), 18);
     let stopped = chats
@@ -2410,8 +2238,6 @@ fn projection_chat_contract_install_stop_runtime_fence() {
         }
     )));
 
-    // The full pending FIFO is preserved and its head is already queued with
-    // a fresh generation in the same tick.
     let view = state.companion_chat_queue(amu_id()).unwrap();
     let current = view.current.as_ref().expect("promoted head");
     assert_eq!(current.generation, 2);
@@ -2420,8 +2246,6 @@ fn projection_chat_contract_install_stop_runtime_fence() {
     assert_eq!(view.pending.len(), 15);
     assert_eq!(view.pending[0].0.as_str(), "dig 2");
 
-    // Stop clears held controls, path, mining, the running task state, and
-    // the already queued action: the companion never moves.
     let runtime = state
         .residents()
         .runtimes
@@ -2456,8 +2280,6 @@ fn projection_chat_contract_install_stop_runtime_fence() {
     assert_eq!(actor.motion.position().get()[0], 8.5);
     assert_eq!(actor.motion.position().get()[2], 8.5);
 
-    // The delayed stale generation refuses; an unconfigured companion's
-    // trusted action is unaffected.
     assert_eq!(
         state.submit_companion(chat_envelope(amu_id(), 1, 50, CompanionAction::MineRelease,)),
         Err(ServerError::InvalidInput {
@@ -2473,8 +2295,6 @@ fn projection_chat_contract_install_stop_runtime_fence() {
         ))
         .unwrap();
 
-    // Without the stop, the same live action executes: the control companion
-    // moves, proving the stillness above comes from the purge.
     let mut control = authority();
     seed_world(&mut control);
     let sender = login(&mut control, 1, "Ada", [0.5, 65.0, 0.5], 0.0, 0.0);
@@ -2516,15 +2336,8 @@ fn projection_chat_contract_install_stop_runtime_fence() {
     );
 }
 
-/// projection::chat_contract_terminal_finish_and_quota — terminal finish
-/// needs the matching generation and phase (completed/timed-out only
-/// running, failed from planning or running, never queued), refuses
-/// non-terminal states before mutation, advances generations, honors the
-/// four-fact lifecycle quota with refusal before mutation, and still
-/// broadcasts for a retired original issuer.
 #[test]
 fn projection_chat_contract_terminal_finish_and_quota() {
-    // Queued tasks never complete or fail here.
     let mut state = authority();
     seed_world(&mut state);
     let sender = login(&mut state, 1, "Ada", [0.5, 65.0, 0.5], 0.0, 0.0);
@@ -2552,7 +2365,6 @@ fn projection_chat_contract_terminal_finish_and_quota() {
         CompanionChatPhase::Queued
     );
 
-    // Non-terminal states refuse before any mutation.
     state
         .take_companion_chat_planning(amu_id())
         .unwrap()
@@ -2577,8 +2389,6 @@ fn projection_chat_contract_terminal_finish_and_quota() {
         CompanionChatPhase::Running
     );
 
-    // A running completion broadcasts the terminal fact and the next command
-    // advances the generation.
     assert!(
         state
             .finish_companion_chat_task(amu_id(), 1, TaskState::Completed)
@@ -2611,7 +2421,6 @@ fn projection_chat_contract_terminal_finish_and_quota() {
     assert_eq!(current.generation, 2);
     assert_eq!(current.command.as_str(), "second");
 
-    // A timed-out finish needs the running second generation.
     state
         .take_companion_chat_planning(amu_id())
         .unwrap()
@@ -2635,8 +2444,6 @@ fn projection_chat_contract_terminal_finish_and_quota() {
         }
     )));
 
-    // Failed finishes a planning task; timed-out finishes a running one;
-    // wrong generations and unconfigured ids stay false without mutation.
     let mut state = authority();
     seed_world(&mut state);
     let sender = login(&mut state, 1, "Ada", [0.5, 65.0, 0.5], 0.0, 0.0);
@@ -2675,8 +2482,6 @@ fn projection_chat_contract_terminal_finish_and_quota() {
             .unwrap()
     );
 
-    // Four lifecycle facts fit between drains; the fifth refuses before any
-    // mutation while the running task is preserved.
     let mut state = authority();
     seed_world(&mut state);
     let sender = login(&mut state, 1, "Ada", [0.5, 65.0, 0.5], 0.0, 0.0);
@@ -2736,7 +2541,6 @@ fn projection_chat_contract_terminal_finish_and_quota() {
         CompanionChatPhase::Running
     );
 
-    // A retired original issuer still finishes with its original broadcast.
     let mut state = authority();
     seed_world(&mut state);
     let sender = login(&mut state, 1, "Ada", [0.5, 65.0, 0.5], 0.0, 0.0);
@@ -2778,10 +2582,6 @@ fn projection_chat_contract_terminal_finish_and_quota() {
     assert_eq!(terminal.player_name().as_str(), "Ada");
 }
 
-/// projection::chat_contract_stored_failure_reasons — each closed failure
-/// maps to its stored task state and reason on the authoritative runtime
-/// while the original command and issuer broadcast; a companion that goes
-/// quiet after the planning take still terminates without an active actor.
 #[test]
 fn projection_chat_contract_stored_failure_reasons() {
     let cases = [
@@ -2857,8 +2657,6 @@ fn projection_chat_contract_stored_failure_reasons() {
         assert_eq!(failed.player_name().as_str(), "Ada");
     }
 
-    // A companion that goes quiet after the planning take still terminates:
-    // the original fact emits and the present runtime is cleaned.
     let mut state = authority();
     seed_world(&mut state);
     let sender = login(&mut state, 1, "Ada", [0.5, 65.0, 0.5], 0.0, 0.0);
@@ -2924,17 +2722,8 @@ fn projection_chat_contract_stored_failure_reasons() {
     assert_eq!(failed.player_name().as_str(), "Ada");
 }
 
-/// projection::chat_contract_issuer_capture_and_ray — the issuer pose, look,
-/// and look hit are captured before same-tick movement and retained by the
-/// planning receipt across movement and retirement; the native Ready ray is
-/// fixed-3x3 around the foot independent of wanted, skips unloaded and
-/// out-of-square cells by continuing, targets the context-free upper door
-/// even above an open lower, and skips air, fluids, and open doors.
 #[test]
 fn projection_chat_contract_issuer_capture_and_ray() {
-    // Capture precedes same-tick movement; the receipt never rereads. A
-    // chat-free priming tick commits the player actor first, since the login
-    // install only materializes the actor during reduction.
     let mut state = authority();
     seed_world(&mut state);
     let sender = login(&mut state, 1, "Ada", [0.5, 65.0, 0.5], 0.0, 0.0);
@@ -2974,8 +2763,6 @@ fn projection_chat_contract_issuer_capture_and_ray() {
     assert_eq!(issuer.player_name.as_str(), "Ada");
     assert_eq!(issuer.position.get(), [0.5, 65.0, 0.5]);
     assert_eq!((issuer.look.yaw(), issuer.look.pitch()), (0.0, 0.0));
-    // The same tick moved the player through held-control ingress while the
-    // captured facts stayed at the pre-move pose.
     let residents = state.residents();
     let actor = residents
         .actors
@@ -2987,7 +2774,6 @@ fn projection_chat_contract_issuer_capture_and_ray() {
         (stepped[0] - 0.5).abs() > 1e-6 || (stepped[2] - 0.5).abs() > 1e-6,
         "held control moves the player in the capture tick"
     );
-    // The planning take needs the live companion actor; capture already ran.
     stage(&mut state, |context| {
         context
             .stage(RuleEffect::Actor(companion_actor(
@@ -3003,8 +2789,6 @@ fn projection_chat_contract_issuer_capture_and_ray() {
         .expect("planning receipt");
     assert_eq!(planned.issuer.position.get(), [0.5, 65.0, 0.5]);
     assert_eq!(planned.source_tick, 1);
-    // A committed overwrite on the next tick plus the issuer's retirement
-    // still cannot rewrite the owned receipt.
     let moved = {
         let residents = state.residents();
         let mut actor = residents
@@ -3028,8 +2812,6 @@ fn projection_chat_contract_issuer_capture_and_ray() {
     assert_eq!(planned.issuer.position.get(), [0.5, 65.0, 0.5]);
     assert_eq!(planned.issuer.player_name.as_str(), "Ada");
 
-    // With no committed player actor the capture falls back to the source
-    // pose with a zero look and no hit.
     let mut state = authority();
     seed_world(&mut state);
     let sender = login(&mut state, 1, "Ada", [0.5, 65.0, 0.5], 0.0, 0.0);
@@ -3048,8 +2830,6 @@ fn projection_chat_contract_issuer_capture_and_ray() {
     assert_eq!((issuer.look.yaw(), issuer.look.pitch()), (0.0, 0.0));
     assert_eq!(issuer.look_hit, None);
 
-    // A solid cell in the look path hits, with no wanted dependence: the
-    // publication radius is zero yet the Ready cell still targets.
     let mut state = authority_with_view_radius(0);
     seed_world(&mut state);
     let sender = login(&mut state, 1, "Ada", [0.5, 65.0, 0.5], 0.0, 0.0);
@@ -3059,7 +2839,6 @@ fn projection_chat_contract_issuer_capture_and_ray() {
     stage(&mut state, |context| {
         context.preload_ready_chunk(ReadyChunk::try_new(chunk_key(0, -1), 1, 1, solid).unwrap());
     });
-    // Prime the player actor before capture; the radius stays zero.
     let _ = state.advance_tick(TickBudget::full()).unwrap();
     submit_chat(&mut state, sender, "@阿木 collect wood");
     let _ = state.advance_tick(TickBudget::full()).unwrap();
@@ -3073,7 +2852,6 @@ fn projection_chat_contract_issuer_capture_and_ray() {
         .look_hit;
     assert_eq!(hit, Some(BlockPos::new(0, 66, -1)));
 
-    // The same geometry without the Ready chunk yields no hit.
     let mut state = authority();
     seed_world(&mut state);
     let sender = login(&mut state, 1, "Ada", [0.5, 65.0, 0.5], 0.0, 0.0);
@@ -3091,8 +2869,6 @@ fn projection_chat_contract_issuer_capture_and_ray() {
         .look_hit;
     assert_eq!(hit, None);
 
-    // A diagonal ray continues past unready corner cells to the Ready
-    // diagonal target inside the fixed 3x3.
     let mut state = authority();
     seed_world(&mut state);
     let sender = login(&mut state, 1, "Ada", [15.5, 65.0, 15.5], -2.3561945, 0.0);
@@ -3115,8 +2891,6 @@ fn projection_chat_contract_issuer_capture_and_ray() {
         .look_hit;
     assert_eq!(hit, Some(BlockPos::new(17, 66, 17)));
 
-    // Outside the fixed 3x3 there is no hit even when the reach covers
-    // the Ready target: the square bound decides, not the reach.
     let mut state = authority();
     seed_world(&mut state);
     let sender = login(&mut state, 1, "Ada", [0.5, 65.0, 0.5], -1.5707964, 0.0);
@@ -3127,9 +2901,6 @@ fn projection_chat_contract_issuer_capture_and_ray() {
         context.preload_ready_chunk(ReadyChunk::try_new(chunk_key(2, 0), 1, 1, far).unwrap());
     });
     let _ = state.advance_tick(TickBudget::full()).unwrap();
-    // Source-default tunables with only the reach extended to forty blocks:
-    // staged after priming so the capture tick reads it before the freeze
-    // restores defaults.
     let base = RuleTunables::source_defaults();
     let far_reach = RuleTunables::try_new(
         base.physics(),
@@ -3225,11 +2996,6 @@ fn projection_chat_contract_issuer_capture_and_ray() {
     }
 }
 
-/// projection::chat_accepted_broadcast_and_rejects_sender_only — malformed
-/// and unknown addressing reject to the sender alone, a valid command
-/// broadcasts with strictly increasing event ids, the task FIFO holds one
-/// current task plus sixteen pending commands before the next instruction
-/// rejects queue-full, and chat never enqueues a sequenced command.
 #[test]
 fn projection_chat_accepted_broadcast_and_rejects_sender_only() {
     let mut state = authority();
@@ -3238,8 +3004,6 @@ fn projection_chat_accepted_broadcast_and_rejects_sender_only() {
     let listener = login(&mut state, 2, "Ben", [4.5, 65.0, 4.5], 0.0, 0.0);
     let id = companion_id(9);
     let name = domain::CompanionName::try_from_canonical(derived_name(id)).unwrap();
-    // Fixture migration: the derived companion name is explicitly registered
-    // before the first tick. There is no production auto-registration.
     state
         .configure_companion_chat(&[(id, name.clone())])
         .unwrap();
@@ -3324,8 +3088,6 @@ fn projection_chat_accepted_broadcast_and_rejects_sender_only() {
             .iter()
             .any(|event| matches!(event, Event::Chat(_)))
     );
-    // The chat family follows the mob and drop families and precedes the
-    // private player observation.
     let chat_index = tick_a
         .events
         .iter()
@@ -3347,9 +3109,6 @@ fn projection_chat_accepted_broadcast_and_rejects_sender_only() {
         .position(|event| matches!(event.event(), Event::PlayerState(_)))
         .unwrap();
     assert!(drop_index < chat_index && chat_index < player_index);
-    // The task FIFO ceiling: one current task plus sixteen pending commands
-    // are accepted, and the eighteenth instruction rejects queue-full to the
-    // sender only while the ids keep increasing.
     for _ in 0..17 {
         submit_chat(&mut state, sender, &format!("@{} dig", name.as_str()));
     }
@@ -3387,14 +3146,9 @@ fn projection_chat_accepted_broadcast_and_rejects_sender_only() {
     assert_eq!(chats[0].event_id(), 4, "ids continue across ticks");
 }
 
-/// projection::record_states_inventory_chest_container_crafting_furnace —
-/// real commands publish the exact owner-only record states, a close
-/// clears the view without an invalidation notice, and a refused command publishes
-/// nothing.
 #[test]
 fn projection_record_states_inventory_chest_container_crafting_furnace() {
     let mut state = authority();
-    // The world: standing ground, one chest in front, one furnace behind.
     stage(&mut state, |context| {
         context
             .stage(RuleEffect::Environment(environment(1_000)))
@@ -3437,14 +3191,12 @@ fn projection_record_states_inventory_chest_container_crafting_furnace() {
     let other = login(&mut state, 2, "Ben", [4.5, 65.0, 4.5], 0.0, 0.0);
     let _ = state.advance_tick(TickBudget::full()).unwrap();
 
-    // A hotbar selection publishes the exact owner-only inventory state.
     submit(
         &mut state,
         owner,
         1,
         Command::SelectHotbar(HotbarSlot::new(2).unwrap()),
     );
-    // A refused drop (no lease held) leaves the other session unchanged.
     submit(
         &mut state,
         other,
@@ -3487,7 +3239,6 @@ fn projection_record_states_inventory_chest_container_crafting_furnace() {
         "the refused command and the foreign session publish nothing"
     );
 
-    // Opening the chest publishes its exact (empty) contents.
     submit(&mut state, owner, 2, Command::OpenContainer(look(0.0, 0.0)));
     let tick_two = state.advance_tick(TickBudget::full()).unwrap();
     let chest_ref =
@@ -3604,7 +3355,6 @@ fn projection_record_states_inventory_chest_container_crafting_furnace() {
         Some(&Event::CraftingState(expected))
     );
 
-    // Opening the furnace publishes its burning body exactly.
     submit(
         &mut state,
         owner,
@@ -3619,7 +3369,6 @@ fn projection_record_states_inventory_chest_container_crafting_furnace() {
         input: stack(ITEM_RAW_IRON, 2),
         fuel: stack(ITEM_COAL, 1),
         output: ItemStack::EMPTY,
-        // Ignition happened on tick 0; six later ticks advanced the timers.
         progress_ticks: 8,
         burn_ticks: 1_600 - 7,
         burn_total: 1_600,
@@ -3633,9 +3382,6 @@ fn projection_record_states_inventory_chest_container_crafting_furnace() {
         Some(&Event::FurnaceState(expected))
     );
 
-    // One more grid change in the same window as the burning furnace pins the
-    // last leg of the record order: the crafting family precedes the furnace
-    // family. The lone stone matches no recipe, so the output slot is empty.
     stage(&mut state, |context| {
         let actor = ActorKey::Player(owner);
         let mut record = context.read().inventory(actor).cloned().unwrap();
@@ -3675,8 +3421,6 @@ fn projection_record_states_inventory_chest_container_crafting_furnace() {
     );
 }
 
-/// projection::batch_splitting_respects_wire_caps — five visible companions
-/// publish five spawns, then consecutive state batches of four and one.
 #[test]
 fn projection_batch_splitting_respects_wire_caps() {
     let mut state = authority();
@@ -3735,9 +3479,6 @@ fn projection_batch_splitting_respects_wire_caps() {
     }
 }
 
-/// projection::despawn_families_emit_once — every departed entity publishes
-/// its despawn or removal exactly once: the tick after the departure tick
-/// publishes none of that family again for the departed identities.
 #[test]
 fn projection_despawn_families_emit_once() {
     let mut state = authority();
@@ -3779,15 +3520,12 @@ fn projection_despawn_families_emit_once() {
                     base_damage: 3.0,
                     critical: false,
                     stuck: None,
-                    // The age ceiling removes the projectile on tick B.
                     age: 1199,
                 }),
             })
             .unwrap();
-        // The lifetime ceiling removes the drop on tick B.
         context.preload_drop(drop_record(3, 5_998, [0.5, 65.5, 2.5]));
     });
-    // Tick A: every family becomes visible.
     let tick_a = state.advance_tick(TickBudget::full()).unwrap();
     let spawned = events_for(&tick_a, observer);
     for present in [
@@ -3800,8 +3538,6 @@ fn projection_despawn_families_emit_once() {
     ] {
         assert!(present, "every family spawns on its visibility tick");
     }
-    // The projectile families precede the passive families in the frozen
-    // order, on the spawn tick and on the departure tick alike.
     let position_of =
         |events: &[Event], family: &dyn Fn(&Event) -> bool| events.iter().position(family).unwrap();
     let is_projectile = |event: &Event| {
@@ -3813,9 +3549,6 @@ fn projection_despawn_families_emit_once() {
     let is_passive =
         |event: &Event| matches!(event, Event::PassiveSpawn(_) | Event::PassiveDespawn(_));
     assert!(position_of(&spawned, &is_projectile) < position_of(&spawned, &is_passive));
-    // Between A and B every family departs: the remote leaves interest, the
-    // mobs die, the observer walks away from the still-living companion, and
-    // the two transients reach their age ceilings during tick B.
     stage(&mut state, |context| {
         let mut moved = context
             .read()
@@ -3897,7 +3630,6 @@ fn projection_despawn_families_emit_once() {
         position_of(&departed, &is_projectile) < position_of(&departed, &is_passive),
         "the projectile families precede the passive families on departure"
     );
-    // Tick C: none of the departed families publishes again.
     let tick_c = state.advance_tick(TickBudget::full()).unwrap();
     let follow_up = events_for(&tick_c, observer);
     let repeated = follow_up.iter().any(|event| {
@@ -3913,10 +3645,6 @@ fn projection_despawn_families_emit_once() {
         "the follow-up tick republishes a departed family: {follow_up:?}"
     );
 
-    // Re-entry: the observer walks back, so the still-living companion
-    // becomes visible again and publishes exactly one fresh spawn; every
-    // permanently departed family stays silent, and the next tick resumes
-    // the persisting companion states without a second spawn.
     stage(&mut state, |context| {
         let mut observer_actor = context
             .read()
@@ -3962,14 +3690,9 @@ fn projection_despawn_families_emit_once() {
     );
 }
 
-/// Retained and newly wanted first sends share one distance-ordered pass.
-/// Prepared actor movement changes the center without claiming an ordinary
-/// movement producer; the standing column precedes farther pending columns.
 #[test]
 fn projection_first_send_snapshots_use_distance_across_ticks() {
     let mut state = authority();
-    // One Ready ground column east of the spawn area; the player's own
-    // column stays unready, so nothing else can publish on the first tick.
     stage(&mut state, |context| {
         context
             .stage(RuleEffect::Environment(environment(1_000)))
@@ -3988,9 +3711,6 @@ fn projection_first_send_snapshots_use_distance_across_ticks() {
         })
         .collect();
     assert_eq!(sent, [ChunkPos::new(3, 0)]);
-    // Prepared movement shifts the actor one column west, retaining an older
-    // unsent column ((2, -2), wanted since tick A but only now ready) and
-    // gains a smaller new one ((-1, 0)), beside the new standing column.
     stage(&mut state, |context| {
         let mut actor = context
             .read()
@@ -4034,9 +3754,6 @@ fn authority_default() -> AuthorityState {
     .unwrap()
 }
 
-/// projection_wanted_default_bound_and_builder_values — the true default
-/// server view bound is 33, the builder overrides it, and the protocol
-/// constructors refuse declared distances 1 and 65.
 #[test]
 fn projection_wanted_default_bound_and_builder_values() {
     let defaults = ServerLimits::try_new(8, 4096, 512, 64, 64, 1_048_576).unwrap();
@@ -4074,9 +3791,6 @@ fn projection_wanted_default_bound_and_builder_values() {
     assert!(LoginStart::new(id, "Ada", 65).is_err());
 }
 
-/// projection_wanted_default_includes_chunk_three — true default 33 with a
-/// declared 8 publishes Ready (3, 0), which the old radius-two derivation
-/// never published.
 #[test]
 fn projection_wanted_default_includes_chunk_three() {
     let mut state = authority_default();
@@ -4093,8 +3807,6 @@ fn projection_wanted_default_includes_chunk_three() {
     );
 }
 
-/// projection_wanted_declared_minimum_boundary — declared 2 (effective 3)
-/// covers (3, -3) but not (4, 0).
 #[test]
 fn projection_wanted_declared_minimum_boundary() {
     let mut state = authority_with_view_radius(33);
@@ -4110,8 +3822,6 @@ fn projection_wanted_declared_minimum_boundary() {
     );
 }
 
-/// projection_wanted_declared_max_clamped_to_default — declared 64 under
-/// default 33 (effective 33) includes (33, 0) but excludes (34, 0).
 #[test]
 fn projection_wanted_declared_max_clamped_to_default() {
     let mut state = authority_with_view_radius(33);
@@ -4124,8 +3834,6 @@ fn projection_wanted_declared_max_clamped_to_default() {
     assert!(!sent.contains(&ChunkPos::new(34, 0)));
 }
 
-/// projection_wanted_unbounded_cap_supports_sixty_five — cap usize::MAX
-/// with declared 64 (effective 65) includes (65, 0) but excludes (66, 0).
 #[test]
 fn projection_wanted_unbounded_cap_supports_sixty_five() {
     let mut state = authority_with_view_radius(usize::MAX);
@@ -4138,8 +3846,6 @@ fn projection_wanted_unbounded_cap_supports_sixty_five() {
     assert!(!sent.contains(&ChunkPos::new(66, 0)));
 }
 
-/// projection_wanted_cap_two_clamps_wide_declaration — cap 2 clamps
-/// declared 8 to radius 2: (2, 0) publishes, (3, 0) does not.
 #[test]
 fn projection_wanted_cap_two_clamps_wide_declaration() {
     let mut state = authority_with_view_radius(2);
@@ -4152,10 +3858,6 @@ fn projection_wanted_cap_two_clamps_wide_declaration() {
     assert!(!sent.contains(&ChunkPos::new(3, 0)));
 }
 
-/// projection_wanted_two_sessions_differ_and_resync_isolated — co-located
-/// declared 2 and 8: Ready (4, 0) publishes only in the wide session, each
-/// session's resync answers only its own wanted, and no mirror leaks across
-/// sessions.
 #[test]
 fn projection_wanted_two_sessions_differ_and_resync_isolated() {
     let mut state = authority_with_view_radius(33);
@@ -4204,9 +3906,6 @@ fn projection_wanted_two_sessions_differ_and_resync_isolated() {
     );
 }
 
-/// projection_wanted_late_join_gets_own_first_snapshot — a shared Ready
-/// column gives the late subscriber its own first snapshot without a
-/// duplicate for the existing subscriber.
 #[test]
 fn projection_wanted_late_join_gets_own_first_snapshot() {
     let mut state = authority_with_view_radius(33);
@@ -4227,8 +3926,6 @@ fn projection_wanted_late_join_gets_own_first_snapshot() {
     );
 }
 
-/// projection_wanted_unready_skips_then_snapshots_once — a wanted but
-/// unready key publishes nothing, then snapshots exactly once when Ready.
 #[test]
 fn projection_wanted_unready_skips_then_snapshots_once() {
     let mut state = authority_with_view_radius(33);
@@ -4249,9 +3946,6 @@ fn projection_wanted_unready_skips_then_snapshots_once() {
     );
 }
 
-/// projection_wanted_move_forgets_old_and_snapshots_new — declared 2 moves
-/// from chunk 0 to chunk 1: the exited x -3 column forgets sorted, the new
-/// x 4 boundary snapshots first, and retained (3, 0) never resnapshots.
 #[test]
 fn projection_wanted_move_forgets_old_and_snapshots_new() {
     let mut state = authority_with_view_radius(33);
@@ -4310,8 +4004,6 @@ fn projection_wanted_move_forgets_old_and_snapshots_new() {
     );
 }
 
-/// projection_wanted_negative_center — a negative foot chunk center keeps
-/// the inclusive square semantics: (-4, -4) publishes, (3, 0) does not.
 #[test]
 fn projection_wanted_negative_center() {
     let mut state = authority_with_view_radius(33);
@@ -4328,10 +4020,6 @@ fn projection_wanted_negative_center() {
     assert!(!sent.contains(&ChunkPos::new(3, 0)));
 }
 
-/// projection_wanted_resync_order_watermark_and_stale — a wanted Ready
-/// resync answers before an ordinary first send even with HaveRevision above
-/// the server revision; nonwanted and unready resyncs stay silent while
-/// consuming their sequences; repeat sequences stay stale.
 #[test]
 fn projection_wanted_resync_order_watermark_and_stale() {
     let mut state = authority_with_view_radius(33);
@@ -4402,8 +4090,6 @@ fn projection_wanted_resync_order_watermark_and_stale() {
         vec![ChunkPos::new(0, 0)]
     );
 }
-/// projection_wanted_cap_zero_is_center_only — cap 0 publishes only the
-/// center column.
 #[test]
 fn projection_wanted_cap_zero_is_center_only() {
     let mut state = authority_with_view_radius(0);
@@ -4416,12 +4102,8 @@ fn projection_wanted_cap_zero_is_center_only() {
     assert!(!sent.contains(&ChunkPos::new(1, 0)));
 }
 
-/// The iron helmet wire item, the same frozen `core.ItemIronHelmet` number the
-/// armor provider mirrors (`packages/shared/core/item.go`, helmet durability
-/// ceiling 165).
 const PROJECTION_IRON_HELMET: u16 = 58;
 
-/// One session's inventory state publications for a tick, in order.
 fn projection_inventory_states(events: &[Event]) -> Vec<Event> {
     events
         .iter()
@@ -4430,10 +4112,6 @@ fn projection_inventory_states(events: &[Event]) -> Vec<Event> {
         .collect()
 }
 
-/// projection_inventory_dirty_select_round_trip_publishes_once — two accepted
-/// selects that settle back to the held slot in one tick leave no record diff,
-/// yet the dirty lane still publishes exactly one complete owner inventory
-/// state, never to the foreign session, and a quiet tick publishes none.
 #[test]
 fn projection_inventory_dirty_select_round_trip_publishes_once() {
     let mut state = authority();
@@ -4447,8 +4125,6 @@ fn projection_inventory_dirty_select_round_trip_publishes_once() {
     .cloned()
     .expect("the join publication carries the complete owner inventory snapshot");
 
-    // Select away and back inside one tick: the final record equals the join
-    // snapshot, so only the dirty lane can publish, and it publishes once.
     submit(
         &mut state,
         owner,
@@ -4481,9 +4157,6 @@ fn projection_inventory_dirty_select_round_trip_publishes_once() {
     );
 }
 
-/// projection_inventory_dirty_select_carry_budget_publishes_once — a command
-/// budget that carries the round trip settles it on the second tick and
-/// republishes the unchanged complete owner state exactly once.
 #[test]
 fn projection_inventory_dirty_select_carry_budget_publishes_once() {
     let mut state = authority();
@@ -4511,8 +4184,6 @@ fn projection_inventory_dirty_select_carry_budget_publishes_once() {
     let carried_tick = state
         .advance_tick(TickBudget::try_new(1, 512, 65536).unwrap())
         .unwrap();
-    // The counter counts the whole admitted batch before the budget split, so
-    // all three sequenced selects appear here while only one executes.
     assert_eq!(carried_tick.counters.commands, 3);
     assert_eq!(carried_tick.counters.carried, 2);
     let selected_two = InventoryState::try_new(InventoryStateParts {
@@ -4547,10 +4218,6 @@ fn projection_inventory_dirty_select_carry_budget_publishes_once() {
     );
 }
 
-/// projection_inventory_dirty_equip_armor_equal_swap_publishes_once — an
-/// accepted equip whose held iron helmet equals the worn one changes no record
-/// byte, yet the accepted equal swap still marks the dirty lane and publishes
-/// exactly one complete owner inventory state, equal to the join snapshot.
 #[test]
 fn projection_inventory_dirty_equip_armor_equal_swap_publishes_once() {
     let mut state = authority();
@@ -4579,8 +4246,6 @@ fn projection_inventory_dirty_equip_armor_equal_swap_publishes_once() {
     })
     .cloned()
     .expect("the join publication carries the complete owner inventory snapshot");
-    // The full committed record before the equip; the equal swap must settle
-    // back to exactly it, so only the dirty lane can publish.
     let before = state
         .residents()
         .inventories
@@ -4588,8 +4253,6 @@ fn projection_inventory_dirty_equip_armor_equal_swap_publishes_once() {
         .copied()
         .unwrap();
 
-    // The equip swaps two identical helmets, so the full record equals the
-    // before state and only the accepted-equal-swap dirty lane can publish.
     submit(&mut state, owner, 1, Command::EquipArmor);
     let equip = state.advance_tick(TickBudget::full()).unwrap();
     assert_eq!(
@@ -4621,9 +4284,6 @@ fn projection_inventory_dirty_equip_armor_equal_swap_publishes_once() {
     );
 }
 
-/// projection_inventory_dirty_noop_refused_stale_publish_nothing — the held
-/// reselect, a refused empty whole move, and a stale replay never mark the
-/// dirty lane, so the tick publishes no inventory state at all.
 #[test]
 fn projection_inventory_dirty_noop_refused_stale_publish_nothing() {
     let mut state = authority();
@@ -4639,14 +4299,12 @@ fn projection_inventory_dirty_noop_refused_stale_publish_nothing() {
         "the join publication carries the complete owner inventory snapshot"
     );
 
-    // Re-selecting the held slot is the idempotent no-op row.
     submit(
         &mut state,
         owner,
         1,
         Command::SelectHotbar(HotbarSlot::new(0).unwrap()),
     );
-    // A whole move whose source slot is empty is refused without effect.
     submit(
         &mut state,
         owner,
@@ -4662,8 +4320,6 @@ fn projection_inventory_dirty_noop_refused_stale_publish_nothing() {
             .unwrap(),
         ),
     );
-    // A stale replay of an already-admitted sequence is skipped upstream; its
-    // observed result is not unwrapped, only that it cannot mark the lane.
     let _stale = state.submit(
         owner,
         PlayIntent::Sequenced {
@@ -4678,9 +4334,6 @@ fn projection_inventory_dirty_noop_refused_stale_publish_nothing() {
     );
 }
 
-/// One session's private inventory and crafting identity publications for a
-/// tick, in order: the complete owner inventory snapshot lane beside the
-/// private crafting grid lane, with every other family filtered out.
 fn projection_crafting_record_states(events: &[Event]) -> Vec<Event> {
     events
         .iter()
@@ -4689,12 +4342,6 @@ fn projection_crafting_record_states(events: &[Event]) -> Vec<Event> {
         .collect()
 }
 
-/// projection_crafting_dirty_pack_round_trip_publishes_once — two accepted
-/// crafting moves that carry the hotbar stack onto the personal grid and
-/// back inside one tick leave the full record where it started, yet the dirty
-/// lane still publishes the complete owner inventory and crafting states
-/// exactly once each, never to the foreign session, and a quiet tick
-/// publishes neither.
 #[test]
 fn projection_crafting_dirty_pack_round_trip_publishes_once() {
     let mut state = authority();
@@ -4719,9 +4366,6 @@ fn projection_crafting_dirty_pack_round_trip_publishes_once() {
     assert_eq!(before.slots[0], storage(ITEM_DIRT, 5));
     assert_eq!(before.crafting[0], StorageStack::default());
 
-    // Pack to grid and back inside one tick: the unified crafting view keeps
-    // the grid at 0..8 and the pack at 9..44, so the round trip settles
-    // back to the join record and only the dirty lane can publish.
     submit(
         &mut state,
         owner,
@@ -4780,11 +4424,6 @@ fn projection_crafting_dirty_pack_round_trip_publishes_once() {
     );
 }
 
-/// projection_crafting_dirty_grid_round_trip_publishes_once — after one
-/// accepted move establishes the grid stack through the real command lane, a
-/// grid-to-grid round trip inside one later tick leaves the record unchanged
-/// and republishes the same complete owner states exactly once each, never to
-/// the foreign session, and a quiet tick publishes neither.
 #[test]
 fn projection_crafting_dirty_grid_round_trip_publishes_once() {
     let mut state = authority();
@@ -4793,8 +4432,6 @@ fn projection_crafting_dirty_grid_round_trip_publishes_once() {
         player.inventory.hotbar.slots[0] = storage(ITEM_DIRT, 5);
     });
     let other = login(&mut state, 2, "Ben", [4.5, 65.0, 4.5], 0.0, 0.0);
-    // The join snapshot is discarded; the grid is established by a real
-    // accepted command rather than an injected fixture.
     let _ = state.advance_tick(TickBudget::full()).unwrap();
     submit(
         &mut state,
@@ -4885,11 +4522,6 @@ fn projection_crafting_dirty_grid_round_trip_publishes_once() {
     );
 }
 
-/// projection_crafting_dirty_refused_commands_publish_nothing — a crafting
-/// move whose source slot is empty and a take-output with no matching product
-/// are refused without effect, so neither private lane publishes, the foreign
-/// session sees nothing, the full record stays where the join left it, and a
-/// quiet tick publishes neither.
 #[test]
 fn projection_crafting_dirty_refused_commands_publish_nothing() {
     let mut state = authority();
@@ -4904,8 +4536,6 @@ fn projection_crafting_dirty_refused_commands_publish_nothing() {
         .copied()
         .unwrap();
 
-    // The source pack slot is empty and the empty grid has no crafted
-    // output to take, so both commands are refused without marking any lane.
     submit(
         &mut state,
         owner,
@@ -4963,10 +4593,6 @@ fn projection_crafting_dirty_refused_commands_publish_nothing() {
     );
 }
 
-/// The shared container-dirty fixture: a seeded ready world, one front
-/// container with a single occupied panel source, both sessions logged in, the
-/// join baseline carrying exactly one complete owner inventory state, and the
-/// committed owner record as the join left it.
 fn projection_container_dirty_fixture(
     kind: ContainerKind,
 ) -> (
@@ -5017,18 +4643,11 @@ fn projection_container_dirty_fixture(
     (state, owner, other, reference, baseline, record)
 }
 
-/// projection_container_dirty_chest_panel_drop_publishes_once — dropping the
-/// chest's only stack from the open panel empties the container through the
-/// real ray and lease yet leaves the committed owner record equal to the join
-/// snapshot, so only the dirty lane can publish, and it publishes exactly one
-/// complete owner inventory state, never to the foreign session.
 #[test]
 fn projection_container_dirty_chest_panel_drop_publishes_once() {
     let (mut state, owner, other, chest, _baseline, joined) =
         projection_container_dirty_fixture(ContainerKind::Chest);
 
-    // Opening the chest through the real look ray publishes its exact source
-    // contents, proving the lease covers this container.
     submit(&mut state, owner, 1, Command::OpenContainer(look(0.0, 0.0)));
     let opened = state.advance_tick(TickBudget::full()).unwrap();
     let expected = domain::ChestState::try_new(domain::ChestStateParts {
@@ -5045,8 +4664,6 @@ fn projection_container_dirty_chest_panel_drop_publishes_once() {
         "the open publishes the exact chest state through the real ray and lease"
     );
 
-    // Dropping the only chest stack from the panel empties the container even
-    // though the owner record stays exactly where the join left it.
     submit(
         &mut state,
         owner,
@@ -5104,18 +4721,11 @@ fn projection_container_dirty_chest_panel_drop_publishes_once() {
     );
 }
 
-/// projection_container_dirty_furnace_panel_drop_publishes_once — the same
-/// equal-record panel drop through a furnace lease: the input stack empties,
-/// the owner record stays at the join snapshot, and the dirty lane still
-/// publishes exactly one complete owner inventory state before the furnace
-/// family.
 #[test]
 fn projection_container_dirty_furnace_panel_drop_publishes_once() {
     let (mut state, owner, other, furnace, _baseline, joined) =
         projection_container_dirty_fixture(ContainerKind::Furnace);
 
-    // Opening the furnace through the real look ray publishes its exact cold
-    // source state, proving the lease covers this container.
     submit(&mut state, owner, 1, Command::OpenContainer(look(0.0, 0.0)));
     let opened = state.advance_tick(TickBudget::full()).unwrap();
     let expected = domain::FurnaceState::try_new(domain::FurnaceStateParts {
@@ -5137,8 +4747,6 @@ fn projection_container_dirty_furnace_panel_drop_publishes_once() {
         "the open publishes the exact furnace state through the real ray and lease"
     );
 
-    // Dropping the furnace input from the panel empties the container even
-    // though the owner record stays exactly where the join left it.
     submit(
         &mut state,
         owner,
@@ -5208,17 +4816,11 @@ fn projection_container_dirty_furnace_panel_drop_publishes_once() {
     );
 }
 
-/// projection_container_dirty_no_lease_publishes_nothing — a container drop
-/// without a held lease is refused without effect: no owner or foreign
-/// inventory state publishes, the full record stays unchanged, and the source
-/// still opens with its original contents afterwards.
 #[test]
 fn projection_container_dirty_no_lease_publishes_nothing() {
     let (mut state, owner, other, chest, _baseline, joined) =
         projection_container_dirty_fixture(ContainerKind::Chest);
 
-    // The owner never opens the chest, so the panel drop is refused without a
-    // lease and publishes no inventory lane.
     submit(
         &mut state,
         owner,
@@ -5254,7 +4856,6 @@ fn projection_container_dirty_no_lease_publishes_nothing() {
         "the refused drop leaves the full committed record unchanged"
     );
 
-    // Opening afterwards still publishes the untouched source contents.
     submit(&mut state, owner, 2, Command::OpenContainer(look(0.0, 0.0)));
     let opened = state.advance_tick(TickBudget::full()).unwrap();
     let expected = domain::ChestState::try_new(domain::ChestStateParts {
@@ -5350,7 +4951,6 @@ fn projection_crafting_stack_round_trip(quick: bool) {
         state.residents().inventories[&ActorKey::Player(owner)],
         before
     );
-    // Source dirty intent survives an unchanged final record and is owner-only.
     assert_eq!(
         projection_crafting_record_states(&events_for(&dirty, owner)),
         baseline
@@ -5590,7 +5190,6 @@ fn projection_entity_order_seed(
     id: u64,
     age: u32,
 ) {
-    // Prepared actor bodies establish membership; the real reducer owns projection and flight aging.
     stage(state, |context| match family {
         0 => context
             .stage(RuleEffect::Actor(hostile_actor(id, [8.5, 65.0, 8.5], 0)))
@@ -5720,7 +5319,6 @@ mod bench_eligibility;
 #[path = "publication_bench_close.rs"]
 mod bench_close;
 
-/// Prepares a reset input while preserving the real source-owned runtime.
 fn projection_reset_runtime(state: &mut AuthorityState, key: ActorKey) {
     stage(state, |context| {
         let mut runtime = context.read().runtime(key).unwrap().clone();
@@ -5729,7 +5327,6 @@ fn projection_reset_runtime(state: &mut AuthorityState, key: ActorKey) {
     });
 }
 
-/// Checks the actual FIFO against the codec for the captured event.
 fn projection_reset_wire(state: &mut AuthorityState, session: SessionKey, event: &Event) {
     let encoded = server::core::publication::PreparedFrame::encode(
         &mut protocol::ProtocolCodec::new().unwrap(),
@@ -5806,7 +5403,6 @@ fn projection_actor_reset_remote_captured_once() {
             .any(|event| matches!(event, Event::RemotePlayerSpawn(_)))
     );
     projection_reset_wire(&mut state, observer, &expected);
-    // Capture consumes source reset even when this observer cannot queue it.
     projection_reset_runtime(&mut state, ActorKey::Player(owner));
     state.close_outbox(observer, CloseReason::PeerGone);
     let closed = state.advance_tick(TickBudget::full()).unwrap();
@@ -6052,7 +5648,6 @@ fn projection_reconnect_states(tick: u64, replacement: Option<[f32; 3]>) -> Even
     )
 }
 
-/// Checks actual queued remote frames in their captured family order.
 fn projection_reconnect_wire_order(
     state: &mut AuthorityState,
     session: SessionKey,

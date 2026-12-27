@@ -1,7 +1,3 @@
-//! Pure mine/place executor transitions, scenario by scenario against
-//! the Go interaction runner (`advanceInteractionRunner`,
-//! `holdCompanionMining`, `submitCompanionPlacement`,
-//! `releaseFinishedMining` in `packages/server/server/companion_interact.go`).
 use super::*;
 use crate::core::contracts::PlanBlock;
 
@@ -62,9 +58,6 @@ fn mining(observed_block: u16, progress: f32) -> Option<MiningObservation> {
     })
 }
 
-/// Drives the approach: request toward the adjacent goal, deliver a
-/// one-cell path, then the arrival tick switches to interaction
-/// without submitting anything.
 fn approached(steps: &[PlanStep], runner: &mut TaskRunner) {
     let request = runner.on_tick(steps, &observed(1, AT_GOAL, sight(Some(3))));
     assert_eq!(
@@ -104,7 +97,6 @@ fn mine_step_paths_to_the_adjacent_cell_before_holding() {
             target: target_pos()
         })]
     );
-    // The interaction phase never asks for another path.
     let mut progressing = sight(Some(3));
     progressing.mining = mining(3, 0.2);
     let again = runner.on_tick(&steps, &observed(4, AT_GOAL, progressing));
@@ -176,7 +168,6 @@ fn saturated_mine_without_capacity_fails_inventory_full() {
     approached(&steps, &mut runner);
     let mut saturated = sight(Some(3));
     saturated.mining = mining(3, 1.0);
-    // Capacity still available: keep holding (the settlement retries).
     assert_eq!(
         runner.on_tick(&steps, &observed(3, AT_GOAL, saturated)),
         vec![RunnerEffect::Interact(CompanionAction::MineHold {
@@ -300,7 +291,6 @@ fn restored_interaction_restarts_from_the_approach() {
     let steps = vec![PlanStep::GoTo { x: 9, y: 0, z: 8 }, mine()];
     let mut runner = TaskRunner::restored(1, 1, 0);
     assert!(!runner.interaction_ready());
-    // Even with sim progress visible, a restored step re-approaches.
     let mut visible = sight(Some(3));
     visible.mining = mining(3, 0.6);
     assert_eq!(
@@ -314,7 +304,6 @@ fn restored_interaction_restarts_from_the_approach() {
 
 #[test]
 fn interaction_goal_order_and_fallback_follow_go() {
-    // Only +Z at the same layer stands: -X, +X and -Z feet are solid.
     let world = |pos: BlockPos| -> Option<u16> {
         if pos.y() < 0 {
             return Some(2);
@@ -332,12 +321,10 @@ fn interaction_goal_order_and_fallback_follow_go() {
         interaction_goal(target_pos(), world),
         BlockPos::new(10, 0, 9)
     );
-    // Same layer first, -X before +X.
     assert_eq!(
         interaction_goal(target_pos(), |pos| Some(if pos.y() < 0 { 2 } else { 0 })),
         goal_pos()
     );
-    // Nothing stands (everything unready): the +X sentinel.
     assert_eq!(
         interaction_goal(target_pos(), |_| None),
         BlockPos::new(11, 0, 8)
@@ -346,10 +333,6 @@ fn interaction_goal_order_and_fallback_follow_go() {
 
 #[test]
 fn upper_layer_wins_over_lower_when_the_same_layer_is_blocked() {
-    // -X column: solid up to y=0, so (9,1,8) stands one layer up.
-    // +X column: solid only at y=-2, so (11,-1,8) stands one layer down.
-    // -Z and +Z columns are solid throughout. No same-layer cell stands
-    // (-X feet solid, +X has no support), so Go picks dy=+1 before dy=-1.
     let world = |pos: BlockPos| -> Option<u16> {
         match (pos.x(), pos.z()) {
             (9, 8) => Some(if pos.y() <= 0 { 2 } else { 0 }),
@@ -519,8 +502,6 @@ fn a_second_place_step_approaches_its_own_target_first() {
         runner.on_tick(&steps, &observed(4, AT_GOAL, sight(Some(3)))),
         vec![RunnerEffect::StepProgress { step_index: 1 }]
     );
-    // The second step starts from its own approach: no inherited
-    // in-position state, so it paths before any placement.
     let mut next = sight(Some(0));
     next.approach_goal = second_goal;
     assert_eq!(

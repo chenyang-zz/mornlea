@@ -1,23 +1,11 @@
-//! Crossed-plant geometry tests for greedy meshing.
-//! Shared fixtures live in `greedy/test_support.rs`.
-
-use super::test_support::{ENTRY_BYTES, REGISTRY_OFFSET, dark_light, parse, set_block};
+use super::support_tests::{ENTRY_BYTES, REGISTRY_OFFSET, dark_light, parse, set_block};
 use super::{MeshError, PLANT_QUADS, PLANT_QUADS_PER_CELL, mesh_section};
 use crate::light::{LIGHT_VOLUME, LightScratch};
 use crate::quad::{Face, PLANT_MATERIAL_FIRST, Quad};
 
-// ---- Crossed-plant geometry ----------------------------------------
-//
-// Fixture registry: 0 = air, 1 = stone (also barrier), 20 = wheat (non-opaque,
-// material in the plant set, non-fluid). Visibility bitmap: stone shows
-// against air and wheat, while wheat has an all-zero row so all plant quads
-// come from `mesh_plants`.
-
 const PLANT_ENTRIES: usize = 3;
 const WHEAT_ID: u16 = 20;
-/// Fixture wheat material layer (first entry of the contiguous plant range).
 const WHEAT_MATERIAL: u16 = PLANT_MATERIAL_FIRST;
-/// Discrete short-grass material layer outside the contiguous crop range.
 const SHORT_GRASS_MATERIAL: u16 = 68;
 
 fn plant_input() -> Vec<u8> {
@@ -45,7 +33,6 @@ fn plant_input_with_material(material: u16) -> Vec<u8> {
     write_entry(1, 1, true, 1);
     write_entry(2, WHEAT_ID, false, material);
 
-    // Stone shows against air (col 0) and wheat (col 2); air and wheat rows are 0.
     for (index, row) in [0_u64, 1 | 1 << 2, 0].into_iter().enumerate() {
         let offset = REGISTRY_OFFSET + PLANT_ENTRIES * ENTRY_BYTES + index * 8;
         bytes[offset..offset + 8].copy_from_slice(&row.to_le_bytes());
@@ -53,7 +40,6 @@ fn plant_input_with_material(material: u16) -> Vec<u8> {
     bytes
 }
 
-/// Meshes a fixture with caller-supplied light levels and unpacks all emitted quads.
 fn mesh_with_light(bytes: Vec<u8>, levels: Vec<u8>) -> Vec<Quad> {
     let input = parse(bytes);
     let light = LightScratch::new(
@@ -65,18 +51,14 @@ fn mesh_with_light(bytes: Vec<u8>, levels: Vec<u8>) -> Vec<Quad> {
     output[..count].iter().copied().map(Quad::unpack).collect()
 }
 
-/// Meshes a plant fixture with zeroed lighting.
 fn mesh_plant_fixture(bytes: Vec<u8>) -> Vec<Quad> {
     mesh_with_light(bytes, vec![0; LIGHT_VOLUME])
 }
 
-/// Mirrors `light::light_index` so fixtures can write individual light cells directly.
 fn light_slot(x: i32, y: i32, z: i32) -> usize {
     ((x + 16) as usize * 48 + (y + 16) as usize) * 48 + (z + 16) as usize
 }
 
-/// An isolated plant emits exactly 4 crossed diagonal quads and no axial faces,
-/// while adjacent stone still emits its face toward the non-opaque plant.
 #[test]
 fn isolated_plant_emits_four_cross_quads_and_no_axial_face() {
     let mut bytes = plant_input();
@@ -104,7 +86,6 @@ fn isolated_plant_emits_four_cross_quads_and_no_axial_face() {
         assert_eq!(quad.corners, [0; 4], "植物 quad 不带角高度");
         assert!(quad.face.plant(), "植物 quad 的 face 必须是 6 或 7");
     }
-    // Control: adjacent stone emits its `+X` face toward the non-opaque plant.
     assert!(
         quads
             .iter()
@@ -113,7 +94,6 @@ fn isolated_plant_emits_four_cross_quads_and_no_axial_face() {
     );
 }
 
-/// Discrete short-grass material follows the same 4x 8-byte crossed-quad path.
 #[test]
 fn short_grass_material_emits_four_eight_byte_instances() {
     let mut bytes = plant_input_with_material(SHORT_GRASS_MATERIAL);
@@ -136,8 +116,6 @@ fn short_grass_material_emits_four_eight_byte_instances() {
     );
 }
 
-/// Adjacent plants never merge: a 16x16 layer emits `256 * 4` `1x1` quads,
-/// contrasted with a 16x16 stone layer that merges into a single top quad.
 #[test]
 fn adjacent_plants_never_merge() {
     let mut bytes = plant_input();
@@ -155,7 +133,6 @@ fn adjacent_plants_never_merge() {
     assert_eq!(plant.len(), 256 * PLANT_QUADS_PER_CELL);
     assert!(plant.iter().all(|quad| quad.w == 1 && quad.h == 1));
 
-    // Verify every individual cell received exactly `PLANT_QUADS_PER_CELL` quads.
     let mut per_cell = std::collections::BTreeMap::new();
     for quad in &plant {
         *per_cell.entry((quad.x, quad.y, quad.z)).or_insert(0_usize) += 1;
@@ -166,7 +143,6 @@ fn adjacent_plants_never_merge() {
         "存在每格面实例数不等于 {PLANT_QUADS_PER_CELL} 的格子"
     );
 
-    // Control: a 16x16 stone layer merges its top faces into 1 quad.
     let mut stone_bytes = plant_input();
     for x in 0..16 {
         for z in 0..16 {
@@ -183,8 +159,6 @@ fn adjacent_plants_never_merge() {
     );
 }
 
-/// Plant lighting samples the cell directly above (`y + 1`) rather than self or
-/// any other neighbor, checked with distinct light values on every neighbor.
 #[test]
 fn plant_light_is_sampled_from_the_cell_above() {
     let mut bytes = plant_input();
@@ -212,7 +186,6 @@ fn plant_light_is_sampled_from_the_cell_above() {
     );
 }
 
-/// Short output slices return `OutputOverflow` rather than truncating plant quads.
 #[test]
 fn plant_output_overflow_is_reported() {
     let mut bytes = plant_input();
@@ -226,8 +199,6 @@ fn plant_output_overflow_is_reported() {
     );
 }
 
-/// A section completely filled with plants emits `4 * 4096` quads, staying
-/// within the `6 * 4096` section output capacity bound.
 #[test]
 fn a_section_full_of_plants_stays_within_the_fixed_bound() {
     let mut bytes = plant_input();

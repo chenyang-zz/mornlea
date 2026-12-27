@@ -1,9 +1,4 @@
 //! Bounded live acquisition identities; resident bodies belong to the authority.
-//!
-//! Only reservations allocate records. Separate source aliases retain started
-//! ownership until Acquire consumes a whole completion, even after forgetting.
-//! Unloading preserves resident facts for a later durable/reclamation owner;
-//! this book never performs I/O, prepares bodies or records request history.
 use super::{
     contracts::{
         ChunkKey, ChunkRequestId, OwnedSnapshot, Resource, SaveKey, SaveMode, SaveStats,
@@ -79,7 +74,6 @@ impl ChunkGenerationReservation {
     }
 }
 
-// A capped lane transfers the whole prepared owner, never a cloned body.
 #[allow(clippy::large_enum_variant)]
 pub enum AcquiredChunkEvent {
     Load {
@@ -158,7 +152,6 @@ pub(crate) struct AcquisitionState {
     generations: ChunkRequests,
     staged: Vec<AcquiredChunkEvent>,
     last_generation: u64,
-    // Current facts and retained captures have separate exact byte charges.
     dirty: BTreeSet<ChunkKey>,
     retireable: BTreeSet<ChunkKey>,
     eligible: BTreeSet<(bool, ChunkKey)>,
@@ -197,15 +190,10 @@ impl AcquisitionState {
         self.records.get(&key).map(|r| r.facts)
     }
 
-    /// Whether staged completions wait for the Acquire row's drain.
     pub(crate) fn has_staged(&self) -> bool {
         !self.staged.is_empty()
     }
 
-    /// Adjusts one settled record's completion-wanted bit while it is still
-    /// Loading/Generating: the automatic source override changes only this
-    /// bit ahead of the existing missing/failed/installed transition; every
-    /// other record and the global want set stay untouched.
     pub(crate) fn completion_wanted(&mut self, key: ChunkKey, wanted: bool) {
         if let Some(r) = self.records.get_mut(&key)
             && matches!(
@@ -269,7 +257,6 @@ impl AcquisitionState {
         Ok(())
     }
 
-    // Refusal preserves ownership of the exact prepared event for the caller.
     #[allow(clippy::result_large_err)]
     pub(crate) fn offer(&mut self, event: AcquiredChunkEvent) -> Result<(), RejectedAcquiredChunk> {
         let error = if self.staged.len() >= MAX_STAGED {
@@ -386,7 +373,6 @@ impl AcquisitionState {
             )
     }
 
-    // Key-local refresh removes old contributions before changing current facts.
     fn refresh(&mut self, key: ChunkKey, update: impl FnOnce(&mut Record)) {
         self.retireable.remove(&key);
         let Some(r) = self.records.get_mut(&key) else {
@@ -403,7 +389,6 @@ impl AcquisitionState {
             self.dirty.insert(key);
             self.dirty_bytes += bytes;
             if r.estimate.is_none() {
-                // Preserve a specific refusal when its invalid estimate is retained.
                 r.error.get_or_insert(ServerError::Internal {
                     invariant: "chunk payload estimate",
                 });
@@ -425,7 +410,6 @@ impl AcquisitionState {
             && !r.facts.needs_rewrite
     }
 
-    /// The ordered index avoids visiting wanted or dirty resident bodies.
     pub(crate) fn next_retirement(&self) -> Option<(ChunkKey, u64)> {
         let key = *self.retireable.first()?;
         #[cfg(test)]
@@ -443,7 +427,6 @@ impl AcquisitionState {
         ))
     }
 
-    /// Authority holds the exclusive book borrow across whole-owner admission.
     pub(crate) fn retired(&mut self, key: ChunkKey, generation: u64) {
         debug_assert!(self.retireable.contains(&key));
         debug_assert!(

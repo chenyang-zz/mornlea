@@ -1,5 +1,3 @@
-//! Executing consumer double for the transport's session-only ownership seam.
-
 use domain::PlayerId;
 use protocol::{AdmittedLogin, LoginStart, LoginSuccess, PlayIntent, ServerPacket};
 use server::contracts::{
@@ -9,8 +7,6 @@ use server::contracts::{
 use server::state::AuthorityState;
 use server::transport::common::{TransportAuthority, TransportSessionPort};
 
-// This declaration intentionally has no full endpoint or shutdown implementation.
-// A deterministic immediate installer qualifies only the narrow consumer seam.
 struct NarrowDouble {
     authority: AuthorityState,
     pending: Option<(LoginTicket, SessionKey)>,

@@ -11,7 +11,6 @@ fn mix(mut value: u64) -> u64 {
 }
 
 fn position_hash(mut value: u64, dimension: u32, pos: BlockPos) -> u64 {
-    // Go zero-extends the signed coordinate's uint32 representation.
     for component in [dimension, pos.x() as u32, pos.y() as u32, pos.z() as u32] {
         value = mix(value ^ u64::from(component));
     }

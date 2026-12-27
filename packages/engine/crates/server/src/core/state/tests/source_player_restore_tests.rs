@@ -353,7 +353,6 @@ fn missing_registration_separates_canonical_body_and_explicit_runtime() {
         (5.0, 0.0, 300, 0.0)
     );
     assert_eq!(runtime.controls, None);
-    // Registered source sessions already own a view while actor placement remains pending.
     assert!(runtime.has_view && !runtime.reset);
     assert_eq!(
         runtime.aux,
@@ -632,8 +631,6 @@ fn source_pending_input_cleanup_precedes_current_activation() {
     let waiting = a.advance_tick(TickBudget::full()).unwrap();
     assert!(!local(&waiting).ready());
     let actor = ActorKey::Player(s);
-    // Trusted preparation leaves stale intents in a Pending actor. The
-    // actual source admission must defend against them before activation.
     let runtime = a.residents.runtimes.get_mut(&actor).unwrap();
     runtime.controls = Some(domain::PlayerControl::new(domain::PlayerControlParts {
         movement: domain::Movement {
@@ -731,8 +728,6 @@ fn source_refusal_log_overflow_fences_actual_tick() {
         limit: 1,
         observed: 2,
     };
-    // One real admitted refusal fills the prefix quota; the trusted hook
-    // attempts an impossible extra record to exercise the hard fence.
     set_dispatch_hook(Some(overfill_rejection_log));
     assert_eq!(a.advance_tick(TickBudget::full()), Err(error));
     assert_eq!(a.phase(), ServerPhase::Closing);
@@ -993,7 +988,6 @@ fn pending_whole_container_move_defers_but_initial_viewer_is_absent() {
     let mut a = fresh();
     a.enable_source_player_restoration(1).unwrap();
     let s = register(&mut a, 1, None);
-    // A private stale-view injection pins the existing unconditional close leg.
     a.views.insert(s, ViewLease::new(s, chest_ref));
     a.accept(
         s,
@@ -1006,10 +1000,6 @@ fn pending_whole_container_move_defers_but_initial_viewer_is_absent() {
     a.advance_tick(TickBudget::full()).unwrap();
     assert!(a.views.is_empty());
 }
-/// Eight live players landing on one tick fill the trample batch exactly
-/// and each leave one Snow candidate. Both batches keep the Go capture
-/// order (ascending session, covered columns X-major then Z) and settle
-/// without refusal.
 #[test]
 fn eight_players_trample_and_snow_in_one_tick_settle_in_session_order() {
     use super::super::source_player_restore::{
@@ -1028,7 +1018,6 @@ fn eight_players_trample_and_snow_in_one_tick_settle_in_session_order() {
     a.advance_tick(TickBudget::full()).unwrap();
     assert_eq!(sessions.len(), players);
     assert!(sessions.windows(2).all(|pair| pair[0] < pair[1]));
-    // Later sessions stand at lower X, so session order differs from spatial order.
     let column = |index: usize| ((players - 1 - index) * 2) as i32;
     for (index, session) in sessions.iter().enumerate() {
         assert!(a.source_players.entries[session].ever_spawned);
@@ -1036,7 +1025,6 @@ fn eight_players_trample_and_snow_in_one_tick_settle_in_session_order() {
         let actor = &mut a.residents.actors[slot];
         actor.lifecycle = ActorLifecycle::Active;
         actor.dimension = Dimension::DEPTHS;
-        // Airborne before the step, so the grounded result is a landing edge.
         actor.motion = ctx_trample_motion([column(index) as f32 + 1.2, 65., 15.9], false);
         a.residents
             .runtimes
@@ -1054,7 +1042,6 @@ fn eight_players_trample_and_snow_in_one_tick_settle_in_session_order() {
         c.actors[c.player_slots[session]].motion =
             ctx_trample_motion([column(index) as f32 + 1.9, 64., 15.9], true);
     }
-    // The reducer visits Active players in ascending session order.
     for session in &sessions {
         capture_trample(&mut book, &c, *session).unwrap();
         capture_snow(&mut book, &c, *session).unwrap();
@@ -1100,11 +1087,6 @@ fn eight_players_trample_and_snow_in_one_tick_settle_in_session_order() {
     assert_eq!(book.trample_test_snapshot().1, 0);
     assert_eq!(book.snow_test_snapshot().1, 0);
 }
-/// Eight live players land in the same `advance_tick`. The reducer hands
-/// all thirty-two trample cells and eight Snow candidates to settlement in
-/// Go order: every trample cell before any Snow cell (`player.go`), each
-/// lane in ascending session order with covered columns X-major then Z
-/// (`trample.go`), and every bare farmland support cell reverts to dirt.
 #[test]
 fn eight_players_landing_in_one_advance_tick_settle_in_go_order() {
     use super::super::source_player_restore::{SETTLED_FOOTPRINTS, SettledFootprint};
@@ -1121,9 +1103,7 @@ fn eight_players_landing_in_one_advance_tick_settle_in_go_order() {
     a.advance_tick(TickBudget::full()).unwrap();
     offer(&mut a, key(Dimension::DEPTHS, 0, 0), 1);
     a.advance_tick(TickBudget::full()).unwrap();
-    // Later sessions stand at lower X, so session order differs from spatial order.
     let column = |index: usize| ((players - 1 - index) * 2) as i32;
-    // Bare farmland under every support cell, so each trample commits.
     let floor = a
         .residents
         .ready
@@ -1142,7 +1122,6 @@ fn eight_players_landing_in_one_advance_tick_settle_in_go_order() {
         let actor = &mut a.residents.actors[slot];
         actor.lifecycle = ActorLifecycle::Active;
         actor.dimension = Dimension::DEPTHS;
-        // Airborne just above the floor top at y=64, falling onto it this tick.
         actor.motion = MotionState::new(domain::MotionStateParts {
             position: domain::FiniteVec3::try_new([column(index) as f32 + 1.2, 64.05, 8.9])
                 .unwrap(),
@@ -1157,7 +1136,6 @@ fn eight_players_landing_in_one_advance_tick_settle_in_go_order() {
         runtime.reset = false;
         runtime.controls = None;
         runtime.fall_distance = 2.0;
-        // Travel already at the source stride, so the landing cell is fresh.
         a.source_players
             .snow_test_set_state(*session, 0.6, BlockPos::ORIGIN, false);
     }
@@ -1177,8 +1155,6 @@ fn eight_players_landing_in_one_advance_tick_settle_in_go_order() {
                 });
             }
         }
-        // Feet rest on the farmland top below y=64, so the Snow cell is
-        // the farmland cell itself.
         want_snow.push(FootprintCell {
             dimension: Dimension::DEPTHS,
             pos: BlockPos::new(x + 1, 63, 8),
@@ -1186,8 +1162,6 @@ fn eight_players_landing_in_one_advance_tick_settle_in_go_order() {
     }
     SETTLED_FOOTPRINTS.with(|seen| {
         let seen = seen.borrow();
-        // Every trample cell settles before any Snow cell (`player.go`
-        // settles tramples, then Snow), each lane in its own Go order.
         let split = seen
             .iter()
             .position(|(kind, _)| *kind == SettledFootprint::Snow)
@@ -1212,7 +1186,6 @@ fn eight_players_landing_in_one_advance_tick_settle_in_go_order() {
     });
     assert_eq!(want_trample.len(), SOURCE_TRAMPLE_CAPACITY);
     assert_eq!(want_snow.len(), SOURCE_SNOW_CAPACITY);
-    // Settlement committed every support cell, not just examined it.
     for cell in &want_trample {
         assert_eq!(
             a.residents.ready[&key(Dimension::DEPTHS, 0, 0)].block(cell.cell.pos),
@@ -1221,9 +1194,6 @@ fn eight_players_landing_in_one_advance_tick_settle_in_go_order() {
         );
     }
 }
-/// The fixed source book refuses a registration beyond its structural
-/// capacity with the typed player-plane error, even if the occupancy
-/// counter drifted, and leaves the prepared session untouched.
 #[test]
 fn source_book_registration_overflow_is_typed_capacity() {
     let mut a = fresh();
@@ -1232,7 +1202,6 @@ fn source_book_registration_overflow_is_typed_capacity() {
         register(&mut a, tag, None);
     }
     assert_eq!(a.source_players.entries.len(), usize::from(MAX_PLAYERS));
-    // A drifted occupancy counter lets one more login through prepare.
     a.occupied -= 1;
     let s = a
         .prepare(login(MAX_PLAYERS + 1), TransportKind::Memory)
@@ -1267,7 +1236,6 @@ fn source_book_is_live_bounded_and_retirement_releases_resident_lanes() {
     assert_eq!(a.next_session, next);
     a.retire(sessions[0], CloseReason::PeerGone).unwrap();
     assert_eq!(a.source_players.entries.len(), 7);
-    // The retired session record stays; its resident lanes leave with it.
     assert_eq!(a.residents.actors.len(), 7);
     assert_eq!(a.residents.runtimes.len(), 7);
     assert_eq!(a.sessions.len(), 8);
@@ -1292,10 +1260,6 @@ fn record_online_roster(c: &mut TickContext<'_>) -> Result<(), ServerError> {
     ROSTER_SEEN.with(|seen| *seen.borrow_mut() = roster);
     Ok(())
 }
-/// A full server loses one player and admits a replacement: the retired
-/// actor leaves the online roster in the same call, so the next tick sees
-/// exactly the eight live players and the hostile and drop providers,
-/// which count players from that roster, do not refuse with capacity.
 #[test]
 fn retired_player_leaves_online_roster_before_replacement_fills_slot() {
     let (mut a, first) = fixture();
@@ -1338,8 +1302,6 @@ fn retired_player_leaves_online_roster_before_replacement_fills_slot() {
     set_dispatch_hook(Some(record_online_roster));
     a.advance_tick(TickBudget::full()).unwrap();
     set_dispatch_hook(None);
-    // Hostile outcomes and drops count this roster; the retired session
-    // is absent, so their eight-player ceilings hold with nine sessions.
     let mut want: Vec<_> = sessions[1..].to_vec();
     want.push(replacement);
     ROSTER_SEEN.with(|seen| {
@@ -1456,9 +1418,6 @@ fn retire_during(context: &mut TickContext<'_>) -> Result<(), ServerError> {
     RETIRE_DURING.with(|slot| slot.set(Some(result)));
     Ok(())
 }
-/// Retirement belongs between ticks. A call while a tick holds the
-/// resident loan refuses with a typed error and changes nothing, so the
-/// loan can never carry a retired player's actor back.
 #[test]
 fn retire_during_a_running_tick_is_rejected_without_effect() {
     let (mut a, s) = fixture();
@@ -1486,7 +1445,6 @@ fn retire_during_a_running_tick_is_rejected_without_effect() {
             .any(|actor| actor.key == ActorKey::Player(s))
     );
     assert!(a.tick_failure.is_none());
-    // The same retirement succeeds at the next tick boundary.
     a.retire(s, CloseReason::PeerGone).unwrap();
     assert_eq!(a.sessions[&s].phase, SessionPhase::Retired);
 }
@@ -1509,7 +1467,6 @@ fn activate_during(context: &mut TickContext<'_>) -> Result<(), ServerError> {
 fn prepared(a: &mut AuthorityState, tag: u8) -> SessionKey {
     a.prepare(login(tag), TransportKind::Memory).unwrap()
 }
-/// Install shares the between-ticks membership guard.
 #[test]
 fn install_during_a_running_tick_is_rejected_without_effect() {
     let (mut a, _) = fixture();
@@ -1531,7 +1488,6 @@ fn install_during_a_running_tick_is_rejected_without_effect() {
     a.install(s, None).unwrap();
     assert!(a.sessions[&s].body.is_some());
 }
-/// Activate shares the between-ticks membership guard.
 #[test]
 fn activate_during_a_running_tick_is_rejected_without_effect() {
     let (mut a, _) = fixture();
@@ -1557,8 +1513,6 @@ fn activate_during_a_running_tick_is_rejected_without_effect() {
     a.activate(s).unwrap();
     assert_eq!(a.sessions[&s].phase, SessionPhase::Active);
 }
-/// A slot index that no longer names the retiring player's actor is a
-/// hard invariant failure, never a silent skip.
 #[test]
 fn retire_refuses_a_mismatched_player_slot() {
     let (mut a, s) = fixture();
@@ -1579,8 +1533,6 @@ fn retire_refuses_a_mismatched_player_slot() {
 fn panic_during(_: &mut TickContext<'_>) -> Result<(), ServerError> {
     panic!("tick unwinds while the residents are borrowed");
 }
-/// The guard flag is scoped to the resident borrow, so a tick that panics
-/// while borrowing clears it and membership changes work again after.
 #[test]
 fn panicking_tick_clears_the_membership_guard() {
     let (mut a, s) = fixture();
@@ -1631,7 +1583,6 @@ fn manual_session_actual_final_restores_once_without_delivery() {
     );
     assert_eq!(a.next_tick(), tick + 1);
 }
-// Actual acquisition qualifies successful scans; subsequent preparation is off tick.
 fn ctx_fixture(two: bool) -> (AuthorityState, SessionKey, Option<SessionKey>) {
     let (mut a, s) = fixture();
     let other = two.then(|| register(&mut a, 2, Some(saved(2))));
@@ -1837,7 +1788,6 @@ fn ctx_reset_recovery_preserves_durable_owners() {
 #[test]
 fn ctx_reset_death_prepared_pair_reuses_mapping() {
     let (mut a, s, _) = ctx_fixture(false);
-    // Prepared death caller fills survival before the common context operation.
     a.residents.actors[a.residents.player_slots[&s]].survival = ctx_survival(20, 20, 3);
     let r = a.residents.runtimes.get_mut(&ActorKey::Player(s)).unwrap();
     r.saturation = 5.0;
@@ -2131,7 +2081,6 @@ fn ctx_reset_rejects_missing_or_mismatched_pair() {
         assert_eq!(ctx_book_snapshot(&book, s), before_book);
     }
 }
-// AIR/Ready is used only to construct scan-kind guard doubles.
 struct ContextAirReady;
 impl super::super::actor_placement::PlacementWorld for ContextAirReady {
     fn ready_revision(&self, k: ChunkKey) -> Option<u64> {
@@ -2268,7 +2217,6 @@ fn ctx_reset_partial_mutation_returns_after_context_drop() {
         want = ctx_expected(&c, s);
         c.begin_source_player_reset(s, &book.entries[&s].restore)
             .unwrap();
-        // Deliberately drop the resident loan without commit or publication.
     }
     a.source_players = book;
     assert_eq!(
@@ -2293,7 +2241,6 @@ fn ctx_reset_partial_mutation_returns_after_context_drop() {
     );
     assert_eq!(ctx_book_snapshot(&a.source_players, s), book_before);
 }
-// These checked preparations are off tick; Ready AIR came from the actual fixture.
 fn ctx_recovery_pose(
     a: &mut AuthorityState,
     s: SessionKey,
@@ -2391,7 +2338,6 @@ fn ctx_recover_below_world_restarts_same_captured_scan() {
         );
         assert_eq!(c.authority.sessions[&s].last_input_sequence, 3);
         ctx_recovery_restart(&book, s, Dimension::DEPTHS);
-        // Deliberately return mapped residents through Drop without commit.
     }
     a.source_players = book;
     assert_eq!(
@@ -2450,7 +2396,6 @@ fn ctx_recover_lifts_first_free_sixteenth_and_rebases_pre_step() {
             allocations
         );
         assert_eq!(ctx_book_snapshot(&book, s), before_book);
-        // Restore only the two expected differences to compare every other owned value.
         c.actors[slot].motion = MotionState::new(domain::MotionStateParts {
             position: domain::FiniteVec3::try_new([8.5, y, 8.5]).unwrap(),
             velocity: want.0.motion.velocity(),
@@ -3302,7 +3247,6 @@ fn ctx_death_uses_live_bed_and_delays_geometry() {
         );
         assert_eq!(ctx_book_snapshot(&book, s), book_before);
     }
-    // The source placement read owns height semantics even without acquisition.
     for y in [-65, -64, 319, 320] {
         for dimension in [Dimension::OVERWORLD, Dimension::DEPTHS] {
             for x in [8, 1000] {
@@ -3333,7 +3277,6 @@ fn ctx_death_uses_live_bed_and_delays_geometry() {
             }
         }
     }
-    // One real acquired extreme foot proves checked neighbor overflow without a head read.
     let (mut a, s, _) = ctx_fixture(false);
     offer(&mut a, key(Dimension::OVERWORLD, i32::MAX >> 4, 0), 0);
     a.advance_tick(TickBudget::full()).unwrap();
@@ -3861,7 +3804,6 @@ fn ctx_safe_checkpoint_updates_in_place() {
             allocations
         );
         assert_eq!(ctx_book_snapshot(&book, s), scan);
-        // Normalize only the checked fixed Safe field to compare every other owner.
         ctx_safe_set(&mut c, s, old);
         assert_eq!(ctx_death_snapshot(&c), before);
         ctx_safe_set(&mut c, s, observed);
@@ -4067,7 +4009,6 @@ fn ctx_safe_checkpoint_refusals_and_abandonment() {
             Err(ctx_safe_error())
         );
         assert_eq!(ctx_death_snapshot(&c), accepted);
-        // Abandon the actual exclusive loan without committing or publishing.
     }
     a.source_players = book;
     let ActorBody::Player(body) = &player(&a, s).body else {
@@ -4634,7 +4575,6 @@ fn ctx_snow_quiet_and_refusal_precedence() {
 
 #[test]
 fn ctx_snow_prefix_drop_and_atomic_capacity() {
-    // Prepared context evidence qualifies copied-prefix ownership independently of native motion.
     let (mut a, s, other) = ctx_safe_fixture(true);
     let other = other.unwrap();
     ctx_add_allocations(&mut a, s);
@@ -5293,7 +5233,6 @@ fn publication_subscription_late_death_keeps_mid_tick_center() {
     offer(&mut a, keys[1], 0);
     offer(&mut a, keys[2], 0);
     a.replace_chunk_wants(keys.into_iter().collect()).unwrap();
-    // The checked survival cause enters the actual late source death reducer.
     ctx_death_zero(&mut a, session);
     let death = a.advance_tick(TickBudget::full()).unwrap();
     assert_eq!(player(&a, session).lifecycle, ActorLifecycle::Pending);
@@ -5325,7 +5264,6 @@ enum PendingEntity {
 }
 
 fn pending_limits(a: &mut AuthorityState, outbox: usize, snapshots: usize) {
-    // Immutable prepared limits qualify publication budgets, not configuration loading.
     a.limits = ServerLimits::try_new(8, 4096, outbox, 64, snapshots, 1_048_576)
         .unwrap()
         .with_view_radius(1);
@@ -5361,7 +5299,6 @@ fn pending_fixture(kind: PendingEntity) -> (AuthorityState, SessionKey, SessionK
             .unwrap();
         }
         PendingEntity::Hostile | PendingEntity::Passive => {
-            // Checked prepared targets enter actual native movement before publication.
             let position = if matches!(kind, PendingEntity::Hostile) {
                 [39.5, 65., 8.5]
             } else {
@@ -5427,7 +5364,6 @@ fn pending_fixture(kind: PendingEntity) -> (AuthorityState, SessionKey, SessionK
             let mut context = TickContext::for_tick(&mut a, TickBudget::full());
             context.stage(RuleEffect::Actor(actor)).unwrap();
             if matches!(kind, PendingEntity::Passive) {
-                // Combat precedes passive admission, so a prepared resident owns both lanes.
                 context
                     .stage(RuleEffect::Runtime(ActorRuntime {
                         drag: None,
@@ -5455,7 +5391,6 @@ fn pending_fixture(kind: PendingEntity) -> (AuthorityState, SessionKey, SessionK
             context.commit_carried();
         }
         PendingEntity::Projectile => {
-            // The real restored peer supplies flight scope; the prepared shot avoids actors.
             let record = ProjectileRecord {
                 id: domain::ProjectileId::try_new(1).unwrap(),
                 owner: ActorKey::Player(peer),
@@ -5661,7 +5596,6 @@ fn pending_entities_closed_receiver_retry() {
     assert_eq!(pending_order(&p, peer, kind), vec!["snapshot", "spawn"]);
     assert_eq!(pending_members(&a, peer, kind), 1);
     subscription_fifo(&mut a, &p, peer);
-    // Reopening is a prepared queue-consumer cause, not transport recovery.
     a.sessions.get_mut(&observer).unwrap().outbox_closed = false;
     let retry = a.advance_tick(TickBudget::full()).unwrap();
     assert_eq!(
@@ -5743,7 +5677,6 @@ fn pending_entities_keep_remote_drop_owner_active_gates() {
     subscription_fifo(&mut a, &first, peer);
     let id = domain::DropId::try_new(0, ChunkPos::new(2, 0), 0, 1).unwrap();
     {
-        // Prepared physical state qualifies the actual drop publication Active guard.
         let mut context = TickContext::for_tick(&mut a, TickBudget::full());
         context.preload_drop(DropRecord {
             id,

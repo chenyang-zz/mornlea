@@ -1,11 +1,3 @@
-//! Configured companion startup against the actual Python Agent gateway: the
-//! runtime's own lease controller acquires the namespace lease on its control
-//! worker while the authority already holds both configured companions.
-//! Spellings follow Go's real request: an uppercase scheme with trailing
-//! slashes sends the canonical request and acquires; a leading-zero port is
-//! sent verbatim in `Host`, as Go does, so the gateway refuses it and startup
-//! stays on the lease-failure path.
-
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -39,8 +31,6 @@ fn options() -> DiskOptions {
     }
 }
 
-/// Rewrites the helper endpoint `http://127.0.0.1:<port>` into another
-/// Go-accepted spelling.
 fn respelled(endpoint: &str, scheme: &str, port_prefix: &str, suffix: &str) -> String {
     let rest = endpoint.strip_prefix("http://").expect("helper endpoint");
     let (host, port) = rest.rsplit_once(':').expect("helper port");
@@ -105,8 +95,6 @@ fn start_and_acquire(
     state.enable_live_chunks().unwrap();
     state.enable_actor_saves().unwrap();
     state.enable_player_persistence().unwrap();
-    // `apiKeyEnv` names `PATH` so Go's non-empty check passes; the injected
-    // lookup supplies the helper token instead of the variable's value.
     let config = RuntimeConfig::decode(
         format!(
             r#"{{"ai":{{"agentService":{{"endpoint":"{endpoint}","apiKeyEnv":"PATH"}},"companions":[{{"id":"3f2b8c1e-4a5d-4e6f-8a7b-9c0d1e2f3a4b","name":"Mira"}},{{"id":"7d9e1f20-3b4c-4d5e-9f60-718293a4b5c6","name":"Tove"}}]}}}}"#
@@ -144,8 +132,6 @@ fn start_and_acquire(
         }
         assert_eq!(runtime.agent().lease_phase(), ControlPhase::Active);
     } else {
-        // The canonical spelling acquires within milliseconds; this one
-        // keeps retrying without a lease while startup stays complete.
         std::thread::sleep(Duration::from_secs(2));
         assert_eq!(runtime.agent().current_lease(), None, "{endpoint}");
         assert_eq!(runtime.agent().lease_phase(), ControlPhase::Absent);

@@ -3,41 +3,7 @@ use crate::native::contracts::KernelError;
 const BLOCKS_BYTES: usize = 27 * 4096 * 2;
 const HEIGHTS_PRESENT_BYTES: usize = 9;
 const HEIGHTS_BYTES: usize = 9 * 256 * 2;
-/// Byte size of one serialized registry entry.
-///
-/// Little-endian layout (20 bytes total): `id: u16` | `opaque: u8`
-/// | `emission: u8` | `material: [u16; 6]` | `fluid_height: u8`
-/// | `light_attenuation: u8` | `block_top_raw: u8` | `model: u8`.
-///
-/// Semantics of the trailing four single-byte fields:
-///
-/// - `fluid_height`: isolated 4-bit raw fluid height `h_raw` (actual height
-///   `(h_raw + 1) / 16`). `0` is the non-fluid sentinel because valid fluids
-///   satisfy `h_raw = 14 - level` with `level <= 7`, so real values always fall
-///   in `7..=14`. The mesher consumes `h_raw` directly without interpreting
-///   fluid levels.
-/// - `light_attenuation`: dampening (0 or 1). Water stops direct sun and
-///   accepts both propagated channels at the minimum cost of one level.
-/// - `block_top_raw`: 4-bit raw top height `(h_raw + 1) / 16` for short blocks
-///   using the mesher's constant corner-height path. `0` is the full-cube
-///   sentinel; `1..=14` lowers the top edge of visible faces (e.g. farmland
-///   uses 14 for 15/16 height); `15` is rejected so non-zero uniquely means
-///   short block. Mutually exclusive with `fluid_height` (checked in
-///   `RegistryView::validate`).
-/// - `model`: closed model tag set. `0` means default (no model override;
-///   full cubes, short blocks, fluids, and plants follow their standard paths);
-///   `1..=5` select torch forms (1 = standing, 2..=5 = wall +X/-X/+Z/-Z);
-///   `6` selects bed half-height slab geometry (orientation is encoded in
-///   per-variant face materials); higher values are rejected.
 const REGISTRY_ENTRY_BYTES: usize = 20;
-/// Maximum number of entries allowed in a mesh registry snapshot.
-///
-/// 96 is a capacity ceiling with headroom above the active registered block
-/// count so adding blocks does not immediately break the wire ABI.
-/// Callers encoding the binary mesh input must stay within this limit.
-///
-/// Note: the factor 27 in `BLOCKS_BYTES = 27 * 4096 * 2` is the 3x3x3 section
-/// neighborhood count and is unrelated to this constant.
 pub(crate) const MAX_REGISTRY_ENTRIES: usize = 96;
 
 #[derive(Debug, PartialEq, Eq)]
@@ -48,8 +14,6 @@ pub(crate) enum InputError {
 }
 
 impl From<InputError> for KernelError {
-    /// Maps the byte parser's rejection categories onto the typed kernel
-    /// error the native lanes surface to callers.
     fn from(error: InputError) -> Self {
         match error {
             InputError::Input => Self::InvalidInput,
@@ -59,14 +23,6 @@ impl From<InputError> for KernelError {
     }
 }
 
-/// Structural registry rule shared by the byte parser and the typed lane:
-/// `1..=96` entries whose visibility table holds exactly `R * ceil(R / 64)`
-/// words — one bit per ordered (id, adjacent id) pair.
-///
-/// Returns the required total word count. The upper bound is a cross-language
-/// hand-synchronized capacity; Go keeps the matching
-/// `nativeMaxRegistryEntries` and the capacity sync test feeds a full table
-/// through this check.
 pub(crate) fn check_registry_shape(count: usize) -> Result<usize, InputError> {
     if count == 0 || count > MAX_REGISTRY_ENTRIES {
         return Err(InputError::Registry);
@@ -74,11 +30,6 @@ pub(crate) fn check_registry_shape(count: usize) -> Result<usize, InputError> {
     Ok(count * count.div_ceil(64))
 }
 
-/// One registry entry's semantic fields, decoded from either lane's storage.
-///
-/// The byte lane decodes the 20-byte record and the typed lane reads the
-/// contract fields; both then run the single range check below, so the two
-/// lanes cannot drift apart.
 pub(crate) struct RegistryEntrySpec {
     pub(crate) id: u16,
     pub(crate) opaque: u8,
@@ -89,29 +40,6 @@ pub(crate) struct RegistryEntrySpec {
     pub(crate) model: u8,
 }
 
-/// Validates one entry in table order plus every semantic range.
-///
-/// `previous` is the preceding accepted id: ids must strictly increase, which
-/// the binary-search lookups rely on. `reject_overbright` is only cleared by
-/// the light unit tests' over-bright fixture; production callers keep it set.
-///
-/// Field domains, in the order they are checked:
-///
-/// - `opaque` is a two-value flag (`0`/`1`).
-/// - `emission` is a 4-bit light level; `16` is out of range.
-/// - `fluid_height` is a 4-bit height raw value plus the `0` "not fluid"
-///   sentinel, so the legal domain is `0..=14`. `15` is reserved for the
-///   mesher's "fluid above too" full-cell case and must never be baked into an
-///   entry, which would otherwise paint a full-cell surface from a wrong entry.
-/// - `light_attenuation` is either 0 or 1. Both give a propagation cost of 1.
-/// - `block_top_raw` is a 4-bit top-height raw value with the `0` "full cube"
-///   sentinel; the legal domain is `0..=14` and `15` cannot express any legal
-///   geometry (full cubes must write the sentinel).
-/// - `fluid_height` and `block_top_raw` are mutually exclusive: fluid corner
-///   heights are computed from the neighborhood while short blocks are driven
-///   by the constant field, so one entry must not carry both meanings.
-/// - `model` is the closed tag set `0..=6` (default, the five torch forms and
-///   the bed); unknown tags would silently fall back to default geometry.
 pub(crate) fn check_registry_entry(
     previous: Option<u16>,
     entry: RegistryEntrySpec,
@@ -173,8 +101,6 @@ impl<'a> MeshInput<'a> {
         }
         let registry_count = usize::from(read_u16(input, 8));
         let words_per_row = usize::from(read_u16(input, 10));
-        // After the shape check `registry_count <= 96`, so the wire table length
-        // `count * words_per_row` cannot overflow this multiplication.
         let required_words = check_registry_shape(registry_count)?;
         if registry_count * words_per_row != required_words {
             return Err(InputError::Registry);
@@ -274,8 +200,6 @@ impl RegistryView<'_> {
         for index in 0..self.count {
             let offset = index * REGISTRY_ENTRY_BYTES;
             let id = read_u16(self.entries, offset);
-            // Every per-field range lives in `check_registry_entry` so the byte
-            // lane and the typed lane reject exactly the same tables.
             check_registry_entry(
                 previous,
                 RegistryEntrySpec {
@@ -321,9 +245,6 @@ impl RegistryView<'_> {
             .is_some_and(|index| self.entries[index * REGISTRY_ENTRY_BYTES + 2] != 0)
     }
 
-    /// Returns the isolated 4-bit raw fluid height `h_raw` for `id`, or `None`
-    /// for non-fluid or unregistered block IDs (`0` is the non-fluid sentinel;
-    /// valid fluids lie in `7..=14`).
     pub(crate) fn fluid_height(&self, id: u16) -> Option<u8> {
         let index = self.index(id)?;
         match self.entries[index * REGISTRY_ENTRY_BYTES + 16] {
@@ -332,8 +253,6 @@ impl RegistryView<'_> {
         }
     }
 
-    /// Returns the 4-bit raw top height for short blocks, or `None` for full
-    /// cubes (`0` sentinel) and unregistered block IDs.
     pub(crate) fn block_top_raw(&self, id: u16) -> Option<u8> {
         let index = self.index(id)?;
         match self.entries[index * REGISTRY_ENTRY_BYTES + 18] {
@@ -342,9 +261,6 @@ impl RegistryView<'_> {
         }
     }
 
-    /// Returns the closed model tag for `id` (`0` = default, `1..=5` = torch
-    /// forms, `6` = bed). Higher values are rejected during `validate`;
-    /// unregistered block IDs default to `0`.
     pub(crate) fn model(&self, id: u16) -> u8 {
         self.index(id)
             .map_or(0, |index| self.entries[index * REGISTRY_ENTRY_BYTES + 19])

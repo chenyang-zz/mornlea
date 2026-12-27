@@ -1,26 +1,12 @@
-//! Short-block constant top-height tests (farmland geometry) for greedy meshing.
-//! Shared fixtures live in `greedy/test_support.rs`.
-
 use super::mesh_section;
-use super::test_support::{ENTRY_BYTES, REGISTRY_OFFSET, STONE_ID, dark_light, parse, set_block};
+use super::support_tests::{ENTRY_BYTES, REGISTRY_OFFSET, STONE_ID, dark_light, parse, set_block};
 use crate::quad::{Face, Quad};
-
-// ---- Constant short-block geometry (farmland) ----------------------
-//
-// Fixture registry: 0 = air, 1 = stone (also barrier), 10 = dry farmland,
-// 11 = wet farmland, 20 = water. Farmland uses `block_top_raw = 14`
-// (`(14 + 1) / 16 = 15/16`, matching farmland collision height 0.9375);
-// water carries `fluid_height = 9` with `block_top_raw = 0` (mutually exclusive).
-// Visibility: stone shows against air/farmland/water; opaque farmland shows
-// against air/water; water shows only against air.
 
 const FARMLAND_ENTRIES: usize = 5;
 const DRY_ID: u16 = 10;
 const WET_ID: u16 = 11;
 const WATER_ID: u16 = 20;
-/// Isolated fluid `h_raw` for fixture water (level 5 -> 9, distinct from farmland 14).
 const WATER_RAW: u8 = 9;
-/// Shared raw top height for dry/wet farmland (`14` -> `15/16` rendered height).
 const FARMLAND_TOP_RAW: u8 = 14;
 
 fn farmland_input() -> Vec<u8> {
@@ -38,12 +24,10 @@ fn farmland_input() -> Vec<u8> {
             bytes[entry..entry + 2].copy_from_slice(&id.to_le_bytes());
             bytes[entry + 2] = u8::from(opaque);
             for face in 0..6 {
-                // Use material 100 outside the plant range so farmland stays on the axial path.
                 let material = if id == 1 { 1_u16 } else { 100 };
                 bytes[entry + 4 + face * 2..entry + 6 + face * 2]
                     .copy_from_slice(&material.to_le_bytes());
             }
-            // Bytes 16..18: `fluid_height`, `light_attenuation`, and `block_top_raw` (mutually exclusive).
             bytes[entry + 16] = fluid_height;
             bytes[entry + 17] = u8::from(fluid_height != 0);
             bytes[entry + 18] = block_top_raw;
@@ -54,7 +38,6 @@ fn farmland_input() -> Vec<u8> {
     write_entry(3, WET_ID, true, 0, FARMLAND_TOP_RAW);
     write_entry(4, WATER_ID, false, WATER_RAW, 0);
 
-    // Visibility rows: stone vs air/farmland/water; farmland vs air/water; water vs air only.
     for index in 0..FARMLAND_ENTRIES {
         let row: u64 = match index {
             0 => 0,
@@ -68,7 +51,6 @@ fn farmland_input() -> Vec<u8> {
     bytes
 }
 
-/// Meshes a farmland fixture and unpacks all emitted quads.
 fn mesh_farmland(bytes: Vec<u8>) -> Vec<Quad> {
     let input = parse(bytes);
     let light = dark_light();
@@ -77,7 +59,6 @@ fn mesh_farmland(bytes: Vec<u8>) -> Vec<Quad> {
     output[..count].iter().copied().map(Quad::unpack).collect()
 }
 
-/// Finds the quad at `(x, y, z)` facing `face`.
 fn face_at(quads: &[Quad], face: Face, x: u8, y: u8, z: u8) -> Quad {
     *quads
         .iter()
@@ -85,8 +66,6 @@ fn face_at(quads: &[Quad], face: Face, x: u8, y: u8, z: u8) -> Quad {
         .unwrap_or_else(|| panic!("缺少 ({x},{y},{z}) 的 {face:?} 面"))
 }
 
-/// Isolated dry/wet farmland lowers all four top corners to constant 14 as a
-/// `1x1` quad; stone in the same fixture remains a plain full cube (`[0; 4]`).
 #[test]
 fn farmland_top_face_sinks_to_registry_constant() {
     for id in [DRY_ID, WET_ID] {
@@ -101,15 +80,12 @@ fn farmland_top_face_sinks_to_registry_constant() {
         assert_eq!((top.w, top.h), (1, 1), "短方块顶面必须 1×1 出面");
     }
 
-    // Control: stone without `block_top_raw` remains a plain full-cube quad.
     let mut bytes = farmland_input();
     set_block(&mut bytes, 8, 8, 8, 1);
     let quads = mesh_farmland(bytes);
     assert_eq!(face_at(&quads, Face::PosY, 8, 8, 8).corners, [0; 4]);
 }
 
-/// Side faces lower only their upper two vertices (`y == p[1] + 1`) while the
-/// bottom face stays at `[0; 4]` (X faces: `[0, h, h, 0]`; Z faces: `[0, 0, h, h]`).
 #[test]
 fn farmland_side_upper_edges_sink_and_bottom_stays_flat() {
     let mut bytes = farmland_input();
@@ -139,8 +115,6 @@ fn farmland_side_upper_edges_sink_and_bottom_stays_flat() {
     );
 }
 
-/// Adjacent identical farmland cells must emit separate `1x1` top quads rather
-/// than greedy-merging across cells.
 #[test]
 fn adjacent_farmland_cells_do_not_merge() {
     let mut bytes = farmland_input();
@@ -161,8 +135,6 @@ fn adjacent_farmland_cells_do_not_merge() {
     );
 }
 
-/// Farmland covered by a solid block suppresses its top face while its side
-/// upper edges stay at constant 14 rather than saturating to full-height 15.
 #[test]
 fn covered_farmland_keeps_constant_edge_without_saturation() {
     let mut bytes = farmland_input();
@@ -170,14 +142,12 @@ fn covered_farmland_keeps_constant_edge_without_saturation() {
     set_block(&mut bytes, 8, 9, 8, STONE_ID);
     let quads = mesh_farmland(bytes);
 
-    // Solid stone above hides the farmland top face.
     assert!(
         !quads
             .iter()
             .any(|quad| quad.face == Face::PosY && quad.x == 8 && quad.y == 8 && quad.z == 8),
         "被实心方块压住的耕地不应出顶面"
     );
-    // Side upper edges remain at constant 14, never promoted to 15.
     assert_eq!(
         face_at(&quads, Face::NegX, 8, 8, 8).corners,
         [0, FARMLAND_TOP_RAW, FARMLAND_TOP_RAW, 0],
@@ -189,8 +159,6 @@ fn covered_farmland_keeps_constant_edge_without_saturation() {
     );
 }
 
-/// Farmland directly beneath water keeps its constant top height (14) instead
-/// of inheriting the fluid-above full-cell promotion rule (15).
 #[test]
 fn farmland_under_fluid_keeps_constant_top() {
     let mut bytes = farmland_input();
@@ -198,7 +166,6 @@ fn farmland_under_fluid_keeps_constant_top() {
     set_block(&mut bytes, 8, 9, 8, WATER_ID);
     let quads = mesh_farmland(bytes);
 
-    // Non-opaque water above leaves the farmland top visible at constant 14.
     let top = face_at(&quads, Face::PosY, 8, 8, 8);
     assert_eq!(
         top.corners, [FARMLAND_TOP_RAW; 4],

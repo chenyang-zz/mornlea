@@ -1,9 +1,3 @@
-//! `save.chunk`: the chunk save record (`CHNK` zstd envelope).
-//!
-//! A 36-byte envelope header precedes a zstd frame carrying the `MCGC` logical
-//! payload. The payload holds the chunk identity, one paletted-container
-//! snapshot per section, and the fixed drop, furnace and chest slot arrays.
-
 use crate::bytes::{ByteReader, ByteWriter, SliceWriter};
 use crate::error::{StorageError, StorageResult, corrupt};
 use crate::items::{ITEM_NONE, ItemStack};
@@ -46,17 +40,13 @@ const FURNACES_PER_CHUNK: usize = 32;
 const CHESTS_PER_CHUNK: usize = 16;
 const CHEST_SLOTS: usize = 27;
 
-/// Palette bound checked before any palette allocation.
 const MAX_PALETTE_ENTRIES: usize = 1 << 8;
-/// Packed-word bound checked before any packed allocation.
 const MAX_PACKED_WORDS: usize = BLOCKS_PER_SECTION / 4;
-/// Bits per block in direct storage.
 const DIRECT_BITS: u8 = 15;
 
 const FURNACE_SMELT_TICKS: u8 = domain::FURNACE_SMELT_TICKS;
 const FURNACE_BURN_TICKS: u16 = domain::MAX_FURNACE_BURN_TICKS;
 
-/// Dimension allowlist: only the overworld and `Depths` may be persisted.
 const OVERWORLD: i32 = 0;
 const DEPTHS: i32 = 1;
 
@@ -175,10 +165,7 @@ impl ChestSlot {
     }
 }
 
-/// One chunk's persisted content: the section snapshots plus the fixed slot
-/// arrays.
-///
-/// [`ChunkSave`] owns the chunk key.
+/// One chunk's persisted content: the section snapshots plus the fixed slot arrays.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Chunk {
     pub sections: Vec<ContainerSnapshot>,
@@ -196,10 +183,6 @@ pub struct ChunkSave {
 }
 
 /// One caller-owned chunk compression and decompression context.
-///
-/// The struct owns bounded logical and compressed scratch plus one zstd context
-/// pair reused across calls. It is not `Sync`: one context belongs to one caller,
-/// and the `&mut self` borrow serializes access without an internal lock.
 pub struct ChunkCodec {
     compressor: zstd::bulk::Compressor<'static>,
     decompressor: zstd::bulk::Decompressor<'static>,

@@ -63,7 +63,7 @@ mod tests {
     use crate::light::{LIGHT_VOLUME, LightScratch};
     use crate::quad::{Face, Quad};
 
-    use super::super::test_support::{ENTRY_BYTES, REGISTRY_OFFSET};
+    use super::super::support_tests::{ENTRY_BYTES, REGISTRY_OFFSET};
 
     const ENTRIES: usize = 3;
     const BED_ID: u16 = 76;

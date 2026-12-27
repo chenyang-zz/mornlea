@@ -2,8 +2,7 @@ use super::*;
 
 impl TcpConnector {
     /// Builds the capability under one connector id with the bounded dial
-    /// wait its workers use. The wait bounds each connection attempt; it
-    /// never bounds or delays a core step, which sees only the queued state.
+    /// wait its workers use.
     pub fn new(
         connector_id: NonZeroU64,
         limits: ClientLimits,
@@ -24,8 +23,6 @@ impl TcpConnector {
         })
     }
 
-    /// The shared state of one ticket's launch generation, or the typed
-    /// invalid-state rejection for a foreign or released ticket.
     fn lookup(&self, ticket: TransportTicket) -> Result<Arc<TcpShared>, ClientError> {
         if ticket.connector_id() != self.connector_id {
             return Err(ClientError::InvalidState);
@@ -46,9 +43,6 @@ impl Connector for TcpConnector {
         endpoint: &Endpoint,
         _identity: &ClientIdentity,
     ) -> Result<TransportTicket, ClientError> {
-        // Only the resolved numeric-IP endpoint is this capability's
-        // transport; a memory endpoint belongs to the registry's memory
-        // connector and is refused here rather than misrouted.
         let Endpoint::Tcp(address) = endpoint else {
             return Err(ClientError::InvalidInput);
         };
@@ -63,8 +57,6 @@ impl Connector for TcpConnector {
             .connections
             .insert(generation.get(), Arc::clone(&shared));
         drop(inner);
-        // The worker owns every network wait; the ticket returns before the
-        // dial completes, which is the frozen nonblocking connect contract.
         let spawned = thread::Builder::new()
             .name(format!("mornlea-client-tcp-{}", generation.get()))
             .spawn({
@@ -76,8 +68,6 @@ impl Connector for TcpConnector {
                 move || tcp_worker(address, shared, limits, connect_wait, alive)
             });
         if spawned.is_err() {
-            // A worker that never launched is an internal resource failure:
-            // the ticket is withdrawn before it is ever returned.
             self.inner
                 .lock()
                 .expect("tcp inner mutex")
@@ -116,8 +106,6 @@ impl Connector for TcpConnector {
             }
             state.reserve_outbound(&self.limits, frame)
         };
-        // Wake the worker so the queued head is written without waiting out
-        // the current bounded park.
         shared.wake.notify_all();
         reserved
     }
@@ -134,8 +122,6 @@ impl Connector for TcpConnector {
         {
             let mut socket = shared.socket.lock().expect("tcp socket mutex");
             let mut state = shared.state.lock().expect("tcp state mutex");
-            // Retire the socket before ownership changes; a refused shutdown
-            // preserves the ticket, queues and shutdown reference for retry.
             if let Some(stream) = socket.as_ref()
                 && let Err(error) = stream.shutdown(Shutdown::Both)
                 && error.kind() != ErrorKind::NotConnected
@@ -159,8 +145,6 @@ impl Drop for TcpConnector {
         for shared in inner.connections.values() {
             let mut socket = shared.socket.lock().expect("tcp socket mutex");
             let mut state = shared.state.lock().expect("tcp state mutex");
-            // Drop has no retry caller; cancel even if shutdown fails, without
-            // joining a worker that may still be finishing its bounded dial.
             if let Some(stream) = socket.take() {
                 let _ = stream.shutdown(Shutdown::Both);
             }
@@ -171,8 +155,6 @@ impl Drop for TcpConnector {
     }
 }
 
-/// Publishes one socket only while its generation and connector remain live.
-/// The Arc shares the same descriptor; only the worker performs blocking I/O.
 pub(super) fn bind_socket(
     shared: &TcpShared,
     stream: TcpStream,
@@ -190,8 +172,6 @@ pub(super) fn bind_socket(
 }
 
 impl ConnectionState {
-    /// Stage a bounded FIFO prefix. An oversized head travels alone. The
-    /// queue keeps every byte charged until the socket accepts its frame.
     fn stage_writes(&self, batch: &mut Vec<u8>) {
         debug_assert!(batch.is_empty());
         debug_assert_eq!(self.outbound_cursor, 0);
@@ -224,9 +204,6 @@ impl ConnectionState {
 
 const TCP_WRITE_BATCH: usize = 64 * 1024;
 
-/// One TCP worker: dial with the bounded wait, then pace reads, writes and
-/// cancellation under the same bounded wait. Its Arc shares the socket with
-/// the shutdown owner; blocking reads and writes run outside every mutex.
 fn tcp_worker(
     address: SocketAddr,
     shared: Arc<TcpShared>,
@@ -236,8 +213,6 @@ fn tcp_worker(
 ) {
     let stream = match TcpStream::connect_timeout(&address, connect_wait) {
         Ok(stream) => stream,
-        // A refused or unreachable dial is the transport I/O failure; the
-        // ticket's polls report it stickily.
         Err(_) => {
             set_failure(&shared, ClientError::Io);
             return;
@@ -273,8 +248,6 @@ fn tcp_worker(
             }
             TCP_READ_CHUNK.min(state.staging_room())
         };
-        // The socket never waits under the queue lock. On a short write the
-        // unsent suffix is reused, even if the split falls inside a frame.
         let mut progressed = false;
         if !batch.is_empty() {
             match socket.write(&batch[written_in_batch..]) {
@@ -304,9 +277,6 @@ fn tcp_worker(
         }
         if read_budget > 0 {
             match socket.read(&mut chunk[..read_budget]) {
-                // End of file: the peer closed its end; the typed error is
-                // the transport disconnect the session maps to a remote
-                // disconnect terminal.
                 Ok(0) => {
                     set_failure(&shared, ClientError::Disconnected);
                     return;
@@ -317,8 +287,6 @@ fn tcp_worker(
                     if state.closed {
                         return;
                     }
-                    // A framing-level failure or an at-bound queue keeps the
-                    // staged bytes; both surface through poll.
                     let _ = feed_receive(&mut state, &limits, &chunk[..read]);
                 }
                 Err(error) if is_pacing(error.kind()) => {}
@@ -329,11 +297,7 @@ fn tcp_worker(
             }
         }
         if !progressed {
-            // Idle iteration: park on the wake signal so a queued head, a
-            // close or a connector drop resumes the worker immediately.
             let guard = shared.state.lock().expect("tcp state mutex");
-            // A send may already have signalled while read() was waiting.
-            // A timed-out write still needs pacing under backpressure.
             if !guard.closed && (guard.outbound.is_empty() || !batch.is_empty()) {
                 let _ = shared.wake.wait_timeout(guard, TCP_PARK);
             }
@@ -341,9 +305,6 @@ fn tcp_worker(
     }
 }
 
-/// The pacing error kinds: a bounded wait elapsed, the socket would block, or
-/// a signal interrupted the call. All three mean "try again on the next
-/// iteration", never a transport failure.
 fn is_pacing(kind: ErrorKind) -> bool {
     matches!(
         kind,
@@ -351,7 +312,6 @@ fn is_pacing(kind: ErrorKind) -> bool {
     )
 }
 
-/// Sets the sticky transport failure under the lock.
 fn set_failure(shared: &Arc<TcpShared>, error: ClientError) {
     let mut state = shared.state.lock().expect("tcp state mutex");
     if !state.closed && state.failure.is_none() {
@@ -380,7 +340,6 @@ mod tests {
         assert_eq!(state.outbound_bytes, batch.len());
         assert_eq!(state.outbound.len(), 3);
 
-        // A producer can append while one socket write crosses two boundaries.
         state.reserve_outbound(&limits, &frames[3]).unwrap();
         state.accept_written(1 + frames[1].len() + 3);
         assert_eq!(state.outbound_bytes, frames[2].len() + frames[3].len());

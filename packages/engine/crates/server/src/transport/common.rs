@@ -1,29 +1,7 @@
-//! Shared transport admission for the Memory and TCP adapters.
+//! Shared transport admission for Memory and TCP adapters.
 //!
-//! This module owns the one connection path both adapters call: frame
-//! decoding, the shared prelogin reservation bounded by
-//! [`HandshakeLimits`], login admission through [`TransportAuthority`],
-//! semantic conversion into `PlayIntent`, S1 submit, and the outbound
-//! control-packet encoder. The adapters duplicate none of it; they move bytes
-//! in and out of this core.
-//!
-//! The connection state machine is `Login -> Loading -> Handoff ->
-//! Play -> Closed`. The transition into Play happens only when the adapter
-//! acknowledges the actual send of the queued `LoginSuccess` frame through
-//! [`ConnectionCore::ack_sent`]; a queued success alone is never play. A
-//! cancellation that arrives before that acknowledgment retires the prepared
-//! session through `cancel_login`, while a committed handoff wins a later
-//! cancellation by closing through the ordinary session lane.
-//!
-//! Ownership note: the seam plan declares `TransportAuthority` and the
-//! prelogin `HandshakeLimits` as shared transport declarations, and the
-//! contract node landed neither in `core/contracts.rs` (its ledger records
-//! that `HandshakeLimits` was deliberately not invented there). This module,
-//! as the single owner of the shared transport path, declares both here with
-//! the plan's exact signatures so the later adapters consume one seam.
-//!
-//! The prelogin ceiling, login deadline, reject codes, and receive cap come
-//! from the shared transport contract.
+//! Connection lifecycle is `Login -> Loading -> Handoff -> Play -> Closed`;
+//! Play activates only when [`ConnectionCore::ack_sent`] covers `LoginSuccess`.
 
 use std::collections::{BTreeMap, VecDeque};
 use std::time::Instant;
@@ -41,9 +19,7 @@ use crate::contracts::{
     SubmissionReceipt, TransportKind,
 };
 
-/// Ceiling of simultaneous prelogin reservations, mirroring the Go host's
-/// `hostPreLoginCapacity` pin. The sixteenth reservation succeeds and the
-/// seventeenth is refused with `Capacity`.
+/// Maximum simultaneous prelogin reservations; further reservations fail with `Capacity`.
 pub const MAX_PENDING_LOGINS: usize = 16;
 /// Login deadline including `LoginStart`, player load, and the success
 /// handoff.
@@ -53,19 +29,11 @@ pub const LOGIN_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10
 /// a 2 MiB body and a 5-byte worst-case length prefix, so the budget is
 /// `2 * (2 MiB + 5)` bytes.
 pub const RECEIVE_BUFFER_CAP: usize = 2 * (MAX_FRAME_BYTES as usize + 5);
-/// Frame ceiling one bounded poll processes before retaining the suffix.
 const POLL_FRAME_BUDGET: usize = 64;
-/// Byte ceiling one bounded poll processes over frame envelopes before
-/// retaining the suffix. A single larger valid frame is processed alone.
 const POLL_BYTE_BUDGET: usize = 1 << 20;
-/// Terminal diagnostics and queued rejections survive only the newest closes.
 const TERMINAL_CONNECTION_CAP: usize = 64;
 
 /// Checked prelogin reservation limits for one connection core.
-///
-/// The constructor ceilings are the frozen source values; a larger value is
-/// refused before the core stores anything, exactly like the checked limit
-/// records in the contract module.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct HandshakeLimits {
     pending: usize,
@@ -95,8 +63,6 @@ impl HandshakeLimits {
         })
     }
 
-    /// The default configuration: 16 pending reservations and a 10 s login
-    /// deadline.
     pub fn source() -> Self {
         Self {
             pending: MAX_PENDING_LOGINS,
@@ -127,7 +93,6 @@ pub trait TransportSessionPort {
     ) -> Result<(), ServerError>;
 }
 
-/// Existing complete endpoints keep their session behavior through this adapter.
 impl<T: ServerEndpoint + ?Sized> TransportSessionPort for T {
     fn submit(
         &mut self,
@@ -167,45 +132,31 @@ pub trait TransportAuthority: TransportSessionPort + PublicationPort {
     fn world_seed(&self) -> i64;
 }
 
-/// Close diagnostics paired by the state machine: the observable reason and
-/// the retained internal class.
 type Close = (CloseReason, Option<ServerError>);
 
-/// Connection phase. The login deadline covers `Loading` and `Handoff`:
-/// player loading and the success handoff both run inside the same 10 s
-/// budget, and its expiry cancels whichever stage is in flight.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Phase {
     Login {
         deadline: Deadline,
     },
-    /// Login admitted; the player load is in flight.
     Loading {
         ticket: LoginTicket,
         deadline: Deadline,
     },
-    /// Load ready and `LoginSuccess` queued; awaiting the send acknowledgment.
     Handoff {
         ticket: LoginTicket,
         deadline: Deadline,
     },
-    /// Acknowledged handoff committed; play traffic is admissible.
     Play {
         session: SessionKey,
     },
-    /// Terminal. The final view replays while its diagnostic remains retained.
     Closed,
 }
 
-/// One queued outbound frame. The absolute index of the `LoginSuccess`
-/// frame, recorded when it is queued, is what the send-acknowledgment ledger
-/// compares against, so the frame itself carries only its bytes.
 struct OutboundFrame {
     frame: Vec<u8>,
 }
 
-/// One connection's owned state: the retained inbound bytes, the queued
-/// outbound frames, the send-acknowledgment ledger, and the phase.
 struct Connection {
     kind: TransportKind,
     phase: Phase,
@@ -215,7 +166,6 @@ struct Connection {
     queued_total: usize,
     taken_total: usize,
     acked_total: usize,
-    /// Absolute queue index of the `LoginSuccess` frame.
     success_index: Option<usize>,
     reservation: bool,
     closed: Option<ConnectionProgress>,
@@ -247,7 +197,6 @@ impl Connection {
         }
     }
 
-    /// Queues one encoded control packet and returns its absolute index.
     fn queue_packet(&mut self, packet: &ServerPacket) -> Result<usize, ServerError> {
         let codec = self.codec.as_mut().ok_or(ServerError::Internal {
             invariant: "connection codec",
@@ -272,9 +221,6 @@ pub struct ConnectionCore {
 
 impl ConnectionCore {}
 
-/// Renders one typed server packet into its complete length-prefixed wire
-/// frame: the packet's registry key names the frame's packet id and the
-/// codec writes the payload, matching the Go `WriteFrame` composition.
 fn encode_frame(codec: &mut ProtocolCodec, packet: &ServerPacket) -> Result<Vec<u8>, ServerError> {
     let mut buffer = vec![0u8; 64];
     let payload = loop {
@@ -290,8 +236,6 @@ fn encode_frame(codec: &mut ProtocolCodec, packet: &ServerPacket) -> Result<Vec<
         .map_err(|_| ServerError::InvalidInput { field: "packet" })
 }
 
-/// A malformed or wrong-phase frame closes silently; the class keeps the
-/// frame diagnostic.
 fn frame_refused() -> Close {
     (
         CloseReason::InvalidPlay,
@@ -299,7 +243,6 @@ fn frame_refused() -> Close {
     )
 }
 
-/// An unencodable control packet is an internal transport failure.
 fn packet_refused() -> Close {
     (
         CloseReason::PeerGone,
@@ -315,10 +258,6 @@ fn submit_close_reason(error: &ServerError) -> CloseReason {
     }
 }
 
-/// Maps one `begin_login` refusal onto the frozen reject vocabulary. A full
-/// player plane answers `LOGIN_SERVER_FULL`, a duplicate live identity
-/// answers `LOGIN_ALREADY_ONLINE`, and every other refusal is the internal
-/// error, mirroring the Go host's reservation answers.
 fn begin_reject_code(error: &ServerError) -> u8 {
     match error {
         ServerError::Capacity {
@@ -330,8 +269,6 @@ fn begin_reject_code(error: &ServerError) -> u8 {
     }
 }
 
-/// The diagnostic class carried beside a queued login rejection, so the
-/// transport matrix retains the internal failure for every wire answer.
 fn reject_error(code: u8) -> ServerError {
     ServerError::InvalidInput {
         field: match code {
@@ -346,7 +283,6 @@ fn reject_error(code: u8) -> ServerError {
     }
 }
 
-/// The Go login driver's exact reject messages, keyed by the frozen code.
 fn reject_message(code: u8) -> &'static str {
     match code {
         LOGIN_SERVER_FULL => "服务器已满",

@@ -10,19 +10,14 @@ fn preview_accumulates_resets_and_discards_overshoot() {
     let (tracker, none) = tracker.preview([0.0, 1.0, 0.0], [0.3, 1.0, 0.0]).unwrap();
     assert!(none.is_none());
     assert!((tracker.travel - 0.3).abs() < 1e-6);
-    // Crossing resets exactly at the threshold: overshoot is discarded and
-    // the landing cell is remembered.
     let (tracker, cell) = tracker.preview([0.3, 1.0, 0.0], [1.0, 1.0, 0.0]).unwrap();
     assert_eq!(cell, Some(BlockPos::new(1, 1, 0)));
     assert_eq!(tracker.travel, 0.0);
     assert_eq!(tracker.cell, BlockPos::new(1, 1, 0));
     assert!(tracker.cell_valid);
-    // A later crossing inside the same cell suppresses the candidate but
-    // still clears the travel.
     let (tracker, none) = tracker.preview([1.2, 1.0, 0.0], [1.9, 1.0, 0.0]).unwrap();
     assert!(none.is_none());
     assert_eq!(tracker.travel, 0.0);
-    // A zero-distance step (the home rollback form) preserves travel.
     let (tracker, none) = tracker.preview([1.9, 1.0, 0.0], [1.9, 1.0, 0.4]).unwrap();
     assert!(none.is_none());
     assert_eq!(tracker.travel, 0.4);
@@ -37,17 +32,14 @@ fn reconcile_forgoes_retired_and_reuses_slots_without_losing_pending() {
     assert!(book.owns(one) && book.owns(two));
     book.append(Dimension::OVERWORLD, BlockPos::new(4, 1, 4))
         .unwrap();
-    // A retired id frees only its tracker slot; queued coordinates survive.
     book.reconcile(&[ActorKey::Passive(two)]);
     assert!(!book.owns(one));
     assert!(book.owns(two));
     assert_eq!(book.pending_len(), 1);
-    // A new neighbor id takes the freed slot; matched ids keep theirs.
     let three = id(3);
     book.reconcile(&[ActorKey::Passive(two), ActorKey::Passive(three)]);
     assert!(book.owns(two) && book.owns(three));
     assert_eq!(book.pending_len(), 1);
-    // Death forget clears only the tracker, never the pending batch.
     book.forget(two);
     assert!(!book.owns(two));
     assert_eq!(book.pending_len(), 1);
@@ -62,7 +54,6 @@ fn capture_preflights_capacity_and_preserves_travel() {
         book.append(Dimension::OVERWORLD, BlockPos::new(offset as i32, 1, 0))
             .unwrap();
     }
-    // A short step commits partial travel with no candidate.
     capture_passive_snow(
         &mut book,
         Dimension::OVERWORLD,
@@ -72,9 +63,6 @@ fn capture_preflights_capacity_and_preserves_travel() {
         true,
     )
     .unwrap();
-    // A full pending batch refuses the append before the tracker commits,
-    // so the crossing leaves the retained accumulator untouched and the
-    // prefix ordered.
     assert_eq!(
         capture_passive_snow(
             &mut book,
@@ -101,7 +89,6 @@ fn airborne_capture_preserves_travel_and_samples_nothing() {
     let mut book = PassiveSnowBook::default();
     let one = id(1);
     book.reconcile(&[ActorKey::Passive(one)]);
-    // Seed grounded positive subthreshold travel through a real capture.
     capture_passive_snow(
         &mut book,
         Dimension::OVERWORLD,
@@ -114,8 +101,6 @@ fn airborne_capture_preserves_travel_and_samples_nothing() {
     let seeded = book.snow_test_state(one).unwrap();
     assert!((seeded.0 - 0.3).abs() < 1e-6);
     assert!(!seeded.2);
-    // The airborne step preserves the exact nonzero tracker and samples
-    // nothing: cell, prefix and length are unchanged.
     capture_passive_snow(
         &mut book,
         Dimension::OVERWORLD,
@@ -127,8 +112,6 @@ fn airborne_capture_preserves_travel_and_samples_nothing() {
     .unwrap();
     assert_eq!(book.snow_test_state(one).unwrap(), seeded);
     assert_eq!(book.pending_len(), 0);
-    // The later grounded threshold crossing yields the exact destination
-    // cell: overshoot discarded, accumulator reset, cell remembered.
     capture_passive_snow(
         &mut book,
         Dimension::OVERWORLD,
@@ -171,9 +154,6 @@ fn capture_rejects_out_of_range_destination_without_mutation() {
         .iter()
         .map(|cell| (cell.dimension, cell.pos))
         .collect();
-    // A finite destination past the checked cell bound still crosses the
-    // stride, but the geometry preflight refuses before the tracker
-    // commits or the prefix grows.
     assert_eq!(
         capture_passive_snow(
             &mut book,
@@ -304,8 +284,6 @@ fn runtimeless_admission_resets_tracker_and_keeps_pending() {
     };
     let mut c = TickContext::from_fixture(&mut authority, &fixture, TickBudget::full());
     let mut book = PassiveSnowBook::default();
-    // Seed stale state: a remembered cell with a queued candidate plus
-    // retained travel the restore must not inherit.
     book.reconcile(&[ActorKey::Passive(nine)]);
     capture_passive_snow(
         &mut book,
@@ -333,9 +311,6 @@ fn runtimeless_admission_resets_tracker_and_keeps_pending() {
     };
     let keys = resident_keys(&c);
     admit_residents(&mut c, &keys, &mut report, Some(&mut book)).unwrap();
-    // The admission-side reset only forgets the stale tracker slot: the
-    // tracker is absent immediately after admission, the runtime staged,
-    // and the queued coordinate survived with its prefix intact.
     assert_eq!(book.snow_test_state(nine), None);
     assert_eq!(report.applied, 1);
     assert!(c.read().runtime(ActorKey::Passive(nine)).is_some());
@@ -344,9 +319,6 @@ fn runtimeless_admission_resets_tracker_and_keeps_pending() {
         book.pending_slice(0, book.pending_len())[0].pos,
         BlockPos::new(1, 1, 0)
     );
-    // The actual flow reconciles the current resident keys after
-    // admission: the fresh slot starts at zero travel with no remembered
-    // cell, and the pending batch is untouched.
     let keys = resident_keys(&c);
     book.reconcile(&keys);
     let (travel, cell, valid) = book.snow_test_state(nine).unwrap();

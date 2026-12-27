@@ -1,13 +1,3 @@
-//! Authority-resolved atomic world transaction cases.
-//!
-//! Every case drives the real resolvers and the real transaction through the
-//! harness surfaces: actors staged via `RuleEffect::Actor`, inventories via
-//! `preload_inventory`, blocks via `preload_block`, containers via
-//! `preload_container`, drop occupancy via `preload_drop`, and the environment
-//! via `RuleEffect::Environment`. Each refusal case proves the failure leaves
-//! world cells, inventories, containers, drop occupancy and events unchanged
-//! by comparing a before/after probe, not just that an `Err` returns.
-
 use domain::{
     BlockPos, ChunkPos, CompanionId, ContainerKind, ContainerRef, Dimension, DropId, FiniteVec3,
     HeldActions, LookAngles, MotionState, MotionStateParts, Movement, PlacementIntent,
@@ -21,33 +11,22 @@ use server::core::mutation::{
 use server::state::{AuthorityState, TickContext};
 use storage::{CompanionBody, ItemStack, PlayerLocation, PlayerSave};
 
-// Stable block numbers mirrored from the frozen Go table
-// (`packages/shared/core/block.go` const block).
-const AIR: u16 = 0; // `core.AirID`
-const STONE: u16 = 2; // `core.StoneID`
-const DIRT: u16 = 3; // `core.DirtID`
-const BEDROCK: u16 = 5; // `core.BedrockID`
-const CHEST: u16 = 11; // `core.ChestID`
-// Stable item numbers mirrored from the frozen Go table
-// (`packages/shared/core/item.go` const block).
-const ITEM_STONE: u16 = 1; // `core.ItemStone`
-const ITEM_DIRT: u16 = 2; // `core.ItemDirt`
-const ITEM_COAL: u16 = 5; // `core.ItemCoal`
-const ITEM_PICKAXE: u16 = 10; // `core.ItemStonePickaxe`
-const ITEM_CHEST: u16 = 14; // `core.ItemChest`
-const ITEM_BED: u16 = 46; // `core.ItemBed`
-const ITEM_WOODEN_SWORD: u16 = 47; // `core.ItemWoodenSword`
-// Stone pickaxe durability budget (`core.ItemMaxDurability` via the domain
-// durability table, mirrored from `packages/shared/core/item.go`).
+const AIR: u16 = 0;
+const STONE: u16 = 2;
+const DIRT: u16 = 3;
+const BEDROCK: u16 = 5;
+const CHEST: u16 = 11;
+const ITEM_STONE: u16 = 1;
+const ITEM_DIRT: u16 = 2;
+const ITEM_COAL: u16 = 5;
+const ITEM_PICKAXE: u16 = 10;
+const ITEM_CHEST: u16 = 14;
+const ITEM_BED: u16 = 46;
+const ITEM_WOODEN_SWORD: u16 = 47;
 const PICKAXE_DURABILITY: u16 = 131;
-// Wooden sword durability budget (`core.ItemMaxDurability`).
 const SWORD_DURABILITY: u16 = 59;
-// East-facing bed forms (`core.BedFootEastID`, `core.BedHeadEastID` in
-// `packages/shared/core/block.go`; head is foot + 4 per `bedHeadIDs`).
 const BED_FOOT_EAST: u16 = 79;
 const BED_HEAD_EAST: u16 = 83;
-// One chest holds 27 item slots (`core.ChestSlots`,
-// `packages/shared/core/chest.go`).
 const CHEST_SLOTS: usize = 27;
 
 fn authority() -> AuthorityState {
@@ -241,9 +220,6 @@ fn control(yaw: f32, pitch: f32, primary: bool) -> PlayerControl {
     })
 }
 
-/// Observable authority state a refusal must leave untouched: probed cells
-/// with their full observations, actor inventories, staged container records,
-/// per-chunk drop occupancy and the event count.
 #[derive(Clone, Debug, PartialEq)]
 struct Probe {
     cells: Vec<(BlockPos, Option<BlockObservation>)>,
@@ -286,8 +262,6 @@ fn chest_reference() -> ContainerRef {
     ContainerRef::try_new(ChunkPos::new(0, 0), ContainerKind::Chest, 0, 1).expect("chest reference")
 }
 
-/// A chest record whose 27 slots are all full, the Go worst-case mining batch
-/// (1 container body + 27 contents, `packages/shared/world/chest_test.go`).
 fn full_chest_record() -> ContainerRecord {
     let slots = [ItemStack {
         item: ITEM_STONE,
@@ -301,10 +275,6 @@ fn full_chest_record() -> ContainerRecord {
     }
 }
 
-/// One occupied drop slot in chunk (0, 0): coal at 64, unmergeable with the
-/// stone batch, mirroring the pre-occupy pattern of the Go oracle
-/// (`packages/shared/world/chest_test.go`
-/// `TestPrepareDropBatchWorstCaseFailureLeavesBytesUnchanged`).
 fn occupied_drop(slot: u8) -> DropRecord {
     DropRecord {
         id: DropId::try_new(0, ChunkPos::new(0, 0), slot, 1).expect("drop id"),
@@ -744,10 +714,6 @@ fn resolved_place_rechecks_missing_classifier_partner() {
 
 #[test]
 fn two_chunk_door_atomic() {
-    // The two-cell footprint crossing a chunk boundary is the bed form: a
-    // bed's halves lie horizontally (foot at x=15 in chunk 0, east-facing
-    // head at x=16 in chunk 1), while a door's halves stack vertically and
-    // stay in one column. The atomicity under test is the same transaction.
     let foot = BlockPos::new(15, 65, 0);
     let head = BlockPos::new(16, 65, 0);
     let drop_chunks = [overworld_key(foot), overworld_key(head)];
@@ -762,7 +728,6 @@ fn two_chunk_door_atomic() {
     let bed_look = LookAngles::try_new(-std::f32::consts::FRAC_PI_2, -1.4).expect("look");
     let intent = PlacementIntent::try_new(bed_look, 0).expect("intent");
 
-    // Stale leg: the head cell's revision advances between resolve and commit.
     let mut state = authority();
     let session = state
         .admit(admitted(2, "Bea"), TransportKind::Memory)
@@ -809,13 +774,10 @@ fn two_chunk_door_atomic() {
     assert_eq!(refused, Err(RuleReject::StaleObservation));
 
     let after = probe(&context, &cells, &[actor], &[], &drop_chunks);
-    // Both footprint cells stay air; only the unrelated revision advance on
-    // the head cell separates the probes, and nothing else moved.
     let mut expected = before.clone();
     expected.cells[3].1 = Some(observation_at(head, AIR, 1, 3));
     assert_eq!(after, expected);
 
-    // Clean leg: the same placement commits both cells exactly once.
     let mut state = authority();
     let session = state
         .admit(admitted(2, "Bea"), TransportKind::Memory)
@@ -884,8 +846,6 @@ fn human_drop_companion_credit() {
     let chest_pos = BlockPos::new(0, 65, 2);
     let drop_chunk = overworld_key(chest_pos);
 
-    // Human leg, full drop capacity: five occupied drop slots plus the
-    // worst-case 28-stack batch exceed the 32 per-chunk slots.
     let mut state = authority();
     let session = state
         .admit(admitted(3, "Cara"), TransportKind::Memory)
@@ -914,9 +874,6 @@ fn human_drop_companion_credit() {
     for slot in 0..5u8 {
         context.preload_drop(occupied_drop(slot));
     }
-    // Preflight-order corner: the drop capacity is already full, but with no
-    // inventory record staged the tool basis refusal wins — item/tool before
-    // output capacity in the frozen order.
     let corner = resolve_mine(
         player,
         &primary_control(std::f32::consts::PI, 0.0),
@@ -952,8 +909,6 @@ fn human_drop_companion_credit() {
         before
     );
 
-    // Human leg, capacity available: the chest clears once, the batch is
-    // staged and the tool wears by one.
     let mut state = authority();
     let session = state
         .admit(admitted(3, "Cara"), TransportKind::Memory)
@@ -999,7 +954,6 @@ fn human_drop_companion_credit() {
     assert_eq!(outcome.changed[0].pos, chest_pos);
     assert_eq!(outcome.changed[0].block, AIR);
     assert_eq!(outcome.changed[0].revision, 2);
-    // Container slots plus the chest body: the staged multiset is conserved.
     assert_eq!(outcome.drops_created, 1 + CHEST_SLOTS);
     assert!(outcome.inventory_changed);
     let tool = context.read().inventory(player).expect("inventory").slots[0];
@@ -1012,7 +966,6 @@ fn human_drop_companion_credit() {
     );
     assert_eq!(context.events().len(), 0);
 
-    // Companion leg, full inventory: no slot can take the batch.
     let mut state = authority();
     let companion_key = ActorKey::Companion(companion);
     let mut context = harness_context(&mut state);
@@ -1063,8 +1016,6 @@ fn human_drop_companion_credit() {
         before
     );
 
-    // Companion leg, capacity available: the batch credits into the
-    // inventory and nothing is staged as a world drop.
     let mut state = authority();
     let mut context = harness_context(&mut state);
     context
@@ -1118,9 +1069,6 @@ fn human_drop_companion_credit() {
     assert_eq!(credited, expected);
     assert_eq!(context.events().len(), 0);
 
-    // Exempt-tool leg: an intact sword never wears on a completed mine
-    // (`IsIntactSword` exemption in `consumeToolDurability`,
-    // `packages/server/sim/entity/mining.go`).
     let mut state = authority();
     let session = state
         .admit(admitted(3, "Cara"), TransportKind::Memory)
@@ -1175,7 +1123,6 @@ fn human_drop_companion_credit() {
 fn stale_generation_and_revision_refused() {
     let target = BlockPos::new(0, 65, 1);
 
-    // Generation leg.
     let mut state = authority();
     let session = state
         .admit(admitted(4, "Dan"), TransportKind::Memory)
@@ -1214,7 +1161,6 @@ fn stale_generation_and_revision_refused() {
     );
     assert_eq!(context.events().len(), 0);
 
-    // Revision leg against the refreshed generation.
     let resolved = resolve_place(actor, &south_intent(), &context.read()).expect("resolved place");
     for block in [STONE, AIR] {
         let current = context
@@ -1244,9 +1190,6 @@ fn stale_generation_and_revision_refused() {
 
 #[test]
 fn missing_item_occupied_protected_refused() {
-    // Empty selected slot: the Go hotbar oracle pins the empty-slot placement
-    // reject as `RejectInvalidBlock` (`packages/server/sim/runtime/hotbar_test.go`
-    // `TestHotbarPlaceRejectsEmptyOrInvalidSlot`).
     fixture_case(AIR, AIR, STONE, ItemStack::default(), |context, session| {
         let actor = ActorKey::Player(session);
         let cells = [
@@ -1260,10 +1203,6 @@ fn missing_item_occupied_protected_refused() {
         assert_eq!(probe(context, &cells, &[actor], &[], &[]), before);
     });
 
-    // Non-air aim cell: the eye sits inside a solid block, so the ray hit
-    // carries no entry face and there is no air cell to place into — the
-    // faceless-hit rule Go pins as `RejectOccupied`
-    // (`packages/server/sim/entity/placement.go`, `BlockFaceNone` arm).
     fixture_case(
         STONE,
         AIR,
@@ -1289,9 +1228,6 @@ fn missing_item_occupied_protected_refused() {
         },
     );
 
-    // Protected target: bedrock has no `core.BlockDrop` entry
-    // (`packages/shared/core/item.go`), so completed mining refuses
-    // `RejectProtectedBlock` (`packages/server/sim/entity/mining.go`).
     fixture_case(
         AIR,
         AIR,
@@ -1316,10 +1252,6 @@ fn missing_item_occupied_protected_refused() {
     );
 }
 
-/// One aimed placement/mining fixture: an active player at `[0.5, 64.0, 0.5]`
-/// looking south, `held` in hotbar slot zero, an origin cell (the eye cell)
-/// carrying `origin_block`, a target cell carrying `target_block`, and a hit
-/// cell carrying `hit_block`.
 fn fixture_case(
     origin_block: u16,
     target_block: u16,
@@ -1430,7 +1362,6 @@ fn upper_door_mining_clears_pair_and_anchors_lower_drop() {
 #[test]
 fn source_harvest_outputs_settle_in_fixed_order() {
     let target = BlockPos::new(0, 65, 2);
-    // Expected stacks are literal outputs from the Go sampler at tick zero.
     for (block, seed, expected) in [
         (37, 7, vec![(34, 1)]),
         (43, 7, vec![(34, 1)]),
@@ -1896,7 +1827,6 @@ fn effect_budget_refused() {
     let mut state = authority();
     let mut context = harness_context(&mut state);
 
-    // A valid system batch commits atomically.
     let single = BlockPos::new(0, 64, 0);
     context.preload_block(observation(single, AIR));
     let write = BlockWrite::try_new(observation(single, AIR), STONE).expect("write");
@@ -1908,7 +1838,6 @@ fn effect_budget_refused() {
     assert_eq!(outcome.changed[0].block, STONE);
     assert_eq!(outcome.changed[0].revision, 2);
 
-    // An unobserved cell inside a batch refuses before any write applies.
     let first = BlockPos::new(1, 64, 0);
     let second = BlockPos::new(2, 64, 0);
     context.preload_block(observation(first, AIR));
@@ -1929,7 +1858,6 @@ fn effect_budget_refused() {
         AIR
     );
 
-    // A batch over the effect budget refuses with no partial application.
     let mut over: Vec<BlockWrite> = Vec::with_capacity(EFFECT_BUDGET + 1);
     for index in 0..=(EFFECT_BUDGET as i32) {
         let pos = BlockPos::new(100 + index, 64, 0);
@@ -2035,7 +1963,6 @@ fn competing_target_first_wins() {
         context.preload_block(observation(pos, block));
     }
 
-    // The human placement commits first.
     let human = resolve_place(player, &south_intent(), &context.read()).expect("human place");
     context
         .transaction()
@@ -2048,11 +1975,9 @@ fn competing_target_first_wins() {
     assert_eq!(human_cell.block, DIRT);
     assert_eq!(human_cell.revision, 2);
 
-    // The companion proposal against the refreshed view refuses.
     let refused = resolve_companion_place(companion, contested, DIRT, &context.read());
     assert_eq!(refused, Err(RuleReject::Wire(RejectReason::Occupied)));
 
-    // The companion commits its own placement at a free cell.
     let proposal =
         resolve_companion_place(companion, free, DIRT, &context.read()).expect("companion place");
     context
@@ -2074,11 +1999,9 @@ fn competing_target_first_wins() {
         ItemStack::default()
     );
 
-    // A repeated proposal after its own committed write refuses identically.
     let repeat = resolve_companion_place(companion, free, DIRT, &context.read());
     assert_eq!(repeat, Err(RuleReject::Wire(RejectReason::Occupied)));
 
-    // The human's committed state is untouched.
     let human_cell = context
         .read()
         .observation(Dimension::OVERWORLD, contested)
@@ -2429,14 +2352,11 @@ fn companion_mines_loaded_container_once_and_rebirth_advances_retained_generatio
     assert_eq!(ctx.snapshot_state(world()).chunks[0].2, 9);
 }
 
-/// The shared interaction classifier passes fluids and open doors: a mine ray
-/// through source water, flowing water or an open lower door selects the solid
-/// cell behind, and the front cell keeps its form and revision.
 #[test]
 fn mine_ray_passes_fluids_and_open_doors_to_solid_behind() {
-    const WATER_SOURCE: u16 = 27; // `core.WaterSourceID`
-    const WATER_FLOWING: u16 = 34; // `core.WaterLevel7ID`
-    const DOOR_LOWER_SOUTH_OPEN: u16 = 63; // `core.DoorLowerSouthOpen`
+    const WATER_SOURCE: u16 = 27;
+    const WATER_FLOWING: u16 = 34;
+    const DOOR_LOWER_SOUTH_OPEN: u16 = 63;
     for corridor in [WATER_SOURCE, WATER_FLOWING, DOOR_LOWER_SOUTH_OPEN] {
         fixture_case(
             AIR,
@@ -2472,13 +2392,11 @@ fn mine_ray_passes_fluids_and_open_doors_to_solid_behind() {
     }
 }
 
-/// A closed lower door stays solid to the mine ray: the resolver clears the
-/// door pair and never touches the stone behind it.
 #[test]
 fn mine_ray_stops_at_closed_door() {
-    const DOOR_LOWER_SOUTH_CLOSED: u16 = 62; // `core.DoorLowerSouthClosed`
-    const DOOR_UPPER: u16 = 70; // `core.DoorUpper`
-    const ITEM_DOOR: u16 = 43; // `core.ItemDoor`
+    const DOOR_LOWER_SOUTH_CLOSED: u16 = 62;
+    const DOOR_UPPER: u16 = 70;
+    const ITEM_DOOR: u16 = 43;
     fixture_case(
         AIR,
         DOOR_LOWER_SOUTH_CLOSED,
@@ -2511,8 +2429,6 @@ fn mine_ray_stops_at_closed_door() {
     );
 }
 
-/// Ordinary placement replaces water reached through a transparent ray while
-/// preserving the solid hit and publishing exactly one debit and delta.
 #[test]
 fn place_ray_passes_water_and_ordinary_block_replaces_it() {
     for water in [27, 34] {
@@ -2577,7 +2493,6 @@ fn place_ray_passes_water_and_ordinary_block_replaces_it() {
     }
 }
 
-/// An open door is transparent to the ray but remains an occupied destination.
 #[test]
 fn place_ray_passes_open_door_but_destination_refuses() {
     fixture_case(
@@ -2654,9 +2569,6 @@ fn placement_invalid_item_precedes_ray_and_destination_refusals() {
                 hotbar_inventory(0, held.item, held.count, held.durability),
             );
             let cells: Vec<_> = (0..=6).map(|z| BlockPos::new(0, 65, z)).collect();
-            // The unavailable destination is also a traversed ray cell. Other
-            // scenes are observed air, an unavailable origin, a faceless hit,
-            // and an occupied destination behind a transparent open door.
             for (z, pos) in cells.iter().enumerate() {
                 if (scene == 1 && z == 1) || (scene == 2 && z == 0) {
                     continue;
@@ -2696,8 +2608,6 @@ fn placement_invalid_item_precedes_ray_and_destination_refusals() {
 
 #[test]
 fn placement_forms_refuse_water_with_source_reason_and_no_effects() {
-    // Seeds, potatoes, carrots, saplings and torches require air. Doors and
-    // beds refuse water after observing the complete footprint.
     for (item, reason) in [
         (34, RejectReason::InvalidBlock),
         (40, RejectReason::InvalidBlock),
@@ -2719,7 +2629,6 @@ fn placement_forms_refuse_water_with_source_reason_and_no_effects() {
                 },
                 |context, session| {
                     let actor = ActorKey::Player(session);
-                    // The paired occupancy witness requires a ready upper cell.
                     context.preload_block(observation(BlockPos::new(0, 66, 1), AIR));
                     let cells = [
                         BlockPos::new(0, 65, 0),
@@ -2756,11 +2665,9 @@ fn placement_forms_refuse_water_with_source_reason_and_no_effects() {
     }
 }
 
-/// A closed lower door is the place ray's hit: the face-adjacent eye-side cell
-/// takes the new block while the door and the stone behind keep their state.
 #[test]
 fn place_ray_stops_at_closed_door() {
-    const DOOR_LOWER_SOUTH_CLOSED: u16 = 62; // `core.DoorLowerSouthClosed`
+    const DOOR_LOWER_SOUTH_CLOSED: u16 = 62;
     fixture_case(
         AIR,
         DOOR_LOWER_SOUTH_CLOSED,

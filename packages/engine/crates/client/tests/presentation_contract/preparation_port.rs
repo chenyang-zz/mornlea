@@ -1,11 +1,3 @@
-//! The shared bounded preparation port's success/failure double and its
-//! registered contract case.
-//!
-//! The double is the deterministic port owner: it charges the payload's own
-//! allocations plus each shared Arc allocation once while the owner holds it,
-//! admits all or returns the complete job, drains FIFO and releases stale
-//! work exactly once.
-
 use std::collections::VecDeque;
 use std::sync::Arc;
 
@@ -20,7 +12,6 @@ use engine::native::contracts::mesh::{MeshModel, MeshRegistry, MeshRegistryEntry
 use engine::native::contracts::world::{Materials, WorldgenParams};
 use protocol::MIN_Y;
 
-/// One checked far-LOD worldgen parameter fixture.
 pub fn fixture_params() -> Arc<WorldgenParams> {
     let materials = Materials {
         air: 0,
@@ -48,7 +39,6 @@ pub fn fixture_params() -> Arc<WorldgenParams> {
         .into()
 }
 
-/// One checked near-mesh registry fixture.
 pub fn fixture_registry() -> Arc<MeshRegistry> {
     let barrier = MeshRegistryEntry {
         id: 1,
@@ -71,7 +61,6 @@ pub fn fixture_registry() -> Arc<MeshRegistry> {
         .into()
 }
 
-/// One checked near-mesh payload with the exact owned arrays.
 pub fn near_payload(registry: &Arc<MeshRegistry>, origin_y: i32) -> OwnedMeshView {
     OwnedMeshView::try_new(
         Box::new([0u16; 110592]),
@@ -88,7 +77,6 @@ pub fn far_payload(params: &Arc<WorldgenParams>, tile: [i32; 2]) -> OwnedLodRequ
         .expect("checked lod request")
 }
 
-/// One checked near-section job key.
 pub fn near_key(epoch: SessionEpoch, job_id: u64) -> PreparedResourceKey {
     PreparedResourceKey::try_new(
         epoch,
@@ -101,7 +89,6 @@ pub fn near_key(epoch: SessionEpoch, job_id: u64) -> PreparedResourceKey {
     .expect("checked resource key")
 }
 
-/// The deterministic bounded queue double implementing the frozen port.
 pub struct QueueDouble {
     limits: ClientLimits,
     queue: VecDeque<(PreparationTicket, PreparationJob, usize)>,
@@ -237,9 +224,6 @@ impl PreparationPort for QueueDouble {
     }
 }
 
-/// `preparation_port::rejected_job_retained`: a byte or count plus one
-/// returns the whole job with no ticket increment, FIFO order is retained,
-/// and stale invalidation releases exactly once.
 #[test]
 fn rejected_job_retained() {
     let epoch = SessionEpoch::try_new(1).expect("epoch");
@@ -249,8 +233,6 @@ fn rejected_job_retained() {
         std::mem::size_of_val(registry.entries()) + registry.visibility().len() * 8 + 4;
     let job_charge = payload_bytes + registry_charge;
 
-    // Count plus one: two results are retained, the third is returned whole
-    // with no ticket increment.
     let count_limits = ClientLimits::try_new_with(
         128,
         8192,
@@ -304,8 +286,6 @@ fn rejected_job_retained() {
     );
     assert_eq!(port.tickets_issued(), 2, "no ticket increment on rejection");
 
-    // Byte plus one: a cap of two charges plus one admits two jobs and
-    // returns the third whole.
     let byte_limits = ClientLimits::try_new_with(
         128,
         8192,
@@ -352,8 +332,6 @@ fn rejected_job_retained() {
     assert_eq!(error.job().key().job_id().get(), 3);
     assert_eq!(port.charge(), charge_before, "the charge is unchanged");
 
-    // The frozen 64 MiB cap: 297 separately allocated mesh payloads fit, the
-    // 298th returns whole.
     let mut port = QueueDouble::new(ClientLimits::try_new().expect("frozen limits"));
     for job_id in 1..=297u64 {
         port.try_submit(
@@ -377,7 +355,6 @@ fn rejected_job_retained() {
     assert_eq!(error.job().key().job_id().get(), 298, "whole job returned");
     assert_eq!(port.tickets_issued(), 297);
 
-    // FIFO: results drain in submission order with their exact identities.
     let mut port = QueueDouble::new(ClientLimits::try_new().expect("frozen limits"));
     for job_id in 1..=3u64 {
         port.try_submit(
@@ -395,7 +372,6 @@ fn rejected_job_retained() {
     }
     assert!(port.poll_ready().is_none(), "the queue drains exactly");
 
-    // Stale invalidation releases exactly once.
     let mut port = QueueDouble::new(ClientLimits::try_new().expect("frozen limits"));
     port.try_submit(
         PreparationJob::try_new(
@@ -421,15 +397,12 @@ fn rejected_job_retained() {
     assert_eq!(report.bytes_released(), 0);
 }
 
-/// The checked constructor enforces the key/payload pairing and the native
-/// admitted ranges before any queue sees the job.
 #[test]
 fn near_far_pairing_enforced() {
     let epoch = SessionEpoch::try_new(1).expect("epoch");
     let registry = fixture_registry();
     let params = fixture_params();
 
-    // A near payload requires a section key with the matching origin.
     let far_key = PreparedResourceKey::try_new(
         epoch,
         Dimension::OVERWORLD,
@@ -447,7 +420,6 @@ fn near_far_pairing_enforced() {
         .is_err()
     );
 
-    // A far payload requires a lod-tile key with the matching tile.
     let section_key = near_key(epoch, 1);
     assert!(
         PreparationJob::try_new(
@@ -457,8 +429,6 @@ fn near_far_pairing_enforced() {
         .is_err()
     );
 
-    // A near payload whose section origin disagrees with its section index
-    // rejects.
     let wrong_origin = PreparedResourceKey::try_new(
         epoch,
         Dimension::OVERWORLD,
@@ -476,7 +446,6 @@ fn near_far_pairing_enforced() {
         .is_err()
     );
 
-    // A matched far pair admits.
     let matched = PreparedResourceKey::try_new(
         epoch,
         Dimension::OVERWORLD,

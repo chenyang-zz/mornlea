@@ -1,5 +1,3 @@
-// Prepared terrain qualifies the retained tick and actual CPU consumer boundaries.
-
 use crate::core::source_encoding::SourceSnapshotEncoding;
 use std::time::{Duration, Instant};
 
@@ -33,7 +31,6 @@ fn encoded_tick_fixture(players: u8) -> (AuthorityState, Vec<SessionKey>) {
 
 fn encoded_tick_managed_goals(state: &mut AuthorityState) -> SourceGoals {
     use crate::core::world::PreparedChunk;
-    // Prepared completions establish matching book/body identity; actual disk callers are separate.
     let wanted: BTreeSet<_> = state.residents.ready.keys().copied().collect();
     state.replace_chunk_wants(wanted.clone()).unwrap();
     let missing: Vec<_> = wanted

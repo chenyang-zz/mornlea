@@ -1,5 +1,3 @@
-//! Save slots keep the raw armor representation. Ordinary slots validate against the domain.
-
 pub(crate) use domain::items::ITEM_NONE;
 pub use domain::items::{BACKPACK_SLOTS, HOTBAR_SLOTS, ITEM_ID_MAX, MAX_STACK_COUNT};
 #[cfg(test)]
@@ -26,9 +24,6 @@ impl ItemStack {
 }
 
 /// Converts one ordinary save slot into a domain stack.
-///
-/// Player armor does not use this conversion. Armor keeps raw triples that
-/// ordinary stack admission rejects.
 pub fn checked_item_stack(raw: ItemStack) -> crate::error::StorageResult<domain::ItemStack> {
     domain::ItemStack::try_new(raw.item, raw.count, raw.durability)
         .map_err(|_| crate::error::corrupt("item stack", "not an ordinary stack"))
@@ -63,9 +58,6 @@ impl Inventory {
 }
 
 /// Returns the per-slot stack limit for `item`, or `None` for an unknown item.
-///
-/// The table lives in `domain`. This name stays so save codecs can ask
-/// for a format limit without owning a second registry.
 pub fn item_stack_limit(item: ItemId) -> Option<u8> {
     domain::item_stack_limit(item)
 }

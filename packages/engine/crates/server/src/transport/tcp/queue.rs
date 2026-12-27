@@ -1,8 +1,5 @@
 use super::*;
 
-/// One queued outbound envelope. The lane tag keeps the core acknowledgment
-/// ledger exact: only frames taken from the core consume send acknowledgment
-/// slots, while publication envelopes bypass that ledger entirely.
 pub(super) enum Queued {
     Core(Vec<u8>),
     Outbox(Vec<u8>),
@@ -22,8 +19,6 @@ impl Queued {
     }
 }
 
-/// Keeps one ordered partial head while bounding both socket attempts and bytes.
-/// WouldBlock defers the suffix; fatal errors leave retirement to the owner.
 pub(super) fn drain_queue(
     writer: &mut impl Write,
     queue: &mut VecDeque<Queued>,

@@ -9,7 +9,6 @@ pub(super) fn actor_state_len(event: &Event) -> Option<usize> {
     }
 }
 
-/// Fixed compatibility ceilings and the selected aggregate bound limit live retention.
 pub(super) fn check_actor_capacity(
     actors: &ActorConfirmed,
     limits: &ClientLimits,
@@ -35,11 +34,6 @@ pub(super) fn check_actor_capacity(
     Ok(())
 }
 
-/// Stages one semantic event onto the staged store copies.
-///
-/// Every rule below is checked before the matching store changes, and a
-/// failure anywhere rejects the whole observation: the caller drops all
-/// staged copies, so no partial mirror exists.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn stage_event(
     event: &Event,
@@ -58,24 +52,15 @@ pub(super) fn stage_event(
             if let Some(stored) = held_revision(world, dimension, chunk)
                 && snapshot.revision() <= *stored
             {
-                // An at-or-below snapshot is an old chunk generation: a
-                // replaced history cannot come back through the snapshot
-                // path either.
                 return Err(ClientError::InvalidInput);
             }
-            // Content and revision enter the same confirmed owner under selected bounds.
             world.apply_snapshot(snapshot, limits)?;
         }
         Event::BlockChanges(batch) => {
             let dimension = batch.dimension();
             let chunk = batch.chunk();
-            // The required prior dimension: a delta must continue a chunk the
-            // mirror already holds, so it can never invent world state in a
-            // dimension no snapshot established.
             let stored = held_revision(world, dimension, chunk).ok_or(ClientError::InvalidInput)?;
             if batch.base_revision() != *stored {
-                // Behind the stored revision is an old generation; ahead of
-                // it is not a continuation. Both reject.
                 return Err(ClientError::InvalidInput);
             }
             world.apply_changes(batch, limits)?;
@@ -83,8 +68,6 @@ pub(super) fn stage_event(
         Event::ForgetChunks(forget) => {
             let mut staged = world.clone();
             for chunk in forget.chunks() {
-                // A forget names retirement, not a lookup: a chunk the
-                // mirror does not hold is already retired.
                 staged.remove_chunk(forget.dimension(), *chunk);
             }
             *world = staged;
@@ -108,9 +91,6 @@ pub(super) fn stage_event(
             for state in states.states() {
                 let dimension = resolve_dimensioned(actors.remote_players(), &state.player_id())?;
                 if state.dimension() != dimension {
-                    // The record names a dimension the confirmed identity
-                    // does not live in; a dimension change is a despawn and
-                    // spawn pair, never a state record.
                     return Err(ClientError::InvalidInput);
                 }
             }
@@ -232,9 +212,6 @@ pub(super) fn stage_event(
             *actors = staged;
         }
         Event::ItemDropUpserts(upserts) => {
-            // An upsert adds or wholly replaces: a live identity stays exactly
-            // once and its stack value belongs to the observation, not the
-            // identity store.
             let mut staged = actors.clone();
             for drop in upserts.drops() {
                 if !staged.drops().contains(&drop.id()) {
@@ -246,7 +223,6 @@ pub(super) fn stage_event(
         Event::ItemDropRemoves(removes) => {
             for id in removes.ids() {
                 if !actors.drops().contains(id) {
-                    // An unknown drop identity is an orphan removal.
                     return Err(ClientError::InvalidInput);
                 }
             }
@@ -263,22 +239,12 @@ pub(super) fn stage_event(
             stage_container_view(inventory, state.container(), revision)?;
         }
         Event::ContainerClosed(closed) => {
-            // A close naming an unheld container changes nothing: the close
-            // tolerance the accepted oracles pin, so a mismatched or stale
-            // close never disturbs another kind's live view.
             inventory.retire_container(&closed.container());
         }
         Event::CraftingState(state) => {
             *inventory = inventory.clone().with_crafting_view(state.size(), revision);
         }
         Event::Chat(event) => {
-            // The bounded chat window: the confirmed store keeps at most the
-            // most recent `CHAT_WINDOW_CAPACITY` accepted chat facts in
-            // source order — appending the 33rd evicts the oldest — so the
-            // mirror-commit hot path never accumulates chat history for the
-            // session lifetime. Eviction rebuilds the store through its
-            // checked constructor surface because the frozen store exposes
-            // no removal path; every other store semantic is unchanged.
             let mut staged = world_ui.clone().with_chat(event.clone());
             let overflow = staged.chat().len().saturating_sub(CHAT_WINDOW_CAPACITY);
             if overflow > 0 {
@@ -290,10 +256,6 @@ pub(super) fn stage_event(
             }
             *world_ui = staged;
         }
-        // The private body, command, placement, combat and personal
-        // inventory observations carry no mirror-store identity: they are
-        // complete accepted observations their family providers project from
-        // the retained observation queue.
         Event::PlayerState(_)
         | Event::CommandRejected(_)
         | Event::PlaceBlockSucceeded(_)
@@ -303,15 +265,12 @@ pub(super) fn stage_event(
     Ok(())
 }
 
-/// The held content revision of one chunk, if the mirror holds it.
 fn held_revision(world: &WorldConfirmed, dimension: Dimension, chunk: ChunkPos) -> Option<&u64> {
     world
         .chunks()
         .get(&(dimension.get(), i64::from(chunk.x()), i64::from(chunk.z())))
 }
 
-/// Rejects a spawn naming an identity that is already live: removal precedes
-/// reuse, so a live identity can only be replaced through despawn first.
 fn reject_live_identity<T: PartialEq>(live: &[(T, Dimension)], id: &T) -> Result<(), ClientError> {
     if live.iter().any(|(held, _)| held == id) {
         return Err(ClientError::InvalidInput);

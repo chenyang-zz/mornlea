@@ -1,25 +1,3 @@
-//! Chat projection contract tests.
-//!
-//! The table pins the accepted chat semantics against the landed mirror
-//! provider and the mapped Go `ChatEvents` oracle: a confirmed chat fact
-//! projects exactly one record carrying the closed `ChatEvent` value the
-//! authority published — the actual sender identity and name and the closed
-//! body union verbatim, valid UTF-8 end to end — under the chat topic tag
-//! with the actual observation identity the mirror retained for it. The
-//! text bounds admit exactly and refuse plus one typed at the checked
-//! domain constructors (name at most 32 scalars and 128 bytes, command 1024
-//! bytes, speech 256 bytes), and invalid UTF-8 is refused typed at the
-//! checked wire decoder before any domain value can exist. The window is the
-//! pilot client's chat event ring: only a strictly newer event identity is
-//! admitted, so a duplicate or stale resend does not double-emit and leaves
-//! the projected output unchanged, and the projection exposes at most the
-//! most recent 32 accepted events in source order — below the capacity
-//! nothing is dropped, above it the oldest evict in order. A command
-//! rejection is a sequence-bound outcome, not a chat fact, and projects
-//! nowhere here; a reset epoch starts empty; an old-epoch observation or a
-//! packet that is not a checked event publication rejects the whole
-//! projection without partial output.
-
 use client::contracts::{
     ClientError, ClientLimits, ConfirmedRevision, FamilyOperation, ObservationKey, SessionEpoch,
 };
@@ -40,16 +18,10 @@ use domain::{
 };
 use protocol::{KeepAlive, ProtocolError, ServerPacket};
 
-/// The epoch every fixture mirror and observation key carries.
 const EPOCH: u64 = 21;
 
-/// The chat window capacity this projection must never exceed: the pilot
-/// client's chat event ring keeps the most recent 32 confirmed events, the
-/// value the measured client inventory freezes for the family.
 const CHAT_RING_CAPACITY: usize = 32;
 
-/// A checked UUIDv4 player identity whose raw byte order follows `first`, so
-/// two fixture senders are distinct actual identities.
 fn player_id(first: u8) -> PlayerId {
     let mut bytes = [0u8; 16];
     bytes[0] = first;
@@ -58,7 +30,6 @@ fn player_id(first: u8) -> PlayerId {
     PlayerId::try_from_bytes(bytes).expect("checked uuid v4 player identity")
 }
 
-/// A checked UUIDv4 companion identity for the body fixtures that name one.
 fn companion_id(last: u8) -> CompanionId {
     let mut bytes = [0u8; 16];
     bytes[0] = 0x12;
@@ -80,13 +51,10 @@ fn speech_text(text: &str) -> SpeechText {
     SpeechText::try_from_canonical(text.to_owned()).expect("canonical speech text")
 }
 
-/// One companion speaker, the shape every addressing-bearing body carries.
 fn speaker(last: u8) -> CompanionSpeaker {
     CompanionSpeaker::new(companion_id(last), companion_name("阿木"))
 }
 
-/// One confirmed chat fact at the caller's identity, sender, canonical name
-/// and closed body: the checked domain union member itself.
 fn chat_fact(event_id: u64, sender: PlayerId, name: &str, body: ChatBody) -> ChatEvent {
     ChatEvent::try_new(ChatEventParts {
         event_id,
@@ -98,8 +66,6 @@ fn chat_fact(event_id: u64, sender: PlayerId, name: &str, body: ChatBody) -> Cha
     .expect("checked chat event")
 }
 
-/// One accepted-addressing fact at the caller's identity, sender and command,
-/// the Go oracle's accepted-chat shape.
 fn accepted_fact(event_id: u64, sender: PlayerId, name: &str, command: &str) -> ChatEvent {
     chat_fact(
         event_id,
@@ -112,19 +78,14 @@ fn accepted_fact(event_id: u64, sender: PlayerId, name: &str, command: &str) -> 
     )
 }
 
-/// One malformed-command rejection branch, the outcome that addresses no
-/// companion and carries no restated command.
 fn invalid_format_fact(event_id: u64, sender: PlayerId) -> ChatEvent {
     chat_fact(event_id, sender, "Chen", ChatBody::InvalidFormat)
 }
 
-/// The chat publication carrying one fact.
 fn chat_event(fact: ChatEvent) -> Event {
     Event::Chat(fact)
 }
 
-/// One sequence-bound command rejection, the outcome that is not a chat fact
-/// and belongs to its own crafting-owned family record.
 fn command_rejected(sequence: u64) -> Event {
     Event::CommandRejected(CommandRejection::new(sequence, RejectReason::InvalidInput))
 }
@@ -133,7 +94,6 @@ fn packet(event: Event) -> ServerPacket {
     ServerPacket::try_from(event).expect("publication converts to its packet")
 }
 
-/// An admitted real mirror provider with no observations yet.
 fn admitted_mirror(epoch: u64) -> MirrorProvider {
     let epoch = SessionEpoch::try_new(epoch).expect("epoch");
     let mut provider =
@@ -142,8 +102,6 @@ fn admitted_mirror(epoch: u64) -> MirrorProvider {
     provider
 }
 
-/// Commits one publication through the real mirror provider, so the retained
-/// observation queue carries the actual source key of the chat fact.
 fn commit(provider: &mut MirrorProvider, event: Event) -> ConfirmedRevision {
     let next = provider.mirror().revision().get() + 1;
     let key = ObservationKey::try_new(provider.mirror().epoch(), ConfirmedRevision::new(next), 0)
@@ -153,8 +111,6 @@ fn commit(provider: &mut MirrorProvider, event: Event) -> ConfirmedRevision {
     provider.commit(&staged).expect("committed observation")
 }
 
-/// The projection-view state owners a fixture keeps alive beside the
-/// borrowed mirror and observation queue.
 struct ViewFixture {
     input: InputProjectionState,
     player: PlayerProjectionState,
@@ -191,8 +147,6 @@ impl ViewFixture {
         }
     }
 
-    /// Builds one immutable projection view over the supplied mirror and
-    /// observation queue.
     fn view<'a>(
         &'a self,
         mirror: &'a ConfirmedMirror,
@@ -216,8 +170,6 @@ impl ViewFixture {
         .expect("projection view")
     }
 
-    /// The candidate view of one provider's committed state: the next
-    /// revision the coherent frame would carry.
     fn view_of<'a>(&'a self, provider: &'a MirrorProvider) -> ProjectionView<'a> {
         let revision = ConfirmedRevision::new(provider.mirror().revision().get() + 1);
         self.view(
@@ -229,8 +181,6 @@ impl ViewFixture {
     }
 }
 
-/// The shared fixture owners; the per-view epoch and revision are supplied
-/// when the view itself is built.
 fn view_fixture() -> ViewFixture {
     ViewFixture::new(
         SessionEpoch::try_new(EPOCH).expect("epoch"),
@@ -238,8 +188,6 @@ fn view_fixture() -> ViewFixture {
     )
 }
 
-/// The chat payload of one record, refusing a foreign view tag: this
-/// projection publishes the chat view alone.
 fn chat_view(entry: &OrderedRecord<WorldUiRecord>) -> &ChatEvent {
     match entry.record().view() {
         WorldUiView::Chat(event) => event,
@@ -247,9 +195,6 @@ fn chat_view(entry: &OrderedRecord<WorldUiRecord>) -> &ChatEvent {
     }
 }
 
-/// The shared stable-key assertion: the chat topic tag beside the actual
-/// observation identity the mirror retained for the carrying publication —
-/// never a fabricated event id, generation or tick identity.
 fn assert_stable_key(entry: &OrderedRecord<WorldUiRecord>, key: ObservationKey) {
     assert_eq!(
         *entry.stable_key(),
@@ -260,9 +205,6 @@ fn assert_stable_key(entry: &OrderedRecord<WorldUiRecord>, key: ObservationKey) 
     );
 }
 
-/// Asserts one entry is server-sourced with the exact observation identity
-/// and packet record ordinal — one chat fact per publication, so the ordinal
-/// is zero — never a reconstructed or local order.
 fn assert_confirmed_order(entry: &OrderedRecord<WorldUiRecord>, revision: u64, ordinal: u32) {
     match entry.order() {
         ProjectionOrder::Confirmed {
@@ -277,13 +219,6 @@ fn assert_confirmed_order(entry: &OrderedRecord<WorldUiRecord>, revision: u64, o
     }
 }
 
-/// `valid UTF-8/actual sender ID`: two confirmed facts from two distinct
-/// actual senders — an accepted addressing with the multibyte command the Go
-/// oracle pins and a companion speech line — project exactly one verbatim
-/// record each: the actual sender identity and canonical name and the closed
-/// body union byte for byte, no source tick invented for the tickless family,
-/// the rebased header revision, and the chat topic tag beside each fact's own
-/// actual observation identity in actual source order.
 #[test]
 fn valid_utf8_and_actual_sender_id_project_verbatim() {
     let first_sender = player_id(0x90);
@@ -361,12 +296,6 @@ fn valid_utf8_and_actual_sender_id_project_verbatim() {
     }
 }
 
-/// `each accepted text cap plus one`: the player name admits exactly 32
-/// scalars and the 128-byte corner those scalars bound, the speech line
-/// admits exactly its 256-byte bound and the command its 1024-byte bound —
-/// each at-cap value commits through the real mirror and projects verbatim —
-/// while each plus-one refuses typed at the checked domain constructor
-/// before any observation could exist, never clamped back into range.
 #[test]
 fn accepted_text_caps_admit_and_plus_one_rejects_typed() {
     let name_cap = "a".repeat(32);
@@ -448,11 +377,6 @@ fn accepted_text_caps_admit_and_plus_one_rejects_typed() {
     );
 }
 
-/// Invalid UTF-8 is refused typed at the checked wire decoder: an encoded
-/// chat fact whose name bytes are corrupted decodes to `InvalidString`, so no
-/// wire record — and therefore no checked domain value, whose text slots take
-/// only valid UTF-8 — can ever carry one, and the projection can never
-/// observe an invalid fact upstream.
 #[test]
 fn invalid_utf8_is_refused_typed_at_the_checked_boundary() {
     let fact = accepted_fact(9, player_id(0x93), "Chen", "挖石头");
@@ -470,12 +394,6 @@ fn invalid_utf8_is_refused_typed_at_the_checked_boundary() {
     }
 }
 
-/// `duplicate event`: a resend of an already-accepted event identity and a
-/// stale identity that is not newer than the last accepted one are committed
-/// by the arrival-order mirror as real observations, yet the projection does
-/// not double-emit either — the projected output is exactly the baseline —
-/// and a strictly newer identity after both is admitted, the pilot ring's
-/// last-accepted-id rule.
 #[test]
 fn duplicate_and_stale_events_do_not_double_emit() {
     let sender = player_id(0x94);
@@ -495,8 +413,6 @@ fn duplicate_and_stale_events_do_not_double_emit() {
     assert_eq!(chat_view(&baseline[0]).event_id(), 5);
     assert_eq!(chat_view(&baseline[1]).event_id(), 8);
 
-    // The resends ride the malformed-format branch, the closed union member
-    // that addresses no companion: the identity rule is body-independent.
     commit(&mut provider, chat_event(invalid_format_fact(8, sender)));
     commit(&mut provider, chat_event(invalid_format_fact(7, sender)));
     assert_eq!(
@@ -505,11 +421,6 @@ fn duplicate_and_stale_events_do_not_double_emit() {
         "the mirror accepted both resends; suppression is the projection's window rule"
     );
     let after = project_chat(&fixture.view_of(&provider)).expect("projection still succeeds");
-    // The unchanged state is the windowed fact sequence with its actual
-    // source identities: the duplicate and stale arrivals add no record.
-    // Whole-record equality would also compare the rebased header revision,
-    // which is each frame's coherent candidate revision by design and
-    // advances because the mirror accepted the resends as real observations.
     let window = |records: &[OrderedRecord<WorldUiRecord>]| {
         records
             .iter()
@@ -540,10 +451,6 @@ fn duplicate_and_stale_events_do_not_double_emit() {
     assert_eq!(ids, vec![5, 8, 9], "a strictly newer identity is admitted");
 }
 
-/// The bounded window: committing more facts than the pilot ring capacity
-/// exposes exactly the most recent 32 in source order — the oldest evict in
-/// order and no output exceeds the capacity — and a later fact slides the
-/// window forward the same way.
 #[test]
 fn ring_keeps_the_latest_thirty_two_in_source_order() {
     let sender = player_id(0x95);
@@ -600,10 +507,6 @@ fn ring_keeps_the_latest_thirty_two_in_source_order() {
     );
 }
 
-/// `rejection separate`: a sequence-bound command rejection between two chat
-/// facts projects nowhere here — the crafting provider owns the family-wide
-/// rejected record — and the chat facts themselves keep their actual source
-/// order and identities.
 #[test]
 fn rejected_command_is_not_a_chat_event() {
     let sender = player_id(0x96);
@@ -635,11 +538,6 @@ fn rejected_command_is_not_a_chat_event() {
     assert!(records[0].order() < records[1].order());
 }
 
-/// `reset`: a fresh epoch's mirror carries no previous-session chat and
-/// projects nothing, an observation from the old epoch rejects the whole
-/// projection under the new frame epoch, a queue that mixes one valid
-/// observation with an old-epoch one rejects without partial output, and a
-/// packet that is not a checked event publication rejects whole the same way.
 #[test]
 fn reset_clears_projection_and_stale_inputs_reject_whole() {
     let sender = player_id(0x97);

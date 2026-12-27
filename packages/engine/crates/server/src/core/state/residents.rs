@@ -9,7 +9,6 @@ use super::*;
 #[derive(Clone, Default)]
 pub struct ResidentTickState {
     pub actors: Vec<ActorRecord>,
-    /// Ordinals for at most eight live recipients, never historical actors.
     pub(super) player_slots: BTreeMap<SessionKey, usize>,
     pub runtimes: BTreeMap<ActorKey, ActorRuntime>,
     pub inventories: BTreeMap<ActorKey, InventoryRecord>,
@@ -23,7 +22,6 @@ pub struct ResidentTickState {
     pub(super) drops: BTreeMap<ChunkKey, DropState>,
     pub(super) containers: BTreeMap<ContainerRef, ContainerRecord>,
     pub(super) container_chunks: BTreeMap<ChunkKey, ContainerState>,
-    /// Accepted writes retained until a successful tick finalizes their keys.
     pub(super) dirty_chunks: BTreeSet<ChunkKey>,
     pub(super) support_queue: SupportQueue,
 }
@@ -83,7 +81,6 @@ impl AuthorityState {
         self.residents = next;
     }
 
-    /// Captures the final private state before consuming its one-tick reset.
     pub(crate) fn project_player_updates(&mut self, tick: u64) -> Vec<RoutedEvent> {
         let Some(environment) = self.residents.environment.as_ref() else {
             return Vec::new();
@@ -91,8 +88,6 @@ impl AuthorityState {
         let mut events = Vec::new();
         let mut projected = Vec::new();
         let mut refused = Vec::new();
-        // Retired records retain durable and wire ownership. Their number
-        // cannot enlarge this live-recipient projection or its census work.
         for (&session, &slot) in &self.residents.player_slots {
             let Some(record) = self
                 .sessions
@@ -193,10 +188,6 @@ impl AuthorityState {
         })
     }
 
-    /// Login seeds for Active sessions with a save body and no player actor,
-    /// in ascending session order. Saves are validated at install, so a
-    /// mapping refusal only means in-memory corruption; skipping leaves the
-    /// session for a later tick instead of failing the tick on login staging.
     pub(crate) fn login_seeds(&self) -> Vec<SeededPlayer> {
         if self.source_player_radius.is_some() {
             return Vec::new();

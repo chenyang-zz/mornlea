@@ -1,4 +1,3 @@
-//! Real staging preserves slot identity, bounded capacity and durable revisions.
 use domain::{
     BlockPos, ChunkPos, Dimension, FiniteVec3, Season, Weather, WorldState, WorldStateParts,
 };

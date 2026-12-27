@@ -1,6 +1,3 @@
-//! Public preparation/capture fixtures and executing contract doubles.
-//! These cases qualify the actual factory, not disk acquisition or CPU threads.
-
 use std::collections::VecDeque;
 
 use domain::{ChunkPos, Dimension, Event};
@@ -22,8 +19,6 @@ fn key() -> ChunkKey {
     }
 }
 
-// Explicit off-tick preparation fixture copied from the accepted capture topic.
-// Moving a Ready base here establishes no real disk acquisition or publisher.
 fn authority() -> AuthorityState {
     let mut state = AuthorityState::try_new(
         ServerLimits::try_new(8, 4096, 512, 64, 64, 1_048_576).unwrap(),
@@ -182,8 +177,6 @@ fn equal_numeric_captures_are_distinct_and_frame_survives_owner_drop() {
     assert_eq!(decode(&moved), packet);
 }
 
-// This bounded executing double deliberately has no OS owners or join claims.
-// Only its explicit off-tick harness constructs actual factory results.
 struct EncodingDouble {
     records: VecDeque<Record>,
     last: u64,
@@ -397,8 +390,6 @@ fn executing_double_bounds_held_results_and_uses_monotonic_ids() {
     assert!(exhausted.records.is_empty());
 }
 
-// A publication receipt double records a whole owner and a configured receipt.
-// The actual source publisher remains a separate integration responsibility.
 struct PublicationReceiptDouble {
     outcome: EnqueueOutcome,
     received: Option<PreparedFrame>,

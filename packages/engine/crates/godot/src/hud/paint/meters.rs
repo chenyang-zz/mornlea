@@ -43,8 +43,6 @@ fn filled(halves: u8, slot: u8) -> usize {
     usize::from(halves.saturating_sub(slot * 2).min(2))
 }
 
-// GUI jitter consumes one shared Java Random sequence in drawing order.
-// A local seed keeps repeated redraws of the same visual tick identical.
 struct Jitter(u64);
 
 impl Jitter {
@@ -165,7 +163,6 @@ impl Painter<'_> {
             let previous = frame.previous_health.map_or(0, |hp| filled(hp, i));
             self.meter(flashed + current.max(previous), x, y);
             if current == 1 && previous == 2 {
-                // Leave the lost right half visible through the blink.
                 self.meter_front_half(normal + current, x, y);
             }
         }

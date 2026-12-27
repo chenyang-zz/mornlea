@@ -1,18 +1,3 @@
-//! Real local/remote integration over one shared transcript.
-//!
-//! Both adapters serve the same two-player input through the same authority
-//! seams: a real `AuthorityState` behind session and publication, an
-//! immediately resolving load port, and an injected monotonic clock. The
-//! transcript logs in Ada then Bea, submits sequenced play intents, runs two
-//! real reducer ticks, publishes each tick, and drains both outboxes. The
-//! second tick resubmits Ada's older sequence on purpose, so the ordered
-//! domain outputs carry one stale refusal. The case asserts the exact session
-//! numbering, receipts, counters, ordered events, and drained control frames
-//! on each adapter, then asserts the two transcripts are identical. The login
-//! seed expectation mirrors the Go oracle
-//! `TestHostLoginSuccessCarriesStoreSeedAcrossTransports`: the success frame
-//! carries the store seed on both transports.
-
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::io::{Read, Write};
@@ -45,8 +30,6 @@ const WORLD_SEED: i64 = 7;
 const CLIENT_TIMEOUT: Duration = Duration::from_secs(10);
 const DELIVERY_TIMEOUT: Duration = Duration::from_secs(2);
 
-/// Injected monotonic clock. No case sleeps for protocol behavior; the TCP
-/// peer sockets carry timeouts only so a stuck server fails loudly.
 struct StepClock {
     now: RefCell<Instant>,
 }
@@ -69,11 +52,6 @@ impl Clock for StepClock {
     }
 }
 
-/// Immediately resolving load port: every started ticket holds an absent
-/// stored record, so the next poll loads a canonical new player. A staged
-/// player record overrides the absent form for that identity's next login,
-/// which is how the publication cases place logged-in players at exact
-/// positions and inventories.
 #[derive(Default)]
 struct ImmediateLoad {
     next_ticket: u64,
@@ -83,7 +61,6 @@ struct ImmediateLoad {
 }
 
 impl ImmediateLoad {
-    /// Stages one stored record for the named player's next login.
     fn stage_player(&mut self, player: PlayerId, stored: storage::PlayerSave) {
         self.staged.insert(player.bytes(), stored);
     }
@@ -120,9 +97,6 @@ struct TicketRecord {
     committed: bool,
 }
 
-/// Executing endpoint double shared by both adapters: the frozen session,
-/// publication, and endpoint seams over one real authority state. The only
-/// behavior under test is the adapter in front of it.
 struct RealEndpoint {
     authority: AuthorityState,
     loads: ImmediateLoad,
@@ -299,9 +273,6 @@ fn play_packet(sequence: u64) -> ClientPacket {
     ClientPacket::CloseContainer(CloseContainer::new(sequence))
 }
 
-/// One ordered record of everything the transcript produced: session
-/// numbering, submit receipts, per-tick counters and domain events, and the
-/// drained control frames per session.
 #[derive(Debug, PartialEq)]
 struct Transcript {
     sessions: Vec<u64>,
@@ -359,9 +330,6 @@ fn event_order(publication: &TickPublication) -> Vec<String> {
         .collect()
 }
 
-/// Runs the shared transcript over the memory adapter: two logins, three
-/// sequenced play intents, two real reducer ticks with a stale resubmission
-/// between them, publication of each tick, and an outbox drain per session.
 fn run_memory_transcript() -> Transcript {
     let mut link = MemoryTransport::new();
     let mut endpoint = RealEndpoint::new();
@@ -400,8 +368,6 @@ fn run_memory_transcript() -> Transcript {
     }
     assert_eq!(sessions, vec![1, 2], "session numbering starts at one");
 
-    // Ada submits sequences 5 and 6, Bea submits 1; arrival order follows the
-    // transcript on both adapters.
     let (ada_id, ada) = actives[0];
     let (bea_id, bea) = actives[1];
     for sequence in [5u64, 6] {
@@ -432,16 +398,12 @@ fn run_memory_transcript() -> Transcript {
         ]
     );
 
-    // The first real tick drains all three envelopes with nothing stale.
     let first = endpoint.authority.advance_tick(TickBudget::full()).unwrap();
     assert_eq!(first.tick, 0);
     assert_eq!(tick_counters(&first), (3, 0, 0));
     let first_events = event_order(&first);
     endpoint.authority.publish(first).unwrap();
 
-    // Ada resubmits her older sequence 4 while Bea advances to 2: the older
-    // sequence sits below her applied watermark, so the second tick reports
-    // exactly one stale refusal beside one fresh command.
     assert_eq!(
         link.send(ada_id, frame(&play_packet(4)), &mut endpoint, &clock),
         ConnectionProgress::Advanced { frames: 1 }
@@ -482,9 +444,6 @@ fn run_memory_transcript() -> Transcript {
     }
 }
 
-/// Blocking loopback peer. Reads carry a generous timeout so a stuck server
-/// fails the case instead of hanging the suite; the timeout never drives
-/// protocol behavior.
 struct ClientConn {
     stream: TcpStream,
     buf: Vec<u8>,
@@ -511,7 +470,6 @@ impl ClientConn {
             .expect("loopback send succeeds");
     }
 
-    /// Reads one complete envelope, keeping any coalesced suffix buffered.
     fn next_frame(&mut self) -> Vec<u8> {
         loop {
             match read_frame_ref(&self.buf) {
@@ -554,7 +512,6 @@ impl TcpHarness {
     }
 }
 
-/// Kernel delivery waits do not advance the injected protocol clock.
 fn delivery_turn(deadline: Instant) {
     std::thread::sleep(
         deadline
@@ -578,7 +535,6 @@ fn accept_next(harness: &mut TcpHarness) -> ConnectionId {
     panic!("listener produced no connection");
 }
 
-/// Allows delayed loopback delivery while retaining virtual protocol time.
 fn spin_frames(harness: &mut TcpHarness, id: ConnectionId, want: usize) {
     let mut total = 0;
     let deadline = Instant::now() + DELIVERY_TIMEOUT;
@@ -614,8 +570,6 @@ fn tcp_play_frame(sequence: u64) -> Vec<u8> {
     write_frame(CloseContainer::PACKET_ID, &record.encode().unwrap()).unwrap()
 }
 
-/// Drives one loopback client from connect through the acknowledged success
-/// handoff, checking every wire byte against an independent encoding.
 fn tcp_login(
     harness: &mut TcpHarness,
     tag: u8,
@@ -642,10 +596,6 @@ fn tcp_login(
     (id, client, session)
 }
 
-/// Runs the same transcript over the TCP adapter: the same logins, the same
-/// play intents, the same two real ticks, the same drains. The outbox drain
-/// reads through the endpoint seam so the payload bytes stay comparable with
-/// the memory run; the handshake above already proved the socket framing.
 fn run_tcp_transcript() -> Transcript {
     let mut harness = TcpHarness::new();
 
@@ -735,9 +685,6 @@ fn run_tcp_transcript() -> Transcript {
     }
 }
 
-/// The complete provider inventory replays identically over Memory and TCP:
-/// ordered receipts, counters, domain events, and drained control outputs
-/// match exactly, so neither adapter invents or drops transcript behavior.
 #[test]
 fn shared_transcript_matches_across_adapters() {
     let memory = run_memory_transcript();
@@ -747,9 +694,6 @@ fn shared_transcript_matches_across_adapters() {
     assert_eq!(memory, tcp, "adapters serve one transcript identically");
 }
 
-/// A TCP disconnect with a save still pending retires the session but keeps
-/// the selected snapshots in flight: the reported outcome is a retired
-/// session beside a fully acked save once the store completion lands.
 #[test]
 fn tcp_disconnect_during_pending_save_keeps_save_in_flight() {
     use domain::{ChunkPos, Dimension};
@@ -765,8 +709,6 @@ fn tcp_disconnect_during_pending_save_keeps_save_in_flight() {
     spin_frames(&mut harness, id, 1);
     assert_eq!(harness.endpoint.submits.len(), 1);
 
-    // Stage one pending chunk save through the real authority dirty lane,
-    // then select it: the snapshot is in flight when the peer drops.
     let key = SaveKey::Chunk(ChunkKey {
         dimension: Dimension::OVERWORLD,
         pos: ChunkPos::new(0, 0),
@@ -812,8 +754,6 @@ fn tcp_disconnect_during_pending_save_keeps_save_in_flight() {
     assert_eq!(selected.len(), 1, "one chunk save is pending");
     assert_eq!(harness.endpoint.authority.save_stats().in_flight, 1);
 
-    // The peer disconnects mid-save: the connection closes, the session
-    // retires, and the pending save stays in flight instead of vanishing.
     harness
         .server
         .close(id, CloseReason::PeerGone, &mut harness.endpoint);
@@ -828,8 +768,6 @@ fn tcp_disconnect_during_pending_save_keeps_save_in_flight() {
         "the pending save survives the disconnect"
     );
 
-    // The store completion still lands against the retained snapshot: the
-    // save acks exactly the selected key and revision after the close.
     let submitted: Vec<(SaveKey, u64)> = selected
         .iter()
         .map(|snapshot| (snapshot.key.clone(), snapshot.revision))
@@ -847,17 +785,8 @@ fn tcp_disconnect_during_pending_save_keeps_save_in_flight() {
     let _ = client;
 }
 
-/// Number of inventory packets submitted before the first tick; the
-/// remaining packets plus one stale resubmission land between the two ticks.
 const INVENTORY_FIRST_TICK_PACKETS: usize = 12;
 
-/// One valid wire packet for every `command.protocol.client.*` row of the
-/// capability inventory: the nineteen sequenced command families, the chat
-/// channel, and the keep alive reply. Every record comes from its family's
-/// checked constructor with the parameters the protocol crate's own suites
-/// pin, so admission can never depend on a hand-packed byte. Ownership
-/// alternates Ada (tag 1) and Bea (tag 2) in row order, so each player's
-/// sequenced families carry strictly increasing sequence numbers.
 fn inventory_packets() -> Vec<(&'static str, u8, ClientPacket)> {
     let furnace = ContainerRef {
         dimension: 0,
@@ -987,10 +916,6 @@ fn inventory_packets() -> Vec<(&'static str, u8, ClientPacket)> {
     ]
 }
 
-/// Submits one slice of the inventory transcript through the endpoint seam,
-/// converting each packet with the same packet-to-intent conversion the
-/// transports run, so the transport-free replay feeds the authority
-/// identical intents with the identical sequence layout.
 fn submit_inventory_slice(
     endpoint: &mut RealEndpoint,
     packets: &[(&'static str, u8, ClientPacket)],
@@ -1004,10 +929,6 @@ fn submit_inventory_slice(
     }
 }
 
-/// Runs the complete command inventory over the memory adapter: both logins,
-/// the first packet slice, a real tick, the remaining packets plus Ada's
-/// stale resubmission of her already-applied CollectWater sequence, a second
-/// real tick, and an outbox drain per session.
 fn run_inventory_memory() -> (Transcript, Vec<SessionFacts>) {
     let mut link = MemoryTransport::new();
     let mut endpoint = RealEndpoint::new();
@@ -1062,7 +983,6 @@ fn run_inventory_memory() -> (Transcript, Vec<SessionFacts>) {
         );
     }
 
-    // Ten sequenced commands drain in the first tick with nothing stale.
     let first = endpoint.authority.advance_tick(TickBudget::full()).unwrap();
     assert_eq!(first.tick, 0);
     assert_eq!(tick_counters(&first), (10, 0, 0));
@@ -1081,9 +1001,6 @@ fn run_inventory_memory() -> (Transcript, Vec<SessionFacts>) {
             "the memory adapter admits the {family} family"
         );
     }
-    // Ada resubmits her already-applied CollectWater sequence, which sits
-    // below her applied watermark, so the second tick reports exactly one
-    // stale refusal beside nine fresh commands.
     let (_, _, stale) = &packets[3];
     assert_eq!(
         link.send(ada_id, frame(stale), &mut endpoint, &clock),
@@ -1130,9 +1047,6 @@ fn run_inventory_memory() -> (Transcript, Vec<SessionFacts>) {
     )
 }
 
-/// Runs the same command inventory over the TCP adapter with the same packet
-/// split and tick structure, so the transcript stays byte-comparable with
-/// the memory run.
 fn run_inventory_tcp() -> (Transcript, Vec<SessionFacts>) {
     let mut harness = TcpHarness::new();
 
@@ -1237,10 +1151,6 @@ fn run_inventory_tcp() -> (Transcript, Vec<SessionFacts>) {
     )
 }
 
-/// Replays the same command inventory against a third endpoint with no
-/// transport at all: sessions rise through the same login seams, packets
-/// enter through the same conversion the adapters run, and the replay keeps
-/// only logical facts — per-tick ordered events and session facts.
 fn run_inventory_direct() -> (Vec<Vec<String>>, Vec<SessionFacts>) {
     let mut endpoint = RealEndpoint::new();
     let clock = StepClock::new();
@@ -1298,12 +1208,6 @@ fn run_inventory_direct() -> (Vec<Vec<String>>, Vec<SessionFacts>) {
     (vec![first_events, second_events], facts)
 }
 
-/// The complete client-command inventory — one packet per
-/// `command.protocol.client.*` row of the capability inventory — flows
-/// through both real adapters with identical ordered outputs and identical
-/// authority state, and a transport-free replay of the same transcript
-/// produces the same ordered domain events and the same logical session
-/// facts.
 #[test]
 fn inventory_command_transcripts_match_across_adapters() {
     let (memory, memory_facts) = run_inventory_memory();
@@ -1350,8 +1254,6 @@ fn inventory_command_transcripts_match_across_adapters() {
     );
 }
 
-/// One-shot scratch world directory for the real disk owner, removed on
-/// drop so a failed case never leaks a world directory behind it.
 struct ScratchRoot(PathBuf);
 
 impl ScratchRoot {
@@ -1377,17 +1279,6 @@ impl Drop for ScratchRoot {
     }
 }
 
-/// A TCP disconnect drops the peer while a save is still pending (selected
-/// but uncommitted); the real disk completion settles after the close. The
-/// selected snapshot then commits with a real `DiskStore` write and sync on
-/// the real exclusive store, the retired session's authority acks the real
-/// completion, and a reopened store loads the chunk back with its revisions
-/// intact. This proves post-close settlement of a pending save; it does not
-/// claim concurrent background-write overlap with the disconnect itself.
-///
-/// Fixture boundary: the staged chunk snapshot is a synthetic minimal
-/// fixture; the completion, sync, and reload are real `DiskStore` I/O on a
-/// one-shot temp directory.
 #[test]
 fn tcp_disconnect_pending_save_completes_through_real_disk_store() {
     use domain::{ChunkPos, Dimension};
@@ -1417,9 +1308,6 @@ fn tcp_disconnect_pending_save_completes_through_real_disk_store() {
         region_handle_cap: 1,
     };
 
-    // The setup of the in-flight case: one login, one play submit, one chunk
-    // save staged through the real dirty lane and selected, then the peer
-    // drops while the save is in flight.
     let mut harness = TcpHarness::new();
     let (id, mut client, session) = tcp_login(&mut harness, 1, "Ada");
     client.send(&tcp_play_frame(5));
@@ -1485,8 +1373,6 @@ fn tcp_disconnect_pending_save_completes_through_real_disk_store() {
         "the pending save survives the disconnect"
     );
 
-    // The real disk leg: the exclusive owner commits the selected snapshot,
-    // syncs, and the authority acks the real completion after the close.
     let root = ScratchRoot::new("tcp-pending-save");
     let mut disk = DiskStore::open(root.path(), options(WORLD_SEED)).unwrap();
     let completion = disk.write(
@@ -1505,8 +1391,6 @@ fn tcp_disconnect_pending_save_completes_through_real_disk_store() {
     assert!(report.retry.is_empty());
     assert_eq!(harness.endpoint.authority.save_stats().in_flight, 0);
 
-    // Durability: the owner closes, a fresh owner reopens the same
-    // directory, and the chunk loads back with its logical revisions.
     disk.close().unwrap();
     let mut reopened = DiskStore::open(root.path(), options(99)).unwrap();
     match reopened.load(key).expect("the chunk loads after reopen") {
@@ -1519,14 +1403,6 @@ fn tcp_disconnect_pending_save_completes_through_real_disk_store() {
     reopened.close().unwrap();
     let _ = client;
 }
-
-// ---------------------------------------------------------------------------
-// Publication projection parity: the per-tick publication families proven
-// through the real Memory and TCP adapters. Both adapters serve one shared
-// driving surface, so every fixture staging, packet submission, and tick runs
-// through the identical code path on both sides and the captured publications
-// must be exactly equal.
-// ---------------------------------------------------------------------------
 
 use domain::{
     self, BlockChange, BlockPos, ChatBody, ChatEvent, ChatEventParts, ChunkPos, CommandText,
@@ -1581,8 +1457,6 @@ fn companion_id(tag: u8) -> CompanionId {
     CompanionId::try_from_bytes(uuid(tag)).unwrap()
 }
 
-/// The deterministic published companion name: `companion-` plus the
-/// lowercase hex of the identity's first eight bytes.
 fn derived_name(id: CompanionId) -> String {
     let mut text = String::from("companion-");
     for byte in &id.bytes()[..8] {
@@ -1616,8 +1490,6 @@ fn air_chunk() -> Chunk {
     }
 }
 
-/// Writes one block cell into a compact chunk, converting the touched section
-/// to direct storage the way the container fixtures do.
 fn set_cell(chunk: &mut Chunk, pos: BlockPos, block: u16) {
     let index = domain::chunk_block_index(pos) as usize;
     let section = &mut chunk.sections[index / 4096];
@@ -1633,7 +1505,6 @@ fn set_cell(chunk: &mut Chunk, pos: BlockPos, block: u16) {
     section.packed[(index % 4096) / 4] |= u64::from(block) << ((index % 4) * 15);
 }
 
-/// A walkable chunk: one grass layer at y 64 across the whole column.
 fn ground_chunk() -> Chunk {
     let mut chunk = air_chunk();
     for x in 0..16 {
@@ -1644,7 +1515,6 @@ fn ground_chunk() -> Chunk {
     chunk
 }
 
-/// Installs one active chest slot at the given cell and returns its reference.
 fn chest_in_chunk(
     chunk: &mut Chunk,
     pos: BlockPos,
@@ -1667,8 +1537,6 @@ fn chest_in_chunk(
     .unwrap()
 }
 
-/// Installs one active furnace slot at the given cell and returns its
-/// reference.
 fn furnace_in_chunk(
     chunk: &mut Chunk,
     pos: BlockPos,
@@ -1816,8 +1684,6 @@ fn passive_actor(id: u64, position: [f32; 3]) -> ActorRecord {
     .unwrap()
 }
 
-/// The neutral passive runtime the combat settlement row requires: an
-/// inactive graze lane at home beside the spawn column.
 fn passive_runtime(id: PassiveId) -> ActorRuntime {
     ActorRuntime {
         drag: None,
@@ -1884,8 +1750,6 @@ fn item_array<const N: usize>(filled: &[(usize, u16, u8)]) -> [ItemStack; N] {
     slots
 }
 
-/// One stored player the load port hands the login, pinning the exact spawn
-/// pose and inventory the publication cases assert against.
 fn stored_player(
     tag: u8,
     name: &str,
@@ -1919,7 +1783,6 @@ fn stored_player(
     player
 }
 
-/// One tick's events addressed to one session, as exact domain values.
 fn session_events(publication: &TickPublication, session: SessionKey) -> Vec<Event> {
     publication
         .events
@@ -1929,7 +1792,6 @@ fn session_events(publication: &TickPublication, session: SessionKey) -> Vec<Eve
         .collect()
 }
 
-/// Decodes one drained frame as a Play-state server packet.
 fn decode_play(frame: &[u8]) -> ServerPacket {
     let parsed = read_frame_ref(frame).unwrap();
     ProtocolCodec::new()
@@ -1938,44 +1800,29 @@ fn decode_play(frame: &[u8]) -> ServerPacket {
         .unwrap()
 }
 
-/// One admitted player through either real adapter: its transport connection
-/// and the session the authority assigned.
 #[derive(Clone)]
 struct Peer {
     conn: ConnectionId,
     session: SessionKey,
 }
 
-/// The shared driving surface behind both real transports: staged stored
-/// logins, client packets through the real transport ingress, one real
-/// authority tick per published output, between-tick fixture staging on the
-/// committed residents, and per-session outbox drains. Every publication
-/// parity case runs the identical scenario through this surface twice.
 trait ParityAdapter {
-    /// The real endpoint the adapter serves.
     fn endpoint(&mut self) -> &mut RealEndpoint;
 
-    /// Drives one login through the real handshake and returns its handles.
     fn login_with_view(&mut self, tag: u8, name: &str, view: u8) -> Peer;
 
-    /// Drives one login with the legacy radius-two fixture view distance.
     fn login(&mut self, tag: u8, name: &str) -> Peer {
         self.login_with_view(tag, name, 8)
     }
 
-    /// Submits one client packet through the real transport ingress.
     fn send_packet(&mut self, conn: ConnectionId, packet: &ClientPacket);
 
-    /// Drops the peer's connection, retiring its session.
     fn close_peer(&mut self, conn: ConnectionId);
 
-    /// Stages one stored player for the named tag's next login.
     fn stage_login(&mut self, tag: u8, stored: PlayerSave) {
         self.endpoint().loads.stage_player(player(tag), stored);
     }
 
-    /// Stages fixtures between ticks through the between-tick restage seam,
-    /// seeded from the committed residents.
     fn stage(&mut self, staged: Box<dyn FnOnce(&mut TickContext<'_>)>) {
         let authority = &mut self.endpoint().authority;
         let mut context = TickContext::restage(authority, TickBudget::full());
@@ -1985,10 +1832,6 @@ trait ParityAdapter {
         authority.commit_residents(residents);
     }
 
-    /// One real tick. `advance_tick` itself publishes the tick's frames
-    /// into the per-session outboxes; re-publishing would duplicate every
-    /// frame, so the default only captures the publication both adapters
-    /// must agree on.
     fn tick(&mut self) -> TickPublication {
         self.endpoint()
             .authority
@@ -1996,13 +1839,11 @@ trait ParityAdapter {
             .unwrap()
     }
 
-    /// Drains one session's published frames under the outbox budgets.
     fn drain(&mut self, session: SessionKey) -> Vec<Vec<u8>> {
         self.endpoint().take_outbox(session, 512, 8 << 20).unwrap()
     }
 }
 
-/// The walker's foot chunk column inside its own dimension.
 fn foot_chunk(adapter: &mut dyn ParityAdapter, session: SessionKey) -> ChunkPos {
     let residents = adapter.endpoint().authority.residents();
     let actor = residents
@@ -2017,10 +1858,6 @@ fn foot_chunk(adapter: &mut dyn ParityAdapter, session: SessionKey) -> ChunkPos 
     )
 }
 
-/// Submits one eastbound sprint through the real ingress, then ticks until
-/// the walker's foot chunk reaches `target_x`, publishing and draining every
-/// tick so the walk stays inside the outbox bounds. Returns every walk
-/// publication in order; the last one carries the interest transition.
 fn walk_east(
     adapter: &mut dyn ParityAdapter,
     peers: &[Peer],
@@ -2062,8 +1899,6 @@ fn walk_east(
     panic!("the eastbound walk never reached chunk x {target_x} within {max_ticks} ticks");
 }
 
-/// The memory adapter: the real in-process transport link in front of the
-/// same real endpoint.
 struct MemoryParity {
     link: MemoryTransport,
     endpoint: RealEndpoint,
@@ -2131,8 +1966,6 @@ impl ParityAdapter for MemoryParity {
     }
 }
 
-/// The TCP adapter: the real loopback listener in front of the same real
-/// endpoint, holding each peer's client socket for wire reads.
 struct TcpParity {
     harness: TcpHarness,
     clients: BTreeMap<u64, ClientConn>,
@@ -2146,8 +1979,6 @@ impl TcpParity {
         }
     }
 
-    /// Forwards one session's published frames onto the live socket and reads
-    /// them back through the client's frame reader.
     fn socket_frames(&mut self, peer: &Peer, count: usize) -> Vec<Vec<u8>> {
         let forwarded = self
             .harness
@@ -2220,8 +2051,6 @@ impl ParityAdapter for TcpParity {
     }
 }
 
-/// Seeds the shared world: the day environment and the standing ground chunk
-/// under the spawn column.
 fn seed_day_world(adapter: &mut dyn ParityAdapter) {
     adapter.stage(Box::new(|context| {
         context
@@ -2233,8 +2062,6 @@ fn seed_day_world(adapter: &mut dyn ParityAdapter) {
     }));
 }
 
-/// One decoded publication packet's family name, for ordered-wire
-/// assertions over the frozen family order.
 fn family(packet: &ServerPacket) -> &'static str {
     match packet {
         ServerPacket::LoginSuccess(_) => "login-success",
@@ -2274,7 +2101,6 @@ fn family(packet: &ServerPacket) -> &'static str {
     }
 }
 
-/// Builds Ada's chat event with the exact published identity.
 fn ada_chat(event_id: u64, body: ChatBody) -> Event {
     Event::Chat(
         ChatEvent::try_new(ChatEventParts {
@@ -2287,10 +2113,6 @@ fn ada_chat(event_id: u64, body: ChatBody) -> Event {
     )
 }
 
-/// The chat parity scenario: two logged-in players and one staged companion
-/// exchange malformed, unknown, and accepted chat in one tick, then one more
-/// accepted chat on the next tick. Returns both published ticks plus the
-/// frames each session drained after the first tick.
 struct ChatCapture {
     ticks: Vec<TickPublication>,
     sender_frames: Vec<Vec<u8>>,
@@ -2303,8 +2125,6 @@ fn chat_scenario(adapter: &mut dyn ParityAdapter) -> ChatCapture {
     let bea = adapter.login(2, "Bea");
     let id = companion_id(9);
     let name = derived_name(id);
-    // Fixture migration: the derived companion name is explicitly registered
-    // before the first tick. There is no production auto-registration.
     adapter
         .endpoint()
         .authority
@@ -2338,7 +2158,6 @@ fn chat_scenario(adapter: &mut dyn ParityAdapter) -> ChatCapture {
     let _ = adapter.drain(ada.session);
     let _ = adapter.drain(bea.session);
 
-    // The exact published bodies, addressed exactly.
     assert_eq!(
         tick_counters(&tick_a),
         (0, 0, 0),
@@ -2397,7 +2216,6 @@ fn chat_scenario(adapter: &mut dyn ParityAdapter) -> ChatCapture {
         .expect("the accepted chat broadcasts");
     assert_eq!(broadcast.recipient(), EventRecipient::Broadcast);
 
-    // The peer's drained frames carry the broadcast but neither reject.
     let reject_ids: Vec<u64> = chats.iter().map(|chat| chat.event_id()).collect();
     assert_eq!(reject_ids, vec![1, 2, 3]);
     let decoded: Vec<ServerPacket> = peer_frames.iter().map(|f| decode_play(f)).collect();
@@ -2412,8 +2230,6 @@ fn chat_scenario(adapter: &mut dyn ParityAdapter) -> ChatCapture {
         "the peer never receives the sender-only rejects"
     );
 
-    // The chat family sits after the mob and drop families and before the
-    // record-state and private observation families.
     let chat_index = tick_a
         .events
         .iter()
@@ -2431,7 +2247,6 @@ fn chat_scenario(adapter: &mut dyn ParityAdapter) -> ChatCapture {
         .unwrap();
     assert!(drop_index < chat_index && chat_index < player_index);
 
-    // The second tick continues the id sequence with one more accepted chat.
     assert_eq!(tick_counters(&tick_b), (0, 0, 0));
     let continued = ada_chat(
         4,
@@ -2455,11 +2270,6 @@ fn chat_scenario(adapter: &mut dyn ParityAdapter) -> ChatCapture {
     }
 }
 
-/// Chat addressing through both real adapters: malformed and unknown
-/// addressing reject to the sender only, a valid command broadcasts to both
-/// sessions, ids stay strictly increasing across ticks, chat never enqueues a
-/// sequenced command, and the family order keeps chat after the drop family
-/// and before the record-state families.
 #[test]
 fn chat_publications_match_across_adapters() {
     let mut memory = MemoryParity::new();
@@ -2480,8 +2290,6 @@ fn chat_publications_match_across_adapters() {
     );
 }
 
-/// The configured chat companion for the contract matrix: real identity
-/// tag 9 with the name `U+963F U+6728`.
 fn amu_pair() -> (CompanionId, CompanionName) {
     (
         companion_id(9),
@@ -2489,7 +2297,6 @@ fn amu_pair() -> (CompanionId, CompanionName) {
     )
 }
 
-/// A neutral companion runtime with a provider-owned attempt and no task.
 fn contract_runtime(id: CompanionId) -> ActorRuntime {
     ActorRuntime {
         drag: None,
@@ -2520,7 +2327,6 @@ fn contract_runtime(id: CompanionId) -> ActorRuntime {
     }
 }
 
-/// A checked terminal-follow plan for Ada's player identity.
 fn contract_follow_plan() -> AgentPlan {
     AgentPlan::try_new(
         "跟随我".to_owned(),
@@ -2531,7 +2337,6 @@ fn contract_follow_plan() -> AgentPlan {
     .unwrap()
 }
 
-/// A checked finite plan with no terminal follow.
 fn contract_finite_plan() -> AgentPlan {
     AgentPlan::try_new(
         "前进".to_owned(),
@@ -2540,7 +2345,6 @@ fn contract_finite_plan() -> AgentPlan {
     .unwrap()
 }
 
-/// One companion action envelope naming an explicit task generation.
 fn contract_envelope(
     id: CompanionId,
     generation: u64,
@@ -2561,7 +2365,6 @@ fn contract_envelope(
     .unwrap()
 }
 
-/// Every broadcast chat event in one publication, in publication order.
 fn broadcast_chats(publication: &TickPublication) -> Vec<ChatEvent> {
     publication
         .events
@@ -2574,7 +2377,6 @@ fn broadcast_chats(publication: &TickPublication) -> Vec<ChatEvent> {
         .collect()
 }
 
-/// Every chat event addressed to one session, in publication order.
 fn session_chats(publication: &TickPublication, session: SessionKey) -> Vec<ChatEvent> {
     session_events(publication, session)
         .into_iter()
@@ -2585,15 +2387,6 @@ fn session_chats(publication: &TickPublication, session: SessionKey) -> Vec<Chat
         .collect()
 }
 
-/// Configured `U+963F U+6728` full lifecycle through one real adapter: idle exact
-/// stop rejects sender-only, normal admission broadcasts and queues with the
-/// captured Ada issuer, the planning take is once-only, a planning stop
-/// preserves, the install seam starts with the original issuer, sixteen
-/// pendings fill before the seventeenth refuses, a peer exact stop bypasses
-/// the full FIFO with the original issuer and command while the head
-/// promotes same-tick, and the stale generation refuses. Every phase ticks
-/// the real authority and drains real frames; the capture accumulates all
-/// phases for cross-adapter comparison.
 fn chat_contract_matrix_scenario(adapter: &mut dyn ParityAdapter) -> ChatCapture {
     let (amu_id, amu_name) = amu_pair();
     adapter
@@ -2629,7 +2422,6 @@ fn chat_contract_matrix_scenario(adapter: &mut dyn ParityAdapter) -> ChatCapture
             .unwrap();
     }));
 
-    // Phase 0: idle exact stop rejects sender-only with no queue effect.
     adapter.send_packet(ada.conn, &chat("@阿木 停止".to_owned()));
     collect(
         &mut *adapter,
@@ -2661,7 +2453,6 @@ fn chat_contract_matrix_scenario(adapter: &mut dyn ParityAdapter) -> ChatCapture
             .is_none()
     );
 
-    // Phase 1: normal admission broadcasts, queues, and captures Ada.
     adapter.send_packet(ada.conn, &chat("@阿木 mine stone".to_owned()));
     collect(
         &mut *adapter,
@@ -2708,7 +2499,6 @@ fn chat_contract_matrix_scenario(adapter: &mut dyn ParityAdapter) -> ChatCapture
             .is_none()
     );
 
-    // Phase 2: a planning stop preserves the queue for the other session.
     adapter.send_packet(bea.conn, &chat("@阿木 停止".to_owned()));
     collect(
         &mut *adapter,
@@ -2733,7 +2523,6 @@ fn chat_contract_matrix_scenario(adapter: &mut dyn ParityAdapter) -> ChatCapture
         CompanionChatPhase::Planning
     );
 
-    // Install through the real seam, then flush the started fact.
     adapter.stage(Box::new(move |context| {
         context
             .stage(RuleEffect::Runtime(contract_runtime(amu_id)))
@@ -2777,7 +2566,6 @@ fn chat_contract_matrix_scenario(adapter: &mut dyn ParityAdapter) -> ChatCapture
     );
     assert_eq!(started.player_name().as_str(), "Ada");
 
-    // Phase 4: sixteen pendings fill beside the running task.
     for n in 0..16 {
         adapter.send_packet(ada.conn, &chat(format!("@阿木 task-{}", n)));
     }
@@ -2798,8 +2586,6 @@ fn chat_contract_matrix_scenario(adapter: &mut dyn ParityAdapter) -> ChatCapture
         .unwrap();
     assert_eq!(view.pending.len(), 16);
 
-    // Phase 5: the seventeenth refuses while Bea's exact stop bypasses the
-    // full FIFO with the original Ada issuer and command.
     adapter.send_packet(ada.conn, &chat("@阿木 task-overflow".to_owned()));
     adapter.send_packet(bea.conn, &chat("@阿木 停止".to_owned()));
     collect(
@@ -2845,7 +2631,6 @@ fn chat_contract_matrix_scenario(adapter: &mut dyn ParityAdapter) -> ChatCapture
     assert_eq!(current.command.as_str(), "task-0");
     assert_eq!(view.pending.len(), 15);
 
-    // Phase 6: the delayed stale generation refuses at the fence.
     assert_eq!(
         adapter
             .endpoint()
@@ -2868,9 +2653,6 @@ fn chat_contract_matrix_scenario(adapter: &mut dyn ParityAdapter) -> ChatCapture
     }
 }
 
-/// Ordinary `U+505C U+6B62 U+79FB U+52A8`/`stop` phrases admit while an exact stop against a
-/// running finite plan rejects sender-only with the queue preserved,
-/// proven through both real adapters.
 fn chat_contract_phrases_finite_scenario(adapter: &mut dyn ParityAdapter) -> ChatCapture {
     let (amu_id, amu_name) = amu_pair();
     adapter
@@ -2899,7 +2681,6 @@ fn chat_contract_phrases_finite_scenario(adapter: &mut dyn ParityAdapter) -> Cha
             .unwrap();
     }));
 
-    // Ordinary phrases admit as normal commands.
     adapter.send_packet(ada.conn, &chat("@阿木 停止移动".to_owned()));
     adapter.send_packet(ada.conn, &chat("@阿木 stop".to_owned()));
     ticks.push(adapter.tick());
@@ -2923,8 +2704,6 @@ fn chat_contract_phrases_finite_scenario(adapter: &mut dyn ParityAdapter) -> Cha
         }
     );
 
-    // A running finite plan is not following: the exact stop rejects
-    // sender-only with the task and FIFO preserved.
     adapter
         .endpoint()
         .authority
@@ -2972,8 +2751,6 @@ fn chat_contract_phrases_finite_scenario(adapter: &mut dyn ParityAdapter) -> Cha
     }
 }
 
-/// The configured `U+963F U+6728` contract matrix is identical across the real
-/// adapters: whole ordered transcripts plus exact drained frame bytes.
 #[test]
 fn chat_contract_matrix_across_adapters() {
     let mut memory = MemoryParity::new();
@@ -2994,8 +2771,6 @@ fn chat_contract_matrix_across_adapters() {
     );
 }
 
-/// Ordinary phrases plus the finite-plan stop are identical across the real
-/// adapters: whole ordered transcripts plus exact drained frame bytes.
 #[test]
 fn chat_contract_phrases_finite_across_adapters() {
     let mut memory = MemoryParity::new();
@@ -3016,9 +2791,6 @@ fn chat_contract_phrases_finite_across_adapters() {
     );
 }
 
-/// The remote-player lifecycle scenario: Ada ticks alone, Bea logs in nearby,
-/// both exchange the exact spawn then state batches, and Bea's close despawns
-/// her on Ada's next tick while the retired Bea receives nothing.
 fn remote_lifecycle_scenario(adapter: &mut dyn ParityAdapter) -> Vec<TickPublication> {
     seed_day_world(adapter);
     adapter.stage_login(
@@ -3027,7 +2799,6 @@ fn remote_lifecycle_scenario(adapter: &mut dyn ParityAdapter) -> Vec<TickPublica
     );
     let ada = adapter.login(1, "Ada");
 
-    // Ada alone publishes no remote family at all.
     let solo = adapter.tick();
     assert!(
         !solo.events.iter().any(|event| matches!(
@@ -3040,8 +2811,6 @@ fn remote_lifecycle_scenario(adapter: &mut dyn ParityAdapter) -> Vec<TickPublica
     );
     let _ = adapter.drain(ada.session);
 
-    // Bea logs in nearby: the spawn tick carries the exact spawn record and
-    // no state batch.
     adapter.stage_login(
         2,
         stored_player(2, "Bea", [4.5, 65.0, 4.5], 0.75, -0.25, |_| {}),
@@ -3088,7 +2857,6 @@ fn remote_lifecycle_scenario(adapter: &mut dyn ParityAdapter) -> Vec<TickPublica
         let _ = adapter.drain(peer.session);
     }
 
-    // The next tick carries one exact persisting state batch and no respawn.
     let state_tick = adapter.tick();
     let expected_states = RemotePlayerStates::try_new(domain::RemotePlayerStatesParts {
         server_tick: 2,
@@ -3120,9 +2888,6 @@ fn remote_lifecycle_scenario(adapter: &mut dyn ParityAdapter) -> Vec<TickPublica
         let _ = adapter.drain(peer.session);
     }
 
-    // Bea drops: the next tick despawns her on Ada's side, ordered before the
-    // same tick's new snapshot and the private observation, and the retired
-    // session receives nothing at all.
     adapter.close_peer(bea.conn);
     adapter.stage(Box::new(|context| {
         context.preload_ready_chunk(
@@ -3164,8 +2929,6 @@ fn remote_lifecycle_scenario(adapter: &mut dyn ParityAdapter) -> Vec<TickPublica
     );
     let _ = adapter.drain(ada.session);
 
-    // One tick later the departure never repeats: the despawn family stays
-    // silent for the departed remote on every adapter.
     let after_tick = adapter.tick();
     let _ = adapter.drain(ada.session);
     assert!(
@@ -3181,9 +2944,6 @@ fn remote_lifecycle_scenario(adapter: &mut dyn ParityAdapter) -> Vec<TickPublica
     vec![solo, spawn_tick, state_tick, despawn_tick, after_tick]
 }
 
-/// The remote-player spawn, state, and despawn publications through both real
-/// adapters, with the exact spawn records, the despawn-before-snapshot family
-/// order, and identical publications on every tick.
 #[test]
 fn remote_player_lifecycle_publications_match_across_adapters() {
     let mut memory = MemoryParity::new();
@@ -3196,10 +2956,6 @@ fn remote_player_lifecycle_publications_match_across_adapters() {
     );
 }
 
-/// The companion lifecycle scenario: one staged companion near Ada publishes
-/// its derived-name spawn, a static state batch, and a despawn once Ada's
-/// real eastbound walk carries her interest square past the companion's
-/// column.
 fn companion_lifecycle_scenario(adapter: &mut dyn ParityAdapter) -> Vec<TickPublication> {
     seed_day_world(adapter);
     adapter.stage_login(
@@ -3275,8 +3031,6 @@ fn companion_lifecycle_scenario(adapter: &mut dyn ParityAdapter) -> Vec<TickPubl
     );
     let _ = adapter.drain(ada.session);
 
-    // Walk east through staged ground so the companion's column leaves the
-    // interest square; the transition tick publishes the despawn.
     adapter.stage(Box::new(|context| {
         for x in 1..=4 {
             context.preload_ready_chunk(
@@ -3302,8 +3056,6 @@ fn companion_lifecycle_scenario(adapter: &mut dyn ParityAdapter) -> Vec<TickPubl
         "the despawn tick carries no companion state batch"
     );
 
-    // One tick later the departure never repeats: the interest exit despawns
-    // the companion exactly once on every adapter.
     let after_tick = adapter.tick();
     let _ = adapter.drain(ada.session);
     assert!(
@@ -3319,9 +3071,6 @@ fn companion_lifecycle_scenario(adapter: &mut dyn ParityAdapter) -> Vec<TickPubl
     ticks
 }
 
-/// The companion spawn, state, and interest-exit despawn publications through
-/// both real adapters, with the exact derived name and identical
-/// publications on every tick of the walk.
 #[test]
 fn companion_lifecycle_publications_match_across_adapters() {
     let mut memory = MemoryParity::new();
@@ -3334,7 +3083,6 @@ fn companion_lifecycle_publications_match_across_adapters() {
     );
 }
 
-/// One real placement command through the adapter with Ada's preloaded dirt.
 fn place_dirt(adapter: &mut dyn ParityAdapter, peer: &Peer, sequence: u64) {
     adapter.send_packet(
         peer.conn,
@@ -3350,10 +3098,6 @@ fn place_dirt(adapter: &mut dyn ParityAdapter, peer: &Peer, sequence: u64) {
     );
 }
 
-/// The chunk publication scenario: the first Ready contact publishes the
-/// exact snapshot, real placements publish exact contiguous deltas, a late
-/// subscriber two revisions behind gets a snapshot instead of a delta, and a
-/// real eastbound walk forgets the exact sorted exited columns.
 fn chunk_publication_scenario(adapter: &mut dyn ParityAdapter) -> Vec<TickPublication> {
     seed_day_world(adapter);
     adapter.stage_login(
@@ -3364,7 +3108,6 @@ fn chunk_publication_scenario(adapter: &mut dyn ParityAdapter) -> Vec<TickPublic
     );
     let ada = adapter.login(1, "Ada");
 
-    // First contact: the exact staged column.
     let tick_a = adapter.tick();
     let events = session_events(&tick_a, ada.session);
     let snapshot = events
@@ -3387,7 +3130,6 @@ fn chunk_publication_scenario(adapter: &mut dyn ParityAdapter) -> Vec<TickPublic
     assert_eq!(snapshot.sections()[0].block_at(0), Some(0));
     let _ = adapter.drain(ada.session);
 
-    // One real placement becomes one exact contiguous delta.
     place_dirt(adapter, &ada, 1);
     let tick_b = adapter.tick();
     let events = session_events(&tick_b, ada.session);
@@ -3408,8 +3150,6 @@ fn chunk_publication_scenario(adapter: &mut dyn ParityAdapter) -> Vec<TickPublic
     );
     let _ = adapter.drain(ada.session);
 
-    // A second placement, then Ben logs in two revisions late: his first
-    // contact is a snapshot, not a delta.
     place_dirt(adapter, &ada, 2);
     adapter.stage_login(
         2,
@@ -3452,7 +3192,6 @@ fn chunk_publication_scenario(adapter: &mut dyn ParityAdapter) -> Vec<TickPublic
         let _ = adapter.drain(peer.session);
     }
 
-    // Both observers see one more contiguous delta after the late snapshot.
     place_dirt(adapter, &ada, 3);
     let tick_d = adapter.tick();
     for peer in [&ada, &ben] {
@@ -3473,8 +3212,6 @@ fn chunk_publication_scenario(adapter: &mut dyn ParityAdapter) -> Vec<TickPublic
         let _ = adapter.drain(peer.session);
     }
 
-    // A real eastbound walk: the first interest transition forgets exactly
-    // the exited x -2 column, addressed to the walker alone.
     adapter.stage(Box::new(|context| {
         for x in 1..=2 {
             context.preload_ready_chunk(
@@ -3514,10 +3251,6 @@ fn chunk_publication_scenario(adapter: &mut dyn ParityAdapter) -> Vec<TickPublic
     ticks
 }
 
-/// Chunk interest through both real adapters: the exact first snapshot, exact
-/// contiguous deltas from real placements, a snapshot for a late subscriber,
-/// and the exact forget batch from a real walk, with identical publications
-/// on every tick.
 #[test]
 fn chunk_snapshot_block_changes_forget_match_across_adapters() {
     let mut memory = MemoryParity::new();
@@ -3530,10 +3263,6 @@ fn chunk_snapshot_block_changes_forget_match_across_adapters() {
     );
 }
 
-/// The provider resync scenario: a wanted Ready column re-sends its full
-/// current snapshot regardless of `HaveRevision`, before the ordinary
-/// first-send snapshots of the same tick, while out-of-interest and unready
-/// requests publish nothing yet still consume their sequences.
 fn resync_scenario(adapter: &mut dyn ParityAdapter) -> Vec<TickPublication> {
     seed_day_world(adapter);
     adapter.stage_login(
@@ -3552,8 +3281,6 @@ fn resync_scenario(adapter: &mut dyn ParityAdapter) -> Vec<TickPublication> {
     );
     let _ = adapter.drain(ada.session);
 
-    // One newly ready column beside the resync target, so the same tick
-    // carries one resync answer and one first send.
     adapter.stage(Box::new(|context| {
         context.preload_ready_chunk(
             ReadyChunk::try_new(chunk_key(1, 0), 1, 1, ground_chunk()).unwrap(),
@@ -3609,8 +3336,6 @@ fn resync_scenario(adapter: &mut dyn ParityAdapter) -> Vec<TickPublication> {
     assert_eq!(snapshots[1].chunk(), ChunkPos::new(1, 0));
     let _ = adapter.drain(ada.session);
 
-    // A second resync with a different HaveRevision replies the identical
-    // payload; `HaveRevision` is ignored.
     resync(adapter, ada.conn, 4, 0, 0, 1);
     let tick_c = adapter.tick();
     assert_eq!(
@@ -3656,9 +3381,6 @@ fn resync_scenario(adapter: &mut dyn ParityAdapter) -> Vec<TickPublication> {
     vec![first, tick_b, tick_c]
 }
 
-/// The provider resync lane through both real adapters: same-tick full
-/// snapshots at the current revision, `HaveRevision` ignored, silent drops
-/// for out-of-interest and unready columns, and advancing watermarks.
 #[test]
 fn request_chunk_resync_provider_matches_across_adapters() {
     let mut memory = MemoryParity::new();
@@ -3671,11 +3393,6 @@ fn request_chunk_resync_provider_matches_across_adapters() {
     );
 }
 
-/// The hostile lifecycle scenario under a staged night environment: one
-/// staged nightwalker publishes its exact spawn, a later motion tick its
-/// exact persisting state, and a staged lethal outcome publishes only the
-/// despawn. The wandering body derives from the post-tick committed record,
-/// asserted identically through both adapters.
 fn hostile_lifecycle_scenario(adapter: &mut dyn ParityAdapter) -> Vec<TickPublication> {
     adapter.stage(Box::new(|context| {
         context
@@ -3728,7 +3445,6 @@ fn hostile_lifecycle_scenario(adapter: &mut dyn ParityAdapter) -> Vec<TickPublic
     );
     let _ = adapter.drain(ada.session);
 
-    // One motion tick: the persisting batch carries the committed body.
     let state_tick = adapter.tick();
     let committed = {
         let residents = adapter.endpoint().authority.residents();
@@ -3771,7 +3487,6 @@ fn hostile_lifecycle_scenario(adapter: &mut dyn ParityAdapter) -> Vec<TickPublic
     );
     let _ = adapter.drain(ada.session);
 
-    // The staged lethal outcome: only the despawn remains.
     adapter.stage(Box::new(move |context| {
         let mut actor = context
             .read()
@@ -3809,7 +3524,6 @@ fn hostile_lifecycle_scenario(adapter: &mut dyn ParityAdapter) -> Vec<TickPublic
     );
     let _ = adapter.drain(ada.session);
 
-    // One tick later the departure never repeats on either adapter.
     let after_tick = adapter.tick();
     let _ = adapter.drain(ada.session);
     assert!(
@@ -3825,9 +3539,6 @@ fn hostile_lifecycle_scenario(adapter: &mut dyn ParityAdapter) -> Vec<TickPublic
     vec![spawn_tick, state_tick, despawn_tick, after_tick]
 }
 
-/// The hostile spawn, state, and death-despawn publications through both real
-/// adapters under the night environment, with identical publications on every
-/// tick.
 #[test]
 fn hostile_lifecycle_publications_match_across_adapters() {
     let mut memory = MemoryParity::new();
@@ -3840,10 +3551,6 @@ fn hostile_lifecycle_publications_match_across_adapters() {
     );
 }
 
-/// The passive lifecycle scenario: one staged cow publishes its spawn, its
-/// persisting state, and the died despawn once its death settles. Settled body
-/// values derive from the post-tick committed record, asserted identically
-/// through both adapters.
 fn passive_lifecycle_scenario(adapter: &mut dyn ParityAdapter) -> Vec<TickPublication> {
     seed_day_world(adapter);
     adapter.stage_login(
@@ -3893,7 +3600,6 @@ fn passive_lifecycle_scenario(adapter: &mut dyn ParityAdapter) -> Vec<TickPublic
             .any(|event| matches!(event, Event::PassiveSpawn(batch) if *batch == expected)),
         "the staged cow publishes its exact spawn record"
     );
-    // The drained spawn-tick bytes carry the spawn packet and no despawn.
     let frames = adapter.drain(ada.session);
     let decoded: Vec<ServerPacket> = frames.iter().map(|frame| decode_play(frame)).collect();
     assert!(
@@ -3948,7 +3654,6 @@ fn passive_lifecycle_scenario(adapter: &mut dyn ParityAdapter) -> Vec<TickPublic
             .any(|event| matches!(event, Event::PassiveState(batch) if *batch == expected)),
         "the persisting batch carries the exact settled body"
     );
-    // The drained state-tick bytes carry the state packet and no despawn.
     let frames = adapter.drain(ada.session);
     let decoded: Vec<ServerPacket> = frames.iter().map(|frame| decode_play(frame)).collect();
     assert!(
@@ -3992,7 +3697,6 @@ fn passive_lifecycle_scenario(adapter: &mut dyn ParityAdapter) -> Vec<TickPublic
             .iter()
             .any(|event| matches!(event, Event::PassiveState(_)))
     );
-    // The drained despawn-tick bytes carry exactly the died wire batch.
     let frames = adapter.drain(ada.session);
     let decoded: Vec<ServerPacket> = frames.iter().map(|frame| decode_play(frame)).collect();
     let despawns: Vec<&protocol::PassiveDespawn> = decoded
@@ -4017,7 +3721,6 @@ fn passive_lifecycle_scenario(adapter: &mut dyn ParityAdapter) -> Vec<TickPublic
         "the wire batch carries the died reason"
     );
 
-    // One tick later the departure never repeats on either adapter.
     let after_tick = adapter.tick();
     let frames = adapter.drain(ada.session);
     let decoded: Vec<ServerPacket> = frames.iter().map(|frame| decode_play(frame)).collect();
@@ -4041,8 +3744,6 @@ fn passive_lifecycle_scenario(adapter: &mut dyn ParityAdapter) -> Vec<TickPublic
     vec![spawn_tick, state_tick, despawn_tick, after_tick]
 }
 
-/// The passive spawn, state, and died-despawn publications through both
-/// real adapters, with identical publications on every tick.
 #[test]
 fn passive_lifecycle_publications_match_across_adapters() {
     let mut memory = MemoryParity::new();
@@ -4055,13 +3756,6 @@ fn passive_lifecycle_publications_match_across_adapters() {
     );
 }
 
-/// The passive removal-reason scenario: two observing peers share interest
-/// in two cows while a third peer never subscribes to their chunk. One cow
-/// dies while the first observer exits interest (death wins, Died); the
-/// second cow only exits that observer's interest (Vanished). The staying
-/// observer sees only the death, the far peer sees no passive frames and
-/// stays active, and the next tick repeats nothing. Returns every published
-/// tick plus every drained frame per session in login order.
 fn passive_removal_reason_scenario(
     adapter: &mut dyn ParityAdapter,
 ) -> (Vec<TickPublication>, Vec<Vec<Vec<u8>>>) {
@@ -4098,8 +3792,6 @@ fn passive_removal_reason_scenario(
             .unwrap();
     }));
 
-    // Decodes one session's drained bytes and keeps the passive despawn
-    // packets in publication order.
     let despawn_packets = |drained: &[Vec<u8>]| -> Vec<protocol::PassiveDespawn> {
         drained
             .iter()
@@ -4145,9 +3837,6 @@ fn passive_removal_reason_scenario(
         "no passive frame leaks to the non-observer"
     );
 
-    // One cow dies while Ada walks out of interest: death wins that
-    // simultaneous exit, the living cow's exit stays vanished, and Bea —
-    // who stays — sees only the death.
     let ada_session = ada.session;
     adapter.stage(Box::new(move |context| {
         let mut gone = context
@@ -4206,8 +3895,6 @@ fn passive_removal_reason_scenario(
     frames[0].extend(adapter.drain(ada.session));
     frames[1].extend(adapter.drain(bea.session));
     frames[2].extend(adapter.drain(cleo.session));
-    // The drained bytes carry the exact died/vanished wire batches in
-    // publication order.
     let ada_wire = protocol::PassiveDespawn::new(
         1,
         vec![
@@ -4262,7 +3949,6 @@ fn passive_removal_reason_scenario(
         "the unaffected peer remains active"
     );
 
-    // The subsequent tick repeats no departure on any session.
     let after_tick = adapter.tick();
     for peer in [&ada, &bea] {
         assert!(
@@ -4283,9 +3969,6 @@ fn passive_removal_reason_scenario(
     (vec![spawn_tick, despawn_tick, after_tick], frames)
 }
 
-/// The passive removal reasons publish identically through both real
-/// adapters: exact died/vanished records in publication order, identical
-/// drained bytes, no leak to the non-observer, and no repetition.
 #[test]
 fn passive_removal_reasons_match_across_adapters() {
     let mut memory = MemoryParity::new();
@@ -4302,10 +3985,6 @@ fn passive_removal_reasons_match_across_adapters() {
     );
 }
 
-/// The projectile lifecycle scenario: one staged shard publishes its spawn,
-/// its flight state each later tick, and its age-expiry despawn. Flight
-/// values derive from the post-tick committed record, asserted identically
-/// through both adapters.
 fn projectile_lifecycle_scenario(adapter: &mut dyn ParityAdapter) -> Vec<TickPublication> {
     seed_day_world(adapter);
     adapter.stage_login(
@@ -4400,8 +4079,6 @@ fn projectile_lifecycle_scenario(adapter: &mut dyn ParityAdapter) -> Vec<TickPub
     );
     let _ = adapter.drain(ada.session);
 
-    // The age ceiling removes the projectile: the despawn publishes and the
-    // state family falls silent.
     let settle_tick = adapter.tick();
     let _ = adapter.drain(ada.session);
     let despawn_tick = adapter.tick();
@@ -4424,7 +4101,6 @@ fn projectile_lifecycle_scenario(adapter: &mut dyn ParityAdapter) -> Vec<TickPub
     );
     let _ = adapter.drain(ada.session);
 
-    // One tick later the departure never repeats on either adapter.
     let after_tick = adapter.tick();
     let _ = adapter.drain(ada.session);
     assert!(
@@ -4446,8 +4122,6 @@ fn projectile_lifecycle_scenario(adapter: &mut dyn ParityAdapter) -> Vec<TickPub
     ]
 }
 
-/// The projectile spawn, flight-state, and expiry-despawn publications
-/// through both real adapters, with identical publications on every tick.
 #[test]
 fn projectile_lifecycle_publications_match_across_adapters() {
     let mut memory = MemoryParity::new();
@@ -4460,9 +4134,6 @@ fn projectile_lifecycle_publications_match_across_adapters() {
     );
 }
 
-/// The pickup scene: one fresh staged drop publishes its exact upsert, a
-/// real southbound walk onto it removes it through the pickup, and the next
-/// tick republishes nothing for the departed identity.
 fn drop_pickup_scene(adapter: &mut dyn ParityAdapter) -> Vec<TickPublication> {
     seed_day_world(adapter);
     adapter.stage_login(
@@ -4497,7 +4168,6 @@ fn drop_pickup_scene(adapter: &mut dyn ParityAdapter) -> Vec<TickPublication> {
     );
     let _ = adapter.drain(ada.session);
 
-    // A real walk south onto the drop removes it through the pickup.
     adapter.send_packet(
         ada.conn,
         &ClientPacket::PlayerInput(
@@ -4552,8 +4222,6 @@ fn drop_pickup_scene(adapter: &mut dyn ParityAdapter) -> Vec<TickPublication> {
         "the pickup removes exactly the walked-onto drop"
     );
 
-    // One tick later the departure never repeats: neither drop family
-    // mentions the picked-up identity again on either adapter.
     let after_tick = adapter.tick();
     let _ = adapter.drain(ada.session);
     let after_events = session_events(&after_tick, ada.session);
@@ -4575,9 +4243,6 @@ fn drop_pickup_scene(adapter: &mut dyn ParityAdapter) -> Vec<TickPublication> {
     ticks
 }
 
-/// The expiry scene: one aged staged drop publishes its exact upsert, the
-/// lifetime ceiling removes it, and the next tick republishes nothing for the
-/// departed identity.
 fn drop_expiry_scene(adapter: &mut dyn ParityAdapter) -> Vec<TickPublication> {
     seed_day_world(adapter);
     adapter.stage_login(
@@ -4648,8 +4313,6 @@ fn drop_expiry_scene(adapter: &mut dyn ParityAdapter) -> Vec<TickPublication> {
         "the expiry removes exactly the aged drop"
     );
 
-    // One tick later the departure never repeats: neither drop family
-    // mentions the expired identity again on either adapter.
     let after_tick = adapter.tick();
     let _ = adapter.drain(ada.session);
     let after_events = session_events(&after_tick, ada.session);
@@ -4671,10 +4334,6 @@ fn drop_expiry_scene(adapter: &mut dyn ParityAdapter) -> Vec<TickPublication> {
     ticks
 }
 
-/// The item-drop upsert and removal publications through both real adapters:
-/// the exact staged upsert, a real-input walk pickup, and an aged expiry,
-/// each removal observed on its first publication, with identical
-/// publications on every tick.
 #[test]
 fn item_drop_publications_match_across_adapters() {
     let mut memory = MemoryParity::new();
@@ -4695,7 +4354,6 @@ fn item_drop_publications_match_across_adapters() {
     );
 }
 
-/// The wire form of one domain container reference.
 fn wire_container(chunk_x: i32, chunk_z: i32, kind: u8, slot: u8) -> protocol::ContainerRef {
     protocol::ContainerRef {
         dimension: 0,
@@ -4707,12 +4365,7 @@ fn wire_container(chunk_x: i32, chunk_z: i32, kind: u8, slot: u8) -> protocol::C
     }
 }
 
-/// The record-state scenario: real commands publish the exact owner-only
-/// inventory, chest, crafting, and furnace states. Explicit close silently
-/// releases its view, and one refused command publishes no record event.
 fn record_state_scenario(adapter: &mut dyn ParityAdapter) -> Vec<TickPublication> {
-    // The world: standing ground with a furnace behind Ada, and a chest
-    // chunk in front of her.
     adapter.stage(Box::new(|context| {
         context
             .stage(RuleEffect::Environment(day_environment(1_000)))
@@ -4757,8 +4410,6 @@ fn record_state_scenario(adapter: &mut dyn ParityAdapter) -> Vec<TickPublication
     let furnace_domain =
         domain::ContainerRef::try_new(ChunkPos::new(0, 0), ContainerKind::Furnace, 1, 1).unwrap();
 
-    // A hotbar selection publishes the exact owner-only inventory; the
-    // refused drop from the lease-less peer publishes no record event.
     adapter.send_packet(
         ada.conn,
         &ClientPacket::SelectHotbar(protocol::SelectHotbar::new(1, 2).unwrap()),
@@ -4821,7 +4472,6 @@ fn record_state_scenario(adapter: &mut dyn ParityAdapter) -> Vec<TickPublication
         let _ = adapter.drain(peer.session);
     }
 
-    // Opening the chest publishes its exact (empty) contents.
     adapter.send_packet(
         ada.conn,
         &ClientPacket::OpenContainer(protocol::OpenContainer::new(2, 0.0, 0.0).unwrap()),
@@ -4869,7 +4519,6 @@ fn record_state_scenario(adapter: &mut dyn ParityAdapter) -> Vec<TickPublication
     let _ = adapter.drain(ada.session);
     let _ = adapter.drain(bea.session);
 
-    // Explicit close is silent on both adapters; invalidation owns notices.
     adapter.send_packet(
         ada.conn,
         &ClientPacket::CloseContainer(protocol::CloseContainer::new(4)),
@@ -4979,10 +4628,6 @@ fn record_state_scenario(adapter: &mut dyn ParityAdapter) -> Vec<TickPublication
     ]
 }
 
-/// The owner-only record states through both real adapters: exact inventory,
-/// chest, crafting, and furnace publications from real commands, silent
-/// explicit close, a refused command publishing nothing, and
-/// identical publications on every tick.
 #[test]
 fn record_state_publications_match_across_adapters() {
     let mut memory = MemoryParity::new();
@@ -4995,9 +4640,6 @@ fn record_state_publications_match_across_adapters() {
     );
 }
 
-/// One combined scene: two sessions, one ready chunk, one companion, and one
-/// staged drop, published on the first tick. Returns the publication with
-/// both peers; the outboxes stay undrained for the caller's wire capture.
 fn combined_scene(adapter: &mut dyn ParityAdapter) -> (TickPublication, Peer, Peer) {
     seed_day_world(adapter);
     adapter.stage_login(
@@ -5024,8 +4666,6 @@ fn combined_scene(adapter: &mut dyn ParityAdapter) -> (TickPublication, Peer, Pe
     (adapter.tick(), ada, bea)
 }
 
-/// The frozen family order one session observes on the wire for the combined
-/// scene's first tick.
 const COMBINED_FIRST_TICK_ORDER: [&str; 7] = [
     "chunk-snapshot",
     "companion-spawn",
@@ -5036,8 +4676,6 @@ const COMBINED_FIRST_TICK_ORDER: [&str; 7] = [
     "player-state",
 ];
 
-/// Asserts one session's captured frames decode to exactly that session's
-/// publication order under the frozen family order.
 fn assert_wire_order(label: &str, tick: &TickPublication, peer: &Peer, frames: &[Vec<u8>]) {
     let events = session_events(tick, peer.session);
     assert_eq!(
@@ -5060,11 +4698,6 @@ fn assert_wire_order(label: &str, tick: &TickPublication, peer: &Peer, frames: &
     }
 }
 
-/// One combined scene's first tick through both real adapters: each session's
-/// drained frames decode to exactly that session's publication order under
-/// the frozen family order, the memory frames come from the per-session
-/// outbox drain, the TCP frames come through the client's live socket reader,
-/// and the two frame sets are byte-for-byte identical.
 #[test]
 fn publication_wire_delivery_reaches_each_session_in_order() {
     let mut memory = MemoryParity::new();
@@ -5101,8 +4734,6 @@ fn publication_wire_delivery_reaches_each_session_in_order() {
     );
 }
 
-/// Replaces the legacy radius-two fixture authority with a freshly
-/// constructed true-default authority (view bound 33) before any login.
 fn replace_with_default_authority(adapter: &mut dyn ParityAdapter) {
     adapter.endpoint().authority = AuthorityState::try_new(
         ServerLimits::try_new(8, 4096, 512, 64, 64, 1_048_576).unwrap(),
@@ -5146,8 +4777,6 @@ fn snapshot_revisions(events: &[Event]) -> Vec<(ChunkPos, u64)> {
         .collect()
 }
 
-/// Decodes every drained frame as Play-state packets and checks the frames
-/// carry exactly the session's publication events in order.
 fn assert_frames_match_events(
     label: &str,
     tick: &TickPublication,
@@ -5170,11 +4799,6 @@ fn assert_frames_match_events(
     }
 }
 
-/// The wanted subscription scenario through a real adapter: true-default
-/// authority, narrow (declared 2) and wide (declared 8) co-located sessions
-/// through the real handshake, Ready (3, 0)/(4, 0) first contact, a late join,
-/// and a staged chunk-0 to chunk-1 move with its sorted forget. Returns the
-/// tick publications and the complete ordered drain transcript bytes.
 fn wanted_subscription_scenario(
     adapter: &mut dyn ParityAdapter,
 ) -> (Vec<TickPublication>, Vec<Vec<u8>>) {
@@ -5306,9 +4930,6 @@ fn wanted_subscription_scenario(
     (vec![tick_a, tick_b, tick_c], transcript)
 }
 
-/// Wanted subscriptions through both real adapters: per-session first
-/// contact, late-join isolation, and the staged move/forget transition agree
-/// exactly, down to the ordered transcript bytes.
 #[test]
 fn wanted_subscription_publications_match_across_adapters() {
     let mut memory = MemoryParity::new();
@@ -5325,11 +4946,6 @@ fn wanted_subscription_publications_match_across_adapters() {
     );
 }
 
-/// The wanted resync scenario through a real adapter: Ready (3, 0)/(4, 0),
-/// a new (9, 0) first send, nonwanted Ready (10, 0), and unready (6, 0);
-/// real RequestChunkResync ingress with watermark and stale handling; then
-/// (6, 0) becomes Ready and first-sends once. Returns the publications and
-/// the complete ordered drain transcript bytes.
 fn wanted_resync_scenario(adapter: &mut dyn ParityAdapter) -> (Vec<TickPublication>, Vec<Vec<u8>>) {
     replace_with_default_authority(adapter);
     seed_day_world(adapter);
@@ -5489,8 +5105,6 @@ fn wanted_resync_scenario(adapter: &mut dyn ParityAdapter) -> (Vec<TickPublicati
     (vec![first, tick_b, tick_c, tick_d], transcript)
 }
 
-/// Wanted resyncs through both real adapters: identical publications,
-/// identical watermarks, and identical ordered transcript bytes.
 #[test]
 fn wanted_resync_publications_match_across_adapters() {
     let mut memory = MemoryParity::new();

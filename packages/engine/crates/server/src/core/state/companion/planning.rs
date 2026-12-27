@@ -1,14 +1,8 @@
 use super::*;
 
 impl AuthorityState {
-    /// Installs the immutable configured companion chat address book.
-    ///
-    /// At most four id/name pairs, validated atomically: duplicates or an
-    /// over-count refuses everything. Configuration is allowed only before
-    /// the first tick with no staged chat or task activity; an explicit
-    /// empty configuration freezes the same way. Repeating the identical
-    /// configuration is idempotent, while any later differing configuration
-    /// is refused. It may run after login before the first tick.
+    /// Atomically installs up to four immutable companion id/name pairs before the first tick;
+    /// repeating the identical configuration is idempotent, any differing repeat is refused.
     pub fn configure_companion_chat(
         &mut self,
         definitions: &[(CompanionId, CompanionName)],
@@ -75,13 +69,7 @@ impl AuthorityState {
         ))
     }
 
-    /// Takes the current queued task into planning, returning it exactly once.
-    ///
-    /// Only a current `Queued` task with a live `Active` companion actor
-    /// promotes to `Planning`. The returned receipt keeps the original
-    /// generation, command, captured issuer, and source tick for the
-    /// caller's planning snapshot and dispatch; no network or model work
-    /// happens here.
+    /// Promotes a `Queued` task on an `Active` companion to `Planning` once, returning its ingress receipt.
     pub fn take_companion_chat_planning(
         &mut self,
         id: CompanionId,
@@ -98,26 +86,6 @@ impl AuthorityState {
         Ok(self.companion.chat.take_queued_for_planning(id))
     }
 
-    /// Installs an already validated agent plan onto a planning chat task.
-    ///
-    /// Requires a configured companion with a current `Planning` task of the
-    /// same generation, a live `Active` companion actor, and an existing
-    /// companion runtime; stale or duplicate installs return `false` without
-    /// mutation. The public plan is revalidated through `AgentPlan::try_new`
-    /// before any mutation, and the input must already be PlanHost validated:
-    /// provenance and reachability validation stay the caller's obligation.
-    /// On success the task runs with the checked plan, the runtime records
-    /// the generation and the mapped stored task (the provider-owned attempt
-    /// is left unchanged), and the original captured issuer and command emit
-    /// a broadcast started fact. No model, deadline, or task-runner policy is
-    /// invented here and the storage wire format is unchanged.
-    ///
-    /// Test fixture seam only: it installs no task runner and stamps no
-    /// deadline, so a task installed here never moves or expires. Production
-    /// installs go through [`Self::install_companion_chat_plan_with_timeout`]
-    /// with the startup-frozen timeout. It compiles only for this crate's
-    /// unit tests and for integration tests through the `test-support`
-    /// feature, never into a production build.
     #[cfg(any(test, feature = "test-support"))]
     pub fn install_companion_chat_plan(
         &mut self,
@@ -128,11 +96,7 @@ impl AuthorityState {
         self.install_companion_chat_plan_inner(id, generation, plan, None)
     }
 
-    /// Installs a validated plan and stamps the task deadline at Running
-    /// entry from the timeout frozen at startup: the entry world time
-    /// plus the minutes converted at 1200 ticks per minute, with a
-    /// follow-tail plan keeping the zero exemption. This is the only
-    /// install the runtime assembly drives; the runner state starts here.
+    /// Installs a validated plan and stamps its Running-entry deadline (`0` for follow-tail plans).
     pub fn install_companion_chat_plan_with_timeout(
         &mut self,
         id: CompanionId,
@@ -176,10 +140,6 @@ impl AuthorityState {
             return Ok(false);
         }
         let checked = AgentPlan::try_new(plan.summary.clone(), plan.steps.clone())?;
-        // The start tick reads the settled world clock the expiry check
-        // reads, so stamping and expiry can never disagree. It is read
-        // before any reservation or commit, so a failed read leaves the
-        // task, the chat record and the lifecycle quota untouched.
         let start_tick = self.settled_read()?.world_time();
         self.reserve_chat_lifecycle_slot()?;
         let Some(installed) = self

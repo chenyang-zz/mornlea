@@ -405,8 +405,6 @@ impl<'a> TickContext<'a> {
     }
 }
 
-/// Applies one checked identity-preserving edit to either a preview or the overlay.
-/// Exact preimages reject late hits and repeated removals before any state changes.
 pub(super) fn apply_projectile(
     records: &mut Vec<ProjectileRecord>,
     before: Option<&ProjectileRecord>,

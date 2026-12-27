@@ -1,5 +1,3 @@
-// These cases reuse the actual background disk, native generator and Memory login owners.
-
 use server::core::source_acquisition::{SourceAcquisition, SourceAcquisitionPoll};
 use server::core::source_encoding::SourceSnapshotEncoding;
 
@@ -129,7 +127,6 @@ fn encoded_acquisition_actual(saved: bool, workers: usize) {
     };
     let phase = state.session(session).unwrap().phase;
     let zero_requests = (encoding.retained_requests(), encoding.charged_requests());
-    // Business observations precede the established test-only provider drain.
     source_acquisition_drain(&mut acquisition, &mut state, &mut fixture);
     encoded_acquisition_close(&mut encoding);
     fixture.close();
@@ -155,7 +152,6 @@ fn encoded_acquisition_actual(saved: bool, workers: usize) {
     assert_eq!(snapshot.revision, if saved { 9 } else { 1 });
     assert_eq!(snapshot.dimension, Dimension::OVERWORLD);
     assert_eq!(snapshot.sections.len(), 24);
-    // Translate the original fixture or off-tick native body directly, independently of the delivered capture.
     let expected_sections = expected
         .sections
         .into_iter()

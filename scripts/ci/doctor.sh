@@ -2,7 +2,7 @@
 set -euo pipefail
 
 usage() {
-	printf 'usage: doctor.sh <preflight|audit|rust|go|native-linux|native-macos|agent|godot-static|godot-runtime>\n' >&2
+	printf 'usage: doctor.sh <preflight|audit|rust|agent|godot-static|godot-runtime>\n' >&2
 	exit 2
 }
 
@@ -10,20 +10,17 @@ profile=${1:-}
 [[ $# -eq 1 ]] || usage
 
 case "$profile" in
-preflight) required=(bash git go gofmt node python3 uv) ;;
+preflight) required=(bash git node python3 uv) ;;
 audit) required=(bash python3 uv) ;;
-rust) required=(bash cargo cc git go gofmt make python3 rustc rustup uv) ;;
-go) required=(bash go gofmt) ;;
-native-linux) required=(bash cargo cc go ldd make nm readelf rustc rustup shasum) ;;
-native-macos) required=(bash cargo codesign go install_name_tool make nm rustc rustup shasum) ;;
-agent) required=(bash go python3 uv) ;;
+rust) required=(bash cargo cc git make python3 rustc rustup uv) ;;
+agent) required=(bash python3 uv) ;;
 godot-static) required=(bash make python3) ;;
 godot-runtime)
   command -v uname >/dev/null 2>&1 || { printf 'missing required executable for godot-runtime: uname\n' >&2; exit 1; }
   if [[ "$(uname -s)" == Linux ]]; then
-    required=(bash uname cargo cc g++ curl git go make nm patch patchelf perl pgrep python3 rustc rustup shasum tar unzip uv)
+    required=(bash uname cargo cc g++ curl git make nm patch patchelf perl pgrep python3 rustc rustup shasum tar unzip uv)
   else
-    required=(bash uname cargo cc clang++ codesign curl ditto git go install_name_tool make nm patch perl pgrep python3 rustc rustup sandbox-exec shasum tar unzip uv xcrun)
+    required=(bash uname cargo cc clang++ codesign curl ditto git install_name_tool make nm patch perl pgrep python3 rustc rustup sandbox-exec shasum tar unzip uv xcrun)
   fi
   ;;
 *) usage ;;

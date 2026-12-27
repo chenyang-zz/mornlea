@@ -1,31 +1,3 @@
-//! Placement geometry and door interaction replay.
-//!
-//! Every gate below mirrors a frozen Go oracle row, cited at each case:
-//!
-//! - Door and bed footprints, the closed-before-open lower order and the
-//!   upper-cell single form from `packages/shared/core/block.go` with the
-//!   placement rules in `packages/server/sim/entity/door.go` (`tryPlaceDoor`)
-//!   and `packages/server/sim/entity/bed.go` (`tryPlaceBed`).
-//! - The door toggle rule in `packages/server/sim/entity/door.go`
-//!   (`handleInteractDoor`, `executeInteractDoor`): only the lower half flips,
-//!   the upper half stays the single upper form, both halves must be present
-//!   and well formed, an unready partner refuses, and a ray that finds no door
-//!   is a silent no-op. The sneak gate reads held controls committed during
-//!   player intake after target classification and before pair validation.
-//! - Ray reach from the tunables (`engine.tunables.InteractionReach`,
-//!   default 6.0) with the eye-height origin and the `LookDirection` formula
-//!   in `packages/server/sim/entity/command.go`.
-//! - First-wins contention through the shared atomic transaction: the loser
-//!   re-resolves against the refreshed view and refuses, mirroring the
-//!   transaction ordering the authority resolvers commit through.
-//! - The duplicate-delivery boundary the inventory provider pins: replaying an
-//!   identical envelope after the first settlement refuses with the record
-//!   unchanged, because the world basis moved under it.
-//!
-//! No case chooses a value the oracle does not pin. Refusals compare a
-//! before/after probe of cells, full inventory records and events, not a bare
-//! `is_err`.
-
 use domain::{
     BlockPos, ChunkPos, Command, CommandEnvelope, CommandEnvelopeParts, CompanionId, Dimension,
     FiniteVec3, HeldActions, HotbarSlot, LookAngles, MotionState, MotionStateParts, Movement,
@@ -39,22 +11,18 @@ use server::rules::world_mutation as provider;
 use server::state::{AuthorityState, TickContext};
 use storage::{CompanionBody, ItemStack, PlayerLocation, PlayerSave};
 
-// Stable block numbers, mirrored from the frozen const block in
-// `packages/shared/core/block.go`.
-const AIR: u16 = 0; // `core.AirID`
-const STONE: u16 = 2; // `core.StoneID`
-const DIRT: u16 = 3; // `core.DirtID`
-const BEDROCK: u16 = 5; // `core.BedrockID`
+const AIR: u16 = 0;
+const STONE: u16 = 2;
+const DIRT: u16 = 3;
+const BEDROCK: u16 = 5;
 const DOOR_LOWER_NORTH_CLOSED: u16 = 66;
 const DOOR_LOWER_NORTH_OPEN: u16 = 67;
-const DOOR_UPPER: u16 = 70; // `core.DoorUpper`
-const BED_FOOT_EAST: u16 = 79; // `core.BedFootEastID`
-const BED_HEAD_EAST: u16 = 83; // `core.BedHeadEastID`
-// Stable item numbers, mirrored from the frozen const block in
-// `packages/shared/core/item.go`.
-const ITEM_DIRT: u16 = 2; // `core.ItemDirt`
-const ITEM_DOOR: u16 = 43; // `core.ItemDoor`
-const ITEM_BED: u16 = 46; // `core.ItemBed`
+const DOOR_UPPER: u16 = 70;
+const BED_FOOT_EAST: u16 = 79;
+const BED_HEAD_EAST: u16 = 83;
+const ITEM_DIRT: u16 = 2;
+const ITEM_DOOR: u16 = 43;
+const ITEM_BED: u16 = 46;
 
 fn authority() -> AuthorityState {
     AuthorityState::try_new(
@@ -210,8 +178,6 @@ fn hotbar_inventory(slot: usize, item: u16, count: u8) -> InventoryRecord {
     record
 }
 
-/// South-facing horizontal look in hotbar slot zero, the placement intent the
-/// envelope carries: look plus slot only, never a target or revision.
 fn south_intent() -> PlacementIntent {
     PlacementIntent::try_new(
         LookAngles::try_new(std::f32::consts::PI, 0.0).expect("look"),
@@ -263,8 +229,6 @@ fn door_interaction(
     }
 }
 
-/// Observable authority state a refusal must leave untouched: probed cells
-/// with their full observations, actor inventories and the event count.
 #[derive(Clone, Debug, PartialEq)]
 struct Probe {
     cells: Vec<(BlockPos, Option<BlockObservation>)>,
@@ -287,9 +251,6 @@ fn probe(context: &TickContext<'_>, cells: &[BlockPos], actors: &[ActorKey]) -> 
     }
 }
 
-/// One aimed south placement scene: an active player at `[0.5, 64.0, 0.5]`
-/// looking south with `held` in hotbar slot zero, the eye cell and target
-/// cell staged by the caller alongside the hit cell.
 fn south_scene(
     context: &mut TickContext<'_>,
     session: SessionKey,
@@ -317,15 +278,8 @@ fn south_scene(
     actor
 }
 
-/// The frozen row end to end: a valid door placement writes both halves
-/// preserving direction, an internal door toggle flips the lower half while
-/// the upper half keeps its single form, a malformed or unready partner cell
-/// refuses, and ray reach refuses. Bed footprints follow the registered block
-/// rules at two cells and may cross a chunk seam.
 #[test]
 fn door_pair_and_internal_toggle() {
-    // Valid door placement through the provider: yaw PI faces north, so the
-    // lower half is the north closed form with the single upper form above.
     let lower = BlockPos::new(0, 65, 1);
     let upper = BlockPos::new(0, 66, 1);
     let cells = [
@@ -386,8 +340,6 @@ fn door_pair_and_internal_toggle() {
     );
     assert_eq!(context.events().len(), 0);
 
-    // Bed footprint across a chunk seam through the provider: east-facing foot
-    // at x=15 in chunk 0 with the head at x=16 in chunk 1, both revision 2.
     let foot = BlockPos::new(15, 65, 0);
     let head = BlockPos::new(16, 65, 0);
     let bed_look = LookAngles::try_new(-std::f32::consts::FRAC_PI_2, -1.4).expect("look");
@@ -465,9 +417,6 @@ fn door_pair_and_internal_toggle() {
         1
     );
 
-    // Internal toggle aimed at the lower half flips closed to open while the
-    // upper half keeps its single form at the same revision; the toggle debits
-    // no inventory.
     let mut state = authority();
     let session = state
         .admit(admitted(3, "Cara"), TransportKind::Memory)
@@ -508,10 +457,6 @@ fn door_pair_and_internal_toggle() {
     );
     assert_eq!(context.events().len(), 0);
 
-    // An upper over an open lower is transparent to the authority sampler, so
-    // no toggle-back case can aim through it: the ray below passes the open
-    // front pair and toggles the closed pair behind, leaving the front pair
-    // untouched.
     let mut state = authority();
     let session = state
         .admit(admitted(4, "Dan"), TransportKind::Memory)
@@ -576,8 +521,6 @@ fn door_pair_and_internal_toggle() {
     assert_eq!(after.inventories, before.inventories);
     assert_eq!(after.events, before.events);
 
-    // A missing cell after a transparent pair still refuses: the passed open
-    // pair is never a fallback target.
     let mut state = authority();
     let session = state
         .admit(admitted(11, "Kim"), TransportKind::Memory)
@@ -609,8 +552,6 @@ fn door_pair_and_internal_toggle() {
     assert!(provider::run(&mut context, door_call(&toggle)).is_err());
     assert_eq!(probe(&context, &front, &[watcher]), before);
 
-    // Malformed partner: the upper cell holds stone, so the toggle refuses
-    // with both cells and the inventory unchanged.
     let mut state = authority();
     let session = state
         .admit(admitted(5, "Eve"), TransportKind::Memory)
@@ -632,8 +573,6 @@ fn door_pair_and_internal_toggle() {
     assert!(provider::run(&mut context, door_call(&toggle)).is_err());
     assert_eq!(probe(&context, &cells, &[actor]), before);
 
-    // Unready partner: the upper cell is unobserved, so the toggle refuses
-    // with the lower cell and the inventory unchanged.
     let mut state = authority();
     let session = state
         .admit(admitted(6, "Fay"), TransportKind::Memory)
@@ -655,8 +594,6 @@ fn door_pair_and_internal_toggle() {
     assert!(provider::run(&mut context, door_call(&toggle)).is_err());
     assert_eq!(probe(&context, &ready_cells, &[actor]), before);
 
-    // A ray that meets a non-door block is the silent no-op the oracle pins:
-    // success with nothing applied and nothing changed.
     let mut state = authority();
     let session = state
         .admit(admitted(7, "Gia"), TransportKind::Memory)
@@ -683,8 +620,6 @@ fn door_pair_and_internal_toggle() {
     assert_eq!(report.applied, 0);
     assert_eq!(probe(&context, &plain, &[actor]), before);
 
-    // Ray reach: the door stands beyond the 6.0 interaction reach, so the
-    // exhausted ray refuses with the staged cells and inventory unchanged.
     let mut state = authority();
     let session = state
         .admit(admitted(8, "Hal"), TransportKind::Memory)
@@ -813,16 +748,11 @@ fn held_sneak_refuses_door_after_target_classification() {
     }
 }
 
-/// Same-tick human place and companion proposal on one cell: the first commits
-/// and the loser re-resolves against the refreshed view and refuses, leaving
-/// the committed state untouched.
 #[test]
 fn human_companion_collision_first_wins() {
     let contested = BlockPos::new(0, 65, 1);
     let cells = [BlockPos::new(0, 65, 0), contested, BlockPos::new(0, 65, 2)];
 
-    // Human first: the provider commits dirt, then the companion proposal
-    // against the refreshed view refuses with both inventories unchanged.
     let companion = companion_id();
     let mut state = authority();
     let session = state
@@ -885,9 +815,6 @@ fn human_companion_collision_first_wins() {
     );
     assert_eq!(context.events().len(), 0);
 
-    // Companion first: its proposal resolves against the fresh view, then
-    // the human commits through the provider, then the companion commits its
-    // now-stale resolution and refuses. The winner stays untouched.
     let companion = companion_id();
     let mut state = authority();
     let session = state
@@ -954,16 +881,11 @@ fn human_companion_collision_first_wins() {
     assert_eq!(context.events().len(), 0);
 }
 
-/// Stale chunk generation/revision, an empty selected slot, a protected mining
-/// target and a duplicate command each refuse with the world cells and the
-/// full inventory records unchanged.
 #[test]
 fn stale_missing_protected_duplicate_refused() {
     let target = BlockPos::new(0, 65, 1);
     let cells = [BlockPos::new(0, 65, 0), target, BlockPos::new(0, 65, 2)];
 
-    // Stale generation: the target cell reloads at generation 2 between
-    // resolve and commit, so the commit refuses and stages nothing.
     let mut state = authority();
     let session = state
         .admit(admitted(1, "Ada"), TransportKind::Memory)
@@ -990,8 +912,6 @@ fn stale_missing_protected_duplicate_refused() {
     assert_eq!(refused, Err(RuleReject::StaleObservation));
     assert_eq!(probe(&context, &cells, &[actor]), before);
 
-    // Stale revision: an unrelated write advances the target revision between
-    // resolve and commit, so the commit refuses and stages nothing.
     let mut state = authority();
     let session = state
         .admit(admitted(2, "Bea"), TransportKind::Memory)
@@ -1028,8 +948,6 @@ fn stale_missing_protected_duplicate_refused() {
     assert_eq!(refused, Err(RuleReject::StaleObservation));
     assert_eq!(probe(&context, &cells, &[actor]), before);
 
-    // Empty selected slot: the hotbar oracle pins the empty-slot placement
-    // reject, and the provider refuses with cells and inventory unchanged.
     let mut state = authority();
     let session = state
         .admit(admitted(3, "Cara"), TransportKind::Memory)
@@ -1050,10 +968,6 @@ fn stale_missing_protected_duplicate_refused() {
     assert!(provider::run(&mut context, place_call(&placed)).is_err());
     assert_eq!(probe(&context, &cells, &[actor]), before);
 
-    // Protected target: bedrock has no block-drop entry, so completed mining
-    // through the shared geometry refuses with cells and inventory unchanged.
-    // Mining progression itself belongs to the mining provider; this leg pins
-    // the shared refusal the geometry inherits.
     let mut state = authority();
     let session = state
         .admit(admitted(4, "Dan"), TransportKind::Memory)
@@ -1069,7 +983,6 @@ fn stale_missing_protected_duplicate_refused() {
             (BlockPos::new(0, 65, 2), BEDROCK),
         ],
     );
-    // The ray meets bedrock two cells out, so the hit cell carries bedrock.
     let before = probe(&context, &cells, &[actor]);
     let refused = resolve_mine(
         actor,
@@ -1092,13 +1005,6 @@ fn stale_missing_protected_duplicate_refused() {
     assert_eq!(refused, Err(RuleReject::Wire(RejectReason::ProtectedBlock)));
     assert_eq!(probe(&context, &cells, &[actor]), before);
 
-    // Duplicate command, envelope level: with a single item in the slot the
-    // first settlement consumes it and replaying the identical envelope
-    // refuses against the emptied slot with cells and inventory unchanged.
-    // A re-resolved ray would legitimately re-target in front of moved world
-    // cells, so envelope redelivery is closed by the ordering layer sequence
-    // gate with this source-empty refusal as the provider-visible remainder,
-    // the same boundary the inventory provider pins.
     let mut state = authority();
     let session = state
         .admit(admitted(5, "Eve"), TransportKind::Memory)
@@ -1132,9 +1038,6 @@ fn stale_missing_protected_duplicate_refused() {
         DIRT
     );
 
-    // Duplicate command, transaction level: committing the same resolution
-    // twice refuses the second commit on the advanced revision with cells and
-    // inventory unchanged. The provider delegates to exactly this path.
     let mut state = authority();
     let session = state
         .admit(admitted(6, "Fay"), TransportKind::Memory)
@@ -1164,8 +1067,6 @@ fn stale_missing_protected_duplicate_refused() {
     assert_eq!(refused, Err(RuleReject::StaleObservation));
     assert_eq!(probe(&context, &cells, &[actor]), before);
 
-    // Foreign shapes refuse without effect: a wrong phase, a missing command,
-    // a non-placement command and the bed interaction the sleep provider owns.
     let mut state = authority();
     let session = state
         .admit(admitted(7, "Gus"), TransportKind::Memory)
@@ -1227,9 +1128,6 @@ fn stale_missing_protected_duplicate_refused() {
     assert_eq!(probe(&context, &cells, &[actor]), before);
 }
 
-/// A committed placement is visible to the same-tick fluid/support read: the
-/// staged overlay the later phases read returns the placed cell with one
-/// revision advance.
 #[test]
 fn mutation_before_fluid_support_order() {
     let target = BlockPos::new(0, 65, 1);
@@ -1254,9 +1152,6 @@ fn mutation_before_fluid_support_order() {
     );
     let placed = envelope(session, 1, Command::PlaceBlock(south_intent()));
     provider::run(&mut context, place_call(&placed)).expect("placed");
-    // The later-phase read surface is the context overlay observation: the
-    // placed cell reads back with the committed block at revision 2 while an
-    // untouched cell keeps revision 1.
     let read = context
         .read()
         .observation(Dimension::OVERWORLD, target)
@@ -1436,7 +1331,6 @@ fn placement_preflight_source_outside_height_support_is_air() {
             .admit(admitted(1, "Ada"), TransportKind::Memory)
             .unwrap();
         let mut context = harness_context(&mut state);
-        // Actor pose is prepared; this check does not run source recovery.
         let cells = [
             (BlockPos::new(0, -64, 0), AIR),
             (BlockPos::new(0, -64, 1), AIR),

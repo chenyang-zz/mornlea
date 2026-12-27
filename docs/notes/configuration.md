@@ -1,6 +1,6 @@
 ---
 doc_id: configuration-guide
-doc_revision: 2026-12-12.2
+doc_revision: 2026-12-26.1
 language: en
 counterpart: configuration.zh.md
 ---
@@ -8,7 +8,7 @@ counterpart: configuration.zh.md
 
 [简体中文](configuration.zh.md)
 
-The client and server read `os.UserConfigDir()/mornlea/config.json` or a file selected with `--config <path>`. A missing default file uses built-in values without creating a file. Invalid JSON or an unknown version stops loading.
+The Rust server reads `<user-config-dir>/mornlea/config.json` (resolved in `packages/engine/crates/server/src/runtime/config/resolve.rs`) or a file selected with `--config <path>`. A missing default file uses built-in values without creating a file. Invalid JSON or an unknown version stops loading.
 
 ## Client settings
 
@@ -21,7 +21,7 @@ The client and server read `os.UserConfigDir()/mornlea/config.json` or a file se
 }
 ```
 
-- `audioVolume` ranges from 0 to 1. The [settings screen](../../packages/client/cmd/mornlea/app/app_settings.go) applies saved volume and supported window sizes immediately.
+- `audioVolume` ranges from 0 to 1. The settings screen applies saved volume and supported window sizes immediately.
 - `texturePackPath` is a single line of at most 1024 UTF-8 bytes. Relative paths start at the configuration directory. An empty path selects the bundled pack. Restart after changing [texture packs](../texture-packs.md).
 - `render` controls field of view, mouse sensitivity, view distance and distant terrain. `viewDistance` is file-only and takes effect on restart. `logging` supports a default level and per-module overrides.
 
@@ -29,7 +29,7 @@ The client and server read `os.UserConfigDir()/mornlea/config.json` or a file se
 
 `physics` sets movement constants and `sim` sets gameplay parameters. Match them on [LAN clients](lan-server.md) for consistent prediction. `fluidEnabled` defaults to true and controls water generation. The server ignores window, audio and graphics settings.
 
-An empty or missing `ai.companions` list disables companions. Each of up to four entries uses a unique name and stable UUID. Go connects to a separate loopback service.
+An empty or missing `ai.companions` list disables companions. Each of up to four entries uses a unique name and stable UUID. The Rust server connects to a separate loopback service.
 
 ```json
 {
@@ -65,4 +65,4 @@ Start the game server after the authenticated `/readyz` check succeeds. The game
 
 ## Debug panel
 
-`--dev` enables the [F3 panel](../../packages/client/cmd/mornlea/app/debug_panel.go). File settings apply with or without the panel. Select a row with the arrow keys. Enter edits or confirms a value. Esc cancels the edit or closes the panel. In a remote session, server-owned values are read-only.
+`--dev` enables the F3 debug panel. File settings apply with or without the panel. Select a row with the arrow keys. Enter edits or confirms a value. Esc cancels the edit or closes the panel. In a remote session, server-owned values are read-only.

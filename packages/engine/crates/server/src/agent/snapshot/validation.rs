@@ -1,9 +1,5 @@
 use super::*;
 
-// ---------------------------------------------------------------------------
-// Snapshot validation and digest.
-// ---------------------------------------------------------------------------
-
 fn valid_block_y(y: i32) -> bool {
     (BLOCK_Y_MIN..BLOCK_Y_MAX).contains(&y)
 }
@@ -149,7 +145,6 @@ fn validate_terrain(snapshot: &PlanningSnapshot) -> Result<(), ServerError> {
             return Err(invalid("snapshot_terrain"));
         }
     }
-    // The origin is the companion floor cell shifted by `[-16, -8, -16]`.
     let position = snapshot.companion.position.get();
     let floor = [
         (f64::from(position[0])).floor(),

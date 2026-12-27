@@ -1,15 +1,8 @@
-//! Actor persistence is a private child of the opaque authority, with no sibling field access.
 use super::*;
 use crate::core::actor_save::ActorSaveLedger;
 
 const ACTOR_TARGETS: usize = 19;
-/// Chunk keys one actor-routed completion may name. A completion reports
-/// one store job, whose chunk snapshots never exceed the store's owned-chunk
-/// ceiling.
 const COMPLETION_CHUNK_KEYS: usize = crate::core::contracts::MAX_OWNED_CHUNKS;
-/// Player keys one completion may name: the actor ledger's retained player
-/// records, online or departed, not the online player cap. The overflow keeps
-/// the ledger's existing `Resource::Players` refusal.
 const COMPLETION_PLAYER_KEYS: usize = crate::core::actor_save::PLAYER_KEYS;
 const COMPLETION_TARGETS: usize = ACTOR_TARGETS + COMPLETION_CHUNK_KEYS + 1;
 const SAVE_IDENTITY: ServerError = ServerError::Internal {
@@ -100,7 +93,6 @@ impl AuthorityState {
                 self.select_live_chunks(mode, budget)
             };
             if !selected.is_empty() {
-                // Separate tickets avoid a large chunk reservation starving later actor families.
                 self.actor_saves_next = !actor;
                 return selected;
             }
@@ -119,7 +111,6 @@ impl AuthorityState {
 
     pub(super) fn apply_actor_completion(&mut self, completion: SaveCompletion) -> AckReport {
         let mut errors: Vec<_> = completion.error.into_iter().collect();
-        // All shape and immutable-preimage checks precede every owner's durability mutation.
         let validation = self.validate_actor_completion(&completion);
         if let Err(error) = validation {
             errors.push(error);
@@ -165,7 +156,6 @@ impl AuthorityState {
                 }
                 acked += 1;
             } else {
-                // Admitted failures keep their exact flight charged through scheduler backoff.
                 released += 1;
                 retry.push(snapshot);
             }
@@ -251,7 +241,6 @@ impl AuthorityState {
         for snapshot in &completion.snapshots {
             match snapshot.key {
                 SaveKey::Chunk(key) => {
-                    // Acquisition validates matching targets only; reject altered held identities first.
                     if self.acquisition.has_target(key, snapshot.revision)
                         && !self.acquisition.matches(snapshot)
                     {

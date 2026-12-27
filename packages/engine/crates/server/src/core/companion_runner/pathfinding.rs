@@ -1,49 +1,29 @@
 use super::*;
 
-/// One path search the runtime must run: the tick-boundary grid built
-/// from settled state, with the standing start and goal cells. The grid
-/// is immutable after issue, so a later world change cannot leak into
-/// the search.
+/// Immutable tick-boundary path search request for the runtime.
 #[derive(Debug)]
 pub struct CompanionPathRequest {
-    /// Companion the search belongs to.
     pub companion: CompanionId,
-    /// Task generation the search belongs to; stale results are dropped.
     pub generation: u64,
-    /// Standing cell the search starts from.
     pub start: BlockPos,
-    /// Standing cell the search must reach.
     pub goal: BlockPos,
-    /// Frozen tick-boundary path grid.
     pub grid: PathGrid,
 }
 
-/// One path outcome handed back to the authority at a tick boundary.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CompanionPathOutcome {
-    /// Companion the outcome belongs to.
     pub companion: CompanionId,
-    /// Task generation the outcome belongs to.
     pub generation: u64,
-    /// The search result.
     pub outcome: PathOutcome,
 }
 
-/// Effects of one authority runner pass: movement actions to submit for
-/// this tick and path searches for the runtime to run.
 #[derive(Debug, Default)]
 pub struct CompanionRunnerOutput {
-    /// At most one movement action per companion.
     pub actions: Vec<(CompanionId, CompanionAction)>,
-    /// At most one outstanding search per companion.
     pub path_requests: Vec<CompanionPathRequest>,
 }
 
-/// Builds the tick-boundary path grid for one companion from settled
-/// state: the 33x9x33 window around the standing cell, every covered
-/// chunk Ready. A window whose chunks are not all Ready returns `None`;
-/// the caller defers the search to a later tick without recording a
-/// failure.
+/// Builds the 33x9x33 tick-boundary path grid around `center`; returns `None` if any covered chunk is not Ready.
 pub fn build_path_grid(
     view: &super::super::state::AuthorityReadView<'_>,
     dimension: domain::Dimension,

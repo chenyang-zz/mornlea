@@ -1,8 +1,5 @@
 extends SceneTree
 
-# Use a rendering backend on an isolated display. The dummy headless renderer
-# has no framebuffer. All reads below are confined to this project's viewport.
-# Horizon 5c0aadc, GuiSize auto, no forced Unicode, hotbar_origin in screen pixels.
 const WINDOWS := [
 	[640, 360, 1, 229, 338], [960, 540, 2, 298, 496],
 	[1024, 768, 3, 240, 702], [1280, 720, 3, 366, 654],
@@ -60,7 +57,6 @@ func _run() -> void:
 			var y: int = row[4] - scale
 			var width := 24 * scale
 			var bg := frame.get_pixel(0, 0)
-			# Check the top row of the outline and one outside pixel per side.
 			_check(
 				frame.get_pixel(x, y) != bg and frame.get_pixel(x + width - 1, y) != bg
 				and frame.get_pixel(x - 1, y) == bg and frame.get_pixel(x + width, y) == bg

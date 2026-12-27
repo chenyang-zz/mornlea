@@ -1,6 +1,5 @@
 use super::*;
 
-/// One staged chat text's addressing outcome before the queue-full branch.
 #[derive(Debug)]
 pub(crate) enum Addressed {
     Invalid,
@@ -14,13 +13,6 @@ pub(crate) enum Addressed {
     },
 }
 
-/// Parses one staged chat text against the configured companion names.
-///
-/// The shape is `@<name><separator><command>`: the name runs to the first
-/// whitespace separator and the remainder is Go-trimmed before the checked
-/// `CommandText` validation. Every malformed shape rejects as invalid
-/// format; a well-formed name matching no configured companion rejects as
-/// unknown.
 pub(crate) fn parse_chat_address(text: &str, names: &BTreeMap<String, CompanionId>) -> Addressed {
     let Some(rest) = text.strip_prefix('@') else {
         return Addressed::Invalid;
@@ -29,7 +21,6 @@ pub(crate) fn parse_chat_address(text: &str, names: &BTreeMap<String, CompanionI
         return Addressed::Invalid;
     };
     let (name, remainder) = rest.split_at(separator);
-    // Go TrimSpace on the command: both leading and trailing whitespace.
     let trimmed = remainder.trim_matches(char::is_whitespace);
     if trimmed.is_empty() {
         return Addressed::Invalid;

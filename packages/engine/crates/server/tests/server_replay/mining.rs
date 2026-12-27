@@ -1,37 +1,3 @@
-//! Continuous mining progression replay.
-//!
-//! Every scene below mirrors a frozen Go oracle row, cited at each case:
-//!
-//! - Progress accumulation from `packages/server/sim/entity/mining.go`
-//!   (`stepMiningProgress`): the target/block/held key unchanged increments once
-//!   per tick to saturation, a changed key restarts at 1, and
-//!   released/suspended/unready/required-zero clears. Saturation completes in
-//!   the same tick the counter reaches the required value.
-//! - Required ticks and harvestability from `miningRule` in the same file:
-//!   door/bed 15, crop/wild grass/sapling 1, snow layer 1, soil and related 5,
-//!   log/planks/workbench 15, the stone and stonebrick tool tiers, and
-//!   iron block 20/10/40. Unlisted blocks (bedrock) never progress.
-//! - Completion through the accepted authority transaction (`resolve_mine` /
-//!   `resolve_companion_mine` plus `MutationTxn::try_mine`): human output stages
-//!   world drops under the per-chunk capacity, companion output credits the
-//!   companion inventory all-or-nothing, and selected-tool wear follows
-//!   `consumeMiningToolDurability` with the crop-plus-intact-hoe, wild grass,
-//!   sapling and intact-sword exemptions.
-//! - Human/completion outcomes from `advanceMining`: a completed human attempt
-//!   clears progress even when the output is rejected, while a companion with a
-//!   full inventory keeps saturated progress for retry.
-//! - Snow layers clear with no drops and no capacity gate (the Go snow branch);
-//!   the human-only clear-only settlement is the authorized narrow addition to
-//!   the accepted resolver. Companion snow mining stays refusing.
-//! - Short grass completes in one tick through the position-stable seed roll;
-//!   its output may be empty and it never wears the selected tool.
-//! - Active bow draw suppresses mining resolution (combat precedence), read
-//!   through the landed motion-owned runtime lane.
-//!
-//! No case chooses a value the oracle does not pin. Refusals compare a
-//! before/after probe of cells, full inventory records, progress and events,
-//! not a bare `is_err`.
-
 use domain::{
     BlockPos, ChunkPos, CompanionId, ContainerKind, ContainerRef, Dimension, DropId, FiniteVec3,
     HeldActions, HotbarSlot, LookAngles, MotionState, MotionStateParts, Movement, PlayerControl,
@@ -42,30 +8,26 @@ use server::rules::mining as provider;
 use server::state::{AuthorityState, TickContext};
 use storage::{CompanionBody, ItemStack, PlayerLocation, PlayerSave};
 
-// Stable block numbers, mirrored from the frozen const block in
-// `packages/shared/core/block.go`.
-const AIR: u16 = 0; // `core.AirID`
-const STONE: u16 = 2; // `core.StoneID`
-const DIRT: u16 = 3; // `core.DirtID`
-const CHEST: u16 = 11; // `core.ChestID`
-const FURNACE: u16 = 9; // `core.FurnaceID`
-const DOOR_LOWER_SOUTH_CLOSED: u16 = 62; // `core.DoorLowerSouthClosed`
-const DOOR_UPPER: u16 = 70; // `core.DoorUpper`
-const WHEAT_STAGE0: u16 = 37; // `core.WheatStage0ID`
-const SHORT_GRASS: u16 = 84; // `core.ShortGrassID`
-const SNOW_LAYER1: u16 = 85; // `core.SnowLayer1BlockID`
-const SAPLING: u16 = 89; // `core.SaplingID`
-const BEDROCK: u16 = 5; // `core.BedrockID`
-// Stable item numbers, mirrored from the frozen const block in
-// `packages/shared/core/item.go`.
-const ITEM_STONE: u16 = 1; // `core.ItemStone`
-const ITEM_DIRT: u16 = 2; // `core.ItemDirt`
-const ITEM_CHEST: u16 = 14; // `core.ItemChest`
-const ITEM_STONE_PICKAXE: u16 = 10; // `core.ItemStonePickaxe`
-const ITEM_IRON_PICKAXE: u16 = 11; // `core.ItemIronPickaxe`
-const ITEM_BROKEN_STONE_PICKAXE: u16 = 12; // `core.ItemBrokenStonePickaxe`
-const ITEM_STONE_HOE: u16 = 30; // `core.ItemStoneHoe`
-const ITEM_WOODEN_SWORD: u16 = 47; // `core.ItemWoodenSword`
+const AIR: u16 = 0;
+const STONE: u16 = 2;
+const DIRT: u16 = 3;
+const CHEST: u16 = 11;
+const FURNACE: u16 = 9;
+const DOOR_LOWER_SOUTH_CLOSED: u16 = 62;
+const DOOR_UPPER: u16 = 70;
+const WHEAT_STAGE0: u16 = 37;
+const SHORT_GRASS: u16 = 84;
+const SNOW_LAYER1: u16 = 85;
+const SAPLING: u16 = 89;
+const BEDROCK: u16 = 5;
+const ITEM_STONE: u16 = 1;
+const ITEM_DIRT: u16 = 2;
+const ITEM_CHEST: u16 = 14;
+const ITEM_STONE_PICKAXE: u16 = 10;
+const ITEM_IRON_PICKAXE: u16 = 11;
+const ITEM_BROKEN_STONE_PICKAXE: u16 = 12;
+const ITEM_STONE_HOE: u16 = 30;
+const ITEM_WOODEN_SWORD: u16 = 47;
 
 fn authority() -> AuthorityState {
     AuthorityState::try_new(
@@ -207,8 +169,6 @@ fn companion_actor(id: CompanionId, position: [f32; 3]) -> ActorRecord {
     .expect("companion actor")
 }
 
-/// Held-primary control aimed by an explicit look, the motion-owned intake the
-/// mining provider reads back through the runtime lane.
 fn control(primary: bool, yaw: f32, pitch: f32) -> PlayerControl {
     PlayerControl::new(PlayerControlParts {
         movement: Movement {
@@ -226,8 +186,6 @@ fn control(primary: bool, yaw: f32, pitch: f32) -> PlayerControl {
     })
 }
 
-/// Motion-owned runtime record carrying the held controls under test, with an
-/// optional active bow draw for the combat-precedence suppression.
 fn human_runtime(key: ActorKey, held: PlayerControl, bow: bool) -> ActorRuntime {
     ActorRuntime {
         drag: None,
@@ -286,9 +244,6 @@ fn companion_envelope(
     .expect("companion envelope")
 }
 
-/// One aimed-south human mining scene: an active player at `[0.5, 64.0, 0.5]`
-/// looking south with `held` in hotbar slot zero and staged held controls, the
-/// eye cell preloaded as air alongside the caller-staged cells.
 fn south_scene(
     context: &mut TickContext<'_>,
     session: SessionKey,
@@ -324,9 +279,6 @@ fn south_scene(
     actor
 }
 
-/// One companion mining scene: an active companion at `[2.5, 64.0, 0.5]` with a
-/// `MineHold` intent on `target`, the two cells between eye and target staged
-/// as air alongside the caller-staged cells.
 fn companion_scene(
     context: &mut TickContext<'_>,
     id: CompanionId,
@@ -680,8 +632,6 @@ fn companion_hold_update_preserves_runtime_siblings_and_refuses_wrong_aux() {
     assert!(context.events().is_empty());
 }
 
-/// Fills every drop slot of the target's chunk so the human output preflight
-/// refuses with `DropCapacity`.
 fn fill_drop_table(context: &mut TickContext<'_>, pos: BlockPos) {
     let chunk = ChunkPos::new(pos.x() >> 4, pos.z() >> 4);
     for slot in 0..32u8 {
@@ -699,8 +649,6 @@ fn fill_drop_table(context: &mut TickContext<'_>, pos: BlockPos) {
     }
 }
 
-/// Observable authority state a refusal must leave untouched: probed cells with
-/// their full observations, actor inventories, mining progress and events.
 #[derive(Clone, Debug, PartialEq)]
 struct Probe {
     cells: Vec<(BlockPos, Option<BlockObservation>)>,
@@ -909,10 +857,6 @@ fn companion_wrong_tool_body_is_suppressed_and_sapling_spares_tool() {
     assert!(context.read().drops(overworld_key(target)).is_empty());
 }
 
-/// The frozen progress key rule (`stepMiningProgress` in
-/// `packages/server/sim/entity/mining.go`): an unchanged target/block/tool key
-/// increments once per tick, a changed key restarts at 1, and wrong shapes
-/// refuse without effect.
 #[test]
 fn key_switch_restarts_at_one() {
     let target = BlockPos::new(0, 65, 1);
@@ -944,8 +888,6 @@ fn key_switch_restarts_at_one() {
             MiningEntry::Active { ticks, .. } if ticks == tick
         ));
     }
-    // Switching the held tool changes the progress key: the counter restarts
-    // at 1 against the new tool's required value.
     let mut switched = InventoryRecord::empty();
     switched.slots[0] = tool(ITEM_IRON_PICKAXE, 50);
     context.preload_inventory(actor, switched);
@@ -971,7 +913,6 @@ fn key_switch_restarts_at_one() {
         STONE
     );
 
-    // Wrong shapes refuse without effect: the staged progress is untouched.
     let before = probe(&context, &[target], &[actor]);
     assert!(
         provider::run(
@@ -1000,10 +941,6 @@ fn key_switch_restarts_at_one() {
     assert_eq!(probe(&context, &[target], &[actor]), before);
 }
 
-/// The frozen tool-tier rows (`miningRule`): a fixture stone pick on stone
-/// completes exactly on the 15th tick with one wear point, an iron pick on the
-/// 8th, and a refused container-body output preserves the body, the tool and
-/// the contents while still clearing the human attempt.
 #[test]
 fn stone_pick_15_iron_8() {
     let target = BlockPos::new(0, 65, 1);
@@ -1053,7 +990,6 @@ fn stone_pick_15_iron_8() {
     ));
     assert_eq!(context.events().len(), 0);
 
-    // Iron pick on stone completes exactly on the 8th tick.
     let mut state = authority();
     let session = state
         .admit(admitted(2, "Bea"), TransportKind::Memory)
@@ -1091,9 +1027,6 @@ fn stone_pick_15_iron_8() {
         Some(MiningEntry::Cooldown { remaining: 5 })
     ));
 
-    // A refused container-body output preserves the body, the contents and the
-    // tool: the chest, its staged record and the pick are unchanged, while the
-    // completed human attempt still clears its progress.
     let mut state = authority();
     let session = state
         .admit(admitted(3, "Cyd"), TransportKind::Memory)
@@ -1152,13 +1085,8 @@ fn stone_pick_15_iron_8() {
     );
 }
 
-/// Completion outcome split (`advanceMining` versus `completeCompanionMining`
-/// in `packages/server/sim/entity/mining.go`): a refused human attempt resets
-/// to no progress, while a companion with a full inventory keeps saturated
-/// progress for retry and settles exactly one completion after a slot frees.
 #[test]
 fn human_failure_reset_companion_saturate() {
-    // Human dirt completion against a full drop table refuses and resets.
     let target = BlockPos::new(0, 65, 1);
     let mut state = authority();
     let session = state
@@ -1202,7 +1130,6 @@ fn human_failure_reset_companion_saturate() {
         DIRT
     );
 
-    // Companion dirt completion with a full backpack keeps saturated progress.
     let mut state = authority();
     let id = companion_id();
     let mut full = InventoryRecord::empty();
@@ -1245,9 +1172,6 @@ fn human_failure_reset_companion_saturate() {
         DIRT,
         "refused companion output keeps its block"
     );
-    // Freeing one slot lets the retry settle exactly one completion: the dirt
-    // clears into the freed slot and progress resets. The freed slot sits
-    // outside the selected held slot so the progress key is unchanged.
     let mut freed = full;
     freed.slots[5] = ItemStack::default();
     context.preload_inventory(actor, freed);
@@ -1272,15 +1196,8 @@ fn human_failure_reset_companion_saturate() {
     assert_eq!(context.read().mining(actor), None);
 }
 
-/// Atomic completion across container bodies and paired blocks: the accepted
-/// transaction commits the block write, the captured contents and the tool wear
-/// together, and a refused output commits nothing. The resolver footprint
-/// covers the hit cell; container read-back and slot lifecycle stay with the
-/// container and drop providers.
 #[test]
 fn containers_and_paired_blocks_atomic() {
-    // Companion chest mining credits the body plus both contents atomically
-    // with the wear: one completion moves every stack or none.
     let target = BlockPos::new(2, 65, 2);
     let mut state = authority();
     let id = companion_id();
@@ -1317,7 +1234,6 @@ fn containers_and_paired_blocks_atomic() {
         AIR
     );
     let after = context.read().inventory(actor).expect("inventory").slots;
-    // Credit precedes one selected-slot wear in the accepted companion mine.
     assert_eq!(
         after[0],
         tool(ITEM_STONE_PICKAXE, 99),
@@ -1350,7 +1266,6 @@ fn containers_and_paired_blocks_atomic() {
     );
     assert_eq!(context.read().mining(actor), None);
 
-    // Human door mining clears both observed halves in one settlement.
     let target = BlockPos::new(0, 65, 1);
     let upper = BlockPos::new(0, 66, 1);
     let mut state = authority();
@@ -1395,8 +1310,6 @@ fn containers_and_paired_blocks_atomic() {
         Some(MiningEntry::Cooldown { remaining: 5 })
     ));
 
-    // Human furnace mining against a full drop table refuses atomically: the
-    // furnace, its staged record and the tool are all unchanged.
     let mut state = authority();
     let session = state
         .admit(admitted(3, "Cyd"), TransportKind::Memory)
@@ -1457,15 +1370,8 @@ fn containers_and_paired_blocks_atomic() {
     assert_eq!(context.read().mining(actor), None);
 }
 
-/// Tool end-of-life and wear exemptions (`consumeMiningToolDurability` in
-/// `packages/server/sim/entity/mining.go`): durability one becomes the
-/// registered broken form, while crop with an intact hoe, saplings of any
-/// held item and intact swords never wear. Snow clears with no drops and no
-/// capacity gate; wild grass completes in one tick and only a successful
-/// position-stable seed roll requires output capacity.
 #[test]
 fn last_durability_and_exemptions() {
-    // Durability one becomes the registered broken form on completion.
     let target = BlockPos::new(0, 65, 1);
     let mut state = authority();
     let session = state
@@ -1500,8 +1406,6 @@ fn last_durability_and_exemptions() {
         AIR
     );
 
-    // Crop with an intact hoe is exempt: the block clears, the hoe keeps its
-    // durability.
     let mut state = authority();
     let session = state
         .admit(admitted(2, "Bea"), TransportKind::Memory)
@@ -1536,7 +1440,6 @@ fn last_durability_and_exemptions() {
         "crop with an intact hoe never wears"
     );
 
-    // Sapling of any held item is exempt.
     let mut state = authority();
     let session = state
         .admit(admitted(3, "Cyd"), TransportKind::Memory)
@@ -1564,7 +1467,6 @@ fn last_durability_and_exemptions() {
         "sapling mining never wears"
     );
 
-    // An intact sword on any block is exempt.
     let mut state = authority();
     let session = state
         .admit(admitted(4, "Dee"), TransportKind::Memory)
@@ -1640,7 +1542,6 @@ fn last_durability_and_exemptions() {
         Some(MiningEntry::Cooldown { remaining: 5 })
     ));
 
-    // Short grass completes in one tick and never wears the selected tool.
     let mut state = authority();
     let session = state
         .admit(admitted(6, "Fay"), TransportKind::Memory)
@@ -1670,7 +1571,6 @@ fn last_durability_and_exemptions() {
     );
     assert_eq!(context.read().mining(actor), None);
 
-    // Unlisted blocks never progress: bedrock clears any attempt immediately.
     let mut state = authority();
     let session = state
         .admit(admitted(7, "Gus"), TransportKind::Memory)
@@ -1695,8 +1595,6 @@ fn last_durability_and_exemptions() {
         BEDROCK
     );
 
-    // Active bow draw suppresses mining resolution: progress clears and the
-    // block is untouched.
     let mut state = authority();
     let session = state
         .admit(admitted(8, "Hal"), TransportKind::Memory)
@@ -1803,15 +1701,11 @@ fn bucket_suppression_is_tick_local() {
     ));
 }
 
-/// Progress pins the solid behind transparent cells: the tracker and the
-/// completion resolver agree through water and open doors, the front cells
-/// stay untouched, and the saturated tick clears the target with one wear
-/// point and one output batch.
 #[test]
 fn progress_pins_target_behind_transparent_cells() {
-    const WATER_SOURCE: u16 = 27; // `core.WaterSourceID`
-    const WATER_FLOWING: u16 = 34; // `core.WaterLevel7ID`
-    const DOOR_LOWER_SOUTH_OPEN: u16 = 63; // `core.DoorLowerSouthOpen`
+    const WATER_SOURCE: u16 = 27;
+    const WATER_FLOWING: u16 = 34;
+    const DOOR_LOWER_SOUTH_OPEN: u16 = 63;
     for corridor in [WATER_SOURCE, WATER_FLOWING, DOOR_LOWER_SOUTH_OPEN] {
         let front = BlockPos::new(0, 65, 1);
         let target = BlockPos::new(0, 65, 2);
@@ -1868,8 +1762,6 @@ fn progress_pins_target_behind_transparent_cells() {
         assert_eq!(drops[0].stack.item, domain::items::ITEM_COBBLESTONE);
     }
 
-    // A corridor the authority never observed clears progress instead of
-    // tracking air: the walk cannot certify the missing geometry.
     let target = BlockPos::new(0, 65, 2);
     let mut state = authority();
     let session = state

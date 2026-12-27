@@ -1,5 +1,3 @@
-//! Current chunk encoders must apply the same aggregate validator as decode.
-
 mod support;
 
 use storage::{

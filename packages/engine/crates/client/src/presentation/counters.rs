@@ -119,7 +119,6 @@ impl ErrorClassCounters {
     }
 }
 
-/// The checked producer identity of one diagnostics record.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct ProducerIdentity {
     source_sha: [u8; 20],

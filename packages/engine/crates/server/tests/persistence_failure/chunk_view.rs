@@ -1,6 +1,3 @@
-//! Immutable authority captures through the sole filesystem owner, including
-//! refusal, partial failure, exact retries, and reopened persistent values.
-
 use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -234,8 +231,6 @@ fn write(ctx: &mut TickContext<'_>, pos: BlockPos, block: u16) {
         )
         .unwrap();
 }
-// Detached setup explicitly restores prepared data off the tick, then executes
-// the real transaction and resident finalization APIs used by replay clients.
 fn mutate(state: &mut AuthorityState, block: u16, slots: bool) {
     let (key, generation, revision, chunk) = state.residents().ready_snapshot().remove(0);
     let mut ctx = TickContext::harness(state, TickBudget::full());
@@ -556,7 +551,6 @@ fn held_real_io_preserves_lazy_ownership_and_reuses_one_backend_thread() {
         .unwrap();
     store.drive_workers();
     let held = entered.recv_timeout(BOUND);
-    // Record observations while held; release before assertions, retries or join.
     let pending = StoreHandle::poll(&mut store, ticket);
     let occupancy = store.occupancy();
     let tick = store.poll_tick(1, SaveBudget::default(), &mut state);
@@ -579,7 +573,6 @@ fn held_real_io_preserves_lazy_ownership_and_reuses_one_backend_thread() {
     assert!(ack.retry.is_empty());
     assert_eq!(view(&old).materialize(), old_value);
     assert_ne!(view(&old), view(&new));
-    // Closing freezes admission, so complete this owner and start the next lifecycle.
     assert!(matches!(
         store.close(deadline()),
         Err(ServerError::Timeout {

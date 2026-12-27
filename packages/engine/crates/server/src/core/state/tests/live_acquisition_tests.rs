@@ -41,8 +41,6 @@ fn retirement_authority_with_body(count: i32, rewrite: bool, template: Chunk) ->
     }
     a
 }
-// These prepared-event and scripted-port cases qualify authority ownership,
-// independently of the actual disk and CPU integration topic.
 struct RetirementDouble {
     held: Vec<super::super::chunk_retirement::RetiredChunk>,
     refusal_at: Option<usize>,
@@ -271,8 +269,6 @@ fn retirement_private_refusal_restores_every_node_and_capture() {
 #[test]
 fn retirement_private_latest_ack_flights_rewrite_and_error_diagnostic() {
     let mut a = retirement_authority(1, false);
-    // Use genuine accepted transaction writes: cell CAS diverges from the
-    // once-per-commit durable revision, without synthetic book mutation.
     let mut ctx = TickContext::for_tick(&mut a, TickBudget::full());
     for block in [1, 2] {
         let observed = ctx
@@ -299,7 +295,6 @@ fn retirement_private_latest_ack_flights_rewrite_and_error_diagnostic() {
     );
     a.replace_chunk_wants(BTreeSet::new()).unwrap();
     let old = a.select(SaveMode::Urgent, SaveBudget::default());
-    // A distinct cell raises durability while preserving the first CAS.
     a.replace_chunk_wants(BTreeSet::from([key()])).unwrap();
     let mut ctx = TickContext::for_tick(&mut a, TickBudget::full());
     let observed = ctx
@@ -476,8 +471,6 @@ fn retirement_private_scalar_schedule_view_and_anchor_survive_detach() {
         admit_login(LoginStart::decode_inbound(&login.encode().unwrap()).unwrap()).unwrap();
     let session = a.admit(admitted, TransportKind::Memory).unwrap();
     let reference = ContainerRef::try_new(key().pos, ContainerKind::Chest, 0, 1).unwrap();
-    // Explicit scalar fixtures preserve existing lifecycle validation; detach
-    // does not eagerly purge references when central Ready reads disappear.
     assert!(
         a.residents.container_chunks[&key()]
             .record(key(), reference)
@@ -777,7 +770,6 @@ fn live_save_actual_owned_commit_old_ack_fresh_refusal_and_settled_cycles() {
     store.flush(deadline(), &mut a, &RealClock).unwrap();
     assert_eq!(a.save_stats(), SaveStats::default());
     assert_eq!(a.live_chunk_facts(key()).unwrap().persisted_revision, 12);
-    // Every cycle commits a real owned write and settles an actual disk reply.
     for cycle in 0..64 {
         save_write(&mut a, if cycle % 2 == 0 { 1 } else { 2 });
         world::reset_payload_work();
@@ -828,8 +820,6 @@ fn live_save_defensive_capture_correlation_preserves_identity_refusal() {
     else {
         panic!("immutable resident view");
     };
-    // Defensive correlation evidence: the private cache contradicts a real
-    // capture; ordinary checked source commits keep these values aligned.
     a.acquisition
         .committed(key(), facts.generation, facts.revision, Some(6164));
     world::reset_payload_work();
@@ -940,7 +930,6 @@ fn save_authority(n: i32, dirty: i32) -> AuthorityState {
     }
     a
 }
-// Synthetic completions exercise contract defenses, not disk durability.
 fn save_completion(snapshots: Vec<OwnedSnapshot>, committed: bool) -> SaveCompletion {
     let submitted: Vec<_> = snapshots
         .iter()
@@ -1656,7 +1645,6 @@ fn retained_unloading_gates_every_read_rehearsal_and_compound_preflight() {
     );
     {
         let mut ctx = TickContext::for_tick(&mut a, TickBudget::full());
-        // A stale sparse observation must not outrank the managed phase gate.
         ctx.blocks.insert((key(), observation.pos), observation);
         let view = ctx.read();
         assert!(!view.ready_chunk(key()));

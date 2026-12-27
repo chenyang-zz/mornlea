@@ -1,5 +1,4 @@
 //! Checked command ownership and bounded, source-ordered refusal publication.
-//! Providers own semantic reasons; hard failures never become wire refusals.
 use super::contracts::{MAX_PLAYERS, PhaseReport, Resource, ServerError, SessionKey};
 use super::state::TickContext;
 use domain::{CommandEnvelope, CommandRejection, Event, EventRecipient, RejectReason, RoutedEvent};
@@ -27,7 +26,6 @@ pub enum RejectionStage {
 }
 
 const COMMAND_CEILING: usize = 4096;
-/// The rejection log holds one held-input owner per online player.
 const PLAYER_CEILING: u8 = MAX_PLAYERS;
 
 struct OwnerRejection {
@@ -138,7 +136,6 @@ impl CommandRejections {
             RejectionStage::Admission => &mut self.admission,
             RejectionStage::Settlement => &mut self.settlement,
         };
-        // Reserve compact records only; a full event can carry large state families.
         if lane.len() == lane.capacity() {
             let next = lane.capacity().saturating_mul(2).max(8).min(limit);
             lane.try_reserve_exact(next - lane.len())

@@ -1,8 +1,0 @@
-{
-  "ai": {
-    "companions": [],
-    "agentService": 7,
-    "taskTimeoutMinutes": "x",
-    "model": "legacy"
-  }
-}

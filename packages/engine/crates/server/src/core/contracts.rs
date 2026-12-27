@@ -1,8 +1,4 @@
 //! Checked server contracts.
-//!
-//! Field names and constructor ceilings come from the authoritative-server
-//! execution and seam plans. A constructor that rejects a value does so before
-//! it allocates. These types are not wire records and not save records.
 
 use std::collections::BTreeMap;
 use std::num::NonZeroU64;
@@ -92,11 +88,7 @@ pub use lifecycle::{
     ShutdownFailure, ShutdownPhase, ShutdownReport, WorkerLifecycle,
 };
 
-/// Structural ceiling on concurrently online players. Every fixed-capacity
-/// per-tick buffer that holds one slot per online player derives from this
-/// value, so raising it resizes those buffers instead of silently truncating.
 pub(crate) const MAX_PLAYERS: u8 = 8;
-/// Go keeps a single trusted-observer slot (`server.trustedObserver`); overflow is Capacity.
 pub(crate) const MAX_TRUSTED_OBSERVERS: usize = 1;
 const MAX_QUEUED_COMMANDS: usize = 4096;
 const MAX_SESSION_OUTBOX: usize = 512;
@@ -116,8 +108,6 @@ const MAX_COMPANION_SNAPSHOTS: usize = 3;
 const MAX_HOSTILE_SNAPSHOTS: usize = 3;
 const MAX_PASSIVE_SNAPSHOTS: usize = 3;
 const MAX_METADATA_SNAPSHOTS: usize = 1;
-/// Hard ceiling on chunk snapshots the store owns at once across every
-/// in-flight save job.
 pub(crate) const MAX_OWNED_CHUNKS: usize = 8;
 const MAX_OWNED_ENCODED_BYTES: usize = 4_194_304;
 const MAX_SAVE_JOBS: usize = 4;
@@ -125,8 +115,6 @@ const DEFAULT_SAVE_CHUNKS: usize = 8;
 const DEFAULT_SAVE_BYTES: usize = 4_194_304;
 const MAX_DROP_STACKS: usize = 36;
 const MAX_PROJECTILES: usize = 128;
-/// Night skip requires every online player asleep, so the sleep roster must
-/// hold one bed per concurrently online player.
 const MAX_SLEEP_BEDS: usize = MAX_PLAYERS as usize;
 const _: () = assert!(MAX_SLEEP_BEDS >= MAX_PLAYERS as usize);
 const MAX_DROP_LIFETIME: u32 = 120_000;
@@ -262,16 +250,7 @@ pub const AGENT_CONTRACT_VERSION: &str = "v1";
 /// Lease TTL written by the agent codec. It is not a stored field.
 pub const LEASE_EXPIRES_IN_MS: u64 = 15_000;
 
-/// Zero work is legal. Legacy ceilings are 4096 / 512 / 65536 / 65536 / 65536.
-///
-/// Constructors are crate-visible (`pub(crate)`). Outside this crate they
-/// appear only with the `test-support` feature (server integration
-/// tests only; no other workspace `Cargo.toml` may enable it). Production
-/// assembly goes through [`crate::runtime::tick_loop::TickStartup`] or the
-/// serve / final-reducer host. Out-of-crate harnesses use
-/// [`crate::state::AuthorityState::advance_tick_full`] instead. Visibility is
-/// pinned by `runtime::config` source guards (doctest `compile_fail` cannot
-/// prove this while the self `dev-dependency` unifies `test-support`).
+/// Per-tick work ceilings; zero work is legal.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct TickBudget {
     commands: usize,
@@ -280,7 +259,6 @@ pub struct TickBudget {
 }
 
 impl TickBudget {
-    /// Checked budget. Crate-private; `test-support` / unit tests see `pub`.
     #[cfg(feature = "test-support")]
     pub fn try_new(
         commands: usize,
@@ -369,7 +347,6 @@ impl TickBudget {
         Ok(())
     }
 
-    /// Full ceilings. Crate-private; `test-support` / unit tests see `pub`.
     #[cfg(feature = "test-support")]
     pub fn full() -> Self {
         Self::full_inner()
@@ -394,8 +371,7 @@ impl TickBudget {
     pub fn fluid_updates_per_dimension(self) -> usize {
         self.fluid_updates_per_dimension
     }
-    /// Shared target for the complete mixed-dimension rescan pass. The
-    /// existing getter spelling remains compatible with accepted callers.
+    /// Shared target for the complete mixed-dimension rescan pass.
     pub fn fluid_rescan_target_per_dimension(self) -> usize {
         self.fluid_rescan_target_per_dimension
     }

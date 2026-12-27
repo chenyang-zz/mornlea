@@ -1,16 +1,3 @@
-//! The C2 presentation seam: checked supporting values, the projection
-//! context, source-order envelopes and the frozen publication ownership.
-//!
-//! This module declares the checked values every family record reuses, the
-//! `ProjectionView` immutable context with its exact borrowed inputs, the
-//! private `OrderedRecord`/`ProjectionOrder`/`StableRecordKey` source-order
-//! envelopes, the state-owner private types their owning nodes replace, and
-//! the publication ownership bundle the serial assembler consumes. The
-//! per-kind `project_*` and serial `assemble_*` functions named by the
-//! contract are defined inside their owning provider files with exactly the
-//! frozen signatures recorded in the contract landing; nothing here
-//! implements them early.
-
 mod values;
 pub use values::{
     BoundedText, Correction, CorrectionReason, CueId, CueProvenance, EnvironmentView,
@@ -38,9 +25,6 @@ pub mod family_player_view;
 pub mod family_terrain;
 pub mod family_world_ui;
 
-// The split families are declared inline so each per-topic provider file is
-// registered once by the contract landing and no provider ever edits a root,
-// export or registration.
 pub mod actors {
     pub mod companion;
     pub mod drop;
@@ -65,8 +49,6 @@ pub mod world_ui {
     pub mod task;
 }
 
-// The record and frame shapes are declared in `frame` and re-exported here so
-// the presentation seam has one surface.
 pub use frame::{
     ActorDetail, ActorDimension, ActorId, ActorKind, AudioCueCategory, AudioCueRecord,
     DiagnosticRecord, FRAME_LAYOUT_MAJOR, FRAME_LAYOUT_MINOR, FamilyFrame, FamilyRecords,
@@ -87,10 +69,6 @@ use crate::contracts::{
 use crate::input::InputProjectionState;
 use crate::session::ConfirmedMirror;
 
-/// The one immutable projection context every private projection function
-/// borrows. It grants read-only access to the owner-maintained inputs and
-/// never owns a second authority; the frame identity and limits are checked
-/// controller-owned values that projections cannot change.
 #[derive(Clone, Copy)]
 pub struct ProjectionView<'a> {
     mirror: &'a ConfirmedMirror,
@@ -181,11 +159,6 @@ impl<'a> ProjectionView<'a> {
     }
 }
 
-/// The controller's exclusive borrowed publication ownership bundle: the
-/// visible Arc, the staged observation queue, the pending input and local
-/// cue state, the committed audio dedup and cancellation state, and the
-/// pending lifecycle state. It grants no authority over the confirmed
-/// mirror.
 pub struct PublicationOwners<'a> {
     visible: &'a mut Arc<PresentationFrame>,
     observations: &'a mut Vec<AcceptedObservation>,
@@ -194,9 +167,6 @@ pub struct PublicationOwners<'a> {
     lifecycle: &'a mut LifecycleProjectionState,
 }
 
-/// The pending input publication owner: the input projection state beside the
-/// admission owner's pending local cue-source metadata that a successful
-/// publication consumes.
 pub struct InputAdmissionOwner {
     projection: InputProjectionState,
 }
@@ -210,7 +180,6 @@ impl InputAdmissionOwner {
         &self.projection
     }
 
-    /// Exclusive admission and publication mutation of the one input projection.
     pub(crate) fn projection_mut(&mut self) -> &mut InputProjectionState {
         &mut self.projection
     }
@@ -263,13 +232,6 @@ impl PublicationConsumption {
 /// preallocated proposed audio dedup state and the consumption cursors. All
 /// bytes and counts are checked and staging state allocated before any owner
 /// mutates; the final commit contains only infallible swaps.
-///
-/// The reservation also carries the staged input-projection replacement: the
-/// rebuilt survivor state is constructed and staged by `prepare`, and `commit`
-/// only swaps it into the owner — the commit path performs no staging
-/// allocation of its own, so it stays allocation-free by construction. A
-/// reservation carries the empty replacement until `with_staged_input` stages
-/// one; staging replaces, never appends.
 pub struct PublicationReservation {
     frame: Arc<PresentationFrame>,
     audio: AudioDedupDelta,
@@ -279,9 +241,6 @@ pub struct PublicationReservation {
 }
 
 impl PublicationReservation {
-    /// Crate-only construction: a reservation may only be built by the
-    /// assembly owner's checked `prepare` path, so no external forger can
-    /// bypass its validation and reach the commit critical section.
     pub(crate) fn try_new(
         frame: Arc<PresentationFrame>,
         audio: AudioDedupDelta,
@@ -296,9 +255,6 @@ impl PublicationReservation {
         })
     }
 
-    /// Stages the prebuilt input-projection replacement this reservation's
-    /// commit will swap in. The staged state is already a checked value, so
-    /// staging is total; it replaces any previously staged replacement.
     pub fn with_staged_input(mut self, staged: InputProjectionState) -> Self {
         self.staged_input = staged;
         self
@@ -320,21 +276,13 @@ impl PublicationReservation {
         &self.consume
     }
 
-    /// The staged input-projection replacement. Commit swaps this value into
-    /// the owner by move; it allocates nothing.
     pub fn staged_input(&self) -> &InputProjectionState {
         &self.staged_input
     }
 }
 
-/// The frozen serial assembly merge: entries sort by their retained
-/// `ProjectionOrder` (confirmed before local at the same sampled revision,
-/// observation revision/ordinal, then record ordinal) with the stable key as
-/// the final tiebreak, so topic vectors interleave by actual source order,
-/// never by parts order or equal source ticks. A duplicate stable record key
-/// or an over-limit total rejects. This is the checked double of the private
-/// assembly contract; each family assembler implements the same rule in its
-/// owning file.
+/// Merges ordered record vectors by `ProjectionOrder` with `StableRecordKey`
+/// as final tiebreak; rejects duplicate keys or totals exceeding `limit`.
 pub fn merge_ordered<R: Clone>(
     parts: Vec<Vec<OrderedRecord<R>>>,
     limit: usize,

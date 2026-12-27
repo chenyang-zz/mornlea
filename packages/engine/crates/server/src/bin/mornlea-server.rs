@@ -1,13 +1,5 @@
 #![deny(unsafe_code)]
 
-//! Opt-in Rust server binary: activation qualification and gameplay serve.
-//!
-//! Activation mode (default, with `--activation-manifest`) proves exclusive
-//! world ownership and answers the local control plane without running ticks.
-//! `--serve` enters the gameplay host: the binary only parses flags; assembly
-//! and 20 TPS pacing live in `server::runtime::serve`. Orderly
-//! shutdown releases the world lock exactly once.
-
 use server::core::contracts::{LoadedValue, SaveKey, ServerError};
 use server::runtime::serve::{ServeOptions, arm_stop_on_unix_signal, run as run_serve};
 use server::store::atomic_file::AtomicFiles;
@@ -20,20 +12,13 @@ use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
-/// Usage failures exit here; operational failures print one `FAIL <code>`
-/// line and exit `1` so the opt-in script can match the failure vocabulary.
 const USAGE_EXIT: i32 = 2;
 
-/// Second argument of every control `shutdown` request; larger values are
-/// refused before any state changes.
 const MAX_SHUTDOWN_DEADLINE_MS: u64 = 30_000;
 
-/// Control requests share one deadline across every read and reply so a
-/// slow client cannot monopolize the serial control owner.
 const CONTROL_TIMEOUT: Duration = Duration::from_millis(200);
 const MAX_CONTROL_REQUEST_BYTES: usize = 4096;
 
-/// Both local socket adapters retain the same bounded connection policy.
 trait ControlSocket: Read + Write {
     fn set_read_timeout(&self, timeout: Option<Duration>) -> std::io::Result<()>;
     fn set_write_timeout(&self, timeout: Option<Duration>) -> std::io::Result<()>;
@@ -82,7 +67,6 @@ fn fail(code: &str, detail: &str) -> ! {
     std::process::exit(1);
 }
 
-/// Takes the value following a flag; a missing value is a usage error.
 fn take_value(argv: &[String], index: &mut usize, flag: &str) -> String {
     *index += 1;
     argv.get(*index)
@@ -90,8 +74,6 @@ fn take_value(argv: &[String], index: &mut usize, flag: &str) -> String {
         .unwrap_or_else(|| usage_error(&format!("missing value for {flag}")))
 }
 
-/// Parses the frozen flag set; any other flag or a missing value is a usage
-/// error rather than an activation failure code.
 fn parse_args(argv: &[String]) -> Args {
     let mut world: Option<PathBuf> = None;
     let mut listen: Option<SocketAddr> = None;
@@ -155,8 +137,6 @@ fn load_manifest(path: &Path) -> serde_json::Value {
     manifest
 }
 
-/// Compares the canonical CLI world against the manifest binding; a mismatch
-/// proves the manifest names a different world, never a hash drift.
 fn check_world_binding(args: &Args, manifest: &serde_json::Value) -> PathBuf {
     let cli_world = args.world.canonicalize().unwrap_or_else(|_| {
         fail("invalid_manifest", "world path does not resolve");
@@ -177,8 +157,6 @@ fn check_world_binding(args: &Args, manifest: &serde_json::Value) -> PathBuf {
     cli_world
 }
 
-/// Records the stable file identity behind the acquired lock so a later
-/// resume can prove the lock file was never replaced mid-flight.
 fn lease_identity(world: &Path) -> String {
     let metadata = fs::metadata(world.join("world.lock"))
         .unwrap_or_else(|_| fail("writer_live", "lock file vanished after acquire"));
@@ -194,8 +172,6 @@ fn lease_identity(world: &Path) -> String {
     }
 }
 
-/// Atomically replaces the manifest record; the binary owns these fields
-/// only while it holds the world lock, the script owns them otherwise.
 fn store_manifest(path: &Path, manifest: &serde_json::Value) {
     let staged = path.with_extension(format!("tmp.{}", std::process::id()));
     let text = serde_json::to_string_pretty(manifest)
@@ -222,8 +198,6 @@ fn main() {
     if !world.join("world.meta").is_file() {
         fail("invalid_manifest", "world carries no stored metadata");
     }
-    // The game port is a reservation held for the process lifetime, never a
-    // served endpoint; gameplay transport stays a recorded limitation.
     let _game_port: std::net::TcpListener = match std::net::TcpListener::bind(args.listen) {
         Ok(listener) => listener,
         Err(_) => fail("activation_failed", "loopback game port is not bindable"),
@@ -231,8 +205,6 @@ fn main() {
     let _lease = match WorldLease::acquire(&world) {
         Ok(lease) => lease,
         Err(error) => {
-            // Contention refuses as a live writer; a lock alias refuses as
-            // an invalid world; any other I/O failure aborts activation.
             let code = match error {
                 ServerError::Io {
                     kind: std::io::ErrorKind::WouldBlock,
@@ -280,7 +252,6 @@ fn main() {
     serve_control(&args, &nonce, &mut files);
 }
 
-/// Gameplay serve entry: parse flags only; assembly lives in `runtime::serve`.
 fn serve_main(argv: &[String]) {
     let mut world: Option<PathBuf> = None;
     let mut listen: Option<SocketAddr> = None;
@@ -320,7 +291,6 @@ fn serve_main(argv: &[String]) {
     }
     let world = world.unwrap_or_else(|| usage_error("missing --world"));
     let listen = listen.unwrap_or_else(|| usage_error("missing --listen"));
-    // `--max-ticks` is optional: omit for production (run until SIGINT/SIGTERM).
     let _ = fs::create_dir_all(&world);
     let stop = Arc::new(AtomicBool::new(false));
     arm_stop_on_unix_signal(Arc::clone(&stop));

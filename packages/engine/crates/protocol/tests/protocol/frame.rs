@@ -1,27 +1,8 @@
-//! Caller-owned framing boundary for `protocol`.
-//!
-//! This suite pins the borrowed framing primitives the packet encoders build
-//! on: `read_frame_ref` borrows one bounded frame out of the caller's buffer
-//! without allocating, and `write_frame_into` publishes a complete frame into
-//! a caller-owned slice, leaving a short destination byte-for-byte unchanged.
-//! The allocating `read_frame` / `write_frame` wrappers stay the compatibility
-//! surface and must keep delegating to these paths, so the frame behaviour in
-//! `tests/runtime_contract.rs` and `tests/protocol/corpus.rs` remains the same
-//! contract seen from a different entry point.
-//!
-//! The boundary rules mirror the Go compatibility sources
-//! `packages/shared/network/codec/frame.go` and
-//! `packages/shared/network/codec/codec_primitives.go`: a canonical uvarint
-//! length prefix that excludes itself, a frame body inside
-//! `MAX_FRAME_BYTES`, and a packet ID that is itself a canonical uvarint.
-
 use protocol::{
     MAX_FRAME_BYTES, ProtocolError, decode_uvarint, encode_uvarint, read_frame, read_frame_ref,
     write_frame, write_frame_into,
 };
 
-/// A frame whose body is a two-byte packet ID varint and a one-byte payload,
-/// followed by trailing bytes the first record must not consume.
 const COALESCED_HEAD: [u8; 6] = [2, 0, 45, 2, 1, 46];
 
 #[test]
@@ -105,8 +86,6 @@ fn frame_ref_admits_the_maximum_body_and_rejects_one_more_byte() {
     let maximum = frame_with_body(MAX_FRAME_BYTES as usize);
     let admitted = read_frame_ref(&maximum).expect("maximum body length admits");
     assert_eq!(admitted.packet_id, 0);
-    // A two megabyte body needs a four-byte canonical length prefix, so the
-    // whole frame is the prefix plus the body.
     assert_eq!(admitted.consumed, 4 + MAX_FRAME_BYTES as usize);
     assert_eq!(admitted.payload.len(), MAX_FRAME_BYTES as usize - 1);
 
@@ -117,8 +96,6 @@ fn frame_ref_admits_the_maximum_body_and_rejects_one_more_byte() {
         "a body one byte above the ceiling must be refused"
     );
 
-    // A two-byte ID varint spends one payload byte, so the same ceiling is
-    // reached one byte earlier.
     let admitted_two_byte_id = frame_with_id_body(128, MAX_FRAME_BYTES as usize - 2);
     let frame = read_frame_ref(&admitted_two_byte_id).expect("maximum body with two byte id");
     assert_eq!(frame.packet_id, 128);
@@ -162,8 +139,6 @@ fn write_frame_into_publishes_a_canonical_frame_into_an_exact_window() {
     assert_eq!(written, 6);
     assert_eq!(dst, [5, 0x80, 0x01, 1, 2, 3]);
 
-    // A larger destination is written only in the exact frame prefix, so the
-    // caller's remaining bytes stay under the caller's control.
     let mut roomy = [0xa5u8; 9];
     let written = write_frame_into(128, &[1, 2, 3], &mut roomy).expect("roomy destination");
     assert_eq!(written, 6);
@@ -324,15 +299,6 @@ thread_local! {
     static ALLOCATIONS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
 }
 
-/// Counting allocator installed for this test binary.
-///
-/// Rust has no equivalent of Go's `testing.AllocsPerRun`, so a per-thread
-/// counter layered over the system allocator is the only way to observe the
-/// allocation behaviour of a caller-owned framing path. The counter is
-/// thread-local rather than global on purpose: cargo runs the cases in this
-/// binary in parallel, and a global counter would be polluted by the other
-/// cases. The TLS is `const` initialized, so reading it inside the allocator
-/// performs no lazy allocation and registers no destructor.
 struct CountingAllocator;
 
 fn allocation_count() -> usize {
@@ -376,7 +342,6 @@ static COUNTING_ALLOCATOR: CountingAllocator = CountingAllocator;
 
 #[test]
 fn borrowed_frame_read_does_not_allocate() {
-    // Warm up so a first-call lazy setup is never mistaken for a per-read cost.
     for _ in 0..8 {
         read_frame_ref(&COALESCED_HEAD).expect("warm up read");
     }
@@ -398,8 +363,6 @@ fn borrowed_frame_read_does_not_allocate() {
         "the borrowed frame read allocated {borrowed} times after warm-up"
     );
 
-    // The contrast keeps the zero-allocation claim honest: the allocating
-    // wrapper still publishes an owned payload, so the counter must observe it.
     let before = allocation_count();
     let (id, payload, used) = read_frame(&COALESCED_HEAD).expect("owning read");
     let owned = allocation_count() - before;
@@ -407,14 +370,10 @@ fn borrowed_frame_read_does_not_allocate() {
     assert_eq!((id, payload.as_slice(), used), (0, &[45][..], 3));
 }
 
-/// Builds a frame whose body length is exactly `body`, using a one-byte packet
-/// ID varint and the remaining bytes as payload.
 fn frame_with_body(body: usize) -> Vec<u8> {
     frame_with_id_body(0, body - 1)
 }
 
-/// Builds a frame with the given packet ID varint and `payload_len` payload
-/// bytes, so the body length is the ID varint plus the payload.
 fn frame_with_id_body(packet_id: u32, payload_len: usize) -> Vec<u8> {
     let id = encode_uvarint(packet_id);
     let body = id.len() + payload_len;

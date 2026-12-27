@@ -1,5 +1,3 @@
-//! Private, serialized filesystem owner and its bounded immutable handoff.
-
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::{Arc, mpsc};
 use std::thread::{self, JoinHandle};
@@ -21,7 +19,6 @@ pub(super) struct SaveResult {
     pub reservations: Vec<usize>,
 }
 
-/// Codec scratch travels with the backend; a background mailbox has no idle codec.
 pub(super) struct SaveExecutor {
     codec: ChunkCodec,
     scratch: Vec<u8>,
@@ -57,8 +54,6 @@ impl SaveExecutor {
                         .map_err(store_io_error)?;
                 }
             }
-            // Only the backend owner clones large bodies. Its echoed snapshots
-            // never replace the immutable request retained by the authority.
             let completion = backend.write(ticket, normalized);
             if completion.ticket != ticket {
                 return Err(internal("store completion ticket"));
@@ -159,7 +154,6 @@ impl Background {
                         } => {
                             let result =
                                 executor.save(&mut backend, ticket, &request, reservations);
-                            // The authority can unwrap its Arc as soon as the facts arrive.
                             drop(request);
                             let _ = reply.send(result);
                         }
@@ -232,8 +226,6 @@ impl Background {
         }
     }
 
-    /// A timed-out call retains this receiver. A same-kind retry consumes its
-    /// original result; a different barrier cannot overtake unresolved ownership.
     pub fn lifecycle(
         &mut self,
         kind: LifecycleKind,
@@ -291,7 +283,6 @@ impl Background {
             }
             if pending.outcome.is_none() {
                 match pending.reply.try_recv() {
-                    // Retain the result before waiting for owner destruction.
                     Ok(result) => pending.outcome = Some(result),
                     Err(mpsc::TryRecvError::Empty) => {
                         wait(deadline, kind.operation())?;
@@ -310,13 +301,9 @@ impl Background {
                     return Err(internal("store owner join"));
                 };
                 if !thread.is_finished() {
-                    // Close may have succeeded while backend destruction still
-                    // runs. Timeout keeps both that success and its owner handle.
                     wait(deadline, kind.operation())?;
                     continue;
                 }
-                // Joining a finished owner cannot wait on backend destruction.
-                // An unexpected exit retains the failed close boundary forever.
                 let joined = self
                     .thread
                     .take()
@@ -334,7 +321,6 @@ impl Background {
     }
 }
 
-/// Off-tick polling is bounded by host time, even with a stationary caller clock.
 pub(super) fn wait(deadline: Deadline, operation: Operation) -> Result<(), ServerError> {
     let remaining = deadline.instant().saturating_duration_since(Instant::now());
     if remaining.is_zero() {

@@ -1,9 +1,5 @@
 use super::*;
 
-/// A closed FIFO and a newly overflowing FIFO have different retirement owners.
-/// Encodes one packet with the protocol codec. A short buffer is resized to
-/// the length the codec reports. Any other codec refusal is the existing
-/// packet input error; this function does not choose a wire layout.
 pub(crate) fn encode_packet(
     codec: &mut ProtocolCodec,
     packet: &ServerPacket,
@@ -13,8 +9,6 @@ pub(crate) fn encode_packet(
         match codec.encode_server_into(packet, &mut buffer) {
             Ok(written) => {
                 buffer.truncate(written);
-                // Identity travels with the immutable publication bytes so
-                // every transport consumes the same canonical wire record.
                 return protocol::write_frame(packet.key().id, &buffer)
                     .map_err(|_| ServerError::InvalidInput { field: "packet" });
             }

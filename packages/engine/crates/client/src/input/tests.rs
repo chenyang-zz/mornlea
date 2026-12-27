@@ -2,11 +2,6 @@ use super::*;
 
 use crate::session::{ConfirmedMirror, ConfirmedMirrorParts};
 
-/// Sequence exhaustion is unreachable through the public surface — the
-/// journal bound caps one epoch at 256 issued sequences — so this guard
-/// drives the private counter directly: a batch whose sequence span would
-/// wrap returns `Capacity` and leaves every owner unchanged, never a
-/// wrapped zero sequence or an overflow.
 #[test]
 fn sequence_exhaustion_returns_capacity_without_mutation() {
     let epoch = SessionEpoch::try_new(1).expect("nonzero epoch");

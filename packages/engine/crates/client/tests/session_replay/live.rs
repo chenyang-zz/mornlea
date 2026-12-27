@@ -1,5 +1,3 @@
-//! The public endpoint over the real bounded memory transport and wire codecs.
-
 use std::{num::NonZeroU64, sync::Arc, time::Duration};
 
 use client::{

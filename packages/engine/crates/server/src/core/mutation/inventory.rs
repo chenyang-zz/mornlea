@@ -1,8 +1,5 @@
 use super::*;
 
-/// Consumes one item from the named hotbar slot (`core.Hotbar.Consume`,
-/// `packages/shared/core/item.go`): the slot must hold a positive count and
-/// the emptied slot becomes the canonical empty stack.
 pub(super) fn consume_hotbar_one(
     inventory: &InventoryRecord,
     slot: usize,
@@ -24,9 +21,6 @@ pub(super) fn consume_hotbar_one(
     Some(after)
 }
 
-/// Consumes one item from the first matching stack anywhere in the unified
-/// 36-slot inventory (`consumeFirstInventoryItem`,
-/// `packages/server/sim/entity/companion_placement.go`).
 pub(super) fn consume_first_item(
     inventory: &InventoryRecord,
     item: u16,

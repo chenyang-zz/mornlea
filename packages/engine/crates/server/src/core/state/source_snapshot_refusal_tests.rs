@@ -1,5 +1,3 @@
-// These boundary cases reuse the prepared session and real CPU owners of the parent test module.
-
 fn refusal_input() -> TickOutcome {
     let mut outcome = prepared_delta(vec![]);
     outcome.block_batches.clear();
@@ -7,7 +5,6 @@ fn refusal_input() -> TickOutcome {
 }
 
 fn refusal_bad_ready(state: &mut AuthorityState, key: ChunkKey) {
-    // Unchecked high terrain qualifies the network consumer, not native gameplay production.
     let ready = state.residents.ready.get_mut(&key).unwrap();
     ready.set_block(
         BlockPos::new(key.pos.x() * 16, 200, key.pos.z() * 16),

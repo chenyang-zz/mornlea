@@ -1,32 +1,5 @@
-//! Frozen MCP service over planning snapshots.
-//!
-//! The service is a stateless HTTP POST endpoint at a loopback `/mcp`
-//! listener speaking protocol `2025-11-25` for application `v1`, mirroring
-//! the Go `companionMCPService` in
-//! `packages/server/server/companion_mcp.go` with the outer validation order
-//! of `companion_mcp_outer.go`. There are no sessions, SSE streams, batches,
-//! or capabilities beyond the six frozen tools, which run in manifest order:
-//! `get_planning_context`, `list_affordances`, `inspect_inventory`,
-//! `find_visible_blocks`, `query_terrain`, and `validate_plan`. Tool input
-//! and output shapes are the exact checked-in schemas; the method contract
-//! never gains a key.
-//!
-//! Without an MCP SDK dependency the dispatch below implements the same
-//! observable surface: `initialize` pins the capability set and version,
-//! `notifications/initialized` answers 202 with an empty body, `tools/list`
-//! serves the manifest-ordered schemas, and `tools/call` returns one text
-//! content that is canonically equal to the structured content. Domain
-//! refusals carry `isError: false`; transport failures carry `isError: true`
-//! with a fixed payload and never echo the input. Every outer refusal is the
-//! exact `{"error":{"code":"..."}}` shape with no leak.
-//!
-//! Request bodies are capped at 256 KiB and wire responses at 160 KiB, both
-//! inclusive at the limit. Read-header, read, write, and idle timeouts are
-//! 5 s, 35 s, 35 s, and 5 s; connections serve exactly one request and then
-//! close, so there is no keep-alive idle state to time out. Closing shuts the
-//! registry first, then interrupts owned sockets and retires all connection
-//! and accept joins. A serve failure only settles the done channel and never
-//! touches the world.
+//! Stateless loopback HTTP `/mcp` service (protocol `2025-11-25`, app `v1`)
+//! over frozen planning snapshots.
 
 use std::collections::HashMap;
 use std::io::{Read, Write};
@@ -79,8 +52,7 @@ pub const MCP_ENDPOINT_PATH: &str = "/mcp";
 pub const MAX_MCP_REQUEST_BYTES: usize = 256 * 1024;
 /// Inclusive wire response cap, mirroring the manifest.
 pub const MAX_MCP_RESPONSE_BYTES: usize = 160 * 1024;
-/// Inclusive canonical cap for a `validate_plan` candidate, mirroring the
-/// planner bound the manifest pins.
+/// Inclusive canonical byte cap for a `validate_plan` candidate.
 pub const MAX_PLAN_INPUT_BYTES: usize = 64 * 1024;
 /// Header block budget including the request line.
 pub const MAX_MCP_HEADER_BYTES: usize = 16 * 1024;
@@ -90,21 +62,15 @@ pub const MCP_READ_HEADER_TIMEOUT: Duration = Duration::from_secs(5);
 pub const MCP_READ_TIMEOUT: Duration = Duration::from_secs(35);
 /// Response write budget per connection.
 pub const MCP_WRITE_TIMEOUT: Duration = Duration::from_secs(35);
-/// Idle budget; connections serve one request and close, so no keep-alive
-/// idle state exists beyond this documented value.
+/// Idle timeout budget (connections serve one request and close).
 pub const MCP_IDLE_TIMEOUT: Duration = Duration::from_secs(5);
 
-/// World block Y span all position fields share with the digest.
 const BLOCK_Y_MIN: i32 = -64;
 const BLOCK_Y_MAX: i32 = 320;
 
 fn invalid(field: &'static str) -> ServerError {
     ServerError::InvalidInput { field }
 }
-
-// ---------------------------------------------------------------------------
-// Embedded contract.
-// ---------------------------------------------------------------------------
 
 const MANIFEST_JSON: &str =
     include_str!("../../../../../../packages/contracts/companion-agent/mcp-v1/manifest.json");
@@ -122,12 +88,6 @@ fn constant_time_eq(left: &[u8], right: &[u8]) -> bool {
     diff == 0
 }
 
-// ---------------------------------------------------------------------------
-// HTTP service.
-// ---------------------------------------------------------------------------
-
-// The accept loop is the sole admission owner. Finished workers remain
-// charged until their actual join is collected; no historical record survives.
 const MAX_MCP_CONNECTIONS: usize = 16;
 
 struct ConnectionOwner {
@@ -228,9 +188,6 @@ impl McpService {
         loop {
             match self.inner.close_start.try_lock() {
                 Ok(mut started) => {
-                    // Mark this service frozen only after the shared registry
-                    // completes bounded cancellation under the same deadline.
-                    // A refused registry close leaves this barrier retryable.
                     if !*started {
                         self.inner.registry.close_until_shared(deadline)?;
                         *started = true;
@@ -248,7 +205,6 @@ impl McpService {
         {
             let connections = self.inner.connections.lock().unwrap();
             for owner in connections.iter() {
-                // Peer EOF and repeated shutdown do not make cleanup fail.
                 let _ = owner.shutdown.shutdown(Shutdown::Both);
             }
         }
@@ -324,9 +280,6 @@ impl ServiceInner {
                 .as_ref()
                 .is_some_and(|join| join.is_finished())
             {
-                // Finished-only joins cannot await tool execution. Settlement
-                // stays under the owner lock so empty also proves diagnostics
-                // were recorded before another close can observe retirement.
                 if owners[index].join.take().unwrap().join().is_err() {
                     self.record_diagnostic("mcp connection join");
                 }
@@ -340,8 +293,6 @@ impl ServiceInner {
     fn admit(self: &Arc<Self>, stream: TcpStream) {
         let mut owners = self.connections.lock().unwrap();
         self.retire_finished(&mut owners);
-        // Closing sets the flag before taking this lock; every earlier
-        // admission is inserted before close interrupts its shutdown handle.
         if self.closing.load(Ordering::SeqCst) || owners.len() == MAX_MCP_CONNECTIONS {
             return;
         }

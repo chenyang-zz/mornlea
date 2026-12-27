@@ -1,5 +1,3 @@
-//! Deterministic random-world replay against the source sampler.
-
 use domain::{BlockPos, ChunkPos, Dimension, Season, Weather, WorldState, WorldStateParts};
 use server::contracts::{
     ChunkKey, EnvironmentState, FixtureState, PhaseReport, RuleCall, RuleEffect, RulePhase,

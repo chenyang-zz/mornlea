@@ -1,7 +1,6 @@
 use super::*;
 
 impl ActorId {
-    /// The kind this identity names, used to reject a kind/identity mismatch.
     pub fn kind(&self) -> ActorKind {
         match self {
             ActorId::RemotePlayer(_) => ActorKind::RemotePlayer,
@@ -15,7 +14,6 @@ impl ActorId {
 }
 
 impl ActorDetail {
-    /// The kind this detail variant belongs to.
     pub fn kind(&self) -> ActorKind {
         match self {
             ActorDetail::RemotePlayer { .. } => ActorKind::RemotePlayer,

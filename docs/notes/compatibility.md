@@ -1,6 +1,6 @@
 ---
 doc_id: compatibility-guide
-doc_revision: 2026-12-24.2
+doc_revision: 2026-12-26.1
 language: en
 counterpart: compatibility.zh.md
 ---
@@ -14,12 +14,12 @@ counterpart: compatibility.zh.md
 
 | Contract | Current version | Authoritative source constant |
 |---|---|---|
-| benchmark scenario | v23 | `packages/client/cmd/mornlea/benchmark/benchmark.go` `scenarioVersion` |
+| benchmark scenario | v23 | `testdata/godot-pilot/baseline-manifest.json` `benchmark_scenario_version` |
 
 ## Wire protocol
 
 - The wire protocol uses a single unversioned current layout during development, with no protocol version number or version-negotiation handshake (`packages/engine/crates/protocol/src/registry.rs`). Connections start directly with `LoginStart` and receive `LoginSuccess` or `LoginReject`. Build and replace server and client binaries together, with no downgrade decoding.
-- `PlayerState` uses the 98-byte Horizon float progress and cooldown fields (`mining_state`, `target`, `mining_progress`, `mining_harvestable`, `mining_destroy_delay`). Earlier historical per-version semantics remain in `packages/shared/network/protocol/packet.go`.
+- `PlayerState` uses the 98-byte Horizon float progress and cooldown fields (`mining_state`, `target`, `mining_progress`, `mining_harvestable`, `mining_destroy_delay`). Earlier historical per-version semantics are recorded in the historical section below.
 - `PassiveState` uses a 37-byte record layout without a grazing flag (`packages/engine/crates/protocol/src/passive/state.rs`).
 - Clients only declare input intent and the server performs all authoritative resolution. `SaturationZero` is a transient hint bit that is never saved; saturation and exhaustion values are server-only quantities with no wire field. `DayPhaseOffset` is persisted only through world metadata, never in player saves.
 
@@ -66,14 +66,14 @@ For a disposable run, place the world copy and backup in separate directories un
 
 ## Embedded default texture pack
 
-- The embedded default pack is a Pastelcraft subset (MIT, by XradicalD, version `Pastelcraft 1.21.11 [R21]`; source, rename mapping, and per-file hashes are in `ATTRIBUTION.md`/`PROVENANCE.json` under `packages/client/assets/packs/pastelcraft/`), replacing the earlier Pixel Perfection subset (CC BY-SA 4.0). The beef icon still uses OpenGameArt `16x16 Food` (CC0), and cow hide and head remain procedural pixels.
+- The embedded default pack is a Pastelcraft subset (MIT, by XradicalD, version `Pastelcraft 1.21.11 [R21]`; source, rename mapping, and per-file hashes are in `ATTRIBUTION.md`/`PROVENANCE.json` under `assets/packs/pastelcraft/`), replacing the earlier Pixel Perfection subset (CC BY-SA 4.0). The beef icon still uses OpenGameArt `16x16 Food` (CC0), and cow hide and head remain procedural pixels.
 - Slot names (`textures/<name>.png`), the `pack.json` contract (`format=1`), the 16×16/≤64KiB whole-pack rejection semantics, and procedural fallback for missing slots are unchanged; user-directory overrides still apply per slot name.
 - `openspec/specs` needed no change for the reskin: the `texture-pack-loading` behavioral contract is unchanged, and only the pixel content of the default pack changed (synchronized when the owning change's delta spec took effect and was archived).
 
 ## Benchmark report compatibility
 
-- The current benchmark producer scenario version is in the matrix above. The fixed input remains seven remote players, zero companions, and no injected chat, in a test world without water or farming blocks. A scenario version change records a change to the measured process itself (HUD fixed upload layout and reserved-surface worst case, per-frame instance prefix bytes, HUD atlas columns, stable block and mesh registry, worldgen ABI, authoritative tick workload, and similar); performance numbers are comparable only within one scenario version. Per-version reasons are in the comment at `scenarioVersion` in `packages/client/cmd/mornlea/benchmark/benchmark.go` and in the [performance baseline](perf-baseline.md).
-- Reports from older scenario versions remain readable for same-version comparison. Cross-scenario comparison accepts only the single explicit migration allowed by `packages/tools/perfcheck/compare.go`, currently `--allow-scenario-upgrade 22:23`; earlier migration authorizations are retired and kept only as archive evidence.
+- The current benchmark producer scenario version is in the matrix above (`testdata/godot-pilot/baseline-manifest.json` `benchmark_scenario_version`). The fixed input remains seven remote players, zero companions, and no injected chat, in a test world without water or farming blocks. A scenario version change records a change to the measured process itself (HUD fixed upload layout and reserved-surface worst case, per-frame instance prefix bytes, HUD atlas columns, stable block and mesh registry, worldgen ABI, authoritative tick workload, and similar); performance numbers are comparable only within one scenario version. Per-version reasons are recorded in the [performance baseline](perf-baseline.md).
+- Reports from older scenario versions remain readable for same-version comparison. The legacy Go benchmark comparator has been retired; historical cross-scenario upgrade authorizations are kept only as archive evidence.
 - Cross-transport comparison requires both sides to have the same scenario version and `git_commit`; otherwise it is rejected.
 - Performance numbers are recorded only and do not change the exit status; report structure, source identity, real overflow, data loss, and I/O errors remain hard failures.
 

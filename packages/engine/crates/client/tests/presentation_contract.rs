@@ -1,7 +1,3 @@
-//! The registered presentation contract target: the geometry and preparation
-//! port cases plus the family provider test modules reserved by the contract
-//! landing.
-
 #![allow(dead_code)]
 
 #[path = "support/mod.rs"]

@@ -1,12 +1,3 @@
-//! Companion memory ownership: commit fencing, epoch advance, and shutdown
-//! finalization.
-//!
-//! Expected values mirror the Go authority in
-//! `packages/server/server/companion_dialogue.go` (`applyMemoryCommitOutcome`
-//! echoes epoch and operation with `committedRevision == baseRevision + 1`,
-//! errors re-arm reconcile for the same operation, and shutdown retries
-//! pending memory work under a fresh context per attempt).
-
 #[path = "agent_memory_authority.rs"]
 mod authority;
 
@@ -26,8 +17,6 @@ use server::contracts::{
     MemoryState, NamespaceId, OperationId, ReconcileResponse, ServerError,
 };
 
-/// Step clock the harness holds fixed so every deadline comparison is
-/// deterministic.
 struct StepClock {
     now: Mutex<Instant>,
 }
@@ -74,9 +63,6 @@ fn request_id(tag: u8) -> AgentRequestId {
     AgentRequestId::try_from_bytes(uuid(tag)).unwrap()
 }
 
-/// Scripted `AgentHandle` double: FIFO poll script, observed submits, and an
-/// optional park gate holding one request in `Pending` until released.
-/// Interior mutability shares every observation with the owner under test.
 #[derive(Clone)]
 struct ScriptAgent {
     state: Arc<ScriptState>,
@@ -284,8 +270,6 @@ fn commit_response(epoch: u64, op_tag: u8, revision: u64) -> AgentResponse {
     })
 }
 
-/// An unknown commit keeps the same operation reserved and retries it
-/// identically; a fenced commit finally applies with `revision == base + 1`.
 #[test]
 fn unknown_commit_same_operation() {
     let (_start, clock) = StepClock::start();
@@ -337,9 +321,6 @@ fn unknown_commit_same_operation() {
     assert!(owner.reservation(companion()).is_none());
 }
 
-/// Commit and delete responses are fenced by epoch, operation, and revision:
-/// a wrong epoch or a skipped revision changes nothing, delete advances the
-/// epoch by exactly one, and the old epoch can never resurrect memory.
 #[test]
 fn epoch_and_revision_fence() {
     let (_start, clock) = StepClock::start();
@@ -401,8 +382,6 @@ fn epoch_and_revision_fence() {
     assert_eq!(mirror.epoch, 2);
     assert_eq!(mirror.tombstone, Some(operation(61)));
 
-    // The old epoch cannot resurrect memory: an epoch-1 commit has no
-    // reservation to apply to, and an epoch-1 reconcile is fenced.
     assert!(
         owner.commit(companion(), request_id(54)).is_err(),
         "commit after delete submits"
@@ -429,9 +408,6 @@ fn epoch_and_revision_fence() {
     assert_eq!(mirror.epoch, 2);
 }
 
-/// Shutdown finalization retries pending memory work under a fresh context
-/// per attempt: the first attempt times out with the operation retained, and
-/// the second attempt completes it.
 #[test]
 fn shutdown_reconcile_fresh_context() {
     let (start, clock) = StepClock::start();
@@ -564,9 +540,6 @@ fn pending_memory_retains_delete_intent_after_rpc_retirement() {
     }
 }
 
-/// Reconcile backoff waits `1, 2, 4, 8, 16, 32` ticks capped: consecutive
-/// failures arm the wait, ticks count it down, and later companions still
-/// converge in the same batch.
 #[test]
 fn reconcile_retry_backoff_schedule() {
     assert_eq!(
@@ -717,8 +690,6 @@ fn memory_retirement_refusal_bounds_requests_then_reaps() {
 
 struct EchoMemoryWire;
 
-/// A real lease worker panics on its first commit; later RPCs use the normal
-/// echo wire so semantic retry and join cleanup must both finish.
 struct PanicOnceMemoryWire {
     panic_commit: std::sync::atomic::AtomicBool,
     commits: Mutex<Vec<server::contracts::CommitRequest>>,
@@ -801,7 +772,6 @@ fn finalizer_reaps_panicked_commit_after_semantic_retry() {
     ));
     assert_eq!(owner.reservation(companion()), Some(&reserved));
     assert_eq!(agent.retained_requests(), 0);
-    // The first panic join reports its error after removing the actual slot.
     assert_eq!(owner.pending().outstanding, 2);
     let deadline = Deadline::at(start + Duration::from_secs(1));
     owner.begin_attempt(deadline).unwrap();
@@ -1618,7 +1588,6 @@ fn finalizer_malformed_delete_remains_owned_and_retries_original_transition() {
     owner
         .delete(companion(), request_id(50), operation(61))
         .unwrap();
-    // The wrong response lane cannot settle a retained deletion.
     script.state.terminals.lock().unwrap().insert(
         request_id(50),
         AgentPoll::Completed(commit_response(1, 60, 1)),

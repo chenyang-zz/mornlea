@@ -1,6 +1,6 @@
 ---
 doc_id: limitations-guide
-doc_revision: 2026-12-12.2
+doc_revision: 2026-12-26.1
 language: zh-CN
 counterpart: limitations.md
 ---
@@ -8,8 +8,8 @@ counterpart: limitations.md
 
 [English](limitations.md)
 
-- **平台**　默认图形客户端运行在 macOS 上。Linux amd64 构建提供无图形服务端。Godot 桌面端仍为[可选试验版](progress.zh.md)。
-- **桌面交互**　默认桌面客户端可放置门和床。[当前输入处理](../../packages/client/cmd/mornlea/app/app_input.go)尚未接通开关门、上床睡觉、用桶取放水和放置火把。
+- **平台**　Godot 桌面端（`apps/mornlea-godot/`）仅面向 macOS、Windows 和 Linux 桌面平台，当前阶段运行在纯 CPU 软件渲染模式。Rust 无图形服务端（`packages/engine/crates/server`）当前仅接受回环地址。见[开发进展](progress.zh.md)。
+- **桌面交互**　Godot 桌面端各功能的交互覆盖仍在持续补齐，部分生存操作（如开关门、上床睡觉、用桶取放水或放置火把）尚未全部接通到桌面输入路径。
 - **联机**　[局域网服务端](lan-server.zh.md)最多支持八人，没有认证、加密或服务器浏览器。连接需指定地址并使用兼容的[协议](compatibility.zh.md)。
 - **世界**　已有区块保留存档内容。修改种子不会重新生成现有世界。回退旧版本可能需要恢复升级前的备份。
 - **伙伴**　[可选服务](configuration.zh.md)在服务端主机上独立运行。同一世界最多四个伙伴，伙伴服务无权直接写入世界。

@@ -46,7 +46,6 @@ fn held_mining_contract_missing_basis_and_release() {
 
 #[test]
 fn held_mining_contract_derived_write_keeps_wire_error_trusted() {
-    // This invalid replacement executes the derived-construction seam only.
     let pos = BlockPos::new(0, 65, 0);
     let observed =
         BlockObservation::try_new(chunk_key(Dimension::OVERWORLD, pos), 1, 1, pos, 2).unwrap();

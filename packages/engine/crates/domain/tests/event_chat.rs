@@ -1,36 +1,8 @@
-//! Chat event contracts for `domain`.
-//!
-//! The Go baseline is the `protocol.ChatEvent` validator in
-//! `packages/shared/network/protocol`, which publishes the chat addressing
-//! facts an authoritative session confirms for one player. The validator
-//! admits exactly sixteen legal branch shapes: the accepted command, the
-//! four rejections (malformed format, unknown companion, queue full, not
-//! following), the five plain task facts (started, progress, completed,
-//! timed out, stopped), the five failure reasons inside the failed task
-//! fact, and the companion speech line.
-//!
-//! This crate closes that surface as a semantic union: every accepted wire
-//! combination has exactly one `ChatBody` variant, and every illegal
-//! cross-field combination the Go validator rejects — speech on a
-//! non-speech branch, a command on speech or malformed format, a leaked
-//! companion identity on malformed format or unknown companion — has no
-//! constructible state at all, because the variant field lists are the
-//! rule. Raw invalid kind and reason bytes stay corpus-adapter concerns:
-//! no type here exposes an enum number or an `Unknown` member.
-//!
-//! Absence is the variant shape, never a zero identity: the malformed
-//! format branch carries nothing, the unknown companion branch keeps only
-//! the target name, and `CompanionId` itself rejects the zero UUID. The
-//! event carries no routing recipient, publish tick, reason byte or
-//! command sequence; its event id names the chat acknowledgment itself,
-//! and a chat command travels through its own FIFO with no sequence.
-
 use domain::{
     ChatBody, ChatEvent, ChatEventParts, CommandText, CompanionId, CompanionName, CompanionSpeaker,
     DisplayName, DomainError, PlayerId, SpeechText, TaskFailure, TaskState,
 };
 
-/// The seed player identity: the same UUIDv4 the frozen chat corpus carries.
 fn player_id() -> PlayerId {
     PlayerId::try_from_bytes([
         0x00, 0x11, 0x22, 0x33, 0x44, 0x55, 0x46, 0x77, 0x88, 0x99, 0xaa, 0xbb, 0xcc, 0xdd, 0xee,
@@ -39,8 +11,6 @@ fn player_id() -> PlayerId {
     .expect("the identity is a valid UUIDv4")
 }
 
-/// The seed companion identity: the same UUIDv4 the frozen chat corpus
-/// carries.
 fn companion_id() -> CompanionId {
     CompanionId::try_from_bytes([
         0x22, 0x33, 0x44, 0x55, 0x46, 0x67, 0x48, 0x89, 0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff, 0x00,
@@ -70,7 +40,6 @@ fn speaker() -> CompanionSpeaker {
     CompanionSpeaker::new(companion_id(), companion_name())
 }
 
-/// One admitted chat event around a body.
 fn chat_event(body: ChatBody) -> ChatEvent {
     ChatEvent::try_new(ChatEventParts {
         event_id: 7,
@@ -81,7 +50,6 @@ fn chat_event(body: ChatBody) -> ChatEvent {
     .expect("a nonzero event with checked parts is admitted")
 }
 
-/// The task fact body for one lifecycle state.
 fn task_body(state: TaskState) -> ChatBody {
     ChatBody::Task {
         companion: speaker(),
@@ -90,9 +58,6 @@ fn task_body(state: TaskState) -> ChatBody {
     }
 }
 
-/// The sixteen legal branch shapes as one closed classification, so the
-/// exhaustive match over `ChatBody`, `TaskState` and `TaskFailure` below is
-/// forced by the compiler and a variant added later fails to compile here.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Branch {
     Accepted,
@@ -113,11 +78,6 @@ enum Branch {
     Speech,
 }
 
-/// Classifies one body into the sixteen legal branch shapes.
-///
-/// The match is exhaustive over all three closed enums without a wildcard,
-/// so it is the complete proof that the union unfolds into exactly these
-/// branches.
 fn classify(body: &ChatBody) -> Branch {
     match body {
         ChatBody::Accepted { .. } => Branch::Accepted,
@@ -143,8 +103,6 @@ fn classify(body: &ChatBody) -> Branch {
     }
 }
 
-/// Builds the sixteen legal branch shapes the Go chat validator admits, one
-/// event each, in the order the frozen corpus enumerates them.
 fn sixteen_legal_events() -> Vec<ChatEvent> {
     vec![
         chat_event(ChatBody::Accepted {
@@ -184,10 +142,6 @@ fn sixteen_legal_events() -> Vec<ChatEvent> {
 
 #[test]
 fn chat_event_rejects_zero_event_id() {
-    // A zero event id names no chat acknowledgment at all, exactly as the
-    // Go `ChatEvent.Validate` gate rejects `EventID == 0` before any branch
-    // rule runs. The rejection leaves the checked player fields and the
-    // body untouched because there is nothing to rewrite.
     let rejected = ChatEvent::try_new(ChatEventParts {
         event_id: 0,
         player_id: player_id(),
@@ -200,10 +154,6 @@ fn chat_event_rejects_zero_event_id() {
 
 #[test]
 fn chat_event_keeps_player_identity_name_and_nonzero_id() {
-    // The event owns the issuing player's checked identity and name plus
-    // its own acknowledgment id, reading them back exactly as submitted:
-    // no field is normalized, reordered or re-derived, and the largest id
-    // stays publishable because only zero is the absent form.
     let event = chat_event(ChatBody::Accepted {
         companion: speaker(),
         command: command(),
@@ -227,13 +177,6 @@ fn chat_event_keeps_player_identity_name_and_nonzero_id() {
 
 #[test]
 fn chat_body_constructs_accepted_invalid_format_unknown_companion_queue_full_and_not_following() {
-    // The addressing branches. Accepted, QueueFull and NotFollowing carry
-    // the full companion speaker plus the command so the issuing player can
-    // match the outcome to the exact instruction; the malformed-format
-    // branch carries nothing at all because no addressing happened; and the
-    // unknown-companion branch keeps only the target name so the player can
-    // check the spelling. Each shape is read back through the variant's own
-    // fields, so a field a later node adds or removes fails to compile here.
     let accepted = chat_event(ChatBody::Accepted {
         companion: speaker(),
         command: command(),
@@ -284,9 +227,6 @@ fn chat_body_constructs_accepted_invalid_format_unknown_companion_queue_full_and
 
 #[test]
 fn chat_task_state_constructs_started_progress_completed_timed_out_and_stopped() {
-    // The five plain task facts restate the player's original command with
-    // the full companion speaker, exactly as the Go task fact kinds admit
-    // them: each state round-trips through the `Task` variant unchanged.
     for state in [
         TaskState::Started,
         TaskState::Progress,
@@ -311,10 +251,6 @@ fn chat_task_state_constructs_started_progress_completed_timed_out_and_stopped()
 
 #[test]
 fn chat_task_failure_constructs_all_five_reasons() {
-    // The five failure reasons the Go `validTaskFailReason` predicate
-    // admits, which ride only inside `TaskState::Failed`: each reason
-    // round-trips with the companion and the restated command intact, and
-    // the exhaustive match over the reason has no wildcard arm.
     for failure in [
         TaskFailure::PlannerUnavailable,
         TaskFailure::InvalidPlan,
@@ -336,10 +272,6 @@ fn chat_task_failure_constructs_all_five_reasons() {
 
 #[test]
 fn chat_body_constructs_speech_separately_from_command() {
-    // Speech is the only branch carrying model-generated text, and its
-    // slot is a different checked type from the command: the two cannot be
-    // swapped by construction, and the branch binds `text` alone with no
-    // command field to read.
     let event = chat_event(ChatBody::Speech {
         companion: speaker(),
         text: speech(),
@@ -354,10 +286,6 @@ fn chat_body_constructs_speech_separately_from_command() {
 
 #[test]
 fn chat_union_has_exactly_sixteen_legal_branch_shapes() {
-    // The sixteen events built from the frozen corpus shapes classify into
-    // the sixteen closed branches, each occurring exactly once: the union
-    // unfolds into exactly the accepted wire surface with no extra branch
-    // and no missing one.
     let events = sixteen_legal_events();
     assert_eq!(events.len(), 16);
 
@@ -393,11 +321,6 @@ fn chat_union_has_exactly_sixteen_legal_branch_shapes() {
 
 #[test]
 fn chat_union_never_uses_zero_companion_identity_as_absence() {
-    // Absence is the variant shape, never a zero identity: the two branches
-    // that speak to an absent companion construct with no companion value
-    // at all, and the zero UUID cannot produce a `CompanionId` in the first
-    // place, so no constructor can smuggle an absent speaker into a
-    // companion-bearing branch.
     assert_eq!(
         CompanionId::try_from_bytes([0; 16]),
         Err(DomainError::InvalidIdentity)
@@ -440,11 +363,6 @@ fn chat_union_never_uses_zero_companion_identity_as_absence() {
 
 #[test]
 fn chat_union_cannot_store_command_and_speech_together() {
-    // The union carries exactly one text slot per branch, which the
-    // compiler enforces because no variant declares both fields: across the
-    // sixteen legal shapes, thirteen command branches bind `command` and
-    // can see no `text`, the single speech branch binds `text` and can see
-    // no `command`, and the two bare branches carry no text at all.
     let events = sixteen_legal_events();
     let mut command_slots = 0;
     let mut speech_slots = 0;
@@ -476,13 +394,6 @@ fn chat_union_cannot_store_command_and_speech_together() {
 
 #[test]
 fn chat_event_has_no_recipient_tick_reason_byte_or_command_sequence() {
-    // The parts literal names exactly the event id, the player identity,
-    // the player name and the body, so a routing recipient, a publish tick,
-    // a raw reason byte or a command sequence a later node adds fails to
-    // compile here. Reading back exercises exactly the four frozen
-    // getters, and the event id is the chat acknowledgment itself rather
-    // than a `CommandEnvelope` sequence, because a chat command travels
-    // through its own FIFO with no sequence at all.
     let event = chat_event(ChatBody::Accepted {
         companion: speaker(),
         command: command(),

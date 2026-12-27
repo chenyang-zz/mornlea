@@ -1,15 +1,3 @@
-//! The owned C2 semantic records, the checked family frame representation
-//! and the frame validator.
-//!
-//! Every family record carries one shared checked header; every `Option` is a
-//! tagged value, never a magic zero; and `validated_size` counts the entire
-//! owned payload once per family and once per frame. The validator belongs to
-//! this contract landing: it rejects a family count above the frozen ceiling
-//! and a total above the frozen frame cap, mixed epoch or revision, duplicate
-//! family keys, incompatible layout versions and revision-zero frames that
-//! carry world records, before one immutable `Arc` is swapped. The real
-//! assembler and the atomic swap are a later serial provider.
-
 use crate::prediction::MiningFeedback;
 use domain::{ChatBody, MiningState, PlayerId};
 
@@ -71,7 +59,6 @@ pub struct InputRecord {
     receipt: InputReceiptState,
 }
 
-/// The terrain material class of one published section or tile.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum TerrainMaterial {
     Opaque,
@@ -94,7 +81,6 @@ pub struct TerrainRecord {
     resource: Option<PreparedResourceKey>,
 }
 
-/// The closed actor kind set, in contract variant order.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub enum ActorKind {
     RemotePlayer,
@@ -117,8 +103,8 @@ pub enum ActorId {
     Companion(domain::CompanionId),
 }
 
-/// The actor dimension. Typed F1 actor dimensions are `Known`; the accepted
-/// drop identity deliberately carries an open raw dimension that is never
+/// The actor dimension. Typed actor dimensions are `Known`; the drop
+/// identity deliberately carries an open raw dimension that is never
 /// silently coerced into a known world.
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub enum ActorDimension {
@@ -186,9 +172,6 @@ pub struct PlayerViewRecord {
     eye_height: f32,
 }
 
-/// The `inventory-ui@1` record: the closed checked view payloads replace any
-/// loose optional-field combination. Token/revision ownership and item
-/// conservation stay in server authority.
 #[derive(Clone, Debug, PartialEq)]
 pub struct InventoryUiRecord {
     header: RecordHeader,
@@ -197,15 +180,12 @@ pub struct InventoryUiRecord {
     outcome: Option<UiOutcome>,
 }
 
-/// The `world-ui@1` record: one accepted revision per complete source
-/// observation, with bounded display text.
 #[derive(Clone, Debug, PartialEq)]
 pub struct WorldUiRecord {
     header: RecordHeader,
     view: WorldUiView,
 }
 
-/// The audio cue category.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum AudioCueCategory {
     Ui,
@@ -227,7 +207,6 @@ pub struct AudioCueRecord {
     pitch: FinitePositive,
 }
 
-/// The lifecycle transition of one record.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum LifecycleTransition {
     Open,
@@ -267,7 +246,6 @@ pub struct FamilyFrame {
     records: FamilyRecords,
 }
 
-/// The closed family record vectors in logical family order.
 #[derive(Clone, Debug, PartialEq)]
 pub enum FamilyRecords {
     Session(Vec<SessionRecord>),
@@ -282,8 +260,6 @@ pub enum FamilyRecords {
     Diagnostics(Vec<DiagnosticRecord>),
 }
 
-/// The owned immutable presentation frame: the frozen layout version, the
-/// frame identity and the checked family entries.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PresentationFrame {
     layout_major: u16,
@@ -294,6 +270,5 @@ pub struct PresentationFrame {
     families: Vec<FamilyFrame>,
 }
 
-/// The frozen frame layout version this contract publishes.
 pub const FRAME_LAYOUT_MAJOR: u16 = 1;
 pub const FRAME_LAYOUT_MINOR: u16 = 0;

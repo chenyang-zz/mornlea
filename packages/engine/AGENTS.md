@@ -14,7 +14,7 @@
 
 - C entry points must contain panics and validate pointers, lengths, alignment, overlap and output capacity before dereferencing or writing.
 - A failed call must not leave partial output. Fixed capacities and overflow statuses are cross-language contracts.
-- ABI changes update the Rust export, its public header, the Go bridge and the boundary tests together.
+- ABI changes update the Rust export, its public header, and the boundary tests together.
 
 ## Local entry points
 

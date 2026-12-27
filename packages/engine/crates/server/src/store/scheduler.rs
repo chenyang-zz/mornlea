@@ -1,29 +1,4 @@
-//! Autosave scheduling layer over the durable store mailbox.
-//!
-//! [`AutosaveScheduler`] owns selection cadence, retry with backoff,
-//! backpressure hysteresis, unload retention and the deadline-bounded final
-//! flush. It composes with the accepted [`StoreMailbox`](super::mailbox::StoreMailbox):
-//! the scheduler selects snapshots through the frozen [`SaveAuthority`] seams
-//! and submits them, while the mailbox owns admission, tickets and the backend
-//! commit. The scheduler never encodes records and never touches disk.
-//!
-//! Tick discipline mirrors the Go persistence scheduler in
-//! `packages/server/server/persistence/world.go`. Each nonblocking
-//! [`StoreHandle::poll_tick`] drains ready completions first, then dispatches
-//! due retries, then urgent snapshots, then cadence-triggered autosave, and
-//! finally the metadata schedule; autosave stays active until dirty and
-//! in-flight both clear. Background saves execute on their owner as soon as
-//! dispatched. Flush waits for actual results; sync and close share that same
-//! serialized owner, and all three waits remain outside the tick.
-//!
-//! Ownership across the layers: the authority retains its dirty and in-flight
-//! accounting while submitted copies travel through the mailbox. A failed
-//! completion hands its originals back through [`AckReport::retry`], and the
-//! scheduler holds them as backoff cohorts; the authority entry stays
-//! in-flight meanwhile, so selection cannot submit a duplicate while the retry
-//! waits. A refused fresh submission returns through
-//! [`SaveAuthority::return_dirty`], matching the Go full-queue release. A
-//! refused retry dispatch keeps its cohort untouched with no attempt advance.
+//! Autosave scheduling layer over [`StoreMailbox`](super::mailbox::StoreMailbox).
 
 use domain::PlayerId;
 use std::collections::HashMap;
@@ -38,10 +13,7 @@ use crate::core::shutdown::flush_phase;
 use crate::core::state::AuthorityState;
 use crate::store::mailbox::StoreMailbox;
 
-/// Checked scheduler tuning. Defaults follow the Go server configuration:
-/// autosave every six thousand ticks, retry base twenty ticks capped at twelve
-/// hundred, and backpressure entering at five hundred twelve mebibytes of
-/// estimated unsaved bytes.
+/// Checked autosave, retry backoff, and backpressure configuration.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct SchedulerConfig {
     autosave_interval: u64,
@@ -51,9 +23,7 @@ pub struct SchedulerConfig {
 }
 
 impl SchedulerConfig {
-    /// Checks the tuning before the scheduler allocates any retry state. A
-    /// zero cadence would fault the tick remainder, and an inverted retry range
-    /// would never back off, so both reject up front.
+    /// Validates tuning: cadence must be nonzero and retry base must not exceed maximum.
     pub fn try_new(
         autosave_interval: u64,
         retry_base_ticks: u64,
@@ -100,9 +70,7 @@ impl Default for SchedulerConfig {
     }
 }
 
-/// Retry backoff in ticks: the base doubles per attempt with a cap-before-double
-/// ceiling, mirroring the Go retry delay. The cap check precedes the doubling
-/// so a large base can never overflow past the maximum.
+/// Exponential retry backoff in ticks, capped before doubling to prevent overflow.
 pub fn retry_delay(base: u64, maximum: u64, attempt: u32) -> u64 {
     let mut delay = base;
     let mut step: u32 = 1;
@@ -116,10 +84,8 @@ pub fn retry_delay(base: u64, maximum: u64, attempt: u32) -> u64 {
     delay.min(maximum)
 }
 
-/// Backpressure hysteresis over estimated unsaved bytes, mirroring the Go
-/// boundary: enter at or above the ceiling, then stay until strictly below
-/// ninety percent. The exit threshold rounds up, so a ceiling of one hundred
-/// stays at ninety and exits at eighty-nine.
+/// Backpressure hysteresis over estimated unsaved bytes: enters at or above
+/// `ceiling` and exits strictly below 90% (rounded up).
 pub fn next_backpressure(current: bool, estimated_bytes: usize, ceiling: usize) -> bool {
     if !current {
         return estimated_bytes >= ceiling;
@@ -128,9 +94,6 @@ pub fn next_backpressure(current: bool, estimated_bytes: usize, ceiling: usize) 
     estimated_bytes >= threshold
 }
 
-/// One failed submission waiting for its backoff tick. Cohorts merge only with
-/// an equal attempt count and an equal deadline, so unrelated failures never
-/// share a dispatch.
 #[derive(Clone, Debug, PartialEq)]
 struct PendingRetry {
     id: u64,
@@ -139,10 +102,6 @@ struct PendingRetry {
     snapshots: Vec<OwnedSnapshot>,
 }
 
-/// Fixed metadata schedule: the committed sequence, the pending flag, at most
-/// one in-flight submission, and the failure count with its next retry tick.
-/// The target always comes from [`SaveAuthority::try_metadata_snapshot`], never
-/// from a wall clock.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 struct MetadataSchedule {
     committed: u64,
@@ -152,8 +111,6 @@ struct MetadataSchedule {
     next_retry: u64,
 }
 
-/// How one tracked submission was dispatched, so its completion routes to the
-/// retry cohorts or the metadata schedule.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum TrackedKind {
     Fresh,
@@ -167,8 +124,7 @@ struct TrackedSubmit {
     kind: TrackedKind,
 }
 
-/// Scheduling layer over the durable store mailbox. See the module docs for
-/// the tick order and the ownership split with the authority.
+/// Autosave, retry, backpressure, and flush scheduler over [`StoreMailbox`].
 pub struct AutosaveScheduler<B: DiskBackend> {
     store: StoreMailbox<B>,
     config: SchedulerConfig,
@@ -183,8 +139,6 @@ pub struct AutosaveScheduler<B: DiskBackend> {
 }
 
 impl<B: DiskBackend> AutosaveScheduler<B> {
-    /// Builds the scheduler over an accepted mailbox. The configuration check
-    /// runs before any retry state allocates.
     pub fn try_new(config: SchedulerConfig, store: StoreMailbox<B>) -> Result<Self, ServerError> {
         let _ = SchedulerConfig::try_new(
             config.autosave_interval,
@@ -212,27 +166,22 @@ impl<B: DiskBackend> AutosaveScheduler<B> {
         self.store.drive_workers()
     }
 
-    /// Whether the cadence-triggered autosave still has work to drain.
     pub fn autosave_active(&self) -> bool {
         self.autosave_active
     }
 
-    /// Whether estimated unsaved bytes hold the backpressure latch.
     pub fn backpressured(&self) -> bool {
         self.backpressured
     }
 
-    /// Chunk-load admission slots for the automatic source acquisition caller.
     pub(crate) fn source_chunk_slots(&self) -> Result<usize, ServerError> {
         self.store.source_chunk_slots()
     }
 
-    /// Retry cohorts waiting for their backoff tick.
     pub fn pending_retry_jobs(&self) -> usize {
         self.pending.len()
     }
 
-    /// Attempt count and deadline of each waiting cohort, in dispatch order.
     pub fn pending_retry_state(&self) -> Vec<(u32, u64)> {
         let mut order: Vec<&PendingRetry> = self.pending.iter().collect();
         order.sort_by_key(|cohort| (cohort.next_tick, cohort.id));
@@ -242,17 +191,14 @@ impl<B: DiskBackend> AutosaveScheduler<B> {
             .collect()
     }
 
-    /// Submissions the scheduler dispatched and has not drained yet.
     pub fn tracked_submits(&self) -> usize {
         self.tracked.len()
     }
 
-    /// Most recent scheduling or completion failure, if any.
     pub fn last_error(&self) -> Option<ServerError> {
         self.last_error
     }
 
-    /// Whether a metadata target waits for dispatch or retry.
     pub fn metadata_pending(&self) -> bool {
         self.metadata.pending
     }

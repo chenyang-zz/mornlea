@@ -1,6 +1,3 @@
-//! Foundation registration, identity, value-range, and semantic input/event
-//! contracts for `domain`.
-
 use std::fs;
 use std::path::PathBuf;
 
@@ -22,10 +19,6 @@ fn inventory_assigns_domain_families_to_this_crate() {
     let json = read_inventory();
     let owner = format!("\"eventual_owner\": \"mornlea_{}\"", env!("CARGO_PKG_NAME"));
     let count = json.matches(&owner).count();
-    // The frozen corpus grows one domain family per landed node, so the pinned
-    // set is the reconciliation point the assertion message names: a family the
-    // list does not name still fails, which is what keeps an unmerged row from
-    // passing silently.
     let families = [
         "domain.event",
         "domain.identity_values",
@@ -99,8 +92,6 @@ fn non_finite_input_rotation_is_rejected() {
         domain::LookAngles::try_new(0.0, f32::INFINITY).expect_err("infinite pitch must fail");
     assert_eq!(err, domain::DomainError::NonFiniteRotation);
 
-    // The grouped payload cannot be built around a non-finite rotation,
-    // because its parts carry an already-validated `LookAngles`.
     let err = domain::LookAngles::try_new(0.0, f32::NAN)
         .expect_err("NaN pitch must fail before any payload exists");
     assert_eq!(err, domain::DomainError::NonFiniteRotation);

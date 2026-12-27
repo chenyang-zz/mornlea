@@ -64,8 +64,6 @@ impl AtomicFiles {
             metadata_candidate: None,
             closed: false,
         };
-        // The world owner creates the root; this provider makes the players
-        // entry durable on both first open and a retry after a failed barrier.
         files.sync_directory(root)?;
         Ok(files)
     }
@@ -305,8 +303,6 @@ impl AtomicFiles {
                 durable: false,
             });
         }
-        // Publication has happened. Complete the parent barrier even if the
-        // after hook reports a fault; that fault still forbids acknowledgment.
         let after = self
             .io
             .boundary(IoFaultPoint::Rename, IoPhase::After)

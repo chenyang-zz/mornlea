@@ -70,13 +70,10 @@ impl PendingRestore {
         }
         let columns = spawn_columns(anchor, radius)?;
         let keys = spawn_chunk_keys(spawn_dimension, &columns)?;
-        // A consuming map can reuse the square-sized key buffer after deduplication.
-        // Retain a fresh allocation sized only to the sorted unique positions.
         let mut column_chunk_positions = Vec::with_capacity(keys.len());
         for key in keys {
             column_chunk_positions.push(key.pos);
         }
-        // Bound retained allocation independently of the caller's spare capacity.
         let mut owned_candidates = Vec::with_capacity(maximum);
         owned_candidates.extend_from_slice(&candidates);
         Ok(Self {
@@ -110,14 +107,10 @@ impl PendingRestore {
         keys.into_iter().collect()
     }
 
-    /// The exact captured subscription anchor column.
     pub(crate) fn subscription_anchor(&self) -> ChunkPos {
         self.anchor
     }
 
-    /// The column one unconsumed spawn site still waits on: only while the
-    /// scan is live, every restore candidate has been consumed and the next
-    /// column index stays within the captured spawn columns.
     pub(crate) fn spawn_wait_key(&self) -> Option<ChunkKey> {
         if self.completed
             || self.exhausted_revisions.is_some()
@@ -131,11 +124,6 @@ impl PendingRestore {
         })
     }
 
-    /// The squared chunk distance for one queried retained key: restore keys
-    /// measure to the centers of same-dimension candidates whose footprint
-    /// retains the key, spawn keys to the captured anchor in the spawn
-    /// dimension. The minimum of both, or none when the key is not retained
-    /// or the scan already completed.
     pub(crate) fn pending_distance_squared(&self, key: ChunkKey) -> Option<i64> {
         if self.completed {
             return None;
@@ -181,7 +169,6 @@ impl PendingRestore {
         while let Some(candidate) = self.candidates.get(self.next_restore).copied() {
             match candidate_chunks(candidate) {
                 Ok(keys) => self.restore_wanted.extend(keys),
-                // Unrepresentable horizontal geometry is an assessed invalid pose.
                 Err(ServerError::InvalidInput {
                     field: "actor_geometry",
                 }) => {}
@@ -245,7 +232,6 @@ impl PendingRestore {
             }
             self.next_column += 1;
         }
-        // Source keeps the earlier fallback across a Ready gap without revalidation.
         if let Some(best) = self.best {
             return Ok(self.activate(RestoreActivation {
                 dimension: self.spawn_dimension,
@@ -271,7 +257,6 @@ impl PendingRestore {
         Ok(RestoreProgress::Exhausted)
     }
 
-    /// Borrows only the captured anchor of a completed Player scan, without reassessment.
     pub(crate) fn player_reset_anchor(&self) -> Result<ChunkPos, ServerError> {
         if self.kind != RestoreKind::Player || !self.completed {
             return Err(ServerError::InvalidInput {

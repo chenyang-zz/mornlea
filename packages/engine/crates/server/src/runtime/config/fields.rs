@@ -1,7 +1,5 @@
 use super::*;
 
-/// Go `os.Getenv(name) != ""`. Names Go could never find (`=` or NUL) count
-/// as unset.
 pub(super) fn env_var_is_set(name: &str) -> bool {
     !name.is_empty()
         && !name.contains(['=', '\0'])
@@ -60,10 +58,6 @@ pub(super) const SIM_FIELDS: [&str; 12] = [
     "randomTicksPerSection",
     "eatingTicks",
 ];
-/// Go `applyGroups` for one numeric field: decode as `float64` (null is 0),
-/// clamp to the `Fields()` range with a warning, and hand back the clamped
-/// value for the caller's narrowing cast (Go `setFloat` truncates the same
-/// way). `None` means the key is absent and the default stays.
 pub(super) fn group_number(
     fields: &JsonObject,
     group: &str,
@@ -94,7 +88,6 @@ pub(super) fn apply_physics(
     fields: &JsonObject,
     warnings: &mut Vec<ConfigWarning>,
 ) -> Result<(), ConfigError> {
-    // Ranges from config.Fields() physics group (config.go:1435+).
     set_group_fields!(fields, "physics", warnings, parts,
         "eyeHeight" => eye_height: f32, 1.0, 2.2;
         "stepHeight" => step_height: f32, 0.0, 1.5;
@@ -134,9 +127,6 @@ pub(crate) fn invalid(field: impl Into<String>, detail: impl Into<String>) -> Co
         detail: detail.into(),
     }
 }
-/// Go `lookupCaseInsensitive` over a Go map: the exact key wins (last
-/// duplicate); otherwise one case-insensitive match. Several case-only
-/// matches are refused because Go's map iteration would pick one at random.
 pub(crate) fn lookup<'a>(
     obj: &'a JsonObject,
     key: &str,
@@ -166,8 +156,6 @@ pub(crate) fn lookup<'a>(
         keys,
     })
 }
-/// A `physics`/`sim`/`render` group: object, or `null` treated as present
-/// but empty (Go unmarshals it into a nil map).
 pub(super) fn group<'a>(
     obj: &'a JsonObject,
     name: &str,
@@ -183,8 +171,6 @@ pub(super) fn group<'a>(
         )),
     }
 }
-/// Go `json.Unmarshal` into `int`: integer literal within `int64`; `null`
-/// leaves the target unchanged (`None`).
 pub(crate) fn go_int(raw: &JsonValue, field: &str) -> Result<Option<i64>, ConfigError> {
     match raw {
         JsonValue::Null => Ok(None),
@@ -198,7 +184,6 @@ pub(crate) fn go_int(raw: &JsonValue, field: &str) -> Result<Option<i64>, Config
         )),
     }
 }
-/// Go `json.Unmarshal` into `bool`; `null` leaves the target unchanged.
 pub(super) fn go_bool(raw: &JsonValue, field: &str) -> Result<Option<bool>, ConfigError> {
     match raw {
         JsonValue::Null => Ok(None),
@@ -209,7 +194,6 @@ pub(super) fn go_bool(raw: &JsonValue, field: &str) -> Result<Option<bool>, Conf
         )),
     }
 }
-/// Go `json.Unmarshal` into a zeroed `float64`: `null` yields 0.
 pub(crate) fn go_f64(raw: &JsonValue, field: &str) -> Result<f64, ConfigError> {
     match raw {
         JsonValue::Null => Ok(0.0),
@@ -222,7 +206,6 @@ pub(crate) fn go_f64(raw: &JsonValue, field: &str) -> Result<f64, ConfigError> {
         )),
     }
 }
-/// Clamp like Go `applyGroups` and record the same warning it logs.
 pub(crate) fn warn_clamp(
     warnings: &mut Vec<ConfigWarning>,
     field: String,
@@ -240,7 +223,6 @@ pub(crate) fn warn_clamp(
     }
     clamped
 }
-/// Go warns about group keys outside `Fields()` (compared lowercase).
 pub(super) fn warn_unknown_group_fields(
     fields: &JsonObject,
     group: &str,

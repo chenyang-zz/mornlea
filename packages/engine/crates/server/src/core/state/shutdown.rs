@@ -1,11 +1,6 @@
-//! Test-support shutdown driver and its lifecycle ports.
 use super::*;
 
 impl AuthorityState {
-    /// Second shutdown entry used only by tests. Production shutdown goes
-    /// through [`crate::core::shutdown::shutdown`] alone. Compiles for this
-    /// crate's unit tests and for integration tests through the
-    /// `test-support` feature, never into a production build.
     #[cfg(any(test, feature = "test-support"))]
     pub fn drive_shutdown(
         &mut self,
@@ -87,8 +82,6 @@ impl AuthorityState {
             }
             ShutdownPhase::Freeze => {
                 let _ = self.freeze();
-                // Retain the lease while refusing planner work throughout
-                // memory finalization, including a timed-out attempt.
                 let _ = io.agent.freeze(io.clock);
                 Ok(())
             }
@@ -168,8 +161,6 @@ fn flush_family(
     Ok(())
 }
 
-/// Ports used by [`AuthorityState::drive_shutdown`]. Production builds do
-/// not compile this type; they use [`crate::core::shutdown::ShutdownPorts`].
 #[cfg(any(test, feature = "test-support"))]
 pub struct ShutdownIo<'a> {
     pub reducer: &'a mut dyn FinalReducer,

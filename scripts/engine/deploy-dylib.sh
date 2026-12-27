@@ -1,6 +1,4 @@
 #!/usr/bin/env bash
-# After Cargo finishes, make rust stages this worktree's libraries for cgo,
-# bin/ and native packaging. Keep deployment edits off Cargo's own outputs.
 set -euo pipefail
 
 if [ $# -ne 2 ]; then

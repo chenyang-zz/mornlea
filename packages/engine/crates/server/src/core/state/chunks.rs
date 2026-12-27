@@ -77,7 +77,6 @@ impl AuthorityState {
                 });
                 break;
             }
-            // Keep scalar eligibility intact until admission accepts all owners.
             let owner = RetiredChunk::new(
                 self.residents
                     .ready
@@ -100,7 +99,6 @@ impl AuthorityState {
                     report.retired += 1;
                 }
                 Err(rejected) => {
-                    // The port returns the same complete body, including tree nodes.
                     let (ready, drops, containers, observations) = rejected.owner.into_parts();
                     self.residents.ready.insert(key, ready);
                     self.residents.drops.insert(key, drops);
@@ -185,7 +183,6 @@ impl AuthorityState {
         self.acquisition.abort_generation(r, error)
     }
 
-    // Return the whole refused event; its prepared owner must never be cloned.
     #[allow(clippy::result_large_err)]
     pub fn offer_acquired(
         &mut self,
@@ -197,17 +194,12 @@ impl AuthorityState {
         self.acquisition.offer(event)
     }
 
-    // Refusal returns the original owned chunk result, including in managed
-    // mode; the mailbox never stores or copies a rejected record.
     #[allow(clippy::result_large_err)]
     pub fn admit_chunk(&mut self, result: ChunkResult) -> Result<(), ChunkResult> {
         if self.acquisition.enabled() {
             return Err(result);
         }
         if self.cancelled_chunks.remove(&result.request) {
-            // The tombstone rejects exactly one late completion. The consumed
-            // request stays recorded so one further repeat classifies as a
-            // duplicate instead of entering the queue.
             self.chunk_cancel_discards += 1;
             self.chunk_consumed_cancels.insert(result.request);
             return Ok(());
@@ -218,8 +210,6 @@ impl AuthorityState {
             .any(|queued| queued.request == result.request)
             || self.chunk_consumed_cancels.contains(&result.request)
         {
-            // A repeated completion for an already-queued or already-discarded
-            // request is silently discarded; ownership is released here.
             self.chunk_duplicate_discards += 1;
             return Ok(());
         }

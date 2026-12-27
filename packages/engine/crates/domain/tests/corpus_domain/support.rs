@@ -1,5 +1,3 @@
-//! Shared support for closed domain corpus testing.
-
 use crate::runtime_corpus::{CorpusConsumer, FrozenCase, load_cases_for_consumer};
 use std::collections::HashSet;
 
@@ -37,8 +35,6 @@ pub fn execute_topic(
     owns: OwnsCase,
     execute: ExecuteCase,
 ) -> Result<Vec<ExecutedCase>, DispatchError> {
-    // The exact nonzero count is part of the closed partition contract, so a
-    // zero budget is an invalid case rather than a process-aborting assertion.
     if expected_count == 0 {
         return Err(DispatchError::InvalidCase {
             case_id: "execute_topic".to_string(),
@@ -78,8 +74,6 @@ pub fn execute_topic(
 pub fn assert_domain_normalized(executed: &ExecutedCase) {
     let mut expected_clone = executed.case.normalized.clone();
 
-    // For accepted domain.command_control and domain.command_inventory cases,
-    // remove exactly fields.wire from the expected clone.
     if (executed.case.family == "domain.command_control"
         || executed.case.family == "domain.command_inventory")
         && expected_clone.get("kind").and_then(|k| k.as_str()) == Some("ok")
@@ -106,8 +100,6 @@ pub fn invalid_case(case: &FrozenCase, message: impl Into<String>) -> DispatchEr
     }
 }
 
-/// Validates the independently loaded case input identity before handing the
-/// case to its semantic executor.
 pub fn execute_checked(
     case: &FrozenCase,
     execute: ExecuteCase,
@@ -458,8 +450,6 @@ pub fn parse_uuid_hex(
             ),
         ));
     }
-    // Reject non-ASCII before slicing fixed-width pairs: a multi-byte character
-    // at an odd byte offset would otherwise split a UTF-8 boundary and panic.
     if !text.is_ascii() {
         return Err(invalid_case(
             case,
@@ -503,9 +493,6 @@ pub fn parse_f32_token(case: &FrozenCase, path: &str, text: &str) -> Result<f32,
                     format!("failed to parse float token at '{path}': '{text}': {e}"),
                 )
             })?;
-            // Only the four explicit spellings may intentionally yield non-finite bits.
-            // Finite decimal grammar may underflow to finite zero, but decimal overflow
-            // to infinity is rejected.
             if !val.is_finite() {
                 return Err(invalid_case(
                     case,
@@ -726,7 +713,6 @@ mod tests {
     #[test]
     fn support_integer_boundaries_and_overflow() {
         let case = test_case();
-        // i8
         assert_eq!(
             value_i8(&case, "i8", &serde_json::json!(-128)).unwrap(),
             -128
@@ -735,13 +721,11 @@ mod tests {
         assert!(value_i8(&case, "i8", &serde_json::json!(-129)).is_err());
         assert!(value_i8(&case, "i8", &serde_json::json!(128)).is_err());
 
-        // u8
         assert_eq!(value_u8(&case, "u8", &serde_json::json!(0)).unwrap(), 0);
         assert_eq!(value_u8(&case, "u8", &serde_json::json!(255)).unwrap(), 255);
         assert!(value_u8(&case, "u8", &serde_json::json!(-1)).is_err());
         assert!(value_u8(&case, "u8", &serde_json::json!(256)).is_err());
 
-        // u16
         assert_eq!(value_u16(&case, "u16", &serde_json::json!(0)).unwrap(), 0);
         assert_eq!(
             value_u16(&case, "u16", &serde_json::json!(65535)).unwrap(),
@@ -750,7 +734,6 @@ mod tests {
         assert!(value_u16(&case, "u16", &serde_json::json!(-1)).is_err());
         assert!(value_u16(&case, "u16", &serde_json::json!(65536)).is_err());
 
-        // u32
         assert_eq!(value_u32(&case, "u32", &serde_json::json!(0)).unwrap(), 0);
         assert_eq!(
             value_u32(&case, "u32", &serde_json::json!(4294967295u64)).unwrap(),
@@ -759,7 +742,6 @@ mod tests {
         assert!(value_u32(&case, "u32", &serde_json::json!(-1)).is_err());
         assert!(value_u32(&case, "u32", &serde_json::json!(4294967296u64)).is_err());
 
-        // i32
         assert_eq!(
             value_i32(&case, "i32", &serde_json::json!(-2147483648i64)).unwrap(),
             -2147483648
@@ -771,7 +753,6 @@ mod tests {
         assert!(value_i32(&case, "i32", &serde_json::json!(-2147483649i64)).is_err());
         assert!(value_i32(&case, "i32", &serde_json::json!(2147483648i64)).is_err());
 
-        // i64
         assert_eq!(
             value_i64(&case, "i64", &serde_json::json!(-9223372036854775808i64)).unwrap(),
             i64::MIN
@@ -780,9 +761,7 @@ mod tests {
             value_i64(&case, "i64", &serde_json::json!(9223372036854775807i64)).unwrap(),
             i64::MAX
         );
-        // One above i64::MAX is not representable and must be rejected.
         assert!(value_i64(&case, "i64", &serde_json::json!(9223372036854775808u64)).is_err());
-        // One below i64::MIN parses as a float, which is never an integral i64.
         assert!(
             value_i64(
                 &case,
@@ -792,12 +771,10 @@ mod tests {
             .is_err()
         );
 
-        // u64
         assert_eq!(
             value_u64(&case, "u64", &serde_json::json!(18446744073709551615u64)).unwrap(),
             u64::MAX
         );
-        // Negative and above-maximum values must be rejected.
         assert!(value_u64(&case, "u64", &serde_json::json!(-1)).is_err());
         assert!(
             value_u64(
@@ -818,7 +795,6 @@ mod tests {
             serde_json::json!(3),
         ];
 
-        // path preserved in error
         let err = value_i8(&case, "items[1]", &serde_json::json!("not a number")).unwrap_err();
         match err {
             DispatchError::InvalidCase { message, .. } => {
@@ -827,7 +803,6 @@ mod tests {
             _ => panic!("unexpected error type"),
         }
 
-        // exact array at N-1, N, N+1
         assert!(exact_array::<2>(&case, "arr", &arr).is_err());
         assert!(exact_array::<3>(&case, "arr", &arr).is_ok());
         assert!(exact_array::<4>(&case, "arr", &arr).is_err());
@@ -836,7 +811,6 @@ mod tests {
     #[test]
     fn support_parse_uuid_hex() {
         let case = test_case();
-        // valid lowercase 32 hex
         let valid = "0123456789abcdef0123456789abcdef";
         let parsed = parse_uuid_hex(&case, "uuid", valid).unwrap();
         assert_eq!(
@@ -847,19 +821,13 @@ mod tests {
             ]
         );
 
-        // length != 32
         assert!(parse_uuid_hex(&case, "uuid", "0123").is_err());
         assert!(parse_uuid_hex(&case, "uuid", "0123456789abcdef0123456789abcdef0").is_err());
 
-        // uppercase rejected
         assert!(parse_uuid_hex(&case, "uuid", "0123456789ABCDEF0123456789abcdef").is_err());
 
-        // non-hex rejected
         assert!(parse_uuid_hex(&case, "uuid", "0123456789abcdef0123456789abcdeg").is_err());
 
-        // A multi-byte character must be rejected rather than splitting a UTF-8
-        // boundary while slicing fixed-width hex pairs. This token is exactly 32
-        // bytes long and starts its two-byte character at an odd byte offset.
         let split_boundary = format!("{}é{}", "a".repeat(29), "b");
         assert_eq!(split_boundary.len(), 32);
         assert!(parse_uuid_hex(&case, "uuid", &split_boundary).is_err());
@@ -868,7 +836,6 @@ mod tests {
     #[test]
     fn support_parse_f32_token() {
         let case = test_case();
-        // NaN, Inf, +Inf, -Inf
         assert!(parse_f32_token(&case, "token", "NaN").unwrap().is_nan());
         let pos_inf = parse_f32_token(&case, "token", "Inf").unwrap();
         assert!(pos_inf.is_infinite() && pos_inf.is_sign_positive());
@@ -877,7 +844,6 @@ mod tests {
         let neg_inf = parse_f32_token(&case, "token", "-Inf").unwrap();
         assert!(neg_inf.is_infinite() && neg_inf.is_sign_negative());
 
-        // negative zero bit preservation
         let neg_zero = parse_f32_token(&case, "token", "-0").unwrap();
         assert_eq!(neg_zero.to_bits(), (-0.0f32).to_bits());
         let neg_zero_float = parse_f32_token(&case, "token", "-0.0").unwrap();
@@ -885,8 +851,6 @@ mod tests {
         let exponent_neg_zero = parse_f32_token(&case, "token", "-0e0").unwrap();
         assert_eq!(exponent_neg_zero.to_bits(), (-0.0f32).to_bits());
 
-        // Finite decimal grammar includes signed exponents and either side of
-        // the decimal point when the mantissa still contains a digit.
         for (token, expected) in [
             ("1.5", 1.5f32),
             ("1e-3", 0.001f32),
@@ -897,8 +861,6 @@ mod tests {
             assert_eq!(parse_f32_token(&case, "token", token).unwrap(), expected);
         }
 
-        // Malformed spellings, aliases, whitespace, hexadecimal notation and
-        // decimal overflow are hard input failures.
         for token in [
             "e3", "1e", "1e+", "--1", "0x1p0", "1_0", " 1", "1 ", "1e1000", "infinity", "invalid",
         ] {
@@ -908,8 +870,6 @@ mod tests {
             );
         }
 
-        // A decimal token with no exponent letter that overflows f32 must be a
-        // hard failure, not a silently accepted infinity.
         assert!(
             parse_f32_token(&case, "token", "9999999999999999999999999999999999999999").is_err()
         );
@@ -967,7 +927,6 @@ mod tests {
             }
         });
 
-        // Actual output does NOT have wire
         let executed = ExecutedCase {
             case: case.clone(),
             actual: serde_json::json!({
@@ -978,10 +937,8 @@ mod tests {
                 }
             }),
         };
-        // Should succeed because wire is stripped from expected clone
         assert_domain_normalized(&executed);
 
-        // But non-wire semantic mutation MUST fail
         let executed_mutated = ExecutedCase {
             case: case.clone(),
             actual: serde_json::json!({
@@ -997,7 +954,6 @@ mod tests {
         });
         assert!(res.is_err(), "semantic difference must fail comparison");
 
-        // Error cases in command_control should NOT have wire stripped
         let mut err_case = test_case();
         err_case.family = "domain.command_control".to_string();
         err_case.normalized = serde_json::json!({
@@ -1026,8 +982,6 @@ mod tests {
 
     #[test]
     fn support_execute_topic_rejects_zero_expected_count() {
-        // A zero count contradicts the "exact nonzero count" contract, so it must
-        // be reported as an invalid case instead of aborting the process.
         let result = execute_topic(0, |_| false, |case| Ok(case.normalized.clone()));
         match result {
             Err(DispatchError::InvalidCase { case_id, .. }) => {

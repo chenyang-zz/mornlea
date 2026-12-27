@@ -1,27 +1,4 @@
-//! Configured companion startup: the durable save bootstrap, the authority
-//! handoff, and Agent service startup.
-//!
-//! This mirrors the Go `NewHost` companion bootstrap. With no configured
-//! companion an existing aggregate is still merged so retired companions
-//! become inactive tombstones, and nothing else starts. With companions the
-//! credential is checked before any save I/O, the aggregate is loaded,
-//! merged with the configured anchor bodies, and saved durably when the merge
-//! changed it, then the Agent wire, namespace lease controller, snapshot
-//! registry, and MCP service start, and only then does the authority receive
-//! the complete aggregate. Every failure stops startup and retires whatever
-//! this function started; the Python Agent process is never launched here.
-//!
-//! Configured bodies take the world spawn dimension, as in Go. Go builds
-//! those bodies at the metadata spawn dimension and its merge validation
-//! refuses any companion body outside the Overworld, so a configured
-//! non-Overworld spawn refuses startup here too: the stored aggregate stays
-//! untouched, nothing spawns or starts, and no identity is minted. Every
-//! endpoint the config accepts starts; an Agent that cannot be reached or
-//! cannot serve the request target fails on the lease worker instead.
-//!
-//! The per-tick plan loop (planning snapshot, outcome install, task runner,
-//! task timeout) is assembled by `tick_loop`, which reads the frozen
-//! timeout from this runtime once at startup.
+//! Companion startup: durable aggregate bootstrap, authority handoff, and Agent services.
 
 use std::fmt;
 use std::net::TcpListener;
@@ -49,13 +26,9 @@ use crate::state::AuthorityState;
 /// Bound for retiring Agent services after a failed startup or on drop.
 pub const AGENT_CLOSE_TIMEOUT: Duration = Duration::from_secs(5);
 
-/// Injected startup capabilities. Production passes [`SystemClock`],
-/// [`env_credential`], and [`system_identity`]; tests inject deterministic
-/// doubles.
+/// Injected startup capabilities.
 pub struct CompanionStartupPorts<'a> {
-    /// Clock shared by the Agent wire, lease controller, and snapshot registry.
     pub clock: Arc<dyn Clock + Send + Sync>,
-    /// Reads the credential named by `ai.agentService.apiKeyEnv`.
     pub credential: &'a dyn Fn(&str) -> Option<String>,
     /// Mints raw UUIDv4 bytes for save lifecycle identities and the Agent
     /// client instance.
@@ -79,7 +52,7 @@ impl Clock for SystemClock {
     }
 }
 
-/// Go `os.Getenv`: an unset or empty variable yields no credential.
+/// Returns the environment variable value if set and non-empty.
 pub fn env_credential(name: &str) -> Option<String> {
     std::env::var(name).ok().filter(|value| !value.is_empty())
 }
@@ -98,22 +71,13 @@ pub fn system_identity() -> Result<[u8; 16], ServerError> {
 /// Typed startup refusal. No variant carries the credential value.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum CompanionStartError {
-    /// The credential variable is unset or empty; nothing was read or written.
     MissingCredential,
-    /// The companion aggregate could not be loaded (corrupt, future, I/O).
     Load(ServerError),
-    /// The configured merge refused the stored aggregate.
     Merge(String),
-    /// Identity entropy failed.
     Identity(ServerError),
-    /// The merged aggregate could not be saved durably.
     Save(ServerError),
-    /// An Agent service failed to start.
     Agent(ServerError),
-    /// The authority refused the complete aggregate.
     Authority(ServerError),
-    /// Configured companions would spawn outside the Overworld, which the
-    /// companion merge validation refuses; nothing was saved or started.
     NonOverworldSpawn { dimension: i32 },
 }
 
@@ -150,48 +114,38 @@ pub struct AgentServices {
 }
 
 impl AgentServices {
-    /// Client instance identity presented on every Agent request.
     pub fn client(&self) -> ClientInstanceId {
         self.client
     }
 
-    /// Agent namespace taken from the durable companion aggregate.
     pub fn namespace(&self) -> NamespaceId {
         self.namespace
     }
 
-    /// Current namespace lease and fence, if the control worker holds one.
     pub fn current_lease(&self) -> Option<(crate::contracts::LeaseId, u64)> {
         self.lease.current_lease()
     }
 
-    /// Lease control machine phase.
     pub fn lease_phase(&self) -> ControlPhase {
         self.lease.control_phase()
     }
 
-    /// Whether the lease control worker is still running.
     pub fn lease_worker_running(&self) -> bool {
         self.lease.pending_control_worker()
     }
 
-    /// Loopback MCP endpoint the Agent calls back into.
     pub fn mcp_endpoint(&self) -> &str {
         self.mcp.endpoint()
     }
 
-    /// Snapshot registry shared with the MCP service.
     pub fn snapshots(&self) -> &SnapshotRegistry {
         &self.snapshots
     }
 
-    /// Mutable lease controller. Shutdown releases and closes through the
-    /// [`AgentHandle`] implementation rather than a combined close.
     pub fn lease_mut(&mut self) -> &mut LeaseController {
         &mut self.lease
     }
 
-    /// Mutable MCP service for the [`McpLifecycle`] close phase.
     pub fn mcp_mut(&mut self) -> &mut McpService {
         &mut self.mcp
     }
@@ -215,8 +169,6 @@ impl AgentServices {
         (&mut self.lease, &mut self.mcp)
     }
 
-    /// Splits the lease (Agent business handle) and snapshot registry for one
-    /// [`crate::runtime::companion_planning::CompanionPlanningPorts`] borrow.
     pub fn planning_handles(
         &mut self,
     ) -> (
@@ -227,9 +179,6 @@ impl AgentServices {
     }
 }
 
-/// Lease release and close follow Go `host_shutdown.go:124-145`: freeze and
-/// release first; a failed release keeps the lease, Agent and MCP for retry;
-/// only a successful release proceeds to close the lease (AgentClose).
 impl AgentHandle for AgentServices {
     fn submit(
         &mut self,
@@ -267,7 +216,6 @@ impl AgentHandle for AgentServices {
     }
 }
 
-/// MCP close follows Go `host_shutdown.go:148` after the lease and Agent close.
 impl crate::contracts::McpLifecycle for AgentServices {
     fn close(&mut self, deadline: Deadline) -> Result<(), ServerError> {
         let result = self.mcp.close_until(deadline);
@@ -281,9 +229,6 @@ impl crate::contracts::McpLifecycle for AgentServices {
 impl Drop for AgentServices {
     fn drop(&mut self) {
         if !self.closed {
-            // Best-effort teardown outside the shutdown machine: lease then
-            // MCP, matching the successful Go close order, with no release
-            // (release belongs to an explicit shutdown attempt).
             let deadline = close_deadline();
             let _ = self.lease.close(deadline);
             let _ = self.mcp.close_until(deadline);
@@ -301,23 +246,18 @@ pub struct CompanionRuntime {
 }
 
 impl CompanionRuntime {
-    /// Configured companions handed to the authority, in file order.
     pub fn definitions(&self) -> &[(CompanionId, CompanionName)] {
         &self.definitions
     }
 
-    /// Task timeout frozen at startup from `AiConfig`; the tick assembly
-    /// reads it once and hands it to the plan loop by value.
     pub fn task_timeout_minutes(&self) -> TaskTimeoutMinutes {
         self.task_timeout_minutes
     }
 
-    /// Started Agent services.
     pub fn agent(&self) -> &AgentServices {
         &self.agent
     }
 
-    /// Mutable Agent services, for an explicit close.
     pub fn agent_mut(&mut self) -> &mut AgentServices {
         &mut self.agent
     }
@@ -330,7 +270,6 @@ impl CompanionRuntime {
         self.shutdown_memory.adopt_reservations(pending)
     }
 
-    /// Borrows the three providers in the order used by the shutdown machine.
     pub fn shutdown_handles_with_memory(
         &mut self,
     ) -> (
@@ -365,10 +304,6 @@ pub fn start_companions(
         retire_unconfigured(disk, identity)?;
         return Ok(None);
     };
-    // The static Agent boundary precedes any companion save read, so a bad
-    // credential never triggers I/O. Every endpoint the config accepted
-    // constructs the wire; one the Agent cannot serve fails per request on
-    // the lease worker, never here.
     let credential = credential(ai.api_key_env())
         .filter(|value| !value.is_empty())
         .ok_or(CompanionStartError::MissingCredential)?;
@@ -378,9 +313,6 @@ pub fn start_companions(
     let loaded = load_companions(disk)?;
     let (dimension, anchor) = spawn_point(state)?;
     if dimension != i32::from(Dimension::OVERWORLD.get()) {
-        // Go builds the configured bodies at this dimension and the merge
-        // validation refuses a body outside the Overworld, so startup stops
-        // before any merge, save, Agent start, or identity mint.
         return Err(CompanionStartError::NonOverworldSpawn { dimension });
     }
     let loaded = loaded.unwrap_or_default();
@@ -417,9 +349,6 @@ pub fn start_companions(
     }))
 }
 
-/// Go `bootstrapCompanionPersistence` with no configured companion: an
-/// existing aggregate is merged with no active body so formerly configured
-/// companions become tombstones, saved only when that changed it.
 fn retire_unconfigured(
     disk: &mut dyn DiskBackend,
     identity: &mut dyn FnMut() -> Result<[u8; 16], ServerError>,
@@ -430,7 +359,6 @@ fn retire_unconfigured(
     Ok(())
 }
 
-/// Loads the aggregate; a missing file is `None`, every other failure stops.
 fn load_companions(
     disk: &mut dyn DiskBackend,
 ) -> Result<Option<CompanionSave>, CompanionStartError> {
@@ -447,8 +375,6 @@ fn load_companions(
     }
 }
 
-/// World spawn dimension and anchor column from the authority's frozen
-/// metadata.
 fn spawn_point(state: &AuthorityState) -> Result<(i32, ChunkPos), CompanionStartError> {
     match &state.metadata_snapshot().value {
         SaveValue::Metadata(metadata) => Ok((

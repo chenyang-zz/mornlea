@@ -7,12 +7,6 @@ use domain::{
     PassiveStateParts, PassiveStateRecord, PassiveStateRecordParts,
 };
 
-/// The seed hostile spawn: identity 9, the overworld, a finite pose, a finite
-/// yaw, health 12 and the nightwalker kind.
-///
-/// The literal lists every field of the parts struct, so a field a later node
-/// adds to the record fails to compile here rather than silently widening the
-/// publication.
 fn hostile_spawn_seed() -> HostileSpawnRecordParts {
     HostileSpawnRecordParts {
         id: HostileId::try_new(9).expect("the identity is nonzero"),
@@ -24,8 +18,6 @@ fn hostile_spawn_seed() -> HostileSpawnRecordParts {
     }
 }
 
-/// The seed hostile state record: identity 9, a finite pose and velocity, a
-/// finite yaw, health 12 and the bone-thrower kind.
 fn hostile_state_seed() -> HostileStateRecordParts {
     HostileStateRecordParts {
         id: HostileId::try_new(9).expect("the identity is nonzero"),
@@ -37,8 +29,6 @@ fn hostile_state_seed() -> HostileStateRecordParts {
     }
 }
 
-/// The seed passive spawn: identity 5, the overworld, a finite pose, a finite
-/// yaw and health 10.
 fn passive_spawn_seed() -> PassiveSpawnRecordParts {
     PassiveSpawnRecordParts {
         id: PassiveId::try_new(5).expect("the identity is nonzero"),
@@ -59,11 +49,6 @@ fn passive_state_seed() -> PassiveStateRecordParts {
     }
 }
 
-/// Sixty-five hostile spawn records with the identities 1..=65.
-///
-/// One packet carries at most 64 records, so the strictly increasing 65 form
-/// is the packet-separation fact: a domain batch above the wire maximum is
-/// still one publishable semantic batch.
 fn hostile_spawn_records(count: u64) -> Vec<HostileSpawnRecord> {
     (1..=count)
         .map(|n| {
@@ -74,7 +59,6 @@ fn hostile_spawn_records(count: u64) -> Vec<HostileSpawnRecord> {
         .collect()
 }
 
-/// Sixty-five hostile state records with the identities 1..=65.
 fn hostile_state_records(count: u64) -> Vec<HostileStateRecord> {
     (1..=count)
         .map(|n| {
@@ -85,14 +69,12 @@ fn hostile_state_records(count: u64) -> Vec<HostileStateRecord> {
         .collect()
 }
 
-/// The identities 1..=65 as checked hostile identities.
 fn hostile_ids(count: u64) -> Vec<HostileId> {
     (1..=count)
         .map(|n| HostileId::try_new(n).expect("each identity is nonzero"))
         .collect()
 }
 
-/// Sixty-five passive spawn records with the identities 1..=65.
 fn passive_spawn_records(count: u64) -> Vec<PassiveSpawnRecord> {
     (1..=count)
         .map(|n| {
@@ -103,7 +85,6 @@ fn passive_spawn_records(count: u64) -> Vec<PassiveSpawnRecord> {
         .collect()
 }
 
-/// Sixty-five passive state records with the identities 1..=65.
 fn passive_state_records(count: u64) -> Vec<PassiveStateRecord> {
     (1..=count)
         .map(|n| {
@@ -114,7 +95,6 @@ fn passive_state_records(count: u64) -> Vec<PassiveStateRecord> {
         .collect()
 }
 
-/// Sixty-five passive despawn records with the identities 1..=65.
 fn passive_despawn_records(count: u64) -> Vec<PassiveDespawnRecord> {
     (1..=count)
         .map(|n| {
@@ -141,9 +121,6 @@ fn hostile_spawn_seed_keeps_every_field_and_zero_tick() {
     assert_eq!(record.health(), 12);
     assert_eq!(record.kind(), HostileKind::Nightwalker);
 
-    // The Go validator admits a zero tick on every mob batch: the tick is
-    // the publish instant, and a world that has not advanced yet still
-    // publishes a spawn.
     let batch = HostileSpawn::try_new(HostileSpawnParts {
         server_tick: 0,
         spawns: [record].into(),
@@ -156,9 +133,6 @@ fn hostile_spawn_seed_keeps_every_field_and_zero_tick() {
 
 #[test]
 fn hostile_spawn_rejects_depths_before_yaw_and_health() {
-    // The record carries three violations at once: the depths dimension, a
-    // non-finite yaw and health zero. The dimension rule fires first, which
-    // is the Go validator's order, so the other two are never reached.
     let mut parts = hostile_spawn_seed();
     parts.dimension = Dimension::DEPTHS;
     parts.yaw = f32::NAN;
@@ -171,9 +145,6 @@ fn hostile_spawn_rejects_depths_before_yaw_and_health() {
 
 #[test]
 fn hostile_spawn_rejects_non_finite_yaw_before_health() {
-    // The dimension rule is satisfied, so the non-finite yaw reports first
-    // and the out-of-range health is never reached: the finiteness rule
-    // precedes the survival range in the Go validator's order.
     let mut parts = hostile_spawn_seed();
     parts.yaw = f32::NAN;
     parts.health = 0;
@@ -185,9 +156,6 @@ fn hostile_spawn_rejects_non_finite_yaw_before_health() {
 
 #[test]
 fn hostile_spawn_health_accepts_one_and_twenty_and_rejects_zero_and_twenty_one() {
-    // Health inside `1..=20` is publishable at both ends, while zero names a
-    // mob the authority removes rather than publishes and twenty-one is
-    // above the Go `core.MaxHealth` a mob can hold.
     for health in [1u8, 20] {
         let mut parts = hostile_spawn_seed();
         parts.health = health;
@@ -209,9 +177,6 @@ fn hostile_spawn_health_accepts_one_and_twenty_and_rejects_zero_and_twenty_one()
 
 #[test]
 fn hostile_state_keeps_position_velocity_kind_and_no_dimension() {
-    // The parts literal names every field, so a dimension a later node adds
-    // fails to compile here: a dimension change always goes through a
-    // despawn/spawn pair, so the state record carries no dimension to keep.
     let record =
         HostileStateRecord::try_new(hostile_state_seed()).expect("the seed record is admitted");
 
@@ -228,8 +193,6 @@ fn hostile_state_keeps_position_velocity_kind_and_no_dimension() {
 
 #[test]
 fn hostile_state_rejects_non_finite_yaw_before_health() {
-    // The state record checks yaw then health, so the non-finite yaw reports
-    // first and the out-of-range health is never reached.
     let mut parts = hostile_state_seed();
     parts.yaw = f32::NEG_INFINITY;
     parts.health = 0;
@@ -241,11 +204,6 @@ fn hostile_state_rejects_non_finite_yaw_before_health() {
 
 #[test]
 fn hostile_batches_reject_empty_reversed_and_duplicate_ids() {
-    // All three hostile batch shapes own the same three relations: a batch
-    // above the shared work cap is refused before any scan, an empty batch
-    // names nothing to apply, and the identities have to be strictly
-    // increasing so a reversed or duplicated pair cannot apply one record on
-    // top of itself.
     assert_eq!(
         HostileSpawn::try_new(HostileSpawnParts {
             server_tick: 7,
@@ -317,10 +275,6 @@ fn hostile_batches_reject_empty_reversed_and_duplicate_ids() {
 
 #[test]
 fn hostile_batches_accept_sixty_five_records_beyond_one_packet() {
-    // One packet carries at most 64 records, so the strictly increasing
-    // 65-record form proves the packet maximum is a transport budget rather
-    // than a domain rule; every batch keeps its first and last record
-    // unchanged, with no copy or sort.
     let expected_first_spawn = hostile_spawn_records(1)[0];
     let expected_last_spawn = hostile_spawn_records(65)[64];
     let spawns = HostileSpawn::try_new(HostileSpawnParts {
@@ -355,10 +309,6 @@ fn hostile_batches_accept_sixty_five_records_beyond_one_packet() {
 
 #[test]
 fn hostile_despawn_keeps_only_tick_and_ids() {
-    // The parts literal names only the tick and the identities, so a reason
-    // a later node adds fails to compile here: the Go hostile despawn
-    // publishes identity removal only, unlike the passive despawn's closed
-    // vanished/died pair.
     let ids = [
         HostileId::try_new(4).expect("the identity is nonzero"),
         HostileId::try_new(9).expect("the identity is nonzero"),
@@ -387,8 +337,6 @@ fn passive_spawn_seed_keeps_every_field_and_zero_tick() {
     assert_eq!(record.yaw(), -1.25);
     assert_eq!(record.health(), 10);
 
-    // The Go validator admits a zero tick on every mob batch, exactly as on
-    // the hostile one.
     let batch = PassiveSpawn::try_new(PassiveSpawnParts {
         server_tick: 0,
         spawns: [record].into(),
@@ -401,8 +349,6 @@ fn passive_spawn_seed_keeps_every_field_and_zero_tick() {
 
 #[test]
 fn passive_spawn_rejects_depths_before_yaw_and_health() {
-    // The record carries three violations at once, and the dimension rule
-    // fires first, matching the hostile spawn's Go validator order.
     let mut parts = passive_spawn_seed();
     parts.dimension = Dimension::DEPTHS;
     parts.yaw = f32::NAN;
@@ -415,9 +361,6 @@ fn passive_spawn_rejects_depths_before_yaw_and_health() {
 
 #[test]
 fn passive_spawn_health_accepts_one_and_twenty_and_rejects_zero_and_twenty_one() {
-    // The passive health range is the hostile one: `1..=20` with both ends
-    // publishable, zero removed rather than published and twenty-one above
-    // the Go `core.MaxHealth`.
     for health in [1u8, 20] {
         let mut parts = passive_spawn_seed();
         parts.health = health;
@@ -454,8 +397,6 @@ fn passive_state_keeps_velocity_without_dimension() {
 
 #[test]
 fn passive_state_rejects_non_finite_yaw_before_health() {
-    // The state record checks yaw then health, so the non-finite yaw reports
-    // first and the out-of-range health is never reached.
     let mut parts = passive_state_seed();
     parts.yaw = f32::NAN;
     parts.health = 0;
@@ -467,9 +408,6 @@ fn passive_state_rejects_non_finite_yaw_before_health() {
 
 #[test]
 fn passive_despawn_preserves_vanished_and_died() {
-    // The closed reason pair survives construction unchanged, and the domain
-    // stores the enum rather than the wire byte; the 0/1 conversion itself
-    // belongs to the adapters and is never reproduced here.
     let vanished = PassiveDespawnRecord::new(
         PassiveId::try_new(5).expect("the identity is nonzero"),
         PassiveDespawnReason::Vanished,
@@ -493,9 +431,6 @@ fn passive_despawn_preserves_vanished_and_died() {
 
 #[test]
 fn passive_batches_reject_empty_reversed_and_duplicate_ids() {
-    // All three passive batch shapes own the same three relations the
-    // hostile ones do: the work cap first, then emptiness, then strict
-    // identity order.
     assert_eq!(
         PassiveSpawn::try_new(PassiveSpawnParts {
             server_tick: 7,
@@ -573,10 +508,6 @@ fn passive_batches_reject_empty_reversed_and_duplicate_ids() {
 
 #[test]
 fn passive_batches_accept_sixty_five_records_beyond_one_packet() {
-    // The passive packet maximum is the hostile one's 64, so the strictly
-    // increasing 65-record form proves it is a transport budget rather than
-    // a domain rule; every batch keeps its first and last record unchanged,
-    // with no copy or sort.
     let expected_first_spawn = passive_spawn_records(1)[0];
     let expected_last_spawn = passive_spawn_records(65)[64];
     let spawns = PassiveSpawn::try_new(PassiveSpawnParts {
@@ -623,11 +554,6 @@ fn passive_batches_accept_sixty_five_records_beyond_one_packet() {
 
 #[test]
 fn mob_records_require_checked_nonzero_identity_and_finite_vectors() {
-    // Identity zero and a non-finite vector fail inside the checked parts
-    // before a record can be assembled, so no mob constructor ever sees
-    // them: `HostileId` and `PassiveId` reject the absent form and
-    // `FiniteVec3` rejects a NaN or infinite component for both the pose
-    // and the velocity.
     assert_eq!(HostileId::try_new(0), Err(DomainError::InvalidIdentity));
     assert_eq!(PassiveId::try_new(0), Err(DomainError::InvalidIdentity));
 
@@ -640,8 +566,6 @@ fn mob_records_require_checked_nonzero_identity_and_finite_vectors() {
         Err(DomainError::NonFiniteValue)
     );
 
-    // The finite seed pose and velocity still construct, so the rejection
-    // above is the finiteness rule rather than an over-tight gate.
     assert!(FiniteVec3::try_new([12.5, 64.0, -7.25]).is_ok());
     assert!(FiniteVec3::try_new([0.5, 0.0, -0.25]).is_ok());
 }

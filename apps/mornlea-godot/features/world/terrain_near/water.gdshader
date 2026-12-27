@@ -1,0 +1,20 @@
+shader_type spatial;
+render_mode unshaded, blend_mix, cull_disabled, depth_draw_never;
+
+#include "res://features/world/terrain_near/shading.gdshaderinc"
+
+uniform sampler2DArray atlas : filter_nearest_mipmap, repeat_enable;
+
+uniform float daylight : hint_range(0.0, 1.0) = 1.0;
+
+varying vec4 terrain_data;
+
+void vertex() {
+	terrain_data = CUSTOM0;
+}
+
+void fragment() {
+	vec4 texel = texture(atlas, vec3(UV, terrain_data.w));
+	ALBEDO = terrain_near_shade(texel.rgb, terrain_data, daylight);
+	ALPHA = texel.a;
+}

@@ -1,11 +1,4 @@
 //! Authority-owned farming tools and bucket settlement.
-//!
-//! The command supplies a look direction only. Current actor pose, ray cells,
-//! selected item and changed block all come from the tick's authority view.
-//! A successful write and inventory change share the accepted actor mutation
-//! transaction; failed preflight never spends a tool or item. Tilling creates
-//! dry farmland, and the later moisture phase reconciles hydration from the
-//! queued block change, matching the Go tick order.
 
 use domain::items::{
     ITEM_BONE_MEAL, ITEM_BROKEN_IRON_HOE, ITEM_BROKEN_STONE_HOE, ITEM_EMPTY_BUCKET, ITEM_IRON_HOE,
@@ -52,7 +45,6 @@ const REFUSAL: ServerError = ServerError::InvalidInput {
     field: "interaction",
 };
 
-// Semantic refusals are tagged at their source; owned-state and mutation faults stay hard.
 #[derive(Debug)]
 enum ToolFailure {
     Refused(RejectReason),
@@ -153,7 +145,6 @@ fn prepare_tool(
                     return Err(invalid());
                 }
                 let y = hit.observed.pos.y().checked_add(1).ok_or_else(invalid)?;
-                // The upper boundary is an air read, never a writable support address.
                 let above = if y >= WORLD_MAX_Y {
                     AIR
                 } else {
@@ -329,7 +320,6 @@ fn prepare_tool(
             bucket,
         })
     })();
-    // Exhausted trusted observation storage takes priority over an apparent semantic miss.
     trace
         .borrow()
         .check_capacity()
@@ -364,7 +354,6 @@ fn settle_checked(
     if prepared.bucket {
         ctx.suppress_mining(actor).map_err(ToolFailure::Trusted)?;
     }
-    // Accepted intent survives a later same-tick exchange back to the original inventory.
     ctx.record_inventory_publication_dirty(session);
     if prepared.bucket {
         ctx.emit(RoutedEvent::new(
@@ -381,7 +370,6 @@ fn settle_checked(
     })
 }
 
-/// Tool look validates admission without changing retained actor motion or input acknowledgment.
 pub(crate) fn admit_command(
     ctx: &mut TickContext<'_>,
     envelope: &CommandEnvelope,
@@ -409,7 +397,6 @@ pub(crate) fn admit_command(
     }))
 }
 
-/// Live tools retain contextual refusals; current source geometry has no separate view gate.
 pub(crate) fn settle_command(
     ctx: &mut TickContext<'_>,
     envelope: &CommandEnvelope,

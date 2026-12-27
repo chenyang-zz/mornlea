@@ -689,8 +689,6 @@ use crate::worldgen::{
     WORLDGEN_CHUNK_INPUT_BYTES, WORLDGEN_HEADER_BYTES, WORLDGEN_PROBE_RECORD_BYTES,
 };
 
-/// Builds a valid layout-3 worldgen header (seed 42, distinct materials 1..=15
-/// with water=14 and short_grass=15, identity `perm` starting at offset 54).
 fn worldgen_header() -> Vec<u8> {
     let mut bytes = vec![0u8; WORLDGEN_HEADER_BYTES];
     bytes[0..4].copy_from_slice(b"MGW1");
@@ -699,7 +697,6 @@ fn worldgen_header() -> Vec<u8> {
     bytes[16..20].copy_from_slice(&(-64i32).to_le_bytes());
     bytes[20..24].copy_from_slice(&320i32.to_le_bytes());
     for (index, id) in (1u16..=15).enumerate() {
-        // Avoid 0 (`air = 1`) so untouched output buffers are distinguishable from generated air.
         bytes[24 + index * 2..26 + index * 2].copy_from_slice(&id.to_le_bytes());
     }
     for (index, entry) in bytes[54..WORLDGEN_HEADER_BYTES].iter_mut().enumerate() {
@@ -748,9 +745,7 @@ fn worldgen_chunk_is_deterministic_and_wrong_abi_is_rejected() {
     assert_eq!(status_first, MORNLEA_STATUS_OK);
     assert_eq!(status_second, MORNLEA_STATUS_OK);
     assert_eq!(first, second);
-    // Generated chunks always include bedrock (material 5), so output is non-zero.
     assert!(first.iter().any(|&b| b != 0));
-    // Natural short grass: columns hitting the grass hash emit material 15 (`short_grass`).
     let short_grass_cells = first
         .chunks_exact(2)
         .filter(|c| u16::from_le_bytes([c[0], c[1]]) == 15)
@@ -766,17 +761,13 @@ fn worldgen_chunk_invalid_input_leaves_output_untouched() {
     let mut bad_magic = worldgen_chunk_input(0, 0);
     bad_magic[0] = b'X';
     let mut duplicate_material = worldgen_chunk_input(0, 0);
-    // Set `dirt` equal to `stone` to trigger material distinctness rejection.
     duplicate_material[26..28].copy_from_slice(&1u16.to_le_bytes());
-    // Aliasing `short_grass` (entry 15, offset 52) with `water` is not exempted
-    // (only `water == air` is) and must be rejected.
     let mut short_grass_alias = worldgen_chunk_input(0, 0);
     short_grass_alias[52..54].copy_from_slice(&14u16.to_le_bytes());
     let mut wrong_min_y = worldgen_chunk_input(0, 0);
     wrong_min_y[16..20].copy_from_slice(&(-32i32).to_le_bytes());
     let truncated = worldgen_chunk_input(0, 0)[..WORLDGEN_CHUNK_INPUT_BYTES - 1].to_vec();
 
-    // Legacy layout-2 564-byte header + chunk coords (572 bytes) must be rejected.
     let mut legacy_layout = worldgen_header()[..564].to_vec();
     legacy_layout[4..8].copy_from_slice(&2u32.to_le_bytes());
     legacy_layout.extend_from_slice(&0i32.to_le_bytes());
@@ -833,7 +824,6 @@ fn worldgen_probe_matches_chunk_and_rejects_bad_records() {
     };
     assert_eq!(chunk_status, MORNLEA_STATUS_OK);
 
-    // Probe a column inside the chunk: mode 2 (`BaseBlockAt`) must match dense output.
     let mut records = Vec::new();
     for y in [-64i32, -20, 0, 64, 90, 319] {
         records.push((2u32, 3i32, y, 5i32));
@@ -862,10 +852,8 @@ fn worldgen_probe_matches_chunk_and_rejects_bad_records() {
             .try_into()
             .unwrap(),
     );
-    // Height at (3, 5) for seed 42 must lie within terrain amplitude bounds.
     assert!((0..200).contains(&height), "height={height}");
 
-    // Out-of-range mode, mismatched record length, and short output must all be rejected.
     let mut bad_mode = worldgen_probe_input(&[(3, 0, 0, 0)]);
     let mut out_one = vec![0xBBu8; 8];
     let canary_one = out_one.clone();
@@ -911,7 +899,6 @@ fn worldgen_probe_matches_chunk_and_rejects_bad_records() {
 use super::mornlea_tree_blocks;
 use crate::worldgen::{TREE_BLOCKS_INPUT_BYTES, TREE_BLOCKS_MAX_OUTPUT_BYTES};
 
-/// Builds a valid runtime tree-blocks request (`MTB1` + layout 1 + seed + root).
 fn tree_blocks_input(seed: i64, x: i32, y: i32, z: i32) -> Vec<u8> {
     let mut bytes = Vec::with_capacity(TREE_BLOCKS_INPUT_BYTES);
     bytes.extend_from_slice(b"MTB1");
@@ -946,9 +933,7 @@ fn tree_blocks_is_deterministic_and_rejects_bad_input() {
     assert_eq!(first, second, "同输入必须逐字节一致");
     let count = u32::from_le_bytes(first[0..4].try_into().unwrap()) as usize;
     assert!(count > 0 && count <= 128, "count={count}");
-    // The root cell itself is the first record and is always trunk base oak log (ID 17).
     assert_eq!(&first[4..12], &[0, 0, 0, 0, 17, 0, 0, 0]);
-    // Reserved bytes stay 0 and trailing bytes beyond the record area stay untouched.
     for record in first[4..4 + count * 8].chunks_exact(8) {
         assert_eq!(
             [record[3], record[6], record[7]],
@@ -967,7 +952,6 @@ fn tree_blocks_is_deterministic_and_rejects_bad_input() {
     let canary = vec![0xAAu8; TREE_BLOCKS_MAX_OUTPUT_BYTES];
     let mut untouched = canary.clone();
 
-    // Both null input and null output pointers must be rejected.
     // SAFETY: tests the null-pointer rejection path before any dereference.
     let status_null_input = unsafe {
         mornlea_tree_blocks(std::ptr::null(), 0, untouched.as_mut_ptr(), untouched.len())
@@ -985,7 +969,6 @@ fn tree_blocks_is_deterministic_and_rejects_bad_input() {
     assert_eq!(status_null_output, MORNLEA_STATUS_INVALID_ARGUMENT);
     assert_eq!(untouched, canary);
 
-    // Unknown magic, unknown layout, truncated input, and out-of-range roots must be rejected.
     let mut bad_magic = tree_blocks_input(42, 7, 64, -9);
     bad_magic[0] = b'X';
     let mut bad_layout = tree_blocks_input(42, 7, 64, -9);
@@ -1015,7 +998,6 @@ fn tree_blocks_is_deterministic_and_rejects_bad_input() {
         assert_eq!(untouched, canary);
     }
 
-    // Insufficient output capacity (smaller than header or geometry) returns overflow without writes.
     let valid = tree_blocks_input(42, 7, 64, -9);
     for capacity in [0usize, 3, 4 + count * 8 - 1] {
         // SAFETY: output pointer is valid and `capacity` stays within the allocation.
@@ -1038,7 +1020,6 @@ fn tree_blocks_is_deterministic_and_rejects_bad_input() {
 use super::{lod_shell_with, mornlea_lod_shell};
 use crate::lod::{LOD_SHELL_QUAD_BYTES, encode_shell, parse_lod_input};
 
-/// Builds an LOD shell request: worldgen header (566) + tile origin/columns/step (16).
 fn lod_shell_input(tile_x: i32, tile_z: i32, columns: u32, step: u32) -> Vec<u8> {
     let mut bytes = worldgen_header();
     bytes.extend_from_slice(&tile_x.to_le_bytes());
@@ -1048,7 +1029,6 @@ fn lod_shell_input(tile_x: i32, tile_z: i32, columns: u32, step: u32) -> Vec<u8>
     bytes
 }
 
-/// Computes expected encoded shell bytes through the shared native LOD core.
 fn expected_shell(input: &[u8]) -> Vec<u8> {
     use crate::native::contracts::world::{LodOp, LodRequest, LodScratch};
     use crate::native::lod::NativeLod;
@@ -1077,7 +1057,6 @@ fn expected_shell(input: &[u8]) -> Vec<u8> {
     encoded
 }
 
-/// Thin test helper forwarding arguments to `mornlea_lod_shell`.
 unsafe fn call_lod_shell(
     input: &[u8],
     output: *mut u8,
@@ -1113,9 +1092,6 @@ fn lod_shell_invalid_input_matrix_is_atomic() {
     let mut overflow_tile_z = valid.clone();
     overflow_tile_z[WORLDGEN_HEADER_BYTES + 4..WORLDGEN_HEADER_BYTES + 8]
         .copy_from_slice(&i32::MIN.to_le_bytes());
-    // Extreme tile neighborhoods: 33554431 overflows at `base + 64`, while
-    // -33554432 underflows at `base - step`; both must fail with `INPUT` rather
-    // than panicking or wrapping.
     let mut extreme_tile_x = valid.clone();
     extreme_tile_x[WORLDGEN_HEADER_BYTES..WORLDGEN_HEADER_BYTES + 4]
         .copy_from_slice(&33554431_i32.to_le_bytes());
@@ -1156,7 +1132,6 @@ fn lod_shell_null_and_bad_pointer_arguments_are_atomic() {
     let canary = output.clone();
     let mut output_len = usize::MAX;
 
-    // Null input pointer.
     let mut status = unsafe {
         mornlea_lod_shell(
             std::ptr::null(),
@@ -1169,7 +1144,6 @@ fn lod_shell_null_and_bad_pointer_arguments_are_atomic() {
     assert_eq!(status, MORNLEA_STATUS_INVALID_ARGUMENT);
     assert_eq!(output_len, usize::MAX);
 
-    // Null output pointer.
     status = unsafe {
         mornlea_lod_shell(
             input.as_ptr(),
@@ -1182,7 +1156,6 @@ fn lod_shell_null_and_bad_pointer_arguments_are_atomic() {
     assert_eq!(status, MORNLEA_STATUS_INVALID_ARGUMENT);
     assert_eq!(output_len, usize::MAX);
 
-    // Wrapping input address range.
     status = unsafe {
         mornlea_lod_shell(
             std::ptr::without_provenance(usize::MAX),
@@ -1195,7 +1168,6 @@ fn lod_shell_null_and_bad_pointer_arguments_are_atomic() {
     assert_eq!(status, MORNLEA_STATUS_INPUT);
     assert_eq!(output_len, usize::MAX);
 
-    // Null `output_len` pointer: must be rejected before any write.
     status = unsafe {
         mornlea_lod_shell(
             input.as_ptr(),
@@ -1208,7 +1180,6 @@ fn lod_shell_null_and_bad_pointer_arguments_are_atomic() {
     assert_eq!(status, MORNLEA_STATUS_INVALID_ARGUMENT);
     assert_eq!(output, canary);
 
-    // Misaligned `output_len` pointer: must also be rejected before any write.
     let mut metadata = [usize::MAX; 2];
     status = unsafe {
         mornlea_lod_shell(
@@ -1223,7 +1194,6 @@ fn lod_shell_null_and_bad_pointer_arguments_are_atomic() {
     assert_eq!(metadata, [usize::MAX; 2]);
     assert_eq!(output, canary);
 
-    // Aligned but address-wrapping `output_len` pointer.
     let aligned_max = usize::MAX & !(align_of::<usize>() - 1);
     status = unsafe {
         mornlea_lod_shell(
@@ -1246,7 +1216,6 @@ fn lod_shell_two_phase_capacity_probe_then_retry_succeeds() {
     assert_eq!(expected.len() % LOD_SHELL_QUAD_BYTES, 0);
     let needed = expected.len();
 
-    // Phase 1: zero-capacity probe reports exact required byte count without touching output.
     let mut probe = vec![0xA5_u8; 8];
     let probe_canary = probe.clone();
     let mut output_len = usize::MAX;
@@ -1255,7 +1224,6 @@ fn lod_shell_two_phase_capacity_probe_then_retry_succeeds() {
     assert_eq!(output_len, needed);
     assert_eq!(probe, probe_canary);
 
-    // One byte short still overflows with the identical deterministic byte count.
     let mut short = vec![0xA5_u8; needed - 1];
     let short_canary = short.clone();
     output_len = usize::MAX;
@@ -1264,7 +1232,6 @@ fn lod_shell_two_phase_capacity_probe_then_retry_succeeds() {
     assert_eq!(output_len, needed);
     assert_eq!(short, short_canary);
 
-    // Phase 2: retrying with the reported capacity succeeds and matches module encoding.
     let mut exact = vec![0_u8; needed];
     output_len = usize::MAX;
     status = unsafe { call_lod_shell(&input, exact.as_mut_ptr(), exact.len(), &mut output_len) };
@@ -1272,7 +1239,6 @@ fn lod_shell_two_phase_capacity_probe_then_retry_succeeds() {
     assert_eq!(output_len, needed);
     assert_eq!(exact, expected);
 
-    // Excess capacity succeeds and leaves trailing bytes untouched.
     let mut pooled = vec![0xA5_u8; needed + 64];
     let pooled_canary = pooled.clone();
     output_len = usize::MAX;
@@ -1297,7 +1263,6 @@ fn lod_shell_matches_module_encoding_for_all_steps() {
         assert_eq!(output_len, expected.len(), "step={step}");
         assert_eq!(output, expected, "step={step}");
 
-        // Repeated calls with identical input are byte-for-byte identical.
         let mut second = vec![0_u8; expected.len()];
         let mut second_len = usize::MAX;
         let second_status =
@@ -1309,12 +1274,6 @@ fn lod_shell_matches_module_encoding_for_all_steps() {
 
 #[test]
 fn lod_shell_panic_is_contained_without_output() {
-    // The adapter body runs inside `catch_unwind`, but every admitted
-    // input is fully checked, so no admitted vector can unwind: prove
-    // convergence at the boundary primitive itself (the same
-    // `catch_unwind` wrapper the adapter uses), and prove the real
-    // core publishes exactly, with output untouched on a separate
-    // rejected vector.
     let boundary = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         panic!("lod panic boundary probe")
     }));
@@ -1337,7 +1296,6 @@ fn lod_shell_panic_is_contained_without_output() {
     assert_eq!(status, MORNLEA_STATUS_OK);
     assert_eq!(output_len, needed);
     assert_eq!(output, expected);
-    // A rejected vector leaves payload and metadata untouched.
     let mut bad = lod_shell_input(0, 0, 64, 4);
     bad[0] = b'X';
     let mut bad_out = vec![0xA5_u8; 64];
@@ -1360,7 +1318,6 @@ fn lod_shell_panic_is_contained_without_output() {
 
 #[test]
 fn lod_shell_overlapping_buffers_are_rejected_atomically() {
-    // `input` / `output` overlap.
     let input = lod_shell_input(0, 0, 64, 4);
     let mut shared = input.clone();
     let mut output_len = usize::MAX;
@@ -1378,7 +1335,6 @@ fn lod_shell_overlapping_buffers_are_rejected_atomically() {
     assert_eq!(output_len, usize::MAX);
     assert_eq!(shared, input);
 
-    // `output_len` / `input` overlap: rejected before any write through the alias.
     let mut shared_input = vec![0_usize; input.len().div_ceil(size_of::<usize>())];
     // SAFETY: `shared_input` holds the full encoded input bytes.
     unsafe {
@@ -1402,7 +1358,6 @@ fn lod_shell_overlapping_buffers_are_rejected_atomically() {
     assert_eq!(shared_input, before_shared_input);
     assert_eq!(output, output_canary);
 
-    // `output_len` / `output` overlap: rejected before any write through the alias.
     let mut shared_output = vec![0xA5_usize; 16];
     let before = shared_output.clone();
     // SAFETY: `output` and `output_len` intentionally alias to verify overlap rejection.
@@ -1421,9 +1376,6 @@ fn lod_shell_overlapping_buffers_are_rejected_atomically() {
 
 #[test]
 fn metadata_alias_mesh() {
-    // The metadata word shares storage with the input arena: preflight
-    // must reject the overlap with the overlap status and must not store
-    // through the alias, so every canary byte survives.
     let mut scratch = vec![0_u64; SCRATCH_BYTES / size_of::<u64>()];
     let mut output = vec![0_u64; 6 * 4096];
     let mut input_arena = vec![0xa5a5_a5a5_usize; 8];
@@ -1444,7 +1396,6 @@ fn metadata_alias_mesh() {
     assert_eq!(input_status, MORNLEA_STATUS_INVALID_ARGUMENT);
     assert_eq!(input_arena, before_input);
 
-    // The metadata word shares storage with the output arena.
     let input = valid_input();
     let mut shared_output = vec![0xa5a5_a5a5_u64; 6 * 4096];
     let before_output = shared_output.clone();
@@ -1464,7 +1415,6 @@ fn metadata_alias_mesh() {
     assert_eq!(output_status, MORNLEA_STATUS_INVALID_ARGUMENT);
     assert_eq!(shared_output, before_output);
 
-    // The metadata word shares storage with the scratch arena.
     let mut shared_scratch = vec![0xa5a5_a5a5_u64; SCRATCH_BYTES / size_of::<u64>()];
     let before_scratch = shared_scratch.clone();
     // SAFETY: all pointers are aligned and in bounds; the metadata word
@@ -1483,8 +1433,6 @@ fn metadata_alias_mesh() {
     assert_eq!(scratch_status, MORNLEA_STATUS_SCRATCH);
     assert_eq!(shared_scratch, before_scratch);
 
-    // A valid non-aliased metadata pointer on a semantically invalid
-    // request is cleared to zero while the payload stays untouched.
     let short = input[..input.len() - 1].to_vec();
     let mut payload = vec![0xa5a5_a5a5_u64; 6 * 4096];
     let payload_canary = payload.clone();
@@ -1509,9 +1457,6 @@ fn metadata_alias_mesh() {
 
 #[test]
 fn metadata_alias_lod() {
-    // The metadata word shares storage with the input arena: preflight
-    // must reject the overlap with the overlap status and must not store
-    // through the alias, so every canary byte survives.
     let mut output = vec![0xa5_u8; 64];
     let output_canary = output.clone();
     let mut input_arena = vec![0xa5a5_a5a5_usize; 8];
@@ -1531,7 +1476,6 @@ fn metadata_alias_lod() {
     assert_eq!(input_arena, before_input);
     assert_eq!(output, output_canary);
 
-    // The metadata word shares storage with the output arena.
     let input = lod_shell_input(0, 0, 64, 4);
     let mut shared_output = vec![0xa5a5_a5a5_usize; 8];
     let before_output = shared_output.clone();
@@ -1549,8 +1493,6 @@ fn metadata_alias_lod() {
     assert_eq!(output_status, MORNLEA_STATUS_INVALID_ARGUMENT);
     assert_eq!(shared_output, before_output);
 
-    // A valid non-aliased metadata pointer on a semantically invalid
-    // request is cleared to zero while the payload stays untouched.
     let mut bad_magic = input.clone();
     bad_magic[0] = b'X';
     let mut payload = vec![0xa5_u8; 64];
@@ -1570,8 +1512,6 @@ fn metadata_alias_lod() {
     assert_eq!(output_len, 0);
     assert_eq!(payload, payload_canary);
 
-    // A valid non-aliased metadata pointer on a capacity probe publishes
-    // the exact needed count while the payload stays untouched.
     let probe_input = lod_shell_input(-3, 2, 64, 4);
     let needed = expected_shell(&probe_input).len();
     assert!(needed > 0);

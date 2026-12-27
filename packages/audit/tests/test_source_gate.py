@@ -1,10 +1,11 @@
 """Exercise the source gates with real index blobs and disposable commits."""
 
+import importlib.util
 import shlex
 import shutil
 import subprocess
 import sys
-from pathlib import Path
+from pathlib import Path, PurePosixPath
 
 import pytest
 
@@ -251,3 +252,53 @@ def test_checker_selects_its_own_tests(repo_root, staged, monkeypatch):
     assert [arg for arg in shlex.split(preview.stdout) if arg.endswith(".py")] == [
         "packages/audit/tests/test_source_gate.py"
     ]
+
+
+def test_active_repository_satisfies_source_length_and_layout_limits(
+    repo_root: Path,
+):
+    spec = importlib.util.spec_from_file_location(
+        "mornlea_check_source", repo_root / "scripts/ci/check-source.py"
+    )
+    assert spec is not None and spec.loader is not None
+    checker = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(checker)
+
+    tracked = subprocess.check_output(
+        ["git", "ls-files", "-z", "--", *checker.ROOTS],
+        cwd=repo_root,
+    )
+    paths = [
+        PurePosixPath(entry.decode("utf-8")) for entry in tracked.split(b"\0") if entry
+    ]
+    directories = {parent for path in paths for parent in path.parents}
+
+    layout_errors: list[str] = []
+    length_errors: list[str] = []
+    for rel in paths:
+        if rel.suffix[1:].lower() not in checker.CODE:
+            continue
+        if checker.EXCLUDED.intersection(part.lower() for part in rel.parts[:-1]):
+            continue
+        disk = repo_root / Path(*rel.parts)
+        if not disk.is_file():
+            continue
+        stem, marker, is_test = checker.module_name(rel)
+        target = checker.layout_target(rel, stem, marker, directories)
+        if target is not None:
+            layout_errors.append(f"{rel}: module layout, use {target}")
+        if is_test:
+            continue
+        data = disk.read_bytes()
+        lines = (
+            0
+            if b"\0" in data or not data
+            else data.count(b"\n") + int(not data.endswith(b"\n"))
+        )
+        if lines > checker.LIMIT:
+            length_errors.append(
+                f"{rel}: {lines} physical lines (limit {checker.LIMIT})"
+            )
+
+    assert layout_errors == []
+    assert length_errors == []

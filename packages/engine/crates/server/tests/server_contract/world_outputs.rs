@@ -1,4 +1,3 @@
-//! Fixed container slots participate in actual authoritative world transactions.
 use domain::{
     BlockPos, ChunkPos, ContainerKind, ContainerRef, Dimension, Season, Weather, WorldState,
     WorldStateParts, chunk_block_index,
@@ -422,8 +421,6 @@ fn ordered_container_patches_preserve_explicit_durable_touch() {
             before: before.clone(),
             after: before.clone(),
         };
-        // Equal slots still mean an explicit successful container write; an
-        // idle furnace avoids staging this patch in the first place.
         if revision == u64::MAX {
             assert_eq!(ctx.stage(equal), Err(RuleReject::StaleObservation));
             assert_eq!(ctx.snapshot_state(world()), snapshot);

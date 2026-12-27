@@ -3,11 +3,6 @@ use super::{
     SHIFT_PLANT_BACK, SHIFT_W, SHIFT_X, SHIFT_Y, SHIFT_Z,
 };
 
-/// Build one packed quad bit-exactly, mirroring `mesh.Quad.Pack` and the
-/// engine's `Quad::pack`. Test-shared fixture in the `test_status_record`
-/// style: the decode tests below and the mesh-prepare worker tests
-/// construct raw words through it so the bit-layout knowledge is written
-/// once, independent of the decode under test.
 #[derive(Clone, Copy)]
 pub(crate) struct TestQuad {
     pub(crate) x: u8,
@@ -42,9 +37,6 @@ impl Default for TestQuad {
 }
 
 impl TestQuad {
-    /// Pack with the producer's exact three-way layout: cross diagonals
-    /// borrow bits 12..19 for the front/back flag, corner-height quads for
-    /// corners 0 and 1, and merged quads store `w-1`/`h-1`.
     pub(crate) fn pack(self) -> u64 {
         let (low, high) = if self.face >= 6 {
             (u64::from(self.back) << SHIFT_PLANT_BACK, 0)

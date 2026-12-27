@@ -1,18 +1,8 @@
-//! Movement and ray command payload contracts for `domain`.
-//!
-//! The Go baseline is the `core.PlayerInput` / `core.PlaceBlock` /
-//! `core.SelectHotbar` / `core.RequestChunkResync` wire records: the move axes
-//! and the held flags are client claims the authority judges later, while the
-//! rotation is the one field the domain refuses to publish when it is not
-//! finite.
-
 use domain::{
     ChunkPos, Command, DomainError, HeldActions, HotbarSlot, LookAngles, Movement, PlacementIntent,
     PlayerControl, PlayerControlParts, ResyncIntent,
 };
 
-/// Seed payload of the toggle case: every field carries a value that differs
-/// from its zero value, so a toggle is always observable.
 fn seed_parts() -> PlayerControlParts {
     PlayerControlParts {
         movement: Movement {
@@ -47,12 +37,9 @@ fn command_control_player_control_keeps_full_i8_axes_and_out_of_range_pitch() {
         },
     });
 
-    // The axes keep their full wire range: the −1..1 rule belongs to the
-    // authority, and clamping here would rewrite a client claim.
     assert_eq!(control.movement().move_x, i8::MIN);
     assert_eq!(control.movement().move_z, i8::MAX);
     assert!(!control.movement().jump);
-    // Pitch is finite-only with no clamping, so 4.0 stays 4.0.
     assert_eq!(control.look().pitch(), 4.0);
     assert_eq!(control.look().yaw(), 0.0);
 }
@@ -76,9 +63,6 @@ fn command_control_non_finite_rotation_fails_look_angles() {
         Err(DomainError::NonFiniteRotation)
     );
 
-    // A non-finite rotation cannot reach the grouped payload at all: the parts
-    // carry an already-validated `LookAngles`, so the failure happens before
-    // any payload exists rather than inside one.
     let err = LookAngles::try_new(0.0, f32::NAN).expect_err("NaN pitch must fail before parts");
     assert_eq!(err, DomainError::NonFiniteRotation);
 
@@ -193,13 +177,10 @@ fn command_control_ray_intents_share_finite_rule_and_keep_signed_zero() {
             | Command::PlaceWater(look) => look,
             _ => unreachable!("this case only builds ray intents"),
         };
-        // The ray intents carry the same finite-only rule and keep the exact
-        // bits, so a replay disagrees with neither Go nor the wire.
         assert_eq!(look.yaw().to_bits(), (-0.0f32).to_bits());
         assert_eq!(look.pitch().to_bits(), (-0.0f32).to_bits());
     }
 
-    // The same rule rejects a non-finite angle before any ray intent exists.
     assert_eq!(
         LookAngles::try_new(f32::NAN, 0.0),
         Err(DomainError::NonFiniteRotation)
@@ -228,8 +209,6 @@ fn command_control_command_carries_every_movement_and_ray_variant() {
         Command::SelectHotbar(HotbarSlot::new(3).expect("slot three"))
     );
 
-    // A ray intent is not interchangeable with the movement payload: the
-    // variants stay distinct even when the angles are equal.
     assert_ne!(Command::OpenContainer(look), Command::TillSoil(look));
     assert_ne!(Command::OpenContainer(look), Command::PlayerInput(seed));
 }
@@ -248,8 +227,6 @@ fn command_control_seed_input_toggles_every_field() {
     assert!(seed.actions().sprinting);
     assert!(seed.actions().sneaking);
 
-    // Toggle one field at a time and assert the change is observable through
-    // the normalized record while every sibling keeps the seed value.
     let toggled_move_x = PlayerControl::new(PlayerControlParts {
         movement: Movement {
             move_x: 0,

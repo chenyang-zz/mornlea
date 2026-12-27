@@ -1,9 +1,4 @@
 //! Bounded request correlation over borrowed store and native CPU owners.
-//!
-//! Authority reservations precede provider starts; staged aliases remain charged
-//! until Acquire. This driver never selects source goals, cancels ambiguous
-//! requests, prepares bodies or waits for workers. Its borrower owns explicit
-//! provider driving and shutdown, including every native join before release.
 use std::collections::BTreeMap;
 
 use super::{
@@ -29,8 +24,6 @@ pub struct ChunkPollReport {
 
 enum Phase {
     Bound,
-    // An ambiguous successful start has a request; an impossible abort refusal
-    // has no request and retains the original port error for ownership diagnosis.
     Quarantined { start_error: Option<ServerError> },
 }
 struct Record {
@@ -38,8 +31,6 @@ struct Record {
     generation: u64,
     request: Option<ChunkRequestId>,
     phase: Phase,
-    // The event owns its original prepared payload. Refusals move it back here
-    // without copying compact blocks or allocating another result envelope.
     event: Option<AcquiredChunkEvent>,
 }
 
@@ -152,8 +143,6 @@ impl ChunkDriver {
             },
         );
         if let Err(error) = authority.bind_chunk_load(reservation, request) {
-            // A duplicate alias may name another live request. Never cancel,
-            // retry binding or poll this ambiguous start as a second target.
             self.fault.get_or_insert(error);
             return Err(error);
         }
@@ -279,7 +268,6 @@ fn visit(
     poll: impl FnOnce(ChunkKey, u64, ChunkRequestId) -> Option<AcquiredChunkEvent>,
 ) -> bool {
     if let Phase::Quarantined { start_error } = record.phase {
-        // Retain the bounded original refusal without retrying an unbound start.
         let _ = start_error;
         return true;
     }

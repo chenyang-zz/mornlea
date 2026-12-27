@@ -1,9 +1,5 @@
 use super::*;
 
-/// Captures the full slot record of a mined container block. A mined
-/// container with no staged record is unready — the same `ChunkNotReady`
-/// refusal the Go completion path publishes for a missing container record
-/// (`packages/server/sim/entity/mining.go`).
 pub(super) fn capture_container(
     view: &AuthorityReadView<'_>,
     dimension: Dimension,
@@ -19,9 +15,6 @@ pub(super) fn capture_container(
     view.container_at(dimension, pos, kind).ok_or(unobserved)
 }
 
-/// The non-empty contents of one container record in fixed slot order — a
-/// chest in 27-slot order, a furnace in input/fuel/output order — skipping
-/// empty stacks exactly as the Go output paths do.
 pub(super) fn container_stacks(record: &ContainerRecord) -> Vec<ItemStack> {
     let slots = match &record.slots {
         ContainerSlots::Chest(slots) => slots.as_slice(),

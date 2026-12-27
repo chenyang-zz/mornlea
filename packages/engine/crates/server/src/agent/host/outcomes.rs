@@ -125,8 +125,6 @@ impl PlanHost {
         Ok(report)
     }
 
-    /// Cleans one failed plan slot: releases the gate, cancels the registry
-    /// entry, sends the independent `CancelRun`, and records the failure.
     fn fail_plan_slot(
         &mut self,
         agent: &mut dyn AgentHandle,
@@ -156,8 +154,6 @@ impl PlanHost {
         });
     }
 
-    /// Cleans one failed dialogue slot: releases the gate, sends the
-    /// independent `CancelRun`, and records the failure.
     fn fail_dialogue_slot(
         &mut self,
         agent: &mut dyn AgentHandle,

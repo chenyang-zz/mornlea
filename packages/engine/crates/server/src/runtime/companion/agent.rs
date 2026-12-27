@@ -1,10 +1,5 @@
 use super::*;
 
-/// Go `NewHost` Agent wiring: the namespace lease controller starts its
-/// control worker immediately, then the snapshot registry and the loopback
-/// MCP service. A refused acquire stays on the worker and never surfaces
-/// here; only constructor failures stop startup, after retiring what
-/// already started.
 pub(super) fn start_agent(
     wire: AgentHttpWire,
     client: ClientInstanceId,

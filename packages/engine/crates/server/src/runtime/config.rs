@@ -34,10 +34,8 @@ pub use client::{LogLevel, LoggingConfig};
 use json::{JsonObject, JsonValue, go_equal_fold, go_to_lower};
 pub use resolve::{ConfigPaths, user_config_dir};
 
-/// Current config file version; mirrors `config.CurrentVersion`.
 pub const CURRENT_VERSION: i64 = 1;
 
-/// Top-level keys Go `warnUnknownTopLevel` knows (lowercase).
 const KNOWN_TOP_LEVEL: [&str; 11] = [
     "version",
     "logging",
@@ -65,32 +63,24 @@ pub struct AiConfig {
 }
 
 impl AiConfig {
-    /// Configured companions in file order, at most four, ids and names unique.
     pub fn companions(&self) -> &[(CompanionId, CompanionName)] {
         &self.companions
     }
 
-    /// Loopback Agent endpoint exactly as configured.
     pub fn endpoint(&self) -> &str {
         &self.endpoint
     }
 
-    /// Name of the environment variable holding the Agent credential.
     pub fn api_key_env(&self) -> &str {
         &self.api_key_env
     }
 
-    /// Effective task timeout (Go `AI.TaskTimeout`), 1..=60 minutes by type.
     pub fn task_timeout_minutes(&self) -> TaskTimeoutMinutes {
         self.task_timeout_minutes
     }
 }
 
 /// Frozen process configuration after load.
-///
-/// Plain accessors feed `core` (`RuleTunables`, raw fluid budgets, flags).
-/// The config type itself never crosses into `core`, and fluid budgets stay
-/// raw numbers here; the fluid host builds its own checked budget from them.
 #[derive(Clone, Debug)]
 pub struct RuntimeConfig {
     version: i64,
@@ -105,7 +95,6 @@ pub struct RuntimeConfig {
 }
 
 impl RuntimeConfig {
-    /// Compile-time defaults matching Go `config.Defaults` for server fields.
     pub fn defaults() -> Self {
         Self::from_parts(
             CURRENT_VERSION,
@@ -119,8 +108,7 @@ impl RuntimeConfig {
         .expect("Go-pinned defaults must construct")
     }
 
-    /// Go `config.Load`: read `path`; a missing file yields [`Self::defaults`].
-    /// Never writes. Warnings are printed to stderr.
+    /// Reads `path`, returning [`Self::defaults`] if missing. Never writes; prints warnings to stderr.
     pub fn load(path: &Path) -> Result<Self, ConfigError> {
         let config = match fs::read(path) {
             Ok(bytes) => Self::decode(&bytes)?,
@@ -131,14 +119,11 @@ impl RuntimeConfig {
         Ok(config)
     }
 
-    /// Decode JSON bytes with Go `decodeConfig` acceptance. Pure: warnings are
-    /// returned through [`Self::warnings`], not printed.
+    /// Decodes JSON bytes without printing warnings; inspect [`Self::warnings`].
     pub fn decode(bytes: &[u8]) -> Result<Self, ConfigError> {
         Self::decode_with_env(bytes, &env_var_is_set)
     }
 
-    /// [`Self::decode`] with an injectable "environment variable is non-empty"
-    /// probe, used by the `ai.agentService.apiKeyEnv` check.
     pub(crate) fn decode_with_env(
         bytes: &[u8],
         env_is_set: &dyn Fn(&str) -> bool,
@@ -147,7 +132,6 @@ impl RuntimeConfig {
         let empty = JsonObject::default();
         let obj = match &top {
             JsonValue::Object(obj) => obj,
-            // Go unmarshals `null` into a nil map: every key is absent.
             JsonValue::Null => &empty,
             other => {
                 return Err(ConfigError::Parse(format!(
@@ -279,7 +263,6 @@ impl RuntimeConfig {
         self.version
     }
 
-    /// Plain rule snapshot for `core`; `core` never sees [`RuntimeConfig`].
     pub fn rule_tunables(&self) -> RuleTunables {
         self.rule_tunables
     }
@@ -300,17 +283,14 @@ impl RuntimeConfig {
         self.fluid_enabled
     }
 
-    /// Frozen `logging` group; the serve host applies it.
     pub fn logging(&self) -> &LoggingConfig {
         &self.logging
     }
 
-    /// Frozen `ai` group; `None` when no companion is configured.
     pub fn ai(&self) -> Option<&AiConfig> {
         self.ai.as_ref()
     }
 
-    /// Findings Go would `slog.Warn` while decoding.
     pub fn warnings(&self) -> &[ConfigWarning] {
         &self.warnings
     }

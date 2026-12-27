@@ -1,7 +1,6 @@
 use super::*;
 
 impl MemoryOwner {
-    /// Failed reclamation remains charged without replaying its settlement.
     pub(super) fn reap_retirements(&mut self) {
         let deadline = Deadline::at(self.clock.monotonic());
         self.pending_retirements
@@ -39,8 +38,6 @@ impl MemoryOwner {
         self.lease = Some(lease);
     }
 
-    /// Adopts reservations and their still-owned request identities from the
-    /// tick planner. Validation completes before any entry is inserted.
     pub(crate) fn adopt_reservations(
         &mut self,
         entries: Vec<(CommitReservation, Option<AgentRequestId>)>,
@@ -68,37 +65,30 @@ impl MemoryOwner {
         Ok(())
     }
 
-    /// Current shutdown attempt index, zero before the first attempt.
     pub fn attempt(&self) -> u64 {
         self.attempt
     }
 
-    /// Fresh context deadline of the current shutdown attempt, if any.
     pub fn attempt_deadline(&self) -> Option<Deadline> {
         self.attempt_deadline
     }
 
-    /// Working mirror for the companion, if seeded.
     pub fn mirror(&self, companion: CompanionId) -> Option<&MemoryMirror> {
         self.mirrors.get(&companion)
     }
 
-    /// Seeds the working mirror from the tick-side durable lifecycle.
     pub fn set_mirror(&mut self, companion: CompanionId, mirror: MemoryMirror) {
         self.mirrors.insert(companion, mirror);
     }
 
-    /// Pending terminal reservation for the companion, if any.
     pub fn reservation(&self, companion: CompanionId) -> Option<&CommitReservation> {
         self.reservations.get(&companion)
     }
 
-    /// Whether the companion converged with the service.
     pub fn is_ready(&self, companion: CompanionId) -> bool {
         self.ready.get(&companion).copied().unwrap_or(false)
     }
 
-    /// Retry attempts recorded for the companion.
     pub fn retry_attempts(&self, companion: CompanionId) -> u32 {
         self.retries
             .get(&companion)
@@ -107,7 +97,6 @@ impl MemoryOwner {
             .attempts
     }
 
-    /// Retry wait in ticks still armed for the companion.
     pub fn retry_wait(&self, companion: CompanionId) -> u64 {
         self.retries
             .get(&companion)

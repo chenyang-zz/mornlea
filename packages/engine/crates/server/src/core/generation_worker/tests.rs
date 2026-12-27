@@ -542,7 +542,6 @@ impl GenerateOperation for StepActual {
         self.entered
             .send((thread::current().id(), key, generation))
             .unwrap();
-        // Disconnecting the test permit releases all remaining CPU work.
         self.permits.recv().ok();
         self.native.generate(key, generation)
     }

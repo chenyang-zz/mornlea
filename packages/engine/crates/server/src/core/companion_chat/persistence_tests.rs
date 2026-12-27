@@ -1,4 +1,3 @@
-//! Saved-task ownership and normalization execute the actual serial chat owner.
 use super::*;
 use crate::core::contracts::{ActorAux, ActorKey, ActorRuntime};
 use storage::{

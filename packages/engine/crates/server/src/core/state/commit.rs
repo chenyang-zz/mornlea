@@ -43,8 +43,6 @@ impl<'a> TickContext<'a> {
         let mut ready = self.ready.clone();
         let mut drops = self.drops.clone();
         let mut container_chunks = self.container_chunks.clone();
-        // Commit revision metadata once without expanding compact storage.
-        // Reset markers on the carried copies so a no-op next tick stays clean.
         for (key, chunk) in &mut ready {
             chunk.finish_tick(
                 drops.get(key).is_some_and(|state| state.dirty)
@@ -77,8 +75,6 @@ impl<'a> TickContext<'a> {
         }
     }
 
-    /// Finalizes only accepted dirty keys before returning the exclusive loan.
-    /// Explicit commit preserves the reducer's successful Some sleep record.
     pub(crate) fn commit_carried(&mut self) {
         if self.resident_loan.is_none() {
             return;
@@ -115,8 +111,6 @@ impl<'a> TickContext<'a> {
         self.return_carried(true);
     }
 
-    /// Ownership recovery performs no finalization or provider work. Accepted
-    /// writes and dirty identity survive abandonment for a later successful tick.
     fn return_carried(&mut self, committed: bool) {
         let Some(original_sleep) = self.resident_loan.take() else {
             return;
@@ -157,7 +151,6 @@ impl<'a> TickContext<'a> {
 impl Drop for TickContext<'_> {
     fn drop(&mut self) {
         self.return_carried(false);
-        // The resident borrow ends here, on commit, abandonment or unwind.
         self.authority.tick_running = false;
     }
 }

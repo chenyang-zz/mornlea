@@ -64,7 +64,6 @@ fn set_if_in_chunk(chunk: &mut ReadyChunk, pos: BlockPos, block: u16) {
     }
 }
 
-/// Independent full-grid reference solver mirroring the legacy cell-by-cell relaxation.
 fn reference_block_light(
     view: &AuthorityReadView<'_>,
     dimension: Dimension,
@@ -146,7 +145,6 @@ fn can_see_sky_prunes_via_heightmap_and_distinguishes_glass_leaves_water_and_sta
     });
 
     let view = ctx.read();
-    // Above terrain and empty air column fast-path to true.
     assert!(can_see_sky(
         &view,
         Dimension::OVERWORLD,
@@ -167,7 +165,6 @@ fn can_see_sky_prunes_via_heightmap_and_distinguishes_glass_leaves_water_and_sta
         Dimension::OVERWORLD,
         BlockPos::new(1, 63, 1)
     ));
-    // Glass allows direct sky; leaves and water block direct sky.
     assert!(can_see_sky(
         &view,
         Dimension::OVERWORLD,
@@ -183,7 +180,6 @@ fn can_see_sky_prunes_via_heightmap_and_distinguishes_glass_leaves_water_and_sta
         Dimension::OVERWORLD,
         BlockPos::new(4, 65, 4)
     ));
-    // Unloaded chunk and below world return false.
     assert!(!can_see_sky(
         &view,
         Dimension::OVERWORLD,
@@ -195,7 +191,6 @@ fn can_see_sky_prunes_via_heightmap_and_distinguishes_glass_leaves_water_and_sta
         BlockPos::new(0, -65, 0)
     ));
 
-    // Staging a stone roof mid-tick immediately blocks can_see_sky.
     let roof = BlockPos::new(0, 72, 0);
     let obs = ctx
         .read()
@@ -226,7 +221,6 @@ fn local_block_light_matches_reference_across_emitters_glass_water_walls_and_fas
     let mut scratch = MobLightScratch::new();
 
     preload_chunks(&mut ctx, -1, 1, |_| {});
-    // Zero-emitter fast path.
     assert_eq!(
         local_block_light(
             &ctx.read(),
@@ -241,7 +235,6 @@ fn local_block_light_matches_reference_across_emitters_glass_water_walls_and_fas
     let mut authority = test_authority();
     let mut ctx = TickContext::harness(&mut authority, TickBudget::full());
     preload_chunks(&mut ctx, -1, 1, |chunk| {
-        // Torch near chunk edge plus glass, water, opaque wall, and a distant light block.
         set_if_in_chunk(chunk, BlockPos::new(0, 64, 0), TORCH_STANDING);
         set_if_in_chunk(chunk, BlockPos::new(1, 64, 0), GLASS);
         set_if_in_chunk(chunk, BlockPos::new(-1, 64, 0), WATER_SOURCE);
@@ -340,7 +333,6 @@ fn local_block_light_matches_reference_across_emitters_glass_water_walls_and_fas
 fn local_sky_light_covers_open_sky_sealed_room_cave_mouth_and_canopies() {
     let mut scratch = MobLightScratch::new();
 
-    // 1. Open sky fast path + glass roof.
     let mut authority = test_authority();
     let mut ctx = TickContext::harness(&mut authority, TickBudget::full());
     preload_chunks(&mut ctx, -1, 1, |chunk| {
@@ -362,7 +354,6 @@ fn local_sky_light_covers_open_sky_sealed_room_cave_mouth_and_canopies() {
         15
     );
 
-    // 2. Deep sealed room (no sky anywhere in 29x29x29 window).
     let mut authority = test_authority();
     let mut ctx = TickContext::harness(&mut authority, TickBudget::full());
     preload_chunks(&mut ctx, -1, 1, |chunk| {
@@ -383,7 +374,6 @@ fn local_sky_light_covers_open_sky_sealed_room_cave_mouth_and_canopies() {
         0
     );
 
-    // 3. Cave mouth gradient: solid stone roof over x >= 0 at y = 68, open sky at x < 0.
     let mut authority = test_authority();
     let mut ctx = TickContext::harness(&mut authority, TickBudget::full());
     preload_chunks(&mut ctx, -1, 1, |chunk| {
@@ -415,7 +405,6 @@ fn local_sky_light_covers_open_sky_sealed_room_cave_mouth_and_canopies() {
         assert_eq!(got, 14 - depth as u8, "cave depth {depth}");
     }
 
-    // 4. Wide leaves canopy attenuates skylight below 15.
     let mut authority = test_authority();
     let mut ctx = TickContext::harness(&mut authority, TickBudget::full());
     preload_chunks(&mut ctx, -1, 1, |chunk| {
@@ -444,7 +433,6 @@ fn local_sky_light_covers_open_sky_sealed_room_cave_mouth_and_canopies() {
     assert_eq!(under_leaves, 13);
     assert!(under_leaves < 15);
 
-    // 5. Reusing scratch between sky light and block light leaves no stale levels.
     assert_eq!(
         local_block_light(
             &view,

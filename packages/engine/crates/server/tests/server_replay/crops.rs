@@ -1,31 +1,3 @@
-//! Trample and snow-footprint replay.
-//!
-//! Every gate below mirrors a frozen Go oracle row, cited at each case:
-//!
-//! - The landing-edge geometry (edge = airborne the previous authority tick
-//!   and grounded this tick, support layer at `floor(y - 1e-4)`, half width
-//!   0.3 so at most a 2x2 strict column overlap is collected, X-then-Z
-//!   append order) from `packages/server/sim/entity/trample.go`
-//!   (`noteTrampleLanding`).
-//! - The dual-landing idempotence from
-//!   `TestTrampleDualPlayerLandingSameCellIsIdempotent` in
-//!   `packages/server/sim/entity/trample_test.go`: two actors landing on one
-//!   cell in the same tick append two equivalent candidates and settle the
-//!   cell exactly once, because the second candidate reads the already
-//!   reverted ground as non-farmland and passes.
-//! - The capacity row from `TestTrampleCapacityFailureKeepsCellIntact` in the
-//!   same file: a full drop budget abandons the whole cell silently — the
-//!   farmland and the crop stay byte-identical and no drop appears.
-//! - The exceptional second-write row from `commitTrample` in `trample.go`:
-//!   when the ground revert commits but the crop write is refused, the
-//!   ground→dirt result stands while the crop and the drop stay uncommitted.
-//!   The source reaches this state through two sequential writes, so the
-//!   Rust mirror keeps the same ordered stage (never one all-or-nothing
-//!   transaction) and the staleness is induced between capture and commit
-//!   the same way the accepted mutation contract tests induce it.
-//!
-//! No case chooses a value the oracles do not pin.
-
 use domain::{
     BlockPos, ChunkPos, Dimension, DropId, FiniteVec3, LookAngles, MotionState, MotionStateParts,
     Season, SurvivalState, SurvivalStateParts, Weather, WorldState, WorldStateParts,
@@ -41,18 +13,12 @@ use server::rules::crops as provider;
 use server::state::{AuthorityState, TickContext};
 use storage::{Chunk, ContainerSnapshot, ItemStack, PlayerLocation, PlayerSave, StorageKind};
 
-// Stable block numbers, mirrored from the frozen const block in
-// `packages/shared/core/block.go`: `AirID` 0, `DirtID` 3, `FarmlandDryID` 35,
-// `FarmlandWetID` 36 and `WheatStage7ID` 44 (the mature wheat form).
 const AIR: u16 = 0;
 const DIRT: u16 = 3;
 const FARMLAND_DRY: u16 = 35;
 const FARMLAND_WET: u16 = 36;
 const WHEAT_MATURE: u16 = 44;
 
-/// Fixed drop slots one chunk holds (`core.DropsPerChunk`,
-/// `packages/shared/core/drop.go`): the capacity gate the trample settlement
-/// shares with the human mining preflight.
 const DROPS_PER_CHUNK: usize = 32;
 
 fn authority() -> AuthorityState {
@@ -195,10 +161,6 @@ fn ready_chunk(cells: &[(BlockPos, u16)]) -> ReadyChunk {
     .expect("ready chunk")
 }
 
-/// Builds a context whose pre-step poses are airborne and whose staged
-/// post-motion poses are landed at `position`: the landing edge
-/// `noteTrampleLanding` collects on. The fixture actors are the pre-step
-/// snapshot by the context's own construction rule.
 fn landing_context<'a>(
     authority: &'a mut AuthorityState,
     sessions: &[SessionKey],
@@ -251,15 +213,12 @@ fn chunk_key(pos: BlockPos) -> ChunkKey {
     }
 }
 
-/// One occupied drop slot in the crop's chunk: coal at 64, unmergeable with
-/// the wheat batch, the pre-occupy pattern of the Go capacity oracle
-/// (`TestPrepareDropBatchWorstCaseFailureLeavesBytesUnchanged`).
 fn occupied_drop(pos: BlockPos, slot: u8) -> DropRecord {
     DropRecord {
         id: DropId::try_new(0, ChunkPos::new(0, 0), slot, 1).expect("drop id"),
         position: FiniteVec3::try_new([0.5, pos.y() as f32 + 0.5, 2.5]).expect("drop position"),
         stack: ItemStack {
-            item: 5, // `core.ItemCoal`
+            item: 5,
             count: 64,
             durability: 0,
         },
@@ -268,13 +227,6 @@ fn occupied_drop(pos: BlockPos, slot: u8) -> DropRecord {
     }
 }
 
-/// Two actors landing on one farmland cell in the same tick settle it exactly
-/// once (`TestTrampleDualPlayerLandingSameCellIsIdempotent`): both candidates
-/// are examined in the frozen actor order, the first reverts the ground and
-/// removes the crop through the ordered stage, and the second reads the
-/// already-reverted ground as non-farmland and passes. A third actor on bare
-/// farmland pins the bare row: the ground reverts to dirt through the
-/// accepted transaction with zero drop side effect.
 #[test]
 fn dual_landing_once() {
     let mut authority = authority();
@@ -296,7 +248,6 @@ fn dual_landing_once() {
         [0.5, 1.0, 0.5],
         true,
     );
-    // Move the third actor's column onto its own bare farmland cell.
     context
         .stage(RuleEffect::Actor(player_actor(
             third,
@@ -310,8 +261,6 @@ fn dual_landing_once() {
         (bare, FARMLAND_DRY),
     ]));
 
-    // The batch entry stages nothing for its own shapes and rejects foreign
-    // shapes without effect, the shared batch-entry refusal.
     let mut schedule = provider::FootprintSchedule::new();
     let batch = provider::run(
         &mut context,
@@ -362,14 +311,10 @@ fn dual_landing_once() {
             rejected: 0
         }
     );
-    // Exactly once: the ground is dirt and the crop is air, with no duplicate
-    // settlement to undo.
     assert_eq!(context.read().block(Dimension::OVERWORLD, foot), Some(DIRT));
     assert_eq!(context.read().block(Dimension::OVERWORLD, crop), Some(AIR));
-    // Bare farmland reverts without any drop side effect.
     assert_eq!(context.read().block(Dimension::OVERWORLD, bare), Some(DIRT));
     assert_eq!(context.read().drops(chunk_key(foot)).len(), 2);
-    // The Go crop sampler gives wheat 1, seeds 1 for seed 7/tick 0/cell (0,1,0).
     let output: Vec<_> = context
         .read()
         .drops(chunk_key(foot))
@@ -392,20 +337,11 @@ fn dual_landing_once() {
         TickContext::from_fixture(&mut reloaded_authority, &snapshot, TickBudget::full());
     assert_eq!(reloaded.read().block(Dimension::OVERWORLD, crop), Some(AIR));
     assert_eq!(reloaded.read().drops(chunk_key(crop)).len(), 2);
-    // Nothing is carried: every collected candidate settles or passes in the
-    // same call and the pending buffer empties.
     assert_eq!(schedule.trample_pending(), 0);
 }
 
-/// Full drop capacity abandons the whole cell silently, and the exceptional
-/// second-write fault preserves ground→dirt with the crop and the drop
-/// uncommitted (`TestTrampleCapacityFailureKeepsCellIntact` plus the
-/// `commitTrample` second-write arm of `trample.go`).
 #[test]
 fn capacity_and_second_write_fault() {
-    // Capacity leg: 31 occupied slots leave one free slot, the mature wheat
-    // batch needs two (wheat plus seeds), so the preflight refuses before any
-    // write and the cell stays byte-identical.
     let mut authority = authority();
     let session = authority
         .admit(admitted(1, "Ada"), TransportKind::Memory)
@@ -441,11 +377,6 @@ fn capacity_and_second_write_fault() {
         DROPS_PER_CHUNK - 1
     );
 
-    // Second-write leg: the crop observation advances between capture and
-    // commit — the exposure window the source's two-phase design exists for —
-    // induced the same way the accepted mutation contract tests induce staleness.
-    // The ordered stage must keep the ground revert while the crop write and
-    // the drop stay uncommitted, exactly like the Go `commitTrample` arm.
     let mut fault_authority = AuthorityState::try_new(
         ServerLimits::try_new(8, 4096, 512, 64, 64, 1_048_576).expect("limits"),
         7,
@@ -530,8 +461,6 @@ fn environmental_crop_outputs_and_missing_environment() {
     let mut missing = landing_context(&mut authority, &[session], [0.5, 1.0, 0.5], false);
     missing.preload_ready_chunk(ready_chunk(&[(foot, FARMLAND_DRY), (crop, 37)]));
     let mut schedule = provider::FootprintSchedule::new();
-    // The landing edge is staged in actor poses; collection into the schedule
-    // has not begun, so a missing environment must leave both inputs intact.
     assert_eq!(schedule.trample_pending(), 0);
     assert!(
         !missing

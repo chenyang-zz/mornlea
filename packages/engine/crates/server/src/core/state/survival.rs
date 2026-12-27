@@ -3,7 +3,6 @@ use super::*;
 pub(crate) type SourcePlayerSnow = (Dimension, [f32; 3], [f32; 3]);
 
 impl<'a> TickContext<'a> {
-    /// Copies grounded source motion before Safe and death without reading world owners.
     pub(crate) fn capture_source_player_snow(
         &self,
         session: SessionKey,
@@ -51,8 +50,6 @@ impl<'a> TickContext<'a> {
         Ok(Some((dimension, pre_step.position().get(), position)))
     }
 
-    /// Updates only the indexed player's heap-free Safe value after ordinary native motion.
-    /// Refusal preserves every owner, and an earlier player's accepted write survives abandonment.
     pub(crate) fn checkpoint_source_player_safe(
         &mut self,
         session: SessionKey,
@@ -107,13 +104,10 @@ impl<'a> TickContext<'a> {
         Ok(())
     }
 
-    /// Identifies source sessions whose death routing belongs to the serial consumer.
     pub(crate) fn source_player_death_deferred(&self, session: SessionKey) -> bool {
         self.authority.source_player_radius.is_some() && self.source_player_session_active(session)
     }
 
-    /// Prepares one indexed death and returns fixed data for the caller's retained scan.
-    /// The Ready guard bounds rehearsal; staging precedes fixed mapping and own cleanup.
     pub(crate) fn settle_source_player_death(
         &mut self,
         session: SessionKey,
@@ -211,7 +205,6 @@ impl<'a> TickContext<'a> {
         if let ActorAux::Player { respawn, .. } = &mut runtime.aux {
             *respawn = bed.respawn;
         }
-        // Keep the other actors' receipt order and the existing bounded allocation.
         self.charges.retain(|(charged, _)| *charged != key);
         if let Err(error) = self.begin_source_player_reset(session, restore) {
             return Err(self.authority.fail_tick(error));
@@ -222,9 +215,6 @@ impl<'a> TickContext<'a> {
         }))
     }
 
-    /// Resets a live source player in place; the caller selects its completed scan.
-    /// Refusals precede mutation, and earned receipts stay with their settlement owner.
-    /// Keyed lookups and removals are logarithmic; resident maps may retain history.
     pub(crate) fn begin_source_player_reset(
         &mut self,
         session: SessionKey,
@@ -255,7 +245,6 @@ impl<'a> TickContext<'a> {
         let runtime = self.runtimes.get_mut(&key).ok_or(invalid)?;
         super::super::source_player_reset::begin_reset(actor, runtime, restore)?;
 
-        // Cleanup cannot refuse after mapping, and leaves durable sleep/view owners intact.
         self.mining.remove(&key);
         self.sleeping.remove(&session);
         self.suppressed_mining.remove(&key);

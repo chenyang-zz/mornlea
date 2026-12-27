@@ -1,5 +1,3 @@
-//! Replay of stored drop aging and pickup through the accepted slot transaction.
-
 use super::*;
 use domain::{
     ChunkPos, Dimension, FiniteVec3, LookAngles, MotionState, MotionStateParts, PlayerId, Season,
@@ -894,7 +892,6 @@ fn panel_debit_needs_no_repack_capacity_and_full_slots_can_merge() {
         };
     }
     ctx.preload_ready_chunk(ReadyChunk::try_new(key(), 1, 1, data).unwrap());
-    // A full incoming stack would need another slot; the complete source remains on refusal.
     let before = ctx.snapshot_state(world());
     assert!(matches!(
         server::rules::menu::admit_click(
@@ -1072,10 +1069,6 @@ fn invalid_drop_calls_and_extreme_feet_are_state_preserving() {
 
 #[test]
 fn death_staged_loot_ages_and_counts_down_without_pickup() {
-    // Every death lane stages plain `Drops` effects through the same accepted
-    // batch shape: hostile flesh, passive beef and player loot differ only in
-    // source actor and delay. The hostile and passive lanes rehearse with the
-    // mining-facing delay while the player lane uses the player-drop delay.
     let mut authority = AuthorityState::try_new(limits(), 0).unwrap();
     let mut ctx = TickContext::harness(&mut authority, TickBudget::full());
     ctx.preload_ready_chunk(ReadyChunk::try_new(key(), 1, 1, chunk()).unwrap());
@@ -1114,12 +1107,9 @@ fn death_staged_loot_ages_and_counts_down_without_pickup() {
     initial
         .inventories
         .push((ActorKey::Player(picker), InventoryRecord::empty()));
-    // All three death batches are visible to `advance` before any aging runs.
     assert_eq!(initial.drops.len(), 3);
     let mut authority = AuthorityState::try_new(limits(), 0).unwrap();
     let mut ctx = context(&mut authority, &initial);
-    // One step ages every record once, counts each delay down and stages
-    // nothing while delays stay nonzero, so the picker gains nothing.
     let report = provider::advance(&mut ctx, &[key()]).unwrap();
     assert_eq!((report.examined, report.applied), (3, 0));
     assert_eq!(ctx.read().drops(key()).len(), 3);
@@ -1139,8 +1129,6 @@ fn death_staged_loot_ages_and_counts_down_without_pickup() {
             .count,
         0
     );
-    // A second step keeps counting down with no duplication, no removal and
-    // still no credit while every delay stays nonzero.
     let report = provider::advance(&mut ctx, &[key()]).unwrap();
     assert_eq!((report.examined, report.applied), (3, 0));
     assert_eq!(ctx.read().drops(key()).len(), 3);
@@ -1165,8 +1153,6 @@ fn death_staged_loot_ages_and_counts_down_without_pickup() {
 
 #[test]
 fn death_loot_untouchable_before_forty_then_picked_up_atomically() {
-    // Player death loot carries the player-drop delay, the same value panel
-    // drops rehearse with, so the countdown below doubles as the panel shape.
     let picker = session(1);
     let fallen = session(2);
     let mut authority = AuthorityState::try_new(limits(), 0).unwrap();
@@ -1211,9 +1197,6 @@ fn death_loot_untouchable_before_forty_then_picked_up_atomically() {
             0
         );
     }
-    // After thirty nine steps the delay still reads one and the loot is
-    // untouched; the fortieth step clears the delay and atomically credits
-    // the pack while removing the record.
     assert_eq!(ctx.read().drops(key())[0].pickup_delay, 1);
     assert_eq!(ctx.read().drops(key()).len(), 1);
     let report = provider::advance(&mut ctx, &[key()]).unwrap();
@@ -1231,8 +1214,6 @@ fn death_loot_untouchable_before_forty_then_picked_up_atomically() {
 
 #[test]
 fn death_loot_partial_remainder_conserves_total() {
-    // A nearly full pack accepts only the merging head of death loot; the
-    // remainder splits off and stays on the ground with the total conserved.
     let picker = session(1);
     let fallen = session(2);
     let mut authority = AuthorityState::try_new(limits(), 0).unwrap();
@@ -1305,8 +1286,6 @@ fn death_loot_partial_remainder_conserves_total() {
 
 #[test]
 fn death_loot_expiry_precedes_pickup() {
-    // The delay clears on the same step the age reaches the lifetime ceiling,
-    // so expiry must win over the pickup that would otherwise be eligible.
     let picker = session(1);
     let fallen = session(2);
     let mut authority = AuthorityState::try_new(limits(), 0).unwrap();
@@ -1339,8 +1318,6 @@ fn death_loot_expiry_precedes_pickup() {
     initial.drops[0].age = 5999;
     let mut authority = AuthorityState::try_new(limits(), 0).unwrap();
     let mut ctx = context(&mut authority, &initial);
-    // Expiry stages removal only: the record disappears with no credit, no
-    // remainder and no observation for the waiting picker.
     assert_eq!(provider::advance(&mut ctx, &[key()]).unwrap().applied, 1);
     assert!(ctx.read().drops(key()).is_empty());
     assert_eq!(
@@ -1356,8 +1333,6 @@ fn death_loot_expiry_precedes_pickup() {
 
 #[test]
 fn death_loot_full_pack_preserves_world_output() {
-    // An eligible death batch against a full pack refuses pickup and leaves
-    // the world output unchanged with every item accounted for.
     let picker = session(1);
     let fallen = session(2);
     let mut authority = AuthorityState::try_new(limits(), 0).unwrap();
@@ -1421,11 +1396,6 @@ fn death_loot_full_pack_preserves_world_output() {
 
 #[test]
 fn mining_ten_and_player_forty_delay_pin() {
-    // Read-only pin of the provider delay values: the mining resolution in
-    // `core/mutation.rs` stages through the actor basis delay, which reads the
-    // mining-facing tunable, while player death and panel drops rehearse with
-    // the player-drop tunable. The hostile and passive death rehearsals share
-    // the mining-facing value; the tunables pair documents both defaults.
     let miner = session(1);
     let fallen = session(2);
     let mut authority = AuthorityState::try_new(limits(), 0).unwrap();
@@ -1465,8 +1435,6 @@ fn mining_ten_and_player_forty_delay_pin() {
         .unwrap();
     let initial = staging.snapshot_state(world());
     assert_eq!(initial.drops.len(), 2);
-    // The staged outputs land with exactly the provider values, keyed by item
-    // so slot order never matters to the pin.
     for drop in &initial.drops {
         let expected = match drop.stack.item {
             1 => 10,

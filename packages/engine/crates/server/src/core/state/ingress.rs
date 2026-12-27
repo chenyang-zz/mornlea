@@ -1,8 +1,6 @@
 use super::*;
 
 impl<'a> TickContext<'a> {
-    /// Establish the sole refusal owner before dispatch starts. Reinitializing
-    /// would discard accepted identities, so it is an internal failure.
     pub(crate) fn begin_command_rejections(
         &mut self,
         command_limit: usize,
@@ -19,16 +17,10 @@ impl<'a> TickContext<'a> {
         Ok(())
     }
 
-    /// Initialized dispatch owns the admitted control basis until all providers
-    /// finish. Raw fixtures and public restaging do not establish that prefix.
     pub(crate) fn owns_command_prefix(&self) -> bool {
         self.command_rejections.is_some()
     }
 
-    /// Source goals reconcile after motion: each Active session owns the square
-    /// around its current feet, and the eye differs only in height. That square
-    /// always includes the origin column; previous publication interest is not
-    /// a subscription basis. Legacy raw fixtures have no source subscription.
     pub(crate) fn source_placement_view_ready(
         &self,
         session: SessionKey,
@@ -54,9 +46,6 @@ impl<'a> TickContext<'a> {
         Ok(Some(runtime.has_view))
     }
 
-    /// Actual tick providers require the initialized bounded owner. The raw
-    /// harness branch preserves direct phase compatibility without pretending
-    /// that those calls execute the production publication pipeline.
     pub(crate) fn record_command_rejection(
         &mut self,
         envelope: &CommandEnvelope,
@@ -72,7 +61,6 @@ impl<'a> TickContext<'a> {
         }
     }
 
-    /// A held completion uses retained source input identity, independent of command quota.
     pub(crate) fn record_held_mining_rejection(
         &mut self,
         session: SessionKey,
@@ -94,7 +82,6 @@ impl<'a> TickContext<'a> {
             .record_held_input(session, sequence, reason)
     }
 
-    /// Consume the tick-local identity log once before successes and records.
     pub(crate) fn take_command_rejections(&mut self) -> Result<Vec<RoutedEvent>, ServerError> {
         match self.command_rejections.take() {
             Some(log) => Ok(log.into_events()),
@@ -105,9 +92,6 @@ impl<'a> TickContext<'a> {
         }
     }
 
-    /// Pending input clears only source held intents and mining/bow progress.
-    /// Old movement, look, sprinting, eating progress and acknowledgment remain
-    /// owned by their existing paths until later activation or reset.
     pub(crate) fn reject_source_pending_input(
         &mut self,
         envelope: &CommandEnvelope,
@@ -151,7 +135,6 @@ impl<'a> TickContext<'a> {
         })
     }
 
-    /// Pending source actors admit only the source's unconditional exceptions.
     pub(crate) fn source_player_command_ready(
         &self,
         envelope: &CommandEnvelope,
@@ -181,7 +164,6 @@ impl<'a> TickContext<'a> {
         Ok(actor.lifecycle == ActorLifecycle::Active)
     }
 
-    /// Input acknowledgment precedes semantic validation and survives idle ticks.
     pub(crate) fn record_player_input(&mut self, envelope: &CommandEnvelope) {
         if !matches!(envelope.command(), domain::Command::PlayerInput(_)) {
             return;
@@ -231,7 +213,6 @@ impl<'a> TickContext<'a> {
         self.inventories.insert(actor.key, inventory);
     }
 
-    /// Existing actor writes retain ordinals; only owned active sessions enter.
     pub(super) fn index_player_actor(&mut self, key: ActorKey, slot: usize) {
         if let ActorKey::Player(session) = key
             && self

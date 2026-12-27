@@ -1,7 +1,5 @@
 #![cfg(unix)]
 
-//! Rust activation and backup restore qualification on disposable worlds.
-
 use server::contracts::DiskBackend;
 use server::store::disk::{DiskOptions, DiskStore};
 use server::store::io::IoCancellation;
@@ -22,13 +20,10 @@ mod activation_restore_lease;
 
 const LOCK_BASENAME: &str = "world.lock";
 
-/// Name of the manifest record inside an activation run directory.
 const MANIFEST_BASENAME: &str = "activation-manifest.json";
 
 static SCRATCH_COUNTER: AtomicU64 = AtomicU64::new(0);
 
-/// Fails the case with the exact missing-fixture identity instead of
-/// skipping when the harness names no binary.
 fn rust_bin() -> PathBuf {
     if let Some(built) = option_env!("CARGO_BIN_EXE_mornlea-server") {
         return PathBuf::from(built);
@@ -50,7 +45,6 @@ fn optin_script() -> PathBuf {
     repo_root().join("scripts").join("rust-server-opt-in.sh")
 }
 
-/// Disposable root for one case.
 struct Scope {
     root: PathBuf,
 }
@@ -81,11 +75,6 @@ impl Drop for Scope {
     }
 }
 
-/// Content hash over one world tree with the exact construction the opt-in
-/// script implements: regular files sorted by `/`-joined relative path,
-/// each contributing its relative path, one zero byte, its little-endian
-/// length, then its bytes. Callers name basenames that describe ownership
-/// rather than durable world content.
 fn tree_hash(root: &Path, skip_basenames: &[&str]) -> String {
     let mut entries: BTreeMap<String, PathBuf> = BTreeMap::new();
     collect_files(root, root, &mut entries);
@@ -153,7 +142,6 @@ fn wait_pid_gone(pid: u32, timeout: Duration) -> bool {
     wait_until(timeout, || process_terminated(pid))
 }
 
-/// Extracts the actual private shell predicate without executing the CLI.
 fn process_termination_shell() -> String {
     let source = fs::read_to_string(optin_script()).expect("read production process predicate");
     let (_, function) = source
@@ -178,7 +166,6 @@ fn process_terminated(pid: u32) -> bool {
         .is_ok_and(|status| status.success())
 }
 
-/// The guard collects its own child even when a termination assertion fails.
 struct TerminationChild(Child);
 
 impl Drop for TerminationChild {
@@ -234,8 +221,6 @@ fn process_termination_live_child_stays_unproven_until_collected() {
     assert!(process_terminated(pid));
 }
 
-/// Faults are injected into the extracted Python only; the deployed shell
-/// predicate accepts neither substitute process evidence nor a test switch.
 fn process_termination_with_evidence(evidence: serde_json::Value) -> bool {
     let function = process_termination_shell();
     let (_, source) = function
@@ -352,8 +337,6 @@ fn run_script(args: &[&str]) -> (i32, String) {
     (code, text)
 }
 
-/// Executes the script's exact definitions before its final CLI dispatch,
-/// allowing path checks to run independently of activation.
 fn run_script_functions(scope: &Scope, action: &str, args: &[&str]) -> (i32, String) {
     let source = fs::read_to_string(optin_script()).expect("read production restore functions");
     let (definitions, _) = source
@@ -391,8 +374,6 @@ fn manifest_str(manifest: &serde_json::Value, field: &str) -> String {
         .to_owned()
 }
 
-/// Sends one control request over the local socket and parses the one-line
-/// JSON reply.
 fn control_request(socket: &Path, request: &str) -> serde_json::Value {
     let mut stream = UnixStream::connect(socket).expect("connect control socket");
     stream
@@ -796,9 +777,6 @@ fn confine_paths_rejects_native_directory_alias_overlap() {
         .map(|meta| (meta.dev(), meta.ino()) == world_identity)
         .unwrap_or(false);
     if !alias_matches {
-        // A case-sensitive filesystem keeps each spelling as its own absent
-        // path, so the shared-inode refusals cannot be observed here; prove
-        // the distinct spellings instead of pretending alias coverage.
         assert!(
             fs::metadata(&upper_world).is_err(),
             "upper-case world stays a distinct path"
@@ -930,8 +908,6 @@ fn control_rejects_world_actions() {
     assert!(wait_pid_gone(rust_pid, Duration::from_secs(30)));
 }
 
-/// Real activated process retained until the control deadline assertions
-/// finish; failed assertions must not leave a world owner behind.
 struct ControlOwner {
     _scope: Scope,
     socket: PathBuf,
@@ -1046,7 +1022,6 @@ fn control_dribbled_request_obeys_absolute_deadline() {
     owner.shutdown();
 }
 
-// A read timeout or live connection must not qualify as server retirement.
 fn control_connection_retired(result: &std::io::Result<usize>) -> bool {
     matches!(result, Ok(0))
         || matches!(result, Err(error) if error.kind() == std::io::ErrorKind::ConnectionReset)

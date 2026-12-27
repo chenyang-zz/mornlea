@@ -1,51 +1,4 @@
 //! Sleeping settlement and the seasonal morning transition.
-//!
-//! Two owned shapes live on the [`RulePhase::SleepSettlement`] phase: one
-//! authority bed interaction at a time through [`enter`], and the fixed
-//! all-asleep settlement batch through [`settle`]. Both consume the
-//! reducer-carried bookkeeping the frozen `RuleCall` cannot bring — the
-//! [`SleepState`] record, the sleeping-session set and the tick's active
-//! roster — exactly like the accepted furnace batch's interest set, so the
-//! bare `run` entry shape-gates and reports zero work while the serial
-//! reducer calls the bodies with the carried state. [`run`] refuses every
-//! other shape without effect, including the door interaction kind that
-//! belongs to the placement provider.
-//!
-//! Mirrored Go rows, each cited at its site:
-//!
-//! - `packages/server/sim/entity/sleep.go` (`executeInteractBed`,
-//!   `settleSleepThroughNight`): the authority bed ray, the night gate, the
-//!   sneak refusal, the silent non-bed no-op, the foot respawn anchor, and
-//!   the morning transition with its two linear scans over the active
-//!   roster. The eligibility base is active players only: a pending-respawn
-//!   player neither triggers nor blocks the morning, and a disconnect
-//!   mid-sleep shrinks the eligible count.
-//! - `packages/shared/core/day_phase.go` (`IsDisplayNightPhase` 13000..23000
-//!   inclusive, `EffectiveDayPhaseAt`, `DayArcTicks`, `EffectiveMorningOffset`)
-//!   and `packages/shared/core/season.go` (`YearPhaseAt`, `SeasonAt`,
-//!   `SeasonProgressAt`): the seasonized phase and the inverted morning
-//!   offset. The transition computes against `world_time + 1`, the absolute
-//!   time the environment phase will complete this tick with, so the
-//!   seasonized phase lands on the morning arc start the moment the tick
-//!   ends; the absolute clock itself never moves here, only the display
-//!   offset.
-//! - `packages/shared/core/bed.go` (`IsBed`, `IsBedFoot`, `BedDir`,
-//!   `BedHeadNeighbor`) with `bedHalfPositions` in
-//!   `packages/server/sim/entity/bed.go`: either bed half resolves the shared
-//!   foot cell the record stores.
-//! - `packages/server/sim/entity/tick.go` (the `CommandPlayerInput` wake)
-//!   and `player.go` (`applyDamage`, `beginReset`): a move axis or the jump
-//!   bit wakes, look-only input and the sprint bit do not, real damage wakes,
-//!   and every wake keeps the respawn record. The damage wake consumes the
-//!   explicit victim list the serial reducer threads in: the union of the
-//!   combat and projectile outcomes covering every damage provider. A hit
-//!   naming a hostile target is an attacker confirmation, not damage, so it
-//!   never appears in that list.
-//! - The transition stages the updated [`SleepState`] record plus the
-//!   publication world record exactly like the environment provider's dual
-//!   staging: `pending_offset` names the staged morning offset for the
-//!   environment phase to consume once at tick end, and the world record
-//!   carries the new display offset with the untouched absolute clock.
 
 use domain::{BlockPos, Dimension, WorldState, WorldStateParts};
 
@@ -63,16 +16,10 @@ const BED_FOOT_SOUTH: u16 = domain::blocks::BED_FOOT_SOUTH;
 const BED_FOOT_EAST: u16 = domain::blocks::BED_FOOT_EAST;
 const BED_HEAD_SOUTH: u16 = domain::blocks::BED_HEAD_SOUTH;
 const BED_HEAD_EAST: u16 = domain::blocks::BED_HEAD_EAST;
-/// Display day length (`core.DayLengthTicks`).
 const DAY_LENGTH_TICKS: u32 = 24_000;
-/// Seasonized-phase midpoint (`core` `halfDayTicks`).
 const HALF_DAY_TICKS: u32 = DAY_LENGTH_TICKS / 2;
-/// Inclusive display night window shared with the hostile spawn gate
-/// (`core.DisplayNightBegin`/`End`).
 const DISPLAY_NIGHT_BEGIN: u16 = 13_000;
 const DISPLAY_NIGHT_END: u16 = 23_000;
-/// Morning arc start the transition targets (`settleSleepThroughNight`
-/// passing the constant 0 morning phase).
 const MORNING_PHASE: u16 = 0;
 
 /// One settled batch's outcome: the phase report, the record the reducer
@@ -85,16 +32,6 @@ pub struct SettledSleep {
 }
 
 /// The frozen phase entry for the sleeping settlement.
-///
-/// The two owned shapes are the bare batch and the internal bed interaction;
-/// both bodies consume reducer-carried bookkeeping (the [`SleepState`]
-/// record, the sleeping set, the active roster) that the frozen `RuleCall`
-/// cannot carry, so this entry shape-gates and reports zero work with
-/// nothing staged, mirroring the accepted furnace batch entry. The serial
-/// reducer calls [`enter`] per bed interaction and [`settle`] once per tick.
-/// Every other shape — a wrong phase, an actor or command payload, or the
-/// door interaction kind that belongs to the placement provider — refuses
-/// with nothing staged.
 pub fn run(_ctx: &mut TickContext<'_>, call: RuleCall<'_>) -> Result<PhaseReport, ServerError> {
     if call.phase != RulePhase::SleepSettlement
         || call.actor.is_some()
@@ -113,18 +50,8 @@ pub fn run(_ctx: &mut TickContext<'_>, call: RuleCall<'_>) -> Result<PhaseReport
     })
 }
 
-/// Settles one authority bed interaction (`executeInteractBed` in
-/// `packages/server/sim/entity/sleep.go`): the authority look ray from the
-/// eye along the held look finds the first observed cell, a non-bed target
-/// settles silently with no state change, a sneaking player refuses, a phase
-/// outside the night window refuses, and either bed half records the foot
-/// cell as the respawn anchor on both the returned record and the runtime
-/// lane the survival death path reads. Refusals leave the carried record and
-/// the context untouched.
-///
-/// The interaction order is the Go order: no target within reach refuses
-/// before the bed check, the non-bed check settles silently before the sneak
-/// gate, and the sneak gate refuses before the night gate.
+/// Settles one authority bed interaction and records the bed foot cell as the
+/// session's respawn anchor when night and non-sneaking checks pass.
 pub fn enter(
     ctx: &mut TickContext<'_>,
     record: &SleepState,
@@ -166,8 +93,6 @@ pub fn enter(
         return Err(REFUSAL);
     };
     if !is_bed(hit.block) {
-        // A non-bed target is the door-precedent silent success: the client
-        // waits for no result and nothing changes.
         return Ok((
             PhaseReport {
                 examined: 1,
@@ -184,7 +109,6 @@ pub fn enter(
         .and_then(|runtime| runtime.controls)
         .is_some_and(|control| control.actions().sneaking)
     {
-        // Sneak-held entry refuses: the placement path owns sneaking edits.
         return Err(REFUSAL);
     }
     if !is_display_night_phase(effective_day_phase_at(
@@ -192,19 +116,11 @@ pub fn enter(
         environment.day_phase_offset,
         environment.season_offset,
     )) {
-        // Daytime bed use refuses with zero state change, reusing the frozen
-        // refusal shape for a block that rejects the interaction.
         return Err(REFUSAL);
     }
     let Some((foot, _head)) = bed_half_positions(hit.pos, hit.block) else {
-        // A registered bed form may name a partner outside the coordinate
-        // range. Refuse before publishing either runtime or carried state.
         return Err(REFUSAL);
     };
-    // The respawn anchor lands on the runtime lane the survival death path
-    // carries forward, replacing any previous anchor for the session. The
-    // workbench anchor is untouched here: Go sleep never clears it, so the
-    // lifecycle keeps revalidating a benched sleeper.
     let mut runtime = crate::rules::player_survival::merged_runtime(&ctx.read(), &view_record)?;
     let bench = match runtime.aux {
         ActorAux::Player { workbench, .. } => workbench,
@@ -214,8 +130,6 @@ pub fn enter(
         respawn: Some((dimension, foot)),
         workbench: bench,
     };
-    // The record stores the respawn anchor keyed by session, replacing the
-    // session's own row and never touching the other players' anchors.
     let mut beds = record.beds.clone();
     match beds
         .iter()
@@ -226,8 +140,6 @@ pub fn enter(
     }
     let updated = SleepState::try_new(beds, record.day_phase_offset, record.pending_offset)
         .map_err(|_| REFUSAL)?;
-    // The caller owns the returned record's commit. Validate it before
-    // publishing runtime so a capacity refusal cannot leave a respawn anchor.
     ctx.stage(RuleEffect::Runtime(runtime))
         .map_err(|_| ServerError::Internal {
             invariant: "sleep respawn staging",
@@ -243,30 +155,8 @@ pub fn enter(
     ))
 }
 
-/// Settles the fixed all-asleep batch (`settleSleepThroughNight` in
-/// `packages/server/sim/entity/sleep.go`).
-///
-/// The wake pass first removes every sleeper with real movement intent
-/// (a move axis or the jump bit on the staged held controls — look-only
-/// input and the sprint bit are neutral) or an explicit damage victim from
-/// the reducer-threaded union of combat and projectile victims; every wake
-/// keeps the bed record. The transition then fires only when at least one
-/// player is active and every active player is still asleep: a disconnect
-/// mid-sleep shrinks the eligible set, and a pending-respawn player is
-/// absent from the active roster so it neither triggers nor blocks. The
-/// morning transition inverts the display offset to
-/// `EffectiveMorningOffset(completed, DayArcTicks(
-/// YearPhaseAt(completed, season_offset)), 0)` with `completed` the absolute
-/// time the environment phase will finish this tick at, stages the updated
-/// record plus the publication world record with the untouched absolute
-/// clock, and wakes every sleeper — including disconnected ones, so a stale
-/// flag cannot leak into the next all-asleep decision.
-///
-/// `sleeping` and `active` are ascending session sets the reducer owns, and
-/// `damaged` is the reducer-threaded victim union; wire-event inference is
-/// banned here because an attacker confirmation shares the wire shape.
-/// `examined` counts both linear scans (the wake pass and the eligibility
-/// scan) and `applied` counts the staged transition.
+/// Wakes moving or damaged sleepers and advances the display day offset to
+/// morning when every active player is asleep.
 pub fn settle(
     ctx: &mut TickContext<'_>,
     record: &SleepState,
@@ -311,9 +201,6 @@ pub fn settle(
             sleeping: remaining,
         });
     }
-    // The completed absolute time this tick ends with: the environment phase
-    // advances the clock by exactly one, so the seasonized phase lands on
-    // the morning arc start the moment the tick completes.
     let completed = environment.world_time.saturating_add(1);
     let day_arc = day_arc_ticks(year_phase_at(completed, environment.season_offset));
     let offset = effective_morning_offset(completed, day_arc, MORNING_PHASE);
@@ -356,18 +243,10 @@ pub fn settle(
     })
 }
 
-/// Inclusive display night window shared with the hostile spawn gate
-/// (`core.IsDisplayNightPhase`).
 fn is_display_night_phase(phase: u16) -> bool {
     (DISPLAY_NIGHT_BEGIN..=DISPLAY_NIGHT_END).contains(&phase)
 }
 
-/// Inverts the warp for one target morning phase (`core.EffectiveMorningOffset`
-/// in `packages/shared/core/day_phase.go`): each branch takes the ceiling of
-/// its exact inverse (the `(a + b - 1) / b` form), the degenerate top-of-cycle
-/// case falls back to the last tick, and the result translates the current
-/// linear phase onto the target without ever touching the absolute clock.
-/// Illegal arcs and out-of-range targets return zero.
 fn effective_morning_offset(world_time: u64, day_arc: u16, morning_phase: u16) -> u16 {
     let arc_valid = day_arc != 0 && day_arc <= DAY_LENGTH_TICKS as u16 && day_arc.is_multiple_of(2);
     if !arc_valid || u32::from(morning_phase) >= DAY_LENGTH_TICKS {
@@ -375,8 +254,6 @@ fn effective_morning_offset(world_time: u64, day_arc: u16, morning_phase: u16) -
     }
     let arc = u32::from(day_arc);
     let target = u32::from(morning_phase);
-    // Each branch is the Go `(a + b - 1) / b` ceiling; unsigned `div_ceil`
-    // is that same ceiling.
     let mut linear = if target < HALF_DAY_TICKS {
         (target * arc).div_ceil(HALF_DAY_TICKS)
     } else {

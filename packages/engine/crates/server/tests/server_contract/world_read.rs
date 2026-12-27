@@ -1,5 +1,3 @@
-//! Compact Ready reads and tick-local writes share one observable world.
-
 use domain::{BlockPos, ChunkPos, Dimension, Season, Weather, WorldState, WorldStateParts};
 use server::contracts::*;
 use server::core::world::ReadyChunk;

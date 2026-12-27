@@ -42,7 +42,6 @@ impl RetiredChunkId {
 /// ```
 pub struct RetiredChunk {
     id: RetiredChunkId,
-    // The later live consumer supplies production body access without exposing it.
     body: Box<RetiredChunkBody>,
 }
 
@@ -58,8 +57,6 @@ impl RetiredChunk {
         self.id
     }
 
-    /// Trusted managed preparation supplies a nonzero generation. All existing
-    /// owners move into one box; no detached cell traversal runs on the caller.
     pub(crate) fn new(
         ready: ReadyChunk,
         drops: DropState,
@@ -81,8 +78,6 @@ impl RetiredChunk {
         }
     }
 
-    /// Restores all incoming owners on refusal. Only the fixed box allocation
-    /// ends on the caller; returned tree nodes remain owned by the caller.
     pub(crate) fn into_parts(self) -> RetiredChunkParts {
         let RetiredChunkBody {
             ready,

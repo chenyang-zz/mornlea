@@ -1,5 +1,3 @@
-//! Topic module for domain.command_inventory corpus cases.
-
 use super::support::{
     DispatchError, ExecutedCase, JsonMap, assert_domain_normalized, execute_topic, input_object,
     invalid_case, normalize_u64, normalized_error, normalized_ok, required_bool, required_object,

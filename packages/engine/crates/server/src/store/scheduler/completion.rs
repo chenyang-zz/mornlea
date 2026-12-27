@@ -1,9 +1,6 @@
 use super::*;
 
 impl<B: DiskBackend> AutosaveScheduler<B> {
-    /// Routes one ready completion through the authority. Chunk kinds convert
-    /// uncommitted originals into backoff cohorts; the metadata kind drives
-    /// the fixed schedule. Returns the completion error, if any.
     pub(super) fn apply_completion(
         &mut self,
         tracked: TrackedSubmit,
@@ -24,16 +21,12 @@ impl<B: DiskBackend> AutosaveScheduler<B> {
                 self.absorb_chunk_ack(ack, 1, tick)
             }
             TrackedKind::Retry { id, attempt } => {
-                // The dispatched cohort resolves here, success or failure; a
-                // failure enqueues a fresh cohort below instead of reviving it.
                 self.dispatched.remove(&id);
                 let ack = authority.apply_completion(completion);
                 self.absorb_chunk_ack(ack, attempt, tick)
             }
         }
     }
-    /// Absorbs a chunk acknowledgment: clean acks vanish, failures record and
-    /// cohort their uncommitted originals under the failed attempt's backoff.
     pub(super) fn absorb_chunk_ack(
         &mut self,
         ack: AckReport,
@@ -50,9 +43,6 @@ impl<B: DiskBackend> AutosaveScheduler<B> {
         self.enqueue_retry(ack.retry, attempt, tick);
         error
     }
-    /// Applies the metadata acknowledgment: success commits the sequence and
-    /// clears the schedule, failure preserves the frozen target with a bounded
-    /// backoff for the next attempt.
     pub(super) fn apply_metadata_completion(
         &mut self,
         sequence: u64,

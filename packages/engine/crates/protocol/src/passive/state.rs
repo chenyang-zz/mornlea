@@ -5,29 +5,15 @@ use crate::bytes::ByteDecoder;
 use crate::bytes::publish_packet;
 use crate::error::ProtocolError;
 
-/// Maximum passive state records one payload may carry, the same protocol
-/// budget the spawn and despawn batches publish.
 pub const MAX_PASSIVE_STATE_RECORDS: u8 = MAX_PASSIVE_RECORDS;
 
-/// Fixed stride of one passive state record: the identity, the position, the
-/// velocity, the yaw and the health. The dimension is not on the wire.
 pub const PASSIVE_STATE_WIRE_BYTES: usize = PASSIVE_ID_WIRE_BYTES + 12 + 12 + 4 + 1;
 
-/// Fixed wire upper bound of the whole payload.
 pub const PASSIVE_STATE_MAX_WIRE_BYTES: usize =
     9 + MAX_PASSIVE_STATE_RECORDS as usize * PASSIVE_STATE_WIRE_BYTES;
 
-/// Fixed header stride before the records: the eight-byte server tick and the
-/// one-byte record count.
 const BATCH_HEADER_WIRE_BYTES: usize = 9;
 
-/// One passive state record: a nonzero identity, finite position and velocity,
-/// and health inside `1..=MAX_HEALTH`.
-///
-/// The fields are public, so the value gate runs on every encode instead of
-/// only at construction, and a record mutated into a non-finite motion or an
-/// out-of-range health after construction is refused rather than silently
-/// published.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PassiveStateRecord {
     pub id: PassiveId,
@@ -55,9 +41,6 @@ impl PassiveStateRecord {
     }
 }
 
-/// Play PassiveState payload: the passive mob bodies of one tick, strictly
-/// ascending by ID. Dimension is not carried: a dimension change always goes
-/// through a despawn and spawn pair.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PassiveState {
     pub server_tick: u64,
@@ -67,11 +50,6 @@ pub struct PassiveState {
 impl PassiveState {
     pub const PACKET_ID: u32 = 27;
 
-    /// Builds a validated batch.
-    ///
-    /// The record ceiling is the protocol budget the decoder accepts; the
-    /// authority's smaller live capacity of passive actors is a separate
-    /// concern this codec deliberately does not enforce.
     pub fn new(server_tick: u64, states: Vec<PassiveStateRecord>) -> Result<Self, ProtocolError> {
         let batch = Self {
             server_tick,
@@ -81,11 +59,6 @@ impl PassiveState {
         Ok(batch)
     }
 
-    /// The single value gate shared by `new`, `encode_into` and `decode`.
-    ///
-    /// The gate order is the Go `PassiveState.Validate` order: the batch count
-    /// bound, then per record the record gate with the strict identity order
-    /// checked against the previous record.
     pub fn validate(&self) -> Result<(), ProtocolError> {
         self.valid()
     }
@@ -105,12 +78,6 @@ impl PassiveState {
         Ok(())
     }
 
-    /// The exact encoded length: the server tick, the one-byte count and one
-    /// fixed stride per record.
-    ///
-    /// The value gate runs first, so an invalid batch reports its count,
-    /// record or order error here instead of reaching a size or capacity
-    /// decision.
     pub fn encoded_len(&self) -> Result<usize, ProtocolError> {
         self.valid()?;
         let records = self
@@ -123,13 +90,6 @@ impl PassiveState {
             .ok_or(ProtocolError::Allocation)
     }
 
-    /// Publishes the batch into a caller-owned buffer and returns the bytes
-    /// written.
-    ///
-    /// The field order is the Go encoder's — the server tick, the one-byte
-    /// count and the ordered records — and the destination is tested before
-    /// the first byte is written, so a short or invalid call leaves every
-    /// destination byte unchanged.
     pub fn encode_into(&self, dst: &mut [u8]) -> Result<usize, ProtocolError> {
         let length = self.encoded_len()?;
         publish_packet(length, dst, |writer| {
@@ -149,10 +109,6 @@ impl PassiveState {
         })
     }
 
-    /// The allocating compatibility wrapper.
-    ///
-    /// It reserves exactly the validated length and publishes through
-    /// `encode_into`, so the two entry points always agree byte for byte.
     pub fn encode(&self) -> Result<Vec<u8>, ProtocolError> {
         let length = self.encoded_len()?;
         let mut wire = vec![0u8; length];
@@ -164,8 +120,6 @@ impl PassiveState {
     pub fn decode(payload: &[u8]) -> Result<Self, ProtocolError> {
         let mut decoder = ByteDecoder::new(payload);
         let batch = ByteCountBatch::read(&mut decoder, MAX_PASSIVE_STATE_RECORDS)?;
-        // The exact-remaining-length rule runs before any record is read,
-        // exactly as the spawn and despawn batches apply it.
         batch.require_records(&decoder, PASSIVE_STATE_WIRE_BYTES)?;
         let mut states = Vec::with_capacity(batch.count as usize);
         for _ in 0..batch.count {

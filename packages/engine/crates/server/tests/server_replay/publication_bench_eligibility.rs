@@ -1,4 +1,3 @@
-//! Native workbench sneaking refusals preserve owner state and intent.
 use super::*;
 
 fn held_sneaking(sneaking: bool) -> Command {

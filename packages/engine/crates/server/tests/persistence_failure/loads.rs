@@ -1,4 +1,3 @@
-//! Load owner evidence: gates release before assertions and thread joins.
 use domain::{ChunkPos, Dimension, PlayerId};
 use server::contracts::*;
 use server::store::mailbox::StoreMailbox;
@@ -564,7 +563,6 @@ fn wait_save<B: DiskBackend>(s: &mut StoreMailbox<B>, t: SaveTicket) -> SaveComp
         thread::yield_now();
     }
 }
-/// Explicit test-only delegation: the gate precedes the real disk decoder.
 struct GatedRealLoad {
     disk: DiskStore,
     gate: Option<Gate>,

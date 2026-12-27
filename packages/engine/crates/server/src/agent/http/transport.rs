@@ -1,8 +1,5 @@
 use super::*;
 
-/// Every socket operation spends the same total deadline. Short syscall
-/// slices also let owner close interrupt a blocked response without another
-/// thread or a socket registry.
 pub(super) struct RpcIo<'a> {
     pub(super) wire: &'a AgentHttpWire,
     pub(super) stream: &'a mut TcpStream,
@@ -75,8 +72,6 @@ pub(super) struct RawResponse {
     pub(super) body: Vec<u8>,
 }
 
-/// Reads one HTTP/1.1 response: the head bounded well past the header
-/// ceiling, then the body capped one byte past the response ceiling.
 pub(super) fn read_http_response(stream: &mut RpcIo<'_>) -> Result<RawResponse, ServerError> {
     let mut head = Vec::new();
     let mut buffer = [0u8; 1024];
@@ -111,7 +106,6 @@ pub(super) fn read_http_response(stream: &mut RpcIo<'_>) -> Result<RawResponse, 
         let Some((name, value)) = line.split_once(':') else {
             return Err(unavailable());
         };
-        // The Go client counts the parsed header map, so trim first.
         let name = name.trim().to_ascii_lowercase();
         let value = value.trim().to_owned();
         counted += name.len() + value.len() + 4;

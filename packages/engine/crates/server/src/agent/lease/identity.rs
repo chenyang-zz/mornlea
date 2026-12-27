@@ -1,6 +1,5 @@
 use super::*;
 
-/// Refresh body shared by the convenience method and the spawned worker.
 pub(super) fn refresh_shared(shared: &Arc<Shared>, cancellation: &RpcCancellation) {
     let controller = LeaseController {
         shared: shared.clone(),
@@ -14,8 +13,6 @@ pub(super) fn refresh_shared(shared: &Arc<Shared>, cancellation: &RpcCancellatio
     }
 }
 
-/// A control outcome may only install when the response variant matches the
-/// round and every echoed identity field is the exact request value.
 pub(super) fn control_echo_matches(request: &AgentRequest, response: &AgentResponse) -> bool {
     match (request, response) {
         (AgentRequest::Acquire(base), AgentResponse::Acquire(lease)) => {
@@ -38,10 +35,6 @@ fn leased_matches(echo: &LeasedIdentity, leased: &LeasedIdentity) -> bool {
     base_matches(&echo.base, &leased.base) && echo.lease_id == leased.lease_id
 }
 
-/// Mints a fresh canonical UUIDv4 request id. Only uniqueness and the v4
-/// layout are contractual; the SplitMix64 stream is seeded per controller
-/// from the wall clock and the wire identity so concurrent controllers never
-/// share a sequence.
 pub(super) fn mint_request_id(shared: &Arc<Shared>) -> AgentRequestId {
     loop {
         let counter = shared.next_id.fetch_add(1, Ordering::SeqCst);
@@ -71,8 +64,6 @@ pub(super) fn business_identity(
 ) -> Result<(&LeasedIdentity, AgentRequestId), ServerError> {
     match request {
         AgentRequest::Acquire(_) | AgentRequest::Heartbeat(_) | AgentRequest::Release(_) => {
-            // Control-plane kinds belong to the lease machine, not to
-            // business admission.
             Err(ServerError::InvalidInput {
                 field: "agent_request_kind",
             })
@@ -89,8 +80,6 @@ pub(super) fn business_identity(
     }
 }
 
-/// Finalization uses the retained release identity after planner admission
-/// closes. New planning and late planning results cannot cross freeze.
 pub(super) fn is_finalizer_request(request: &AgentRequest) -> bool {
     matches!(
         request,
@@ -101,8 +90,6 @@ pub(super) fn is_finalizer_request(request: &AgentRequest) -> bool {
     )
 }
 
-/// Admission and completion share one lease policy so release or expiry
-/// fences a finalizer result just as freeze fences a planner result.
 pub(super) fn eligible_business_lease(
     core: &Core,
     finalizer: bool,

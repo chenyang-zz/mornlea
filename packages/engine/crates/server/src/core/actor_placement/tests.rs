@@ -16,7 +16,6 @@ const INVALID: ServerError = ServerError::InvalidInput {
 struct CountingWorld {
     ready: BTreeMap<ChunkKey, u64>,
     blocks: BTreeMap<(Dimension, BlockPos), u16>,
-    // Deliberately inconsistent reader injection, never an actual Ready condition.
     missing_cells: BTreeSet<(Dimension, BlockPos)>,
     readiness: Cell<usize>,
     block_calls: Cell<usize>,
@@ -246,7 +245,6 @@ fn all_ready_before_collision() {
     w.reset();
     assert_eq!(check(&w, [16., 64., 16.], false), rejected(false));
     assert_eq!(w.readiness.get(), 4);
-    // A ready solid collision still computes all support cells.
     assert_eq!(w.block_calls.get(), 5);
     let trace = w.trace.borrow();
     assert_eq!(
@@ -728,7 +726,6 @@ impl PlacementWorld for &CountingWorld {
         (**self).ready_column_height(d, x, z)
     }
 }
-// Generic forwarding counts placement and raw in-height observations separately.
 struct CountingReader<W> {
     inner: W,
     ready: Cell<usize>,

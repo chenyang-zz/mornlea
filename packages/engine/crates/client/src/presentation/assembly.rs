@@ -1,36 +1,3 @@
-//! The serial whole-frame assembly and the atomic publication transaction.
-//!
-//! This module is the single serial publication owner of the presentation
-//! seam. [`assemble_frame`] checks a complete candidate against the current
-//! visible frame and returns it as a prepared immutable `Arc` without
-//! touching the current frame, so a snapshot taken from the old Arc stays
-//! safe across every later failure. [`prepare_publication`] is the checked
-//! reservation step: it validates the whole candidate (the accepted frame
-//! validator under the configured limits), the next frame index, every
-//! consumption cursor as a FIFO prefix of the live queues, and the dequeued
-//! entries' actual source keys against the attributions the candidate and
-//! the dedup delta publish — and it builds the complete input-projection
-//! replacement and stages it on the reservation. All of that happens before
-//! any owner mutates, because the borrowed bundle is immutable here by
-//! construction. [`commit_publication`] is the final single-owner critical
-//! section: it swaps the staged audio and input replacements into their
-//! owners by move, drains the published
-//! observation and lifecycle prefixes and then swaps the visible Arc exactly
-//! once. No callbacks, waits, fallible operations or staging constructions
-//! exist on that path, and a failure or panic before it changes no visible
-//! frame, index, dedup state or consumption cursor: events, removals,
-//! cancellations and the dedup proposal stay retry-owned and a valid retry
-//! commits once.
-//!
-//! Staging surfaces owned here: the audio replacement retains entire-epoch
-//! confirmed/local history and only live predicted cancellation metadata,
-//! with checked count and allocation charges; both commits are pure staged
-//! swaps, because the replacement
-//! state (surviving metadata, surviving local cues, the sequence hint
-//! advanced past the sequences the frame attests) is fully built in prepare.
-//! The pending local-cue ceiling stays the admission-owned
-//! `queued_input_events` bound: publication only drains it.
-
 use std::sync::Arc;
 
 use crate::contracts::{
@@ -49,13 +16,6 @@ use crate::presentation::{
 };
 
 impl<'a> PublicationOwners<'a> {
-    /// The controller's exclusive owners bundle: the visible Arc beside the
-    /// observation queue, the pending input state, the committed audio dedup
-    /// state and the pending lifecycle state. The bundle grants no authority
-    /// over the confirmed mirror; every owner is lent by the controller and
-    /// mutated only inside the publication transaction's commit section.
-    /// Crate-internal: the bundle is assembled by the publication owner, not
-    /// by external consumers.
     pub(crate) fn try_new(
         visible: &'a mut Arc<PresentationFrame>,
         observations: &'a mut Vec<AcceptedObservation>,
@@ -73,13 +33,6 @@ impl<'a> PublicationOwners<'a> {
     }
 }
 
-/// Assembles the controller's owners bundle for drivers outside the crate:
-/// the registered contract table and the future controller driver construct
-/// the bundle here and drive the transaction through the publication
-/// functions. Crate-internal callers use the tightened
-/// [`PublicationOwners::try_new`]. Hidden from the public documentation
-/// surface and flagged for the final review's API triage beside the
-/// unchecked reservation constructor.
 #[doc(hidden)]
 pub fn publication_owners<'a>(
     visible: &'a mut Arc<PresentationFrame>,
@@ -91,17 +44,12 @@ pub fn publication_owners<'a>(
     PublicationOwners::try_new(visible, observations, input, audio, lifecycle)
 }
 
-/// Checks one complete candidate against the current visible frame: the
-/// accepted frame validator decides every family-level and whole-frame
-/// bound, and the candidate must carry exactly the next frame index. Any
-/// rejection is typed and leaves the current frame untouched.
 fn check_candidate(
     current: &PresentationFrame,
     candidate: &PresentationFrame,
     limits: &ClientLimits,
 ) -> Result<(), ClientError> {
     candidate.validate(limits)?;
-    // Local family proposals may be partial; only whole publication requires this closure.
     let required = [
         FAMILY_SESSION,
         FAMILY_INPUT,
@@ -124,7 +72,6 @@ fn check_candidate(
     {
         return Err(ClientError::InvalidInput);
     }
-    // Lifecycle replacement alone opens a new epoch; ordinary publication cannot.
     if candidate.session_epoch() != current.session_epoch() {
         return Err(ClientError::StaleEpoch);
     }
@@ -141,9 +88,6 @@ fn check_candidate(
     Ok(())
 }
 
-/// Applies the shared standalone family count and byte bounds before the
-/// whole frame is assembled. The record builder stays lazy so an over-count
-/// proposal rejects before allocating its projected output vector.
 pub(super) fn validate_family_budget<T: Clone>(
     epoch: crate::contracts::SessionEpoch,
     revision: crate::contracts::ConfirmedRevision,
@@ -186,7 +130,6 @@ pub fn assemble_frame(
     Ok(Arc::new(candidate))
 }
 
-/// Builds bounded replacement history before the publication can mutate an owner.
 fn stage_audio(
     current: &AudioProjectionState,
     delta: &AudioDedupDelta,
@@ -197,7 +140,6 @@ fn stage_audio(
         .iter()
         .any(|key| !matches!(key, AudioDedupKey::Predicted { .. }))
     {
-        // Confirmed and local identities remain held for the complete epoch.
         return Err(ClientError::InvalidInput);
     }
     let mut committed = Vec::new();
@@ -236,13 +178,8 @@ pub fn prepare_publication(
     consume: PublicationConsumption,
     limits: &ClientLimits,
 ) -> Result<PublicationReservation, ClientError> {
-    // The candidate must be complete and exactly the next frame.
     check_candidate(owners.visible, &candidate, limits)?;
 
-    // Cursor legality: every count is a FIFO prefix of its live queue, never
-    // an arbitrary removal index. The pending input metadata queue is the
-    // admitted entries followed by the rejected entries, the frozen drain
-    // order of the publication owner.
     let observations = owners
         .observations
         .get(..consume.observations())
@@ -264,12 +201,6 @@ pub fn prepare_publication(
         return Err(ClientError::InvalidInput);
     }
 
-    // The dequeued entries' actual source keys: every confirmed or local
-    // attribution the candidate publishes and every confirmed insertion the
-    // delta commits must name a source inside the dequeued prefix, and every
-    // dequeued input metadata entry must be attested by a record the
-    // candidate publishes — no publication without its consumed source, no
-    // consumed source without its publication.
     let attests_observation =
         |wanted: &ObservationKey| observations.iter().any(|entry| entry.key() == wanted);
     for key in audio.insertions() {
@@ -342,8 +273,6 @@ pub fn prepare_publication(
                             }
                             input_attested_rejected.push(sequence);
                         }
-                        // A confirmed receipt's source is the acknowledgment
-                        // observation, not the pending admission metadata.
                         InputReceiptState::Confirmed { server_tick } => {
                             let sequence =
                                 record.local_sequence().ok_or(ClientError::InvalidInput)?;
@@ -396,12 +325,6 @@ pub fn prepare_publication(
         }
     }
 
-    // The input-projection replacement is built here, in prepare, over the
-    // live owner state and the checked cursors, and staged on the
-    // reservation: the critical section swaps it in by move. The frozen
-    // state exposes checked append and stage surfaces only, so the
-    // survivors move through them into the replacement value — construction
-    // belongs to prepare, never to the commit.
     let admitted_offset = input_count.min(projection.admitted().len());
     let rejected_offset = input_count - admitted_offset;
     let hint = projection
@@ -423,37 +346,19 @@ pub fn prepare_publication(
     Ok(reservation)
 }
 
-/// Commits one reserved publication: the final single-owner critical
-/// section. The staged-swap design puts every construction in prepare: the
-/// input-projection replacement arrives fully built inside the reservation,
-/// so this section performs only infallible owner moves over prepared state
-/// — no construction, no `expect`, no callbacks, waits or fallible
-/// operations — and the visible Arc swaps exactly once, last. The frame
-/// index advances only because the reservation's Arc carries the checked
-/// next index.
+/// Commits a reserved publication by swapping staged state and advancing the visible frame.
 pub fn commit_publication(
     owners: &mut PublicationOwners<'_>,
     reservation: PublicationReservation,
 ) -> Arc<PresentationFrame> {
-    // Both provenance vectors arrive fully built and bounded by prepare.
     *owners.audio = reservation.staged_audio;
-
-    // The input projection: the single staged swap. The replacement was
-    // fully built and checked in prepare — surviving metadata, surviving
-    // local cues and the advanced sequence hint — so this is one infallible
-    // owner move.
     owners.input.projection = reservation.staged_input;
-
-    // The observation and lifecycle queues: consume exactly the published
-    // prefixes.
     owners
         .observations
         .drain(..reservation.consume.observations());
     owners
         .lifecycle
         .retire_prefix(reservation.consume.lifecycle_records());
-
-    // The visible Arc swaps exactly once, last.
     let frame = Arc::clone(&reservation.frame);
     *owners.visible = reservation.frame;
     frame

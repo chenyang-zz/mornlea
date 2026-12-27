@@ -75,7 +75,6 @@ if [ "$1" = --stats ]; then
     shift
     set -- stats "$@"
 else
-    # Keep Clippy and sealed source exports on the toolchain Cargo selected.
     case "${1##*/}" in clippy-driver|clippy-driver.exe) exec "$@" ;; esac
     if [ "${KACHE_DISABLED:-}" = 1 ] || [ ! -e "$script_dir/../../.git" ] || ! installed; then
         exec "$@"

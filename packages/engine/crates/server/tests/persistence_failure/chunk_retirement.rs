@@ -1,4 +1,3 @@
-//! Borrowed real owners drive requests; successful paths never offer manually.
 use domain::{ChunkPos, Dimension};
 use server::core::{acquisition::LiveChunkPhase, generation_worker::GenerationPool};
 use server::store::{
@@ -148,7 +147,6 @@ use server::core::{
     world::ChunkSaveView,
 };
 
-// Worker closes precede root deletion, including assertion-unwind cleanup.
 struct Fixture {
     retirement: BackgroundChunkRetirement,
     generation: GenerationPool,

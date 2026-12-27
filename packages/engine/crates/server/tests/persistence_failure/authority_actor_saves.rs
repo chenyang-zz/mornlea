@@ -1,4 +1,3 @@
-//! Explicit producer fixtures qualify authority routing, separately from automatic capture.
 use domain::{ChunkPos, Dimension, PlayerId};
 use server::core::{acquisition::AcquiredChunkEvent, world::PreparedChunk};
 use server::{contracts::*, state::AuthorityState};
@@ -439,14 +438,11 @@ pub(super) fn fixture_target(value: SaveValue) -> OwnedSnapshot {
 fn real_setup(root: &Root) -> (AuthorityState, AutosaveScheduler<DiskStore>) {
     real_setup_on(root, |disk| disk)
 }
-/// Seeds the fixture families on disk, then hands the opened store to `wrap`
-/// so a case can observe or fault the backend the scheduler owns.
 pub(super) fn real_setup_on<B: DiskBackend + Send + 'static>(
     root: &Root,
     wrap: impl FnOnce(DiskStore) -> B,
 ) -> (AuthorityState, AutosaveScheduler<B>) {
     let mut disk = DiskStore::open(&root.0, options()).unwrap();
-    // These explicit source-shaped startup fixtures do not certify the loader or gameplay capture.
     let fixtures = std::iter::once(player(1, 9))
         .chain(aggregates())
         .map(fixture_target)
@@ -573,7 +569,6 @@ fn actual_closing_fresh_flush_persists_retained_actor_and_chunk_owners() {
     s.begin_close();
     assert_eq!(s.freeze().save_keys.len(), 5);
     let report = store.flush(deadline(), &mut s, &RealClock).unwrap();
-    // The scheduler reports successful cohorts: actors, chunk, then metadata.
     assert_eq!(report.durable, 3);
     assert_eq!(s.save_stats(), SaveStats::default());
     store.close(deadline()).unwrap();

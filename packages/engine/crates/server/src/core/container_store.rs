@@ -1,5 +1,3 @@
-//! Fixed chunk-owned containers, separate from the overworld-only wire view.
-
 use domain::{BlockPos, ContainerKind, ContainerRef, RejectReason, chunk_block_index};
 use storage::{ChestSlot, Chunk, FurnaceSlot};
 
@@ -7,9 +5,6 @@ use super::contracts::{
     BlockWrite, CapturedContainer, ChunkKey, ContainerRecord, ContainerSlots, RuleReject,
 };
 
-/// Chunk dimension belongs to the map key, never to a wire view reference.
-/// A rehearsal owns only these fixed arrays; source records retain the base
-/// revision while every durable change shares the chunk's tick increment.
 #[derive(Clone)]
 pub(crate) struct ContainerState {
     pub(crate) furnaces: [FurnaceSlot; 32],
@@ -36,8 +31,6 @@ impl ContainerState {
         }
     }
 
-    /// The resident commit advances observation identity with the owning
-    /// chunk and clears only this tick's durable mutation marker.
     pub(crate) fn finish_tick(&mut self, revision: u64) {
         self.revision = revision;
         self.dirty = false;
@@ -76,8 +69,6 @@ impl ContainerState {
         })
     }
 
-    /// Recover the physical cell only after the exact live slot is proven.
-    /// Wire references carry no dimension; the owning chunk key supplies it.
     pub(crate) fn position(&self, key: ChunkKey, reference: ContainerRef) -> Option<BlockPos> {
         self.record(key, reference)?;
         let index = match reference.kind() {
@@ -174,7 +165,6 @@ impl ContainerState {
                 if !next.is_valid() {
                     return Err(invalid());
                 }
-                // An accepted patch is a durable source touch even when its slots match.
                 self.dirty = true;
                 self.chests[index] = next;
             }
@@ -199,7 +189,6 @@ impl ContainerState {
                 if !next.is_valid() {
                     return Err(invalid());
                 }
-                // Preserve the source revision barrier for inventory-only transfers.
                 self.dirty = true;
                 self.furnaces[index] = next;
             }
@@ -283,7 +272,6 @@ impl ContainerState {
     }
 }
 
-/// Sparse harness records pass the same storage payload boundary as Ready slots.
 pub(crate) fn validate_slots(record: &ContainerRecord) -> Result<(), RuleReject> {
     let valid = match (&record.slots, record.reference.kind()) {
         (ContainerSlots::Chest(items), ContainerKind::Chest) => ChestSlot {

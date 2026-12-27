@@ -1,12 +1,7 @@
 use super::*;
 
-/// The worker thread body: take one job, decode it under panic isolation,
-/// publish or discard the result, repeat until closed. The single thread
-/// keeps both queues FIFO, which is what makes submit order,
-/// cancellation, and epoch-discard semantics decidable.
 pub(super) fn serve(shared: Arc<Shared>, decode: DecodeFn) {
     loop {
-        // Acquire the next job, parking while the pending queue is empty.
         let job = {
             let mut state = lock_shared(&shared);
             loop {
@@ -20,13 +15,6 @@ pub(super) fn serve(shared: Arc<Shared>, decode: DecodeFn) {
                 state = wait_while(&shared, state);
             }
         };
-        // Decode outside every lock: callers never wait on worker math,
-        // and no caller code runs under a mutex, so a panic here cannot
-        // poison shared state. The panic becomes this job's stable
-        // `STATUS_PANIC` result and the worker keeps serving, mirroring
-        // the lifecycle module's boundary conversion. The elapsed measure
-        // spans exactly this decode, so the result's prepare-duration
-        // recording is the honest worker-side expansion time.
         let decode_started = Instant::now();
         let outcome = match catch_unwind(AssertUnwindSafe(|| decode(&job.packed))) {
             Ok(decoded) => decoded,
@@ -62,9 +50,6 @@ pub(super) fn serve(shared: Arc<Shared>, decode: DecodeFn) {
                 });
                 break;
             }
-            // Backpressure: the completed queue is at its bound, so the
-            // worker parks until the consumer drains a result (or close
-            // unblocks it); the main thread never pays this wait.
             state.result_waits += 1;
             state = wait_while(&shared, state);
         }

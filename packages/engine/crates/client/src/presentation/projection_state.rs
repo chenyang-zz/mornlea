@@ -1,9 +1,5 @@
 use super::*;
 
-/// One accepted observation staged by the session owner: its source key, the
-/// optional source tick, the typed packet and the actor identities the
-/// mirror already resolved for it. The pending storage of these values counts
-/// toward the measured family and frame-owned byte and count accounting.
 #[derive(Clone, Debug, PartialEq)]
 pub struct AcceptedObservation {
     key: ObservationKey,
@@ -83,12 +79,10 @@ impl AcceptedObservation {
         &self.resolved
     }
 
-    /// Suppression preserves checked packet identity and original record ordinals.
     pub(crate) fn actor_record_is_current(&self, index: usize) -> bool {
         self.suppressed_actor_records.binary_search(&index).is_err()
     }
 
-    /// Mirror staging supplies sorted packet ordinals; publication only reads this mask.
     pub(crate) fn suppress_actor_records(&mut self, indices: Vec<usize>) {
         self.suppressed_actor_records = indices.into_boxed_slice().into_vec();
     }
@@ -120,11 +114,6 @@ pub enum ProjectionOrder {
     },
 }
 
-/// The closed typed stable identity derived from the record itself: actor
-/// kind plus dimension plus the actual actor id; terrain dimension plus the
-/// terrain key; or the inventory/world topic tag plus its actual container
-/// or event identity where present. Singleton topic ties keep the existing
-/// union variant order, which derived `Ord` preserves.
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub enum StableRecordKey {
     Actor {
@@ -146,7 +135,6 @@ pub enum StableRecordKey {
     },
 }
 
-/// The inventory UI topic tags in variant order.
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub enum InventoryTopic {
     Inventory,
@@ -157,7 +145,6 @@ pub enum InventoryTopic {
     Rejected,
 }
 
-/// The world UI topic tags in variant order.
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub enum WorldTopic {
     Environment,
@@ -167,9 +154,6 @@ pub enum WorldTopic {
     Prompt,
 }
 
-/// One record wrapped with the private order data the serial family
-/// assemblies need. The envelope is stripped only when the unchanged record
-/// vector is emitted; no external record field or tag changes.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct OrderedRecord<R> {
     order: ProjectionOrder,
@@ -207,7 +191,6 @@ impl<R> OrderedRecord<R> {
     }
 }
 
-/// The checked audio dedup key families, per provenance class.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum AudioDedupKey {
     Confirmed {
@@ -322,7 +305,6 @@ impl AudioProjectionState {
         pending_cancellations: Vec<AudioDedupKey>,
         limits: &ClientLimits,
     ) -> Result<Self, ClientError> {
-        // Normalize retained allocations so their capacity charge matches the owned replacement.
         let committed = committed.into_boxed_slice().into_vec();
         let pending_cancellations = pending_cancellations.into_boxed_slice().into_vec();
         let count = committed
@@ -355,17 +337,12 @@ impl AudioProjectionState {
         &self.pending_cancellations
     }
 
-    /// Checked constructor surface the owner uses to publish a committed
-    /// dedup state; publication itself stays with the serial assembler.
     pub fn with_committed(mut self, committed: Vec<AudioDedupKey>) -> Self {
         self.committed = committed;
         self
     }
 }
 
-/// The lifecycle state owner's projection input: bounded pending transition
-/// records and the checked core-owned generation and resource order. No
-/// feature or native handle identity is fabricated here.
 #[derive(Clone, Debug, Default)]
 pub struct LifecycleProjectionState {
     pending: Vec<frame::LifecycleRecord>,
@@ -398,9 +375,6 @@ impl LifecycleProjectionState {
     }
 }
 
-/// The diagnostics state owner's projection input: the checked producer
-/// identity and an immutable counter snapshot from the input, I/O,
-/// preparation, publication and lifetime owners.
 #[derive(Clone, Debug)]
 pub struct DiagnosticProjectionState {
     producer: ProducerIdentity,

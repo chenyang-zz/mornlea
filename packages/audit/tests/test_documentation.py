@@ -1,29 +1,28 @@
 from __future__ import annotations
 
 import json
-from pathlib import Path
 import re
 import subprocess
+from pathlib import Path
 
-import pytest
-
+from audit.boundaries import scan_godot_script_discipline
 from audit.documentation import (
+    BASELINE_VERSION_MAPPINGS,
     DOCUMENTATION_MANIFEST_PATH,
     active_openspec_markdown,
+    architecture_engine_access_from_texts,
+    architecture_gdscript_violations,
+    architecture_godot_engine_access_violations,
     changed_repository_paths,
+    current_documentation_version_patterns,
     current_governed_markdown,
     current_normative_documentation,
-    doc_command_claims,
-    doc_local_link_claims,
-    doc_repo_path_claims,
-    doc_version_claims,
     documentation_link_problems,
     documentation_link_scope,
     legacy_documentation_change_problems,
     non_english_markdown_prose_lines,
-    read_documentation_front_matter,
     read_documentation_manifest,
-    resolved_counterpart,
+    resolve_baseline_constant,
     strip_historical_markdown_sections,
     validate_documentation_manifest_shape,
     validate_documentation_pair,
@@ -32,18 +31,7 @@ from audit.documentation import (
     verify_doc_manifest,
     verify_doc_pairs,
     verify_markdown_links,
-    current_documentation_version_patterns,
-    BASELINE_VERSION_MAPPINGS,
-    resolve_baseline_constant,
-    PILOT_GO_CLIENT_CORE_PACKAGE,
-    architecture_realtime_growth_violations,
-    architecture_gdscript_violations,
-    architecture_godot_engine_access_violations,
-    architecture_engine_access_from_texts,
-    architecture_go_host_boundary_from_imports,
 )
-from audit.boundaries import scan_godot_script_discipline
-from audit.dependencies import get_package_imports
 
 
 def test_repository_has_no_tracked_project_skills_or_commands(repo_root: Path) -> None:
@@ -75,7 +63,7 @@ def test_documentation_verification_default_signatures() -> None:
 def test_documentation_manifest_classifies_current_markdown(repo_root: Path) -> None:
     """Validate documentation manifest shape against governed markdown files in the repository."""
     problems = verify_doc_manifest(repo_root)
-    assert not problems, f"Documentation manifest verification failed:\n" + "\n".join(
+    assert not problems, "Documentation manifest verification failed:\n" + "\n".join(
         problems
     )
 
@@ -136,7 +124,7 @@ def test_legacy_documentation_remains_unchanged_until_pair_migration(
     changed = changed_repository_paths(repo_root)
     problems = legacy_documentation_change_problems(manifest, changed)
     assert not problems, (
-        f"Legacy documentation was modified without pair migration:\n"
+        "Legacy documentation was modified without pair migration:\n"
         + "\n".join(problems)
     )
 
@@ -165,7 +153,7 @@ def test_completed_documentation_pairs_are_synchronized(repo_root: Path) -> None
     """Verify that all completed bilingual documentation pairs have valid synchronized front matter."""
     problems = verify_doc_pairs(repo_root)
     assert not problems, (
-        f"Bilingual documentation pair verification failed:\n" + "\n".join(problems)
+        "Bilingual documentation pair verification failed:\n" + "\n".join(problems)
     )
 
 
@@ -229,7 +217,7 @@ def test_public_root_readme_omits_front_matter(tmp_path: Path) -> None:
     (tmp_path / "README.zh.md").write_text("# Mornlea\n", encoding="utf-8")
     problems = validate_documentation_pair(tmp_path, entry)
     assert not problems, (
-        f"Public README pair without front matter was rejected:\n" + "\n".join(problems)
+        "Public README pair without front matter was rejected:\n" + "\n".join(problems)
     )
 
 
@@ -269,7 +257,7 @@ def test_documentation_pair_validation_accepts_relative_counterparts(
         encoding="utf-8",
     )
     problems = validate_documentation_pair(tmp_path, entry)
-    assert not problems, f"Valid pair rejected:\n" + "\n".join(problems)
+    assert not problems, "Valid pair rejected:\n" + "\n".join(problems)
 
 
 def test_documentation_pair_validation_rejects_wrong_language_suffixes(
@@ -327,7 +315,7 @@ def test_documentation_manifest_forbids_english_suffix(repo_root: Path) -> None:
 def test_documentation_links(repo_root: Path) -> None:
     """Verify all relative links in governed documentation and active changes resolve to existing files."""
     problems = verify_markdown_links(repo_root)
-    assert not problems, f"Documentation link verification failed:\n" + "\n".join(
+    assert not problems, "Documentation link verification failed:\n" + "\n".join(
         problems
     )
 
@@ -678,52 +666,24 @@ def test_visual_producer_ownership() -> None:
 
 
 def test_architecture_pilot_profile(repo_root: Path) -> None:
-    """Verify pilot architecture profile registers required transition exceptions and allowlists."""
-    packages = get_package_imports(repo_root)
-    assert PILOT_GO_CLIENT_CORE_PACKAGE in packages, (
-        f"pilot profile must register the Go client-core transition package {PILOT_GO_CLIENT_CORE_PACKAGE}"
-    )
-    assert "packages/client/runtime" in packages, (
-        "pilot profile must register packages/client/runtime"
-    )
-    assert "packages/client/presentation" in packages, (
-        "pilot profile must register packages/client/presentation"
-    )
-
-    violations = architecture_realtime_growth_violations(packages, "pilot")
-    assert not violations, f"pilot real-time inventory drifted:\n" + "\n".join(
-        violations
-    )
-
+    """Verify pilot architecture profile keeps the Bootstrap GDScript allowlist."""
     gd_violations = architecture_gdscript_violations(repo_root, "pilot")
-    assert not gd_violations, f"pilot Bootstrap allowlist drifted:\n" + "\n".join(
+    assert not gd_violations, "pilot Bootstrap allowlist drifted:\n" + "\n".join(
         gd_violations
     )
 
 
 def test_architecture_target_profile(repo_root: Path) -> None:
-    """Verify target architecture profile rejects new Go real-time ownership and foreign host bindings."""
-    packages = get_package_imports(repo_root)
-    violations = architecture_realtime_growth_violations(packages, "target")
-    assert not violations, (
-        f"target profile found new Go real-time ownership:\n" + "\n".join(violations)
-    )
-
+    """Verify target architecture profile enforces Godot GDScript and engine boundaries."""
     gd_violations = architecture_gdscript_violations(repo_root, "target")
     assert not gd_violations, (
-        f"target profile found production GDScript outside Bootstrap:\n"
+        "target profile found production GDScript outside Bootstrap:\n"
         + "\n".join(gd_violations)
     )
 
     engine_violations = architecture_godot_engine_access_violations(repo_root)
     assert not engine_violations, (
-        f"godot must not call the engine ABI directly:\n" + "\n".join(engine_violations)
-    )
-
-    host_violations = architecture_go_host_boundary_from_imports(packages)
-    assert not host_violations, (
-        f"Go packages must not import Godot, Python, or GPU bindings:\n"
-        + "\n".join(host_violations)
+        "godot must not call the engine ABI directly:\n" + "\n".join(engine_violations)
     )
 
     findings = scan_godot_script_discipline(repo_root / "apps" / "mornlea-godot")
@@ -733,50 +693,12 @@ def test_architecture_target_profile(repo_root: Path) -> None:
 
 
 def test_architecture_profiles_detect_drift() -> None:
-    """Verify architecture profile scanners detect real-time growth, direct engine access, and host leaks."""
-    contract = {
-        "packages/client/runtime": ["packages/shared/network/protocol"],
-        "packages/server/server": ["packages/server/sim/contract"],
-    }
-    assert not architecture_realtime_growth_violations(contract, "target")
-
-    # New client core is rejected in target profile
-    drift_client = dict(contract)
-    drift_client["packages/client/cmd/mornlea-godot-core-v2"] = [
-        "packages/client/runtime",
-        "packages/shared/network/protocol",
-    ]
-    v_client = architecture_realtime_growth_violations(drift_client, "target")
-    assert (
-        len(v_client) == 1
-        and "packages/client/cmd/mornlea-godot-core-v2" in v_client[0]
-    )
-
-    # New protocol owning package is rejected
-    drift_proto = dict(contract)
-    drift_proto["packages/client/session2"] = ["packages/shared/network/protocol"]
-    v_proto = architecture_realtime_growth_violations(drift_proto, "target")
-    assert len(v_proto) == 1 and "packages/client/session2" in v_proto[0]
-
-    # Pilot still admits grandfathered client core
-    drift_pilot = dict(contract)
-    drift_pilot[PILOT_GO_CLIENT_CORE_PACKAGE] = ["packages/client/runtime"]
-    assert not architecture_realtime_growth_violations(drift_pilot, "pilot")
-
-    # Direct engine access is rejected
+    """Verify architecture profile scanners detect direct engine access."""
     engine_violations = architecture_engine_access_from_texts(
         'engine = { path = "../engine" }',
         ["use engine::mesh;"],
     )
     assert len(engine_violations) == 2
-
-    # Go Godot import is rejected
-    host_violations = architecture_go_host_boundary_from_imports(
-        {
-            "packages/client/runtime": ["github.com/godot-rust/gdext"],
-        }
-    )
-    assert len(host_violations) == 1 and "Godot" in host_violations[0]
 
 
 def test_staged_checkout_retains_documentation_delta(

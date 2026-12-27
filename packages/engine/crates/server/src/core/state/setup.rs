@@ -1,17 +1,10 @@
 use super::*;
 
 impl<'a> TickContext<'a> {
-    /// Production tick context. The serial reducer owns the only call; the
-    /// frozen tick inputs (mailbox batch, companion feed, environment
-    /// snapshot) arrive through the narrow ports below, never through this
-    /// constructor.
     pub(crate) fn for_tick(authority: &'a mut AuthorityState, budget: TickBudget) -> Self {
         let mut context = Self::from_parts(authority, budget);
-        // The exclusive authority borrow prevents observers from reading an
-        // incomplete resident set while providers own and mutate these maps.
         let residents = std::mem::take(&mut context.authority.residents);
         context.authority.tick_running = true;
-        // Promote pending trusted-observer centers at the tick boundary (Go Step).
         context.authority.apply_trusted_observer_centers();
         #[cfg(test)]
         crate::core::source_player_restore::SETTLED_FOOTPRINTS
@@ -41,13 +34,6 @@ impl<'a> TickContext<'a> {
         context
     }
 
-    /// Freezes the tick-start climate snapshot every provider consumes.
-    /// Metadata seeds the first snapshot; later ticks retain committed climate
-    /// progression and sleep display offsets. Only the executing tick
-    /// refreshes at this boundary, before any provider runs; committed
-    /// checked tunables survive the freeze and the metadata fallback alone
-    /// seeds source defaults. The providers share that frozen record without
-    /// durability reads.
     pub(crate) fn freeze_environment(&mut self, tick: u64) {
         let mut frozen = self.environment.clone().unwrap_or_else(|| {
             self.authority
@@ -89,8 +75,6 @@ impl<'a> TickContext<'a> {
                 .cloned()
                 .map(|record| (record.key, record)),
         );
-        // The fixture's initial actors are the pre-motion poses, so the
-        // snapshot taken here is pre-step by the same construction rule.
         for actor in &context.actors {
             context.pre_step.insert(actor.key, actor.motion);
         }

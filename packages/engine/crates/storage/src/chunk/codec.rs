@@ -28,10 +28,6 @@ impl ChunkCodec {
     }
 
     /// Encodes one chunk into `dst` and returns the bytes written.
-    ///
-    /// [`chunk_logical_len`] is the sole current-value validator; the logical
-    /// payload is appended through the private already-validated writer without
-    /// calling [`validate_save`] or [`encode_logical`] again.
     pub fn encode_into(&mut self, save: &ChunkSave, dst: &mut [u8]) -> StorageResult<usize> {
         self.clear_visible_scratch();
         let logical_len = chunk_logical_len(save)?;

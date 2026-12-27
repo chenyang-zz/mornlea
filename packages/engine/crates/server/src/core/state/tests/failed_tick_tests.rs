@@ -149,7 +149,6 @@ fn oversubscribe(context: &mut TickContext<'_>) -> Result<(), ServerError> {
             _ => None,
         })
         .unwrap();
-    // Explicit trusted-hook oversubscription exceeds ordinary supported admission.
     let envelope = CommandEnvelope::try_new(CommandEnvelopeParts {
         tick: context.authority.next_tick,
         session: session.get(),
@@ -178,7 +177,6 @@ fn io_failure(context: &mut TickContext<'_>) -> Result<(), ServerError> {
     })
 }
 fn fill(a: &mut AuthorityState, session: SessionKey) {
-    // Physical transfers retain deferred admission and fill the fault budget.
     let click = domain::MenuClick::try_new(
         domain::MenuTarget::Container(
             domain::ContainerRef::try_new(ChunkPos::new(0, 0), domain::ContainerKind::Chest, 0, 1)
@@ -375,7 +373,6 @@ fn publication_refusal_after_commit_is_sticky_without_undo() {
         Err(error),
         "publication refusal must reach the caller after commit"
     );
-    // Successful dispatch committed its environment before delivery refused.
     let environment = a.residents.environment.clone();
     assert_eq!(environment.as_ref().unwrap().world_time, tick + 1);
     failed_facts(&mut a, session, &old, tick, &environment, error, true);
@@ -388,7 +385,6 @@ fn publication_refusal_after_commit_is_sticky_without_undo() {
         frames
     );
     assert_eq!(a.save_stats().in_flight, 1);
-    // This checked completion is synthetic ownership evidence, not a disk durability claim.
     let submitted = vec![(selected.key.clone(), selected.revision)];
     assert_eq!(
         a.apply_completion(SaveCompletion {
@@ -638,8 +634,6 @@ fn assert_no_shutdown_io(a: &mut AuthorityState, error: ServerError, scaffold: b
         };
         let failure = result.unwrap_err();
         assert_eq!(failure.error, error);
-        // Players flush first; a failed authority stops there, before
-        // any flush I/O or final tick.
         assert_eq!(failure.report.next, ShutdownPhase::FlushPlayers);
         assert!(!failure.report.retryable);
         assert_eq!(failure.report.completed, vec![ShutdownPhase::StopAdmission]);

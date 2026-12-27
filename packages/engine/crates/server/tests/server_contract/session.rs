@@ -1,12 +1,3 @@
-//! Session admission and bounded sequenced intake behavior.
-//!
-//! These cases drive the session provider module through the frozen state
-//! ports: active-player capacity, command-queue saturation that refuses
-//! without advancing session watermarks, sorted reduction that applies one
-//! envelope per sequence and silently discards the stale duplicate,
-//! retire-once semantics, and the control plane that never enqueues a domain
-//! command.
-
 use domain::{Command, CommandText, PlayerId};
 use protocol::{LoginStart, PlayIntent, admit_login};
 use server::contracts::{

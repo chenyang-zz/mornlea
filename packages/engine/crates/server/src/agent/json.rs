@@ -1,6 +1,3 @@
-//! JSON string encoding shared by snapshot digests and MCP responses.
-
-/// Append the server's Go-compatible JSON spelling of `value` to `out`.
 pub(super) fn write_string(out: &mut Vec<u8>, value: &str) {
     const HEX: &[u8; 16] = b"0123456789abcdef";
     out.push(b'"');

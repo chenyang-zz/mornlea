@@ -1,20 +1,3 @@
-//! Replay cases for the container view provider.
-//!
-//! Every expected value mirrors a frozen Go oracle row, cited at each case:
-//! the unified view bounds from `packages/shared/core/chest.go` (inventory
-//! `0..35`, chest `36..62`) and `packages/shared/core/furnace.go` (inventory
-//! `0..35`, input `36`, fuel `37`, output `38`), the value-copy settlement
-//! from `moveChestStack` / `moveFurnaceStack` plus the partial variants in
-//! `packages/server/sim/entity/container.go` and `furnace.go`, the quick-move
-//! target order in `packages/server/sim/entity/quick_move.go` (pickup phases
-//! into the backpack, chest ascending fit, furnace input-before-fuel), the
-//! bench repack gate `canRepackCrafting` in
-//! `packages/server/sim/entity/crafting.go`, the view and generation gate in
-//! `applyContainerMove` (`session.viewContainer`, exact reference match), and
-//! the runtime rows in `packages/server/sim/runtime/chest_inventory_test.go`
-//! and `furnace_inventory_test.go`. No case chooses a value the oracle does
-//! not pin.
-
 use std::collections::BTreeMap;
 
 use super::*;
@@ -33,17 +16,13 @@ use server::contracts::{
 use server::rules::containers as provider;
 use storage::{ItemStack, PlayerLocation, PlayerSave};
 
-// Stable block numbers, mirrored from the frozen const block in
-// `packages/shared/core/block.go`.
-const AIR: u16 = 0; // `core.AirID`
-const FURNACE_BLOCK: u16 = 9; // `core.FurnaceID`
-const CHEST_BLOCK: u16 = 11; // `core.ChestID`
-const WORKBENCH_BLOCK: u16 = 45; // `core.WorkbenchID`
+const AIR: u16 = 0;
+const FURNACE_BLOCK: u16 = 9;
+const CHEST_BLOCK: u16 = 11;
+const WORKBENCH_BLOCK: u16 = 45;
 
-// Stable item numbers, mirrored from the frozen const block in
-// `packages/shared/core/item.go`.
-const ITEM_DIRT: u16 = 2; // `core.ItemDirt`
-const ITEM_RAW_IRON: u16 = 6; // `core.ItemRawIron`
+const ITEM_DIRT: u16 = 2;
+const ITEM_RAW_IRON: u16 = 6;
 
 fn player_login(tag: u8, name: &str) -> protocol::AdmittedLogin {
     let mut bytes = [0u8; 16];
@@ -56,16 +35,12 @@ fn player_login(tag: u8, name: &str) -> protocol::AdmittedLogin {
     admit_login(inbound).expect("admitted")
 }
 
-/// Mints one session identity through the real admission path. Session keys
-/// are process-local nonzero ids, so a key minted on a throwaway authority is
-/// a valid fixture identity for the replay authority.
 fn player_session(tag: u8, name: &str) -> SessionKey {
     let mut mint = AuthorityState::try_new(limits(), 0).expect("authority");
     mint.admit(player_login(tag, name), TransportKind::Memory)
         .expect("session")
 }
 
-/// Multi-viewer fixtures share one mint so their process-local keys differ.
 fn player_sessions(first: (u8, &str), second: (u8, &str)) -> (SessionKey, SessionKey) {
     let pair_limits = ServerLimits::try_new(2, 1, 1, 1, 1, 1).expect("two-player limits");
     let mut mint = AuthorityState::try_new(pair_limits, 0).expect("authority");
@@ -214,9 +189,6 @@ fn furnace_record(
     }
 }
 
-/// Installs the fixture's exact block and fixed slot in a compact Ready chunk.
-/// Reinstallation preserves other live slots in the same chunk and replaces
-/// a reused slot's generation before the command drains.
 fn install_container(context: &mut TickContext<'_>, record: ContainerRecord) {
     use domain::chunk_block_index;
     use server::core::world::ReadyChunk;
@@ -312,8 +284,6 @@ fn envelope(session: SessionKey, sequence: u64, command: Command) -> CommandEnve
     .expect("envelope")
 }
 
-/// Horizontal look toward negative Z, the open intent the envelope carries:
-/// look only, never a target container or revision.
 fn open_command() -> Command {
     Command::OpenContainer(LookAngles::try_new(0.0, 0.0).expect("look"))
 }
@@ -333,8 +303,6 @@ fn admit(
     )
 }
 
-/// The single settlement pass over the deferred container queue, in admission
-/// order. Production calls this once per tick with a fresh staging context.
 fn drain(context: &mut TickContext<'_>) -> Result<PhaseReport, ServerError> {
     provider::run(
         context,
@@ -347,9 +315,6 @@ fn drain(context: &mut TickContext<'_>) -> Result<PhaseReport, ServerError> {
     )
 }
 
-/// One viewer scene: an active player at `[0.5, 64.0, 0.5]` looking toward
-/// negative Z with the eye cell staged as air and the aimed cell staged by
-/// the caller, plus the actor's inventory.
 fn viewer_scene(
     context: &mut TickContext<'_>,
     session: SessionKey,
@@ -400,10 +365,6 @@ fn container_cells(container: &ContainerRecord) -> Vec<ItemStack> {
     }
 }
 
-/// The conservation invariant: the multiset of item counts keyed by item,
-/// count and durability over the player slots plus the container cells. A
-/// settlement may regroup stacks but never mints or destroys a count; a
-/// refusal keeps every cell identical.
 fn item_totals(
     inventory: &InventoryRecord,
     container: &ContainerRecord,
@@ -421,8 +382,6 @@ fn item_totals(
     totals.into_iter().collect()
 }
 
-/// A no-settlement observation for the same fixture state, the baseline
-/// `assert_no_effect` compares a refusal against.
 fn baseline_observed(state: &FixtureState) -> Observed {
     Observed {
         events: Vec::new(),
@@ -622,11 +581,6 @@ fn late_close_and_generation() {
     let session = player_session(11, "late-close");
     let target = BlockPos::new(0, 65, -1);
 
-    // A delayed move that arrives after the close settles against a cleared
-    // view, so the drain refuses it with every cell unchanged
-    // (`applyContainerMove` requires `session.viewContainer`, and the Go close
-    // row `CommandCloseFurnace` in `packages/server/sim/entity/tick.go`
-    // clears it).
     let mut state = AuthorityState::try_new(limits(), 7).expect("authority");
     let mut context = TickContext::harness(&mut state, TickBudget::full());
     let actor = viewer_scene(
@@ -683,12 +637,6 @@ fn late_close_and_generation() {
     );
     assert!(context.events().is_empty());
 
-    // The same deferred move against a replaced generation refuses: the slot
-    // was reused and its generation advanced, so the old reference no longer
-    // names it (`furnaceView` / `chestView` generation mismatch in
-    // `packages/server/sim/entity/container.go` and `furnace.go`, pinned by
-    // `TestMoveRejectsStaleFurnaceReference` and
-    // `TestMoveRejectsStaleChestReference`).
     let mut state = AuthorityState::try_new(limits(), 7).expect("authority");
     let mut context = TickContext::harness(&mut state, TickBudget::full());
     let actor = viewer_scene(
@@ -756,10 +704,6 @@ fn late_close_and_generation() {
         item_totals(&before_inventory, &before_container)
     );
 
-    // An open aimed at a workbench never reaches the container drain: the
-    // workbench is an ordinary block rather than a container, so its opens
-    // route through the crafting node (`openContainer` workbench arm in
-    // `packages/server/sim/entity/container.go`).
     let mut state = AuthorityState::try_new(limits(), 7).expect("authority");
     let mut context = TickContext::harness(&mut state, TickBudget::full());
     viewer_scene(
@@ -774,8 +718,6 @@ fn late_close_and_generation() {
     assert_eq!(report.applied, 0);
     assert_eq!(report.rejected, 1);
 
-    // An open with no container in reach refuses the same way
-    // (`RejectNoTarget` in the same Go open row).
     let mut state = AuthorityState::try_new(limits(), 7).expect("authority");
     let mut context = TickContext::harness(&mut state, TickBudget::full());
     viewer_scene(
@@ -790,8 +732,6 @@ fn late_close_and_generation() {
     assert_eq!(report.applied, 0);
     assert_eq!(report.rejected, 1);
 
-    // Open binds immediately, and a later close removes the same lease.
-    // Replaying an already drained queue is not a new command admission.
     let mut state = AuthorityState::try_new(limits(), 7).expect("authority");
     let mut context = TickContext::harness(&mut state, TickBudget::full());
     let actor = viewer_scene(
@@ -867,10 +807,6 @@ fn stale_view_and_unauthorized() {
     assert_ne!(session, other);
     let target = BlockPos::new(0, 65, -1);
 
-    // A move naming a retired generation refuses with every cell unchanged
-    // (the `chestView` generation mismatch row in
-    // `packages/server/sim/entity/container.go`, pinned by
-    // `TestMoveRejectsStaleChestReference`).
     let mut state = AuthorityState::try_new(limits(), 7).expect("authority");
     let mut context = TickContext::harness(&mut state, TickBudget::full());
     let actor = viewer_scene(
@@ -912,10 +848,6 @@ fn stale_view_and_unauthorized() {
         item_totals(&before_inventory, &before_container)
     );
 
-    // A move with no open view refuses: the session never established the
-    // viewed container the move names (`!session.viewContainer` in
-    // `applyContainerMove`, pinned by
-    // `TestStackSplitChestRejectsWhenNotViewing`).
     let mut state = AuthorityState::try_new(limits(), 7).expect("authority");
     let mut context = TickContext::harness(&mut state, TickBudget::full());
     let actor = viewer_scene(
@@ -950,10 +882,6 @@ fn stale_view_and_unauthorized() {
     assert_eq!(inventory_of(&context, actor), before_inventory);
     assert_eq!(container_of(&context, live), before_container);
 
-    // A move naming a live container the session did not open refuses as
-    // well: the first settled view binds the viewer, and a different
-    // reference is not that view (`session.container != command.Furnace` in
-    // the same Go gate).
     let mut state = AuthorityState::try_new(limits(), 7).expect("authority");
     let mut context = TickContext::harness(&mut state, TickBudget::full());
     let actor = viewer_scene(
@@ -1022,10 +950,6 @@ fn stale_view_and_unauthorized() {
         item_totals(&before_inventory, &before_first)
     );
 
-    // A merge into a full destination refuses with both sides unchanged
-    // (the at-cap refusal of `mergeStacks`, pinned by
-    // `TestMoveIntoChestFailsToMergeAtStackLimit`); the same move into a
-    // nearly-full cell merges and keeps the remainder.
     let mut state = AuthorityState::try_new(limits(), 7).expect("authority");
     let mut context = TickContext::harness(&mut state, TickBudget::full());
     let actor = viewer_scene(
@@ -1103,10 +1027,6 @@ fn stale_view_and_unauthorized() {
         ItemStack::default()
     );
 
-    // A duplicate delivery settles once: the second identical envelope sees
-    // the emptied source and refuses, so the multiset still balances
-    // (duplicate-visible remainder of the ordering-layer skip the inventory
-    // provider pins, applied here to the container view).
     let mut state = AuthorityState::try_new(limits(), 7).expect("authority");
     let mut context = TickContext::harness(&mut state, TickBudget::full());
     let actor = viewer_scene(
@@ -1145,9 +1065,6 @@ fn stale_view_and_unauthorized() {
         item_totals(&start.0, &start.1)
     );
 
-    // Same-tick multi-player moves settle in admission order: the first
-    // viewer takes the chest stack and the second sees an empty source
-    // (stable session order in `TestMoveChestMultiPlayerSameTickStableOrder`).
     let mut state = AuthorityState::try_new(limits(), 7).expect("authority");
     let mut context = TickContext::harness(&mut state, TickBudget::full());
     let first_actor = viewer_scene(&mut context, session, (target, CHEST_BLOCK), &[]);
@@ -1211,8 +1128,6 @@ fn stale_view_and_unauthorized() {
         ItemStack::default()
     );
 
-    // Foreign shapes refuse through the canonical harness without effect:
-    // the provider owns only the container family on its two phases.
     let shape_fixture = Fixture {
         seed: 0,
         initial: FixtureState {

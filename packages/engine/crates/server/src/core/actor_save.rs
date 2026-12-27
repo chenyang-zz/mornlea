@@ -1,8 +1,4 @@
 //! Bounded latest actor values and immutable selected save targets.
-//!
-//! Eligibility and pinning belong to source lifecycle callers. This owner
-//! performs no I/O, captures no actors and allocates no tickets; the scheduler
-//! retains retry timing while exact selected targets stay charged here.
 
 use std::collections::BTreeMap;
 
@@ -20,7 +16,6 @@ mod flight;
 mod validation;
 use validation::{canonical, exact_value, stamp};
 
-/// Retained player records, online or departed, the ledger may hold.
 pub(crate) const PLAYER_KEYS: usize = 16;
 const INVALID: ServerError = ServerError::InvalidInput {
     field: "actor_save",
@@ -69,7 +64,6 @@ struct Entry {
     pinned: bool,
     force: bool,
     flight: Option<OwnedSnapshot>,
-    /// A distinct latest target is charged beside the selected immutable owner.
     different_from_flight: bool,
 }
 
@@ -85,7 +79,6 @@ pub struct ActorSaveLedger {
 }
 
 impl ActorSaveLedger {
-    /// Prepares both startup singleton owners before either enters the live ledger.
     pub(crate) fn retain_mob_pair(
         &mut self,
         hostiles: storage::HostileMobs,
@@ -220,8 +213,6 @@ impl ActorSaveLedger {
         Ok(changed)
     }
 
-    /// Preserves a raw task change whose normalized save content is equal.
-    /// Exact ACK still recomputes dirty from wire content; this does not replace a held target.
     pub(crate) fn mark_observation_changed(&mut self, key: &SaveKey) -> Result<(), ServerError> {
         self.check_open()?;
         let key = Key::from_save(key).ok_or(INVALID)?;
@@ -288,8 +279,6 @@ impl ActorSaveLedger {
             .map(|entry| (entry.persisted, &entry.current))
     }
 
-    /// Checks source replacement capacity without allocating a revision or touching ownership.
-    /// A failed write retains its occupied flight, so its revision also fences later memory CAS.
     pub(crate) fn check_replacement_revision(&self, key: &SaveKey) -> Result<(), ServerError> {
         self.check_open()?;
         let key = Key::from_save(key).ok_or(INVALID)?;

@@ -27,7 +27,6 @@ use storage::PlayerSave;
 
 const WORLD_SEED: i64 = 7;
 
-/// Injected monotonic clock. No case sleeps; time advances only explicitly.
 struct StepClock {
     now: RefCell<Instant>,
     unix_ms: i64,
@@ -56,17 +55,12 @@ impl Clock for StepClock {
     }
 }
 
-/// One scripted load outcome per started ticket. The loaded record is boxed
-/// to keep the script queue small beside the pending and failed markers.
 enum LoadOutcome {
     Pending,
     Loaded(Box<Option<PlayerSave>>),
     Failed(ServerError),
 }
 
-/// Executing `PlayerLoadPort` double: every started ticket resolves to the
-/// next scripted outcome, or to a canonical new player when the script is
-/// empty.
 #[derive(Default)]
 struct ScriptedLoad {
     next_ticket: u64,
@@ -117,15 +111,12 @@ impl PlayerLoadPort for ScriptedLoad {
     }
 }
 
-/// Login bookkeeping the double keeps beside the authority state.
 struct TicketRecord {
     session: SessionKey,
     player: PlayerId,
     committed: bool,
 }
 
-/// Executing transport-authority double: the frozen session, publication, and
-/// endpoint seams over one real `AuthorityState`, plus the scripted load port.
 struct AdmissionDouble {
     authority: AuthorityState,
     loads: ScriptedLoad,
@@ -291,11 +282,6 @@ impl TransportAuthority for AdmissionDouble {
                 }
             }
             LoadPoll::Failed(error) => {
-                // The endpoint cancels the load and retires the prepared slot
-                // before the typed failure reaches the transport. A corrupt
-                // payload answers with the corrupt code; every other load
-                // failure answers with the store-unavailable code, mirroring
-                // the Go host's load-error mapping.
                 self.loads.cancel(ticket).unwrap();
                 let record = &self.tickets[&ticket.get()];
                 self.authority
@@ -327,17 +313,11 @@ impl TransportAuthority for AdmissionDouble {
             && !record.committed
         {
             self.loads.cancel(ticket).unwrap();
-            // The retire must succeed: a cancel reaches a prepared session
-            // exactly once, so a duplicate retire fails the test here instead
-            // of being swallowed. This is the regression guard for the
-            // failed-load double-retire.
             self.authority
                 .retire(record.session, CloseReason::PeerGone)
                 .unwrap();
             self.cancels.push(ticket.get());
         }
-        // A committed handoff wins: a late cancel after commit retires
-        // nothing through the login lane.
     }
 
     fn world_seed(&self) -> i64 {
@@ -367,8 +347,6 @@ impl Clock for ShutdownClock {
     }
 }
 
-/// Minimal store double: shutdown is not part of these cases, so every port
-/// answers with an immediate success and no durable work.
 struct IdleStore;
 
 impl StoreHandle for IdleStore {
@@ -552,14 +530,11 @@ fn player(tag: u8) -> PlayerId {
     PlayerId::try_from_bytes(bytes).unwrap()
 }
 
-/// One login-start frame for a canonical player.
 fn login_start_frame(tag: u8, name: &str) -> Vec<u8> {
     let start = LoginStart::new(player(tag), name, 8).unwrap();
     write_frame(0, &start.encode().unwrap()).unwrap()
 }
 
-/// One login-start frame whose identity bytes are structurally decodable but
-/// not a UUIDv4, so the raw inbound record survives to admission.
 fn raw_identity_login_frame() -> Vec<u8> {
     let mut payload = vec![0u8; 16];
     payload.extend_from_slice(&encode_uvarint(3));
@@ -568,19 +543,16 @@ fn raw_identity_login_frame() -> Vec<u8> {
     write_frame(0, &payload).unwrap()
 }
 
-/// One sequenced play frame (CloseContainer, C/Play/10).
 fn play_frame(sequence: u64) -> Vec<u8> {
     let record = CloseContainer::new(sequence);
     write_frame(CloseContainer::PACKET_ID, &record.encode().unwrap()).unwrap()
 }
 
-/// Splits one complete frame into its packet id and payload.
 fn split_frame(frame: &[u8]) -> (u32, Vec<u8>) {
     let parsed = read_frame_ref(frame).unwrap();
     (parsed.packet_id, parsed.payload.to_vec())
 }
 
-/// Independently encodes one server control frame for byte comparison.
 fn control_frame(packet: &ServerPacket) -> Vec<u8> {
     let mut codec = ProtocolCodec::new().unwrap();
     let mut buffer = vec![0u8; 64];
@@ -620,8 +592,6 @@ fn expect_closed(progress: ConnectionProgress) -> (CloseReason, Option<ServerErr
     }
 }
 
-/// Drives one connection from `open` through the queued-but-unacknowledged
-/// success handoff and returns its login ticket.
 fn drive_to_handoff(
     core: &mut ConnectionCore,
     endpoint: &mut AdmissionDouble,
@@ -640,8 +610,6 @@ fn drive_to_handoff(
     (id, ticket)
 }
 
-/// Drives one connection through the acknowledged success handoff. The
-/// connection is in Play when this returns.
 fn drive_to_play(
     core: &mut ConnectionCore,
     endpoint: &mut AdmissionDouble,
@@ -678,8 +646,6 @@ fn valid_handshake_round_trip() {
         );
         assert_eq!(endpoint.world_seed(), WORLD_SEED);
 
-        // Semantic conversion reaches the S1 admission path with the earliest
-        // eligible tick and the session's first arrival index.
         expect_advanced(
             core.ingest(id, play_frame(5), false, &mut endpoint, &clock),
             1,
@@ -717,8 +683,6 @@ fn sixteenth_seventeenth_reservation() {
     for _ in 0..16 {
         ids.push(core.open(TransportKind::Tcp, clock.monotonic()).unwrap());
     }
-    // A reservation is not an active S1 session: nothing reached the session
-    // plane.
     assert_eq!(endpoint.prepares, 0);
 
     let seventeenth = core.open(TransportKind::Tcp, clock.monotonic());
@@ -731,8 +695,6 @@ fn sixteenth_seventeenth_reservation() {
         }
     );
 
-    // A released reservation permits the next: closing one connection frees
-    // its pending slot.
     core.close(ids[0], CloseReason::PeerGone, &mut endpoint);
     assert!(
         core.open(TransportKind::Tcp, clock.monotonic()).is_ok(),
@@ -849,7 +811,6 @@ fn terminal_retention_uses_closure_order_once() {
     let second = core.open(TransportKind::Tcp, clock.monotonic()).unwrap();
     core.close(second, CloseReason::PeerGone, &mut endpoint);
     core.close(first, CloseReason::PeerGone, &mut endpoint);
-    // Replayed closure must not refresh the old terminal record's position.
     core.close(second, CloseReason::Capacity, &mut endpoint);
     for _ in 0..63 {
         let id = core.open(TransportKind::Memory, clock.monotonic()).unwrap();
@@ -873,8 +834,6 @@ fn wrong_version_truncated_expired_refused() {
     let mut endpoint = new_endpoint();
     let clock = new_clock();
 
-    // Truncated frame without terminal evidence waits; terminal evidence
-    // closes silently.
     let id = core.open(TransportKind::Memory, clock.monotonic()).unwrap();
     let mut truncated = login_start_frame(1, "Ada");
     truncated.truncate(truncated.len() - 1);
@@ -897,9 +856,6 @@ fn wrong_version_truncated_expired_refused() {
     let _ = reason;
     expect_closed(core.poll(id, &mut endpoint, &clock));
 
-    // Expired login: the ten-second deadline covers the load and the
-    // handoff; expiry cancels the ticket and retires the prepared slot
-    // before activation.
     let mut core = new_core();
     let mut endpoint = new_endpoint();
     let clock = new_clock();
@@ -922,19 +878,13 @@ fn wrong_version_truncated_expired_refused() {
     assert_eq!(endpoint.session_phase(ticket), SessionPhase::Retired);
     assert_eq!(endpoint.activates, 0);
 
-    // Refused: a frame declaring an over-ceiling body closes silently before
-    // any payload is buffered.
     let id = core.open(TransportKind::Memory, clock.monotonic()).unwrap();
     let oversized = encode_uvarint(MAX_FRAME_BYTES + 1);
     let (reason, _) = expect_closed(core.ingest(id, oversized, false, &mut endpoint, &clock));
     assert_eq!(reason, CloseReason::InvalidPlay);
-    // Closure releases the refused prefix; no payload beyond it was buffered
-    // and no answer is queued.
     assert_eq!(core.retained_len(id), Some(0));
     assert!(core.take_frames(id, 8, 1 << 20).is_empty());
 
-    // A structurally valid login start with a non-UUIDv4 identity answers
-    // with the invalid-identity reject code and never reaches admission.
     let prepares_before = endpoint.prepares;
     let id = core.open(TransportKind::Memory, clock.monotonic()).unwrap();
     expect_closed(core.ingest(id, raw_identity_login_frame(), false, &mut endpoint, &clock));
@@ -948,10 +898,6 @@ fn wrong_version_truncated_expired_refused() {
     assert_eq!(record.code, protocol::LOGIN_INVALID_IDENTITY);
     assert_eq!(endpoint.prepares, prepares_before);
 
-    // A failed load answers with the store-unavailable reject code, and the
-    // core must not cancel the ticket a second time: the endpoint's failed
-    // outcome already cancelled the load and retired the prepared slot, so a
-    // core-side cancel would double-retire it.
     let cancels_before = endpoint.cancels.len();
     let id = core.open(TransportKind::Memory, clock.monotonic()).unwrap();
     endpoint.loads.push(LoadOutcome::Failed(ServerError::Io {
@@ -986,8 +932,6 @@ fn wrong_version_truncated_expired_refused() {
 
 #[test]
 fn unauthenticated_play_wrong_phase() {
-    // Unauthenticated play: a play frame before login admission closes the
-    // connection before any S1 submit.
     let mut core = new_core();
     let mut endpoint = new_endpoint();
     let clock = new_clock();
@@ -997,9 +941,6 @@ fn unauthenticated_play_wrong_phase() {
     assert_eq!(endpoint.prepares, 0);
     assert_eq!(endpoint.submits.len(), 0);
 
-    // Wrong phase after the login started: the ticket exists but the session
-    // is not active, so play is still refused and the prepared slot is
-    // retired by the cancel path.
     let id = core.open(TransportKind::Memory, clock.monotonic()).unwrap();
     expect_advanced(
         core.ingest(
@@ -1047,8 +988,6 @@ fn coalesced_then_ingest_cap() {
         ServerPacket::LoginSuccess(_)
     ));
 
-    // The frame budget: one poll processes at most 64 frames and retains the
-    // suffix for the next poll.
     let (id, _ticket) = drive_to_play(
         &mut core,
         &mut endpoint,
@@ -1068,9 +1007,6 @@ fn coalesced_then_ingest_cap() {
     assert_eq!(core.retained_len(id), Some(0));
     assert_eq!(endpoint.submits.len(), 65);
 
-    // Ingest cap: retained bytes plus an incoming chunk beyond two maximal
-    // frames are refused before any byte is appended, closing Capacity
-    // silently.
     let id = core.open(TransportKind::Memory, clock.monotonic()).unwrap();
     let mut declared = encode_uvarint(MAX_FRAME_BYTES);
     declared.extend_from_slice(&vec![0u8; 100 - declared.len()]);
@@ -1092,8 +1028,6 @@ fn coalesced_then_ingest_cap() {
         "the refused chunk is not appended and closure releases receive storage"
     );
 
-    // The boundary itself is legal: a chunk that brings the retained bytes to
-    // exactly the cap is appended rather than refused.
     let id = core.open(TransportKind::Memory, clock.monotonic()).unwrap();
     let mut declared = encode_uvarint(MAX_FRAME_BYTES);
     declared.extend_from_slice(&vec![0u8; 100 - declared.len()]);
@@ -1130,20 +1064,16 @@ fn login_success_send_ack_before_play() {
         "Ada",
     );
 
-    // The queued success is byte-equal to the independently encoded record.
     let frames = core.take_frames(id, 8, 1 << 20);
     assert_eq!(frames.len(), 1);
     let expected = ServerPacket::LoginSuccess(LoginSuccess::new(player(1), WORLD_SEED as u64));
     assert_eq!(frames[0], control_frame(&expected));
 
-    // Queued success alone is not play: before the send acknowledgment every
-    // play frame is unauthenticated and no submit reaches S1.
     let (reason, _) = expect_closed(core.ingest(id, play_frame(1), false, &mut endpoint, &clock));
     assert_eq!(reason, CloseReason::InvalidPlay);
     assert_eq!(endpoint.submits.len(), 0);
     assert_eq!(endpoint.activates, 0);
 
-    // The acknowledged handoff commits exactly once and admits play.
     let (id, ticket) = drive_to_play(
         &mut core,
         &mut endpoint,
@@ -1163,8 +1093,6 @@ fn login_success_send_ack_before_play() {
 
 #[test]
 fn cancel_before_vs_after_handoff() {
-    // Before the acknowledged handoff: cancellation retires the prepared
-    // session, and the ticket can no longer activate.
     let mut core = new_core();
     let mut endpoint = new_endpoint();
     let clock = new_clock();
@@ -1181,15 +1109,11 @@ fn cancel_before_vs_after_handoff() {
     assert_eq!(endpoint.cancels, vec![early.get()]);
     assert_eq!(endpoint.session_phase(early), SessionPhase::Retired);
     assert_eq!(endpoint.activates, 0);
-    // A late acknowledgment on the closed connection cannot commit, and the
-    // endpoint itself refuses to activate a retired preparation.
     expect_closed(core.ack_sent(id, 1, &mut endpoint));
     assert_eq!(endpoint.commits.len(), 0);
     assert!(endpoint.commit_login(early).is_err());
     assert_eq!(endpoint.activates, 0);
 
-    // The retired slot frees its player identity: a new login for the same
-    // player reserves the released slot.
     let (id, relogin) = drive_to_handoff(
         &mut core,
         &mut endpoint,
@@ -1201,9 +1125,6 @@ fn cancel_before_vs_after_handoff() {
     assert_eq!(endpoint.session_phase(relogin), SessionPhase::Prepared);
     core.close(id, CloseReason::PeerGone, &mut endpoint);
 
-    // After the acknowledged handoff: the committed handoff wins the later
-    // cancellation. The session activated, and the late close takes the
-    // session lane rather than the login lane.
     let (id, late) = drive_to_play(
         &mut core,
         &mut endpoint,

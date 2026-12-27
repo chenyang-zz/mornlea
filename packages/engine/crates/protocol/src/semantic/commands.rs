@@ -3,17 +3,7 @@ use super::*;
 impl TryFrom<ClientPacket> for PlayIntent {
     type Error = ProtocolError;
 
-    /// Converts one decoded client packet into the intent it names.
-    ///
-    /// Every arm runs the record's own gate first, so the packet's rules —
-    /// including the reference regime of the view-addressed commands and the
-    /// nonzero-sequence rule of the take-crafting-output command — are applied
-    /// before any domain value is assembled, and the checked constructors
-    /// behind this match cannot fail on a record that passed it.
-    ///
-    /// Login start is refused with [`ProtocolError::UnknownPacket`]: it names
-    /// no play intent, and this is the same variant the registry answers an
-    /// unregistered key with, so one condition has one answer.
+    /// Converts a client packet into a [`PlayIntent`]; rejects `LoginStart` with [`ProtocolError::UnknownPacket`].
     fn try_from(packet: ClientPacket) -> Result<Self, Self::Error> {
         match packet {
             ClientPacket::LoginStart(_) => Err(ProtocolError::UnknownPacket),
@@ -157,17 +147,6 @@ impl TryFrom<ClientPacket> for PlayIntent {
 impl TryFrom<PlayIntent> for ClientPacket {
     type Error = ProtocolError;
 
-    /// Converts one intent back into the packet that publishes it.
-    ///
-    /// The sequence is reattached only where the wire carries one: the chat
-    /// channel and the keep alive reply publish no sequence, and the nineteen
-    /// sequenced commands publish the value the intent holds. Each concrete
-    /// constructor is the family's own gate, so an intent that names a value
-    /// the wire refuses — a zero `TakeCraftingOutput` sequence, an
-    /// out-of-range slot, a malformed reference — is refused here rather than
-    /// published. The adapter adds no sequence policy of its own; the nonzero
-    /// rule for `TakeCraftingOutput` belongs to the packet and, independently,
-    /// to the domain envelope.
     fn try_from(intent: PlayIntent) -> Result<Self, Self::Error> {
         match intent {
             PlayIntent::Sequenced { sequence, command } => {

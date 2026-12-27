@@ -1,6 +1,6 @@
 ---
 doc_id: test-quickstart
-doc_revision: 2026-12-26.1
+doc_revision: 2026-12-26.2
 language: en
 counterpart: test-quickstart.zh.md
 ---
@@ -15,11 +15,11 @@ Run these commands from the repository root. To narrow a test to one case, pass 
 | Staged formatting and whitespace checks (no tests) | `scripts/ci/pre-commit` |
 | Staged source length and module placement | `python3 scripts/ci/check-source.py` |
 | Commit formatting | `uv run --project packages/audit --locked pytest packages/audit/tests/test_commit_formatting.py` |
-| Go physics | `go test ./packages/shared/physics` |
+| Rust numerical engine | `cargo test --manifest-path packages/engine/Cargo.toml --locked -p engine` |
 | Rust protocol crate | `cd packages/engine && cargo test -p protocol --locked` |
 | Storage codecs | `cargo test --manifest-path packages/engine/Cargo.toml --locked -p storage` |
 | Server persistence and restore | `cargo test --manifest-path packages/engine/Cargo.toml --locked -p server --test persistence_failure` |
-| Changed Go packages and dependents since a branch point | `make test-race-changed` |
+| Preview affected checks for working tree changes | `python3 scripts/ci/check-changed.py --dry-run` |
 | Rust server contract | `cargo test --manifest-path packages/engine/Cargo.toml --locked -p server --test server_contract` |
 | Godot HUD after building the debug extension | `scripts/godot/godot.sh --headless --path apps/mornlea-godot --script res://tests/scripts/hud_bar_check.gd` |
 | Python planner | `cd packages/agent && uv run --locked pytest tests/test_planner.py` |

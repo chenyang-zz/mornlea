@@ -1,5 +1,3 @@
-//! Chunk logical length preflight and encode equivalence tests.
-
 mod support;
 
 use storage::{

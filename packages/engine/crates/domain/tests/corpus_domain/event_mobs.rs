@@ -63,13 +63,6 @@ pub fn execute(case: &FrozenCase) -> Result<serde_json::Value, DispatchError> {
     }
 }
 
-/// One classified rejection: its normalized category, its exact Go rule name,
-/// and the `DomainError` the owning constructor must return.
-///
-/// The rule is a `String` because the per-record rules are indexed by record
-/// (`hostile_spawn.record_0.health`). `error` is `None` for a
-/// classifier-only rejection whose bad raw value cannot enter any Rust type,
-/// so no constructor verdict exists to check.
 struct Rejection {
     category: &'static str,
     rule: String,
@@ -77,8 +70,6 @@ struct Rejection {
 }
 
 impl Rejection {
-    /// A rejection only the classifier can decide, because the rejected raw
-    /// value has no constructible Rust representation.
     fn classifier(category: &'static str, rule: String) -> Self {
         Self {
             category,
@@ -88,23 +79,12 @@ impl Rejection {
     }
 }
 
-/// Overworld dimension ID, from the Go `core.Overworld`. Both spawn rules
-/// publish the overworld alone.
 const DIMENSION_OVERWORLD: i32 = 0;
 
-/// Inclusive health maximum, from the Go `core.MaxHealth` the record
-/// constructors share through the domain's `MAX_HEALTH`.
 const MAX_HEALTH: u8 = 20;
 
-/// The shared semantic batch cap the domain constructors bound work with.
 const SEMANTIC_BATCH_CAP: usize = MAX_SEMANTIC_BATCH_RECORDS;
 
-/// Fails closed when the Go-rule classification and the Rust constructor
-/// disagree about one case input.
-///
-/// A disagreement is a contract conflict rather than a corpus expectation: it
-/// means one side's rule moved, so reporting `InvalidCase` stops the topic
-/// instead of publishing whichever side happened to be consulted first.
 fn classification_conflict(case: &FrozenCase, subject: &str, rule: &str) -> DispatchError {
     let classified = if rule.is_empty() { "accept" } else { rule };
     invalid_case(
@@ -113,14 +93,10 @@ fn classification_conflict(case: &FrozenCase, subject: &str, rule: &str) -> Disp
     )
 }
 
-/// Maps one constructor error to a classification conflict, so every accepted
-/// construction failure names the contract conflict instead of panicking.
 fn construction_conflict(case: &FrozenCase, subject: &str, error: DomainError) -> DispatchError {
     classification_conflict(case, subject, &format!("{error:?}"))
 }
 
-/// Parses one decimal `u64` token, the lossless rendering the frozen inputs
-/// use for ticks and entity identities.
 fn parse_decimal_u64(case: &FrozenCase, path: &str, text: &str) -> Result<u64, DispatchError> {
     text.parse::<u64>().map_err(|_| {
         invalid_case(
@@ -130,8 +106,6 @@ fn parse_decimal_u64(case: &FrozenCase, path: &str, text: &str) -> Result<u64, D
     })
 }
 
-/// Parses the required decimal-string server tick every rule carries. A zero
-/// tick is a meaningful publish instant, so it stays admitted.
 fn parse_server_tick(case: &FrozenCase, input: &JsonMap) -> Result<u64, DispatchError> {
     parse_decimal_u64(
         case,
@@ -140,7 +114,6 @@ fn parse_server_tick(case: &FrozenCase, input: &JsonMap) -> Result<u64, Dispatch
     )
 }
 
-/// Parses one exact XYZ float-token position, preserving component order.
 fn parse_position(case: &FrozenCase, object: &JsonMap) -> Result<[f32; 3], DispatchError> {
     let values = required_array(case, object, "position")?;
     let slots = exact_array::<3>(case, "position", values)?;
@@ -152,12 +125,10 @@ fn parse_position(case: &FrozenCase, object: &JsonMap) -> Result<[f32; 3], Dispa
     Ok(position)
 }
 
-/// Parses one float-token yaw field.
 fn parse_yaw(case: &FrozenCase, object: &JsonMap) -> Result<f32, DispatchError> {
     parse_f32_token(case, "yaw", required_string(case, object, "yaw")?)
 }
 
-/// Renders one XYZ position in the normalized bit-exact form.
 fn position_value(position: [f32; 3]) -> Value {
     Value::Array(
         position
@@ -167,13 +138,10 @@ fn position_value(position: [f32; 3]) -> Value {
     )
 }
 
-/// Renders one identity in the normalized decimal-string form.
 fn id_value(id: u64) -> Value {
     normalize_u64(id)
 }
 
-/// Renders one hostile kind through its exhaustive match, so adding a variant
-/// is a compile error here rather than a silent renumbering.
 fn hostile_kind_value(kind: HostileKind) -> Value {
     match kind {
         HostileKind::Nightwalker => Value::from(0),
@@ -181,7 +149,6 @@ fn hostile_kind_value(kind: HostileKind) -> Value {
     }
 }
 
-/// Renders one passive despawn reason through its exhaustive match.
 fn passive_reason_value(reason: PassiveDespawnReason) -> Value {
     match reason {
         PassiveDespawnReason::Vanished => Value::from(0),
@@ -189,8 +156,6 @@ fn passive_reason_value(reason: PassiveDespawnReason) -> Value {
     }
 }
 
-/// The batch-level count rejection shared by all six rules: a raw count above
-/// the semantic cap classifies first, then an empty batch.
 fn count_rejection(subject: &str, count: usize) -> Option<Rejection> {
     if count > SEMANTIC_BATCH_CAP {
         return Some(Rejection {
@@ -209,7 +174,6 @@ fn count_rejection(subject: &str, count: usize) -> Option<Rejection> {
     None
 }
 
-/// The strictly-increasing identity rejection shared by all six rules.
 fn order_rejection(subject: &str) -> Rejection {
     Rejection {
         category: "invalid-value",
@@ -218,10 +182,6 @@ fn order_rejection(subject: &str) -> Rejection {
     }
 }
 
-/// Admits one raw dimension for a spawn record: the overworld alone passes,
-/// any other fitting byte rejects with the record constructor's
-/// `InvalidDimension`, and a value outside the byte range cannot enter any
-/// Rust type, so only the classifier decides.
 fn admit_spawn_dimension(raw: i32) -> Result<u8, Option<DomainError>> {
     if raw == DIMENSION_OVERWORLD {
         return Ok(0);
@@ -232,12 +192,10 @@ fn admit_spawn_dimension(raw: i32) -> Result<u8, Option<DomainError>> {
     }
 }
 
-/// The health range every body record shares: `1..=MAX_HEALTH` inclusive.
 fn health_admits(health: u8) -> bool {
     (1..=MAX_HEALTH).contains(&health)
 }
 
-/// The parsed raw shape of one hostile spawn record.
 struct RawHostileSpawn {
     id: u64,
     dimension: i32,
@@ -247,7 +205,6 @@ struct RawHostileSpawn {
     kind: u8,
 }
 
-/// The parsed raw shape of one hostile state record.
 struct RawHostileState {
     id: u64,
     position: [f32; 3],
@@ -257,7 +214,6 @@ struct RawHostileState {
     kind: u8,
 }
 
-/// The parsed raw shape of one passive spawn record.
 struct RawPassiveSpawn {
     id: u64,
     dimension: i32,
@@ -266,7 +222,6 @@ struct RawPassiveSpawn {
     health: u8,
 }
 
-/// The parsed raw shape of one passive state record.
 struct RawPassiveState {
     id: u64,
     position: [f32; 3],
@@ -275,13 +230,11 @@ struct RawPassiveState {
     health: u8,
 }
 
-/// The parsed raw shape of one passive despawn record.
 struct RawPassiveDespawn {
     id: u64,
     reason: u8,
 }
 
-/// Parses one required ordered batch of hostile spawn records.
 fn parse_hostile_spawns(
     case: &FrozenCase,
     input: &JsonMap,
@@ -308,7 +261,6 @@ fn parse_hostile_spawns(
         .collect()
 }
 
-/// Parses one required ordered batch of hostile state records.
 fn parse_hostile_states(
     case: &FrozenCase,
     input: &JsonMap,
@@ -335,7 +287,6 @@ fn parse_hostile_states(
         .collect()
 }
 
-/// Parses one required ordered batch of decimal-string identities.
 fn parse_ids(case: &FrozenCase, input: &JsonMap) -> Result<Vec<u64>, DispatchError> {
     required_array(case, input, "ids")?
         .iter()
@@ -347,7 +298,6 @@ fn parse_ids(case: &FrozenCase, input: &JsonMap) -> Result<Vec<u64>, DispatchErr
         .collect()
 }
 
-/// Parses one required ordered batch of passive spawn records.
 fn parse_passive_spawns(
     case: &FrozenCase,
     input: &JsonMap,
@@ -373,7 +323,6 @@ fn parse_passive_spawns(
         .collect()
 }
 
-/// Parses one required ordered batch of passive state records.
 fn parse_passive_states(
     case: &FrozenCase,
     input: &JsonMap,
@@ -399,7 +348,6 @@ fn parse_passive_states(
         .collect()
 }
 
-/// Parses one required ordered batch of passive despawn records.
 fn parse_passive_despawns(
     case: &FrozenCase,
     input: &JsonMap,
@@ -422,7 +370,6 @@ fn parse_passive_despawns(
         .collect()
 }
 
-/// Parses one exact XYZ float-token velocity, preserving component order.
 fn parse_velocity(case: &FrozenCase, object: &JsonMap) -> Result<[f32; 3], DispatchError> {
     let values = required_array(case, object, "velocity")?;
     let slots = exact_array::<3>(case, "velocity", values)?;
@@ -434,12 +381,6 @@ fn parse_velocity(case: &FrozenCase, object: &JsonMap) -> Result<[f32; 3], Dispa
     Ok(velocity)
 }
 
-/// Executes one `hostile-spawn` case.
-///
-/// The walk replays the Go validator exactly: the raw count bound, then each
-/// record's identity, overworld-only dimension, finite pose, finite yaw,
-/// health range and kind domain in submitted order, then the
-/// strictly-increasing identity rule after each otherwise valid record.
 fn execute_hostile_spawn(
     case: &FrozenCase,
     input: &JsonMap,
@@ -510,8 +451,6 @@ fn execute_hostile_spawn(
     Ok(normalized_ok(subject, fields))
 }
 
-/// Selects the first rule one hostile spawn record breaks, in the Go
-/// validator's order. The kind byte outside {0, 1} is classifier-only.
 fn hostile_spawn_record_rejection(
     subject: &str,
     index: usize,
@@ -571,8 +510,6 @@ fn hostile_spawn_record_rejection(
     None
 }
 
-/// Verifies the constructor agreement for one classified hostile spawn
-/// rejection.
 fn verify_hostile_spawn_rejection(
     case: &FrozenCase,
     subject: &str,
@@ -635,10 +572,6 @@ fn verify_hostile_spawn_rejection(
     }
 }
 
-/// Runs the batch constructor verdict for the count rules: an empty batch
-/// rejects with `EmptyStateBatch`, and a synthetic batch one record above the
-/// semantic cap rejects with `BatchTooLarge` even when the case's own records
-/// cannot individually construct.
 fn hostile_spawn_batch_verdict(
     server_tick: u64,
     spawns: &[RawHostileSpawn],
@@ -657,9 +590,6 @@ fn hostile_spawn_batch_verdict(
     .map(|_| ())
 }
 
-/// Builds `count` minimal valid hostile spawn records with strictly
-/// increasing identities, the synthetic payload the count-overflow verdict
-/// runs on.
 fn minimal_hostile_spawn_records(count: usize) -> Box<[HostileSpawnRecord]> {
     let position = FiniteVec3::try_new([0.0, 0.0, 0.0]).expect("finite synthetic position");
     (1..=count as u64)
@@ -677,10 +607,6 @@ fn minimal_hostile_spawn_records(count: usize) -> Box<[HostileSpawnRecord]> {
         .collect()
 }
 
-/// Builds one checked hostile spawn record's parts with the dimension forced
-/// to the named raw value, the shape the dimension, yaw and health verdicts
-/// run on. Every field the classifier already cleared must construct here; a
-/// failure names the contract conflict.
 fn hostile_spawn_record_parts(
     case: &FrozenCase,
     subject: &str,
@@ -712,7 +638,6 @@ fn hostile_spawn_record_parts(
     })
 }
 
-/// Constructs one checked hostile spawn record for an admitted case.
 fn construct_hostile_spawn_record(
     case: &FrozenCase,
     subject: &str,
@@ -727,7 +652,6 @@ fn construct_hostile_spawn_record(
     .map_err(|error| construction_conflict(case, subject, error))
 }
 
-/// Renders one raw hostile spawn batch in the normalized field map.
 fn hostile_spawns_raw_value(spawns: &[RawHostileSpawn]) -> Value {
     Value::Array(
         spawns
@@ -746,8 +670,6 @@ fn hostile_spawns_raw_value(spawns: &[RawHostileSpawn]) -> Value {
     )
 }
 
-/// Executes one `hostile-state` case, whose records carry the velocity the
-/// spawn omits and no dimension, exactly as the wire record does.
 fn execute_hostile_state(
     case: &FrozenCase,
     input: &JsonMap,
@@ -809,7 +731,6 @@ fn execute_hostile_state(
     Ok(normalized_ok(subject, fields))
 }
 
-/// Publishes one classified hostile state rejection from the raw batch.
 fn hostile_state_error(
     case: &FrozenCase,
     server_tick: u64,
@@ -822,8 +743,6 @@ fn hostile_state_error(
     normalized_error(case, rejection.category, &rejection.rule, fields)
 }
 
-/// Selects the first rule one hostile state record breaks, in the Go
-/// validator's order. The kind byte outside {0, 1} is classifier-only.
 fn hostile_state_record_rejection(
     subject: &str,
     index: usize,
@@ -881,8 +800,6 @@ fn hostile_state_record_rejection(
     None
 }
 
-/// Verifies the constructor agreement for one classified hostile state
-/// rejection.
 fn verify_hostile_state_rejection(
     case: &FrozenCase,
     subject: &str,
@@ -951,8 +868,6 @@ fn verify_hostile_state_rejection(
     }
 }
 
-/// Builds `count` minimal valid hostile state records with strictly
-/// increasing identities.
 fn minimal_hostile_state_records(count: usize) -> Box<[HostileStateRecord]> {
     let vector = FiniteVec3::try_new([0.0, 0.0, 0.0]).expect("finite synthetic vector");
     (1..=count as u64)
@@ -970,7 +885,6 @@ fn minimal_hostile_state_records(count: usize) -> Box<[HostileStateRecord]> {
         .collect()
 }
 
-/// Builds one checked hostile state record's parts from the raw record.
 fn hostile_state_record_parts(
     case: &FrozenCase,
     subject: &str,
@@ -999,7 +913,6 @@ fn hostile_state_record_parts(
     })
 }
 
-/// Constructs one checked hostile state record for an admitted case.
 fn construct_hostile_state_record(
     case: &FrozenCase,
     subject: &str,
@@ -1009,7 +922,6 @@ fn construct_hostile_state_record(
         .map_err(|error| construction_conflict(case, subject, error))
 }
 
-/// Renders one raw hostile state batch in the normalized field map.
 fn hostile_states_raw_value(states: &[RawHostileState]) -> Value {
     Value::Array(
         states
@@ -1028,7 +940,6 @@ fn hostile_states_raw_value(states: &[RawHostileState]) -> Value {
     )
 }
 
-/// Executes one `hostile-despawn` case, whose records are bare identities.
 fn execute_hostile_despawn(
     case: &FrozenCase,
     input: &JsonMap,
@@ -1077,9 +988,6 @@ fn execute_hostile_despawn(
     Ok(normalized_ok(subject, fields))
 }
 
-/// Selects the per-record rules one identity batch breaks: each nonzero
-/// identity in submitted order, then the strict order against the previous
-/// identity after each otherwise valid one.
 fn id_walk_rejection(subject: &str, ids: &[u64]) -> Option<Rejection> {
     for (index, id) in ids.iter().enumerate() {
         if *id == 0 {
@@ -1096,8 +1004,6 @@ fn id_walk_rejection(subject: &str, ids: &[u64]) -> Option<Rejection> {
     None
 }
 
-/// Verifies the constructor agreement for one classified hostile despawn
-/// rejection.
 fn verify_hostile_despawn_rejection(
     case: &FrozenCase,
     subject: &str,
@@ -1157,7 +1063,6 @@ fn verify_hostile_despawn_rejection(
     }
 }
 
-/// Executes one `passive-spawn` case, whose records carry no kind byte.
 fn execute_passive_spawn(
     case: &FrozenCase,
     input: &JsonMap,
@@ -1218,7 +1123,6 @@ fn execute_passive_spawn(
     Ok(normalized_ok(subject, fields))
 }
 
-/// Publishes one classified passive spawn rejection from the raw batch.
 fn passive_spawn_error(
     case: &FrozenCase,
     server_tick: u64,
@@ -1231,9 +1135,6 @@ fn passive_spawn_error(
     normalized_error(case, rejection.category, &rejection.rule, fields)
 }
 
-/// Selects the first rule one passive spawn record breaks, in the Go
-/// validator's order. No kind is named, because a passive mob has no
-/// category to publish.
 fn passive_spawn_record_rejection(
     subject: &str,
     index: usize,
@@ -1287,8 +1188,6 @@ fn passive_spawn_record_rejection(
     None
 }
 
-/// Verifies the constructor agreement for one classified passive spawn
-/// rejection.
 fn verify_passive_spawn_rejection(
     case: &FrozenCase,
     subject: &str,
@@ -1365,8 +1264,6 @@ fn verify_passive_spawn_rejection(
     }
 }
 
-/// Builds `count` minimal valid passive spawn records with strictly
-/// increasing identities.
 fn minimal_passive_spawn_records(count: usize) -> Box<[PassiveSpawnRecord]> {
     let position = FiniteVec3::try_new([0.0, 0.0, 0.0]).expect("finite synthetic position");
     (1..=count as u64)
@@ -1383,8 +1280,6 @@ fn minimal_passive_spawn_records(count: usize) -> Box<[PassiveSpawnRecord]> {
         .collect()
 }
 
-/// Builds one checked passive spawn record's parts with the dimension forced
-/// to the named raw value.
 fn passive_spawn_record_parts(
     case: &FrozenCase,
     subject: &str,
@@ -1405,7 +1300,6 @@ fn passive_spawn_record_parts(
     })
 }
 
-/// Constructs one checked passive spawn record for an admitted case.
 fn construct_passive_spawn_record(
     case: &FrozenCase,
     subject: &str,
@@ -1420,7 +1314,6 @@ fn construct_passive_spawn_record(
     .map_err(|error| construction_conflict(case, subject, error))
 }
 
-/// Renders one raw passive spawn batch in the normalized field map.
 fn passive_spawns_raw_value(spawns: &[RawPassiveSpawn]) -> Value {
     Value::Array(
         spawns
@@ -1498,7 +1391,6 @@ fn execute_passive_state(
     Ok(normalized_ok(subject, fields))
 }
 
-/// Publishes one classified passive state rejection from the raw batch.
 fn passive_state_error(
     case: &FrozenCase,
     server_tick: u64,
@@ -1511,8 +1403,6 @@ fn passive_state_error(
     normalized_error(case, rejection.category, &rejection.rule, fields)
 }
 
-/// Selects the first rule one passive state record breaks, in the Go
-/// validator's order.
 fn passive_state_record_rejection(
     subject: &str,
     index: usize,
@@ -1564,8 +1454,6 @@ fn passive_state_record_rejection(
     None
 }
 
-/// Verifies the constructor agreement for one classified passive state
-/// rejection.
 fn verify_passive_state_rejection(
     case: &FrozenCase,
     subject: &str,
@@ -1634,8 +1522,6 @@ fn verify_passive_state_rejection(
     }
 }
 
-/// Builds `count` minimal valid passive state records with strictly
-/// increasing identities.
 fn minimal_passive_state_records(count: usize) -> Box<[PassiveStateRecord]> {
     let vector = FiniteVec3::try_new([0.0, 0.0, 0.0]).expect("finite synthetic vector");
     (1..=count as u64)
@@ -1652,7 +1538,6 @@ fn minimal_passive_state_records(count: usize) -> Box<[PassiveStateRecord]> {
         .collect()
 }
 
-/// Builds one checked passive state record's parts from the raw record.
 fn passive_state_record_parts(
     case: &FrozenCase,
     subject: &str,
@@ -1670,7 +1555,6 @@ fn passive_state_record_parts(
     })
 }
 
-/// Constructs one checked passive state record for an admitted case.
 fn construct_passive_state_record(
     case: &FrozenCase,
     subject: &str,
@@ -1680,7 +1564,6 @@ fn construct_passive_state_record(
         .map_err(|error| construction_conflict(case, subject, error))
 }
 
-/// Renders one raw passive state batch in the normalized field map.
 fn passive_states_raw_value(states: &[RawPassiveState]) -> Value {
     Value::Array(
         states
@@ -1698,8 +1581,6 @@ fn passive_states_raw_value(states: &[RawPassiveState]) -> Value {
     )
 }
 
-/// Executes one `passive-despawn` case, whose records carry identities and
-/// removal reasons. The reason byte outside {0, 1} is classifier-only.
 fn execute_passive_despawn(
     case: &FrozenCase,
     input: &JsonMap,
@@ -1776,7 +1657,6 @@ fn execute_passive_despawn(
     Ok(normalized_ok(subject, fields))
 }
 
-/// Publishes one classified passive despawn rejection from the raw batch.
 fn passive_despawn_error(
     case: &FrozenCase,
     server_tick: u64,
@@ -1789,8 +1669,6 @@ fn passive_despawn_error(
     normalized_error(case, rejection.category, &rejection.rule, fields)
 }
 
-/// Verifies the constructor agreement for one classified passive despawn
-/// rejection. The reason rule is classifier-only, so it never reaches here.
 fn verify_passive_despawn_rejection(
     case: &FrozenCase,
     subject: &str,
@@ -1863,7 +1741,6 @@ fn verify_passive_despawn_rejection(
     }
 }
 
-/// Renders one raw passive despawn batch in the normalized field map.
 fn passive_despawns_raw_value(despawns: &[RawPassiveDespawn]) -> Value {
     Value::Array(
         despawns
@@ -1878,7 +1755,6 @@ fn passive_despawns_raw_value(despawns: &[RawPassiveDespawn]) -> Value {
     )
 }
 
-/// Splits one indexed per-record rule into its record index.
 fn record_index(
     case: &FrozenCase,
     subject: &str,
@@ -1897,11 +1773,6 @@ fn record_index(
         .map_err(|_| classification_conflict(case, subject, rule))
 }
 
-/// Returns the exclusive prefix end for the order-rule verdict: the position
-/// after the first non-increasing adjacent pair, or `None` when the batch has
-/// no such pair. The classifier fires the order rule at the first such pair,
-/// so the constructor verdict runs on exactly the checked prefix that ends
-/// there.
 fn order_prefix_end<F>(len: usize, non_increasing: F) -> Option<usize>
 where
     F: Fn(usize) -> bool,
@@ -1932,7 +1803,6 @@ fn event_mobs_pin_seed_and_boundary_outcomes() {
             .unwrap_or_else(|| panic!("missing case {id}"))
     };
 
-    // Both published hostile kinds ride one admitted batch.
     let both_kinds = by_id("domain.event/1/hostile-spawn-both-kinds");
     assert_eq!(both_kinds.actual["kind"], "ok");
     assert_eq!(both_kinds.actual["fields"]["spawns"][0]["kind"], 0);
@@ -1942,7 +1812,6 @@ fn event_mobs_pin_seed_and_boundary_outcomes() {
     assert_eq!(passive_seed.actual["kind"], "ok");
     assert_eq!(passive_seed.actual["fields"]["states"][0]["health"], 10);
 
-    // Both published despawn reasons ride one admitted batch.
     let reasons = by_id("domain.event/1/passive-despawn-seed");
     assert_eq!(reasons.actual["kind"], "ok");
     assert_eq!(reasons.actual["fields"]["despawns"][0]["reason"], 0);
@@ -1955,8 +1824,6 @@ fn event_mobs_pin_seed_and_boundary_outcomes() {
     );
     assert_eq!(unknown_reason.actual["category"], "invalid-enum");
 
-    // The inclusive health ends are admitted, the exclusive ends reject with
-    // the record rule.
     for (id, expected) in [
         ("hostile-spawn-health-one", 1),
         ("hostile-spawn-health-twenty", 20),
@@ -1999,7 +1866,6 @@ fn event_mobs_pin_seed_and_boundary_outcomes() {
         assert_eq!(rejected.actual["category"], "invalid-value", "{id}");
     }
 
-    // The zero tick is an admitted publish instant for every rule.
     for id in [
         "hostile-spawn-zero-tick",
         "hostile-state-zero-tick",
@@ -2013,9 +1879,6 @@ fn event_mobs_pin_seed_and_boundary_outcomes() {
         assert_eq!(zero.actual["fields"]["server_tick"], "0", "{id}");
     }
 
-    // The reversed and duplicate orders reject with the shared rule, and the
-    // rejection publishes the records in the submitted order: the reversed
-    // batch leads with the identity that was submitted first.
     for (id, subject) in [
         ("hostile-spawn-reversed", "hostile_spawn"),
         ("hostile-spawn-duplicate", "hostile_spawn"),
@@ -2046,10 +1909,6 @@ fn event_mobs_pin_seed_and_boundary_outcomes() {
     assert_eq!(reversed_ids.actual["fields"]["ids"][1], "1");
 }
 
-/// Proves the frozen precedence with direct raw probes: a raw batch count
-/// above the semantic cap classifies as the count rule even when its first
-/// record is also invalid, and the adapter never sorts a submitted batch
-/// before publishing it.
 #[test]
 fn event_mobs_raw_probe_count_overflow_and_no_sorting() {
     let overflow = probe_case(
@@ -2101,8 +1960,6 @@ fn event_mobs_raw_probe_count_overflow_and_no_sorting() {
     let outcome = execute(&overflow_ids).expect("execute id overflow probe");
     assert_eq!(outcome["fields"]["rule"], "hostile_despawn.count_range");
 
-    // An accepted reversed-shape batch cannot exist, so the no-sorting proof
-    // uses the rejection projection: the submitted first record stays first.
     let reversed = probe_case(
         "domain.event/1/probe-passive-state-reversed",
         serde_json::json!({
@@ -2140,8 +1997,6 @@ fn event_mobs_raw_probe_count_overflow_and_no_sorting() {
     assert_eq!(outcome["fields"]["states"][1]["id"], "4");
 }
 
-/// A raw unknown spawn kind is a classifier-only rejection. This probe
-/// checks that branch without changing the approved 68-case corpus table.
 #[test]
 fn event_mobs_rejects_unknown_hostile_spawn_kind() {
     let case = probe_case(
@@ -2170,10 +2025,6 @@ fn event_mobs_rejects_unknown_hostile_spawn_kind() {
     assert_eq!(outcome["fields"]["spawns"][0]["kind"], 2);
 }
 
-/// Builds one synthetic case around a raw input object, the shape the raw
-/// probes execute. The frozen `normalized` value stays null because the
-/// probes compare the executed outcome directly rather than through the
-/// frozen comparator.
 fn probe_case(id: &str, input: serde_json::Value) -> FrozenCase {
     FrozenCase {
         id: id.to_string(),

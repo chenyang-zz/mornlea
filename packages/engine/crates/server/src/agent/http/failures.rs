@@ -28,7 +28,6 @@ pub fn error_failure(
     if !route_allows_error(route, code) || code.status() != status {
         return unavailable();
     }
-    // A present request id must echo the exact expected value.
     let request_id = decoded.get("request_id").unwrap_or(&Json::Null);
     if *request_id != Json::Null {
         match parse_canonical_uuid(request_id.as_str()) {
@@ -63,7 +62,6 @@ fn stable_error_code_value(code: &str) -> Option<AgentErrorCode> {
     })
 }
 
-/// The manifest route error tables: only these route/code pairs exist.
 fn route_allows_error(route: &str, code: AgentErrorCode) -> bool {
     let allowed: &[AgentErrorCode] = match route {
         "/v1/namespaces/acquire" => &[
@@ -116,9 +114,6 @@ fn route_allows_error(route: &str, code: AgentErrorCode) -> bool {
     allowed.contains(&code)
 }
 
-/// A success body that is oversized or undecodable is invalid model output
-/// only for an accepted `/v1/plan` success; every other route reports the
-/// Agent protocol as unavailable.
 pub(super) fn plan_success_body_failure(route: &str, status: u16) -> ServerError {
     if route == "/v1/plan" && status == 200 {
         ServerError::Agent {

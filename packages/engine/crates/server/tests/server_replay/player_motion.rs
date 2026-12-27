@@ -1,30 +1,3 @@
-//! Player motion replay: validated intake, kernel advance, and held staging.
-//!
-//! Every scene below mirrors a frozen Go oracle row, cited at each case:
-//!
-//! - Input validation from `packages/server/sim/entity/placement.go`
-//!   (`validPlayerInput`: move axes in -1..=1; `validPlayerLook`: finite yaw and
-//!   pitch inside +/-(pi/2 - 0.01)) and the intake clearing in
-//!   `packages/server/sim/entity/tick.go` (`ApplyPlayerCommands`: an invalid
-//!   input zeroes movement, keeps yaw, and clears held bits).
-//! - Latest-wins and the neutral-held follow-up from
-//!   `packages/server/sim/entity/movement_test.go`
-//!   (`TestInvalidLatestInputIsAckedAndNeutral`: the invalid latest input leaves
-//!   position untouched with zero velocity, and the next tick without input
-//!   stays neutral; `TestEngineReusesHeldPlayerInputWithoutNewCommand` pins the
-//!   held-input idea the reducer owns across ticks).
-//! - The advance itself runs the accepted F1 kernels; the bit-exact vectors were
-//!   collected from the production path (`physics.StepWithTunables` over the Rust
-//!   kernel at `DefaultTunables`) the same way
-//!   `packages/shared/physics/step_golden_vectors_test.go` pins its vectors. The
-//!   fluid vector below reproduces that file's "fluid sink from rest" case
-//!   exactly; the wall, fall, walk and yaw cases use the same collection method
-//!   against a throwaway probe that was removed before commit.
-//!
-//! No case chooses a value the oracle does not pin. Refusals compare a
-//! before/after probe of actor records, staged cells and events, not a bare
-//! `is_err`.
-
 use domain::{
     BlockPos, ChunkPos, Command, CommandEnvelope, CommandEnvelopeParts, Dimension, FiniteVec3,
     HeldActions, HotbarSlot, LookAngles, MotionState, MotionStateParts, Movement, PlayerControl,
@@ -36,18 +9,11 @@ use server::rules::player_motion as provider;
 use server::state::{AuthorityState, TickContext};
 use storage::{ItemStack, PlayerLocation, PlayerSave};
 
-// Stable block numbers, mirrored from the frozen const block in
-// `packages/shared/core/block.go`: `AirID` 0, `StoneID` 2, `GrassID` 4, and the
-// fluid range `WaterSourceID` 27 through `WaterLevel7ID` 34 (`IsFluid` in
-// `packages/shared/core/fluid.go`).
 const AIR: u16 = 0;
 const STONE: u16 = 2;
 const GRASS: u16 = 4;
 const WATER: u16 = 27;
 
-// Pitch bound mirror of `validPlayerLook` in
-// `packages/server/sim/entity/placement.go`: `float32(math.Pi/2 - 0.01)`,
-// computed in float64 before narrowing exactly like the Go row.
 fn max_pitch() -> f32 {
     (std::f64::consts::PI / 2.0 - 0.01) as f32
 }
@@ -208,10 +174,6 @@ fn motion_call(actor: ActorKey) -> RuleCall<'static> {
     }
 }
 
-/// One open room of staged air plus a grass floor, the movement-flat-world
-/// shape from `movementFlatChunk` in
-/// `packages/server/sim/entity/movement_test.go` (floor at y 0, spawn at
-/// y 1). Callers override cells for wall and water legs afterwards.
 fn motion_scene(
     context: &mut TickContext<'_>,
     session: SessionKey,
@@ -247,8 +209,6 @@ fn motion_scene(
     actor
 }
 
-/// Bit-exact motion assertion: the provider must reproduce the oracle vectors
-/// bitwise, including negative zero lanes.
 fn assert_motion(actual: MotionState, pos: [u32; 3], vel: [u32; 3], ground: bool) {
     assert_eq!(
         actual.position().get().map(f32::to_bits),
@@ -263,8 +223,6 @@ fn assert_motion(actual: MotionState, pos: [u32; 3], vel: [u32; 3], ground: bool
     assert_eq!(actual.on_ground(), ground, "grounded");
 }
 
-/// Observable authority state a refusal must leave untouched: the actor record,
-/// the probed cells with their full observations, and the event count.
 #[derive(Clone, Debug, PartialEq)]
 struct Probe {
     actor: Option<ActorRecord>,
@@ -294,8 +252,6 @@ fn applied(report: PhaseReport) -> bool {
         })
 }
 
-/// Movement owns controls while survival, combat and action providers retain
-/// their independent lanes through the same whole-record staging surface.
 #[test]
 fn motion_preserves_sibling_runtime() {
     let prior_control = control(-1, 0, false, 0.0, 0.0);
@@ -418,8 +374,6 @@ fn motion_preserves_sibling_runtime() {
     }
 }
 
-/// A missing packet retains held movement; an explicit neutral packet clears
-/// the movement intent, matching the Go held-input replay.
 #[test]
 fn live_tick_reuses_held_input_until_neutral_packet() {
     let mut state = authority();
@@ -478,14 +432,8 @@ fn live_tick_reuses_held_input_until_neutral_packet() {
     assert_eq!(third.runtimes[&actor].controls, Some(neutral));
 }
 
-/// Wall collision, fluid and fall behavior with latest-input-wins, each leg
-/// compared against the source fixture's clipped pose and grounded state.
 #[test]
 fn wall_fluid_fall_latest_input() {
-    // Wall plus latest-wins: an older westward input loses to the latest
-    // eastward input, and the winner clips against the staged wall exactly like
-    // the oracle: feet stop at x 0.7 (one half-width off the wall face), the
-    // blocked axis velocity zeroes, and the actor stays grounded.
     let mut state = authority();
     let session = state
         .admit(admitted(1, "Ada"), TransportKind::Memory)
@@ -534,8 +482,6 @@ fn wall_fluid_fall_latest_input() {
         "the staged look carries the latest input yaw"
     );
     assert!(context.events().is_empty());
-    // Held-controls staging: the advance records the latest validated input
-    // on the runtime record for the Interaction-phase sneak gate.
     let want = match latest.command() {
         Command::PlayerInput(control) => control,
         _ => panic!("latest envelope carries the winning input"),
@@ -546,10 +492,6 @@ fn wall_fluid_fall_latest_input() {
         "the staged runtime carries the latest validated held controls"
     );
 
-    // Fluid: the input carries no fluid flags, so the provider must derive body
-    // submersion from the staged water itself (the Go caller computes
-    // `SubmersionFlagsWithTunables` before stepping). The pose matches the
-    // golden "fluid sink from rest" vector bitwise.
     let mut state = authority();
     let session = state
         .admit(admitted(2, "Bea"), TransportKind::Memory)
@@ -581,8 +523,6 @@ fn wall_fluid_fall_latest_input() {
     );
     assert!(context.events().is_empty());
 
-    // Fall: with no intake at all the advance uses neutral controls and gravity
-    // applies for exactly one fixed step.
     let mut state = authority();
     let session = state
         .admit(admitted(3, "Cara"), TransportKind::Memory)
@@ -604,15 +544,12 @@ fn wall_fluid_fall_latest_input() {
         false,
     );
     assert!(context.events().is_empty());
-    // No intake means nothing held: the runtime stages cleared controls.
     assert_eq!(
         context.read().runtime(actor).expect("runtime").controls,
         None,
         "an advance without intake stages no held controls"
     );
 
-    // No tunables snapshot, no advance: without a staged environment the
-    // provider cannot snapshot `RuleTunables` and refuses with nothing staged.
     let mut state = authority();
     let session = state
         .admit(admitted(4, "Dan"), TransportKind::Memory)
@@ -633,10 +570,6 @@ fn wall_fluid_fall_latest_input() {
     assert_eq!(probe(&context, actor, &[]), before);
 }
 
-/// An invalid latest input clears previous movement and held controls while
-/// pose and observations stay unchanged during intake, mirroring
-/// `TestInvalidLatestInputIsAckedAndNeutral`: position kept, velocity zeroed,
-/// and the following tick without input stays neutral.
 #[test]
 fn invalid_clears_held() {
     let cells = [BlockPos::new(0, 0, 0), BlockPos::new(0, 1, 0)];
@@ -659,8 +592,6 @@ fn invalid_clears_held() {
     );
     provider::run(&mut context, intake_call(&valid)).expect("valid intake staged");
 
-    // The invalid intake interrupts action progress while retaining the pose,
-    // cells and events. Invalid input is an admitted control tombstone.
     let before = probe(&context, actor, &cells);
     let invalid = envelope(
         session,
@@ -684,8 +615,6 @@ fn invalid_clears_held() {
     assert_eq!(staged.motion.velocity().get()[2], 0.0);
     assert!(staged.motion.on_ground());
     assert!(context.events().is_empty());
-    // The invalid latest cleared the held controls, so the runtime stages no
-    // control even though an older valid envelope was deferred first.
     assert_eq!(
         context.read().runtime(actor).expect("runtime").controls,
         None,
@@ -699,10 +628,6 @@ fn invalid_clears_held() {
     assert!((held.motion.velocity().get()[0] - after_first_vx * 0.546).abs() < 1e-5);
     assert!(held.motion.on_ground());
 
-    // Validation boundary matrix from `TestPlayerInputValidationBoundaries`:
-    // axes at -1/+1 and pitch at exactly +/-max stay valid, one step beyond on
-    // any lane refuses. Yaw needs no intake gate: non-finite rotations are
-    // unrepresentable in `LookAngles`, and yaw wraps through normalization.
     let mut state = authority();
     let session = state
         .admit(admitted(2, "Bea"), TransportKind::Memory)
@@ -751,8 +676,6 @@ fn invalid_clears_held() {
         }
     }
 
-    // Yaw wraps through normalization (`normalizeYaw`): 3pi stages as -pi, and
-    // the westward walk matches the oracle bitwise.
     let wrapped = envelope(
         session,
         sequence,
@@ -776,8 +699,6 @@ fn invalid_clears_held() {
     assert!(staged.motion.velocity().get()[2].abs() < 1e-6);
     assert!(staged.motion.on_ground());
 
-    // Foreign shapes refuse without effect: a non-input command, an unknown
-    // session, a missing actor, a wrong phase, and a companion actor key.
     let before = probe(&context, actor, &cells);
     let foreign = envelope(
         session,
@@ -828,10 +749,6 @@ fn invalid_clears_held() {
     );
     assert_eq!(probe(&context, actor, &cells), before);
 
-    // int32 edge mirror of the Go prism guard (`collisionCheckedFloor` in
-    // `packages/shared/physics/collision.go`): a pose at 2^31 floors outside
-    // the int32 span, so the advance refuses with staged state unchanged,
-    // while the largest exactly representable f32 below it still advances.
     let mut state = authority();
     let session = state
         .admit(admitted(3, "Cara"), TransportKind::Memory)
@@ -876,9 +793,6 @@ fn invalid_clears_held() {
     );
 }
 
-/// Two sessions settle in arrival order and deterministically: swapping the
-/// intake arrival order while advancing actors in ascending session order
-/// produces bitwise-identical poses.
 #[test]
 fn two_player_arrival_order() {
     let run_arrival = |first_b: bool| {
@@ -962,9 +876,6 @@ fn two_player_arrival_order() {
     assert_eq!(b_second, b_first, "b is arrival-order independent");
 }
 
-/// A stale-sequence intent changes nothing: an older sequence and a duplicate
-/// redelivery report rejected with staged state untouched, and the advance
-/// still runs on the latest input.
 #[test]
 fn stale_sequence_no_effect() {
     let cells = [BlockPos::new(0, 0, 0), BlockPos::new(0, 1, 0)];
@@ -1026,8 +937,6 @@ fn stale_sequence_no_effect() {
         true,
     );
 
-    // A player that is not active owns no motion: intake clears without effect
-    // and the advance refuses, both leaving staged state untouched.
     let mut state = authority();
     let session = state
         .admit(admitted(2, "Bea"), TransportKind::Memory)
@@ -1425,8 +1334,6 @@ fn edge_control(move_x: i8, move_z: i8, jump: bool, yaw: f32) -> PlayerControl {
     })
 }
 
-/// Expected intent and tuning come from the source helper cases, while the
-/// numerical movement and collision expectation uses the real native entry.
 fn check_motion_entry(case: MotionEntryCase) -> MotionState {
     use engine::native::contracts::collision::{CellBoxes, CollisionWorld};
     use engine::native::contracts::physics::{

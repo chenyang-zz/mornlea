@@ -18,18 +18,6 @@ use domain::{
 };
 use protocol::LoginStart;
 
-// ------------------------------------------------------------------
-// The engine-neutral value model
-// ------------------------------------------------------------------
-
-/// One host-owned boundary leaf, struct, vector or tagged union copied
-/// out of the native marshalling before any decoding runs.
-///
-/// The closed leaf set is exactly what the facade contract admits:
-/// booleans, checked integers (every signed or small unsigned field),
-/// finite floats, text, vectors, struct field lists and tagged unions.
-/// There is no null-int coercion and no absent-field default: `Null` is
-/// the option marker only.
 #[derive(Clone, Debug, PartialEq)]
 pub enum BoundaryValue {
     Null,
@@ -41,9 +29,6 @@ pub enum BoundaryValue {
     Fields(Vec<(String, BoundaryValue)>),
 }
 
-/// Bounds native input traversal before copying or recursing. These ceilings
-/// cover the largest checked action with both optional token records;
-/// output publications have their separate core-owned frame limits.
 #[derive(Default)]
 pub struct InputConversionBudget {
     nodes: usize,
@@ -57,7 +42,6 @@ impl InputConversionBudget {
     pub const MAX_DICTIONARY: usize = 12;
     pub const MAX_TEXT_BYTES: usize = 1024;
     pub const MAX_KEY_BYTES: usize = 32;
-    // Each value has at most one dictionary key and one text payload.
     const MAX_TOTAL_TEXT_BYTES: usize =
         Self::MAX_NODES * (Self::MAX_TEXT_BYTES + Self::MAX_KEY_BYTES);
 
@@ -102,8 +86,6 @@ impl InputConversionBudget {
     }
 }
 
-/// The outer native guard includes conversion and output marshalling;
-/// thread refusal must precede all engine-value traversal.
 pub fn guard_native<T>(
     on_main_thread: bool,
     call: impl FnOnce() -> Result<T, ClientError>,
@@ -115,7 +97,6 @@ pub fn guard_native<T>(
         .unwrap_or(Err(ClientError::Internal))
 }
 
-/// Enforce batch ownership before any per-action decoding or allocation.
 pub fn check_input_action_count(len: usize) -> Result<(), ClientError> {
     if len > ClientLimits::MAX_QUEUED_INPUT_EVENTS {
         Err(ClientError::Capacity)
@@ -125,7 +106,6 @@ pub fn check_input_action_count(len: usize) -> Result<(), ClientError> {
 }
 
 impl BoundaryValue {
-    /// Builds a struct value from field pairs.
     pub fn fields<const N: usize>(pairs: [(&str, BoundaryValue); N]) -> Self {
         Self::Fields(
             pairs
@@ -135,12 +115,10 @@ impl BoundaryValue {
         )
     }
 
-    /// Builds a tagged union value: exactly `tag` and `value`.
     pub fn tagged(tag: &str, value: BoundaryValue) -> Self {
         Self::fields([("tag", Self::Text(tag.to_string())), ("value", value)])
     }
 
-    /// The named field of a struct value.
     pub fn field(&self, name: &str) -> Option<&BoundaryValue> {
         match self {
             Self::Fields(pairs) => pairs
@@ -151,7 +129,6 @@ impl BoundaryValue {
         }
     }
 
-    /// The tag and payload of a tagged union value.
     pub fn tag(&self) -> Option<(&str, &BoundaryValue)> {
         self.exact_fields(&["tag", "value"]).ok()?;
         let tag = self.field("tag")?;
@@ -163,7 +140,6 @@ impl BoundaryValue {
         Some((tag, value))
     }
 
-    /// Rejects a struct value whose field set is not exactly `names`.
     pub fn exact_fields(&self, names: &[&str]) -> Result<(), ClientError> {
         let Self::Fields(pairs) = self else {
             return Err(ClientError::InvalidInput);
@@ -186,8 +162,6 @@ impl BoundaryValue {
         }
     }
 
-    /// A checked integer leaf inside `min..=max`; booleans and floats
-    /// never coerce to integers.
     pub fn as_int_in(&self, min: i64, max: i64) -> Result<i64, ClientError> {
         match self {
             Self::Int(value) if min <= *value && *value <= max => Ok(*value),
@@ -195,7 +169,6 @@ impl BoundaryValue {
         }
     }
 
-    /// A finite float leaf; NaN and infinities reject the whole batch.
     pub fn as_finite_float(&self) -> Result<f64, ClientError> {
         match self {
             Self::Float(value) if value.is_finite() => Ok(*value),
@@ -222,9 +195,6 @@ fn required<'a>(value: &'a BoundaryValue, name: &str) -> Result<&'a BoundaryValu
     value.field(name).ok_or(ClientError::InvalidInput)
 }
 
-/// Decodes one canonical decimal `u64` text: nonempty, at most twenty
-/// ASCII digits, no sign, and no leading zero unless the value is zero.
-/// Everything else — including `u64::MAX + 1` — rejects the whole batch.
 pub fn u64_from_text(value: &BoundaryValue) -> Result<u64, ClientError> {
     let text = value.as_text()?;
     if text.is_empty() || text.len() > 20 || !text.bytes().all(|b| b.is_ascii_digit()) {
@@ -236,8 +206,6 @@ pub fn u64_from_text(value: &BoundaryValue) -> Result<u64, ClientError> {
     text.parse::<u64>().map_err(|_| ClientError::InvalidInput)
 }
 
-/// Renders one `u64` as canonical decimal text; the rendering is
-/// canonical by construction.
 pub fn u64_text(value: u64) -> BoundaryValue {
     BoundaryValue::Text(value.to_string())
 }
@@ -264,9 +232,6 @@ fn i8_from(value: &BoundaryValue) -> Result<i8, ClientError> {
         .map_err(|_| ClientError::InvalidInput)
 }
 
-/// Decodes one lowercase hex string of exactly `2 * N` digits into `N`
-/// bytes. Uppercase digits, dashes, odd lengths and wrong lengths all
-/// reject: the facade admits exactly one spelling.
 fn hex_bytes<const N: usize>(value: &BoundaryValue) -> Result<[u8; N], ClientError> {
     let text = value.as_text()?;
     if text.len() != 2 * N {
@@ -289,7 +254,6 @@ fn hex_digit(byte: u8) -> Result<u8, ClientError> {
     }
 }
 
-/// Renders bytes as fixed-length lowercase hex.
 pub fn hex_text(bytes: &[u8]) -> BoundaryValue {
     const DIGITS: &[u8; 16] = b"0123456789abcdef";
     let mut text = String::with_capacity(bytes.len() * 2);
@@ -300,18 +264,10 @@ pub fn hex_text(bytes: &[u8]) -> BoundaryValue {
     BoundaryValue::Text(text)
 }
 
-/// A 32-digit lowercase-hex UUID identity.
 pub fn uuid_from_hex(value: &BoundaryValue) -> Result<[u8; 16], ClientError> {
     hex_bytes::<16>(value)
 }
 
-// ------------------------------------------------------------------
-// The core token and the closed failure envelope
-// ------------------------------------------------------------------
-
-/// The private core token: a nonzero arena slot plus its generation.
-/// Tokens are values, never pointers, and a stale generation fails the
-/// lookup before any core dereference.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct CoreTokenValue {
     slot: u32,
@@ -349,8 +305,6 @@ impl CoreTokenValue {
     }
 }
 
-/// The closed failure class names, one per `ClientError` variant, in the
-/// contract's declared vocabulary.
 pub fn client_error_class(error: &ClientError) -> &'static str {
     match error {
         ClientError::InvalidInput => "InvalidInput",
@@ -365,9 +319,6 @@ pub fn client_error_class(error: &ClientError) -> &'static str {
     }
 }
 
-/// The `ErrorValue` of one failure: the closed class name beside null
-/// detail slots. Capacity detail comes from the owning core; this
-/// boundary never fabricates a resource, limit or observation value.
 pub fn error_value(error: &ClientError) -> BoundaryValue {
     BoundaryValue::fields([
         (
@@ -380,8 +331,6 @@ pub fn error_value(error: &ClientError) -> BoundaryValue {
     ])
 }
 
-/// The closed method envelope: success carries `value` and a null
-/// error; failure carries a null value and the `ErrorValue`.
 pub fn outcome(result: Result<BoundaryValue, ClientError>) -> BoundaryValue {
     match result {
         Ok(value) => BoundaryValue::fields([
@@ -397,15 +346,6 @@ pub fn outcome(result: Result<BoundaryValue, ClientError>) -> BoundaryValue {
     }
 }
 
-/// The marshalling admission of a two-argument facade call: the call may
-/// dispatch only when every argument marshalled. Any refusal — including
-/// a late one behind an already-marshalled first argument — joins into
-/// one `Err`, so the bridge answers the closed invalid-input envelope
-/// without invoking the routine and without ever dispatching on a
-/// partially marshalled argument list. This decision is engine-free on
-/// purpose: the bridge marshals the native variants and the engine-free
-/// tests pin this exact admission, because no engine-free test can
-/// construct the hostile native leaves themselves.
 pub fn join_arguments2<E>(
     first: Result<BoundaryValue, E>,
     second: Result<BoundaryValue, E>,
@@ -416,8 +356,6 @@ pub fn join_arguments2<E>(
     }
 }
 
-/// The three-argument marshalling admission: the same rule as
-/// [`join_arguments2`] over three marshalled arguments.
 pub fn join_arguments3<E>(
     first: Result<BoundaryValue, E>,
     second: Result<BoundaryValue, E>,
@@ -429,12 +367,6 @@ pub fn join_arguments3<E>(
     }
 }
 
-// ------------------------------------------------------------------
-// Method-argument decoding
-// ------------------------------------------------------------------
-
-/// The twelve limit fields of one checked `ClientLimits` value, in the
-/// frozen constructor order.
 const LIMIT_FIELDS: [&str; 12] = [
     "queued_input_events",
     "inbound_observations",

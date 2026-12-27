@@ -1,4 +1,3 @@
-//! Literal startup and terminal controls are separate from actual disk/native consumer cases.
 use domain::{HostileId, PassiveId};
 use server::core::step::AuthoritativeFinalReducer;
 use server::{
@@ -176,7 +175,6 @@ fn startup_refuses_repeat_closing_and_missing_player_owner() {
     assert!(state.enable_mob_persistence(h, p).is_err());
     assert!(state.residents().actors.is_empty());
 }
-// Prepared terminal ownership controls isolate physical retirement from death producers.
 fn mark_dead(state: &mut AuthorityState) {
     let mut residents = state.residents();
     for actor in &mut residents.actors {
@@ -723,7 +721,6 @@ mod actual_disk {
             .iter_mut()
             .find(|a| matches!(a.key, ActorKey::Passive(_)))
             .unwrap();
-        // A prepared lethal damage input exercises actual ordinary passive death settlement.
         passive.survival = domain::SurvivalState::try_new(domain::SurvivalStateParts {
             health: 0,
             oxygen: 300,

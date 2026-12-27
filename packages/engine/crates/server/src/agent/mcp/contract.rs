@@ -26,8 +26,6 @@ pub struct McpContract {
     pub tools: Vec<McpToolContract>,
 }
 
-/// Manifest order of the six tools; the fixed graph also calls the first and
-/// last without model visibility.
 const TOOL_ORDER: [&str; 6] = [
     "get_planning_context",
     "list_affordances",
@@ -37,7 +35,6 @@ const TOOL_ORDER: [&str; 6] = [
     "validate_plan",
 ];
 
-/// Canonical result caps in manifest order.
 const TOOL_LIMITS: [usize; 6] = [
     24 * 1024,
     24 * 1024,
@@ -47,7 +44,6 @@ const TOOL_LIMITS: [usize; 6] = [
     72 * 1024,
 ];
 
-/// Domain result codes in manifest order.
 const TOOL_DOMAIN_CODES: [&[&str]; 6] = [
     &[],
     &[],
@@ -65,15 +61,10 @@ const TOOL_DOMAIN_CODES: [&[&str]; 6] = [
     ],
 ];
 
-/// Model visibility in manifest order: the context and validator tools are
-/// fixed graph calls, never model-visible.
 const TOOL_MODEL_VISIBLE: [bool; 6] = [false, true, true, true, true, false];
 
-/// Maximum calls per run in manifest order. The host enforces the validator
-/// budget; the service only advertises it.
 const TOOL_MAX_CALLS: [Option<u32>; 6] = [None, None, None, None, None, Some(2)];
 
-/// Canonical result cap of one tool, or `None` for an unknown name.
 pub fn tool_canonical_limit(name: &str) -> Option<usize> {
     TOOL_ORDER
         .iter()
@@ -81,7 +72,6 @@ pub fn tool_canonical_limit(name: &str) -> Option<usize> {
         .map(|index| TOOL_LIMITS[index])
 }
 
-/// Domain result codes of one tool, or `None` for an unknown name.
 pub fn tool_domain_codes(name: &str) -> Option<&'static [&'static str]> {
     TOOL_ORDER
         .iter()
@@ -89,7 +79,6 @@ pub fn tool_domain_codes(name: &str) -> Option<&'static [&'static str]> {
         .map(|index| TOOL_DOMAIN_CODES[index])
 }
 
-/// Model visibility of one tool, or `None` for an unknown name.
 pub fn tool_model_visible(name: &str) -> Option<bool> {
     TOOL_ORDER
         .iter()
@@ -97,7 +86,6 @@ pub fn tool_model_visible(name: &str) -> Option<bool> {
         .map(|index| TOOL_MODEL_VISIBLE[index])
 }
 
-/// Maximum calls per run of one tool, or `None` when unbounded or unknown.
 pub fn tool_max_calls_per_run(name: &str) -> Option<u32> {
     TOOL_ORDER
         .iter()
@@ -224,8 +212,6 @@ pub fn load_contract() -> Result<McpContract, ServerError> {
     })
 }
 
-/// Resolves one named definition, inlining `#/$defs/` references with cycle
-/// detection. External references fail closed.
 fn resolve_schema(defs: &JsonVal, name: &str) -> Result<JsonVal, ServerError> {
     let mut stack = vec![name.to_owned()];
     resolve_value(
@@ -278,8 +264,6 @@ fn resolve_value(
     }
 }
 
-/// The `validate_plan` place enum must stay the fixed 23-name delivery set in
-/// manifest order, matching the core canonical registry.
 fn validate_place_enum(tools: &[McpToolContract]) -> Result<(), ServerError> {
     let validator = tools
         .iter()

@@ -1,14 +1,6 @@
 use super::super::*;
 use super::*;
 
-/// Renders one whole presentation frame as the owned facade value.
-///
-/// The rendering validates first: the complete frame must pass the
-/// accepted C2 validator (mixed epoch or revision headers, duplicate
-/// families, over-cap families and over-cap frames reject) and must
-/// carry the session family every C1 publication carries. A frame that
-/// fails never reaches the caller and never replaces a prior visible
-/// copy, which is the facade's whole-frame atomicity rule.
 pub fn render_frame(
     frame: &PresentationFrame,
     limits: &ClientLimits,

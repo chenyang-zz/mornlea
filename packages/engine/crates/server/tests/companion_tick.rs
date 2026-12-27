@@ -1,15 +1,3 @@
-//! Whole-tick companion task wiring, driven only through the public
-//! single-tick function `ServerTick::step`.
-//!
-//! Every case runs a real authority: real chunks and physics, the real
-//! task runner and path search, the real `advance_tick` publication and
-//! the player outbox. Only the Agent is a fake that answers plan requests
-//! with a fixed plan. No case writes world time, moves the companion
-//! body, or builds a companion action envelope; the runner's actions
-//! reach the tick only through the core fence the step calls.
-//!
-//! Go references are cited per case (`packages/server/server/...`).
-
 use std::collections::BTreeMap;
 use std::time::Instant;
 
@@ -48,14 +36,8 @@ use storage::{
 const GRASS: u16 = 4;
 const ITEM_DIRT: u16 = 2;
 const ITEM_STONE: u16 = 1;
-/// Standing cell height above the one-block grass floor at y=64.
 const STAND_Y: i32 = 65;
-/// Every fixture companion starts here.
 const COMPANION_START: [f32; 3] = [8.5, 65.0, 8.5];
-
-// ---------------------------------------------------------------------
-// Fakes: the Agent and its snapshot registry, nothing else.
-// ---------------------------------------------------------------------
 
 struct TestClock(Instant);
 
@@ -75,7 +57,6 @@ struct FakeAgent {
 }
 
 impl FakeAgent {
-    /// Answers the newest plan request with the plan.
     fn answer(&mut self, plan: AgentPlan) {
         let request = self.submitted.last().expect("a plan request").clone();
         assert!(
@@ -159,10 +140,6 @@ impl SnapshotPort for FakeSnapshots {
         Ok(())
     }
 }
-
-// ---------------------------------------------------------------------
-// World fixture.
-// ---------------------------------------------------------------------
 
 fn uuid(tag: u8) -> [u8; 16] {
     let mut bytes = [0u8; 16];
@@ -282,8 +259,6 @@ fn companion_runtime(id: CompanionId) -> ActorRuntime {
     }
 }
 
-/// The companion's starting inventory: a few stacks, so "unchanged" is a
-/// real comparison.
 fn companion_inventory() -> InventoryRecord {
     let mut record = InventoryRecord::empty();
     record.slots[0] = ItemStack {
@@ -317,7 +292,6 @@ fn air_chunk() -> Chunk {
     }
 }
 
-/// A walkable chunk: one grass layer at y=64 across the whole column.
 fn ground_chunk() -> Chunk {
     let mut chunk = air_chunk();
     for x in 0..16 {
@@ -372,9 +346,6 @@ fn login(state: &mut AuthorityState, tag: u8, name: &str, position: [f32; 3]) ->
     session
 }
 
-/// One companion task world: a flat ground window, the configured
-/// companion with its runtime and inventory, an issuing player, and the
-/// tick assembly with its startup-frozen timeout.
 struct World {
     state: AuthorityState,
     tick: ServerTick,
@@ -385,8 +356,6 @@ struct World {
     issuer: SessionKey,
     sequences: BTreeMap<SessionKey, u64>,
     reports: Vec<TickReport>,
-    /// Frames each connected client has read off its outbox, as the
-    /// transport drains outboxes every tick.
     received: BTreeMap<SessionKey, Vec<Vec<u8>>>,
 }
 
@@ -449,14 +418,12 @@ impl World {
         }
     }
 
-    /// Logs one more player in; its client drains its outbox every tick.
     fn login(&mut self, tag: u8, name: &str, position: [f32; 3]) -> SessionKey {
         let session = login(&mut self.state, tag, name, position);
         self.received.insert(session, Vec::new());
         session
     }
 
-    /// One production tick through the public single-tick function.
     fn try_step(&mut self) -> Result<&TickReport, ServerError> {
         let mint_counter = &mut self.mint;
         let mut mint = || {
@@ -498,7 +465,6 @@ impl World {
             .unwrap();
     }
 
-    /// Holds a player's movement input, the way a client sends it.
     fn walk(&mut self, session: SessionKey, move_x: i8, move_z: i8) {
         let sequence = self.sequences.entry(session).or_insert(0);
         *sequence += 1;
@@ -527,9 +493,6 @@ impl World {
             .unwrap();
     }
 
-    /// Issues a command and installs the Agent's plan for it: the chat
-    /// is admitted and dispatched on one tick, the answer installs on
-    /// the next. Returns the install tick's report.
     fn install(&mut self, plan: AgentPlan) -> &TickReport {
         let issuer = self.issuer;
         self.submit_chat(issuer, "@阿木 走到那边");
@@ -600,7 +563,6 @@ impl World {
         self.state.settled_read().unwrap().world_time()
     }
 
-    /// Drains and decodes one session's outbox.
     fn outbox(&mut self, session: SessionKey) -> Vec<ServerPacket> {
         std::mem::take(self.received.get_mut(&session).expect("a connected client"))
             .iter()
@@ -615,7 +577,6 @@ impl World {
     }
 }
 
-/// The broadcast companion task states one tick published, in order.
 fn task_states(report: &TickReport) -> Vec<TaskState> {
     report
         .publication
@@ -634,7 +595,6 @@ fn task_states(report: &TickReport) -> Vec<TaskState> {
         .collect()
 }
 
-/// The runner Move actions one tick submitted for the companion.
 fn moves(report: &TickReport) -> usize {
     report
         .planning
@@ -664,14 +624,6 @@ fn standing_cell(position: [f32; 3]) -> BlockPos {
     )
 }
 
-// ---------------------------------------------------------------------
-// Whole-tick cases
-// ---------------------------------------------------------------------
-
-/// Go `companion_manager_test.go:386` `TestCompanionManagerTaskLifecycleEvents`:
-/// a two-step go_to runs from install to its terminal state with the
-/// task events Started, Progress, Completed in that order, inside the
-/// Go 400-tick bound, and no task event follows the terminal one.
 #[test]
 fn install_runs_to_terminal_with_ordered_lifecycle_events() {
     let mut world = World::new(10);
@@ -711,11 +663,6 @@ fn install_runs_to_terminal_with_ordered_lifecycle_events() {
     }
 }
 
-/// Go `companion_manager.go:829-860` `advancePathMovement`: a go_to
-/// reaches its target cell through physics. The runner submits at most
-/// one Move per tick, the body moves only because the authority tick
-/// steps it (the position changes on many distinct ticks), and the step
-/// completes on the tick the body stands on the goal cell.
 #[test]
 fn go_to_reaches_the_target_cell_through_physics() {
     let mut world = World::new(10);
@@ -750,19 +697,9 @@ fn go_to_reaches_the_target_cell_through_physics() {
     );
 }
 
-/// Go `companion_follow_test.go:122`
-/// `TestCompanionManagerFollowDistanceBoundaryAndResume` and `:262`
-/// `TestCompanionManagerFollowExemptFromDeadline`: a follow keeps up with
-/// a player who really walks away. The companion closes to within the
-/// follow distance, holds there, re-paths while the target drifts by
-/// more than the re-path threshold, and settles within the follow
-/// distance again. The task stays Running with the zero deadline the
-/// whole time. Distances use the ported Go constants, never literals.
 #[test]
 fn follow_keeps_up_with_a_walking_player() {
     let mut world = World::new(1);
-    // Go places the target ten blocks out along +X, outside the follow
-    // distance.
     let target_start = [COMPANION_START[0] + 10.0, 65.0, COMPANION_START[2]];
     let target = world.login(2, "Ben", target_start);
     world.step();
@@ -775,8 +712,6 @@ fn follow_keeps_up_with_a_walking_player() {
     let settled = follow_settle(&mut world, target, 800);
     assert!(settled[0] > start[0], "moved toward the target");
 
-    // The target walks back past the companion, Go's eight blocks beyond
-    // it, with held movement input over many ticks.
     let goal_x = settled[0] - 8.0;
     let mut searches_while_walking = 0;
     let mut walking_ticks = 0;
@@ -805,9 +740,6 @@ fn follow_keeps_up_with_a_walking_player() {
     assert!(world.phase().is_none());
 }
 
-/// Go `companion_follow_test.go` `waitFollowSettle`: steps until the
-/// companion is within the follow distance of the target and holds still
-/// there for twenty ticks. Returns the settled position.
 fn follow_settle(world: &mut World, target: SessionKey, bound: usize) -> [f32; 3] {
     for _ in 0..bound {
         let idle = moves(world.step()) == 0;
@@ -846,11 +778,6 @@ fn follow_settle(world: &mut World, target: SessionKey, bound: usize) -> [f32; 3
     panic!("the follow did not settle in {bound} ticks");
 }
 
-/// Go `companion_publication.go:92-150`: the observing player's
-/// outbox first gets one CompanionSpawn for the companion, then
-/// CompanionStates whose position is the authoritative body position of
-/// that tick, bit for bit, and changes from frame to frame while the
-/// companion walks.
 #[test]
 fn player_outbox_sees_spawn_then_authoritative_states() {
     let mut world = World::new(10);
@@ -904,11 +831,6 @@ fn player_outbox_sees_spawn_then_authoritative_states() {
     assert!(changes >= 3, "published position changed {changes} times");
 }
 
-/// Go `companion_manager.go:1155` `dispatchPathRequests` and
-/// `:707-756` `applyPathOutcomes`: a path search issued on the install
-/// tick delivers no earlier than the next tick. The install tick issues
-/// one search and no Move and the body stays put; the first Move comes
-/// on the next tick, which that same tick's physics then applies.
 #[test]
 fn path_result_takes_effect_on_the_next_tick() {
     let mut world = World::new(10);
@@ -923,14 +845,6 @@ fn path_result_takes_effect_on_the_next_tick() {
     assert_ne!(world.position(), before, "the next tick's physics moves it");
 }
 
-/// Go `companion_manager_test.go:720-765`
-/// `TestCompanionManagerTaskTimesOutAtWorldTimeDeadline`: with a one
-/// minute timeout a long go_to (Go's twenty fifteen-block legs, laid back
-/// and forth here so the trip stays inside the loaded window) times out
-/// on the world clock alone, after the real 1200 ticks. One tick before
-/// the deadline the task still runs; the deadline tick publishes exactly
-/// one TimedOut; afterwards the companion stops (Go's tolerance), stays
-/// active and published, and its inventory is unchanged.
 #[test]
 fn timeout_fires_by_tick_and_keeps_body_and_inventory() {
     let mut world = World::new(1);
@@ -949,8 +863,6 @@ fn timeout_fires_by_tick_and_keeps_body_and_inventory() {
     let mut timed_out = 0;
     let mut ticks = 0;
     loop {
-        // The runner pass inside the step reads the settled clock as it is
-        // before the step; the clock only moves by one per real tick.
         let clock = world.world_time();
         let states = task_states(world.step());
         ticks += 1;
@@ -1010,11 +922,8 @@ fn timeout_fires_by_tick_and_keeps_body_and_inventory() {
     assert_eq!(world.inventory(), inventory, "inventory unchanged");
 }
 
-/// A closing or failed authority error comes back from the step
-/// unchanged (the error `advance_tick` returns) and no task is failed.
 #[test]
 fn authority_errors_return_unchanged_without_failing_tasks() {
-    // Closing.
     let mut world = World::new(10);
     world.install(plan(vec![go_to(14, 8)]));
     assert!(world.state.begin_close());
@@ -1029,8 +938,6 @@ fn authority_errors_return_unchanged_without_failing_tasks() {
     assert_eq!(world.stored().state, COMPANION_TASK_RUNNING);
     assert_eq!(world.phase(), Some(CompanionChatPhase::Running));
 
-    // Failed: a player body staged without its inventory fails the real
-    // authority tick, which retains that failure.
     let mut world = World::new(10);
     world.install(plan(vec![go_to(14, 8)]));
     let ghost = world
@@ -1086,11 +993,6 @@ fn authority_errors_return_unchanged_without_failing_tasks() {
     );
 }
 
-/// Go `companion_manager.go:277` (the timeout is copied at
-/// construction and never changes) and `config.go:696-704` (1..=60): the
-/// frozen timeout cannot change after startup. Rebuilding the startup
-/// value afterwards does not reach the running assembly, which stamps
-/// its own value; out-of-range values never construct.
 #[test]
 fn frozen_timeout_cannot_change_after_startup() {
     assert!(TaskTimeoutMinutes::try_new(0).is_err());

@@ -1,8 +1,5 @@
 use super::*;
 
-/// Runs one per-actor call. Death or respawn mid-row retires the actor for
-/// later phases; that refusal is ordinary and never stops the row. Any other
-/// failure stops the tick.
 pub(super) fn per_actor(
     context: &mut TickContext<'_>,
     phase: RulePhase,
@@ -22,10 +19,6 @@ pub(super) fn per_actor(
     }
 }
 
-/// Routes one deferred envelope to the single provider whose gate accepts
-/// it: placement and door geometry, tools and buckets, or panel drops.
-/// Refused everywhere, the envelope has no owner and drops; admission
-/// already bounded the bag.
 pub(super) fn route_interaction(
     context: &mut TickContext<'_>,
     envelope: &CommandEnvelope,
@@ -55,8 +48,6 @@ pub(super) fn route_interaction(
         CommandDisposition::Unowned => {}
     }
     if matches!(envelope.command(), Command::SelectHotbar(_)) {
-        // Reuse inventory settlement without changing its direct-call phase.
-        // The live reducer exclusively owns the later selection schedule.
         return match inventory::run(
             context,
             RuleCall {
@@ -95,9 +86,6 @@ pub(super) fn route_interaction_with(
     Ok(())
 }
 
-/// Settles one authority-owned door toggle through placement geometry. A
-/// silent no-op skips without stopping the loop; any other failure stops
-/// the tick.
 pub(super) fn route_door(
     context: &mut TickContext<'_>,
     interaction: &AuthorityInteraction,

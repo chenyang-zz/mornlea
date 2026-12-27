@@ -1,6 +1,6 @@
 ---
 doc_id: continuous-integration
-doc_revision: 2026-12-26.1
+doc_revision: 2026-12-26.2
 language: zh-CN
 counterpart: continuous-integration.md
 ---
@@ -22,4 +22,4 @@ counterpart: continuous-integration.md
 
 - 新增、复制或改名的生产源码文件最多 **500 个物理行**，注释、空行和末尾没有换行符的最后一行都计入。原路径下已超限的文件仍可修改。文件缩减到上限以内后，后续提交就必须保持合规。
 - 新增文件时，若本次提交的目录树中已有 `remote/`，请使用 `remote/transport.rs`。同级的 `remote_transport.rs` 和目录内的 `remote/remote_transport.rs` 都重复了模块名。允许基础文件 `remote.rs` 与同名目录并存。已有文件可保留原路径。
-- 测试文件只检查存放位置。移动时保留测试发现标记，例如 `remote/transport_test.go`。
+- 测试文件只检查存放位置。移动时保留测试发现标记，例如 `tests/test_transport.py`。

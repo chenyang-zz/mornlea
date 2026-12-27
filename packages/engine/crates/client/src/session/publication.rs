@@ -1,5 +1,3 @@
-//! Serial composition reuses the accepted family providers and actual owner facts.
-
 use super::LiveSession;
 use crate::contracts::*;
 use crate::input::ClientIntentKind;
@@ -126,9 +124,6 @@ pub(super) fn complete(
         FamilyRecords::Session(session),
     )?);
 
-    // The input family: the pending input metadata in the frozen
-    // admitted-first-then-rejected order, the records the publication
-    // consumes with its input cursor.
     let mut input_records = Vec::new();
     for (sequence, kind) in view.input().admitted() {
         input_records.push(InputRecord::try_new(
@@ -142,13 +137,10 @@ pub(super) fn complete(
         input_records.push(InputRecord::try_new(
             RecordHeader::try_new(view.frame_epoch(), revision, None, upsert)?,
             Some(*sequence),
-            // A rejection metadata entry carries no action kind; the neutral
-            // sequenced tag names the journal entry it refuses.
             ClientIntentKind::PlayerInput,
             Receipt::Rejected { class: *class },
         )?);
     }
-    // Correlated authority acknowledgments retain their actual tick, when supplied.
     for (sequence, kind, tick) in confirmations {
         input_records.push(InputRecord::try_new(
             RecordHeader::try_new(view.frame_epoch(), revision, *tick, upsert)?,

@@ -142,8 +142,6 @@ impl<'a> TickContext<'a> {
         self.check_drop_revision(key, next)
     }
 
-    /// Inventory preimages compare with the latest accepted arm in this
-    /// rehearsal. Refusal drops the scratch map before any overlay publication.
     fn validate_inventory_patch(
         &self,
         patch: &InventoryPatch,
@@ -159,7 +157,6 @@ impl<'a> TickContext<'a> {
         Ok(())
     }
 
-    /// All resolver preimages are checked before compound publication begins.
     fn validate_mutation_basis(&self, txn: &BlockTxn) -> Result<(), RuleReject> {
         if txn.tick != self.authority.next_tick {
             return Err(RuleReject::StaleObservation);

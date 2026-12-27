@@ -1,10 +1,5 @@
 use super::*;
 
-/// `(world_time, season_offset, season, progress)` pins taken from the Go
-/// `core.SeasonAt` / `core.SeasonProgressAt` arithmetic: the first progress
-/// step (282 ticks), the last tick of each season, every season boundary,
-/// the year wrap, the seed-42 offset step at tick 89, and the `u64`/`u32`
-/// extremes that the per-term modulo keeps overflow-free.
 const SEASON_PINS: [(u64, u32, Season, u8); 17] = [
     (0, 0, Season::Spring, 0),
     (281, 0, Season::Spring, 0),

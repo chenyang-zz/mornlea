@@ -1,7 +1,0 @@
-{
-  "logging": {
-    "modules": {
-      "net": 1
-    }
-  }
-}

@@ -271,11 +271,6 @@ enum StopReason {
     Budget,
 }
 
-/// Runs the deterministic bounded search over an immutable grid snapshot.
-///
-/// When `goal` is unreachable, non-standing, out of grid bounds, or outside the
-/// expansion budget, returns a partial path (`reached == false`) to the closest
-/// explored standing cell that makes strict Euclidean progress toward `goal`.
 pub fn find_path(
     grid: &PathGrid,
     start: PathCell,

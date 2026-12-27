@@ -1,14 +1,9 @@
-//! Fixed-field reset mapping for serial recovery and death consumers.
-
 use super::contracts::{
     ActorAux, ActorBody, ActorKey, ActorLifecycle, ActorRecord, ActorRuntime, ServerError,
 };
 use super::pending_restore::PendingRestore;
 use domain::{FiniteVec3, MotionState, MotionStateParts, SurvivalState, SurvivalStateParts};
 
-/// Maps a prepared Active player pair in place; callers own restart and transient cleanup.
-/// All checked construction precedes mutation. Body, path and live aux ownership stay
-/// untouched, so work and allocation do not depend on public String or Vec capacities.
 pub(crate) fn begin_reset(
     actor: &mut ActorRecord,
     runtime: &mut ActorRuntime,
@@ -81,7 +76,6 @@ mod tests {
     };
     use storage::{Inventory, ItemStack, PassiveMob, PlayerId, PlayerLocation, PlayerSave};
 
-    // This AIR/Ready fixture qualifies the prepared-owner consumer, not a live world.
     struct AirReady;
     impl PlacementWorld for AirReady {
         fn ready_revision(&self, key: ChunkKey) -> Option<u64> {
@@ -269,7 +263,6 @@ mod tests {
     #[test]
     fn death_prepared_owner_double_reuses_mapping_after_full_survival_fill() {
         let (mut actor, mut runtime, _) = pair();
-        // Caller preparation precedes the common map; no drop or bed validation runs here.
         actor.survival = survival(20, 20, 3);
         runtime.saturation = 5.0;
         runtime.exhaustion = 0.0;
@@ -323,7 +316,6 @@ mod tests {
             next_repath_tick: 900,
             reached: true,
         });
-        // Snapshots allocate outside the helper; pointer checks qualify owner preservation.
         let want = expected(actor.clone(), runtime.clone(), [-31.5, 321.0, 48.5]);
         let restore = scan(RestoreKind::Player, ChunkPos::new(-2, 3), 1, true);
         begin_reset(&mut actor, &mut runtime, &restore).unwrap();
@@ -435,7 +427,6 @@ mod tests {
     fn actor_dimension_survives_different_completed_scan_dimension() {
         let (mut actor, mut runtime, _) = pair();
         actor.dimension = Dimension::DEPTHS;
-        // The successful AIR candidate completed in Overworld, independent of constructor dimension.
         let restore = scan(RestoreKind::Player, ChunkPos::new(-2, 3), 1, true);
         let want = expected(actor.clone(), runtime.clone(), [-31.5, 321.0, 48.5]);
         begin_reset(&mut actor, &mut runtime, &restore).unwrap();

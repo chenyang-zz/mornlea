@@ -1,51 +1,3 @@
-//! The exhaustive wire-to-semantic adapters.
-//!
-//! This module is the seam between the typed packet registry in
-//! [`crate::registry`] and the checked semantic values `domain` owns.
-//! Three `TryFrom` pairs cross it:
-//!
-//! * [`TryFrom<ClientPacket> for PlayIntent`] turns one decoded client record
-//!   into the intent the authority admits: a sequenced command, a chat intent
-//!   or a keep alive reply. The login start record has no play intent and is
-//!   refused.
-//! * [`TryFrom<ServerPacket> for Event`] turns one decoded server record into
-//!   the semantic publication it names. The four control families are refused,
-//!   because a login answer, a keep alive and a disconnect are transport facts
-//!   the domain publication set deliberately excludes.
-//! * [`TryFrom<Event> for ServerPacket`] and [`TryFrom<PlayIntent> for
-//!   ClientPacket`] are the outbound halves, so a runtime that holds checked
-//!   values can publish them without naming a packet byte.
-//!
-//! Two invariants govern every arm.
-//!
-//! **No metadata is invented.** A conversion moves the fields the wire carries
-//! and nothing else. It never constructs a session, a tick, an arrival index,
-//! a routing recipient or an authoritative result: those belong to the
-//! ordering layer (`CommandEnvelope`), the runtime owner (`RoutedEvent`) and
-//! the authority itself. The wire sequence is the one piece of intake metadata
-//! an adapter touches, and it lives in [`PlayIntent::Sequenced`] — the payload
-//! families carry none, so the adapter is the only place it is detached and
-//! reattached. `CommandEnvelope` is therefore never constructed here; that is
-//! recorded in this module's documentation and pinned by the group suite.
-//!
-//! **Transport budgets are applied before any copy.** The wire record caps
-//! (4 companion records, 7 remote-player records, 32 drops, 64 hostile and
-//! passive records, 128 projectile records, 4096 block changes and forget
-//! chunks) are checked at the top of each outbound batch arm, before a single
-//! record is converted or a buffer is reserved. A domain-valid batch above a
-//! cap is refused as one packet rather than truncated into a silently partial
-//! publication, because a truncating adapter would publish a delta the
-//! authority never sent. The inbound direction relies on each packet's own
-//! gate, which every arm runs first, so a record that reached the adapter
-//! already satisfies the family's cap and field rules and the checked domain
-//! constructors behind it cannot fail.
-//!
-//! Raw wire exceptions are converted through the gates earlier nodes
-//! published rather than by restating their rules: a container reference goes
-//! through [`ContainerRef::to_domain_present`], a reject reason through
-//! [`reject_reason_from_wire`] / [`reject_reason_to_wire`], and a chat event
-//! through the bidirectional pair in [`crate::chat_event`].
-
 use crate::block::SECTIONS_PER_CHUNK;
 use crate::block::{BlockChange, BlockChanges, MAX_BLOCK_CHANGES};
 use crate::bone_meal::BoneMeal;
@@ -133,44 +85,13 @@ mod commands;
 mod incoming;
 mod outgoing;
 
-/// One client-to-server intent the authority can admit.
-///
-/// The three shapes are the complete client surface: the nineteen sequenced
-/// play commands, the chat channel that carries no sequence, and the keep
-/// alive reply that carries a token and no command. A sequence lives here and
-/// nowhere else on the semantic side, because the domain payload families
-/// deliberately carry none — the ordering layer owns that metadata, and this
-/// type is the one place the wire value is detached from a packet and handed
-/// on.
 #[derive(Clone, Debug, PartialEq)]
 pub enum PlayIntent {
-    /// One sequenced play command: the wire sequence beside the checked domain
-    /// payload it arrived with.
-    Sequenced {
-        /// The command sequence the packet carried, verbatim.
-        sequence: u64,
-        /// The checked domain command the packet named.
-        command: Command,
-    },
-    /// One chat instruction, retained verbatim and carrying no sequence,
-    /// because chat travels its own bounded channel.
+    Sequenced { sequence: u64, command: Command },
     Chat(ChatIntent),
-    /// The reply to a server keep alive, which is liveness rather than play.
-    KeepAliveReply {
-        /// The token the server probed with.
-        token: u64,
-    },
+    KeepAliveReply { token: u64 },
 }
 
-/// Applies one wire record cap before any record is converted or copied.
-///
-/// The cap is a transport budget rather than a semantic rule: the domain
-/// admits a larger batch and an authority may publish it in several frames,
-/// but one packet can never carry more than its own ceiling. Refusing here
-/// instead of after the copy is what keeps an over-cap batch from becoming a
-/// silently truncated publication. The error is
-/// [`ProtocolError::InvalidRange`], the same variant each family's own gate
-/// answers a count above its bound with.
 fn check_record_cap(count: usize, cap: impl Into<u64>) -> Result<(), ProtocolError> {
     if count as u64 > cap.into() {
         return Err(ProtocolError::InvalidRange);
@@ -178,13 +99,6 @@ fn check_record_cap(count: usize, cap: impl Into<u64>) -> Result<(), ProtocolErr
     Ok(())
 }
 
-/// Maps one domain rejection onto the protocol error the same boundary
-/// publishes.
-///
-/// The identity, enum, text and float boundaries keep their own variants so a
-/// consumer can classify a refusal the same way it classifies a wire refusal;
-/// every range-like domain rule collapses onto [`ProtocolError::InvalidRange`],
-/// which is the variant the packet validators use for those conditions.
 fn wire_error(error: DomainError) -> ProtocolError {
     match error {
         DomainError::InvalidIdentity
@@ -202,26 +116,18 @@ fn wire_error(error: DomainError) -> ProtocolError {
     }
 }
 
-/// Wraps one look-angle pair through the domain's finite-rotation rule.
 fn look_angles(yaw: f32, pitch: f32) -> Result<LookAngles, ProtocolError> {
     LookAngles::try_new(yaw, pitch).map_err(wire_error)
 }
 
-/// Wraps one position or velocity through the domain's finiteness rule.
 fn finite_vec3(components: [f32; 3]) -> Result<FiniteVec3, ProtocolError> {
     FiniteVec3::try_new(components).map_err(wire_error)
 }
 
-/// Wraps one wire stack through the domain item rule.
-///
-/// The mapping is the one the packet families already publish: an unregistered
-/// item number is the enum boundary and every count, durability and
-/// canonical-empty refusal is the range boundary.
 fn checked_stack(item: u16, count: u8, durability: u16) -> Result<ItemStack, ProtocolError> {
     ItemStack::try_new(item, count, durability).map_err(wire_error)
 }
 
-/// Publishes one checked domain container reference as its 18-byte wire form.
 fn wire_container(reference: &DomainContainerRef) -> ContainerRef {
     ContainerRef {
         dimension: 0,
@@ -236,7 +142,6 @@ fn wire_container(reference: &DomainContainerRef) -> ContainerRef {
     }
 }
 
-/// Maps one wire hostile kind onto the closed domain kind.
 fn hostile_kind(kind: u8) -> Result<HostileKind, ProtocolError> {
     match kind {
         HOSTILE_KIND_NIGHTWALKER => Ok(HostileKind::Nightwalker),
@@ -245,7 +150,6 @@ fn hostile_kind(kind: u8) -> Result<HostileKind, ProtocolError> {
     }
 }
 
-/// Returns the wire value one closed domain hostile kind publishes.
 fn wire_hostile_kind(kind: HostileKind) -> u8 {
     match kind {
         HostileKind::Nightwalker => HOSTILE_KIND_NIGHTWALKER,
@@ -253,7 +157,6 @@ fn wire_hostile_kind(kind: HostileKind) -> u8 {
     }
 }
 
-/// Maps one wire projectile kind onto the closed domain kind.
 fn projectile_kind(kind: u8) -> Result<ProjectileKind, ProtocolError> {
     match kind {
         PROJECTILE_KIND_SHARD => Ok(ProjectileKind::Shard),
@@ -262,7 +165,6 @@ fn projectile_kind(kind: u8) -> Result<ProjectileKind, ProtocolError> {
     }
 }
 
-/// Returns the wire value one closed domain projectile kind publishes.
 fn wire_projectile_kind(kind: ProjectileKind) -> u8 {
     match kind {
         ProjectileKind::Shard => PROJECTILE_KIND_SHARD,
@@ -270,7 +172,6 @@ fn wire_projectile_kind(kind: ProjectileKind) -> u8 {
     }
 }
 
-/// Maps one wire passive despawn reason onto the closed domain reason.
 fn passive_despawn_reason(reason: u8) -> Result<PassiveDespawnReason, ProtocolError> {
     match reason {
         PASSIVE_DESPAWN_VANISHED => Ok(PassiveDespawnReason::Vanished),
@@ -279,7 +180,6 @@ fn passive_despawn_reason(reason: u8) -> Result<PassiveDespawnReason, ProtocolEr
     }
 }
 
-/// Returns the wire value one closed domain despawn reason publishes.
 fn wire_passive_despawn_reason(reason: PassiveDespawnReason) -> u8 {
     match reason {
         PassiveDespawnReason::Vanished => PASSIVE_DESPAWN_VANISHED,
@@ -287,7 +187,6 @@ fn wire_passive_despawn_reason(reason: PassiveDespawnReason) -> u8 {
     }
 }
 
-/// Maps one wire crafting grid side onto the closed domain size.
 fn crafting_size(size: u8) -> Result<CraftingSize, ProtocolError> {
     match size {
         CRAFTING_GRID_SIZE_PERSONAL => Ok(CraftingSize::Personal),
@@ -296,7 +195,6 @@ fn crafting_size(size: u8) -> Result<CraftingSize, ProtocolError> {
     }
 }
 
-/// Returns the wire value one closed domain crafting size publishes.
 fn wire_crafting_size(size: CraftingSize) -> u8 {
     match size {
         CraftingSize::Personal => CRAFTING_GRID_SIZE_PERSONAL,
@@ -304,17 +202,14 @@ fn wire_crafting_size(size: CraftingSize) -> u8 {
     }
 }
 
-/// Maps one wire weather kind onto the closed domain weather.
 fn weather(kind: u8) -> Result<Weather, ProtocolError> {
     Weather::try_new(kind).map_err(wire_error)
 }
 
-/// Maps one wire season onto the closed domain season.
 fn season(value: u8) -> Result<Season, ProtocolError> {
     Season::try_new(value).map_err(wire_error)
 }
 
-/// Maps one wire combat target kind onto the closed domain target.
 fn combat_target(kind: u8) -> Result<CombatTarget, ProtocolError> {
     CombatTarget::try_new(kind).map_err(wire_error)
 }
@@ -357,21 +252,12 @@ fn wire_mining_state(state: MiningState) -> (bool, BlockPos, f32, bool, u8) {
     }
 }
 
-/// Moves one wire chat event into the checked domain chat event.
-///
-/// The conversion is the 3.11 pair, which owns the branch shapes and the raw
-/// absent companion identity. This adapter only routes the packet variant to
-/// it, so the chat rules stay in one place.
 fn chat_event(event: ChatEvent) -> Result<DomainChatEvent, ProtocolError> {
     DomainChatEvent::try_from(event)
 }
 
 fn snapshot_event(snapshot: ChunkSnapshot) -> Result<Event, ProtocolError> {
     snapshot.validate()?;
-    // The gate already pinned the list to the full column in
-    // order, so the conversion moves each section through the
-    // compact 1.3 conversion and places it by position rather than
-    // expanding 98,304 cells per section.
     let mut sections: Vec<PalettedSection> = Vec::with_capacity(SECTIONS_PER_CHUNK);
     for section in snapshot.sections {
         sections.push(PalettedSection::try_from(section)?);

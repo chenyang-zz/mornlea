@@ -1,9 +1,6 @@
 use super::*;
 
 impl<B: DiskBackend> AutosaveScheduler<B> {
-    /// Runs the fixed metadata schedule: cadence or backoff marks the target
-    /// pending, and at most one submission stays in flight with the latest
-    /// frozen value. A refused dispatch keeps the pending target untouched.
     pub(super) fn schedule_metadata(
         &mut self,
         tick: u64,
@@ -18,8 +15,6 @@ impl<B: DiskBackend> AutosaveScheduler<B> {
         if !self.metadata.pending || self.metadata.in_flight {
             return Ok(());
         }
-        // Capture refusal retains the pending target without consuming a
-        // submission or advancing the backend retry attempt.
         let snapshot = authority.try_metadata_snapshot().inspect_err(|error| {
             self.last_error = Some(*error);
         })?;
@@ -28,26 +23,18 @@ impl<B: DiskBackend> AutosaveScheduler<B> {
             return Ok(());
         }
         let sequence = snapshot.revision;
-        match self.store.submit(SaveRequest {
+        if let Ok(ticket) = self.store.submit(SaveRequest {
             snapshots: vec![snapshot],
         }) {
-            Ok(ticket) => {
-                self.metadata.pending = false;
-                self.metadata.in_flight = true;
-                self.tracked.push(TrackedSubmit {
-                    ticket,
-                    kind: TrackedKind::Metadata { sequence },
-                });
-            }
-            Err(_) => {
-                // The fresh clone was never marked in flight, so nothing
-                // returns dirty; the pending target retries next tick.
-            }
+            self.metadata.pending = false;
+            self.metadata.in_flight = true;
+            self.tracked.push(TrackedSubmit {
+                ticket,
+                kind: TrackedKind::Metadata { sequence },
+            });
         }
         Ok(())
     }
-    /// Final metadata barrier: submits the frozen metadata target when it is
-    /// newer than the committed sequence and waits for its own ticket.
     pub(super) fn flush_metadata(
         &mut self,
         deadline: Deadline,
@@ -72,8 +59,6 @@ impl<B: DiskBackend> AutosaveScheduler<B> {
                     return Err(refused.error);
                 }
             };
-            // Record ownership before any wait. A timed-out flush retries by
-            // draining this ticket before selecting another metadata target.
             self.metadata.in_flight = true;
             self.metadata.pending = false;
             self.tracked.push(TrackedSubmit {
@@ -97,15 +82,9 @@ impl<B: DiskBackend> AutosaveScheduler<B> {
         }
         Ok(())
     }
-    /// Flushes exactly one save key for the shutdown family barrier.
-    ///
-    /// Only the requested key is selected from the authority, and only retry
-    /// cohorts of the same flush phase are dispatched (a mixed cohort is split
-    /// first), so no later family reaches the backend early. The call returns
-    /// only once every tracked ticket has drained and the authority reports
-    /// nothing pending for the key; a failed completion returns its error with
-    /// the uncommitted originals kept as retry cohorts for the next attempt.
-    /// Metadata runs the final metadata barrier instead.
+    /// Flushes one save key for the shutdown family barrier, splitting mixed retry
+    /// cohorts so no later family reaches the backend early. Returns once every
+    /// tracked ticket has drained; metadata runs the final metadata barrier instead.
     pub fn flush_family(
         &mut self,
         deadline: Deadline,

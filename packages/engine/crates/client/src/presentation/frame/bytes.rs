@@ -1,7 +1,5 @@
 use super::*;
 
-/// Fixed-size helpers: one place owns the byte accounting for the record
-/// payloads, keeping `validated_size` checked and deterministic.
 fn owned_bytes_of_header(header: &RecordHeader) -> usize {
     header.owned_bytes()
 }
@@ -172,8 +170,6 @@ pub(super) fn world_ui_record_bytes(record: &WorldUiRecord) -> usize {
 }
 
 fn chat_body_bytes(body: &ChatBody) -> usize {
-    // The event value itself is owned: id, player identity, name and the
-    // closed body union with its restated or speech text.
     1 + match body {
         ChatBody::Accepted { command, .. } | ChatBody::QueueFull { command, .. } => {
             16 + 1 + command.as_str().len()

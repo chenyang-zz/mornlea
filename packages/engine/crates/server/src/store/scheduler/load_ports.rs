@@ -1,6 +1,5 @@
 use super::*;
 
-/// Load operations preserve the mailbox's sole backend and bounded ledgers.
 impl<B: DiskBackend> crate::core::contracts::PlayerLoadPort for AutosaveScheduler<B> {
     fn start(&mut self, player: PlayerId, deadline: Deadline) -> Result<LoginTicket, ServerError> {
         crate::core::contracts::PlayerLoadPort::start(&mut self.store, player, deadline)

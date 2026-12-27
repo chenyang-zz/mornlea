@@ -1,6 +1,5 @@
 use super::*;
 
-/// The complete inventory publication of one record.
 pub(super) fn inventory_event(record: &InventoryRecord) -> domain::InventoryState {
     let mut hotbar = [ItemStack::EMPTY; 9];
     let mut backpack = [ItemStack::EMPTY; 27];
@@ -31,10 +30,6 @@ pub(super) fn inventory_event(record: &InventoryRecord) -> domain::InventoryStat
     })
 }
 
-/// One viewed container's record family event, chest or furnace by the
-/// record's own kind. The furnace timers narrow to the wire bounds the
-/// provider maintains; an out-of-bound record is skipped rather than failing
-/// the tick.
 pub(super) fn container_event(
     reference: domain::ContainerRef,
     slots: &ContainerSlots,
@@ -76,14 +71,10 @@ pub(super) fn container_event(
     }
 }
 
-/// Converts one stored slot through the checked domain stack rule; an invalid
-/// stored value collapses to the canonical empty stack so a publication can
-/// never fail at the domain boundary.
 pub(super) fn domain_stack(stack: storage::ItemStack) -> ItemStack {
     ItemStack::try_new(stack.item, stack.count, stack.durability).unwrap_or(ItemStack::EMPTY)
 }
 
-/// Converts a fixed stored slot array through the domain stack rule.
 pub(super) fn domain_stacks<const N: usize>(stacks: &[storage::ItemStack; N]) -> [ItemStack; N] {
     let mut converted = [ItemStack::EMPTY; N];
     for (index, held) in stacks.iter().enumerate() {

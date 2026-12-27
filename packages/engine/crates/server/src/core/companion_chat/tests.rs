@@ -31,8 +31,6 @@ fn test_command(text: &str) -> CommandText {
     CommandText::try_from_canonical(text.to_owned()).unwrap()
 }
 
-/// Generation exhaustion refuses before any FIFO or current mutation:
-/// the pending head stays queued with the counter and current intact.
 #[test]
 fn generation_exhaustion_refuses_before_promotion_mutation() {
     let (mut book, id) = configured_book();
@@ -55,9 +53,6 @@ fn generation_exhaustion_refuses_before_promotion_mutation() {
     assert_eq!(book.slots.get(&id).expect("slot").pending.len(), 1);
 }
 
-/// The last usable generation promotes exactly once to `u64::MAX`, and
-/// the promoted task keeps its queued command, issuer, and source tick
-/// for the once-only planning take.
 #[test]
 fn last_usable_generation_promotes_once_with_receipt() {
     let (mut book, id) = configured_book();

@@ -1,11 +1,3 @@
-//! Tick reducer mailbox discipline through the endpoint surface.
-//!
-//! These cases drive the serial reducer, not an isolated provider: a drained
-//! mailbox counts every envelope once across the mailbox-exact counters, a
-//! retired session never executes, watermark duplicates drop stale without a
-//! carry, and delegation keeps the endpoint validations. Order pins live in
-//! the replay order suite; this target owns the mailbox counters.
-
 use domain::{Command, PlayerId};
 use protocol::{LoginStart, PlayIntent, admit_login};
 use server::contracts::{MailboxPort, ServerLimits, TickBudget, TransportKind};
@@ -42,7 +34,6 @@ fn full() -> TickBudget {
     TickBudget::full()
 }
 
-/// An authority whose shared command queue holds at most `cap` envelopes.
 fn authority_with_queue(cap: usize) -> AuthorityState {
     AuthorityState::try_new(
         ServerLimits::try_new(8, cap, 512, 64, 64, 1_048_576).unwrap(),
@@ -51,8 +42,6 @@ fn authority_with_queue(cap: usize) -> AuthorityState {
     .unwrap()
 }
 
-/// Reads the queued envelopes as `(sequence, arrival_index)` pairs and puts
-/// them back unchanged, so a test can observe the queue between ticks.
 fn queued(state: &mut AuthorityState) -> Vec<(u64, u64)> {
     let batch = state.freeze_eligible(u64::MAX);
     let pairs = batch
@@ -92,9 +81,6 @@ fn retired_session_commands_are_discarded_on_retire() {
     state
         .close_session(key, server::contracts::CloseReason::PeerGone)
         .unwrap();
-    // Retire drops that session's queued envelopes on the input side (Go
-    // session_ingress detach). The next tick never observes them as stale
-    // carry — the queue never held them past retire.
     let publication = reduce_tick(&mut state, full()).unwrap();
     assert_eq!(publication.counters.commands, 0, "retire emptied the queue");
     assert_eq!(publication.counters.stale, 0);
@@ -146,10 +132,6 @@ fn advance_tick_delegation_keeps_validations_and_drains() {
     );
 }
 
-/// Providers execute with the pre-bump tick: the first publication carries
-/// tick zero onto the wire (pose and damage events name the same tick the
-/// publication carries), and the counter bumps only after the reducer
-/// returns. The mailbox flows at the same tick in both advances.
 #[test]
 fn advance_tick_publishes_pre_bump_tick() {
     let mut state = authority();
@@ -168,11 +150,6 @@ fn advance_tick_publishes_pre_bump_tick() {
     assert_eq!(state.next_tick(), 2);
 }
 
-/// Cross-tick schedule carry: work queued due in the future waits out its
-/// tick on the authority and fires when its due tick executes. The fluid
-/// item and the farmland candidate below are seeded directly into the
-/// carried schedules; nothing is due on the first tick, and both settle on
-/// the second, charging exactly one unit of their own budget each.
 #[test]
 fn future_dues_fire_next_tick() {
     use domain::{BlockPos, ChunkPos, Dimension};
@@ -261,17 +238,8 @@ fn actual_final_reduces_accepted_commands_once_without_publication() {
     assert_eq!(state.residents().environment, Some(after));
 }
 
-/// A queue filled to its limit and drained under a partial command budget
-/// carries the remainder back in submission order without growing past the
-/// limit, and later ticks drain every carried envelope exactly once.
 #[test]
 fn full_queue_partial_budget_carries_remainder_within_limit() {
-    // CAP is the configured `queued_commands` limit for this authority, not a
-    // special test-only budget. Six is enough to fill the queue, leave a
-    // remainder after a budget-2 drain, and still exercise order and the
-    // never-above-limit bound; the production default 4096 uses the same
-    // `len` versus `queued_commands()` check, so the arithmetic under test
-    // does not depend on the numeric value of the limit.
     const CAP: usize = 6;
     let mut state = authority_with_queue(CAP);
     let key = state
@@ -330,15 +298,9 @@ fn full_queue_partial_budget_carries_remainder_within_limit() {
     assert!(queued(&mut state).is_empty());
 }
 
-/// After a partial-budget tick carries work back, intake admits exactly the
-/// space the executed prefix freed and then refuses with the command limit.
 #[test]
 fn intake_after_partial_carry_admits_freed_space_then_refuses() {
     use server::contracts::{Resource, ServerError, SubmissionReceipt};
-    // Same reasoning as the carry-remainder test: CAP is the configured queue
-    // limit. After a budget-2 drain of a full queue, intake must admit exactly
-    // two commands (the freed slots) and then refuse with this same limit;
-    // that relationship holds for 4096 in production and for 6 here.
     const CAP: usize = 6;
     let mut state = authority_with_queue(CAP);
     let key = state

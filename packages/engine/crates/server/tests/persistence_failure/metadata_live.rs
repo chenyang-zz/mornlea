@@ -1,6 +1,3 @@
-//! Live climate capture and restart continuity through the actual authority,
-//! scheduler, background store owner, and temporary filesystem provider.
-
 use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -197,7 +194,6 @@ fn config() -> SchedulerConfig {
     SchedulerConfig::try_new(6, 20, 1200, 512 << 20).unwrap()
 }
 
-/// Observe real submissions without replacing any disk or durability operation.
 struct ObservedDisk {
     disk: DiskStore,
     writes: Arc<Mutex<Vec<OwnedSnapshot>>>,
@@ -293,7 +289,6 @@ fn background_autosave_and_final_flush_resume_actual_climate_after_reopen() {
 
 const CAPTURE_ERROR: ServerError = ServerError::InvalidInput { field: "metadata" };
 
-/// Only the capture port refuses; selection and acknowledgment use the actual owner.
 struct CaptureRefusal {
     authority: AuthorityState,
     refuse: bool,

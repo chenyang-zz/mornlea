@@ -1,43 +1,3 @@
-//! The three projectile publication families: the common fallible surface, the
-//! closed kind rule, the two-dimension rule, and the pre-parse wire ceiling.
-//!
-//! `ProjectileSpawn` (S/Play/29), `ProjectileState` (S/Play/30) and
-//! `ProjectileDespawn` (S/Play/31) publish the projectiles one subscriber can
-//! see. All three carry a `u64` server tick and a one-byte record count, all
-//! three admit exactly `1..=MAX_PROJECTILE_RECORDS` records ordered by the
-//! checked domain `ProjectileId`, which is a nonzero `u64` newtype: a zero ID
-//! is the absent form, so it cannot be constructed on the outbound surface and
-//! is refused at the identity boundary where it is read. Trajectory, collision
-//! and spawn eligibility are authority/kernel concerns that never reach this
-//! wire.
-//!
-//! The three records differ, and the difference is the Go one: a spawn record
-//! carries the kind, the dimension, the position and the velocity; a state
-//! record carries the identity and the position alone, because a projectile's
-//! kind, dimension and velocity are fixed for its whole life; and a despawn
-//! record carries the bare eight-byte identity. The fixed strides are
-//! therefore 37, 20 and 8 bytes.
-//!
-//! The kind and the dimension are independent on this wire: all four
-//! combinations admit, because a player's bow works in either dimension and the
-//! narrower kind-by-dimension policy is an authority rule the codec does not
-//! publish. The server may refuse a combination later; this layer must not.
-//!
-//! The batch length rule is the exact-remaining-length rule on both sides: the
-//! Go decoder rejects a payload whose remaining length is not exactly `count`
-//! records before it reads one, so a short and a padded payload answer at the
-//! same truncation boundary.
-//!
-//! Unlike the hostile and passive batches, these three decoders also apply the
-//! family's fixed wire ceiling before they read a byte, because the Go decode
-//! path applies the per-family maximum before the family decoder runs. An
-//! over-ceiling payload therefore answers the capacity boundary on both sides
-//! instead of the truncation boundary the count and length rules would report.
-//!
-//! The corpus evidence these families publish is executed by
-//! `tests/protocol/corpus.rs` once the controller integrates the exported
-//! assets, so this suite stays self-contained and needs no corpus files.
-
 use domain::{Dimension, ProjectileId};
 use protocol::{
     MAX_PROJECTILE_RECORDS, PROJECTILE_DESPAWN_MAX_WIRE_BYTES, PROJECTILE_DESPAWN_WIRE_BYTES,
@@ -47,54 +7,33 @@ use protocol::{
     ProjectileStateRecord, ProtocolError,
 };
 
-/// The sentinel a destination buffer is filled with, so an assertion that the
-/// buffer is unchanged is an assertion about every byte.
 const SENTINEL: u8 = 0xa5;
 
-/// The reviewed 83-byte ProjectileSpawn literal: tick 0, two records strictly
-/// ordered by ID, the two kinds across the two playable dimensions, and one
-/// negative-zero word in each of the position and the velocity.
 const PROJECTILE_SPAWN_WIRE: [u8; 83] = [
-    // tick 0 and the declared count of two records
-    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02,
-    // first record: ID 1, kind 0 (shard), dimension 0 (overworld),
-    // position (-0.0, 1.0, 2.0), velocity (0.5, -1.25, 0.0)
-    0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-    0x80, 0x00, 0x00, 0x80, 0x3f, 0x00, 0x00, 0x00, 0x40, 0x00, 0x00, 0x00, 0x3f, 0x00, 0x00, 0xa0,
-    0xbf, 0x00, 0x00, 0x00, 0x00,
-    // second record: ID 2, kind 1 (arrow), dimension 1 (depths),
-    // position (3.0, 4.0, 5.0), velocity (-0.0, 2.0, 3.0)
-    0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x40,
-    0x40, 0x00, 0x00, 0x80, 0x40, 0x00, 0x00, 0xa0, 0x40, 0x00, 0x00, 0x00, 0x80, 0x00, 0x00, 0x00,
-    0x40, 0x00, 0x00, 0x40, 0x40,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x80, 0x00, 0x00, 0x80, 0x3f, 0x00, 0x00,
+    0x00, 0x40, 0x00, 0x00, 0x00, 0x3f, 0x00, 0x00, 0xa0, 0xbf, 0x00, 0x00, 0x00, 0x00, 0x02, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x40, 0x40, 0x00,
+    0x00, 0x80, 0x40, 0x00, 0x00, 0xa0, 0x40, 0x00, 0x00, 0x00, 0x80, 0x00, 0x00, 0x00, 0x40, 0x00,
+    0x00, 0x40, 0x40,
 ];
 
-/// The reviewed 49-byte ProjectileState literal: tick 0, two records strictly
-/// ordered by ID, and nothing but the position, so the record stride is 20.
 const PROJECTILE_STATE_WIRE: [u8; 49] = [
-    // tick 0 and the declared count of two records
-    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02,
-    // first record: ID 1, position (-0.0, 1.0, 2.0)
-    0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x80, 0x00, 0x00, 0x80, 0x3f,
-    0x00, 0x00, 0x00, 0x40, // second record: ID 2, position (3.0, 4.0, 5.0)
-    0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x40, 0x40, 0x00, 0x00, 0x80, 0x40,
-    0x00, 0x00, 0xa0, 0x40,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x80, 0x00, 0x00, 0x80, 0x3f, 0x00, 0x00, 0x00, 0x40, 0x02, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x40, 0x40, 0x00, 0x00, 0x80, 0x40, 0x00, 0x00, 0xa0,
+    0x40,
 ];
 
-/// The reviewed 25-byte ProjectileDespawn literal: tick 0 and the two strictly
-/// ordered identities.
 const PROJECTILE_DESPAWN_WIRE: [u8; 25] = [
-    // tick 0, the declared count of two records, and the identities 1 and 2
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
     0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
 ];
 
-/// Wraps one nonzero projectile identity, which the domain rule already admits.
 fn projectile_id(id: u64) -> ProjectileId {
     ProjectileId::try_new(id).expect("reviewed nonzero projectile identity")
 }
 
-/// The first reviewed spawn record: a shard in the overworld.
 fn spawn_record_one() -> ProjectileSpawnRecord {
     ProjectileSpawnRecord {
         id: projectile_id(1),
@@ -105,8 +44,6 @@ fn spawn_record_one() -> ProjectileSpawnRecord {
     }
 }
 
-/// The second reviewed spawn record: an arrow in the depths, which is the
-/// combination the authority never publishes but this wire admits.
 fn spawn_record_two() -> ProjectileSpawnRecord {
     ProjectileSpawnRecord {
         id: projectile_id(2),
@@ -117,13 +54,11 @@ fn spawn_record_two() -> ProjectileSpawnRecord {
     }
 }
 
-/// The canonical two-record spawn batch the reviewed literal carries.
 fn canonical_spawn() -> ProjectileSpawn {
     ProjectileSpawn::new(0, vec![spawn_record_one(), spawn_record_two()])
         .expect("the canonical batch is valid")
 }
 
-/// The first reviewed state record, whose position carries a negative zero.
 fn state_record_one() -> ProjectileStateRecord {
     ProjectileStateRecord {
         id: projectile_id(1),
@@ -131,7 +66,6 @@ fn state_record_one() -> ProjectileStateRecord {
     }
 }
 
-/// The second reviewed state record.
 fn state_record_two() -> ProjectileStateRecord {
     ProjectileStateRecord {
         id: projectile_id(2),
@@ -139,20 +73,16 @@ fn state_record_two() -> ProjectileStateRecord {
     }
 }
 
-/// The canonical two-record state batch the reviewed literal carries.
 fn canonical_state() -> ProjectileState {
     ProjectileState::new(0, vec![state_record_one(), state_record_two()])
         .expect("the canonical batch is valid")
 }
 
-/// The canonical despawn batch the reviewed literal carries.
 fn canonical_despawn() -> ProjectileDespawn {
     ProjectileDespawn::new(0, vec![projectile_id(1), projectile_id(2)])
         .expect("the canonical batch is valid")
 }
 
-/// The full 128-record spawn batch, the fixed record ceiling, with ascending
-/// identities on every entry point.
 fn full_spawn() -> ProjectileSpawn {
     let spawns: Vec<ProjectileSpawnRecord> = (1..=MAX_PROJECTILE_RECORDS as u64)
         .map(|id| ProjectileSpawnRecord {
@@ -163,7 +93,6 @@ fn full_spawn() -> ProjectileSpawn {
     ProjectileSpawn::new(0, spawns).expect("the full batch is valid")
 }
 
-/// The full 128-record state batch, the fixed record ceiling.
 fn full_state() -> ProjectileState {
     let states: Vec<ProjectileStateRecord> = (1..=MAX_PROJECTILE_RECORDS as u64)
         .map(|id| ProjectileStateRecord {
@@ -174,7 +103,6 @@ fn full_state() -> ProjectileState {
     ProjectileState::new(0, states).expect("the full batch is valid")
 }
 
-/// The full 128-record despawn batch, the fixed record ceiling.
 fn full_despawn() -> ProjectileDespawn {
     let ids: Vec<ProjectileId> = (1..=MAX_PROJECTILE_RECORDS as u64)
         .map(projectile_id)
@@ -182,8 +110,6 @@ fn full_despawn() -> ProjectileDespawn {
     ProjectileDespawn::new(0, ids).expect("the full batch is valid")
 }
 
-/// Renders one spawn payload: the tick, the one-byte count and the records in
-/// the Go field order — identity, kind, dimension, position, velocity.
 fn projectile_spawn_bytes(tick: u64, records: &[ProjectileSpawnRecord]) -> Vec<u8> {
     let mut wire = Vec::with_capacity(9 + records.len() * PROJECTILE_SPAWN_WIRE_BYTES);
     wire.extend_from_slice(&tick.to_le_bytes());
@@ -202,8 +128,6 @@ fn projectile_spawn_bytes(tick: u64, records: &[ProjectileSpawnRecord]) -> Vec<u
     wire
 }
 
-/// Renders one state payload: the tick, the one-byte count and the records,
-/// which carry the identity and the position alone.
 fn projectile_state_bytes(tick: u64, records: &[ProjectileStateRecord]) -> Vec<u8> {
     let mut wire = Vec::with_capacity(9 + records.len() * PROJECTILE_STATE_WIRE_BYTES);
     wire.extend_from_slice(&tick.to_le_bytes());
@@ -217,7 +141,6 @@ fn projectile_state_bytes(tick: u64, records: &[ProjectileStateRecord]) -> Vec<u
     wire
 }
 
-/// Renders one despawn payload: the tick, the one-byte count and the identities.
 fn projectile_despawn_bytes(tick: u64, ids: &[ProjectileId]) -> Vec<u8> {
     let mut wire = Vec::with_capacity(9 + ids.len() * PROJECTILE_DESPAWN_WIRE_BYTES);
     wire.extend_from_slice(&tick.to_le_bytes());
@@ -228,9 +151,6 @@ fn projectile_despawn_bytes(tick: u64, ids: &[ProjectileId]) -> Vec<u8> {
     wire
 }
 
-/// Asserts the shared surface contract for one canonical batch: the reviewed
-/// length, the exact window, the padded prefix, the allocating wrapper and the
-/// decode/re-encode round trip.
 fn assert_round_trip(
     label: &str,
     payload: &[u8],
@@ -320,7 +240,6 @@ fn projectile_spawn_round_trips_through_the_fallible_surface() {
     assert_eq!(decoded.spawns.len(), 2);
     assert_eq!(decoded.spawns[0].id.get(), 1);
     assert_eq!(decoded.spawns[1].id.get(), 2);
-    // The two records publish the two kinds across the two dimensions.
     assert_eq!(decoded.spawns[0].kind, PROJECTILE_KIND_SHARD);
     assert_eq!(decoded.spawns[0].dimension, Dimension::OVERWORLD);
     assert_eq!(decoded.spawns[1].kind, PROJECTILE_KIND_ARROW);
@@ -377,10 +296,6 @@ fn projectile_despawn_round_trips_through_the_fallible_surface() {
 
 #[test]
 fn projectile_kind_and_dimension_are_independent_on_the_wire() {
-    // All four combinations admit: a shard in the depths and an arrow in the
-    // overworld are both publishable records at this boundary. The narrower
-    // kind-by-dimension policy is an authority rule this codec deliberately
-    // does not enforce, so no combination is refused here.
     for kind in [PROJECTILE_KIND_SHARD, PROJECTILE_KIND_ARROW] {
         for dimension in [Dimension::OVERWORLD, Dimension::DEPTHS] {
             let record = ProjectileSpawnRecord {
@@ -403,10 +318,6 @@ fn projectile_kind_and_dimension_are_independent_on_the_wire() {
 
 #[test]
 fn projectile_state_carries_only_identity_and_position() {
-    // The state record is the narrowest record in the crate: the identity and
-    // the position, with no kind, no dimension and no velocity, because all
-    // three are fixed for the projectile's whole life and the mirror recorded
-    // them at spawn.
     assert_eq!(PROJECTILE_STATE_WIRE_BYTES, 8 + 12);
     assert_eq!(
         PROJECTILE_SPAWN_WIRE_BYTES - PROJECTILE_STATE_WIRE_BYTES,
@@ -416,21 +327,13 @@ fn projectile_state_carries_only_identity_and_position() {
     assert_eq!(PROJECTILE_DESPAWN_WIRE_BYTES, 8);
     assert_eq!(PROJECTILE_STATE_WIRE.len(), 9 + 2 * 20);
 
-    // The kind byte is absent, so the first position word follows the identity
-    // immediately, five bytes earlier than in a spawn record, where the kind
-    // byte and the dimension word precede it.
     assert_eq!(&PROJECTILE_STATE_WIRE[17..21], &[0x00, 0x00, 0x00, 0x80]);
     assert_eq!(&PROJECTILE_SPAWN_WIRE[22..26], &[0x00, 0x00, 0x00, 0x80]);
-    // The state record ends at the fixed stride: the last word is the second
-    // record's position Z, and no trailing field exists.
     assert_eq!(&PROJECTILE_STATE_WIRE[45..49], &[0x00, 0x00, 0xa0, 0x40]);
 }
 
 #[test]
 fn projectile_kind_is_a_closed_match() {
-    // The two published kinds are admitted and any other byte is refused at
-    // the enum boundary, which is the category the Go validator publishes for
-    // the same byte.
     for kind in [PROJECTILE_KIND_SHARD, PROJECTILE_KIND_ARROW] {
         let mut record = spawn_record_one();
         record.kind = kind;
@@ -446,8 +349,6 @@ fn projectile_kind_is_a_closed_match() {
         );
     }
 
-    // The decode path answers at the same boundary: the kind is the byte after
-    // the identity, before the dimension word.
     let mut kind_two = PROJECTILE_SPAWN_WIRE;
     kind_two[9 + 8] = 2;
     assert_eq!(
@@ -458,8 +359,6 @@ fn projectile_kind_is_a_closed_match() {
 
 #[test]
 fn projectile_records_preserve_negative_zero_pose_bits() {
-    // A negative zero component survives the round trip in both records, so
-    // neither pose nor velocity is normalized on either side.
     let spawn = canonical_spawn();
     assert_eq!(spawn.spawns[0].position[0].to_bits(), 0x8000_0000);
     assert_eq!(spawn.spawns[1].velocity[0].to_bits(), 0x8000_0000);
@@ -472,24 +371,19 @@ fn projectile_records_preserve_negative_zero_pose_bits() {
     let decoded = ProjectileState::decode(&state.encode().expect("encode")).expect("decode");
     assert_eq!(decoded.states[0].position[0].to_bits(), 0x8000_0000);
 
-    // A non-finite component is refused where it is written and where it is
-    // read, so neither side publishes a NaN or an infinity.
     let mut spawn_pose = projectile_spawn_bytes(0, &[spawn_record_one()]);
-    // The first position word follows the identity, the kind and the dimension.
     spawn_pose[22..26].copy_from_slice(&f32::NAN.to_bits().to_le_bytes());
     assert_eq!(
         ProjectileSpawn::decode(&spawn_pose),
         Err(ProtocolError::InvalidFloat)
     );
     let mut spawn_velocity = projectile_spawn_bytes(0, &[spawn_record_one()]);
-    // The first velocity word follows the position.
     spawn_velocity[34..38].copy_from_slice(&f32::INFINITY.to_bits().to_le_bytes());
     assert_eq!(
         ProjectileSpawn::decode(&spawn_velocity),
         Err(ProtocolError::InvalidFloat)
     );
     let mut state_pose = projectile_state_bytes(0, &[state_record_one()]);
-    // The first position word follows the identity immediately.
     state_pose[17..21].copy_from_slice(&f32::NAN.to_bits().to_le_bytes());
     assert_eq!(
         ProjectileState::decode(&state_pose),
@@ -505,9 +399,6 @@ fn projectile_records_preserve_negative_zero_pose_bits() {
 
 #[test]
 fn projectile_count_bound_fires_before_the_record_rule() {
-    // A declared count outside 1..=128 is answered at the count bound even when
-    // the payload cannot back it, which is the order the Go decoder applies:
-    // the count message precedes its remaining-length check.
     for count in [0u8, 129, 0xff] {
         let mut short = PROJECTILE_SPAWN_WIRE.to_vec();
         short[8] = count;
@@ -541,8 +432,6 @@ fn projectile_count_bound_fires_before_the_record_rule() {
         );
     }
 
-    // A declared count the payload cannot back is the truncation boundary,
-    // because both sides apply the exact-remaining-length rule.
     let mut mismatched = PROJECTILE_DESPAWN_WIRE;
     mismatched[8] = 3;
     assert_eq!(
@@ -562,7 +451,6 @@ fn projectile_count_bound_fires_before_the_record_rule() {
         Err(ProtocolError::Truncated)
     );
 
-    // The constructors refuse the empty and the over-full batches.
     assert_eq!(
         ProjectileSpawn::new(0, Vec::new()),
         Err(ProtocolError::InvalidRange)
@@ -586,9 +474,6 @@ fn projectile_count_bound_fires_before_the_record_rule() {
 
 #[test]
 fn projectile_batches_admit_the_full_record_ceiling() {
-    // One hundred twenty-eight records is the count and record ceiling of all
-    // three families: each batch admits, and the exact length is the tick, the
-    // one-byte count and the records.
     let spawn = full_spawn();
     assert_eq!(spawn.spawns.len(), MAX_PROJECTILE_RECORDS as usize);
     assert_eq!(
@@ -601,7 +486,6 @@ fn projectile_batches_admit_the_full_record_ceiling() {
         ProjectileSpawn::decode(&spawn_wire).expect("decode the full spawn batch"),
         spawn
     );
-    // The one-hundred-twenty-ninth record is refused by the count bound.
     let mut over = spawn.clone();
     over.spawns.push(ProjectileSpawnRecord {
         id: projectile_id(129),
@@ -646,7 +530,6 @@ fn projectile_batches_admit_the_full_record_ceiling() {
     over_despawn.ids.push(projectile_id(129));
     assert_eq!(over_despawn.validate(), Err(ProtocolError::InvalidRange));
 
-    // The derived ceilings are exactly the full batch lengths.
     assert_eq!(PROJECTILE_SPAWN_MAX_WIRE_BYTES, 9 + 128 * 37);
     assert_eq!(PROJECTILE_STATE_MAX_WIRE_BYTES, 9 + 128 * 20);
     assert_eq!(PROJECTILE_DESPAWN_MAX_WIRE_BYTES, 9 + 128 * 8);
@@ -654,8 +537,6 @@ fn projectile_batches_admit_the_full_record_ceiling() {
 
 #[test]
 fn projectile_records_are_strictly_ordered_by_identity() {
-    // Duplicate and descending identity orders are refused by every batch, and
-    // the decode path answers at the same rule.
     let duplicate_spawn = ProjectileSpawn::new(0, vec![spawn_record_one(), spawn_record_one()]);
     assert_eq!(
         duplicate_spawn,
@@ -686,8 +567,6 @@ fn projectile_records_are_strictly_ordered_by_identity() {
         ProjectileDespawn::decode(&reversed_wire),
         Err(ProtocolError::InvalidRange)
     );
-    // A large identity pair proves the comparison is numeric rather than
-    // lexicographic over the byte string.
     let wide = projectile_despawn_bytes(0, &[projectile_id(u64::MAX - 1), projectile_id(u64::MAX)]);
     assert_eq!(
         ProjectileDespawn::decode(&wide).map(|batch| batch.ids.len()),
@@ -697,10 +576,6 @@ fn projectile_records_are_strictly_ordered_by_identity() {
 
 #[test]
 fn projectile_spawn_dimension_is_matched_against_the_known_ids() {
-    // The dimension is the raw wire `i32` matched against the two known IDs
-    // rather than narrowed to a `u8`: both playable dimensions are admitted and
-    // a foreign raw value is an enum violation instead of a reinterpreted
-    // dimension.
     for (raw, expect_ok) in [
         (0i32, true),
         (1, true),
@@ -922,22 +797,6 @@ fn projectile_despawn_invalid_value_wins_over_short_capacity() {
     }
 }
 
-/// The silent-encode red this node closes, quoted from the previous surface.
-///
-/// A batch whose fields were public and mutable with no value gate on the
-/// encode path published whatever the caller wrote: the previous infallible
-/// `encode` trusted the constructor, so a spawn record mutated into kind 2, a
-/// zero identity or an unordered pair after construction was published byte for
-/// byte. The kind-two record published as
-/// `[00, 00, 00, 00, 00, 00, 00, 00, 01, 01, 00, 00, 00, 00, 00, 00, 00, 02,
-/// 00, 00, 00, 00, 00, 00, 80, 3f, 00, 00, 00, 40, 00, 00, 40, 40, 00, 00, 00,
-/// 3f, 00, 00, 00, 00, 00, 00, 00, 00]` — the kind byte `0x02` at offset 17 —
-/// the zero-identity spawn published `00` in the identity word, the duplicate
-/// pair published the same identity twice, and the zero-identity despawn
-/// published `0` where the identity belongs. A non-finite component reached the
-/// primitive's own refusal, which the previous surface turned into a panic at
-/// its `expect`. The fallible surface turns every one of them into a value
-/// error before any capacity decision.
 #[test]
 fn projectile_mutated_public_fields_are_never_published() {
     let mut kind_two = canonical_spawn();
@@ -982,10 +841,6 @@ fn projectile_mutated_public_fields_are_never_published() {
 
 #[test]
 fn projectile_decode_rejects_every_proper_truncation() {
-    // All three canonical payloads are short enough for a full sweep, and every
-    // cut answers at the truncation boundary: the tick, the one-byte count
-    // prefix and the record region all report the same failure the Go decoder
-    // reports for the same bytes.
     for cut in 0..PROJECTILE_SPAWN_WIRE.len() {
         let error = ProjectileSpawn::decode(&PROJECTILE_SPAWN_WIRE[..cut])
             .err()
@@ -1017,8 +872,6 @@ fn projectile_decode_rejects_every_proper_truncation() {
         );
     }
 
-    // The full batches are swept inside their record regions rather than byte
-    // by byte, and the cut inside a record reports the same boundary.
     let spawn = full_spawn().encode().expect("encode the full spawn batch");
     for cut in [10usize, 9 + 37, 9 + 2 * 37 - 1, 9 + 128 * 37 - 1] {
         let error = ProjectileSpawn::decode(&spawn[..cut])
@@ -1045,11 +898,6 @@ fn projectile_decode_rejects_every_proper_truncation() {
 
 #[test]
 fn projectile_decode_rejects_one_trailing_byte() {
-    // All three families apply the exact-remaining-length rule, so a one-byte
-    // extra payload is answered by the length check before any record is read.
-    // The Go decoder applies the same rule — its remaining-length message
-    // precedes the record loop — so a padded payload reports the truncation
-    // boundary on both sides rather than a trailing byte.
     let mut spawn = PROJECTILE_SPAWN_WIRE.to_vec();
     spawn.push(0x00);
     assert_eq!(
@@ -1075,11 +923,6 @@ fn projectile_decode_rejects_one_trailing_byte() {
 
 #[test]
 fn projectile_decode_refuses_an_over_ceiling_payload_before_any_read() {
-    // The Go decode path applies the family's fixed payload maximum before the
-    // family decoder runs, so these three decoders apply the same ceiling as a
-    // pre-parse size check: one byte above the derived ceiling is refused at
-    // the capacity boundary before the count is read, which is what makes the
-    // over-ceiling corpus case publish one category on both sides.
     let mut spawn = full_spawn().encode().expect("encode the full spawn batch");
     assert_eq!(spawn.len(), PROJECTILE_SPAWN_MAX_WIRE_BYTES);
     spawn.push(0x00);
@@ -1109,10 +952,6 @@ fn projectile_decode_refuses_an_over_ceiling_payload_before_any_read() {
         "an over-ceiling despawn payload is refused at the capacity boundary"
     );
 
-    // The ceiling fires before every other rule, including the count bound: a
-    // payload that is simultaneously over the ceiling and declares a count the
-    // batch cannot back still answers at the capacity boundary, exactly as the
-    // Go decoder's fixed maximum precedes its family decoder.
     let mut mutilated = spawn.clone();
     mutilated[8] = 0;
     assert_eq!(

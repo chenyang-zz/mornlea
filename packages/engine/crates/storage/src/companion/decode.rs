@@ -1,6 +1,5 @@
 use super::*;
 
-///
 /// The file-length gate runs before any parsing or allocation.
 pub fn decode(data: &[u8]) -> StorageResult<CompanionSave> {
     if data.len() > MAX_FILE_LENGTH {
@@ -163,8 +162,6 @@ fn decode_payload(
             format!("{} trailing bytes", reader.remaining()),
         ));
     }
-    // The decoded aggregate must round-trip through the canonical encoder, so
-    // a file that decodes can always be rewritten without silent repair.
     canonical_save(revision, namespace, &records, &lifecycles, &queues)
 }
 

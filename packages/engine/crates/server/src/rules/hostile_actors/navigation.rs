@@ -3,7 +3,6 @@ use crate::core::actor_navigation::{
     DescentSteer, descent_steer, waypoint_arrived, world_path_table,
 };
 
-/// Validate both ends before any window offset or allocation can use them.
 pub(super) fn window_bounds(
     center: [i32; 3],
     radius: [i32; 3],
@@ -20,9 +19,6 @@ pub(super) fn window_bounds(
     }
     Ok((minimum, maximum))
 }
-/// Builds the chase window from exact Ready ownership and current cell data.
-/// Missing coverage defers before grid allocation or observation scanning;
-/// per-cell CAS counters never supply the saved chunk identities.
 pub(super) fn build_path_grid(
     view: &AuthorityReadView<'_>,
     dimension: Dimension,
@@ -90,14 +86,7 @@ pub(super) fn build_path_grid(
         })?;
     Ok(Some((grid, origin)))
 }
-/// Resolves the chase goal: clamp the target's standing cell into the
-/// window, then pick the standable cell in that column closest to the
-/// target's own y, keeping the lower cell on a tie (`chaseGoal` in
-/// `hostile_manager.go` with `hostileStandable`; the standing rule is the
-/// kernel's `is_standing`, the same oracle the search validates endpoints
-/// against).
 pub(super) fn chase_goal(grid: &PathGrid, origin: PathCell, raw: BlockPos) -> Option<PathCell> {
-    // The checked grid owns the proven endpoints; do not reconstruct radii.
     let size = grid.size();
     let goal_x = raw.x().clamp(origin.x, origin.x + (size[0] as i32 - 1));
     let goal_z = raw.z().clamp(origin.z, origin.z + (size[2] as i32 - 1));

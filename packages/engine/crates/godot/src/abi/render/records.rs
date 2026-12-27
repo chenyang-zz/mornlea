@@ -1,7 +1,6 @@
 use super::super::*;
 use super::*;
 
-/// Renders the cue provenance union.
 pub(super) fn cue_provenance(provenance: &CueProvenance) -> BoundaryValue {
     match provenance {
         CueProvenance::Confirmed {
@@ -27,7 +26,6 @@ pub(super) fn cue_provenance(provenance: &CueProvenance) -> BoundaryValue {
     }
 }
 
-/// Renders the intent kind's closed name.
 pub(super) fn intent_kind(kind: &ClientIntentKind) -> BoundaryValue {
     BoundaryValue::Text(
         match kind {

@@ -31,10 +31,6 @@ fn core_half_pi() -> f32 {
     std::f32::consts::FRAC_PI_2
 }
 
-/// Validates one task payload: enum and pairing rules, command bounds, plan
-/// structure, and the "plan only persists while running" field coupling.
-///
-/// Encoding and decoding share this gate for all current task invariants.
 pub(super) fn validate_task(task: &StoredCompanionTask) -> Result<(), String> {
     if !(TASK_QUEUED..=TASK_STOPPED).contains(&task.state) {
         return Err(format!("companion task state {} outside enum", task.state));
@@ -120,8 +116,6 @@ fn validate_plan_step(step: &PlanStep, index: usize, total: usize) -> Result<(),
     Ok(())
 }
 
-/// Validates a set of queue payloads: non-empty, unique IDs, each referencing
-/// an existing record, and every task and FIFO entry bounded.
 pub(super) fn validate_queues(
     queues: &[StoredCompanionQueue],
     records: &[CompanionBody],
@@ -140,11 +134,6 @@ pub(super) fn validate_queues(
     Ok(())
 }
 
-/// Validates one queue payload.
-///
-/// When `has_current` is false the current task does not reach the disk, so it
-/// must be entirely zero: a nonzero value cannot be expressed on disk and
-/// accepting it would silently drop data.
 fn validate_queue(queue: &StoredCompanionQueue) -> Result<(), String> {
     if !queue.has_current && queue.pending.is_empty() {
         return Err("empty companion queue".to_owned());
@@ -170,9 +159,6 @@ fn validate_queue(queue: &StoredCompanionQueue) -> Result<(), String> {
     Ok(())
 }
 
-/// Validates the persisted summary boundary: at most
-/// [`MAX_SUMMARY_BYTES`] bytes, valid UTF-8, and no NUL. An empty string is
-/// legal and means "no summary"; the save boundary imposes no non-empty rule.
 fn validate_summary(summary: &str) -> Result<(), String> {
     if summary.len() > MAX_SUMMARY_BYTES {
         return Err(format!(
@@ -186,7 +172,6 @@ fn validate_summary(summary: &str) -> Result<(), String> {
     Ok(())
 }
 
-/// Reports whether a task payload is entirely zero.
 fn task_is_zero(task: &StoredCompanionTask) -> bool {
     task.command.is_empty()
         && task.plan_steps.is_empty()
@@ -248,9 +233,6 @@ pub(super) fn canonical_save(
             "not a canonical UUIDv4",
         ));
     }
-    // Count gates run before any clone or per-record scan. A 65-body request
-    // must report the count even when the first body is also invalid, and an
-    // oversized queue list must not be copied in order to discover that.
     if body_records.len() > MAX_STORED {
         return Err(corrupt(
             "companion count",
@@ -269,8 +251,6 @@ pub(super) fn canonical_save(
             format!("{} exceeds limit {MAX_ACTIVE}", queues.len()),
         ));
     }
-    // Sort bounded references so malformed variable-length payloads are never
-    // copied before the complete aggregate has passed admission.
     let mut records: Vec<_> = body_records.iter().collect();
     records.sort_by_key(|left| left.id.to_bytes());
     for (index, body) in records.iter().enumerate() {
@@ -325,8 +305,6 @@ pub(super) fn canonical_save(
     })
 }
 
-/// Validates bounded plan text: valid UTF-8, no control characters, within the
-/// byte ceiling, and non-blank when required.
 pub(super) fn validate_plan_text(
     value: &str,
     max_bytes: usize,

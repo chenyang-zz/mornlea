@@ -1,5 +1,3 @@
-//! Optional user-supplied textures, including AtlasTexture slices. Lookup
-//! names are resolved at install time, never per slot or per frame.
 use super::{Painter, atlas, rect};
 use godot::classes::Texture2D;
 use godot::prelude::*;

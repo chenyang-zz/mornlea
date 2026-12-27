@@ -1,10 +1,6 @@
 use super::*;
 
 impl<B: DiskBackend> AutosaveScheduler<B> {
-    /// Holds failed originals for retry with the failed attempt's backoff. An
-    /// empty handoff keeps no cohort; snapshots the scheduler already owns are
-    /// never duplicated, and one clone survives per key with the higher
-    /// revision winning.
     pub(super) fn enqueue_retry(
         &mut self,
         snapshots: Vec<OwnedSnapshot>,
@@ -90,10 +86,6 @@ impl<B: DiskBackend> AutosaveScheduler<B> {
             return id;
         }
     }
-    /// Tries the original batch before adapting only capacity refusals.
-    /// Prefix/suffix moves preserve immutable owners and source order. Any
-    /// non-capacity admission refusal returns the whole original selection;
-    /// backend identity validation remains per admitted request.
     pub(super) fn submit_prefix(
         &mut self,
         mut request: SaveRequest,
@@ -120,8 +112,6 @@ impl<B: DiskBackend> AutosaveScheduler<B> {
             }
         }
     }
-    /// Returns every unadmitted fresh owner exactly once, while the admitted
-    /// prefix stays correlated with its own ticket and authority flights.
     pub(super) fn submit_fresh(
         &mut self,
         snapshots: Vec<OwnedSnapshot>,
@@ -151,9 +141,6 @@ impl<B: DiskBackend> AutosaveScheduler<B> {
             }
         }
     }
-    /// Splits retry ownership only after an actual prefix admission. The tail
-    /// keeps its old deadline/attempt, independently of the dispatched prefix.
-    /// A partial admission stops this pass so a tight lane is never spun on.
     pub(super) fn dispatch_retry(&mut self, mut cohort: PendingRetry) -> (usize, bool) {
         let count = cohort.snapshots.len();
         let request = SaveRequest {
@@ -187,16 +174,11 @@ impl<B: DiskBackend> AutosaveScheduler<B> {
                 }
             }
             Err(_) => {
-                // Refusal changes no retry attempt or deadline, and the
-                // scheduler keeps the original retained payload allocation.
                 self.pending.push(cohort);
                 (0, true)
             }
         }
     }
-    /// Dispatches due cohorts oldest first. A refused dispatch stops the drain
-    /// with the cohort preserved and no attempt advanced; the refusal surfaces
-    /// as the latest scheduling error.
     pub(super) fn dispatch_due_retries(&mut self, tick: u64) -> usize {
         let mut due: Vec<(u64, u64)> = self
             .pending
@@ -219,8 +201,6 @@ impl<B: DiskBackend> AutosaveScheduler<B> {
         }
         submitted
     }
-    /// Dispatches every waiting cohort regardless of deadline, oldest first,
-    /// for the final flush. A refusal stops with the remainder preserved.
     pub(super) fn dispatch_all_retries(&mut self) -> bool {
         let mut order: Vec<(u64, u64)> = self
             .pending

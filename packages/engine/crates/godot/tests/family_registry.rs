@@ -1,11 +1,3 @@
-//! The registered producer-family registry target: the frozen
-//! `rust-client-core` descriptor table and its fail-closed validation and
-//! symbolic-resolution semantics.
-
-// The crate root keeps `feature_negotiation` private until the later adapter
-// node owns the public export, so this registered target includes the module
-// sources by path instead of editing shared crate-root files. Everything
-// exercised here is the real production source, not a copy.
 #![allow(dead_code)]
 
 #[path = "../src/feature_negotiation.rs"]
@@ -124,14 +116,10 @@ mod family_registry {
         }
     }
 
-    /// Rebuild the frozen producer table for mutation tests.
     fn producer_table() -> Vec<ProducerFamilyDescriptor> {
         RUST_PRODUCER_FAMILIES.to_vec()
     }
 
-    /// The exact frozen producer table: the producer identity, the ten logical
-    /// keys in contract order with IDs 1..10, major 1 / minor 0, and the
-    /// per-family record limit mirrored from the accepted client-core limits.
     #[test]
     fn all_ten_keys() {
         let pinned: [(&str, u16); 10] = [
@@ -163,9 +151,6 @@ mod family_registry {
             );
             assert_eq!(descriptor.record_bytes, 0, "family {name} record bytes");
         }
-        // The mirrored limit is the accepted per-family-per-frame bound; the
-        // literal is the no-silent-change gate against the client-core
-        // contract value.
         assert_eq!(RUST_PRODUCER_FAMILY_RECORD_LIMIT, 4096);
         assert_eq!(validate_producer_registry(&RUST_PRODUCER_FAMILIES), Ok(()));
     }
@@ -184,8 +169,6 @@ mod family_registry {
         ids.sort_unstable();
         assert_eq!(ids, (1..=10).collect::<Vec<u16>>());
 
-        // Two different keys sharing one numeric ID are rejected before any
-        // feature resolves against the table.
         let mut table = producer_table();
         table[1].numeric_id = table[0].numeric_id;
         assert_eq!(
@@ -194,9 +177,6 @@ mod family_registry {
         );
     }
 
-    /// The registry fails closed: every one of the ten keys is mandatory, and
-    /// unknown keys, unknown numeric IDs, duplicate keys, a wrong major and a
-    /// minor newer than the registered contract version are all rejected.
     #[test]
     fn missing_and_version_fail_closed() {
         for dropped in 0..producer_table().len() {
@@ -212,7 +192,6 @@ mod family_registry {
             );
         }
 
-        // "environment" is a pilot-namespace family name, not a producer key.
         for unknown in ["", "environment", "world", "Session", "audio"] {
             let mut table = producer_table();
             table[0].logical_name = unknown;
@@ -228,7 +207,6 @@ mod family_registry {
             assert_eq!(decision.reason, NegotiationReason::UnknownFamily);
         }
 
-        // The producer ID space is exactly 1..=10; zero and beyond are unknown.
         for unknown_id in [0, 11, u16::MAX] {
             let mut table = producer_table();
             table[0].numeric_id = unknown_id;
@@ -280,9 +258,6 @@ mod family_registry {
         }
     }
 
-    /// Consumers resolve families by symbolic logical name before feature
-    /// instantiation: audio-cues and lifecycle resolve at the registered
-    /// version, and resolution is fail-closed for unknown names.
     #[test]
     fn symbolic_audio_lifecycle_resolution() {
         for name in ["audio-cues", "lifecycle"] {

@@ -1,7 +1,3 @@
-//! Actual disk, Memory login, Acquire and native restoration, recovery, death, Safe and trample recipes.
-//! Manual wants qualify the caller without accepting a source subscription producer.
-//! Source Snow recipes execute retained native travel, lethal original-cell settlement and quiet activation.
-
 use domain::{
     BlockPos, ChunkPos, CompanionId, Dimension, FiniteVec3, HostileId, Identities, LookAngles,
     MotionState, MotionStateParts, PassiveId, PlayerId, SurvivalState, SurvivalStateParts,
@@ -162,7 +158,6 @@ impl Clock for StepClock {
         1000
     }
 }
-// Both owners must close before the world directory is reused or removed.
 struct Fixture {
     wanted: BTreeSet<ChunkKey>,
     chunks: ChunkDriver,
@@ -293,7 +288,6 @@ impl Drop for Fixture {
     fn drop(&mut self) {
         let generated = self.generation.close(deadline());
         let stored = self.store.close(deadline());
-        // Failed joins preserve the fixture tree for the still-owning process.
         self.root.1 = generated.is_ok() && stored.is_ok();
     }
 }
@@ -872,7 +866,6 @@ impl HeightScenario {
     }
 }
 
-// Off-tick checked replay admission qualifies native providers, not actor bootstrap.
 fn height_actor(
     kind: HeightKind,
     position: [f32; 3],
@@ -1064,7 +1057,6 @@ fn height_managed_provider(kind: HeightKind, scenario: HeightScenario) {
     fixture.close();
     match scenario {
         HeightScenario::Lower if matches!(kind, HeightKind::Passive | HeightKind::Hostile) => {
-            // Existing source floor removal retains the pre-removal pose.
             assert_eq!(actor.lifecycle, ActorLifecycle::Dead);
         }
         HeightScenario::Lower => {
@@ -1085,7 +1077,6 @@ fn height_managed_provider(kind: HeightKind, scenario: HeightScenario) {
     }
 }
 
-// Sparse disabled controls exercise full ticks without live acquisition owners.
 fn height_disabled_provider(kind: Option<HeightKind>) {
     for scenario in [HeightScenario::Lower, HeightScenario::Upper] {
         let mut state = AuthorityState::try_new(
@@ -1212,7 +1203,6 @@ fn recovery_rich_preserved(
     assert_eq!(after.1.exhaustion, before.1.exhaustion);
     assert_eq!(after.1.saturation, before.1.saturation);
 }
-// External resident preparation uses checked off-tick values, not an online command API.
 fn recovery_off_tick_pose(state: &mut AuthorityState, session: SessionKey, position: [f32; 3]) {
     let mut residents = state.residents();
     let actor = residents
@@ -1350,7 +1340,6 @@ fn recovery_actual_embedded_pose_lifts_before_native() {
     assert!(after.0.motion.on_ground());
     assert!(local.ready() && !local.reset());
     assert_eq!(local.last_input_sequence(), 0);
-    // Successful recovery proceeds through native motion and records its supported Safe pose.
     let mut expected = before;
     let ActorBody::Player(body) = &mut expected.0.body else {
         unreachable!()
@@ -1373,7 +1362,6 @@ fn recovery_actual_blocked_pose_enters_pending() {
     let (_, _, _, session, _) = handshake(&mut fixture, &mut state);
     fixture.acquire(&mut state, column);
     let before = recovery_observed(&state, session);
-    // This checked off-tick transaction prepares the obstruction against actual Ready AIR.
     let prepared = state.residents();
     let mut context = server::state::TickContext::harness(&mut state, TickBudget::full());
     for (key, generation, revision, chunk) in prepared.ready_snapshot() {
@@ -1457,7 +1445,6 @@ fn recovery_actual_unknown_footprint_enters_pending() {
     recovery_rich_preserved(&before, &after);
 }
 
-// Off-tick palette edits preserve every untargeted cell and the persisted floor.
 fn death_chunk_cell(chunk: &mut Chunk, pos: BlockPos, form: u16) {
     assert!((0..16).contains(&pos.x()) && (0..16).contains(&pos.z()));
     assert!((-64..320).contains(&pos.y()));
@@ -1559,7 +1546,6 @@ fn death_fixture_hostile(id: u64, position: [f32; 3]) -> (ActorRecord, ActorRunt
     };
     (record, runtime)
 }
-// Actual login and acquisition complete the original scan before retained producer inputs change.
 fn death_fixture(producer: DeathProducer, bed: bool) -> (Fixture, AuthorityState, SessionKey) {
     let position = [if bed { 10.5 } else { 8.5 }, 65., 8.5];
     let mut save = height_player_save(position);
@@ -3008,11 +2994,6 @@ fn action_costs_actual_refused_and_incomplete() {
     f.release_and_idle((20, 0.5, 3.999), 5);
 }
 
-// Passive source Snow capture (plan 103): the appended actual cases drive one
-// staged cow through the same real seams as the player Snow recipes above —
-// disk/Memory login, Acquire and `advance_tick` — along the frozen glide line.
-
-// Mature wheat (`domain::items::ITEM_WHEAT`).
 const PASSIVE_SNOW_WHEAT: u16 = 35;
 
 fn passive_snow_actual_stage(aux: ActorAux) -> (Fixture, AuthorityState, SessionKey, ActorKey) {
@@ -3084,8 +3065,6 @@ fn passive_snow_actual_stage(aux: ActorAux) -> (Fixture, AuthorityState, Session
     (fixture, state, session, cow)
 }
 
-/// Re-pins the cow's glide velocity each frame, mirroring the motion state
-/// into the passive body like the accepted fixtures.
 fn passive_snow_actual_velocity(state: &mut AuthorityState, cow: ActorKey) {
     let mut residents = state.residents();
     let actor = residents.actors.iter_mut().find(|a| a.key == cow).unwrap();
@@ -3108,12 +3087,6 @@ fn passive_snow_actual_cells(state: &AuthorityState) -> (u16, u16) {
     snow_actual_cells(state)
 }
 
-/// Retained passive travel: eighteen real ticks at the frozen player-glide
-/// stride (0.0749998093, each under the 0.6 threshold) accumulate in a
-/// retained tracker, so the ninth tick samples the oracle foot cell and the
-/// eighteenth the next one, with a quiet tick afterwards. RED today: the
-/// per-tick generic tracker loses the travel and both cells stay 87 while
-/// every native step stays under the threshold.
 #[test]
 fn passive_snow_actual_retained_travel_crosses_cell() {
     let (mut fixture, mut state, _session, cow) =
@@ -3145,16 +3118,11 @@ fn passive_snow_actual_retained_travel_crosses_cell() {
             first_sample = Some((tick, cells));
         }
         if tick == 9 {
-            // Intended RED: the retained stride must sample the oracle cell
-            // while every per-tick step stays below the threshold.
             assert_eq!(
                 cells,
                 (86, 87),
                 "retained passive Snow travel lost at tick {tick}"
             );
-            // Player-glide oracle bits, valid iff the neutral-intent cow
-            // stride matches the frozen player calibration (host run
-            // confirms or corrects the literal).
             assert_eq!(p[0].to_bits(), 0x410c6665, "tick {tick}");
         }
     }
@@ -3167,11 +3135,6 @@ fn passive_snow_actual_retained_travel_crosses_cell() {
     fixture.close();
 }
 
-/// Pre-death capture: the movement pass runs before the same-phase death
-/// settlement, so the lethal tick's post-physics destination cell is captured
-/// and settles in the late region beside the beef loot, and the following
-/// quiet tick writes nothing more. RED today: the late generic collector
-/// demands an Active row and the moved cell never settles.
 #[test]
 fn passive_snow_actual_death_settles_captured_cell() {
     let (mut fixture, mut state, _session, cow) =
@@ -3182,11 +3145,7 @@ fn passive_snow_actual_death_settles_captured_cell() {
         death_no_hit(&publication);
         assert!(passive_snow_actual_cow(&state, cow).motion.on_ground());
     }
-    // Eight strides warm the tracker below the threshold without a sample.
     assert_eq!(passive_snow_actual_cells(&state), (87, 87));
-    // Lethal health staged while the cow is still Active: movement still runs
-    // before the same-phase deaths, the ninth stride crosses, and the
-    // captured destination settles after the settlement.
     {
         let mut residents = state.residents();
         let actor = residents.actors.iter_mut().find(|a| a.key == cow).unwrap();
@@ -3213,7 +3172,6 @@ fn passive_snow_actual_death_settles_captured_cell() {
     let p = actor.motion.position().get();
     assert_eq!((p[1], p[2]), (64., 8.5));
     assert!((8.0..9.0).contains(&p[0]), "captured destination {p:?}");
-    // The captured destination cell settles beside the fixed beef loot.
     assert!(!death_ground(&state).is_empty());
     assert_eq!(
         passive_snow_actual_cells(&state),
@@ -3226,11 +3184,8 @@ fn passive_snow_actual_death_settles_captured_cell() {
     fixture.close();
 }
 
-/// Deterministic boundary pin around passive Snow capture: a fresh runtime tick
-/// skips movement outright, so no cell changes while the cow stays resident.
 #[test]
 fn passive_snow_actual_boundary_pins() {
-    // Fresh runtime: the first tick skips movement outright.
     let (mut fixture, mut state, _session, cow) =
         passive_snow_actual_stage(ActorAux::Passive(PassiveAux::fresh()));
     passive_snow_actual_velocity(&mut state, cow);
@@ -3244,10 +3199,6 @@ fn passive_snow_actual_boundary_pins() {
     fixture.close();
 }
 
-/// The custom glide-line scene: the accepted fixture with three foot cells
-/// staged per argument, plus the staged Active cow gliding the calibrated
-/// velocity from its start pose, holding the neutral wheat like the
-/// retained-stride stage.
 fn passive_snow_actual_custom_stage(
     cells: &[(BlockPos, u16)],
     position: [f32; 3],
@@ -3347,9 +3298,6 @@ fn passive_snow_actual_custom_stage(
     (fixture, state, session, cow)
 }
 
-/// Re-pins the cow's glide velocity each frame in the given horizontal
-/// direction, mirroring the motion state into the passive body like the
-/// accepted fixtures.
 fn passive_snow_actual_velocity_toward(state: &mut AuthorityState, cow: ActorKey, vx: f32) {
     let mut residents = state.residents();
     let actor = residents.actors.iter_mut().find(|a| a.key == cow).unwrap();
@@ -3366,13 +3314,6 @@ fn passive_snow_actual_velocity_toward(state: &mut AuthorityState, cow: ActorKey
     state.commit_residents(residents);
 }
 
-/// The accepted checked off-tick transaction against the actual Ready world:
-/// the same harness recipe the recovery fixtures use — every prepared actor,
-/// runtime, inventory, environment and sleep record staged, every ready chunk
-/// preloaded — writing one cell through `SystemRule::Support` and committing
-/// the resident snapshot back. The authority's retained passive book is never
-/// touched, so the staged write lands between real ticks exactly like the
-/// accepted recovery obstruction.
 fn passive_snow_actual_off_tick_cell(state: &mut AuthorityState, pos: BlockPos, block: u16) {
     let prepared = state.residents();
     let mut context = server::state::TickContext::harness(state, TickBudget::full());
@@ -3412,15 +3353,6 @@ fn passive_snow_actual_off_tick_cell(state: &mut AuthorityState, pos: BlockPos, 
     state.commit_residents(residents);
 }
 
-/// Same-cell suppression across an AIR memory: the checked off-tick
-/// transaction empties (8, 64, 8) first, so the ninth forward stride samples
-/// AIR in that cell, writes nothing, and still remembers it. The same harness
-/// then stages snow back into that same cell without touching the retained
-/// book: the reversed eighteenth stride's threshold lands in the remembered
-/// cell and must not lower the restored 87 — a tracker that remembers only
-/// written Snow cells forgets the AIR sample and lowers here — and the
-/// twenty-seventh's forward threshold lands in it again, still suppressed.
-/// Only the thirty-sixth's new-cell threshold lowers (9, 64, 8).
 #[test]
 fn passive_snow_actual_same_cell_and_nonsnow_memory() {
     let (mut fixture, mut state, _session, cow) = passive_snow_actual_custom_stage(
@@ -3433,8 +3365,6 @@ fn passive_snow_actual_same_cell_and_nonsnow_memory() {
     let mut forward = true;
     let mut previous = 8.1f32;
     for tick in 1..=36u64 {
-        // The glide reverses right after the AIR sample (tick 9) and resumes
-        // forward right after the same-cell threshold (tick 18).
         if tick == 10 {
             forward = false;
         }
@@ -3469,17 +3399,11 @@ fn passive_snow_actual_same_cell_and_nonsnow_memory() {
         if tick < 9 {
             assert_eq!(passive_snow_actual_cells(&state), (0, 87), "tick {tick}");
         } else if tick == 9 {
-            // The AIR sample wrote nothing and still remembered cell 8; stage
-            // snow back into that same cell before the reversed threshold.
             assert_eq!(passive_snow_actual_cells(&state), (0, 87), "tick {tick}");
             passive_snow_actual_off_tick_cell(&mut state, BlockPos::new(8, 64, 8), 87);
         } else if tick < 36 {
-            // Both the reversed tick-18 threshold and the forward tick-27
-            // threshold land in the remembered cell and must leave the
-            // restored 87 standing.
             assert_eq!(passive_snow_actual_cells(&state), (87, 87), "tick {tick}");
         } else {
-            // Only the new cell's threshold crossing lowers.
             assert_eq!(passive_snow_actual_cells(&state), (87, 86), "tick {tick}");
         }
     }
@@ -3489,13 +3413,6 @@ fn passive_snow_actual_same_cell_and_nonsnow_memory() {
     fixture.close();
 }
 
-/// Airborne retention: four grounded strides warm the tracker below the
-/// threshold, an off-tick lift makes the next steps airborne (observed
-/// on-ground false before the tick and through the fall, true on landing), the
-/// airborne steps sample nothing and add no horizontal travel, and the ninth
-/// overall grounded stride — the fifth after landing — crosses and lowers the
-/// landing cell. A tracker reset on the airborne step would push the crossing
-/// four strides later; the tick-precise window pins it.
 #[test]
 fn passive_snow_actual_airborne_retention_lands_on_threshold() {
     let (mut fixture, mut state, _session, cow) =
@@ -3510,8 +3427,6 @@ fn passive_snow_actual_airborne_retention_lands_on_threshold() {
         previous = actor.motion.position().get()[0];
     }
     assert_eq!(passive_snow_actual_cells(&state), (87, 87));
-    // Off-tick lift: one block up, airborne, zero horizontal velocity — the
-    // same residents staging the pinned-velocity helpers use.
     {
         let mut residents = state.residents();
         let actor = residents.actors.iter_mut().find(|a| a.key == cow).unwrap();
@@ -3552,7 +3467,6 @@ fn passive_snow_actual_airborne_retention_lands_on_threshold() {
         );
     }
     assert!(landed, "the lifted cow must land within the fall window");
-    // The ninth overall stride — the fifth after landing — crosses.
     for tick in 1..=5u64 {
         passive_snow_actual_velocity(&mut state, cow);
         let publication = state.advance_tick(TickBudget::full()).unwrap();
@@ -3580,11 +3494,6 @@ fn passive_snow_actual_airborne_retention_lands_on_threshold() {
     fixture.close();
 }
 
-/// Stages a configured `EnvironmentState` through the between-tick restage
-/// path the production tick owns: seeded from the committed residents, staged
-/// as a rule effect, snapshotted, and committed back so every resident lane
-/// survives the staging. Dropping the context first restores the untouched
-/// loan exactly like the harness staging path.
 fn configured_environment_stage(
     state: &mut AuthorityState,
     configure: impl FnOnce(&mut EnvironmentState),
@@ -3601,10 +3510,6 @@ fn configured_environment_stage(
     state.commit_residents(snapshot);
 }
 
-/// A full custom nineteen-field `RuleTunables` committed between ticks must
-/// survive two actual `advance_tick` executions as the committed snapshot,
-/// with the world clock advancing exactly once per tick and `next_tick`
-/// tracking the executed tick.
 #[test]
 fn configured_tick_tunables_survive_actual_ticks() {
     let mut f = ActionCostFixture::new(
@@ -3692,9 +3597,6 @@ fn horizon_exhaustion_threshold_governs_till_action_cost() {
     );
 }
 
-/// Default control: an ordinary actual tick on the shared fixture keeps the
-/// source defaults as the committed snapshot. Nothing here stages a
-/// configuration, so this holds both before and after the reset repair.
 #[test]
 fn configured_tick_tunables_default_control_keeps_source_defaults() {
     let mut f = ActionCostFixture::new(
@@ -3716,14 +3618,6 @@ fn configured_tick_tunables_default_control_keeps_source_defaults() {
     );
 }
 
-// Source pending companion producer (plan 108): the appended cases drive the
-// checked registration seam and the retained radius-16 pending scan through
-// the same real Disk, Memory, Acquire and `advance_tick` owners as the player
-// recipes above. No case stages a companion actor, runtime or inventory by
-// hand and none injects a fake Ready world: every activation crosses an
-// actual tick, and the off-tick write reuses the accepted Support transaction.
-
-/// Valid v4-shaped UUID bytes for one source companion identity tag.
 fn source_companion_uuid(tag: u8) -> [u8; 16] {
     let mut bytes = [0u8; 16];
     bytes[0] = tag.max(1);
@@ -3732,13 +3626,10 @@ fn source_companion_uuid(tag: u8) -> [u8; 16] {
     bytes
 }
 
-/// One valid source companion identity (`entity/companion.go` register shape).
 fn source_companion_id(tag: u8) -> CompanionId {
     CompanionId::try_from_bytes(source_companion_uuid(tag)).unwrap()
 }
 
-/// Saved capture for one companion: the storage id mirrors the domain id, the
-/// look is yaw 0.1 / pitch 0.2 and hotbar slot 3 carries item 1 count 7.
 fn source_companion_body(id: CompanionId, position: [f32; 3]) -> CompanionBody {
     let mut inventory = Inventory::default();
     inventory.hotbar.selected = 3;
@@ -3757,7 +3648,6 @@ fn source_companion_body(id: CompanionId, position: [f32; 3]) -> CompanionBody {
     }
 }
 
-/// Full stone sheet at y 64 under open air, the captured spawn floor.
 fn source_companion_ground() -> Chunk {
     let mut chunk = air();
     for x in 0..16 {
@@ -3768,9 +3658,6 @@ fn source_companion_ground() -> Chunk {
     chunk
 }
 
-/// One sessionless Move[1, 0] envelope with generation/attempt 1, valid
-/// request, run and snapshot UUIDs, digest [1; 32] and the given source tick
-/// and yaw — the same frozen provenance shape the companion inbox admits.
 fn source_companion_move(
     id: CompanionId,
     tag: u8,
@@ -3796,7 +3683,6 @@ fn source_companion_move(
     .unwrap()
 }
 
-/// A pending companion holds its captured pose, zero velocity and no ground.
 fn source_companion_waiting(state: &AuthorityState, id: CompanionId, position: [f32; 3]) {
     let view = state.settled_read().unwrap();
     let actor = view.actor(ActorKey::Companion(id)).unwrap();
@@ -3849,12 +3735,10 @@ fn source_companion_active(
     assert_eq!(inventory.slots[9..36], body.inventory.backpack);
     assert!(inventory.armor.iter().all(|slot| slot.count == 0));
     assert!(inventory.crafting.iter().all(|slot| slot.count == 0));
-    // Frozen look oracle, independent of the mutable canonical body.
     assert_eq!(
         (actor.look.yaw(), actor.look.pitch()),
         if saved { (0.1, 0.2) } else { (0., 0.) }
     );
-    // Whole-record inventory oracle for the exact six-fixture contract.
     let mut expected = InventoryRecord::empty();
     if saved {
         expected.selected = domain::HotbarSlot::new(3).unwrap();
@@ -3867,9 +3751,6 @@ fn source_companion_active(
     assert_eq!(inventory, &expected);
 }
 
-/// Complete observable registration state: every resident lane the producer
-/// owns plus the public pending-key set, so each refusal below proves
-/// atomicity against whole snapshots instead of a bare `is_err`.
 #[derive(Clone, Debug, PartialEq)]
 struct SourceCompanionCensus {
     actors: Vec<ActorRecord>,
@@ -3888,10 +3769,6 @@ fn source_companion_census(state: &AuthorityState) -> SourceCompanionCensus {
     }
 }
 
-/// Plan 108 case 1: a saved companion on a Ready ground chunk activates at
-/// its captured pose on the actual Acquire tick, and a Move envelope that
-/// arrived while the id was still Pending never steers that first active
-/// tick; only a fresh post-activation Move travels the exact native stride.
 #[test]
 fn source_companion_saved_ready_activates_ignores_pending_action() {
     let (mut fixture, mut state) = Fixture::new(
@@ -3909,16 +3786,12 @@ fn source_companion_saved_ready_activates_ignores_pending_action() {
         )
         .unwrap();
     source_companion_waiting(&state, id, [8.5, 65.0, 8.5]);
-    // Arrives before Acquire while the id is still inactive; generation and
-    // attempt 1, valid UUIDs and digest [1; 32] keep the envelope admissible.
     state
         .submit_companion(source_companion_move(id, 10, 0, 0.9))
         .unwrap();
     let _activated = fixture.acquire(&mut state, key(Dimension::OVERWORLD, 0, 0));
     source_companion_active(&state, id, [8.5, 65.0, 8.5], true);
     assert!(state.source_companion_pending_keys().is_empty());
-    // A fresh Move with a distinct request id and the current source tick is
-    // the first input the active companion actually consumes.
     let tick = state.next_tick();
     state
         .submit_companion(source_companion_move(id, 20, tick, 0.0))
@@ -3936,8 +3809,6 @@ fn source_companion_saved_ready_activates_ignores_pending_action() {
         assert_eq!(actor.lifecycle, ActorLifecycle::Active);
         assert_eq!((actor.look.yaw(), actor.look.pitch()), (0.0, 0.2));
     }
-    // The next neutral tick retains the companion without clearing ownership;
-    // the plan pins retention only, not a precise quiet pose.
     let _quiet = state.advance_tick(TickBudget::full()).unwrap();
     {
         let view = state.settled_read().unwrap();
@@ -3947,9 +3818,6 @@ fn source_companion_saved_ready_activates_ignores_pending_action() {
     fixture.close();
 }
 
-/// Plan 108 case 2: the saved footprint at [15.9, 65, 8.5] spans chunks (0,0)
-/// and (1,0); the capture waits through a real tick and the first Ready chunk
-/// until the actual neighbor load completes, then activates at the saved pose.
 #[test]
 fn source_companion_saved_neighbor_waits_for_actual_ready() {
     let (mut fixture, mut state) = Fixture::new(
@@ -3969,7 +3837,6 @@ fn source_companion_saved_neighbor_waits_for_actual_ready() {
             Some(source_companion_body(id, [15.9, 65.0, 8.5])),
         )
         .unwrap();
-    // Before any load the whole footprint waits; the scan retains both wants.
     let _waiting = state.advance_tick(TickBudget::full()).unwrap();
     source_companion_waiting(&state, id, [15.9, 65.0, 8.5]);
     assert_eq!(
@@ -3994,9 +3861,6 @@ fn source_companion_saved_neighbor_waits_for_actual_ready() {
     fixture.close();
 }
 
-/// Plan 108 case 3: stone at (8, 65, 8) obstructs the saved pose, so the
-/// actual Ready chunk rejects the capture and the nearest-first column scan
-/// activates the dry anchor spawn [0.5, 65, 0.5] preserving look and inventory.
 #[test]
 fn source_companion_invalid_saved_uses_captured_spawn() {
     let mut chunk = source_companion_ground();
@@ -4021,10 +3885,6 @@ fn source_companion_invalid_saved_uses_captured_spawn() {
     fixture.close();
 }
 
-/// Plan 108 case 4: a registration without a body starts Pending at the
-/// canonical anchor pose [0.5, 321, 0.5] with an empty inventory and the
-/// anchor want alone, activates at the first Ready ground column, and stays
-/// Active across a quiet tick without re-running the completed scan.
 #[test]
 fn source_companion_missing_body_spawns() {
     let (mut fixture, mut state) = Fixture::new(
@@ -4058,12 +3918,6 @@ fn source_companion_missing_body_spawns() {
     fixture.close();
 }
 
-/// Plan 108 case 5: registration is checked and atomic. Mismatched saved ids,
-/// non-Overworld bodies, non-finite pitch, invalid inventory slots or
-/// selection and overflowing anchors refuse through their existing typed
-/// errors; duplicate book ids, the fifth companion and any late registration
-/// after the first actual tick refuse with their own fields, and every
-/// refusal leaves actors, runtimes, inventories and pending keys unchanged.
 #[test]
 fn source_companion_registration_refuses_atomically() {
     let mut state = AuthorityState::try_new(
@@ -4075,7 +3929,6 @@ fn source_companion_registration_refuses_atomically() {
     let id = source_companion_id(5);
     let mut baseline = source_companion_census(&state);
 
-    // Mismatched saved body id.
     let mut body = source_companion_body(id, [8.5, 65.0, 8.5]);
     body.id = storage::PlayerId::from_bytes(source_companion_id(50).bytes());
     assert_eq!(
@@ -4086,7 +3939,6 @@ fn source_companion_registration_refuses_atomically() {
     );
     assert_eq!(source_companion_census(&state), baseline);
 
-    // Saved body outside Overworld.
     let mut body = source_companion_body(id, [8.5, 65.0, 8.5]);
     body.dimension = 1;
     assert_eq!(
@@ -4097,7 +3949,6 @@ fn source_companion_registration_refuses_atomically() {
     );
     assert_eq!(source_companion_census(&state), baseline);
 
-    // Non-finite pitch.
     let mut body = source_companion_body(id, [8.5, 65.0, 8.5]);
     body.pitch = f32::NAN;
     assert_eq!(
@@ -4108,7 +3959,6 @@ fn source_companion_registration_refuses_atomically() {
     );
     assert_eq!(source_companion_census(&state), baseline);
 
-    // Unregistered inventory item in a hotbar slot.
     let mut body = source_companion_body(id, [8.5, 65.0, 8.5]);
     body.inventory.hotbar.slots[4] = ItemStack {
         item: u16::MAX,
@@ -4123,7 +3973,6 @@ fn source_companion_registration_refuses_atomically() {
     );
     assert_eq!(source_companion_census(&state), baseline);
 
-    // Selected hotbar slot out of range.
     let mut body = source_companion_body(id, [8.5, 65.0, 8.5]);
     body.inventory.hotbar.selected = 9;
     assert_eq!(
@@ -4134,7 +3983,6 @@ fn source_companion_registration_refuses_atomically() {
     );
     assert_eq!(source_companion_census(&state), baseline);
 
-    // Anchor whose radius-16 block square overflows the world.
     assert_eq!(
         state.register_source_companion(
             id,
@@ -4147,7 +3995,6 @@ fn source_companion_registration_refuses_atomically() {
     );
     assert_eq!(source_companion_census(&state), baseline);
 
-    // Four valid distinct registrations fill the book.
     for tag in 1..=4u8 {
         let valid = source_companion_id(tag);
         state
@@ -4161,7 +4008,6 @@ fn source_companion_registration_refuses_atomically() {
     baseline = source_companion_census(&state);
     assert_eq!(baseline.actors.len(), 4);
 
-    // Duplicate book entry and fifth capacity both refuse unchanged.
     let duplicate = source_companion_id(2);
     assert_eq!(
         state.register_source_companion(
@@ -4187,7 +4033,6 @@ fn source_companion_registration_refuses_atomically() {
     );
     assert_eq!(source_companion_census(&state), baseline);
 
-    // One actual waiting tick passes; late registration now refuses unchanged.
     state.advance_tick(TickBudget::full()).unwrap();
     baseline = source_companion_census(&state);
     let late = source_companion_id(7);
@@ -4204,11 +4049,6 @@ fn source_companion_registration_refuses_atomically() {
     assert_eq!(source_companion_census(&state), baseline);
 }
 
-/// Plan 108 case 6: nine actual AIR chunks let the radius-16 scan reach
-/// Exhausted while staying Pending with the exact nine wanted keys; the
-/// checked off-tick Support transaction on the managed Ready chunk changes
-/// its revision, so the next actual tick rescans and activates at
-/// [0.5, 65, 0.5] with an empty inventory.
 #[test]
 fn source_companion_exhausted_retries_ready_revision() {
     let mut chunks = Vec::new();
@@ -4232,8 +4072,6 @@ fn source_companion_exhausted_retries_ready_revision() {
             fixture.acquire(&mut state, key(Dimension::OVERWORLD, x, z));
         }
     }
-    // Every column is Ready air: the whole scan finishes Exhausted, the actor
-    // stays Pending and the retained wants cover exactly the nine chunks.
     source_companion_waiting(&state, id, [0.5, 321.0, 0.5]);
     let mut wanted = BTreeSet::new();
     for x in -1..=1 {
@@ -4243,14 +4081,11 @@ fn source_companion_exhausted_retries_ready_revision() {
     }
     let wanted: Vec<ChunkKey> = wanted.into_iter().collect();
     assert_eq!(state.source_companion_pending_keys(), wanted);
-    // Two quiet ticks on unchanged revisions stay Exhausted without rescanning.
     for _ in 0..2 {
         state.advance_tick(TickBudget::full()).unwrap();
         source_companion_waiting(&state, id, [0.5, 321.0, 0.5]);
         assert_eq!(state.source_companion_pending_keys(), wanted);
     }
-    // The actual managed off-tick Support transaction lands stone in (0, 64, 0)
-    // and advances the Ready chunk revision.
     let before =
         state
             .settled_read()
@@ -4269,20 +4104,8 @@ fn source_companion_exhausted_retries_ready_revision() {
     fixture.close();
 }
 
-// ---------------------------------------------------------------------------
-// Plan 109 appended consumer-only source acquisition cases (A1-A4 and the
-// A7 manual control). Everything above this marker is byte-for-byte the
-// original file; the appended helpers below only add new bytes.
-// ---------------------------------------------------------------------------
-
-/// Total bound for one bounded automatic drive loop (plan 109 line 59).
 const SOURCE_ACQUISITION_BOUND: Duration = Duration::from_secs(10);
 
-/// Same actual disk, background store, generation pool and Memory handshake
-/// recipe as `Fixture::new`, but the returned authority is a fresh empty
-/// `AuthorityState` with view radius one, source restoration radius one and
-/// live chunks enabled. The untouched initial state from `Fixture::new` is
-/// discarded without ever ticking or registering it.
 fn source_acquisition_fixture(
     save: Option<PlayerSave>,
     dimension: Dimension,
@@ -4316,9 +4139,6 @@ fn source_acquisition_fixture(
     (fixture, state)
 }
 
-/// One bounded automatic drive step: only `SourceAcquisition::advance` touches
-/// the authority, store, pool or driver, and every successful call pins the
-/// pre-bump publication tick against the counter before and after.
 fn source_acquisition_step(
     acquisition: &mut server::core::source_acquisition::SourceAcquisition,
     state: &mut AuthorityState,
@@ -4341,14 +4161,6 @@ fn source_acquisition_step(
     report
 }
 
-/// Test-only cleanup between the frozen business assertions and
-/// `Fixture::close`: a stats-only `SaveAuthority` double (empty selection,
-/// no-op dirty return, zeroed acknowledgment and a `usize::MAX` unsaved
-/// estimate) latches the real scheduler backpressure on one finite tick,
-/// then bounded automatic advances poll the already-started provider jobs
-/// to settlement without admitting any new start. Retained unstarted
-/// candidates are not provider ownership, so the loop never waits on the
-/// pending spawn FIFO.
 fn source_acquisition_drain(
     acquisition: &mut server::core::source_acquisition::SourceAcquisition,
     state: &mut AuthorityState,
@@ -4418,7 +4230,6 @@ fn source_acquisition_drain(
     }
 }
 
-/// Immutable resident chunk body for whole-record equality.
 fn source_materialized(state: &AuthorityState, key: ChunkKey) -> Chunk {
     let SaveValue::ChunkView(view) = state
         .capture_chunk_snapshot(key, SaveUrgency::Unload)
@@ -4430,10 +4241,6 @@ fn source_materialized(state: &AuthorityState, key: ChunkKey) -> Chunk {
     view.materialize().chunk
 }
 
-/// A1: the saved player's captured anchor interest and the registered source
-/// companion's own interest union into the exact first eight load starts, and
-/// the bounded automatic drive later activates both owners with their saved
-/// bodies. No manual wants, driver starts or offered completions exist here.
 #[test]
 fn source_acquisition_actual_saved_player_companion_union_priority() {
     let mut save = saved_player();
@@ -4479,8 +4286,6 @@ fn source_acquisition_actual_saved_player_companion_union_priority() {
             start(-1, 1),
         ]
     );
-    // The bounded automatic drive runs the whole acquisition; the sequence
-    // always includes at least two successful calls through the step helper.
     let until = Instant::now() + SOURCE_ACQUISITION_BOUND;
     while Instant::now() < until {
         source_acquisition_step(&mut acquisition, &mut state, &mut fixture);
@@ -4526,15 +4331,10 @@ fn source_acquisition_actual_saved_player_companion_union_priority() {
     assert_eq!(inventory.selected.get(), save.inventory.hotbar.selected);
     assert_eq!(inventory.slots[..9], save.inventory.hotbar.slots);
     assert_eq!(inventory.armor, save.armor);
-    // Test-only cleanup: settle the started provider jobs before close.
     source_acquisition_drain(&mut acquisition, &mut state, &mut fixture);
     fixture.close();
 }
 
-/// A2: a registered missing companion on an empty disk automatically loads,
-/// observes the real miss, generates natively and reaches Ready revision one
-/// with the exact off-tick `ChunkGenerator` body. No manual warm request or
-/// fake native result exists in this primary path.
 #[test]
 fn source_acquisition_actual_missing_native() {
     let (mut fixture, mut state) =
@@ -4553,7 +4353,6 @@ fn source_acquisition_actual_missing_native() {
             kind: server::core::source_acquisition::SourceChunkKind::Load,
         }]
     );
-    // Pending before Ready: the registered companion still waits in the air.
     source_companion_waiting(&state, id, [0.5, 321.0, 0.5]);
     let generate = server::core::source_acquisition::SourceChunkKind::Generate;
     let mut observed_generate = false;
@@ -4565,9 +4364,6 @@ fn source_acquisition_actual_missing_native() {
             .iter()
             .any(|start| start.key == target && start.kind == generate)
         {
-            // A Generate can already start after this tick's publication, so
-            // NeedsGeneration need not survive the call; the recorded start
-            // plus the retained pending scan is the durable witness.
             observed_generate = true;
             assert!(!state.source_companion_pending_keys().is_empty());
         }
@@ -4601,15 +4397,10 @@ fn source_acquisition_actual_missing_native() {
         .generate(target)
         .unwrap();
     assert_eq!(source_materialized(&state, target), expected);
-    // Test-only cleanup: settle the started provider jobs before close.
     source_acquisition_drain(&mut acquisition, &mut state, &mut fixture);
     fixture.close();
 }
 
-/// A3: eight externally warm store loads occupy the load lanes; the automatic
-/// candidate is retained without any start or Failed facts, and after the
-/// warm ownership retires off-tick the same automatic caller loads the saved
-/// target and activates the companion. Driver/authority/provider stay <= 8.
 #[test]
 fn source_acquisition_actual_load_capacity_retains_without_failed() {
     let target = key(Dimension::OVERWORLD, 0, 0);
@@ -4619,8 +4410,6 @@ fn source_acquisition_actual_load_capacity_retains_without_failed() {
         ChunkPos::new(0, 0),
         vec![(target, source_companion_ground())],
     );
-    // Actual external warm loads owned by the store alone, far outside every
-    // source interest; never entered into the authority or any want set.
     let warm: Vec<_> = (100..108)
         .map(|x| {
             fixture
@@ -4642,7 +4431,6 @@ fn source_acquisition_actual_load_capacity_retains_without_failed() {
         state.live_chunk_facts(target).map(|facts| facts.phase),
         Some(LiveChunkPhase::Failed)
     );
-    // Retire the warm ownership off-tick, outside the authority.
     let until = deadline();
     for request in warm {
         loop {
@@ -4693,18 +4481,11 @@ fn source_acquisition_actual_load_capacity_retains_without_failed() {
     fixture.close();
 }
 
-/// A4: eight actual native warm jobs fill CPU admission before the automatic
-/// missing-companion load; the target reaches NeedsGeneration with its
-/// Generate retained queued, never Failed and never started. After the warm
-/// jobs drain off-tick, the same queued candidate starts real generation and
-/// reaches Ready without any Capacity-induced reload.
 #[test]
 fn source_acquisition_actual_generation_capacity_retains_missing() {
     let target = key(Dimension::OVERWORLD, 0, 0);
     let (mut fixture, mut state) =
         source_acquisition_fixture(None, Dimension::OVERWORLD, ChunkPos::new(0, 0), Vec::new());
-    // Actual native warm jobs in the real pool, distinct faraway keys; they
-    // stay owned until polled regardless of worker completion.
     let warm: Vec<_> = (200..208)
         .map(|x| {
             fixture
@@ -4727,7 +4508,6 @@ fn source_acquisition_actual_generation_capacity_retains_missing() {
             .iter()
             .any(|start| start.key == target && start.kind == load)
     );
-    // Phase one: reach NeedsGeneration with the Generate retained queued.
     let mut needs_generation_queued = None;
     let until = Instant::now() + SOURCE_ACQUISITION_BOUND;
     while Instant::now() < until {
@@ -4747,7 +4527,6 @@ fn source_acquisition_actual_generation_capacity_retains_missing() {
         thread::yield_now();
     }
     let retained_generation = needs_generation_queued.expect("queued Generate retained");
-    // Drain the warm native ownership off-tick with bounded deadlines.
     let until = deadline();
     for job in warm {
         loop {
@@ -4761,8 +4540,6 @@ fn source_acquisition_actual_generation_capacity_retains_missing() {
             }
         }
     }
-    // Phase two: the same candidate automatically starts generation and
-    // becomes Ready with no reload and an unchanged load generation.
     let until = Instant::now() + SOURCE_ACQUISITION_BOUND;
     while Instant::now() < until {
         let report = source_acquisition_step(&mut acquisition, &mut state, &mut fixture);
@@ -4801,17 +4578,10 @@ fn source_acquisition_actual_generation_capacity_retains_missing() {
         .generate(target)
         .unwrap();
     assert_eq!(source_materialized(&state, target), expected);
-    // Test-only cleanup: settle the started provider jobs before close.
     source_acquisition_drain(&mut acquisition, &mut state, &mut fixture);
     fixture.close();
 }
 
-/// A7 manual control: the original current/Safe recipe ordering with
-/// unmodified `Fixture::acquire` and `state.advance_tick` only. The early far
-/// Safe chunk stays Ready until the current/manual scan, and the later
-/// acquisition, restoration and native motion behave exactly as before. No
-/// `SourceAcquisition` is constructed here; this control must pass before any
-/// producer integration changes the automatic path.
 #[test]
 fn source_acquisition_manual_fixture_early_offer_control() {
     let mut save = saved_player();
@@ -4834,7 +4604,6 @@ fn source_acquisition_manual_fixture_early_offer_control() {
     let waiting = fixture.acquire(&mut state, safe);
     assert!(!local(&waiting).ready());
     assert!(!local(&waiting).reset());
-    // The early far Safe offer survives as Ready until the current scan.
     assert_eq!(
         state.live_chunk_facts(safe).unwrap().phase,
         LiveChunkPhase::Ready
@@ -4901,12 +4670,6 @@ fn source_acquisition_manual_fixture_early_offer_control() {
     fixture.close();
 }
 
-/// Ticket-parameterised copy of the actual `handshake` recipe above: the
-/// identical protocol decode, transport poll, login drive and ACK path,
-/// differing only in the expected store login ticket echoed by `poll_login`.
-/// The player ticket allocator belongs to the store, so a fresh identical
-/// login over the reopened owner draws the next ticket rather than reusing
-/// the hardcoded first one.
 fn source_acquisition_handshake_ticket(
     fixture: &mut Fixture,
     state: &mut AuthorityState,
@@ -4970,7 +4733,6 @@ fn source_acquisition_handshake_ticket(
     (login, transport, connection, session, clock)
 }
 
-/// Reopen after corrupting the payload so the store must read the on-disk record.
 fn source_acquisition_corrupt_chunk(
     fixture: &mut Fixture,
     dimension: Dimension,
@@ -5034,8 +4796,6 @@ fn source_acquisition_actual_typed_restore_failure_quiet_and_dirty_retry() {
         ChunkPos::new(0, 0),
         vec![(target, floor())],
     );
-    // Corrupt (closing and reopening the store) before the first handshake, so
-    // ticket 1 and the later ticket 2 both refer to the same reopened owner.
     let (path, corrupt) = source_acquisition_corrupt_chunk(&mut fixture, Dimension::DEPTHS, 10);
     let (_login, _transport, _connection, session, _clock) = handshake(&mut fixture, &mut state);
     let load = server::core::source_acquisition::SourceChunkKind::Load;
@@ -5080,9 +4840,6 @@ fn source_acquisition_actual_typed_restore_failure_quiet_and_dirty_retry() {
         })
     };
     assert_eq!(state.live_chunk_error(target), typed());
-    // Unchanged saved-restore inputs: three extra automatic quiet ticks keep
-    // the failed generation and typed error, with exactly one target load
-    // start despite unrelated view-key requests.
     for _ in 0..3 {
         let report = source_acquisition_step(&mut acquisition, &mut state, &mut fixture);
         assert!(no_target_generate(&report));
@@ -5093,8 +4850,6 @@ fn source_acquisition_actual_typed_restore_failure_quiet_and_dirty_retry() {
     assert_eq!(facts.generation, failed_generation);
     assert_eq!(state.live_chunk_error(target), typed());
     assert_eq!(target_load_starts, 1);
-    // Real owner change: retire prunes the old source owner on the next real
-    // advance, then the fresh identical Memory login dirties a new Load.
     state.retire(session, CloseReason::PeerGone).unwrap();
     source_acquisition_step(&mut acquisition, &mut state, &mut fixture);
     let (_login, _transport, _connection, _session, _clock) = source_acquisition_handshake_ticket(
@@ -5129,11 +4884,6 @@ fn source_acquisition_actual_typed_restore_failure_quiet_and_dirty_retry() {
     fixture.close();
 }
 
-/// A6: the missing-body registered companion's pending spawn scans an anchor
-/// whose actual on-disk load fails typed. Unlike the quiet saved-restore
-/// candidate of A5, the pending spawn dirty path retries Load on later
-/// reconciliations, so the target load generation advances across repeated
-/// starts and never turns into Generate.
 #[test]
 fn source_acquisition_actual_pending_spawn_failed_retries() {
     let target = key(Dimension::OVERWORLD, 0, 0);

@@ -75,15 +75,12 @@ impl PreparationQueue {
             {
                 continue;
             }
-            // No synchronous job (far, stale or tight-capacity) can pass
-            // an earlier worker result or extend the completion allowance.
             if running != 0 || consumed == limit {
                 break;
             }
             self.finish_front(None);
             consumed += 1;
         }
-        // An idle cache must not prevent admission of the next snapshot.
         if limit != 0
             && self.pending.is_empty()
             && self.workers.is_some()
@@ -236,8 +233,6 @@ impl PreparationQueue {
             .preparation_bytes()
             .saturating_sub(self.charge + self.worker_bytes());
         if self.parallel_near && matches!(job.payload(), PreparationPayload::Near(_)) {
-            // Even when a worker cannot start, retain the scene's lighting
-            // rules. The temporary owner can omit its incremental cache.
             return native::NativePreparation::new_streaming().build_streaming(
                 job.key(),
                 job.payload(),

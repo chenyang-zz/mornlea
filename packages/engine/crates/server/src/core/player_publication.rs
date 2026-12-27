@@ -96,7 +96,6 @@ pub(crate) fn project(
     }))
 }
 
-/// Go's seasonal day warp and temperature narrow to f32 before wire rounding.
 fn temperature(environment: &EnvironmentState, y: f32) -> i8 {
     let phase = year_phase_at(environment.world_time, environment.season_offset);
     let angle = 2.0 * std::f64::consts::PI * phase;

@@ -1,14 +1,3 @@
-//! Terrain geometry, LOD configuration and the bounded preparation values.
-//!
-//! These are the C2-owned supporting values the contract landing freezes: the
-//! closed `TerrainKey` union with matching visibility, the checked light
-//! summary, the prepared-resource key, the owned preparation job payloads
-//! (near mesh view, far LOD request) with their static byte charge, and the
-//! checked result, ticket and report shapes the shared `PreparationPort`
-//! trades. The trait itself lives in `contracts` beside the other C1 ports;
-//! `PreparationQueue` below is its real bounded owner and the retained
-//! prepared-resource arena.
-
 use std::collections::VecDeque;
 use std::num::NonZeroU64;
 use std::sync::Arc;
@@ -31,7 +20,6 @@ mod queue;
 pub use jobs::*;
 pub use queue::PreparationQueue;
 
-/// The discrete accepted far-LOD step set {2, 4, 8}; the source default is 4.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, PartialOrd, Ord)]
 pub enum LodStep {
     Two,
@@ -57,7 +45,6 @@ impl LodStep {
         }
     }
 
-    /// The accepted native step the owned request maps to during a call.
     pub(crate) fn to_native(self) -> engine::native::contracts::world::LodStep {
         match self {
             LodStep::Two => engine::native::contracts::world::LodStep::Two,
@@ -67,10 +54,6 @@ impl LodStep {
     }
 }
 
-/// The frozen far-LOD configuration. Source ranges: view distance 2..=64,
-/// far multiplier 2..=8 with source default 3, discrete steps {2,4,8} with
-/// source default 4, and the measured existing per-frame byte allowance.
-/// Loading normalization stays the source policy, not a runtime invention.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct LodConfig {
     enabled: bool,
@@ -218,8 +201,6 @@ impl LightSummary {
     }
 }
 
-/// The opaque prepared-resource key: the epoch, dimension, terrain key,
-/// generation, content revision and nonzero job id of one retained geometry.
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub struct PreparedResourceKey {
     epoch: SessionEpoch,
@@ -275,11 +256,7 @@ impl PreparedResourceKey {
     }
 }
 
-/// One queue-held admitted job: the ticket it was admitted under, the owned
-/// payload, its payload-only byte charge and the identities of every shared
-/// Arc allocation the payload still references.
 struct PendingUnit {
-    /// A skip hint for queued workers. Only the owner's freshness check can publish.
     cancelled: std::sync::atomic::AtomicBool,
     frame_near: bool,
     ticket: PreparationTicket,
@@ -288,7 +265,6 @@ struct PendingUnit {
     references: Vec<usize>,
 }
 
-/// One worker-held completed result awaiting delivery and arena retention.
 struct CompletedUnit {
     surface_sections: u32,
     result: PreparationResult,
@@ -312,9 +288,6 @@ struct RetainedUnit {
     cutout: Option<(LodCoverage, Arc<PreparedGeometry>)>,
 }
 
-/// The freshest admitted identity of one terrain key: the epoch, generation
-/// content revision and job id of the newest admitted request, plus whether that exact
-/// identity has already been delivered.
 struct HighWaterMark {
     dimension: Dimension,
     terrain: TerrainKey,
@@ -331,15 +304,10 @@ impl HighWaterMark {
     }
 }
 
-/// The measured registry allocation charge: the entry table, the visibility
-/// words and the two scalar ids. This is the frozen convention the contract
-/// landing's doubles charge and its registered case pins.
 fn registry_allocation(registry: &MeshRegistry) -> usize {
     std::mem::size_of_val(registry.entries()) + registry.visibility().len() * 8 + 4
 }
 
-/// The geometry allocation charge of one owned result: the discriminant byte
-/// plus the packed quad table the shared `Arc` owns.
 fn geometry_allocation(geometry: &PreparedGeometry) -> usize {
     1 + match geometry {
         PreparedGeometry::Near(quads) => std::mem::size_of::<MeshQuad>() * quads.capacity(),

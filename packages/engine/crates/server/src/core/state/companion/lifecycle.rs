@@ -1,11 +1,6 @@
 use super::*;
 
 impl AuthorityState {
-    /// Converts a stored running task's steps back to checked plan
-    /// steps for the runner, in their original order and positions, so
-    /// the stored step index keeps naming the same step for any step
-    /// mix, mine and place steps included; unknown kinds are skipped
-    /// rather than invented.
     pub(in super::super) fn stored_plan_steps(task: &StoredCompanionTask) -> Vec<PlanStep> {
         task.plan_steps
             .iter()
@@ -33,17 +28,8 @@ impl AuthorityState {
             .collect()
     }
 
-    /// Finishes a chat task with a terminal lifecycle state.
-    ///
-    /// Only completed and timed-out finish a `Running` task while failed
-    /// finishes a `Planning` or `Running` task; any other state is refused
-    /// before mutation and stale generations return `false`. The original
-    /// captured issuer and command emit the terminal broadcast even when the
-    /// issuer has since retired. Success clears the current task, this
-    /// companion's held controls, path, mining target and progress, running
-    /// task state, and already queued action envelopes, while the pending
-    /// FIFO is preserved for the next tick's promotion. No deadline policy
-    /// or model outcome is fabricated here.
+    /// Finishes a matching-generation task with a terminal state (`Completed`/`TimedOut` require
+    /// `Running`; `Failed` accepts `Planning` or `Running`), clearing runtime state while preserving pending FIFO.
     pub fn finish_companion_chat_task(
         &mut self,
         id: CompanionId,
@@ -72,10 +58,6 @@ impl AuthorityState {
         {
             return Ok(false);
         }
-        // Unlike install, the terminal hook needs no live companion actor or
-        // runtime: a matching phase and generation terminates the current
-        // task, emits the original issuer fact, and clears whatever runtime
-        // is still present on a best-effort basis.
         self.reserve_chat_lifecycle_slot()?;
         let Some(finished) = self.companion.chat.commit_finish(id, generation, state) else {
             return Ok(false);
@@ -102,12 +84,6 @@ impl AuthorityState {
         Ok(true)
     }
 
-    /// Reserves one external lifecycle fact slot before any task mutation.
-    ///
-    /// Checks the four-fact quota, the decided buffer ceiling for the already
-    /// staged chat plus the new fact, and the event-id headroom for the same
-    /// bound. Stale or invalid callers never reach this reservation, so they
-    /// consume no quota.
     pub(in super::super) fn reserve_chat_lifecycle_slot(&self) -> Result<(), ServerError> {
         if self.companion.chat.external_lifecycle_used() >= MAX_EXTERNAL_LIFECYCLE {
             return Err(ServerError::Capacity {
@@ -144,12 +120,6 @@ impl AuthorityState {
         Ok(())
     }
 
-    /// Maps a checked agent plan into the stored companion task shape.
-    ///
-    /// Go-to, mine, place, and terminal-follow steps become stored kinds
-    /// 1..4 through the shared place-block table. The caller stamps the
-    /// deadline: the install seam without timeout minutes keeps zero,
-    /// the runner seam passes the Running-entry deadline.
     pub(in super::super) fn map_chat_plan_to_stored(
         plan: &AgentPlan,
         command: &CommandText,
@@ -182,11 +152,6 @@ impl AuthorityState {
         }
     }
 
-    /// Clears one companion's terminal-scoped runtime and queued envelopes.
-    ///
-    /// Reuses the stop-scoped clearing, then records the exact terminal
-    /// stored task state and failure reason: completed and timed-out keep a
-    /// zero reason while each closed failure maps to its stored reason.
     pub(in super::super) fn clear_finished_companion_runtime(
         &mut self,
         id: CompanionId,

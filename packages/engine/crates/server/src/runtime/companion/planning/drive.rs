@@ -1,10 +1,8 @@
 use super::*;
 
 impl CompanionPlanLoop {
-    /// One tick-boundary pass. See the module docs for the order. An
-    /// authority (settled-read) failure anywhere in the pass propagates
-    /// unchanged as the outer error: it is never converted into a
-    /// per-companion failure and no companion is dropped because of it.
+    /// Runs one tick-boundary pass. Authority (settled-read) failures propagate
+    /// unchanged without failing or dropping individual companions.
     pub fn drive(
         &mut self,
         state: &mut AuthorityState,
@@ -12,7 +10,6 @@ impl CompanionPlanLoop {
         pending_paths: &mut PendingCompanionPaths,
         ports: CompanionPlanningPorts<'_>,
     ) -> Result<CompanionPlanningReport, ServerError> {
-        // Settle memory before the planner drains the shared Agent handle.
         let mut report = CompanionPlanningReport {
             memory_commits_settled: self.poll_memory_commits(
                 state,
@@ -24,9 +21,6 @@ impl CompanionPlanLoop {
             ..Default::default()
         };
 
-        // Apply planner outcomes: poll once, then settle every outcome at
-        // this tick boundary. Failures the host already classified finish
-        // only their own companion's current task.
         self.host
             .drain_outcomes(ports.agent, ports.snapshots, ports.clock)?;
         for failure in self.host.take_failures() {
@@ -50,9 +44,6 @@ impl CompanionPlanLoop {
             )?;
         }
 
-        // Install: rebuild each outcome companion's current world first.
-        // A settled-read failure aborts the whole pass unchanged, before
-        // any companion is installed, failed, or dropped.
         let mut worlds = std::collections::BTreeMap::new();
         for companion in self.host.outcome_companions() {
             if let Ok(world) = state.companion_current_world(companion)? {
@@ -63,9 +54,7 @@ impl CompanionPlanLoop {
         let install_report = self
             .host
             .install_each(state.next_tick(), lease_fence, &worlds);
-        // Dialogue lane: publish speech for non-terminal lines.
         report.dialogue_lines = self.publish_dialogue_lines(state, &install_report.lines)?;
-        // Memory lane: accept terminal reservations and submit Commit RPCs.
         let (reserved, submitted) = self.accept_memory_reservations(
             ports.agent,
             ports.client,
@@ -76,8 +65,6 @@ impl CompanionPlanLoop {
         )?;
         report.memory_reserved = reserved;
         report.memory_commits_submitted = submitted;
-        // The host's first-action envelopes are deliberately not
-        // submitted: the task runner below owns all movement.
         report.ignored_first_actions = install_report.envelopes.len();
         for installed in self.host.take_installed() {
             let Some(tracked) = self.tracked.get(&installed.companion).copied() else {
@@ -127,9 +114,6 @@ impl CompanionPlanLoop {
                     TaskFailure::PlannerUnavailable,
                 )?,
                 InstallReject::StaleIdentities => {
-                    // Identity mismatch: the gate is released and only
-                    // this companion's task fails, so it can never wedge
-                    // the way a silently discarded outcome would.
                     self.host
                         .clear_plan_gate(rejection.companion, rejection.attempt);
                     finish_failed(
@@ -143,14 +127,8 @@ impl CompanionPlanLoop {
             }
         }
 
-        // Expire and run installed tasks; path outcomes from this pass
-        // land no earlier than the next one.
         report.actions = drive_companion_runners(state, pending_paths)?;
 
-        // Dispatch new planning. Chat promotion runs first at its place
-        // in the order, so a task finished above can hand its slot to
-        // the next FIFO command in this same pass. Idle dialogue follows
-        // planning (Go dispatchIdleDialogues).
         state.prepare_companion_chat()?;
         for &companion in companions {
             if self.tracked.contains_key(&companion) || self.host.plan_inflight(companion) {
@@ -165,7 +143,6 @@ impl CompanionPlanLoop {
             if current.phase != CompanionChatPhase::Queued {
                 continue;
             }
-            // An inactive body keeps the task queued for a later pass.
             let Some(taken) = state.take_companion_chat_planning(companion)? else {
                 continue;
             };

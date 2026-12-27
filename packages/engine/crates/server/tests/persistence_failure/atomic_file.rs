@@ -1,5 +1,3 @@
-//! Real standalone files exercise the publication and durability boundaries.
-
 use domain::PlayerId;
 use server::contracts::{
     IoFaultPoint, LoadedValue, Operation, OwnedSnapshot, SaveKey, SaveUrgency, SaveValue,

@@ -1,27 +1,4 @@
 //! Sessionless companion candidate ingress.
-//!
-//! This module owns validation and bounded queue reservation for the
-//! separately typed `CompanionActionEnvelope`. Every candidate is checked
-//! field by field against the companion's frozen active-task gate
-//! (companion, request, run, snapshot, digest, generation, attempt), then
-//! against the authoritative source tick, then as a whole payload, and
-//! only a fully valid candidate reserves an inbox slot and an arrival
-//! index. The expected values mirror the Go authority: the bounded
-//! non-blocking companion inbox with `companion.MaxActive` slots
-//! (`packages/server/sim/runtime/companion_action.go` and
-//! `action_inbox_test.go`), the per-field planning-identity comparison in
-//! `validCompanionPlanningIdentity`
-//! (`packages/server/server/companion_manager.go`), and the plan target
-//! vertical bound in `validPlanBlockY`
-//! (`packages/shared/companion/plan_types.go`).
-//!
-//! A refusal leaves the pending queue, the arrival counter, and every
-//! other companion's gate untouched: there is no partial reservation, so
-//! an invalid candidate can never clear another in-flight gate. The module
-//! performs no world mutation, no tick work, and no I/O; revalidating the
-//! current world, target, range, and resources at the tick boundary stays
-//! with the action executor. The endpoint rewires its intake scaffold to
-//! this provider at the common transport integration node.
 
 use domain::CompanionId;
 
@@ -30,43 +7,23 @@ use super::contracts::{
     ServerError, SnapshotId,
 };
 
-/// World vertical bound `[MIN_WORLD_Y, MAX_WORLD_Y)` from the domain
-/// section rule; the domain keeps the constants private, so the ingress
-/// restates the frozen values it validates against.
 const MIN_WORLD_Y: i32 = -64;
 const MAX_WORLD_Y: i32 = 320;
 
-/// Pending-candidate ceiling for the whole ingress, mirroring the Go
-/// `companion.MaxActive` inbox bound: the fifth pending candidate is
-/// refused without consuming an arrival index.
+/// Pending-candidate ceiling across all companions; overflow refuses without consuming an arrival index.
 pub const INBOX_CAPACITY: usize = 4;
 
 mod seal {
-    /// Imposter barrier for [`super::SessionlessCandidate`]: outside
-    /// crates cannot name this trait, so the sessionless implementer set
-    /// is closed here.
     pub trait Seal {}
 }
 
-/// Type-level proof that a candidate carries no human-session handle.
-///
-/// The only implementer is the sessionless `CompanionActionEnvelope`, so
-/// an admission path typed over this trait can never accept a
-/// `SessionKey`: a forged human session is unconstructible by type rather
-/// than refused by a runtime check.
+/// Sealed marker proving a candidate carries no human-session handle.
 pub trait SessionlessCandidate: seal::Seal {}
 
 impl SessionlessCandidate for CompanionActionEnvelope {}
 impl seal::Seal for CompanionActionEnvelope {}
 
-/// The frozen provenance a dispatch holds for one companion's active task.
-///
-/// The fields stay private so a gate can only be built through
-/// [`CompanionTaskGate::try_new`], which refuses the empty-digest and
-/// zero-generation/attempt shapes the Go identity check refuses. At
-/// admission the ingress compares every candidate provenance field against
-/// this record, the way the Go tick compares a worker result against the
-/// identity it froze at dispatch.
+/// Frozen provenance for one companion's active task.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct CompanionTaskGate {
     companion_id: CompanionId,
@@ -79,11 +36,7 @@ pub struct CompanionTaskGate {
 }
 
 impl CompanionTaskGate {
-    /// Freezes one active-task gate.
-    ///
-    /// The digest must be nonzero and the generation and attempt positive:
-    /// these are the same preconditions the Go
-    /// `validCompanionPlanningIdentity` applies to the frozen identity.
+    /// Freezes an active-task gate; requires a nonzero digest and positive generation and attempt.
     #[allow(clippy::too_many_arguments)]
     pub fn try_new(
         companion_id: CompanionId,
@@ -144,23 +97,14 @@ impl CompanionTaskGate {
     }
 }
 
-/// One pending candidate and the arrival index its receipt returned.
-///
-/// The index is kept beside the envelope so the tick-bound consumer can
-/// order and correlate candidates with the receipts already handed out.
-/// Arrival ordering across companions is first-come in the pending vector.
+/// One pending candidate paired with its monotonic arrival index.
 #[derive(Clone, Debug, PartialEq)]
 pub struct QueuedCandidate {
     pub arrival_index: u64,
     pub envelope: CompanionActionEnvelope,
 }
 
-/// Bounded sessionless candidate inbox with a server-owned arrival index.
-///
-/// The queue holds at most [`INBOX_CAPACITY`] candidates across all
-/// companions, exactly like the Go companion inbox. Admission validates
-/// provenance, source tick, and the whole payload before reserving
-/// anything, and a refusal reserves neither slot nor index.
+/// Bounded sessionless candidate inbox holding at most [`INBOX_CAPACITY`] candidates.
 pub struct CompanionIngress {
     pending: Vec<QueuedCandidate>,
     next_arrival: u64,
@@ -184,17 +128,11 @@ impl CompanionIngress {
         })
     }
 
-    /// Number of pending candidates currently holding inbox slots.
     pub fn pending(&self) -> usize {
         self.pending.len()
     }
 
-    /// Admits one candidate against a companion's active-task gate.
-    ///
-    /// The gate must be the one frozen for this candidate's companion;
-    /// every provenance field, the source tick, and the whole payload are
-    /// validated before the capacity rule, so an over-capacity-but-invalid
-    /// candidate reports its real defect. A refusal changes nothing.
+    /// Validates provenance, source tick, and payload before capacity; refusals mutate nothing.
     pub fn admit(
         &mut self,
         gate: &CompanionTaskGate,
@@ -212,8 +150,6 @@ impl CompanionIngress {
             });
         }
         let arrival_index = self.next_arrival;
-        // The counter is monotonic and never reuses an index; exhaustion is
-        // refused before any state changes.
         let next = arrival_index.checked_add(1).ok_or(ServerError::Capacity {
             resource: Resource::Arrivals,
             limit: usize::MAX,
@@ -227,20 +163,11 @@ impl CompanionIngress {
         Ok(CompanionReceipt::new(tick, arrival_index))
     }
 
-    /// Takes every pending candidate in arrival order.
-    ///
-    /// The tick-bound consumer drains the inbox; draining keeps the
-    /// arrival counter monotonic so indices are never reused.
+    /// Drains all pending candidates in arrival order while keeping arrival indices monotonic.
     pub fn drain(&mut self) -> Vec<QueuedCandidate> {
         std::mem::take(&mut self.pending)
     }
 
-    /// Compares every provenance field against the frozen gate.
-    ///
-    /// This is the Rust mirror of the Go per-field planning-identity
-    /// check: a single boolean match cannot replace the individual field
-    /// refusals, and a candidate whose source tick names a tick after the
-    /// current authority tick is refused as mis-correlated.
     fn validate_provenance(
         &self,
         gate: &CompanionTaskGate,
@@ -288,15 +215,6 @@ impl CompanionIngress {
         Ok(())
     }
 
-    /// Refuses a repeated private request/generation/attempt tuple while
-    /// the original candidate is pending.
-    ///
-    /// The duplicate check is the tuple, not the request id alone: a new
-    /// request for the same task generation is a fresh candidate, while a
-    /// repeated tuple is the same candidate arriving twice. The scan is
-    /// bounded by the pending inbox; after a drain, identity is enforced
-    /// again at the tick boundary, so no unbounded admission history is
-    /// kept here.
     fn refuse_duplicate(&self, candidate: &CompanionActionEnvelope) -> Result<(), ServerError> {
         if self.pending.iter().any(|queued| {
             let envelope = &queued.envelope;
@@ -312,13 +230,6 @@ impl CompanionIngress {
     }
 }
 
-/// Validates the whole candidate payload.
-///
-/// The envelope fields are public, so a raw struct literal can bypass the
-/// frozen `CompanionActionEnvelope::try_new`; the same constructor is
-/// rerun here so admission enforces its structural rules on every path,
-/// and the mine/place target is bound to the world vertical range the Go
-/// plan validator applies.
 fn validate_payload(candidate: &CompanionActionEnvelope) -> Result<(), ServerError> {
     let _ = CompanionActionEnvelope::try_new(
         candidate.companion_id,

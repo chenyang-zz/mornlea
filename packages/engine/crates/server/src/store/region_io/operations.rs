@@ -20,7 +20,6 @@ impl RegionIo {
         match OpenOptions::new().read(true).write(true).open(path) {
             Ok(file) => {
                 owner.file = Some(file);
-                // A prior owner may have left the bank or name unsynced.
                 owner.bank_uncertain = true;
                 owner.parent_uncertain = true;
             }
@@ -99,7 +98,6 @@ impl RegionIo {
         cancel.check()?;
         self.ensure_view()?;
         self.repair_parent()?;
-        // Validation and duplicate arbitration complete before the first payload byte.
         let mut pending: BTreeMap<usize, (ChunkSave, Vec<u8>, bool)> = BTreeMap::new();
         for save in saves {
             let (owner, slot) = region_for(save.key);
@@ -120,7 +118,6 @@ impl RegionIo {
                 }
             }
         }
-        // A superseded lower revision cannot veto the selected highest value.
         if pending.values().any(|(_, _, conflicting)| *conflicting) {
             return Err(corrupt());
         }
@@ -144,7 +141,6 @@ impl RegionIo {
             }
             writes.push((slot, save, payload));
         }
-        // An older bank may still be durable and reference sectors we would reuse.
         if self.bank_uncertain && !saves.is_empty() {
             self.sync_bank()?;
         }
@@ -195,7 +191,6 @@ impl RegionIo {
                 .sync_all()
         })?;
         cancel.check()?;
-        // From this point cancellation cannot unwind a potentially published bank.
         self.standby = self.bank.take();
         self.bank_uncertain = true;
         let inactive = 1 - self.active;
@@ -245,8 +240,6 @@ impl RegionIo {
         self.io
             .boundary(IoFaultPoint::TempWrite, IoPhase::Before)
             .map_err(|e| io_error(Operation::Replace, e))?;
-        // Copy one bounded payload at a time; a full region must not be
-        // retained in worker memory during compaction.
         for (slot, entry) in next.entries.iter_mut().enumerate() {
             if entry.offset_sector == 0 {
                 continue;
@@ -283,7 +276,6 @@ impl RegionIo {
             .boundary(IoFaultPoint::TempWrite, IoPhase::After)
             .map_err(|e| io_error(Operation::Replace, e))?;
         self.sync_temp(&mut temporary)?;
-        // The temporary descriptor is consumed once; no replacement follows a close failure.
         self.io
             .close(temporary)
             .map_err(|e| io_error(Operation::Close, e))?;
@@ -291,8 +283,6 @@ impl RegionIo {
         self.file()?
             .sync_all()
             .map_err(|e| io_error(Operation::Sync, e))?;
-        // The canonical descriptor is about to be consumed. A failed reopen
-        // must never pair the replacement file with the old allocation view.
         self.bank = None;
         self.standby = None;
         let canonical = self.file.take().ok_or(closed())?;

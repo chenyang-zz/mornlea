@@ -1,4 +1,3 @@
-//! Source mining suspension through actual held input and lifecycle commands.
 use super::*;
 
 fn held_mining() -> Command {

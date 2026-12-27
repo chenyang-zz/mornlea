@@ -1,24 +1,4 @@
 //! Serial authoritative tick reducer.
-//!
-//! One tick owns one ordered dispatch. The endpoint claims the tick, then
-//! this reducer drains the mailbox, seeds residents and logins into the
-//! overlay, feeds every accepted provider in the frozen Go order, commits
-//! the viewer and resident overlays with retired-session pruning on the
-//! viewer leg, and delivers successful normal ticks once. Final execution
-//! uses the same engine without delivery. The replay order suite pins the
-//! dispatch call sequence per function below, so a swapped row fails loudly;
-//! keep provider call sites spelled as plain provider paths.
-//!
-//! The context holds the only mutable authority borrow for the whole
-//! dispatch, so authority writes happen exclusively before construction
-//! (mailbox drain, companion feed, login scan) and after the context drops
-//! (viewer and resident commits, publication delivery). The context also owns
-//! input-acknowledgment bookkeeping before semantic control validation.
-//! A mid-tick viewer commit would be
-//! observationally void: providers read the staged overlay, and the closing
-//! commit replaces the full set. A hard failure fences the authority and
-//! stops successful advancement. Accepted partial writes retain ownership
-//! without claiming whole-tick rollback or a fresh durable capture.
 
 use std::collections::BTreeSet;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -58,18 +38,9 @@ use interaction::{per_actor, route_door, route_interaction};
 mod interest;
 use interest::{active_keys, active_players, dimension_counters, mining_actors, projectile_scopes};
 
-/// Companion intake drained per tick. The ingress ceiling owns the bound;
-/// this names the reducer's share of it.
 const COMPANION_FEED: usize = 4;
-/// Chunk-column radius around each active player for the shared active-key
-/// set. Eight players cap the set at two hundred columns structurally.
 const ACTIVE_KEY_RADIUS: i32 = 2;
-/// Projectile scope radius per active player. This fixed simulation radius is
-/// independent of per-session subscription wanted: flights use this bound
-/// while publication uses each session's declared view distance clamped to
-/// the server view bound.
 const PROJECTILE_SCOPE_RADIUS: u64 = 2;
-/// One flight scope per online player.
 const MAX_SCOPES: usize = MAX_PLAYERS as usize;
 
 const SIX_NEIGHBORS: [(i32, i32, i32); 6] = [
@@ -81,7 +52,6 @@ const SIX_NEIGHBORS: [(i32, i32, i32); 6] = [
     (0, 0, -1),
 ];
 
-/// One frozen provider call: the context plus its exact call record.
 type ProviderCall = fn(&mut TickContext<'_>, RuleCall<'_>) -> Result<PhaseReport, ServerError>;
 
 #[cfg(test)]
@@ -116,7 +86,6 @@ impl FinalReducer for AuthoritativeFinalReducer {
     }
 }
 
-/// Runs the final authoritative tick with the host's frozen configured budget.
 pub(crate) struct ConfiguredFinalReducer(pub(crate) TickBudget);
 
 impl FinalReducer for ConfiguredFinalReducer {
@@ -156,12 +125,10 @@ enum TickCompletion<'a> {
     },
 }
 
-/// Trusted errors and unwinds retain the same authority failure across both halves.
 pub(crate) fn tick_fence<T>(
     state: &mut AuthorityState,
     action: impl FnOnce(&mut AuthorityState) -> Result<T, ServerError>,
 ) -> Result<T, ServerError> {
-    // Native aborts and undefined behavior remain outside the Rust unwind boundary.
     match catch_unwind(AssertUnwindSafe(|| action(state))) {
         Ok(Ok(value)) => Ok(value),
         Ok(Err(error)) => Err(state.fail_tick(error)),
@@ -171,7 +138,6 @@ pub(crate) fn tick_fence<T>(
     }
 }
 
-/// Original settled reducer output, before projection, delivery and save observation.
 pub(crate) struct ReducedTick {
     pub(crate) tick: u64,
     hits: Vec<domain::RoutedEvent>,

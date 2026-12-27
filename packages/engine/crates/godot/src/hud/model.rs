@@ -1,4 +1,3 @@
-//! Presentation values. No knowledge of sessions, transport or family names.
 use super::paint::{
     context::{Context, Mode, SpectatorMenu},
     meters::{BubblePop, Pulse, Vitals},
@@ -235,7 +234,6 @@ impl Hud {
     }
 }
 
-// Transient animation time is local. It never advances gameplay or changes selection.
 #[derive(Default)]
 pub(super) struct Effects {
     pub pop: [f32; HOTBAR_SLOTS + 1],
@@ -311,7 +309,6 @@ impl Effects {
             || self.pop.iter().any(|t| *t > 0.)
     }
 
-    // Horizon advances the opacity by one discrete step per 20 Hz tick.
     pub fn caption_alpha(&self) -> f32 {
         ((self.name_left * 20.).round() * 25.6).floor().min(255.) / 255.
     }

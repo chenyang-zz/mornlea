@@ -1,4 +1,3 @@
-//! Complete companion startup and prepared resident changes exercise the actual authority owner.
 #[path = "source_companion_memory.rs"]
 mod memory;
 #[path = "source_companion_memory_agent.rs"]
@@ -259,7 +258,6 @@ fn acknowledge(state: &mut AuthorityState, snapshots: Vec<OwnedSnapshot>) {
     });
     assert!(report.errors.is_empty());
 }
-// Prepared liveness allows the actual planning take while keeping physics out of raw-state controls.
 fn take_planning_without_body_change(state: &mut AuthorityState) {
     let mut residents = state.residents();
     residents.actors[0].lifecycle = ActorLifecycle::Active;
@@ -909,7 +907,6 @@ mod actual_disk {
         disk.close().unwrap();
     }
 
-    // The hook fails one real companion temporary-file sync, never replacing the disk backend.
     struct FailOnce {
         armed: std::sync::Arc<std::sync::atomic::AtomicBool>,
         attempts: std::sync::Arc<std::sync::Mutex<Vec<Vec<u8>>>>,

@@ -1,9 +1,3 @@
-//! `save.companion`: the companion aggregate save (`companions.ai`).
-//!
-//! The envelope carries a 16-byte agent namespace plus per-record lifecycle
-//! metadata. Records are written in strictly ascending ID order. The CRC-32C
-//! covers the revision, count, payload length, and payload.
-
 use crate::bytes::{ByteReader, SliceWriter};
 use crate::crc32c::crc32c_join;
 use crate::error::{StorageError, StorageResult, corrupt};
@@ -53,7 +47,6 @@ pub const MAX_SUMMARY_BYTES: usize = 2_048;
 
 const TASK_COMMAND_PREFIX_LENGTH: usize = 2;
 const SUMMARY_PREFIX_LENGTH: usize = 2;
-/// Byte length of a `go_to`/`mine` step (kind + three int32 coordinates).
 const PLAN_STEP_LENGTH: usize = 13;
 
 const FLAG_ACTIVE: u8 = 1 << 0;
@@ -102,9 +95,6 @@ pub struct CompanionBody {
 }
 
 /// Lifecycle and memory metadata associated with one body record.
-///
-/// An active record keeps a full recovery mirror; an inactive one keeps only a
-/// tombstone operation. The codec validates the two shapes as disjoint sets.
 #[derive(Clone, Debug, PartialEq)]
 pub struct StoredCompanionLifecycle {
     pub id: PlayerId,
@@ -117,10 +107,6 @@ pub struct StoredCompanionLifecycle {
 }
 
 /// One persisted task payload.
-///
-/// The plan's model summary and generation are deliberately not persisted: a
-/// plan summary is free model text rather than a task fact, and generation
-/// only discards stale in-flight worker results.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct StoredCompanionTask {
     pub command: String,

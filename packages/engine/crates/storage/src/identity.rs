@@ -1,9 +1,3 @@
-//! Player identity shared by the entity save families.
-//!
-//! The raw sixteen bytes stay a format value, including the all-zero sentinel
-//! hostile saves use for an absent target. Current UUIDv4 admission is owned
-//! by `domain` and is reached only through the checked conversions.
-
 use crate::error::{StorageResult, corrupt};
 
 /// A stable UUIDv4 player identifier.
@@ -27,10 +21,6 @@ impl PlayerId {
     }
 
     /// Reports whether the domain player constructor accepts these bytes.
-    ///
-    /// The version and variant masks live in `domain`. This wrapper
-    /// does not repeat them, and it does not invent an absent domain identity
-    /// for the all-zero format sentinel.
     pub fn is_valid(&self) -> bool {
         domain::PlayerId::try_from_bytes(self.0).is_ok()
     }

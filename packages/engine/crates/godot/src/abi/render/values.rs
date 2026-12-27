@@ -37,7 +37,6 @@ pub(super) fn opt_vec3(values: Option<[f64; 3]>) -> BoundaryValue {
     values.map_or(BoundaryValue::Null, vec3)
 }
 
-/// Renders the block-position triple.
 pub(super) fn block_pos(position: domain::BlockPos) -> BoundaryValue {
     BoundaryValue::fields([
         ("x", BoundaryValue::Int(i64::from(position.x()))),
@@ -46,7 +45,6 @@ pub(super) fn block_pos(position: domain::BlockPos) -> BoundaryValue {
     ])
 }
 
-/// Renders one item stack by its public parts.
 pub(super) fn stack(value: &ItemStack) -> BoundaryValue {
     BoundaryValue::fields([
         ("item", BoundaryValue::Int(i64::from(value.item()))),
@@ -62,7 +60,6 @@ pub(super) fn stacks(values: &[ItemStack]) -> BoundaryValue {
     BoundaryValue::List(values.iter().map(stack).collect())
 }
 
-/// Renders the container reference parts.
 pub(super) fn container_ref(reference: ContainerRef) -> BoundaryValue {
     BoundaryValue::fields([
         (
@@ -115,7 +112,6 @@ pub(super) fn terrain_key(key: &::client::preparation::TerrainKey) -> BoundaryVa
     }
 }
 
-/// Renders the player-control payload (the F1 public parts).
 pub(super) fn player_control(control: &PlayerControl) -> BoundaryValue {
     let movement = control.movement();
     let look = control.look();
@@ -156,7 +152,6 @@ pub(super) fn pose(pose: &::client::presentation::Pose) -> BoundaryValue {
     ])
 }
 
-/// Renders the inventory view union.
 pub(super) fn inventory_view(view: &InventoryUiView) -> BoundaryValue {
     match view {
         InventoryUiView::Inventory(state) => BoundaryValue::tagged(
@@ -233,7 +228,6 @@ pub(super) fn inventory_view(view: &InventoryUiView) -> BoundaryValue {
     }
 }
 
-/// Renders the world view union.
 pub(super) fn world_view(view: &WorldUiView) -> BoundaryValue {
     match view {
         WorldUiView::Environment(state) => BoundaryValue::tagged(
@@ -341,7 +335,6 @@ pub(super) fn observation_key(observation: &::client::contracts::ObservationKey)
     ])
 }
 
-/// Renders the chat body union by its closed variants.
 pub(super) fn chat_body(body: &ChatBody) -> BoundaryValue {
     fn speaker(
         companion: &domain::CompanionSpeaker,
@@ -392,7 +385,6 @@ pub(super) fn chat_body(body: &ChatBody) -> BoundaryValue {
     }
 }
 
-/// Renders the task state union.
 pub(super) fn task_state(state: &TaskState) -> BoundaryValue {
     match state {
         TaskState::Failed(reason) => {

@@ -11,9 +11,6 @@ fn stack(item: u16, count: u8) -> ItemStack {
     }
 }
 
-/// Full-grid recovery credits every cell in slot order and returns the
-/// grid to the personal size, so death settlement can drop the credited
-/// pack through the ordinary per-slot discipline.
 #[test]
 fn repack_all_credits_nine_cells_and_restores_personal() {
     let mut before = InventoryRecord::empty();
@@ -30,9 +27,6 @@ fn repack_all_credits_nine_cells_and_restores_personal() {
     assert_eq!(after.slots[2], stack(37, 5));
 }
 
-/// A pack with no room anywhere refuses the whole recovery instead of
-/// crediting part of the grid: the caller keeps every cell and retries
-/// on a later tick.
 #[test]
 fn repack_all_refuses_whole_when_pack_is_full() {
     let mut before = InventoryRecord::empty();
@@ -42,8 +36,6 @@ fn repack_all_refuses_whole_when_pack_is_full() {
     assert!(repack_all(before).is_none());
 }
 
-/// An empty grid always repacks: only the size returns to personal while
-/// the pack passes through untouched.
 #[test]
 fn repack_all_empty_grid_only_resets_size() {
     let mut before = InventoryRecord::empty();

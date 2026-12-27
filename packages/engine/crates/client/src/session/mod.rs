@@ -1,15 +1,3 @@
-//! The C1 session seam: the confirmed mirror contract and the provider
-//! module roots.
-//!
-//! This module owns the shared session types every session provider consumes.
-//! The confirmed mirror is a checked, read-only-by-contract value: it
-//! privately owns the epoch, revision, session phase and the separate world,
-//! actor, inventory and world-UI confirmed stores. Only the mirror provider
-//! commits a validated complete observation and increments the revision; the
-//! checked-parts constructor below is the only creation path, so the staging
-//! policy stays inside that owner and no projection can mutate confirmed
-//! state.
-
 pub mod io;
 pub mod lifecycle;
 pub mod login;
@@ -57,7 +45,6 @@ impl WorldConfirmed {
         &self.chunks
     }
 
-    /// The checked constructor surface for staged world entries.
     pub fn with_chunk(mut self, dimension: Dimension, chunk: ChunkPos, revision: u64) -> Self {
         self.chunks.insert(
             (dimension.get(), i64::from(chunk.x()), i64::from(chunk.z())),
@@ -66,7 +53,6 @@ impl WorldConfirmed {
         self
     }
 
-    /// The checked constructor surface for one confirmed chunk removal.
     pub fn remove_chunk(&mut self, dimension: Dimension, chunk: ChunkPos) {
         let key = (dimension.get(), i64::from(chunk.x()), i64::from(chunk.z()));
         self.chunks.remove(&key);
@@ -185,7 +171,6 @@ impl InventoryConfirmed {
             .map(|(reference, revision)| (reference, *revision))
     }
 
-    /// The checked constructor surface for one staged container view.
     pub fn with_container_view(
         mut self,
         reference: ContainerRef,
@@ -195,9 +180,6 @@ impl InventoryConfirmed {
         self
     }
 
-    /// The checked constructor surface for one confirmed container removal:
-    /// the accepted `ContainerClosed` observation removes the view, which is
-    /// what permits a local close tombstone to retire.
     pub fn retire_container(&mut self, reference: &ContainerRef) {
         self.containers.remove(reference);
     }
@@ -232,7 +214,6 @@ impl WorldUiConfirmed {
     }
 }
 
-/// The validated-parts constructor input of one confirmed mirror.
 #[derive(Clone, Debug, PartialEq)]
 pub struct ConfirmedMirrorParts {
     pub epoch: SessionEpoch,

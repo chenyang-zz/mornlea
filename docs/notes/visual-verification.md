@@ -1,6 +1,6 @@
 ---
 doc_id: visual-verification-guide
-doc_revision: 2026-12-24.1
+doc_revision: 2026-12-26.1
 language: en
 counterpart: visual-verification.zh.md
 ---
@@ -8,15 +8,10 @@ counterpart: visual-verification.zh.md
 
 [简体中文](visual-verification.zh.md) · [Evidence index](../../testdata/visual-golden/README.md)
 
-| Evidence | Producer | Comparison | Replace reviewed baselines |
-| --- | --- | --- | --- |
-| World PNGs | Headless `captureScenes` | `make visual-check` | `make visual-update` |
-| Motion GIFs | Tick-by-tick captures | `make visual-check GIFS=1` for human review | `make visual-update` |
+Tracked world PNGs, UI PNGs, and motion GIFs remain preserved under `testdata/visual-golden/` as reference baselines. The legacy Go `captureScenes` producer and `perfcheck` visual comparator have been retired with the Go workspace. Do not edit tracked baselines without a reviewed producer handoff.
 
-World comparisons check peak channel difference and the proportion of changed pixels. Missing images fail comparison. Inspect `*-actual.png` and `*-diff.png` in the output directory selected by `VISUAL_OUT`.
+## Godot CPU pixel checks
 
-`make visual-check SCENES=mining-crack-early,mining-crack-heavy` selects a subset in registry order via `--capture-scenes`. Empty, duplicate and unknown names fail. Subset updates keep the near-ring LOD control and regenerate all motion GIFs.
+Godot visual mappings are recorded in [visual semantics](../../testdata/godot-pilot/visual-semantics.json). For the current CPU-only runtime phase, verify rendered HUD output using the Mesa `llvmpipe` framebuffer check documented in [focused tests](test-quickstart.md).
 
-## Godot pilot
-
-The pilot has [separate mappings](../../testdata/godot-pilot/visual-semantics.json). Compare an existing run with `scripts/godot/visual-compare.sh --run-dir <run-directory>`. The report classifies mapped cases only. Identity validation is separate. The dummy headless renderer provides no GPU pixel evidence. Pixel captures cannot establish audio playback or server correctness.
+The dummy headless renderer provides no GPU pixel evidence. Pixel captures cannot establish audio playback or server correctness.

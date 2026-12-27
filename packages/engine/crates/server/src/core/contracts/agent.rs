@@ -28,8 +28,6 @@ pub struct PlanRequest {
 }
 
 impl PlanRequest {
-    // The leased plan request mirrors the Agent HTTP contract record; fields
-    // are validated as one unit before the request becomes visible.
     #[allow(clippy::too_many_arguments)]
     pub fn try_new(
         leased: LeasedIdentity,

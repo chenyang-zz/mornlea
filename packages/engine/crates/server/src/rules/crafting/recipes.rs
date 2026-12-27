@@ -25,7 +25,6 @@ const fn shaped(
 const _: u16 = ITEM_NONE;
 
 pub(super) const RECIPES: [RecipePattern; 25] = [
-    // RecipeStoneBricks
     shaped(
         2,
         2,
@@ -37,7 +36,6 @@ pub(super) const RECIPES: [RecipePattern; 25] = [
         0,
         true,
     ),
-    // RecipeFurnace
     shaped(
         3,
         3,
@@ -57,7 +55,6 @@ pub(super) const RECIPES: [RecipePattern; 25] = [
         0,
         true,
     ),
-    // RecipeIronBlock
     shaped(
         3,
         3,
@@ -67,7 +64,6 @@ pub(super) const RECIPES: [RecipePattern; 25] = [
         0,
         true,
     ),
-    // RecipeStonePickaxe
     shaped(
         3,
         3,
@@ -87,7 +83,6 @@ pub(super) const RECIPES: [RecipePattern; 25] = [
         131,
         false,
     ),
-    // RecipeIronPickaxe
     shaped(
         3,
         3,
@@ -107,7 +102,6 @@ pub(super) const RECIPES: [RecipePattern; 25] = [
         250,
         false,
     ),
-    // RecipeChest
     shaped(
         3,
         3,
@@ -127,7 +121,6 @@ pub(super) const RECIPES: [RecipePattern; 25] = [
         0,
         true,
     ),
-    // RecipeOakPlanks
     shaped(
         1,
         1,
@@ -137,7 +130,6 @@ pub(super) const RECIPES: [RecipePattern; 25] = [
         0,
         true,
     ),
-    // RecipeLightBlock
     shaped(
         2,
         2,
@@ -149,7 +141,6 @@ pub(super) const RECIPES: [RecipePattern; 25] = [
         0,
         true,
     ),
-    // RecipeStoneHoe
     shaped(
         2,
         3,
@@ -169,7 +160,6 @@ pub(super) const RECIPES: [RecipePattern; 25] = [
         131,
         true,
     ),
-    // RecipeIronHoe
     shaped(
         2,
         3,
@@ -189,7 +179,6 @@ pub(super) const RECIPES: [RecipePattern; 25] = [
         250,
         true,
     ),
-    // RecipeBread
     shaped(
         3,
         1,
@@ -199,7 +188,6 @@ pub(super) const RECIPES: [RecipePattern; 25] = [
         0,
         true,
     ),
-    // RecipeStick
     shaped(
         1,
         2,
@@ -209,7 +197,6 @@ pub(super) const RECIPES: [RecipePattern; 25] = [
         0,
         true,
     ),
-    // RecipeWorkbench
     shaped(
         2,
         2,
@@ -229,7 +216,6 @@ pub(super) const RECIPES: [RecipePattern; 25] = [
         0,
         true,
     ),
-    // RecipeDoor
     shaped(
         2,
         3,
@@ -249,7 +235,6 @@ pub(super) const RECIPES: [RecipePattern; 25] = [
         0,
         true,
     ),
-    // RecipeTorch
     shaped(
         1,
         2,
@@ -259,7 +244,6 @@ pub(super) const RECIPES: [RecipePattern; 25] = [
         0,
         true,
     ),
-    // RecipeBed
     shaped(
         3,
         3,
@@ -279,7 +263,6 @@ pub(super) const RECIPES: [RecipePattern; 25] = [
         0,
         true,
     ),
-    // RecipeWoodenSword
     shaped(
         1,
         3,
@@ -299,7 +282,6 @@ pub(super) const RECIPES: [RecipePattern; 25] = [
         59,
         true,
     ),
-    // RecipeStoneSword
     shaped(
         1,
         3,
@@ -319,7 +301,6 @@ pub(super) const RECIPES: [RecipePattern; 25] = [
         131,
         true,
     ),
-    // RecipeIronSword
     shaped(
         1,
         3,
@@ -339,7 +320,6 @@ pub(super) const RECIPES: [RecipePattern; 25] = [
         250,
         true,
     ),
-    // RecipeBucket
     shaped(
         3,
         2,
@@ -359,7 +339,6 @@ pub(super) const RECIPES: [RecipePattern; 25] = [
         0,
         true,
     ),
-    // RecipeIronHelmet
     shaped(
         3,
         2,
@@ -379,7 +358,6 @@ pub(super) const RECIPES: [RecipePattern; 25] = [
         165,
         true,
     ),
-    // RecipeIronChestplate
     shaped(
         3,
         3,
@@ -399,7 +377,6 @@ pub(super) const RECIPES: [RecipePattern; 25] = [
         240,
         true,
     ),
-    // RecipeIronLeggings
     shaped(
         3,
         3,
@@ -419,7 +396,6 @@ pub(super) const RECIPES: [RecipePattern; 25] = [
         225,
         true,
     ),
-    // RecipeIronBoots
     shaped(
         3,
         2,
@@ -439,7 +415,6 @@ pub(super) const RECIPES: [RecipePattern; 25] = [
         195,
         true,
     ),
-    // RecipeArrow
     shaped(
         1,
         2,

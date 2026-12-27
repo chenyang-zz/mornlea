@@ -1,34 +1,20 @@
-//! Identity, text, and scalar value contracts for `domain`, pinned
-//! against the verified Go baseline.
-//!
-//! The Go oracles are `core.PlayerID.Valid` and `core.NormalizeDisplayName`
-//! for player identities and display names, `companion.ValidateName` for
-//! companion names, and the network chat text validators for the bounded
-//! command and speech slots.
-
 use domain::{
     CommandText, CompanionId, CompanionName, Dimension, DisplayName, DomainError, FiniteVec3,
     HostileId, HotbarSlot, LookAngles, PassiveId, PlayerId, ProjectileId, SpeechText,
 };
 
-/// Canonical UUIDv4 text `00112233-4455-4677-8899-aabbccddeeff` in wire order.
 const VALID_UUID: [u8; 16] = [
     0x00, 0x11, 0x22, 0x33, 0x44, 0x55, 0x46, 0x77, 0x88, 0x99, 0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0xFF,
 ];
 
-/// Same UUID with a non-v4 version nibble (`...-3677-...`).
 const WRONG_VERSION_UUID: [u8; 16] = [
     0x00, 0x11, 0x22, 0x33, 0x44, 0x55, 0x36, 0x77, 0x88, 0x99, 0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0xFF,
 ];
 
-/// Same UUID with a non-RFC-4122 variant nibble (`...-0099-...`).
 const WRONG_VARIANT_UUID: [u8; 16] = [
     0x00, 0x11, 0x22, 0x33, 0x44, 0x55, 0x46, 0x77, 0x00, 0x99, 0xAA, 0xBB, 0xCC, 0xDD, 0xEE, 0xFF,
 ];
 
-/// Sealed helper proving a player identity is its own type: implemented for
-/// `PlayerId` only, so a companion identity cannot reach the player-only
-/// helper without a compile error.
 trait PlayerIdentity {
     fn player_bytes(self) -> [u8; 16];
 }
@@ -39,7 +25,6 @@ impl PlayerIdentity for PlayerId {
     }
 }
 
-/// Sealed helper proving a companion identity is its own type.
 trait CompanionIdentity {
     fn companion_bytes(self) -> [u8; 16];
 }
@@ -90,10 +75,6 @@ fn identity_values_companion_id_shares_the_uuid_rule() {
 
 #[test]
 fn identity_values_player_and_companion_ids_are_distinct_types() {
-    // Each identity has its own inherent byte accessor, and the sealed helper
-    // traits above are implemented for exactly one newtype each, so passing a
-    // companion identity to the player-only helper fails to compile. That is
-    // the compile-time distinction this case pins.
     fn player_bytes<T: PlayerIdentity>(id: T) -> [u8; 16] {
         id.player_bytes()
     }

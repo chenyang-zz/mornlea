@@ -1,14 +1,4 @@
-//! Runtime plumbing for companion path searches.
-//!
-//! The core runner decides at a tick boundary and returns path requests
-//! as effects. This module is the only runtime piece of that loop: it
-//! runs each search over the frozen tick-boundary grid and holds the
-//! outcomes until the caller delivers them to the authority at the
-//! next tick boundary, so a search can never move a companion in the
-//! tick that issued it (the Go asynchronous worker shape). Searches
-//! are bounded by the grid the core built and by the per-companion
-//! single-outstanding rule; an over-send is a hard error, never a
-//! silent queue growth.
+//! Tick-boundary companion path search runner.
 
 use std::collections::BTreeSet;
 
@@ -34,17 +24,14 @@ pub struct PendingCompanionPaths {
 }
 
 impl PendingCompanionPaths {
-    /// An empty holder.
     pub fn new() -> Self {
         Self::default()
     }
 
-    /// Outcomes currently held for the next tick boundary.
     pub fn len(&self) -> usize {
         self.outcomes.len()
     }
 
-    /// Whether nothing is held.
     pub fn is_empty(&self) -> bool {
         self.outcomes.is_empty()
     }
@@ -134,19 +121,14 @@ impl PendingCompanionPaths {
         Ok(())
     }
 
-    /// Drains the held outcomes for delivery at the next tick boundary.
     pub fn take_outcomes(&mut self) -> Vec<CompanionPathOutcome> {
         self.companions.clear();
         std::mem::take(&mut self.outcomes)
     }
 }
 
-/// One assembly pass a later tick loop can call: deliver the outcomes
-/// held from the previous pass to the authority, then run the searches
-/// the authority asks for and hold their outcomes for the next pass.
-/// Movement and interaction actions from the authority pass are returned
-/// untouched;
-/// submitting them to the tick stays with the caller.
+/// Delivers held path outcomes to the authority, runs newly requested searches,
+/// and returns emitted companion actions.
 pub fn drive_companion_runners(
     state: &mut AuthorityState,
     pending: &mut PendingCompanionPaths,
@@ -171,11 +153,7 @@ mod tests {
     }
 
     fn flat_request(companion: CompanionId, goal_x: i32) -> CompanionPathRequest {
-        // Three layers over a 5x1 footprint: solid floor at y=64, air
-        // at y=65 and y=66, so every y=65 cell stands with headroom.
         let size = [5u32, 3, 1];
-        // Kernel order is x-outer, z-middle, y-inner: floor then air
-        // per column.
         let blocks: Vec<u16> = (0..5).flat_map(|_| [1u16, 0, 0]).collect();
         let table = PathBlockTable::from_passable_ids(&[0]).unwrap();
         let grid = PathGrid::try_new(

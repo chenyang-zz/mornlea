@@ -58,7 +58,6 @@ fn reconnect_history_never_enters_live_projection_index() {
         assert!(authority.residents.actors.is_empty());
     }
     let current = login(&mut authority, 1);
-    // Reconnect history never accumulates resident actors.
     assert_eq!(authority.residents.actors.len(), 1);
     assert_eq!(authority.residents.player_slots.len(), 1);
     let events = authority.project_player_updates(5);
@@ -69,9 +68,6 @@ fn reconnect_history_never_enters_live_projection_index() {
     );
 }
 
-/// The slow-receiver retirement runs after the reduced tick returns its
-/// resident loan, so the between-ticks guard admits it and the player's
-/// actor leaves the roster in that same `advance_tick`.
 #[test]
 fn post_commit_slow_receiver_retirement_still_evicts_the_actor() {
     let mut authority = AuthorityState::try_new(

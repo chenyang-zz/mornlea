@@ -1,4 +1,3 @@
-//! Raw source comparisons retain task generation and model text outside the save wire format.
 use super::*;
 use storage::{CompanionBody, Inventory, PlayerId as SaveId, StoredCompanionLifecycle};
 

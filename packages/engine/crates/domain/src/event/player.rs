@@ -1,48 +1,19 @@
-//! The private per-session player publication.
-//!
-//! `PlayerState` is the record an authoritative tick publishes to one session
-//! about its own player: where the body is, how it is doing, and what the
-//! world around it looks like. It is deliberately not a world mirror. The
-//! inventory, crafting, furnace and chest publications are separate records
-//! owned by later nodes, so this aggregate carries no slot array and no
-//! equipped-armor field, and a later node cannot grow it into a second
-//! inventory mirror.
-//!
-//! Every value rule below is the Go `protocol.PlayerState.Validate` rule, so a
-//! record this crate admits is a record the protocol layer admits.
-
 use crate::event::locomotion::{LocomotionState, PlayerPose};
 use crate::identity::DomainError;
 use crate::locations::BlockPos;
 use crate::mining::MINING_DESTROY_DELAY;
 use crate::values::{Dimension, FiniteVec3, LookAngles};
 
-/// Authoritative health maximum, from the Go `core.MaxHealth`.
-///
-/// The combat damage bound reuses it because that is the Go rule, and the
-/// survival health bound reuses it because a player cannot hold more.
 pub(crate) const MAX_HEALTH: u8 = 20;
 
-/// Authoritative oxygen maximum, from the Go `core.MaxOxygenTicks`.
 const MAX_OXYGEN: u16 = 300;
 
-/// Authoritative hunger maximum, from the Go `core.MaxHunger`.
 const MAX_HUNGER: u8 = 20;
 
-/// Authoritative armor-points maximum, from the Go `core.MaxArmorPoints`.
-///
-/// The maximum is deliberately above the current iron set's total so a
-/// higher-tier set has room, which is why the wire bound is this value rather
-/// than the sum of what exists today.
 const MAX_ARMOR_POINTS: u8 = 20;
 
-/// Length of one display day in ticks, from the Go `core.DayLengthTicks`.
-///
-/// The day phase offset has to stay strictly below it: an offset at or above
-/// the day length no longer names a phase inside the cycle it shifts.
 const DAY_LENGTH: u16 = 24000;
 
-/// Published weather kinds.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Weather {
     Clear,
@@ -51,8 +22,7 @@ pub enum Weather {
 }
 
 impl Weather {
-    /// Wraps one raw wire kind, rejecting anything outside the three
-    /// published values.
+    /// Decodes a raw wire weather ID.
     pub fn try_new(id: u8) -> Result<Self, DomainError> {
         match id {
             0 => Ok(Self::Clear),
@@ -62,8 +32,7 @@ impl Weather {
         }
     }
 
-    /// Returns the wire value this kind publishes, from an explicit match
-    /// rather than a discriminant cast.
+    /// Returns the stable wire ID for this weather kind.
     pub fn wire_id(self) -> u8 {
         match self {
             Self::Clear => 0,
@@ -73,7 +42,6 @@ impl Weather {
     }
 }
 
-/// Published seasons.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Season {
     Spring,
@@ -83,8 +51,7 @@ pub enum Season {
 }
 
 impl Season {
-    /// Wraps one raw wire season, rejecting anything outside the four
-    /// published values.
+    /// Decodes a raw wire season ID.
     pub fn try_new(id: u8) -> Result<Self, DomainError> {
         match id {
             0 => Ok(Self::Spring),
@@ -95,8 +62,7 @@ impl Season {
         }
     }
 
-    /// Returns the wire value this season publishes, from an explicit match
-    /// rather than a discriminant cast.
+    /// Returns the stable wire ID for this season.
     pub fn wire_id(self) -> u8 {
         match self {
             Self::Spring => 0,
@@ -107,10 +73,6 @@ impl Season {
     }
 }
 
-/// Body motion of one player at one tick.
-///
-/// The two vectors carry no rule of their own beyond finiteness, which
-/// `FiniteVec3` enforces before the parts exist, so construction is total.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct MotionState {
     position: FiniteVec3,
@@ -118,8 +80,6 @@ pub struct MotionState {
     on_ground: bool,
 }
 
-/// Parts of one motion state: two already-validated vectors and the ground
-/// bit.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct MotionStateParts {
     pub position: FiniteVec3,
@@ -251,11 +211,6 @@ impl MiningState {
     }
 }
 
-/// Survival scalars of one player.
-///
-/// The saturation-zero flag is a presentation hint the authority derives from
-/// its own saturation quantity, which never reaches the wire, so the record
-/// carries the hint and not the quantity.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SurvivalState {
     health: u8,
@@ -265,7 +220,6 @@ pub struct SurvivalState {
     armor_points: u8,
 }
 
-/// Parts of one survival state.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct SurvivalStateParts {
     pub health: u8,
@@ -276,13 +230,7 @@ pub struct SurvivalStateParts {
 }
 
 impl SurvivalState {
-    /// Wraps one survival state, rejecting any scalar above the authoritative
-    /// maximum the Go core publishes for it.
-    ///
-    /// The bounds are the Go `ValidHealth` / `ValidOxygen` / `ValidHunger` and
-    /// armor-point rules, which reject rather than clamp: a wire value outside
-    /// the authoritative domain is a protocol violation, not a value to
-    /// silently fold back into range.
+    /// Rejects health, oxygen, hunger, or armor points above their authoritative maxima.
     pub fn try_new(parts: SurvivalStateParts) -> Result<Self, DomainError> {
         if parts.health > MAX_HEALTH
             || parts.oxygen > MAX_OXYGEN
@@ -321,13 +269,6 @@ impl SurvivalState {
     }
 }
 
-/// World scalars one player observes at one tick.
-///
-/// The absolute world time and the display phase offset are separate fields
-/// because the offset only shifts the presented phase and never writes back
-/// the absolute time. Season progress and temperature are the two full-range
-/// scalars: the Go validator accepts every `u8` and `i8` value, so neither
-/// carries a sub-range rule here.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct WorldState {
     day_phase_offset: u16,
@@ -338,8 +279,6 @@ pub struct WorldState {
     temperature: i8,
 }
 
-/// Parts of one world state. The weather and season are already-validated
-/// enums, so the constructor's only range rule is the day phase offset.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct WorldStateParts {
     pub day_phase_offset: u16,
@@ -351,13 +290,7 @@ pub struct WorldStateParts {
 }
 
 impl WorldState {
-    /// Wraps one world state, rejecting a day phase offset at or above the
-    /// length of one display day.
-    ///
-    /// The bound is exclusive and rejected rather than wrapped: the wire
-    /// carries one authoritative value with no compatibility baggage, so an
-    /// offset outside the cycle is a protocol violation instead of something
-    /// to fold back into range.
+    /// Rejects a day phase offset at or above one full day (`24_000` ticks).
     pub fn try_new(parts: WorldStateParts) -> Result<Self, DomainError> {
         if parts.day_phase_offset >= DAY_LENGTH {
             return Err(DomainError::InvalidDayPhaseOffset);
@@ -397,7 +330,6 @@ impl WorldState {
     }
 }
 
-/// Parts of one player publication.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PlayerStateParts {
     pub server_tick: u64,

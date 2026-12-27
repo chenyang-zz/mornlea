@@ -1,4 +1,3 @@
-//! Temperature variation is independent of the world seed.
 use std::sync::OnceLock;
 
 struct Simplex([u8; 256]);

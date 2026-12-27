@@ -14,9 +14,6 @@ fn login(tag: u8) -> protocol::AdmittedLogin {
     admit_login(LoginStart::decode_inbound(&start.encode().unwrap()).unwrap()).unwrap()
 }
 
-/// The login after the last player slot is a typed player-plane capacity
-/// refusal and answers the frozen server-full code, the same wire answer
-/// the Go host gives for `errHostServerFull` (`LoginServerFull`, value 1).
 #[test]
 fn login_beyond_max_players_answers_server_full() {
     let full = ServerError::Capacity {
@@ -44,9 +41,6 @@ fn login_beyond_max_players_answers_server_full() {
     assert_eq!(LOGIN_SERVER_FULL, 1);
 }
 
-/// The cell-count trample capacity is raised only inside a tick and has
-/// no protocol code; if it ever reached login it would answer the
-/// existing internal-error code, never server-full.
 #[test]
 fn trample_cell_capacity_never_answers_server_full() {
     let error = ServerError::Capacity {

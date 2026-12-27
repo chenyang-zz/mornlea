@@ -1,21 +1,7 @@
-//! Bounded chat intent payload.
-//!
-//! The chat channel carries the player's own text and nothing else. Parsing a
-//! `/warp` namespace, resolving an `@name` companion address, deciding whether
-//! a task stops, and queueing the result are authority decisions over the
-//! session and the companion set, so none of them belongs to a payload the
-//! client constructs. Keeping them out is what lets the text be retained
-//! verbatim: a mention that the authority later rejects still has to reach it
-//! exactly as typed.
-
 use crate::identity::DomainError;
 use crate::text::CommandText;
 
-/// One chat intent: the player's bounded command text, retained verbatim.
-///
-/// Live chat requires canonical text even when a source-valid saved task
-/// instruction is available. Construction checks that context without trimming.
-/// Chat carries no sequence and remains independent of sequenced world actions.
+/// Verbatim canonical command text; rejects non-canonical whitespace without trimming.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ChatIntent {
     text: CommandText,

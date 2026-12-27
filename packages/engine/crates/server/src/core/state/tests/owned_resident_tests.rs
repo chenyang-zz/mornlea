@@ -421,7 +421,6 @@ fn chunk_local_observation_compound_failure_restores_empty_owner() {
     assert!(ctx.changed.is_empty());
     assert!(ctx.dirty_chunks.is_empty());
     let tick = ctx.read().tick();
-    // Inject the existing invalid projectile arm after a real accepted block arm.
     rejected_apply(
         &mut ctx,
         vec![RuleEffect::Blocks(BlockTxn::system(

@@ -1,47 +1,6 @@
 //! Workbench crafting: the bench open, whole/partial/quick crafting-view moves, recipe matching
 //! and the atomic output take.
-//!
-//! This provider owns the crafting view and its lifecycle. The view is
-//! grid `0..8` over backpack `9..44` and is counted separately from every
-//! `ContainerRef`: a crafting view is never a container, holds no viewer
-//! lease and never stages a container delta. Ordinary inventory moves
-//! (`MoveInventory` and pack-internal partial moves) stay with the inventory
-//! provider, container views stay with the container provider, and this
-//! module refuses every shape it does not own without effect.
-//!
-//! Mirrored Go rows, each cited at its site:
-//!
-//! - `packages/shared/core/recipe.go` (`recipePattern`, `MatchCraftingGrid`):
-//!   the 25 fixed trimmed shapes with their exact output triples, the
-//!   outer-empty trim that keeps interior holes, the horizontal mirror retry
-//!   only where the recipe flag allows it, and the never-matching vertical
-//!   flip and rotation. The same values are sealed in
-//!   `testdata/runtime-migration/server/capability-inventory.json` under
-//!   `recipes` (source `recipe.go#recipePattern`).
-//! - `packages/shared/core/inventory.go` (`Inventory.AddStack`,
-//!   `ConsumeRecipe`): the four-phase stable insertion order the output
-//!   credit and every repack rehearsal share, and the stricter consume pass
-//!   that refuses residue and durability materials on top of the match.
-//! - `packages/server/sim/entity/crafting.go` (`applyMoveCraftingStack`,
-//!   `applyTakeCraftingOutput`, `canRepackCrafting`,
-//!   `tryAddPreservingCrafting`, `repackCraftingSlots`, `closeWorkbench`,
-//!   `craftingMoveCommandReasons`, `craftingViewSlot`): the whole-stack view
-//!   move with its unlike-target refusal, the take that matches, consumes
-//!   and credits in one atomic settlement, the repack invariant every
-//!   settlement rehearses, and the close that reclaims the extended cells
-//!   before the grid returns to the personal size.
-//! - `packages/server/sim/entity/tick.go` (`CommandMoveCraftingStack`,
-//!   `CommandTakeCraftingOutput`): the player-command settlement rows whose
-//!   typed admission refusals preserve exact reasons at the actual tick boundary.
-//! - `packages/server/sim/entity/container.go` (`openContainer`): the bench
-//!   arm of the authoritative open ray. The bench is an ordinary block, not
-//!   a container: a settled open widens that player's grid, anchors the hit
-//!   block on the runtime lane and ends any container lease in one atomic
-//!   staging, and the lifecycle pass revalidates the anchor every tick.
-//!
-//! Staging is a whole-record inventory patch, so output insertion, every
-//! input debit and the grid side of a settlement are one atomic staging: a
-//! refused rehearsal stages nothing and the whole view is unchanged.
+
 use domain::items::{
     ITEM_ARROW, ITEM_BED, ITEM_BREAD, ITEM_CHEST, ITEM_COAL, ITEM_COBBLESTONE, ITEM_DOOR,
     ITEM_EMPTY_BUCKET, ITEM_FURNACE, ITEM_GLASS, ITEM_GRAVEL, ITEM_IRON_BLOCK, ITEM_IRON_BOOTS,
@@ -63,17 +22,10 @@ use crate::core::command_outcome::{CommandDisposition, CommandResult};
 use crate::core::interaction::{TargetRayError, cast_target_ray, look_direction};
 use crate::state::{AuthorityReadView, TickContext};
 
-/// Crafting grid cells (`core.CraftingGridSlots`,
-/// `packages/shared/core/recipe.go`).
 const CRAFTING_GRID_SLOTS: usize = 9;
 
 const WORKBENCH_BLOCK: u16 = domain::blocks::WORKBENCH;
 
-/// One trimmed fixed-shape recipe (`core.RecipePattern`,
-/// `packages/shared/core/recipe.go`). Cells stay in the stride-3 layout: the
-/// shape occupies the top-left `width x height` block and the rest is
-/// `ITEM_NONE`, so cell 4 is always the center cell. `mirror` declares the
-/// horizontal-mirror retry; a vertical flip or rotation never matches.
 struct RecipePattern {
     width: usize,
     height: usize,

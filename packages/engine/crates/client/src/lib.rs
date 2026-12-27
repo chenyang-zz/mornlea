@@ -1,20 +1,3 @@
-//! The standalone semantic client core: checked C1 session/input contracts,
-//! C2 family records, the frame validator and the substitution ports.
-//!
-//! This crate is the compile-ready contract landing of the client-core
-//! migration. It owns the frozen public boundary (`ClientCore`,
-//! `ClientEndpoint`, `InputTranslator`, `PreparationPort`), the checked
-//! supporting values, the `PresentationFrame` validator, and the checked
-//! drop-geometry helper. It consumes validated `protocol`
-//! observations and emits owned immutable publications; it never imports the
-//! server implementation, a Godot host, Python, or GPU code, and it adds no
-//! wire decoder of its own: inbound bytes always go through
-//! `protocol::ProtocolCodec::decode_server`.
-//!
-//! Session, mirror, transport, prediction and family projection logic live in
-//! the per-node provider files beneath `session/` and `presentation/`; this
-//! root only declares modules and re-exports the frozen boundary.
-
 #![deny(unsafe_code)]
 
 pub mod contracts;

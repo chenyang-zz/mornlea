@@ -41,7 +41,6 @@ impl BoundedText {
             }
             TextKind::Command => !bytes.is_empty() && bytes.len() <= Self::COMMAND_MAX_BYTES,
             TextKind::Speech => !bytes.is_empty() && bytes.len() <= Self::SPEECH_MAX_BYTES,
-            // An empty target is the cleared local target, not a violation.
             TextKind::Target => bytes.len() <= Self::TARGET_MAX_BYTES,
             TextKind::Control => {
                 scalars <= Self::CONTROL_MAX_SCALARS && bytes.len() <= Self::CONTROL_MAX_BYTES
@@ -97,9 +96,7 @@ impl Pose {
 }
 
 /// A finite look ray from a finite origin through accepted look angles with
-/// a positive finite reach. The reach is bounded by the accepted authority
-/// interaction distance of 6 blocks, the value the pilot's target and input
-/// ray casts share.
+/// a positive finite reach.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct FiniteRay {
     origin: [f64; 3],
@@ -108,7 +105,6 @@ pub struct FiniteRay {
 }
 
 impl FiniteRay {
-    /// The accepted authority interaction distance.
     pub const MAX_REACH: f32 = 6.0;
 
     pub fn try_new(
@@ -143,7 +139,6 @@ impl FiniteRay {
     }
 }
 
-/// The local movement intent beside one confirmed pose.
 #[derive(Clone, Debug, PartialEq)]
 pub struct MovementIntent {
     control: Option<domain::PlayerControl>,
@@ -167,7 +162,6 @@ impl MovementIntent {
     }
 }
 
-/// Why one authoritative correction replayed the journal.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum CorrectionReason {
     AuthoritativeReset,
@@ -175,7 +169,6 @@ pub enum CorrectionReason {
     RejectedInput,
 }
 
-/// One correction: the last input sequence it covers and its reason.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Correction {
     last_input_sequence: u64,
@@ -202,8 +195,6 @@ impl Correction {
     }
 }
 
-/// The outcome of one inventory or placement interaction, with its actual
-/// sequence. Command rejection and placement success are distinct outcomes.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum UiOutcome {
     Rejected {
@@ -215,10 +206,6 @@ pub enum UiOutcome {
     },
 }
 
-/// One task observation: the accepted observation key, the companion it was
-/// addressed to, the restated command and the lifecycle state. There is no
-/// task id, no generation, no progress percentage and no pending/running
-/// wire state, so none can be displayed.
 #[derive(Clone, Debug, PartialEq)]
 pub struct TaskView {
     observation: ObservationKey,
@@ -282,8 +269,6 @@ impl PromptView {
     }
 }
 
-/// The closed inventory UI view set. These variants wrap the accepted checked
-/// domain payloads; no recipe result or equipped-armor field exists here.
 #[derive(Clone, Debug, PartialEq)]
 pub enum InventoryUiView {
     Inventory(InventoryState),
@@ -294,7 +279,6 @@ pub enum InventoryUiView {
     Rejected(domain::CommandRejection),
 }
 
-/// The closed world UI view set.
 pub type EnvironmentView = WorldState;
 
 pub type SurvivalView = SurvivalState;
@@ -308,15 +292,12 @@ pub enum WorldUiView {
     Prompt(Option<PromptView>),
 }
 
-/// A registered audio cue identity. Only the cue ids the measured inventory
-/// registered through its audio source are admitted: the seven pilot cues
-/// (0..=6: UI click, mining complete, eating complete, damage, water splash,
-/// combat hit, snow step).
+/// A registered audio cue identity (0..=6: UI click, mining complete, eating
+/// complete, damage, water splash, combat hit, snow step).
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq, PartialOrd, Ord)]
 pub struct CueId(u16);
 
 impl CueId {
-    /// The highest registered cue id of the measured inventory source.
     pub const MAX_REGISTERED: u16 = 6;
 
     pub fn try_new(value: u16) -> Result<Self, ClientError> {
@@ -365,7 +346,6 @@ impl FinitePositive {
     }
 }
 
-/// The closed resource key set of one lifecycle record's invalidation order.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ResourceKey {
     InputJournal,

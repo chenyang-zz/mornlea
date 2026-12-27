@@ -17,8 +17,6 @@ use super::worker_support::{self, Worker};
 use super::world::ChunkSaveView;
 use protocol::ProtocolCodec;
 
-// Public construction exclusively creates real codec owners; this private seam
-// lets causal tests hold or fault an actual operation without a production bypass.
 trait EncodeOperation: Send {
     fn encode(&mut self, capture: ChunkSaveView) -> Result<EncodedChunkSnapshot, ServerError>;
 }
@@ -35,7 +33,6 @@ struct Command {
 
 type EncodingWorker = Worker<ChunkEncodeRequestId, Command>;
 
-// Large completed records remain whole in the same capped ownership lane.
 #[allow(clippy::large_enum_variant)]
 enum RequestState {
     Queued,
@@ -99,8 +96,6 @@ impl ChunkEncodingPool {
         for mut operation in operations {
             let spawned = EncodingWorker::spawn("chunk-encoding", move |commands| {
                 while let Ok(command) = commands.recv() {
-                    // A CPU failure belongs to this request and must not kill
-                    // the reusable owner or invent a successful encoded result.
                     let expected = command.capture.clone();
                     let result = catch_unwind(AssertUnwindSafe(|| {
                         let encoded = operation.encode(command.capture)?;
@@ -120,7 +115,6 @@ impl ChunkEncodingPool {
             match spawned {
                 Ok(worker) => pool.workers.push(worker),
                 Err(error) => {
-                    // Construction has admitted nothing: prior idle owners can be joined safely.
                     worker_support::disconnect_all(&mut pool.workers);
                     worker_support::join_idle_all(&mut pool.workers);
                     return Err(ServerError::Io {
@@ -366,7 +360,6 @@ impl WorkerLifecycle for ChunkEncodingPool {
 
 impl Drop for ChunkEncodingPool {
     fn drop(&mut self) {
-        // Drop disconnects owners but makes no quiescence or join claim.
         worker_support::disconnect_all(&mut self.workers);
     }
 }

@@ -1,33 +1,3 @@
-//! The passive-mob actor projection.
-//!
-//! This provider turns the passive publications of the committed observation
-//! queue into ordered `actors@1` records: a spawn batch is one upsert per
-//! record in published packet order carrying the typed nonzero identity, the
-//! actual spawn dimension, the exact finite pose, the spawn health and no
-//! transient fields; a state batch is one upsert per record carrying the
-//! pose, the per-tick velocity and the health,
-//! with the dimension resolved from the prevalidated identity resolution the
-//! confirmed mirror recorded; a despawn batch is one remove-only record per
-//! entry whose only surviving payload is the exact vanished/died reason from
-//! the closed wire union. The same identity may spawn again after its
-//! removal, so repeated stable keys across observations are the legal reuse
-//! lifecycle, not a duplicate.
-//!
-//! Ownership boundaries: the projection is pure over the immutable
-//! `ProjectionView` and owns no second mirror, no packet history and no
-//! presentation state. A spawn carries no pitch, no velocity and no
-//! despawn reason because the wire record carries none; a state record
-//! carries no despawn reason; and no lure, drop, attack, hit or death
-//! attribution beyond the wire's own reason byte is ever invented here, so
-//! foreign-shaped observations of other kinds are ignored wholesale: they
-//! belong to their own per-kind providers. A malformed observation identity
-//! — a dimensionless state or despawn record whose prevalidated resolution
-//! is missing, ambiguous or names another identity, a packet that is not a
-//! checked publication, or an observation from another epoch — rejects the
-//! whole projection before any record is returned, so no partial output
-//! exists; the confirmed mirror and the serial family assembler remain the
-//! identity and publication owners.
-
 use domain::{Dimension, Event, PassiveId};
 
 use crate::contracts::{ClientError, FamilyOperation, RecordHeader};
@@ -36,8 +6,6 @@ use crate::presentation::{
     AcceptedObservation, OrderedRecord, ProjectionOrder, ProjectionView, StableRecordKey,
 };
 
-/// Widens one finite f32 publication vector exactly; f32-to-f64 conversion is
-/// exact, so no world coordinate or per-tick delta is rounded or invented.
 fn widened(components: [f32; 3]) -> [f64; 3] {
     [
         f64::from(components[0]),
@@ -46,8 +14,6 @@ fn widened(components: [f32; 3]) -> [f64; 3] {
     ]
 }
 
-/// The stable identity of one passive record: kind, actual dimension and the
-/// typed nonzero identity, never a numeric conversion of the identity.
 fn stable_key(id: PassiveId, dimension: Dimension) -> StableRecordKey {
     StableRecordKey::Actor {
         kind: ActorKind::Passive,
@@ -56,8 +22,6 @@ fn stable_key(id: PassiveId, dimension: Dimension) -> StableRecordKey {
     }
 }
 
-/// The rebased coherent candidate header of one record, preserving the
-/// observation's own optional source tick exactly.
 fn header(
     view: &ProjectionView<'_>,
     source_tick: Option<u64>,
@@ -71,12 +35,6 @@ fn header(
     )
 }
 
-/// Resolves the confirmed dimension of one dimensionless state or despawn
-/// record against the observation's prevalidated identity resolution.
-///
-/// Exactly one matching live resolution must name the passive identity:
-/// none is an orphan, more than one is ambiguous, and both reject the whole
-/// projection instead of guessing a dimension the mirror never confirmed.
 fn resolved_dimension(
     observation: &AcceptedObservation,
     id: PassiveId,
@@ -93,20 +51,12 @@ fn resolved_dimension(
     Ok(dimension)
 }
 
-/// The checked packet record ordinal of one batch entry; a checked
-/// conversion never truncates silently.
 fn ordinal(index: usize) -> Result<u32, ClientError> {
     u32::try_from(index).map_err(|_| ClientError::Capacity)
 }
 
 /// Projects the passive records of one immutable view, in actual source
 /// order: observation key first, then the packet record ordinal.
-///
-/// Order is never reconstructed from the optional source tick — equal,
-/// absent or backwards ticks keep the observation and packet order — nor
-/// from the rebased parent revision. The serial actor family assembler
-/// consumes these envelopes, validates remove-before-reuse and strips the
-/// envelope when the unchanged record vector is emitted.
 pub fn project_passive(
     view: &ProjectionView<'_>,
 ) -> Result<Vec<OrderedRecord<ActorRecord>>, ClientError> {
@@ -114,8 +64,6 @@ pub fn project_passive(
     for observation in view.observations() {
         let key = *observation.key();
         if key.epoch() != view.frame_epoch() {
-            // An observation from another epoch never enters this frame,
-            // exactly as the confirmed mirror refuses old epochs.
             return Err(ClientError::StaleEpoch);
         }
         let event =
@@ -131,8 +79,6 @@ pub fn project_passive(
                         ActorDimension::Known(record.dimension()),
                         Some(widened(record.position().get())),
                         Some(f64::from(record.yaw())),
-                        // The passive spawn publication carries no pitch and
-                        // no velocity.
                         None,
                         None,
                         Some(ActorDetail::Passive {
@@ -164,7 +110,6 @@ pub fn project_passive(
                         ActorDimension::Known(dimension),
                         Some(widened(record.position().get())),
                         Some(f64::from(record.yaw())),
-                        // The passive publication carries no pitch.
                         None,
                         Some(widened(record.velocity().get())),
                         Some(ActorDetail::Passive {
@@ -210,7 +155,6 @@ pub fn project_passive(
                     )?);
                 }
             }
-            // Every other publication belongs to another per-kind provider.
             _ => {}
         }
     }

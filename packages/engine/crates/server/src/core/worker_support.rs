@@ -1,5 +1,3 @@
-//! Shared bounded owner-thread lifecycle for off-tick CPU work.
-
 use std::io;
 use std::sync::mpsc::{self, Receiver, SyncSender};
 use std::thread::{self, JoinHandle};
@@ -36,8 +34,6 @@ pub(super) fn disconnect_all<RequestId, Command>(workers: &mut [Worker<RequestId
     }
 }
 
-/// Construction has admitted no work, so disconnected owners must be idle and
-/// can be joined without a deadline before returning a spawn refusal.
 pub(super) fn join_idle_all<RequestId, Command>(workers: &mut [Worker<RequestId, Command>]) {
     for worker in workers {
         if let Some(join) = worker.join.take() {
@@ -46,8 +42,6 @@ pub(super) fn join_idle_all<RequestId, Command>(workers: &mut [Worker<RequestId,
     }
 }
 
-/// Disconnects all owners before joining any. A timeout retains every not-yet-
-/// joined handle so a later close can retry on the same pool.
 pub(super) fn join_all<RequestId, Command>(
     workers: &mut [Worker<RequestId, Command>],
     deadline: Deadline,

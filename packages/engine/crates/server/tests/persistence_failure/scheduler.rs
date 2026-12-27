@@ -1,33 +1,3 @@
-//! Autosave scheduling over the accepted durable store mailbox.
-//!
-//! These cases drive the [`AutosaveScheduler`](server::store::scheduler::AutosaveScheduler)
-//! provider with the accepted [`StoreMailbox`](server::store::mailbox::StoreMailbox)
-//! as the backend-facing store: the scheduler selects through the frozen
-//! [`SaveAuthority`] seams and retries, while the mailbox owns admission,
-//! tickets and the backend commit. Expected values mirror the Go persistence
-//! scheduler in `packages/server/server/persistence/world.go` and its retry,
-//! backpressure, schedule and metadata tests, which are cited per case:
-//!
-//! * Selection budgets allow an oversized first snapshot and defer the rest,
-//!   while the separate owned-byte ceiling refuses the whole request, from the
-//!   budget selection test in `world_schedule_test.go`.
-//! * Partial commits acknowledge only listed keys and retain the remainder for
-//!   retry, from the partial-commit tests in `world_schedule_test.go` and
-//!   `world_retry_test.go`.
-//! * A submitted key omitted with no error is a hard failure, from the
-//!   nil-error omission test in `world_retry_test.go`.
-//! * Stale, above-current and foreign committed revisions never produce a
-//!   false ack, from the above-current, ahead-of-snapshot and foreign-content
-//!   tests in `world_schedule_test.go`.
-//! * Retry backoff doubles from the base with a cap-before-double ceiling and
-//!   a saturating next tick, from `retryDelay` and the queue-full test in
-//!   `world_retry_test.go`; backpressure enters at the ceiling and exits
-//!   strictly below ninety percent, from the hysteresis test in
-//!   `world_backpressure_test.go`.
-//! * The final metadata barrier preserves its frozen world-time target across
-//!   failure and retry, from the metadata schedule in `world.go` and the
-//!   autosave tests in `world_metadata_test.go`.
-
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -48,10 +18,8 @@ use storage::{
     StorageKind, chunk_logical_len, player_encoded_len, world_metadata_encoded_len,
 };
 
-/// Chunk reservation the mailbox holds before the worker encodes.
 const CHUNK_RESERVATION: usize = MAX_COMPRESSED_CHUNK as usize + CHUNK_ENVELOPE_LENGTH;
 
-/// Retry and cadence shape mirrored from the Go defaults.
 const TEST_INTERVAL: u64 = 6;
 const TEST_BASE: u64 = 20;
 const TEST_MAX: u64 = 1200;
@@ -179,20 +147,11 @@ fn metadata_value(world_time: u64) -> Metadata {
     }
 }
 
-/// Script shared with the test so mid-flight backend behavior can change
-/// between worker drives. The double records what it was asked to write and
-/// never claims disk persistence.
 #[derive(Default)]
 struct BackendScript {
     fail_next_write: Option<ServerError>,
-    /// Commits only the first submitted snapshot and fails the rest, for the
-    /// partial-commit shape.
     fail_rest: Option<ServerError>,
-    /// Commits only the first submitted snapshot with no error, for the
-    /// nil-error omission shape.
     omit_rest: bool,
-    /// Per-key committed answers merged over the normal echo, for stale and
-    /// foreign revision answers to one key while the rest commit normally.
     committed_override: Option<Vec<(SaveKey, u64)>>,
     seen_submitted: Vec<Vec<(SaveKey, u64)>>,
     seen_metadata_time: Vec<u64>,
@@ -307,14 +266,6 @@ impl DiskBackend for BackendDouble {
     }
 }
 
-/// Authority double mirroring the frozen per-key acknowledgment policy: an
-/// equal commit advances the persisted revision and clears only the matching
-/// in-flight entry, a commit strictly between the submitted and current
-/// revisions releases the old entry with a bounded persisted update, a commit
-/// at or past current claims no foreign content, and a stale commit can never
-/// clear a newer in-flight entry. Selection excludes in-flight keys, sorts
-/// unload urgency before key order, and allows an oversized first snapshot
-/// against the checked budget.
 struct AuthorityDouble {
     dirty: Vec<OwnedSnapshot>,
     in_flight: Vec<OwnedSnapshot>,
@@ -368,8 +319,6 @@ impl AuthorityDouble {
         }
     }
 
-    /// Stages a dirty revision and advances the authority current revision, as
-    /// a mutation would. Selection marks in-flight separately.
     fn add_dirty(&mut self, snapshot: OwnedSnapshot) {
         if let Some(slot) = self
             .current
@@ -420,8 +369,6 @@ impl SaveAuthority for AuthorityDouble {
             .filter(|snapshot| mode == SaveMode::All || snapshot.urgency == SaveUrgency::Unload)
             .cloned()
             .collect();
-        // Unload urgency sorts before key order, mirroring the Go realm
-        // selection; chunks sort by dimension and coordinates.
         candidates.sort_by(|left, right| {
             let unload_left = left.urgency == SaveUrgency::Unload;
             let unload_right = right.urgency == SaveUrgency::Unload;
@@ -439,8 +386,6 @@ impl SaveAuthority for AuthorityDouble {
                 _ => family_rank(&left.key).cmp(&family_rank(&right.key)),
             }
         });
-        // Checked budgets stop after the first snapshot, so an oversized
-        // first selection stays legitimate while the rest defers.
         let mut selected = Vec::new();
         let mut bytes = 0usize;
         for candidate in candidates {
@@ -476,8 +421,6 @@ impl SaveAuthority for AuthorityDouble {
         let mut released = 0usize;
         let mut retry = Vec::new();
         let mut errors: Vec<ServerError> = completion.error.into_iter().collect();
-        // A metadata completion echoes the process-local sequence and carries
-        // the frozen world time in its snapshot value, never a wall clock.
         let is_metadata = completion
             .submitted
             .iter()
@@ -534,9 +477,6 @@ impl SaveAuthority for AuthorityDouble {
                     acked += 1;
                 }
                 Some(committed) if committed > *revision => {
-                    // The old in-flight entry releases first; only a commit
-                    // strictly below current advances the persisted revision,
-                    // and a commit at or past current claims no content.
                     self.in_flight
                         .retain(|held| held.key != *key || held.revision != *revision);
                     released += 1;
@@ -549,16 +489,12 @@ impl SaveAuthority for AuthorityDouble {
                     }
                 }
                 Some(_) => {
-                    // A stale commit is reported and can never clear the
-                    // newer in-flight snapshot.
                     self.stale += 1;
                     errors.push(ServerError::Internal {
                         invariant: "save stale committed revision",
                     });
                 }
                 None => {
-                    // Uncommitted ownership stays dirty for retry; an omitted
-                    // key with no error is a hard failure, never silent.
                     if errors.is_empty() {
                         errors.push(ServerError::Internal {
                             invariant: "save omitted submitted snapshot",
@@ -574,8 +510,6 @@ impl SaveAuthority for AuthorityDouble {
                 }
             }
         }
-        // A metadata-only completion still counts its call; chunk counters
-        // stay untouched by the metadata lane.
         if is_metadata && acked == 0 && errors.is_empty() {
             errors.push(ServerError::Internal {
                 invariant: "save omitted submitted snapshot",
@@ -636,8 +570,6 @@ impl Clock for FixedClock {
 fn test_clock() -> FixedClock {
     FixedClock {
         now: Cell::new(Instant::now()),
-        // Deliberately unrelated to any frozen world time, so a test that
-        // commits this value would prove a wall-clock substitution.
         wall: 1_700_000_001_234,
     }
 }
@@ -674,13 +606,8 @@ fn write_error() -> ServerError {
     }
 }
 
-/// Selection budget one with a first snapshot estimate of two selects the
-/// first and defers the second; the separate hard owned-byte ceiling refuses
-/// the whole request and returns it dirty; an unloaded chunk's unsaved work
-/// is retained and dispatches urgent before autosave.
 #[test]
 fn selection_first_oversized() {
-    // Checked budget: first snapshot estimate two against budget one.
     let (backend, _script) = BackendDouble::new();
     let mut store = scheduler(backend, accepted_limits(), 512 << 20);
     let mut authority = AuthorityDouble::new();
@@ -700,7 +627,6 @@ fn selection_first_oversized() {
     assert_eq!(report.autosave, 1);
     assert_eq!(report.urgent, 0);
     assert_eq!(report.retry, 0);
-    // The chunk selection plus the cadence metadata target share the tick.
     assert_eq!(store.tracked_submits(), 2);
     assert_eq!(authority.in_flight_keys(), vec![(chunk_key(0), 1)]);
     assert_eq!(
@@ -708,8 +634,6 @@ fn selection_first_oversized() {
         vec![(chunk_key(0), 1), (chunk_key(1), 1)]
     );
 
-    // Unload retention: the deferred unload snapshot survives the tick and
-    // dispatches urgent while autosave stays quiet off cadence.
     let (backend, _script) = BackendDouble::new();
     let mut store = scheduler(backend, accepted_limits(), 512 << 20);
     let mut authority = AuthorityDouble::new();
@@ -727,7 +651,6 @@ fn selection_first_oversized() {
         vec![(chunk_key(2), 1), (chunk_key(3), 1)]
     );
 
-    // Hard owned-byte ceiling: the whole request refuses and returns dirty.
     let (backend, _script) = BackendDouble::new();
     let tiny = StoreLimits::try_new(2, 16, 3, 3, 3, 1, 8, 100).expect("tiny byte ceiling");
     let mut store = scheduler(backend, tiny, 512 << 20);
@@ -739,8 +662,6 @@ fn selection_first_oversized() {
         .poll_tick(TEST_INTERVAL, SaveBudget::default(), &mut authority)
         .expect("tick schedules");
     assert_eq!(report.autosave, 0);
-    // The chunk request refuses whole while the small cadence metadata
-    // target still fits the tiny ceiling.
     assert_eq!(store.tracked_submits(), 1);
     assert!(authority.in_flight_keys().is_empty());
     assert_eq!(authority.dirty_keys().len(), 2);
@@ -754,9 +675,6 @@ fn selection_first_oversized() {
     );
 }
 
-/// Two keys at revision seven where the worker commits the first and fails
-/// the second: the first persists with in-flight cleared, the original second
-/// stays dirty for retry, and the error surfaces instead of hiding.
 #[test]
 fn partial_ack() {
     let (backend, script) = BackendDouble::new();
@@ -778,13 +696,11 @@ fn partial_ack() {
     assert_eq!(report.retry, 0);
     assert_eq!(authority.acked, vec![(chunk_key(0), 7)]);
     assert_eq!(authority.persisted_of(&chunk_key(0)), 7);
-    // The failed original stays dirty and in flight for its retry cohort.
     assert_eq!(authority.dirty_keys(), vec![(chunk_key(1), 7)]);
     assert_eq!(authority.in_flight_keys(), vec![(chunk_key(1), 7)]);
     assert_eq!(store.pending_retry_jobs(), 1);
     assert_eq!(store.last_error(), Some(write_error()));
 
-    // Past the backoff the original second dispatches once and persists.
     let report = store
         .poll_tick(
             TEST_INTERVAL + 1 + TEST_BASE,
@@ -822,8 +738,6 @@ fn partial_ack() {
     );
 }
 
-/// Same shape with no error but the second key omitted: a hard error raises,
-/// the second retries, and the first acknowledgment stands.
 #[test]
 fn nil_error_omission() {
     let (backend, script) = BackendDouble::new();
@@ -854,10 +768,6 @@ fn nil_error_omission() {
     );
 }
 
-/// Snapshot seven against current nine with independent answers six, ten,
-/// eight and nine: six and ten never ack, eight applies a bounded persisted
-/// update after the old release, nine claims no foreign content, and no newer
-/// in-flight entry clears.
 #[test]
 fn future_stale_foreign_ack() {
     for (committed, want_persisted, want_errors, want_in_flight) in [
@@ -874,7 +784,6 @@ fn future_stale_foreign_ack() {
         store
             .poll_tick(TEST_INTERVAL, SaveBudget::default(), &mut authority)
             .expect("snapshot submits");
-        // A newer revision arrives while revision seven stays in flight.
         authority.dirty.retain(|held| held.key != chunk_key(5));
         authority.add_dirty(chunk_snapshot(5, 9, SaveUrgency::Autosave));
 
@@ -896,7 +805,6 @@ fn future_stale_foreign_ack() {
         store
             .poll_tick(TEST_INTERVAL + 1, SaveBudget::default(), &mut authority)
             .expect("answer drains");
-        // The chunk answer plus the cadence metadata acknowledgment.
         assert_eq!(authority.apply_calls, before + 2);
         assert!(authority.acked.is_empty(), "no false ack for {committed}");
         assert_eq!(
@@ -918,8 +826,6 @@ fn future_stale_foreign_ack() {
         assert_eq!(authority.dirty_keys(), vec![(chunk_key(5), 9)]);
     }
 
-    // After the bounded eight update the newer nine submits exactly once and
-    // never selects twice.
     let (backend, script) = BackendDouble::new();
     script.borrow_mut().committed_override = Some(vec![(chunk_key(5), 8)]);
     let mut store = scheduler(backend, accepted_limits(), 512 << 20);
@@ -944,19 +850,13 @@ fn future_stale_foreign_ack() {
     );
 }
 
-/// Backoff delays double from the base with a cap-before-double ceiling, the
-/// next tick saturates instead of wrapping, a full queue preserves the cohort
-/// attempt, and backpressure enters at the ceiling and exits strictly below
-/// ninety percent.
 #[test]
 fn retry_and_hysteresis() {
-    // Delays for attempts one through eight with base twenty and max 1200.
     let delays: Vec<u64> = (1..=8)
         .map(|attempt| retry_delay(20, 1200, attempt))
         .collect();
     assert_eq!(delays, vec![20, 40, 80, 160, 320, 640, 1200, 1200]);
 
-    // Next-tick saturation: a backoff that would wrap stops at the maximum.
     let (backend, script) = BackendDouble::new();
     let store_config =
         SchedulerConfig::try_new(1000, u64::MAX, u64::MAX, 100).expect("saturating config");
@@ -972,10 +872,8 @@ fn retry_and_hysteresis() {
     store
         .poll_tick(1001, SaveBudget::default(), &mut authority)
         .expect("failure drains");
-    // Without saturation the sum would wrap far below the maximum tick.
     assert_eq!(store.pending_retry_state(), vec![(1, u64::MAX)]);
 
-    // A full queue preserves the cohort without advancing its attempt.
     let (backend, script) = BackendDouble::new();
     let mut store = scheduler_with_interval(backend, accepted_limits(), 1000, 20, 1200, 100);
     let mut authority = AuthorityDouble::new();
@@ -989,7 +887,6 @@ fn retry_and_hysteresis() {
         .poll_tick(1001, SaveBudget::default(), &mut authority)
         .expect("failure cohorts");
     assert_eq!(store.pending_retry_state(), vec![(1, 1021)]);
-    // Four direct submits fill the four-job ceiling around the cohort.
     for tag in [1u8, 2, 3, 4] {
         store
             .submit(SaveRequest {
@@ -1014,15 +911,12 @@ fn retry_and_hysteresis() {
         })
     );
 
-    // Hysteresis boundaries mirrored from the Go backpressure test.
     assert!(next_backpressure(false, 100, 100));
     assert!(next_backpressure(true, 90, 100));
     assert!(!next_backpressure(true, 89, 100));
     assert!(!next_backpressure(true, 90, 101));
     assert!(next_backpressure(true, 91, 101));
 
-    // Scheduler wiring: unsaved estimates enter backpressure and clear after
-    // the acknowledgments drain them below ninety percent.
     let (backend, _script) = BackendDouble::new();
     let mut store = scheduler_with_interval(backend, accepted_limits(), 1000, 20, 1200, 100);
     let mut authority = AuthorityDouble::new();
@@ -1040,10 +934,6 @@ fn retry_and_hysteresis() {
     assert!(!store.backpressured());
 }
 
-/// Frozen world time seven thousand against old committed six thousand: a
-/// failed final metadata flush preserves the seven-thousand target, the retry
-/// succeeds before the store sync, and no wall-clock value substitutes; an
-/// expired deadline reports without applying anything.
 #[test]
 fn final_metadata() {
     let clock = test_clock();
@@ -1071,13 +961,11 @@ fn final_metadata() {
     assert_eq!(script.borrow().seen_metadata_time, vec![7000, 7000]);
     assert!(!store.metadata_pending());
 
-    // The durability barrier follows the successful metadata flush.
     store
         .sync(far_deadline(&clock))
         .expect("store syncs after flush");
     assert_eq!(script.borrow().sync_calls, 1);
 
-    // An expired deadline reports and preserves every ownership.
     let clock = test_clock();
     let (backend, script) = BackendDouble::new();
     let mut store = scheduler(backend, accepted_limits(), 512 << 20);

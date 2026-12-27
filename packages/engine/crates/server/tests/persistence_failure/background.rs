@@ -1,5 +1,3 @@
-//! Background ownership tests use causal gates around real owner operations.
-
 use std::sync::{Arc, Condvar, Mutex, mpsc};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -42,7 +40,6 @@ fn deadline() -> Deadline {
     Deadline::after(Instant::now(), BOUND).unwrap()
 }
 
-/// Release on unwind as well as success, so a failed observation cannot strand a worker.
 #[derive(Clone)]
 struct Gate {
     entered: mpsc::SyncSender<()>,
@@ -82,8 +79,6 @@ impl Gate {
             .unwrap();
     }
 }
-/// The parent keeps the I/O gate and releases it before every assertion. The
-/// driver waits for the parent's causal start before observing held operations.
 fn observe_held<T: Send + 'static>(
     entered: mpsc::Receiver<()>,
     release: &Release,
@@ -161,7 +156,6 @@ fn drive_returns_while_backend_write_is_held() {
     });
     entered.recv_timeout(BOUND).unwrap();
     let observed = receive.recv_timeout(Duration::from_millis(500));
-    // Cleanup precedes the assertion even in the synchronous behavioral RED.
     release.open();
     let nonblocking = observed.is_ok();
     let (mut store, ticket) = observed.unwrap_or_else(|_| receive.recv_timeout(BOUND).unwrap());
@@ -209,7 +203,6 @@ fn wait_completion<B: DiskBackend>(
     }
 }
 
-/// Lifecycle counters and gates expose owner calls without sharing the backend itself.
 #[derive(Default)]
 struct Calls {
     writes: usize,
@@ -801,7 +794,6 @@ fn real_payload_write_keeps_tick_free_and_lease_until_close_join() {
         1,
         "timeout retains original save ownership"
     );
-    // Collect without polling to inspect the worker's one-time reservation shrink.
     let until = Instant::now() + BOUND;
     while store.held_completions() == 0 {
         store.drive_workers();
@@ -829,7 +821,6 @@ fn real_payload_write_keeps_tick_free_and_lease_until_close_join() {
 fn scheduler_flush_waits_for_real_final_metadata_and_all_families() {
     let root = Root::new();
     let (write, entered, release) = gate();
-    // Four standalone selected families precede the final metadata replacement.
     let disk = disk_with_gate(&root, IoFaultPoint::TempWrite, 5, write);
     let store = StoreMailbox::try_new_background(limits(), disk).unwrap();
     let mut scheduler = AutosaveScheduler::try_new(SchedulerConfig::default(), store).unwrap();
@@ -877,7 +868,6 @@ fn scheduler_flush_waits_for_real_final_metadata_and_all_families() {
         finished.send((scheduler, state, result)).unwrap();
     });
     entered.recv_timeout(BOUND).unwrap();
-    // The exact metadata write has begun; flush must still own its pending ticket.
     assert!(receive.try_recv().is_err());
     release.open();
     let (mut scheduler, state, result) = receive.recv_timeout(BOUND).unwrap();
@@ -1017,7 +1007,6 @@ impl server::contracts::Clock for FrozenClock {
 
 #[test]
 fn flush_checks_caller_and_host_time_while_inline_keeps_virtual_time() {
-    // A host-expired deadline is still future time for this deterministic inline double.
     let expired_host = Deadline::at(Instant::now() - Duration::from_secs(1));
     let virtual_clock = FrozenClock(expired_host.instant() - Duration::from_secs(1));
     let (backend, _) = scripted();
@@ -1140,7 +1129,6 @@ fn close_deadline_bounds_backend_drop_and_retry_joins_once() {
         let result =
             store.close(Deadline::after(Instant::now(), Duration::from_millis(500)).unwrap());
         started.recv().unwrap();
-        // Backend close succeeded, but destruction still owns the thread.
         let different_kind = store.sync(deadline());
         (store, result, different_kind)
     });

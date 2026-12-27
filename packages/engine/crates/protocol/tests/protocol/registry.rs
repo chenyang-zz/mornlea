@@ -1,66 +1,25 @@
-//! The closed v45 packet registry: typed dispatch over exactly the 59 Go
-//! packet keys, and the refusals that keep every other key out.
-//!
-//! `protocol::registry` is the crate's public dispatch surface:
-//! [`Direction`], [`State`] and [`PacketKey`] form the three-part key, and
-//! [`ClientPacket`] / [`ServerPacket`] are exhaustive enums over the 23 client
-//! and 36 server keys the Go `registry.go` table freezes. This suite is the
-//! evidence for that closure.
-//!
-//! The dispatch table carries one reviewed Go-produced payload per key. Every
-//! payload is the `.input.bin` of the corresponding family's valid corpus
-//! decode case, so the bytes are the Go encoder's output rather than a Rust
-//! re-encoding, and the round-trip assertion is byte-level parity instead of
-//! self-agreement. Each key's test decodes through the real boundary, checks
-//! the dispatched key and variant, re-encodes and compares, refuses a
-//! destination one byte short, and then mutates only the direction and the
-//! state to prove the dispatcher answers the requested key and nothing else.
-//!
-//! The one family whose re-encoding is not byte-identical is the compressed
-//! snapshot: the Go and Rust zstd encoders legitimately publish different
-//! compressed blocks, so that key's acceptance is a semantic round trip
-//! through the owned context rather than a byte comparison.
-//!
-//! The second table is the test-owned expectation of the key map, written
-//! independently of the dispatch table. The comparison between them fails by
-//! key and variant rather than by count, and three tamper cases pin that:
-//! dropping a row, duplicating a complete key, and swapping two server IDs.
-
 use protocol::{
     ClientPacket, Direction, MAX_COMPRESSED_SNAPSHOT, MAX_SMALL_PAYLOAD_BYTES, PacketKey,
     ProtocolCodec, ProtocolError, SNAPSHOT_ENVELOPE_LENGTH, ServerPacket, State, decode_client,
     encode_client_into,
 };
 
-/// The sentinel a destination buffer is filled with, so an assertion that the
-/// buffer is unchanged is an assertion about every byte.
 const SENTINEL: u8 = 0xa5;
 
-/// How one key's re-encoded payload is compared against the reviewed literal.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum Reencode {
-    /// The re-encoded payload must equal the Go literal byte for byte.
     Bytes,
-    /// The re-encoded payload must decode back to the same record, which is
-    /// the acceptance rule for the one compressed family.
     Logical,
 }
 
-/// One registered key beside the reviewed Go payload it dispatches.
 struct RegistryCase {
-    /// The test function that owns this row.
     name: &'static str,
-    /// The complete three-part key the row registers.
     key: PacketKey,
-    /// The reviewed Go-produced payload for that key.
     payload: &'static [u8],
-    /// The enum variant the dispatcher must produce.
     variant: &'static str,
-    /// How the re-encoded payload is compared.
     reencode: Reencode,
 }
 
-/// Looks up one row of the dispatch table by the test that owns it.
 fn case(name: &str) -> &'static RegistryCase {
     CASES
         .iter()
@@ -68,16 +27,10 @@ fn case(name: &str) -> &'static RegistryCase {
         .unwrap_or_else(|| panic!("the dispatch table carries no row for {name}"))
 }
 
-/// Reports whether a complete key is one of the registered keys.
 fn is_registered(key: &PacketKey) -> bool {
     CASES.iter().any(|candidate| candidate.key == *key)
 }
 
-/// The three keys that differ from `key` in direction or state only.
-///
-/// The numeric ID is held fixed, because the ID is the part that collides
-/// across direction and state by design; mutating anything else would not be a
-/// direction-or-state mutation.
 fn mutated_keys(key: PacketKey) -> Vec<PacketKey> {
     let mut keys = Vec::new();
     for direction in [Direction::ClientToServer, Direction::ServerToClient] {
@@ -95,10 +48,6 @@ fn mutated_keys(key: PacketKey) -> Vec<PacketKey> {
     keys
 }
 
-/// The variant name of one dispatched client packet.
-///
-/// The match is exhaustive and names every variant, so a variant added to the
-/// enum without a dispatch row fails here rather than being silently unnamed.
 fn client_variant(packet: &ClientPacket) -> &'static str {
     match packet {
         ClientPacket::LoginStart(_) => "LoginStart",
@@ -120,7 +69,6 @@ fn client_variant(packet: &ClientPacket) -> &'static str {
     }
 }
 
-/// The variant name of one dispatched server packet.
 fn server_variant(packet: &ServerPacket) -> &'static str {
     match packet {
         ServerPacket::LoginSuccess(_) => "LoginSuccess",
@@ -160,11 +108,6 @@ fn server_variant(packet: &ServerPacket) -> &'static str {
     }
 }
 
-/// Refuses a destination one byte short of the validated record.
-///
-/// Every family publishes through the crate-wide capacity check, so the
-/// refusal is `OutputTooSmall` with the exact needed and available counts and
-/// every caller byte left at the sentinel.
 fn assert_short_destination_is_refused(
     row: &RegistryCase,
     needed: usize,
@@ -199,15 +142,6 @@ fn assert_short_destination_is_refused(
     );
 }
 
-/// Requires that no key the registry does not publish, and no payload a
-/// published key cannot carry, produces a packet.
-///
-/// The invariant is stated over the requested key rather than over the
-/// original one: a mutated key that is itself registered may legitimately
-/// dispatch — C/Handshake/0 and S/Handshake/0 share one payload shape and one
-/// numeric ID — but then it must answer under the mutated key, never under the
-/// key the payload was reviewed for. A mutated key that is not registered must
-/// be refused with exactly `UnknownPacket`.
 fn assert_unreachable(key: PacketKey, payload: &[u8]) {
     for mutated in mutated_keys(key) {
         let outcome = match mutated.direction {
@@ -241,7 +175,6 @@ fn assert_unreachable(key: PacketKey, payload: &[u8]) {
     }
 }
 
-/// Decodes, re-encodes and checks one registered client key.
 fn dispatch_client_case(row: &RegistryCase) {
     let packet = decode_client(row.key.state, row.key.id, row.payload).unwrap_or_else(|error| {
         panic!(
@@ -284,11 +217,6 @@ fn dispatch_client_case(row: &RegistryCase) {
     assert_unreachable(row.key, row.payload);
 }
 
-/// Decodes, re-encodes and checks one registered server key.
-///
-/// The destination is sized by the compressed ceiling for the one family whose
-/// payload length is not precomputed and by the reviewed length for every
-/// other family, so the buffer is never sized by a guess.
 fn dispatch_server_case(row: &RegistryCase, codec: &mut ProtocolCodec) {
     let packet = codec
         .decode_server(row.key.state, row.key.id, row.payload)
@@ -358,7 +286,6 @@ fn dispatch_server_case(row: &RegistryCase, codec: &mut ProtocolCodec) {
     assert_unreachable(row.key, row.payload);
 }
 
-/// Runs one dispatch-table row end to end.
 fn dispatch_case(row: &RegistryCase) {
     if row.key.direction == Direction::ServerToClient {
         let mut codec = ProtocolCodec::new().expect("one owned snapshot context");
@@ -368,40 +295,28 @@ fn dispatch_case(row: &RegistryCase) {
     }
 }
 
-/// The reviewed 23-byte LoginStart payload: the Go encoder's output for the
-/// `decode-valid` corpus case.
 const LOGIN_START_WIRE: [u8; 23] = [
     0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x46, 0x07, 0x88, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f,
     0x05, 0x41, 0x6c, 0x69, 0x63, 0x65, 0x02,
 ];
 
-/// The reviewed 23-byte PlayerInput payload: the Go encoder's output for the
-/// `decode-valid` corpus case.
 const PLAYER_INPUT_WIRE: [u8; 23] = [
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x80, 0x7f, 0x01, 0x00, 0x00, 0x00, 0x80, 0x00,
     0x00, 0x00, 0x40, 0x01, 0x00, 0x01, 0x00,
 ];
 
-/// The reviewed 17-byte PlaceBlock payload: the Go encoder's output for the
-/// `decode-valid` corpus case.
 const PLACE_BLOCK_WIRE: [u8; 17] = [
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xa0, 0x3f, 0x00, 0x00, 0x00, 0x80,
     0x08,
 ];
 
-/// The reviewed 28-byte RequestChunkResync payload: the Go encoder's output for the
-/// `decode-valid` corpus case.
 const REQUEST_CHUNK_RESYNC_WIRE: [u8; 28] = [
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0xff, 0xff, 0xff, 0xff,
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
 ];
 
-/// The reviewed 8-byte KeepAliveReply payload: the Go encoder's output for the
-/// `decode-valid` corpus case.
 const KEEP_ALIVE_REPLY_WIRE: [u8; 8] = [0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00];
 
-/// The reviewed 9-byte SelectHotbar payload: the Go encoder's output for the
-/// `decode-valid` corpus case.
 const SELECT_HOTBAR_WIRE: [u8; 9] = [0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x08];
 
 const MENU_CLICK_WIRE: [u8; 30] = [
@@ -439,19 +354,13 @@ const PLACE_WATER_WIRE: [u8; 16] = [
 
 const EQUIP_ARMOR_WIRE: [u8; 8] = [0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00];
 
-/// The reviewed 24-byte LoginSuccess payload: the Go encoder's output for the
-/// `decode-zero-seed` corpus case.
 const LOGIN_SUCCESS_WIRE: [u8; 24] = [
     0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x46, 0x07, 0x88, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f,
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
 ];
 
-/// The reviewed 2-byte LoginReject payload: the Go encoder's output for the
-/// `decode-code-one-empty-message` corpus case.
 const LOGIN_REJECT_WIRE: [u8; 2] = [0x01, 0x00];
 
-/// The reviewed 440-byte ChunkSnapshot payload: the Go encoder's output for the
-/// `decode-valid-mixed` corpus case.
 const CHUNK_SNAPSHOT_WIRE: [u8; 440] = [
     0xe3, 0x54, 0x01, 0x00, 0xb0, 0x01, 0x00, 0x00, 0x28, 0xb5, 0x2f, 0xfd, 0xa4, 0xe3, 0x54, 0x01,
     0x00, 0x05, 0x0d, 0x00, 0x12, 0x56, 0x48, 0x34, 0x40, 0x89, 0xa1, 0x00, 0x3c, 0x30, 0x0f, 0xcc,
@@ -483,16 +392,12 @@ const CHUNK_SNAPSHOT_WIRE: [u8; 440] = [
     0xf1, 0xc5, 0xe0, 0x94, 0xb8, 0xd2, 0xc6, 0x63,
 ];
 
-/// The reviewed 43-byte BlockChanges payload: the Go encoder's output for the
-/// `decode-valid` corpus case.
 const BLOCK_CHANGES_WIRE: [u8; 43] = [
     0x01, 0x00, 0x00, 0x00, 0xff, 0xff, 0xff, 0xff, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00,
     0x00, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0xff, 0xff, 0xff,
     0xff, 0xc0, 0xff, 0xff, 0xff, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00,
 ];
 
-/// The reviewed 21-byte ForgetChunks payload: the Go encoder's output for the
-/// `decode-valid` corpus case.
 const FORGET_CHUNKS_WIRE: [u8; 21] = [
     0x01, 0x00, 0x00, 0x00, 0x02, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0xff, 0xff, 0xff,
     0xff, 0x00, 0x00, 0x00, 0x00,
@@ -508,20 +413,12 @@ const PLAYER_STATE_WIRE: [u8; 98] = [
     0x00, 0x00,
 ];
 
-/// The reviewed 9-byte CommandRejected payload: the Go encoder's output for the
-/// `decode-valid` corpus case.
 const COMMAND_REJECTED_WIRE: [u8; 9] = [0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01];
 
-/// The reviewed 8-byte KeepAlive payload: the Go encoder's output for the
-/// `decode-valid` corpus case.
 const KEEP_ALIVE_WIRE: [u8; 8] = [0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00];
 
-/// The reviewed 2-byte Disconnect payload: the Go encoder's output for the
-/// `decode-code-one-empty-message` corpus case.
 const DISCONNECT_WIRE: [u8; 2] = [0x01, 0x00];
 
-/// The reviewed 54-byte RemotePlayerSpawn payload: the Go encoder's output for the
-/// `decode-valid` corpus case.
 const REMOTE_PLAYER_SPAWN_WIRE: [u8; 54] = [
     0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x46, 0x07, 0x88, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f,
     0x05, 0x41, 0x6c, 0x69, 0x63, 0x65, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00,
@@ -529,14 +426,10 @@ const REMOTE_PLAYER_SPAWN_WIRE: [u8; 54] = [
     0x00, 0x00, 0x00, 0x00, 0x00, 0x40,
 ];
 
-/// The reviewed 16-byte RemotePlayerDespawn payload: the Go encoder's output for the
-/// `decode-valid` corpus case.
 const REMOTE_PLAYER_DESPAWN_WIRE: [u8; 16] = [
     0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x46, 0x07, 0x88, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f,
 ];
 
-/// The reviewed 91-byte RemotePlayerStates payload: the Go encoder's output for the
-/// `decode-valid` corpus case.
 const REMOTE_PLAYER_STATES_WIRE: [u8; 91] = [
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x46,
     0x07, 0x88, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
@@ -546,8 +439,6 @@ const REMOTE_PLAYER_STATES_WIRE: [u8; 91] = [
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x40, 0x01,
 ];
 
-/// The reviewed 181-byte InventoryState payload: the Go encoder's output for the
-/// `decode-valid` corpus case.
 const INVENTORY_STATE_WIRE: [u8; 206] = [
     0x08, 0x01, 0x00, 0x05, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
     0x00, 0x00, 0x00, 0x00, 0x00, 0x03, 0x00, 0x40, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
@@ -564,8 +455,6 @@ const INVENTORY_STATE_WIRE: [u8; 206] = [
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
 ];
 
-/// The reviewed 61-byte ItemDropUpserts payload: the Go encoder's output for the
-/// `decode-valid` corpus case.
 const ITEM_DROP_UPSERTS_WIRE: [u8; 61] = [
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0xff, 0xff, 0xff, 0xff, 0x07, 0x00, 0x00,
     0x00, 0xfd, 0xff, 0xff, 0xff, 0x1f, 0xff, 0xff, 0xff, 0xff, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00,
@@ -573,30 +462,22 @@ const ITEM_DROP_UPSERTS_WIRE: [u8; 61] = [
     0x01, 0x00, 0x00, 0x00, 0xff, 0x7f, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
 ];
 
-/// The reviewed 26-byte ItemDropRemoves payload: the Go encoder's output for the
-/// `decode-valid` corpus case.
 const ITEM_DROP_REMOVES_WIRE: [u8; 26] = [
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00,
     0x00, 0xfe, 0xff, 0xff, 0xff, 0x03, 0x07, 0x00, 0x00, 0x00,
 ];
 
-/// The reviewed 36-byte FurnaceState payload: the Go encoder's output for the
-/// `decode-valid` corpus case.
 const FURNACE_STATE_WIRE: [u8; 38] = [
     0x00, 0x00, 0x00, 0x00, 0xff, 0xff, 0xff, 0xff, 0x02, 0x00, 0x00, 0x00, 0x00, 0x1f, 0x01, 0x00,
     0x00, 0x00, 0x35, 0x00, 0x01, 0x00, 0x00, 0x05, 0x00, 0x01, 0x00, 0x00, 0x36, 0x00, 0x01, 0x00,
     0x00, 0xc7, 0x40, 0x06, 0x40, 0x06,
 ];
 
-/// The reviewed 18-byte ContainerClosed payload: the Go encoder's output for the
-/// `decode-valid` corpus case.
 const CONTAINER_CLOSED_WIRE: [u8; 18] = [
     0x00, 0x00, 0x00, 0x00, 0xff, 0xff, 0xff, 0xff, 0x02, 0x00, 0x00, 0x00, 0x00, 0x1f, 0x01, 0x00,
     0x00, 0x00,
 ];
 
-/// The reviewed 153-byte ChestState payload: the Go encoder's output for the
-/// `decode-valid` corpus case.
 const CHEST_STATE_WIRE: [u8; 153] = [
     0x00, 0x00, 0x00, 0x00, 0xff, 0xff, 0xff, 0xff, 0x02, 0x00, 0x00, 0x00, 0x01, 0x0f, 0x01, 0x00,
     0x00, 0x00, 0x01, 0x00, 0x05, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
@@ -610,8 +491,6 @@ const CHEST_STATE_WIRE: [u8; 153] = [
     0x00, 0x00, 0x00, 0x00, 0x02, 0x00, 0x01, 0x00, 0x00,
 ];
 
-/// The reviewed 66-byte ChatEvent payload: the Go encoder's output for the
-/// `decode-accepted` corpus case.
 const CHAT_EVENT_WIRE: [u8; 66] = [
     0x08, 0x07, 0x06, 0x05, 0x04, 0x03, 0x02, 0x01, 0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x46, 0x07,
     0x88, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f, 0x05, 0x41, 0x6c, 0x69, 0x63, 0x65, 0x00, 0x01,
@@ -620,8 +499,6 @@ const CHAT_EVENT_WIRE: [u8; 66] = [
     0x6f, 0x77,
 ];
 
-/// The reviewed 53-byte CompanionSpawn payload: the Go encoder's output for the
-/// `decode-valid` corpus case.
 const COMPANION_SPAWN_WIRE: [u8; 53] = [
     0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x46, 0x07, 0x88, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f,
     0x04, 0x4d, 0x69, 0x72, 0x61, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
@@ -629,8 +506,6 @@ const COMPANION_SPAWN_WIRE: [u8; 53] = [
     0x00, 0xdb, 0x0f, 0xc9, 0x3f,
 ];
 
-/// The reviewed 50-byte CompanionStates payload: the Go encoder's output for the
-/// `decode-valid` corpus case.
 const COMPANION_STATES_WIRE: [u8; 50] = [
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x46,
     0x07, 0x88, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
@@ -638,18 +513,12 @@ const COMPANION_STATES_WIRE: [u8; 50] = [
     0x3f, 0x00,
 ];
 
-/// The reviewed 16-byte CompanionDespawn payload: the Go encoder's output for the
-/// `decode-valid` corpus case.
 const COMPANION_DESPAWN_WIRE: [u8; 16] = [
     0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x46, 0x07, 0x88, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f,
 ];
 
-/// The reviewed 8-byte PlaceBlockSucceeded payload: the Go encoder's output for the
-/// `decode-valid` corpus case.
 const PLACE_BLOCK_SUCCEEDED_WIRE: [u8; 8] = [0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00];
 
-/// The reviewed 51-byte CraftingState payload: the Go encoder's output for the
-/// `decode-valid` corpus case.
 const CRAFTING_STATE_WIRE: [u8; 51] = [
     0x02, 0x01, 0x00, 0x02, 0x00, 0x00, 0x01, 0x00, 0x02, 0x00, 0x00, 0x25, 0x00, 0x01, 0x00, 0x00,
     0x25, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
@@ -657,8 +526,6 @@ const CRAFTING_STATE_WIRE: [u8; 51] = [
     0x01, 0x00, 0x00,
 ];
 
-/// The reviewed 69-byte HostileSpawn payload: the Go encoder's output for the
-/// `decode-valid` corpus case.
 const HOSTILE_SPAWN_WIRE: [u8; 69] = [
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x80, 0x00, 0x00, 0x80, 0x3f, 0x00, 0x00, 0x00,
@@ -667,8 +534,6 @@ const HOSTILE_SPAWN_WIRE: [u8; 69] = [
     0x00, 0x20, 0xc0, 0x14, 0x01,
 ];
 
-/// The reviewed 85-byte HostileState payload: the Go encoder's output for the
-/// `decode-valid` corpus case.
 const HOSTILE_STATE_WIRE: [u8; 85] = [
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
     0x00, 0x00, 0x00, 0x00, 0x80, 0x00, 0x00, 0x80, 0x3f, 0x00, 0x00, 0x00, 0x40, 0x00, 0x00, 0x00,
@@ -678,19 +543,13 @@ const HOSTILE_STATE_WIRE: [u8; 85] = [
     0x00, 0x20, 0xc0, 0x07, 0x00,
 ];
 
-/// The reviewed 25-byte HostileDespawn payload: the Go encoder's output for the
-/// `decode-valid` corpus case.
 const HOSTILE_DESPAWN_WIRE: [u8; 25] = [
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
     0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
 ];
 
-/// The reviewed 10-byte CombatHit payload: the Go encoder's output for the
-/// `decode-valid` corpus case.
 const COMBAT_HIT_WIRE: [u8; 10] = [0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x01];
 
-/// The reviewed 67-byte PassiveSpawn payload: the Go encoder's output for the
-/// `decode-valid` corpus case.
 const PASSIVE_SPAWN_WIRE: [u8; 67] = [
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x80, 0x00, 0x00, 0x80, 0x3f, 0x00, 0x00, 0x00,
@@ -708,15 +567,11 @@ const PASSIVE_STATE_WIRE: [u8; 83] = [
     0x20, 0xc0, 0x07,
 ];
 
-/// The reviewed 27-byte PassiveDespawn payload: the Go encoder's output for the
-/// `decode-valid` corpus case.
 const PASSIVE_DESPAWN_WIRE: [u8; 27] = [
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
     0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01,
 ];
 
-/// The reviewed 83-byte ProjectileSpawn payload: the Go encoder's output for the
-/// `decode-valid` corpus case.
 const PROJECTILE_SPAWN_WIRE: [u8; 83] = [
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x80, 0x00, 0x00, 0x80, 0x3f, 0x00, 0x00,
@@ -726,8 +581,6 @@ const PROJECTILE_SPAWN_WIRE: [u8; 83] = [
     0x00, 0x40, 0x40,
 ];
 
-/// The reviewed 49-byte ProjectileState payload: the Go encoder's output for the
-/// `decode-valid` corpus case.
 const PROJECTILE_STATE_WIRE: [u8; 49] = [
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
     0x00, 0x00, 0x00, 0x00, 0x80, 0x00, 0x00, 0x80, 0x3f, 0x00, 0x00, 0x00, 0x40, 0x02, 0x00, 0x00,
@@ -735,20 +588,11 @@ const PROJECTILE_STATE_WIRE: [u8; 49] = [
     0x40,
 ];
 
-/// The reviewed 25-byte ProjectileDespawn payload: the Go encoder's output for the
-/// `decode-valid` corpus case.
 const PROJECTILE_DESPAWN_WIRE: [u8; 25] = [
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
     0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
 ];
 
-/// Declares the dispatch table and one test per registered key.
-///
-/// The macro is the single source of the table: each row names the test
-/// that owns it, the complete key, the reviewed Go payload, the variant the
-/// dispatcher must produce and how the re-encoding is compared. Generating
-/// the table and the tests together is what keeps a new key from being
-/// registered without a named case in `-- --list`.
 macro_rules! registry_cases {
     (
         $(
@@ -760,7 +604,6 @@ macro_rules! registry_cases {
             }
         )*
     ) => {
-        /// Every reviewed Go-produced payload the registry dispatches.
         const CASES: &[RegistryCase] = &[
             $(
                 RegistryCase {
@@ -1285,22 +1128,12 @@ registry_cases! {
     }
 }
 
-/// One row of the test-owned expected key table.
-///
-/// The table is written independently of the dispatch table, so a change to
-/// the registry has to be made in two places and the comparison below is a
-/// real check rather than a restatement.
 struct ExpectedKey {
-    /// The dispatch case the row expects to own the key.
     name: &'static str,
-    /// The complete key the row expects that case to publish under.
     key: PacketKey,
-    /// The variant the row expects the dispatcher to produce.
     variant: &'static str,
 }
 
-/// The closed v45 registry as this suite expects it: 23 client keys and 36
-/// server keys, mirroring the Go `registry.go` tables.
 fn expected_registry() -> Vec<ExpectedKey> {
     vec![
         ExpectedKey {
@@ -1756,12 +1589,6 @@ fn expected_registry() -> Vec<ExpectedKey> {
     ]
 }
 
-/// Compares an expected key table against the dispatch table and the real
-/// dispatcher.
-///
-/// Every failure names a row, a key or a variant. A count is never the
-/// signal, so a dropped, duplicated or swapped key is reported as the key it
-/// is rather than as a difference in size.
 fn compare_registry(expected: &[ExpectedKey]) -> Result<(), String> {
     let mut problems: Vec<String> = Vec::new();
     for row in CASES {
@@ -1812,15 +1639,10 @@ fn compare_registry(expected: &[ExpectedKey]) -> Result<(), String> {
     }
 }
 
-/// Verifies the expected key table, turning a rejection into a panic.
 fn verify_registry(expected: &[ExpectedKey]) {
     compare_registry(expected).unwrap_or_else(|message| panic!("{message}"));
 }
 
-/// The registry covers exactly the 59 Go v45 keys and nothing else.
-///
-/// The count is asserted here rather than inside `compare_registry`, so the
-/// key-by-key comparison can never be satisfied or broken by a count alone.
 #[test]
 fn registry_tables_cover_exactly_the_fifty_nine_keys() {
     let expected = expected_registry();
@@ -1847,7 +1669,6 @@ fn registry_tables_cover_exactly_the_fifty_nine_keys() {
     verify_registry(&expected);
 }
 
-/// Dropping one row from the expected key table fails by key and variant.
 #[test]
 fn registry_expected_table_dropping_one_key_fails_by_key() {
     let mut expected = expected_registry();
@@ -1864,7 +1685,6 @@ fn registry_expected_table_dropping_one_key_fails_by_key() {
     );
 }
 
-/// Duplicating one complete key in the expected table fails by key.
 #[test]
 fn registry_expected_table_duplicating_one_key_fails_by_key() {
     let mut expected = expected_registry();
@@ -1889,7 +1709,6 @@ fn registry_expected_table_duplicating_one_key_fails_by_key() {
     );
 }
 
-/// Swapping two server IDs in the expected table fails by key and variant.
 #[test]
 fn registry_expected_table_swapping_two_server_ids_fails_by_key() {
     let mut expected = expected_registry();
@@ -1919,13 +1738,6 @@ fn registry_expected_table_swapping_two_server_ids_fails_by_key() {
     );
 }
 
-/// No ID outside the registered set dispatches, in either direction and in all
-/// three states.
-///
-/// The sweep is what makes an unknown state byte a Rust-side refusal as well:
-/// the closed `State` enum has exactly three members, so the fourth state a Go
-/// peer could name has no representation here and every ID under the three real
-/// states is either registered or `UnknownPacket`.
 #[test]
 fn registry_every_unregistered_key_is_unknown_packet() {
     let states = [State::Login, State::Play];
@@ -1974,7 +1786,6 @@ fn registry_every_unregistered_key_is_unknown_packet() {
     }
 }
 
-/// The retired and unassigned Play IDs never reach a decoder.
 #[test]
 fn registry_refuses_reserved_and_unassigned_play_ids() {
     for key in [
@@ -2013,12 +1824,6 @@ fn registry_refuses_reserved_and_unassigned_play_ids() {
     }
 }
 
-/// A login payload presented under a Play ID is refused by the Play record's
-/// own field rules.
-///
-/// The reviewed login start and a player input share the 23-byte stride, so
-/// the refusal cannot come from a length check: the login payload's third byte
-/// is not a 0/1 flag, which is the boundary the play record publishes.
 #[test]
 fn registry_a_login_payload_under_a_play_id_is_refused() {
     let error = decode_client(State::Play, 0, &LOGIN_START_WIRE)
@@ -2059,10 +1864,6 @@ fn registry_the_complete_key_resolves_a_direction_collision() {
     assert_eq!(server_variant(&server), "LoginSuccess");
 }
 
-/// The per-packet payload ceiling is applied before any field is read.
-///
-/// The Go decoder refuses an oversized payload before it parses one, so the
-/// refusal is a size answer rather than a field answer.
 #[test]
 fn registry_refuses_a_payload_above_the_small_payload_ceiling() {
     let oversized = vec![0u8; MAX_SMALL_PAYLOAD_BYTES + 1];
@@ -2077,11 +1878,6 @@ fn registry_refuses_a_payload_above_the_small_payload_ceiling() {
     assert_eq!(error, ProtocolError::Allocation);
 }
 
-/// The compressed snapshot is bounded by its own ceilings, not the small one.
-///
-/// The Go decoder routes the snapshot away from the control decoder's 64 KiB
-/// check, so a payload above that ceiling must be answered by the envelope's
-/// own boundary rather than by the small-payload refusal.
 #[test]
 fn registry_the_snapshot_family_is_not_bounded_by_the_small_payload_ceiling() {
     let oversized = vec![0u8; MAX_SMALL_PAYLOAD_BYTES + 1];

@@ -1,5 +1,3 @@
-//! Shared test-only corpus helpers for offline evidence verification.
-
 use serde::de::{DeserializeSeed, Deserializer, MapAccess, SeqAccess, Visitor};
 use sha2::{Digest, Sha256};
 use std::collections::{HashMap, HashSet};
@@ -93,7 +91,6 @@ impl std::fmt::Display for CorpusError {
 
 impl std::error::Error for CorpusError {}
 
-/// Test-only manifest identity, retained separately from production packet types.
 #[derive(Debug, Clone)]
 #[allow(dead_code)]
 pub struct FrozenPacketKey {
@@ -702,7 +699,6 @@ fn load_cases_filtered(
             });
         }
 
-        // Validate asset relative path lexical form early
         let input_path = c["input"]["path"].as_str().ok_or_else(|| CorpusError {
             message: format!("case {cid} input missing path"),
         })?;
@@ -937,9 +933,6 @@ pub fn assert_rejected_unchanged<T: PartialEq + std::fmt::Debug>(
     assert_eq!(before, after, "state changed on rejected operation");
 }
 
-/// Normalizes one engine ABI status code to the frozen corpus category shared
-/// with the Go producer. Unknown codes are a loader failure, never a silent
-/// pass.
 #[allow(dead_code)]
 pub fn engine_status_category(status: u32) -> Option<&'static str> {
     match status {
@@ -956,8 +949,6 @@ pub fn engine_status_category(status: u32) -> Option<&'static str> {
     }
 }
 
-/// Normalizes one pathfinder failure to the frozen corpus category shared
-/// with the Go producer.
 #[allow(dead_code)]
 pub fn engine_pathfind_category(name: &str) -> Option<&'static str> {
     match name {
@@ -972,7 +963,6 @@ pub fn engine_pathfind_category(name: &str) -> Option<&'static str> {
     }
 }
 
-/// Renders the corpus digest form of raw bytes.
 #[allow(dead_code)]
 pub fn engine_digest_hex(data: &[u8]) -> String {
     let mut hasher = Sha256::new();
@@ -980,9 +970,6 @@ pub fn engine_digest_hex(data: &[u8]) -> String {
     format!("sha256:{:x}", hasher.finalize())
 }
 
-/// Validated binary-case arguments for one engine kernel case. Mesh cases
-/// count output capacity in `u64` slots and carry the scratch capacity
-/// beside them; every other binary family counts output capacity in bytes.
 #[allow(dead_code)]
 pub struct EngineBinaryArgs {
     pub output_capacity: usize,
@@ -990,9 +977,6 @@ pub struct EngineBinaryArgs {
     pub buffer_variant: String,
 }
 
-/// Validates the frozen binary-case argument vocabulary identically on both
-/// producers. A missing applicable argument, an unknown variant, or a
-/// capacity above the harness byte budget fails case loading.
 #[allow(dead_code)]
 pub fn validate_engine_binary_arguments(
     arguments: &serde_json::Value,
@@ -1068,8 +1052,6 @@ pub fn validate_engine_binary_arguments(
     })
 }
 
-/// Validates the frozen pathfind argument vocabulary: exactly one operation
-/// kind, grid or search.
 #[allow(dead_code)]
 pub fn validate_engine_pathfind_arguments(
     arguments: &serde_json::Value,

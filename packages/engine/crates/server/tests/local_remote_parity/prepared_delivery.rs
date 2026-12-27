@@ -1,5 +1,3 @@
-//! Actual background store, borrowed authority and loopback prepared delivery.
-
 use domain::PlayerId;
 use protocol::{
     ClientPacket, CommandRejected, LoginStart, LoginSuccess, ProtocolCodec, ServerPacket, State,
@@ -99,7 +97,6 @@ fn decode(bytes: &[u8], state: State) -> ServerPacket {
         .decode_server(state, wire.packet_id, wire.payload)
         .unwrap()
 }
-// Own and explicitly close every actual socket, load alias and background store.
 struct Fixture {
     root: Root,
     authority: AuthorityState,
@@ -175,8 +172,6 @@ impl Fixture {
         let until = Instant::now() + BOUND;
         let mut frames = Vec::new();
         while frames.len() < count {
-            // Readiness observed by the endpoint can precede the core's
-            // handoff; keep every actual owner progressing until delivery.
             self.scheduler.drive_workers();
             self.transport.pump_in(
                 self.id,
@@ -324,8 +319,6 @@ fn actual_receive_advances_ready_login_before_core_handoff() {
             assert!(Instant::now() < until, "actual login input deadline");
             thread::yield_now();
         }
-        // The real reply is collected outside the core, fixing the ordering
-        // that can occur between its poll and handoff's endpoint observation.
         let session = loop {
             f.scheduler.drive_workers();
             if let LoginPoll::Ready { session, .. } = f
@@ -363,7 +356,6 @@ fn actual_receive_advances_ready_login_before_core_handoff() {
 fn actual_background_store_tcp_and_memory_canonical_fifo_and_budgets() {
     with_fixture(|f| {
         let session = f.active();
-        // Factory execution is off the authority/transport call stack.
         let owners = thread::spawn(|| [frame(1), frame(2), frame(3), frame(4)])
             .join()
             .unwrap();

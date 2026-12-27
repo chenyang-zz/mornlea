@@ -1,113 +1,7 @@
-"""Tests for companion agent service boundaries, contracts, and Go production isolation."""
+"""Tests for companion agent service boundaries and contracts."""
 
 import os
-from collections import deque
 from pathlib import Path
-
-from audit.boundaries import extract_go_imports
-
-COMPANION_GO_PRODUCTION_ROOTS = [
-    "packages/client/cmd/mornlea",
-    "packages/client/cmd/mornlea/app",
-    "packages/server/cmd/mornlea-server",
-    "packages/server/server",
-    "packages/shared/companion",
-]
-
-COMPANION_GO_FORBIDDEN_IMPORT_ALLOWLIST = {
-    "packages/client/cmd/mornlea/benchmark": {
-        "os/exec": "benchmark mode runs standalone server probe, not used in companion agent assembly",
-    },
-    "packages/client/audio": {
-        "C": "Darwin audio bridge, not used in companion agent assembly",
-    },
-    "packages/client/client": {
-        "C": "Rust client ABI bridge, not used in companion agent assembly",
-    },
-    "packages/shared/nativeabi": {
-        "C": "Rust engine ABI bridge, not used in companion agent assembly",
-    },
-}
-
-
-def load_companion_production_import_graph(root: Path) -> dict[str, list[str]]:
-    """Build Go production import graph covering all top-level repository packages."""
-    graph: dict[str, list[str]] = {}
-    module_prefix = "github.com/channing771/mornlea/"
-    top_dirs = [
-        "packages/contracts",
-        "packages/shared",
-        "packages/server",
-        "packages/client",
-        "packages/tools",
-    ]
-
-    for top in top_dirs:
-        top_path = root / top
-        if not top_path.is_dir():
-            continue
-        for current, _dirs, files in os.walk(top_path):
-            current_path = Path(current)
-            go_files = [
-                f for f in files if f.endswith(".go") and not f.endswith("_test.go")
-            ]
-            if not go_files:
-                continue
-
-            imports_set: set[str] = set()
-            for gf in go_files:
-                content = (current_path / gf).read_text(encoding="utf-8")
-                for imp in extract_go_imports(content):
-                    if imp.startswith(module_prefix):
-                        imp = imp[len(module_prefix) :]
-                    imports_set.add(imp)
-
-            rel_path = current_path.relative_to(root).as_posix()
-            graph[rel_path] = sorted(imports_set)
-
-    return graph
-
-
-def companion_go_production_boundary_violations(
-    graph: dict[str, list[str]], roots: list[str]
-) -> list[str]:
-    """Traverse production dependency graph and verify no forbidden imports are reachable."""
-    module_prefix = "github.com/channing771/mornlea/"
-    forbidden = {"C", "os/exec", "runtime/cgo"}
-    visited: set[str] = set()
-    queue = deque(roots)
-    violations: list[str] = []
-
-    while queue:
-        pkg = queue.popleft()
-        if pkg in visited:
-            continue
-        visited.add(pkg)
-
-        imports = graph.get(pkg)
-        if imports is None:
-            violations.append(
-                f"companion production dependency closure missing source package {pkg}"
-            )
-            continue
-
-        for imported in imports:
-            if imported.startswith(module_prefix):
-                imported = imported[len(module_prefix) :]
-
-            if imported in forbidden:
-                allowed_map = COMPANION_GO_FORBIDDEN_IMPORT_ALLOWLIST.get(pkg, {})
-                if imported not in allowed_map:
-                    violations.append(
-                        f"companion production closure package {pkg} imports forbidden {imported}"
-                    )
-                continue
-
-            if imported in graph:
-                queue.append(imported)
-
-    violations.sort()
-    return violations
 
 
 def test_companion_agent_repository_boundary(repo_root: Path) -> None:
@@ -218,17 +112,6 @@ def test_companion_agent_make_targets(repo_root: Path) -> None:
         )
 
 
-def test_companion_go_production_does_not_embed_python(repo_root: Path) -> None:
-    """Verify Go production closure does not import forbidden native or exec packages."""
-    graph = load_companion_production_import_graph(repo_root)
-    violations = companion_go_production_boundary_violations(
-        graph, COMPANION_GO_PRODUCTION_ROOTS
-    )
-    assert not violations, "companion Go production boundary violations:\n" + "\n".join(
-        violations
-    )
-
-
 def test_companion_agent_quickstart_selects_rust_process_tests(repo_root: Path) -> None:
     """Verify bilingual test-quickstart docs point to the Rust agent_process integration target."""
     expected_cmd = (
@@ -253,38 +136,3 @@ def test_companion_agent_quickstart_selects_rust_process_tests(repo_root: Path) 
         / "tests"
         / "agent_process.rs"
     ).is_file()
-
-
-def test_companion_go_production_boundary_mutations() -> None:
-    """Verify synthetic mutations to Go dependency graph trigger boundary violations."""
-    roots = COMPANION_GO_PRODUCTION_ROOTS
-    contract: dict[str, list[str]] = {
-        "packages/client/cmd/mornlea": [
-            "packages/client/cmd/mornlea/benchmark",
-            "packages/client/audio",
-            "packages/client/client",
-        ],
-        "packages/client/cmd/mornlea/app": [],
-        "packages/server/cmd/mornlea-server": [],
-        "packages/server/server": [],
-        "packages/shared/companion": [],
-        "packages/client/cmd/mornlea/benchmark": ["os/exec"],
-        "packages/client/audio": ["C"],
-        "packages/client/client": ["C"],
-        "packages/shared/nativeabi": ["C"],
-    }
-
-    base_violations = companion_go_production_boundary_violations(contract, roots)
-    assert not base_violations, f"valid contract graph rejected: {base_violations}"
-
-    for forbidden in ["os/exec", "C", "runtime/cgo"]:
-        mutated = {k: list(v) for k, v in contract.items()}
-        mutated["packages/shared/companion"] = mutated["packages/shared/companion"] + [
-            "packages/shared/companion/pythonhelper"
-        ]
-        mutated["packages/shared/companion/pythonhelper"] = [forbidden]
-
-        violations = companion_go_production_boundary_violations(mutated, roots)
-        assert any("pythonhelper" in v for v in violations) and any(
-            forbidden in v for v in violations
-        ), f"mutated graph for {forbidden} failed to trigger violations: {violations}"

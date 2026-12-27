@@ -1,7 +1,3 @@
-//! The registered lifecycle contract target. The lifecycle provider test
-//! module is reserved by the contract landing; the root carries the
-//! registered transport release case that pins the checked ticket contract.
-
 #![allow(dead_code)]
 
 #[path = "support/mod.rs"]
@@ -31,8 +27,6 @@ fn transport_ticket_rejected_after_close() {
     let epoch = harness.connect(identity).expect("pending epoch");
     harness.double_close_checked(epoch).expect("close");
     assert_eq!(harness.connector.releases(), 1, "one transport release");
-    // The old ticket cannot re-enter: a stale ticket is rejected by the
-    // connector before any dereference.
     let stale = TransportTicket::try_new(
         NonZeroU64::new(1).expect("one"),
         NonZeroU64::new(1).expect("one"),

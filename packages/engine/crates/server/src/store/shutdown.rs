@@ -1,19 +1,3 @@
-//! Shutdown ports over one autosave scheduler.
-//!
-//! The core shutdown machine borrows the store twice at once: as the
-//! [`ActorPersistence`] that flushes one save family at a time and as the
-//! [`StoreHandle`] that syncs and closes. Both ports here point to the same
-//! [`AutosaveScheduler`], held in a single-threaded `RefCell`. Every port
-//! method borrows the scheduler for the duration of that one call and
-//! releases it before returning; no borrow outlives a call, so the two ports
-//! never observe each other mid-operation. A reentrant borrow is reported as
-//! a typed internal error, never a panic.
-//!
-//! The actor port overrides `flush_authority`: it selects the requested
-//! family's snapshot from the authority and returns only after the store
-//! reports it durable. The authority-free `flush` refuses, because without
-//! the authority it could only write nothing.
-
 use std::cell::{RefCell, RefMut};
 
 use crate::core::contracts::{
@@ -40,12 +24,10 @@ impl<B: DiskBackend> SharedScheduler<B> {
         }
     }
 
-    /// Returns the scheduler once both ports are gone.
     pub fn into_inner(self) -> AutosaveScheduler<B> {
         self.scheduler.into_inner()
     }
 
-    /// The per-family flush port; `clock` bounds its waits.
     pub fn actors<'a>(&'a self, clock: &'a dyn Clock) -> SchedulerActors<'a, B> {
         SchedulerActors {
             scheduler: &self.scheduler,
@@ -53,7 +35,6 @@ impl<B: DiskBackend> SharedScheduler<B> {
         }
     }
 
-    /// The store lifecycle port over the same scheduler.
     pub fn store(&self) -> SchedulerStore<'_, B> {
         SchedulerStore {
             scheduler: &self.scheduler,
@@ -67,7 +48,6 @@ fn borrow<B: DiskBackend>(
     scheduler.try_borrow_mut().map_err(|_| REENTERED)
 }
 
-/// Per-family flush port of a [`SharedScheduler`].
 pub struct SchedulerActors<'a, B: DiskBackend> {
     scheduler: &'a RefCell<AutosaveScheduler<B>>,
     clock: &'a dyn Clock,
@@ -90,7 +70,6 @@ impl<B: DiskBackend> ActorPersistence for SchedulerActors<'_, B> {
     }
 }
 
-/// Store lifecycle port of a [`SharedScheduler`].
 pub struct SchedulerStore<'a, B: DiskBackend> {
     scheduler: &'a RefCell<AutosaveScheduler<B>>,
 }

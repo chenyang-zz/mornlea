@@ -1,4 +1,3 @@
-//! Native lifecycle command ordering and real held eating advancement.
 use super::*;
 
 pub(super) fn scene(kind: ContainerKind) -> (AuthorityState, SessionKey, SessionKey, ContainerRef) {
@@ -407,7 +406,6 @@ fn native_hotbar_selection_after_eating_completion() {
 #[test]
 fn native_hotbar_selection_does_not_change_immediate_equip_basis() {
     let (mut state, owner, other, _) = scene(ContainerKind::Chest);
-    // The saved pack cause is prepared; both commands use actual admission.
     stage(&mut state, |context| {
         let actor = ActorKey::Player(owner);
         let mut inventory = *context.read().inventory(actor).unwrap();
@@ -703,7 +701,6 @@ fn native_placement_invalid_pitch_preserves_held_basis_and_rejects_first() {
 
 #[test]
 fn native_placement_pitch_boundary_and_normalized_yaw_match_source_bits() {
-    // These bits come from the executed Go look oracle, including f32 rounding.
     let bound = f32::from_bits(0x3fc7c82d);
     for (yaw, pitch, normalized) in [
         (0.0, -bound, 0.0),
@@ -1069,7 +1066,6 @@ fn native_input_refusal_interrupts_actual_eating_before_completion() {
 fn native_input_refusal_clears_prepared_bow_and_mining_without_release() {
     let (mut state, owner, other, _) = scene(ContainerKind::Chest);
     let actor = ActorKey::Player(owner);
-    // Action progress is a prepared cause; the refused input and consumers are real.
     stage(&mut state, |context| {
         let mut runtime = context.read().runtime(actor).unwrap().clone();
         runtime.controls = Some(input_refusal_control(0, 0, 0.0));
@@ -1133,7 +1129,6 @@ fn prepared_inventory_outcome(
     owner: SessionKey,
     edit: impl FnOnce(&mut server::contracts::InventoryRecord),
 ) {
-    // Inventory is prepared; the following command and publication consumers are real.
     stage(state, |context| {
         let actor = ActorKey::Player(owner);
         let mut inventory = *context.read().inventory(actor).unwrap();
@@ -1236,7 +1231,6 @@ fn native_lifecycle_outcome_unrecognized_sneak() {
 #[test]
 fn native_lifecycle_outcome_unavailable_ray() {
     let (mut state, owner, other, _) = scene(ContainerKind::Chest);
-    // The owner stays over Ready ground; only the forward ray crosses unavailable geometry.
     stage(&mut state, |context| {
         let mut actor = context
             .read()
@@ -1424,7 +1418,6 @@ fn native_live_placement_outcome_occupied() {
 #[test]
 fn native_live_placement_outcome_view_before_eligibility() {
     let (mut state, owner, other, _) = scene(ContainerKind::Chest);
-    // This is a prepared subscription basis, not a source registration producer.
     stage(&mut state, |context| {
         let actor = ActorKey::Player(owner);
         let mut runtime = context.read().runtime(actor).cloned().unwrap();
@@ -1444,7 +1437,6 @@ fn native_live_placement_outcome_view_before_eligibility() {
 #[test]
 fn native_live_placement_outcome_upper_height() {
     let (mut state, owner, other, _) = scene(ContainerKind::Chest);
-    // Owned pose and Ready terrain are prepared; actual late motion and placement follow.
     live_placement_stock(&mut state, owner, 0, 43);
     live_placement_ready(&mut state, 1, |chunk| {
         set_cell(chunk, BlockPos::new(0, 317, 0), 2);
@@ -1476,7 +1468,6 @@ fn native_live_placement_outcome_capacity() {
     for (item, furnace) in [(14, false), (8, true)] {
         let (mut state, owner, other, _) = scene(ContainerKind::Chest);
         live_placement_stock(&mut state, owner, 0, item);
-        // Exhausted inactive generations are a prepared physical-capacity consumer cause.
         live_placement_ready(&mut state, 1, |chunk| {
             if furnace {
                 for slot in &mut chunk.furnaces {
@@ -1572,7 +1563,6 @@ fn native_live_placement_outcome_success_requested_slot() {
 fn native_live_placement_outcome_trusted_revision() {
     let (mut state, owner, _, _) = scene(ContainerKind::Chest);
     live_placement_stock(&mut state, owner, 0, ITEM_STONE);
-    // The exhausted durable revision is a trusted staging cause, not a client input.
     live_placement_ready(&mut state, u64::MAX, |_| {});
     let before = record(&state, owner);
     let cells = [BlockPos::new(0, 66, 2), BlockPos::new(0, 66, 3)];
@@ -1595,7 +1585,6 @@ fn native_live_placement_outcome_trusted_revision() {
     assert_eq!(record(&state, owner), before);
     assert_eq!(state.next_tick(), next);
     assert_eq!(state.advance_tick(TickBudget::full()).unwrap_err(), error);
-    // Resident terrain retains its exact preimage even though a failed tick has no settled read.
     assert_eq!(state.residents().ready_snapshot(), chunks);
     assert_eq!(
         blocks
@@ -1646,7 +1635,6 @@ fn tool_outcome_stock(state: &mut AuthorityState, owner: SessionKey, stack: Stor
 }
 
 fn tool_outcome_set_cell(chunk: &mut Chunk, pos: BlockPos, block: u16) {
-    // Tool fixtures replace a prior cell; the inherited helper only initializes empty bits.
     set_cell(chunk, pos, 0);
     let index = domain::chunk_block_index(pos) as usize;
     let shift = (index % 4) * 15;
@@ -1724,7 +1712,6 @@ fn native_tool_outcome_no_target() {
 fn native_tool_outcome_unready_ray() {
     for family in 0..4 {
         let (mut state, owner, other, _) = scene(ContainerKind::Chest);
-        // The current foot stays in a Ready column; only the ray enters its unavailable neighbor.
         live_placement_pose(&mut state, owner, [31.5, 65.0, 0.5]);
         live_placement_refused(
             &mut state,
@@ -2112,7 +2099,6 @@ fn native_held_mining_outcome_capacity_order_repeat() {
             durability: 1,
         },
     );
-    // Full fixed slots are prepared; real held intake and all mining ticks run below.
     live_placement_ready(&mut state, 1, |chunk| {
         tool_outcome_set_cell(chunk, target, 3);
         chunk.drops.fill(storage::DropSlot {
@@ -2216,7 +2202,6 @@ fn native_held_mining_outcome_footprint_unready() {
     let (mut state, owner, other, _) = scene(ContainerKind::Chest);
     let actor = ActorKey::Player(owner);
     let target = BlockPos::new(31, 66, 3);
-    // The supported pose and incomplete paired structure qualify the late consumer.
     stage(&mut state, |context| {
         let mut chunk = ground_chunk();
         tool_outcome_set_cell(&mut chunk, target, 79);
@@ -2342,7 +2327,6 @@ fn native_held_mining_outcome_trusted_revision() {
         assert!(held_outcome_rejections(&tick, owner).is_empty());
         assert!(state.residents().drop_records().is_empty());
     }
-    // The real resolver reaches the nonempty drop rehearsal before any commit.
     stage(&mut state, |context| {
         let view = context.read();
         let control = view.runtime(actor).unwrap().controls.unwrap();
@@ -2496,7 +2480,6 @@ fn native_held_mining_outcome_trusted_clear_only_staging() {
             durability: 1,
         },
     );
-    // Supported snow has no drop batch, so revision admission reaches the actual commit.
     live_placement_ready(&mut state, u64::MAX, |chunk| {
         tool_outcome_set_cell(chunk, BlockPos::new(0, 65, 3), 2);
         tool_outcome_set_cell(chunk, BlockPos::new(0, 66, 3), 85);
@@ -2560,7 +2543,6 @@ fn lifecycle_sneak(sneaking: bool) -> Command {
 }
 
 fn replace_forward_lifecycle_target(state: &mut AuthorityState, block: u16) {
-    // Ready geometry and missing physical slots are prepared causes for real command consumers.
     stage(state, |context| {
         let mut front = ground_chunk();
         set_cell(&mut front, BlockPos::new(0, 66, -1), block);

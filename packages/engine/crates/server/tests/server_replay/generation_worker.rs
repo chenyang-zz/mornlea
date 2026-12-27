@@ -1,5 +1,3 @@
-//! Public generation-owner replay against immutable independent Go terrain.
-
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -44,8 +42,6 @@ fn dense_hash(prepared: PreparedChunk, expected: ChunkKey, generation: u64) -> S
     assert!(!prepared.recovered());
     let (ready, persisted, rewrite, recovered) = prepared.into_parts();
     assert_eq!((persisted, rewrite, recovered), (0, false, false));
-    // The existing offline harness exposes the opaque compact base solely for
-    // provider observation; this test does not exercise live acquisition.
     let mut authority = AuthorityState::try_new(super::limits(), 42).unwrap();
     let mut observation = TickContext::harness(&mut authority, TickBudget::full());
     observation.preload_ready_chunk(ready);
@@ -95,7 +91,6 @@ fn public_pool_matches_origin_negative_goldens_with_independent_ids_and_reuse() 
     let first = pool.start_generation(origin, 17).unwrap();
     let second = pool.start_generation(negative, 29).unwrap();
     assert_ne!(first, second);
-    // Poll in reverse request order so no queue-position association can pass.
     assert_eq!(
         dense_hash(poll_actual(&mut pool, second), negative, 29),
         "53b3a8b4fef2a2522dbc04caf39dc933930701bada8ad6ee3ba39d867a6d537b"

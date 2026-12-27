@@ -1,25 +1,4 @@
-//! In-process Memory transport adapter over the shared connection core.
-//!
-//! This module owns the local peer's side of one in-process connection: it
-//! moves owned frames into [`ConnectionCore`](super::common::ConnectionCore),
-//! hands queued control frames back to the peer, and drains session frames
-//! out of the S1 outbox. It owns no session, world, or publication state and
-//! duplicates none of the admission logic; every decode, login
-//! lifecycle step, and submit runs inside the common core.
-//!
-//! Wire split: the core encodes and queues its own control frames
-//! (`LoginSuccess`, rejects), so the adapter never re-encodes
-//! them. The adapter frames the peer's own envelopes — login and play
-//! records — with the protocol codec in [`MemoryTransport::encode_frame`].
-//!
-//! Lifecycle: `connect` reserves one prelogin slot, `send`/`poll` advance the
-//! state machine, `receive` takes queued control frames in order,
-//! `acknowledge` marks the frames the peer actually consumed (the queued
-//! success commits only on this acknowledgment), and `close` retires through
-//! the ordinary session lane. Session frames leave separately through
-//! `drain_session`, which calls only the publication port, so delivery can
-//! never mutate world state. Liveness polling stays with the caller: one
-//! `poll` per known connection also applies that connection's deadlines.
+//! In-process Memory transport adapter over [`ConnectionCore`](super::common::ConnectionCore).
 
 use std::time::Instant;
 
@@ -32,29 +11,22 @@ use crate::contracts::{
 use super::common::{ConnectionCore, HandshakeLimits, TransportAuthority};
 use crate::core::publication::{PreparedFrame, PreparedPublicationPort};
 
-/// One in-process transport endpoint over the shared connection core.
-///
-/// The struct holds the core and nothing else: connection handles stay with
-/// the caller and authority state stays behind the per-call endpoint seam, so
-/// a local caller cannot reach past owned frames.
+/// In-process transport endpoint over the shared connection core.
 pub struct MemoryTransport {
     core: ConnectionCore,
 }
 
 impl MemoryTransport {
-    /// Opens the endpoint with the frozen source handshake limits.
     pub fn new() -> Self {
         Self {
             core: ConnectionCore::new(HandshakeLimits::source()),
         }
     }
 
-    /// Reserves one prelogin slot for a local peer.
     pub fn connect(&mut self, now: Instant) -> Result<ConnectionId, ServerError> {
         self.core.open(TransportKind::Memory, now)
     }
 
-    /// Offers one owned peer chunk to the shared admission path.
     pub fn send(
         &mut self,
         id: ConnectionId,
@@ -65,8 +37,6 @@ impl MemoryTransport {
         self.core.ingest(id, bytes, false, endpoint, clock)
     }
 
-    /// Advances one connection without new bytes: login progress, retained
-    /// input, and deadline expiry.
     pub fn poll(
         &mut self,
         id: ConnectionId,
@@ -111,7 +81,6 @@ impl MemoryTransport {
         self.core.close(id, reason, endpoint)
     }
 
-    /// Retained unconsumed inbound bytes for one connection.
     pub fn retained_len(&self, id: ConnectionId) -> Option<usize> {
         self.core.retained_len(id)
     }

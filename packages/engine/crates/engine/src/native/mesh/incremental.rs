@@ -1,7 +1,3 @@
-//! Exact relighting of a retained 3x3x3 section neighborhood.
-//! Only sky sources can have level 15 in the high nibble. A changed column
-//! can therefore recover the old direct mask from the prior light itself.
-
 use super::{KernelError, MeshScratch, MeshView};
 use crate::input::MAX_REGISTRY_ENTRIES;
 use crate::light::{
@@ -50,7 +46,6 @@ impl SceneLighting {
         view: &MeshView<'_>,
         scratch: &mut MeshScratch,
     ) -> Result<(), KernelError> {
-        // Release the prior table before allocating a new one to respect MAX_BYTES.
         if self
             .previous
             .as_ref()

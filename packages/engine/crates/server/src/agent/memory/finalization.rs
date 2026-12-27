@@ -1,8 +1,6 @@
 use super::*;
 
 impl MemoryOwner {
-    /// Attempt-local HTTP maps relinquish ownership only through zero-wait
-    /// retirement. Refused joins remain in the independently charged ledger.
     fn retire_attempt_requests(&mut self) {
         let ids: Vec<_> = self
             .commits
@@ -31,7 +29,6 @@ impl MemoryOwner {
         })
     }
 
-    /// The wall bound prevents a paused injected clock from extending an attempt.
     pub(super) fn check_finalization_deadline(
         &mut self,
         caller: Deadline,
@@ -66,8 +63,6 @@ impl MemoryOwner {
         })
     }
 
-    /// A retained tombstone wins over a proposal; commits consume one remote-base
-    /// authorization, and every uncertain outcome must reconcile again.
     fn submit_finalization(
         &mut self,
         companion: CompanionId,
@@ -78,7 +73,6 @@ impl MemoryOwner {
             return Ok(());
         }
         if let Some(intent) = self.delete_intents.get(&companion).copied() {
-            // The checked original transition guarantees new_epoch is nonzero.
             let request = delete_request_for(
                 self.leased(request_id)?,
                 companion,
@@ -134,7 +128,6 @@ impl MemoryFinalizer for MemoryOwner {
         }
     }
 
-    /// A fresh attempt replaces HTTP identities while retaining semantic work.
     fn begin_attempt(&mut self, deadline: Deadline) -> Result<(), ServerError> {
         self.retire_attempt_requests();
         self.attempt = self.attempt.saturating_add(1);
@@ -154,8 +147,6 @@ impl MemoryFinalizer for MemoryOwner {
         self.check_finalization_deadline(deadline)
     }
 
-    /// One bounded progress turn: consume terminals once and schedule at most
-    /// 64 semantic candidates. Pending work is reported without pretending it timed out.
     fn drain(&mut self, deadline: Deadline) -> Result<MemoryFinalizationReport, ServerError> {
         self.drain_inner(None, deadline)
     }

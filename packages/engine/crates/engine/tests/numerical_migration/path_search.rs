@@ -6,7 +6,6 @@ use std::alloc::{GlobalAlloc, Layout, System};
 use std::cell::Cell;
 
 thread_local! {
-    // Counting is scoped to one test thread so parallel family tests are excluded.
     static SEARCH_ALLOCATIONS: Cell<Option<usize>> = const { Cell::new(None) };
     static SEARCH_FAIL_AFTER: Cell<Option<usize>> = const { Cell::new(None) };
 }

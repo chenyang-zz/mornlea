@@ -1,15 +1,3 @@
-//! The login provider cases: state-checked hello/login before play, the
-//! accepted monotonic deadlines, one terminal publication and one transport
-//! release per session, and the real lifecycle Open/terminal records.
-//!
-//! The cases drive the session under test through the deterministic replay
-//! harness (shared clock, shared memory connector) so the sent frames, the
-//! release counter and the published session/lifecycle records are observed
-//! through the landed checked surfaces only. The wrong-behavior artifact at
-//! the bottom keeps the contract double's rejected login behavior executable:
-//! it performs no hello/login exchange, enforces no deadline and republishes
-//! its terminal on every step.
-
 use std::num::NonZeroU64;
 use std::time::Duration;
 
@@ -27,19 +15,13 @@ use client::{ClientEndpoint, Connector};
 use domain::{HeldActions, LookAngles, Movement, PlayerControl, PlayerControlParts, PlayerId};
 use protocol::{LoginReject, LoginStart, LoginSuccess, ServerPacket, write_frame};
 
-/// Which session implementation the table drives.
 enum Driver {
     Double,
     Provider,
 }
 
-/// The implementation the named cases run against. The red run of this table
-/// drove `Double` — the only session behavior that existed at the contract
-/// landing — and its recorded wrong behavior is kept executable by the
-/// artifact case below.
 const DRIVER: Driver = Driver::Provider;
 
-/// The session under test beside its deterministic clock and transport.
 struct UnderTest {
     harness: ReplayHarness,
     identity: ClientIdentity,
@@ -55,8 +37,6 @@ impl UnderTest {
         }
     }
 
-    /// The contract landing's deterministic double, whose login path is the
-    /// recorded wrong behavior the real provider replaces.
     fn double() -> Self {
         let harness = ReplayHarness::new(DoubleMode::Contract).expect("harness");
         Self {
@@ -67,8 +47,6 @@ impl UnderTest {
         }
     }
 
-    /// The real login provider over the same deterministic clock, memory
-    /// connector and accepted deadline policy.
     fn provider() -> Self {
         let harness = ReplayHarness::new(DoubleMode::Contract).expect("harness");
         let config = harness.config().expect("checked config");
@@ -100,7 +78,6 @@ impl UnderTest {
         self.epoch.expect("connected")
     }
 
-    /// Delivers one complete server frame to the session.
     fn feed(&mut self, frame: Vec<u8>) {
         match self.provider.as_ref() {
             Some(_) => self.harness.connector.feed_frame(frame),
@@ -131,7 +108,6 @@ impl UnderTest {
         }
     }
 
-    /// The visible frame of the session under test.
     fn visible(&self) -> std::sync::Arc<PresentationFrame> {
         match self.provider.as_ref() {
             Some(provider) => provider.snapshot(self.epoch()).expect("visible frame"),
@@ -157,8 +133,6 @@ impl UnderTest {
         self.harness.connector.releases()
     }
 
-    /// The published session record's phase, confirmed player identity and
-    /// terminal reason, read from the visible frame.
     fn session_parts(&self) -> (SessionPhase, Option<PlayerId>, Option<CloseReason>) {
         let frame = self.visible();
         let family = frame
@@ -186,8 +160,6 @@ impl UnderTest {
         self.session_parts().2
     }
 
-    /// The published lifecycle records as transition, generation, resource
-    /// order and header revision tuples, in publication order.
     fn lifecycle_records(&self) -> Vec<(LifecycleTransition, u64, Vec<ResourceKey>, u64)> {
         let frame = self.visible();
         let Some(family) = frame
@@ -219,7 +191,6 @@ fn identity(name: &str, byte: u8) -> ClientIdentity {
     ClientIdentity::try_new(login).expect("identity")
 }
 
-/// The registered memory connector endpoint the provider connects through.
 fn memory_endpoint() -> Endpoint {
     Endpoint::Memory {
         connector_id: NonZeroU64::new(1).expect("one"),
@@ -264,7 +235,6 @@ fn control_text(text: &str) -> BoundedText {
     BoundedText::try_new(text.to_string(), TextKind::Control).expect("control text")
 }
 
-/// The client's login start frame for one checked identity.
 fn login_frame(for_identity: &ClientIdentity) -> Vec<u8> {
     write_frame(
         LoginStart::PACKET_ID,
@@ -285,16 +255,10 @@ fn login_reject_frame(code: u8, message: &str) -> Vec<u8> {
     ))
 }
 
-/// A frame whose declared body is exactly one byte over the accepted 2 MiB
-/// frame body cap (`protocol::MAX_FRAME_BYTES`): the canonical uvarint
-/// of 2 MiB + 1 followed by a stand-in body byte. The landed framer refuses to
-/// build it, which is the point.
 fn oversized_frame() -> Vec<u8> {
     vec![0x81, 0x80, 0x80, 0x01, 0x00]
 }
 
-/// The resource keys the client core actually owns, in release order:
-/// no Python feature or native bridge handle identity is listed.
 fn core_resources() -> Vec<ResourceKey> {
     vec![
         ResourceKey::InputJournal,
@@ -303,11 +267,6 @@ fn core_resources() -> Vec<ResourceKey> {
     ]
 }
 
-/// `login::memory_success_admits_after_complete_login`: the memory connector
-/// admits only after the complete hello/login exchange — Connecting, then
-/// Handshaking with the login start sent, then Admitted with the confirmed
-/// identity — and input before the exchange rejects with the typed state
-/// error while input after it admits locally.
 #[test]
 fn memory_success_admits_after_complete_login() {
     let mut test = UnderTest::new();
@@ -327,7 +286,6 @@ fn memory_success_admits_after_complete_login() {
     );
     assert_eq!(test.releases(), 0, "no release while logging in");
 
-    // The login success admits the session with the confirmed identity.
     test.feed(login_success_frame(player(3)));
     test.step().expect("login step");
     assert_eq!(test.session_phase(), SessionPhase::Admitted);
@@ -341,15 +299,12 @@ fn memory_success_admits_after_complete_login() {
         "an admitted session holds its transport"
     );
 
-    // Input after the complete exchange admits locally through the real
-    // landed admission path.
     let receipt = test.submit(batch(epoch)).expect("admitted input");
     assert!(matches!(receipt, InputReceipt::Queued { .. }));
 }
 
 #[test]
 fn bad_login_exchange_frames_reject() {
-    // Every bad frame at the Connecting phase: still Connecting afterwards.
     let bad_frames: [(&str, Vec<u8>); 2] = [
         (
             "truncated login success",
@@ -376,7 +331,6 @@ fn bad_login_exchange_frames_reject() {
         assert_eq!(test.releases(), 0, "{name}: no release");
     }
 
-    // A duplicate login success after admission rejects the same way.
     let mut test = UnderTest::new();
     let epoch = test.connect("duplicate", 5);
     test.feed(login_success_frame(player(5)));
@@ -389,14 +343,11 @@ fn bad_login_exchange_frames_reject() {
     assert!(report.terminal().is_none());
     assert_eq!(test.session_phase(), SessionPhase::Admitted);
     assert_eq!(test.releases(), 0);
-    // The admitted session still works after the duplicate was rejected.
     assert!(matches!(
         test.submit(batch(epoch)).expect("still admitted"),
         InputReceipt::Queued { .. }
     ));
 
-    // A login success for another identity rejects without admitting; the
-    // correct one afterwards still completes the exchange.
     let mut test = UnderTest::new();
     test.connect("mismatch", 6);
     test.feed(login_success_frame(player(60)));
@@ -456,23 +407,17 @@ fn login_deadline_times_out_late_login_cannot_revive() {
     let report = test.step().expect("the deadline step");
     assert_eq!(report.terminal(), Some(&CloseReason::Timeout));
     assert_eq!(test.releases(), 1);
-    // A late login success cannot revive the timed-out session.
     test.feed(login_success_frame(player(2)));
     assert_eq!(test.step(), Err(ClientError::Disconnected));
     assert_eq!(test.session_phase(), SessionPhase::Closing);
     assert_eq!(test.releases(), 1);
 }
 
-/// `login::lifecycle_open_terminal`: one lifecycle Open at revision 0 under
-/// the checked local core generation listing exactly the core-owned resource
-/// keys, then one ordered terminal Close/Invalidate pair with real nonempty
-/// lifecycle records, published before any frame assembler exists.
 #[test]
 fn lifecycle_open_terminal() {
     let mut test = UnderTest::new();
     let epoch = test.connect("lifecycle", 8);
 
-    // The pending epoch opens exactly one lifecycle record at revision 0.
     let open = test.lifecycle_records();
     assert_eq!(open.len(), 1, "one Open");
     assert_eq!(
@@ -481,8 +426,6 @@ fn lifecycle_open_terminal() {
         "Open at revision 0 under the checked core generation"
     );
 
-    // A login rejection terminates with the server text preserved
-    // byte-for-byte and publishes the ordered terminal pair.
     test.feed(login_reject_frame(
         protocol::LOGIN_SERVER_FULL,
         "server full",
@@ -529,14 +472,12 @@ fn wrong_double_login_rejected() {
     );
     assert_eq!(test.session_phase(), SessionPhase::Connecting);
 
-    // Wrong deadline: eleven seconds past the pending epoch is still pending.
     let mut test = UnderTest::double();
     test.connect("wrong-deadline", 9);
     test.advance(Duration::from_secs(11));
     let report = test.step().expect("an idle double step");
     assert!(report.terminal().is_none(), "no timeout exists to enforce");
 
-    // Duplicate terminal: every step after the close republishes it.
     let mut test = UnderTest::double();
     test.connect("wrong-terminal", 9);
     test.double_close();

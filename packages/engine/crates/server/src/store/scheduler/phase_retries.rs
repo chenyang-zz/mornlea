@@ -1,8 +1,6 @@
 use super::*;
 
 impl<B: DiskBackend> AutosaveScheduler<B> {
-    /// Polls every tracked ticket once and applies the ready completions,
-    /// counting durable and failed jobs. Returns the first completion error.
     pub(super) fn drain_ready(
         &mut self,
         authority: &mut dyn SaveAuthority,
@@ -32,7 +30,6 @@ impl<B: DiskBackend> AutosaveScheduler<B> {
         }
         first_error
     }
-    /// Whether a waiting retry cohort holds any snapshot of `phase`.
     pub(super) fn pending_in_phase(&self, phase: ShutdownPhase) -> bool {
         self.pending.iter().any(|cohort| {
             cohort
@@ -41,10 +38,6 @@ impl<B: DiskBackend> AutosaveScheduler<B> {
                 .any(|snapshot| flush_phase(&snapshot.key) == phase)
         })
     }
-    /// Dispatches, oldest first, the retry cohorts that hold snapshots of
-    /// `phase`. A cohort mixing families is split: the other families keep
-    /// their attempt and deadline in a new waiting cohort. A refusal stops
-    /// with the remainder preserved.
     pub(super) fn dispatch_phase_retries(&mut self, phase: ShutdownPhase) -> bool {
         let mut order: Vec<(u64, u64)> = self
             .pending

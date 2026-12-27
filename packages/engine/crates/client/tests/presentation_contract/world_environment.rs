@@ -1,20 +1,3 @@
-//! Environment (day, weather, season, temperature) projection contract
-//! tests.
-//!
-//! The table pins the accepted environment semantics against the landed
-//! mirror provider: one confirmed player-state publication projects exactly
-//! one upsert carrying the complete published world scalars — the absolute
-//! world time beside the display day-phase offset, the weather and season
-//! kinds, the season progress and the temperature — with every boundary
-//! value admitted exactly and each plus-one refused at the checked domain
-//! boundary before any observation exists. A restore publication returns the
-//! exact prior values, never defaults. The optional source tick is preserved
-//! verbatim from the retained observation, including the legal zero, and the
-//! order never comes from equal ticks but from the actual observation keys.
-//! Late, duplicate and old-epoch inputs leave the committed state
-//! unchanged, and a queue that mixes a valid observation with a stale one
-//! rejects whole without partial output.
-
 use client::contracts::{
     ClientError, ClientLimits, ConfirmedRevision, FamilyOperation, ObservationKey, SessionEpoch,
 };
@@ -37,11 +20,8 @@ use domain::{
 };
 use protocol::{KeepAlive, ServerPacket};
 
-/// The epoch every fixture mirror and observation key carries.
 const EPOCH: u64 = 21;
 
-/// One checked world state at the caller's exact scalars, refusing nothing a
-/// real authority could publish inside the accepted domains.
 fn world_state(
     day_phase_offset: u16,
     world_time_ticks: u64,
@@ -61,8 +41,6 @@ fn world_state(
     .expect("checked world state")
 }
 
-/// One neutral survival record, the non-environment half of a player
-/// publication the fixtures keep constant.
 fn survival() -> SurvivalState {
     SurvivalState::try_new(SurvivalStateParts {
         health: 20,
@@ -74,15 +52,10 @@ fn survival() -> SurvivalState {
     .expect("checked survival fixture")
 }
 
-/// One overworld player publication at the caller's server tick and world
-/// scalars: ready, unreset, idle mining and a neutral pose, so the world
-/// record alone distinguishes two fixtures.
 fn player_event(tick: u64, world: WorldState) -> Event {
     player_event_at(tick, world, false)
 }
 
-/// One player publication whose reset flag the caller names, the shape an
-/// authoritative restore replays with.
 fn player_event_at(tick: u64, world: WorldState, reset: bool) -> Event {
     Event::PlayerState(PlayerState::new(PlayerStateParts {
         server_tick: tick,
@@ -103,8 +76,6 @@ fn player_event_at(tick: u64, world: WorldState, reset: bool) -> Event {
     }))
 }
 
-/// One filler observation of a foreign world-UI topic, used beside the
-/// environment publication without contributing environment facts.
 fn closed_event(generation: u32) -> Event {
     Event::ContainerClosed(ContainerClosed::new(
         ContainerRef::try_new(ChunkPos::new(-3, 7), ContainerKind::Chest, 5, generation)
@@ -116,7 +87,6 @@ fn packet(event: Event) -> ServerPacket {
     ServerPacket::try_from(event).expect("publication converts to its packet")
 }
 
-/// An admitted real mirror provider with no observations yet.
 fn admitted_mirror(epoch: u64) -> MirrorProvider {
     let epoch = SessionEpoch::try_new(epoch).expect("epoch");
     let mut provider =
@@ -125,8 +95,6 @@ fn admitted_mirror(epoch: u64) -> MirrorProvider {
     provider
 }
 
-/// Commits one publication through the real mirror provider, so the retained
-/// observation queue carries the actual source keys and the derived tick.
 fn commit(provider: &mut MirrorProvider, event: Event) -> ConfirmedRevision {
     let next = provider.mirror().revision().get() + 1;
     let key = ObservationKey::try_new(provider.mirror().epoch(), ConfirmedRevision::new(next), 0)
@@ -136,8 +104,6 @@ fn commit(provider: &mut MirrorProvider, event: Event) -> ConfirmedRevision {
     provider.commit(&staged).expect("committed observation")
 }
 
-/// The projection-view state owners a fixture keeps alive beside the
-/// borrowed mirror and observation queue.
 struct ViewFixture {
     input: InputProjectionState,
     player: PlayerProjectionState,
@@ -174,8 +140,6 @@ impl ViewFixture {
         }
     }
 
-    /// Builds one immutable projection view over the supplied mirror and
-    /// observation queue.
     fn view<'a>(
         &'a self,
         mirror: &'a ConfirmedMirror,
@@ -199,8 +163,6 @@ impl ViewFixture {
         .expect("projection view")
     }
 
-    /// The candidate view of one provider's committed state: the next
-    /// revision the coherent frame would carry.
     fn view_of<'a>(&'a self, provider: &'a MirrorProvider) -> ProjectionView<'a> {
         let revision = ConfirmedRevision::new(provider.mirror().revision().get() + 1);
         self.view(
@@ -212,8 +174,6 @@ impl ViewFixture {
     }
 }
 
-/// The shared fixture owners; the per-view epoch and revision are supplied
-/// when the view itself is built.
 fn view_fixture() -> ViewFixture {
     ViewFixture::new(
         SessionEpoch::try_new(EPOCH).expect("epoch"),
@@ -221,8 +181,6 @@ fn view_fixture() -> ViewFixture {
     )
 }
 
-/// The environment payload of one record, refusing a foreign view tag: this
-/// projection publishes the environment view alone.
 fn environment_view(entry: &OrderedRecord<WorldUiRecord>) -> WorldState {
     match entry.record().view() {
         WorldUiView::Environment(state) => *state,
@@ -230,9 +188,6 @@ fn environment_view(entry: &OrderedRecord<WorldUiRecord>) -> WorldState {
     }
 }
 
-/// The shared stable-key assertion: the environment topic tag with no event
-/// identity, because the environment is a singleton topic whose identity is
-/// the tag itself, never a fabricated observation or tick identity.
 fn assert_stable_key(entry: &OrderedRecord<WorldUiRecord>) {
     assert_eq!(
         *entry.stable_key(),
@@ -243,8 +198,6 @@ fn assert_stable_key(entry: &OrderedRecord<WorldUiRecord>) {
     );
 }
 
-/// Asserts one entry is server-sourced with the exact observation identity
-/// and packet record ordinal, never a reconstructed or local order.
 fn assert_confirmed_order(entry: &OrderedRecord<WorldUiRecord>, revision: u64, ordinal: u32) {
     match entry.order() {
         ProjectionOrder::Confirmed {
@@ -259,12 +212,6 @@ fn assert_confirmed_order(entry: &OrderedRecord<WorldUiRecord>, revision: u64, o
     }
 }
 
-/// `day/weather/season/temperature boundary`: the Go oracle's boundary
-/// snapshot — the last in-cycle day offset, the highest weather and season
-/// kinds, the full-range season progress and a sub-zero temperature beside
-/// the absolute world time — projects exactly one upsert with every scalar
-/// preserved, the actual source tick, the singleton stable key and the
-/// confirmed observation order.
 #[test]
 fn boundary_values_project_exactly() {
     let boundary = world_state(23_999, 48_000, Weather::Thunder, Season::Winter, 255, -40);
@@ -313,10 +260,6 @@ fn boundary_values_project_exactly() {
     assert_confirmed_order(entry, 1, 0);
 }
 
-/// `day/weather/season/temperature boundary`, the refusing half: each plus-one
-/// refuses at the checked domain boundary before any observation exists, and
-/// the extremes the accepted schema admits — an offset of zero, the full i8
-/// temperature range on both ends — project exactly.
 #[test]
 fn domain_bounds_admit_extremes_and_reject_plus_one() {
     let day_length = 24_000u16;
@@ -361,10 +304,6 @@ fn domain_bounds_admit_extremes_and_reject_plus_one() {
     assert_eq!(environment_view(&records[1]).world_time_ticks(), u64::MAX);
 }
 
-/// `restore`: after the environment changes, a publication that restores the
-/// exact prior scalars — the authoritative reset replay shape — projects the
-/// exact prior values, never defaults and never the displaced values, with
-/// its own observation identity beside the earlier records.
 #[test]
 fn restore_returns_exact_prior_values_never_defaults() {
     let prior = world_state(1_000, 20_000, Weather::Clear, Season::Summer, 10, 5);
@@ -409,18 +348,12 @@ fn restore_returns_exact_prior_values_never_defaults() {
     assert_eq!(records[2].record().header().source_tick(), Some(70));
 }
 
-/// `optional source tick preserved`: the retained observation tick passes
-/// through verbatim — including the legal zero the accepted packet admits —
-/// equal ticks never decide order (the observation keys alone do), and an
-/// observation the queue retained without a tick projects none, because no
-/// tick is ever invented for the environment topic.
 #[test]
 fn optional_source_tick_preserved_verbatim() {
     let morning = world_state(0, 100, Weather::Clear, Season::Spring, 0, 0);
     let evening = world_state(12_000, 100, Weather::Clear, Season::Spring, 0, 0);
     let mut provider = admitted_mirror(EPOCH);
     commit(&mut provider, player_event(0, morning));
-    // Pure reader evidence: repeated or backward player ticks are not admitted by ingress.
     let mut observations = provider.observations().to_vec();
     observations.push(
         AcceptedObservation::try_new(
@@ -455,9 +388,6 @@ fn optional_source_tick_preserved_verbatim() {
         "equal ticks never decide order; the observation keys alone do"
     );
 
-    // A retained observation without a tick is not constructible through the
-    // real mirror for a player publication, which always derives one, so the
-    // queue-contract case is pinned directly: the absent tick stays absent.
     let epoch = SessionEpoch::try_new(EPOCH).expect("epoch");
     let tickless = AcceptedObservation::try_new(
         ObservationKey::try_new(epoch, ConfirmedRevision::new(3), 0).expect("key"),
@@ -481,10 +411,6 @@ fn optional_source_tick_preserved_verbatim() {
     );
 }
 
-/// Late and duplicate observation identities are refused by the accepted
-/// mirror before this projection ever sees them: a duplicate revision key
-/// and a backward key both fail without changing the committed revision, the
-/// observation queue or the projected output.
 #[test]
 fn late_or_duplicate_inputs_leave_committed_state_unchanged() {
     let confirmed = world_state(600, 6_000, Weather::Thunder, Season::Winter, 128, -40);
@@ -531,10 +457,6 @@ fn late_or_duplicate_inputs_leave_committed_state_unchanged() {
     );
 }
 
-/// A fresh epoch's mirror starts with an empty queue and projects no
-/// environment record, an observation from the old epoch rejects the whole
-/// projection under the new frame epoch, and a queue that mixes one valid
-/// observation with an old-epoch one rejects without partial output.
 #[test]
 fn reset_clears_projection_and_old_epoch_rejects_whole() {
     let mut provider = admitted_mirror(EPOCH);
@@ -591,10 +513,6 @@ fn reset_clears_projection_and_old_epoch_rejects_whole() {
     );
 }
 
-/// Observations of other kinds are ignored wholesale — they belong to their
-/// own per-topic providers — and a packet that is not a checked event
-/// publication rejects the whole projection without partial output, exactly
-/// as the mirror refuses to commit one.
 #[test]
 fn other_kinds_are_ignored_and_non_event_rejects_whole() {
     let mut provider = admitted_mirror(EPOCH);

@@ -1,5 +1,3 @@
-//! Actual store ownership and borrowed login evidence. Gates release before joins.
-
 use std::fs;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -314,7 +312,6 @@ use server::transport::tcp::TcpTransport;
 use std::io::{self, Read, Write};
 use std::net::TcpStream;
 
-/// The test peer only moves real protocol frames; authority stays per-call borrowed.
 enum Wire {
     Memory {
         transport: MemoryTransport,
@@ -370,7 +367,6 @@ impl Wire {
                 peer,
                 ..
             } => {
-                // Test-peer writes are small and deadline bounded, outside authority.
                 peer.set_nonblocking(false).unwrap();
                 peer.write_all(&bytes).unwrap();
                 peer.set_nonblocking(true).unwrap();
@@ -476,8 +472,6 @@ fn wait_frames(
     let until = Instant::now() + BOUND;
     let mut frames = Vec::new();
     while frames.len() < expected {
-        // Advance actual input and core ownership even after a one-shot send
-        // observes WouldBlock or endpoint readiness precedes core delivery.
         wire.poll(endpoint, clock);
         wire.flush(endpoint);
         frames.extend(wire.receive());
@@ -1020,7 +1014,6 @@ fn scheduler_delegates_chunk_loads_to_same_actual_owner() {
     reopened.close().unwrap();
 }
 
-/// Explicit failure injection executes on the real background owner's thread.
 struct FailingLoad {
     disk: DiskStore,
     error: Option<ServerError>,

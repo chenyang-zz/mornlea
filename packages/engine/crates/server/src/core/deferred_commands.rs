@@ -1,5 +1,3 @@
-//! Tick-local command ownership shared by ordered provider phase occurrences.
-
 use std::collections::BTreeMap;
 
 use domain::CommandEnvelope;
@@ -43,7 +41,6 @@ impl DeferredCommands {
             command.arrival_index(),
         );
         let ordinal = self.index.get(&key).copied();
-        // A shared ordering identity must still name the same immutable payload.
         if let Some(ordinal) = ordinal
             && self.records[ordinal] != command
         {
@@ -51,7 +48,6 @@ impl DeferredCommands {
                 invariant: "deferred command identity",
             });
         }
-        // Bound occurrences separately: repeated delivery remains observable to providers.
         if occurrences.len() >= EFFECT_BUDGET
             || (ordinal.is_none() && self.records.len() >= EFFECT_BUDGET)
         {
@@ -75,7 +71,6 @@ impl DeferredCommands {
     }
 
     pub(super) fn for_phase(&self, phase: RulePhase) -> Vec<CommandEnvelope> {
-        // Reads preserve phase insertion order and never consume the tick-local owner.
         self.phases[phase as usize]
             .iter()
             .map(|ordinal| self.records[*ordinal])

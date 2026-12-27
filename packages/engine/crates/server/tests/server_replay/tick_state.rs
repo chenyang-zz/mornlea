@@ -1,13 +1,3 @@
-//! Production tick hydration: residents persist, logins seed actors.
-//!
-//! Live ticks used to run empty overlays: staged actors, runtimes,
-//! inventories, mining, projectiles, environment, blocks, Ready chunks,
-//! drops, and containers vanished at the tick edge, and an Active login
-//! never became an actor. These tests pin the resident maps instead: a
-//! committed overlay round-trips every map exactly, consecutive live ticks
-//! carry residents, logins seed Go-default actors from saves, and empty
-//! ticks stay empty.
-
 use domain::{
     BlockPos, ChunkPos, ContainerKind, ContainerRef, CraftingSize, Dimension, DragMode, DropId,
     FiniteVec3, HeldActions, HostileId, HotbarSlot, LookAngles, MenuAction, MenuClick, MenuTarget,
@@ -69,10 +59,6 @@ fn chestplate(durability: u16) -> ItemStack {
     }
 }
 
-/// Builds the customized save inventory: hotbar selection 5 with a stack in
-/// slot 2, backpack stacks first and last. Field assignment avoids naming
-/// the unexported hotbar type; the selection stays inside the hotbar range
-/// so the save validates at install.
 fn customized_inventory() -> Inventory {
     let mut inventory = Inventory::default();
     inventory.hotbar.selected = 5;
@@ -82,10 +68,6 @@ fn customized_inventory() -> Inventory {
     inventory
 }
 
-/// Save/player pair with every login-mapped field customized: position,
-/// look, health, the hunger triple, hotbar selection and contents, backpack
-/// contents, and armor. Both records carry identical values; the stored form
-/// feeds `install` while the save form feeds the pure mapping.
 fn customized_save(player: PlayerId) -> (PlayerSave, PlayerSave) {
     let mut armor = [ItemStack::default(); 4];
     armor[1] = chestplate(200);
@@ -183,11 +165,6 @@ fn login_session(
     session
 }
 
-/// The pure save-to-actor mapping carries every login default: the save
-/// position with zeroed velocity and a false ground bit, the restore look,
-/// restore-or-full health, the save hunger triple, an empty personal
-/// crafting grid, the unified hotbar-plus-backpack slots with the save
-/// selection, slot-wise armor, the save dimension, and an Active lifecycle.
 #[test]
 fn login_mapping_carries_every_save_default() {
     let mut authority = authority();
@@ -201,10 +178,6 @@ fn login_mapping_carries_every_save_default() {
     assert_eq!(seeded.inventory, expected_inventory(&save));
 }
 
-/// A live tick stages the login seed: the session becomes an actor with the
-/// mapped body and the exact inventory, with no runtime or mining records
-/// staged (those transient lanes start zeroed), and the next tick stages
-/// nothing twice.
 #[test]
 fn login_session_becomes_actor_on_live_tick() {
     let mut authority = authority();
@@ -220,7 +193,6 @@ fn login_session_becomes_actor_on_live_tick() {
     assert_eq!(actor.lifecycle, want.lifecycle);
     assert_eq!(actor.dimension, want.dimension);
     assert_eq!(actor.look, want.look);
-    // Movement preserves the restored hunger lanes across the live reducer.
     assert_eq!(actor.survival.health(), want.survival.health());
     assert_eq!(actor.survival.hunger(), want.survival.hunger());
     assert_eq!(actor.survival.oxygen(), want.survival.oxygen());
@@ -249,7 +221,6 @@ fn login_session_becomes_actor_on_live_tick() {
     );
 }
 
-/// The real reducer publishes its final observation through canonical framing.
 #[test]
 fn live_player_state_reaches_owned_wire_after_environment_settlement() {
     let mut authority = authority();
@@ -293,7 +264,6 @@ fn private_player_state(publication: &server::contracts::TickPublication) -> dom
         .expect("final player observation")
 }
 
-/// Input acknowledgment survives idle ticks and differs from inventory ordering.
 #[test]
 fn live_player_state_retains_last_input_sequence_after_invalid_controls() {
     let mut authority = authority();
@@ -341,7 +311,6 @@ fn live_player_state_retains_last_input_sequence_after_invalid_controls() {
     assert_eq!(private_player_state(&publication).last_input_sequence(), 7);
 }
 
-/// Full open refusals settle before the environment and retire a saturated receiver.
 #[test]
 fn actual_full_open_refusals_reach_environment_and_close_saturated_receiver() {
     let mut clocks = Vec::new();
@@ -436,7 +405,6 @@ fn actual_full_open_refusals_reach_environment_and_close_saturated_receiver() {
     assert_eq!(clocks, [(2_049, 1, 1, 2, 2), (4_096, 1, 1, 2, 2)]);
 }
 
-/// A full invalid prefix settles once; its refusal burst retires the bounded receiver.
 #[test]
 fn actual_full_invalid_control_batch_preserves_clock_and_closes_saturated_receiver() {
     let mut authority = authority();
@@ -477,7 +445,6 @@ fn actual_full_invalid_control_batch_preserves_clock_and_closes_saturated_receiv
         4_096
     );
     let last_input_sequence = private_player_state(&publication).last_input_sequence();
-    // The saturated receiver retires in the same tick and leaves the roster.
     assert!(
         !authority
             .residents()
@@ -575,8 +542,6 @@ fn live_pending_player_observation_is_private_and_retirement_stops_it() {
             .unwrap()
             .is_empty()
     );
-    // Beside the owner-only record states, exactly one private observation
-    // reaches the session's own wire and nothing reaches the peer's.
     let observation_frames = authority
         .take_outbox(session, 16, 1_048_576)
         .unwrap()
@@ -597,7 +562,6 @@ fn live_pending_player_observation_is_private_and_retirement_stops_it() {
     );
 }
 
-/// Final corrections follow a real hit's settlement and precede its confirmation.
 #[test]
 fn live_projectile_hit_publishes_final_player_state_before_confirmation() {
     let mut authority = authority();
@@ -671,7 +635,6 @@ fn live_projectile_hit_publishes_final_player_state_before_confirmation() {
     assert_eq!(ids, [3, 25]);
 }
 
-/// Zero health restores full health instead of staging a dead actor.
 #[test]
 fn login_zero_health_restores_full_health() {
     let mut authority = authority();
@@ -689,8 +652,6 @@ fn login_zero_health_restores_full_health() {
     assert_eq!(residents.actors[0].survival.health(), 20);
 }
 
-/// Sessions without a save body, and sessions that never reached Active,
-/// never become actors.
 #[test]
 fn login_without_body_or_activation_never_becomes_actor() {
     let mut authority = authority();
@@ -773,8 +734,6 @@ fn air_chunk() -> Chunk {
     }
 }
 
-/// Chunk with one active chest: the slot must point at a matching chest
-/// block inside the chunk or chunk validation refuses the whole aggregate.
 fn chest_chunk() -> Chunk {
     const CHEST_BLOCK: u16 = 11;
     let mut chunk = air_chunk();
@@ -812,8 +771,6 @@ fn drop_record(slot: u8, age: u32) -> DropRecord {
 
 const OVERLAY_HOSTILE_POS: [f32; 3] = [60.5, 65.0, 60.5];
 
-/// Stages one entry per resident map on a harness overlay and commits the
-/// extracted snapshot: the commit-back path every production tick uses.
 fn commit_full_overlay(authority: &mut AuthorityState) {
     let first = authority
         .prepare(admitted(254, "Sleeper"), TransportKind::Memory)
@@ -892,8 +849,6 @@ fn commit_full_overlay(authority: &mut AuthorityState) {
             id: ProjectileId::try_new(9).unwrap(),
             owner: hostile_actor(11, OVERLAY_HOSTILE_POS).key,
             dimension: Dimension::OVERWORLD,
-            // Scoped aside from the login column: the same column would
-            // entity-hit the falling player and despawn on impact.
             position: FiniteVec3::try_new([40.5, 66.0, 0.5]).unwrap(),
             velocity: FiniteVec3::try_new([0.0, -1.0, 0.0]).unwrap(),
             kind: ProjectileKind::Arrow,
@@ -933,8 +888,6 @@ fn commit_full_overlay(authority: &mut AuthorityState) {
     authority.commit_residents(snapshot);
 }
 
-/// Commit-back mirrors the overlay one-to-one: every staged map survives
-/// the commit with its fields intact, including the committed mob actor.
 #[test]
 fn committed_overlay_round_trips_every_map() {
     let mut authority = authority();
@@ -1025,10 +978,6 @@ fn committed_overlay_round_trips_every_map() {
     }
 }
 
-/// Two consecutive live ticks carry every resident map: stable maps compare
-/// exactly, scoped drops age deterministically, the environment clock
-/// advances, and the committed mob actor and projectile persist by identity
-/// under a real login scope.
 #[test]
 fn consecutive_live_ticks_carry_residents() {
     let mut authority = authority();
@@ -1063,7 +1012,6 @@ fn consecutive_live_ticks_carry_residents() {
     authority.advance_tick(TickBudget::full()).unwrap();
     authority.advance_tick(TickBudget::full()).unwrap();
     let after = authority.residents();
-    // The login seeds exactly one player actor beside the committed mob.
     assert_eq!(after.actors.len(), 2);
     let player_key = ActorKey::Player(session);
     assert!(after.actors.iter().any(|actor| actor.key == player_key));
@@ -1074,8 +1022,6 @@ fn consecutive_live_ticks_carry_residents() {
         .unwrap();
     assert_eq!(mob.lifecycle, before.actors[0].lifecycle);
     assert_eq!(mob.dimension, before.actors[0].dimension);
-    // Mob bodies carry their own physics state, so live ticks evolve the
-    // position, velocity, and cooldowns while the identity persists.
     match (&mob.body, &before.actors[0].body) {
         (ActorBody::Hostile(next), ActorBody::Hostile(prev)) => {
             assert_eq!(next.id, prev.id);
@@ -1096,7 +1042,6 @@ fn consecutive_live_ticks_carry_residents() {
     assert_eq!(player_runtime.burn_cooldown, 0);
     assert!(player_runtime.eating.is_none());
     assert!(player_runtime.bow.is_none());
-    // The login inventory stages exactly and rides both ticks untouched.
     let mut want_inventory = InventoryRecord::empty();
     want_inventory.slots[0] = coal(1);
     assert_eq!(after.inventories.get(&player_key), Some(&want_inventory));
@@ -1106,7 +1051,6 @@ fn consecutive_live_ticks_carry_residents() {
     assert_eq!(after.mining, before.mining);
     assert_eq!(after.blocks, before.blocks);
     let mut expected_chunks = before.ready_snapshot();
-    // Counter-only aging changes saved slot contents without a durable touch.
     for (_, _, _, chunk) in &mut expected_chunks {
         for slot in chunk.drops.iter_mut().filter(|slot| slot.active) {
             slot.age_ticks = slot.age_ticks.wrapping_add(2);
@@ -1115,15 +1059,12 @@ fn consecutive_live_ticks_carry_residents() {
     }
     assert_eq!(after.ready_snapshot(), expected_chunks);
     assert_eq!(after.container_records(), before.container_records());
-    // Scoped drops age one step per tick with the pickup delay counting down.
     let mut aged = before.drop_records();
     for record in &mut aged {
         record.age = record.age.wrapping_add(2);
         record.pickup_delay = record.pickup_delay.saturating_sub(2);
     }
     assert_eq!(after.drop_records(), aged);
-    // Each tick advances the carried clock and weather without replacing
-    // the committed environment with its original metadata seed.
     let before_env = before.environment.unwrap();
     let after_env = after.environment.unwrap();
     assert_eq!(after_env.next_tick, before_env.next_tick + 2);
@@ -1151,8 +1092,6 @@ fn consecutive_live_ticks_carry_residents() {
     );
 }
 
-/// The production tick-start freeze updates execution inputs while retaining
-/// the previously committed climate, including fields distinct from metadata.
 #[test]
 fn live_ticks_advance_committed_environment() {
     let mut authority = authority();
@@ -1191,8 +1130,6 @@ fn live_ticks_advance_committed_environment() {
     );
 }
 
-/// An awake eligible player prevents morning settlement while a sleeping
-/// player's bed anchor and eligibility survive every production tick edge.
 #[test]
 fn live_ticks_retain_sleep_anchors_and_eligibility() {
     let mut authority = authority();
@@ -1236,8 +1173,6 @@ fn live_ticks_retain_sleep_anchors_and_eligibility() {
     }
 }
 
-/// Empty ticks stay empty: no actor, runtime, inventory, block, chunk, drop,
-/// container, projectile, or environment appears from nothing.
 #[test]
 fn empty_live_ticks_stay_empty() {
     let mut authority = authority();
@@ -1255,8 +1190,6 @@ fn empty_live_ticks_stay_empty() {
     assert!(residents.container_records().is_empty());
 }
 
-/// A full house carries over: the player cap of logins and the chunk-result
-/// cap of Ready chunks all survive one live tick with nothing dropped.
 #[test]
 fn full_residents_carry_within_caps() {
     let mut authority = authority();
@@ -1446,8 +1379,6 @@ fn live_reset_keeps_physics_lanes_while_regen_and_actions_advance() {
     assert!(!private_player_state(&publication).reset());
 }
 
-/// Retirement releases transient participation and the retired player's own
-/// resident lanes without rewriting any other committed resident lane.
 #[test]
 fn retirement_prunes_sleep_and_releases_only_retired_lanes() {
     let mut authority = authority();
@@ -1525,8 +1456,6 @@ fn retirement_prunes_sleep_and_releases_only_retired_lanes() {
     assert_eq!(refused.runtimes, after.runtimes);
 }
 
-/// A disconnected bed owner frees one of the bounded transient anchors for
-/// a replacement login, and the live tick carries the new set unchanged.
 #[test]
 fn retired_sleep_anchor_frees_replacement_capacity_across_ticks() {
     let mut authority = authority();

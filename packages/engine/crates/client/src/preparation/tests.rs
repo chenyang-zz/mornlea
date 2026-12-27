@@ -1,14 +1,6 @@
-//! Internal checks for the checked-overflow branches of the byte
-//! accounting. The frozen limits cap `preparation_bytes` far below
-//! `usize::MAX`, so an arithmetic overflow of the running charge is
-//! unreachable through the public surface; these tests drive the counter
-//! directly to pin that both checked points still reject with the typed
-//! `Capacity` class and mutate nothing.
-
 use super::*;
 use engine::native::contracts::world::Materials;
 
-/// One paired far job with the smallest admitted payload charge.
 fn far_job_for(job_id: u64) -> PreparationJob {
     let materials = Materials {
         air: 0,
@@ -45,15 +37,9 @@ fn far_job_for(job_id: u64) -> PreparationJob {
     PreparationJob::try_new(key, PreparationPayload::Far(request)).expect("paired far job")
 }
 
-/// The admission-side overflow: `try_submit`'s `checked_add` returns the
-/// typed `Capacity` rejection with the complete job and leaves the
-/// counter, the ticket sequence and the shared-identity set untouched.
 #[test]
 fn admission_byte_overflow_is_typed_capacity() {
     let mut port = PreparationQueue::new(ClientLimits::try_new().expect("frozen limits"));
-    // The impossible-through-the-public-surface state: a running charge
-    // one byte away from the address space, set directly instead of
-    // allocating it.
     port.charge = usize::MAX;
     let rejection = port
         .try_submit(far_job_for(1))
@@ -70,16 +56,9 @@ fn admission_byte_overflow_is_typed_capacity() {
     assert!(port.shared.is_empty(), "no shared identity is recorded");
 }
 
-/// The completion-side overflow: when the running charge cannot own even
-/// the native build peak, preparation rejects
-/// inside the worker, publishes the typed `Capacity` failure as the
-/// result, retains nothing and changes the counter by nothing.
 #[test]
 fn completion_byte_overflow_is_typed_capacity() {
     let mut port = PreparationQueue::new(ClientLimits::try_new().expect("frozen limits"));
-    // A queued unit with a zero payload charge, staged directly so the
-    // release step subtracts nothing and the overflow state reaches the
-    // completion-side check exactly.
     port.charge = usize::MAX;
     port.pending.push_back(Arc::new(PendingUnit {
         frame_near: false,
@@ -345,8 +324,6 @@ fn invalidation_joins_workers_without_waiting_for_a_result_consumer() {
 
 #[test]
 fn parallel_preparation_does_not_spend_reserved_input_bytes_on_extra_scratch() {
-    // Three snapshots and a single scratch plus one destination fit. Keeping
-    // all worker destinations and scratches at once would exceed this cap.
     let limits = ClientLimits::try_new_with(1, 1, 1, 1, 1, 1, 1, 3, 3, 3 << 20, 1, 1).unwrap();
     let mut queue = PreparationQueue::new(limits).parallel_near(true);
     let registry = crate::runtime_data::mesh_registry().unwrap();
@@ -387,7 +364,6 @@ fn batched_admission_preserves_owned_summaries_and_reclaims_forgotten_keys() {
         batch.submit(near_job(&registry, 3, 2)).unwrap();
         batch.submit(near_job(&registry, 4, 3)).unwrap();
     }
-    // The undrained result and both new admissions are still owned.
     assert_eq!(publisher.summary_slots(), 3);
     assert_eq!(queue.poll_ready().unwrap().key().job_id().get(), 2);
     assert_eq!(queue.pending_jobs(), 2);

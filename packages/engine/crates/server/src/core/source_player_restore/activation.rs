@@ -1,6 +1,5 @@
 use super::*;
 
-/// The complete scan remains in its bounded session owner after activation.
 pub(crate) fn advance(
     book: &mut SourcePlayerBook,
     context: &mut TickContext<'_>,
@@ -59,7 +58,6 @@ pub(crate) fn advance(
             runtime.reset = true;
             vec![RuleEffect::Actor(actor), RuleEffect::Runtime(runtime)]
         };
-        // One constant-size compound publishes both prepared owners or neither.
         context
             .stage(RuleEffect::Compound(effects))
             .map_err(|_| ServerError::Internal {
@@ -70,8 +68,6 @@ pub(crate) fn advance(
     Ok(())
 }
 
-/// Restarts the same captured scan only after the indexed pair enters Pending.
-/// Advancement already ran this tick; recovery never activates immediately.
 pub(crate) fn recover(
     book: &mut SourcePlayerBook,
     context: &mut TickContext<'_>,
@@ -96,8 +92,6 @@ pub(crate) fn recover(
     Ok(true)
 }
 
-/// Settles live source deaths in session order and restarts each same captured scan.
-/// Advancement already ran; accepted prefix mutations survive the first typed failure.
 pub(crate) fn settle_deaths(
     book: &mut SourcePlayerBook,
     context: &mut TickContext<'_>,
@@ -116,7 +110,6 @@ pub(crate) fn settle_deaths(
     Ok(())
 }
 
-/// Qualifies the existing per-player Safe sample without moving its retained scan owner.
 pub(crate) fn checkpoint_safe(
     book: &SourcePlayerBook,
     context: &mut TickContext<'_>,

@@ -44,9 +44,7 @@ use crate::store::shutdown::SharedScheduler;
 use crate::transport::live::LoginDriver;
 use crate::transport::tcp::TcpTransport;
 
-/// Install SIGINT/SIGTERM handlers that set `stop`, so production `--serve`
-/// without `--max-ticks` exits on operator / control-plane shutdown (Go parity).
-/// Call once from the binary before [`run`].
+/// Installs SIGINT/SIGTERM handlers that set `stop`. Call once before [`run`].
 #[cfg(unix)]
 #[allow(unsafe_code)]
 pub fn arm_stop_on_unix_signal(stop: Arc<AtomicBool>) {
@@ -81,8 +79,7 @@ pub struct ServeOptions {
     pub max_ticks: Option<u64>,
     pub config: Option<PathBuf>,
     /// When true, the first TCP accept attaches as the trusted observer via
-    /// [`TrustedObserverHost`] (Go `AttachTrustedObserver` after accept) instead
-    /// of entering the player login path. Process smoke and operator opt-in.
+    /// [`TrustedObserverHost`] instead of entering the player login path.
     pub attach_trusted_observer_on_accept: bool,
 }
 

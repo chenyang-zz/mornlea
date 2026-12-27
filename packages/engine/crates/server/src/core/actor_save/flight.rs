@@ -76,8 +76,6 @@ impl ActorSaveLedger {
             bytes = bytes.saturating_add(entry.estimate);
             selected.push(snapshot);
         }
-        // All fallible preparation precedes ownership changes, avoiding orphan
-        // flights if a later key exhausts revision space.
         for snapshot in &selected {
             let entry = self
                 .entries
@@ -136,9 +134,6 @@ impl ActorSaveLedger {
             .expect("matched actor entry");
         entry.persisted = snapshot.revision;
         entry.flight = None;
-        // Codec-valid absent respawn fields may contain NaN. The immutable
-        // target remains reflexive, while source IEEE comparison keeps such
-        // current content semantically dirty even after its exact ACK.
         let mut comparable = snapshot.value.clone();
         stamp(&mut comparable, 1);
         entry.dirty = entry.current != comparable;

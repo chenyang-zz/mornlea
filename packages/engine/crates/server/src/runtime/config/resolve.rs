@@ -1,14 +1,3 @@
-//! Read-only default config path resolution mirroring Go `config.LoadDefault`.
-//!
-//! Go owns the user's config file: it creates it, migrates the legacy
-//! pre-rename config file, and writes settings. The Rust server only reads
-//! the Mornlea path, with the same safety gates Go applies before trusting it:
-//! a regular non-symlink file with mode 0600 inside a 0700 directory, and the
-//! same inode before and after open. When only the legacy file exists, Rust
-//! neither migrates nor reads it; it refuses and asks for one Go start.
-
-/// Directory of the pre-rename config file that Go migrates on first start.
-/// Rust only checks for its presence; the identity audit allowlists it.
 const LEGACY_CONFIG_DIR: &str = "minecraft-go";
 
 use std::ffi::OsString;
@@ -18,7 +7,7 @@ use std::path::{Path, PathBuf};
 
 use super::{ConfigError, RuntimeConfig};
 
-/// The Mornlea config path and the legacy path Go migrates from.
+/// Default config file paths.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ConfigPaths {
     pub current: PathBuf,
@@ -26,7 +15,6 @@ pub struct ConfigPaths {
 }
 
 impl ConfigPaths {
-    /// Go `defaultPaths` under an already-resolved user config directory.
     pub fn under(config_dir: &Path) -> Self {
         Self {
             current: config_dir.join("mornlea").join("config.json"),
@@ -34,13 +22,12 @@ impl ConfigPaths {
         }
     }
 
-    /// Go `defaultPaths` from the process environment.
     pub fn from_env() -> Result<Self, ConfigError> {
         user_config_dir(|name| std::env::var_os(name)).map(|dir| Self::under(&dir))
     }
 }
 
-/// Go `os.UserConfigDir` for the platforms the server ships on.
+/// Resolves the platform user config directory.
 pub fn user_config_dir(getenv: impl Fn(&str) -> Option<OsString>) -> Result<PathBuf, ConfigError> {
     let get = |name: &str| getenv(name).filter(|value| !value.is_empty());
     if cfg!(windows) {
@@ -73,7 +60,7 @@ pub fn user_config_dir(getenv: impl Fn(&str) -> Option<OsString>) -> Result<Path
 }
 
 impl RuntimeConfig {
-    /// Resolve and load the default config file read-only; see the module doc.
+    /// Resolves and loads the default config file read-only.
     pub fn resolve() -> Result<Self, ConfigError> {
         let config = Self::resolve_paths(&ConfigPaths::from_env()?)?;
         config.emit_warnings();
@@ -115,8 +102,6 @@ fn path_error(path: &Path, action: &str, err: io::Error) -> ConfigError {
     }
 }
 
-/// Go `validateDefaultConfigParent`: a missing directory is fine; an existing
-/// one must be a 0700 directory.
 fn validate_parent(current: &Path) -> Result<(), ConfigError> {
     let parent = current.parent().unwrap_or(Path::new("."));
     let info = match fs::metadata(parent) {
@@ -134,8 +119,6 @@ fn validate_parent(current: &Path) -> Result<(), ConfigError> {
     Ok(())
 }
 
-/// Go `validateDefaultConfigFile`. Symlink, non-regular and mode are checked
-/// one at a time so each refusal has its own pin; Go reports them together.
 fn validate_file(path: &Path, info: &fs::Metadata) -> Result<(), ConfigError> {
     if info.file_type().is_symlink() {
         return Err(insecure(path, "config file must not be a symlink".into()));
@@ -153,16 +136,12 @@ fn validate_file(path: &Path, info: &fs::Metadata) -> Result<(), ConfigError> {
     Ok(())
 }
 
-/// Opens a path the way Go's injected `open` does, so tests can swap the
-/// inode after the first lstat and before the open.
 type OpenFn = Box<dyn FnOnce(&Path) -> io::Result<fs::File>>;
 
 fn default_open(path: &Path) -> io::Result<fs::File> {
     fs::File::open(path)
 }
 
-/// Go `readDefaultConfigIfExistsWithOpen`: lstat, open, fstat, then lstat
-/// again, refusing any swap between the checks.
 fn read_checked(path: &Path) -> Result<Option<Vec<u8>>, ConfigError> {
     read_checked_with_open(path, Box::new(default_open))
 }
@@ -198,8 +177,6 @@ fn read_checked_with_open(path: &Path, open: OpenFn) -> Result<Option<Vec<u8>>, 
     Ok(Some(bytes))
 }
 
-/// Unix permission bits. Go reports synthetic `0666`/`0444`/`0777` modes on
-/// Windows, which never equal the required modes, so `None` refuses there too.
 #[cfg(unix)]
 fn permission_bits(info: &fs::Metadata) -> Option<u32> {
     use std::os::unix::fs::PermissionsExt;
@@ -360,9 +337,6 @@ mod tests {
         let parent = paths.current.parent().unwrap();
         fs::create_dir_all(parent).unwrap();
         chmod(parent, 0o700);
-        // Permission bits are 0600 so the mode check cannot fire first and
-        // hide the non-regular refusal. The crate forbids unsafe_code, so
-        // the named pipe is created with the system mkfifo.
         let status = std::process::Command::new("mkfifo")
             .arg("-m")
             .arg("600")
@@ -371,9 +345,7 @@ mod tests {
             .expect("spawn mkfifo");
         assert!(status.success(), "mkfifo {status}");
         chmod(&paths.current, 0o600);
-        // A blocking open of a FIFO waits for a writer, so the injected open
-        // uses O_NONBLOCK: if the regular-file check ever goes away the read
-        // returns an empty body at once and this test fails instead of hanging.
+        // POSIX open(2) on a FIFO blocks waiting for a writer without O_NONBLOCK.
         let err = read_checked_with_open(
             &paths.current,
             Box::new(|path| {
@@ -409,7 +381,6 @@ mod tests {
         )
         .expect_err("swap");
         assert!(matches!(err, ConfigError::Replaced { .. }), "{err}");
-        // The replacement is still on disk at the current path; nothing was decoded.
         assert_eq!(
             fs::read_to_string(&paths.current).unwrap(),
             r#"{"fluidEnabled":true}"#
@@ -425,8 +396,6 @@ mod tests {
         fs::write(&replacement, r#"{"fluidEnabled":true}"#).unwrap();
         chmod(&replacement, 0o600);
         let current = paths.current.clone();
-        // The handle is the original inode, so the pre-open check passes and
-        // only the re-lstat after open can notice the swap.
         let err = read_checked_with_open(
             &current,
             Box::new(move |path| {
@@ -487,7 +456,6 @@ mod tests {
         }
         assert!(err.to_string().contains(LEGACY_CONFIG_DIR));
         assert!(!paths.current.exists(), "Rust must not migrate");
-        // With the Mornlea file present the legacy file is ignored, as in Go.
         write_current(&paths, "{}", 0o700, 0o600);
         assert!(RuntimeConfig::resolve_paths(&paths).is_ok());
     }

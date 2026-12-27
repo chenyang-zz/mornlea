@@ -1,4 +1,3 @@
-//! Prepared lifecycle fences qualify the private owner without claiming a shutdown composer.
 use super::*;
 
 fn raw(tag: u8) -> [u8; 16] {
