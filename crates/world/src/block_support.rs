@@ -417,7 +417,7 @@ mod tests {
             );
             let expected_grass_alive = !matches!(
                 id,
-                BLOCK_ID_MAX | WATER_SOURCE | LAVA_SOURCE | WORKBENCH | 2..=18 | 21..=26
+                BLOCK_ID_MAX | WATER_SOURCE | LAVA_SOURCE | WORKBENCH | 2..=18 | 21..=26 | 91..=104
             );
             assert_eq!(
                 grass_survives_under(id),

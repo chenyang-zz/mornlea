@@ -79,7 +79,16 @@ pub const ITEM_SHEARS: u16 = 70;
 pub const ITEM_BROKEN_SHEARS: u16 = 71;
 pub const ITEM_FLINT: u16 = 72;
 pub const ITEM_FEATHER: u16 = 73;
-pub const ITEM_ID_MAX: u16 = 74;
+pub const ITEM_DEEPSLATE: u16 = 74;
+pub const ITEM_COBBLED_DEEPSLATE: u16 = 75;
+pub const ITEM_RAW_COPPER: u16 = 76;
+pub const ITEM_COPPER_INGOT: u16 = 77;
+pub const ITEM_RAW_GOLD: u16 = 78;
+pub const ITEM_GOLD_INGOT: u16 = 79;
+pub const ITEM_REDSTONE: u16 = 80;
+pub const ITEM_LAPIS_LAZULI: u16 = 81;
+pub const ITEM_DIAMOND: u16 = 82;
+pub const ITEM_ID_MAX: u16 = 83;
 
 const SINGLE_COUNT_ITEMS: [u16; 28] = [
     ITEM_STONE_PICKAXE,
@@ -135,13 +144,16 @@ pub const MAX_ARMOR_POINTS: u8 = 20;
 pub const FURNACE_SMELT_TICKS: u8 = 200;
 pub const MAX_FURNACE_BURN_TICKS: u16 = 1600;
 
-const SMELTING_INPUTS: [(u16, u16); 6] = [
+const SMELTING_INPUTS: [(u16, u16); 9] = [
     (ITEM_RAW_IRON, ITEM_IRON_INGOT),
     (ITEM_SAND, ITEM_GLASS),
     (ITEM_CLAY, ITEM_BRICK),
     (ITEM_RAW_BEEF, ITEM_COOKED_BEEF),
     (ITEM_COBBLESTONE, ITEM_STONE),
     (ITEM_STONE, ITEM_SMOOTH_STONE),
+    (ITEM_COBBLED_DEEPSLATE, ITEM_DEEPSLATE),
+    (ITEM_RAW_COPPER, ITEM_COPPER_INGOT),
+    (ITEM_RAW_GOLD, ITEM_GOLD_INGOT),
 ];
 
 const FURNACE_FUELS: [(u16, u16); 10] = [

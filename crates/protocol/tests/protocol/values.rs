@@ -139,7 +139,7 @@ fn item_stack_rules_come_from_the_domain_tables() {
     let shared: domain::ItemStack = protocol::ItemStack::EMPTY;
     assert_eq!(shared.count(), 0);
 
-    for item in 1..=65u16 {
+    for item in 1..domain::items::ITEM_ID_MAX {
         let limit = domain::item_stack_limit(item)
             .unwrap_or_else(|| panic!("registered item {item} has no stack limit"));
         let durability = domain::durability_max(item);
@@ -169,7 +169,7 @@ fn item_stack_rules_come_from_the_domain_tables() {
             "furnace output whitelist diverged from the domain product set for item {item}"
         );
     }
-    assert!(protocol::ItemStack::try_new(74, 1, 0).is_err());
+    assert!(protocol::ItemStack::try_new(83, 1, 0).is_err());
     assert!(protocol::ItemStack::try_new(1, 0, 0).is_err());
 }
 
@@ -212,7 +212,7 @@ fn single_and_direct_section_conversions_round_trip() {
     assert_eq!(single_wire.storage, SectionStorage::Single);
     assert_eq!(single_wire.single, 2);
 
-    let direct_words: Vec<u64> = (0..1024u64).map(|index| index % 91).collect();
+    let direct_words: Vec<u64> = (0..1024u64).map(|index| index % 105).collect();
     let direct = PalettedSection::try_from(SectionData::direct(11, direct_words.clone()))
         .expect("checked direct section");
     assert_eq!(direct.as_direct(), Some(&direct_words[..]));
@@ -223,7 +223,7 @@ fn single_and_direct_section_conversions_round_trip() {
 
     let short_words = SectionData::indexed(0, 4, vec![1], vec![0u64; 3]);
     assert!(PalettedSection::try_from(short_words).is_err());
-    let unregistered = SectionData::indexed(0, 4, vec![91], vec![0u64; 256]);
+    let unregistered = SectionData::indexed(0, 4, vec![105], vec![0u64; 256]);
     assert!(PalettedSection::try_from(unregistered).is_err());
 }
 

@@ -2,10 +2,12 @@ mod caves;
 mod climate;
 mod depths;
 mod noise;
+mod ores;
 pub(crate) mod spawn;
 mod terrain;
 mod trees;
 mod vegetation;
+use crate::native::contracts::world::OverworldUnderground;
 use trees::*;
 mod tree_blocks;
 pub(crate) use tree_blocks::*;
@@ -130,7 +132,11 @@ pub(crate) struct WorldgenParams {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum TerrainPreset {
     Base,
-    Overworld { snow_layer: u16, lava: u16 },
+    Overworld {
+        snow_layer: u16,
+        lava: u16,
+        underground: OverworldUnderground,
+    },
     Depths,
 }
 
@@ -150,7 +156,9 @@ impl WorldgenParams {
         }
         let mut column = self.column_at(x, z);
         let base = match self.preset {
-            TerrainPreset::Overworld { lava, .. } => self.overworld_terrain_block_at(x, y, z, lava),
+            TerrainPreset::Overworld {
+                lava, underground, ..
+            } => self.overworld_terrain_block_at(x, y, z, lava, underground),
             _ => column.block_at(y),
         };
         if base != self.materials.air {
@@ -228,8 +236,28 @@ impl WorldgenParams {
 
         self.write_terrain(base_x, base_z, &mut heights, dense);
         let mut tops = heights;
-        if let TerrainPreset::Overworld { lava, .. } = self.preset {
-            self.apply_overworld_caves(chunk_x, chunk_z, &heights, lava, dense);
+        if let TerrainPreset::Overworld {
+            lava, underground, ..
+        } = self.preset
+        {
+            let (mask, aquifers) = self.apply_overworld_caves(
+                chunk_x,
+                chunk_z,
+                &heights,
+                lava,
+                underground.deepslate,
+                dense,
+            );
+            self.apply_overworld_ores(
+                chunk_x,
+                chunk_z,
+                &heights,
+                &mask,
+                &aquifers,
+                lava,
+                underground,
+                dense,
+            );
             for (lz, row) in heights.iter().enumerate() {
                 for (lx, &h) in row.iter().enumerate() {
                     if !(WORLD_MIN_Y..WORLD_MAX_Y).contains(&h)
@@ -246,6 +274,7 @@ impl WorldgenParams {
         if let TerrainPreset::Overworld {
             snow_layer: layer,
             lava,
+            ..
         } = self.preset
         {
             self.apply_snow(base_x, base_z, &tops, layer, lava, dense);

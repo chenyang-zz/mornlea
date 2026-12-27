@@ -907,3 +907,133 @@ fn automatic_workbench_close_retains_items_when_drops_full_then_closes_when_spac
             .any(|d| d.stack == s(ITEM_DIRT, 3))
     );
 }
+
+#[test]
+fn cobbled_deepslate_crafting_and_new_ore_smelting_loops() {
+    use domain::items::{
+        ITEM_COBBLED_DEEPSLATE, ITEM_COPPER_INGOT, ITEM_DEEPSLATE, ITEM_GOLD_INGOT,
+        ITEM_RAW_COPPER, ITEM_RAW_GOLD, ITEM_STONE_SHOVEL,
+    };
+
+    let mut auth = AuthorityState::try_new(limits(), 7).unwrap();
+    let session = admit(&mut auth, 20);
+    let mut ctx = TickContext::harness(&mut auth, TickBudget::full());
+    let actor = setup_player(&mut ctx, session, InventoryRecord::empty(), None, None);
+
+    let recipe_cases = [
+        (
+            [
+                s(ITEM_COBBLED_DEEPSLATE, 1),
+                s(ITEM_COBBLED_DEEPSLATE, 1),
+                s(ITEM_COBBLED_DEEPSLATE, 1),
+                s(ITEM_COBBLED_DEEPSLATE, 1),
+                ItemStack::default(),
+                s(ITEM_COBBLED_DEEPSLATE, 1),
+                s(ITEM_COBBLED_DEEPSLATE, 1),
+                s(ITEM_COBBLED_DEEPSLATE, 1),
+                s(ITEM_COBBLED_DEEPSLATE, 1),
+            ],
+            s(ITEM_FURNACE, 1),
+        ),
+        (
+            [
+                s(ITEM_COBBLED_DEEPSLATE, 1),
+                s(ITEM_COBBLED_DEEPSLATE, 1),
+                s(ITEM_COBBLED_DEEPSLATE, 1),
+                ItemStack::default(),
+                s(ITEM_STICK, 1),
+                ItemStack::default(),
+                ItemStack::default(),
+                s(ITEM_STICK, 1),
+                ItemStack::default(),
+            ],
+            stack(ITEM_STONE_PICKAXE, 1, 131),
+        ),
+        (
+            [
+                s(ITEM_COBBLED_DEEPSLATE, 1),
+                s(ITEM_COBBLED_DEEPSLATE, 1),
+                ItemStack::default(),
+                ItemStack::default(),
+                s(ITEM_STICK, 1),
+                ItemStack::default(),
+                ItemStack::default(),
+                s(ITEM_STICK, 1),
+                ItemStack::default(),
+            ],
+            stack(ITEM_STONE_HOE, 1, 131),
+        ),
+        (
+            [
+                s(ITEM_COBBLED_DEEPSLATE, 1),
+                ItemStack::default(),
+                ItemStack::default(),
+                s(ITEM_COBBLED_DEEPSLATE, 1),
+                ItemStack::default(),
+                ItemStack::default(),
+                s(ITEM_STICK, 1),
+                ItemStack::default(),
+                ItemStack::default(),
+            ],
+            stack(ITEM_STONE_SWORD, 1, 131),
+        ),
+        (
+            [
+                s(ITEM_COBBLED_DEEPSLATE, 1),
+                ItemStack::default(),
+                ItemStack::default(),
+                s(ITEM_STICK, 1),
+                ItemStack::default(),
+                ItemStack::default(),
+                s(ITEM_STICK, 1),
+                ItemStack::default(),
+                ItemStack::default(),
+            ],
+            stack(ITEM_STONE_SHOVEL, 1, 131),
+        ),
+    ];
+
+    for (seq, (grid, expected)) in recipe_cases.into_iter().enumerate() {
+        let mut inv = InventoryRecord::empty();
+        inv.crafting_size = CraftingSize::Workbench;
+        inv.crafting = grid;
+        ctx.preload_inventory(actor, inv);
+        click(
+            &mut ctx,
+            session,
+            (seq as u64) + 1,
+            MenuTarget::Workbench,
+            MenuAction::QuickMove { slot: 0 },
+        );
+        assert_eq!(
+            ctx.read().inventory(actor).unwrap().slots[8],
+            expected,
+            "cobbled deepslate recipe {seq}"
+        );
+    }
+
+    let fref = furnace_ref();
+    for (input, output) in [
+        (ITEM_COBBLED_DEEPSLATE, ITEM_DEEPSLATE),
+        (ITEM_RAW_COPPER, ITEM_COPPER_INGOT),
+        (ITEM_RAW_GOLD, ITEM_GOLD_INGOT),
+    ] {
+        assert_eq!(smelting_output(input), Some(output));
+        ctx.preload_container(furnace_record(
+            s(input, 1),
+            s(ITEM_COAL, 1),
+            ItemStack::default(),
+            0,
+            0,
+            0,
+        ));
+        for _ in 0..200 {
+            furnaces::advance(&mut ctx, &[fref]).unwrap();
+        }
+        assert_eq!(
+            furnace_parts(&ctx).0[2],
+            s(output, 1),
+            "smelting {input} -> {output}"
+        );
+    }
+}

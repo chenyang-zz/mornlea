@@ -1386,7 +1386,7 @@ fn block_changes_rejects_invalid_revision_position_and_malformed_payload() {
                 x: 16,
                 y: -64,
                 z: -1,
-                block: 91,
+                block: 105,
             }],
         ),
         Err(protocol::ProtocolError::InvalidEnum)
@@ -2046,7 +2046,7 @@ fn inventory_state_rejects_unknown_selected_and_malformed_payload() {
         protocol::InventoryState::decode(&trailing),
         Err(protocol::ProtocolError::TrailingBytes)
     );
-    assert!(protocol::ItemStack::try_new(72, 1, 0).is_err());
+    assert!(protocol::ItemStack::try_new(protocol::ITEM_ID_MAX, 1, 0).is_err());
     let mut hotbar = empty_hotbar;
     hotbar[3] = protocol::ItemStack::try_new(65, 1, 0).expect("item");
     let encoded =

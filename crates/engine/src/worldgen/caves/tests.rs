@@ -8,11 +8,28 @@ use super::aquifer::{
 };
 use super::carver::{canyon_only_mask_for, cave_only_mask_for};
 use super::noise::{classify_noise_cave_at, column_noise_info};
+use crate::native::contracts::world::OverworldUnderground;
 use std::collections::{BTreeSet, VecDeque};
 use std::time::Instant;
 
 const SNOW_LAYER: u16 = 85;
 const LAVA: u16 = 90;
+const DEEPSLATE: u16 = 91;
+const TEST_UNDERGROUND: OverworldUnderground = OverworldUnderground {
+    deepslate: DEEPSLATE,
+    copper_ore: 93,
+    gold_ore: 94,
+    redstone_ore: 95,
+    lapis_ore: 96,
+    diamond_ore: 97,
+    deepslate_coal_ore: 98,
+    deepslate_iron_ore: 99,
+    deepslate_copper_ore: 100,
+    deepslate_gold_ore: 101,
+    deepslate_redstone_ore: 102,
+    deepslate_lapis_ore: 103,
+    deepslate_diamond_ore: 104,
+};
 
 fn shuffled_perm(seed: i64) -> [u8; 512] {
     let mut base: [u8; 256] = std::array::from_fn(|i| i as u8);
@@ -50,6 +67,7 @@ fn overworld_params(seed: i64, fluid_enabled: bool) -> WorldgenParams {
         preset: TerrainPreset::Overworld {
             snow_layer: SNOW_LAYER,
             lava: if fluid_enabled { LAVA } else { 0 },
+            underground: TEST_UNDERGROUND,
         },
         materials,
         perm: shuffled_perm(seed),
@@ -406,7 +424,7 @@ fn overworld_underground_fluids_aquifers_and_springs_respect_fluid_gate() {
                                         water_springs += 1;
                                     }
                                 }
-                            } else if b == m.stone
+                            } else if (b == m.stone || b == DEEPSLATE)
                                 && (-54..=36).contains(&y)
                                 && aquifer_fill(&wet, wx, y, wz, height) == CarvedFill::Barrier
                             {

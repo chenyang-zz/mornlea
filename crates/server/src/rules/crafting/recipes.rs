@@ -1,5 +1,5 @@
 use super::*;
-use domain::items::ITEM_WHITE_WOOL;
+use domain::items::{ITEM_COBBLED_DEEPSLATE, ITEM_WHITE_WOOL};
 
 const fn shaped(
     width: usize,
@@ -89,7 +89,7 @@ const fn shovel(head: u16, item: u16, durability: u16) -> RecipePattern {
 
 const _: u16 = ITEM_NONE;
 
-pub(super) const RECIPES: [RecipePattern; 37] = [
+pub(super) const RECIPES: [RecipePattern; 42] = [
     shaped(
         2,
         2,
@@ -375,4 +375,9 @@ pub(super) const RECIPES: [RecipePattern; 37] = [
         238,
         true,
     ),
+    ring(ITEM_COBBLED_DEEPSLATE, ITEM_FURNACE),
+    pickaxe(ITEM_COBBLED_DEEPSLATE, ITEM_STONE_PICKAXE, 131),
+    hoe(ITEM_COBBLED_DEEPSLATE, ITEM_STONE_HOE, 131),
+    sword(ITEM_COBBLED_DEEPSLATE, ITEM_STONE_SWORD, 131),
+    shovel(ITEM_COBBLED_DEEPSLATE, ITEM_STONE_SHOVEL, 131),
 ];

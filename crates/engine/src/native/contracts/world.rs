@@ -42,6 +42,43 @@ impl Materials {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OverworldUnderground {
+    pub deepslate: u16,
+    pub copper_ore: u16,
+    pub gold_ore: u16,
+    pub redstone_ore: u16,
+    pub lapis_ore: u16,
+    pub diamond_ore: u16,
+    pub deepslate_coal_ore: u16,
+    pub deepslate_iron_ore: u16,
+    pub deepslate_copper_ore: u16,
+    pub deepslate_gold_ore: u16,
+    pub deepslate_redstone_ore: u16,
+    pub deepslate_lapis_ore: u16,
+    pub deepslate_diamond_ore: u16,
+}
+
+impl OverworldUnderground {
+    pub fn as_slice(&self) -> [u16; 13] {
+        [
+            self.deepslate,
+            self.copper_ore,
+            self.gold_ore,
+            self.redstone_ore,
+            self.lapis_ore,
+            self.diamond_ore,
+            self.deepslate_coal_ore,
+            self.deepslate_iron_ore,
+            self.deepslate_copper_ore,
+            self.deepslate_gold_ore,
+            self.deepslate_redstone_ore,
+            self.deepslate_lapis_ore,
+            self.deepslate_diamond_ore,
+        ]
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WorldgenParams {
     pub(crate) seed: i64,
@@ -71,8 +108,13 @@ impl WorldgenParams {
         })
     }
 
-    /// Selects the climate-driven terrain with its thin snow and underground lava materials.
-    pub fn with_overworld(mut self, snow_layer: u16, lava: u16) -> Result<Self, KernelError> {
+    /// Selects the climate-driven terrain with thin snow, underground lava, deepslate, and ore clusters.
+    pub fn with_overworld(
+        mut self,
+        snow_layer: u16,
+        lava: u16,
+        underground: OverworldUnderground,
+    ) -> Result<Self, KernelError> {
         let materials = self.materials.as_slice();
         if materials.contains(&snow_layer)
             || snow_layer == lava
@@ -80,7 +122,21 @@ impl WorldgenParams {
         {
             return Err(KernelError::InvalidInput);
         }
-        self.preset = TerrainPreset::Overworld { snow_layer, lava };
+        let extra = underground.as_slice();
+        for (i, &id) in extra.iter().enumerate() {
+            if id == snow_layer
+                || id == lava
+                || materials.contains(&id)
+                || extra[i + 1..].contains(&id)
+            {
+                return Err(KernelError::InvalidInput);
+            }
+        }
+        self.preset = TerrainPreset::Overworld {
+            snow_layer,
+            lava,
+            underground,
+        };
         Ok(self)
     }
 

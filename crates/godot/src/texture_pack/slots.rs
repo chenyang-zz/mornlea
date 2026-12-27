@@ -1,5 +1,5 @@
 #[cfg(test)]
-pub(crate) const BASE_LAYER_COUNT: usize = 182;
+pub(crate) const BASE_LAYER_COUNT: usize = 204;
 pub(crate) const TILE_SIDE: usize = 16;
 pub(crate) const LEVEL0_BYTES: usize = TILE_SIDE * TILE_SIDE * 4;
 pub(crate) const LAYER_BYTES: usize = (16 * 16 + 8 * 8 + 4 * 4 + 2 * 2 + 1) * 4;
@@ -230,6 +230,28 @@ pub(crate) const SLOTS: &[SlotDef] = &[
     slot("flint", 179, Any, MaxAlpha),
     slot("feather", 180, Any, MaxAlpha),
     slot("lava", 181, Opaque, BoxAverage),
+    slot("deepslate_top", 182, Opaque, BoxAverage),
+    slot("deepslate_side", 183, Opaque, BoxAverage),
+    slot("cobbled_deepslate", 184, Opaque, BoxAverage),
+    slot("copper_ore", 185, Opaque, BoxAverage),
+    slot("gold_ore", 186, Opaque, BoxAverage),
+    slot("redstone_ore", 187, Opaque, BoxAverage),
+    slot("lapis_ore", 188, Opaque, BoxAverage),
+    slot("diamond_ore", 189, Opaque, BoxAverage),
+    slot("deepslate_coal_ore", 190, Opaque, BoxAverage),
+    slot("deepslate_iron_ore", 191, Opaque, BoxAverage),
+    slot("deepslate_copper_ore", 192, Opaque, BoxAverage),
+    slot("deepslate_gold_ore", 193, Opaque, BoxAverage),
+    slot("deepslate_redstone_ore", 194, Opaque, BoxAverage),
+    slot("deepslate_lapis_ore", 195, Opaque, BoxAverage),
+    slot("deepslate_diamond_ore", 196, Opaque, BoxAverage),
+    slot("raw_copper", 197, Any, MaxAlpha),
+    slot("copper_ingot", 198, Any, MaxAlpha),
+    slot("raw_gold", 199, Any, MaxAlpha),
+    slot("gold_ingot", 200, Any, MaxAlpha),
+    slot("redstone", 201, Any, MaxAlpha),
+    slot("lapis_lazuli", 202, Any, MaxAlpha),
+    slot("diamond", 203, Any, MaxAlpha),
 ];
 
 pub(crate) fn slot_by_layer(layer: u16) -> Option<&'static SlotDef> {

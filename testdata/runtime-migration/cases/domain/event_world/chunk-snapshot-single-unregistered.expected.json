@@ -11,7 +11,7 @@
     "rule": "chunk_snapshot.section_single_registered",
     "sections": [
       {
-        "single": 91,
+        "single": 105,
         "storage": "single"
       },
       {
