@@ -15,15 +15,15 @@ Current wire, save, C ABI, and asset contracts live in [docs/compatibility.md](d
 
 ## Features
 
-**World.** Procedural terrain, oak trees and saplings, short grass, ores, flowing water, and snow cover. The server advances a fixed day length, seasons, temperature, and weather (clear, rain, and thunder). The client derives sky light and block light from the authoritative block mirror. Worlds, players, hostile mobs, and passive mobs persist to disk.
+**World.** Two dimensions: procedural Overworld terrain (oak trees and saplings, short grass, coal and iron ore, flowing water, and snow cover) and the Depths (an enclosed, unlit stone cavern dimension with coal and iron ore between bedrock floor and roof layers). The server advances a fixed day-night cycle, seasons, temperature, and weather (`clear`, `rain`, and `thunder`). The client derives sky light and block light from the authoritative block mirror. Worlds, players, companions, hostile mobs, and passive mobs persist to disk.
 
-**Survival.** Break and place blocks, use tools with durability, craft in a 2x2 personal grid or a 3x3 workbench, smelt in furnaces, and store items in chests. Farm wheat, potatoes, and carrots. Hunger, food, oxygen, health, fall damage, and iron armor are server-authoritative. Combat includes swords, bows, nightwalkers, bone throwers, and passive cattle. Hold Left Shift to sneak and double-tap `W` to sprint. New players start with an empty inventory. World difficulty is `peaceful`, `normal`, or `hard`.
+**Survival.** Break and place blocks, use pickaxes, hoes, shovels, and shears with durability, craft in a 2x2 personal grid or a 3x3 workbench, smelt in furnaces, store items in chests, toggle doors, and sleep in beds at night to set a respawn point. Farm wheat, potatoes, and carrots with bone meal. Hunger, food, oxygen, health, fall damage, freezing hypothermia (mitigated by heat sources and intact iron armor), and iron armor with toughness are server-authoritative. Combat includes server-authoritative melee attack cooldowns, swords, craftable bows and arrows, nightwalkers, bone throwers, and passive cattle and chickens. Hold Left Shift to sneak and double-tap `W` to sprint. New players start with an empty inventory. World difficulty is `peaceful`, `easy`, `normal`, or `hard`.
 
-**Multiplayer.** `mornlea-server` (`crates/server`) is the authoritative headless TCP server. It supports up to 8 players with no authentication, encryption, or in-game server browser. Current builds accept loopback addresses only.
+**Multiplayer.** `mornlea-server` (`crates/server`) is the authoritative headless TCP server. It supports up to 8 players and chat slash commands (`/help`, `/time`, `/weather`, `/difficulty`, `/dimension`, `/give`, and `/tp`, with operator checks). Current builds accept loopback addresses only and provide no authentication, encryption, or in-game server browser.
 
 **Companions.** The server runs up to four named companions with `go_to`, `follow`, `mine`, and `place` tasks. An optional Python service in `agent/` generates candidate plans, dialogue proposals, and memory summaries over loopback HTTP v1 and MCP v1. It cannot write to the world directly.
 
-**Client.** The desktop client is a Godot 4.8 and pure Rust (`godot-rust`) application in `godot/`, driven by `crates/godot` and `crates/client`. The current phase targets CPU-only software rendering.
+**Client.** The desktop client is a Godot 4.8 and pure Rust (`godot-rust`) application in `godot/`, driven by `crates/godot` and `crates/client`. It includes an offline/disconnect connect overlay, live layered texture-pack switching without restarting, persisted HUD scale and attack indicator settings, far-LOD terrain, dynamic day-night weather and CPU particles, 3D actor pools with billboard name tags, first- and third-person camera views, procedural PCM audio cues, and a `--dev`-gated `F3` debug overlay. The current phase targets CPU-only software rendering.
 
 ## Screenshots
 
@@ -75,28 +75,30 @@ Connect with the Godot desktop client. On macOS using software rendering:
 tools/godot/macos-cpu.sh -- --mornlea-rust-server=127.0.0.1:25565
 ```
 
-For Linux with Mesa `llvmpipe` or Linux x86_64 release exports (`make godot-export-linux`), see [godot/README.md](godot/README.md). For server flags and backup operations, see [docs/server.md](docs/server.md).
+Omit `--mornlea-rust-server` to launch into the offline connect overlay, where you can enter a server address or open **Texture Packs**. For Linux with Mesa `llvmpipe` or Linux x86_64 release exports (`make godot-export-linux`), see [godot/README.md](godot/README.md). For server flags and backup operations, see [docs/server.md](docs/server.md).
 
 ### Controls
 
 | Input | Action |
 | --- | --- |
 | `W`, `A`, `S`, `D` | Move |
-| Space | Jump, or hold to swim up |
 | Double-tap `W` | Sprint while moving forward |
-| Left Shift | Sneak |
-| Mouse | Look |
-| Hold left mouse button | Mine, attack in melee, or draw a bow |
-| Hold right mouse button | Use: place, open, till, eat, doors, beds, workbench, equip armor |
+| Hold Left Shift | Sneak |
+| Space | Jump, or hold to swim up |
+| Move mouse | Look |
+| Hold left mouse button | Mine, attack in melee, or draw a bow (release to shoot) |
+| Right mouse button | Use target or held item (place, open, till, toggle doors, sleep in beds, equip armor), or hold to eat |
 | `1` to `9` | Select hotbar slot |
-| `E` | Open inventory or close the open container |
-| `Q` | Drop one item from the selected hotbar slot |
-| Enter | Open chat, including `@name command` for a companion |
-| `F5` | Cycle camera view |
-| Esc | Close the open panel or pause |
+| `E` | Open inventory or close the active crafting or container panel |
+| `Q` | Drop one item from the selected hotbar slot or hovered container slot (`Ctrl+Q` drops a full stack) |
+| `Enter` or `T` | Open chat or send a message (including `@name command` and `/command`) |
+| Tab | Release or recapture the mouse during play |
+| `F1` | Toggle HUD visibility |
+| `F5` | Cycle first person, third person behind, and third person front |
+| Esc | Close the active panel, cancel chat, or toggle the pause menu |
 | `F3` | Toggle debug panel when running with `--dev` |
 
-Inventory clicks move a whole stack, split a stack, or quick-move it under server validation. Recipes and companion commands are documented in [docs/gameplay.md](docs/gameplay.md).
+In inventory and container panels, left-click moves a full stack, right-click splits or places one item, shift-click quick-moves, double-click collects matching stacks, dragging distributes stacks across slots, and `1` to `9` swaps with a hotbar slot under server validation. Recipes, slash commands, and companion commands are documented in [docs/gameplay.md](docs/gameplay.md).
 
 ## Project layout
 
@@ -137,12 +139,14 @@ Rust owns authoritative simulation, wire protocol, storage codecs, client mirror
 | --- | --- |
 | `make help` | List Makefile targets |
 | `make install-hooks` | Enable [local pre-commit checks](docs/testing.md#pre-commit-hooks) once per clone |
+| `make preflight` | Run local tool, layer, comment, doc, and source checks |
 | `python3 tools/check_changed.py --dry-run` | Preview targeted checks for working tree changes |
 | `python3 tools/check_layers.py` | Verify workspace crate dependencies against `tools/layers.json` |
 | `make install-rust-cache` | Enable the optional [Rust worktree cache](docs/testing.md#rust-worktree-cache) once per user |
 | `make rust-cache-stats` | Show Rust cache hits and disk usage |
 | `make godot-build` | Build and verify the debug and release Godot GDExtension |
 | `make godot-check` | Load the Godot project headlessly |
+| `make godot-asset-check` | Verify generated Godot assets match their inputs |
 | `make godot-export-linux` | Export and verify the Linux x86_64 desktop bundle |
 | `make companion-agent-check` | Run companion agent format, lint, type, and unit checks |
 | `make companion-agent-integration` | Run offline Rust and Python companion process contract tests |
