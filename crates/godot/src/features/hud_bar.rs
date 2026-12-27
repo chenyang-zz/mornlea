@@ -461,7 +461,8 @@ mod tests {
         assert!([299, 250, 250].into_iter().all(|ox| t.observe(ox)));
         assert!(!t.observe(254) && t.observe(253));
         t.reset();
-        assert!(!t.is_underwater() && !t.observe(0));
+        assert!(!t.is_underwater() && !t.observe(250));
+        assert!(t.observe(0));
     }
 
     #[test]

@@ -35,6 +35,8 @@ impl UnderwaterTracker {
     pub(crate) fn observe(&mut self, oxygen: u16) -> bool {
         if oxygen >= MAX_AIR {
             self.underwater = false;
+        } else if oxygen == 0 {
+            self.underwater = true;
         } else if let Some(prev) = self.prev_oxygen
             && oxygen != prev
         {

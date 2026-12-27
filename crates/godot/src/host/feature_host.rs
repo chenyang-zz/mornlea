@@ -88,7 +88,6 @@ impl INode for MornleaFeatureHost {
     }
 
     fn exit_tree(&mut self) {
-        self.reset_hud_view_state();
         self.deactivate();
     }
 
@@ -189,7 +188,6 @@ impl MornleaFeatureHost {
 
     #[func]
     fn deactivate_features(&mut self) {
-        self.reset_hud_view_state();
         self.deactivate();
     }
 
@@ -229,7 +227,6 @@ impl MornleaFeatureHost {
             ]);
         }
         self.deactivate();
-        self.reset_hud_view_state();
         if self.rust_retiring {
             return PlanResult::failed(vec![
                 "the rust core refused to close before activation".to_string(),

@@ -163,8 +163,7 @@ pub fn armor_slot_for_item(item: u16) -> Option<(usize, u8)> {
     }
 }
 
-/// Returns the armor toughness attribute contributed by one piece.
-/// Iron armor has `0.0` toughness; higher tiers plug in here as one source of truth.
+/// Returns the armor toughness contributed by one piece, or `0.0` for non-armor items.
 pub fn armor_toughness_for_item(item: u16) -> f32 {
     match item {
         ITEM_IRON_HELMET | ITEM_IRON_CHESTPLATE | ITEM_IRON_LEGGINGS | ITEM_IRON_BOOTS => 0.0,
