@@ -1,10 +1,13 @@
 use super::*;
+use crate::core::acquisition::AcquiredChunkEvent;
 use crate::core::contracts::{
-    ActorBody, ActorKey, ActorLifecycle, ActorRecord, ChunkKey, InventoryRecord, RuleEffect,
-    ServerLimits, SessionKey, TickBudget, TransportKind,
+    ActorBody, ActorKey, ActorLifecycle, ActorRecord, ChunkKey, ChunkRequestId, InventoryRecord,
+    MiningEntry, MiningProgress, RecoveredChunk, RuleEffect, ServerLimits, SessionKey, TickBudget,
+    TransportKind,
 };
+use crate::core::source_acquisition::SourceGoals;
 use crate::core::state::{AuthorityState, TickContext};
-use crate::core::world::ReadyChunk;
+use crate::core::world::{PreparedChunk, ReadyChunk};
 use domain::{
     BlockPos, ChatBody, ChatIntent, ChunkPos, CommandText, Dimension, Event, EventRecipient,
     LookAngles, MotionState, MotionStateParts, PlayerId, SurvivalState, SurvivalStateParts,
@@ -127,11 +130,13 @@ fn flat_chunk_with_blocks(blocks: &[(BlockPos, u16)]) -> storage::Chunk {
     }
 }
 
-fn preload_chunk(state: &mut AuthorityState, pos: ChunkPos, blocks: &[(BlockPos, u16)]) {
-    let key = ChunkKey {
-        dimension: Dimension::OVERWORLD,
-        pos,
-    };
+fn preload_chunk_in(
+    state: &mut AuthorityState,
+    dimension: Dimension,
+    pos: ChunkPos,
+    blocks: &[(BlockPos, u16)],
+) {
+    let key = ChunkKey { dimension, pos };
     let mut ctx = TickContext::restage(state, TickBudget::full());
     ctx.preload_ready_chunk(
         ReadyChunk::try_new(key, 1, 1, flat_chunk_with_blocks(blocks)).unwrap(),
@@ -139,6 +144,38 @@ fn preload_chunk(state: &mut AuthorityState, pos: ChunkPos, blocks: &[(BlockPos,
     let residents = ctx.resident_snapshot();
     drop(ctx);
     state.commit_residents(residents);
+}
+
+fn preload_chunk(state: &mut AuthorityState, pos: ChunkPos, blocks: &[(BlockPos, u16)]) {
+    preload_chunk_in(state, Dimension::OVERWORLD, pos, blocks);
+}
+
+fn offer_source_chunk(state: &mut AuthorityState, key: ChunkKey) {
+    let reservation = state
+        .reserve_chunk_load(key)
+        .expect("SourceGoals should want the target chunk");
+    let request = ChunkRequestId::try_new(reservation.generation()).unwrap();
+    state.bind_chunk_load(reservation, request).unwrap();
+    let prepared = PreparedChunk::try_new(
+        key,
+        reservation.generation(),
+        RecoveredChunk {
+            chunk: flat_chunk_with_blocks(&[]),
+            revision: 1,
+            persisted_revision: 1,
+            needs_rewrite: false,
+            recovered: false,
+        },
+    )
+    .unwrap();
+    state
+        .offer_acquired(AcquiredChunkEvent::Load {
+            key,
+            generation: reservation.generation(),
+            request,
+            result: Ok(Some(prepared)),
+        })
+        .unwrap();
 }
 
 fn test_authority() -> (AuthorityState, SessionKey) {
@@ -246,6 +283,32 @@ fn parser_validates_all_slash_commands_and_rejects_invalid_boundaries() {
         Err("Usage: /difficulty [peaceful|easy|normal|hard]")
     );
     assert_eq!(
+        parse_slash_command("/dimension"),
+        Ok(SlashCommand::DimensionQuery)
+    );
+    assert_eq!(
+        parse_slash_command("/DIMENSION"),
+        Ok(SlashCommand::DimensionQuery)
+    );
+    assert_eq!(
+        parse_slash_command("/dimension depths"),
+        Ok(SlashCommand::DimensionSwitch(Dimension::DEPTHS))
+    );
+    assert_eq!(
+        parse_slash_command("/dimension overworld"),
+        Ok(SlashCommand::DimensionSwitch(Dimension::OVERWORLD))
+    );
+    assert_eq!(
+        parse_slash_command("/dimension mornlea:depths"),
+        Ok(SlashCommand::DimensionSwitch(Dimension::DEPTHS))
+    );
+    assert_eq!(
+        parse_slash_command("/dimension MORNLEA:OVERWORLD"),
+        Ok(SlashCommand::DimensionSwitch(Dimension::OVERWORLD))
+    );
+    assert_eq!(dimension_label(Dimension::OVERWORLD), "overworld");
+    assert_eq!(dimension_label(Dimension::DEPTHS), "depths");
+    assert_eq!(
         parse_slash_command("/give bone_meal 16"),
         Ok(SlashCommand::Give(ItemStack {
             item: ITEM_BONE_MEAL,
@@ -261,10 +324,27 @@ fn parser_validates_all_slash_commands_and_rejects_invalid_boundaries() {
             durability: 131,
         }))
     );
-    assert!(matches!(
+    assert_eq!(
         parse_slash_command("/tp 10 70 -5.5"),
-        Ok(SlashCommand::Teleport(_))
-    ));
+        Ok(SlashCommand::Teleport {
+            dimension: None,
+            position: FiniteVec3::try_new([10.0, 70.0, -5.5]).unwrap(),
+        })
+    );
+    assert_eq!(
+        parse_slash_command("/tp depths 8.5 65.0 8.5"),
+        Ok(SlashCommand::Teleport {
+            dimension: Some(Dimension::DEPTHS),
+            position: FiniteVec3::try_new([8.5, 65.0, 8.5]).unwrap(),
+        })
+    );
+    assert_eq!(
+        parse_slash_command("/tp MORNLEA:DEPTHS 8.5 65.0 8.5"),
+        Ok(SlashCommand::Teleport {
+            dimension: Some(Dimension::DEPTHS),
+            position: FiniteVec3::try_new([8.5, 65.0, 8.5]).unwrap(),
+        })
+    );
 
     for invalid in [
         "/unknown",
@@ -273,6 +353,9 @@ fn parser_validates_all_slash_commands_and_rejects_invalid_boundaries() {
         "/weather fog",
         "/difficulty extreme",
         "/difficulty easy extra",
+        "/dimension nether",
+        "/dimension minecraft:depths",
+        "/dimension depths extra",
         "/give 0 1",
         "/give 66 1",
         "/give nonexistent 1",
@@ -282,6 +365,10 @@ fn parser_validates_all_slash_commands_and_rejects_invalid_boundaries() {
         "/tp 0 400 0",
         "/tp nan 64 0",
         "/tp 1 2",
+        "/tp nether 8.5 65.0 8.5",
+        "/tp depths 1 2",
+        "/tp depths 0 400 0",
+        "/tp depths 1 2 3 4",
     ] {
         assert!(parse_slash_command(invalid).is_err(), "{invalid}");
     }
@@ -361,18 +448,21 @@ fn non_operator_can_query_and_help_but_mutating_commands_are_denied() {
 
     send_chat(&mut state, second, "/help");
     send_chat(&mut state, second, "/time query");
+    send_chat(&mut state, second, "/dimension");
     for denied in [
         "/time set night",
         "/weather rain",
         "/difficulty hard",
+        "/dimension depths",
         "/give stone 4",
         "/tp 4.5 65.0 4.5",
+        "/tp depths 4.5 65.0 4.5",
     ] {
         send_chat(&mut state, second, denied);
     }
     let tick = state.advance_tick_full().unwrap();
     let replies = speech_events(&tick.events);
-    assert_eq!(replies.len(), 7);
+    assert_eq!(replies.len(), 10);
     assert!(
         replies
             .iter()
@@ -381,7 +471,8 @@ fn non_operator_can_query_and_help_but_mutating_commands_are_denied() {
     );
     assert_eq!(replies[0].1, HELP_TEXT);
     assert!(replies[1].1.starts_with("Time is "));
-    for (_, text) in &replies[2..] {
+    assert_eq!(replies[2].1, "Dimension is overworld.");
+    for (_, text) in &replies[3..] {
         assert_eq!(text, "Permission denied: operator privileges required.");
     }
     let env = state.residents().environment.expect("environment");
@@ -474,12 +565,22 @@ fn dead_player_cannot_use_give_or_teleport() {
     let (session, _) = admit_player_with_health(&mut state, 1, "Ada", 0);
     preload_chunk(&mut state, ChunkPos::new(0, 0), &[]);
 
+    send_chat(&mut state, session, "/dimension");
     send_chat(&mut state, session, "/give stone 8");
     send_chat(&mut state, session, "/tp 4.5 65.0 4.5");
+    send_chat(&mut state, session, "/dimension depths");
     let tick = state.advance_tick_full().unwrap();
     assert_eq!(
         speech_events(&tick.events),
         vec![
+            (
+                EventRecipient::Session(session.get()),
+                "Dimension is overworld.".to_owned(),
+            ),
+            (
+                EventRecipient::Session(session.get()),
+                "Cannot use this command while dead.".to_owned(),
+            ),
             (
                 EventRecipient::Session(session.get()),
                 "Cannot use this command while dead.".to_owned(),
@@ -654,4 +755,354 @@ fn difficulty_query_and_easy_update_enforce_permissions_and_persist() {
             ),
         ]
     );
+}
+
+#[test]
+fn ready_chunk_dimension_switch_and_cross_dimension_tp_update_actor_save_and_state() {
+    let (mut state, session) = test_authority();
+    preload_chunk_in(&mut state, Dimension::OVERWORLD, ChunkPos::new(0, 0), &[]);
+    preload_chunk_in(&mut state, Dimension::DEPTHS, ChunkPos::new(0, 0), &[]);
+    {
+        let mut residents = state.residents();
+        residents.sleeping.insert(session);
+        residents.mining.insert(
+            ActorKey::Player(session),
+            MiningProgress {
+                actor: ActorKey::Player(session),
+                dimension: Dimension::OVERWORLD,
+                state: MiningEntry::Cooldown { remaining: 1 },
+                last_tick: 0,
+            },
+        );
+        state.commit_residents(residents);
+    }
+
+    send_chat(&mut state, session, "/dimension depths");
+    let switch_tick = state.advance_tick_full().unwrap();
+    assert_eq!(
+        speech_events(&switch_tick.events),
+        vec![(
+            EventRecipient::Session(session.get()),
+            "Switched dimension to depths at 0.5 1.0 0.5.".to_owned(),
+        )]
+    );
+    assert!(
+        !state.residents().sleeping.contains(&session),
+        "dimension switch wakes sleeping player"
+    );
+    let actor = state
+        .residents()
+        .actors
+        .into_iter()
+        .find(|a| a.key == ActorKey::Player(session))
+        .unwrap();
+    assert_eq!(actor.dimension, Dimension::DEPTHS);
+    assert!(actor.motion.on_ground());
+    assert_eq!(actor.motion.position().get(), [0.5, 1.0, 0.5]);
+    match actor.body {
+        ActorBody::Player(save) => {
+            assert_eq!(save.current.dimension, i32::from(Dimension::DEPTHS.get()));
+            assert_eq!(save.current.position, [0.5, 1.0, 0.5]);
+        }
+        _ => panic!("expected player body"),
+    }
+    let switched_ps = switch_tick
+        .events
+        .iter()
+        .find_map(|event| match event.event() {
+            Event::PlayerState(ps) => Some(ps),
+            _ => None,
+        })
+        .expect("player state published");
+    assert_eq!(switched_ps.dimension(), Dimension::DEPTHS);
+    assert!(switched_ps.ready());
+    assert!(switched_ps.reset());
+
+    send_chat(&mut state, session, "/dimension");
+    send_chat(&mut state, session, "/dimension depths");
+    let repeat_tick = state.advance_tick_full().unwrap();
+    assert_eq!(
+        speech_events(&repeat_tick.events),
+        vec![
+            (
+                EventRecipient::Session(session.get()),
+                "Dimension is depths.".to_owned(),
+            ),
+            (
+                EventRecipient::Session(session.get()),
+                "Already in depths.".to_owned(),
+            ),
+        ]
+    );
+    let repeat_ps = repeat_tick
+        .events
+        .iter()
+        .find_map(|event| match event.event() {
+            Event::PlayerState(ps) => Some(ps),
+            _ => None,
+        })
+        .expect("player state published");
+    assert!(!repeat_ps.reset(), "idempotent /dimension does not reset");
+
+    send_chat(&mut state, session, "/tp overworld 8.5 65.0 8.5");
+    let tp_back_tick = state.advance_tick_full().unwrap();
+    assert_eq!(
+        speech_events(&tp_back_tick.events),
+        vec![(
+            EventRecipient::Session(session.get()),
+            "Teleported to overworld 8.5 65.0 8.5.".to_owned(),
+        )]
+    );
+    let tp_back_ps = tp_back_tick
+        .events
+        .iter()
+        .find_map(|event| match event.event() {
+            Event::PlayerState(ps) => Some(ps),
+            _ => None,
+        })
+        .expect("player state published");
+    assert_eq!(tp_back_ps.dimension(), Dimension::OVERWORLD);
+    assert!(tp_back_ps.reset());
+    assert_eq!(tp_back_ps.motion().position().get(), [8.5, 65.0, 8.5]);
+
+    send_chat(&mut state, session, "/tp depths 8.5 65.0 8.5");
+    let tp_depths_tick = state.advance_tick_full().unwrap();
+    assert_eq!(
+        speech_events(&tp_depths_tick.events),
+        vec![(
+            EventRecipient::Session(session.get()),
+            "Teleported to depths 8.5 65.0 8.5.".to_owned(),
+        )]
+    );
+    let tp_depths_actor = state
+        .residents()
+        .actors
+        .into_iter()
+        .find(|a| a.key == ActorKey::Player(session))
+        .unwrap();
+    assert_eq!(tp_depths_actor.dimension, Dimension::DEPTHS);
+    match tp_depths_actor.body {
+        ActorBody::Player(save) => {
+            assert_eq!(save.current.dimension, i32::from(Dimension::DEPTHS.get()));
+            assert_eq!(save.current.position, [8.5, 65.0, 8.5]);
+        }
+        _ => panic!("expected player body"),
+    }
+    let tp_depths_ps = tp_depths_tick
+        .events
+        .iter()
+        .find_map(|event| match event.event() {
+            Event::PlayerState(ps) => Some(ps),
+            _ => None,
+        })
+        .expect("player state published");
+    assert_eq!(tp_depths_ps.dimension(), Dimension::DEPTHS);
+    assert!(tp_depths_ps.reset());
+    assert_eq!(tp_depths_ps.motion().position().get(), [8.5, 65.0, 8.5]);
+}
+
+#[test]
+fn unloaded_cross_dimension_travel_refuses_non_source_and_activates_source_player_in_depths() {
+    let (mut non_source, non_source_session) = test_authority();
+    send_chat(&mut non_source, non_source_session, "/dimension depths");
+    send_chat(
+        &mut non_source,
+        non_source_session,
+        "/tp depths 8.5 65.0 8.5",
+    );
+    let refused = non_source.advance_tick_full().unwrap();
+    assert_eq!(
+        speech_events(&refused.events),
+        vec![
+            (
+                EventRecipient::Session(non_source_session.get()),
+                "Target chunk is not loaded.".to_owned(),
+            ),
+            (
+                EventRecipient::Session(non_source_session.get()),
+                "Target chunk is not loaded.".to_owned(),
+            ),
+        ]
+    );
+    let non_source_actor = non_source
+        .residents()
+        .actors
+        .into_iter()
+        .find(|a| a.key == ActorKey::Player(non_source_session))
+        .unwrap();
+    assert_eq!(non_source_actor.dimension, Dimension::OVERWORLD);
+    assert_eq!(non_source_actor.lifecycle, ActorLifecycle::Active);
+
+    let mut state = AuthorityState::try_new_with_metadata(
+        ServerLimits::try_new(8, 4096, 512, 64, 64, 1_048_576).unwrap(),
+        storage::Metadata {
+            seed: 42,
+            spawn_dimension: i32::from(Dimension::OVERWORLD.get()),
+            spawn_anchor: storage::MetadataChunkPos { x: 0, z: 0 },
+            world_time_ticks: 0,
+            day_phase_offset: 0,
+            weather_kind: 0,
+            weather_ticks_remaining: 0,
+            depths_spawn_anchor: storage::MetadataChunkPos { x: 0, z: 0 },
+            depths_seed_salt: 0x9e37_79b9_7f4a_7c15,
+            difficulty: 0,
+        },
+    )
+    .unwrap();
+    state.enable_source_player_restoration(1).unwrap();
+    state.enable_live_chunks().unwrap();
+    let login = LoginStart::new(player_id(1), "Ada", 2).unwrap();
+    let inbound = LoginStart::decode_inbound(&login.encode().unwrap()).unwrap();
+    let session = state
+        .prepare(admit_login(inbound).unwrap(), TransportKind::Memory)
+        .unwrap();
+    state.install(session, None).unwrap();
+    state.activate(session).unwrap();
+
+    let mut goals = SourceGoals::default();
+    state
+        .advance_source_tick(TickBudget::full(), &mut goals)
+        .unwrap();
+    offer_source_chunk(
+        &mut state,
+        ChunkKey {
+            dimension: Dimension::OVERWORLD,
+            pos: ChunkPos::new(0, 0),
+        },
+    );
+    state
+        .advance_source_tick(TickBudget::full(), &mut goals)
+        .unwrap();
+    let initial_actor = state
+        .residents()
+        .actors
+        .into_iter()
+        .find(|a| a.key == ActorKey::Player(session))
+        .unwrap();
+    assert_eq!(initial_actor.lifecycle, ActorLifecycle::Active);
+    assert_eq!(initial_actor.dimension, Dimension::OVERWORLD);
+
+    send_chat(&mut state, session, "/dimension depths");
+    let travel_tick = state
+        .advance_source_tick(TickBudget::full(), &mut goals)
+        .unwrap();
+    assert_eq!(
+        speech_events(&travel_tick.events),
+        vec![(
+            EventRecipient::Session(session.get()),
+            "Traveling to depths...".to_owned(),
+        )]
+    );
+    let pending_actor = state
+        .residents()
+        .actors
+        .into_iter()
+        .find(|a| a.key == ActorKey::Player(session))
+        .unwrap();
+    assert_eq!(pending_actor.lifecycle, ActorLifecycle::Pending);
+    assert_eq!(pending_actor.dimension, Dimension::DEPTHS);
+    let pending_ps = travel_tick
+        .events
+        .iter()
+        .find_map(|event| match event.event() {
+            Event::PlayerState(ps) => Some(ps),
+            _ => None,
+        })
+        .expect("pending player state published");
+    assert_eq!(pending_ps.dimension(), Dimension::DEPTHS);
+    assert!(!pending_ps.ready());
+
+    send_chat(&mut state, session, "/dimension depths");
+    let duplicate_pending = state
+        .advance_source_tick(TickBudget::full(), &mut goals)
+        .unwrap();
+    assert_eq!(
+        speech_events(&duplicate_pending.events),
+        vec![(
+            EventRecipient::Session(session.get()),
+            "Player actor unavailable.".to_owned(),
+        )]
+    );
+
+    offer_source_chunk(
+        &mut state,
+        ChunkKey {
+            dimension: Dimension::DEPTHS,
+            pos: ChunkPos::new(0, 0),
+        },
+    );
+    let arrived_tick = state
+        .advance_source_tick(TickBudget::full(), &mut goals)
+        .unwrap();
+    let arrived_actor = state
+        .residents()
+        .actors
+        .into_iter()
+        .find(|a| a.key == ActorKey::Player(session))
+        .unwrap();
+    assert_eq!(arrived_actor.lifecycle, ActorLifecycle::Active);
+    assert_eq!(arrived_actor.dimension, Dimension::DEPTHS);
+    let arrived_ps = arrived_tick
+        .events
+        .iter()
+        .find_map(|event| match event.event() {
+            Event::PlayerState(ps) => Some(ps),
+            _ => None,
+        })
+        .expect("activated player state published");
+    assert_eq!(arrived_ps.dimension(), Dimension::DEPTHS);
+    assert!(arrived_ps.ready());
+    assert!(arrived_ps.reset());
+
+    send_chat(&mut state, session, "/tp overworld 80.5 65.0 80.5");
+    let tp_pending_tick = state
+        .advance_source_tick(TickBudget::full(), &mut goals)
+        .unwrap();
+    assert_eq!(
+        speech_events(&tp_pending_tick.events),
+        vec![(
+            EventRecipient::Session(session.get()),
+            "Traveling to overworld...".to_owned(),
+        )]
+    );
+    let tp_pending_actor = state
+        .residents()
+        .actors
+        .into_iter()
+        .find(|a| a.key == ActorKey::Player(session))
+        .unwrap();
+    assert_eq!(tp_pending_actor.lifecycle, ActorLifecycle::Pending);
+    assert_eq!(tp_pending_actor.dimension, Dimension::OVERWORLD);
+
+    offer_source_chunk(
+        &mut state,
+        ChunkKey {
+            dimension: Dimension::OVERWORLD,
+            pos: ChunkPos::new(5, 5),
+        },
+    );
+    let tp_arrived_tick = state
+        .advance_source_tick(TickBudget::full(), &mut goals)
+        .unwrap();
+    let tp_arrived_actor = state
+        .residents()
+        .actors
+        .into_iter()
+        .find(|a| a.key == ActorKey::Player(session))
+        .unwrap();
+    assert_eq!(tp_arrived_actor.lifecycle, ActorLifecycle::Active);
+    assert_eq!(tp_arrived_actor.dimension, Dimension::OVERWORLD);
+    assert_eq!(tp_arrived_actor.motion.position().get(), [80.5, 65.0, 80.5]);
+    let tp_arrived_ps = tp_arrived_tick
+        .events
+        .iter()
+        .find_map(|event| match event.event() {
+            Event::PlayerState(ps) => Some(ps),
+            _ => None,
+        })
+        .expect("tp activated player state published");
+    assert_eq!(tp_arrived_ps.dimension(), Dimension::OVERWORLD);
+    assert!(tp_arrived_ps.ready());
+    assert!(tp_arrived_ps.reset());
+    assert_eq!(tp_arrived_ps.motion().position().get(), [80.5, 65.0, 80.5]);
 }

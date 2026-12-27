@@ -1,4 +1,29 @@
 use super::*;
+use crate::core::actor_placement::{RestoreCandidate, SpawnColumn, body_space, scan_spawn_column};
+use crate::rules::slash_commands::{SlashOutcome, dimension_label};
+
+enum TravelRequest {
+    SwitchDimension(Dimension),
+    Teleport {
+        explicit_dimension: Option<Dimension>,
+        position: FiniteVec3,
+    },
+}
+
+enum TravelPlan {
+    Immediate {
+        dimension: Dimension,
+        position: FiniteVec3,
+        on_ground: bool,
+        reply: String,
+    },
+    PendingRestore {
+        dimension: Dimension,
+        candidate: Option<RestoreCandidate>,
+        reply: String,
+    },
+    Refused(&'static str),
+}
 
 fn difficulty_label(difficulty: crate::rules::player_survival::SurvivalDifficulty) -> &'static str {
     use crate::rules::player_survival::SurvivalDifficulty;
@@ -18,8 +43,8 @@ impl AuthorityState {
         raw: &str,
     ) -> crate::rules::slash_commands::SlashOutcome {
         use crate::rules::slash_commands::{
-            HELP_TEXT, SlashCommand, SlashOutcome, WEATHER_COMMAND_DURATION_TICKS,
-            day_phase_offset_for, display_time, item_label, parse_slash_command,
+            HELP_TEXT, SlashCommand, WEATHER_COMMAND_DURATION_TICKS, day_phase_offset_for,
+            display_time, item_label, parse_slash_command,
         };
         let command = match parse_slash_command(raw) {
             Ok(command) => command,
@@ -91,6 +116,19 @@ impl AuthorityState {
                     difficulty_label(difficulty)
                 ))
             }
+            SlashCommand::DimensionQuery => {
+                let actor_key = ActorKey::Player(session);
+                let Some(actor) = self.residents.actors.iter().find(|a| a.key == actor_key) else {
+                    return SlashOutcome::reply("Player actor unavailable.");
+                };
+                SlashOutcome::reply(format!(
+                    "Dimension is {}.",
+                    dimension_label(actor.dimension)
+                ))
+            }
+            SlashCommand::DimensionSwitch(target_dim) => {
+                self.travel_player(session, TravelRequest::SwitchDimension(target_dim))
+            }
             SlashCommand::Give(stack) => {
                 let actor = ActorKey::Player(session);
                 let Some(inv) = self.residents.inventories.get_mut(&actor) else {
@@ -105,72 +143,264 @@ impl AuthorityState {
                 inv.slots = slots;
                 SlashOutcome::reply(format!("Gave {granted}x {}.", item_label(stack.item)))
             }
-            SlashCommand::Teleport(target) => {
-                let actor_key = ActorKey::Player(session);
-                let Some(index) = self
-                    .residents
-                    .actors
-                    .iter()
-                    .position(|a| a.key == actor_key && a.lifecycle == ActorLifecycle::Active)
-                else {
-                    return SlashOutcome::reply("Player actor unavailable.");
+            SlashCommand::Teleport {
+                dimension,
+                position,
+            } => self.travel_player(
+                session,
+                TravelRequest::Teleport {
+                    explicit_dimension: dimension,
+                    position,
+                },
+            ),
+        }
+    }
+
+    fn travel_player(&mut self, session: SessionKey, request: TravelRequest) -> SlashOutcome {
+        let actor_key = ActorKey::Player(session);
+        let Some(index) = self
+            .residents
+            .actors
+            .iter()
+            .position(|a| a.key == actor_key && a.lifecycle == ActorLifecycle::Active)
+        else {
+            return SlashOutcome::reply("Player actor unavailable.");
+        };
+        let current_dim = self.residents.actors[index].dimension;
+        if let TravelRequest::SwitchDimension(target_dim) = request
+            && current_dim == target_dim
+        {
+            return SlashOutcome::reply(format!("Already in {}.", dimension_label(target_dim)));
+        }
+
+        let current_pos = self.residents.actors[index].motion.position().get();
+        let is_source_player = self.source_players.entries.contains_key(&session);
+        let missing_runtime = !self.residents.runtimes.contains_key(&actor_key);
+
+        let (plan, new_runtime) = {
+            let Ok(view) = self.settled_read() else {
+                let message = match request {
+                    TravelRequest::SwitchDimension(_) => "Dimension travel unavailable right now.",
+                    TravelRequest::Teleport { .. } => "Teleport failed.",
                 };
-                let dimension = self.residents.actors[index].dimension;
-                let [x, y, z] = target.get();
-                let target_chunk = ChunkKey {
-                    dimension,
-                    pos: ChunkPos::new((x.floor() as i32) >> 4, (z.floor() as i32) >> 4),
-                };
-                let missing_runtime = !self.residents.runtimes.contains_key(&actor_key);
-                let new_runtime = {
-                    let Ok(view) = self.settled_read() else {
-                        return SlashOutcome::reply("Teleport failed.");
-                    };
-                    if !view.ready_chunk(target_chunk) {
-                        return SlashOutcome::reply("Target chunk is not loaded.");
-                    }
-                    let Ok(space) =
-                        crate::core::actor_placement::body_space(&view, dimension, [x, y, z])
-                    else {
-                        return SlashOutcome::reply("Teleport failed.");
-                    };
-                    if !space.ready {
-                        return SlashOutcome::reply("Target chunk is not loaded.");
-                    }
-                    if !space.free {
-                        return SlashOutcome::reply("Target position is obstructed.");
-                    }
-                    if missing_runtime {
-                        let Ok(runtime) = crate::rules::player_survival::merged_runtime(
-                            &view,
-                            &self.residents.actors[index],
-                        ) else {
-                            return SlashOutcome::reply("Teleport failed.");
+                return SlashOutcome::reply(message);
+            };
+            let plan = plan_travel(&view, current_dim, current_pos, is_source_player, request);
+            let new_runtime = match (&plan, missing_runtime) {
+                (TravelPlan::Immediate { .. } | TravelPlan::PendingRestore { .. }, true) => {
+                    let Ok(runtime) = crate::rules::player_survival::merged_runtime(
+                        &view,
+                        &self.residents.actors[index],
+                    ) else {
+                        let message = match plan {
+                            TravelPlan::PendingRestore { .. } => {
+                                "Dimension travel unavailable right now."
+                            }
+                            _ => "Teleport failed.",
                         };
-                        Some(runtime)
-                    } else {
-                        None
-                    }
-                };
+                        return SlashOutcome::reply(message);
+                    };
+                    Some(runtime)
+                }
+                _ => None,
+            };
+            (plan, new_runtime)
+        };
+
+        match plan {
+            TravelPlan::Refused(message) => SlashOutcome::reply(message),
+            TravelPlan::Immediate {
+                dimension,
+                position,
+                on_ground,
+                reply,
+            } => {
                 if let Some(runtime) = new_runtime {
                     self.residents.runtimes.insert(actor_key, runtime);
                 }
                 let zero = FiniteVec3::try_new([0.0; 3]).expect("zero velocity is finite");
                 let actor = &mut self.residents.actors[index];
+                let changed_dimension = actor.dimension != dimension;
+                actor.dimension = dimension;
                 actor.motion = MotionState::new(domain::MotionStateParts {
-                    position: target,
+                    position,
                     velocity: zero,
-                    on_ground: false,
+                    on_ground,
                 });
                 if let ActorBody::Player(save) = &mut actor.body {
-                    save.current.position = [x, y, z];
+                    save.current.dimension = i32::from(dimension.get());
+                    save.current.position = position.get();
                 }
                 if let Some(runtime) = self.residents.runtimes.get_mut(&actor_key) {
                     runtime.reset = true;
                     runtime.fall_distance = 0.0;
                 }
+                if changed_dimension {
+                    // Mining progress belongs to one dimension; drop it so player publication stays valid.
+                    self.residents.mining.remove(&actor_key);
+                }
                 self.residents.sleeping.remove(&session);
-                SlashOutcome::reply(format!("Teleported to {x:.1} {y:.1} {z:.1}."))
+                SlashOutcome::reply(reply)
+            }
+            TravelPlan::PendingRestore {
+                dimension,
+                candidate,
+                reply,
+            } => {
+                let Some(entry) = self.source_players.entries.get_mut(&session) else {
+                    return SlashOutcome::reply("Dimension travel unavailable right now.");
+                };
+                // Stage reset on clones so a rejected begin_reset or restart_player leaves authority state untouched.
+                let mut next_actor = self.residents.actors[index].clone();
+                let mut next_runtime = match new_runtime {
+                    Some(runtime) => runtime,
+                    None => match self.residents.runtimes.get(&actor_key) {
+                        Some(runtime) => runtime.clone(),
+                        None => {
+                            return SlashOutcome::reply("Dimension travel unavailable right now.");
+                        }
+                    },
+                };
+                if crate::core::source_player_reset::begin_reset(
+                    &mut next_actor,
+                    &mut next_runtime,
+                    &entry.restore,
+                )
+                .is_err()
+                {
+                    return SlashOutcome::reply("Dimension travel unavailable right now.");
+                }
+                if entry
+                    .restore
+                    .restart_player(dimension, candidate.into_iter().collect())
+                    .is_err()
+                {
+                    return SlashOutcome::reply("Dimension travel unavailable right now.");
+                }
+                next_actor.dimension = dimension;
+                if let ActorBody::Player(save) = &mut next_actor.body {
+                    save.current.dimension = i32::from(dimension.get());
+                }
+                self.residents.actors[index] = next_actor;
+                self.residents.runtimes.insert(actor_key, next_runtime);
+                self.residents.mining.remove(&actor_key);
+                self.residents.sleeping.remove(&session);
+                SlashOutcome::reply(reply)
+            }
+        }
+    }
+}
+
+fn plan_travel(
+    view: &AuthorityReadView<'_>,
+    current_dim: Dimension,
+    current_pos: [f32; 3],
+    is_source_player: bool,
+    request: TravelRequest,
+) -> TravelPlan {
+    match request {
+        TravelRequest::SwitchDimension(target_dim) => {
+            let label = dimension_label(target_dim);
+            let [curr_x, _, curr_z] = current_pos;
+            let col_x = curr_x.floor() as i32;
+            let col_z = curr_z.floor() as i32;
+            let target_chunk = ChunkKey {
+                dimension: target_dim,
+                pos: ChunkPos::new(col_x >> 4, col_z >> 4),
+            };
+            if view.ready_chunk(target_chunk) {
+                let eye_height = view.environment().map_or_else(
+                    || RuleTunables::source_defaults().eye_height(),
+                    |env| env.tunables.eye_height(),
+                );
+                match scan_spawn_column(
+                    view,
+                    target_dim,
+                    SpawnColumn { x: col_x, z: col_z },
+                    eye_height,
+                ) {
+                    Ok(column) if column.ready => {
+                        if let Some(site) = column.site
+                            && let Ok(position) = FiniteVec3::try_new(site.position)
+                        {
+                            let [x, y, z] = site.position;
+                            return TravelPlan::Immediate {
+                                dimension: target_dim,
+                                position,
+                                on_ground: true,
+                                reply: format!(
+                                    "Switched dimension to {label} at {x:.1} {y:.1} {z:.1}."
+                                ),
+                            };
+                        }
+                    }
+                    Ok(_) => {}
+                    Err(_) => {
+                        return TravelPlan::Refused("Dimension travel unavailable right now.");
+                    }
+                }
+            }
+            if is_source_player {
+                TravelPlan::PendingRestore {
+                    dimension: target_dim,
+                    candidate: None,
+                    reply: format!("Traveling to {label}..."),
+                }
+            } else {
+                TravelPlan::Refused("Target chunk is not loaded.")
+            }
+        }
+        TravelRequest::Teleport {
+            explicit_dimension,
+            position,
+        } => {
+            let target_dim = explicit_dimension.unwrap_or(current_dim);
+            let [x, y, z] = position.get();
+            let target_chunk = ChunkKey {
+                dimension: target_dim,
+                pos: ChunkPos::new((x.floor() as i32) >> 4, (z.floor() as i32) >> 4),
+            };
+            let cross_dim_pending = || TravelPlan::PendingRestore {
+                dimension: target_dim,
+                candidate: Some(RestoreCandidate {
+                    dimension: target_dim,
+                    position: [x, y, z],
+                    require_support: false,
+                }),
+                reply: format!("Traveling to {}...", dimension_label(target_dim)),
+            };
+            if !view.ready_chunk(target_chunk) {
+                return if target_dim != current_dim && is_source_player {
+                    cross_dim_pending()
+                } else {
+                    TravelPlan::Refused("Target chunk is not loaded.")
+                };
+            }
+            let Ok(space) = body_space(view, target_dim, [x, y, z]) else {
+                return TravelPlan::Refused("Teleport failed.");
+            };
+            if !space.ready {
+                return if target_dim != current_dim && is_source_player {
+                    cross_dim_pending()
+                } else {
+                    TravelPlan::Refused("Target chunk is not loaded.")
+                };
+            }
+            if !space.free {
+                return TravelPlan::Refused("Target position is obstructed.");
+            }
+            let reply = match explicit_dimension {
+                None => format!("Teleported to {x:.1} {y:.1} {z:.1}."),
+                Some(dim) => format!(
+                    "Teleported to {} {x:.1} {y:.1} {z:.1}.",
+                    dimension_label(dim)
+                ),
+            };
+            TravelPlan::Immediate {
+                dimension: target_dim,
+                position,
+                on_ground: false,
+                reply,
             }
         }
     }
