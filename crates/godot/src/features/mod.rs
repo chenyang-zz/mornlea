@@ -1,8 +1,11 @@
 pub(crate) mod actors;
 pub(crate) mod camera;
+pub(crate) mod chat;
+pub(crate) mod containers;
 pub(crate) mod desktop_input;
 pub(crate) mod environment;
 pub(crate) mod hud_bar;
+pub(crate) mod menus;
 pub(crate) mod mining_overlay;
 pub(crate) mod player_view;
 pub(crate) mod remote_players;
