@@ -660,22 +660,18 @@ fn confirmed_biomes_store_single_and_dense_cells_and_survive_block_changes() {
     let mut world = WorldConfirmed::default();
     world.apply_snapshot(&snap, &limits).unwrap();
 
-    // Section 0 (y in -64..-48) is uniform Ocean.
     assert_eq!(
         world.biome_at(Dimension::OVERWORLD, BlockPos::new(-1, -64, 32)),
         Some(BiomeId::OCEAN)
     );
-    // Section 4 (y in 0..16): local x=12..15 (qx=3), y=4..7 (qy=1), z=8..11 (qz=2) -> Birch Forest.
     assert_eq!(
         world.biome_at(Dimension::OVERWORLD, BlockPos::new(-4, 5, 41)),
         Some(BiomeId::BIRCH_FOREST)
     );
-    // Section 4 quart (0, 0, 0) -> local x=0..3 (-16..-13), y=0..3, z=0..3 (32..35) -> Taiga.
     assert_eq!(
         world.biome_at(Dimension::OVERWORLD, BlockPos::new(-16, 0, 32)),
         Some(BiomeId::TAIGA)
     );
-    // Section 4 another quart -> Plains; section 5 (y=16..31) -> Forest.
     assert_eq!(
         world.biome_at(Dimension::OVERWORLD, BlockPos::new(-12, 0, 32)),
         Some(BiomeId::PLAINS)
@@ -684,7 +680,6 @@ fn confirmed_biomes_store_single_and_dense_cells_and_survive_block_changes() {
         world.biome_at(Dimension::OVERWORLD, BlockPos::new(-1, 20, 32)),
         Some(BiomeId::FOREST)
     );
-    // Out-of-height, wrong dimension, and unloaded chunk return None.
     assert_eq!(
         world.biome_at(Dimension::OVERWORLD, BlockPos::new(-1, MIN_Y - 1, 32)),
         None
@@ -702,7 +697,6 @@ fn confirmed_biomes_store_single_and_dense_cells_and_survive_block_changes() {
         None
     );
 
-    // Block edits must preserve stored biomes untouched.
     world
         .apply_changes(&delta(chunk, 1, &[(12, 5, 9, 2)]), &limits)
         .unwrap();

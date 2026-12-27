@@ -182,7 +182,6 @@ const PASSIVE_MOUNTAINS: [PassiveSpawnWeight; 2] = [
     },
 ];
 
-/// Exhaustive table indexed by `BiomeId::get()` covering every registered biome.
 const BIOME_PROFILES: [BiomeProfile; BIOME_ID_MAX as usize] = [
     BiomeProfile {
         id: BiomeId::PLAINS,

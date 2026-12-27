@@ -40,7 +40,7 @@ impl WorldgenParams {
             return hash & 3 == 0;
         }
         let density = self
-            .overworld_core_biome_at_block(x, surface_y, z)
+            .overworld_core_biome_at_block_clamped(x, surface_y, z)
             .rule()
             .short_grass_density;
         if density <= 0.0 {

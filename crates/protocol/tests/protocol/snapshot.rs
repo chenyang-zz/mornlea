@@ -481,7 +481,6 @@ fn snapshot_single_and_dense_biomes_round_trip_and_reject_invalid_payloads() {
         .expect("mixed biome snapshot decodes");
     assert_eq!(decoded, snapshot);
 
-    // Reject wrong biome section count (23).
     assert_eq!(
         protocol::ChunkSnapshot::new(
             Dimension::OVERWORLD,
@@ -494,7 +493,6 @@ fn snapshot_single_and_dense_biomes_round_trip_and_reject_invalid_payloads() {
         Err(ProtocolError::InvalidRange)
     );
 
-    // Reject unregistered single biome ID.
     let mut bad_single = uniform_biome_sections(0);
     bad_single[3] = BiomeSectionData::single(BIOME_ID_MAX);
     assert_eq!(
@@ -502,7 +500,6 @@ fn snapshot_single_and_dense_biomes_round_trip_and_reject_invalid_payloads() {
         Err(ProtocolError::InvalidEnum)
     );
 
-    // Reject wrong dense length (63).
     let mut short_dense = uniform_biome_sections(0);
     short_dense[2] = BiomeSectionData::dense(vec![0; BIOMES_PER_SECTION - 1]);
     assert_eq!(
@@ -517,7 +514,6 @@ fn snapshot_single_and_dense_biomes_round_trip_and_reject_invalid_payloads() {
         Err(ProtocolError::InvalidRange)
     );
 
-    // Reject unregistered biome ID inside dense section.
     let mut bad_dense_cells = vec![0; BIOMES_PER_SECTION];
     bad_dense_cells[63] = BIOME_ID_MAX;
     let mut bad_dense = uniform_biome_sections(0);
@@ -527,7 +523,6 @@ fn snapshot_single_and_dense_biomes_round_trip_and_reject_invalid_payloads() {
         Err(ProtocolError::InvalidEnum)
     );
 
-    // Reject unknown biome storage tag (2) and unregistered ID on the wire.
     let all_single = protocol::ChunkSnapshot::new(
         Dimension::OVERWORLD,
         0,

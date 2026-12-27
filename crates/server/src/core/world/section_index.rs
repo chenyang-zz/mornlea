@@ -202,6 +202,17 @@ impl ReadyChunk {
         }
     }
 
+    fn section_and_above_min_precip_temp_offset_c(&self, section: usize) -> Option<i8> {
+        match (
+            self.section_min_precip_temp_offset_c(section),
+            self.section_min_precip_temp_offset_c(section + 1),
+        ) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (Some(a), None) | (None, Some(a)) => Some(a),
+            (None, None) => None,
+        }
+    }
+
     pub(crate) fn random_tick_section_mask(
         &self,
         snow_precip_active: bool,
@@ -212,16 +223,8 @@ impl ReadyChunk {
         }
         self.random_sections
             .section_mask(snow_precip_active, |section| {
-                // Ground blocks on local y=15 accumulate snow into `section + 1`.
-                let min_offset = match (
-                    self.section_min_precip_temp_offset_c(section),
-                    self.section_min_precip_temp_offset_c(section + 1),
-                ) {
-                    (Some(a), Some(b)) => Some(a.min(b)),
-                    (Some(a), None) | (None, Some(a)) => Some(a),
-                    (None, None) => None,
-                };
-                min_offset.is_some_and(|offset| section_can_freeze(section, offset))
+                self.section_and_above_min_precip_temp_offset_c(section)
+                    .is_some_and(|offset| section_can_freeze(section, offset))
             })
     }
 }

@@ -272,7 +272,6 @@ fn snow_layer_lava_and_underground_must_be_distinct_from_generated_materials() {
     );
     let overworld = params.with_overworld(85, 90, underground, biomes).unwrap();
 
-    // Verify buffer validation leaves zero partial writes when either output is short.
     let op = NativeWorldgen;
     let mut short_blocks = vec![0xABCDu16; 98303];
     let mut ok_biomes = vec![0xEEu8; CHUNK_BIOME_VOLUME];

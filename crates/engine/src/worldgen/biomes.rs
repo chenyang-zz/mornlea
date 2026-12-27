@@ -4,7 +4,6 @@ use crate::native::contracts::world::{CHUNK_BIOME_VOLUME, OverworldBiomes};
 const SECTIONS_PER_CHUNK: usize = ((WORLD_MAX_Y - WORLD_MIN_Y) / 16) as usize;
 const BIOMES_PER_SECTION: usize = 64;
 
-/// Core Overworld biome archetypes classified from 6D climate fields and quart Y.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 #[repr(u8)]
 pub(crate) enum CoreBiome {
@@ -50,8 +49,79 @@ impl CoreBiome {
         }
     }
 
-    pub(crate) const fn rule(self) -> &'static BiomeRule {
-        &BIOME_RULES[self as usize]
+    pub(crate) const fn rule(self) -> BiomeRule {
+        match self {
+            Self::Plains => BiomeRule {
+                surface: SurfaceStyle::Grass,
+                tree: TreeArchetype::Oak,
+                tree_density: 0.018,
+                short_grass_density: 0.24,
+                snow: SnowRule::Never,
+            },
+            Self::Forest => BiomeRule {
+                surface: SurfaceStyle::Grass,
+                tree: TreeArchetype::Oak,
+                tree_density: 0.42,
+                short_grass_density: 0.09,
+                snow: SnowRule::Never,
+            },
+            Self::BirchForest => BiomeRule {
+                surface: SurfaceStyle::Grass,
+                tree: TreeArchetype::Birch,
+                tree_density: 0.38,
+                short_grass_density: 0.09,
+                snow: SnowRule::Never,
+            },
+            Self::Taiga => BiomeRule {
+                surface: SurfaceStyle::Taiga,
+                tree: TreeArchetype::Conifer,
+                tree_density: 0.36,
+                short_grass_density: 0.03,
+                snow: SnowRule::AboveY(92),
+            },
+            Self::Desert => BiomeRule {
+                surface: SurfaceStyle::DesertSand,
+                tree: TreeArchetype::None,
+                tree_density: 0.0,
+                short_grass_density: 0.0,
+                snow: SnowRule::Never,
+            },
+            Self::SnowyPlains => BiomeRule {
+                surface: SurfaceStyle::SnowyPlains,
+                tree: TreeArchetype::Conifer,
+                tree_density: 0.025,
+                short_grass_density: 0.0,
+                snow: SnowRule::Always,
+            },
+            Self::Swamp => BiomeRule {
+                surface: SurfaceStyle::Swamp,
+                tree: TreeArchetype::SwampOak,
+                tree_density: 0.24,
+                short_grass_density: 0.10,
+                snow: SnowRule::Never,
+            },
+            Self::Ocean => BiomeRule {
+                surface: SurfaceStyle::OceanBed,
+                tree: TreeArchetype::None,
+                tree_density: 0.0,
+                short_grass_density: 0.0,
+                snow: SnowRule::Never,
+            },
+            Self::Beach => BiomeRule {
+                surface: SurfaceStyle::BeachSand,
+                tree: TreeArchetype::None,
+                tree_density: 0.0,
+                short_grass_density: 0.0,
+                snow: SnowRule::Never,
+            },
+            Self::Mountains => BiomeRule {
+                surface: SurfaceStyle::Mountains,
+                tree: TreeArchetype::Conifer,
+                tree_density: 0.05,
+                short_grass_density: 0.03,
+                snow: SnowRule::AboveY(96),
+            },
+        }
     }
 }
 
@@ -92,91 +162,6 @@ pub(crate) struct BiomeRule {
     pub snow: SnowRule,
 }
 
-/// Declarative per-biome terrain, vegetation, and snow rules indexed by `CoreBiome as usize`.
-const BIOME_RULES: [BiomeRule; 10] = [
-    // Plains
-    BiomeRule {
-        surface: SurfaceStyle::Grass,
-        tree: TreeArchetype::Oak,
-        tree_density: 0.018,
-        short_grass_density: 0.24,
-        snow: SnowRule::Never,
-    },
-    // Forest
-    BiomeRule {
-        surface: SurfaceStyle::Grass,
-        tree: TreeArchetype::Oak,
-        tree_density: 0.42,
-        short_grass_density: 0.09,
-        snow: SnowRule::Never,
-    },
-    // BirchForest
-    BiomeRule {
-        surface: SurfaceStyle::Grass,
-        tree: TreeArchetype::Birch,
-        tree_density: 0.38,
-        short_grass_density: 0.09,
-        snow: SnowRule::Never,
-    },
-    // Taiga
-    BiomeRule {
-        surface: SurfaceStyle::Taiga,
-        tree: TreeArchetype::Conifer,
-        tree_density: 0.36,
-        short_grass_density: 0.03,
-        snow: SnowRule::AboveY(92),
-    },
-    // Desert
-    BiomeRule {
-        surface: SurfaceStyle::DesertSand,
-        tree: TreeArchetype::None,
-        tree_density: 0.0,
-        short_grass_density: 0.0,
-        snow: SnowRule::Never,
-    },
-    // SnowyPlains
-    BiomeRule {
-        surface: SurfaceStyle::SnowyPlains,
-        tree: TreeArchetype::Conifer,
-        tree_density: 0.025,
-        short_grass_density: 0.0,
-        snow: SnowRule::Always,
-    },
-    // Swamp
-    BiomeRule {
-        surface: SurfaceStyle::Swamp,
-        tree: TreeArchetype::SwampOak,
-        tree_density: 0.24,
-        short_grass_density: 0.10,
-        snow: SnowRule::Never,
-    },
-    // Ocean
-    BiomeRule {
-        surface: SurfaceStyle::OceanBed,
-        tree: TreeArchetype::None,
-        tree_density: 0.0,
-        short_grass_density: 0.0,
-        snow: SnowRule::Never,
-    },
-    // Beach
-    BiomeRule {
-        surface: SurfaceStyle::BeachSand,
-        tree: TreeArchetype::None,
-        tree_density: 0.0,
-        short_grass_density: 0.0,
-        snow: SnowRule::Never,
-    },
-    // Mountains
-    BiomeRule {
-        surface: SurfaceStyle::Mountains,
-        tree: TreeArchetype::Conifer,
-        tree_density: 0.05,
-        short_grass_density: 0.03,
-        snow: SnowRule::AboveY(96),
-    },
-];
-
-/// Section-local 4x4x4 quart cell index in Y-Z-X order matching `domain::quart_cell_index`.
 #[inline]
 pub(super) const fn quart_cell_index(local_qx: usize, local_qy: usize, local_qz: usize) -> usize {
     (local_qy << 4) | (local_qz << 2) | local_qx
@@ -188,7 +173,6 @@ fn smoothstep(edge0: f32, edge1: f32, x: f32) -> f32 {
     t * t * (3.0 - 2.0 * t)
 }
 
-/// Continuous `[0, 1]` weight matching the Swamp climate zone for cliff-free lowland flattening.
 pub(super) fn swamp_blend(s: climate::Surface) -> f32 {
     let climate_temp = s.temperature + 0.25 * s.ridge;
     let inland = smoothstep(-0.11, -0.04, s.continents);
@@ -199,7 +183,6 @@ pub(super) fn swamp_blend(s: climate::Surface) -> f32 {
     inland * flat * humid * warm_enough * cool_enough
 }
 
-/// Classifies Overworld climate fields and quart Y into one of the 10 core biomes.
 pub(super) fn classify_biome(s: climate::Surface, quart_y: i32) -> CoreBiome {
     if s.continents < -0.19 {
         return CoreBiome::Ocean;
@@ -250,33 +233,39 @@ impl WorldgenParams {
     }
 
     #[inline]
-    pub(super) fn overworld_core_biome_at_block(&self, x: i32, y: i32, z: i32) -> CoreBiome {
+    pub(super) fn overworld_core_biome_at_block_clamped(
+        &self,
+        x: i32,
+        y: i32,
+        z: i32,
+    ) -> CoreBiome {
         let clamped_y = y.clamp(WORLD_MIN_Y, WORLD_MAX_Y - 1);
         self.overworld_core_biome_at_quart(x >> 2, clamped_y >> 2, z >> 2)
     }
 
     #[inline]
     pub(super) fn overworld_snow_at(&self, x: i32, y: i32, z: i32) -> bool {
-        match self.overworld_core_biome_at_block(x, y, z).rule().snow {
+        match self
+            .overworld_core_biome_at_block_clamped(x, y, z)
+            .rule()
+            .snow
+        {
             SnowRule::Never => false,
             SnowRule::Always => true,
             SnowRule::AboveY(min_y) => y >= min_y,
         }
     }
 
-    /// Resolves the authoritative persisted biome ID for any world block coordinate.
-    /// Out-of-range Y coordinates clamp to `[WORLD_MIN_Y, WORLD_MAX_Y - 1]` to match quart storage.
-    pub(crate) fn biome_at_block(&self, x: i32, y: i32, z: i32) -> u8 {
+    pub(crate) fn biome_at_block_clamped(&self, x: i32, y: i32, z: i32) -> u8 {
         match self.preset {
             TerrainPreset::Base => 0,
             TerrainPreset::Depths { biome } => biome,
-            TerrainPreset::Overworld { biomes, .. } => {
-                self.overworld_core_biome_at_block(x, y, z).id(biomes)
-            }
+            TerrainPreset::Overworld { biomes, .. } => self
+                .overworld_core_biome_at_block_clamped(x, y, z)
+                .id(biomes),
         }
     }
 
-    /// Writes 24 sections x 64 quart cells in `(section * 64 + (qy << 4) | (qz << 2) | qx)` order.
     pub(crate) fn generate_chunk_biomes(&self, chunk_x: i32, chunk_z: i32, out: &mut [u8]) {
         debug_assert_eq!(out.len(), CHUNK_BIOME_VOLUME);
         match self.preset {

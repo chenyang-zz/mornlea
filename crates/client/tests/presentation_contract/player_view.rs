@@ -907,7 +907,6 @@ fn project_player_view_publishes_confirmed_biome_from_mirror() {
 
     let fixture = ViewFixture::new();
 
-    // Confirmed pose in quart (1, 0, 2) => x in 4..8, y in 0..4, z in 8..12 => Birch Forest.
     let in_birch = PlayerProjectionState::try_new(client::prediction::PlayerProjectionParts {
         epoch: epoch(EPOCH),
         revision: ConfirmedRevision::new(1),
@@ -925,7 +924,6 @@ fn project_player_view_publishes_confirmed_biome_from_mirror() {
         .expect("birch projection");
     assert_eq!(records[0].biome(), Some(BiomeId::BIRCH_FOREST));
 
-    // Predicted pose overrides confirmed pose for biome lookup: x=0.5, y=1.5, z=0.5 => Forest.
     let predicted_forest =
         PlayerProjectionState::try_new(client::prediction::PlayerProjectionParts {
             epoch: epoch(EPOCH),
@@ -944,7 +942,6 @@ fn project_player_view_publishes_confirmed_biome_from_mirror() {
         .expect("forest projection");
     assert_eq!(records[0].biome(), Some(BiomeId::FOREST));
 
-    // Absent chunk or absent world dimension produces None without inventing a biome.
     let unloaded = PlayerProjectionState::try_new(client::prediction::PlayerProjectionParts {
         epoch: epoch(EPOCH),
         revision: ConfirmedRevision::new(1),

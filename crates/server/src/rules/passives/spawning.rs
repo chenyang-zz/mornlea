@@ -271,7 +271,6 @@ fn validate_spawn_column(
         return Ok(None);
     };
     let cell = BlockPos::new(x, y, z);
-    // Reject columns whose persisted biome forbids this pack's species.
     if !view.biome(Dimension::OVERWORLD, cell).is_some_and(|biome| {
         world::biome_profile(biome)
             .passive_spawns

@@ -1,13 +1,19 @@
 use super::biomes::{CoreBiome, SurfaceStyle, swamp_blend};
 use super::*;
 
+#[derive(Clone, Copy)]
+enum ColumnSurface {
+    LegacyBase,
+    Overworld(SurfaceStyle),
+}
+
 pub(crate) struct TerrainColumn<'a> {
     params: &'a WorldgenParams,
     x: i32,
     z: i32,
     pub(crate) height: i32,
     pub(crate) biome: CoreBiome,
-    style: Option<SurfaceStyle>,
+    surface: ColumnSurface,
     cover: u16,
     clay: Option<bool>,
     gravel: Option<bool>,
@@ -21,14 +27,14 @@ impl WorldgenParams {
     pub(crate) fn column_at(&self, x: i32, z: i32) -> TerrainColumn<'_> {
         let (wx, wz) = (f64::from(x), f64::from(z));
         let m = &self.materials;
-        let (height, biome, style, cover) = match self.preset {
+        let (height, biome, surface, cover) = match self.preset {
             TerrainPreset::Overworld { .. } => {
                 let surface = climate::surface(self.seed, x, z);
                 let height = self.overworld_height(surface, wx, wz);
-                let biome = self.overworld_core_biome_at_block(x, height, z);
+                let biome = self.overworld_core_biome_at_block_clamped(x, height, z);
                 let style = biome.rule().surface;
                 let cover = self.overworld_cover(style, surface, height, x, z);
-                (height, biome, Some(style), cover)
+                (height, biome, ColumnSurface::Overworld(style), cover)
             }
             TerrainPreset::Base => {
                 let n = self.fbm(wx * TERRAIN_SCALE, wz * TERRAIN_SCALE);
@@ -40,9 +46,14 @@ impl WorldgenParams {
                 } else {
                     m.grass
                 };
-                (height, CoreBiome::Plains, None, cover)
+                (height, CoreBiome::Plains, ColumnSurface::LegacyBase, cover)
             }
-            TerrainPreset::Depths { .. } => (WORLD_MAX_Y - 1, CoreBiome::Plains, None, m.bedrock),
+            TerrainPreset::Depths { .. } => (
+                WORLD_MAX_Y - 1,
+                CoreBiome::Plains,
+                ColumnSurface::LegacyBase,
+                m.bedrock,
+            ),
         };
         TerrainColumn {
             params: self,
@@ -50,7 +61,7 @@ impl WorldgenParams {
             z,
             height,
             biome,
-            style,
+            surface,
             cover,
             clay: None,
             gravel: None,
@@ -266,6 +277,28 @@ impl TerrainColumn<'_> {
     }
 
     #[inline]
+    fn legacy_base_block_at(&mut self, y: i32, base: u16, depth: i32) -> u16 {
+        let p = self.params;
+        let m = &p.materials;
+        if depth == 0 || (self.cover == m.stone && depth < SOIL_DEPTH) {
+            return self.cover;
+        }
+        if (self.cover == m.sand || self.cover == m.gravel) && depth < SOIL_DEPTH {
+            if depth >= 2 && self.has_clay() {
+                return m.clay;
+            }
+            return self.cover;
+        }
+        if base != m.stone {
+            return base;
+        }
+        if depth <= GRAVEL_MAX_DEPTH && self.has_gravel() {
+            return m.gravel;
+        }
+        p.stone_at(self.x, y, self.z)
+    }
+
+    #[inline]
     pub(super) fn block_at(&mut self, y: i32) -> u16 {
         let p = self.params;
         let m = &p.materials;
@@ -275,24 +308,9 @@ impl TerrainColumn<'_> {
         }
 
         let depth = self.height - y;
-        let Some(style) = self.style else {
-            // Preserve legacy Base preset rules bit-for-bit for MGW1 C ABI parity.
-            if depth == 0 || (self.cover == m.stone && depth < SOIL_DEPTH) {
-                return self.cover;
-            }
-            if (self.cover == m.sand || self.cover == m.gravel) && depth < SOIL_DEPTH {
-                if depth >= 2 && self.has_clay() {
-                    return m.clay;
-                }
-                return self.cover;
-            }
-            if base != m.stone {
-                return base;
-            }
-            if depth <= GRAVEL_MAX_DEPTH && self.has_gravel() {
-                return m.gravel;
-            }
-            return p.stone_at(self.x, y, self.z);
+        let style = match self.surface {
+            ColumnSurface::LegacyBase => return self.legacy_base_block_at(y, base, depth),
+            ColumnSurface::Overworld(style) => style,
         };
 
         if depth == 0 {

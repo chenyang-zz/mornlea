@@ -84,9 +84,8 @@ fn all_ten_overworld_biomes_occur_naturally_and_contiguously() {
         let mut same_neighbor = [0usize; 10];
         let mut vertical_transitions = 0usize;
 
-        // Sample a 64x64 grid at 64-block spacing (4096x4096 blocks) covering macro climate bands.
         const GRID: i32 = 64;
-        const STEP_Q: i32 = 16; // 64 blocks = 16 quarts
+        const STEP_Q: i32 = 16;
         for gz in 0..GRID {
             for gx in 0..GRID {
                 let qx = (gx - GRID / 2) * STEP_Q;
@@ -151,13 +150,12 @@ fn chunk_biomes_match_pointwise_biome_at_block_across_negative_and_3d_chunks() {
                         + quart_cell_index(local_qx, local_qy, local_qz);
                     assert_eq!(
                         biomes[idx],
-                        params.biome_at_block(wx, y, wz),
+                        params.biome_at_block_clamped(wx, y, wz),
                         "biome mismatch at ({wx},{y},{wz}) chunk=({cx},{cz})"
                     );
                 }
             }
         }
-        // Also verify block parity on surface band of every sampled chunk.
         for lz in 0..SECTION_SIZE {
             for lx in 0..SECTION_SIZE {
                 let wx = base_x.wrapping_add(lx);

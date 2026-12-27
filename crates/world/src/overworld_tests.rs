@@ -316,7 +316,6 @@ fn overworld_trees_cross_negative_chunk_edges_with_block_and_biome_probe_parity(
     use domain::blocks::LEAVES;
 
     let p = worldgen_params(42, Dimension::OVERWORLD, true).unwrap();
-    // Search for a negative chunk pair where a tree crown crosses the shared X edge.
     let mut found = None;
     'search: for cz in -12..0 {
         for cx in -12..-1 {
@@ -515,7 +514,6 @@ fn overworld_generates_all_ten_biomes_with_distinct_surface_and_vegetation() {
     let mut representative: [Option<[i32; 2]>; 10] = [None; 10];
     let mut found_count = 0usize;
 
-    // Locate chunks strongly representative of each of the 10 Overworld biomes.
     for cz in (-128..=128).step_by(4) {
         for cx in (-128..=128).step_by(4) {
             let wx = cx * 16 + 8;
@@ -545,7 +543,6 @@ fn overworld_generates_all_ten_biomes_with_distinct_surface_and_vegetation() {
                 && representative[idx].is_none()
                 && (raw != BiomeId::MOUNTAINS.get() || h >= 92);
             if qualifies {
-                // Confirm at least 3 of 4 corners match to avoid tiny border slivers.
                 let corners = [
                     [cx * 16, h, cz * 16],
                     [cx * 16 + 15, h, cz * 16],
@@ -578,7 +575,6 @@ fn overworld_generates_all_ten_biomes_with_distinct_surface_and_vegetation() {
         );
     }
 
-    // Verify per-biome surface & vegetation characteristics across a 2x2 patch around each sample.
     let inspect = |biome: BiomeId| {
         let [cx0, cz0] = representative[usize::from(biome.get())].unwrap();
         let mut grass_surf = 0usize;
@@ -659,7 +655,6 @@ fn overworld_generates_all_ten_biomes_with_distinct_surface_and_vegetation() {
 
     let (b_cols, _, b_sand, _, b_sg, b_logs, _, _, _, _) = inspect(BiomeId::BEACH);
     assert!(b_cols > 0 && b_sand > 0 && b_sg == 0 && b_logs == 0);
-    // Verify Beach subsurface sand (depth 1) and clay pockets (depth >= 2) across a wider 6x6 beach neighborhood.
     let [bcx, bcz] = representative[usize::from(BiomeId::BEACH.get())].unwrap();
     let mut beach_clay = 0usize;
     let mut beach_sub_sand = 0usize;
@@ -724,7 +719,6 @@ fn overworld_generates_all_ten_biomes_with_distinct_surface_and_vegetation() {
 
     let (p_cols, p_grass, _, _, p_sg, _, _, _, _, _) = inspect(BiomeId::PLAINS);
     assert!(p_cols > 0 && p_grass > 0 && p_sg > 0);
-    // Plains should have denser short grass per grass column than Forest.
     assert!(
         p_sg * f_grass > f_sg * p_grass,
         "expected plains short-grass ratio ({p_sg}/{p_grass}) > forest ({f_sg}/{f_grass})"

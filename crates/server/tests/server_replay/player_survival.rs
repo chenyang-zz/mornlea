@@ -917,6 +917,5 @@ fn biome_temperature_freezes_in_snowy_plains_and_keeps_desert_warm_in_rain() {
         3
     );
     assert_eq!(run_ticks(domain::BiomeId::DESERT, 64.0, 6_000, 282_000), 0);
-    // Winter rain at y=73: -13 - 11.25 + 16 = -8.25 C in dry Desert, vs -12.25 C if rain cooled it.
     assert_eq!(run_ticks(domain::BiomeId::DESERT, 73.0, 216_000, 0), 0);
 }
