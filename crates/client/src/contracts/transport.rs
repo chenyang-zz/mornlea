@@ -37,6 +37,24 @@ pub trait ClientEndpoint {
     ) -> Result<Arc<crate::preparation::PreparedGeometry>, ClientError> {
         Err(ClientError::InvalidState)
     }
+    /// Queries the client confirmed world along the player's current eye and look ray.
+    fn crosshair_target(
+        &self,
+        _epoch: SessionEpoch,
+        _look: domain::LookAngles,
+    ) -> Result<crate::prediction::CrosshairTarget, ClientError> {
+        Ok(crate::prediction::CrosshairTarget::default())
+    }
+    /// Resolves the unobstructed third-person camera distance against visual block shapes.
+    fn camera_pullback(
+        &self,
+        _epoch: SessionEpoch,
+        _eye: [f32; 3],
+        _direction: [f32; 3],
+        max_distance: f32,
+    ) -> Result<f32, ClientError> {
+        Ok(max_distance)
+    }
     fn reset(&mut self, epoch: SessionEpoch) -> Result<SessionEpoch, ClientError>;
     fn close(&mut self) -> Result<(), ClientError>;
 }
@@ -70,6 +88,25 @@ impl ClientCore {
     ) -> Result<Arc<crate::preparation::PreparedGeometry>, ClientError> {
         self.session.prepared_resource(key)
     }
+
+    pub fn crosshair_target(
+        &self,
+        epoch: SessionEpoch,
+        look: domain::LookAngles,
+    ) -> Result<crate::prediction::CrosshairTarget, ClientError> {
+        self.session.crosshair_target(epoch, look)
+    }
+
+    pub fn camera_pullback(
+        &self,
+        epoch: SessionEpoch,
+        eye: [f32; 3],
+        direction: [f32; 3],
+        max_distance: f32,
+    ) -> Result<f32, ClientError> {
+        self.session
+            .camera_pullback(epoch, eye, direction, max_distance)
+    }
 }
 
 impl ClientEndpoint for ClientCore {
@@ -102,6 +139,22 @@ impl ClientEndpoint for ClientCore {
         key: &crate::preparation::PreparedResourceKey,
     ) -> Result<Arc<crate::preparation::PreparedGeometry>, ClientError> {
         ClientCore::prepared_resource(self, key)
+    }
+    fn crosshair_target(
+        &self,
+        epoch: SessionEpoch,
+        look: domain::LookAngles,
+    ) -> Result<crate::prediction::CrosshairTarget, ClientError> {
+        ClientCore::crosshair_target(self, epoch, look)
+    }
+    fn camera_pullback(
+        &self,
+        epoch: SessionEpoch,
+        eye: [f32; 3],
+        direction: [f32; 3],
+        max_distance: f32,
+    ) -> Result<f32, ClientError> {
+        ClientCore::camera_pullback(self, epoch, eye, direction, max_distance)
     }
     fn reset(&mut self, epoch: SessionEpoch) -> Result<SessionEpoch, ClientError> {
         self.session.reset(epoch)

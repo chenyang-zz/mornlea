@@ -269,6 +269,36 @@ impl CoreArena {
         Ok(self.slot(token)?.limits)
     }
 
+    pub(crate) fn crosshair_target(
+        &self,
+        token: CoreTokenValue,
+        epoch: SessionEpoch,
+        look: domain::LookAngles,
+    ) -> Result<::client::CrosshairTarget, ClientError> {
+        self.slot(token)?.endpoint.crosshair_target(epoch, look)
+    }
+
+    pub(crate) fn camera_pullback(
+        &self,
+        token: CoreTokenValue,
+        epoch: SessionEpoch,
+        eye: [f32; 3],
+        direction: [f32; 3],
+        max_distance: f32,
+    ) -> Result<f32, ClientError> {
+        self.slot(token)?
+            .endpoint
+            .camera_pullback(epoch, eye, direction, max_distance)
+    }
+
+    pub(crate) fn prepared_resource(
+        &self,
+        token: CoreTokenValue,
+        key: &::client::PreparedResourceKey,
+    ) -> Result<Arc<::client::PreparedGeometry>, ClientError> {
+        self.slot(token)?.endpoint.prepared_resource(key)
+    }
+
     pub fn reset(
         &mut self,
         token: CoreTokenValue,

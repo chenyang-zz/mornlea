@@ -66,6 +66,8 @@ fn client_variant(packet: &ClientPacket) -> &'static str {
         ClientPacket::CollectWater(_) => "CollectWater",
         ClientPacket::PlaceWater(_) => "PlaceWater",
         ClientPacket::EquipArmor(_) => "EquipArmor",
+        ClientPacket::ToggleDoor(_) => "ToggleDoor",
+        ClientPacket::SleepBed(_) => "SleepBed",
     }
 }
 
@@ -353,6 +355,14 @@ const PLACE_WATER_WIRE: [u8; 16] = [
 ];
 
 const EQUIP_ARMOR_WIRE: [u8; 8] = [0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00];
+
+const TOGGLE_DOOR_WIRE: [u8; 16] = [
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x80, 0x00, 0x00, 0xc0, 0x3f,
+];
+
+const SLEEP_BED_WIRE: [u8; 16] = [
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x80, 0x00, 0x00, 0xc0, 0x3f,
+];
 
 const LOGIN_SUCCESS_WIRE: [u8; 24] = [
     0x00, 0x01, 0x02, 0x03, 0x04, 0x05, 0x46, 0x07, 0x88, 0x09, 0x0a, 0x0b, 0x0c, 0x0d, 0x0e, 0x0f,
@@ -784,6 +794,26 @@ registry_cases! {
         },
         payload: &EQUIP_ARMOR_WIRE,
         variant: "EquipArmor",
+        reencode: Reencode::Bytes,
+    }
+    dispatch_client_play_nineteen_toggle_door => {
+        key: PacketKey {
+            direction: Direction::ClientToServer,
+            state: State::Play,
+            id: 19,
+        },
+        payload: &TOGGLE_DOOR_WIRE,
+        variant: "ToggleDoor",
+        reencode: Reencode::Bytes,
+    }
+    dispatch_client_play_twenty_sleep_bed => {
+        key: PacketKey {
+            direction: Direction::ClientToServer,
+            state: State::Play,
+            id: 20,
+        },
+        payload: &SLEEP_BED_WIRE,
+        variant: "SleepBed",
         reencode: Reencode::Bytes,
     }
     dispatch_server_login_zero_login_success => {
@@ -1281,6 +1311,24 @@ fn expected_registry() -> Vec<ExpectedKey> {
             variant: "EquipArmor",
         },
         ExpectedKey {
+            name: "dispatch_client_play_nineteen_toggle_door",
+            key: PacketKey {
+                direction: Direction::ClientToServer,
+                state: State::Play,
+                id: 19,
+            },
+            variant: "ToggleDoor",
+        },
+        ExpectedKey {
+            name: "dispatch_client_play_twenty_sleep_bed",
+            key: PacketKey {
+                direction: Direction::ClientToServer,
+                state: State::Play,
+                id: 20,
+            },
+            variant: "SleepBed",
+        },
+        ExpectedKey {
             name: "dispatch_server_login_zero_login_success",
             key: PacketKey {
                 direction: Direction::ServerToClient,
@@ -1648,12 +1696,12 @@ fn registry_tables_cover_exactly_the_fifty_nine_keys() {
     let expected = expected_registry();
     assert_eq!(
         CASES.len(),
-        50,
+        52,
         "the dispatch table must carry one row per registered key"
     );
     assert_eq!(
         expected.len(),
-        50,
+        52,
         "the expected key table must carry one row per registered key"
     );
     let client = CASES
@@ -1664,7 +1712,7 @@ fn registry_tables_cover_exactly_the_fifty_nine_keys() {
         .iter()
         .filter(|row| row.key.direction == Direction::ServerToClient)
         .count();
-    assert_eq!(client, 16, "the registry publishes 16 client keys");
+    assert_eq!(client, 18, "the registry publishes 18 client keys");
     assert_eq!(server, 34, "the registry publishes 34 server keys");
     verify_registry(&expected);
 }

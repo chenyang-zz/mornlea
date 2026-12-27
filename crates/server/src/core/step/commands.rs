@@ -124,6 +124,24 @@ pub(super) fn admit_command(
             }
             return Ok(());
         }
+        Command::ToggleDoor(look) | Command::SleepBed(look) => {
+            let session =
+                SessionKey::from_raw(envelope.session()).ok_or(ServerError::Internal {
+                    invariant: "block interaction session",
+                })?;
+            let kind = match envelope.command() {
+                Command::ToggleDoor(_) => InteractionKind::Door,
+                Command::SleepBed(_) => InteractionKind::Bed,
+                _ => unreachable!(),
+            };
+            context.push_interaction(AuthorityInteraction {
+                session,
+                look,
+                kind,
+                sequence: envelope.sequence(),
+            });
+            return Ok(());
+        }
         _ => {}
     }
     let admits: [ProviderCall; 4] = [

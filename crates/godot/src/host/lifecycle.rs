@@ -145,7 +145,9 @@ impl MornleaFeatureHost {
         self.rust_epoch = None;
         self.rust_retiring = false;
         self.has_terrain = false;
+        self.has_far_terrain = false;
         self.has_generic_typed = false;
+        self.ui_mode = super::ui_mode::DesktopUiMode::Playing;
         self.bridge = None;
         self.bridge_path.clear();
         true

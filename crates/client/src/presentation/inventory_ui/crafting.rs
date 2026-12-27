@@ -1,6 +1,7 @@
 use domain::Event;
 
 use crate::contracts::{ClientError, FamilyOperation, RecordHeader};
+use crate::input::CraftingViewToken;
 use crate::presentation::frame::InventoryUiRecord;
 use crate::presentation::{
     InventoryTopic, InventoryUiView, OrderedRecord, ProjectionOrder, ProjectionView,
@@ -35,12 +36,18 @@ pub fn project_crafting(
             Event::try_from(observation.packet().clone()).map_err(|_| ClientError::InvalidInput)?;
         match event {
             Event::CraftingState(state) => {
+                let crafting_token = CraftingViewToken::try_new(
+                    view.frame_epoch(),
+                    key.confirmed_revision(),
+                    state.size(),
+                )?;
                 let record = InventoryUiRecord::try_new(
                     header(view, observation.source_tick(), FamilyOperation::Upsert)?,
                     InventoryUiView::Crafting(state),
                     None,
                     None,
-                )?;
+                )?
+                .with_crafting_token(crafting_token);
                 records.push(OrderedRecord::try_new(
                     ProjectionOrder::Confirmed {
                         observation: key,

@@ -29,7 +29,9 @@ use crate::projectile::{ProjectileDespawn, ProjectileSpawn, ProjectileState};
 use crate::remote_player::{RemotePlayerDespawn, RemotePlayerSpawn, RemotePlayerStates};
 use crate::request_chunk_resync::RequestChunkResync;
 use crate::select_hotbar::SelectHotbar;
+use crate::sleep_bed::SleepBed;
 use crate::till_soil::TillSoil;
+use crate::toggle_door::ToggleDoor;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Direction {
@@ -160,6 +162,8 @@ client_packets! {
     Play => CollectWater,
     Play => PlaceWater,
     Play => EquipArmor,
+    Play => ToggleDoor,
+    Play => SleepBed,
 }
 
 server_packets! {

@@ -14,6 +14,7 @@ use super::catalog::{
 };
 use super::loader::{decode_activation_args, load_catalog, load_declared_descriptors};
 use super::mounted::MountedFeature;
+use super::ui_mode::DesktopUiMode;
 
 pub(super) fn error_label(error: ClientError) -> &'static str {
     match error {
@@ -43,9 +44,13 @@ pub(crate) struct MornleaFeatureHost {
     pub(super) rust_epoch: Option<SessionEpoch>,
     pub(super) admitted: bool,
     pub(super) has_terrain: bool,
+    pub(super) has_far_terrain: bool,
     pub(super) has_generic_typed: bool,
     pub(super) terrain_stats: Option<RustTerrainReport>,
     pub(super) last_frame_stamp: Option<(u64, u64)>,
+    pub(super) ui_mode: DesktopUiMode,
+    pub(super) dev_mode: bool,
+    pub(super) debug_overlay_open: bool,
     #[base]
     base: Base<Node>,
 }
@@ -65,9 +70,13 @@ impl INode for MornleaFeatureHost {
             rust_epoch: None,
             admitted: false,
             has_terrain: false,
+            has_far_terrain: false,
             has_generic_typed: false,
             terrain_stats: None,
             last_frame_stamp: None,
+            ui_mode: DesktopUiMode::Playing,
+            dev_mode: false,
+            debug_overlay_open: false,
             base,
         }
     }
@@ -303,31 +312,89 @@ impl MornleaFeatureHost {
     }
 
     pub(crate) fn select_hotbar_typed(&mut self, slot: i64) -> bool {
-        let (Some(bridge), Some(token), Some(epoch)) =
-            (self.bridge.as_mut(), self.rust_token, self.rust_epoch)
-        else {
-            return false;
-        };
-        if self.rust_retiring || self.last_frame_stamp.is_none() || !(0..=8).contains(&slot) {
+        if !(0..=8).contains(&slot) {
             return false;
         }
         let Ok(hotbar_slot) = HotbarSlot::new(slot as u8) else {
             return false;
         };
-        let Ok(batch) = InputBatch::try_new(
-            epoch,
-            vec![InputAction {
-                intent: ClientIntent::SelectHotbar(hotbar_slot),
-                container: None,
-                crafting: None,
-            }],
-        ) else {
+        self.submit_actions_typed(vec![InputAction {
+            intent: ClientIntent::SelectHotbar(hotbar_slot),
+            container: None,
+            crafting: None,
+        }])
+    }
+
+    pub(crate) fn submit_actions_typed(&mut self, actions: Vec<InputAction>) -> bool {
+        let (Some(bridge), Some(token), Some(epoch)) =
+            (self.bridge.as_mut(), self.rust_token, self.rust_epoch)
+        else {
+            return false;
+        };
+        if self.rust_retiring || self.last_frame_stamp.is_none() || actions.is_empty() {
+            return false;
+        }
+        let Ok(batch) = InputBatch::try_new(epoch, actions) else {
             return false;
         };
         matches!(
             bridge.bind_mut().submit_input_typed(token, batch),
             Ok(InputReceipt::Queued { .. })
         )
+    }
+
+    pub(crate) fn ui_mode(&self) -> &DesktopUiMode {
+        &self.ui_mode
+    }
+
+    pub(crate) fn set_ui_mode(&mut self, mode: DesktopUiMode) {
+        self.ui_mode = mode;
+    }
+
+    pub(crate) fn set_dev_mode(&mut self, enabled: bool) {
+        self.dev_mode = enabled;
+        if !enabled {
+            self.debug_overlay_open = false;
+        }
+    }
+
+    pub(crate) fn dev_mode(&self) -> bool {
+        self.dev_mode
+    }
+
+    pub(crate) fn debug_overlay_open(&self) -> bool {
+        self.dev_mode && self.debug_overlay_open
+    }
+
+    pub(crate) fn toggle_debug_overlay(&mut self) -> bool {
+        if !self.dev_mode {
+            return false;
+        }
+        self.debug_overlay_open = !self.debug_overlay_open;
+        self.debug_overlay_open
+    }
+
+    pub(crate) fn set_far_terrain_enabled(&mut self, enabled: bool) {
+        self.has_far_terrain = enabled;
+    }
+
+    pub(crate) fn terrain_stats(&self) -> Option<&RustTerrainReport> {
+        self.terrain_stats.as_ref()
+    }
+
+    pub(crate) fn session_handles(
+        &self,
+    ) -> Option<(Gd<MornleaClientBridge>, CoreTokenValue, SessionEpoch)> {
+        if self.rust_retiring {
+            return None;
+        }
+        Some((self.bridge.clone()?, self.rust_token?, self.rust_epoch?))
+    }
+
+    pub(crate) fn request_disconnect(&mut self) {
+        self.ui_mode = DesktopUiMode::Playing;
+        self.debug_overlay_open = false;
+        self.deactivate();
     }
 
     pub(crate) fn reset_session(&mut self, epoch: i64) {
@@ -348,6 +415,7 @@ impl MornleaFeatureHost {
         self.admitted = false;
         self.terrain_stats = None;
         self.last_frame_stamp = None;
+        self.ui_mode = DesktopUiMode::Playing;
         for (feature_id, instance) in &mut self.instances {
             self.trace.push(format!("reset:{feature_id}:{epoch}"));
             instance.reset(epoch);

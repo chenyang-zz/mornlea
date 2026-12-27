@@ -33,7 +33,7 @@ impl MornleaFeatureHost {
         }
         let mesh_budget = self.mesh_budget;
         let Ok(work) = ClientWorkBudget::try_new(RUST_STEP_MESSAGE_BUDGET, mesh_budget)
-            .map(|w| w.with_far_terrain(self.has_generic_typed))
+            .map(|w| w.with_far_terrain(self.has_generic_typed || self.has_far_terrain))
         else {
             self.last_rust_failure = "step:InvalidInput".to_string();
             return;

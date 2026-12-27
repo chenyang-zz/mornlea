@@ -325,6 +325,10 @@ impl<'a> TickContext<'a> {
     pub fn restage_full(authority: &'a mut AuthorityState) -> Self {
         Self::restage(authority, TickBudget::full())
     }
+
+    pub(crate) fn push_interaction(&mut self, value: AuthorityInteraction) {
+        self.interactions.push(value);
+    }
 }
 
 #[cfg(test)]

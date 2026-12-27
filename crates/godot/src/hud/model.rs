@@ -23,18 +23,18 @@ pub(crate) struct Label {
 }
 
 impl Label {
-    pub(super) fn parse(value: GString) -> Option<Self> {
-        if !(1..=LABEL_BYTES).contains(&value.len()) {
-            return None;
-        }
-        let value = value.to_string();
-        if value.len() > LABEL_BYTES || value.chars().any(char::is_control) {
+    pub(crate) fn from_str(value: &str) -> Option<Self> {
+        if !(1..=LABEL_BYTES).contains(&value.len()) || value.chars().any(char::is_control) {
             return None;
         }
         let len = value.len();
         let mut bytes = [0; LABEL_BYTES];
         bytes[..len].copy_from_slice(value.as_bytes());
         Some(Self { bytes, len })
+    }
+
+    pub(super) fn parse(value: GString) -> Option<Self> {
+        Self::from_str(&value.to_string())
     }
 
     pub(super) fn text(&self) -> &str {
