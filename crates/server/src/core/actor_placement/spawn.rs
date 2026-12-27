@@ -100,6 +100,9 @@ pub fn scan_spawn_column(
         };
         let top = local.maximum[1] as f32;
         let position = [column.x as f32 + 0.5, y as f32 + top, column.z as f32 + 0.5];
+        if !fits_world_height(position) {
+            continue;
+        }
         let space = body_space(world, dimension, position)?;
         if !space.ready {
             return Ok(ColumnSpawn {

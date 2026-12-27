@@ -1,5 +1,7 @@
 use super::*;
-use crate::core::actor_placement::{RestoreCandidate, SpawnColumn, body_space, scan_spawn_column};
+use crate::core::actor_placement::{
+    RestoreCandidate, SpawnColumn, body_space, fits_world_height, scan_spawn_column,
+};
 use crate::rules::slash_commands::{SlashOutcome, dimension_label};
 
 enum TravelRequest {
@@ -442,6 +444,9 @@ fn plan_travel(
         } => {
             let target_dim = explicit_dimension.unwrap_or(current_dim);
             let [x, y, z] = position.get();
+            if !fits_world_height([x, y, z]) {
+                return TravelPlan::Refused("Target position is out of bounds.");
+            }
             let target_chunk = ChunkKey {
                 dimension: target_dim,
                 pos: ChunkPos::new((x.floor() as i32) >> 4, (z.floor() as i32) >> 4),
