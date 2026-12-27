@@ -215,31 +215,14 @@ impl AuthorityState {
                 on_ground,
                 reply,
             } => {
-                if let Some(runtime) = new_runtime {
-                    self.residents.runtimes.insert(actor_key, runtime);
-                }
-                let zero = FiniteVec3::try_new([0.0; 3]).expect("zero velocity is finite");
-                let actor = &mut self.residents.actors[index];
-                let changed_dimension = actor.dimension != dimension;
-                actor.dimension = dimension;
-                actor.motion = MotionState::new(domain::MotionStateParts {
+                self.commit_immediate_travel(
+                    session,
+                    index,
+                    new_runtime,
+                    dimension,
                     position,
-                    velocity: zero,
                     on_ground,
-                });
-                if let ActorBody::Player(save) = &mut actor.body {
-                    save.current.dimension = i32::from(dimension.get());
-                    save.current.position = position.get();
-                }
-                if let Some(runtime) = self.residents.runtimes.get_mut(&actor_key) {
-                    runtime.reset = true;
-                    runtime.fall_distance = 0.0;
-                }
-                if changed_dimension {
-                    // Mining progress belongs to one dimension; drop it so player publication stays valid.
-                    self.residents.mining.remove(&actor_key);
-                }
-                self.residents.sleeping.remove(&session);
+                );
                 SlashOutcome::reply(reply)
             }
             TravelPlan::PendingRestore {
@@ -247,47 +230,102 @@ impl AuthorityState {
                 candidate,
                 reply,
             } => {
-                let Some(entry) = self.source_players.entries.get_mut(&session) else {
-                    return SlashOutcome::reply("Dimension travel unavailable right now.");
-                };
-                // Stage reset on clones so a rejected begin_reset or restart_player leaves authority state untouched.
-                let mut next_actor = self.residents.actors[index].clone();
-                let mut next_runtime = match new_runtime {
-                    Some(runtime) => runtime,
-                    None => match self.residents.runtimes.get(&actor_key) {
-                        Some(runtime) => runtime.clone(),
-                        None => {
-                            return SlashOutcome::reply("Dimension travel unavailable right now.");
-                        }
-                    },
-                };
-                if crate::core::source_player_reset::begin_reset(
-                    &mut next_actor,
-                    &mut next_runtime,
-                    &entry.restore,
-                )
-                .is_err()
-                {
-                    return SlashOutcome::reply("Dimension travel unavailable right now.");
+                if self.commit_pending_dimension_restore(
+                    session,
+                    index,
+                    new_runtime,
+                    dimension,
+                    candidate,
+                ) {
+                    SlashOutcome::reply(reply)
+                } else {
+                    SlashOutcome::reply("Dimension travel unavailable right now.")
                 }
-                if entry
-                    .restore
-                    .restart_player(dimension, candidate.into_iter().collect())
-                    .is_err()
-                {
-                    return SlashOutcome::reply("Dimension travel unavailable right now.");
-                }
-                next_actor.dimension = dimension;
-                if let ActorBody::Player(save) = &mut next_actor.body {
-                    save.current.dimension = i32::from(dimension.get());
-                }
-                self.residents.actors[index] = next_actor;
-                self.residents.runtimes.insert(actor_key, next_runtime);
-                self.residents.mining.remove(&actor_key);
-                self.residents.sleeping.remove(&session);
-                SlashOutcome::reply(reply)
             }
         }
+    }
+
+    fn commit_immediate_travel(
+        &mut self,
+        session: SessionKey,
+        actor_index: usize,
+        new_runtime: Option<ActorRuntime>,
+        dimension: Dimension,
+        position: FiniteVec3,
+        on_ground: bool,
+    ) {
+        let actor_key = ActorKey::Player(session);
+        if let Some(runtime) = new_runtime {
+            self.residents.runtimes.insert(actor_key, runtime);
+        }
+        let zero = FiniteVec3::try_new([0.0; 3]).expect("zero velocity is finite");
+        let actor = &mut self.residents.actors[actor_index];
+        let changed_dimension = actor.dimension != dimension;
+        actor.dimension = dimension;
+        actor.motion = MotionState::new(domain::MotionStateParts {
+            position,
+            velocity: zero,
+            on_ground,
+        });
+        if let ActorBody::Player(save) = &mut actor.body {
+            save.current.dimension = i32::from(dimension.get());
+            save.current.position = position.get();
+        }
+        if let Some(runtime) = self.residents.runtimes.get_mut(&actor_key) {
+            runtime.reset = true;
+            runtime.fall_distance = 0.0;
+        }
+        if changed_dimension {
+            self.residents.mining.remove(&actor_key);
+        }
+        self.residents.sleeping.remove(&session);
+    }
+
+    fn commit_pending_dimension_restore(
+        &mut self,
+        session: SessionKey,
+        actor_index: usize,
+        new_runtime: Option<ActorRuntime>,
+        dimension: Dimension,
+        candidate: Option<RestoreCandidate>,
+    ) -> bool {
+        let actor_key = ActorKey::Player(session);
+        let Some(entry) = self.source_players.entries.get_mut(&session) else {
+            return false;
+        };
+        let mut staged_actor = self.residents.actors[actor_index].clone();
+        let mut staged_runtime = match new_runtime {
+            Some(runtime) => runtime,
+            None => match self.residents.runtimes.get(&actor_key) {
+                Some(runtime) => runtime.clone(),
+                None => return false,
+            },
+        };
+        if crate::core::source_player_reset::begin_reset(
+            &mut staged_actor,
+            &mut staged_runtime,
+            &entry.restore,
+        )
+        .is_err()
+        {
+            return false;
+        }
+        if entry
+            .restore
+            .restart_player(dimension, candidate.into_iter().collect())
+            .is_err()
+        {
+            return false;
+        }
+        staged_actor.dimension = dimension;
+        if let ActorBody::Player(save) = &mut staged_actor.body {
+            save.current.dimension = i32::from(dimension.get());
+        }
+        self.residents.actors[actor_index] = staged_actor;
+        self.residents.runtimes.insert(actor_key, staged_runtime);
+        self.residents.mining.remove(&actor_key);
+        self.residents.sleeping.remove(&session);
+        true
     }
 }
 

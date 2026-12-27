@@ -46,6 +46,15 @@ impl Default for AttackCooldownTracker {
     }
 }
 
+fn quantize_charge_scale(progress: f32) -> f32 {
+    if progress >= 1.0 {
+        1.0
+    } else {
+        ((progress.max(0.0) * SCALE_STEPS).floor() / SCALE_STEPS)
+            .min((SCALE_STEPS - 1.0) / SCALE_STEPS)
+    }
+}
+
 impl AttackCooldownTracker {
     pub(crate) fn observe_held(&mut self, item: u16) {
         if item != self.held_item {
@@ -92,15 +101,7 @@ impl AttackCooldownTracker {
         }
         let delay = attack_delay_ticks(self.held_item);
         let progress = (self.ticker as f32 + self.fractional_ticks as f32) / delay;
-        // Quantize recharging frames to 1/32 steps and keep full charge at exact 1.0
-        // so idle frames do not trigger HUD redraws.
-        let scale = if progress >= 1.0 {
-            1.0
-        } else {
-            ((progress.max(0.0) * SCALE_STEPS).floor() / SCALE_STEPS)
-                .min((SCALE_STEPS - 1.0) / SCALE_STEPS)
-        };
-        (Some(scale), delay)
+        (Some(quantize_charge_scale(progress)), delay)
     }
 
     pub(crate) fn reset(&mut self) {
@@ -108,7 +109,6 @@ impl AttackCooldownTracker {
     }
 }
 
-/// Unit look vector matching server and engine raycast yaw/pitch sign conventions.
 pub(crate) fn look_direction(yaw: f32, pitch: f32) -> [f32; 3] {
     let cos_pitch = f64::from(pitch).cos() as f32;
     [
@@ -118,7 +118,6 @@ pub(crate) fn look_direction(yaw: f32, pitch: f32) -> [f32; 3] {
     ]
 }
 
-/// Slab ray-AABB intersection matching server melee combat hitboxes.
 pub(crate) fn ray_hits_aabb_within(
     origin: [f32; 3],
     dir: [f32; 3],
@@ -243,7 +242,6 @@ mod tests {
         tracker.observe_swing(5);
         assert_eq!(tracker.snapshot(), (Some(0.0), 12.5));
         tracker.step(1.0);
-        // Delta clamps to 0.1s (2 ticks out of 12.5 -> 0.16 -> 5/32).
         assert_eq!(tracker.snapshot(), (Some(5.0 / 32.0), 12.5));
         tracker.observe_swing(5);
         assert_eq!(tracker.snapshot(), (Some(5.0 / 32.0), 12.5));

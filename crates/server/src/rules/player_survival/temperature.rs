@@ -334,7 +334,6 @@ mod tests {
         let mut ctx = TickContext::harness(&mut state, TickBudget::full());
         let pos = [0.5, 64.0, 0.5];
 
-        // Out-of-radius furnace (dx = 5) and out-of-vertical-range torch (dy = 4) are ignored.
         ctx.preload_block(obs(BlockPos::new(5, 64, 0), FURNACE));
         ctx.preload_block(obs(BlockPos::new(0, 68, 0), TORCH_STANDING));
         assert_eq!(
@@ -383,7 +382,6 @@ mod tests {
 
     #[test]
     fn survival_tick_freezes_damages_protects_with_heat_or_armor_and_resets_on_death() {
-        // Mid-winter midnight at Y = 64 (-13 C) and high-altitude spring at Y = 84 (-19 C).
         let winter = env_at(216_000, 0);
         let alpine = env_at(0, 0);
         assert_eq!(ambient_temperature(&winter, 64.0), -13);
@@ -399,7 +397,6 @@ mod tests {
         let actor = ActorKey::Player(session);
         let pos = [0.5, 64.0, 0.5];
 
-        // 1) Accumulates freeze_ticks from 0 at high altitude with no premature damage.
         let mut ctx = TickContext::harness_full(&mut state);
         ctx.stage(RuleEffect::Environment(alpine)).unwrap();
         ctx.stage(RuleEffect::Actor(player_actor(
@@ -415,7 +412,6 @@ mod tests {
         }
         drop(ctx);
 
-        // 2) Reaches cap at tick 40 in winter, deals 1.0 cold damage with CombatHit, then thaws near a torch.
         let mut ctx = TickContext::harness_full(&mut state);
         ctx.stage(RuleEffect::Environment(winter.clone())).unwrap();
         ctx.stage(RuleEffect::Actor(player_actor(session, pos, MAX_HEALTH)))
@@ -444,7 +440,6 @@ mod tests {
         assert_eq!(player_health(&ctx, actor), MAX_HEALTH - FREEZE_DAMAGE);
         drop(ctx);
 
-        // 3) Full intact iron armor (+12 C) protects in winter without any heat block.
         let mut ctx = TickContext::harness_full(&mut state);
         ctx.stage(RuleEffect::Environment(winter.clone())).unwrap();
         ctx.stage(RuleEffect::Actor(player_actor(session, pos, MAX_HEALTH)))
@@ -463,7 +458,6 @@ mod tests {
         assert_eq!(player_health(&ctx, actor), MAX_HEALTH);
         drop(ctx);
 
-        // 4) Fatal cold damage drops health to 0, and death settlement resets freeze_ticks to 0.
         let mut ctx = TickContext::harness_full(&mut state);
         ctx.stage(RuleEffect::Environment(winter)).unwrap();
         ctx.stage(RuleEffect::Actor(player_actor(session, pos, 1.0)))
