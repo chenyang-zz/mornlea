@@ -137,8 +137,6 @@ impl MornleaDesktopAudio {
         self.epoch = 0;
     }
 
-    // Invoked by MornleaFeatureHost once mounted.rs registers MornleaDesktopAudio.
-    #[allow(dead_code)]
     pub(crate) fn apply_frame(&mut self, frame: &PresentationFrame) {
         if !self.active {
             return;

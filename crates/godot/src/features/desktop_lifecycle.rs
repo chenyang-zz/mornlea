@@ -117,8 +117,8 @@ impl DesktopLifecycleState {
     }
 
     /// Returns true when losing application focus should pause active gameplay.
-    pub(crate) fn should_pause_on_focus_out(&self, mode: &DesktopUiMode) -> bool {
-        self.active && !self.close_requested && *mode == DesktopUiMode::Playing
+    pub(crate) fn should_pause_on_focus_out(&self, admitted: bool, mode: &DesktopUiMode) -> bool {
+        self.active && admitted && !self.close_requested && *mode == DesktopUiMode::Playing
     }
 }
 
@@ -180,7 +180,10 @@ impl INode for MornleaDesktopLifecycle {
                     .and_then(|parent| parent.try_cast::<MornleaFeatureHost>().ok())
                 {
                     let mut host_ref = host.bind_mut();
-                    if self.state.should_pause_on_focus_out(host_ref.ui_mode()) {
+                    if self
+                        .state
+                        .should_pause_on_focus_out(host_ref.is_admitted(), host_ref.ui_mode())
+                    {
                         host_ref.set_ui_mode(DesktopUiMode::Paused);
                     }
                 }
@@ -273,8 +276,6 @@ impl MornleaDesktopLifecycle {
         self.bridge = None;
     }
 
-    // Invoked by MornleaFeatureHost once mounted.rs registers MornleaDesktopLifecycle.
-    #[allow(dead_code)]
     pub(crate) fn apply_frame(&mut self, frame: &PresentationFrame) {
         self.state.apply_frame(frame);
     }
@@ -336,12 +337,13 @@ mod tests {
     fn lifecycle_state_tracks_monotonic_generations_invalidations_and_window_hooks() {
         let mut state = DesktopLifecycleState::default();
         assert!(!state.on_close_request());
-        assert!(!state.should_pause_on_focus_out(&DesktopUiMode::Playing));
+        assert!(!state.should_pause_on_focus_out(true, &DesktopUiMode::Playing));
 
         state.activate(1);
-        assert!(state.should_pause_on_focus_out(&DesktopUiMode::Playing));
-        assert!(!state.should_pause_on_focus_out(&DesktopUiMode::Paused));
-        assert!(!state.should_pause_on_focus_out(&DesktopUiMode::Inventory));
+        assert!(!state.should_pause_on_focus_out(false, &DesktopUiMode::Playing));
+        assert!(state.should_pause_on_focus_out(true, &DesktopUiMode::Playing));
+        assert!(!state.should_pause_on_focus_out(true, &DesktopUiMode::Paused));
+        assert!(!state.should_pause_on_focus_out(true, &DesktopUiMode::Inventory));
 
         let f1 = frame(
             1,
@@ -389,9 +391,9 @@ mod tests {
         // Close request fires once idempotently and blocks subsequent focus-out pauses.
         assert!(state.on_close_request());
         assert!(!state.on_close_request());
-        assert!(!state.should_pause_on_focus_out(&DesktopUiMode::Playing));
+        assert!(!state.should_pause_on_focus_out(true, &DesktopUiMode::Playing));
 
         state.reset(2);
-        assert!(state.should_pause_on_focus_out(&DesktopUiMode::Playing));
+        assert!(state.should_pause_on_focus_out(true, &DesktopUiMode::Playing));
     }
 }

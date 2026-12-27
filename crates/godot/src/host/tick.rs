@@ -22,8 +22,9 @@ impl MornleaFeatureHost {
         }
         let mut input_failure = String::new();
         if self.admitted {
+            let ui_blocked = self.ui_mode.blocks_world_input();
             for (_, instance) in &mut self.instances {
-                if let Some(batch) = instance.sample_input(epoch)
+                if let Some(batch) = instance.sample_input(token, epoch, ui_blocked)
                     && let Err(err) = bridge.bind_mut().submit_input_typed(token, batch)
                 {
                     input_failure = format!("submit_typed_input:{}", error_label(err));

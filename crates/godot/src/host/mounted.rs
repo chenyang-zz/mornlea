@@ -4,6 +4,7 @@ use ::client::presentation::frame::PresentationFrame;
 use godot::classes::Node;
 use godot::prelude::*;
 
+use crate::abi::boundary::CoreTokenValue;
 use crate::bridge::MornleaClientBridge;
 use crate::features::actors::MornleaActorsFeature;
 use crate::features::chat::MornleaChatFeature;
@@ -309,9 +310,14 @@ impl MountedFeature {
         }
     }
 
-    pub(crate) fn sample_input(&mut self, epoch: SessionEpoch) -> Option<InputBatch> {
+    pub(crate) fn sample_input(
+        &mut self,
+        token: CoreTokenValue,
+        epoch: SessionEpoch,
+        ui_blocked: bool,
+    ) -> Option<InputBatch> {
         match self {
-            Self::DesktopInput(n) => n.bind_mut().sample_input(epoch),
+            Self::DesktopInput(n) => n.bind_mut().sample_input(token, epoch, ui_blocked),
             _ => None,
         }
     }

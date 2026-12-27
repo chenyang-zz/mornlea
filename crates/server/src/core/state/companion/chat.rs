@@ -153,11 +153,12 @@ impl AuthorityState {
             Err(message) => return SlashOutcome::reply(message),
         };
         match command {
-            SlashCommand::Help => SlashOutcome::broadcast(HELP_TEXT),
+            SlashCommand::Help => SlashOutcome::reply(HELP_TEXT),
             SlashCommand::TimeSet(ticks) => {
                 let initial = self.initial_environment(RuleTunables::source_defaults());
                 let env = self.residents.environment.get_or_insert(initial);
-                env.day_phase_offset = day_phase_offset_for(env.world_time, ticks);
+                env.day_phase_offset =
+                    day_phase_offset_for(env.world_time, env.season_offset, ticks);
                 SlashOutcome::broadcast(format!("Time set to {ticks}."))
             }
             SlashCommand::TimeQuery => {
@@ -165,7 +166,7 @@ impl AuthorityState {
                     self.residents.environment.clone().unwrap_or_else(|| {
                         self.initial_environment(RuleTunables::source_defaults())
                     });
-                let phase = display_time(env.world_time, env.day_phase_offset);
+                let phase = display_time(env.world_time, env.day_phase_offset, env.season_offset);
                 SlashOutcome::reply(format!("Time is {phase} (world_time={}).", env.world_time))
             }
             SlashCommand::Weather(weather) => {

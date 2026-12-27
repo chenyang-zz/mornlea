@@ -69,13 +69,32 @@ pub(crate) fn system_speaker() -> CompanionSpeaker {
     )
 }
 
-pub(crate) fn day_phase_offset_for(world_time: u64, target_ticks: u64) -> u16 {
-    let target = target_ticks % DAY_TICKS;
-    ((target + DAY_TICKS - (world_time % DAY_TICKS)) % DAY_TICKS) as u16
+pub(crate) fn day_phase_offset_for(world_time: u64, season_offset: u32, target_ticks: u64) -> u16 {
+    use crate::rules::environment::{day_arc_ticks, year_phase_at};
+    let day_len = DAY_TICKS as u32;
+    let half_day = day_len / 2;
+    let day_arc = u32::from(day_arc_ticks(year_phase_at(world_time, season_offset)));
+    let target = (target_ticks % DAY_TICKS) as u32;
+    let mut linear = if day_arc == 0 || day_arc >= day_len {
+        target
+    } else if target < half_day {
+        (target * day_arc).div_ceil(half_day)
+    } else {
+        let night = day_len - day_arc;
+        day_arc + ((target - half_day) * night).div_ceil(half_day)
+    };
+    if linear >= day_len {
+        linear = day_len - 1;
+    }
+    ((linear + day_len - (world_time % DAY_TICKS) as u32) % day_len) as u16
 }
 
-pub(crate) fn display_time(world_time: u64, day_phase_offset: u16) -> u64 {
-    (world_time % DAY_TICKS + u64::from(day_phase_offset)) % DAY_TICKS
+pub(crate) fn display_time(world_time: u64, day_phase_offset: u16, season_offset: u32) -> u64 {
+    u64::from(crate::rules::environment::effective_day_phase_at(
+        world_time,
+        day_phase_offset,
+        season_offset,
+    ))
 }
 
 pub(crate) fn parse_slash_command(raw: &str) -> Result<SlashCommand, &'static str> {

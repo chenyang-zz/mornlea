@@ -186,7 +186,7 @@ fn slash_commands_mutate_world_inventory_and_teleport_with_reset_flag() {
     let replies = speech_events(&help_tick.events);
     assert_eq!(
         replies,
-        vec![(EventRecipient::Broadcast, HELP_TEXT.to_owned())]
+        vec![(EventRecipient::Session(session.get()), HELP_TEXT.to_owned())]
     );
 
     send_chat(&mut state, session, "/time set night");
@@ -200,7 +200,7 @@ fn slash_commands_mutate_world_inventory_and_teleport_with_reset_flag() {
     assert_eq!(env.weather, Weather::Thunder);
     assert_eq!(env.difficulty, SurvivalDifficulty::Hard.to_wire());
     assert_eq!(
-        display_time(env.world_time - 1, env.day_phase_offset),
+        display_time(env.world_time - 1, env.day_phase_offset, env.season_offset),
         13_000
     );
 
@@ -235,4 +235,9 @@ fn slash_commands_mutate_world_inventory_and_teleport_with_reset_flag() {
     assert_eq!(query_replies.len(), 1);
     assert_eq!(query_replies[0].0, EventRecipient::Session(session.get()));
     assert!(query_replies[0].1.starts_with("Time is "));
+
+    // Verify season-aware phase alignment under peak-summer non-12000 day arc.
+    let offset = day_phase_offset_for(1_234, 60_000, 13_000);
+    let effective = display_time(1_234, offset, 60_000);
+    assert!((12_999..=13_001).contains(&effective));
 }

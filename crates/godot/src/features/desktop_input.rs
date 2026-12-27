@@ -102,19 +102,25 @@ impl INode for MornleaDesktopInput {
         }
 
         if let Ok(motion) = event.clone().try_cast::<InputEventMouseMotion>() {
-            let delta = motion.get_screen_relative();
-            self.state
-                .on_mouse_motion(f64::from(delta.x), f64::from(delta.y));
+            self.refresh_host_ui_blocked();
+            if !self.cached_ui_blocked {
+                let delta = motion.get_screen_relative();
+                self.state
+                    .on_mouse_motion(f64::from(delta.x), f64::from(delta.y));
+            }
             return;
         }
 
         if let Ok(button) = event.try_cast::<InputEventMouseButton>()
             && !button.is_echo()
         {
-            if button.is_action_pressed("primary") {
-                self.state.on_primary_pressed();
-            } else if button.is_action_pressed("secondary") {
-                self.state.on_secondary_pressed();
+            self.refresh_host_ui_blocked();
+            if !self.cached_ui_blocked {
+                if button.is_action_pressed("primary") {
+                    self.state.on_primary_pressed();
+                } else if button.is_action_pressed("secondary") {
+                    self.state.on_secondary_pressed();
+                }
             }
         }
     }
@@ -286,7 +292,14 @@ impl MornleaDesktopInput {
         }
     }
 
-    pub(crate) fn sample_input(&mut self, epoch: SessionEpoch) -> Option<InputBatch> {
+    pub(crate) fn sample_input(
+        &mut self,
+        token: CoreTokenValue,
+        epoch: SessionEpoch,
+        ui_blocked: bool,
+    ) -> Option<InputBatch> {
+        self.cached_token = Some(token);
+        self.cached_ui_blocked = ui_blocked;
         let device = Input::singleton();
         let raw = RawDeviceState {
             focused: self.window_focused(),
@@ -303,18 +316,15 @@ impl MornleaDesktopInput {
             sneak: device.is_action_pressed("sneak"),
         };
         let bridge = self.bridge.clone();
-        let token = self.cached_token;
         let sample = self
             .state
-            .sample_cadence(0.0, raw, self.cached_ui_blocked, |look| {
-                match (&bridge, token) {
-                    (Some(bridge), Some(token)) => bridge
-                        .bind()
-                        .query_crosshair_target_typed(token, epoch, look)
-                        .map(InteractionTarget::from)
-                        .unwrap_or_default(),
-                    _ => InteractionTarget::default(),
-                }
+            .sample_cadence(0.0, raw, ui_blocked, |look| match &bridge {
+                Some(bridge) => bridge
+                    .bind()
+                    .query_crosshair_target_typed(token, epoch, look)
+                    .map(InteractionTarget::from)
+                    .unwrap_or_default(),
+                None => InteractionTarget::default(),
             });
         if sample.released_cursor {
             Self::apply_mouse_mode(false);

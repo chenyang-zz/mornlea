@@ -355,6 +355,10 @@ impl MornleaFeatureHost {
         )
     }
 
+    pub(crate) fn is_admitted(&self) -> bool {
+        self.admitted
+    }
+
     pub(crate) fn ui_mode(&self) -> &DesktopUiMode {
         &self.ui_mode
     }
