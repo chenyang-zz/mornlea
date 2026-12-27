@@ -18,11 +18,11 @@ use domain::{
     HostileSpawnParts, HostileSpawnRecord, HostileSpawnRecordParts, HostileState,
     HostileStateParts, HostileStateRecord, HostileStateRecordParts, ItemDrop, ItemDropParts,
     ItemDropUpserts, ItemDropUpsertsParts, ItemStack, PassiveDespawn, PassiveDespawnParts,
-    PassiveDespawnReason, PassiveDespawnRecord, PassiveId, PassiveSpawn, PassiveSpawnParts,
-    PassiveSpawnRecord, PassiveSpawnRecordParts, PassiveState, PassiveStateParts,
-    PassiveStateRecord, PassiveStateRecordParts,
+    PassiveDespawnReason, PassiveDespawnRecord, PassiveId, PassiveKind, PassiveSpawn,
+    PassiveSpawnParts, PassiveSpawnRecord, PassiveSpawnRecordParts, PassiveState,
+    PassiveStateParts, PassiveStateRecord, PassiveStateRecordParts,
 };
-use protocol::{KeepAlive, ServerPacket};
+use protocol::{KeepAlive, PASSIVE_KIND_CHICKEN, PASSIVE_KIND_COW, ServerPacket};
 
 const EPOCH: u64 = 7;
 
@@ -34,15 +34,26 @@ fn finite_pos(components: [f32; 3]) -> FiniteVec3 {
     FiniteVec3::try_new(components).expect("finite position")
 }
 
-fn spawn_record(id: PassiveId, position: [f32; 3], yaw: f32, health: u8) -> PassiveSpawnRecord {
+fn spawn_record_with_kind(
+    id: PassiveId,
+    kind: PassiveKind,
+    position: [f32; 3],
+    yaw: f32,
+    health: u8,
+) -> PassiveSpawnRecord {
     PassiveSpawnRecord::try_new(PassiveSpawnRecordParts {
         id,
+        kind,
         dimension: Dimension::OVERWORLD,
         position: finite_pos(position),
         yaw,
         health,
     })
     .expect("checked passive spawn record")
+}
+
+fn spawn_record(id: PassiveId, position: [f32; 3], yaw: f32, health: u8) -> PassiveSpawnRecord {
+    spawn_record_with_kind(id, PassiveKind::Cow, position, yaw, health)
 }
 
 fn spawn_event(tick: u64, records: Vec<PassiveSpawnRecord>) -> Event {
@@ -264,13 +275,14 @@ fn assert_confirmed_order(entry: &OrderedRecord<ActorRecord>, revision: u64, ord
 
 fn passive_detail(
     entry: &OrderedRecord<ActorRecord>,
-) -> (Option<u8>, Option<PassiveDespawnReason>) {
+) -> (Option<u8>, Option<u8>, Option<PassiveDespawnReason>) {
     match entry.record().detail() {
-        None => (None, None),
+        None => (None, None, None),
         Some(ActorDetail::Passive {
+            archetype,
             health,
             despawn_reason,
-        }) => (*health, *despawn_reason),
+        }) => (*archetype, *health, *despawn_reason),
         Some(other) => panic!("passive record carries a foreign detail tag: {other:?}"),
     }
 }
@@ -296,8 +308,8 @@ fn spawn_projects_health_pose_and_typed_identity() {
         spawn_event(
             10,
             vec![
-                spawn_record(first, [1.5, 70.25, -2.5], 0.25, 9),
-                spawn_record(second, [2.5, 71.0, 2.5], 0.5, 20),
+                spawn_record_with_kind(first, PassiveKind::Cow, [1.5, 70.25, -2.5], 0.25, 9),
+                spawn_record_with_kind(second, PassiveKind::Chicken, [2.5, 71.0, 2.5], 0.5, 4),
             ],
         ),
     );
@@ -308,10 +320,17 @@ fn spawn_projects_health_pose_and_typed_identity() {
     assert_eq!(records.len(), 2, "one record per spawn in packet order");
 
     let expected = [
-        (first, [1.5, 70.25, -2.5], 0.25f32, 9u8, 0u32),
-        (second, [2.5, 71.0, 2.5], 0.5, 20, 1),
+        (
+            first,
+            PASSIVE_KIND_COW,
+            [1.5, 70.25, -2.5],
+            0.25f32,
+            9u8,
+            0u32,
+        ),
+        (second, PASSIVE_KIND_CHICKEN, [2.5, 71.0, 2.5], 0.5, 4, 1),
     ];
-    for (entry, (id, position, yaw, health, ordinal)) in records.iter().zip(&expected) {
+    for (entry, (id, archetype, position, yaw, health, ordinal)) in records.iter().zip(&expected) {
         assert_eq!(entry.record().kind(), ActorKind::Passive);
         assert_eq!(*entry.record().id(), ActorId::Passive(*id));
         assert_eq!(
@@ -333,8 +352,8 @@ fn spawn_projects_health_pose_and_typed_identity() {
         );
         assert_eq!(
             passive_detail(entry),
-            (Some(*health), None),
-            "spawn detail is the health alone"
+            (Some(*archetype), Some(*health), None),
+            "spawn detail carries archetype and health"
         );
         assert_eq!(entry.record().header().operation(), FamilyOperation::Upsert);
         assert_eq!(entry.record().header().source_tick(), Some(10));
@@ -401,7 +420,7 @@ fn state_batch_keeps_packet_order_and_resolved_dimension() {
         assert_eq!(entry.record().pitch(), None);
         assert_eq!(
             passive_detail(entry),
-            (Some(*health), None),
+            (None, Some(*health), None),
             "state detail is health alone"
         );
         assert_eq!(entry.record().header().source_tick(), Some(101));
@@ -461,7 +480,7 @@ fn despawn_publishes_exact_vanished_and_died_reasons() {
         assert_eq!(entry.record().velocity(), None);
         assert_eq!(
             passive_detail(entry),
-            (None, Some(*reason)),
+            (None, None, Some(*reason)),
             "the despawn detail is the exact wire reason alone"
         );
         assert_eq!(entry.record().header().source_tick(), Some(110));
@@ -507,28 +526,46 @@ fn spawn_state_remove_reuse_lifecycle() {
             Some(10u64),
             1u64,
             0u32,
+            Some(PASSIVE_KIND_COW),
             Some(20u8),
             None,
         ),
-        (FamilyOperation::Upsert, Some(11), 2, 0, Some(19), None),
+        (
+            FamilyOperation::Upsert,
+            Some(11),
+            2,
+            0,
+            None,
+            Some(19),
+            None,
+        ),
         (
             FamilyOperation::Remove,
             Some(12),
             3,
             0,
             None,
+            None,
             Some(PassiveDespawnReason::Died),
         ),
-        (FamilyOperation::Upsert, Some(13), 4, 0, Some(20), None),
+        (
+            FamilyOperation::Upsert,
+            Some(13),
+            4,
+            0,
+            Some(PASSIVE_KIND_COW),
+            Some(20),
+            None,
+        ),
     ];
-    for (entry, (operation, tick, revision, ordinal, health, reason)) in
+    for (entry, (operation, tick, revision, ordinal, archetype, health, reason)) in
         records.iter().zip(&expected)
     {
         assert_eq!(entry.record().header().operation(), *operation);
         assert_eq!(entry.record().header().source_tick(), *tick);
         assert_eq!(
             passive_detail(entry),
-            (*health, *reason),
+            (*archetype, *health, *reason),
             "each packet fills exactly its own fields"
         );
         assert_stable_key(entry, id);
@@ -571,7 +608,7 @@ fn foreign_drop_and_lure_shaped_kinds_are_ignored() {
         assert_eq!(*entry.record().id(), ActorId::Passive(id));
         assert_eq!(
             passive_detail(entry),
-            (Some(20), None),
+            (Some(PASSIVE_KIND_COW), Some(20), None),
             "drop-shaped and lure-shaped source data never becomes a passive field"
         );
         assert_eq!(
@@ -795,7 +832,7 @@ fn late_graze_keeps_observation_order_not_tick_order() {
     let late = &records[2];
     assert_eq!(
         passive_detail(late),
-        (Some(20), None),
+        (None, Some(20), None),
         "the stale-ticked state publishes its own health"
     );
     assert_eq!(late.record().header().source_tick(), Some(90));
@@ -983,6 +1020,7 @@ fn invalid_pose_is_refused_at_the_checked_domain_boundary() {
     assert!(
         PassiveSpawnRecord::try_new(PassiveSpawnRecordParts {
             id: passive_id(4),
+            kind: PassiveKind::Cow,
             dimension: Dimension::OVERWORLD,
             position: finite_pos([1.0, 70.0, 1.0]),
             yaw: 0.5,

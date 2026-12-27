@@ -1413,13 +1413,13 @@ use domain::{
     HostileState, HostileStateParts, HostileStateRecord, HostileStateRecordParts, HotbarSlot,
     InventoryState, InventoryStateParts, ItemDrop, ItemDropParts, ItemDropUpserts, ItemStack,
     LookAngles, MotionState, MotionStateParts, PassiveDespawn, PassiveDespawnParts,
-    PassiveDespawnReason, PassiveDespawnRecord, PassiveId, PassiveSpawn, PassiveSpawnParts,
-    PassiveSpawnRecord, PassiveSpawnRecordParts, PassiveState, PassiveStateParts,
-    PassiveStateRecord, PassiveStateRecordParts, ProjectileId, ProjectileKind, ProjectileSpawn,
-    ProjectileSpawnParts, ProjectileSpawnRecord, ProjectileSpawnRecordParts, ProjectileState,
-    ProjectileStateParts, ProjectileStateRecord, ProjectileStateRecordParts, RemotePlayerSpawn,
-    RemotePlayerSpawnParts, RemotePlayerState, RemotePlayerStateParts, RemotePlayerStates,
-    SurvivalState, SurvivalStateParts, TaskState, Weather,
+    PassiveDespawnReason, PassiveDespawnRecord, PassiveId, PassiveKind, PassiveSpawn,
+    PassiveSpawnParts, PassiveSpawnRecord, PassiveSpawnRecordParts, PassiveState,
+    PassiveStateParts, PassiveStateRecord, PassiveStateRecordParts, ProjectileId, ProjectileKind,
+    ProjectileSpawn, ProjectileSpawnParts, ProjectileSpawnRecord, ProjectileSpawnRecordParts,
+    ProjectileState, ProjectileStateParts, ProjectileStateRecord, ProjectileStateRecordParts,
+    RemotePlayerSpawn, RemotePlayerSpawnParts, RemotePlayerState, RemotePlayerStateParts,
+    RemotePlayerStates, SurvivalState, SurvivalStateParts, TaskState, Weather,
 };
 use protocol::CONTAINER_KIND_CHEST;
 use server::contracts::{
@@ -1587,6 +1587,8 @@ fn survival() -> SurvivalState {
         hunger: 20,
         saturation_zero: false,
         armor_points: 0,
+        attack_ticker: 32,
+        freeze_ticks: 0,
     })
     .unwrap()
 }
@@ -1669,6 +1671,8 @@ fn passive_actor(id: u64, position: [f32; 3]) -> ActorRecord {
             hunger: 20,
             saturation_zero: false,
             armor_points: 0,
+            attack_ticker: 32,
+            freeze_ticks: 0,
         })
         .unwrap(),
         ActorBody::Passive(PassiveMob {
@@ -1679,6 +1683,7 @@ fn passive_actor(id: u64, position: [f32; 3]) -> ActorRecord {
             on_ground: true,
             yaw: 0.0,
             health: 10.0,
+            kind: 0,
         }),
     )
     .unwrap()
@@ -3586,6 +3591,7 @@ fn passive_lifecycle_scenario(adapter: &mut dyn ParityAdapter) -> Vec<TickPublic
         spawns: vec![
             PassiveSpawnRecord::try_new(PassiveSpawnRecordParts {
                 id,
+                kind: PassiveKind::Cow,
                 dimension: Dimension::OVERWORLD,
                 position: committed.motion.position(),
                 yaw: committed.look.yaw(),

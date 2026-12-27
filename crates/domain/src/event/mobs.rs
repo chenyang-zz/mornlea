@@ -22,6 +22,12 @@ pub enum HostileKind {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum PassiveKind {
+    Cow,
+    Chicken,
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum PassiveDespawnReason {
     Vanished,
     Died,

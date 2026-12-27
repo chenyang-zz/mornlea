@@ -64,6 +64,15 @@ pub(crate) fn project(
         saturation_zero: runtime
             .map_or(body.saturation == 0.0, |runtime| runtime.saturation == 0.0),
         armor_points: armor_points(inventory.map_or(&body.armor, |inventory| &inventory.armor)),
+        attack_ticker: runtime.map_or(domain::combat::MAX_ATTACK_TICKER, |runtime| {
+            runtime
+                .combat
+                .attack_ticker
+                .min(u32::from(domain::combat::MAX_ATTACK_TICKER)) as u8
+        }),
+        freeze_ticks: runtime.map_or(0, |runtime| {
+            runtime.freeze_ticks.min(domain::survival::MAX_FREEZE_TICKS) as u8
+        }),
     })
     .map_err(|_| ServerError::InvalidInput {
         field: "player_publication",

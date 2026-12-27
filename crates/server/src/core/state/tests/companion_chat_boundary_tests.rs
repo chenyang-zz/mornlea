@@ -59,6 +59,8 @@ fn companion_actor(id: CompanionId) -> ActorRecord {
             hunger: 20,
             saturation_zero: false,
             armor_points: 0,
+            attack_ticker: 32,
+            freeze_ticks: 0,
         })
         .unwrap(),
         ActorBody::Companion(storage::CompanionBody {
@@ -820,6 +822,8 @@ fn follow_drift_requests_path_on_drift_tick_without_deferral() {
                 hunger: 20,
                 saturation_zero: false,
                 armor_points: 0,
+                attack_ticker: 32,
+                freeze_ticks: 0,
             })
             .unwrap(),
             ActorBody::Player(player_save),

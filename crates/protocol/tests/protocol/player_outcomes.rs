@@ -32,7 +32,7 @@ const PLAYER_STATE_WIRE: [u8; PLAYER_STATE_WIRE_BYTES] = [
     0x00, 0x00, 0x00, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x14, 0x2c, 0x01, 0x14, 0x00, 0xbf, 0x5d,
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0x03, 0xff, 0x80, 0x14, 0x00, 0x00, 0x00,
-    0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00,
 ];
 
 const COMMAND_REJECTED_WIRE: [u8; 9] = [0, 0, 0, 0, 0, 0, 0, 0, 0x01];
@@ -68,6 +68,8 @@ fn canonical_player_state() -> protocol::PlayerState {
         255,
         -128,
         MAX_ARMOR_POINTS,
+        0,
+        0,
         0,
         0,
         0,
@@ -115,7 +117,7 @@ fn player_outcomes_player_state_round_trips_through_the_fallible_surface() {
         re_encode: || decoded.encode(),
         equals: || decoded == record,
     });
-    assert_eq!(PLAYER_STATE_WIRE.len(), 98);
+    assert_eq!(PLAYER_STATE_WIRE.len(), 100);
     assert_eq!(decoded.position[0].to_bits(), 0x8000_0000);
     assert_eq!(decoded.pitch.to_bits(), 0x8000_0000);
     assert_eq!(decoded.health, MAX_HEALTH);
@@ -676,6 +678,20 @@ fn player_outcomes_decode_rejects_the_pinned_invalid_values() {
         })),
         Err(ProtocolError::InvalidRange),
         "armor points above the maximum"
+    );
+    assert_eq!(
+        protocol::PlayerState::decode(&mutate_player_state_wire(|wire| {
+            wire[98] = domain::combat::MAX_ATTACK_TICKER + 1;
+        })),
+        Err(ProtocolError::InvalidRange),
+        "attack ticker above the maximum"
+    );
+    assert_eq!(
+        protocol::PlayerState::decode(&mutate_player_state_wire(|wire| {
+            wire[99] = domain::survival::MAX_FREEZE_TICKS as u8 + 1;
+        })),
+        Err(ProtocolError::InvalidRange),
+        "freeze ticks above the maximum"
     );
     assert_eq!(
         protocol::PlayerState::decode(&mutate_player_state_wire(|wire| {

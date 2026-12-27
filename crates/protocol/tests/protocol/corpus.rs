@@ -867,7 +867,9 @@ fn player_state_fields(state: &protocol::PlayerState) -> serde_json::Value {
         "season_progress": state.season_progress,
         "temperature": state.temperature,
         "armor_points": state.armor_points,
-        "mining_destroy_delay": state.mining_destroy_delay
+        "mining_destroy_delay": state.mining_destroy_delay,
+        "attack_ticker": state.attack_ticker,
+        "freeze_ticks": state.freeze_ticks
     })
 }
 
@@ -1783,7 +1785,8 @@ fn passive_spawn_record_fields(record: &protocol::PassiveSpawnRecord) -> serde_j
             float_bits_text(record.position[2])
         ],
         "yaw": float_bits_text(record.yaw),
-        "health": record.health
+        "health": record.health,
+        "kind": record.kind
     })
 }
 
@@ -1871,12 +1874,14 @@ fn passive_spawn_record_request(
         record_bits_array(entry, "position").map_err(|_| protocol::ProtocolError::InvalidFloat)?;
     let yaw = record_bits_text(entry, "yaw").map_err(|_| protocol::ProtocolError::InvalidFloat)?;
     let health = record_byte(entry, "health").map_err(|_| protocol::ProtocolError::InvalidRange)?;
+    let kind = record_byte(entry, "kind").map_err(|_| protocol::ProtocolError::InvalidEnum)?;
     Ok(protocol::PassiveSpawnRecord {
         id,
         dimension,
         position,
         yaw,
         health,
+        kind,
     })
 }
 
@@ -2247,6 +2252,8 @@ fn player_state_request(
         0,
         0,
         0,
+        byte_field(case, "attack_ticker"),
+        byte_field(case, "freeze_ticks"),
     )
 }
 

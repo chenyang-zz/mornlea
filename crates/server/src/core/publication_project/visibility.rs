@@ -134,14 +134,18 @@ pub(super) fn classify_entities(actors: &[ActorRecord]) -> Entities {
                 }
             }
             ActorKey::Passive(id) if actor.dimension == Dimension::OVERWORLD => {
-                entities.passives.push((id, index));
+                if let ActorBody::Passive(body) = &actor.body
+                    && let Some(kind) = passive_kind_of(body.kind)
+                {
+                    entities.passives.push((id, kind, index));
+                }
             }
             ActorKey::Companion(_) | ActorKey::Hostile(_) | ActorKey::Passive(_) => {}
         }
     }
     entities.companions.sort_by_key(|(id, _)| *id);
     entities.hostiles.sort_by_key(|(id, _, _)| *id);
-    entities.passives.sort_by_key(|(id, _)| *id);
+    entities.passives.sort_by_key(|(id, _, _)| *id);
     entities
 }
 
@@ -149,6 +153,13 @@ fn hostile_kind_of(kind: u8) -> Option<HostileKind> {
     match crate::rules::mobs::HostileKind::from_wire(kind)? {
         crate::rules::mobs::HostileKind::Nightwalker => Some(HostileKind::Nightwalker),
         crate::rules::mobs::HostileKind::BoneThrower => Some(HostileKind::BoneThrower),
+    }
+}
+
+fn passive_kind_of(kind: u8) -> Option<PassiveKind> {
+    match crate::rules::mobs::PassiveKind::from_wire(kind)? {
+        crate::rules::mobs::PassiveKind::Cow => Some(PassiveKind::Cow),
+        crate::rules::mobs::PassiveKind::Chicken => Some(PassiveKind::Chicken),
     }
 }
 
@@ -238,7 +249,7 @@ pub(super) fn visibility_of(
             visibility.hostiles.insert(*id);
         }
     }
-    for (id, index) in &entities.passives {
+    for (id, _, index) in &entities.passives {
         if receives(observer, PublicationCategory::Passive)
             && actor_foot_visible(
                 observer,

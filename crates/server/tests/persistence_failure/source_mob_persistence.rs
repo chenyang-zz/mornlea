@@ -37,6 +37,7 @@ fn passive(id: u64) -> PassiveMob {
         on_ground: true,
         yaw: 0.5,
         health: 7.0,
+        kind: 0,
     }
 }
 fn loaded(h: usize, p: usize) -> (HostileMobs, PassiveMobs) {
@@ -737,6 +738,8 @@ mod actual_disk {
             hunger: 20,
             saturation_zero: false,
             armor_points: 0,
+            attack_ticker: 32,
+            freeze_ticks: 0,
         })
         .unwrap();
         let ActorBody::Passive(body) = &mut passive.body else {

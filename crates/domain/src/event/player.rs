@@ -1,7 +1,9 @@
+use crate::combat::MAX_ATTACK_TICKER;
 use crate::event::locomotion::{LocomotionState, PlayerPose};
 use crate::identity::DomainError;
 use crate::locations::BlockPos;
 use crate::mining::MINING_DESTROY_DELAY;
+use crate::survival::MAX_FREEZE_TICKS;
 use crate::values::{Dimension, FiniteVec3, LookAngles};
 
 pub(crate) const MAX_HEALTH: u8 = 20;
@@ -11,6 +13,8 @@ const MAX_OXYGEN: u16 = 300;
 const MAX_HUNGER: u8 = 20;
 
 const MAX_ARMOR_POINTS: u8 = 20;
+
+const MAX_FREEZE_TICKS_U8: u8 = MAX_FREEZE_TICKS as u8;
 
 const DAY_LENGTH: u16 = 24000;
 const DAY_LENGTH_TICKS: u32 = DAY_LENGTH as u32;
@@ -220,6 +224,8 @@ pub struct SurvivalState {
     hunger: u8,
     saturation_zero: bool,
     armor_points: u8,
+    attack_ticker: u8,
+    freeze_ticks: u8,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -229,15 +235,19 @@ pub struct SurvivalStateParts {
     pub hunger: u8,
     pub saturation_zero: bool,
     pub armor_points: u8,
+    pub attack_ticker: u8,
+    pub freeze_ticks: u8,
 }
 
 impl SurvivalState {
-    /// Rejects health, oxygen, hunger, or armor points above their authoritative maxima.
+    /// Rejects survival scalars above their authoritative maxima.
     pub fn try_new(parts: SurvivalStateParts) -> Result<Self, DomainError> {
         if parts.health > MAX_HEALTH
             || parts.oxygen > MAX_OXYGEN
             || parts.hunger > MAX_HUNGER
             || parts.armor_points > MAX_ARMOR_POINTS
+            || parts.attack_ticker > MAX_ATTACK_TICKER
+            || parts.freeze_ticks > MAX_FREEZE_TICKS_U8
         {
             return Err(DomainError::InvalidSurvivalValue);
         }
@@ -247,6 +257,8 @@ impl SurvivalState {
             hunger: parts.hunger,
             saturation_zero: parts.saturation_zero,
             armor_points: parts.armor_points,
+            attack_ticker: parts.attack_ticker,
+            freeze_ticks: parts.freeze_ticks,
         })
     }
 
@@ -268,6 +280,14 @@ impl SurvivalState {
 
     pub fn armor_points(self) -> u8 {
         self.armor_points
+    }
+
+    pub fn attack_ticker(self) -> u8 {
+        self.attack_ticker
+    }
+
+    pub fn freeze_ticks(self) -> u8 {
+        self.freeze_ticks
     }
 }
 

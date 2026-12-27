@@ -7,6 +7,7 @@ pub struct PassiveSpawnRecord {
     position: FiniteVec3,
     yaw: f32,
     health: u8,
+    kind: PassiveKind,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -16,6 +17,7 @@ pub struct PassiveSpawnRecordParts {
     pub position: FiniteVec3,
     pub yaw: f32,
     pub health: u8,
+    pub kind: PassiveKind,
 }
 
 impl PassiveSpawnRecord {
@@ -36,6 +38,7 @@ impl PassiveSpawnRecord {
             position: parts.position,
             yaw: parts.yaw,
             health: parts.health,
+            kind: parts.kind,
         })
     }
 
@@ -57,6 +60,10 @@ impl PassiveSpawnRecord {
 
     pub fn health(self) -> u8 {
         self.health
+    }
+
+    pub fn kind(self) -> PassiveKind {
+        self.kind
     }
 }
 

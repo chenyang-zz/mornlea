@@ -2,8 +2,8 @@ use domain::{
     Dimension, DomainError, FiniteVec3, HostileDespawn, HostileDespawnParts, HostileId,
     HostileKind, HostileSpawn, HostileSpawnParts, HostileSpawnRecord, HostileSpawnRecordParts,
     HostileState, HostileStateParts, HostileStateRecord, HostileStateRecordParts, PassiveDespawn,
-    PassiveDespawnParts, PassiveDespawnReason, PassiveDespawnRecord, PassiveId, PassiveSpawn,
-    PassiveSpawnParts, PassiveSpawnRecord, PassiveSpawnRecordParts, PassiveState,
+    PassiveDespawnParts, PassiveDespawnReason, PassiveDespawnRecord, PassiveId, PassiveKind,
+    PassiveSpawn, PassiveSpawnParts, PassiveSpawnRecord, PassiveSpawnRecordParts, PassiveState,
     PassiveStateParts, PassiveStateRecord, PassiveStateRecordParts,
 };
 
@@ -36,6 +36,7 @@ fn passive_spawn_seed() -> PassiveSpawnRecordParts {
         position: FiniteVec3::try_new([-3.5, 70.0, 8.25]).expect("the pose is finite"),
         yaw: -1.25,
         health: 10,
+        kind: PassiveKind::Cow,
     }
 }
 
@@ -336,6 +337,14 @@ fn passive_spawn_seed_keeps_every_field_and_zero_tick() {
     assert_eq!(record.position().get(), [-3.5, 70.0, 8.25]);
     assert_eq!(record.yaw(), -1.25);
     assert_eq!(record.health(), 10);
+    assert_eq!(record.kind(), PassiveKind::Cow);
+
+    let mut chicken_parts = passive_spawn_seed();
+    chicken_parts.kind = PassiveKind::Chicken;
+    chicken_parts.health = 4;
+    let chicken = PassiveSpawnRecord::try_new(chicken_parts).expect("chicken spawn is admitted");
+    assert_eq!(chicken.kind(), PassiveKind::Chicken);
+    assert_eq!(chicken.health(), 4);
 
     let batch = PassiveSpawn::try_new(PassiveSpawnParts {
         server_tick: 0,

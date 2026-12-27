@@ -18,8 +18,8 @@ use domain::{
     CompanionSpawn, CompanionSpawnParts, CompanionSpeaker, CompanionState, CompanionStateParts,
     CompanionStates, CompanionStatesParts, Dimension, Event, FiniteVec3, LookAngles,
     PassiveDespawn, PassiveDespawnParts, PassiveDespawnReason, PassiveDespawnRecord, PassiveId,
-    PassiveSpawn, PassiveSpawnParts, PassiveSpawnRecord, PassiveSpawnRecordParts, PlayerId,
-    TaskFailure, TaskState,
+    PassiveKind, PassiveSpawn, PassiveSpawnParts, PassiveSpawnRecord, PassiveSpawnRecordParts,
+    PlayerId, TaskFailure, TaskState,
 };
 use protocol::{KeepAlive, ServerPacket};
 
@@ -151,6 +151,7 @@ fn passive_died_events(tick: u64) -> Vec<Event> {
             spawns: vec![
                 PassiveSpawnRecord::try_new(PassiveSpawnRecordParts {
                     id,
+                    kind: PassiveKind::Cow,
                     dimension: Dimension::OVERWORLD,
                     position: finite_pos([2.0, 64.0, 2.0]),
                     yaw: 0.5,

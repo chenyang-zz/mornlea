@@ -128,6 +128,8 @@ fn player_actor(session: SessionKey, player_tag: u8, position: [f32; 3]) -> Acto
             hunger: 20,
             saturation_zero: false,
             armor_points: 0,
+            attack_ticker: 32,
+            freeze_ticks: 0,
         })
         .expect("survival"),
         ActorBody::Player(body),
@@ -200,6 +202,8 @@ fn hostile_actor_with(parts: HostileActorParts) -> ActorRecord {
             hunger: 20,
             saturation_zero: false,
             armor_points: 0,
+            attack_ticker: 32,
+            freeze_ticks: 0,
         })
         .expect("survival"),
         ActorBody::Hostile(body),
@@ -1139,6 +1143,8 @@ fn motion_selects_live_path_target_past_nearest_dead_player() {
         hunger: 20,
         saturation_zero: false,
         armor_points: 0,
+        attack_ticker: 32,
+        freeze_ticks: 0,
     })
     .unwrap();
     let ActorBody::Player(body) = &mut dead.body else {
@@ -1643,6 +1649,8 @@ fn burn_health_actor(id: u64, health: u8, fire_ticks: u16) -> ActorRecord {
         hunger: 3,
         saturation_zero: true,
         armor_points: 4,
+        attack_ticker: 32,
+        freeze_ticks: 0,
     })
     .expect("survival");
     let ActorBody::Hostile(body) = &mut record.body else {
@@ -1677,6 +1685,8 @@ fn daylight_burn_updates_authoritative_health_without_resetting_survival() {
             hunger: 3,
             saturation_zero: true,
             armor_points: 4,
+            attack_ticker: 32,
+            freeze_ticks: 0,
         })
         .expect("expected survival")
     );

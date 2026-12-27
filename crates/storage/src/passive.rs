@@ -6,7 +6,7 @@ use crate::mob::MobCodec;
 pub const MAX_PASSIVE_MOBS: usize = 32;
 
 const RECORD_LENGTH: usize = 72;
-const RESERVED_LENGTH: usize = 27;
+const RESERVED_LENGTH: usize = 26;
 /// Physical byte ceiling for the aggregate file.
 pub const MAX_FILE_LENGTH: usize = CODEC.max_length();
 
@@ -14,7 +14,8 @@ const MAGIC: [u8; 4] = *b"PMST";
 const OVERWORLD: i32 = 0;
 const MIN_Y: f32 = -64.0;
 const MAX_Y: f32 = 320.0;
-const MAX_HEALTH: f32 = 10.0;
+const COW_MAX_HEALTH: f32 = 10.0;
+const CHICKEN_MAX_HEALTH: f32 = 4.0;
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct PassiveMob {
@@ -25,6 +26,8 @@ pub struct PassiveMob {
     pub on_ground: bool,
     pub yaw: f32,
     pub health: f32,
+    /// `0` is a cow, `1` a chicken.
+    pub kind: u8,
 }
 
 /// A passive-mob aggregate. Encoding borrows records and writes ascending IDs.
@@ -96,9 +99,19 @@ fn validate_record(record: &PassiveMob) -> Result<(), String> {
     if !record.yaw.is_finite() {
         return Err("non-finite passive yaw".to_owned());
     }
-    if !record.health.is_finite() || record.health <= 0.0 || record.health > MAX_HEALTH {
+    let max_health = match record.kind {
+        0 => COW_MAX_HEALTH,
+        1 => CHICKEN_MAX_HEALTH,
+        _ => {
+            return Err(format!(
+                "passive kind {} outside domain {{0,1}}",
+                record.kind
+            ));
+        }
+    };
+    if !record.health.is_finite() || record.health <= 0.0 || record.health > max_health {
         return Err(format!(
-            "passive health {} outside (0,{MAX_HEALTH}]",
+            "passive health {} outside (0,{max_health}]",
             record.health
         ));
     }
@@ -117,6 +130,7 @@ fn append_record_slice(writer: &mut SliceWriter<'_>, record: &PassiveMob) {
     writer.u8(u8::from(record.on_ground));
     writer.f32(record.yaw);
     writer.f32(record.health);
+    writer.u8(record.kind);
     writer.zeroes(RESERVED_LENGTH);
 }
 
@@ -151,6 +165,9 @@ fn decode_record(reader: &mut ByteReader<'_>) -> Result<PassiveMob, String> {
     let health = reader
         .f32()
         .map_err(|detail| format!("passive health: {detail}"))?;
+    let kind = reader
+        .u8()
+        .map_err(|detail| format!("passive kind: {detail}"))?;
     let reserved = reader
         .array::<RESERVED_LENGTH>()
         .map_err(|detail| format!("passive reserved: {detail}"))?;
@@ -165,6 +182,7 @@ fn decode_record(reader: &mut ByteReader<'_>) -> Result<PassiveMob, String> {
         on_ground: on_ground == 1,
         yaw,
         health,
+        kind,
     };
     validate_record(&record)?;
     Ok(record)

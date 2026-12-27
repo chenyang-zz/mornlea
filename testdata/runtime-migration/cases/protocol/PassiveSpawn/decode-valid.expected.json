@@ -7,6 +7,7 @@
         "dimension": 0,
         "health": 1,
         "id": "1",
+        "kind": 0,
         "position": [
           "80000000",
           "3f800000",
@@ -18,6 +19,7 @@
         "dimension": 0,
         "health": 20,
         "id": "2",
+        "kind": 1,
         "position": [
           "40400000",
           "40800000",
@@ -29,4 +31,3 @@
   },
   "kind": "ok"
 }
-

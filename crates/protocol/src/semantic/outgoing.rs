@@ -87,6 +87,8 @@ impl TryFrom<Event> for ServerPacket {
                     no_jump_delay: state.locomotion().no_jump_delay,
                     sprint_trigger: state.locomotion().sprint_trigger,
                     mining_destroy_delay: destroy_delay,
+                    attack_ticker: state.survival().attack_ticker(),
+                    freeze_ticks: state.survival().freeze_ticks(),
                 };
                 record.validate()?;
                 Ok(ServerPacket::PlayerState(record))
@@ -307,6 +309,7 @@ impl TryFrom<Event> for ServerPacket {
                         position: record.position().get(),
                         yaw: record.yaw(),
                         health: record.health(),
+                        kind: wire_passive_kind(record.kind()),
                     })
                     .collect();
                 Ok(ServerPacket::PassiveSpawn(PassiveSpawn::new(

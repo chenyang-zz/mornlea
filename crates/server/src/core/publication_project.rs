@@ -9,8 +9,8 @@ use domain::{
     HostileSpawn, HostileSpawnParts, HostileSpawnRecord, HostileSpawnRecordParts, HostileState,
     HostileStateParts, HostileStateRecord, HostileStateRecordParts, ItemDrop, ItemDropRemoves,
     ItemDropRemovesParts, ItemDropUpserts, ItemDropUpsertsParts, ItemStack, PassiveDespawn,
-    PassiveDespawnParts, PassiveDespawnReason, PassiveDespawnRecord, PassiveId, PassiveSpawn,
-    PassiveSpawnParts, PassiveSpawnRecord, PassiveSpawnRecordParts, PassiveState,
+    PassiveDespawnParts, PassiveDespawnReason, PassiveDespawnRecord, PassiveId, PassiveKind,
+    PassiveSpawn, PassiveSpawnParts, PassiveSpawnRecord, PassiveSpawnRecordParts, PassiveState,
     PassiveStateParts, PassiveStateRecord, PassiveStateRecordParts, PlayerId, ProjectileDespawn,
     ProjectileDespawnParts, ProjectileId, ProjectileSpawn, ProjectileSpawnParts,
     ProjectileSpawnRecord, ProjectileSpawnRecordParts, ProjectileState, ProjectileStateParts,
@@ -143,7 +143,7 @@ struct Entities {
     players: Vec<usize>,
     companions: Vec<(CompanionId, usize)>,
     hostiles: Vec<(HostileId, HostileKind, usize)>,
-    passives: Vec<(PassiveId, usize)>,
+    passives: Vec<(PassiveId, PassiveKind, usize)>,
 }
 
 struct Visibility {

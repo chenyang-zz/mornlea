@@ -183,6 +183,8 @@ fn settle_completion(
         oxygen: record.survival.oxygen(),
         saturation_zero: food.saturation == 0.0,
         armor_points: record.survival.armor_points(),
+        attack_ticker: record.survival.attack_ticker(),
+        freeze_ticks: record.survival.freeze_ticks(),
     })
     .map_err(|_| STAGE)?;
     let ActorBody::Player(mut save) = record.body.clone() else {

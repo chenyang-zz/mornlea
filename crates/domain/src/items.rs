@@ -77,7 +77,9 @@ pub const ITEM_BROKEN_STONE_SHOVEL: u16 = 68;
 pub const ITEM_BROKEN_IRON_SHOVEL: u16 = 69;
 pub const ITEM_SHEARS: u16 = 70;
 pub const ITEM_BROKEN_SHEARS: u16 = 71;
-pub const ITEM_ID_MAX: u16 = 72;
+pub const ITEM_FLINT: u16 = 72;
+pub const ITEM_FEATHER: u16 = 73;
+pub const ITEM_ID_MAX: u16 = 74;
 
 const SINGLE_COUNT_ITEMS: [u16; 28] = [
     ITEM_STONE_PICKAXE,

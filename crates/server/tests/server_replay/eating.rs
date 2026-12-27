@@ -69,6 +69,8 @@ fn player_actor(session: SessionKey, hunger: u8, saturation_zero: bool) -> Actor
             hunger,
             saturation_zero,
             armor_points: 0,
+            attack_ticker: 32,
+            freeze_ticks: 0,
         })
         .expect("survival"),
         ActorBody::Player(player_body()),

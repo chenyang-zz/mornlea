@@ -1,6 +1,6 @@
 {
   "category": "packet",
-  "encoded_payload_digest": "sha256:c616b8792c05ed82ec094cf2791906c8bcb646888e0d34222a0011505eb8ff07",
+  "encoded_payload_digest": "sha256:b16b2741862e2ffd0cf87c29a24e8e9f2bd0a2d74ff9acddd3b028f1c7391c17",
   "fields": {
     "server_tick": "0",
     "spawns": [
@@ -8,6 +8,7 @@
         "dimension": 0,
         "health": 1,
         "id": "1",
+        "kind": 0,
         "position": [
           "80000000",
           "3f800000",
@@ -19,6 +20,7 @@
         "dimension": 0,
         "health": 20,
         "id": "2",
+        "kind": 1,
         "position": [
           "40400000",
           "40800000",
@@ -30,4 +32,3 @@
   },
   "kind": "ok"
 }
-

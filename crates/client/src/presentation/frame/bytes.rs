@@ -89,7 +89,7 @@ pub(super) fn actor_record_bytes(record: &ActorRecord) -> usize {
                     }
                     ActorDetail::Drop { .. } => 4 + 1 + 2 + 1 + 2,
                     ActorDetail::Hostile { .. } => 2,
-                    ActorDetail::Passive { .. } => 3,
+                    ActorDetail::Passive { .. } => 4,
                     ActorDetail::Projectile { .. } => 1,
                     ActorDetail::Companion { name, reset } => {
                         name.as_ref().map_or(0, |text| 1 + text.as_str().len())
@@ -156,7 +156,7 @@ pub(super) fn world_ui_record_bytes(record: &WorldUiRecord) -> usize {
         + 1
         + match record.view() {
             crate::presentation::WorldUiView::Environment(_) => 1 + 2 + 8 + 1 + 1 + 1 + 1,
-            crate::presentation::WorldUiView::Survival(_) => 1 + 1 + 2 + 1 + 1 + 1,
+            crate::presentation::WorldUiView::Survival(_) => 1 + 1 + 2 + 1 + 1 + 1 + 1 + 1,
             crate::presentation::WorldUiView::Chat(event) => {
                 1 + 8 + 16 + event.player_name().as_str().len() + chat_body_bytes(event.body())
             }

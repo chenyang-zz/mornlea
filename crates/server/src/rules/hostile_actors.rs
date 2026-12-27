@@ -127,6 +127,8 @@ impl HostileEntry {
                 hunger: 20,
                 saturation_zero: true,
                 armor_points: 0,
+                attack_ticker: domain::combat::MAX_ATTACK_TICKER,
+                freeze_ticks: 0,
             })
             .expect("survival"),
             body: HostileMob {

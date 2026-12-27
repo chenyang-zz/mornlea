@@ -11,14 +11,14 @@ use ::client::presentation::frame::{
     PlayerViewRecord, PresentationFrame, SessionRecord, TerrainMaterial, TerrainRecord,
 };
 use ::client::presentation::{BoundedText, MovementIntent, Pose, TextKind};
-use domain::items::{ITEM_ARROW, ITEM_IRON_INGOT, ITEM_STONE, ItemStack};
+use domain::items::{ITEM_ARROW, ITEM_FEATHER, ITEM_FLINT, ITEM_IRON_INGOT, ITEM_STONE, ItemStack};
 use domain::{
     ChunkPos, CompanionId, Dimension, DropId, HostileId, MiningState, PassiveId, PlayerId,
     ProjectileId,
 };
 use protocol::{
-    HOSTILE_KIND_BONE_THROWER, HOSTILE_KIND_NIGHTWALKER, PROJECTILE_KIND_ARROW,
-    PROJECTILE_KIND_SHARD,
+    HOSTILE_KIND_BONE_THROWER, HOSTILE_KIND_NIGHTWALKER, PASSIVE_KIND_CHICKEN, PASSIVE_KIND_COW,
+    PROJECTILE_KIND_ARROW, PROJECTILE_KIND_SHARD,
 };
 
 use super::EntityPresentationState;
@@ -28,7 +28,7 @@ use super::drops::{
     drop_phase_offset, item_fallback_color,
 };
 use super::interpolate::{HIT_FLASH_DURATION, SlotPool, SmoothPose};
-use super::mobs::{HostileArchetype, MobPoolState};
+use super::mobs::{HostileArchetype, MobPoolState, PassiveArchetype};
 use super::name_tags::{
     NAME_TAG_HEIGHT_OFFSET, NAME_TAG_MAX_DISTANCE, NameTagKey, is_name_tag_visible,
 };
@@ -81,6 +81,7 @@ fn passive_record(
     id: u64,
     op: FamilyOperation,
     pos: Option<[f64; 3]>,
+    archetype: Option<u8>,
     health: Option<u8>,
 ) -> ActorRecord {
     ActorRecord::try_new(
@@ -92,8 +93,9 @@ fn passive_record(
         pos.map(|_| 0.0),
         None,
         None,
-        health.map(|h| ActorDetail::Passive {
-            health: Some(h),
+        (archetype.is_some() || health.is_some()).then_some(ActorDetail::Passive {
+            archetype,
+            health,
             despawn_reason: None,
         }),
     )
@@ -231,6 +233,7 @@ fn hostile_archetypes_distinguish_profiles_and_trigger_hit_flash_on_health_drop(
     let nw_id = HostileId::try_new(1).unwrap();
     let bt_id = HostileId::try_new(2).unwrap();
     let cow_id = PassiveId::try_new(3).unwrap();
+    let chicken_id = PassiveId::try_new(4).unwrap();
 
     mobs.apply_record(&hostile_record(
         1,
@@ -252,15 +255,29 @@ fn hostile_archetypes_distinguish_profiles_and_trigger_hit_flash_on_health_drop(
         3,
         FamilyOperation::Upsert,
         Some([8.0, 64.0, 2.0]),
+        Some(PASSIVE_KIND_COW),
         Some(10),
+    ));
+    mobs.apply_record(&passive_record(
+        4,
+        FamilyOperation::Upsert,
+        Some([10.0, 64.0, 2.0]),
+        Some(PASSIVE_KIND_CHICKEN),
+        Some(4),
     ));
 
     let (_, nw) = mobs.hostile(nw_id).unwrap();
     let (_, bt) = mobs.hostile(bt_id).unwrap();
+    let (_, cow) = mobs.passive(cow_id).unwrap();
+    let (_, chicken) = mobs.passive(chicken_id).unwrap();
     assert_eq!(nw.archetype, HostileArchetype::Nightwalker);
     assert_eq!(bt.archetype, HostileArchetype::BoneThrower);
     assert!((nw.archetype.height() - 1.95).abs() < 1e-5);
     assert!((bt.archetype.height() - 1.99).abs() < 1e-5);
+    assert_eq!(cow.archetype, PassiveArchetype::Cow);
+    assert_eq!(chicken.archetype, PassiveArchetype::Chicken);
+    assert!((cow.archetype.height() - 1.4).abs() < 1e-5);
+    assert!((chicken.archetype.height() - 0.7).abs() < 1e-5);
     assert!(!nw.pose.hit_flash_active());
 
     mobs.apply_record(&hostile_record(
@@ -287,15 +304,27 @@ fn hostile_archetypes_distinguish_profiles_and_trigger_hit_flash_on_health_drop(
         3,
         FamilyOperation::Upsert,
         Some([8.0, 64.0, 2.0]),
+        None,
         Some(6),
     ));
+    mobs.apply_record(&passive_record(
+        4,
+        FamilyOperation::Upsert,
+        Some([10.5, 64.0, 2.0]),
+        None,
+        Some(2),
+    ));
     assert!(mobs.passive(cow_id).unwrap().1.pose.hit_flash_active());
+    let (_, chicken_after) = mobs.passive(chicken_id).unwrap();
+    assert_eq!(chicken_after.archetype, PassiveArchetype::Chicken);
+    assert!(chicken_after.pose.hit_flash_active());
 
     for _ in 0..4 {
         mobs.step(0.08);
     }
     assert!(!mobs.hostile(nw_id).unwrap().1.pose.hit_flash_active());
     assert!(!mobs.passive(cow_id).unwrap().1.pose.hit_flash_active());
+    assert!(!mobs.passive(chicken_id).unwrap().1.pose.hit_flash_active());
     assert!(HIT_FLASH_DURATION > 0.0);
 
     mobs.apply_record(&hostile_record(
@@ -307,9 +336,22 @@ fn hostile_archetypes_distinguish_profiles_and_trigger_hit_flash_on_health_drop(
         0,
     ));
     assert_eq!(mobs.hostile_count(), 1);
-    assert_eq!(mobs.passive_count(), 1);
+    assert_eq!(mobs.passive_count(), 2);
     assert!(mobs.hostile(nw_id).is_none());
-    mobs.apply_record(&passive_record(3, FamilyOperation::Remove, None, None));
+    mobs.apply_record(&passive_record(
+        3,
+        FamilyOperation::Remove,
+        None,
+        None,
+        None,
+    ));
+    mobs.apply_record(&passive_record(
+        4,
+        FamilyOperation::Remove,
+        None,
+        None,
+        None,
+    ));
     assert_eq!(mobs.passive_count(), 0);
 }
 
@@ -469,6 +511,10 @@ fn drop_bob_and_spin_advance_deterministically_with_age_and_phase() {
     assert_ne!(
         item_fallback_color(ITEM_STONE),
         item_fallback_color(ITEM_ARROW)
+    );
+    assert_ne!(
+        item_fallback_color(ITEM_FLINT),
+        item_fallback_color(ITEM_FEATHER)
     );
 
     let initial_yaw = drops.get(id_a).unwrap().1.spin_yaw();
@@ -759,4 +805,105 @@ fn velocity_extrapolation_bounds_drift_during_packet_pauses() {
     }
     assert!(pose.target_pos[0] <= 1.21);
     assert!(pose.current_pos[0] > 1.0 && pose.current_pos[0] <= 1.21);
+}
+
+#[test]
+fn living_target_ray_filters_by_kind_range_occlusion_dimension_and_health() {
+    use crate::features::camera::perspective::look_forward;
+    use domain::combat::MELEE_REACH;
+
+    let (eye, dir) = ([0.5, 65.62, 0.5], look_forward(0.0, 0.0));
+    let mut s = EntityPresentationState::default();
+    let rec = |kind, id, dim: u8, pos: [f64; 3], detail| {
+        ActorRecord::try_new(
+            header(FamilyOperation::Upsert),
+            kind,
+            id,
+            ActorDimension::Known(Dimension::new(dim).unwrap()),
+            Some(pos),
+            Some(0.0),
+            None,
+            None,
+            detail,
+        )
+        .unwrap()
+    };
+    let set = |s: &mut EntityPresentationState, records: &[ActorRecord]| {
+        s.clear();
+        s.viewer_dimension = Some(0);
+        s.apply_actor_records(records).unwrap();
+    };
+    let mob = |id, dim, z, archetype, health| {
+        rec(
+            ActorKind::Hostile,
+            ActorId::Hostile(HostileId::try_new(id).unwrap()),
+            dim,
+            [0.5, 64.0, z],
+            Some(ActorDetail::Hostile { archetype, health }),
+        )
+    };
+    let cow = |id, health| {
+        rec(
+            ActorKind::Passive,
+            ActorId::Passive(PassiveId::try_new(id).unwrap()),
+            0,
+            [0.5, 64.5, -1.8],
+            Some(ActorDetail::Passive {
+                archetype: Some(protocol::PASSIVE_KIND_COW),
+                health,
+                despawn_reason: None,
+            }),
+        )
+    };
+    let chicken = |id, health| {
+        rec(
+            ActorKind::Passive,
+            ActorId::Passive(PassiveId::try_new(id).unwrap()),
+            0,
+            [0.5, 64.5, -1.8],
+            Some(ActorDetail::Passive {
+                archetype: Some(protocol::PASSIVE_KIND_CHICKEN),
+                health,
+                despawn_reason: None,
+            }),
+        )
+    };
+
+    set(
+        &mut s,
+        &[
+            mob(1, 0, -2.0, HOSTILE_KIND_NIGHTWALKER, 0),
+            mob(2, 1, -2.0, HOSTILE_KIND_NIGHTWALKER, 20),
+            mob(3, 0, -3.0, HOSTILE_KIND_BONE_THROWER, 20),
+        ],
+    );
+    assert!(!s.has_living_target_along_ray(eye, dir, MELEE_REACH));
+    s.apply_actor_records(&[mob(4, 0, -2.0, HOSTILE_KIND_BONE_THROWER, 12)])
+        .unwrap();
+    assert!(s.has_living_target_along_ray(eye, dir, MELEE_REACH));
+    assert!(!s.has_living_target_along_ray(eye, dir, 1.5));
+
+    set(&mut s, &[cow(10, Some(0))]);
+    assert!(!s.has_living_target_along_ray(eye, dir, MELEE_REACH));
+    s.apply_actor_records(&[cow(11, None)]).unwrap();
+    assert!(s.has_living_target_along_ray(eye, dir, MELEE_REACH));
+
+    set(&mut s, &[chicken(12, Some(4))]);
+    assert!(!s.has_living_target_along_ray(eye, dir, MELEE_REACH));
+    assert!(s.has_living_target_along_ray([0.5, 64.9, 0.5], dir, MELEE_REACH));
+
+    let pid = ActorId::RemotePlayer(PlayerId::try_from_bytes(uuid_v4(7)).unwrap());
+    set(
+        &mut s,
+        &[rec(
+            ActorKind::RemotePlayer,
+            pid,
+            0,
+            [0.5, 64.0, -1.5],
+            None,
+        )],
+    );
+    assert!(s.has_living_target_along_ray(eye, dir, MELEE_REACH));
+    s.viewer_dimension = Some(1);
+    assert!(!s.has_living_target_along_ray(eye, dir, MELEE_REACH));
 }

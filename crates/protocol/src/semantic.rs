@@ -29,8 +29,8 @@ use crate::item_drop::{ItemDrop, ItemDropRemoves, ItemDropUpserts, MAX_ITEM_DROP
 use crate::keep_alive::KeepAliveReply;
 use crate::menu_click::MenuClick;
 use crate::passive::{
-    PASSIVE_DESPAWN_DIED, PASSIVE_DESPAWN_VANISHED, PassiveDespawn, PassiveDespawnRecord,
-    PassiveSpawn, PassiveState,
+    PASSIVE_DESPAWN_DIED, PASSIVE_DESPAWN_VANISHED, PASSIVE_KIND_CHICKEN, PASSIVE_KIND_COW,
+    PassiveDespawn, PassiveDespawnRecord, PassiveSpawn, PassiveState,
 };
 use crate::place::{PlaceBlock, PlaceBlockSucceeded, PlaceWater};
 use crate::player::{BlockPos, PlayerInput, PlayerState};
@@ -71,7 +71,7 @@ use domain::{
     ItemDropParts, ItemDropRemoves as DomainItemDropRemoves, ItemDropRemovesParts,
     ItemDropUpserts as DomainItemDropUpserts, ItemDropUpsertsParts, ItemStack, LookAngles,
     MiningState, MiningStateParts, MotionState, MotionStateParts, Movement, PalettedSection,
-    PassiveDespawn as DomainPassiveDespawn, PassiveDespawnParts, PassiveDespawnReason,
+    PassiveDespawn as DomainPassiveDespawn, PassiveDespawnParts, PassiveDespawnReason, PassiveKind,
     PassiveSpawn as DomainPassiveSpawn, PassiveSpawnParts, PassiveState as DomainPassiveState,
     PassiveStateParts, PlacementIntent, PlacementSuccess, PlayerControl, PlayerControlParts,
     ProjectileDespawn as DomainProjectileDespawn, ProjectileDespawnParts, ProjectileKind,
@@ -156,6 +156,21 @@ fn wire_hostile_kind(kind: HostileKind) -> u8 {
     match kind {
         HostileKind::Nightwalker => HOSTILE_KIND_NIGHTWALKER,
         HostileKind::BoneThrower => HOSTILE_KIND_BONE_THROWER,
+    }
+}
+
+fn passive_kind(kind: u8) -> Result<PassiveKind, ProtocolError> {
+    match kind {
+        PASSIVE_KIND_COW => Ok(PassiveKind::Cow),
+        PASSIVE_KIND_CHICKEN => Ok(PassiveKind::Chicken),
+        _ => Err(ProtocolError::InvalidEnum),
+    }
+}
+
+fn wire_passive_kind(kind: PassiveKind) -> u8 {
+    match kind {
+        PassiveKind::Cow => PASSIVE_KIND_COW,
+        PassiveKind::Chicken => PASSIVE_KIND_CHICKEN,
     }
 }
 

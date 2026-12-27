@@ -12,15 +12,16 @@ use domain::{
     ItemDrop, ItemDropParts, ItemDropRemoves, ItemDropRemovesParts, ItemDropUpserts,
     ItemDropUpsertsParts, ItemStack, LocomotionState, LookAngles, MiningState, MiningStateParts,
     MotionState, MotionStateParts, PalettedSection, PassiveDespawn, PassiveDespawnParts,
-    PassiveDespawnReason, PassiveDespawnRecord, PassiveId, PassiveSpawn, PassiveSpawnParts,
-    PassiveSpawnRecord, PassiveSpawnRecordParts, PassiveState, PassiveStateParts,
-    PassiveStateRecord, PassiveStateRecordParts, PlacementSuccess, PlayerId, PlayerState,
-    PlayerStateParts, ProjectileDespawn, ProjectileDespawnParts, ProjectileId, ProjectileKind,
-    ProjectileSpawn, ProjectileSpawnParts, ProjectileSpawnRecord, ProjectileSpawnRecordParts,
-    ProjectileState, ProjectileStateParts, ProjectileStateRecord, ProjectileStateRecordParts,
-    RejectReason, RemotePlayerDespawn, RemotePlayerSpawn, RemotePlayerSpawnParts,
-    RemotePlayerState, RemotePlayerStateParts, RemotePlayerStates, RemotePlayerStatesParts,
-    RoutedEvent, Season, SurvivalState, SurvivalStateParts, Weather, WorldState, WorldStateParts,
+    PassiveDespawnReason, PassiveDespawnRecord, PassiveId, PassiveKind, PassiveSpawn,
+    PassiveSpawnParts, PassiveSpawnRecord, PassiveSpawnRecordParts, PassiveState,
+    PassiveStateParts, PassiveStateRecord, PassiveStateRecordParts, PlacementSuccess, PlayerId,
+    PlayerState, PlayerStateParts, ProjectileDespawn, ProjectileDespawnParts, ProjectileId,
+    ProjectileKind, ProjectileSpawn, ProjectileSpawnParts, ProjectileSpawnRecord,
+    ProjectileSpawnRecordParts, ProjectileState, ProjectileStateParts, ProjectileStateRecord,
+    ProjectileStateRecordParts, RejectReason, RemotePlayerDespawn, RemotePlayerSpawn,
+    RemotePlayerSpawnParts, RemotePlayerState, RemotePlayerStateParts, RemotePlayerStates,
+    RemotePlayerStatesParts, RoutedEvent, Season, SurvivalState, SurvivalStateParts, Weather,
+    WorldState, WorldStateParts,
 };
 
 const CHUNK_SECTIONS: usize = 24;
@@ -153,6 +154,8 @@ fn player_state() -> PlayerState {
             hunger: 20,
             saturation_zero: false,
             armor_points: 0,
+            attack_ticker: 32,
+            freeze_ticks: 0,
         })
         .expect("the scalars are inside their maxima"),
         world: WorldState::try_new(WorldStateParts {
@@ -381,6 +384,7 @@ fn passive_spawn() -> PassiveSpawn {
                 position: FiniteVec3::try_new([4.5, 64.0, 4.5]).expect("the pose is finite"),
                 yaw: 0.0,
                 health: 20,
+                kind: PassiveKind::Cow,
             })
             .expect("the overworld pose is admitted"),
         ]

@@ -7,7 +7,10 @@ use domain::Dimension;
 
 pub const MAX_PASSIVE_SPAWN_RECORDS: u8 = 64;
 
-pub const PASSIVE_SPAWN_WIRE_BYTES: usize = PASSIVE_ID_WIRE_BYTES + 4 + 12 + 4 + 1;
+pub const PASSIVE_SPAWN_WIRE_BYTES: usize = PASSIVE_ID_WIRE_BYTES + 4 + 12 + 4 + 1 + 1;
+
+pub const PASSIVE_KIND_COW: u8 = 0;
+pub const PASSIVE_KIND_CHICKEN: u8 = 1;
 
 pub const PASSIVE_SPAWN_MAX_WIRE_BYTES: usize =
     9 + MAX_PASSIVE_SPAWN_RECORDS as usize * PASSIVE_SPAWN_WIRE_BYTES;
@@ -21,6 +24,7 @@ pub struct PassiveSpawnRecord {
     pub position: [f32; 3],
     pub yaw: f32,
     pub health: u8,
+    pub kind: u8,
 }
 
 impl PassiveSpawnRecord {
@@ -33,6 +37,9 @@ impl PassiveSpawnRecord {
         }
         if self.health == 0 || self.health > crate::combat_hit::MAX_HEALTH {
             return Err(ProtocolError::InvalidRange);
+        }
+        if self.kind != PASSIVE_KIND_COW && self.kind != PASSIVE_KIND_CHICKEN {
+            return Err(ProtocolError::InvalidEnum);
         }
         Ok(())
     }
@@ -100,6 +107,7 @@ impl PassiveSpawn {
                 }
                 writer.f32(record.yaw);
                 writer.u8(record.health);
+                writer.u8(record.kind);
             }
         })
     }
@@ -131,12 +139,14 @@ impl PassiveSpawn {
             }
             let yaw = decoder.f32()?;
             let health = decoder.u8()?;
+            let kind = decoder.u8()?;
             spawns.push(PassiveSpawnRecord {
                 id,
                 dimension,
                 position,
                 yaw,
                 health,
+                kind,
             });
         }
         decoder.done()?;

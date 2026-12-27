@@ -51,7 +51,7 @@ To move a full stack, left-click the source and destination slots in order. Righ
 | 4 iron armor pieces | Standard helmet (5 ingots), chestplate (8), leggings (7), and boots (4) shapes |
 | 1 iron block / 9 iron ingots | 3x3 grid of iron ingots to pack, or 1 iron block to unpack |
 | 3 bone meal | 1 bone |
-| 2 arrows | 1 gravel above 1 stick |
+| 4 arrows | 1 flint above 1 stick above 1 feather in a vertical column in a 3x3 workbench grid |
 
 ## Materials, smelting, and shelter
 
@@ -59,7 +59,7 @@ When a new world is created, the server searches for dry land in the Overworld b
 
 New players start with an empty inventory. Mine oak logs and stone by hand, craft planks, sticks, and a workbench, and make a stone pickaxe to mine coal and raw iron ore.
 
-Right-click a furnace to open it. Burn coal to smelt raw iron into ingots, sand into glass, clay into bricks, or raw beef into cooked beef. Craft iron ingots into tools, armor, and buckets. Snow blocks drop only when mined with a shovel, a shovel also clears snow layers faster, and shears cut white wool faster. Right-click a chest for 27 shared storage slots. Hold Left Shift while placing blocks against a workbench, chest, or furnace.
+Right-click a furnace to open it. Burn coal to smelt raw iron into ingots, sand into glass, clay into bricks, or raw beef into cooked beef. Craft iron ingots into tools, armor, and buckets. Mining gravel has a 10% chance to drop flint instead of gravel. Snow blocks drop only when mined with a shovel, a shovel also clears snow layers faster, and shears cut white wool faster. Right-click a chest for 27 shared storage slots. Hold Left Shift while placing blocks against a workbench, chest, or furnace.
 
 Doors require two clear vertical cells and toggle on right-click. Beds require two clear side-by-side cells with solid blocks underneath; right-clicking an unoccupied bed at night sets your respawn point and sleeps through the night, while daytime, sneaking, occupied, or out-of-reach attempts reply with a chat reason.
 
@@ -67,9 +67,9 @@ Doors require two clear vertical cells and toggle on right-click. Beds require t
 
 Break short grass for a chance to collect wheat seeds. Nightwalkers killed by players have a rare chance to drop potatoes or carrots. Right-click dirt or grass with a hoe to till farmland. Plant wheat seeds, potatoes, or carrots on farmland near water with open sky overhead. Craft bones from bone throwers into bone meal to advance crop growth, or break mature crops to harvest them.
 
-Hold right-click with food selected when your hunger bar is below full. Eat bread from wheat or cooked beef from cattle. Monitor your oxygen bar underwater. In freezing temperatures (`-10 C` or below), stand near a furnace, torch, or light block or wear intact iron armor to prevent hypothermia damage.
+Hold right-click with food selected when your hunger bar is below full. Eat bread from wheat or cooked beef from cattle. Chickens also spawn on bright Overworld grass, follow wheat seeds, fall slowly, and drop 0 to 2 feathers on death. Monitor your oxygen bar underwater. In freezing temperatures (`-10 C` or below), stand near a furnace, torch, or light block or wear intact iron armor to prevent hypothermia damage; hearts switch to the frozen style once freeze accumulation reaches 140 ticks.
 
-Nightwalkers close in for melee attacks. Bone throwers attack at range and can drop bows and bones. Keep arrows in your inventory to shoot a bow. Right-click an iron armor piece to equip it.
+Nightwalkers close in for melee attacks. Bone throwers attack at range and can drop bows and bones. The HUD displays the authoritative melee attack cooldown and living-target crosshair indicator from confirmed server state. Keep arrows in your inventory to shoot a bow. Right-click an iron armor piece to equip it.
 
 On death, you drop carried items and equipped armor. Any items that do not fit as world drops stay in your inventory. You respawn with full health and hunger at the world spawn or an intact bed respawn point.
 
@@ -81,4 +81,4 @@ Server chat also accepts slash commands: `/help`, `/time query`, `/difficulty` (
 
 ## Pausing, disconnecting, difficulty, and saving
 
-Worlds run in `peaceful`, `easy`, `normal`, or `hard` difficulty. Esc pauses a local world. On a TCP server, the world keeps ticking while the pause menu is open. Launching offline or choosing Disconnect from the pause or death menu opens the desktop connect overlay pre-filled with the last server address. Stop the server cleanly or exit play normally to flush saves. See [server.md](server.md) for server setup and backup workflows.
+Worlds run in `peaceful`, `easy`, `normal`, or `hard` difficulty. Esc pauses a local world. On a TCP server, the world keeps ticking while the pause menu is open. The pause menu includes **HUD Scale** (`Auto`, `1` to `4`) and **Attack Indicator** (`Crosshair`, `Hotbar`, `Off`) cycle controls persisted to `<user_data_dir>/hud_settings.json`. Launching offline or choosing Disconnect from the pause or death menu opens the desktop connect overlay pre-filled with the last server address. Stop the server cleanly or exit play normally to flush saves. See [server.md](server.md) for server setup and backup workflows.

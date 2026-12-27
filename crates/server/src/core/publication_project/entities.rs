@@ -120,7 +120,7 @@ pub(super) fn emit_passives(
             }
         }
         let mut spawns = Vec::new();
-        for (id, index) in &inputs.entities.passives {
+        for (id, kind, index) in &inputs.entities.passives {
             if !visibility.passives.contains(id) || view.visible_passives.contains(id) {
                 continue;
             }
@@ -131,6 +131,7 @@ pub(super) fn emit_passives(
                 position: actor.motion.position(),
                 yaw: actor.look.yaw(),
                 health: actor.survival.health(),
+                kind: *kind,
             }) {
                 spawns.push(record);
             }
@@ -147,7 +148,7 @@ pub(super) fn emit_passives(
             }
         }
         let mut states = Vec::new();
-        for (id, index) in &inputs.entities.passives {
+        for (id, _, index) in &inputs.entities.passives {
             if !view.visible_passives.contains(id) || !visibility.passives.contains(id) {
                 continue;
             }

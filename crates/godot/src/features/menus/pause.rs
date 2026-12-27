@@ -1,13 +1,19 @@
 use godot::classes::{Control, Font};
 use godot::prelude::*;
 
-const BUTTON_W: f32 = 220.0;
-const BUTTON_H: f32 = 36.0;
-const BUTTON_GAP: f32 = 12.0;
+use crate::hud::settings::HudSettings;
+
+const BUTTON_W: f32 = 260.0;
+const BUTTON_H: f32 = 34.0;
+const BUTTON_GAP: f32 = 10.0;
+
+pub(crate) const PAUSE_BUTTON_COUNT: usize = 6;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum PauseAction {
     Resume,
+    HudScale,
+    AttackIndicator,
     TexturePacks,
     Disconnect,
     Quit,
@@ -29,9 +35,14 @@ impl PauseButton {
     }
 }
 
-pub(crate) fn pause_buttons(viewport_w: f32, viewport_h: f32) -> [PauseButton; 4] {
+pub(crate) fn pause_buttons(
+    viewport_w: f32,
+    viewport_h: f32,
+    settings: HudSettings,
+) -> [PauseButton; PAUSE_BUTTON_COUNT] {
     let x = ((viewport_w - BUTTON_W) * 0.5).floor();
-    let total_h = BUTTON_H * 4.0 + BUTTON_GAP * 3.0;
+    let count = PAUSE_BUTTON_COUNT as f32;
+    let total_h = BUTTON_H * count + BUTTON_GAP * (count - 1.0);
     let y0 = ((viewport_h - total_h) * 0.5 + 16.0).floor();
     let step = BUTTON_H + BUTTON_GAP;
     [
@@ -48,12 +59,28 @@ pub(crate) fn pause_buttons(viewport_w: f32, viewport_h: f32) -> [PauseButton; 4
             y: y0 + step,
             w: BUTTON_W,
             h: BUTTON_H,
+            label: settings.gui_scale_label(),
+            action: PauseAction::HudScale,
+        },
+        PauseButton {
+            x,
+            y: y0 + step * 2.0,
+            w: BUTTON_W,
+            h: BUTTON_H,
+            label: settings.indicator_label(),
+            action: PauseAction::AttackIndicator,
+        },
+        PauseButton {
+            x,
+            y: y0 + step * 3.0,
+            w: BUTTON_W,
+            h: BUTTON_H,
             label: "Texture Packs",
             action: PauseAction::TexturePacks,
         },
         PauseButton {
             x,
-            y: y0 + step * 2.0,
+            y: y0 + step * 4.0,
             w: BUTTON_W,
             h: BUTTON_H,
             label: "Disconnect",
@@ -61,7 +88,7 @@ pub(crate) fn pause_buttons(viewport_w: f32, viewport_h: f32) -> [PauseButton; 4
         },
         PauseButton {
             x,
-            y: y0 + step * 3.0,
+            y: y0 + step * 5.0,
             w: BUTTON_W,
             h: BUTTON_H,
             label: "Quit",
@@ -76,7 +103,7 @@ pub(crate) fn hit_test_pause(
     px: f32,
     py: f32,
 ) -> Option<PauseAction> {
-    pause_buttons(viewport_w, viewport_h)
+    pause_buttons(viewport_w, viewport_h, HudSettings::default())
         .into_iter()
         .find(|button| button.contains(px, py))
         .map(|button| button.action)
@@ -138,9 +165,10 @@ pub(crate) fn draw_pause_overlay(
     viewport: Vector2,
     hovered: Option<PauseAction>,
     focused: usize,
+    settings: HudSettings,
 ) {
     canvas.draw_rect(rect(0.0, 0.0, viewport.x, viewport.y), tint(0x090b12a6));
-    let buttons = pause_buttons(viewport.x, viewport.y);
+    let buttons = pause_buttons(viewport.x, viewport.y, settings);
     if let Some(font) = font {
         let title = "Paused";
         let font_size = 24;

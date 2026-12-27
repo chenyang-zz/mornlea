@@ -40,6 +40,8 @@
     ],
     "weather_kind": 0,
     "world_time_ticks": "0",
-    "yaw": "7fc00000"
+    "yaw": "7fc00000",
+    "attack_ticker": 0,
+    "freeze_ticks": 0
   }
 }

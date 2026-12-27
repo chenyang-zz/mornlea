@@ -497,6 +497,8 @@ fn survival() -> SurvivalState {
         hunger: 20,
         saturation_zero: false,
         armor_points: 0,
+        attack_ticker: 32,
+        freeze_ticks: 0,
     })
     .unwrap()
 }
@@ -579,6 +581,8 @@ fn passive_actor(id: u64, position: [f32; 3]) -> ActorRecord {
             hunger: 20,
             saturation_zero: false,
             armor_points: 0,
+            attack_ticker: 32,
+            freeze_ticks: 0,
         })
         .unwrap(),
         ActorBody::Passive(PassiveMob {
@@ -589,6 +593,7 @@ fn passive_actor(id: u64, position: [f32; 3]) -> ActorRecord {
             on_ground: true,
             yaw: 0.0,
             health: 10.0,
+            kind: 0,
         }),
     )
     .unwrap()
@@ -1332,6 +1337,7 @@ fn projection_passive_lifecycle_events() {
                 position: body.motion.position(),
                 yaw: body.look.yaw(),
                 health: body.survival.health(),
+                kind: domain::PassiveKind::Cow,
             })
             .unwrap(),
         ]
@@ -1537,6 +1543,8 @@ fn projection_passive_quiet_fallout_reports_vanished() {
                 hunger: 20,
                 saturation_zero: false,
                 armor_points: 0,
+                attack_ticker: 32,
+                freeze_ticks: 0,
             })
             .unwrap(),
             ActorBody::Passive(PassiveMob {
@@ -1547,6 +1555,7 @@ fn projection_passive_quiet_fallout_reports_vanished() {
                 on_ground: false,
                 yaw: 0.0,
                 health: 10.0,
+                kind: 0,
             }),
         )
         .unwrap();
@@ -5779,4 +5788,57 @@ fn projection_remote_reconnect_pending_gap_control() {
     let expected = vec![projection_reconnect_states(following.tick, Some(position))];
     assert_eq!(projection_reconnect_events(&following, observer), expected);
     projection_reconnect_wire_order(&mut state, observer, &expected);
+}
+
+#[test]
+fn publication_projects_confirmed_attack_ticker_and_freeze_ticks_from_runtime() {
+    let (mut state, _, session, _) = command_lifecycle::scene(ContainerKind::Chest);
+    let key = ActorKey::Player(session);
+    stage(&mut state, |context| {
+        let mut rt = context.read().runtime(key).unwrap().clone();
+        rt.combat.attack_ticker = 7;
+        rt.freeze_ticks = 140;
+        context.stage(RuleEffect::Runtime(rt)).unwrap();
+    });
+    let pub_one = state.advance_tick(TickBudget::full()).unwrap();
+    let first = events_for(&pub_one, session)
+        .iter()
+        .find_map(|e| match e {
+            Event::PlayerState(ps) => Some(*ps),
+            _ => None,
+        })
+        .expect("published player state");
+    assert!(
+        (7..=8).contains(&first.survival().attack_ticker()),
+        "published attack_ticker reflects runtime: {}",
+        first.survival().attack_ticker()
+    );
+    assert!(
+        first.survival().freeze_ticks() >= 138,
+        "published freeze_ticks reflects runtime: {}",
+        first.survival().freeze_ticks()
+    );
+
+    stage(&mut state, |context| {
+        let mut rt = context.read().runtime(key).unwrap().clone();
+        rt.combat.attack_ticker = 999;
+        rt.freeze_ticks = 999;
+        context.stage(RuleEffect::Runtime(rt)).unwrap();
+    });
+    let pub_two = state.advance_tick(TickBudget::full()).unwrap();
+    let clamped = events_for(&pub_two, session)
+        .iter()
+        .find_map(|e| match e {
+            Event::PlayerState(ps) => Some(*ps),
+            _ => None,
+        })
+        .expect("published clamped player state");
+    assert_eq!(
+        clamped.survival().attack_ticker(),
+        domain::combat::MAX_ATTACK_TICKER
+    );
+    assert_eq!(
+        clamped.survival().freeze_ticks(),
+        domain::survival::MAX_FREEZE_TICKS as u8
+    );
 }

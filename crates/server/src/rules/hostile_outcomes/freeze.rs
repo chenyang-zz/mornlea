@@ -382,40 +382,7 @@ pub(super) fn aabb_distance_with_size(
     half_width: f32,
     height: f32,
 ) -> Option<f32> {
-    let min = [
-        position[0] - half_width,
-        position[1],
-        position[2] - half_width,
-    ];
-    let max = [
-        position[0] + half_width,
-        position[1] + height,
-        position[2] + half_width,
-    ];
-    let (mut near, mut far) = (-f32::MAX, f32::MAX);
-    for axis in 0..3 {
-        if direction[axis].abs() < 1e-6 {
-            if origin[axis] < min[axis] || origin[axis] > max[axis] {
-                return None;
-            }
-            continue;
-        }
-        let mut entry = (min[axis] - origin[axis]) / direction[axis];
-        let mut exit = (max[axis] - origin[axis]) / direction[axis];
-        if entry > exit {
-            std::mem::swap(&mut entry, &mut exit);
-        }
-        near = near.max(entry);
-        far = far.min(exit);
-        if near > far {
-            return None;
-        }
-    }
-    if far < 0.0 {
-        return None;
-    }
-    near = near.max(0.0);
-    (near <= REACH).then_some(near)
+    domain::combat::ray_hits_aabb_within(origin, direction, position, half_width, height, REACH)
 }
 
 pub(super) fn clear_ray(

@@ -397,6 +397,7 @@ fn passive(n: u64) -> PassiveMob {
         on_ground: true,
         yaw: 0.0,
         health: 10.0,
+        kind: 0,
     }
 }
 

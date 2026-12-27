@@ -1404,6 +1404,7 @@ fn observer_only_publication_reaches_late_families() {
             on_ground: true,
             yaw: 0.0,
             health: 20.0,
+            kind: 0,
         }),
     )
     .unwrap();
@@ -1561,6 +1562,7 @@ fn observer_table_run(
                 on_ground: true,
                 yaw: 0.0,
                 health: 20.0,
+                kind: 0,
             }),
         )
         .unwrap(),
@@ -2584,6 +2586,7 @@ fn passive_fixture(outbox: usize, count: u64) -> (AuthorityState, Vec<SessionKey
                 on_ground: true,
                 yaw: 0.0,
                 health: 20.0,
+                kind: 0,
             }),
         )
         .unwrap();
@@ -2645,6 +2648,7 @@ fn passive_spawn_event(ids: &[PassiveId]) -> Event {
                 .map(|id| {
                     domain::PassiveSpawnRecord::try_new(domain::PassiveSpawnRecordParts {
                         id: *id,
+                        kind: domain::PassiveKind::Cow,
                         dimension: Dimension::OVERWORLD,
                         position: FiniteVec3::try_new([0.5, 65.0, 0.5]).unwrap(),
                         yaw: 0.0,

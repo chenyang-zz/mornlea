@@ -923,6 +923,7 @@ fn height_actor(
                 on_ground: false,
                 yaw: 0.,
                 health: 10.0,
+                kind: 0,
             }),
             ActorAux::Passive(PassiveAux::restored()),
         ),
@@ -964,6 +965,8 @@ fn height_actor(
             hunger: 20,
             saturation_zero: false,
             armor_points: 0,
+            attack_ticker: 32,
+            freeze_ticks: 0,
         })
         .unwrap(),
         body,
@@ -1513,6 +1516,8 @@ fn death_fixture_hostile(id: u64, position: [f32; 3]) -> (ActorRecord, ActorRunt
             hunger: 20,
             saturation_zero: false,
             armor_points: 0,
+            attack_ticker: 32,
+            freeze_ticks: 0,
         })
         .unwrap(),
         ActorBody::Hostile(HostileMob {
@@ -1631,6 +1636,8 @@ fn death_fixture(producer: DeathProducer, bed: bool) -> (Fixture, AuthorityState
         },
         saturation_zero: matches!(producer, DeathProducer::Starvation),
         armor_points: 0,
+        attack_ticker: domain::combat::MAX_ATTACK_TICKER,
+        freeze_ticks: 0,
     })
     .unwrap();
     let runtime = residents.runtimes.get_mut(&player_key).unwrap();
@@ -2150,6 +2157,8 @@ fn trample_actual_fixture(
             oxygen: 300,
             saturation_zero: false,
             armor_points: 0,
+            attack_ticker: 32,
+            freeze_ticks: 0,
         })
         .unwrap();
         let runtime = residents.runtimes.get_mut(&player_key).unwrap();
@@ -2540,6 +2549,8 @@ fn snow_actual_lethal_landing_settles_original_cell() {
         oxygen: 300,
         saturation_zero: false,
         armor_points: 0,
+        attack_ticker: 32,
+        freeze_ticks: 0,
     })
     .unwrap();
     let runtime = r.runtimes.get_mut(&k).unwrap();
@@ -3031,6 +3042,8 @@ fn passive_snow_actual_stage(aux: ActorAux) -> (Fixture, AuthorityState, Session
             hunger: 20,
             saturation_zero: false,
             armor_points: 0,
+            attack_ticker: 32,
+            freeze_ticks: 0,
         })
         .unwrap(),
         ActorBody::Passive(PassiveMob {
@@ -3041,6 +3054,7 @@ fn passive_snow_actual_stage(aux: ActorAux) -> (Fixture, AuthorityState, Session
             on_ground: true,
             yaw: 0.,
             health: 10.0,
+            kind: 0,
         }),
     )
     .unwrap();
@@ -3174,6 +3188,8 @@ fn passive_snow_actual_death_settles_captured_cell() {
             oxygen: 300,
             saturation_zero: false,
             armor_points: 0,
+            attack_ticker: 32,
+            freeze_ticks: 0,
         })
         .unwrap();
         state.commit_residents(residents);
@@ -3265,6 +3281,8 @@ fn passive_snow_actual_custom_stage(
             hunger: 20,
             saturation_zero: false,
             armor_points: 0,
+            attack_ticker: 32,
+            freeze_ticks: 0,
         })
         .unwrap(),
         ActorBody::Passive(PassiveMob {
@@ -3275,6 +3293,7 @@ fn passive_snow_actual_custom_stage(
             on_ground: true,
             yaw: 0.,
             health: 10.0,
+            kind: 0,
         }),
     )
     .unwrap();

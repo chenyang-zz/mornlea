@@ -110,6 +110,8 @@ fn player_record(
             oxygen: 300,
             saturation_zero: false,
             armor_points: 0,
+            attack_ticker: 32,
+            freeze_ticks: 0,
         })
         .expect("survival"),
         ActorBody::Player(PlayerSave {

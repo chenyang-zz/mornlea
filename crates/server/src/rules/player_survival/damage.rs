@@ -84,6 +84,8 @@ pub(super) fn write_back(
         oxygen: work.air_supply.clamp(0, MAX_AIR_SUPPLY) as u16,
         saturation_zero: work.food.saturation == 0.0,
         armor_points: record.survival.armor_points(),
+        attack_ticker: record.survival.attack_ticker(),
+        freeze_ticks: record.survival.freeze_ticks(),
     })
     .map_err(|_| ServerError::Internal {
         invariant: "player survival staging",

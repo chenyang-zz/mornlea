@@ -20,11 +20,11 @@ use protocol::{
     ContainerClosed, ContainerRef, CraftingState, ForgetChunks, FurnaceState,
     HOSTILE_KIND_NIGHTWALKER, HostileDespawn, HostileSpawn, HostileSpawnRecord, HostileState,
     HostileStateRecord, ItemDrop, ItemDropRemoves, ItemDropUpserts, ItemStack, KeepAlive,
-    LoginStart, MIN_Y, PASSIVE_DESPAWN_VANISHED, PROJECTILE_KIND_SHARD, PassiveDespawn,
-    PassiveDespawnRecord, PassiveSpawn, PassiveSpawnRecord, PassiveState, PassiveStateRecord,
-    PlayerState, ProjectileDespawn, ProjectileSpawn, ProjectileSpawnRecord, ProjectileState,
-    ProjectileStateRecord, RemotePlayerDespawn, RemotePlayerSpawn, RemotePlayerState,
-    RemotePlayerStates, SectionData, ServerPacket,
+    LoginStart, MIN_Y, PASSIVE_DESPAWN_VANISHED, PASSIVE_KIND_COW, PROJECTILE_KIND_SHARD,
+    PassiveDespawn, PassiveDespawnRecord, PassiveSpawn, PassiveSpawnRecord, PassiveState,
+    PassiveStateRecord, PlayerState, ProjectileDespawn, ProjectileSpawn, ProjectileSpawnRecord,
+    ProjectileState, ProjectileStateRecord, RemotePlayerDespawn, RemotePlayerSpawn,
+    RemotePlayerState, RemotePlayerStates, SectionData, ServerPacket,
 };
 
 const BLOCK_AIR: u16 = 0;
@@ -952,6 +952,8 @@ fn player_state(tick: u64) -> ServerPacket {
             0,
             0,
             0,
+            0,
+            0,
         )
         .expect("player state"),
     )
@@ -1077,6 +1079,7 @@ fn passive_spawn(tick: u64, id: PassiveId) -> ServerPacket {
                 position: [3.0, 64.0, 3.0],
                 yaw: 0.0,
                 health: 10,
+                kind: PASSIVE_KIND_COW,
             }],
         )
         .expect("passive spawn"),

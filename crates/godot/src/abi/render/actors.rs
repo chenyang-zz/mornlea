@@ -84,11 +84,16 @@ pub(super) fn actor_detail(detail: &::client::presentation::frame::ActorDetail) 
             ]),
         ),
         ActorDetail::Passive {
+            archetype,
             health,
             despawn_reason,
         } => BoundaryValue::tagged(
             "Passive",
             BoundaryValue::fields([
+                (
+                    "archetype",
+                    archetype.map_or(BoundaryValue::Null, |v| BoundaryValue::Int(i64::from(v))),
+                ),
                 (
                     "health",
                     health.map_or(BoundaryValue::Null, |v| BoundaryValue::Int(i64::from(v))),

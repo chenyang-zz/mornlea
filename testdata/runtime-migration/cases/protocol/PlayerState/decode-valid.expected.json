@@ -38,7 +38,9 @@
     "weather_kind": 2,
     "world_time_ticks": "0",
     "yaw": "00000000",
-    "mining_destroy_delay": 0
+    "mining_destroy_delay": 0,
+    "attack_ticker": 0,
+    "freeze_ticks": 0
   },
   "kind": "ok"
 }

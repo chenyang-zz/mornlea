@@ -72,6 +72,8 @@ fn authority(
             hunger: 20,
             saturation_zero: false,
             armor_points: 0,
+            attack_ticker: 32,
+            freeze_ticks: 0,
         })
         .unwrap(),
         world: WorldState::try_new(WorldStateParts {
@@ -906,6 +908,8 @@ fn airborne_peak_preserved_across_confirmations_and_resets_on_ground_water_or_re
             hunger: 20,
             saturation_zero: false,
             armor_points: 0,
+            attack_ticker: 32,
+            freeze_ticks: 0,
         })
         .unwrap(),
         world: WorldState::try_new(WorldStateParts {
@@ -1024,6 +1028,8 @@ fn bow_draw_slowdown_applies_in_prediction_and_journal_replay() {
             hunger: 20,
             saturation_zero: false,
             armor_points: 0,
+            attack_ticker: 32,
+            freeze_ticks: 0,
         })
         .unwrap(),
         world: WorldState::try_new(WorldStateParts {

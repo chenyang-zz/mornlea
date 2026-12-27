@@ -1,13 +1,17 @@
 use ::client::contracts::FamilyOperation;
 use ::client::presentation::frame::{FamilyRecords, PresentationFrame};
 use ::client::presentation::{InventoryUiView, WorldUiView};
-use domain::items::{HOTBAR_SLOTS, ItemStack};
+use domain::items::{HOTBAR_SLOTS, ITEM_NONE, ItemStack};
+use domain::survival::MAX_FREEZE_TICKS;
 use godot::classes::{Control, IControl, InputEvent, Node};
 use godot::prelude::*;
 
 use crate::host::feature_host::MornleaFeatureHost;
+use crate::host::tick::HostHudSignals;
 use crate::hud::atlas::item_name;
+use crate::hud::attack::LiveAttackState;
 use crate::hud::model::{Hotbar, Label as HudLabel, Survival};
+use crate::hud::settings::{self as hud_settings, HudSettings};
 use crate::hud::{LiveHudExtras, MornleaHud, UnderwaterTracker};
 
 use super::frame_admitted;
@@ -46,6 +50,9 @@ pub(crate) struct MornleaHudBar {
     host_blocked: bool,
     canvas_blocked: Option<bool>,
     underwater: UnderwaterTracker,
+    held_item: u16,
+    attack_ticker: Option<u8>,
+    frozen: bool,
     live_extras: LiveHudExtras,
     base: Base<Control>,
 }
@@ -72,12 +79,12 @@ impl IControl for MornleaHudBar {
         if self.blocked || self.container_open || self.host_blocked {
             return;
         }
-        let (third_person, hide_hud) = {
+        let signals = {
             let mut guard = host.bind_mut();
-            let hidden = guard.toggle_hud_hidden();
-            (guard.third_person(), hidden)
+            guard.toggle_hud_hidden();
+            guard.live_hud_signals()
         };
-        self.sync_extras(third_person, hide_hud);
+        self.sync_extras(signals);
         if let Some(mut viewport) = self.base().get_viewport() {
             viewport.set_input_as_handled();
         }
@@ -90,19 +97,14 @@ impl IControl for MornleaHudBar {
         if let Some(canvas) = self.canvas.as_mut() {
             canvas.bind_mut().refresh_atlas();
         }
-        let host_state = self.feature_host().map(|host| {
-            let guard = host.bind();
-            (
-                guard.ui_mode().blocks_hud_hotbar(),
-                guard.third_person(),
-                guard.hud_hidden(),
-            )
-        });
-        self.set_host_blocked(host_state.is_some_and(|(b, _, _)| b));
+        let signals = self
+            .feature_host()
+            .map(|host| host.bind().live_hud_signals());
+        self.set_host_blocked(signals.is_some_and(|s| s.blocks_hotbar));
         if self.admitted
-            && let Some((_, third_person, hide_hud)) = host_state
+            && let Some(signals) = signals
         {
-            self.sync_extras(third_person, hide_hud);
+            self.sync_extras(signals);
         }
     }
 
@@ -305,10 +307,14 @@ impl MornleaHudBar {
                             InventoryUiView::Closed(_) => container = false,
                             InventoryUiView::Inventory(state) if upsert => {
                                 if let Some(bar) = hotbar_from_inventory(state) {
+                                    self.held_item = bar.slots[bar.selected].item();
                                     inventory = Some(Some(bar));
                                 }
                             }
-                            InventoryUiView::Inventory(_) => inventory = Some(None),
+                            InventoryUiView::Inventory(_) => {
+                                self.held_item = ITEM_NONE;
+                                inventory = Some(None);
+                            }
                             InventoryUiView::Crafting(_) | InventoryUiView::Rejected(_) => {}
                         }
                     }
@@ -318,6 +324,8 @@ impl MornleaHudBar {
                         if let WorldUiView::Survival(s) = record.view() {
                             if record.header().operation() == FamilyOperation::Upsert {
                                 self.underwater.observe(s.oxygen());
+                                self.attack_ticker = Some(s.attack_ticker());
+                                self.frozen = s.freeze_ticks() >= MAX_FREEZE_TICKS as u8;
                                 survival = Some(Some(Survival {
                                     health: s.health(),
                                     hunger: s.hunger(),
@@ -327,6 +335,8 @@ impl MornleaHudBar {
                                 }));
                             } else {
                                 self.underwater.reset();
+                                self.attack_ticker = None;
+                                self.frozen = false;
                                 survival = Some(None);
                             }
                         }
@@ -336,10 +346,12 @@ impl MornleaHudBar {
             }
         }
         self.accept_admitted(true, container);
-        let next = LiveHudExtras {
-            underwater: self.underwater.is_underwater(),
-            ..self.live_extras
-        };
+        let next = self.compose_extras(
+            self.live_extras.third_person,
+            self.live_extras.hide_hud,
+            self.live_extras.living_target,
+            hud_settings::current(),
+        );
         let extras = (next != self.live_extras).then_some(next);
         if (inventory.is_some() || survival.is_some() || extras.is_some())
             && let Some(canvas) = self.canvas.as_mut()
@@ -379,12 +391,36 @@ impl MornleaHudBar {
         }
     }
 
-    fn sync_extras(&mut self, third_person: bool, hide_hud: bool) {
-        let extras = LiveHudExtras {
+    fn compose_extras(
+        &self,
+        third_person: bool,
+        hide_hud: bool,
+        living_target: bool,
+        settings: HudSettings,
+    ) -> LiveHudExtras {
+        let (attack, attack_delay) = self.attack_ticker.map_or((None, 0.0), |ticker| {
+            LiveAttackState::indicator_for(ticker, self.held_item)
+        });
+        LiveHudExtras {
             third_person,
             hide_hud,
             underwater: self.underwater.is_underwater(),
-        };
+            attack,
+            attack_delay,
+            living_target,
+            indicator: settings.indicator,
+            gui_scale: settings.gui_scale,
+            frozen: self.frozen,
+        }
+    }
+
+    fn sync_extras(&mut self, signals: HostHudSignals) {
+        let extras = self.compose_extras(
+            signals.third_person,
+            signals.hide_hud,
+            signals.living_target,
+            signals.settings,
+        );
         if extras != self.live_extras
             && let Some(canvas) = self.canvas.as_mut()
             && MornleaHud::apply_rust_patch(canvas, None, None, Some(extras))
@@ -411,6 +447,9 @@ impl MornleaHudBar {
         self.admitted = false;
         self.container_open = false;
         self.underwater.reset();
+        self.held_item = ITEM_NONE;
+        self.attack_ticker = None;
+        self.frozen = false;
         self.live_extras = LiveHudExtras::default();
         if let Some(canvas) = self.canvas.as_mut() {
             canvas.bind_mut().clear_hud_typed();
@@ -425,71 +464,6 @@ impl MornleaHudBar {
         {
             self.canvas_blocked = Some(effective);
             canvas.bind_mut().set_ui_blocked_typed(effective);
-        }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::hud::{HudModelHarness, test_survival};
-    use domain::survival::MAX_AIR_SUPPLY;
-    use domain::{HotbarSlot, InventoryState, InventoryStateParts, items};
-
-    #[test]
-    fn hotbar_populates_selected_item_name_and_clears_for_empty_slot() {
-        let mut hotbar = [ItemStack::EMPTY; HOTBAR_SLOTS];
-        hotbar[0] = ItemStack::try_new(items::ITEM_STONE, 4, 0).unwrap();
-        for (sel, want) in [(0, HudLabel::from_str("Stone")), (1, None)] {
-            let state = InventoryState::try_new(InventoryStateParts {
-                selected: HotbarSlot::new(sel).unwrap(),
-                hotbar,
-                backpack: [ItemStack::EMPTY; items::BACKPACK_SLOTS],
-                armor: [ItemStack::EMPTY; items::ARMOR_SLOTS],
-                carried: ItemStack::EMPTY,
-            })
-            .unwrap();
-            assert!(hotbar_from_inventory(&state).unwrap().selected_name == want);
-        }
-    }
-
-    #[test]
-    fn underwater_tracker_tracks_dive_drowning_refill_partial_dive_and_reset() {
-        let max_air = MAX_AIR_SUPPLY as u16;
-        let mut t = UnderwaterTracker::default();
-        assert!(!t.is_underwater() && !t.observe(max_air));
-        assert!((0..max_air).rev().all(|ox| t.observe(ox)));
-        assert!((0..4).all(|_| t.observe(0)));
-        assert!((4..=max_air).step_by(4).all(|ox| !t.observe(ox)));
-        assert!([299, 250, 250].into_iter().all(|ox| t.observe(ox)));
-        assert!(!t.observe(254) && t.observe(253));
-        t.reset();
-        assert!(!t.is_underwater() && !t.observe(250));
-        assert!(t.observe(0));
-    }
-
-    #[test]
-    fn live_extras_transitions_update_hud_model_with_underwater_tracker() {
-        let (mut t, mut hud) = (UnderwaterTracker::default(), HudModelHarness::default());
-        for (ox, third_person, hide_hud, pop, uw, active) in [
-            (Some(300), false, false, false, false, false),
-            (Some(271), false, false, true, true, false),
-            (None, true, false, false, true, false),
-            (Some(0), true, false, false, true, true),
-            (None, true, true, false, true, false),
-            (Some(4), false, false, false, false, false),
-        ] {
-            let underwater = ox.map_or(t.is_underwater(), |o| t.observe(o));
-            let s = ox.map(|o| Some(test_survival(o)));
-            let live = LiveHudExtras {
-                third_person,
-                hide_hud,
-                underwater,
-            };
-            assert_eq!(underwater, uw);
-            assert_eq!(hud.apply(None, s, Some(live)).unwrap().is_some(), pop);
-            assert_eq!(hud.live_extras(), live);
-            assert_eq!(hud.effects_active(), active);
         }
     }
 }

@@ -96,6 +96,8 @@ fn setup_player<'a>(
                 hunger: 20,
                 saturation_zero: false,
                 armor_points: 0,
+                attack_ticker: 32,
+                freeze_ticks: 0,
             })
             .unwrap(),
             ActorBody::Player(PlayerSave {
@@ -391,6 +393,8 @@ fn companion_still_places_grass_leaves_and_glass() {
                     hunger: 20,
                     saturation_zero: false,
                     armor_points: 0,
+                    attack_ticker: 32,
+                    freeze_ticks: 0,
                 })
                 .unwrap(),
                 ActorBody::Companion(CompanionBody {
@@ -439,6 +443,8 @@ fn companion_placement_rejects_body_overlap_and_non_plan_blocks() {
                 hunger: 20,
                 saturation_zero: false,
                 armor_points: 0,
+                attack_ticker: 32,
+                freeze_ticks: 0,
             })
             .unwrap(),
             ActorBody::Companion(CompanionBody {

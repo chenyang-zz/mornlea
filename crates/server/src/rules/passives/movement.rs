@@ -4,9 +4,8 @@ const FLOAT_SALT: u64 = 0x434F_5746_4C4F_4154;
 const STROLL_SALT: u64 = 0x434F_5753_5452_4F4C;
 const LOOK_SALT: u64 = 0x434F_574C_4F4F_4B21;
 const PANIC_HURT_WINDOW_TICKS: u64 = 40;
-const PANIC_SPEED_MULT: f32 = 2.0;
-const TEMPT_SPEED_MULT: f32 = 1.25;
 const STROLL_SPEED_MULT: f32 = 1.0;
+const CHICKEN_SLOW_FALL_DAMPING: f32 = 0.6;
 const TEMPT_STOP_SQ: f32 = 2.5 * 2.5;
 const TEMPT_CALM_DOWN_TICKS: u16 = 100;
 const STROLL_MAX_NO_ACTION_TICKS: u16 = 100;
@@ -58,6 +57,15 @@ pub(super) fn advance_movement(
         return Ok(());
     }
     let prev_aux = aux;
+    let kind = match &record.body {
+        ActorBody::Passive(body) => PassiveKind::from_wire(body.kind).unwrap_or(PassiveKind::Cow),
+        _ => {
+            return Err(ServerError::Internal {
+                invariant: "passive lifecycle body",
+            });
+        }
+    };
+    let profile = kind.profile();
     let now = environment.world_time;
     let pose = Pose {
         position: record.motion.position().get(),
@@ -98,8 +106,8 @@ pub(super) fn advance_movement(
                 &view,
                 record.dimension,
                 pose.position,
-                COW_PROFILE.height,
-                COW_PROFILE.eye_height,
+                profile.height,
+                profile.eye_height,
             )?
             .in_water;
 
@@ -107,6 +115,7 @@ pub(super) fn advance_movement(
         let (move_z, mut goal_jump, next_yaw, speed_mult) = evaluate_goals(GoalRequest {
             view: &view,
             dimension: record.dimension,
+            kind,
             pose,
             feet,
             id: id.get(),
@@ -121,7 +130,7 @@ pub(super) fn advance_movement(
 
     let mut tuning = environment.tunables.physics();
     tuning.walk_speed =
-        COW_PROFILE.scaled_walk_speed(environment.tunables.physics().walk_speed, speed_mult);
+        profile.scaled_walk_speed(environment.tunables.physics().walk_speed, speed_mult);
     let stepped = step_mob(
         &ctx.read(),
         record.dimension,
@@ -136,11 +145,14 @@ pub(super) fn advance_movement(
             jump,
             yaw: next_yaw,
             tuning,
-            eye_height: COW_PROFILE.eye_height,
-            height: COW_PROFILE.height,
+            eye_height: profile.eye_height,
+            height: profile.height,
         },
     )?;
-    let next = stepped.state;
+    let mut next = stepped.state;
+    if kind == PassiveKind::Chicken && !next.on_ground && next.velocity[1] < 0.0 {
+        next.velocity[1] *= CHICKEN_SLOW_FALL_DAMPING;
+    }
     let finite = next
         .position
         .iter()
@@ -187,6 +199,7 @@ pub(super) fn advance_movement(
 struct GoalRequest<'a, 'view> {
     view: &'a AuthorityReadView<'view>,
     dimension: Dimension,
+    kind: PassiveKind,
     pose: Pose,
     feet: BlockPos,
     id: u64,
@@ -200,6 +213,7 @@ fn evaluate_goals(request: GoalRequest<'_, '_>) -> Result<(i8, bool, f32, f32), 
     let GoalRequest {
         view,
         dimension,
+        kind,
         pose,
         feet,
         id,
@@ -208,6 +222,8 @@ fn evaluate_goals(request: GoalRequest<'_, '_>) -> Result<(i8, bool, f32, f32), 
         players,
         aux,
     } = request;
+    let panic_speed_mult = kind.panic_speed_mult();
+    let tempt_speed_mult = kind.tempt_speed_mult();
     let hurt_active = aux
         .last_hurt_tick
         .is_some_and(|hurt| now >= hurt && now - hurt <= PANIC_HURT_WINDOW_TICKS);
@@ -229,7 +245,7 @@ fn evaluate_goals(request: GoalRequest<'_, '_>) -> Result<(i8, bool, f32, f32), 
         if let Some(target) = aux.panic_target {
             match steer_toward_block(view, dimension, pose, feet, target, false) {
                 StepPlan::Walk { yaw, jump } => {
-                    return Ok((1, jump, yaw, PANIC_SPEED_MULT));
+                    return Ok((1, jump, yaw, panic_speed_mult));
                 }
                 StepPlan::Blocked => {
                     aux.panic_target = None;
@@ -237,14 +253,16 @@ fn evaluate_goals(request: GoalRequest<'_, '_>) -> Result<(i8, bool, f32, f32), 
             }
         }
         if hurt_active {
-            return Ok((0, false, pose.yaw, PANIC_SPEED_MULT));
+            return Ok((0, false, pose.yaw, panic_speed_mult));
         }
     }
 
     if aux.tempt_calm_down > 0 {
         aux.tempt_calm_down -= 1;
         aux.tempting = false;
-    } else if let Some((target_pos, dist_sq)) = tempt_target(players, dimension, pose.position) {
+    } else if let Some((target_pos, dist_sq)) =
+        tempt_target(players, dimension, pose.position, kind.tempt_item())
+    {
         aux.tempting = true;
         aux.stroll_target = None;
         aux.no_action_ticks = 0;
@@ -257,10 +275,10 @@ fn evaluate_goals(request: GoalRequest<'_, '_>) -> Result<(i8, bool, f32, f32), 
             pose.yaw
         };
         if dist_sq < TEMPT_STOP_SQ {
-            return Ok((0, false, next_yaw, TEMPT_SPEED_MULT));
+            return Ok((0, false, next_yaw, tempt_speed_mult));
         }
         let jump = should_jump_ahead(view, dimension, pose, feet, dx, dz);
-        return Ok((1, jump, next_yaw, TEMPT_SPEED_MULT));
+        return Ok((1, jump, next_yaw, tempt_speed_mult));
     } else if aux.tempting {
         aux.tempting = false;
         aux.tempt_calm_down = TEMPT_CALM_DOWN_TICKS;

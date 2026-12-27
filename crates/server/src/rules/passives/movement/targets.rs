@@ -11,7 +11,7 @@ pub(in crate::rules::passives) struct PassivePlayerFact {
     pub(in crate::rules::passives) dimension: Dimension,
     pub(in crate::rules::passives) position: [f32; 3],
     pub(in crate::rules::passives) alive: bool,
-    pub(in crate::rules::passives) holding_wheat: bool,
+    pub(in crate::rules::passives) held_item: u16,
 }
 
 pub(in crate::rules::passives) fn collect_passive_players(
@@ -23,15 +23,15 @@ pub(in crate::rules::passives) fn collect_passive_players(
             let ActorKey::Player(session) = actor.key else {
                 return None;
             };
-            let holding_wheat = view.inventory(actor.key).is_some_and(|inventory| {
-                inventory.slots[usize::from(inventory.selected.get())].item == ITEM_WHEAT
+            let held_item = view.inventory(actor.key).map_or(0, |inventory| {
+                inventory.slots[usize::from(inventory.selected.get())].item
             });
             Some(PassivePlayerFact {
                 session,
                 dimension: actor.dimension,
                 position: actor.motion.position().get(),
                 alive: actor.survival.health() != 0,
-                holding_wheat,
+                held_item,
             })
         })
         .collect();
@@ -62,10 +62,11 @@ pub(super) fn tempt_target(
     players: &[PassivePlayerFact],
     dimension: Dimension,
     position: [f32; 3],
+    wanted_item: u16,
 ) -> Option<([f32; 3], f32)> {
     let mut best: Option<([f32; 3], f32)> = None;
     for player in players {
-        if !player.alive || !player.holding_wheat || player.dimension != dimension {
+        if !player.alive || player.held_item != wanted_item || player.dimension != dimension {
             continue;
         }
         let dist_sq = distance_sq_3d(position, player.position);

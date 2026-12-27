@@ -2257,11 +2257,13 @@ fn player_state_round_trip_preserves_golden_bytes() {
         0,
         0,
         0,
+        0,
+        0,
     )
     .expect("active player state");
     let payload = active.encode().expect("encode active");
     assert_eq!(protocol::PlayerState::PACKET_ID, 3);
-    assert_eq!(payload.len(), 98);
+    assert_eq!(payload.len(), 100);
     assert_eq!(&payload[52..56], &[0x00, 0x00, 0x00, 0x01]);
     assert_eq!(&payload[56..60], &[0x01, 0x00, 0x00, 0x00]);
     assert_eq!(&payload[60..64], &[0x02, 0x00, 0x00, 0x00]);
@@ -2307,10 +2309,12 @@ fn player_state_round_trip_preserves_golden_bytes() {
         0,
         0,
         0,
+        0,
+        0,
     )
     .expect("drowned player state");
     let payload = drowned.encode().expect("encode drowned");
-    assert_eq!(payload.len(), 98);
+    assert_eq!(payload.len(), 100);
     assert_eq!(&payload[74..76], &[0x01, 0x01]);
     assert_eq!(&payload[78..80], &[0x01, 0x01]);
     assert_eq!(
@@ -2349,11 +2353,15 @@ fn player_state_round_trip_preserves_golden_bytes() {
         0,
         0,
         5,
+        32,
+        140,
     )
     .expect("seasonal player state");
     let payload = seasonal.encode().expect("encode seasonal");
-    assert_eq!(payload.len(), 98);
+    assert_eq!(payload.len(), 100);
     assert_eq!(payload[97], 5);
+    assert_eq!(payload[98], 32);
+    assert_eq!(payload[99], 140);
     assert_eq!(payload[76], 12);
     assert_eq!(payload[88], protocol::WEATHER_RAIN);
     assert_eq!(payload[89], protocol::SEASON_AUTUMN);
@@ -2399,6 +2407,8 @@ fn player_state_rejects_out_of_range_fields_and_malformed_payload() {
         0,
         0,
         0,
+        32,
+        140,
     )
     .expect("active player state");
 
@@ -2416,6 +2426,10 @@ fn player_state_rejects_out_of_range_fields_and_malformed_payload() {
     bad_season.season = 4;
     let mut bad_armor = active.clone();
     bad_armor.armor_points = 21;
+    let mut bad_attack_ticker = active.clone();
+    bad_attack_ticker.attack_ticker = 33;
+    let mut bad_freeze_ticks = active.clone();
+    bad_freeze_ticks.freeze_ticks = 141;
     let mut bad_position = active.clone();
     bad_position.position = [f32::NAN, 0.0, 0.0];
     let mut bad_yaw = active.clone();
@@ -2428,6 +2442,8 @@ fn player_state_rejects_out_of_range_fields_and_malformed_payload() {
         bad_weather,
         bad_season,
         bad_armor,
+        bad_attack_ticker,
+        bad_freeze_ticks,
         bad_position,
         bad_yaw,
     ] {
@@ -3238,20 +3254,22 @@ fn passive_spawn_round_trip_preserves_batch_bytes() {
                 position: [2.5, 1.0, -3.25],
                 yaw: 1.25,
                 health: 14,
+                kind: protocol::PASSIVE_KIND_COW,
             },
             protocol::PassiveSpawnRecord {
                 id: passive_id(9),
                 dimension: domain::Dimension::OVERWORLD,
                 position: [-8.5, 65.5, 12.75],
                 yaw: -2.5,
-                health: 20,
+                health: 4,
+                kind: protocol::PASSIVE_KIND_CHICKEN,
             },
         ],
     )
     .expect("spawn");
     let payload = spawn.encode().expect("encode");
     assert_eq!(protocol::PassiveSpawn::PACKET_ID, 26);
-    assert_eq!(payload.len(), 8 + 1 + 2 * 29);
+    assert_eq!(payload.len(), 8 + 1 + 2 * 30);
     assert_eq!(&payload[..8], &0x0102_0304_0506_0708u64.to_le_bytes());
     assert_eq!(payload[8], 2);
     assert_eq!(&payload[9..17], &[0x07, 0, 0, 0, 0, 0, 0, 0]);
@@ -3259,8 +3277,10 @@ fn passive_spawn_round_trip_preserves_batch_bytes() {
     assert_eq!(&payload[21..25], &[0x00, 0x00, 0x20, 0x40]);
     assert_eq!(&payload[33..37], &[0x00, 0x00, 0xa0, 0x3f]);
     assert_eq!(payload[37], 14);
-    assert_eq!(&payload[38..46], &[0x09, 0, 0, 0, 0, 0, 0, 0]);
-    assert_eq!(payload[66], 20);
+    assert_eq!(payload[38], protocol::PASSIVE_KIND_COW);
+    assert_eq!(&payload[39..47], &[0x09, 0, 0, 0, 0, 0, 0, 0]);
+    assert_eq!(payload[67], 4);
+    assert_eq!(payload[68], protocol::PASSIVE_KIND_CHICKEN);
     assert_eq!(
         protocol::PassiveSpawn::decode(&payload).expect("decode"),
         spawn
@@ -3275,6 +3295,7 @@ fn passive_spawn_rejects_invalid_records_and_malformed_payload() {
         position: [1.0, 2.0, 3.0],
         yaw: 0.5,
         health: 10,
+        kind: protocol::PASSIVE_KIND_COW,
     };
 
     let mut foreign = record;
@@ -3285,7 +3306,9 @@ fn passive_spawn_rejects_invalid_records_and_malformed_payload() {
     over_health.health = 21;
     let mut bad_yaw = record;
     bad_yaw.yaw = f32::NAN;
-    for bad in [foreign, bad_health, over_health, bad_yaw] {
+    let mut bad_kind = record;
+    bad_kind.kind = 2;
+    for bad in [foreign, bad_health, over_health, bad_yaw, bad_kind] {
         assert!(
             protocol::PassiveSpawn::new(1, vec![bad]).is_err(),
             "accepted invalid passive spawn record"
@@ -3304,7 +3327,7 @@ fn passive_spawn_rejects_invalid_records_and_malformed_payload() {
         "rejected a full passive spawn batch"
     );
     let mut zero_id = vec![0, 0, 0, 0, 0, 0, 0, 0, 0x01];
-    zero_id.extend_from_slice(&[0u8; 29]);
+    zero_id.extend_from_slice(&[0u8; 30]);
     assert_eq!(
         protocol::PassiveSpawn::decode(&zero_id),
         Err(protocol::ProtocolError::InvalidIdentity)

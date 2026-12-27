@@ -34,6 +34,8 @@ fn seed_parts() -> PlayerStateParts {
             hunger: 20,
             saturation_zero: false,
             armor_points: 20,
+            attack_ticker: 32,
+            freeze_ticks: 140,
         })
         .expect("the seed survival scalars sit at their published maxima"),
         world: WorldState::try_new(WorldStateParts {
@@ -68,6 +70,8 @@ fn event_player_seed_player_state_is_admitted_and_keeps_every_field() {
     assert_eq!(state.survival().hunger(), 20);
     assert!(!state.survival().saturation_zero());
     assert_eq!(state.survival().armor_points(), 20);
+    assert_eq!(state.survival().attack_ticker(), 32);
+    assert_eq!(state.survival().freeze_ticks(), 140);
     assert_eq!(state.world().day_phase_offset(), 23999);
     assert_eq!(state.world().world_time_ticks(), 0);
     assert_eq!(state.world().weather(), Weather::Clear);
@@ -119,56 +123,42 @@ fn event_player_player_state_carries_no_inventory_or_equipped_armor() {
 
 #[test]
 fn event_player_survival_limits_reject_each_maximum_plus_one() {
-    let admitted = SurvivalState::try_new(SurvivalStateParts {
+    let base = SurvivalStateParts {
         health: 20,
         oxygen: 300,
         hunger: 20,
-        saturation_zero: true,
+        saturation_zero: false,
         armor_points: 20,
+        attack_ticker: 32,
+        freeze_ticks: 140,
+    };
+    let admitted = SurvivalState::try_new(SurvivalStateParts {
+        saturation_zero: true,
+        ..base
     })
-    .expect("the four maxima are inside the published limits");
+    .expect("the six maxima are inside the published limits");
     assert!(admitted.saturation_zero());
+    assert_eq!(admitted.attack_ticker(), 32);
+    assert_eq!(admitted.freeze_ticks(), 140);
 
     for parts in [
-        SurvivalStateParts {
-            health: 21,
-            ..SurvivalStateParts {
-                health: 20,
-                oxygen: 300,
-                hunger: 20,
-                saturation_zero: false,
-                armor_points: 20,
-            }
-        },
+        SurvivalStateParts { health: 21, ..base },
         SurvivalStateParts {
             oxygen: 301,
-            ..SurvivalStateParts {
-                health: 20,
-                oxygen: 300,
-                hunger: 20,
-                saturation_zero: false,
-                armor_points: 20,
-            }
+            ..base
         },
-        SurvivalStateParts {
-            hunger: 21,
-            ..SurvivalStateParts {
-                health: 20,
-                oxygen: 300,
-                hunger: 20,
-                saturation_zero: false,
-                armor_points: 20,
-            }
-        },
+        SurvivalStateParts { hunger: 21, ..base },
         SurvivalStateParts {
             armor_points: 21,
-            ..SurvivalStateParts {
-                health: 20,
-                oxygen: 300,
-                hunger: 20,
-                saturation_zero: false,
-                armor_points: 20,
-            }
+            ..base
+        },
+        SurvivalStateParts {
+            attack_ticker: 33,
+            ..base
+        },
+        SurvivalStateParts {
+            freeze_ticks: 141,
+            ..base
         },
     ] {
         assert_eq!(

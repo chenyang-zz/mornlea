@@ -1,6 +1,7 @@
 use super::*;
 
 const PASSIVE_SPAWN_SALT: u64 = 0x5041_5353_5350_574E;
+const PASSIVE_KIND_SALT: u64 = 0x5041_5353_4B49_4E44;
 const SPAWN_MIN_DISTANCE_SQ: f32 = 24.0 * 24.0;
 const SPAWN_MAX_DISTANCE_SQ: f32 = 128.0 * 128.0;
 const SPAWN_CHUNK_DISTANCE_SQ: f64 = 128.0 * 128.0;
@@ -68,7 +69,7 @@ pub(super) fn advance_spawn(
     let anchor_cx = i64::from(anchor_cell.x() >> 4);
     let anchor_cz = i64::from(anchor_cell.z() >> 4);
 
-    let (base_x, base_z, cap, mut walk_hash) = {
+    let (base_x, base_z, cap, kind, mut walk_hash) = {
         let view = ctx.read();
         let mut spawnable_chunks = 0usize;
         for key in view.ready_chunk_keys() {
@@ -129,9 +130,15 @@ pub(super) fn advance_spawn(
             .checked_mul(16)
             .and_then(|base| base.checked_add(rz))
             .ok_or(ServerError::InvalidInput { field: "actor" })?;
-        (x, z, cap, splitmix64(h1))
+        let kind = if splitmix64(h1 ^ PASSIVE_KIND_SALT) & 1 == 0 {
+            PassiveKind::Cow
+        } else {
+            PassiveKind::Chicken
+        };
+        (x, z, cap, kind, splitmix64(h1))
     };
 
+    let profile = kind.profile();
     let remaining = cap.saturating_sub(keys.len());
     let desired_pack = (1 + (walk_hash % MAX_PACK_SIZE) as usize).min(remaining);
 
@@ -142,6 +149,7 @@ pub(super) fn advance_spawn(
             &view,
             &overworld_players,
             &mut light_scratch,
+            profile,
             base_x,
             base_z,
         )?
@@ -175,8 +183,14 @@ pub(super) fn advance_spawn(
             let dz = (r3 % 6) as i32 - (r4 % 6) as i32;
             cur_x = cur_x.saturating_add(dx);
             cur_z = cur_z.saturating_add(dz);
-            let Some((y, pos)) =
-                validate_spawn_column(&view, &overworld_players, &mut light_scratch, cur_x, cur_z)?
+            let Some((y, pos)) = validate_spawn_column(
+                &view,
+                &overworld_players,
+                &mut light_scratch,
+                profile,
+                cur_x,
+                cur_z,
+            )?
             else {
                 continue;
             };
@@ -206,6 +220,7 @@ pub(super) fn advance_spawn(
         insert_spawn(
             ctx,
             id,
+            kind,
             Dimension::OVERWORLD,
             candidate,
             report,
@@ -221,10 +236,11 @@ fn validate_spawn_column(
     view: &AuthorityReadView<'_>,
     overworld_players: &[PassivePlayerFact],
     light_scratch: &mut crate::rules::mobs::light::MobLightScratch,
+    profile: &MobProfile,
     x: i32,
     z: i32,
 ) -> Result<Option<(i32, [f32; 3])>, ServerError> {
-    let Some(y) = find_animal_spawn_y(view, Dimension::OVERWORLD, x, z) else {
+    let Some(y) = find_animal_spawn_y(view, Dimension::OVERWORLD, profile, x, z) else {
         return Ok(None);
     };
     let candidate = [x as f32 + 0.5, y as f32, z as f32 + 0.5];
@@ -258,6 +274,7 @@ fn validate_spawn_column(
 fn find_animal_spawn_y(
     view: &AuthorityReadView<'_>,
     dimension: Dimension,
+    profile: &MobProfile,
     x: i32,
     z: i32,
 ) -> Option<i32> {
@@ -267,13 +284,14 @@ fn find_animal_spawn_y(
     if max_y < min_y {
         return None;
     }
+    let needs_head = profile.height > 1.0;
     let mut head = view.block(dimension, BlockPos::new(x, max_y + 1, z))?;
     let mut feet = view.block(dimension, BlockPos::new(x, max_y, z))?;
     for y in (min_y..=max_y).rev() {
         let below = view.block(dimension, BlockPos::new(x, y - 1, z))?;
         if is_animal_spawn_surface(below)
             && is_valid_mob_spawn_clearance(feet)
-            && is_valid_mob_spawn_clearance(head)
+            && (!needs_head || is_valid_mob_spawn_clearance(head))
         {
             return Some(y);
         }
@@ -328,12 +346,14 @@ fn candidate_hash(seed: i64, tick: u64, x: i32, y: i32, z: i32, member: u64) -> 
 fn insert_spawn(
     ctx: &mut TickContext<'_>,
     id: domain::PassiveId,
+    kind: PassiveKind,
     dimension: Dimension,
     candidate: [f32; 3],
     report: &mut PhaseReport,
     snow: Option<&mut PassiveSnowBook>,
 ) -> Result<(), ServerError> {
-    let wire_health = domain::survival::health_to_wire(COW_PROFILE.max_health);
+    let profile = kind.profile();
+    let wire_health = domain::survival::health_to_wire(profile.max_health);
     let record = ActorRecord::try_new(
         ActorKey::Passive(id),
         ActorLifecycle::Active,
@@ -356,6 +376,8 @@ fn insert_spawn(
             hunger: 20,
             saturation_zero: false,
             armor_points: 0,
+            attack_ticker: domain::combat::MAX_ATTACK_TICKER,
+            freeze_ticks: 0,
         })
         .map_err(|_| ServerError::Internal {
             invariant: "passive spawn staging",
@@ -367,7 +389,8 @@ fn insert_spawn(
             velocity: [0.0; 3],
             on_ground: true,
             yaw: 0.0,
-            health: COW_PROFILE.max_health,
+            health: profile.max_health,
+            kind: kind.to_wire(),
         }),
     )
     .map_err(|_| ServerError::Internal {

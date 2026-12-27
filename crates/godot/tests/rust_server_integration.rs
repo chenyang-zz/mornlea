@@ -836,6 +836,8 @@ fn correction_and_audio(tcp: bool) {
             hunger: 20,
             saturation_zero: false,
             armor_points: 0,
+            attack_ticker: 32,
+            freeze_ticks: 0,
         })
         .unwrap();
         ctx.stage(RuleEffect::Actor(actor)).unwrap();

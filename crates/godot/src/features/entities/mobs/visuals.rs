@@ -6,6 +6,9 @@ use crate::features::entities::interpolate::{
     add_box_part, add_pivot, make_box_mesh, make_emissive_material, make_material,
 };
 
+mod passives;
+use passives::{PassiveAssets, PassiveSlotNode};
+
 struct HumanoidPalette {
     body: Gd<StandardMaterial3D>,
     limbs: Gd<StandardMaterial3D>,
@@ -62,10 +65,7 @@ struct MobSharedAssets {
     hit_flash: Gd<StandardMaterial3D>,
     nightwalker: HumanoidPalette,
     bone_thrower: HumanoidPalette,
-    cow_hide: Gd<StandardMaterial3D>,
-    cow_spot: Gd<StandardMaterial3D>,
-    cow_horn: Gd<StandardMaterial3D>,
-    cow_meshes: [Gd<BoxMesh>; 6],
+    passives: PassiveAssets,
 }
 
 impl MobSharedAssets {
@@ -100,27 +100,17 @@ impl MobSharedAssets {
                     make_material(0.44, 0.28, 0.14, 0.82),
                 )),
             },
-            cow_hide: make_material(0.36, 0.24, 0.16, 0.88),
-            cow_spot: make_material(0.90, 0.88, 0.83, 0.86),
-            cow_horn: make_material(0.76, 0.72, 0.66, 0.78),
-            cow_meshes: [
-                make_box_mesh(0.20, 0.48, 0.20),
-                make_box_mesh(0.76, 0.68, 1.12),
-                make_box_mesh(0.78, 0.34, 0.42),
-                make_box_mesh(0.78, 0.24, 0.30),
-                make_box_mesh(0.48, 0.48, 0.46),
-                make_box_mesh(0.08, 0.16, 0.08),
-            ],
+            passives: PassiveAssets::new(),
         }
     }
 }
 
-struct FlashPart {
+pub(super) struct FlashPart {
     mesh: Gd<MeshInstance3D>,
     base_material: Gd<StandardMaterial3D>,
 }
 
-fn push_part(
+pub(super) fn push_part(
     parent: &mut Node3D,
     name: &str,
     mesh: &Gd<BoxMesh>,
@@ -143,7 +133,7 @@ fn push_part(
     }
 }
 
-fn apply_flash(
+pub(super) fn apply_flash(
     parts: &mut [FlashPart],
     flashing: &mut bool,
     want_flash: bool,
@@ -263,62 +253,12 @@ struct HostileSlotNode {
     bone_thrower: Option<HumanoidRig>,
 }
 
-struct CattleSlotNode {
-    root: Gd<Node3D>,
-    legs: [Gd<Node3D>; 4],
-    parts: Vec<FlashPart>,
-    flashing: bool,
-}
-
-impl CattleSlotNode {
-    fn build(parent: &mut Node3D, slot: usize, a: &MobSharedAssets) -> Self {
-        let mut root = add_pivot(parent, &format!("Passive{slot}"), Vector3::ZERO);
-        let mut parts = Vec::with_capacity(8);
-        let coords = [
-            ("FrontLeft", -0.26, -0.40),
-            ("FrontRight", 0.26, -0.40),
-            ("BackLeft", -0.26, 0.40),
-            ("BackRight", 0.26, 0.40),
-        ];
-        let legs = coords.map(|(name, lx, lz)| {
-            let mut pivot = add_pivot(&mut root, name, Vector3::new(lx, 0.48, lz));
-            push_part(
-                &mut pivot,
-                "Mesh",
-                &a.cow_meshes[0],
-                &a.cow_hide,
-                [0.0, -0.24, 0.0],
-                Some(&mut parts),
-            );
-            pivot
-        });
-        let body_parts = [
-            ("Body", 1, &a.cow_hide, [0.0, 0.82, 0.0], true),
-            ("SpotFront", 2, &a.cow_spot, [0.0, 0.90, -0.10], true),
-            ("SpotBack", 3, &a.cow_spot, [0.0, 0.72, 0.30], true),
-            ("Head", 4, &a.cow_hide, [0.0, 1.14, -0.68], true),
-            ("LeftHorn", 5, &a.cow_horn, [-0.22, 1.34, -0.66], false),
-            ("RightHorn", 5, &a.cow_horn, [0.22, 1.34, -0.66], false),
-        ];
-        for (name, mesh_idx, mat, pos, flashable) in body_parts {
-            let sink = if flashable { Some(&mut parts) } else { None };
-            push_part(&mut root, name, &a.cow_meshes[mesh_idx], mat, pos, sink);
-        }
-        Self {
-            root,
-            legs,
-            parts,
-            flashing: false,
-        }
-    }
-}
-
 pub(crate) struct MobVisuals {
     hostile_root: Gd<Node3D>,
     passive_root: Gd<Node3D>,
     assets: MobSharedAssets,
     hostile_slots: Vec<Option<HostileSlotNode>>,
-    passive_slots: Vec<Option<CattleSlotNode>>,
+    passive_slots: Vec<Option<PassiveSlotNode>>,
 }
 
 impl MobVisuals {
@@ -423,22 +363,17 @@ impl MobVisuals {
                 }
                 continue;
             };
-            let node = self.passive_slots[slot_idx].get_or_insert_with(|| {
-                CattleSlotNode::build(&mut self.passive_root, slot_idx, &self.assets)
-            });
+            let node = self.passive_slots[slot_idx]
+                .get_or_insert_with(|| PassiveSlotNode::new(&mut self.passive_root, slot_idx));
             let p = entry.pose.current_pos;
             node.root.set_position(Vector3::new(p[0], p[1], p[2]));
             node.root
                 .set_rotation(Vector3::new(0.0, entry.pose.current_yaw, 0.0));
-            let swing = entry.pose.limb_swing_angle();
-            node.legs[0].set_rotation(Vector3::new(swing, 0.0, 0.0));
-            node.legs[3].set_rotation(Vector3::new(swing, 0.0, 0.0));
-            node.legs[1].set_rotation(Vector3::new(-swing, 0.0, 0.0));
-            node.legs[2].set_rotation(Vector3::new(-swing, 0.0, 0.0));
-            apply_flash(
-                &mut node.parts,
-                &mut node.flashing,
+            node.sync_archetype(
+                entry.archetype,
+                entry.pose.limb_swing_angle(),
                 entry.pose.hit_flash_active(),
+                &self.assets.passives,
                 &self.assets.hit_flash,
             );
             node.root.set_visible(true);

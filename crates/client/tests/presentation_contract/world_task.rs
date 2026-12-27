@@ -125,6 +125,8 @@ fn player_event(tick: u64) -> Event {
             hunger: 20,
             saturation_zero: false,
             armor_points: 15,
+            attack_ticker: 32,
+            freeze_ticks: 0,
         })
         .expect("checked survival fixture"),
         world: WorldState::try_new(WorldStateParts {

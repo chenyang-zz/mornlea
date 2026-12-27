@@ -1907,6 +1907,8 @@ fn ordinary_tick_selects_companion_before_acquire_and_moves_player_after_install
             hunger: 20,
             saturation_zero: false,
             armor_points: 0,
+            attack_ticker: 32,
+            freeze_ticks: 0,
         })
         .unwrap(),
         ActorBody::Companion(storage::CompanionBody {

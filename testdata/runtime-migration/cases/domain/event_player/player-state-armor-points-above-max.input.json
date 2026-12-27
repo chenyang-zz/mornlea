@@ -38,5 +38,7 @@
   "season": 0,
   "season_progress": 255,
   "temperature": -128,
-  "armor_points": 21
+  "armor_points": 21,
+  "attack_ticker": 0,
+  "freeze_ticks": 0
 }

@@ -249,6 +249,8 @@ pub(super) fn survival_with_health(
         hunger: previous.hunger(),
         saturation_zero: previous.saturation_zero(),
         armor_points,
+        attack_ticker: previous.attack_ticker(),
+        freeze_ticks: previous.freeze_ticks(),
     })
     .map_err(|_| target_error())
 }

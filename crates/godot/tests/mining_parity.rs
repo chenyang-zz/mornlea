@@ -138,6 +138,8 @@ fn client_base(pos: [f32; 3], yaw: f32, pitch: f32, on_ground: bool) -> PlayerSt
             hunger: 20,
             saturation_zero: false,
             armor_points: 0,
+            attack_ticker: 32,
+            freeze_ticks: 0,
         })
         .unwrap(),
         world: WorldState::try_new(WorldStateParts {
@@ -196,6 +198,8 @@ fn setup_server_player(
                 hunger: 20,
                 saturation_zero: false,
                 armor_points: 0,
+                attack_ticker: 32,
+                freeze_ticks: 0,
             })
             .unwrap(),
             ActorBody::Player(PlayerSave {
@@ -727,6 +731,8 @@ fn parity_companion_clears_both_door_halves() {
                 hunger: 20,
                 saturation_zero: false,
                 armor_points: 0,
+                attack_ticker: 32,
+                freeze_ticks: 0,
             })
             .unwrap(),
             ActorBody::Companion(CompanionBody {

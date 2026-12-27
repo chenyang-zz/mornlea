@@ -30,7 +30,7 @@ use crate::rules::{combat, inventory};
 
 const MAX_ACTORS: usize = 104;
 const MAX_INTENTS: usize = 72;
-const REACH: f32 = 3.0;
+const REACH: f32 = domain::combat::MELEE_REACH;
 #[cfg(test)]
 const WALKER_KIND: u8 = 0;
 

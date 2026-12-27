@@ -3,8 +3,8 @@ use godot::prelude::*;
 
 const MAX_HEALTH: u8 = 60;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum HeartKind {
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::hud) enum HeartKind {
     Normal,
     Poisoned,
     Withered,
@@ -37,7 +37,7 @@ pub(in crate::hud) struct Vitals {
     pub(in crate::hud) max_air: u16,
     pub(in crate::hud) max_health: u8,
     pub(super) absorption: u8,
-    pub(super) heart: HeartKind,
+    pub(in crate::hud) heart: HeartKind,
     pub(super) hardcore: bool,
     pub(super) regeneration: bool,
     pub(super) hunger_effect: bool,

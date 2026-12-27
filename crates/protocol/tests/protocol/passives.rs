@@ -2,8 +2,9 @@ use domain::PassiveId;
 use protocol::{
     MAX_PASSIVE_RECORDS, MAX_PASSIVE_SPAWN_RECORDS, MAX_PASSIVE_STATE_RECORDS,
     PASSIVE_DESPAWN_DIED, PASSIVE_DESPAWN_VANISHED, PASSIVE_DESPAWN_WIRE_BYTES,
-    PASSIVE_SPAWN_WIRE_BYTES, PASSIVE_STATE_WIRE_BYTES, PassiveDespawn, PassiveDespawnRecord,
-    PassiveSpawn, PassiveSpawnRecord, PassiveState, PassiveStateRecord, ProtocolError,
+    PASSIVE_KIND_CHICKEN, PASSIVE_KIND_COW, PASSIVE_SPAWN_WIRE_BYTES, PASSIVE_STATE_WIRE_BYTES,
+    PassiveDespawn, PassiveDespawnRecord, PassiveSpawn, PassiveSpawnRecord, PassiveState,
+    PassiveStateRecord, ProtocolError,
 };
 
 use crate::support::{
@@ -13,12 +14,12 @@ use crate::support::{
 
 const SENTINEL: u8 = 0xa5;
 
-const PASSIVE_SPAWN_WIRE: [u8; 67] = [
+const PASSIVE_SPAWN_WIRE: [u8; 69] = [
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x80, 0x00, 0x00, 0x80, 0x3f, 0x00, 0x00, 0x00,
-    0x40, 0x00, 0x00, 0x00, 0x00, 0x01, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
-    0x00, 0x00, 0x00, 0x00, 0x40, 0x40, 0x00, 0x00, 0x80, 0x40, 0x00, 0x00, 0xa0, 0x40, 0x00, 0x00,
-    0x20, 0xc0, 0x14,
+    0x40, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x40, 0x40, 0x00, 0x00, 0x80, 0x40, 0x00, 0x00, 0xa0, 0x40, 0x00,
+    0x00, 0x20, 0xc0, 0x14, 0x01,
 ];
 
 const PASSIVE_STATE_WIRE: [u8; 83] = [
@@ -46,6 +47,7 @@ fn spawn_record_one() -> PassiveSpawnRecord {
         position: [-0.0, 1.0, 2.0],
         yaw: 0.0,
         health: 1,
+        kind: PASSIVE_KIND_COW,
     }
 }
 
@@ -56,6 +58,7 @@ fn spawn_record_two() -> PassiveSpawnRecord {
         position: [3.0, 4.0, 5.0],
         yaw: -2.5,
         health: 20,
+        kind: PASSIVE_KIND_CHICKEN,
     }
 }
 
@@ -148,6 +151,7 @@ fn passive_spawn_bytes(tick: u64, records: &[PassiveSpawnRecord]) -> Vec<u8> {
         }
         wire.extend_from_slice(&record.yaw.to_bits().to_le_bytes());
         wire.push(record.health);
+        wire.push(record.kind);
     }
     wire
 }
@@ -209,7 +213,9 @@ fn passive_spawn_round_trips_through_the_fallible_surface() {
         assert_eq!(record.dimension, domain::Dimension::OVERWORLD);
     }
     assert_eq!(decoded.spawns[0].health, 1);
+    assert_eq!(decoded.spawns[0].kind, PASSIVE_KIND_COW);
     assert_eq!(decoded.spawns[1].health, 20);
+    assert_eq!(decoded.spawns[1].kind, PASSIVE_KIND_CHICKEN);
 }
 
 #[test]
@@ -267,25 +273,47 @@ fn passive_despawn_round_trips_through_the_fallible_surface() {
 }
 
 #[test]
-fn passive_spawn_omits_kind_and_state_omits_dimension() {
-    assert_eq!(PASSIVE_SPAWN_WIRE_BYTES, 8 + 4 + 12 + 4 + 1);
+fn passive_spawn_carries_kind_and_state_omits_dimension() {
+    assert_eq!(PASSIVE_SPAWN_WIRE_BYTES, 8 + 4 + 12 + 4 + 1 + 1);
     assert_eq!(PASSIVE_STATE_WIRE_BYTES, 8 + 12 + 12 + 4 + 1);
     assert_eq!(PASSIVE_DESPAWN_WIRE_BYTES, 8 + 1);
     assert_eq!(
         PASSIVE_STATE_WIRE_BYTES - PASSIVE_SPAWN_WIRE_BYTES,
-        8,
-        "the state record is the spawn record minus the dimension word plus the velocity words, with no kind byte on either"
+        7,
+        "the state record omits dimension and kind while carrying velocity"
     );
 
     assert_eq!(&PASSIVE_SPAWN_WIRE[17..21], &[0x00, 0x00, 0x00, 0x00]);
-    assert_eq!(PASSIVE_SPAWN_WIRE.len(), 9 + 2 * 29);
-    assert_eq!(PASSIVE_SPAWN_WIRE[9 + 29 - 1], 0x01);
+    assert_eq!(PASSIVE_SPAWN_WIRE.len(), 9 + 2 * 30);
+    assert_eq!(PASSIVE_SPAWN_WIRE[9 + 30 - 2], 0x01);
+    assert_eq!(PASSIVE_SPAWN_WIRE[9 + 30 - 1], PASSIVE_KIND_COW);
+    assert_eq!(PASSIVE_SPAWN_WIRE[9 + 2 * 30 - 1], PASSIVE_KIND_CHICKEN);
     assert_eq!(&PASSIVE_STATE_WIRE[17..21], &[0x00, 0x00, 0x00, 0x80]);
     assert_eq!(PASSIVE_STATE_WIRE.len(), 9 + 2 * 37);
     assert_eq!(PASSIVE_STATE_WIRE[9 + 37 - 1], 0x0d);
     assert_eq!(PASSIVE_DESPAWN_WIRE.len(), 9 + 2 * 9);
     assert_eq!(PASSIVE_DESPAWN_WIRE[9 + 9 - 1], 0x00);
     assert_eq!(PASSIVE_DESPAWN_WIRE[18 + 9 - 1], 0x01);
+}
+
+#[test]
+fn passive_spawn_kind_is_a_closed_pair() {
+    for kind in [PASSIVE_KIND_COW, PASSIVE_KIND_CHICKEN] {
+        let mut record = spawn_record_one();
+        record.kind = kind;
+        assert!(PassiveSpawn::new(0, vec![record]).is_ok());
+    }
+    for kind in [2u8, 0xff] {
+        let mut record = spawn_record_one();
+        record.kind = kind;
+        assert_eq!(
+            PassiveSpawn::new(0, vec![record]),
+            Err(ProtocolError::InvalidEnum)
+        );
+    }
+    let mut wire = PASSIVE_SPAWN_WIRE;
+    wire[9 + 30 - 1] = 2;
+    assert_eq!(PassiveSpawn::decode(&wire), Err(ProtocolError::InvalidEnum));
 }
 
 #[test]
@@ -348,7 +376,7 @@ fn passive_health_span_is_one_to_twenty() {
     }
 
     let mut spawn_health_zero = PASSIVE_SPAWN_WIRE;
-    spawn_health_zero[9 + 29 - 1] = 0;
+    spawn_health_zero[9 + 30 - 2] = 0;
     assert_eq!(
         PassiveSpawn::decode(&spawn_health_zero),
         Err(ProtocolError::InvalidRange)
@@ -470,7 +498,7 @@ fn passive_batches_admit_the_full_record_ceiling() {
         8 + 1 + MAX_PASSIVE_SPAWN_RECORDS as usize * PASSIVE_SPAWN_WIRE_BYTES
     );
     let spawn_wire = spawn.encode().expect("encode the full spawn batch");
-    assert_eq!(spawn_wire.len(), 9 + 64 * 29);
+    assert_eq!(spawn_wire.len(), 9 + 64 * 30);
     assert_eq!(
         PassiveSpawn::decode(&spawn_wire).expect("decode the full spawn batch"),
         spawn
@@ -505,7 +533,7 @@ fn passive_batches_admit_the_full_record_ceiling() {
     assert_eq!(MAX_PASSIVE_SPAWN_RECORDS, 64);
     assert_eq!(MAX_PASSIVE_STATE_RECORDS, 64);
     assert_eq!(MAX_PASSIVE_RECORDS, 64);
-    assert_eq!(protocol::PASSIVE_SPAWN_MAX_WIRE_BYTES, 9 + 64 * 29);
+    assert_eq!(protocol::PASSIVE_SPAWN_MAX_WIRE_BYTES, 9 + 64 * 30);
     assert_eq!(protocol::PASSIVE_STATE_MAX_WIRE_BYTES, 9 + 64 * 37);
     assert_eq!(protocol::PASSIVE_DESPAWN_MAX_WIRE_BYTES, 9 + 64 * 9);
 }

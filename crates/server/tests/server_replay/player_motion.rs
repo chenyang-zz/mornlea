@@ -121,6 +121,8 @@ fn player_actor(
             hunger: 20,
             saturation_zero: false,
             armor_points: 0,
+            attack_ticker: 32,
+            freeze_ticks: 0,
         })
         .expect("survival"),
         ActorBody::Player(player_body(position)),
@@ -1091,6 +1093,8 @@ fn with_hunger(mut actor: ActorRecord, hunger: u8) -> ActorRecord {
         hunger,
         saturation_zero: actor.survival.saturation_zero(),
         armor_points: actor.survival.armor_points(),
+        attack_ticker: 32,
+        freeze_ticks: 0,
     })
     .unwrap();
     let ActorBody::Player(body) = &mut actor.body else {

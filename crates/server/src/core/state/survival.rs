@@ -184,6 +184,8 @@ impl<'a> TickContext<'a> {
             hunger: 20,
             saturation_zero: false,
             armor_points: crate::rules::inventory::armor_points(&prepared.after.armor),
+            attack_ticker: domain::combat::MAX_ATTACK_TICKER,
+            freeze_ticks: 0,
         })
         .map_err(|_| refusal)?;
         let staging = ServerError::Internal {

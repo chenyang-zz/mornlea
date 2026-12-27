@@ -17,6 +17,7 @@
 #![deny(unsafe_code)]
 
 pub mod blocks;
+pub mod combat;
 mod event;
 mod identity;
 mod input;
@@ -41,8 +42,8 @@ pub use event::{
     ItemDropParts, ItemDropRemoves, ItemDropRemovesParts, ItemDropUpserts, ItemDropUpsertsParts,
     LocomotionState, LocomotionStateParts, MAX_NO_JUMP_DELAY, MAX_RESIDENT_PROJECTILES,
     MAX_SPRINT_TRIGGER, MiningState, MiningStateParts, MotionState, MotionStateParts,
-    PassiveDespawn, PassiveDespawnParts, PassiveDespawnReason, PassiveDespawnRecord, PassiveSpawn,
-    PassiveSpawnParts, PassiveSpawnRecord, PassiveSpawnRecordParts, PassiveState,
+    PassiveDespawn, PassiveDespawnParts, PassiveDespawnReason, PassiveDespawnRecord, PassiveKind,
+    PassiveSpawn, PassiveSpawnParts, PassiveSpawnRecord, PassiveSpawnRecordParts, PassiveState,
     PassiveStateParts, PassiveStateRecord, PassiveStateRecordParts, PlacementSuccess, PlayerPose,
     PlayerState, PlayerStateParts, ProjectileDespawn, ProjectileDespawnParts, ProjectileKind,
     ProjectileSpawn, ProjectileSpawnParts, ProjectileSpawnRecord, ProjectileSpawnRecordParts,

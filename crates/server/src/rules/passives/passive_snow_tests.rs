@@ -1,4 +1,5 @@
 use super::*;
+use crate::rules::mobs::COW_PROFILE;
 
 fn id(value: u64) -> domain::PassiveId {
     domain::PassiveId::try_new(value).unwrap()
@@ -245,6 +246,8 @@ fn runtimeless_admission_resets_tracker_and_keeps_pending() {
             hunger: 20,
             saturation_zero: false,
             armor_points: 0,
+            attack_ticker: 32,
+            freeze_ticks: 0,
         })
         .unwrap(),
         ActorBody::Passive(PassiveMob {
@@ -255,6 +258,7 @@ fn runtimeless_admission_resets_tracker_and_keeps_pending() {
             on_ground: true,
             yaw: 0.0,
             health: COW_PROFILE.max_health,
+            kind: 0,
         }),
     )
     .unwrap();

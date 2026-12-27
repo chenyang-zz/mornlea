@@ -2,7 +2,8 @@ use domain::blocks::{
     AIR, BEDROCK, DIRT, GLASS, GRASS, LEAVES, LIGHT_BLOCK, STONE, TORCH_STANDING, WATER_SOURCE,
 };
 use domain::items::{
-    ITEM_ARROW, ITEM_BONE, ITEM_BOW, ITEM_RAW_BEEF, ITEM_ROTTEN_FLESH, ITEM_WHEAT,
+    ITEM_ARROW, ITEM_BONE, ITEM_BOW, ITEM_FEATHER, ITEM_RAW_BEEF, ITEM_ROTTEN_FLESH, ITEM_WHEAT,
+    ITEM_WHEAT_SEEDS,
 };
 use domain::{
     BlockPos, ChunkPos, Dimension, Event, FiniteVec3, HeldActions, HostileId, LookAngles,
@@ -127,6 +128,8 @@ fn player_actor(session: SessionKey, tag: u8, position: [f32; 3]) -> ActorRecord
             hunger: 20,
             saturation_zero: false,
             armor_points: 0,
+            attack_ticker: 32,
+            freeze_ticks: 0,
         })
         .expect("survival"),
         ActorBody::Player(body),
@@ -175,6 +178,8 @@ fn hostile_actor(
             hunger: 20,
             saturation_zero: false,
             armor_points: 0,
+            attack_ticker: 32,
+            freeze_ticks: 0,
         })
         .expect("survival"),
         ActorBody::Hostile(body),
@@ -1395,6 +1400,14 @@ fn hostile_loot_matches_horizon_zombie_and_skeleton_tables() {
 }
 
 fn passive_actor(id: u64, position: [f32; 3], health: f32) -> ActorRecord {
+    passive_actor_with_kind(id, position, health, 0)
+}
+
+fn chicken_actor(id: u64, position: [f32; 3], health: f32) -> ActorRecord {
+    passive_actor_with_kind(id, position, health, 1)
+}
+
+fn passive_actor_with_kind(id: u64, position: [f32; 3], health: f32, kind: u8) -> ActorRecord {
     let body = PassiveMob {
         id,
         dimension: 0,
@@ -1403,6 +1416,7 @@ fn passive_actor(id: u64, position: [f32; 3], health: f32) -> ActorRecord {
         on_ground: true,
         yaw: 0.0,
         health,
+        kind,
     };
     ActorRecord::try_new(
         ActorKey::Passive(PassiveId::try_new(id).expect("passive id")),
@@ -1420,6 +1434,8 @@ fn passive_actor(id: u64, position: [f32; 3], health: f32) -> ActorRecord {
             hunger: 20,
             saturation_zero: false,
             armor_points: 0,
+            attack_ticker: 32,
+            freeze_ticks: 0,
         })
         .expect("survival"),
         ActorBody::Passive(body),
@@ -1500,6 +1516,16 @@ fn wheat_inventory() -> InventoryRecord {
     inv
 }
 
+fn wheat_seeds_inventory() -> InventoryRecord {
+    let mut inv = InventoryRecord::empty();
+    inv.slots[0] = ItemStack {
+        item: ITEM_WHEAT_SEEDS,
+        count: 8,
+        durability: 0,
+    };
+    inv
+}
+
 fn preload_lit_indoor_grass_chunk(
     ctx: &mut TickContext<'_>,
     cx: i32,
@@ -1547,13 +1573,18 @@ fn cow_spawning_cadence_overworld_brightness_distance_pack_and_cap() {
         }
         stage_env(&mut ctx, 400, DIFF_NORMAL, Weather::Clear);
         passives::run(&mut ctx, call(RulePhase::PassiveStepDeaths)).expect("cadence tick");
-        let cows = active_passives(&ctx);
-        assert!(!cows.is_empty(), "world_time % 400 == 0 spawns cows");
-        for cow in &cows {
-            assert_eq!(cow.health, 10.0);
-            assert_eq!(cow.position[1], 1.0);
-            let dx = cow.position[0] - 0.5;
-            let dz = cow.position[2] - 0.5;
+        let animals = active_passives(&ctx);
+        assert!(!animals.is_empty(), "world_time % 400 == 0 spawns passives");
+        for animal in &animals {
+            let expected_health = match animal.kind {
+                0 => 10.0,
+                1 => 4.0,
+                other => panic!("unexpected passive kind {other}"),
+            };
+            assert_eq!(animal.health, expected_health);
+            assert_eq!(animal.position[1], 1.0);
+            let dx = animal.position[0] - 0.5;
+            let dz = animal.position[2] - 0.5;
             let dist_sq = dx * dx + dz * dz;
             assert!(
                 (24.0 * 24.0..=128.0 * 128.0).contains(&dist_sq),
@@ -2219,5 +2250,234 @@ fn cow_loot_drops_deterministic_one_to_three_raw_beef() {
         seen,
         [false, true, true, true],
         "counts 1, 2, and 3 raw beef must all occur"
+    );
+}
+
+#[test]
+fn chicken_spawns_alongside_cows_with_4_health_and_one_block_clearance() {
+    let mut saw_cow = false;
+    let mut saw_chicken = false;
+    for mult in 1..=24u64 {
+        let mut state = authority();
+        let session = admit_session(&mut state, 1, "farm");
+        let mut ctx = TickContext::harness(&mut state, TickBudget::full());
+        ctx.stage(RuleEffect::Actor(player_actor(session, 1, [0.5, 1.0, 0.5])))
+            .expect("player");
+        let mut rev = 10u64;
+        for cx in -5..=5 {
+            for cz in -5..=5 {
+                preload_surface_chunk(&mut ctx, cx, cz, rev, GRASS, None);
+                rev += 1;
+            }
+        }
+        stage_env(&mut ctx, mult * 400, DIFF_NORMAL, Weather::Clear);
+        passives::run(&mut ctx, call(RulePhase::PassiveStepDeaths)).expect("pack spawn");
+        let pack = active_passives(&ctx);
+        if pack.is_empty() {
+            continue;
+        }
+        let kind = pack[0].kind;
+        for member in &pack {
+            assert_eq!(member.kind, kind, "one pack shares one passive kind");
+            match member.kind {
+                0 => {
+                    assert_eq!(member.health, 10.0);
+                    saw_cow = true;
+                }
+                1 => {
+                    assert_eq!(member.health, 4.0);
+                    saw_chicken = true;
+                }
+                other => panic!("unexpected passive kind {other}"),
+            }
+        }
+        if saw_cow && saw_chicken {
+            break;
+        }
+    }
+    assert!(saw_cow, "expected cow pack spawn across seeds");
+    assert!(saw_chicken, "expected chicken pack spawn across seeds");
+}
+
+#[test]
+fn chicken_tempts_on_wheat_seeds_and_ignores_wheat() {
+    let mut state = authority();
+    let session = admit_session(&mut state, 1, "poultry");
+    let mut ctx = TickContext::harness(&mut state, TickBudget::full());
+    preload_flat_arena(&mut ctx, 6, 6, 39);
+
+    ctx.stage(RuleEffect::Actor(chicken_actor(
+        95,
+        [100.5, 40.0, 100.5],
+        4.0,
+    )))
+    .expect("chicken");
+    ctx.stage(RuleEffect::Runtime(passive_runtime(
+        95,
+        PassiveAux::restored(),
+    )))
+    .expect("chicken rt");
+    ctx.stage(RuleEffect::Actor(passive_actor(
+        96,
+        [100.5, 40.0, 102.5],
+        10.0,
+    )))
+    .expect("cow");
+    ctx.stage(RuleEffect::Runtime(passive_runtime(
+        96,
+        PassiveAux::restored(),
+    )))
+    .expect("cow rt");
+    ctx.stage(RuleEffect::Actor(player_actor(
+        session,
+        1,
+        [108.5, 40.0, 100.5],
+    )))
+    .expect("farmer");
+
+    ctx.preload_inventory(ActorKey::Player(session), wheat_inventory());
+    stage_env(&mut ctx, 1, DIFF_NORMAL, Weather::Clear);
+    passives::run(&mut ctx, call(RulePhase::PassiveStepDeaths)).expect("wheat step");
+    assert!(
+        !find_passive_aux(&ctx, 95).tempting,
+        "chicken ignores wheat"
+    );
+    assert!(find_passive_aux(&ctx, 96).tempting, "cow tempts on wheat");
+
+    ctx.preload_inventory(ActorKey::Player(session), wheat_seeds_inventory());
+    stage_env(&mut ctx, 2, DIFF_NORMAL, Weather::Clear);
+    passives::run(&mut ctx, call(RulePhase::PassiveStepDeaths)).expect("seeds step");
+    assert!(
+        find_passive_aux(&ctx, 95).tempting,
+        "chicken tempts on wheat seeds"
+    );
+    assert!(
+        find_passive_body(&ctx, 95).position[0] > 100.5,
+        "chicken approaches player holding wheat seeds"
+    );
+    assert!(
+        !find_passive_aux(&ctx, 96).tempting,
+        "cow ignores wheat seeds"
+    );
+}
+
+#[test]
+fn chicken_slow_falls_with_damped_velocity_and_zero_fall_damage() {
+    let mut state = authority();
+    let mut ctx = TickContext::harness(&mut state, TickBudget::full());
+    preload_flat_arena(&mut ctx, 6, 6, 39);
+
+    let mut chicken = chicken_actor(97, [100.5, 52.0, 100.5], 4.0);
+    chicken.motion = MotionState::new(MotionStateParts {
+        position: FiniteVec3::try_new([100.5, 52.0, 100.5]).unwrap(),
+        velocity: FiniteVec3::try_new([0.0; 3]).unwrap(),
+        on_ground: false,
+    });
+    if let ActorBody::Passive(body) = &mut chicken.body {
+        body.on_ground = false;
+    }
+    let mut cow = passive_actor(98, [102.5, 52.0, 100.5], 10.0);
+    cow.motion = MotionState::new(MotionStateParts {
+        position: FiniteVec3::try_new([102.5, 52.0, 100.5]).unwrap(),
+        velocity: FiniteVec3::try_new([0.0; 3]).unwrap(),
+        on_ground: false,
+    });
+    if let ActorBody::Passive(body) = &mut cow.body {
+        body.on_ground = false;
+    }
+    ctx.stage(RuleEffect::Actor(chicken)).expect("chicken");
+    ctx.stage(RuleEffect::Runtime(passive_runtime(
+        97,
+        PassiveAux::restored(),
+    )))
+    .expect("chicken rt");
+    ctx.stage(RuleEffect::Actor(cow)).expect("cow");
+    ctx.stage(RuleEffect::Runtime(passive_runtime(
+        98,
+        PassiveAux::restored(),
+    )))
+    .expect("cow rt");
+
+    for tick in 1..=8u64 {
+        stage_env(&mut ctx, tick, DIFF_NORMAL, Weather::Clear);
+        passives::run(&mut ctx, call(RulePhase::PassiveStepDeaths)).expect("fall step");
+    }
+    let chicken_mid = find_passive_body(&ctx, 97);
+    let cow_mid = find_passive_body(&ctx, 98);
+    assert!(
+        chicken_mid.position[1] > cow_mid.position[1] + 1.0,
+        "chicken must descend slower than cow: chicken_y={}, cow_y={}",
+        chicken_mid.position[1],
+        cow_mid.position[1]
+    );
+    assert!(
+        chicken_mid.velocity[1] < 0.0 && chicken_mid.velocity[1] > cow_mid.velocity[1],
+        "chicken downward velocity must be damped by 0.6x: chicken_vy={}, cow_vy={}",
+        chicken_mid.velocity[1],
+        cow_mid.velocity[1]
+    );
+
+    for tick in 9..=220u64 {
+        stage_env(&mut ctx, tick, DIFF_NORMAL, Weather::Clear);
+        passives::run(&mut ctx, call(RulePhase::PassiveStepDeaths)).expect("land step");
+    }
+    let landed = find_passive(&ctx, 97);
+    assert!(landed.motion.on_ground(), "chicken lands on arena floor");
+    assert_eq!(
+        landed.survival.health(),
+        4,
+        "chicken takes zero fall damage after a 12-block drop"
+    );
+    assert_eq!(find_passive_body(&ctx, 97).health, 4.0);
+}
+
+#[test]
+fn chicken_loot_drops_deterministic_zero_to_two_feathers() {
+    let mut seen = [false; 3];
+    for group_start in (1..=120u64).step_by(20) {
+        let mut state = authority();
+        let mut ctx = TickContext::harness(&mut state, TickBudget::full());
+        stage_env(&mut ctx, 2_000 + group_start, DIFF_NORMAL, Weather::Clear);
+        let key = ChunkKey {
+            dimension: Dimension::OVERWORLD,
+            pos: ChunkPos::new(0, 0),
+        };
+        ctx.preload_ready_chunk(ReadyChunk::try_new(key, 1, 1, empty_chunk()).expect("loot chunk"));
+        let mut prev_len = 0usize;
+        for (idx, id) in (group_start..group_start + 20).enumerate() {
+            let x = (idx % 8) as f32 * 2.0 + 0.5;
+            let z = (idx / 8) as f32 * 2.0 + 0.5;
+            ctx.stage(RuleEffect::Actor(chicken_actor(id, [x, 1.0, z], 0.0)))
+                .expect("dying chicken");
+            ctx.stage(RuleEffect::Runtime(passive_runtime(
+                id,
+                PassiveAux::fresh(),
+            )))
+            .expect("dying chicken rt");
+            passives::run(&mut ctx, call(RulePhase::PassiveStepDeaths)).expect("chicken death");
+            assert_eq!(find_passive(&ctx, id).lifecycle, ActorLifecycle::Dead);
+            let view = ctx.read();
+            let drops = view.drops(key);
+            if drops.len() == prev_len {
+                seen[0] = true;
+            } else {
+                assert_eq!(drops.len(), prev_len + 1);
+                let stack = drops[prev_len].stack;
+                prev_len = drops.len();
+                assert_eq!(stack.item, ITEM_FEATHER);
+                assert_eq!(stack.durability, 0);
+                assert!(
+                    (1..=2).contains(&stack.count),
+                    "chicken feather stack must be 1..=2, got {}",
+                    stack.count
+                );
+                seen[usize::from(stack.count)] = true;
+            }
+        }
+    }
+    assert_eq!(
+        seen,
+        [true, true, true],
+        "counts 0, 1, and 2 feathers must all occur"
     );
 }

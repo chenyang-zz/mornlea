@@ -82,6 +82,8 @@ fn survival(health: u8, armor_points: u8) -> SurvivalState {
         hunger: 20,
         saturation_zero: false,
         armor_points,
+        attack_ticker: 32,
+        freeze_ticks: 0,
     })
     .expect("survival")
 }
@@ -1014,6 +1016,7 @@ fn make_passive(id: u64, position: [f32; 3]) -> ActorRecord {
             on_ground: true,
             yaw: 0.0,
             health: 10.0,
+            kind: 0,
         }),
     )
     .expect("passive")

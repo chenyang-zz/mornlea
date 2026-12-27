@@ -12,8 +12,8 @@ use domain::items::{
     ITEM_BROKEN_IRON_PICKAXE, ITEM_BROKEN_IRON_SHOVEL, ITEM_BROKEN_IRON_SWORD, ITEM_BROKEN_SHEARS,
     ITEM_BROKEN_STONE_HOE, ITEM_BROKEN_STONE_PICKAXE, ITEM_BROKEN_STONE_SHOVEL,
     ITEM_BROKEN_STONE_SWORD, ITEM_BROKEN_WOODEN_SWORD, ITEM_CARROT, ITEM_CHEST, ITEM_CLAY,
-    ITEM_COAL, ITEM_COBBLESTONE, ITEM_DIRT, ITEM_DOOR, ITEM_FURNACE, ITEM_GLASS, ITEM_GRASS,
-    ITEM_GRAVEL, ITEM_IRON_BLOCK, ITEM_IRON_HOE, ITEM_IRON_PICKAXE, ITEM_IRON_SHOVEL,
+    ITEM_COAL, ITEM_COBBLESTONE, ITEM_DIRT, ITEM_DOOR, ITEM_FLINT, ITEM_FURNACE, ITEM_GLASS,
+    ITEM_GRASS, ITEM_GRAVEL, ITEM_IRON_BLOCK, ITEM_IRON_HOE, ITEM_IRON_PICKAXE, ITEM_IRON_SHOVEL,
     ITEM_IRON_SWORD, ITEM_LEAVES, ITEM_LIGHT_BLOCK, ITEM_MOSSY_COBBLESTONE, ITEM_NONE,
     ITEM_OAK_LOG, ITEM_OAK_PLANKS, ITEM_POISONOUS_POTATO, ITEM_POTATO, ITEM_RAW_IRON,
     ITEM_ROOF_TILE, ITEM_SAND, ITEM_SAPLING, ITEM_SHEARS, ITEM_SMOOTH_STONE, ITEM_SNOW_BLOCK,
@@ -130,6 +130,7 @@ fn item_placement(item: u16) -> Option<ItemPlacement> {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) enum BlockDrop {
     Standard(u16),
+    GravelOrFlint,
     ShortGrassSeeds,
     LeavesSapling,
     None,
@@ -139,6 +140,7 @@ impl BlockDrop {
     pub(crate) const fn standard_item(self) -> Option<u16> {
         match self {
             Self::Standard(item) => Some(item),
+            Self::GravelOrFlint => Some(ITEM_GRAVEL),
             Self::ShortGrassSeeds | Self::LeavesSapling | Self::None => None,
         }
     }
@@ -158,7 +160,7 @@ pub(crate) fn block_drop(block: u16) -> BlockDrop {
         COBBLESTONE => BlockDrop::Standard(ITEM_COBBLESTONE),
         SMOOTH_STONE => BlockDrop::Standard(ITEM_SMOOTH_STONE),
         SAND => BlockDrop::Standard(ITEM_SAND),
-        GRAVEL => BlockDrop::Standard(ITEM_GRAVEL),
+        GRAVEL => BlockDrop::GravelOrFlint,
         OAK_LOG => BlockDrop::Standard(ITEM_OAK_LOG),
         OAK_PLANKS => BlockDrop::Standard(ITEM_OAK_PLANKS),
         BRICK => BlockDrop::Standard(ITEM_BRICK),

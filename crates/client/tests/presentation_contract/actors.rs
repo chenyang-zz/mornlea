@@ -25,7 +25,7 @@ use domain::{
     HostileSpawnParts, HostileSpawnRecord, HostileSpawnRecordParts, HostileState,
     HostileStateParts, HostileStateRecord, HostileStateRecordParts, ItemDrop, ItemDropParts,
     ItemDropRemoves, ItemDropRemovesParts, ItemDropUpserts, ItemDropUpsertsParts, ItemStack,
-    LookAngles, PassiveId, PassiveSpawn, PassiveSpawnParts, PassiveSpawnRecord,
+    LookAngles, PassiveId, PassiveKind, PassiveSpawn, PassiveSpawnParts, PassiveSpawnRecord,
     PassiveSpawnRecordParts, PlayerId, ProjectileId, ProjectileKind, ProjectileSpawn,
     ProjectileSpawnParts, ProjectileSpawnRecord, ProjectileSpawnRecordParts, RemotePlayerDespawn,
     RemotePlayerSpawn, RemotePlayerSpawnParts,
@@ -136,6 +136,7 @@ fn passive_spawn_event(tick: u64, id: PassiveId, position: [f32; 3]) -> Event {
             spawns: vec![
                 PassiveSpawnRecord::try_new(PassiveSpawnRecordParts {
                     id,
+                    kind: PassiveKind::Cow,
                     dimension: Dimension::OVERWORLD,
                     position: finite_pos(position),
                     yaw: 0.25,

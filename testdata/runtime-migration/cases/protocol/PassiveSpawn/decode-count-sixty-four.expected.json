@@ -7,6 +7,7 @@
         "dimension": 0,
         "health": 10,
         "id": "1",
+        "kind": 0,
         "position": [
           "3f800000",
           "40000000",
@@ -18,6 +19,7 @@
         "dimension": 0,
         "health": 10,
         "id": "2",
+        "kind": 0,
         "position": [
           "3f800000",
           "40000000",
@@ -29,6 +31,7 @@
         "dimension": 0,
         "health": 10,
         "id": "3",
+        "kind": 0,
         "position": [
           "3f800000",
           "40000000",
@@ -40,6 +43,7 @@
         "dimension": 0,
         "health": 10,
         "id": "4",
+        "kind": 0,
         "position": [
           "3f800000",
           "40000000",
@@ -51,6 +55,7 @@
         "dimension": 0,
         "health": 10,
         "id": "5",
+        "kind": 0,
         "position": [
           "3f800000",
           "40000000",
@@ -62,6 +67,7 @@
         "dimension": 0,
         "health": 10,
         "id": "6",
+        "kind": 0,
         "position": [
           "3f800000",
           "40000000",
@@ -73,6 +79,7 @@
         "dimension": 0,
         "health": 10,
         "id": "7",
+        "kind": 0,
         "position": [
           "3f800000",
           "40000000",
@@ -84,6 +91,7 @@
         "dimension": 0,
         "health": 10,
         "id": "8",
+        "kind": 0,
         "position": [
           "3f800000",
           "40000000",
@@ -95,6 +103,7 @@
         "dimension": 0,
         "health": 10,
         "id": "9",
+        "kind": 0,
         "position": [
           "3f800000",
           "40000000",
@@ -106,6 +115,7 @@
         "dimension": 0,
         "health": 10,
         "id": "10",
+        "kind": 0,
         "position": [
           "3f800000",
           "40000000",
@@ -117,6 +127,7 @@
         "dimension": 0,
         "health": 10,
         "id": "11",
+        "kind": 0,
         "position": [
           "3f800000",
           "40000000",
@@ -128,6 +139,7 @@
         "dimension": 0,
         "health": 10,
         "id": "12",
+        "kind": 0,
         "position": [
           "3f800000",
           "40000000",
@@ -139,6 +151,7 @@
         "dimension": 0,
         "health": 10,
         "id": "13",
+        "kind": 0,
         "position": [
           "3f800000",
           "40000000",
@@ -150,6 +163,7 @@
         "dimension": 0,
         "health": 10,
         "id": "14",
+        "kind": 0,
         "position": [
           "3f800000",
           "40000000",
@@ -161,6 +175,7 @@
         "dimension": 0,
         "health": 10,
         "id": "15",
+        "kind": 0,
         "position": [
           "3f800000",
           "40000000",
@@ -172,6 +187,7 @@
         "dimension": 0,
         "health": 10,
         "id": "16",
+        "kind": 0,
         "position": [
           "3f800000",
           "40000000",
@@ -183,6 +199,7 @@
         "dimension": 0,
         "health": 10,
         "id": "17",
+        "kind": 0,
         "position": [
           "3f800000",
           "40000000",
@@ -194,6 +211,7 @@
         "dimension": 0,
         "health": 10,
         "id": "18",
+        "kind": 0,
         "position": [
           "3f800000",
           "40000000",
@@ -205,6 +223,7 @@
         "dimension": 0,
         "health": 10,
         "id": "19",
+        "kind": 0,
         "position": [
           "3f800000",
           "40000000",
@@ -216,6 +235,7 @@
         "dimension": 0,
         "health": 10,
         "id": "20",
+        "kind": 0,
         "position": [
           "3f800000",
           "40000000",
@@ -227,6 +247,7 @@
         "dimension": 0,
         "health": 10,
         "id": "21",
+        "kind": 0,
         "position": [
           "3f800000",
           "40000000",
@@ -238,6 +259,7 @@
         "dimension": 0,
         "health": 10,
         "id": "22",
+        "kind": 0,
         "position": [
           "3f800000",
           "40000000",
@@ -249,6 +271,7 @@
         "dimension": 0,
         "health": 10,
         "id": "23",
+        "kind": 0,
         "position": [
           "3f800000",
           "40000000",
@@ -260,6 +283,7 @@
         "dimension": 0,
         "health": 10,
         "id": "24",
+        "kind": 0,
         "position": [
           "3f800000",
           "40000000",
@@ -271,6 +295,7 @@
         "dimension": 0,
         "health": 10,
         "id": "25",
+        "kind": 0,
         "position": [
           "3f800000",
           "40000000",
@@ -282,6 +307,7 @@
         "dimension": 0,
         "health": 10,
         "id": "26",
+        "kind": 0,
         "position": [
           "3f800000",
           "40000000",
@@ -293,6 +319,7 @@
         "dimension": 0,
         "health": 10,
         "id": "27",
+        "kind": 0,
         "position": [
           "3f800000",
           "40000000",
@@ -304,6 +331,7 @@
         "dimension": 0,
         "health": 10,
         "id": "28",
+        "kind": 0,
         "position": [
           "3f800000",
           "40000000",
@@ -315,6 +343,7 @@
         "dimension": 0,
         "health": 10,
         "id": "29",
+        "kind": 0,
         "position": [
           "3f800000",
           "40000000",
@@ -326,6 +355,7 @@
         "dimension": 0,
         "health": 10,
         "id": "30",
+        "kind": 0,
         "position": [
           "3f800000",
           "40000000",
@@ -337,6 +367,7 @@
         "dimension": 0,
         "health": 10,
         "id": "31",
+        "kind": 0,
         "position": [
           "3f800000",
           "40000000",
@@ -348,6 +379,7 @@
         "dimension": 0,
         "health": 10,
         "id": "32",
+        "kind": 0,
         "position": [
           "3f800000",
           "40000000",
@@ -359,6 +391,7 @@
         "dimension": 0,
         "health": 10,
         "id": "33",
+        "kind": 0,
         "position": [
           "3f800000",
           "40000000",
@@ -370,6 +403,7 @@
         "dimension": 0,
         "health": 10,
         "id": "34",
+        "kind": 0,
         "position": [
           "3f800000",
           "40000000",
@@ -381,6 +415,7 @@
         "dimension": 0,
         "health": 10,
         "id": "35",
+        "kind": 0,
         "position": [
           "3f800000",
           "40000000",
@@ -392,6 +427,7 @@
         "dimension": 0,
         "health": 10,
         "id": "36",
+        "kind": 0,
         "position": [
           "3f800000",
           "40000000",
@@ -403,6 +439,7 @@
         "dimension": 0,
         "health": 10,
         "id": "37",
+        "kind": 0,
         "position": [
           "3f800000",
           "40000000",
@@ -414,6 +451,7 @@
         "dimension": 0,
         "health": 10,
         "id": "38",
+        "kind": 0,
         "position": [
           "3f800000",
           "40000000",
@@ -425,6 +463,7 @@
         "dimension": 0,
         "health": 10,
         "id": "39",
+        "kind": 0,
         "position": [
           "3f800000",
           "40000000",
@@ -436,6 +475,7 @@
         "dimension": 0,
         "health": 10,
         "id": "40",
+        "kind": 0,
         "position": [
           "3f800000",
           "40000000",
@@ -447,6 +487,7 @@
         "dimension": 0,
         "health": 10,
         "id": "41",
+        "kind": 0,
         "position": [
           "3f800000",
           "40000000",
@@ -458,6 +499,7 @@
         "dimension": 0,
         "health": 10,
         "id": "42",
+        "kind": 0,
         "position": [
           "3f800000",
           "40000000",
@@ -469,6 +511,7 @@
         "dimension": 0,
         "health": 10,
         "id": "43",
+        "kind": 0,
         "position": [
           "3f800000",
           "40000000",
@@ -480,6 +523,7 @@
         "dimension": 0,
         "health": 10,
         "id": "44",
+        "kind": 0,
         "position": [
           "3f800000",
           "40000000",
@@ -491,6 +535,7 @@
         "dimension": 0,
         "health": 10,
         "id": "45",
+        "kind": 0,
         "position": [
           "3f800000",
           "40000000",
@@ -502,6 +547,7 @@
         "dimension": 0,
         "health": 10,
         "id": "46",
+        "kind": 0,
         "position": [
           "3f800000",
           "40000000",
@@ -513,6 +559,7 @@
         "dimension": 0,
         "health": 10,
         "id": "47",
+        "kind": 0,
         "position": [
           "3f800000",
           "40000000",
@@ -524,6 +571,7 @@
         "dimension": 0,
         "health": 10,
         "id": "48",
+        "kind": 0,
         "position": [
           "3f800000",
           "40000000",
@@ -535,6 +583,7 @@
         "dimension": 0,
         "health": 10,
         "id": "49",
+        "kind": 0,
         "position": [
           "3f800000",
           "40000000",
@@ -546,6 +595,7 @@
         "dimension": 0,
         "health": 10,
         "id": "50",
+        "kind": 0,
         "position": [
           "3f800000",
           "40000000",
@@ -557,6 +607,7 @@
         "dimension": 0,
         "health": 10,
         "id": "51",
+        "kind": 0,
         "position": [
           "3f800000",
           "40000000",
@@ -568,6 +619,7 @@
         "dimension": 0,
         "health": 10,
         "id": "52",
+        "kind": 0,
         "position": [
           "3f800000",
           "40000000",
@@ -579,6 +631,7 @@
         "dimension": 0,
         "health": 10,
         "id": "53",
+        "kind": 0,
         "position": [
           "3f800000",
           "40000000",
@@ -590,6 +643,7 @@
         "dimension": 0,
         "health": 10,
         "id": "54",
+        "kind": 0,
         "position": [
           "3f800000",
           "40000000",
@@ -601,6 +655,7 @@
         "dimension": 0,
         "health": 10,
         "id": "55",
+        "kind": 0,
         "position": [
           "3f800000",
           "40000000",
@@ -612,6 +667,7 @@
         "dimension": 0,
         "health": 10,
         "id": "56",
+        "kind": 0,
         "position": [
           "3f800000",
           "40000000",
@@ -623,6 +679,7 @@
         "dimension": 0,
         "health": 10,
         "id": "57",
+        "kind": 0,
         "position": [
           "3f800000",
           "40000000",
@@ -634,6 +691,7 @@
         "dimension": 0,
         "health": 10,
         "id": "58",
+        "kind": 0,
         "position": [
           "3f800000",
           "40000000",
@@ -645,6 +703,7 @@
         "dimension": 0,
         "health": 10,
         "id": "59",
+        "kind": 0,
         "position": [
           "3f800000",
           "40000000",
@@ -656,6 +715,7 @@
         "dimension": 0,
         "health": 10,
         "id": "60",
+        "kind": 0,
         "position": [
           "3f800000",
           "40000000",
@@ -667,6 +727,7 @@
         "dimension": 0,
         "health": 10,
         "id": "61",
+        "kind": 0,
         "position": [
           "3f800000",
           "40000000",
@@ -678,6 +739,7 @@
         "dimension": 0,
         "health": 10,
         "id": "62",
+        "kind": 0,
         "position": [
           "3f800000",
           "40000000",
@@ -689,6 +751,7 @@
         "dimension": 0,
         "health": 10,
         "id": "63",
+        "kind": 0,
         "position": [
           "3f800000",
           "40000000",
@@ -700,6 +763,7 @@
         "dimension": 0,
         "health": 10,
         "id": "64",
+        "kind": 0,
         "position": [
           "3f800000",
           "40000000",
@@ -711,4 +775,3 @@
   },
   "kind": "ok"
 }
-
