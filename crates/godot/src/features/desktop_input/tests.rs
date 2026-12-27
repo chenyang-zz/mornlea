@@ -170,6 +170,11 @@ fn modal_ui_transitions_close_containers_with_tokens_and_respect_blocking() {
     assert!(!apply_inventory_key(&mut mode, true).handled);
     assert!(!apply_chat_key(&mut mode).handled);
 
+    mode = DesktopUiMode::TexturePacks;
+    assert!(!apply_escape_key(&mut mode, true).handled);
+    assert_eq!(mode, DesktopUiMode::TexturePacks);
+    mode = DesktopUiMode::Paused;
+
     let esc_resume = apply_escape_key(&mut mode, true);
     assert_eq!(mode, DesktopUiMode::Playing);
     assert_eq!(esc_resume.capture_cursor, Some(true));

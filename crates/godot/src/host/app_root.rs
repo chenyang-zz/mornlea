@@ -214,7 +214,7 @@ impl INode for MornleaAppRoot {
             .as_mut()
             .is_some_and(|overlay| overlay.cancel() && overlay.from_pause());
         if restore_pause {
-            self.set_host_ui_mode(DesktopUiMode::Paused);
+            self.restore_pause_if_texture_packs();
         }
         if let Some(mut viewport) = self.base().get_viewport() {
             viewport.set_input_as_handled();
@@ -363,7 +363,7 @@ impl MornleaAppRoot {
                 overlay.on_apply_failed(err, texture_pack::enabled_packs());
             }
         } else if closed_from_pause {
-            self.set_host_ui_mode(DesktopUiMode::Paused);
+            self.restore_pause_if_texture_packs();
         }
     }
 }
@@ -382,7 +382,7 @@ impl MornleaAppRoot {
                     overlay.on_apply_succeeded(enabled) && overlay.from_pause()
                 });
                 if restore_pause {
-                    self.set_host_ui_mode(DesktopUiMode::Paused);
+                    self.restore_pause_if_texture_packs();
                 }
             }
             ApplyOutcome::Failed {
@@ -399,12 +399,15 @@ impl MornleaAppRoot {
         }
     }
 
-    fn set_host_ui_mode(&mut self, mode: DesktopUiMode) {
+    fn restore_pause_if_texture_packs(&mut self) {
         if let Some(mut host) = self
             .base()
             .try_get_node_as::<MornleaFeatureHost>("FeatureHost")
         {
-            host.bind_mut().set_ui_mode(mode);
+            let mut bound = host.bind_mut();
+            if matches!(bound.ui_mode(), DesktopUiMode::TexturePacks) {
+                bound.set_ui_mode(DesktopUiMode::Paused);
+            }
         }
     }
     fn connect_server(&mut self, address: &str) -> Result<(), String> {
