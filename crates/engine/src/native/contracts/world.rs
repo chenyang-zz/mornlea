@@ -80,6 +80,12 @@ impl WorldgenParams {
         Ok(self)
     }
 
+    /// Selects the enclosed cave terrain profile used by the depths dimension.
+    pub fn with_depths(mut self) -> Self {
+        self.preset = TerrainPreset::Depths;
+        self
+    }
+
     pub fn seed(&self) -> i64 {
         self.seed
     }
