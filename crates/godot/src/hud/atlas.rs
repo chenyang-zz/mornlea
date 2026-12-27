@@ -89,12 +89,12 @@ const ITEMS: [(&str, Icon); ITEM_ID_MAX as usize] = {
         ("Arrow", Flat(170)),
         ("Bone", Flat(171)),
         ("Broken Bow", Flat(172)),
-        ("Stone Shovel", Flat(90)),
-        ("Iron Shovel", Flat(91)),
-        ("Broken Stone Shovel", Flat(92)),
-        ("Broken Iron Shovel", Flat(93)),
-        ("Shears", Flat(108)),
-        ("Broken Shears", Flat(111)),
+        ("Stone Shovel", Flat(173)),
+        ("Iron Shovel", Flat(174)),
+        ("Broken Stone Shovel", Flat(175)),
+        ("Broken Iron Shovel", Flat(176)),
+        ("Shears", Flat(177)),
+        ("Broken Shears", Flat(178)),
     ]
 };
 

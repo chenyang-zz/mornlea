@@ -116,12 +116,12 @@ pub(crate) const fn item_visual(item_id: u16) -> Option<HeldItemVisual> {
         ITEM_ARROW => visual(Tool, [0.72, 0.68, 0.58], 170),
         ITEM_BONE => visual(Tool, [0.92, 0.90, 0.84], 171),
         ITEM_BROKEN_BOW => visual(Tool, [0.46, 0.34, 0.20], 172),
-        ITEM_STONE_SHOVEL => visual(Tool, [0.60, 0.58, 0.54], 90),
-        ITEM_IRON_SHOVEL => visual(Tool, [0.80, 0.86, 0.90], 91),
-        ITEM_BROKEN_STONE_SHOVEL => visual(Tool, [0.46, 0.44, 0.40], 92),
-        ITEM_BROKEN_IRON_SHOVEL => visual(Tool, [0.58, 0.64, 0.68], 93),
-        ITEM_SHEARS => visual(Tool, [0.72, 0.76, 0.84], 108),
-        ITEM_BROKEN_SHEARS => visual(Tool, [0.52, 0.54, 0.60], 111),
+        ITEM_STONE_SHOVEL => visual(Tool, [0.60, 0.58, 0.54], 173),
+        ITEM_IRON_SHOVEL => visual(Tool, [0.80, 0.86, 0.90], 174),
+        ITEM_BROKEN_STONE_SHOVEL => visual(Tool, [0.46, 0.44, 0.40], 175),
+        ITEM_BROKEN_IRON_SHOVEL => visual(Tool, [0.58, 0.64, 0.68], 176),
+        ITEM_SHEARS => visual(Tool, [0.72, 0.76, 0.84], 177),
+        ITEM_BROKEN_SHEARS => visual(Tool, [0.52, 0.54, 0.60], 178),
         _ => None,
     }
 }
