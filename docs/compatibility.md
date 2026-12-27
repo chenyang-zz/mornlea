@@ -7,8 +7,8 @@ Mornlea does not maintain backward compatibility across development builds. Buil
 The binary protocol uses a single unversioned layout defined in [../crates/protocol/src/registry.rs](../crates/protocol/src/registry.rs). There is no protocol version number, version-negotiation handshake, or downgrade decoder.
 
 - Connections begin directly with `LoginStart` and receive `LoginSuccess` or `LoginReject`.
-- `PlayerState` uses a fixed 98-byte layout ([../crates/protocol/src/player/state.rs](../crates/protocol/src/player/state.rs)) containing float mining progress (`mining_active`, `mining_target`, `mining_progress`, `mining_harvestable`) and `day_phase_offset` (`0` to `23999`). The client computes display time as `(world_time_ticks + day_phase_offset) % 24000`, and only world metadata persists `day_phase_offset`.
-- `PassiveState` uses a 37-byte record per mob with no grazing flag ([../crates/protocol/src/passive/state.rs](../crates/protocol/src/passive/state.rs)).
+- `PlayerState` uses a fixed 100-byte layout ([../crates/protocol/src/player/state.rs](../crates/protocol/src/player/state.rs)) containing float mining progress (`mining_active`, `mining_target`, `mining_progress`, `mining_harvestable`), `day_phase_offset` (`0` to `23999`), `attack_ticker` (`0` to `32`), and `freeze_ticks` (`0` to `140`). The client computes display time as `(world_time_ticks + day_phase_offset) % 24000`, and only world metadata persists `day_phase_offset`.
+- `PassiveSpawn` uses a 30-byte record per mob with `kind` (`0` for cow, `1` for chicken) ([../crates/protocol/src/passive/spawn.rs](../crates/protocol/src/passive/spawn.rs)), and `PassiveState` uses a 37-byte record per mob with no grazing flag ([../crates/protocol/src/passive/state.rs](../crates/protocol/src/passive/state.rs)).
 - `saturation_zero` is a transient hint bit that is never saved. Saturation and exhaustion remain server-only values with no wire fields.
 - Clients send input intent only. The server resolves all outcomes authoritatively.
 
