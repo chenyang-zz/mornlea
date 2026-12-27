@@ -60,6 +60,11 @@ impl ConnectionCore {
             .get(&id.get())
             .map(|conn| conn.inbound.len())
     }
+    pub fn pending_control_len(&self, id: ConnectionId) -> Option<usize> {
+        self.connections
+            .get(&id.get())
+            .map(|conn| conn.outbound.len())
+    }
     pub(super) fn replay_or_expire(
         &mut self,
         id: ConnectionId,

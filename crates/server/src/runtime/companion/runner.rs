@@ -1,5 +1,3 @@
-//! Tick-boundary companion path search runner.
-
 use std::collections::BTreeSet;
 
 use domain::{BlockPos, CompanionId};

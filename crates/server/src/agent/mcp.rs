@@ -109,8 +109,7 @@ struct ServiceInner {
 }
 
 /// Stateless MCP service with bounded ownership of loopback connections.
-/// Only successful explicit deadline-aware close proves all joins retired;
-/// compatibility cleanup cannot kill a held synchronous planning tool.
+/// Only successful explicit deadline-aware close proves all joins retired.
 pub struct McpService {
     inner: Arc<ServiceInner>,
     accept: Mutex<Option<std::thread::JoinHandle<()>>>,
@@ -124,7 +123,6 @@ impl McpService {
         Self::try_new_with(registry, Arc::new(FrozenTools), listener)
     }
 
-    /// Serves on an already-bound listener with an injected tool runner.
     pub fn try_new_with(
         registry: SnapshotRegistry,
         tools: Arc<dyn PlanningTools>,
@@ -171,12 +169,6 @@ impl McpService {
 
     pub fn authority(&self) -> &str {
         &self.inner.authority
-    }
-
-    /// Best-effort off-tick compatibility cleanup with a finite budget.
-    /// Use `close_until` when resource retirement must be proven or retried.
-    pub fn close(&self) {
-        let _ = self.close_until(Deadline::at(Instant::now() + Duration::from_secs(30)));
     }
 
     /// Freezes capabilities and admission, interrupts socket I/O, and retires

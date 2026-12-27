@@ -170,28 +170,28 @@ impl AuthorityState {
             projection.heights,
             projection.blocks,
         )?;
-        PlanningSnapshot::try_new(
-            view.tick(),
-            view.world_time(),
-            task.command.clone(),
-            SnapshotIssuer {
+        PlanningSnapshot::try_new(PlanningSnapshotParts {
+            source_tick: view.tick(),
+            world_time_ticks: view.world_time(),
+            instruction: task.command.clone(),
+            issuer: SnapshotIssuer {
                 player_id: issuer.player_id,
                 position: issuer.position,
                 look: issuer.look,
                 look_hit: issuer.look_hit,
             },
-            SnapshotCompanion {
+            companion: SnapshotCompanion {
                 companion_id: companion,
                 position: live.actor.motion.position(),
                 look: live.actor.look,
                 task_status,
                 inventory: live.inventory,
             },
-            self.planning_players(&view),
-            projection.revisions,
-            projection.exposed,
+            online_players: self.planning_players(&view),
+            chunk_revisions: projection.revisions,
+            exposed_blocks: projection.exposed,
             terrain,
-        )
+        })
     }
 
     /// Rebuilds the companion's current-world view for plan install revalidation.

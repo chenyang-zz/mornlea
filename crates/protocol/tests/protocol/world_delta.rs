@@ -4,6 +4,11 @@ use protocol::{
     ProtocolError,
 };
 
+use crate::support::{
+    BorrowedDecodeCase, EncodeInto, OwnedDecodeCase, RoundTrip, ShortDestinationCase,
+    assert_round_trip,
+};
+
 const SENTINEL: u8 = 0xa5;
 
 const BLOCK_CHANGES_WIRE: [u8; 43] = [
@@ -82,87 +87,22 @@ fn uvarint_bytes(value: u32) -> Vec<u8> {
     encoded
 }
 
-fn assert_round_trip(
-    label: &str,
-    payload: &[u8],
-    validate: impl FnOnce() -> Result<(), ProtocolError>,
-    encoded_len: impl FnOnce() -> Result<usize, ProtocolError>,
-    encode_into: impl Fn(&mut [u8]) -> Result<usize, ProtocolError>,
-    encode: impl FnOnce() -> Result<Vec<u8>, ProtocolError>,
-    decode: impl Fn(&[u8]) -> Result<(), ProtocolError>,
-    re_encode: impl FnOnce() -> Result<Vec<u8>, ProtocolError>,
-    equals: impl FnOnce() -> bool,
-) {
-    validate().unwrap_or_else(|err| panic!("{label}: valid record fails validation: {err:?}"));
-    let length = encoded_len().unwrap_or_else(|err| panic!("{label}: encoded_len fails: {err:?}"));
-    assert_eq!(
-        length,
-        payload.len(),
-        "{label}: encoded_len disagrees with the reviewed payload"
-    );
-
-    let mut exact = vec![0u8; length];
-    let written =
-        encode_into(&mut exact).unwrap_or_else(|err| panic!("{label}: encode_into fails: {err:?}"));
-    assert_eq!(
-        written, length,
-        "{label}: encode_into reports a short write"
-    );
-    assert_eq!(
-        exact, payload,
-        "{label}: encode_into published unexpected bytes"
-    );
-
-    let mut padded = vec![SENTINEL; length + 3];
-    let written = encode_into(&mut padded)
-        .unwrap_or_else(|err| panic!("{label}: padded encode_into fails: {err:?}"));
-    assert_eq!(
-        written, length,
-        "{label}: padded write reports a short length"
-    );
-    assert_eq!(
-        &padded[..length],
-        payload,
-        "{label}: padded prefix differs from the reviewed payload"
-    );
-    assert!(
-        padded[length..].iter().all(|byte| *byte == SENTINEL),
-        "{label}: padded write touched bytes beyond the record"
-    );
-
-    let allocated = encode().unwrap_or_else(|err| panic!("{label}: encode fails: {err:?}"));
-    assert_eq!(
-        allocated, payload,
-        "{label}: encode disagrees with encode_into"
-    );
-
-    decode(payload).unwrap_or_else(|err| panic!("{label}: decode fails: {err:?}"));
-    assert!(
-        equals(),
-        "{label}: decoded record differs from the encoded one"
-    );
-    let reencoded = re_encode().unwrap_or_else(|err| panic!("{label}: re-encode fails: {err:?}"));
-    assert_eq!(
-        reencoded, payload,
-        "{label}: re-encoded payload differs from the reviewed bytes"
-    );
-}
-
 #[test]
 fn world_delta_block_changes_round_trips_through_the_fallible_surface() {
     let record = canonical_block_changes();
     let decoded = BlockChanges::decode(&BLOCK_CHANGES_WIRE).expect("decode the canonical payload");
-    assert_round_trip(
-        "block changes",
-        &BLOCK_CHANGES_WIRE,
-        || record.validate(),
-        || record.encoded_len(),
-        |dst| record.encode_into(dst),
-        || record.encode(),
-        |payload| BlockChanges::decode(payload).map(|_| ()),
-        || decoded.encode(),
-        || decoded == record,
-    );
+    assert_round_trip(RoundTrip {
+        label: "block changes",
+        noun: "record",
+        payload: &BLOCK_CHANGES_WIRE,
+        validate: || record.validate(),
+        encoded_len: || record.encoded_len(),
+        encode_into: |dst: &mut [u8]| record.encode_into(dst),
+        encode: || record.encode(),
+        decode: |payload: &[u8]| BlockChanges::decode(payload).map(|_| ()),
+        re_encode: || decoded.encode(),
+        equals: || decoded == record,
+    });
     assert_eq!(BLOCK_CHANGES_WIRE.len(), 43);
     assert_eq!(record.changes, vec![canonical_change()]);
 }
@@ -171,17 +111,18 @@ fn world_delta_block_changes_round_trips_through_the_fallible_surface() {
 fn world_delta_block_changes_empty_barrier_round_trips() {
     let record = empty_barrier();
     let decoded = BlockChanges::decode(&BLOCK_CHANGES_EMPTY_WIRE).expect("decode the barrier");
-    assert_round_trip(
-        "empty barrier",
-        &BLOCK_CHANGES_EMPTY_WIRE,
-        || record.validate(),
-        || record.encoded_len(),
-        |dst| record.encode_into(dst),
-        || record.encode(),
-        |payload| BlockChanges::decode(payload).map(|_| ()),
-        || decoded.encode(),
-        || decoded == record,
-    );
+    assert_round_trip(RoundTrip {
+        label: "empty barrier",
+        noun: "record",
+        payload: &BLOCK_CHANGES_EMPTY_WIRE,
+        validate: || record.validate(),
+        encoded_len: || record.encoded_len(),
+        encode_into: |dst: &mut [u8]| record.encode_into(dst),
+        encode: || record.encode(),
+        decode: |payload: &[u8]| BlockChanges::decode(payload).map(|_| ()),
+        re_encode: || decoded.encode(),
+        equals: || decoded == record,
+    });
     assert_eq!(BLOCK_CHANGES_EMPTY_WIRE.len(), 29);
     assert!(record.changes.is_empty());
     assert!(decoded.changes.is_empty());
@@ -191,17 +132,18 @@ fn world_delta_block_changes_empty_barrier_round_trips() {
 fn world_delta_forget_chunks_round_trips_through_the_fallible_surface() {
     let record = canonical_forget_chunks();
     let decoded = ForgetChunks::decode(&FORGET_CHUNKS_WIRE).expect("decode the canonical payload");
-    assert_round_trip(
-        "forget chunks",
-        &FORGET_CHUNKS_WIRE,
-        || record.validate(),
-        || record.encoded_len(),
-        |dst| record.encode_into(dst),
-        || record.encode(),
-        |payload| ForgetChunks::decode(payload).map(|_| ()),
-        || decoded.encode(),
-        || decoded == record,
-    );
+    assert_round_trip(RoundTrip {
+        label: "forget chunks",
+        noun: "record",
+        payload: &FORGET_CHUNKS_WIRE,
+        validate: || record.validate(),
+        encoded_len: || record.encoded_len(),
+        encode_into: |dst: &mut [u8]| record.encode_into(dst),
+        encode: || record.encode(),
+        decode: |payload: &[u8]| ForgetChunks::decode(payload).map(|_| ()),
+        re_encode: || decoded.encode(),
+        equals: || decoded == record,
+    });
     assert_eq!(FORGET_CHUNKS_WIRE.len(), 21);
     assert_eq!(record.dimension, Dimension::DEPTHS);
     assert_eq!(record.chunks, vec![(1, 0), (-1, 0)]);
@@ -605,18 +547,29 @@ fn world_delta_revision_boundaries_are_pinned() {
 
 #[test]
 fn world_delta_decode_rejects_every_proper_truncation() {
-    let cases: Vec<(&str, &[u8], fn(&[u8]) -> Result<(), ProtocolError>)> = vec![
-        ("block changes", &BLOCK_CHANGES_WIRE, |payload| {
-            BlockChanges::decode(payload).map(|_| ())
-        }),
-        ("empty barrier", &BLOCK_CHANGES_EMPTY_WIRE, |payload| {
-            BlockChanges::decode(payload).map(|_| ())
-        }),
-        ("forget chunks", &FORGET_CHUNKS_WIRE, |payload| {
-            ForgetChunks::decode(payload).map(|_| ())
-        }),
+    let cases = vec![
+        BorrowedDecodeCase {
+            label: "block changes",
+            payload: &BLOCK_CHANGES_WIRE,
+            decode: |payload: &[u8]| BlockChanges::decode(payload).map(|_| ()),
+        },
+        BorrowedDecodeCase {
+            label: "empty barrier",
+            payload: &BLOCK_CHANGES_EMPTY_WIRE,
+            decode: |payload: &[u8]| BlockChanges::decode(payload).map(|_| ()),
+        },
+        BorrowedDecodeCase {
+            label: "forget chunks",
+            payload: &FORGET_CHUNKS_WIRE,
+            decode: |payload: &[u8]| ForgetChunks::decode(payload).map(|_| ()),
+        },
     ];
-    for (label, payload, decode) in cases {
+    for BorrowedDecodeCase {
+        label,
+        payload,
+        decode,
+    } in cases
+    {
         for cut in 0..payload.len() {
             let error = decode(&payload[..cut])
                 .err()
@@ -632,36 +585,41 @@ fn world_delta_decode_rejects_every_proper_truncation() {
 
 #[test]
 fn world_delta_decode_rejects_one_trailing_byte() {
-    let cases: Vec<(&str, Vec<u8>, fn(&[u8]) -> Result<(), ProtocolError>)> = vec![
-        (
-            "block changes",
-            {
+    let cases = vec![
+        OwnedDecodeCase {
+            label: "block changes",
+            payload: {
                 let mut wire = BLOCK_CHANGES_WIRE.to_vec();
                 wire.push(0x00);
                 wire
             },
-            |payload| BlockChanges::decode(payload).map(|_| ()),
-        ),
-        (
-            "empty barrier",
-            {
+            decode: |payload: &[u8]| BlockChanges::decode(payload).map(|_| ()),
+        },
+        OwnedDecodeCase {
+            label: "empty barrier",
+            payload: {
                 let mut wire = BLOCK_CHANGES_EMPTY_WIRE.to_vec();
                 wire.push(0x00);
                 wire
             },
-            |payload| BlockChanges::decode(payload).map(|_| ()),
-        ),
-        (
-            "forget chunks",
-            {
+            decode: |payload: &[u8]| BlockChanges::decode(payload).map(|_| ()),
+        },
+        OwnedDecodeCase {
+            label: "forget chunks",
+            payload: {
                 let mut wire = FORGET_CHUNKS_WIRE.to_vec();
                 wire.push(0x00);
                 wire
             },
-            |payload| ForgetChunks::decode(payload).map(|_| ()),
-        ),
+            decode: |payload: &[u8]| ForgetChunks::decode(payload).map(|_| ()),
+        },
     ];
-    for (label, payload, decode) in cases {
+    for OwnedDecodeCase {
+        label,
+        payload,
+        decode,
+    } in cases
+    {
         let error = decode(&payload)
             .err()
             .unwrap_or_else(|| panic!("{label}: one trailing byte decoded"));
@@ -781,31 +739,38 @@ fn world_delta_decode_rejects_the_pinned_invalid_values() {
 
 #[test]
 fn world_delta_encode_into_leaves_a_short_destination_unchanged() {
-    let cases: Vec<(
-        &str,
-        usize,
-        Box<dyn Fn(&mut [u8]) -> Result<usize, ProtocolError>>,
-    )> = vec![
-        (
-            "block changes",
-            BLOCK_CHANGES_WIRE.len(),
-            Box::new(|dst: &mut [u8]| canonical_block_changes().encode_into(dst)),
-        ),
-        (
-            "empty barrier",
-            BLOCK_CHANGES_EMPTY_WIRE.len(),
-            Box::new(|dst: &mut [u8]| empty_barrier().encode_into(dst)),
-        ),
-        (
-            "forget chunks",
-            FORGET_CHUNKS_WIRE.len(),
-            Box::new(|dst: &mut [u8]| canonical_forget_chunks().encode_into(dst)),
-        ),
+    let cases = vec![
+        ShortDestinationCase {
+            label: "block changes",
+            length: BLOCK_CHANGES_WIRE.len(),
+            encode_into: EncodeInto::new(|dst: &mut [u8]| {
+                canonical_block_changes().encode_into(dst)
+            }),
+        },
+        ShortDestinationCase {
+            label: "empty barrier",
+            length: BLOCK_CHANGES_EMPTY_WIRE.len(),
+            encode_into: EncodeInto::new(|dst: &mut [u8]| empty_barrier().encode_into(dst)),
+        },
+        ShortDestinationCase {
+            label: "forget chunks",
+            length: FORGET_CHUNKS_WIRE.len(),
+            encode_into: EncodeInto::new(|dst: &mut [u8]| {
+                canonical_forget_chunks().encode_into(dst)
+            }),
+        },
     ];
-    for (label, length, encode_into) in cases {
+    for ShortDestinationCase {
+        label,
+        length,
+        encode_into,
+    } in cases
+    {
         for available in [0usize, length - 1, length - 3] {
             let mut dst = vec![SENTINEL; available];
-            let error = encode_into(&mut dst).expect_err("a short destination must be refused");
+            let error = encode_into
+                .call(&mut dst)
+                .expect_err("a short destination must be refused");
             assert_eq!(
                 error,
                 ProtocolError::OutputTooSmall {

@@ -1,14 +1,12 @@
 use super::encode::{FIFO_COUNT_PREFIX_LENGTH, TASK_FIXED_OVERHEAD, task_encoded_length};
 use super::*;
 
-/// Borrowed task view for zero-clone wire validation and length checks.
 #[derive(Clone, Copy, Debug)]
 pub enum BorrowedCompanionTask<'a> {
     Queued(&'a str),
     Running(&'a StoredCompanionTask),
 }
 
-/// Borrowed per-companion queue view for zero-clone wire validation and length checks.
 #[derive(Clone, Copy, Debug)]
 pub struct BorrowedCompanionQueue<'a> {
     pub id: PlayerId,

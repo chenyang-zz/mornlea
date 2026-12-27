@@ -1,6 +1,3 @@
-//! Hostile lifecycle authority aligned with Horizon `5c0aadc`: natural spawning,
-//! deterministic targeting, goal-driven movement, sunlight burn, and despawn.
-
 use domain::{
     BlockPos, ChunkPos, Dimension, FiniteVec3, LookAngles, MotionState, MotionStateParts,
     SurvivalState, SurvivalStateParts, Weather,

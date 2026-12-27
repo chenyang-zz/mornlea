@@ -1,5 +1,3 @@
-//! Bounded source routing over separately owned actual snapshot codec threads.
-
 use super::chunk_encoding::{
     ChunkEncodePoll, ChunkEncodePort, ChunkEncodeRequestId, EncodedChunkSnapshot,
     MAX_CHUNK_ENCODE_REQUESTS,

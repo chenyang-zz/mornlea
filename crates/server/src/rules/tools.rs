@@ -1,5 +1,3 @@
-//! Authority-owned farming tools and bucket settlement.
-
 use domain::items::{
     ITEM_BONE_MEAL, ITEM_BROKEN_IRON_HOE, ITEM_BROKEN_STONE_HOE, ITEM_EMPTY_BUCKET, ITEM_IRON_HOE,
     ITEM_STONE_HOE, ITEM_WATER_BUCKET,

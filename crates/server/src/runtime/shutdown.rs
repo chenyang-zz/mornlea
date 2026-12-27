@@ -1,6 +1,3 @@
-//! Runtime shutdown assembly: session teardown, tick-error handoff, and
-//! Agent/MCP ports for [`crate::core::shutdown::shutdown`].
-
 use crate::contracts::{
     ActorPersistence, AgentHandle, Clock, CloseReason, Deadline, FinalReducer, McpLifecycle,
     MemoryFinalizer, ServerError, ShutdownFailure, ShutdownReport, StoreHandle, WorkerLifecycle,

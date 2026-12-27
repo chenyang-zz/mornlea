@@ -1,5 +1,3 @@
-//! Companion startup: durable aggregate bootstrap, authority handoff, and Agent services.
-
 use std::fmt;
 use std::net::TcpListener;
 use std::sync::Arc;

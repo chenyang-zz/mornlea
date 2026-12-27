@@ -1,5 +1,3 @@
-//! Sparse cell observations grouped by exact chunk ownership.
-
 use std::collections::{BTreeMap, btree_map};
 use std::iter::Flatten;
 use std::ops::Index;

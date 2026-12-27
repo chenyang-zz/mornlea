@@ -1,5 +1,3 @@
-//! Process configuration, companion startup, tick loop, and shutdown assembly.
-//!
 //! Downstream crate modules receive frozen plain values and must not import `runtime`.
 
 pub mod companion;

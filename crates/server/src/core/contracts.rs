@@ -1,5 +1,3 @@
-//! Checked server contracts.
-
 use std::collections::BTreeMap;
 use std::num::NonZeroU64;
 use std::time::{Duration, Instant};
@@ -24,7 +22,7 @@ pub use errors::{
 };
 mod limits;
 use limits::check_ceiling;
-pub use limits::{SaveOccupancy, ServerLimits, StoreLimits};
+pub use limits::{SaveOccupancy, ServerLimits, StoreLimits, StoreLimitsParts};
 mod session;
 pub use session::{
     ChunkKey, ChunkResult, Clock, CompanionReceipt, ControlReply, Deadline, FrozenAuthority,
@@ -50,13 +48,13 @@ mod simulation;
 pub use simulation::{
     ActorAux, ActorRuntime, BowProgress, CombatRuntime, CompletedCompanionMine, EatingProgress,
     EnvironmentState, HostileAux, HostileWanderGoal, MenuDragState, PassiveAux, PathState,
-    RuleTunables,
+    RuleTunables, RuleTunablesParts,
 };
 mod phases;
 pub use phases::{
-    AuthorityInteraction, CompanionAction, CompanionActionEnvelope, Expected, Fixture,
-    FixtureInput, FixtureState, InteractionKind, Observed, PhaseReport, RuleCall, RulePhase,
-    ScheduledInput,
+    AuthorityInteraction, CompanionAction, CompanionActionEnvelope, CompanionActionEnvelopeParts,
+    Expected, Fixture, FixtureInput, FixtureState, InteractionKind, Observed, PhaseReport,
+    RuleCall, RulePhase, ScheduledInput,
 };
 mod persistence;
 pub use persistence::{
@@ -71,14 +69,14 @@ pub use agent::{
     CancelResponse, CommitRequest, CommitResponse, DeleteRequest, DeleteResponse,
     DialogueEnvironment, DialogueFact, DialogueFailure, DialogueProgress, DialogueRequest,
     DialogueResponse, FrozenLease, LeaseResponse, LeasedIdentity, MemoryProposal, MemoryState,
-    PlanBlock, PlanBlockSpec, PlanRequest, PlanResponse, PlanStep, ReconcileRequest,
-    ReconcileResponse,
+    PlanBlock, PlanBlockSpec, PlanRequest, PlanRequestParts, PlanResponse, PlanStep,
+    ReconcileRequest, ReconcileResponse,
 };
 mod snapshot;
 pub use snapshot::{
-    CurrentWorld, PlanningSnapshot, SnapshotBlock, SnapshotChunkRevision, SnapshotCompanion,
-    SnapshotIssuer, SnapshotPlayer, SnapshotPort, SnapshotRegistration, SnapshotTaskStatusText,
-    SnapshotTerrain,
+    CurrentWorld, PlanningSnapshot, PlanningSnapshotParts, SnapshotBlock, SnapshotChunkRevision,
+    SnapshotCompanion, SnapshotIssuer, SnapshotPlayer, SnapshotPort, SnapshotRegistration,
+    SnapshotTaskStatusText, SnapshotTerrain,
 };
 mod lifecycle;
 pub use lifecycle::{
@@ -163,7 +161,6 @@ impl SaveTicket {
     }
 }
 
-/// Nonzero chunk-request identity.
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub struct ChunkRequestId(NonZeroU64);
 

@@ -1,5 +1,3 @@
-//! Configured companion chat admission and task ownership.
-
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
 use domain::{
@@ -17,7 +15,6 @@ mod persistence;
 pub(crate) use persistence::CompanionTaskObservation;
 pub use persistence::RestoredCompanionTasks;
 
-/// Maximum immutable configured companions.
 pub const MAX_CONFIGURED_COMPANIONS: usize = 4;
 /// Maximum pending commands per companion besides the current task.
 pub const MAX_PENDING_COMMANDS: usize = 16;
@@ -49,18 +46,14 @@ pub struct CompanionChatIssuer {
     pub look_hit: Option<BlockPos>,
 }
 
-/// Current task phase owned by the chat book.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum CompanionChatPhase {
-    /// Waiting for a planning take.
     Queued,
-    /// Taken for planning, awaiting a validated plan install.
     Planning,
     /// Running with checked steps installed or restored into authoritative runtime ownership.
     Running,
 }
 
-/// One current task with its captured ingress facts.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CompanionChatTask {
     pub generation: u64,
@@ -73,7 +66,6 @@ pub struct CompanionChatTask {
     pub plan: Option<AgentPlan>,
 }
 
-/// Bounded queue view cloned for one companion.
 #[derive(Clone, Debug, PartialEq)]
 pub struct CompanionChatQueueView {
     pub current: Option<CompanionChatTask>,
@@ -121,7 +113,6 @@ impl DecidedChatFact {
     }
 }
 
-/// Serial owner for configured chat addressing and task queues.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct CompanionChatBook {
     pub(crate) configured: BTreeMap<CompanionId, CompanionName>,

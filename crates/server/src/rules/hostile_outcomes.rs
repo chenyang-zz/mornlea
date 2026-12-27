@@ -160,11 +160,11 @@ mod deaths;
 pub(crate) use self::deaths::death_candidates;
 use self::deaths::{ANCHOR_RESPAWN_Y, settle_deaths};
 mod loot;
+pub(crate) use self::loot::{DeathDrop, death_block, drop_player_stack};
 #[cfg(test)]
 use self::loot::{
     bone_thrower_rolls, clamp_block_to_chunk, nightwalker_rare_crop, nightwalker_rotten_flesh_count,
 };
-pub(crate) use self::loot::{death_block, drop_player_stack};
 use self::loot::{death_origin, hostile_loot_batch, ring_order_key};
 #[cfg(test)]
 mod tests;

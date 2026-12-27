@@ -1,5 +1,3 @@
-//! Prepared live acquisition and legacy fixture identity checks.
-
 use std::collections::{BTreeMap, BTreeSet};
 
 use crate::core::contracts::{
@@ -13,7 +11,6 @@ struct WantRecord {
     request: ChunkRequestId,
 }
 
-/// Caller-owned chunk want ledger keyed by [`ChunkKey`].
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub struct ChunkWants {
     wanted: BTreeMap<ChunkKey, WantRecord>,
@@ -25,7 +22,6 @@ impl ChunkWants {
         Self::default()
     }
 
-    /// Issues one want for a key at a generation under one request identity.
     pub fn want(&mut self, key: ChunkKey, generation: u64, request: ChunkRequestId) {
         self.wanted.insert(
             key,
@@ -36,12 +32,10 @@ impl ChunkWants {
         );
     }
 
-    /// Drops the want and returns its issued request id.
     pub fn forget(&mut self, key: ChunkKey) -> Option<ChunkRequestId> {
         self.wanted.remove(&key).map(|want| want.request)
     }
 
-    /// The current want generation and issued request for one key.
     pub fn want_at(&self, key: ChunkKey) -> Option<(u64, ChunkRequestId)> {
         self.wanted
             .get(&key)
@@ -49,7 +43,6 @@ impl ChunkWants {
     }
 }
 
-/// Outcome of one completion at the install gate.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum AcquireOutcome {
     Installed,
@@ -59,18 +52,17 @@ pub enum AcquireOutcome {
 /// Counted refusal reasons for completions the mailbox already admitted.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum AcquireRefusal {
-    /// No current want for the key.
     NotWanted,
-    /// The key is wanted at a different generation or request identity.
-    StaleGeneration { wanted: u64, found: u64 },
-    /// This request was already answered (installed or failed).
+    StaleGeneration {
+        wanted: u64,
+        found: u64,
+    },
     AlreadyConsumed,
     /// The producer reported a completion error: nothing installs, the
     /// request is consumed, and the want survives for the reconcile retry.
     Failed,
 }
 
-/// The install gate for one admitted completion.
 pub fn apply(wants: &mut ChunkWants, result: &ChunkResult) -> AcquireOutcome {
     if wants.consumed.contains(&result.request) {
         return AcquireOutcome::Refused(AcquireRefusal::AlreadyConsumed);
@@ -92,7 +84,6 @@ pub fn apply(wants: &mut ChunkWants, result: &ChunkResult) -> AcquireOutcome {
     AcquireOutcome::Installed
 }
 
-/// Applies one drained mailbox batch and reports the phase counts.
 pub fn apply_drained(wants: &mut ChunkWants, drained: &[ChunkResult]) -> PhaseReport {
     let mut report = PhaseReport {
         examined: drained.len(),

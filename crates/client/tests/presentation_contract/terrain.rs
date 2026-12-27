@@ -1030,16 +1030,16 @@ fn prepare_publication(
 ) -> Result<client::presentation::family_terrain::TerrainPublication, ClientError> {
     h.frame_index += 1;
     let input = InputProjectionState::try_new(1).expect("input state");
-    let player = PlayerProjectionState::try_new(
-        h.epoch,
-        ConfirmedRevision::new(h.frame_revision),
-        Pose::try_new([0.0; 3], 0.0, 0.0).expect("pose"),
-        None,
-        Vec::new(),
-        None,
-        None,
-        MovementIntent::try_new(None, true).expect("movement"),
-    )
+    let player = PlayerProjectionState::try_new(client::prediction::PlayerProjectionParts {
+        epoch: h.epoch,
+        revision: ConfirmedRevision::new(h.frame_revision),
+        confirmed_pose: Pose::try_new([0.0; 3], 0.0, 0.0).expect("pose"),
+        predicted_pose: None,
+        journal: Vec::new(),
+        correction: None,
+        look_ray: None,
+        movement: MovementIntent::try_new(None, true).expect("movement"),
+    })
     .expect("player state");
     let audio = AudioProjectionState::try_new().expect("audio state");
     let lifecycle = LifecycleProjectionState::try_new(1).expect("lifecycle state");
@@ -1049,19 +1049,19 @@ fn prepare_publication(
         ErrorClassCounters::try_new(0, 0, 0, 0, 0, 0).expect("rejection counters"),
     )
     .expect("diagnostics state");
-    let view = ProjectionView::try_new(
-        &h.mirror,
-        &[],
-        &input,
-        &player,
-        &audio,
-        &lifecycle,
-        &diagnostics,
-        h.epoch,
-        ConfirmedRevision::new(h.frame_revision),
-        h.frame_index,
-        &h.limits,
-    )
+    let view = ProjectionView::try_new(client::presentation::ProjectionViewParts {
+        mirror: &h.mirror,
+        observations: &[],
+        input: &input,
+        player: &player,
+        audio: &audio,
+        lifecycle: &lifecycle,
+        diagnostics: &diagnostics,
+        frame_epoch: h.epoch,
+        frame_revision: ConfirmedRevision::new(h.frame_revision),
+        frame_index: h.frame_index,
+        limits: &h.limits,
+    })
     .expect("projection view");
     h.publisher.prepare(
         &view,

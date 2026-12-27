@@ -1,5 +1,3 @@
-//! Bounded save mailbox implementing [`StoreHandle`] over a [`DiskBackend`].
-
 use std::collections::VecDeque;
 use std::sync::{Arc, mpsc};
 

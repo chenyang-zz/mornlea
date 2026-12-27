@@ -14,6 +14,20 @@ pub struct LeasedIdentity {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PlanRequestParts {
+    pub leased: LeasedIdentity,
+    pub run_id: RunId,
+    pub companion_id: CompanionId,
+    pub generation: u64,
+    pub snapshot_id: SnapshotId,
+    pub snapshot_digest: [u8; 32],
+    pub deadline_unix_ms: i64,
+    pub mcp_endpoint: String,
+    pub capability: String,
+    pub instruction: CommandText,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct PlanRequest {
     pub leased: LeasedIdentity,
     pub run_id: RunId,
@@ -28,19 +42,19 @@ pub struct PlanRequest {
 }
 
 impl PlanRequest {
-    #[allow(clippy::too_many_arguments)]
-    pub fn try_new(
-        leased: LeasedIdentity,
-        run_id: RunId,
-        companion_id: CompanionId,
-        generation: u64,
-        snapshot_id: SnapshotId,
-        snapshot_digest: [u8; 32],
-        deadline_unix_ms: i64,
-        mcp_endpoint: String,
-        capability: String,
-        instruction: CommandText,
-    ) -> Result<Self, ServerError> {
+    pub fn try_new(parts: PlanRequestParts) -> Result<Self, ServerError> {
+        let PlanRequestParts {
+            leased,
+            run_id,
+            companion_id,
+            generation,
+            snapshot_id,
+            snapshot_digest,
+            deadline_unix_ms,
+            mcp_endpoint,
+            capability,
+            instruction,
+        } = parts;
         if generation == 0 || deadline_unix_ms < 1 {
             return Err(ServerError::InvalidInput { field: "plan" });
         }

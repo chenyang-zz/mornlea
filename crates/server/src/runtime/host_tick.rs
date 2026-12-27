@@ -44,14 +44,12 @@ impl HostClock for ManualClock {
     }
 }
 
-/// Cumulative overload and tick-duration counters tracked by [`HostTickScheduler`].
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct HostTickMetrics {
     pub dropped_ticks: u64,
     pub max_tick_duration: Duration,
 }
 
-/// Decides how many production ticks to run for the current host instant.
 #[derive(Debug)]
 pub struct HostTickScheduler<C> {
     clock: C,

@@ -38,15 +38,17 @@ impl PlanHost {
                     companion,
                     attempt,
                     response,
-                } => self.install_plan(
-                    &mut report,
-                    tick,
-                    lease_fence,
-                    world_for(companion),
-                    companion,
-                    attempt,
-                    &response,
-                ),
+                } => {
+                    let request = InstallPlanRequest {
+                        tick,
+                        lease_fence,
+                        world: world_for(companion),
+                        companion,
+                        attempt,
+                        response: &response,
+                    };
+                    self.install_plan(&mut report, request);
+                }
                 QueuedOutcome::Dialogue {
                     companion,
                     attempt,
@@ -57,17 +59,15 @@ impl PlanHost {
         report
     }
 
-    #[allow(clippy::too_many_arguments)]
-    fn install_plan(
-        &mut self,
-        report: &mut InstallReport,
-        tick: u64,
-        lease_fence: u64,
-        world: Option<&CurrentWorld>,
-        companion: CompanionId,
-        attempt: u64,
-        response: &PlanResponse,
-    ) {
+    fn install_plan(&mut self, report: &mut InstallReport, request: InstallPlanRequest<'_>) {
+        let InstallPlanRequest {
+            tick,
+            lease_fence,
+            world,
+            companion,
+            attempt,
+            response,
+        } = request;
         let Some(slot) = self.plans.get(&companion) else {
             return;
         };
@@ -251,16 +251,25 @@ fn first_action(slot: &PlanSlot, tick: u64, plan: &AgentPlan) -> Option<Companio
             }
         }
     };
-    CompanionActionEnvelope::try_new(
-        slot.companion,
-        tick,
-        slot.request_id,
-        slot.run_id,
-        slot.snapshot_id,
-        slot.generation,
-        slot.attempt,
-        slot.digest,
+    CompanionActionEnvelope::try_new(CompanionActionEnvelopeParts {
+        companion_id: slot.companion,
+        source_tick: tick,
+        request_id: slot.request_id,
+        run_id: slot.run_id,
+        snapshot_id: slot.snapshot_id,
+        generation: slot.generation,
+        attempt: slot.attempt,
+        snapshot_digest: slot.digest,
         action,
-    )
+    })
     .ok()
+}
+
+struct InstallPlanRequest<'a> {
+    tick: u64,
+    lease_fence: u64,
+    world: Option<&'a CurrentWorld>,
+    companion: CompanionId,
+    attempt: u64,
+    response: &'a PlanResponse,
 }

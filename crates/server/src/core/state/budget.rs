@@ -30,7 +30,6 @@ pub(super) fn checked_effect_parts(effect: &RuleEffect) -> Result<&[RuleEffect],
 }
 
 impl<'a> TickContext<'a> {
-    /// Reducer-carried sleep record under settlement.
     pub fn sleep_record(&self) -> &SleepState {
         &self.sleep_record
     }

@@ -210,7 +210,17 @@ impl SaveAuthority for DispatchObservation<'_> {
 }
 fn mailbox(players: usize) -> StoreMailbox<RetryBackend> {
     StoreMailbox::try_new(
-        StoreLimits::try_new(2, players, 3, 3, 3, 1, 8, 4_194_304).unwrap(),
+        StoreLimits::try_new(StoreLimitsParts {
+            workers: 2,
+            player_snapshots: players,
+            companion_snapshots: 3,
+            hostile_snapshots: 3,
+            passive_snapshots: 3,
+            metadata_snapshots: 1,
+            max_owned_chunks: 8,
+            max_owned_encoded_bytes: 4_194_304,
+        })
+        .unwrap(),
         RetryBackend(false),
     )
     .unwrap()

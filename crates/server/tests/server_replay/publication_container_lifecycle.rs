@@ -293,15 +293,15 @@ fn native_crafting_move_precedes_complete_chest_state() {
 fn furnace_replacement_keeps_one_current_view_without_old_close() {
     let (mut state, owner, _, _, _) = opened(ContainerKind::Chest);
     let mut home = ground_chunk();
-    let reference = furnace_in_chunk(
-        &mut home,
-        BlockPos::new(0, 66, 1),
-        StorageStack::default(),
-        StorageStack::default(),
-        StorageStack::default(),
-        0,
-        0,
-    );
+    let reference = furnace_in_chunk(FurnaceInChunkParts {
+        chunk: &mut home,
+        pos: BlockPos::new(0, 66, 1),
+        input: StorageStack::default(),
+        fuel: StorageStack::default(),
+        output: StorageStack::default(),
+        burn_ticks: 0,
+        progress_ticks: 0,
+    });
     stage(&mut state, |context| {
         context.preload_ready_chunk(ReadyChunk::try_new(chunk_key(0, 0), 1, 1, home).unwrap())
     });

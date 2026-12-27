@@ -45,7 +45,6 @@ pub struct PlayerLocation {
     pub position: [f32; 3],
 }
 
-/// A player save request.
 #[derive(Clone, Debug, PartialEq)]
 pub struct PlayerSave {
     pub player_id: PlayerId,
@@ -116,7 +115,6 @@ pub fn encode_into(save: &PlayerSave, dst: &mut [u8]) -> StorageResult<usize> {
     Ok(needed)
 }
 
-/// Encodes one player as the MCPL envelope.
 pub fn encode(save: &PlayerSave) -> StorageResult<Vec<u8>> {
     let needed = encoded_len(save)?;
     let mut buf = vec![0u8; needed];

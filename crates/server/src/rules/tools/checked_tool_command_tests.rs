@@ -2,7 +2,7 @@ use super::*;
 use crate::core::command_outcome::CommandDisposition;
 use crate::core::contracts::{
     ActorBody, ActorRecord, BlockObservation, EnvironmentState, RuleEffect, RuleTunables,
-    ServerLimits, TickBudget,
+    RuleTunablesParts, ServerLimits, TickBudget,
 };
 use crate::core::state::AuthorityState;
 use domain::{
@@ -159,19 +159,19 @@ fn checked_tool_trace_capacity_contract_example() {
         .unwrap();
     context.preload_inventory(actor, InventoryRecord::empty());
     let d = RuleTunables::source_defaults();
-    let tunables = RuleTunables::try_new(
-        d.physics(),
-        d.eating_ticks(),
-        d.furnace_burn_ticks(),
-        d.furnace_smelt_ticks(),
-        d.fluid_delay(),
-        d.random_attempts(),
-        600.0,
-        d.eye_height(),
-        d.drop_pickup_delay_ticks(),
-        d.player_drop_pickup_delay_ticks(),
-        d.drop_lifetime_ticks(),
-    )
+    let tunables = RuleTunables::try_new(RuleTunablesParts {
+        physics: d.physics(),
+        eating_ticks: d.eating_ticks(),
+        furnace_burn_ticks: d.furnace_burn_ticks(),
+        furnace_smelt_ticks: d.furnace_smelt_ticks(),
+        fluid_delay: d.fluid_delay(),
+        random_attempts: d.random_attempts(),
+        interaction_reach: 600.0,
+        eye_height: d.eye_height(),
+        drop_pickup_delay_ticks: d.drop_pickup_delay_ticks(),
+        player_drop_pickup_delay_ticks: d.player_drop_pickup_delay_ticks(),
+        drop_lifetime_ticks: d.drop_lifetime_ticks(),
+    })
     .unwrap();
     context
         .stage(RuleEffect::Environment(EnvironmentState {

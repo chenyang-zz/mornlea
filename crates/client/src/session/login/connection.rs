@@ -154,35 +154,37 @@ impl LoginSession {
         };
         let near_jobs = if ready {
             session.near.dispatch(
-                session.mirror.mirror().world(),
-                session.player_source.expect("authority").1,
-                match player.mining_feedback() {
-                    MiningFeedback::Broken { target } => Some(target),
-                    _ => None,
+                crate::preparation::near::NearDispatch {
+                    world: session.mirror.mirror().world(),
+                    dimension: session.player_source.expect("authority").1,
+                    predicted_break: match player.mining_feedback() {
+                        MiningFeedback::Broken { target } => Some(target),
+                        _ => None,
+                    },
+                    registry: &session.registry,
+                    budget: admissions,
                 },
-                &session.registry,
                 &mut session.terrain,
                 &mut session.preparation,
-                admissions,
             )?
         } else {
             0
         };
         publication::observe_queues(session);
         let diagnostics = publication::diagnostics(session)?;
-        let view = ProjectionView::try_new(
-            session.mirror.mirror(),
-            session.mirror.observations(),
-            session.admission.projection(),
-            &player,
-            &session.audio,
-            &session.lifecycle,
-            &diagnostics,
-            session.epoch,
-            session.mirror.mirror().revision(),
-            next_index,
-            &session.limits,
-        )?;
+        let view = ProjectionView::try_new(ProjectionViewParts {
+            mirror: session.mirror.mirror(),
+            observations: session.mirror.observations(),
+            input: session.admission.projection(),
+            player: &player,
+            audio: &session.audio,
+            lifecycle: &session.lifecycle,
+            diagnostics: &diagnostics,
+            frame_epoch: session.epoch,
+            frame_revision: session.mirror.mirror().revision(),
+            frame_index: next_index,
+            limits: &session.limits,
+        })?;
         let proposal = if let Some((selection, params)) = session.far.as_mut() {
             let position = player
                 .predicted_pose()
@@ -196,14 +198,16 @@ impl LoginSession {
                 &view,
                 &mut session.preparation,
                 selection,
-                center,
-                params,
-                work,
-                if ready {
-                    admissions.meshes()
-                        - u16::try_from(near_jobs).map_err(|_| ClientError::Internal)?
-                } else {
-                    0
+                crate::presentation::family_terrain::TerrainPrepareRequest {
+                    center,
+                    params,
+                    budget: work,
+                    far_jobs: if ready {
+                        admissions.meshes()
+                            - u16::try_from(near_jobs).map_err(|_| ClientError::Internal)?
+                    } else {
+                        0
+                    },
                 },
             )?)
         } else {
@@ -214,15 +218,17 @@ impl LoginSession {
             .map_or(0, |proposal| proposal.processed_meshes());
         let built = publication::complete(
             &view,
-            session.phase,
-            session.player_id,
-            session.terminal.clone(),
-            proposal
-                .as_ref()
-                .map_or_else(Vec::new, |proposal| proposal.records().to_vec()),
-            session.lifecycle.pending().to_vec(),
-            session.player_source.is_some(),
-            &session.confirmations,
+            publication::FrameInputs {
+                phase: session.phase,
+                player_id: session.player_id,
+                terminal: session.terminal.clone(),
+                terrain: proposal
+                    .as_ref()
+                    .map_or_else(Vec::new, |proposal| proposal.records().to_vec()),
+                lifecycle: session.lifecycle.pending().to_vec(),
+                emit_player: session.player_source.is_some(),
+                confirmations: &session.confirmations,
+            },
         )?;
         let consumption = PublicationConsumption::try_new(
             session.mirror.observations().len(),

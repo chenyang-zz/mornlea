@@ -146,7 +146,7 @@ fn start_and_acquire(
 fn configured_shutdown_commits_pending_memory_to_python_and_disk() {
     use super::process::operation;
     use server::agent::memory::CommitReservation;
-    use server::contracts::{LoadedValue, SaveKey, StoreLimits};
+    use server::contracts::{LoadedValue, SaveKey, StoreLimits, StoreLimitsParts};
     use server::core::{generation_worker::GenerationPool, step::AuthoritativeFinalReducer};
     use server::runtime::shutdown::{RuntimeShutdownPorts, run_shutdown};
     use server::store::mailbox::StoreMailbox;
@@ -174,7 +174,17 @@ fn configured_shutdown_commits_pending_memory_to_python_and_disk() {
     runtime
         .prepare_shutdown_memory(vec![(commit, None)])
         .unwrap();
-    let limits = StoreLimits::try_new(2, 16, 3, 3, 3, 1, 8, 4_194_304).unwrap();
+    let limits = StoreLimits::try_new(StoreLimitsParts {
+        workers: 2,
+        player_snapshots: 16,
+        companion_snapshots: 3,
+        hostile_snapshots: 3,
+        passive_snapshots: 3,
+        metadata_snapshots: 1,
+        max_owned_chunks: 8,
+        max_owned_encoded_bytes: 4_194_304,
+    })
+    .unwrap();
     let mailbox = StoreMailbox::try_new_background(limits, disk).unwrap();
     let shared = SharedScheduler::new(
         AutosaveScheduler::try_new(SchedulerConfig::default(), mailbox).unwrap(),

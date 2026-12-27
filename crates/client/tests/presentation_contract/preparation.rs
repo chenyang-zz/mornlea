@@ -19,100 +19,43 @@ use super::preparation_port::{
 };
 use super::support::PreparationFaucet;
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-enum Subject {
-    QueueDouble,
-    Faucet,
-    Provider,
-}
+struct Backend(PreparationQueue);
 
-const DRIVER: Subject = Subject::Provider;
-const ARC_DRIVER: Subject = Subject::Provider;
-
-enum Backend {
-    QueueDouble(QueueDouble),
-    Faucet(PreparationFaucet),
-    Provider(PreparationQueue),
-}
-
-fn backend_of(kind: Subject, limits: ClientLimits) -> Backend {
-    match kind {
-        Subject::QueueDouble => Backend::QueueDouble(QueueDouble::new(limits)),
-        Subject::Faucet => Backend::Faucet(PreparationFaucet::new(limits)),
-        Subject::Provider => Backend::Provider(PreparationQueue::new(limits)),
-    }
+fn backend_of(limits: ClientLimits) -> Backend {
+    Backend(PreparationQueue::new(limits))
 }
 
 impl Backend {
     fn submit(&mut self, job: PreparationJob) -> Result<PreparationTicket, RejectedPreparation> {
-        match self {
-            Backend::QueueDouble(port) => port.try_submit(job),
-            Backend::Faucet(port) => port.try_submit(job),
-            Backend::Provider(port) => port.try_submit(job),
-        }
+        self.0.try_submit(job)
     }
 
-    fn work(&mut self, limits: &ClientLimits, budget: ClientWorkBudget) -> u16 {
-        match self {
-            Backend::QueueDouble(port) => {
-                let mut consumed = 0u16;
-                while port.poll_ready().is_some() {
-                    consumed += 1;
-                }
-                consumed
-            }
-            Backend::Faucet(port) => {
-                let drain = usize::from(budget.meshes()).min(limits.mesh_work());
-                u16::try_from(port.advance(drain)).unwrap_or(u16::MAX)
-            }
-            Backend::Provider(port) => port.work(budget),
-        }
+    fn work(&mut self, _limits: &ClientLimits, budget: ClientWorkBudget) -> u16 {
+        self.0.work(budget)
     }
 
     fn poll(&mut self) -> Option<PreparationResult> {
-        match self {
-            Backend::QueueDouble(port) => port.poll_ready(),
-            Backend::Faucet(port) => port.poll_ready(),
-            Backend::Provider(port) => port.poll_ready(),
-        }
+        self.0.poll_ready()
     }
 
     fn invalidate(&mut self, epoch: SessionEpoch) -> InvalidationReport {
-        match self {
-            Backend::QueueDouble(port) => port.invalidate(epoch),
-            Backend::Faucet(port) => port.invalidate(epoch),
-            Backend::Provider(port) => port.invalidate(epoch),
-        }
+        self.0.invalidate(epoch)
     }
 
     fn lookup(&self, key: &PreparedResourceKey) -> Result<Arc<PreparedGeometry>, ClientError> {
-        match self {
-            Backend::QueueDouble(_) | Backend::Faucet(_) => Err(ClientError::InvalidInput),
-            Backend::Provider(port) => port.prepared_resource(key),
-        }
+        self.0.prepared_resource(key)
     }
 
     fn forget(&mut self, key: &PreparedResourceKey) -> Result<u64, ClientError> {
-        match self {
-            Backend::QueueDouble(_) | Backend::Faucet(_) => Ok(0),
-            Backend::Provider(port) => port.forget(key),
-        }
+        self.0.forget(key)
     }
 
     fn charge(&self) -> usize {
-        match self {
-            Backend::QueueDouble(port) => port.charge(),
-            Backend::Faucet(port) => port.charge(),
-            Backend::Provider(port) => port.charge(),
-        }
+        self.0.charge()
     }
 
     fn tickets_issued(&self) -> u64 {
-        match self {
-            Backend::QueueDouble(port) => port.tickets_issued(),
-            Backend::Faucet(port) => port.tickets_issued(),
-            Backend::Provider(port) => port.tickets_issued(),
-        }
+        self.0.tickets_issued()
     }
 }
 
@@ -260,7 +203,7 @@ fn air_section_still_checks_origin_window_and_peak_memory() {
 #[test]
 fn admission_count_returns_whole_job() {
     let params = fixture_params();
-    let mut subject = backend_of(DRIVER, frozen_limits());
+    let mut subject = backend_of(frozen_limits());
     for job_id in 1..=4096u64 {
         let job = far_job(&far_key_at(1, [7, 7], 1, 1, job_id), &params);
         subject
@@ -293,7 +236,7 @@ fn byte_bounds_frozen_cap_and_plus_one() {
     let registry = fixture_registry();
     let job_charge = near_payload(&registry, MIN_Y).owned_bytes() + registry_charge(&registry);
 
-    let mut subject = backend_of(DRIVER, frozen_limits());
+    let mut subject = backend_of(frozen_limits());
     for job_id in 1..=297u64 {
         subject
             .submit(near_job(
@@ -314,7 +257,7 @@ fn byte_bounds_frozen_cap_and_plus_one() {
     assert_eq!(subject.tickets_issued(), 297);
 
     let limits = limits_with(4096, 4096, job_charge * 2 + 1);
-    let mut subject = backend_of(DRIVER, limits);
+    let mut subject = backend_of(limits);
     for (job_id, section) in [(1u64, 0u8), (2, 1)] {
         subject
             .submit(near_job(
@@ -332,7 +275,7 @@ fn byte_bounds_frozen_cap_and_plus_one() {
     assert_eq!(subject.charge(), charge_before, "the charge is unchanged");
 
     let limits = limits_with(4096, 4096, job_charge - 1);
-    let mut subject = backend_of(DRIVER, limits);
+    let mut subject = backend_of(limits);
     let rejection = subject
         .submit(near_job(&near_key_at(1, (0, 0), 0, 1, 1, 1), &registry))
         .expect_err("a cap below one job rejects");
@@ -346,7 +289,7 @@ fn byte_bounds_frozen_cap_and_plus_one() {
     assert_eq!(subject.charge(), 0);
 
     let limits = limits_with(4096, 4096, job_charge * 2 + 1);
-    let mut subject = backend_of(DRIVER, limits);
+    let mut subject = backend_of(limits);
     for (job_id, section) in [(1u64, 0u8), (2, 1)] {
         subject
             .submit(near_job(
@@ -377,7 +320,7 @@ fn shared_arc_once_versus_distinct_equal() {
     let params_charge = std::mem::size_of::<WorldgenParams>();
 
     let limits = limits_with(4096, 4096, far_charge * 2 + params_charge);
-    let mut subject = backend_of(ARC_DRIVER, limits);
+    let mut subject = backend_of(limits);
     subject
         .submit(far_job(&far_key_at(1, [1, 1], 1, 1, 1), &params))
         .expect("first shared job admitted");
@@ -387,7 +330,7 @@ fn shared_arc_once_versus_distinct_equal() {
 
     let other = fixture_params();
     let limits = limits_with(4096, 4096, far_charge * 2 + params_charge * 2);
-    let mut subject = backend_of(ARC_DRIVER, limits);
+    let mut subject = backend_of(limits);
     subject
         .submit(far_job(&far_key_at(1, [1, 1], 1, 1, 1), &params))
         .expect("first distinct job admitted");
@@ -395,7 +338,7 @@ fn shared_arc_once_versus_distinct_equal() {
         .submit(far_job(&far_key_at(1, [2, 2], 1, 1, 2), &other))
         .expect("the second distinct allocation still fits");
     let tight = limits_with(4096, 4096, far_charge * 2 + params_charge * 2 - 1);
-    let mut subject = backend_of(ARC_DRIVER, tight);
+    let mut subject = backend_of(tight);
     subject
         .submit(far_job(&far_key_at(1, [1, 1], 1, 1, 1), &params))
         .expect("first distinct job admitted");
@@ -412,7 +355,7 @@ fn shared_arc_once_versus_distinct_equal() {
     let registry = fixture_registry();
     let payload = near_payload(&registry, MIN_Y).owned_bytes();
     let limits = limits_with(4096, 4096, payload * 2 + registry_charge(&registry));
-    let mut subject = backend_of(DRIVER, limits);
+    let mut subject = backend_of(limits);
     subject
         .submit(near_job(&near_key_at(1, (0, 0), 0, 1, 1, 1), &registry))
         .expect("first near job admitted");
@@ -425,7 +368,7 @@ fn shared_arc_once_versus_distinct_equal() {
 fn budget_zero_retains_and_4097_rejects() {
     let registry = fixture_registry();
     let limits = limits_with(2, 4096, 64 << 20);
-    let mut subject = backend_of(DRIVER, limits);
+    let mut subject = backend_of(limits);
     for section in 0..5u8 {
         subject
             .submit(near_job(
@@ -483,7 +426,7 @@ fn budget_zero_retains_and_4097_rejects() {
 #[test]
 fn fifo_drain_and_retained_lookup() {
     let registry = fixture_registry();
-    let mut subject = backend_of(DRIVER, frozen_limits());
+    let mut subject = backend_of(frozen_limits());
     let mut keys = Vec::new();
     for section in 0..=2u8 {
         let key = near_key_at(1, (0, 0), section, 1, 1, u64::from(section) + 1);
@@ -525,7 +468,7 @@ fn fifo_drain_and_retained_lookup() {
 #[test]
 fn newer_generation_beats_stale() {
     let registry = fixture_registry();
-    let mut subject = backend_of(DRIVER, frozen_limits());
+    let mut subject = backend_of(frozen_limits());
     let newer = near_key_at(1, (0, 0), 0, 2, 1, 1);
     let stale = near_key_at(1, (0, 0), 0, 1, 1, 2);
     subject
@@ -561,7 +504,7 @@ fn newer_generation_beats_stale() {
 #[test]
 fn stale_epoch_releases_once() {
     let registry = fixture_registry();
-    let mut subject = backend_of(DRIVER, frozen_limits());
+    let mut subject = backend_of(frozen_limits());
     for (job_id, section) in [(1u64, 0u8), (2, 1), (3, 2)] {
         subject
             .submit(near_job(
@@ -622,7 +565,7 @@ fn stale_epoch_releases_once() {
 fn late_forget_releases_retained_once() {
     let registry = fixture_registry();
     let limits = frozen_limits();
-    let mut subject = backend_of(DRIVER, limits);
+    let mut subject = backend_of(limits);
     let key = near_key_at(1, (0, 0), 0, 1, 1, 1);
     subject.submit(near_job(&key, &registry)).expect("admitted");
     assert_eq!(
@@ -664,7 +607,7 @@ fn late_forget_releases_retained_once() {
 fn duplicate_completion_not_double_release() {
     let registry = fixture_registry();
     let limits = frozen_limits();
-    let mut subject = backend_of(DRIVER, limits);
+    let mut subject = backend_of(limits);
     let key = near_key_at(1, (0, 0), 0, 1, 1, 7);
     subject
         .submit(near_job(&key, &registry))

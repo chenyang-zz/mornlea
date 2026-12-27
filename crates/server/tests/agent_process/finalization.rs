@@ -154,6 +154,15 @@ impl ActorPersistence for Lifecycle {
         self.0.note("flush");
         Ok(FlushReport::default())
     }
+
+    fn flush_authority(
+        &mut self,
+        _: &mut AuthorityState,
+        family: SaveKey,
+        deadline: Deadline,
+    ) -> Result<FlushReport, ServerError> {
+        ActorPersistence::flush(self, family, deadline)
+    }
 }
 impl McpLifecycle for Lifecycle {
     fn close(&mut self, _: Deadline) -> Result<(), ServerError> {

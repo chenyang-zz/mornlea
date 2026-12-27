@@ -46,10 +46,9 @@ impl RayFace {
         }
     }
 
-    /// Nearest cardinal direction using Horizon `Direction::approximate_nearest` tie rules.
     pub fn approximate_nearest(vector: [f64; 3]) -> Self {
         let [x, y, z] = vector.map(|v| v as f32);
-        let mut best = f32::from_bits(1);
+        let mut best = f32::NEG_INFINITY;
         let mut result = Self::NegZ;
         for direction in Self::ALL {
             let [nx, ny, nz] = direction.normal().map(|v| v as f32);

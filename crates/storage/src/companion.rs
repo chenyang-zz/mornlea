@@ -106,7 +106,6 @@ pub struct StoredCompanionLifecycle {
     pub tombstone_operation_id: Identity,
 }
 
-/// One persisted task payload.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct StoredCompanionTask {
     pub command: String,

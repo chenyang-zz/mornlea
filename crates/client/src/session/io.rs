@@ -188,7 +188,6 @@ pub struct MemoryPeer {
 }
 
 impl MemoryConnector {
-    /// Builds the capability and its peer under one connector id.
     pub fn pair(limits: ClientLimits, connector_id: NonZeroU64) -> (Arc<Self>, MemoryPeer) {
         let connector = Arc::new(Self {
             connector_id,

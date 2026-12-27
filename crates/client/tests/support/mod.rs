@@ -51,19 +51,11 @@ impl MonotonicClock for DeterministicClock {
     }
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub enum SendPolicy {
-    AlwaysOk,
-    CapacityFailures(u32),
-    IoFailures(u32),
-}
-
 struct MemoryInner {
     ticket: Option<TransportTicket>,
     launch: TransportLaunch,
     incoming: VecDeque<Vec<u8>>,
     sent: Vec<Vec<u8>>,
-    policy: SendPolicy,
     closed: bool,
     releases: u32,
 }
@@ -80,7 +72,6 @@ impl MemoryConnectorDouble {
                 launch: TransportLaunch::new(),
                 incoming: VecDeque::new(),
                 sent: Vec::new(),
-                policy: SendPolicy::AlwaysOk,
                 closed: false,
                 releases: 0,
             }),
@@ -93,10 +84,6 @@ impl MemoryConnectorDouble {
             .expect("connector mutex")
             .incoming
             .push_back(frame);
-    }
-
-    pub fn set_policy(&self, policy: SendPolicy) {
-        self.inner.lock().expect("connector mutex").policy = policy;
     }
 
     pub fn sent(&self) -> Vec<Vec<u8>> {
@@ -149,21 +136,6 @@ impl Connector for MemoryConnectorDouble {
         let mut inner = self.inner.lock().expect("connector mutex");
         if inner.closed || inner.ticket != Some(ticket) {
             return Err(ClientError::InvalidState);
-        }
-        match inner.policy {
-            SendPolicy::AlwaysOk => {}
-            SendPolicy::CapacityFailures(remaining) => {
-                if remaining > 0 {
-                    inner.policy = SendPolicy::CapacityFailures(remaining - 1);
-                    return Err(ClientError::Capacity);
-                }
-            }
-            SendPolicy::IoFailures(remaining) => {
-                if remaining > 0 {
-                    inner.policy = SendPolicy::IoFailures(remaining - 1);
-                    return Err(ClientError::Io);
-                }
-            }
         }
         inner.sent.push(frame.to_vec());
         Ok(())
@@ -541,10 +513,6 @@ impl ContractDouble {
 
     pub fn limits(&self) -> &ClientLimits {
         &self.limits
-    }
-
-    pub fn mode(&self) -> DoubleMode {
-        self.mode
     }
 
     pub fn pending_removals(&self) -> &[(domain::Dimension, domain::ChunkPos, Option<u64>)] {
@@ -1131,10 +1099,6 @@ impl ReplayHarness {
 
     pub fn poll_preparation(&mut self) -> Option<PreparationResult> {
         self.preparations.poll_ready()
-    }
-
-    pub fn invalidate_preparations(&mut self, epoch: SessionEpoch) -> InvalidationReport {
-        self.preparations.invalidate(epoch)
     }
 
     pub fn pending_preparations(&self) -> usize {

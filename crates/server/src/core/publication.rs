@@ -1,5 +1,3 @@
-//! Owned tick publication and bounded slow-receiver outboxes.
-
 use super::contracts::{CloseReason, MAX_PLAYERS, ServerError, SessionKey, TickPublication};
 use super::state::{AuthorityState, encode_packet};
 use protocol::{PacketKey, ProtocolCodec, ServerPacket};

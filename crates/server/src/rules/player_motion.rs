@@ -1,5 +1,3 @@
-//! Player motion authority: validated intake, kernel advance, held staging.
-
 use domain::{
     Command, CommandEnvelope, LookAngles, MotionState, MotionStateParts, PlayerControl,
     PlayerControlParts, RejectReason,

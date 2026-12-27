@@ -1,5 +1,3 @@
-//! Tick-driven furnace advancement aligned with Horizon `FurnaceCooking::tick_to_burn`.
-
 use std::collections::BTreeSet;
 
 use domain::ContainerRef;

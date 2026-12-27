@@ -15,9 +15,9 @@ use server::agent::mcp::{
 };
 use server::agent::snapshot::{SnapshotEntropy, SnapshotLease, SnapshotRegistry};
 use server::contracts::{
-    Clock, Deadline, NamespaceId, PlanningSnapshot, ServerError, SnapshotBlock,
-    SnapshotChunkRevision, SnapshotCompanion, SnapshotIssuer, SnapshotPlayer, SnapshotPort,
-    SnapshotTaskStatusText, SnapshotTerrain,
+    Clock, Deadline, NamespaceId, PlanningSnapshot, PlanningSnapshotParts, ServerError,
+    SnapshotBlock, SnapshotChunkRevision, SnapshotCompanion, SnapshotIssuer, SnapshotPlayer,
+    SnapshotPort, SnapshotTaskStatusText, SnapshotTerrain,
 };
 use storage::ItemStack;
 
@@ -122,36 +122,36 @@ fn base_snapshot(
     exposed: Vec<SnapshotBlock>,
     blocks: &[(BlockPos, u16)],
 ) -> PlanningSnapshot {
-    PlanningSnapshot::try_new(
-        99,
-        1200,
-        CommandText::try_from_canonical(instruction.to_owned()).unwrap(),
-        SnapshotIssuer {
+    PlanningSnapshot::try_new(PlanningSnapshotParts {
+        source_tick: 99,
+        world_time_ticks: 1200,
+        instruction: CommandText::try_from_canonical(instruction.to_owned()).unwrap(),
+        issuer: SnapshotIssuer {
             player_id: player_id(ISSUER_ID),
             position: FiniteVec3::try_new([4.5, 64.0, -1.5]).unwrap(),
             look: LookAngles::try_new(90.0, 0.0).unwrap(),
             look_hit: Some(BlockPos::new(8, 63, -2)),
         },
-        SnapshotCompanion {
+        companion: SnapshotCompanion {
             companion_id: companion_id(COMPANION_ID),
             position: FiniteVec3::try_new([5.5, 64.0, -1.5]).unwrap(),
             look: LookAngles::try_new(0.0, 0.0).unwrap(),
             task_status: SnapshotTaskStatusText::try_new("规划中".to_owned()).unwrap(),
             inventory: fixture_inventory(),
         },
-        vec![SnapshotPlayer {
+        online_players: vec![SnapshotPlayer {
             player_id: player_id(ISSUER_ID),
             position: FiniteVec3::try_new([4.5, 64.0, -1.5]).unwrap(),
             look: LookAngles::try_new(90.0, 0.0).unwrap(),
             look_hit: Some(BlockPos::new(8, 63, -2)),
         }],
-        vec![SnapshotChunkRevision {
+        chunk_revisions: vec![SnapshotChunkRevision {
             pos: ChunkPos::new(0, -1),
             revision: 17,
         }],
-        exposed,
-        terrain_with(BlockPos::new(-11, 56, -18), blocks, 63),
-    )
+        exposed_blocks: exposed,
+        terrain: terrain_with(BlockPos::new(-11, 56, -18), blocks, 63),
+    })
     .expect("snapshot")
 }
 
@@ -311,6 +311,10 @@ fn request(method: &str, path: &str, headers: &[(&str, &str)], body: &[u8]) -> V
 struct LiveService {
     service: McpService,
     addr: String,
+}
+
+fn close_deadline() -> Deadline {
+    Deadline::at(Instant::now() + Duration::from_secs(5))
 }
 
 fn live_service(harness: &Harness, tools: Arc<dyn PlanningTools>) -> LiveService {
@@ -1263,7 +1267,7 @@ fn schema_tools_protocol_matrix() {
     );
     assert_eq!(content[0]["type"], serde_json::json!("text"));
 
-    live.service.close();
+    live.service.close_until(close_deadline()).expect("close");
 }
 
 #[test]
@@ -1310,7 +1314,7 @@ fn slow_body_waits_for_bytes() {
     let body = text.split("\r\n\r\n").nth(1).expect("body");
     let value: serde_json::Value = serde_json::from_str(body).expect("json");
     assert!(value.get("result").is_some(), "success wrapper missing");
-    live.service.close();
+    live.service.close_until(close_deadline()).expect("close");
 }
 
 #[test]
@@ -1345,7 +1349,7 @@ fn cancel_before_after_encode() {
         0,
         "cancelled request dispatched"
     );
-    live.service.close();
+    live.service.close_until(close_deadline()).expect("close");
 
     let gated_harness = harness(base_snapshot("采一块石头", Vec::new(), &[]));
     let (release, gate) = mpsc::channel::<()>();
@@ -1400,7 +1404,7 @@ fn cancel_before_after_encode() {
     );
     assert_eq!(expired.status, 401, "expired capability status");
     assert_outer_error(&expired);
-    live.service.close();
+    live.service.close_until(close_deadline()).expect("close");
 }
 
 #[test]
@@ -1506,10 +1510,19 @@ fn exact_byte_limits() {
     let value: serde_json::Value = serde_json::from_slice(&outcome.canonical).unwrap();
     assert_eq!(value["code"], serde_json::json!("invalid_schema"));
 
-    live.service.close();
-    probe_live.service.close();
-    exact_live.service.close();
-    over_live.service.close();
+    live.service.close_until(close_deadline()).expect("close");
+    probe_live
+        .service
+        .close_until(close_deadline())
+        .expect("close");
+    exact_live
+        .service
+        .close_until(close_deadline())
+        .expect("close");
+    over_live
+        .service
+        .close_until(close_deadline())
+        .expect("close");
 }
 
 #[test]
@@ -1542,8 +1555,8 @@ fn service_loopback_close_and_serve_failure_isolation() {
     );
     assert_eq!(response.status, 200);
 
-    service.close();
-    service.close();
+    service.close_until(close_deadline()).expect("close");
+    service.close_until(close_deadline()).expect("close");
     assert!(
         main.registry.lookup(&main.bearer).is_err(),
         "close left the registry open"
@@ -1572,7 +1585,7 @@ fn service_loopback_close_and_serve_failure_isolation() {
         fresh.registry.lookup(&fresh.bearer).is_ok(),
         "serve failure killed the registry"
     );
-    poisoned.close();
+    poisoned.close_until(close_deadline()).expect("close");
 }
 
 #[cfg(unix)]

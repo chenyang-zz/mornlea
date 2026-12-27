@@ -1,5 +1,3 @@
-//! One region's serialized file ownership and durable bank publication.
-
 use crate::core::contracts::{
     ChunkKey as ServerChunkKey, DiskWriteOutcome, IoFaultPoint, Operation, RecoveredChunk, SaveKey,
     ServerError, StorageFailure,
@@ -34,7 +32,7 @@ pub struct RegionIo {
     active: usize,
     standby: Option<RegionBank>,
     bank_uncertain: bool,
-    parent_uncertain: bool,
+    parent_sync_required: bool,
     closed: bool,
 }
 

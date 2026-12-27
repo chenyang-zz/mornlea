@@ -7,7 +7,6 @@ pub struct TaskTimeoutMinutes(u32);
 impl TaskTimeoutMinutes {
     pub const DEFAULT: Self = Self(DEFAULT_TIMEOUT_MINUTES);
 
-    /// Accepts `1..=60` minutes.
     pub fn try_new(minutes: u32) -> Result<Self, ServerError> {
         if (MIN_TIMEOUT_MINUTES..=MAX_TIMEOUT_MINUTES).contains(&minutes) {
             Ok(Self(minutes))

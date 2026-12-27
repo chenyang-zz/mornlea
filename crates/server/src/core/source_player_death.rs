@@ -35,15 +35,17 @@ pub(super) fn prepare_inventory(
                 .chain(overflow.iter_mut())
             {
                 crate::rules::hostile_outcomes::drop_player_stack(
-                    &mut rehearsal,
-                    actor,
-                    view.tick(),
-                    dimension,
-                    block,
-                    candidate,
-                    stack,
-                    pickup_delay,
-                    &mut drops,
+                    crate::rules::hostile_outcomes::DeathDrop {
+                        rehearsal: &mut rehearsal,
+                        actor,
+                        tick: view.tick(),
+                        dimension,
+                        block,
+                        candidate,
+                        stack,
+                        pickup_delay,
+                        drops: &mut drops,
+                    },
                 );
             }
         }

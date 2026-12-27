@@ -34,17 +34,27 @@ pub(super) fn check_actor_capacity(
     Ok(())
 }
 
-#[allow(clippy::too_many_arguments)]
+pub(super) struct StagedMirror<'a> {
+    pub(super) world: &'a mut WorldConfirmed,
+    pub(super) actors: &'a mut ActorConfirmed,
+    pub(super) inventory: &'a mut InventoryConfirmed,
+    pub(super) world_ui: &'a mut WorldUiConfirmed,
+    pub(super) resolved: &'a mut Vec<ResolvedActor>,
+}
+
 pub(super) fn stage_event(
     event: &Event,
     revision: ConfirmedRevision,
     limits: &ClientLimits,
-    world: &mut WorldConfirmed,
-    actors: &mut ActorConfirmed,
-    inventory: &mut InventoryConfirmed,
-    world_ui: &mut WorldUiConfirmed,
-    resolved: &mut Vec<ResolvedActor>,
+    staged: StagedMirror<'_>,
 ) -> Result<(), ClientError> {
+    let StagedMirror {
+        world,
+        actors,
+        inventory,
+        world_ui,
+        resolved,
+    } = staged;
     match event {
         Event::ChunkSnapshot(snapshot) => {
             let dimension = snapshot.dimension();

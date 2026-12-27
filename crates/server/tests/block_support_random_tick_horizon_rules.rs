@@ -13,7 +13,8 @@ use protocol::{LoginStart, admit_login};
 use server::contracts::{
     ActorBody, ActorKey, ActorLifecycle, ActorRecord, AuthorityInteraction, BlockObservation,
     BlockWrite, ChunkKey, EnvironmentState, InteractionKind, InventoryRecord, RuleCall, RuleEffect,
-    RulePhase, RuleReject, RuleTunables, ServerLimits, SessionKey, SystemRule, TransportKind,
+    RulePhase, RuleReject, RuleTunables, RuleTunablesParts, ServerLimits, SessionKey, SystemRule,
+    TransportKind,
 };
 use server::core::mutation::resolve_place;
 use server::core::world::ReadyChunk;
@@ -47,19 +48,19 @@ fn env(
     world_time: u64,
     season_offset: u32,
 ) -> EnvironmentState {
-    let tunables = RuleTunables::try_new(
-        RuleTunables::source_defaults().physics(),
-        32,
-        1600,
-        200,
-        5,
-        attempts,
-        6.0,
-        1.62,
-        10,
-        40,
-        6000,
-    )
+    let tunables = RuleTunables::try_new(RuleTunablesParts {
+        physics: RuleTunables::source_defaults().physics(),
+        eating_ticks: 32,
+        furnace_burn_ticks: 1600,
+        furnace_smelt_ticks: 200,
+        fluid_delay: 5,
+        random_attempts: attempts,
+        interaction_reach: 6.0,
+        eye_height: 1.62,
+        drop_pickup_delay_ticks: 10,
+        player_drop_pickup_delay_ticks: 40,
+        drop_lifetime_ticks: 6000,
+    })
     .unwrap();
     EnvironmentState {
         seed: 7,

@@ -1,5 +1,3 @@
-//! Transient projectile flight and player bow draw.
-
 use crate::core::actor_motion::actor_body_height;
 use crate::core::interaction::{
     RayBlockMode, RayError, RayFluidMode, RayShape, RayTraversalError, RayWorld, clip_world,

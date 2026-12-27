@@ -1,5 +1,3 @@
-//! Pure companion task runner transitions.
-
 use domain::{BlockPos, CompanionId, TaskFailure, TaskState};
 use engine::native::contracts::pathfind::PathGrid;
 
@@ -83,7 +81,6 @@ pub struct TaskRunner {
 }
 
 impl TaskRunner {
-    /// Fresh state for a task entering Running with its stamped deadline.
     pub fn installed(generation: u64, deadline_ticks: u64) -> Self {
         Self {
             generation,

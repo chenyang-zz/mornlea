@@ -1,5 +1,3 @@
-//! Automatic source acquisition producer.
-
 use super::acquisition::LiveChunkPhase;
 pub use super::acquisition::SourceChunkKind;
 use super::chunk_driver::{ChunkDriver, ChunkPollReport};
@@ -31,7 +29,6 @@ pub struct SourceChunkStart {
     pub kind: SourceChunkKind,
 }
 
-/// One nonblocking pass over the borrowed owners plus the ordinary tick.
 pub struct SourceAcquisitionTick {
     pub publication: TickPublication,
     pub poll: ChunkPollReport,
@@ -40,7 +37,6 @@ pub struct SourceAcquisitionTick {
     pub first_error: Option<ServerError>,
 }
 
-/// Owner of one chunk driver plus the frozen automatic source goal book.
 #[derive(Default)]
 pub struct SourceAcquisition {
     driver: ChunkDriver,
@@ -99,30 +95,43 @@ impl SourceAcquisition {
         generations.drive();
         let poll = self.driver.poll(state, store, generations);
         let publication = state.advance_source_tick(budget, &mut self.goals)?;
-        admit_source_starts(
-            &mut self.driver,
-            &mut self.goals,
+        admit_source_starts(SourceStartRequest {
+            driver: &mut self.driver,
+            goals: &mut self.goals,
             state,
             store,
             generations,
             publication,
             poll,
             deadline,
-        )
+        })
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-fn admit_source_starts<B: DiskBackend>(
-    driver: &mut ChunkDriver,
-    goals: &mut SourceGoals,
-    state: &mut AuthorityState,
-    store: &mut AutosaveScheduler<B>,
-    generations: &mut GenerationPool,
+struct SourceStartRequest<'a, B: DiskBackend> {
+    driver: &'a mut ChunkDriver,
+    goals: &'a mut SourceGoals,
+    state: &'a mut AuthorityState,
+    store: &'a mut AutosaveScheduler<B>,
+    generations: &'a mut GenerationPool,
     publication: TickPublication,
     poll: ChunkPollReport,
     deadline: Deadline,
+}
+
+fn admit_source_starts<B: DiskBackend>(
+    request: SourceStartRequest<'_, B>,
 ) -> Result<SourceAcquisitionTick, ServerError> {
+    let SourceStartRequest {
+        driver,
+        goals,
+        state,
+        store,
+        generations,
+        publication,
+        poll,
+        deadline,
+    } = request;
     let mut started = Vec::new();
     let mut first_start_error = None;
     if !store.backpressured() {

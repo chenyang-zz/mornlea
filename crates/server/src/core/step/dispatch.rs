@@ -1,16 +1,28 @@
 use super::*;
 
-#[allow(clippy::too_many_arguments, clippy::too_many_lines)]
-pub(super) fn dispatch_rows(
-    context: &mut TickContext<'_>,
-    tick: u64,
-    dispatched: &[CommandEnvelope],
-    fluid_schedule: &mut fluids::FluidSchedule,
-    source_companions: &mut SourceCompanionBook,
-    source_players: &mut SourcePlayerBook,
-    passive_snow: &mut passives::PassiveSnowBook,
-    goals: &mut Option<&mut SourceGoals>,
-) -> Result<(), ServerError> {
+pub(super) struct DispatchRows<'a, 'ctx, 'goals> {
+    pub(super) context: &'a mut TickContext<'ctx>,
+    pub(super) tick: u64,
+    pub(super) dispatched: &'a [CommandEnvelope],
+    pub(super) fluid_schedule: &'a mut fluids::FluidSchedule,
+    pub(super) source_companions: &'a mut SourceCompanionBook,
+    pub(super) source_players: &'a mut SourcePlayerBook,
+    pub(super) passive_snow: &'a mut passives::PassiveSnowBook,
+    pub(super) goals: &'a mut Option<&'goals mut SourceGoals>,
+}
+
+#[allow(clippy::too_many_lines)]
+pub(super) fn dispatch_rows(rows: DispatchRows<'_, '_, '_>) -> Result<(), ServerError> {
+    let DispatchRows {
+        context,
+        tick,
+        dispatched,
+        fluid_schedule,
+        source_companions,
+        source_players,
+        passive_snow,
+        goals,
+    } = rows;
     for envelope in dispatched {
         admit_command(context, envelope)?;
     }

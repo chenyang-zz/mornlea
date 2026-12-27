@@ -15,8 +15,9 @@ use domain::{
 use server::contracts::{
     ActorBody, ActorKey, ActorLifecycle, ActorRecord, AgentPlan, BlockObservation, ChunkKey,
     CurrentWorld, EnvironmentState, InventoryRecord, PlanBlock, PlanStep, PlanningSnapshot,
-    RuleEffect, RuleReject, RuleTunables, ServerLimits, SnapshotBlock, SnapshotChunkRevision,
-    SnapshotCompanion, SnapshotIssuer, SnapshotTaskStatusText, SnapshotTerrain, TickBudget,
+    PlanningSnapshotParts, RuleEffect, RuleReject, RuleTunables, ServerLimits, SnapshotBlock,
+    SnapshotChunkRevision, SnapshotCompanion, SnapshotIssuer, SnapshotTaskStatusText,
+    SnapshotTerrain, TickBudget,
 };
 use server::core::companion_runner::plan_block_id;
 use server::core::mutation::{resolve_companion_mine, resolve_companion_place};
@@ -123,17 +124,17 @@ fn snapshot_with_cell(
     let chunk_pos = ChunkPos::new(target.x() >> 4, target.z() >> 4);
     let terrain =
         SnapshotTerrain::try_new(origin, [33, 17, 33], ready_columns, heights, blocks).unwrap();
-    let frozen = PlanningSnapshot::try_new(
-        1,
-        1_000,
-        CommandText::try_from_canonical("挖方块".to_owned()).unwrap(),
-        SnapshotIssuer {
+    let frozen = PlanningSnapshot::try_new(PlanningSnapshotParts {
+        source_tick: 1,
+        world_time_ticks: 1_000,
+        instruction: CommandText::try_from_canonical("挖方块".to_owned()).unwrap(),
+        issuer: SnapshotIssuer {
             player_id: PlayerId::try_from_bytes(uuid(1)).unwrap(),
             position: FiniteVec3::try_new([0.5, target.y() as f32, 0.5]).unwrap(),
             look: LookAngles::try_new(0.0, 0.0).unwrap(),
             look_hit: None,
         },
-        SnapshotCompanion {
+        companion: SnapshotCompanion {
             companion_id: companion,
             position: FiniteVec3::try_new([
                 target.x() as f32 - 1.5,
@@ -145,17 +146,17 @@ fn snapshot_with_cell(
             task_status: SnapshotTaskStatusText::planning(),
             inventory: [ItemStack::default(); 36],
         },
-        Vec::new(),
-        vec![SnapshotChunkRevision {
+        online_players: Vec::new(),
+        chunk_revisions: vec![SnapshotChunkRevision {
             pos: chunk_pos,
             revision: 1,
         }],
-        vec![SnapshotBlock {
+        exposed_blocks: vec![SnapshotBlock {
             position: target,
             block_id: block,
         }],
         terrain,
-    )
+    })
     .unwrap();
     let current = CurrentWorld {
         tick: 1,

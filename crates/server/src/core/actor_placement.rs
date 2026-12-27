@@ -1,5 +1,3 @@
-//! Bounded borrowed source geometry for restoration, Safe checkpoints, trample/Snow capture and spawn reads.
-
 use super::contracts::{ChunkKey, ServerError};
 use super::state::AuthorityReadView;
 use domain::{BlockPos, ChunkPos, Dimension};

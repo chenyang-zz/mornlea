@@ -105,7 +105,7 @@ fn client(addr: &str, bearer: &str) -> std::thread::JoinHandle<std::io::Result<V
 }
 
 #[test]
-fn legacy_close_waits_for_actual_held_tool() {
+fn deadline_close_waits_for_actual_held_tool() {
     let fixture = harness(base_snapshot("planning", Vec::new(), &[]));
     let (tools, entered) = HeldTools::new();
     let live = live_service(&fixture, tools.clone());
@@ -115,19 +115,19 @@ fn legacy_close_waits_for_actual_held_tool() {
     let closing = service.clone();
     let (done, receive) = mpsc::channel();
     let closer = std::thread::spawn(move || {
-        closing.close();
+        closing.close_until(deadline(WAIT)).expect("close");
         done.send(()).unwrap();
     });
     let returned_while_held = receive.recv_timeout(Duration::from_millis(50)).is_ok();
     tools.release();
     let peer_result = peer.join().expect("join client");
     closer.join().expect("join closer");
-    service.close();
+    service.close_until(deadline(WAIT)).expect("close");
     assert!(entry.is_ok(), "tool entry missing: {entry:?}");
     assert!(peer_result.is_ok(), "client failed: {peer_result:?}");
     assert!(
         !returned_while_held,
-        "legacy close returned while an actual tool worker remained held"
+        "deadline close returned while an actual tool worker remained held"
     );
 }
 
@@ -150,7 +150,7 @@ fn seventeenth_connection_is_closed_without_tool_dispatch() {
         .into_iter()
         .map(|peer| peer.join().expect("join client"))
         .collect();
-    live.service.close();
+    live.service.close_until(deadline(WAIT)).expect("close");
     assert!(
         entries.iter().all(Result::is_ok),
         "not all admitted tools entered: {entries:?}"

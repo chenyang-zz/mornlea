@@ -61,6 +61,14 @@ pub fn execute(case: &FrozenCase) -> Result<serde_json::Value, DispatchError> {
     }
 }
 
+struct PlayerInputRequest {
+    sequence: u64,
+    movement: Movement,
+    yaw: f32,
+    pitch: f32,
+    actions: HeldActions,
+}
+
 fn execute_player_input(
     case: &FrozenCase,
     input: &JsonMap,
@@ -75,9 +83,25 @@ fn execute_player_input(
     let eating = required_bool(case, input, "eating")?;
     let sprinting = required_bool(case, input, "sprinting")?;
     let sneaking = required_bool(case, input, "sneaking")?;
+    let request = PlayerInputRequest {
+        sequence,
+        movement: Movement {
+            move_x,
+            move_z,
+            jump,
+        },
+        yaw,
+        pitch,
+        actions: HeldActions {
+            primary: mining,
+            eating,
+            sprinting,
+            sneaking,
+        },
+    };
 
-    let classified = player_input_rule(yaw, pitch);
-    let look = LookAngles::try_new(yaw, pitch);
+    let classified = player_input_rule(request.yaw, request.pitch);
+    let look = LookAngles::try_new(request.yaw, request.pitch);
 
     match classified {
         Some(expected) => match look {
@@ -85,27 +109,16 @@ fn execute_player_input(
                 case,
                 expected.category,
                 expected.rule,
-                player_input_projection(
-                    sequence, move_x, move_z, jump, yaw, pitch, mining, eating, sprinting, sneaking,
-                ),
+                player_input_projection(&request),
             ),
             _ => Err(classification_conflict(case, "player-input", expected.rule)),
         },
         None => match look {
             Ok(look) => {
                 let control = PlayerControl::new(PlayerControlParts {
-                    movement: Movement {
-                        move_x,
-                        move_z,
-                        jump,
-                    },
+                    movement: request.movement,
                     look,
-                    actions: HeldActions {
-                        primary: mining,
-                        eating,
-                        sprinting,
-                        sneaking,
-                    },
+                    actions: request.actions,
                 });
                 let envelope = wrap(sequence, Command::PlayerInput(control))
                     .map_err(|_| classification_conflict(case, "player-input", ""))?;
@@ -428,30 +441,24 @@ fn finite_rotation(yaw: f32, pitch: f32, rule: &'static str) -> Option<Rejection
     })
 }
 
-#[allow(clippy::too_many_arguments)]
-fn player_input_projection(
-    sequence: u64,
-    move_x: i8,
-    move_z: i8,
-    jump: bool,
-    yaw: f32,
-    pitch: f32,
-    mining: bool,
-    eating: bool,
-    sprinting: bool,
-    sneaking: bool,
-) -> JsonMap {
+fn player_input_projection(request: &PlayerInputRequest) -> JsonMap {
     let mut fields = JsonMap::new();
-    fields.insert("sequence".to_string(), normalize_u64(sequence));
-    fields.insert("move_x".to_string(), Value::from(move_x));
-    fields.insert("move_z".to_string(), Value::from(move_z));
-    fields.insert("jump".to_string(), Value::Bool(jump));
-    fields.insert("yaw".to_string(), normalize_f32(yaw));
-    fields.insert("pitch".to_string(), normalize_f32(pitch));
-    fields.insert("mining".to_string(), Value::Bool(mining));
-    fields.insert("eating".to_string(), Value::Bool(eating));
-    fields.insert("sprinting".to_string(), Value::Bool(sprinting));
-    fields.insert("sneaking".to_string(), Value::Bool(sneaking));
+    fields.insert("sequence".to_string(), normalize_u64(request.sequence));
+    fields.insert("move_x".to_string(), Value::from(request.movement.move_x));
+    fields.insert("move_z".to_string(), Value::from(request.movement.move_z));
+    fields.insert("jump".to_string(), Value::Bool(request.movement.jump));
+    fields.insert("yaw".to_string(), normalize_f32(request.yaw));
+    fields.insert("pitch".to_string(), normalize_f32(request.pitch));
+    fields.insert("mining".to_string(), Value::Bool(request.actions.primary));
+    fields.insert("eating".to_string(), Value::Bool(request.actions.eating));
+    fields.insert(
+        "sprinting".to_string(),
+        Value::Bool(request.actions.sprinting),
+    );
+    fields.insert(
+        "sneaking".to_string(),
+        Value::Bool(request.actions.sneaking),
+    );
     fields
 }
 

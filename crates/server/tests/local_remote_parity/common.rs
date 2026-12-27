@@ -485,6 +485,15 @@ impl ActorPersistence for IdlePersistence {
     fn flush(&mut self, _family: SaveKey, _deadline: Deadline) -> Result<FlushReport, ServerError> {
         Ok(FlushReport::default())
     }
+
+    fn flush_authority(
+        &mut self,
+        _authority: &mut AuthorityState,
+        family: SaveKey,
+        deadline: Deadline,
+    ) -> Result<FlushReport, ServerError> {
+        self.flush(family, deadline)
+    }
 }
 
 struct IdleMcp;
@@ -961,7 +970,7 @@ fn unauthenticated_play_wrong_phase() {
 
 #[test]
 fn coalesced_then_ingest_cap() {
-    assert_eq!(RECEIVE_BUFFER_CAP, 4_194_314);
+    assert_eq!(RECEIVE_BUFFER_CAP, 4_194_312);
 
     let mut core = new_core();
     let mut endpoint = new_endpoint();

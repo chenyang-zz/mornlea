@@ -132,9 +132,7 @@ fn player_actor(
     .expect("player actor")
 }
 
-#[allow(clippy::too_many_arguments)]
-fn stage_runtime(
-    context: &mut TickContext<'_>,
+struct StageRuntimeRequest {
     actor: ActorKey,
     air_supply: i16,
     fall_distance: f32,
@@ -144,7 +142,20 @@ fn stage_runtime(
     peaceful_tick: u8,
     eating: Option<EatingProgress>,
     controls: Option<PlayerControl>,
-) {
+}
+
+fn stage_runtime(context: &mut TickContext<'_>, request: StageRuntimeRequest) {
+    let StageRuntimeRequest {
+        actor,
+        air_supply,
+        fall_distance,
+        exhaustion,
+        saturation,
+        food_timer,
+        peaceful_tick,
+        eating,
+        controls,
+    } = request;
     context
         .stage(RuleEffect::Runtime(ActorRuntime {
             drag: None,
@@ -268,7 +279,20 @@ fn drowning_steps_to_minus_twenty_and_refills_by_four() {
         )))
         .unwrap();
     context.preload_block(observation(BlockPos::new(0, 11, 0), WATER));
-    stage_runtime(&mut context, actor, -19, 0.0, 0.0, 5.0, 0, 0, None, None);
+    stage_runtime(
+        &mut context,
+        StageRuntimeRequest {
+            actor,
+            air_supply: -19,
+            fall_distance: 0.0,
+            exhaustion: 0.0,
+            saturation: 5.0,
+            food_timer: 0,
+            peaceful_tick: 0,
+            eating: None,
+            controls: None,
+        },
+    );
 
     provider::run(&mut context, call(RulePhase::PlayerPrePhysicsOxygen, actor)).unwrap();
     assert_eq!(player_health(&context, actor), 20.0 - DROWN_DAMAGE);
@@ -303,7 +327,20 @@ fn fast_and_slow_regen_and_difficulty_starvation_match_horizon() {
             20,
         )))
         .unwrap();
-    stage_runtime(&mut context, actor, 300, 0.0, 0.0, 6.0, 9, 0, None, None);
+    stage_runtime(
+        &mut context,
+        StageRuntimeRequest {
+            actor,
+            air_supply: 300,
+            fall_distance: 0.0,
+            exhaustion: 0.0,
+            saturation: 6.0,
+            food_timer: 9,
+            peaceful_tick: 0,
+            eating: None,
+            controls: None,
+        },
+    );
     provider::run(&mut context, call(RulePhase::PlayerRegenStarvation, actor)).unwrap();
     assert_eq!(player_health(&context, actor), 11.0);
     assert_eq!(context.read().runtime(actor).unwrap().exhaustion, 6.0);
@@ -325,7 +362,20 @@ fn fast_and_slow_regen_and_difficulty_starvation_match_horizon() {
             18,
         )))
         .unwrap();
-    stage_runtime(&mut context, actor, 300, 0.0, 0.0, 0.0, 79, 0, None, None);
+    stage_runtime(
+        &mut context,
+        StageRuntimeRequest {
+            actor,
+            air_supply: 300,
+            fall_distance: 0.0,
+            exhaustion: 0.0,
+            saturation: 0.0,
+            food_timer: 79,
+            peaceful_tick: 0,
+            eating: None,
+            controls: None,
+        },
+    );
     provider::run(&mut context, call(RulePhase::PlayerRegenStarvation, actor)).unwrap();
     assert_eq!(player_health(&context, actor), 11.0);
     assert_eq!(context.read().runtime(actor).unwrap().exhaustion, 6.0);
@@ -352,7 +402,20 @@ fn fast_and_slow_regen_and_difficulty_starvation_match_horizon() {
                 0,
             )))
             .unwrap();
-        stage_runtime(&mut context, actor, 300, 0.0, 0.0, 0.0, 79, 1, None, None);
+        stage_runtime(
+            &mut context,
+            StageRuntimeRequest {
+                actor,
+                air_supply: 300,
+                fall_distance: 0.0,
+                exhaustion: 0.0,
+                saturation: 0.0,
+                food_timer: 79,
+                peaceful_tick: 1,
+                eating: None,
+                controls: None,
+            },
+        );
         provider::run(&mut context, call(RulePhase::PlayerRegenStarvation, actor)).unwrap();
         assert_eq!(player_health(&context, actor), want_health, "diff {diff}");
     }
@@ -380,7 +443,20 @@ fn peaceful_passive_recovery_heals_every_twenty_and_feeds_every_ten() {
             10,
         )))
         .unwrap();
-    stage_runtime(&mut context, actor, 300, 0.0, 0.0, 0.0, 0, 0, None, None);
+    stage_runtime(
+        &mut context,
+        StageRuntimeRequest {
+            actor,
+            air_supply: 300,
+            fall_distance: 0.0,
+            exhaustion: 0.0,
+            saturation: 0.0,
+            food_timer: 0,
+            peaceful_tick: 0,
+            eating: None,
+            controls: None,
+        },
+    );
 
     for _ in 0..10 {
         provider::run(&mut context, call(RulePhase::PlayerRegenStarvation, actor)).unwrap();
@@ -426,7 +502,20 @@ fn fall_distance_accumulates_resets_in_water_and_deals_horizon_damage() {
             20,
         )))
         .unwrap();
-    stage_runtime(&mut context, actor, 300, 3.0, 0.0, 5.0, 0, 0, None, None);
+    stage_runtime(
+        &mut context,
+        StageRuntimeRequest {
+            actor,
+            air_supply: 300,
+            fall_distance: 3.0,
+            exhaustion: 0.0,
+            saturation: 5.0,
+            food_timer: 0,
+            peaceful_tick: 0,
+            eating: None,
+            controls: None,
+        },
+    );
     provider::run(&mut context, call(RulePhase::PlayerPostPhysics, actor)).unwrap();
     assert_eq!(
         player_health(&context, actor),
@@ -466,7 +555,20 @@ fn fall_distance_accumulates_resets_in_water_and_deals_horizon_damage() {
         )))
         .unwrap();
     context.preload_block(observation(BlockPos::new(0, 10, 0), WATER));
-    stage_runtime(&mut context, actor, 300, 6.0, 0.0, 5.0, 0, 0, None, None);
+    stage_runtime(
+        &mut context,
+        StageRuntimeRequest {
+            actor,
+            air_supply: 300,
+            fall_distance: 6.0,
+            exhaustion: 0.0,
+            saturation: 5.0,
+            food_timer: 0,
+            peaceful_tick: 0,
+            eating: None,
+            controls: None,
+        },
+    );
     provider::run(&mut context, call(RulePhase::PlayerPostPhysics, actor)).unwrap();
     assert_eq!(player_health(&context, actor), 20.0);
     assert_eq!(context.read().runtime(actor).unwrap().fall_distance, 0.0);
@@ -521,7 +623,20 @@ fn damage_interrupts_bow_without_inventory_or_projectile_effects() {
                 hunger,
             )))
             .unwrap();
-        stage_runtime(&mut context, actor, air, fall, 0.0, 0.0, 79, 0, None, None);
+        stage_runtime(
+            &mut context,
+            StageRuntimeRequest {
+                actor,
+                air_supply: air,
+                fall_distance: fall,
+                exhaustion: 0.0,
+                saturation: 0.0,
+                food_timer: 79,
+                peaceful_tick: 0,
+                eating: None,
+                controls: None,
+            },
+        );
         let bow = Some(BowProgress {
             slot: HotbarSlot::new(0).unwrap(),
             ticks: 15,
@@ -587,7 +702,20 @@ fn survival_fluid_minimum_refuses_without_effect_and_keeps_charges() {
             20,
         )))
         .unwrap();
-    stage_runtime(&mut context, actor, 300, 0.0, 0.0, 5.0, 0, 0, None, None);
+    stage_runtime(
+        &mut context,
+        StageRuntimeRequest {
+            actor,
+            air_supply: 300,
+            fall_distance: 0.0,
+            exhaustion: 0.0,
+            saturation: 5.0,
+            food_timer: 0,
+            peaceful_tick: 0,
+            eating: None,
+            controls: None,
+        },
+    );
     context.note_charge(actor, ActionKind::Melee).unwrap();
     assert_eq!(
         provider::run(&mut context, call(RulePhase::PlayerPostPhysics, actor)),
@@ -621,19 +749,21 @@ fn oxygen_preserves_raw_sprint_intent_and_sibling_runtime() {
     let raw = action_control(0, 1, false, true, false);
     stage_runtime(
         &mut context,
-        actor,
-        211,
-        12.0,
-        1.25,
-        8.5,
-        71,
-        11,
-        Some(EatingProgress {
-            slot: HotbarSlot::new(2).unwrap(),
-            item: 36,
-            ticks: 11,
-        }),
-        Some(raw),
+        StageRuntimeRequest {
+            actor,
+            air_supply: 211,
+            fall_distance: 12.0,
+            exhaustion: 1.25,
+            saturation: 8.5,
+            food_timer: 71,
+            peaceful_tick: 11,
+            eating: Some(EatingProgress {
+                slot: HotbarSlot::new(2).unwrap(),
+                item: 36,
+                ticks: 11,
+            }),
+            controls: Some(raw),
+        },
     );
     let mut before = context.read().runtime(actor).unwrap().clone();
     before.bow = Some(BowProgress {
@@ -685,15 +815,17 @@ fn melee_and_jump_exhaustion_accumulate_before_regen_drain() {
     let raw = action_control(0, 1, true, true, false);
     stage_runtime(
         &mut context,
-        actor,
-        300,
-        0.0,
-        3.97,
-        0.0,
-        0,
-        0,
-        None,
-        Some(raw),
+        StageRuntimeRequest {
+            actor,
+            air_supply: 300,
+            fall_distance: 0.0,
+            exhaustion: 3.97,
+            saturation: 0.0,
+            food_timer: 0,
+            peaceful_tick: 0,
+            eating: None,
+            controls: Some(raw),
+        },
     );
     let mut runtime = context.read().runtime(actor).unwrap().clone();
     runtime.locomotion.sprinting = true;

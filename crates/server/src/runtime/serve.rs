@@ -1,5 +1,3 @@
-//! Gameplay host assembly: DiskStore, companions, ServerTick, TCP, and pacing.
-
 use std::fmt;
 use std::io;
 use std::net::{SocketAddr, TcpListener};
@@ -15,8 +13,8 @@ use storage::{HostileMobs, PassiveMobs};
 use crate::contracts::{
     AgentHandle, AgentPoll, AgentRequest, AgentRequestId, ClientInstanceId, Clock, ConnectionId,
     ConnectionProgress, Deadline, DiskBackend, LoadedValue, NamespaceId, Operation, SaveBudget,
-    SaveKey, ServerError, ServerLimits, SnapshotPort, StoreHandle, StoreLimits, TickBudget,
-    TickPublication, WorkerLifecycle,
+    SaveKey, ServerError, ServerLimits, SnapshotPort, StoreHandle, StoreLimits, StoreLimitsParts,
+    TickBudget, TickPublication, WorkerLifecycle,
 };
 use crate::core::chunk_retirement::{ChunkRetirementPort, MAX_CHUNK_RETIREMENTS};
 use crate::core::generation_worker::GenerationPool;
@@ -70,7 +68,6 @@ pub fn arm_stop_on_unix_signal(stop: Arc<AtomicBool>) {
 #[cfg(not(unix))]
 pub fn arm_stop_on_unix_signal(_stop: Arc<AtomicBool>) {}
 
-/// Flags the binary parsed for gameplay serve.
 pub struct ServeOptions {
     pub world: PathBuf,
     pub listen: SocketAddr,
@@ -83,7 +80,6 @@ pub struct ServeOptions {
     pub attach_trusted_observer_on_accept: bool,
 }
 
-/// Typed failure from gameplay host assembly or the paced loop.
 #[derive(Debug)]
 pub enum ServeError {
     Config(crate::runtime::ConfigError),
@@ -165,7 +161,17 @@ fn server_limits() -> Result<ServerLimits, ServeError> {
 }
 
 fn store_limits() -> Result<StoreLimits, ServeError> {
-    StoreLimits::try_new(2, 16, 3, 3, 3, 1, 8, 4_194_304).map_err(ServeError::Store)
+    StoreLimits::try_new(StoreLimitsParts {
+        workers: 2,
+        player_snapshots: 16,
+        companion_snapshots: 3,
+        hostile_snapshots: 3,
+        passive_snapshots: 3,
+        metadata_snapshots: 1,
+        max_owned_chunks: 8,
+        max_owned_encoded_bytes: 4_194_304,
+    })
+    .map_err(ServeError::Store)
 }
 
 fn load_mobs(disk: &mut DiskStore) -> Result<(HostileMobs, PassiveMobs), ServerError> {

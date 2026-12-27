@@ -1,4 +1,3 @@
-//! Bounded live acquisition identities; resident bodies belong to the authority.
 use super::{
     contracts::{
         ChunkKey, ChunkRequestId, OwnedSnapshot, Resource, SaveKey, SaveMode, SaveStats,

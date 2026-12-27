@@ -8,7 +8,6 @@ pub struct CommandRejection {
 }
 
 impl CommandRejection {
-    /// Accepts a zero sequence (used by out-of-tick `/warp` rejections).
     pub fn new(sequence: u64, reason: RejectReason) -> Self {
         Self { sequence, reason }
     }

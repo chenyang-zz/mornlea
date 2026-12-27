@@ -234,7 +234,17 @@ impl Fixture {
         let store = AutosaveScheduler::try_new(
             SchedulerConfig::default(),
             StoreMailbox::try_new_background(
-                StoreLimits::try_new(2, 16, 3, 3, 3, 1, 8, 4_194_304).unwrap(),
+                StoreLimits::try_new(StoreLimitsParts {
+                    workers: 2,
+                    player_snapshots: 16,
+                    companion_snapshots: 3,
+                    hostile_snapshots: 3,
+                    passive_snapshots: 3,
+                    metadata_snapshots: 1,
+                    max_owned_chunks: 8,
+                    max_owned_encoded_bytes: 4_194_304,
+                })
+                .unwrap(),
                 disk,
             )
             .unwrap(),
@@ -3528,8 +3538,20 @@ fn configured_tick_tunables_survive_actual_ticks() {
     );
     let mut physics = RuleTunables::source_defaults().physics();
     physics.walk_speed = 8.6;
-    let configured =
-        RuleTunables::try_new(physics, 2, 600, 15, 2, 0, 4.5, 1.5, 3, 9, 1234).unwrap();
+    let configured = RuleTunables::try_new(RuleTunablesParts {
+        physics,
+        eating_ticks: 2,
+        furnace_burn_ticks: 600,
+        furnace_smelt_ticks: 15,
+        fluid_delay: 2,
+        random_attempts: 0,
+        interaction_reach: 4.5,
+        eye_height: 1.5,
+        drop_pickup_delay_ticks: 3,
+        player_drop_pickup_delay_ticks: 9,
+        drop_lifetime_ticks: 1234,
+    })
+    .unwrap();
     configured_environment_stage(&mut f.state, |environment| {
         environment.tunables = configured;
         environment.world_time = 1_000;
@@ -3668,22 +3690,22 @@ fn source_companion_move(
     source_tick: u64,
     yaw: f32,
 ) -> CompanionActionEnvelope {
-    CompanionActionEnvelope::try_new(
-        id,
+    CompanionActionEnvelope::try_new(CompanionActionEnvelopeParts {
+        companion_id: id,
         source_tick,
-        AgentRequestId::try_from_bytes(source_companion_uuid(tag)).unwrap(),
-        RunId::try_from_bytes(source_companion_uuid(tag + 1)).unwrap(),
-        SnapshotId::try_from_bytes(source_companion_uuid(tag + 2)).unwrap(),
-        1,
-        1,
-        [1u8; 32],
-        CompanionAction::Move {
+        request_id: AgentRequestId::try_from_bytes(source_companion_uuid(tag)).unwrap(),
+        run_id: RunId::try_from_bytes(source_companion_uuid(tag + 1)).unwrap(),
+        snapshot_id: SnapshotId::try_from_bytes(source_companion_uuid(tag + 2)).unwrap(),
+        generation: 1,
+        attempt: 1,
+        snapshot_digest: [1u8; 32],
+        action: CompanionAction::Move {
             move_x: 1,
             move_z: 0,
             jump: false,
             yaw,
         },
-    )
+    })
     .unwrap()
 }
 
@@ -4775,7 +4797,17 @@ fn source_acquisition_corrupt_chunk(
     fixture.store = AutosaveScheduler::try_new(
         SchedulerConfig::default(),
         StoreMailbox::try_new_background(
-            StoreLimits::try_new(2, 16, 3, 3, 3, 1, 8, 4_194_304).unwrap(),
+            StoreLimits::try_new(StoreLimitsParts {
+                workers: 2,
+                player_snapshots: 16,
+                companion_snapshots: 3,
+                hostile_snapshots: 3,
+                passive_snapshots: 3,
+                metadata_snapshots: 1,
+                max_owned_chunks: 8,
+                max_owned_encoded_bytes: 4_194_304,
+            })
+            .unwrap(),
             DiskStore::open(
                 &fixture.root.0,
                 options(Dimension::OVERWORLD, ChunkPos::new(0, 0)),

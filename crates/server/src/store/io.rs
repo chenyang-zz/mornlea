@@ -1,5 +1,3 @@
-//! Shared cancellation and native file-operation boundaries for save workers.
-
 use crate::core::contracts::{IoFaultPoint, Operation, ServerError, StorageFailure};
 use std::fs::File;
 use std::io::{self, Write};

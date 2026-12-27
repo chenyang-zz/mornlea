@@ -40,16 +40,16 @@ impl LiveSession {
         if self.player_source.is_some() {
             return self.prediction.projection();
         }
-        PlayerProjectionState::try_new(
-            self.epoch,
-            self.mirror.mirror().revision(),
-            Pose::try_new([0.0; 3], 0.0, 0.0)?,
-            None,
-            Vec::new(),
-            None,
-            None,
-            MovementIntent::try_new(None, false)?,
-        )
+        PlayerProjectionState::try_new(PlayerProjectionParts {
+            epoch: self.epoch,
+            revision: self.mirror.mirror().revision(),
+            confirmed_pose: Pose::try_new([0.0; 3], 0.0, 0.0)?,
+            predicted_pose: None,
+            journal: Vec::new(),
+            correction: None,
+            look_ray: None,
+            movement: MovementIntent::try_new(None, false)?,
+        })
     }
 
     pub(super) fn check_input_capacity(&self, count: usize) -> Result<(), ClientError> {

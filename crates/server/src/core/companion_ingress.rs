@@ -1,10 +1,8 @@
-//! Sessionless companion candidate ingress.
-
 use domain::CompanionId;
 
 use super::contracts::{
-    AgentRequestId, CompanionAction, CompanionActionEnvelope, CompanionReceipt, Resource, RunId,
-    ServerError, SnapshotId,
+    AgentRequestId, CompanionAction, CompanionActionEnvelope, CompanionActionEnvelopeParts,
+    CompanionReceipt, Resource, RunId, ServerError, SnapshotId,
 };
 
 const MIN_WORLD_Y: i32 = -64;
@@ -23,7 +21,17 @@ pub trait SessionlessCandidate: seal::Seal {}
 impl SessionlessCandidate for CompanionActionEnvelope {}
 impl seal::Seal for CompanionActionEnvelope {}
 
-/// Frozen provenance for one companion's active task.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct CompanionTaskGateParts {
+    pub companion_id: CompanionId,
+    pub request_id: AgentRequestId,
+    pub run_id: RunId,
+    pub snapshot_id: SnapshotId,
+    pub snapshot_digest: [u8; 32],
+    pub generation: u64,
+    pub attempt: u64,
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct CompanionTaskGate {
     companion_id: CompanionId,
@@ -37,16 +45,16 @@ pub struct CompanionTaskGate {
 
 impl CompanionTaskGate {
     /// Freezes an active-task gate; requires a nonzero digest and positive generation and attempt.
-    #[allow(clippy::too_many_arguments)]
-    pub fn try_new(
-        companion_id: CompanionId,
-        request_id: AgentRequestId,
-        run_id: RunId,
-        snapshot_id: SnapshotId,
-        snapshot_digest: [u8; 32],
-        generation: u64,
-        attempt: u64,
-    ) -> Result<Self, ServerError> {
+    pub fn try_new(parts: CompanionTaskGateParts) -> Result<Self, ServerError> {
+        let CompanionTaskGateParts {
+            companion_id,
+            request_id,
+            run_id,
+            snapshot_id,
+            snapshot_digest,
+            generation,
+            attempt,
+        } = parts;
         if generation == 0 || attempt == 0 {
             return Err(ServerError::InvalidInput {
                 field: "companion_generation",
@@ -97,14 +105,12 @@ impl CompanionTaskGate {
     }
 }
 
-/// One pending candidate paired with its monotonic arrival index.
 #[derive(Clone, Debug, PartialEq)]
 pub struct QueuedCandidate {
     pub arrival_index: u64,
     pub envelope: CompanionActionEnvelope,
 }
 
-/// Bounded sessionless candidate inbox holding at most [`INBOX_CAPACITY`] candidates.
 pub struct CompanionIngress {
     pending: Vec<QueuedCandidate>,
     next_arrival: u64,
@@ -231,17 +237,17 @@ impl CompanionIngress {
 }
 
 fn validate_payload(candidate: &CompanionActionEnvelope) -> Result<(), ServerError> {
-    let _ = CompanionActionEnvelope::try_new(
-        candidate.companion_id,
-        candidate.source_tick,
-        candidate.request_id,
-        candidate.run_id,
-        candidate.snapshot_id,
-        candidate.generation,
-        candidate.attempt,
-        candidate.snapshot_digest,
-        candidate.action.clone(),
-    )?;
+    let _ = CompanionActionEnvelope::try_new(CompanionActionEnvelopeParts {
+        companion_id: candidate.companion_id,
+        source_tick: candidate.source_tick,
+        request_id: candidate.request_id,
+        run_id: candidate.run_id,
+        snapshot_id: candidate.snapshot_id,
+        generation: candidate.generation,
+        attempt: candidate.attempt,
+        snapshot_digest: candidate.snapshot_digest,
+        action: candidate.action.clone(),
+    })?;
     let target = match candidate.action {
         CompanionAction::MineHold { target } => Some(target),
         CompanionAction::Place { target, .. } => Some(target),

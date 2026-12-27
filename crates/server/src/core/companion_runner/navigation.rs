@@ -74,7 +74,6 @@ pub fn interaction_goal(target: BlockPos, block_at: impl Fn(BlockPos) -> Option<
         .unwrap_or_else(|| offset(1, 0, 0))
 }
 
-/// The standing (feet) cell a position occupies.
 pub fn standing_cell(position: [f32; 3]) -> BlockPos {
     BlockPos::new(
         position[0].floor() as i32,

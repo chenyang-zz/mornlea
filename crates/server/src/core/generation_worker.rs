@@ -1,5 +1,3 @@
-//! Bounded CPU generation ownership separate from the authoritative tick.
-
 use std::collections::VecDeque;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::mpsc::{self, Receiver, SyncSender, TryRecvError, TrySendError};

@@ -17,7 +17,7 @@ mod freshness;
 mod provider;
 use freshness::SourceFreshness;
 mod events;
-use events::{actor_state_len, check_actor_capacity, stage_event};
+use events::{StagedMirror, actor_state_len, check_actor_capacity, stage_event};
 
 const CHAT_WINDOW_CAPACITY: usize = 32;
 

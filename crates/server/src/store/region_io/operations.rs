@@ -14,14 +14,14 @@ impl RegionIo {
             active: 0,
             standby: None,
             bank_uncertain: false,
-            parent_uncertain: false,
+            parent_sync_required: false,
             closed: false,
         };
         match OpenOptions::new().read(true).write(true).open(path) {
             Ok(file) => {
                 owner.file = Some(file);
                 owner.bank_uncertain = true;
-                owner.parent_uncertain = true;
+                owner.parent_sync_required = true;
             }
             Err(error) if error.kind() == io::ErrorKind::NotFound => {
                 owner.create()?;
@@ -290,7 +290,7 @@ impl RegionIo {
             let _ = self.reopen();
             return Err(io_error(Operation::Close, error));
         }
-        let renamed = self.publish_temporary(temp_path);
+        let renamed = self.publish_and_sync_parent(temp_path);
         let reopened = self.reopen();
         renamed?;
         reopened?;

@@ -37,18 +37,63 @@ struct ChatEventVector {
     body: ChatBody,
 }
 
-#[allow(clippy::too_many_arguments)]
-fn record(
+struct RecordSpec<'a> {
     event_id: u64,
     player_id: [u8; 16],
-    player_name: &str,
+    player_name: &'a str,
     companion_id: [u8; 16],
-    companion_name: &str,
+    companion_name: &'a str,
     kind: u8,
     reject_reason: u8,
-    command: &str,
-    speech: &str,
-) -> ChatEvent {
+    command: &'a str,
+    speech: &'a str,
+}
+
+impl<'a> RecordSpec<'a> {
+    fn new(
+        companion_id: [u8; 16],
+        companion_name: &'a str,
+        kind: u8,
+        reject_reason: u8,
+        command: &'a str,
+        speech: &'a str,
+    ) -> Self {
+        Self {
+            event_id: EVENT_ID,
+            player_id: PLAYER_ID,
+            player_name: PLAYER_NAME,
+            companion_id,
+            companion_name,
+            kind,
+            reject_reason,
+            command,
+            speech,
+        }
+    }
+
+    fn with_event_id(mut self, event_id: u64) -> Self {
+        self.event_id = event_id;
+        self
+    }
+
+    fn with_player_name(mut self, player_name: &'a str) -> Self {
+        self.player_name = player_name;
+        self
+    }
+}
+
+fn record(spec: RecordSpec<'_>) -> ChatEvent {
+    let RecordSpec {
+        event_id,
+        player_id,
+        player_name,
+        companion_id,
+        companion_name,
+        kind,
+        reject_reason,
+        command,
+        speech,
+    } = spec;
     ChatEvent {
         event_id,
         player_id: protocol::PlayerId::try_from_bytes(player_id).expect("player identity"),
@@ -127,17 +172,14 @@ fn chat_event_vectors() -> Vec<ChatEventVector> {
         );
         vectors.push(ChatEventVector {
             label,
-            event: record(
-                EVENT_ID,
-                PLAYER_ID,
-                PLAYER_NAME,
+            event: record(RecordSpec::new(
                 companion_id,
                 companion_name,
                 kind,
                 reject_reason,
                 command,
                 speech,
-            ),
+            )),
             payload,
             body,
         });
@@ -593,15 +635,15 @@ fn chat_event_decode_admits_a_maximum_record_at_the_ceiling() {
     let name = "\u{1f600}".repeat(32);
     assert_eq!(name.len(), 128);
     let event = record(
-        EVENT_ID,
-        PLAYER_ID,
-        &name,
-        COMPANION_ID,
-        &name,
-        CHAT_EVENT_ACCEPTED,
-        CHAT_REJECT_NONE,
-        &"a".repeat(1024),
-        "",
+        RecordSpec::new(
+            COMPANION_ID,
+            &name,
+            CHAT_EVENT_ACCEPTED,
+            CHAT_REJECT_NONE,
+            &"a".repeat(1024),
+            "",
+        )
+        .with_player_name(&name),
     );
     let payload = event.encode().expect("the widest record encodes");
     assert_eq!(payload.len(), CHAT_EVENT_MAX_WIRE_BYTES);
@@ -624,152 +666,128 @@ fn chat_event_invalid_value_wins_over_short_capacity() {
     let cases: Vec<(&str, ChatEvent, ProtocolError)> = vec![
         (
             "unknown kind after construction",
-            record(
-                EVENT_ID,
-                PLAYER_ID,
-                PLAYER_NAME,
+            record(RecordSpec::new(
                 COMPANION_ID,
                 COMPANION_NAME,
                 200,
                 CHAT_REJECT_NONE,
                 COMMAND,
                 "",
-            ),
+            )),
             ProtocolError::InvalidEnum,
         ),
         (
             "reserved reject reason three",
-            record(
-                EVENT_ID,
-                PLAYER_ID,
-                PLAYER_NAME,
+            record(RecordSpec::new(
                 COMPANION_ID,
                 COMPANION_NAME,
                 CHAT_EVENT_REJECTED,
                 3,
                 "",
                 "",
-            ),
+            )),
             ProtocolError::InvalidEnum,
         ),
         (
             "task failed reason zero",
-            record(
-                EVENT_ID,
-                PLAYER_ID,
-                PLAYER_NAME,
+            record(RecordSpec::new(
                 COMPANION_ID,
                 COMPANION_NAME,
                 CHAT_EVENT_TASK_FAILED,
                 0,
                 COMMAND,
                 "",
-            ),
+            )),
             ProtocolError::InvalidEnum,
         ),
         (
             "task failed reason twenty-one",
-            record(
-                EVENT_ID,
-                PLAYER_ID,
-                PLAYER_NAME,
+            record(RecordSpec::new(
                 COMPANION_ID,
                 COMPANION_NAME,
                 CHAT_EVENT_TASK_FAILED,
                 21,
                 COMMAND,
                 "",
-            ),
+            )),
             ProtocolError::InvalidEnum,
         ),
         (
             "zero event id",
             record(
-                0,
-                PLAYER_ID,
-                PLAYER_NAME,
-                COMPANION_ID,
-                COMPANION_NAME,
-                CHAT_EVENT_ACCEPTED,
-                CHAT_REJECT_NONE,
-                COMMAND,
-                "",
+                RecordSpec::new(
+                    COMPANION_ID,
+                    COMPANION_NAME,
+                    CHAT_EVENT_ACCEPTED,
+                    CHAT_REJECT_NONE,
+                    COMMAND,
+                    "",
+                )
+                .with_event_id(0),
             ),
             ProtocolError::InvalidIdentity,
         ),
         (
             "noncanonical player name",
             record(
-                EVENT_ID,
-                PLAYER_ID,
-                " Alice",
-                COMPANION_ID,
-                COMPANION_NAME,
-                CHAT_EVENT_ACCEPTED,
-                CHAT_REJECT_NONE,
-                COMMAND,
-                "",
+                RecordSpec::new(
+                    COMPANION_ID,
+                    COMPANION_NAME,
+                    CHAT_EVENT_ACCEPTED,
+                    CHAT_REJECT_NONE,
+                    COMMAND,
+                    "",
+                )
+                .with_player_name(" Alice"),
             ),
             ProtocolError::InvalidString,
         ),
         (
             "command above the byte bound",
-            record(
-                EVENT_ID,
-                PLAYER_ID,
-                PLAYER_NAME,
+            record(RecordSpec::new(
                 COMPANION_ID,
                 COMPANION_NAME,
                 CHAT_EVENT_ACCEPTED,
                 CHAT_REJECT_NONE,
                 &"a".repeat(1025),
                 "",
-            ),
+            )),
             ProtocolError::InvalidString,
         ),
         (
             "speech above the byte bound",
-            record(
-                EVENT_ID,
-                PLAYER_ID,
-                PLAYER_NAME,
+            record(RecordSpec::new(
                 COMPANION_ID,
                 COMPANION_NAME,
                 CHAT_EVENT_COMPANION_SPEECH,
                 CHAT_REJECT_NONE,
                 "",
                 &"a".repeat(CHAT_SPEECH_TEXT_MAX_BYTES + 1),
-            ),
+            )),
             ProtocolError::InvalidString,
         ),
         (
             "non-speech branch carries a line",
-            record(
-                EVENT_ID,
-                PLAYER_ID,
-                PLAYER_NAME,
+            record(RecordSpec::new(
                 COMPANION_ID,
                 COMPANION_NAME,
                 CHAT_EVENT_TASK_STARTED,
                 CHAT_REJECT_NONE,
                 COMMAND,
                 SPEECH,
-            ),
+            )),
             ProtocolError::InvalidString,
         ),
         (
             "speech branch restates the command",
-            record(
-                EVENT_ID,
-                PLAYER_ID,
-                PLAYER_NAME,
+            record(RecordSpec::new(
                 COMPANION_ID,
                 COMPANION_NAME,
                 CHAT_EVENT_COMPANION_SPEECH,
                 CHAT_REJECT_NONE,
                 COMMAND,
                 SPEECH,
-            ),
+            )),
             ProtocolError::InvalidString,
         ),
     ];

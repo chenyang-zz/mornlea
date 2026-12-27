@@ -4,6 +4,10 @@ use protocol::{
     MAX_CHUNK_BLOCK_INDEX, MAX_ITEM_DROP_BATCH, ProtocolError,
 };
 
+use crate::support::{
+    EncodeInto, InvalidValueBatchCase, RoundTrip, ShortDestinationCase, assert_round_trip,
+};
+
 const SENTINEL: u8 = 0xa5;
 
 const ITEM_DROP_UPSERTS_WIRE: [u8; 61] = [
@@ -73,87 +77,22 @@ fn full_upserts() -> ItemDropUpserts {
     ItemDropUpserts::new(0, drops).expect("the full batch is valid")
 }
 
-fn assert_round_trip(
-    label: &str,
-    payload: &[u8],
-    validate: impl FnOnce() -> Result<(), ProtocolError>,
-    encoded_len: impl FnOnce() -> Result<usize, ProtocolError>,
-    encode_into: impl Fn(&mut [u8]) -> Result<usize, ProtocolError>,
-    encode: impl FnOnce() -> Result<Vec<u8>, ProtocolError>,
-    decode: impl Fn(&[u8]) -> Result<(), ProtocolError>,
-    re_encode: impl FnOnce() -> Result<Vec<u8>, ProtocolError>,
-    equals: impl FnOnce() -> bool,
-) {
-    validate().unwrap_or_else(|err| panic!("{label}: valid batch fails validation: {err:?}"));
-    let length = encoded_len().unwrap_or_else(|err| panic!("{label}: encoded_len fails: {err:?}"));
-    assert_eq!(
-        length,
-        payload.len(),
-        "{label}: encoded_len disagrees with the reviewed payload"
-    );
-
-    let mut exact = vec![0u8; length];
-    let written =
-        encode_into(&mut exact).unwrap_or_else(|err| panic!("{label}: encode_into fails: {err:?}"));
-    assert_eq!(
-        written, length,
-        "{label}: encode_into reports a short write"
-    );
-    assert_eq!(
-        exact, payload,
-        "{label}: encode_into published unexpected bytes"
-    );
-
-    let mut padded = vec![SENTINEL; length + 3];
-    let written = encode_into(&mut padded)
-        .unwrap_or_else(|err| panic!("{label}: padded encode_into fails: {err:?}"));
-    assert_eq!(
-        written, length,
-        "{label}: padded write reports a short length"
-    );
-    assert_eq!(
-        &padded[..length],
-        payload,
-        "{label}: padded prefix differs from the reviewed payload"
-    );
-    assert!(
-        padded[length..].iter().all(|byte| *byte == SENTINEL),
-        "{label}: padded write touched bytes beyond the record"
-    );
-
-    let allocated = encode().unwrap_or_else(|err| panic!("{label}: encode fails: {err:?}"));
-    assert_eq!(
-        allocated, payload,
-        "{label}: encode disagrees with encode_into"
-    );
-
-    decode(payload).unwrap_or_else(|err| panic!("{label}: decode fails: {err:?}"));
-    assert!(
-        equals(),
-        "{label}: decoded batch differs from the encoded one"
-    );
-    let reencoded = re_encode().unwrap_or_else(|err| panic!("{label}: re-encode fails: {err:?}"));
-    assert_eq!(
-        reencoded, payload,
-        "{label}: re-encoded payload differs from the reviewed bytes"
-    );
-}
-
 #[test]
 fn item_drops_upserts_round_trips_through_the_fallible_surface() {
     let upserts = canonical_upserts();
     let decoded = ItemDropUpserts::decode(&ITEM_DROP_UPSERTS_WIRE).expect("decode");
-    assert_round_trip(
-        "item drop upserts",
-        &ITEM_DROP_UPSERTS_WIRE,
-        || upserts.validate(),
-        || upserts.encoded_len(),
-        |dst| upserts.encode_into(dst),
-        || upserts.encode(),
-        |payload| ItemDropUpserts::decode(payload).map(|_| ()),
-        || decoded.encode(),
-        || decoded == upserts,
-    );
+    assert_round_trip(RoundTrip {
+        label: "item drop upserts",
+        noun: "batch",
+        payload: &ITEM_DROP_UPSERTS_WIRE,
+        validate: || upserts.validate(),
+        encoded_len: || upserts.encoded_len(),
+        encode_into: |dst: &mut [u8]| upserts.encode_into(dst),
+        encode: || upserts.encode(),
+        decode: |payload: &[u8]| ItemDropUpserts::decode(payload).map(|_| ()),
+        re_encode: || decoded.encode(),
+        equals: || decoded == upserts,
+    });
     assert_eq!(
         ITEM_DROP_UPSERTS_WIRE.len(),
         8 + 1 + 2 * ITEM_DROP_WIRE_BYTES
@@ -190,17 +129,18 @@ fn item_drops_upserts_round_trips_through_the_fallible_surface() {
 fn item_drops_removes_round_trips_through_the_fallible_surface() {
     let removes = canonical_removes();
     let decoded = ItemDropRemoves::decode(&ITEM_DROP_REMOVES_WIRE).expect("decode");
-    assert_round_trip(
-        "item drop removes",
-        &ITEM_DROP_REMOVES_WIRE,
-        || removes.validate(),
-        || removes.encoded_len(),
-        |dst| removes.encode_into(dst),
-        || removes.encode(),
-        |payload| ItemDropRemoves::decode(payload).map(|_| ()),
-        || decoded.encode(),
-        || decoded == removes,
-    );
+    assert_round_trip(RoundTrip {
+        label: "item drop removes",
+        noun: "batch",
+        payload: &ITEM_DROP_REMOVES_WIRE,
+        validate: || removes.validate(),
+        encoded_len: || removes.encoded_len(),
+        encode_into: |dst: &mut [u8]| removes.encode_into(dst),
+        encode: || removes.encode(),
+        decode: |payload: &[u8]| ItemDropRemoves::decode(payload).map(|_| ()),
+        re_encode: || decoded.encode(),
+        equals: || decoded == removes,
+    });
     assert_eq!(ITEM_DROP_REMOVES_WIRE.len(), 8 + 1 + DROP_ID_WIRE_BYTES);
     assert_eq!(decoded.server_tick, 0);
     assert_eq!(decoded.ids.len(), 1);
@@ -479,101 +419,120 @@ fn item_drops_invalid_value_wins_over_short_capacity() {
     let mut reversed_removes = canonical_removes();
     reversed_removes.ids.insert(0, drop_id(256, 0, 0, 0, 1));
 
-    let cases: Vec<(
-        &str,
-        ProtocolError,
-        usize,
-        Vec<Box<dyn Fn(&mut [u8]) -> Result<usize, ProtocolError>>>,
-    )> = vec![
-        (
-            "upserts block index is outside the chunk",
-            ProtocolError::InvalidRange,
-            ITEM_DROP_UPSERTS_WIRE.len(),
-            {
+    let cases = vec![
+        InvalidValueBatchCase {
+            label: "upserts block index is outside the chunk",
+            error: ProtocolError::InvalidRange,
+            needed: ITEM_DROP_UPSERTS_WIRE.len(),
+            encoders: {
                 let record = above_block_index.clone();
-                vec![Box::new(move |dst: &mut [u8]| record.encode_into(dst))]
+                vec![EncodeInto::new(move |dst: &mut [u8]| {
+                    record.encode_into(dst)
+                })]
             },
-        ),
-        (
-            "upserts count is above the stack limit",
-            ProtocolError::InvalidRange,
-            ITEM_DROP_UPSERTS_WIRE.len(),
-            {
+        },
+        InvalidValueBatchCase {
+            label: "upserts count is above the stack limit",
+            error: ProtocolError::InvalidRange,
+            needed: ITEM_DROP_UPSERTS_WIRE.len(),
+            encoders: {
                 let record = over_count.clone();
-                vec![Box::new(move |dst: &mut [u8]| record.encode_into(dst))]
+                vec![EncodeInto::new(move |dst: &mut [u8]| {
+                    record.encode_into(dst)
+                })]
             },
-        ),
-        (
-            "upserts carry a non-canonical empty stack",
-            ProtocolError::InvalidRange,
-            ITEM_DROP_UPSERTS_WIRE.len(),
-            {
+        },
+        InvalidValueBatchCase {
+            label: "upserts carry a non-canonical empty stack",
+            error: ProtocolError::InvalidRange,
+            needed: ITEM_DROP_UPSERTS_WIRE.len(),
+            encoders: {
                 let record = non_canonical_empty.clone();
-                vec![Box::new(move |dst: &mut [u8]| record.encode_into(dst))]
+                vec![EncodeInto::new(move |dst: &mut [u8]| {
+                    record.encode_into(dst)
+                })]
             },
-        ),
-        (
-            "upserts carry a duplicate identity",
-            ProtocolError::InvalidRange,
-            ITEM_DROP_UPSERTS_WIRE.len(),
-            {
+        },
+        InvalidValueBatchCase {
+            label: "upserts carry a duplicate identity",
+            error: ProtocolError::InvalidRange,
+            needed: ITEM_DROP_UPSERTS_WIRE.len(),
+            encoders: {
                 let record = duplicate.clone();
-                vec![Box::new(move |dst: &mut [u8]| record.encode_into(dst))]
+                vec![EncodeInto::new(move |dst: &mut [u8]| {
+                    record.encode_into(dst)
+                })]
             },
-        ),
-        (
-            "upserts are descending",
-            ProtocolError::InvalidRange,
-            ITEM_DROP_UPSERTS_WIRE.len(),
-            {
+        },
+        InvalidValueBatchCase {
+            label: "upserts are descending",
+            error: ProtocolError::InvalidRange,
+            needed: ITEM_DROP_UPSERTS_WIRE.len(),
+            encoders: {
                 let record = reversed.clone();
-                vec![Box::new(move |dst: &mut [u8]| record.encode_into(dst))]
+                vec![EncodeInto::new(move |dst: &mut [u8]| {
+                    record.encode_into(dst)
+                })]
             },
-        ),
-        (
-            "upserts batch is empty",
-            ProtocolError::InvalidRange,
-            ITEM_DROP_UPSERTS_WIRE.len(),
-            {
+        },
+        InvalidValueBatchCase {
+            label: "upserts batch is empty",
+            error: ProtocolError::InvalidRange,
+            needed: ITEM_DROP_UPSERTS_WIRE.len(),
+            encoders: {
                 let record = empty_upserts.clone();
-                vec![Box::new(move |dst: &mut [u8]| record.encode_into(dst))]
+                vec![EncodeInto::new(move |dst: &mut [u8]| {
+                    record.encode_into(dst)
+                })]
             },
-        ),
-        (
-            "removes batch is empty",
-            ProtocolError::InvalidRange,
-            ITEM_DROP_REMOVES_WIRE.len(),
-            {
+        },
+        InvalidValueBatchCase {
+            label: "removes batch is empty",
+            error: ProtocolError::InvalidRange,
+            needed: ITEM_DROP_REMOVES_WIRE.len(),
+            encoders: {
                 let record = empty_removes.clone();
-                vec![Box::new(move |dst: &mut [u8]| record.encode_into(dst))]
+                vec![EncodeInto::new(move |dst: &mut [u8]| {
+                    record.encode_into(dst)
+                })]
             },
-        ),
-        (
-            "removes carry a duplicate identity",
-            ProtocolError::InvalidRange,
-            8 + 1 + 2 * DROP_ID_WIRE_BYTES,
-            {
+        },
+        InvalidValueBatchCase {
+            label: "removes carry a duplicate identity",
+            error: ProtocolError::InvalidRange,
+            needed: 8 + 1 + 2 * DROP_ID_WIRE_BYTES,
+            encoders: {
                 let record = duplicate_removes.clone();
-                vec![Box::new(move |dst: &mut [u8]| record.encode_into(dst))]
+                vec![EncodeInto::new(move |dst: &mut [u8]| {
+                    record.encode_into(dst)
+                })]
             },
-        ),
-        (
-            "removes are descending",
-            ProtocolError::InvalidRange,
-            8 + 1 + 2 * DROP_ID_WIRE_BYTES,
-            {
+        },
+        InvalidValueBatchCase {
+            label: "removes are descending",
+            error: ProtocolError::InvalidRange,
+            needed: 8 + 1 + 2 * DROP_ID_WIRE_BYTES,
+            encoders: {
                 let record = reversed_removes.clone();
-                vec![Box::new(move |dst: &mut [u8]| record.encode_into(dst))]
+                vec![EncodeInto::new(move |dst: &mut [u8]| {
+                    record.encode_into(dst)
+                })]
             },
-        ),
+        },
     ];
 
-    for (label, error, needed, encoders) in cases {
+    for InvalidValueBatchCase {
+        label,
+        error,
+        needed,
+        encoders,
+    } in cases
+    {
         for encode_into in &encoders {
             for available in [0usize, needed - 1, needed] {
                 let mut dst = vec![SENTINEL; available];
                 assert_eq!(
-                    encode_into(&mut dst),
+                    encode_into.call(&mut dst),
                     Err(error),
                     "{label}: a destination of {available} bytes masks the value error"
                 );
@@ -584,7 +543,7 @@ fn item_drops_invalid_value_wins_over_short_capacity() {
             }
             let mut exact = vec![0u8; needed];
             assert_eq!(
-                encode_into(&mut exact),
+                encode_into.call(&mut exact),
                 Err(error),
                 "{label}: the exact destination still refuses the value error"
             );
@@ -717,36 +676,39 @@ fn item_drops_decode_rejects_one_trailing_byte() {
 
 #[test]
 fn item_drops_encode_into_leaves_a_short_destination_unchanged() {
-    let cases: Vec<(
-        &str,
-        usize,
-        Box<dyn Fn(&mut [u8]) -> Result<usize, ProtocolError>>,
-    )> = vec![
-        (
-            "item drop upserts",
-            ITEM_DROP_UPSERTS_WIRE.len(),
-            Box::new(|dst: &mut [u8]| canonical_upserts().encode_into(dst)),
-        ),
-        (
-            "item drop upserts at the ceiling",
-            8 + 1 + MAX_ITEM_DROP_BATCH as usize * ITEM_DROP_WIRE_BYTES,
-            Box::new(|dst: &mut [u8]| full_upserts().encode_into(dst)),
-        ),
-        (
-            "item drop removes",
-            ITEM_DROP_REMOVES_WIRE.len(),
-            Box::new(|dst: &mut [u8]| canonical_removes().encode_into(dst)),
-        ),
-        (
-            "item drop removes at the ceiling",
-            8 + 1 + MAX_ITEM_DROP_BATCH as usize * DROP_ID_WIRE_BYTES,
-            Box::new(|dst: &mut [u8]| full_removes().encode_into(dst)),
-        ),
+    let cases = vec![
+        ShortDestinationCase {
+            label: "item drop upserts",
+            length: ITEM_DROP_UPSERTS_WIRE.len(),
+            encode_into: EncodeInto::new(|dst: &mut [u8]| canonical_upserts().encode_into(dst)),
+        },
+        ShortDestinationCase {
+            label: "item drop upserts at the ceiling",
+            length: 8 + 1 + MAX_ITEM_DROP_BATCH as usize * ITEM_DROP_WIRE_BYTES,
+            encode_into: EncodeInto::new(|dst: &mut [u8]| full_upserts().encode_into(dst)),
+        },
+        ShortDestinationCase {
+            label: "item drop removes",
+            length: ITEM_DROP_REMOVES_WIRE.len(),
+            encode_into: EncodeInto::new(|dst: &mut [u8]| canonical_removes().encode_into(dst)),
+        },
+        ShortDestinationCase {
+            label: "item drop removes at the ceiling",
+            length: 8 + 1 + MAX_ITEM_DROP_BATCH as usize * DROP_ID_WIRE_BYTES,
+            encode_into: EncodeInto::new(|dst: &mut [u8]| full_removes().encode_into(dst)),
+        },
     ];
-    for (label, length, encode_into) in cases {
+    for ShortDestinationCase {
+        label,
+        length,
+        encode_into,
+    } in cases
+    {
         for available in [0usize, length - 1, length - 3] {
             let mut dst = vec![SENTINEL; available];
-            let error = encode_into(&mut dst).expect_err("a short destination must be refused");
+            let error = encode_into
+                .call(&mut dst)
+                .expect_err("a short destination must be refused");
             assert_eq!(
                 error,
                 ProtocolError::OutputTooSmall {

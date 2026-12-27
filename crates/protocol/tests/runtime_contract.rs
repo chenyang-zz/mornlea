@@ -1,5 +1,3 @@
-#![allow(clippy::type_complexity)]
-
 use std::fs;
 use std::path::PathBuf;
 
@@ -3871,6 +3869,32 @@ struct SnapshotSectionOffsets {
     first_word: usize,
 }
 
+trait Mutator {
+    fn call(&self, data: &mut Vec<u8>);
+}
+
+impl<F> Mutator for F
+where
+    F: Fn(&mut Vec<u8>),
+{
+    fn call(&self, data: &mut Vec<u8>) {
+        self(data);
+    }
+}
+
+struct MutateFn<'a>(Box<dyn Mutator + 'a>);
+
+impl<'a> MutateFn<'a> {
+    fn call(&self, data: &mut Vec<u8>) {
+        self.0.call(data);
+    }
+}
+
+struct MalformedLogicalCase<'a> {
+    name: &'a str,
+    mutate: MutateFn<'a>,
+}
+
 fn snapshot_section_offsets(logical: &[u8]) -> Vec<SnapshotSectionOffsets> {
     let mut offset = 20;
     let (count, used) = protocol::decode_uvarint(&logical[offset..]).expect("section count");
@@ -4108,78 +4132,86 @@ fn chunk_snapshot_rejects_malformed_logical_payload() {
     let logical = snapshot.encode_logical_checked().expect("golden logical");
     let offsets = snapshot_section_offsets(&logical);
 
-    let mut cases: Vec<(&str, Box<dyn Fn(&mut Vec<u8>)>)> = Vec::new();
-    cases.push((
-        "section count",
-        Box::new(|data: &mut Vec<u8>| data[20] = protocol::SECTIONS_PER_CHUNK as u8 - 1),
-    ));
-    cases.push((
-        "section order",
-        Box::new(|data: &mut Vec<u8>| data[offsets[4].y] = 5),
-    ));
-    cases.push((
-        "unknown storage",
-        Box::new(|data: &mut Vec<u8>| data[offsets[0].storage] = 3),
-    ));
-    cases.push((
-        "indexed bits",
-        Box::new(|data: &mut Vec<u8>| data[offsets[1].bits] = 5),
-    ));
-    cases.push((
-        "palette count before allocation",
-        Box::new(|data: &mut Vec<u8>| data[offsets[1].palette_count] = 17),
-    ));
-    cases.push((
-        "duplicate palette block ID",
-        Box::new(|data: &mut Vec<u8>| {
+    let mut cases: Vec<MalformedLogicalCase<'_>> = Vec::new();
+    cases.push(MalformedLogicalCase {
+        name: "section count",
+        mutate: MutateFn(Box::new(|data: &mut Vec<u8>| {
+            data[20] = protocol::SECTIONS_PER_CHUNK as u8 - 1
+        })),
+    });
+    cases.push(MalformedLogicalCase {
+        name: "section order",
+        mutate: MutateFn(Box::new(|data: &mut Vec<u8>| data[offsets[4].y] = 5)),
+    });
+    cases.push(MalformedLogicalCase {
+        name: "unknown storage",
+        mutate: MutateFn(Box::new(|data: &mut Vec<u8>| data[offsets[0].storage] = 3)),
+    });
+    cases.push(MalformedLogicalCase {
+        name: "indexed bits",
+        mutate: MutateFn(Box::new(|data: &mut Vec<u8>| data[offsets[1].bits] = 5)),
+    });
+    cases.push(MalformedLogicalCase {
+        name: "palette count before allocation",
+        mutate: MutateFn(Box::new(|data: &mut Vec<u8>| {
+            data[offsets[1].palette_count] = 17
+        })),
+    });
+    cases.push(MalformedLogicalCase {
+        name: "duplicate palette block ID",
+        mutate: MutateFn(Box::new(|data: &mut Vec<u8>| {
             let at = offsets[1].first_palette;
             let first = u16::from_le_bytes(data[at..at + 2].try_into().unwrap());
             data[at + 2..at + 4].copy_from_slice(&first.to_le_bytes());
-        }),
-    ));
-    cases.push((
-        "invalid palette block ID",
-        Box::new(|data: &mut Vec<u8>| {
+        })),
+    });
+    cases.push(MalformedLogicalCase {
+        name: "invalid palette block ID",
+        mutate: MutateFn(Box::new(|data: &mut Vec<u8>| {
             let at = offsets[1].first_palette;
             data[at..at + 2].copy_from_slice(&(1u16 << 15).to_le_bytes());
-        }),
-    ));
-    cases.push((
-        "invalid palette slot",
-        Box::new(|data: &mut Vec<u8>| {
+        })),
+    });
+    cases.push(MalformedLogicalCase {
+        name: "invalid palette slot",
+        mutate: MutateFn(Box::new(|data: &mut Vec<u8>| {
             let at = offsets[1].first_word;
             let word = u64::from_le_bytes(data[at..at + 8].try_into().unwrap());
             data[at..at + 8].copy_from_slice(&(word | 0xf).to_le_bytes());
-        }),
-    ));
-    cases.push((
-        "indexed word count before allocation",
-        Box::new(|data: &mut Vec<u8>| data[offsets[1].word_count] = 0),
-    ));
-    cases.push((
-        "direct bits",
-        Box::new(|data: &mut Vec<u8>| data[offsets[3].bits] = 14),
-    ));
-    cases.push((
-        "direct word count before allocation",
-        Box::new(|data: &mut Vec<u8>| data[offsets[3].word_count] = 0),
-    ));
-    cases.push((
-        "direct unused high bits",
-        Box::new(|data: &mut Vec<u8>| {
+        })),
+    });
+    cases.push(MalformedLogicalCase {
+        name: "indexed word count before allocation",
+        mutate: MutateFn(Box::new(|data: &mut Vec<u8>| {
+            data[offsets[1].word_count] = 0
+        })),
+    });
+    cases.push(MalformedLogicalCase {
+        name: "direct bits",
+        mutate: MutateFn(Box::new(|data: &mut Vec<u8>| data[offsets[3].bits] = 14)),
+    });
+    cases.push(MalformedLogicalCase {
+        name: "direct word count before allocation",
+        mutate: MutateFn(Box::new(|data: &mut Vec<u8>| {
+            data[offsets[3].word_count] = 0
+        })),
+    });
+    cases.push(MalformedLogicalCase {
+        name: "direct unused high bits",
+        mutate: MutateFn(Box::new(|data: &mut Vec<u8>| {
             let at = offsets[3].first_word;
             let word = u64::from_le_bytes(data[at..at + 8].try_into().unwrap());
             data[at..at + 8].copy_from_slice(&(word | 1 << 60).to_le_bytes());
-        }),
-    ));
-    cases.push((
-        "logical trailing byte",
-        Box::new(|data: &mut Vec<u8>| data.push(0)),
-    ));
+        })),
+    });
+    cases.push(MalformedLogicalCase {
+        name: "logical trailing byte",
+        mutate: MutateFn(Box::new(|data: &mut Vec<u8>| data.push(0))),
+    });
 
-    for (name, mutate) in cases {
+    for MalformedLogicalCase { name, mutate } in cases {
         let mut malformed = logical.clone();
-        mutate(&mut malformed);
+        mutate.call(&mut malformed);
         let frame = protocol::compress_logical(&malformed).expect("compress malformed");
         let payload = snapshot_envelope(malformed.len() as u32, &frame);
         assert!(

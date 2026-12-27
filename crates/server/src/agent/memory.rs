@@ -1,6 +1,3 @@
-//! Companion memory ownership: reconcile, commit, delete, and shutdown
-//! finalization over [`AgentHandle`].
-
 use std::collections::{BTreeMap, BTreeSet};
 use std::num::NonZeroU64;
 use std::sync::Arc;
@@ -161,7 +158,6 @@ impl MemoryMirror {
     }
 }
 
-/// Settled commit outcome.
 #[derive(Clone, Debug, PartialEq)]
 pub enum CommitSettled {
     Applied {
@@ -177,7 +173,6 @@ pub enum CommitSettled {
     },
 }
 
-/// Settled reconcile outcome for one companion.
 #[derive(Clone, Debug, PartialEq)]
 pub enum ReconcileSettled {
     Ready {
@@ -192,7 +187,6 @@ pub enum ReconcileSettled {
     },
 }
 
-/// Settled delete outcome.
 #[derive(Clone, Debug, PartialEq)]
 pub enum DeleteSettled {
     Deleted {
@@ -245,8 +239,6 @@ struct DeleteIntent {
     tombstone: OperationId,
 }
 
-/// Companion memory owner: mirrors, reservations, admitted RPCs, retry
-/// backoff, and shutdown finalization for every companion.
 pub struct MemoryOwner {
     agent: Box<dyn AgentHandle>,
     clock: Arc<dyn Clock + Send + Sync>,

@@ -95,11 +95,6 @@ impl AcceptedObservation {
     }
 }
 
-/// The private source-order envelope. Confirmed entries sort by actual
-/// observation revision and ordinal, then packet record ordinal, then stable
-/// key; local or derived entries sort after confirmed entries at their
-/// sampled revision, then by local sequence, record ordinal and stable key.
-/// Equal or absent source ticks never substitute for this order.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, PartialOrd, Ord)]
 pub enum ProjectionOrder {
     Confirmed {

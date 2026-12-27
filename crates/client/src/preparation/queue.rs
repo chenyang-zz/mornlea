@@ -4,8 +4,6 @@ mod coverage;
 mod parallel;
 mod work;
 
-/// The bounded near-preparation owner: the real `PreparationPort` provider
-/// and the retained prepared-resource arena.
 pub struct PreparationQueue {
     parallel_near: bool,
     workers: Option<Box<parallel::Workers>>,

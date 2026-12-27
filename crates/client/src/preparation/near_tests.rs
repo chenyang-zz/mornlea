@@ -73,17 +73,27 @@ fn owners(limits: ClientLimits) -> (NearScheduler, PreparationQueue, TerrainPubl
     )
 }
 
-#[allow(clippy::too_many_arguments)]
-fn stage(
-    world: &WorldConfirmed,
+struct StageContext<'a> {
+    world: &'a WorldConfirmed,
     epoch: SessionEpoch,
     limits: ClientLimits,
+    budget: ClientWorkBudget,
+    far_jobs: u16,
+}
+
+fn stage(
+    context: StageContext<'_>,
     publisher: &mut TerrainPublisher,
     queue: &mut PreparationQueue,
     selection: &mut crate::preparation::lod::LodSelection,
-    budget: ClientWorkBudget,
-    far_jobs: u16,
 ) -> Result<crate::presentation::family_terrain::TerrainPublication, ClientError> {
+    let StageContext {
+        world,
+        epoch,
+        limits,
+        budget,
+        far_jobs,
+    } = context;
     use crate::contracts::{ConfirmedRevision, SessionPhase};
     use crate::input::InputProjectionState;
     use crate::prediction::PlayerProjectionState;
@@ -105,16 +115,16 @@ fn stage(
     })
     .unwrap();
     let input = InputProjectionState::try_new(1).unwrap();
-    let player = PlayerProjectionState::try_new(
+    let player = PlayerProjectionState::try_new(crate::prediction::PlayerProjectionParts {
         epoch,
         revision,
-        Pose::try_new([0.0; 3], 0.0, 0.0).unwrap(),
-        None,
-        Vec::new(),
-        None,
-        None,
-        MovementIntent::try_new(None, true).unwrap(),
-    )
+        confirmed_pose: Pose::try_new([0.0; 3], 0.0, 0.0).unwrap(),
+        predicted_pose: None,
+        journal: Vec::new(),
+        correction: None,
+        look_ray: None,
+        movement: MovementIntent::try_new(None, true).unwrap(),
+    })
     .unwrap();
     let audio = AudioProjectionState::try_new().unwrap();
     let lifecycle = LifecycleProjectionState::try_new(1).unwrap();
@@ -124,29 +134,31 @@ fn stage(
         ErrorClassCounters::try_new(0, 0, 0, 0, 0, 0).unwrap(),
     )
     .unwrap();
-    let view = ProjectionView::try_new(
-        &mirror,
-        &[],
-        &input,
-        &player,
-        &audio,
-        &lifecycle,
-        &diagnostics,
-        epoch,
-        revision,
-        1,
-        &limits,
-    )
+    let view = ProjectionView::try_new(crate::presentation::ProjectionViewParts {
+        mirror: &mirror,
+        observations: &[],
+        input: &input,
+        player: &player,
+        audio: &audio,
+        lifecycle: &lifecycle,
+        diagnostics: &diagnostics,
+        frame_epoch: epoch,
+        frame_revision: revision,
+        frame_index: 1,
+        limits: &limits,
+    })
     .unwrap();
     let params = crate::runtime_data::worldgen_params(42, Dimension::OVERWORLD, true).unwrap();
     publisher.prepare_with_dispatch_limit(
         &view,
         queue,
         selection,
-        ChunkPos::new(0, 0),
-        &params,
-        budget,
-        far_jobs,
+        crate::presentation::family_terrain::TerrainPrepareRequest {
+            center: ChunkPos::new(0, 0),
+            params: &params,
+            budget,
+            far_jobs,
+        },
     )
 }
 
@@ -189,26 +201,30 @@ fn real_near_publication_replacement_survives_failed_frame_and_retires_on_retry(
     assert_eq!(
         scheduler
             .dispatch(
-                &world,
-                Dimension::OVERWORLD,
-                None,
-                &registry,
+                NearDispatch {
+                    world: &world,
+                    dimension: Dimension::OVERWORLD,
+                    predicted_break: None,
+                    registry: &registry,
+                    budget: one
+                },
                 &mut publisher,
-                &mut queue,
-                one
+                &mut queue
             )
             .unwrap(),
         1
     );
     let first = stage(
-        &world,
-        scheduler.epoch,
-        limits,
+        StageContext {
+            world: &world,
+            epoch: scheduler.epoch,
+            limits,
+            budget: one,
+            far_jobs: 0,
+        },
         &mut publisher,
         &mut queue,
         &mut selection,
-        one,
-        0,
     )
     .unwrap();
     assert_eq!(first.processed_meshes(), 1);
@@ -229,26 +245,30 @@ fn real_near_publication_replacement_survives_failed_frame_and_retires_on_retry(
     assert_eq!(
         scheduler
             .dispatch(
-                &world,
-                Dimension::OVERWORLD,
-                None,
-                &registry,
+                NearDispatch {
+                    world: &world,
+                    dimension: Dimension::OVERWORLD,
+                    predicted_break: None,
+                    registry: &registry,
+                    budget: one
+                },
                 &mut publisher,
-                &mut queue,
-                one
+                &mut queue
             )
             .unwrap(),
         1
     );
     let replacement = stage(
-        &world,
-        scheduler.epoch,
-        limits,
+        StageContext {
+            world: &world,
+            epoch: scheduler.epoch,
+            limits,
+            budget: one,
+            far_jobs: 0,
+        },
         &mut publisher,
         &mut queue,
         &mut selection,
-        one,
-        0,
     )
     .unwrap();
     assert_eq!(replacement.processed_meshes(), 1);
@@ -276,14 +296,16 @@ fn real_near_publication_replacement_survives_failed_frame_and_retires_on_retry(
     assert_eq!(publisher.published_resources(), &[old]);
     assert!(queue.prepared_resource(&old).is_ok());
     let retry = stage(
-        &world,
-        scheduler.epoch,
-        limits,
+        StageContext {
+            world: &world,
+            epoch: scheduler.epoch,
+            limits,
+            budget: ClientWorkBudget::try_new(0, 0).unwrap(),
+            far_jobs: 0,
+        },
         &mut publisher,
         &mut queue,
         &mut selection,
-        ClientWorkBudget::try_new(0, 0).unwrap(),
-        0,
     )
     .unwrap();
     assert_eq!(retry.processed_meshes(), 0);
@@ -315,14 +337,16 @@ fn remaining_far_allowance_bounds_admissions_and_reports_only_actual_work() {
         1,
     );
     let empty = stage(
-        &world,
-        scheduler.epoch,
-        limits,
+        StageContext {
+            world: &world,
+            epoch: scheduler.epoch,
+            limits,
+            budget: one,
+            far_jobs: 1,
+        },
         &mut publisher,
         &mut queue,
         &mut selection,
-        one,
-        1,
     )
     .unwrap();
     assert_eq!(empty.processed_meshes(), 0);
@@ -330,14 +354,16 @@ fn remaining_far_allowance_bounds_admissions_and_reports_only_actual_work() {
     assert_eq!(queue.pending_jobs(), 1);
     publisher.commit(&mut queue, empty);
     let built = stage(
-        &world,
-        scheduler.epoch,
-        limits,
+        StageContext {
+            world: &world,
+            epoch: scheduler.epoch,
+            limits,
+            budget: one,
+            far_jobs: 0,
+        },
         &mut publisher,
         &mut queue,
         &mut selection,
-        one,
-        0,
     )
     .unwrap();
     assert_eq!(built.processed_meshes(), 1);
@@ -373,13 +399,15 @@ fn real_near_admission_builds_six_stone_quads_and_unchanged_rotation_has_no_new_
     assert_eq!(
         scheduler
             .dispatch(
-                &world,
-                Dimension::OVERWORLD,
-                None,
-                &registry,
+                NearDispatch {
+                    world: &world,
+                    dimension: Dimension::OVERWORLD,
+                    predicted_break: None,
+                    registry: &registry,
+                    budget
+                },
                 &mut publisher,
-                &mut queue,
-                budget
+                &mut queue
             )
             .unwrap(),
         216
@@ -399,13 +427,15 @@ fn real_near_admission_builds_six_stone_quads_and_unchanged_rotation_has_no_new_
     assert_eq!(
         scheduler
             .dispatch(
-                &world,
-                Dimension::OVERWORLD,
-                None,
-                &registry,
+                NearDispatch {
+                    world: &world,
+                    dimension: Dimension::OVERWORLD,
+                    predicted_break: None,
+                    registry: &registry,
+                    budget: ClientWorkBudget::try_new(0, 1).unwrap()
+                },
                 &mut publisher,
-                &mut queue,
-                ClientWorkBudget::try_new(0, 1).unwrap()
+                &mut queue
             )
             .unwrap(),
         0
@@ -434,13 +464,15 @@ fn predicted_break_and_rollback_rebuild_only_touching_meshes() {
         assert_eq!(
             scheduler
                 .dispatch(
-                    &world,
-                    dim,
-                    prediction,
-                    &registry,
+                    NearDispatch {
+                        world: &world,
+                        dimension: dim,
+                        predicted_break: prediction,
+                        registry: &registry,
+                        budget
+                    },
                     &mut publisher,
-                    &mut queue,
-                    budget
+                    &mut queue
                 )
                 .unwrap(),
             count
@@ -494,13 +526,15 @@ fn correction_supersedes_pending_predicted_mesh_before_delivery() {
         assert_eq!(
             scheduler
                 .dispatch(
-                    &world,
-                    dim,
-                    target,
-                    &registry,
+                    NearDispatch {
+                        world: &world,
+                        dimension: dim,
+                        predicted_break: target,
+                        registry: &registry,
+                        budget: one
+                    },
                     &mut publisher,
-                    &mut queue,
-                    one
+                    &mut queue
                 )
                 .unwrap(),
             1
@@ -533,13 +567,15 @@ fn changed_neighbor_admits_new_generation_without_changing_center_revision() {
     let budget = ClientWorkBudget::try_new(0, 1).unwrap();
     scheduler
         .dispatch(
-            &world,
-            Dimension::OVERWORLD,
-            None,
-            &registry,
+            NearDispatch {
+                world: &world,
+                dimension: Dimension::OVERWORLD,
+                predicted_break: None,
+                registry: &registry,
+                budget,
+            },
             &mut publisher,
             &mut queue,
-            budget,
         )
         .unwrap();
     queue.work(budget);
@@ -548,13 +584,15 @@ fn changed_neighbor_admits_new_generation_without_changing_center_revision() {
     scheduler.cursor = Some((chunk.x(), chunk.z(), 0));
     scheduler
         .dispatch(
-            &world,
-            Dimension::OVERWORLD,
-            None,
-            &registry,
+            NearDispatch {
+                world: &world,
+                dimension: Dimension::OVERWORLD,
+                predicted_break: None,
+                registry: &registry,
+                budget,
+            },
             &mut publisher,
             &mut queue,
-            budget,
         )
         .unwrap();
     queue.work(budget);
@@ -579,13 +617,15 @@ fn zero_budget_metadata_and_byte_caps_preserve_retry_source() {
     assert_eq!(
         scheduler
             .dispatch(
-                &world,
-                Dimension::OVERWORLD,
-                None,
-                &registry,
+                NearDispatch {
+                    world: &world,
+                    dimension: Dimension::OVERWORLD,
+                    predicted_break: None,
+                    registry: &registry,
+                    budget: ClientWorkBudget::try_new(0, 0).unwrap()
+                },
                 &mut publisher,
-                &mut queue,
-                ClientWorkBudget::try_new(0, 0).unwrap()
+                &mut queue
             )
             .unwrap(),
         0
@@ -595,13 +635,15 @@ fn zero_budget_metadata_and_byte_caps_preserve_retry_source() {
     assert_eq!(
         scheduler
             .dispatch(
-                &world,
-                Dimension::OVERWORLD,
-                None,
-                &registry,
+                NearDispatch {
+                    world: &world,
+                    dimension: Dimension::OVERWORLD,
+                    predicted_break: None,
+                    registry: &registry,
+                    budget: one
+                },
                 &mut publisher,
-                &mut queue,
-                one
+                &mut queue
             )
             .unwrap(),
         1
@@ -611,13 +653,15 @@ fn zero_budget_metadata_and_byte_caps_preserve_retry_source() {
     assert_eq!(
         scheduler
             .dispatch(
-                &world,
-                Dimension::OVERWORLD,
-                None,
-                &registry,
+                NearDispatch {
+                    world: &world,
+                    dimension: Dimension::OVERWORLD,
+                    predicted_break: None,
+                    registry: &registry,
+                    budget: one
+                },
                 &mut publisher,
-                &mut queue,
-                one
+                &mut queue
             )
             .unwrap(),
         0
@@ -631,13 +675,15 @@ fn zero_budget_metadata_and_byte_caps_preserve_retry_source() {
     assert_eq!(
         scheduler
             .dispatch(
-                &world,
-                Dimension::OVERWORLD,
-                None,
-                &registry,
+                NearDispatch {
+                    world: &world,
+                    dimension: Dimension::OVERWORLD,
+                    predicted_break: None,
+                    registry: &registry,
+                    budget: one
+                },
                 &mut publisher,
-                &mut queue,
-                one
+                &mut queue
             )
             .unwrap(),
         1
@@ -645,13 +691,15 @@ fn zero_budget_metadata_and_byte_caps_preserve_retry_source() {
     let (mut tiny, mut tiny_queue, mut tiny_publisher) = owners(limits(1, 1));
     assert_eq!(
         tiny.dispatch(
-            &world,
-            Dimension::OVERWORLD,
-            None,
-            &registry,
+            NearDispatch {
+                world: &world,
+                dimension: Dimension::OVERWORLD,
+                predicted_break: None,
+                registry: &registry,
+                budget: one
+            },
             &mut tiny_publisher,
-            &mut tiny_queue,
-            one
+            &mut tiny_queue
         ),
         Err(ClientError::Capacity)
     );
@@ -673,13 +721,15 @@ fn ordinary_metadata_skips_but_coordinate_and_job_id_overflow_reject_before_admi
     assert_eq!(
         scheduler
             .dispatch(
-                &world,
-                Dimension::OVERWORLD,
-                None,
-                &registry,
+                NearDispatch {
+                    world: &world,
+                    dimension: Dimension::OVERWORLD,
+                    predicted_break: None,
+                    registry: &registry,
+                    budget: one
+                },
                 &mut publisher,
-                &mut queue,
-                one
+                &mut queue
             )
             .unwrap(),
         1
@@ -694,13 +744,15 @@ fn ordinary_metadata_skips_but_coordinate_and_job_id_overflow_reject_before_admi
         let (mut scheduler, mut queue, mut publisher) = owners(limits);
         assert_eq!(
             scheduler.dispatch(
-                &world,
-                Dimension::OVERWORLD,
-                None,
-                &registry,
+                NearDispatch {
+                    world: &world,
+                    dimension: Dimension::OVERWORLD,
+                    predicted_break: None,
+                    registry: &registry,
+                    budget: one
+                },
                 &mut publisher,
-                &mut queue,
-                one
+                &mut queue
             ),
             Err(ClientError::InvalidInput)
         );
@@ -712,13 +764,15 @@ fn ordinary_metadata_skips_but_coordinate_and_job_id_overflow_reject_before_admi
     scheduler.next_job_id = u64::MAX;
     assert_eq!(
         scheduler.dispatch(
-            &world,
-            Dimension::OVERWORLD,
-            None,
-            &registry,
+            NearDispatch {
+                world: &world,
+                dimension: Dimension::OVERWORLD,
+                predicted_break: None,
+                registry: &registry,
+                budget: one
+            },
             &mut publisher,
-            &mut queue,
-            one
+            &mut queue
         ),
         Err(ClientError::Capacity)
     );
@@ -739,13 +793,15 @@ fn dimension_and_forget_prune_metadata_without_releasing_published_resources() {
     let one = ClientWorkBudget::try_new(0, 1).unwrap();
     scheduler
         .dispatch(
-            &world,
-            Dimension::OVERWORLD,
-            None,
-            &registry,
+            NearDispatch {
+                world: &world,
+                dimension: Dimension::OVERWORLD,
+                predicted_break: None,
+                registry: &registry,
+                budget: one,
+            },
             &mut publisher,
             &mut queue,
-            one,
         )
         .unwrap();
     let mut selection = crate::preparation::lod::LodSelection::new(
@@ -756,14 +812,16 @@ fn dimension_and_forget_prune_metadata_without_releasing_published_resources() {
         1,
     );
     let first = stage(
-        &world,
-        scheduler.epoch,
-        limits,
+        StageContext {
+            world: &world,
+            epoch: scheduler.epoch,
+            limits,
+            budget: one,
+            far_jobs: 0,
+        },
         &mut publisher,
         &mut queue,
         &mut selection,
-        one,
-        0,
     )
     .unwrap();
     let old = *first.records()[0].resource().unwrap();
@@ -771,13 +829,15 @@ fn dimension_and_forget_prune_metadata_without_releasing_published_resources() {
     assert_eq!(publisher.published_resources(), &[old]);
     scheduler
         .dispatch(
-            &world,
-            Dimension::DEPTHS,
-            None,
-            &registry,
+            NearDispatch {
+                world: &world,
+                dimension: Dimension::DEPTHS,
+                predicted_break: None,
+                registry: &registry,
+                budget: one,
+            },
             &mut publisher,
             &mut queue,
-            one,
         )
         .unwrap();
     assert_eq!(scheduler.metadata_count(), 1);
@@ -787,13 +847,15 @@ fn dimension_and_forget_prune_metadata_without_releasing_published_resources() {
     assert_eq!(
         scheduler
             .dispatch(
-                &world,
-                Dimension::DEPTHS,
-                None,
-                &registry,
+                NearDispatch {
+                    world: &world,
+                    dimension: Dimension::DEPTHS,
+                    predicted_break: None,
+                    registry: &registry,
+                    budget: one
+                },
                 &mut publisher,
-                &mut queue,
-                one
+                &mut queue
             )
             .unwrap(),
         0
@@ -805,13 +867,15 @@ fn dimension_and_forget_prune_metadata_without_releasing_published_resources() {
     assert_eq!(
         scheduler
             .dispatch(
-                &world,
-                Dimension::DEPTHS,
-                None,
-                &registry,
+                NearDispatch {
+                    world: &world,
+                    dimension: Dimension::DEPTHS,
+                    predicted_break: None,
+                    registry: &registry,
+                    budget: one
+                },
                 &mut publisher,
-                &mut queue,
-                one
+                &mut queue
             )
             .unwrap(),
         1
@@ -834,13 +898,15 @@ fn streaming_neighbor_edit_cancels_worker_before_draining_even_when_admissions_p
     assert_eq!(
         scheduler
             .dispatch(
-                &world,
-                dim,
-                None,
-                &registry,
+                NearDispatch {
+                    world: &world,
+                    dimension: dim,
+                    predicted_break: None,
+                    registry: &registry,
+                    budget: one
+                },
                 &mut publisher,
-                &mut queue,
-                one
+                &mut queue
             )
             .unwrap(),
         1
@@ -852,13 +918,15 @@ fn streaming_neighbor_edit_cancels_worker_before_draining_even_when_admissions_p
     assert_eq!(
         scheduler
             .dispatch(
-                &world,
-                dim,
-                None,
-                &registry,
+                NearDispatch {
+                    world: &world,
+                    dimension: dim,
+                    predicted_break: None,
+                    registry: &registry,
+                    budget: pause
+                },
                 &mut publisher,
-                &mut queue,
-                pause
+                &mut queue
             )
             .unwrap(),
         0
@@ -876,13 +944,15 @@ fn streaming_neighbor_edit_cancels_worker_before_draining_even_when_admissions_p
     assert_eq!(
         scheduler
             .dispatch(
-                &world,
-                dim,
-                None,
-                &registry,
+                NearDispatch {
+                    world: &world,
+                    dimension: dim,
+                    predicted_break: None,
+                    registry: &registry,
+                    budget: one
+                },
                 &mut publisher,
-                &mut queue,
-                one
+                &mut queue
             )
             .unwrap(),
         1
@@ -903,13 +973,15 @@ fn streaming_skips_known_air_until_a_block_appears() {
     assert_eq!(
         scheduler
             .dispatch(
-                &world,
-                dim,
-                None,
-                &registry,
+                NearDispatch {
+                    world: &world,
+                    dimension: dim,
+                    predicted_break: None,
+                    registry: &registry,
+                    budget
+                },
                 &mut publisher,
-                &mut queue,
-                budget
+                &mut queue
             )
             .unwrap(),
         0
@@ -919,13 +991,15 @@ fn streaming_skips_known_air_until_a_block_appears() {
     assert_eq!(
         scheduler
             .dispatch(
-                &world,
-                dim,
-                None,
-                &registry,
+                NearDispatch {
+                    world: &world,
+                    dimension: dim,
+                    predicted_break: None,
+                    registry: &registry,
+                    budget
+                },
                 &mut publisher,
-                &mut queue,
-                budget
+                &mut queue
             )
             .unwrap(),
         1
@@ -950,13 +1024,15 @@ fn near_material_and_light_follow_predicted_breaks_and_neighbor_replacement() {
         scheduler.cursor = Some((0, 0, 5));
         scheduler
             .dispatch(
-                world,
-                dim,
-                prediction,
-                &registry,
+                NearDispatch {
+                    world,
+                    dimension: dim,
+                    predicted_break: prediction,
+                    registry: &registry,
+                    budget: one,
+                },
                 &mut publisher,
                 &mut queue,
-                one,
             )
             .unwrap();
         let mut selection = crate::preparation::lod::LodSelection::new(
@@ -966,14 +1042,16 @@ fn near_material_and_light_follow_predicted_breaks_and_neighbor_replacement() {
             1,
         );
         let frame = stage(
-            world,
-            scheduler.epoch,
-            limits,
+            StageContext {
+                world,
+                epoch: scheduler.epoch,
+                limits,
+                budget: one,
+                far_jobs: 0,
+            },
             &mut publisher,
             &mut queue,
             &mut selection,
-            one,
-            0,
         )
         .unwrap();
         let [record] = frame.records() else {
@@ -1031,27 +1109,31 @@ fn far_coverage_waits_for_every_surface_section_of_a_confirmed_column() {
             assert_eq!(
                 scheduler
                     .dispatch(
-                        &world,
-                        dimension,
-                        None,
-                        &registry,
+                        NearDispatch {
+                            world: &world,
+                            dimension,
+                            predicted_break: None,
+                            registry: &registry,
+                            budget: one
+                        },
                         &mut publisher,
-                        &mut queue,
-                        one
+                        &mut queue
                     )
                     .unwrap(),
                 1
             );
         }
         let proposal = stage(
-            &world,
-            scheduler.epoch,
-            limits,
+            StageContext {
+                world: &world,
+                epoch: scheduler.epoch,
+                limits,
+                budget: all,
+                far_jobs: 8,
+            },
             &mut publisher,
             &mut queue,
             &mut selection,
-            all,
-            8,
         )
         .unwrap();
         publisher.commit(&mut queue, proposal);
@@ -1111,17 +1193,29 @@ fn full_arena_refreshes_the_surviving_neighbor_after_a_forget() {
     let mut step =
         |world: &WorldConfirmed, publisher: &mut TerrainPublisher, queue: &mut PreparationQueue| {
             let near = scheduler
-                .dispatch(world, dim, None, &registry, publisher, queue, budget)
+                .dispatch(
+                    NearDispatch {
+                        world,
+                        dimension: dim,
+                        predicted_break: None,
+                        registry: &registry,
+                        budget,
+                    },
+                    publisher,
+                    queue,
+                )
                 .unwrap();
             let proposal = stage(
-                world,
-                scheduler.epoch,
-                limits,
+                StageContext {
+                    world,
+                    epoch: scheduler.epoch,
+                    limits,
+                    budget,
+                    far_jobs: 2 - near as u16,
+                },
                 publisher,
                 queue,
                 &mut selection,
-                budget,
-                2 - near as u16,
             )
             .unwrap();
             assert!(proposal.processed_meshes() <= 2);
@@ -1214,17 +1308,29 @@ fn tight_refresh_budget_never_stalls_frame_publication() {
                         publisher: &mut TerrainPublisher,
                         queue: &mut PreparationQueue| {
             let admitted = scheduler
-                .dispatch(world, dim, None, &registry, publisher, queue, budget)
+                .dispatch(
+                    NearDispatch {
+                        world,
+                        dimension: dim,
+                        predicted_break: None,
+                        registry: &registry,
+                        budget,
+                    },
+                    publisher,
+                    queue,
+                )
                 .unwrap();
             let proposal = stage(
-                world,
-                scheduler.epoch,
-                limits,
+                StageContext {
+                    world,
+                    epoch: scheduler.epoch,
+                    limits,
+                    budget,
+                    far_jobs: 0,
+                },
                 publisher,
                 queue,
                 &mut selection,
-                budget,
-                0,
             )
             .expect("a deferred refresh must not fail the frame");
             assert_eq!(usize::from(proposal.processed_meshes()), admitted);
@@ -1294,24 +1400,28 @@ fn streaming_block_edit_keeps_untouched_and_replacing_sections_live_until_swap()
         assert!(std::time::Instant::now() < deadline);
         scheduler
             .dispatch(
-                &world,
-                dim,
-                None,
-                &registry,
+                NearDispatch {
+                    world: &world,
+                    dimension: dim,
+                    predicted_break: None,
+                    registry: &registry,
+                    budget,
+                },
                 &mut publisher,
                 &mut queue,
-                budget,
             )
             .unwrap();
         let proposal = stage(
-            &world,
-            scheduler.epoch,
-            limits,
+            StageContext {
+                world: &world,
+                epoch: scheduler.epoch,
+                limits,
+                budget,
+                far_jobs: 0,
+            },
             &mut publisher,
             &mut queue,
             &mut selection,
-            budget,
-            0,
         )
         .unwrap();
         publisher.commit(&mut queue, proposal);
@@ -1328,13 +1438,15 @@ fn streaming_block_edit_keeps_untouched_and_replacing_sections_live_until_swap()
     write_at(&mut world, BlockPos::new(4, 68, 4), 2, DIRT);
     let admitted = scheduler
         .dispatch(
-            &world,
-            dim,
-            None,
-            &registry,
+            NearDispatch {
+                world: &world,
+                dimension: dim,
+                predicted_break: None,
+                registry: &registry,
+                budget,
+            },
             &mut publisher,
             &mut queue,
-            budget,
         )
         .unwrap();
     assert_eq!(admitted, 1, "only the edited section should re-admit");
@@ -1342,14 +1454,16 @@ fn streaming_block_edit_keeps_untouched_and_replacing_sections_live_until_swap()
     while !swapped {
         assert!(std::time::Instant::now() < deadline);
         let proposal = stage(
-            &world,
-            scheduler.epoch,
-            limits,
+            StageContext {
+                world: &world,
+                epoch: scheduler.epoch,
+                limits,
+                budget,
+                far_jobs: 0,
+            },
             &mut publisher,
             &mut queue,
             &mut selection,
-            budget,
-            0,
         )
         .unwrap();
         let removes_sec8 = proposal
@@ -1385,26 +1499,30 @@ fn streaming_block_edit_keeps_untouched_and_replacing_sections_live_until_swap()
     assert_eq!(
         scheduler
             .dispatch(
-                &world,
-                dim,
-                None,
-                &registry,
+                NearDispatch {
+                    world: &world,
+                    dimension: dim,
+                    predicted_break: None,
+                    registry: &registry,
+                    budget
+                },
                 &mut publisher,
-                &mut queue,
-                budget
+                &mut queue
             )
             .unwrap(),
         1
     );
     let proposal = stage(
-        &world,
-        scheduler.epoch,
-        limits,
+        StageContext {
+            world: &world,
+            epoch: scheduler.epoch,
+            limits,
+            budget,
+            far_jobs: 0,
+        },
         &mut publisher,
         &mut queue,
         &mut selection,
-        budget,
-        0,
     )
     .unwrap();
     assert!(

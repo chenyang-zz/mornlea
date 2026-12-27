@@ -8,7 +8,7 @@ mod mining;
 mod player_state;
 pub(crate) mod queries;
 mod world;
-pub use player_state::PlayerProjectionState;
+pub use player_state::{PlayerProjectionParts, PlayerProjectionState};
 pub use queries::{CrosshairTarget, TargetedBlock, query_camera_pullback, query_crosshair_target};
 mod replay;
 use domain::mining::DEFAULT_EYE_HEIGHT;

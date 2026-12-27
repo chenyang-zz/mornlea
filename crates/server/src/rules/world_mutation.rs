@@ -1,5 +1,3 @@
-//! Placement geometry and door interaction settlement.
-
 use domain::{
     BlockPos, Command, CommandEnvelope, Dimension, Event, EventRecipient, PlacementSuccess,
     RejectReason, RoutedEvent,

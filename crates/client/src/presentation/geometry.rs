@@ -3,9 +3,6 @@ use domain::DropId;
 use crate::contracts::ClientError;
 use protocol::MAX_CHUNK_BLOCK_INDEX;
 
-/// Resolves one drop's chunk-local block index into the exact finite world
-/// position, preserving the drop's raw dimension instead of normalizing it
-/// into any known world.
 pub fn drop_position(id: DropId, index: u32) -> Result<[f64; 3], ClientError> {
     if index >= MAX_CHUNK_BLOCK_INDEX {
         return Err(ClientError::InvalidInput);

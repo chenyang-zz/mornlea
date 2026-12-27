@@ -4,7 +4,9 @@ use domain::{
     Movement, PlayerControl, PlayerControlParts, SurvivalState, SurvivalStateParts, Weather,
 };
 use server::contracts::*;
-use server::core::companion_ingress::{CompanionIngress, CompanionTaskGate};
+use server::core::companion_ingress::{
+    CompanionIngress, CompanionTaskGate, CompanionTaskGateParts,
+};
 use server::rules::companions as provider;
 use server::rules::mining as mine_provider;
 use server::state::{AuthorityState, TickContext};
@@ -113,17 +115,17 @@ fn companion_actor(
 }
 
 fn envelope(id: CompanionId, tag: u8, action: CompanionAction) -> CompanionActionEnvelope {
-    CompanionActionEnvelope::try_new(
-        id,
-        0,
-        AgentRequestId::try_from_bytes(uuid(tag)).expect("request id"),
-        RunId::try_from_bytes(uuid(tag + 1)).expect("run id"),
-        SnapshotId::try_from_bytes(uuid(tag + 2)).expect("snapshot id"),
-        1,
-        1,
-        [0u8; 32],
+    CompanionActionEnvelope::try_new(CompanionActionEnvelopeParts {
+        companion_id: id,
+        source_tick: 0,
+        request_id: AgentRequestId::try_from_bytes(uuid(tag)).expect("request id"),
+        run_id: RunId::try_from_bytes(uuid(tag + 1)).expect("run id"),
+        snapshot_id: SnapshotId::try_from_bytes(uuid(tag + 2)).expect("snapshot id"),
+        generation: 1,
+        attempt: 1,
+        snapshot_digest: [0u8; 32],
         action,
-    )
+    })
     .expect("companion envelope")
 }
 
@@ -1062,28 +1064,28 @@ fn placement_settles_in_id_order_with_atomic_refusals() {
 #[test]
 fn neutral_hold_release_and_container_atomic() {
     let id = companion_id(1);
-    let gate = CompanionTaskGate::try_new(
-        id,
-        AgentRequestId::try_from_bytes(uuid(0xA1)).expect("request id"),
-        RunId::try_from_bytes(uuid(0xB1)).expect("run id"),
-        SnapshotId::try_from_bytes(uuid(0xC1)).expect("snapshot id"),
-        [0xAB; 32],
-        5,
-        7,
-    )
+    let gate = CompanionTaskGate::try_new(CompanionTaskGateParts {
+        companion_id: id,
+        request_id: AgentRequestId::try_from_bytes(uuid(0xA1)).expect("request id"),
+        run_id: RunId::try_from_bytes(uuid(0xB1)).expect("run id"),
+        snapshot_id: SnapshotId::try_from_bytes(uuid(0xC1)).expect("snapshot id"),
+        snapshot_digest: [0xAB; 32],
+        generation: 5,
+        attempt: 7,
+    })
     .expect("gate");
     let mut ingress = CompanionIngress::try_new().expect("ingress");
-    let mut late = CompanionActionEnvelope::try_new(
-        id,
-        10,
-        gate.request_id(),
-        gate.run_id(),
-        gate.snapshot_id(),
-        gate.generation(),
-        gate.attempt(),
-        gate.snapshot_digest(),
-        CompanionAction::MineRelease,
-    )
+    let mut late = CompanionActionEnvelope::try_new(CompanionActionEnvelopeParts {
+        companion_id: id,
+        source_tick: 10,
+        request_id: gate.request_id(),
+        run_id: gate.run_id(),
+        snapshot_id: gate.snapshot_id(),
+        generation: gate.generation(),
+        attempt: gate.attempt(),
+        snapshot_digest: gate.snapshot_digest(),
+        action: CompanionAction::MineRelease,
+    })
     .expect("gate-bound candidate");
     late.snapshot_digest = [0xCD; 32];
     assert_eq!(

@@ -1,5 +1,3 @@
-//! Bounded tick mailbox, chunk-result admission, and cancellation.
-
 use domain::{CommandEnvelope, CommandOrderScratch, order_commands};
 
 use super::contracts::{ChunkRequestId, ChunkResult, Resource, ServerError, SessionKey};

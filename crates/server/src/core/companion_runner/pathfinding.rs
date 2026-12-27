@@ -1,6 +1,5 @@
 use super::*;
 
-/// Immutable tick-boundary path search request for the runtime.
 #[derive(Debug)]
 pub struct CompanionPathRequest {
     pub companion: CompanionId,

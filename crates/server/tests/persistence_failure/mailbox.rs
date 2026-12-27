@@ -10,7 +10,7 @@ use server::contracts::{
     AckReport, ChunkKey, Clock, Deadline, DiskBackend, FlushReport, Operation, OwnedSnapshot,
     Resource, SaveAuthority, SaveBudget, SaveCompletion, SaveKey, SaveMode, SaveOccupancy,
     SavePoll, SaveRequest, SaveStats, SaveTicket, SaveUrgency, SaveValue, ServerError, StoreHandle,
-    StoreLimits,
+    StoreLimits, StoreLimitsParts,
 };
 use server::store::mailbox::StoreMailbox;
 use storage::{
@@ -24,7 +24,17 @@ use storage::{
 const CHUNK_RESERVATION: usize = MAX_COMPRESSED_CHUNK as usize + CHUNK_ENVELOPE_LENGTH;
 
 fn accepted_limits() -> StoreLimits {
-    StoreLimits::try_new(2, 16, 3, 3, 3, 1, 8, 4_194_304).expect("accepted maxima")
+    StoreLimits::try_new(StoreLimitsParts {
+        workers: 2,
+        player_snapshots: 16,
+        companion_snapshots: 3,
+        hostile_snapshots: 3,
+        passive_snapshots: 3,
+        metadata_snapshots: 1,
+        max_owned_chunks: 8,
+        max_owned_encoded_bytes: 4_194_304,
+    })
+    .expect("accepted maxima")
 }
 
 fn uuid(tag: u8) -> [u8; 16] {

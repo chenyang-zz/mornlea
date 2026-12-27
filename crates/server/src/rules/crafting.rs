@@ -1,6 +1,3 @@
-//! Workbench crafting: the bench open, whole/partial/quick crafting-view moves, recipe matching
-//! and the atomic output take.
-
 use domain::items::{
     ITEM_ARROW, ITEM_BED, ITEM_BONE, ITEM_BONE_MEAL, ITEM_BOW, ITEM_BREAD, ITEM_CHEST, ITEM_COAL,
     ITEM_COBBLESTONE, ITEM_DOOR, ITEM_EMPTY_BUCKET, ITEM_FURNACE, ITEM_GLASS, ITEM_GRAVEL,

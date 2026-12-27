@@ -1,5 +1,3 @@
-//! Bounded, borrowed projection of settled fields into existing save records.
-
 use super::contracts::{
     ActorAux, ActorBody, ActorKey, ActorRecord, ActorRuntime, InventoryRecord, ServerError,
 };

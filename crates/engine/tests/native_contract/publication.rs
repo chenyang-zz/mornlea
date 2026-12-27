@@ -38,13 +38,20 @@ fn worldgen_params() -> WorldgenParams {
     .unwrap()
 }
 
-type MeshViewParts = (Box<[u16; 110592]>, Box<[bool; 9]>, Box<[[i16; 256]; 9]>);
+struct MeshViewParts {
+    blocks: Box<[u16; 110592]>,
+    heights_present: Box<[bool; 9]>,
+    heights: Box<[[i16; 256]; 9]>,
+}
 
-#[allow(clippy::type_complexity)]
 fn mesh_view_parts() -> MeshViewParts {
     let mut blocks = Box::new([0_u16; 110592]);
     blocks[13 * 4096 + 8 * 256 + 8 * 16 + 8] = 2;
-    (blocks, Box::new([false; 9]), Box::new([[0; 256]; 9]))
+    MeshViewParts {
+        blocks,
+        heights_present: Box::new([false; 9]),
+        heights: Box::new([[0; 256]; 9]),
+    }
 }
 
 #[test]
@@ -89,7 +96,11 @@ fn mesh_short_destination_reports_needed_and_keeps_canary() {
         1,
     )
     .unwrap();
-    let (blocks, heights_present, heights) = mesh_view_parts();
+    let MeshViewParts {
+        blocks,
+        heights_present,
+        heights,
+    } = mesh_view_parts();
     let view = MeshView {
         blocks: &blocks,
         heights_present: &heights_present,

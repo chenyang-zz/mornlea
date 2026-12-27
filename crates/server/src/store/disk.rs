@@ -1,5 +1,3 @@
-//! Serial disk owner joining the accepted region and standalone providers.
-
 use crate::core::contracts::{
     DiskBackend, IoFaultPoint, LoadedValue, Operation, OwnedSnapshot, SaveCompletion, SaveKey,
     SaveRequest, SaveTicket, SaveValue, ServerError,
