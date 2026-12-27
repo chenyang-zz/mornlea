@@ -1,20 +1,3 @@
-//! Godot GDExtension adapter, host orchestration, and presentation feature nodes.
-//!
-//! Owns Godot resource lifetimes and copies checked semantic values from `client` into Godot.
-//! Keep `server` and `storage` dependencies confined to tests and examples.
-//!
-//! # Invariants
-//! - `bridge` registers Godot entry points and owns Variant conversion, terrain attachment, and
-//!   panic containment, enforcing depth, record, and byte budgets before allocating nested values
-//!   and validating complete frames before replacing the last owned copy.
-//! - `rust_core` owns `CoreArena` tokens (slot + generation) and retires a slot only after
-//!   endpoint close succeeds, preserving the token for retry on failure.
-//! - `feature_negotiation` checks explicit producer capabilities; native qualification probes in
-//!   `qualification` stay behind the `runtime-qualification` feature.
-//! - `terrain_bridge`, `terrain_resources`, and `mesh_worker` own preparation handoff, bounded
-//!   Godot resources, and worker retirement; server authority, prediction, and CPU preparation
-//!   policy stay in their owning crates.
-
 extern crate godot_api as godot;
 
 mod abi;

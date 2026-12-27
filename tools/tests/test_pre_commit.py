@@ -1,5 +1,3 @@
-"""Tests for .githooks/pre-commit, Makefile install-hooks, and tools/check_changed.py."""
-
 from __future__ import annotations
 
 import os

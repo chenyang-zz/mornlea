@@ -1,5 +1,3 @@
-"""Tests for deterministic Godot asset synchronization via tools/godot/sync-assets.sh."""
-
 from __future__ import annotations
 
 import os

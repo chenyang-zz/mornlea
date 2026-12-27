@@ -1,15 +1,12 @@
-# Build outputs
 /bin/
 /build/
 /target/
 *.exe
 *.out
 
-# Godot local cache and staged native libraries
 godot/.godot/
 godot/addons/mornlea_bridge/bin/
 
-# Python environments and caches
 __pycache__/
 *.pyc
 agent/.venv/
@@ -17,12 +14,10 @@ agent/.mypy_cache/
 agent/.pytest_cache/
 agent/.ruff_cache/
 
-# Editors
 .DS_Store
 .idea/
 .vscode/
 
-# Local worktrees and assistant state
 /.worktrees/
 /.claude/worktrees/
 /.claude/settings.local.json
@@ -30,7 +25,6 @@ agent/.ruff_cache/
 /.superpowers/
 /.zcode/
 
-# Runtime saves and local configuration
 /saves/
 /worlds/
 /config.yaml

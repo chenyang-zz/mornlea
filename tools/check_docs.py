@@ -19,7 +19,6 @@ SCHEME_RE = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*:")
 
 
 def parse_local_target(raw: str) -> str | None:
-    """Extract a local path from a Markdown link target, or None if external/anchor."""
     dest = raw.strip()
     if not dest:
         return None
@@ -33,7 +32,6 @@ def parse_local_target(raw: str) -> str | None:
 
 
 def check_markdown_text(md: Path, text: str, root: Path) -> list[str]:
-    """Check one Markdown document for broken local links outside code blocks."""
     rel = md.relative_to(root).as_posix() if md.is_relative_to(root) else str(md)
     errors, fence, flen = [], "", 0
     for lineno, line in enumerate(text.splitlines(), start=1):
@@ -59,7 +57,6 @@ def check_markdown_text(md: Path, text: str, root: Path) -> list[str]:
 
 
 def collect_markdown(targets: list[str], root: Path) -> list[Path]:
-    """Collect tracked *.md files or explicit Markdown paths."""
     if not targets:
         raw = subprocess.check_output(["git", "ls-files", "-z", "--", "*.md"], cwd=root)
         items = [root / os.fsdecode(b) for b in raw.split(b"\0") if b]

@@ -19,7 +19,6 @@ PINNED_RUST_TOOLCHAIN = "1.97.1"
 
 
 def cargo_command() -> list[str]:
-    """Return the Cargo invocation from CARGO or the pinned rustup toolchain."""
     if configured := os.environ.get("CARGO"):
         return shlex.split(configured)
     if shutil.which("rustup"):
@@ -28,7 +27,6 @@ def cargo_command() -> list[str]:
 
 
 def load_workspace_packages(root: Path, workspaces: list[str]) -> list[dict[str, Any]]:
-    """Collect cargo metadata packages across configured workspace manifests."""
     cargo = cargo_command()
     packages: list[dict[str, Any]] = []
     for manifest in workspaces:
@@ -54,7 +52,6 @@ def load_workspace_packages(root: Path, workspaces: list[str]) -> list[dict[str,
 def production_dependencies(
     package: dict[str, Any], workspace_names: set[str]
 ) -> tuple[set[str], set[str]]:
-    """Extract non-dev workspace and external dependencies using real package names."""
     ws, ext = set(), set()
     for dep in package.get("dependencies", []):
         if dep.get("kind") == "dev":
@@ -70,7 +67,6 @@ def production_dependencies(
 def validate_metadata(
     config: dict[str, Any], packages: list[dict[str, Any]]
 ) -> list[str]:
-    """Validate crate layout, lib target names, layer direction, and dep allowlists."""
     errors: list[str] = []
     may_depend: dict[str, list[str]] = config["may_depend"]
     specs: dict[str, dict[str, Any]] = config["crates"]
@@ -135,7 +131,6 @@ def validate_metadata(
 
 
 def format_listing(config: dict[str, Any], packages: list[dict[str, Any]]) -> str:
-    """Format a summary of each crate's layer and production dependencies."""
     specs: dict[str, dict[str, Any]] = config["crates"]
     ws_names = {pkg["name"] for pkg in packages}
     lines = []

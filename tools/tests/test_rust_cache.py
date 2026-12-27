@@ -1,5 +1,3 @@
-"""Tests for worktree-local Cargo outputs and tools/rust-cache/rust-cache.sh."""
-
 from __future__ import annotations
 
 import os

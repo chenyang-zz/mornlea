@@ -1,11 +1,3 @@
-"""Layered Python import boundary gate for the agent workspace.
-
-Dependency direction is strictly one-way: `app` composes `harness`, and inner
-`harness` layers depend downward on `domain`. Neither `domain` nor factories
-may touch the gateway stack, and internal imports cannot use the legacy
-`mornlea` prefix.
-"""
-
 from __future__ import annotations
 
 import ast
@@ -223,8 +215,6 @@ def _boundary_errors(src_roots: dict[str, Path] = SRC_ROOTS) -> list[str]:
 
 
 def _write_fake_tree(root: Path, files: dict[str, str]) -> dict[str, Path]:
-    """Build a temporary `harness|app/src` fixture tree."""
-
     roots: dict[str, Path] = {}
     for dist, src in (
         ("harness", root / "harness" / "src"),

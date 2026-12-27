@@ -1,5 +1,3 @@
-"""Exercise tools/check_source.py with real Git index blobs and commits."""
-
 from __future__ import annotations
 
 import os

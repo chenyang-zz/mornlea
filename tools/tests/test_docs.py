@@ -1,5 +1,3 @@
-"""Behavior tests for tools/check_docs.py."""
-
 from __future__ import annotations
 
 import subprocess

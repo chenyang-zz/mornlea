@@ -1,5 +1,3 @@
-"""Behavior tests for tools/check_layers.py and tools/layers.json."""
-
 from __future__ import annotations
 
 import copy

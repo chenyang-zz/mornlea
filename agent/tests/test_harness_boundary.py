@@ -1,9 +1,3 @@
-"""Gateway-stack isolation gate for `harness`.
-
-Nothing under `harness/**` may import `app`, `fastapi`, or `uvicorn`; gateway
-composition belongs solely to `app/`.
-"""
-
 from __future__ import annotations
 
 import ast

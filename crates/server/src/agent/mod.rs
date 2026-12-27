@@ -7,7 +7,7 @@
 //! - [`endpoint`] shares strict loopback validation, dial address, Host header, and target
 //!   parsing with runtime configuration; [`http`] enforces closed schemas and deadlines;
 //!   [`lease`] checks namespace lease identity and release eligibility.
-//! - [`host`] drives task, dialogue, and control calls; [`memory`] and `memory_authority` apply
+//! - [`host`] drives task, dialogue, and control calls; [`memory`] and `memory::authority` apply
 //!   compare-and-set against current authority before updating the working mirror and retain
 //!   refused proposals without equating remote replies to disk durability.
 //! - [`snapshot`] owns bounded immutable capabilities and cancellation under the registry lock;

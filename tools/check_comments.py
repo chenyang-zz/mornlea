@@ -62,7 +62,6 @@ RUST_RAW_RE = re.compile(r'(?<![A-Za-z0-9_])[bc]?r(#*)"')
 
 
 def language_for_path(path: Path) -> str | None:
-    """Return the scanner language for a source path, or None if unsupported."""
     name = path.name.lower()
     if name in ("license", "copying") or name.startswith(("license.", "copying.")):
         return None
@@ -131,7 +130,6 @@ def _scan_python(text: str) -> list[tuple[int, str]]:
 
 
 def extract_segments(data: bytes, lang: str) -> list[tuple[int, str]]:
-    """Extract (start_line, text) comment/docstring segments for a language."""
     text = data.decode("utf-8", "replace")
     if lang == "rust":
         return _scan_rust(text)
@@ -151,7 +149,6 @@ def extract_segments(data: bytes, lang: str) -> list[tuple[int, str]]:
 
 
 def scan_bytes(label: str, data: bytes, lang: str) -> list[str]:
-    """Scan comment and docstring segments for Han characters and task IDs."""
     findings: list[str] = []
     for start_line, segment in extract_segments(data, lang):
         for offset, line in enumerate(segment.splitlines()):
@@ -164,7 +161,6 @@ def scan_bytes(label: str, data: bytes, lang: str) -> list[str]:
 
 
 def collect_paths(targets: list[str], root: Path) -> list[Path]:
-    """Resolve source files from explicit paths or tracked repository roots."""
     if not targets:
         cmd = ["git", "ls-files", "-z", "--", *DEFAULT_ROOTS]
         candidates = [
