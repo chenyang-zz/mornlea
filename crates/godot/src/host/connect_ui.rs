@@ -99,6 +99,7 @@ impl ConnectUiState {
         self.status_message.clear();
     }
 
+    #[cfg(test)]
     pub(crate) fn hide(&mut self) {
         self.visible = false;
         self.connecting = false;

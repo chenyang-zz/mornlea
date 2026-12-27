@@ -57,7 +57,7 @@ New players start with an empty inventory. Mine oak logs and stone by hand, craf
 
 Right-click a furnace to open it. Burn coal to smelt raw iron into ingots, sand into glass, clay into bricks, or raw beef into cooked beef. Craft iron ingots into tools, armor, and buckets. Right-click a chest for 27 shared storage slots. Hold Left Shift while placing blocks against a workbench, chest, or furnace.
 
-Doors require two clear vertical cells and toggle on right-click. Beds require two clear side-by-side cells with solid blocks underneath; right-clicking an unoccupied bed at night sets your respawn point and sleeps through the night.
+Doors require two clear vertical cells and toggle on right-click. Beds require two clear side-by-side cells with solid blocks underneath; right-clicking an unoccupied bed at night sets your respawn point and sleeps through the night, while daytime, sneaking, occupied, or out-of-reach attempts reply with a chat reason.
 
 ## Farming, food, combat, and respawn
 
@@ -73,8 +73,8 @@ On death, you drop carried items and equipped armor. Any items that do not fit a
 
 When companions are configured on the server, open chat and type `@name command`. Use the companion's exact case-sensitive name followed by a request to go to a location, follow, mine, or place blocks (`go_to`, `follow`, `mine`, and `place`). Each companion executes one task at a time and posts status updates in chat. Send `@name stop` (or `@name 停止`) to end an active follow task. See [configuration.md](configuration.md) to configure companions.
 
-Server chat also accepts slash commands: `/help`, `/time set <day|noon|night|midnight|ticks>`, `/time query`, `/weather <clear|rain|thunder>`, `/difficulty <peaceful|normal|hard>`, `/give <item_id_or_name> [count]`, and `/tp <x> <y> <z>`.
+Server chat also accepts slash commands: `/help` and `/time query` work for all active players, while `/time set <day|noon|night|midnight|ticks>`, `/weather <clear|rain|thunder>`, `/difficulty <peaceful|normal|hard>`, `/give <item_id_or_name> [count]`, and `/tp <x> <y> <z>` require operator privileges (granted automatically to the first admitted player). `/give` and `/tp` require a living player, and `/tp` checks that the target chunk is loaded and unobstructed before waking any sleeper and moving the player.
 
-## Pausing, difficulty, and saving
+## Pausing, disconnecting, difficulty, and saving
 
-Worlds run in `peaceful`, `normal`, or `hard` difficulty. Esc pauses a local world. On a TCP server, the world keeps ticking while the pause menu is open. Stop the server cleanly or exit play normally to flush saves. See [server.md](server.md) for server setup and backup workflows.
+Worlds run in `peaceful`, `normal`, or `hard` difficulty. Esc pauses a local world. On a TCP server, the world keeps ticking while the pause menu is open. Launching offline or choosing Disconnect from the pause or death menu opens the desktop connect overlay pre-filled with the last server address. Stop the server cleanly or exit play normally to flush saves. See [server.md](server.md) for server setup and backup workflows.
