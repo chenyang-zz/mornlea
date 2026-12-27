@@ -14,7 +14,7 @@ use crate::core::chunk_retirement::{
     ChunkRetirementPort, RejectedRetiredChunk, RetiredChunk, RetiredChunkId,
 };
 use crate::core::contracts::{
-    ChunkRequestId, Deadline, EnvironmentState, RecoveredChunk, RuleEffect, RuleTunables,
+    ChunkKey, ChunkRequestId, Deadline, EnvironmentState, RecoveredChunk, RuleEffect, RuleTunables,
     SaveBudget, SaveCompletion, SaveMode, SaveTicket, ServerLimits,
 };
 use crate::core::state::AuthorityState;
@@ -705,14 +705,17 @@ fn support_queue_dedups_prunes_negative_coords_and_releases_on_drain() {
     assert!(queue.is_empty());
     assert_eq!(queue.queue.capacity(), 0);
     assert_eq!(popped.len(), SMALL_QUEUE_LINEAR_LIMIT + 2);
-    assert_eq!(popped[0], (Dimension::OVERWORLD, BlockPos::new(0, 64, 0)));
+    assert_eq!(
+        popped[0],
+        SupportWork::Changed(Dimension::OVERWORLD, BlockPos::new(0, 64, 0))
+    );
     assert_eq!(
         popped[SMALL_QUEUE_LINEAR_LIMIT],
-        (Dimension::OVERWORLD, other_neg_chunk)
+        SupportWork::Changed(Dimension::OVERWORLD, other_neg_chunk)
     );
     assert_eq!(
         popped[SMALL_QUEUE_LINEAR_LIMIT + 1],
-        (Dimension::DEPTHS, promoted_pos)
+        SupportWork::Changed(Dimension::DEPTHS, promoted_pos)
     );
 
     for x in 0..(SMALL_QUEUE_LINEAR_LIMIT as i32 + 4) {

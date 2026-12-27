@@ -60,7 +60,7 @@ mod placement;
 pub use placement::resolve_place;
 pub(crate) use placement::{PlacementResolveFailure, resolve_place_checked};
 mod states;
-pub(crate) use states::{chest_connected_direction, compute_leaf_distance};
+pub(crate) use states::{chest_connected_direction, compute_leaf_distance, probe_leaf_distance};
 use states::{log_axis_for_face, resolve_chest_writes, resolve_door_hinge};
 mod mining;
 pub use mining::resolve_mine;

@@ -3,8 +3,7 @@ use domain::Dimension;
 use domain::blocks::{BedPart, BlockId, BlockState, ChestType, DoorHalf, state_of};
 use world::SupportFace;
 
-use crate::core::mutation::{chest_connected_direction, compute_leaf_distance};
-use crate::core::state::AuthorityReadView;
+use crate::core::mutation::{chest_connected_direction, probe_leaf_distance};
 
 use super::{SupportSweep, offset};
 
@@ -39,23 +38,6 @@ pub(super) fn bed_counterpart(pos: BlockPos, block: u16) -> Option<(BlockPos, u1
             BlockState::bed(BedPart::Foot, facing).id(),
         )),
     }
-}
-
-fn has_unloaded_cardinal_neighbor(
-    view: &AuthorityReadView<'_>,
-    dim: Dimension,
-    pos: BlockPos,
-) -> bool {
-    for face in SupportFace::ALL {
-        let (dx, dy, dz) = face.offset();
-        let Some(neighbor) = offset(pos, dx, dy, dz) else {
-            continue;
-        };
-        if view.block(dim, neighbor).is_none() {
-            return true;
-        }
-    }
-    false
 }
 
 impl SupportSweep<'_, '_> {
@@ -99,41 +81,47 @@ impl SupportSweep<'_, '_> {
         }
     }
 
+    pub(super) fn settle_leaf(&mut self, dim: Dimension, pos: BlockPos) {
+        let Some(block) = self.ctx.read().block(dim, pos) else {
+            return;
+        };
+        let Some(state) = state_of(block) else {
+            return;
+        };
+        if state.block() != BlockId::Leaves {
+            return;
+        }
+        let (Some(cur_dist), Some(persistent)) = (state.leaf_distance(), state.persistent()) else {
+            return;
+        };
+        let probe = {
+            let view = self.ctx.read();
+            probe_leaf_distance(&view, dim, pos)
+        };
+        if let Some(missing) = probe.missing_chunk {
+            self.pending.defer_leaf(missing, pos);
+            return;
+        }
+        if probe.distance == cur_dist {
+            return;
+        }
+        let next_id = BlockState::leaves(probe.distance, persistent)
+            .expect("valid leaf distance")
+            .id();
+        if let Some(obs) = self.ctx.read().observation(dim, pos)
+            && self.write_block(obs, next_id, None)
+        {
+            self.enqueue(dim, pos);
+        }
+    }
+
     pub(super) fn settle_leaves_neighbors(&mut self, dim: Dimension, pos: BlockPos) {
         for face in SupportFace::ALL {
             let (dx, dy, dz) = face.offset();
             let Some(neighbor_pos) = offset(pos, dx, dy, dz) else {
                 continue;
             };
-            let Some(neighbor_block) = self.ctx.read().block(dim, neighbor_pos) else {
-                continue;
-            };
-            let Some(state) = state_of(neighbor_block) else {
-                continue;
-            };
-            if state.block() != BlockId::Leaves {
-                continue;
-            }
-            let (Some(cur_dist), Some(persistent)) = (state.leaf_distance(), state.persistent())
-            else {
-                continue;
-            };
-            let view = self.ctx.read();
-            if has_unloaded_cardinal_neighbor(&view, dim, neighbor_pos) {
-                continue;
-            }
-            let next_dist = compute_leaf_distance(&view, dim, neighbor_pos);
-            if next_dist == cur_dist {
-                continue;
-            }
-            let next_id = BlockState::leaves(next_dist, persistent)
-                .expect("valid leaf distance")
-                .id();
-            if let Some(neighbor_obs) = self.ctx.read().observation(dim, neighbor_pos)
-                && self.write_block(neighbor_obs, next_id, None)
-            {
-                self.enqueue(dim, neighbor_pos);
-            }
+            self.settle_leaf(dim, neighbor_pos);
         }
     }
 }

@@ -11,12 +11,19 @@ pub(crate) const fn chest_connected_direction(
     }
 }
 
-pub(crate) fn compute_leaf_distance(
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct LeafDistanceProbe {
+    pub(crate) distance: u8,
+    pub(crate) missing_chunk: Option<ChunkKey>,
+}
+
+pub(crate) fn probe_leaf_distance(
     view: &AuthorityReadView<'_>,
     dim: Dimension,
     pos: BlockPos,
-) -> u8 {
-    let mut dist = 7u8;
+) -> LeafDistanceProbe {
+    let mut distance = 7u8;
+    let mut missing_chunk = None;
     for face in world::SupportFace::ALL {
         let (dx, dy, dz) = face.offset();
         let (Some(x), Some(y), Some(z)) = (
@@ -26,23 +33,46 @@ pub(crate) fn compute_leaf_distance(
         ) else {
             continue;
         };
+        if !(-64..320).contains(&y) {
+            continue;
+        }
         let Some(block) = view.block(dim, BlockPos::new(x, y, z)) else {
+            missing_chunk.get_or_insert(ChunkKey {
+                dimension: dim,
+                pos: ChunkPos::new(x >> 4, z >> 4),
+            });
             continue;
         };
         let Some(state) = state_of(block) else {
             continue;
         };
         match state.block() {
-            BlockId::OakLog => return 1,
+            BlockId::OakLog => {
+                return LeafDistanceProbe {
+                    distance: 1,
+                    missing_chunk: None,
+                };
+            }
             BlockId::Leaves => {
                 if let Some(d) = state.leaf_distance() {
-                    dist = dist.min(d.saturating_add(1).min(7));
+                    distance = distance.min(d.saturating_add(1).min(7));
                 }
             }
             _ => {}
         }
     }
-    dist
+    LeafDistanceProbe {
+        distance,
+        missing_chunk,
+    }
+}
+
+pub(crate) fn compute_leaf_distance(
+    view: &AuthorityReadView<'_>,
+    dim: Dimension,
+    pos: BlockPos,
+) -> u8 {
+    probe_leaf_distance(view, dim, pos).distance
 }
 
 pub(super) const fn log_axis_for_face(face: RayFace) -> Axis {

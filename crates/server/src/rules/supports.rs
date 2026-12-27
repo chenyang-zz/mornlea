@@ -1,25 +1,28 @@
-use std::collections::{BTreeSet, VecDeque};
-
 use domain::blocks::{AIR, DIRT, SAPLING, SHORT_GRASS, TORCH_STANDING};
 use domain::items::{ITEM_DOOR, ITEM_SAPLING, ITEM_TORCH};
 use domain::mining::{is_crop, is_farmland, is_snow_layer};
-use domain::{BlockPos, ChunkPos, Dimension, FiniteVec3};
+use domain::{BlockPos, Dimension, FiniteVec3};
 use storage::ItemStack;
 use world::{SupportFace, SupportType};
 
 use crate::core::{
     contracts::{
-        BlockObservation, BlockWrite, ChunkKey, DropBatch, DropSource, EnvironmentState,
-        PhaseReport, RuleCall, RulePhase, ServerError, SystemRule,
+        BlockObservation, BlockWrite, DropBatch, DropSource, EnvironmentState, PhaseReport,
+        RuleCall, RulePhase, ServerError, SystemRule,
     },
     state::TickContext,
 };
+
+mod queue;
+#[cfg(test)]
+use queue::SMALL_QUEUE_LINEAR_LIMIT;
+pub(crate) use queue::SupportQueue;
+use queue::SupportWork;
 
 mod states;
 use states::{bed_counterpart, is_door_lower, is_door_upper};
 
 const MAX_SUPPORT_STEPS: usize = 4096;
-const SMALL_QUEUE_LINEAR_LIMIT: usize = 32;
 const HORIZONTAL_OFFSETS: [(i32, i32); 4] = [(1, 0), (-1, 0), (0, 1), (0, -1)];
 
 fn offset(pos: BlockPos, dx: i32, dy: i32, dz: i32) -> Option<BlockPos> {
@@ -35,70 +38,6 @@ fn single_stack(item: u16) -> Vec<ItemStack> {
         count: 1,
         durability: 0,
     }]
-}
-
-#[derive(Clone, Debug, Default)]
-pub(crate) struct SupportQueue {
-    queue: VecDeque<(Dimension, BlockPos)>,
-    queued: Option<BTreeSet<(Dimension, BlockPos)>>,
-}
-
-impl SupportQueue {
-    pub(crate) fn is_empty(&self) -> bool {
-        self.queue.is_empty()
-    }
-
-    pub(crate) fn len(&self) -> usize {
-        self.queue.len()
-    }
-
-    pub(crate) fn push(&mut self, dim: Dimension, pos: BlockPos) {
-        let entry = (dim, pos);
-        if let Some(set) = &mut self.queued {
-            if set.insert(entry) {
-                self.queue.push_back(entry);
-            }
-            return;
-        }
-        if self.queue.contains(&entry) {
-            return;
-        }
-        if self.queue.len() >= SMALL_QUEUE_LINEAR_LIMIT {
-            let mut set: BTreeSet<_> = self.queue.iter().copied().collect();
-            set.insert(entry);
-            self.queued = Some(set);
-        }
-        self.queue.push_back(entry);
-    }
-
-    pub(crate) fn pop(&mut self) -> Option<(Dimension, BlockPos)> {
-        let entry = self.queue.pop_front()?;
-        if self.queue.is_empty() {
-            self.queued = None;
-            self.queue = VecDeque::new();
-        } else if let Some(set) = &mut self.queued {
-            set.remove(&entry);
-        }
-        Some(entry)
-    }
-
-    pub(crate) fn retain_not_chunk(&mut self, key: ChunkKey) {
-        if self.queue.is_empty() {
-            return;
-        }
-        let keep = |&(dim, pos): &(Dimension, BlockPos)| {
-            dim != key.dimension || ChunkPos::new(pos.x() >> 4, pos.z() >> 4) != key.pos
-        };
-        self.queue.retain(keep);
-        if self.queue.is_empty() {
-            self.queued = None;
-            self.queue = VecDeque::new();
-        } else if self.queue.len() < SMALL_QUEUE_LINEAR_LIMIT {
-            self.queued = None;
-        } else if let Some(set) = &mut self.queued {
-            set.retain(keep);
-        }
-    }
 }
 
 struct SupportSweep<'a, 'b> {
@@ -358,20 +297,27 @@ impl<'a, 'b> SupportSweep<'a, 'b> {
 
     fn run(mut self) -> (PhaseReport, SupportQueue) {
         while self.report.examined < MAX_SUPPORT_STEPS {
-            let Some((dim, pos)) = self.pending.pop() else {
+            let Some(work) = self.pending.pop() else {
                 break;
             };
             self.report.examined += 1;
-            let Some(cur_block) = self.ctx.read().block(dim, pos) else {
-                continue;
-            };
-            self.settle_below(dim, pos, cur_block);
-            self.settle_above(dim, pos, cur_block);
-            self.settle_horizontal(dim, pos, cur_block);
-            if is_door_lower(cur_block) {
-                self.settle_door_upper_torches(dim, pos);
+            match work {
+                SupportWork::Changed(dim, pos) => {
+                    let Some(cur_block) = self.ctx.read().block(dim, pos) else {
+                        continue;
+                    };
+                    self.settle_below(dim, pos, cur_block);
+                    self.settle_above(dim, pos, cur_block);
+                    self.settle_horizontal(dim, pos, cur_block);
+                    if is_door_lower(cur_block) {
+                        self.settle_door_upper_torches(dim, pos);
+                    }
+                    self.settle_leaves_neighbors(dim, pos);
+                }
+                SupportWork::Leaf(dim, pos) => {
+                    self.settle_leaf(dim, pos);
+                }
             }
-            self.settle_leaves_neighbors(dim, pos);
         }
         self.report.carried = self.pending.len();
         (self.report, self.pending)

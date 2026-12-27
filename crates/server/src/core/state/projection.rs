@@ -7,7 +7,7 @@ impl<'a> TickContext<'a> {
     }
 
     pub(crate) fn has_pending_support_work(&self) -> bool {
-        !self.changed.is_empty() || !self.support_queue.is_empty()
+        !self.changed.is_empty() || self.support_queue.has_ready_work()
     }
 
     pub(crate) fn take_support_queue(&mut self) -> SupportQueue {

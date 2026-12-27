@@ -380,8 +380,10 @@ fn settle(
                 .is_ok(),
         );
     }
-    if let Some(decayed) = leaves::settle_leaf_decay(ctx, env, dim, old) {
-        return decayed;
+    match leaves::settle_leaf_decay(ctx, env, dim, old) {
+        leaves::LeafDecay::Decayed => return 1,
+        leaves::LeafDecay::Deferred => return 0,
+        leaves::LeafDecay::NotDecaying => {}
     }
     let mut applied = 0usize;
     if block == GRASS {
