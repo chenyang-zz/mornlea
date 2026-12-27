@@ -2063,9 +2063,20 @@ fn loaded_context(
 #[test]
 fn loaded_placement_allocates_lowest_reusable_slot_and_refuses_capacity_atomically() {
     use super::world_outputs::{empty, put, world};
+    use domain::blocks::{BlockState, ChestType, HorizontalFacing};
     for (block, item, kind, capacity) in [
-        (CHEST, ITEM_CHEST, ContainerKind::Chest, 16),
-        (9, 8, ContainerKind::Furnace, 32),
+        (
+            BlockState::chest(HorizontalFacing::South, ChestType::Single).id(),
+            ITEM_CHEST,
+            ContainerKind::Chest,
+            16,
+        ),
+        (
+            BlockState::furnace(HorizontalFacing::South, false).id(),
+            8,
+            ContainerKind::Furnace,
+            32,
+        ),
     ] {
         for full in [false, true] {
             let mut state = authority();
@@ -3071,7 +3082,7 @@ fn torch_standing_requires_center_sturdy_top_face() {
             73 => (0.85, 0.5),
             74 => (0.5, 0.15),
             75 => (0.5, 0.85),
-            62 => (0.5, 0.9),
+            62 | 70 => (0.5, 0.9),
             64 => (0.1, 0.5),
             66 => (0.5, 0.1),
             68 => (0.9, 0.5),
@@ -3348,10 +3359,53 @@ fn bed_target_uses_short_shape_and_strict_boundary() {
 }
 
 #[test]
-fn door_target_uses_default_south_shape_before_yaw_expansion() {
-    for (z, yaw, lower, refusal) in [
-        (0.875, 0.0, 62, Some(RejectReason::Occupied)),
-        (0.25, std::f32::consts::PI, 66, None),
+fn door_target_checks_computed_door_shape_overlap() {
+    use domain::blocks::{BlockState, DoorHalf, DoorHinge, HorizontalFacing};
+    let south_lower = BlockState::door(
+        HorizontalFacing::South,
+        DoorHalf::Lower,
+        DoorHinge::Left,
+        false,
+    )
+    .id();
+    let south_upper = BlockState::door(
+        HorizontalFacing::South,
+        DoorHalf::Upper,
+        DoorHinge::Left,
+        false,
+    )
+    .id();
+    let north_lower = BlockState::door(
+        HorizontalFacing::North,
+        DoorHalf::Lower,
+        DoorHinge::Right,
+        false,
+    )
+    .id();
+    let north_upper = BlockState::door(
+        HorizontalFacing::North,
+        DoorHalf::Upper,
+        DoorHinge::Right,
+        false,
+    )
+    .id();
+    for (z, yaw, lower, upper_block, refusal) in [
+        (
+            0.875,
+            0.0,
+            south_lower,
+            south_upper,
+            Some(RejectReason::Occupied),
+        ),
+        (0.5, 0.0, south_lower, south_upper, None),
+        (
+            0.25,
+            std::f32::consts::PI,
+            north_lower,
+            north_upper,
+            Some(RejectReason::Occupied),
+        ),
+        (0.6, std::f32::consts::PI, north_lower, north_upper, None),
     ] {
         let target = BlockPos::new(0, 65, 0);
         let hit_z = if yaw == 0.0 { -1 } else { 1 };
@@ -3372,7 +3426,7 @@ fn door_target_uses_default_south_shape_before_yaw_expansion() {
                     ctx,
                     session,
                     intent,
-                    &[(target, lower), (upper, 70)],
+                    &[(target, lower), (upper, upper_block)],
                     refusal,
                     &cells.map(|(pos, _)| pos),
                 );

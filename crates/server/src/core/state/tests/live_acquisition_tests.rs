@@ -877,7 +877,7 @@ fn live_save_defensive_capture_correlation_preserves_identity_refusal() {
 fn live_save_invalid_private_estimate_is_conservative_and_never_eligible() {
     let mut a = save_authority(1, 1);
     let r = a.residents.ready.get_mut(&key()).unwrap();
-    r.set_block(BlockPos::new(0, -64, 0), 90);
+    r.set_block(BlockPos::new(0, -64, 0), domain::blocks::BLOCK_ID_MAX);
     r.finish_tick(false);
     assert!(a.select(SaveMode::All, SaveBudget::default()).is_empty());
     assert_eq!(
@@ -1347,7 +1347,7 @@ fn live_capture_refuses_unavailable_private_payload_estimate() {
     queue(&mut a, chunk());
     a.advance_tick(TickBudget::full()).unwrap();
     let r = a.residents.ready.get_mut(&key()).unwrap();
-    r.set_block(BlockPos::new(0, -64, 0), 90);
+    r.set_block(BlockPos::new(0, -64, 0), domain::blocks::BLOCK_ID_MAX);
     r.finish_tick(false);
     assert!(
         a.capture_chunk_snapshot(key(), SaveUrgency::Autosave)
@@ -1386,7 +1386,8 @@ fn live_payload_estimate_commit_and_capture_use_only_fixed_metadata() {
     assert_eq!(changed.estimated_bytes, 6164);
     assert_eq!(old.estimated_bytes, 4096);
     assert_eq!(changed.revision, old.revision + 1);
-    assert_eq!(world::payload_work(), (0, 1, 0, 90));
+    let block_states = domain::blocks::BLOCK_ID_MAX as usize;
+    assert_eq!(world::payload_work(), (0, 1, 0, block_states));
     assert_eq!((world::ready_clones(), world::materializations()), (0, 0));
     let SaveValue::ChunkView(old_view) = old.value else {
         unreachable!()
@@ -1394,7 +1395,7 @@ fn live_payload_estimate_commit_and_capture_use_only_fixed_metadata() {
     let SaveValue::ChunkView(new_view) = changed.value else {
         unreachable!()
     };
-    assert_eq!(world::payload_work(), (0, 1, 0, 90));
+    assert_eq!(world::payload_work(), (0, 1, 0, block_states));
     assert_ne!(old_view, new_view);
     assert_eq!(old_view.materialize().chunk.sections[0].single, 0);
     assert_eq!(new_view.materialize().revision, old.revision + 1);

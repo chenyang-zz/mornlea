@@ -27,6 +27,8 @@ use engine::native::{
 };
 use world::{SnowSupport, snow_support};
 
+mod leaves;
+
 const CROP_GROWTH_SALT: u64 = 0xc0ffee5eedca11ed;
 const SAPLING_GROWTH_SALT: u64 = 0x5341504c47524f57;
 const GRASS_SPREAD_SALT: u64 = 0x4752535052454144;
@@ -377,6 +379,9 @@ fn settle(
                 .try_system(SystemRule::RandomBlock, writes)
                 .is_ok(),
         );
+    }
+    if let Some(decayed) = leaves::settle_leaf_decay(ctx, env, dim, old) {
+        return decayed;
     }
     let mut applied = 0usize;
     if block == GRASS {

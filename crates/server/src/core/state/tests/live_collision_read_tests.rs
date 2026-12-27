@@ -503,7 +503,11 @@ fn collision_reader_resolves_door_upper_from_lower_block() {
         reader.cell([2, 65, 2]).unwrap(),
         CellBoxes::One(b) if b == expected
     ));
-    assert!(matches!(reader.cell([4, 65, 2]).unwrap(), CellBoxes::Empty));
+    let orphan_expected = ::world::block_collision_box(70, || Some(2)).unwrap();
+    assert!(matches!(
+        reader.cell([4, 65, 2]).unwrap(),
+        CellBoxes::One(b) if b == orphan_expected
+    ));
 }
 
 struct GeometryConsumerDouble<'a, 'b>(&'a AuthorityReadView<'b>);

@@ -109,7 +109,7 @@ fn resolve_companion_mine_inner(
     {
         stacks.push(output_stack(item, 1));
     }
-    if observed.block == CHEST_BLOCK || observed.block == FURNACE_BLOCK {
+    if is_chest(observed.block) || is_furnace(observed.block) {
         let record = capture_container(
             view,
             basis.dimension,

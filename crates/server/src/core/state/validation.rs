@@ -80,8 +80,8 @@ impl<'a> TickContext<'a> {
                 }
                 for write in &txn.writes {
                     if write.observed.block == write.replacement
-                        || (super::super::container_store::kind(write.observed.block).is_none()
-                            && super::super::container_store::kind(write.replacement).is_none())
+                        || super::super::container_store::kind(write.observed.block)
+                            == super::super::container_store::kind(write.replacement)
                     {
                         continue;
                     }

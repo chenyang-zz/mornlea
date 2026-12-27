@@ -101,9 +101,7 @@ fn resolve_place_inner(
     let target_observed = view
         .observation(basis.dimension, target)
         .ok_or(Refused(RejectReason::ChunkNotReady))?;
-    if (target_observed.block != AIR && !is_fluid(target_observed.block))
-        || placement_overlaps_body(form, target, basis.position, basis.body_height)
-    {
+    if target_observed.block != AIR && !is_fluid(target_observed.block) {
         return Err(Refused(RejectReason::Occupied));
     }
     if target_observed.block != AIR && (is_crop(form) || is_sapling(form) || is_torch(form)) {
@@ -119,16 +117,27 @@ fn resolve_place_inner(
         if target_observed.block != AIR || upper_observed.block != AIR {
             return Err(Refused(RejectReason::Occupied));
         }
+        let hinge = resolve_door_hinge(view, basis.dimension, target, facing, hit.location);
+        let lower_id = BlockState::door(facing, DoorHalf::Lower, hinge, false).id();
+        let upper_id = BlockState::door(facing, DoorHalf::Upper, hinge, false).id();
+        if placement_overlaps_body(lower_id, target, basis.position, basis.body_height)
+            || placement_overlaps_body(upper_id, upper, basis.position, basis.body_height)
+        {
+            return Err(Refused(RejectReason::Occupied));
+        }
         require_door_support(
             view,
             basis.dimension,
             BlockPos::new(target.x(), target.y() - 1, target.z()),
         )
         .map_err(PlacementResolveFailure::from_preflight)?;
-        writes.push(placement_write(target_observed, door_lower_closed(facing))?);
-        writes.push(placement_write(upper_observed, DOOR_UPPER)?);
+        writes.push(placement_write(target_observed, lower_id)?);
+        writes.push(placement_write(upper_observed, upper_id)?);
     } else if is_bed(form) {
-        let (dx, dz) = bed_head_offset(facing);
+        if placement_overlaps_body(form, target, basis.position, basis.body_height) {
+            return Err(Refused(RejectReason::Occupied));
+        }
+        let (dx, dz) = facing.offset();
         let head = BlockPos::new(
             target
                 .x()
@@ -148,9 +157,18 @@ fn resolve_place_inner(
         }
         require_bed_support(view, basis.dimension, target, head)
             .map_err(PlacementResolveFailure::from_preflight)?;
-        writes.push(placement_write(target_observed, bed_foot_id(facing))?);
-        writes.push(placement_write(head_observed, bed_head_id(facing))?);
+        writes.push(placement_write(
+            target_observed,
+            BlockState::bed(BedPart::Foot, facing).id(),
+        )?);
+        writes.push(placement_write(
+            head_observed,
+            BlockState::bed(BedPart::Head, facing).id(),
+        )?);
     } else {
+        if placement_overlaps_body(form, target, basis.position, basis.body_height) {
+            return Err(Refused(RejectReason::Occupied));
+        }
         if is_torch(form)
             && shape_overlaps_body(
                 [[0.0; 3], [1.0; 3]],
@@ -163,7 +181,37 @@ fn resolve_place_inner(
         }
         require_single_cell_support(view, basis.dimension, target, form)
             .map_err(PlacementResolveFailure::from_preflight)?;
-        writes.push(placement_write(target_observed, form)?);
+        match block_id(form) {
+            Some(BlockId::OakLog) => {
+                let placed = BlockState::oak_log(log_axis_for_face(hit.face)).id();
+                writes.push(placement_write(target_observed, placed)?);
+            }
+            Some(BlockId::Furnace) => {
+                let placed = BlockState::furnace(facing.opposite(), false).id();
+                writes.push(placement_write(target_observed, placed)?);
+            }
+            Some(BlockId::Chest) => {
+                writes.extend(resolve_chest_writes(
+                    view,
+                    actor,
+                    basis.dimension,
+                    target,
+                    target_observed,
+                    facing,
+                    hit.face,
+                )?);
+            }
+            Some(BlockId::Leaves) => {
+                let dist = compute_leaf_distance(view, basis.dimension, target);
+                let placed = BlockState::leaves(dist, true)
+                    .expect("valid leaf distance")
+                    .id();
+                writes.push(placement_write(target_observed, placed)?);
+            }
+            _ => {
+                writes.push(placement_write(target_observed, form)?);
+            }
+        }
     }
     let txn = BlockTxn {
         producer: MutationProducer::Actor(actor),

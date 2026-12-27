@@ -86,16 +86,10 @@ pub(super) fn require_bed_support(
 }
 
 pub(super) fn placement_shape(form: u16) -> Option<[[f32; 3]; 2]> {
-    if form == AIR
-        || is_fluid(form)
-        || is_plant(form)
-        || is_torch(form)
-        || is_snow_layer(form)
-        || form == DOOR_UPPER
-    {
+    if form == AIR || is_fluid(form) || is_plant(form) || is_torch(form) || is_snow_layer(form) {
         return None;
     }
-    if let Some(slab_face) = world::door_lower_slab_face(form) {
+    if let Some(slab_face) = world::door_slab_face(form) {
         let thin = 3.0 / 16.0;
         let wide = 1.0 - thin;
         return Some(match slab_face {

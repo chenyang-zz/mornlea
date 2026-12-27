@@ -1,9 +1,6 @@
 use std::collections::{BTreeSet, VecDeque};
 
-use domain::blocks::{
-    AIR, BED_FOOT_SOUTH, BED_HEAD_EAST, BED_HEAD_SOUTH, DIRT, DOOR_LOWER_FIRST, DOOR_LOWER_LAST,
-    DOOR_UPPER, SAPLING, SHORT_GRASS, TORCH_STANDING,
-};
+use domain::blocks::{AIR, DIRT, SAPLING, SHORT_GRASS, TORCH_STANDING};
 use domain::items::{ITEM_DOOR, ITEM_SAPLING, ITEM_TORCH};
 use domain::mining::{is_crop, is_farmland, is_snow_layer};
 use domain::{BlockPos, ChunkPos, Dimension, FiniteVec3};
@@ -17,6 +14,9 @@ use crate::core::{
     },
     state::TickContext,
 };
+
+mod states;
+use states::{bed_counterpart, is_door_lower, is_door_upper};
 
 const MAX_SUPPORT_STEPS: usize = 4096;
 const SMALL_QUEUE_LINEAR_LIMIT: usize = 32;
@@ -35,24 +35,6 @@ fn single_stack(item: u16) -> Vec<ItemStack> {
         count: 1,
         durability: 0,
     }]
-}
-
-fn bed_counterpart(pos: BlockPos, block: u16) -> Option<(BlockPos, u16)> {
-    if !(BED_FOOT_SOUTH..=BED_HEAD_EAST).contains(&block) {
-        return None;
-    }
-    let dir = (block - BED_FOOT_SOUTH) % 4;
-    let (dx, dz) = match dir {
-        0 => (0, 1),
-        1 => (-1, 0),
-        2 => (0, -1),
-        _ => (1, 0),
-    };
-    if block < BED_HEAD_SOUTH {
-        Some((offset(pos, dx, 0, dz)?, block + 4))
-    } else {
-        Some((offset(pos, -dx, 0, -dz)?, block - 4))
-    }
 }
 
 #[derive(Clone, Debug, Default)]
@@ -230,8 +212,8 @@ impl<'a, 'b> SupportSweep<'a, 'b> {
             {
                 self.enqueue(dim, below_pos);
             }
-        } else if (DOOR_LOWER_FIRST..=DOOR_LOWER_LAST).contains(&below_block)
-            && cur_block != DOOR_UPPER
+        } else if is_door_lower(below_block)
+            && !is_door_upper(cur_block)
             && let Some(below_obs) = self.ctx.read().observation(dim, below_pos)
             && self.write_block(below_obs, AIR, Some(single_stack(ITEM_DOOR)))
         {
@@ -276,8 +258,15 @@ impl<'a, 'b> SupportSweep<'a, 'b> {
                     cleared_above = self.write_block(above_obs, AIR, stacks);
                 }
             }
-            DOOR_LOWER_FIRST..=DOOR_LOWER_LAST
-                if !self.face_sturdy(dim, pos, cur_block, SupportFace::Up, SupportType::Full) =>
+            block
+                if is_door_lower(block)
+                    && !self.face_sturdy(
+                        dim,
+                        pos,
+                        cur_block,
+                        SupportFace::Up,
+                        SupportType::Full,
+                    ) =>
             {
                 let Some(above_obs) = self.ctx.read().observation(dim, above_pos) else {
                     return;
@@ -286,7 +275,7 @@ impl<'a, 'b> SupportSweep<'a, 'b> {
                 let mut cleared = vec![above_pos];
                 if let Some(upper_pos) = offset(above_pos, 0, 1, 0)
                     && let Some(upper_obs) = self.ctx.read().observation(dim, upper_pos)
-                    && upper_obs.block == DOOR_UPPER
+                    && is_door_upper(upper_obs.block)
                 {
                     writes.push(BlockWrite::try_new(upper_obs, AIR).expect("air"));
                     cleared.push(upper_pos);
@@ -297,7 +286,7 @@ impl<'a, 'b> SupportSweep<'a, 'b> {
                     }
                 }
             }
-            DOOR_UPPER if !(DOOR_LOWER_FIRST..=DOOR_LOWER_LAST).contains(&cur_block) => {
+            block if is_door_upper(block) && !is_door_lower(cur_block) => {
                 if let Some(above_obs) = self.ctx.read().observation(dim, above_pos) {
                     cleared_above = self.write_block(above_obs, AIR, None);
                 }
@@ -348,6 +337,8 @@ impl<'a, 'b> SupportSweep<'a, 'b> {
                 && self.write_block(neighbor_obs, AIR, None)
             {
                 self.enqueue(dim, neighbor_pos);
+            } else {
+                self.settle_chest_unpair(dim, pos, cur_block, neighbor_pos, neighbor_block);
             }
         }
     }
@@ -356,7 +347,10 @@ impl<'a, 'b> SupportSweep<'a, 'b> {
         let Some(above_pos) = offset(pos, 0, 1, 0) else {
             return;
         };
-        if self.ctx.read().block(dim, above_pos) != Some(DOOR_UPPER) {
+        let Some(upper_block) = self.ctx.read().block(dim, above_pos) else {
+            return;
+        };
+        if !is_door_upper(upper_block) {
             return;
         }
         for (dx, dz) in HORIZONTAL_OFFSETS {
@@ -374,7 +368,7 @@ impl<'a, 'b> SupportSweep<'a, 'b> {
                     attachment.support_offset.2,
                 ) == Some(above_pos)
                 && !world::is_face_sturdy(
-                    DOOR_UPPER,
+                    upper_block,
                     || Some(cur_block),
                     attachment.required_support_face,
                     attachment.support_type,
@@ -399,9 +393,10 @@ impl<'a, 'b> SupportSweep<'a, 'b> {
             self.settle_below(dim, pos, cur_block);
             self.settle_above(dim, pos, cur_block);
             self.settle_horizontal(dim, pos, cur_block);
-            if (DOOR_LOWER_FIRST..=DOOR_LOWER_LAST).contains(&cur_block) {
+            if is_door_lower(cur_block) {
                 self.settle_door_upper_torches(dim, pos, cur_block);
             }
+            self.settle_leaves_neighbors(dim, pos);
         }
         self.report.carried = self.pending.len();
         (self.report, self.pending)

@@ -1,11 +1,11 @@
 use domain::blocks::{
-    AIR, BED_FOOT_SOUTH, BED_HEAD_EAST, BRICK, CARROT_FIRST, CARROT_MATURE, CHEST as CHEST_BLOCK,
-    CLAY, COAL_ORE, COBBLESTONE, DIRT, DOOR_LOWER_FIRST, DOOR_UPPER, FARMLAND_DRY, FARMLAND_WET,
-    FURNACE as FURNACE_BLOCK, GLASS, GRASS, GRAVEL, IRON_BLOCK, IRON_ORE, LEAVES, LIGHT_BLOCK,
-    MOSSY_COBBLESTONE, OAK_LOG, OAK_PLANKS, POTATO_FIRST, POTATO_MATURE, ROOF_TILE, SAND, SAPLING,
-    SHORT_GRASS, SMOOTH_STONE, SNOW_BLOCK, STONE, STONE_BRICK, TORCH_STANDING, TORCH_WALL_NEG_X,
-    TORCH_WALL_NEG_Z, TORCH_WALL_POS_X, TORCH_WALL_POS_Z, WHEAT_FIRST, WHEAT_MATURE, WHITE_WOOL,
-    WORKBENCH,
+    AIR, Axis, BED_FOOT_SOUTH, BRICK, BedPart, BlockId, BlockState, CARROT_FIRST, CARROT_MATURE,
+    CHEST as CHEST_BLOCK, CLAY, COBBLESTONE, ChestType, DIRT, DOOR_LOWER_FIRST, DoorHalf,
+    DoorHinge, FURNACE as FURNACE_BLOCK, GLASS, GRASS, GRAVEL, HorizontalFacing, IRON_BLOCK,
+    LEAVES, LIGHT_BLOCK, MOSSY_COBBLESTONE, OAK_LOG, OAK_PLANKS, POTATO_FIRST, POTATO_MATURE,
+    ROOF_TILE, SAND, SAPLING, SMOOTH_STONE, SNOW_BLOCK, STONE, STONE_BRICK, TORCH_STANDING,
+    TORCH_WALL_NEG_X, TORCH_WALL_NEG_Z, TORCH_WALL_POS_X, TORCH_WALL_POS_Z, WHEAT_FIRST,
+    WHEAT_MATURE, WHITE_WOOL, WORKBENCH, block_id, state_of,
 };
 use domain::items::{
     INVENTORY_SLOTS, ITEM_BED, ITEM_BOW, ITEM_BRICK, ITEM_BROKEN_BOW, ITEM_BROKEN_IRON_HOE,
@@ -25,7 +25,7 @@ pub(crate) use domain::mining::{
     block_mining_spec, has_correct_tool_for_drops, is_crop, is_farmland, is_fluid, is_plant,
     is_snow_layer, is_torch, is_wild_grass,
 };
-use domain::mining::{is_bed, is_door, is_sapling};
+use domain::mining::{is_bed, is_chest, is_door, is_furnace, is_sapling};
 use domain::{
     BlockPos, ChunkPos, CompanionId, ContainerKind, Dimension, FiniteVec3, PlacementIntent,
     PlayerControl, RejectReason,
@@ -58,6 +58,9 @@ mod placement;
 
 pub use placement::resolve_place;
 pub(crate) use placement::{PlacementResolveFailure, resolve_place_checked};
+mod states;
+pub(crate) use states::{chest_connected_direction, compute_leaf_distance};
+use states::{log_axis_for_face, resolve_chest_writes, resolve_door_hinge};
 mod mining;
 pub use mining::resolve_mine;
 pub(crate) use mining::{MiningResolveFailure, resolve_mine_checked};
@@ -66,8 +69,6 @@ pub(crate) use companions::{
     companion_mineable_block, companion_placeable_block, plan_mineable_block,
 };
 pub use companions::{resolve_companion_mine, resolve_companion_place};
-
-const WHEAT_IMMATURE_LAST: u16 = WHEAT_MATURE - 1;
 
 #[derive(Clone, Copy)]
 enum ItemPlacement {
@@ -147,39 +148,44 @@ impl BlockDrop {
 }
 
 pub(crate) fn block_drop(block: u16) -> BlockDrop {
-    match block {
-        STONE => BlockDrop::Standard(ITEM_COBBLESTONE),
-        DIRT | GRASS | FARMLAND_DRY | FARMLAND_WET => BlockDrop::Standard(ITEM_DIRT),
-        STONE_BRICK => BlockDrop::Standard(ITEM_STONE_BRICK),
-        COAL_ORE => BlockDrop::Standard(ITEM_COAL),
-        IRON_ORE => BlockDrop::Standard(ITEM_RAW_IRON),
-        FURNACE_BLOCK => BlockDrop::Standard(ITEM_FURNACE),
-        IRON_BLOCK => BlockDrop::Standard(ITEM_IRON_BLOCK),
-        CHEST_BLOCK => BlockDrop::Standard(ITEM_CHEST),
-        LIGHT_BLOCK => BlockDrop::Standard(ITEM_LIGHT_BLOCK),
-        COBBLESTONE => BlockDrop::Standard(ITEM_COBBLESTONE),
-        SMOOTH_STONE => BlockDrop::Standard(ITEM_SMOOTH_STONE),
-        SAND => BlockDrop::Standard(ITEM_SAND),
-        GRAVEL => BlockDrop::GravelOrFlint,
-        OAK_LOG => BlockDrop::Standard(ITEM_OAK_LOG),
-        OAK_PLANKS => BlockDrop::Standard(ITEM_OAK_PLANKS),
-        BRICK => BlockDrop::Standard(ITEM_BRICK),
-        WHITE_WOOL => BlockDrop::Standard(ITEM_WHITE_WOOL),
-        ROOF_TILE => BlockDrop::Standard(ITEM_ROOF_TILE),
-        CLAY => BlockDrop::Standard(ITEM_CLAY),
-        SNOW_BLOCK => BlockDrop::Standard(ITEM_SNOW_BLOCK),
-        MOSSY_COBBLESTONE => BlockDrop::Standard(ITEM_MOSSY_COBBLESTONE),
-        WHEAT_FIRST..=WHEAT_IMMATURE_LAST => BlockDrop::Standard(ITEM_WHEAT_SEEDS),
-        WHEAT_MATURE => BlockDrop::Standard(ITEM_WHEAT),
-        WORKBENCH => BlockDrop::Standard(ITEM_WORKBENCH),
-        POTATO_FIRST..=POTATO_MATURE => BlockDrop::Standard(ITEM_POTATO),
-        CARROT_FIRST..=CARROT_MATURE => BlockDrop::Standard(ITEM_CARROT),
-        DOOR_LOWER_FIRST..=DOOR_UPPER => BlockDrop::Standard(ITEM_DOOR),
-        TORCH_STANDING..=TORCH_WALL_NEG_Z => BlockDrop::Standard(ITEM_TORCH),
-        BED_FOOT_SOUTH..=BED_HEAD_EAST => BlockDrop::Standard(ITEM_BED),
-        SAPLING => BlockDrop::Standard(ITEM_SAPLING),
-        SHORT_GRASS => BlockDrop::ShortGrassSeeds,
-        LEAVES => BlockDrop::LeavesSapling,
+    let Some(state) = state_of(block) else {
+        return BlockDrop::None;
+    };
+    match state.block() {
+        BlockId::Stone => BlockDrop::Standard(ITEM_COBBLESTONE),
+        BlockId::Dirt | BlockId::Grass | BlockId::Farmland => BlockDrop::Standard(ITEM_DIRT),
+        BlockId::StoneBrick => BlockDrop::Standard(ITEM_STONE_BRICK),
+        BlockId::CoalOre => BlockDrop::Standard(ITEM_COAL),
+        BlockId::IronOre => BlockDrop::Standard(ITEM_RAW_IRON),
+        BlockId::Furnace => BlockDrop::Standard(ITEM_FURNACE),
+        BlockId::IronBlock => BlockDrop::Standard(ITEM_IRON_BLOCK),
+        BlockId::Chest => BlockDrop::Standard(ITEM_CHEST),
+        BlockId::LightBlock => BlockDrop::Standard(ITEM_LIGHT_BLOCK),
+        BlockId::Cobblestone => BlockDrop::Standard(ITEM_COBBLESTONE),
+        BlockId::SmoothStone => BlockDrop::Standard(ITEM_SMOOTH_STONE),
+        BlockId::Sand => BlockDrop::Standard(ITEM_SAND),
+        BlockId::Gravel => BlockDrop::GravelOrFlint,
+        BlockId::OakLog => BlockDrop::Standard(ITEM_OAK_LOG),
+        BlockId::OakPlanks => BlockDrop::Standard(ITEM_OAK_PLANKS),
+        BlockId::Brick => BlockDrop::Standard(ITEM_BRICK),
+        BlockId::WhiteWool => BlockDrop::Standard(ITEM_WHITE_WOOL),
+        BlockId::RoofTile => BlockDrop::Standard(ITEM_ROOF_TILE),
+        BlockId::Clay => BlockDrop::Standard(ITEM_CLAY),
+        BlockId::SnowBlock => BlockDrop::Standard(ITEM_SNOW_BLOCK),
+        BlockId::MossyCobblestone => BlockDrop::Standard(ITEM_MOSSY_COBBLESTONE),
+        BlockId::Wheat => match state.age() {
+            Some(7) => BlockDrop::Standard(ITEM_WHEAT),
+            _ => BlockDrop::Standard(ITEM_WHEAT_SEEDS),
+        },
+        BlockId::Workbench => BlockDrop::Standard(ITEM_WORKBENCH),
+        BlockId::Potato => BlockDrop::Standard(ITEM_POTATO),
+        BlockId::Carrot => BlockDrop::Standard(ITEM_CARROT),
+        BlockId::Door => BlockDrop::Standard(ITEM_DOOR),
+        BlockId::Torch => BlockDrop::Standard(ITEM_TORCH),
+        BlockId::Bed => BlockDrop::Standard(ITEM_BED),
+        BlockId::Sapling => BlockDrop::Standard(ITEM_SAPLING),
+        BlockId::ShortGrass => BlockDrop::ShortGrassSeeds,
+        BlockId::Leaves => BlockDrop::LeavesSapling,
         _ => BlockDrop::None,
     }
 }
@@ -201,39 +207,18 @@ fn item_broken_form(item: u16) -> Option<u16> {
     }
 }
 
-fn yaw_to_facing(yaw: f32) -> u8 {
+fn yaw_to_facing(yaw: f32) -> HorizontalFacing {
     let yaw_norm = crate::core::actor_motion::normalize_yaw(yaw);
     let quarter = std::f32::consts::FRAC_PI_4;
     let three_quarters = 3.0 * quarter;
     if (-quarter..quarter).contains(&yaw_norm) {
-        0
+        HorizontalFacing::South
     } else if (quarter..three_quarters).contains(&yaw_norm) {
-        1
+        HorizontalFacing::West
     } else if yaw_norm >= three_quarters || yaw_norm < -three_quarters {
-        2
+        HorizontalFacing::North
     } else {
-        3
-    }
-}
-
-fn door_lower_closed(facing: u8) -> u16 {
-    DOOR_LOWER_FIRST + u16::from(facing) * 2
-}
-
-fn bed_foot_id(facing: u8) -> u16 {
-    BED_FOOT_SOUTH + u16::from(facing)
-}
-
-fn bed_head_id(facing: u8) -> u16 {
-    BED_FOOT_SOUTH + u16::from(facing) + 4
-}
-
-fn bed_head_offset(facing: u8) -> (i32, i32) {
-    match facing {
-        0 => (0, 1),
-        1 => (-1, 0),
-        2 => (0, -1),
-        _ => (1, 0),
+        HorizontalFacing::East
     }
 }
 
@@ -260,6 +245,7 @@ fn block_center(pos: BlockPos) -> FiniteVec3 {
 struct RayHit {
     observed: BlockObservation,
     face: RayFace,
+    location: [f64; 3],
     inside: bool,
 }
 
@@ -275,6 +261,7 @@ fn cast_interaction_ray(
         Ok(hit) => Ok(hit.map(|hit| RayHit {
             observed: hit.observed,
             face: hit.face,
+            location: hit.location,
             inside: hit.inside,
         })),
         Err(TargetRayError::InvalidRay | TargetRayError::VisitLimit) => {
