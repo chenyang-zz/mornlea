@@ -2,9 +2,9 @@ use domain::BlockPos;
 use domain::blocks::{
     AIR, BLOCK_ID_MAX, CARROT_FIRST, CARROT_MATURE, DOOR_LOWER_EAST_CLOSED, DOOR_LOWER_EAST_OPEN,
     DOOR_LOWER_NORTH_CLOSED, DOOR_LOWER_NORTH_OPEN, DOOR_LOWER_SOUTH_CLOSED, DOOR_LOWER_SOUTH_OPEN,
-    DOOR_LOWER_WEST_CLOSED, DOOR_LOWER_WEST_OPEN, DOOR_UPPER, POTATO_FIRST, POTATO_MATURE, SAPLING,
-    SHORT_GRASS, SNOW_LAYER_1, SNOW_LAYER_4, TORCH_STANDING, TORCH_WALL_NEG_Z, WATER_LEVEL_7,
-    WATER_SOURCE, WHEAT_FIRST, WHEAT_MATURE,
+    DOOR_LOWER_WEST_CLOSED, DOOR_LOWER_WEST_OPEN, DOOR_UPPER, LAVA_SOURCE, POTATO_FIRST,
+    POTATO_MATURE, SAPLING, SHORT_GRASS, SNOW_LAYER_1, SNOW_LAYER_4, TORCH_STANDING,
+    TORCH_WALL_NEG_Z, WATER_LEVEL_7, WATER_SOURCE, WHEAT_FIRST, WHEAT_MATURE,
 };
 use engine::native::contracts::pathfind::{PathBlockTable, PathType};
 
@@ -23,6 +23,7 @@ const AIR_HOLD_DEADBAND: f32 = 0.08;
 static WORLD_PATH_TYPES: [PathType; BLOCK_ID_MAX as usize] = PathBlockTable::pack_table(&[
     (AIR, AIR, PathType::Open),
     (WATER_SOURCE, WATER_LEVEL_7, PathType::Water),
+    (LAVA_SOURCE, LAVA_SOURCE, PathType::Lava),
     (WHEAT_FIRST, WHEAT_MATURE, PathType::Open),
     (POTATO_FIRST, POTATO_MATURE, PathType::Open),
     (CARROT_FIRST, CARROT_MATURE, PathType::Open),
@@ -141,7 +142,7 @@ pub(crate) fn descent_steer(
 mod tests {
     use super::*;
     use crate::core::companion_runner::interaction_goal;
-    use domain::blocks::{DOOR_LOWER_FIRST, DOOR_LOWER_LAST, LAVA_SOURCE, STONE};
+    use domain::blocks::{DOOR_LOWER_FIRST, DOOR_LOWER_LAST, STONE};
     use engine::native::contracts::pathfind::{PathCell, PathError, PathGrid, PathScratch};
     use engine::native::pathfind::{find_path, is_standing, node_path_type};
     use world::{SupportFace, door_lower_slab_face};
@@ -272,7 +273,9 @@ mod tests {
 
     #[test]
     fn world_path_table_blocks_lava_source() {
-        assert_eq!(world_path_table().path_type(LAVA_SOURCE), PathType::Blocked);
+        let table = world_path_table();
+        assert_eq!(table.path_type(LAVA_SOURCE), PathType::Lava);
+        assert!(!table.is_passable(LAVA_SOURCE));
     }
 
     #[test]
