@@ -10,7 +10,9 @@ use domain::items::{
     ITEM_STONE_PICKAXE, ITEM_STONE_SWORD, ITEM_TORCH, ITEM_WATER_BUCKET, ITEM_WHEAT,
     ITEM_WHEAT_SEEDS, ITEM_WHITE_WOOL, ITEM_WOODEN_SWORD, ITEM_WORKBENCH,
 };
-use domain::{CompanionId, CompanionName, CompanionSpeaker, FiniteVec3, SpeechText, Weather};
+use domain::{
+    CompanionId, CompanionName, CompanionSpeaker, Dimension, FiniteVec3, SpeechText, Weather,
+};
 use storage::ItemStack;
 
 use crate::rules::player_survival::SurvivalDifficulty;
@@ -21,7 +23,7 @@ const MAX_HORIZONTAL_COORD: f32 = 30_000_000.0;
 const MIN_TELEPORT_Y: f32 = -64.0;
 const MAX_TELEPORT_Y: f32 = 320.0;
 
-pub(crate) const HELP_TEXT: &str = "Commands: /help | /time set <day|noon|night|midnight|ticks> | /time query | /weather <clear|rain|thunder> | /difficulty [peaceful|easy|normal|hard] | /give <item> [count] | /tp <x> <y> <z>";
+pub(crate) const HELP_TEXT: &str = "Commands: /help | /time set <day|noon|night|midnight|ticks> | /time query | /weather <clear|rain|thunder> | /difficulty [peaceful|easy|normal|hard] | /dimension [overworld|depths] | /give <item> [count] | /tp [overworld|depths] <x> <y> <z>";
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum SlashCommand {
@@ -31,17 +33,28 @@ pub(crate) enum SlashCommand {
     Weather(Weather),
     DifficultyQuery,
     Difficulty(SurvivalDifficulty),
+    DimensionQuery,
+    DimensionSwitch(Dimension),
     Give(ItemStack),
-    Teleport(FiniteVec3),
+    Teleport {
+        dimension: Option<Dimension>,
+        position: FiniteVec3,
+    },
 }
 
 impl SlashCommand {
     pub(crate) fn requires_operator(self) -> bool {
-        !matches!(self, Self::Help | Self::TimeQuery | Self::DifficultyQuery)
+        !matches!(
+            self,
+            Self::Help | Self::TimeQuery | Self::DifficultyQuery | Self::DimensionQuery
+        )
     }
 
     pub(crate) fn requires_alive_actor(self) -> bool {
-        matches!(self, Self::Give(_) | Self::Teleport(_))
+        matches!(
+            self,
+            Self::DimensionSwitch(_) | Self::Give(_) | Self::Teleport { .. }
+        )
     }
 }
 
@@ -124,6 +137,7 @@ pub(crate) fn parse_slash_command(raw: &str) -> Result<SlashCommand, &'static st
         "time" => parse_time(args),
         "weather" => parse_weather(args),
         "difficulty" => parse_difficulty(args),
+        "dimension" => parse_dimension_command(args),
         "give" => parse_give(args),
         "tp" => parse_tp(args),
         _ => Err("Unknown command. Type /help for available commands."),
@@ -176,6 +190,37 @@ fn parse_difficulty(args: &[&str]) -> Result<SlashCommand, &'static str> {
     }
 }
 
+fn parse_dimension(raw: &str) -> Option<Dimension> {
+    let normalized = raw.to_ascii_lowercase();
+    let name = normalized
+        .strip_prefix("mornlea:")
+        .unwrap_or(normalized.as_str());
+    match name {
+        "overworld" => Some(Dimension::OVERWORLD),
+        "depths" => Some(Dimension::DEPTHS),
+        _ => None,
+    }
+}
+
+pub(crate) fn dimension_label(dimension: Dimension) -> &'static str {
+    if dimension == Dimension::DEPTHS {
+        "depths"
+    } else {
+        "overworld"
+    }
+}
+
+fn parse_dimension_command(args: &[&str]) -> Result<SlashCommand, &'static str> {
+    const USAGE: &str = "Usage: /dimension [overworld|depths]";
+    match args {
+        [] => Ok(SlashCommand::DimensionQuery),
+        [raw] => parse_dimension(raw)
+            .map(SlashCommand::DimensionSwitch)
+            .ok_or(USAGE),
+        _ => Err(USAGE),
+    }
+}
+
 fn parse_give(args: &[&str]) -> Result<SlashCommand, &'static str> {
     let (item_arg, count_arg) = match args {
         [item] => (*item, None),
@@ -200,12 +245,15 @@ fn parse_give(args: &[&str]) -> Result<SlashCommand, &'static str> {
 }
 
 fn parse_tp(args: &[&str]) -> Result<SlashCommand, &'static str> {
-    let [x_raw, y_raw, z_raw] = args else {
-        return Err("Usage: /tp <x> <y> <z>");
+    const USAGE: &str = "Usage: /tp [overworld|depths] <x> <y> <z>";
+    let (dimension, [x_raw, y_raw, z_raw]) = match args {
+        [x, y, z] => (None, [*x, *y, *z]),
+        [dim, x, y, z] => (Some(parse_dimension(dim).ok_or(USAGE)?), [*x, *y, *z]),
+        _ => return Err(USAGE),
     };
-    let x = x_raw.parse::<f32>().map_err(|_| "Usage: /tp <x> <y> <z>")?;
-    let y = y_raw.parse::<f32>().map_err(|_| "Usage: /tp <x> <y> <z>")?;
-    let z = z_raw.parse::<f32>().map_err(|_| "Usage: /tp <x> <y> <z>")?;
+    let x = x_raw.parse::<f32>().map_err(|_| USAGE)?;
+    let y = y_raw.parse::<f32>().map_err(|_| USAGE)?;
+    let z = z_raw.parse::<f32>().map_err(|_| USAGE)?;
     if !x.is_finite()
         || !y.is_finite()
         || !z.is_finite()
@@ -216,7 +264,10 @@ fn parse_tp(args: &[&str]) -> Result<SlashCommand, &'static str> {
         return Err("Teleport coordinates out of bounds.");
     }
     let position = FiniteVec3::try_new([x, y, z]).map_err(|_| "Invalid teleport coordinates.")?;
-    Ok(SlashCommand::Teleport(position))
+    Ok(SlashCommand::Teleport {
+        dimension,
+        position,
+    })
 }
 
 fn resolve_item(raw: &str) -> Option<u16> {

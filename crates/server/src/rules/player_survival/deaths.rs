@@ -62,6 +62,7 @@ pub(super) fn settle_death(
         saturation: INITIAL_SATURATION,
         food_timer: 0,
         peaceful_tick: 0,
+        freeze_ticks: 0,
         eating: None,
         bow: None,
         ..runtime.clone()
@@ -82,8 +83,14 @@ pub(super) fn regen_starvation(
     session: SessionKey,
     record: &ActorRecord,
     runtime: &ActorRuntime,
+    environment: &EnvironmentState,
     difficulty: SurvivalDifficulty,
 ) -> Result<PhaseReport, ServerError> {
+    let ActorBody::Player(save) = &record.body else {
+        return Err(ServerError::Internal {
+            invariant: "player survival body",
+        });
+    };
     let mut work = load_work(record, runtime);
     let outcome = work.food.tick(work.health, difficulty, true);
     if outcome.heal > 0.0 && work.health > 0.0 {
@@ -101,6 +108,23 @@ pub(super) fn regen_starvation(
         if work.peaceful_tick.is_multiple_of(10) && work.food.food < MAX_HUNGER {
             work.food.food += 1;
         }
+    }
+    let (next_freeze, cold_damage) = {
+        let view = ctx.read();
+        let position = record.motion.position().get();
+        let ambient = crate::rules::environment::ambient_temperature(environment, position[1]);
+        let heat = nearby_heat_bonus_c(&view, record.dimension, position);
+        let worn_armor = view
+            .inventory(record.key)
+            .map_or(&save.armor, |inventory| &inventory.armor);
+        let armor_pieces = intact_armor_pieces(worn_armor);
+        let effective = effective_temperature_c(ambient, heat, armor_pieces);
+        step_freeze_ticks(work.freeze_ticks, effective, difficulty, view.tick())
+    };
+    work.freeze_ticks = next_freeze;
+    if cold_damage > 0.0 && work.health > 0.0 {
+        let dealt = apply_damage(&mut work, cold_damage);
+        emit_damage(ctx, session, dealt)?;
     }
     write_back(
         ctx,

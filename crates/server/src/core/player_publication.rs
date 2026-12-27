@@ -1,16 +1,14 @@
 use domain::mining::MINING_DESTROY_DELAY;
 use domain::{
     ActiveMining, ActiveMiningParts, MiningState, PlayerState, PlayerStateParts, SurvivalState,
-    SurvivalStateParts, Weather, WorldState, WorldStateParts,
+    SurvivalStateParts, WorldState, WorldStateParts,
 };
 
 use super::contracts::{
     ActorBody, ActorLifecycle, ActorRecord, ActorRuntime, EnvironmentState, InventoryRecord,
     MiningEntry, MiningProgress, ServerError,
 };
-use crate::rules::environment::{
-    effective_day_phase_at, season_at, season_progress_at, year_phase_at,
-};
+use crate::rules::environment::{ambient_temperature, season_at, season_progress_at};
 use crate::rules::inventory::armor_points;
 
 pub(crate) fn project(
@@ -76,7 +74,7 @@ pub(crate) fn project(
         weather: environment.weather,
         season: season_at(environment.world_time, environment.season_offset),
         season_progress: season_progress_at(environment.world_time, environment.season_offset),
-        temperature: temperature(environment, actor.motion.position().get()[1]),
+        temperature: ambient_temperature(environment, actor.motion.position().get()[1]),
     })
     .map_err(|_| ServerError::InvalidInput {
         field: "player_publication",
@@ -94,31 +92,4 @@ pub(crate) fn project(
         survival,
         world,
     }))
-}
-
-fn temperature(environment: &EnvironmentState, y: f32) -> i8 {
-    let phase = year_phase_at(environment.world_time, environment.season_offset);
-    let angle = 2.0 * std::f64::consts::PI * phase;
-    let effective = effective_day_phase_at(
-        environment.world_time,
-        environment.day_phase_offset,
-        environment.season_offset,
-    );
-    let precipitation = if environment.weather == Weather::Clear {
-        0.0
-    } else {
-        -4.0
-    };
-    let lapse = if y > 64.0 {
-        -1.25 * f64::from(y - 64.0)
-    } else {
-        0.0
-    };
-    let degrees = 11.0
-        + 19.0 * angle.sin()
-        + 5.0 * (2.0 * std::f64::consts::PI * (f64::from(effective) - 6_000.0) / 24_000.0).sin()
-        + precipitation
-        + lapse;
-    let narrowed = degrees.clamp(-40.0, 45.0) as f32;
-    narrowed.round() as i8
 }

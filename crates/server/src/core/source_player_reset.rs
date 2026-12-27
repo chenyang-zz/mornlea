@@ -57,6 +57,7 @@ pub(crate) fn begin_reset(
     runtime.hurt_cooldown = 0;
     runtime.air_supply = domain::survival::MAX_AIR_SUPPLY;
     runtime.fall_distance = 0.0;
+    runtime.freeze_ticks = 0;
     runtime.eating = None;
     runtime.bow = None;
     Ok(())
@@ -191,6 +192,7 @@ mod tests {
             saturation: 9.0,
             food_timer: 0,
             peaceful_tick: 0,
+            freeze_ticks: 40,
             eating: Some(EatingProgress {
                 slot: HotbarSlot::new(2).unwrap(),
                 item: 5,
@@ -242,6 +244,7 @@ mod tests {
         runtime.hurt_cooldown = 0;
         runtime.air_supply = 300;
         runtime.fall_distance = 0.0;
+        runtime.freeze_ticks = 0;
         runtime.eating = None;
         runtime.bow = None;
         (actor, runtime)

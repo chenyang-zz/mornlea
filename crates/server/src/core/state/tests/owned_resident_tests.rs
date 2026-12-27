@@ -511,6 +511,7 @@ fn compound_restores_first_actor_inventory_runtime_and_mining_preimages() {
         saturation: 0.0,
         food_timer: 0,
         peaceful_tick: 0,
+        freeze_ticks: 0,
         eating: None,
         bow: None,
         path: None,

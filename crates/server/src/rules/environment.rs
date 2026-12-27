@@ -184,6 +184,33 @@ pub(crate) fn effective_day_phase_at(world_time: u64, offset: u16, season_offset
     )
 }
 
+pub(crate) fn ambient_temperature(environment: &EnvironmentState, y: f32) -> i8 {
+    let phase = year_phase_at(environment.world_time, environment.season_offset);
+    let angle = 2.0 * std::f64::consts::PI * phase;
+    let effective = effective_day_phase_at(
+        environment.world_time,
+        environment.day_phase_offset,
+        environment.season_offset,
+    );
+    let precipitation = if environment.weather == Weather::Clear {
+        0.0
+    } else {
+        -4.0
+    };
+    let lapse = if y > 64.0 {
+        -1.25 * f64::from(y - 64.0)
+    } else {
+        0.0
+    };
+    let degrees = 11.0
+        + 19.0 * angle.sin()
+        + 5.0 * (2.0 * std::f64::consts::PI * (f64::from(effective) - 6_000.0) / 24_000.0).sin()
+        + precipitation
+        + lapse;
+    let narrowed = degrees.clamp(-40.0, 45.0) as f32;
+    narrowed.round() as i8
+}
+
 #[cfg(test)]
 mod day_arc_tests;
 #[cfg(test)]

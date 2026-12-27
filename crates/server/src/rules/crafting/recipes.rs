@@ -77,7 +77,7 @@ const fn sword(blade: u16, item: u16, durability: u16) -> RecipePattern {
 
 const _: u16 = ITEM_NONE;
 
-pub(super) const RECIPES: [RecipePattern; 32] = [
+pub(super) const RECIPES: [RecipePattern; 33] = [
     shaped(
         2,
         2,
@@ -315,6 +315,25 @@ pub(super) const RECIPES: [RecipePattern; 32] = [
         ITEM_IRON_BOOTS,
         1,
         195,
+        true,
+    ),
+    shaped(
+        3,
+        3,
+        [
+            0,
+            ITEM_STICK,
+            ITEM_WHITE_WOOL,
+            ITEM_STICK,
+            0,
+            ITEM_WHITE_WOOL,
+            0,
+            ITEM_STICK,
+            ITEM_WHITE_WOOL,
+        ],
+        ITEM_BOW,
+        1,
+        384,
         true,
     ),
     shaped(

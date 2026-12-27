@@ -3,6 +3,9 @@ pub const MAX_HUNGER: u8 = 20;
 pub const INITIAL_SATURATION: f32 = 5.0;
 pub const MAX_EXHAUSTION: f32 = 40.0;
 pub const MAX_AIR_SUPPLY: i16 = 300;
+pub const FREEZING_TEMPERATURE_C: i8 = -10;
+pub const MAX_FREEZE_TICKS: u16 = 140;
+pub const FREEZE_DAMAGE_INTERVAL_TICKS: u64 = 40;
 
 pub fn advance_fall_distance(
     fall_distance: f32,

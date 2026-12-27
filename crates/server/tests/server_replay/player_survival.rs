@@ -162,6 +162,7 @@ fn stage_runtime(
             saturation,
             food_timer,
             peaceful_tick,
+            freeze_ticks: 0,
             eating,
             bow: None,
             path: None,

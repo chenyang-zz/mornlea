@@ -115,6 +115,7 @@ fn runtime(generation: u64, task: StoredCompanionTask) -> ActorRuntime {
         saturation: 0.0,
         food_timer: 0,
         peaceful_tick: 0,
+        freeze_ticks: 0,
         eating: None,
         bow: None,
         path: None,

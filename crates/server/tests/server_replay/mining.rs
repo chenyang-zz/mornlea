@@ -204,6 +204,7 @@ fn human_runtime(key: ActorKey, held: PlayerControl, bow: bool) -> ActorRuntime 
         saturation: 0.0,
         food_timer: 0,
         peaceful_tick: 0,
+        freeze_ticks: 0,
         eating: None,
         bow: bow.then(|| BowProgress {
             slot: HotbarSlot::new(0).expect("slot"),

@@ -289,6 +289,7 @@ fn motion_preserves_sibling_runtime() {
             saturation: 8.5,
             food_timer: 0,
             peaceful_tick: 0,
+            freeze_ticks: 0,
             eating: Some(EatingProgress {
                 slot: HotbarSlot::new(2).expect("eating slot"),
                 item: 36,
@@ -1250,6 +1251,7 @@ fn reset_motion_preserves_pose_and_all_sibling_runtime_lanes() {
         saturation: 8.5,
         food_timer: 0,
         peaceful_tick: 0,
+        freeze_ticks: 0,
         eating: Some(EatingProgress {
             slot: HotbarSlot::new(2).unwrap(),
             item: 36,

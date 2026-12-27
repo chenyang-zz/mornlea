@@ -1178,6 +1178,7 @@ fn projectile_fixture_initialization() {
         saturation: 0.0,
         food_timer: 0,
         peaceful_tick: 0,
+        freeze_ticks: 0,
         eating: None,
         bow: Some(BowProgress {
             slot: slot(0),

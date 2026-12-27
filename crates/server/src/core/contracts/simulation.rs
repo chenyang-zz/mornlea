@@ -200,6 +200,7 @@ pub struct ActorRuntime {
     pub saturation: f32,
     pub food_timer: u16,
     pub peaceful_tick: u8,
+    pub freeze_ticks: u16,
     pub eating: Option<EatingProgress>,
     pub bow: Option<BowProgress>,
     pub path: Option<PathState>,

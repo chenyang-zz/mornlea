@@ -10,8 +10,8 @@ use domain::{
 
 use crate::core::contracts::{
     ActorAux, ActorBody, ActorKey, ActorLifecycle, ActorRecord, ActorRuntime, BowProgress,
-    EatingProgress, PhaseReport, RuleCall, RuleEffect, RulePhase, RuleTunables, ServerError,
-    SessionKey,
+    EatingProgress, EnvironmentState, PhaseReport, RuleCall, RuleEffect, RulePhase, RuleTunables,
+    ServerError, SessionKey,
 };
 use crate::core::state::{ActionKind, AuthorityReadView, TickContext};
 
@@ -24,6 +24,7 @@ struct SurvivalWork {
     food: FoodData,
     air_supply: i16,
     peaceful_tick: u8,
+    freeze_ticks: u16,
     eating: Option<EatingProgress>,
     bow: Option<BowProgress>,
 }
@@ -79,7 +80,7 @@ pub fn run(ctx: &mut TickContext<'_>, call: RuleCall<'_>) -> Result<PhaseReport,
     }
     match call.phase {
         RulePhase::PlayerRegenStarvation => {
-            regen_starvation(ctx, session, &record, &runtime, difficulty)
+            regen_starvation(ctx, session, &record, &runtime, &environment, difficulty)
         }
         RulePhase::PlayerPrePhysicsOxygen => {
             oxygen(ctx, session, &record, &runtime, environment.tunables)
@@ -126,6 +127,7 @@ pub(crate) fn initial_runtime(record: &ActorRecord) -> Result<ActorRuntime, Serv
         saturation: save.saturation,
         food_timer: 0,
         peaceful_tick: 0,
+        freeze_ticks: 0,
         eating: None,
         bow: None,
         path: None,
@@ -174,6 +176,7 @@ fn load_work(record: &ActorRecord, runtime: &ActorRuntime) -> SurvivalWork {
         },
         air_supply: runtime.air_supply,
         peaceful_tick: runtime.peaceful_tick,
+        freeze_ticks: runtime.freeze_ticks,
         eating: runtime.eating,
         bow: runtime.bow,
     }
@@ -193,3 +196,10 @@ mod deaths;
 use self::deaths::{oxygen, regen_starvation, settle_death};
 mod post_physics;
 use self::post_physics::{held_control, post_physics};
+mod temperature;
+pub use self::temperature::{
+    ARMOR_INSULATION_PER_PIECE_C, FREEZE_DAMAGE, FURNACE_HEAT_BONUS_C, HEAT_SOURCE_MAX_DY,
+    HEAT_SOURCE_MIN_DY, HEAT_SOURCE_RADIUS, LIGHT_BLOCK_HEAT_BONUS_C, THAW_TICKS_PER_TICK,
+    TORCH_HEAT_BONUS_C, block_heat_bonus_c, effective_temperature_c, intact_armor_pieces,
+    nearby_heat_bonus_c, step_freeze_ticks,
+};
