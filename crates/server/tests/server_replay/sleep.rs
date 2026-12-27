@@ -1210,7 +1210,14 @@ fn night_entry_passes_transparent_cells() {
             (3, 1, 6, BED_HEAD_SOUTH),
         ];
         if corridor == DOOR_LOWER_SOUTH_OPEN {
-            corridor_cells.push((3, 2, 7, 70));
+            let open_door_upper = domain::BlockState::door(
+                domain::HorizontalFacing::South,
+                domain::DoorHalf::Upper,
+                domain::DoorHinge::Left,
+                true,
+            )
+            .id();
+            corridor_cells.push((3, 2, 7, open_door_upper));
         }
         stage_corridor(&mut context, 3, &corridor_cells);
         let carried = SleepState::try_new(Vec::new(), u64::from(EXPECTED_MORNING_OFFSET), None)

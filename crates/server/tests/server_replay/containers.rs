@@ -1421,7 +1421,14 @@ fn ready_container_ray_passes_fluids_and_open_door_halves() {
     use server::core::world::ReadyChunk;
     use storage::{ChestSlot, Chunk, ContainerSnapshot, StorageKind};
 
-    for obstruction in [27, 28, 34, 63, 70, 62] {
+    let open_door_upper = domain::BlockState::door(
+        domain::HorizontalFacing::South,
+        domain::DoorHalf::Upper,
+        domain::DoorHinge::Left,
+        true,
+    )
+    .id();
+    for obstruction in [27, 28, 34, 63, open_door_upper, 62] {
         let session = player_session(96, "ray-target");
         let target = BlockPos::new(0, 65, -3);
         let key = overworld_key(target);
