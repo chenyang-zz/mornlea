@@ -2,19 +2,24 @@ mod aquifer;
 mod carver;
 mod noise;
 
+use super::ores;
 use super::{
     HeightMap, OVERWORLD_WATER_TOP, SECTION_SHIFT, SECTION_SIZE, WORLD_MAX_Y, WORLD_MIN_Y,
     WorldgenParams, dense_index,
 };
+use crate::native::contracts::world::OverworldUnderground;
+pub(super) use aquifer::{AquiferChunkCache, CarvedFill, aquifer_fill};
 use aquifer::{
-    AquiferChunkCache, CarvedFill, LAVA_SPRING_MIN_Y, SPRING_MIN_COVER, WATER_SPRING_MAX_Y,
-    aquifer_fill, spring_candidate, spring_cavity_matches,
+    LAVA_SPRING_MIN_Y, SPRING_MIN_COVER, WATER_SPRING_MAX_Y, spring_candidate,
+    spring_cavity_matches,
 };
-use carver::carving_mask_for;
-use noise::{is_noise_cave_at, visit_chunk_noise_caves};
+pub(super) use carver::{CarvingMask, carving_mask_for};
+pub(super) use noise::is_noise_cave_at;
+use noise::visit_chunk_noise_caves;
+use std::rc::Rc;
 
 #[inline]
-fn is_seabed_protected(y: i32, column_height: i32) -> bool {
+pub(super) fn is_seabed_protected(y: i32, column_height: i32) -> bool {
     column_height <= OVERWORLD_WATER_TOP && y > column_height - 4
 }
 
@@ -75,7 +80,14 @@ impl WorldgenParams {
         column.block_at(y)
     }
 
-    pub(super) fn overworld_terrain_block_at(&self, x: i32, y: i32, z: i32, lava: u16) -> u16 {
+    pub(super) fn overworld_terrain_block_at(
+        &self,
+        x: i32,
+        y: i32,
+        z: i32,
+        lava: u16,
+        underground: OverworldUnderground,
+    ) -> u16 {
         if !(WORLD_MIN_Y..WORLD_MAX_Y).contains(&y) {
             return self.materials.air;
         }
@@ -102,7 +114,8 @@ impl WorldgenParams {
             }
         }
         let block = column.block_at(y);
-        if block == m.stone
+        let is_rock = block == m.stone || block == underground.deepslate;
+        if is_rock
             && y <= height - SPRING_MIN_COVER
             && let Some(fluid) = spring_candidate(self.seed, x, y, z, m.water, lava, m.air)
         {
@@ -118,6 +131,14 @@ impl WorldgenParams {
                 return fluid;
             }
         }
+        if is_rock {
+            let ore = self.overworld_ore_kind_at(x, y, z);
+            if let Some(ore_block) =
+                ores::resolve_ore_block(ore, block == underground.deepslate, &m, underground)
+            {
+                return ore_block;
+            }
+        }
         block
     }
 
@@ -127,8 +148,9 @@ impl WorldgenParams {
         chunk_z: i32,
         heights: &HeightMap,
         lava: u16,
+        deepslate: u16,
         dense: &mut [u16],
-    ) {
+    ) -> (Rc<CarvingMask>, AquiferChunkCache) {
         let base_x = chunk_x.wrapping_shl(SECTION_SHIFT);
         let base_z = chunk_z.wrapping_shl(SECTION_SHIFT);
         let eff_cx = base_x >> SECTION_SHIFT;
@@ -185,11 +207,11 @@ impl WorldgenParams {
         });
 
         if m.water == m.air && lava == m.air {
-            return;
+            return (mask, aquifers);
         }
         let spring_top = (max_surface_y - SPRING_MIN_COVER).min(WATER_SPRING_MAX_Y);
         if spring_top < LAVA_SPRING_MIN_Y {
-            return;
+            return (mask, aquifers);
         }
         let mut pending: Vec<(usize, u16)> = Vec::new();
         for y in LAVA_SPRING_MIN_Y..=spring_top {
@@ -201,7 +223,7 @@ impl WorldgenParams {
                         continue;
                     }
                     let idx = dense_index(lx, y, lz);
-                    if dense[idx] != m.stone {
+                    if dense[idx] != m.stone && dense[idx] != deepslate {
                         continue;
                     }
                     let wx = base_x.wrapping_add(lx);
@@ -238,6 +260,7 @@ impl WorldgenParams {
         for (idx, fluid) in pending {
             dense[idx] = fluid;
         }
+        (mask, aquifers)
     }
 }
 

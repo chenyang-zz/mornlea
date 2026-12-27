@@ -90,9 +90,23 @@ const BLOCK_NAMES: [&str; domain::blocks::BLOCK_ID_MAX as usize] = [
     "snow_layer_4",
     "oak_sapling",
     "lava_source",
+    "deepslate",
+    "cobbled_deepslate",
+    "copper_ore",
+    "gold_ore",
+    "redstone_ore",
+    "lapis_ore",
+    "diamond_ore",
+    "deepslate_coal_ore",
+    "deepslate_iron_ore",
+    "deepslate_copper_ore",
+    "deepslate_gold_ore",
+    "deepslate_redstone_ore",
+    "deepslate_lapis_ore",
+    "deepslate_diamond_ore",
 ];
 
-const ITEM_NAMES: [&str; 66] = [
+const ITEM_NAMES: [&str; domain::items::ITEM_ID_MAX as usize] = [
     "",
     "stone",
     "dirt",
@@ -159,6 +173,23 @@ const ITEM_NAMES: [&str; 66] = [
     "arrow",
     "bone",
     "broken_bow",
+    "stone_shovel",
+    "iron_shovel",
+    "broken_stone_shovel",
+    "broken_iron_shovel",
+    "shears",
+    "broken_shears",
+    "flint",
+    "feather",
+    "deepslate",
+    "cobbled_deepslate",
+    "raw_copper",
+    "copper_ingot",
+    "raw_gold",
+    "gold_ingot",
+    "redstone",
+    "lapis_lazuli",
+    "diamond",
 ];
 
 pub(super) fn block_name(block: u16) -> Option<&'static str> {

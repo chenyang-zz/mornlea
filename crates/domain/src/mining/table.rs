@@ -1,4 +1,9 @@
-use crate::blocks::{BLOCK_ID_MAX, COBBLESTONE, STONE};
+use crate::blocks::{
+    BLOCK_ID_MAX, COBBLED_DEEPSLATE, COBBLESTONE, COPPER_ORE, DEEPSLATE, DEEPSLATE_COAL_ORE,
+    DEEPSLATE_COPPER_ORE, DEEPSLATE_DIAMOND_ORE, DEEPSLATE_GOLD_ORE, DEEPSLATE_IRON_ORE,
+    DEEPSLATE_LAPIS_ORE, DEEPSLATE_REDSTONE_ORE, DIAMOND_ORE, GOLD_ORE, LAPIS_ORE, REDSTONE_ORE,
+    STONE,
+};
 use crate::items::{
     ITEM_IRON_HOE, ITEM_IRON_PICKAXE, ITEM_IRON_SHOVEL, ITEM_IRON_SWORD, ITEM_SHEARS,
     ITEM_STONE_HOE, ITEM_STONE_PICKAXE, ITEM_STONE_SHOVEL, ITEM_STONE_SWORD, ITEM_WOODEN_SWORD,
@@ -154,6 +159,29 @@ const fn build_table() -> [BlockMiningSpec; BLOCK_ID_MAX as usize] {
         id += 1;
     }
     table[89] = BlockMiningSpec::instant();
+    table[DEEPSLATE as usize] = BlockMiningSpec::required(3.0, ToolKind::Pickaxe, ToolTier::Hand);
+    table[COBBLED_DEEPSLATE as usize] =
+        BlockMiningSpec::required(3.5, ToolKind::Pickaxe, ToolTier::Hand);
+    table[COPPER_ORE as usize] = BlockMiningSpec::required(3.0, ToolKind::Pickaxe, ToolTier::Stone);
+    table[GOLD_ORE as usize] = BlockMiningSpec::required(3.0, ToolKind::Pickaxe, ToolTier::Iron);
+    table[REDSTONE_ORE as usize] =
+        BlockMiningSpec::required(3.0, ToolKind::Pickaxe, ToolTier::Iron);
+    table[LAPIS_ORE as usize] = BlockMiningSpec::required(3.0, ToolKind::Pickaxe, ToolTier::Stone);
+    table[DIAMOND_ORE as usize] = BlockMiningSpec::required(3.0, ToolKind::Pickaxe, ToolTier::Iron);
+    table[DEEPSLATE_COAL_ORE as usize] =
+        BlockMiningSpec::required(4.5, ToolKind::Pickaxe, ToolTier::Hand);
+    table[DEEPSLATE_IRON_ORE as usize] =
+        BlockMiningSpec::required(4.5, ToolKind::Pickaxe, ToolTier::Stone);
+    table[DEEPSLATE_COPPER_ORE as usize] =
+        BlockMiningSpec::required(4.5, ToolKind::Pickaxe, ToolTier::Stone);
+    table[DEEPSLATE_GOLD_ORE as usize] =
+        BlockMiningSpec::required(4.5, ToolKind::Pickaxe, ToolTier::Iron);
+    table[DEEPSLATE_REDSTONE_ORE as usize] =
+        BlockMiningSpec::required(4.5, ToolKind::Pickaxe, ToolTier::Iron);
+    table[DEEPSLATE_LAPIS_ORE as usize] =
+        BlockMiningSpec::required(4.5, ToolKind::Pickaxe, ToolTier::Stone);
+    table[DEEPSLATE_DIAMOND_ORE as usize] =
+        BlockMiningSpec::required(4.5, ToolKind::Pickaxe, ToolTier::Iron);
     table
 }
 

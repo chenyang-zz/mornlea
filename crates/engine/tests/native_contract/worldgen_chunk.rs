@@ -192,25 +192,54 @@ fn seeded_params_preserves_material_rejection_and_water_alias() {
 }
 
 #[test]
-fn snow_layer_and_lava_must_be_distinct_from_generated_materials() {
+fn snow_layer_lava_and_underground_must_be_distinct_from_generated_materials() {
+    use engine::native::contracts::world::OverworldUnderground;
+
+    let underground = OverworldUnderground {
+        deepslate: 91,
+        copper_ore: 93,
+        gold_ore: 94,
+        redstone_ore: 95,
+        lapis_ore: 96,
+        diamond_ore: 97,
+        deepslate_coal_ore: 98,
+        deepslate_iron_ore: 99,
+        deepslate_copper_ore: 100,
+        deepslate_gold_ore: 101,
+        deepslate_redstone_ore: 102,
+        deepslate_lapis_ore: 103,
+        deepslate_diamond_ore: 104,
+    };
     let params = dummy_params();
     let air = params.materials().air;
     for id in params.materials().as_slice() {
         assert_eq!(
-            params.clone().with_overworld(id, 90),
+            params.clone().with_overworld(id, 90, underground),
             Err(KernelError::InvalidInput)
         );
         if id != air {
             assert_eq!(
-                params.clone().with_overworld(85, id),
+                params.clone().with_overworld(85, id, underground),
                 Err(KernelError::InvalidInput)
             );
         }
     }
     assert_eq!(
-        params.clone().with_overworld(85, 85),
+        params.clone().with_overworld(85, 85, underground),
         Err(KernelError::InvalidInput)
     );
-    assert!(params.clone().with_overworld(85, air).is_ok());
-    assert!(params.with_overworld(85, 90).is_ok());
+    let mut dup_underground = underground;
+    dup_underground.copper_ore = dup_underground.deepslate;
+    assert_eq!(
+        params.clone().with_overworld(85, 90, dup_underground),
+        Err(KernelError::InvalidInput)
+    );
+    let mut conflict_lava = underground;
+    conflict_lava.diamond_ore = 90;
+    assert_eq!(
+        params.clone().with_overworld(85, 90, conflict_lava),
+        Err(KernelError::InvalidInput)
+    );
+    assert!(params.clone().with_overworld(85, air, underground).is_ok());
+    assert!(params.with_overworld(85, 90, underground).is_ok());
 }

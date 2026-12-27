@@ -7,13 +7,17 @@
 
 use domain::Dimension;
 use domain::blocks::{
-    AIR, BED_FOOT_SOUTH, BED_HEAD_EAST, BEDROCK, CARROT_MATURE, CLAY, COAL_ORE, DIRT,
-    DOOR_LOWER_FIRST, DOOR_LOWER_LAST, DOOR_UPPER, FARMLAND_DRY, FARMLAND_WET, GRASS, GRAVEL,
-    IRON_ORE, LAVA_SOURCE, LEAVES, OAK_LOG, POTATO_FIRST, SAND, SAPLING, SHORT_GRASS, SNOW_BLOCK,
-    SNOW_LAYER_1, SNOW_LAYER_3, SNOW_LAYER_4, STONE, TORCH_STANDING, TORCH_WALL_NEG_Z,
-    WATER_LEVEL_7, WATER_SOURCE, WHEAT_FIRST, WHEAT_MATURE,
+    AIR, BED_FOOT_SOUTH, BED_HEAD_EAST, BEDROCK, CARROT_MATURE, CLAY, COAL_ORE, COPPER_ORE,
+    DEEPSLATE, DEEPSLATE_COAL_ORE, DEEPSLATE_COPPER_ORE, DEEPSLATE_DIAMOND_ORE, DEEPSLATE_GOLD_ORE,
+    DEEPSLATE_IRON_ORE, DEEPSLATE_LAPIS_ORE, DEEPSLATE_REDSTONE_ORE, DIAMOND_ORE, DIRT,
+    DOOR_LOWER_FIRST, DOOR_LOWER_LAST, DOOR_UPPER, FARMLAND_DRY, FARMLAND_WET, GOLD_ORE, GRASS,
+    GRAVEL, IRON_ORE, LAPIS_ORE, LAVA_SOURCE, LEAVES, OAK_LOG, POTATO_FIRST, REDSTONE_ORE, SAND,
+    SAPLING, SHORT_GRASS, SNOW_BLOCK, SNOW_LAYER_1, SNOW_LAYER_3, SNOW_LAYER_4, STONE,
+    TORCH_STANDING, TORCH_WALL_NEG_Z, WATER_LEVEL_7, WATER_SOURCE, WHEAT_FIRST, WHEAT_MATURE,
 };
-use engine::native::contracts::{CollisionBox, KernelError, Materials, WorldgenParams};
+use engine::native::contracts::{
+    CollisionBox, KernelError, Materials, OverworldUnderground, WorldgenParams,
+};
 use engine::native::worldgen::seeded_params;
 
 pub mod block_support;
@@ -78,7 +82,22 @@ pub fn worldgen_params(
     match dimension {
         Dimension::OVERWORLD => {
             let lava = if fluid_enabled { LAVA_SOURCE } else { AIR };
-            params.with_overworld(SNOW_LAYER_1, lava)
+            let underground = OverworldUnderground {
+                deepslate: DEEPSLATE,
+                copper_ore: COPPER_ORE,
+                gold_ore: GOLD_ORE,
+                redstone_ore: REDSTONE_ORE,
+                lapis_ore: LAPIS_ORE,
+                diamond_ore: DIAMOND_ORE,
+                deepslate_coal_ore: DEEPSLATE_COAL_ORE,
+                deepslate_iron_ore: DEEPSLATE_IRON_ORE,
+                deepslate_copper_ore: DEEPSLATE_COPPER_ORE,
+                deepslate_gold_ore: DEEPSLATE_GOLD_ORE,
+                deepslate_redstone_ore: DEEPSLATE_REDSTONE_ORE,
+                deepslate_lapis_ore: DEEPSLATE_LAPIS_ORE,
+                deepslate_diamond_ore: DEEPSLATE_DIAMOND_ORE,
+            };
+            params.with_overworld(SNOW_LAYER_1, lava, underground)
         }
         Dimension::DEPTHS => Ok(params.with_depths()),
         _ => Ok(params),

@@ -425,7 +425,23 @@ fn parser_validates_all_slash_commands_and_rejects_invalid_boundaries() {
             }))
         );
     }
-    for (name, item, count) in [("flint", ITEM_FLINT, 8), ("feather", ITEM_FEATHER, 4)] {
+    for (name, item, count) in [
+        ("flint", ITEM_FLINT, 8),
+        ("feather", ITEM_FEATHER, 4),
+        ("deepslate", domain::items::ITEM_DEEPSLATE, 16),
+        (
+            "cobbled_deepslate",
+            domain::items::ITEM_COBBLED_DEEPSLATE,
+            8,
+        ),
+        ("raw_copper", domain::items::ITEM_RAW_COPPER, 3),
+        ("copper_ingot", domain::items::ITEM_COPPER_INGOT, 5),
+        ("raw_gold", domain::items::ITEM_RAW_GOLD, 2),
+        ("gold_ingot", domain::items::ITEM_GOLD_INGOT, 4),
+        ("redstone", domain::items::ITEM_REDSTONE, 12),
+        ("lapis_lazuli", domain::items::ITEM_LAPIS_LAZULI, 6),
+        ("diamond", domain::items::ITEM_DIAMOND, 4),
+    ] {
         assert_eq!(
             parse_slash_command(&format!("/give {name} {count}")),
             Ok(SlashCommand::Give(ItemStack {
@@ -469,7 +485,7 @@ fn parser_validates_all_slash_commands_and_rejects_invalid_boundaries() {
         "/dimension minecraft:depths",
         "/dimension depths extra",
         "/give 0 1",
-        "/give 74 1",
+        "/give 83 1",
         "/give nonexistent 1",
         "/give stone 0",
         "/give stone 65",

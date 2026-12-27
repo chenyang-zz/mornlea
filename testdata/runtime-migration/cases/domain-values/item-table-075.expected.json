@@ -1,0 +1,11 @@
+{
+  "kind": "ok",
+  "category": "item-table",
+  "fields": {
+    "item": 75,
+    "registered": true,
+    "smelting_output": 74,
+    "smelting_product": false,
+    "stack_limit": 64
+  }
+}

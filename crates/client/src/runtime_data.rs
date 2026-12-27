@@ -129,6 +129,17 @@ mod tests {
         assert!(!lava.opaque);
         assert_eq!(lava.light_attenuation, 0);
         assert_eq!(lava.material, [181; 6]);
+        assert_eq!(
+            registry.entry(domain::blocks::DEEPSLATE).unwrap().material,
+            [183, 183, 182, 182, 183, 183]
+        );
+        assert_eq!(
+            registry
+                .entry(domain::blocks::DEEPSLATE_DIAMOND_ORE)
+                .unwrap()
+                .material,
+            [196; 6]
+        );
 
         let vis = registry.visibility();
         let bit = |id: u16, adj: u16| -> bool {

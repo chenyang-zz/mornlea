@@ -283,7 +283,10 @@ fn item_drop_rejects_block_index_98304_without_clamping() {
 
 #[test]
 fn item_drop_uses_existing_stack_registration_count_and_durability_rules() {
-    assert_eq!(ItemStack::try_new(74, 1, 0), Err(DomainError::InvalidItem));
+    assert_eq!(
+        ItemStack::try_new(domain::items::ITEM_ID_MAX, 1, 0),
+        Err(DomainError::InvalidItem)
+    );
     assert_eq!(ItemStack::try_new(1, 0, 0), Err(DomainError::InvalidCount));
     assert_eq!(ItemStack::try_new(1, 65, 0), Err(DomainError::InvalidCount));
     assert_eq!(

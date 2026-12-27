@@ -181,7 +181,7 @@ fn eval_aquifer_neighborhood(
     resolve_closest_pair(params, [x, y, z], (d1, s1), (d2, s2))
 }
 
-pub(super) fn aquifer_fill(
+pub(in crate::worldgen) fn aquifer_fill(
     params: &WorldgenParams,
     x: i32,
     y: i32,
@@ -193,14 +193,14 @@ pub(super) fn aquifer_fill(
     })
 }
 
-pub(super) struct AquiferChunkCache {
+pub(in crate::worldgen) struct AquiferChunkCache {
     gx_min: i64,
     gz_min: i64,
     cells: [VoronoiCell; GXZ_COUNT * GY_COUNT * GXZ_COUNT],
 }
 
 impl AquiferChunkCache {
-    pub(super) fn new(seed: i64, chunk_x: i32, chunk_z: i32) -> Self {
+    pub(in crate::worldgen) fn new(seed: i64, chunk_x: i32, chunk_z: i32) -> Self {
         let gx_min = i64::from(chunk_x) - 1;
         let gz_min = i64::from(chunk_z) - 1;
         let mut cells = [VoronoiCell::default(); GXZ_COUNT * GY_COUNT * GXZ_COUNT];
@@ -229,7 +229,7 @@ impl AquiferChunkCache {
     }
 
     #[inline]
-    pub(super) fn fill_at(
+    pub(in crate::worldgen) fn fill_at(
         &self,
         params: &WorldgenParams,
         x: i32,

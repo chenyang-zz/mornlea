@@ -100,6 +100,15 @@ const ITEMS: [(&str, Icon); ITEM_ID_MAX as usize] = {
         ("Broken Shears", Flat(178)),
         ("Flint", Flat(179)),
         ("Feather", Flat(180)),
+        ("Deepslate", Block(182, 183)),
+        ("Cobbled Deepslate", Block(184, 184)),
+        ("Raw Copper", Flat(197)),
+        ("Copper Ingot", Flat(198)),
+        ("Raw Gold", Flat(199)),
+        ("Gold Ingot", Flat(200)),
+        ("Redstone", Flat(201)),
+        ("Lapis Lazuli", Flat(202)),
+        ("Diamond", Flat(203)),
     ]
 };
 

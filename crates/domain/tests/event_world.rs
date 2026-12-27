@@ -41,12 +41,12 @@ fn event_world_single_air_section_is_admitted_and_reads_every_cell() {
 
     assert!(registered_block(0));
     assert!(registered_block(89));
-    assert!(registered_block(90));
-    assert!(!registered_block(91));
-    let last = PalettedSection::single(90).expect("the last registered block");
-    assert_eq!(last.as_single(), Some(90));
+    assert!(registered_block(104));
+    assert!(!registered_block(105));
+    let last = PalettedSection::single(104).expect("the last registered block");
+    assert_eq!(last.as_single(), Some(104));
     assert_eq!(
-        PalettedSection::single(91),
+        PalettedSection::single(105),
         Err(DomainError::InvalidBlock),
         "an unregistered single block must fail the conversion"
     );
@@ -77,17 +77,17 @@ fn event_world_indexed4_palette_two_with_one_cell_set() {
 
 #[test]
 fn event_world_indexed8_all_registered_ids() {
-    let palette: Vec<u16> = (0..91).collect();
-    let words = packed_words(8, &[(0, 90), (SECTION_CELLS - 1, 0)]);
+    let palette: Vec<u16> = (0..105).collect();
+    let words = packed_words(8, &[(0, 104), (SECTION_CELLS - 1, 0)]);
     let section = PalettedSection::indexed(8, palette.into_boxed_slice(), words.into_boxed_slice())
-        .expect("ninety-one registered IDs fit an 8-bit palette");
+        .expect("all registered IDs fit an 8-bit palette");
 
     let (bits, palette, words) = section.as_indexed().expect("the indexed union member");
     assert_eq!(bits, 8);
-    assert_eq!(palette.len(), 91);
-    assert_eq!(palette[90], 90);
+    assert_eq!(palette.len(), 105);
+    assert_eq!(palette[104], 104);
     assert_eq!(words.len(), 512);
-    assert_eq!(section.block_at(0), Some(90));
+    assert_eq!(section.block_at(0), Some(104));
     assert_eq!(section.block_at(SECTION_CELLS - 1), Some(0));
 }
 
@@ -106,7 +106,7 @@ fn event_world_direct15_block_89_at_the_last_cell() {
     assert_eq!(section.block_at(SECTION_CELLS - 1), Some(89));
     assert_eq!(section.block_at(SECTION_CELLS), None);
 
-    let words = packed_words(15, &[(0, 91)]);
+    let words = packed_words(15, &[(0, 105)]);
     assert_eq!(
         PalettedSection::direct(words.into_boxed_slice()),
         Err(DomainError::InvalidBlock),
@@ -139,7 +139,7 @@ fn event_world_indexed_palette_rejects_duplicate_unregistered_and_oversized_entr
         Err(DomainError::InvalidSectionPalette)
     );
     assert_eq!(
-        PalettedSection::indexed(4, vec![0u16, 91].into_boxed_slice(), words()),
+        PalettedSection::indexed(4, vec![0u16, 105].into_boxed_slice(), words()),
         Err(DomainError::InvalidBlock)
     );
     assert_eq!(
@@ -365,13 +365,13 @@ fn event_world_block_changes_reject_positions_outside_the_chunk_or_the_world() {
 
 #[test]
 fn event_world_block_change_rejects_an_unregistered_block() {
-    let admitted = BlockChange::try_new(BlockPos::new(0, 64, 0), 90)
+    let admitted = BlockChange::try_new(BlockPos::new(0, 64, 0), 104)
         .expect("the last registered block is publishable");
     assert_eq!(admitted.position(), BlockPos::new(0, 64, 0));
-    assert_eq!(admitted.block(), 90);
+    assert_eq!(admitted.block(), 104);
 
     assert_eq!(
-        BlockChange::try_new(BlockPos::new(0, 64, 0), 91),
+        BlockChange::try_new(BlockPos::new(0, 64, 0), 105),
         Err(DomainError::InvalidBlock),
         "a change naming the sentinel must fail the conversion"
     );

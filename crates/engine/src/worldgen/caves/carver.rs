@@ -21,7 +21,7 @@ const CANYON_WIDTH_SMOOTHNESS: i32 = 3;
 
 const MASK_CACHE_LEN: usize = 8;
 
-pub(super) struct CarvingMask {
+pub(in crate::worldgen) struct CarvingMask {
     words: Box<[u64; MASK_WORDS]>,
     any: bool,
 }
@@ -43,7 +43,7 @@ impl CarvingMask {
     }
 
     #[inline]
-    pub(super) fn is_carved(&self, lx: i32, y: i32, lz: i32) -> bool {
+    pub(in crate::worldgen) fn is_carved(&self, lx: i32, y: i32, lz: i32) -> bool {
         if !self.any || y <= WORLD_MIN_Y || y >= WORLD_MAX_Y {
             return false;
         }
@@ -477,7 +477,11 @@ thread_local! {
     static CARVING_CACHE: RefCell<MaskCache> = const { RefCell::new(MaskCache::new()) };
 }
 
-pub(super) fn carving_mask_for(world_seed: i64, chunk_x: i32, chunk_z: i32) -> Rc<CarvingMask> {
+pub(in crate::worldgen) fn carving_mask_for(
+    world_seed: i64,
+    chunk_x: i32,
+    chunk_z: i32,
+) -> Rc<CarvingMask> {
     CARVING_CACHE.with_borrow_mut(|cache| cache.get_or_build(world_seed, chunk_x, chunk_z))
 }
 

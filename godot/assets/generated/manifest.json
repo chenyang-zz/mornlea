@@ -1,23 +1,23 @@
 {
   "schema_version": 1,
   "generator": "tools/godot/sync_assets.py",
-  "output_checksum": "fd9bee838075b3dc49a51617ff904d722cbdb11594b9ef346b8140040ecc80d1",
+  "output_checksum": "3d238404c7f9bd3f5102dfcf893d67470cda2d517f9f278436c8669f7f5a8a2d",
   "atlas": {
     "path": "atlas.rgba8",
     "format": "RGBA8",
     "width": 16,
     "height": 16,
-    "layers": 182,
+    "layers": 204,
     "mip_levels": 5,
     "storage_order": "layer-major,mip-major",
-    "sha256": "7d74c6f3200507e80a602fa854fe4d1cdacaa8c25d6eea2ad1a0b1f3d8ad0885",
-    "bytes": 248248
+    "sha256": "3abfc8e42886a1ac8d3f1db202e41e14c58c17029e9821d7130b89b9b8fd0d88",
+    "bytes": 278256
   },
   "outputs": [
     {
       "path": "atlas.rgba8",
-      "sha256": "7d74c6f3200507e80a602fa854fe4d1cdacaa8c25d6eea2ad1a0b1f3d8ad0885",
-      "bytes": 248248
+      "sha256": "3abfc8e42886a1ac8d3f1db202e41e14c58c17029e9821d7130b89b9b8fd0d88",
+      "bytes": 278256
     },
     {
       "path": "fonts/NotoSansCJKsc-Regular.otf",

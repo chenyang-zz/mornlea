@@ -245,7 +245,7 @@ impl CellFields {
     }
 }
 
-pub(super) fn is_noise_cave_at(
+pub(in crate::worldgen) fn is_noise_cave_at(
     params: &WorldgenParams,
     x: i32,
     y: i32,
