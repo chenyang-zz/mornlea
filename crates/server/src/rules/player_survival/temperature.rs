@@ -1,4 +1,4 @@
-use domain::blocks::{FURNACE, LIGHT_BLOCK, TORCH_STANDING, TORCH_WALL_NEG_Z};
+use domain::blocks::{BlockId, block_id};
 use domain::items::{ARMOR_SLOTS, armor_slot_for_item};
 use domain::survival::{FREEZE_DAMAGE_INTERVAL_TICKS, FREEZING_TEMPERATURE_C, MAX_FREEZE_TICKS};
 use domain::{BlockPos, Dimension};
@@ -23,10 +23,10 @@ const MIN_TEMPERATURE_C: i8 = -40;
 const MAX_TEMPERATURE_C: i8 = 45;
 
 pub fn block_heat_bonus_c(block: u16) -> i8 {
-    match block {
-        FURNACE => FURNACE_HEAT_BONUS_C,
-        TORCH_STANDING..=TORCH_WALL_NEG_Z => TORCH_HEAT_BONUS_C,
-        LIGHT_BLOCK => LIGHT_BLOCK_HEAT_BONUS_C,
+    match block_id(block) {
+        Some(BlockId::Furnace) => FURNACE_HEAT_BONUS_C,
+        Some(BlockId::Torch) => TORCH_HEAT_BONUS_C,
+        Some(BlockId::LightBlock) => LIGHT_BLOCK_HEAT_BONUS_C,
         _ => 0,
     }
 }
@@ -135,7 +135,9 @@ mod tests {
     use crate::core::state::{AuthorityState, TickContext};
     use crate::rules::environment::ambient_temperature;
     use crate::rules::player_survival;
-    use domain::blocks::{STONE, TORCH_WALL_POS_X};
+    use domain::blocks::{
+        FURNACE, LIGHT_BLOCK, STONE, TORCH_STANDING, TORCH_WALL_NEG_Z, TORCH_WALL_POS_X,
+    };
     use domain::items::{
         ITEM_IRON_BOOTS, ITEM_IRON_CHESTPLATE, ITEM_IRON_HELMET, ITEM_IRON_LEGGINGS,
     };

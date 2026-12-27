@@ -1386,10 +1386,8 @@ fn live_payload_estimate_commit_and_capture_use_only_fixed_metadata() {
     assert_eq!(changed.estimated_bytes, 6164);
     assert_eq!(old.estimated_bytes, 4096);
     assert_eq!(changed.revision, old.revision + 1);
-    assert_eq!(
-        world::payload_work(),
-        (0, 1, 0, usize::from(domain::blocks::BLOCK_ID_MAX))
-    );
+    let block_states = domain::blocks::BLOCK_ID_MAX as usize;
+    assert_eq!(world::payload_work(), (0, 1, 0, block_states));
     assert_eq!((world::ready_clones(), world::materializations()), (0, 0));
     let SaveValue::ChunkView(old_view) = old.value else {
         unreachable!()
@@ -1397,10 +1395,7 @@ fn live_payload_estimate_commit_and_capture_use_only_fixed_metadata() {
     let SaveValue::ChunkView(new_view) = changed.value else {
         unreachable!()
     };
-    assert_eq!(
-        world::payload_work(),
-        (0, 1, 0, usize::from(domain::blocks::BLOCK_ID_MAX))
-    );
+    assert_eq!(world::payload_work(), (0, 1, 0, block_states));
     assert_ne!(old_view, new_view);
     assert_eq!(old_view.materialize().chunk.sections[0].single, 0);
     assert_eq!(new_view.materialize().revision, old.revision + 1);

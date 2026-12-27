@@ -1,8 +1,11 @@
+use domain::blocks::BLOCK_ID_MAX;
 use domain::{
     BlockChange, BlockChanges, BlockChangesParts, BlockPos, ChunkPos, ChunkSnapshot,
     ChunkSnapshotParts, Dimension, DomainError, ForgetChunks, ForgetChunksParts, PalettedSection,
     chunk_block_index, registered_block,
 };
+
+const LAST_REGISTERED_BLOCK: u16 = BLOCK_ID_MAX - 1;
 
 const SECTION_CELLS: usize = 4096;
 
@@ -42,11 +45,12 @@ fn event_world_single_air_section_is_admitted_and_reads_every_cell() {
     assert!(registered_block(0));
     assert!(registered_block(89));
     assert!(registered_block(104));
-    assert!(!registered_block(105));
-    let last = PalettedSection::single(104).expect("the last registered block");
-    assert_eq!(last.as_single(), Some(104));
+    assert!(registered_block(LAST_REGISTERED_BLOCK));
+    assert!(!registered_block(BLOCK_ID_MAX));
+    let last = PalettedSection::single(LAST_REGISTERED_BLOCK).expect("the last registered block");
+    assert_eq!(last.as_single(), Some(LAST_REGISTERED_BLOCK));
     assert_eq!(
-        PalettedSection::single(105),
+        PalettedSection::single(BLOCK_ID_MAX),
         Err(DomainError::InvalidBlock),
         "an unregistered single block must fail the conversion"
     );
@@ -77,36 +81,48 @@ fn event_world_indexed4_palette_two_with_one_cell_set() {
 
 #[test]
 fn event_world_indexed8_all_registered_ids() {
-    let palette: Vec<u16> = (0..105).collect();
-    let words = packed_words(8, &[(0, 104), (SECTION_CELLS - 1, 0)]);
+    let palette: Vec<u16> = (0..BLOCK_ID_MAX).collect();
+    let words = packed_words(
+        8,
+        &[
+            (0, u64::from(LAST_REGISTERED_BLOCK)),
+            (SECTION_CELLS - 1, 0),
+        ],
+    );
     let section = PalettedSection::indexed(8, palette.into_boxed_slice(), words.into_boxed_slice())
         .expect("all registered IDs fit an 8-bit palette");
 
     let (bits, palette, words) = section.as_indexed().expect("the indexed union member");
     assert_eq!(bits, 8);
-    assert_eq!(palette.len(), 105);
-    assert_eq!(palette[104], 104);
+    assert_eq!(palette.len(), usize::from(BLOCK_ID_MAX));
+    assert_eq!(
+        palette[usize::from(LAST_REGISTERED_BLOCK)],
+        LAST_REGISTERED_BLOCK
+    );
     assert_eq!(words.len(), 512);
-    assert_eq!(section.block_at(0), Some(104));
+    assert_eq!(section.block_at(0), Some(LAST_REGISTERED_BLOCK));
     assert_eq!(section.block_at(SECTION_CELLS - 1), Some(0));
 }
 
 #[test]
-fn event_world_direct15_block_89_at_the_last_cell() {
-    let words = packed_words(15, &[(SECTION_CELLS - 1, 89)]);
+fn event_world_direct15_last_registered_block_at_the_last_cell() {
+    let words = packed_words(15, &[(SECTION_CELLS - 1, u64::from(LAST_REGISTERED_BLOCK))]);
     let section = PalettedSection::direct(words.into_boxed_slice())
         .expect("1024 words of registered 15-bit slots is the exact direct layout");
 
     let words = section.as_direct().expect("the direct union member");
     assert_eq!(words.len(), 1024);
-    assert_eq!(words[1023], 89u64 << 45);
+    assert_eq!(words[1023], u64::from(LAST_REGISTERED_BLOCK) << 45);
     assert_eq!(section.as_single(), None);
     assert_eq!(section.as_indexed(), None);
     assert_eq!(section.block_at(0), Some(0));
-    assert_eq!(section.block_at(SECTION_CELLS - 1), Some(89));
+    assert_eq!(
+        section.block_at(SECTION_CELLS - 1),
+        Some(LAST_REGISTERED_BLOCK)
+    );
     assert_eq!(section.block_at(SECTION_CELLS), None);
 
-    let words = packed_words(15, &[(0, 105)]);
+    let words = packed_words(15, &[(0, u64::from(BLOCK_ID_MAX))]);
     assert_eq!(
         PalettedSection::direct(words.into_boxed_slice()),
         Err(DomainError::InvalidBlock),
@@ -139,7 +155,7 @@ fn event_world_indexed_palette_rejects_duplicate_unregistered_and_oversized_entr
         Err(DomainError::InvalidSectionPalette)
     );
     assert_eq!(
-        PalettedSection::indexed(4, vec![0u16, 105].into_boxed_slice(), words()),
+        PalettedSection::indexed(4, vec![0u16, BLOCK_ID_MAX].into_boxed_slice(), words()),
         Err(DomainError::InvalidBlock)
     );
     assert_eq!(
@@ -365,13 +381,13 @@ fn event_world_block_changes_reject_positions_outside_the_chunk_or_the_world() {
 
 #[test]
 fn event_world_block_change_rejects_an_unregistered_block() {
-    let admitted = BlockChange::try_new(BlockPos::new(0, 64, 0), 104)
+    let admitted = BlockChange::try_new(BlockPos::new(0, 64, 0), LAST_REGISTERED_BLOCK)
         .expect("the last registered block is publishable");
     assert_eq!(admitted.position(), BlockPos::new(0, 64, 0));
-    assert_eq!(admitted.block(), 104);
+    assert_eq!(admitted.block(), LAST_REGISTERED_BLOCK);
 
     assert_eq!(
-        BlockChange::try_new(BlockPos::new(0, 64, 0), 105),
+        BlockChange::try_new(BlockPos::new(0, 64, 0), BLOCK_ID_MAX),
         Err(DomainError::InvalidBlock),
         "a change naming the sentinel must fail the conversion"
     );

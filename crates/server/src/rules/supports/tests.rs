@@ -1,8 +1,8 @@
 use std::collections::BTreeSet;
 
 use domain::blocks::{
-    AIR, DIRT, DOOR_LOWER_SOUTH_CLOSED, DOOR_UPPER, FARMLAND_WET, STONE, TORCH_STANDING,
-    WHEAT_MATURE,
+    AIR, BlockState, DIRT, DOOR_LOWER_SOUTH_CLOSED, DOOR_UPPER, FARMLAND_WET, OAK_LOG, STONE,
+    TORCH_STANDING, WHEAT_MATURE,
 };
 use domain::items::{ITEM_DOOR, ITEM_TORCH, ITEM_WHEAT, ITEM_WHEAT_SEEDS};
 use domain::{BlockPos, ChunkPos, Dimension, Weather};
@@ -14,7 +14,7 @@ use crate::core::chunk_retirement::{
     ChunkRetirementPort, RejectedRetiredChunk, RetiredChunk, RetiredChunkId,
 };
 use crate::core::contracts::{
-    ChunkRequestId, Deadline, EnvironmentState, RecoveredChunk, RuleEffect, RuleTunables,
+    ChunkKey, ChunkRequestId, Deadline, EnvironmentState, RecoveredChunk, RuleEffect, RuleTunables,
     SaveBudget, SaveCompletion, SaveMode, SaveTicket, ServerLimits,
 };
 use crate::core::state::AuthorityState;
@@ -705,14 +705,17 @@ fn support_queue_dedups_prunes_negative_coords_and_releases_on_drain() {
     assert!(queue.is_empty());
     assert_eq!(queue.queue.capacity(), 0);
     assert_eq!(popped.len(), SMALL_QUEUE_LINEAR_LIMIT + 2);
-    assert_eq!(popped[0], (Dimension::OVERWORLD, BlockPos::new(0, 64, 0)));
+    assert_eq!(
+        popped[0],
+        SupportWork::Changed(Dimension::OVERWORLD, BlockPos::new(0, 64, 0))
+    );
     assert_eq!(
         popped[SMALL_QUEUE_LINEAR_LIMIT],
-        (Dimension::OVERWORLD, other_neg_chunk)
+        SupportWork::Changed(Dimension::OVERWORLD, other_neg_chunk)
     );
     assert_eq!(
         popped[SMALL_QUEUE_LINEAR_LIMIT + 1],
-        (Dimension::DEPTHS, promoted_pos)
+        SupportWork::Changed(Dimension::DEPTHS, promoted_pos)
     );
 
     for x in 0..(SMALL_QUEUE_LINEAR_LIMIT as i32 + 4) {
@@ -726,4 +729,223 @@ fn support_queue_dedups_prunes_negative_coords_and_releases_on_drain() {
     queue.retain_not_chunk(chunk_key(Dimension::OVERWORLD, 2, 0));
     assert!(queue.is_empty());
     assert_eq!(queue.queue.capacity(), 0);
+}
+
+fn leaves(distance: u8) -> u16 {
+    BlockState::leaves(distance, false).unwrap().id()
+}
+
+fn acquire_live_chunk(
+    state: &mut AuthorityState,
+    wants: &[ChunkKey],
+    key: ChunkKey,
+    body: Chunk,
+    request_id: u64,
+) {
+    state
+        .replace_chunk_wants(wants.iter().copied().collect())
+        .unwrap();
+    let reservation = state.reserve_chunk_load(key).unwrap();
+    let request = ChunkRequestId::try_new(request_id).unwrap();
+    state.bind_chunk_load(reservation, request).unwrap();
+    let prepared = PreparedChunk::try_new(
+        key,
+        reservation.generation(),
+        RecoveredChunk {
+            chunk: body,
+            revision: 1,
+            persisted_revision: 1,
+            needs_rewrite: false,
+            recovered: false,
+        },
+    )
+    .unwrap();
+    state
+        .offer_acquired(AcquiredChunkEvent::Load {
+            key,
+            generation: reservation.generation(),
+            request,
+            result: Ok(Some(prepared)),
+        })
+        .unwrap();
+}
+
+fn remove_block_in_tick(ctx: &mut TickContext<'_>, pos: BlockPos) -> Result<(), ServerError> {
+    let old = ctx.read().observation(Dimension::OVERWORLD, pos).unwrap();
+    ctx.transaction()
+        .try_system(
+            SystemRule::Support,
+            vec![BlockWrite::try_new(old, AIR).unwrap()],
+        )
+        .unwrap();
+    Ok(())
+}
+
+fn remove_boundary_trunk_hook(ctx: &mut TickContext<'_>) -> Result<(), ServerError> {
+    remove_block_in_tick(ctx, BlockPos::new(14, 4, 8))
+}
+
+fn remove_corner_trunk_hook(ctx: &mut TickContext<'_>) -> Result<(), ServerError> {
+    remove_block_in_tick(ctx, BlockPos::new(14, 4, 15))
+}
+
+#[test]
+fn deferred_boundary_leaf_settles_and_cascades_when_neighbor_chunk_loads() {
+    let dim = Dimension::OVERWORLD;
+    let key_0_0 = chunk_key(dim, 0, 0);
+    let key_1_0 = chunk_key(dim, 1, 0);
+    let trunk = BlockPos::new(14, 4, 8);
+    let leaf_a = BlockPos::new(15, 4, 8);
+    let leaf_b = BlockPos::new(15, 5, 8);
+    let leaf_c = BlockPos::new(14, 5, 8);
+
+    let mut state = authority();
+    state.enable_live_chunks().unwrap();
+    load_live_chunks(
+        &mut state,
+        &[(
+            key_0_0,
+            make_chunk(&[
+                (trunk, OAK_LOG),
+                (leaf_a, leaves(1)),
+                (leaf_b, leaves(2)),
+                (leaf_c, leaves(3)),
+            ]),
+        )],
+        1,
+    );
+    state.advance_tick_full().unwrap();
+
+    {
+        let _hook = HookGuard::install(remove_boundary_trunk_hook);
+        state.advance_tick_full().unwrap();
+    }
+    {
+        let settled = state.settled_read().unwrap();
+        assert_eq!(settled.block(dim, trunk), Some(AIR));
+        assert_eq!(settled.block(dim, leaf_a), Some(leaves(1)));
+    }
+
+    acquire_live_chunk(&mut state, &[key_0_0, key_1_0], key_1_0, make_chunk(&[]), 2);
+    state.advance_tick_full().unwrap();
+
+    let settled = state.settled_read().unwrap();
+    assert_eq!(settled.block(dim, leaf_a), Some(leaves(7)));
+    assert_eq!(settled.block(dim, leaf_b), Some(leaves(7)));
+    assert_eq!(settled.block(dim, leaf_c), Some(leaves(7)));
+}
+
+#[test]
+fn deferred_corner_leaf_waits_for_all_missing_neighbor_chunks() {
+    let dim = Dimension::OVERWORLD;
+    let key_0_0 = chunk_key(dim, 0, 0);
+    let key_1_0 = chunk_key(dim, 1, 0);
+    let key_0_1 = chunk_key(dim, 0, 1);
+    let trunk = BlockPos::new(14, 4, 15);
+    let corner_leaf = BlockPos::new(15, 4, 15);
+
+    let setup_after_east_load = || {
+        let mut state = authority();
+        state.enable_live_chunks().unwrap();
+        load_live_chunks(
+            &mut state,
+            &[(
+                key_0_0,
+                make_chunk(&[(trunk, OAK_LOG), (corner_leaf, leaves(1))]),
+            )],
+            1,
+        );
+        state.advance_tick_full().unwrap();
+        {
+            let _hook = HookGuard::install(remove_corner_trunk_hook);
+            state.advance_tick_full().unwrap();
+        }
+        acquire_live_chunk(&mut state, &[key_0_0, key_1_0], key_1_0, make_chunk(&[]), 2);
+        state.advance_tick_full().unwrap();
+        assert_eq!(
+            state.settled_read().unwrap().block(dim, corner_leaf),
+            Some(leaves(1))
+        );
+        state
+    };
+
+    let mut air_state = setup_after_east_load();
+    acquire_live_chunk(
+        &mut air_state,
+        &[key_0_0, key_1_0, key_0_1],
+        key_0_1,
+        make_chunk(&[]),
+        3,
+    );
+    air_state.advance_tick_full().unwrap();
+    assert_eq!(
+        air_state.settled_read().unwrap().block(dim, corner_leaf),
+        Some(leaves(7))
+    );
+
+    let mut supported_state = setup_after_east_load();
+    acquire_live_chunk(
+        &mut supported_state,
+        &[key_0_0, key_1_0, key_0_1],
+        key_0_1,
+        make_chunk(&[(BlockPos::new(15, 4, 16), OAK_LOG)]),
+        3,
+    );
+    supported_state.advance_tick_full().unwrap();
+    assert_eq!(
+        supported_state
+            .settled_read()
+            .unwrap()
+            .block(dim, corner_leaf),
+        Some(leaves(1))
+    );
+}
+
+#[test]
+fn retiring_chunk_prunes_deferred_boundary_leaves() {
+    let dim = Dimension::OVERWORLD;
+    let key_0_0 = chunk_key(dim, 0, 0);
+    let key_1_0 = chunk_key(dim, 1, 0);
+    let trunk = BlockPos::new(14, 4, 8);
+    let leaf = BlockPos::new(15, 4, 8);
+
+    let mut state = authority();
+    state.enable_live_chunks().unwrap();
+    load_live_chunks(
+        &mut state,
+        &[(key_0_0, make_chunk(&[(trunk, OAK_LOG), (leaf, leaves(1))]))],
+        1,
+    );
+    state.advance_tick_full().unwrap();
+
+    {
+        let _hook = HookGuard::install(remove_boundary_trunk_hook);
+        state.advance_tick_full().unwrap();
+    }
+    assert_eq!(
+        state.settled_read().unwrap().block(dim, leaf),
+        Some(leaves(1))
+    );
+
+    ack_all_dirty_saves(&mut state, 1);
+    state.replace_chunk_wants(BTreeSet::new()).unwrap();
+    let mut port = RetirementDouble::accepting();
+    let retired = state.retire_unwanted_chunks(&mut port, 1).unwrap();
+    assert_eq!(retired.retired, 1);
+    assert_eq!(retired.first_error, None);
+
+    load_live_chunks(
+        &mut state,
+        &[
+            (key_0_0, make_chunk(&[(trunk, AIR), (leaf, leaves(1))])),
+            (key_1_0, make_chunk(&[])),
+        ],
+        10,
+    );
+    state.advance_tick_full().unwrap();
+
+    assert_eq!(
+        state.settled_read().unwrap().block(dim, leaf),
+        Some(leaves(1))
+    );
 }

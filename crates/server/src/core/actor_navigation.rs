@@ -1,12 +1,7 @@
 use domain::BlockPos;
-use domain::blocks::{
-    AIR, BLOCK_ID_MAX, CARROT_FIRST, CARROT_MATURE, DOOR_LOWER_EAST_CLOSED, DOOR_LOWER_EAST_OPEN,
-    DOOR_LOWER_NORTH_CLOSED, DOOR_LOWER_NORTH_OPEN, DOOR_LOWER_SOUTH_CLOSED, DOOR_LOWER_SOUTH_OPEN,
-    DOOR_LOWER_WEST_CLOSED, DOOR_LOWER_WEST_OPEN, DOOR_UPPER, LAVA_SOURCE, POTATO_FIRST,
-    POTATO_MATURE, SAPLING, SHORT_GRASS, SNOW_LAYER_1, SNOW_LAYER_4, TORCH_STANDING,
-    TORCH_WALL_NEG_Z, WATER_LEVEL_7, WATER_SOURCE, WHEAT_FIRST, WHEAT_MATURE,
-};
+use domain::blocks::{BLOCK_ID_MAX, BlockId, DoorHalf, state_of};
 use engine::native::contracts::pathfind::{PathBlockTable, PathType};
+use world::SupportFace;
 
 /// Horizontal arrival radius around a waypoint centre, in blocks.
 pub const WAYPOINT_ARRIVAL_RADIUS: f32 = 0.35;
@@ -20,59 +15,43 @@ const FALL_LOOKAHEAD_GRAVITY_PER_TICK: f32 = 0.08;
 const FALL_LOOKAHEAD_MAX_TICKS: f32 = 8.0;
 const AIR_HOLD_DEADBAND: f32 = 0.08;
 
-static WORLD_PATH_TYPES: [PathType; BLOCK_ID_MAX as usize] = PathBlockTable::pack_table(&[
-    (AIR, AIR, PathType::Open),
-    (WATER_SOURCE, WATER_LEVEL_7, PathType::Water),
-    (LAVA_SOURCE, LAVA_SOURCE, PathType::Lava),
-    (WHEAT_FIRST, WHEAT_MATURE, PathType::Open),
-    (POTATO_FIRST, POTATO_MATURE, PathType::Open),
-    (CARROT_FIRST, CARROT_MATURE, PathType::Open),
-    (
-        DOOR_LOWER_SOUTH_CLOSED,
-        DOOR_LOWER_SOUTH_CLOSED,
-        PathType::DoorWoodClosed,
-    ),
-    (
-        DOOR_LOWER_SOUTH_OPEN,
-        DOOR_LOWER_SOUTH_OPEN,
-        PathType::DoorOpenPosX,
-    ),
-    (
-        DOOR_LOWER_WEST_CLOSED,
-        DOOR_LOWER_WEST_CLOSED,
-        PathType::DoorWoodClosed,
-    ),
-    (
-        DOOR_LOWER_WEST_OPEN,
-        DOOR_LOWER_WEST_OPEN,
-        PathType::DoorOpenPosZ,
-    ),
-    (
-        DOOR_LOWER_NORTH_CLOSED,
-        DOOR_LOWER_NORTH_CLOSED,
-        PathType::DoorWoodClosed,
-    ),
-    (
-        DOOR_LOWER_NORTH_OPEN,
-        DOOR_LOWER_NORTH_OPEN,
-        PathType::DoorOpenNegX,
-    ),
-    (
-        DOOR_LOWER_EAST_CLOSED,
-        DOOR_LOWER_EAST_CLOSED,
-        PathType::DoorWoodClosed,
-    ),
-    (
-        DOOR_LOWER_EAST_OPEN,
-        DOOR_LOWER_EAST_OPEN,
-        PathType::DoorOpenNegZ,
-    ),
-    (DOOR_UPPER, DOOR_UPPER, PathType::DoorUpper),
-    (TORCH_STANDING, TORCH_WALL_NEG_Z, PathType::Open),
-    (SHORT_GRASS, SHORT_GRASS, PathType::Open),
-    (SNOW_LAYER_1, SNOW_LAYER_4, PathType::Open),
-    (SAPLING, SAPLING, PathType::Open),
-]);
+const fn build_world_path_types() -> [PathType; BLOCK_ID_MAX as usize] {
+    let mut table = [PathType::Blocked; BLOCK_ID_MAX as usize];
+    let mut id = 0usize;
+    while id < BLOCK_ID_MAX as usize {
+        if let Some(state) = state_of(id as u16) {
+            table[id] = match state.block() {
+                BlockId::Air
+                | BlockId::Wheat
+                | BlockId::Potato
+                | BlockId::Carrot
+                | BlockId::Torch
+                | BlockId::ShortGrass
+                | BlockId::SnowLayer
+                | BlockId::Sapling => PathType::Open,
+                BlockId::Water => PathType::Water,
+                BlockId::LavaSource => PathType::Lava,
+                BlockId::Door => match (state.door_half(), state.open()) {
+                    (Some(DoorHalf::Upper), _) => PathType::DoorUpper,
+                    (Some(DoorHalf::Lower), Some(false)) => PathType::DoorWoodClosed,
+                    (Some(DoorHalf::Lower), Some(true)) => match world::door_slab_face(id as u16) {
+                        Some(SupportFace::East) => PathType::DoorOpenPosX,
+                        Some(SupportFace::West) => PathType::DoorOpenNegX,
+                        Some(SupportFace::South) => PathType::DoorOpenPosZ,
+                        Some(SupportFace::North) => PathType::DoorOpenNegZ,
+                        _ => PathType::Blocked,
+                    },
+                    _ => PathType::Blocked,
+                },
+                _ => PathType::Blocked,
+            };
+        }
+        id += 1;
+    }
+    table
+}
+
+static WORLD_PATH_TYPES: [PathType; BLOCK_ID_MAX as usize] = build_world_path_types();
 
 pub(crate) fn world_path_table() -> PathBlockTable {
     PathBlockTable::from_static(&WORLD_PATH_TYPES)
@@ -142,10 +121,12 @@ pub(crate) fn descent_steer(
 mod tests {
     use super::*;
     use crate::core::companion_runner::interaction_goal;
-    use domain::blocks::{DOOR_LOWER_FIRST, DOOR_LOWER_LAST, STONE};
+    use domain::blocks::{
+        AIR, BlockState, DoorHalf, DoorHinge, HorizontalFacing, LAVA_SOURCE, STONE,
+    };
     use engine::native::contracts::pathfind::{PathCell, PathError, PathGrid, PathScratch};
     use engine::native::pathfind::{find_path, is_standing, node_path_type};
-    use world::{SupportFace, door_lower_slab_face};
+    use world::{SupportFace, door_slab_face};
 
     fn make_grid(size: [u32; 3], write: impl Fn(i32, i32, i32) -> u16) -> PathGrid {
         let total = size[0] as usize * size[1] as usize * size[2] as usize;
@@ -281,20 +262,67 @@ mod tests {
     #[test]
     fn world_path_table_door_open_directions_match_slab_faces() {
         let table = world_path_table();
-        for block in DOOR_LOWER_FIRST..=DOOR_LOWER_LAST {
-            let open = (block - DOOR_LOWER_FIRST) % 2 == 1;
-            let expected = if !open {
-                PathType::DoorWoodClosed
-            } else {
-                match door_lower_slab_face(block).expect("lower door slab face") {
-                    SupportFace::East => PathType::DoorOpenPosX,
-                    SupportFace::West => PathType::DoorOpenNegX,
-                    SupportFace::South => PathType::DoorOpenPosZ,
-                    SupportFace::North => PathType::DoorOpenNegZ,
-                    face => panic!("unexpected vertical door face {face:?}"),
+        for facing in HorizontalFacing::ALL {
+            for half in DoorHalf::ALL {
+                for hinge in DoorHinge::ALL {
+                    for open in [false, true] {
+                        let block = BlockState::door(facing, half, hinge, open).id();
+                        let expected = if half == DoorHalf::Upper {
+                            PathType::DoorUpper
+                        } else if !open {
+                            PathType::DoorWoodClosed
+                        } else {
+                            match door_slab_face(block).expect("lower door slab face") {
+                                SupportFace::East => PathType::DoorOpenPosX,
+                                SupportFace::West => PathType::DoorOpenNegX,
+                                SupportFace::South => PathType::DoorOpenPosZ,
+                                SupportFace::North => PathType::DoorOpenNegZ,
+                                face => panic!("unexpected vertical door face {face:?}"),
+                            }
+                        };
+                        assert_eq!(
+                            table.path_type(block),
+                            expected,
+                            "door state ({facing:?}, {half:?}, {hinge:?}, open={open}) id={block}"
+                        );
+                    }
                 }
-            };
-            assert_eq!(table.path_type(block), expected, "door block {block}");
+            }
+        }
+        for (facing, left_open, right_open) in [
+            (
+                HorizontalFacing::South,
+                PathType::DoorOpenPosX,
+                PathType::DoorOpenNegX,
+            ),
+            (
+                HorizontalFacing::West,
+                PathType::DoorOpenPosZ,
+                PathType::DoorOpenNegZ,
+            ),
+            (
+                HorizontalFacing::North,
+                PathType::DoorOpenNegX,
+                PathType::DoorOpenPosX,
+            ),
+            (
+                HorizontalFacing::East,
+                PathType::DoorOpenNegZ,
+                PathType::DoorOpenPosZ,
+            ),
+        ] {
+            assert_eq!(
+                table.path_type(
+                    BlockState::door(facing, DoorHalf::Lower, DoorHinge::Left, true).id()
+                ),
+                left_open
+            );
+            assert_eq!(
+                table.path_type(
+                    BlockState::door(facing, DoorHalf::Lower, DoorHinge::Right, true).id()
+                ),
+                right_open
+            );
         }
     }
 }

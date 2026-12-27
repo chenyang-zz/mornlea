@@ -307,6 +307,20 @@ impl<'a> AuthorityReadView<'a> {
             .unwrap_or_default()
     }
 
+    /// World block position of a ready container record in the overworld.
+    pub fn container_position(&self, reference: ContainerRef) -> Option<domain::BlockPos> {
+        let key = ChunkKey {
+            dimension: Dimension::OVERWORLD,
+            pos: reference.chunk(),
+        };
+        if !self.available(key) {
+            return None;
+        }
+        self.container_chunks
+            .get(&key)
+            .and_then(|chunk| chunk.position(key, reference))
+    }
+
     /// The context's complete net set is the sole viewer authority this tick.
     pub fn viewer(&self, session: SessionKey) -> Option<ViewLease> {
         self.viewers.get(&session).copied()

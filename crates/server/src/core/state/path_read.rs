@@ -225,15 +225,15 @@ mod tests {
     #[test]
     fn shared_world_path_table_matches_all_registered_block_ids() {
         use domain::blocks::{
-            AIR, BED_FOOT_SOUTH, BED_HEAD_EAST, BLOCK_ID_MAX, DOOR_LOWER_FIRST, DOOR_UPPER,
-            FARMLAND_DRY, FARMLAND_WET, LAVA_SOURCE, TORCH_STANDING, TORCH_WALL_NEG_Z,
-            WATER_LEVEL_7, WATER_SOURCE,
+            AIR, BED_FOOT_SOUTH, BED_HEAD_EAST, BLOCK_ID_MAX, DoorHalf, FARMLAND_DRY, FARMLAND_WET,
+            LAVA_SOURCE, TORCH_STANDING, TORCH_WALL_NEG_Z, WATER_LEVEL_7, WATER_SOURCE, state_of,
         };
         use engine::native::contracts::pathfind::PathType;
 
         let table = crate::core::actor_navigation::world_path_table();
         for id in 0u16..BLOCK_ID_MAX {
-            let expected = if id == DOOR_UPPER {
+            let state = state_of(id).expect("registered state");
+            let expected = if state.door_half() == Some(DoorHalf::Upper) {
                 PathType::DoorUpper
             } else if id == AIR
                 || domain::mining::is_crop(id)
@@ -248,11 +248,10 @@ mod tests {
             } else if id == LAVA_SOURCE {
                 PathType::Lava
             } else if domain::mining::is_door(id) {
-                if (id - DOOR_LOWER_FIRST).is_multiple_of(2) {
+                if state.open() == Some(false) {
                     PathType::DoorWoodClosed
                 } else {
-                    let panel =
-                        world::block_collision_box(id, || None).expect("open door collision box");
+                    let panel = world::block_collision_box(id).expect("open door collision box");
                     if panel.minimum[0] > 0.5 {
                         PathType::DoorOpenPosX
                     } else if panel.maximum[0] < 0.5 {

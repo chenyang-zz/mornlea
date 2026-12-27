@@ -1355,8 +1355,7 @@ fn check_motion_entry(case: MotionEntryCase) -> MotionState {
             let Some(&block) = self.0.get(&pos) else {
                 return Ok(CellBoxes::Unloaded);
             };
-            let below = || self.0.get(&[pos[0], pos[1] - 1, pos[2]]).copied();
-            Ok(match world::block_collision_box(block, below) {
+            Ok(match world::block_collision_box(block) {
                 Some(b) => CellBoxes::One(b),
                 None => CellBoxes::Empty,
             })

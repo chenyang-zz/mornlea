@@ -24,8 +24,15 @@ fn all_air_save() -> storage::ChunkSave {
 
 fn worst_indexed_palette_save() -> storage::ChunkSave {
     let mut save = empty_save();
-    let palette8: Vec<u16> = (0..105).collect();
-    let packed8 = packed_words(8, &[(0, 104), (100, 18), (SECTION_CELLS - 1, 0)]);
+    let palette8: Vec<u16> = (0..domain::blocks::BLOCK_ID_MAX).collect();
+    let packed8 = packed_words(
+        8,
+        &[
+            (0, u64::from(domain::blocks::BLOCK_ID_MAX - 1)),
+            (100, 18),
+            (SECTION_CELLS - 1, 0),
+        ],
+    );
     save.chunk.sections[0] = ContainerSnapshot {
         kind: StorageKind::Indexed,
         bits: 8,
@@ -134,6 +141,42 @@ fn logical_current_container_slots_round_trip() {
     let bytes = encode_chunk(&save).expect("encode current slots");
     let decoded = decode_chunk(save.key, save.revision, &bytes).expect("decode current slots");
     assert_eq!(decoded.chunk, save.chunk);
+}
+
+#[test]
+fn logical_extended_container_states_round_trip_and_reject_non_containers() {
+    use domain::blocks::{Axis, BlockState, ChestType, HorizontalFacing};
+
+    for facing in HorizontalFacing::ALL {
+        for lit in [false, true] {
+            let mut save = all_air_save();
+            set_section_block(&mut save, 0, BlockState::furnace(facing, lit).id());
+            activate_furnace(&mut save, 0, 0);
+            let bytes = encode_chunk(&save).expect("encode extended furnace state");
+            let decoded =
+                decode_chunk(save.key, save.revision, &bytes).expect("decode extended furnace");
+            assert_eq!(decoded.chunk, save.chunk);
+        }
+        for chest_type in ChestType::ALL {
+            let mut save = all_air_save();
+            set_section_block(&mut save, 4096, BlockState::chest(facing, chest_type).id());
+            activate_chest(&mut save, 0, 4096);
+            let bytes = encode_chunk(&save).expect("encode extended chest state");
+            let decoded =
+                decode_chunk(save.key, save.revision, &bytes).expect("decode extended chest");
+            assert_eq!(decoded.chunk, save.chunk);
+        }
+    }
+
+    let mut bad_furnace = all_air_save();
+    set_section_block(&mut bad_furnace, 0, BlockState::oak_log(Axis::X).id());
+    activate_furnace(&mut bad_furnace, 0, 0);
+    assert_preflight_corrupt(&bad_furnace);
+
+    let mut bad_chest = all_air_save();
+    set_section_block(&mut bad_chest, 4096, BlockState::oak_log(Axis::X).id());
+    activate_chest(&mut bad_chest, 0, 4096);
+    assert_preflight_corrupt(&bad_chest);
 }
 
 #[test]

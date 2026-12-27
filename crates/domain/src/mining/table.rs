@@ -1,9 +1,4 @@
-use crate::blocks::{
-    BLOCK_ID_MAX, COBBLED_DEEPSLATE, COBBLESTONE, COPPER_ORE, DEEPSLATE, DEEPSLATE_COAL_ORE,
-    DEEPSLATE_COPPER_ORE, DEEPSLATE_DIAMOND_ORE, DEEPSLATE_GOLD_ORE, DEEPSLATE_IRON_ORE,
-    DEEPSLATE_LAPIS_ORE, DEEPSLATE_REDSTONE_ORE, DIAMOND_ORE, GOLD_ORE, LAPIS_ORE, REDSTONE_ORE,
-    STONE,
-};
+use crate::blocks::{BlockId, block_id};
 use crate::items::{
     ITEM_IRON_HOE, ITEM_IRON_PICKAXE, ITEM_IRON_SHOVEL, ITEM_IRON_SWORD, ITEM_SHEARS,
     ITEM_STONE_HOE, ITEM_STONE_PICKAXE, ITEM_STONE_SHOVEL, ITEM_STONE_SWORD, ITEM_WOODEN_SWORD,
@@ -84,25 +79,33 @@ impl BlockMiningSpec {
     }
 }
 
-const fn build_table() -> [BlockMiningSpec; BLOCK_ID_MAX as usize] {
-    let mut table = [BlockMiningSpec::UNBREAKABLE; BLOCK_ID_MAX as usize];
-    table[STONE as usize] = BlockMiningSpec::starter_hand_harvestable(1.5, ToolKind::Pickaxe);
-    table[3] = BlockMiningSpec::basic(0.5, ToolKind::Shovel);
-    table[4] = BlockMiningSpec::basic(0.6, ToolKind::Shovel);
-    table[6] = BlockMiningSpec::required(1.5, ToolKind::Pickaxe, ToolTier::Hand);
-    table[7] = BlockMiningSpec::required(3.0, ToolKind::Pickaxe, ToolTier::Hand);
-    table[8] = BlockMiningSpec::required(3.0, ToolKind::Pickaxe, ToolTier::Stone);
-    table[9] = BlockMiningSpec::required(3.5, ToolKind::Pickaxe, ToolTier::Hand);
-    table[10] = BlockMiningSpec::required(5.0, ToolKind::Pickaxe, ToolTier::Stone);
-    table[11] = BlockMiningSpec::basic(2.5, ToolKind::Axe);
-    table[12] = BlockMiningSpec::basic(0.3, ToolKind::None);
-    table[COBBLESTONE as usize] = BlockMiningSpec::starter_hand_harvestable(2.0, ToolKind::Pickaxe);
-    table[14] = BlockMiningSpec::required(2.0, ToolKind::Pickaxe, ToolTier::Hand);
-    table[15] = BlockMiningSpec::basic(0.5, ToolKind::Shovel);
-    table[16] = BlockMiningSpec::basic(0.6, ToolKind::Shovel);
-    table[17] = BlockMiningSpec::basic(2.0, ToolKind::Axe);
-    table[18] = BlockMiningSpec::basic(2.0, ToolKind::Axe);
-    table[19] = BlockMiningSpec {
+const fn build_table() -> [BlockMiningSpec; BlockId::COUNT] {
+    let mut table = [BlockMiningSpec::UNBREAKABLE; BlockId::COUNT];
+    table[BlockId::Stone.index()] =
+        BlockMiningSpec::starter_hand_harvestable(1.5, ToolKind::Pickaxe);
+    table[BlockId::Dirt.index()] = BlockMiningSpec::basic(0.5, ToolKind::Shovel);
+    table[BlockId::Grass.index()] = BlockMiningSpec::basic(0.6, ToolKind::Shovel);
+    table[BlockId::StoneBrick.index()] =
+        BlockMiningSpec::required(1.5, ToolKind::Pickaxe, ToolTier::Hand);
+    table[BlockId::CoalOre.index()] =
+        BlockMiningSpec::required(3.0, ToolKind::Pickaxe, ToolTier::Hand);
+    table[BlockId::IronOre.index()] =
+        BlockMiningSpec::required(3.0, ToolKind::Pickaxe, ToolTier::Stone);
+    table[BlockId::Furnace.index()] =
+        BlockMiningSpec::required(3.5, ToolKind::Pickaxe, ToolTier::Hand);
+    table[BlockId::IronBlock.index()] =
+        BlockMiningSpec::required(5.0, ToolKind::Pickaxe, ToolTier::Stone);
+    table[BlockId::Chest.index()] = BlockMiningSpec::basic(2.5, ToolKind::Axe);
+    table[BlockId::LightBlock.index()] = BlockMiningSpec::basic(0.3, ToolKind::None);
+    table[BlockId::Cobblestone.index()] =
+        BlockMiningSpec::starter_hand_harvestable(2.0, ToolKind::Pickaxe);
+    table[BlockId::SmoothStone.index()] =
+        BlockMiningSpec::required(2.0, ToolKind::Pickaxe, ToolTier::Hand);
+    table[BlockId::Sand.index()] = BlockMiningSpec::basic(0.5, ToolKind::Shovel);
+    table[BlockId::Gravel.index()] = BlockMiningSpec::basic(0.6, ToolKind::Shovel);
+    table[BlockId::OakLog.index()] = BlockMiningSpec::basic(2.0, ToolKind::Axe);
+    table[BlockId::OakPlanks.index()] = BlockMiningSpec::basic(2.0, ToolKind::Axe);
+    table[BlockId::Leaves.index()] = BlockMiningSpec {
         hardness: 0.2,
         preferred_tool: ToolKind::Hoe,
         requires_tool: false,
@@ -110,7 +113,7 @@ const fn build_table() -> [BlockMiningSpec; BLOCK_ID_MAX as usize] {
         sword_efficient: true,
         drops_without_silk_touch: false,
     };
-    table[20] = BlockMiningSpec {
+    table[BlockId::Glass.index()] = BlockMiningSpec {
         hardness: 0.3,
         preferred_tool: ToolKind::None,
         requires_tool: false,
@@ -118,74 +121,60 @@ const fn build_table() -> [BlockMiningSpec; BLOCK_ID_MAX as usize] {
         sword_efficient: false,
         drops_without_silk_touch: false,
     };
-    table[21] = BlockMiningSpec::required(2.0, ToolKind::Pickaxe, ToolTier::Hand);
-    table[22] = BlockMiningSpec::basic(0.8, ToolKind::Shears);
-    table[23] = BlockMiningSpec::required(2.0, ToolKind::Pickaxe, ToolTier::Hand);
-    table[24] = BlockMiningSpec::basic(0.6, ToolKind::Shovel);
-    table[25] = BlockMiningSpec::required(0.2, ToolKind::Shovel, ToolTier::Hand);
-    table[26] = BlockMiningSpec::required(2.0, ToolKind::Pickaxe, ToolTier::Hand);
-    table[35] = BlockMiningSpec::basic(0.6, ToolKind::Shovel);
-    table[36] = BlockMiningSpec::basic(0.6, ToolKind::Shovel);
-    let mut id = 37;
-    while id <= 44 {
-        table[id] = BlockMiningSpec::instant();
-        id += 1;
-    }
-    table[45] = BlockMiningSpec::basic(2.5, ToolKind::Axe);
-    let mut id = 46;
-    while id <= 61 {
-        table[id] = BlockMiningSpec::instant();
-        id += 1;
-    }
-    let mut id = 62;
-    while id <= 70 {
-        table[id] = BlockMiningSpec::basic(3.0, ToolKind::Axe);
-        id += 1;
-    }
-    let mut id = 71;
-    while id <= 75 {
-        table[id] = BlockMiningSpec::instant();
-        id += 1;
-    }
-    let mut id = 76;
-    while id <= 83 {
-        table[id] = BlockMiningSpec::basic(0.2, ToolKind::None);
-        id += 1;
-    }
-    table[84] = BlockMiningSpec::instant();
-    let mut id = 85;
-    while id <= 88 {
-        table[id] = BlockMiningSpec::required(0.1, ToolKind::Shovel, ToolTier::Hand);
-        id += 1;
-    }
-    table[89] = BlockMiningSpec::instant();
-    table[DEEPSLATE as usize] = BlockMiningSpec::required(3.0, ToolKind::Pickaxe, ToolTier::Hand);
-    table[COBBLED_DEEPSLATE as usize] =
+    table[BlockId::Brick.index()] =
+        BlockMiningSpec::required(2.0, ToolKind::Pickaxe, ToolTier::Hand);
+    table[BlockId::WhiteWool.index()] = BlockMiningSpec::basic(0.8, ToolKind::Shears);
+    table[BlockId::RoofTile.index()] =
+        BlockMiningSpec::required(2.0, ToolKind::Pickaxe, ToolTier::Hand);
+    table[BlockId::Clay.index()] = BlockMiningSpec::basic(0.6, ToolKind::Shovel);
+    table[BlockId::SnowBlock.index()] =
+        BlockMiningSpec::required(0.2, ToolKind::Shovel, ToolTier::Hand);
+    table[BlockId::MossyCobblestone.index()] =
+        BlockMiningSpec::required(2.0, ToolKind::Pickaxe, ToolTier::Hand);
+    table[BlockId::Farmland.index()] = BlockMiningSpec::basic(0.6, ToolKind::Shovel);
+    table[BlockId::Wheat.index()] = BlockMiningSpec::instant();
+    table[BlockId::Workbench.index()] = BlockMiningSpec::basic(2.5, ToolKind::Axe);
+    table[BlockId::Potato.index()] = BlockMiningSpec::instant();
+    table[BlockId::Carrot.index()] = BlockMiningSpec::instant();
+    table[BlockId::Door.index()] = BlockMiningSpec::basic(3.0, ToolKind::Axe);
+    table[BlockId::Torch.index()] = BlockMiningSpec::instant();
+    table[BlockId::Bed.index()] = BlockMiningSpec::basic(0.2, ToolKind::None);
+    table[BlockId::ShortGrass.index()] = BlockMiningSpec::instant();
+    table[BlockId::SnowLayer.index()] =
+        BlockMiningSpec::required(0.1, ToolKind::Shovel, ToolTier::Hand);
+    table[BlockId::Sapling.index()] = BlockMiningSpec::instant();
+    table[BlockId::Deepslate.index()] =
+        BlockMiningSpec::required(3.0, ToolKind::Pickaxe, ToolTier::Hand);
+    table[BlockId::CobbledDeepslate.index()] =
         BlockMiningSpec::required(3.5, ToolKind::Pickaxe, ToolTier::Hand);
-    table[COPPER_ORE as usize] = BlockMiningSpec::required(3.0, ToolKind::Pickaxe, ToolTier::Stone);
-    table[GOLD_ORE as usize] = BlockMiningSpec::required(3.0, ToolKind::Pickaxe, ToolTier::Iron);
-    table[REDSTONE_ORE as usize] =
+    table[BlockId::CopperOre.index()] =
+        BlockMiningSpec::required(3.0, ToolKind::Pickaxe, ToolTier::Stone);
+    table[BlockId::GoldOre.index()] =
         BlockMiningSpec::required(3.0, ToolKind::Pickaxe, ToolTier::Iron);
-    table[LAPIS_ORE as usize] = BlockMiningSpec::required(3.0, ToolKind::Pickaxe, ToolTier::Stone);
-    table[DIAMOND_ORE as usize] = BlockMiningSpec::required(3.0, ToolKind::Pickaxe, ToolTier::Iron);
-    table[DEEPSLATE_COAL_ORE as usize] =
+    table[BlockId::RedstoneOre.index()] =
+        BlockMiningSpec::required(3.0, ToolKind::Pickaxe, ToolTier::Iron);
+    table[BlockId::LapisOre.index()] =
+        BlockMiningSpec::required(3.0, ToolKind::Pickaxe, ToolTier::Stone);
+    table[BlockId::DiamondOre.index()] =
+        BlockMiningSpec::required(3.0, ToolKind::Pickaxe, ToolTier::Iron);
+    table[BlockId::DeepslateCoalOre.index()] =
         BlockMiningSpec::required(4.5, ToolKind::Pickaxe, ToolTier::Hand);
-    table[DEEPSLATE_IRON_ORE as usize] =
+    table[BlockId::DeepslateIronOre.index()] =
         BlockMiningSpec::required(4.5, ToolKind::Pickaxe, ToolTier::Stone);
-    table[DEEPSLATE_COPPER_ORE as usize] =
+    table[BlockId::DeepslateCopperOre.index()] =
         BlockMiningSpec::required(4.5, ToolKind::Pickaxe, ToolTier::Stone);
-    table[DEEPSLATE_GOLD_ORE as usize] =
+    table[BlockId::DeepslateGoldOre.index()] =
         BlockMiningSpec::required(4.5, ToolKind::Pickaxe, ToolTier::Iron);
-    table[DEEPSLATE_REDSTONE_ORE as usize] =
+    table[BlockId::DeepslateRedstoneOre.index()] =
         BlockMiningSpec::required(4.5, ToolKind::Pickaxe, ToolTier::Iron);
-    table[DEEPSLATE_LAPIS_ORE as usize] =
+    table[BlockId::DeepslateLapisOre.index()] =
         BlockMiningSpec::required(4.5, ToolKind::Pickaxe, ToolTier::Stone);
-    table[DEEPSLATE_DIAMOND_ORE as usize] =
+    table[BlockId::DeepslateDiamondOre.index()] =
         BlockMiningSpec::required(4.5, ToolKind::Pickaxe, ToolTier::Iron);
     table
 }
 
-const BLOCK_MINING_SPECS: [BlockMiningSpec; BLOCK_ID_MAX as usize] = build_table();
+const BLOCK_MINING_SPECS: [BlockMiningSpec; BlockId::COUNT] = build_table();
 
 #[derive(Clone, Copy)]
 struct ToolSpec {
@@ -265,10 +254,9 @@ const fn tool_spec(item: u16) -> ToolSpec {
 }
 
 pub const fn block_mining_spec(block: u16) -> BlockMiningSpec {
-    if (block as usize) < BLOCK_MINING_SPECS.len() {
-        BLOCK_MINING_SPECS[block as usize]
-    } else {
-        BlockMiningSpec::UNBREAKABLE
+    match block_id(block) {
+        Some(id) => BLOCK_MINING_SPECS[id.index()],
+        None => BlockMiningSpec::UNBREAKABLE,
     }
 }
 
