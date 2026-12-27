@@ -1,6 +1,7 @@
 use super::player::MAX_HEALTH;
+use crate::dimension::Dimension;
 use crate::identity::{DomainError, HostileId, PassiveId};
-use crate::values::{Dimension, FiniteVec3};
+use crate::values::FiniteVec3;
 
 mod hostile;
 pub use hostile::{

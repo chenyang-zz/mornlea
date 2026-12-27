@@ -18,6 +18,7 @@
 
 pub mod blocks;
 pub mod combat;
+mod dimension;
 mod event;
 mod identity;
 mod input;
@@ -29,6 +30,9 @@ pub mod survival;
 mod text;
 mod values;
 
+pub use dimension::{
+    BedRule, BedRuleTest, Dimension, DimensionFacts, DimensionHeight, FogType, SkyLight, Skybox,
+};
 pub use event::{
     ActiveMining, ActiveMiningParts, BlockChange, BlockChanges, BlockChangesParts, ChatBody,
     ChatEvent, ChatEventParts, ChestState, ChestStateParts, ChunkSnapshot, ChunkSnapshotParts,
@@ -74,7 +78,7 @@ pub use sections::{
     SectionParts, SectionView, chunk_block_index, registered_block, section_words,
 };
 pub use text::{CommandText, CompanionName, DisplayName, SpeechText, trim_pinned_whitespace};
-pub use values::{Dimension, FiniteVec3, HotbarSlot, LookAngles};
+pub use values::{FiniteVec3, HotbarSlot, LookAngles};
 
 /// Maximum records admitted in one semantic batch; checked before per-record work.
 pub const MAX_SEMANTIC_BATCH_RECORDS: usize = 4096;

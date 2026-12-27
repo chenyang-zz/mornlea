@@ -1,6 +1,7 @@
+use crate::dimension::Dimension;
 use crate::identity::{CompanionId, DomainError, PlayerId};
 use crate::text::{CompanionName, DisplayName};
-use crate::values::{Dimension, FiniteVec3, LookAngles};
+use crate::values::{FiniteVec3, LookAngles};
 
 mod remote;
 pub use remote::{
