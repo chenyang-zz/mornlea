@@ -1,8 +1,5 @@
 use domain::blocks::{
-    AIR as AIR_BLOCK, BED_FOOT_SOUTH, BED_HEAD_EAST, BLOCK_ID_MAX, CARROT_MATURE, DOOR_LOWER_FIRST,
-    DOOR_UPPER, FARMLAND_DRY, FARMLAND_WET, POTATO_FIRST, SAPLING, SHORT_GRASS, SNOW_LAYER_1,
-    TORCH_STANDING, TORCH_WALL_NEG_Z, WATER_FALLING, WATER_LEVEL_7, WATER_SOURCE, WHEAT_FIRST,
-    WHEAT_MATURE,
+    AIR as AIR_BLOCK, BLOCK_ID_MAX, BlockId, WATER_FALLING, WATER_LEVEL_7, WATER_SOURCE, state_of,
 };
 use engine::native::contracts::fluid::{FluidBlockInfo, RawWater, WallOcclusion, WaterState};
 
@@ -44,44 +41,28 @@ const fn flowing(amount: u8) -> FluidBlockInfo {
 
 const FLUID_BLOCK_TABLE: [FluidBlockInfo; BLOCK_ID_MAX as usize] = {
     let mut table = [SOLID; BLOCK_ID_MAX as usize];
-    table[AIR_BLOCK as usize] = AIR;
-    table[WATER_SOURCE as usize] = SOURCE;
-    let mut id = WATER_FALLING as usize;
-    while id <= WATER_LEVEL_7 as usize {
-        table[id] = flowing((WATER_LEVEL_7 + 1 - id as u16) as u8);
-        id += 1;
-    }
-    table[FARMLAND_DRY as usize] = PARTIAL_SOLID;
-    table[FARMLAND_WET as usize] = PARTIAL_SOLID;
-    let mut id = WHEAT_FIRST as usize;
-    while id <= WHEAT_MATURE as usize {
-        table[id] = AIR;
-        id += 1;
-    }
-    let mut id = POTATO_FIRST as usize;
-    while id <= CARROT_MATURE as usize {
-        table[id] = AIR;
-        id += 1;
-    }
-    let mut id = DOOR_LOWER_FIRST as usize;
-    while id <= DOOR_UPPER as usize {
-        table[id] = PARTIAL_SOLID;
-        id += 1;
-    }
-    let mut id = TORCH_STANDING as usize;
-    while id <= TORCH_WALL_NEG_Z as usize {
-        table[id] = AIR;
-        id += 1;
-    }
-    let mut id = BED_FOOT_SOUTH as usize;
-    while id <= BED_HEAD_EAST as usize {
-        table[id] = PARTIAL_SOLID;
-        id += 1;
-    }
-    table[SHORT_GRASS as usize] = AIR;
-    let mut id = SNOW_LAYER_1 as usize;
-    while id <= SAPLING as usize {
-        table[id] = AIR;
+    let mut id = 0u16;
+    while id < BLOCK_ID_MAX {
+        table[id as usize] = match state_of(id) {
+            Some(state) => match state.block() {
+                BlockId::Air
+                | BlockId::Wheat
+                | BlockId::Potato
+                | BlockId::Carrot
+                | BlockId::Torch
+                | BlockId::ShortGrass
+                | BlockId::SnowLayer
+                | BlockId::Sapling => AIR,
+                BlockId::Water => match state.water_level() {
+                    Some(0) => SOURCE,
+                    Some(level) => flowing(8 - level),
+                    None => SOLID,
+                },
+                BlockId::Farmland | BlockId::Door | BlockId::Bed => PARTIAL_SOLID,
+                _ => SOLID,
+            },
+            None => SOLID,
+        };
         id += 1;
     }
     table
@@ -174,30 +155,44 @@ mod tests {
 
     #[test]
     fn table_covers_all_registered_blocks_and_horizon_rules() {
-        for id in 0..=90u16 {
+        for id in 0..=BLOCK_ID_MAX {
             let info = block_fluid_info(id);
-            match id {
-                0 => assert!(info.is_spread_target() && !info.solid_support),
-                27 => {
-                    assert!(info.is_source() && !info.can_hold_water && !info.is_spread_target());
-                    assert!(info.supports_infinite_water());
-                }
-                28..=34 => {
-                    let expected = (35 - id) as u8;
-                    assert_eq!(info.raw_water, RawWater::Flowing(expected));
-                    assert!(info.is_water() && info.can_hold_water && !info.is_source());
-                }
-                35..=36 | 62..=70 | 76..=83 => {
-                    assert!(!info.can_hold_water && info.solid_support);
-                    assert_eq!(info.occludes_wall, WallOcclusion::Partial);
-                }
-                37..=44 | 46..=61 | 71..=75 | 84..=89 => {
-                    assert!(info.is_spread_target());
-                    assert!(is_fluid_washable_non_water(id));
-                    assert_eq!(info.occludes_wall, WallOcclusion::Empty);
-                }
-                _ => {
-                    assert_eq!(info, FluidBlockInfo::SEALED, "block {id}");
+            match state_of(id) {
+                Some(state) => match state.block() {
+                    BlockId::Air => assert!(info.is_spread_target() && !info.solid_support),
+                    BlockId::Water if state.water_level() == Some(0) => {
+                        assert!(
+                            info.is_source() && !info.can_hold_water && !info.is_spread_target()
+                        );
+                        assert!(info.supports_infinite_water());
+                    }
+                    BlockId::Water => {
+                        let expected = 8 - state.water_level().expect("water level");
+                        assert_eq!(info.raw_water, RawWater::Flowing(expected));
+                        assert!(info.is_water() && info.can_hold_water && !info.is_source());
+                    }
+                    BlockId::Farmland | BlockId::Door | BlockId::Bed => {
+                        assert!(!info.can_hold_water && info.solid_support);
+                        assert_eq!(info.occludes_wall, WallOcclusion::Partial);
+                    }
+                    BlockId::Wheat
+                    | BlockId::Potato
+                    | BlockId::Carrot
+                    | BlockId::Torch
+                    | BlockId::ShortGrass
+                    | BlockId::SnowLayer
+                    | BlockId::Sapling => {
+                        assert!(info.is_spread_target());
+                        assert!(is_fluid_washable_non_water(id));
+                        assert_eq!(info.occludes_wall, WallOcclusion::Empty);
+                    }
+                    _ => {
+                        assert_eq!(info, FluidBlockInfo::SEALED, "block {id}");
+                        assert!(!is_fluid_washable_non_water(id));
+                    }
+                },
+                None => {
+                    assert_eq!(info, FluidBlockInfo::SEALED, "unregistered {id}");
                     assert!(!is_fluid_washable_non_water(id));
                 }
             }
@@ -221,41 +216,57 @@ mod tests {
     #[test]
     fn flow_and_height_helpers_cover_all_registered_blocks() {
         let called = std::cell::Cell::new(false);
-        for id in 0..90u16 {
+        for id in 0..=BLOCK_ID_MAX {
             called.set(false);
             let h = fluid_height_at(id, || {
                 called.set(true);
                 Some(0)
             });
-            match id {
-                27 => {
+            match state_of(id) {
+                Some(state) if state.block() == BlockId::Water => {
+                    let level = state.water_level().expect("water level");
                     assert!(called.get());
-                    assert_eq!(fluid_own_height(id), 8.0 / 9.0);
-                    assert_eq!(h, 8.0 / 9.0);
-                    assert_eq!(fluid_height_at(id, || Some(28)), 1.0);
-                    assert_eq!(fluid_camera_height_at(id, || Some(2)), 1.0);
-                    assert_eq!(fluid_camera_height_at(id, || Some(0)), 8.0 / 9.0);
+                    if level == 0 {
+                        assert_eq!(fluid_own_height(id), 8.0 / 9.0);
+                        assert_eq!(h, 8.0 / 9.0);
+                        assert_eq!(fluid_height_at(id, || Some(28)), 1.0);
+                        assert_eq!(fluid_camera_height_at(id, || Some(2)), 1.0);
+                        assert_eq!(fluid_camera_height_at(id, || Some(0)), 8.0 / 9.0);
+                    } else {
+                        let expected = f32::from(8 - level) / 9.0;
+                        assert_eq!(fluid_own_height(id), expected);
+                        assert_eq!(h, expected);
+                        assert_eq!(fluid_height_at(id, || Some(27)), 1.0);
+                        assert_eq!(fluid_camera_height_at(id, || Some(2)), expected);
+                    }
                     assert!(!blocks_fluid_flow(id));
                     assert!(!is_fluid_solid_wall_face(id));
                 }
-                28..=34 => {
-                    assert!(called.get());
-                    let expected = f32::from((35 - id) as u8) / 9.0;
-                    assert_eq!(fluid_own_height(id), expected);
-                    assert_eq!(h, expected);
-                    assert_eq!(fluid_height_at(id, || Some(27)), 1.0);
-                    assert_eq!(fluid_camera_height_at(id, || Some(2)), expected);
-                    assert!(!blocks_fluid_flow(id));
-                    assert!(!is_fluid_solid_wall_face(id));
-                }
-                0 | 37..=44 | 46..=61 | 71..=75 | 84..=89 => {
+                Some(state)
+                    if matches!(
+                        state.block(),
+                        BlockId::Air
+                            | BlockId::Wheat
+                            | BlockId::Potato
+                            | BlockId::Carrot
+                            | BlockId::Torch
+                            | BlockId::ShortGrass
+                            | BlockId::SnowLayer
+                            | BlockId::Sapling
+                    ) =>
+                {
                     assert!(!called.get());
                     assert_eq!(fluid_own_height(id), 0.0);
                     assert_eq!(h, 0.0);
                     assert!(!blocks_fluid_flow(id));
                     assert!(!is_fluid_solid_wall_face(id));
                 }
-                35..=36 | 62..=70 | 76..=83 => {
+                Some(state)
+                    if matches!(
+                        state.block(),
+                        BlockId::Farmland | BlockId::Door | BlockId::Bed
+                    ) =>
+                {
                     assert!(!called.get());
                     assert_eq!(fluid_own_height(id), 0.0);
                     assert_eq!(h, 0.0);

@@ -18998,7 +18998,7 @@
       },
       "input": {
         "path": "testdata/runtime-migration/cases/protocol/BlockChanges/decode-unregistered-block.input.bin",
-        "sha256": "sha256:17e1e10597ae3b871c24e6c5309db4897fa25b747eff52a7f50225cf0a6e3158"
+        "sha256": "sha256:4e54c2a32deca5e2fe5b97f3d703a60a924994015c306b4c4b0252534477ec67"
       },
       "input_format": "binary",
       "expected": {

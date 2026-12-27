@@ -1,55 +1,60 @@
 //! Shared Horizon 5c0aadc mob optics, sky-darken, and spawn-placement rules.
 
-use domain::blocks::{
-    AIR, BARRIER, BED_FOOT_SOUTH, BED_HEAD_EAST, BEDROCK, BLOCK_ID_MAX, CARROT_FIRST,
-    CARROT_MATURE, DOOR_LOWER_FIRST, DOOR_UPPER, GLASS, GRASS, LEAVES, LIGHT_BLOCK, POTATO_FIRST,
-    POTATO_MATURE, SAPLING, SHORT_GRASS, SNOW_LAYER_1, SNOW_LAYER_4, TORCH_STANDING,
-    TORCH_WALL_NEG_Z, WATER_LEVEL_7, WATER_SOURCE, WHEAT_FIRST, WHEAT_MATURE,
-};
+use domain::blocks::{BlockId, block_id, state_of};
 
 use crate::block_support::{SupportFace, SupportType, is_face_sturdy};
 use crate::{is_empty_collision_block, is_water};
 
 /// Emitted block-light level for a registered block ID.
 pub const fn block_emission(block: u16) -> u8 {
-    match block {
-        LIGHT_BLOCK => 15,
-        TORCH_STANDING..=TORCH_WALL_NEG_Z => 14,
+    let Some(state) = state_of(block) else {
+        return 0;
+    };
+    match state.block() {
+        BlockId::LightBlock => 15,
+        BlockId::Torch => 14,
+        BlockId::Furnace => match state.lit() {
+            Some(true) => 13,
+            _ => 0,
+        },
         _ => 0,
     }
 }
 
 /// Extra block-light attenuation beyond the per-step cost of `1`.
 pub const fn block_light_attenuation(block: u16) -> u8 {
-    match block {
-        WATER_SOURCE..=WATER_LEVEL_7 => 1,
+    match block_id(block) {
+        Some(BlockId::Water) => 1,
         _ => 0,
     }
 }
 
 /// Reports whether `block` is an opaque solid cube that blocks light propagation.
 pub const fn is_block_opaque(block: u16) -> bool {
-    block < BLOCK_ID_MAX
-        && !matches!(
-            block,
-            AIR | GLASS
-                | LEAVES
-                | WATER_SOURCE..=WATER_LEVEL_7
-                | WHEAT_FIRST..=WHEAT_MATURE
-                | POTATO_FIRST..=POTATO_MATURE
-                | CARROT_FIRST..=CARROT_MATURE
-                | SHORT_GRASS
-                | SAPLING
-                | DOOR_LOWER_FIRST..=DOOR_UPPER
-                | TORCH_STANDING..=TORCH_WALL_NEG_Z
-                | BED_FOOT_SOUTH..=BED_HEAD_EAST
-                | SNOW_LAYER_1..=SNOW_LAYER_4
-        )
+    match block_id(block) {
+        Some(id) => !matches!(
+            id,
+            BlockId::Air
+                | BlockId::Glass
+                | BlockId::Leaves
+                | BlockId::Water
+                | BlockId::Wheat
+                | BlockId::Potato
+                | BlockId::Carrot
+                | BlockId::ShortGrass
+                | BlockId::Sapling
+                | BlockId::Door
+                | BlockId::Torch
+                | BlockId::Bed
+                | BlockId::SnowLayer
+        ),
+        None => false,
+    }
 }
 
 /// Reports whether `block` interrupts an unobstructed level-15 vertical skylight column.
 pub const fn blocks_direct_sky(block: u16) -> bool {
-    is_block_opaque(block) || block == LEAVES || is_water(block)
+    is_block_opaque(block) || matches!(block_id(block), Some(BlockId::Leaves | BlockId::Water))
 }
 
 /// Horizon Overworld (`ambient_light = 0.0`) brightness curve for a light level in `0..=15`.
@@ -77,15 +82,23 @@ pub const fn sky_darken(effective_phase: u16, thundering: bool) -> i32 {
 
 /// Reports whether `block` is a valid Overworld monster spawn surface.
 pub fn is_monster_spawn_surface(block: u16) -> bool {
-    block < BLOCK_ID_MAX
-        && !matches!(block, BEDROCK | BARRIER | GLASS | LEAVES)
-        && !is_water(block)
-        && is_face_sturdy(block, || None, SupportFace::Up, SupportType::Full)
+    matches!(
+        block_id(block),
+        Some(id)
+            if !matches!(
+                id,
+                BlockId::Bedrock
+                    | BlockId::Barrier
+                    | BlockId::Glass
+                    | BlockId::Leaves
+                    | BlockId::Water
+            )
+    ) && is_face_sturdy(block, || None, SupportFace::Up, SupportType::Full)
 }
 
 /// Reports whether `block` is a valid Overworld animal spawn surface.
 pub const fn is_animal_spawn_surface(block: u16) -> bool {
-    block == GRASS
+    matches!(block_id(block), Some(BlockId::Grass))
 }
 
 /// Reports whether a block cell provides empty, non-water clearance for mob spawning.
@@ -138,54 +151,80 @@ pub const fn is_bright_for_animal(sky_light: u8, block_light: u8) -> bool {
 mod tests {
     use super::*;
     use domain::blocks::{
-        BRICK, CHEST, CLAY, COAL_ORE, COBBLESTONE, DIRT, DOOR_LOWER_LAST, FARMLAND_DRY,
-        FARMLAND_WET, FURNACE, GRAVEL, IRON_BLOCK, IRON_ORE, MOSSY_COBBLESTONE, OAK_LOG,
-        OAK_PLANKS, ROOF_TILE, SAND, SMOOTH_STONE, SNOW_BLOCK, STONE, STONE_BRICK,
-        TORCH_WALL_NEG_X, TORCH_WALL_POS_X, TORCH_WALL_POS_Z, WATER_FALLING, WHITE_WOOL, WORKBENCH,
+        Axis, BARRIER, BEDROCK, BLOCK_ID_MAX, BlockState, ChestType, DOOR_LOWER_LAST, DOOR_UPPER,
+        FARMLAND_DRY, FARMLAND_WET, GLASS, HorizontalFacing, LEAVES, LIGHT_BLOCK, STONE,
+        WATER_FALLING, WATER_SOURCE,
     };
 
     #[test]
     fn emission_and_attenuation_cover_all_registered_blocks() {
         for id in 0..=BLOCK_ID_MAX {
-            let expected_emission = match id {
-                LIGHT_BLOCK => 15,
-                TORCH_STANDING | TORCH_WALL_POS_X | TORCH_WALL_NEG_X | TORCH_WALL_POS_Z
-                | TORCH_WALL_NEG_Z => 14,
+            let state = state_of(id);
+            let expected_emission = match state.map(BlockState::block) {
+                Some(BlockId::LightBlock) => 15,
+                Some(BlockId::Torch) => 14,
+                Some(BlockId::Furnace) if state.and_then(BlockState::lit) == Some(true) => 13,
                 _ => 0,
             };
             assert_eq!(block_emission(id), expected_emission, "emission {id}");
 
-            let expected_atten = u8::from((WATER_SOURCE..=WATER_LEVEL_7).contains(&id));
+            let expected_atten = u8::from(block_id(id) == Some(BlockId::Water));
             assert_eq!(
                 block_light_attenuation(id),
                 expected_atten,
                 "attenuation {id}"
             );
         }
+        for facing in HorizontalFacing::ALL {
+            assert_eq!(block_emission(BlockState::furnace(facing, true).id()), 13);
+            assert_eq!(block_emission(BlockState::furnace(facing, false).id()), 0);
+        }
     }
 
     #[test]
     fn opacity_and_direct_sky_blocking_cover_all_registered_blocks() {
         for id in 0..=BLOCK_ID_MAX {
-            let transparent = id >= BLOCK_ID_MAX
-                || matches!(
-                    id,
-                    AIR | GLASS
-                        | LEAVES
-                        | WATER_SOURCE..=WATER_LEVEL_7
-                        | WHEAT_FIRST..=WHEAT_MATURE
-                        | POTATO_FIRST..=POTATO_MATURE
-                        | CARROT_FIRST..=CARROT_MATURE
-                        | SHORT_GRASS
-                        | SAPLING
-                        | DOOR_LOWER_FIRST..=DOOR_UPPER
-                        | TORCH_STANDING..=TORCH_WALL_NEG_Z
-                        | BED_FOOT_SOUTH..=BED_HEAD_EAST
-                        | SNOW_LAYER_1..=SNOW_LAYER_4
-                );
+            let kind = block_id(id);
+            let transparent = matches!(
+                kind,
+                None | Some(
+                    BlockId::Air
+                        | BlockId::Glass
+                        | BlockId::Leaves
+                        | BlockId::Water
+                        | BlockId::Wheat
+                        | BlockId::Potato
+                        | BlockId::Carrot
+                        | BlockId::ShortGrass
+                        | BlockId::Sapling
+                        | BlockId::Door
+                        | BlockId::Torch
+                        | BlockId::Bed
+                        | BlockId::SnowLayer
+                )
+            );
             assert_eq!(is_block_opaque(id), !transparent, "opaque {id}");
-            let expected_sky_block = !transparent || id == LEAVES || is_water(id);
+            let expected_sky_block =
+                !transparent || matches!(kind, Some(BlockId::Leaves | BlockId::Water));
             assert_eq!(blocks_direct_sky(id), expected_sky_block, "direct sky {id}");
+        }
+        for distance in 1..=7u8 {
+            for persistent in [false, true] {
+                let leaf = BlockState::leaves(distance, persistent).expect("leaf").id();
+                assert!(!is_block_opaque(leaf));
+                assert!(blocks_direct_sky(leaf));
+            }
+        }
+        for axis in Axis::ALL {
+            assert!(is_block_opaque(BlockState::oak_log(axis).id()));
+        }
+        for facing in HorizontalFacing::ALL {
+            for lit in [false, true] {
+                assert!(is_block_opaque(BlockState::furnace(facing, lit).id()));
+            }
+            for chest_type in ChestType::ALL {
+                assert!(is_block_opaque(BlockState::chest(facing, chest_type).id()));
+            }
         }
         assert!(is_block_opaque(STONE));
         assert!(is_block_opaque(LIGHT_BLOCK));
@@ -231,57 +270,79 @@ mod tests {
 
     #[test]
     fn spawn_surfaces_and_clearance_cover_all_registered_blocks() {
-        let valid_monster_surfaces = [
-            STONE,
-            DIRT,
-            GRASS,
-            STONE_BRICK,
-            COAL_ORE,
-            IRON_ORE,
-            FURNACE,
-            IRON_BLOCK,
-            CHEST,
-            LIGHT_BLOCK,
-            COBBLESTONE,
-            SMOOTH_STONE,
-            SAND,
-            GRAVEL,
-            OAK_LOG,
-            OAK_PLANKS,
-            BRICK,
-            WHITE_WOOL,
-            ROOF_TILE,
-            CLAY,
-            SNOW_BLOCK,
-            MOSSY_COBBLESTONE,
-            WORKBENCH,
-        ];
         for id in 0..=BLOCK_ID_MAX {
+            let kind = block_id(id);
+            let expected_monster = matches!(
+                kind,
+                Some(
+                    BlockId::Stone
+                        | BlockId::Dirt
+                        | BlockId::Grass
+                        | BlockId::StoneBrick
+                        | BlockId::CoalOre
+                        | BlockId::IronOre
+                        | BlockId::Furnace
+                        | BlockId::IronBlock
+                        | BlockId::Chest
+                        | BlockId::LightBlock
+                        | BlockId::Cobblestone
+                        | BlockId::SmoothStone
+                        | BlockId::Sand
+                        | BlockId::Gravel
+                        | BlockId::OakLog
+                        | BlockId::OakPlanks
+                        | BlockId::Brick
+                        | BlockId::WhiteWool
+                        | BlockId::RoofTile
+                        | BlockId::Clay
+                        | BlockId::SnowBlock
+                        | BlockId::MossyCobblestone
+                        | BlockId::Workbench
+                )
+            );
             assert_eq!(
                 is_monster_spawn_surface(id),
-                valid_monster_surfaces.contains(&id),
+                expected_monster,
                 "monster surface {id}"
             );
             assert_eq!(
                 is_animal_spawn_surface(id),
-                id == GRASS,
+                kind == Some(BlockId::Grass),
                 "animal surface {id}"
             );
             let expected_clearance = matches!(
-                id,
-                AIR | WHEAT_FIRST..=WHEAT_MATURE
-                    | POTATO_FIRST..=POTATO_MATURE
-                    | CARROT_FIRST..=CARROT_MATURE
-                    | TORCH_STANDING..=TORCH_WALL_NEG_Z
-                    | SHORT_GRASS
-                    | SNOW_LAYER_1..=SNOW_LAYER_4
-                    | SAPLING
+                kind,
+                Some(
+                    BlockId::Air
+                        | BlockId::Wheat
+                        | BlockId::Potato
+                        | BlockId::Carrot
+                        | BlockId::Torch
+                        | BlockId::ShortGrass
+                        | BlockId::SnowLayer
+                        | BlockId::Sapling
+                )
             );
             assert_eq!(
                 is_valid_mob_spawn_clearance(id),
                 expected_clearance,
                 "clearance {id}"
             );
+        }
+        for axis in Axis::ALL {
+            assert!(is_monster_spawn_surface(BlockState::oak_log(axis).id()));
+        }
+        for facing in HorizontalFacing::ALL {
+            for lit in [false, true] {
+                assert!(is_monster_spawn_surface(
+                    BlockState::furnace(facing, lit).id()
+                ));
+            }
+            for chest_type in ChestType::ALL {
+                assert!(is_monster_spawn_surface(
+                    BlockState::chest(facing, chest_type).id()
+                ));
+            }
         }
         assert!(!is_monster_spawn_surface(BEDROCK));
         assert!(!is_monster_spawn_surface(BARRIER));
