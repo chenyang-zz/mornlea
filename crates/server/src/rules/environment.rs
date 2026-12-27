@@ -1,4 +1,4 @@
-use domain::{Season, Weather, WorldState, WorldStateParts};
+use domain::{Dimension, Season, Weather, WorldState, WorldStateParts};
 
 use crate::core::contracts::{
     EnvironmentState, PhaseReport, RuleCall, RuleEffect, RulePhase, ServerError,
@@ -182,7 +182,11 @@ pub(crate) fn effective_day_phase_at(world_time: u64, offset: u16, season_offset
     )
 }
 
-pub(crate) fn ambient_temperature(environment: &EnvironmentState, y: f32) -> i8 {
+pub(crate) fn ambient_temperature(
+    environment: &EnvironmentState,
+    dimension: Dimension,
+    y: f32,
+) -> i8 {
     let phase = year_phase_at(environment.world_time, environment.season_offset);
     let angle = 2.0 * std::f64::consts::PI * phase;
     let effective = effective_day_phase_at(
@@ -190,11 +194,12 @@ pub(crate) fn ambient_temperature(environment: &EnvironmentState, y: f32) -> i8 
         environment.day_phase_offset,
         environment.season_offset,
     );
-    let precipitation = if environment.weather == Weather::Clear {
-        0.0
-    } else {
-        -4.0
-    };
+    let precipitation =
+        if environment.weather == Weather::Clear || !dimension.facts().allows_precipitation() {
+            0.0
+        } else {
+            -4.0
+        };
     let lapse = if y > 64.0 {
         -1.25 * f64::from(y - 64.0)
     } else {

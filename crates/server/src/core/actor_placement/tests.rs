@@ -645,6 +645,40 @@ fn empty_and_invalid_height_certificate() {
         assert_eq!(w.counts(), (0, 0, 1));
     }
 }
+
+#[test]
+fn depths_scan_clamps_to_logical_height_and_rejects_body_over_cap() {
+    let mut w = CountingWorld::default();
+    w.ready.insert(key(Dimension::DEPTHS, 0, 0), 9);
+    w.blocks
+        .insert((Dimension::DEPTHS, BlockPos::new(8, 124, 8)), 2);
+    assert_eq!(
+        scan_spawn_column(&Height(&w, 319), Dimension::DEPTHS, COL, 1.62).unwrap(),
+        ColumnSpawn {
+            ready: true,
+            site: Some(SpawnSite {
+                position: [8.5, 125.0, 8.5],
+                tier: SpawnTier::Dry
+            })
+        }
+    );
+    let trace = w.trace.borrow();
+    assert_eq!(trace[0], BlockPos::new(8, 126, 8));
+    assert!(trace.iter().all(|pos| pos.y() <= 126));
+
+    let mut w = CountingWorld::default();
+    w.ready.insert(key(Dimension::DEPTHS, 0, 0), 9);
+    w.blocks
+        .insert((Dimension::DEPTHS, BlockPos::new(8, 125, 8)), 2);
+    assert_eq!(
+        scan_spawn_column(&Height(&w, 126), Dimension::DEPTHS, COL, 1.62).unwrap(),
+        ColumnSpawn {
+            ready: true,
+            site: None
+        }
+    );
+}
+
 struct CertifiedWorld<'a>(&'a CountingWorld);
 impl PlacementWorld for CertifiedWorld<'_> {
     fn ready_revision(&self, k: ChunkKey) -> Option<u64> {

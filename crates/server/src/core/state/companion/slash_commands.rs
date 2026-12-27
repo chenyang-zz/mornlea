@@ -443,7 +443,7 @@ fn plan_travel(
         } => {
             let target_dim = explicit_dimension.unwrap_or(current_dim);
             let [x, y, z] = position.get();
-            if !fits_world_height([x, y, z]) {
+            if !fits_world_height(target_dim, [x, y, z]) {
                 return TravelPlan::Refused("Target position is out of bounds.");
             }
             let target_chunk = ChunkKey {

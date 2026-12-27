@@ -90,10 +90,12 @@ pub(crate) fn roll(seed: i64, tick: u64, dim: Dimension, pos: BlockPos, salt: u6
     hash
 }
 
-fn climate_base(env: &EnvironmentState) -> f64 {
+fn climate_base(env: &EnvironmentState, dim: Dimension) -> f64 {
     let year = year_phase_at(env.world_time, env.season_offset);
     let phase = effective_day_phase_at(env.world_time, env.day_phase_offset, env.season_offset);
-    let precip = if matches!(env.weather, Weather::Rain | Weather::Thunder) {
+    let precip = if dim.facts().allows_precipitation()
+        && matches!(env.weather, Weather::Rain | Weather::Thunder)
+    {
         -4.0
     } else {
         0.0
@@ -114,7 +116,7 @@ fn climate_at_base(base: f64, y: i32) -> f32 {
 
 #[cfg(test)]
 pub(crate) fn climate(env: &EnvironmentState, y: i32) -> f32 {
-    climate_at_base(climate_base(env), y)
+    climate_at_base(climate_base(env, Dimension::OVERWORLD), y)
 }
 
 fn write(ctx: &mut TickContext<'_>, old: BlockObservation, new: u16) -> bool {
@@ -127,9 +129,11 @@ fn write(ctx: &mut TickContext<'_>, old: BlockObservation, new: u16) -> bool {
 }
 
 fn sky(ctx: &TickContext<'_>, dim: Dimension, pos: BlockPos) -> bool {
-    ctx.read()
-        .highest_non_air(dim, pos.x(), pos.z())
-        .is_some_and(|top| top <= pos.y())
+    dim.facts().skylight().has_skylight()
+        && ctx
+            .read()
+            .highest_non_air(dim, pos.x(), pos.z())
+            .is_some_and(|top| top <= pos.y())
 }
 
 fn crop_family(block: u16) -> Option<(u16, u16)> {
@@ -224,16 +228,18 @@ fn settle_snow(
     block: u16,
     above: BlockPos,
 ) -> bool {
+    let height = dim.facts().height();
     let Some(support) = snow_support(block) else {
         return false;
     };
-    if pos.y() == 319 {
+    if above.y() >= height.logical_cap_y() {
         return false;
     }
     let Some(layer) = ctx.read().observation(dim, above) else {
         return false;
     };
     let can_accumulate = matches!(support, SnowSupport::Ground)
+        && dim.facts().allows_precipitation()
         && matches!(env.weather, Weather::Rain | Weather::Thunder);
     if is_snow_layer(layer.block) {
         let temp = climate_at_base(base_temp, above.y());
@@ -266,7 +272,9 @@ fn settle_grass(
     above: BlockPos,
 ) -> (bool, usize) {
     let pos = old.pos;
-    let above_block = if pos.y() >= 319 {
+    let height = dim.facts().height();
+    let above_outside_storage = !height.contains(above.y());
+    let above_block = if above_outside_storage {
         Some(AIR)
     } else {
         ctx.read().block(dim, above)
@@ -275,7 +283,7 @@ fn settle_grass(
         return (true, usize::from(write(ctx, old, DIRT)));
     }
     let mut applied = 0usize;
-    if above_block.is_some() && (pos.y() >= 319 || sky(ctx, dim, above)) {
+    if above_block.is_some() && (above_outside_storage || sky(ctx, dim, above)) {
         for attempt in 0..4u64 {
             let h = roll(
                 env.seed,
@@ -291,7 +299,7 @@ fn settle_grass(
             ) else {
                 continue;
             };
-            if !(-64..320).contains(&ty) {
+            if !height.contains_logical(ty) {
                 continue;
             }
             let Some(target_obs) = ctx.read().observation(dim, BlockPos::new(tx, ty, tz)) else {
@@ -300,7 +308,7 @@ fn settle_grass(
             if target_obs.block != DIRT {
                 continue;
             }
-            let target_above = if ty >= 319 {
+            let target_above = if !height.contains(ty + 1) {
                 Some(AIR)
             } else {
                 ctx.read().block(dim, BlockPos::new(tx, ty + 1, tz))
@@ -340,10 +348,13 @@ fn settle(
         );
     }
     if farmland::is_farmland(block) {
-        let (sky_exposed, temp_c) = if matches!(env.weather, Weather::Rain | Weather::Thunder) {
+        let height = dim.facts().height();
+        let raining = dim.facts().allows_precipitation()
+            && matches!(env.weather, Weather::Rain | Weather::Thunder);
+        let (sky_exposed, temp_c) = if raining {
             (
-                pos.y() >= 319 || sky(ctx, dim, above),
-                climate_at_base(base_temp, above.y().min(319)),
+                !height.contains(above.y()) || sky(ctx, dim, above),
+                climate_at_base(base_temp, above.y().min(height.logical_cap_y() - 1)),
             )
         } else {
             (false, 0.0)
@@ -359,7 +370,8 @@ fn settle(
         ));
     }
     if block == SAPLING {
-        if pos.y() > 311
+        // The engine's tallest oak adds eight cells above its root.
+        if pos.y() + 9 > dim.facts().height().logical_cap_y()
             || !ctx
                 .read()
                 .block(dim, below)
@@ -443,13 +455,18 @@ pub fn advance(ctx: &mut TickContext<'_>, active: &[ChunkKey]) -> Result<PhaseRe
         owned.dedup();
         Cow::Owned(owned)
     };
-    let snow_precip_active = matches!(env.weather, Weather::Rain | Weather::Thunder);
-    let base_temp = climate_base(&env);
+    let weather_precip = matches!(env.weather, Weather::Rain | Weather::Thunder);
     for &key in keys.as_ref() {
+        let facts = key.dimension.facts();
+        let height = facts.height();
+        let min_y = height.min_y();
+        let logical_cap_y = height.logical_cap_y();
+        let snow_precip_active = facts.allows_precipitation() && weather_precip;
+        let base_temp = climate_base(&env, key.dimension);
         let Some(mut mask) =
             ctx.read()
                 .random_tick_section_mask(key, snow_precip_active, |section| {
-                    let max_above_y = (-64 + (section as i32) * 16 + 16).min(319);
+                    let max_above_y = (min_y + (section as i32) * 16 + 16).min(logical_cap_y - 1);
                     climate_at_base(base_temp, max_above_y) <= 0.0
                 })
         else {
@@ -460,7 +477,7 @@ pub fn advance(ctx: &mut TickContext<'_>, active: &[ChunkKey]) -> Result<PhaseRe
             let section = mask.trailing_zeros() as u8;
             mask &= mask - 1;
             let section_hash = section_sample_hash(env.seed, env.next_tick, key, section);
-            let base_y = -64 + i32::from(section) * 16;
+            let base_y = min_y + i32::from(section) * 16;
             for attempt in 0..attempts {
                 let cell = sample_cell_at(section_hash, attempt);
                 let pos = BlockPos::new(
@@ -468,6 +485,9 @@ pub fn advance(ctx: &mut TickContext<'_>, active: &[ChunkKey]) -> Result<PhaseRe
                     base_y + i32::from(cell >> 8),
                     base_z + i32::from((cell >> 4) & 15),
                 );
+                if !height.contains_logical(pos.y()) {
+                    continue;
+                }
                 report.examined += 1;
                 report.applied += settle(ctx, &env, base_temp, key.dimension, pos);
             }

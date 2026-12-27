@@ -38,6 +38,7 @@ fn empty_chunk() -> Chunk {
 
 fn preload_chunks(
     ctx: &mut TickContext<'_>,
+    dimension: Dimension,
     min_c: i32,
     max_c: i32,
     mut paint: impl FnMut(&mut ReadyChunk),
@@ -45,7 +46,7 @@ fn preload_chunks(
     for cz in min_c..=max_c {
         for cx in min_c..=max_c {
             let key = ChunkKey {
-                dimension: Dimension::OVERWORLD,
+                dimension,
                 pos: ChunkPos::new(cx, cz),
             };
             let mut ready = ReadyChunk::try_new(key, 1, 1, empty_chunk()).expect("ready");
@@ -137,7 +138,7 @@ fn reference_block_light(
 fn can_see_sky_prunes_via_heightmap_and_distinguishes_glass_leaves_water_and_staged_writes() {
     let mut authority = test_authority();
     let mut ctx = TickContext::harness(&mut authority, TickBudget::full());
-    preload_chunks(&mut ctx, 0, 0, |chunk| {
+    preload_chunks(&mut ctx, Dimension::OVERWORLD, 0, 0, |chunk| {
         set_if_in_chunk(chunk, BlockPos::new(1, 64, 1), STONE);
         set_if_in_chunk(chunk, BlockPos::new(2, 70, 2), GLASS);
         set_if_in_chunk(chunk, BlockPos::new(3, 70, 3), LEAVES);
@@ -220,7 +221,7 @@ fn local_block_light_matches_reference_across_emitters_glass_water_walls_and_fas
     let mut ctx = TickContext::harness(&mut authority, TickBudget::full());
     let mut scratch = MobLightScratch::new();
 
-    preload_chunks(&mut ctx, -1, 1, |_| {});
+    preload_chunks(&mut ctx, Dimension::OVERWORLD, -1, 1, |_| {});
     assert_eq!(
         local_block_light(
             &ctx.read(),
@@ -234,7 +235,7 @@ fn local_block_light_matches_reference_across_emitters_glass_water_walls_and_fas
 
     let mut authority = test_authority();
     let mut ctx = TickContext::harness(&mut authority, TickBudget::full());
-    preload_chunks(&mut ctx, -1, 1, |chunk| {
+    preload_chunks(&mut ctx, Dimension::OVERWORLD, -1, 1, |chunk| {
         set_if_in_chunk(chunk, BlockPos::new(0, 64, 0), TORCH_STANDING);
         set_if_in_chunk(chunk, BlockPos::new(1, 64, 0), GLASS);
         set_if_in_chunk(chunk, BlockPos::new(-1, 64, 0), WATER_SOURCE);
@@ -335,7 +336,7 @@ fn local_sky_light_covers_open_sky_sealed_room_cave_mouth_and_canopies() {
 
     let mut authority = test_authority();
     let mut ctx = TickContext::harness(&mut authority, TickBudget::full());
-    preload_chunks(&mut ctx, -1, 1, |chunk| {
+    preload_chunks(&mut ctx, Dimension::OVERWORLD, -1, 1, |chunk| {
         for x in -15..=15 {
             for z in -15..=15 {
                 set_if_in_chunk(chunk, BlockPos::new(x, 63, z), STONE);
@@ -356,7 +357,7 @@ fn local_sky_light_covers_open_sky_sealed_room_cave_mouth_and_canopies() {
 
     let mut authority = test_authority();
     let mut ctx = TickContext::harness(&mut authority, TickBudget::full());
-    preload_chunks(&mut ctx, -1, 1, |chunk| {
+    preload_chunks(&mut ctx, Dimension::OVERWORLD, -1, 1, |chunk| {
         for x in -16..=15 {
             for z in -16..=15 {
                 set_if_in_chunk(chunk, BlockPos::new(x, 68, z), STONE);
@@ -376,7 +377,7 @@ fn local_sky_light_covers_open_sky_sealed_room_cave_mouth_and_canopies() {
 
     let mut authority = test_authority();
     let mut ctx = TickContext::harness(&mut authority, TickBudget::full());
-    preload_chunks(&mut ctx, -1, 1, |chunk| {
+    preload_chunks(&mut ctx, Dimension::OVERWORLD, -1, 1, |chunk| {
         for x in 0..=31 {
             for z in -16..=31 {
                 set_if_in_chunk(chunk, BlockPos::new(x, 68, z), STONE);
@@ -407,7 +408,7 @@ fn local_sky_light_covers_open_sky_sealed_room_cave_mouth_and_canopies() {
 
     let mut authority = test_authority();
     let mut ctx = TickContext::harness(&mut authority, TickBudget::full());
-    preload_chunks(&mut ctx, -1, 1, |chunk| {
+    preload_chunks(&mut ctx, Dimension::OVERWORLD, -1, 1, |chunk| {
         for x in -16..=15 {
             for z in -16..=15 {
                 set_if_in_chunk(chunk, BlockPos::new(x, 68, z), LEAVES);
@@ -441,6 +442,30 @@ fn local_sky_light_covers_open_sky_sealed_room_cave_mouth_and_canopies() {
             &mut scratch
         )
         .unwrap(),
+        0
+    );
+}
+
+#[test]
+fn depths_open_column_has_no_skylight_or_sky_light() {
+    let mut authority = test_authority();
+    let mut ctx = TickContext::harness(&mut authority, TickBudget::full());
+    let mut scratch = MobLightScratch::new();
+    for dimension in [Dimension::OVERWORLD, Dimension::DEPTHS] {
+        preload_chunks(&mut ctx, dimension, 0, 0, |chunk| {
+            set_if_in_chunk(chunk, BlockPos::new(1, 63, 1), STONE);
+        });
+    }
+    let view = ctx.read();
+    let open = BlockPos::new(1, 64, 1);
+    assert!(can_see_sky(&view, Dimension::OVERWORLD, open));
+    assert_eq!(
+        local_sky_light(&view, Dimension::OVERWORLD, open, &mut scratch).unwrap(),
+        15
+    );
+    assert!(!can_see_sky(&view, Dimension::DEPTHS, open));
+    assert_eq!(
+        local_sky_light(&view, Dimension::DEPTHS, open, &mut scratch).unwrap(),
         0
     );
 }

@@ -114,7 +114,11 @@ pub(super) fn regen_starvation(
     let (next_freeze, cold_damage) = {
         let view = ctx.read();
         let position = record.motion.position().get();
-        let ambient = crate::rules::environment::ambient_temperature(environment, position[1]);
+        let ambient = crate::rules::environment::ambient_temperature(
+            environment,
+            record.dimension,
+            position[1],
+        );
         let heat = nearby_heat_bonus_c(&view, record.dimension, position);
         let worn_armor = view
             .inventory(record.key)

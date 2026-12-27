@@ -83,7 +83,11 @@ pub(crate) fn project(
         weather: environment.weather,
         season: season_at(environment.world_time, environment.season_offset),
         season_progress: season_progress_at(environment.world_time, environment.season_offset),
-        temperature: ambient_temperature(environment, actor.motion.position().get()[1]),
+        temperature: ambient_temperature(
+            environment,
+            actor.dimension,
+            actor.motion.position().get()[1],
+        ),
     })
     .map_err(|_| ServerError::InvalidInput {
         field: "player_publication",
