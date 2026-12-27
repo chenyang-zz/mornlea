@@ -52,7 +52,6 @@ pub(crate) struct MornleaFeatureHost {
     pub(super) dev_mode: bool,
     pub(super) debug_overlay_open: bool,
     pub(super) hud_hidden: bool,
-    pub(super) third_person: bool,
     pub(super) disconnected_reason: Option<String>,
     #[base]
     base: Base<Node>,
@@ -81,7 +80,6 @@ impl INode for MornleaFeatureHost {
             dev_mode: false,
             debug_overlay_open: false,
             hud_hidden: false,
-            third_person: false,
             disconnected_reason: None,
             base,
         }
@@ -337,7 +335,7 @@ impl MornleaFeatureHost {
         self.last_frame_stamp = None;
         self.ui_mode = DesktopUiMode::Playing;
         self.debug_overlay_open = false;
-        self.reset_hud_view_state();
+        self.hud_hidden = false;
         self.disconnected_reason = None;
         if epoch.get() > 1 {
             let epoch_i64 = epoch.get() as i64;
@@ -431,7 +429,7 @@ impl MornleaFeatureHost {
     pub(crate) fn request_disconnect(&mut self) {
         self.ui_mode = DesktopUiMode::Playing;
         self.debug_overlay_open = false;
-        self.reset_hud_view_state();
+        self.hud_hidden = false;
         if self.rust_retiring {
             return;
         }
@@ -476,7 +474,7 @@ impl MornleaFeatureHost {
         self.terrain_stats = None;
         self.last_frame_stamp = None;
         self.ui_mode = DesktopUiMode::Playing;
-        self.reset_hud_view_state();
+        self.hud_hidden = false;
         for (feature_id, instance) in &mut self.instances {
             self.trace.push(format!("reset:{feature_id}:{epoch}"));
             instance.reset(epoch);

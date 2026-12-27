@@ -13,7 +13,7 @@ impl MornleaFeatureHost {
             self.trace.push(format!("deactivate:{feature_id}"));
             instance.deactivate_and_free();
         }
-        self.reset_hud_view_state();
+        self.hud_hidden = false;
         self.close_rust();
     }
 

@@ -1,5 +1,3 @@
-//! Registered item values and ordinary item-stack rules.
-
 use crate::identity::DomainError;
 
 pub const HOTBAR_SLOTS: usize = crate::HotbarSlot::COUNT as usize;

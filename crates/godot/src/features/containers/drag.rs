@@ -196,23 +196,10 @@ fn single_slot_action(slot: u8, primary: bool, shift: bool) -> MenuAction {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct ContainerClickState {
     last_left_click: Option<(u64, u8)>,
     drag: Option<ActiveDrag>,
-    skip_next_release: bool,
-}
-
-impl Default for ContainerClickState {
-    fn default() -> Self {
-        Self {
-            last_left_click: None,
-            drag: None,
-            // Match Horizon/vanilla AbstractContainerScreen: swallow a stray release
-            // from the click that opened or switched the screen.
-            skip_next_release: true,
-        }
-    }
 }
 
 impl ContainerClickState {
@@ -242,12 +229,10 @@ impl ContainerClickState {
         shift: bool,
         now_ms: u64,
     ) -> Option<MenuAction> {
-        self.skip_next_release = false;
         if self.drag.is_some() {
             return None;
         }
         if state.carried() == ItemStack::EMPTY {
-            self.skip_next_release = true;
             return match target {
                 HitTarget::Outside | HitTarget::Panel => {
                     self.last_left_click = None;
@@ -280,7 +265,6 @@ impl ContainerClickState {
         match target {
             HitTarget::Panel => {
                 self.last_left_click = None;
-                self.skip_next_release = true;
                 None
             }
             HitTarget::Outside => {
@@ -298,7 +282,6 @@ impl ContainerClickState {
                     });
                     if is_double {
                         self.last_left_click = None;
-                        self.skip_next_release = true;
                         return Some(MenuAction::PickupAll { slot });
                     }
                     self.last_left_click = Some((now_ms, slot));
@@ -350,10 +333,6 @@ impl ContainerClickState {
             .is_some_and(|drag| drag.button() != button)
         {
             self.reset();
-            return Vec::new();
-        }
-        if self.skip_next_release {
-            self.skip_next_release = false;
             return Vec::new();
         }
         let Some(drag) = self.drag.take() else {

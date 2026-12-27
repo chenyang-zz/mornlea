@@ -46,16 +46,10 @@ impl MornleaFeatureHost {
     }
 
     pub(crate) fn third_person(&self) -> bool {
-        self.third_person
-    }
-
-    pub(crate) fn set_third_person(&mut self, third_person: bool) {
-        self.third_person = third_person;
-    }
-
-    pub(super) fn reset_hud_view_state(&mut self) {
-        self.hud_hidden = false;
-        self.third_person = false;
+        self.instances.iter().any(|(_, instance)| match instance {
+            super::mounted::MountedFeature::PlayerView(pv) => pv.bind().is_third_person(),
+            _ => false,
+        })
     }
 
     pub(super) fn dispatch_tick(&mut self) {
@@ -114,7 +108,7 @@ impl MornleaFeatureHost {
             self.terrain_stats = None;
             self.ui_mode = DesktopUiMode::Playing;
             self.debug_overlay_open = false;
-            self.reset_hud_view_state();
+            self.hud_hidden = false;
             for (_, instance) in &mut self.instances {
                 if let super::mounted::MountedFeature::DesktopInput(input) = instance {
                     input.bind_mut().leave_scene_on_disconnect();

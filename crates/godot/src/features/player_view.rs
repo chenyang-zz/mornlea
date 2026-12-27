@@ -32,7 +32,6 @@ pub(crate) struct MornleaPlayerViewFeature {
     cached_epoch: Option<SessionEpoch>,
     cached_modal_ui_blocked: bool,
     cached_hud_hidden: bool,
-    published_third_person: Option<bool>,
     explicit_ui_blocked: bool,
     admitted: bool,
     last_body: Option<PlayerBodySample>,
@@ -57,7 +56,6 @@ impl INode for MornleaPlayerViewFeature {
             cached_epoch: None,
             cached_modal_ui_blocked: false,
             cached_hud_hidden: false,
-            published_third_person: None,
             explicit_ui_blocked: false,
             admitted: false,
             last_body: None,
@@ -101,8 +99,7 @@ impl INode for MornleaPlayerViewFeature {
             return;
         }
         if let Some(camera) = self.camera.as_mut() {
-            let third_person = !camera.bind_mut().cycle_perspective().is_first_person();
-            self.publish_third_person(third_person);
+            camera.bind_mut().cycle_perspective();
             self.mark_input_handled();
         }
     }
@@ -143,9 +140,6 @@ impl INode for MornleaPlayerViewFeature {
             .camera
             .as_ref()
             .is_some_and(|cam| cam.bind().perspective().is_first_person());
-        if self.published_third_person != Some(!first_person) {
-            self.publish_third_person(!first_person);
-        }
         self.viewmodel.update(
             delta as f32,
             self.admitted,
@@ -193,12 +187,10 @@ impl MornleaPlayerViewFeature {
     #[func]
     fn reset_feature(&mut self, epoch: i64) {
         self.reset(epoch);
-        self.publish_third_person(false);
     }
 
     #[func]
     fn deactivate_feature(&mut self) {
-        self.publish_third_person(false);
         self.deactivate();
     }
 
@@ -247,7 +239,6 @@ impl MornleaPlayerViewFeature {
         self.last_body = None;
         self.mining_active = false;
         self.cached_hud_hidden = false;
-        self.published_third_person = None;
         camera.bind_mut().activate()?;
         overlay.bind_mut().reset();
         self.target_outline.hide();
@@ -262,7 +253,6 @@ impl MornleaPlayerViewFeature {
         self.mining_active = false;
         self.cached_modal_ui_blocked = false;
         self.cached_hud_hidden = false;
-        self.published_third_person = None;
         if let Some(camera) = self.camera.as_mut() {
             camera.bind_mut().reset();
         }
@@ -279,7 +269,6 @@ impl MornleaPlayerViewFeature {
         self.mining_active = false;
         self.cached_modal_ui_blocked = false;
         self.cached_hud_hidden = false;
-        self.published_third_person = None;
         self.cached_token = None;
         self.cached_epoch = None;
         if let Some(overlay) = self.overlay.as_mut() {
@@ -354,9 +343,6 @@ impl MornleaPlayerViewFeature {
                 })?;
         let first_person = camera.bind().perspective().is_first_person();
         overlay.bind_mut().apply_frame(frame);
-        if self.published_third_person != Some(!first_person) {
-            self.published_third_person = None;
-        }
 
         let visuals_hidden = self.visuals_hidden();
         self.last_body = body;
@@ -376,22 +362,14 @@ impl MornleaPlayerViewFeature {
         Ok(())
     }
 
-    fn visuals_hidden(&self) -> bool {
-        self.explicit_ui_blocked || self.cached_modal_ui_blocked || self.cached_hud_hidden
+    pub(crate) fn is_third_person(&self) -> bool {
+        self.camera
+            .as_ref()
+            .is_some_and(|cam| !cam.bind().perspective().is_first_person())
     }
 
-    // Only called from input/process/GDScript hooks when MornleaFeatureHost is not mutably borrowed.
-    fn publish_third_person(&mut self, third_person: bool) {
-        if self.host.is_none() {
-            self.host = self
-                .base()
-                .get_parent()
-                .and_then(|parent| parent.try_cast::<MornleaFeatureHost>().ok());
-        }
-        if let Some(host) = self.host.as_mut() {
-            host.bind_mut().set_third_person(third_person);
-            self.published_third_person = Some(third_person);
-        }
+    fn visuals_hidden(&self) -> bool {
+        self.explicit_ui_blocked || self.cached_modal_ui_blocked || self.cached_hud_hidden
     }
 
     fn refresh_host_state(&mut self) {
