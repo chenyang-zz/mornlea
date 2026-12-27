@@ -652,3 +652,49 @@ fn overworld_chunk_matches_pointwise_determinism_and_order_independence() {
     }
     assert!(saw_cave_air && saw_lava);
 }
+
+#[test]
+fn overworld_extreme_boundary_chunks_generate_without_wraparound_and_match_pointwise() {
+    let params = overworld_params(42, true);
+    let m = params.materials;
+    let min_chunk = i32::MIN >> SECTION_SHIFT;
+    let max_chunk = i32::MAX >> SECTION_SHIFT;
+    let mut dense = vec![0u16; CHUNK_VOLUME];
+
+    for (cx, cz) in [
+        (min_chunk, 0),
+        (0, min_chunk),
+        (max_chunk, 0),
+        (0, max_chunk),
+        (min_chunk, min_chunk),
+        (max_chunk, max_chunk),
+    ] {
+        params.generate_chunk(cx, cz, &mut dense);
+        let base_x = cx.wrapping_shl(SECTION_SHIFT);
+        let base_z = cz.wrapping_shl(SECTION_SHIFT);
+        for lz in [0, 4, 5, 15] {
+            for lx in [0, 4, 5, 15] {
+                let wx = base_x.wrapping_add(lx);
+                let wz = base_z.wrapping_add(lz);
+                assert_eq!(
+                    dense[dense_index(lx, WORLD_MIN_Y, lz)],
+                    m.bedrock,
+                    "bedrock broken at extreme chunk ({cx},{cz}) ({wx},{wz})"
+                );
+                let height = params.height_at(wx, wz);
+                for y in (WORLD_MIN_Y..=96)
+                    .chain((height - 2).max(WORLD_MIN_Y)..=(height + 2).min(WORLD_MAX_Y - 1))
+                {
+                    assert_eq!(
+                        dense[dense_index(lx, y, lz)],
+                        params.base_block_at(wx, y, wz),
+                        "extreme boundary mismatch at chunk=({cx},{cz}) pos=({wx},{y},{wz})"
+                    );
+                }
+            }
+        }
+    }
+
+    params.generate_chunk(i32::MIN, i32::MAX, &mut dense);
+    assert_eq!(dense[dense_index(0, WORLD_MIN_Y, 0)], m.bedrock);
+}
