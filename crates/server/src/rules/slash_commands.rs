@@ -21,7 +21,7 @@ const MAX_HORIZONTAL_COORD: f32 = 30_000_000.0;
 const MIN_TELEPORT_Y: f32 = -64.0;
 const MAX_TELEPORT_Y: f32 = 320.0;
 
-pub(crate) const HELP_TEXT: &str = "Commands: /help | /time set <day|noon|night|midnight|ticks> | /time query | /weather <clear|rain|thunder> | /difficulty <peaceful|normal|hard> | /give <item> [count] | /tp <x> <y> <z>";
+pub(crate) const HELP_TEXT: &str = "Commands: /help | /time set <day|noon|night|midnight|ticks> | /time query | /weather <clear|rain|thunder> | /difficulty [peaceful|easy|normal|hard] | /give <item> [count] | /tp <x> <y> <z>";
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum SlashCommand {
@@ -29,6 +29,7 @@ pub(crate) enum SlashCommand {
     TimeSet(u64),
     TimeQuery,
     Weather(Weather),
+    DifficultyQuery,
     Difficulty(SurvivalDifficulty),
     Give(ItemStack),
     Teleport(FiniteVec3),
@@ -36,7 +37,7 @@ pub(crate) enum SlashCommand {
 
 impl SlashCommand {
     pub(crate) fn requires_operator(self) -> bool {
-        !matches!(self, Self::Help | Self::TimeQuery)
+        !matches!(self, Self::Help | Self::TimeQuery | Self::DifficultyQuery)
     }
 
     pub(crate) fn requires_alive_actor(self) -> bool {
@@ -161,14 +162,17 @@ fn parse_weather(args: &[&str]) -> Result<SlashCommand, &'static str> {
 }
 
 fn parse_difficulty(args: &[&str]) -> Result<SlashCommand, &'static str> {
-    let [level] = args else {
-        return Err("Usage: /difficulty <peaceful|normal|hard>");
-    };
-    match level.to_ascii_lowercase().as_str() {
-        "peaceful" => Ok(SlashCommand::Difficulty(SurvivalDifficulty::Peaceful)),
-        "normal" => Ok(SlashCommand::Difficulty(SurvivalDifficulty::Normal)),
-        "hard" => Ok(SlashCommand::Difficulty(SurvivalDifficulty::Hard)),
-        _ => Err("Usage: /difficulty <peaceful|normal|hard>"),
+    const USAGE: &str = "Usage: /difficulty [peaceful|easy|normal|hard]";
+    match args {
+        [] => Ok(SlashCommand::DifficultyQuery),
+        [level] => match level.to_ascii_lowercase().as_str() {
+            "peaceful" => Ok(SlashCommand::Difficulty(SurvivalDifficulty::Peaceful)),
+            "easy" => Ok(SlashCommand::Difficulty(SurvivalDifficulty::Easy)),
+            "normal" => Ok(SlashCommand::Difficulty(SurvivalDifficulty::Normal)),
+            "hard" => Ok(SlashCommand::Difficulty(SurvivalDifficulty::Hard)),
+            _ => Err(USAGE),
+        },
+        _ => Err(USAGE),
     }
 }
 

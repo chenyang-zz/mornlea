@@ -1,5 +1,15 @@
 use super::*;
 
+fn difficulty_label(difficulty: crate::rules::player_survival::SurvivalDifficulty) -> &'static str {
+    use crate::rules::player_survival::SurvivalDifficulty;
+    match difficulty {
+        SurvivalDifficulty::Peaceful => "peaceful",
+        SurvivalDifficulty::Easy => "easy",
+        SurvivalDifficulty::Normal => "normal",
+        SurvivalDifficulty::Hard => "hard",
+    }
+}
+
 impl AuthorityState {
     pub(super) fn execute_slash_command(
         &mut self,
@@ -57,18 +67,29 @@ impl AuthorityState {
                 };
                 SlashOutcome::broadcast(format!("Weather set to {label}."))
             }
+            SlashCommand::DifficultyQuery => {
+                let wire = self
+                    .residents
+                    .environment
+                    .as_ref()
+                    .map(|env| env.difficulty)
+                    .unwrap_or_else(|| {
+                        self.initial_environment(RuleTunables::source_defaults())
+                            .difficulty
+                    });
+                let difficulty = crate::rules::player_survival::SurvivalDifficulty::from_wire(wire)
+                    .unwrap_or(crate::rules::player_survival::SurvivalDifficulty::Normal);
+                SlashOutcome::reply(format!("Difficulty is {}.", difficulty_label(difficulty)))
+            }
             SlashCommand::Difficulty(difficulty) => {
                 let initial = self.initial_environment(RuleTunables::source_defaults());
                 let env = self.residents.environment.get_or_insert(initial);
                 env.difficulty = difficulty.to_wire();
                 self.metadata.difficulty = difficulty.to_wire();
-                let label = match difficulty {
-                    crate::rules::player_survival::SurvivalDifficulty::Peaceful => "peaceful",
-                    crate::rules::player_survival::SurvivalDifficulty::Easy => "easy",
-                    crate::rules::player_survival::SurvivalDifficulty::Normal => "normal",
-                    crate::rules::player_survival::SurvivalDifficulty::Hard => "hard",
-                };
-                SlashOutcome::broadcast(format!("Difficulty set to {label}."))
+                SlashOutcome::broadcast(format!(
+                    "Difficulty set to {}.",
+                    difficulty_label(difficulty)
+                ))
             }
             SlashCommand::Give(stack) => {
                 let actor = ActorKey::Player(session);
