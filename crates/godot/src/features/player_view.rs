@@ -31,6 +31,7 @@ pub(crate) struct MornleaPlayerViewFeature {
     cached_token: Option<CoreTokenValue>,
     cached_epoch: Option<SessionEpoch>,
     cached_modal_ui_blocked: bool,
+    cached_hud_hidden: bool,
     explicit_ui_blocked: bool,
     admitted: bool,
     last_body: Option<PlayerBodySample>,
@@ -54,6 +55,7 @@ impl INode for MornleaPlayerViewFeature {
             cached_token: None,
             cached_epoch: None,
             cached_modal_ui_blocked: false,
+            cached_hud_hidden: false,
             explicit_ui_blocked: false,
             admitted: false,
             last_body: None,
@@ -104,7 +106,7 @@ impl INode for MornleaPlayerViewFeature {
 
     fn process(&mut self, delta: f64) {
         self.refresh_host_state();
-        let ui_blocked = self.effective_ui_blocked();
+        let visuals_hidden = self.visuals_hidden();
         let (live_look, primary_active, eating_active, swing_counter) = self.read_input_signals();
         if swing_counter != self.last_swing_counter {
             self.last_swing_counter = swing_counter;
@@ -129,7 +131,7 @@ impl INode for MornleaPlayerViewFeature {
                         query_pullback(&bridge, handles, eye, dir, max)
                     });
             }
-            self.update_target_outline(sample.yaw, sample.pitch, ui_blocked);
+            self.update_target_outline(sample.yaw, sample.pitch, visuals_hidden);
         } else {
             self.target_outline.hide();
         }
@@ -142,7 +144,7 @@ impl INode for MornleaPlayerViewFeature {
             delta as f32,
             self.admitted,
             first_person,
-            ui_blocked,
+            visuals_hidden,
             primary_active || self.mining_active,
             eating_active,
         );
@@ -236,6 +238,7 @@ impl MornleaPlayerViewFeature {
         self.admitted = false;
         self.last_body = None;
         self.mining_active = false;
+        self.cached_hud_hidden = false;
         camera.bind_mut().activate()?;
         overlay.bind_mut().reset();
         self.target_outline.hide();
@@ -249,6 +252,7 @@ impl MornleaPlayerViewFeature {
         self.last_body = None;
         self.mining_active = false;
         self.cached_modal_ui_blocked = false;
+        self.cached_hud_hidden = false;
         if let Some(camera) = self.camera.as_mut() {
             camera.bind_mut().reset();
         }
@@ -264,6 +268,7 @@ impl MornleaPlayerViewFeature {
         self.last_body = None;
         self.mining_active = false;
         self.cached_modal_ui_blocked = false;
+        self.cached_hud_hidden = false;
         self.cached_token = None;
         self.cached_epoch = None;
         if let Some(overlay) = self.overlay.as_mut() {
@@ -339,10 +344,10 @@ impl MornleaPlayerViewFeature {
         let first_person = camera.bind().perspective().is_first_person();
         overlay.bind_mut().apply_frame(frame);
 
-        let ui_blocked = self.effective_ui_blocked();
+        let visuals_hidden = self.visuals_hidden();
         self.last_body = body;
         if let Some(sample) = body {
-            self.update_target_outline(sample.yaw, sample.pitch, ui_blocked);
+            self.update_target_outline(sample.yaw, sample.pitch, visuals_hidden);
         } else {
             self.target_outline.hide();
         }
@@ -350,15 +355,21 @@ impl MornleaPlayerViewFeature {
             0.0,
             admitted,
             first_person,
-            ui_blocked,
+            visuals_hidden,
             primary_active || self.mining_active,
             eating_active,
         );
         Ok(())
     }
 
-    fn effective_ui_blocked(&self) -> bool {
-        self.explicit_ui_blocked || self.cached_modal_ui_blocked
+    pub(crate) fn is_third_person(&self) -> bool {
+        self.camera
+            .as_ref()
+            .is_some_and(|cam| !cam.bind().perspective().is_first_person())
+    }
+
+    fn visuals_hidden(&self) -> bool {
+        self.explicit_ui_blocked || self.cached_modal_ui_blocked || self.cached_hud_hidden
     }
 
     fn refresh_host_state(&mut self) {
@@ -373,6 +384,7 @@ impl MornleaPlayerViewFeature {
         };
         let guard = host.bind();
         self.cached_modal_ui_blocked = guard.ui_mode().blocks_world_input();
+        self.cached_hud_hidden = guard.hud_hidden();
         if let Some((_, token, epoch)) = guard.session_handles() {
             self.cached_token = Some(token);
             self.cached_epoch = Some(epoch);

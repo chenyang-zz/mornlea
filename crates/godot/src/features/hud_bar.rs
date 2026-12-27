@@ -2,15 +2,23 @@ use ::client::contracts::FamilyOperation;
 use ::client::presentation::frame::{FamilyRecords, PresentationFrame};
 use ::client::presentation::{InventoryUiView, WorldUiView};
 use domain::items::{HOTBAR_SLOTS, ItemStack};
-use godot::classes::{Control, IControl, Node};
+use godot::classes::{Control, IControl, InputEvent, Node};
 use godot::prelude::*;
 
 use crate::host::feature_host::MornleaFeatureHost;
-use crate::hud::MornleaHud;
 use crate::hud::atlas::item_name;
 use crate::hud::model::{Hotbar, Label as HudLabel, Survival};
+use crate::hud::{LiveHudExtras, MornleaHud, UnderwaterTracker};
 
 use super::frame_admitted;
+
+fn dict_get<T: godot::meta::FromGodot>(dict: &VarDictionary, key: &str) -> Option<T> {
+    dict.get(key)?.try_to::<T>().ok()
+}
+
+fn dict_str(dict: &VarDictionary, key: &str) -> Option<String> {
+    dict_get::<GString>(dict, key).map(|s| s.to_string())
+}
 
 pub(crate) fn hotbar_from_inventory(state: &domain::InventoryState) -> Option<Hotbar> {
     let selected = usize::from(state.selected().get());
@@ -19,16 +27,15 @@ pub(crate) fn hotbar_from_inventory(state: &domain::InventoryState) -> Option<Ho
     }
     let mut slots = [ItemStack::EMPTY; HOTBAR_SLOTS];
     slots.copy_from_slice(state.hotbar());
-    let selected_name = HudLabel::from_str(item_name(slots[selected].item()));
     Some(Hotbar {
         selected,
-        selected_name,
+        selected_name: HudLabel::from_str(item_name(slots[selected].item())),
         slots,
     })
 }
 
 #[derive(GodotClass)]
-#[class(base=Control)]
+#[class(base=Control, init)]
 pub(crate) struct MornleaHudBar {
     canvas: Option<Gd<MornleaHud>>,
     host: Option<Gd<Node>>,
@@ -38,50 +45,66 @@ pub(crate) struct MornleaHudBar {
     container_open: bool,
     host_blocked: bool,
     canvas_blocked: Option<bool>,
-    #[base]
+    underwater: UnderwaterTracker,
+    live_extras: LiveHudExtras,
     base: Base<Control>,
 }
 
 #[godot_api]
 impl IControl for MornleaHudBar {
-    fn init(base: Base<Control>) -> Self {
-        Self {
-            canvas: None,
-            host: None,
-            active: false,
-            admitted: false,
-            blocked: false,
-            container_open: false,
-            host_blocked: false,
-            canvas_blocked: None,
-            base,
-        }
-    }
-
     fn ready(&mut self) {
         self.canvas = self.base().try_get_node_as::<MornleaHud>("Canvas");
         self.base_mut().set_process(false);
+    }
+
+    fn input(&mut self, event: Gd<InputEvent>) {
+        if !self.active
+            || !self.admitted
+            || event.is_echo()
+            || !event.is_action_pressed("toggle_hud")
+        {
+            return;
+        }
+        let Some(mut host) = self.feature_host() else {
+            return;
+        };
+        self.set_host_blocked(host.bind().ui_mode().blocks_hud_hotbar());
+        if self.blocked || self.container_open || self.host_blocked {
+            return;
+        }
+        let (third_person, hide_hud) = {
+            let mut guard = host.bind_mut();
+            let hidden = guard.toggle_hud_hidden();
+            (guard.third_person(), hidden)
+        };
+        self.sync_extras(third_person, hide_hud);
+        if let Some(mut viewport) = self.base().get_viewport() {
+            viewport.set_input_as_handled();
+        }
     }
 
     fn process(&mut self, _delta: f64) {
         if !self.active {
             return;
         }
-        let next = self.host_blocks_hotbar();
-        if next != self.host_blocked {
-            self.host_blocked = next;
-            self.sync_blocked();
+        let host_state = self.feature_host().map(|host| {
+            let guard = host.bind();
+            (
+                guard.ui_mode().blocks_hud_hotbar(),
+                guard.third_person(),
+                guard.hud_hidden(),
+            )
+        });
+        self.set_host_blocked(host_state.is_some_and(|(b, _, _)| b));
+        if self.admitted
+            && let Some((_, third_person, hide_hud)) = host_state
+        {
+            self.sync_extras(third_person, hide_hud);
         }
     }
 
     fn exit_tree(&mut self) {
-        self.active = false;
-        self.blocked = false;
-        self.host_blocked = false;
-        self.base_mut().set_process(false);
-        self.clear();
-        self.sync_blocked();
-        self.host = None;
+        self.deactivate();
         self.canvas = None;
     }
 }
@@ -99,10 +122,9 @@ impl MornleaHudBar {
 
     #[func]
     fn bind_host(&mut self, _services_path: GString) -> GString {
-        match self.bind_parent_host() {
-            Ok(()) => GString::new(),
-            Err(err) => GString::from(err),
-        }
+        self.bind_parent_host()
+            .err()
+            .map_or_else(GString::new, GString::from)
     }
 
     #[func]
@@ -129,11 +151,10 @@ impl MornleaHudBar {
 
     #[func]
     fn request_slot(&mut self, slot: i64) {
-        let host_blocked = self.host_blocks_hotbar();
-        if host_blocked != self.host_blocked {
-            self.host_blocked = host_blocked;
-            self.sync_blocked();
-        }
+        let blocked = self
+            .feature_host()
+            .is_some_and(|h| h.bind().ui_mode().blocks_hud_hotbar());
+        self.set_host_blocked(blocked);
         let queued = self.active
             && self.admitted
             && !self.blocked
@@ -147,10 +168,9 @@ impl MornleaHudBar {
 
     #[func]
     fn on_bubble_popped(&mut self, volume: f64, pitch: f64) {
-        if !self.active || !self.admitted {
-            return;
-        }
-        if let Some(host) = self.host.as_mut()
+        if self.active
+            && self.admitted
+            && let Some(host) = self.host.as_mut()
             && host.has_method("play_bubble_pop")
         {
             host.call_deferred(
@@ -162,113 +182,66 @@ impl MornleaHudBar {
 
     #[func]
     fn apply_typed_frame(&mut self, frame: VarDictionary) {
-        if !self.active || self.canvas.is_none() {
-            return;
-        }
-        let Some(families) = frame
-            .get("families")
-            .and_then(|v| v.try_to::<VarArray>().ok())
+        let Some(families) = (self.active && self.canvas.is_some())
+            .then(|| dict_get::<VarArray>(&frame, "families"))
+            .flatten()
         else {
             return;
         };
-        let mut admitted = false;
-        let mut container = self.container_open;
-        let mut patch: Option<VarDictionary> = None;
+        let (mut admitted, mut container, mut patch) = (false, self.container_open, None);
         for entry in families.iter_shared() {
-            let Ok(family) = entry.try_to::<VarDictionary>() else {
-                continue;
-            };
-            let name = family
-                .get("key")
-                .and_then(|v| v.try_to::<VarDictionary>().ok())
-                .and_then(|k| k.get("logical_name"))
-                .and_then(|v| v.try_to::<GString>().ok())
-                .map(|s| s.to_string());
-            let Some(records) = family
-                .get("records")
-                .and_then(|v| v.try_to::<VarArray>().ok())
-            else {
-                continue;
-            };
-            if name.as_deref() == Some("session") && records.len() == 1 {
-                if let Ok(session) = records.at(0).try_to::<VarDictionary>() {
-                    let phase = session
-                        .get("phase")
-                        .and_then(|v| v.try_to::<GString>().ok())
-                        .map(|s| s.to_string());
-                    let terminal_nil = session.get("terminal").is_none_or(|v| v.is_nil());
-                    admitted = phase.as_deref() == Some("Admitted") && terminal_nil;
-                }
-                continue;
-            }
-            let Some(family_name) = name.as_deref() else {
-                continue;
-            };
-            if !matches!(family_name, "inventory-ui" | "world-ui") {
-                continue;
-            }
-            for item in records.iter_shared() {
-                let Ok(record) = item.try_to::<VarDictionary>() else {
-                    continue;
-                };
-                let Some(view) = record
-                    .get("view")
-                    .and_then(|v| v.try_to::<VarDictionary>().ok())
-                else {
-                    continue;
-                };
-                let tag = view
-                    .get("tag")
-                    .and_then(|v| v.try_to::<GString>().ok())
-                    .map(|s| s.to_string());
-                let operation = record
-                    .get("header")
-                    .and_then(|v| v.try_to::<VarDictionary>().ok())
-                    .and_then(|h| h.get("operation"))
-                    .and_then(|v| v.try_to::<GString>().ok())
-                    .map(|s| s.to_string());
-                let Some(tag_str) = tag.as_deref() else {
-                    continue;
-                };
-                if family_name == "inventory-ui"
-                    && matches!(tag_str, "Chest" | "Furnace" | "Closed")
-                {
-                    container = tag_str != "Closed" && operation.as_deref() == Some("Upsert");
-                }
-                if !((family_name == "inventory-ui" && tag_str == "Inventory")
-                    || (family_name == "world-ui" && tag_str == "Survival"))
-                {
+            if let Ok(family) = entry.try_to::<VarDictionary>()
+                && let Some(name) = dict_get::<VarDictionary>(&family, "key")
+                    .and_then(|k| dict_str(&k, "logical_name"))
+                && let Some(records) = dict_get::<VarArray>(&family, "records")
+            {
+                if name == "session" && records.len() == 1 {
+                    if let Ok(s) = records.at(0).try_to::<VarDictionary>() {
+                        admitted = dict_str(&s, "phase").as_deref() == Some("Admitted")
+                            && s.get("terminal").is_none_or(|v| v.is_nil());
+                    }
                     continue;
                 }
-                let dict = patch.get_or_insert_with(VarDictionary::new);
-                let value = if operation.as_deref() == Some("Remove") {
-                    VarDictionary::new().to_variant()
-                } else {
-                    view.get("value").unwrap_or_else(Variant::nil)
-                };
-                dict.set(tag_str.to_ascii_lowercase().as_str(), &value);
+                for item in records.iter_shared() {
+                    if let Ok(rec) = item.try_to::<VarDictionary>()
+                        && let Some(view) = dict_get::<VarDictionary>(&rec, "view")
+                        && let Some(tag) = dict_str(&view, "tag")
+                    {
+                        let op = dict_get::<VarDictionary>(&rec, "header")
+                            .and_then(|h| dict_str(&h, "operation"));
+                        match (name.as_str(), tag.as_str()) {
+                            ("inventory-ui", "Chest" | "Furnace") => {
+                                container = op.as_deref() == Some("Upsert")
+                            }
+                            ("inventory-ui", "Closed") => container = false,
+                            ("inventory-ui", "Inventory") | ("world-ui", "Survival") => {
+                                let val = if op.as_deref() == Some("Remove") {
+                                    VarDictionary::new().to_variant()
+                                } else {
+                                    view.get("value").unwrap_or_else(Variant::nil)
+                                };
+                                patch
+                                    .get_or_insert_with(VarDictionary::new)
+                                    .set(tag.to_ascii_lowercase().as_str(), &val);
+                            }
+                            _ => {}
+                        }
+                    }
+                }
             }
         }
-        if !admitted {
-            if self.admitted {
-                self.clear();
-            }
+        if !self.accept_admitted(admitted, container) {
             return;
         }
-        if !self.admitted || container != self.container_open {
-            self.container_open = container;
-            self.sync_blocked();
-        }
-        if let Some(patch) = patch {
-            let applied = self.canvas.as_mut().is_some_and(|c| {
+        if let Some(patch) = patch
+            && !self.canvas.as_mut().is_some_and(|c| {
                 c.call("apply_hud", &[patch.to_variant()])
                     .try_to::<bool>()
                     .unwrap_or(false)
-            });
-            if !applied {
-                self.clear();
-                return;
-            }
+            })
+        {
+            self.clear();
+            return;
         }
         self.admitted = true;
     }
@@ -276,18 +249,15 @@ impl MornleaHudBar {
 
 impl MornleaHudBar {
     pub(crate) fn bind_parent_host(&mut self) -> Result<(), &'static str> {
-        let Some(host) = self.base().get_parent() else {
-            return Err("HUD selection handler unavailable");
-        };
-        if !host.has_method("select_hotbar") {
-            return Err("HUD selection handler unavailable");
-        }
-        let Some(canvas) = self.canvas.as_ref() else {
-            return Err("HUD atlas unavailable");
-        };
-        if !canvas.bind().assets_ready_typed() {
-            return Err("HUD atlas unavailable");
-        }
+        let host = self
+            .base()
+            .get_parent()
+            .filter(|h| h.has_method("select_hotbar"))
+            .ok_or("HUD selection handler unavailable")?;
+        self.canvas
+            .as_ref()
+            .filter(|c| c.bind().assets_ready_typed())
+            .ok_or("HUD atlas unavailable")?;
         self.host = Some(host);
         Ok(())
     }
@@ -302,16 +272,12 @@ impl MornleaHudBar {
         self.blocked = false;
         self.host_blocked = false;
         self.clear();
-        self.sync_blocked();
     }
 
     pub(crate) fn deactivate(&mut self) {
         self.active = false;
-        self.blocked = false;
-        self.host_blocked = false;
         self.base_mut().set_process(false);
-        self.clear();
-        self.sync_blocked();
+        self.reset();
         self.host = None;
     }
 
@@ -320,14 +286,10 @@ impl MornleaHudBar {
             return;
         }
         if !frame_admitted(frame) {
-            if self.admitted {
-                self.clear();
-            }
+            self.accept_admitted(false, false);
             return;
         }
-        let mut container = self.container_open;
-        let mut inventory: Option<Option<Hotbar>> = None;
-        let mut survival: Option<Option<Survival>> = None;
+        let (mut container, mut inventory, mut survival) = (self.container_open, None, None);
         for family in frame.families() {
             match family.records() {
                 FamilyRecords::InventoryUi(records) => {
@@ -335,36 +297,33 @@ impl MornleaHudBar {
                         let upsert = record.header().operation() == FamilyOperation::Upsert;
                         match record.view() {
                             InventoryUiView::Chest(_) | InventoryUiView::Furnace(_) => {
-                                container = upsert;
+                                container = upsert
                             }
-                            InventoryUiView::Closed(_) => {
-                                container = false;
-                            }
-                            InventoryUiView::Inventory(state) => {
-                                if upsert {
-                                    if let Some(bar) = hotbar_from_inventory(state) {
-                                        inventory = Some(Some(bar));
-                                    }
-                                } else {
-                                    inventory = Some(None);
+                            InventoryUiView::Closed(_) => container = false,
+                            InventoryUiView::Inventory(state) if upsert => {
+                                if let Some(bar) = hotbar_from_inventory(state) {
+                                    inventory = Some(Some(bar));
                                 }
                             }
+                            InventoryUiView::Inventory(_) => inventory = Some(None),
                             InventoryUiView::Crafting(_) | InventoryUiView::Rejected(_) => {}
                         }
                     }
                 }
                 FamilyRecords::WorldUi(records) => {
                     for record in records {
-                        if let WorldUiView::Survival(state) = record.view() {
+                        if let WorldUiView::Survival(s) = record.view() {
                             if record.header().operation() == FamilyOperation::Upsert {
+                                self.underwater.observe(s.oxygen());
                                 survival = Some(Some(Survival {
-                                    health: state.health(),
-                                    hunger: state.hunger(),
-                                    oxygen: state.oxygen(),
-                                    armor: state.armor_points(),
-                                    saturation_zero: state.saturation_zero(),
+                                    health: s.health(),
+                                    hunger: s.hunger(),
+                                    oxygen: s.oxygen(),
+                                    armor: s.armor_points(),
+                                    saturation_zero: s.saturation_zero(),
                                 }));
                             } else {
+                                self.underwater.reset();
                                 survival = Some(None);
                             }
                         }
@@ -373,42 +332,83 @@ impl MornleaHudBar {
                 _ => {}
             }
         }
-        if !self.admitted || container != self.container_open {
-            self.container_open = container;
-            self.sync_blocked();
-        }
-        if (inventory.is_some() || survival.is_some())
+        self.accept_admitted(true, container);
+        let next = LiveHudExtras {
+            underwater: self.underwater.is_underwater(),
+            ..self.live_extras
+        };
+        let extras = (next != self.live_extras).then_some(next);
+        if (inventory.is_some() || survival.is_some() || extras.is_some())
             && let Some(canvas) = self.canvas.as_mut()
-            && !MornleaHud::apply_rust_patch(canvas, inventory, survival)
         {
-            self.clear();
-            return;
+            if !MornleaHud::apply_rust_patch(canvas, inventory, survival, extras) {
+                self.clear();
+                return;
+            }
+            if let Some(applied) = extras {
+                self.live_extras = applied;
+            }
         }
         self.admitted = true;
     }
 
-    fn forward_select_hotbar(&mut self, slot: i64) -> bool {
-        let Some(host) = self.host.as_mut() else {
-            return false;
-        };
-        if let Ok(mut feature_host) = host.clone().try_cast::<MornleaFeatureHost>() {
-            return feature_host.bind_mut().select_hotbar_typed(slot);
-        }
-        host.call("select_hotbar", &[slot.to_variant()])
-            .try_to::<bool>()
-            .unwrap_or(false)
-    }
-
-    fn host_blocks_hotbar(&self) -> bool {
+    fn feature_host(&self) -> Option<Gd<MornleaFeatureHost>> {
         self.host
             .as_ref()
-            .and_then(|host| host.clone().try_cast::<MornleaFeatureHost>().ok())
-            .is_some_and(|feature_host| feature_host.bind().ui_mode().blocks_hud_hotbar())
+            .and_then(|h| h.clone().try_cast::<MornleaFeatureHost>().ok())
+    }
+
+    fn forward_select_hotbar(&mut self, slot: i64) -> bool {
+        if let Some(mut host) = self.feature_host() {
+            return host.bind_mut().select_hotbar_typed(slot);
+        }
+        self.host.as_mut().is_some_and(|h| {
+            h.call("select_hotbar", &[slot.to_variant()])
+                .try_to::<bool>()
+                .unwrap_or(false)
+        })
+    }
+
+    fn set_host_blocked(&mut self, blocked: bool) {
+        if blocked != self.host_blocked {
+            self.host_blocked = blocked;
+            self.sync_blocked();
+        }
+    }
+
+    fn sync_extras(&mut self, third_person: bool, hide_hud: bool) {
+        let extras = LiveHudExtras {
+            third_person,
+            hide_hud,
+            underwater: self.underwater.is_underwater(),
+        };
+        if extras != self.live_extras
+            && let Some(canvas) = self.canvas.as_mut()
+            && MornleaHud::apply_rust_patch(canvas, None, None, Some(extras))
+        {
+            self.live_extras = extras;
+        }
+    }
+
+    fn accept_admitted(&mut self, admitted: bool, container: bool) -> bool {
+        if !admitted {
+            if self.admitted {
+                self.clear();
+            }
+            return false;
+        }
+        if !self.admitted || container != self.container_open {
+            self.container_open = container;
+            self.sync_blocked();
+        }
+        true
     }
 
     fn clear(&mut self) {
         self.admitted = false;
         self.container_open = false;
+        self.underwater.reset();
+        self.live_extras = LiveHudExtras::default();
         if let Some(canvas) = self.canvas.as_mut() {
             canvas.bind_mut().clear_hud_typed();
         }
@@ -429,32 +429,64 @@ impl MornleaHudBar {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::hud::{HudModelHarness, test_survival};
+    use domain::survival::MAX_AIR_SUPPLY;
     use domain::{HotbarSlot, InventoryState, InventoryStateParts, items};
 
     #[test]
     fn hotbar_populates_selected_item_name_and_clears_for_empty_slot() {
         let mut hotbar = [ItemStack::EMPTY; HOTBAR_SLOTS];
         hotbar[0] = ItemStack::try_new(items::ITEM_STONE, 4, 0).unwrap();
-        let with_stone = InventoryState::try_new(InventoryStateParts {
-            selected: HotbarSlot::new(0).unwrap(),
-            hotbar,
-            backpack: [ItemStack::EMPTY; items::BACKPACK_SLOTS],
-            armor: [ItemStack::EMPTY; items::ARMOR_SLOTS],
-            carried: ItemStack::EMPTY,
-        })
-        .unwrap();
-        let built = hotbar_from_inventory(&with_stone).unwrap();
-        assert!(built.selected_name == HudLabel::from_str("Stone"));
+        for (sel, want) in [(0, HudLabel::from_str("Stone")), (1, None)] {
+            let state = InventoryState::try_new(InventoryStateParts {
+                selected: HotbarSlot::new(sel).unwrap(),
+                hotbar,
+                backpack: [ItemStack::EMPTY; items::BACKPACK_SLOTS],
+                armor: [ItemStack::EMPTY; items::ARMOR_SLOTS],
+                carried: ItemStack::EMPTY,
+            })
+            .unwrap();
+            assert!(hotbar_from_inventory(&state).unwrap().selected_name == want);
+        }
+    }
 
-        let empty_sel = InventoryState::try_new(InventoryStateParts {
-            selected: HotbarSlot::new(1).unwrap(),
-            hotbar,
-            backpack: [ItemStack::EMPTY; items::BACKPACK_SLOTS],
-            armor: [ItemStack::EMPTY; items::ARMOR_SLOTS],
-            carried: ItemStack::EMPTY,
-        })
-        .unwrap();
-        let built_empty = hotbar_from_inventory(&empty_sel).unwrap();
-        assert!(built_empty.selected_name.is_none());
+    #[test]
+    fn underwater_tracker_tracks_dive_drowning_refill_partial_dive_and_reset() {
+        let max_air = MAX_AIR_SUPPLY as u16;
+        let mut t = UnderwaterTracker::default();
+        assert!(!t.is_underwater() && !t.observe(max_air));
+        assert!((0..max_air).rev().all(|ox| t.observe(ox)));
+        assert!((0..4).all(|_| t.observe(0)));
+        assert!((4..=max_air).step_by(4).all(|ox| !t.observe(ox)));
+        assert!([299, 250, 250].into_iter().all(|ox| t.observe(ox)));
+        assert!(!t.observe(254) && t.observe(253));
+        t.reset();
+        assert!(!t.is_underwater() && !t.observe(250));
+        assert!(t.observe(0));
+    }
+
+    #[test]
+    fn live_extras_transitions_update_hud_model_with_underwater_tracker() {
+        let (mut t, mut hud) = (UnderwaterTracker::default(), HudModelHarness::default());
+        for (ox, third_person, hide_hud, pop, uw, active) in [
+            (Some(300), false, false, false, false, false),
+            (Some(271), false, false, true, true, false),
+            (None, true, false, false, true, false),
+            (Some(0), true, false, false, true, true),
+            (None, true, true, false, true, false),
+            (Some(4), false, false, false, false, false),
+        ] {
+            let underwater = ox.map_or(t.is_underwater(), |o| t.observe(o));
+            let s = ox.map(|o| Some(test_survival(o)));
+            let live = LiveHudExtras {
+                third_person,
+                hide_hud,
+                underwater,
+            };
+            assert_eq!(underwater, uw);
+            assert_eq!(hud.apply(None, s, Some(live)).unwrap().is_some(), pop);
+            assert_eq!(hud.live_extras(), live);
+            assert_eq!(hud.effects_active(), active);
+        }
     }
 }

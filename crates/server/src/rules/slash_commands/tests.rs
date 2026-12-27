@@ -210,8 +210,40 @@ fn parser_validates_all_slash_commands_and_rejects_invalid_boundaries() {
         Ok(SlashCommand::Weather(Weather::Rain))
     );
     assert_eq!(
+        parse_slash_command("/difficulty"),
+        Ok(SlashCommand::DifficultyQuery)
+    );
+    assert_eq!(
+        parse_slash_command("/DIFFICULTY"),
+        Ok(SlashCommand::DifficultyQuery)
+    );
+    assert_eq!(
+        parse_slash_command("/difficulty peaceful"),
+        Ok(SlashCommand::Difficulty(SurvivalDifficulty::Peaceful))
+    );
+    assert_eq!(
+        parse_slash_command("/difficulty easy"),
+        Ok(SlashCommand::Difficulty(SurvivalDifficulty::Easy))
+    );
+    assert_eq!(
+        parse_slash_command("/difficulty EASY"),
+        Ok(SlashCommand::Difficulty(SurvivalDifficulty::Easy))
+    );
+    assert_eq!(
+        parse_slash_command("/difficulty normal"),
+        Ok(SlashCommand::Difficulty(SurvivalDifficulty::Normal))
+    );
+    assert_eq!(
         parse_slash_command("/difficulty hard"),
         Ok(SlashCommand::Difficulty(SurvivalDifficulty::Hard))
+    );
+    assert_eq!(
+        parse_slash_command("/difficulty extreme"),
+        Err("Usage: /difficulty [peaceful|easy|normal|hard]")
+    );
+    assert_eq!(
+        parse_slash_command("/difficulty easy extra"),
+        Err("Usage: /difficulty [peaceful|easy|normal|hard]")
     );
     assert_eq!(
         parse_slash_command("/give bone_meal 16"),
@@ -240,6 +272,7 @@ fn parser_validates_all_slash_commands_and_rejects_invalid_boundaries() {
         "/time set -1",
         "/weather fog",
         "/difficulty extreme",
+        "/difficulty easy extra",
         "/give 0 1",
         "/give 66 1",
         "/give nonexistent 1",
@@ -544,4 +577,81 @@ fn safe_teleport_rejects_unloaded_and_obstructed_targets_and_wakes_sleepers() {
         .expect("player state published");
     assert!(player_state.reset());
     assert_eq!(player_state.motion().position().get(), [8.5, 65.0, 8.5]);
+}
+
+#[test]
+fn difficulty_query_and_easy_update_enforce_permissions_and_persist() {
+    let (mut state, operator) = test_authority();
+    let (guest, _) = admit_player_with_health(&mut state, 2, "Bob", 20);
+
+    send_chat(&mut state, guest, "/difficulty");
+    send_chat(&mut state, operator, "/difficulty");
+    send_chat(&mut state, guest, "/difficulty easy");
+    let initial_tick = state.advance_tick_full().unwrap();
+    assert_eq!(
+        speech_events(&initial_tick.events),
+        vec![
+            (
+                EventRecipient::Session(guest.get()),
+                "Difficulty is normal.".to_owned(),
+            ),
+            (
+                EventRecipient::Session(operator.get()),
+                "Difficulty is normal.".to_owned(),
+            ),
+            (
+                EventRecipient::Session(guest.get()),
+                "Permission denied: operator privileges required.".to_owned(),
+            ),
+        ]
+    );
+    assert_eq!(
+        state
+            .residents()
+            .environment
+            .expect("environment")
+            .difficulty,
+        SurvivalDifficulty::Normal.to_wire()
+    );
+
+    send_chat(&mut state, operator, "/difficulty easy");
+    let update_tick = state.advance_tick_full().unwrap();
+    assert_eq!(
+        speech_events(&update_tick.events),
+        vec![(
+            EventRecipient::Broadcast,
+            "Difficulty set to easy.".to_owned(),
+        )]
+    );
+    assert_eq!(
+        state
+            .residents()
+            .environment
+            .expect("environment")
+            .difficulty,
+        SurvivalDifficulty::Easy.to_wire()
+    );
+    match state.metadata_snapshot().value {
+        crate::contracts::SaveValue::Metadata(metadata) => {
+            assert_eq!(metadata.difficulty, SurvivalDifficulty::Easy.to_wire());
+        }
+        other => panic!("expected metadata snapshot, got {other:?}"),
+    }
+
+    send_chat(&mut state, guest, "/difficulty");
+    send_chat(&mut state, operator, "/difficulty");
+    let query_tick = state.advance_tick_full().unwrap();
+    assert_eq!(
+        speech_events(&query_tick.events),
+        vec![
+            (
+                EventRecipient::Session(guest.get()),
+                "Difficulty is easy.".to_owned(),
+            ),
+            (
+                EventRecipient::Session(operator.get()),
+                "Difficulty is easy.".to_owned(),
+            ),
+        ]
+    );
 }

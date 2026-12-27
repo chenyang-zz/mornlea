@@ -4,6 +4,7 @@ mod paint;
 mod selection;
 
 use domain::items::HOTBAR_SLOTS;
+use domain::survival::MAX_AIR_SUPPLY;
 use godot::classes::{
     Control, IControl, Input, InputEvent, InputEventKey, InputEventMouseButton, Time,
     input::MouseMode,
@@ -14,6 +15,73 @@ use godot::prelude::*;
 use model::{Effects, Hud};
 use paint::context::Mode;
 use selection::Selection;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct LiveHudExtras {
+    pub third_person: bool,
+    pub hide_hud: bool,
+    pub underwater: bool,
+}
+
+const MAX_AIR: u16 = MAX_AIR_SUPPLY as u16;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct UnderwaterTracker {
+    prev_oxygen: Option<u16>,
+    underwater: bool,
+}
+
+impl UnderwaterTracker {
+    pub(crate) fn observe(&mut self, oxygen: u16) -> bool {
+        if oxygen >= MAX_AIR {
+            self.underwater = false;
+        } else if oxygen == 0 {
+            self.underwater = true;
+        } else if let Some(prev) = self.prev_oxygen
+            && oxygen != prev
+        {
+            self.underwater = oxygen < prev;
+        }
+        self.prev_oxygen = Some(oxygen);
+        self.underwater
+    }
+
+    pub(crate) fn reset(&mut self) {
+        *self = Self::default();
+    }
+
+    pub(crate) fn is_underwater(&self) -> bool {
+        self.underwater
+    }
+}
+
+fn apply_live_patch(
+    mut next: Hud,
+    inventory: Option<Option<model::Hotbar>>,
+    survival: Option<Option<model::Survival>>,
+    extras: Option<LiveHudExtras>,
+) -> Option<Hud> {
+    if let Some(value) = inventory {
+        next.inventory = value;
+    }
+    if let Some(value) = survival {
+        next.survival = value;
+    }
+    if let Some(live) = extras {
+        next.extras.third_person = live.third_person;
+        next.extras.hide_hud = live.hide_hud;
+        next.extras.underwater = live.underwater;
+    }
+    if let Some(s) = next.survival
+        && (s.health > next.vitals.max_health
+            || s.oxygen > next.vitals.max_air
+            || s.hunger > 20
+            || s.armor > 20)
+    {
+        return None;
+    }
+    Some(next)
+}
 
 #[derive(GodotClass)]
 #[class(base=Control, init)]
@@ -223,25 +291,14 @@ impl MornleaHud {
         this: &mut Gd<Self>,
         inventory: Option<Option<model::Hotbar>>,
         survival: Option<Option<model::Survival>>,
+        extras: Option<LiveHudExtras>,
     ) -> bool {
         let pop = {
             let mut guard = this.bind_mut();
             let hud = &mut *guard;
-            let mut next = hud.view;
-            if let Some(value) = inventory {
-                next.inventory = value;
-            }
-            if let Some(value) = survival {
-                next.survival = value;
-            }
-            if let Some(s) = next.survival
-                && (s.health > next.vitals.max_health
-                    || s.oxygen > next.vitals.max_air
-                    || s.hunger > 20
-                    || s.armor > 20)
-            {
+            let Some(next) = apply_live_patch(hud.view, inventory, survival, extras) else {
                 return false;
-            }
+            };
             hud.commit_view(next, inventory.is_some())
         };
         Self::emit_bubble_pop(this, pop);
@@ -347,5 +404,87 @@ impl MornleaHud {
         self.base_mut().set_process(animate);
         self.base_mut().set_process_unhandled_input(listen);
         self.base_mut().queue_redraw();
+    }
+}
+
+#[cfg(test)]
+#[derive(Default)]
+pub(crate) struct HudModelHarness {
+    view: Hud,
+    effects: Effects,
+}
+
+#[cfg(test)]
+impl HudModelHarness {
+    pub(crate) fn apply(
+        &mut self,
+        inventory: Option<Option<model::Hotbar>>,
+        survival: Option<Option<model::Survival>>,
+        extras: Option<LiveHudExtras>,
+    ) -> Result<Option<(f32, f32)>, ()> {
+        let next = apply_live_patch(self.view, inventory, survival, extras).ok_or(())?;
+        let pop = if self.view != next {
+            let pop = self.effects.transition(&self.view, &next);
+            self.view = next;
+            pop.map(|sound| (sound.volume, sound.pitch))
+        } else {
+            None
+        };
+        Ok(pop)
+    }
+
+    pub(crate) fn live_extras(&self) -> LiveHudExtras {
+        LiveHudExtras {
+            third_person: self.view.extras.third_person,
+            hide_hud: self.view.extras.hide_hud,
+            underwater: self.view.extras.underwater,
+        }
+    }
+
+    pub(crate) fn effects_active(&self) -> bool {
+        self.effects.active()
+    }
+}
+
+#[cfg(test)]
+pub(crate) fn test_survival(oxygen: u16) -> model::Survival {
+    model::Survival {
+        health: 20,
+        hunger: 20,
+        oxygen,
+        armor: 0,
+        saturation_zero: false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn live_patch_applies_extras_and_rejects_out_of_range_survival() {
+        let mut hud = HudModelHarness::default();
+        let uw = LiveHudExtras {
+            underwater: true,
+            ..Default::default()
+        };
+        assert_eq!(
+            hud.apply(None, Some(Some(test_survival(300))), None),
+            Ok(None)
+        );
+        assert!(
+            hud.apply(None, Some(Some(test_survival(271))), Some(uw))
+                .unwrap()
+                .is_some()
+        );
+        assert!(
+            hud.apply(
+                None,
+                Some(Some(test_survival(301))),
+                Some(LiveHudExtras::default())
+            )
+            .is_err()
+        );
+        assert_eq!(hud.live_extras(), uw);
     }
 }

@@ -1,5 +1,3 @@
-//! Registered item values and ordinary item-stack rules.
-
 use crate::identity::DomainError;
 
 pub const HOTBAR_SLOTS: usize = crate::HotbarSlot::COUNT as usize;
@@ -160,6 +158,14 @@ pub fn armor_slot_for_item(item: u16) -> Option<(usize, u8)> {
         ITEM_IRON_LEGGINGS => Some((2, 5)),
         ITEM_IRON_BOOTS => Some((3, 2)),
         _ => None,
+    }
+}
+
+/// Returns the armor toughness contributed by one piece, or `0.0` for non-armor items.
+pub fn armor_toughness_for_item(item: u16) -> f32 {
+    match item {
+        ITEM_IRON_HELMET | ITEM_IRON_CHESTPLATE | ITEM_IRON_LEGGINGS | ITEM_IRON_BOOTS => 0.0,
+        _ => 0.0,
     }
 }
 

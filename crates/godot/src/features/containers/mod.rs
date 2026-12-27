@@ -1,3 +1,4 @@
+pub(crate) mod drag;
 pub(crate) mod input;
 pub(crate) mod layout;
 mod paint;
@@ -23,7 +24,8 @@ use crate::host::ui_mode::{EscapeOutcome, InventoryToggleOutcome};
 use crate::hud::atlas;
 
 use super::frame_admitted;
-use input::{ActiveTarget, ContainerClickState, MouseClickButton, sync_active_screen};
+use drag::{ContainerClickState, MouseClickButton};
+use input::{ActiveTarget, sync_active_screen};
 pub(crate) use input::{ContainersState, HostModeSync};
 use layout::{ContainerLayout, HitTarget, ScreenKind};
 
@@ -106,7 +108,7 @@ impl IControl for MornleaContainersFeature {
                 && self.admitted
                 && let Some(action) = self.state.personal_close_action()
             {
-                self.submit_action(action);
+                self.submit_actions(vec![action]);
             }
             self.base_mut().set_visible(sync.now_open);
             self.base_mut().set_mouse_filter(if sync.now_open {
@@ -138,12 +140,14 @@ impl IControl for MornleaContainersFeature {
             return;
         };
         let mut control: Gd<Control> = self.to_gd().upcast();
+        let drag_preview = self.clicks.drag_preview(kind, &self.state);
         paint::draw_container_screen(
             &mut control,
             sheet,
             self.font.as_ref(),
             &layout,
             &self.state,
+            drag_preview.as_ref(),
             self.hovered_slot,
             self.cursor,
             viewport,
@@ -168,17 +172,16 @@ impl IControl for MornleaContainersFeature {
                 .affine_inverse()
                 * motion.get_position();
             self.cursor = pos;
-            self.hovered_slot = match layout.hit_test(pos.x, pos.y) {
+            let hit = layout.hit_test(pos.x, pos.y);
+            self.hovered_slot = match hit {
                 HitTarget::Slot(slot) => Some(slot),
                 HitTarget::Panel | HitTarget::Outside => None,
             };
+            self.clicks.on_mouse_move(kind, &self.state, hit);
             self.dirty = true;
             return;
         }
         if let Ok(mouse) = event.clone().try_cast::<InputEventMouseButton>() {
-            if !mouse.is_pressed() {
-                return;
-            }
             let button = match mouse.get_button_index() {
                 MouseButton::LEFT => MouseClickButton::Left,
                 MouseButton::RIGHT => MouseClickButton::Right,
@@ -195,17 +198,31 @@ impl IControl for MornleaContainersFeature {
                 HitTarget::Slot(slot) => Some(slot),
                 HitTarget::Panel | HitTarget::Outside => None,
             };
-            let carried_empty = self.state.carried() == ItemStack::EMPTY;
-            let now_ms = Time::singleton().get_ticks_msec();
-            if let Some(menu_action) = self.clicks.on_mouse_press(
-                hit,
-                button,
-                mouse.is_shift_pressed(),
-                carried_empty,
-                now_ms,
-            ) && let Some(action) = target.build_input_action(menu_action)
-            {
-                self.submit_action(action);
+            if mouse.is_pressed() {
+                let now_ms = Time::singleton().get_ticks_msec();
+                if let Some(menu_action) = self.clicks.on_mouse_press(
+                    kind,
+                    &self.state,
+                    hit,
+                    button,
+                    mouse.is_shift_pressed(),
+                    now_ms,
+                ) && let Some(action) = target.build_input_action(menu_action)
+                {
+                    self.submit_actions(vec![action]);
+                }
+            } else {
+                let menu_actions = self.clicks.on_mouse_release(
+                    &self.state,
+                    hit,
+                    button,
+                    mouse.is_shift_pressed(),
+                );
+                if !menu_actions.is_empty()
+                    && let Some(actions) = target.build_input_actions(menu_actions)
+                {
+                    self.submit_actions(actions);
+                }
             }
             viewport.set_input_as_handled();
             self.dirty = true;
@@ -232,7 +249,7 @@ impl IControl for MornleaContainersFeature {
                         .on_hotbar_key(self.hovered_slot, digit as u8, carried_empty)
                     && let Some(action) = target.build_input_action(menu_action)
                 {
-                    self.submit_action(action);
+                    self.submit_actions(vec![action]);
                 }
                 viewport.set_input_as_handled();
                 return;
@@ -244,7 +261,7 @@ impl IControl for MornleaContainersFeature {
                     carried_empty,
                 ) && let Some(action) = target.build_input_action(menu_action)
                 {
-                    self.submit_action(action);
+                    self.submit_actions(vec![action]);
                 }
                 viewport.set_input_as_handled();
             }
@@ -294,6 +311,7 @@ impl IControl for MornleaContainersFeature {
             return;
         };
         host.bind_mut().set_ui_mode(mode);
+        self.clicks.reset();
         if let Some(action) = close_action {
             host.bind_mut().submit_actions_typed(vec![action]);
         }
@@ -392,7 +410,9 @@ impl MornleaContainersFeature {
         }
         self.admitted = true;
         let update = self.state.apply_frame(frame);
-        if update.rejected {
+        if update.rejected
+            || (self.clicks.is_dragging() && self.state.carried() == ItemStack::EMPTY)
+        {
             self.clicks.reset();
         }
         if !update.syncs.is_empty() {
@@ -428,9 +448,11 @@ impl MornleaContainersFeature {
         host.bind_mut().set_ui_mode(mode);
     }
 
-    fn submit_action(&mut self, action: InputAction) {
-        if let Some(mut host) = self.host.clone() {
-            host.bind_mut().submit_actions_typed(vec![action]);
+    fn submit_actions(&mut self, actions: Vec<InputAction>) {
+        if !actions.is_empty()
+            && let Some(mut host) = self.host.clone()
+        {
+            host.bind_mut().submit_actions_typed(actions);
         }
     }
 

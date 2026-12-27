@@ -1,7 +1,7 @@
 use super::*;
 use crate::contracts::InventoryRecord;
 use domain::CraftingSize;
-use domain::items::INVENTORY_SLOTS;
+use domain::items::{INVENTORY_SLOTS, ITEM_WHITE_WOOL};
 
 fn stack(item: u16, count: u8) -> ItemStack {
     ItemStack {
@@ -207,5 +207,70 @@ fn survival_recipes_cover_bonemeal_iron_unpack_and_stone_variants() {
     assert_eq!(
         match_grid_any(3, &stone_furnace).map(|m| m.output()),
         Some(stack(ITEM_FURNACE, 1))
+    );
+}
+
+#[test]
+fn wool_bed_crafts_in_adjacent_workbench_rows_and_rejects_personal_grid() {
+    let top_rows = [
+        stack(ITEM_WHITE_WOOL, 1),
+        stack(ITEM_WHITE_WOOL, 1),
+        stack(ITEM_WHITE_WOOL, 1),
+        stack(ITEM_OAK_PLANKS, 1),
+        stack(ITEM_OAK_PLANKS, 1),
+        stack(ITEM_OAK_PLANKS, 1),
+        ItemStack::default(),
+        ItemStack::default(),
+        ItemStack::default(),
+    ];
+    let (consumed_top, output_top) =
+        consume_grid_any(3, &top_rows).expect("rows 0-1 wool over planks crafts a bed");
+    assert_eq!(output_top, stack(ITEM_BED, 1));
+    assert_eq!(consumed_top, [ItemStack::default(); CRAFTING_GRID_SLOTS]);
+
+    let bottom_rows = [
+        ItemStack::default(),
+        ItemStack::default(),
+        ItemStack::default(),
+        stack(ITEM_WHITE_WOOL, 1),
+        stack(ITEM_WHITE_WOOL, 1),
+        stack(ITEM_WHITE_WOOL, 1),
+        stack(ITEM_OAK_PLANKS, 1),
+        stack(ITEM_OAK_PLANKS, 1),
+        stack(ITEM_OAK_PLANKS, 1),
+    ];
+    let (consumed_bottom, output_bottom) =
+        consume_grid_any(3, &bottom_rows).expect("rows 1-2 wool over planks crafts a bed");
+    assert_eq!(output_bottom, stack(ITEM_BED, 1));
+    assert_eq!(consumed_bottom, [ItemStack::default(); CRAFTING_GRID_SLOTS]);
+
+    let personal_grid = [
+        stack(ITEM_WHITE_WOOL, 1),
+        stack(ITEM_WHITE_WOOL, 1),
+        stack(ITEM_OAK_PLANKS, 1),
+        stack(ITEM_OAK_PLANKS, 1),
+        ItemStack::default(),
+        ItemStack::default(),
+        ItemStack::default(),
+        ItemStack::default(),
+        ItemStack::default(),
+    ];
+    assert!(match_grid_any(2, &personal_grid).is_none());
+    assert!(match_grid_any(2, &top_rows).is_none());
+
+    let wheat_bed = [
+        stack(ITEM_WHEAT, 1),
+        stack(ITEM_WHEAT, 1),
+        stack(ITEM_WHEAT, 1),
+        ItemStack::default(),
+        ItemStack::default(),
+        ItemStack::default(),
+        stack(ITEM_OAK_PLANKS, 1),
+        stack(ITEM_OAK_PLANKS, 1),
+        stack(ITEM_OAK_PLANKS, 1),
+    ];
+    assert_eq!(
+        match_grid_any(3, &wheat_bed).map(|m| m.output()),
+        Some(stack(ITEM_BED, 1))
     );
 }

@@ -5,14 +5,13 @@ use ::client::presentation::frame::{FamilyRecords, PresentationFrame};
 use domain::items::ItemStack;
 use domain::{
     ChestState, CommandRejection, ContainerKind, ContainerRef, CraftingSize, CraftingState,
-    FurnaceState, HotbarSlot, InventoryState, MenuAction, MenuClick, MenuTarget,
+    FurnaceState, InventoryState, MenuAction, MenuClick, MenuTarget,
 };
 
 use crate::host::ui_mode::DesktopUiMode;
 
-use super::layout::{HitTarget, ScreenKind, SlotRole};
-
-pub(crate) const DOUBLE_CLICK_WINDOW_MS: u64 = 250;
+use super::drag::ContainerClickState;
+use super::layout::{ScreenKind, SlotRole};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum HostModeSync {
@@ -250,12 +249,6 @@ impl ContainersState {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum MouseClickButton {
-    Left,
-    Right,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum ActiveTarget {
     Inventory,
     Workbench(CraftingViewToken),
@@ -287,6 +280,16 @@ impl ActiveTarget {
             container,
             crafting,
         })
+    }
+
+    pub(crate) fn build_input_actions(
+        self,
+        actions: impl IntoIterator<Item = MenuAction>,
+    ) -> Option<Vec<InputAction>> {
+        actions
+            .into_iter()
+            .map(|action| self.build_input_action(action))
+            .collect()
     }
 
     pub(crate) fn build_close_action(self) -> Option<InputAction> {
@@ -348,99 +351,5 @@ pub(crate) fn sync_active_screen(
         closed_inventory: was_inventory && !now_open,
         became_open: now_open && !was_open,
         now_open,
-    }
-}
-
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub(crate) struct ContainerClickState {
-    last_left_click: Option<(u64, u8)>,
-}
-
-impl ContainerClickState {
-    pub(crate) fn reset(&mut self) {
-        self.last_left_click = None;
-    }
-
-    pub(crate) fn on_mouse_press(
-        &mut self,
-        target: HitTarget,
-        button: MouseClickButton,
-        shift: bool,
-        carried_empty: bool,
-        now_ms: u64,
-    ) -> Option<MenuAction> {
-        match target {
-            HitTarget::Outside => {
-                self.last_left_click = None;
-                if carried_empty {
-                    None
-                } else {
-                    Some(MenuAction::ThrowCarried {
-                        primary: button == MouseClickButton::Left,
-                    })
-                }
-            }
-            HitTarget::Panel => {
-                self.last_left_click = None;
-                None
-            }
-            HitTarget::Slot(slot) => match button {
-                MouseClickButton::Left => {
-                    if shift {
-                        self.last_left_click = None;
-                        return Some(MenuAction::QuickMove { slot });
-                    }
-                    let is_double = self.last_left_click.is_some_and(|(at, prev_slot)| {
-                        prev_slot == slot && now_ms.saturating_sub(at) < DOUBLE_CLICK_WINDOW_MS
-                    });
-                    if is_double {
-                        self.last_left_click = None;
-                        Some(MenuAction::PickupAll { slot })
-                    } else {
-                        self.last_left_click = Some((now_ms, slot));
-                        Some(MenuAction::Pickup {
-                            slot,
-                            primary: true,
-                        })
-                    }
-                }
-                MouseClickButton::Right => {
-                    self.last_left_click = None;
-                    Some(MenuAction::Pickup {
-                        slot,
-                        primary: false,
-                    })
-                }
-            },
-        }
-    }
-
-    pub(crate) fn on_hotbar_key(
-        &mut self,
-        hovered_slot: Option<u8>,
-        hotbar_index: u8,
-        carried_empty: bool,
-    ) -> Option<MenuAction> {
-        if !carried_empty {
-            return None;
-        }
-        let slot = hovered_slot?;
-        let hotbar = HotbarSlot::new(hotbar_index).ok()?;
-        self.last_left_click = None;
-        Some(MenuAction::Swap { slot, hotbar })
-    }
-
-    pub(crate) fn on_throw_key(
-        &mut self,
-        hovered_slot: Option<u8>,
-        whole: bool,
-        carried_empty: bool,
-    ) -> Option<MenuAction> {
-        if !carried_empty {
-            return None;
-        }
-        let slot = hovered_slot?;
-        self.last_left_click = None;
-        Some(MenuAction::ThrowSlot { slot, whole })
     }
 }
