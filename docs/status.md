@@ -22,6 +22,7 @@ This page summarizes what ships in Mornlea today, current runtime limits, and ac
 
 ## Open items
 
+- **Horizon gameplay and feature parity roadmap ([Issue #104](https://github.com/chenyang-zz/mornlea/issues/104)).** Tracks the full source-verified feature and gameplay gap audit against [Horizon](https://github.com/horizon-rust/horizon) (prefer the local sibling clone at `../horizon` during development), including the 7 currently unwired/partial items, 12 gameplay and infrastructure gap domains, phase-deferred ecosystem boundaries, and the M0 to M4 delivery roadmap.
 - **Non-Overworld companion spawn policy.** `crates/server/src/runtime/companion.rs` currently refuses to start configured companions outside the Overworld and returns `CompanionStartError::NonOverworldSpawn`.
 - **Server-driven spatial sound events.** Add an authoritative server sound-event packet when footsteps, doors, and world sounds need multi-peer broadcast beyond client cues.
 - **Non-loopback multiplayer security.** Defer public or LAN bind support until authentication and transport security are designed.
