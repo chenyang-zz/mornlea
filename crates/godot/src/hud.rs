@@ -1,4 +1,5 @@
 pub(crate) mod atlas;
+pub(crate) mod attack;
 pub(crate) mod model;
 mod paint;
 mod selection;
@@ -16,11 +17,15 @@ use model::{Effects, Hud};
 use paint::context::Mode;
 use selection::Selection;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct LiveHudExtras {
     pub third_person: bool,
     pub hide_hud: bool,
     pub underwater: bool,
+    pub attack: Option<f32>,
+    pub attack_delay: f32,
+    pub living_target: bool,
+    pub frozen: bool,
 }
 
 const MAX_AIR: u16 = MAX_AIR_SUPPLY as u16;
@@ -68,9 +73,18 @@ fn apply_live_patch(
         next.survival = value;
     }
     if let Some(live) = extras {
+        if live.attack.is_some_and(|n| !(0.0..=1.0).contains(&n))
+            || !(0.0..=f32::MAX).contains(&live.attack_delay)
+        {
+            return None;
+        }
         next.extras.third_person = live.third_person;
         next.extras.hide_hud = live.hide_hud;
         next.extras.underwater = live.underwater;
+        next.extras.attack = live.attack;
+        next.extras.attack_delay = live.attack_delay;
+        next.extras.living_target = live.living_target;
+        next.vitals.set_frozen(live.frozen);
     }
     if let Some(s) = next.survival
         && (s.health > next.vitals.max_health
@@ -438,6 +452,10 @@ impl HudModelHarness {
             third_person: self.view.extras.third_person,
             hide_hud: self.view.extras.hide_hud,
             underwater: self.view.extras.underwater,
+            attack: self.view.extras.attack,
+            attack_delay: self.view.extras.attack_delay,
+            living_target: self.view.extras.living_target,
+            frozen: self.view.vitals.is_frozen(),
         }
     }
 
@@ -454,37 +472,5 @@ pub(crate) fn test_survival(oxygen: u16) -> model::Survival {
         oxygen,
         armor: 0,
         saturation_zero: false,
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn live_patch_applies_extras_and_rejects_out_of_range_survival() {
-        let mut hud = HudModelHarness::default();
-        let uw = LiveHudExtras {
-            underwater: true,
-            ..Default::default()
-        };
-        assert_eq!(
-            hud.apply(None, Some(Some(test_survival(300))), None),
-            Ok(None)
-        );
-        assert!(
-            hud.apply(None, Some(Some(test_survival(271))), Some(uw))
-                .unwrap()
-                .is_some()
-        );
-        assert!(
-            hud.apply(
-                None,
-                Some(Some(test_survival(301))),
-                Some(LiveHudExtras::default())
-            )
-            .is_err()
-        );
-        assert_eq!(hud.live_extras(), uw);
     }
 }

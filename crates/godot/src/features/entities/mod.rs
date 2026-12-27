@@ -9,6 +9,7 @@ use godot::prelude::*;
 
 use crate::features::camera::extract_camera_pose;
 use crate::features::{format_player_uuid, frame_admitted};
+use crate::hud::attack::ray_hits_aabb_within;
 
 pub(crate) mod companions;
 pub(crate) mod drops;
@@ -65,6 +66,28 @@ impl EntityPresentationState {
 
     pub(crate) fn viewer_dimension(&self) -> Option<i64> {
         self.viewer_dimension
+    }
+
+    pub(crate) fn has_living_target_along_ray(
+        &self,
+        eye: [f32; 3],
+        dir: [f32; 3],
+        max_dist: f32,
+    ) -> bool {
+        let Some(dim) = self.viewer_dimension else {
+            return false;
+        };
+        let hits = |pos, hw, h| ray_hits_aabb_within(eye, dir, pos, hw, h, max_dist).is_some();
+        self.mobs.hostiles().iter().any(|(_, e)| {
+            e.dimension == dim
+                && e.health > 0
+                && hits(e.pose.current_pos, 0.3, e.archetype.height())
+        }) || self.mobs.passives().iter().any(|(_, e)| {
+            e.dimension == dim && e.health != Some(0) && hits(e.pose.current_pos, 0.45, 1.4)
+        }) || self
+            .remote_tracks
+            .values()
+            .any(|t| t.dimension == dim && hits(t.pose.current_pos, 0.3, 1.8))
     }
 
     pub(crate) fn apply_frame(&mut self, frame: &PresentationFrame) -> Result<(), String> {
@@ -355,5 +378,114 @@ impl MornleaEntityPresentation {
             visuals.sync(&self.state);
         }
         result
+    }
+
+    pub(crate) fn has_living_target_along_ray(
+        &self,
+        eye: [f32; 3],
+        dir: [f32; 3],
+        max_dist: f32,
+    ) -> bool {
+        self.active && self.state.has_living_target_along_ray(eye, dir, max_dist)
+    }
+}
+
+#[cfg(test)]
+mod living_target_tests {
+    use ::client::contracts::{ConfirmedRevision, FamilyOperation, RecordHeader, SessionEpoch};
+    use ::client::presentation::frame::{
+        ActorDetail, ActorDimension, ActorId, ActorKind, ActorRecord,
+    };
+    use domain::{Dimension, HostileId, PassiveId, PlayerId};
+    use protocol::{HOSTILE_KIND_BONE_THROWER, HOSTILE_KIND_NIGHTWALKER};
+
+    use super::EntityPresentationState;
+    use crate::hud::attack::{MELEE_REACH, look_direction};
+
+    fn rec(
+        kind: ActorKind,
+        id: ActorId,
+        dim: u8,
+        pos: [f64; 3],
+        detail: Option<ActorDetail>,
+    ) -> ActorRecord {
+        let h = RecordHeader::try_new(
+            SessionEpoch::try_new(1).unwrap(),
+            ConfirmedRevision::new(1),
+            Some(1),
+            FamilyOperation::Upsert,
+        )
+        .unwrap();
+        let d = ActorDimension::Known(Dimension::new(dim).unwrap());
+        ActorRecord::try_new(h, kind, id, d, Some(pos), Some(0.0), None, None, detail).unwrap()
+    }
+
+    #[test]
+    fn living_target_ray_filters_by_kind_range_occlusion_dimension_and_health() {
+        let (eye, dir) = ([0.5, 65.62, 0.5], look_direction(0.0, 0.0));
+        let mut s = EntityPresentationState::default();
+        let set = |s: &mut EntityPresentationState, records: &[ActorRecord]| {
+            s.clear();
+            s.viewer_dimension = Some(0);
+            s.apply_actor_records(records).unwrap();
+        };
+        let mob = |id, dim, z, archetype, health| {
+            let id = ActorId::Hostile(HostileId::try_new(id).unwrap());
+            rec(
+                ActorKind::Hostile,
+                id,
+                dim,
+                [0.5, 64.0, z],
+                Some(ActorDetail::Hostile { archetype, health }),
+            )
+        };
+        let cow = |id, health| {
+            let id = ActorId::Passive(PassiveId::try_new(id).unwrap());
+            rec(
+                ActorKind::Passive,
+                id,
+                0,
+                [0.5, 64.5, -1.8],
+                Some(ActorDetail::Passive {
+                    health,
+                    despawn_reason: None,
+                }),
+            )
+        };
+        set(
+            &mut s,
+            &[
+                mob(1, 0, -2.0, HOSTILE_KIND_NIGHTWALKER, 0),
+                mob(2, 1, -2.0, HOSTILE_KIND_NIGHTWALKER, 20),
+                mob(3, 0, -3.0, HOSTILE_KIND_BONE_THROWER, 20),
+            ],
+        );
+        assert!(!s.has_living_target_along_ray(eye, dir, MELEE_REACH));
+        s.apply_actor_records(&[mob(4, 0, -2.0, HOSTILE_KIND_BONE_THROWER, 12)])
+            .unwrap();
+        assert!(s.has_living_target_along_ray(eye, dir, MELEE_REACH));
+        assert!(!s.has_living_target_along_ray(eye, dir, 1.5));
+
+        set(&mut s, &[cow(10, Some(0))]);
+        assert!(!s.has_living_target_along_ray(eye, dir, MELEE_REACH));
+        s.apply_actor_records(&[cow(11, None)]).unwrap();
+        assert!(s.has_living_target_along_ray(eye, dir, MELEE_REACH));
+
+        let mut uuid = [0u8; 16];
+        (uuid[6], uuid[8], uuid[15]) = (0x40, 0x80, 7);
+        let pid = ActorId::RemotePlayer(PlayerId::try_from_bytes(uuid).unwrap());
+        set(
+            &mut s,
+            &[rec(
+                ActorKind::RemotePlayer,
+                pid,
+                0,
+                [0.5, 64.0, -1.5],
+                None,
+            )],
+        );
+        assert!(s.has_living_target_along_ray(eye, dir, MELEE_REACH));
+        s.viewer_dimension = Some(1);
+        assert!(!s.has_living_target_along_ray(eye, dir, MELEE_REACH));
     }
 }

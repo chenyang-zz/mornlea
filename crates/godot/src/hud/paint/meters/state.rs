@@ -4,7 +4,7 @@ use godot::prelude::*;
 const MAX_HEALTH: u8 = 60;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum HeartKind {
+pub(in crate::hud) enum HeartKind {
     Normal,
     Poisoned,
     Withered,
@@ -37,7 +37,7 @@ pub(in crate::hud) struct Vitals {
     pub(in crate::hud) max_air: u16,
     pub(in crate::hud) max_health: u8,
     pub(super) absorption: u8,
-    pub(super) heart: HeartKind,
+    pub(in crate::hud) heart: HeartKind,
     pub(super) hardcore: bool,
     pub(super) regeneration: bool,
     pub(super) hunger_effect: bool,
@@ -62,6 +62,19 @@ impl Default for Vitals {
 }
 
 impl Vitals {
+    pub(in crate::hud) fn set_frozen(&mut self, frozen: bool) {
+        self.heart = if frozen {
+            HeartKind::Frozen
+        } else {
+            HeartKind::Normal
+        };
+    }
+
+    #[cfg(test)]
+    pub(in crate::hud) fn is_frozen(&self) -> bool {
+        self.heart == HeartKind::Frozen
+    }
+
     pub(in crate::hud) fn parse(value: &VarDictionary) -> Option<Self> {
         if value.len() > 11 {
             return None;

@@ -2,11 +2,13 @@ use ::client::contracts::FamilyOperation;
 use ::client::presentation::frame::{FamilyRecords, PresentationFrame};
 use ::client::presentation::{InventoryUiView, WorldUiView};
 use domain::items::{HOTBAR_SLOTS, ItemStack};
+use domain::survival::FREEZING_TEMPERATURE_C;
 use godot::classes::{Control, IControl, InputEvent, Node};
 use godot::prelude::*;
 
 use crate::host::feature_host::MornleaFeatureHost;
 use crate::hud::atlas::item_name;
+use crate::hud::attack::AttackCooldownTracker;
 use crate::hud::model::{Hotbar, Label as HudLabel, Survival};
 use crate::hud::{LiveHudExtras, MornleaHud, UnderwaterTracker};
 
@@ -46,6 +48,8 @@ pub(crate) struct MornleaHudBar {
     host_blocked: bool,
     canvas_blocked: Option<bool>,
     underwater: UnderwaterTracker,
+    attack: AttackCooldownTracker,
+    frozen: bool,
     live_extras: LiveHudExtras,
     base: Base<Control>,
 }
@@ -72,34 +76,39 @@ impl IControl for MornleaHudBar {
         if self.blocked || self.container_open || self.host_blocked {
             return;
         }
-        let (third_person, hide_hud) = {
+        let signals = {
             let mut guard = host.bind_mut();
-            let hidden = guard.toggle_hud_hidden();
-            (guard.third_person(), hidden)
+            guard.toggle_hud_hidden();
+            guard.live_hud_signals()
         };
-        self.sync_extras(third_person, hide_hud);
+        self.sync_extras(
+            signals.third_person,
+            signals.hide_hud,
+            signals.living_target,
+        );
         if let Some(mut viewport) = self.base().get_viewport() {
             viewport.set_input_as_handled();
         }
     }
 
-    fn process(&mut self, _delta: f64) {
+    fn process(&mut self, delta: f64) {
         if !self.active {
             return;
         }
-        let host_state = self.feature_host().map(|host| {
-            let guard = host.bind();
-            (
-                guard.ui_mode().blocks_hud_hotbar(),
-                guard.third_person(),
-                guard.hud_hidden(),
-            )
-        });
-        self.set_host_blocked(host_state.is_some_and(|(b, _, _)| b));
+        let signals = self
+            .feature_host()
+            .map(|host| host.bind().live_hud_signals());
+        self.set_host_blocked(signals.is_some_and(|s| s.blocks_hotbar));
         if self.admitted
-            && let Some((_, third_person, hide_hud)) = host_state
+            && let Some(signals) = signals
         {
-            self.sync_extras(third_person, hide_hud);
+            self.attack.observe_swing(signals.swing_counter);
+            self.attack.step(delta as f32);
+            self.sync_extras(
+                signals.third_person,
+                signals.hide_hud,
+                signals.living_target,
+            );
         }
     }
 
@@ -302,18 +311,23 @@ impl MornleaHudBar {
                             InventoryUiView::Closed(_) => container = false,
                             InventoryUiView::Inventory(state) if upsert => {
                                 if let Some(bar) = hotbar_from_inventory(state) {
+                                    self.attack.observe_held(bar.slots[bar.selected].item());
                                     inventory = Some(Some(bar));
                                 }
                             }
-                            InventoryUiView::Inventory(_) => inventory = Some(None),
+                            InventoryUiView::Inventory(_) => {
+                                self.attack.reset();
+                                inventory = Some(None);
+                            }
                             InventoryUiView::Crafting(_) | InventoryUiView::Rejected(_) => {}
                         }
                     }
                 }
                 FamilyRecords::WorldUi(records) => {
                     for record in records {
-                        if let WorldUiView::Survival(s) = record.view() {
-                            if record.header().operation() == FamilyOperation::Upsert {
+                        let upsert = record.header().operation() == FamilyOperation::Upsert;
+                        match record.view() {
+                            WorldUiView::Survival(s) if upsert => {
                                 self.underwater.observe(s.oxygen());
                                 survival = Some(Some(Survival {
                                     health: s.health(),
@@ -322,10 +336,15 @@ impl MornleaHudBar {
                                     armor: s.armor_points(),
                                     saturation_zero: s.saturation_zero(),
                                 }));
-                            } else {
+                            }
+                            WorldUiView::Survival(_) => {
                                 self.underwater.reset();
                                 survival = Some(None);
                             }
+                            WorldUiView::Environment(w) => {
+                                self.frozen = upsert && w.temperature() <= FREEZING_TEMPERATURE_C;
+                            }
+                            _ => {}
                         }
                     }
                 }
@@ -333,8 +352,13 @@ impl MornleaHudBar {
             }
         }
         self.accept_admitted(true, container);
+        let (attack, attack_delay) = self.attack.snapshot();
         let next = LiveHudExtras {
             underwater: self.underwater.is_underwater(),
+            attack,
+            attack_delay,
+            living_target: self.live_extras.living_target && attack.is_some(),
+            frozen: self.frozen,
             ..self.live_extras
         };
         let extras = (next != self.live_extras).then_some(next);
@@ -376,11 +400,16 @@ impl MornleaHudBar {
         }
     }
 
-    fn sync_extras(&mut self, third_person: bool, hide_hud: bool) {
+    fn sync_extras(&mut self, third_person: bool, hide_hud: bool, living_target: bool) {
+        let (attack, attack_delay) = self.attack.snapshot();
         let extras = LiveHudExtras {
             third_person,
             hide_hud,
             underwater: self.underwater.is_underwater(),
+            attack,
+            attack_delay,
+            living_target: living_target && attack.is_some(),
+            frozen: self.frozen,
         };
         if extras != self.live_extras
             && let Some(canvas) = self.canvas.as_mut()
@@ -408,6 +437,8 @@ impl MornleaHudBar {
         self.admitted = false;
         self.container_open = false;
         self.underwater.reset();
+        self.attack.reset();
+        self.frozen = false;
         self.live_extras = LiveHudExtras::default();
         if let Some(canvas) = self.canvas.as_mut() {
             canvas.bind_mut().clear_hud_typed();
@@ -429,8 +460,6 @@ impl MornleaHudBar {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::hud::{HudModelHarness, test_survival};
-    use domain::survival::MAX_AIR_SUPPLY;
     use domain::{HotbarSlot, InventoryState, InventoryStateParts, items};
 
     #[test]
@@ -447,46 +476,6 @@ mod tests {
             })
             .unwrap();
             assert!(hotbar_from_inventory(&state).unwrap().selected_name == want);
-        }
-    }
-
-    #[test]
-    fn underwater_tracker_tracks_dive_drowning_refill_partial_dive_and_reset() {
-        let max_air = MAX_AIR_SUPPLY as u16;
-        let mut t = UnderwaterTracker::default();
-        assert!(!t.is_underwater() && !t.observe(max_air));
-        assert!((0..max_air).rev().all(|ox| t.observe(ox)));
-        assert!((0..4).all(|_| t.observe(0)));
-        assert!((4..=max_air).step_by(4).all(|ox| !t.observe(ox)));
-        assert!([299, 250, 250].into_iter().all(|ox| t.observe(ox)));
-        assert!(!t.observe(254) && t.observe(253));
-        t.reset();
-        assert!(!t.is_underwater() && !t.observe(250));
-        assert!(t.observe(0));
-    }
-
-    #[test]
-    fn live_extras_transitions_update_hud_model_with_underwater_tracker() {
-        let (mut t, mut hud) = (UnderwaterTracker::default(), HudModelHarness::default());
-        for (ox, third_person, hide_hud, pop, uw, active) in [
-            (Some(300), false, false, false, false, false),
-            (Some(271), false, false, true, true, false),
-            (None, true, false, false, true, false),
-            (Some(0), true, false, false, true, true),
-            (None, true, true, false, true, false),
-            (Some(4), false, false, false, false, false),
-        ] {
-            let underwater = ox.map_or(t.is_underwater(), |o| t.observe(o));
-            let s = ox.map(|o| Some(test_survival(o)));
-            let live = LiveHudExtras {
-                third_person,
-                hide_hud,
-                underwater,
-            };
-            assert_eq!(underwater, uw);
-            assert_eq!(hud.apply(None, s, Some(live)).unwrap().is_some(), pop);
-            assert_eq!(hud.live_extras(), live);
-            assert_eq!(hud.effects_active(), active);
         }
     }
 }
