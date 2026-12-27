@@ -1,3 +1,21 @@
+//! Typed block identities, state properties, and compact `u16` state ID mapping.
+//!
+//! Existing IDs `0..=104` stay pinned to their legacy meanings for save and
+//! protocol compatibility. Extended property combinations occupy `105..161`.
+
+mod props;
+mod state;
+mod table;
+#[cfg(test)]
+mod tests;
+pub mod types;
+
+pub use table::{ALL_STATES, all_states, block_id, state_id, state_of};
+pub use types::{
+    Axis, BedPart, BlockId, BlockState, ChestType, DoorHalf, DoorHinge, HorizontalFacing,
+    PropertyKey, PropertyValue, TorchMount,
+};
+
 pub const AIR: u16 = 0;
 pub const BARRIER: u16 = 1;
 pub const STONE: u16 = 2;
@@ -78,4 +96,4 @@ pub const DEEPSLATE_GOLD_ORE: u16 = 101;
 pub const DEEPSLATE_REDSTONE_ORE: u16 = 102;
 pub const DEEPSLATE_LAPIS_ORE: u16 = 103;
 pub const DEEPSLATE_DIAMOND_ORE: u16 = 104;
-pub const BLOCK_ID_MAX: u16 = 105;
+pub const BLOCK_ID_MAX: u16 = 161;

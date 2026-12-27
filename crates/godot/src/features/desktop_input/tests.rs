@@ -561,3 +561,71 @@ fn held_secondary_respects_four_tick_repeat_and_blocks_spurious_eating() {
         ClientIntent::PlayerInput(c) if !c.actions().eating
     )));
 }
+
+#[test]
+fn secondary_interaction_recognizes_extended_furnace_chest_and_door_states() {
+    use domain::blocks::{BlockState, ChestType, DoorHalf, DoorHinge, HorizontalFacing};
+
+    let l = look();
+    let container_states = [
+        BlockState::furnace(HorizontalFacing::South, false).id(),
+        BlockState::furnace(HorizontalFacing::East, true).id(),
+        BlockState::chest(HorizontalFacing::West, ChestType::Single).id(),
+        BlockState::chest(HorizontalFacing::South, ChestType::Left).id(),
+        BlockState::chest(HorizontalFacing::North, ChestType::Right).id(),
+    ];
+    for block_id in container_states {
+        let outcome = resolve_secondary_use(&SecondaryUseContext {
+            look: l,
+            sneaking: false,
+            selected_slot: 0,
+            selected_stack: stack(ITEM_STONE),
+            hunger: 10,
+            target: target_block(block_id),
+        });
+        assert_eq!(
+            outcome,
+            SecondaryUseOutcome::Intent(ClientIntent::OpenContainer(l)),
+            "container state {block_id}"
+        );
+    }
+
+    let door_states = [
+        BlockState::door(
+            HorizontalFacing::East,
+            DoorHalf::Lower,
+            DoorHinge::Right,
+            false,
+        )
+        .id(),
+        BlockState::door(
+            HorizontalFacing::West,
+            DoorHalf::Upper,
+            DoorHinge::Right,
+            true,
+        )
+        .id(),
+        BlockState::door(
+            HorizontalFacing::North,
+            DoorHalf::Upper,
+            DoorHinge::Left,
+            true,
+        )
+        .id(),
+    ];
+    for block_id in door_states {
+        let outcome = resolve_secondary_use(&SecondaryUseContext {
+            look: l,
+            sneaking: false,
+            selected_slot: 0,
+            selected_stack: ItemStack::EMPTY,
+            hunger: 20,
+            target: target_block(block_id),
+        });
+        assert_eq!(
+            outcome,
+            SecondaryUseOutcome::Intent(ClientIntent::ToggleDoor(l)),
+            "door state {block_id}"
+        );
+    }
+}

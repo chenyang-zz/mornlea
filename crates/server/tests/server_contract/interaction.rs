@@ -29,8 +29,19 @@ fn observe(ctx: &mut TickContext<'_>, dimension: Dimension, pos: BlockPos, block
 fn literal_source_target_matrix_keeps_plants_glass_and_doors() {
     let mut authority = authority();
     let ctx = TickContext::harness(&mut authority, TickBudget::full());
-    let non_targets = [0, 27, 28, 29, 30, 31, 32, 33, 34];
-    for block in (0..=89).chain([u16::MAX]) {
+    let non_targets = [
+        0,
+        27,
+        28,
+        29,
+        30,
+        31,
+        32,
+        33,
+        34,
+        domain::blocks::LAVA_SOURCE,
+    ];
+    for block in (0..domain::blocks::BLOCK_ID_MAX).chain([u16::MAX]) {
         assert_eq!(
             target_block(
                 &ctx.read(),
@@ -46,28 +57,23 @@ fn literal_source_target_matrix_keeps_plants_glass_and_doors() {
 }
 
 #[test]
-fn upper_door_follows_exact_lower_in_its_own_dimension() {
+fn upper_door_ray_shape_matches_its_matching_lower_door_state() {
+    use domain::blocks::{BlockState, DoorHalf, DoorHinge, HorizontalFacing};
     use engine::native::contracts::raycast::RayBlockMode;
-    let lower = BlockPos::new(-1, 64, -1);
-    for block in 62..=69 {
-        let mut authority = authority();
-        let mut ctx = TickContext::harness(&mut authority, TickBudget::full());
-        let other = if block % 2 == 0 { 63 } else { 62 };
-        observe(&mut ctx, Dimension::OVERWORLD, lower, block);
-        observe(&mut ctx, Dimension::DEPTHS, lower, other);
-        let view = ctx.read();
-        assert_eq!(
-            world::block_ray_shape(70, RayBlockMode::Outline, || view
-                .block(Dimension::OVERWORLD, lower)),
-            world::block_ray_shape(block, RayBlockMode::Outline, || None),
-        );
-        assert_eq!(
-            world::block_ray_shape(70, RayBlockMode::Outline, || view
-                .block(Dimension::DEPTHS, lower)),
-            world::block_ray_shape(other, RayBlockMode::Outline, || None),
-        );
-        assert_eq!(view.block(Dimension::OVERWORLD, lower), Some(block));
-        assert!(ctx.events().is_empty());
+    for facing in HorizontalFacing::ALL {
+        for hinge in DoorHinge::ALL {
+            for open in [false, true] {
+                let lower = BlockState::door(facing, DoorHalf::Lower, hinge, open).id();
+                let upper = BlockState::door(facing, DoorHalf::Upper, hinge, open).id();
+                for mode in [RayBlockMode::Outline, RayBlockMode::Collider] {
+                    assert_eq!(
+                        world::block_ray_shape(upper, mode),
+                        world::block_ray_shape(lower, mode),
+                        "facing={facing:?} hinge={hinge:?} open={open} mode={mode:?}"
+                    );
+                }
+            }
+        }
     }
 }
 

@@ -1,4 +1,4 @@
-const BLOCK_NAMES: [&str; domain::blocks::BLOCK_ID_MAX as usize] = [
+const BLOCK_NAMES: [&str; 105] = [
     "air",
     "barrier",
     "stone",
@@ -193,10 +193,30 @@ const ITEM_NAMES: [&str; domain::items::ITEM_ID_MAX as usize] = [
 ];
 
 pub(super) fn block_name(block: u16) -> Option<&'static str> {
-    BLOCK_NAMES
-        .get(block as usize)
-        .copied()
-        .filter(|name| !name.is_empty())
+    if let Some(name) = BLOCK_NAMES.get(block as usize).copied() {
+        return (!name.is_empty()).then_some(name);
+    }
+    let state = domain::blocks::state_of(block)?;
+    Some(match state.block() {
+        domain::blocks::BlockId::OakLog => "oak_log",
+        domain::blocks::BlockId::Furnace => "furnace",
+        domain::blocks::BlockId::Chest => "chest",
+        domain::blocks::BlockId::Leaves => "leaves",
+        domain::blocks::BlockId::Door => match state.door_half()? {
+            domain::blocks::DoorHalf::Upper => "door_upper",
+            domain::blocks::DoorHalf::Lower => match (state.facing()?, state.open()?) {
+                (domain::blocks::HorizontalFacing::South, false) => "door_lower_south_closed",
+                (domain::blocks::HorizontalFacing::South, true) => "door_lower_south_open",
+                (domain::blocks::HorizontalFacing::West, false) => "door_lower_west_closed",
+                (domain::blocks::HorizontalFacing::West, true) => "door_lower_west_open",
+                (domain::blocks::HorizontalFacing::North, false) => "door_lower_north_closed",
+                (domain::blocks::HorizontalFacing::North, true) => "door_lower_north_open",
+                (domain::blocks::HorizontalFacing::East, false) => "door_lower_east_closed",
+                (domain::blocks::HorizontalFacing::East, true) => "door_lower_east_open",
+            },
+        },
+        _ => return None,
+    })
 }
 
 pub(super) fn block_by_name(name: &str) -> Option<u16> {
@@ -220,10 +240,10 @@ fn block_drop(block: u16) -> Option<u16> {
     crate::core::mutation::block_drop(block).standard_item()
 }
 
-use domain::mining::{block_mining_spec, is_crop, is_farmland, is_torch};
+use domain::mining::{block_mining_spec, is_chest, is_crop, is_farmland, is_furnace, is_torch};
 
 pub(super) fn mine_description(block: u16) -> (String, Option<String>) {
-    let semantics = if block == 11 || block == 9 {
+    let semantics = if is_chest(block) || is_furnace(block) {
         "container_batch"
     } else if block == 44 || block == 53 || block == 61 {
         "undelivered_multi_drop"

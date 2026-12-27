@@ -51,9 +51,6 @@ const FURNACE_BURN_TICKS: u16 = domain::MAX_FURNACE_BURN_TICKS;
 const OVERWORLD: i32 = 0;
 const DEPTHS: i32 = 1;
 
-const FURNACE_BLOCK: u16 = domain::blocks::FURNACE;
-const CHEST_BLOCK: u16 = domain::blocks::CHEST;
-
 const COMPRESSION_LEVEL: i32 = 3;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

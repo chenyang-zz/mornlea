@@ -7,21 +7,25 @@ fn source_door_edges_and_zero_box_families() {
     let east = [[0.8125, 0.0, 0.0], [1.0, 1.0, 1.0]];
     let west = [[0.0, 0.0, 0.0], [0.1875, 1.0, 1.0]];
     let north = [[0.0, 0.0, 0.0], [1.0, 1.0, 0.1875]];
-    for (form, expected) in [
-        (62, south),
-        (63, east),
-        (64, west),
-        (65, south),
-        (66, north),
-        (67, west),
-        (68, east),
-        (69, north),
-    ] {
-        assert_eq!(placement_shape(form), Some(expected));
+    for facing in HorizontalFacing::ALL {
+        for half in DoorHalf::ALL {
+            for hinge in DoorHinge::ALL {
+                for open in [false, true] {
+                    let form = BlockState::door(facing, half, hinge, open).id();
+                    let expected = match world::door_slab_face(form).expect("door slab face") {
+                        world::SupportFace::South => south,
+                        world::SupportFace::West => west,
+                        world::SupportFace::North => north,
+                        _ => east,
+                    };
+                    assert_eq!(placement_shape(form), Some(expected), "door form {form}");
+                }
+            }
+        }
     }
     for form in [
-        0, 27, 28, 29, 30, 31, 32, 33, 34, 37, 44, 46, 53, 54, 61, 70, 71, 72, 73, 74, 75, 84, 85,
-        86, 87, 88, 89,
+        0, 27, 28, 29, 30, 31, 32, 33, 34, 37, 44, 46, 53, 54, 61, 71, 72, 73, 74, 75, 84, 85, 86,
+        87, 88, 89,
     ] {
         assert_eq!(placement_shape(form), None);
         assert!(!placement_overlaps_player(

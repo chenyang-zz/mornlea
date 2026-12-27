@@ -96,10 +96,10 @@ pub struct PreparedChunk {
     recovered: bool,
 }
 
-const BLOCK_COUNT: usize = domain::blocks::BLOCK_ID_MAX as usize;
+const BLOCK_STATE_COUNT: usize = domain::blocks::BLOCK_ID_MAX as usize;
 
 struct SectionFrequencies {
-    counts: [u16; BLOCK_COUNT],
+    counts: [u16; BLOCK_STATE_COUNT],
 }
 
 impl Clone for SectionFrequencies {
@@ -107,7 +107,7 @@ impl Clone for SectionFrequencies {
         #[cfg(test)]
         PAYLOAD_WORK.with(|count| {
             let (prepared, updates, copied, scans) = count.get();
-            count.set((prepared, updates, copied + BLOCK_COUNT, scans));
+            count.set((prepared, updates, copied + BLOCK_STATE_COUNT, scans));
         });
         Self {
             counts: self.counts,
@@ -187,7 +187,7 @@ impl ReadyChunk {
         });
         let frequencies = std::array::from_fn(|index| {
             let section = &save.chunk.sections[index];
-            let mut counts = [0u16; BLOCK_COUNT];
+            let mut counts = [0u16; BLOCK_STATE_COUNT];
             if section.kind == StorageKind::Single {
                 counts[usize::from(section.single)] = 4096;
             } else {
@@ -366,12 +366,12 @@ impl ReadyChunk {
                 #[cfg(test)]
                 PAYLOAD_WORK.with(|count| {
                     let (prepared, updates, copied, scans) = count.get();
-                    count.set((prepared, updates, copied, scans + BLOCK_COUNT));
+                    count.set((prepared, updates, copied, scans + BLOCK_STATE_COUNT));
                 });
                 let estimate = match used {
                     1 => 0,
                     2..=16 => 2048 + used * 10,
-                    17..=BLOCK_COUNT => 4096 + used * 10,
+                    17..=BLOCK_STATE_COUNT => 4096 + used * 10,
                     _ => unreachable!("validated frequencies cover one section"),
                 };
                 self.estimated_payload =

@@ -35,6 +35,10 @@ pub use biomes::{
     BIOMES_PER_SECTION, BiomeId, BiomeSection, BiomeSectionParts, chunk_biome_cell,
     quart_cell_index, registered_biome, uniform_biome_column,
 };
+pub use blocks::{
+    Axis, BedPart, BlockId, BlockState, ChestType, DoorHalf, DoorHinge, HorizontalFacing,
+    PropertyKey, PropertyValue, TorchMount,
+};
 pub use event::{
     ActiveMining, ActiveMiningParts, BlockChange, BlockChanges, BlockChangesParts, ChatBody,
     ChatEvent, ChatEventParts, ChestState, ChestStateParts, ChunkSnapshot, ChunkSnapshotParts,
