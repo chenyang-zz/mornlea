@@ -9,7 +9,7 @@ use godot::prelude::*;
 
 use crate::features::camera::extract_camera_pose;
 use crate::features::{format_player_uuid, frame_admitted};
-use crate::hud::attack::ray_hits_aabb_within;
+use domain::combat::ray_hits_aabb_within;
 
 pub(crate) mod companions;
 pub(crate) mod drops;

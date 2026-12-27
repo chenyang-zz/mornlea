@@ -809,9 +809,10 @@ fn velocity_extrapolation_bounds_drift_during_packet_pauses() {
 
 #[test]
 fn living_target_ray_filters_by_kind_range_occlusion_dimension_and_health() {
-    use crate::hud::attack::{MELEE_REACH, look_direction};
+    use crate::features::camera::perspective::look_forward;
+    use domain::combat::MELEE_REACH;
 
-    let (eye, dir) = ([0.5, 65.62, 0.5], look_direction(0.0, 0.0));
+    let (eye, dir) = ([0.5, 65.62, 0.5], look_forward(0.0, 0.0));
     let mut s = EntityPresentationState::default();
     let rec = |kind, id, dim: u8, pos: [f64; 3], detail| {
         ActorRecord::try_new(

@@ -374,8 +374,8 @@ impl MornleaPlayerViewFeature {
         }
         let sample = self.last_body?;
         let eye = sample.eye();
-        let dir = crate::hud::attack::look_direction(sample.yaw, sample.pitch);
-        let mut max_dist = crate::hud::attack::MELEE_REACH;
+        let dir = crate::features::camera::perspective::look_forward(sample.yaw, sample.pitch);
+        let mut max_dist = domain::combat::MELEE_REACH;
         if let (Some(bridge), Some(token), Some(epoch), Ok(look)) = (
             self.bridge.as_ref(),
             self.cached_token,

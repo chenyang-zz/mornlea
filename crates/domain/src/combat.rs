@@ -5,6 +5,7 @@ use crate::items::{
 
 pub const BASE_ATTACK_SPEED: f64 = 4.0;
 pub const MAX_ATTACK_TICKER: u8 = 32;
+pub const MELEE_REACH: f32 = 3.0;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct WeaponStats {
@@ -74,6 +75,64 @@ pub fn attack_strength_delay(attack_speed: f64) -> f32 {
 
 pub fn attack_strength_scale(ticker: u32, partial: f32, attack_speed: f64) -> f32 {
     ((ticker as f32 + partial) / attack_strength_delay(attack_speed)).clamp(0.0, 1.0)
+}
+
+pub fn ray_hits_aabb_within(
+    origin: [f32; 3],
+    direction: [f32; 3],
+    foot_pos: [f32; 3],
+    half_width: f32,
+    height: f32,
+    max_dist: f32,
+) -> Option<f32> {
+    if !half_width.is_finite()
+        || !height.is_finite()
+        || !max_dist.is_finite()
+        || half_width < 0.0
+        || height < 0.0
+        || max_dist < 0.0
+        || !origin.iter().all(|v| v.is_finite())
+        || !direction.iter().all(|v| v.is_finite())
+        || !foot_pos.iter().all(|v| v.is_finite())
+        || direction[0] * direction[0] + direction[1] * direction[1] + direction[2] * direction[2]
+            < 1e-12
+    {
+        return None;
+    }
+    let min = [
+        foot_pos[0] - half_width,
+        foot_pos[1],
+        foot_pos[2] - half_width,
+    ];
+    let max = [
+        foot_pos[0] + half_width,
+        foot_pos[1] + height,
+        foot_pos[2] + half_width,
+    ];
+    let (mut near, mut far) = (-f32::MAX, f32::MAX);
+    for axis in 0..3 {
+        if direction[axis].abs() < 1e-6 {
+            if origin[axis] < min[axis] || origin[axis] > max[axis] {
+                return None;
+            }
+            continue;
+        }
+        let mut entry = (min[axis] - origin[axis]) / direction[axis];
+        let mut exit = (max[axis] - origin[axis]) / direction[axis];
+        if entry > exit {
+            std::mem::swap(&mut entry, &mut exit);
+        }
+        near = near.max(entry);
+        far = far.min(exit);
+        if near > far {
+            return None;
+        }
+    }
+    if far < 0.0 {
+        return None;
+    }
+    near = near.max(0.0);
+    (near <= max_dist).then_some(near)
 }
 
 #[cfg(test)]

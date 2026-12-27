@@ -1,8 +1,8 @@
 use domain::BlockPos;
-use domain::combat::{attack_strength_delay, attack_strength_scale, weapon_stats};
+use domain::combat::{
+    attack_strength_delay, attack_strength_scale, ray_hits_aabb_within, weapon_stats,
+};
 use domain::items::{ITEM_BOW, ITEM_BROKEN_BOW};
-
-pub(crate) const MELEE_REACH: f32 = 3.0;
 
 pub(crate) fn is_melee_item(item: u16) -> bool {
     !matches!(item, ITEM_BOW | ITEM_BROKEN_BOW)
@@ -28,74 +28,6 @@ impl LiveAttackState {
     }
 }
 
-/// Unit look vector matching server and engine raycast yaw/pitch sign conventions.
-pub(crate) fn look_direction(yaw: f32, pitch: f32) -> [f32; 3] {
-    let cos_pitch = f64::from(pitch).cos() as f32;
-    [
-        -(f64::from(yaw).sin() as f32) * cos_pitch,
-        f64::from(pitch).sin() as f32,
-        -(f64::from(yaw).cos() as f32) * cos_pitch,
-    ]
-}
-
-/// Slab ray-AABB intersection matching server melee combat hitboxes.
-pub(crate) fn ray_hits_aabb_within(
-    origin: [f32; 3],
-    dir: [f32; 3],
-    foot_pos: [f32; 3],
-    half_width: f32,
-    height: f32,
-    max_dist: f32,
-) -> Option<f32> {
-    if !half_width.is_finite()
-        || !height.is_finite()
-        || !max_dist.is_finite()
-        || half_width < 0.0
-        || height < 0.0
-        || max_dist < 0.0
-        || !origin.iter().all(|v| v.is_finite())
-        || !dir.iter().all(|v| v.is_finite())
-        || !foot_pos.iter().all(|v| v.is_finite())
-        || dir[0] * dir[0] + dir[1] * dir[1] + dir[2] * dir[2] < 1e-12
-    {
-        return None;
-    }
-    let min = [
-        foot_pos[0] - half_width,
-        foot_pos[1],
-        foot_pos[2] - half_width,
-    ];
-    let max = [
-        foot_pos[0] + half_width,
-        foot_pos[1] + height,
-        foot_pos[2] + half_width,
-    ];
-    let (mut near, mut far) = (-f32::MAX, f32::MAX);
-    for axis in 0..3 {
-        if dir[axis].abs() < 1e-6 {
-            if origin[axis] < min[axis] || origin[axis] > max[axis] {
-                return None;
-            }
-            continue;
-        }
-        let mut entry = (min[axis] - origin[axis]) / dir[axis];
-        let mut exit = (max[axis] - origin[axis]) / dir[axis];
-        if entry > exit {
-            std::mem::swap(&mut entry, &mut exit);
-        }
-        near = near.max(entry);
-        far = far.min(exit);
-        if near > far {
-            return None;
-        }
-    }
-    if far < 0.0 {
-        return None;
-    }
-    near = near.max(0.0);
-    (near <= max_dist).then_some(near)
-}
-
 pub(crate) fn clamp_melee_reach_for_block(
     eye: [f32; 3],
     dir: [f32; 3],
@@ -114,7 +46,8 @@ pub(crate) fn clamp_melee_reach_for_block(
 mod tests {
     use std::f32::consts::FRAC_PI_2;
 
-    use domain::combat::MAX_ATTACK_TICKER;
+    use crate::features::camera::perspective::look_forward;
+    use domain::combat::{MAX_ATTACK_TICKER, MELEE_REACH};
     use domain::items::{
         ITEM_IRON_HOE, ITEM_IRON_PICKAXE, ITEM_IRON_SHOVEL, ITEM_IRON_SWORD, ITEM_NONE, ITEM_STONE,
         ITEM_STONE_HOE, ITEM_STONE_PICKAXE, ITEM_STONE_SHOVEL, ITEM_STONE_SWORD, ITEM_WOODEN_SWORD,
@@ -166,9 +99,9 @@ mod tests {
 
     #[test]
     fn melee_ray_aabb_and_block_clamp_respect_direction_bounds_and_occlusion() {
-        let north = look_direction(0.0, 0.0);
+        let north = look_forward(0.0, 0.0);
         assert!((north[2] + 1.0).abs() < 1e-6);
-        let west = look_direction(FRAC_PI_2, 0.0);
+        let west = look_forward(FRAC_PI_2, 0.0);
         assert!((west[0] + 1.0).abs() < 1e-6);
 
         let eye = [0.5, 65.62, 0.5];
