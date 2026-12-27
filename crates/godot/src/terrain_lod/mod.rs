@@ -105,6 +105,7 @@ impl FarTileBookkeeping {
         std::mem::take(&mut self.versions).into_keys().collect()
     }
 
+    #[cfg(test)]
     pub(crate) fn active_len(&self) -> usize {
         self.versions.len()
     }

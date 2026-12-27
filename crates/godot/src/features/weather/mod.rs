@@ -90,6 +90,7 @@ impl Default for WeatherSimulation {
 }
 
 impl WeatherSimulation {
+    #[cfg(test)]
     pub(crate) fn kind(&self) -> PrecipitationKind {
         self.kind
     }
