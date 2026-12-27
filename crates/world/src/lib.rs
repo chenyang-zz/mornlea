@@ -20,6 +20,9 @@ pub mod block_support;
 pub mod fluid_rules;
 pub mod mob_rules;
 pub mod ray_shapes;
+
+#[cfg(test)]
+mod overworld_tests;
 pub use block_support::{
     SnowSupport, SupportFace, SupportType, TorchAttachment, door_lower_slab_face,
     farmland_survives_under, grass_survives_under, is_core_random_tick_block, is_face_sturdy,

@@ -30,7 +30,8 @@ impl Candidate {
 
     fn has_dry_chunk_origin(self, params: &WorldgenParams) -> bool {
         let [x, z] = self.chunk().map(|n| n << SECTION_SHIFT);
-        params.height_at(x, z) > params.water_top_y()
+        let height = params.height_at(x, z);
+        height > params.water_top_y() && !params.overworld_surface_carved(x, height, z)
     }
 }
 
