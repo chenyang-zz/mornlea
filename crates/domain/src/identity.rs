@@ -34,6 +34,8 @@ pub enum DomainError {
     InsufficientScratch,
     DuplicateArrival,
     InvalidBlock,
+    InvalidBiome,
+    InvalidBiomeSection,
     InvalidSectionBits,
     InvalidSectionPalette,
     InvalidSectionWords,

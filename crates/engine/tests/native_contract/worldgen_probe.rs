@@ -250,3 +250,107 @@ fn scratch_free_reuse() {
         }
     }
 }
+
+#[test]
+fn biome_probe_matches_preset_and_clamps_out_of_bounds_y() {
+    use engine::native::contracts::world::{
+        CHUNK_BIOME_VOLUME, OverworldBiomes, OverworldUnderground, WorldgenOp,
+    };
+    use engine::native::worldgen::NativeWorldgen;
+
+    let op = NativeWorldProbe;
+    let base = release_abi_params(42, false);
+    let mut dst = [canary(); 2];
+    assert_eq!(
+        op.probe(
+            &base,
+            &[
+                ProbeQuery::Biome {
+                    position: [0, 64, 0]
+                },
+                ProbeQuery::Biome {
+                    position: [-7, 400, 19]
+                },
+            ],
+            &mut dst
+        ),
+        Ok(2)
+    );
+    assert_eq!(dst, [ProbeValue::Biome(0), ProbeValue::Biome(0)]);
+
+    let depths = base.clone().with_depths(10);
+    assert_eq!(
+        op.probe(
+            &depths,
+            &[
+                ProbeQuery::Biome {
+                    position: [0, -100, 0]
+                },
+                ProbeQuery::Biome {
+                    position: [15, 500, -15]
+                },
+            ],
+            &mut dst
+        ),
+        Ok(2)
+    );
+    assert_eq!(dst, [ProbeValue::Biome(10), ProbeValue::Biome(10)]);
+
+    let underground = OverworldUnderground {
+        deepslate: 91,
+        copper_ore: 93,
+        gold_ore: 94,
+        redstone_ore: 95,
+        lapis_ore: 96,
+        diamond_ore: 97,
+        deepslate_coal_ore: 98,
+        deepslate_iron_ore: 99,
+        deepslate_copper_ore: 100,
+        deepslate_gold_ore: 101,
+        deepslate_redstone_ore: 102,
+        deepslate_lapis_ore: 103,
+        deepslate_diamond_ore: 104,
+    };
+    let biomes = OverworldBiomes {
+        plains: 0,
+        forest: 1,
+        birch_forest: 2,
+        taiga: 3,
+        desert: 4,
+        snowy_plains: 5,
+        swamp: 6,
+        ocean: 7,
+        beach: 8,
+        mountains: 9,
+    };
+    let overworld = base.with_overworld(85, 90, underground, biomes).unwrap();
+    let mut blocks = vec![0u16; 98304];
+    let mut chunk_biomes = vec![0u8; CHUNK_BIOME_VOLUME];
+    NativeWorldgen
+        .generate_chunk_with_biomes(&overworld, [-1, 2], &mut blocks, &mut chunk_biomes)
+        .unwrap();
+
+    let mut out = [canary(); 4];
+    let queries = [
+        ProbeQuery::Biome {
+            position: [-16, -64, 32],
+        },
+        ProbeQuery::Biome {
+            position: [-16, -100, 32],
+        },
+        ProbeQuery::Biome {
+            position: [-1, 319, 47],
+        },
+        ProbeQuery::Biome {
+            position: [-1, 400, 47],
+        },
+    ];
+    assert_eq!(op.probe(&overworld, &queries, &mut out), Ok(4));
+    assert_eq!(out[0], ProbeValue::Biome(chunk_biomes[0]));
+    assert_eq!(out[1], out[0]);
+    assert_eq!(
+        out[2],
+        ProbeValue::Biome(chunk_biomes[CHUNK_BIOME_VOLUME - 1])
+    );
+    assert_eq!(out[3], out[2]);
+}

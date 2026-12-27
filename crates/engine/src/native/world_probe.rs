@@ -41,6 +41,9 @@ impl ProbeOp for NativeWorldProbe {
                 ProbeQuery::Base {
                     position: [x, y, z],
                 } => ProbeValue::Block(legacy.base_block_at(x, y, z)),
+                ProbeQuery::Biome {
+                    position: [x, y, z],
+                } => ProbeValue::Biome(legacy.biome_at_block(x, y, z)),
             };
         }
         dst[..count].copy_from_slice(&stage[..count]);

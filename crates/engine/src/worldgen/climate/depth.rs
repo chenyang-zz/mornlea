@@ -1,36 +1,5 @@
 pub(super) const BASE_OFFSET: f32 = 0.49625;
 
-pub(super) struct BiomeDistances {
-    land_offset: f32,
-    surface_horizontal_sq: i64,
-    shallow_cave_horizontal_sq: i64,
-    deep_dark_horizontal_sq: i64,
-}
-
-impl BiomeDistances {
-    pub(super) fn new([_, h, c, e, w]: [i32; 5], land_offset: f32) -> Self {
-        let gap = |x: i32, l: i32, r: i32| i64::from(x - x.clamp(l, r)).pow(2);
-        let dripstone = gap(c, 8000, 10000);
-        let lush = gap(h, 7000, 10000) + gap(c, -10000, 10000);
-        let sulfur = gap(c, -1900, 5500) + gap(e, 4500, 10000) + gap(w, -11000, -8500);
-        Self {
-            land_offset,
-            surface_horizontal_sq: gap(c, -12000, 10000),
-            shallow_cave_horizontal_sq: dripstone.min(lush).min(sulfur),
-            deep_dark_horizontal_sq: gap(e, -10000, -3750) + gap(c, -10000, 10000),
-        }
-    }
-
-    pub(super) fn prefers_cave_biome(&self, y: i32) -> bool {
-        let vertical = (BASE_OFFSET - (y as f32 / 32.) + self.land_offset) * 10_000.;
-        let d = vertical as i64;
-        let surface = d.pow(2).min((d - 10000).pow(2)) + self.surface_horizontal_sq;
-        let shallow_cave = (d - d.clamp(2000, 9000)).pow(2) + self.shallow_cave_horizontal_sq;
-        let deep_dark = (d - 11000).pow(2) + self.deep_dark_horizontal_sq;
-        surface > deep_dark.min(shallow_cave)
-    }
-}
-
 fn spline(x: f32, points: &[(f32, f32, f32)]) -> f32 {
     let i = points.partition_point(|p| p.0 <= x);
     let (a, v, m) = points[i.saturating_sub(1)];

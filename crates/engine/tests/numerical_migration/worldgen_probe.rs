@@ -81,6 +81,7 @@ fn probe_digest(values: &[ProbeValue]) -> u64 {
         let (height, block) = match *value {
             ProbeValue::Height(height) => (height, 0u16),
             ProbeValue::Block(block) => (0i32, block),
+            ProbeValue::Biome(_) => unreachable!("C ABI probe does not emit biomes"),
         };
         for byte in height
             .to_le_bytes()
@@ -301,6 +302,7 @@ fn probe_encoded(values: &[ProbeValue]) -> Vec<u8> {
         let (height, block) = match *value {
             ProbeValue::Height(height) => (height, 0u16),
             ProbeValue::Block(block) => (0i32, block),
+            ProbeValue::Biome(_) => unreachable!("C ABI probe does not emit biomes"),
         };
         bytes.extend_from_slice(&height.to_le_bytes());
         bytes.extend_from_slice(&block.to_le_bytes());

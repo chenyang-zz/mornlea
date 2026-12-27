@@ -193,7 +193,9 @@ fn seeded_params_preserves_material_rejection_and_water_alias() {
 
 #[test]
 fn snow_layer_lava_and_underground_must_be_distinct_from_generated_materials() {
-    use engine::native::contracts::world::OverworldUnderground;
+    use engine::native::contracts::world::{
+        CHUNK_BIOME_VOLUME, OverworldBiomes, OverworldUnderground,
+    };
 
     let underground = OverworldUnderground {
         deepslate: 91,
@@ -210,36 +212,116 @@ fn snow_layer_lava_and_underground_must_be_distinct_from_generated_materials() {
         deepslate_lapis_ore: 103,
         deepslate_diamond_ore: 104,
     };
+    let biomes = OverworldBiomes {
+        plains: 0,
+        forest: 1,
+        birch_forest: 2,
+        taiga: 3,
+        desert: 4,
+        snowy_plains: 5,
+        swamp: 6,
+        ocean: 7,
+        beach: 8,
+        mountains: 9,
+    };
     let params = dummy_params();
     let air = params.materials().air;
     for id in params.materials().as_slice() {
         assert_eq!(
-            params.clone().with_overworld(id, 90, underground),
+            params.clone().with_overworld(id, 90, underground, biomes),
             Err(KernelError::InvalidInput)
         );
         if id != air {
             assert_eq!(
-                params.clone().with_overworld(85, id, underground),
+                params.clone().with_overworld(85, id, underground, biomes),
                 Err(KernelError::InvalidInput)
             );
         }
     }
     assert_eq!(
-        params.clone().with_overworld(85, 85, underground),
+        params.clone().with_overworld(85, 85, underground, biomes),
         Err(KernelError::InvalidInput)
     );
     let mut dup_underground = underground;
     dup_underground.copper_ore = dup_underground.deepslate;
     assert_eq!(
-        params.clone().with_overworld(85, 90, dup_underground),
+        params
+            .clone()
+            .with_overworld(85, 90, dup_underground, biomes),
         Err(KernelError::InvalidInput)
     );
     let mut conflict_lava = underground;
     conflict_lava.diamond_ore = 90;
     assert_eq!(
-        params.clone().with_overworld(85, 90, conflict_lava),
+        params.clone().with_overworld(85, 90, conflict_lava, biomes),
         Err(KernelError::InvalidInput)
     );
-    assert!(params.clone().with_overworld(85, air, underground).is_ok());
-    assert!(params.with_overworld(85, 90, underground).is_ok());
+    let mut dup_biomes = biomes;
+    dup_biomes.beach = dup_biomes.desert;
+    assert_eq!(
+        params
+            .clone()
+            .with_overworld(85, 90, underground, dup_biomes),
+        Err(KernelError::InvalidInput)
+    );
+    assert!(
+        params
+            .clone()
+            .with_overworld(85, air, underground, biomes)
+            .is_ok()
+    );
+    let overworld = params.with_overworld(85, 90, underground, biomes).unwrap();
+
+    // Verify buffer validation leaves zero partial writes when either output is short.
+    let op = NativeWorldgen;
+    let mut short_blocks = vec![0xABCDu16; 98303];
+    let mut ok_biomes = vec![0xEEu8; CHUNK_BIOME_VOLUME];
+    assert_eq!(
+        op.generate_chunk_with_biomes(&overworld, [0, 0], &mut short_blocks, &mut ok_biomes),
+        Err(KernelError::OutputTooSmall {
+            needed: 98304,
+            available: 98303,
+        })
+    );
+    assert!(short_blocks.iter().all(|&b| b == 0xABCD));
+    assert!(ok_biomes.iter().all(|&b| b == 0xEE));
+
+    let mut ok_blocks = vec![0xABCDu16; 98304];
+    let mut short_biomes = vec![0xEEu8; CHUNK_BIOME_VOLUME - 1];
+    assert_eq!(
+        op.generate_chunk_with_biomes(&overworld, [0, 0], &mut ok_blocks, &mut short_biomes),
+        Err(KernelError::OutputTooSmall {
+            needed: CHUNK_BIOME_VOLUME,
+            available: CHUNK_BIOME_VOLUME - 1,
+        })
+    );
+    assert!(ok_blocks.iter().all(|&b| b == 0xABCD));
+    assert!(short_biomes.iter().all(|&b| b == 0xEE));
+
+    let mut extra_blocks = vec![0xABCDu16; 98305];
+    let mut extra_biomes = vec![0xEEu8; CHUNK_BIOME_VOLUME + 1];
+    assert_eq!(
+        op.generate_chunk_with_biomes(&overworld, [0, 0], &mut extra_blocks, &mut extra_biomes),
+        Ok((98304, CHUNK_BIOME_VOLUME))
+    );
+    assert_eq!(extra_blocks[98304], 0xABCD);
+    assert_eq!(extra_biomes[CHUNK_BIOME_VOLUME], 0xEE);
+    assert!(extra_biomes[..CHUNK_BIOME_VOLUME].iter().all(|&b| b < 10));
+
+    let depths = dummy_params().with_depths(10);
+    let mut depths_blocks = vec![0u16; 98304];
+    let mut depths_biomes = vec![0xFFu8; CHUNK_BIOME_VOLUME];
+    assert_eq!(
+        op.generate_chunk_with_biomes(&depths, [0, 0], &mut depths_blocks, &mut depths_biomes),
+        Ok((98304, CHUNK_BIOME_VOLUME))
+    );
+    assert!(depths_biomes.iter().all(|&b| b == 10));
+
+    let base = dummy_params();
+    let mut base_biomes = vec![0xFFu8; CHUNK_BIOME_VOLUME];
+    assert_eq!(
+        op.generate_chunk_with_biomes(&base, [0, 0], &mut depths_blocks, &mut base_biomes),
+        Ok((98304, CHUNK_BIOME_VOLUME))
+    );
+    assert!(base_biomes.iter().all(|&b| b == 0));
 }

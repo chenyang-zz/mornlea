@@ -1,6 +1,40 @@
 use super::KernelError;
 use crate::worldgen::TerrainPreset;
 
+/// Number of 4x4x4 biome quart cells per full-height chunk (`24 * 64`).
+pub const CHUNK_BIOME_VOLUME: usize = 24 * 64;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OverworldBiomes {
+    pub plains: u8,
+    pub forest: u8,
+    pub birch_forest: u8,
+    pub taiga: u8,
+    pub desert: u8,
+    pub snowy_plains: u8,
+    pub swamp: u8,
+    pub ocean: u8,
+    pub beach: u8,
+    pub mountains: u8,
+}
+
+impl OverworldBiomes {
+    pub fn as_slice(&self) -> [u8; 10] {
+        [
+            self.plains,
+            self.forest,
+            self.birch_forest,
+            self.taiga,
+            self.desert,
+            self.snowy_plains,
+            self.swamp,
+            self.ocean,
+            self.beach,
+            self.mountains,
+        ]
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Materials {
     pub air: u16,
@@ -108,12 +142,13 @@ impl WorldgenParams {
         })
     }
 
-    /// Selects the climate-driven terrain with thin snow, underground lava, deepslate, and ore clusters.
+    /// Selects the climate-driven terrain with thin snow, underground lava, deepslate, ore clusters, and biomes.
     pub fn with_overworld(
         mut self,
         snow_layer: u16,
         lava: u16,
         underground: OverworldUnderground,
+        biomes: OverworldBiomes,
     ) -> Result<Self, KernelError> {
         let materials = self.materials.as_slice();
         if materials.contains(&snow_layer)
@@ -132,17 +167,24 @@ impl WorldgenParams {
                 return Err(KernelError::InvalidInput);
             }
         }
+        let biome_ids = biomes.as_slice();
+        for (i, &id) in biome_ids.iter().enumerate() {
+            if biome_ids[i + 1..].contains(&id) {
+                return Err(KernelError::InvalidInput);
+            }
+        }
         self.preset = TerrainPreset::Overworld {
             snow_layer,
             lava,
             underground,
+            biomes,
         };
         Ok(self)
     }
 
     /// Selects the enclosed cave terrain profile used by the depths dimension.
-    pub fn with_depths(mut self) -> Self {
-        self.preset = TerrainPreset::Depths;
+    pub fn with_depths(mut self, biome: u8) -> Self {
+        self.preset = TerrainPreset::Depths { biome };
         self
     }
 
@@ -191,6 +233,14 @@ pub trait WorldgenOp {
         chunk: [i32; 2],
         dst: &mut [u16],
     ) -> Result<usize, KernelError>;
+
+    fn generate_chunk_with_biomes(
+        &self,
+        params: &WorldgenParams,
+        chunk: [i32; 2],
+        blocks: &mut [u16],
+        biomes: &mut [u8],
+    ) -> Result<(usize, usize), KernelError>;
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -198,12 +248,14 @@ pub enum ProbeQuery {
     Height { x: i32, z: i32 },
     Terrain { position: [i32; 3] },
     Base { position: [i32; 3] },
+    Biome { position: [i32; 3] },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ProbeValue {
     Height(i32),
     Block(u16),
+    Biome(u8),
 }
 
 impl Default for ProbeValue {

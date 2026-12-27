@@ -3,11 +3,23 @@ use super::super::{
     WorldgenParams, dense_index,
 };
 use super::{DEEPSLATE_FULL_MAX_Y, DEEPSLATE_TRANSITION_MAX_Y, clear_ore_cache};
-use crate::native::contracts::world::OverworldUnderground;
+use crate::native::contracts::world::{OverworldBiomes, OverworldUnderground};
 use std::collections::VecDeque;
 
 const SNOW_LAYER: u16 = 85;
 const LAVA: u16 = 90;
+const TEST_BIOMES: OverworldBiomes = OverworldBiomes {
+    plains: 0,
+    forest: 1,
+    birch_forest: 2,
+    taiga: 3,
+    desert: 4,
+    snowy_plains: 5,
+    swamp: 6,
+    ocean: 7,
+    beach: 8,
+    mountains: 9,
+};
 const TEST_UNDERGROUND: OverworldUnderground = OverworldUnderground {
     deepslate: 91,
     copper_ore: 93,
@@ -61,6 +73,7 @@ fn overworld_params(seed: i64, fluid_enabled: bool) -> WorldgenParams {
             snow_layer: SNOW_LAYER,
             lava: if fluid_enabled { LAVA } else { 0 },
             underground: TEST_UNDERGROUND,
+            biomes: TEST_BIOMES,
         },
         materials,
         perm: shuffled_perm(seed),
