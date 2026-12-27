@@ -189,6 +189,7 @@ fn passive_runtime(id: u64, aux: PassiveAux) -> ActorRuntime {
         saturation: 0.0,
         food_timer: 0,
         peaceful_tick: 0,
+        freeze_ticks: 0,
         eating: None,
         bow: None,
         path: None,

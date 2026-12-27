@@ -814,6 +814,7 @@ fn commit_full_overlay(authority: &mut AuthorityState) {
         saturation: 0.0,
         food_timer: 0,
         peaceful_tick: 0,
+        freeze_ticks: 0,
         eating: None,
         bow: None,
         path: None,
@@ -1306,6 +1307,7 @@ fn live_reset_keeps_physics_lanes_while_regen_and_actions_advance() {
         saturation: 8.5,
         food_timer: 0,
         peaceful_tick: 0,
+        freeze_ticks: 0,
         eating: Some(EatingProgress {
             slot: HotbarSlot::new(0).unwrap(),
             item: 36,

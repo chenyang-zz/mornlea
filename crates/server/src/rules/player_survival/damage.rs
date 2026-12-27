@@ -116,6 +116,7 @@ pub(super) fn write_back(
         saturation: work.food.saturation,
         food_timer: work.food.timer,
         peaceful_tick: work.peaceful_tick,
+        freeze_ticks: work.freeze_ticks,
         eating: work.eating,
         bow: work.bow,
         controls,
