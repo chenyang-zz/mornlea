@@ -1,4 +1,5 @@
 mod climate;
+mod depths;
 mod noise;
 pub(crate) mod spawn;
 mod terrain;
@@ -129,6 +130,7 @@ pub(crate) struct WorldgenParams {
 pub(crate) enum TerrainPreset {
     Base,
     Overworld { snow_layer: u16 },
+    Depths,
 }
 
 type HeightMap = [[i32; SECTION_SIZE as usize]; SECTION_SIZE as usize];
@@ -141,6 +143,9 @@ impl WorldgenParams {
     pub(crate) fn base_block_at(&self, x: i32, y: i32, z: i32) -> u16 {
         if !(WORLD_MIN_Y..WORLD_MAX_Y).contains(&y) {
             return self.materials.air;
+        }
+        if self.preset == TerrainPreset::Depths {
+            return self.depths_block_at(x, y, z);
         }
         let mut column = self.column_at(x, z);
         let base = column.block_at(y);
@@ -194,6 +199,10 @@ impl WorldgenParams {
 
     pub(crate) fn generate_chunk(&self, chunk_x: i32, chunk_z: i32, dense: &mut [u16]) {
         debug_assert_eq!(dense.len(), CHUNK_VOLUME);
+        if self.preset == TerrainPreset::Depths {
+            self.generate_depths_chunk(chunk_x, chunk_z, dense);
+            return;
+        }
         dense.fill(self.materials.air);
         let mut heights = HeightMap::default();
         let base_x = chunk_x.wrapping_shl(SECTION_SHIFT);

@@ -409,6 +409,20 @@ fn parser_validates_all_slash_commands_and_rejects_invalid_boundaries() {
             durability: 131,
         }))
     );
+    for (name, item, durability) in [
+        ("stone_shovel", ITEM_STONE_SHOVEL, 131),
+        ("iron_shovel", ITEM_IRON_SHOVEL, 250),
+        ("shears", ITEM_SHEARS, 238),
+    ] {
+        assert_eq!(
+            parse_slash_command(&format!("/give {name}")),
+            Ok(SlashCommand::Give(ItemStack {
+                item,
+                count: 1,
+                durability,
+            }))
+        );
+    }
     assert_eq!(
         parse_slash_command("/tp 10 70 -5.5"),
         Ok(SlashCommand::Teleport {
@@ -442,7 +456,7 @@ fn parser_validates_all_slash_commands_and_rejects_invalid_boundaries() {
         "/dimension minecraft:depths",
         "/dimension depths extra",
         "/give 0 1",
-        "/give 66 1",
+        "/give 72 1",
         "/give nonexistent 1",
         "/give stone 0",
         "/give stone 65",
@@ -1654,5 +1668,167 @@ fn pending_cross_dimension_travel_repacks_transient_items_without_overflow() {
             .slots()
             .iter()
             .all(|stack| *stack == domain::ItemStack::EMPTY)
+    );
+}
+
+#[test]
+fn real_depths_terrain_travel_lands_in_cavern_and_rejects_roof_tp() {
+    use crate::core::actor_placement::{body_space, support_contact};
+    use crate::core::generation::ChunkGenerator;
+
+    let mut state = persisted_source_authority();
+    let ada = connect_persisted_player(&mut state, 1, "Ada");
+    let mut goals = SourceGoals::default();
+    state
+        .advance_source_tick(TickBudget::full(), &mut goals)
+        .unwrap();
+    offer_source_chunk(
+        &mut state,
+        ChunkKey {
+            dimension: Dimension::OVERWORLD,
+            pos: ChunkPos::new(0, 0),
+        },
+    );
+    state
+        .advance_source_tick(TickBudget::full(), &mut goals)
+        .unwrap();
+
+    send_chat(&mut state, ada, "/tp depths 8.5 320.0 8.5");
+    let unloaded_oob = state
+        .advance_source_tick(TickBudget::full(), &mut goals)
+        .unwrap();
+    assert_eq!(
+        speech_events(&unloaded_oob.events),
+        vec![(
+            EventRecipient::Session(ada.get()),
+            "Target position is out of bounds.".to_owned(),
+        )]
+    );
+
+    send_chat(&mut state, ada, "/dimension depths");
+    let travel_tick = state
+        .advance_source_tick(TickBudget::full(), &mut goals)
+        .unwrap();
+    assert_eq!(
+        speech_events(&travel_tick.events),
+        vec![(
+            EventRecipient::Session(ada.get()),
+            "Traveling to depths...".to_owned(),
+        )]
+    );
+
+    let depths_key = ChunkKey {
+        dimension: Dimension::DEPTHS,
+        pos: ChunkPos::new(0, 0),
+    };
+    let mut generator = ChunkGenerator::try_new(42, true).unwrap();
+    let chunk = generator.generate(depths_key).unwrap();
+    let reservation = state
+        .reserve_chunk_load(depths_key)
+        .expect("SourceGoals wants depths chunk");
+    let request = ChunkRequestId::try_new(reservation.generation()).unwrap();
+    state.bind_chunk_load(reservation, request).unwrap();
+    let prepared = PreparedChunk::try_new(
+        depths_key,
+        reservation.generation(),
+        RecoveredChunk {
+            chunk: chunk.clone(),
+            revision: 1,
+            persisted_revision: 1,
+            needs_rewrite: false,
+            recovered: false,
+        },
+    )
+    .unwrap();
+    state
+        .offer_acquired(AcquiredChunkEvent::Load {
+            key: depths_key,
+            generation: reservation.generation(),
+            request,
+            result: Ok(Some(prepared)),
+        })
+        .unwrap();
+    state
+        .advance_source_tick(TickBudget::full(), &mut goals)
+        .unwrap();
+
+    let actor = state
+        .residents()
+        .actors
+        .into_iter()
+        .find(|a| a.key == ActorKey::Player(ada))
+        .unwrap();
+    assert_eq!(actor.lifecycle, ActorLifecycle::Active);
+    assert_eq!(actor.dimension, Dimension::DEPTHS);
+    let landed = actor.motion.position().get();
+    assert!(
+        landed[1] > -64.0 && landed[1] < 127.0,
+        "expected cavern landing below roof, got {landed:?}"
+    );
+    let view = state.settled_read().unwrap();
+    let space = body_space(&view, Dimension::DEPTHS, landed).unwrap();
+    let support = support_contact(&view, Dimension::DEPTHS, landed).unwrap();
+    assert!(space.ready && space.free, "landing space: {space:?}");
+    assert!(support.complete, "landing support: {support:?}");
+
+    let cell = |lx: usize, y: i32, lz: usize| {
+        let sec = ((y + 64) / 16) as usize;
+        let ly = ((y + 64) % 16) as usize;
+        storage::checked_section(&chunk.sections[sec])
+            .unwrap()
+            .block_at(ly * 256 + lz * 16 + lx)
+            .unwrap()
+    };
+    let mut solid_target = None;
+    let mut air_target = None;
+    for y in -50..115 {
+        for lz in 2..14 {
+            for lx in 2..14 {
+                if solid_target.is_none() && cell(lx, y, lz) != domain::blocks::AIR {
+                    solid_target = Some((lx, y, lz));
+                }
+                if air_target.is_none()
+                    && cell(lx, y - 1, lz) != domain::blocks::AIR
+                    && cell(lx, y, lz) == domain::blocks::AIR
+                    && cell(lx, y + 1, lz) == domain::blocks::AIR
+                {
+                    air_target = Some((lx, y, lz));
+                }
+            }
+        }
+    }
+    let (sx, sy, sz) = solid_target.expect("solid cell in depths chunk");
+    let (ax, ay, az) = air_target.expect("cavern floor cell in depths chunk");
+
+    send_chat(&mut state, ada, "/tp depths 8.5 320.0 8.5");
+    send_chat(
+        &mut state,
+        ada,
+        &format!("/tp depths {}.5 {sy}.0 {}.5", sx, sz),
+    );
+    send_chat(
+        &mut state,
+        ada,
+        &format!("/tp depths {}.5 {ay}.0 {}.5", ax, az),
+    );
+    let tp_tick = state
+        .advance_source_tick(TickBudget::full(), &mut goals)
+        .unwrap();
+    assert_eq!(
+        speech_events(&tp_tick.events),
+        vec![
+            (
+                EventRecipient::Session(ada.get()),
+                "Target position is out of bounds.".to_owned(),
+            ),
+            (
+                EventRecipient::Session(ada.get()),
+                "Target position is obstructed.".to_owned(),
+            ),
+            (
+                EventRecipient::Session(ada.get()),
+                format!("Teleported to depths {ax}.5 {ay}.0 {az}.5."),
+            ),
+        ]
     );
 }

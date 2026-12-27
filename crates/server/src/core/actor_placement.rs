@@ -113,10 +113,7 @@ pub fn validate_restore(
         ready: true,
         on_ground: false,
     };
-    let Ok(shape) = geometry(candidate.position) else {
-        return Ok(ordinary_invalid);
-    };
-    if shape.bounds.minimum[1] < -64.0 || shape.bounds.maximum[1] > 320.0 {
+    if geometry(candidate.position).is_err() || !fits_world_height(candidate.position) {
         return Ok(ordinary_invalid);
     }
     for key in candidate_chunks(candidate)? {
@@ -307,6 +304,11 @@ fn invalid_geometry() -> ServerError {
     ServerError::InvalidInput {
         field: "actor_geometry",
     }
+}
+
+pub(crate) fn fits_world_height(position: [f32; 3]) -> bool {
+    let b = bounds(position);
+    b.minimum[1] >= -64.0 && b.maximum[1] <= 320.0
 }
 
 fn bounds(position: [f32; 3]) -> Aabb {

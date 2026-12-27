@@ -72,10 +72,10 @@ pub fn worldgen_params(
         short_grass: SHORT_GRASS,
     };
     let params = seeded_params(seed, materials)?;
-    if dimension == Dimension::OVERWORLD {
-        params.with_overworld(SNOW_LAYER_1)
-    } else {
-        Ok(params)
+    match dimension {
+        Dimension::OVERWORLD => params.with_overworld(SNOW_LAYER_1),
+        Dimension::DEPTHS => Ok(params.with_depths()),
+        _ => Ok(params),
     }
 }
 
@@ -339,6 +339,64 @@ mod tests {
         assert!(ocean[sea..sea + 256].iter().all(|&b| b == 27));
         let depths = worldgen_params(12345, Dimension::DEPTHS, true).unwrap();
         assert!(!chunk(&depths, [120, 96]).contains(&85));
+    }
+
+    #[test]
+    fn depths_generates_enclosed_caverns_with_ores_and_ignores_fluid_flag() {
+        let overworld = worldgen_params(42, Dimension::OVERWORLD, true).unwrap();
+        let wet = worldgen_params(42, Dimension::DEPTHS, true).unwrap();
+        let dry = worldgen_params(42, Dimension::DEPTHS, false).unwrap();
+        let sample = chunk(&wet, [0, 0]);
+        assert_eq!(sample, chunk(&dry, [0, 0]));
+        assert_ne!(sample, chunk(&overworld, [0, 0]));
+
+        let mut coal = 0usize;
+        let mut iron = 0usize;
+        let mut air = 0usize;
+        for (cx, cz) in [(0, 0), (1, 0), (0, 1), (-1, -1)] {
+            let blocks = chunk(&wet, [cx, cz]);
+            for lz in 0..16 {
+                for lx in 0..16 {
+                    assert_eq!(blocks[lz * 16 + lx], BEDROCK);
+                    for y in 127..MAX_Y {
+                        assert_eq!(blocks[(y - MIN_Y) as usize * 256 + lz * 16 + lx], BEDROCK);
+                    }
+                }
+            }
+            for &b in &blocks {
+                assert!(
+                    matches!(b, AIR | STONE | BEDROCK | COAL_ORE | IRON_ORE),
+                    "unexpected depths block {b}"
+                );
+                coal += usize::from(b == COAL_ORE);
+                iron += usize::from(b == IRON_ORE);
+                air += usize::from(b == AIR);
+            }
+        }
+        assert!(
+            air > 0 && coal > 0 && iron > 0,
+            "air={air} coal={coal} iron={iron}"
+        );
+
+        let mut out = [ProbeValue::default(); 3];
+        let queries = [
+            ProbeQuery::Height { x: 4, z: 7 },
+            ProbeQuery::Base {
+                position: [4, -64, 7],
+            },
+            ProbeQuery::Base {
+                position: [4, 200, 7],
+            },
+        ];
+        NativeWorldProbe.probe(&wet, &queries, &mut out).unwrap();
+        assert_eq!(
+            out,
+            [
+                ProbeValue::Height(MAX_Y - 1),
+                ProbeValue::Block(BEDROCK),
+                ProbeValue::Block(BEDROCK),
+            ]
+        );
     }
 
     #[test]

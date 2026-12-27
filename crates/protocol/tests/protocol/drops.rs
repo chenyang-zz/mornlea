@@ -398,7 +398,7 @@ fn item_drops_the_stack_rule_preserves_the_valid_empty_triple() {
 #[test]
 fn item_drops_unregistered_item_number_is_pinned_here_not_in_the_corpus() {
     let mut payload = ITEM_DROP_UPSERTS_WIRE;
-    payload[30] = 66;
+    payload[30] = 72;
     payload[31] = 0;
     payload[32] = 1;
     assert_eq!(
@@ -407,11 +407,11 @@ fn item_drops_unregistered_item_number_is_pinned_here_not_in_the_corpus() {
         "an unregistered item number is the Rust enum boundary"
     );
     let mut unregistered = canonical_upserts();
-    unregistered.drops[0].item = 66;
+    unregistered.drops[0].item = 72;
     assert_eq!(unregistered.encode(), Err(ProtocolError::InvalidEnum));
     assert_eq!(unregistered.validate(), Err(ProtocolError::InvalidEnum));
     assert_eq!(unregistered.encoded_len(), Err(ProtocolError::InvalidEnum));
-    assert_eq!(protocol::ITEM_ID_MAX, 66);
+    assert_eq!(protocol::ITEM_ID_MAX, 72);
 }
 
 #[test]

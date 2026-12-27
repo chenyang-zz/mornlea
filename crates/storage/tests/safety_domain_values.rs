@@ -108,7 +108,7 @@ fn stack_ordinary_rules_follow_domain_and_armor_stays_raw() {
         Err(StorageError::Corrupt(_))
     ));
 
-    for item in 0..=66u16 {
+    for item in 0..=72u16 {
         for count in [0u8, 1, 64, 65] {
             for durability in [0u16, 1, 131, 132] {
                 let raw = ItemStack {

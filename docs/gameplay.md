@@ -38,6 +38,8 @@ To move a full stack, left-click the source and destination slots in order. Righ
 | 1 stone or iron pickaxe | Top row of 3 cobblestone, stone, or iron ingots with 2 sticks down the center |
 | 1 stone or iron hoe | 2 cobblestone, stone, or iron ingots in the top row with 2 sticks down the right column |
 | 1 wood, stone, or iron sword | 2 oak planks, cobblestone, stone, or iron ingots above 1 stick in a column |
+| 1 stone or iron shovel | 1 cobblestone, stone, or iron ingot above 2 sticks in a column in a 3x3 workbench grid |
+| 1 shears | 2 iron ingots placed diagonally |
 | 4 torches | 1 coal above 1 stick |
 | 1 furnace | 3x3 ring of cobblestone or stone with an empty center |
 | 1 chest | 3x3 ring of oak planks with an empty center |
@@ -57,7 +59,7 @@ When a new world is created, the server searches for dry land in the Overworld b
 
 New players start with an empty inventory. Mine oak logs and stone by hand, craft planks, sticks, and a workbench, and make a stone pickaxe to mine coal and raw iron ore.
 
-Right-click a furnace to open it. Burn coal to smelt raw iron into ingots, sand into glass, clay into bricks, or raw beef into cooked beef. Craft iron ingots into tools, armor, and buckets. Right-click a chest for 27 shared storage slots. Hold Left Shift while placing blocks against a workbench, chest, or furnace.
+Right-click a furnace to open it. Burn coal to smelt raw iron into ingots, sand into glass, clay into bricks, or raw beef into cooked beef. Craft iron ingots into tools, armor, and buckets. Snow blocks drop only when mined with a shovel, a shovel also clears snow layers faster, and shears cut white wool faster. Right-click a chest for 27 shared storage slots. Hold Left Shift while placing blocks against a workbench, chest, or furnace.
 
 Doors require two clear vertical cells and toggle on right-click. Beds require two clear side-by-side cells with solid blocks underneath; right-clicking an unoccupied bed at night sets your respawn point and sleeps through the night, while daytime, sneaking, occupied, or out-of-reach attempts reply with a chat reason.
 
@@ -75,7 +77,7 @@ On death, you drop carried items and equipped armor. Any items that do not fit a
 
 When companions are configured on the server, open chat and type `@name command`. Use the companion's exact case-sensitive name followed by a request to go to a location, follow, mine, or place blocks (`go_to`, `follow`, `mine`, and `place`). Each companion executes one task at a time and posts status updates in chat. Send `@name stop` (or `@name 停止`) to end an active follow task. See [configuration.md](configuration.md) to configure companions.
 
-Server chat also accepts slash commands: `/help`, `/time query`, `/difficulty` (query), and `/dimension` (query) work for all active players, while `/time set <day|noon|night|midnight|ticks>`, `/weather <clear|rain|thunder>`, `/difficulty <peaceful|easy|normal|hard>`, `/dimension <overworld|depths>`, `/give <item_id_or_name> [count]`, and `/tp [overworld|depths] <x> <y> <z>` require operator privileges (granted automatically to the first admitted player). `/dimension <overworld|depths>`, `/give`, and `/tp` require a living player. Same-dimension `/tp` checks that the target chunk is loaded and unobstructed before waking any sleeper and moving the player. Cross-dimension `/dimension` and `/tp` land immediately when the target chunk is ready or transition through safe chunk restoration.
+Server chat also accepts slash commands: `/help`, `/time query`, `/difficulty` (query), and `/dimension` (query) work for all active players, while `/time set <day|noon|night|midnight|ticks>`, `/weather <clear|rain|thunder>`, `/difficulty <peaceful|easy|normal|hard>`, `/dimension <overworld|depths>`, `/give <item_id_or_name> [count]`, and `/tp [overworld|depths] <x> <y> <z>` require operator privileges (granted automatically to the first admitted player). `/dimension <overworld|depths>`, `/give`, and `/tp` require a living player. Same-dimension `/tp` checks that the target chunk is loaded and unobstructed before waking any sleeper and moving the player. Cross-dimension `/dimension` and `/tp` land immediately when the target chunk is ready or transition through safe chunk restoration. The Depths is an enclosed, unlit cave dimension of stone caverns with coal and iron ore between bedrock floor and roof layers; arrivals land in cavern air on solid ground, and `/tp` refuses targets outside the world height.
 
 ## Pausing, disconnecting, difficulty, and saving
 

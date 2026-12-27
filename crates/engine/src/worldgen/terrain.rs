@@ -51,6 +51,7 @@ impl WorldgenParams {
                 };
                 (height, cover)
             }
+            TerrainPreset::Depths => (WORLD_MAX_Y - 1, m.bedrock),
         };
         TerrainColumn {
             params: self,
@@ -92,6 +93,9 @@ impl WorldgenParams {
         if !(WORLD_MIN_Y..WORLD_MAX_Y).contains(&y) {
             return self.materials.air;
         }
+        if self.preset == TerrainPreset::Depths {
+            return self.depths_block_at(x, y, z);
+        }
         self.column_at(x, z).block_at(y)
     }
 
@@ -131,7 +135,7 @@ impl WorldgenParams {
     }
 
     #[inline]
-    fn stone_at(&self, x: i32, y: i32, z: i32) -> u16 {
+    pub(super) fn stone_at(&self, x: i32, y: i32, z: i32) -> u16 {
         let m = &self.materials;
         if y < IRON_MAX_Y && ore_hash(self.seed, x, y, z, IRON_SALT).is_multiple_of(IRON_ODDS) {
             return m.iron_ore;

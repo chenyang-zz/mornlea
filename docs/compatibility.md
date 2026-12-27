@@ -57,6 +57,6 @@ Restore delegates to `tools/server/rust-server-restore.py`. It verifies backup i
 
 ## Default Pastelcraft assets
 
-Default block textures come from a renamed subset of `Pastelcraft 1.21.11 [R21]` (MIT, by XradicalD and Square Dreams), supplemented by two CC0 beef icons from OpenGameArt `16x16 Food` and procedural fallback pixels for unmapped slots.
+Default block textures and tool icons come from a subset of `Pastelcraft 1.21.11 [R21]` (MIT, by XradicalD and Square Dreams), with broken tool atlas layers derived deterministically from the matching intact icon, supplemented by two CC0 beef icons from OpenGameArt `16x16 Food` and procedural fallback pixels for unmapped slots.
 
 Authoritative notices and hashes live under `assets/packs/pastelcraft/` (`LICENSE.txt`, `ATTRIBUTION.md`, and `PROVENANCE.json`). `tools/godot/sync-assets.sh` (`tools/godot/sync_assets.py`) builds and verifies the deterministic Godot atlas, font files, notices, and SHA-256 checksums in `godot/assets/generated/`. See [texture-packs.md](texture-packs.md) for pack format rules.

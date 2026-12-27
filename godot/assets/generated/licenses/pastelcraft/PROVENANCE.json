@@ -9,7 +9,7 @@
     "id": "MIT",
     "url": "https://opensource.org/licenses/MIT"
   },
-  "modification": "Selected and renamed a subset without pixel transformations.",
+  "modification": "Selected and renamed a subset without pixel transformations. Broken tool atlas layers are derived from the matching tool icon by a documented deterministic crop.",
   "files": [
     {
       "destination": "textures/bedrock.png",
@@ -107,9 +107,29 @@
       "sha256": "7b8b29277b1e9b9a7f032869ae32cef8bd3a88bfef6f5dcbd9d9bee67a9d2631"
     },
     {
+      "destination": "textures/iron_hoe.png",
+      "source": "assets/minecraft/textures/item/iron_hoe.png",
+      "sha256": "227743951211b501939246119ae378d1d6c02808068a8db7df5976a33b9590a6"
+    },
+    {
       "destination": "textures/iron_ore.png",
       "source": "assets/minecraft/textures/block/iron_ore.png",
       "sha256": "416e84a0007ec6bf69d8fb575a86220359dae1740b8e4113c4cc9f491d40ecfc"
+    },
+    {
+      "destination": "textures/iron_pickaxe.png",
+      "source": "assets/minecraft/textures/item/iron_pickaxe.png",
+      "sha256": "91c15430bd6b6f88a4a2ab0bb455ef80387eb03e7710cd87bbe00fe2a46d867b"
+    },
+    {
+      "destination": "textures/iron_shovel.png",
+      "source": "assets/minecraft/textures/item/iron_shovel.png",
+      "sha256": "cc04d7d9ab4b88d40812c1746adee6c5c16b97bd62efe94fa218cfcd2403e82c"
+    },
+    {
+      "destination": "textures/iron_sword.png",
+      "source": "assets/minecraft/textures/item/iron_sword.png",
+      "sha256": "79dd4de6102ed17983faf3773949c39b4df25acdaa942923a139dae0e725b112"
     },
     {
       "destination": "textures/mossy_cobblestone.png",
@@ -167,6 +187,11 @@
       "sha256": "550aceb8e783485b50414c15400d775ed05e32b2ab8bcb254d4165615677bf66"
     },
     {
+      "destination": "textures/shears.png",
+      "source": "assets/minecraft/textures/item/shears.png",
+      "sha256": "f86c058ef0528020326898559bfb7697c4e16cda4059fad654bf6136d4726b88"
+    },
+    {
       "destination": "textures/smooth_stone.png",
       "source": "assets/minecraft/textures/block/smooth_stone.png",
       "sha256": "4cfbee2faf35e78a5806c589830d3c66e350e71584e9129aeb539f57fbf9453c"
@@ -190,6 +215,26 @@
       "destination": "textures/stone_brick.png",
       "source": "assets/minecraft/textures/block/stone_bricks.png",
       "sha256": "041a556a178bca7c4c82b276b2d4235c0a91a800ea8e6acb0c3ea1d6dd643712"
+    },
+    {
+      "destination": "textures/stone_hoe.png",
+      "source": "assets/minecraft/textures/item/stone_hoe.png",
+      "sha256": "8110fef5380f20118643ba32ef0f5ea206ef3c4062afb59d039064ee89487ba9"
+    },
+    {
+      "destination": "textures/stone_pickaxe.png",
+      "source": "assets/minecraft/textures/item/stone_pickaxe.png",
+      "sha256": "9ff21c693338b8f3cc3fe7c574a81e861fca477bb63b31308f45b232a0a15619"
+    },
+    {
+      "destination": "textures/stone_shovel.png",
+      "source": "assets/minecraft/textures/item/stone_shovel.png",
+      "sha256": "6d4367ed4f755d96962af315821dc06068e90f6d11b67284e4e07001691a260b"
+    },
+    {
+      "destination": "textures/stone_sword.png",
+      "source": "assets/minecraft/textures/item/stone_sword.png",
+      "sha256": "e6d5b32f465a0ebda4a71caefebc79424aa6f88243b9381421ff8778c3257225"
     },
     {
       "destination": "textures/torch.png",
@@ -240,6 +285,11 @@
       "destination": "textures/white_wool.png",
       "source": "assets/minecraft/textures/block/white_wool.png",
       "sha256": "0c909d490dfbcc89e8c1d067292cb8d20bbd5ebffe9734988db4efd55b9c83a2"
+    },
+    {
+      "destination": "textures/wooden_sword.png",
+      "source": "assets/minecraft/textures/item/wooden_sword.png",
+      "sha256": "bbac125e23f99ba047fe41da064ef07f73a5e7292b03ec6b68ae9923fe9cf595"
     },
     {
       "destination": "textures/workbench_side.png",

@@ -1,6 +1,6 @@
 use domain::items::{
-    ITEM_IRON_HOE, ITEM_IRON_PICKAXE, ITEM_IRON_SWORD, ITEM_STONE_HOE, ITEM_STONE_PICKAXE,
-    ITEM_STONE_SWORD, ITEM_WOODEN_SWORD,
+    ITEM_IRON_HOE, ITEM_IRON_PICKAXE, ITEM_IRON_SHOVEL, ITEM_IRON_SWORD, ITEM_STONE_HOE,
+    ITEM_STONE_PICKAXE, ITEM_STONE_SHOVEL, ITEM_STONE_SWORD, ITEM_WOODEN_SWORD,
 };
 
 use crate::core::interaction::look_direction;
@@ -90,6 +90,16 @@ pub fn weapon_stats(item: u16) -> WeaponStats {
             attack_speed: 3.0,
             durability_wear: 2,
         },
+        ITEM_STONE_SHOVEL => WeaponStats {
+            damage: 3.5,
+            attack_speed: 1.0,
+            durability_wear: 2,
+        },
+        ITEM_IRON_SHOVEL => WeaponStats {
+            damage: 4.5,
+            attack_speed: 1.0,
+            durability_wear: 2,
+        },
         _ => WeaponStats {
             damage: 1.0,
             attack_speed: BASE_ATTACK_SPEED,
@@ -100,9 +110,9 @@ pub fn weapon_stats(item: u16) -> WeaponStats {
 
 pub fn broken_weapon_item(item: u16) -> Option<u16> {
     use domain::items::{
-        ITEM_BROKEN_IRON_HOE, ITEM_BROKEN_IRON_PICKAXE, ITEM_BROKEN_IRON_SWORD,
-        ITEM_BROKEN_STONE_HOE, ITEM_BROKEN_STONE_PICKAXE, ITEM_BROKEN_STONE_SWORD,
-        ITEM_BROKEN_WOODEN_SWORD,
+        ITEM_BROKEN_IRON_HOE, ITEM_BROKEN_IRON_PICKAXE, ITEM_BROKEN_IRON_SHOVEL,
+        ITEM_BROKEN_IRON_SWORD, ITEM_BROKEN_STONE_HOE, ITEM_BROKEN_STONE_PICKAXE,
+        ITEM_BROKEN_STONE_SHOVEL, ITEM_BROKEN_STONE_SWORD, ITEM_BROKEN_WOODEN_SWORD,
     };
     match item {
         ITEM_WOODEN_SWORD => Some(ITEM_BROKEN_WOODEN_SWORD),
@@ -112,6 +122,8 @@ pub fn broken_weapon_item(item: u16) -> Option<u16> {
         ITEM_IRON_PICKAXE => Some(ITEM_BROKEN_IRON_PICKAXE),
         ITEM_STONE_HOE => Some(ITEM_BROKEN_STONE_HOE),
         ITEM_IRON_HOE => Some(ITEM_BROKEN_IRON_HOE),
+        ITEM_STONE_SHOVEL => Some(ITEM_BROKEN_STONE_SHOVEL),
+        ITEM_IRON_SHOVEL => Some(ITEM_BROKEN_IRON_SHOVEL),
         _ => None,
     }
 }

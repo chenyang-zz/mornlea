@@ -54,6 +54,28 @@ Mornlea selected and renamed a subset without pixel transformations.
 - `crafting_table_side.png` → `workbench_side`（单层侧面槽位只取 side）
 - `torch.png` → `torch`
 
+## Tool icons
+
+Copied verbatim without pixel transformations from `assets/minecraft/textures/item/` in the pinned Pastelcraft archive to `textures/<name>.png`:
+
+- `stone_pickaxe.png` → `textures/stone_pickaxe.png` (atlas layer `86`, broken `88`)
+- `iron_pickaxe.png` → `textures/iron_pickaxe.png` (atlas layer `87`, broken `89`)
+- `stone_hoe.png` → `textures/stone_hoe.png` (atlas layer `90`, broken `92`)
+- `iron_hoe.png` → `textures/iron_hoe.png` (atlas layer `91`, broken `93`)
+- `wooden_sword.png` → `textures/wooden_sword.png` (atlas layer `106`, broken `109`)
+- `stone_sword.png` → `textures/stone_sword.png` (atlas layer `107`, broken `110`)
+- `iron_sword.png` → `textures/iron_sword.png` (atlas layer `108`, broken `111`)
+- `stone_shovel.png` → `textures/stone_shovel.png` (atlas layer `173`, broken `175`)
+- `iron_shovel.png` → `textures/iron_shovel.png` (atlas layer `174`, broken `176`)
+- `shears.png` → `textures/shears.png` (atlas layer `177`, broken `178`)
+
+The PNG files under `assets/packs/pastelcraft/textures/` are unmodified upstream assets. Broken tool variants exist only as derived layers in `godot/assets/generated/atlas.rgba8`, produced deterministically from the matching intact 16x16 icon (0-indexed coordinates, `x` right, `y` down):
+
+1. Clear every pixel with `x + (15 - y) >= 21` to `(0, 0, 0, 0)`.
+2. Keep only the 8-connected opaque component containing the handle seed pixel, chosen as the opaque pixel maximizing `y - x` (breaking ties in row-major order: `y` first, then `x`); clear all other opaque pixels to `(0, 0, 0, 0)`.
+
+Lower mip levels use 2x2 box averaging for RGB (integer floor division by 4) and logical-OR alpha (`255` if any child pixel has alpha `> 0`, else `0`).
+
 ## 未映射槽位（程序化回退）
 
 以下槽位在上游没有直接对应的 16×16 素材，包内不放同名文件，程序化像素原样生效，

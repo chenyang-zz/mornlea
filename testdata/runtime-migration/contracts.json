@@ -728,7 +728,7 @@
         "domain.event/1/item-drop-upserts-reversed",
         "domain.event/1/item-drop-upserts-seed",
         "domain.event/1/item-drop-upserts-slot-32",
-        "domain.event/1/item-drop-upserts-unregistered-item-66",
+        "domain.event/1/item-drop-upserts-unregistered-item-72",
         "domain.event/1/item-drop-upserts-zero-count",
         "domain.event/1/item-drop-upserts-zero-generation",
         "domain.event/1/item-drop-upserts-zero-tick",
@@ -1092,7 +1092,13 @@
         "domain.values/current/item-table-063",
         "domain.values/current/item-table-064",
         "domain.values/current/item-table-065",
-        "domain.values/current/item-table-066"
+        "domain.values/current/item-table-066",
+        "domain.values/current/item-table-067",
+        "domain.values/current/item-table-068",
+        "domain.values/current/item-table-069",
+        "domain.values/current/item-table-070",
+        "domain.values/current/item-table-071",
+        "domain.values/current/item-table-072"
       ]
     },
     {
@@ -1133,7 +1139,7 @@
         },
         {
           "path": "crates/engine/src/native/contracts/world.rs",
-          "sha256": "sha256:84babfb277213a946d2762d29009d6219fc9e1c5c67aecd749dd735558acfe54"
+          "sha256": "sha256:1cdd14a09828361f18199ef0d9f4ae2b679cd4f2e8716e1c771e70a97137a82e"
         },
         {
           "path": "crates/engine/src/native/lod.rs",
@@ -1145,7 +1151,7 @@
         },
         {
           "path": "crates/engine/src/worldgen.rs",
-          "sha256": "sha256:cd01ba1a9ac284d828b1ef8b1da2272e8537f1207ebc2da1dfa511592d584ea1"
+          "sha256": "sha256:1eb201a7251a5f0a5de62368d5ea318fa30b23c63ad4a36c44054e774c394fb1"
         },
         {
           "path": "crates/engine/src/worldgen/noise.rs",
@@ -1157,7 +1163,7 @@
         },
         {
           "path": "crates/engine/src/worldgen/terrain.rs",
-          "sha256": "sha256:b44f00fa3b74cb64ab4b187768b8a657db474032acbedba81f3de5eeace3174e"
+          "sha256": "sha256:d62b62580b493ac64ceb1914b2c6c6032adb2799e2064767a0b0a91adb7d6fab"
         },
         {
           "path": "crates/engine/tests/numerical_migration.rs",
@@ -1328,7 +1334,7 @@
         },
         {
           "path": "crates/engine/src/native/contracts/world.rs",
-          "sha256": "sha256:84babfb277213a946d2762d29009d6219fc9e1c5c67aecd749dd735558acfe54"
+          "sha256": "sha256:1cdd14a09828361f18199ef0d9f4ae2b679cd4f2e8716e1c771e70a97137a82e"
         },
         {
           "path": "crates/engine/src/native/mod.rs",
@@ -1340,7 +1346,7 @@
         },
         {
           "path": "crates/engine/src/worldgen.rs",
-          "sha256": "sha256:cd01ba1a9ac284d828b1ef8b1da2272e8537f1207ebc2da1dfa511592d584ea1"
+          "sha256": "sha256:1eb201a7251a5f0a5de62368d5ea318fa30b23c63ad4a36c44054e774c394fb1"
         },
         {
           "path": "crates/engine/src/worldgen/probe.rs",
@@ -1411,7 +1417,7 @@
         },
         {
           "path": "crates/engine/src/native/contracts/world.rs",
-          "sha256": "sha256:84babfb277213a946d2762d29009d6219fc9e1c5c67aecd749dd735558acfe54"
+          "sha256": "sha256:1cdd14a09828361f18199ef0d9f4ae2b679cd4f2e8716e1c771e70a97137a82e"
         },
         {
           "path": "crates/engine/src/native/mod.rs",
@@ -1423,7 +1429,7 @@
         },
         {
           "path": "crates/engine/src/worldgen.rs",
-          "sha256": "sha256:cd01ba1a9ac284d828b1ef8b1da2272e8537f1207ebc2da1dfa511592d584ea1"
+          "sha256": "sha256:1eb201a7251a5f0a5de62368d5ea318fa30b23c63ad4a36c44054e774c394fb1"
         },
         {
           "path": "crates/engine/src/worldgen/noise.rs",
@@ -1435,7 +1441,7 @@
         },
         {
           "path": "crates/engine/src/worldgen/terrain.rs",
-          "sha256": "sha256:b44f00fa3b74cb64ab4b187768b8a657db474032acbedba81f3de5eeace3174e"
+          "sha256": "sha256:d62b62580b493ac64ceb1914b2c6c6032adb2799e2064767a0b0a91adb7d6fab"
         },
         {
           "path": "crates/engine/src/worldgen/trees.rs",
@@ -1498,7 +1504,7 @@
         },
         {
           "path": "crates/engine/src/native/contracts/world.rs",
-          "sha256": "sha256:84babfb277213a946d2762d29009d6219fc9e1c5c67aecd749dd735558acfe54"
+          "sha256": "sha256:1cdd14a09828361f18199ef0d9f4ae2b679cd4f2e8716e1c771e70a97137a82e"
         },
         {
           "path": "crates/engine/src/native/mod.rs",
@@ -1510,7 +1516,7 @@
         },
         {
           "path": "crates/engine/src/worldgen.rs",
-          "sha256": "sha256:cd01ba1a9ac284d828b1ef8b1da2272e8537f1207ebc2da1dfa511592d584ea1"
+          "sha256": "sha256:1eb201a7251a5f0a5de62368d5ea318fa30b23c63ad4a36c44054e774c394fb1"
         },
         {
           "path": "crates/engine/src/worldgen/noise.rs",
@@ -1522,7 +1528,7 @@
         },
         {
           "path": "crates/engine/src/worldgen/terrain.rs",
-          "sha256": "sha256:b44f00fa3b74cb64ab4b187768b8a657db474032acbedba81f3de5eeace3174e"
+          "sha256": "sha256:d62b62580b493ac64ceb1914b2c6c6032adb2799e2064767a0b0a91adb7d6fab"
         },
         {
           "path": "crates/engine/src/worldgen/trees.rs",
@@ -8637,12 +8643,12 @@
       "operation": "admit",
       "input": {
         "path": "testdata/runtime-migration/cases/domain/event_inventory/chest-state-unregistered-item.input.json",
-        "sha256": "sha256:a534bfd65fe84f42a78f2e55328fa42eafbce4c616091d3e96d32951f9f9c24a"
+        "sha256": "sha256:65301b256cc75b3724b8b7afb4c4f02ed3a1baebc5c6b26248c227e39bcfe37d"
       },
       "input_format": "json",
       "expected": {
         "path": "testdata/runtime-migration/cases/domain/event_inventory/chest-state-unregistered-item.expected.json",
-        "sha256": "sha256:d0fff760e64d17f83849c62819115010358bbf4759ec2730b813aab961b057d9"
+        "sha256": "sha256:92fc27f481bdb8e5f6e09bc0629ca004f25cd6881f2e2b7b19a419037ff393c5"
       },
       "checkpoints": [
         "0"
@@ -10328,12 +10334,12 @@
       "operation": "admit",
       "input": {
         "path": "testdata/runtime-migration/cases/domain/event_inventory/furnace-state-input-unregistered-item.input.json",
-        "sha256": "sha256:663daec25515849a97f9fbcf676a38a229c6cc3e9ff3f7ec37870601bf173caf"
+        "sha256": "sha256:ccbc65a3ce50a7cd51c4acf613cc76fa50ceaccc945d5851e02bc025d095e4d4"
       },
       "input_format": "json",
       "expected": {
         "path": "testdata/runtime-migration/cases/domain/event_inventory/furnace-state-input-unregistered-item.expected.json",
-        "sha256": "sha256:795b5ce364b6a756f846c520a6c6aa23d446004e2e1cb413986e5a74d9469d5c"
+        "sha256": "sha256:44fb4ee024fdd70eebba0be5c89e45d11243be2c44977367d6a3bdcd46356aac"
       },
       "checkpoints": [
         "0"
@@ -11557,18 +11563,18 @@
       "rust_consumer": "mornlea_domain"
     },
     {
-      "id": "domain.event/1/item-drop-upserts-unregistered-item-66",
+      "id": "domain.event/1/item-drop-upserts-unregistered-item-72",
       "family": "domain.event",
       "version": "1",
       "operation": "admit",
       "input": {
-        "path": "testdata/runtime-migration/cases/domain/event_objects/item-drop-upserts-unregistered-item-66.input.json",
-        "sha256": "sha256:7fafb1f1fc0e2050339cc8011887bc9f60259c579227e65eacd6edf7e772e896"
+        "path": "testdata/runtime-migration/cases/domain/event_objects/item-drop-upserts-unregistered-item-72.input.json",
+        "sha256": "sha256:5140f0ff6517465a5c60a3379bbfe2821e89ff4e49bc2ef743261aee29d9a1b0"
       },
       "input_format": "json",
       "expected": {
-        "path": "testdata/runtime-migration/cases/domain/event_objects/item-drop-upserts-unregistered-item-66.expected.json",
-        "sha256": "sha256:e9926e94fd5d373cb0ea60990b6e9f4a2ac00234f105237d33ed49070c538627"
+        "path": "testdata/runtime-migration/cases/domain/event_objects/item-drop-upserts-unregistered-item-72.expected.json",
+        "sha256": "sha256:cf1722d882149c9829e5203217c4140637dd2e2d0106e3ee7f43f728ae4848a9"
       },
       "checkpoints": [
         "0"
@@ -14755,12 +14761,12 @@
       "operation": "admit",
       "input": {
         "path": "testdata/runtime-migration/cases/domain-values/item-stack-unregistered-above-sentinel.input.json",
-        "sha256": "sha256:5811f80c8ab70d041626cfb3ea6c0b8d96f79353916fcaf1d6afd4cfca417ba8"
+        "sha256": "sha256:af253bbe20710a8c4c14218b6f295545d158f8b0a92a5c04d9a6870ce37cfdf8"
       },
       "input_format": "json",
       "expected": {
         "path": "testdata/runtime-migration/cases/domain-values/item-stack-unregistered-above-sentinel.expected.json",
-        "sha256": "sha256:d5a47923f5289a6f6c2a8e74b2a71e1b9c237c58f5f3acd4233b4d1c5a166ad4"
+        "sha256": "sha256:2d0338c889bbd493cd2d84620d058a0926ebeca19622fd6e393f1911d92cdaa4"
       },
       "checkpoints": [
         "0"
@@ -14774,12 +14780,12 @@
       "operation": "admit",
       "input": {
         "path": "testdata/runtime-migration/cases/domain-values/item-stack-unregistered-sentinel.input.json",
-        "sha256": "sha256:25f888d213fa56a599d47f7f5046bdbeeb992aec473ad55845573aabe7cf6fa9"
+        "sha256": "sha256:bc487d7704327a7cfa3e3ea8badd30a951b1c2a40376deeaa3e43bacae5e4c10"
       },
       "input_format": "json",
       "expected": {
         "path": "testdata/runtime-migration/cases/domain-values/item-stack-unregistered-sentinel.expected.json",
-        "sha256": "sha256:27b30c22a27d9270e6b7586aeb80f294d16905a0cb8b0d380c68719438213a82"
+        "sha256": "sha256:aea9b7aa08c803367c5f14044f1060d3b992fc5246fafb9f8ab3e0e5e34d985f"
       },
       "checkpoints": [
         "0"
@@ -16052,7 +16058,121 @@
       "input_format": "json",
       "expected": {
         "path": "testdata/runtime-migration/cases/domain-values/item-table-066.expected.json",
-        "sha256": "sha256:0a4e03df8704c3f8b94cd4dcc2ee14623b8a26bf0c76c11a901b8493135f4070"
+        "sha256": "sha256:8fa1d1f72182abf24b018dbc1b42a3fec147988e5ae2df402a0f9727311922b3"
+      },
+      "checkpoints": [
+        "0"
+      ],
+      "rust_consumer": "mornlea_domain"
+    },
+    {
+      "id": "domain.values/current/item-table-067",
+      "family": "domain.values",
+      "version": "current",
+      "operation": "admit",
+      "input": {
+        "path": "testdata/runtime-migration/cases/domain-values/item-table-067.input.json",
+        "sha256": "sha256:10f7f215ed175a03e77af53ca10303f863686422d3dd13af8f25c709978e5d62"
+      },
+      "input_format": "json",
+      "expected": {
+        "path": "testdata/runtime-migration/cases/domain-values/item-table-067.expected.json",
+        "sha256": "sha256:c051d592fb26df4ffafd88801d4ebcd21ee25f6428d600b05b7da63dd4e5aa13"
+      },
+      "checkpoints": [
+        "0"
+      ],
+      "rust_consumer": "mornlea_domain"
+    },
+    {
+      "id": "domain.values/current/item-table-068",
+      "family": "domain.values",
+      "version": "current",
+      "operation": "admit",
+      "input": {
+        "path": "testdata/runtime-migration/cases/domain-values/item-table-068.input.json",
+        "sha256": "sha256:f05374d29cbc2186f2d27aeaed0a674e167fac9eeba8139ec0468ebdc1e33084"
+      },
+      "input_format": "json",
+      "expected": {
+        "path": "testdata/runtime-migration/cases/domain-values/item-table-068.expected.json",
+        "sha256": "sha256:9784938d0fddefed6792ec49e5f63483f220eb0eaaea2d46cbe32e145b2406a5"
+      },
+      "checkpoints": [
+        "0"
+      ],
+      "rust_consumer": "mornlea_domain"
+    },
+    {
+      "id": "domain.values/current/item-table-069",
+      "family": "domain.values",
+      "version": "current",
+      "operation": "admit",
+      "input": {
+        "path": "testdata/runtime-migration/cases/domain-values/item-table-069.input.json",
+        "sha256": "sha256:2b37542cdfdf8070a9cb5c385be20c6475782c2ec18f5924f2433aed658ff998"
+      },
+      "input_format": "json",
+      "expected": {
+        "path": "testdata/runtime-migration/cases/domain-values/item-table-069.expected.json",
+        "sha256": "sha256:10eb498b0a66099c0fe0ad82fdfd6a76d38669e444b55f0fdc385b25cef08fc2"
+      },
+      "checkpoints": [
+        "0"
+      ],
+      "rust_consumer": "mornlea_domain"
+    },
+    {
+      "id": "domain.values/current/item-table-070",
+      "family": "domain.values",
+      "version": "current",
+      "operation": "admit",
+      "input": {
+        "path": "testdata/runtime-migration/cases/domain-values/item-table-070.input.json",
+        "sha256": "sha256:ba7fede195d8197fe153ccef2bf457e7aa9cfbcb0df89446ca23730d8bb0c193"
+      },
+      "input_format": "json",
+      "expected": {
+        "path": "testdata/runtime-migration/cases/domain-values/item-table-070.expected.json",
+        "sha256": "sha256:1c9edb745a27d1a9bb217ed637a014eb969e9b50a9c25a561f77ccc59a9330e2"
+      },
+      "checkpoints": [
+        "0"
+      ],
+      "rust_consumer": "mornlea_domain"
+    },
+    {
+      "id": "domain.values/current/item-table-071",
+      "family": "domain.values",
+      "version": "current",
+      "operation": "admit",
+      "input": {
+        "path": "testdata/runtime-migration/cases/domain-values/item-table-071.input.json",
+        "sha256": "sha256:119e1282fcd6768a7db2945ef6492a454460a7acbef76b83a845a65093e1540e"
+      },
+      "input_format": "json",
+      "expected": {
+        "path": "testdata/runtime-migration/cases/domain-values/item-table-071.expected.json",
+        "sha256": "sha256:be3007bac142053a2672d2ea9192a3e96cbc06b1ad5731c52ae51f9e5e224014"
+      },
+      "checkpoints": [
+        "0"
+      ],
+      "rust_consumer": "mornlea_domain"
+    },
+    {
+      "id": "domain.values/current/item-table-072",
+      "family": "domain.values",
+      "version": "current",
+      "operation": "admit",
+      "input": {
+        "path": "testdata/runtime-migration/cases/domain-values/item-table-072.input.json",
+        "sha256": "sha256:ef04e6238e377611cada58ca9d35032fb54f8809b195c60186884cbc6fccfd14"
+      },
+      "input_format": "json",
+      "expected": {
+        "path": "testdata/runtime-migration/cases/domain-values/item-table-072.expected.json",
+        "sha256": "sha256:9e802cecdc25ddbf0d630d83f743c0427672698eeeea10c616311fa5d521ae61"
       },
       "checkpoints": [
         "0"

@@ -44,15 +44,17 @@ Packs load at startup only, with no ZIP support, hot reload, animation, PBR chan
 
 ## Bundled Pastelcraft pack
 
+Pastelcraft is Mornlea's default texture set: block textures and tool item icons use the pinned Pastelcraft release wherever an upstream equivalent exists, and procedural pixels are only a fallback for unmapped slots. When adding a block or item, source its texture from the pinned Pastelcraft release first, and author procedural pixels only when Pastelcraft has no equivalent.
+
 The default texture source lives under `assets/packs/pastelcraft/`:
 
 - `assets/packs/pastelcraft/pack.json`: pack manifest (`format: 1`, `Pastelcraft for Mornlea`).
-- `assets/packs/pastelcraft/textures/`: 46 renamed 16x16 PNG files with no pixel edits.
+- `assets/packs/pastelcraft/textures/`: 56 renamed 16x16 PNG files with no pixel edits.
 - `assets/packs/pastelcraft/LICENSE.txt`: MIT license text for Pastelcraft.
-- `assets/packs/pastelcraft/ATTRIBUTION.md`: upstream version, rename table, unmapped fallback list, and CC0 beef icon attribution.
+- `assets/packs/pastelcraft/ATTRIBUTION.md`: upstream version, rename table, tool icon atlas mapping, unmapped fallback list, and CC0 beef icon attribution.
 - `assets/packs/pastelcraft/PROVENANCE.json`: per-file upstream hashes and records.
 
-Default block textures come from `Pastelcraft 1.21.11 [R21]` (MIT, by XradicalD and Square Dreams). `raw_beef.png` and `cooked_beef.png` come from OpenGameArt `16x16 Food` (CC0 1.0, by ARoachIFoundOnMyPillow). Unmapped or biome-tinted slots (`grass_top`, `leaves`, `short_grass`, `water`, `chest`, `light_block`, `roof_tile`, `door`, `workbench_bottom`, `crack_0` through `crack_9`, bed faces, `cow_hide`, and `cow_head`) intentionally fall back to Mornlea's procedural pixels.
+Default block textures and tool icons (pickaxes, hoes, swords, shovels, and shears) come from `Pastelcraft 1.21.11 [R21]` (MIT, by XradicalD and Square Dreams); broken tool atlas layers are derived deterministically from the matching intact tool icon without modifying the source PNGs. `raw_beef.png` and `cooked_beef.png` come from OpenGameArt `16x16 Food` (CC0 1.0, by ARoachIFoundOnMyPillow). Unmapped or biome-tinted slots (`grass_top`, `leaves`, `short_grass`, `water`, `chest`, `light_block`, `roof_tile`, `door`, `workbench_bottom`, `crack_0` through `crack_9`, bed faces, `cow_hide`, and `cow_head`) intentionally fall back to Mornlea's procedural pixels.
 
 ## Godot generated asset pipeline
 
@@ -68,7 +70,7 @@ tools/godot/sync-assets.sh --check
 
 `godot/assets/generated/` contains:
 
-- `atlas.rgba8`: layer-major, mip-major RGBA8 terrain atlas (16x16 base, 5 mip levels, 173 layers).
+- `atlas.rgba8`: layer-major, mip-major RGBA8 terrain atlas (16x16 base, 5 mip levels, 179 layers).
 - `fonts/`: registered `NotoSansCJKsc-Regular.otf`, its `.import` sidecar (`allow_system_fallback=false`), provenance JSON, and `OFL.txt`.
 - `licenses/pastelcraft/`: copied `ATTRIBUTION.md`, `LICENSE.txt`, and `PROVENANCE.json`.
 - `manifest.json`: deterministic output list with per-file SHA-256 digests and aggregate `output_checksum`.
