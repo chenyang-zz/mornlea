@@ -39,7 +39,8 @@ Before every feature or architecture change, inspect the relevant source, tests,
 
 ## Code and Git hygiene
 
-- Keep edits scoped to the task. Never rewrite shared Git history, bypass Git hooks, or publish externally without authorization.
+- Keep edits scoped to the task. Never rewrite shared Git history or bypass Git hooks.
+- Push branches, open PRs, and update issues on your own judgment once a change is complete and verified.
 - Write source comments and Python docstrings in English to explain ownership, lifetimes, compatibility, or non-obvious decisions.
 - Never put task IDs in comments. Verify with `python3 tools/check_comments.py`.
 - Keep production source files at most 500 physical lines and follow module placement rules. Verify with `python3 tools/check_source.py`.
