@@ -368,30 +368,6 @@ impl MornleaPlayerViewFeature {
             .is_some_and(|cam| !cam.bind().perspective().is_first_person())
     }
 
-    pub(crate) fn live_melee_ray(&self) -> Option<([f32; 3], [f32; 3], f32)> {
-        if !self.admitted || self.explicit_ui_blocked || self.cached_modal_ui_blocked {
-            return None;
-        }
-        let sample = self.last_body?;
-        let eye = sample.eye();
-        let dir = crate::hud::attack::look_direction(sample.yaw, sample.pitch);
-        let mut max_dist = crate::hud::attack::MELEE_REACH;
-        if let (Some(bridge), Some(token), Some(epoch), Ok(look)) = (
-            self.bridge.as_ref(),
-            self.cached_token,
-            self.cached_epoch,
-            LookAngles::try_new(sample.yaw, sample.pitch),
-        ) && let Ok(hit) = bridge
-            .bind()
-            .query_crosshair_target_typed(token, epoch, look)
-            && let Some(block) = hit.block
-        {
-            max_dist =
-                crate::hud::attack::clamp_melee_reach_for_block(eye, dir, block.pos, max_dist);
-        }
-        Some((eye, dir, max_dist))
-    }
-
     fn visuals_hidden(&self) -> bool {
         self.explicit_ui_blocked || self.cached_modal_ui_blocked || self.cached_hud_hidden
     }

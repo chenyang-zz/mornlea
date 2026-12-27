@@ -28,6 +28,7 @@ impl HostileArchetype {
         }
     }
 
+    #[cfg(test)]
     pub(crate) fn height(self) -> f32 {
         match self {
             Self::Nightwalker => 1.95,

@@ -67,7 +67,7 @@ Break short grass for a chance to collect wheat seeds. Nightwalkers killed by pl
 
 Hold right-click with food selected when your hunger bar is below full. Eat bread from wheat or cooked beef from cattle. Monitor your oxygen bar underwater. In freezing temperatures (`-10 C` or below), stand near a furnace, torch, or light block or wear intact iron armor to prevent hypothermia damage.
 
-Nightwalkers close in for melee attacks. Watch the crosshair recharge bar and ready mark over targets within melee reach. Bone throwers attack at range and can drop bows and bones. Keep arrows in your inventory to shoot a bow. Right-click an iron armor piece to equip it.
+Nightwalkers close in for melee attacks. Bone throwers attack at range and can drop bows and bones. Keep arrows in your inventory to shoot a bow. Right-click an iron armor piece to equip it.
 
 On death, you drop carried items and equipped armor. Any items that do not fit as world drops stay in your inventory. You respawn with full health and hunger at the world spawn or an intact bed respawn point.
 
