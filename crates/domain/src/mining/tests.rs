@@ -1,5 +1,5 @@
 use super::*;
-use crate::blocks::{COBBLESTONE, STONE};
+use crate::blocks::{BLOCK_ID_MAX, BlockId, COBBLESTONE, STONE, state_of};
 use crate::items::*;
 use crate::locations::BlockPos;
 use crate::values::HotbarSlot;
@@ -112,11 +112,34 @@ fn horizon_ground_tick_counts_and_harvest_rules() {
             "f32 loop mismatch block {block} held {held}"
         );
     }
-    for unbreakable in [0, 1, 5, 27, 34, 90] {
+    for unbreakable in [0, 1, 5, 27, 34, BLOCK_ID_MAX] {
         assert!(block_mining_spec(unbreakable).hardness < 0.0);
         assert!(!has_correct_tool_for_drops(unbreakable, ITEM_NONE));
         assert!(!has_correct_tool_for_drops(unbreakable, ITEM_IRON_PICKAXE));
     }
+}
+
+#[test]
+fn extended_block_states_inherit_block_id_mining_specs_and_predicates() {
+    for id in 90..BLOCK_ID_MAX {
+        let state = state_of(id).expect("extended state id must be registered");
+        let block = state.block();
+        assert_eq!(
+            block_mining_spec(id),
+            block_mining_spec(block.default_state_id()),
+            "mining spec drift for extended state {id} ({block:?})"
+        );
+        assert_eq!(is_oak_log(id), block == BlockId::OakLog);
+        assert_eq!(is_furnace(id), block == BlockId::Furnace);
+        assert_eq!(is_chest(id), block == BlockId::Chest);
+        assert_eq!(is_leaves(id), block == BlockId::Leaves);
+        assert_eq!(is_door(id), block == BlockId::Door);
+    }
+    assert!(!is_oak_log(BLOCK_ID_MAX));
+    assert!(!is_furnace(BLOCK_ID_MAX));
+    assert!(!is_chest(BLOCK_ID_MAX));
+    assert!(!is_leaves(BLOCK_ID_MAX));
+    assert!(!is_door(BLOCK_ID_MAX));
 }
 
 #[test]
@@ -135,7 +158,7 @@ fn broken_tools_match_bare_hand_speed_drop_and_wear() {
         ITEM_BROKEN_SHEARS,
     ];
     for item in broken_items {
-        for block in 0..90u16 {
+        for block in 0..BLOCK_ID_MAX {
             assert_eq!(
                 tool_speed(block, item).to_bits(),
                 tool_speed(block, ITEM_NONE).to_bits(),

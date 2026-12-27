@@ -104,7 +104,7 @@ const fn face_from_u8(face: u8) -> Face {
 fn cell_payload(
     grid: &PaddedGrid,
     table: &GreedyTable,
-    row: u8,
+    row: u16,
     x: usize,
     y: usize,
     z: usize,

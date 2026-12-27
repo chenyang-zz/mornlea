@@ -12,36 +12,32 @@ pub use table::{
 pub use crate::blocks::{
     BED_FOOT_SOUTH, DOOR_LOWER_FIRST, DOOR_UPPER, TORCH_STANDING, TORCH_WALL_NEG_Z,
 };
-use crate::blocks::{
-    BED_HEAD_EAST, CARROT_FIRST, CARROT_MATURE, FARMLAND_DRY, FARMLAND_WET, POTATO_FIRST,
-    POTATO_MATURE, SAPLING, SHORT_GRASS, SNOW_LAYER_1, SNOW_LAYER_4, WATER_LEVEL_7, WATER_SOURCE,
-    WHEAT_FIRST, WHEAT_MATURE,
-};
+use crate::blocks::{BlockId, block_id};
 
 pub const DEFAULT_EYE_HEIGHT: f32 = 1.62;
 pub const MINING_DESTROY_DELAY: u8 = 5;
 
 pub const fn is_fluid(block: u16) -> bool {
-    matches!(block, WATER_SOURCE..=WATER_LEVEL_7)
+    matches!(block_id(block), Some(BlockId::Water))
 }
 
 pub const fn is_farmland(block: u16) -> bool {
-    matches!(block, FARMLAND_DRY..=FARMLAND_WET)
+    matches!(block_id(block), Some(BlockId::Farmland))
 }
 
 pub const fn is_crop(block: u16) -> bool {
     matches!(
-        block,
-        WHEAT_FIRST..=WHEAT_MATURE | POTATO_FIRST..=POTATO_MATURE | CARROT_FIRST..=CARROT_MATURE
+        block_id(block),
+        Some(BlockId::Wheat | BlockId::Potato | BlockId::Carrot)
     )
 }
 
 pub const fn is_wild_grass(block: u16) -> bool {
-    block == SHORT_GRASS
+    matches!(block_id(block), Some(BlockId::ShortGrass))
 }
 
 pub const fn is_sapling(block: u16) -> bool {
-    block == SAPLING
+    matches!(block_id(block), Some(BlockId::Sapling))
 }
 
 pub const fn is_plant(block: u16) -> bool {
@@ -49,17 +45,33 @@ pub const fn is_plant(block: u16) -> bool {
 }
 
 pub const fn is_door(block: u16) -> bool {
-    matches!(block, DOOR_LOWER_FIRST..=DOOR_UPPER)
+    matches!(block_id(block), Some(BlockId::Door))
 }
 
 pub const fn is_torch(block: u16) -> bool {
-    matches!(block, TORCH_STANDING..=TORCH_WALL_NEG_Z)
+    matches!(block_id(block), Some(BlockId::Torch))
 }
 
 pub const fn is_bed(block: u16) -> bool {
-    matches!(block, BED_FOOT_SOUTH..=BED_HEAD_EAST)
+    matches!(block_id(block), Some(BlockId::Bed))
 }
 
 pub const fn is_snow_layer(block: u16) -> bool {
-    matches!(block, SNOW_LAYER_1..=SNOW_LAYER_4)
+    matches!(block_id(block), Some(BlockId::SnowLayer))
+}
+
+pub const fn is_oak_log(block: u16) -> bool {
+    matches!(block_id(block), Some(BlockId::OakLog))
+}
+
+pub const fn is_furnace(block: u16) -> bool {
+    matches!(block_id(block), Some(BlockId::Furnace))
+}
+
+pub const fn is_chest(block: u16) -> bool {
+    matches!(block_id(block), Some(BlockId::Chest))
+}
+
+pub const fn is_leaves(block: u16) -> bool {
+    matches!(block_id(block), Some(BlockId::Leaves))
 }
