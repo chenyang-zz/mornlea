@@ -11,13 +11,14 @@ use ::client::presentation::frame::{
 use domain::items::{ARMOR_SLOTS, BACKPACK_SLOTS, HOTBAR_SLOTS, ItemStack};
 use domain::{
     ChestState, ChestStateParts, ChunkPos, CommandRejection, ContainerKind, ContainerRef,
-    CraftingSize, CraftingState, CraftingStateParts, FurnaceState, FurnaceStateParts, HotbarSlot,
-    InventoryState, InventoryStateParts, MenuAction, MenuTarget, RejectReason, items,
+    CraftingSize, CraftingState, CraftingStateParts, DragMode, FurnaceState, FurnaceStateParts,
+    HotbarSlot, InventoryState, InventoryStateParts, MenuAction, MenuTarget, RejectReason, items,
 };
 
 use crate::host::ui_mode::DesktopUiMode;
 
-use super::input::{ActiveTarget, ContainerClickState, MouseClickButton, sync_active_screen};
+use super::drag::{ContainerClickState, DragPreview, DragSlotPreview, MouseClickButton};
+use super::input::{ActiveTarget, sync_active_screen};
 use super::layout::{ContainerLayout, HitTarget, SLOT_PITCH, ScreenKind, SlotRole};
 use super::paint::furnace_ratios;
 use super::{ContainersState, HostModeSync};
@@ -62,6 +63,115 @@ fn container_ref(kind: ContainerKind) -> ContainerRef {
     ContainerRef::try_new(ChunkPos::new(0, 0), kind, 1, 2).unwrap()
 }
 
+fn stack(item: u16, count: u8) -> ItemStack {
+    ItemStack::try_new(item, count, 0).unwrap()
+}
+
+fn inventory_state(
+    carried: ItemStack,
+    backpack_entries: &[(usize, ItemStack)],
+    armor_entries: &[(usize, ItemStack)],
+) -> ContainersState {
+    let mut backpack = [ItemStack::EMPTY; BACKPACK_SLOTS];
+    for &(index, item) in backpack_entries {
+        backpack[index] = item;
+    }
+    let mut armor = [ItemStack::EMPTY; ARMOR_SLOTS];
+    for &(index, item) in armor_entries {
+        armor[index] = item;
+    }
+    let inv = InventoryState::try_new(InventoryStateParts {
+        selected: HotbarSlot::new(0).unwrap(),
+        hotbar: [ItemStack::EMPTY; HOTBAR_SLOTS],
+        backpack,
+        armor,
+        carried,
+    })
+    .unwrap();
+    let mut state = ContainersState::default();
+    let frame = admitted_frame(
+        1,
+        1,
+        vec![
+            InventoryUiRecord::try_new(
+                header(1, FamilyOperation::Upsert),
+                InventoryUiView::Inventory(inv),
+                None,
+                None,
+            )
+            .unwrap(),
+        ],
+    );
+    state.apply_frame(&frame);
+    state
+}
+
+fn furnace_state(
+    carried: ItemStack,
+    input: ItemStack,
+    fuel: ItemStack,
+    output: ItemStack,
+) -> ContainersState {
+    let mut state = inventory_state(carried, &[], &[]);
+    let reference = container_ref(ContainerKind::Furnace);
+    let token = ContainerToken::try_new(epoch(), reference, ConfirmedRevision::new(2)).unwrap();
+    let furnace = FurnaceState::try_new(FurnaceStateParts {
+        container: reference,
+        input,
+        fuel,
+        output,
+        progress_ticks: 0,
+        burn_ticks: 0,
+        burn_total: 0,
+    })
+    .unwrap();
+    let frame = admitted_frame(
+        2,
+        2,
+        vec![
+            InventoryUiRecord::try_new(
+                header(2, FamilyOperation::Upsert),
+                InventoryUiView::Furnace(furnace),
+                Some(token),
+                None,
+            )
+            .unwrap(),
+        ],
+    );
+    state.apply_frame(&frame);
+    state
+}
+
+fn chest_state(carried: ItemStack, chest_entries: &[(usize, ItemStack)]) -> ContainersState {
+    let mut state = inventory_state(carried, &[], &[]);
+    let reference = container_ref(ContainerKind::Chest);
+    let token = ContainerToken::try_new(epoch(), reference, ConfirmedRevision::new(2)).unwrap();
+    let mut chest_items = [ItemStack::EMPTY; 27];
+    for &(index, item) in chest_entries {
+        chest_items[index] = item;
+    }
+    let chest = ChestState::try_new(ChestStateParts {
+        container: reference,
+        items: chest_items,
+    })
+    .unwrap();
+    let frame = admitted_frame(
+        2,
+        2,
+        vec![
+            InventoryUiRecord::try_new(
+                header(2, FamilyOperation::Upsert),
+                InventoryUiView::Chest(chest),
+                Some(token),
+                None,
+            )
+            .unwrap(),
+        ],
+    );
+    state.apply_frame(&frame);
+    state
+}
+
 #[test]
 fn all_four_layouts_match_server_slot_counts_indices_and_bounds() {
     for kind in [
@@ -87,10 +197,12 @@ fn all_four_layouts_match_server_slot_counts_indices_and_bounds() {
                 let overlap_y = entry.y < other.y + SLOT_PITCH && other.y < entry.y + SLOT_PITCH;
                 assert!(!(overlap_x && overlap_y), "overlapping slots in {kind:?}");
             }
+            assert_eq!(kind.slot_role(entry.slot), Some(entry.role));
             let (cx, cy) = layout.panel_to_screen(entry.x + 9.0, entry.y + 9.0);
             assert_eq!(layout.hit_test(cx, cy), HitTarget::Slot(entry.slot));
         }
         assert!(seen.into_iter().all(|v| v));
+        assert_eq!(kind.slot_role(kind.slot_count() as u8), None);
 
         let expected_first_hotbar = match kind {
             ScreenKind::Inventory => 36,
@@ -119,13 +231,16 @@ fn all_four_layouts_match_server_slot_counts_indices_and_bounds() {
 #[test]
 fn click_state_resolves_pickup_quick_move_double_click_throw_and_hotbar_swap() {
     let mut clicks = ContainerClickState::default();
+    let empty = inventory_state(ItemStack::EMPTY, &[], &[]);
+    let carried = inventory_state(stack(items::ITEM_STONE, 16), &[], &[]);
 
     assert_eq!(
         clicks.on_mouse_press(
+            ScreenKind::Inventory,
+            &empty,
             HitTarget::Slot(10),
             MouseClickButton::Left,
             false,
-            true,
             100
         ),
         Some(MenuAction::Pickup {
@@ -133,74 +248,88 @@ fn click_state_resolves_pickup_quick_move_double_click_throw_and_hotbar_swap() {
             primary: true
         })
     );
+    assert!(
+        clicks
+            .on_mouse_release(&carried, HitTarget::Slot(10), MouseClickButton::Left, false)
+            .is_empty()
+    );
     assert_eq!(
         clicks.on_mouse_press(
+            ScreenKind::Inventory,
+            &carried,
             HitTarget::Slot(10),
             MouseClickButton::Left,
-            false,
             false,
             240
         ),
         Some(MenuAction::PickupAll { slot: 10 })
     );
+    assert!(
+        clicks
+            .on_mouse_release(&carried, HitTarget::Slot(10), MouseClickButton::Left, false)
+            .is_empty()
+    );
     assert_eq!(
         clicks.on_mouse_press(
+            ScreenKind::Inventory,
+            &carried,
             HitTarget::Slot(10),
             MouseClickButton::Left,
-            false,
             false,
             300
         ),
-        Some(MenuAction::Pickup {
+        None
+    );
+    assert_eq!(
+        clicks.on_mouse_release(&carried, HitTarget::Slot(10), MouseClickButton::Left, false),
+        vec![MenuAction::Pickup {
             slot: 10,
             primary: true
-        })
+        }]
     );
     assert_eq!(
         clicks.on_mouse_press(
+            ScreenKind::Inventory,
+            &carried,
             HitTarget::Slot(10),
             MouseClickButton::Left,
             false,
-            false,
             600
         ),
-        Some(MenuAction::Pickup {
+        None
+    );
+    assert_eq!(
+        clicks.on_mouse_release(&carried, HitTarget::Slot(10), MouseClickButton::Left, false),
+        vec![MenuAction::Pickup {
             slot: 10,
             primary: true
-        })
+        }]
     );
 
     assert_eq!(
         clicks.on_mouse_press(
+            ScreenKind::Inventory,
+            &empty,
             HitTarget::Outside,
             MouseClickButton::Left,
             false,
-            false,
-            650
+            720
         ),
-        Some(MenuAction::ThrowCarried { primary: true })
-    );
-    assert_eq!(
-        clicks.on_mouse_press(
-            HitTarget::Outside,
-            MouseClickButton::Right,
-            false,
-            false,
-            700
-        ),
-        Some(MenuAction::ThrowCarried { primary: false })
-    );
-    assert_eq!(
-        clicks.on_mouse_press(HitTarget::Outside, MouseClickButton::Left, false, true, 720),
         None
+    );
+    assert!(
+        clicks
+            .on_mouse_release(&empty, HitTarget::Outside, MouseClickButton::Left, false)
+            .is_empty()
     );
 
     assert_eq!(
         clicks.on_mouse_press(
+            ScreenKind::Inventory,
+            &empty,
             HitTarget::Slot(5),
             MouseClickButton::Right,
             false,
-            true,
             800
         ),
         Some(MenuAction::Pickup {
@@ -209,7 +338,14 @@ fn click_state_resolves_pickup_quick_move_double_click_throw_and_hotbar_swap() {
         })
     );
     assert_eq!(
-        clicks.on_mouse_press(HitTarget::Slot(5), MouseClickButton::Left, true, true, 850),
+        clicks.on_mouse_press(
+            ScreenKind::Inventory,
+            &empty,
+            HitTarget::Slot(5),
+            MouseClickButton::Left,
+            true,
+            850
+        ),
         Some(MenuAction::QuickMove { slot: 5 })
     );
 
@@ -524,6 +660,8 @@ fn token_only_screen_refresh_preserves_hover_and_double_click_tracking() {
     let mut active_screen = None;
     let mut clicks = ContainerClickState::default();
     let mut hovered_slot = None;
+    let empty = chest_state(ItemStack::EMPTY, &[]);
+    let carried = chest_state(stack(items::ITEM_STONE, 8), &[]);
 
     let open = sync_active_screen(
         &mut active_screen,
@@ -535,7 +673,14 @@ fn token_only_screen_refresh_preserves_hover_and_double_click_tracking() {
 
     hovered_slot = Some(4);
     assert_eq!(
-        clicks.on_mouse_press(HitTarget::Slot(4), MouseClickButton::Left, false, true, 100),
+        clicks.on_mouse_press(
+            ScreenKind::Chest,
+            &empty,
+            HitTarget::Slot(4),
+            MouseClickButton::Left,
+            false,
+            100
+        ),
         Some(MenuAction::Pickup {
             slot: 4,
             primary: true,
@@ -556,9 +701,10 @@ fn token_only_screen_refresh_preserves_hover_and_double_click_tracking() {
     assert_eq!(hovered_slot, Some(4));
     assert_eq!(
         clicks.on_mouse_press(
+            ScreenKind::Chest,
+            &carried,
             HitTarget::Slot(4),
             MouseClickButton::Left,
-            false,
             false,
             200,
         ),
@@ -581,7 +727,14 @@ fn token_only_screen_refresh_preserves_hover_and_double_click_tracking() {
     assert!(switched.screen_changed && !switched.became_open && switched.now_open);
     assert_eq!(hovered_slot, None);
     assert_eq!(
-        clicks.on_mouse_press(HitTarget::Slot(4), MouseClickButton::Left, false, true, 220),
+        clicks.on_mouse_press(
+            ScreenKind::Chest,
+            &empty,
+            HitTarget::Slot(4),
+            MouseClickButton::Left,
+            false,
+            220
+        ),
         Some(MenuAction::Pickup {
             slot: 4,
             primary: true,
@@ -613,5 +766,734 @@ fn token_only_screen_refresh_preserves_hover_and_double_click_tracking() {
     assert_eq!(
         active_screen,
         Some((ScreenKind::Workbench, ActiveTarget::Workbench(wb_r2)))
+    );
+}
+
+#[test]
+fn left_even_split_drag_previews_and_emits_quick_craft_batch() {
+    let mut clicks = ContainerClickState::default();
+    let carried = stack(items::ITEM_STONE, 10);
+    let state = inventory_state(carried, &[(1, stack(items::ITEM_STONE, 62))], &[]);
+
+    assert_eq!(
+        clicks.on_mouse_press(
+            ScreenKind::Inventory,
+            &state,
+            HitTarget::Slot(9),
+            MouseClickButton::Left,
+            false,
+            100,
+        ),
+        None
+    );
+    assert!(clicks.is_dragging());
+    assert_eq!(clicks.drag_preview(ScreenKind::Inventory, &state), None);
+
+    assert!(clicks.on_mouse_move(ScreenKind::Inventory, &state, HitTarget::Slot(10)));
+    assert!(!clicks.on_mouse_move(ScreenKind::Inventory, &state, HitTarget::Slot(10)));
+    assert!(clicks.on_mouse_move(ScreenKind::Inventory, &state, HitTarget::Slot(11)));
+
+    assert_eq!(
+        clicks.drag_preview(ScreenKind::Inventory, &state),
+        Some(DragPreview {
+            carried,
+            slots: vec![
+                DragSlotPreview {
+                    slot: 9,
+                    count: 3,
+                    capped: false,
+                },
+                DragSlotPreview {
+                    slot: 10,
+                    count: 64,
+                    capped: true,
+                },
+                DragSlotPreview {
+                    slot: 11,
+                    count: 3,
+                    capped: false,
+                },
+            ],
+            remaining: 2,
+        })
+    );
+
+    let actions =
+        clicks.on_mouse_release(&state, HitTarget::Slot(11), MouseClickButton::Left, false);
+    assert_eq!(
+        actions,
+        vec![
+            MenuAction::QuickCraftStart {
+                mode: DragMode::EvenSplit,
+            },
+            MenuAction::QuickCraftAdd { slot: 9 },
+            MenuAction::QuickCraftAdd { slot: 10 },
+            MenuAction::QuickCraftAdd { slot: 11 },
+            MenuAction::QuickCraftEnd,
+        ]
+    );
+    assert!(!clicks.is_dragging());
+
+    let wb_token =
+        CraftingViewToken::try_new(epoch(), ConfirmedRevision::new(1), CraftingSize::Workbench)
+            .unwrap();
+    let batch = ActiveTarget::Workbench(wb_token)
+        .build_input_actions(actions)
+        .unwrap();
+    assert_eq!(batch.len(), 5);
+    assert!(
+        batch
+            .iter()
+            .all(|action| action.crafting == Some(wb_token) && action.container.is_none())
+    );
+
+    let exact_state = inventory_state(stack(items::ITEM_STONE, 6), &[], &[]);
+    assert_eq!(
+        clicks.on_mouse_press(
+            ScreenKind::Inventory,
+            &exact_state,
+            HitTarget::Slot(9),
+            MouseClickButton::Left,
+            false,
+            500,
+        ),
+        None
+    );
+    assert!(clicks.on_mouse_move(ScreenKind::Inventory, &exact_state, HitTarget::Slot(10)));
+    assert!(clicks.on_mouse_move(ScreenKind::Inventory, &exact_state, HitTarget::Slot(11)));
+    assert_eq!(
+        clicks
+            .drag_preview(ScreenKind::Inventory, &exact_state)
+            .unwrap()
+            .remaining,
+        0
+    );
+}
+
+#[test]
+fn right_single_each_drag_previews_and_emits_quick_craft_batch() {
+    let mut clicks = ContainerClickState::default();
+    let carried = stack(items::ITEM_STONE, 5);
+    let state = chest_state(carried, &[(1, stack(items::ITEM_STONE, 2))]);
+
+    assert_eq!(
+        clicks.on_mouse_press(
+            ScreenKind::Chest,
+            &state,
+            HitTarget::Slot(0),
+            MouseClickButton::Right,
+            false,
+            100,
+        ),
+        None
+    );
+    assert!(clicks.on_mouse_move(ScreenKind::Chest, &state, HitTarget::Slot(1)));
+    assert!(clicks.on_mouse_move(ScreenKind::Chest, &state, HitTarget::Slot(2)));
+
+    assert_eq!(
+        clicks.drag_preview(ScreenKind::Chest, &state),
+        Some(DragPreview {
+            carried,
+            slots: vec![
+                DragSlotPreview {
+                    slot: 0,
+                    count: 1,
+                    capped: false,
+                },
+                DragSlotPreview {
+                    slot: 1,
+                    count: 3,
+                    capped: false,
+                },
+                DragSlotPreview {
+                    slot: 2,
+                    count: 1,
+                    capped: false,
+                },
+            ],
+            remaining: 2,
+        })
+    );
+
+    assert_eq!(
+        clicks.on_mouse_release(&state, HitTarget::Slot(2), MouseClickButton::Right, false),
+        vec![
+            MenuAction::QuickCraftStart {
+                mode: DragMode::SingleEach,
+            },
+            MenuAction::QuickCraftAdd { slot: 0 },
+            MenuAction::QuickCraftAdd { slot: 1 },
+            MenuAction::QuickCraftAdd { slot: 2 },
+            MenuAction::QuickCraftEnd,
+        ]
+    );
+}
+
+#[test]
+fn single_slot_drag_degrades_to_pickup_or_quick_move_on_release() {
+    let mut clicks = ContainerClickState::default();
+    let state = inventory_state(stack(items::ITEM_STONE, 8), &[], &[]);
+
+    assert_eq!(
+        clicks.on_mouse_press(
+            ScreenKind::Inventory,
+            &state,
+            HitTarget::Slot(9),
+            MouseClickButton::Left,
+            false,
+            100,
+        ),
+        None
+    );
+    assert_eq!(
+        clicks.on_mouse_release(&state, HitTarget::Slot(9), MouseClickButton::Left, false),
+        vec![MenuAction::Pickup {
+            slot: 9,
+            primary: true,
+        }]
+    );
+
+    assert_eq!(
+        clicks.on_mouse_press(
+            ScreenKind::Inventory,
+            &state,
+            HitTarget::Slot(9),
+            MouseClickButton::Right,
+            false,
+            200,
+        ),
+        None
+    );
+    assert_eq!(
+        clicks.on_mouse_release(&state, HitTarget::Slot(9), MouseClickButton::Right, false),
+        vec![MenuAction::Pickup {
+            slot: 9,
+            primary: false,
+        }]
+    );
+
+    assert_eq!(
+        clicks.on_mouse_press(
+            ScreenKind::Inventory,
+            &state,
+            HitTarget::Slot(10),
+            MouseClickButton::Left,
+            false,
+            400,
+        ),
+        None
+    );
+    assert_eq!(
+        clicks.on_mouse_release(&state, HitTarget::Slot(10), MouseClickButton::Left, true),
+        vec![MenuAction::QuickMove { slot: 10 }]
+    );
+
+    assert_eq!(
+        clicks.on_mouse_press(
+            ScreenKind::Inventory,
+            &state,
+            HitTarget::Slot(11),
+            MouseClickButton::Left,
+            true,
+            500,
+        ),
+        None
+    );
+    assert_eq!(
+        clicks.on_mouse_release(&state, HitTarget::Slot(11), MouseClickButton::Left, true),
+        vec![MenuAction::QuickMove { slot: 11 }]
+    );
+
+    assert_eq!(
+        clicks.on_mouse_press(
+            ScreenKind::Inventory,
+            &state,
+            HitTarget::Slot(11),
+            MouseClickButton::Left,
+            true,
+            600,
+        ),
+        None
+    );
+    assert!(clicks.on_mouse_move(ScreenKind::Inventory, &state, HitTarget::Slot(12)));
+    assert!(clicks.on_mouse_move(ScreenKind::Inventory, &state, HitTarget::Slot(13)));
+    assert_eq!(
+        clicks.on_mouse_release(&state, HitTarget::Slot(13), MouseClickButton::Left, true),
+        vec![
+            MenuAction::QuickCraftStart {
+                mode: DragMode::EvenSplit,
+            },
+            MenuAction::QuickCraftAdd { slot: 12 },
+            MenuAction::QuickCraftAdd { slot: 13 },
+            MenuAction::QuickCraftEnd,
+        ]
+    );
+}
+
+#[test]
+fn carried_press_and_release_outside_emits_throw_carried() {
+    let mut clicks = ContainerClickState::default();
+    let state = inventory_state(stack(items::ITEM_STONE, 8), &[], &[]);
+
+    assert_eq!(
+        clicks.on_mouse_press(
+            ScreenKind::Inventory,
+            &state,
+            HitTarget::Outside,
+            MouseClickButton::Left,
+            false,
+            100,
+        ),
+        None
+    );
+    assert!(clicks.is_dragging());
+    assert_eq!(
+        clicks.on_mouse_release(&state, HitTarget::Outside, MouseClickButton::Left, false),
+        vec![MenuAction::ThrowCarried { primary: true }]
+    );
+
+    assert_eq!(
+        clicks.on_mouse_press(
+            ScreenKind::Inventory,
+            &state,
+            HitTarget::Outside,
+            MouseClickButton::Right,
+            false,
+            200,
+        ),
+        None
+    );
+    assert_eq!(
+        clicks.on_mouse_release(&state, HitTarget::Outside, MouseClickButton::Right, false),
+        vec![MenuAction::ThrowCarried { primary: false }]
+    );
+
+    assert_eq!(
+        clicks.on_mouse_press(
+            ScreenKind::Inventory,
+            &state,
+            HitTarget::Outside,
+            MouseClickButton::Left,
+            false,
+            300,
+        ),
+        None
+    );
+    assert!(
+        clicks
+            .on_mouse_release(&state, HitTarget::Panel, MouseClickButton::Left, false)
+            .is_empty()
+    );
+}
+
+#[test]
+fn wrong_button_release_cancels_drag_and_swallows_follow_up_release() {
+    let mut clicks = ContainerClickState::default();
+    let state = inventory_state(stack(items::ITEM_STONE, 8), &[], &[]);
+
+    clicks.on_mouse_press(
+        ScreenKind::Inventory,
+        &state,
+        HitTarget::Slot(9),
+        MouseClickButton::Left,
+        false,
+        100,
+    );
+    assert!(clicks.on_mouse_move(ScreenKind::Inventory, &state, HitTarget::Slot(10)));
+    assert!(
+        clicks
+            .on_mouse_release(&state, HitTarget::Slot(10), MouseClickButton::Right, false)
+            .is_empty()
+    );
+    assert!(!clicks.is_dragging());
+    assert_eq!(clicks.drag_preview(ScreenKind::Inventory, &state), None);
+
+    assert!(
+        clicks
+            .on_mouse_release(&state, HitTarget::Slot(10), MouseClickButton::Left, false)
+            .is_empty()
+    );
+
+    clicks.on_mouse_press(
+        ScreenKind::Inventory,
+        &state,
+        HitTarget::Slot(9),
+        MouseClickButton::Left,
+        false,
+        500,
+    );
+    assert_eq!(
+        clicks.on_mouse_release(&state, HitTarget::Slot(9), MouseClickButton::Left, false),
+        vec![MenuAction::Pickup {
+            slot: 9,
+            primary: true,
+        }]
+    );
+}
+
+#[test]
+fn screen_open_switch_close_and_reset_swallow_stray_release() {
+    let state = inventory_state(stack(items::ITEM_STONE, 8), &[], &[]);
+    let mut clicks = ContainerClickState::default();
+
+    assert!(
+        clicks
+            .on_mouse_release(&state, HitTarget::Slot(9), MouseClickButton::Left, false)
+            .is_empty()
+    );
+    assert!(
+        clicks
+            .on_mouse_release(&state, HitTarget::Outside, MouseClickButton::Right, false)
+            .is_empty()
+    );
+
+    let mut active_screen = Some((ScreenKind::Inventory, ActiveTarget::Inventory));
+    let mut hovered_slot = Some(9);
+    clicks.on_mouse_press(
+        ScreenKind::Inventory,
+        &state,
+        HitTarget::Slot(9),
+        MouseClickButton::Left,
+        false,
+        100,
+    );
+    assert!(clicks.on_mouse_move(ScreenKind::Inventory, &state, HitTarget::Slot(10)));
+    assert!(clicks.is_dragging());
+
+    let closed = sync_active_screen(&mut active_screen, &mut clicks, &mut hovered_slot, None);
+    assert!(closed.screen_changed && closed.closed_inventory);
+    assert!(!clicks.is_dragging());
+    assert!(
+        clicks
+            .on_mouse_release(&state, HitTarget::Slot(10), MouseClickButton::Left, false)
+            .is_empty()
+    );
+
+    clicks.on_mouse_press(
+        ScreenKind::Inventory,
+        &state,
+        HitTarget::Slot(9),
+        MouseClickButton::Left,
+        false,
+        200,
+    );
+    clicks.reset();
+    assert!(!clicks.is_dragging());
+    assert!(
+        clicks
+            .on_mouse_release(&state, HitTarget::Slot(9), MouseClickButton::Left, false)
+            .is_empty()
+    );
+}
+
+#[test]
+fn invalid_drag_targets_and_count_cap_are_skipped() {
+    let mut clicks = ContainerClickState::default();
+    let stone_2 = stack(items::ITEM_STONE, 2);
+    let inv_state = inventory_state(
+        stone_2,
+        &[
+            (0, stack(items::ITEM_DIRT, 4)),
+            (1, stack(items::ITEM_STONE, 64)),
+        ],
+        &[],
+    );
+
+    clicks.on_mouse_press(
+        ScreenKind::Inventory,
+        &inv_state,
+        HitTarget::Slot(0),
+        MouseClickButton::Left,
+        false,
+        100,
+    );
+    assert!(!clicks.on_mouse_move(ScreenKind::Inventory, &inv_state, HitTarget::Slot(0)));
+    assert!(!clicks.on_mouse_move(ScreenKind::Inventory, &inv_state, HitTarget::Slot(5)));
+    assert!(!clicks.on_mouse_move(ScreenKind::Inventory, &inv_state, HitTarget::Slot(9)));
+    assert!(!clicks.on_mouse_move(ScreenKind::Inventory, &inv_state, HitTarget::Slot(10)));
+    assert!(clicks.on_mouse_move(ScreenKind::Inventory, &inv_state, HitTarget::Slot(11)));
+    assert!(clicks.on_mouse_move(ScreenKind::Inventory, &inv_state, HitTarget::Slot(12)));
+    assert!(!clicks.on_mouse_move(ScreenKind::Inventory, &inv_state, HitTarget::Slot(13)));
+    assert_eq!(
+        clicks.on_mouse_release(
+            &inv_state,
+            HitTarget::Slot(13),
+            MouseClickButton::Left,
+            false
+        ),
+        vec![
+            MenuAction::QuickCraftStart {
+                mode: DragMode::EvenSplit,
+            },
+            MenuAction::QuickCraftAdd { slot: 11 },
+            MenuAction::QuickCraftAdd { slot: 12 },
+            MenuAction::QuickCraftEnd,
+        ]
+    );
+
+    let wb_state = inventory_state(stack(items::ITEM_STONE, 4), &[], &[]);
+    clicks.on_mouse_press(
+        ScreenKind::Workbench,
+        &wb_state,
+        HitTarget::Slot(0),
+        MouseClickButton::Left,
+        false,
+        150,
+    );
+    assert!(!clicks.on_mouse_move(ScreenKind::Workbench, &wb_state, HitTarget::Slot(0)));
+    assert!(clicks.on_mouse_move(ScreenKind::Workbench, &wb_state, HitTarget::Slot(1)));
+    assert!(clicks.on_mouse_move(ScreenKind::Workbench, &wb_state, HitTarget::Slot(2)));
+    assert_eq!(
+        clicks.on_mouse_release(&wb_state, HitTarget::Slot(2), MouseClickButton::Left, false),
+        vec![
+            MenuAction::QuickCraftStart {
+                mode: DragMode::EvenSplit,
+            },
+            MenuAction::QuickCraftAdd { slot: 1 },
+            MenuAction::QuickCraftAdd { slot: 2 },
+            MenuAction::QuickCraftEnd,
+        ]
+    );
+
+    let helmet = ItemStack::try_new(items::ITEM_IRON_HELMET, 1, 165).unwrap();
+    let boots = ItemStack::try_new(items::ITEM_IRON_BOOTS, 1, 195).unwrap();
+    let helmet_empty = inventory_state(helmet, &[], &[]);
+    clicks.on_mouse_press(
+        ScreenKind::Inventory,
+        &helmet_empty,
+        HitTarget::Slot(6),
+        MouseClickButton::Left,
+        false,
+        200,
+    );
+    assert!(clicks.on_mouse_move(ScreenKind::Inventory, &helmet_empty, HitTarget::Slot(5)));
+    assert!(!clicks.on_mouse_move(ScreenKind::Inventory, &helmet_empty, HitTarget::Slot(9)));
+    assert_eq!(
+        clicks.on_mouse_release(
+            &helmet_empty,
+            HitTarget::Panel,
+            MouseClickButton::Left,
+            false
+        ),
+        vec![MenuAction::Pickup {
+            slot: 5,
+            primary: true,
+        }]
+    );
+
+    let helmet_full = inventory_state(helmet, &[], &[(0, helmet)]);
+    clicks.on_mouse_press(
+        ScreenKind::Inventory,
+        &helmet_full,
+        HitTarget::Slot(5),
+        MouseClickButton::Left,
+        false,
+        300,
+    );
+    assert!(
+        clicks
+            .on_mouse_release(
+                &helmet_full,
+                HitTarget::Panel,
+                MouseClickButton::Left,
+                false
+            )
+            .is_empty()
+    );
+
+    let boots_state = inventory_state(boots, &[], &[]);
+    clicks.on_mouse_press(
+        ScreenKind::Inventory,
+        &boots_state,
+        HitTarget::Slot(5),
+        MouseClickButton::Left,
+        false,
+        350,
+    );
+    assert!(
+        clicks
+            .on_mouse_release(
+                &boots_state,
+                HitTarget::Panel,
+                MouseClickButton::Left,
+                false
+            )
+            .is_empty()
+    );
+
+    let furnace_stone = furnace_state(
+        stack(items::ITEM_STONE, 4),
+        ItemStack::EMPTY,
+        ItemStack::EMPTY,
+        ItemStack::EMPTY,
+    );
+    clicks.on_mouse_press(
+        ScreenKind::Furnace,
+        &furnace_stone,
+        HitTarget::Slot(0),
+        MouseClickButton::Left,
+        false,
+        400,
+    );
+    assert!(!clicks.on_mouse_move(ScreenKind::Furnace, &furnace_stone, HitTarget::Slot(1)));
+    assert!(!clicks.on_mouse_move(ScreenKind::Furnace, &furnace_stone, HitTarget::Slot(2)));
+    assert!(clicks.on_mouse_move(ScreenKind::Furnace, &furnace_stone, HitTarget::Slot(3)));
+    assert_eq!(
+        clicks.on_mouse_release(
+            &furnace_stone,
+            HitTarget::Slot(3),
+            MouseClickButton::Left,
+            false
+        ),
+        vec![
+            MenuAction::QuickCraftStart {
+                mode: DragMode::EvenSplit,
+            },
+            MenuAction::QuickCraftAdd { slot: 0 },
+            MenuAction::QuickCraftAdd { slot: 3 },
+            MenuAction::QuickCraftEnd,
+        ]
+    );
+
+    let furnace_coal = furnace_state(
+        stack(items::ITEM_COAL, 4),
+        ItemStack::EMPTY,
+        ItemStack::EMPTY,
+        ItemStack::EMPTY,
+    );
+    clicks.on_mouse_press(
+        ScreenKind::Furnace,
+        &furnace_coal,
+        HitTarget::Slot(0),
+        MouseClickButton::Left,
+        false,
+        450,
+    );
+    assert!(clicks.on_mouse_move(ScreenKind::Furnace, &furnace_coal, HitTarget::Slot(1)));
+    assert!(!clicks.on_mouse_move(ScreenKind::Furnace, &furnace_coal, HitTarget::Slot(2)));
+    assert_eq!(
+        clicks.on_mouse_release(
+            &furnace_coal,
+            HitTarget::Slot(1),
+            MouseClickButton::Left,
+            false
+        ),
+        vec![
+            MenuAction::QuickCraftStart {
+                mode: DragMode::EvenSplit,
+            },
+            MenuAction::QuickCraftAdd { slot: 0 },
+            MenuAction::QuickCraftAdd { slot: 1 },
+            MenuAction::QuickCraftEnd,
+        ]
+    );
+
+    let full_stack_chest = chest_state(stack(items::ITEM_STONE, 64), &[]);
+    clicks.on_mouse_press(
+        ScreenKind::Chest,
+        &full_stack_chest,
+        HitTarget::Slot(0),
+        MouseClickButton::Right,
+        false,
+        500,
+    );
+    for slot in 1..63u8 {
+        assert!(clicks.on_mouse_move(ScreenKind::Chest, &full_stack_chest, HitTarget::Slot(slot)));
+    }
+    assert!(!clicks.on_mouse_move(ScreenKind::Chest, &full_stack_chest, HitTarget::Slot(63)));
+    let chest_actions = clicks.on_mouse_release(
+        &full_stack_chest,
+        HitTarget::Slot(62),
+        MouseClickButton::Right,
+        false,
+    );
+    assert_eq!(chest_actions.len(), 65);
+    assert_eq!(
+        chest_actions.first(),
+        Some(&MenuAction::QuickCraftStart {
+            mode: DragMode::SingleEach,
+        })
+    );
+    assert_eq!(chest_actions.last(), Some(&MenuAction::QuickCraftEnd));
+}
+
+#[test]
+fn double_click_pickup_all_fires_immediately_without_starting_drag() {
+    let mut clicks = ContainerClickState::default();
+    let empty = inventory_state(ItemStack::EMPTY, &[], &[]);
+    let carried = inventory_state(stack(items::ITEM_STONE, 8), &[], &[]);
+
+    assert_eq!(
+        clicks.on_mouse_press(
+            ScreenKind::Inventory,
+            &empty,
+            HitTarget::Slot(10),
+            MouseClickButton::Left,
+            false,
+            100,
+        ),
+        Some(MenuAction::Pickup {
+            slot: 10,
+            primary: true,
+        })
+    );
+    assert!(
+        clicks
+            .on_mouse_release(&carried, HitTarget::Slot(10), MouseClickButton::Left, false)
+            .is_empty()
+    );
+
+    assert_eq!(
+        clicks.on_mouse_press(
+            ScreenKind::Inventory,
+            &carried,
+            HitTarget::Slot(10),
+            MouseClickButton::Left,
+            false,
+            220,
+        ),
+        Some(MenuAction::PickupAll { slot: 10 })
+    );
+    assert!(!clicks.is_dragging());
+    assert!(
+        clicks
+            .on_mouse_release(&carried, HitTarget::Slot(10), MouseClickButton::Left, false)
+            .is_empty()
+    );
+
+    assert_eq!(
+        clicks.on_mouse_press(
+            ScreenKind::Inventory,
+            &empty,
+            HitTarget::Slot(10),
+            MouseClickButton::Left,
+            false,
+            500,
+        ),
+        Some(MenuAction::Pickup {
+            slot: 10,
+            primary: true,
+        })
+    );
+    assert!(
+        clicks
+            .on_mouse_release(&carried, HitTarget::Slot(10), MouseClickButton::Left, false)
+            .is_empty()
+    );
+    assert_eq!(
+        clicks.on_mouse_press(
+            ScreenKind::Inventory,
+            &carried,
+            HitTarget::Slot(10),
+            MouseClickButton::Left,
+            true,
+            600,
+        ),
+        None
+    );
+    assert!(clicks.is_dragging());
+    assert_eq!(
+        clicks.on_mouse_release(&carried, HitTarget::Slot(10), MouseClickButton::Left, true),
+        vec![MenuAction::QuickMove { slot: 10 }]
     );
 }

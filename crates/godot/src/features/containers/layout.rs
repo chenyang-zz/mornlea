@@ -45,6 +45,40 @@ impl ScreenKind {
             Self::Furnace => usize::from(FURNACE_MENU_SLOTS),
         }
     }
+
+    pub(crate) fn slot_role(self, slot: u8) -> Option<SlotRole> {
+        let index = usize::from(slot);
+        if index >= self.slot_count() {
+            return None;
+        }
+        Some(match self {
+            Self::Inventory => match index {
+                0 => SlotRole::CraftResult,
+                1..=4 => SlotRole::CraftInput(index - 1),
+                5..=8 => SlotRole::Armor(index - 5),
+                9..=35 => SlotRole::Backpack(index - 9),
+                _ => SlotRole::Hotbar(index - 36),
+            },
+            Self::Workbench => match index {
+                0 => SlotRole::CraftResult,
+                1..=9 => SlotRole::CraftInput(index - 1),
+                10..=36 => SlotRole::Backpack(index - 10),
+                _ => SlotRole::Hotbar(index - 37),
+            },
+            Self::Chest => match index {
+                0..=26 => SlotRole::Chest(index),
+                27..=53 => SlotRole::Backpack(index - 27),
+                _ => SlotRole::Hotbar(index - 54),
+            },
+            Self::Furnace => match index {
+                0 => SlotRole::FurnaceInput,
+                1 => SlotRole::FurnaceFuel,
+                2 => SlotRole::FurnaceOutput,
+                3..=29 => SlotRole::Backpack(index - 3),
+                _ => SlotRole::Hotbar(index - 30),
+            },
+        })
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

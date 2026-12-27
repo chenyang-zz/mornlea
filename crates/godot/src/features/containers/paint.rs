@@ -5,6 +5,7 @@ use godot::prelude::*;
 use crate::hud::atlas::item_name;
 
 use super::ContainersState;
+use super::drag::DragPreview;
 use super::layout::{ContainerLayout, GuiRect, SLOT_INNER, SLOT_PITCH, ScreenKind, SlotRole};
 
 fn rect(x: f32, y: f32, w: f32, h: f32) -> Rect2 {
@@ -32,6 +33,7 @@ pub(crate) fn draw_container_screen(
     font: Option<&Gd<Font>>,
     layout: &ContainerLayout,
     state: &ContainersState,
+    drag_preview: Option<&DragPreview>,
     hovered_slot: Option<u8>,
     cursor: Vector2,
     viewport: Vector2,
@@ -71,7 +73,18 @@ pub(crate) fn draw_container_screen(
 
     for entry in &layout.slots {
         draw_slot_box(canvas, entry.x, entry.y, entry.role);
-        let stack = state.stack_for(layout.kind, entry.role);
+        let stack = match drag_preview
+            .and_then(|preview| preview.slot(entry.slot).map(|_| preview.carried))
+        {
+            Some(preview_stack) => {
+                canvas.draw_rect(
+                    rect(entry.x + 1.0, entry.y + 1.0, SLOT_INNER, SLOT_INNER),
+                    tint(0xffffff80),
+                );
+                preview_stack
+            }
+            None => state.stack_for(layout.kind, entry.role),
+        };
         draw_item_icon(canvas, sheet, stack, entry.x + 1.0, entry.y + 1.0);
         if hovered_slot == Some(entry.slot) {
             canvas.draw_rect(
@@ -85,11 +98,12 @@ pub(crate) fn draw_container_screen(
 
     if let Some(font) = font {
         draw_headers(canvas, font, layout);
-        draw_slot_counts(canvas, font, layout, state);
+        draw_slot_counts(canvas, font, layout, state, drag_preview);
     }
 
     let carried = state.carried();
-    if carried != ItemStack::EMPTY {
+    let carried_count = drag_preview.map_or(carried.count(), |preview| preview.remaining);
+    if carried != ItemStack::EMPTY && carried_count > 0 {
         let icon_px = SLOT_INNER * layout.scale;
         let left = (cursor.x - icon_px * 0.5).round();
         let top = (cursor.y - icon_px * 0.5).round();
@@ -100,18 +114,20 @@ pub(crate) fn draw_container_screen(
         draw_item_icon(canvas, sheet, carried, 0.0, 0.0);
         canvas.draw_set_transform(Vector2::ZERO);
         if let Some(font) = font
-            && carried.count() > 1
+            && carried_count > 1
         {
             draw_count_label(
                 canvas,
                 font,
-                carried.count(),
+                carried_count,
+                Color::WHITE,
                 left + icon_px,
                 top + icon_px,
                 layout.scale,
             );
         }
-    } else if let Some(slot) = hovered_slot
+    } else if carried == ItemStack::EMPTY
+        && let Some(slot) = hovered_slot
         && let Some(font) = font
         && let Some(entry) = layout.slots.iter().find(|e| e.slot == slot)
     {
@@ -295,13 +311,28 @@ fn draw_slot_counts(
     font: &Gd<Font>,
     layout: &ContainerLayout,
     state: &ContainersState,
+    drag_preview: Option<&DragPreview>,
 ) {
     for entry in &layout.slots {
-        let stack = state.stack_for(layout.kind, entry.role);
-        if stack.count() > 1 {
+        let (count, show, color) = match drag_preview.and_then(|preview| preview.slot(entry.slot)) {
+            Some(preview) => (
+                preview.count,
+                preview.count > 1 || preview.capped,
+                if preview.capped {
+                    tint(0xffff55ff)
+                } else {
+                    Color::WHITE
+                },
+            ),
+            None => {
+                let count = state.stack_for(layout.kind, entry.role).count();
+                (count, count > 1, Color::WHITE)
+            }
+        };
+        if show {
             let (sx, sy) =
                 layout.panel_to_screen(entry.x + SLOT_PITCH - 1.0, entry.y + SLOT_PITCH - 1.0);
-            draw_count_label(canvas, font, stack.count(), sx, sy, layout.scale);
+            draw_count_label(canvas, font, count, color, sx, sy, layout.scale);
         }
     }
 }
@@ -310,6 +341,7 @@ fn draw_count_label(
     canvas: &mut Gd<Control>,
     font: &Gd<Font>,
     count: u8,
+    color: Color,
     right: f32,
     bottom: f32,
     scale: f32,
@@ -327,7 +359,7 @@ fn draw_count_label(
     canvas
         .draw_string_ex(font, Vector2::new(x, baseline), &text)
         .font_size(font_size)
-        .modulate(Color::WHITE)
+        .modulate(color)
         .done();
 }
 
