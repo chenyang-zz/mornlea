@@ -44,23 +44,36 @@ const FLUID_BLOCK_TABLE: [FluidBlockInfo; BLOCK_ID_MAX as usize] = {
     let mut id = 0u16;
     while id < BLOCK_ID_MAX {
         table[id as usize] = match state_of(id) {
-            Some(state) => match state.block() {
-                BlockId::Air
-                | BlockId::Wheat
-                | BlockId::Potato
-                | BlockId::Carrot
-                | BlockId::Torch
-                | BlockId::ShortGrass
-                | BlockId::SnowLayer
-                | BlockId::Sapling => AIR,
-                BlockId::Water => match state.water_level() {
-                    Some(0) => SOURCE,
-                    Some(level) => flowing(8 - level),
-                    None => SOLID,
-                },
-                BlockId::Farmland | BlockId::Door | BlockId::Bed => PARTIAL_SOLID,
-                _ => SOLID,
-            },
+            Some(state) => {
+                let block = state.block();
+                if matches!(
+                    block,
+                    BlockId::Air
+                        | BlockId::Wheat
+                        | BlockId::Potato
+                        | BlockId::Carrot
+                        | BlockId::Torch
+                        | BlockId::ShortGrass
+                        | BlockId::SnowLayer
+                        | BlockId::Fern
+                ) || block.is_sapling()
+                    || block.is_flower()
+                    || block.is_mushroom()
+                    || block.is_double_plant()
+                {
+                    AIR
+                } else {
+                    match block {
+                        BlockId::Water => match state.water_level() {
+                            Some(0) => SOURCE,
+                            Some(level) => flowing(8 - level),
+                            None => SOLID,
+                        },
+                        BlockId::Farmland | BlockId::Door | BlockId::Bed => PARTIAL_SOLID,
+                        _ => SOLID,
+                    }
+                }
+            }
             None => SOLID,
         };
         id += 1;
@@ -155,7 +168,11 @@ mod tests {
 
     #[test]
     fn table_covers_all_registered_blocks_and_horizon_rules() {
-        use domain::blocks::LAVA_SOURCE;
+        use domain::blocks::{
+            BIRCH_LOG, BROWN_MUSHROOM, CACTUS, DANDELION, FERN, JUNGLE_LEAVES, LARGE_FERN_LOWER,
+            LARGE_FERN_UPPER, LAVA_SOURCE, MELON, PUMPKIN, RED_MUSHROOM, SPRUCE_PLANKS,
+            SPRUCE_SAPLING, SUGAR_CANE, TALL_GRASS_LOWER, TALL_GRASS_UPPER,
+        };
 
         for id in 0..=BLOCK_ID_MAX {
             let info = block_fluid_info(id);
@@ -177,16 +194,24 @@ mod tests {
                         assert!(!info.can_hold_water && info.solid_support);
                         assert_eq!(info.occludes_wall, WallOcclusion::Partial);
                     }
-                    BlockId::Wheat
-                    | BlockId::Potato
-                    | BlockId::Carrot
-                    | BlockId::Torch
-                    | BlockId::ShortGrass
-                    | BlockId::SnowLayer
-                    | BlockId::Sapling => {
-                        assert!(info.is_spread_target());
-                        assert!(is_fluid_washable_non_water(id));
-                        assert_eq!(info.occludes_wall, WallOcclusion::Empty);
+                    block
+                        if matches!(
+                            block,
+                            BlockId::Wheat
+                                | BlockId::Potato
+                                | BlockId::Carrot
+                                | BlockId::Torch
+                                | BlockId::ShortGrass
+                                | BlockId::SnowLayer
+                                | BlockId::Fern
+                        ) || block.is_sapling()
+                            || block.is_flower()
+                            || block.is_mushroom()
+                            || block.is_double_plant() =>
+                    {
+                        assert!(info.is_spread_target(), "washable {id}");
+                        assert!(is_fluid_washable_non_water(id), "washable {id}");
+                        assert_eq!(info.occludes_wall, WallOcclusion::Empty, "washable {id}");
                     }
                     _ => {
                         assert_eq!(info, FluidBlockInfo::SEALED, "block {id}");
@@ -199,10 +224,35 @@ mod tests {
                 }
             }
         }
+        for washable in [
+            SPRUCE_SAPLING,
+            DANDELION,
+            FERN,
+            TALL_GRASS_LOWER,
+            TALL_GRASS_UPPER,
+            LARGE_FERN_LOWER,
+            LARGE_FERN_UPPER,
+            BROWN_MUSHROOM,
+            RED_MUSHROOM,
+        ] {
+            assert!(is_fluid_washable_non_water(washable));
+        }
+        for sealed in [
+            SUGAR_CANE,
+            CACTUS,
+            PUMPKIN,
+            MELON,
+            BIRCH_LOG,
+            SPRUCE_PLANKS,
+            JUNGLE_LEAVES,
+            LAVA_SOURCE,
+        ] {
+            assert_eq!(block_fluid_info(sealed), FluidBlockInfo::SEALED);
+            assert!(!is_fluid_washable_non_water(sealed));
+        }
         assert!(!is_fluid_washable_non_water(0));
         assert!(!is_fluid_washable_non_water(27));
         assert!(!is_fluid_washable_non_water(28));
-        assert_eq!(block_fluid_info(LAVA_SOURCE), FluidBlockInfo::SEALED);
     }
 
     #[test]
@@ -255,8 +305,11 @@ mod tests {
                             | BlockId::Torch
                             | BlockId::ShortGrass
                             | BlockId::SnowLayer
-                            | BlockId::Sapling
-                    ) =>
+                            | BlockId::Fern
+                    ) || state.block().is_sapling()
+                        || state.block().is_flower()
+                        || state.block().is_mushroom()
+                        || state.block().is_double_plant() =>
                 {
                     assert!(!called.get());
                     assert_eq!(fluid_own_height(id), 0.0);

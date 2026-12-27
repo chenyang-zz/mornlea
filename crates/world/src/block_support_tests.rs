@@ -1,8 +1,9 @@
 use super::*;
 use crate::ray_shapes::door_box;
 use domain::blocks::{
-    Axis, BLOCK_ID_MAX, BlockState, ChestType, DIRT, DoorHalf, GLASS, LAVA_SOURCE, LEAVES,
-    TORCH_STANDING, WATER_SOURCE,
+    AIR, Axis, BLOCK_ID_MAX, BlockState, CACTUS, ChestType, DANDELION, DIRT, DoorHalf,
+    FARMLAND_DRY, GLASS, GRASS, LAVA_SOURCE, LEAVES, MELON, PUMPKIN, SAND, SHORT_GRASS, STONE,
+    SUGAR_CANE, TORCH_STANDING, WATER_SOURCE, WoodSpecies,
 };
 
 fn slab_covers_face(b: engine::native::contracts::raycast::RayBox, face: SupportFace) -> bool {
@@ -38,9 +39,17 @@ fn face_sturdiness_covers_all_registered_blocks_and_unregistered_sentinel() {
                 let sturdy = is_face_sturdy(id, face, kind);
                 let expected = match state_of(id).map(BlockState::block) {
                     None => false,
+                    Some(block)
+                        if block.is_leaves()
+                            || block.is_sapling()
+                            || block.is_flower()
+                            || block.is_mushroom()
+                            || block.is_double_plant() =>
+                    {
+                        false
+                    }
                     Some(
                         BlockId::Air
-                        | BlockId::Leaves
                         | BlockId::Water
                         | BlockId::LavaSource
                         | BlockId::Wheat
@@ -49,7 +58,9 @@ fn face_sturdiness_covers_all_registered_blocks_and_unregistered_sentinel() {
                         | BlockId::Torch
                         | BlockId::ShortGrass
                         | BlockId::SnowLayer
-                        | BlockId::Sapling,
+                        | BlockId::Fern
+                        | BlockId::SugarCane
+                        | BlockId::Cactus,
                     ) => false,
                     Some(BlockId::Farmland | BlockId::Bed) => face == SupportFace::Down,
                     Some(BlockId::Door) => door_slab_face(id) == Some(face),
@@ -58,6 +69,36 @@ fn face_sturdiness_covers_all_registered_blocks_and_unregistered_sentinel() {
                 assert_eq!(sturdy, expected, "block {id} face {face:?} kind {kind:?}");
             }
         }
+    }
+    for species in WoodSpecies::ALL {
+        for face in SupportFace::ALL {
+            assert!(is_face_sturdy(
+                species.log_block().default_state_id(),
+                face,
+                SupportType::Full
+            ));
+            assert!(is_face_sturdy(
+                species.planks_block().default_state_id(),
+                face,
+                SupportType::Full
+            ));
+            assert!(!is_face_sturdy(
+                species.leaves_block().default_state_id(),
+                face,
+                SupportType::Center
+            ));
+            assert!(!is_face_sturdy(
+                species.sapling_block().default_state_id(),
+                face,
+                SupportType::Center
+            ));
+        }
+    }
+    for face in SupportFace::ALL {
+        assert!(is_face_sturdy(PUMPKIN, face, SupportType::Full));
+        assert!(is_face_sturdy(MELON, face, SupportType::Full));
+        assert!(!is_face_sturdy(CACTUS, face, SupportType::Center));
+        assert!(!is_face_sturdy(SUGAR_CANE, face, SupportType::Center));
     }
 }
 
@@ -145,7 +186,7 @@ fn torch_attachment_and_survival_predicates_match_table() {
         );
         assert_eq!(
             is_snow_canopy_block(id),
-            matches!(kind, Some(BlockId::OakLog | BlockId::Leaves)),
+            kind.is_some_and(|block| block.is_log() || block.is_leaves()),
             "snow canopy {id}"
         );
         assert_eq!(supports_crop(id), kind == Some(BlockId::Farmland));
@@ -155,61 +196,94 @@ fn torch_attachment_and_survival_predicates_match_table() {
         );
         assert_eq!(supports_short_grass(id), kind == Some(BlockId::Grass));
         assert_eq!(
-            farmland_survives_under(id),
-            matches!(
-                kind,
-                Some(
-                    BlockId::Air
-                        | BlockId::Water
-                        | BlockId::Wheat
-                        | BlockId::Potato
-                        | BlockId::Carrot
-                        | BlockId::Torch
-                        | BlockId::ShortGrass
-                        | BlockId::SnowLayer
-                        | BlockId::Sapling
-                )
-            ),
-            "farmland survives under {id}"
+            supports_ground_flora(id),
+            matches!(kind, Some(BlockId::Dirt | BlockId::Grass))
         );
-        let expected_grass_alive = matches!(
-            kind,
-            Some(
+        assert_eq!(
+            supports_sugar_cane_base(id),
+            matches!(kind, Some(BlockId::Dirt | BlockId::Grass | BlockId::Sand))
+        );
+        assert_eq!(
+            supports_cactus_base(id),
+            matches!(kind, Some(BlockId::Sand | BlockId::Cactus))
+        );
+        let expected_empty_non_lava = kind.is_some_and(|block| {
+            matches!(
+                block,
                 BlockId::Air
-                    | BlockId::Barrier
-                    | BlockId::Leaves
-                    | BlockId::Glass
-                    | BlockId::Farmland
+                    | BlockId::Water
                     | BlockId::Wheat
                     | BlockId::Potato
                     | BlockId::Carrot
-                    | BlockId::Door
                     | BlockId::Torch
-                    | BlockId::Bed
                     | BlockId::ShortGrass
                     | BlockId::SnowLayer
-                    | BlockId::Sapling
-            )
-        ) || (kind == Some(BlockId::Water) && id != WATER_SOURCE);
+                    | BlockId::Fern
+                    | BlockId::SugarCane
+            ) || block.is_sapling()
+                || block.is_flower()
+                || block.is_mushroom()
+                || block.is_double_plant()
+        });
+        assert_eq!(
+            blocks_cactus_neighbor(id),
+            !expected_empty_non_lava,
+            "blocks cactus neighbor {id}"
+        );
+        assert_eq!(
+            supports_mushroom(id),
+            is_face_sturdy(id, SupportFace::Up, SupportType::Full),
+            "supports mushroom {id}"
+        );
+        assert_eq!(
+            farmland_survives_under(id),
+            expected_empty_non_lava,
+            "farmland survives under {id}"
+        );
+        let expected_grass_alive = kind.is_some_and(|block| match block {
+            BlockId::Water => id != WATER_SOURCE,
+            BlockId::LavaSource => false,
+            BlockId::Air
+            | BlockId::Barrier
+            | BlockId::Glass
+            | BlockId::Farmland
+            | BlockId::Wheat
+            | BlockId::Potato
+            | BlockId::Carrot
+            | BlockId::Door
+            | BlockId::Torch
+            | BlockId::Bed
+            | BlockId::ShortGrass
+            | BlockId::SnowLayer
+            | BlockId::Fern
+            | BlockId::SugarCane
+            | BlockId::Cactus => true,
+            _ => {
+                block.is_leaves()
+                    || block.is_sapling()
+                    || block.is_flower()
+                    || block.is_mushroom()
+                    || block.is_double_plant()
+            }
+        });
         assert_eq!(
             grass_survives_under(id),
             expected_grass_alive,
             "grass survives under {id}"
         );
-        let expected_tick = matches!(
-            kind,
-            Some(
+        let expected_tick = kind.is_some_and(|block| {
+            matches!(
+                block,
                 BlockId::Grass
                     | BlockId::Farmland
                     | BlockId::Wheat
                     | BlockId::Potato
                     | BlockId::Carrot
-                    | BlockId::Sapling
-            )
-        ) || state.is_some_and(|s| {
-            s.block() == BlockId::Leaves
-                && s.leaf_distance() == Some(7)
-                && s.persistent() == Some(false)
+                    | BlockId::SugarCane
+                    | BlockId::Cactus
+            ) || block.is_sapling()
+        }) || state.is_some_and(|s| {
+            s.block().is_leaves() && s.leaf_distance() == Some(7) && s.persistent() == Some(false)
         });
         assert_eq!(
             is_core_random_tick_block(id),
@@ -217,17 +291,70 @@ fn torch_attachment_and_survival_predicates_match_table() {
             "core random tick {id}"
         );
     }
-    for distance in 1..=7u8 {
-        for persistent in [false, true] {
-            let leaf = BlockState::leaves(distance, persistent).expect("leaf").id();
-            assert_eq!(
-                is_core_random_tick_block(leaf),
-                distance == 7 && !persistent
-            );
-            assert_eq!(snow_support(leaf), Some(SnowSupport::Canopy));
+    for species in WoodSpecies::ALL {
+        for distance in 1..=7u8 {
+            for persistent in [false, true] {
+                let leaf = BlockState::wood_leaves(species, distance, persistent)
+                    .expect("leaf")
+                    .id();
+                assert_eq!(
+                    is_core_random_tick_block(leaf),
+                    distance == 7 && !persistent
+                );
+                assert_eq!(snow_support(leaf), Some(SnowSupport::Canopy));
+                assert!(grass_survives_under(leaf));
+                assert!(blocks_cactus_neighbor(leaf));
+                assert!(!supports_mushroom(leaf));
+            }
         }
+        for axis in Axis::ALL {
+            let log = BlockState::wood_log(species, axis).id();
+            assert_eq!(snow_support(log), Some(SnowSupport::Canopy));
+            assert!(!grass_survives_under(log));
+            assert!(supports_mushroom(log));
+        }
+        let sapling = species.sapling_block().default_state_id();
+        assert!(is_core_random_tick_block(sapling));
+        assert!(farmland_survives_under(sapling));
+        assert!(grass_survives_under(sapling));
+        assert!(!blocks_cactus_neighbor(sapling));
     }
-    assert!(!grass_survives_under(BlockState::oak_log(Axis::X).id()));
+    for age in 0..=15u8 {
+        assert!(is_core_random_tick_block(
+            BlockState::sugar_cane(age).expect("sugar cane").id()
+        ));
+        assert!(is_core_random_tick_block(
+            BlockState::cactus(age).expect("cactus").id()
+        ));
+    }
+    assert!(supports_ground_flora(DIRT));
+    assert!(supports_ground_flora(GRASS));
+    assert!(!supports_ground_flora(SAND));
+    assert!(supports_sugar_cane_base(DIRT));
+    assert!(supports_sugar_cane_base(GRASS));
+    assert!(supports_sugar_cane_base(SAND));
+    assert!(!supports_sugar_cane_base(STONE));
+    assert!(supports_cactus_base(SAND));
+    assert!(supports_cactus_base(CACTUS));
+    assert!(!supports_cactus_base(DIRT));
+    assert!(!blocks_cactus_neighbor(AIR));
+    assert!(!blocks_cactus_neighbor(WATER_SOURCE));
+    assert!(!blocks_cactus_neighbor(SHORT_GRASS));
+    assert!(!blocks_cactus_neighbor(DANDELION));
+    assert!(!blocks_cactus_neighbor(SUGAR_CANE));
+    assert!(blocks_cactus_neighbor(LAVA_SOURCE));
+    assert!(blocks_cactus_neighbor(CACTUS));
+    assert!(blocks_cactus_neighbor(STONE));
+    assert!(blocks_cactus_neighbor(PUMPKIN));
+    assert!(supports_mushroom(STONE));
+    assert!(supports_mushroom(PUMPKIN));
+    assert!(supports_mushroom(MELON));
+    assert!(!supports_mushroom(FARMLAND_DRY));
+    assert!(!supports_mushroom(CACTUS));
+    assert!(!grass_survives_under(PUMPKIN));
+    assert!(!grass_survives_under(MELON));
+    assert!(grass_survives_under(CACTUS));
+    assert!(!farmland_survives_under(CACTUS));
     assert!(!grass_survives_under(
         BlockState::furnace(HorizontalFacing::South, true).id()
     ));

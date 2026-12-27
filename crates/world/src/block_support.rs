@@ -96,18 +96,11 @@ pub const fn is_face_sturdy(block: u16, face: SupportFace, kind: SupportType) ->
     let Some(state) = state_of(block) else {
         return false;
     };
-    match state.block() {
-        BlockId::Air
-        | BlockId::Leaves
-        | BlockId::Water
-        | BlockId::LavaSource
-        | BlockId::Wheat
-        | BlockId::Potato
-        | BlockId::Carrot
-        | BlockId::Torch
-        | BlockId::ShortGrass
-        | BlockId::SnowLayer
-        | BlockId::Sapling => false,
+    let id = state.block();
+    if crate::is_empty_collision_block(block) || matches!(id, BlockId::Cactus) || id.is_leaves() {
+        return false;
+    }
+    match id {
         BlockId::Farmland | BlockId::Bed => matches!(face, SupportFace::Down),
         BlockId::Door => match door_slab_face(block) {
             Some(slab) => slab as u8 == face as u8,
@@ -154,16 +147,19 @@ pub const fn torch_attachment(block: u16) -> Option<TorchAttachment> {
 }
 
 pub const fn snow_support(block: u16) -> Option<SnowSupport> {
-    match block_id(block) {
-        Some(
-            BlockId::Grass
-            | BlockId::Dirt
-            | BlockId::Stone
-            | BlockId::Sand
-            | BlockId::Gravel
-            | BlockId::SnowBlock,
-        ) => Some(SnowSupport::Ground),
-        Some(BlockId::OakLog | BlockId::Leaves) => Some(SnowSupport::Canopy),
+    let Some(id) = block_id(block) else {
+        return None;
+    };
+    if id.is_log() || id.is_leaves() {
+        return Some(SnowSupport::Canopy);
+    }
+    match id {
+        BlockId::Grass
+        | BlockId::Dirt
+        | BlockId::Stone
+        | BlockId::Sand
+        | BlockId::Gravel
+        | BlockId::SnowBlock => Some(SnowSupport::Ground),
         _ => None,
     }
 }
@@ -188,44 +184,48 @@ pub const fn supports_short_grass(below: u16) -> bool {
     matches!(block_id(below), Some(BlockId::Grass))
 }
 
-pub const fn farmland_survives_under(above: u16) -> bool {
+pub const fn supports_ground_flora(below: u16) -> bool {
+    matches!(block_id(below), Some(BlockId::Dirt | BlockId::Grass))
+}
+
+pub const fn supports_sugar_cane_base(below: u16) -> bool {
     matches!(
-        block_id(above),
-        Some(
-            BlockId::Air
-                | BlockId::Water
-                | BlockId::Wheat
-                | BlockId::Potato
-                | BlockId::Carrot
-                | BlockId::Torch
-                | BlockId::ShortGrass
-                | BlockId::SnowLayer
-                | BlockId::Sapling
-        )
+        block_id(below),
+        Some(BlockId::Dirt | BlockId::Grass | BlockId::Sand)
     )
+}
+
+pub const fn supports_cactus_base(below: u16) -> bool {
+    matches!(block_id(below), Some(BlockId::Sand | BlockId::Cactus))
+}
+
+pub const fn blocks_cactus_neighbor(neighbor: u16) -> bool {
+    !crate::is_empty_collision_block(neighbor) || crate::is_lava(neighbor)
+}
+
+pub const fn supports_mushroom(below: u16) -> bool {
+    is_face_sturdy(below, SupportFace::Up, SupportType::Full)
+}
+
+pub const fn farmland_survives_under(above: u16) -> bool {
+    crate::is_empty_collision_block(above) && !crate::is_lava(above)
 }
 
 pub const fn grass_survives_under(above: u16) -> bool {
     let Some(state) = state_of(above) else {
         return false;
     };
-    match state.block() {
-        BlockId::Air
-        | BlockId::Barrier
-        | BlockId::Leaves
+    let id = state.block();
+    match id {
+        BlockId::Water => !matches!(state.water_level(), Some(0)),
+        BlockId::LavaSource => false,
+        BlockId::Barrier
         | BlockId::Glass
         | BlockId::Farmland
-        | BlockId::Wheat
-        | BlockId::Potato
-        | BlockId::Carrot
         | BlockId::Door
-        | BlockId::Torch
         | BlockId::Bed
-        | BlockId::ShortGrass
-        | BlockId::SnowLayer
-        | BlockId::Sapling => true,
-        BlockId::Water => !matches!(state.water_level(), Some(0)),
-        _ => false,
+        | BlockId::Cactus => true,
+        _ => id.is_leaves() || crate::is_empty_collision_block(above),
     }
 }
 
@@ -233,18 +233,24 @@ pub const fn is_core_random_tick_block(block: u16) -> bool {
     let Some(state) = state_of(block) else {
         return false;
     };
-    match state.block() {
-        BlockId::Grass
-        | BlockId::Farmland
-        | BlockId::Wheat
-        | BlockId::Potato
-        | BlockId::Carrot
-        | BlockId::Sapling => true,
-        BlockId::Leaves => {
-            matches!(state.leaf_distance(), Some(7)) && matches!(state.persistent(), Some(false))
-        }
-        _ => false,
+    let id = state.block();
+    if id.is_sapling() {
+        return true;
     }
+    if id.is_leaves() {
+        return matches!(state.leaf_distance(), Some(7))
+            && matches!(state.persistent(), Some(false));
+    }
+    matches!(
+        id,
+        BlockId::Grass
+            | BlockId::Farmland
+            | BlockId::Wheat
+            | BlockId::Potato
+            | BlockId::Carrot
+            | BlockId::SugarCane
+            | BlockId::Cactus
+    )
 }
 
 #[cfg(test)]
