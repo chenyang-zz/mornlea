@@ -1,10 +1,16 @@
 use std::collections::BTreeSet;
 
-use domain::{BlockPos, ChunkPos, Dimension};
-use engine::native::contracts::world::{WorldgenOp, WorldgenParams};
+use domain::{BIOMES_PER_CHUNK, BiomeId, BlockPos, ChunkPos, Dimension, MIN_Y, SECTIONS_PER_CHUNK};
+use engine::native::contracts::world::{
+    ProbeOp, ProbeQuery, ProbeValue, WorldgenOp, WorldgenParams,
+};
+use engine::native::world_probe::NativeWorldProbe;
 use engine::native::worldgen::NativeWorldgen;
 use serde_json::Value;
-use server::contracts::{ChunkKey, EnvironmentState, RuleEffect, RuleTunables, ServerLimits};
+use server::contracts::{
+    BlockWrite, ChunkKey, EnvironmentState, RuleEffect, RuleTunables, SaveUrgency, SaveValue,
+    ServerLimits, SystemRule,
+};
 use server::core::companion_runner::TaskTimeoutMinutes;
 use server::core::generation::ChunkGenerator;
 use server::core::world::ReadyChunk;
@@ -12,7 +18,10 @@ use server::rules::fluids::{self as fluid_provider, FluidSchedule};
 use server::runtime::tick_loop::TickStartup;
 use server::state::{AuthorityState, TickContext};
 use sha2::{Digest, Sha256};
-use storage::{ChestSlot, Chunk, DropSlot, FurnaceSlot, checked_section};
+use storage::{
+    BiomeSnapshot, ChestSlot, Chunk, DropSlot, FurnaceSlot, checked_section, decode_chunk,
+    encode_chunk,
+};
 
 fn fixture() -> Value {
     serde_json::from_str(include_str!(
@@ -467,5 +476,193 @@ fn generated_overworld_cave_water_spring_flows_live_while_deep_lava_stays_intact
             Some(LAVA_SOURCE),
             "deep lava at {lava_pos:?} must stay intact during water fluid ticks"
         );
+    }
+}
+
+#[test]
+fn generated_biomes_survive_block_edits_and_disk_round_trip_with_probe_parity() {
+    let mut generator = ChunkGenerator::try_new(42, true).expect("generator");
+    let mut mixed_overworld: Option<(ChunkKey, Chunk)> = None;
+    'search: for cz in -16..=16 {
+        for cx in -16..=16 {
+            let candidate_key = key(Dimension::OVERWORLD, cx, cz);
+            let candidate = generator.generate(candidate_key).expect("overworld chunk");
+            if candidate
+                .biomes
+                .iter()
+                .any(|section| matches!(section, BiomeSnapshot::Dense(_)))
+            {
+                mixed_overworld = Some((candidate_key, candidate));
+                break 'search;
+            }
+        }
+    }
+    let (overworld_key, overworld_chunk) =
+        mixed_overworld.expect("expected Overworld chunk containing mixed 4x4x4 biome sections");
+    let depths_key = key(Dimension::DEPTHS, -1, 2);
+    let depths_chunk = generator.generate(depths_key).expect("depths chunk");
+    assert!(
+        depths_chunk
+            .biomes
+            .iter()
+            .all(|section| section == &BiomeSnapshot::Single(BiomeId::DEPTHS.get()))
+    );
+
+    let limits = ServerLimits::try_new(8, 4096, 512, 64, 64, 1_048_576).expect("limits");
+    let budget = TickStartup::try_with_budget(TaskTimeoutMinutes::DEFAULT, 4096, 65_536, 1_048_576)
+        .expect("budget")
+        .budget();
+
+    for (chunk_key, generated) in [(overworld_key, overworld_chunk), (depths_key, depths_chunk)] {
+        let original_biomes = generated.biomes.clone();
+        let params = generator.parameters(chunk_key.dimension);
+        let mut queries = Vec::with_capacity(BIOMES_PER_CHUNK);
+        let mut sample_positions = Vec::with_capacity(BIOMES_PER_CHUNK);
+        for section in 0..SECTIONS_PER_CHUNK {
+            for qy in 0..4 {
+                for qz in 0..4 {
+                    for qx in 0..4 {
+                        let x = chunk_key.pos.x() * 16 + qx * 4 + 1;
+                        let y = MIN_Y + (section as i32) * 16 + qy * 4 + 1;
+                        let z = chunk_key.pos.z() * 16 + qz * 4 + 1;
+                        let pos = BlockPos::new(x, y, z);
+                        sample_positions.push(pos);
+                        queries.push(ProbeQuery::Biome {
+                            position: [x, y, z],
+                        });
+                    }
+                }
+            }
+        }
+        let mut probed = vec![ProbeValue::default(); queries.len()];
+        for (query_chunk, out_chunk) in queries.chunks(64).zip(probed.chunks_mut(64)) {
+            let count = NativeWorldProbe
+                .probe(params, query_chunk, out_chunk)
+                .expect("probe chunk biomes");
+            assert_eq!(count, query_chunk.len());
+        }
+        let expected_biomes: Vec<BiomeId> = probed
+            .into_iter()
+            .map(|value| match value {
+                ProbeValue::Biome(id) => BiomeId::new(id).expect("registered probed biome"),
+                other => panic!("expected biome probe value, got {other:?}"),
+            })
+            .collect();
+        if chunk_key.dimension == Dimension::OVERWORLD {
+            let distinct: BTreeSet<BiomeId> = expected_biomes.iter().copied().collect();
+            assert!(
+                distinct.len() >= 2,
+                "expected multiple biomes in mixed Overworld chunk {chunk_key:?}"
+            );
+        } else {
+            assert!(
+                expected_biomes
+                    .iter()
+                    .all(|&biome| biome == BiomeId::DEPTHS)
+            );
+        }
+
+        let mut authority = AuthorityState::try_new(limits, 42).expect("authority");
+        let edit_pos = BlockPos::new(chunk_key.pos.x() * 16 + 5, 64, chunk_key.pos.z() * 16 + 9);
+        let replacement_block = domain::blocks::COBBLESTONE;
+        let (new_block, residents) = {
+            let mut ctx = TickContext::harness(&mut authority, budget);
+            ctx.preload_ready_chunk(
+                ReadyChunk::try_new(chunk_key, 1, 1, generated).expect("ready chunk"),
+            );
+
+            assert_eq!(
+                ctx.read().biome(
+                    chunk_key.dimension,
+                    BlockPos::new(edit_pos.x(), MIN_Y - 1, edit_pos.z())
+                ),
+                None
+            );
+            assert_eq!(
+                ctx.read().biome(
+                    chunk_key.dimension,
+                    BlockPos::new(edit_pos.x(), 320, edit_pos.z())
+                ),
+                None
+            );
+            assert_eq!(
+                ctx.read().biome(
+                    chunk_key.dimension,
+                    BlockPos::new((chunk_key.pos.x() + 10) * 16, 64, chunk_key.pos.z() * 16),
+                ),
+                None
+            );
+
+            for (&pos, &want) in sample_positions.iter().zip(&expected_biomes) {
+                assert_eq!(
+                    ctx.read().biome(chunk_key.dimension, pos),
+                    Some(want),
+                    "before edit at {pos:?}"
+                );
+            }
+
+            let observed = ctx
+                .read()
+                .observation(chunk_key.dimension, edit_pos)
+                .expect("observed block");
+            let new_block = if observed.block == replacement_block {
+                domain::blocks::STONE
+            } else {
+                replacement_block
+            };
+            ctx.transaction()
+                .try_system(
+                    SystemRule::Support,
+                    vec![BlockWrite::try_new(observed, new_block).expect("block write")],
+                )
+                .expect("stage block edit");
+
+            assert_eq!(
+                ctx.read().block(chunk_key.dimension, edit_pos),
+                Some(new_block)
+            );
+            for (&pos, &want) in sample_positions.iter().zip(&expected_biomes) {
+                assert_eq!(
+                    ctx.read().biome(chunk_key.dimension, pos),
+                    Some(want),
+                    "after edit at {pos:?}"
+                );
+            }
+            (new_block, ctx.resident_snapshot())
+        };
+        authority.commit_residents(residents);
+
+        let captured = authority
+            .capture_chunk_snapshot(chunk_key, SaveUrgency::Autosave)
+            .expect("capture chunk snapshot");
+        let SaveValue::ChunkView(view) = captured.value else {
+            panic!("expected chunk view");
+        };
+        let materialized = view.materialize();
+        assert_eq!(materialized.chunk.biomes, original_biomes);
+        assert_eq!(materialized.revision, 2);
+
+        let encoded = encode_chunk(&materialized).expect("encode chunk");
+        let decoded =
+            decode_chunk(materialized.key, materialized.revision, &encoded).expect("decode chunk");
+        assert_eq!(decoded, materialized);
+
+        let mut reloaded_authority = AuthorityState::try_new(limits, 42).expect("reloaded");
+        let mut reloaded_ctx = TickContext::harness(&mut reloaded_authority, budget);
+        reloaded_ctx.preload_ready_chunk(
+            ReadyChunk::try_new(chunk_key, 2, decoded.revision, decoded.chunk)
+                .expect("reloaded ready chunk"),
+        );
+        assert_eq!(
+            reloaded_ctx.read().block(chunk_key.dimension, edit_pos),
+            Some(new_block)
+        );
+        for (&pos, &want) in sample_positions.iter().zip(&expected_biomes) {
+            assert_eq!(
+                reloaded_ctx.read().biome(chunk_key.dimension, pos),
+                Some(want),
+                "after disk reload at {pos:?}"
+            );
+        }
     }
 }

@@ -1,8 +1,8 @@
 mod support;
 
 use storage::{
-    ContainerSnapshot, DropSlot, StorageError, StorageKind, decode_chunk, decode_chunk_logical,
-    encode_chunk, encode_chunk_logical,
+    BiomeSnapshot, ContainerSnapshot, DropSlot, StorageError, StorageKind, decode_chunk,
+    decode_chunk_logical, encode_chunk, encode_chunk_logical,
 };
 use support::chunk_safety::{activate_chest, activate_furnace, empty_save, set_section_block};
 
@@ -85,7 +85,16 @@ fn current_encoder_rejects_unreadable_aggregates_and_keeps_valid_ones() {
             });
         }
         assert_corrupt(&save);
+        let mut save = empty_save();
+        save.chunk.biomes.truncate(len.min(24));
+        while save.chunk.biomes.len() < len {
+            save.chunk.biomes.push(BiomeSnapshot::Single(0));
+        }
+        assert_corrupt(&save);
     }
+    let mut bad_biome = empty_save();
+    bad_biome.chunk.biomes[0] = BiomeSnapshot::Single(domain::BIOME_ID_MAX);
+    assert_corrupt(&bad_biome);
     for len in [31usize, 33] {
         let mut save = empty_save();
         save.chunk.drops.truncate(len.min(32));

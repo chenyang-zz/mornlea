@@ -1,9 +1,10 @@
 mod support;
 
 use storage::{
-    CHUNK_ENVELOPE_LENGTH, CHUNK_MAX_DECODED_CHUNK, Chunk, ChunkCodec, ChunkKey, ChunkSave,
-    ContainerSnapshot, DropSlot, ItemStack, StorageError, StorageKind, chunk_logical_len,
-    chunk_logical_wire_len_for_test, decode_chunk, encode_chunk, encode_chunk_logical,
+    BiomeSnapshot, CHUNK_ENVELOPE_LENGTH, CHUNK_MAX_DECODED_CHUNK, Chunk, ChunkCodec, ChunkKey,
+    ChunkSave, ContainerSnapshot, DropSlot, ItemStack, StorageError, StorageKind,
+    chunk_logical_len, chunk_logical_wire_len_for_test, decode_chunk, decode_chunk_logical,
+    encode_chunk, encode_chunk_logical, uniform_biome_sections,
 };
 use support::chunk_safety::{activate_chest, activate_furnace, empty_save, set_section_block};
 
@@ -157,6 +158,7 @@ fn logical_preflight_rejects_wire_length_above_decoded_cap() {
             };
             24
         ],
+        biomes: uniform_biome_sections(0),
         drops: vec![DropSlot::default(); 32],
         furnaces: vec![Default::default(); 32],
         chests: vec![Default::default(); 16],
@@ -173,10 +175,106 @@ fn logical_preflight_rejects_wire_length_above_decoded_cap() {
 fn logical_air_length_matches_current_slot_layout() {
     let save = all_air_save();
     let section_bytes = 16 * 24;
-    let expected = 28 + section_bytes + 32 * 19 + 32 * 29 + 16 * 144;
+    let biome_bytes = 2 * 24;
+    let expected = 28 + section_bytes + biome_bytes + 32 * 19 + 32 * 29 + 16 * 144;
     let len = chunk_logical_len(&save).expect("air chunk");
     assert_eq!(len, expected);
     assert_len_matches_encode(&save);
+}
+
+#[test]
+fn biome_single_and_dense_sections_round_trip_and_validate() {
+    let mut save = all_air_save();
+    save.chunk.biomes[0] = BiomeSnapshot::Single(domain::BiomeId::DEPTHS.get());
+    let dense_a: [u8; domain::BIOMES_PER_SECTION] =
+        std::array::from_fn(|i| (i as u8) % domain::BIOME_ID_MAX);
+    let dense_b: [u8; domain::BIOMES_PER_SECTION] =
+        std::array::from_fn(|i| ((i * 3 + 1) as u8) % domain::BIOME_ID_MAX);
+    save.chunk.biomes[5] = BiomeSnapshot::Dense(Box::new(dense_a));
+    save.chunk.biomes[23] = BiomeSnapshot::Dense(Box::new(dense_b));
+
+    let air_len = chunk_logical_len(&all_air_save()).expect("air logical len");
+    assert_eq!(
+        chunk_logical_len(&save).expect("mixed biomes len"),
+        air_len + 2 * 63
+    );
+    assert_len_matches_encode(&save);
+
+    let encoded = encode_chunk(&save).expect("encode mixed biomes");
+    let decoded = decode_chunk(save.key, save.revision, &encoded).expect("decode mixed biomes");
+    assert_eq!(decoded, save);
+
+    let mut codec = ChunkCodec::try_new().expect("codec");
+    let mut buf = vec![0u8; encoded.len()];
+    let written = codec.encode_into(&save, &mut buf).expect("codec encode");
+    assert_eq!(&buf[..written], encoded.as_slice());
+    let decoded_codec = codec
+        .decode(save.key, save.revision, &buf[..written])
+        .expect("codec decode");
+    assert_eq!(decoded_codec, save);
+
+    for len in [23usize, 25] {
+        let mut wrong_count = all_air_save();
+        wrong_count.chunk.biomes.truncate(len.min(24));
+        while wrong_count.chunk.biomes.len() < len {
+            wrong_count.chunk.biomes.push(BiomeSnapshot::Single(0));
+        }
+        assert_preflight_corrupt(&wrong_count);
+        assert!(matches!(
+            encode_chunk(&wrong_count),
+            Err(StorageError::Corrupt(_))
+        ));
+    }
+
+    let mut bad_single = all_air_save();
+    bad_single.chunk.biomes[4] = BiomeSnapshot::Single(domain::BIOME_ID_MAX);
+    assert_preflight_corrupt(&bad_single);
+    assert!(matches!(
+        encode_chunk(&bad_single),
+        Err(StorageError::Corrupt(_))
+    ));
+
+    let mut bad_dense = all_air_save();
+    let mut cells = [0u8; domain::BIOMES_PER_SECTION];
+    cells[domain::BIOMES_PER_SECTION - 1] = domain::BIOME_ID_MAX;
+    bad_dense.chunk.biomes[11] = BiomeSnapshot::Dense(Box::new(cells));
+    assert_preflight_corrupt(&bad_dense);
+    assert!(matches!(
+        encode_chunk(&bad_dense),
+        Err(StorageError::Corrupt(_))
+    ));
+
+    let logical = encode_chunk_logical(save.key, save.revision, &save.chunk).expect("logical");
+    let biome_offset = 28 + 24 * 16;
+
+    let mut unknown_kind = logical.clone();
+    unknown_kind[biome_offset] = 2;
+    assert!(matches!(
+        decode_chunk_logical(save.key, save.revision, &unknown_kind),
+        Err(StorageError::Corrupt(_))
+    ));
+
+    let mut wire_bad_single = logical.clone();
+    wire_bad_single[biome_offset + 1] = domain::BIOME_ID_MAX;
+    assert!(matches!(
+        decode_chunk_logical(save.key, save.revision, &wire_bad_single),
+        Err(StorageError::Corrupt(_))
+    ));
+
+    let mut wire_bad_dense = logical.clone();
+    let dense5_offset = biome_offset + 5 * 2;
+    assert_eq!(wire_bad_dense[dense5_offset], 1);
+    wire_bad_dense[dense5_offset + 1 + 17] = domain::BIOME_ID_MAX;
+    assert!(matches!(
+        decode_chunk_logical(save.key, save.revision, &wire_bad_dense),
+        Err(StorageError::Corrupt(_))
+    ));
+
+    let truncated_biomes = &logical[..dense5_offset + 10];
+    assert!(matches!(
+        decode_chunk_logical(save.key, save.revision, truncated_biomes),
+        Err(StorageError::Corrupt(_))
+    ));
 }
 
 fn assert_frame_header(frame: &[u8], declared_decoded_length: &[u8]) {

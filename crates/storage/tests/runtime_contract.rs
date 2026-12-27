@@ -1,5 +1,5 @@
 use storage::{
-    BANK_A_START_SECTOR, BANK_B_START_SECTOR, BANK_SIZE, CHUNK_ENVELOPE_LENGTH,
+    BANK_A_START_SECTOR, BANK_B_START_SECTOR, BANK_SIZE, BiomeSnapshot, CHUNK_ENVELOPE_LENGTH,
     CHUNK_MAX_DECODED_CHUNK, COMPANION_MAX_FIFO_ENTRIES, COMPANION_MAX_FILE_LENGTH,
     COMPANION_MAX_STORED, COMPANION_TASK_FAIL_NONE, COMPANION_TASK_RUNNING, ChestSlot, Chunk,
     ChunkKey, ChunkSave, CompanionBody, CompanionSave, ContainerSnapshot, DATA_START_SECTOR,
@@ -14,7 +14,7 @@ use storage::{
     decode_world_metadata, encode_chunk, encode_chunk_logical, encode_companions,
     encode_hostile_mobs, encode_passive_mobs, encode_player, encode_region_bank,
     encode_region_bank_into, encode_superblock, encode_superblock_into, encode_world_metadata,
-    region_for, select_region_bank,
+    region_for, select_region_bank, uniform_biome_sections,
 };
 
 #[test]
@@ -1904,8 +1904,15 @@ fn synthetic_chunk() -> Chunk {
         ..ChestSlot::default()
     };
 
+    let mut biomes = uniform_biome_sections(domain::BiomeId::PLAINS.get());
+    biomes[0] = BiomeSnapshot::Single(domain::BiomeId::FOREST.get());
+    biomes[2] = BiomeSnapshot::Dense(Box::new(std::array::from_fn(|index| {
+        (index as u8) % domain::BIOME_ID_MAX
+    })));
+
     Chunk {
         sections,
+        biomes,
         drops,
         furnaces,
         chests,
@@ -2074,6 +2081,10 @@ fn chunk_encode_rejects_invalid_saves() {
     let mut wrong_section_count = valid.clone();
     wrong_section_count.chunk.sections.pop();
     assert!(encode_chunk(&wrong_section_count).is_err());
+
+    let mut wrong_biome_count = valid.clone();
+    wrong_biome_count.chunk.biomes.pop();
+    assert!(encode_chunk(&wrong_biome_count).is_err());
 
     let mut wrong_drop_count = valid.clone();
     wrong_drop_count.chunk.drops.pop();

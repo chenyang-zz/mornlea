@@ -203,8 +203,21 @@ impl ReadyChunk {
             Arc::new(SectionFrequencies { counts })
         });
         let random_sections = RandomTickSectionIndex::from_frequencies(&frequencies);
-        let estimated_payload =
-            512 + 32 * 19 + 32 * 21 + 16 * 144 + section_estimates.iter().sum::<usize>();
+        let biome_estimate: usize = save
+            .chunk
+            .biomes
+            .iter()
+            .map(|biome| match biome {
+                storage::BiomeSnapshot::Single(_) => 2,
+                storage::BiomeSnapshot::Dense(_) => 1 + domain::BIOMES_PER_SECTION,
+            })
+            .sum();
+        let estimated_payload = 512
+            + 32 * 19
+            + 32 * 21
+            + 16 * 144
+            + biome_estimate
+            + section_estimates.iter().sum::<usize>();
         let mut ready = Self {
             key,
             generation,
@@ -243,6 +256,22 @@ impl ReadyChunk {
             return None;
         }
         Some(self.block_index(chunk_block_index(position) as usize))
+    }
+
+    pub(crate) fn biome(&self, position: BlockPos) -> Option<domain::BiomeId> {
+        if position.x() >> 4 != self.key.pos.x() || position.z() >> 4 != self.key.pos.z() {
+            return None;
+        }
+        let (section, cell) = domain::chunk_biome_cell(position)?;
+        let raw = match self.biome_section(section)? {
+            storage::BiomeSnapshot::Single(id) => *id,
+            storage::BiomeSnapshot::Dense(cells) => cells[cell],
+        };
+        domain::BiomeId::new(raw).ok()
+    }
+
+    pub(crate) fn biome_section(&self, section: usize) -> Option<&storage::BiomeSnapshot> {
+        self.base.biomes.get(section)
     }
 
     fn block_index(&self, index: usize) -> u16 {

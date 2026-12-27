@@ -42,6 +42,7 @@ fn ready(sections: Vec<ContainerSnapshot>) -> ReadyChunk {
         9,
         Chunk {
             sections,
+            biomes: storage::uniform_biome_sections(0),
             drops: vec![Default::default(); 32],
             furnaces: vec![Default::default(); 32],
             chests: vec![Default::default(); 16],
@@ -90,7 +91,7 @@ fn air_network_charge_excludes_disk_slots_and_envelope() {
     let view = r.capture(None, None);
     let (snapshot, bytes) = wire(&view);
     assert_eq!(bytes, 48);
-    assert_eq!(r.payload_estimate(), Some(4096));
+    assert_eq!(r.payload_estimate(), Some(4144));
     assert_eq!(snapshot.dimension, Dimension::DEPTHS);
     assert_eq!(
         (snapshot.chunk_x, snapshot.chunk_z, snapshot.revision),
@@ -388,14 +389,14 @@ fn build_snapshot_matches_every_captured_stage() {
     record(&r);
 
     let expected_stages: [(u64, usize, usize, u8, u8, u8); 8] = [
-        (9, 48, 4096, 0, 0, 0),
-        (9, 12512, 17284, 0, 8, 15),
-        (10, 14562, 19352, 4, 8, 15),
-        (11, 14564, 19362, 4, 8, 15),
-        (12, 16786, 22280, 8, 8, 15),
-        (13, 12512, 17284, 0, 8, 15),
-        (14, 10288, 14356, 0, 4, 15),
-        (15, 4148, 8232, 0, 4, 4),
+        (9, 48, 4144, 0, 0, 0),
+        (9, 12512, 17332, 0, 8, 15),
+        (10, 14562, 19400, 4, 8, 15),
+        (11, 14564, 19410, 4, 8, 15),
+        (12, 16786, 22328, 8, 8, 15),
+        (13, 12512, 17332, 0, 8, 15),
+        (14, 10288, 14404, 0, 4, 15),
+        (15, 4148, 8280, 0, 4, 4),
     ];
     for (i, capture) in captures.iter().enumerate() {
         let (packet, bytes) = wire(capture);

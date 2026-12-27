@@ -677,7 +677,7 @@ fn live_save_actual_owned_commit_old_ack_fresh_refusal_and_settled_cycles() {
     let now = a
         .capture_chunk_snapshot(key(), SaveUrgency::Autosave)
         .unwrap();
-    assert_eq!((now.revision, now.estimated_bytes), (10, 6164));
+    assert_eq!((now.revision, now.estimated_bytes), (10, 6212));
     world::reset_payload_work();
     world::reset_ready_clones();
     world::reset_materializations();
@@ -832,7 +832,7 @@ fn live_save_defensive_capture_correlation_preserves_identity_refusal() {
         panic!("immutable resident view");
     };
     a.acquisition
-        .committed(key(), facts.generation, facts.revision, Some(6164));
+        .committed(key(), facts.generation, facts.revision, Some(6212));
     world::reset_payload_work();
     world::reset_ready_clones();
     world::reset_materializations();
@@ -997,7 +997,7 @@ fn live_save_priority_budget_and_eight_flights_span_repeated_selections() {
         SaveStats {
             dirty: 10,
             in_flight: 8,
-            estimated_unsaved_bytes: 18 * 4096
+            estimated_unsaved_bytes: 18 * 4144
         }
     );
     assert!(a.select(SaveMode::All, SaveBudget::default()).is_empty());
@@ -1040,7 +1040,7 @@ fn live_save_stops_at_first_nonfit_without_skipping_a_smaller_later_key() {
         SaveMode::All,
         SaveBudget {
             chunks: 3,
-            estimated_bytes: 8192,
+            estimated_bytes: 8288,
         },
     );
     assert_eq!(selected.len(), 1);
@@ -1056,7 +1056,7 @@ fn live_save_stops_at_first_nonfit_without_skipping_a_smaller_later_key() {
     );
     assert_eq!(counted.len(), 2);
     assert_eq!(counted[1].key, SaveKey::Chunk(save_key(1)));
-    assert_eq!(counted[1].estimated_bytes, 6164);
+    assert_eq!(counted[1].estimated_bytes, 6212);
     assert_eq!(a.save_stats().in_flight, 2);
 }
 #[test]
@@ -1067,7 +1067,7 @@ fn live_save_current_estimate_old_ack_and_exact_fresh_refusal() {
         .pop()
         .unwrap();
     save_mutate(&mut a);
-    assert_eq!(a.save_stats().estimated_unsaved_bytes, 4096 + 6164);
+    assert_eq!(a.save_stats().estimated_unsaved_bytes, 4144 + 6212);
     let sibling = a
         .capture_chunk_snapshot(key(), SaveUrgency::Autosave)
         .unwrap();
@@ -1086,7 +1086,7 @@ fn live_save_current_estimate_old_ack_and_exact_fresh_refusal() {
         ),
         (10, 9, true, true)
     );
-    assert_eq!(a.save_stats().estimated_unsaved_bytes, 6164);
+    assert_eq!(a.save_stats().estimated_unsaved_bytes, 6212);
     let current = a
         .select(SaveMode::All, SaveBudget::default())
         .pop()
@@ -1120,7 +1120,7 @@ fn live_save_failure_keeps_exact_capture_and_current_target_charged() {
         .select(SaveMode::All, SaveBudget::default())
         .pop()
         .unwrap();
-    assert_eq!((latest.revision, latest.estimated_bytes), (10, 6164));
+    assert_eq!((latest.revision, latest.estimated_bytes), (10, 6212));
 }
 #[test]
 fn live_save_completion_defenses_validate_whole_batch_before_mutation() {
@@ -1275,6 +1275,7 @@ fn chunk() -> Chunk {
             };
             24
         ],
+        biomes: storage::uniform_biome_sections(0),
         drops: vec![Default::default(); 32],
         furnaces: vec![Default::default(); 32],
         chests: vec![Default::default(); 16],
@@ -1383,8 +1384,8 @@ fn live_payload_estimate_commit_and_capture_use_only_fixed_metadata() {
     let changed = a
         .capture_chunk_snapshot(key(), SaveUrgency::Autosave)
         .unwrap();
-    assert_eq!(changed.estimated_bytes, 6164);
-    assert_eq!(old.estimated_bytes, 4096);
+    assert_eq!(changed.estimated_bytes, 6212);
+    assert_eq!(old.estimated_bytes, 4144);
     assert_eq!(changed.revision, old.revision + 1);
     assert_eq!(
         world::payload_work(),
@@ -1418,15 +1419,15 @@ fn live_payload_estimate_uses_source_air_metric_and_retains_unloading_identity()
     let second = a
         .capture_chunk_snapshot(key(), SaveUrgency::Autosave)
         .unwrap();
-    assert_eq!(first.estimated_bytes, 4096);
-    assert_eq!(second.estimated_bytes, 4096);
+    assert_eq!(first.estimated_bytes, 4144);
+    assert_eq!(second.estimated_bytes, 4144);
     assert_eq!(first.revision, before.revision);
     assert_ne!(first.value, second.value);
     a.replace_chunk_wants(BTreeSet::new()).unwrap();
     let unloading = a
         .capture_chunk_snapshot(key(), SaveUrgency::Unload)
         .unwrap();
-    assert_eq!(unloading.estimated_bytes, 4096);
+    assert_eq!(unloading.estimated_bytes, 4144);
     assert_eq!(unloading.revision, before.revision);
     assert_eq!(
         a.live_chunk_facts(key()).unwrap().persisted_revision,
