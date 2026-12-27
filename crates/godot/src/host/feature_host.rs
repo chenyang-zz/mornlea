@@ -156,6 +156,18 @@ impl MornleaFeatureHost {
     }
 
     #[func]
+    fn play_bubble_pop(&mut self, volume: f64, pitch: f64) {
+        for (_, instance) in &mut self.instances {
+            if let MountedFeature::DesktopAudio(audio) = instance {
+                audio
+                    .bind_mut()
+                    .play_bubble_pop_typed(volume as f32, pitch as f32);
+                break;
+            }
+        }
+    }
+
+    #[func]
     fn rust_session_epoch(&self) -> GString {
         match self.rust_epoch {
             Some(epoch) => GString::from(epoch.get().to_string().as_str()),

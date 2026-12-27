@@ -146,6 +146,21 @@ impl MornleaHudBar {
     }
 
     #[func]
+    fn on_bubble_popped(&mut self, volume: f64, pitch: f64) {
+        if !self.active || !self.admitted {
+            return;
+        }
+        if let Some(host) = self.host.as_mut()
+            && host.has_method("play_bubble_pop")
+        {
+            host.call_deferred(
+                "play_bubble_pop",
+                &[volume.to_variant(), pitch.to_variant()],
+            );
+        }
+    }
+
+    #[func]
     fn apply_typed_frame(&mut self, frame: VarDictionary) {
         if !self.active || self.canvas.is_none() {
             return;
