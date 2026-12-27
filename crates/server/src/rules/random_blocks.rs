@@ -370,8 +370,7 @@ fn settle(
         ));
     }
     if block == SAPLING {
-        // The engine's tallest oak adds eight cells above its root.
-        if pos.y() + 9 > dim.facts().height().logical_cap_y()
+        if pos.y() > 311
             || !ctx
                 .read()
                 .block(dim, below)

@@ -1,6 +1,8 @@
 mod actors;
 mod frame;
 mod records;
+#[cfg(test)]
+mod tests;
 mod values;
 
 use actors::*;

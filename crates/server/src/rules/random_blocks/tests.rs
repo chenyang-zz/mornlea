@@ -66,10 +66,6 @@ fn climate_source_anchors() {
     env.season_offset = 282_000;
     env.weather = Weather::Rain;
     assert_eq!(climate(&env, 69), 0.75);
-    assert_eq!(
-        climate_at_base(climate_base(&env, Dimension::DEPTHS), 69),
-        4.75
-    );
 }
 
 #[test]

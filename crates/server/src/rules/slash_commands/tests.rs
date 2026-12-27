@@ -1723,15 +1723,22 @@ fn real_depths_terrain_travel_lands_in_cavern_and_rejects_roof_tp() {
         .unwrap();
 
     send_chat(&mut state, ada, "/tp depths 8.5 320.0 8.5");
+    send_chat(&mut state, ada, "/tp depths 8.5 130.0 8.5");
     let unloaded_oob = state
         .advance_source_tick(TickBudget::full(), &mut goals)
         .unwrap();
     assert_eq!(
         speech_events(&unloaded_oob.events),
-        vec![(
-            EventRecipient::Session(ada.get()),
-            "Target position is out of bounds.".to_owned(),
-        )]
+        vec![
+            (
+                EventRecipient::Session(ada.get()),
+                "Target position is out of bounds.".to_owned(),
+            ),
+            (
+                EventRecipient::Session(ada.get()),
+                "Target position is out of bounds.".to_owned(),
+            ),
+        ]
     );
 
     send_chat(&mut state, ada, "/dimension depths");

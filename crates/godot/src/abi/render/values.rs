@@ -266,11 +266,11 @@ pub(super) fn world_view(view: &WorldUiView) -> BoundaryValue {
                         BoundaryValue::Text(format!("{:?}", facts.skybox())),
                     ),
                     (
-                        "fog",
+                        "fog_type",
                         BoundaryValue::Text(format!("{:?}", facts.fog_type())),
                     ),
                     (
-                        "precipitation",
+                        "allows_precipitation",
                         BoundaryValue::Bool(facts.allows_precipitation()),
                     ),
                     (

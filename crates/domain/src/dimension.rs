@@ -1,5 +1,3 @@
-//! Per-dimension rules shared by gameplay and presentation.
-
 use crate::identity::DomainError;
 use crate::sections::{MAX_Y, MIN_Y};
 
@@ -200,7 +198,6 @@ static OVERWORLD_FACTS: DimensionFacts = DimensionFacts {
     },
 };
 
-/// Roof bedrock begins at `y = 127`, so cavern gameplay ends there.
 static DEPTHS_FACTS: DimensionFacts = DimensionFacts {
     height: DimensionHeight {
         min_y: MIN_Y,

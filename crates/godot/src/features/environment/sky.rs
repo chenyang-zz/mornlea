@@ -1,6 +1,6 @@
 use std::f32::consts::TAU;
 
-use domain::{Dimension, FogType, Season, Skybox, Weather};
+use domain::{Dimension, DimensionFacts, FogType, Season, Skybox, Weather};
 
 pub(crate) const DAY_TICKS: u64 = 24_000;
 pub(crate) const MIN_DAYLIGHT: f32 = 0.08;
@@ -42,7 +42,7 @@ pub(crate) fn compute_atmosphere(
     let wrapped = display_time % (DAY_TICKS as u16);
     let facts = dimension.facts();
     if !facts.skylight().has_skylight() || facts.skybox() == Skybox::None {
-        return enclosed_atmosphere(wrapped, facts.skylight().light_level());
+        return enclosed_atmosphere(wrapped, facts);
     }
     let sun_angle = (f32::from(wrapped) / (DAY_TICKS as f32)) * TAU;
     let sun_elevation = sun_angle.sin();
@@ -142,8 +142,9 @@ pub(crate) fn compute_atmosphere(
     }
 }
 
-fn enclosed_atmosphere(display_time: u16, skylight_level: u8) -> SkyAtmosphere {
-    let daylight = (f32::from(skylight_level) / 15.0).clamp(MIN_DAYLIGHT, MAX_DAYLIGHT);
+fn enclosed_atmosphere(display_time: u16, facts: &DimensionFacts) -> SkyAtmosphere {
+    let daylight =
+        (f32::from(facts.skylight().light_level()) / 15.0).clamp(MIN_DAYLIGHT, MAX_DAYLIGHT);
     SkyAtmosphere {
         display_time,
         sun_angle: 0.0,
@@ -153,8 +154,8 @@ fn enclosed_atmosphere(display_time: u16, skylight_level: u8) -> SkyAtmosphere {
         fog_density: 0.08,
         ambient_color: [0.08, 0.10, 0.16],
         ambient_energy: 0.12,
-        skybox: Skybox::None,
-        fog_type: FogType::Enclosed,
+        skybox: facts.skybox(),
+        fog_type: facts.fog_type(),
     }
 }
 
@@ -412,10 +413,13 @@ mod tests {
             0.0,
         );
 
-        assert_eq!(overworld_noon.skybox, Skybox::Overworld);
-        assert_eq!(overworld_noon.fog_type, FogType::Atmospheric);
-        assert_eq!(depths_noon.skybox, Skybox::None);
-        assert_eq!(depths_noon.fog_type, FogType::Enclosed);
+        assert_eq!(overworld_noon.skybox, Dimension::OVERWORLD.facts().skybox());
+        assert_eq!(
+            overworld_noon.fog_type,
+            Dimension::OVERWORLD.facts().fog_type()
+        );
+        assert_eq!(depths_noon.skybox, Dimension::DEPTHS.facts().skybox());
+        assert_eq!(depths_noon.fog_type, Dimension::DEPTHS.facts().fog_type());
         assert!(depths_noon.daylight >= MIN_DAYLIGHT);
         assert!(depths_noon.daylight < overworld_noon.daylight);
         assert!(depths_noon.sky_color[2] < overworld_midnight.sky_color[2]);
@@ -429,8 +433,8 @@ mod tests {
             depths_thunder,
             depths_thunder_quiet,
         ] {
-            assert_eq!(fixed.skybox, Skybox::None);
-            assert_eq!(fixed.fog_type, FogType::Enclosed);
+            assert_eq!(fixed.skybox, Dimension::DEPTHS.facts().skybox());
+            assert_eq!(fixed.fog_type, Dimension::DEPTHS.facts().fog_type());
             assert_eq!(fixed.daylight, depths_noon.daylight);
             assert_eq!(fixed.sky_color, depths_noon.sky_color);
             assert_eq!(fixed.fog_color, depths_noon.fog_color);

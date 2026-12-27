@@ -648,6 +648,9 @@ fn empty_and_invalid_height_certificate() {
 
 #[test]
 fn depths_scan_clamps_to_logical_height_and_rejects_body_over_cap() {
+    assert!(fits_world_height(Dimension::OVERWORLD, [8.5, 127.0, 8.5]));
+    assert!(!fits_world_height(Dimension::DEPTHS, [8.5, 127.0, 8.5]));
+    assert!(fits_world_height(Dimension::DEPTHS, [8.5, 125.0, 8.5]));
     let mut w = CountingWorld::default();
     w.ready.insert(key(Dimension::DEPTHS, 0, 0), 9);
     w.blocks
