@@ -4,17 +4,21 @@ use std::path::PathBuf;
 
 use ::client::contracts::{ClientIdentity, ClientLimits, Endpoint};
 use domain::PlayerId;
-use godot::classes::{Crypto, INode, Label, Node, Os};
+use godot::classes::{Crypto, INode, InputEvent, InputEventKey, Label, Node, Os};
+use godot::global::Key;
 use godot::prelude::*;
 use protocol::LoginStart;
 
 use crate::abi::boundary::CoreOpenSpec;
 use crate::bridge::MornleaClientBridge;
 use crate::lifecycle;
+use crate::texture_pack::{self, ApplyOutcome};
 
 use super::catalog::{parse_player_uuid_hex, parse_tcp_address};
 use super::connect_ui::ConnectOverlay;
 use super::feature_host::MornleaFeatureHost;
+use super::texture_pack_ui::TexturePackOverlay;
+use super::ui_mode::DesktopUiMode;
 
 const CATALOG_PATH: &str = "res://config/feature_catalog.tres";
 const DEFAULT_VIEW_DISTANCE: u8 = 2;
@@ -97,6 +101,7 @@ fn load_or_create_player_id() -> Result<([u8; 16], String), &'static str> {
 #[class(base=Node)]
 pub(crate) struct MornleaAppRoot {
     connect_overlay: Option<ConnectOverlay>,
+    texture_pack_overlay: Option<TexturePackOverlay>,
     catalog_epoch: i64,
     dev_mode: bool,
     #[base]
@@ -108,6 +113,7 @@ impl INode for MornleaAppRoot {
     fn init(base: Base<Node>) -> Self {
         Self {
             connect_overlay: None,
+            texture_pack_overlay: None,
             catalog_epoch: 1,
             dev_mode: false,
             base,
@@ -115,6 +121,9 @@ impl INode for MornleaAppRoot {
     }
 
     fn ready(&mut self) {
+        let user_dir = PathBuf::from(Os::singleton().get_user_data_dir().to_string());
+        texture_pack::start_saved_selection(user_dir);
+        self.base_mut().set_process_input(true);
         let Some(bridge) = self
             .base()
             .try_get_node_as::<MornleaClientBridge>("ClientBridge")
@@ -159,6 +168,7 @@ impl INode for MornleaAppRoot {
         let app_root = self.to_gd();
         let mut parent = self.base().clone();
         self.connect_overlay = Some(ConnectOverlay::mount(&mut parent, &app_root));
+        self.texture_pack_overlay = Some(TexturePackOverlay::mount(&mut parent, &app_root));
         let servers: Vec<String> = args
             .as_slice()
             .iter()
@@ -185,19 +195,73 @@ impl INode for MornleaAppRoot {
         }
     }
 
+    fn input(&mut self, event: Gd<InputEvent>) {
+        let visible = self
+            .texture_pack_overlay
+            .as_ref()
+            .is_some_and(TexturePackOverlay::is_visible);
+        if !visible {
+            return;
+        }
+        let Ok(key) = event.try_cast::<InputEventKey>() else {
+            return;
+        };
+        if !key.is_pressed() || key.is_echo() || key.get_keycode() != Key::ESCAPE {
+            return;
+        }
+        let restore_pause = self
+            .texture_pack_overlay
+            .as_mut()
+            .is_some_and(|overlay| overlay.cancel() && overlay.from_pause());
+        if restore_pause {
+            self.restore_pause_if_texture_packs();
+        }
+        if let Some(mut viewport) = self.base().get_viewport() {
+            viewport.set_input_as_handled();
+        }
+    }
+
     fn process(&mut self, _delta: f64) {
-        let notice = self
+        if let Some(outcome) = texture_pack::poll() {
+            self.handle_texture_pack_outcome(outcome);
+        }
+        if let Some(catalog) = texture_pack::poll_catalog()
+            && let Some(overlay) = self.texture_pack_overlay.as_mut()
+        {
+            overlay.on_catalog_loaded(catalog.discovered, catalog.display_names);
+        }
+        let (notice, mode) = match self
             .base()
             .try_get_node_as::<MornleaFeatureHost>("FeatureHost")
-            .and_then(|mut host| host.bind_mut().take_disconnect_notice());
+        {
+            Some(mut host) => {
+                let mut bound = host.bind_mut();
+                (
+                    bound.take_disconnect_notice(),
+                    Some(bound.ui_mode().clone()),
+                )
+            }
+            None => (None, None),
+        };
         if let Some(reason) = notice
             && let Some(overlay) = self.connect_overlay.as_mut()
         {
             overlay.show_disconnected(Some(reason.as_str()));
         }
+        let overlay_visible = self
+            .texture_pack_overlay
+            .as_ref()
+            .is_some_and(TexturePackOverlay::is_visible);
+        if matches!(mode, Some(DesktopUiMode::TexturePacks))
+            && !overlay_visible
+            && let Some(overlay) = self.texture_pack_overlay.as_mut()
+        {
+            overlay.open_from_store(true);
+        }
     }
 
     fn exit_tree(&mut self) {
+        self.texture_pack_overlay = None;
         self.connect_overlay = None;
         if let Some(mut host) = self
             .base()
@@ -258,9 +322,99 @@ impl MornleaAppRoot {
             tree.quit();
         }
     }
+
+    #[func]
+    fn on_texture_packs_pressed(&mut self) {
+        if let Some(overlay) = self.texture_pack_overlay.as_mut() {
+            overlay.open_from_store(false);
+        }
+    }
+
+    #[func]
+    fn on_tp_open_folder_pressed(&mut self) {
+        if let Some(overlay) = self.texture_pack_overlay.as_mut() {
+            overlay.open_folder();
+        }
+    }
+
+    #[func]
+    fn on_tp_toggle_pack(&mut self, folder: GString) {
+        if let Some(overlay) = self.texture_pack_overlay.as_mut() {
+            overlay.toggle(&folder.to_string());
+        }
+    }
+
+    #[func]
+    fn on_tp_move_pack(&mut self, folder: GString, delta: i64) {
+        if let Some(overlay) = self.texture_pack_overlay.as_mut() {
+            overlay.move_by(&folder.to_string(), delta);
+        }
+    }
+
+    #[func]
+    fn on_tp_done_pressed(&mut self) {
+        let (draft, closed_from_pause) = match self.texture_pack_overlay.as_mut() {
+            Some(overlay) => {
+                let draft = overlay.begin_done();
+                let closed = draft.is_none() && !overlay.is_visible() && overlay.from_pause();
+                (draft, closed)
+            }
+            None => return,
+        };
+        if let Some(enabled) = draft {
+            if let Err(err) = texture_pack::request_apply(enabled)
+                && let Some(overlay) = self.texture_pack_overlay.as_mut()
+            {
+                overlay.on_apply_failed(err, texture_pack::enabled_packs());
+            }
+        } else if closed_from_pause {
+            self.restore_pause_if_texture_packs();
+        }
+    }
 }
 
 impl MornleaAppRoot {
+    fn handle_texture_pack_outcome(&mut self, outcome: ApplyOutcome) {
+        match outcome {
+            ApplyOutcome::Applied { enabled } => {
+                if let Some(bridge) = self
+                    .base()
+                    .try_get_node_as::<MornleaClientBridge>("ClientBridge")
+                {
+                    bridge.bind().refresh_terrain_atlas();
+                }
+                let restore_pause = self.texture_pack_overlay.as_mut().is_some_and(|overlay| {
+                    overlay.on_apply_succeeded(enabled) && overlay.from_pause()
+                });
+                if restore_pause {
+                    self.restore_pause_if_texture_packs();
+                }
+            }
+            ApplyOutcome::Failed {
+                error,
+                reverted_to,
+                startup,
+            } => {
+                if startup {
+                    godot_warn!("[mornlea-texpack] startup pack load failed: {error}");
+                } else if let Some(overlay) = self.texture_pack_overlay.as_mut() {
+                    overlay.on_apply_failed(error, reverted_to);
+                }
+            }
+        }
+    }
+
+    fn restore_pause_if_texture_packs(&mut self) {
+        if let Some(mut host) = self
+            .base()
+            .try_get_node_as::<MornleaFeatureHost>("FeatureHost")
+        {
+            let mut bound = host.bind_mut();
+            if matches!(bound.ui_mode(), DesktopUiMode::TexturePacks) {
+                bound.set_ui_mode(DesktopUiMode::Paused);
+            }
+        }
+    }
     fn connect_server(&mut self, address: &str) -> Result<(), String> {
         let normalized = match self.connect_overlay.as_mut() {
             Some(overlay) => overlay.begin_connect(address).map_err(str::to_string)?,

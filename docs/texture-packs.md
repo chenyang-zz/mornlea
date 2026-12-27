@@ -1,6 +1,6 @@
 # Texture packs and Pastelcraft assets
 
-Mornlea ships with a bundled Pastelcraft texture subset and deterministic Godot asset generation. The texture pack v1 directory format also defines how block textures are structured and validated.
+Mornlea ships with a bundled Pastelcraft texture set and supports live, layered texture-pack switching in the Godot desktop client without restarting.
 
 ## Texture pack format v1
 
@@ -31,16 +31,77 @@ Every file under `textures/` is optional and uses a case-sensitive path of the f
 
 Alpha channel rules match the terrain render pass for each slot:
 
-- **Opaque layers (default).** Every pixel must have alpha `255`. Opaque terrain discards pixels with alpha below `0.5`, so semi-transparent pixels create holes and vanish at lower mip levels. Pre-composite overlay art such as `grass_side` onto opaque `dirt` before packing.
-- **Cutout layers (`leaves`, `glass`, `wheat_0` through `wheat_7`, and `short_grass`).** Every pixel must use binary alpha (`0` or `255`) with no intermediate alpha values so cutout mip downsampling preserves coverage.
+- **Opaque.** Every pixel must have alpha `255`. Opaque terrain discards pixels below `0.5`, so semi-transparent pixels create holes at lower mip levels. Pre-composite overlay art such as `grass_side` onto opaque `dirt` before packing.
+- **Cutout.** Every pixel must use binary alpha (`0` or `255`) with no intermediate alpha values.
+- **Any.** Any alpha value is allowed (used for water, mining cracks, cow/beef sprites, and item icons).
 
-Fallback order for any missing slot is bundled Pastelcraft texture first, then original procedural pixels. When an explicit pack directory, manifest, or known texture file is unreadable, malformed, or wrong-sized, loading fails instead of silently skipping the pack.
+Mip downsampling uses cutout-preserving max alpha (RGB floor average, alpha max) for layers `12`, `13`, `31..=54`, `59`, `68`, `69..=78`, `81..=113`, and `164..=178`. All other layers use full RGBA floor averaging.
 
-### Configuration limits
+### Overridable slots
 
-In `config.json`, `texturePackPath` must be a single-line string containing no CR or LF characters and at most 1024 UTF-8 bytes. Relative paths resolve from the configuration directory. An empty string selects the bundled default pack.
+The slot table below mirrors [slots.rs](../crates/godot/src/texture_pack/slots.rs). Internal avatar layers (`114..=161`) are not pack-overridable.
 
-Packs load at startup only, with no ZIP support, hot reload, animation, PBR channels, or face remapping. The headless server validates `texturePackPath` syntax when present and never reads or distributes pack files. Format v1 is not compatible with Minecraft or Luanti pack manifests.
+| Group | Layer | Slots | Alpha |
+| --- | --- | --- | --- |
+| Terrain blocks | `0..=11` | `stone`, `dirt`, `grass_top`, `grass_side`, `bedrock`, `stone_brick`, `coal_ore`, `iron_ore`, `furnace`, `iron_block`, `chest`, `light_block` | Opaque |
+| Transparent blocks | `12..=13` | `leaves`, `glass` | Cutout |
+| Terrain blocks | `14..=27` | `cobblestone`, `smooth_stone`, `sand`, `gravel`, `oak_log_side`, `oak_log_top`, `oak_planks`, `brick`, `white_wool`, `roof_tile`, `clay`, `snow_top`, `snow_side`, `mossy_cobblestone` | Opaque |
+| Water | `28` | `water` | Any |
+| Farmland | `29..=30` | `farmland_dry`, `farmland_wet` | Opaque |
+| Crops | `31..=54` | `wheat_0`..`wheat_7`, `potato_0`..`potato_7`, `carrot_0`..`carrot_7` | Cutout |
+| Functional blocks | `55..=58` | `door`, `workbench_top`, `workbench_side`, `workbench_bottom` | Opaque |
+| Torch | `59` | `torch` | Cutout |
+| Bed faces | `60..=67` | `bed_foot_south`, `bed_foot_west`, `bed_foot_north`, `bed_foot_east`, `bed_head_south`, `bed_head_west`, `bed_head_north`, `bed_head_east` | Opaque |
+| Flora | `68` | `short_grass` | Cutout |
+| Mining cracks | `69..=78` | `crack_0`..`crack_9` | Any |
+| Cow and beef | `79..=82` | `cow_hide`, `cow_head`, `raw_beef`, `cooked_beef` | Any |
+| Item icons | `83..=113` | `coal`, `raw_iron`, `iron_ingot`, `stone_pickaxe`, `iron_pickaxe`, `broken_stone_pickaxe`, `broken_iron_pickaxe`, `stone_hoe`, `iron_hoe`, `broken_stone_hoe`, `broken_iron_hoe`, `wheat_seeds`, `wheat`, `bread`, `stick`, `bone_meal`, `potato`, `carrot`, `poisonous_potato`, `door_item`, `torch_item`, `rotten_flesh`, `bed`, `wooden_sword`, `stone_sword`, `iron_sword`, `broken_wooden_sword`, `broken_stone_sword`, `broken_iron_sword`, `bucket`, `water_bucket` | Any |
+| Snow layers | `162..=163` | `snow_layer_top`, `snow_layer_side` | Opaque |
+| Sapling | `164` | `sapling` | Cutout |
+| Armor and ranged | `165..=172` | `iron_helmet`, `iron_chestplate`, `iron_leggings`, `iron_boots`, `bow`, `arrow`, `bone`, `broken_bow` | Any |
+| Shovels and shears | `173..=178` | `stone_shovel`, `iron_shovel`, `broken_stone_shovel`, `broken_iron_shovel`, `shears`, `broken_shears` | Any |
+
+### Broken-tool derivation
+
+When a pack overrides an intact tool icon without explicitly providing its matching broken layer, the client deterministically derives the broken layer on top of that icon's own silhouette and palette (`crates/godot/src/texture_pack/broken.rs`): pickaxes snap one prong and chip the other, hoes snap the outer blade stub while keeping the shaft and neck, swords shatter with jagged material-specific fractures (wood splinters, stone chips, iron shears), shovels tear the digging scoop while retaining the spade shoulders, shears snap one jaw short and notch the surviving blade, and bows snap across the upper limb with a loose string:
+
+- `stone_pickaxe` -> `broken_stone_pickaxe`
+- `iron_pickaxe` -> `broken_iron_pickaxe`
+- `stone_hoe` -> `broken_stone_hoe`
+- `iron_hoe` -> `broken_iron_hoe`
+- `wooden_sword` -> `broken_wooden_sword`
+- `stone_sword` -> `broken_stone_sword`
+- `iron_sword` -> `broken_iron_sword`
+- `stone_shovel` -> `broken_stone_shovel`
+- `iron_shovel` -> `broken_iron_shovel`
+- `shears` -> `broken_shears`
+- `bow` -> `broken_bow`
+
+## Installing and switching packs
+
+Place unpacked v1 pack directories under `<user_data_dir>/texturepacks/`. Click **Open Folder** inside the **Texture Packs** screen to create and open that directory.
+
+The client persists enabled packs to `<user_data_dir>/texture_packs.txt`, one directory name per line, ordered highest priority first. Blank lines and invalid names are skipped.
+
+Open **Texture Packs** from either:
+
+- the connect screen (**Texture Packs** button below the address actions), or
+- the in-game pause menu (**Texture Packs** button).
+
+Toggle packs on or off, reorder enabled packs with the up/down controls, and click **Done** to apply. Higher rows override lower rows, and all enabled packs sit above the fixed **Default (Pastelcraft)** base layer.
+
+Switching runs file I/O on a background worker thread and swaps the composed atlas live across terrain, mining cracks, HUD/container icons, dropped items, and the held-item viewmodel with no restart required. If any pack in the selected stack fails validation (unreadable file, bad `pack.json`, wrong PNG size, or alpha-rule violation):
+
+- during an in-game switch, the active stack remains unchanged and the error displays in the **Texture Packs** overlay;
+- during startup, the client falls back to the bundled default atlas, resets `texture_packs.txt`, logs a warning, and surfaces the error the next time **Texture Packs** is opened.
+
+Pressing `Escape` cancels draft edits (unless a reload is in progress) and returns to the pause menu when opened in-game.
+
+Format v1 has no ZIP support, animation, PBR channels, or face remapping, and is not compatible with Minecraft or Luanti pack manifests.
+
+### Legacy `texturePackPath` config key
+
+In `config.json`, `texturePackPath` must be a single-line string with no CR or LF characters and at most 1024 UTF-8 bytes. The headless server validates `texturePackPath` syntax when present and never reads or distributes pack files. The Godot desktop client ignores `texturePackPath` and uses `<user_data_dir>/texturepacks/` and `texture_packs.txt` instead.
 
 ## Bundled Pastelcraft pack
 

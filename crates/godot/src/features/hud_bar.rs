@@ -87,6 +87,9 @@ impl IControl for MornleaHudBar {
         if !self.active {
             return;
         }
+        if let Some(canvas) = self.canvas.as_mut() {
+            canvas.bind_mut().refresh_atlas();
+        }
         let host_state = self.feature_host().map(|host| {
             let guard = host.bind();
             (

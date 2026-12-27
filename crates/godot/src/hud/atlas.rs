@@ -1,6 +1,9 @@
-use crate::bridge::{ATLAS_LAYER_BYTES, ATLAS_PIXELS_PATH};
+use std::cell::{Cell, RefCell};
+
+use crate::bridge::ATLAS_LAYER_BYTES;
+use crate::texture_pack;
 use domain::items::ITEM_ID_MAX;
-use godot::classes::{FileAccess, Image, ImageTexture, Texture2D, image::Format};
+use godot::classes::{Image, ImageTexture, Texture2D, image::Format};
 use godot::prelude::*;
 
 mod font;
@@ -165,13 +168,53 @@ fn bake(source: &[u8], dest: &mut [u8]) -> Option<()> {
     Some(())
 }
 
-pub(crate) fn load() -> Option<Gd<Texture2D>> {
-    let source = FileAccess::get_file_as_bytes(ATLAS_PIXELS_PATH);
+pub(crate) struct Sheet {
+    texture: RefCell<Gd<ImageTexture>>,
+    generation: Cell<u64>,
+}
+
+impl Sheet {
+    pub(crate) fn load() -> Option<Self> {
+        let source = texture_pack::active_pixels()?;
+        let generation = texture_pack::generation();
+        let image = bake_image(&source)?;
+        let texture = ImageTexture::create_from_image(&image)?;
+        Some(Self {
+            texture: RefCell::new(texture),
+            generation: Cell::new(generation),
+        })
+    }
+
+    pub(crate) fn texture(&self) -> Gd<Texture2D> {
+        self.texture.borrow().clone().upcast()
+    }
+
+    pub(crate) fn tile_count(&self) -> i32 {
+        (self.texture.borrow().get_height() / 16).max(1)
+    }
+
+    pub(crate) fn refresh(&self) -> bool {
+        let next_gen = texture_pack::generation();
+        if self.generation.get() == next_gen {
+            return false;
+        }
+        let Some(source) = texture_pack::active_pixels() else {
+            return false;
+        };
+        let Some(image) = bake_image(&source) else {
+            return false;
+        };
+        self.texture.borrow_mut().update(&image);
+        self.generation.set(next_gen);
+        true
+    }
+}
+
+fn bake_image(source: &[u8]) -> Option<Gd<Image>> {
     let mut pixels = PackedByteArray::new();
     pixels.resize(TILES * TILE_BYTES);
-    bake(source.as_slice(), pixels.as_mut_slice())?;
-    let image = Image::create_from_data(16, (TILES * 16) as i32, false, Format::RGBA8, &pixels)?;
-    Some(ImageTexture::create_from_image(&image)?.upcast())
+    bake(source, pixels.as_mut_slice())?;
+    Image::create_from_data(16, (TILES * 16) as i32, false, Format::RGBA8, &pixels)
 }
 
 #[cfg(test)]

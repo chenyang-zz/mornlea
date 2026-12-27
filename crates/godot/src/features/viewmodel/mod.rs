@@ -204,6 +204,7 @@ pub(crate) struct ViewmodelNode {
     flat_mesh: Option<Gd<QuadMesh>>,
     atlas_bytes: Option<Vec<u8>>,
     atlas_attempted: bool,
+    atlas_generation: u64,
     texture_cache: HashMap<usize, Gd<Texture2D>>,
     applied_item: u16,
     state: ViewmodelState,
@@ -256,6 +257,22 @@ impl ViewmodelNode {
         self.state.trigger_swing();
     }
 
+    pub(crate) fn refresh_atlas(&mut self) {
+        let next_gen = crate::texture_pack::generation();
+        if next_gen == self.atlas_generation {
+            return;
+        }
+        self.atlas_generation = next_gen;
+        self.texture_cache.clear();
+        self.atlas_bytes = None;
+        self.atlas_attempted = false;
+        let item = self.applied_item;
+        self.applied_item = ITEM_NONE;
+        if item != ITEM_NONE {
+            self.sync_item_mesh(item);
+        }
+    }
+
     pub(crate) fn update(
         &mut self,
         delta_seconds: f32,
@@ -265,6 +282,7 @@ impl ViewmodelNode {
         primary_or_mining: bool,
         eating: bool,
     ) {
+        self.refresh_atlas();
         self.state.step(delta_seconds, primary_or_mining, eating);
         let pose = self.state.pose(admitted, first_person, ui_blocked);
         let Some(root) = self.root.as_mut() else {
@@ -301,6 +319,7 @@ impl ViewmodelNode {
         self.texture_cache.clear();
         self.atlas_bytes = None;
         self.atlas_attempted = false;
+        self.atlas_generation = 0;
     }
 
     fn sync_item_mesh(&mut self, item: u16) {
@@ -368,6 +387,7 @@ impl ViewmodelNode {
         }
         if !self.atlas_attempted {
             self.atlas_attempted = true;
+            self.atlas_generation = crate::texture_pack::generation();
             self.atlas_bytes = load_atlas_bytes();
         }
         let bytes = self.atlas_bytes.as_deref()?;

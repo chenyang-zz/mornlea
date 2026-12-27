@@ -1,4 +1,4 @@
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use godot::classes::image::Format as ImageFormat;
@@ -28,8 +28,8 @@ const ATLAS_LAYER_NAME: &str = "atlas.rgba8";
 pub(crate) const ATLAS_LAYER_BYTES: usize = (16 * 16 + 8 * 8 + 4 * 4 + 2 * 2 + 1) * 4;
 
 pub(crate) struct TerrainAtlas {
-    pub(crate) texture: Rid,
-    pub(crate) pixels: PackedByteArray,
+    pub(crate) texture: Cell<Rid>,
+    pub(crate) pixels: Rc<RefCell<(u64, PackedByteArray)>>,
     pub(crate) bound_materials: RefCell<Vec<Gd<ShaderMaterial>>>,
 }
 
@@ -39,10 +39,29 @@ impl TerrainAtlas {
         if rid.is_invalid() {
             return;
         }
-        RenderingServer::singleton().material_set_param(rid, "atlas", &Variant::from(self.texture));
+        RenderingServer::singleton().material_set_param(
+            rid,
+            "atlas",
+            &Variant::from(self.texture.get()),
+        );
         let mut bound = self.bound_materials.borrow_mut();
         if !bound.iter().any(|existing| existing.get_rid() == rid) {
             bound.push(material.clone());
+        }
+    }
+
+    pub(crate) fn replace(&self, new_texture: Rid, next_gen: u64, next_pixels: PackedByteArray) {
+        let mut server = RenderingServer::singleton();
+        for material in self.bound_materials.borrow().iter() {
+            let rid = material.get_rid();
+            if rid.is_valid() {
+                server.material_set_param(rid, "atlas", &Variant::from(new_texture));
+            }
+        }
+        let previous = self.texture.replace(new_texture);
+        *self.pixels.borrow_mut() = (next_gen, next_pixels);
+        if previous.is_valid() && previous != new_texture {
+            server.free_rid(previous);
         }
     }
 }
@@ -60,7 +79,7 @@ impl Drop for TerrainAtlas {
                 server.material_set_param(rid, "atlas", &Variant::nil());
             }
         }
-        server.free_rid(self.texture);
+        server.free_rid(self.texture.get());
     }
 }
 

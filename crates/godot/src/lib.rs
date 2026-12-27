@@ -17,6 +17,7 @@ mod terrain_bridge;
 mod terrain_budget;
 mod terrain_lod;
 mod terrain_resources;
+mod texture_pack;
 
 use godot::prelude::*;
 

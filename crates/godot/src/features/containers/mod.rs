@@ -13,7 +13,7 @@ use godot::classes::control::MouseFilter;
 use godot::classes::input::MouseMode;
 use godot::classes::{
     Control, Font, IControl, Input, InputEvent, InputEventKey, InputEventMouseButton,
-    InputEventMouseMotion, ResourceLoader, Texture2D, Time,
+    InputEventMouseMotion, ResourceLoader, Time,
 };
 use godot::global::{Key, MouseButton};
 use godot::obj::EngineEnum;
@@ -35,7 +35,7 @@ const UI_FONT_PATH: &str = "res://assets/generated/fonts/NotoSansCJKsc-Regular.o
 #[class(base=Control)]
 pub(crate) struct MornleaContainersFeature {
     host: Option<Gd<MornleaFeatureHost>>,
-    sheet: Option<Gd<Texture2D>>,
+    sheet: Option<atlas::Sheet>,
     font: Option<Gd<Font>>,
     active: bool,
     admitted: bool,
@@ -71,7 +71,7 @@ impl IControl for MornleaContainersFeature {
     }
 
     fn ready(&mut self) {
-        self.sheet = atlas::load();
+        self.sheet = atlas::Sheet::load();
         self.font = ResourceLoader::singleton()
             .load(UI_FONT_PATH)
             .and_then(|res| res.try_cast::<Font>().ok());
@@ -125,6 +125,9 @@ impl IControl for MornleaContainersFeature {
             }
             self.dirty = true;
         }
+        if self.sheet.as_ref().is_some_and(atlas::Sheet::refresh) {
+            self.dirty = true;
+        }
         if self.dirty && self.active_screen.is_some() {
             self.dirty = false;
             self.base_mut().queue_redraw();
@@ -139,11 +142,12 @@ impl IControl for MornleaContainersFeature {
         let Some(layout) = ContainerLayout::build(kind, viewport.x, viewport.y) else {
             return;
         };
+        let sheet = sheet.texture();
         let mut control: Gd<Control> = self.to_gd().upcast();
         let drag_preview = self.clicks.drag_preview(kind, &self.state);
         paint::draw_container_screen(
             &mut control,
-            sheet,
+            &sheet,
             self.font.as_ref(),
             &layout,
             &self.state,

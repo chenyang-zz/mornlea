@@ -95,6 +95,31 @@ impl MornleaClientBridge {
         .is_ok()
     }
 
+    pub(crate) fn refresh_terrain_atlas(&self) {
+        if !Self::on_main_thread() {
+            return;
+        }
+        let Some(atlas) = self.terrain_atlas.as_ref() else {
+            return;
+        };
+        let next_gen = crate::texture_pack::generation();
+        if atlas.pixels.borrow().0 == next_gen {
+            return;
+        }
+        let Some(next_pixels) = crate::texture_pack::active_pixels() else {
+            return;
+        };
+        match create_layered_atlas_texture(&next_pixels) {
+            Ok(new_rid) => {
+                let packed = PackedByteArray::from_iter(next_pixels.iter().copied());
+                atlas.replace(new_rid, next_gen, packed);
+            }
+            Err((_, detail)) => {
+                godot_error!("[mornlea-terrain] atlas reload failed: {detail}");
+            }
+        }
+    }
+
     pub(crate) fn set_terrain_daylight_typed(&self, daylight: f32) {
         let _ = abi::boundary::guard_native(Self::on_main_thread(), || {
             if let Some(terrain) = &self.terrain {
@@ -229,53 +254,27 @@ impl MornleaClientBridge {
                 "the atlas is missing mining crack layers 69 through 78".to_string(),
             ));
         }
-        let pixels = FileAccess::get_file_as_bytes(ATLAS_PIXELS_PATH);
-        let pixel_bytes = pixels.as_slice();
+        let Some(active) = crate::texture_pack::active_pixels() else {
+            return Err(rejected(
+                "the active atlas pixels are unavailable".to_string(),
+            ));
+        };
+        let generation = crate::texture_pack::generation();
+        let pixel_bytes = active.as_ref();
         let layers_usize = pixel_bytes.len() / ATLAS_LAYER_BYTES;
-        if layers_usize < 1 || layers_usize as f64 != layers {
+        if layers_usize < 79 || pixel_bytes.len() != layers_usize * ATLAS_LAYER_BYTES {
             return Err(rejected(format!(
-                "the atlas manifest layer count {} disagrees with the pixel file's {} bytes ({} full layers)",
-                layers,
+                "the active atlas carries {} bytes ({} full layers), want at least 79 layers of {}",
                 pixel_bytes.len(),
-                layers_usize
-            )));
-        }
-        if pixel_bytes.len() != layers_usize * ATLAS_LAYER_BYTES {
-            return Err(rejected(format!(
-                "the atlas pixel file carries {} bytes, want {} layers of {}",
-                pixel_bytes.len(),
-                layers,
+                layers_usize,
                 ATLAS_LAYER_BYTES
             )));
         }
-        let mut images = Array::<Gd<godot::classes::Image>>::new();
-        for layer in 0..layers_usize {
-            let start = layer * ATLAS_LAYER_BYTES;
-            let data = PackedByteArray::from_iter(
-                pixel_bytes[start..start + ATLAS_LAYER_BYTES]
-                    .iter()
-                    .copied(),
-            );
-            let image = godot::classes::Image::create_from_data(
-                ATLAS_LAYER_SIZE as i32,
-                ATLAS_LAYER_SIZE as i32,
-                true,
-                ImageFormat::RGBA8,
-                &data,
-            )
-            .ok_or_else(|| rejected("an atlas layer could not be decoded".to_string()))?;
-            images.push(&image);
-        }
-        let atlas = RenderingServer::singleton()
-            .texture_2d_layered_create(&images, TextureLayeredType::LAYERED_2D_ARRAY);
-        if atlas.is_invalid() {
-            return Err(rejected(
-                "the layered atlas texture could not be created".to_string(),
-            ));
-        }
+        let atlas = create_layered_atlas_texture(pixel_bytes)?;
+        let pixels = PackedByteArray::from_iter(pixel_bytes.iter().copied());
         Ok(Rc::new(TerrainAtlas {
-            texture: atlas,
-            pixels,
+            texture: Cell::new(atlas),
+            pixels: Rc::new(RefCell::new((generation, pixels))),
             bound_materials: RefCell::new(Vec::new()),
         }))
     }
@@ -283,4 +282,42 @@ impl MornleaClientBridge {
     pub(super) fn on_main_thread() -> bool {
         godot::init::is_main_thread()
     }
+}
+
+fn create_layered_atlas_texture(pixel_bytes: &[u8]) -> Result<Rid, (u32, String)> {
+    let rejected = |detail: String| (abi::STATUS_INPUT_REJECTED, detail);
+    if pixel_bytes.is_empty() || !pixel_bytes.len().is_multiple_of(ATLAS_LAYER_BYTES) {
+        return Err(rejected(format!(
+            "the atlas pixels carry {} bytes, not a multiple of {}",
+            pixel_bytes.len(),
+            ATLAS_LAYER_BYTES
+        )));
+    }
+    let layers_usize = pixel_bytes.len() / ATLAS_LAYER_BYTES;
+    let mut images = Array::<Gd<godot::classes::Image>>::new();
+    for layer in 0..layers_usize {
+        let start = layer * ATLAS_LAYER_BYTES;
+        let data = PackedByteArray::from_iter(
+            pixel_bytes[start..start + ATLAS_LAYER_BYTES]
+                .iter()
+                .copied(),
+        );
+        let image = godot::classes::Image::create_from_data(
+            ATLAS_LAYER_SIZE as i32,
+            ATLAS_LAYER_SIZE as i32,
+            true,
+            ImageFormat::RGBA8,
+            &data,
+        )
+        .ok_or_else(|| rejected("an atlas layer could not be decoded".to_string()))?;
+        images.push(&image);
+    }
+    let atlas = RenderingServer::singleton()
+        .texture_2d_layered_create(&images, TextureLayeredType::LAYERED_2D_ARRAY);
+    if atlas.is_invalid() {
+        return Err(rejected(
+            "the layered atlas texture could not be created".to_string(),
+        ));
+    }
+    Ok(atlas)
 }

@@ -327,8 +327,11 @@ fn close_workbench_action(token: CraftingViewToken) -> InputAction {
 }
 
 pub(crate) fn apply_escape_key(mode: &mut DesktopUiMode, focused: bool) -> ModalTransition {
+    if matches!(mode, DesktopUiMode::TexturePacks) {
+        return ModalTransition::ignored();
+    }
     match mode.on_escape() {
-        EscapeOutcome::OpenedPause | EscapeOutcome::Ignored => {
+        EscapeOutcome::OpenedPause | EscapeOutcome::Ignored | EscapeOutcome::ClosedTexturePacks => {
             ModalTransition::handled(Some(false), None)
         }
         EscapeOutcome::ResumedGame | EscapeOutcome::ClosedChat | EscapeOutcome::ClosedInventory => {

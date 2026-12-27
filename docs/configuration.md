@@ -24,7 +24,7 @@ The server freezes these groups on load:
 - `logging`: default log level and per-module overrides.
 - `ai`: optional companion definitions and local agent connection.
 
-Client-only keys (`audioVolume`, `texturePackPath`, `windowSize`, `render`, and `cameraMode`) are validated when present and ignored by the headless server. Keep `physics` and `sim` matched between server and client for consistent prediction.
+Client-only keys (`audioVolume`, `texturePackPath`, `windowSize`, `render`, and `cameraMode`) are validated when present and ignored by the headless server. The Godot desktop client ignores `texturePackPath` and manages packs under `<user_data_dir>/texturepacks/` (see [texture-packs.md](texture-packs.md)). Keep `physics` and `sim` matched between server and client for consistent prediction.
 
 ### Enabling companions in `config.json`
 

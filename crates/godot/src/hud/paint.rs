@@ -58,7 +58,7 @@ fn tint(rgba: u32) -> Color {
 }
 
 pub(super) struct Art {
-    sheet: Gd<Texture2D>,
+    sheet: atlas::Sheet,
     sprites: Sprites,
     reticle_state: std::cell::Cell<Option<reticle::State>>,
 }
@@ -72,10 +72,14 @@ struct Painter<'a> {
 impl Art {
     pub fn load() -> Option<Self> {
         Some(Self {
-            sheet: atlas::load()?,
+            sheet: atlas::Sheet::load()?,
             sprites: Sprites::default(),
             reticle_state: Default::default(),
         })
+    }
+
+    pub fn refresh_atlas(&self) -> bool {
+        self.sheet.refresh()
     }
 
     pub fn install(&mut self, textures: &VarDictionary) -> bool {
@@ -99,9 +103,10 @@ impl Art {
         if state.extras.hide_hud {
             return;
         }
+        let sheet = self.sheet.texture();
         let mut p = Painter {
             canvas,
-            sheet: &self.sheet,
+            sheet: &sheet,
             sprites: &self.sprites,
         };
         p.canvas

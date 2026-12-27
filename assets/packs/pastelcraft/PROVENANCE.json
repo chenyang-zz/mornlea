@@ -9,7 +9,7 @@
     "id": "MIT",
     "url": "https://opensource.org/licenses/MIT"
   },
-  "modification": "Selected and renamed a subset without pixel transformations. Broken tool atlas layers are derived from the matching tool icon by a documented deterministic crop.",
+  "modification": "Selected and renamed a subset without pixel transformations. Broken tool atlas layers are derived deterministically per tool silhouette and material fracture style.",
   "files": [
     {
       "destination": "textures/bedrock.png",

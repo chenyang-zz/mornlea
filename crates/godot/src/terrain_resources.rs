@@ -114,7 +114,7 @@ pub(crate) fn production_render_backend(
             )
         })?;
         Some(
-            software::TerrainPass::new(viewport, scenario, &atlas.pixels)
+            software::TerrainPass::new(viewport, scenario, Rc::clone(&atlas.pixels))
                 .map_err(|message| (abi::STATUS_INTERNAL, message.to_owned()))?,
         )
     } else {
