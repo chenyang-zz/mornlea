@@ -1,0 +1,576 @@
+use ::client::contracts::{ConfirmedRevision, FamilyOperation, RecordHeader, SessionEpoch};
+use ::client::input::{ClientIntent, ContainerToken, CraftingViewToken};
+use ::client::presentation::frame::PlayerViewRecord;
+use ::client::presentation::{Correction, CorrectionReason, MovementIntent, Pose};
+use domain::blocks::{
+    BED_FOOT_SOUTH, CARROT_FIRST, CHEST, DIRT, DOOR_LOWER_SOUTH_CLOSED, DOOR_UPPER, FARMLAND_DRY,
+    FARMLAND_WET, FURNACE, GRASS, SAPLING, STONE, WHEAT_FIRST, WORKBENCH,
+};
+use domain::items::{
+    ITEM_BED, ITEM_BONE_MEAL, ITEM_BREAD, ITEM_CARROT, ITEM_COOKED_BEEF, ITEM_DOOR,
+    ITEM_EMPTY_BUCKET, ITEM_IRON_BOOTS, ITEM_IRON_CHESTPLATE, ITEM_IRON_HELMET, ITEM_IRON_HOE,
+    ITEM_IRON_LEGGINGS, ITEM_POISONOUS_POTATO, ITEM_POTATO, ITEM_RAW_BEEF, ITEM_ROTTEN_FLESH,
+    ITEM_SAPLING, ITEM_STONE, ITEM_STONE_HOE, ITEM_STONE_PICKAXE, ITEM_TORCH, ITEM_WATER_BUCKET,
+    ITEM_WHEAT_SEEDS, ItemStack,
+};
+use domain::{
+    BlockPos, ChunkPos, ContainerKind, ContainerRef, CraftingSize, LookAngles, MiningState,
+    PlacementIntent,
+};
+
+use crate::host::ui_mode::DesktopUiMode;
+
+use super::interact::{
+    InteractionTarget, RIGHT_CLICK_REPEAT_TICKS, SecondaryUseContext, SecondaryUseOutcome,
+    apply_chat_key, apply_escape_key, apply_inventory_key, resolve_secondary_use,
+};
+use super::state::{DesktopInputState, RawDeviceState, TICK_STEP_SECONDS, wrap_tau};
+
+fn epoch() -> SessionEpoch {
+    SessionEpoch::try_new(1).expect("epoch")
+}
+
+fn look() -> LookAngles {
+    LookAngles::try_new(0.4, -0.2).expect("look")
+}
+
+fn stack(item: u16) -> ItemStack {
+    let durability = domain::items::durability_max(item).unwrap_or(0);
+    ItemStack::try_new(item, 1, durability).expect("stack")
+}
+
+fn target_block(block_id: u16) -> InteractionTarget {
+    InteractionTarget {
+        block: Some((BlockPos::new(1, 64, 2), block_id)),
+        fluid_source: None,
+    }
+}
+
+fn player_view_record(
+    rev: u64,
+    pos: [f64; 3],
+    yaw: f64,
+    pitch: f64,
+    correction: Option<Correction>,
+) -> PlayerViewRecord {
+    let header = RecordHeader::try_new(
+        epoch(),
+        ConfirmedRevision::new(rev),
+        Some(rev),
+        FamilyOperation::Upsert,
+    )
+    .expect("header");
+    let confirmed = Pose::try_new(pos, yaw, pitch).expect("pose");
+    let movement = MovementIntent::try_new(None, true).expect("movement");
+    PlayerViewRecord::try_new(
+        header,
+        confirmed,
+        None,
+        None,
+        movement,
+        correction,
+        MiningState::Idle,
+    )
+    .expect("record")
+}
+
+#[test]
+fn fixed_20hz_cadence_emits_at_50ms_and_caps_lag_spikes() {
+    let mut state = DesktopInputState::default();
+    assert_eq!(
+        state.on_frame_admitted(true, Some((0.0, 0.0)), true),
+        Some(true)
+    );
+    let forward = RawDeviceState {
+        focused: true,
+        move_forward: true,
+        ..RawDeviceState::default()
+    };
+
+    // Sub-tick frames accumulate until 50 ms is reached.
+    assert!(
+        state
+            .sample_cadence(0.016, forward, false, |_| InteractionTarget::default())
+            .actions
+            .is_empty()
+    );
+    assert!(
+        state
+            .sample_cadence(0.016, forward, false, |_| InteractionTarget::default())
+            .actions
+            .is_empty()
+    );
+    let hit = state.sample_cadence(0.020, forward, false, |_| InteractionTarget::default());
+    assert_eq!(hit.actions.len(), 1);
+    assert!(matches!(
+        hit.actions[0].intent,
+        ClientIntent::PlayerInput(control) if control.movement().move_z == 1
+    ));
+
+    // A large frame stall is capped to at most 4 ticks per sample.
+    let spike = state.sample_cadence(2.5, forward, false, |_| InteractionTarget::default());
+    assert_eq!(spike.actions.len(), 4);
+
+    // A sub-tick quick primary click still fires on the next 20 Hz tick after release.
+    let idle = RawDeviceState {
+        focused: true,
+        ..RawDeviceState::default()
+    };
+    let _ = state.sample_cadence(TICK_STEP_SECONDS, idle, false, |_| {
+        InteractionTarget::default()
+    });
+    state.on_primary_pressed();
+    assert!(
+        state
+            .sample_cadence(0.020, idle, false, |_| InteractionTarget::default())
+            .actions
+            .is_empty()
+    );
+    let tap = state.sample_cadence(0.035, idle, false, |_| InteractionTarget::default());
+    assert!(tap.actions.iter().any(|a| matches!(
+        a.intent,
+        ClientIntent::PlayerInput(c) if c.actions().primary
+    )));
+}
+
+#[test]
+fn authoritative_reset_and_teleport_resync_look_once_without_clobbering_mouse() {
+    let mut state = DesktopInputState::default();
+    state.on_frame_admitted(true, Some((0.0, 0.0)), true);
+    state.on_mouse_motion(400.0, 0.0);
+    let moved_yaw = state.yaw();
+    assert!((moved_yaw - wrap_tau(-1.0)).abs() < 1e-6);
+
+    // Normal acknowledged replay does not clobber local mouse look.
+    let ack = Correction::try_new(3, CorrectionReason::AcknowledgedReplay).expect("ack");
+    let normal = player_view_record(2, [1.0, 64.0, 0.0], 0.25, 0.1, Some(ack));
+    state.observe_player_view(&normal);
+    assert!((state.yaw() - moved_yaw).abs() < 1e-6);
+
+    // AuthoritativeReset snaps yaw and pitch to confirmed_pose once per stamp.
+    let reset = Correction::try_new(3, CorrectionReason::AuthoritativeReset).expect("reset");
+    let reset_rec = player_view_record(3, [1.0, 64.0, 0.0], 1.2, -0.3, Some(reset));
+    state.observe_player_view(&reset_rec);
+    assert!((state.yaw() - 1.2).abs() < 1e-6);
+    assert!((state.pitch() + 0.3).abs() < 1e-6);
+
+    // Subsequent frames carrying the same reset stamp keep new mouse motion.
+    state.on_mouse_motion(200.0, 0.0);
+    let after_move = state.yaw();
+    state.observe_player_view(&reset_rec);
+    assert!((state.yaw() - after_move).abs() < 1e-6);
+
+    // A large confirmed teleport jump without explicit reset also resyncs look.
+    let teleport = player_view_record(4, [50.0, 64.0, 0.0], -0.8, 0.25, None);
+    state.observe_player_view(&teleport);
+    assert!((state.yaw() + 0.8).abs() < 1e-6);
+    assert!((state.pitch() - 0.25).abs() < 1e-6);
+}
+
+#[test]
+fn modal_ui_transitions_close_containers_with_tokens_and_respect_blocking() {
+    let mut mode = DesktopUiMode::Playing;
+    let esc_pause = apply_escape_key(&mut mode, true);
+    assert_eq!(mode, DesktopUiMode::Paused);
+    assert_eq!(esc_pause.capture_cursor, Some(false));
+    assert!(esc_pause.handled);
+    assert!(!apply_inventory_key(&mut mode, true).handled);
+    assert!(!apply_chat_key(&mut mode).handled);
+
+    let esc_resume = apply_escape_key(&mut mode, true);
+    assert_eq!(mode, DesktopUiMode::Playing);
+    assert_eq!(esc_resume.capture_cursor, Some(true));
+
+    let open_chat = apply_chat_key(&mut mode);
+    assert_eq!(mode, DesktopUiMode::Chat);
+    assert_eq!(open_chat.capture_cursor, Some(false));
+    assert!(open_chat.handled);
+    // Typing E or Enter/T while Chat is open must not be intercepted by global shortcuts.
+    assert!(!apply_inventory_key(&mut mode, true).handled);
+    assert!(!apply_chat_key(&mut mode).handled);
+    assert!(apply_escape_key(&mut mode, true).handled);
+    assert_eq!(mode, DesktopUiMode::Playing);
+
+    let container_ref = ContainerRef::try_new(ChunkPos::new(0, 0), ContainerKind::Chest, 0, 1)
+        .expect("container ref");
+    let container_token =
+        ContainerToken::try_new(epoch(), container_ref, ConfirmedRevision::new(4)).expect("token");
+    mode.open_container(container_ref, container_token);
+    let close_e = apply_inventory_key(&mut mode, true);
+    assert_eq!(mode, DesktopUiMode::Playing);
+    assert_eq!(
+        close_e
+            .close_action
+            .as_ref()
+            .map(|a| (&a.intent, a.container, a.crafting)),
+        Some((&ClientIntent::CloseContainer, Some(container_token), None))
+    );
+
+    let craft_token =
+        CraftingViewToken::try_new(epoch(), ConfirmedRevision::new(5), CraftingSize::Workbench)
+            .expect("craft token");
+    mode.open_workbench(craft_token);
+    let close_esc = apply_escape_key(&mut mode, true);
+    assert_eq!(mode, DesktopUiMode::Playing);
+    assert_eq!(
+        close_esc
+            .close_action
+            .as_ref()
+            .map(|a| (&a.intent, a.container, a.crafting)),
+        Some((&ClientIntent::CloseContainer, None, Some(craft_token)))
+    );
+}
+
+#[test]
+fn ui_blocking_releases_cursor_emits_single_neutral_stop_and_gates_tab_and_drop() {
+    let mut state = DesktopInputState::default();
+    state.on_frame_admitted(true, Some((0.0, 0.0)), true);
+    let moving = RawDeviceState {
+        focused: true,
+        move_forward: true,
+        ..RawDeviceState::default()
+    };
+    let active = state.sample_cadence(TICK_STEP_SECONDS, moving, false, |_| {
+        InteractionTarget::default()
+    });
+    assert_eq!(active.actions.len(), 1);
+
+    // Entering blocked UI releases cursor and emits one neutral stop immediately.
+    let blocked = state.sample_cadence(0.01, moving, true, |_| InteractionTarget::default());
+    assert!(blocked.released_cursor);
+    assert!(!state.captured());
+    assert_eq!(blocked.actions.len(), 1);
+    assert!(matches!(
+        blocked.actions[0].intent,
+        ClientIntent::PlayerInput(c) if c.movement().move_z == 0 && !c.actions().primary
+    ));
+
+    // A subsequent blocked sample emits nothing more.
+    let still_blocked = state.sample_cadence(TICK_STEP_SECONDS, moving, true, |_| {
+        InteractionTarget::default()
+    });
+    assert!(still_blocked.actions.is_empty());
+
+    // Tab and Q are ignored while blocked, and work while playing.
+    assert_eq!(state.toggle_cursor(true, true), None);
+    assert!(!state.queue_drop(true));
+    assert_eq!(state.set_ui_blocked(false, true), Some(true));
+    assert!(state.captured());
+    assert_eq!(state.toggle_cursor(false, true), Some(false));
+    assert!(!state.captured());
+    assert_eq!(state.toggle_cursor(false, true), Some(true));
+    assert!(state.captured());
+
+    assert!(state.queue_drop(false));
+    let dropped = state.sample_cadence(
+        0.01,
+        RawDeviceState {
+            focused: true,
+            ..Default::default()
+        },
+        false,
+        |_| InteractionTarget::default(),
+    );
+    assert_eq!(dropped.actions.len(), 1);
+    assert_eq!(dropped.actions[0].intent, ClientIntent::DropSelectedItem);
+}
+
+#[test]
+fn secondary_interaction_follows_deterministic_priority_and_never_eats_non_food() {
+    let l = look();
+
+    // 1. Containers take priority over held blocks/food when not sneaking; sneaking places instead.
+    for block_id in [CHEST, FURNACE, WORKBENCH] {
+        let open = resolve_secondary_use(&SecondaryUseContext {
+            look: l,
+            sneaking: false,
+            selected_slot: 0,
+            selected_stack: stack(ITEM_STONE),
+            hunger: 10,
+            target: target_block(block_id),
+        });
+        assert_eq!(
+            open,
+            SecondaryUseOutcome::Intent(ClientIntent::OpenContainer(l))
+        );
+
+        let place_while_sneaking = resolve_secondary_use(&SecondaryUseContext {
+            look: l,
+            sneaking: true,
+            selected_slot: 2,
+            selected_stack: stack(ITEM_STONE),
+            hunger: 10,
+            target: target_block(block_id),
+        });
+        assert_eq!(
+            place_while_sneaking,
+            SecondaryUseOutcome::Intent(ClientIntent::PlaceBlock(
+                PlacementIntent::try_new(l, 2).expect("placement")
+            ))
+        );
+    }
+
+    // 2. Doors and 3. Beds.
+    for block_id in [DOOR_LOWER_SOUTH_CLOSED, DOOR_UPPER] {
+        let toggle = resolve_secondary_use(&SecondaryUseContext {
+            look: l,
+            sneaking: false,
+            selected_slot: 0,
+            selected_stack: ItemStack::EMPTY,
+            hunger: 20,
+            target: target_block(block_id),
+        });
+        assert_eq!(
+            toggle,
+            SecondaryUseOutcome::Intent(ClientIntent::ToggleDoor(l))
+        );
+    }
+    let sleep = resolve_secondary_use(&SecondaryUseContext {
+        look: l,
+        sneaking: false,
+        selected_slot: 0,
+        selected_stack: ItemStack::EMPTY,
+        hunger: 20,
+        target: target_block(BED_FOOT_SOUTH),
+    });
+    assert_eq!(
+        sleep,
+        SecondaryUseOutcome::Intent(ClientIntent::SleepBed(l))
+    );
+
+    // 4. Hoes till dirt and grass.
+    for (hoe, block) in [(ITEM_STONE_HOE, DIRT), (ITEM_IRON_HOE, GRASS)] {
+        let till = resolve_secondary_use(&SecondaryUseContext {
+            look: l,
+            sneaking: false,
+            selected_slot: 0,
+            selected_stack: stack(hoe),
+            hunger: 20,
+            target: target_block(block),
+        });
+        assert_eq!(till, SecondaryUseOutcome::Intent(ClientIntent::TillSoil(l)));
+    }
+
+    // 5. Bone meal on crops and saplings.
+    for block in [WHEAT_FIRST, CARROT_FIRST, SAPLING] {
+        let meal = resolve_secondary_use(&SecondaryUseContext {
+            look: l,
+            sneaking: false,
+            selected_slot: 0,
+            selected_stack: stack(ITEM_BONE_MEAL),
+            hunger: 20,
+            target: target_block(block),
+        });
+        assert_eq!(meal, SecondaryUseOutcome::Intent(ClientIntent::BoneMeal(l)));
+    }
+
+    // 6. Buckets collect water source and place water against solid target.
+    let collect = resolve_secondary_use(&SecondaryUseContext {
+        look: l,
+        sneaking: false,
+        selected_slot: 0,
+        selected_stack: stack(ITEM_EMPTY_BUCKET),
+        hunger: 20,
+        target: InteractionTarget {
+            block: None,
+            fluid_source: Some(BlockPos::new(0, 63, 0)),
+        },
+    });
+    assert_eq!(
+        collect,
+        SecondaryUseOutcome::Intent(ClientIntent::CollectWater(l))
+    );
+
+    let place_water = resolve_secondary_use(&SecondaryUseContext {
+        look: l,
+        sneaking: false,
+        selected_slot: 0,
+        selected_stack: stack(ITEM_WATER_BUCKET),
+        hunger: 20,
+        target: target_block(STONE),
+    });
+    assert_eq!(
+        place_water,
+        SecondaryUseOutcome::Intent(ClientIntent::PlaceWater(l))
+    );
+
+    // 7. Placeables including torch, door, bed, seeds, sapling, and potato/carrot on farmland only.
+    for item in [
+        ITEM_STONE,
+        ITEM_TORCH,
+        ITEM_DOOR,
+        ITEM_BED,
+        ITEM_WHEAT_SEEDS,
+        ITEM_SAPLING,
+    ] {
+        let placed = resolve_secondary_use(&SecondaryUseContext {
+            look: l,
+            sneaking: false,
+            selected_slot: 1,
+            selected_stack: stack(item),
+            hunger: 10,
+            target: target_block(STONE),
+        });
+        assert_eq!(
+            placed,
+            SecondaryUseOutcome::Intent(ClientIntent::PlaceBlock(
+                PlacementIntent::try_new(l, 1).expect("placement")
+            ))
+        );
+    }
+    for (crop_item, soil) in [(ITEM_POTATO, FARMLAND_DRY), (ITEM_CARROT, FARMLAND_WET)] {
+        let planted = resolve_secondary_use(&SecondaryUseContext {
+            look: l,
+            sneaking: false,
+            selected_slot: 0,
+            selected_stack: stack(crop_item),
+            hunger: 10,
+            target: target_block(soil),
+        });
+        assert!(matches!(
+            planted,
+            SecondaryUseOutcome::Intent(ClientIntent::PlaceBlock(_))
+        ));
+        let eaten = resolve_secondary_use(&SecondaryUseContext {
+            look: l,
+            sneaking: false,
+            selected_slot: 0,
+            selected_stack: stack(crop_item),
+            hunger: 10,
+            target: target_block(STONE),
+        });
+        assert_eq!(eaten, SecondaryUseOutcome::StartEating);
+    }
+
+    // 8. Armor equips on secondary use.
+    for armor in [
+        ITEM_IRON_HELMET,
+        ITEM_IRON_CHESTPLATE,
+        ITEM_IRON_LEGGINGS,
+        ITEM_IRON_BOOTS,
+    ] {
+        let equipped = resolve_secondary_use(&SecondaryUseContext {
+            look: l,
+            sneaking: false,
+            selected_slot: 0,
+            selected_stack: stack(armor),
+            hunger: 10,
+            target: InteractionTarget::default(),
+        });
+        assert_eq!(
+            equipped,
+            SecondaryUseOutcome::Intent(ClientIntent::EquipArmor)
+        );
+    }
+
+    // 9. Edible food eats only when hunger < 20; non-food never triggers eating.
+    for food in [
+        ITEM_BREAD,
+        ITEM_COOKED_BEEF,
+        ITEM_RAW_BEEF,
+        ITEM_POTATO,
+        ITEM_CARROT,
+        ITEM_POISONOUS_POTATO,
+        ITEM_ROTTEN_FLESH,
+    ] {
+        let hungry = resolve_secondary_use(&SecondaryUseContext {
+            look: l,
+            sneaking: false,
+            selected_slot: 0,
+            selected_stack: stack(food),
+            hunger: 19,
+            target: InteractionTarget::default(),
+        });
+        assert_eq!(hungry, SecondaryUseOutcome::StartEating);
+
+        let full = resolve_secondary_use(&SecondaryUseContext {
+            look: l,
+            sneaking: false,
+            selected_slot: 0,
+            selected_stack: stack(food),
+            hunger: 20,
+            target: InteractionTarget::default(),
+        });
+        assert_eq!(full, SecondaryUseOutcome::Pass);
+    }
+
+    let pickaxe = resolve_secondary_use(&SecondaryUseContext {
+        look: l,
+        sneaking: false,
+        selected_slot: 0,
+        selected_stack: stack(ITEM_STONE_PICKAXE),
+        hunger: 5,
+        target: target_block(STONE),
+    });
+    assert_eq!(pickaxe, SecondaryUseOutcome::Pass);
+}
+
+#[test]
+fn held_secondary_respects_four_tick_repeat_and_blocks_spurious_eating() {
+    let mut state = DesktopInputState::default();
+    state.on_frame_admitted(true, Some((0.0, 0.0)), true);
+    state.observe_inventory(0, stack(ITEM_STONE));
+    state.observe_survival(10, true, None);
+    let rmb = RawDeviceState {
+        focused: true,
+        secondary: true,
+        ..RawDeviceState::default()
+    };
+
+    state.on_secondary_pressed();
+    let mut placed_ticks = Vec::new();
+    for tick in 0..9 {
+        let sample = state.sample_cadence(TICK_STEP_SECONDS, rmb, false, |_| target_block(STONE));
+        for action in &sample.actions {
+            if let ClientIntent::PlayerInput(control) = action.intent {
+                assert!(!control.actions().eating, "stone must never trigger eating");
+            }
+            if matches!(action.intent, ClientIntent::PlaceBlock(_)) {
+                placed_ticks.push(tick);
+            }
+        }
+    }
+    assert_eq!(
+        placed_ticks,
+        vec![
+            0,
+            usize::from(RIGHT_CLICK_REPEAT_TICKS),
+            usize::from(RIGHT_CLICK_REPEAT_TICKS) * 2
+        ]
+    );
+
+    // Holding bread while hungry sets eating continuously until released.
+    state.observe_inventory(1, stack(ITEM_BREAD));
+    let _ = state.sample_cadence(
+        TICK_STEP_SECONDS,
+        RawDeviceState {
+            focused: true,
+            ..Default::default()
+        },
+        false,
+        |_| InteractionTarget::default(),
+    );
+    state.on_secondary_pressed();
+    for _ in 0..3 {
+        let sample = state.sample_cadence(TICK_STEP_SECONDS, rmb, false, |_| {
+            InteractionTarget::default()
+        });
+        assert!(sample.actions.iter().any(|a| matches!(
+            a.intent,
+            ClientIntent::PlayerInput(c) if c.actions().eating
+        )));
+    }
+    let released = state.sample_cadence(
+        TICK_STEP_SECONDS,
+        RawDeviceState {
+            focused: true,
+            ..Default::default()
+        },
+        false,
+        |_| InteractionTarget::default(),
+    );
+    assert!(released.actions.iter().any(|a| matches!(
+        a.intent,
+        ClientIntent::PlayerInput(c) if !c.actions().eating
+    )));
+}

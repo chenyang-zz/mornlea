@@ -14,6 +14,8 @@ pub(crate) mod particles;
 pub(crate) mod player_view;
 pub(crate) mod remote_players;
 pub(crate) mod session;
+pub(crate) mod target_outline;
+pub(crate) mod viewmodel;
 pub(crate) mod weather;
 pub(crate) mod world;
 

@@ -1,0 +1,122 @@
+use domain::items::{
+    ITEM_BREAD, ITEM_ID_MAX, ITEM_IRON_SWORD, ITEM_NONE, ITEM_STONE, ITEM_STONE_PICKAXE,
+};
+
+use super::visuals::{HeldItemShape, item_visual};
+use super::{SWING_DURATION_SECONDS, VIEWMODEL_BASE_POS, ViewmodelState};
+
+#[test]
+fn viewmodel_hides_in_third_person_empty_hand_unadmitted_or_ui_blocked() {
+    let mut vm = ViewmodelState::default();
+    assert!(!vm.pose(true, true, false).visible);
+
+    vm.observe_held(0, ITEM_STONE);
+    vm.step(0.08, false, false);
+    vm.step(0.08, false, false);
+    let shown = vm.pose(true, true, false);
+    assert!(shown.visible);
+    assert_eq!(shown.position, VIEWMODEL_BASE_POS);
+
+    assert!(!vm.pose(true, false, false).visible);
+    assert!(!vm.pose(false, true, false).visible);
+    assert!(!vm.pose(true, true, true).visible);
+
+    vm.observe_held(1, ITEM_NONE);
+    assert!(!vm.pose(true, true, false).visible);
+}
+
+#[test]
+fn equip_raise_drops_on_slot_change_and_rises_to_rest_pose() {
+    let mut vm = ViewmodelState::default();
+    vm.observe_held(0, ITEM_STONE);
+    assert_eq!(vm.equip_height(), 0.0);
+
+    let lowered = vm.pose(true, true, false);
+    assert!((lowered.position[1] - (VIEWMODEL_BASE_POS[1] - 0.6)).abs() < 1e-5);
+
+    // Mid-raise is strictly between lowered and rest.
+    vm.step(0.05, false, false);
+    let mid = vm.pose(true, true, false);
+    assert!(mid.position[1] > lowered.position[1]);
+    assert!(mid.position[1] < VIEWMODEL_BASE_POS[1]);
+
+    // After full raise it settles at Horizon rest pose.
+    vm.step(0.10, false, false);
+    vm.step(0.10, false, false);
+    let settled = vm.pose(true, true, false);
+    assert_eq!(settled.position, VIEWMODEL_BASE_POS);
+
+    // Switching hotbar slot restarts equip raise even if holding same item type.
+    vm.observe_held(1, ITEM_STONE);
+    assert_eq!(vm.equip_height(), 0.0);
+}
+
+#[test]
+fn swing_animation_arcs_on_primary_and_repeats_while_mining() {
+    let mut vm = ViewmodelState::default();
+    vm.observe_held(0, ITEM_STONE_PICKAXE);
+    vm.step(0.08, false, false);
+    vm.step(0.08, false, false);
+    let rest = vm.pose(true, true, false);
+
+    vm.trigger_swing();
+    vm.step(SWING_DURATION_SECONDS * 0.25, false, false);
+    let mid = vm.pose(true, true, false);
+    assert!(mid.position[0] < rest.position[0]);
+    assert!(mid.rotation[0] < rest.rotation[0]);
+
+    // Finishes cleanly when button is not held.
+    for _ in 0..5 {
+        vm.step(0.08, false, false);
+    }
+    assert_eq!(vm.swing_progress(), 0.0);
+    assert_eq!(vm.pose(true, true, false).position, VIEWMODEL_BASE_POS);
+
+    // Continuous mining keeps swinging past a full cycle.
+    vm.step(0.05, true, false);
+    assert!(vm.swing_progress() > 0.0);
+    for _ in 0..5 {
+        vm.step(0.08, true, false);
+    }
+    assert!(vm.swing_progress() > 0.0);
+}
+
+#[test]
+fn eating_bob_pulls_food_inward_oscillates_and_resets_on_release() {
+    let mut vm = ViewmodelState::default();
+    vm.observe_held(0, ITEM_BREAD);
+    vm.step(0.08, false, false);
+    vm.step(0.08, false, false);
+    let rest = vm.pose(true, true, false);
+
+    vm.step(0.05, false, true);
+    let eat_a = vm.pose(true, true, false);
+    vm.step(0.08, false, true);
+    let eat_b = vm.pose(true, true, false);
+
+    assert!(eat_a.position[0] < rest.position[0]);
+    assert!(eat_b.position[0] < rest.position[0]);
+    assert!((eat_a.position[1] - eat_b.position[1]).abs() > 1e-3);
+
+    // Releasing eat returns immediately to rest pose.
+    vm.step(0.05, false, false);
+    assert_eq!(vm.pose(true, true, false).position, VIEWMODEL_BASE_POS);
+}
+
+#[test]
+fn visual_catalog_covers_every_registered_item_id() {
+    assert!(item_visual(ITEM_NONE).is_none());
+    assert!(item_visual(ITEM_ID_MAX).is_none());
+    assert_eq!(item_visual(ITEM_STONE).unwrap().shape, HeldItemShape::Block);
+    assert_eq!(
+        item_visual(ITEM_IRON_SWORD).unwrap().shape,
+        HeldItemShape::Tool
+    );
+    assert_eq!(
+        item_visual(ITEM_BREAD).unwrap().shape,
+        HeldItemShape::FlatItem
+    );
+    for id in 1..ITEM_ID_MAX {
+        assert!(item_visual(id).is_some(), "missing visual for item {id}");
+    }
+}
