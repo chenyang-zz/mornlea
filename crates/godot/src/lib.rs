@@ -23,8 +23,8 @@ use godot::prelude::*;
 use crate::lifecycle::{deinitialize_godot_stage, initialize_godot_stage};
 
 pub const GODOT_API_MAJOR: u8 = 4;
-pub const GODOT_API_MINOR: u8 = 7;
-pub const GODOT_RUST_VERSION: &str = "0.5.5";
+pub const GODOT_API_MINOR: u8 = 8;
+pub const GODOT_RUST_VERSION: &str = "0.5.6";
 
 struct MornleaGodotExtension;
 
@@ -163,8 +163,8 @@ mod tests {
 
     #[test]
     fn dependency_identity_matches_pinned_versions() {
-        assert_eq!((GODOT_API_MAJOR, GODOT_API_MINOR), (4, 7));
-        assert_eq!(GODOT_RUST_VERSION, "0.5.5");
+        assert_eq!((GODOT_API_MAJOR, GODOT_API_MINOR), (4, 8));
+        assert_eq!(GODOT_RUST_VERSION, "0.5.6");
     }
 
     #[test]
@@ -253,8 +253,8 @@ mod tests {
 
     #[test]
     fn lifecycle_rejects_wrong_versions_and_stage_order() {
-        assert!(supports_godot_api(4, 7));
-        assert!(!supports_godot_api(4, 6));
+        assert!(supports_godot_api(4, 8));
+        assert!(!supports_godot_api(4, 7));
         assert!(!supports_godot_api(5, 0));
 
         let mut lifecycle = Lifecycle::default();

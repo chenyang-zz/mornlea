@@ -32,14 +32,14 @@ fn default_open_spec() -> CoreOpenSpec {
 }
 
 fn check_bridge_identity() -> Result<(), &'static str> {
-    if !lifecycle::supports_godot_api(4, 7) {
-        return Err("MornleaClientBridge rejected Godot API 4.7");
+    if !lifecycle::supports_godot_api(4, 8) {
+        return Err("MornleaClientBridge rejected Godot API 4.8");
     }
-    if (crate::GODOT_API_MAJOR, crate::GODOT_API_MINOR) != (4, 7) {
-        return Err("MornleaClientBridge Godot API is not 4.7");
+    if (crate::GODOT_API_MAJOR, crate::GODOT_API_MINOR) != (4, 8) {
+        return Err("MornleaClientBridge Godot API is not 4.8");
     }
-    if crate::GODOT_RUST_VERSION != "0.5.5" {
-        return Err("MornleaClientBridge godot-rust version is not 0.5.5");
+    if crate::GODOT_RUST_VERSION != "0.5.6" {
+        return Err("MornleaClientBridge godot-rust version is not 0.5.6");
     }
     if lifecycle::current_stage() != "main-loop" {
         return Err("MornleaClientBridge is outside the Godot main-loop stage");

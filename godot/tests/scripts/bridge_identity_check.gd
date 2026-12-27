@@ -16,19 +16,19 @@ func _run() -> void:
 	if DisplayServer.get_name() == "headless":
 		_check_headless_pacing()
 	_expect(_identity("godot_api_major") == 4, "unexpected Godot API major")
-	_expect(_identity("godot_api_minor") == 7, "unexpected Godot API minor")
-	_expect(_identity("godot_rust_version") == "0.5.5", "unexpected godot-rust version")
+	_expect(_identity("godot_api_minor") == 8, "unexpected Godot API minor")
+	_expect(_identity("godot_rust_version") == "0.5.6", "unexpected godot-rust version")
 	_expect(_identity("lifecycle_stage") == "main-loop", "unexpected extension lifecycle stage")
 	_expect(
-		ClassDB.class_call_static("MornleaClientBridge", "supports_godot_api", 4, 7),
+		ClassDB.class_call_static("MornleaClientBridge", "supports_godot_api", 4, 8),
 		"pinned Godot API was rejected"
 	)
 	_expect(
-		not ClassDB.class_call_static("MornleaClientBridge", "supports_godot_api", 4, 6),
+		not ClassDB.class_call_static("MornleaClientBridge", "supports_godot_api", 4, 7),
 		"wrong Godot API was accepted"
 	)
 	var engine_version := Engine.get_version_info()
-	_expect(engine_version.major == 4 and engine_version.minor == 7, "runtime Godot API is not 4.7")
+	_expect(engine_version.major == 4 and engine_version.minor == 8, "runtime Godot API is not 4.8")
 	_finish()
 
 

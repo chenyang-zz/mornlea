@@ -10,7 +10,8 @@ source "${script_dir}/version.env"
 mode="fetch"
 case "$(uname -s):$(uname -m)" in
   Linux:x86_64) target="linux-x86_64" ;;
-  *) target="darwin-universal" ;;
+  Darwin:x86_64) target="darwin-x86_64" ;;
+  *) target="darwin-arm64" ;;
 esac
 cache_root="${MORNLEA_GODOT_CACHE_DIR:-/tmp/mornlea-godot-cache}"
 partial_path=""
@@ -24,7 +25,7 @@ fail() {
 
 usage() {
   printf '%s\n' \
-    'usage: tools/godot/fetch.sh [--verify-only] [--target darwin-universal|linux-x86_64] [--cache-dir ABSOLUTE_PATH]'
+    'usage: tools/godot/fetch.sh [--verify-only] [--target darwin-arm64|darwin-x86_64|linux-x86_64] [--cache-dir ABSOLUTE_PATH]'
 }
 
 cleanup() {
@@ -75,10 +76,17 @@ while (($# > 0)); do
 done
 
 case "${target}" in
-  darwin-universal)
-    engine_name="Godot_v${GODOT_VERSION}_macos.universal.zip"
-    engine_url="${GODOT_MACOS_UNIVERSAL_URL}"
-    engine_sha256="${GODOT_MACOS_UNIVERSAL_SHA256}"
+  darwin-arm64)
+    engine_name="Godot_v${GODOT_VERSION}_macos.arm64.zip"
+    engine_url="${GODOT_MACOS_ARM64_URL}"
+    engine_sha256="${GODOT_MACOS_ARM64_SHA256}"
+    editor_name="Godot.app"
+    editor_relative="Godot.app/Contents/MacOS/Godot"
+    ;;
+  darwin-x86_64)
+    engine_name="Godot_v${GODOT_VERSION}_macos.x86_64.zip"
+    engine_url="${GODOT_MACOS_X86_64_URL}"
+    engine_sha256="${GODOT_MACOS_X86_64_SHA256}"
     editor_name="Godot.app"
     editor_relative="Godot.app/Contents/MacOS/Godot"
     ;;
@@ -153,7 +161,7 @@ download_artifact() {
 
 materialize_editor() {
   materialization_dir="$(mktemp -d "${artifact_dir}/.godot-extract.XXXXXX")"
-  if [[ "${target}" == "darwin-universal" ]]; then
+  if [[ "${target}" == darwin-* ]]; then
     ditto -x -k "${engine_path}" "${materialization_dir}" || fail "could not extract the verified Godot editor"
     [[ -d "${materialization_dir}/Godot.app" && ! -L "${materialization_dir}/Godot.app" ]] || fail "verified archive is missing a regular Godot.app directory"
   else

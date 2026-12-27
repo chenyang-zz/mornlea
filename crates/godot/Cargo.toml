@@ -11,7 +11,7 @@ crate-type = ["rlib", "cdylib"]
 runtime-qualification = []
 
 [dependencies]
-godot_api = { package = "godot", version = "=0.5.5", features = ["api-4-7"] }
+godot_api = { package = "godot", git = "https://github.com/godot-rust/gdext", rev = "0d0db0ac0a22dd34a606241f76e3b1ffa64709e9", features = ["api-4-8"] }
 client = { path = "../client" }
 domain = { path = "../domain" }
 protocol = { path = "../protocol" }

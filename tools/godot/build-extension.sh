@@ -126,7 +126,7 @@ if [[ "${verify}" == "true" ]]; then
   }
   editor_exit_args=(--quit)
   if [[ "${target}" == x86_64-unknown-linux-gnu ]]; then
-    # Godot 4.7.2 can execute deferred EditorHelp extension documentation after
+    # Godot 4.8 can execute deferred EditorHelp extension documentation after
     # cleanup_doc has freed it during immediate cold editor exit. Let the editor
     # finish initialization before requesting its bounded, normal shutdown.
     editor_exit_args=(--quit-after 120)
