@@ -336,3 +336,88 @@ fn bow_crafts_in_standard_and_mirrored_workbench_grid_and_rejects_personal_grid(
     assert!(match_grid_any(2, &standard).is_none());
     assert!(match_grid_any(2, &mirrored).is_none());
 }
+
+#[test]
+fn shovels_and_shears_craft_in_expected_grids() {
+    let shovels = [
+        (ITEM_COBBLESTONE, ITEM_STONE_SHOVEL, 131),
+        (ITEM_STONE, ITEM_STONE_SHOVEL, 131),
+        (ITEM_IRON_INGOT, ITEM_IRON_SHOVEL, 250),
+    ];
+    for (head, item, durability) in shovels {
+        let grid = [
+            stack(head, 1),
+            ItemStack::default(),
+            ItemStack::default(),
+            stack(ITEM_STICK, 1),
+            ItemStack::default(),
+            ItemStack::default(),
+            stack(ITEM_STICK, 1),
+            ItemStack::default(),
+            ItemStack::default(),
+        ];
+        assert!(match_grid_any(2, &grid).is_none());
+        let (consumed, output) = consume_grid_any(3, &grid).expect("1x3 shovel crafts in 3x3");
+        assert_eq!(
+            output,
+            ItemStack {
+                item,
+                count: 1,
+                durability,
+            }
+        );
+        assert_eq!(consumed, [ItemStack::default(); CRAFTING_GRID_SLOTS]);
+    }
+
+    let expected_shears = ItemStack {
+        item: ITEM_SHEARS,
+        count: 1,
+        durability: 238,
+    };
+    let shears_patterns = [
+        [
+            ItemStack::default(),
+            stack(ITEM_IRON_INGOT, 1),
+            stack(ITEM_IRON_INGOT, 1),
+            ItemStack::default(),
+            ItemStack::default(),
+            ItemStack::default(),
+            ItemStack::default(),
+            ItemStack::default(),
+            ItemStack::default(),
+        ],
+        [
+            stack(ITEM_IRON_INGOT, 1),
+            ItemStack::default(),
+            ItemStack::default(),
+            stack(ITEM_IRON_INGOT, 1),
+            ItemStack::default(),
+            ItemStack::default(),
+            ItemStack::default(),
+            ItemStack::default(),
+            ItemStack::default(),
+        ],
+    ];
+    for (idx, pattern) in shears_patterns.into_iter().enumerate() {
+        let (consumed_2x2, output_2x2) =
+            consume_grid_any(2, &pattern).expect("shears diagonal crafts in 2x2");
+        assert_eq!(output_2x2, expected_shears, "pattern {idx} in 2x2");
+        assert_eq!(consumed_2x2, [ItemStack::default(); CRAFTING_GRID_SLOTS]);
+
+        let workbench_grid = [
+            pattern[0],
+            pattern[1],
+            ItemStack::default(),
+            pattern[2],
+            pattern[3],
+            ItemStack::default(),
+            ItemStack::default(),
+            ItemStack::default(),
+            ItemStack::default(),
+        ];
+        let (consumed_3x3, output_3x3) =
+            consume_grid_any(3, &workbench_grid).expect("shears diagonal crafts in 3x3");
+        assert_eq!(output_3x3, expected_shears, "pattern {idx} in 3x3");
+        assert_eq!(consumed_3x3, [ItemStack::default(); CRAFTING_GRID_SLOTS]);
+    }
+}
