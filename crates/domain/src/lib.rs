@@ -20,6 +20,7 @@
 #![deny(unsafe_code)]
 
 pub mod blocks;
+pub mod combat;
 mod event;
 mod identity;
 mod input;

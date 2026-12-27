@@ -57,6 +57,8 @@ fn make_frame(
         hunger: 20,
         saturation_zero: false,
         armor_points: 0,
+        attack_ticker: 32,
+        freeze_ticks: 0,
     })
     .unwrap();
     let world_ui = WorldUiRecord::try_new(header(), WorldUiView::Survival(survival)).unwrap();

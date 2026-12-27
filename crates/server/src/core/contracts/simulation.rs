@@ -162,7 +162,7 @@ pub struct CombatRuntime {
 }
 
 impl CombatRuntime {
-    pub const MAX_ATTACK_TICKER: u32 = 32;
+    pub const MAX_ATTACK_TICKER: u32 = domain::combat::MAX_ATTACK_TICKER as u32;
 
     pub const fn charged(item: u16) -> Self {
         Self {

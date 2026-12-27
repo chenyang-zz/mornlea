@@ -9,6 +9,7 @@ use godot::prelude::*;
 
 use crate::features::camera::extract_camera_pose;
 use crate::features::{format_player_uuid, frame_admitted};
+use crate::hud::attack::ray_hits_aabb_within;
 
 pub(crate) mod companions;
 pub(crate) mod drops;
@@ -65,6 +66,28 @@ impl EntityPresentationState {
 
     pub(crate) fn viewer_dimension(&self) -> Option<i64> {
         self.viewer_dimension
+    }
+
+    pub(crate) fn has_living_target_along_ray(
+        &self,
+        eye: [f32; 3],
+        dir: [f32; 3],
+        max_dist: f32,
+    ) -> bool {
+        let Some(dim) = self.viewer_dimension else {
+            return false;
+        };
+        let hits = |pos, hw, h| ray_hits_aabb_within(eye, dir, pos, hw, h, max_dist).is_some();
+        self.mobs.hostiles().iter().any(|(_, e)| {
+            e.dimension == dim
+                && e.health > 0
+                && hits(e.pose.current_pos, 0.3, e.archetype.height())
+        }) || self.mobs.passives().iter().any(|(_, e)| {
+            e.dimension == dim && e.health != Some(0) && hits(e.pose.current_pos, 0.45, 1.4)
+        }) || self
+            .remote_tracks
+            .values()
+            .any(|t| t.dimension == dim && hits(t.pose.current_pos, 0.3, 1.8))
     }
 
     pub(crate) fn apply_frame(&mut self, frame: &PresentationFrame) -> Result<(), String> {
@@ -355,5 +378,14 @@ impl MornleaEntityPresentation {
             visuals.sync(&self.state);
         }
         result
+    }
+
+    pub(crate) fn has_living_target_along_ray(
+        &self,
+        eye: [f32; 3],
+        dir: [f32; 3],
+        max_dist: f32,
+    ) -> bool {
+        self.active && self.state.has_living_target_along_ray(eye, dir, max_dist)
     }
 }

@@ -158,6 +158,8 @@ fn survival() -> SurvivalState {
         hunger: 20,
         saturation_zero: false,
         armor_points: 0,
+        attack_ticker: 32,
+        freeze_ticks: 0,
     })
     .unwrap()
 }

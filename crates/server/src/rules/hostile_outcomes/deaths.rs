@@ -202,6 +202,8 @@ pub(super) fn settle_player_death(
         hunger: domain::survival::MAX_HUNGER,
         saturation_zero: false,
         armor_points: inventory::armor_points(&after.armor),
+        attack_ticker: domain::combat::MAX_ATTACK_TICKER,
+        freeze_ticks: 0,
     })
     .map_err(|_| REFUSAL)?;
     let mut body = save;

@@ -153,6 +153,8 @@ fn player_state() -> PlayerState {
             hunger: 20,
             saturation_zero: false,
             armor_points: 0,
+            attack_ticker: 32,
+            freeze_ticks: 0,
         })
         .expect("the scalars are inside their maxima"),
         world: WorldState::try_new(WorldStateParts {

@@ -161,6 +161,8 @@ fn player_actor(session: SessionKey, position: [f32; 3], yaw: f32, pitch: f32) -
             hunger: 20,
             saturation_zero: false,
             armor_points: 0,
+            attack_ticker: 32,
+            freeze_ticks: 0,
         })
         .unwrap(),
         ActorBody::Player(PlayerSave {

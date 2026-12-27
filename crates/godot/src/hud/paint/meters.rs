@@ -3,9 +3,9 @@ mod state;
 use super::{Painter, WIDTH, atlas, rect};
 use crate::hud::model::Survival;
 use godot::prelude::*;
-use state::{Bubble, Bubbles, Frame, HeartKind, Mount};
+use state::{Bubble, Bubbles, Frame, Mount};
 
-pub(in crate::hud) use state::{BubblePop, Pulse, Vitals};
+pub(in crate::hud) use state::{BubblePop, HeartKind, Pulse, Vitals};
 
 const BASE: f32 = -17.;
 const ROW: f32 = 10.;

@@ -72,6 +72,8 @@ impl<'a> TickContext<'a> {
             oxygen: actor.survival.oxygen(),
             saturation_zero: food.saturation == 0.0,
             armor_points: actor.survival.armor_points(),
+            attack_ticker: actor.survival.attack_ticker(),
+            freeze_ticks: actor.survival.freeze_ticks(),
         })
         .map_err(|_| ServerError::Internal {
             invariant: "source player action cost survival",

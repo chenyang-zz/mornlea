@@ -2259,11 +2259,13 @@ fn player_state_round_trip_preserves_golden_bytes() {
         0,
         0,
         0,
+        0,
+        0,
     )
     .expect("active player state");
     let payload = active.encode().expect("encode active");
     assert_eq!(protocol::PlayerState::PACKET_ID, 3);
-    assert_eq!(payload.len(), 98);
+    assert_eq!(payload.len(), 100);
     assert_eq!(&payload[52..56], &[0x00, 0x00, 0x00, 0x01]);
     assert_eq!(&payload[56..60], &[0x01, 0x00, 0x00, 0x00]);
     assert_eq!(&payload[60..64], &[0x02, 0x00, 0x00, 0x00]);
@@ -2309,10 +2311,12 @@ fn player_state_round_trip_preserves_golden_bytes() {
         0,
         0,
         0,
+        0,
+        0,
     )
     .expect("drowned player state");
     let payload = drowned.encode().expect("encode drowned");
-    assert_eq!(payload.len(), 98);
+    assert_eq!(payload.len(), 100);
     assert_eq!(&payload[74..76], &[0x01, 0x01]);
     assert_eq!(&payload[78..80], &[0x01, 0x01]);
     assert_eq!(
@@ -2351,11 +2355,15 @@ fn player_state_round_trip_preserves_golden_bytes() {
         0,
         0,
         5,
+        32,
+        140,
     )
     .expect("seasonal player state");
     let payload = seasonal.encode().expect("encode seasonal");
-    assert_eq!(payload.len(), 98);
+    assert_eq!(payload.len(), 100);
     assert_eq!(payload[97], 5);
+    assert_eq!(payload[98], 32);
+    assert_eq!(payload[99], 140);
     assert_eq!(payload[76], 12);
     assert_eq!(payload[88], protocol::WEATHER_RAIN);
     assert_eq!(payload[89], protocol::SEASON_AUTUMN);
@@ -2401,6 +2409,8 @@ fn player_state_rejects_out_of_range_fields_and_malformed_payload() {
         0,
         0,
         0,
+        32,
+        140,
     )
     .expect("active player state");
 
@@ -2418,6 +2428,10 @@ fn player_state_rejects_out_of_range_fields_and_malformed_payload() {
     bad_season.season = 4;
     let mut bad_armor = active.clone();
     bad_armor.armor_points = 21;
+    let mut bad_attack_ticker = active.clone();
+    bad_attack_ticker.attack_ticker = 33;
+    let mut bad_freeze_ticks = active.clone();
+    bad_freeze_ticks.freeze_ticks = 141;
     let mut bad_position = active.clone();
     bad_position.position = [f32::NAN, 0.0, 0.0];
     let mut bad_yaw = active.clone();
@@ -2430,6 +2444,8 @@ fn player_state_rejects_out_of_range_fields_and_malformed_payload() {
         bad_weather,
         bad_season,
         bad_armor,
+        bad_attack_ticker,
+        bad_freeze_ticks,
         bad_position,
         bad_yaw,
     ] {

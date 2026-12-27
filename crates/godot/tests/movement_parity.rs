@@ -78,6 +78,8 @@ fn player_record(
             hunger: 20,
             saturation_zero: false,
             armor_points: 0,
+            attack_ticker: 32,
+            freeze_ticks: 0,
         })
         .expect("survival"),
         ActorBody::Player(PlayerSave {
@@ -198,6 +200,8 @@ fn initial_player_state(position: [f32; 3], velocity: [f32; 3], on_ground: bool)
             hunger: 20,
             saturation_zero: false,
             armor_points: 0,
+            attack_ticker: 32,
+            freeze_ticks: 0,
         })
         .expect("survival"),
         world: WorldState::try_new(WorldStateParts {

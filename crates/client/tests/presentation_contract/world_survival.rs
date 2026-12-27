@@ -47,6 +47,8 @@ fn survival(
         hunger,
         saturation_zero,
         armor_points,
+        attack_ticker: 32,
+        freeze_ticks: 0,
     })
     .expect("checked survival fixture")
 }
@@ -290,6 +292,8 @@ fn bounds_admit_maxima_and_zeros_and_reject_plus_one() {
             hunger: 20,
             saturation_zero: false,
             armor_points: 20,
+            attack_ticker: 32,
+            freeze_ticks: 0,
         }),
         Err(DomainError::InvalidSurvivalValue),
         "health plus-one at 21 rejects typed"
@@ -301,6 +305,8 @@ fn bounds_admit_maxima_and_zeros_and_reject_plus_one() {
             hunger: 21,
             saturation_zero: false,
             armor_points: 20,
+            attack_ticker: 32,
+            freeze_ticks: 0,
         }),
         Err(DomainError::InvalidSurvivalValue),
         "hunger plus-one at 21 rejects typed"
@@ -312,6 +318,8 @@ fn bounds_admit_maxima_and_zeros_and_reject_plus_one() {
             hunger: 20,
             saturation_zero: false,
             armor_points: 21,
+            attack_ticker: 32,
+            freeze_ticks: 0,
         }),
         Err(DomainError::InvalidSurvivalValue),
         "armor plus-one at 21 rejects typed"
@@ -323,13 +331,59 @@ fn bounds_admit_maxima_and_zeros_and_reject_plus_one() {
             hunger: 20,
             saturation_zero: false,
             armor_points: 20,
+            attack_ticker: 32,
+            freeze_ticks: 0,
         }),
         Err(DomainError::InvalidSurvivalValue),
         "oxygen plus-one at 301 rejects typed"
     );
+    assert_eq!(
+        SurvivalState::try_new(SurvivalStateParts {
+            health: 20,
+            oxygen: 300,
+            hunger: 20,
+            saturation_zero: false,
+            armor_points: 20,
+            attack_ticker: 33,
+            freeze_ticks: 0,
+        }),
+        Err(DomainError::InvalidSurvivalValue),
+        "attack_ticker plus-one at 33 rejects typed"
+    );
+    assert_eq!(
+        SurvivalState::try_new(SurvivalStateParts {
+            health: 20,
+            oxygen: 300,
+            hunger: 20,
+            saturation_zero: false,
+            armor_points: 20,
+            attack_ticker: 32,
+            freeze_ticks: 141,
+        }),
+        Err(DomainError::InvalidSurvivalValue),
+        "freeze_ticks plus-one at 141 rejects typed"
+    );
 
-    let maxima = survival(20, 300, 20, true, 20);
-    let zeros = survival(0, 0, 0, true, 0);
+    let maxima = SurvivalState::try_new(SurvivalStateParts {
+        health: 20,
+        oxygen: 300,
+        hunger: 20,
+        saturation_zero: true,
+        armor_points: 20,
+        attack_ticker: 32,
+        freeze_ticks: 140,
+    })
+    .unwrap();
+    let zeros = SurvivalState::try_new(SurvivalStateParts {
+        health: 0,
+        oxygen: 0,
+        hunger: 0,
+        saturation_zero: true,
+        armor_points: 0,
+        attack_ticker: 0,
+        freeze_ticks: 0,
+    })
+    .unwrap();
     let mut provider = admitted_mirror(EPOCH);
     commit(&mut provider, player_event(7, maxima));
     let mut observations = provider.observations().to_vec();
@@ -359,6 +413,8 @@ fn bounds_admit_maxima_and_zeros_and_reject_plus_one() {
     assert_eq!(full.hunger(), 20, "the hunger maximum");
     assert_eq!(full.armor_points(), 20, "the armor maximum");
     assert_eq!(full.oxygen(), 300, "the oxygen maximum");
+    assert_eq!(full.attack_ticker(), 32, "the attack_ticker maximum");
+    assert_eq!(full.freeze_ticks(), 140, "the freeze_ticks maximum");
     assert!(full.saturation_zero(), "the hint carries true verbatim");
     let empty = survival_view(&records[1]);
     assert_eq!(empty, zeros, "the legal zero values project exactly");
@@ -366,6 +422,8 @@ fn bounds_admit_maxima_and_zeros_and_reject_plus_one() {
     assert_eq!(empty.oxygen(), 0);
     assert_eq!(empty.hunger(), 0);
     assert_eq!(empty.armor_points(), 0);
+    assert_eq!(empty.attack_ticker(), 0);
+    assert_eq!(empty.freeze_ticks(), 0);
     assert_eq!(
         records[1].record().header().source_tick(),
         Some(0),

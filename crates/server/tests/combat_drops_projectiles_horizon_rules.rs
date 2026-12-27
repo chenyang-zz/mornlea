@@ -82,6 +82,8 @@ fn survival(health: u8, armor_points: u8) -> SurvivalState {
         hunger: 20,
         saturation_zero: false,
         armor_points,
+        attack_ticker: 32,
+        freeze_ticks: 0,
     })
     .expect("survival")
 }

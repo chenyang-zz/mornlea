@@ -138,6 +138,8 @@ fn player(session: SessionKey) -> ActorRecord {
             hunger: 20,
             saturation_zero: false,
             armor_points: 0,
+            attack_ticker: 32,
+            freeze_ticks: 0,
         })
         .expect("survival"),
         ActorBody::Player(PlayerSave {
@@ -183,6 +185,8 @@ fn hostile(id: u64, x: f32, dimension: Dimension, lifecycle: ActorLifecycle) -> 
             hunger: 20,
             saturation_zero: false,
             armor_points: 0,
+            attack_ticker: 32,
+            freeze_ticks: 0,
         })
         .expect("survival"),
         ActorBody::Hostile(storage::HostileMob {
@@ -240,6 +244,8 @@ fn passive(id: u64, x: f32) -> ActorRecord {
             hunger: 20,
             saturation_zero: false,
             armor_points: 0,
+            attack_ticker: 32,
+            freeze_ticks: 0,
         })
         .expect("survival"),
         ActorBody::Passive(storage::PassiveMob {
@@ -298,6 +304,8 @@ fn wounded(mut actor: ActorRecord, health: u8) -> ActorRecord {
         hunger: actor.survival.hunger(),
         saturation_zero: actor.survival.saturation_zero(),
         armor_points: actor.survival.armor_points(),
+        attack_ticker: 32,
+        freeze_ticks: 0,
     })
     .expect("wounded survival");
     match &mut actor.body {

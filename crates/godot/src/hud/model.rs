@@ -49,8 +49,8 @@ pub(crate) struct Hotbar {
     pub slots: [ItemStack; HOTBAR_SLOTS],
 }
 
-#[derive(Default, Clone, Copy, PartialEq, Eq)]
-pub(super) enum Indicator {
+#[derive(Default, Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Indicator {
     #[default]
     Crosshair,
     Bar,

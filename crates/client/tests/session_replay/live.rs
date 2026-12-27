@@ -193,6 +193,8 @@ fn authority(tick: u64, ack: u64, dimension: Dimension) -> ServerPacket {
             0,
             0,
             0,
+            0,
+            0,
         )
         .unwrap(),
     )

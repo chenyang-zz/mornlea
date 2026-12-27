@@ -1,7 +1,11 @@
 pub(crate) mod atlas;
+pub(crate) mod attack;
 pub(crate) mod model;
 mod paint;
 mod selection;
+pub(crate) mod settings;
+#[cfg(test)]
+mod tests;
 
 use domain::items::HOTBAR_SLOTS;
 use domain::survival::MAX_AIR_SUPPLY;
@@ -12,15 +16,37 @@ use godot::classes::{
 use godot::global::{Key, MouseButton};
 use godot::obj::EngineEnum;
 use godot::prelude::*;
-use model::{Effects, Hud};
-use paint::context::Mode;
+use model::{Effects, Hud, Indicator};
+use paint::{context::Mode, meters::HeartKind};
 use selection::Selection;
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct LiveHudExtras {
     pub third_person: bool,
     pub hide_hud: bool,
     pub underwater: bool,
+    pub attack: Option<f32>,
+    pub attack_delay: f32,
+    pub living_target: bool,
+    pub indicator: Indicator,
+    pub gui_scale: u8,
+    pub frozen: bool,
+}
+
+impl Default for LiveHudExtras {
+    fn default() -> Self {
+        Self {
+            third_person: false,
+            hide_hud: false,
+            underwater: false,
+            attack: None,
+            attack_delay: 0.0,
+            living_target: false,
+            indicator: Indicator::Crosshair,
+            gui_scale: 0,
+            frozen: false,
+        }
+    }
 }
 
 const MAX_AIR: u16 = MAX_AIR_SUPPLY as u16;
@@ -71,6 +97,16 @@ fn apply_live_patch(
         next.extras.third_person = live.third_person;
         next.extras.hide_hud = live.hide_hud;
         next.extras.underwater = live.underwater;
+        next.extras.attack = live.attack;
+        next.extras.attack_delay = live.attack_delay;
+        next.extras.living_target = live.living_target;
+        next.extras.indicator = live.indicator;
+        next.extras.gui_scale = live.gui_scale;
+        next.vitals.heart = if live.frozen {
+            HeartKind::Frozen
+        } else {
+            HeartKind::Normal
+        };
     }
     if let Some(s) = next.survival
         && (s.health > next.vitals.max_health
@@ -410,87 +446,5 @@ impl MornleaHud {
         self.base_mut().set_process(animate);
         self.base_mut().set_process_unhandled_input(listen);
         self.base_mut().queue_redraw();
-    }
-}
-
-#[cfg(test)]
-#[derive(Default)]
-pub(crate) struct HudModelHarness {
-    view: Hud,
-    effects: Effects,
-}
-
-#[cfg(test)]
-impl HudModelHarness {
-    pub(crate) fn apply(
-        &mut self,
-        inventory: Option<Option<model::Hotbar>>,
-        survival: Option<Option<model::Survival>>,
-        extras: Option<LiveHudExtras>,
-    ) -> Result<Option<(f32, f32)>, ()> {
-        let next = apply_live_patch(self.view, inventory, survival, extras).ok_or(())?;
-        let pop = if self.view != next {
-            let pop = self.effects.transition(&self.view, &next);
-            self.view = next;
-            pop.map(|sound| (sound.volume, sound.pitch))
-        } else {
-            None
-        };
-        Ok(pop)
-    }
-
-    pub(crate) fn live_extras(&self) -> LiveHudExtras {
-        LiveHudExtras {
-            third_person: self.view.extras.third_person,
-            hide_hud: self.view.extras.hide_hud,
-            underwater: self.view.extras.underwater,
-        }
-    }
-
-    pub(crate) fn effects_active(&self) -> bool {
-        self.effects.active()
-    }
-}
-
-#[cfg(test)]
-pub(crate) fn test_survival(oxygen: u16) -> model::Survival {
-    model::Survival {
-        health: 20,
-        hunger: 20,
-        oxygen,
-        armor: 0,
-        saturation_zero: false,
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn live_patch_applies_extras_and_rejects_out_of_range_survival() {
-        let mut hud = HudModelHarness::default();
-        let uw = LiveHudExtras {
-            underwater: true,
-            ..Default::default()
-        };
-        assert_eq!(
-            hud.apply(None, Some(Some(test_survival(300))), None),
-            Ok(None)
-        );
-        assert!(
-            hud.apply(None, Some(Some(test_survival(271))), Some(uw))
-                .unwrap()
-                .is_some()
-        );
-        assert!(
-            hud.apply(
-                None,
-                Some(Some(test_survival(301))),
-                Some(LiveHudExtras::default())
-            )
-            .is_err()
-        );
-        assert_eq!(hud.live_extras(), uw);
     }
 }

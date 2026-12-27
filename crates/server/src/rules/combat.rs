@@ -1,15 +1,14 @@
-use domain::items::{
-    ITEM_IRON_HOE, ITEM_IRON_PICKAXE, ITEM_IRON_SHOVEL, ITEM_IRON_SWORD, ITEM_STONE_HOE,
-    ITEM_STONE_PICKAXE, ITEM_STONE_SHOVEL, ITEM_STONE_SWORD, ITEM_WOODEN_SWORD,
-};
-
 use crate::core::interaction::look_direction;
 use crate::rules::player_survival::SurvivalDifficulty;
+
+pub use domain::combat::{
+    BASE_ATTACK_SPEED, MAX_ATTACK_TICKER, WeaponStats, attack_strength_delay,
+    attack_strength_scale, weapon_stats,
+};
 
 pub const INVULNERABLE_DURATION: u32 = 20;
 pub const INVULNERABLE_HALF: u32 = 10;
 
-pub const BASE_ATTACK_SPEED: f64 = 4.0;
 pub const ATTACKER_SLOWDOWN: f32 = 0.6;
 pub const BASE_KNOCKBACK: f32 = 0.4;
 pub const SPRINT_KNOCKBACK_BONUS: f32 = 0.5;
@@ -39,13 +38,6 @@ pub const PICKUP_INFLATE_Y: f32 = 0.5;
 pub const PLAYER_HALF_WIDTH: f32 = 0.3;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct WeaponStats {
-    pub damage: f32,
-    pub attack_speed: f64,
-    pub durability_wear: u16,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct HurtGate {
     pub damage: f32,
     pub fresh: bool,
@@ -53,66 +45,13 @@ pub struct HurtGate {
     pub next_last_hurt: f32,
 }
 
-pub fn weapon_stats(item: u16) -> WeaponStats {
-    match item {
-        ITEM_WOODEN_SWORD => WeaponStats {
-            damage: 4.0,
-            attack_speed: 1.6,
-            durability_wear: 1,
-        },
-        ITEM_STONE_SWORD => WeaponStats {
-            damage: 5.0,
-            attack_speed: 1.6,
-            durability_wear: 1,
-        },
-        ITEM_IRON_SWORD => WeaponStats {
-            damage: 6.0,
-            attack_speed: 1.6,
-            durability_wear: 1,
-        },
-        ITEM_STONE_PICKAXE => WeaponStats {
-            damage: 3.0,
-            attack_speed: 1.2,
-            durability_wear: 2,
-        },
-        ITEM_IRON_PICKAXE => WeaponStats {
-            damage: 4.0,
-            attack_speed: 1.2,
-            durability_wear: 2,
-        },
-        ITEM_STONE_HOE => WeaponStats {
-            damage: 1.0,
-            attack_speed: 2.0,
-            durability_wear: 2,
-        },
-        ITEM_IRON_HOE => WeaponStats {
-            damage: 1.0,
-            attack_speed: 3.0,
-            durability_wear: 2,
-        },
-        ITEM_STONE_SHOVEL => WeaponStats {
-            damage: 3.5,
-            attack_speed: 1.0,
-            durability_wear: 2,
-        },
-        ITEM_IRON_SHOVEL => WeaponStats {
-            damage: 4.5,
-            attack_speed: 1.0,
-            durability_wear: 2,
-        },
-        _ => WeaponStats {
-            damage: 1.0,
-            attack_speed: BASE_ATTACK_SPEED,
-            durability_wear: 0,
-        },
-    }
-}
-
 pub fn broken_weapon_item(item: u16) -> Option<u16> {
     use domain::items::{
         ITEM_BROKEN_IRON_HOE, ITEM_BROKEN_IRON_PICKAXE, ITEM_BROKEN_IRON_SHOVEL,
         ITEM_BROKEN_IRON_SWORD, ITEM_BROKEN_STONE_HOE, ITEM_BROKEN_STONE_PICKAXE,
-        ITEM_BROKEN_STONE_SHOVEL, ITEM_BROKEN_STONE_SWORD, ITEM_BROKEN_WOODEN_SWORD,
+        ITEM_BROKEN_STONE_SHOVEL, ITEM_BROKEN_STONE_SWORD, ITEM_BROKEN_WOODEN_SWORD, ITEM_IRON_HOE,
+        ITEM_IRON_PICKAXE, ITEM_IRON_SHOVEL, ITEM_IRON_SWORD, ITEM_STONE_HOE, ITEM_STONE_PICKAXE,
+        ITEM_STONE_SHOVEL, ITEM_STONE_SWORD, ITEM_WOODEN_SWORD,
     };
     match item {
         ITEM_WOODEN_SWORD => Some(ITEM_BROKEN_WOODEN_SWORD),
@@ -126,14 +65,6 @@ pub fn broken_weapon_item(item: u16) -> Option<u16> {
         ITEM_IRON_SHOVEL => Some(ITEM_BROKEN_IRON_SHOVEL),
         _ => None,
     }
-}
-
-pub fn attack_strength_delay(attack_speed: f64) -> f32 {
-    (1.0 / attack_speed * 20.0) as f32
-}
-
-pub fn attack_strength_scale(ticker: u32, partial: f32, attack_speed: f64) -> f32 {
-    ((ticker as f32 + partial) / attack_strength_delay(attack_speed)).clamp(0.0, 1.0)
 }
 
 pub fn scaled_melee_damage(base: f32, strength: f32) -> f32 {

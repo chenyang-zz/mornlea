@@ -37,6 +37,8 @@ pub(crate) fn begin_reset(
         hunger: actor.survival.hunger(),
         saturation_zero: actor.survival.saturation_zero(),
         armor_points: actor.survival.armor_points(),
+        attack_ticker: actor.survival.attack_ticker(),
+        freeze_ticks: 0,
     })
     .map_err(|_| ServerError::Internal {
         invariant: "source player reset",
@@ -223,6 +225,8 @@ mod tests {
             hunger,
             saturation_zero: false,
             armor_points: 4,
+            attack_ticker: 32,
+            freeze_ticks: 0,
         })
         .unwrap()
     }

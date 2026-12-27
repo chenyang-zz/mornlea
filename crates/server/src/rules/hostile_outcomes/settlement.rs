@@ -343,6 +343,8 @@ pub(super) fn settle_intent(
                 hunger: food.food,
                 saturation_zero: food.saturation == 0.0,
                 armor_points: attacker.survival.armor_points(),
+                attack_ticker: attacker.survival.attack_ticker(),
+                freeze_ticks: attacker.survival.freeze_ticks(),
             })
             .map_err(|_| ServerError::Internal {
                 invariant: "combat exhaustion",
@@ -427,6 +429,8 @@ pub(super) fn survival(
         hunger: previous.hunger(),
         saturation_zero: previous.saturation_zero(),
         armor_points,
+        attack_ticker: previous.attack_ticker(),
+        freeze_ticks: previous.freeze_ticks(),
     })
     .map_err(|_| ServerError::Internal {
         invariant: "combat survival",

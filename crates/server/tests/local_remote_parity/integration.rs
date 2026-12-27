@@ -1587,6 +1587,8 @@ fn survival() -> SurvivalState {
         hunger: 20,
         saturation_zero: false,
         armor_points: 0,
+        attack_ticker: 32,
+        freeze_ticks: 0,
     })
     .unwrap()
 }
@@ -1669,6 +1671,8 @@ fn passive_actor(id: u64, position: [f32; 3]) -> ActorRecord {
             hunger: 20,
             saturation_zero: false,
             armor_points: 0,
+            attack_ticker: 32,
+            freeze_ticks: 0,
         })
         .unwrap(),
         ActorBody::Passive(PassiveMob {

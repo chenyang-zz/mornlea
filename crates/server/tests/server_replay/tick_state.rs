@@ -133,6 +133,8 @@ fn expected_actor(session: SessionKey, save: &PlayerSave) -> ActorRecord {
             hunger: save.hunger,
             saturation_zero: false,
             armor_points: server::rules::inventory::armor_points(&save.armor),
+            attack_ticker: 32,
+            freeze_ticks: 0,
         })
         .unwrap(),
         ActorBody::Player(save.clone()),
@@ -686,6 +688,8 @@ fn hostile_actor(id: u64, position: [f32; 3]) -> ActorRecord {
             hunger: 20,
             saturation_zero: false,
             armor_points: 0,
+            attack_ticker: 32,
+            freeze_ticks: 0,
         })
         .unwrap(),
         ActorBody::Hostile(storage::HostileMob {
@@ -1274,6 +1278,8 @@ fn live_reset_keeps_physics_lanes_while_regen_and_actions_advance() {
         hunger: 17,
         saturation_zero: false,
         armor_points: 0,
+        attack_ticker: 32,
+        freeze_ticks: 0,
     })
     .unwrap();
     let key = actor.key;

@@ -27,6 +27,8 @@ pub(super) fn settle_death(
         oxygen: MAX_AIR_SUPPLY as u16,
         saturation_zero: false,
         armor_points: record.survival.armor_points(),
+        attack_ticker: domain::combat::MAX_ATTACK_TICKER,
+        freeze_ticks: 0,
     })
     .map_err(|_| ServerError::Internal {
         invariant: "player survival staging",

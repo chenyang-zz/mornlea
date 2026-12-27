@@ -245,6 +245,8 @@ fn runtimeless_admission_resets_tracker_and_keeps_pending() {
             hunger: 20,
             saturation_zero: false,
             armor_points: 0,
+            attack_ticker: 32,
+            freeze_ticks: 0,
         })
         .unwrap(),
         ActorBody::Passive(PassiveMob {

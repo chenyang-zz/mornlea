@@ -952,6 +952,8 @@ fn player_state(tick: u64) -> ServerPacket {
             0,
             0,
             0,
+            0,
+            0,
         )
         .expect("player state"),
     )

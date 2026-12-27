@@ -5,7 +5,9 @@ use godot::prelude::*;
 
 use crate::abi::boundary::CoreTokenValue;
 use crate::bridge::MornleaClientBridge;
+use crate::features::entities::MornleaEntityPresentation;
 use crate::features::frame_admitted;
+use crate::hud::settings::{self as hud_settings, HudSettings};
 
 use super::catalog::{RUST_STEP_MESSAGE_BUDGET, next_mesh_budget};
 use super::feature_host::{MornleaFeatureHost, error_label};
@@ -35,6 +37,15 @@ fn terminal_disconnect_reason(reason: &CloseReason) -> String {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
+pub(crate) struct HostHudSignals {
+    pub blocks_hotbar: bool,
+    pub third_person: bool,
+    pub hide_hud: bool,
+    pub living_target: bool,
+    pub settings: HudSettings,
+}
+
 impl MornleaFeatureHost {
     pub(crate) fn hud_hidden(&self) -> bool {
         self.hud_hidden
@@ -45,11 +56,49 @@ impl MornleaFeatureHost {
         self.hud_hidden
     }
 
-    pub(crate) fn third_person(&self) -> bool {
-        self.instances.iter().any(|(_, instance)| match instance {
-            super::mounted::MountedFeature::PlayerView(pv) => pv.bind().is_third_person(),
+    pub(crate) fn hud_settings(&self) -> HudSettings {
+        hud_settings::current()
+    }
+
+    pub(crate) fn cycle_hud_scale(&mut self) -> HudSettings {
+        hud_settings::cycle_gui_scale()
+    }
+
+    pub(crate) fn cycle_attack_indicator(&mut self) -> HudSettings {
+        hud_settings::cycle_indicator()
+    }
+
+    pub(crate) fn live_hud_signals(&self) -> HostHudSignals {
+        let mut third_person = false;
+        let mut melee_ray = None;
+        let mut entities = None;
+        for (_, instance) in &self.instances {
+            match instance {
+                super::mounted::MountedFeature::PlayerView(pv) => {
+                    let guard = pv.bind();
+                    third_person = guard.is_third_person();
+                    melee_ray = guard.live_melee_ray();
+                }
+                super::mounted::MountedFeature::Actors(actors) => {
+                    entities =
+                        actors.try_get_node_as::<MornleaEntityPresentation>("EntityPresentation");
+                }
+                _ => {}
+            }
+        }
+        let living_target = match (melee_ray, entities) {
+            (Some((eye, dir, max_dist)), Some(entities)) => entities
+                .bind()
+                .has_living_target_along_ray(eye, dir, max_dist),
             _ => false,
-        })
+        };
+        HostHudSignals {
+            blocks_hotbar: self.ui_mode.blocks_hud_hotbar(),
+            third_person,
+            hide_hud: self.hud_hidden,
+            living_target,
+            settings: hud_settings::current(),
+        }
     }
 
     pub(super) fn dispatch_tick(&mut self) {

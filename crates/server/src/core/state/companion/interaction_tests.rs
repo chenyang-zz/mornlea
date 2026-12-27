@@ -157,6 +157,8 @@ fn companion_actor(id: CompanionId, position: [f32; 3]) -> ActorRecord {
             hunger: 20,
             saturation_zero: false,
             armor_points: 0,
+            attack_ticker: 32,
+            freeze_ticks: 0,
         })
         .unwrap(),
         ActorBody::Companion(storage::CompanionBody {

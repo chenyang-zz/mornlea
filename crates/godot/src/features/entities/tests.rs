@@ -760,3 +760,85 @@ fn velocity_extrapolation_bounds_drift_during_packet_pauses() {
     assert!(pose.target_pos[0] <= 1.21);
     assert!(pose.current_pos[0] > 1.0 && pose.current_pos[0] <= 1.21);
 }
+
+#[test]
+fn living_target_ray_filters_by_kind_range_occlusion_dimension_and_health() {
+    use crate::hud::attack::{MELEE_REACH, look_direction};
+
+    let (eye, dir) = ([0.5, 65.62, 0.5], look_direction(0.0, 0.0));
+    let mut s = EntityPresentationState::default();
+    let rec = |kind, id, dim: u8, pos: [f64; 3], detail| {
+        ActorRecord::try_new(
+            header(FamilyOperation::Upsert),
+            kind,
+            id,
+            ActorDimension::Known(Dimension::new(dim).unwrap()),
+            Some(pos),
+            Some(0.0),
+            None,
+            None,
+            detail,
+        )
+        .unwrap()
+    };
+    let set = |s: &mut EntityPresentationState, records: &[ActorRecord]| {
+        s.clear();
+        s.viewer_dimension = Some(0);
+        s.apply_actor_records(records).unwrap();
+    };
+    let mob = |id, dim, z, archetype, health| {
+        rec(
+            ActorKind::Hostile,
+            ActorId::Hostile(HostileId::try_new(id).unwrap()),
+            dim,
+            [0.5, 64.0, z],
+            Some(ActorDetail::Hostile { archetype, health }),
+        )
+    };
+    let cow = |id, health| {
+        rec(
+            ActorKind::Passive,
+            ActorId::Passive(PassiveId::try_new(id).unwrap()),
+            0,
+            [0.5, 64.5, -1.8],
+            Some(ActorDetail::Passive {
+                health,
+                despawn_reason: None,
+            }),
+        )
+    };
+
+    set(
+        &mut s,
+        &[
+            mob(1, 0, -2.0, HOSTILE_KIND_NIGHTWALKER, 0),
+            mob(2, 1, -2.0, HOSTILE_KIND_NIGHTWALKER, 20),
+            mob(3, 0, -3.0, HOSTILE_KIND_BONE_THROWER, 20),
+        ],
+    );
+    assert!(!s.has_living_target_along_ray(eye, dir, MELEE_REACH));
+    s.apply_actor_records(&[mob(4, 0, -2.0, HOSTILE_KIND_BONE_THROWER, 12)])
+        .unwrap();
+    assert!(s.has_living_target_along_ray(eye, dir, MELEE_REACH));
+    assert!(!s.has_living_target_along_ray(eye, dir, 1.5));
+
+    set(&mut s, &[cow(10, Some(0))]);
+    assert!(!s.has_living_target_along_ray(eye, dir, MELEE_REACH));
+    s.apply_actor_records(&[cow(11, None)]).unwrap();
+    assert!(s.has_living_target_along_ray(eye, dir, MELEE_REACH));
+
+    let pid = ActorId::RemotePlayer(PlayerId::try_from_bytes(uuid_v4(7)).unwrap());
+    set(
+        &mut s,
+        &[rec(
+            ActorKind::RemotePlayer,
+            pid,
+            0,
+            [0.5, 64.0, -1.5],
+            None,
+        )],
+    );
+    assert!(s.has_living_target_along_ray(eye, dir, MELEE_REACH));
+    s.viewer_dimension = Some(1);
+    assert!(!s.has_living_target_along_ray(eye, dir, MELEE_REACH));
+}

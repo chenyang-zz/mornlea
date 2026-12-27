@@ -127,6 +127,8 @@ fn player_actor(session: SessionKey, tag: u8, position: [f32; 3]) -> ActorRecord
             hunger: 20,
             saturation_zero: false,
             armor_points: 0,
+            attack_ticker: 32,
+            freeze_ticks: 0,
         })
         .expect("survival"),
         ActorBody::Player(body),
@@ -175,6 +177,8 @@ fn hostile_actor(
             hunger: 20,
             saturation_zero: false,
             armor_points: 0,
+            attack_ticker: 32,
+            freeze_ticks: 0,
         })
         .expect("survival"),
         ActorBody::Hostile(body),
@@ -1420,6 +1424,8 @@ fn passive_actor(id: u64, position: [f32; 3], health: f32) -> ActorRecord {
             hunger: 20,
             saturation_zero: false,
             armor_points: 0,
+            attack_ticker: 32,
+            freeze_ticks: 0,
         })
         .expect("survival"),
         ActorBody::Passive(body),

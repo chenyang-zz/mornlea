@@ -867,7 +867,9 @@ fn player_state_fields(state: &protocol::PlayerState) -> serde_json::Value {
         "season_progress": state.season_progress,
         "temperature": state.temperature,
         "armor_points": state.armor_points,
-        "mining_destroy_delay": state.mining_destroy_delay
+        "mining_destroy_delay": state.mining_destroy_delay,
+        "attack_ticker": state.attack_ticker,
+        "freeze_ticks": state.freeze_ticks
     })
 }
 
@@ -2247,6 +2249,8 @@ fn player_state_request(
         0,
         0,
         0,
+        byte_field(case, "attack_ticker"),
+        byte_field(case, "freeze_ticks"),
     )
 }
 

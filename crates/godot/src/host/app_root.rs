@@ -122,6 +122,7 @@ impl INode for MornleaAppRoot {
 
     fn ready(&mut self) {
         let user_dir = PathBuf::from(Os::singleton().get_user_data_dir().to_string());
+        crate::hud::settings::start_saved_settings(user_dir.clone());
         texture_pack::start_saved_selection(user_dir);
         self.base_mut().set_process_input(true);
         let Some(bridge) = self
@@ -222,6 +223,7 @@ impl INode for MornleaAppRoot {
     }
 
     fn process(&mut self, _delta: f64) {
+        crate::hud::settings::poll();
         if let Some(outcome) = texture_pack::poll() {
             self.handle_texture_pack_outcome(outcome);
         }

@@ -210,6 +210,8 @@ fn wire_player_actor(session: SessionKey, tag: u8, name: &str, position: [f32; 3
             hunger: 20,
             saturation_zero: false,
             armor_points: 0,
+            attack_ticker: 32,
+            freeze_ticks: 0,
         })
         .unwrap(),
         ActorBody::Player(save),

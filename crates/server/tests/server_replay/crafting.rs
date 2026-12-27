@@ -596,6 +596,8 @@ fn player_actor(
             hunger: 20,
             saturation_zero: false,
             armor_points: 0,
+            attack_ticker: 32,
+            freeze_ticks: 0,
         })
         .expect("survival"),
         ActorBody::Player(player_body(position)),
@@ -1430,6 +1432,8 @@ fn bench_dimension_move_closes() {
                     hunger: 20,
                     saturation_zero: false,
                     armor_points: 0,
+                    attack_ticker: 32,
+                    freeze_ticks: 0,
                 })
                 .expect("survival"),
                 ActorBody::Player(player_body([0.5, 64.0, 0.5])),

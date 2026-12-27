@@ -87,6 +87,8 @@ impl TryFrom<Event> for ServerPacket {
                     no_jump_delay: state.locomotion().no_jump_delay,
                     sprint_trigger: state.locomotion().sprint_trigger,
                     mining_destroy_delay: destroy_delay,
+                    attack_ticker: state.survival().attack_ticker(),
+                    freeze_ticks: state.survival().freeze_ticks(),
                 };
                 record.validate()?;
                 Ok(ServerPacket::PlayerState(record))

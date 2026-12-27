@@ -188,6 +188,10 @@ const MAX_HUNGER: u8 = 20;
 
 const MAX_ARMOR_POINTS: u8 = 20;
 
+const MAX_ATTACK_TICKER: u8 = domain::combat::MAX_ATTACK_TICKER;
+
+const MAX_FREEZE_TICKS: u8 = domain::survival::MAX_FREEZE_TICKS as u8;
+
 const DAY_LENGTH_TICKS: u16 = 24000;
 
 const WEATHER_THUNDER: u8 = 2;
@@ -225,6 +229,8 @@ struct RawPlayerState {
     season_progress: u8,
     temperature: i8,
     armor_points: u8,
+    attack_ticker: u8,
+    freeze_ticks: u8,
 }
 
 fn parse_player_state(case: &FrozenCase, input: &JsonMap) -> Result<RawPlayerState, DispatchError> {
@@ -255,6 +261,8 @@ fn parse_player_state(case: &FrozenCase, input: &JsonMap) -> Result<RawPlayerSta
         season_progress: required_u8(case, input, "season_progress")?,
         temperature: required_i8(case, input, "temperature")?,
         armor_points: required_u8(case, input, "armor_points")?,
+        attack_ticker: required_u8(case, input, "attack_ticker")?,
+        freeze_ticks: required_u8(case, input, "freeze_ticks")?,
     })
 }
 
@@ -371,6 +379,20 @@ fn player_state_rejection(raw: &RawPlayerState) -> Option<Rejection> {
             error: Some(DomainError::InvalidSurvivalValue),
         });
     }
+    if raw.attack_ticker > MAX_ATTACK_TICKER {
+        return Some(Rejection {
+            category: "invalid-value",
+            rule: "player_state.attack_ticker_range",
+            error: Some(DomainError::InvalidSurvivalValue),
+        });
+    }
+    if raw.freeze_ticks > MAX_FREEZE_TICKS {
+        return Some(Rejection {
+            category: "invalid-value",
+            rule: "player_state.freeze_ticks_range",
+            error: Some(DomainError::InvalidSurvivalValue),
+        });
+    }
     if !raw.mining_active {
         if raw.mining_target != [0, 0, 0]
             || raw.mining_progress != 0
@@ -411,12 +433,16 @@ fn verify_player_state_rejection(
         "player_state.health_range"
         | "player_state.oxygen_range"
         | "player_state.hunger_range"
-        | "player_state.armor_points_range" => SurvivalState::try_new(SurvivalStateParts {
+        | "player_state.armor_points_range"
+        | "player_state.attack_ticker_range"
+        | "player_state.freeze_ticks_range" => SurvivalState::try_new(SurvivalStateParts {
             health: raw.health,
             oxygen: raw.oxygen,
             hunger: raw.hunger,
             saturation_zero: raw.saturation_zero,
             armor_points: raw.armor_points,
+            attack_ticker: raw.attack_ticker,
+            freeze_ticks: raw.freeze_ticks,
         })
         .map(|_| ()),
         "player_state.day_phase_offset_range" => world_state_checked(raw).map(|_| ()),
@@ -500,6 +526,8 @@ fn construct_player_state(
         hunger: raw.hunger,
         saturation_zero: raw.saturation_zero,
         armor_points: raw.armor_points,
+        attack_ticker: raw.attack_ticker,
+        freeze_ticks: raw.freeze_ticks,
     })
     .map_err(conflict)?;
     let world = world_state_checked(raw).map_err(conflict)?;
@@ -591,6 +619,8 @@ fn player_state_projection(raw: &RawPlayerState) -> JsonMap {
     );
     fields.insert("temperature".to_string(), Value::from(raw.temperature));
     fields.insert("armor_points".to_string(), Value::from(raw.armor_points));
+    fields.insert("attack_ticker".to_string(), Value::from(raw.attack_ticker));
+    fields.insert("freeze_ticks".to_string(), Value::from(raw.freeze_ticks));
     fields
 }
 
@@ -688,6 +718,14 @@ fn player_state_fields(state: &PlayerState, raw: &RawPlayerState) -> JsonMap {
     fields.insert(
         "armor_points".to_string(),
         Value::from(survival.armor_points()),
+    );
+    fields.insert(
+        "attack_ticker".to_string(),
+        Value::from(survival.attack_ticker()),
+    );
+    fields.insert(
+        "freeze_ticks".to_string(),
+        Value::from(survival.freeze_ticks()),
     );
     fields
 }

@@ -125,6 +125,8 @@ fn player_actor(
             hunger,
             saturation_zero: false,
             armor_points: 0,
+            attack_ticker: 32,
+            freeze_ticks: 0,
         })
         .expect("survival"),
         ActorBody::Player(body),

@@ -154,6 +154,8 @@ pub(super) fn hostile_burn_distant(ctx: &mut TickContext<'_>) -> Result<PhaseRep
                         hunger: entry.survival.hunger(),
                         saturation_zero: entry.survival.saturation_zero(),
                         armor_points: entry.survival.armor_points(),
+                        attack_ticker: entry.survival.attack_ticker(),
+                        freeze_ticks: entry.survival.freeze_ticks(),
                     })
                     .map_err(|_| ServerError::Internal {
                         invariant: "hostile staging",

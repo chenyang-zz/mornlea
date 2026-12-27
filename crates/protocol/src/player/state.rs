@@ -22,7 +22,7 @@ pub const SEASON_SUMMER: u8 = 1;
 pub const SEASON_AUTUMN: u8 = 2;
 pub const SEASON_WINTER: u8 = 3;
 
-pub const PLAYER_STATE_WIRE_BYTES: usize = 98;
+pub const PLAYER_STATE_WIRE_BYTES: usize = 100;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct BlockPos {
@@ -71,6 +71,8 @@ pub struct PlayerState {
     pub no_jump_delay: u8,
     pub sprint_trigger: u8,
     pub mining_destroy_delay: u8,
+    pub attack_ticker: u8,
+    pub freeze_ticks: u8,
 }
 
 impl PlayerState {
@@ -108,6 +110,8 @@ impl PlayerState {
         no_jump_delay: u8,
         sprint_trigger: u8,
         mining_destroy_delay: u8,
+        attack_ticker: u8,
+        freeze_ticks: u8,
     ) -> Result<Self, ProtocolError> {
         let state = Self {
             server_tick,
@@ -140,6 +144,8 @@ impl PlayerState {
             no_jump_delay,
             sprint_trigger,
             mining_destroy_delay,
+            attack_ticker,
+            freeze_ticks,
         };
         state.validate()?;
         Ok(state)
@@ -170,6 +176,11 @@ impl PlayerState {
             return Err(ProtocolError::InvalidEnum);
         }
         if self.armor_points > MAX_ARMOR_POINTS {
+            return Err(ProtocolError::InvalidRange);
+        }
+        if self.attack_ticker > domain::combat::MAX_ATTACK_TICKER
+            || self.freeze_ticks > domain::survival::MAX_FREEZE_TICKS as u8
+        {
             return Err(ProtocolError::InvalidRange);
         }
         domain::LocomotionState::from_wire(
@@ -242,6 +253,8 @@ impl PlayerState {
             writer.u8(self.no_jump_delay);
             writer.u8(self.sprint_trigger);
             writer.u8(self.mining_destroy_delay);
+            writer.u8(self.attack_ticker);
+            writer.u8(self.freeze_ticks);
         })
     }
 
@@ -296,6 +309,8 @@ impl PlayerState {
         let no_jump_delay = decoder.u8()?;
         let sprint_trigger = decoder.u8()?;
         let mining_destroy_delay = decoder.u8()?;
+        let attack_ticker = decoder.u8()?;
+        let freeze_ticks = decoder.u8()?;
         decoder.done()?;
         Self::new(
             server_tick,
@@ -328,6 +343,8 @@ impl PlayerState {
             no_jump_delay,
             sprint_trigger,
             mining_destroy_delay,
+            attack_ticker,
+            freeze_ticks,
         )
     }
 }

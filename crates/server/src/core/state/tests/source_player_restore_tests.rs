@@ -1654,6 +1654,8 @@ fn ctx_survival(health: u8, hunger: u8, oxygen: u16) -> domain::SurvivalState {
         hunger,
         saturation_zero: false,
         armor_points: 4,
+        attack_ticker: 32,
+        freeze_ticks: 0,
     })
     .unwrap()
 }
@@ -2635,6 +2637,8 @@ fn ctx_death_expected(c: &TickContext<'_>, s: SessionKey) -> (ActorRecord, Actor
         armor_points: crate::rules::inventory::armor_points(
             &c.inventories[&ActorKey::Player(s)].armor,
         ),
+        attack_ticker: 32,
+        freeze_ticks: 0,
     })
     .unwrap();
     want.1.saturation = 5.0;
@@ -5345,6 +5349,8 @@ fn pending_fixture(kind: PendingEntity) -> (AuthorityState, SessionKey, SessionK
                 hunger: 20,
                 saturation_zero: true,
                 armor_points: 0,
+                attack_ticker: 32,
+                freeze_ticks: 0,
             })
             .unwrap();
             let actor = ActorRecord::try_new(

@@ -76,6 +76,8 @@ impl TryFrom<ServerPacket> for Event {
                             hunger: state.hunger,
                             saturation_zero: state.saturation_zero,
                             armor_points: state.armor_points,
+                            attack_ticker: state.attack_ticker,
+                            freeze_ticks: state.freeze_ticks,
                         })
                         .map_err(wire_error)?,
                         world: WorldState::try_new(WorldStateParts {

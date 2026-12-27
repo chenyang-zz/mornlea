@@ -20,11 +20,12 @@ use godot::prelude::*;
 
 use crate::host::feature_host::MornleaFeatureHost;
 use crate::host::ui_mode::DesktopUiMode;
+use crate::hud::settings::HudSettings;
 
 use super::frame_admitted;
 use death::{DeathState, death_disconnect_rect, draw_death_overlay};
 use debug_f3::{DebugSnapshot, TerrainDebugStats, draw_debug_overlay};
-use pause::{PauseAction, draw_pause_overlay, hit_test_pause, pause_buttons};
+use pause::{PAUSE_BUTTON_COUNT, PauseAction, draw_pause_overlay, hit_test_pause, pause_buttons};
 use prompt_task::{PromptTaskState, draw_prompt_and_task};
 
 const UI_FONT_PATH: &str = "res://assets/generated/fonts/NotoSansCJKsc-Regular.otf";
@@ -120,12 +121,17 @@ impl IControl for MornleaMenusFeature {
         }
         match self.mode {
             DesktopUiMode::Paused => {
+                let settings = self
+                    .host
+                    .as_ref()
+                    .map_or_else(HudSettings::default, |host| host.bind().hud_settings());
                 draw_pause_overlay(
                     &mut control,
                     self.font.as_ref(),
                     viewport,
                     self.pause_hover,
                     self.pause_focus,
+                    settings,
                 );
             }
             DesktopUiMode::Dead => {
@@ -141,10 +147,10 @@ impl IControl for MornleaMenusFeature {
     }
 
     fn input(&mut self, event: Gd<InputEvent>) {
-        if !self.active || !self.admitted {
-            return;
-        }
-        if !matches!(self.mode, DesktopUiMode::Paused | DesktopUiMode::Dead) {
+        if !self.active
+            || !self.admitted
+            || !matches!(self.mode, DesktopUiMode::Paused | DesktopUiMode::Dead)
+        {
             return;
         }
         let Some(mut viewport) = self.base().get_viewport() else {
@@ -152,11 +158,7 @@ impl IControl for MornleaMenusFeature {
         };
         let size = self.base().get_size();
         if let Ok(motion) = event.clone().try_cast::<InputEventMouseMotion>() {
-            let pos = self
-                .base()
-                .get_global_transform_with_canvas()
-                .affine_inverse()
-                * motion.get_position();
+            let pos = self.local_pos(motion.get_position());
             match self.mode {
                 DesktopUiMode::Paused => {
                     let next = hit_test_pause(size.x, size.y, pos.x, pos.y);
@@ -180,11 +182,7 @@ impl IControl for MornleaMenusFeature {
             if !mouse.is_pressed() || mouse.get_button_index() != MouseButton::LEFT {
                 return;
             }
-            let pos = self
-                .base()
-                .get_global_transform_with_canvas()
-                .affine_inverse()
-                * mouse.get_position();
+            let pos = self.local_pos(mouse.get_position());
             match self.mode {
                 DesktopUiMode::Paused => {
                     if let Some(action) = hit_test_pause(size.x, size.y, pos.x, pos.y) {
@@ -209,21 +207,22 @@ impl IControl for MornleaMenusFeature {
             match self.mode {
                 DesktopUiMode::Paused => match key.get_keycode() {
                     Key::UP => {
-                        self.pause_focus = (self.pause_focus + 3) % 4;
-                        self.pause_hover = None;
-                        self.dirty = true;
+                        self.move_pause_focus(PAUSE_BUTTON_COUNT - 1);
                         viewport.set_input_as_handled();
                     }
                     Key::DOWN | Key::TAB => {
-                        let step = if key.is_shift_pressed() { 3 } else { 1 };
-                        self.pause_focus = (self.pause_focus + step) % 4;
-                        self.pause_hover = None;
-                        self.dirty = true;
+                        self.move_pause_focus(if key.is_shift_pressed() {
+                            PAUSE_BUTTON_COUNT - 1
+                        } else {
+                            1
+                        });
                         viewport.set_input_as_handled();
                     }
                     Key::ENTER | Key::KP_ENTER | Key::SPACE => {
-                        let buttons = pause_buttons(size.x, size.y);
-                        self.execute_pause_action(buttons[self.pause_focus % 4].action);
+                        let buttons = pause_buttons(size.x, size.y, HudSettings::default());
+                        self.execute_pause_action(
+                            buttons[self.pause_focus % PAUSE_BUTTON_COUNT].action,
+                        );
                         viewport.set_input_as_handled();
                     }
                     _ => {}
@@ -259,19 +258,18 @@ impl IControl for MornleaMenusFeature {
 impl MornleaMenusFeature {
     #[func]
     fn validate_feature(&self, feature_id: GString) -> GString {
-        if feature_id == "menus" {
-            GString::new()
+        GString::from(if feature_id == "menus" {
+            ""
         } else {
-            GString::from("unexpected menus feature ID")
-        }
+            "unexpected menus feature ID"
+        })
     }
 
     #[func]
     fn bind_host(&mut self, _services_path: GString) -> GString {
-        match self.bind_parent_host() {
-            Ok(()) => GString::new(),
-            Err(err) => GString::from(err),
-        }
+        self.bind_parent_host()
+            .err()
+            .map_or_else(GString::new, GString::from)
     }
 
     #[func]
@@ -294,8 +292,7 @@ impl MornleaMenusFeature {
     // avoiding re-entrant borrow failure when request_disconnect resets features.
     #[func(gd_self)]
     fn perform_disconnect(this: Gd<Self>) {
-        let host = this.bind().host.clone();
-        if let Some(mut host) = host {
+        if let Some(mut host) = this.bind().host.clone() {
             host.bind_mut().request_disconnect();
         }
     }
@@ -303,14 +300,12 @@ impl MornleaMenusFeature {
 
 impl MornleaMenusFeature {
     pub(crate) fn bind_parent_host(&mut self) -> Result<(), &'static str> {
-        let Some(host) = self
-            .base()
-            .get_parent()
-            .and_then(|parent| parent.try_cast::<MornleaFeatureHost>().ok())
-        else {
-            return Err("menus feature host parent is missing");
-        };
-        self.host = Some(host);
+        self.host = Some(
+            self.base()
+                .get_parent()
+                .and_then(|parent| parent.try_cast::<MornleaFeatureHost>().ok())
+                .ok_or("menus feature host parent is missing")?,
+        );
         Ok(())
     }
 
@@ -448,6 +443,19 @@ impl MornleaMenusFeature {
         }
     }
 
+    fn local_pos(&self, pos: Vector2) -> Vector2 {
+        self.base()
+            .get_global_transform_with_canvas()
+            .affine_inverse()
+            * pos
+    }
+
+    fn move_pause_focus(&mut self, step: usize) {
+        self.pause_focus = (self.pause_focus + step) % PAUSE_BUTTON_COUNT;
+        self.pause_hover = None;
+        self.dirty = true;
+    }
+
     fn execute_pause_action(&mut self, action: PauseAction) {
         match action {
             PauseAction::Resume => {
@@ -457,6 +465,16 @@ impl MornleaMenusFeature {
                         mode.on_escape();
                         host.bind_mut().set_ui_mode(mode);
                     }
+                }
+            }
+            PauseAction::HudScale | PauseAction::AttackIndicator => {
+                if let Some(mut host) = self.host.clone() {
+                    if action == PauseAction::HudScale {
+                        host.bind_mut().cycle_hud_scale();
+                    } else {
+                        host.bind_mut().cycle_attack_indicator();
+                    }
+                    self.dirty = true;
                 }
             }
             PauseAction::TexturePacks => {

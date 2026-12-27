@@ -444,6 +444,8 @@ fn domain_player_state() -> DomainPlayerState {
             hunger: 15,
             saturation_zero: false,
             armor_points: 6,
+            attack_ticker: 12,
+            freeze_ticks: 140,
         })
         .expect("a survival state"),
         world: WorldState::try_new(WorldStateParts {
