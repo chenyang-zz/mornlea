@@ -101,7 +101,7 @@ pub fn run(options: ServeOptions, stop: Arc<AtomicBool>) -> Result<u64, ServeErr
     let mut tick_trigger = None;
     let mut connections: Vec<ConnectionId> = Vec::new();
 
-    run_paced_loop(
+    let host_metrics = run_paced_loop(
         HostTickScheduler::new(WallClock),
         |_| {
             if stop.load(Ordering::SeqCst) {
@@ -261,6 +261,13 @@ pub fn run(options: ServeOptions, stop: Arc<AtomicBool>) -> Result<u64, ServeErr
     );
 
     let executed = ticks.get();
+    if log_observer && host_metrics.dropped_ticks > 0 {
+        println!(
+            "mornlea-server host-tick metrics dropped_ticks={} max_tick_ms={:.2}",
+            host_metrics.dropped_ticks,
+            host_metrics.max_tick_duration.as_secs_f64() * 1_000.0
+        );
+    }
     for id in connections.drain(..) {
         transport.close(
             id,

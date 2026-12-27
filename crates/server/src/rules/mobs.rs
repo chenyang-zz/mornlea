@@ -86,6 +86,41 @@ pub(crate) const COW_PROFILE: MobProfile = MobProfile {
     attr_speed: 0.20,
 };
 
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct ActorHitbox {
+    pub(crate) half_width: f32,
+    pub(crate) height: f32,
+}
+
+pub(crate) fn actor_hitbox(
+    view: &crate::core::state::AuthorityReadView<'_>,
+    actor: &crate::core::contracts::ActorRecord,
+) -> ActorHitbox {
+    match &actor.body {
+        crate::core::contracts::ActorBody::Player(_) => ActorHitbox {
+            half_width: crate::rules::combat::PLAYER_HALF_WIDTH,
+            height: crate::core::actor_motion::actor_body_height(view, actor.key),
+        },
+        crate::core::contracts::ActorBody::Hostile(body) => {
+            let profile = HostileKind::from_wire(body.kind)
+                .unwrap_or(HostileKind::Nightwalker)
+                .profile();
+            ActorHitbox {
+                half_width: profile.width * 0.5,
+                height: profile.height,
+            }
+        }
+        crate::core::contracts::ActorBody::Passive(_) => ActorHitbox {
+            half_width: COW_PROFILE.width * 0.5,
+            height: COW_PROFILE.height,
+        },
+        crate::core::contracts::ActorBody::Companion(_) => ActorHitbox {
+            half_width: crate::rules::combat::PLAYER_HALF_WIDTH,
+            height: crate::core::actor_motion::DEFAULT_BODY_HEIGHT,
+        },
+    }
+}
+
 pub(crate) const fn splitmix64(mut x: u64) -> u64 {
     x = x.wrapping_add(0x9e37_79b9_7f4a_7c15);
     x = (x ^ (x >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);

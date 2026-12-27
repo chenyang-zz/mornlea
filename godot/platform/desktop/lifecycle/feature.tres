@@ -9,6 +9,6 @@ metadata/entry_scene_path = "res://platform/desktop/lifecycle/feature_root.tscn"
 metadata/dependencies = PackedStringArray()
 metadata/required_bridge_families = PackedStringArray("lifecycle@1.0")
 metadata/required = false
-metadata/enabled = false
+metadata/enabled = true
 metadata/budget_class = "bootstrap"
 metadata/reset_policy = "recreate"

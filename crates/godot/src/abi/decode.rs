@@ -258,7 +258,8 @@ fn decode_intent_payload(tag: &str, payload: &BoundaryValue) -> Result<ClientInt
             let slot = u8_from(required(payload, "slot")?)?;
             ClientIntent::SelectHotbar(HotbarSlot::new(slot).map_err(into_error)?)
         }
-        "OpenContainer" | "TillSoil" | "BoneMeal" | "CollectWater" | "PlaceWater" => {
+        "OpenContainer" | "TillSoil" | "BoneMeal" | "CollectWater" | "PlaceWater"
+        | "ToggleDoor" | "SleepBed" => {
             payload.exact_fields(&["look"])?;
             let look = decode_look(required(payload, "look")?)?;
             match tag {
@@ -266,7 +267,9 @@ fn decode_intent_payload(tag: &str, payload: &BoundaryValue) -> Result<ClientInt
                 "TillSoil" => ClientIntent::TillSoil(look),
                 "BoneMeal" => ClientIntent::BoneMeal(look),
                 "CollectWater" => ClientIntent::CollectWater(look),
-                _ => ClientIntent::PlaceWater(look),
+                "PlaceWater" => ClientIntent::PlaceWater(look),
+                "ToggleDoor" => ClientIntent::ToggleDoor(look),
+                _ => ClientIntent::SleepBed(look),
             }
         }
         "MenuClick" => {

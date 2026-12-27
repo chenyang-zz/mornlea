@@ -1,221 +1,37 @@
-use ::client::contracts::SessionEpoch;
-use ::client::input::{ClientIntent, InputAction, InputBatch};
+mod interact;
+mod state;
+#[cfg(test)]
+mod tests;
+
+use ::client::contracts::{FamilyOperation, SessionEpoch};
+use ::client::input::InputBatch;
 use ::client::presentation::frame::{FamilyRecords, PresentationFrame};
-use domain::{HeldActions, LookAngles, Movement, PlayerControl, PlayerControlParts};
+use ::client::presentation::{InventoryUiView, WorldUiView};
+use domain::items::HOTBAR_SLOTS;
 use godot::classes::input::MouseMode;
 use godot::classes::{
     INode, Input, InputEvent, InputEventMouseButton, InputEventMouseMotion, Node, Window,
 };
 use godot::prelude::*;
 
+use crate::abi::boundary::CoreTokenValue;
 use crate::bridge::MornleaClientBridge;
+use crate::host::feature_host::MornleaFeatureHost;
 
 use super::frame_admitted;
+use interact::InteractionTarget;
 
-const RADIANS_PER_PIXEL: f64 = 0.0025;
-const PITCH_LIMIT: f64 = std::f64::consts::FRAC_PI_2 - 0.01;
-
-pub(crate) fn wrap_tau(value: f64) -> f64 {
-    let tau = std::f64::consts::TAU;
-    let wrapped = value - (value / tau).round_ties_even() * tau;
-    if wrapped == -0.0 { 0.0 } else { wrapped }
-}
-
-#[derive(Clone, Copy, Debug, Default)]
-pub(crate) struct RawDeviceState {
-    pub focused: bool,
-    pub escape: bool,
-    pub move_forward: bool,
-    pub move_back: bool,
-    pub move_left: bool,
-    pub move_right: bool,
-    pub jump: bool,
-    pub primary: bool,
-    pub secondary: bool,
-    pub sprint: bool,
-    pub sneak: bool,
-}
-
-#[derive(Debug)]
-pub(crate) struct DesktopInputState {
-    last_active: bool,
-    playing: bool,
-    look_changed: bool,
-    capture_click: bool,
-    captured: bool,
-    focused: bool,
-    yaw: f64,
-    pitch: f64,
-}
-
-impl Default for DesktopInputState {
-    fn default() -> Self {
-        Self {
-            last_active: false,
-            playing: false,
-            look_changed: false,
-            capture_click: false,
-            captured: false,
-            focused: true,
-            yaw: 0.0,
-            pitch: 0.0,
-        }
-    }
-}
-
-impl DesktopInputState {
-    pub(crate) fn captured(&self) -> bool {
-        self.captured
-    }
-
-    #[cfg(test)]
-    pub(crate) fn yaw(&self) -> f64 {
-        self.yaw
-    }
-
-    #[cfg(test)]
-    pub(crate) fn pitch(&self) -> f64 {
-        self.pitch
-    }
-
-    pub(crate) fn leave_scene(&mut self) -> bool {
-        let was_captured = self.release_cursor();
-        self.last_active = false;
-        self.look_changed = false;
-        self.playing = false;
-        self.yaw = 0.0;
-        self.pitch = 0.0;
-        was_captured
-    }
-
-    pub(crate) fn capture_cursor(&mut self) {
-        self.captured = true;
-    }
-
-    pub(crate) fn release_cursor(&mut self) -> bool {
-        let was_captured = self.captured;
-        self.captured = false;
-        self.capture_click = false;
-        was_captured
-    }
-
-    pub(crate) fn on_frame_admitted(
-        &mut self,
-        admitted: bool,
-        confirmed_look: Option<(f64, f64)>,
-        focused: bool,
-    ) -> Option<bool> {
-        if !admitted {
-            if self.playing && self.leave_scene() {
-                return Some(false);
-            }
-            return None;
-        }
-        if self.playing {
-            return None;
-        }
-        self.playing = true;
-        if let Some((yaw, pitch)) = confirmed_look {
-            self.yaw = yaw;
-            self.pitch = pitch;
-        }
-        self.focused = focused;
-        if self.focused {
-            self.capture_cursor();
-            return Some(true);
-        }
-        None
-    }
-
-    pub(crate) fn on_escape_pressed(&mut self) -> bool {
-        if self.captured {
-            return self.release_cursor();
-        }
-        false
-    }
-
-    pub(crate) fn on_mouse_motion(&mut self, dx: f64, dy: f64) {
-        if !self.captured || !self.focused {
-            return;
-        }
-        let dx = if dx.is_finite() { dx } else { 0.0 };
-        let dy = if dy.is_finite() { dy } else { 0.0 };
-        if dx != 0.0 || dy != 0.0 {
-            self.yaw = wrap_tau(self.yaw - dx * RADIANS_PER_PIXEL);
-            self.pitch = (self.pitch - dy * RADIANS_PER_PIXEL).clamp(-PITCH_LIMIT, PITCH_LIMIT);
-            self.look_changed = true;
-        }
-    }
-
-    pub(crate) fn on_unhandled_primary_click(&mut self, focused: bool, escape_held: bool) -> bool {
-        if !self.playing || self.captured || !focused || escape_held {
-            return false;
-        }
-        self.capture_cursor();
-        self.capture_click = true;
-        true
-    }
-
-    pub(crate) fn sample(&mut self, device: RawDeviceState) -> (bool, Option<PlayerControl>) {
-        self.focused = device.focused;
-        let mut released_cursor = false;
-        if !self.focused || device.escape {
-            released_cursor = self.release_cursor();
-        } else if !device.primary {
-            self.capture_click = false;
-        }
-        let active = self.captured;
-        let move_x = if active {
-            i8::from(device.move_right) - i8::from(device.move_left)
-        } else {
-            0
-        };
-        let move_z = if active {
-            i8::from(device.move_forward) - i8::from(device.move_back)
-        } else {
-            0
-        };
-        let jump = active && device.jump;
-        let actions = HeldActions {
-            primary: active && !self.capture_click && device.primary,
-            eating: active && device.secondary,
-            sprinting: active && device.sprint,
-            sneaking: active && device.sneak,
-        };
-        let moving = move_x != 0
-            || move_z != 0
-            || jump
-            || actions.primary
-            || actions.eating
-            || actions.sprinting
-            || actions.sneaking;
-        if !moving && !self.last_active && !self.look_changed {
-            return (released_cursor, None);
-        }
-        self.last_active = moving;
-        self.look_changed = false;
-        let look = LookAngles::try_new(self.yaw as f32, self.pitch as f32).ok();
-        let control = look.map(|look| {
-            PlayerControl::new(PlayerControlParts {
-                movement: Movement {
-                    move_x,
-                    move_z,
-                    jump,
-                },
-                look,
-                actions,
-            })
-        });
-        (released_cursor, control)
-    }
-}
+pub(crate) use state::{DesktopInputState, RawDeviceState, wrap_tau};
 
 #[derive(GodotClass)]
 #[class(base=Node)]
 pub(crate) struct MornleaDesktopInput {
     bridge: Option<Gd<MornleaClientBridge>>,
+    host: Option<Gd<MornleaFeatureHost>>,
     window: Option<Gd<Window>>,
     epoch: i64,
+    cached_token: Option<CoreTokenValue>,
+    cached_ui_blocked: bool,
     state: DesktopInputState,
     #[base]
     base: Base<Node>,
@@ -226,8 +42,11 @@ impl INode for MornleaDesktopInput {
     fn init(base: Base<Node>) -> Self {
         Self {
             bridge: None,
+            host: None,
             window: None,
             epoch: 0,
+            cached_token: None,
+            cached_ui_blocked: false,
             state: DesktopInputState::default(),
             base,
         }
@@ -235,19 +54,74 @@ impl INode for MornleaDesktopInput {
 
     fn exit_tree(&mut self) {
         self.window = None;
+        self.host = None;
+        self.cached_token = None;
+    }
+
+    fn process(&mut self, delta: f64) {
+        self.refresh_host_state();
+        self.state.accumulate_delta(delta);
     }
 
     fn input(&mut self, event: Gd<InputEvent>) {
-        if self.state.captured() && event.is_action_pressed("escape") {
-            if self.state.on_escape_pressed() {
-                Input::singleton().set_mouse_mode(MouseMode::VISIBLE);
+        if !event.is_echo() && event.is_action_pressed("debug_overlay") {
+            if let Some(mut host) = self.feature_host()
+                && host.bind().dev_mode()
+            {
+                host.bind_mut().toggle_debug_overlay();
+                self.mark_input_handled();
             }
             return;
         }
-        if let Ok(motion) = event.try_cast::<InputEventMouseMotion>() {
-            let delta = motion.get_screen_relative();
-            self.state
-                .on_mouse_motion(f64::from(delta.x), f64::from(delta.y));
+
+        if self.state.playing() && !event.is_echo() {
+            if event.is_action_pressed("escape") {
+                self.handle_escape_press();
+                return;
+            }
+            if event.is_action_pressed("inventory") {
+                if self.handle_inventory_press() {
+                    return;
+                }
+            }
+            if event.is_action_pressed("chat") {
+                if self.handle_chat_press() {
+                    return;
+                }
+            }
+            if event.is_action_pressed("toggle_cursor") {
+                if self.handle_toggle_cursor() {
+                    return;
+                }
+            }
+            if event.is_action_pressed("drop") {
+                if self.handle_drop_press() {
+                    return;
+                }
+            }
+        }
+
+        if let Ok(motion) = event.clone().try_cast::<InputEventMouseMotion>() {
+            self.refresh_host_ui_blocked();
+            if !self.cached_ui_blocked {
+                let delta = motion.get_screen_relative();
+                self.state
+                    .on_mouse_motion(f64::from(delta.x), f64::from(delta.y));
+            }
+            return;
+        }
+
+        if let Ok(button) = event.try_cast::<InputEventMouseButton>()
+            && !button.is_echo()
+        {
+            self.refresh_host_ui_blocked();
+            if !self.cached_ui_blocked {
+                if button.is_action_pressed("primary") {
+                    self.state.on_primary_pressed();
+                } else if button.is_action_pressed("secondary") {
+                    self.state.on_secondary_pressed();
+                }
+            }
         }
     }
 
@@ -255,9 +129,12 @@ impl INode for MornleaDesktopInput {
         if let Ok(button) = event.try_cast::<InputEventMouseButton>()
             && button.is_action_pressed("primary")
         {
+            self.refresh_host_ui_blocked();
             let focused = self.window_focused();
             let escape_held = Input::singleton().is_action_pressed("escape");
-            if self.state.on_unhandled_primary_click(focused, escape_held) {
+            if !self.cached_ui_blocked
+                && self.state.on_unhandled_primary_click(focused, escape_held)
+            {
                 Input::singleton().set_mouse_mode(MouseMode::CAPTURED);
             }
         }
@@ -307,6 +184,10 @@ impl MornleaDesktopInput {
 impl MornleaDesktopInput {
     pub(crate) fn bind_bridge(&mut self, bridge: Gd<MornleaClientBridge>) {
         self.bridge = Some(bridge);
+        self.host = self
+            .base()
+            .get_parent()
+            .and_then(|parent| parent.try_cast::<MornleaFeatureHost>().ok());
     }
 
     pub(crate) fn activate(&mut self, epoch: i64) {
@@ -316,6 +197,7 @@ impl MornleaDesktopInput {
 
     pub(crate) fn reset(&mut self, epoch: i64) {
         self.epoch = epoch;
+        self.cached_ui_blocked = false;
         if self.state.leave_scene() {
             Input::singleton().set_mouse_mode(MouseMode::VISIBLE);
         }
@@ -326,42 +208,102 @@ impl MornleaDesktopInput {
             Input::singleton().set_mouse_mode(MouseMode::VISIBLE);
         }
         self.bridge = None;
+        self.host = None;
         self.window = None;
+        self.cached_token = None;
+        self.cached_ui_blocked = false;
         self.epoch = 0;
+    }
+
+    pub(crate) fn live_look(&self) -> Option<(f32, f32)> {
+        self.state.live_look()
+    }
+
+    pub(crate) fn primary_active(&self) -> bool {
+        self.state.primary_active()
+    }
+
+    pub(crate) fn eating_active(&self) -> bool {
+        self.state.eating_active()
+    }
+
+    pub(crate) fn swing_counter(&self) -> u64 {
+        self.state.swing_counter()
     }
 
     pub(crate) fn apply_frame(&mut self, frame: &PresentationFrame) {
         let admitted = frame_admitted(frame);
-        let confirmed_look = frame
+        if !admitted {
+            if let Some(capture) = self.state.on_frame_admitted(false, None, false) {
+                Self::apply_mouse_mode(capture);
+            }
+            return;
+        }
+        let player_view = frame
             .families()
             .iter()
             .find_map(|family| match family.records() {
-                FamilyRecords::PlayerView(items) => items
-                    .first()
-                    .map(|view| (view.confirmed_pose().yaw(), view.confirmed_pose().pitch())),
+                FamilyRecords::PlayerView(items) => items.first(),
                 _ => None,
             });
-        let focused = if admitted {
-            self.window_focused()
-        } else {
-            false
-        };
-        if let Some(capture) = self
-            .state
-            .on_frame_admitted(admitted, confirmed_look, focused)
-        {
-            Input::singleton().set_mouse_mode(if capture {
-                MouseMode::CAPTURED
-            } else {
-                MouseMode::VISIBLE
-            });
+        let confirmed_look =
+            player_view.map(|view| (view.confirmed_pose().yaw(), view.confirmed_pose().pitch()));
+        for family in frame.families() {
+            match family.records() {
+                FamilyRecords::InventoryUi(records) => {
+                    for record in records {
+                        if let InventoryUiView::Inventory(inv) = record.view() {
+                            if record.header().operation() == FamilyOperation::Upsert {
+                                let slot = inv.selected().get();
+                                if usize::from(slot) < HOTBAR_SLOTS
+                                    && inv.hotbar().len() == HOTBAR_SLOTS
+                                {
+                                    self.state
+                                        .observe_inventory(slot, inv.hotbar()[usize::from(slot)]);
+                                }
+                            } else {
+                                self.state.clear_inventory();
+                            }
+                        }
+                    }
+                }
+                FamilyRecords::WorldUi(records) => {
+                    for record in records {
+                        if let WorldUiView::Survival(survival) = record.view()
+                            && record.header().operation() == FamilyOperation::Upsert
+                        {
+                            self.state.observe_survival(
+                                survival.hunger(),
+                                survival.health() > 0,
+                                confirmed_look,
+                            );
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        let focused = self.window_focused();
+        if let Some(capture) = self.state.on_frame_admitted(true, confirmed_look, focused) {
+            Self::apply_mouse_mode(capture);
+        }
+        if let Some(view) = player_view {
+            self.state.observe_player_view(view);
         }
     }
 
-    pub(crate) fn sample_input(&mut self, epoch: SessionEpoch) -> Option<InputBatch> {
+    pub(crate) fn sample_input(
+        &mut self,
+        token: CoreTokenValue,
+        epoch: SessionEpoch,
+        ui_blocked: bool,
+    ) -> Option<InputBatch> {
+        self.cached_token = Some(token);
+        self.cached_ui_blocked = ui_blocked;
         let device = Input::singleton();
         let raw = RawDeviceState {
             focused: self.window_focused(),
+            #[cfg(test)]
             escape: device.is_action_pressed("escape"),
             move_forward: device.is_action_pressed("move_forward"),
             move_back: device.is_action_pressed("move_back"),
@@ -373,20 +315,171 @@ impl MornleaDesktopInput {
             sprint: device.is_action_pressed("sprint"),
             sneak: device.is_action_pressed("sneak"),
         };
-        let (released, control) = self.state.sample(raw);
-        if released {
-            Input::singleton().set_mouse_mode(MouseMode::VISIBLE);
+        let bridge = self.bridge.clone();
+        let sample = self
+            .state
+            .sample_cadence(0.0, raw, ui_blocked, |look| match &bridge {
+                Some(bridge) => bridge
+                    .bind()
+                    .query_crosshair_target_typed(token, epoch, look)
+                    .map(InteractionTarget::from)
+                    .unwrap_or_default(),
+                None => InteractionTarget::default(),
+            });
+        if sample.released_cursor {
+            Self::apply_mouse_mode(false);
         }
-        let control = control?;
-        InputBatch::try_new(
-            epoch,
-            vec![InputAction {
-                intent: ClientIntent::PlayerInput(control),
-                container: None,
-                crafting: None,
-            }],
-        )
-        .ok()
+        if sample.actions.is_empty() {
+            return None;
+        }
+        InputBatch::try_new(epoch, sample.actions).ok()
+    }
+
+    fn feature_host(&mut self) -> Option<Gd<MornleaFeatureHost>> {
+        if self.host.is_none() {
+            self.host = self
+                .base()
+                .get_parent()
+                .and_then(|parent| parent.try_cast::<MornleaFeatureHost>().ok());
+        }
+        self.host.clone()
+    }
+
+    fn refresh_host_state(&mut self) {
+        let Some(host) = self.feature_host() else {
+            return;
+        };
+        let (token, blocked) = {
+            let guard = host.bind();
+            (
+                guard.session_handles().map(|(_, token, _)| token),
+                guard.ui_mode().blocks_world_input(),
+            )
+        };
+        self.cached_token = token;
+        self.cached_ui_blocked = blocked;
+        let focused = self.window_focused();
+        if let Some(capture) = self.state.set_ui_blocked(blocked, focused) {
+            Self::apply_mouse_mode(capture);
+        }
+    }
+
+    fn refresh_host_ui_blocked(&mut self) {
+        if let Some(host) = self.feature_host() {
+            let blocked = host.bind().ui_mode().blocks_world_input();
+            self.cached_ui_blocked = blocked;
+            let focused = self.window_focused();
+            if let Some(capture) = self.state.set_ui_blocked(blocked, focused) {
+                Self::apply_mouse_mode(capture);
+            }
+        }
+    }
+
+    fn handle_escape_press(&mut self) {
+        let focused = self.window_focused();
+        let Some(mut host) = self.feature_host() else {
+            if self.state.captured() && self.state.on_escape_pressed() {
+                Self::apply_mouse_mode(false);
+                self.mark_input_handled();
+            }
+            return;
+        };
+        let mut mode = host.bind().ui_mode().clone();
+        let transition = interact::apply_escape_key(&mut mode, focused);
+        self.commit_modal_transition(&mut host, mode, transition, focused);
+    }
+
+    fn handle_inventory_press(&mut self) -> bool {
+        let focused = self.window_focused();
+        let Some(mut host) = self.feature_host() else {
+            return false;
+        };
+        let mut mode = host.bind().ui_mode().clone();
+        let transition = interact::apply_inventory_key(&mut mode, focused);
+        self.commit_modal_transition(&mut host, mode, transition, focused)
+    }
+
+    fn handle_chat_press(&mut self) -> bool {
+        let focused = self.window_focused();
+        let Some(mut host) = self.feature_host() else {
+            return false;
+        };
+        let mut mode = host.bind().ui_mode().clone();
+        let transition = interact::apply_chat_key(&mut mode);
+        self.commit_modal_transition(&mut host, mode, transition, focused)
+    }
+
+    fn commit_modal_transition(
+        &mut self,
+        host: &mut Gd<MornleaFeatureHost>,
+        mode: crate::host::ui_mode::DesktopUiMode,
+        transition: interact::ModalTransition,
+        focused: bool,
+    ) -> bool {
+        if !transition.handled {
+            return false;
+        }
+        let blocked = mode.blocks_world_input();
+        {
+            let mut guard = host.bind_mut();
+            guard.set_ui_mode(mode);
+            if let Some(action) = transition.close_action {
+                guard.submit_actions_typed(vec![action]);
+            }
+        }
+        self.cached_ui_blocked = blocked;
+        self.apply_modal_cursor(blocked, transition.capture_cursor, focused);
+        self.mark_input_handled();
+        true
+    }
+
+    fn handle_toggle_cursor(&mut self) -> bool {
+        self.refresh_host_ui_blocked();
+        let focused = self.window_focused();
+        if let Some(capture) = self.state.toggle_cursor(self.cached_ui_blocked, focused) {
+            Self::apply_mouse_mode(capture);
+            self.mark_input_handled();
+            return true;
+        }
+        false
+    }
+
+    fn handle_drop_press(&mut self) -> bool {
+        self.refresh_host_ui_blocked();
+        if self.state.queue_drop(self.cached_ui_blocked) {
+            self.mark_input_handled();
+            return true;
+        }
+        false
+    }
+
+    fn apply_modal_cursor(&mut self, blocked: bool, explicit: Option<bool>, focused: bool) {
+        let sync = self.state.set_ui_blocked(blocked, focused);
+        match explicit.or(sync) {
+            Some(true) => {
+                self.state.capture_cursor();
+                Self::apply_mouse_mode(true);
+            }
+            Some(false) => {
+                self.state.release_cursor();
+                Self::apply_mouse_mode(false);
+            }
+            None => {}
+        }
+    }
+
+    fn apply_mouse_mode(captured: bool) {
+        Input::singleton().set_mouse_mode(if captured {
+            MouseMode::CAPTURED
+        } else {
+            MouseMode::VISIBLE
+        });
+    }
+
+    fn mark_input_handled(&self) {
+        if let Some(mut viewport) = self.base().get_viewport() {
+            viewport.set_input_as_handled();
+        }
     }
 
     fn window_focused(&mut self) -> bool {

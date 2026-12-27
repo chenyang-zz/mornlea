@@ -11,8 +11,14 @@ impl InventoryUiRecord {
             header,
             view,
             token,
+            crafting_token: None,
             outcome,
         })
+    }
+
+    pub fn with_crafting_token(mut self, token: CraftingViewToken) -> Self {
+        self.crafting_token = Some(token);
+        self
     }
 
     pub fn header(&self) -> &RecordHeader {
@@ -25,6 +31,10 @@ impl InventoryUiRecord {
 
     pub fn token(&self) -> Option<&ContainerToken> {
         self.token.as_ref()
+    }
+
+    pub fn crafting_token(&self) -> Option<&CraftingViewToken> {
+        self.crafting_token.as_ref()
     }
 
     pub fn outcome(&self) -> Option<&UiOutcome> {

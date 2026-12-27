@@ -1,10 +1,20 @@
+mod local_player;
+pub(crate) mod perspective;
+#[cfg(test)]
+mod tests;
+
 use ::client::presentation::frame::{FamilyRecords, PlayerViewRecord, PresentationFrame};
+use domain::PlayerPose;
 use godot::classes::{Camera3D, INode, Node};
 use godot::prelude::*;
 
 use crate::bridge::MornleaClientBridge;
 
 use super::frame_admitted;
+use local_player::LocalPlayerMeshNode;
+pub(crate) use perspective::{
+    CameraPerspective, THIRD_PERSON_MAX_DISTANCE, pullback_direction, resolve_camera_pose,
+};
 
 pub(crate) const DEFAULT_EYE_HEIGHT: f64 = 1.62;
 
@@ -14,7 +24,22 @@ pub(crate) struct CameraPose {
     pub rotation: [f32; 3],
 }
 
-pub(crate) fn extract_camera_pose(record: &PlayerViewRecord) -> Option<CameraPose> {
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct PlayerBodySample {
+    pub feet: [f32; 3],
+    pub eye_height: f32,
+    pub yaw: f32,
+    pub pitch: f32,
+    pub pose: PlayerPose,
+}
+
+impl PlayerBodySample {
+    pub(crate) fn eye(self) -> [f32; 3] {
+        [self.feet[0], self.feet[1] + self.eye_height, self.feet[2]]
+    }
+}
+
+pub(crate) fn extract_body_sample(record: &PlayerViewRecord) -> Option<PlayerBodySample> {
     let (origin, yaw, pitch) = if let Some(ray) = record.look_ray() {
         (
             ray.origin(),
@@ -33,16 +58,23 @@ pub(crate) fn extract_camera_pose(record: &PlayerViewRecord) -> Option<CameraPos
     } else {
         DEFAULT_EYE_HEIGHT
     };
-    let x = origin[0];
-    let y = origin[1] + eye_height;
-    let z = origin[2];
-    if !x.is_finite() || !y.is_finite() || !z.is_finite() || !yaw.is_finite() || !pitch.is_finite()
-    {
+    if !origin.iter().all(|v| v.is_finite()) || !yaw.is_finite() || !pitch.is_finite() {
         return None;
     }
+    Some(PlayerBodySample {
+        feet: [origin[0] as f32, origin[1] as f32, origin[2] as f32],
+        eye_height: eye_height as f32,
+        yaw: yaw as f32,
+        pitch: pitch as f32,
+        pose: record.pose(),
+    })
+}
+
+pub(crate) fn extract_camera_pose(record: &PlayerViewRecord) -> Option<CameraPose> {
+    let sample = extract_body_sample(record)?;
     Some(CameraPose {
-        position: [x as f32, y as f32, z as f32],
-        rotation: [pitch as f32, yaw as f32, 0.0],
+        position: sample.eye(),
+        rotation: [sample.pitch, sample.yaw, 0.0],
     })
 }
 
@@ -51,6 +83,8 @@ pub(crate) fn extract_camera_pose(record: &PlayerViewRecord) -> Option<CameraPos
 pub(crate) struct MornleaCamera {
     bridge: Option<Gd<MornleaClientBridge>>,
     camera: Option<Gd<Camera3D>>,
+    local_player: LocalPlayerMeshNode,
+    perspective: CameraPerspective,
     ui_blocked: bool,
     ready_state: bool,
     last_error: String,
@@ -65,6 +99,8 @@ impl INode for MornleaCamera {
         Self {
             bridge: None,
             camera: None,
+            local_player: LocalPlayerMeshNode::default(),
+            perspective: CameraPerspective::FirstPerson,
             ui_blocked: false,
             ready_state: false,
             last_error: String::new(),
@@ -75,7 +111,14 @@ impl INode for MornleaCamera {
 
     fn ready(&mut self) {
         self.camera = self.base().try_get_node_as::<Camera3D>("Camera3D");
+        let mut root = self.to_gd().upcast::<Node>();
+        self.local_player.ensure_mounted(&mut root);
         self.set_visible(false);
+    }
+
+    fn exit_tree(&mut self) {
+        self.local_player.teardown();
+        self.camera = None;
     }
 }
 
@@ -153,23 +196,47 @@ impl MornleaCamera {
         if self.bridge.is_none() {
             return Err("camera activation before bind");
         }
+        self.perspective = CameraPerspective::FirstPerson;
         self.hide_for_boundary();
         Ok(())
     }
 
     pub(crate) fn reset(&mut self) {
+        self.perspective = CameraPerspective::FirstPerson;
         self.hide_for_boundary();
     }
 
     pub(crate) fn deactivate(&mut self) {
+        self.perspective = CameraPerspective::FirstPerson;
         self.hide_for_boundary();
         self.bridge = None;
     }
 
-    pub(crate) fn apply_frame(&mut self, frame: &PresentationFrame) -> Result<(), String> {
+    pub(crate) fn perspective(&self) -> CameraPerspective {
+        self.perspective
+    }
+
+    pub(crate) fn cycle_perspective(&mut self) -> CameraPerspective {
+        self.perspective = self.perspective.next();
+        self.perspective
+    }
+
+    pub(crate) fn camera_node(&self) -> Option<Gd<Camera3D>> {
+        self.camera.clone()
+    }
+
+    pub(crate) fn apply_frame_with_pullback<F>(
+        &mut self,
+        frame: &PresentationFrame,
+        live_look: Option<(f32, f32)>,
+        query_pullback: F,
+    ) -> Result<Option<PlayerBodySample>, String>
+    where
+        F: FnOnce([f32; 3], [f32; 3], f32) -> f32,
+    {
         if !frame_admitted(frame) || self.ui_blocked {
             self.hide_for_boundary();
-            return Ok(());
+            return Ok(None);
         }
         let Some(record) = frame
             .families()
@@ -179,34 +246,63 @@ impl MornleaCamera {
                 _ => None,
             })
         else {
-            return Ok(());
+            return Ok(None);
         };
-        let Some(pose) = extract_camera_pose(record) else {
+        let Some(mut sample) = extract_body_sample(record) else {
             return Err(self.fail("the camera pose is not finite"));
         };
-        let Some(camera) = self.camera.as_mut() else {
-            return Err(self.fail("the Camera3D presentation node is missing"));
-        };
-        camera.set_position(Vector3::new(
-            pose.position[0],
-            pose.position[1],
-            pose.position[2],
-        ));
-        camera.set_rotation(Vector3::new(
-            pose.rotation[0],
-            pose.rotation[1],
-            pose.rotation[2],
-        ));
-        camera.set_current(true);
+        if let Some((yaw, pitch)) = live_look
+            && yaw.is_finite()
+            && pitch.is_finite()
+        {
+            sample.yaw = yaw;
+            sample.pitch = pitch;
+        }
+        self.apply_body_sample(sample, query_pullback)?;
         self.ready_state = true;
         self.last_error.clear();
         self.apply_count += 1;
+        Ok(Some(sample))
+    }
+
+    pub(crate) fn apply_body_sample<F>(
+        &mut self,
+        sample: PlayerBodySample,
+        query_pullback: F,
+    ) -> Result<(), String>
+    where
+        F: FnOnce([f32; 3], [f32; 3], f32) -> f32,
+    {
+        if self.ui_blocked {
+            self.hide_for_boundary();
+            return Ok(());
+        }
+        let eye = sample.eye();
+        let pullback = match pullback_direction(self.perspective, sample.yaw, sample.pitch) {
+            Some(dir) => query_pullback(eye, dir, THIRD_PERSON_MAX_DISTANCE),
+            None => 0.0,
+        };
+        let pose = resolve_camera_pose(eye, sample.yaw, sample.pitch, self.perspective, pullback);
+        let Some(camera) = self.camera.as_mut() else {
+            return Err(self.fail("the Camera3D presentation node is missing"));
+        };
+        camera.set_position(Vector3::from_array(pose.position));
+        camera.set_rotation(Vector3::from_array(pose.rotation));
+        camera.set_current(true);
+        self.local_player.update(
+            sample.feet,
+            sample.yaw,
+            sample.pitch,
+            sample.pose,
+            self.perspective.is_third_person(),
+        );
         Ok(())
     }
 
     fn hide_for_boundary(&mut self) {
         self.ready_state = false;
         self.set_visible(false);
+        self.local_player.hide();
     }
 
     fn set_visible(&mut self, visible: bool) {

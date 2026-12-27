@@ -5,7 +5,8 @@
 //! then validates live identity and stages each successful hit atomically.
 
 use domain::items::{
-    ITEM_ARROW, ITEM_BONE, ITEM_BOW, ITEM_BROKEN_BOW, ITEM_NONE, ITEM_ROTTEN_FLESH,
+    ITEM_ARROW, ITEM_BONE, ITEM_BOW, ITEM_BROKEN_BOW, ITEM_CARROT, ITEM_NONE, ITEM_POTATO,
+    ITEM_ROTTEN_FLESH,
 };
 use domain::{
     BlockPos, ChunkPos, CombatHit, CombatTarget, Dimension, Event, EventRecipient, FiniteVec3,
@@ -13,7 +14,7 @@ use domain::{
 };
 use storage::{ItemStack, PlayerLocation};
 
-use crate::core::actor_motion::{actor_body_height, actor_eye_height};
+use crate::core::actor_motion::actor_eye_height;
 use crate::core::contracts::{
     ActorAux, ActorBody, ActorKey, ActorLifecycle, ActorRecord, ChunkKey, CombatRuntime,
     DamageCause, DropBatch, DropSource, EnvironmentState, HostileMeleeBatch, InventoryPatch,
@@ -39,6 +40,7 @@ struct FrozenActor {
     body_identity: BodyIdentity,
     dimension: Dimension,
     position: [f32; 3],
+    half_width: f32,
     body_height: f32,
     on_ground: bool,
     in_water: bool,
@@ -159,7 +161,9 @@ pub(crate) use self::deaths::death_candidates;
 use self::deaths::{ANCHOR_RESPAWN_Y, settle_deaths};
 mod loot;
 #[cfg(test)]
-use self::loot::{bone_thrower_rolls, clamp_block_to_chunk, nightwalker_rotten_flesh_count};
+use self::loot::{
+    bone_thrower_rolls, clamp_block_to_chunk, nightwalker_rare_crop, nightwalker_rotten_flesh_count,
+};
 pub(crate) use self::loot::{death_block, drop_player_stack};
 use self::loot::{death_origin, hostile_loot_batch, ring_order_key};
 #[cfg(test)]

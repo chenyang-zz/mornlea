@@ -57,7 +57,9 @@ mod remote_player;
 mod request_chunk_resync;
 mod select_hotbar;
 mod semantic;
+mod sleep_bed;
 mod till_soil;
+mod toggle_door;
 mod varint;
 
 pub use block::{
@@ -181,7 +183,9 @@ pub use remote_player::{
 pub use request_chunk_resync::RequestChunkResync;
 pub use select_hotbar::SelectHotbar;
 pub use semantic::PlayIntent;
+pub use sleep_bed::SleepBed;
 pub use till_soil::TillSoil;
+pub use toggle_door::ToggleDoor;
 pub use varint::{decode_uvarint, encode_uvarint};
 
 pub const CRATE_NAME: &str = env!("CARGO_PKG_NAME");

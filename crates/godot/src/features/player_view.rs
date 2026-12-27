@@ -1,19 +1,41 @@
-use ::client::presentation::frame::PresentationFrame;
-use godot::classes::{INode, Node};
+use ::client::contracts::{FamilyOperation, SessionEpoch};
+use ::client::prediction::MiningFeedback;
+use ::client::presentation::InventoryUiView;
+use ::client::presentation::frame::{FamilyRecords, PresentationFrame};
+use domain::LookAngles;
+use domain::items::{HOTBAR_SLOTS, ITEM_NONE};
+use godot::classes::{INode, InputEvent, Node};
 use godot::prelude::*;
 
+use crate::abi::boundary::CoreTokenValue;
 use crate::bridge::MornleaClientBridge;
+use crate::host::feature_host::MornleaFeatureHost;
 
-use super::camera::MornleaCamera;
+use super::camera::{MornleaCamera, PlayerBodySample};
+use super::desktop_input::MornleaDesktopInput;
+use super::frame_admitted;
 use super::mining_overlay::MornleaMiningOverlay;
+use super::target_outline::TargetOutlineNode;
+use super::viewmodel::ViewmodelNode;
 
 #[derive(GodotClass)]
 #[class(base=Node)]
 pub(crate) struct MornleaPlayerViewFeature {
     bridge: Option<Gd<MornleaClientBridge>>,
+    host: Option<Gd<MornleaFeatureHost>>,
     camera: Option<Gd<MornleaCamera>>,
     overlay: Option<Gd<MornleaMiningOverlay>>,
+    target_outline: TargetOutlineNode,
+    viewmodel: ViewmodelNode,
     epoch: i64,
+    cached_token: Option<CoreTokenValue>,
+    cached_epoch: Option<SessionEpoch>,
+    cached_modal_ui_blocked: bool,
+    explicit_ui_blocked: bool,
+    admitted: bool,
+    last_body: Option<PlayerBodySample>,
+    mining_active: bool,
+    last_swing_counter: u64,
     #[base]
     base: Base<Node>,
 }
@@ -23,9 +45,20 @@ impl INode for MornleaPlayerViewFeature {
     fn init(base: Base<Node>) -> Self {
         Self {
             bridge: None,
+            host: None,
             camera: None,
             overlay: None,
+            target_outline: TargetOutlineNode::default(),
+            viewmodel: ViewmodelNode::default(),
             epoch: 0,
+            cached_token: None,
+            cached_epoch: None,
+            cached_modal_ui_blocked: false,
+            explicit_ui_blocked: false,
+            admitted: false,
+            last_body: None,
+            mining_active: false,
+            last_swing_counter: 0,
             base,
         }
     }
@@ -35,6 +68,84 @@ impl INode for MornleaPlayerViewFeature {
         self.overlay = self
             .base()
             .try_get_node_as::<MornleaMiningOverlay>("MiningOverlay");
+        let mut root = self.to_gd().upcast::<Node>();
+        self.target_outline.ensure_mounted(&mut root);
+        if let Some(camera) = self.camera.as_ref()
+            && let Some(mut camera_3d) = camera.bind().camera_node()
+        {
+            self.viewmodel.ensure_mounted(&mut camera_3d);
+        }
+    }
+
+    fn exit_tree(&mut self) {
+        self.target_outline.teardown();
+        self.viewmodel.teardown();
+        self.host = None;
+        self.cached_token = None;
+        self.cached_epoch = None;
+    }
+
+    fn input(&mut self, event: Gd<InputEvent>) {
+        if !self.admitted || self.explicit_ui_blocked || event.is_echo() {
+            return;
+        }
+        if !event.is_action_pressed("toggle_camera") {
+            return;
+        }
+        self.refresh_host_state();
+        if self.cached_modal_ui_blocked {
+            return;
+        }
+        if let Some(camera) = self.camera.as_mut() {
+            camera.bind_mut().cycle_perspective();
+            self.mark_input_handled();
+        }
+    }
+
+    fn process(&mut self, delta: f64) {
+        self.refresh_host_state();
+        let ui_blocked = self.effective_ui_blocked();
+        let (live_look, primary_active, eating_active, swing_counter) = self.read_input_signals();
+        if swing_counter != self.last_swing_counter {
+            self.last_swing_counter = swing_counter;
+            self.viewmodel.trigger_swing();
+        }
+
+        if let Some(mut sample) = self.last_body
+            && self.admitted
+            && !self.explicit_ui_blocked
+        {
+            if let Some((yaw, pitch)) = live_look {
+                sample.yaw = yaw;
+                sample.pitch = pitch;
+                self.last_body = Some(sample);
+            }
+            let bridge = self.bridge.clone();
+            let handles = self.cached_token.zip(self.cached_epoch);
+            if let Some(camera) = self.camera.as_mut() {
+                let _ = camera
+                    .bind_mut()
+                    .apply_body_sample(sample, |eye, dir, max| {
+                        query_pullback(&bridge, handles, eye, dir, max)
+                    });
+            }
+            self.update_target_outline(sample.yaw, sample.pitch, ui_blocked);
+        } else {
+            self.target_outline.hide();
+        }
+
+        let first_person = self
+            .camera
+            .as_ref()
+            .is_some_and(|cam| cam.bind().perspective().is_first_person());
+        self.viewmodel.update(
+            delta as f32,
+            self.admitted,
+            first_person,
+            ui_blocked,
+            primary_active || self.mining_active,
+            eating_active,
+        );
     }
 }
 
@@ -83,11 +194,15 @@ impl MornleaPlayerViewFeature {
 
     #[func]
     fn set_ui_blocked(&mut self, blocked: bool) {
+        self.explicit_ui_blocked = blocked;
         if let Some(camera) = self.camera.as_mut() {
             camera.bind_mut().set_ui_blocked(blocked);
         }
         if let Some(overlay) = self.overlay.as_mut() {
             overlay.bind_mut().set_ui_blocked(blocked);
+        }
+        if blocked {
+            self.target_outline.hide();
         }
     }
 }
@@ -101,8 +216,15 @@ impl MornleaPlayerViewFeature {
             return Err("player-view components are missing");
         };
         camera.bind_mut().bind_bridge(bridge.clone())?;
+        if let Some(mut camera_3d) = camera.bind().camera_node() {
+            self.viewmodel.ensure_mounted(&mut camera_3d);
+        }
         overlay.bind_mut().bind_bridge(bridge)?;
         self.bridge = Some(bridge.clone());
+        self.host = self
+            .base()
+            .get_parent()
+            .and_then(|parent| parent.try_cast::<MornleaFeatureHost>().ok());
         Ok(())
     }
 
@@ -111,38 +233,212 @@ impl MornleaPlayerViewFeature {
             return Err("activation before player-view bind");
         };
         self.epoch = epoch;
+        self.admitted = false;
+        self.last_body = None;
+        self.mining_active = false;
         camera.bind_mut().activate()?;
         overlay.bind_mut().reset();
+        self.target_outline.hide();
+        self.viewmodel.reset();
         Ok(())
     }
 
     pub(crate) fn reset(&mut self, epoch: i64) {
         self.epoch = epoch;
+        self.admitted = false;
+        self.last_body = None;
+        self.mining_active = false;
+        self.cached_modal_ui_blocked = false;
         if let Some(camera) = self.camera.as_mut() {
             camera.bind_mut().reset();
         }
         if let Some(overlay) = self.overlay.as_mut() {
             overlay.bind_mut().reset();
         }
+        self.target_outline.hide();
+        self.viewmodel.reset();
     }
 
     pub(crate) fn deactivate(&mut self) {
+        self.admitted = false;
+        self.last_body = None;
+        self.mining_active = false;
+        self.cached_modal_ui_blocked = false;
+        self.cached_token = None;
+        self.cached_epoch = None;
         if let Some(overlay) = self.overlay.as_mut() {
             overlay.bind_mut().deactivate();
         }
         if let Some(camera) = self.camera.as_mut() {
             camera.bind_mut().deactivate();
         }
+        self.target_outline.hide();
+        self.viewmodel.reset();
         self.bridge = None;
+        self.host = None;
         self.epoch = 0;
     }
 
     pub(crate) fn apply_frame(&mut self, frame: &PresentationFrame) -> Result<(), String> {
+        let admitted = frame_admitted(frame);
+        self.admitted = admitted;
+        self.cached_epoch = Some(frame.session_epoch());
+
+        let (live_look, primary_active, eating_active, swing_counter) = self.read_input_signals();
+        if swing_counter != self.last_swing_counter {
+            self.last_swing_counter = swing_counter;
+            self.viewmodel.trigger_swing();
+        }
+
+        let mut mining_active = false;
+        for family in frame.families() {
+            match family.records() {
+                FamilyRecords::PlayerView(items) => {
+                    if let Some(record) = items.first() {
+                        mining_active =
+                            matches!(record.mining_feedback(), MiningFeedback::Crack { .. });
+                    }
+                }
+                FamilyRecords::InventoryUi(records) => {
+                    for record in records {
+                        if let InventoryUiView::Inventory(inv) = record.view() {
+                            if record.header().operation() == FamilyOperation::Upsert {
+                                let slot = inv.selected().get();
+                                if usize::from(slot) < HOTBAR_SLOTS
+                                    && inv.hotbar().len() == HOTBAR_SLOTS
+                                {
+                                    let item = inv.hotbar()[usize::from(slot)].item();
+                                    self.viewmodel.observe_held(slot, item);
+                                }
+                            } else {
+                                self.viewmodel.observe_held(0, ITEM_NONE);
+                            }
+                        }
+                    }
+                }
+                _ => {}
+            }
+        }
+        self.mining_active = admitted && mining_active;
+        if !admitted {
+            self.last_body = None;
+            self.viewmodel.reset();
+        }
+
+        let bridge = self.bridge.clone();
+        let handles = self.cached_token.zip(self.cached_epoch);
         let (Some(camera), Some(overlay)) = (self.camera.as_mut(), self.overlay.as_mut()) else {
             return Err("player-view components are missing".to_string());
         };
-        camera.bind_mut().apply_frame(frame)?;
+        let body =
+            camera
+                .bind_mut()
+                .apply_frame_with_pullback(frame, live_look, |eye, dir, max| {
+                    query_pullback(&bridge, handles, eye, dir, max)
+                })?;
+        let first_person = camera.bind().perspective().is_first_person();
         overlay.bind_mut().apply_frame(frame);
+
+        let ui_blocked = self.effective_ui_blocked();
+        self.last_body = body;
+        if let Some(sample) = body {
+            self.update_target_outline(sample.yaw, sample.pitch, ui_blocked);
+        } else {
+            self.target_outline.hide();
+        }
+        self.viewmodel.update(
+            0.0,
+            admitted,
+            first_person,
+            ui_blocked,
+            primary_active || self.mining_active,
+            eating_active,
+        );
         Ok(())
     }
+
+    fn effective_ui_blocked(&self) -> bool {
+        self.explicit_ui_blocked || self.cached_modal_ui_blocked
+    }
+
+    fn refresh_host_state(&mut self) {
+        if self.host.is_none() {
+            self.host = self
+                .base()
+                .get_parent()
+                .and_then(|parent| parent.try_cast::<MornleaFeatureHost>().ok());
+        }
+        let Some(host) = self.host.as_ref() else {
+            return;
+        };
+        let guard = host.bind();
+        self.cached_modal_ui_blocked = guard.ui_mode().blocks_world_input();
+        if let Some((_, token, epoch)) = guard.session_handles() {
+            self.cached_token = Some(token);
+            self.cached_epoch = Some(epoch);
+        }
+    }
+
+    fn read_input_signals(&self) -> (Option<(f32, f32)>, bool, bool, u64) {
+        let Some(parent) = self.base().get_parent() else {
+            return (None, false, false, self.last_swing_counter);
+        };
+        let Some(input) = parent.try_get_node_as::<MornleaDesktopInput>("DesktopInputFeature")
+        else {
+            return (None, false, false, self.last_swing_counter);
+        };
+        let guard = input.bind();
+        (
+            guard.live_look(),
+            guard.primary_active(),
+            guard.eating_active(),
+            guard.swing_counter(),
+        )
+    }
+
+    fn update_target_outline(&mut self, yaw: f32, pitch: f32, ui_blocked: bool) {
+        if !self.admitted || ui_blocked {
+            self.target_outline.hide();
+            return;
+        }
+        let (Some(bridge), Some(token), Some(epoch)) =
+            (self.bridge.as_ref(), self.cached_token, self.cached_epoch)
+        else {
+            self.target_outline.hide();
+            return;
+        };
+        let Ok(look) = LookAngles::try_new(yaw, pitch) else {
+            self.target_outline.hide();
+            return;
+        };
+        let target = bridge
+            .bind()
+            .query_crosshair_target_typed(token, epoch, look)
+            .ok()
+            .and_then(|hit| hit.block.map(|block| block.pos));
+        self.target_outline
+            .update(self.admitted, ui_blocked, target);
+    }
+
+    fn mark_input_handled(&self) {
+        if let Some(mut viewport) = self.base().get_viewport() {
+            viewport.set_input_as_handled();
+        }
+    }
+}
+
+fn query_pullback(
+    bridge: &Option<Gd<MornleaClientBridge>>,
+    handles: Option<(CoreTokenValue, SessionEpoch)>,
+    eye: [f32; 3],
+    dir: [f32; 3],
+    max_distance: f32,
+) -> f32 {
+    let (Some(bridge), Some((token, epoch))) = (bridge.as_ref(), handles) else {
+        return max_distance;
+    };
+    bridge
+        .bind()
+        .query_camera_pullback_typed(token, epoch, eye, dir, max_distance)
+        .unwrap_or(max_distance)
 }

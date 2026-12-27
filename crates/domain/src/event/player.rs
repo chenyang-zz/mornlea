@@ -13,6 +13,8 @@ const MAX_HUNGER: u8 = 20;
 const MAX_ARMOR_POINTS: u8 = 20;
 
 const DAY_LENGTH: u16 = 24000;
+const DAY_LENGTH_TICKS: u32 = DAY_LENGTH as u32;
+const HALF_DAY_TICKS: u32 = DAY_LENGTH_TICKS / 2;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum Weather {
@@ -328,6 +330,42 @@ impl WorldState {
     pub fn temperature(self) -> i8 {
         self.temperature
     }
+
+    pub fn effective_day_phase(self) -> u16 {
+        let day_arc = day_arc_ticks(year_phase_from_season(self.season, self.season_progress));
+        effective_day_phase(self.world_time_ticks, self.day_phase_offset, day_arc)
+    }
+}
+
+pub fn day_arc_ticks(year_phase: f64) -> u16 {
+    let fraction = 0.5 + 0.15 * (2.0 * std::f64::consts::PI * year_phase).sin();
+    let ticks = (fraction * f64::from(DAY_LENGTH_TICKS)).round() as i64;
+    let ticks = if ticks % 2 == 1 { ticks - 1 } else { ticks };
+    ticks as u16
+}
+
+pub fn effective_day_phase(world_time: u64, offset: u16, day_arc: u16) -> u16 {
+    let arc_valid = day_arc != 0 && day_arc <= DAY_LENGTH && day_arc.is_multiple_of(2);
+    if !arc_valid {
+        return 0;
+    }
+    let p = ((world_time % u64::from(DAY_LENGTH_TICKS) + u64::from(offset))
+        % u64::from(DAY_LENGTH_TICKS)) as u32;
+    let arc = u32::from(day_arc);
+    if p < arc {
+        return (p * HALF_DAY_TICKS / arc) as u16;
+    }
+    (HALF_DAY_TICKS + (p - arc) * HALF_DAY_TICKS / (DAY_LENGTH_TICKS - arc)) as u16
+}
+
+pub fn year_phase_from_season(season: Season, season_progress: u8) -> f64 {
+    let season_index = match season {
+        Season::Spring => 0,
+        Season::Summer => 1,
+        Season::Autumn => 2,
+        Season::Winter => 3,
+    };
+    (f64::from(season_index) + f64::from(season_progress) / 256.0) / 4.0
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

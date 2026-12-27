@@ -237,8 +237,16 @@ fn drops_wear_and_broken_tool_parity() {
         ),
         (
             2,
+            ItemStack::default(),
+            45,
+            Some(ITEM_COBBLESTONE),
+            ItemStack::default(),
+            Some(5),
+        ),
+        (
+            7,
             stack(ITEM_BROKEN_STONE_PICKAXE, 1, 0),
-            151,
+            301,
             None,
             stack(ITEM_BROKEN_STONE_PICKAXE, 1, 0),
             Some(5),

@@ -1849,12 +1849,10 @@ fn cow_panic_runs_at_2x_speed_interrupts_tempt_and_settles_after_window() {
     preload_flat_arena(&mut ctx, 6, 6, 39);
 
     let attacker_key = ActorKey::Player(attacker);
-    ctx.stage(RuleEffect::Actor(player_actor(
-        attacker,
-        1,
-        [100.5, 40.0, 102.0],
-    )))
-    .expect("attacker");
+    let mut attacker_actor = player_actor(attacker, 1, [100.5, 40.0, 102.0]);
+    attacker_actor.look = LookAngles::try_new(0.0, -0.45).expect("look");
+    ctx.stage(RuleEffect::Actor(attacker_actor))
+        .expect("attacker");
     let mut attacker_rt = player_runtime(attacker);
     attacker_rt.controls = Some(PlayerControl::new(PlayerControlParts {
         movement: Movement {
@@ -1862,7 +1860,7 @@ fn cow_panic_runs_at_2x_speed_interrupts_tempt_and_settles_after_window() {
             move_z: 0,
             jump: false,
         },
-        look: LookAngles::try_new(0.0, 0.0).expect("look"),
+        look: LookAngles::try_new(0.0, -0.45).expect("look"),
         actions: HeldActions {
             primary: true,
             eating: false,

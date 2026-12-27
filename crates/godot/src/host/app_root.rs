@@ -136,6 +136,13 @@ impl INode for MornleaAppRoot {
         self.set_join_status("", false);
         let prefix = "--mornlea-rust-server=";
         let args = Os::singleton().get_cmdline_user_args();
+        let all_args = Os::singleton().get_cmdline_args();
+        let dev_mode = args
+            .as_slice()
+            .iter()
+            .chain(all_args.as_slice().iter())
+            .any(|arg| arg.to_string() == "--dev");
+        host.bind_mut().set_dev_mode(dev_mode);
         let servers: Vec<String> = args
             .as_slice()
             .iter()

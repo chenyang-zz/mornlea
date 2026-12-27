@@ -13,3 +13,4 @@ mouse_filter = 2
 [node name="Canvas" parent="." instance=ExtResource("1_canvas")]
 
 [connection signal="slot_requested" from="Canvas" to="." method="request_slot"]
+[connection signal="bubble_popped" from="Canvas" to="." method="on_bubble_popped"]

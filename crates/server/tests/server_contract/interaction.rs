@@ -151,3 +151,239 @@ fn ray_normalization_refuses_nonfinite_and_source_tiny_boundary() {
     let above = f32::from_bits(1e-6f32.to_bits() + 1);
     assert!(normalized_direction([above, 0.0, 0.0]).is_some());
 }
+
+fn admit_player(state: &mut AuthorityState, tag: u8, name: &str) -> SessionKey {
+    let mut bytes = [0u8; 16];
+    bytes[0] = tag;
+    bytes[6] = 0x40;
+    bytes[8] = 0x80;
+    let id = domain::PlayerId::try_from_bytes(bytes).unwrap();
+    let start = protocol::LoginStart::new(id, name, 8).unwrap();
+    let inbound = protocol::LoginStart::decode_inbound(&start.encode().unwrap()).unwrap();
+    state
+        .admit(
+            protocol::admit_login(inbound).unwrap(),
+            TransportKind::Memory,
+        )
+        .unwrap()
+}
+
+fn wire_player_actor(session: SessionKey, tag: u8, name: &str, position: [f32; 3]) -> ActorRecord {
+    let mut bytes = [0u8; 16];
+    bytes[0] = tag;
+    bytes[6] = 0x40;
+    bytes[8] = 0x80;
+    let save = storage::PlayerSave {
+        player_id: storage::PlayerId::from_bytes(bytes),
+        revision: 1,
+        display_name: name.to_owned(),
+        current: storage::PlayerLocation {
+            dimension: 0,
+            position,
+        },
+        yaw: 0.0,
+        pitch: 0.0,
+        safe: None,
+        inventory: storage::Inventory::default(),
+        health: 20.0,
+        hunger: 20,
+        saturation: 5.0,
+        exhaustion: 0.0,
+        respawn_present: false,
+        respawn_position: [0.0; 3],
+        respawn_dimension: 0,
+        armor: [storage::ItemStack::default(); 4],
+    };
+    ActorRecord::try_new(
+        ActorKey::Player(session),
+        ActorLifecycle::Active,
+        Dimension::OVERWORLD,
+        domain::MotionState::new(domain::MotionStateParts {
+            position: domain::FiniteVec3::try_new(position).unwrap(),
+            velocity: domain::FiniteVec3::try_new([0.0; 3]).unwrap(),
+            on_ground: true,
+        }),
+        domain::LookAngles::try_new(0.0, 0.0).unwrap(),
+        domain::SurvivalState::try_new(domain::SurvivalStateParts {
+            health: 20,
+            oxygen: 300,
+            hunger: 20,
+            saturation_zero: false,
+            armor_points: 0,
+        })
+        .unwrap(),
+        ActorBody::Player(save),
+    )
+    .unwrap()
+}
+
+fn flat_chunk_with_blocks(blocks: &[(BlockPos, u16)]) -> storage::Chunk {
+    let mut section_cells = [[0u16; 4096]; 24];
+    for x in 0..16 {
+        for z in 0..16 {
+            section_cells[4][z * 16 + x] = domain::blocks::STONE;
+        }
+    }
+    for &(pos, block) in blocks {
+        let sec = ((pos.y() + 64) / 16) as usize;
+        let ly = ((pos.y() + 64) % 16) as usize;
+        let lx = pos.x().rem_euclid(16) as usize;
+        let lz = pos.z().rem_euclid(16) as usize;
+        section_cells[sec][ly * 256 + lz * 16 + lx] = block;
+    }
+    let sections = section_cells
+        .iter()
+        .map(|cells| {
+            if cells.iter().all(|&b| b == cells[0]) {
+                storage::ContainerSnapshot {
+                    kind: storage::StorageKind::Single,
+                    bits: 0,
+                    single: cells[0],
+                    palette: Vec::new(),
+                    packed: Vec::new(),
+                }
+            } else {
+                let mut packed = vec![0u64; 1024];
+                for (i, &block) in cells.iter().enumerate() {
+                    packed[i / 4] |= u64::from(block) << ((i % 4) * 15);
+                }
+                storage::ContainerSnapshot {
+                    kind: storage::StorageKind::Direct,
+                    bits: 15,
+                    single: 0,
+                    palette: Vec::new(),
+                    packed,
+                }
+            }
+        })
+        .collect();
+    storage::Chunk {
+        sections,
+        drops: vec![Default::default(); 32],
+        furnaces: vec![Default::default(); 32],
+        chests: vec![Default::default(); 16],
+    }
+}
+
+fn look_at(eye: [f32; 3], target: [f32; 3]) -> domain::LookAngles {
+    let dx = target[0] - eye[0];
+    let dy = target[1] - eye[1];
+    let dz = target[2] - eye[2];
+    let horiz = (dx * dx + dz * dz).sqrt();
+    let yaw = (-dx).atan2(-dz);
+    let pitch = dy.atan2(horiz);
+    domain::LookAngles::try_new(yaw, pitch).unwrap()
+}
+
+#[test]
+fn wire_toggle_door_and_sleep_bed_settle_through_authority_tick() {
+    let mut state = authority();
+    let alice = admit_player(&mut state, 1, "Alice");
+    let bob = admit_player(&mut state, 2, "Bob");
+    let door_lower = BlockPos::new(3, 1, 3);
+    let door_upper = BlockPos::new(3, 2, 3);
+    let bed_foot = BlockPos::new(5, 1, 3);
+    let bed_head = BlockPos::new(5, 1, 4);
+    let key = ChunkKey {
+        dimension: Dimension::OVERWORLD,
+        pos: ChunkPos::new(0, 0),
+    };
+    let chunk = flat_chunk_with_blocks(&[
+        (door_lower, domain::blocks::DOOR_LOWER_SOUTH_CLOSED),
+        (door_upper, domain::blocks::DOOR_UPPER),
+        (bed_foot, domain::blocks::BED_FOOT_SOUTH),
+        (bed_head, domain::blocks::BED_HEAD_SOUTH),
+    ]);
+    let mut ctx = TickContext::restage(&mut state, TickBudget::full());
+    ctx.preload_ready_chunk(server::core::world::ReadyChunk::try_new(key, 1, 1, chunk).unwrap());
+    ctx.stage(RuleEffect::Environment(EnvironmentState {
+        seed: 0,
+        next_tick: 0,
+        world_time: 18_000,
+        day_phase_offset: 0,
+        season_offset: 0,
+        weather: domain::Weather::Clear,
+        weather_remaining: 1000,
+        difficulty: 0,
+        tunables: RuleTunables::source_defaults(),
+    }))
+    .unwrap();
+    let alice_pos = [3.5, 1.0, 5.5];
+    let bob_pos = [5.5, 1.0, 5.5];
+    ctx.stage(RuleEffect::Actor(wire_player_actor(
+        alice, 1, "Alice", alice_pos,
+    )))
+    .unwrap();
+    ctx.stage(RuleEffect::Actor(wire_player_actor(bob, 2, "Bob", bob_pos)))
+        .unwrap();
+    ctx.preload_inventory(ActorKey::Player(alice), InventoryRecord::empty());
+    ctx.preload_inventory(ActorKey::Player(bob), InventoryRecord::empty());
+    let residents = ctx.resident_snapshot();
+    drop(ctx);
+    state.commit_residents(residents);
+
+    let door_look = look_at([3.5, 2.62, 5.5], [3.5, 1.5, 3.5]);
+    state
+        .submit(
+            alice,
+            protocol::PlayIntent::Sequenced {
+                sequence: 1,
+                command: domain::Command::ToggleDoor(door_look),
+            },
+        )
+        .unwrap();
+    state.advance_tick_full().unwrap();
+    assert_eq!(
+        state
+            .settled_read()
+            .unwrap()
+            .block(Dimension::OVERWORLD, door_lower),
+        Some(domain::blocks::DOOR_LOWER_SOUTH_OPEN)
+    );
+
+    let alice_bed_look = look_at([3.5, 2.62, 5.5], [5.5, 1.3, 3.5]);
+    let bob_bed_look = look_at([5.5, 2.62, 5.5], [5.5, 1.3, 3.5]);
+    state
+        .submit(
+            alice,
+            protocol::PlayIntent::Sequenced {
+                sequence: 2,
+                command: domain::Command::SleepBed(alice_bed_look),
+            },
+        )
+        .unwrap();
+    state.advance_tick_full().unwrap();
+    let after_alice = state.residents();
+    assert!(after_alice.sleeping.contains(&alice));
+    assert_eq!(
+        after_alice.runtimes[&ActorKey::Player(alice)].aux,
+        ActorAux::Player {
+            respawn: Some((Dimension::OVERWORLD, bed_foot)),
+            workbench: None,
+        }
+    );
+
+    state
+        .submit(
+            bob,
+            protocol::PlayIntent::Sequenced {
+                sequence: 1,
+                command: domain::Command::SleepBed(bob_bed_look),
+            },
+        )
+        .unwrap();
+    state.advance_tick_full().unwrap();
+    let after_bob = state.residents();
+    assert!(after_bob.sleeping.contains(&alice));
+    assert!(!after_bob.sleeping.contains(&bob));
+    assert_eq!(
+        after_bob
+            .runtimes
+            .get(&ActorKey::Player(bob))
+            .map(|rt| &rt.aux),
+        Some(&ActorAux::Player {
+            respawn: None,
+            workbench: None,
+        })
+    );
+}

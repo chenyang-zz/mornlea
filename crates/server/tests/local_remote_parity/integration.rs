@@ -2682,7 +2682,7 @@ fn chat_contract_phrases_finite_scenario(adapter: &mut dyn ParityAdapter) -> Cha
     }));
 
     adapter.send_packet(ada.conn, &chat("@阿木 停止移动".to_owned()));
-    adapter.send_packet(ada.conn, &chat("@阿木 stop".to_owned()));
+    adapter.send_packet(ada.conn, &chat("@阿木 stop now".to_owned()));
     ticks.push(adapter.tick());
     sender_frames.extend(adapter.drain(ada.session));
     peer_frames.extend(adapter.drain(bea.session));
@@ -2700,7 +2700,7 @@ fn chat_contract_phrases_finite_scenario(adapter: &mut dyn ParityAdapter) -> Cha
         accepted[1].body(),
         &ChatBody::Accepted {
             companion: speaker.clone(),
-            command: CommandText::try_from_canonical("stop".to_owned()).unwrap(),
+            command: CommandText::try_from_canonical("stop now".to_owned()).unwrap(),
         }
     );
 

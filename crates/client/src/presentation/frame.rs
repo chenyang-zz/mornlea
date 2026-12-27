@@ -7,7 +7,7 @@ use crate::contracts::{
     FAMILY_SESSION, FAMILY_TERRAIN, FAMILY_WORLD_UI, FamilyKey, RecordHeader, SessionEpoch,
     SessionPhase,
 };
-use crate::input::{ClientIntentKind, ContainerToken};
+use crate::input::{ClientIntentKind, ContainerToken, CraftingViewToken};
 use crate::preparation::{LightSummary, PreparedResourceKey, TerrainKey, TerrainVisibility};
 use crate::presentation::{
     BoundedText, Correction, CueId, CueProvenance, ErrorClassCounters, FinitePositive, FiniteRay,
@@ -177,6 +177,7 @@ pub struct InventoryUiRecord {
     header: RecordHeader,
     view: InventoryUiView,
     token: Option<ContainerToken>,
+    crafting_token: Option<CraftingViewToken>,
     outcome: Option<UiOutcome>,
 }
 

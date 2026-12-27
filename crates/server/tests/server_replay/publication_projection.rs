@@ -2016,6 +2016,7 @@ fn projection_chat_contract_intake_limit_and_stop_phrases() {
     let sender = login(&mut state, 1, "Ada", [0.5, 65.0, 0.5], 0.0, 0.0);
     configure_amu(&mut state);
     submit_chat(&mut state, sender, "@阿木 停止移动");
+    submit_chat(&mut state, sender, "@阿木 stop now");
     submit_chat(&mut state, sender, "@阿木 stop");
     submit_chat(&mut state, sender, "@阿木  停止");
     let tick = state.advance_tick(TickBudget::full()).unwrap();
@@ -2032,19 +2033,20 @@ fn projection_chat_contract_intake_limit_and_stop_phrases() {
         chats[1].body(),
         &ChatBody::Accepted {
             companion: CompanionSpeaker::new(amu_id(), amu_name()),
-            command: CommandText::try_from_canonical("stop".to_owned()).unwrap(),
+            command: CommandText::try_from_canonical("stop now".to_owned()).unwrap(),
         }
     );
     let sender_chats = session_chats(&events_for(&tick, sender));
-    assert_eq!(sender_chats.len(), 1);
-    assert!(matches!(
-        sender_chats[0].body(),
-        ChatBody::NotFollowing { .. }
-    ));
+    assert_eq!(sender_chats.len(), 2);
+    assert!(
+        sender_chats
+            .iter()
+            .all(|chat| matches!(chat.body(), ChatBody::NotFollowing { .. }))
+    );
     let view = state.companion_chat_queue(amu_id()).unwrap();
     assert_eq!(view.current.as_ref().unwrap().command.as_str(), "停止移动");
     assert_eq!(view.pending.len(), 1);
-    assert_eq!(view.pending[0].0.as_str(), "stop");
+    assert_eq!(view.pending[0].0.as_str(), "stop now");
 }
 
 #[test]

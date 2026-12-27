@@ -38,6 +38,8 @@ pub(super) fn intent_kind(kind: &ClientIntentKind) -> BoundaryValue {
             ClientIntentKind::BoneMeal => "BoneMeal",
             ClientIntentKind::CollectWater => "CollectWater",
             ClientIntentKind::PlaceWater => "PlaceWater",
+            ClientIntentKind::ToggleDoor => "ToggleDoor",
+            ClientIntentKind::SleepBed => "SleepBed",
             ClientIntentKind::MenuClick => "MenuClick",
             ClientIntentKind::CloseContainer => "CloseContainer",
             ClientIntentKind::DropSelectedItem => "DropSelectedItem",

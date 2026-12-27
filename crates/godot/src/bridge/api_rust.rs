@@ -270,6 +270,17 @@ impl MornleaClientBridge {
         })
     }
 
+    pub(crate) fn disconnect_core_typed(
+        &mut self,
+        token: CoreTokenValue,
+    ) -> Result<(), ::client::contracts::ClientError> {
+        crate::abi::boundary::guard_native(Self::on_main_thread(), || {
+            self.rust_cores.disconnect(token)?;
+            retire_terrain(self.terrain.as_mut(), &self.rust_cores);
+            Ok(())
+        })
+    }
+
     pub(crate) fn close_typed(
         &mut self,
         token: CoreTokenValue,
@@ -291,6 +302,41 @@ impl MornleaClientBridge {
         crate::abi::boundary::guard_native(Self::on_main_thread(), || {
             self.rust_cores.validate_live_token(token)?;
             Ok(crate::feature_negotiation::RUST_PRODUCER_FAMILIES.as_slice())
+        })
+    }
+
+    pub(crate) fn query_crosshair_target_typed(
+        &self,
+        token: CoreTokenValue,
+        epoch: ::client::SessionEpoch,
+        look: domain::LookAngles,
+    ) -> Result<::client::CrosshairTarget, ::client::contracts::ClientError> {
+        crate::abi::boundary::guard_native(Self::on_main_thread(), || {
+            self.rust_cores.crosshair_target(token, epoch, look)
+        })
+    }
+
+    pub(crate) fn query_camera_pullback_typed(
+        &self,
+        token: CoreTokenValue,
+        epoch: ::client::SessionEpoch,
+        eye: [f32; 3],
+        direction: [f32; 3],
+        max_distance: f32,
+    ) -> Result<f32, ::client::contracts::ClientError> {
+        crate::abi::boundary::guard_native(Self::on_main_thread(), || {
+            self.rust_cores
+                .camera_pullback(token, epoch, eye, direction, max_distance)
+        })
+    }
+
+    pub(crate) fn prepared_resource_typed(
+        &self,
+        token: CoreTokenValue,
+        key: &::client::PreparedResourceKey,
+    ) -> Result<std::sync::Arc<::client::PreparedGeometry>, ::client::contracts::ClientError> {
+        crate::abi::boundary::guard_native(Self::on_main_thread(), || {
+            self.rust_cores.prepared_resource(token, key)
         })
     }
 

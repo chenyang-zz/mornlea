@@ -13,6 +13,49 @@ impl LoginSession {
         session.preparation.prepared_resource(key)
     }
 
+    pub fn crosshair_target(
+        &self,
+        epoch: SessionEpoch,
+        look: domain::LookAngles,
+    ) -> Result<crate::prediction::CrosshairTarget, ClientError> {
+        let session = self.session.as_ref().ok_or(ClientError::InvalidState)?;
+        if session.epoch != epoch {
+            return Err(ClientError::StaleEpoch);
+        }
+        let Some((eye, dimension)) = session.prediction.current_eye_and_dimension() else {
+            return Ok(crate::prediction::CrosshairTarget::default());
+        };
+        Ok(crate::prediction::query_crosshair_target(
+            session.mirror.mirror().world(),
+            dimension,
+            eye,
+            look,
+        ))
+    }
+
+    pub fn camera_pullback(
+        &self,
+        epoch: SessionEpoch,
+        eye: [f32; 3],
+        direction: [f32; 3],
+        max_distance: f32,
+    ) -> Result<f32, ClientError> {
+        let session = self.session.as_ref().ok_or(ClientError::InvalidState)?;
+        if session.epoch != epoch {
+            return Err(ClientError::StaleEpoch);
+        }
+        let Some((_, dimension)) = session.prediction.current_eye_and_dimension() else {
+            return Ok(max_distance.max(0.0));
+        };
+        Ok(crate::prediction::query_camera_pullback(
+            session.mirror.mirror().world(),
+            dimension,
+            eye,
+            direction,
+            max_distance,
+        ))
+    }
+
     pub fn new(config: ClientConfig) -> Result<Self, ClientError> {
         Ok(Self {
             parallel_near: false,

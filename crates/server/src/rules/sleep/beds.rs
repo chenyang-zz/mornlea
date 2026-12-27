@@ -60,3 +60,19 @@ pub(super) fn bed_half_positions(target: BlockPos, block: u16) -> Option<(BlockP
     );
     Some((foot, target))
 }
+
+pub(super) fn is_bed_occupied_by_other(
+    ctx: &TickContext<'_>,
+    record: &SleepState,
+    session: SessionKey,
+    dimension: Dimension,
+    foot: BlockPos,
+) -> bool {
+    let sleeping = ctx.sleeping();
+    record.beds.iter().any(|&(other, other_dim, other_foot)| {
+        other != session
+            && other_dim == dimension
+            && other_foot == foot
+            && sleeping.contains(&other)
+    })
+}

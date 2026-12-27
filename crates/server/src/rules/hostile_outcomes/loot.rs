@@ -35,15 +35,33 @@ pub(crate) fn drop_player_stack(
 }
 
 const NIGHTWALKER_DROP_SALT: u64 = 0x5741_4C4B_4452_4F50;
+const NIGHTWALKER_RARE_SALT: u64 = 0x5741_4C4B_5241_5245;
 const BONE_THROWER_DROP_SALT: u64 = 0x4855_524C_4452_4F50;
 const BOW_DROP_NUMERATOR: u64 = 85;
 const BOW_DROP_DENOMINATOR: u64 = 1000;
+const RARE_CROP_DROP_NUMERATOR: u64 = 25;
+const RARE_CROP_DROP_DENOMINATOR: u64 = 1000;
 
 pub(super) fn nightwalker_rotten_flesh_count(seed: i64, world_time: u64, id: u64) -> u8 {
     let mut hash = splitmix64((seed as u64) ^ NIGHTWALKER_DROP_SALT);
     hash = splitmix64(hash ^ world_time);
     hash = splitmix64(hash ^ id);
     (hash % 3) as u8
+}
+
+pub(super) fn nightwalker_rare_crop(seed: i64, world_time: u64, id: u64) -> Option<u16> {
+    let mut hash = splitmix64((seed as u64) ^ NIGHTWALKER_RARE_SALT);
+    hash = splitmix64(hash ^ world_time);
+    hash = splitmix64(hash ^ id);
+    if (hash % RARE_CROP_DROP_DENOMINATOR) >= RARE_CROP_DROP_NUMERATOR {
+        return None;
+    }
+    hash = splitmix64(hash);
+    Some(if (hash & 1) == 0 {
+        ITEM_POTATO
+    } else {
+        ITEM_CARROT
+    })
 }
 
 pub(super) fn bone_thrower_rolls(seed: i64, world_time: u64, id: u64) -> (u8, u8, bool) {
@@ -58,7 +76,13 @@ pub(super) fn bone_thrower_rolls(seed: i64, world_time: u64, id: u64) -> (u8, u8
     (bones, arrows, bow)
 }
 
-pub(super) fn hostile_loot_batch(kind: u8, seed: i64, world_time: u64, id: u64) -> Vec<ItemStack> {
+pub(super) fn hostile_loot_batch(
+    kind: u8,
+    seed: i64,
+    world_time: u64,
+    id: u64,
+    killed_by_player: bool,
+) -> Vec<ItemStack> {
     if HostileKind::from_wire(kind) == Some(HostileKind::BoneThrower) {
         let (bones, arrows, bow) = bone_thrower_rolls(seed, world_time, id);
         let mut batch = Vec::with_capacity(3);
@@ -86,14 +110,27 @@ pub(super) fn hostile_loot_batch(kind: u8, seed: i64, world_time: u64, id: u64) 
         return batch;
     }
     let flesh = nightwalker_rotten_flesh_count(seed, world_time, id);
-    if flesh == 0 {
-        return Vec::new();
+    let rare_crop = if killed_by_player {
+        nightwalker_rare_crop(seed, world_time, id)
+    } else {
+        None
+    };
+    let mut batch = Vec::with_capacity(2);
+    if flesh > 0 {
+        batch.push(ItemStack {
+            item: ITEM_ROTTEN_FLESH,
+            count: flesh,
+            durability: 0,
+        });
     }
-    vec![ItemStack {
-        item: ITEM_ROTTEN_FLESH,
-        count: flesh,
-        durability: 0,
-    }]
+    if let Some(item) = rare_crop {
+        batch.push(ItemStack {
+            item,
+            count: 1,
+            durability: 0,
+        });
+    }
+    batch
 }
 
 #[cfg(test)]

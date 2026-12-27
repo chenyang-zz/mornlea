@@ -32,12 +32,14 @@ pub use contracts::{
     RecordHeader, SessionEpoch, SessionPhase, StdMonotonicClock, StepReport, TransportLaunch,
     TransportPoll, TransportTicket,
 };
+pub use engine::native::contracts::raycast::RayFace;
+pub use engine::native::contracts::world::{LodFace, LodQuad};
 pub use input::{
     ClientIntent, ClientIntentKind, ContainerOperation, ContainerToken, CraftingViewToken,
     InputAction, InputAdmissionState, InputBatch, InputTranslator, LocalCueSource,
     LocalViewValidity, ValidatedInputBatch,
 };
-pub use prediction::{JournalEntry, PlayerProjectionState};
+pub use prediction::{CrosshairTarget, JournalEntry, PlayerProjectionState, TargetedBlock};
 pub use preparation::{
     InvalidationReport, LightSummary, LodConfig, LodStep, OwnedLodRequest, OwnedMeshView,
     PreparationJob, PreparationPayload, PreparationResult, PreparationTicket, PreparedGeometry,

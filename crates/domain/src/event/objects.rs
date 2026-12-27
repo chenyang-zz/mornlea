@@ -5,6 +5,8 @@ use crate::values::{Dimension, FiniteVec3};
 
 const MAX_CHUNK_BLOCK_INDEX: u32 = 98_304;
 
+pub const MAX_RESIDENT_PROJECTILES: usize = 128;
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum ProjectileKind {
     Shard,

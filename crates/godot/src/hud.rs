@@ -1,4 +1,4 @@
-mod atlas;
+pub(crate) mod atlas;
 pub(crate) mod model;
 mod paint;
 mod selection;

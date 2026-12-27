@@ -140,6 +140,20 @@ impl TryFrom<ClientPacket> for PlayIntent {
                     command: Command::EquipArmor,
                 })
             }
+            ClientPacket::ToggleDoor(command) => {
+                command.validate()?;
+                Ok(PlayIntent::Sequenced {
+                    sequence: command.sequence,
+                    command: Command::ToggleDoor(look_angles(command.yaw, command.pitch)?),
+                })
+            }
+            ClientPacket::SleepBed(command) => {
+                command.validate()?;
+                Ok(PlayIntent::Sequenced {
+                    sequence: command.sequence,
+                    command: Command::SleepBed(look_angles(command.yaw, command.pitch)?),
+                })
+            }
         }
     }
 }
@@ -200,6 +214,16 @@ impl TryFrom<PlayIntent> for ClientPacket {
                         CollectWater::new(sequence, look.yaw(), look.pitch())?,
                     )),
                     Command::PlaceWater(look) => Ok(ClientPacket::PlaceWater(PlaceWater::new(
+                        sequence,
+                        look.yaw(),
+                        look.pitch(),
+                    )?)),
+                    Command::ToggleDoor(look) => Ok(ClientPacket::ToggleDoor(ToggleDoor::new(
+                        sequence,
+                        look.yaw(),
+                        look.pitch(),
+                    )?)),
+                    Command::SleepBed(look) => Ok(ClientPacket::SleepBed(SleepBed::new(
                         sequence,
                         look.yaw(),
                         look.pitch(),

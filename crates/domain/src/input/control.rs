@@ -122,6 +122,8 @@ pub enum Command {
     BoneMeal(LookAngles),
     CollectWater(LookAngles),
     PlaceWater(LookAngles),
+    ToggleDoor(LookAngles),
+    SleepBed(LookAngles),
     MenuClick(MenuClick),
     CloseContainer,
     DropSelectedItem,

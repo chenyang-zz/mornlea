@@ -1,0 +1,308 @@
+use std::collections::HashMap;
+use std::f32::consts::TAU;
+
+use ::client::contracts::FamilyOperation;
+use ::client::presentation::frame::{ActorDetail, ActorId, ActorKind, ActorRecord};
+use domain::DropId;
+use domain::items::{
+    ITEM_ARROW, ITEM_BED, ITEM_BONE, ITEM_BONE_MEAL, ITEM_BOW, ITEM_BREAD, ITEM_BRICK, ITEM_CARROT,
+    ITEM_CHEST, ITEM_CLAY, ITEM_COAL, ITEM_COBBLESTONE, ITEM_COOKED_BEEF, ITEM_DIRT, ITEM_DOOR,
+    ITEM_FURNACE, ITEM_GLASS, ITEM_GRASS, ITEM_GRAVEL, ITEM_ID_MAX, ITEM_IRON_BLOCK,
+    ITEM_IRON_INGOT, ITEM_IRON_PICKAXE, ITEM_IRON_SWORD, ITEM_LEAVES, ITEM_LIGHT_BLOCK,
+    ITEM_OAK_LOG, ITEM_OAK_PLANKS, ITEM_POTATO, ITEM_RAW_BEEF, ITEM_RAW_IRON, ITEM_ROTTEN_FLESH,
+    ITEM_SAND, ITEM_SAPLING, ITEM_SNOW_BLOCK, ITEM_STICK, ITEM_STONE, ITEM_STONE_BRICK,
+    ITEM_STONE_PICKAXE, ITEM_TORCH, ITEM_WATER_BUCKET, ITEM_WHEAT, ITEM_WHEAT_SEEDS,
+    ITEM_WHITE_WOOL, ITEM_WOODEN_SWORD, ITEM_WORKBENCH,
+};
+use godot::classes::base_material_3d::{CullMode, TextureFilter, TextureParam, Transparency};
+use godot::classes::{BoxMesh, MeshInstance3D, Node3D, QuadMesh, StandardMaterial3D, Texture2D};
+use godot::prelude::*;
+
+use crate::hud::atlas;
+
+use super::interpolate::{
+    MAX_STEP_DT, SlotPool, actor_dimension_i64, add_pivot, finite_pos, make_box_mesh, make_material,
+};
+
+pub(crate) const MAX_DROPS: usize = 128;
+pub(crate) const DROP_SCALE: f32 = 0.35;
+pub(crate) const DROP_BASE_HEIGHT: f32 = 0.25;
+pub(crate) const DROP_BOB_AMPLITUDE: f32 = 0.10;
+pub(crate) const DROP_BOB_SPEED: f32 = 2.0;
+pub(crate) const DROP_SPIN_SPEED: f32 = 1.0;
+
+pub(crate) fn drop_phase_offset(id: DropId) -> f32 {
+    let mut hash = (id.dimension() as u64).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+    hash ^= (id.chunk().x() as u64).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    hash ^= (id.chunk().z() as u64).wrapping_mul(0x94d0_49bb_1331_11eb);
+    hash ^= (u64::from(id.slot()) << 32) | u64::from(id.generation());
+    hash = (hash ^ (hash >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+    hash ^= hash >> 27;
+    let unit = ((hash >> 40) as u32) as f32 / (1u32 << 24) as f32;
+    unit * TAU
+}
+
+pub(crate) fn item_fallback_color(item_id: u16) -> [f32; 3] {
+    match item_id {
+        ITEM_STONE | ITEM_COBBLESTONE | ITEM_STONE_BRICK | ITEM_GRAVEL | ITEM_FURNACE
+        | ITEM_STONE_PICKAXE => [0.52, 0.54, 0.56],
+        ITEM_DIRT | ITEM_OAK_LOG | ITEM_WORKBENCH | ITEM_CHEST | ITEM_STICK | ITEM_DOOR
+        | ITEM_WOODEN_SWORD | ITEM_BOW => [0.52, 0.36, 0.22],
+        ITEM_GRASS | ITEM_LEAVES | ITEM_SAPLING | ITEM_WHEAT_SEEDS => [0.34, 0.62, 0.26],
+        ITEM_COAL => [0.16, 0.16, 0.18],
+        ITEM_RAW_IRON | ITEM_IRON_INGOT | ITEM_IRON_BLOCK | ITEM_IRON_PICKAXE | ITEM_IRON_SWORD
+        | ITEM_ARROW => [0.78, 0.80, 0.84],
+        ITEM_OAK_PLANKS | ITEM_SAND | ITEM_WHEAT | ITEM_BREAD | ITEM_POTATO => [0.80, 0.68, 0.40],
+        ITEM_BRICK | ITEM_RAW_BEEF | ITEM_COOKED_BEEF | ITEM_BED => [0.74, 0.28, 0.22],
+        ITEM_CARROT | ITEM_TORCH | ITEM_LIGHT_BLOCK => [0.92, 0.60, 0.20],
+        ITEM_WATER_BUCKET => [0.24, 0.54, 0.88],
+        ITEM_GLASS => [0.74, 0.88, 0.94],
+        ITEM_CLAY => [0.62, 0.64, 0.70],
+        ITEM_WHITE_WOOL | ITEM_SNOW_BLOCK | ITEM_BONE | ITEM_BONE_MEAL => [0.92, 0.91, 0.87],
+        ITEM_ROTTEN_FLESH => [0.54, 0.38, 0.28],
+        _ => {
+            let h = u32::from(item_id).wrapping_mul(2_654_435_761);
+            let r = 0.35 + ((h & 0xff) as f32 / 255.0) * 0.55;
+            let g = 0.35 + (((h >> 8) & 0xff) as f32 / 255.0) * 0.55;
+            let b = 0.35 + (((h >> 16) & 0xff) as f32 / 255.0) * 0.55;
+            [r, g, b]
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct DropEntry {
+    pub id: DropId,
+    pub dimension: i64,
+    pub block_index: u32,
+    pub item_id: u16,
+    pub count: u8,
+    pub base_pos: [f32; 3],
+    pub age_secs: f32,
+    pub phase_offset: f32,
+}
+
+impl DropEntry {
+    pub(crate) fn bob_offset_y(&self) -> f32 {
+        (self.age_secs * DROP_BOB_SPEED + self.phase_offset).sin() * DROP_BOB_AMPLITUDE
+            + DROP_BOB_AMPLITUDE
+    }
+
+    pub(crate) fn spin_yaw(&self) -> f32 {
+        (self.age_secs * DROP_SPIN_SPEED + self.phase_offset).rem_euclid(TAU)
+    }
+
+    pub(crate) fn render_position(&self) -> [f32; 3] {
+        [
+            self.base_pos[0] + 0.5,
+            self.base_pos[1] + DROP_BASE_HEIGHT + self.bob_offset_y(),
+            self.base_pos[2] + 0.5,
+        ]
+    }
+}
+
+pub(crate) struct DropPoolState {
+    pool: SlotPool<DropId, DropEntry>,
+}
+
+impl Default for DropPoolState {
+    fn default() -> Self {
+        Self {
+            pool: SlotPool::new(MAX_DROPS),
+        }
+    }
+}
+
+impl DropPoolState {
+    #[cfg(test)]
+    pub(crate) fn active_count(&self) -> usize {
+        self.pool.active_count()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn get(&self, id: DropId) -> Option<(usize, &DropEntry)> {
+        self.pool.get(&id)
+    }
+
+    pub(crate) fn pool(&self) -> &SlotPool<DropId, DropEntry> {
+        &self.pool
+    }
+
+    pub(crate) fn clear(&mut self) {
+        self.pool.clear();
+    }
+
+    pub(crate) fn apply_record(&mut self, record: &ActorRecord) {
+        if record.kind() != ActorKind::Drop {
+            return;
+        }
+        let ActorId::Drop(id) = *record.id() else {
+            return;
+        };
+        if record.header().operation() == FamilyOperation::Remove {
+            self.pool.remove(&id);
+            return;
+        }
+        let Some(base_pos) = record.position().and_then(finite_pos) else {
+            return;
+        };
+        let (block_index, item_id, count) = match record.detail() {
+            Some(ActorDetail::Drop { block_index, stack }) => {
+                (*block_index, stack.item(), stack.count())
+            }
+            _ => return,
+        };
+        let dimension = actor_dimension_i64(record.dimension());
+        let phase_offset = drop_phase_offset(id);
+        self.pool.upsert(
+            id,
+            || DropEntry {
+                id,
+                dimension,
+                block_index,
+                item_id,
+                count,
+                base_pos,
+                age_secs: 0.0,
+                phase_offset,
+            },
+            |entry| {
+                entry.dimension = dimension;
+                entry.block_index = block_index;
+                entry.item_id = item_id;
+                entry.count = count;
+                entry.base_pos = base_pos;
+            },
+        );
+    }
+
+    pub(crate) fn step(&mut self, dt: f32) {
+        if !dt.is_finite() || dt <= 0.0 {
+            return;
+        }
+        let dt = dt.min(MAX_STEP_DT);
+        for (_, entry) in self.pool.iter_mut() {
+            entry.age_secs += dt;
+        }
+    }
+}
+
+struct DropSlotNode {
+    mesh: Gd<MeshInstance3D>,
+    last_item_id: u16,
+}
+
+pub(crate) struct DropVisuals {
+    root: Gd<Node3D>,
+    atlas_texture: Option<Gd<Texture2D>>,
+    atlas_tiles: i32,
+    quad_mesh: Gd<QuadMesh>,
+    fallback_box_mesh: Gd<BoxMesh>,
+    materials: HashMap<u16, Gd<StandardMaterial3D>>,
+    slots: Vec<Option<DropSlotNode>>,
+}
+
+impl DropVisuals {
+    pub(crate) fn new(parent: &mut Node3D) -> Self {
+        let root = add_pivot(parent, "Drops", Vector3::ZERO);
+        let atlas_texture = atlas::load();
+        let atlas_tiles = atlas_texture
+            .as_ref()
+            .map_or(1, |tex| (tex.get_height() / 16).max(1));
+        let mut quad_mesh = QuadMesh::new_gd();
+        quad_mesh.set_size(Vector2::new(1.0, 1.0));
+        let fallback_box_mesh = make_box_mesh(1.0, 1.0, 1.0);
+        let mut slots = Vec::with_capacity(MAX_DROPS);
+        slots.resize_with(MAX_DROPS, || None);
+        Self {
+            root,
+            atlas_texture,
+            atlas_tiles,
+            quad_mesh,
+            fallback_box_mesh,
+            materials: HashMap::new(),
+            slots,
+        }
+    }
+
+    pub(crate) fn hide_all(&mut self) {
+        for slot in self.slots.iter_mut().flatten() {
+            slot.mesh.set_visible(false);
+        }
+    }
+
+    fn material_for_item(&mut self, item_id: u16) -> Gd<StandardMaterial3D> {
+        if let Some(existing) = self.materials.get(&item_id) {
+            return existing.clone();
+        }
+        let material = if let Some(texture) = self.atlas_texture.as_ref()
+            && item_id > 0
+            && item_id < ITEM_ID_MAX
+        {
+            let mut mat = StandardMaterial3D::new_gd();
+            mat.set_texture(TextureParam::ALBEDO, texture);
+            mat.set_texture_filter(TextureFilter::NEAREST);
+            mat.set_transparency(Transparency::ALPHA_SCISSOR);
+            mat.set_cull_mode(CullMode::DISABLED);
+            mat.set_roughness(0.75);
+            let scale_y = 1.0 / (self.atlas_tiles as f32);
+            let offset_y = (f32::from(item_id)) * scale_y;
+            mat.set_uv1_scale(Vector3::new(1.0, scale_y, 1.0));
+            mat.set_uv1_offset(Vector3::new(0.0, offset_y, 0.0));
+            mat
+        } else {
+            let [r, g, b] = item_fallback_color(item_id);
+            make_material(r, g, b, 0.72)
+        };
+        self.materials.insert(item_id, material.clone());
+        material
+    }
+
+    pub(crate) fn sync(&mut self, state: &DropPoolState, viewer_dimension: Option<i64>) {
+        let has_atlas = self.atlas_texture.is_some();
+        for slot_idx in 0..MAX_DROPS {
+            match state.pool().get_slot(slot_idx) {
+                Some(entry) if viewer_dimension.is_none_or(|d| d == entry.dimension) => {
+                    let needs_material = self.slots[slot_idx]
+                        .as_ref()
+                        .is_none_or(|node| node.last_item_id != entry.item_id);
+                    let mat = if needs_material {
+                        Some(self.material_for_item(entry.item_id))
+                    } else {
+                        None
+                    };
+                    let node = self.slots[slot_idx].get_or_insert_with(|| {
+                        let mut mesh = MeshInstance3D::new_alloc();
+                        let name = format!("Drop{slot_idx}");
+                        mesh.set_name(&name);
+                        mesh.set_scale(Vector3::splat(DROP_SCALE));
+                        self.root.add_child(&mesh);
+                        DropSlotNode {
+                            mesh,
+                            last_item_id: u16::MAX,
+                        }
+                    });
+                    if let Some(material) = mat {
+                        if has_atlas && entry.item_id > 0 && entry.item_id < ITEM_ID_MAX {
+                            node.mesh.set_mesh(&self.quad_mesh);
+                        } else {
+                            node.mesh.set_mesh(&self.fallback_box_mesh);
+                        }
+                        node.mesh.set_material_override(&material);
+                        node.last_item_id = entry.item_id;
+                    }
+                    let pos = entry.render_position();
+                    node.mesh.set_position(Vector3::new(pos[0], pos[1], pos[2]));
+                    node.mesh
+                        .set_rotation(Vector3::new(0.0, entry.spin_yaw(), 0.0));
+                    node.mesh.set_visible(true);
+                }
+                _ => {
+                    if let Some(node) = self.slots[slot_idx].as_mut() {
+                        node.mesh.set_visible(false);
+                    }
+                }
+            }
+        }
+    }
+}

@@ -5,6 +5,7 @@ mod lifecycle;
 pub(crate) mod loader;
 pub(crate) mod mounted;
 mod tick;
+pub(crate) mod ui_mode;
 
 #[cfg(test)]
 mod tests;

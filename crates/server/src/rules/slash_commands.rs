@@ -1,0 +1,306 @@
+use domain::items::{
+    ITEM_ARROW, ITEM_BED, ITEM_BONE, ITEM_BONE_MEAL, ITEM_BOW, ITEM_BREAD, ITEM_BRICK, ITEM_CARROT,
+    ITEM_CHEST, ITEM_CLAY, ITEM_COAL, ITEM_COBBLESTONE, ITEM_COOKED_BEEF, ITEM_DIRT, ITEM_DOOR,
+    ITEM_EMPTY_BUCKET, ITEM_FURNACE, ITEM_GLASS, ITEM_GRASS, ITEM_GRAVEL, ITEM_IRON_BLOCK,
+    ITEM_IRON_BOOTS, ITEM_IRON_CHESTPLATE, ITEM_IRON_HELMET, ITEM_IRON_HOE, ITEM_IRON_INGOT,
+    ITEM_IRON_LEGGINGS, ITEM_IRON_PICKAXE, ITEM_IRON_SWORD, ITEM_LEAVES, ITEM_LIGHT_BLOCK,
+    ITEM_MOSSY_COBBLESTONE, ITEM_OAK_LOG, ITEM_OAK_PLANKS, ITEM_POISONOUS_POTATO, ITEM_POTATO,
+    ITEM_RAW_BEEF, ITEM_RAW_IRON, ITEM_ROOF_TILE, ITEM_ROTTEN_FLESH, ITEM_SAND, ITEM_SAPLING,
+    ITEM_SMOOTH_STONE, ITEM_SNOW_BLOCK, ITEM_STICK, ITEM_STONE, ITEM_STONE_BRICK, ITEM_STONE_HOE,
+    ITEM_STONE_PICKAXE, ITEM_STONE_SWORD, ITEM_TORCH, ITEM_WATER_BUCKET, ITEM_WHEAT,
+    ITEM_WHEAT_SEEDS, ITEM_WHITE_WOOL, ITEM_WOODEN_SWORD, ITEM_WORKBENCH,
+};
+use domain::{CompanionId, CompanionName, CompanionSpeaker, FiniteVec3, SpeechText, Weather};
+use storage::ItemStack;
+
+use crate::rules::player_survival::SurvivalDifficulty;
+
+pub(crate) const DAY_TICKS: u64 = 24_000;
+pub(crate) const WEATHER_COMMAND_DURATION_TICKS: u32 = 6_000;
+const MAX_HORIZONTAL_COORD: f32 = 30_000_000.0;
+const MIN_TELEPORT_Y: f32 = -64.0;
+const MAX_TELEPORT_Y: f32 = 320.0;
+
+pub(crate) const HELP_TEXT: &str = "Commands: /help | /time set <day|noon|night|midnight|ticks> | /time query | /weather <clear|rain|thunder> | /difficulty <peaceful|normal|hard> | /give <item> [count] | /tp <x> <y> <z>";
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) enum SlashCommand {
+    Help,
+    TimeSet(u64),
+    TimeQuery,
+    Weather(Weather),
+    Difficulty(SurvivalDifficulty),
+    Give(ItemStack),
+    Teleport(FiniteVec3),
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub(crate) struct SlashOutcome {
+    pub(crate) broadcast: bool,
+    pub(crate) text: SpeechText,
+}
+
+impl SlashOutcome {
+    pub(crate) fn broadcast(message: impl Into<String>) -> Self {
+        Self {
+            broadcast: true,
+            text: bounded_speech(message.into()),
+        }
+    }
+
+    pub(crate) fn reply(message: impl Into<String>) -> Self {
+        Self {
+            broadcast: false,
+            text: bounded_speech(message.into()),
+        }
+    }
+}
+
+pub(crate) fn system_speaker() -> CompanionSpeaker {
+    const SYSTEM_UUID: [u8; 16] = [
+        0x53, 0x59, 0x53, 0x54, 0x45, 0x4d, 0x40, 0x01, 0x80, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+        0x01,
+    ];
+    CompanionSpeaker::new(
+        CompanionId::try_from_bytes(SYSTEM_UUID).expect("valid system v4 uuid"),
+        CompanionName::try_from_canonical("Server".to_owned()).expect("valid server name"),
+    )
+}
+
+pub(crate) fn day_phase_offset_for(world_time: u64, season_offset: u32, target_ticks: u64) -> u16 {
+    use crate::rules::environment::{day_arc_ticks, year_phase_at};
+    let day_len = DAY_TICKS as u32;
+    let half_day = day_len / 2;
+    let day_arc = u32::from(day_arc_ticks(year_phase_at(world_time, season_offset)));
+    let target = (target_ticks % DAY_TICKS) as u32;
+    let mut linear = if day_arc == 0 || day_arc >= day_len {
+        target
+    } else if target < half_day {
+        (target * day_arc).div_ceil(half_day)
+    } else {
+        let night = day_len - day_arc;
+        day_arc + ((target - half_day) * night).div_ceil(half_day)
+    };
+    if linear >= day_len {
+        linear = day_len - 1;
+    }
+    ((linear + day_len - (world_time % DAY_TICKS) as u32) % day_len) as u16
+}
+
+pub(crate) fn display_time(world_time: u64, day_phase_offset: u16, season_offset: u32) -> u64 {
+    u64::from(crate::rules::environment::effective_day_phase_at(
+        world_time,
+        day_phase_offset,
+        season_offset,
+    ))
+}
+
+pub(crate) fn parse_slash_command(raw: &str) -> Result<SlashCommand, &'static str> {
+    let Some(body) = raw.strip_prefix('/') else {
+        return Err("Not a slash command.");
+    };
+    let parts: Vec<&str> = body.split_whitespace().collect();
+    let Some((&head, args)) = parts.split_first() else {
+        return Err("Empty command. Type /help for available commands.");
+    };
+    match head.to_ascii_lowercase().as_str() {
+        "help" => {
+            if !args.is_empty() {
+                return Err("Usage: /help");
+            }
+            Ok(SlashCommand::Help)
+        }
+        "time" => parse_time(args),
+        "weather" => parse_weather(args),
+        "difficulty" => parse_difficulty(args),
+        "give" => parse_give(args),
+        "tp" => parse_tp(args),
+        _ => Err("Unknown command. Type /help for available commands."),
+    }
+}
+
+fn parse_time(args: &[&str]) -> Result<SlashCommand, &'static str> {
+    match args {
+        [sub] if sub.eq_ignore_ascii_case("query") => Ok(SlashCommand::TimeQuery),
+        [sub, value] if sub.eq_ignore_ascii_case("set") => {
+            let ticks = match value.to_ascii_lowercase().as_str() {
+                "day" => 1_000,
+                "noon" => 6_000,
+                "night" => 13_000,
+                "midnight" => 18_000,
+                other => other
+                    .parse::<u64>()
+                    .map_err(|_| "Usage: /time set <day|noon|night|midnight|ticks>")?,
+            };
+            Ok(SlashCommand::TimeSet(ticks % DAY_TICKS))
+        }
+        _ => Err("Usage: /time set <day|noon|night|midnight|ticks> | /time query"),
+    }
+}
+
+fn parse_weather(args: &[&str]) -> Result<SlashCommand, &'static str> {
+    let [kind] = args else {
+        return Err("Usage: /weather <clear|rain|thunder>");
+    };
+    match kind.to_ascii_lowercase().as_str() {
+        "clear" => Ok(SlashCommand::Weather(Weather::Clear)),
+        "rain" => Ok(SlashCommand::Weather(Weather::Rain)),
+        "thunder" => Ok(SlashCommand::Weather(Weather::Thunder)),
+        _ => Err("Usage: /weather <clear|rain|thunder>"),
+    }
+}
+
+fn parse_difficulty(args: &[&str]) -> Result<SlashCommand, &'static str> {
+    let [level] = args else {
+        return Err("Usage: /difficulty <peaceful|normal|hard>");
+    };
+    match level.to_ascii_lowercase().as_str() {
+        "peaceful" => Ok(SlashCommand::Difficulty(SurvivalDifficulty::Peaceful)),
+        "normal" => Ok(SlashCommand::Difficulty(SurvivalDifficulty::Normal)),
+        "hard" => Ok(SlashCommand::Difficulty(SurvivalDifficulty::Hard)),
+        _ => Err("Usage: /difficulty <peaceful|normal|hard>"),
+    }
+}
+
+fn parse_give(args: &[&str]) -> Result<SlashCommand, &'static str> {
+    let (item_arg, count_arg) = match args {
+        [item] => (*item, None),
+        [item, count] => (*item, Some(*count)),
+        _ => return Err("Usage: /give <item_id_or_name> [count]"),
+    };
+    let item = resolve_item(item_arg).ok_or("Unknown item ID or name.")?;
+    let count = match count_arg {
+        None => 1u8,
+        Some(raw) => raw
+            .parse::<u8>()
+            .map_err(|_| "Item count must be between 1 and the stack limit.")?,
+    };
+    let durability = domain::durability_max(item).unwrap_or(0);
+    let validated = domain::ItemStack::try_new(item, count, durability)
+        .map_err(|_| "Item count exceeds the valid stack limit.")?;
+    Ok(SlashCommand::Give(ItemStack {
+        item: validated.item(),
+        count: validated.count(),
+        durability: validated.durability(),
+    }))
+}
+
+fn parse_tp(args: &[&str]) -> Result<SlashCommand, &'static str> {
+    let [x_raw, y_raw, z_raw] = args else {
+        return Err("Usage: /tp <x> <y> <z>");
+    };
+    let x = x_raw.parse::<f32>().map_err(|_| "Usage: /tp <x> <y> <z>")?;
+    let y = y_raw.parse::<f32>().map_err(|_| "Usage: /tp <x> <y> <z>")?;
+    let z = z_raw.parse::<f32>().map_err(|_| "Usage: /tp <x> <y> <z>")?;
+    if !x.is_finite()
+        || !y.is_finite()
+        || !z.is_finite()
+        || !(-MAX_HORIZONTAL_COORD..=MAX_HORIZONTAL_COORD).contains(&x)
+        || !(MIN_TELEPORT_Y..=MAX_TELEPORT_Y).contains(&y)
+        || !(-MAX_HORIZONTAL_COORD..=MAX_HORIZONTAL_COORD).contains(&z)
+    {
+        return Err("Teleport coordinates out of bounds.");
+    }
+    let position = FiniteVec3::try_new([x, y, z]).map_err(|_| "Invalid teleport coordinates.")?;
+    Ok(SlashCommand::Teleport(position))
+}
+
+fn resolve_item(raw: &str) -> Option<u16> {
+    if let Ok(id) = raw.parse::<u16>() {
+        return domain::item_stack_limit(id).map(|_| id);
+    }
+    let normalized = raw
+        .strip_prefix("mornlea:")
+        .or_else(|| raw.strip_prefix("minecraft:"))
+        .unwrap_or(raw)
+        .to_ascii_lowercase();
+    ITEM_NAMES
+        .iter()
+        .find(|(_, name)| *name == normalized)
+        .map(|(id, _)| *id)
+}
+
+pub(crate) fn item_label(item: u16) -> &'static str {
+    ITEM_NAMES
+        .iter()
+        .find(|(id, _)| *id == item)
+        .map_or("item", |(_, name)| *name)
+}
+
+fn bounded_speech(mut text: String) -> SpeechText {
+    text = text.trim().replace(['\r', '\n', '\t'], " ");
+    if text.len() > 256 {
+        let mut end = 256;
+        while end > 0 && !text.is_char_boundary(end) {
+            end -= 1;
+        }
+        text.truncate(end);
+        text = text.trim_end().to_owned();
+    }
+    SpeechText::try_from_canonical(text).unwrap_or_else(|_| {
+        SpeechText::try_from_canonical("Command executed.".to_owned()).expect("valid fallback")
+    })
+}
+
+const ITEM_NAMES: &[(u16, &str)] = &[
+    (ITEM_STONE, "stone"),
+    (ITEM_DIRT, "dirt"),
+    (ITEM_GRASS, "grass"),
+    (ITEM_STONE_BRICK, "stone_brick"),
+    (ITEM_COAL, "coal"),
+    (ITEM_RAW_IRON, "raw_iron"),
+    (ITEM_IRON_INGOT, "iron_ingot"),
+    (ITEM_FURNACE, "furnace"),
+    (ITEM_IRON_BLOCK, "iron_block"),
+    (ITEM_STONE_PICKAXE, "stone_pickaxe"),
+    (ITEM_IRON_PICKAXE, "iron_pickaxe"),
+    (ITEM_CHEST, "chest"),
+    (ITEM_LIGHT_BLOCK, "light_block"),
+    (ITEM_COBBLESTONE, "cobblestone"),
+    (ITEM_SMOOTH_STONE, "smooth_stone"),
+    (ITEM_SAND, "sand"),
+    (ITEM_GRAVEL, "gravel"),
+    (ITEM_OAK_LOG, "oak_log"),
+    (ITEM_OAK_PLANKS, "oak_planks"),
+    (ITEM_LEAVES, "leaves"),
+    (ITEM_GLASS, "glass"),
+    (ITEM_BRICK, "brick"),
+    (ITEM_WHITE_WOOL, "white_wool"),
+    (ITEM_ROOF_TILE, "roof_tile"),
+    (ITEM_CLAY, "clay"),
+    (ITEM_SNOW_BLOCK, "snow_block"),
+    (ITEM_MOSSY_COBBLESTONE, "mossy_cobblestone"),
+    (ITEM_STONE_HOE, "stone_hoe"),
+    (ITEM_IRON_HOE, "iron_hoe"),
+    (ITEM_WHEAT_SEEDS, "wheat_seeds"),
+    (ITEM_WHEAT, "wheat"),
+    (ITEM_BREAD, "bread"),
+    (ITEM_STICK, "stick"),
+    (ITEM_WORKBENCH, "workbench"),
+    (ITEM_BONE_MEAL, "bone_meal"),
+    (ITEM_POTATO, "potato"),
+    (ITEM_CARROT, "carrot"),
+    (ITEM_POISONOUS_POTATO, "poisonous_potato"),
+    (ITEM_DOOR, "door"),
+    (ITEM_TORCH, "torch"),
+    (ITEM_ROTTEN_FLESH, "rotten_flesh"),
+    (ITEM_BED, "bed"),
+    (ITEM_WOODEN_SWORD, "wooden_sword"),
+    (ITEM_STONE_SWORD, "stone_sword"),
+    (ITEM_IRON_SWORD, "iron_sword"),
+    (ITEM_RAW_BEEF, "raw_beef"),
+    (ITEM_COOKED_BEEF, "cooked_beef"),
+    (ITEM_EMPTY_BUCKET, "empty_bucket"),
+    (ITEM_WATER_BUCKET, "water_bucket"),
+    (ITEM_SAPLING, "sapling"),
+    (ITEM_IRON_HELMET, "iron_helmet"),
+    (ITEM_IRON_CHESTPLATE, "iron_chestplate"),
+    (ITEM_IRON_LEGGINGS, "iron_leggings"),
+    (ITEM_IRON_BOOTS, "iron_boots"),
+    (ITEM_BOW, "bow"),
+    (ITEM_ARROW, "arrow"),
+    (ITEM_BONE, "bone"),
+];
+
+#[cfg(test)]
+mod tests;

@@ -15,8 +15,8 @@ See the [README](../README.md) to build and launch Mornlea, and [compatibility.m
 | Right mouse button | Use target or held item, or hold to eat |
 | `1` to `9` | Select a hotbar slot |
 | `E` | Open inventory or close the active crafting or container panel |
-| `Q` | Drop one item from the selected hotbar slot |
-| Enter | Open chat or send a message |
+| `Q` | Drop one item from the selected hotbar slot (or hovered container slot; `Ctrl+Q` drops a full stack) |
+| `Enter` or `T` | Open chat or send a message |
 | Backspace | Delete a character in chat |
 | Tab | Release or recapture the mouse during play |
 | `F5` | Cycle first person, third person behind, and third person front |
@@ -27,23 +27,26 @@ See the [README](../README.md) to build and launch Mornlea, and [compatibility.m
 
 Open your inventory for a 2x2 crafting grid. Place a workbench and right-click it for a 3x3 grid. Arrange materials in the pattern below, then click the output slot to craft one batch.
 
-To move a full stack, drag it or left-click the source and destination slots in order. After selecting a source stack, right-click the destination to move half, or Shift-right-click to move one item. Shift-left-click a slot to quick-move its stack. The server validates every inventory move.
+To move a full stack, left-click the source and destination slots in order. Right-click a slot to pick up half or place one item. Shift-left-click a slot to quick-move its stack, double-click to collect matching stacks, or press `1` to `9` over a slot to swap with that hotbar slot. The server validates every inventory move.
 
 | Output | Pattern |
 | --- | --- |
 | 4 oak planks | 1 oak log |
 | 4 sticks | 2 oak planks in a vertical column |
 | 1 workbench | 2x2 square of oak planks |
-| 1 stone or iron pickaxe | Top row of 3 stone or 3 iron ingots with 2 sticks down the center |
-| 1 stone or iron hoe | 2 stone or 2 iron ingots in the left column with 2 sticks in the right column |
-| 1 wood, stone, or iron sword | 2 oak planks, 2 stone, or 2 iron ingots above 1 stick in a column |
+| 1 stone or iron pickaxe | Top row of 3 cobblestone, stone, or iron ingots with 2 sticks down the center |
+| 1 stone or iron hoe | 2 cobblestone, stone, or iron ingots in the top row with 2 sticks down the right column |
+| 1 wood, stone, or iron sword | 2 oak planks, cobblestone, stone, or iron ingots above 1 stick in a column |
 | 4 torches | 1 coal above 1 stick |
-| 1 furnace | 3x3 ring of stone with an empty center |
+| 1 furnace | 3x3 ring of cobblestone or stone with an empty center |
 | 1 chest | 3x3 ring of oak planks with an empty center |
 | 3 wood doors | 2 columns of 3 oak planks each |
 | 1 loaf of bread | 3 wheat in a horizontal row |
 | 1 bed | Top row of 3 wheat, empty middle row, bottom row of 3 oak planks |
 | 1 bucket | 2 iron ingots in the top corners and 1 centered below them |
+| 4 iron armor pieces | Standard helmet (5 ingots), chestplate (8), leggings (7), and boots (4) shapes |
+| 1 iron block / 9 iron ingots | 3x3 grid of iron ingots to pack, or 1 iron block to unpack |
+| 3 bone meal | 1 bone |
 | 2 arrows | 1 gravel above 1 stick |
 
 ## Materials, smelting, and shelter
@@ -54,21 +57,23 @@ New players start with an empty inventory. Mine oak logs and stone by hand, craf
 
 Right-click a furnace to open it. Burn coal to smelt raw iron into ingots, sand into glass, clay into bricks, or raw beef into cooked beef. Craft iron ingots into tools, armor, and buckets. Right-click a chest for 27 shared storage slots. Hold Left Shift while placing blocks against a workbench, chest, or furnace.
 
-Doors require two clear vertical cells. Beds require two clear side-by-side cells with solid blocks underneath. See [status.md](status.md) for current desktop input coverage.
+Doors require two clear vertical cells and toggle on right-click. Beds require two clear side-by-side cells with solid blocks underneath; right-clicking an unoccupied bed at night sets your respawn point and sleeps through the night.
 
 ## Farming, food, combat, and respawn
 
-Break short grass for a chance to collect wheat seeds. Right-click dirt or grass with a hoe to till farmland. Plant wheat seeds, potatoes, or carrots on farmland near water with open sky overhead. Use bone meal to advance crop growth, or break mature crops to harvest them.
+Break short grass for a chance to collect wheat seeds. Nightwalkers killed by players have a rare chance to drop potatoes or carrots. Right-click dirt or grass with a hoe to till farmland. Plant wheat seeds, potatoes, or carrots on farmland near water with open sky overhead. Craft bones from bone throwers into bone meal to advance crop growth, or break mature crops to harvest them.
 
 Hold right-click with food selected when your hunger bar is below full. Eat bread from wheat or cooked beef from cattle. Monitor your oxygen bar underwater.
 
-Nightwalkers close in for melee attacks. Bone throwers attack at range and can drop bows. Keep arrows in your inventory to shoot a bow. Right-click an iron armor piece to equip it.
+Nightwalkers close in for melee attacks. Bone throwers attack at range and can drop bows and bones. Keep arrows in your inventory to shoot a bow. Right-click an iron armor piece to equip it.
 
 On death, you drop carried items and equipped armor. Any items that do not fit as world drops stay in your inventory. You respawn with full health and hunger at the world spawn or an intact bed respawn point.
 
-## Companions
+## Companions and slash commands
 
-When companions are configured on the server, open chat and type `@name command`. Use the companion's exact case-sensitive name followed by a request to go to a location, follow, mine, or place blocks (`go_to`, `follow`, `mine`, and `place`). Each companion executes one task at a time and posts status updates in chat. Send `@name stop` to end an active follow task. See [configuration.md](configuration.md) to configure companions.
+When companions are configured on the server, open chat and type `@name command`. Use the companion's exact case-sensitive name followed by a request to go to a location, follow, mine, or place blocks (`go_to`, `follow`, `mine`, and `place`). Each companion executes one task at a time and posts status updates in chat. Send `@name stop` (or `@name 停止`) to end an active follow task. See [configuration.md](configuration.md) to configure companions.
+
+Server chat also accepts slash commands: `/help`, `/time set <day|noon|night|midnight|ticks>`, `/time query`, `/weather <clear|rain|thunder>`, `/difficulty <peaceful|normal|hard>`, `/give <item_id_or_name> [count]`, and `/tp <x> <y> <z>`.
 
 ## Pausing, difficulty, and saving
 

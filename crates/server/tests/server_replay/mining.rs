@@ -11,6 +11,7 @@ use storage::{CompanionBody, ItemStack, PlayerLocation, PlayerSave};
 const AIR: u16 = 0;
 const STONE: u16 = 2;
 const DIRT: u16 = 3;
+const COAL_ORE: u16 = 7;
 const CHEST: u16 = 11;
 const FURNACE: u16 = 9;
 const DOOR_LOWER_SOUTH_CLOSED: u16 = 62;
@@ -817,9 +818,9 @@ fn companion_wrong_tool_body_is_suppressed_and_sapling_spares_tool() {
         id,
         target,
         InventoryRecord::empty(),
-        &[(target, STONE)],
+        &[(target, COAL_ORE)],
     );
-    for _ in 0..151 {
+    for _ in 0..301 {
         provider::run(&mut context, mine_call(actor)).unwrap();
     }
     assert_eq!(

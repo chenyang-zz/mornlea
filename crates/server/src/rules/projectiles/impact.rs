@@ -137,6 +137,9 @@ pub(super) fn impact_effect(
                 runtime.combat.last_hurt = gate.next_last_hurt;
                 if let ActorAux::Hostile(aux) = &mut runtime.aux {
                     aux.no_action_ticks = 0;
+                    if matches!(before.owner, ActorKey::Player(_)) {
+                        aux.hurt_by_player = true;
+                    }
                 }
                 parts.push(RuleEffect::Runtime(runtime));
             }
@@ -406,22 +409,17 @@ pub(super) fn entity_hit(
             ActorKey::Passive(id) if projectile.kind == ProjectileKind::Arrow => (3, id.get()),
             _ => continue,
         };
+        let hitbox = crate::rules::mobs::actor_hitbox(view, actor);
         let feet = actor.motion.position().get();
-        let Some(coarse_t) = segment_aabb(origin, delta, feet, 1.8, margin) else {
+        let Some(t) = segment_aabb(
+            origin,
+            delta,
+            feet,
+            hitbox.half_width,
+            hitbox.height,
+            margin,
+        ) else {
             continue;
-        };
-        let t = if matches!(actor.key, ActorKey::Player(_)) {
-            let height = actor_body_height(view, actor.key);
-            if height < 1.8 {
-                let Some(exact_t) = segment_aabb(origin, delta, feet, height, margin) else {
-                    continue;
-                };
-                exact_t
-            } else {
-                coarse_t
-            }
-        } else {
-            coarse_t
         };
         if best.as_ref().is_none_or(|(_, old_t, old_rank, old_id)| {
             t < *old_t || (t == *old_t && (kind_rank, id) < (*old_rank, *old_id))
@@ -436,10 +434,11 @@ pub(super) fn segment_aabb(
     origin: [f32; 3],
     delta: [f32; 3],
     feet: [f32; 3],
+    half_width: f32,
     height: f32,
     margin: f32,
 ) -> Option<f32> {
-    let half_w = combat::PLAYER_HALF_WIDTH + margin;
+    let half_w = half_width + margin;
     let minimum = [feet[0] - half_w, feet[1] - margin, feet[2] - half_w];
     let maximum = [
         feet[0] + half_w,

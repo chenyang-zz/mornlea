@@ -900,3 +900,57 @@ fn follow_drift_requests_path_on_drift_tick_without_deferral() {
     assert_eq!(drifted.path_requests[0].goal, BlockPos::new(22, 65, 8));
     assert!(a.companion.runners.get(&id).unwrap().path_outstanding());
 }
+
+#[test]
+fn bilingual_stop_commands_stop_running_follow_and_preserve_multiword_commands() {
+    for stop_word in ["stop", "STOP", "Stop", "停止"] {
+        let mut a = fresh();
+        let session = logged(&mut a);
+        let (id, name) = amu();
+        a.configure_companion_chat(&[(id, name)]).unwrap();
+        a.residents.actors.push(companion_actor(id));
+        a.residents
+            .runtimes
+            .insert(ActorKey::Companion(id), companion_runtime(id));
+
+        a.submit(session, chat(&format!("@阿木 {stop_word}")))
+            .unwrap();
+        a.prepare_companion_chat().unwrap();
+        let idle = a.take_decided_chat_facts();
+        assert_eq!(idle.len(), 1);
+        assert!(matches!(idle[0].body, ChatBody::NotFollowing { .. }));
+
+        a.submit(session, chat("@阿木 跟随我")).unwrap();
+        a.prepare_companion_chat().unwrap();
+        let _ = a.take_decided_chat_facts();
+        let taken = a.take_companion_chat_planning(id).unwrap().expect("taken");
+        assert!(
+            a.install_companion_chat_plan(id, taken.generation, follow_plan())
+                .unwrap()
+        );
+        let _ = a.take_decided_chat_facts();
+        a.submit(session, chat(&format!("@阿木 {stop_word}")))
+            .unwrap();
+        a.prepare_companion_chat().unwrap();
+        let stopped = a.take_decided_chat_facts();
+        assert_eq!(stopped.len(), 1);
+        assert!(matches!(
+            stopped[0].body,
+            ChatBody::Task {
+                state: TaskState::Stopped,
+                ..
+            }
+        ));
+        assert!(a.companion_chat_queue(id).unwrap().current.is_none());
+    }
+
+    let mut a = fresh();
+    let session = logged(&mut a);
+    let (id, name) = amu();
+    a.configure_companion_chat(&[(id, name)]).unwrap();
+    a.submit(session, chat("@阿木 stop digging")).unwrap();
+    a.prepare_companion_chat().unwrap();
+    let facts = a.take_decided_chat_facts();
+    assert_eq!(facts.len(), 1);
+    assert!(matches!(facts[0].body, ChatBody::Accepted { .. }));
+}

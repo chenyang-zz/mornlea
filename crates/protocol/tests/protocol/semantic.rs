@@ -192,6 +192,8 @@ fn sequenced_commands() -> Vec<Command> {
         Command::BoneMeal(look()),
         Command::CollectWater(look()),
         Command::PlaceWater(look()),
+        Command::ToggleDoor(look()),
+        Command::SleepBed(look()),
         Command::EquipArmor,
     ]
 }
@@ -207,6 +209,8 @@ fn command_name(command: &Command) -> &'static str {
         Command::BoneMeal(_) => "BoneMeal",
         Command::CollectWater(_) => "CollectWater",
         Command::PlaceWater(_) => "PlaceWater",
+        Command::ToggleDoor(_) => "ToggleDoor",
+        Command::SleepBed(_) => "SleepBed",
         Command::MenuClick(_) => "MenuClick",
         Command::CloseContainer => "CloseContainer",
         Command::DropSelectedItem => "DropSelectedItem",
@@ -274,6 +278,8 @@ fn client_key(command: &str) -> u32 {
         "CollectWater" => 16,
         "PlaceWater" => 17,
         "EquipArmor" => 18,
+        "ToggleDoor" => 19,
+        "SleepBed" => 20,
         other => panic!("unexpected client command name {other}"),
     }
 }
@@ -959,10 +965,10 @@ fn semantic_every_client_packet_maps_to_exactly_one_intent() {
     }
     assert_eq!(
         (sequenced, chat, keep_alive, refused),
-        (13, 1, 1, 1),
-        "13 sequenced commands, one chat intent, one keep alive reply, one refusal"
+        (15, 1, 1, 1),
+        "15 sequenced commands, one chat intent, one keep alive reply, one refusal"
     );
-    assert_eq!(table.len(), 16, "every registered client key is enumerated");
+    assert_eq!(table.len(), 18, "every registered client key is enumerated");
 }
 
 #[test]

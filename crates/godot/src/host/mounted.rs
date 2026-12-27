@@ -4,10 +4,16 @@ use ::client::presentation::frame::PresentationFrame;
 use godot::classes::Node;
 use godot::prelude::*;
 
+use crate::abi::boundary::CoreTokenValue;
 use crate::bridge::MornleaClientBridge;
 use crate::features::actors::MornleaActorsFeature;
+use crate::features::chat::MornleaChatFeature;
+use crate::features::containers::MornleaContainersFeature;
+use crate::features::desktop_audio::MornleaDesktopAudio;
 use crate::features::desktop_input::MornleaDesktopInput;
+use crate::features::desktop_lifecycle::MornleaDesktopLifecycle;
 use crate::features::hud_bar::MornleaHudBar;
+use crate::features::menus::MornleaMenusFeature;
 use crate::features::mining_overlay::MornleaMiningOverlay;
 use crate::features::player_view::MornleaPlayerViewFeature;
 use crate::features::session::MornleaSessionFeature;
@@ -16,7 +22,12 @@ use crate::features::world::MornleaWorldFeature;
 pub(crate) enum MountedFeature {
     Session(Gd<MornleaSessionFeature>),
     Actors(Gd<MornleaActorsFeature>),
+    Chat(Gd<MornleaChatFeature>),
+    Containers(Gd<MornleaContainersFeature>),
+    DesktopAudio(Gd<MornleaDesktopAudio>),
     DesktopInput(Gd<MornleaDesktopInput>),
+    DesktopLifecycle(Gd<MornleaDesktopLifecycle>),
+    Menus(Gd<MornleaMenusFeature>),
     PlayerView(Gd<MornleaPlayerViewFeature>),
     MiningOverlay(Gd<MornleaMiningOverlay>),
     HudBar(Gd<MornleaHudBar>),
@@ -32,8 +43,23 @@ impl MountedFeature {
         if let Ok(n) = node.clone().try_cast::<MornleaActorsFeature>() {
             return Self::Actors(n);
         }
+        if let Ok(n) = node.clone().try_cast::<MornleaChatFeature>() {
+            return Self::Chat(n);
+        }
+        if let Ok(n) = node.clone().try_cast::<MornleaContainersFeature>() {
+            return Self::Containers(n);
+        }
+        if let Ok(n) = node.clone().try_cast::<MornleaDesktopAudio>() {
+            return Self::DesktopAudio(n);
+        }
         if let Ok(n) = node.clone().try_cast::<MornleaDesktopInput>() {
             return Self::DesktopInput(n);
+        }
+        if let Ok(n) = node.clone().try_cast::<MornleaDesktopLifecycle>() {
+            return Self::DesktopLifecycle(n);
+        }
+        if let Ok(n) = node.clone().try_cast::<MornleaMenusFeature>() {
+            return Self::Menus(n);
         }
         if let Ok(n) = node.clone().try_cast::<MornleaPlayerViewFeature>() {
             return Self::PlayerView(n);
@@ -58,7 +84,12 @@ impl MountedFeature {
         let expected = match self {
             Self::Session(_) => "session",
             Self::Actors(_) => "actors",
+            Self::Chat(_) => "chat",
+            Self::Containers(_) => "containers",
+            Self::DesktopAudio(_) => "platform.desktop.audio",
             Self::DesktopInput(_) => "platform.desktop.input",
+            Self::DesktopLifecycle(_) => "platform.desktop.lifecycle",
+            Self::Menus(_) => "menus",
             Self::PlayerView(_) | Self::MiningOverlay(_) => "player_view",
             Self::HudBar(_) => "ui",
             Self::World(_) => "world",
@@ -107,10 +138,21 @@ impl MountedFeature {
                 .bind_mut()
                 .bind_bridge(bridge.clone())
                 .map_err(str::to_string),
+            Self::Chat(n) => n.bind_mut().bind_parent_host().map_err(str::to_string),
+            Self::Containers(n) => n.bind_mut().bind_parent_host().map_err(str::to_string),
+            Self::DesktopAudio(n) => {
+                n.bind_mut().bind_bridge(bridge.clone());
+                Ok(())
+            }
             Self::DesktopInput(n) => {
                 n.bind_mut().bind_bridge(bridge.clone());
                 Ok(())
             }
+            Self::DesktopLifecycle(n) => {
+                n.bind_mut().bind_bridge(bridge.clone());
+                Ok(())
+            }
+            Self::Menus(n) => n.bind_mut().bind_parent_host().map_err(str::to_string),
             Self::PlayerView(n) => n.bind_mut().bind_bridge(bridge).map_err(str::to_string),
             Self::MiningOverlay(n) => n.bind_mut().bind_bridge(bridge).map_err(str::to_string),
             Self::HudBar(n) => n.bind_mut().bind_parent_host().map_err(str::to_string),
@@ -131,7 +173,27 @@ impl MountedFeature {
         let result = match self {
             Self::Session(n) => n.bind_mut().activate(epoch).map_err(str::to_string),
             Self::Actors(n) => n.bind_mut().activate(epoch).map_err(str::to_string),
+            Self::Chat(n) => {
+                n.bind_mut().activate(epoch);
+                Ok(())
+            }
+            Self::Containers(n) => {
+                n.bind_mut().activate(epoch);
+                Ok(())
+            }
+            Self::DesktopAudio(n) => {
+                n.bind_mut().activate(epoch);
+                Ok(())
+            }
             Self::DesktopInput(n) => {
+                n.bind_mut().activate(epoch);
+                Ok(())
+            }
+            Self::DesktopLifecycle(n) => {
+                n.bind_mut().activate(epoch);
+                Ok(())
+            }
+            Self::Menus(n) => {
                 n.bind_mut().activate(epoch);
                 Ok(())
             }
@@ -157,7 +219,12 @@ impl MountedFeature {
         match self {
             Self::Session(n) => n.bind_mut().reset(epoch),
             Self::Actors(n) => n.bind_mut().reset(epoch),
+            Self::Chat(n) => n.bind_mut().reset(),
+            Self::Containers(n) => n.bind_mut().reset(),
+            Self::DesktopAudio(n) => n.bind_mut().reset(epoch),
             Self::DesktopInput(n) => n.bind_mut().reset(epoch),
+            Self::DesktopLifecycle(n) => n.bind_mut().reset(epoch),
+            Self::Menus(n) => n.bind_mut().reset(),
             Self::PlayerView(n) => n.bind_mut().reset(epoch),
             Self::MiningOverlay(n) => n.bind_mut().reset(),
             Self::HudBar(n) => n.bind_mut().reset(),
@@ -178,7 +245,27 @@ impl MountedFeature {
                 n.bind_mut().deactivate();
                 n.queue_free();
             }
+            Self::Chat(mut n) => {
+                n.bind_mut().deactivate();
+                n.queue_free();
+            }
+            Self::Containers(mut n) => {
+                n.bind_mut().deactivate();
+                n.queue_free();
+            }
+            Self::DesktopAudio(mut n) => {
+                n.bind_mut().deactivate();
+                n.queue_free();
+            }
             Self::DesktopInput(mut n) => {
+                n.bind_mut().deactivate();
+                n.queue_free();
+            }
+            Self::DesktopLifecycle(mut n) => {
+                n.bind_mut().deactivate();
+                n.queue_free();
+            }
+            Self::Menus(mut n) => {
                 n.bind_mut().deactivate();
                 n.queue_free();
             }
@@ -209,7 +296,12 @@ impl MountedFeature {
         match self {
             Self::Session(mut n) => n.queue_free(),
             Self::Actors(mut n) => n.queue_free(),
+            Self::Chat(mut n) => n.queue_free(),
+            Self::Containers(mut n) => n.queue_free(),
+            Self::DesktopAudio(mut n) => n.queue_free(),
             Self::DesktopInput(mut n) => n.queue_free(),
+            Self::DesktopLifecycle(mut n) => n.queue_free(),
+            Self::Menus(mut n) => n.queue_free(),
             Self::PlayerView(mut n) => n.queue_free(),
             Self::MiningOverlay(mut n) => n.queue_free(),
             Self::HudBar(mut n) => n.queue_free(),
@@ -218,18 +310,48 @@ impl MountedFeature {
         }
     }
 
-    pub(crate) fn sample_input(&mut self, epoch: SessionEpoch) -> Option<InputBatch> {
+    pub(crate) fn sample_input(
+        &mut self,
+        token: CoreTokenValue,
+        epoch: SessionEpoch,
+        ui_blocked: bool,
+    ) -> Option<InputBatch> {
         match self {
-            Self::DesktopInput(n) => n.bind_mut().sample_input(epoch),
+            Self::DesktopInput(n) => n.bind_mut().sample_input(token, epoch, ui_blocked),
             _ => None,
         }
     }
 
-    pub(crate) fn apply_frame(&mut self, frame: &PresentationFrame) -> Result<(), String> {
+    pub(crate) fn apply_frame(
+        &mut self,
+        frame: &PresentationFrame,
+        token: CoreTokenValue,
+        epoch: SessionEpoch,
+    ) -> Result<(), String> {
         match self {
             Self::Session(n) => n.bind_mut().apply_frame(frame),
             Self::Actors(n) => n.bind_mut().apply_frame(frame),
+            Self::Chat(n) => {
+                n.bind_mut().apply_frame(frame);
+                Ok(())
+            }
+            Self::Containers(n) => {
+                n.bind_mut().apply_frame(frame);
+                Ok(())
+            }
+            Self::DesktopAudio(n) => {
+                n.bind_mut().apply_frame(frame);
+                Ok(())
+            }
             Self::DesktopInput(n) => {
+                n.bind_mut().apply_frame(frame);
+                Ok(())
+            }
+            Self::DesktopLifecycle(n) => {
+                n.bind_mut().apply_frame(frame);
+                Ok(())
+            }
+            Self::Menus(n) => {
                 n.bind_mut().apply_frame(frame);
                 Ok(())
             }
@@ -242,7 +364,7 @@ impl MountedFeature {
                 n.bind_mut().apply_frame(frame);
                 Ok(())
             }
-            Self::World(n) => n.bind_mut().apply_frame(frame),
+            Self::World(n) => n.bind_mut().apply_frame(frame, token, epoch),
             Self::Generic(_) => Ok(()),
         }
     }

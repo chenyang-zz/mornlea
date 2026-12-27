@@ -1,3 +1,4 @@
+use crate::blocks::{COBBLESTONE, STONE};
 use crate::items::{
     ITEM_IRON_HOE, ITEM_IRON_PICKAXE, ITEM_IRON_SWORD, ITEM_STONE_HOE, ITEM_STONE_PICKAXE,
     ITEM_STONE_SWORD, ITEM_WOODEN_SWORD,
@@ -62,6 +63,10 @@ impl BlockMiningSpec {
         }
     }
 
+    const fn starter_hand_harvestable(hardness: f32, preferred_tool: ToolKind) -> Self {
+        Self::basic(hardness, preferred_tool)
+    }
+
     const fn required(hardness: f32, preferred_tool: ToolKind, min_tier: ToolTier) -> Self {
         Self {
             hardness,
@@ -76,7 +81,7 @@ impl BlockMiningSpec {
 
 const fn build_table() -> [BlockMiningSpec; 90] {
     let mut table = [BlockMiningSpec::UNBREAKABLE; 90];
-    table[2] = BlockMiningSpec::required(1.5, ToolKind::Pickaxe, ToolTier::Hand);
+    table[STONE as usize] = BlockMiningSpec::starter_hand_harvestable(1.5, ToolKind::Pickaxe);
     table[3] = BlockMiningSpec::basic(0.5, ToolKind::Shovel);
     table[4] = BlockMiningSpec::basic(0.6, ToolKind::Shovel);
     table[6] = BlockMiningSpec::required(1.5, ToolKind::Pickaxe, ToolTier::Hand);
@@ -86,7 +91,7 @@ const fn build_table() -> [BlockMiningSpec; 90] {
     table[10] = BlockMiningSpec::required(5.0, ToolKind::Pickaxe, ToolTier::Stone);
     table[11] = BlockMiningSpec::basic(2.5, ToolKind::Axe);
     table[12] = BlockMiningSpec::basic(0.3, ToolKind::None);
-    table[13] = BlockMiningSpec::required(2.0, ToolKind::Pickaxe, ToolTier::Hand);
+    table[COBBLESTONE as usize] = BlockMiningSpec::starter_hand_harvestable(2.0, ToolKind::Pickaxe);
     table[14] = BlockMiningSpec::required(2.0, ToolKind::Pickaxe, ToolTier::Hand);
     table[15] = BlockMiningSpec::basic(0.5, ToolKind::Shovel);
     table[16] = BlockMiningSpec::basic(0.6, ToolKind::Shovel);

@@ -31,6 +31,11 @@ pub const MAX_DECIDED_FACTS: usize = MAX_CHAT_INGRESS + 4;
 /// ingress facts (including successful stop facts) never consume it.
 pub const MAX_EXTERNAL_LIFECYCLE: usize = 4;
 pub const STOP_COMMAND: &str = "停止";
+pub const STOP_COMMAND_EN: &str = "stop";
+
+pub(crate) fn is_stop_command(command: &str) -> bool {
+    command == STOP_COMMAND || command.eq_ignore_ascii_case(STOP_COMMAND_EN)
+}
 
 /// Issuer facts captured at the authoritative chat ingress boundary.
 #[derive(Clone, Debug, PartialEq)]

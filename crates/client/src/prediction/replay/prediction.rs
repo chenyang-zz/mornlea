@@ -57,6 +57,21 @@ impl PredictionReplay {
         self.predicted_locomotion
     }
 
+    pub(crate) fn current_eye_and_dimension(&self) -> Option<([f32; 3], Dimension)> {
+        let base = self.confirmed.as_ref().filter(|base| base.ready)?;
+        let pos = self
+            .predicted
+            .map(|state| state.position)
+            .unwrap_or(base.state.position);
+        let pose = self.predicted_locomotion.unwrap_or(base.locomotion).pose;
+        let eye = [
+            pos[0],
+            pos[1] + crate::prediction::queries::eye_height_for_pose(pose),
+            pos[2],
+        ];
+        Some((eye, base.dimension))
+    }
+
     pub fn observe_inventory(&mut self, inventory: &domain::InventoryState) {
         self.selected_slot = inventory.selected();
         let slot = usize::from(self.selected_slot.get());

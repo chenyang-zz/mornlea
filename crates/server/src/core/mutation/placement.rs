@@ -129,13 +129,25 @@ fn resolve_place_inner(
         writes.push(placement_write(upper_observed, DOOR_UPPER)?);
     } else if is_bed(form) {
         let (dx, dz) = bed_head_offset(facing);
-        let head = BlockPos::new(target.x() + dx, target.y(), target.z() + dz);
+        let head = BlockPos::new(
+            target
+                .x()
+                .checked_add(dx)
+                .ok_or(Refused(RejectReason::ChunkNotReady))?,
+            target.y(),
+            target
+                .z()
+                .checked_add(dz)
+                .ok_or(Refused(RejectReason::ChunkNotReady))?,
+        );
         let head_observed = view
             .observation(basis.dimension, head)
             .ok_or(Refused(RejectReason::ChunkNotReady))?;
         if target_observed.block != AIR || head_observed.block != AIR {
             return Err(Refused(RejectReason::Occupied));
         }
+        require_bed_support(view, basis.dimension, target, head)
+            .map_err(PlacementResolveFailure::from_preflight)?;
         writes.push(placement_write(target_observed, bed_foot_id(facing))?);
         writes.push(placement_write(head_observed, bed_head_id(facing))?);
     } else {

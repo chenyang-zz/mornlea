@@ -92,8 +92,8 @@ const ITEMS: [(&str, Icon); ITEM_ID_MAX as usize] = {
     ]
 };
 
-pub(super) fn item_name(id: u16) -> &'static str {
-    ITEMS[id as usize].0
+pub(crate) fn item_name(id: u16) -> &'static str {
+    ITEMS.get(id as usize).map_or("", |(name, _)| *name)
 }
 
 fn block_pixel(x: usize, y: usize, top: usize, side: usize) -> Option<(usize, usize, usize, u16)> {
@@ -159,7 +159,7 @@ fn bake(source: &[u8], dest: &mut [u8]) -> Option<()> {
     Some(())
 }
 
-pub(super) fn load() -> Option<Gd<Texture2D>> {
+pub(crate) fn load() -> Option<Gd<Texture2D>> {
     let source = FileAccess::get_file_as_bytes(ATLAS_PIXELS_PATH);
     let mut pixels = PackedByteArray::new();
     pixels.resize(TILES * TILE_BYTES);

@@ -45,7 +45,9 @@ use crate::remote_player::{
 };
 use crate::request_chunk_resync::RequestChunkResync;
 use crate::select_hotbar::SelectHotbar;
+use crate::sleep_bed::SleepBed;
 use crate::till_soil::TillSoil;
+use crate::toggle_door::ToggleDoor;
 use domain::{
     BlockChange as DomainBlockChange, BlockChanges as DomainBlockChanges, BlockChangesParts,
     BlockPos as DomainBlockPos, ChatEvent as DomainChatEvent, ChatIntent,

@@ -10,8 +10,6 @@ use crate::core::state::TickContext;
 const SEASON_LENGTH_TICKS: u64 = 72_000;
 const YEAR_TICKS: u64 = 288_000;
 const SEASON_PROGRESS_QUANTUM: u64 = 256;
-const DAY_LENGTH_TICKS: u32 = 24_000;
-const HALF_DAY_TICKS: u32 = DAY_LENGTH_TICKS / 2;
 
 const WEATHER_TICKS_PER_MINUTE: u64 = 1_200;
 const WEATHER_CLEAR_MIN_TICKS: u64 = 10 * WEATHER_TICKS_PER_MINUTE;
@@ -176,26 +174,7 @@ pub(crate) fn season_progress_at(world_time: u64, season_offset: u32) -> u8 {
     (in_season * SEASON_PROGRESS_QUANTUM / SEASON_LENGTH_TICKS) as u8
 }
 
-pub(crate) fn day_arc_ticks(year_phase: f64) -> u16 {
-    let fraction = 0.5 + 0.15 * (2.0 * std::f64::consts::PI * year_phase).sin();
-    let ticks = (fraction * f64::from(DAY_LENGTH_TICKS)).round() as i64;
-    let ticks = if ticks % 2 == 1 { ticks - 1 } else { ticks };
-    ticks as u16
-}
-
-pub(crate) fn effective_day_phase(world_time: u64, offset: u16, day_arc: u16) -> u16 {
-    let arc_valid = day_arc != 0 && day_arc <= DAY_LENGTH_TICKS as u16 && day_arc.is_multiple_of(2);
-    if !arc_valid {
-        return 0;
-    }
-    let p = ((world_time % u64::from(DAY_LENGTH_TICKS) + u64::from(offset))
-        % u64::from(DAY_LENGTH_TICKS)) as u32;
-    let arc = u32::from(day_arc);
-    if p < arc {
-        return (p * HALF_DAY_TICKS / arc) as u16;
-    }
-    (HALF_DAY_TICKS + (p - arc) * HALF_DAY_TICKS / (DAY_LENGTH_TICKS - arc)) as u16
-}
+pub(crate) use domain::{day_arc_ticks, effective_day_phase};
 
 pub(crate) fn effective_day_phase_at(world_time: u64, offset: u16, season_offset: u32) -> u16 {
     effective_day_phase(

@@ -4,6 +4,7 @@ use godot::prelude::*;
 
 use crate::bridge::MornleaClientBridge;
 
+use super::entities::MornleaEntityPresentation;
 use super::remote_players::MornleaRemotePlayers;
 
 #[derive(GodotClass)]
@@ -11,6 +12,7 @@ use super::remote_players::MornleaRemotePlayers;
 pub(crate) struct MornleaActorsFeature {
     bridge: Option<Gd<MornleaClientBridge>>,
     remote_players: Option<Gd<MornleaRemotePlayers>>,
+    entities: Option<Gd<MornleaEntityPresentation>>,
     epoch: i64,
     active: bool,
     #[base]
@@ -23,6 +25,7 @@ impl INode for MornleaActorsFeature {
         Self {
             bridge: None,
             remote_players: None,
+            entities: None,
             epoch: 0,
             active: false,
             base,
@@ -33,6 +36,7 @@ impl INode for MornleaActorsFeature {
         self.remote_players = self
             .base()
             .try_get_node_as::<MornleaRemotePlayers>("RemotePlayers");
+        self.ensure_entities();
     }
 }
 
@@ -81,6 +85,24 @@ impl MornleaActorsFeature {
 }
 
 impl MornleaActorsFeature {
+    fn ensure_entities(&mut self) -> Gd<MornleaEntityPresentation> {
+        if let Some(existing) = self.entities.as_ref() {
+            return existing.clone();
+        }
+        if let Some(found) = self
+            .base()
+            .try_get_node_as::<MornleaEntityPresentation>("EntityPresentation")
+        {
+            self.entities = Some(found.clone());
+            return found;
+        }
+        let mut node = MornleaEntityPresentation::new_alloc();
+        node.set_name("EntityPresentation");
+        self.base_mut().add_child(&node);
+        self.entities = Some(node.clone());
+        node
+    }
+
     pub(crate) fn bind_bridge(
         &mut self,
         bridge: Gd<MornleaClientBridge>,
@@ -89,6 +111,7 @@ impl MornleaActorsFeature {
             return Err("the remote-player presentation pool is missing");
         };
         remote_players.bind().check_pool()?;
+        self.ensure_entities();
         self.bridge = Some(bridge);
         Ok(())
     }
@@ -102,6 +125,8 @@ impl MornleaActorsFeature {
         };
         self.epoch = epoch;
         remote_players.bind_mut().reset(epoch);
+        let mut entities = self.ensure_entities();
+        entities.bind_mut().reset(epoch);
         self.active = true;
         Ok(())
     }
@@ -111,12 +136,18 @@ impl MornleaActorsFeature {
         if let Some(remote_players) = self.remote_players.as_mut() {
             remote_players.bind_mut().reset(epoch);
         }
+        if let Some(entities) = self.entities.as_mut() {
+            entities.bind_mut().reset(epoch);
+        }
     }
 
     pub(crate) fn deactivate(&mut self) {
         self.active = false;
         if let Some(remote_players) = self.remote_players.as_mut() {
             remote_players.bind_mut().deactivate();
+        }
+        if let Some(entities) = self.entities.as_mut() {
+            entities.bind_mut().deactivate();
         }
         self.bridge = None;
         self.epoch = 0;
@@ -126,6 +157,9 @@ impl MornleaActorsFeature {
         let Some(remote_players) = self.remote_players.as_mut() else {
             return Err("the remote players presentation is missing".to_string());
         };
-        remote_players.bind_mut().apply_frame(frame)
+        remote_players.bind_mut().apply_frame(frame)?;
+        let mut entities = self.ensure_entities();
+        entities.bind_mut().apply_frame(frame)?;
+        Ok(())
     }
 }

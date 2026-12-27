@@ -22,8 +22,9 @@ impl MornleaFeatureHost {
         }
         let mut input_failure = String::new();
         if self.admitted {
+            let ui_blocked = self.ui_mode.blocks_world_input();
             for (_, instance) in &mut self.instances {
-                if let Some(batch) = instance.sample_input(epoch)
+                if let Some(batch) = instance.sample_input(token, epoch, ui_blocked)
                     && let Err(err) = bridge.bind_mut().submit_input_typed(token, batch)
                 {
                     input_failure = format!("submit_typed_input:{}", error_label(err));
@@ -33,7 +34,7 @@ impl MornleaFeatureHost {
         }
         let mesh_budget = self.mesh_budget;
         let Ok(work) = ClientWorkBudget::try_new(RUST_STEP_MESSAGE_BUDGET, mesh_budget)
-            .map(|w| w.with_far_terrain(self.has_generic_typed))
+            .map(|w| w.with_far_terrain(self.has_generic_typed || self.has_far_terrain))
         else {
             self.last_rust_failure = "step:InvalidInput".to_string();
             return;
@@ -117,7 +118,7 @@ impl MornleaFeatureHost {
             if let Some(ref dict) = generic_frame {
                 instance.apply_generic_typed_frame(dict);
             }
-            if let Err(err) = instance.apply_frame(&frame)
+            if let Err(err) = instance.apply_frame(&frame, token, epoch)
                 && apply_failure.is_empty()
             {
                 apply_failure = format!("apply_rust_frame:{err}");

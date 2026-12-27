@@ -208,8 +208,13 @@ impl InputTranslator {
 }
 
 fn check_token_relevance(action: &InputAction) -> Result<(), ClientError> {
+    if matches!(action.intent, ClientIntent::CloseContainer) {
+        if action.container.is_some() == action.crafting.is_some() {
+            return Err(ClientError::InvalidInput);
+        }
+        return Ok(());
+    }
     let (container_required, crafting_required) = match action.intent {
-        ClientIntent::CloseContainer => (true, false),
         ClientIntent::MenuClick(click) => match click.target() {
             MenuTarget::Container(_) => (true, false),
             MenuTarget::Workbench => (false, true),
@@ -272,8 +277,11 @@ fn simulate_local_close(
     if let Some(operation) = ContainerOperation::classify(&action.intent) {
         match operation {
             ContainerOperation::Close => {
-                let token = action.container.as_ref().ok_or(ClientError::InvalidInput)?;
-                overlay.mark_closed(token.reference(), token.confirmed_revision());
+                if let Some(token) = action.container.as_ref() {
+                    overlay.mark_closed(token.reference(), token.confirmed_revision());
+                } else if action.crafting.is_none() {
+                    return Err(ClientError::InvalidInput);
+                }
             }
             ContainerOperation::MenuClick(click) => {
                 if let Some(reference) = click.target().container()

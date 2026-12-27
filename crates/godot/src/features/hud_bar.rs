@@ -7,9 +7,25 @@ use godot::prelude::*;
 
 use crate::host::feature_host::MornleaFeatureHost;
 use crate::hud::MornleaHud;
-use crate::hud::model::{Hotbar, Survival};
+use crate::hud::atlas::item_name;
+use crate::hud::model::{Hotbar, Label as HudLabel, Survival};
 
 use super::frame_admitted;
+
+pub(crate) fn hotbar_from_inventory(state: &domain::InventoryState) -> Option<Hotbar> {
+    let selected = usize::from(state.selected().get());
+    if selected >= HOTBAR_SLOTS || state.hotbar().len() != HOTBAR_SLOTS {
+        return None;
+    }
+    let mut slots = [ItemStack::EMPTY; HOTBAR_SLOTS];
+    slots.copy_from_slice(state.hotbar());
+    let selected_name = HudLabel::from_str(item_name(slots[selected].item()));
+    Some(Hotbar {
+        selected,
+        selected_name,
+        slots,
+    })
+}
 
 #[derive(GodotClass)]
 #[class(base=Control)]
@@ -20,6 +36,7 @@ pub(crate) struct MornleaHudBar {
     admitted: bool,
     blocked: bool,
     container_open: bool,
+    host_blocked: bool,
     canvas_blocked: Option<bool>,
     #[base]
     base: Base<Control>,
@@ -35,6 +52,7 @@ impl IControl for MornleaHudBar {
             admitted: false,
             blocked: false,
             container_open: false,
+            host_blocked: false,
             canvas_blocked: None,
             base,
         }
@@ -42,11 +60,25 @@ impl IControl for MornleaHudBar {
 
     fn ready(&mut self) {
         self.canvas = self.base().try_get_node_as::<MornleaHud>("Canvas");
+        self.base_mut().set_process(false);
+    }
+
+    fn process(&mut self, _delta: f64) {
+        if !self.active {
+            return;
+        }
+        let next = self.host_blocks_hotbar();
+        if next != self.host_blocked {
+            self.host_blocked = next;
+            self.sync_blocked();
+        }
     }
 
     fn exit_tree(&mut self) {
         self.active = false;
         self.blocked = false;
+        self.host_blocked = false;
+        self.base_mut().set_process(false);
         self.clear();
         self.sync_blocked();
         self.host = None;
@@ -97,13 +129,34 @@ impl MornleaHudBar {
 
     #[func]
     fn request_slot(&mut self, slot: i64) {
+        let host_blocked = self.host_blocks_hotbar();
+        if host_blocked != self.host_blocked {
+            self.host_blocked = host_blocked;
+            self.sync_blocked();
+        }
         let queued = self.active
             && self.admitted
             && !self.blocked
             && !self.container_open
+            && !self.host_blocked
             && self.forward_select_hotbar(slot);
         if !queued && let Some(canvas) = self.canvas.as_mut() {
             canvas.bind_mut().reject_slot_typed(slot);
+        }
+    }
+
+    #[func]
+    fn on_bubble_popped(&mut self, volume: f64, pitch: f64) {
+        if !self.active || !self.admitted {
+            return;
+        }
+        if let Some(host) = self.host.as_mut()
+            && host.has_method("play_bubble_pop")
+        {
+            host.call_deferred(
+                "play_bubble_pop",
+                &[volume.to_variant(), pitch.to_variant()],
+            );
         }
     }
 
@@ -242,10 +295,12 @@ impl MornleaHudBar {
     pub(crate) fn activate(&mut self, _epoch: i64) {
         self.reset();
         self.active = true;
+        self.base_mut().set_process(true);
     }
 
     pub(crate) fn reset(&mut self) {
         self.blocked = false;
+        self.host_blocked = false;
         self.clear();
         self.sync_blocked();
     }
@@ -253,6 +308,8 @@ impl MornleaHudBar {
     pub(crate) fn deactivate(&mut self) {
         self.active = false;
         self.blocked = false;
+        self.host_blocked = false;
+        self.base_mut().set_process(false);
         self.clear();
         self.sync_blocked();
         self.host = None;
@@ -285,17 +342,8 @@ impl MornleaHudBar {
                             }
                             InventoryUiView::Inventory(state) => {
                                 if upsert {
-                                    let selected = usize::from(state.selected().get());
-                                    if selected < HOTBAR_SLOTS
-                                        && state.hotbar().len() == HOTBAR_SLOTS
-                                    {
-                                        let mut slots = [ItemStack::EMPTY; HOTBAR_SLOTS];
-                                        slots.copy_from_slice(state.hotbar());
-                                        inventory = Some(Some(Hotbar {
-                                            selected,
-                                            selected_name: None,
-                                            slots,
-                                        }));
+                                    if let Some(bar) = hotbar_from_inventory(state) {
+                                        inventory = Some(Some(bar));
                                     }
                                 } else {
                                     inventory = Some(None);
@@ -351,6 +399,13 @@ impl MornleaHudBar {
             .unwrap_or(false)
     }
 
+    fn host_blocks_hotbar(&self) -> bool {
+        self.host
+            .as_ref()
+            .and_then(|host| host.clone().try_cast::<MornleaFeatureHost>().ok())
+            .is_some_and(|feature_host| feature_host.bind().ui_mode().blocks_hud_hotbar())
+    }
+
     fn clear(&mut self) {
         self.admitted = false;
         self.container_open = false;
@@ -361,12 +416,45 @@ impl MornleaHudBar {
     }
 
     fn sync_blocked(&mut self) {
-        let effective = self.blocked || self.container_open;
+        let effective = self.blocked || self.container_open || self.host_blocked;
         if self.canvas_blocked != Some(effective)
             && let Some(canvas) = self.canvas.as_mut()
         {
             self.canvas_blocked = Some(effective);
             canvas.bind_mut().set_ui_blocked_typed(effective);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use domain::{HotbarSlot, InventoryState, InventoryStateParts, items};
+
+    #[test]
+    fn hotbar_populates_selected_item_name_and_clears_for_empty_slot() {
+        let mut hotbar = [ItemStack::EMPTY; HOTBAR_SLOTS];
+        hotbar[0] = ItemStack::try_new(items::ITEM_STONE, 4, 0).unwrap();
+        let with_stone = InventoryState::try_new(InventoryStateParts {
+            selected: HotbarSlot::new(0).unwrap(),
+            hotbar,
+            backpack: [ItemStack::EMPTY; items::BACKPACK_SLOTS],
+            armor: [ItemStack::EMPTY; items::ARMOR_SLOTS],
+            carried: ItemStack::EMPTY,
+        })
+        .unwrap();
+        let built = hotbar_from_inventory(&with_stone).unwrap();
+        assert!(built.selected_name == HudLabel::from_str("Stone"));
+
+        let empty_sel = InventoryState::try_new(InventoryStateParts {
+            selected: HotbarSlot::new(1).unwrap(),
+            hotbar,
+            backpack: [ItemStack::EMPTY; items::BACKPACK_SLOTS],
+            armor: [ItemStack::EMPTY; items::ARMOR_SLOTS],
+            carried: ItemStack::EMPTY,
+        })
+        .unwrap();
+        let built_empty = hotbar_from_inventory(&empty_sel).unwrap();
+        assert!(built_empty.selected_name.is_none());
     }
 }

@@ -29,7 +29,7 @@ use crate::runtime::companion::{
     system_identity,
 };
 use crate::runtime::companion_planning::CompanionPlanningPorts;
-use crate::runtime::host_tick::{HostClock, HostTickScheduler, WallClock};
+use crate::runtime::host_tick::{HostClock, HostTickMetrics, HostTickScheduler, WallClock};
 use crate::runtime::shutdown::{
     RuntimeShutdownPorts, TickOutcome, TickShutdownTrigger, outcome_from_step, run_shutdown,
 };
@@ -119,7 +119,7 @@ pub fn run_paced_loop<C: HostClock>(
     mut stop: impl FnMut(&mut HostTickScheduler<C>) -> bool,
     mut on_tick: impl FnMut(),
     idle_sleep: Option<Duration>,
-) {
+) -> HostTickMetrics {
     while !stop(&mut scheduler) {
         let due = scheduler.poll();
         if due == 0 {
@@ -128,16 +128,23 @@ pub fn run_paced_loop<C: HostClock>(
             }
             continue;
         }
+        let start = scheduler.clock().now();
         on_tick();
+        let elapsed = scheduler.clock().now().saturating_duration_since(start);
+        scheduler.record_tick_duration(elapsed);
         if due == 2 && !stop(&mut scheduler) {
+            let start = scheduler.clock().now();
             on_tick();
+            let elapsed = scheduler.clock().now().saturating_duration_since(start);
+            scheduler.record_tick_duration(elapsed);
         }
     }
+    scheduler.metrics()
 }
 
 /// Production wall-clock loop at 20 TPS with a 1 ms idle pause.
 pub fn run_wall_clock_loop(mut stop: impl FnMut() -> bool, on_tick: impl FnMut()) {
-    run_paced_loop(
+    let _ = run_paced_loop(
         HostTickScheduler::new(WallClock),
         |_| stop(),
         on_tick,
