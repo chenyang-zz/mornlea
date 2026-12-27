@@ -335,9 +335,9 @@ impl WorldgenParams {
 }
 
 #[inline]
-fn ore_hash(seed: i64, x: i32, y: i32, z: i32, salt: u64) -> u64 {
+fn ore_hash_i64(seed: i64, x: i64, y: i64, z: i64, salt: u64) -> u64 {
     let mut hash = (seed as u64) ^ salt;
-    for value in [i64::from(x), i64::from(y), i64::from(z)] {
+    for value in [x, y, z] {
         hash ^= (value as u64)
             .wrapping_add(0x9E37_79B9_7F4A_7C15)
             .wrapping_add(hash << 6)
@@ -348,6 +348,11 @@ fn ore_hash(seed: i64, x: i32, y: i32, z: i32, salt: u64) -> u64 {
     hash = hash.wrapping_mul(0xC4CE_B9FE_1A85_EC53);
     hash ^= hash >> 33;
     hash
+}
+
+#[inline]
+fn ore_hash(seed: i64, x: i32, y: i32, z: i32, salt: u64) -> u64 {
+    ore_hash_i64(seed, i64::from(x), i64::from(y), i64::from(z), salt)
 }
 
 pub(crate) fn dense_index(lx: i32, y: i32, lz: i32) -> usize {

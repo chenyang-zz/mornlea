@@ -109,10 +109,10 @@ impl WorldgenParams {
             let above = self.overworld_pre_spring_block(x, y + 1, z, lava);
             let below = self.overworld_pre_spring_block(x, y - 1, z, lava);
             let horiz = [
-                self.overworld_pre_spring_block(x - 1, y, z, lava),
-                self.overworld_pre_spring_block(x + 1, y, z, lava),
-                self.overworld_pre_spring_block(x, y, z - 1, lava),
-                self.overworld_pre_spring_block(x, y, z + 1, lava),
+                self.overworld_pre_spring_block(x.wrapping_sub(1), y, z, lava),
+                self.overworld_pre_spring_block(x.wrapping_add(1), y, z, lava),
+                self.overworld_pre_spring_block(x, y, z.wrapping_sub(1), lava),
+                self.overworld_pre_spring_block(x, y, z.wrapping_add(1), lava),
             ];
             if spring_cavity_matches(above, below, horiz, m.air, m.water, lava) {
                 return fluid;
@@ -131,9 +131,11 @@ impl WorldgenParams {
     ) {
         let base_x = chunk_x.wrapping_shl(SECTION_SHIFT);
         let base_z = chunk_z.wrapping_shl(SECTION_SHIFT);
+        let eff_cx = base_x >> SECTION_SHIFT;
+        let eff_cz = base_z >> SECTION_SHIFT;
         let m = self.materials;
-        let mask = carving_mask_for(self.seed, chunk_x, chunk_z);
-        let aquifers = AquiferChunkCache::new(self.seed, chunk_x, chunk_z);
+        let mask = carving_mask_for(self.seed, eff_cx, eff_cz);
+        let aquifers = AquiferChunkCache::new(self.seed, eff_cx, eff_cz);
 
         let mut max_surface_y = WORLD_MIN_Y;
         for row in heights {

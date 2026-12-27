@@ -1,4 +1,4 @@
-use super::super::{WorldgenParams, ore_hash};
+use super::super::{WorldgenParams, ore_hash, ore_hash_i64};
 
 pub(super) const DEEP_LAVA_MAX_Y: i32 = -55;
 pub(super) const LOCAL_AQUIFER_MAX_Y: i32 = 36;
@@ -52,9 +52,9 @@ pub(crate) enum CarvedFill {
 
 #[derive(Clone, Copy)]
 struct VoronoiCell {
-    px: i32,
+    px: i64,
     py: i32,
-    pz: i32,
+    pz: i64,
     status: AquiferFluid,
 }
 
@@ -70,13 +70,13 @@ impl Default for VoronoiCell {
 }
 
 #[inline]
-fn cell_data(seed: i64, cx: i32, cy: i32, cz: i32) -> VoronoiCell {
-    let h_pos = ore_hash(seed, cx, cy, cz, AQUIFER_POS_SALT);
-    let px = (cx << 4).wrapping_add((h_pos % 10) as i32);
+fn cell_data(seed: i64, cx: i64, cy: i32, cz: i64) -> VoronoiCell {
+    let h_pos = ore_hash_i64(seed, cx, i64::from(cy), cz, AQUIFER_POS_SALT);
+    let px = (cx << 4) + (h_pos % 10) as i64;
     let py = cy.wrapping_mul(12).wrapping_add(((h_pos >> 16) % 9) as i32);
-    let pz = (cz << 4).wrapping_add(((h_pos >> 32) % 10) as i32);
+    let pz = (cz << 4) + ((h_pos >> 32) % 10) as i64;
 
-    let h_status = ore_hash(seed, cx, cy, cz, AQUIFER_STATUS_SALT);
+    let h_status = ore_hash_i64(seed, cx, i64::from(cy), cz, AQUIFER_STATUS_SALT);
     let roll = (h_status % 100) as u32;
     let offset = ((h_status >> 8) % 6) as i32;
     let status = if py <= -18 && roll < 11 {
@@ -139,7 +139,7 @@ fn eval_aquifer_neighborhood(
     params: &WorldgenParams,
     [x, y, z]: [i32; 3],
     column_height: i32,
-    cell_at: impl Fn(i32, i32, i32) -> VoronoiCell,
+    cell_at: impl Fn(i64, i32, i64) -> VoronoiCell,
 ) -> CarvedFill {
     if y <= DEEP_LAVA_MAX_Y {
         return CarvedFill::Lava;
@@ -148,27 +148,23 @@ fn eval_aquifer_neighborhood(
         return CarvedFill::Air;
     }
 
-    let gx = x.wrapping_sub(5) >> 4;
+    let gx = (i64::from(x) - 5) >> 4;
     let gy = y.wrapping_add(1).div_euclid(AQUIFER_CELL_Y);
-    let gz = z.wrapping_sub(5) >> 4;
+    let gz = (i64::from(z) - 5) >> 4;
 
     let mut d1 = i32::MAX;
     let mut d2 = i32::MAX;
     let mut s1 = AquiferFluid::Dry;
     let mut s2 = AquiferFluid::Dry;
 
-    for dx in 0..=1i32 {
+    for dx in 0..=1i64 {
         for dy in -1..=1i32 {
-            for dz in 0..=1i32 {
-                let cell = cell_at(
-                    gx.wrapping_add(dx),
-                    gy.wrapping_add(dy),
-                    gz.wrapping_add(dz),
-                );
-                let ox = cell.px.wrapping_sub(x);
-                let oy = cell.py.wrapping_sub(y);
-                let oz = cell.pz.wrapping_sub(z);
-                let dist_sq = ox * ox + oy * oy + oz * oz;
+            for dz in 0..=1i64 {
+                let cell = cell_at(gx + dx, gy + dy, gz + dz);
+                let ox = cell.px - i64::from(x);
+                let oy = i64::from(cell.py) - i64::from(y);
+                let oz = cell.pz - i64::from(z);
+                let dist_sq = (ox * ox + oy * oy + oz * oz) as i32;
                 if dist_sq < d1 {
                     d2 = d1;
                     s2 = s1;
@@ -198,24 +194,24 @@ pub(super) fn aquifer_fill(
 }
 
 pub(super) struct AquiferChunkCache {
-    gx_min: i32,
-    gz_min: i32,
+    gx_min: i64,
+    gz_min: i64,
     cells: [VoronoiCell; GXZ_COUNT * GY_COUNT * GXZ_COUNT],
 }
 
 impl AquiferChunkCache {
     pub(super) fn new(seed: i64, chunk_x: i32, chunk_z: i32) -> Self {
-        let gx_min = chunk_x.wrapping_sub(1);
-        let gz_min = chunk_z.wrapping_sub(1);
+        let gx_min = i64::from(chunk_x) - 1;
+        let gz_min = i64::from(chunk_z) - 1;
         let mut cells = [VoronoiCell::default(); GXZ_COUNT * GY_COUNT * GXZ_COUNT];
         for ix in 0..GXZ_COUNT {
             for iy in 0..GY_COUNT {
                 for iz in 0..GXZ_COUNT {
                     cells[Self::idx(ix, iy, iz)] = cell_data(
                         seed,
-                        gx_min.wrapping_add(ix as i32),
+                        gx_min + ix as i64,
                         GY_MIN + iy as i32,
-                        gz_min.wrapping_add(iz as i32),
+                        gz_min + iz as i64,
                     );
                 }
             }
@@ -243,9 +239,9 @@ impl AquiferChunkCache {
     ) -> CarvedFill {
         eval_aquifer_neighborhood(params, [x, y, z], column_height, |cx, cy, cz| {
             self.cells[Self::idx(
-                cx.wrapping_sub(self.gx_min) as usize,
-                cy.wrapping_sub(GY_MIN) as usize,
-                cz.wrapping_sub(self.gz_min) as usize,
+                (cx - self.gx_min) as usize,
+                (cy - GY_MIN) as usize,
+                (cz - self.gz_min) as usize,
             )]
         })
     }

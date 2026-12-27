@@ -1,4 +1,4 @@
-use super::super::{SECTION_SHIFT, WORLD_MAX_Y, WORLD_MIN_Y, ore_hash};
+use super::super::{SECTION_SHIFT, WORLD_MAX_Y, WORLD_MIN_Y, ore_hash_i64};
 use std::cell::RefCell;
 use std::f64::consts::{FRAC_PI_2, PI, TAU};
 use std::rc::Rc;
@@ -117,16 +117,16 @@ impl CarverRng {
 }
 
 #[inline]
-fn can_reach(target: [i32; 2], x: f64, z: f64, step: i32, end: i32, thickness: f64) -> bool {
-    let dx = x - f64::from(target[0].wrapping_shl(SECTION_SHIFT).wrapping_add(8));
-    let dz = z - f64::from(target[1].wrapping_shl(SECTION_SHIFT).wrapping_add(8));
+fn can_reach(target_base: [i64; 2], x: f64, z: f64, step: i32, end: i32, thickness: f64) -> bool {
+    let dx = x - (target_base[0] + 8) as f64;
+    let dz = z - (target_base[1] + 8) as f64;
     let remaining = f64::from(end - step);
     let radius = thickness + 18.0;
     dx * dx + dz * dz - remaining * remaining <= radius * radius
 }
 
 fn carve_ellipsoid(
-    target: [i32; 2],
+    target_base: [i64; 2],
     [x, y, z]: [f64; 3],
     horizontal: f64,
     vertical: f64,
@@ -136,27 +136,24 @@ fn carve_ellipsoid(
     if horizontal <= 0.0 || vertical <= 0.0 {
         return;
     }
-    let cx = target[0].wrapping_shl(SECTION_SHIFT);
-    let cz = target[1].wrapping_shl(SECTION_SHIFT);
+    let [cx, cz] = target_base;
     let reach = 16.0 + horizontal * 2.0;
-    if (x - f64::from(cx.wrapping_add(8))).abs() > reach
-        || (z - f64::from(cz.wrapping_add(8))).abs() > reach
-    {
+    if (x - (cx + 8) as f64).abs() > reach || (z - (cz + 8) as f64).abs() > reach {
         return;
     }
-    let min_x = ((x - horizontal).floor() as i32 - cx - 1).max(0);
-    let max_x = ((x + horizontal).floor() as i32 - cx).min(15);
+    let min_x = ((x - horizontal).floor() as i64 - cx - 1).clamp(0, 16) as i32;
+    let max_x = ((x + horizontal).floor() as i64 - cx).clamp(-1, 15) as i32;
     let min_y = ((y - vertical).floor() as i32 - 1).max(WORLD_MIN_Y);
     let max_y = ((y + vertical).floor() as i32 + 1).min(WORLD_MAX_Y - 1);
-    let min_z = ((z - horizontal).floor() as i32 - cz - 1).max(0);
-    let max_z = ((z + horizontal).floor() as i32 - cz).min(15);
+    let min_z = ((z - horizontal).floor() as i64 - cz - 1).clamp(0, 16) as i32;
+    let max_z = ((z + horizontal).floor() as i64 - cz).clamp(-1, 15) as i32;
 
     let inv_h = 1.0 / horizontal;
     let inv_v = 1.0 / vertical;
     for lx in min_x..=max_x {
-        let nx = (f64::from(cx.wrapping_add(lx)) + 0.5 - x) * inv_h;
+        let nx = ((cx + i64::from(lx)) as f64 + 0.5 - x) * inv_h;
         for lz in min_z..=max_z {
-            let nz = (f64::from(cz.wrapping_add(lz)) + 0.5 - z) * inv_h;
+            let nz = ((cz + i64::from(lz)) as f64 + 0.5 - z) * inv_h;
             if nx * nx + nz * nz >= 1.0 {
                 continue;
             }
@@ -179,7 +176,7 @@ fn carve_ellipsoid(
 }
 
 struct CaveRun<'a> {
-    target: [i32; 2],
+    target_base: [i64; 2],
     mask: &'a mut CarvingMask,
     horizontal: f64,
     vertical: f64,
@@ -202,7 +199,7 @@ impl CaveRun<'_> {
     fn ellipsoid(&mut self, pos: [f64; 3], horizontal: f64, vertical: f64) {
         let floor = self.floor;
         carve_ellipsoid(
-            self.target,
+            self.target_base,
             pos,
             horizontal,
             vertical,
@@ -217,8 +214,8 @@ impl CaveRun<'_> {
         let gentle = rng.next_int_bound(6) == 0;
         let (mut yaw_change, mut pitch_change) = (0.0f64, 0.0f64);
 
-        let center_x = f64::from(self.target[0].wrapping_shl(SECTION_SHIFT).wrapping_add(8));
-        let center_z = f64::from(self.target[1].wrapping_shl(SECTION_SHIFT).wrapping_add(8));
+        let center_x = (self.target_base[0] + 8) as f64;
+        let center_z = (self.target_base[1] + 8) as f64;
         let max_radius = (1.5 + path.thickness) * self.horizontal;
         let reach_sq = (11.0 + max_radius) * (11.0 + max_radius);
 
@@ -256,7 +253,7 @@ impl CaveRun<'_> {
                 continue;
             }
             if !can_reach(
-                self.target,
+                self.target_base,
                 path.pos[0],
                 path.pos[2],
                 step,
@@ -277,21 +274,26 @@ impl CaveRun<'_> {
     }
 }
 
-fn carve_cave_origin(world_seed: i64, target: [i32; 2], origin: [i32; 2], mask: &mut CarvingMask) {
-    let mut rng = CarverRng::new(ore_hash(world_seed, origin[0], 0, origin[1], CAVE_SALT));
+fn carve_cave_origin(
+    world_seed: i64,
+    target_base: [i64; 2],
+    origin: [i64; 2],
+    mask: &mut CarvingMask,
+) {
+    let mut rng = CarverRng::new(ore_hash_i64(world_seed, origin[0], 0, origin[1], CAVE_SALT));
     if rng.next_f32() > CAVE_PROBABILITY {
         return;
     }
     let starts = 1 + rng.next_int_bound(3);
     for _ in 0..starts {
-        let x = f64::from(origin[0].wrapping_shl(SECTION_SHIFT) + rng.next_int_bound(16));
+        let x = ((origin[0] << SECTION_SHIFT) + i64::from(rng.next_int_bound(16))) as f64;
         let y = f64::from(-54 + rng.next_int_bound(107));
-        let z = f64::from(origin[1].wrapping_shl(SECTION_SHIFT) + rng.next_int_bound(16));
+        let z = ((origin[1] << SECTION_SHIFT) + i64::from(rng.next_int_bound(16))) as f64;
         let horizontal = 0.7 + rng.next_f64() * 0.7;
         let vertical = 0.8 + rng.next_f64() * 0.5;
         let floor = -0.9 + rng.next_f64() * 0.4;
         let mut run = CaveRun {
-            target,
+            target_base,
             mask,
             horizontal,
             vertical,
@@ -329,17 +331,23 @@ fn carve_cave_origin(world_seed: i64, target: [i32; 2], origin: [i32; 2], mask: 
 
 fn carve_canyon_origin(
     world_seed: i64,
-    target: [i32; 2],
-    origin: [i32; 2],
+    target_base: [i64; 2],
+    origin: [i64; 2],
     mask: &mut CarvingMask,
 ) {
-    let mut rng = CarverRng::new(ore_hash(world_seed, origin[0], 1, origin[1], CANYON_SALT));
+    let mut rng = CarverRng::new(ore_hash_i64(
+        world_seed,
+        origin[0],
+        1,
+        origin[1],
+        CANYON_SALT,
+    ));
     if rng.next_f32() > CANYON_PROBABILITY {
         return;
     }
-    let mut x = f64::from(origin[0].wrapping_shl(SECTION_SHIFT) + rng.next_int_bound(16));
+    let mut x = ((origin[0] << SECTION_SHIFT) + i64::from(rng.next_int_bound(16))) as f64;
     let mut y = f64::from(-16 + rng.next_int_bound(69));
-    let mut z = f64::from(origin[1].wrapping_shl(SECTION_SHIFT) + rng.next_int_bound(16));
+    let mut z = ((origin[1] << SECTION_SHIFT) + i64::from(rng.next_int_bound(16))) as f64;
     let mut yaw = rng.next_f64() * TAU;
     let mut pitch = (rng.next_f64() - 0.5) * 0.25;
     let thickness = 1.5 + rng.next_f64() * 1.5;
@@ -380,11 +388,11 @@ fn carve_canyon_origin(
         if local.next_int_bound(4) == 0 {
             continue;
         }
-        if !can_reach(target, x, z, step, end, thickness) {
+        if !can_reach(target_base, x, z, step, end, thickness) {
             return;
         }
         carve_ellipsoid(
-            target,
+            target_base,
             [x, y, z],
             horizontal,
             vertical,
@@ -404,14 +412,21 @@ fn build_carving_mask(
     include_canyons: bool,
 ) -> CarvingMask {
     let mut mask = CarvingMask::new();
+    let target_base = [
+        i64::from(target[0]) << SECTION_SHIFT,
+        i64::from(target[1]) << SECTION_SHIFT,
+    ];
     for dx in -SCAN_RADIUS..=SCAN_RADIUS {
         for dz in -SCAN_RADIUS..=SCAN_RADIUS {
-            let origin = [target[0].wrapping_add(dx), target[1].wrapping_add(dz)];
+            let origin = [
+                i64::from(target[0]) + i64::from(dx),
+                i64::from(target[1]) + i64::from(dz),
+            ];
             if include_caves {
-                carve_cave_origin(world_seed, target, origin, &mut mask);
+                carve_cave_origin(world_seed, target_base, origin, &mut mask);
             }
             if include_canyons {
-                carve_canyon_origin(world_seed, target, origin, &mut mask);
+                carve_canyon_origin(world_seed, target_base, origin, &mut mask);
             }
         }
     }
