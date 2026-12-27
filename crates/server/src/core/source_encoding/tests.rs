@@ -88,7 +88,7 @@ fn assert_results(
         assert_eq!(result.capture(), capture);
         let encoded = result.result().as_ref().unwrap();
         assert_eq!(encoded.capture(), capture);
-        assert_eq!(encoded.section_payload_bytes(), 48);
+        assert_eq!(encoded.section_payload_bytes(), 96);
         let wire = read_frame_ref(encoded.frame().as_bytes()).unwrap();
         assert_eq!(wire.consumed, encoded.frame().byte_len());
         let decoded = ProtocolCodec::new()
@@ -134,7 +134,7 @@ fn source_encoding_actual_result_retains_owner_for_builder() {
     let (_, _, token, encoded) = result.into_parts();
     let encoded = encoded.unwrap();
     assert_eq!(encoded.capture(), &token);
-    assert_eq!(encoded.section_payload_bytes(), 2100);
+    assert_eq!(encoded.section_payload_bytes(), 2148);
     let semantic_ptr = encoded.snapshot().sections().as_ptr();
     let (bits, palette, words) = encoded.snapshot().sections()[0].as_indexed().unwrap();
     assert_eq!(bits, 4);

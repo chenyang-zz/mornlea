@@ -2,7 +2,7 @@ use crate::block::SECTIONS_PER_CHUNK;
 use crate::block::{BlockChange, BlockChanges, MAX_BLOCK_CHANGES};
 use crate::bone_meal::BoneMeal;
 use crate::chat::{ChatCommand, ChatEvent};
-use crate::chunk_snapshot::{ChunkSnapshot, SectionData};
+use crate::chunk_snapshot::{BiomeSectionData, ChunkSnapshot, SectionData};
 use crate::collect_water::CollectWater;
 use crate::combat_hit::CombatHit;
 use crate::command_rejected::{CommandRejected, reject_reason_from_wire, reject_reason_to_wire};
@@ -49,8 +49,8 @@ use crate::sleep_bed::SleepBed;
 use crate::till_soil::TillSoil;
 use crate::toggle_door::ToggleDoor;
 use domain::{
-    BlockChange as DomainBlockChange, BlockChanges as DomainBlockChanges, BlockChangesParts,
-    BlockPos as DomainBlockPos, ChatEvent as DomainChatEvent, ChatIntent,
+    BiomeSection, BlockChange as DomainBlockChange, BlockChanges as DomainBlockChanges,
+    BlockChangesParts, BlockPos as DomainBlockPos, ChatEvent as DomainChatEvent, ChatIntent,
     ChestState as DomainChestState, ChestStateParts, ChunkPos,
     ChunkSnapshot as DomainChunkSnapshot, ChunkSnapshotParts, CombatHit as DomainCombatHit,
     CombatTarget, Command, CommandRejection, CommandText,
@@ -109,9 +109,11 @@ fn wire_error(error: DomainError) -> ProtocolError {
         | DomainError::InvalidContainerGeneration => ProtocolError::InvalidIdentity,
         DomainError::InvalidItem
         | DomainError::InvalidDimension
+        | DomainError::InvalidBiome
         | DomainError::InvalidWeather
         | DomainError::InvalidSeason
         | DomainError::InvalidCombatTarget => ProtocolError::InvalidEnum,
+        DomainError::InvalidBiomeSection => ProtocolError::InvalidRange,
         DomainError::InvalidText => ProtocolError::InvalidString,
         DomainError::NonFiniteValue | DomainError::NonFiniteRotation => ProtocolError::InvalidFloat,
         _ => ProtocolError::InvalidRange,
@@ -283,12 +285,21 @@ fn snapshot_event(snapshot: ChunkSnapshot) -> Result<Event, ProtocolError> {
         .into_boxed_slice()
         .try_into()
         .map_err(|_| ProtocolError::InvalidRange)?;
+    let mut biomes: Vec<BiomeSection> = Vec::with_capacity(SECTIONS_PER_CHUNK);
+    for biome in snapshot.biomes {
+        biomes.push(BiomeSection::try_from(biome)?);
+    }
+    let biomes: Box<[BiomeSection; SECTIONS_PER_CHUNK]> = biomes
+        .into_boxed_slice()
+        .try_into()
+        .map_err(|_| ProtocolError::InvalidRange)?;
     Ok(Event::ChunkSnapshot(
         DomainChunkSnapshot::try_new(ChunkSnapshotParts {
             dimension: snapshot.dimension,
             chunk: ChunkPos::new(snapshot.chunk_x, snapshot.chunk_z),
             revision: snapshot.revision,
             sections,
+            biomes,
         })
         .map_err(wire_error)?,
     ))

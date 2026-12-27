@@ -33,7 +33,7 @@ mod values;
 pub use biomes::{
     ALL_BIOMES, BIOME_ID_MAX, BIOME_QUART_SIZE, BIOMES_PER_AXIS, BIOMES_PER_CHUNK,
     BIOMES_PER_SECTION, BiomeId, BiomeSection, BiomeSectionParts, chunk_biome_cell,
-    quart_cell_index, registered_biome,
+    quart_cell_index, registered_biome, uniform_biome_column,
 };
 pub use event::{
     ActiveMining, ActiveMiningParts, BlockChange, BlockChanges, BlockChangesParts, ChatBody,

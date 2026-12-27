@@ -189,6 +189,11 @@ impl BiomeSection {
     }
 }
 
+/// Returns uniform single-biome storage for all sections in one chunk.
+pub fn uniform_biome_column(biome: BiomeId) -> Box<[BiomeSection; SECTIONS_PER_CHUNK]> {
+    Box::new(std::array::from_fn(|_| BiomeSection::single(biome)))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

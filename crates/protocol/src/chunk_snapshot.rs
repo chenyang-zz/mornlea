@@ -4,6 +4,9 @@ use crate::error::ProtocolError;
 use crate::varint::canonical_uvarint_length;
 use domain::{Dimension, DomainError, PalettedSection, SectionParts, SectionView, section_words};
 
+mod biomes;
+pub use biomes::{BiomeSectionData, uniform_biome_sections};
+use biomes::{decode_biome_section, encode_biome_section};
 mod section;
 use section::decode_logical_section;
 pub use section::{SectionData, SectionStorage};
@@ -36,6 +39,7 @@ pub struct ChunkSnapshot {
     pub chunk_z: i32,
     pub revision: u64,
     pub sections: Vec<SectionData>,
+    pub biomes: Vec<BiomeSectionData>,
 }
 
 impl ChunkSnapshot {
@@ -47,6 +51,7 @@ impl ChunkSnapshot {
         chunk_z: i32,
         revision: u64,
         sections: Vec<SectionData>,
+        biomes: Vec<BiomeSectionData>,
     ) -> Result<Self, ProtocolError> {
         let snapshot = Self {
             dimension,
@@ -54,6 +59,7 @@ impl ChunkSnapshot {
             chunk_z,
             revision,
             sections,
+            biomes,
         };
         snapshot.validate()?;
         Ok(snapshot)
@@ -71,6 +77,12 @@ impl ChunkSnapshot {
                 return Err(ProtocolError::InvalidRange);
             }
             section.validate()?;
+        }
+        if self.biomes.len() != SECTIONS_PER_CHUNK {
+            return Err(ProtocolError::InvalidRange);
+        }
+        for biome in &self.biomes {
+            biome.validate()?;
         }
         Ok(())
     }
@@ -90,6 +102,9 @@ impl ChunkSnapshot {
                 }
                 SectionStorage::Single => {}
             }
+        }
+        for biome in &self.biomes {
+            size += biome.payload_bytes();
         }
         size
     }
@@ -159,6 +174,9 @@ impl ChunkSnapshot {
                 }
             }
         }
+        for biome in &self.biomes {
+            encode_biome_section(&mut encoder, biome);
+        }
         encoder.finish()
     }
 
@@ -177,8 +195,12 @@ impl ChunkSnapshot {
         for index in 0..SECTIONS_PER_CHUNK {
             sections.push(decode_logical_section(&mut decoder, index)?);
         }
+        let mut biomes = Vec::with_capacity(SECTIONS_PER_CHUNK);
+        for _ in 0..SECTIONS_PER_CHUNK {
+            biomes.push(decode_biome_section(&mut decoder)?);
+        }
         decoder.done()?;
-        Self::new(dimension, chunk_x, chunk_z, revision, sections)
+        Self::new(dimension, chunk_x, chunk_z, revision, sections, biomes)
     }
 }
 

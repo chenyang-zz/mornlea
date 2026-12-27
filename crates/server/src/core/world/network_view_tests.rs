@@ -79,6 +79,11 @@ fn wire(view: &ChunkSaveView) -> (WireSnapshot, usize) {
             .iter()
             .map(|s| s.payload_bytes())
             .sum::<usize>()
+            + packet
+                .biomes
+                .iter()
+                .map(|b| b.payload_bytes())
+                .sum::<usize>()
     );
     let logical = packet.encode_logical_checked().unwrap();
     assert_eq!(WireSnapshot::decode_logical(&logical).unwrap(), packet);
@@ -90,7 +95,7 @@ fn air_network_charge_excludes_disk_slots_and_envelope() {
     let r = ready(vec![single(0); 24]);
     let view = r.capture(None, None);
     let (snapshot, bytes) = wire(&view);
-    assert_eq!(bytes, 48);
+    assert_eq!(bytes, 96);
     assert_eq!(r.payload_estimate(), Some(4144));
     assert_eq!(snapshot.dimension, Dimension::DEPTHS);
     assert_eq!(
@@ -157,7 +162,7 @@ fn changed_sections_pack_first_appearance_in_yzx_order_across_words() {
     assert_eq!(s.packed[15], 0x4111_1111_1111_1111);
     assert_eq!(s.packed[16], 0x1111_1111_1111_1115);
     assert_eq!(s.packed[255], 0x6111_1111_1111_1111);
-    assert_eq!(bytes, 2048 + 14 + 46);
+    assert_eq!(bytes, 2048 + 14 + 46 + 48);
     let disk = view.materialize();
     assert_eq!(disk.chunk.sections[0].kind, StorageKind::Direct);
     assert_eq!(disk.chunk.sections[0].bits, 15);
@@ -200,7 +205,7 @@ fn palette_width_boundary_and_uniform_downgrade_keep_old_captures() {
     );
     assert_eq!(wide_packet.sections[0].packed[0], 0x0706_0504_0302_0100);
     assert_eq!(wide_packet.sections[0].packed[1], 0x0f0e_0d0c_0b0a_0908);
-    assert_eq!((narrow_bytes, wide_bytes, uniform_bytes), (2126, 4176, 48));
+    assert_eq!((narrow_bytes, wide_bytes, uniform_bytes), (2174, 4224, 96));
     assert_eq!(uniform_packet.sections[0].single, 1);
     assert_eq!(
         (
@@ -229,7 +234,7 @@ fn reverted_loaded_section_remains_in_changed_union_across_commits() {
     r.finish_tick(true);
     assert_eq!(wire(&loaded).0.sections[0].bits, 15);
     assert_eq!(wire(&changed).0.sections[0].palette, [1, 0]);
-    assert_eq!(wire(&reverted).1, 48);
+    assert_eq!(wire(&reverted).1, 96);
     assert_eq!(wire(&r.capture(None, None)).0.sections[0].single, 0);
     assert_eq!(wire(&reverted).0.revision, 11);
     assert_eq!(reverted.materialize().chunk.sections[0].bits, 15);
@@ -272,7 +277,7 @@ fn invalid_private_captures_refuse_before_expansion_preserving_legacy_pages() {
         section_block(&repaired.materialize().chunk.sections[0], 0),
         1
     );
-    assert_eq!(wire(&valid).1, 48);
+    assert_eq!(wire(&valid).1, 96);
 }
 
 #[test]
@@ -286,7 +291,7 @@ fn all_section_changes_and_ready_clones_preserve_network_union() {
     let view = cloned.capture(None, None);
     NETWORK_EXPANSIONS.with(|count| count.set(0));
     let (packet, bytes) = wire(&view);
-    assert_eq!(bytes, 24 * 2052);
+    assert_eq!(bytes, 24 * 2052 + 48);
     assert_eq!(NETWORK_EXPANSIONS.with(std::cell::Cell::get), 24 * 4096);
     for section in &packet.sections {
         assert_eq!(section.palette, [0, 89]);
@@ -341,9 +346,9 @@ fn ordinary_writes_commits_and_captures_do_no_network_expansion() {
     assert_eq!(PAGE_WORK.with(std::cell::Cell::get), (10, 1, 128, 30));
     assert_eq!(payload_work(), (0, 2, 0, BLOCK_COUNT));
     assert_eq!(Arc::strong_count(&r.frequencies[0]), 1);
-    assert_eq!(wire(&pinned).1, 48);
+    assert_eq!(wire(&pinned).1, 96);
     assert_eq!(NETWORK_EXPANSIONS.with(std::cell::Cell::get), 0);
-    assert_eq!(wire(&view).1, 2098);
+    assert_eq!(wire(&view).1, 2146);
     assert_eq!(NETWORK_EXPANSIONS.with(std::cell::Cell::get), 4096);
     assert_eq!((ready_clones(), materializations()), (0, 0));
     assert_eq!(payload_work(), (0, 2, 0, BLOCK_COUNT));
@@ -389,14 +394,14 @@ fn build_snapshot_matches_every_captured_stage() {
     record(&r);
 
     let expected_stages: [(u64, usize, usize, u8, u8, u8); 8] = [
-        (9, 48, 4144, 0, 0, 0),
-        (9, 12512, 17332, 0, 8, 15),
-        (10, 14562, 19400, 4, 8, 15),
-        (11, 14564, 19410, 4, 8, 15),
-        (12, 16786, 22328, 8, 8, 15),
-        (13, 12512, 17332, 0, 8, 15),
-        (14, 10288, 14404, 0, 4, 15),
-        (15, 4148, 8280, 0, 4, 4),
+        (9, 96, 4144, 0, 0, 0),
+        (9, 12560, 17332, 0, 8, 15),
+        (10, 14610, 19400, 4, 8, 15),
+        (11, 14612, 19410, 4, 8, 15),
+        (12, 16834, 22328, 8, 8, 15),
+        (13, 12560, 17332, 0, 8, 15),
+        (14, 10336, 14404, 0, 4, 15),
+        (15, 4196, 8280, 0, 4, 4),
     ];
     for (i, capture) in captures.iter().enumerate() {
         let (packet, bytes) = wire(capture);

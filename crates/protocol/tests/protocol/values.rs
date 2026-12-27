@@ -1,7 +1,10 @@
-use domain::{ChunkPos, ContainerKind, PalettedSection};
+use domain::{
+    BIOME_ID_MAX, BIOMES_PER_SECTION, BiomeId, BiomeSection, ChunkPos, ContainerKind,
+    PalettedSection,
+};
 use protocol::{
-    ContainerRef, MENU_ACTION_QUICK_MOVE, MENU_TARGET_CONTAINER, MenuClick, ProtocolError,
-    SectionData, SectionStorage,
+    BiomeSectionData, ContainerRef, MENU_ACTION_QUICK_MOVE, MENU_TARGET_CONTAINER, MenuClick,
+    ProtocolError, SectionData, SectionStorage,
 };
 
 fn container_view_payload(dimension: i32) -> Vec<u8> {
@@ -252,4 +255,47 @@ fn pinned_whitespace_trims_only_the_frozen_go_set() {
     );
     assert_eq!(domain::trim_pinned_whitespace(""), "");
     assert_eq!(domain::trim_pinned_whitespace("plain"), "plain");
+}
+
+#[test]
+fn biome_section_conversions_round_trip_compact_and_reject_invalid_values() {
+    let single = BiomeSection::try_from(BiomeSectionData::single(BiomeId::BIRCH_FOREST.get()))
+        .expect("single biome");
+    assert_eq!(single.as_single(), Some(BiomeId::BIRCH_FOREST));
+    assert_eq!(
+        BiomeSectionData::from(single),
+        BiomeSectionData::single(BiomeId::BIRCH_FOREST.get())
+    );
+
+    let uniform_dense = BiomeSection::try_from(BiomeSectionData::dense(vec![
+        BiomeId::TAIGA.get();
+        BIOMES_PER_SECTION
+    ]))
+    .expect("uniform dense compacts");
+    assert_eq!(uniform_dense.as_single(), Some(BiomeId::TAIGA));
+
+    let mut mixed_cells = vec![BiomeId::PLAINS.get(); BIOMES_PER_SECTION];
+    mixed_cells[9] = BiomeId::DESERT.get();
+    let dense =
+        BiomeSection::try_from(BiomeSectionData::dense(mixed_cells.clone())).expect("mixed dense");
+    assert!(dense.as_dense().is_some());
+    assert_eq!(
+        BiomeSectionData::from(dense),
+        BiomeSectionData::dense(mixed_cells)
+    );
+
+    assert_eq!(
+        BiomeSection::try_from(BiomeSectionData::single(BIOME_ID_MAX)),
+        Err(ProtocolError::InvalidEnum)
+    );
+    assert_eq!(
+        BiomeSection::try_from(BiomeSectionData::dense(vec![0; BIOMES_PER_SECTION - 1])),
+        Err(ProtocolError::InvalidRange)
+    );
+    let mut invalid_dense = vec![0; BIOMES_PER_SECTION];
+    invalid_dense[0] = BIOME_ID_MAX;
+    assert_eq!(
+        BiomeSection::try_from(BiomeSectionData::dense(invalid_dense)),
+        Err(ProtocolError::InvalidEnum)
+    );
 }

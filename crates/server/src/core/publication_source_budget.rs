@@ -87,7 +87,7 @@ fn cpu(
             assert_eq!((actual_s, actual_id, actual_c), (s, id, c.clone()));
             let e = encoded.unwrap();
             assert_eq!(e.capture(), &c);
-            assert_eq!(e.section_payload_bytes(), 48);
+            assert_eq!(e.section_payload_bytes(), 96);
             e
         })
         .collect()

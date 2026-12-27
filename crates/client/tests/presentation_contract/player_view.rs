@@ -48,6 +48,7 @@ fn walking_world() -> WorldConfirmed {
                         chunk: ChunkPos::new(cx, cz),
                         revision: 1,
                         sections,
+                        biomes: domain::uniform_biome_column(domain::BiomeId::PLAINS),
                     })
                     .unwrap(),
                     &limits(),
@@ -881,5 +882,103 @@ fn mining_is_the_persisted_source_state_of_the_confirmed_base() {
         records[0].confirmed_pose().position(),
         stopped.motion().position().get().map(f64::from),
         "the replaced mining pairs with the newly confirmed pose"
+    );
+}
+
+#[test]
+fn project_player_view_publishes_confirmed_biome_from_mirror() {
+    use domain::{BIOMES_PER_SECTION, BiomeId, BiomeSection, quart_cell_index};
+
+    let mut provider = admitted_mirror(EPOCH);
+    let mut biomes = domain::uniform_biome_column(BiomeId::PLAINS);
+    let mut dense = [BiomeId::FOREST; BIOMES_PER_SECTION];
+    dense[quart_cell_index(1, 0, 2)] = BiomeId::BIRCH_FOREST;
+    biomes[4] = BiomeSection::from_dense(dense);
+
+    let snapshot = ChunkSnapshot::try_new(ChunkSnapshotParts {
+        dimension: Dimension::OVERWORLD,
+        chunk: ChunkPos::new(0, 0),
+        revision: 1,
+        sections: Box::new(std::array::from_fn(|_| PalettedSection::single(0).unwrap())),
+        biomes,
+    })
+    .expect("checked snapshot");
+    let _ = commit(&mut provider, EPOCH, Event::ChunkSnapshot(snapshot));
+
+    let fixture = ViewFixture::new();
+
+    // Confirmed pose in quart (1, 0, 2) => x in 4..8, y in 0..4, z in 8..12 => Birch Forest.
+    let in_birch = PlayerProjectionState::try_new(client::prediction::PlayerProjectionParts {
+        epoch: epoch(EPOCH),
+        revision: ConfirmedRevision::new(1),
+        confirmed_pose: Pose::try_new([5.2, 1.5, 9.8], 0.0, 0.0).expect("pose"),
+        predicted_pose: None,
+        journal: Vec::new(),
+        correction: None,
+        look_ray: None,
+        movement: MovementIntent::try_new(None, true).expect("movement"),
+    })
+    .expect("player")
+    .with_world_dimension(Dimension::OVERWORLD);
+
+    let records = project_player_view(&fixture.view_of(&in_birch, &provider, EPOCH))
+        .expect("birch projection");
+    assert_eq!(records[0].biome(), Some(BiomeId::BIRCH_FOREST));
+
+    // Predicted pose overrides confirmed pose for biome lookup: x=0.5, y=1.5, z=0.5 => Forest.
+    let predicted_forest =
+        PlayerProjectionState::try_new(client::prediction::PlayerProjectionParts {
+            epoch: epoch(EPOCH),
+            revision: ConfirmedRevision::new(1),
+            confirmed_pose: Pose::try_new([5.2, 1.5, 9.8], 0.0, 0.0).expect("pose"),
+            predicted_pose: Some(Pose::try_new([0.5, 1.5, 0.5], 0.0, 0.0).expect("pose")),
+            journal: Vec::new(),
+            correction: None,
+            look_ray: None,
+            movement: MovementIntent::try_new(None, true).expect("movement"),
+        })
+        .expect("player")
+        .with_world_dimension(Dimension::OVERWORLD);
+
+    let records = project_player_view(&fixture.view_of(&predicted_forest, &provider, EPOCH))
+        .expect("forest projection");
+    assert_eq!(records[0].biome(), Some(BiomeId::FOREST));
+
+    // Absent chunk or absent world dimension produces None without inventing a biome.
+    let unloaded = PlayerProjectionState::try_new(client::prediction::PlayerProjectionParts {
+        epoch: epoch(EPOCH),
+        revision: ConfirmedRevision::new(1),
+        confirmed_pose: Pose::try_new([64.5, 1.5, 64.5], 0.0, 0.0).expect("pose"),
+        predicted_pose: None,
+        journal: Vec::new(),
+        correction: None,
+        look_ray: None,
+        movement: MovementIntent::try_new(None, true).expect("movement"),
+    })
+    .expect("player")
+    .with_world_dimension(Dimension::OVERWORLD);
+    assert_eq!(
+        project_player_view(&fixture.view_of(&unloaded, &provider, EPOCH))
+            .expect("unloaded projection")[0]
+            .biome(),
+        None
+    );
+
+    let no_dim = PlayerProjectionState::try_new(client::prediction::PlayerProjectionParts {
+        epoch: epoch(EPOCH),
+        revision: ConfirmedRevision::new(1),
+        confirmed_pose: Pose::try_new([5.2, 1.5, 9.8], 0.0, 0.0).expect("pose"),
+        predicted_pose: None,
+        journal: Vec::new(),
+        correction: None,
+        look_ray: None,
+        movement: MovementIntent::try_new(None, true).expect("movement"),
+    })
+    .expect("player");
+    assert_eq!(
+        project_player_view(&fixture.view_of(&no_dim, &provider, EPOCH))
+            .expect("no-dimension projection")[0]
+            .biome(),
+        None
     );
 }

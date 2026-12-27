@@ -171,6 +171,7 @@ pub struct PlayerViewRecord {
     mining_feedback: MiningFeedback,
     pose: domain::PlayerPose,
     eye_height: f32,
+    biome: Option<domain::BiomeId>,
 }
 
 #[derive(Clone, Debug, PartialEq)]

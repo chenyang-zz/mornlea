@@ -210,6 +210,7 @@ fn load(provider: &mut MirrorProvider, dimension: Dimension, block: u16) {
                 sections: Box::new(std::array::from_fn(|_| {
                     PalettedSection::single(block).unwrap()
                 })),
+                biomes: domain::uniform_biome_column(domain::BiomeId::PLAINS),
             })
             .unwrap(),
         ),

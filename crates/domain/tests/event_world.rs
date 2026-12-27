@@ -1,7 +1,8 @@
 use domain::{
-    BlockChange, BlockChanges, BlockChangesParts, BlockPos, ChunkPos, ChunkSnapshot,
-    ChunkSnapshotParts, Dimension, DomainError, ForgetChunks, ForgetChunksParts, PalettedSection,
-    chunk_block_index, registered_block,
+    BIOME_ID_MAX, BIOMES_PER_SECTION, BiomeId, BiomeSection, BlockChange, BlockChanges,
+    BlockChangesParts, BlockPos, ChunkPos, ChunkSnapshot, ChunkSnapshotParts, Dimension,
+    DomainError, ForgetChunks, ForgetChunksParts, PalettedSection, chunk_block_index,
+    quart_cell_index, registered_block, uniform_biome_column,
 };
 
 const SECTION_CELLS: usize = 4096;
@@ -200,6 +201,7 @@ fn event_world_chunk_snapshot_preserves_section_23() {
         chunk: ChunkPos::new(-1, -1),
         revision: 41,
         sections: chunk_sections(sections),
+        biomes: uniform_biome_column(BiomeId::DEPTHS),
     })
     .expect("a nonzero revision with a full column is admitted");
 
@@ -214,6 +216,13 @@ fn event_world_chunk_snapshot_preserves_section_23() {
         sections[CHUNK_SECTIONS - 1].block_at(SECTION_CELLS - 1),
         Some(89)
     );
+    assert_eq!(admitted.biomes().len(), CHUNK_SECTIONS);
+    assert!(
+        admitted
+            .biomes()
+            .iter()
+            .all(|section| section.as_single() == Some(BiomeId::DEPTHS))
+    );
 
     assert_eq!(
         ChunkSnapshot::try_new(ChunkSnapshotParts {
@@ -221,6 +230,7 @@ fn event_world_chunk_snapshot_preserves_section_23() {
             chunk: ChunkPos::new(0, 0),
             revision: 0,
             sections: chunk_sections(Vec::new()),
+            biomes: uniform_biome_column(BiomeId::PLAINS),
         }),
         Err(DomainError::InvalidRevision)
     );
@@ -229,6 +239,60 @@ fn event_world_chunk_snapshot_preserves_section_23() {
     assert!(
         short.is_err(),
         "a 23-section column must not convert into the fixed array"
+    );
+}
+
+#[test]
+fn event_world_chunk_snapshot_preserves_single_and_dense_biome_sections() {
+    let mut mixed_cells = [BiomeId::PLAINS; BIOMES_PER_SECTION];
+    mixed_cells[quart_cell_index(1, 2, 3)] = BiomeId::BIRCH_FOREST;
+    mixed_cells[BIOMES_PER_SECTION - 1] = BiomeId::MOUNTAINS;
+    let dense = BiomeSection::from_dense(mixed_cells);
+    assert!(dense.as_dense().is_some());
+
+    let mut biomes = uniform_biome_column(BiomeId::FOREST);
+    biomes[0] = BiomeSection::single(BiomeId::TAIGA);
+    biomes[7] = dense.clone();
+    biomes[CHUNK_SECTIONS - 1] = BiomeSection::single(BiomeId::DESERT);
+
+    let snapshot = ChunkSnapshot::try_new(ChunkSnapshotParts {
+        dimension: Dimension::OVERWORLD,
+        chunk: ChunkPos::new(2, -4),
+        revision: 9,
+        sections: chunk_sections(Vec::new()),
+        biomes: biomes.clone(),
+    })
+    .expect("snapshot with mixed single and dense biomes is admitted");
+
+    assert_eq!(snapshot.biomes().len(), CHUNK_SECTIONS);
+    assert_eq!(snapshot.biomes()[0].as_single(), Some(BiomeId::TAIGA));
+    assert_eq!(snapshot.biomes()[1].as_single(), Some(BiomeId::FOREST));
+    assert_eq!(snapshot.biomes()[7], dense);
+    assert_eq!(
+        snapshot.biomes()[7].biome_at(quart_cell_index(1, 2, 3)),
+        Some(BiomeId::BIRCH_FOREST)
+    );
+    assert_eq!(
+        snapshot.biomes()[7].biome_at(BIOMES_PER_SECTION - 1),
+        Some(BiomeId::MOUNTAINS)
+    );
+    assert_eq!(
+        snapshot.biomes()[CHUNK_SECTIONS - 1].as_single(),
+        Some(BiomeId::DESERT)
+    );
+
+    let parts = snapshot.into_parts();
+    assert_eq!(parts.biomes, biomes);
+
+    assert_eq!(
+        BiomeSection::from_raw_single(BIOME_ID_MAX),
+        Err(DomainError::InvalidBiome)
+    );
+    let mut bad_dense = [BiomeId::PLAINS.get(); BIOMES_PER_SECTION];
+    bad_dense[11] = BIOME_ID_MAX;
+    assert_eq!(
+        BiomeSection::from_raw_dense(&bad_dense),
+        Err(DomainError::InvalidBiome)
     );
 }
 

@@ -53,7 +53,7 @@ impl EncodedChunkSnapshot {
     /// No disk materialization or authority borrow occurs. Network extraction
     /// errors propagate unchanged; packet conversion and codec refusal use the
     /// existing packet input error. The section charge excludes the envelope,
-    /// compression and persistence estimate, and is 48 bytes for all-air data.
+    /// compression and persistence estimate, and is 96 bytes for all-air single-biome data.
     pub fn encode(capture: ChunkSaveView, codec: &mut ProtocolCodec) -> Result<Self, ServerError> {
         let (snapshot, section_payload_bytes) = capture.network_snapshot()?;
         let packet = ServerPacket::try_from(Event::ChunkSnapshot(snapshot.clone()))
@@ -188,7 +188,7 @@ mod tests {
         assert_eq!(original.sections[0].palette, [2, 0, 1]);
         assert_eq!(original.sections[0].bits, 4);
         assert_eq!(original.sections[0].packed, vec![0; 256]);
-        assert_eq!(output.section_payload_bytes(), 2100);
+        assert_eq!(output.section_payload_bytes(), 2148);
         source.set_block(BlockPos::new(-32, -64, -48), 1);
         source.mark_blocks_dirty();
         source.finish_tick(false);
@@ -232,7 +232,7 @@ mod tests {
         assert_eq!(materializations(), 0);
         let retained = EncodedChunkSnapshot::encode(old.clone(), &mut codec).unwrap();
         assert_eq!(retained.capture(), &old);
-        assert_eq!(retained.section_payload_bytes(), 48);
+        assert_eq!(retained.section_payload_bytes(), 96);
         assert!(packet(&retained).sections.iter().all(|s| s.single == 0));
         assert_eq!(materializations(), 0);
     }
@@ -325,7 +325,7 @@ mod tests {
         let output =
             EncodedChunkSnapshot::encode(capture.clone(), &mut ProtocolCodec::new().unwrap())
                 .unwrap();
-        assert_source_parts(output, &capture, 5, 48, None);
+        assert_source_parts(output, &capture, 5, 96, None);
     }
 
     #[test]
@@ -335,7 +335,7 @@ mod tests {
         let output =
             EncodedChunkSnapshot::encode(capture.clone(), &mut ProtocolCodec::new().unwrap())
                 .unwrap();
-        assert_source_parts(output, &capture, 5, 2100, Some((&[2, 0, 1], 0, 0)));
+        assert_source_parts(output, &capture, 5, 2148, Some((&[2, 0, 1], 0, 0)));
     }
 
     #[test]
@@ -356,7 +356,7 @@ mod tests {
             output,
             &capture,
             6,
-            2098,
+            2146,
             Some((&[1, 2], 0x1111_1111_1111_1110, 0x1111_1111_1111_1111)),
         );
     }
@@ -389,6 +389,63 @@ mod tests {
             .unwrap();
         drop(pool);
         drop(source);
-        assert_source_parts(output, &capture, 5, 2100, Some((&[2, 0, 1], 0, 0)));
+        assert_source_parts(output, &capture, 5, 2148, Some((&[2, 0, 1], 0, 0)));
+    }
+
+    #[test]
+    fn dense_biomes_round_trip_through_encoded_snapshot_and_survive_block_edits() {
+        let mut biomes = storage::uniform_biome_sections(domain::BiomeId::FOREST.get());
+        let mut dense = [domain::BiomeId::PLAINS.get(); domain::BIOMES_PER_SECTION];
+        dense[domain::quart_cell_index(2, 1, 3)] = domain::BiomeId::BIRCH_FOREST.get();
+        dense[domain::BIOMES_PER_SECTION - 1] = domain::BiomeId::MOUNTAINS.get();
+        biomes[4] = storage::BiomeSnapshot::Dense(Box::new(dense));
+
+        let mut source = ReadyChunk::try_new(
+            ChunkKey {
+                dimension: Dimension::OVERWORLD,
+                pos: ChunkPos::new(-2, -3),
+            },
+            7,
+            5,
+            Chunk {
+                sections: vec![
+                    ContainerSnapshot {
+                        kind: StorageKind::Single,
+                        bits: 0,
+                        single: 0,
+                        palette: vec![],
+                        packed: vec![],
+                    };
+                    24
+                ],
+                biomes,
+                drops: vec![Default::default(); 32],
+                furnaces: vec![Default::default(); 32],
+                chests: vec![Default::default(); 16],
+            },
+        )
+        .unwrap();
+
+        let mut codec = ProtocolCodec::new().unwrap();
+        let initial = EncodedChunkSnapshot::encode(source.capture(None, None), &mut codec).unwrap();
+        assert_eq!(initial.section_payload_bytes(), 48 + 23 * 2 + 65);
+        let initial_wire = packet(&initial);
+        assert_eq!(
+            initial_wire.biomes[0],
+            protocol::BiomeSectionData::Single(domain::BiomeId::FOREST.get())
+        );
+        assert_eq!(
+            initial_wire.biomes[4],
+            protocol::BiomeSectionData::Dense(dense.to_vec())
+        );
+
+        source.set_block(BlockPos::new(-32, 0, -48), 2);
+        source.mark_blocks_dirty();
+        source.finish_tick(false);
+
+        let edited = EncodedChunkSnapshot::encode(source.capture(None, None), &mut codec).unwrap();
+        let edited_wire = packet(&edited);
+        assert_eq!(edited_wire.revision, 6);
+        assert_eq!(edited_wire.biomes, initial_wire.biomes);
     }
 }

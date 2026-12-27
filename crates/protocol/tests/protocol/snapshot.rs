@@ -1,10 +1,10 @@
 use std::fs;
 use std::path::PathBuf;
 
-use domain::Dimension;
+use domain::{BIOME_ID_MAX, BIOMES_PER_SECTION, BiomeId, Dimension};
 use protocol::{
-    BLOCKS_PER_SECTION, MAX_COMPRESSED_SNAPSHOT, MAX_DECODED_SNAPSHOT, ProtocolCodec,
-    ProtocolError, SECTIONS_PER_CHUNK, SectionData,
+    BLOCKS_PER_SECTION, BiomeSectionData, MAX_COMPRESSED_SNAPSHOT, MAX_DECODED_SNAPSHOT,
+    ProtocolCodec, ProtocolError, SECTIONS_PER_CHUNK, SectionData, uniform_biome_sections,
 };
 
 const SENTINEL: u8 = 0xa5;
@@ -84,8 +84,15 @@ fn golden_snapshot() -> protocol::ChunkSnapshot {
         };
         sections.push(section);
     }
-    protocol::ChunkSnapshot::new(Dimension::OVERWORLD, -3, 7, 19, sections)
-        .expect("golden snapshot")
+    protocol::ChunkSnapshot::new(
+        Dimension::OVERWORLD,
+        -3,
+        7,
+        19,
+        sections,
+        uniform_biome_sections(BiomeId::PLAINS.get()),
+    )
+    .expect("golden snapshot")
 }
 
 fn single_sections() -> Vec<SectionData> {
@@ -112,8 +119,15 @@ fn mixed_sections() -> Vec<SectionData> {
 }
 
 fn mixed_snapshot() -> protocol::ChunkSnapshot {
-    protocol::ChunkSnapshot::new(Dimension::DEPTHS, -1, 0, 1, mixed_sections())
-        .expect("the canonical mixed snapshot is valid")
+    protocol::ChunkSnapshot::new(
+        Dimension::DEPTHS,
+        -1,
+        0,
+        1,
+        mixed_sections(),
+        uniform_biome_sections(BiomeId::PLAINS.get()),
+    )
+    .expect("the canonical mixed snapshot is valid")
 }
 
 fn assert_frame_pins(frame: &[u8], logical_len: usize) {
@@ -145,8 +159,8 @@ fn snapshot_committed_fixture_decodes_to_the_golden_logical_payload() {
         .expect("the golden snapshot encodes logically");
 
     let envelope = protocol::ChunkSnapshot::decode_envelope(&fixture).expect("fixture envelope");
-    assert_eq!(envelope.decoded_length(), 86_295);
-    assert_eq!(envelope.compressed().len(), 439);
+    assert_eq!(envelope.decoded_length(), 86_343);
+    assert_eq!(envelope.compressed().len(), 451);
     assert_eq!(
         envelope.decompress().expect("fixture logical"),
         logical,
@@ -224,7 +238,7 @@ fn snapshot_logical_encoding_round_trips_deterministically() {
     let logical = snapshot
         .encode_logical_checked()
         .expect("the mixed snapshot encodes logically");
-    assert_eq!(logical.len(), 87_279);
+    assert_eq!(logical.len(), 87_327);
     assert_eq!(
         protocol::ChunkSnapshot::decode_logical(&logical).expect("logical decode"),
         snapshot
@@ -281,8 +295,15 @@ fn snapshot_codec_round_trips_the_mixed_vector_and_reuses_one_context() {
         .expect("own logical");
     assert_eq!(own_logical, logical);
 
-    let all_single = protocol::ChunkSnapshot::new(Dimension::DEPTHS, -1, 0, 1, single_sections())
-        .expect("the all-single snapshot is valid");
+    let all_single = protocol::ChunkSnapshot::new(
+        Dimension::DEPTHS,
+        -1,
+        0,
+        1,
+        single_sections(),
+        uniform_biome_sections(BiomeId::PLAINS.get()),
+    )
+    .expect("the all-single snapshot is valid");
     let second = encode_with_codec(&mut codec, &all_single);
     assert_eq!(
         codec
@@ -430,7 +451,113 @@ fn snapshot_short_destination_is_refused_with_every_byte_unchanged() {
         padded[needed..].iter().all(|byte| *byte == SENTINEL),
         "the padded write touched bytes beyond the record"
     );
-    assert_eq!(logical.len(), 87_279);
+    assert_eq!(logical.len(), 87_327);
+}
+
+#[test]
+fn snapshot_single_and_dense_biomes_round_trip_and_reject_invalid_payloads() {
+    let mut dense_cells = vec![BiomeId::PLAINS.get(); BIOMES_PER_SECTION];
+    dense_cells[0] = BiomeId::BIRCH_FOREST.get();
+    dense_cells[27] = BiomeId::TAIGA.get();
+    dense_cells[BIOMES_PER_SECTION - 1] = BiomeId::MOUNTAINS.get();
+
+    let mut biomes = uniform_biome_sections(BiomeId::FOREST.get());
+    biomes[0] = BiomeSectionData::single(BiomeId::OCEAN.get());
+    biomes[5] = BiomeSectionData::dense(dense_cells.clone());
+    biomes[SECTIONS_PER_CHUNK - 1] = BiomeSectionData::single(BiomeId::DEPTHS.get());
+
+    let snapshot =
+        protocol::ChunkSnapshot::new(Dimension::OVERWORLD, 4, -9, 12, single_sections(), biomes)
+            .expect("mixed single and dense biomes are valid");
+    let logical = snapshot
+        .encode_logical_checked()
+        .expect("logical payload encodes");
+    assert_eq!(logical.len(), snapshot.logical_size());
+
+    let mut codec = ProtocolCodec::new().expect("snapshot codec");
+    let wire = encode_with_codec(&mut codec, &snapshot);
+    let decoded = codec
+        .decode_snapshot(&wire)
+        .expect("mixed biome snapshot decodes");
+    assert_eq!(decoded, snapshot);
+
+    // Reject wrong biome section count (23).
+    assert_eq!(
+        protocol::ChunkSnapshot::new(
+            Dimension::OVERWORLD,
+            0,
+            0,
+            1,
+            single_sections(),
+            vec![BiomeSectionData::single(0); SECTIONS_PER_CHUNK - 1],
+        ),
+        Err(ProtocolError::InvalidRange)
+    );
+
+    // Reject unregistered single biome ID.
+    let mut bad_single = uniform_biome_sections(0);
+    bad_single[3] = BiomeSectionData::single(BIOME_ID_MAX);
+    assert_eq!(
+        protocol::ChunkSnapshot::new(Dimension::OVERWORLD, 0, 0, 1, single_sections(), bad_single,),
+        Err(ProtocolError::InvalidEnum)
+    );
+
+    // Reject wrong dense length (63).
+    let mut short_dense = uniform_biome_sections(0);
+    short_dense[2] = BiomeSectionData::dense(vec![0; BIOMES_PER_SECTION - 1]);
+    assert_eq!(
+        protocol::ChunkSnapshot::new(
+            Dimension::OVERWORLD,
+            0,
+            0,
+            1,
+            single_sections(),
+            short_dense,
+        ),
+        Err(ProtocolError::InvalidRange)
+    );
+
+    // Reject unregistered biome ID inside dense section.
+    let mut bad_dense_cells = vec![0; BIOMES_PER_SECTION];
+    bad_dense_cells[63] = BIOME_ID_MAX;
+    let mut bad_dense = uniform_biome_sections(0);
+    bad_dense[4] = BiomeSectionData::dense(bad_dense_cells);
+    assert_eq!(
+        protocol::ChunkSnapshot::new(Dimension::OVERWORLD, 0, 0, 1, single_sections(), bad_dense,),
+        Err(ProtocolError::InvalidEnum)
+    );
+
+    // Reject unknown biome storage tag (2) and unregistered ID on the wire.
+    let all_single = protocol::ChunkSnapshot::new(
+        Dimension::OVERWORLD,
+        0,
+        0,
+        1,
+        single_sections(),
+        uniform_biome_sections(BiomeId::PLAINS.get()),
+    )
+    .expect("all single");
+    let single_logical = all_single.encode_logical_checked().expect("logical");
+    let biome_offset = single_logical.len() - SECTIONS_PER_CHUNK * 2;
+
+    let mut unknown_storage = single_logical.clone();
+    unknown_storage[biome_offset] = 2;
+    assert_eq!(
+        protocol::ChunkSnapshot::decode_logical(&unknown_storage),
+        Err(ProtocolError::InvalidEnum)
+    );
+
+    let mut wire_bad_id = single_logical.clone();
+    wire_bad_id[biome_offset + 1] = BIOME_ID_MAX;
+    assert_eq!(
+        protocol::ChunkSnapshot::decode_logical(&wire_bad_id),
+        Err(ProtocolError::InvalidEnum)
+    );
+
+    assert_eq!(
+        protocol::ChunkSnapshot::decode_logical(&single_logical[..single_logical.len() - 1]),
+        Err(ProtocolError::Truncated)
+    );
 }
 
 #[test]

@@ -4858,7 +4858,7 @@ fn encoded_admission_cpu(
         (capture.key(), capture.generation(), capture.revision()),
         (snapshot_key(), 1, 9)
     );
-    assert_eq!(result.section_payload_bytes(), 48);
+    assert_eq!(result.section_payload_bytes(), 96);
     let wire = protocol::read_frame_ref(result.frame().as_bytes()).unwrap();
     assert_eq!(wire.consumed, result.frame().byte_len());
     let decoded = ProtocolCodec::new()
