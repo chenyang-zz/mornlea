@@ -175,10 +175,20 @@ pub(super) fn spawn_admission(
         return Ok(None);
     }
 
-    let kind = if hash & 1 == 0 {
-        HostileKind::BoneThrower
-    } else {
-        HostileKind::Nightwalker
+    let biome =
+        ctx.read()
+            .biome(dimension, candidate_cell)
+            .unwrap_or(if dimension == Dimension::DEPTHS {
+                domain::BiomeId::DEPTHS
+            } else {
+                domain::BiomeId::PLAINS
+            });
+    let Some(domain_kind) = world::select_hostile_spawn(biome, hash) else {
+        return Ok(None);
+    };
+    let kind = match domain_kind {
+        domain::HostileKind::Nightwalker => HostileKind::Nightwalker,
+        domain::HostileKind::BoneThrower => HostileKind::BoneThrower,
     };
     let profile = kind.profile();
 

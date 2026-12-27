@@ -178,6 +178,7 @@ fn final_temperature_matches_source_solstice_and_altitude_anchors() {
             None,
             None,
             &environment,
+            None,
         )
         .unwrap();
         assert_eq!(
@@ -223,6 +224,7 @@ fn final_mining_and_armor_observe_latest_resident_values() {
         None,
         Some(&progress),
         &environment,
+        None,
     )
     .unwrap();
     assert_eq!(state.survival().armor_points(), 6);
@@ -242,10 +244,83 @@ fn final_mining_and_armor_observe_latest_resident_values() {
             None,
             None,
             Some(&progress),
-            &environment
+            &environment,
+            None,
         ),
         Err(ServerError::InvalidInput {
             field: "mining_publication"
         })
     );
+}
+
+#[test]
+fn projected_temperature_uses_persisted_chunk_biome_and_dry_rain_immunity() {
+    let mut authority = AuthorityState::try_new(
+        ServerLimits::try_new(8, 4096, 512, 64, 64, 1_048_576).unwrap(),
+        0,
+    )
+    .unwrap();
+    let snowy_session = login(&mut authority, 1);
+    let desert_session = login(&mut authority, 2);
+
+    let biome_chunk = |biome: domain::BiomeId| storage::Chunk {
+        sections: vec![
+            storage::ContainerSnapshot {
+                kind: storage::StorageKind::Single,
+                bits: 0,
+                single: 0,
+                palette: vec![],
+                packed: vec![],
+            };
+            24
+        ],
+        biomes: storage::uniform_biome_sections(biome.get()),
+        drops: vec![Default::default(); 32],
+        furnaces: vec![Default::default(); 32],
+        chests: vec![Default::default(); 16],
+    };
+    let snowy_key = ChunkKey {
+        dimension: Dimension::OVERWORLD,
+        pos: ChunkPos::new(0, 0),
+    };
+    let desert_key = ChunkKey {
+        dimension: Dimension::OVERWORLD,
+        pos: ChunkPos::new(1, 0),
+    };
+    authority.residents.ready.insert(
+        snowy_key,
+        ReadyChunk::try_new(snowy_key, 1, 1, biome_chunk(domain::BiomeId::SNOWY_PLAINS)).unwrap(),
+    );
+    authority.residents.ready.insert(
+        desert_key,
+        ReadyChunk::try_new(desert_key, 1, 1, biome_chunk(domain::BiomeId::DESERT)).unwrap(),
+    );
+    for (session, x) in [(snowy_session, 0.5), (desert_session, 16.5)] {
+        let slot = authority.residents.player_slots[&session];
+        authority.residents.actors[slot].motion = MotionState::new(MotionStateParts {
+            position: FiniteVec3::try_new([x, 64.0, 0.5]).unwrap(),
+            velocity: FiniteVec3::try_new([0.0; 3]).unwrap(),
+            on_ground: true,
+        });
+    }
+    let env = authority.residents.environment.as_mut().unwrap();
+    env.world_time = 6_000;
+    env.day_phase_offset = 0;
+    env.season_offset = 282_000;
+    env.weather = Weather::Rain;
+
+    let events = authority.project_player_updates(10);
+    assert_eq!(events.len(), 2);
+    let temp_for = |session: SessionKey| {
+        events
+            .iter()
+            .find(|event| event.recipient() == EventRecipient::Session(session.get()))
+            .and_then(|event| match event.event() {
+                domain::Event::PlayerState(state) => Some(state.world().temperature()),
+                _ => None,
+            })
+            .expect("player state event")
+    };
+    assert_eq!(temp_for(snowy_session), -11);
+    assert_eq!(temp_for(desert_session), 27);
 }

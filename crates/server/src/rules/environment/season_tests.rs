@@ -33,3 +33,56 @@ fn season_derivation_matches_go_pins() {
         );
     }
 }
+
+#[test]
+fn ambient_temperature_in_biome_applies_offsets_and_dry_rain_immunity() {
+    let mut env = EnvironmentState {
+        seed: 0,
+        next_tick: 1,
+        world_time: 6_000,
+        day_phase_offset: 0,
+        season_offset: 282_000,
+        weather: Weather::Clear,
+        weather_remaining: 1_000,
+        difficulty: 0,
+        tunables: crate::core::contracts::RuleTunables::source_defaults(),
+    };
+    assert_eq!(ambient_temperature(&env, 64.0), 11);
+    assert_eq!(
+        ambient_temperature_in_biome(&env, 64.0, Some(domain::BiomeId::PLAINS)),
+        11
+    );
+    assert_eq!(
+        ambient_temperature_in_biome(&env, 64.0, Some(domain::BiomeId::SNOWY_PLAINS)),
+        -7
+    );
+    assert_eq!(
+        ambient_temperature_in_biome(&env, 64.0, Some(domain::BiomeId::DESERT)),
+        27
+    );
+
+    env.weather = Weather::Rain;
+    assert_eq!(ambient_temperature(&env, 64.0), 7);
+    assert_eq!(
+        ambient_temperature_in_biome(&env, 64.0, Some(domain::BiomeId::PLAINS)),
+        7
+    );
+    assert_eq!(
+        ambient_temperature_in_biome(&env, 64.0, Some(domain::BiomeId::SNOWY_PLAINS)),
+        -11
+    );
+    assert_eq!(
+        ambient_temperature_in_biome(&env, 64.0, Some(domain::BiomeId::DESERT)),
+        27
+    );
+    assert_eq!(
+        ambient_temperature_in_biome(&env, 64.0, Some(domain::BiomeId::DEPTHS)),
+        19
+    );
+
+    env.weather = Weather::Thunder;
+    assert_eq!(
+        ambient_temperature_in_biome(&env, 64.0, Some(domain::BiomeId::DESERT)),
+        27
+    );
+}

@@ -1,3 +1,4 @@
+use crate::biomes::BiomeSection;
 use crate::identity::DomainError;
 use crate::locations::{BlockPos, ChunkPos};
 use crate::sections::{
@@ -12,6 +13,7 @@ pub struct ChunkSnapshotParts {
     pub chunk: ChunkPos,
     pub revision: u64,
     pub sections: Box<[PalettedSection; SECTIONS_PER_CHUNK]>,
+    pub biomes: Box<[BiomeSection; SECTIONS_PER_CHUNK]>,
 }
 
 #[derive(Clone, Debug, Eq, PartialEq)]
@@ -20,6 +22,7 @@ pub struct ChunkSnapshot {
     chunk: ChunkPos,
     revision: u64,
     sections: Box<[PalettedSection; SECTIONS_PER_CHUNK]>,
+    biomes: Box<[BiomeSection; SECTIONS_PER_CHUNK]>,
 }
 
 impl ChunkSnapshot {
@@ -33,6 +36,7 @@ impl ChunkSnapshot {
             chunk: parts.chunk,
             revision: parts.revision,
             sections: parts.sections,
+            biomes: parts.biomes,
         })
     }
 
@@ -54,11 +58,16 @@ impl ChunkSnapshot {
             chunk: self.chunk,
             revision: self.revision,
             sections: self.sections,
+            biomes: self.biomes,
         }
     }
 
     pub fn sections(&self) -> &[PalettedSection] {
         &self.sections[..]
+    }
+
+    pub fn biomes(&self) -> &[BiomeSection] {
+        &self.biomes[..]
     }
 }
 

@@ -185,6 +185,7 @@ fn empty_chunk() -> Chunk {
             };
             24
         ],
+        biomes: storage::uniform_biome_sections(0),
         drops: vec![DropSlot::default(); 32],
         furnaces: vec![FurnaceSlot::default(); 32],
         chests: vec![ChestSlot::default(); 16],
@@ -672,6 +673,7 @@ fn encoded_ceiling_plus_one() {
         revision: 1,
         chunk: Chunk {
             sections: Vec::new(),
+            biomes: storage::uniform_biome_sections(0),
             drops: Vec::new(),
             furnaces: Vec::new(),
             chests: Vec::new(),

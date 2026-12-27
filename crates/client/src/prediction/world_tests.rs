@@ -34,6 +34,7 @@ fn world(dimension: Dimension, blocks: impl Fn(BlockPos) -> u16) -> WorldConfirm
                         chunk: ChunkPos::new(cx, cz),
                         revision: 1,
                         sections,
+                        biomes: domain::uniform_biome_column(domain::BiomeId::PLAINS),
                     })
                     .unwrap(),
                     &ClientLimits::try_new().unwrap(),

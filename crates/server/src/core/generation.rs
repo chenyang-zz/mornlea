@@ -1,15 +1,20 @@
-use domain::{BLOCKS_PER_SECTION, Dimension, SECTIONS_PER_CHUNK};
+use domain::{
+    BIOMES_PER_CHUNK, BIOMES_PER_SECTION, BLOCKS_PER_SECTION, Dimension, SECTIONS_PER_CHUNK,
+};
 use engine::native::contracts::world::{WorldgenOp, WorldgenParams};
 use engine::native::worldgen::NativeWorldgen;
 
 use super::contracts::{ChunkKey, ServerError};
-use storage::{ChestSlot, Chunk, ContainerSnapshot, DropSlot, FurnaceSlot, StorageKind};
+use storage::{
+    BiomeSnapshot, ChestSlot, Chunk, ContainerSnapshot, DropSlot, FurnaceSlot, StorageKind,
+};
 
 /// Off-tick generation reuses one dense buffer across both dimensions.
 /// Acquisition owns request identities, Ready preparation and publication.
 pub struct ChunkGenerator {
     parameters: [WorldgenParams; 2],
     dense: Box<[u16]>,
+    biomes: Box<[u8]>,
 }
 
 impl ChunkGenerator {
@@ -24,6 +29,7 @@ impl ChunkGenerator {
         Ok(Self {
             parameters: [make(Dimension::OVERWORLD)?, make(Dimension::DEPTHS)?],
             dense: vec![0; BLOCKS_PER_SECTION * SECTIONS_PER_CHUNK].into_boxed_slice(),
+            biomes: vec![0; BIOMES_PER_CHUNK].into_boxed_slice(),
         })
     }
 
@@ -33,16 +39,17 @@ impl ChunkGenerator {
 
     /// Produces one owned compact chunk without acquiring authoritative state.
     pub fn generate(&mut self, key: ChunkKey) -> Result<Chunk, ServerError> {
-        let used = NativeWorldgen
-            .generate_chunk(
+        let (used_blocks, used_biomes) = NativeWorldgen
+            .generate_chunk_with_biomes(
                 &self.parameters[usize::from(key.dimension.get())],
                 [key.pos.x(), key.pos.z()],
                 &mut self.dense,
+                &mut self.biomes,
             )
             .map_err(|_| ServerError::Internal {
                 invariant: "worldgen kernel",
             })?;
-        if used != self.dense.len() {
+        if used_blocks != self.dense.len() || used_biomes != self.biomes.len() {
             return Err(ServerError::Internal {
                 invariant: "worldgen output length",
             });
@@ -52,13 +59,31 @@ impl ChunkGenerator {
         for dense in dense_sections {
             sections.push(compact_section(dense)?);
         }
+        let (dense_biomes, _) = self.biomes.as_chunks::<BIOMES_PER_SECTION>();
+        let mut biomes = Vec::with_capacity(SECTIONS_PER_CHUNK);
+        for dense in dense_biomes {
+            biomes.push(compact_biome_section(dense)?);
+        }
         Ok(Chunk {
             sections,
+            biomes,
             drops: vec![DropSlot::default(); 32],
             furnaces: vec![FurnaceSlot::default(); 32],
             chests: vec![ChestSlot::default(); 16],
         })
     }
+}
+
+fn compact_biome_section(dense: &[u8; BIOMES_PER_SECTION]) -> Result<BiomeSnapshot, ServerError> {
+    if dense.iter().any(|&id| !domain::registered_biome(id)) {
+        return Err(ServerError::Internal {
+            invariant: "worldgen biome id",
+        });
+    }
+    if dense[1..].iter().all(|&id| id == dense[0]) {
+        return Ok(BiomeSnapshot::Single(dense[0]));
+    }
+    Ok(BiomeSnapshot::Dense(Box::new(*dense)))
 }
 
 fn compact_section(dense: &[u16; BLOCKS_PER_SECTION]) -> Result<ContainerSnapshot, ServerError> {
@@ -130,10 +155,11 @@ mod tests {
 
     #[test]
     fn seeded_chunks_preserve_every_block_when_reusing_the_generator() {
-        use domain::ChunkPos;
+        use domain::{BiomeId, ChunkPos};
 
         let mut generator = ChunkGenerator::try_new(0x005E_ED19_537A, true).unwrap();
         let mut dense = vec![0; BLOCKS_PER_SECTION * SECTIONS_PER_CHUNK];
+        let mut dense_biomes = vec![0; BIOMES_PER_CHUNK];
         for (dimension, x, z) in [
             (Dimension::OVERWORLD, -1, 0),
             (Dimension::DEPTHS, 0, -1),
@@ -144,11 +170,18 @@ mod tests {
                 pos: ChunkPos::new(x, z),
             };
             let chunk = generator.generate(key).unwrap();
-            let used = NativeWorldgen
-                .generate_chunk(generator.parameters(dimension), [x, z], &mut dense)
+            let (used_blocks, used_biomes) = NativeWorldgen
+                .generate_chunk_with_biomes(
+                    generator.parameters(dimension),
+                    [x, z],
+                    &mut dense,
+                    &mut dense_biomes,
+                )
                 .unwrap();
-            assert_eq!(used, dense.len());
+            assert_eq!(used_blocks, dense.len());
+            assert_eq!(used_biomes, dense_biomes.len());
             assert_eq!(chunk.sections.len(), SECTIONS_PER_CHUNK);
+            assert_eq!(chunk.biomes.len(), SECTIONS_PER_CHUNK);
             for (section, blocks) in chunk
                 .sections
                 .iter()
@@ -159,6 +192,60 @@ mod tests {
                     assert_eq!(view.block_at(index), Some(block), "{key:?}, cell {index}");
                 }
             }
+            for (section_index, (biome_section, expected)) in chunk
+                .biomes
+                .iter()
+                .zip(dense_biomes.chunks_exact(BIOMES_PER_SECTION))
+                .enumerate()
+            {
+                if dimension == Dimension::DEPTHS {
+                    assert_eq!(biome_section, &BiomeSnapshot::Single(BiomeId::DEPTHS.get()));
+                }
+                for (cell, &want) in expected.iter().enumerate() {
+                    let got = match biome_section {
+                        BiomeSnapshot::Single(id) => *id,
+                        BiomeSnapshot::Dense(cells) => cells[cell],
+                    };
+                    assert_eq!(
+                        got, want,
+                        "{key:?}, biome section {section_index}, cell {cell}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn compact_biome_section_handles_uniform_mixed_and_unregistered_ids() {
+        use domain::{BIOME_ID_MAX, BiomeId};
+
+        assert_eq!(
+            compact_biome_section(&[BiomeId::TAIGA.get(); BIOMES_PER_SECTION]),
+            Ok(BiomeSnapshot::Single(BiomeId::TAIGA.get()))
+        );
+
+        let mut mixed = [BiomeId::PLAINS.get(); BIOMES_PER_SECTION];
+        mixed[BIOMES_PER_SECTION - 1] = BiomeId::MOUNTAINS.get();
+        assert_eq!(
+            compact_biome_section(&mixed),
+            Ok(BiomeSnapshot::Dense(Box::new(mixed)))
+        );
+
+        assert_eq!(
+            compact_biome_section(&[BIOME_ID_MAX; BIOMES_PER_SECTION]),
+            Err(ServerError::Internal {
+                invariant: "worldgen biome id"
+            })
+        );
+        for index in [0, BIOMES_PER_SECTION - 1] {
+            let mut invalid = [BiomeId::FOREST.get(); BIOMES_PER_SECTION];
+            invalid[index] = BIOME_ID_MAX;
+            assert_eq!(
+                compact_biome_section(&invalid),
+                Err(ServerError::Internal {
+                    invariant: "worldgen biome id"
+                })
+            );
         }
     }
 

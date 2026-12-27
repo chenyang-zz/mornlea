@@ -415,6 +415,7 @@ fn block_snapshot(dimension: Dimension, block: u16) -> ServerPacket {
             chunk: ChunkPos::new(0, 0),
             revision: 1,
             sections,
+            biomes: domain::uniform_biome_column(domain::BiomeId::PLAINS),
         })
         .unwrap(),
     ))

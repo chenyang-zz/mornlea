@@ -26,6 +26,7 @@ fn chunk() -> Chunk {
             };
             24
         ],
+        biomes: storage::uniform_biome_sections(0),
         drops: vec![DropSlot::default(); 32],
         furnaces: vec![Default::default(); 32],
         chests: vec![Default::default(); 16],

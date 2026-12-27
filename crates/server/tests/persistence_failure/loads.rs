@@ -553,6 +553,7 @@ fn chunk_snapshot() -> OwnedSnapshot {
                     };
                     24
                 ],
+                biomes: storage::uniform_biome_sections(0),
                 drops: vec![DropSlot::default(); 32],
                 furnaces: vec![FurnaceSlot::default(); 32],
                 chests: vec![ChestSlot::default(); 16],

@@ -34,6 +34,7 @@ fn column(world: &mut WorldConfirmed, dimension: Dimension, chunk: ChunkPos, rev
                 chunk,
                 revision,
                 sections: Box::new(std::array::from_fn(|_| PalettedSection::single(0).unwrap())),
+                biomes: domain::uniform_biome_column(domain::BiomeId::PLAINS),
             })
             .unwrap(),
             &ClientLimits::try_new().unwrap(),

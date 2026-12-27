@@ -259,6 +259,7 @@ fn snapshot_fixture(outbox: usize, players: u8) -> (AuthorityState, Vec<SessionK
             };
             24
         ],
+        biomes: storage::uniform_biome_sections(0),
         drops: vec![Default::default(); 32],
         furnaces: vec![Default::default(); 32],
         chests: vec![Default::default(); 16],
@@ -4857,7 +4858,7 @@ fn encoded_admission_cpu(
         (capture.key(), capture.generation(), capture.revision()),
         (snapshot_key(), 1, 9)
     );
-    assert_eq!(result.section_payload_bytes(), 48);
+    assert_eq!(result.section_payload_bytes(), 96);
     let wire = protocol::read_frame_ref(result.frame().as_bytes()).unwrap();
     assert_eq!(wire.consumed, result.frame().byte_len());
     let decoded = ProtocolCodec::new()

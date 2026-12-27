@@ -123,6 +123,8 @@ pub(super) fn player_view_record_bytes(record: &PlayerViewRecord) -> usize {
         }
         + 1
         + 4
+        + 1
+        + record.biome().map_or(0, |_| 1)
 }
 
 fn stack_bytes() -> usize {

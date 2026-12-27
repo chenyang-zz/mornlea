@@ -7,6 +7,7 @@ Mornlea does not maintain backward compatibility across development builds. Buil
 The binary protocol uses a single unversioned layout defined in [../crates/protocol/src/registry.rs](../crates/protocol/src/registry.rs). There is no protocol version number, version-negotiation handshake, or downgrade decoder.
 
 - Connections begin directly with `LoginStart` and receive `LoginSuccess` or `LoginReject`.
+- `ChunkSnapshot` stores 24 block section containers followed by 24 4x4x4 biome sections (`Single` 2 bytes or `Dense` 65 bytes) inside its zstd payload ([../crates/protocol/src/chunk_snapshot/biomes.rs](../crates/protocol/src/chunk_snapshot/biomes.rs)). Valid biome IDs are `0` through `10` (`Plains`, `Forest`, `BirchForest`, `Taiga`, `Desert`, `SnowyPlains`, `Swamp`, `Ocean`, `Beach`, `Mountains`, and `Depths`).
 - `PlayerState` uses a fixed 100-byte layout ([../crates/protocol/src/player/state.rs](../crates/protocol/src/player/state.rs)) containing float mining progress (`mining_active`, `mining_target`, `mining_progress`, `mining_harvestable`), `day_phase_offset` (`0` to `23999`), `attack_ticker` (`0` to `32`), and `freeze_ticks` (`0` to `140`). The client computes display time as `(world_time_ticks + day_phase_offset) % 24000`, and only world metadata persists `day_phase_offset`.
 - `PassiveSpawn` uses a 30-byte record per mob with `kind` (`0` for cow, `1` for chicken) ([../crates/protocol/src/passive/spawn.rs](../crates/protocol/src/passive/spawn.rs)), and `PassiveState` uses a 37-byte record per mob with no grazing flag ([../crates/protocol/src/passive/state.rs](../crates/protocol/src/passive/state.rs)).
 - `saturation_zero` is a transient hint bit that is never saved. Saturation and exhaustion remain server-only values with no wire fields.
@@ -14,7 +15,7 @@ The binary protocol uses a single unversioned layout defined in [../crates/proto
 
 ## Rust save format
 
-`crates/server` is the sole world writer, using codecs in `crates/storage`. World metadata, players, companions, hostile mobs, passive mobs, chunks, and region indexes each use one unversioned layout. The server provides no automatic migration between development layouts. Regenerate old development worlds or restore from a matching backup when a record layout changes.
+`crates/server` is the sole world writer, using codecs in `crates/storage`. World metadata, players, companions, hostile mobs, passive mobs, chunks, and region indexes each use one unversioned layout. Chunk records (`MCGC`) persist 24 4x4x4 biome sections (`Single` or `Dense`) between the block sections and the drop, furnace, and chest tables. The server provides no automatic migration between development layouts. Regenerate old development worlds or restore from a matching backup when a record layout changes.
 
 Readers validate record identifiers, byte lengths, CRC-32C checksums, zstd chunk envelopes with xxhash-64 content checksums, and field bounds before accepting data. Write revisions order updates and retries. Each region selects the highest valid committed generation across two index banks (`bank A` and `bank B`). If a chunk record is corrupt, the server recovers a valid standby record and rewrites it at a higher revision. Individual files recover independently after an interrupted write, with no cross-file transactions.
 

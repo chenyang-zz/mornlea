@@ -47,6 +47,7 @@ fn chunk(cells: &[(BlockPos, u16)]) -> Chunk {
     }
     Chunk {
         sections,
+        biomes: storage::uniform_biome_sections(0),
         drops: vec![Default::default(); 32],
         furnaces: vec![Default::default(); 32],
         chests: vec![Default::default(); 16],
@@ -636,4 +637,93 @@ fn tree_cross_chunk_requires_all_targets_ready() {
     assert_eq!(ctx.read().block(Dimension::OVERWORLD, root), Some(89));
     assert_eq!(report.applied, 0);
     assert_eq!(ctx.snapshot_state(world()), before);
+}
+
+#[test]
+fn biome_controls_snow_accumulation_and_desert_dryness() {
+    let run_biome = |cells: &[(BlockPos, u16)],
+                     biome: domain::BiomeId,
+                     env: EnvironmentState,
+                     inspect: BlockPos| {
+        let mut c = chunk(cells);
+        c.biomes = storage::uniform_biome_sections(biome.get());
+        let mut state = authority();
+        let mut ctx = TickContext::harness(&mut state, TickBudget::full());
+        ctx.preload_ready_chunk(ReadyChunk::try_new(key(), 1, 1, c).unwrap());
+        ctx.stage(RuleEffect::Environment(env)).unwrap();
+        random_blocks::advance(&mut ctx, &[key()]).unwrap();
+        ctx.read().block(Dimension::OVERWORLD, inspect)
+    };
+
+    let (tick_y63, ground_y63) = (0..512)
+        .find_map(|tick| {
+            let pos = sampled_position(tick, 7, 1);
+            (pos.y() == 63).then_some((tick, pos))
+        })
+        .expect("section 7 sample at y=63");
+    let above_y64 = BlockPos::new(ground_y63.x(), 64, ground_y63.z());
+    let mut spring_rain = environment(tick_y63, 1);
+    spring_rain.world_time = 6_000;
+    spring_rain.season_offset = 282_000;
+    spring_rain.weather = Weather::Rain;
+    assert_eq!(
+        run_biome(
+            &[(ground_y63, 2)],
+            domain::BiomeId::PLAINS,
+            spring_rain.clone(),
+            above_y64
+        ),
+        Some(0),
+        "plains at y=64 is above freezing during spring rain"
+    );
+    assert_eq!(
+        run_biome(
+            &[(ground_y63, 2)],
+            domain::BiomeId::SNOWY_PLAINS,
+            spring_rain.clone(),
+            above_y64
+        ),
+        Some(85),
+        "snowy plains accumulates snow on stone at y=64 during spring rain"
+    );
+    assert_eq!(
+        run_biome(
+            &[(ground_y63, 2)],
+            domain::BiomeId::DESERT,
+            spring_rain,
+            above_y64
+        ),
+        Some(0),
+        "desert never accumulates snow"
+    );
+
+    let tick_high = 2;
+    let ground_high = sampled_position(tick_high, 11, 1);
+    let above_high = BlockPos::new(ground_high.x(), ground_high.y() + 1, ground_high.z());
+    let mut winter_rain = environment(tick_high, 1);
+    winter_rain.world_time = 6_000;
+    winter_rain.season_offset = 216_000;
+    winter_rain.weather = Weather::Rain;
+    assert_eq!(
+        run_biome(
+            &[(ground_high, 4)],
+            domain::BiomeId::DESERT,
+            winter_rain.clone(),
+            above_high
+        ),
+        Some(0),
+        "desert never accumulates snow even at freezing winter altitude"
+    );
+    let ground_low = sampled_position(tick_high, 8, 1);
+    let above_low = BlockPos::new(ground_low.x(), ground_low.y() + 1, ground_low.z());
+    assert_eq!(
+        run_biome(
+            &[(ground_low, 4), (above_low, 85)],
+            domain::BiomeId::DESERT,
+            winter_rain,
+            above_low
+        ),
+        Some(0),
+        "existing snow melts in desert when temperature exceeds 2 C"
+    );
 }

@@ -692,18 +692,34 @@ fn snapshot_section_fields(section: &protocol::SectionData) -> serde_json::Value
     }
 }
 
+fn snapshot_biome_fields(biome: &protocol::BiomeSectionData) -> serde_json::Value {
+    match biome {
+        protocol::BiomeSectionData::Single(id) => serde_json::json!({
+            "kind": "single",
+            "biome": id
+        }),
+        protocol::BiomeSectionData::Dense(cells) => serde_json::json!({
+            "kind": "dense",
+            "cells": cells
+        }),
+    }
+}
+
 fn snapshot_fields(snapshot: &protocol::ChunkSnapshot) -> serde_json::Value {
     let sections: Vec<serde_json::Value> = snapshot
         .sections
         .iter()
         .map(snapshot_section_fields)
         .collect();
+    let biomes: Vec<serde_json::Value> =
+        snapshot.biomes.iter().map(snapshot_biome_fields).collect();
     serde_json::json!({
         "dimension": snapshot.dimension.get(),
         "chunk_x": snapshot.chunk_x,
         "chunk_z": snapshot.chunk_z,
         "revision": snapshot.revision.to_string(),
-        "sections": sections
+        "sections": sections,
+        "biomes": biomes
     })
 }
 
@@ -736,12 +752,47 @@ fn snapshot_request(case: &FrozenCase) -> Result<protocol::ChunkSnapshot, protoc
         };
         sections.push(section);
     }
+    let mut biomes = Vec::new();
+    for entry in record_array(case, "biomes") {
+        let kind = entry
+            .get("kind")
+            .and_then(|value| value.as_str())
+            .unwrap_or_else(|| panic!("case {} biome names no kind", case.id));
+        let biome = match kind {
+            "single" => {
+                let raw = entry
+                    .get("biome")
+                    .and_then(|value| value.as_u64())
+                    .and_then(|value| u8::try_from(value).ok())
+                    .unwrap_or_else(|| panic!("case {} single biome names invalid id", case.id));
+                protocol::BiomeSectionData::single(raw)
+            }
+            "dense" => {
+                let cells = entry
+                    .get("cells")
+                    .and_then(|value| value.as_array())
+                    .unwrap_or_else(|| panic!("case {} dense biome names no cells", case.id))
+                    .iter()
+                    .map(|value| {
+                        value
+                            .as_u64()
+                            .and_then(|raw| u8::try_from(raw).ok())
+                            .unwrap_or_else(|| panic!("case {} dense biome cell invalid", case.id))
+                    })
+                    .collect();
+                protocol::BiomeSectionData::dense(cells)
+            }
+            other => panic!("case {} biome names unknown kind {other}", case.id),
+        };
+        biomes.push(biome);
+    }
     protocol::ChunkSnapshot::new(
         dimension,
         i32_field(case, "chunk_x"),
         i32_field(case, "chunk_z"),
         unsigned_field(case, "revision"),
         sections,
+        biomes,
     )
 }
 

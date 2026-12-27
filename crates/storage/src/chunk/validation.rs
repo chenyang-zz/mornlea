@@ -24,6 +24,12 @@ fn validate_chunk_shape(chunk: &Chunk) -> StorageResult<()> {
             format!("{}, want {SECTIONS_PER_CHUNK}", chunk.sections.len()),
         ));
     }
+    if chunk.biomes.len() != SECTIONS_PER_CHUNK {
+        return Err(corrupt(
+            "chunk biomes",
+            format!("{}, want {SECTIONS_PER_CHUNK}", chunk.biomes.len()),
+        ));
+    }
     if chunk.drops.len() != DROPS_PER_CHUNK {
         return Err(corrupt(
             "chunk drops",
@@ -56,6 +62,26 @@ pub(super) fn validate_chunk(chunk: &Chunk) -> StorageResult<()> {
             }
             other => other,
         })?);
+    }
+    for (index, biome) in chunk.biomes.iter().enumerate() {
+        match biome {
+            BiomeSnapshot::Single(id) => {
+                if !domain::registered_biome(*id) {
+                    return Err(corrupt(
+                        "biome section",
+                        format!("{index}: unregistered biome id {id}"),
+                    ));
+                }
+            }
+            BiomeSnapshot::Dense(cells) => {
+                if let Some(&id) = cells.iter().find(|&&id| !domain::registered_biome(id)) {
+                    return Err(corrupt(
+                        "biome section",
+                        format!("{index}: unregistered biome id {id}"),
+                    ));
+                }
+            }
+        }
     }
     for (slot, drop) in chunk.drops.iter().enumerate() {
         validate_drop_slot(drop)

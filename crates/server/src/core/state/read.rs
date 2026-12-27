@@ -114,7 +114,7 @@ impl<'a> AuthorityReadView<'a> {
         &self,
         key: ChunkKey,
         snow_precip_active: bool,
-        section_can_freeze: impl Fn(usize) -> bool,
+        section_can_freeze: impl Fn(usize, i8) -> bool,
     ) -> Option<u32> {
         if !self.available(key) {
             return None;
@@ -195,6 +195,16 @@ impl<'a> AuthorityReadView<'a> {
     pub fn block(&self, dimension: Dimension, pos: domain::BlockPos) -> Option<u16> {
         self.observation(dimension, pos)
             .map(|observed| observed.block)
+    }
+    pub fn biome(&self, dimension: Dimension, pos: domain::BlockPos) -> Option<domain::BiomeId> {
+        if !(-64..320).contains(&pos.y()) {
+            return None;
+        }
+        let key = block_key(dimension, pos);
+        if !self.available(key) {
+            return None;
+        }
+        self.ready.get(&key)?.biome(pos)
     }
     #[cfg(test)]
     pub(crate) fn live_collision_block(

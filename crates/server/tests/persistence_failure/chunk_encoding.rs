@@ -104,6 +104,7 @@ fn chunk() -> Chunk {
             };
             24
         ],
+        biomes: storage::uniform_biome_sections(0),
         drops: vec![Default::default(); 32],
         furnaces: vec![Default::default(); 32],
         chests: vec![Default::default(); 16],
@@ -282,7 +283,7 @@ fn actual_saved_revision_nine_load_capture_cpu_fifo_memory_and_disk_reopen() {
         (token.key(), token.generation(), token.revision()),
         (key(0), facts.generation, 9)
     );
-    assert_eq!(encoded.section_payload_bytes(), 48);
+    assert_eq!(encoded.section_payload_bytes(), 96);
     assert_eq!(actual_frame(&encoded).revision, 9);
     let frame = encoded.into_frame();
     let ptr = frame.as_bytes().as_ptr();

@@ -21,6 +21,7 @@ fn chunk(section: ContainerSnapshot) -> Chunk {
     sections[0] = section;
     Chunk {
         sections,
+        biomes: storage::uniform_biome_sections(0),
         drops: vec![Default::default(); 32],
         furnaces: vec![Default::default(); 32],
         chests: vec![Default::default(); 16],
@@ -58,10 +59,10 @@ fn direct() -> ContainerSnapshot {
 #[test]
 fn initial_source_formula_preserves_unused_palette_and_direct_storage() {
     for (section, expected) in [
-        (single(89), 4096),
-        (indexed(4, 16), 6304),
-        (indexed(8, 90), 9092),
-        (direct(), 12288),
+        (single(89), 4144),
+        (indexed(4, 16), 6352),
+        (indexed(8, 90), 9140),
+        (direct(), 12336),
     ] {
         let mut r = ready(section);
         assert_eq!(r.payload_estimate(), Some(expected));
@@ -110,8 +111,8 @@ fn compact_formula_recounts_only_changed_sections_and_preserves_pinned_metadata(
     r.mark_blocks_dirty();
     r.finish_tick(false);
     assert_eq!(payload_work(), (0, 2, BLOCK_STATE_COUNT, BLOCK_STATE_COUNT));
-    assert_eq!(r.payload_estimate(), Some(6164));
-    assert_eq!(pinned.payload_estimate(), Some(12288));
+    assert_eq!(r.payload_estimate(), Some(6212));
+    assert_eq!(pinned.payload_estimate(), Some(12336));
     assert_eq!(pinned.frequencies[0].counts[0], 4096);
     assert_eq!((ready_clones(), materializations()), (0, 0));
     assert_eq!(Arc::strong_count(&r.frequencies[0]), 1);
@@ -125,7 +126,7 @@ fn compact_formula_recounts_only_changed_sections_and_preserves_pinned_metadata(
     r.set_block(position(4096), 89);
     r.finish_tick(false);
     assert_eq!(payload_work(), (0, 1, 0, BLOCK_STATE_COUNT));
-    assert_eq!(r.payload_estimate(), Some(8232));
+    assert_eq!(r.payload_estimate(), Some(8280));
     assert_eq!(save.revision(), 5);
 }
 
@@ -138,7 +139,7 @@ fn all_changed_sections_scan_at_most_fixed_frequency_records() {
     }
     r.finish_tick(false);
     assert_eq!(payload_work(), (0, 24, 0, 24 * BLOCK_STATE_COUNT));
-    assert_eq!(r.payload_estimate(), Some(4096 + 24 * 2068));
+    assert_eq!(r.payload_estimate(), Some(4144 + 24 * 2068));
 }
 
 #[test]
@@ -151,7 +152,7 @@ fn physical_slot_values_do_not_change_fixed_source_estimate() {
         ReadyChunk::try_new(key(), 7, 5, c)
             .unwrap()
             .payload_estimate(),
-        Some(4096)
+        Some(4144)
     );
     let mut r = ready(single(0));
     r.set_block(position(0), 11);
@@ -178,7 +179,7 @@ fn physical_slot_values_do_not_change_fixed_source_estimate() {
         pickup_delay_ticks: 5,
     };
     let capture = r.capture(Some(&drops), Some(&containers));
-    assert_eq!(r.payload_estimate(), Some(6174));
+    assert_eq!(r.payload_estimate(), Some(6222));
     assert!(capture.materialize().chunk.drops[31].active);
     assert!(capture.materialize().chunk.chests[0].active);
     assert!(capture.materialize().chunk.furnaces[0].active);
@@ -213,7 +214,7 @@ fn unregistered_private_writes_refuse_estimates_without_breaking_pages() {
 
 #[test]
 fn chunk_set_compact_matches_expected_payload_sequence() {
-    let expected = [4096, 6164, 6304, 8362, 4096];
+    let expected = [4144, 6212, 6352, 8410, 4144];
     let mut r = ready(single(0));
     let mut estimates = vec![r.payload_estimate().unwrap()];
     r.set_block(position(0), 1);
@@ -233,4 +234,42 @@ fn chunk_set_compact_matches_expected_payload_sequence() {
     r.finish_tick(false);
     estimates.push(r.payload_estimate().unwrap());
     assert_eq!(estimates, expected);
+}
+
+#[test]
+fn dense_biomes_add_sixty_three_bytes_per_section_and_survive_block_edits() {
+    let dense_cells: [u8; domain::BIOMES_PER_SECTION] =
+        std::array::from_fn(|i| (i as u8) % domain::BIOME_ID_MAX);
+    for dense_count in [0usize, 1, 5, 24] {
+        let mut c = chunk(single(0));
+        for section in 0..dense_count {
+            c.biomes[section] = storage::BiomeSnapshot::Dense(Box::new(dense_cells));
+        }
+        let mut r = ReadyChunk::try_new(key(), 7, 5, c).unwrap();
+        let expected = 4144 + dense_count * 63;
+        assert_eq!(r.payload_estimate(), Some(expected));
+        r.set_block(position(0), 1);
+        r.finish_tick(false);
+        assert_eq!(r.payload_estimate(), Some(expected + 2068));
+        if dense_count > 0 {
+            let cell = domain::quart_cell_index(2, 1, 3);
+            assert_eq!(
+                r.biome(BlockPos::new(8, -60, 12)),
+                Some(domain::BiomeId::new(dense_cells[cell]).unwrap())
+            );
+            assert_eq!(
+                r.biome_section(0),
+                Some(&storage::BiomeSnapshot::Dense(Box::new(dense_cells)))
+            );
+        } else {
+            assert_eq!(
+                r.biome(BlockPos::new(8, -60, 12)),
+                Some(domain::BiomeId::PLAINS)
+            );
+        }
+        assert_eq!(r.biome(BlockPos::new(16, 0, 0)), None);
+        assert_eq!(r.biome(BlockPos::new(0, -65, 0)), None);
+        assert_eq!(r.biome(BlockPos::new(0, 320, 0)), None);
+        assert_eq!(r.biome_section(24), None);
+    }
 }

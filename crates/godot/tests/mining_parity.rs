@@ -96,6 +96,7 @@ fn build_world(cells: &[(BlockPos, u16)], revision: u64) -> WorldConfirmed {
         chunk: ChunkPos::new(0, 0),
         revision,
         sections,
+        biomes: domain::uniform_biome_column(domain::BiomeId::PLAINS),
     })
     .unwrap();
     world.apply_snapshot(&snapshot, &limits).unwrap();
