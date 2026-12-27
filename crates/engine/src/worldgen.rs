@@ -2,13 +2,14 @@ mod biomes;
 mod caves;
 mod climate;
 mod depths;
+mod flora;
 mod noise;
 mod ores;
 pub(crate) mod spawn;
 mod terrain;
 mod trees;
 mod vegetation;
-use crate::native::contracts::world::{OverworldBiomes, OverworldUnderground};
+use crate::native::contracts::world::{OverworldBiomes, OverworldUnderground, OverworldVegetation};
 use trees::*;
 mod tree_blocks;
 pub(crate) use tree_blocks::*;
@@ -138,6 +139,7 @@ pub(crate) enum TerrainPreset {
         lava: u16,
         underground: OverworldUnderground,
         biomes: OverworldBiomes,
+        vegetation: OverworldVegetation,
     },
     Depths {
         biome: u8,
@@ -176,19 +178,28 @@ impl WorldgenParams {
         if sea != self.materials.air {
             return sea;
         }
-        let surface_carved =
-            self.is_overworld() && self.overworld_surface_carved(x, column.height, z);
-        if y == column.height + 1
-            && !surface_carved
-            && self.short_grass_candidate(x, column.height, z)
-            && column.surface_block() == self.materials.grass
-        {
-            return self.materials.short_grass;
-        }
         if let TerrainPreset::Overworld {
-            snow_layer: layer, ..
+            snow_layer: layer,
+            vegetation,
+            ..
         } = self.preset
         {
+            let surface_carved = self.overworld_surface_carved(x, column.height, z);
+            if !surface_carved {
+                let flora = self.overworld_flora_block_at(
+                    x,
+                    y,
+                    z,
+                    column.height,
+                    column.biome,
+                    column.surface_block(),
+                    tree_top,
+                    vegetation,
+                );
+                if flora != self.materials.air {
+                    return flora;
+                }
+            }
             let surface_top = if surface_carved {
                 WORLD_MIN_Y - 1
             } else {
@@ -201,6 +212,13 @@ impl WorldgenParams {
             {
                 return layer;
             }
+            return self.materials.air;
+        }
+        if y == column.height + 1
+            && self.short_grass_candidate(x, column.height, z)
+            && column.surface_block() == self.materials.grass
+        {
+            return self.materials.short_grass;
         }
         self.materials.air
     }
@@ -222,9 +240,27 @@ impl WorldgenParams {
     }
 
     pub(crate) fn snow_at_surface(&self, x: i32, top: i32, z: i32, material: u16) -> bool {
-        top < WORLD_MAX_Y - 1
-            && !(material == self.materials.grass && self.short_grass_candidate(x, top, z))
-            && self.overworld_snow_at(x, top + 1, z)
+        let m = self.materials;
+        if top >= WORLD_MAX_Y - 1 || material == m.air || material == m.water {
+            return false;
+        }
+        if let TerrainPreset::Overworld {
+            lava, vegetation, ..
+        } = self.preset
+        {
+            if material == lava
+                || material == m.short_grass
+                || vegetation.is_snow_blocked_flora(material)
+            {
+                return false;
+            }
+            if self.has_overworld_flora_on_surface(x, top, z, material, vegetation) {
+                return false;
+            }
+        } else if material == m.grass && self.short_grass_candidate(x, top, z) {
+            return false;
+        }
+        self.overworld_snow_at(x, top + 1, z)
     }
 
     pub(crate) fn generate_chunk_with_biomes(
@@ -285,17 +321,21 @@ impl WorldgenParams {
         }
         self.apply_oak_trees(chunk_x, chunk_z, dense, &mut tops);
         self.flood_sea_level(&heights, dense);
-        self.apply_short_grass(base_x, base_z, &heights, dense);
         if let TerrainPreset::Overworld {
             snow_layer: layer,
             lava,
+            vegetation,
             ..
         } = self.preset
         {
-            self.apply_snow(base_x, base_z, &tops, layer, lava, dense);
+            self.apply_overworld_flora(base_x, base_z, &heights, &tops, vegetation, dense);
+            self.apply_snow(base_x, base_z, &tops, layer, lava, vegetation, dense);
+        } else {
+            self.apply_short_grass(base_x, base_z, &heights, dense);
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn apply_snow(
         &self,
         base_x: i32,
@@ -303,6 +343,7 @@ impl WorldgenParams {
         tops: &HeightMap,
         layer: u16,
         lava: u16,
+        vegetation: OverworldVegetation,
         dense: &mut [u16],
     ) {
         let m = self.materials;
@@ -316,6 +357,7 @@ impl WorldgenParams {
                     || support == m.water
                     || support == lava
                     || support == m.short_grass
+                    || vegetation.is_snow_blocked_flora(support)
                 {
                     continue;
                 }

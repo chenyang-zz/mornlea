@@ -1,3 +1,9 @@
+mod lod;
+mod tree;
+
+pub use lod::*;
+pub use tree::*;
+
 use super::KernelError;
 use crate::worldgen::TerrainPreset;
 
@@ -16,10 +22,12 @@ pub struct OverworldBiomes {
     pub ocean: u8,
     pub beach: u8,
     pub mountains: u8,
+    pub jungle: u8,
+    pub savanna: u8,
 }
 
 impl OverworldBiomes {
-    pub fn as_slice(&self) -> [u8; 10] {
+    pub fn as_slice(&self) -> [u8; 12] {
         [
             self.plains,
             self.forest,
@@ -31,6 +39,8 @@ impl OverworldBiomes {
             self.ocean,
             self.beach,
             self.mountains,
+            self.jungle,
+            self.savanna,
         ]
     }
 }
@@ -113,6 +123,105 @@ impl OverworldUnderground {
     }
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct OverworldVegetation {
+    pub birch_log: u16,
+    pub spruce_log: u16,
+    pub jungle_log: u16,
+    pub acacia_log: u16,
+    pub birch_leaves: u16,
+    pub spruce_leaves: u16,
+    pub jungle_leaves: u16,
+    pub acacia_leaves: u16,
+    pub dandelion: u16,
+    pub poppy: u16,
+    pub blue_orchid: u16,
+    pub allium: u16,
+    pub azure_bluet: u16,
+    pub oxeye_daisy: u16,
+    pub cornflower: u16,
+    pub lily_of_the_valley: u16,
+    pub fern: u16,
+    pub tall_grass_lower: u16,
+    pub tall_grass_upper: u16,
+    pub large_fern_lower: u16,
+    pub large_fern_upper: u16,
+    pub sugar_cane: u16,
+    pub cactus: u16,
+    pub brown_mushroom: u16,
+    pub red_mushroom: u16,
+    pub pumpkin: u16,
+    pub melon: u16,
+}
+
+impl OverworldVegetation {
+    pub fn as_slice(&self) -> [u16; 27] {
+        [
+            self.birch_log,
+            self.spruce_log,
+            self.jungle_log,
+            self.acacia_log,
+            self.birch_leaves,
+            self.spruce_leaves,
+            self.jungle_leaves,
+            self.acacia_leaves,
+            self.dandelion,
+            self.poppy,
+            self.blue_orchid,
+            self.allium,
+            self.azure_bluet,
+            self.oxeye_daisy,
+            self.cornflower,
+            self.lily_of_the_valley,
+            self.fern,
+            self.tall_grass_lower,
+            self.tall_grass_upper,
+            self.large_fern_lower,
+            self.large_fern_upper,
+            self.sugar_cane,
+            self.cactus,
+            self.brown_mushroom,
+            self.red_mushroom,
+            self.pumpkin,
+            self.melon,
+        ]
+    }
+
+    pub(crate) const fn is_log(&self, block: u16) -> bool {
+        block == self.birch_log
+            || block == self.spruce_log
+            || block == self.jungle_log
+            || block == self.acacia_log
+    }
+
+    pub(crate) const fn is_leaves(&self, block: u16) -> bool {
+        block == self.birch_leaves
+            || block == self.spruce_leaves
+            || block == self.jungle_leaves
+            || block == self.acacia_leaves
+    }
+
+    pub(crate) const fn is_snow_blocked_flora(&self, block: u16) -> bool {
+        block == self.dandelion
+            || block == self.poppy
+            || block == self.blue_orchid
+            || block == self.allium
+            || block == self.azure_bluet
+            || block == self.oxeye_daisy
+            || block == self.cornflower
+            || block == self.lily_of_the_valley
+            || block == self.fern
+            || block == self.tall_grass_lower
+            || block == self.tall_grass_upper
+            || block == self.large_fern_lower
+            || block == self.large_fern_upper
+            || block == self.sugar_cane
+            || block == self.cactus
+            || block == self.brown_mushroom
+            || block == self.red_mushroom
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct WorldgenParams {
     pub(crate) seed: i64,
@@ -142,13 +251,15 @@ impl WorldgenParams {
         })
     }
 
-    /// Selects the climate-driven terrain with thin snow, underground lava, deepslate, ore clusters, and biomes.
+    /// Selects the climate-driven terrain with thin snow, underground lava, deepslate, ore
+    /// clusters, biomes, multi-species trees, and ecological surface flora.
     pub fn with_overworld(
         mut self,
         snow_layer: u16,
         lava: u16,
         underground: OverworldUnderground,
         biomes: OverworldBiomes,
+        vegetation: OverworldVegetation,
     ) -> Result<Self, KernelError> {
         let materials = self.materials.as_slice();
         if materials.contains(&snow_layer)
@@ -167,6 +278,17 @@ impl WorldgenParams {
                 return Err(KernelError::InvalidInput);
             }
         }
+        let veg = vegetation.as_slice();
+        for (i, &id) in veg.iter().enumerate() {
+            if id == snow_layer
+                || id == lava
+                || materials.contains(&id)
+                || extra.contains(&id)
+                || veg[i + 1..].contains(&id)
+            {
+                return Err(KernelError::InvalidInput);
+            }
+        }
         let biome_ids = biomes.as_slice();
         for (i, &id) in biome_ids.iter().enumerate() {
             if biome_ids[i + 1..].contains(&id) {
@@ -178,6 +300,7 @@ impl WorldgenParams {
             lava,
             underground,
             biomes,
+            vegetation,
         };
         Ok(self)
     }
@@ -270,149 +393,6 @@ pub trait ProbeOp {
         params: &WorldgenParams,
         queries: &[ProbeQuery],
         dst: &mut [ProbeValue],
-    ) -> Result<usize, KernelError>;
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct TreeRequest {
-    pub seed: i64,
-    pub root: [i32; 3],
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct TreeBlock {
-    pub offset: [i8; 3],
-    pub block: u16,
-}
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct TreeBlocks {
-    pub(crate) records: [TreeBlock; 128],
-    pub(crate) len: usize,
-}
-
-impl TreeBlocks {
-    pub fn from_parts(records: [TreeBlock; 128], len: usize) -> Result<Self, KernelError> {
-        if len > 128 {
-            return Err(KernelError::InvalidInput);
-        }
-        Ok(Self { records, len })
-    }
-
-    pub fn records(&self) -> &[TreeBlock] {
-        &self.records[..self.len]
-    }
-}
-
-pub trait TreeOp {
-    fn tree_blocks(&self, request: &TreeRequest) -> Result<TreeBlocks, KernelError>;
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum LodStep {
-    Two,
-    Four,
-    Eight,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-#[repr(u8)]
-pub enum LodFace {
-    Top = 0,
-    NegX = 1,
-    PosX = 2,
-    NegZ = 3,
-    PosZ = 4,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct LodQuad {
-    pub(crate) x: i32,
-    pub(crate) z: i32,
-    pub(crate) y: i32,
-    pub(crate) w: u16,
-    pub(crate) d: u16,
-    pub(crate) face: LodFace,
-    pub(crate) material: u16,
-    pub(crate) shade: u8,
-}
-
-impl Default for LodQuad {
-    fn default() -> Self {
-        Self {
-            x: 0,
-            z: 0,
-            y: 0,
-            w: 1,
-            d: 1,
-            face: LodFace::Top,
-            material: 0,
-            shade: 0,
-        }
-    }
-}
-
-impl LodQuad {
-    pub fn x(&self) -> i32 {
-        self.x
-    }
-    pub fn z(&self) -> i32 {
-        self.z
-    }
-    pub fn y(&self) -> i32 {
-        self.y
-    }
-    pub fn w(&self) -> u16 {
-        self.w
-    }
-    pub fn d(&self) -> u16 {
-        self.d
-    }
-    pub fn face(&self) -> LodFace {
-        self.face
-    }
-    pub fn material(&self) -> u16 {
-        self.material
-    }
-    pub fn shade(&self) -> u8 {
-        self.shade
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct LodRequest<'a> {
-    pub params: &'a WorldgenParams,
-    pub tile: [i32; 2],
-    pub step: LodStep,
-}
-
-pub struct LodScratch {
-    pub(crate) samples: Box<[[i32; 2]; 1156]>,
-    pub(crate) stage: Box<[LodQuad; 3136]>,
-}
-
-impl LodScratch {
-    pub fn try_new() -> Result<Self, KernelError> {
-        let samples = vec![[0i32; 2]; 1156].into_boxed_slice();
-        let samples = match samples.try_into() {
-            Ok(b) => b,
-            Err(_) => return Err(KernelError::Allocation),
-        };
-        let stage = vec![LodQuad::default(); 3136].into_boxed_slice();
-        let stage = match stage.try_into() {
-            Ok(b) => b,
-            Err(_) => return Err(KernelError::Allocation),
-        };
-        Ok(Self { samples, stage })
-    }
-}
-
-pub trait LodOp {
-    fn build(
-        &self,
-        request: &LodRequest<'_>,
-        scratch: &mut LodScratch,
-        dst: &mut [LodQuad],
     ) -> Result<usize, KernelError>;
 }
 

@@ -230,7 +230,7 @@ fn registry_above_128_entries_meshes_word_3_and_word_4_visibility_with_u16_rows(
             entry(
                 id,
                 id != AIR,
-                [id.saturating_add(100); 6],
+                [id.saturating_add(300); 6],
                 0,
                 0,
                 MeshModel::Default,
@@ -259,7 +259,7 @@ fn registry_above_128_entries_meshes_word_3_and_word_4_visibility_with_u16_rows(
         5,
         "block 145 must expose 5 air faces and hide the PosX face against opaque 144"
     );
-    assert!(block_145_quads.iter().all(|q| q.material() == 245));
+    assert!(block_145_quads.iter().all(|q| q.material() == 445));
     assert!(!block_145_quads.iter().any(|q| q.face() == Face::PosX as u8));
 
     let entries_256: Vec<MeshRegistryEntry> = (0..256u16)

@@ -3,7 +3,8 @@ use std::ops::RangeInclusive;
 
 const FOREST_CELL_SHIFT: u32 = 2;
 const ROOT_INSET: i32 = 1;
-pub(super) const CROWN_RADIUS: i32 = 3;
+pub(super) const BASE_CROWN_RADIUS: i32 = 3;
+pub(super) const OVERWORLD_CROWN_RADIUS: i32 = 4;
 
 #[inline]
 pub(super) fn density_roll(hash: u64) -> f32 {
@@ -11,13 +12,22 @@ pub(super) fn density_roll(hash: u64) -> f32 {
 }
 
 impl WorldgenParams {
+    #[inline]
+    pub(super) fn crown_radius(&self) -> i32 {
+        if self.is_overworld() {
+            OVERWORLD_CROWN_RADIUS
+        } else {
+            BASE_CROWN_RADIUS
+        }
+    }
+
     pub(super) fn oak_cells(&self, start: i32, width: i32) -> RangeInclusive<i32> {
         if !self.is_overworld() {
-            let first = start.wrapping_sub(CROWN_RADIUS) >> OAK_TREE_CELL_SHIFT;
-            let last = start.wrapping_add(width - 1 + CROWN_RADIUS) >> OAK_TREE_CELL_SHIFT;
+            let first = start.wrapping_sub(BASE_CROWN_RADIUS) >> OAK_TREE_CELL_SHIFT;
+            let last = start.wrapping_add(width - 1 + BASE_CROWN_RADIUS) >> OAK_TREE_CELL_SHIFT;
             return first..=last;
         }
-        let reach = CROWN_RADIUS - ROOT_INSET;
+        let reach = OVERWORLD_CROWN_RADIUS - ROOT_INSET;
         let first = start.saturating_sub(reach) >> FOREST_CELL_SHIFT;
         let last = start.saturating_add(width - 1 + reach) >> FOREST_CELL_SHIFT;
         first..=last
