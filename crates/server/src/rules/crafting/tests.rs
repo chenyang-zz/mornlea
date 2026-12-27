@@ -274,3 +274,65 @@ fn wool_bed_crafts_in_adjacent_workbench_rows_and_rejects_personal_grid() {
         Some(stack(ITEM_BED, 1))
     );
 }
+
+#[test]
+fn bow_crafts_in_standard_and_mirrored_workbench_grid_and_rejects_personal_grid() {
+    let expected_bow = ItemStack {
+        item: ITEM_BOW,
+        count: 1,
+        durability: 384,
+    };
+
+    let standard = [
+        ItemStack::default(),
+        stack(ITEM_STICK, 1),
+        stack(ITEM_WHITE_WOOL, 1),
+        stack(ITEM_STICK, 1),
+        ItemStack::default(),
+        stack(ITEM_WHITE_WOOL, 1),
+        ItemStack::default(),
+        stack(ITEM_STICK, 1),
+        stack(ITEM_WHITE_WOOL, 1),
+    ];
+    let (consumed_standard, output_standard) =
+        consume_grid_any(3, &standard).expect("standard 3x3 arc crafts a bow");
+    assert_eq!(output_standard, expected_bow);
+    assert_eq!(
+        consumed_standard,
+        [ItemStack::default(); CRAFTING_GRID_SLOTS]
+    );
+
+    let mirrored = [
+        stack(ITEM_WHITE_WOOL, 1),
+        stack(ITEM_STICK, 1),
+        ItemStack::default(),
+        stack(ITEM_WHITE_WOOL, 1),
+        ItemStack::default(),
+        stack(ITEM_STICK, 1),
+        stack(ITEM_WHITE_WOOL, 1),
+        stack(ITEM_STICK, 1),
+        ItemStack::default(),
+    ];
+    let (consumed_mirrored, output_mirrored) =
+        consume_grid_any(3, &mirrored).expect("mirrored 3x3 arc crafts a bow");
+    assert_eq!(output_mirrored, expected_bow);
+    assert_eq!(
+        consumed_mirrored,
+        [ItemStack::default(); CRAFTING_GRID_SLOTS]
+    );
+
+    let personal_grid = [
+        stack(ITEM_STICK, 1),
+        stack(ITEM_WHITE_WOOL, 1),
+        stack(ITEM_STICK, 1),
+        stack(ITEM_WHITE_WOOL, 1),
+        ItemStack::default(),
+        ItemStack::default(),
+        ItemStack::default(),
+        ItemStack::default(),
+        ItemStack::default(),
+    ];
+    assert!(match_grid_any(2, &personal_grid).is_none());
+    assert!(match_grid_any(2, &standard).is_none());
+    assert!(match_grid_any(2, &mirrored).is_none());
+}
