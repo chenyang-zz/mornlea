@@ -33,7 +33,7 @@ fn poll_actual(pool: &mut GenerationPool, request: ChunkRequestId) -> PreparedCh
         }
     }
 }
-fn dense_hash(prepared: PreparedChunk, expected: ChunkKey, generation: u64) -> String {
+fn dense_hash(prepared: PreparedChunk, expected: ChunkKey, generation: u64) -> (String, Chunk) {
     assert_eq!(prepared.key(), expected);
     assert_eq!(prepared.generation(), generation);
     assert_eq!(prepared.revision(), 1);
@@ -62,7 +62,7 @@ fn dense_hash(prepared: PreparedChunk, expected: ChunkKey, generation: u64) -> S
         (*actual_key, *actual_generation, *revision),
         (expected, generation, 1)
     );
-    hash_chunk(chunk)
+    (hash_chunk(chunk), chunk.clone())
 }
 fn hash_chunk(chunk: &Chunk) -> String {
     assert_eq!(chunk.sections.len(), 24);
@@ -92,11 +92,11 @@ fn public_pool_matches_origin_negative_goldens_with_independent_ids_and_reuse() 
     let second = pool.start_generation(negative, 29).unwrap();
     assert_ne!(first, second);
     assert_eq!(
-        dense_hash(poll_actual(&mut pool, second), negative, 29),
+        dense_hash(poll_actual(&mut pool, second), negative, 29).0,
         "6fdd275b5bcc55142d0d04b3e99a689e7f3ce2ac3f96782ae1adaa02758923d3"
     );
     assert_eq!(
-        dense_hash(poll_actual(&mut pool, first), origin, 17),
+        dense_hash(poll_actual(&mut pool, first), origin, 17).0,
         "6a119a32b949d08191e995e8472e802c9be3078f89584b58110e99c485205f1a"
     );
     assert!(matches!(
@@ -108,7 +108,7 @@ fn public_pool_matches_origin_negative_goldens_with_independent_ids_and_reuse() 
         let request = pool.start_generation(negative, generation).unwrap();
         assert!(request.get() > second.get());
         assert_eq!(
-            dense_hash(poll_actual(&mut pool, request), negative, generation),
+            dense_hash(poll_actual(&mut pool, request), negative, generation).0,
             "6fdd275b5bcc55142d0d04b3e99a689e7f3ce2ac3f96782ae1adaa02758923d3"
         );
     }
@@ -118,30 +118,63 @@ fn public_pool_matches_origin_negative_goldens_with_independent_ids_and_reuse() 
 }
 
 #[test]
-fn public_pool_matches_depths_seed_fixture_and_preserves_prepared_facts() {
+fn public_pool_generates_deterministic_depths_caves_and_preserves_prepared_facts() {
     let fixture: serde_json::Value = serde_json::from_str(include_str!(
         "../../../../testdata/runtime-migration/server/worldgen-seeding.json"
     ))
     .unwrap();
-    let expected = fixture["chunks"]
+    let legacy = fixture["chunks"]
         .as_array()
         .unwrap()
         .iter()
         .find(|row| row["seed"].as_i64() == Some(42) && row["dimension"].as_u64() == Some(1))
         .unwrap();
-    let fluid = expected["fluid"].as_bool().unwrap();
+    let fluid = legacy["fluid"].as_bool().unwrap();
     let mut pool = GenerationPool::try_new(42, fluid, 1).unwrap();
     let depths = key(
         Dimension::DEPTHS,
-        expected["position"][0].as_i64().unwrap() as i32,
-        expected["position"][1].as_i64().unwrap() as i32,
+        legacy["position"][0].as_i64().unwrap() as i32,
+        legacy["position"][1].as_i64().unwrap() as i32,
     );
+    let mut first_hash = None;
     for generation in [41, 42] {
         let request = pool.start_generation(depths, generation).unwrap();
-        assert_eq!(
-            dense_hash(poll_actual(&mut pool, request), depths, generation),
-            expected["dense_sha256"].as_str().unwrap()
-        );
+        let prepared = poll_actual(&mut pool, request);
+        let (hash, chunk) = dense_hash(prepared, depths, generation);
+        assert_ne!(hash, legacy["dense_sha256"].as_str().unwrap());
+        let mut dense = Vec::with_capacity(98_304);
+        for section in &chunk.sections {
+            let checked = checked_section(section).unwrap();
+            for cell in 0..4096 {
+                dense.push(checked.block_at(cell).unwrap());
+            }
+        }
+        for lz in 0..16 {
+            for lx in 0..16 {
+                assert_eq!(dense[lz * 16 + lx], domain::blocks::BEDROCK);
+                for y in 127..320 {
+                    assert_eq!(
+                        dense[(y + 64) * 256 + lz * 16 + lx],
+                        domain::blocks::BEDROCK
+                    );
+                }
+            }
+        }
+        assert!(dense.contains(&domain::blocks::AIR));
+        assert!(dense.contains(&domain::blocks::STONE));
+        assert!(dense.iter().all(|&b| matches!(
+            b,
+            domain::blocks::AIR
+                | domain::blocks::STONE
+                | domain::blocks::BEDROCK
+                | domain::blocks::COAL_ORE
+                | domain::blocks::IRON_ORE
+        )));
+        if let Some(prev) = &first_hash {
+            assert_eq!(&hash, prev);
+        } else {
+            first_hash = Some(hash);
+        }
     }
     pool.close(deadline()).unwrap();
     assert_eq!(pool.owned_jobs(), 0);

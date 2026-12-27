@@ -122,6 +122,30 @@ fn compact_hash(chunk: &Chunk) -> String {
     hex(&digest.finalize())
 }
 
+fn assert_depths_invariants(dense: &[u16]) {
+    use domain::blocks::{AIR, BEDROCK, COAL_ORE, IRON_ORE, STONE};
+    assert_eq!(dense.len(), 98_304);
+    for lz in 0..16 {
+        for lx in 0..16 {
+            assert_eq!(dense[lz * 16 + lx], BEDROCK);
+            for y in 127..320 {
+                assert_eq!(dense[(y + 64) * 256 + lz * 16 + lx], BEDROCK);
+            }
+        }
+    }
+    let mut air = 0usize;
+    let mut stone = 0usize;
+    for &b in dense {
+        assert!(
+            matches!(b, AIR | STONE | BEDROCK | COAL_ORE | IRON_ORE),
+            "unexpected depths block {b}"
+        );
+        air += usize::from(b == AIR);
+        stone += usize::from(b == STONE);
+    }
+    assert!(air > 0 && stone > 0, "air={air} stone={stone}");
+}
+
 #[test]
 fn dense_and_compact_chunks_match_go_and_reuse_output() {
     let data = fixture();
@@ -142,21 +166,31 @@ fn dense_and_compact_chunks_match_go_and_reuse_output() {
                 .expect("native generation"),
             98_304
         );
-        assert_eq!(
-            dense_hash(&native_dense),
-            row["dense_sha256"].as_str().expect("dense digest")
-        );
         let chunk = generator
             .generate(key(dimension, x, z))
             .expect("compact generation");
-        assert_eq!(
-            dense_hash(&logical_dense(&chunk)),
-            row["dense_sha256"].as_str().expect("dense digest")
-        );
-        assert_eq!(
-            compact_hash(&chunk),
-            row["compact_sha256"].as_str().expect("compact digest")
-        );
+        let dense = logical_dense(&chunk);
+        if dimension == Dimension::OVERWORLD {
+            assert_eq!(
+                dense_hash(&native_dense),
+                row["dense_sha256"].as_str().expect("dense digest")
+            );
+            assert_eq!(
+                dense_hash(&dense),
+                row["dense_sha256"].as_str().expect("dense digest")
+            );
+            assert_eq!(
+                compact_hash(&chunk),
+                row["compact_sha256"].as_str().expect("compact digest")
+            );
+        } else {
+            assert_eq!(dense, native_dense);
+            assert_depths_invariants(&dense);
+            assert_ne!(
+                dense_hash(&dense),
+                row["dense_sha256"].as_str().expect("legacy depths digest")
+            );
+        }
         assert_eq!(chunk.drops, vec![DropSlot::default(); 32]);
         assert_eq!(chunk.furnaces, vec![FurnaceSlot::default(); 32]);
         assert_eq!(chunk.chests, vec![ChestSlot::default(); 16]);
@@ -225,17 +259,18 @@ fn fluid_and_dimension_change_actual_fixture_terrain() {
         &dry.generate(key(Dimension::OVERWORLD, 0, 0))
             .expect("overworld"),
     ));
-    let depths = dense_hash(&logical_dense(
-        &wet.generate(key(Dimension::DEPTHS, 0, 0)).expect("depths"),
-    ));
+    let depths_chunk = wet.generate(key(Dimension::DEPTHS, 0, 0)).expect("depths");
+    let depths_dense = logical_dense(&depths_chunk);
+    let depths = dense_hash(&depths_dense);
     assert_eq!(overworld, oracle(0));
-    assert_eq!(depths, oracle(1));
+    assert_depths_invariants(&depths_dense);
+    assert_ne!(depths, oracle(1));
     assert_ne!(overworld, depths);
     let dry_depths = dense_hash(&logical_dense(
         &dry.generate(key(Dimension::DEPTHS, 0, 0))
             .expect("dry depths"),
     ));
-    assert_ne!(dry_depths, oracle(1));
+    assert_eq!(dry_depths, depths);
     let wet_overworld = dense_hash(&logical_dense(
         &wet.generate(key(Dimension::OVERWORLD, 0, 0))
             .expect("wet overworld"),

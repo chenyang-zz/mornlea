@@ -477,14 +477,31 @@ fn column_top_and_void_literal_read_counts() {
     assert_eq!(w.counts(), (0, 1, 1));
     let mut w = CountingWorld::known();
     w.put(8, 319, 8, 2);
-    assert_eq!(scan(&w), site(320., SpawnTier::Dry));
-    assert_eq!(w.counts(), (0, 7, 1));
+    assert_eq!(
+        scan(&w),
+        ColumnSpawn {
+            ready: true,
+            site: None
+        }
+    );
+    assert_eq!(w.counts(), (0, 384, 1));
     let reader = CountingReader::new(&w);
-    assert_eq!(scan(&reader), site(320., SpawnTier::Dry));
-    assert_eq!(reader.counts(), (0, 7, 1, 2));
+    assert_eq!(
+        scan(&reader),
+        ColumnSpawn {
+            ready: true,
+            site: None
+        }
+    );
+    assert_eq!(reader.counts(), (0, 384, 1, 384));
     w.reset();
     assert_eq!(check(&w, [8.5, 320., 8.5], false), rejected(false));
     assert_eq!(w.counts(), (0, 0, 0));
+    w.blocks.clear();
+    w.put(8, 317, 8, 2);
+    w.reset();
+    assert_eq!(scan(&w), site(318., SpawnTier::Dry));
+    assert_eq!(w.counts(), (0, 9, 1));
 }
 #[test]
 fn tier_ladder_highest_equal_and_unknown_row_discards_fallback() {
@@ -547,8 +564,19 @@ fn eye_and_large_column_checked_failure_order() {
     let mut w = CountingWorld::default();
     w.ready.insert(key(D, i32::MAX >> 4, 0), 9);
     w.put(i32::MAX, 319, 8, 2);
+    assert_eq!(
+        scan_spawn_column(&w, D, c, 1.62).unwrap(),
+        ColumnSpawn {
+            ready: true,
+            site: None
+        }
+    );
+    assert_eq!(w.counts(), (0, 384, 1));
+    w.blocks.clear();
+    w.put(i32::MAX, 317, 8, 2);
+    w.reset();
     assert_eq!(scan_spawn_column(&w, D, c, 1.62), Err(INVALID));
-    assert_eq!(w.counts(), (0, 1, 1));
+    assert_eq!(w.counts(), (0, 3, 1));
     w.blocks.clear();
     w.reset();
     assert_eq!(
