@@ -192,13 +192,25 @@ fn seeded_params_preserves_material_rejection_and_water_alias() {
 }
 
 #[test]
-fn snow_layer_must_be_distinct_from_generated_materials() {
+fn snow_layer_and_lava_must_be_distinct_from_generated_materials() {
     let params = dummy_params();
+    let air = params.materials().air;
     for id in params.materials().as_slice() {
         assert_eq!(
-            params.clone().with_overworld(id),
+            params.clone().with_overworld(id, 90),
             Err(KernelError::InvalidInput)
         );
+        if id != air {
+            assert_eq!(
+                params.clone().with_overworld(85, id),
+                Err(KernelError::InvalidInput)
+            );
+        }
     }
-    assert!(params.with_overworld(85).is_ok());
+    assert_eq!(
+        params.clone().with_overworld(85, 85),
+        Err(KernelError::InvalidInput)
+    );
+    assert!(params.clone().with_overworld(85, air).is_ok());
+    assert!(params.with_overworld(85, 90).is_ok());
 }

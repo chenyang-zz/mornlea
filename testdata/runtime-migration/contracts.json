@@ -7676,12 +7676,12 @@
       "operation": "admit",
       "input": {
         "path": "testdata/runtime-migration/cases/domain/event_world/block-changes-unregistered-block.input.json",
-        "sha256": "sha256:3701c50289ee0f0fa0fb04a4ffdda454eaa8f63de3bf9aeafb96a3f4d6cda2d2"
+        "sha256": "sha256:4c7271ba531cf04af894a6280420a514d379ffb2655d2314343546dbf36bc24c"
       },
       "input_format": "json",
       "expected": {
         "path": "testdata/runtime-migration/cases/domain/event_world/block-changes-unregistered-block.expected.json",
-        "sha256": "sha256:3833a73c438989c59c952c8d23d35867ef1ef1575ee940a666c9d368d201bb10"
+        "sha256": "sha256:3a365e3c48f1a04a103e5242da4ead79ead55edb1c1c097e3ae41a282e20c5a7"
       },
       "checkpoints": [
         "0"
@@ -8721,12 +8721,12 @@
       "operation": "admit",
       "input": {
         "path": "testdata/runtime-migration/cases/domain/event_world/chunk-snapshot-direct-unregistered.input.json",
-        "sha256": "sha256:33a0b0e78bacba388ed0a376fc60a5b9fc2d50210634f918828a7a72fb5eeff9"
+        "sha256": "sha256:e79105b2ec6ae3da8fc3e4198dbfa5b94be3eb2662575d41cc7d3f8672f61ceb"
       },
       "input_format": "json",
       "expected": {
         "path": "testdata/runtime-migration/cases/domain/event_world/chunk-snapshot-direct-unregistered.expected.json",
-        "sha256": "sha256:865126bab19d192a18b88d1af96602aca6d64c330875d8445eef1e668a417045"
+        "sha256": "sha256:b7e511864a652bba84173aa8c229d10c64c9fa6508ce0285b7142d0fb4fc5d56"
       },
       "checkpoints": [
         "0"
@@ -8835,12 +8835,12 @@
       "operation": "admit",
       "input": {
         "path": "testdata/runtime-migration/cases/domain/event_world/chunk-snapshot-indexed-palette-unregistered.input.json",
-        "sha256": "sha256:f89f49993d85fee16f1c003b3ca93c1711c28bc4c28edb5e73326ca162534d31"
+        "sha256": "sha256:d0649ab83162d73e5a80c4c6657c40f4544a71391ff1e234388b5254f6a78003"
       },
       "input_format": "json",
       "expected": {
         "path": "testdata/runtime-migration/cases/domain/event_world/chunk-snapshot-indexed-palette-unregistered.expected.json",
-        "sha256": "sha256:00dbe1402757ea9132a76a7a5a6967001f083b7ecd07267256d3f3b5bcc60a47"
+        "sha256": "sha256:d243bfbfc8e2686dd9831fea285609890018c3f6207a4b1256d2bf4c0f1c9fd4"
       },
       "checkpoints": [
         "0"
@@ -8987,12 +8987,12 @@
       "operation": "admit",
       "input": {
         "path": "testdata/runtime-migration/cases/domain/event_world/chunk-snapshot-single-unregistered.input.json",
-        "sha256": "sha256:4663e6f20eb524cdddfc8914b85fabb0eb5d0c7444895b17cd24ba5844b55409"
+        "sha256": "sha256:a53c24a70c37eda1bb14f719c429bb6ed5ed3f79ce005282e378e7588414c2ef"
       },
       "input_format": "json",
       "expected": {
         "path": "testdata/runtime-migration/cases/domain/event_world/chunk-snapshot-single-unregistered.expected.json",
-        "sha256": "sha256:039ea743ad546309a9a26b0a3fb11d304d80cfcc822d3fa426926a2a23c729d4"
+        "sha256": "sha256:353873eca77b7455e17260bd712db2740ae08b3d8a7acaf8c5700036c1c11fc9"
       },
       "checkpoints": [
         "0"
@@ -18998,7 +18998,7 @@
       },
       "input": {
         "path": "testdata/runtime-migration/cases/protocol/BlockChanges/decode-unregistered-block.input.bin",
-        "sha256": "sha256:17e1e10597ae3b871c24e6c5309db4897fa25b747eff52a7f50225cf0a6e3158"
+        "sha256": "sha256:bcbfe0064f5becd37063207802612cdc9e51ea6413389b45de3fd1dc142e1910"
       },
       "input_format": "binary",
       "expected": {

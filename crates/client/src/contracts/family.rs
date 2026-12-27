@@ -100,7 +100,7 @@ impl RecordHeader {
     }
 }
 
-static BLOCK_DISPLAY_NAMES: [&str; 90] = [
+static BLOCK_DISPLAY_NAMES: [&str; domain::blocks::BLOCK_ID_MAX as usize] = [
     "空气",
     "屏障",
     "石头",
@@ -191,6 +191,7 @@ static BLOCK_DISPLAY_NAMES: [&str; 90] = [
     "雪层3档",
     "雪层4档",
     "橡树树苗",
+    "岩浆源",
 ];
 
 /// The registered display label of one block id, or `None` when the id is

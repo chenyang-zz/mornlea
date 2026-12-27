@@ -9,9 +9,9 @@ use domain::Dimension;
 use domain::blocks::{
     AIR, BED_FOOT_SOUTH, BED_HEAD_EAST, BEDROCK, CARROT_MATURE, CLAY, COAL_ORE, DIRT,
     DOOR_LOWER_FIRST, DOOR_LOWER_LAST, DOOR_UPPER, FARMLAND_DRY, FARMLAND_WET, GRASS, GRAVEL,
-    IRON_ORE, LEAVES, OAK_LOG, POTATO_FIRST, SAND, SAPLING, SHORT_GRASS, SNOW_BLOCK, SNOW_LAYER_1,
-    SNOW_LAYER_3, SNOW_LAYER_4, STONE, TORCH_STANDING, TORCH_WALL_NEG_Z, WATER_LEVEL_7,
-    WATER_SOURCE, WHEAT_FIRST, WHEAT_MATURE,
+    IRON_ORE, LAVA_SOURCE, LEAVES, OAK_LOG, POTATO_FIRST, SAND, SAPLING, SHORT_GRASS, SNOW_BLOCK,
+    SNOW_LAYER_1, SNOW_LAYER_3, SNOW_LAYER_4, STONE, TORCH_STANDING, TORCH_WALL_NEG_Z,
+    WATER_LEVEL_7, WATER_SOURCE, WHEAT_FIRST, WHEAT_MATURE,
 };
 use engine::native::contracts::{CollisionBox, KernelError, Materials, WorldgenParams};
 use engine::native::worldgen::seeded_params;
@@ -20,6 +20,9 @@ pub mod block_support;
 pub mod fluid_rules;
 pub mod mob_rules;
 pub mod ray_shapes;
+
+#[cfg(test)]
+mod overworld_tests;
 pub use block_support::{
     SnowSupport, SupportFace, SupportType, TorchAttachment, door_lower_slab_face,
     farmland_survives_under, grass_survives_under, is_core_random_tick_block, is_face_sturdy,
@@ -36,7 +39,7 @@ pub use mob_rules::{
     is_block_opaque, is_bright_for_animal, is_dark_enough_for_monster, is_daylight,
     is_monster_spawn_surface, is_valid_mob_spawn_clearance, lightmap_brightness, sky_darken,
 };
-pub use ray_shapes::{block_ray_shape, fluid_ray_shape, is_water, is_water_source};
+pub use ray_shapes::{block_ray_shape, fluid_ray_shape, is_lava, is_water, is_water_source};
 
 pub const THICK_SNOW_SPEED_MULTIPLIER: f32 = 0.7;
 
@@ -73,7 +76,10 @@ pub fn worldgen_params(
     };
     let params = seeded_params(seed, materials)?;
     match dimension {
-        Dimension::OVERWORLD => params.with_overworld(SNOW_LAYER_1),
+        Dimension::OVERWORLD => {
+            let lava = if fluid_enabled { LAVA_SOURCE } else { AIR };
+            params.with_overworld(SNOW_LAYER_1, lava)
+        }
         Dimension::DEPTHS => Ok(params.with_depths()),
         _ => Ok(params),
     }
@@ -84,8 +90,8 @@ pub fn worldgen_params(
 pub const fn is_empty_collision_block(block: u16) -> bool {
     matches!(
         block,
-        AIR
-            | WATER_SOURCE..=WATER_LEVEL_7
+        AIR | WATER_SOURCE..=WATER_LEVEL_7
+            | LAVA_SOURCE
             | WHEAT_FIRST..=WHEAT_MATURE
             | POTATO_FIRST..=CARROT_MATURE
             | TORCH_STANDING..=TORCH_WALL_NEG_Z
@@ -102,6 +108,7 @@ pub fn block_collision_box(
     match block {
         AIR
         | WATER_SOURCE..=WATER_LEVEL_7
+        | LAVA_SOURCE
         | WHEAT_FIRST..=WHEAT_MATURE
         | POTATO_FIRST..=CARROT_MATURE
         | TORCH_STANDING..=TORCH_WALL_NEG_Z
@@ -401,8 +408,10 @@ mod tests {
 
     #[test]
     fn block_collision_boxes_align_door_upper_and_preserve_empty_snow() {
+        use domain::blocks::BLOCK_ID_MAX;
+
         let called = std::cell::Cell::new(false);
-        for id in 0..90u16 {
+        for id in 0..BLOCK_ID_MAX {
             called.set(false);
             let box_opt = block_collision_box(id, || {
                 called.set(true);
@@ -446,6 +455,11 @@ mod tests {
         }
         assert!(!is_thick_snow(0));
         assert!(!is_thick_snow(89));
-        assert_eq!(block_collision_box(90, || None), Some(CollisionBox::UNIT));
+        assert_eq!(block_collision_box(LAVA_SOURCE, || None), None);
+        assert!(is_empty_collision_block(LAVA_SOURCE));
+        assert_eq!(
+            block_collision_box(BLOCK_ID_MAX, || None),
+            Some(CollisionBox::UNIT)
+        );
     }
 }

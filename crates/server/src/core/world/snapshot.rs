@@ -61,8 +61,8 @@ impl ChunkSaveView {
                     ),
                 }
             } else {
-                let mut lookup = [u8::MAX; 90];
-                let mut palette = Vec::with_capacity(90);
+                let mut lookup = [u8::MAX; BLOCK_COUNT];
+                let mut palette = Vec::with_capacity(BLOCK_COUNT);
                 let mut cells = [0u8; 4096];
                 for page_offset in 0..32 {
                     let page = index * 32 + page_offset;

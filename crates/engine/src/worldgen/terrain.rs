@@ -93,10 +93,11 @@ impl WorldgenParams {
         if !(WORLD_MIN_Y..WORLD_MAX_Y).contains(&y) {
             return self.materials.air;
         }
-        if self.preset == TerrainPreset::Depths {
-            return self.depths_block_at(x, y, z);
+        match self.preset {
+            TerrainPreset::Depths => self.depths_block_at(x, y, z),
+            TerrainPreset::Overworld { lava, .. } => self.overworld_terrain_block_at(x, y, z, lava),
+            TerrainPreset::Base => self.column_at(x, z).block_at(y),
         }
-        self.column_at(x, z).block_at(y)
     }
 
     pub(super) fn write_terrain(

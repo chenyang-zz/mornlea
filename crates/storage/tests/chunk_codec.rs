@@ -24,8 +24,8 @@ fn all_air_save() -> storage::ChunkSave {
 
 fn worst_indexed_palette_save() -> storage::ChunkSave {
     let mut save = empty_save();
-    let palette8: Vec<u16> = (0..90).collect();
-    let packed8 = packed_words(8, &[(0, 89), (100, 18), (SECTION_CELLS - 1, 0)]);
+    let palette8: Vec<u16> = (0..91).collect();
+    let packed8 = packed_words(8, &[(0, 90), (100, 18), (SECTION_CELLS - 1, 0)]);
     save.chunk.sections[0] = ContainerSnapshot {
         kind: StorageKind::Indexed,
         bits: 8,

@@ -55,7 +55,7 @@ To move a full stack, left-click the source and destination slots in order. Righ
 
 ## Materials, smelting, and shelter
 
-When a new world is created, the server searches for dry land in the Overworld because the origin may lie in ocean water. Oak logs grow in forests. Trees are sparse on snowy plains, and snow can settle on oak canopies in cold forests.
+When a new world is created, the server searches for dry land in the Overworld because the origin may lie in ocean water. Beneath the surface, Overworld chunks generate interconnected 3D noise caverns, branching worm tunnels, vertical terraced canyons, local underground water aquifers, flowing cave-wall water springs, and glowing lava pools below `y = -54` and in deep pockets. Oak logs grow in forests. Trees are sparse on snowy plains, and snow can settle on oak canopies in cold forests.
 
 New players start with an empty inventory. Mine oak logs and stone by hand, craft planks, sticks, and a workbench, and make a stone pickaxe to mine coal and raw iron ore.
 

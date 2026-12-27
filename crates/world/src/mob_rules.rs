@@ -2,18 +2,18 @@
 
 use domain::blocks::{
     AIR, BARRIER, BED_FOOT_SOUTH, BED_HEAD_EAST, BEDROCK, BLOCK_ID_MAX, CARROT_FIRST,
-    CARROT_MATURE, DOOR_LOWER_FIRST, DOOR_UPPER, GLASS, GRASS, LEAVES, LIGHT_BLOCK, POTATO_FIRST,
-    POTATO_MATURE, SAPLING, SHORT_GRASS, SNOW_LAYER_1, SNOW_LAYER_4, TORCH_STANDING,
+    CARROT_MATURE, DOOR_LOWER_FIRST, DOOR_UPPER, GLASS, GRASS, LAVA_SOURCE, LEAVES, LIGHT_BLOCK,
+    POTATO_FIRST, POTATO_MATURE, SAPLING, SHORT_GRASS, SNOW_LAYER_1, SNOW_LAYER_4, TORCH_STANDING,
     TORCH_WALL_NEG_Z, WATER_LEVEL_7, WATER_SOURCE, WHEAT_FIRST, WHEAT_MATURE,
 };
 
 use crate::block_support::{SupportFace, SupportType, is_face_sturdy};
-use crate::{is_empty_collision_block, is_water};
+use crate::{is_empty_collision_block, is_lava, is_water};
 
 /// Emitted block-light level for a registered block ID.
 pub const fn block_emission(block: u16) -> u8 {
     match block {
-        LIGHT_BLOCK => 15,
+        LIGHT_BLOCK | LAVA_SOURCE => 15,
         TORCH_STANDING..=TORCH_WALL_NEG_Z => 14,
         _ => 0,
     }
@@ -35,6 +35,7 @@ pub const fn is_block_opaque(block: u16) -> bool {
             AIR | GLASS
                 | LEAVES
                 | WATER_SOURCE..=WATER_LEVEL_7
+                | LAVA_SOURCE
                 | WHEAT_FIRST..=WHEAT_MATURE
                 | POTATO_FIRST..=POTATO_MATURE
                 | CARROT_FIRST..=CARROT_MATURE
@@ -49,7 +50,7 @@ pub const fn is_block_opaque(block: u16) -> bool {
 
 /// Reports whether `block` interrupts an unobstructed level-15 vertical skylight column.
 pub const fn blocks_direct_sky(block: u16) -> bool {
-    is_block_opaque(block) || block == LEAVES || is_water(block)
+    is_block_opaque(block) || block == LEAVES || is_water(block) || is_lava(block)
 }
 
 /// Horizon Overworld (`ambient_light = 0.0`) brightness curve for a light level in `0..=15`.
@@ -80,6 +81,7 @@ pub fn is_monster_spawn_surface(block: u16) -> bool {
     block < BLOCK_ID_MAX
         && !matches!(block, BEDROCK | BARRIER | GLASS | LEAVES)
         && !is_water(block)
+        && !is_lava(block)
         && is_face_sturdy(block, || None, SupportFace::Up, SupportType::Full)
 }
 
@@ -88,9 +90,9 @@ pub const fn is_animal_spawn_surface(block: u16) -> bool {
     block == GRASS
 }
 
-/// Reports whether a block cell provides empty, non-water clearance for mob spawning.
+/// Reports whether a block cell provides empty, non-fluid clearance for mob spawning.
 pub const fn is_valid_mob_spawn_clearance(block: u16) -> bool {
-    is_empty_collision_block(block) && !is_water(block)
+    is_empty_collision_block(block) && !is_water(block) && !is_lava(block)
 }
 
 /// Horizon `Monster.isDarkEnoughToSpawn` (`mobs/spawn_rules.rs:264-282`) with
@@ -148,7 +150,7 @@ mod tests {
     fn emission_and_attenuation_cover_all_registered_blocks() {
         for id in 0..=BLOCK_ID_MAX {
             let expected_emission = match id {
-                LIGHT_BLOCK => 15,
+                LIGHT_BLOCK | LAVA_SOURCE => 15,
                 TORCH_STANDING | TORCH_WALL_POS_X | TORCH_WALL_NEG_X | TORCH_WALL_POS_Z
                 | TORCH_WALL_NEG_Z => 14,
                 _ => 0,
@@ -173,6 +175,7 @@ mod tests {
                     AIR | GLASS
                         | LEAVES
                         | WATER_SOURCE..=WATER_LEVEL_7
+                        | LAVA_SOURCE
                         | WHEAT_FIRST..=WHEAT_MATURE
                         | POTATO_FIRST..=POTATO_MATURE
                         | CARROT_FIRST..=CARROT_MATURE
@@ -184,7 +187,7 @@ mod tests {
                         | SNOW_LAYER_1..=SNOW_LAYER_4
                 );
             assert_eq!(is_block_opaque(id), !transparent, "opaque {id}");
-            let expected_sky_block = !transparent || id == LEAVES || is_water(id);
+            let expected_sky_block = !transparent || id == LEAVES || is_water(id) || is_lava(id);
             assert_eq!(blocks_direct_sky(id), expected_sky_block, "direct sky {id}");
         }
         assert!(is_block_opaque(STONE));
@@ -197,6 +200,8 @@ mod tests {
         assert!(blocks_direct_sky(LEAVES));
         assert!(!is_block_opaque(WATER_SOURCE));
         assert!(blocks_direct_sky(WATER_FALLING));
+        assert!(!is_block_opaque(LAVA_SOURCE));
+        assert!(blocks_direct_sky(LAVA_SOURCE));
         assert!(!is_block_opaque(BLOCK_ID_MAX));
     }
 
@@ -288,10 +293,12 @@ mod tests {
         assert!(!is_monster_spawn_surface(GLASS));
         assert!(!is_monster_spawn_surface(LEAVES));
         assert!(!is_monster_spawn_surface(WATER_SOURCE));
+        assert!(!is_monster_spawn_surface(LAVA_SOURCE));
         assert!(!is_monster_spawn_surface(FARMLAND_DRY));
         assert!(!is_monster_spawn_surface(DOOR_LOWER_LAST));
         assert!(!is_monster_spawn_surface(DOOR_UPPER));
         assert!(!is_valid_mob_spawn_clearance(WATER_SOURCE));
+        assert!(!is_valid_mob_spawn_clearance(LAVA_SOURCE));
         assert!(!is_valid_mob_spawn_clearance(DOOR_UPPER));
     }
 

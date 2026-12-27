@@ -220,7 +220,7 @@ fn assert_section_corrupt(raw: &ContainerSnapshot) {
 
 #[test]
 fn section_checked_conversions_preserve_compact_views_and_reject_residue() {
-    for block in [0u16, 89] {
+    for block in [0u16, 89, 90] {
         let raw = single_section(block);
         let section = checked_section(&raw).expect("registered single section");
         assert_eq!(section.as_single(), Some(block));
@@ -230,7 +230,7 @@ fn section_checked_conversions_preserve_compact_views_and_reject_residue() {
         assert_eq!(section.block_at(100), Some(block));
         assert_eq!(section.block_at(SECTION_CELLS - 1), Some(block));
     }
-    assert_section_corrupt(&single_section(90));
+    assert_section_corrupt(&single_section(91));
 
     let mut nonzero_bits = single_section(0);
     nonzero_bits.bits = 4;
@@ -257,8 +257,8 @@ fn section_checked_conversions_preserve_compact_views_and_reject_residue() {
     assert_eq!(section4.block_at(1), Some(0));
     assert_eq!(section4.block_at(SECTION_CELLS - 1), Some(18));
 
-    let palette8: Vec<u16> = (0..90).collect();
-    let packed8 = packed_words(8, &[(0, 89), (100, 18), (SECTION_CELLS - 1, 0)]);
+    let palette8: Vec<u16> = (0..91).collect();
+    let packed8 = packed_words(8, &[(0, 90), (100, 18), (SECTION_CELLS - 1, 0)]);
     let raw8 = indexed_section(8, palette8.clone(), packed8.clone());
     let section8 = checked_section(&raw8).expect("8-bit section");
     let (bits, palette, words) = section8.as_indexed().expect("indexed view");
@@ -266,7 +266,7 @@ fn section_checked_conversions_preserve_compact_views_and_reject_residue() {
     assert_eq!(palette, palette8.as_slice());
     assert_eq!(words, packed8.as_slice());
     assert_eq!(words.len(), 512);
-    assert_eq!(section8.block_at(0), Some(89));
+    assert_eq!(section8.block_at(0), Some(90));
     assert_eq!(section8.block_at(100), Some(18));
     assert_eq!(section8.block_at(SECTION_CELLS - 1), Some(0));
 
@@ -286,7 +286,7 @@ fn section_checked_conversions_preserve_compact_views_and_reject_residue() {
     assert_section_corrupt(&indexed_section(4, vec![0, 1], vec![0u64; 255]));
     assert_section_corrupt(&indexed_section(4, vec![0, 1], vec![0u64; 257]));
     assert_section_corrupt(&indexed_section(4, vec![0, 1], packed_words(4, &[(5, 2)])));
-    assert_section_corrupt(&indexed_section(4, vec![0, 90], packed_words(4, &[])));
+    assert_section_corrupt(&indexed_section(4, vec![0, 91], packed_words(4, &[])));
     let mut nonzero_single = indexed_section(4, vec![0], packed_words(4, &[]));
     nonzero_single.single = 1;
     assert_section_corrupt(&nonzero_single);
@@ -294,7 +294,7 @@ fn section_checked_conversions_preserve_compact_views_and_reject_residue() {
     let mut high_bits = packed_words(15, &[(0, 89)]);
     high_bits[7] |= 1 << 60;
     assert_section_corrupt(&direct_section(high_bits));
-    assert_section_corrupt(&direct_section(packed_words(15, &[(0, 90)])));
+    assert_section_corrupt(&direct_section(packed_words(15, &[(0, 91)])));
     assert_section_corrupt(&direct_section(vec![0u64; 1023]));
     let mut direct_single = direct_section(packed_words(15, &[]));
     direct_single.single = 1;

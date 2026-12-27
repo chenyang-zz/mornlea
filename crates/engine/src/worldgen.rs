@@ -1,3 +1,4 @@
+mod caves;
 mod climate;
 mod depths;
 mod noise;
@@ -129,7 +130,7 @@ pub(crate) struct WorldgenParams {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum TerrainPreset {
     Base,
-    Overworld { snow_layer: u16 },
+    Overworld { snow_layer: u16, lava: u16 },
     Depths,
 }
 
@@ -148,29 +149,46 @@ impl WorldgenParams {
             return self.depths_block_at(x, y, z);
         }
         let mut column = self.column_at(x, z);
-        let base = column.block_at(y);
+        let base = match self.preset {
+            TerrainPreset::Overworld { lava, .. } => self.overworld_terrain_block_at(x, y, z, lava),
+            _ => column.block_at(y),
+        };
         if base != self.materials.air {
             return base;
         }
-        let (tree, tree_top) = self.tree_block_at(x, y, z);
+        let (tree, tree_top) = self.tree_block_at_column(x, y, z, column.height);
         if tree != self.materials.air {
             return tree;
         }
-        let sea = self.sea_block_at(y);
+        let sea = self.sea_block_at(y, column.height);
         if sea != self.materials.air {
             return sea;
         }
+        let surface_carved =
+            self.is_overworld() && self.overworld_surface_carved(x, column.height, z);
         if y == column.height + 1
+            && !surface_carved
             && self.short_grass_candidate(x, z)
             && column.surface_block() == self.materials.grass
         {
             return self.materials.short_grass;
         }
-        if y == column.height.max(tree_top) + 1
-            && let TerrainPreset::Overworld { snow_layer: layer } = self.preset
-            && climate::snow_at(self.seed, [x, y, z])
+        if let TerrainPreset::Overworld {
+            snow_layer: layer, ..
+        } = self.preset
         {
-            return layer;
+            let surface_top = if surface_carved {
+                WORLD_MIN_Y - 1
+            } else {
+                column.height
+            };
+            let top = surface_top.max(tree_top);
+            if y == top + 1
+                && (WORLD_MIN_Y..WORLD_MAX_Y - 1).contains(&top)
+                && climate::snow_at(self.seed, [x, y, z])
+            {
+                return layer;
+            }
         }
         self.materials.air
     }
@@ -183,8 +201,8 @@ impl WorldgenParams {
         }
     }
 
-    fn sea_block_at(&self, y: i32) -> u16 {
-        if (WORLD_MIN_Y..=self.water_top_y()).contains(&y) {
+    fn sea_block_at(&self, y: i32, column_height: i32) -> u16 {
+        if y > column_height && (WORLD_MIN_Y..=self.water_top_y()).contains(&y) {
             self.materials.water
         } else {
             self.materials.air
@@ -210,11 +228,27 @@ impl WorldgenParams {
 
         self.write_terrain(base_x, base_z, &mut heights, dense);
         let mut tops = heights;
+        if let TerrainPreset::Overworld { lava, .. } = self.preset {
+            self.apply_overworld_caves(chunk_x, chunk_z, &heights, lava, dense);
+            for (lz, row) in heights.iter().enumerate() {
+                for (lx, &h) in row.iter().enumerate() {
+                    if !(WORLD_MIN_Y..WORLD_MAX_Y).contains(&h)
+                        || dense[dense_index(lx as i32, h, lz as i32)] == self.materials.air
+                    {
+                        tops[lz][lx] = WORLD_MIN_Y - 1;
+                    }
+                }
+            }
+        }
         self.apply_oak_trees(chunk_x, chunk_z, dense, &mut tops);
-        self.flood_sea_level(dense);
+        self.flood_sea_level(&heights, dense);
         self.apply_short_grass(base_x, base_z, &heights, dense);
-        if let TerrainPreset::Overworld { snow_layer: layer } = self.preset {
-            self.apply_snow(base_x, base_z, &tops, layer, dense);
+        if let TerrainPreset::Overworld {
+            snow_layer: layer,
+            lava,
+        } = self.preset
+        {
+            self.apply_snow(base_x, base_z, &tops, layer, lava, dense);
         }
     }
 
@@ -224,16 +258,26 @@ impl WorldgenParams {
         base_z: i32,
         tops: &HeightMap,
         layer: u16,
+        lava: u16,
         dense: &mut [u16],
     ) {
+        let m = self.materials;
         for (z, row) in tops.iter().enumerate() {
             for (x, &top) in row.iter().enumerate() {
                 if !(WORLD_MIN_Y..WORLD_MAX_Y - 1).contains(&top) {
                     continue;
                 }
+                let support = dense[dense_index(x as i32, top, z as i32)];
+                if support == m.air
+                    || support == m.water
+                    || support == lava
+                    || support == m.short_grass
+                {
+                    continue;
+                }
                 let y = top + 1;
                 let index = dense_index(x as i32, y, z as i32);
-                if dense[index] == self.materials.air
+                if dense[index] == m.air
                     && climate::snow_at(self.seed, [base_x + x as i32, y, base_z + z as i32])
                 {
                     dense[index] = layer;
@@ -268,14 +312,22 @@ impl WorldgenParams {
         }
     }
 
-    fn flood_sea_level(&self, dense: &mut [u16]) {
+    fn flood_sea_level(&self, heights: &HeightMap, dense: &mut [u16]) {
         let m = self.materials;
-        const LAYER_CELLS: usize = (SECTION_SIZE as usize) * (SECTION_SIZE as usize);
-        for y in WORLD_MIN_Y..=self.water_top_y() {
-            let layer = (y - WORLD_MIN_Y) as usize * LAYER_CELLS;
-            for cell in &mut dense[layer..layer + LAYER_CELLS] {
-                if *cell == m.air {
-                    *cell = m.water;
+        if m.water == m.air {
+            return;
+        }
+        let water_top = self.water_top_y();
+        for lz in 0..SECTION_SIZE {
+            for lx in 0..SECTION_SIZE {
+                let start_y = heights[lz as usize][lx as usize]
+                    .saturating_add(1)
+                    .max(WORLD_MIN_Y);
+                for y in start_y..=water_top {
+                    let index = dense_index(lx, y, lz);
+                    if dense[index] == m.air {
+                        dense[index] = m.water;
+                    }
                 }
             }
         }
@@ -283,9 +335,9 @@ impl WorldgenParams {
 }
 
 #[inline]
-fn ore_hash(seed: i64, x: i32, y: i32, z: i32, salt: u64) -> u64 {
+fn ore_hash_i64(seed: i64, x: i64, y: i64, z: i64, salt: u64) -> u64 {
     let mut hash = (seed as u64) ^ salt;
-    for value in [i64::from(x), i64::from(y), i64::from(z)] {
+    for value in [x, y, z] {
         hash ^= (value as u64)
             .wrapping_add(0x9E37_79B9_7F4A_7C15)
             .wrapping_add(hash << 6)
@@ -296,6 +348,11 @@ fn ore_hash(seed: i64, x: i32, y: i32, z: i32, salt: u64) -> u64 {
     hash = hash.wrapping_mul(0xC4CE_B9FE_1A85_EC53);
     hash ^= hash >> 33;
     hash
+}
+
+#[inline]
+fn ore_hash(seed: i64, x: i32, y: i32, z: i32, salt: u64) -> u64 {
+    ore_hash_i64(seed, i64::from(x), i64::from(y), i64::from(z), salt)
 }
 
 pub(crate) fn dense_index(lx: i32, y: i32, lz: i32) -> usize {

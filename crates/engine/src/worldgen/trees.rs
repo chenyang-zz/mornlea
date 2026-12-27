@@ -85,7 +85,10 @@ impl WorldgenParams {
         let branch_dir = [((hash >> 27) & 3) as u8, ((hash >> 29) & 3) as u8];
         let mut column = self.column_at(x, z);
         let root_y = column.height + 1;
-        if column.surface_block() != self.materials.grass || root_y + height + 1 >= WORLD_MAX_Y {
+        if column.surface_block() != self.materials.grass
+            || root_y + height + 1 >= WORLD_MAX_Y
+            || (self.is_overworld() && self.overworld_surface_carved(x, column.height, z))
+        {
             return None;
         }
         for y in root_y..root_y + height {
@@ -105,7 +108,18 @@ impl WorldgenParams {
         })
     }
 
+    #[cfg(test)]
     pub(super) fn tree_block_at(&self, x: i32, y: i32, z: i32) -> (u16, i32) {
+        self.tree_block_at_column(x, y, z, i32::MIN)
+    }
+
+    pub(super) fn tree_block_at_column(
+        &self,
+        x: i32,
+        y: i32,
+        z: i32,
+        column_height: i32,
+    ) -> (u16, i32) {
         let mut top = WORLD_MIN_Y - 1;
         let m = self.materials;
         let mut leaf = false;
@@ -124,7 +138,9 @@ impl WorldgenParams {
                 if self.is_overworld() {
                     let last = tree.root_y + tree.height + 1;
                     for ty in (tree.root_y.max(top + 1)..=last).rev() {
-                        if oak_tree_block_at(&tree, &m, x, ty, z) != m.air {
+                        if oak_tree_block_at(&tree, &m, x, ty, z) != m.air
+                            && (ty > column_height || self.terrain_block_at(x, ty, z) == m.air)
+                        {
                             top = ty;
                             break;
                         }

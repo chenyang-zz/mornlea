@@ -304,7 +304,7 @@ fn checked_section_validation_refuses_malformed_private_sources() {
     let mut malformed_direct = direct();
     malformed_direct.packed[0] = 1 << 60;
     for source in [
-        single(90),
+        single(domain::blocks::BLOCK_ID_MAX),
         indexed(8, vec![0, 0]),
         malformed_indexed,
         malformed_direct,
@@ -338,14 +338,14 @@ fn ordinary_writes_commits_and_captures_do_no_network_expansion() {
     assert_eq!(NETWORK_EXPANSIONS.with(std::cell::Cell::get), 0);
     assert_eq!((ready_clones(), materializations()), (0, 0));
     assert_eq!(PAGE_WORK.with(std::cell::Cell::get), (10, 1, 128, 30));
-    assert_eq!(payload_work(), (0, 2, 0, 90));
+    assert_eq!(payload_work(), (0, 2, 0, BLOCK_COUNT));
     assert_eq!(Arc::strong_count(&r.frequencies[0]), 1);
     assert_eq!(wire(&pinned).1, 48);
     assert_eq!(NETWORK_EXPANSIONS.with(std::cell::Cell::get), 0);
     assert_eq!(wire(&view).1, 2098);
     assert_eq!(NETWORK_EXPANSIONS.with(std::cell::Cell::get), 4096);
     assert_eq!((ready_clones(), materializations()), (0, 0));
-    assert_eq!(payload_work(), (0, 2, 0, 90));
+    assert_eq!(payload_work(), (0, 2, 0, BLOCK_COUNT));
 }
 
 #[test]

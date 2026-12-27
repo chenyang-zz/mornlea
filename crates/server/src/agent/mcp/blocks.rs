@@ -1,4 +1,4 @@
-const BLOCK_NAMES: [&str; 90] = [
+const BLOCK_NAMES: [&str; domain::blocks::BLOCK_ID_MAX as usize] = [
     "air",
     "barrier",
     "stone",
@@ -89,6 +89,7 @@ const BLOCK_NAMES: [&str; 90] = [
     "snow_layer_3",
     "snow_layer_4",
     "oak_sapling",
+    "lava_source",
 ];
 
 const ITEM_NAMES: [&str; 66] = [

@@ -158,7 +158,7 @@ fn section_mask_falls_back_when_unregistered_write_invalidates_estimate() {
     };
     let mut ready = ReadyChunk::try_new(key, 1, 1, empty).unwrap();
     assert_eq!(ready.random_tick_section_mask(false, |_| true), 0);
-    ready.set_block(BlockPos::new(0, 64, 0), 90);
+    ready.set_block(BlockPos::new(0, 64, 0), domain::blocks::BLOCK_ID_MAX);
     assert_eq!(
         ready.random_tick_section_mask(false, |_| false),
         (1u32 << 24) - 1

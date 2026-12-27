@@ -1,5 +1,5 @@
 #[cfg(test)]
-pub(crate) const BASE_LAYER_COUNT: usize = 181;
+pub(crate) const BASE_LAYER_COUNT: usize = 182;
 pub(crate) const TILE_SIDE: usize = 16;
 pub(crate) const LEVEL0_BYTES: usize = TILE_SIDE * TILE_SIDE * 4;
 pub(crate) const LAYER_BYTES: usize = (16 * 16 + 8 * 8 + 4 * 4 + 2 * 2 + 1) * 4;
@@ -229,6 +229,7 @@ pub(crate) const SLOTS: &[SlotDef] = &[
     slot("broken_shears", 178, Any, MaxAlpha),
     slot("flint", 179, Any, MaxAlpha),
     slot("feather", 180, Any, MaxAlpha),
+    slot("lava", 181, Opaque, BoxAverage),
 ];
 
 pub(crate) fn slot_by_layer(layer: u16) -> Option<&'static SlotDef> {

@@ -226,8 +226,8 @@ mod tests {
     fn shared_world_path_table_matches_all_registered_block_ids() {
         use domain::blocks::{
             AIR, BED_FOOT_SOUTH, BED_HEAD_EAST, BLOCK_ID_MAX, DOOR_LOWER_FIRST, DOOR_UPPER,
-            FARMLAND_DRY, FARMLAND_WET, TORCH_STANDING, TORCH_WALL_NEG_Z, WATER_LEVEL_7,
-            WATER_SOURCE,
+            FARMLAND_DRY, FARMLAND_WET, LAVA_SOURCE, TORCH_STANDING, TORCH_WALL_NEG_Z,
+            WATER_LEVEL_7, WATER_SOURCE,
         };
         use engine::native::contracts::pathfind::PathType;
 
@@ -245,6 +245,8 @@ mod tests {
                 PathType::Open
             } else if (WATER_SOURCE..=WATER_LEVEL_7).contains(&id) {
                 PathType::Water
+            } else if id == LAVA_SOURCE {
+                PathType::Lava
             } else if domain::mining::is_door(id) {
                 if (id - DOOR_LOWER_FIRST).is_multiple_of(2) {
                     PathType::DoorWoodClosed
@@ -278,6 +280,7 @@ mod tests {
                 "block id {id} PathType mismatch"
             );
         }
+        assert_eq!(table.path_type(LAVA_SOURCE), PathType::Lava);
         assert_eq!(table.path_type(BLOCK_ID_MAX), PathType::Blocked);
         assert_eq!(table.path_type(u16::MAX), PathType::Blocked);
     }

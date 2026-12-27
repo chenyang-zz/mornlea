@@ -3,10 +3,11 @@ use std::sync::Arc;
 use domain::blocks::{
     AIR, BARRIER, BED_FOOT_SOUTH, BED_HEAD_EAST, BEDROCK, BLOCK_ID_MAX, BRICK, CARROT_FIRST,
     CARROT_MATURE, CLAY, COBBLESTONE, DIRT, DOOR_LOWER_FIRST, DOOR_UPPER, FARMLAND_DRY,
-    FARMLAND_WET, GLASS, GRASS, GRAVEL, LEAVES, LIGHT_BLOCK, MOSSY_COBBLESTONE, OAK_LOG,
-    OAK_PLANKS, POTATO_FIRST, POTATO_MATURE, SAPLING, SHORT_GRASS, SNOW_BLOCK, SNOW_LAYER_1,
-    SNOW_LAYER_4, STONE, TORCH_STANDING, TORCH_WALL_NEG_X, TORCH_WALL_NEG_Z, TORCH_WALL_POS_X,
-    TORCH_WALL_POS_Z, WATER_LEVEL_7, WATER_SOURCE, WHEAT_FIRST, WHEAT_MATURE, WORKBENCH,
+    FARMLAND_WET, GLASS, GRASS, GRAVEL, LAVA_SOURCE, LEAVES, LIGHT_BLOCK, MOSSY_COBBLESTONE,
+    OAK_LOG, OAK_PLANKS, POTATO_FIRST, POTATO_MATURE, SAPLING, SHORT_GRASS, SNOW_BLOCK,
+    SNOW_LAYER_1, SNOW_LAYER_4, STONE, TORCH_STANDING, TORCH_WALL_NEG_X, TORCH_WALL_NEG_Z,
+    TORCH_WALL_POS_X, TORCH_WALL_POS_Z, WATER_LEVEL_7, WATER_SOURCE, WHEAT_FIRST, WHEAT_MATURE,
+    WORKBENCH,
 };
 use engine::native::contracts::{MeshModel, MeshRegistry, MeshRegistryEntry};
 
@@ -43,6 +44,7 @@ fn block_material(id: u16) -> [u16; 6] {
         SHORT_GRASS => [68; 6],
         SNOW_LAYER_1..=SNOW_LAYER_4 => [163, 163, 163, 162, 163, 163],
         SAPLING => [164; 6],
+        LAVA_SOURCE => [181; 6],
         _ => unreachable!("block id must be below BLOCK_ID_MAX"),
     }
 }
@@ -62,6 +64,7 @@ const fn block_model(id: u16) -> MeshModel {
 const fn fluid_height_raw(id: u16) -> u8 {
     match id {
         WATER_SOURCE..=WATER_LEVEL_7 => 14 - (id - WATER_SOURCE) as u8,
+        LAVA_SOURCE => 14,
         _ => 0,
     }
 }
@@ -87,6 +90,7 @@ const fn face_visible(id: u16, adjacent: u16) -> bool {
         | WATER_SOURCE..=WATER_LEVEL_7
         | TORCH_STANDING..=TORCH_WALL_NEG_Z
         | SNOW_LAYER_1..=SNOW_LAYER_4 => adjacent == AIR,
+        LAVA_SOURCE => adjacent != LAVA_SOURCE && !world::is_block_opaque(adjacent),
         _ => !world::is_block_opaque(adjacent),
     }
 }

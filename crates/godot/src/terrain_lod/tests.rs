@@ -116,6 +116,7 @@ fn decoded_far_faces_have_outward_godot_cw_winding_and_exact_world_alignment() {
         block_tint_rgb(blocks::GRASS),
         block_tint_rgb(blocks::WATER_SOURCE)
     );
+    assert_eq!(block_tint_rgb(blocks::LAVA_SOURCE), [0.92, 0.36, 0.08]);
     assert_eq!(block_tint_rgb(999), block_tint_rgb(999));
 
     let empty = decode_lod_quads(tile, &[LodQuad::default()]);

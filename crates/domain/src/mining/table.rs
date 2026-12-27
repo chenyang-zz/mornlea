@@ -1,4 +1,4 @@
-use crate::blocks::{COBBLESTONE, STONE};
+use crate::blocks::{BLOCK_ID_MAX, COBBLESTONE, STONE};
 use crate::items::{
     ITEM_IRON_HOE, ITEM_IRON_PICKAXE, ITEM_IRON_SHOVEL, ITEM_IRON_SWORD, ITEM_SHEARS,
     ITEM_STONE_HOE, ITEM_STONE_PICKAXE, ITEM_STONE_SHOVEL, ITEM_STONE_SWORD, ITEM_WOODEN_SWORD,
@@ -79,8 +79,8 @@ impl BlockMiningSpec {
     }
 }
 
-const fn build_table() -> [BlockMiningSpec; 90] {
-    let mut table = [BlockMiningSpec::UNBREAKABLE; 90];
+const fn build_table() -> [BlockMiningSpec; BLOCK_ID_MAX as usize] {
+    let mut table = [BlockMiningSpec::UNBREAKABLE; BLOCK_ID_MAX as usize];
     table[STONE as usize] = BlockMiningSpec::starter_hand_harvestable(1.5, ToolKind::Pickaxe);
     table[3] = BlockMiningSpec::basic(0.5, ToolKind::Shovel);
     table[4] = BlockMiningSpec::basic(0.6, ToolKind::Shovel);
@@ -157,7 +157,7 @@ const fn build_table() -> [BlockMiningSpec; 90] {
     table
 }
 
-const BLOCK_MINING_SPECS: [BlockMiningSpec; 90] = build_table();
+const BLOCK_MINING_SPECS: [BlockMiningSpec; BLOCK_ID_MAX as usize] = build_table();
 
 #[derive(Clone, Copy)]
 struct ToolSpec {
