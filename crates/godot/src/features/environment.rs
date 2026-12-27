@@ -254,8 +254,6 @@ impl MornleaEnvironmentFeature {
             env.set_ambient_light_energy(atmosphere.ambient_energy);
         }
 
-        // Updating the shared terrain ShaderMaterials updates both GPU shaders and
-        // the CPU software rasterizer (which reads opaque's `daylight` uniform).
         let daylight_variant = Variant::from(atmosphere.daylight);
         for material in self.terrain_materials.iter_mut().flatten() {
             material.set_shader_parameter("daylight", &daylight_variant);

@@ -102,7 +102,6 @@ impl ParticlePool {
             if self.particles.len() < MAX_PARTICLES {
                 self.particles.push(particle);
             } else {
-                // Recycle the particle closest to expiration so new bursts remain visible.
                 let mut victim = 0;
                 let mut least_remaining = f32::INFINITY;
                 for (slot, existing) in self.particles.iter().enumerate() {
@@ -327,7 +326,6 @@ fn look_forward(pitch: f32, yaw: f32) -> [f32; 3] {
     [-yaw.sin() * cos_p, pitch.sin(), -yaw.cos() * cos_p]
 }
 
-/// CPU-simulated `MultiMeshInstance3D` particle pool owned by `MornleaWorldFeature`.
 pub(crate) struct ParticleRenderer {
     pool: ParticlePool,
     node: Option<Gd<MultiMeshInstance3D>>,

@@ -262,7 +262,6 @@ fn hostile_archetypes_distinguish_profiles_and_trigger_hit_flash_on_health_drop(
     assert!((bt.archetype.height() - 1.99).abs() < 1e-5);
     assert!(!nw.pose.hit_flash_active());
 
-    // Same health does not flash; lower health triggers red damage flash.
     mobs.apply_record(&hostile_record(
         1,
         FamilyOperation::Upsert,
@@ -291,7 +290,6 @@ fn hostile_archetypes_distinguish_profiles_and_trigger_hit_flash_on_health_drop(
     ));
     assert!(mobs.passive(cow_id).unwrap().1.pose.hit_flash_active());
 
-    // Stepping past HIT_FLASH_DURATION clears the flash.
     for _ in 0..4 {
         mobs.step(0.08);
     }
@@ -299,7 +297,6 @@ fn hostile_archetypes_distinguish_profiles_and_trigger_hit_flash_on_health_drop(
     assert!(!mobs.passive(cow_id).unwrap().1.pose.hit_flash_active());
     assert!(HIT_FLASH_DURATION > 0.0);
 
-    // Removal retires the slot cleanly.
     mobs.apply_record(&hostile_record(
         1,
         FamilyOperation::Remove,
@@ -385,7 +382,6 @@ fn projectile_pool_retains_archetype_and_computes_heading_from_position_delta() 
         ProjectileArchetype::Shard
     );
 
-    // State update omits velocity and detail; archetype persists and heading tracks delta.
     projectiles.apply_record(&projectile_record(
         7,
         FamilyOperation::Upsert,
@@ -460,13 +456,11 @@ fn teleport_reset_snaps_immediately_while_normal_updates_interpolate_and_swing_l
     assert!(pose.walk_amplitude > 0.0);
     assert!(pose.limb_swing_angle().abs() > 0.0);
 
-    // Explicit teleport reset skips smoothing and lands on exact target immediately.
     pose.apply_target([100.0, 80.0, -50.0], -PI * 0.5, -0.3, None, true);
     assert_eq!(pose.current_pos, [100.0, 80.0, -50.0]);
     assert!((pose.current_pitch + 0.3).abs() < 1e-5);
     assert_eq!(pose.walk_amplitude, 0.0);
 
-    // Companion pool preserves spawn name across reset state updates.
     let mut companions = CompanionPoolState::default();
     let cid = CompanionId::try_from_bytes(uuid_v4(9)).unwrap();
     companions.apply_record(&companion_record(
@@ -522,7 +516,6 @@ fn name_tags_hover_above_head_and_cull_by_64_block_range_and_dimension() {
         ""
     ));
 
-    // End-to-end PresentationFrame dispatch tracks PlayerView, Terrain dimension, and both tag kinds.
     let mut state = EntityPresentationState::default();
     let session = SessionRecord::try_new(
         header(FamilyOperation::Upsert),
@@ -637,7 +630,6 @@ fn name_tags_hover_above_head_and_cull_by_64_block_range_and_dimension() {
         .unwrap();
     assert!(!dim_render.visible);
 
-    // Non-admitted frame clears all active pools and tags cleanly.
     let closing = SessionRecord::try_new(
         header(FamilyOperation::Upsert),
         SessionPhase::Closing,
@@ -719,7 +711,6 @@ fn velocity_extrapolation_bounds_drift_during_packet_pauses() {
     for _ in 0..20 {
         pose.step(0.05);
     }
-    // 10 blocks/s * MAX_EXTRAPOLATE_SECS (0.12s) = 1.2 blocks cap, never 10 blocks.
     assert!(pose.target_pos[0] <= 1.21);
     assert!(pose.current_pos[0] > 1.0 && pose.current_pos[0] <= 1.21);
 }

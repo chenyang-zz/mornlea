@@ -1,7 +1,6 @@
 use ::client::input::{ContainerToken, CraftingViewToken};
 use domain::ContainerRef;
 
-/// Single source of truth for desktop modal UI state, cursor capture, and world-input gating.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) enum DesktopUiMode {
     #[default]
@@ -20,12 +19,10 @@ pub(crate) enum DesktopUiMode {
 }
 
 impl DesktopUiMode {
-    /// Returns true when world movement, camera look, and world click actions must be blocked.
     pub(crate) fn blocks_world_input(&self) -> bool {
         !matches!(self, Self::Playing)
     }
 
-    /// Returns true when a crafting or external container panel is open.
     pub(crate) fn is_container_screen(&self) -> bool {
         matches!(
             self,
@@ -33,12 +30,10 @@ impl DesktopUiMode {
         )
     }
 
-    /// Returns true when hotbar key selection should be suppressed.
     pub(crate) fn blocks_hud_hotbar(&self) -> bool {
         !matches!(self, Self::Playing)
     }
 
-    /// Resolves pressing Escape: closes active panels/chat, toggles pause while playing.
     pub(crate) fn on_escape(&mut self) -> EscapeOutcome {
         match self {
             Self::Playing => {
@@ -71,7 +66,6 @@ impl DesktopUiMode {
         }
     }
 
-    /// Resolves pressing E: opens inventory while playing, or closes an open container/inventory screen.
     pub(crate) fn on_inventory_toggle(&mut self) -> InventoryToggleOutcome {
         match self {
             Self::Playing => {
@@ -96,7 +90,6 @@ impl DesktopUiMode {
         }
     }
 
-    /// Opens chat when playing; ignored when another modal is active.
     pub(crate) fn open_chat(&mut self) -> bool {
         if matches!(self, Self::Playing) {
             *self = Self::Chat;
@@ -106,28 +99,24 @@ impl DesktopUiMode {
         }
     }
 
-    /// Transitions into server-confirmed workbench mode.
     pub(crate) fn open_workbench(&mut self, token: CraftingViewToken) {
         if !matches!(self, Self::Dead) {
             *self = Self::Workbench { token };
         }
     }
 
-    /// Transitions into server-confirmed chest or furnace mode.
     pub(crate) fn open_container(&mut self, reference: ContainerRef, token: ContainerToken) {
         if !matches!(self, Self::Dead) {
             *self = Self::Container { reference, token };
         }
     }
 
-    /// Clears open container/workbench state when the server closes the view.
     pub(crate) fn on_server_container_closed(&mut self) {
         if matches!(self, Self::Container { .. } | Self::Workbench { .. }) {
             *self = Self::Playing;
         }
     }
 
-    /// Synchronizes player mortality with the death overlay state.
     pub(crate) fn sync_alive(&mut self, alive: bool) {
         if !alive {
             *self = Self::Dead;

@@ -154,7 +154,6 @@ fn entity_specific_hitboxes_match_mob_profiles() {
     use crate::rules::hostile_outcomes::freeze::aabb_distance_with_size;
     use crate::rules::mobs::{BONE_THROWER_PROFILE, COW_PROFILE, NIGHTWALKER_PROFILE};
 
-    // Cow (0.9w x 1.4h): wider than a player (0.45 half-width) and shorter (1.4 height).
     assert!(
         aabb_distance_with_size(
             [0.40, 1.0, 0.0],
@@ -176,7 +175,6 @@ fn entity_specific_hitboxes_match_mob_profiles() {
         .is_none()
     );
 
-    // Nightwalker (0.6w x 1.95h) and BoneThrower (0.6w x 1.99h) extend above 1.8.
     assert!(
         aabb_distance_with_size(
             [0.0, 1.90, 0.0],

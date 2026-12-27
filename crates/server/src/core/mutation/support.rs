@@ -67,7 +67,6 @@ pub(super) fn require_door_support(
     }
 }
 
-/// Enforces full sturdy support beneath both the foot and head cells of a bed.
 pub(super) fn require_bed_support(
     view: &AuthorityReadView<'_>,
     dimension: Dimension,

@@ -134,7 +134,6 @@ pub(crate) fn format_chat_body(body: &ChatBody) -> FormattedChat {
     }
 }
 
-/// Horizon-matching 10-second fade: opaque for 9s, quadratic fade over the final 1s.
 pub(crate) fn line_alpha(age_secs: f32, chat_open: bool) -> f32 {
     if chat_open {
         return 1.0;
@@ -222,7 +221,6 @@ impl ChatLog {
         &self.lines
     }
 
-    /// Returns visible lines ordered from bottom-most (newest shown) to top-most.
     pub(crate) fn visible_bottom_up(
         &self,
         chat_open: bool,

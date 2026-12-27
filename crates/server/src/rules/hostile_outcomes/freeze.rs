@@ -83,7 +83,8 @@ pub(super) fn freeze_with_limits(
                 invariant: "combat actor runtime",
             });
         }
-        let (half_width, body_height) = crate::rules::mobs::actor_hitbox(&view, actor);
+        let hitbox = crate::rules::mobs::actor_hitbox(&view, actor);
+        let (half_width, body_height) = (hitbox.half_width, hitbox.height);
         let prev_combat = runtime.combat;
         let (
             body_identity,

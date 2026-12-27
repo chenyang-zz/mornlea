@@ -34,19 +34,16 @@ fn equip_raise_drops_on_slot_change_and_rises_to_rest_pose() {
     let lowered = vm.pose(true, true, false);
     assert!((lowered.position[1] - (VIEWMODEL_BASE_POS[1] - 0.6)).abs() < 1e-5);
 
-    // Mid-raise is strictly between lowered and rest.
     vm.step(0.05, false, false);
     let mid = vm.pose(true, true, false);
     assert!(mid.position[1] > lowered.position[1]);
     assert!(mid.position[1] < VIEWMODEL_BASE_POS[1]);
 
-    // After full raise it settles at Horizon rest pose.
     vm.step(0.10, false, false);
     vm.step(0.10, false, false);
     let settled = vm.pose(true, true, false);
     assert_eq!(settled.position, VIEWMODEL_BASE_POS);
 
-    // Switching hotbar slot restarts equip raise even if holding same item type.
     vm.observe_held(1, ITEM_STONE);
     assert_eq!(vm.equip_height(), 0.0);
 }
@@ -65,14 +62,12 @@ fn swing_animation_arcs_on_primary_and_repeats_while_mining() {
     assert!(mid.position[0] < rest.position[0]);
     assert!(mid.rotation[0] < rest.rotation[0]);
 
-    // Finishes cleanly when button is not held.
     for _ in 0..5 {
         vm.step(0.08, false, false);
     }
     assert_eq!(vm.swing_progress(), 0.0);
     assert_eq!(vm.pose(true, true, false).position, VIEWMODEL_BASE_POS);
 
-    // Continuous mining keeps swinging past a full cycle.
     vm.step(0.05, true, false);
     assert!(vm.swing_progress() > 0.0);
     for _ in 0..5 {
@@ -98,7 +93,6 @@ fn eating_bob_pulls_food_inward_oscillates_and_resets_on_release() {
     assert!(eat_b.position[0] < rest.position[0]);
     assert!((eat_a.position[1] - eat_b.position[1]).abs() > 1e-3);
 
-    // Releasing eat returns immediately to rest pose.
     vm.step(0.05, false, false);
     assert_eq!(vm.pose(true, true, false).position, VIEWMODEL_BASE_POS);
 }

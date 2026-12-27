@@ -86,29 +86,38 @@ pub(crate) const COW_PROFILE: MobProfile = MobProfile {
     attr_speed: 0.20,
 };
 
-/// Returns `(half_width, height)` for combat and projectile AABB checks.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct ActorHitbox {
+    pub(crate) half_width: f32,
+    pub(crate) height: f32,
+}
+
 pub(crate) fn actor_hitbox(
     view: &crate::core::state::AuthorityReadView<'_>,
     actor: &crate::core::contracts::ActorRecord,
-) -> (f32, f32) {
+) -> ActorHitbox {
     match &actor.body {
-        crate::core::contracts::ActorBody::Player(_) => (
-            crate::rules::combat::PLAYER_HALF_WIDTH,
-            crate::core::actor_motion::actor_body_height(view, actor.key),
-        ),
+        crate::core::contracts::ActorBody::Player(_) => ActorHitbox {
+            half_width: crate::rules::combat::PLAYER_HALF_WIDTH,
+            height: crate::core::actor_motion::actor_body_height(view, actor.key),
+        },
         crate::core::contracts::ActorBody::Hostile(body) => {
             let profile = HostileKind::from_wire(body.kind)
                 .unwrap_or(HostileKind::Nightwalker)
                 .profile();
-            (profile.width * 0.5, profile.height)
+            ActorHitbox {
+                half_width: profile.width * 0.5,
+                height: profile.height,
+            }
         }
-        crate::core::contracts::ActorBody::Passive(_) => {
-            (COW_PROFILE.width * 0.5, COW_PROFILE.height)
-        }
-        crate::core::contracts::ActorBody::Companion(_) => (
-            crate::rules::combat::PLAYER_HALF_WIDTH,
-            crate::core::actor_motion::DEFAULT_BODY_HEIGHT,
-        ),
+        crate::core::contracts::ActorBody::Passive(_) => ActorHitbox {
+            half_width: COW_PROFILE.width * 0.5,
+            height: COW_PROFILE.height,
+        },
+        crate::core::contracts::ActorBody::Companion(_) => ActorHitbox {
+            half_width: crate::rules::combat::PLAYER_HALF_WIDTH,
+            height: crate::core::actor_motion::DEFAULT_BODY_HEIGHT,
+        },
     }
 }
 

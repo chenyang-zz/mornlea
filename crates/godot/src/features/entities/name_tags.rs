@@ -33,8 +33,6 @@ pub(crate) struct NameTagRenderState {
     pub visible: bool,
 }
 
-/// Evaluates visibility for a 3D name tag using Horizon's 64-block squared distance cutoff
-/// and strict dimension matching when the viewer's dimension is known.
 pub(crate) fn is_name_tag_visible(
     anchor_pos: [f32; 3],
     tag_dimension: i64,

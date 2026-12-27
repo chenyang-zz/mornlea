@@ -312,7 +312,6 @@ impl ContainerClickState {
         self.last_left_click = None;
     }
 
-    /// Resolves a mouse button press over a hit-tested container target.
     pub(crate) fn on_mouse_press(
         &mut self,
         target: HitTarget,
@@ -323,7 +322,6 @@ impl ContainerClickState {
     ) -> Option<MenuAction> {
         match target {
             HitTarget::Outside => {
-                // Clicking outside ends any pending double-click chain.
                 self.last_left_click = None;
                 if carried_empty {
                     None
@@ -368,7 +366,6 @@ impl ContainerClickState {
         }
     }
 
-    /// Resolves hotbar swap keys `1..=9` over a hovered slot.
     pub(crate) fn on_hotbar_key(
         &mut self,
         hovered_slot: Option<u8>,
@@ -384,7 +381,6 @@ impl ContainerClickState {
         Some(MenuAction::Swap { slot, hotbar })
     }
 
-    /// Resolves `Q` / `Ctrl+Q` throw over a hovered slot.
     pub(crate) fn on_throw_key(
         &mut self,
         hovered_slot: Option<u8>,

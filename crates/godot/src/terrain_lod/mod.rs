@@ -44,7 +44,6 @@ pub(crate) enum FarTerrainAction {
     Upsert(PendingFarUpsert),
 }
 
-/// Extracts far LOD tile operations from a validated presentation frame.
 pub(crate) fn extract_far_actions(frame: &PresentationFrame) -> Vec<FarTerrainAction> {
     let mut actions = Vec::new();
     let epoch = frame.session_epoch();
@@ -90,7 +89,6 @@ pub(crate) fn extract_far_actions(frame: &PresentationFrame) -> Vec<FarTerrainAc
     actions
 }
 
-/// Pure cache index tracking active far tiles and pending uploads across frames.
 #[derive(Default)]
 pub(crate) struct FarTileBookkeeping {
     active_dimension: Option<Dimension>,
@@ -154,7 +152,6 @@ impl FarTileBookkeeping {
     }
 }
 
-/// Computes the far terrain daylight brightness matching the near terrain night curve.
 pub(crate) fn far_daylight_brightness(daylight: f32) -> f32 {
     let level = if daylight.is_finite() {
         daylight.clamp(0.08, 1.0)
@@ -168,7 +165,6 @@ pub(crate) fn far_daylight_brightness(daylight: f32) -> f32 {
     (level * night_amb * night_expo).clamp(0.04, 1.0)
 }
 
-/// Far LOD terrain renderer owned by `MornleaWorldFeature`.
 pub(crate) struct FarTerrainRenderer {
     root: Option<Gd<Node3D>>,
     material: Option<Gd<StandardMaterial3D>>,
@@ -242,7 +238,7 @@ impl FarTerrainRenderer {
         }
     }
 
-    pub(crate) fn flush_pending(
+    fn flush_pending(
         &mut self,
         bridge: &Gd<MornleaClientBridge>,
         token: CoreTokenValue,

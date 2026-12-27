@@ -6,10 +6,8 @@ use crate::features::desktop_input::wrap_tau;
 
 use super::CameraPose;
 
-/// Maximum third-person camera orbit distance matching Horizon's default 4.0 blocks.
 pub(crate) const THIRD_PERSON_MAX_DISTANCE: f32 = 4.0;
 
-/// Desktop camera perspective modes cycled with F5 (`toggle_camera`).
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub(crate) enum CameraPerspective {
     #[default]
@@ -36,7 +34,6 @@ impl CameraPerspective {
     }
 }
 
-/// Unit look vector in Mornlea/Godot right-handed world space matching `raycast::look_direction`.
 pub(crate) fn look_forward(yaw: f32, pitch: f32) -> [f32; 3] {
     let cos_pitch = f64::from(pitch).cos() as f32;
     [
@@ -46,7 +43,6 @@ pub(crate) fn look_forward(yaw: f32, pitch: f32) -> [f32; 3] {
     ]
 }
 
-/// Orbit ray direction from player eye toward the camera for collision pullback queries.
 pub(crate) fn pullback_direction(
     perspective: CameraPerspective,
     yaw: f32,
@@ -60,7 +56,6 @@ pub(crate) fn pullback_direction(
     }
 }
 
-/// Resolves world-space camera position and Euler rotation for the active perspective and pullback.
 pub(crate) fn resolve_camera_pose(
     eye: [f32; 3],
     yaw: f32,
@@ -94,7 +89,6 @@ pub(crate) fn resolve_camera_pose(
     CameraPose { position, rotation }
 }
 
-/// Pure local-space transform targets for the third-person voxel player rig.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct LocalPlayerRigPose {
     pub root_pitch: f32,
@@ -108,7 +102,6 @@ pub(crate) struct LocalPlayerRigPose {
     pub leg_y: f32,
 }
 
-/// Computes voxel body part offsets and pitch tilts for standing, crouching, and swimming poses.
 pub(crate) fn local_player_pose_layout(pose: PlayerPose, look_pitch: f32) -> LocalPlayerRigPose {
     let clamped_pitch = if look_pitch.is_finite() {
         look_pitch.clamp(-1.4, 1.4)

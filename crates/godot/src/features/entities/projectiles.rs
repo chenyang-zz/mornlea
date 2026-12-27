@@ -32,8 +32,6 @@ impl ProjectileArchetype {
     }
 }
 
-/// Computes a unit quaternion `[x, y, z, w]` aligning local `-Z` forward with `dir`.
-/// Returns identity for zero, tiny, or non-finite directions, and remains pole-safe for vertical flight.
 pub(crate) fn direction_to_quaternion(dir: [f32; 3]) -> [f32; 4] {
     if !dir.iter().all(|v| v.is_finite()) {
         return IDENTITY_QUAT;
@@ -54,7 +52,6 @@ pub(crate) fn direction_to_quaternion(dir: [f32; 3]) -> [f32; 4] {
     [cy * sp, sy * cp, -sy * sp, cy * cp]
 }
 
-/// Rotates a 3D vector by unit quaternion `[x, y, z, w]`.
 #[cfg(test)]
 pub(crate) fn rotate_vec3_by_quat(q: [f32; 4], v: [f32; 3]) -> [f32; 3] {
     let [qx, qy, qz, qw] = q;

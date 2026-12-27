@@ -87,7 +87,6 @@ fn fixed_20hz_cadence_emits_at_50ms_and_caps_lag_spikes() {
         ..RawDeviceState::default()
     };
 
-    // Sub-tick frames accumulate until 50 ms is reached.
     assert!(
         state
             .sample_cadence(0.016, forward, false, |_| InteractionTarget::default())
@@ -107,11 +106,9 @@ fn fixed_20hz_cadence_emits_at_50ms_and_caps_lag_spikes() {
         ClientIntent::PlayerInput(control) if control.movement().move_z == 1
     ));
 
-    // A large frame stall is capped to at most 4 ticks per sample.
     let spike = state.sample_cadence(2.5, forward, false, |_| InteractionTarget::default());
     assert_eq!(spike.actions.len(), 4);
 
-    // A sub-tick quick primary click still fires on the next 20 Hz tick after release.
     let idle = RawDeviceState {
         focused: true,
         ..RawDeviceState::default()
@@ -141,26 +138,22 @@ fn authoritative_reset_and_teleport_resync_look_once_without_clobbering_mouse() 
     let moved_yaw = state.yaw();
     assert!((moved_yaw - wrap_tau(-1.0)).abs() < 1e-6);
 
-    // Normal acknowledged replay does not clobber local mouse look.
     let ack = Correction::try_new(3, CorrectionReason::AcknowledgedReplay).expect("ack");
     let normal = player_view_record(2, [1.0, 64.0, 0.0], 0.25, 0.1, Some(ack));
     state.observe_player_view(&normal);
     assert!((state.yaw() - moved_yaw).abs() < 1e-6);
 
-    // AuthoritativeReset snaps yaw and pitch to confirmed_pose once per stamp.
     let reset = Correction::try_new(3, CorrectionReason::AuthoritativeReset).expect("reset");
     let reset_rec = player_view_record(3, [1.0, 64.0, 0.0], 1.2, -0.3, Some(reset));
     state.observe_player_view(&reset_rec);
     assert!((state.yaw() - 1.2).abs() < 1e-6);
     assert!((state.pitch() + 0.3).abs() < 1e-6);
 
-    // Subsequent frames carrying the same reset stamp keep new mouse motion.
     state.on_mouse_motion(200.0, 0.0);
     let after_move = state.yaw();
     state.observe_player_view(&reset_rec);
     assert!((state.yaw() - after_move).abs() < 1e-6);
 
-    // A large confirmed teleport jump without explicit reset also resyncs look.
     let teleport = player_view_record(4, [50.0, 64.0, 0.0], -0.8, 0.25, None);
     state.observe_player_view(&teleport);
     assert!((state.yaw() + 0.8).abs() < 1e-6);
@@ -185,7 +178,6 @@ fn modal_ui_transitions_close_containers_with_tokens_and_respect_blocking() {
     assert_eq!(mode, DesktopUiMode::Chat);
     assert_eq!(open_chat.capture_cursor, Some(false));
     assert!(open_chat.handled);
-    // Typing E or Enter/T while Chat is open must not be intercepted by global shortcuts.
     assert!(!apply_inventory_key(&mut mode, true).handled);
     assert!(!apply_chat_key(&mut mode).handled);
     assert!(apply_escape_key(&mut mode, true).handled);
@@ -235,7 +227,6 @@ fn ui_blocking_releases_cursor_emits_single_neutral_stop_and_gates_tab_and_drop(
     });
     assert_eq!(active.actions.len(), 1);
 
-    // Entering blocked UI releases cursor and emits one neutral stop immediately.
     let blocked = state.sample_cadence(0.01, moving, true, |_| InteractionTarget::default());
     assert!(blocked.released_cursor);
     assert!(!state.captured());
@@ -245,13 +236,11 @@ fn ui_blocking_releases_cursor_emits_single_neutral_stop_and_gates_tab_and_drop(
         ClientIntent::PlayerInput(c) if c.movement().move_z == 0 && !c.actions().primary
     ));
 
-    // A subsequent blocked sample emits nothing more.
     let still_blocked = state.sample_cadence(TICK_STEP_SECONDS, moving, true, |_| {
         InteractionTarget::default()
     });
     assert!(still_blocked.actions.is_empty());
 
-    // Tab and Q are ignored while blocked, and work while playing.
     assert_eq!(state.toggle_cursor(true, true), None);
     assert!(!state.queue_drop(true));
     assert_eq!(state.set_ui_blocked(false, true), Some(true));
@@ -279,7 +268,6 @@ fn ui_blocking_releases_cursor_emits_single_neutral_stop_and_gates_tab_and_drop(
 fn secondary_interaction_follows_deterministic_priority_and_never_eats_non_food() {
     let l = look();
 
-    // 1. Containers take priority over held blocks/food when not sneaking; sneaking places instead.
     for block_id in [CHEST, FURNACE, WORKBENCH] {
         let open = resolve_secondary_use(&SecondaryUseContext {
             look: l,
@@ -310,7 +298,6 @@ fn secondary_interaction_follows_deterministic_priority_and_never_eats_non_food(
         );
     }
 
-    // 2. Doors and 3. Beds.
     for block_id in [DOOR_LOWER_SOUTH_CLOSED, DOOR_UPPER] {
         let toggle = resolve_secondary_use(&SecondaryUseContext {
             look: l,
@@ -338,7 +325,6 @@ fn secondary_interaction_follows_deterministic_priority_and_never_eats_non_food(
         SecondaryUseOutcome::Intent(ClientIntent::SleepBed(l))
     );
 
-    // 4. Hoes till dirt and grass.
     for (hoe, block) in [(ITEM_STONE_HOE, DIRT), (ITEM_IRON_HOE, GRASS)] {
         let till = resolve_secondary_use(&SecondaryUseContext {
             look: l,
@@ -351,7 +337,6 @@ fn secondary_interaction_follows_deterministic_priority_and_never_eats_non_food(
         assert_eq!(till, SecondaryUseOutcome::Intent(ClientIntent::TillSoil(l)));
     }
 
-    // 5. Bone meal on crops and saplings.
     for block in [WHEAT_FIRST, CARROT_FIRST, SAPLING] {
         let meal = resolve_secondary_use(&SecondaryUseContext {
             look: l,
@@ -364,7 +349,6 @@ fn secondary_interaction_follows_deterministic_priority_and_never_eats_non_food(
         assert_eq!(meal, SecondaryUseOutcome::Intent(ClientIntent::BoneMeal(l)));
     }
 
-    // 6. Buckets collect water source and place water against solid target.
     let collect = resolve_secondary_use(&SecondaryUseContext {
         look: l,
         sneaking: false,
@@ -394,7 +378,6 @@ fn secondary_interaction_follows_deterministic_priority_and_never_eats_non_food(
         SecondaryUseOutcome::Intent(ClientIntent::PlaceWater(l))
     );
 
-    // 7. Placeables including torch, door, bed, seeds, sapling, and potato/carrot on farmland only.
     for item in [
         ITEM_STONE,
         ITEM_TORCH,
@@ -442,7 +425,6 @@ fn secondary_interaction_follows_deterministic_priority_and_never_eats_non_food(
         assert_eq!(eaten, SecondaryUseOutcome::StartEating);
     }
 
-    // 8. Armor equips on secondary use.
     for armor in [
         ITEM_IRON_HELMET,
         ITEM_IRON_CHESTPLATE,
@@ -463,7 +445,6 @@ fn secondary_interaction_follows_deterministic_priority_and_never_eats_non_food(
         );
     }
 
-    // 9. Edible food eats only when hunger < 20; non-food never triggers eating.
     for food in [
         ITEM_BREAD,
         ITEM_COOKED_BEEF,
@@ -539,7 +520,6 @@ fn held_secondary_respects_four_tick_repeat_and_blocks_spurious_eating() {
         ]
     );
 
-    // Holding bread while hungry sets eating continuously until released.
     state.observe_inventory(1, stack(ITEM_BREAD));
     let _ = state.sample_cadence(
         TICK_STEP_SECONDS,

@@ -363,7 +363,6 @@ fn wire_toggle_door_and_sleep_bed_settle_through_authority_tick() {
         }
     );
 
-    // Second player attempting to sleep in the same occupied bed cell is rejected cleanly.
     state
         .submit(
             bob,

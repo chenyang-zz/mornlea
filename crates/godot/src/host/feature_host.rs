@@ -287,6 +287,10 @@ impl MornleaFeatureHost {
                         .any(|f| f.starts_with("terrain@"))
                 })
         });
+        self.has_far_terrain = self
+            .instances
+            .iter()
+            .any(|(_, inst)| matches!(inst, MountedFeature::World(_)));
         self.has_generic_typed = self
             .instances
             .iter()
@@ -388,10 +392,6 @@ impl MornleaFeatureHost {
         }
         self.debug_overlay_open = !self.debug_overlay_open;
         self.debug_overlay_open
-    }
-
-    pub(crate) fn set_far_terrain_enabled(&mut self, enabled: bool) {
-        self.has_far_terrain = enabled;
     }
 
     pub(crate) fn terrain_stats(&self) -> Option<&RustTerrainReport> {

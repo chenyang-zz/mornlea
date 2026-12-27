@@ -5,7 +5,6 @@ use godot::prelude::*;
 
 use crate::abi::boundary::CoreTokenValue;
 use crate::bridge::MornleaClientBridge;
-use crate::host::feature_host::MornleaFeatureHost;
 use crate::terrain_bridge::TerrainInputs;
 use crate::terrain_lod::FarTerrainRenderer;
 
@@ -167,8 +166,6 @@ pub(crate) struct MornleaWorldFeature {
     weather: WeatherRenderer,
     particles: ParticleRenderer,
     terrain_lod: FarTerrainRenderer,
-    cached_session: Option<(CoreTokenValue, SessionEpoch)>,
-    far_terrain_pending_enable: bool,
     epoch: i64,
     active: bool,
     #[base]
@@ -185,8 +182,6 @@ impl INode for MornleaWorldFeature {
             weather: WeatherRenderer::default(),
             particles: ParticleRenderer::default(),
             terrain_lod: FarTerrainRenderer::default(),
-            cached_session: None,
-            far_terrain_pending_enable: false,
             epoch: 0,
             active: false,
             base,
@@ -203,13 +198,6 @@ impl INode for MornleaWorldFeature {
         if !self.active {
             return;
         }
-        // MornleaFeatureHost is unborrowed during child _process ticks, so enabling
-        // far terrain and reading session handles here avoids re-entrant Gd borrows.
-        if self.far_terrain_pending_enable {
-            self.sync_host_far_terrain();
-        }
-        self.refresh_session_and_flush_lod();
-
         let dt = delta as f32;
         let thunder_flash = self.weather.step(dt);
         self.particles.step(dt);
@@ -263,13 +251,6 @@ impl MornleaWorldFeature {
     fn deactivate_feature(&mut self) {
         self.deactivate();
     }
-
-    #[func]
-    fn sync_host_far_terrain_deferred(&mut self) {
-        if self.active && self.far_terrain_pending_enable {
-            self.sync_host_far_terrain();
-        }
-    }
 }
 
 impl MornleaWorldFeature {
@@ -321,33 +302,21 @@ impl MornleaWorldFeature {
         self.weather.mount(&mut base);
         self.particles.mount(&mut base);
         self.terrain_lod.mount(&mut base);
-        self.cached_session = None;
-        self.far_terrain_pending_enable = true;
-        self.base_mut()
-            .call_deferred("sync_host_far_terrain_deferred", &[]);
         Ok(())
     }
 
     pub(crate) fn reset(&mut self, epoch: i64) {
         self.epoch = epoch;
-        self.cached_session = None;
         self.weather.reset();
         self.particles.reset();
         self.terrain_lod.reset();
         if let Some(environment) = self.environment.as_mut() {
             environment.bind_mut().reset();
         }
-        if self.active {
-            self.far_terrain_pending_enable = true;
-            self.base_mut()
-                .call_deferred("sync_host_far_terrain_deferred", &[]);
-        }
     }
 
     pub(crate) fn deactivate(&mut self) {
         self.active = false;
-        self.far_terrain_pending_enable = false;
-        self.cached_session = None;
         self.weather.deactivate();
         self.particles.deactivate();
         self.terrain_lod.deactivate();
@@ -363,7 +332,12 @@ impl MornleaWorldFeature {
         self.epoch = 0;
     }
 
-    pub(crate) fn apply_frame(&mut self, frame: &PresentationFrame) -> Result<(), String> {
+    pub(crate) fn apply_frame(
+        &mut self,
+        frame: &PresentationFrame,
+        token: CoreTokenValue,
+        epoch: SessionEpoch,
+    ) -> Result<(), String> {
         let Some(environment) = self.environment.as_mut() else {
             return Err("the environment presentation is missing".to_string());
         };
@@ -376,38 +350,7 @@ impl MornleaWorldFeature {
         self.particles.apply_frame(frame);
         self.terrain_lod.set_daylight(daylight);
         self.terrain_lod
-            .apply_frame(frame, self.bridge.as_ref(), self.cached_session);
+            .apply_frame(frame, self.bridge.as_ref(), Some((token, epoch)));
         Ok(())
-    }
-
-    fn sync_host_far_terrain(&mut self) {
-        let Some(mut host) = self
-            .base()
-            .get_parent()
-            .and_then(|parent| parent.try_cast::<MornleaFeatureHost>().ok())
-        else {
-            return;
-        };
-        host.bind_mut().set_far_terrain_enabled(true);
-        self.far_terrain_pending_enable = false;
-        if let Some((_, token, epoch)) = host.bind().session_handles() {
-            self.cached_session = Some((token, epoch));
-        }
-    }
-
-    fn refresh_session_and_flush_lod(&mut self) {
-        let Some(host) = self
-            .base()
-            .get_parent()
-            .and_then(|parent| parent.try_cast::<MornleaFeatureHost>().ok())
-        else {
-            return;
-        };
-        let Some((bridge, token, epoch)) = host.bind().session_handles() else {
-            self.cached_session = None;
-            return;
-        };
-        self.cached_session = Some((token, epoch));
-        self.terrain_lod.flush_pending(&bridge, token, epoch);
     }
 }

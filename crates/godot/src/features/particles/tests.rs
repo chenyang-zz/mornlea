@@ -113,7 +113,6 @@ fn particle_pool_spawns_from_frame_events_dedups_and_expires() {
         DEBRIS_BURST_COUNT + SPLASH_BURST_COUNT + SPARK_BURST_COUNT
     );
 
-    // Repeating the same frame or persisting the same Broken target must not re-spawn debris.
     pool.ingest_frame(&f1);
     assert_eq!(
         pool.len(),

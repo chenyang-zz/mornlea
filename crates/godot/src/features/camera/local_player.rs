@@ -26,7 +26,6 @@ fn make_box_part(name: &str, size: Vector3, color: Color) -> Gd<MeshInstance3D> 
     instance
 }
 
-/// Lightweight procedural voxel humanoid node visible only in third-person camera modes.
 #[derive(Default)]
 pub(crate) struct LocalPlayerMeshNode {
     root: Option<Gd<Node3D>>,

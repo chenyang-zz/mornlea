@@ -1,5 +1,3 @@
-//! Server slash commands parsed and validated at the chat ingress boundary.
-
 use domain::items::{
     ITEM_ARROW, ITEM_BED, ITEM_BONE, ITEM_BONE_MEAL, ITEM_BOW, ITEM_BREAD, ITEM_BRICK, ITEM_CARROT,
     ITEM_CHEST, ITEM_CLAY, ITEM_COAL, ITEM_COBBLESTONE, ITEM_COOKED_BEEF, ITEM_DIRT, ITEM_DOOR,

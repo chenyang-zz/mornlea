@@ -24,7 +24,6 @@ pub(crate) enum PrecipitationKind {
     Snow,
 }
 
-/// Classifies active precipitation from weather, season, and local temperature.
 pub(crate) fn classify_precipitation(
     weather: Weather,
     season: Season,
@@ -284,7 +283,6 @@ impl WeatherSimulation {
     }
 }
 
-/// CPU-driven `MultiMeshInstance3D` precipitation overlay owned by `MornleaWorldFeature`.
 pub(crate) struct WeatherRenderer {
     sim: WeatherSimulation,
     node: Option<Gd<MultiMeshInstance3D>>,

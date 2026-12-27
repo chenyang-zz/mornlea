@@ -49,8 +49,6 @@ pub(super) fn nightwalker_rotten_flesh_count(seed: i64, world_time: u64, id: u64
     (hash % 3) as u8
 }
 
-/// Deterministic 2.5% rare crop roll on player-killed Nightwalkers so both
-/// potatoes and carrots are obtainable in survival without worldgen farms.
 pub(super) fn nightwalker_rare_crop(seed: i64, world_time: u64, id: u64) -> Option<u16> {
     let mut hash = splitmix64((seed as u64) ^ NIGHTWALKER_RARE_SALT);
     hash = splitmix64(hash ^ world_time);

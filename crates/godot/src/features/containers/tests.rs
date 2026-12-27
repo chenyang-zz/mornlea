@@ -92,7 +92,6 @@ fn all_four_layouts_match_server_slot_counts_indices_and_bounds() {
         }
         assert!(seen.into_iter().all(|v| v));
 
-        // Verify hotbar slots match server MenuKind::hotbar_menu_slot exactly.
         let expected_first_hotbar = match kind {
             ScreenKind::Inventory => 36,
             ScreenKind::Workbench => 37,
@@ -108,7 +107,6 @@ fn all_four_layouts_match_server_slot_counts_indices_and_bounds() {
             assert_eq!(usize::from(entry.slot), expected_first_hotbar + hb);
         }
 
-        // Verify outside hit-testing.
         assert_eq!(
             layout.hit_test(layout.origin_x - 1.0, layout.origin_y + 10.0),
             HitTarget::Outside
@@ -122,7 +120,6 @@ fn all_four_layouts_match_server_slot_counts_indices_and_bounds() {
 fn click_state_resolves_pickup_quick_move_double_click_throw_and_hotbar_swap() {
     let mut clicks = ContainerClickState::default();
 
-    // Left-click pickup, then double left-click within 250ms triggers PickupAll.
     assert_eq!(
         clicks.on_mouse_press(
             HitTarget::Slot(10),
@@ -146,7 +143,6 @@ fn click_state_resolves_pickup_quick_move_double_click_throw_and_hotbar_swap() {
         ),
         Some(MenuAction::PickupAll { slot: 10 })
     );
-    // Third click starts a fresh single click.
     assert_eq!(
         clicks.on_mouse_press(
             HitTarget::Slot(10),
@@ -160,7 +156,6 @@ fn click_state_resolves_pickup_quick_move_double_click_throw_and_hotbar_swap() {
             primary: true
         })
     );
-    // Over 250ms is not a double-click.
     assert_eq!(
         clicks.on_mouse_press(
             HitTarget::Slot(10),
@@ -175,7 +170,6 @@ fn click_state_resolves_pickup_quick_move_double_click_throw_and_hotbar_swap() {
         })
     );
 
-    // Outside click breaks double-click chain and throws carried stack when non-empty.
     assert_eq!(
         clicks.on_mouse_press(
             HitTarget::Outside,
@@ -201,7 +195,6 @@ fn click_state_resolves_pickup_quick_move_double_click_throw_and_hotbar_swap() {
         None
     );
 
-    // Right-click over slot and Shift+Left quick move.
     assert_eq!(
         clicks.on_mouse_press(
             HitTarget::Slot(5),
@@ -220,7 +213,6 @@ fn click_state_resolves_pickup_quick_move_double_click_throw_and_hotbar_swap() {
         Some(MenuAction::QuickMove { slot: 5 })
     );
 
-    // Hotbar swap 1..9 and Q throw require empty cursor.
     assert_eq!(clicks.on_hotbar_key(Some(12), 3, false), None);
     assert_eq!(
         clicks.on_hotbar_key(Some(12), 3, true),
@@ -368,11 +360,9 @@ fn state_ingests_all_six_inventory_ui_variants_and_emits_host_mode_syncs() {
         ingot
     );
 
-    // Duplicate frame index is deduplicated.
     let dup = state.apply_frame(&frame1);
     assert!(!dup.changed && !dup.rejected && dup.syncs.is_empty());
 
-    // Open chest, then furnace, then close and reject.
     let chest_ref = container_ref(ContainerKind::Chest);
     let chest_token =
         ContainerToken::try_new(epoch(), chest_ref, ConfirmedRevision::new(2)).unwrap();
@@ -492,7 +482,6 @@ fn state_ingests_all_six_inventory_ui_variants_and_emits_host_mode_syncs() {
     assert_eq!(state.last_rejection(), Some(rejection));
     assert_eq!(state.furnace(), None);
 
-    // Personal crafting close action attaches the Personal crafting token when carried/grid items exist.
     let personal_token =
         CraftingViewToken::try_new(epoch(), ConfirmedRevision::new(5), CraftingSize::Personal)
             .unwrap();

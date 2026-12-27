@@ -141,7 +141,6 @@ fn chat_log_enforces_32_line_bound_dedup_fade_and_scroll() {
     assert_eq!(log.lines().front().unwrap().event_id, 6);
     assert_eq!(log.lines().back().unwrap().event_id, 37);
 
-    // Fade curve: opaque through 9s, fading between 9..10s, zero at 10s when closed.
     assert_eq!(line_alpha(0.0, false), 1.0);
     assert_eq!(line_alpha(8.9, false), 1.0);
     let mid = line_alpha(9.5, false);
@@ -149,12 +148,10 @@ fn chat_log_enforces_32_line_bound_dedup_fade_and_scroll() {
     assert_eq!(line_alpha(CHAT_FADE_SECS, false), 0.0);
     assert_eq!(line_alpha(CHAT_FADE_SECS + 5.0, true), 1.0);
 
-    // Aging hides lines when closed, keeps them visible when open.
     log.tick(CHAT_FADE_SECS + 1.0);
     assert!(log.visible_bottom_up(false, 10).is_empty());
     assert_eq!(log.visible_bottom_up(true, 10).len(), 10);
 
-    // Scroll shifts the visible window up and clamps at bounds.
     log.scroll_by(2, 10);
     assert_eq!(log.scroll(), 2);
     let scrolled = log.visible_bottom_up(true, 10);
@@ -188,7 +185,6 @@ fn chat_input_supports_utf8_editing_sent_history_recall_and_canonical_submit() {
     let second = input.submit().unwrap();
     assert_eq!(second.text().as_str(), "@Nova follow");
 
-    // Draft preservation across Up/Down history recall.
     for ch in "draft".chars() {
         input.insert_char(ch);
     }
@@ -203,7 +199,6 @@ fn chat_input_supports_utf8_editing_sent_history_recall_and_canonical_submit() {
     assert_eq!(input.text(), "draft");
     assert!(!input.recall_newer());
 
-    // Cancel clears draft without wiping sent history.
     input.cancel();
     assert_eq!(input.text(), "");
     assert_eq!(input.sent_history().len(), 2);

@@ -20,7 +20,6 @@ pub(crate) fn transition_label(transition: Option<LifecycleTransition>) -> &'sta
     }
 }
 
-/// Pure desktop lifecycle state tracking monotonic generations and invalidations.
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub(crate) struct DesktopLifecycleState {
     active: bool,
@@ -79,7 +78,6 @@ impl DesktopLifecycleState {
                 continue;
             };
             for record in records {
-                // Enforce monotonic generation ordering; ignore stale records.
                 if record.generation() < self.generation {
                     continue;
                 }
@@ -107,7 +105,6 @@ impl DesktopLifecycleState {
         }
     }
 
-    /// Returns true once when a window close request should disconnect and quit.
     pub(crate) fn on_close_request(&mut self) -> bool {
         if !self.active || self.close_requested {
             return false;
@@ -116,7 +113,6 @@ impl DesktopLifecycleState {
         true
     }
 
-    /// Returns true when losing application focus should pause active gameplay.
     pub(crate) fn should_pause_on_focus_out(&self, admitted: bool, mode: &DesktopUiMode) -> bool {
         self.active && admitted && !self.close_requested && *mode == DesktopUiMode::Playing
     }
@@ -379,7 +375,6 @@ mod tests {
         assert_eq!(state.invalidation_count(), 1);
         assert_eq!(state.invalidated_resources(), 3);
 
-        // Stale lower-generation record must not regress generation or counters.
         let stale = frame(1, vec![record(1, LifecycleTransition::Close, vec![])]);
         state.apply_frame(&stale);
         assert_eq!(state.generation(), 2);
@@ -388,7 +383,6 @@ mod tests {
             Some(LifecycleTransition::Invalidate)
         );
 
-        // Close request fires once idempotently and blocks subsequent focus-out pauses.
         assert!(state.on_close_request());
         assert!(!state.on_close_request());
         assert!(!state.should_pause_on_focus_out(true, &DesktopUiMode::Playing));

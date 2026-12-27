@@ -118,7 +118,7 @@ impl MornleaFeatureHost {
             if let Some(ref dict) = generic_frame {
                 instance.apply_generic_typed_frame(dict);
             }
-            if let Err(err) = instance.apply_frame(&frame)
+            if let Err(err) = instance.apply_frame(&frame, token, epoch)
                 && apply_failure.is_empty()
             {
                 apply_failure = format!("apply_rust_frame:{err}");

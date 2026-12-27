@@ -145,7 +145,6 @@ fn voice_allocator_and_linear_attenuation_enforce_pool_and_distance_bounds() {
         assert_eq!(slot, expected);
         playing[slot] = true;
     }
-    // Pool full: steals oldest voice (slot 0), then slot 1.
     assert_eq!(alloc.allocate(playing), 0);
     assert_eq!(alloc.allocate(playing), 1);
 
@@ -167,7 +166,6 @@ fn audio_frame_tracker_synthesizes_local_mining_break_and_damage_cues_without_du
     assert_eq!(cmds1.len(), 1);
     assert_eq!(cmds1[0].effect, SoundEffect::UiClick);
 
-    // Mining break + health drop produce local CueId(1) and CueId(3) alongside server cues.
     let target = BlockPos::new(5, 64, 6);
     let f2 = make_frame(
         2,
@@ -188,11 +186,9 @@ fn audio_frame_tracker_synthesizes_local_mining_break_and_damage_cues_without_du
     assert_eq!(cmds2[1].position, Some([5.5, 64.5, 6.5]));
     assert_eq!(cmds2[2].position, None);
 
-    // Persisting Broken on the same block and steady health must not re-fire local cues.
     let f3 = make_frame(3, MiningFeedback::Broken { target }, 17, vec![]);
     assert!(tracker.ingest_frame(&f3).is_empty());
 
-    // Server-provided CueId(3) prevents duplicate local DamageThud when health drops again.
     let f4 = make_frame(4, MiningFeedback::Idle, 14, vec![cue_record(3, None)]);
     let cmds4 = tracker.ingest_frame(&f4);
     assert_eq!(cmds4.len(), 1);

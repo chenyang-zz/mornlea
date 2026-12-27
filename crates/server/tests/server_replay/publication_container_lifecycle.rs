@@ -344,9 +344,6 @@ fn invalid_prepared_view_closes_without_any_prior_container_mirror() {
 #[test]
 fn out_of_range_close_uses_pose_eye_height_and_drops_carried_overflow() {
     let (mut state, owner, other, reference, _) = opened(ContainerKind::Chest);
-    // Stand on a stone shelf at y=59.0 directly below the chest at (0, 66, -1):
-    // chest center is (0.5, 66.5, -0.5); standing eye is 60.62 (distance 5.88 <= 6.0),
-    // while crouching eye is 60.27 (distance 6.23 > 6.0 -> invalidates!).
     let mut front = ground_chunk();
     chest_in_chunk(
         &mut front,

@@ -17,7 +17,6 @@ use domain::{BlockPos, LookAngles, PlacementIntent};
 
 use crate::host::ui_mode::{DesktopUiMode, EscapeOutcome, InventoryToggleOutcome};
 
-/// Vanilla and Horizon repeat interval in 20 Hz ticks while holding secondary use.
 pub(crate) const RIGHT_CLICK_REPEAT_TICKS: u8 = 4;
 const MAX_QUEUED_SECONDARY_CLICKS: u8 = 8;
 
@@ -109,8 +108,6 @@ pub(crate) const fn is_placeable_item(item_id: u16, target_block_id: u16) -> boo
     }
 }
 
-/// Resolves one secondary-use action in deterministic priority order.
-/// Never enters eating when a block or tool interaction matches or the held item is not food.
 pub(crate) fn resolve_secondary_use(ctx: &SecondaryUseContext) -> SecondaryUseOutcome {
     let target_block = ctx.target.block;
     if !ctx.sneaking
@@ -167,7 +164,6 @@ pub(crate) fn resolve_secondary_use(ctx: &SecondaryUseContext) -> SecondaryUseOu
     SecondaryUseOutcome::Pass
 }
 
-/// Tracks queued secondary clicks, 4-tick held repeat delay, and continuous eating state.
 #[derive(Debug)]
 pub(crate) struct SecondaryUseTracker {
     selected_slot: u8,
@@ -330,7 +326,6 @@ fn close_workbench_action(token: CraftingViewToken) -> InputAction {
     }
 }
 
-/// Applies an Escape press to the host UI mode and returns cursor and close effects.
 pub(crate) fn apply_escape_key(mode: &mut DesktopUiMode, focused: bool) -> ModalTransition {
     match mode.on_escape() {
         EscapeOutcome::OpenedPause | EscapeOutcome::Ignored => {
@@ -348,7 +343,6 @@ pub(crate) fn apply_escape_key(mode: &mut DesktopUiMode, focused: bool) -> Modal
     }
 }
 
-/// Applies an Inventory (E) press; leaves the event unhandled when Chat/Pause/Dead ignores it.
 pub(crate) fn apply_inventory_key(mode: &mut DesktopUiMode, focused: bool) -> ModalTransition {
     match mode.on_inventory_toggle() {
         InventoryToggleOutcome::OpenedInventory => ModalTransition::handled(Some(false), None),
@@ -365,7 +359,6 @@ pub(crate) fn apply_inventory_key(mode: &mut DesktopUiMode, focused: bool) -> Mo
     }
 }
 
-/// Applies a Chat (Enter/T) press; leaves the event unhandled when already in Chat or another modal.
 pub(crate) fn apply_chat_key(mode: &mut DesktopUiMode) -> ModalTransition {
     if mode.open_chat() {
         ModalTransition::handled(Some(false), None)

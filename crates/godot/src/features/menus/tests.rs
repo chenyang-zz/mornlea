@@ -202,7 +202,6 @@ fn prompt_and_task_state_shows_clears_and_expires_terminal_tasks() {
         state.task().unwrap().summary(),
         "Nova: chop oak · In progress"
     );
-    // Active tasks never expire on tick.
     assert!(!state.tick(30.0));
     assert!(state.task().is_some());
 

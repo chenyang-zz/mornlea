@@ -24,14 +24,12 @@ impl Default for SkyAtmosphere {
     }
 }
 
-/// Computes display time in `[0, 24000)` without overflowing `u64::MAX`.
 pub(crate) fn display_time_ticks(world_time_ticks: u64, day_phase_offset: u16) -> u16 {
     let base = world_time_ticks % DAY_TICKS;
     let offset = u64::from(day_phase_offset) % DAY_TICKS;
     ((base + offset) % DAY_TICKS) as u16
 }
 
-/// Computes sky, fog, sun angle, ambient energy, and shader daylight for one world state.
 pub(crate) fn compute_atmosphere(
     display_time: u16,
     weather: Weather,
@@ -40,8 +38,6 @@ pub(crate) fn compute_atmosphere(
 ) -> SkyAtmosphere {
     let wrapped = display_time % (DAY_TICKS as u16);
     let sun_angle = (f32::from(wrapped) / (DAY_TICKS as f32)) * TAU;
-    // Tick 0 is sunrise (sin = 0), 6000 is solar noon (sin = 1), 12000 is dusk (sin = 0),
-    // and 18000 is midnight (sin = -1).
     let sun_elevation = sun_angle.sin();
     let flash = if thunder_flash.is_finite() {
         thunder_flash.clamp(0.0, 1.0)
@@ -49,7 +45,6 @@ pub(crate) fn compute_atmosphere(
         0.0
     };
 
-    // Smooth day curve: 0.0 at midnight (-0.28 and below), 1.0 above elevation +0.35.
     let day_factor = smoothstep(-0.28, 0.35, sun_elevation);
     let weather_light = match weather {
         Weather::Clear => 1.0,
@@ -64,7 +59,6 @@ pub(crate) fn compute_atmosphere(
     };
     let daylight = (raw_daylight + flash_light).clamp(MIN_DAYLIGHT, MAX_DAYLIGHT);
 
-    // Warm horizon glow around sunrise and sunset, damped by overcast weather.
     let twilight_band = (1.0 - (sun_elevation.abs() / 0.36).min(1.0)).powi(2);
     let twilight = twilight_band
         * match weather {

@@ -45,7 +45,6 @@ impl DecodedFarMesh {
     }
 }
 
-/// Returns the directional face lighting multiplier matching Horizon and Mornlea shading.
 pub(crate) fn face_shade_factor(face: LodFace, raw_shade: u8) -> f32 {
     if raw_shade != 0 {
         f32::from(raw_shade) / 255.0
@@ -58,7 +57,6 @@ pub(crate) fn face_shade_factor(face: LodFace, raw_shade: u8) -> f32 {
     }
 }
 
-/// Deterministic RGB tint table for Mornlea block IDs, with a hash fallback for unknown IDs.
 pub(crate) fn block_tint_rgb(material: u16) -> [f32; 3] {
     match material {
         blocks::GRASS | blocks::SHORT_GRASS => [0.43, 0.66, 0.30],
@@ -105,12 +103,10 @@ pub(crate) fn block_tint_rgb(material: u16) -> [f32; 3] {
     }
 }
 
-/// Decodes native `LodQuad` slices into tile-local flat-shaded vertex-colored mesh arrays.
 pub(crate) fn decode_lod_quads(tile: TilePos, quads: &[LodQuad]) -> DecodedFarMesh {
     decode_far_quads(tile, quads.iter().map(FarQuad::from))
 }
 
-/// Decodes arbitrary `FarQuad` iterators into Godot CW-wound triangles relative to `tile`.
 pub(crate) fn decode_far_quads(
     tile: TilePos,
     quads: impl IntoIterator<Item = FarQuad>,

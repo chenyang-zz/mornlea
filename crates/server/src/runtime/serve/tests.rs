@@ -122,7 +122,6 @@ fn sustained_overload_tracks_dropped_ticks_and_max_tick_duration() {
         Duration::from_millis(75),
         Duration::from_millis(60),
     ];
-    // Arm scheduler first, then advance to the first due instant.
     let scheduler = HostTickScheduler::new(clock.clone());
     clock.advance(TICK_PERIOD);
     let metrics = run_paced_loop(
@@ -158,7 +157,6 @@ fn max_ticks_boundary_stops_before_catch_up_when_due_is_two() {
             match phase.get() {
                 0 => sched.clock_mut().advance(TICK_PERIOD),
                 1 => sched.clock_mut().advance(TICK_PERIOD),
-                // Third tick arrives 4 periods late (due == 2), hitting cap after due tick.
                 2 => sched.clock_mut().advance(TICK_PERIOD * 4),
                 _ => {}
             }

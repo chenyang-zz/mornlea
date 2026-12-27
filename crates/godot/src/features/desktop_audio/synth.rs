@@ -63,7 +63,6 @@ impl SoundEffect {
     }
 }
 
-/// Deterministic 22050 Hz mono 16-bit PCM synthesizer for all registered cues and bubble pop.
 pub(crate) fn synthesize_pcm(effect: SoundEffect) -> Vec<i16> {
     let sr = SAMPLE_RATE as f32;
     let duration_sec = match effect {
@@ -170,7 +169,6 @@ pub(crate) fn synthesize_pcm(effect: SoundEffect) -> Vec<i16> {
     samples
 }
 
-/// Encodes signed 16-bit mono PCM samples into little-endian bytes for `AudioStreamWav`.
 pub(crate) fn pcm_to_le_bytes(samples: &[i16]) -> Vec<u8> {
     let mut bytes = Vec::with_capacity(samples.len() * 2);
     for &sample in samples {
@@ -179,7 +177,6 @@ pub(crate) fn pcm_to_le_bytes(samples: &[i16]) -> Vec<u8> {
     bytes
 }
 
-/// Computes Horizon-style linear distance attenuation for spatial sounds.
 pub(crate) fn linear_attenuation_gain(
     listener: [f32; 3],
     source: [f32; 3],
@@ -205,7 +202,6 @@ pub(crate) fn linear_attenuation_gain(
     (base_gain * falloff).clamp(0.0, 2.0)
 }
 
-/// Converts a linear gain factor into Godot decibels.
 pub(crate) fn linear_to_db(gain: f32) -> f32 {
     if !gain.is_finite() || gain <= 1e-4 {
         return -80.0;
@@ -213,7 +209,6 @@ pub(crate) fn linear_to_db(gain: f32) -> f32 {
     (20.0 * gain.clamp(1e-4, 2.0).log10()).clamp(-80.0, 6.0)
 }
 
-/// Fixed-size voice pool allocator: prefers idle voices, steals oldest active voice when full.
 #[derive(Clone, Debug)]
 pub(crate) struct VoiceAllocator<const N: usize> {
     stamps: [u64; N],
@@ -264,7 +259,6 @@ pub(crate) struct PlaybackCommand {
     pub(crate) pitch: f32,
 }
 
-/// Extracts server cues and synthesizes local mining-break and damage cues from frames.
 #[derive(Default)]
 pub(crate) struct AudioFrameTracker {
     last_frame_index: Option<u64>,

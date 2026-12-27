@@ -179,7 +179,6 @@ impl DesktopInputState {
         None
     }
 
-    /// Resyncs local look angles on authoritative resets, respawn, or large confirmed jumps.
     pub(crate) fn observe_player_view(&mut self, record: &PlayerViewRecord) {
         let confirmed = record.confirmed_pose();
         let rev = record.header().revision().get();

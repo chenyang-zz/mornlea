@@ -15,13 +15,9 @@ use godot::prelude::*;
 
 use visuals::{HeldItemShape, item_visual, load_atlas_bytes, load_layer_texture};
 
-/// Horizon right-hand base rest offset in camera-local coordinates.
 pub(crate) const VIEWMODEL_BASE_POS: [f32; 3] = [0.56, -0.52, -0.72];
-/// Equip raise rate (0.4 per 50 ms tick = 8.0 / s, matching Horizon `HandHeights`).
 pub(crate) const EQUIP_RAISE_SPEED: f32 = 8.0;
-/// Swing duration (6 ticks at 20 Hz = 0.30 s, matching Horizon `SwingAnimation::DEFAULT`).
 pub(crate) const SWING_DURATION_SECONDS: f32 = 0.30;
-/// Full eating cycle duration (32 ticks at 20 Hz = 1.60 s).
 pub(crate) const EAT_CYCLE_SECONDS: f32 = 1.60;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -31,7 +27,6 @@ pub(crate) struct ViewmodelPose {
     pub rotation: [f32; 3],
 }
 
-/// Pure first-person held-item animation state machine matching Horizon's pose formulas.
 #[derive(Clone, Debug)]
 pub(crate) struct ViewmodelState {
     selected_slot: Option<u8>,
@@ -76,7 +71,6 @@ impl ViewmodelState {
         *self = Self::default();
     }
 
-    /// Updates held slot/item and triggers the equip raise animation whenever either changes.
     pub(crate) fn observe_held(&mut self, slot: u8, item: u16) {
         let changed = self.selected_slot != Some(slot) || self.held_item != item;
         self.selected_slot = Some(slot);
@@ -92,7 +86,6 @@ impl ViewmodelState {
         }
     }
 
-    /// Starts or restarts a hand swing when idle or past its midpoint (Horizon `start_if_able`).
     pub(crate) fn trigger_swing(&mut self) {
         if self.held_item == ITEM_NONE {
             return;
@@ -103,7 +96,6 @@ impl ViewmodelState {
         }
     }
 
-    /// Advances equip raise, swing arc, and eating bob by `delta_seconds`.
     pub(crate) fn step(&mut self, delta_seconds: f32, primary_or_mining: bool, eating: bool) {
         let dt = if delta_seconds.is_finite() && delta_seconds > 0.0 {
             delta_seconds.min(0.1)
@@ -147,7 +139,6 @@ impl ViewmodelState {
         }
     }
 
-    /// Evaluates camera-local position, Euler rotation, and visibility for the held item.
     pub(crate) fn pose(
         &self,
         admitted: bool,
@@ -203,7 +194,6 @@ impl ViewmodelState {
     }
 }
 
-/// Procedural Godot held-item node mounted directly under the first-person `Camera3D`.
 #[derive(Default)]
 pub(crate) struct ViewmodelNode {
     root: Option<Gd<Node3D>>,

@@ -1,4 +1,5 @@
 use super::*;
+use crate::blocks::{COBBLESTONE, STONE};
 use crate::items::*;
 use crate::locations::BlockPos;
 use crate::values::HotbarSlot;
@@ -29,17 +30,33 @@ fn ticks_to_break(block: u16, held: u16, eye_in_water: bool, on_ground: bool) ->
 }
 
 #[test]
+fn starter_stone_and_cobblestone_allow_bare_hand_harvest() {
+    for (block, formula_ticks, loop_ticks) in [(STONE, 45, 45), (COBBLESTONE, 60, 61)] {
+        let spec = block_mining_spec(block);
+        let harvestable = has_correct_tool_for_drops(block, ITEM_NONE);
+        let delta = destroy_progress(
+            spec.hardness,
+            harvestable,
+            destroy_speed(tool_speed(block, ITEM_NONE), false, true),
+        );
+        assert_eq!(
+            ((1.0_f32 / delta).ceil() as u32, harvestable),
+            (formula_ticks, true)
+        );
+        assert_eq!(
+            ticks_to_break(block, ITEM_NONE, false, true),
+            (loop_ticks, true)
+        );
+    }
+}
+
+#[test]
 fn horizon_ground_tick_counts_and_harvest_rules() {
-    // Stone (2) and cobblestone (13) permit slow bare-hand harvest because
-    // Mornlea's frozen 65-item catalog omits Horizon's wooden pickaxe; stone
-    // and iron pickaxes still mine 4x and 6x faster, while ores/furnaces stay gated.
     let cases = [
-        (2, ITEM_NONE, 45, 45, true),
-        (2, ITEM_STONE_PICKAXE, 12, 12, true),
-        (2, ITEM_IRON_PICKAXE, 8, 8, true),
-        (13, ITEM_NONE, 60, 61, true),
-        (13, ITEM_STONE_PICKAXE, 15, 15, true),
-        (13, ITEM_IRON_PICKAXE, 10, 10, true),
+        (STONE, ITEM_STONE_PICKAXE, 12, 12, true),
+        (STONE, ITEM_IRON_PICKAXE, 8, 8, true),
+        (COBBLESTONE, ITEM_STONE_PICKAXE, 15, 15, true),
+        (COBBLESTONE, ITEM_IRON_PICKAXE, 10, 10, true),
         (7, ITEM_NONE, 300, 301, false),
         (7, ITEM_STONE_PICKAXE, 23, 23, true),
         (9, ITEM_NONE, 350, 350, false),

@@ -236,7 +236,6 @@ fn slash_commands_mutate_world_inventory_and_teleport_with_reset_flag() {
     assert_eq!(query_replies[0].0, EventRecipient::Session(session.get()));
     assert!(query_replies[0].1.starts_with("Time is "));
 
-    // Verify season-aware phase alignment under peak-summer non-12000 day arc.
     let offset = day_phase_offset_for(1_234, 60_000, 13_000);
     let effective = display_time(1_234, offset, 60_000);
     assert!((12_999..=13_001).contains(&effective));

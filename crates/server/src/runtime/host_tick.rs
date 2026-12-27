@@ -205,13 +205,11 @@ mod tests {
     #[test]
     fn exact_due_instant_and_sub_millisecond_jitter_keep_phase_without_drops() {
         let mut sched = HostTickScheduler::new(ManualClock::new(origin()));
-        // Exact now == next_due boundary fires once without drops.
         sched.clock_mut().advance(TICK_PERIOD);
         assert_eq!(sched.poll(), 1);
         assert_eq!(sched.poll(), 0);
         assert_eq!(sched.dropped_ticks(), 0);
 
-        // Sub-millisecond early poll stays quiet; crossing by 250us fires once and keeps phase.
         sched
             .clock_mut()
             .advance(TICK_PERIOD - Duration::from_micros(250));
@@ -220,7 +218,6 @@ mod tests {
         assert_eq!(sched.poll(), 1);
         assert_eq!(sched.dropped_ticks(), 0);
 
-        // Next due is 49.75ms away, preserving the original 50ms phase grid.
         sched
             .clock_mut()
             .advance(TICK_PERIOD - Duration::from_micros(251));
@@ -237,16 +234,12 @@ mod tests {
         assert_eq!(sched.poll(), 1);
         sched.record_tick_duration(Duration::from_millis(65));
 
-        // First tick at t=50ms advances next_due to t=100ms.
-        // 160ms elapsed -> t=210ms (late=110ms, 2 periods overdue -> 2 due, 1 dropped, next_due=250ms).
         sched.clock_mut().advance(Duration::from_millis(160));
         assert_eq!(sched.poll(), 2);
         assert_eq!(sched.dropped_ticks(), 1);
         sched.record_tick_duration(Duration::from_millis(160));
         sched.record_tick_duration(Duration::from_millis(80));
 
-        // 240ms elapsed -> t=450ms (late=200ms, 4 periods overdue -> 2 due, 3 dropped).
-        // Total 9 periods in 450ms: 5 executed + 4 dropped = 9.
         sched.clock_mut().advance(Duration::from_millis(240));
         assert_eq!(sched.poll(), 2);
         sched.record_tick_duration(Duration::from_millis(110));

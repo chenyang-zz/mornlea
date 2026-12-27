@@ -6,10 +6,8 @@ use godot::classes::{ArrayMesh, MeshInstance3D, Node, StandardMaterial3D};
 use godot::obj::EngineEnum;
 use godot::prelude::*;
 
-/// Slight wireframe inflation to avoid z-fighting against block faces.
 pub(crate) const OUTLINE_INFLATE: f32 = 0.004;
 
-/// Returns the 24 endpoints (12 edge line segments) of a unit cube inflated by `inflate`.
 pub(crate) fn wireframe_line_vertices(inflate: f32) -> [[f32; 3]; 24] {
     let inflate = if inflate.is_finite() && inflate >= 0.0 {
         inflate
@@ -19,7 +17,6 @@ pub(crate) fn wireframe_line_vertices(inflate: f32) -> [[f32; 3]; 24] {
     let lo = -inflate;
     let hi = 1.0 + inflate;
     [
-        // Bottom loop (y = lo)
         [lo, lo, lo],
         [hi, lo, lo],
         [hi, lo, lo],
@@ -28,7 +25,6 @@ pub(crate) fn wireframe_line_vertices(inflate: f32) -> [[f32; 3]; 24] {
         [lo, lo, hi],
         [lo, lo, hi],
         [lo, lo, lo],
-        // Top loop (y = hi)
         [lo, hi, lo],
         [hi, hi, lo],
         [hi, hi, lo],
@@ -37,7 +33,6 @@ pub(crate) fn wireframe_line_vertices(inflate: f32) -> [[f32; 3]; 24] {
         [lo, hi, hi],
         [lo, hi, hi],
         [lo, hi, lo],
-        // Vertical pillars
         [lo, lo, lo],
         [lo, hi, lo],
         [hi, lo, lo],
@@ -49,7 +44,6 @@ pub(crate) fn wireframe_line_vertices(inflate: f32) -> [[f32; 3]; 24] {
     ]
 }
 
-/// Resolves world-space origin for the target outline, or `None` when it must be hidden.
 pub(crate) fn resolve_outline_position(
     admitted: bool,
     ui_blocked: bool,
@@ -87,7 +81,6 @@ fn build_outline_material() -> Gd<StandardMaterial3D> {
     material
 }
 
-/// Pure-Rust procedural 12-edge crosshair block selection wireframe mounted under player view.
 #[derive(Default)]
 pub(crate) struct TargetOutlineNode {
     mesh_node: Option<Gd<MeshInstance3D>>,

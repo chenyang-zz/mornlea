@@ -322,7 +322,12 @@ impl MountedFeature {
         }
     }
 
-    pub(crate) fn apply_frame(&mut self, frame: &PresentationFrame) -> Result<(), String> {
+    pub(crate) fn apply_frame(
+        &mut self,
+        frame: &PresentationFrame,
+        token: CoreTokenValue,
+        epoch: SessionEpoch,
+    ) -> Result<(), String> {
         match self {
             Self::Session(n) => n.bind_mut().apply_frame(frame),
             Self::Actors(n) => n.bind_mut().apply_frame(frame),
@@ -359,7 +364,7 @@ impl MountedFeature {
                 n.bind_mut().apply_frame(frame);
                 Ok(())
             }
-            Self::World(n) => n.bind_mut().apply_frame(frame),
+            Self::World(n) => n.bind_mut().apply_frame(frame, token, epoch),
             Self::Generic(_) => Ok(()),
         }
     }

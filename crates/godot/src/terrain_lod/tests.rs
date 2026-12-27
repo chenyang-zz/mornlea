@@ -95,12 +95,10 @@ fn decoded_far_faces_have_outward_godot_cw_winding_and_exact_world_alignment() {
     assert_eq!(mesh.positions.len(), 20);
     assert_eq!(mesh.indices.len(), 30);
 
-    // Top quad sits at world Y = y + 1 = 65.0 matching near terrain block tops.
     for vertex in &mesh.positions[0..4] {
         assert!((vertex[1] - 65.0).abs() < 1e-5);
     }
 
-    // Verify every triangle's Godot front-face normal (v2 - v0) x (v1 - v0) aligns with normal.
     for tri in mesh.indices.chunks_exact(3) {
         let v0 = mesh.positions[tri[0] as usize];
         let v1 = mesh.positions[tri[1] as usize];
@@ -113,7 +111,6 @@ fn decoded_far_faces_have_outward_godot_cw_winding_and_exact_world_alignment() {
         );
     }
 
-    // Top shade (255) is brighter than Z-side (204) and X-side (153).
     assert!(mesh.colors[0][1] > 0.6);
     assert_ne!(
         block_tint_rgb(blocks::GRASS),
@@ -121,7 +118,6 @@ fn decoded_far_faces_have_outward_godot_cw_winding_and_exact_world_alignment() {
     );
     assert_eq!(block_tint_rgb(999), block_tint_rgb(999));
 
-    // Air and default empty-material LodQuads are skipped cleanly.
     let empty = decode_lod_quads(tile, &[LodQuad::default()]);
     assert!(empty.is_empty());
 }
@@ -200,11 +196,9 @@ fn far_bookkeeping_extracts_far_records_dedups_versions_and_evicts_on_remove_or_
     book.mark_uploaded(pending[0].key, pending[0].version);
     assert_eq!(book.active_len(), 1);
 
-    // Repeating the same generation/revision is a no-op.
     assert!(book.apply_action(actions[0]).is_empty());
     assert_eq!(book.pending_len(), 0);
 
-    // Dimension change evicts previous dimension's tiles.
     let other_resource = PreparedResourceKey::try_new(epoch, other_dim, key, 2, 2, 8).unwrap();
     let other_action = FarTerrainAction::Upsert(super::PendingFarUpsert {
         key: FarTileKey {
@@ -226,7 +220,6 @@ fn far_bookkeeping_extracts_far_records_dedups_versions_and_evicts_on_remove_or_
         }]
     );
 
-    // Explicit remove drops pending and active entries.
     let remove_frame = PresentationFrame::try_new(
         epoch,
         ConfirmedRevision::new(3),

@@ -409,9 +409,16 @@ pub(super) fn entity_hit(
             ActorKey::Passive(id) if projectile.kind == ProjectileKind::Arrow => (3, id.get()),
             _ => continue,
         };
-        let (half_width, height) = crate::rules::mobs::actor_hitbox(view, actor);
+        let hitbox = crate::rules::mobs::actor_hitbox(view, actor);
         let feet = actor.motion.position().get();
-        let Some(t) = segment_aabb(origin, delta, feet, half_width, height, margin) else {
+        let Some(t) = segment_aabb(
+            origin,
+            delta,
+            feet,
+            hitbox.half_width,
+            hitbox.height,
+            margin,
+        ) else {
             continue;
         };
         if best.as_ref().is_none_or(|(_, old_t, old_rank, old_id)| {
