@@ -51,6 +51,7 @@ pub(crate) struct MornleaFeatureHost {
     pub(super) ui_mode: DesktopUiMode,
     pub(super) dev_mode: bool,
     pub(super) debug_overlay_open: bool,
+    pub(super) disconnected_reason: Option<String>,
     #[base]
     base: Base<Node>,
 }
@@ -77,6 +78,7 @@ impl INode for MornleaFeatureHost {
             ui_mode: DesktopUiMode::Playing,
             dev_mode: false,
             debug_overlay_open: false,
+            disconnected_reason: None,
             base,
         }
     }
@@ -186,7 +188,7 @@ impl MornleaFeatureHost {
     }
 
     #[func]
-    fn active_count(&self) -> i64 {
+    pub(crate) fn active_count(&self) -> i64 {
         self.instances.len() as i64
     }
 
@@ -296,6 +298,7 @@ impl MornleaFeatureHost {
             .iter()
             .any(|(_, inst)| inst.accepts_generic_typed_frame());
         self.last_rust_failure.clear();
+        self.disconnected_reason = None;
         result
     }
 
@@ -330,6 +333,7 @@ impl MornleaFeatureHost {
         self.last_frame_stamp = None;
         self.ui_mode = DesktopUiMode::Playing;
         self.debug_overlay_open = false;
+        self.disconnected_reason = None;
         if epoch.get() > 1 {
             let epoch_i64 = epoch.get() as i64;
             for (_, instance) in &mut self.instances {
@@ -440,6 +444,11 @@ impl MornleaFeatureHost {
         for (_, instance) in &mut self.instances {
             instance.reset(0);
         }
+        self.disconnected_reason = Some("Disconnected.".to_string());
+    }
+
+    pub(crate) fn take_disconnect_notice(&mut self) -> Option<String> {
+        self.disconnected_reason.take()
     }
 
     pub(crate) fn reset_session(&mut self, epoch: i64) {

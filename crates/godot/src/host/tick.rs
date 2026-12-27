@@ -1,6 +1,6 @@
 use std::time::Instant;
 
-use ::client::contracts::{ClientWorkBudget, SessionEpoch};
+use ::client::contracts::{ClientWorkBudget, CloseReason, SessionEpoch};
 use godot::prelude::*;
 
 use crate::abi::boundary::CoreTokenValue;
@@ -9,6 +9,31 @@ use crate::features::frame_admitted;
 
 use super::catalog::{RUST_STEP_MESSAGE_BUDGET, next_mesh_budget};
 use super::feature_host::{MornleaFeatureHost, error_label};
+use super::ui_mode::DesktopUiMode;
+
+fn terminal_disconnect_reason(reason: &CloseReason) -> String {
+    match reason {
+        CloseReason::LocalClose => "Disconnected.".to_string(),
+        CloseReason::Timeout => "Connection timed out.".to_string(),
+        CloseReason::Capacity | CloseReason::Internal => "Connection closed.".to_string(),
+        CloseReason::RemoteDisconnect(text) => {
+            let trimmed = text.as_str().trim();
+            if trimmed.is_empty() {
+                "Connection closed.".to_string()
+            } else {
+                trimmed.to_string()
+            }
+        }
+        CloseReason::LoginRejected(text) => {
+            let trimmed = text.as_str().trim();
+            if trimmed.is_empty() {
+                "Login rejected.".to_string()
+            } else {
+                trimmed.to_string()
+            }
+        }
+    }
+}
 
 impl MornleaFeatureHost {
     pub(super) fn dispatch_tick(&mut self) {
@@ -60,11 +85,14 @@ impl MornleaFeatureHost {
             );
         }
         self.deliver_frame(&mut bridge, token, epoch, &input_failure);
-        if report.terminal().is_some() {
+        if let Some(reason) = report.terminal() {
             self.rust_epoch = None;
             self.last_frame_stamp = None;
             self.admitted = false;
             self.terrain_stats = None;
+            self.ui_mode = DesktopUiMode::Playing;
+            self.debug_overlay_open = false;
+            self.disconnected_reason = Some(terminal_disconnect_reason(reason));
         }
     }
 
@@ -129,5 +157,46 @@ impl MornleaFeatureHost {
         } else {
             input_failure.to_string()
         };
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use ::client::contracts::CloseReason;
+    use ::client::presentation::{BoundedText, TextKind};
+
+    use super::terminal_disconnect_reason;
+
+    fn control_text(text: &str) -> BoundedText {
+        BoundedText::try_new(text.to_string(), TextKind::Control).unwrap()
+    }
+
+    #[test]
+    fn terminal_disconnect_reason_maps_all_close_reasons_concisely() {
+        let cases = [
+            (CloseReason::LocalClose, "Disconnected."),
+            (CloseReason::Timeout, "Connection timed out."),
+            (CloseReason::Capacity, "Connection closed."),
+            (CloseReason::Internal, "Connection closed."),
+            (
+                CloseReason::RemoteDisconnect(control_text("")),
+                "Connection closed.",
+            ),
+            (
+                CloseReason::RemoteDisconnect(control_text("Server shutting down")),
+                "Server shutting down",
+            ),
+            (
+                CloseReason::LoginRejected(control_text("")),
+                "Login rejected.",
+            ),
+            (
+                CloseReason::LoginRejected(control_text("World full")),
+                "World full",
+            ),
+        ];
+        for (reason, expected) in cases {
+            assert_eq!(terminal_disconnect_reason(&reason), expected);
+        }
     }
 }

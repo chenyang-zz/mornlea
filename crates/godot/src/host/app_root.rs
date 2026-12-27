@@ -13,6 +13,7 @@ use crate::bridge::MornleaClientBridge;
 use crate::lifecycle;
 
 use super::catalog::{parse_player_uuid_hex, parse_tcp_address};
+use super::connect_ui::ConnectOverlay;
 use super::feature_host::MornleaFeatureHost;
 
 const CATALOG_PATH: &str = "res://config/feature_catalog.tres";
@@ -95,6 +96,9 @@ fn load_or_create_player_id() -> Result<([u8; 16], String), &'static str> {
 #[derive(GodotClass)]
 #[class(base=Node)]
 pub(crate) struct MornleaAppRoot {
+    connect_overlay: Option<ConnectOverlay>,
+    catalog_epoch: i64,
+    dev_mode: bool,
     #[base]
     base: Base<Node>,
 }
@@ -102,7 +106,12 @@ pub(crate) struct MornleaAppRoot {
 #[godot_api]
 impl INode for MornleaAppRoot {
     fn init(base: Base<Node>) -> Self {
-        Self { base }
+        Self {
+            connect_overlay: None,
+            catalog_epoch: 1,
+            dev_mode: false,
+            base,
+        }
     }
 
     fn ready(&mut self) {
@@ -125,9 +134,12 @@ impl INode for MornleaAppRoot {
             self.set_join_status("Rust feature activation failed", true);
             return;
         };
-        let plan =
-            host.bind_mut()
-                .activate_catalog_typed(CATALOG_PATH, bridge, 1, default_open_spec());
+        let plan = host.bind_mut().activate_catalog_typed(
+            CATALOG_PATH,
+            bridge,
+            self.catalog_epoch,
+            default_open_spec(),
+        );
         godot_print!("[mornlea-host] catalog={}", plan.to_json());
         if !plan.ok {
             self.set_join_status("Rust feature activation failed", true);
@@ -142,7 +154,11 @@ impl INode for MornleaAppRoot {
             .iter()
             .chain(all_args.as_slice().iter())
             .any(|arg| arg.to_string() == "--dev");
+        self.dev_mode = dev_mode;
         host.bind_mut().set_dev_mode(dev_mode);
+        let app_root = self.to_gd();
+        let mut parent = self.base().clone();
+        self.connect_overlay = Some(ConnectOverlay::mount(&mut parent, &app_root));
         let servers: Vec<String> = args
             .as_slice()
             .iter()
@@ -150,20 +166,40 @@ impl INode for MornleaAppRoot {
             .collect();
         if servers.is_empty() {
             godot_print!("[mornlea-host] state=idle network=not-started");
+            if let Some(overlay) = self.connect_overlay.as_mut() {
+                overlay.show_offline();
+            }
             return;
         }
         let outcome = if servers.len() == 1 {
             self.connect_server(&servers[0])
         } else {
-            Err("duplicate endpoint".to_string())
+            let err = "duplicate endpoint".to_string();
+            if let Some(overlay) = self.connect_overlay.as_mut() {
+                overlay.on_connect_error(&err);
+            }
+            Err(err)
         };
         if let Err(failure) = outcome {
-            self.set_join_status(&failure, true);
             godot_print!("[mornlea-host] connect=failed error={failure}");
         }
     }
 
+    fn process(&mut self, _delta: f64) {
+        let notice = self
+            .base()
+            .try_get_node_as::<MornleaFeatureHost>("FeatureHost")
+            .and_then(|mut host| host.bind_mut().take_disconnect_notice());
+        if let Some(reason) = notice
+            && let Some(overlay) = self.connect_overlay.as_mut()
+        {
+            overlay.show_disconnected(Some(reason.as_str()));
+        }
+    }
+
     fn exit_tree(&mut self) {
+        // Drop child handles before Godot tears down the scene subtree.
+        self.connect_overlay = None;
         if let Some(mut host) = self
             .base()
             .try_get_node_as::<MornleaFeatureHost>("FeatureHost")
@@ -190,10 +226,68 @@ impl MornleaAppRoot {
             Err(err) => GString::from(err.as_str()),
         }
     }
+
+    #[func]
+    fn on_connect_pressed(&mut self) {
+        let address = self
+            .connect_overlay
+            .as_ref()
+            .map(ConnectOverlay::address_input)
+            .unwrap_or_default();
+        if let Err(failure) = self.connect_server(&address) {
+            godot_print!("[mornlea-host] connect=failed error={failure}");
+        }
+    }
+
+    #[func]
+    fn on_address_submitted(&mut self, address: GString) {
+        if let Err(failure) = self.connect_server(&address.to_string()) {
+            godot_print!("[mornlea-host] connect=failed error={failure}");
+        }
+    }
+
+    #[func]
+    fn on_quit_pressed(&mut self) {
+        if let Some(mut host) = self
+            .base()
+            .try_get_node_as::<MornleaFeatureHost>("FeatureHost")
+        {
+            host.bind_mut().deactivate();
+        }
+        if let Some(mut tree) = self.base().get_tree_or_null() {
+            tree.set_auto_accept_quit(true);
+            tree.quit();
+        }
+    }
 }
 
 impl MornleaAppRoot {
     fn connect_server(&mut self, address: &str) -> Result<(), String> {
+        let normalized = match self.connect_overlay.as_mut() {
+            Some(overlay) => overlay.begin_connect(address).map_err(str::to_string)?,
+            None => {
+                let trimmed = address.trim();
+                parse_tcp_address(trimmed).map_err(str::to_string)?;
+                trimmed.to_string()
+            }
+        };
+        match self.connect_server_inner(&normalized) {
+            Ok(()) => {
+                if let Some(overlay) = self.connect_overlay.as_mut() {
+                    overlay.on_connected();
+                }
+                Ok(())
+            }
+            Err(err) => {
+                if let Some(overlay) = self.connect_overlay.as_mut() {
+                    overlay.on_connect_error(&err);
+                }
+                Err(err)
+            }
+        }
+    }
+
+    fn connect_server_inner(&mut self, address: &str) -> Result<(), String> {
         let socket = parse_tcp_address(address).map_err(str::to_string)?;
         let (player_bytes, player_hex) = load_or_create_player_id().map_err(str::to_string)?;
         let player_id = PlayerId::try_from_bytes(player_bytes)
@@ -209,6 +303,29 @@ impl MornleaAppRoot {
         else {
             return Err("Rust connection failed".to_string());
         };
+        if host.bind().active_count() == 0 {
+            let Some(bridge) = self
+                .base()
+                .try_get_node_as::<MornleaClientBridge>("ClientBridge")
+            else {
+                return Err("ClientBridge node is missing".to_string());
+            };
+            self.catalog_epoch = self.catalog_epoch.saturating_add(1);
+            let plan = host.bind_mut().activate_catalog_typed(
+                CATALOG_PATH,
+                bridge,
+                self.catalog_epoch,
+                default_open_spec(),
+            );
+            if !plan.ok {
+                return Err(plan
+                    .errors
+                    .first()
+                    .cloned()
+                    .unwrap_or_else(|| "Rust feature activation failed".to_string()));
+            }
+            host.bind_mut().set_dev_mode(self.dev_mode);
+        }
         host.bind_mut()
             .connect_typed(Endpoint::Tcp(socket), identity)
     }
