@@ -3,7 +3,7 @@ use super::super::{
     WorldgenParams, dense_index,
 };
 use super::{DEEPSLATE_FULL_MAX_Y, DEEPSLATE_TRANSITION_MAX_Y, clear_ore_cache};
-use crate::native::contracts::world::{OverworldBiomes, OverworldUnderground};
+use crate::native::contracts::world::{OverworldBiomes, OverworldUnderground, OverworldVegetation};
 use std::collections::VecDeque;
 
 const SNOW_LAYER: u16 = 85;
@@ -19,6 +19,37 @@ const TEST_BIOMES: OverworldBiomes = OverworldBiomes {
     ocean: 7,
     beach: 8,
     mountains: 9,
+    jungle: 10,
+    savanna: 11,
+};
+const TEST_VEGETATION: OverworldVegetation = OverworldVegetation {
+    birch_log: 110,
+    spruce_log: 111,
+    jungle_log: 112,
+    acacia_log: 113,
+    birch_leaves: 114,
+    spruce_leaves: 115,
+    jungle_leaves: 116,
+    acacia_leaves: 117,
+    dandelion: 118,
+    poppy: 119,
+    blue_orchid: 120,
+    allium: 121,
+    azure_bluet: 122,
+    oxeye_daisy: 123,
+    cornflower: 124,
+    lily_of_the_valley: 125,
+    fern: 126,
+    tall_grass_lower: 127,
+    tall_grass_upper: 128,
+    large_fern_lower: 129,
+    large_fern_upper: 130,
+    sugar_cane: 131,
+    cactus: 132,
+    brown_mushroom: 133,
+    red_mushroom: 134,
+    pumpkin: 135,
+    melon: 136,
 };
 const TEST_UNDERGROUND: OverworldUnderground = OverworldUnderground {
     deepslate: 91,
@@ -74,6 +105,7 @@ fn overworld_params(seed: i64, fluid_enabled: bool) -> WorldgenParams {
             lava: if fluid_enabled { LAVA } else { 0 },
             underground: TEST_UNDERGROUND,
             biomes: TEST_BIOMES,
+            vegetation: TEST_VEGETATION,
         },
         materials,
         perm: shuffled_perm(seed),

@@ -87,6 +87,37 @@ pub(super) fn mining_writes_checked(
         anchor = if upper { other } else { target };
         positions.push(anchor);
         positions.push(if upper { target } else { other });
+    } else if let Some(state) = state_of(struck.block)
+        && state.block().is_double_plant()
+    {
+        let upper = state.plant_half() == Some(PlantHalf::Upper);
+        let expected_partner = BlockState::double_plant(
+            state.block(),
+            if upper {
+                PlantHalf::Lower
+            } else {
+                PlantHalf::Upper
+            },
+        )
+        .expect("double plant partner")
+        .id();
+        if let Some(other_y) = target.y().checked_add(if upper { -1 } else { 1 })
+            && (-64..320).contains(&other_y)
+        {
+            let other = BlockPos::new(target.x(), other_y, target.z());
+            let other_obs = view
+                .observation(dimension, other)
+                .ok_or(MiningResolveFailure::Refused(RejectReason::ChunkNotReady))?;
+            if other_obs.block == expected_partner {
+                anchor = if upper { other } else { target };
+                positions.push(anchor);
+                positions.push(if upper { target } else { other });
+            } else {
+                positions.push(target);
+            }
+        } else {
+            positions.push(target);
+        }
     } else {
         positions.push(target);
     }

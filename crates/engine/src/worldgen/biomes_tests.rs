@@ -1,5 +1,5 @@
 use super::*;
-use crate::native::contracts::world::{OverworldBiomes, OverworldUnderground};
+use crate::native::contracts::world::{OverworldBiomes, OverworldUnderground, OverworldVegetation};
 use crate::worldgen::{CHUNK_VOLUME, Materials, SECTION_SIZE, dense_index};
 
 const SNOW_LAYER: u16 = 85;
@@ -30,6 +30,37 @@ const TEST_BIOMES: OverworldBiomes = OverworldBiomes {
     ocean: 7,
     beach: 8,
     mountains: 9,
+    jungle: 10,
+    savanna: 11,
+};
+const TEST_VEGETATION: OverworldVegetation = OverworldVegetation {
+    birch_log: 110,
+    spruce_log: 111,
+    jungle_log: 112,
+    acacia_log: 113,
+    birch_leaves: 114,
+    spruce_leaves: 115,
+    jungle_leaves: 116,
+    acacia_leaves: 117,
+    dandelion: 118,
+    poppy: 119,
+    blue_orchid: 120,
+    allium: 121,
+    azure_bluet: 122,
+    oxeye_daisy: 123,
+    cornflower: 124,
+    lily_of_the_valley: 125,
+    fern: 126,
+    tall_grass_lower: 127,
+    tall_grass_upper: 128,
+    large_fern_lower: 129,
+    large_fern_upper: 130,
+    sugar_cane: 131,
+    cactus: 132,
+    brown_mushroom: 133,
+    red_mushroom: 134,
+    pumpkin: 135,
+    melon: 136,
 };
 
 fn shuffled_perm(seed: i64) -> [u8; 512] {
@@ -70,6 +101,7 @@ fn overworld_params(seed: i64) -> WorldgenParams {
             lava: LAVA,
             underground: TEST_UNDERGROUND,
             biomes: TEST_BIOMES,
+            vegetation: TEST_VEGETATION,
         },
         materials,
         perm: shuffled_perm(seed),
@@ -77,11 +109,11 @@ fn overworld_params(seed: i64) -> WorldgenParams {
 }
 
 #[test]
-fn all_ten_overworld_biomes_occur_naturally_and_contiguously() {
+fn all_twelve_overworld_biomes_occur_naturally_and_contiguously() {
     for seed in [42i64, 12345i64] {
         let params = overworld_params(seed);
-        let mut counts = [0usize; 10];
-        let mut same_neighbor = [0usize; 10];
+        let mut counts = [0usize; 12];
+        let mut same_neighbor = [0usize; 12];
         let mut vertical_transitions = 0usize;
 
         const GRID: i32 = 64;
@@ -175,21 +207,28 @@ fn chunk_biomes_match_pointwise_biome_at_block_across_negative_and_3d_chunks() {
 
 #[test]
 fn tree_archetypes_have_distinct_geometries_within_crown_radius() {
-    use crate::worldgen::trees::{GeneratedTree, OakTree, tree_block_at};
-    use crate::worldgen::vegetation::CROWN_RADIUS;
+    use crate::worldgen::trees::{GeneratedTree, OakTree, TreeWood, tree_block_at};
+    use crate::worldgen::vegetation::OVERWORLD_CROWN_RADIUS;
 
     let params = overworld_params(42);
     let m = params.materials;
     let shapes = [
-        (TreeArchetype::Oak, 6),
-        (TreeArchetype::Birch, 7),
-        (TreeArchetype::Conifer, 9),
-        (TreeArchetype::SwampOak, 6),
+        (TreeArchetype::Oak, 6, 0u8, [0u8, 0u8]),
+        (TreeArchetype::Birch, 7, 0, [0, 0]),
+        (TreeArchetype::Conifer, 9, 0, [0, 0]),
+        (TreeArchetype::SwampOak, 6, 0, [0, 0]),
+        (TreeArchetype::Jungle, 10, 0, [0, 0]),
+        (TreeArchetype::Acacia, 6, 1, [0, 1]),
     ];
     let mut footprints = Vec::new();
-    for (archetype, height) in shapes {
+    for (archetype, height, branch_count, branch_dir) in shapes {
+        let wood = TreeWood {
+            log: m.oak_log,
+            leaves: m.leaves,
+        };
         let tree = GeneratedTree {
             archetype,
+            wood,
             oak: OakTree {
                 root_x: 0,
                 root_y: 70,
@@ -197,19 +236,20 @@ fn tree_archetypes_have_distinct_geometries_within_crown_radius() {
                 height,
                 fluffy: false,
                 rare: false,
-                branch_count: 0,
-                branch_dir: [0, 0],
+                branch_count,
+                branch_dir,
             },
         };
         let mut cells = Vec::new();
         for y in 68..=70 + height + 3 {
             for dz in -5..=5 {
                 for dx in -5..=5 {
-                    let b = tree_block_at(&tree, &m, dx, y, dz);
+                    let b = tree_block_at(&tree, m.air, dx, y, dz);
                     if b != m.air {
                         assert!(
-                            dx.abs() <= CROWN_RADIUS && dz.abs() <= CROWN_RADIUS,
-                            "{archetype:?} exceeded CROWN_RADIUS at ({dx},{y},{dz})"
+                            dx.abs() <= OVERWORLD_CROWN_RADIUS
+                                && dz.abs() <= OVERWORLD_CROWN_RADIUS,
+                            "{archetype:?} exceeded OVERWORLD_CROWN_RADIUS at ({dx},{y},{dz})"
                         );
                         assert!(
                             (70..=70 + height + 1).contains(&y),
@@ -220,8 +260,8 @@ fn tree_archetypes_have_distinct_geometries_within_crown_radius() {
                 }
             }
         }
-        assert!(cells.iter().any(|&(_, _, _, b)| b == m.oak_log));
-        assert!(cells.iter().any(|&(_, _, _, b)| b == m.leaves));
+        assert!(cells.iter().any(|&(_, _, _, b)| b == wood.log));
+        assert!(cells.iter().any(|&(_, _, _, b)| b == wood.leaves));
         footprints.push(cells);
     }
     for i in 0..footprints.len() {

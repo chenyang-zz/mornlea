@@ -254,7 +254,7 @@ fn scratch_free_reuse() {
 #[test]
 fn biome_probe_matches_preset_and_clamps_out_of_bounds_y() {
     use engine::native::contracts::world::{
-        CHUNK_BIOME_VOLUME, OverworldBiomes, OverworldUnderground, WorldgenOp,
+        CHUNK_BIOME_VOLUME, OverworldBiomes, OverworldUnderground, OverworldVegetation, WorldgenOp,
     };
     use engine::native::worldgen::NativeWorldgen;
 
@@ -322,8 +322,41 @@ fn biome_probe_matches_preset_and_clamps_out_of_bounds_y() {
         ocean: 7,
         beach: 8,
         mountains: 9,
+        jungle: 10,
+        savanna: 11,
     };
-    let overworld = base.with_overworld(85, 90, underground, biomes).unwrap();
+    let vegetation = OverworldVegetation {
+        birch_log: 110,
+        spruce_log: 111,
+        jungle_log: 112,
+        acacia_log: 113,
+        birch_leaves: 114,
+        spruce_leaves: 115,
+        jungle_leaves: 116,
+        acacia_leaves: 117,
+        dandelion: 118,
+        poppy: 119,
+        blue_orchid: 120,
+        allium: 121,
+        azure_bluet: 122,
+        oxeye_daisy: 123,
+        cornflower: 124,
+        lily_of_the_valley: 125,
+        fern: 126,
+        tall_grass_lower: 127,
+        tall_grass_upper: 128,
+        large_fern_lower: 129,
+        large_fern_upper: 130,
+        sugar_cane: 131,
+        cactus: 132,
+        brown_mushroom: 133,
+        red_mushroom: 134,
+        pumpkin: 135,
+        melon: 136,
+    };
+    let overworld = base
+        .with_overworld(85, 90, underground, biomes, vegetation)
+        .unwrap();
     let mut blocks = vec![0u16; 98304];
     let mut chunk_biomes = vec![0u8; CHUNK_BIOME_VOLUME];
     NativeWorldgen

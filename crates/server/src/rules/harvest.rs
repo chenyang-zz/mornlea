@@ -71,3 +71,8 @@ pub fn redstone_ore(seed: i64, tick: u64, dimension: u32, pos: BlockPos) -> u8 {
 pub fn lapis_ore(seed: i64, tick: u64, dimension: u32, pos: BlockPos) -> u8 {
     (crop_hash(seed, 0x4c41_5049_534c_415a, tick, dimension, pos) % 6) as u8 + 4
 }
+
+/// Completion-tick melon slice drop count (`3..=7`, matching Horizon/vanilla).
+pub fn melon_slices(seed: i64, tick: u64, dimension: u32, pos: BlockPos) -> u8 {
+    (crop_hash(seed, 0x4d45_4c4f_4e53_4c49, tick, dimension, pos) % 5) as u8 + 3
+}

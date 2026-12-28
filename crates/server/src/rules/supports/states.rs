@@ -1,11 +1,20 @@
 use domain::BlockPos;
 use domain::Dimension;
-use domain::blocks::{BedPart, BlockId, BlockState, ChestType, DoorHalf, state_of};
+use domain::blocks::{AIR, BedPart, BlockId, BlockState, ChestType, DoorHalf, PlantHalf, state_of};
+use domain::items::ITEM_SUGAR_CANE;
+use domain::mining::is_sugar_cane;
 use world::SupportFace;
 
 use crate::core::mutation::{chest_connected_direction, probe_leaf_distance};
 
-use super::{SupportSweep, offset};
+use super::{HORIZONTAL_OFFSETS, SupportSweep, offset, single_stack};
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum SugarCaneWaterState {
+    Hydrated,
+    UnloadedNeighbor,
+    Dry,
+}
 
 pub(super) const fn is_door_lower(block: u16) -> bool {
     match state_of(block) {
@@ -18,6 +27,28 @@ pub(super) const fn is_door_upper(block: u16) -> bool {
     match state_of(block) {
         Some(state) => matches!(state.door_half(), Some(DoorHalf::Upper)),
         None => false,
+    }
+}
+
+pub(super) const fn is_double_plant_lower(block: u16) -> Option<BlockId> {
+    let Some(state) = state_of(block) else {
+        return None;
+    };
+    if state.block().is_double_plant() && matches!(state.plant_half(), Some(PlantHalf::Lower)) {
+        Some(state.block())
+    } else {
+        None
+    }
+}
+
+pub(super) const fn is_double_plant_upper(block: u16) -> Option<BlockId> {
+    let Some(state) = state_of(block) else {
+        return None;
+    };
+    if state.block().is_double_plant() && matches!(state.plant_half(), Some(PlantHalf::Upper)) {
+        Some(state.block())
+    } else {
+        None
     }
 }
 
@@ -81,6 +112,64 @@ impl SupportSweep<'_, '_> {
         }
     }
 
+    pub(super) fn observe_sugar_cane_water(
+        &self,
+        dim: Dimension,
+        base_pos: BlockPos,
+    ) -> SugarCaneWaterState {
+        let view = self.ctx.read();
+        let mut saw_unloaded = false;
+        for (dx, dz) in HORIZONTAL_OFFSETS {
+            let Some(adj) = offset(base_pos, dx, 0, dz) else {
+                continue;
+            };
+            match view.block(dim, adj) {
+                Some(block) if world::is_water(block) => return SugarCaneWaterState::Hydrated,
+                None => saw_unloaded = true,
+                Some(_) => {}
+            }
+        }
+        if saw_unloaded {
+            SugarCaneWaterState::UnloadedNeighbor
+        } else {
+            SugarCaneWaterState::Dry
+        }
+    }
+
+    pub(super) fn settle_sugar_cane_water_loss(
+        &mut self,
+        dim: Dimension,
+        cur_block: u16,
+        neighbor_pos: BlockPos,
+        neighbor_block: u16,
+    ) {
+        if world::is_water(cur_block) || is_sugar_cane(neighbor_block) {
+            return;
+        }
+        let Some(cane_pos) = offset(neighbor_pos, 0, 1, 0) else {
+            return;
+        };
+        if !self
+            .ctx
+            .read()
+            .block(dim, cane_pos)
+            .is_some_and(is_sugar_cane)
+        {
+            return;
+        }
+        if !matches!(
+            self.observe_sugar_cane_water(dim, neighbor_pos),
+            SugarCaneWaterState::Dry
+        ) {
+            return;
+        }
+        if let Some(cane_obs) = self.ctx.read().observation(dim, cane_pos)
+            && self.write_block(cane_obs, AIR, Some(single_stack(ITEM_SUGAR_CANE)))
+        {
+            self.enqueue(dim, cane_pos);
+        }
+    }
+
     pub(super) fn settle_leaf(&mut self, dim: Dimension, pos: BlockPos) {
         let Some(block) = self.ctx.read().block(dim, pos) else {
             return;
@@ -88,10 +177,10 @@ impl SupportSweep<'_, '_> {
         let Some(state) = state_of(block) else {
             return;
         };
-        if state.block() != BlockId::Leaves {
+        if !state.block().is_leaves() {
             return;
         }
-        let (Some(cur_dist), Some(persistent)) = (state.leaf_distance(), state.persistent()) else {
+        let (Some(cur_dist), Some(_)) = (state.leaf_distance(), state.persistent()) else {
             return;
         };
         let probe = {
@@ -105,7 +194,8 @@ impl SupportSweep<'_, '_> {
         if probe.distance == cur_dist {
             return;
         }
-        let next_id = BlockState::leaves(probe.distance, persistent)
+        let next_id = state
+            .with_leaf_distance(probe.distance)
             .expect("valid leaf distance")
             .id();
         if let Some(obs) = self.ctx.read().observation(dim, pos)

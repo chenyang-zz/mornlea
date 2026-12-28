@@ -190,6 +190,38 @@ const ITEM_NAMES: [&str; domain::items::ITEM_ID_MAX as usize] = [
     "redstone",
     "lapis_lazuli",
     "diamond",
+    "birch_log",
+    "spruce_log",
+    "jungle_log",
+    "acacia_log",
+    "birch_planks",
+    "spruce_planks",
+    "jungle_planks",
+    "acacia_planks",
+    "birch_leaves",
+    "spruce_leaves",
+    "jungle_leaves",
+    "acacia_leaves",
+    "birch_sapling",
+    "spruce_sapling",
+    "jungle_sapling",
+    "acacia_sapling",
+    "dandelion",
+    "poppy",
+    "blue_orchid",
+    "allium",
+    "azure_bluet",
+    "oxeye_daisy",
+    "cornflower",
+    "lily_of_the_valley",
+    "fern",
+    "sugar_cane",
+    "cactus",
+    "brown_mushroom",
+    "red_mushroom",
+    "pumpkin",
+    "melon",
+    "melon_slice",
 ];
 
 pub(super) fn block_name(block: u16) -> Option<&'static str> {
@@ -198,10 +230,6 @@ pub(super) fn block_name(block: u16) -> Option<&'static str> {
     }
     let state = domain::blocks::state_of(block)?;
     Some(match state.block() {
-        domain::blocks::BlockId::OakLog => "oak_log",
-        domain::blocks::BlockId::Furnace => "furnace",
-        domain::blocks::BlockId::Chest => "chest",
-        domain::blocks::BlockId::Leaves => "leaves",
         domain::blocks::BlockId::Door => match state.door_half()? {
             domain::blocks::DoorHalf::Upper => "door_upper",
             domain::blocks::DoorHalf::Lower => match (state.facing()?, state.open()?) {
@@ -215,15 +243,17 @@ pub(super) fn block_name(block: u16) -> Option<&'static str> {
                 (domain::blocks::HorizontalFacing::East, true) => "door_lower_east_open",
             },
         },
-        _ => return None,
+        other => other.name(),
     })
 }
 
 pub(super) fn block_by_name(name: &str) -> Option<u16> {
-    BLOCK_NAMES
-        .iter()
-        .position(|known| *known == name)
-        .map(|index| index as u16)
+    if let Some(index) = BLOCK_NAMES.iter().position(|known| *known == name) {
+        return Some(index as u16);
+    }
+    let id = domain::blocks::BlockId::from_name(name)?;
+    let default_id = id.default_state_id();
+    (block_name(default_id) == Some(name)).then_some(default_id)
 }
 
 pub(super) fn item_name(item: u16) -> Option<&'static str> {
@@ -266,4 +296,38 @@ pub(super) fn mineable_block(block: u16) -> bool {
 
 pub(super) fn place_entry(name: &str) -> Option<(u16, u16)> {
     crate::contracts::PlanBlock::from_name(name).map(|block| (block.block_id(), block.item_id()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use domain::blocks::{BLOCK_ID_MAX, BlockId};
+    use domain::items::ITEM_ID_MAX;
+
+    #[test]
+    fn mcp_block_and_item_registries_cover_all_registered_ids() {
+        for block in 0..BLOCK_ID_MAX {
+            let name =
+                block_name(block).unwrap_or_else(|| panic!("missing block_name for {block}"));
+            assert!(!name.is_empty(), "empty block_name for {block}");
+        }
+        assert_eq!(block_name(BLOCK_ID_MAX), None);
+
+        for id in BlockId::ALL {
+            let default_id = id.default_state_id();
+            if usize::from(default_id) >= BLOCK_NAMES.len() {
+                assert_eq!(block_name(default_id), Some(id.name()), "{id:?}");
+                assert_eq!(block_by_name(id.name()), Some(default_id), "{id:?}");
+            }
+        }
+        assert_eq!(block_by_name("oak_sapling"), Some(domain::blocks::SAPLING));
+        assert_eq!(block_by_name("sapling"), None);
+
+        for item in 1..ITEM_ID_MAX {
+            let name = item_name(item).unwrap_or_else(|| panic!("missing item_name for {item}"));
+            assert!(!name.is_empty(), "empty item_name for {item}");
+        }
+        assert_eq!(item_name(0), None);
+        assert_eq!(item_name(ITEM_ID_MAX), None);
+    }
 }

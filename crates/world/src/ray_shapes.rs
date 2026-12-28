@@ -33,15 +33,52 @@ pub(crate) fn door_box(block: u16) -> RayBox {
     RayBox::new(min, max)
 }
 
+fn outline_only(mode: RayBlockMode, min: [f64; 3], max: [f64; 3]) -> RayShape {
+    if mode == RayBlockMode::Outline {
+        RayShape::Box(RayBox::new(min, max))
+    } else {
+        RayShape::Empty
+    }
+}
+
 /// Returns the ray-clipping shape for a block ID and mode.
 pub fn block_ray_shape(block: u16, mode: RayBlockMode) -> RayShape {
     let Some(state) = state_of(block) else {
         return RayShape::Box(RayBox::UNIT);
     };
-    match state.block() {
+    let id = state.block();
+    if id.is_sapling() {
+        return outline_only(
+            mode,
+            [2.0 * PX, 0.0, 2.0 * PX],
+            [14.0 * PX, 12.0 * PX, 14.0 * PX],
+        );
+    }
+    if id.is_flower() {
+        return outline_only(
+            mode,
+            [5.0 * PX, 0.0, 5.0 * PX],
+            [11.0 * PX, 10.0 * PX, 11.0 * PX],
+        );
+    }
+    if id.is_mushroom() {
+        return outline_only(
+            mode,
+            [5.0 * PX, 0.0, 5.0 * PX],
+            [11.0 * PX, 6.0 * PX, 11.0 * PX],
+        );
+    }
+    if id.is_double_plant() || matches!(id, BlockId::SugarCane) {
+        return outline_only(mode, [2.0 * PX, 0.0, 2.0 * PX], [14.0 * PX, 1.0, 14.0 * PX]);
+    }
+    match id {
         BlockId::Air | BlockId::Water | BlockId::LavaSource => RayShape::Empty,
         BlockId::Farmland => RayShape::Box(RayBox::new([0.0, 0.0, 0.0], [1.0, 15.0 * PX, 1.0])),
         BlockId::Bed => RayShape::Box(RayBox::new([0.0, 0.0, 0.0], [1.0, 9.0 * PX, 1.0])),
+        BlockId::Cactus => RayShape::Box(RayBox::new(
+            [1.0 * PX, 0.0, 1.0 * PX],
+            [15.0 * PX, 1.0, 15.0 * PX],
+        )),
         BlockId::Door => RayShape::Box(door_box(block)),
         BlockId::Torch => {
             if mode != RayBlockMode::Outline {
@@ -80,31 +117,16 @@ pub fn block_ray_shape(block: u16, mode: RayBlockMode) -> RayShape {
             let h = f64::from(age + 2) * PX;
             RayShape::Box(RayBox::new([0.0, 0.0, 0.0], [1.0, h, 1.0]))
         }
-        BlockId::ShortGrass => {
-            if mode == RayBlockMode::Outline {
-                RayShape::Box(RayBox::new(
-                    [2.0 * PX, 0.0, 2.0 * PX],
-                    [14.0 * PX, 13.0 * PX, 14.0 * PX],
-                ))
-            } else {
-                RayShape::Empty
-            }
-        }
+        BlockId::ShortGrass | BlockId::Fern => outline_only(
+            mode,
+            [2.0 * PX, 0.0, 2.0 * PX],
+            [14.0 * PX, 13.0 * PX, 14.0 * PX],
+        ),
         BlockId::SnowLayer => {
             if mode == RayBlockMode::Outline {
                 let layers = state.snow_layers().unwrap_or(1);
                 let h = f64::from(layers + 1) * PX;
                 RayShape::Box(RayBox::new([0.0, 0.0, 0.0], [1.0, h, 1.0]))
-            } else {
-                RayShape::Empty
-            }
-        }
-        BlockId::Sapling => {
-            if mode == RayBlockMode::Outline {
-                RayShape::Box(RayBox::new(
-                    [2.0 * PX, 0.0, 2.0 * PX],
-                    [14.0 * PX, 12.0 * PX, 14.0 * PX],
-                ))
             } else {
                 RayShape::Empty
             }
@@ -150,7 +172,10 @@ pub fn fluid_ray_shape(
 mod tests {
     use super::*;
     use domain::blocks::{
-        BLOCK_ID_MAX, BlockState, DoorHalf, DoorHinge, HorizontalFacing, LAVA_SOURCE, WATER_SOURCE,
+        ALLIUM, AZURE_BLUET, BLOCK_ID_MAX, BLUE_ORCHID, BROWN_MUSHROOM, BlockState, CORNFLOWER,
+        DANDELION, DoorHalf, DoorHinge, FERN, HorizontalFacing, LARGE_FERN_LOWER, LARGE_FERN_UPPER,
+        LAVA_SOURCE, LILY_OF_THE_VALLEY, MELON, OXEYE_DAISY, POPPY, PUMPKIN, RED_MUSHROOM,
+        SHORT_GRASS, TALL_GRASS_LOWER, TALL_GRASS_UPPER, WATER_SOURCE, WoodSpecies,
     };
 
     #[test]
@@ -242,6 +267,117 @@ mod tests {
         }
         assert!(block_ray_shape(84, RayBlockMode::Collider).is_empty());
         assert!(block_ray_shape(89, RayBlockMode::Collider).is_empty());
+
+        let assert_outline_only = |id: u16, min: [f64; 3], max: [f64; 3]| {
+            assert_eq!(
+                block_ray_shape(id, RayBlockMode::Outline),
+                RayShape::Box(RayBox::new(min, max)),
+                "outline box for {id}"
+            );
+            assert!(
+                block_ray_shape(id, RayBlockMode::Collider).is_empty(),
+                "collider {id}"
+            );
+            assert!(
+                block_ray_shape(id, RayBlockMode::Visual).is_empty(),
+                "visual {id}"
+            );
+        };
+        for species in WoodSpecies::ALL {
+            assert_outline_only(
+                species.sapling_block().default_state_id(),
+                [2.0 * PX, 0.0, 2.0 * PX],
+                [14.0 * PX, 12.0 * PX, 14.0 * PX],
+            );
+            for mode in [
+                RayBlockMode::Outline,
+                RayBlockMode::Collider,
+                RayBlockMode::Visual,
+            ] {
+                assert_eq!(
+                    block_ray_shape(species.log_block().default_state_id(), mode),
+                    RayShape::Box(RayBox::UNIT)
+                );
+                assert_eq!(
+                    block_ray_shape(species.planks_block().default_state_id(), mode),
+                    RayShape::Box(RayBox::UNIT)
+                );
+                assert_eq!(
+                    block_ray_shape(species.leaves_block().default_state_id(), mode),
+                    RayShape::Box(RayBox::UNIT)
+                );
+            }
+        }
+        for flower in [
+            DANDELION,
+            POPPY,
+            BLUE_ORCHID,
+            ALLIUM,
+            AZURE_BLUET,
+            OXEYE_DAISY,
+            CORNFLOWER,
+            LILY_OF_THE_VALLEY,
+        ] {
+            assert_outline_only(
+                flower,
+                [5.0 * PX, 0.0, 5.0 * PX],
+                [11.0 * PX, 10.0 * PX, 11.0 * PX],
+            );
+        }
+        for grass_like in [SHORT_GRASS, FERN] {
+            assert_outline_only(
+                grass_like,
+                [2.0 * PX, 0.0, 2.0 * PX],
+                [14.0 * PX, 13.0 * PX, 14.0 * PX],
+            );
+        }
+        for tall in [
+            TALL_GRASS_LOWER,
+            TALL_GRASS_UPPER,
+            LARGE_FERN_LOWER,
+            LARGE_FERN_UPPER,
+        ] {
+            assert_outline_only(tall, [2.0 * PX, 0.0, 2.0 * PX], [14.0 * PX, 1.0, 14.0 * PX]);
+        }
+        for age in 0..=15u8 {
+            assert_outline_only(
+                BlockState::sugar_cane(age).expect("sugar cane").id(),
+                [2.0 * PX, 0.0, 2.0 * PX],
+                [14.0 * PX, 1.0, 14.0 * PX],
+            );
+            let cactus = BlockState::cactus(age).expect("cactus").id();
+            let cactus_box = RayShape::Box(RayBox::new(
+                [1.0 * PX, 0.0, 1.0 * PX],
+                [15.0 * PX, 1.0, 15.0 * PX],
+            ));
+            for mode in [
+                RayBlockMode::Outline,
+                RayBlockMode::Collider,
+                RayBlockMode::Visual,
+            ] {
+                assert_eq!(
+                    block_ray_shape(cactus, mode),
+                    cactus_box,
+                    "cactus age {age} {mode:?}"
+                );
+            }
+        }
+        for mushroom in [BROWN_MUSHROOM, RED_MUSHROOM] {
+            assert_outline_only(
+                mushroom,
+                [5.0 * PX, 0.0, 5.0 * PX],
+                [11.0 * PX, 6.0 * PX, 11.0 * PX],
+            );
+        }
+        for full in [PUMPKIN, MELON] {
+            for mode in [
+                RayBlockMode::Outline,
+                RayBlockMode::Collider,
+                RayBlockMode::Visual,
+            ] {
+                assert_eq!(block_ray_shape(full, mode), RayShape::Box(RayBox::UNIT));
+            }
+        }
     }
 
     #[test]

@@ -88,7 +88,39 @@ pub const ITEM_GOLD_INGOT: u16 = 79;
 pub const ITEM_REDSTONE: u16 = 80;
 pub const ITEM_LAPIS_LAZULI: u16 = 81;
 pub const ITEM_DIAMOND: u16 = 82;
-pub const ITEM_ID_MAX: u16 = 83;
+pub const ITEM_BIRCH_LOG: u16 = 83;
+pub const ITEM_SPRUCE_LOG: u16 = 84;
+pub const ITEM_JUNGLE_LOG: u16 = 85;
+pub const ITEM_ACACIA_LOG: u16 = 86;
+pub const ITEM_BIRCH_PLANKS: u16 = 87;
+pub const ITEM_SPRUCE_PLANKS: u16 = 88;
+pub const ITEM_JUNGLE_PLANKS: u16 = 89;
+pub const ITEM_ACACIA_PLANKS: u16 = 90;
+pub const ITEM_BIRCH_LEAVES: u16 = 91;
+pub const ITEM_SPRUCE_LEAVES: u16 = 92;
+pub const ITEM_JUNGLE_LEAVES: u16 = 93;
+pub const ITEM_ACACIA_LEAVES: u16 = 94;
+pub const ITEM_BIRCH_SAPLING: u16 = 95;
+pub const ITEM_SPRUCE_SAPLING: u16 = 96;
+pub const ITEM_JUNGLE_SAPLING: u16 = 97;
+pub const ITEM_ACACIA_SAPLING: u16 = 98;
+pub const ITEM_DANDELION: u16 = 99;
+pub const ITEM_POPPY: u16 = 100;
+pub const ITEM_BLUE_ORCHID: u16 = 101;
+pub const ITEM_ALLIUM: u16 = 102;
+pub const ITEM_AZURE_BLUET: u16 = 103;
+pub const ITEM_OXEYE_DAISY: u16 = 104;
+pub const ITEM_CORNFLOWER: u16 = 105;
+pub const ITEM_LILY_OF_THE_VALLEY: u16 = 106;
+pub const ITEM_FERN: u16 = 107;
+pub const ITEM_SUGAR_CANE: u16 = 108;
+pub const ITEM_CACTUS: u16 = 109;
+pub const ITEM_BROWN_MUSHROOM: u16 = 110;
+pub const ITEM_RED_MUSHROOM: u16 = 111;
+pub const ITEM_PUMPKIN: u16 = 112;
+pub const ITEM_MELON: u16 = 113;
+pub const ITEM_MELON_SLICE: u16 = 114;
+pub const ITEM_ID_MAX: u16 = 115;
 
 const SINGLE_COUNT_ITEMS: [u16; 28] = [
     ITEM_STONE_PICKAXE,
@@ -156,18 +188,48 @@ const SMELTING_INPUTS: [(u16, u16); 9] = [
     (ITEM_RAW_GOLD, ITEM_GOLD_INGOT),
 ];
 
-const FURNACE_FUELS: [(u16, u16); 10] = [
+const FURNACE_FUELS: [(u16, u16); 22] = [
     (ITEM_COAL, 1600),
     (ITEM_OAK_LOG, 300),
+    (ITEM_BIRCH_LOG, 300),
+    (ITEM_SPRUCE_LOG, 300),
+    (ITEM_JUNGLE_LOG, 300),
+    (ITEM_ACACIA_LOG, 300),
     (ITEM_OAK_PLANKS, 300),
+    (ITEM_BIRCH_PLANKS, 300),
+    (ITEM_SPRUCE_PLANKS, 300),
+    (ITEM_JUNGLE_PLANKS, 300),
+    (ITEM_ACACIA_PLANKS, 300),
     (ITEM_WORKBENCH, 300),
     (ITEM_CHEST, 300),
     (ITEM_DOOR, 200),
     (ITEM_WOODEN_SWORD, 200),
     (ITEM_STICK, 100),
     (ITEM_SAPLING, 100),
+    (ITEM_BIRCH_SAPLING, 100),
+    (ITEM_SPRUCE_SAPLING, 100),
+    (ITEM_JUNGLE_SAPLING, 100),
+    (ITEM_ACACIA_SAPLING, 100),
     (ITEM_WHITE_WOOL, 100),
 ];
+
+pub const fn is_planks(item: u16) -> bool {
+    matches!(
+        item,
+        ITEM_OAK_PLANKS
+            | ITEM_BIRCH_PLANKS
+            | ITEM_SPRUCE_PLANKS
+            | ITEM_JUNGLE_PLANKS
+            | ITEM_ACACIA_PLANKS
+    )
+}
+
+pub const fn is_log(item: u16) -> bool {
+    matches!(
+        item,
+        ITEM_OAK_LOG | ITEM_BIRCH_LOG | ITEM_SPRUCE_LOG | ITEM_JUNGLE_LOG | ITEM_ACACIA_LOG
+    )
+}
 
 pub fn fuel_burn_ticks(item: u16) -> Option<u16> {
     FURNACE_FUELS

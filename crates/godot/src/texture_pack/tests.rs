@@ -63,6 +63,15 @@ fn base_atlas_mips_match_every_layer() {
         level0.copy_from_slice(&expected[..LEVEL0_BYTES]);
         let rebuilt = build_layer(&level0, mip_alpha_for_layer(layer as u16));
         assert_eq!(&rebuilt[..], expected, "mip mismatch on base layer {layer}");
+        if layer >= 204 {
+            let slot = SLOTS
+                .iter()
+                .find(|s| usize::from(s.layer) == layer)
+                .unwrap_or_else(|| panic!("missing slot definition for layer {layer}"));
+            validate_alpha(&level0, slot.alpha).unwrap_or_else(|err| {
+                panic!("alpha mismatch on layer {layer} ({}): {err}", slot.name)
+            });
+        }
     }
 }
 

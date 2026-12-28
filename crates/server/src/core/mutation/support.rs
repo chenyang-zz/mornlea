@@ -62,6 +62,12 @@ pub(super) fn placement_shape(form: u16) -> Option<[[f32; 3]; 2]> {
     if form == AIR || is_fluid(form) || is_plant(form) || is_torch(form) || is_snow_layer(form) {
         return None;
     }
+    if is_cactus(form) {
+        return Some([
+            [1.0 / 16.0, 0.0, 1.0 / 16.0],
+            [15.0 / 16.0, 1.0, 15.0 / 16.0],
+        ]);
+    }
     if let Some(slab_face) = world::door_slab_face(form) {
         let thin = 3.0 / 16.0;
         let wide = 1.0 - thin;
@@ -117,23 +123,80 @@ pub(super) fn require_single_cell_support(
     target: BlockPos,
     form: u16,
 ) -> Result<(), RuleReject> {
+    const HORIZONTAL_OFFSETS: [(i32, i32); 4] = [(1, 0), (-1, 0), (0, 1), (0, -1)];
     let unavailable = RuleReject::Wire(RejectReason::ChunkNotReady);
-    if is_crop(form) || is_sapling(form) {
-        let support = BlockPos::new(
+    let invalid = RuleReject::Wire(RejectReason::InvalidBlock);
+    let read_below = || -> Result<(BlockPos, u16), RuleReject> {
+        let below = BlockPos::new(
             target.x(),
             target.y().checked_sub(1).ok_or(unavailable)?,
             target.z(),
         );
-        let block = placement_support_block(view, dimension, support)?;
+        let block = placement_support_block(view, dimension, below)?;
+        Ok((below, block))
+    };
+    if is_crop(form) || is_sapling(form) {
+        let (_, block) = read_below()?;
         let supported = if is_crop(form) {
             world::supports_crop(block)
         } else {
             world::supports_sapling(block)
         };
-        return if supported {
+        return if supported { Ok(()) } else { Err(invalid) };
+    }
+    if is_flower(form) || block_id(form) == Some(BlockId::Fern) {
+        let (_, block) = read_below()?;
+        return if world::supports_ground_flora(block) {
             Ok(())
         } else {
-            Err(RuleReject::Wire(RejectReason::InvalidBlock))
+            Err(invalid)
+        };
+    }
+    if is_sugar_cane(form) {
+        let (below, block) = read_below()?;
+        if is_sugar_cane(block) {
+            return Ok(());
+        }
+        if !world::supports_sugar_cane_base(block) {
+            return Err(invalid);
+        }
+        let mut missing = false;
+        for (dx, dz) in HORIZONTAL_OFFSETS {
+            let (Some(nx), Some(nz)) = (below.x().checked_add(dx), below.z().checked_add(dz))
+            else {
+                missing = true;
+                continue;
+            };
+            match placement_support_block(view, dimension, BlockPos::new(nx, below.y(), nz)) {
+                Ok(neighbor) if world::is_water(neighbor) => return Ok(()),
+                Ok(_) => {}
+                Err(_) => missing = true,
+            }
+        }
+        return Err(if missing { unavailable } else { invalid });
+    }
+    if is_cactus(form) {
+        let (_, block) = read_below()?;
+        if !world::supports_cactus_base(block) {
+            return Err(invalid);
+        }
+        for (dx, dz) in HORIZONTAL_OFFSETS {
+            let nx = target.x().checked_add(dx).ok_or(unavailable)?;
+            let nz = target.z().checked_add(dz).ok_or(unavailable)?;
+            let neighbor =
+                placement_support_block(view, dimension, BlockPos::new(nx, target.y(), nz))?;
+            if world::blocks_cactus_neighbor(neighbor) {
+                return Err(invalid);
+            }
+        }
+        return Ok(());
+    }
+    if is_mushroom(form) {
+        let (_, block) = read_below()?;
+        return if world::supports_mushroom(block) {
+            Ok(())
+        } else {
+            Err(invalid)
         };
     }
     let Some(attachment) = world::torch_attachment(form) else {
@@ -153,6 +216,6 @@ pub(super) fn require_single_cell_support(
     ) {
         Ok(())
     } else {
-        Err(RuleReject::Wire(RejectReason::InvalidBlock))
+        Err(invalid)
     }
 }

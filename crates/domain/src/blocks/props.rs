@@ -175,6 +175,38 @@ impl DoorHalf {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, Ord, PartialOrd)]
+pub enum PlantHalf {
+    Lower,
+    Upper,
+}
+
+impl PlantHalf {
+    pub const ALL: [Self; 2] = [Self::Lower, Self::Upper];
+
+    pub const fn opposite(self) -> Self {
+        match self {
+            Self::Lower => Self::Upper,
+            Self::Upper => Self::Lower,
+        }
+    }
+
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Lower => "lower",
+            Self::Upper => "upper",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<Self> {
+        match name {
+            "lower" => Some(Self::Lower),
+            "upper" => Some(Self::Upper),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, Ord, PartialOrd)]
 pub enum DoorHinge {
     Left,
     Right,
@@ -327,6 +359,7 @@ pub enum PropertyValue {
     ChestType(ChestType),
     U8(u8),
     DoorHalf(DoorHalf),
+    PlantHalf(PlantHalf),
     DoorHinge(DoorHinge),
     TorchMount(TorchMount),
     BedPart(BedPart),

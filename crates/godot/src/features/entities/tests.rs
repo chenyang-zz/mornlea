@@ -11,7 +11,10 @@ use ::client::presentation::frame::{
     PlayerViewRecord, PresentationFrame, SessionRecord, TerrainMaterial, TerrainRecord,
 };
 use ::client::presentation::{BoundedText, MovementIntent, Pose, TextKind};
-use domain::items::{ITEM_ARROW, ITEM_FEATHER, ITEM_FLINT, ITEM_IRON_INGOT, ITEM_STONE, ItemStack};
+use domain::items::{
+    ITEM_ARROW, ITEM_BIRCH_LOG, ITEM_CACTUS, ITEM_FEATHER, ITEM_FLINT, ITEM_IRON_INGOT, ITEM_MELON,
+    ITEM_MELON_SLICE, ITEM_PUMPKIN, ITEM_SPRUCE_LOG, ITEM_STONE, ItemStack,
+};
 use domain::{
     ChunkPos, CompanionId, Dimension, DropId, HostileId, MiningState, PassiveId, PlayerId,
     ProjectileId,
@@ -515,6 +518,18 @@ fn drop_bob_and_spin_advance_deterministically_with_age_and_phase() {
     assert_ne!(
         item_fallback_color(ITEM_FLINT),
         item_fallback_color(ITEM_FEATHER)
+    );
+    assert_ne!(
+        item_fallback_color(ITEM_BIRCH_LOG),
+        item_fallback_color(ITEM_SPRUCE_LOG)
+    );
+    assert_ne!(
+        item_fallback_color(ITEM_PUMPKIN),
+        item_fallback_color(ITEM_MELON)
+    );
+    assert_ne!(
+        item_fallback_color(ITEM_MELON_SLICE),
+        item_fallback_color(ITEM_CACTUS)
     );
 
     let initial_yaw = drops.get(id_a).unwrap().1.spin_yaw();

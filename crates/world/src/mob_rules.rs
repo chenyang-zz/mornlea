@@ -31,35 +31,44 @@ pub const fn block_light_attenuation(block: u16) -> u8 {
 
 /// Reports whether `block` is an opaque solid cube that blocks light propagation.
 pub const fn is_block_opaque(block: u16) -> bool {
-    match block_id(block) {
-        Some(id) => !matches!(
-            id,
-            BlockId::Air
-                | BlockId::Glass
-                | BlockId::Leaves
-                | BlockId::Water
-                | BlockId::LavaSource
-                | BlockId::Wheat
-                | BlockId::Potato
-                | BlockId::Carrot
-                | BlockId::ShortGrass
-                | BlockId::Sapling
-                | BlockId::Door
-                | BlockId::Torch
-                | BlockId::Bed
-                | BlockId::SnowLayer
-        ),
-        None => false,
+    let Some(id) = block_id(block) else {
+        return false;
+    };
+    if id.is_leaves()
+        || id.is_sapling()
+        || id.is_flower()
+        || id.is_mushroom()
+        || id.is_double_plant()
+    {
+        return false;
     }
+    !matches!(
+        id,
+        BlockId::Air
+            | BlockId::Glass
+            | BlockId::Water
+            | BlockId::LavaSource
+            | BlockId::Wheat
+            | BlockId::Potato
+            | BlockId::Carrot
+            | BlockId::ShortGrass
+            | BlockId::Door
+            | BlockId::Torch
+            | BlockId::Bed
+            | BlockId::SnowLayer
+            | BlockId::Fern
+            | BlockId::SugarCane
+            | BlockId::Cactus
+    )
 }
 
 /// Reports whether `block` interrupts an unobstructed level-15 vertical skylight column.
 pub const fn blocks_direct_sky(block: u16) -> bool {
     is_block_opaque(block)
-        || matches!(
-            block_id(block),
-            Some(BlockId::Leaves | BlockId::Water | BlockId::LavaSource)
-        )
+        || match block_id(block) {
+            Some(id) => id.is_leaves() || matches!(id, BlockId::Water | BlockId::LavaSource),
+            None => false,
+        }
 }
 
 /// Horizon Overworld (`ambient_light = 0.0`) brightness curve for a light level in `0..=15`.
@@ -90,15 +99,15 @@ pub fn is_monster_spawn_surface(block: u16) -> bool {
     matches!(
         block_id(block),
         Some(id)
-            if !matches!(
-                id,
-                BlockId::Bedrock
-                    | BlockId::Barrier
-                    | BlockId::Glass
-                    | BlockId::Leaves
-                    | BlockId::Water
-                    | BlockId::LavaSource
-            )
+            if !id.is_leaves()
+                && !matches!(
+                    id,
+                    BlockId::Bedrock
+                        | BlockId::Barrier
+                        | BlockId::Glass
+                        | BlockId::Water
+                        | BlockId::LavaSource
+                )
     ) && is_face_sturdy(block, SupportFace::Up, SupportType::Full)
 }
 
@@ -157,9 +166,10 @@ pub const fn is_bright_for_animal(sky_light: u8, block_light: u8) -> bool {
 mod tests {
     use super::*;
     use domain::blocks::{
-        Axis, BARRIER, BEDROCK, BLOCK_ID_MAX, BlockState, ChestType, DOOR_LOWER_LAST, DOOR_UPPER,
-        FARMLAND_DRY, FARMLAND_WET, GLASS, HorizontalFacing, LAVA_SOURCE, LEAVES, LIGHT_BLOCK,
-        STONE, WATER_FALLING, WATER_SOURCE,
+        Axis, BARRIER, BEDROCK, BLOCK_ID_MAX, BROWN_MUSHROOM, BlockState, CACTUS, ChestType,
+        DANDELION, DOOR_LOWER_LAST, DOOR_UPPER, FARMLAND_DRY, FARMLAND_WET, FERN, GLASS,
+        HorizontalFacing, LAVA_SOURCE, LEAVES, LIGHT_BLOCK, MELON, PUMPKIN, STONE, SUGAR_CANE,
+        TALL_GRASS_LOWER, WATER_FALLING, WATER_SOURCE, WoodSpecies,
     };
 
     #[test]
@@ -191,42 +201,56 @@ mod tests {
     fn opacity_and_direct_sky_blocking_cover_all_registered_blocks() {
         for id in 0..=BLOCK_ID_MAX {
             let kind = block_id(id);
-            let transparent = matches!(
-                kind,
-                None | Some(
-                    BlockId::Air
-                        | BlockId::Glass
-                        | BlockId::Leaves
-                        | BlockId::Water
-                        | BlockId::LavaSource
-                        | BlockId::Wheat
-                        | BlockId::Potato
-                        | BlockId::Carrot
-                        | BlockId::ShortGrass
-                        | BlockId::Sapling
-                        | BlockId::Door
-                        | BlockId::Torch
-                        | BlockId::Bed
-                        | BlockId::SnowLayer
-                )
-            );
+            let transparent = kind.is_none_or(|block| {
+                block.is_leaves()
+                    || block.is_sapling()
+                    || block.is_flower()
+                    || block.is_mushroom()
+                    || block.is_double_plant()
+                    || matches!(
+                        block,
+                        BlockId::Air
+                            | BlockId::Glass
+                            | BlockId::Water
+                            | BlockId::LavaSource
+                            | BlockId::Wheat
+                            | BlockId::Potato
+                            | BlockId::Carrot
+                            | BlockId::ShortGrass
+                            | BlockId::Door
+                            | BlockId::Torch
+                            | BlockId::Bed
+                            | BlockId::SnowLayer
+                            | BlockId::Fern
+                            | BlockId::SugarCane
+                            | BlockId::Cactus
+                    )
+            });
             assert_eq!(is_block_opaque(id), !transparent, "opaque {id}");
             let expected_sky_block = !transparent
-                || matches!(
-                    kind,
-                    Some(BlockId::Leaves | BlockId::Water | BlockId::LavaSource)
-                );
+                || kind.is_some_and(|block| {
+                    block.is_leaves() || matches!(block, BlockId::Water | BlockId::LavaSource)
+                });
             assert_eq!(blocks_direct_sky(id), expected_sky_block, "direct sky {id}");
         }
-        for distance in 1..=7u8 {
-            for persistent in [false, true] {
-                let leaf = BlockState::leaves(distance, persistent).expect("leaf").id();
-                assert!(!is_block_opaque(leaf));
-                assert!(blocks_direct_sky(leaf));
+        for species in WoodSpecies::ALL {
+            for distance in 1..=7u8 {
+                for persistent in [false, true] {
+                    let leaf = BlockState::wood_leaves(species, distance, persistent)
+                        .expect("leaf")
+                        .id();
+                    assert!(!is_block_opaque(leaf));
+                    assert!(blocks_direct_sky(leaf));
+                }
             }
-        }
-        for axis in Axis::ALL {
-            assert!(is_block_opaque(BlockState::oak_log(axis).id()));
+            for axis in Axis::ALL {
+                assert!(is_block_opaque(BlockState::wood_log(species, axis).id()));
+            }
+            assert!(is_block_opaque(species.planks_block().default_state_id()));
+            assert!(!is_block_opaque(species.sapling_block().default_state_id()));
+            assert!(!blocks_direct_sky(
+                species.sapling_block().default_state_id()
+            ));
         }
         for facing in HorizontalFacing::ALL {
             for lit in [false, true] {
@@ -240,6 +264,12 @@ mod tests {
         assert!(is_block_opaque(LIGHT_BLOCK));
         assert!(is_block_opaque(FARMLAND_DRY));
         assert!(is_block_opaque(FARMLAND_WET));
+        assert!(is_block_opaque(PUMPKIN));
+        assert!(is_block_opaque(MELON));
+        assert!(!is_block_opaque(CACTUS));
+        assert!(!blocks_direct_sky(CACTUS));
+        assert!(!is_block_opaque(SUGAR_CANE));
+        assert!(!is_block_opaque(DANDELION));
         assert!(!is_block_opaque(GLASS));
         assert!(!blocks_direct_sky(GLASS));
         assert!(!is_block_opaque(LEAVES));
@@ -284,48 +314,50 @@ mod tests {
     fn spawn_surfaces_and_clearance_cover_all_registered_blocks() {
         for id in 0..=BLOCK_ID_MAX {
             let kind = block_id(id);
-            let expected_monster = matches!(
-                kind,
-                Some(
-                    BlockId::Stone
-                        | BlockId::Dirt
-                        | BlockId::Grass
-                        | BlockId::StoneBrick
-                        | BlockId::CoalOre
-                        | BlockId::IronOre
-                        | BlockId::Furnace
-                        | BlockId::IronBlock
-                        | BlockId::Chest
-                        | BlockId::LightBlock
-                        | BlockId::Cobblestone
-                        | BlockId::SmoothStone
-                        | BlockId::Sand
-                        | BlockId::Gravel
-                        | BlockId::OakLog
-                        | BlockId::OakPlanks
-                        | BlockId::Brick
-                        | BlockId::WhiteWool
-                        | BlockId::RoofTile
-                        | BlockId::Clay
-                        | BlockId::SnowBlock
-                        | BlockId::MossyCobblestone
-                        | BlockId::Workbench
-                        | BlockId::Deepslate
-                        | BlockId::CobbledDeepslate
-                        | BlockId::CopperOre
-                        | BlockId::GoldOre
-                        | BlockId::RedstoneOre
-                        | BlockId::LapisOre
-                        | BlockId::DiamondOre
-                        | BlockId::DeepslateCoalOre
-                        | BlockId::DeepslateIronOre
-                        | BlockId::DeepslateCopperOre
-                        | BlockId::DeepslateGoldOre
-                        | BlockId::DeepslateRedstoneOre
-                        | BlockId::DeepslateLapisOre
-                        | BlockId::DeepslateDiamondOre
-                )
-            );
+            let expected_monster = kind.is_some_and(|block| {
+                block.is_log()
+                    || block.is_planks()
+                    || matches!(
+                        block,
+                        BlockId::Stone
+                            | BlockId::Dirt
+                            | BlockId::Grass
+                            | BlockId::StoneBrick
+                            | BlockId::CoalOre
+                            | BlockId::IronOre
+                            | BlockId::Furnace
+                            | BlockId::IronBlock
+                            | BlockId::Chest
+                            | BlockId::LightBlock
+                            | BlockId::Cobblestone
+                            | BlockId::SmoothStone
+                            | BlockId::Sand
+                            | BlockId::Gravel
+                            | BlockId::Brick
+                            | BlockId::WhiteWool
+                            | BlockId::RoofTile
+                            | BlockId::Clay
+                            | BlockId::SnowBlock
+                            | BlockId::MossyCobblestone
+                            | BlockId::Workbench
+                            | BlockId::Deepslate
+                            | BlockId::CobbledDeepslate
+                            | BlockId::CopperOre
+                            | BlockId::GoldOre
+                            | BlockId::RedstoneOre
+                            | BlockId::LapisOre
+                            | BlockId::DiamondOre
+                            | BlockId::DeepslateCoalOre
+                            | BlockId::DeepslateIronOre
+                            | BlockId::DeepslateCopperOre
+                            | BlockId::DeepslateGoldOre
+                            | BlockId::DeepslateRedstoneOre
+                            | BlockId::DeepslateLapisOre
+                            | BlockId::DeepslateDiamondOre
+                            | BlockId::Pumpkin
+                            | BlockId::Melon
+                    )
+            });
             assert_eq!(
                 is_monster_spawn_surface(id),
                 expected_monster,
@@ -336,28 +368,58 @@ mod tests {
                 kind == Some(BlockId::Grass),
                 "animal surface {id}"
             );
-            let expected_clearance = matches!(
-                kind,
-                Some(
-                    BlockId::Air
-                        | BlockId::Wheat
-                        | BlockId::Potato
-                        | BlockId::Carrot
-                        | BlockId::Torch
-                        | BlockId::ShortGrass
-                        | BlockId::SnowLayer
-                        | BlockId::Sapling
-                )
-            );
+            let expected_clearance = kind.is_some_and(|block| {
+                block.is_sapling()
+                    || block.is_flower()
+                    || block.is_mushroom()
+                    || block.is_double_plant()
+                    || matches!(
+                        block,
+                        BlockId::Air
+                            | BlockId::Wheat
+                            | BlockId::Potato
+                            | BlockId::Carrot
+                            | BlockId::Torch
+                            | BlockId::ShortGrass
+                            | BlockId::SnowLayer
+                            | BlockId::Fern
+                            | BlockId::SugarCane
+                    )
+            });
             assert_eq!(
                 is_valid_mob_spawn_clearance(id),
                 expected_clearance,
                 "clearance {id}"
             );
         }
-        for axis in Axis::ALL {
-            assert!(is_monster_spawn_surface(BlockState::oak_log(axis).id()));
+        for species in WoodSpecies::ALL {
+            for axis in Axis::ALL {
+                assert!(is_monster_spawn_surface(
+                    BlockState::wood_log(species, axis).id()
+                ));
+            }
+            assert!(is_monster_spawn_surface(
+                species.planks_block().default_state_id()
+            ));
+            assert!(!is_monster_spawn_surface(
+                species.leaves_block().default_state_id()
+            ));
+            assert!(!is_monster_spawn_surface(
+                species.sapling_block().default_state_id()
+            ));
+            assert!(is_valid_mob_spawn_clearance(
+                species.sapling_block().default_state_id()
+            ));
         }
+        assert!(is_monster_spawn_surface(PUMPKIN));
+        assert!(is_monster_spawn_surface(MELON));
+        assert!(!is_monster_spawn_surface(CACTUS));
+        assert!(!is_valid_mob_spawn_clearance(CACTUS));
+        assert!(is_valid_mob_spawn_clearance(DANDELION));
+        assert!(is_valid_mob_spawn_clearance(FERN));
+        assert!(is_valid_mob_spawn_clearance(TALL_GRASS_LOWER));
+        assert!(is_valid_mob_spawn_clearance(SUGAR_CANE));
+        assert!(is_valid_mob_spawn_clearance(BROWN_MUSHROOM));
         for facing in HorizontalFacing::ALL {
             for lit in [false, true] {
                 assert!(is_monster_spawn_surface(

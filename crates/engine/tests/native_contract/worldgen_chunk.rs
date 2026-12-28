@@ -192,9 +192,9 @@ fn seeded_params_preserves_material_rejection_and_water_alias() {
 }
 
 #[test]
-fn snow_layer_lava_and_underground_must_be_distinct_from_generated_materials() {
+fn snow_layer_lava_underground_and_vegetation_must_be_distinct_from_generated_materials() {
     use engine::native::contracts::world::{
-        CHUNK_BIOME_VOLUME, OverworldBiomes, OverworldUnderground,
+        CHUNK_BIOME_VOLUME, OverworldBiomes, OverworldUnderground, OverworldVegetation,
     };
 
     let underground = OverworldUnderground {
@@ -223,23 +223,60 @@ fn snow_layer_lava_and_underground_must_be_distinct_from_generated_materials() {
         ocean: 7,
         beach: 8,
         mountains: 9,
+        jungle: 10,
+        savanna: 11,
+    };
+    let vegetation = OverworldVegetation {
+        birch_log: 110,
+        spruce_log: 111,
+        jungle_log: 112,
+        acacia_log: 113,
+        birch_leaves: 114,
+        spruce_leaves: 115,
+        jungle_leaves: 116,
+        acacia_leaves: 117,
+        dandelion: 118,
+        poppy: 119,
+        blue_orchid: 120,
+        allium: 121,
+        azure_bluet: 122,
+        oxeye_daisy: 123,
+        cornflower: 124,
+        lily_of_the_valley: 125,
+        fern: 126,
+        tall_grass_lower: 127,
+        tall_grass_upper: 128,
+        large_fern_lower: 129,
+        large_fern_upper: 130,
+        sugar_cane: 131,
+        cactus: 132,
+        brown_mushroom: 133,
+        red_mushroom: 134,
+        pumpkin: 135,
+        melon: 136,
     };
     let params = dummy_params();
     let air = params.materials().air;
     for id in params.materials().as_slice() {
         assert_eq!(
-            params.clone().with_overworld(id, 90, underground, biomes),
+            params
+                .clone()
+                .with_overworld(id, 90, underground, biomes, vegetation),
             Err(KernelError::InvalidInput)
         );
         if id != air {
             assert_eq!(
-                params.clone().with_overworld(85, id, underground, biomes),
+                params
+                    .clone()
+                    .with_overworld(85, id, underground, biomes, vegetation),
                 Err(KernelError::InvalidInput)
             );
         }
     }
     assert_eq!(
-        params.clone().with_overworld(85, 85, underground, biomes),
+        params
+            .clone()
+            .with_overworld(85, 85, underground, biomes, vegetation),
         Err(KernelError::InvalidInput)
     );
     let mut dup_underground = underground;
@@ -247,30 +284,74 @@ fn snow_layer_lava_and_underground_must_be_distinct_from_generated_materials() {
     assert_eq!(
         params
             .clone()
-            .with_overworld(85, 90, dup_underground, biomes),
+            .with_overworld(85, 90, dup_underground, biomes, vegetation),
         Err(KernelError::InvalidInput)
     );
     let mut conflict_lava = underground;
     conflict_lava.diamond_ore = 90;
     assert_eq!(
-        params.clone().with_overworld(85, 90, conflict_lava, biomes),
+        params
+            .clone()
+            .with_overworld(85, 90, conflict_lava, biomes, vegetation),
         Err(KernelError::InvalidInput)
     );
-    let mut dup_biomes = biomes;
-    dup_biomes.beach = dup_biomes.desert;
+    let mut dup_veg = vegetation;
+    dup_veg.poppy = dup_veg.dandelion;
     assert_eq!(
         params
             .clone()
-            .with_overworld(85, 90, underground, dup_biomes),
+            .with_overworld(85, 90, underground, biomes, dup_veg),
+        Err(KernelError::InvalidInput)
+    );
+    let mut veg_conflict_base = vegetation;
+    veg_conflict_base.birch_log = params.materials().oak_log;
+    assert_eq!(
+        params
+            .clone()
+            .with_overworld(85, 90, underground, biomes, veg_conflict_base),
+        Err(KernelError::InvalidInput)
+    );
+    let mut veg_conflict_underground = vegetation;
+    veg_conflict_underground.melon = underground.deepslate;
+    assert_eq!(
+        params
+            .clone()
+            .with_overworld(85, 90, underground, biomes, veg_conflict_underground),
+        Err(KernelError::InvalidInput)
+    );
+    let mut veg_conflict_snow = vegetation;
+    veg_conflict_snow.cactus = 85;
+    assert_eq!(
+        params
+            .clone()
+            .with_overworld(85, 90, underground, biomes, veg_conflict_snow),
+        Err(KernelError::InvalidInput)
+    );
+    let mut veg_conflict_lava = vegetation;
+    veg_conflict_lava.sugar_cane = 90;
+    assert_eq!(
+        params
+            .clone()
+            .with_overworld(85, 90, underground, biomes, veg_conflict_lava),
+        Err(KernelError::InvalidInput)
+    );
+    let mut dup_biomes = biomes;
+    dup_biomes.savanna = dup_biomes.jungle;
+    assert_eq!(
+        params
+            .clone()
+            .with_overworld(85, 90, underground, dup_biomes, vegetation),
         Err(KernelError::InvalidInput)
     );
     assert!(
         params
             .clone()
-            .with_overworld(85, air, underground, biomes)
+            .with_overworld(85, air, underground, biomes, vegetation)
             .is_ok()
     );
-    let overworld = params.with_overworld(85, 90, underground, biomes).unwrap();
+    let overworld = params
+        .with_overworld(85, 90, underground, biomes, vegetation)
+        .unwrap();
 
     let op = NativeWorldgen;
     let mut short_blocks = vec![0xABCDu16; 98303];
@@ -305,7 +386,7 @@ fn snow_layer_lava_and_underground_must_be_distinct_from_generated_materials() {
     );
     assert_eq!(extra_blocks[98304], 0xABCD);
     assert_eq!(extra_biomes[CHUNK_BIOME_VOLUME], 0xEE);
-    assert!(extra_biomes[..CHUNK_BIOME_VOLUME].iter().all(|&b| b < 10));
+    assert!(extra_biomes[..CHUNK_BIOME_VOLUME].iter().all(|&b| b < 12));
 
     let depths = dummy_params().with_depths(10);
     let mut depths_blocks = vec![0u16; 98304];

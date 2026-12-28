@@ -1,5 +1,5 @@
 #[cfg(test)]
-pub(crate) const BASE_LAYER_COUNT: usize = 204;
+pub(crate) const BASE_LAYER_COUNT: usize = 247;
 pub(crate) const TILE_SIDE: usize = 16;
 pub(crate) const LEVEL0_BYTES: usize = TILE_SIDE * TILE_SIDE * 4;
 pub(crate) const LAYER_BYTES: usize = (16 * 16 + 8 * 8 + 4 * 4 + 2 * 2 + 1) * 4;
@@ -252,6 +252,49 @@ pub(crate) const SLOTS: &[SlotDef] = &[
     slot("redstone", 201, Any, MaxAlpha),
     slot("lapis_lazuli", 202, Any, MaxAlpha),
     slot("diamond", 203, Any, MaxAlpha),
+    slot("birch_log_side", 204, Opaque, BoxAverage),
+    slot("birch_log_top", 205, Opaque, BoxAverage),
+    slot("spruce_log_side", 206, Opaque, BoxAverage),
+    slot("spruce_log_top", 207, Opaque, BoxAverage),
+    slot("jungle_log_side", 208, Opaque, BoxAverage),
+    slot("jungle_log_top", 209, Opaque, BoxAverage),
+    slot("acacia_log_side", 210, Opaque, BoxAverage),
+    slot("acacia_log_top", 211, Opaque, BoxAverage),
+    slot("birch_planks", 212, Opaque, BoxAverage),
+    slot("spruce_planks", 213, Opaque, BoxAverage),
+    slot("jungle_planks", 214, Opaque, BoxAverage),
+    slot("acacia_planks", 215, Opaque, BoxAverage),
+    slot("cactus_top", 216, Opaque, BoxAverage),
+    slot("cactus_side", 217, Opaque, BoxAverage),
+    slot("pumpkin_top", 218, Opaque, BoxAverage),
+    slot("pumpkin_side", 219, Opaque, BoxAverage),
+    slot("melon_top", 220, Opaque, BoxAverage),
+    slot("melon_side", 221, Opaque, BoxAverage),
+    slot("birch_leaves", 222, Cutout, MaxAlpha),
+    slot("spruce_leaves", 223, Cutout, MaxAlpha),
+    slot("jungle_leaves", 224, Cutout, MaxAlpha),
+    slot("acacia_leaves", 225, Cutout, MaxAlpha),
+    slot("birch_sapling", 226, Cutout, MaxAlpha),
+    slot("spruce_sapling", 227, Cutout, MaxAlpha),
+    slot("jungle_sapling", 228, Cutout, MaxAlpha),
+    slot("acacia_sapling", 229, Cutout, MaxAlpha),
+    slot("dandelion", 230, Cutout, MaxAlpha),
+    slot("poppy", 231, Cutout, MaxAlpha),
+    slot("blue_orchid", 232, Cutout, MaxAlpha),
+    slot("allium", 233, Cutout, MaxAlpha),
+    slot("azure_bluet", 234, Cutout, MaxAlpha),
+    slot("oxeye_daisy", 235, Cutout, MaxAlpha),
+    slot("cornflower", 236, Cutout, MaxAlpha),
+    slot("lily_of_the_valley", 237, Cutout, MaxAlpha),
+    slot("fern", 238, Cutout, MaxAlpha),
+    slot("tall_grass_lower", 239, Cutout, MaxAlpha),
+    slot("tall_grass_upper", 240, Cutout, MaxAlpha),
+    slot("large_fern_lower", 241, Cutout, MaxAlpha),
+    slot("large_fern_upper", 242, Cutout, MaxAlpha),
+    slot("sugar_cane", 243, Cutout, MaxAlpha),
+    slot("brown_mushroom", 244, Cutout, MaxAlpha),
+    slot("red_mushroom", 245, Cutout, MaxAlpha),
+    slot("melon_slice", 246, Any, MaxAlpha),
 ];
 
 pub(crate) fn slot_by_layer(layer: u16) -> Option<&'static SlotDef> {

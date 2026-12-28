@@ -21,6 +21,8 @@ pub(crate) const PLANT_MATERIAL_FIRST: u16 = 31;
 pub(crate) const PLANT_MATERIAL_LAST: u16 = 54;
 pub(crate) const PLANT_MATERIAL_SHORT_GRASS: u16 = 68;
 pub(crate) const PLANT_MATERIAL_SAPLING: u16 = 164;
+pub(crate) const PLANT_MATERIAL_FLORA_FIRST: u16 = 226;
+pub(crate) const PLANT_MATERIAL_FLORA_LAST: u16 = 245;
 #[cfg(test)]
 pub(crate) const DOOR_MATERIAL: u16 = 55;
 pub(crate) const WATER_MATERIAL: u16 = 28;
@@ -34,12 +36,15 @@ pub(crate) const BED_MATERIAL_FIRST: u16 = 60;
 #[cfg(test)]
 pub(crate) const BED_MATERIAL_LAST: u16 = 67;
 pub(crate) const CUTOUT_MATERIAL_LEAVES: u16 = 12;
+pub(crate) const CUTOUT_MATERIAL_LEAVES_FIRST: u16 = 222;
+pub(crate) const CUTOUT_MATERIAL_LEAVES_LAST: u16 = 225;
 pub(crate) const CUTOUT_MATERIAL_GLASS: u16 = 13;
 
 pub(crate) fn plant_material(material: u16) -> bool {
     (PLANT_MATERIAL_FIRST..=PLANT_MATERIAL_LAST).contains(&material)
         || material == PLANT_MATERIAL_SHORT_GRASS
         || material == PLANT_MATERIAL_SAPLING
+        || (PLANT_MATERIAL_FLORA_FIRST..=PLANT_MATERIAL_FLORA_LAST).contains(&material)
 }
 
 #[cfg(test)]
@@ -51,6 +56,7 @@ pub(crate) fn corner_height_material(material: u16) -> bool {
 
 pub(crate) fn cutout_material(material: u16) -> bool {
     material == CUTOUT_MATERIAL_LEAVES
+        || (CUTOUT_MATERIAL_LEAVES_FIRST..=CUTOUT_MATERIAL_LEAVES_LAST).contains(&material)
         || material == CUTOUT_MATERIAL_GLASS
         || material == TORCH_MATERIAL
         || plant_material(material)

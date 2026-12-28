@@ -8,7 +8,7 @@ use super::aquifer::{
 };
 use super::carver::{canyon_only_mask_for, cave_only_mask_for};
 use super::noise::{classify_noise_cave_at, column_noise_info};
-use crate::native::contracts::world::{OverworldBiomes, OverworldUnderground};
+use crate::native::contracts::world::{OverworldBiomes, OverworldUnderground, OverworldVegetation};
 use std::collections::{BTreeSet, VecDeque};
 use std::time::Instant;
 
@@ -26,6 +26,37 @@ const TEST_BIOMES: OverworldBiomes = OverworldBiomes {
     ocean: 7,
     beach: 8,
     mountains: 9,
+    jungle: 10,
+    savanna: 11,
+};
+const TEST_VEGETATION: OverworldVegetation = OverworldVegetation {
+    birch_log: 110,
+    spruce_log: 111,
+    jungle_log: 112,
+    acacia_log: 113,
+    birch_leaves: 114,
+    spruce_leaves: 115,
+    jungle_leaves: 116,
+    acacia_leaves: 117,
+    dandelion: 118,
+    poppy: 119,
+    blue_orchid: 120,
+    allium: 121,
+    azure_bluet: 122,
+    oxeye_daisy: 123,
+    cornflower: 124,
+    lily_of_the_valley: 125,
+    fern: 126,
+    tall_grass_lower: 127,
+    tall_grass_upper: 128,
+    large_fern_lower: 129,
+    large_fern_upper: 130,
+    sugar_cane: 131,
+    cactus: 132,
+    brown_mushroom: 133,
+    red_mushroom: 134,
+    pumpkin: 135,
+    melon: 136,
 };
 const TEST_UNDERGROUND: OverworldUnderground = OverworldUnderground {
     deepslate: DEEPSLATE,
@@ -81,6 +112,7 @@ fn overworld_params(seed: i64, fluid_enabled: bool) -> WorldgenParams {
             lava: if fluid_enabled { LAVA } else { 0 },
             underground: TEST_UNDERGROUND,
             biomes: TEST_BIOMES,
+            vegetation: TEST_VEGETATION,
         },
         materials,
         perm: shuffled_perm(seed),
@@ -558,7 +590,8 @@ fn overworld_has_zero_floating_surface_decorations() {
                                     && below != m.water
                                     && below != LAVA
                                     && below != m.short_grass
-                                    && below != SNOW_LAYER,
+                                    && below != SNOW_LAYER
+                                    && !TEST_VEGETATION.is_snow_blocked_flora(below),
                                 "floating snow at ({wx},{y},{wz}) over {below}"
                             );
                         } else if b == m.short_grass {
@@ -567,11 +600,14 @@ fn overworld_has_zero_floating_surface_decorations() {
                                 below, m.grass,
                                 "floating short grass at ({wx},{y},{wz}) over {below}"
                             );
-                        } else if b == m.oak_log && y == height + 1 && below != m.oak_log {
+                        } else if (b == m.oak_log || TEST_VEGETATION.is_log(b))
+                            && y == height + 1
+                            && below != b
+                        {
                             trunks_checked += 1;
                             assert_eq!(
                                 below, m.grass,
-                                "floating oak trunk at ({wx},{y},{wz}) over {below}"
+                                "floating tree trunk {b} at ({wx},{y},{wz}) over {below}"
                             );
                         }
                     }
