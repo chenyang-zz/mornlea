@@ -16,8 +16,13 @@ pub(crate) const PENDING_BOUND_BYTES: usize =
 pub(crate) const COMPLETED_BOUND_BYTES: usize =
     abi::MAX_WORLD_BATCH_QUADS as usize * quad_decode::QUAD_BYTES;
 
+#[cfg(test)]
 fn cost_bytes(packed_quads: usize) -> usize {
     packed_quads.max(1) * quad_decode::QUAD_BYTES
+}
+
+fn batch_cost_bytes(batch: &SectionQuadBatch) -> usize {
+    batch.byte_len().max(quad_decode::QUAD_BYTES)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -39,7 +44,9 @@ struct MeshJob {
 pub(crate) struct PreparedSection {
     pub(crate) epoch: u64,
     pub(crate) id: SectionId,
+    #[cfg(test)]
     pub(crate) input_quads: usize,
+    pub(crate) input_bytes: usize,
     pub(crate) prepare_duration: Duration,
     pub(crate) outcome: Result<SectionGeometry, u32>,
 }
@@ -131,7 +138,7 @@ impl MeshWorker {
         batch: impl Into<SectionQuadBatch>,
     ) -> Submit {
         let batch = batch.into();
-        let cost = cost_bytes(batch.len());
+        let cost = batch_cost_bytes(&batch);
         let mut state = lock_shared(&self.shared);
         if state.closed {
             return Submit::Closed;
@@ -145,7 +152,7 @@ impl MeshWorker {
             } = &mut *state;
             pending.retain(|job| {
                 if job.epoch < epoch {
-                    *pending_bytes -= cost_bytes(job.batch.len());
+                    *pending_bytes -= batch_cost_bytes(&job.batch);
                     false
                 } else {
                     true
@@ -177,7 +184,7 @@ impl MeshWorker {
         pending.retain(|job| {
             if job.epoch <= epoch {
                 discarded += 1;
-                *pending_bytes -= cost_bytes(job.batch.len());
+                *pending_bytes -= batch_cost_bytes(&job.batch);
                 false
             } else {
                 true
@@ -195,7 +202,7 @@ impl MeshWorker {
         }
         match state.completed.pop_front() {
             Some(prepared) => {
-                state.completed_bytes -= cost_bytes(prepared.input_quads);
+                state.completed_bytes -= prepared.input_bytes;
                 drop(state);
                 self.shared.signal.notify_all();
                 Take::Output(prepared)

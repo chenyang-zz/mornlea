@@ -324,3 +324,27 @@ pub(super) fn build_mesh_registry() -> Result<Arc<MeshRegistry>, ClientError> {
     let _ = MESH_REGISTRY.set(Arc::clone(&built));
     Ok(built)
 }
+
+#[cfg(test)]
+pub(super) fn rebuild_mesh_registry_with_entries(
+    registry: &MeshRegistry,
+    entries: &[MeshRegistryEntry],
+) -> Result<MeshRegistry, ClientError> {
+    let mut ranges = Vec::with_capacity(registry.entries().len());
+    let mut sub_boxes = Vec::new();
+    for row in 0..registry.entries().len() {
+        let boxes = registry.sub_boxes(row as u16);
+        let start = sub_boxes.len() as u32;
+        sub_boxes.extend_from_slice(boxes);
+        ranges.push((start, boxes.len() as u8));
+    }
+    MeshRegistry::try_new_with_boxes(
+        entries,
+        registry.visibility(),
+        &sub_boxes,
+        &ranges,
+        registry.air(),
+        registry.barrier(),
+    )
+    .map_err(|_| ClientError::Internal)
+}

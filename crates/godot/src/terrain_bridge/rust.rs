@@ -1,6 +1,6 @@
 use super::*;
 use crate::abi::boundary::CoreTokenValue;
-use crate::quad_decode::SubBoxQuad;
+use crate::quad_decode::{SUB_BOX_QUAD_BYTES, SubBoxQuad};
 use crate::terrain_budget::UploadPacing;
 use ::client::{
     ClientError, ClientLimits, FamilyOperation, FamilyRecords, PreparedGeometry,
@@ -204,7 +204,17 @@ impl Batch {
                     let PreparedGeometry::Near(quads) = geometry.as_ref() else {
                         return Err(ClientError::InvalidInput);
                     };
-                    bytes += quads.len() * QUAD_BYTES;
+                    let section_bytes: usize = quads
+                        .iter()
+                        .map(|quad| {
+                            if quad.sub_bounds().is_some() {
+                                SUB_BOX_QUAD_BYTES
+                            } else {
+                                QUAD_BYTES
+                            }
+                        })
+                        .sum();
+                    bytes += section_bytes;
                     if bytes > DEFERRED_QUAD_BYTES {
                         return Err(ClientError::Capacity);
                     }
@@ -212,7 +222,13 @@ impl Batch {
                     for quad in quads.iter() {
                         if let Some(bounds) = quad.sub_bounds() {
                             out.sub_boxes.push(SubBoxQuad {
-                                packed: quad.packed(),
+                                x: quad.x(),
+                                y: quad.y(),
+                                z: quad.z(),
+                                face: quad.face(),
+                                material: quad.material(),
+                                ao: quad.ao(),
+                                light: quad.light(),
                                 bounds,
                             });
                         } else {

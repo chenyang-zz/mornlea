@@ -17,3 +17,17 @@ pub fn drop_position(id: DropId, index: u32) -> Result<[f64; 3], ClientError> {
     let world_y = i64::from(protocol::MIN_Y) + i64::from(section) * 16 + local_y;
     Ok([world_x as f64, world_y as f64, world_z as f64])
 }
+
+pub fn block_outline_boxes(block: u16) -> Vec<[[f32; 3]; 2]> {
+    if block >= domain::blocks::BLOCK_ID_MAX {
+        return Vec::new();
+    }
+    world::block_ray_shape(
+        block,
+        engine::native::contracts::raycast::RayBlockMode::Outline,
+    )
+    .as_slice()
+    .iter()
+    .map(|b| [b.min.map(|v| v as f32), b.max.map(|v| v as f32)])
+    .collect()
+}

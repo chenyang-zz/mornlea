@@ -14,6 +14,14 @@ pub(crate) fn mesh_registry() -> Result<Arc<MeshRegistry>, ClientError> {
     mesh_registry::build_mesh_registry()
 }
 
+#[cfg(test)]
+pub(crate) fn rebuild_mesh_registry_with_entries(
+    registry: &MeshRegistry,
+    entries: &[engine::native::contracts::MeshRegistryEntry],
+) -> Result<MeshRegistry, ClientError> {
+    mesh_registry::rebuild_mesh_registry_with_entries(registry, entries)
+}
+
 pub(crate) fn block_collision_boxes(
     block: u16,
 ) -> Result<engine::native::contracts::collision::CellBoxes<'static>, ClientError> {

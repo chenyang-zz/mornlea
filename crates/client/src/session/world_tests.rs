@@ -617,27 +617,8 @@ fn mesh_summary_uses_the_active_registry_for_both_blocks_and_barriers() {
         .find(|entry| entry.id == registry.barrier())
         .unwrap()
         .emission = 11;
-    let ranges: Vec<(u32, u8)> = (0..registry.entries().len())
-        .scan(0u32, |offset, row| {
-            let len = registry.sub_boxes(row as u16).len();
-            let start = *offset;
-            *offset += len as u32;
-            Some((start, len as u8))
-        })
-        .collect();
-    let sub_boxes: Vec<_> = (0..registry.entries().len())
-        .flat_map(|row| registry.sub_boxes(row as u16).iter().copied())
-        .collect();
     let alternate = Arc::new(
-        MeshRegistry::try_new_with_boxes(
-            &entries,
-            registry.visibility(),
-            &sub_boxes,
-            &ranges,
-            registry.air(),
-            registry.barrier(),
-        )
-        .unwrap(),
+        crate::runtime_data::rebuild_mesh_registry_with_entries(&registry, &entries).unwrap(),
     );
     let summary = |registry| {
         let (_, facts) = world.mesh_view(dim, section, None, registry).unwrap();

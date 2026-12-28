@@ -112,9 +112,17 @@ pub(crate) enum Shape {
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct SubBoxQuad {
-    pub(crate) packed: u64,
+    pub(crate) x: u8,
+    pub(crate) y: u8,
+    pub(crate) z: u8,
+    pub(crate) face: u8,
+    pub(crate) material: u16,
+    pub(crate) ao: u8,
+    pub(crate) light: u8,
     pub(crate) bounds: [u8; 5],
 }
+
+pub(crate) const SUB_BOX_QUAD_BYTES: usize = std::mem::size_of::<SubBoxQuad>();
 
 #[derive(Clone, Debug, Default, Eq, PartialEq)]
 pub(crate) struct SectionQuadBatch {
@@ -125,6 +133,10 @@ pub(crate) struct SectionQuadBatch {
 impl SectionQuadBatch {
     pub(crate) fn len(&self) -> usize {
         self.packed.len() + self.sub_boxes.len()
+    }
+
+    pub(crate) fn byte_len(&self) -> usize {
+        self.packed.len() * QUAD_BYTES + self.sub_boxes.len() * SUB_BOX_QUAD_BYTES
     }
 
     pub(crate) fn is_empty(&self) -> bool {

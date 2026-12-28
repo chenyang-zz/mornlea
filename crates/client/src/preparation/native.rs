@@ -182,33 +182,15 @@ mod tests {
 
     #[test]
     fn oversized_scene_is_rejected_before_retaining_geometry() {
-        use engine::native::contracts::{MeshModel, MeshRegistry};
+        use engine::native::contracts::MeshModel;
         let registry = crate::runtime_data::mesh_registry().unwrap();
         let mut entries = registry.entries().to_vec();
         let stone = entries.iter_mut().find(|e| e.id == 2).unwrap();
         stone.opaque = false;
         stone.model = MeshModel::StandingTorch;
         stone.material = [31; 6];
-        let ranges: Vec<(u32, u8)> = (0..registry.entries().len())
-            .scan(0u32, |offset, row| {
-                let len = registry.sub_boxes(row as u16).len();
-                let start = *offset;
-                *offset += len as u32;
-                Some((start, len as u8))
-            })
-            .collect();
-        let sub_boxes: Vec<_> = (0..registry.entries().len())
-            .flat_map(|row| registry.sub_boxes(row as u16).iter().copied())
-            .collect();
-        let registry = MeshRegistry::try_new_with_boxes(
-            &entries,
-            registry.visibility(),
-            &sub_boxes,
-            &ranges,
-            registry.air(),
-            registry.barrier(),
-        )
-        .unwrap();
+        let registry =
+            crate::runtime_data::rebuild_mesh_registry_with_entries(&registry, &entries).unwrap();
         let payload = PreparationPayload::Near(
             OwnedMeshView::try_new(
                 vec![2; 110592].into_boxed_slice().try_into().unwrap(),

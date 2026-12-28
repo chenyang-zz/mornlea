@@ -44,7 +44,7 @@ impl DeferredOp {
 
     fn quad_bytes(&self) -> usize {
         match self {
-            DeferredOp::Upsert { batch, .. } => batch.len() * QUAD_BYTES,
+            DeferredOp::Upsert { batch, .. } => batch.byte_len(),
             DeferredOp::Drop { .. } => 0,
         }
     }
@@ -156,7 +156,7 @@ impl TerrainPipeline {
         batch: SectionQuadBatch,
         summary: &mut TerrainIngestSummary,
     ) -> Result<(), u32> {
-        let cost = batch.len() * QUAD_BYTES;
+        let cost = batch.byte_len();
         match self.stage.submit(id, batch) {
             Submit::Queued => {
                 summary.upserts_submitted += 1;

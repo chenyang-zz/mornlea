@@ -72,11 +72,10 @@ pub(crate) fn decode_quad(packed: u64) -> Result<DecodedQuad, u32> {
 }
 
 pub(crate) fn decode_sub_box(sub: SubBoxQuad) -> Result<DecodedQuad, u32> {
-    let packed = sub.packed;
-    if packed >> 63 != 0 {
+    if sub.x >= 16 || sub.y >= 16 || sub.z >= 16 {
         return Err(abi::STATUS_INTERNAL);
     }
-    let face = match (packed >> SHIFT_FACE) & 7 {
+    let face = match sub.face {
         0 => Face::NegX,
         1 => Face::PosX,
         2 => Face::NegY,
@@ -85,8 +84,7 @@ pub(crate) fn decode_sub_box(sub: SubBoxQuad) -> Result<DecodedQuad, u32> {
         5 => Face::PosZ,
         _ => return Err(abi::STATUS_INTERNAL),
     };
-    let material = ((packed >> SHIFT_MAT) & 0xFFFF) as u16;
-    if plant_material(material) {
+    if plant_material(sub.material) {
         return Err(abi::STATUS_INTERNAL);
     }
     let [u0, v0, u1, v1, depth] = sub.bounds;
@@ -94,13 +92,13 @@ pub(crate) fn decode_sub_box(sub: SubBoxQuad) -> Result<DecodedQuad, u32> {
         return Err(abi::STATUS_INTERNAL);
     }
     Ok(DecodedQuad {
-        x: (packed & 0xF) as u8,
-        y: ((packed >> SHIFT_Y) & 0xF) as u8,
-        z: ((packed >> SHIFT_Z) & 0xF) as u8,
+        x: sub.x,
+        y: sub.y,
+        z: sub.z,
         face,
-        material,
-        ao: ((packed >> SHIFT_AO) & 0xFF) as u8,
-        light: ((packed >> SHIFT_LIGHT) & 0xFF) as u8,
+        material: sub.material,
+        ao: sub.ao,
+        light: sub.light,
         shape: Shape::SubBox {
             u0,
             v0,
