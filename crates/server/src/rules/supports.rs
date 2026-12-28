@@ -1,6 +1,9 @@
-use domain::blocks::{AIR, DIRT, SAPLING, SHORT_GRASS, TORCH_STANDING};
-use domain::items::{ITEM_DOOR, ITEM_SAPLING, ITEM_TORCH};
-use domain::mining::{is_crop, is_farmland, is_snow_layer};
+use domain::blocks::{AIR, DIRT, FERN, SHORT_GRASS, TORCH_STANDING};
+use domain::items::{ITEM_CACTUS, ITEM_DOOR, ITEM_TORCH};
+use domain::mining::{
+    is_cactus, is_crop, is_farmland, is_flower, is_mushroom, is_sapling, is_snow_layer,
+    is_sugar_cane,
+};
 use domain::{BlockPos, Dimension, FiniteVec3};
 use storage::ItemStack;
 use world::{SupportFace, SupportType};
@@ -20,7 +23,9 @@ pub(crate) use queue::SupportQueue;
 use queue::SupportWork;
 
 mod states;
-use states::{bed_counterpart, is_door_lower, is_door_upper};
+use states::{
+    bed_counterpart, is_door_lower, is_door_upper, is_double_plant_lower, is_double_plant_upper,
+};
 
 const MAX_SUPPORT_STEPS: usize = 4096;
 const HORIZONTAL_OFFSETS: [(i32, i32); 4] = [(1, 0), (-1, 0), (0, 1), (0, -1)];
@@ -141,7 +146,27 @@ impl<'a, 'b> SupportSweep<'a, 'b> {
             && self.write_block(below_obs, AIR, Some(single_stack(ITEM_DOOR)))
         {
             self.enqueue(dim, below_pos);
+        } else if let Some(plant) = is_double_plant_lower(below_block)
+            && is_double_plant_upper(cur_block) != Some(plant)
+            && let Some(below_obs) = self.ctx.read().observation(dim, below_pos)
+            && self.write_block(below_obs, AIR, None)
+        {
+            self.enqueue(dim, below_pos);
         }
+    }
+
+    fn clear_plant_above(&mut self, dim: Dimension, above_pos: BlockPos, block: u16) -> bool {
+        let Some(above_obs) = self.ctx.read().observation(dim, above_pos) else {
+            return false;
+        };
+        let stacks = crate::rules::crops::environment_plant_outputs(
+            self.env.seed,
+            self.ctx.read().tick(),
+            dim,
+            above_pos,
+            block,
+        );
+        self.write_block(above_obs, AIR, stacks)
     }
 
     fn settle_above(&mut self, dim: Dimension, pos: BlockPos, cur_block: u16) {
@@ -158,27 +183,58 @@ impl<'a, 'b> SupportSweep<'a, 'b> {
                     cleared_above = self.write_block(above_obs, AIR, None);
                 }
             }
+            FERN if !world::supports_ground_flora(cur_block) => {
+                if let Some(above_obs) = self.ctx.read().observation(dim, above_pos) {
+                    cleared_above = self.write_block(above_obs, AIR, None);
+                }
+            }
             block if is_snow_layer(block) && world::snow_support(cur_block).is_none() => {
                 if let Some(above_obs) = self.ctx.read().observation(dim, above_pos) {
                     cleared_above = self.write_block(above_obs, AIR, None);
                 }
             }
-            SAPLING if !world::supports_sapling(cur_block) => {
-                if let Some(above_obs) = self.ctx.read().observation(dim, above_pos) {
-                    cleared_above =
-                        self.write_block(above_obs, AIR, Some(single_stack(ITEM_SAPLING)));
+            block
+                if (is_sapling(block) && !world::supports_sapling(cur_block))
+                    || (is_flower(block) && !world::supports_ground_flora(cur_block))
+                    || (is_crop(block) && !world::supports_crop(cur_block))
+                    || (is_cactus(block) && !world::supports_cactus_base(cur_block))
+                    || (is_mushroom(block) && !world::supports_mushroom(cur_block))
+                    || (is_sugar_cane(block)
+                        && !is_sugar_cane(cur_block)
+                        && (!world::supports_sugar_cane_base(cur_block)
+                            || !self.sugar_cane_base_survives_water(dim, pos))) =>
+            {
+                cleared_above = self.clear_plant_above(dim, above_pos, block);
+            }
+            block
+                if is_double_plant_lower(block).is_some()
+                    && !world::supports_ground_flora(cur_block) =>
+            {
+                let plant = is_double_plant_lower(block).expect("checked lower double plant");
+                let Some(above_obs) = self.ctx.read().observation(dim, above_pos) else {
+                    return;
+                };
+                let mut writes = vec![BlockWrite::try_new(above_obs, AIR).expect("air")];
+                let mut cleared = vec![above_pos];
+                if let Some(upper_pos) = offset(above_pos, 0, 1, 0)
+                    && let Some(upper_obs) = self.ctx.read().observation(dim, upper_pos)
+                    && is_double_plant_upper(upper_obs.block) == Some(plant)
+                {
+                    writes.push(BlockWrite::try_new(upper_obs, AIR).expect("air"));
+                    cleared.push(upper_pos);
+                }
+                if self.write_batch(writes, None) {
+                    for cleared_pos in cleared {
+                        self.enqueue(dim, cleared_pos);
+                    }
                 }
             }
-            block if is_crop(block) && !world::supports_crop(cur_block) => {
+            block
+                if let Some(plant) = is_double_plant_upper(block)
+                    && is_double_plant_lower(cur_block) != Some(plant) =>
+            {
                 if let Some(above_obs) = self.ctx.read().observation(dim, above_pos) {
-                    let stacks = crate::rules::crops::environment_plant_outputs(
-                        self.env.seed,
-                        self.ctx.read().tick(),
-                        dim,
-                        above_pos,
-                        block,
-                    );
-                    cleared_above = self.write_block(above_obs, AIR, stacks);
+                    cleared_above = self.write_block(above_obs, AIR, None);
                 }
             }
             block
@@ -252,9 +308,16 @@ impl<'a, 'b> SupportSweep<'a, 'b> {
                 && self.write_block(neighbor_obs, AIR, None)
             {
                 self.enqueue(dim, neighbor_pos);
+            } else if is_cactus(neighbor_block) && world::blocks_cactus_neighbor(cur_block) {
+                if let Some(neighbor_obs) = self.ctx.read().observation(dim, neighbor_pos)
+                    && self.write_block(neighbor_obs, AIR, Some(single_stack(ITEM_CACTUS)))
+                {
+                    self.enqueue(dim, neighbor_pos);
+                }
             } else {
                 self.settle_chest_unpair(dim, pos, cur_block, neighbor_pos, neighbor_block);
             }
+            self.settle_sugar_cane_water_loss(dim, cur_block, neighbor_pos, neighbor_block);
         }
     }
 

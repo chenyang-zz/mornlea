@@ -5,7 +5,7 @@ use crate::core::contracts::{
 use crate::core::state::AuthorityState;
 use crate::core::world::ReadyChunk;
 use domain::ChunkPos;
-use domain::blocks::{BlockState, OAK_LOG};
+use domain::blocks::{BlockState, OAK_LOG, SAPLING};
 use domain::items::{ITEM_SAPLING, ITEM_STONE};
 use storage::{Chunk, ContainerSnapshot, DropSlot, ItemStack, StorageKind};
 

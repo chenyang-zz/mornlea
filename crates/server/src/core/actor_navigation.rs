@@ -20,30 +20,44 @@ const fn build_world_path_types() -> [PathType; BLOCK_ID_MAX as usize] {
     let mut id = 0usize;
     while id < BLOCK_ID_MAX as usize {
         if let Some(state) = state_of(id as u16) {
-            table[id] = match state.block() {
+            let block = state.block();
+            table[id] = if matches!(
+                block,
                 BlockId::Air
-                | BlockId::Wheat
-                | BlockId::Potato
-                | BlockId::Carrot
-                | BlockId::Torch
-                | BlockId::ShortGrass
-                | BlockId::SnowLayer
-                | BlockId::Sapling => PathType::Open,
-                BlockId::Water => PathType::Water,
-                BlockId::LavaSource => PathType::Lava,
-                BlockId::Door => match (state.door_half(), state.open()) {
-                    (Some(DoorHalf::Upper), _) => PathType::DoorUpper,
-                    (Some(DoorHalf::Lower), Some(false)) => PathType::DoorWoodClosed,
-                    (Some(DoorHalf::Lower), Some(true)) => match world::door_slab_face(id as u16) {
-                        Some(SupportFace::East) => PathType::DoorOpenPosX,
-                        Some(SupportFace::West) => PathType::DoorOpenNegX,
-                        Some(SupportFace::South) => PathType::DoorOpenPosZ,
-                        Some(SupportFace::North) => PathType::DoorOpenNegZ,
+                    | BlockId::Wheat
+                    | BlockId::Potato
+                    | BlockId::Carrot
+                    | BlockId::Torch
+                    | BlockId::ShortGrass
+                    | BlockId::SnowLayer
+                    | BlockId::Fern
+                    | BlockId::SugarCane
+            ) || block.is_sapling()
+                || block.is_flower()
+                || block.is_mushroom()
+                || block.is_double_plant()
+            {
+                PathType::Open
+            } else {
+                match block {
+                    BlockId::Water => PathType::Water,
+                    BlockId::LavaSource => PathType::Lava,
+                    BlockId::Door => match (state.door_half(), state.open()) {
+                        (Some(DoorHalf::Upper), _) => PathType::DoorUpper,
+                        (Some(DoorHalf::Lower), Some(false)) => PathType::DoorWoodClosed,
+                        (Some(DoorHalf::Lower), Some(true)) => {
+                            match world::door_slab_face(id as u16) {
+                                Some(SupportFace::East) => PathType::DoorOpenPosX,
+                                Some(SupportFace::West) => PathType::DoorOpenNegX,
+                                Some(SupportFace::South) => PathType::DoorOpenPosZ,
+                                Some(SupportFace::North) => PathType::DoorOpenNegZ,
+                                _ => PathType::Blocked,
+                            }
+                        }
                         _ => PathType::Blocked,
                     },
                     _ => PathType::Blocked,
-                },
-                _ => PathType::Blocked,
+                }
             };
         }
         id += 1;

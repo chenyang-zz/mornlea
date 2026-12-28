@@ -1,5 +1,9 @@
 use super::*;
-use domain::items::{ITEM_COBBLED_DEEPSLATE, ITEM_WHITE_WOOL};
+use domain::items::{
+    ITEM_ACACIA_LOG, ITEM_ACACIA_PLANKS, ITEM_BIRCH_LOG, ITEM_BIRCH_PLANKS, ITEM_COBBLED_DEEPSLATE,
+    ITEM_JUNGLE_LOG, ITEM_JUNGLE_PLANKS, ITEM_MELON, ITEM_MELON_SLICE, ITEM_SPRUCE_LOG,
+    ITEM_SPRUCE_PLANKS, ITEM_WHITE_WOOL,
+};
 
 const fn shaped(
     width: usize,
@@ -89,7 +93,7 @@ const fn shovel(head: u16, item: u16, durability: u16) -> RecipePattern {
 
 const _: u16 = ITEM_NONE;
 
-pub(super) const RECIPES: [RecipePattern; 42] = [
+pub(super) const RECIPES: [RecipePattern; 47] = [
     shaped(
         2,
         2,
@@ -380,4 +384,17 @@ pub(super) const RECIPES: [RecipePattern; 42] = [
     hoe(ITEM_COBBLED_DEEPSLATE, ITEM_STONE_HOE, 131),
     sword(ITEM_COBBLED_DEEPSLATE, ITEM_STONE_SWORD, 131),
     shovel(ITEM_COBBLED_DEEPSLATE, ITEM_STONE_SHOVEL, 131),
+    single(ITEM_BIRCH_LOG, ITEM_BIRCH_PLANKS, 4),
+    single(ITEM_SPRUCE_LOG, ITEM_SPRUCE_PLANKS, 4),
+    single(ITEM_JUNGLE_LOG, ITEM_JUNGLE_PLANKS, 4),
+    single(ITEM_ACACIA_LOG, ITEM_ACACIA_PLANKS, 4),
+    shaped(
+        3,
+        3,
+        [ITEM_MELON_SLICE; CRAFTING_GRID_SLOTS],
+        ITEM_MELON,
+        1,
+        0,
+        true,
+    ),
 ];

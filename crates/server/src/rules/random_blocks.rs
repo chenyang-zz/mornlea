@@ -15,17 +15,15 @@ use crate::core::{
 use crate::rules::environment::{clear_climate_base, climate_at_base};
 use crate::rules::farmland;
 use domain::blocks::{
-    AIR, CARROT_FIRST, CARROT_MATURE, DIRT, GRASS, POTATO_FIRST, POTATO_MATURE, SAPLING,
-    SHORT_GRASS, SNOW_LAYER_1, SNOW_LAYER_4, WHEAT_FIRST, WHEAT_MATURE,
+    AIR, CARROT_FIRST, CARROT_MATURE, DIRT, GRASS, POTATO_FIRST, POTATO_MATURE, SNOW_LAYER_1,
+    SNOW_LAYER_4, WHEAT_FIRST, WHEAT_MATURE,
 };
 use domain::mining::is_snow_layer;
 use domain::{BlockPos, Dimension, Weather};
-use engine::native::{
-    contracts::world::{TreeOp, TreeRequest},
-    tree::NativeTree,
-};
 use world::{SnowSupport, snow_support};
 
+mod flora;
+pub(crate) use flora::{sapling_max_root_y, try_build_species_tree_writes};
 mod leaves;
 
 const CROP_GROWTH_SALT: u64 = 0xc0ffee5eedca11ed;
@@ -176,36 +174,6 @@ fn crop_growth_speed(
         speed /= 2.0;
     }
     speed
-}
-
-pub(crate) fn try_build_oak_tree_writes(
-    view: &crate::core::state::AuthorityReadView<'_>,
-    dim: Dimension,
-    pos: BlockPos,
-    seed: i64,
-) -> Option<Vec<BlockWrite>> {
-    let tree = NativeTree
-        .tree_blocks(&TreeRequest {
-            seed,
-            root: [pos.x(), pos.y(), pos.z()],
-        })
-        .ok()?;
-    let mut writes = Vec::with_capacity(tree.records().len());
-    for record in tree.records() {
-        let (Some(x), Some(z)) = (
-            pos.x().checked_add(i32::from(record.offset[0])),
-            pos.z().checked_add(i32::from(record.offset[2])),
-        ) else {
-            return None;
-        };
-        let target = BlockPos::new(x, pos.y() + i32::from(record.offset[1]), z);
-        let existing = view.observation(dim, target)?;
-        if target != pos && existing.block != AIR && existing.block != SHORT_GRASS {
-            return None;
-        }
-        writes.push(BlockWrite::try_new(existing, record.block).ok()?);
-    }
-    Some(writes)
 }
 
 fn settle_snow(
@@ -360,8 +328,8 @@ fn settle(
             temp_c,
         ));
     }
-    if block == SAPLING {
-        if pos.y() > 311
+    if let Some(max_y) = sapling_max_root_y(block) {
+        if pos.y() > max_y
             || !ctx
                 .read()
                 .block(dim, below)
@@ -371,7 +339,7 @@ fn settle(
         {
             return 0;
         }
-        let Some(writes) = try_build_oak_tree_writes(&ctx.read(), dim, pos, seed) else {
+        let Some(writes) = try_build_species_tree_writes(&ctx.read(), dim, pos, seed, block) else {
             return 0;
         };
         return usize::from(
@@ -379,6 +347,9 @@ fn settle(
                 .try_system(SystemRule::RandomBlock, writes)
                 .is_ok(),
         );
+    }
+    if let Some(column_applied) = flora::settle_column_plant(ctx, dim, old, above) {
+        return column_applied;
     }
     match leaves::settle_leaf_decay(ctx, env, dim, old) {
         leaves::LeafDecay::Decayed => return 1,
