@@ -1,4 +1,7 @@
-use domain::blocks::{BlockId, DoorHinge, HorizontalFacing, TorchMount, block_id, state_of};
+use domain::blocks::{
+    BlockId, DoorHinge, HorizontalFacing, SlabType, StairShape, TorchMount, VerticalHalf, block_id,
+    state_of,
+};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub enum SupportFace {
@@ -92,7 +95,6 @@ pub const fn door_slab_face(block: u16) -> Option<SupportFace> {
 
 /// Reports whether `block` provides `kind` support on `face`.
 pub const fn is_face_sturdy(block: u16, face: SupportFace, kind: SupportType) -> bool {
-    let _ = kind;
     let Some(state) = state_of(block) else {
         return false;
     };
@@ -106,8 +108,94 @@ pub const fn is_face_sturdy(block: u16, face: SupportFace, kind: SupportType) ->
             Some(slab) => slab as u8 == face as u8,
             None => false,
         },
+        BlockId::OakSlab | BlockId::CobblestoneSlab => match state.slab_type() {
+            Some(SlabType::Double) => true,
+            Some(SlabType::Bottom) => matches!(face, SupportFace::Down),
+            Some(SlabType::Top) => matches!(face, SupportFace::Up),
+            None => false,
+        },
+        BlockId::OakStairs | BlockId::CobblestoneStairs => {
+            let half_face = match state.vertical_half() {
+                Some(VerticalHalf::Bottom) if matches!(face, SupportFace::Down) => true,
+                Some(VerticalHalf::Top) if matches!(face, SupportFace::Up) => true,
+                _ => false,
+            };
+            let straight_back = matches!(state.stair_shape(), Some(StairShape::Straight))
+                && match state.facing() {
+                    Some(HorizontalFacing::North) => matches!(face, SupportFace::North),
+                    Some(HorizontalFacing::South) => matches!(face, SupportFace::South),
+                    Some(HorizontalFacing::East) => matches!(face, SupportFace::East),
+                    Some(HorizontalFacing::West) => matches!(face, SupportFace::West),
+                    None => false,
+                };
+            half_face || straight_back
+        }
+        BlockId::OakTrapdoor => {
+            if matches!(state.open(), Some(true)) {
+                match state.facing() {
+                    Some(HorizontalFacing::North) => matches!(face, SupportFace::South),
+                    Some(HorizontalFacing::South) => matches!(face, SupportFace::North),
+                    Some(HorizontalFacing::West) => matches!(face, SupportFace::East),
+                    Some(HorizontalFacing::East) => matches!(face, SupportFace::West),
+                    None => false,
+                }
+            } else {
+                match state.vertical_half() {
+                    Some(VerticalHalf::Bottom) => matches!(face, SupportFace::Down),
+                    Some(VerticalHalf::Top) => matches!(face, SupportFace::Up),
+                    None => false,
+                }
+            }
+        }
+        BlockId::OakFence | BlockId::CobblestoneWall => {
+            matches!(face, SupportFace::Up) && matches!(kind, SupportType::Center)
+        }
+        BlockId::OakFenceGate
+        | BlockId::Ladder
+        | BlockId::GlassPane
+        | BlockId::IronBars
+        | BlockId::WhiteCarpet => false,
         _ => true,
     }
+}
+
+/// Returns the wall attachment check for a ladder state.
+pub const fn ladder_attachment(block: u16) -> Option<TorchAttachment> {
+    let Some(state) = state_of(block) else {
+        return None;
+    };
+    if !matches!(state.block(), BlockId::Ladder) {
+        return None;
+    }
+    let Some(facing) = state.facing() else {
+        return None;
+    };
+    Some(match facing {
+        HorizontalFacing::North => TorchAttachment {
+            support_offset: (0, 0, 1),
+            required_support_face: SupportFace::North,
+            support_type: SupportType::Full,
+        },
+        HorizontalFacing::South => TorchAttachment {
+            support_offset: (0, 0, -1),
+            required_support_face: SupportFace::South,
+            support_type: SupportType::Full,
+        },
+        HorizontalFacing::West => TorchAttachment {
+            support_offset: (1, 0, 0),
+            required_support_face: SupportFace::West,
+            support_type: SupportType::Full,
+        },
+        HorizontalFacing::East => TorchAttachment {
+            support_offset: (-1, 0, 0),
+            required_support_face: SupportFace::East,
+            support_type: SupportType::Full,
+        },
+    })
+}
+
+pub const fn supports_carpet(below: u16) -> bool {
+    !matches!(block_id(below), Some(BlockId::Air) | None)
 }
 
 pub const fn torch_attachment(block: u16) -> Option<TorchAttachment> {
@@ -225,7 +313,11 @@ pub const fn grass_survives_under(above: u16) -> bool {
         | BlockId::Door
         | BlockId::Bed
         | BlockId::Cactus => true,
-        _ => id.is_leaves() || crate::is_empty_collision_block(above),
+        _ => {
+            id.is_leaves()
+                || crate::is_empty_collision_block(above)
+                || crate::arch_shapes::is_non_full_arch_block(above)
+        }
     }
 }
 
