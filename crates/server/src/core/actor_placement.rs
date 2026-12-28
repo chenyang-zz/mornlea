@@ -141,6 +141,18 @@ pub fn validate_restore(
     })
 }
 
+pub(crate) fn body_space_cell(
+    world: &impl PlacementWorld,
+    dimension: Dimension,
+    bounds: Aabb,
+    x: i64,
+    y: i64,
+    z: i64,
+) -> Option<bool> {
+    let block = world.block_at(dimension, BlockPos::new(x as i32, y as i32, z as i32))?;
+    Some(cell_overlaps(block, x, y, z, bounds))
+}
+
 /// Unknown collision cells wait; loaded strict face contact remains free.
 pub fn body_space(
     world: &impl PlacementWorld,
@@ -151,15 +163,33 @@ pub fn body_space(
     for y in shape.y.lower..=shape.y.upper {
         for x in shape.x.lower..=shape.x.upper {
             for z in shape.z.lower..=shape.z.upper {
-                let Some(block) =
-                    world.block_at(dimension, BlockPos::new(x as i32, y as i32, z as i32))
+                let Some(hits) = body_space_cell(world, dimension, shape.bounds, x, y, z) else {
+                    return Ok(BodySpace {
+                        free: false,
+                        ready: false,
+                    });
+                };
+                if hits {
+                    return Ok(BodySpace {
+                        free: false,
+                        ready: true,
+                    });
+                }
+            }
+        }
+    }
+    let y_below = checked_floor(shape.bounds.minimum[1] - 0.5)? as i64;
+    if y_below < shape.y.lower {
+        for x in shape.x.lower..=shape.x.upper {
+            for z in shape.z.lower..=shape.z.upper {
+                let Some(hits) = body_space_cell(world, dimension, shape.bounds, x, y_below, z)
                 else {
                     return Ok(BodySpace {
                         free: false,
                         ready: false,
                     });
                 };
-                if cell_overlaps(block, x, y, z, shape.bounds) {
+                if hits {
                     return Ok(BodySpace {
                         free: false,
                         ready: true,
@@ -182,6 +212,7 @@ pub fn support_contact(
 ) -> Result<SupportContact, ServerError> {
     let shape = geometry(position)?;
     let y = checked_floor(position[1] - GROUND_PROBE)? as i64;
+    let y_below = checked_floor(position[1] - 0.5 - GROUND_PROBE)? as i64;
     let mut contact = SupportContact {
         complete: true,
         any: false,
@@ -189,15 +220,22 @@ pub fn support_contact(
     for x in shape.x.lower..=shape.x.upper {
         for z in shape.z.lower..=shape.z.upper {
             let mut supported = false;
-            if let Some(block) =
-                world.block_at(dimension, BlockPos::new(x as i32, y as i32, z as i32))
-            {
-                let (any_hit, full_cover) =
-                    cell_support_contact(block, x, y, z, shape.bounds, position[1]);
-                if any_hit {
-                    contact.any = true;
+            let probe_ys = if y_below != y {
+                [Some(y), Some(y_below)]
+            } else {
+                [Some(y), None]
+            };
+            for probe_y in probe_ys.into_iter().flatten() {
+                if let Some(block) =
+                    world.block_at(dimension, BlockPos::new(x as i32, probe_y as i32, z as i32))
+                {
+                    let (any_hit, full_cover) =
+                        cell_support_contact(block, x, probe_y, z, shape.bounds, position[1]);
+                    if any_hit {
+                        contact.any = true;
+                    }
+                    supported |= full_cover;
                 }
-                supported = full_cover;
             }
             contact.complete &= supported;
         }

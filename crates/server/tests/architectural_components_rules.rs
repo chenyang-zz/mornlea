@@ -922,3 +922,196 @@ fn glass_pane_drops_nothing_and_iron_bars_require_pickaxe() {
         "iron bars pickaxe mine should drop 1 iron bars"
     );
 }
+
+#[test]
+fn slab_merges_at_y_319_and_wall_torch_raises_straight_post() {
+    let mut auth = authority();
+    let session = auth
+        .admit(login(7, "SkySlab"), TransportKind::Memory)
+        .unwrap();
+    let mut ctx = TickContext::harness_full(&mut auth);
+    let slab_pos = BlockPos::new(5, 319, 5);
+    let bottom_slab = BlockState::slab(BlockId::OakSlab, SlabType::Bottom)
+        .unwrap()
+        .id();
+    let base_wall = BlockState::wall(
+        false,
+        WallSide::Low,
+        WallSide::None,
+        WallSide::Low,
+        WallSide::None,
+    )
+    .id();
+    let wall_a = BlockPos::new(8, 64, 5);
+    let wall_b = BlockPos::new(9, 64, 5);
+    let wall_c = BlockPos::new(10, 64, 5);
+    setup_world(
+        &mut ctx,
+        &[
+            (slab_pos, bottom_slab),
+            (BlockPos::new(5, 318, 5), STONE),
+            (wall_a, base_wall),
+            (wall_b, base_wall),
+            (wall_c, base_wall),
+        ],
+    );
+    let eye = [2.5, 319.82, 5.5];
+    let actor = spawn_player(
+        &mut ctx,
+        session,
+        [2.5, 318.2, 5.5],
+        0.0,
+        0.0,
+        ITEM_OAK_SLAB,
+        1,
+    );
+    place_from_hand(&mut ctx, actor, look_at(eye, [5.5, 319.5, 5.5]));
+    let merged = ctx.read().block(Dimension::OVERWORLD, slab_pos).unwrap();
+    assert_eq!(
+        state_of(merged).and_then(BlockState::slab_type),
+        Some(SlabType::Double)
+    );
+
+    // Place a standing torch above the middle straight wall -> raises post (up=true).
+    set_block(
+        &mut ctx,
+        BlockPos::new(9, 65, 5),
+        domain::blocks::TORCH_STANDING,
+    );
+    run_support(&mut ctx);
+    let raised = state_of(ctx.read().block(Dimension::OVERWORLD, wall_b).unwrap()).unwrap();
+    assert_eq!(raised.wall_up(), Some(true));
+}
+
+#[test]
+fn stepping_off_ladder_in_one_tick_resets_fall_distance_without_damage() {
+    let mut auth = authority();
+    let session = auth
+        .admit(login(8, "Dropper"), TransportKind::Memory)
+        .unwrap();
+    let mut ctx = TickContext::harness_full(&mut auth);
+    let ladder_pos = BlockPos::new(4, 65, 5);
+    setup_world(
+        &mut ctx,
+        &[
+            (BlockPos::new(4, 63, 5), STONE),
+            (BlockPos::new(5, 65, 5), COBBLESTONE),
+            (ladder_pos, BlockState::ladder(HorizontalFacing::West).id()),
+        ],
+    );
+    let actor_record = ActorRecord::try_new(
+        ActorKey::Player(session),
+        ActorLifecycle::Active,
+        Dimension::OVERWORLD,
+        MotionState::new(MotionStateParts {
+            position: FiniteVec3::try_new([4.005, 65.0, 5.5]).unwrap(),
+            velocity: FiniteVec3::try_new([0.0; 3]).unwrap(),
+            on_ground: false,
+        }),
+        LookAngles::try_new(0.0, 0.0).unwrap(),
+        SurvivalState::try_new(SurvivalStateParts {
+            health: 20,
+            oxygen: 300,
+            hunger: 20,
+            saturation_zero: false,
+            armor_points: 0,
+            attack_ticker: 32,
+            freeze_ticks: 0,
+        })
+        .unwrap(),
+        ActorBody::Player(PlayerSave {
+            player_id: storage::PlayerId::from_bytes([8; 16]),
+            revision: 1,
+            display_name: "Dropper".into(),
+            current: PlayerLocation {
+                dimension: 0,
+                position: [4.005, 65.0, 5.5],
+            },
+            yaw: 0.0,
+            pitch: 0.0,
+            safe: None,
+            inventory: storage::Inventory::default(),
+            health: 20.0,
+            hunger: 20,
+            saturation: 5.0,
+            exhaustion: 0.0,
+            respawn_present: false,
+            respawn_position: [0.0; 3],
+            respawn_dimension: 0,
+            armor: [ItemStack::default(); 4],
+        }),
+    )
+    .unwrap();
+    let actor = actor_record.key;
+    ctx.stage_login(server::core::login_seed::SeededPlayer {
+        actor: actor_record,
+        inventory: InventoryRecord::empty(),
+    });
+    // Start inside the ladder cell at x=4 with high fall_distance and step off horizontally.
+    ctx.stage(RuleEffect::Runtime(ActorRuntime {
+        key: actor,
+        controls: Some(PlayerControl::new(PlayerControlParts {
+            movement: Movement {
+                move_x: -1,
+                move_z: 0,
+                jump: false,
+            },
+            look: LookAngles::try_new(0.0, 0.0).unwrap(),
+            actions: HeldActions {
+                primary: false,
+                eating: false,
+                sprinting: false,
+                sneaking: false,
+            },
+        })),
+        locomotion: domain::LocomotionState::default(),
+        has_view: true,
+        reset: false,
+        combat: Default::default(),
+        hurt_cooldown: 0,
+        burn_cooldown: 0,
+        air_supply: 300,
+        fall_distance: 6.0,
+        exhaustion: 0.0,
+        saturation: 5.0,
+        food_timer: 0,
+        peaceful_tick: 0,
+        freeze_ticks: 0,
+        eating: None,
+        bow: None,
+        path: None,
+        drag: None,
+        aux: ActorAux::Player {
+            respawn: None,
+            workbench: None,
+        },
+    }))
+    .unwrap();
+    player_motion::run(
+        &mut ctx,
+        RuleCall {
+            phase: RulePhase::PlayerMotion,
+            actor: Some(actor),
+            command: None,
+            internal: None,
+        },
+    )
+    .unwrap();
+    let moved_pos = ctx.read().actor(actor).unwrap().motion.position().get();
+    assert!(
+        moved_pos[0] < 4.0,
+        "expected player to step off ladder cell x=4, got {moved_pos:?}"
+    );
+    player_survival::run(
+        &mut ctx,
+        RuleCall {
+            phase: RulePhase::PlayerPostPhysics,
+            actor: Some(actor),
+            command: None,
+            internal: None,
+        },
+    )
+    .unwrap();
+    assert_eq!(ctx.read().runtime(actor).unwrap().fall_distance, 0.0);
+    assert_eq!(ctx.read().actor(actor).unwrap().survival.health(), 20);
+}

@@ -125,7 +125,9 @@ pub(super) fn post_physics(
     } else {
         (0.0, body_in_fluid)
     };
-    let climbable = on_climbable(&ctx.read(), record.dimension, position);
+    let climbable = pre_step
+        .is_some_and(|(_, pre_pos, _, _)| on_climbable(&ctx.read(), record.dimension, pre_pos))
+        || on_climbable(&ctx.read(), record.dimension, position);
     let (next_fall, landed_distance) = advance_fall_distance(
         runtime.fall_distance,
         dy,

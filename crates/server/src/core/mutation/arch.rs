@@ -12,24 +12,7 @@ use super::{BlockObservation, BlockWrite, RuleReject};
 use crate::core::state::AuthorityReadView;
 
 pub(super) fn is_arch_block(block: u16) -> bool {
-    let Some(id) = block_id(block) else {
-        return false;
-    };
-    matches!(
-        id,
-        BlockId::OakStairs
-            | BlockId::CobblestoneStairs
-            | BlockId::OakSlab
-            | BlockId::CobblestoneSlab
-            | BlockId::OakFence
-            | BlockId::OakFenceGate
-            | BlockId::OakTrapdoor
-            | BlockId::Ladder
-            | BlockId::CobblestoneWall
-            | BlockId::GlassPane
-            | BlockId::IronBars
-            | BlockId::WhiteCarpet
-    )
+    block_id(block).is_some_and(BlockId::is_arch_block)
 }
 
 fn sample_horizontal(
@@ -104,7 +87,6 @@ fn placed_half(target: BlockPos, hit_face: RayFace, hit_location: [f64; 3]) -> V
 pub(super) struct ArchPlaceCtx<'a> {
     pub(super) view: &'a AuthorityReadView<'a>,
     pub(super) dimension: Dimension,
-    pub(super) hit_obs: BlockObservation,
     pub(super) hit_face: RayFace,
     pub(super) hit_location: [f64; 3],
     pub(super) target: BlockPos,
@@ -114,10 +96,15 @@ pub(super) struct ArchPlaceCtx<'a> {
     pub(super) body_height: f32,
 }
 
-/// Attempts to merge a slab directly into the hit block before normal air/occupied checks.
+/// Attempts to merge a slab directly into the hit block before querying the adjacent target cell.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn try_merge_hit_slab(
-    ctx: &ArchPlaceCtx<'_>,
+    hit_obs: BlockObservation,
+    hit_face: RayFace,
+    hit_location: [f64; 3],
     form: u16,
+    body_pos: [f32; 3],
+    body_height: f32,
 ) -> Result<Option<Vec<BlockWrite>>, PlacementResolveFailure> {
     use PlacementResolveFailure::Refused;
     let Some(id) = block_id(form) else {
@@ -126,16 +113,73 @@ pub(super) fn try_merge_hit_slab(
     if !id.is_slab() {
         return Ok(None);
     }
-    if !slab_merge_on_hit(id, ctx.hit_obs, ctx.hit_face, ctx.hit_location) {
+    if !slab_merge_on_hit(id, hit_obs, hit_face, hit_location) {
         return Ok(None);
     }
     let double_id = BlockState::slab(id, SlabType::Double)
         .expect("slab block id")
         .id();
-    if placement_overlaps_body(double_id, ctx.hit_obs.pos, ctx.body_pos, ctx.body_height) {
+    if placement_overlaps_body(double_id, hit_obs.pos, body_pos, body_height) {
         return Err(Refused(RejectReason::Occupied));
     }
-    Ok(Some(vec![placement_write(ctx.hit_obs, double_id)?]))
+    Ok(Some(vec![placement_write(hit_obs, double_id)?]))
+}
+
+/// Recomputes neighbor-dependent state for an architectural block; returns `Some(new_id)` if changed.
+pub(crate) fn recompute_arch_state(
+    view: &AuthorityReadView<'_>,
+    dim: Dimension,
+    pos: BlockPos,
+    block: u16,
+) -> Option<u16> {
+    let state = state_of(block)?;
+    let id = state.block();
+    let next = match id {
+        BlockId::OakStairs | BlockId::CobblestoneStairs => {
+            let facing = state.facing()?;
+            let half = state.vertical_half()?;
+            let shape = world::compute_stair_shape(facing, half, |dir| {
+                sample_horizontal(view, dim, pos, dir)
+            });
+            BlockState::stairs(id, facing, half, shape)?.id()
+        }
+        BlockId::OakFence => {
+            let mask =
+                world::compute_fence_connections(|dir| sample_horizontal(view, dim, pos, dir));
+            BlockState::fence(mask).id()
+        }
+        BlockId::OakFenceGate => {
+            let facing = state.facing()?;
+            let open = state.open()?;
+            let in_wall = world::compute_fence_gate_in_wall(facing, |dir| {
+                sample_horizontal(view, dim, pos, dir)
+            });
+            BlockState::fence_gate(facing, open, in_wall).id()
+        }
+        BlockId::CobblestoneWall => {
+            let above = pos
+                .y()
+                .checked_add(1)
+                .filter(|y| (-64..320).contains(y))
+                .and_then(|y| view.block(dim, BlockPos::new(pos.x(), y, pos.z())))
+                .unwrap_or(AIR);
+            let (up, [n, e, s, w]) =
+                world::compute_wall_state(|dir| sample_horizontal(view, dim, pos, dir), above);
+            BlockState::wall(up, n, e, s, w).id()
+        }
+        BlockId::GlassPane => {
+            let mask =
+                world::compute_pane_connections(|dir| sample_horizontal(view, dim, pos, dir));
+            BlockState::glass_pane(mask).id()
+        }
+        BlockId::IronBars => {
+            let mask =
+                world::compute_pane_connections(|dir| sample_horizontal(view, dim, pos, dir));
+            BlockState::iron_bars(mask).id()
+        }
+        _ => return None,
+    };
+    (next != block).then_some(next)
 }
 
 /// Attempts to merge a slab into an already-occupied target cell containing a matching single slab.

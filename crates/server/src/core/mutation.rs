@@ -64,6 +64,7 @@ use crate::rules::harvest;
 use std::cell::RefCell;
 
 mod arch;
+pub(crate) use arch::recompute_arch_state;
 mod support;
 use support::{
     placement_overlaps_body, require_air, require_bed_support, require_door_support,
@@ -346,7 +347,7 @@ fn item_broken_form(item: u16) -> Option<u16> {
     }
 }
 
-fn yaw_to_facing(yaw: f32) -> HorizontalFacing {
+pub(crate) fn yaw_to_facing(yaw: f32) -> HorizontalFacing {
     let yaw_norm = crate::core::actor_motion::normalize_yaw(yaw);
     let quarter = std::f32::consts::FRAC_PI_4;
     let three_quarters = 3.0 * quarter;

@@ -108,18 +108,7 @@ fn toggle_writes(
                 let in_wall = state.in_wall().ok_or(REFUSAL)?;
                 let mut facing = state.facing().ok_or(REFUSAL)?;
                 if !open {
-                    let player_yaw = crate::core::actor_motion::normalize_yaw(look.yaw());
-                    let quarter = std::f32::consts::FRAC_PI_4;
-                    let three_quarters = 3.0 * quarter;
-                    let player_facing = if (-quarter..quarter).contains(&player_yaw) {
-                        domain::blocks::HorizontalFacing::South
-                    } else if (quarter..three_quarters).contains(&player_yaw) {
-                        domain::blocks::HorizontalFacing::West
-                    } else if player_yaw >= three_quarters || player_yaw < -three_quarters {
-                        domain::blocks::HorizontalFacing::North
-                    } else {
-                        domain::blocks::HorizontalFacing::East
-                    };
+                    let player_facing = crate::core::mutation::yaw_to_facing(look.yaw());
                     if facing == player_facing.opposite() {
                         facing = player_facing;
                     }

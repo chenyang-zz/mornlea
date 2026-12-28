@@ -1,69 +1,21 @@
 //! Neighbor connection updates and support pops for architectural blocks.
 
-use domain::blocks::{AIR, BlockId, BlockState, HorizontalFacing, state_of};
+use domain::blocks::{AIR, BlockId, state_of};
 use domain::items::{ITEM_LADDER, ITEM_WHITE_CARPET};
 use domain::{BlockPos, Dimension};
 
 use super::{HORIZONTAL_OFFSETS, SupportSweep, offset, single_stack};
 
 impl SupportSweep<'_, '_> {
-    fn sample_horiz(&self, dim: Dimension, pos: BlockPos, dir: HorizontalFacing) -> u16 {
-        let (dx, dz) = dir.offset();
-        offset(pos, dx, 0, dz)
-            .and_then(|nb| self.ctx.read().block(dim, nb))
-            .unwrap_or(AIR)
-    }
-
-    fn recompute_arch_state(&self, dim: Dimension, pos: BlockPos, block: u16) -> Option<u16> {
-        let state = state_of(block)?;
-        let id = state.block();
-        let next = match id {
-            BlockId::OakStairs | BlockId::CobblestoneStairs => {
-                let facing = state.facing()?;
-                let half = state.vertical_half()?;
-                let shape = world::compute_stair_shape(facing, half, |dir| {
-                    self.sample_horiz(dim, pos, dir)
-                });
-                BlockState::stairs(id, facing, half, shape)?.id()
-            }
-            BlockId::OakFence => {
-                let mask = world::compute_fence_connections(|dir| self.sample_horiz(dim, pos, dir));
-                BlockState::fence(mask).id()
-            }
-            BlockId::OakFenceGate => {
-                let facing = state.facing()?;
-                let open = state.open()?;
-                let in_wall = world::compute_fence_gate_in_wall(facing, |dir| {
-                    self.sample_horiz(dim, pos, dir)
-                });
-                BlockState::fence_gate(facing, open, in_wall).id()
-            }
-            BlockId::CobblestoneWall => {
-                let above = offset(pos, 0, 1, 0)
-                    .and_then(|p| self.ctx.read().block(dim, p))
-                    .unwrap_or(AIR);
-                let (up, [n, e, s, w]) =
-                    world::compute_wall_state(|dir| self.sample_horiz(dim, pos, dir), above);
-                BlockState::wall(up, n, e, s, w).id()
-            }
-            BlockId::GlassPane => {
-                let mask = world::compute_pane_connections(|dir| self.sample_horiz(dim, pos, dir));
-                BlockState::glass_pane(mask).id()
-            }
-            BlockId::IronBars => {
-                let mask = world::compute_pane_connections(|dir| self.sample_horiz(dim, pos, dir));
-                BlockState::iron_bars(mask).id()
-            }
-            _ => return None,
-        };
-        (next != block).then_some(next)
-    }
-
     fn settle_arch_cell(&mut self, dim: Dimension, pos: BlockPos) {
-        let Some(block) = self.ctx.read().block(dim, pos) else {
-            return;
+        let next_id = {
+            let view = self.ctx.read();
+            let Some(block) = view.block(dim, pos) else {
+                return;
+            };
+            crate::core::mutation::recompute_arch_state(&view, dim, pos, block)
         };
-        if let Some(next_id) = self.recompute_arch_state(dim, pos, block)
+        if let Some(next_id) = next_id
             && let Some(obs) = self.ctx.read().observation(dim, pos)
             && self.write_block(obs, next_id, None)
         {
