@@ -27,6 +27,12 @@ In `--serve` mode (`crates/server/src/bin/mornlea-server.rs`), the binary accept
 | `--config <path>` | No | Loads an explicit JSON settings file ([configuration.md](configuration.md)). Otherwise reads the default user config if present. Never writes configuration. |
 | `--max-ticks <n>` | No | Stops after `n` scheduled ticks. Shutdown runs one final simulation step without sending frames to clients. |
 | `--trusted-observer` | No | Grants the first TCP connection read-only Play frames centered on Overworld chunk `(0, 0)` without player login. Later connections use normal player login. Use only for trusted local readers. |
+| `--seed <text>` | No | Sets the new world seed. Empty or whitespace-only text is ignored so a random seed is chosen. Signed decimal `i64` values are used directly; other text is hashed with UTF-16 `h * 31 + u` (`i32`, widened to `i64`). |
+| `--world-preset <default|flat>` | No | Selects the terrain preset for a new world (`default` or classic `flat`). Defaults to `default`. |
+| `--generate-structures <true|false>` | No | Stores whether structure generation is enabled for a new world. Defaults to `true`. Persisted only; has no effect until structures ship. |
+| `--bonus-chest <true|false>` | No | Places a starter chest with torches in the spawn anchor chunk when a new world is generated. Defaults to `false`. |
+
+World creation flags (`--seed`, `--world-preset`, `--generate-structures`, `--bonus-chest`) apply only when creating a new world directory without `world.meta`. If omitted on creation, the server generates a random seed and uses `default`, `generate_structures=true`, and `bonus_chest=false`. Passing any explicit creation flag that differs from the stored metadata on an existing world fails startup with a mismatch error.
 
 ## Writer lease and shutdown
 
