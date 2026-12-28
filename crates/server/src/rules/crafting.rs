@@ -24,6 +24,7 @@ const CRAFTING_GRID_SLOTS: usize = 9;
 
 const WORKBENCH_BLOCK: u16 = domain::blocks::WORKBENCH;
 
+#[derive(Clone, Copy)]
 struct RecipePattern {
     width: usize,
     height: usize,
@@ -33,6 +34,7 @@ struct RecipePattern {
 }
 
 mod recipes;
+mod recipes_arch;
 use self::recipes::RECIPES;
 mod matching;
 pub(crate) use self::matching::{consume_grid_any, grid_extent, match_grid_any};

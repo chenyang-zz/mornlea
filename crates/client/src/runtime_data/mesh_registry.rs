@@ -181,10 +181,22 @@ const fn block_material(id: u16) -> [u16; 6] {
         BlockId::RedMushroom => [245; 6],
         BlockId::Pumpkin => [219, 219, 218, 218, 219, 219],
         BlockId::Melon => [221, 221, 220, 220, 221, 221],
+        BlockId::OakStairs | BlockId::OakSlab | BlockId::OakFence | BlockId::OakFenceGate => {
+            [20; 6]
+        }
+        BlockId::CobblestoneStairs | BlockId::CobblestoneSlab | BlockId::CobblestoneWall => [14; 6],
+        BlockId::OakTrapdoor => [247; 6],
+        BlockId::Ladder => [248; 6],
+        BlockId::GlassPane => [13; 6],
+        BlockId::IronBars => [249; 6],
+        BlockId::WhiteCarpet => [22; 6],
     }
 }
 
 const fn block_model(id: u16) -> MeshModel {
+    if world::is_non_full_arch_block(id) {
+        return MeshModel::SubBoxes;
+    }
     let Some(state) = state_of(id) else {
         unreachable!()
     };
@@ -274,7 +286,7 @@ fn build_mesh_registry_uncached() -> Result<Arc<MeshRegistry>, ClientError> {
             model: block_model(id),
         })
         .collect();
-    let mut visibility = [0_u64; VISIBILITY_WORDS];
+    let mut visibility = vec![0_u64; VISIBILITY_WORDS];
     for id in 0..BLOCK_ID_MAX {
         let row = usize::from(id) * WORDS_PER_ROW;
         for adjacent in 0..BLOCK_ID_MAX {
@@ -284,9 +296,24 @@ fn build_mesh_registry_uncached() -> Result<Arc<MeshRegistry>, ClientError> {
             }
         }
     }
-    MeshRegistry::try_new(&entries, &visibility, AIR, BARRIER)
-        .map(Arc::new)
-        .map_err(|_| ClientError::Internal)
+    let mut sub_boxes = Vec::new();
+    let mut sub_box_ranges = Vec::with_capacity(BLOCK_COUNT);
+    for id in 0..BLOCK_ID_MAX {
+        let boxes = world::block_mesh_sub_boxes(id);
+        let start = sub_boxes.len() as u32;
+        sub_boxes.extend_from_slice(boxes);
+        sub_box_ranges.push((start, boxes.len() as u8));
+    }
+    MeshRegistry::try_new_with_boxes(
+        &entries,
+        &visibility,
+        &sub_boxes,
+        &sub_box_ranges,
+        AIR,
+        BARRIER,
+    )
+    .map(Arc::new)
+    .map_err(|_| ClientError::Internal)
 }
 
 pub(super) fn build_mesh_registry() -> Result<Arc<MeshRegistry>, ClientError> {
@@ -296,4 +323,28 @@ pub(super) fn build_mesh_registry() -> Result<Arc<MeshRegistry>, ClientError> {
     let built = build_mesh_registry_uncached()?;
     let _ = MESH_REGISTRY.set(Arc::clone(&built));
     Ok(built)
+}
+
+#[cfg(test)]
+pub(super) fn rebuild_mesh_registry_with_entries(
+    registry: &MeshRegistry,
+    entries: &[MeshRegistryEntry],
+) -> Result<MeshRegistry, ClientError> {
+    let mut ranges = Vec::with_capacity(registry.entries().len());
+    let mut sub_boxes = Vec::new();
+    for row in 0..registry.entries().len() {
+        let boxes = registry.sub_boxes(row as u16);
+        let start = sub_boxes.len() as u32;
+        sub_boxes.extend_from_slice(boxes);
+        ranges.push((start, boxes.len() as u8));
+    }
+    MeshRegistry::try_new_with_boxes(
+        entries,
+        registry.visibility(),
+        &sub_boxes,
+        &ranges,
+        registry.air(),
+        registry.barrier(),
+    )
+    .map_err(|_| ClientError::Internal)
 }

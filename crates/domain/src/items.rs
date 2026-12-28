@@ -120,7 +120,19 @@ pub const ITEM_RED_MUSHROOM: u16 = 111;
 pub const ITEM_PUMPKIN: u16 = 112;
 pub const ITEM_MELON: u16 = 113;
 pub const ITEM_MELON_SLICE: u16 = 114;
-pub const ITEM_ID_MAX: u16 = 115;
+pub const ITEM_OAK_STAIRS: u16 = 115;
+pub const ITEM_COBBLESTONE_STAIRS: u16 = 116;
+pub const ITEM_OAK_SLAB: u16 = 117;
+pub const ITEM_COBBLESTONE_SLAB: u16 = 118;
+pub const ITEM_OAK_FENCE: u16 = 119;
+pub const ITEM_OAK_FENCE_GATE: u16 = 120;
+pub const ITEM_OAK_TRAPDOOR: u16 = 121;
+pub const ITEM_LADDER: u16 = 122;
+pub const ITEM_COBBLESTONE_WALL: u16 = 123;
+pub const ITEM_GLASS_PANE: u16 = 124;
+pub const ITEM_IRON_BARS: u16 = 125;
+pub const ITEM_WHITE_CARPET: u16 = 126;
+pub const ITEM_ID_MAX: u16 = 127;
 
 const SINGLE_COUNT_ITEMS: [u16; 28] = [
     ITEM_STONE_PICKAXE,

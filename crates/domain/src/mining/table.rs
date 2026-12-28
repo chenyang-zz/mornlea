@@ -194,6 +194,29 @@ const fn build_table() -> [BlockMiningSpec; BlockId::COUNT] {
     table[BlockId::RedMushroom.index()] = BlockMiningSpec::instant();
     table[BlockId::Pumpkin.index()] = BlockMiningSpec::basic(1.0, ToolKind::Axe);
     table[BlockId::Melon.index()] = BlockMiningSpec::basic(1.0, ToolKind::Axe);
+    table[BlockId::OakStairs.index()] = BlockMiningSpec::basic(2.0, ToolKind::Axe);
+    table[BlockId::CobblestoneStairs.index()] =
+        BlockMiningSpec::required(2.0, ToolKind::Pickaxe, ToolTier::Hand);
+    table[BlockId::OakSlab.index()] = BlockMiningSpec::basic(2.0, ToolKind::Axe);
+    table[BlockId::CobblestoneSlab.index()] =
+        BlockMiningSpec::required(2.0, ToolKind::Pickaxe, ToolTier::Hand);
+    table[BlockId::OakFence.index()] = BlockMiningSpec::basic(2.0, ToolKind::Axe);
+    table[BlockId::OakFenceGate.index()] = BlockMiningSpec::basic(2.0, ToolKind::Axe);
+    table[BlockId::OakTrapdoor.index()] = BlockMiningSpec::basic(3.0, ToolKind::Axe);
+    table[BlockId::Ladder.index()] = BlockMiningSpec::basic(0.4, ToolKind::Axe);
+    table[BlockId::CobblestoneWall.index()] =
+        BlockMiningSpec::required(2.0, ToolKind::Pickaxe, ToolTier::Hand);
+    table[BlockId::GlassPane.index()] = BlockMiningSpec {
+        hardness: 0.3,
+        preferred_tool: ToolKind::None,
+        requires_tool: false,
+        min_tier: ToolTier::Hand,
+        sword_efficient: false,
+        drops_without_silk_touch: false,
+    };
+    table[BlockId::IronBars.index()] =
+        BlockMiningSpec::required(5.0, ToolKind::Pickaxe, ToolTier::Hand);
+    table[BlockId::WhiteCarpet.index()] = BlockMiningSpec::basic(0.1, ToolKind::None);
     table
 }
 

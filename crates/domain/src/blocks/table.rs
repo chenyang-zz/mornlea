@@ -384,6 +384,7 @@ const fn build_all_states() -> [BlockState; BLOCK_ID_MAX as usize] {
     }
 
     cursor = fill_flora_states(&mut table, cursor);
+    cursor = super::arch_table::fill_arch_states(&mut table, cursor);
     assert!(cursor == BLOCK_ID_MAX as usize);
     table
 }

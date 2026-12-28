@@ -2,7 +2,9 @@ use std::sync::Arc;
 
 use domain::blocks::BLOCK_ID_MAX;
 use domain::{Dimension, WorldPreset};
-use engine::native::contracts::{CollisionBox, MeshRegistry, WorldgenParams};
+#[cfg(test)]
+use engine::native::contracts::CollisionBox;
+use engine::native::contracts::{MeshRegistry, WorldgenParams};
 
 use crate::ClientError;
 
@@ -12,6 +14,24 @@ pub(crate) fn mesh_registry() -> Result<Arc<MeshRegistry>, ClientError> {
     mesh_registry::build_mesh_registry()
 }
 
+#[cfg(test)]
+pub(crate) fn rebuild_mesh_registry_with_entries(
+    registry: &MeshRegistry,
+    entries: &[engine::native::contracts::MeshRegistryEntry],
+) -> Result<MeshRegistry, ClientError> {
+    mesh_registry::rebuild_mesh_registry_with_entries(registry, entries)
+}
+
+pub(crate) fn block_collision_boxes(
+    block: u16,
+) -> Result<engine::native::contracts::collision::CellBoxes<'static>, ClientError> {
+    if block >= BLOCK_ID_MAX {
+        return Err(ClientError::InvalidInput);
+    }
+    Ok(world::block_collision_boxes(block))
+}
+
+#[cfg(test)]
 pub(crate) fn block_collision_box(block: u16) -> Result<Option<CollisionBox>, ClientError> {
     if block >= BLOCK_ID_MAX {
         return Err(ClientError::InvalidInput);

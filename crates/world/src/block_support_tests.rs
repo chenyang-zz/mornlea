@@ -64,6 +64,74 @@ fn face_sturdiness_covers_all_registered_blocks_and_unregistered_sentinel() {
                     ) => false,
                     Some(BlockId::Farmland | BlockId::Bed) => face == SupportFace::Down,
                     Some(BlockId::Door) => door_slab_face(id) == Some(face),
+                    Some(BlockId::OakSlab | BlockId::CobblestoneSlab) => {
+                        match state_of(id).and_then(|s| s.slab_type()) {
+                            Some(domain::blocks::SlabType::Double) => true,
+                            Some(domain::blocks::SlabType::Bottom) => face == SupportFace::Down,
+                            Some(domain::blocks::SlabType::Top) => face == SupportFace::Up,
+                            None => false,
+                        }
+                    }
+                    Some(BlockId::OakStairs | BlockId::CobblestoneStairs) => {
+                        let st = state_of(id).unwrap();
+                        let half_ok = matches!(
+                            (st.vertical_half(), face),
+                            (
+                                Some(domain::blocks::VerticalHalf::Bottom),
+                                SupportFace::Down
+                            ) | (Some(domain::blocks::VerticalHalf::Top), SupportFace::Up)
+                        );
+                        let matches_dir = |dir: HorizontalFacing| {
+                            matches!(
+                                (dir, face),
+                                (HorizontalFacing::North, SupportFace::North)
+                                    | (HorizontalFacing::South, SupportFace::South)
+                                    | (HorizontalFacing::East, SupportFace::East)
+                                    | (HorizontalFacing::West, SupportFace::West)
+                            )
+                        };
+                        let back_ok = match (st.stair_shape(), st.facing()) {
+                            (Some(domain::blocks::StairShape::Straight), Some(f)) => matches_dir(f),
+                            (Some(domain::blocks::StairShape::InnerLeft), Some(f)) => {
+                                matches_dir(f) || matches_dir(f.counter_clockwise())
+                            }
+                            (Some(domain::blocks::StairShape::InnerRight), Some(f)) => {
+                                matches_dir(f) || matches_dir(f.clockwise())
+                            }
+                            _ => false,
+                        };
+                        half_ok || back_ok
+                    }
+                    Some(BlockId::OakTrapdoor) => {
+                        let st = state_of(id).unwrap();
+                        if st.open() == Some(true) {
+                            matches!(
+                                (st.facing(), face),
+                                (Some(HorizontalFacing::North), SupportFace::South)
+                                    | (Some(HorizontalFacing::South), SupportFace::North)
+                                    | (Some(HorizontalFacing::West), SupportFace::East)
+                                    | (Some(HorizontalFacing::East), SupportFace::West)
+                            )
+                        } else {
+                            matches!(
+                                (st.vertical_half(), face),
+                                (
+                                    Some(domain::blocks::VerticalHalf::Bottom),
+                                    SupportFace::Down
+                                ) | (Some(domain::blocks::VerticalHalf::Top), SupportFace::Up)
+                            )
+                        }
+                    }
+                    Some(BlockId::OakFence | BlockId::CobblestoneWall) => {
+                        face == SupportFace::Up && kind == SupportType::Center
+                    }
+                    Some(
+                        BlockId::OakFenceGate
+                        | BlockId::Ladder
+                        | BlockId::GlassPane
+                        | BlockId::IronBars
+                        | BlockId::WhiteCarpet,
+                    ) => false,
                     Some(_) => true,
                 };
                 assert_eq!(sturdy, expected, "block {id} face {face:?} kind {kind:?}");
@@ -264,6 +332,7 @@ fn torch_attachment_and_survival_predicates_match_table() {
                     || block.is_flower()
                     || block.is_mushroom()
                     || block.is_double_plant()
+                    || crate::arch_shapes::is_non_full_arch_block(id)
             }
         });
         assert_eq!(

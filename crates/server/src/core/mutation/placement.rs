@@ -31,7 +31,7 @@ impl PlacementResolveFailure {
         }
     }
 
-    fn from_preflight(error: RuleReject) -> Self {
+    pub(super) fn from_preflight(error: RuleReject) -> Self {
         match error {
             RuleReject::Wire(reason) => Self::Refused(reason),
             other => Self::Trusted(other),
@@ -97,121 +97,152 @@ fn resolve_place_inner(
     let form = placement
         .block_at_face(hit.face)
         .ok_or(Refused(RejectReason::InvalidBlock))?;
-    let target = adjacent(hit.observed.pos, hit.face);
-    let target_observed = view
-        .observation(basis.dimension, target)
-        .ok_or(Refused(RejectReason::ChunkNotReady))?;
-    if target_observed.block != AIR && !is_fluid(target_observed.block) {
-        return Err(Refused(RejectReason::Occupied));
-    }
-    if target_observed.block != AIR && (is_plant(form) || is_torch(form) || is_cactus(form)) {
-        return Err(Refused(RejectReason::InvalidBlock));
-    }
     let facing = yaw_to_facing(look.yaw());
     let mut writes = Vec::with_capacity(2);
-    if is_door(form) {
-        let upper = BlockPos::new(target.x(), target.y() + 1, target.z());
-        let upper_observed = view
-            .observation(basis.dimension, upper)
-            .ok_or(Refused(RejectReason::ChunkNotReady))?;
-        if target_observed.block != AIR || upper_observed.block != AIR {
-            return Err(Refused(RejectReason::Occupied));
-        }
-        let hinge = resolve_door_hinge(view, basis.dimension, target, facing, hit.location);
-        let lower_id = BlockState::door(facing, DoorHalf::Lower, hinge, false).id();
-        let upper_id = BlockState::door(facing, DoorHalf::Upper, hinge, false).id();
-        if placement_overlaps_body(lower_id, target, basis.position, basis.body_height)
-            || placement_overlaps_body(upper_id, upper, basis.position, basis.body_height)
-        {
-            return Err(Refused(RejectReason::Occupied));
-        }
-        require_door_support(
-            view,
-            basis.dimension,
-            BlockPos::new(target.x(), target.y() - 1, target.z()),
-        )
-        .map_err(PlacementResolveFailure::from_preflight)?;
-        writes.push(placement_write(target_observed, lower_id)?);
-        writes.push(placement_write(upper_observed, upper_id)?);
-    } else if is_bed(form) {
-        if placement_overlaps_body(form, target, basis.position, basis.body_height) {
-            return Err(Refused(RejectReason::Occupied));
-        }
-        let (dx, dz) = facing.offset();
-        let head = BlockPos::new(
-            target
-                .x()
-                .checked_add(dx)
-                .ok_or(Refused(RejectReason::ChunkNotReady))?,
-            target.y(),
-            target
-                .z()
-                .checked_add(dz)
-                .ok_or(Refused(RejectReason::ChunkNotReady))?,
-        );
-        let head_observed = view
-            .observation(basis.dimension, head)
-            .ok_or(Refused(RejectReason::ChunkNotReady))?;
-        if target_observed.block != AIR || head_observed.block != AIR {
-            return Err(Refused(RejectReason::Occupied));
-        }
-        require_bed_support(view, basis.dimension, target, head)
-            .map_err(PlacementResolveFailure::from_preflight)?;
-        writes.push(placement_write(
-            target_observed,
-            BlockState::bed(BedPart::Foot, facing).id(),
-        )?);
-        writes.push(placement_write(
-            head_observed,
-            BlockState::bed(BedPart::Head, facing).id(),
-        )?);
+    let target = adjacent(hit.observed.pos, hit.face);
+    let merged_hit = arch::try_merge_hit_slab(
+        hit.observed,
+        hit.face,
+        hit.location,
+        form,
+        basis.position,
+        basis.body_height,
+    )?;
+    if let Some(merged) = merged_hit {
+        writes = merged;
     } else {
-        if placement_overlaps_body(form, target, basis.position, basis.body_height) {
-            return Err(Refused(RejectReason::Occupied));
-        }
-        if is_torch(form)
-            && shape_overlaps_body(
-                [[0.0; 3], [1.0; 3]],
-                target,
-                basis.position,
-                basis.body_height,
-            )
-        {
-            return Err(Refused(RejectReason::Occupied));
-        }
-        require_single_cell_support(view, basis.dimension, target, form)
-            .map_err(PlacementResolveFailure::from_preflight)?;
-        match block_id(form) {
-            Some(id) if id.is_log() => {
-                let species = id.wood_species().expect("log wood species");
-                let placed = BlockState::wood_log(species, log_axis_for_face(hit.face)).id();
-                writes.push(placement_write(target_observed, placed)?);
+        let target_observed = view
+            .observation(basis.dimension, target)
+            .ok_or(Refused(RejectReason::ChunkNotReady))?;
+        let arch_ctx = arch::ArchPlaceCtx {
+            view,
+            dimension: basis.dimension,
+            hit_face: hit.face,
+            hit_location: hit.location,
+            target,
+            target_obs: target_observed,
+            facing,
+            body_pos: basis.position,
+            body_height: basis.body_height,
+        };
+        if let Some(merged) = arch::try_merge_target_slab(&arch_ctx, form)? {
+            writes = merged;
+        } else {
+            if target_observed.block != AIR && !is_fluid(target_observed.block) {
+                return Err(Refused(RejectReason::Occupied));
             }
-            Some(BlockId::Furnace) => {
-                let placed = BlockState::furnace(facing.opposite(), false).id();
-                writes.push(placement_write(target_observed, placed)?);
+            if target_observed.block != AIR && (is_plant(form) || is_torch(form) || is_cactus(form))
+            {
+                return Err(Refused(RejectReason::InvalidBlock));
             }
-            Some(BlockId::Chest) => {
-                writes.extend(resolve_chest_writes(
+            if arch::is_arch_block(form) {
+                writes = arch::resolve_arch_single_cell(&arch_ctx, form)?;
+            } else if is_door(form) {
+                let upper = BlockPos::new(target.x(), target.y() + 1, target.z());
+                let upper_observed = view
+                    .observation(basis.dimension, upper)
+                    .ok_or(Refused(RejectReason::ChunkNotReady))?;
+                if target_observed.block != AIR || upper_observed.block != AIR {
+                    return Err(Refused(RejectReason::Occupied));
+                }
+                let hinge = resolve_door_hinge(view, basis.dimension, target, facing, hit.location);
+                let lower_id = BlockState::door(facing, DoorHalf::Lower, hinge, false).id();
+                let upper_id = BlockState::door(facing, DoorHalf::Upper, hinge, false).id();
+                if placement_overlaps_body(lower_id, target, basis.position, basis.body_height)
+                    || placement_overlaps_body(upper_id, upper, basis.position, basis.body_height)
+                {
+                    return Err(Refused(RejectReason::Occupied));
+                }
+                require_door_support(
                     view,
-                    actor,
                     basis.dimension,
-                    target,
+                    BlockPos::new(target.x(), target.y() - 1, target.z()),
+                )
+                .map_err(PlacementResolveFailure::from_preflight)?;
+                writes.push(placement_write(target_observed, lower_id)?);
+                writes.push(placement_write(upper_observed, upper_id)?);
+            } else if is_bed(form) {
+                if placement_overlaps_body(form, target, basis.position, basis.body_height) {
+                    return Err(Refused(RejectReason::Occupied));
+                }
+                let (dx, dz) = facing.offset();
+                let head = BlockPos::new(
+                    target
+                        .x()
+                        .checked_add(dx)
+                        .ok_or(Refused(RejectReason::ChunkNotReady))?,
+                    target.y(),
+                    target
+                        .z()
+                        .checked_add(dz)
+                        .ok_or(Refused(RejectReason::ChunkNotReady))?,
+                );
+                let head_observed = view
+                    .observation(basis.dimension, head)
+                    .ok_or(Refused(RejectReason::ChunkNotReady))?;
+                if target_observed.block != AIR || head_observed.block != AIR {
+                    return Err(Refused(RejectReason::Occupied));
+                }
+                require_bed_support(view, basis.dimension, target, head)
+                    .map_err(PlacementResolveFailure::from_preflight)?;
+                writes.push(placement_write(
                     target_observed,
-                    facing,
-                    hit.face,
+                    BlockState::bed(BedPart::Foot, facing).id(),
                 )?);
-            }
-            Some(id) if id.is_leaves() => {
-                let species = id.wood_species().expect("leaves wood species");
-                let dist = compute_leaf_distance(view, basis.dimension, target);
-                let placed = BlockState::wood_leaves(species, dist, true)
-                    .expect("valid leaf distance")
-                    .id();
-                writes.push(placement_write(target_observed, placed)?);
-            }
-            _ => {
-                writes.push(placement_write(target_observed, form)?);
+                writes.push(placement_write(
+                    head_observed,
+                    BlockState::bed(BedPart::Head, facing).id(),
+                )?);
+            } else {
+                if placement_overlaps_body(form, target, basis.position, basis.body_height) {
+                    return Err(Refused(RejectReason::Occupied));
+                }
+                if is_torch(form)
+                    && shape_overlaps_body(
+                        [[0.0; 3], [1.0; 3]],
+                        target,
+                        basis.position,
+                        basis.body_height,
+                    )
+                {
+                    return Err(Refused(RejectReason::Occupied));
+                }
+                require_single_cell_support(view, basis.dimension, target, form)
+                    .map_err(PlacementResolveFailure::from_preflight)?;
+                match block_id(form) {
+                    Some(id) if id.is_log() => {
+                        let species = id.wood_species().expect("log wood species");
+                        let placed =
+                            BlockState::wood_log(species, log_axis_for_face(hit.face)).id();
+                        writes.push(placement_write(target_observed, placed)?);
+                    }
+                    Some(BlockId::Furnace) => {
+                        let placed = BlockState::furnace(facing.opposite(), false).id();
+                        writes.push(placement_write(target_observed, placed)?);
+                    }
+                    Some(BlockId::Chest) => {
+                        writes.extend(resolve_chest_writes(
+                            view,
+                            actor,
+                            basis.dimension,
+                            target,
+                            target_observed,
+                            facing,
+                            hit.face,
+                        )?);
+                    }
+                    Some(id) if id.is_leaves() => {
+                        let species = id.wood_species().expect("leaves wood species");
+                        let dist = compute_leaf_distance(view, basis.dimension, target);
+                        let placed = BlockState::wood_leaves(species, dist, true)
+                            .expect("valid leaf distance")
+                            .id();
+                        writes.push(placement_write(target_observed, placed)?);
+                    }
+                    _ => {
+                        writes.push(placement_write(target_observed, form)?);
+                    }
+                }
             }
         }
     }

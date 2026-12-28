@@ -182,20 +182,15 @@ mod tests {
 
     #[test]
     fn oversized_scene_is_rejected_before_retaining_geometry() {
-        use engine::native::contracts::{MeshModel, MeshRegistry};
+        use engine::native::contracts::MeshModel;
         let registry = crate::runtime_data::mesh_registry().unwrap();
         let mut entries = registry.entries().to_vec();
         let stone = entries.iter_mut().find(|e| e.id == 2).unwrap();
         stone.opaque = false;
         stone.model = MeshModel::StandingTorch;
         stone.material = [31; 6];
-        let registry = MeshRegistry::try_new(
-            &entries,
-            registry.visibility(),
-            registry.air(),
-            registry.barrier(),
-        )
-        .unwrap();
+        let registry =
+            crate::runtime_data::rebuild_mesh_registry_with_entries(&registry, &entries).unwrap();
         let payload = PreparationPayload::Near(
             OwnedMeshView::try_new(
                 vec![2; 110592].into_boxed_slice().try_into().unwrap(),

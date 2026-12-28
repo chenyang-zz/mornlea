@@ -267,5 +267,7 @@ pub const fn state_id(state: BlockState) -> u16 {
         BlockId::RedMushroom => RED_MUSHROOM,
         BlockId::Pumpkin => PUMPKIN,
         BlockId::Melon => MELON,
+        other if other.is_arch_block() => super::arch_table::encode_arch_state(state),
+        _ => AIR,
     }
 }

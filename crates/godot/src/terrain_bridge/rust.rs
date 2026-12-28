@@ -1,5 +1,6 @@
 use super::*;
 use crate::abi::boundary::CoreTokenValue;
+use crate::quad_decode::{SUB_BOX_QUAD_BYTES, SubBoxQuad};
 use crate::terrain_budget::UploadPacing;
 use ::client::{
     ClientError, ClientLimits, FamilyOperation, FamilyRecords, PreparedGeometry,
@@ -86,7 +87,7 @@ impl BridgeTerrain {
         });
         state.frame = revision;
         self.pipeline.replay_deferred(&mut ingest);
-        for (coord, packed) in changes {
+        for (coord, batch) in changes {
             let id = SectionId {
                 dimension: coord.dimension,
                 x: coord.x,
@@ -94,12 +95,12 @@ impl BridgeTerrain {
                 z: coord.z,
                 revision,
             };
-            if packed.is_empty() {
+            if batch.is_empty() {
                 state.pending.remove(&coord);
                 self.pipeline.apply_or_defer_drop(id, &mut ingest);
             } else {
                 self.pipeline
-                    .submit_or_defer_upsert(id, packed, &mut ingest)
+                    .submit_or_defer_upsert(id, batch, &mut ingest)
                     .map_err(|word| {
                         if word == abi::STATUS_INVALID_STATE {
                             ClientError::InvalidState
@@ -137,7 +138,7 @@ impl BridgeTerrain {
 
 struct Batch {
     camera: CameraSection,
-    changes: BTreeMap<SectionCoord, Vec<u64>>,
+    changes: BTreeMap<SectionCoord, SectionQuadBatch>,
     bytes: usize,
 }
 
@@ -189,8 +190,8 @@ impl Batch {
                 y: section.section().into(),
                 z: section.chunk().z(),
             };
-            let packed = match (record.header().operation(), record.resource()) {
-                (FamilyOperation::Remove, None) => Vec::new(),
+            let batch = match (record.header().operation(), record.resource()) {
+                (FamilyOperation::Remove, None) => SectionQuadBatch::default(),
                 (FamilyOperation::Upsert, Some(key))
                     if key.epoch() == epoch
                         && key.dimension() == record.dimension()
@@ -203,15 +204,42 @@ impl Batch {
                     let PreparedGeometry::Near(quads) = geometry.as_ref() else {
                         return Err(ClientError::InvalidInput);
                     };
-                    bytes += quads.len() * QUAD_BYTES;
+                    let section_bytes: usize = quads
+                        .iter()
+                        .map(|quad| {
+                            if quad.sub_bounds().is_some() {
+                                SUB_BOX_QUAD_BYTES
+                            } else {
+                                QUAD_BYTES
+                            }
+                        })
+                        .sum();
+                    bytes += section_bytes;
                     if bytes > DEFERRED_QUAD_BYTES {
                         return Err(ClientError::Capacity);
                     }
-                    quads.iter().map(|quad| quad.packed()).collect()
+                    let mut out = SectionQuadBatch::default();
+                    for quad in quads.iter() {
+                        if let Some(bounds) = quad.sub_bounds() {
+                            out.sub_boxes.push(SubBoxQuad {
+                                x: quad.x(),
+                                y: quad.y(),
+                                z: quad.z(),
+                                face: quad.face(),
+                                material: quad.material(),
+                                ao: quad.ao(),
+                                light: quad.light(),
+                                bounds,
+                            });
+                        } else {
+                            out.packed.push(quad.packed());
+                        }
+                    }
+                    out
                 }
                 _ => return Err(ClientError::InvalidInput),
             };
-            if packed.is_empty()
+            if batch.is_empty()
                 && !terrain.pipeline.stage.contains_section(coord)
                 && !terrain
                     .rust
@@ -220,7 +248,7 @@ impl Batch {
             {
                 changes.remove(&coord);
             } else {
-                changes.insert(coord, packed);
+                changes.insert(coord, batch);
             }
         }
         let camera = CameraSection {

@@ -327,6 +327,15 @@ pub enum PropertyKey {
     Mount,
     Part,
     Layers,
+    VerticalHalf,
+    StairShape,
+    SlabType,
+    North,
+    East,
+    South,
+    West,
+    InWall,
+    Up,
 }
 
 impl PropertyKey {
@@ -347,6 +356,15 @@ impl PropertyKey {
             Self::Mount => "mount",
             Self::Part => "part",
             Self::Layers => "layers",
+            Self::VerticalHalf => "vertical_half",
+            Self::StairShape => "shape",
+            Self::SlabType => "slab_type",
+            Self::North => "north",
+            Self::East => "east",
+            Self::South => "south",
+            Self::West => "west",
+            Self::InWall => "in_wall",
+            Self::Up => "up",
         }
     }
 }
@@ -363,4 +381,8 @@ pub enum PropertyValue {
     DoorHinge(DoorHinge),
     TorchMount(TorchMount),
     BedPart(BedPart),
+    VerticalHalf(super::arch::VerticalHalf),
+    StairShape(super::arch::StairShape),
+    SlabType(super::arch::SlabType),
+    WallSide(super::arch::WallSide),
 }

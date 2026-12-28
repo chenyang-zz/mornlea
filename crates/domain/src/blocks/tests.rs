@@ -2,7 +2,7 @@ use std::collections::HashSet;
 
 use super::*;
 
-const ALL_KEYS: [PropertyKey; 15] = [
+const ALL_KEYS: [PropertyKey; 24] = [
     PropertyKey::Axis,
     PropertyKey::Facing,
     PropertyKey::Lit,
@@ -18,6 +18,15 @@ const ALL_KEYS: [PropertyKey; 15] = [
     PropertyKey::Mount,
     PropertyKey::Part,
     PropertyKey::Layers,
+    PropertyKey::VerticalHalf,
+    PropertyKey::StairShape,
+    PropertyKey::SlabType,
+    PropertyKey::North,
+    PropertyKey::East,
+    PropertyKey::South,
+    PropertyKey::West,
+    PropertyKey::InWall,
+    PropertyKey::Up,
 ];
 
 #[test]
@@ -166,8 +175,8 @@ fn pinned_legacy_ids_zero_through_104_preserve_exact_semantics() {
 
 #[test]
 fn extended_state_table_is_bijective_and_in_deterministic_order() {
-    assert_eq!(BLOCK_ID_MAX, 286);
-    assert_eq!(all_states().len(), 286);
+    assert_eq!(BLOCK_ID_MAX, 619);
+    assert_eq!(all_states().len(), 619);
     assert_eq!(state_of(105), Some(BlockState::oak_log(Axis::X)));
     assert_eq!(state_of(106), Some(BlockState::oak_log(Axis::Z)));
     assert_eq!(
@@ -632,5 +641,121 @@ fn wood_species_and_flora_predicates_partition_blocks_and_items() {
         2
     );
     assert_eq!(BlockId::ALL.iter().filter(|b| b.is_mushroom()).count(), 2);
+    assert_eq!(BlockId::ALL.iter().filter(|b| b.is_stairs()).count(), 2);
+    assert_eq!(BlockId::ALL.iter().filter(|b| b.is_slab()).count(), 2);
+    assert_eq!(
+        BlockId::ALL.iter().filter(|b| b.is_arch_block()).count(),
+        12
+    );
+    assert_eq!(
+        BlockId::ALL.iter().filter(|b| b.is_pane_or_bars()).count(),
+        2
+    );
     assert_eq!(BlockId::Stone.wood_species(), None);
+}
+
+#[test]
+fn architectural_state_ids_and_property_roundtrip() {
+    assert_eq!(
+        state_of(OAK_STAIRS),
+        BlockState::stairs(
+            BlockId::OakStairs,
+            HorizontalFacing::North,
+            VerticalHalf::Bottom,
+            StairShape::Straight
+        )
+    );
+    assert_eq!(
+        state_of(COBBLESTONE_STAIRS),
+        BlockState::stairs(
+            BlockId::CobblestoneStairs,
+            HorizontalFacing::North,
+            VerticalHalf::Bottom,
+            StairShape::Straight
+        )
+    );
+    assert_eq!(
+        state_of(OAK_SLAB),
+        BlockState::slab(BlockId::OakSlab, SlabType::Bottom)
+    );
+    assert_eq!(
+        state_of(OAK_SLAB + 1),
+        BlockState::slab(BlockId::OakSlab, SlabType::Top)
+    );
+    assert_eq!(
+        state_of(OAK_SLAB + 2),
+        BlockState::slab(BlockId::OakSlab, SlabType::Double)
+    );
+    assert_eq!(
+        state_of(COBBLESTONE_SLAB),
+        BlockState::slab(BlockId::CobblestoneSlab, SlabType::Bottom)
+    );
+    assert_eq!(state_of(OAK_FENCE), Some(BlockState::fence(Connect4::NONE)));
+    assert_eq!(
+        state_of(OAK_FENCE_GATE),
+        Some(BlockState::fence_gate(
+            HorizontalFacing::North,
+            false,
+            false
+        ))
+    );
+    assert_eq!(
+        state_of(OAK_TRAPDOOR),
+        Some(BlockState::trapdoor(
+            HorizontalFacing::North,
+            VerticalHalf::Bottom,
+            false
+        ))
+    );
+    assert_eq!(
+        state_of(LADDER),
+        Some(BlockState::ladder(HorizontalFacing::North))
+    );
+    assert_eq!(
+        state_of(COBBLESTONE_WALL),
+        Some(BlockState::wall(
+            true,
+            WallSide::None,
+            WallSide::None,
+            WallSide::None,
+            WallSide::None
+        ))
+    );
+    assert_eq!(
+        state_of(GLASS_PANE),
+        Some(BlockState::glass_pane(Connect4::NONE))
+    );
+    assert_eq!(
+        state_of(IRON_BARS),
+        Some(BlockState::iron_bars(Connect4::NONE))
+    );
+    assert_eq!(
+        state_of(WHITE_CARPET),
+        Some(BlockState::default_of(BlockId::WhiteCarpet))
+    );
+    assert_eq!(
+        BlockState::stairs(
+            BlockId::Stone,
+            HorizontalFacing::North,
+            VerticalHalf::Bottom,
+            StairShape::Straight
+        ),
+        None
+    );
+    assert_eq!(BlockState::slab(BlockId::Stone, SlabType::Bottom), None);
+    assert_eq!(Connect4::from_mask(16), None);
+    assert_eq!(Connect4::from_dirs(true, false, true, false).mask(), 5);
+    for half in VerticalHalf::ALL {
+        assert_eq!(VerticalHalf::from_name(half.name()), Some(half));
+        assert_eq!(half.opposite().opposite(), half);
+    }
+    for shape in StairShape::ALL {
+        assert_eq!(StairShape::from_name(shape.name()), Some(shape));
+    }
+    for slab in SlabType::ALL {
+        assert_eq!(SlabType::from_name(slab.name()), Some(slab));
+    }
+    for side in WallSide::ALL {
+        assert_eq!(WallSide::from_name(side.name()), Some(side));
+    }
 }

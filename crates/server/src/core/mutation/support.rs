@@ -109,6 +109,22 @@ pub(super) fn placement_overlaps_body(
     position: [f32; 3],
     height: f32,
 ) -> bool {
+    if world::is_non_full_arch_block(form) {
+        use engine::native::contracts::collision::CellBoxes;
+        return match world::block_collision_boxes(form) {
+            CellBoxes::Empty | CellBoxes::Unloaded => false,
+            CellBoxes::One(local) => {
+                let shape = [
+                    local.minimum.map(|v| v as f32),
+                    local.maximum.map(|v| v as f32),
+                ];
+                shape_overlaps_body(shape, target, position, height)
+            }
+            CellBoxes::Slice(boxes) => boxes
+                .iter()
+                .any(|b| shape_overlaps_body([b.minimum, b.maximum], target, position, height)),
+        };
+    }
     placement_shape(form).is_some_and(|shape| shape_overlaps_body(shape, target, position, height))
 }
 
@@ -194,6 +210,14 @@ pub(super) fn require_single_cell_support(
     if is_mushroom(form) {
         let (_, block) = read_below()?;
         return if world::supports_mushroom(block) {
+            Ok(())
+        } else {
+            Err(invalid)
+        };
+    }
+    if block_id(form) == Some(BlockId::WhiteCarpet) {
+        let (_, block) = read_below()?;
+        return if world::supports_carpet(block) {
             Ok(())
         } else {
             Err(invalid)

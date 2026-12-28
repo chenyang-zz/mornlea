@@ -38,8 +38,9 @@ pub use biomes::{
     quart_cell_index, registered_biome, uniform_biome_column,
 };
 pub use blocks::{
-    Axis, BedPart, BlockId, BlockState, ChestType, DoorHalf, DoorHinge, HorizontalFacing,
-    PlantHalf, PropertyKey, PropertyValue, TorchMount, WoodSpecies,
+    Axis, BedPart, BlockId, BlockState, ChestType, Connect4, DoorHalf, DoorHinge, HorizontalFacing,
+    PlantHalf, PropertyKey, PropertyValue, SlabType, StairShape, TorchMount, VerticalHalf,
+    WallSide, WoodSpecies,
 };
 pub use dimension::{
     BedRule, BedRuleTest, Dimension, DimensionFacts, DimensionHeight, FogType, SkyLight, Skybox,

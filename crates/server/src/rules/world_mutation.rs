@@ -84,7 +84,14 @@ fn toggle_writes(
     let Some(hit) = cast_ray(view, basis.dimension, basis.eye, direction, basis.reach)? else {
         return Err(REFUSAL);
     };
-    if !is_door(hit.observed.block) {
+    let hit_state = state_of(hit.observed.block);
+    let hit_block = hit_state.map(BlockState::block);
+    if !is_door(hit.observed.block)
+        && !matches!(
+            hit_block,
+            Some(BlockId::OakFenceGate | BlockId::OakTrapdoor)
+        )
+    {
         return Ok(None);
     }
     if view
@@ -93,6 +100,35 @@ fn toggle_writes(
         .is_some_and(|control| control.actions().sneaking)
     {
         return Err(REFUSAL);
+    }
+    if let Some(state) = hit_state {
+        match state.block() {
+            BlockId::OakFenceGate => {
+                let open = state.open().ok_or(REFUSAL)?;
+                let in_wall = state.in_wall().ok_or(REFUSAL)?;
+                let mut facing = state.facing().ok_or(REFUSAL)?;
+                if !open {
+                    let player_facing = crate::core::mutation::yaw_to_facing(look.yaw());
+                    if facing == player_facing.opposite() {
+                        facing = player_facing;
+                    }
+                }
+                let next = BlockState::fence_gate(facing, !open, in_wall).id();
+                return Ok(Some(vec![
+                    BlockWrite::try_new(hit.observed, next).map_err(|_| REFUSAL)?,
+                ]));
+            }
+            BlockId::OakTrapdoor => {
+                let facing = state.facing().ok_or(REFUSAL)?;
+                let half = state.vertical_half().ok_or(REFUSAL)?;
+                let open = state.open().ok_or(REFUSAL)?;
+                let next = BlockState::trapdoor(facing, half, !open).id();
+                return Ok(Some(vec![
+                    BlockWrite::try_new(hit.observed, next).map_err(|_| REFUSAL)?,
+                ]));
+            }
+            _ => {}
+        }
     }
     let hit_upper =
         state_of(hit.observed.block).and_then(BlockState::door_half) == Some(DoorHalf::Upper);

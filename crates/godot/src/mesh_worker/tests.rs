@@ -280,7 +280,7 @@ fn mesh_worker_full_pending_queue_answers_full_and_never_drops() {
 
     let rejected_id = section(23, 9);
     match worker.try_submit(4, rejected_id, vec![grass_quad()]) {
-        Submit::Full { packed } => assert_eq!(packed, vec![grass_quad()]),
+        Submit::Full { batch } => assert_eq!(batch.packed, vec![grass_quad()]),
         other => panic!("expected Submit::Full, got {other:?}"),
     }
     let facts = worker.facts();

@@ -618,13 +618,7 @@ fn mesh_summary_uses_the_active_registry_for_both_blocks_and_barriers() {
         .unwrap()
         .emission = 11;
     let alternate = Arc::new(
-        MeshRegistry::try_new(
-            &entries,
-            registry.visibility(),
-            registry.air(),
-            registry.barrier(),
-        )
-        .unwrap(),
+        crate::runtime_data::rebuild_mesh_registry_with_entries(&registry, &entries).unwrap(),
     );
     let summary = |registry| {
         let (_, facts) = world.mesh_view(dim, section, None, registry).unwrap();

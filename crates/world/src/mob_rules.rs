@@ -39,6 +39,7 @@ pub const fn is_block_opaque(block: u16) -> bool {
         || id.is_flower()
         || id.is_mushroom()
         || id.is_double_plant()
+        || crate::arch_shapes::is_non_full_arch_block(block)
     {
         return false;
     }
@@ -207,6 +208,7 @@ mod tests {
                     || block.is_flower()
                     || block.is_mushroom()
                     || block.is_double_plant()
+                    || crate::arch_shapes::is_non_full_arch_block(id)
                     || matches!(
                         block,
                         BlockId::Air
@@ -356,8 +358,13 @@ mod tests {
                             | BlockId::DeepslateDiamondOre
                             | BlockId::Pumpkin
                             | BlockId::Melon
+                            | BlockId::OakSlab
+                            | BlockId::CobblestoneSlab
+                            | BlockId::OakStairs
+                            | BlockId::CobblestoneStairs
+                            | BlockId::OakTrapdoor
                     )
-            });
+            }) && is_face_sturdy(id, SupportFace::Up, SupportType::Full);
             assert_eq!(
                 is_monster_spawn_surface(id),
                 expected_monster,

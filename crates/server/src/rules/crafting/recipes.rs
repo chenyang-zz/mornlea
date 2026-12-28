@@ -5,7 +5,7 @@ use domain::items::{
     ITEM_SPRUCE_PLANKS, ITEM_WHITE_WOOL,
 };
 
-const fn shaped(
+pub(super) const fn shaped(
     width: usize,
     height: usize,
     cells: [u16; CRAFTING_GRID_SLOTS],
@@ -93,7 +93,7 @@ const fn shovel(head: u16, item: u16, durability: u16) -> RecipePattern {
 
 const _: u16 = ITEM_NONE;
 
-pub(super) const RECIPES: [RecipePattern; 47] = [
+const BASE_RECIPES: [RecipePattern; 47] = [
     shaped(
         2,
         2,
@@ -398,3 +398,20 @@ pub(super) const RECIPES: [RecipePattern; 47] = [
         true,
     ),
 ];
+
+const fn merge_recipes() -> [RecipePattern; 59] {
+    let mut out = [super::recipes_arch::empty_recipe(); 59];
+    let mut i = 0;
+    while i < BASE_RECIPES.len() {
+        out[i] = BASE_RECIPES[i];
+        i += 1;
+    }
+    let mut j = 0;
+    while j < super::recipes_arch::ARCH_RECIPES.len() {
+        out[BASE_RECIPES.len() + j] = super::recipes_arch::ARCH_RECIPES[j];
+        j += 1;
+    }
+    out
+}
+
+pub(super) const RECIPES: [RecipePattern; 59] = merge_recipes();

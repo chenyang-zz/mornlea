@@ -8,7 +8,7 @@ use std::thread::{Builder, JoinHandle};
 use std::time::{Duration, Instant};
 
 use crate::abi;
-use crate::quad_decode::{self, SectionGeometry};
+use crate::quad_decode::{self, SectionGeometry, SectionQuadBatch};
 
 pub(crate) const PENDING_BOUND_BYTES: usize =
     abi::MAX_WORLD_BATCH_QUADS as usize * quad_decode::QUAD_BYTES;
@@ -16,8 +16,13 @@ pub(crate) const PENDING_BOUND_BYTES: usize =
 pub(crate) const COMPLETED_BOUND_BYTES: usize =
     abi::MAX_WORLD_BATCH_QUADS as usize * quad_decode::QUAD_BYTES;
 
+#[cfg(test)]
 fn cost_bytes(packed_quads: usize) -> usize {
     packed_quads.max(1) * quad_decode::QUAD_BYTES
+}
+
+fn batch_cost_bytes(batch: &SectionQuadBatch) -> usize {
+    batch.byte_len().max(quad_decode::QUAD_BYTES)
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -32,14 +37,16 @@ pub(crate) struct SectionId {
 struct MeshJob {
     epoch: u64,
     id: SectionId,
-    packed: Vec<u64>,
+    batch: SectionQuadBatch,
 }
 
 #[derive(Debug)]
 pub(crate) struct PreparedSection {
     pub(crate) epoch: u64,
     pub(crate) id: SectionId,
+    #[cfg(test)]
     pub(crate) input_quads: usize,
+    pub(crate) input_bytes: usize,
     pub(crate) prepare_duration: Duration,
     pub(crate) outcome: Result<SectionGeometry, u32>,
 }
@@ -47,7 +54,7 @@ pub(crate) struct PreparedSection {
 #[derive(Debug)]
 pub(crate) enum Submit {
     Queued,
-    Full { packed: Vec<u64> },
+    Full { batch: SectionQuadBatch },
     Closed,
 }
 
@@ -58,10 +65,10 @@ pub(crate) enum Take {
     Closed,
 }
 
-type DecodeFn = Box<dyn Fn(&[u64]) -> Result<SectionGeometry, u32> + Send>;
+type DecodeFn = Box<dyn Fn(&SectionQuadBatch) -> Result<SectionGeometry, u32> + Send>;
 
-fn production_decode(packed: &[u64]) -> Result<SectionGeometry, u32> {
-    quad_decode::decode_section(packed)
+fn production_decode(batch: &SectionQuadBatch) -> Result<SectionGeometry, u32> {
+    quad_decode::decode_section_batch(batch)
 }
 
 struct WorkerState {
@@ -91,8 +98,12 @@ impl MeshWorker {
     }
 
     #[cfg(test)]
-    pub(crate) fn with_decode(decode: DecodeFn) -> Result<Self, u32> {
-        Self::start(decode)
+    pub(crate) fn with_decode(
+        decode: Box<dyn Fn(&[u64]) -> Result<SectionGeometry, u32> + Send>,
+    ) -> Result<Self, u32> {
+        Self::start(Box::new(move |batch: &SectionQuadBatch| {
+            decode(&batch.packed)
+        }))
     }
 
     fn start(decode: DecodeFn) -> Result<Self, u32> {
@@ -120,8 +131,14 @@ impl MeshWorker {
         })
     }
 
-    pub(crate) fn try_submit(&self, epoch: u64, id: SectionId, packed: Vec<u64>) -> Submit {
-        let cost = cost_bytes(packed.len());
+    pub(crate) fn try_submit(
+        &self,
+        epoch: u64,
+        id: SectionId,
+        batch: impl Into<SectionQuadBatch>,
+    ) -> Submit {
+        let batch = batch.into();
+        let cost = batch_cost_bytes(&batch);
         let mut state = lock_shared(&self.shared);
         if state.closed {
             return Submit::Closed;
@@ -135,7 +152,7 @@ impl MeshWorker {
             } = &mut *state;
             pending.retain(|job| {
                 if job.epoch < epoch {
-                    *pending_bytes -= cost_bytes(job.packed.len());
+                    *pending_bytes -= batch_cost_bytes(&job.batch);
                     false
                 } else {
                     true
@@ -143,10 +160,10 @@ impl MeshWorker {
             });
         }
         if state.pending_bytes + cost > PENDING_BOUND_BYTES {
-            return Submit::Full { packed };
+            return Submit::Full { batch };
         }
         state.pending_bytes += cost;
-        state.pending.push_back(MeshJob { epoch, id, packed });
+        state.pending.push_back(MeshJob { epoch, id, batch });
         drop(state);
         self.shared.signal.notify_all();
         Submit::Queued
@@ -167,7 +184,7 @@ impl MeshWorker {
         pending.retain(|job| {
             if job.epoch <= epoch {
                 discarded += 1;
-                *pending_bytes -= cost_bytes(job.packed.len());
+                *pending_bytes -= batch_cost_bytes(&job.batch);
                 false
             } else {
                 true
@@ -185,7 +202,7 @@ impl MeshWorker {
         }
         match state.completed.pop_front() {
             Some(prepared) => {
-                state.completed_bytes -= cost_bytes(prepared.input_quads);
+                state.completed_bytes -= prepared.input_bytes;
                 drop(state);
                 self.shared.signal.notify_all();
                 Take::Output(prepared)

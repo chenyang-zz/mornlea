@@ -267,6 +267,10 @@ mod tests {
                         panic!("unexpected door panel bounds for block {id}: {panel:?}");
                     }
                 }
+            } else if state.block() == domain::blocks::BlockId::OakFenceGate
+                && state.open() == Some(true)
+            {
+                PathType::DoorOpen
             } else {
                 if (FARMLAND_DRY..=FARMLAND_WET).contains(&id) {
                     assert!(domain::mining::is_farmland(id));

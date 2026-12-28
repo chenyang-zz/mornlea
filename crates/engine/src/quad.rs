@@ -120,6 +120,7 @@ impl Quad {
             light: self.light,
             corners: self.corners,
             back: self.back,
+            sub_bounds: None,
         })
     }
 

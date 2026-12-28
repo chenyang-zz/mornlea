@@ -23,6 +23,7 @@ use engine::native::contracts::{
 };
 use engine::native::worldgen::seeded_params;
 
+pub mod arch_shapes;
 pub mod biomes;
 pub mod block_support;
 pub mod fluid_rules;
@@ -31,6 +32,11 @@ pub mod ray_shapes;
 
 #[cfg(test)]
 mod overworld_tests;
+pub use arch_shapes::{
+    arch_collision_boxes, block_mesh_sub_boxes, compute_fence_connections,
+    compute_fence_gate_in_wall, compute_pane_connections, compute_stair_shape, compute_wall_state,
+    is_climbable_at, is_non_full_arch_block,
+};
 pub use biomes::{
     BiomePrecipitation, BiomeProfile, HostileSpawnWeight, PassiveSpawnWeight,
     biome_precipitation_at, biome_profile, biome_temperature_offset_c, select_hostile_spawn,
@@ -39,9 +45,9 @@ pub use biomes::{
 pub use block_support::{
     SnowSupport, SupportFace, SupportType, TorchAttachment, blocks_cactus_neighbor, door_slab_face,
     farmland_survives_under, grass_survives_under, is_core_random_tick_block, is_face_sturdy,
-    is_snow_canopy_block, is_snow_ground_block, snow_support, supports_cactus_base, supports_crop,
-    supports_ground_flora, supports_mushroom, supports_sapling, supports_short_grass,
-    supports_sugar_cane_base, torch_attachment,
+    is_snow_canopy_block, is_snow_ground_block, ladder_attachment, snow_support,
+    supports_cactus_base, supports_carpet, supports_crop, supports_ground_flora, supports_mushroom,
+    supports_sapling, supports_short_grass, supports_sugar_cane_base, torch_attachment,
 };
 pub use fluid_rules::{
     WATER_FALLING_BLOCK, WATER_LEVEL_7_BLOCK, WATER_SOURCE_BLOCK, block_fluid_info,
@@ -188,9 +194,42 @@ pub const fn is_empty_collision_block(block: u16) -> bool {
         || id.is_double_plant()
 }
 
-/// Returns the authoritative collision box for a block ID.
-/// Snow layers keep an empty collision box.
+/// Returns the authoritative collision boxes for any block ID, including multi-box
+/// architectural components.
+pub fn block_collision_boxes(
+    block: u16,
+) -> engine::native::contracts::collision::CellBoxes<'static> {
+    if let Some(arch) = arch_shapes::arch_collision_boxes(block) {
+        return arch;
+    }
+    match block_collision_box(block) {
+        Some(bounds) => engine::native::contracts::collision::CellBoxes::One(bounds),
+        None => engine::native::contracts::collision::CellBoxes::Empty,
+    }
+}
+
+/// Returns the authoritative collision box for a single-box block ID, or the union
+/// bounding box for multi-box architectural blocks. Snow layers and open fence gates
+/// keep an empty collision box.
 pub fn block_collision_box(block: u16) -> Option<CollisionBox> {
+    if let Some(arch) = arch_shapes::arch_collision_boxes(block) {
+        return match arch {
+            engine::native::contracts::collision::CellBoxes::Empty
+            | engine::native::contracts::collision::CellBoxes::Unloaded => None,
+            engine::native::contracts::collision::CellBoxes::One(b) => Some(b),
+            engine::native::contracts::collision::CellBoxes::Slice(boxes) => {
+                let mut minimum = boxes[0].minimum.map(f64::from);
+                let mut maximum = boxes[0].maximum.map(f64::from);
+                for b in &boxes[1..] {
+                    for axis in 0..3 {
+                        minimum[axis] = minimum[axis].min(f64::from(b.minimum[axis]));
+                        maximum[axis] = maximum[axis].max(f64::from(b.maximum[axis]));
+                    }
+                }
+                Some(CollisionBox::new(minimum, maximum))
+            }
+        };
+    }
     if is_empty_collision_block(block) {
         return None;
     }
@@ -231,12 +270,36 @@ mod tests {
         use engine::native::contracts::raycast::{RayBlockMode, RayBox, RayShape};
 
         for id in 0..=BLOCK_ID_MAX {
-            let box_opt = block_collision_box(id);
-            assert_eq!(is_empty_collision_block(id), box_opt.is_none(), "id {id}");
-            let expected_ray = match box_opt {
-                Some(col) => RayShape::Box(RayBox::new(col.minimum, col.maximum)),
-                None => RayShape::Empty,
+            let boxes = block_collision_boxes(id);
+            let expected_ray = match boxes {
+                engine::native::contracts::collision::CellBoxes::Empty
+                | engine::native::contracts::collision::CellBoxes::Unloaded => RayShape::Empty,
+                engine::native::contracts::collision::CellBoxes::One(col) => {
+                    RayShape::Box(RayBox::new(col.minimum, col.maximum))
+                }
+                engine::native::contracts::collision::CellBoxes::Slice(slice) => {
+                    let actual = ray_shapes::block_ray_shape(id, RayBlockMode::Collider);
+                    let RayShape::Boxes(rboxes) = actual else {
+                        panic!("expected RayShape::Boxes for multi-box id {id}, got {actual:?}");
+                    };
+                    assert_eq!(rboxes.len(), slice.len(), "box count mismatch for id {id}");
+                    for (r, a) in rboxes.iter().zip(slice.iter()) {
+                        assert_eq!(r.min, a.minimum.map(f64::from), "min mismatch for id {id}");
+                        assert_eq!(r.max, a.maximum.map(f64::from), "max mismatch for id {id}");
+                    }
+                    continue;
+                }
             };
+            if !is_non_full_arch_block(id) {
+                assert_eq!(
+                    is_empty_collision_block(id),
+                    matches!(
+                        boxes,
+                        engine::native::contracts::collision::CellBoxes::Empty
+                    ),
+                    "id {id}"
+                );
+            }
             assert_eq!(
                 ray_shapes::block_ray_shape(id, RayBlockMode::Collider),
                 expected_ray,

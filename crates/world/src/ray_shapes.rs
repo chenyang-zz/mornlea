@@ -47,6 +47,18 @@ pub fn block_ray_shape(block: u16, mode: RayBlockMode) -> RayShape {
         return RayShape::Box(RayBox::UNIT);
     };
     let id = state.block();
+    if crate::arch_shapes::is_non_full_arch_block(block) {
+        if mode == RayBlockMode::Visual && id == BlockId::GlassPane {
+            return RayShape::Empty;
+        }
+        return match mode {
+            RayBlockMode::Collider => crate::arch_shapes::arch_collider_ray_shape(block),
+            RayBlockMode::Outline | RayBlockMode::Visual => {
+                crate::arch_shapes::arch_outline_shape(block)
+            }
+        }
+        .unwrap_or(RayShape::Empty);
+    }
     if id.is_sapling() {
         return outline_only(
             mode,

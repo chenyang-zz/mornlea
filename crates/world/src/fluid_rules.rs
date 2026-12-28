@@ -69,7 +69,23 @@ const FLUID_BLOCK_TABLE: [FluidBlockInfo; BLOCK_ID_MAX as usize] = {
                             Some(level) => flowing(8 - level),
                             None => SOLID,
                         },
-                        BlockId::Farmland | BlockId::Door | BlockId::Bed => PARTIAL_SOLID,
+                        BlockId::WhiteCarpet => AIR,
+                        BlockId::Farmland
+                        | BlockId::Door
+                        | BlockId::Bed
+                        | BlockId::OakStairs
+                        | BlockId::CobblestoneStairs
+                        | BlockId::OakFence
+                        | BlockId::OakFenceGate
+                        | BlockId::OakTrapdoor
+                        | BlockId::Ladder
+                        | BlockId::CobblestoneWall
+                        | BlockId::GlassPane
+                        | BlockId::IronBars => PARTIAL_SOLID,
+                        BlockId::OakSlab | BlockId::CobblestoneSlab => match state.slab_type() {
+                            Some(domain::blocks::SlabType::Double) => SOLID,
+                            _ => PARTIAL_SOLID,
+                        },
                         _ => SOLID,
                     }
                 }
@@ -190,7 +206,24 @@ mod tests {
                         assert_eq!(info.raw_water, RawWater::Flowing(expected));
                         assert!(info.is_water() && info.can_hold_water && !info.is_source());
                     }
-                    BlockId::Farmland | BlockId::Door | BlockId::Bed => {
+                    BlockId::Farmland
+                    | BlockId::Door
+                    | BlockId::Bed
+                    | BlockId::OakStairs
+                    | BlockId::CobblestoneStairs
+                    | BlockId::OakFence
+                    | BlockId::OakFenceGate
+                    | BlockId::OakTrapdoor
+                    | BlockId::Ladder
+                    | BlockId::CobblestoneWall
+                    | BlockId::GlassPane
+                    | BlockId::IronBars => {
+                        assert!(!info.can_hold_water && info.solid_support);
+                        assert_eq!(info.occludes_wall, WallOcclusion::Partial);
+                    }
+                    BlockId::OakSlab | BlockId::CobblestoneSlab
+                        if state.slab_type() != Some(domain::blocks::SlabType::Double) =>
+                    {
                         assert!(!info.can_hold_water && info.solid_support);
                         assert_eq!(info.occludes_wall, WallOcclusion::Partial);
                     }
@@ -204,6 +237,7 @@ mod tests {
                                 | BlockId::ShortGrass
                                 | BlockId::SnowLayer
                                 | BlockId::Fern
+                                | BlockId::WhiteCarpet
                         ) || block.is_sapling()
                             || block.is_flower()
                             || block.is_mushroom()
@@ -306,6 +340,7 @@ mod tests {
                             | BlockId::ShortGrass
                             | BlockId::SnowLayer
                             | BlockId::Fern
+                            | BlockId::WhiteCarpet
                     ) || state.block().is_sapling()
                         || state.block().is_flower()
                         || state.block().is_mushroom()
@@ -321,7 +356,7 @@ mod tests {
                     if matches!(
                         state.block(),
                         BlockId::Farmland | BlockId::Door | BlockId::Bed
-                    ) =>
+                    ) || crate::arch_shapes::is_non_full_arch_block(id) =>
                 {
                     assert!(!called.get());
                     assert_eq!(fluid_own_height(id), 0.0);

@@ -1,5 +1,6 @@
 //! Typed block identities and re-exported property/state types.
 
+pub use super::arch::{Connect4, SlabType, StairShape, VerticalHalf, WallSide};
 pub use super::props::{
     Axis, BedPart, ChestType, DoorHalf, DoorHinge, HorizontalFacing, PlantHalf, PropertyKey,
     PropertyValue, TorchMount,
@@ -97,10 +98,22 @@ pub enum BlockId {
     RedMushroom = 84,
     Pumpkin = 85,
     Melon = 86,
+    OakStairs = 87,
+    CobblestoneStairs = 88,
+    OakSlab = 89,
+    CobblestoneSlab = 90,
+    OakFence = 91,
+    OakFenceGate = 92,
+    OakTrapdoor = 93,
+    Ladder = 94,
+    CobblestoneWall = 95,
+    GlassPane = 96,
+    IronBars = 97,
+    WhiteCarpet = 98,
 }
 
 impl BlockId {
-    pub const COUNT: usize = 87;
+    pub const COUNT: usize = 99;
 
     pub const ALL: [Self; Self::COUNT] = [
         Self::Air,
@@ -190,6 +203,18 @@ impl BlockId {
         Self::RedMushroom,
         Self::Pumpkin,
         Self::Melon,
+        Self::OakStairs,
+        Self::CobblestoneStairs,
+        Self::OakSlab,
+        Self::CobblestoneSlab,
+        Self::OakFence,
+        Self::OakFenceGate,
+        Self::OakTrapdoor,
+        Self::Ladder,
+        Self::CobblestoneWall,
+        Self::GlassPane,
+        Self::IronBars,
+        Self::WhiteCarpet,
     ];
 
     pub const fn index(self) -> usize {
@@ -285,6 +310,18 @@ impl BlockId {
             Self::RedMushroom => "red_mushroom",
             Self::Pumpkin => "pumpkin",
             Self::Melon => "melon",
+            Self::OakStairs => "oak_stairs",
+            Self::CobblestoneStairs => "cobblestone_stairs",
+            Self::OakSlab => "oak_slab",
+            Self::CobblestoneSlab => "cobblestone_slab",
+            Self::OakFence => "oak_fence",
+            Self::OakFenceGate => "oak_fence_gate",
+            Self::OakTrapdoor => "oak_trapdoor",
+            Self::Ladder => "ladder",
+            Self::CobblestoneWall => "cobblestone_wall",
+            Self::GlassPane => "glass_pane",
+            Self::IronBars => "iron_bars",
+            Self::WhiteCarpet => "white_carpet",
         }
     }
 
@@ -334,6 +371,36 @@ impl BlockId {
         matches!(self, Self::BrownMushroom | Self::RedMushroom)
     }
 
+    pub const fn is_arch_block(self) -> bool {
+        matches!(
+            self,
+            Self::OakStairs
+                | Self::CobblestoneStairs
+                | Self::OakSlab
+                | Self::CobblestoneSlab
+                | Self::OakFence
+                | Self::OakFenceGate
+                | Self::OakTrapdoor
+                | Self::Ladder
+                | Self::CobblestoneWall
+                | Self::GlassPane
+                | Self::IronBars
+                | Self::WhiteCarpet
+        )
+    }
+
+    pub const fn is_stairs(self) -> bool {
+        matches!(self, Self::OakStairs | Self::CobblestoneStairs)
+    }
+
+    pub const fn is_slab(self) -> bool {
+        matches!(self, Self::OakSlab | Self::CobblestoneSlab)
+    }
+
+    pub const fn is_pane_or_bars(self) -> bool {
+        matches!(self, Self::GlassPane | Self::IronBars)
+    }
+
     pub const fn default_state(self) -> BlockState {
         BlockState::default_of(self)
     }
@@ -343,6 +410,9 @@ impl BlockId {
     }
 
     pub const fn property_keys(self) -> &'static [PropertyKey] {
+        if let Some(keys) = super::arch_table::arch_property_keys(self) {
+            return keys;
+        }
         match self {
             Self::OakLog | Self::BirchLog | Self::SpruceLog | Self::JungleLog | Self::AcaciaLog => {
                 &[PropertyKey::Axis]
@@ -374,6 +444,9 @@ impl BlockId {
     }
 
     pub const fn state_count(self) -> usize {
+        if let Some(count) = super::arch_table::arch_state_count(self) {
+            return count;
+        }
         match self {
             Self::OakLog | Self::BirchLog | Self::SpruceLog | Self::JungleLog | Self::AcaciaLog => {
                 3

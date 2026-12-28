@@ -4,7 +4,7 @@ const BLOCKS_BYTES: usize = 27 * 4096 * 2;
 const HEIGHTS_PRESENT_BYTES: usize = 9;
 const HEIGHTS_BYTES: usize = 9 * 256 * 2;
 const REGISTRY_ENTRY_BYTES: usize = 20;
-pub(crate) const MAX_REGISTRY_ENTRIES: usize = 512;
+pub(crate) const MAX_REGISTRY_ENTRIES: usize = 1024;
 
 #[derive(Debug, PartialEq, Eq)]
 pub(crate) enum InputError {
@@ -45,6 +45,15 @@ pub(crate) fn check_registry_entry(
     entry: RegistryEntrySpec,
     reject_overbright: bool,
 ) -> Result<(), InputError> {
+    check_registry_entry_with_model_limit(previous, entry, reject_overbright, 6)
+}
+
+pub(crate) fn check_registry_entry_with_model_limit(
+    previous: Option<u16>,
+    entry: RegistryEntrySpec,
+    reject_overbright: bool,
+    max_model: u8,
+) -> Result<(), InputError> {
     if previous.is_some_and(|previous| previous >= entry.id) || entry.opaque > 1 {
         return Err(InputError::Registry);
     }
@@ -63,7 +72,7 @@ pub(crate) fn check_registry_entry(
     if entry.fluid_height != 0 && entry.block_top_raw != 0 {
         return Err(InputError::Registry);
     }
-    if entry.model > 6 {
+    if entry.model > max_model {
         return Err(InputError::Registry);
     }
     Ok(())

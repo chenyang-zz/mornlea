@@ -148,7 +148,11 @@ fn body_and_support_source_cell_order() {
             BlockPos::new(15, 65, 15),
             BlockPos::new(15, 65, 16),
             BlockPos::new(16, 65, 15),
-            BlockPos::new(16, 65, 16)
+            BlockPos::new(16, 65, 16),
+            BlockPos::new(15, 63, 15),
+            BlockPos::new(15, 63, 16),
+            BlockPos::new(16, 63, 15),
+            BlockPos::new(16, 63, 16)
         ]
     );
     w.reset();
@@ -441,7 +445,7 @@ fn columns_exact_order_and_caps() {
 fn column_top_and_void_literal_read_counts() {
     let w = stone();
     assert_eq!(scan(&w), site(64., SpawnTier::Dry));
-    assert_eq!(w.counts(), (0, 263, 1));
+    assert_eq!(w.counts(), (0, 264, 1));
     let trace = w.trace.borrow();
     assert_eq!(trace[0], BlockPos::new(8, 319, 8));
     assert_eq!(trace[256], BlockPos::new(8, 63, 8));
@@ -450,6 +454,7 @@ fn column_top_and_void_literal_read_counts() {
         &[
             BlockPos::new(8, 64, 8),
             BlockPos::new(8, 65, 8),
+            BlockPos::new(8, 63, 8),
             BlockPos::new(8, 63, 8),
             BlockPos::new(8, 65, 8),
             BlockPos::new(8, 64, 8),
@@ -501,7 +506,7 @@ fn column_top_and_void_literal_read_counts() {
     w.put(8, 317, 8, 2);
     w.reset();
     assert_eq!(scan(&w), site(318., SpawnTier::Dry));
-    assert_eq!(w.counts(), (0, 9, 1));
+    assert_eq!(w.counts(), (0, 10, 1));
 }
 #[test]
 fn tier_ladder_highest_equal_and_unknown_row_discards_fallback() {
@@ -559,7 +564,7 @@ fn eye_and_large_column_checked_failure_order() {
         assert_eq!(w.counts(), (0, 0, 0));
     }
     assert_eq!(scan_spawn_column(&w, D, COL, f32::MAX), Err(INVALID));
-    assert_eq!(w.counts(), (0, 260, 1));
+    assert_eq!(w.counts(), (0, 261, 1));
     let c = SpawnColumn { x: i32::MAX, z: 8 };
     let mut w = CountingWorld::default();
     w.ready.insert(key(D, i32::MAX >> 4, 0), 9);
@@ -915,7 +920,7 @@ fn actual_read_view_source_height_air() {
     ];
     assert_eq!(probe_vector(ctx.read()), expected);
     reset_owners();
-    for (x, y, calls) in [(8, 64., 7), (24, 63.9375, 9), (40, 63.5625, 9)] {
+    for (x, y, calls) in [(8, 64., 8), (24, 63.9375, 9), (40, 63.5625, 9)] {
         let reader = CountingReader::new(ctx.read());
         let result = scan_spawn_column(&reader, D, SpawnColumn { x, z: 8 }, 1.62).unwrap();
         assert_eq!(
@@ -988,7 +993,7 @@ fn actual_air_certificate_tracks_real_pending_writes_and_erase() {
     reset_owners();
     let reader = CountingReader::new(ctx.read());
     assert_eq!(scan(&reader), site(64., SpawnTier::Dry));
-    assert_eq!(reader.counts(), (0, 7, 1, 7));
+    assert_eq!(reader.counts(), (0, 8, 1, 8));
     unchanged_owners();
     let observed = ctx.read().observation(D, BlockPos::new(8, 63, 8)).unwrap();
     assert_eq!(observed.revision, 10);
@@ -1066,7 +1071,7 @@ fn safe_checkpoint_checks_all_ready_before_cells() {
         w.ready.insert(key(D, x, z), 9);
     }
     assert_eq!(safe_location(&w, D, [15.9, 64.25, 15.9]), Ok(false));
-    assert_eq!(w.counts(), (4, 16, 0));
+    assert_eq!(w.counts(), (4, 24, 0));
     let mut trace = Vec::new();
     for y in 64..=66 {
         for x in 15..=16 {
@@ -1077,7 +1082,13 @@ fn safe_checkpoint_checks_all_ready_before_cells() {
     }
     for x in 15..=16 {
         for z in 15..=16 {
+            trace.push(BlockPos::new(x, 63, z));
+        }
+    }
+    for x in 15..=16 {
+        for z in 15..=16 {
             trace.push(BlockPos::new(x, 64, z));
+            trace.push(BlockPos::new(x, 63, z));
         }
     }
     assert_eq!(*w.trace.borrow(), trace);
@@ -1204,4 +1215,27 @@ fn snow_geometry_checked_refusal() {
             field: "actor_geometry"
         })
     );
+}
+
+#[test]
+fn body_space_and_support_detect_tall_arch_colliders_from_cell_below() {
+    for block in [domain::blocks::OAK_FENCE, domain::blocks::COBBLESTONE_WALL] {
+        let mut w = CountingWorld::known();
+        w.put(8, 63, 8, block);
+        assert_eq!(
+            body_space(&w, D, [8.5, 64.0, 8.5]).unwrap(),
+            BodySpace {
+                free: false,
+                ready: true,
+            }
+        );
+        assert_eq!(
+            body_space(&w, D, [8.5, 64.5, 8.5]).unwrap(),
+            BodySpace {
+                free: true,
+                ready: true,
+            }
+        );
+        assert!(support_contact(&w, D, [8.5, 64.5, 8.5]).unwrap().any);
+    }
 }

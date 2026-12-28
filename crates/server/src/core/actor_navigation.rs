@@ -56,6 +56,13 @@ const fn build_world_path_types() -> [PathType; BLOCK_ID_MAX as usize] {
                         }
                         _ => PathType::Blocked,
                     },
+                    BlockId::OakFenceGate => {
+                        if matches!(state.open(), Some(true)) {
+                            PathType::DoorOpen
+                        } else {
+                            PathType::Blocked
+                        }
+                    }
                     _ => PathType::Blocked,
                 }
             };

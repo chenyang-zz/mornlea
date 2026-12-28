@@ -33,9 +33,14 @@ impl TerrainBudgetStage {
         }
     }
 
-    pub(crate) fn submit(&mut self, id: SectionId, packed: Vec<u64>) -> Submit {
-        let packed_bytes = (packed.len() * QUAD_BYTES) as u64;
-        match self.worker.try_submit(self.epoch, id, packed) {
+    pub(crate) fn submit(
+        &mut self,
+        id: SectionId,
+        batch: impl Into<crate::quad_decode::SectionQuadBatch>,
+    ) -> Submit {
+        let batch = batch.into();
+        let packed_bytes = batch.byte_len() as u64;
+        match self.worker.try_submit(self.epoch, id, batch) {
             Submit::Queued => {
                 self.packed_input_bytes += packed_bytes;
                 Submit::Queued
@@ -104,7 +109,9 @@ impl TerrainBudgetStage {
             let crate::mesh_worker::PreparedSection {
                 epoch,
                 id,
-                input_quads: _,
+                #[cfg(test)]
+                    input_quads: _,
+                input_bytes: _,
                 prepare_duration,
                 outcome,
             } = prepared;

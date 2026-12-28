@@ -222,6 +222,18 @@ const ITEM_NAMES: [&str; domain::items::ITEM_ID_MAX as usize] = [
     "pumpkin",
     "melon",
     "melon_slice",
+    "oak_stairs",
+    "cobblestone_stairs",
+    "oak_slab",
+    "cobblestone_slab",
+    "oak_fence",
+    "oak_fence_gate",
+    "oak_trapdoor",
+    "ladder",
+    "cobblestone_wall",
+    "glass_pane",
+    "iron_bars",
+    "white_carpet",
 ];
 
 pub(super) fn block_name(block: u16) -> Option<&'static str> {
