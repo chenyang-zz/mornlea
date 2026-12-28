@@ -1295,7 +1295,7 @@ fn tcp_disconnect_pending_save_completes_through_real_disk_store() {
 
     let options = |seed: i64| DiskOptions {
         create: Metadata {
-            seed,
+            generation: domain::WorldGenSettings::with_defaults(seed),
             spawn_dimension: 0,
             spawn_anchor: MetadataChunkPos { x: 0, z: 0 },
             world_time_ticks: 0,

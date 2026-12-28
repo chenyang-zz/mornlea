@@ -197,7 +197,7 @@ fn persisted_source_authority() -> AuthorityState {
     let mut state = AuthorityState::try_new_with_metadata(
         ServerLimits::try_new(8, 4096, 512, 64, 64, 1_048_576).unwrap(),
         storage::Metadata {
-            seed: 42,
+            generation: domain::WorldGenSettings::with_defaults(42),
             spawn_dimension: i32::from(Dimension::OVERWORLD.get()),
             spawn_anchor: storage::MetadataChunkPos { x: 0, z: 0 },
             world_time_ticks: 0,
@@ -1116,7 +1116,7 @@ fn unloaded_cross_dimension_travel_refuses_non_source_and_activates_source_playe
     let mut state = AuthorityState::try_new_with_metadata(
         ServerLimits::try_new(8, 4096, 512, 64, 64, 1_048_576).unwrap(),
         storage::Metadata {
-            seed: 42,
+            generation: domain::WorldGenSettings::with_defaults(42),
             spawn_dimension: i32::from(Dimension::OVERWORLD.get()),
             spawn_anchor: storage::MetadataChunkPos { x: 0, z: 0 },
             world_time_ticks: 0,

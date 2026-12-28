@@ -151,7 +151,7 @@ fn serve_persists_new_overworld_spawn_anchor_and_keeps_loaded_anchors() {
     let output = serve_once(&root);
     assert!(output.status.success(), "{output:?}");
     let mut metadata = storage::decode_world_metadata(&fs::read(&path).unwrap()).unwrap();
-    assert_eq!(metadata.seed, 42);
+    assert_eq!(metadata.generation.seed, 42);
     assert_ne!(metadata.spawn_anchor, MetadataChunkPos { x: 0, z: 0 });
     assert_eq!(
         metadata.depths_spawn_anchor,
@@ -552,7 +552,7 @@ fn open_world(world: &Path) -> DiskStore {
         DiskOptions {
             region_handle_cap: 1,
             create: Metadata {
-                seed: 42,
+                generation: domain::WorldGenSettings::with_defaults(42),
                 spawn_dimension: 0,
                 spawn_anchor: MetadataChunkPos { x: 0, z: 0 },
                 world_time_ticks: 1000,

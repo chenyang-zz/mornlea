@@ -25,7 +25,7 @@ impl AuthorityState {
             },
         )?;
         Ok(Metadata {
-            seed,
+            generation: domain::WorldGenSettings::with_defaults(seed),
             spawn_dimension: i32::from(Dimension::OVERWORLD.get()),
             spawn_anchor: storage::MetadataChunkPos { x, z },
             world_time_ticks: 0,
@@ -46,7 +46,7 @@ impl AuthorityState {
     ) -> Result<Self, ServerError> {
         storage::world_metadata_encoded_len(&metadata)
             .map_err(|_| ServerError::InvalidInput { field: "metadata" })?;
-        let world_seed = metadata.seed;
+        let world_seed = metadata.generation.seed;
         let mut commands = Vec::new();
         commands
             .try_reserve_exact(limits.queued_commands())

@@ -452,7 +452,7 @@ mod actual_disk {
         DiskOptions {
             region_handle_cap: 1,
             create: storage::Metadata {
-                seed: 42,
+                generation: domain::WorldGenSettings::with_defaults(42),
                 spawn_dimension: 0,
                 spawn_anchor: storage::MetadataChunkPos { x: 0, z: 0 },
                 world_time_ticks: 1000,

@@ -112,7 +112,7 @@ fn options_in(spawn_dimension: i32) -> DiskOptions {
     DiskOptions {
         region_handle_cap: 1,
         create: storage::Metadata {
-            seed: 42,
+            generation: domain::WorldGenSettings::with_defaults(42),
             spawn_dimension,
             spawn_anchor: storage::MetadataChunkPos { x: 0, z: 0 },
             world_time_ticks: 1000,

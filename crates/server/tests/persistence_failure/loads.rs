@@ -475,7 +475,7 @@ impl Drop for Root {
 }
 fn metadata(seed: i64) -> Metadata {
     Metadata {
-        seed,
+        generation: domain::WorldGenSettings::with_defaults(seed),
         spawn_dimension: 0,
         spawn_anchor: MetadataChunkPos { x: 0, z: 0 },
         world_time_ticks: 0,

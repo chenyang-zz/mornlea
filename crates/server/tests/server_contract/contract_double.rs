@@ -1033,7 +1033,7 @@ fn planning_snapshot(tag: u8) -> PlanningSnapshot {
 
 fn metadata_value() -> Metadata {
     Metadata {
-        seed: 1,
+        generation: domain::WorldGenSettings::with_defaults(1),
         spawn_dimension: 0,
         spawn_anchor: storage::MetadataChunkPos { x: 0, z: 0 },
         world_time_ticks: 0,

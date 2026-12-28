@@ -78,7 +78,7 @@ fn options(dimension: Dimension, anchor: ChunkPos) -> DiskOptions {
     DiskOptions {
         region_handle_cap: 1,
         create: Metadata {
-            seed: 42,
+            generation: domain::WorldGenSettings::with_defaults(42),
             spawn_dimension: i32::from(dimension.get()),
             spawn_anchor: MetadataChunkPos {
                 x: anchor.x(),
@@ -4164,7 +4164,7 @@ fn source_acquisition_fixture(
             .unwrap()
             .with_view_radius(1),
         Metadata {
-            seed: 42,
+            generation: domain::WorldGenSettings::with_defaults(42),
             spawn_dimension: i32::from(dimension.get()),
             spawn_anchor: MetadataChunkPos {
                 x: anchor.x(),
