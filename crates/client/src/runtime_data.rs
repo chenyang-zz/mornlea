@@ -2,7 +2,9 @@ use std::sync::Arc;
 
 use domain::Dimension;
 use domain::blocks::BLOCK_ID_MAX;
-use engine::native::contracts::{CollisionBox, MeshRegistry, WorldgenParams};
+#[cfg(test)]
+use engine::native::contracts::CollisionBox;
+use engine::native::contracts::{MeshRegistry, WorldgenParams};
 
 use crate::ClientError;
 

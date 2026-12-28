@@ -1,13 +1,11 @@
 use super::*;
 use domain::items::{
     ITEM_ACACIA_LOG, ITEM_ACACIA_PLANKS, ITEM_BIRCH_LOG, ITEM_BIRCH_PLANKS, ITEM_COBBLED_DEEPSLATE,
-    ITEM_COBBLESTONE_SLAB, ITEM_COBBLESTONE_STAIRS, ITEM_COBBLESTONE_WALL, ITEM_GLASS_PANE,
-    ITEM_IRON_BARS, ITEM_JUNGLE_LOG, ITEM_JUNGLE_PLANKS, ITEM_LADDER, ITEM_MELON, ITEM_MELON_SLICE,
-    ITEM_OAK_FENCE, ITEM_OAK_FENCE_GATE, ITEM_OAK_SLAB, ITEM_OAK_STAIRS, ITEM_OAK_TRAPDOOR,
-    ITEM_SPRUCE_LOG, ITEM_SPRUCE_PLANKS, ITEM_WHITE_CARPET, ITEM_WHITE_WOOL,
+    ITEM_JUNGLE_LOG, ITEM_JUNGLE_PLANKS, ITEM_MELON, ITEM_MELON_SLICE, ITEM_SPRUCE_LOG,
+    ITEM_SPRUCE_PLANKS, ITEM_WHITE_WOOL,
 };
 
-const fn shaped(
+pub(super) const fn shaped(
     width: usize,
     height: usize,
     cells: [u16; CRAFTING_GRID_SLOTS],
@@ -95,7 +93,7 @@ const fn shovel(head: u16, item: u16, durability: u16) -> RecipePattern {
 
 const _: u16 = ITEM_NONE;
 
-pub(super) const RECIPES: [RecipePattern; 59] = [
+const BASE_RECIPES: [RecipePattern; 47] = [
     shaped(
         2,
         2,
@@ -399,207 +397,21 @@ pub(super) const RECIPES: [RecipePattern; 59] = [
         0,
         true,
     ),
-    shaped(
-        3,
-        3,
-        [
-            ITEM_OAK_PLANKS,
-            0,
-            0,
-            ITEM_OAK_PLANKS,
-            ITEM_OAK_PLANKS,
-            0,
-            ITEM_OAK_PLANKS,
-            ITEM_OAK_PLANKS,
-            ITEM_OAK_PLANKS,
-        ],
-        ITEM_OAK_STAIRS,
-        4,
-        0,
-        true,
-    ),
-    shaped(
-        3,
-        3,
-        [
-            ITEM_COBBLESTONE,
-            0,
-            0,
-            ITEM_COBBLESTONE,
-            ITEM_COBBLESTONE,
-            0,
-            ITEM_COBBLESTONE,
-            ITEM_COBBLESTONE,
-            ITEM_COBBLESTONE,
-        ],
-        ITEM_COBBLESTONE_STAIRS,
-        4,
-        0,
-        true,
-    ),
-    shaped(
-        3,
-        1,
-        [
-            ITEM_OAK_PLANKS,
-            ITEM_OAK_PLANKS,
-            ITEM_OAK_PLANKS,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-        ],
-        ITEM_OAK_SLAB,
-        6,
-        0,
-        true,
-    ),
-    shaped(
-        3,
-        1,
-        [
-            ITEM_COBBLESTONE,
-            ITEM_COBBLESTONE,
-            ITEM_COBBLESTONE,
-            0,
-            0,
-            0,
-            0,
-            0,
-            0,
-        ],
-        ITEM_COBBLESTONE_SLAB,
-        6,
-        0,
-        true,
-    ),
-    shaped(
-        3,
-        2,
-        [
-            ITEM_OAK_PLANKS,
-            ITEM_STICK,
-            ITEM_OAK_PLANKS,
-            ITEM_OAK_PLANKS,
-            ITEM_STICK,
-            ITEM_OAK_PLANKS,
-            0,
-            0,
-            0,
-        ],
-        ITEM_OAK_FENCE,
-        3,
-        0,
-        true,
-    ),
-    shaped(
-        3,
-        2,
-        [
-            ITEM_STICK,
-            ITEM_OAK_PLANKS,
-            ITEM_STICK,
-            ITEM_STICK,
-            ITEM_OAK_PLANKS,
-            ITEM_STICK,
-            0,
-            0,
-            0,
-        ],
-        ITEM_OAK_FENCE_GATE,
-        1,
-        0,
-        true,
-    ),
-    shaped(
-        3,
-        2,
-        [
-            ITEM_OAK_PLANKS,
-            ITEM_OAK_PLANKS,
-            ITEM_OAK_PLANKS,
-            ITEM_OAK_PLANKS,
-            ITEM_OAK_PLANKS,
-            ITEM_OAK_PLANKS,
-            0,
-            0,
-            0,
-        ],
-        ITEM_OAK_TRAPDOOR,
-        2,
-        0,
-        true,
-    ),
-    shaped(
-        3,
-        3,
-        [
-            ITEM_STICK, 0, ITEM_STICK, ITEM_STICK, ITEM_STICK, ITEM_STICK, ITEM_STICK, 0,
-            ITEM_STICK,
-        ],
-        ITEM_LADDER,
-        3,
-        0,
-        true,
-    ),
-    shaped(
-        3,
-        2,
-        [
-            ITEM_COBBLESTONE,
-            ITEM_COBBLESTONE,
-            ITEM_COBBLESTONE,
-            ITEM_COBBLESTONE,
-            ITEM_COBBLESTONE,
-            ITEM_COBBLESTONE,
-            0,
-            0,
-            0,
-        ],
-        ITEM_COBBLESTONE_WALL,
-        6,
-        0,
-        true,
-    ),
-    shaped(
-        3,
-        2,
-        [
-            ITEM_GLASS, ITEM_GLASS, ITEM_GLASS, ITEM_GLASS, ITEM_GLASS, ITEM_GLASS, 0, 0, 0,
-        ],
-        ITEM_GLASS_PANE,
-        16,
-        0,
-        true,
-    ),
-    shaped(
-        3,
-        2,
-        [
-            ITEM_IRON_INGOT,
-            ITEM_IRON_INGOT,
-            ITEM_IRON_INGOT,
-            ITEM_IRON_INGOT,
-            ITEM_IRON_INGOT,
-            ITEM_IRON_INGOT,
-            0,
-            0,
-            0,
-        ],
-        ITEM_IRON_BARS,
-        16,
-        0,
-        true,
-    ),
-    shaped(
-        2,
-        1,
-        [ITEM_WHITE_WOOL, ITEM_WHITE_WOOL, 0, 0, 0, 0, 0, 0, 0],
-        ITEM_WHITE_CARPET,
-        3,
-        0,
-        true,
-    ),
 ];
+
+const fn merge_recipes() -> [RecipePattern; 59] {
+    let mut out = [super::recipes_arch::empty_recipe(); 59];
+    let mut i = 0;
+    while i < BASE_RECIPES.len() {
+        out[i] = BASE_RECIPES[i];
+        i += 1;
+    }
+    let mut j = 0;
+    while j < super::recipes_arch::ARCH_RECIPES.len() {
+        out[BASE_RECIPES.len() + j] = super::recipes_arch::ARCH_RECIPES[j];
+        j += 1;
+    }
+    out
+}
+
+pub(super) const RECIPES: [RecipePattern; 59] = merge_recipes();
