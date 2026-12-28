@@ -10,10 +10,14 @@ impl AuthorityState {
         seed: i64,
         depths_seed_salt: u64,
     ) -> Result<Metadata, ServerError> {
-        let params = world::worldgen_params(seed, Dimension::OVERWORLD, true).map_err(|_| {
-            ServerError::Internal {
-                invariant: "worldgen parameters",
-            }
+        let params = world::worldgen_params(
+            seed,
+            domain::WorldPreset::Default,
+            Dimension::OVERWORLD,
+            true,
+        )
+        .map_err(|_| ServerError::Internal {
+            invariant: "worldgen parameters",
         })?;
         let [x, z] = engine::native::worldgen::overworld_spawn_anchor(&params).ok_or(
             ServerError::Internal {
@@ -183,7 +187,13 @@ mod tests {
             let authority = AuthorityState::try_new(limits, seed).unwrap();
             let anchor = authority.metadata.spawn_anchor;
             assert_eq!((anchor.x, anchor.z), expected, "{seed}");
-            let params = world::worldgen_params(seed, Dimension::OVERWORLD, true).unwrap();
+            let params = world::worldgen_params(
+                seed,
+                domain::WorldPreset::Default,
+                Dimension::OVERWORLD,
+                true,
+            )
+            .unwrap();
             NativeWorldgen
                 .generate_chunk(&params, [anchor.x, anchor.z], &mut blocks)
                 .unwrap();

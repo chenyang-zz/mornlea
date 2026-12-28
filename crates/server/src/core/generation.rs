@@ -20,11 +20,10 @@ pub struct ChunkGenerator {
 impl ChunkGenerator {
     pub fn try_new(seed: i64, fluid_enabled: bool) -> Result<Self, ServerError> {
         let make = |dimension| {
-            world::worldgen_params(seed, dimension, fluid_enabled).map_err(|_| {
-                ServerError::Internal {
+            world::worldgen_params(seed, domain::WorldPreset::Default, dimension, fluid_enabled)
+                .map_err(|_| ServerError::Internal {
                     invariant: "worldgen parameters",
-                }
-            })
+                })
         };
         Ok(Self {
             parameters: [make(Dimension::OVERWORLD)?, make(Dimension::DEPTHS)?],

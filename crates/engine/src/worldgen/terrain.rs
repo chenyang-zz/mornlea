@@ -5,6 +5,7 @@ use super::*;
 enum ColumnSurface {
     LegacyBase,
     Overworld(SurfaceStyle),
+    Flat,
 }
 
 pub(crate) struct TerrainColumn<'a> {
@@ -53,6 +54,12 @@ impl WorldgenParams {
                 CoreBiome::Plains,
                 ColumnSurface::LegacyBase,
                 m.bedrock,
+            ),
+            TerrainPreset::Flat { .. } => (
+                flat::FLAT_SURFACE_Y,
+                CoreBiome::Plains,
+                ColumnSurface::Flat,
+                m.grass,
             ),
         };
         TerrainColumn {
@@ -186,6 +193,7 @@ impl WorldgenParams {
         }
         match self.preset {
             TerrainPreset::Depths { .. } => self.depths_block_at(x, y, z),
+            TerrainPreset::Flat { .. } => self.flat_block_at(y),
             TerrainPreset::Overworld {
                 lava, underground, ..
             } => self.overworld_terrain_block_at(x, y, z, lava, underground),
@@ -309,6 +317,7 @@ impl TerrainColumn<'_> {
 
         let depth = self.height - y;
         let style = match self.surface {
+            ColumnSurface::Flat => return p.flat_block_at(y),
             ColumnSurface::LegacyBase => return self.legacy_base_block_at(y, base, depth),
             ColumnSurface::Overworld(style) => style,
         };

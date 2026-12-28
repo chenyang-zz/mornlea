@@ -24,7 +24,7 @@ pub(crate) fn worldgen_params(
     dimension: Dimension,
     fluid_enabled: bool,
 ) -> Result<Arc<WorldgenParams>, ClientError> {
-    world::worldgen_params(seed, dimension, fluid_enabled)
+    world::worldgen_params(seed, domain::WorldPreset::Default, dimension, fluid_enabled)
         .map(Arc::new)
         .map_err(|_| ClientError::Internal)
 }
