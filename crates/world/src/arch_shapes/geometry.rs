@@ -83,7 +83,12 @@ pub(super) fn append_outline_boxes(state: BlockState, out: &mut Vec<RawBox>) {
         }
         BlockId::OakFenceGate => {
             if let Some(facing) = state.facing() {
-                out.push(gate_span(facing, 16));
+                let top = if state.in_wall() == Some(true) {
+                    13
+                } else {
+                    16
+                };
+                out.push(gate_span(facing, top));
             }
         }
         BlockId::CobblestoneWall => append_wall(state, false, out),

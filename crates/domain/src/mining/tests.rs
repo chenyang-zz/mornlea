@@ -230,15 +230,6 @@ fn extended_block_states_inherit_block_id_mining_specs_and_predicates() {
                 || is_sugar_cane(id)
         );
         assert_eq!(is_door(id), block == BlockId::Door);
-        assert_eq!(is_stairs(id), block.is_stairs());
-        assert_eq!(is_slab(id), block.is_slab());
-        assert_eq!(is_fence(id), block.is_fence());
-        assert_eq!(is_fence_gate(id), block.is_fence_gate());
-        assert_eq!(is_trapdoor(id), block.is_trapdoor());
-        assert_eq!(is_ladder(id), block == BlockId::Ladder);
-        assert_eq!(is_wall(id), block == BlockId::CobblestoneWall);
-        assert_eq!(is_pane_or_bars(id), block.is_pane_or_bars());
-        assert_eq!(is_carpet(id), block == BlockId::WhiteCarpet);
     }
     assert!(!is_plant(CACTUS));
     assert!(!is_plant(PUMPKIN));

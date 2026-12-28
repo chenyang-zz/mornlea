@@ -1,9 +1,10 @@
 //! Pure neighbor connection and shape rules matching Horizon `level/shapes.rs`.
 
 use domain::blocks::{
-    BlockId, Connect4, HorizontalFacing, SlabType, StairShape, VerticalHalf, WallSide, block_id,
-    state_of,
+    BlockId, Connect4, HorizontalFacing, StairShape, TORCH_STANDING, VerticalHalf, WallSide,
+    block_id, state_of,
 };
+use engine::native::contracts::collision::CellBoxes;
 
 use crate::block_support::{SupportFace, SupportType, is_face_sturdy};
 
@@ -154,20 +155,88 @@ fn wall_connects_to(dir: HorizontalFacing, nb: u16) -> bool {
         || (!is_exception_for_connection(nb) && is_sturdy_horizontal(nb, dir))
 }
 
-fn wall_side_tall(dir: HorizontalFacing, above: u16) -> bool {
-    let Some(state) = state_of(above) else {
-        return false;
-    };
-    match state.block() {
-        BlockId::CobblestoneWall => !matches!(state.wall_side(dir), Some(WallSide::None)),
-        BlockId::OakSlab | BlockId::CobblestoneSlab => {
-            matches!(state.slab_type(), Some(SlabType::Double | SlabType::Bottom))
+fn is_wall_post_override(above: u16) -> bool {
+    above == TORCH_STANDING
+}
+
+fn covers_strip(boxes: &[(u8, u8, u8, u8)], x0: u8, z0: u8, x1: u8, z1: u8) -> bool {
+    for x in x0..x1 {
+        for z in z0..z1 {
+            if !boxes
+                .iter()
+                .any(|&(bx0, bz0, bx1, bz1)| x >= bx0 && x < bx1 && z >= bz0 && z < bz1)
+            {
+                return false;
+            }
         }
-        BlockId::GlassPane | BlockId::IronBars => {
-            state.connect4().is_some_and(|mask| mask.has(dir))
-        }
-        _ => is_face_sturdy(above, SupportFace::Down, SupportType::Full),
     }
+    true
+}
+
+fn wall_cover_mask(above: u16) -> u8 {
+    if let Some(state) = state_of(above)
+        && state.block() == BlockId::CobblestoneWall
+    {
+        let mut mask = if state.wall_up() == Some(true) { 1 } else { 0 };
+        for (i, dir) in [
+            HorizontalFacing::North,
+            HorizontalFacing::East,
+            HorizontalFacing::South,
+            HorizontalFacing::West,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            if !matches!(state.wall_side(dir), Some(WallSide::None) | None) {
+                mask |= 1 << (i + 1);
+            }
+        }
+        return mask;
+    }
+
+    let mut footprints = Vec::with_capacity(8);
+    let push_box = |min: [f64; 3], max: [f64; 3], out: &mut Vec<(u8, u8, u8, u8)>| {
+        if min[1] <= 1e-6 && max[1] > 1e-6 {
+            let x0 = (min[0] * 16.0).round().clamp(0.0, 16.0) as u8;
+            let z0 = (min[2] * 16.0).round().clamp(0.0, 16.0) as u8;
+            let x1 = (max[0] * 16.0).round().clamp(0.0, 16.0) as u8;
+            let z1 = (max[2] * 16.0).round().clamp(0.0, 16.0) as u8;
+            if x0 < x1 && z0 < z1 {
+                out.push((x0, z0, x1, z1));
+            }
+        }
+    };
+    match crate::block_collision_boxes(above) {
+        CellBoxes::One(b) => push_box(b.minimum, b.maximum, &mut footprints),
+        CellBoxes::Slice(slice) => {
+            for b in slice {
+                push_box(
+                    b.minimum.map(f64::from),
+                    b.maximum.map(f64::from),
+                    &mut footprints,
+                );
+            }
+        }
+        CellBoxes::Empty | CellBoxes::Unloaded => return 0,
+    }
+    if footprints.is_empty() {
+        return 0;
+    }
+    // Horizon `analyse_shape`: center post (bit 0), N (bit 1), E (bit 2), S (bit 3), W (bit 4).
+    const TESTS: [(u8, u8, u8, u8); 5] = [
+        (7, 7, 9, 9),
+        (7, 0, 9, 9),
+        (7, 7, 16, 9),
+        (7, 7, 9, 16),
+        (0, 7, 9, 9),
+    ];
+    let mut mask = 0u8;
+    for (bit, (x0, z0, x1, z1)) in TESTS.into_iter().enumerate() {
+        if covers_strip(&footprints, x0, z0, x1, z1) {
+            mask |= 1 << bit;
+        }
+    }
+    mask
 }
 
 /// Computes `(up, [north, east, south, west])` for a `CobblestoneWall`.
@@ -181,11 +250,12 @@ pub fn compute_wall_state(
         HorizontalFacing::South,
         HorizontalFacing::West,
     ];
+    let cover = wall_cover_mask(above);
     let mut sides = [WallSide::None; 4];
     for (i, dir) in dirs.into_iter().enumerate() {
         let nb = sample(dir);
         if wall_connects_to(dir, nb) {
-            sides[i] = if wall_side_tall(dir, above) {
+            sides[i] = if cover & (1 << (i + 1)) != 0 {
                 WallSide::Tall
             } else {
                 WallSide::Low
@@ -198,15 +268,21 @@ pub fn compute_wall_state(
     let up = if above_is_wall_up {
         true
     } else {
-        let ns_straight = n != WallSide::None
-            && s != WallSide::None
-            && e == WallSide::None
-            && w == WallSide::None;
-        let ew_straight = e != WallSide::None
-            && w != WallSide::None
-            && n == WallSide::None
-            && s == WallSide::None;
-        !(ns_straight || ew_straight)
+        let (nn, en, sn, wn) = (
+            n == WallSide::None,
+            e == WallSide::None,
+            s == WallSide::None,
+            w == WallSide::None,
+        );
+        if (nn && sn && wn && en) || nn != sn || wn != en {
+            true
+        } else if (n == WallSide::Tall && s == WallSide::Tall)
+            || (e == WallSide::Tall && w == WallSide::Tall)
+        {
+            false
+        } else {
+            is_wall_post_override(above) || (cover & 1 != 0)
+        }
     };
     (up, sides)
 }

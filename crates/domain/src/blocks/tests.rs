@@ -643,9 +643,10 @@ fn wood_species_and_flora_predicates_partition_blocks_and_items() {
     assert_eq!(BlockId::ALL.iter().filter(|b| b.is_mushroom()).count(), 2);
     assert_eq!(BlockId::ALL.iter().filter(|b| b.is_stairs()).count(), 2);
     assert_eq!(BlockId::ALL.iter().filter(|b| b.is_slab()).count(), 2);
-    assert_eq!(BlockId::ALL.iter().filter(|b| b.is_fence()).count(), 1);
-    assert_eq!(BlockId::ALL.iter().filter(|b| b.is_fence_gate()).count(), 1);
-    assert_eq!(BlockId::ALL.iter().filter(|b| b.is_trapdoor()).count(), 1);
+    assert_eq!(
+        BlockId::ALL.iter().filter(|b| b.is_arch_block()).count(),
+        12
+    );
     assert_eq!(
         BlockId::ALL.iter().filter(|b| b.is_pane_or_bars()).count(),
         2

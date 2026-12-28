@@ -81,15 +81,25 @@ fn face_sturdiness_covers_all_registered_blocks_and_unregistered_sentinel() {
                                 SupportFace::Down
                             ) | (Some(domain::blocks::VerticalHalf::Top), SupportFace::Up)
                         );
-                        let back_ok = st.stair_shape()
-                            == Some(domain::blocks::StairShape::Straight)
-                            && matches!(
-                                (st.facing(), face),
-                                (Some(HorizontalFacing::North), SupportFace::North)
-                                    | (Some(HorizontalFacing::South), SupportFace::South)
-                                    | (Some(HorizontalFacing::East), SupportFace::East)
-                                    | (Some(HorizontalFacing::West), SupportFace::West)
-                            );
+                        let matches_dir = |dir: HorizontalFacing| {
+                            matches!(
+                                (dir, face),
+                                (HorizontalFacing::North, SupportFace::North)
+                                    | (HorizontalFacing::South, SupportFace::South)
+                                    | (HorizontalFacing::East, SupportFace::East)
+                                    | (HorizontalFacing::West, SupportFace::West)
+                            )
+                        };
+                        let back_ok = match (st.stair_shape(), st.facing()) {
+                            (Some(domain::blocks::StairShape::Straight), Some(f)) => matches_dir(f),
+                            (Some(domain::blocks::StairShape::InnerLeft), Some(f)) => {
+                                matches_dir(f) || matches_dir(f.counter_clockwise())
+                            }
+                            (Some(domain::blocks::StairShape::InnerRight), Some(f)) => {
+                                matches_dir(f) || matches_dir(f.clockwise())
+                            }
+                            _ => false,
+                        };
                         half_ok || back_ok
                     }
                     Some(BlockId::OakTrapdoor) => {

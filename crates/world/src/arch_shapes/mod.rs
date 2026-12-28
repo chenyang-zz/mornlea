@@ -21,22 +21,14 @@ pub const fn is_non_full_arch_block(block: u16) -> bool {
     let Some(state) = state_of(block) else {
         return false;
     };
-    match state.block() {
-        BlockId::OakStairs
-        | BlockId::CobblestoneStairs
-        | BlockId::OakFence
-        | BlockId::OakFenceGate
-        | BlockId::OakTrapdoor
-        | BlockId::Ladder
-        | BlockId::CobblestoneWall
-        | BlockId::GlassPane
-        | BlockId::IronBars
-        | BlockId::WhiteCarpet => true,
-        BlockId::OakSlab | BlockId::CobblestoneSlab => {
-            !matches!(state.slab_type(), Some(SlabType::Double))
-        }
-        _ => false,
+    let id = state.block();
+    if !id.is_arch_block() {
+        return false;
     }
+    if id.is_slab() {
+        return !matches!(state.slab_type(), Some(SlabType::Double));
+    }
+    true
 }
 
 /// Returns the authoritative multi-box collision shape for `block`.

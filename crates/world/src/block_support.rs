@@ -93,6 +93,15 @@ pub const fn door_slab_face(block: u16) -> Option<SupportFace> {
     })
 }
 
+const fn face_matches_dir(face: SupportFace, dir: HorizontalFacing) -> bool {
+    match dir {
+        HorizontalFacing::North => matches!(face, SupportFace::North),
+        HorizontalFacing::South => matches!(face, SupportFace::South),
+        HorizontalFacing::East => matches!(face, SupportFace::East),
+        HorizontalFacing::West => matches!(face, SupportFace::West),
+    }
+}
+
 /// Reports whether `block` provides `kind` support on `face`.
 pub const fn is_face_sturdy(block: u16, face: SupportFace, kind: SupportType) -> bool {
     let Some(state) = state_of(block) else {
@@ -120,15 +129,18 @@ pub const fn is_face_sturdy(block: u16, face: SupportFace, kind: SupportType) ->
                 Some(VerticalHalf::Top) if matches!(face, SupportFace::Up) => true,
                 _ => false,
             };
-            let straight_back = matches!(state.stair_shape(), Some(StairShape::Straight))
-                && match state.facing() {
-                    Some(HorizontalFacing::North) => matches!(face, SupportFace::North),
-                    Some(HorizontalFacing::South) => matches!(face, SupportFace::South),
-                    Some(HorizontalFacing::East) => matches!(face, SupportFace::East),
-                    Some(HorizontalFacing::West) => matches!(face, SupportFace::West),
-                    None => false,
-                };
-            half_face || straight_back
+            let side_face = match (state.stair_shape(), state.facing()) {
+                (Some(StairShape::Straight), Some(facing)) => face_matches_dir(face, facing),
+                (Some(StairShape::InnerLeft), Some(facing)) => {
+                    face_matches_dir(face, facing)
+                        || face_matches_dir(face, facing.counter_clockwise())
+                }
+                (Some(StairShape::InnerRight), Some(facing)) => {
+                    face_matches_dir(face, facing) || face_matches_dir(face, facing.clockwise())
+                }
+                _ => false,
+            };
+            half_face || side_face
         }
         BlockId::OakTrapdoor => {
             if matches!(state.open(), Some(true)) {

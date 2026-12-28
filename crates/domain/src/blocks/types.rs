@@ -371,24 +371,30 @@ impl BlockId {
         matches!(self, Self::BrownMushroom | Self::RedMushroom)
     }
 
+    pub const fn is_arch_block(self) -> bool {
+        matches!(
+            self,
+            Self::OakStairs
+                | Self::CobblestoneStairs
+                | Self::OakSlab
+                | Self::CobblestoneSlab
+                | Self::OakFence
+                | Self::OakFenceGate
+                | Self::OakTrapdoor
+                | Self::Ladder
+                | Self::CobblestoneWall
+                | Self::GlassPane
+                | Self::IronBars
+                | Self::WhiteCarpet
+        )
+    }
+
     pub const fn is_stairs(self) -> bool {
         matches!(self, Self::OakStairs | Self::CobblestoneStairs)
     }
 
     pub const fn is_slab(self) -> bool {
         matches!(self, Self::OakSlab | Self::CobblestoneSlab)
-    }
-
-    pub const fn is_fence(self) -> bool {
-        matches!(self, Self::OakFence)
-    }
-
-    pub const fn is_fence_gate(self) -> bool {
-        matches!(self, Self::OakFenceGate)
-    }
-
-    pub const fn is_trapdoor(self) -> bool {
-        matches!(self, Self::OakTrapdoor)
     }
 
     pub const fn is_pane_or_bars(self) -> bool {

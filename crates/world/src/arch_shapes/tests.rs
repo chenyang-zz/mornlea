@@ -242,6 +242,123 @@ fn connection_helpers_match_horizon_rules() {
     );
     assert!(up_under_post);
 
+    // Fence gate outline sinks to 13/16 when in_wall=true.
+    let gate_closed = BlockState::fence_gate(HorizontalFacing::North, false, false).id();
+    let gate_in_wall = BlockState::fence_gate(HorizontalFacing::North, false, true).id();
+    assert_eq!(
+        block_ray_shape(gate_in_wall, RayBlockMode::Outline),
+        RayShape::Box(RayBox::new(
+            [0.0, 0.0, 6.0 / 16.0],
+            [1.0, 13.0 / 16.0, 10.0 / 16.0]
+        ))
+    );
+    assert_eq!(
+        block_ray_shape(gate_closed, RayBlockMode::Outline),
+        RayShape::Box(RayBox::new([0.0, 0.0, 6.0 / 16.0], [1.0, 1.0, 10.0 / 16.0]))
+    );
+
+    // Wall post rules: torch raises straight post, bare 4-way cross does not,
+    // and closed gate / fence above covers matching sides as Tall.
+    let (up_torch, sides_torch) = compute_wall_state(
+        |dir| match dir {
+            HorizontalFacing::North | HorizontalFacing::South => COBBLESTONE,
+            _ => AIR,
+        },
+        domain::blocks::TORCH_STANDING,
+    );
+    assert!(up_torch);
+    assert_eq!(
+        sides_torch,
+        [WallSide::Low, WallSide::None, WallSide::Low, WallSide::None]
+    );
+    let (up_cross, sides_cross) = compute_wall_state(|_| COBBLESTONE, AIR);
+    assert!(!up_cross);
+    assert_eq!(sides_cross, [WallSide::Low; 4]);
+    let gate_closed_ew = BlockState::fence_gate(HorizontalFacing::North, false, false).id();
+    let (up_gate, sides_gate) = compute_wall_state(
+        |dir| match dir {
+            HorizontalFacing::East | HorizontalFacing::West => COBBLESTONE,
+            _ => AIR,
+        },
+        gate_closed_ew,
+    );
+    assert!(!up_gate);
+    assert_eq!(
+        sides_gate,
+        [
+            WallSide::None,
+            WallSide::Tall,
+            WallSide::None,
+            WallSide::Tall
+        ]
+    );
+    let fence_ns = BlockState::fence(Connect4::from_dirs(true, false, true, false)).id();
+    let (up_fence, sides_fence) = compute_wall_state(
+        |dir| match dir {
+            HorizontalFacing::North | HorizontalFacing::South => COBBLESTONE,
+            _ => AIR,
+        },
+        fence_ns,
+    );
+    assert!(!up_fence);
+    assert_eq!(
+        sides_fence,
+        [
+            WallSide::Tall,
+            WallSide::None,
+            WallSide::Tall,
+            WallSide::None
+        ]
+    );
+
+    // Inner-corner stairs report both solid side faces as sturdy.
+    let inner_left = BlockState::stairs(
+        BlockId::OakStairs,
+        HorizontalFacing::North,
+        VerticalHalf::Bottom,
+        StairShape::InnerLeft,
+    )
+    .unwrap()
+    .id();
+    let inner_right = BlockState::stairs(
+        BlockId::OakStairs,
+        HorizontalFacing::North,
+        VerticalHalf::Bottom,
+        StairShape::InnerRight,
+    )
+    .unwrap()
+    .id();
+    assert!(is_face_sturdy(
+        inner_left,
+        SupportFace::North,
+        SupportType::Full
+    ));
+    assert!(is_face_sturdy(
+        inner_left,
+        SupportFace::West,
+        SupportType::Full
+    ));
+    assert!(!is_face_sturdy(
+        inner_left,
+        SupportFace::East,
+        SupportType::Full
+    ));
+    assert!(is_face_sturdy(
+        inner_right,
+        SupportFace::North,
+        SupportType::Full
+    ));
+    assert!(is_face_sturdy(
+        inner_right,
+        SupportFace::East,
+        SupportType::Full
+    ));
+    assert!(!is_face_sturdy(
+        inner_right,
+        SupportFace::West,
+        SupportType::Full
+    ));
+
     // Stairs outer corner & inner corner.
     let stair_west = BlockState::stairs(
         BlockId::OakStairs,
