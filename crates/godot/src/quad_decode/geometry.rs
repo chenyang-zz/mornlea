@@ -71,6 +71,46 @@ pub(crate) fn decode_quad(packed: u64) -> Result<DecodedQuad, u32> {
     })
 }
 
+pub(crate) fn decode_sub_box(sub: SubBoxQuad) -> Result<DecodedQuad, u32> {
+    let packed = sub.packed;
+    if packed >> 63 != 0 {
+        return Err(abi::STATUS_INTERNAL);
+    }
+    let face = match (packed >> SHIFT_FACE) & 7 {
+        0 => Face::NegX,
+        1 => Face::PosX,
+        2 => Face::NegY,
+        3 => Face::PosY,
+        4 => Face::NegZ,
+        5 => Face::PosZ,
+        _ => return Err(abi::STATUS_INTERNAL),
+    };
+    let material = ((packed >> SHIFT_MAT) & 0xFFFF) as u16;
+    if plant_material(material) {
+        return Err(abi::STATUS_INTERNAL);
+    }
+    let [u0, v0, u1, v1, depth] = sub.bounds;
+    if !(u0 < u1 && u1 <= 16 && v0 < v1 && v1 <= 16 && depth <= 16) {
+        return Err(abi::STATUS_INTERNAL);
+    }
+    Ok(DecodedQuad {
+        x: (packed & 0xF) as u8,
+        y: ((packed >> SHIFT_Y) & 0xF) as u8,
+        z: ((packed >> SHIFT_Z) & 0xF) as u8,
+        face,
+        material,
+        ao: ((packed >> SHIFT_AO) & 0xFF) as u8,
+        light: ((packed >> SHIFT_LIGHT) & 0xFF) as u8,
+        shape: Shape::SubBox {
+            u0,
+            v0,
+            u1,
+            v1,
+            depth,
+        },
+    })
+}
+
 pub(crate) fn classify(quad: &DecodedQuad) -> QuadClass {
     if quad.material == WATER_MATERIAL {
         QuadClass::Water
@@ -134,6 +174,32 @@ pub(crate) fn expand(quad: &DecodedQuad) -> ExpandedQuad {
                 corners[corner],
             ),
             Shape::PlantDiagonal => (diagonal_position(quad.face, base, corner), 0),
+            Shape::SubBox {
+                u0,
+                v0,
+                u1,
+                v1,
+                depth,
+            } => {
+                let axis = quad.face.axis();
+                let ua = (axis + 1) % 3;
+                let va = (axis + 2) % 3;
+                let u = if CU[corner] == 0.0 {
+                    f32::from(u0)
+                } else {
+                    f32::from(u1)
+                } / 16.0;
+                let v = if CV[corner] == 0.0 {
+                    f32::from(v0)
+                } else {
+                    f32::from(v1)
+                } / 16.0;
+                let mut pos = base;
+                pos[axis] += f32::from(depth) / 16.0;
+                pos[ua] += u;
+                pos[va] += v;
+                (pos, 0)
+            }
         };
         if raw != 0 {
             position[1] = f32::from(quad.y) + (f32::from(raw) + 1.0) / 16.0;

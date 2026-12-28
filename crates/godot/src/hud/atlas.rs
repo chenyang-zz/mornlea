@@ -141,6 +141,18 @@ const ITEMS: [(&str, Icon); ITEM_ID_MAX as usize] = {
         ("Pumpkin", Block(218, 219)),
         ("Melon", Block(220, 221)),
         ("Melon Slice", Flat(246)),
+        ("Oak Stairs", Block(20, 20)),
+        ("Cobblestone Stairs", Block(14, 14)),
+        ("Oak Slab", Block(20, 20)),
+        ("Cobblestone Slab", Block(14, 14)),
+        ("Oak Fence", Block(20, 20)),
+        ("Oak Fence Gate", Block(20, 20)),
+        ("Oak Trapdoor", Flat(247)),
+        ("Ladder", Flat(248)),
+        ("Cobblestone Wall", Block(14, 14)),
+        ("Glass Pane", Flat(13)),
+        ("Iron Bars", Flat(249)),
+        ("White Carpet", Block(22, 22)),
     ]
 };
 

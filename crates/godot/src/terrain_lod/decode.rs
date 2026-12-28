@@ -128,6 +128,20 @@ pub(crate) fn block_tint_rgb(material: u16) -> [f32; 3] {
         Some(BlockId::Door) => [0.58, 0.42, 0.25],
         Some(BlockId::Torch) => [0.92, 0.76, 0.34],
         Some(BlockId::Bed) => [0.72, 0.24, 0.24],
+        Some(
+            BlockId::OakStairs
+            | BlockId::OakSlab
+            | BlockId::OakFence
+            | BlockId::OakFenceGate
+            | BlockId::OakTrapdoor
+            | BlockId::Ladder,
+        ) => [0.68, 0.53, 0.34],
+        Some(BlockId::CobblestoneStairs | BlockId::CobblestoneSlab | BlockId::CobblestoneWall) => {
+            [0.48, 0.49, 0.51]
+        }
+        Some(BlockId::GlassPane) => [0.76, 0.88, 0.92],
+        Some(BlockId::IronBars) => [0.52, 0.55, 0.60],
+        Some(BlockId::WhiteCarpet) => [0.90, 0.90, 0.88],
         Some(BlockId::Air | BlockId::Barrier) | None => {
             let hash = u32::from(material)
                 .wrapping_mul(2_654_435_761)

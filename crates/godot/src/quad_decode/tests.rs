@@ -813,3 +813,69 @@ fn quad_decode_rejects_a_whole_section_on_one_invalid_quad() {
     );
     assert_eq!(decode_section(&[]), Err(abi::STATUS_INTERNAL));
 }
+
+#[test]
+fn quad_decode_sub_boxes_expand_bounds_classify_arch_cutouts_and_reject_invalid() {
+    use super::{
+        CUTOUT_MATERIAL_ARCH_FIRST, CUTOUT_MATERIAL_ARCH_LAST, SectionQuadBatch, SubBoxQuad,
+        decode_section_batch, decode_sub_box,
+    };
+
+    for material in CUTOUT_MATERIAL_ARCH_FIRST..=CUTOUT_MATERIAL_ARCH_LAST {
+        assert!(!plant_material(material));
+        assert!(cutout_material(material));
+        let sub = SubBoxQuad {
+            packed: TestQuad {
+                x: 2,
+                y: 3,
+                z: 4,
+                face: 3, // PosY
+                material,
+                ..TestQuad::default()
+            }
+            .pack(),
+            bounds: [2, 4, 14, 12, 8],
+        };
+        let quad = decode_sub_box(sub).expect("valid sub-box must decode");
+        assert_eq!(classify(&quad), QuadClass::Cutout);
+        let expanded = expand(&quad);
+        // PosY: axis = 1 (Y), ua = 2 (Z), va = 0 (X)
+        approx(expanded.vertices[0].position[1], 3.5);
+        approx(expanded.vertices[0].position[2], 4.0 + 2.0 / 16.0);
+        approx(expanded.vertices[0].position[0], 2.0 + 4.0 / 16.0);
+        approx(expanded.vertices[2].position[2], 4.0 + 14.0 / 16.0);
+        approx(expanded.vertices[2].position[0], 2.0 + 12.0 / 16.0);
+
+        let batch = SectionQuadBatch {
+            packed: Vec::new(),
+            sub_boxes: vec![sub],
+        };
+        let geometry = decode_section_batch(&batch).expect("sub-box batch must decode");
+        assert_eq!(geometry.cutout.vertices.len(), 4);
+        assert!(geometry.opaque.vertices.is_empty());
+        assert!(geometry.water.vertices.is_empty());
+    }
+
+    for bad_bounds in [
+        [8, 0, 8, 16, 16],
+        [0, 10, 16, 10, 8],
+        [0, 0, 17, 16, 8],
+        [0, 0, 16, 17, 8],
+        [0, 0, 16, 16, 17],
+    ] {
+        let bad = SubBoxQuad {
+            packed: TestQuad::default().pack(),
+            bounds: bad_bounds,
+        };
+        assert_eq!(decode_sub_box(bad), Err(abi::STATUS_INTERNAL));
+    }
+    let bad_face = SubBoxQuad {
+        packed: TestQuad {
+            face: 6,
+            ..TestQuad::default()
+        }
+        .pack(),
+        bounds: [0, 0, 16, 16, 8],
+    };
+    assert_eq!(decode_sub_box(bad_face), Err(abi::STATUS_INTERNAL));
+}
