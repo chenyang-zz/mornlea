@@ -706,7 +706,7 @@ fn seeded_world_inputs_preserve_dimension_fluid_and_water_identity() {
             "4d475731030000003f7c4a7fb979379ec0ffffff400100000000020003000400050019000f00180010000800070011001300000054004f76481a3f6f9b290367f630c74da7057e59baaf1880c3bd3aacbeff024039757860ad5dcb9d1f9e1e08318f2dc1b7d5dedc94717cc5f3814557680a2fa232d28daaf0386a5a0fed365ec26e9cb398d6dae0f73766fdfe6133d7b2432e9fb6d0a10c26043e094955f88306b9d9442751998b419a2ba98a4ef472e35fe2c63d9170a4cf86f5e1d8017d56e728bfb42c1393a34685105b52128cf9e9f2a684f1a5c8ca6382e56447cedb530777b019e6d4fbb8ab627935226d166987ebeffa96eabca8d39790237b501d20fc920bb13b006bb58874cd1cdd650ecc7a6c1454e4c034581b89c4ec0de8ee157f4a4bdfc9215c11ae8e73bb2442254c95d1172a3ca04f76481a3f6f9b290367f630c74da7057e59baaf1880c3bd3aacbeff024039757860ad5dcb9d1f9e1e08318f2dc1b7d5dedc94717cc5f3814557680a2fa232d28daaf0386a5a0fed365ec26e9cb398d6dae0f73766fdfe6133d7b2432e9fb6d0a10c26043e094955f88306b9d9442751998b419a2ba98a4ef472e35fe2c63d9170a4cf86f5e1d8017d56e728bfb42c1393a34685105b52128cf9e9f2a684f1a5c8ca6382e56447cedb530777b019e6d4fbb8ab627935226d166987ebeffa96eabca8d39790237b501d20fc920bb13b006bb58874cd1cdd650ecc7a6c1454e4c034581b89c4ec0de8ee157f4a4bdfc9215c11ae8e73bb2442254c95d1172a3ca0",
         ),
     ] {
-        let params = worldgen_params(42, dimension, false).unwrap();
+        let params = worldgen_params(42, domain::WorldPreset::Default, dimension, false).unwrap();
         let mut bytes = b"MGW1".to_vec();
         bytes.extend(3u32.to_le_bytes());
         bytes.extend(params.seed().to_le_bytes());
@@ -719,7 +719,7 @@ fn seeded_world_inputs_preserve_dimension_fluid_and_water_identity() {
         let actual: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
         assert_eq!(actual, expected);
         assert_eq!(
-            worldgen_params(42, dimension, true)
+            worldgen_params(42, domain::WorldPreset::Default, dimension, true)
                 .unwrap()
                 .materials()
                 .water,

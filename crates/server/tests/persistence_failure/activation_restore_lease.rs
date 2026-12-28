@@ -153,8 +153,12 @@ impl RestoreFixture {
         assert_eq!(
             storage::decode_world_metadata(&fs::read(self.world.join("world.meta")).unwrap())
                 .unwrap()
+                .generation
                 .seed,
-            storage::decode_world_metadata(&metadata).unwrap().seed
+            storage::decode_world_metadata(&metadata)
+                .unwrap()
+                .generation
+                .seed
         );
     }
 }

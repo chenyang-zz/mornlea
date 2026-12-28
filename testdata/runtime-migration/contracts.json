@@ -3262,6 +3262,7 @@
       "cases": [
         "protocol.server.LoginSuccess/current/decode-invalid-uuid",
         "protocol.server.LoginSuccess/current/decode-trailing-byte",
+        "protocol.server.LoginSuccess/current/decode-unknown-preset",
         "protocol.server.LoginSuccess/current/decode-zero-seed",
         "protocol.server.LoginSuccess/current/encode-zero-seed"
       ]
@@ -24402,12 +24403,36 @@
       },
       "input": {
         "path": "testdata/runtime-migration/cases/protocol/LoginSuccess/decode-trailing-byte.input.bin",
-        "sha256": "sha256:5a04017601c6d9718074e01d7be8d484d5ff37ec82d3b41674747a40371527f2"
+        "sha256": "sha256:3b44363840229da8f2e11aaaecb8dddb87be85edb5d705666a89461f9690d421"
       },
       "input_format": "binary",
       "expected": {
         "path": "testdata/runtime-migration/cases/protocol/LoginSuccess/decode-trailing-byte.expected.json",
         "sha256": "sha256:e86ced1efbf7a5d21ad5044581d2db90ba5286a5cd992edbe27e12b051dd3f85"
+      },
+      "checkpoints": [
+        "0"
+      ],
+      "rust_consumer": "mornlea_protocol"
+    },
+    {
+      "id": "protocol.server.LoginSuccess/current/decode-unknown-preset",
+      "family": "protocol.server.LoginSuccess",
+      "version": "current",
+      "operation": "decode",
+      "packet_key": {
+        "direction": "server-to-client",
+        "state": "login",
+        "id": 0
+      },
+      "input": {
+        "path": "testdata/runtime-migration/cases/protocol/LoginSuccess/decode-unknown-preset.input.bin",
+        "sha256": "sha256:a7cec7f74065afa832d1c8a08ebba6079925e1743370b53a10b641f2465192f9"
+      },
+      "input_format": "binary",
+      "expected": {
+        "path": "testdata/runtime-migration/cases/protocol/LoginSuccess/decode-unknown-preset.expected.json",
+        "sha256": "sha256:6669e677994ef92990a502ca3715af2a1a2cc78d9227b1fd0eb9ffd15e84d3d1"
       },
       "checkpoints": [
         "0"
@@ -24426,12 +24451,12 @@
       },
       "input": {
         "path": "testdata/runtime-migration/cases/protocol/LoginSuccess/decode-zero-seed.input.bin",
-        "sha256": "sha256:214faa2c2c0174421d6c43ba49414a327e0b91b57fd54bef111c14b27cac1f8b"
+        "sha256": "sha256:5a04017601c6d9718074e01d7be8d484d5ff37ec82d3b41674747a40371527f2"
       },
       "input_format": "binary",
       "expected": {
         "path": "testdata/runtime-migration/cases/protocol/LoginSuccess/decode-zero-seed.expected.json",
-        "sha256": "sha256:42746182be3e3010092b796471f6a7c74d0e5cf0eecf7d3bc866f54ebfaf8288"
+        "sha256": "sha256:a6b99c39040c87c9a63ab1c3c29b3098610e2243cee7e2925405e48a612b0774"
       },
       "checkpoints": [
         "0"
@@ -24455,7 +24480,7 @@
       "input_format": "json",
       "expected": {
         "path": "testdata/runtime-migration/cases/protocol/LoginSuccess/encode-zero-seed.expected.json",
-        "sha256": "sha256:49321b4442ac6cd1c2818796adc6a9ac375f9db78d784cc5b9820681e45fe3fb"
+        "sha256": "sha256:cf9a3eed992038ebb3b3adcf030782bec6f3208ed87d0f9cd415cb36178e5744"
       },
       "checkpoints": [
         "0"

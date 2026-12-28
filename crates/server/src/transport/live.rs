@@ -274,7 +274,7 @@ impl TransportAuthority for LiveEndpoint<'_> {
                 let _ = self.driver.cancel(ticket, self.authority, self.loads);
                 return LoginPoll::Pending;
             }
-            State::Ready => return ready(record, self.world_seed()),
+            State::Ready => return ready(record, self.world_generation()),
             State::Loading => {}
         }
         let error = match self
@@ -289,7 +289,7 @@ impl TransportAuthority for LiveEndpoint<'_> {
                         .get_mut(&ticket)
                         .expect("owned login alias")
                         .state = State::Ready;
-                    return ready(record, self.world_seed());
+                    return ready(record, self.world_generation());
                 }
                 Err(error) => error,
             },
@@ -321,14 +321,17 @@ impl TransportAuthority for LiveEndpoint<'_> {
     fn cancel_login(&mut self, ticket: LoginTicket) {
         let _ = self.driver.cancel(ticket, self.authority, self.loads);
     }
-    fn world_seed(&self) -> i64 {
-        self.authority.world_seed()
+    fn world_generation(&self) -> domain::WorldGenSettings {
+        self.authority.world_generation()
     }
 }
-fn ready(record: Record, seed: i64) -> LoginPoll {
+fn ready(record: Record, generation: domain::WorldGenSettings) -> LoginPoll {
     LoginPoll::Ready {
         session: record.session,
-        success: ServerPacket::LoginSuccess(LoginSuccess::new(record.player, seed as u64)),
+        success: ServerPacket::LoginSuccess(
+            LoginSuccess::new(record.player, generation.seed as u64)
+                .with_world_preset(generation.preset),
+        ),
     }
 }
 fn reject(error: ServerError) -> u8 {

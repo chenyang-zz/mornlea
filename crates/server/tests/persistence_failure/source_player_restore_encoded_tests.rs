@@ -120,10 +120,14 @@ fn encoded_acquisition_actual(saved: bool, workers: usize) {
     let expected = if saved {
         floor()
     } else {
-        server::core::generation::ChunkGenerator::try_new(42, false)
-            .unwrap()
-            .generate(target)
-            .unwrap()
+        server::core::generation::ChunkGenerator::try_new(
+            domain::WorldGenSettings::with_defaults(42),
+            domain::ChunkPos::new(0, 0),
+            false,
+        )
+        .unwrap()
+        .generate(target)
+        .unwrap()
     };
     let phase = state.session(session).unwrap().phase;
     let zero_requests = (encoding.retained_requests(), encoding.charged_requests());

@@ -44,7 +44,7 @@ fn uuid(tag: u8) -> [u8; 16] {
 }
 fn metadata(time: u64, weather: u8) -> Metadata {
     Metadata {
-        seed: 7,
+        generation: domain::WorldGenSettings::with_defaults(7),
         spawn_dimension: 0,
         spawn_anchor: MetadataChunkPos { x: 0, z: 0 },
         world_time_ticks: time,

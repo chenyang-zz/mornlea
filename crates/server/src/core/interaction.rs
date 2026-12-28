@@ -154,7 +154,12 @@ mod tests {
         )
         .unwrap();
         let mut ctx = TickContext::harness_full(&mut authority);
-        let mut generator = ChunkGenerator::try_new(12345, true).unwrap();
+        let mut generator = ChunkGenerator::try_new(
+            domain::WorldGenSettings::with_defaults(12345),
+            domain::ChunkPos::new(0, 0),
+            true,
+        )
+        .unwrap();
         for cx in 0..=1 {
             let key = ChunkKey {
                 dimension: Dimension::OVERWORLD,

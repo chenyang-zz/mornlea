@@ -49,7 +49,12 @@ fn hex(bytes: &[u8]) -> String {
 
 #[test]
 fn seed42_header_matches_go() {
-    let generator = ChunkGenerator::try_new(42, false).expect("generator");
+    let generator = ChunkGenerator::try_new(
+        domain::WorldGenSettings::with_defaults(42),
+        domain::ChunkPos::new(0, 0),
+        false,
+    )
+    .expect("generator");
     let params = generator.parameters(Dimension::OVERWORLD);
     let data = fixture();
     let expected = data["headers"]
@@ -77,8 +82,12 @@ fn all_seed_dimension_fluid_headers_match_go() {
         let seed = row["seed"].as_i64().expect("seed");
         let dimension = Dimension::new(row["dimension"].as_u64().expect("dimension") as u8)
             .expect("checked dimension");
-        let generator = ChunkGenerator::try_new(seed, row["fluid"].as_bool().expect("fluid"))
-            .expect("generator");
+        let generator = ChunkGenerator::try_new(
+            domain::WorldGenSettings::with_defaults(seed),
+            domain::ChunkPos::new(0, 0),
+            row["fluid"].as_bool().expect("fluid"),
+        )
+        .expect("generator");
         let params = generator.parameters(dimension);
         assert_eq!(
             hex(&header(params)),
@@ -211,7 +220,12 @@ fn dense_and_compact_chunks_match_go_and_reuse_output() {
         let x = row["position"][0].as_i64().expect("x") as i32;
         let z = row["position"][1].as_i64().expect("z") as i32;
         let fluid = row["fluid"].as_bool().expect("fluid");
-        let mut generator = ChunkGenerator::try_new(seed, fluid).expect("generator");
+        let mut generator = ChunkGenerator::try_new(
+            domain::WorldGenSettings::with_defaults(seed),
+            domain::ChunkPos::new(0, 0),
+            fluid,
+        )
+        .expect("generator");
         assert_eq!(
             NativeWorldgen
                 .generate_chunk(generator.parameters(dimension), [x, z], &mut native_dense)
@@ -273,7 +287,12 @@ fn dense_and_compact_chunks_match_go_and_reuse_output() {
 #[test]
 fn seed42_nonorigin_chunks_match_golden_hashes() {
     let golden = include_str!("../testdata/golden_seed42.txt");
-    let mut generator = ChunkGenerator::try_new(42, false).expect("generator");
+    let mut generator = ChunkGenerator::try_new(
+        domain::WorldGenSettings::with_defaults(42),
+        domain::ChunkPos::new(0, 0),
+        false,
+    )
+    .expect("generator");
     let mut actual_lines = Vec::new();
     for line in golden.lines() {
         let (position, _) = line.split_once(' ').expect("golden row");
@@ -310,8 +329,18 @@ fn fluid_and_dimension_change_actual_fixture_terrain() {
             .as_str()
             .expect("digest")
     };
-    let mut dry = ChunkGenerator::try_new(42, false).expect("dry generator");
-    let mut wet = ChunkGenerator::try_new(42, true).expect("wet generator");
+    let mut dry = ChunkGenerator::try_new(
+        domain::WorldGenSettings::with_defaults(42),
+        domain::ChunkPos::new(0, 0),
+        false,
+    )
+    .expect("dry generator");
+    let mut wet = ChunkGenerator::try_new(
+        domain::WorldGenSettings::with_defaults(42),
+        domain::ChunkPos::new(0, 0),
+        true,
+    )
+    .expect("wet generator");
     let overworld_dense = logical_dense(
         &dry.generate(key(Dimension::OVERWORLD, 0, 0))
             .expect("overworld"),
@@ -345,7 +374,12 @@ fn fluid_and_dimension_change_actual_fixture_terrain() {
 fn generated_overworld_cave_water_spring_flows_live_while_deep_lava_stays_intact() {
     use domain::blocks::{AIR, LAVA_SOURCE, WATER_SOURCE};
 
-    let mut generator = ChunkGenerator::try_new(42, true).expect("wet generator");
+    let mut generator = ChunkGenerator::try_new(
+        domain::WorldGenSettings::with_defaults(42),
+        domain::ChunkPos::new(0, 0),
+        true,
+    )
+    .expect("wet generator");
     let mut chosen: Option<([i32; 2], BlockPos, BlockPos, Vec<BlockPos>)> = None;
 
     'search: for cz in -3..=3 {
@@ -481,7 +515,12 @@ fn generated_overworld_cave_water_spring_flows_live_while_deep_lava_stays_intact
 
 #[test]
 fn generated_biomes_survive_block_edits_and_disk_round_trip_with_probe_parity() {
-    let mut generator = ChunkGenerator::try_new(42, true).expect("generator");
+    let mut generator = ChunkGenerator::try_new(
+        domain::WorldGenSettings::with_defaults(42),
+        domain::ChunkPos::new(0, 0),
+        true,
+    )
+    .expect("generator");
     let mut mixed_overworld: Option<(ChunkKey, Chunk)> = None;
     'search: for cz in -16..=16 {
         for cx in -16..=16 {

@@ -311,6 +311,12 @@ impl WorldgenParams {
         self
     }
 
+    /// Selects the classic flat terrain profile (bedrock, two dirt, grass).
+    pub fn with_flat(mut self, biome: u8) -> Self {
+        self.preset = TerrainPreset::Flat { biome };
+        self
+    }
+
     pub fn seed(&self) -> i64 {
         self.seed
     }

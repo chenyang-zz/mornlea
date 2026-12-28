@@ -16,7 +16,7 @@ use domain::blocks::{
     SNOW_BLOCK, SNOW_LAYER_1, SPRUCE_LEAVES, SPRUCE_LOG, STONE, SUGAR_CANE, TALL_GRASS_LOWER,
     TALL_GRASS_UPPER, WATER_SOURCE, block_id, state_of,
 };
-use domain::{BiomeId, Dimension};
+use domain::{BiomeId, Dimension, WorldPreset};
 use engine::native::contracts::{
     CollisionBox, KernelError, Materials, OverworldBiomes, OverworldUnderground,
     OverworldVegetation, WorldgenParams,
@@ -66,6 +66,7 @@ pub const fn is_thick_snow(block: u16) -> bool {
 
 pub fn worldgen_params(
     seed: i64,
+    preset: WorldPreset,
     dimension: Dimension,
     fluid_enabled: bool,
 ) -> Result<WorldgenParams, KernelError> {
@@ -93,6 +94,9 @@ pub fn worldgen_params(
     };
     let params = seeded_params(seed, materials)?;
     match dimension {
+        Dimension::OVERWORLD if preset == WorldPreset::Flat => {
+            Ok(params.with_flat(BiomeId::PLAINS.get()))
+        }
         Dimension::OVERWORLD => {
             let lava = if fluid_enabled { LAVA_SOURCE } else { AIR };
             let underground = OverworldUnderground {

@@ -197,7 +197,7 @@ fn persisted_source_authority() -> AuthorityState {
     let mut state = AuthorityState::try_new_with_metadata(
         ServerLimits::try_new(8, 4096, 512, 64, 64, 1_048_576).unwrap(),
         storage::Metadata {
-            seed: 42,
+            generation: domain::WorldGenSettings::with_defaults(42),
             spawn_dimension: i32::from(Dimension::OVERWORLD.get()),
             spawn_anchor: storage::MetadataChunkPos { x: 0, z: 0 },
             world_time_ticks: 0,
@@ -1116,7 +1116,7 @@ fn unloaded_cross_dimension_travel_refuses_non_source_and_activates_source_playe
     let mut state = AuthorityState::try_new_with_metadata(
         ServerLimits::try_new(8, 4096, 512, 64, 64, 1_048_576).unwrap(),
         storage::Metadata {
-            seed: 42,
+            generation: domain::WorldGenSettings::with_defaults(42),
             spawn_dimension: i32::from(Dimension::OVERWORLD.get()),
             spawn_anchor: storage::MetadataChunkPos { x: 0, z: 0 },
             world_time_ticks: 0,
@@ -1790,7 +1790,12 @@ fn real_depths_terrain_travel_lands_in_cavern_and_rejects_roof_tp() {
         dimension: Dimension::DEPTHS,
         pos: ChunkPos::new(0, 0),
     };
-    let mut generator = ChunkGenerator::try_new(42, true).unwrap();
+    let mut generator = ChunkGenerator::try_new(
+        domain::WorldGenSettings::with_defaults(42),
+        domain::ChunkPos::new(0, 0),
+        true,
+    )
+    .unwrap();
     let chunk = generator.generate(depths_key).unwrap();
     let reservation = state
         .reserve_chunk_load(depths_key)

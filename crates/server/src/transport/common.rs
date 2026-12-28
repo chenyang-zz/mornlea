@@ -117,8 +117,8 @@ impl<T: ServerEndpoint + ?Sized> TransportSessionPort for T {
 /// admission, prepares the session, and starts a bounded player load;
 /// `poll_login` reports the load outcome; `commit_login` activates exactly
 /// once on the acknowledged success handoff; `cancel_login` retires a
-/// prepared session whose handoff was never acknowledged. `world_seed` is
-/// immutable until close and feeds the existing `LoginSuccess` payload.
+/// prepared session whose handoff was never acknowledged. `world_generation`
+/// is immutable until close and feeds the `LoginSuccess` payload.
 pub trait TransportAuthority: TransportSessionPort + PublicationPort {
     fn begin_login(
         &mut self,
@@ -129,7 +129,7 @@ pub trait TransportAuthority: TransportSessionPort + PublicationPort {
     fn poll_login(&mut self, ticket: LoginTicket) -> LoginPoll;
     fn commit_login(&mut self, ticket: LoginTicket) -> Result<SessionKey, ServerError>;
     fn cancel_login(&mut self, ticket: LoginTicket);
-    fn world_seed(&self) -> i64;
+    fn world_generation(&self) -> domain::WorldGenSettings;
 }
 
 type Close = (CloseReason, Option<ServerError>);

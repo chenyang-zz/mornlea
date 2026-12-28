@@ -157,7 +157,12 @@ mod tests {
     #[test]
     fn chunk_grouped_box_fill_matches_cell_reads_across_chunks_pages_overlays_and_y_bounds() {
         let mut authority = test_authority();
-        let mut generator = ChunkGenerator::try_new(12345, true).unwrap();
+        let mut generator = ChunkGenerator::try_new(
+            domain::WorldGenSettings::with_defaults(12345),
+            domain::ChunkPos::new(0, 0),
+            true,
+        )
+        .unwrap();
         let mut ctx = TickContext::for_tick(&mut authority, TickBudget::full());
         for cz in -1..=0 {
             for cx in -1..=0 {

@@ -221,7 +221,7 @@ impl TransportAuthority for RealEndpoint {
                     session: record.session,
                     success: ServerPacket::LoginSuccess(LoginSuccess::new(
                         record.player,
-                        self.world_seed() as u64,
+                        self.world_generation().seed as u64,
                     )),
                 }
             }
@@ -247,8 +247,8 @@ impl TransportAuthority for RealEndpoint {
         }
     }
 
-    fn world_seed(&self) -> i64 {
-        WORLD_SEED
+    fn world_generation(&self) -> domain::WorldGenSettings {
+        domain::WorldGenSettings::with_defaults(WORLD_SEED)
     }
 }
 
@@ -1295,7 +1295,7 @@ fn tcp_disconnect_pending_save_completes_through_real_disk_store() {
 
     let options = |seed: i64| DiskOptions {
         create: Metadata {
-            seed,
+            generation: domain::WorldGenSettings::with_defaults(seed),
             spawn_dimension: 0,
             spawn_anchor: MetadataChunkPos { x: 0, z: 0 },
             world_time_ticks: 0,

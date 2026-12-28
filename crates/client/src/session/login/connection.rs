@@ -101,6 +101,7 @@ impl LoginSession {
             player_source: None,
             effects_cursor: 0,
             world_seed: None,
+            world_preset: domain::WorldPreset::Default,
             admission,
             confirmations: Vec::new(),
             limits: self.limits,

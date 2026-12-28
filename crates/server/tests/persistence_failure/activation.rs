@@ -574,7 +574,7 @@ fn actual_activation_and_restore_reopen_the_current_rust_world() {
     prepare_rust_world(&world);
     let metadata_path = world.join("world.meta");
     let mut metadata = storage::decode_world_metadata(&fs::read(&metadata_path).unwrap()).unwrap();
-    metadata.seed = -0x0102_0304_0506_0708;
+    metadata.generation.seed = -0x0102_0304_0506_0708;
     fs::write(
         &metadata_path,
         storage::encode_world_metadata(&metadata).unwrap(),
@@ -609,7 +609,7 @@ fn actual_activation_and_restore_reopen_the_current_rust_world() {
     assert_eq!(read_manifest(&manifest), record);
     assert_eq!(
         read_manifest(&backup.join(BACKUP_IDENTITY_BASENAME)),
-        serde_json::json!({ "source": world, "seed": metadata.seed })
+        serde_json::json!({ "source": world, "seed": metadata.generation.seed })
     );
     assert!(!backup.join(LOCK_BASENAME).exists());
 

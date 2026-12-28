@@ -2,6 +2,7 @@ mod biomes;
 mod caves;
 mod climate;
 mod depths;
+mod flat;
 mod flora;
 mod noise;
 mod ores;
@@ -144,6 +145,9 @@ pub(crate) enum TerrainPreset {
     Depths {
         biome: u8,
     },
+    Flat {
+        biome: u8,
+    },
 }
 
 type HeightMap = [[i32; SECTION_SIZE as usize]; SECTION_SIZE as usize];
@@ -159,6 +163,9 @@ impl WorldgenParams {
         }
         if matches!(self.preset, TerrainPreset::Depths { .. }) {
             return self.depths_block_at(x, y, z);
+        }
+        if matches!(self.preset, TerrainPreset::Flat { .. }) {
+            return self.flat_block_at(y);
         }
         let mut column = self.column_at(x, z);
         let base = match self.preset {
@@ -224,10 +231,10 @@ impl WorldgenParams {
     }
 
     pub(crate) fn water_top_y(&self) -> i32 {
-        if self.is_overworld() {
-            OVERWORLD_WATER_TOP
-        } else {
-            SEA_LEVEL_Y
+        match self.preset {
+            TerrainPreset::Overworld { .. } => OVERWORLD_WATER_TOP,
+            TerrainPreset::Flat { .. } => WORLD_MIN_Y - 1,
+            _ => SEA_LEVEL_Y,
         }
     }
 
@@ -241,7 +248,11 @@ impl WorldgenParams {
 
     pub(crate) fn snow_at_surface(&self, x: i32, top: i32, z: i32, material: u16) -> bool {
         let m = self.materials;
-        if top >= WORLD_MAX_Y - 1 || material == m.air || material == m.water {
+        if top >= WORLD_MAX_Y - 1
+            || material == m.air
+            || material == m.water
+            || matches!(self.preset, TerrainPreset::Flat { .. })
+        {
             return false;
         }
         if let TerrainPreset::Overworld {
@@ -278,6 +289,10 @@ impl WorldgenParams {
         debug_assert_eq!(dense.len(), CHUNK_VOLUME);
         if matches!(self.preset, TerrainPreset::Depths { .. }) {
             self.generate_depths_chunk(chunk_x, chunk_z, dense);
+            return;
+        }
+        if matches!(self.preset, TerrainPreset::Flat { .. }) {
+            self.generate_flat_chunk(dense);
             return;
         }
         dense.fill(self.materials.air);

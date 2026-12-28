@@ -222,8 +222,8 @@ def _world_seed(world: Path) -> int:
     _regular(path, "backup_mismatch")
     fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_CLOEXEC)
     with os.fdopen(fd, "rb") as handle:
-        raw = handle.read(75)
-    if len(raw) != 74 or raw[:4] != b"MCGM" or int.from_bytes(raw[4:8], "little") != 62:
+        raw = handle.read(78)
+    if len(raw) != 77 or raw[:4] != b"MCGM" or int.from_bytes(raw[4:8], "little") != 65:
         _refuse("backup_mismatch", "world metadata header or length is invalid")
     checksum = 0xFFFFFFFF
     for byte in raw[:-4]:
