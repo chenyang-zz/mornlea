@@ -68,8 +68,8 @@ fn sub_boxes_emit_bounds_cull_flush_opaque_and_propagate_block_light() {
 
     let mut blocks = Box::new([0u16; BLOCKS]);
     blocks[cell_idx(4, 4, 4)] = 3;
-    blocks[cell_idx(4, 3, 4)] = 1; // opaque floor directly under NegY flush face
-    blocks[cell_idx(3, 4, 4)] = 2; // torch next to sub-box
+    blocks[cell_idx(4, 3, 4)] = 1;
+    blocks[cell_idx(3, 4, 4)] = 2;
     let view = MeshView {
         blocks: &blocks,
         heights_present: &[false; 9],
@@ -82,7 +82,6 @@ fn sub_boxes_emit_bounds_cull_flush_opaque_and_propagate_block_light() {
     let count = NativeMesh.mesh(&view, &mut scratch, &mut dst).unwrap();
     let quads = &dst[..count];
     let sub_quads: Vec<_> = quads.iter().filter(|q| q.sub_bounds().is_some()).collect();
-    // 2 boxes * 6 faces = 12, minus 2 NegY flush faces culled by opaque floor at y=3
     assert_eq!(sub_quads.len(), 11);
     assert!(
         sub_quads

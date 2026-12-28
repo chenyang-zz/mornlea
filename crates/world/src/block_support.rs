@@ -171,7 +171,6 @@ pub const fn is_face_sturdy(block: u16, face: SupportFace, kind: SupportType) ->
     }
 }
 
-/// Returns the wall attachment check for a ladder state.
 pub const fn ladder_attachment(block: u16) -> Option<TorchAttachment> {
     let Some(state) = state_of(block) else {
         return None;

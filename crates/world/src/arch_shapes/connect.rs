@@ -1,5 +1,3 @@
-//! Pure neighbor connection and shape rules matching Horizon `level/shapes.rs`.
-
 use domain::blocks::{
     BlockId, Connect4, HorizontalFacing, StairShape, TORCH_STANDING, VerticalHalf, WallSide,
     block_id, state_of,
@@ -57,7 +55,6 @@ fn fence_gate_connects(neighbor: u16, dir_from_self: HorizontalFacing) -> bool {
     same_axis(gate_facing, dir_from_self.clockwise())
 }
 
-/// Computes `StairShape` for a stair at `pos` given a neighbor sampler.
 pub fn compute_stair_shape(
     facing: HorizontalFacing,
     half: VerticalHalf,
@@ -173,25 +170,34 @@ fn covers_strip(boxes: &[(u8, u8, u8, u8)], x0: u8, z0: u8, x1: u8, z1: u8) -> b
     true
 }
 
-fn wall_cover_mask(above: u16) -> u8 {
+#[derive(Clone, Copy, Default)]
+struct WallCover {
+    post: bool,
+    sides: [bool; 4],
+}
+
+fn wall_cover(above: u16) -> WallCover {
+    const POST_STRIP: (u8, u8, u8, u8) = (7, 7, 9, 9);
+    const NORTH_STRIP: (u8, u8, u8, u8) = (7, 0, 9, 9);
+    const EAST_STRIP: (u8, u8, u8, u8) = (7, 7, 16, 9);
+    const SOUTH_STRIP: (u8, u8, u8, u8) = (7, 7, 9, 16);
+    const WEST_STRIP: (u8, u8, u8, u8) = (0, 7, 9, 9);
+    const SIDE_STRIPS: [(u8, u8, u8, u8); 4] = [NORTH_STRIP, EAST_STRIP, SOUTH_STRIP, WEST_STRIP];
+
     if let Some(state) = state_of(above)
         && state.block() == BlockId::CobblestoneWall
     {
-        let mut mask = if state.wall_up() == Some(true) { 1 } else { 0 };
-        for (i, dir) in [
+        let sides = [
             HorizontalFacing::North,
             HorizontalFacing::East,
             HorizontalFacing::South,
             HorizontalFacing::West,
         ]
-        .into_iter()
-        .enumerate()
-        {
-            if !matches!(state.wall_side(dir), Some(WallSide::None) | None) {
-                mask |= 1 << (i + 1);
-            }
-        }
-        return mask;
+        .map(|dir| !matches!(state.wall_side(dir), Some(WallSide::None) | None));
+        return WallCover {
+            post: state.wall_up() == Some(true),
+            sides,
+        };
     }
 
     let mut footprints = Vec::with_capacity(8);
@@ -217,26 +223,21 @@ fn wall_cover_mask(above: u16) -> u8 {
                 );
             }
         }
-        CellBoxes::Empty | CellBoxes::Unloaded => return 0,
+        CellBoxes::Empty | CellBoxes::Unloaded => return WallCover::default(),
     }
     if footprints.is_empty() {
-        return 0;
+        return WallCover::default();
     }
-    // Horizon `analyse_shape`: center post (bit 0), N (bit 1), E (bit 2), S (bit 3), W (bit 4).
-    const TESTS: [(u8, u8, u8, u8); 5] = [
-        (7, 7, 9, 9),
-        (7, 0, 9, 9),
-        (7, 7, 16, 9),
-        (7, 7, 9, 16),
-        (0, 7, 9, 9),
-    ];
-    let mut mask = 0u8;
-    for (bit, (x0, z0, x1, z1)) in TESTS.into_iter().enumerate() {
-        if covers_strip(&footprints, x0, z0, x1, z1) {
-            mask |= 1 << bit;
-        }
+    WallCover {
+        post: covers_strip(
+            &footprints,
+            POST_STRIP.0,
+            POST_STRIP.1,
+            POST_STRIP.2,
+            POST_STRIP.3,
+        ),
+        sides: SIDE_STRIPS.map(|(x0, z0, x1, z1)| covers_strip(&footprints, x0, z0, x1, z1)),
     }
-    mask
 }
 
 /// Computes `(up, [north, east, south, west])` for a `CobblestoneWall`.
@@ -250,12 +251,12 @@ pub fn compute_wall_state(
         HorizontalFacing::South,
         HorizontalFacing::West,
     ];
-    let cover = wall_cover_mask(above);
+    let cover = wall_cover(above);
     let mut sides = [WallSide::None; 4];
     for (i, dir) in dirs.into_iter().enumerate() {
         let nb = sample(dir);
         if wall_connects_to(dir, nb) {
-            sides[i] = if cover & (1 << (i + 1)) != 0 {
+            sides[i] = if cover.sides[i] {
                 WallSide::Tall
             } else {
                 WallSide::Low
@@ -281,7 +282,7 @@ pub fn compute_wall_state(
         {
             false
         } else {
-            is_wall_post_override(above) || (cover & 1 != 0)
+            is_wall_post_override(above) || cover.post
         }
     };
     (up, sides)

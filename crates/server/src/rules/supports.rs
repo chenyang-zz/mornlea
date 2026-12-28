@@ -381,7 +381,7 @@ impl<'a, 'b> SupportSweep<'a, 'b> {
                         self.settle_door_upper_torches(dim, pos);
                     }
                     self.settle_leaves_neighbors(dim, pos);
-                    self.settle_arch_neighbors(dim, pos, cur_block);
+                    self.settle_arch_cell_and_neighbors(dim, pos, cur_block);
                 }
                 SupportWork::Leaf(dim, pos) => {
                     self.settle_leaf(dim, pos);

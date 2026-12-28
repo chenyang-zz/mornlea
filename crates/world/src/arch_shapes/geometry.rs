@@ -1,5 +1,3 @@
-//! Pixel-unit (`1/16`) raw box definitions for all architectural block states.
-
 use domain::blocks::{
     BlockId, BlockState, Connect4, HorizontalFacing, SlabType, StairShape, VerticalHalf, WallSide,
 };

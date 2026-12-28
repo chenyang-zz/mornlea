@@ -492,7 +492,6 @@ fn slab_merges_to_double_and_mines_for_two_drops() {
         4,
     );
 
-    // Place bottom slab onto top of floor.
     place_from_hand(&mut ctx, actor, look_at(eye, [5.5, 63.95, 5.5]));
     let first = ctx.read().block(Dimension::OVERWORLD, target).unwrap();
     assert_eq!(
@@ -500,7 +499,6 @@ fn slab_merges_to_double_and_mines_for_two_drops() {
         Some(SlabType::Bottom)
     );
 
-    // Click top face of bottom slab to merge into double slab.
     place_from_hand(&mut ctx, actor, look_at(eye, [5.5, 64.45, 5.5]));
     let merged = ctx.read().block(Dimension::OVERWORLD, target).unwrap();
     assert_eq!(
@@ -508,7 +506,6 @@ fn slab_merges_to_double_and_mines_for_two_drops() {
         Some(SlabType::Double)
     );
 
-    // Mining double slab yields 2 slabs.
     let mine_ctrl = PlayerControl::new(PlayerControlParts {
         movement: Movement {
             move_x: 0,
@@ -723,7 +720,6 @@ fn trapdoor_toggles_ladder_climbs_resets_fall_and_support_pops_ladder_and_carpet
         ],
     );
     let actor = spawn_player(&mut ctx, session, [4.5, 64.0, 5.5], 0.0, 0.0, 0, 0);
-    // Give player accumulated fall distance and hold jump on the ladder.
     let mut rt = ctx.read().runtime(actor).unwrap().clone();
     rt.fall_distance = 6.0;
     rt.controls = Some(PlayerControl::new(PlayerControlParts {
@@ -773,7 +769,6 @@ fn trapdoor_toggles_ladder_climbs_resets_fall_and_support_pops_ladder_and_carpet
         "fall distance must reset on ladder"
     );
 
-    // Toggle trapdoor open above upper ladder and confirm it becomes climbable.
     let pos = ctx.read().actor(actor).unwrap().motion.position().get();
     let eye = [pos[0], pos[1] + 1.62, pos[2]];
     let look = look_at(eye, [4.5, 66.0, 5.5]);
@@ -809,7 +804,6 @@ fn trapdoor_toggles_ladder_climbs_resets_fall_and_support_pops_ladder_and_carpet
             .unwrap()
     ));
 
-    // Break wall behind ladder and floor under carpet -> both pop to air with drops.
     set_block(&mut ctx, wall_pos, AIR);
     set_block(&mut ctx, carpet_support, AIR);
     run_support(&mut ctx);
@@ -972,7 +966,6 @@ fn slab_merges_at_y_319_and_wall_torch_raises_straight_post() {
         Some(SlabType::Double)
     );
 
-    // Place a standing torch above the middle straight wall -> raises post (up=true).
     set_block(
         &mut ctx,
         BlockPos::new(9, 65, 5),
@@ -1047,7 +1040,6 @@ fn stepping_off_ladder_in_one_tick_resets_fall_distance_without_damage() {
         actor: actor_record,
         inventory: InventoryRecord::empty(),
     });
-    // Start inside the ladder cell at x=4 with high fall_distance and step off horizontally.
     ctx.stage(RuleEffect::Runtime(ActorRuntime {
         key: actor,
         controls: Some(PlayerControl::new(PlayerControlParts {

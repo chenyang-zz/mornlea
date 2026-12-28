@@ -1,5 +1,3 @@
-//! Shaped crafting recipes for the twelve architectural component items.
-
 use super::recipes::shaped;
 use super::{
     CRAFTING_GRID_SLOTS, ITEM_COBBLESTONE, ITEM_GLASS, ITEM_IRON_INGOT, ITEM_OAK_PLANKS,

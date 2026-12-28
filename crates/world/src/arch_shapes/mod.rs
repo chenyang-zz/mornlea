@@ -1,6 +1,3 @@
-//! Single-source-of-truth architectural block geometry, collision, outline, and
-//! neighbor connection rules adapted from Horizon `level/shapes.rs` and `climbing.rs`.
-
 mod cache;
 mod connect;
 mod geometry;

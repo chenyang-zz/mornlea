@@ -828,7 +828,7 @@ fn quad_decode_sub_boxes_expand_bounds_classify_arch_cutouts_and_reject_invalid(
             x: 2,
             y: 3,
             z: 4,
-            face: 3, // PosY
+            face: 3,
             material,
             ao: 0,
             light: 0,
@@ -837,7 +837,6 @@ fn quad_decode_sub_boxes_expand_bounds_classify_arch_cutouts_and_reject_invalid(
         let quad = decode_sub_box(sub).expect("valid sub-box must decode");
         assert_eq!(classify(&quad), QuadClass::Cutout);
         let expanded = expand(&quad);
-        // PosY: axis = 1 (Y), ua = 2 (Z), va = 0 (X)
         approx(expanded.vertices[0].position[1], 3.5);
         approx(expanded.vertices[0].position[2], 4.0 + 2.0 / 16.0);
         approx(expanded.vertices[0].position[0], 2.0 + 4.0 / 16.0);

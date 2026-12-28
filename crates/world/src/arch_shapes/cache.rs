@@ -1,5 +1,3 @@
-//! Cached immutable slice tables mapping every block state ID to precomputed box arrays.
-
 use std::sync::LazyLock;
 
 use domain::blocks::{BLOCK_ID_MAX, state_of};

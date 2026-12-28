@@ -370,22 +370,22 @@ pub fn step_player_world<W: MovementWorld>(
 
     if !input.jump {
         loc.no_jump_delay = 0;
-    } else if on_climbable {
-        // Climbing handles jump ascent directly without firing the normal jump impulse.
-    } else if in_water && !(input.state.on_ground && immersion.fluid_height <= 0.4) {
-        vel[1] += WATER_JUMP_IMPULSE;
-    } else if (input.state.on_ground || (in_water && immersion.fluid_height <= 0.4))
-        && loc.no_jump_delay == 0
-    {
-        let jump_power = f64::from(input.tuning.jump_speed * input.tuning.fixed_delta_seconds);
-        if jump_power > 1.0e-5 {
-            vel[1] = vel[1].max(jump_power);
-            if loc.sprinting {
-                vel[0] += -yaw_sin * SPRINT_JUMP_IMPULSE;
-                vel[2] += -yaw_cos * SPRINT_JUMP_IMPULSE;
+    } else if !on_climbable {
+        if in_water && !(input.state.on_ground && immersion.fluid_height <= 0.4) {
+            vel[1] += WATER_JUMP_IMPULSE;
+        } else if (input.state.on_ground || (in_water && immersion.fluid_height <= 0.4))
+            && loc.no_jump_delay == 0
+        {
+            let jump_power = f64::from(input.tuning.jump_speed * input.tuning.fixed_delta_seconds);
+            if jump_power > 1.0e-5 {
+                vel[1] = vel[1].max(jump_power);
+                if loc.sprinting {
+                    vel[0] += -yaw_sin * SPRINT_JUMP_IMPULSE;
+                    vel[2] += -yaw_cos * SPRINT_JUMP_IMPULSE;
+                }
             }
+            loc.no_jump_delay = NO_JUMP_DELAY_TICKS;
         }
-        loc.no_jump_delay = NO_JUMP_DELAY_TICKS;
     }
 
     if loc.swimming {

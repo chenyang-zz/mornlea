@@ -1222,7 +1222,6 @@ fn body_space_and_support_detect_tall_arch_colliders_from_cell_below() {
     for block in [domain::blocks::OAK_FENCE, domain::blocks::COBBLESTONE_WALL] {
         let mut w = CountingWorld::known();
         w.put(8, 63, 8, block);
-        // Protruding 1.5-tall collider overlaps feet standing at y = 64.0.
         assert_eq!(
             body_space(&w, D, [8.5, 64.0, 8.5]).unwrap(),
             BodySpace {
@@ -1230,7 +1229,6 @@ fn body_space_and_support_detect_tall_arch_colliders_from_cell_below() {
                 ready: true,
             }
         );
-        // Standing on top of the 1.5-tall collider at y = 64.5 is free and supported.
         assert_eq!(
             body_space(&w, D, [8.5, 64.5, 8.5]).unwrap(),
             BodySpace {

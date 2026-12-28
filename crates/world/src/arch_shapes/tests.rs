@@ -15,7 +15,6 @@ use crate::ray_shapes::block_ray_shape;
 
 #[test]
 fn architectural_shapes_cover_all_families_collision_outline_and_mesh() {
-    // Stairs (straight, inner/outer, bottom & inverted top).
     for half in VerticalHalf::ALL {
         for shape in StairShape::ALL {
             let stair =
@@ -33,7 +32,6 @@ fn architectural_shapes_cover_all_families_collision_outline_and_mesh() {
         }
     }
 
-    // Slabs: bottom, top, double.
     let bottom = BlockState::slab(BlockId::OakSlab, SlabType::Bottom)
         .unwrap()
         .id();
@@ -58,7 +56,6 @@ fn architectural_shapes_cover_all_families_collision_outline_and_mesh() {
         SupportType::Full
     ));
 
-    // Fence: 1.5-block tall collision, 1.0-block outline, mesh post + 2 rails per arm.
     let all_conn = Connect4::from_dirs(true, true, true, true);
     let fence_full = BlockState::fence(all_conn).id();
     assert_eq!(block_mesh_sub_boxes(fence_full).len(), 9);
@@ -72,7 +69,6 @@ fn architectural_shapes_cover_all_families_collision_outline_and_mesh() {
     };
     assert!(fence_out.iter().all(|b| (b.max[1] - 1.0).abs() < 1e-6));
 
-    // Fence gate: closed blocks at 1.5 height; open has empty collision but clickable outline.
     let gate_closed = BlockState::fence_gate(HorizontalFacing::North, false, false).id();
     let gate_open = BlockState::fence_gate(HorizontalFacing::North, true, false).id();
     let Some(CellBoxes::One(gc)) = arch_collision_boxes(gate_closed) else {
@@ -84,7 +80,6 @@ fn architectural_shapes_cover_all_families_collision_outline_and_mesh() {
     assert_eq!(block_mesh_sub_boxes(gate_closed).len(), 3);
     assert_eq!(block_mesh_sub_boxes(gate_open).len(), 4);
 
-    // Trapdoor: open vs closed, flush sturdy faces.
     let td_bottom = BlockState::trapdoor(HorizontalFacing::North, VerticalHalf::Bottom, false).id();
     let td_open = BlockState::trapdoor(HorizontalFacing::North, VerticalHalf::Bottom, true).id();
     assert!(is_face_sturdy(
@@ -100,7 +95,6 @@ fn architectural_shapes_cover_all_families_collision_outline_and_mesh() {
     assert_eq!(block_mesh_sub_boxes(td_bottom).len(), 1);
     assert_eq!(block_mesh_sub_boxes(td_open).len(), 1);
 
-    // Ladder & open trapdoor climbing.
     let ladder_n = BlockState::ladder(HorizontalFacing::North).id();
     let ladder_s = BlockState::ladder(HorizontalFacing::South).id();
     let td_open_n = BlockState::trapdoor(HorizontalFacing::North, VerticalHalf::Bottom, true).id();
@@ -113,7 +107,6 @@ fn architectural_shapes_cover_all_families_collision_outline_and_mesh() {
         (0, 0, 1)
     );
 
-    // Straight wall (up=false) has zero center gap along Z (0..8 and 8..16).
     let straight_ns = BlockState::wall(
         false,
         WallSide::Low,
@@ -133,7 +126,6 @@ fn architectural_shapes_cover_all_families_collision_outline_and_mesh() {
     };
     assert!(wall_col.iter().all(|b| (b.maximum[1] - 1.5).abs() < 1e-6));
 
-    // Post wall (up=true) arms meet post cleanly at 4 and 12 with zero overlap.
     let post_wall = BlockState::wall(
         true,
         WallSide::Tall,
@@ -150,14 +142,12 @@ fn architectural_shapes_cover_all_families_collision_outline_and_mesh() {
     assert_eq!(pw_mesh[2].min[2], 12);
     assert_eq!(pw_mesh[2].max[1], 14);
 
-    // Glass pane visual ray is empty; iron bars visual ray is non-empty.
     let pane = BlockState::glass_pane(Connect4::NONE).id();
     let bars = BlockState::iron_bars(Connect4::NONE).id();
     assert!(block_ray_shape(pane, RayBlockMode::Visual).is_empty());
     assert!(!block_ray_shape(pane, RayBlockMode::Outline).is_empty());
     assert!(!block_ray_shape(bars, RayBlockMode::Visual).is_empty());
 
-    // Carpet is 1/16 tall and washable by water.
     assert_eq!(
         block_ray_shape(WHITE_CARPET, RayBlockMode::Outline),
         RayShape::Box(RayBox::new([0.0, 0.0, 0.0], [1.0, 1.0 / 16.0, 1.0]))
@@ -170,7 +160,6 @@ fn architectural_shapes_cover_all_families_collision_outline_and_mesh() {
 
 #[test]
 fn connection_helpers_match_horizon_rules() {
-    // Glass connects to panes, bars, fences, and walls.
     let pane_conn = compute_pane_connections(|dir| match dir {
         HorizontalFacing::North => GLASS,
         HorizontalFacing::East => COBBLESTONE,
@@ -203,7 +192,6 @@ fn connection_helpers_match_horizon_rules() {
         }
     }));
 
-    // Straight NS wall has up=false; adding a block above raises sides to Tall and sets up=true.
     let (up_open, sides_open) = compute_wall_state(
         |dir| match dir {
             HorizontalFacing::North | HorizontalFacing::South => COBBLESTONE,
@@ -242,7 +230,6 @@ fn connection_helpers_match_horizon_rules() {
     );
     assert!(up_under_post);
 
-    // Fence gate outline sinks to 13/16 when in_wall=true.
     let gate_closed = BlockState::fence_gate(HorizontalFacing::North, false, false).id();
     let gate_in_wall = BlockState::fence_gate(HorizontalFacing::North, false, true).id();
     assert_eq!(
@@ -257,8 +244,6 @@ fn connection_helpers_match_horizon_rules() {
         RayShape::Box(RayBox::new([0.0, 0.0, 6.0 / 16.0], [1.0, 1.0, 10.0 / 16.0]))
     );
 
-    // Wall post rules: torch raises straight post, bare 4-way cross does not,
-    // and closed gate / fence above covers matching sides as Tall.
     let (up_torch, sides_torch) = compute_wall_state(
         |dir| match dir {
             HorizontalFacing::North | HorizontalFacing::South => COBBLESTONE,
@@ -311,7 +296,6 @@ fn connection_helpers_match_horizon_rules() {
         ]
     );
 
-    // Inner-corner stairs report both solid side faces as sturdy.
     let inner_left = BlockState::stairs(
         BlockId::OakStairs,
         HorizontalFacing::North,
@@ -359,7 +343,6 @@ fn connection_helpers_match_horizon_rules() {
         SupportType::Full
     ));
 
-    // Stairs outer corner & inner corner.
     let stair_west = BlockState::stairs(
         BlockId::OakStairs,
         HorizontalFacing::West,

@@ -1,6 +1,3 @@
-//! Architectural block property enums (`VerticalHalf`, `StairShape`, `SlabType`,
-//! `WallSide`, and `Connect4`).
-
 use super::props::HorizontalFacing;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, Ord, PartialOrd)]

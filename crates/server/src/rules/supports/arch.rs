@@ -1,5 +1,3 @@
-//! Neighbor connection updates and support pops for architectural blocks.
-
 use domain::blocks::{AIR, BlockId, state_of};
 use domain::items::{ITEM_LADDER, ITEM_WHITE_CARPET};
 use domain::{BlockPos, Dimension};
@@ -23,11 +21,14 @@ impl SupportSweep<'_, '_> {
         }
     }
 
-    pub(super) fn settle_arch_neighbors(&mut self, dim: Dimension, pos: BlockPos, cur_block: u16) {
-        // Recompute self in case an earlier edit modified an adjacent block before this ran.
+    pub(super) fn settle_arch_cell_and_neighbors(
+        &mut self,
+        dim: Dimension,
+        pos: BlockPos,
+        cur_block: u16,
+    ) {
         self.settle_arch_cell(dim, pos);
 
-        // Changing a block above a wall affects WallSide Tall/Low and post raising.
         if let Some(below_pos) = offset(pos, 0, -1, 0)
             && let Some(below_block) = self.ctx.read().block(dim, below_pos)
             && state_of(below_block).is_some_and(|st| st.block() == BlockId::CobblestoneWall)
@@ -35,7 +36,6 @@ impl SupportSweep<'_, '_> {
             self.settle_arch_cell(dim, below_pos);
         }
 
-        // Carpet breaks when the block directly beneath becomes air.
         if let Some(above_pos) = offset(pos, 0, 1, 0)
             && let Some(above_block) = self.ctx.read().block(dim, above_pos)
             && state_of(above_block).is_some_and(|st| st.block() == BlockId::WhiteCarpet)

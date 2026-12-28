@@ -1,5 +1,3 @@
-//! Architectural block state constructors, getters, and compact ID table filling.
-
 use super::arch::{Connect4, SlabType, StairShape, VerticalHalf, WallSide};
 use super::props::{HorizontalFacing, PropertyKey};
 use super::state::{BlockProps, BlockState};

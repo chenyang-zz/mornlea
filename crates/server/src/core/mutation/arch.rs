@@ -1,5 +1,3 @@
-//! Placement and double-slab merge helpers for the ten architectural block families.
-
 use domain::blocks::{
     AIR, BlockId, BlockState, HorizontalFacing, SlabType, VerticalHalf, block_id, state_of,
 };
@@ -96,8 +94,6 @@ pub(super) struct ArchPlaceCtx<'a> {
     pub(super) body_height: f32,
 }
 
-/// Attempts to merge a slab directly into the hit block before querying the adjacent target cell.
-#[allow(clippy::too_many_arguments)]
 pub(super) fn try_merge_hit_slab(
     hit_obs: BlockObservation,
     hit_face: RayFace,
@@ -125,7 +121,6 @@ pub(super) fn try_merge_hit_slab(
     Ok(Some(vec![placement_write(hit_obs, double_id)?]))
 }
 
-/// Recomputes neighbor-dependent state for an architectural block; returns `Some(new_id)` if changed.
 pub(crate) fn recompute_arch_state(
     view: &AuthorityReadView<'_>,
     dim: Dimension,
@@ -182,7 +177,6 @@ pub(crate) fn recompute_arch_state(
     (next != block).then_some(next)
 }
 
-/// Attempts to merge a slab into an already-occupied target cell containing a matching single slab.
 pub(super) fn try_merge_target_slab(
     ctx: &ArchPlaceCtx<'_>,
     form: u16,
