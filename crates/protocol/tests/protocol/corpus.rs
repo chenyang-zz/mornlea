@@ -2356,6 +2356,7 @@ fn dispatch_packet(case: &FrozenCase) -> serde_json::Value {
                     "category": PACKET_OUTCOME_CATEGORY,
                     "fields": {
                         "player_id": hex_lower(&success.player_id.bytes()),
+                        "world_preset": success.world_preset.name(),
                         "world_seed": success.world_seed.to_string()
                     },
                     "kind": "ok"
@@ -2366,14 +2367,21 @@ fn dispatch_packet(case: &FrozenCase) -> serde_json::Value {
                 let player_id = protocol::PlayerId::try_from_bytes(player_id_bytes(case))
                     .unwrap_or_else(|_| panic!("case {} names an invalid identity", case.id));
                 let world_seed = unsigned_field(case, "world_seed");
-                let success = protocol::LoginSuccess {
-                    player_id,
-                    world_seed,
-                };
+                let preset_name = case
+                    .input_json
+                    .as_ref()
+                    .and_then(|value| value.get("world_preset"))
+                    .and_then(|value| value.as_str())
+                    .unwrap_or("default");
+                let world_preset = domain::WorldPreset::from_name(preset_name)
+                    .unwrap_or_else(|| panic!("case {} names an invalid world preset", case.id));
+                let success = protocol::LoginSuccess::new(player_id, world_seed)
+                    .with_world_preset(world_preset);
                 encode_ok_outcome(
                     success.encode(),
                     serde_json::json!({
                         "player_id": hex_lower(&success.player_id.bytes()),
+                        "world_preset": success.world_preset.name(),
                         "world_seed": success.world_seed.to_string()
                     }),
                 )
@@ -3508,7 +3516,7 @@ fn protocol_corpus_packet_negotiation_cases_are_executed() {
     }
 }
 
-const CONTROL_CASE_IDS: [&str; 26] = [
+const CONTROL_CASE_IDS: [&str; 27] = [
     "protocol.client.KeepAliveReply/current/decode-valid",
     "protocol.client.KeepAliveReply/current/decode-zero-token",
     "protocol.client.KeepAliveReply/current/encode-valid",
@@ -3533,6 +3541,7 @@ const CONTROL_CASE_IDS: [&str; 26] = [
     "protocol.server.LoginReject/current/encode-message-above-bound",
     "protocol.server.LoginSuccess/current/decode-invalid-uuid",
     "protocol.server.LoginSuccess/current/decode-trailing-byte",
+    "protocol.server.LoginSuccess/current/decode-unknown-preset",
     "protocol.server.LoginSuccess/current/decode-zero-seed",
     "protocol.server.LoginSuccess/current/encode-zero-seed",
 ];
@@ -4812,11 +4821,11 @@ fn protocol_corpus_protocol_family_set_is_closed() {
         .filter(|case| case.consumer == CorpusConsumer::Protocol && case.packet_key.is_some())
         .count();
     assert_eq!(
-        packet_cases, 380,
+        packet_cases, 381,
         "packet selection changed from the reviewed corpus"
     );
     assert_eq!(
-        key_bearing_packet_cases, 380,
+        key_bearing_packet_cases, 381,
         "a packet case lost its frozen key"
     );
     assert!(
