@@ -125,6 +125,12 @@ pub trait MovementWorld: CollisionWorld {
     }
 
     fn is_thick_snow(&mut self, pos: [i32; 3]) -> Result<bool, Self::Error>;
+
+    /// Reports whether an entity whose feet occupy `pos` can climb there (ladders,
+    /// or open trapdoors directly above a matching ladder).
+    fn is_climbable(&mut self, _pos: [i32; 3]) -> Result<bool, Self::Error> {
+        Ok(false)
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -151,6 +157,7 @@ pub struct PlayerMoveResult {
     pub locomotion: MoveLocomotion,
     pub body_in_fluid: bool,
     pub eye_in_fluid: bool,
+    pub on_climbable: bool,
     pub clipped: [bool; 3],
     pub used_step: bool,
     pub hit_unknown: bool,

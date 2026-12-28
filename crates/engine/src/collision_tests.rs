@@ -301,3 +301,30 @@ fn unclipped_quantization_never_rounds_into_colliders() {
         f64::from(second.position[0]) + 0.3 <= 18.0 || f64::from(second.position[2]) + 0.3 <= 18.0
     );
 }
+
+#[test]
+fn tall_collider_in_cell_below_blocks_entity_up_to_one_and_a_half_blocks() {
+    let mut world = MapWorld::new();
+    world.set_box(
+        [1, 0, 0],
+        CollisionBox::new([0.0, 0.0, 0.0], [1.0, 1.5, 1.0]),
+    );
+
+    let blocked = world
+        .resolve([0.5, 1.25, 0.5], [0.6, 0.0, 0.0], false, 0.0)
+        .unwrap();
+    assert!(blocked.clipped[0]);
+    assert!(blocked.position[0] <= 0.7 + 1e-5);
+
+    let cleared = world
+        .resolve([0.5, 1.5, 0.5], [0.6, 0.0, 0.0], false, 0.0)
+        .unwrap();
+    assert!(!cleared.clipped[0]);
+    assert!((cleared.position[0] - 1.1).abs() < 1e-5);
+
+    let landed = world
+        .resolve([1.5, 1.8, 0.5], [0.0, -0.5, 0.0], false, 0.0)
+        .unwrap();
+    assert!(landed.on_ground);
+    assert!((landed.position[1] - 1.5).abs() < 1e-5);
+}

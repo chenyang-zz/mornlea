@@ -179,7 +179,14 @@ pub(super) fn collect_colliders<W: CollisionWorld>(
     let mut max_cell = [0i32; 3];
     let mut total_cells = 1u64;
     for axis in 0..3 {
-        let low = checked_cell_bound(padded.minimum[axis]).ok_or(CollisionError::InvalidInput)?;
+        // Shift Y min down by 0.5 so 1.5-block tall colliders (fences, walls, gates) are collected
+        // without probing an extra row below integer Y boundaries.
+        let min_coord = if axis == 1 {
+            padded.minimum[axis] - 0.5
+        } else {
+            padded.minimum[axis]
+        };
+        let low = checked_cell_bound(min_coord).ok_or(CollisionError::InvalidInput)?;
         let high = checked_cell_bound(padded.maximum[axis]).ok_or(CollisionError::InvalidInput)?;
         if low > high {
             return Err(CollisionError::InvalidInput);
@@ -269,7 +276,12 @@ pub(super) fn box_collides<W: CollisionWorld>(
     let mut max_cell = [0i32; 3];
     let mut total_cells = 1u64;
     for axis in 0..3 {
-        let low = checked_cell_bound(bounds.minimum[axis]).ok_or(CollisionError::InvalidInput)?;
+        let min_coord = if axis == 1 {
+            bounds.minimum[axis] - 0.5
+        } else {
+            bounds.minimum[axis]
+        };
+        let low = checked_cell_bound(min_coord).ok_or(CollisionError::InvalidInput)?;
         let high = checked_cell_bound(bounds.maximum[axis]).ok_or(CollisionError::InvalidInput)?;
         if low > high {
             return Err(CollisionError::InvalidInput);
@@ -376,8 +388,13 @@ pub(super) fn slab_hits_collider<W: CollisionWorld>(
     let mut min_cell = [0i32; 3];
     let mut max_cell = [0i32; 3];
     for i in 0..3 {
+        let min_coord = if i == 1 {
+            slab.minimum[i] - 0.5
+        } else {
+            slab.minimum[i]
+        };
         let (Some(low), Some(high)) = (
-            checked_cell_bound(slab.minimum[i]),
+            checked_cell_bound(min_coord),
             checked_cell_bound(slab.maximum[i]),
         ) else {
             return true;

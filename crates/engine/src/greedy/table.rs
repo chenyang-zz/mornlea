@@ -16,20 +16,20 @@ pub(super) const FLAG_SHORT: u8 = 1 << 4;
 pub(super) const FLAG_NON_MERGEABLE: u8 = FLAG_FLUID | FLAG_SHORT;
 
 pub(super) struct GreedyTable {
-    pub(super) flags: [u8; TABLE_SLOTS],
-    pub(super) model: [u8; TABLE_SLOTS],
-    pub(super) fluid_height: [u8; TABLE_SLOTS],
-    pub(super) block_top_raw: [u8; TABLE_SLOTS],
-    pub(super) material: [[u16; 6]; TABLE_SLOTS],
-    pub(super) vis: [[u64; VIS_WORDS]; TABLE_SLOTS],
-    ids: [u16; MAX_REGISTRY_ENTRIES],
+    pub(super) flags: Box<[u8]>,
+    pub(super) model: Box<[u8]>,
+    pub(super) fluid_height: Box<[u8]>,
+    pub(super) block_top_raw: Box<[u8]>,
+    pub(super) material: Box<[[u16; 6]]>,
+    pub(super) vis: Box<[[u64; VIS_WORDS]]>,
+    ids: Box<[u16]>,
     pub(super) len: usize,
     pub(super) dense_zero_based: bool,
     pub(super) opaque_culls_all: bool,
 }
 
 impl GreedyTable {
-    pub(super) fn from_registry(registry: &MeshRegistry) -> Self {
+    pub(super) fn from_registry(registry: &MeshRegistry) -> Box<Self> {
         let entries = registry.entries();
         let visibility = registry.visibility();
         let words_per_row = registry.words_per_row();
@@ -83,7 +83,7 @@ impl GreedyTable {
     }
 
     #[cfg(test)]
-    pub(super) fn from_mesh_input(input: &MeshInput<'_>) -> Self {
+    pub(super) fn from_mesh_input(input: &MeshInput<'_>) -> Box<Self> {
         let entries: Vec<_> = input.registry.entries().collect();
         let len = entries.len();
         let mut dense_zero_based = true;
@@ -135,19 +135,19 @@ impl GreedyTable {
         table
     }
 
-    fn empty(len: usize, dense_zero_based: bool) -> Self {
-        Self {
-            flags: [0; TABLE_SLOTS],
-            model: [0; TABLE_SLOTS],
-            fluid_height: [0; TABLE_SLOTS],
-            block_top_raw: [0; TABLE_SLOTS],
-            material: [[0; 6]; TABLE_SLOTS],
-            vis: [[0; VIS_WORDS]; TABLE_SLOTS],
-            ids: [0; MAX_REGISTRY_ENTRIES],
+    fn empty(len: usize, dense_zero_based: bool) -> Box<Self> {
+        Box::new(Self {
+            flags: vec![0; TABLE_SLOTS].into_boxed_slice(),
+            model: vec![0; TABLE_SLOTS].into_boxed_slice(),
+            fluid_height: vec![0; TABLE_SLOTS].into_boxed_slice(),
+            block_top_raw: vec![0; TABLE_SLOTS].into_boxed_slice(),
+            material: vec![[0; 6]; TABLE_SLOTS].into_boxed_slice(),
+            vis: vec![[0; VIS_WORDS]; TABLE_SLOTS].into_boxed_slice(),
+            ids: vec![0; MAX_REGISTRY_ENTRIES].into_boxed_slice(),
             len,
             dense_zero_based,
             opaque_culls_all: true,
-        }
+        })
     }
 
     #[inline]

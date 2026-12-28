@@ -87,12 +87,13 @@ impl LightCell {
                 | MeshModel::WallTorchNegZ
         );
         let water = entry.fluid_height != 0 && entry.light_attenuation == 1;
+        let sub_box = entry.model == MeshModel::SubBoxes;
         Self {
             id: entry.id,
             emission: entry.emission,
-            direct: !entry.opaque && entry.light_attenuation == 0 && (open || torch),
+            direct: !entry.opaque && entry.light_attenuation == 0 && (open || torch || sub_box),
             sky: !entry.opaque,
-            block: open || (!entry.opaque && water),
+            block: open || sub_box || (!entry.opaque && water),
         }
     }
 }

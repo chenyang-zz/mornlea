@@ -28,6 +28,26 @@ const REF_WALK_SPEED: f32 = 4.3;
 const AIR_SPEED: f32 = 0.02;
 const THICK_SNOW_SCALE: f32 = 0.7;
 const NO_JUMP_DELAY_TICKS: u8 = 10;
+const CLIMB_HORIZONTAL_MAX: f64 = 0.15;
+const CLIMB_DESCEND_MAX: f64 = -0.15;
+const CLIMB_ASCEND_SPEED: f64 = 0.2;
+
+fn feet_climbable<W: MovementWorld>(
+    world: &mut W,
+    position: [f64; 3],
+) -> Result<bool, CollisionError<W::Error>> {
+    let (Some(x), Some(y), Some(z)) = (
+        checked_floor(position[0]),
+        checked_floor(position[1]),
+        checked_floor(position[2]),
+    ) else {
+        return Err(CollisionError::InvalidInput);
+    };
+    if !(-64..320).contains(&y) {
+        return Ok(false);
+    }
+    world.is_climbable([x, y, z]).map_err(CollisionError::World)
+}
 
 pub(super) fn check_thick_snow<W: MovementWorld>(
     world: &mut W,
@@ -131,6 +151,9 @@ pub(super) struct AirTravelInput {
     pub gravity_tick: f64,
     pub edge_backoff: bool,
     pub fall_distance: f64,
+    pub on_climbable: bool,
+    pub jump: bool,
+    pub sneak_key: bool,
 }
 
 pub(super) fn travel_water<W: MovementWorld>(
@@ -198,6 +221,16 @@ pub(super) fn travel_air<W: MovementWorld>(
         AIR_SPEED
     };
     move_relative(vel, t.input, speed, t.yaw_sin, t.yaw_cos);
+    if t.on_climbable {
+        vel[0] = vel[0].clamp(-CLIMB_HORIZONTAL_MAX, CLIMB_HORIZONTAL_MAX);
+        vel[2] = vel[2].clamp(-CLIMB_HORIZONTAL_MAX, CLIMB_HORIZONTAL_MAX);
+        vel[1] = vel[1].max(CLIMB_DESCEND_MAX);
+        if t.jump {
+            vel[1] = CLIMB_ASCEND_SPEED;
+        } else if t.sneak_key {
+            vel[1] = vel[1].max(0.0);
+        }
+    }
     let disp = if t.edge_backoff {
         back_off_from_edge(
             world,
@@ -243,12 +276,24 @@ pub(super) fn travel_air<W: MovementWorld>(
     } else {
         false
     };
-    vel[1] -= t.gravity_tick;
+    if t.on_climbable {
+        if col.clipped[0] || col.clipped[2] || t.jump {
+            vel[1] = CLIMB_ASCEND_SPEED;
+        } else if t.sneak_key {
+            vel[1] = 0.0;
+        } else {
+            vel[1] = (vel[1] - t.gravity_tick).max(CLIMB_DESCEND_MAX);
+        }
+    } else {
+        vel[1] -= t.gravity_tick;
+    }
     let h_drag = f64::from(friction * AIR_DRAG);
     let v_drag = f64::from(VERTICAL_DRAG);
     vel[0] *= h_drag;
     vel[2] *= h_drag;
-    vel[1] *= v_drag;
+    if !t.on_climbable {
+        vel[1] *= v_drag;
+    }
     Ok((
         col.position,
         on_ground_after,
@@ -289,6 +334,7 @@ pub fn step_player_world<W: MovementWorld>(
     apply_water_current(&mut vel, true, &immersion);
     let in_water = immersion.in_water;
     let feet_wet = feet_in_water(world, pos_f64)?;
+    let on_climbable = !in_water && feet_climbable(world, pos_f64)?;
 
     update_swimming(&mut loc, in_water, immersion.eye_in_water, feet_wet);
     update_local_crouching(world, pos_f64, input.sneak_key, &mut loc)?;
@@ -324,6 +370,8 @@ pub fn step_player_world<W: MovementWorld>(
 
     if !input.jump {
         loc.no_jump_delay = 0;
+    } else if on_climbable {
+        // Climbing handles jump ascent directly without firing the normal jump impulse.
     } else if in_water && !(input.state.on_ground && immersion.fluid_height <= 0.4) {
         vel[1] += WATER_JUMP_IMPULSE;
     } else if (input.state.on_ground || (in_water && immersion.fluid_height <= 0.4))
@@ -403,12 +451,17 @@ pub fn step_player_world<W: MovementWorld>(
                 sprinting: loc.sprinting,
                 sprint_mult: input.tuning.sprint_speed_multiplier,
                 gravity_tick,
-                edge_backoff: input.sneak_key && !loc.swimming,
+                edge_backoff: input.sneak_key && !loc.swimming && !on_climbable,
                 fall_distance: f64::from(input.fall_distance.max(0.0)),
+                on_climbable,
+                jump: input.jump,
+                sneak_key: input.sneak_key,
             },
         )?
     };
 
+    let on_climbable_after =
+        on_climbable || (!in_water && feet_climbable(world, next_pos.map(f64::from))?);
     loc.horizontal_collision = clipped[0] || clipped[2];
     let next_vel = [vel[0] as f32, vel[1] as f32, vel[2] as f32];
     if !next_pos.into_iter().all(f32::is_finite) || !next_vel.into_iter().all(f32::is_finite) {
@@ -426,6 +479,7 @@ pub fn step_player_world<W: MovementWorld>(
         locomotion: loc,
         body_in_fluid: in_water,
         eye_in_fluid: immersion.eye_in_water,
+        on_climbable: on_climbable_after,
         clipped,
         used_step,
         hit_unknown,
