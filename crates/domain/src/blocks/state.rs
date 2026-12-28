@@ -1,5 +1,6 @@
 //! Invariant-enforcing `BlockState` representation and property accessors.
 
+use super::arch::{Connect4, SlabType, StairShape, VerticalHalf, WallSide};
 use super::props::{
     Axis, BedPart, ChestType, DoorHalf, DoorHinge, HorizontalFacing, PlantHalf, TorchMount,
 };
@@ -32,6 +33,13 @@ pub(super) enum BlockProps {
     SnowLayer(u8),
     DoublePlant(PlantHalf),
     Aged16(u8),
+    Stairs(HorizontalFacing, VerticalHalf, StairShape),
+    Slab(SlabType),
+    Connect4(Connect4),
+    FenceGate(HorizontalFacing, bool, bool),
+    Trapdoor(HorizontalFacing, VerticalHalf, bool),
+    Ladder(HorizontalFacing),
+    Wall(bool, WallSide, WallSide, WallSide, WallSide),
 }
 
 impl BlockState {
@@ -87,6 +95,34 @@ impl BlockState {
                 block,
                 props: BlockProps::Aged16(0),
             },
+            BlockId::OakStairs | BlockId::CobblestoneStairs => Self {
+                block,
+                props: BlockProps::Stairs(
+                    HorizontalFacing::North,
+                    VerticalHalf::Bottom,
+                    StairShape::Straight,
+                ),
+            },
+            BlockId::OakSlab | BlockId::CobblestoneSlab => Self {
+                block,
+                props: BlockProps::Slab(SlabType::Bottom),
+            },
+            BlockId::OakFence | BlockId::GlassPane | BlockId::IronBars => Self {
+                block,
+                props: BlockProps::Connect4(Connect4::NONE),
+            },
+            BlockId::OakFenceGate => Self::fence_gate(HorizontalFacing::North, false, false),
+            BlockId::OakTrapdoor => {
+                Self::trapdoor(HorizontalFacing::North, VerticalHalf::Bottom, false)
+            }
+            BlockId::Ladder => Self::ladder(HorizontalFacing::North),
+            BlockId::CobblestoneWall => Self::wall(
+                true,
+                WallSide::None,
+                WallSide::None,
+                WallSide::None,
+                WallSide::None,
+            ),
             _ => Self {
                 block,
                 props: BlockProps::None,
@@ -307,7 +343,11 @@ impl BlockState {
             BlockProps::Furnace(f, _)
             | BlockProps::Chest(f, _)
             | BlockProps::Door(f, _, _, _)
-            | BlockProps::Bed(_, f) => Some(f),
+            | BlockProps::Bed(_, f)
+            | BlockProps::Stairs(f, _, _)
+            | BlockProps::FenceGate(f, _, _)
+            | BlockProps::Trapdoor(f, _, _)
+            | BlockProps::Ladder(f) => Some(f),
             _ => None,
         }
     }
@@ -363,7 +403,9 @@ impl BlockState {
 
     pub const fn open(self) -> Option<bool> {
         match self.props {
-            BlockProps::Door(_, _, _, open) => Some(open),
+            BlockProps::Door(_, _, _, open)
+            | BlockProps::FenceGate(_, open, _)
+            | BlockProps::Trapdoor(_, _, open) => Some(open),
             _ => None,
         }
     }

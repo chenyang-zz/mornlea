@@ -2,8 +2,11 @@
 //!
 //! Existing IDs `0..=104` stay pinned to their legacy meanings for save and
 //! protocol compatibility. Extended legacy property combinations occupy `105..161`,
-//! and multi-species wood and flora states occupy `161..286`.
+//! multi-species wood and flora states occupy `161..286`, and architectural
+//! component states occupy `286..619`.
 
+mod arch;
+mod arch_table;
 mod encode;
 mod ops;
 mod props;
@@ -16,8 +19,9 @@ mod wood;
 
 pub use table::{ALL_STATES, all_states, block_id, state_id, state_of};
 pub use types::{
-    Axis, BedPart, BlockId, BlockState, ChestType, DoorHalf, DoorHinge, HorizontalFacing,
-    PlantHalf, PropertyKey, PropertyValue, TorchMount, WoodSpecies,
+    Axis, BedPart, BlockId, BlockState, ChestType, Connect4, DoorHalf, DoorHinge, HorizontalFacing,
+    PlantHalf, PropertyKey, PropertyValue, SlabType, StairShape, TorchMount, VerticalHalf,
+    WallSide, WoodSpecies,
 };
 
 pub const AIR: u16 = 0;
@@ -135,4 +139,16 @@ pub const BROWN_MUSHROOM: u16 = 282;
 pub const RED_MUSHROOM: u16 = 283;
 pub const PUMPKIN: u16 = 284;
 pub const MELON: u16 = 285;
-pub const BLOCK_ID_MAX: u16 = 286;
+pub const OAK_STAIRS: u16 = 286;
+pub const COBBLESTONE_STAIRS: u16 = 326;
+pub const OAK_SLAB: u16 = 366;
+pub const COBBLESTONE_SLAB: u16 = 369;
+pub const OAK_FENCE: u16 = 372;
+pub const OAK_FENCE_GATE: u16 = 388;
+pub const OAK_TRAPDOOR: u16 = 404;
+pub const LADDER: u16 = 420;
+pub const COBBLESTONE_WALL: u16 = 424;
+pub const GLASS_PANE: u16 = 586;
+pub const IRON_BARS: u16 = 602;
+pub const WHITE_CARPET: u16 = 618;
+pub const BLOCK_ID_MAX: u16 = 619;

@@ -267,5 +267,17 @@ pub const fn state_id(state: BlockState) -> u16 {
         BlockId::RedMushroom => RED_MUSHROOM,
         BlockId::Pumpkin => PUMPKIN,
         BlockId::Melon => MELON,
+        BlockId::OakStairs
+        | BlockId::CobblestoneStairs
+        | BlockId::OakSlab
+        | BlockId::CobblestoneSlab
+        | BlockId::OakFence
+        | BlockId::OakFenceGate
+        | BlockId::OakTrapdoor
+        | BlockId::Ladder
+        | BlockId::CobblestoneWall
+        | BlockId::GlassPane
+        | BlockId::IronBars
+        | BlockId::WhiteCarpet => super::arch_table::encode_arch_state(state),
     }
 }
