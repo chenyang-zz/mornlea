@@ -277,7 +277,7 @@ impl TransportAuthority for AdmissionDouble {
                     session: record.session,
                     success: ServerPacket::LoginSuccess(LoginSuccess::new(
                         record.player,
-                        self.world_seed() as u64,
+                        self.world_generation().seed as u64,
                     )),
                 }
             }
@@ -320,8 +320,8 @@ impl TransportAuthority for AdmissionDouble {
         }
     }
 
-    fn world_seed(&self) -> i64 {
-        WORLD_SEED
+    fn world_generation(&self) -> domain::WorldGenSettings {
+        domain::WorldGenSettings::with_defaults(WORLD_SEED)
     }
 }
 
@@ -653,7 +653,7 @@ fn valid_handshake_round_trip() {
             endpoint.authority.session(record.session).unwrap().phase,
             SessionPhase::Active
         );
-        assert_eq!(endpoint.world_seed(), WORLD_SEED);
+        assert_eq!(endpoint.world_generation().seed, WORLD_SEED);
 
         expect_advanced(
             core.ingest(id, play_frame(5), false, &mut endpoint, &clock),

@@ -221,7 +221,7 @@ impl TransportAuthority for RealEndpoint {
                     session: record.session,
                     success: ServerPacket::LoginSuccess(LoginSuccess::new(
                         record.player,
-                        self.world_seed() as u64,
+                        self.world_generation().seed as u64,
                     )),
                 }
             }
@@ -247,8 +247,8 @@ impl TransportAuthority for RealEndpoint {
         }
     }
 
-    fn world_seed(&self) -> i64 {
-        WORLD_SEED
+    fn world_generation(&self) -> domain::WorldGenSettings {
+        domain::WorldGenSettings::with_defaults(WORLD_SEED)
     }
 }
 

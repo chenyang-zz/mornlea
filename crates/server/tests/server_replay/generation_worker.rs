@@ -85,7 +85,13 @@ fn hash_chunk(chunk: &Chunk) -> String {
 
 #[test]
 fn public_pool_matches_origin_negative_goldens_with_independent_ids_and_reuse() {
-    let mut pool = GenerationPool::try_new(42, false, 2).unwrap();
+    let mut pool = GenerationPool::try_new(
+        domain::WorldGenSettings::with_defaults(42),
+        domain::ChunkPos::new(0, 0),
+        false,
+        2,
+    )
+    .unwrap();
     let origin = key(Dimension::OVERWORLD, 0, 0);
     let negative = key(Dimension::OVERWORLD, -1, -1);
     let first = pool.start_generation(origin, 17).unwrap();
@@ -130,7 +136,13 @@ fn public_pool_generates_deterministic_depths_caves_and_preserves_prepared_facts
         .find(|row| row["seed"].as_i64() == Some(42) && row["dimension"].as_u64() == Some(1))
         .unwrap();
     let fluid = legacy["fluid"].as_bool().unwrap();
-    let mut pool = GenerationPool::try_new(42, fluid, 1).unwrap();
+    let mut pool = GenerationPool::try_new(
+        domain::WorldGenSettings::with_defaults(42),
+        domain::ChunkPos::new(0, 0),
+        fluid,
+        1,
+    )
+    .unwrap();
     let depths = key(
         Dimension::DEPTHS,
         legacy["position"][0].as_i64().unwrap() as i32,

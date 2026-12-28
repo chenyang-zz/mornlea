@@ -776,7 +776,13 @@ mod actual_disk {
             .replace_chunk_wants(BTreeSet::from([chunk_key()]))
             .unwrap();
         let mut driver = ChunkDriver::new();
-        let mut pool = GenerationPool::try_new(42, false, 1).unwrap();
+        let mut pool = GenerationPool::try_new(
+            domain::WorldGenSettings::with_defaults(42),
+            domain::ChunkPos::new(0, 0),
+            false,
+            1,
+        )
+        .unwrap();
         driver
             .start_load(&mut state, &mut store, chunk_key(), deadline())
             .unwrap();

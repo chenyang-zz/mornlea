@@ -1,7 +1,9 @@
 #![deny(unsafe_code)]
 
 use server::core::contracts::{LoadedValue, SaveKey, ServerError};
-use server::runtime::serve::{ServeOptions, arm_stop_on_unix_signal, run as run_serve};
+use server::runtime::serve::{
+    ServeOptions, WorldCreationOptions, arm_stop_on_unix_signal, run as run_serve,
+};
 use server::store::atomic_file::AtomicFiles;
 use server::store::lease::WorldLease;
 use std::fs;
@@ -56,7 +58,7 @@ struct Args {
 
 fn usage_error(message: &str) -> ! {
     eprintln!(
-        "usage: mornlea-server (--serve --world <path> --listen <127.0.0.1:port> [--max-ticks <n>] [--config <path>] [--trusted-observer]) | (--world <path> --listen <127.0.0.1:port> --activation-manifest <path> --control-socket <path> [--dry-run])"
+        "usage: mornlea-server (--serve --world <path> --listen <127.0.0.1:port> [--max-ticks <n>] [--config <path>] [--trusted-observer] [--seed <text>] [--world-preset <default|flat>] [--generate-structures <true|false>] [--bonus-chest <true|false>]) | (--world <path> --listen <127.0.0.1:port> --activation-manifest <path> --control-socket <path> [--dry-run])"
     );
     eprintln!("error: {message}");
     std::process::exit(USAGE_EXIT);
@@ -258,6 +260,7 @@ fn serve_main(argv: &[String]) {
     let mut max_ticks: Option<u64> = None;
     let mut config: Option<PathBuf> = None;
     let mut attach_trusted_observer_on_accept = false;
+    let mut world_creation = WorldCreationOptions::default();
     let mut index = 1;
     while index < argv.len() {
         match argv[index].as_str() {
@@ -285,6 +288,31 @@ fn serve_main(argv: &[String]) {
             "--trusted-observer" => {
                 attach_trusted_observer_on_accept = true;
             }
+            "--seed" => {
+                let value = take_value(argv, &mut index, "--seed");
+                world_creation.seed = domain::parse_seed(&value);
+            }
+            "--world-preset" => {
+                let value = take_value(argv, &mut index, "--world-preset");
+                world_creation.preset = Some(
+                    domain::WorldPreset::from_name(&value)
+                        .unwrap_or_else(|| usage_error("--world-preset must be default or flat")),
+                );
+            }
+            "--generate-structures" => {
+                let value = take_value(argv, &mut index, "--generate-structures");
+                world_creation.generate_structures = Some(parse_bool_flag(
+                    &value,
+                    "--generate-structures must be true or false",
+                ));
+            }
+            "--bonus-chest" => {
+                let value = take_value(argv, &mut index, "--bonus-chest");
+                world_creation.bonus_chest = Some(parse_bool_flag(
+                    &value,
+                    "--bonus-chest must be true or false",
+                ));
+            }
             other => usage_error(&format!("unknown flag {other}")),
         }
         index += 1;
@@ -301,6 +329,7 @@ fn serve_main(argv: &[String]) {
             max_ticks,
             config,
             attach_trusted_observer_on_accept,
+            world_creation,
         },
         Arc::clone(&stop),
     ) {
@@ -311,6 +340,14 @@ fn serve_main(argv: &[String]) {
             eprintln!("FAIL serve {error}");
             std::process::exit(1);
         }
+    }
+}
+
+fn parse_bool_flag(value: &str, message: &str) -> bool {
+    match value {
+        "true" => true,
+        "false" => false,
+        _ => usage_error(message),
     }
 }
 

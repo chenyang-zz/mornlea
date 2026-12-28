@@ -1790,7 +1790,12 @@ fn real_depths_terrain_travel_lands_in_cavern_and_rejects_roof_tp() {
         dimension: Dimension::DEPTHS,
         pos: ChunkPos::new(0, 0),
     };
-    let mut generator = ChunkGenerator::try_new(42, true).unwrap();
+    let mut generator = ChunkGenerator::try_new(
+        domain::WorldGenSettings::with_defaults(42),
+        domain::ChunkPos::new(0, 0),
+        true,
+    )
+    .unwrap();
     let chunk = generator.generate(depths_key).unwrap();
     let reservation = state
         .reserve_chunk_load(depths_key)

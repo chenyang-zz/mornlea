@@ -1,5 +1,8 @@
+mod bonus_chest;
+
 use domain::{
-    BIOMES_PER_CHUNK, BIOMES_PER_SECTION, BLOCKS_PER_SECTION, Dimension, SECTIONS_PER_CHUNK,
+    BIOMES_PER_CHUNK, BIOMES_PER_SECTION, BLOCKS_PER_SECTION, ChunkPos, Dimension,
+    SECTIONS_PER_CHUNK, WorldGenSettings,
 };
 use engine::native::contracts::world::{WorldgenOp, WorldgenParams};
 use engine::native::worldgen::NativeWorldgen;
@@ -13,20 +16,32 @@ use storage::{
 /// Acquisition owns request identities, Ready preparation and publication.
 pub struct ChunkGenerator {
     parameters: [WorldgenParams; 2],
+    seed: i64,
+    bonus_chest: Option<ChunkKey>,
     dense: Box<[u16]>,
     biomes: Box<[u8]>,
 }
 
 impl ChunkGenerator {
-    pub fn try_new(seed: i64, fluid_enabled: bool) -> Result<Self, ServerError> {
+    pub fn try_new(
+        settings: WorldGenSettings,
+        spawn_anchor: ChunkPos,
+        fluid_enabled: bool,
+    ) -> Result<Self, ServerError> {
         let make = |dimension| {
-            world::worldgen_params(seed, domain::WorldPreset::Default, dimension, fluid_enabled)
+            world::worldgen_params(settings.seed, settings.preset, dimension, fluid_enabled)
                 .map_err(|_| ServerError::Internal {
                     invariant: "worldgen parameters",
                 })
         };
+        let bonus_chest = settings.bonus_chest.then_some(ChunkKey {
+            dimension: Dimension::OVERWORLD,
+            pos: spawn_anchor,
+        });
         Ok(Self {
             parameters: [make(Dimension::OVERWORLD)?, make(Dimension::DEPTHS)?],
+            seed: settings.seed,
+            bonus_chest,
             dense: vec![0; BLOCKS_PER_SECTION * SECTIONS_PER_CHUNK].into_boxed_slice(),
             biomes: vec![0; BIOMES_PER_CHUNK].into_boxed_slice(),
         })
@@ -53,6 +68,12 @@ impl ChunkGenerator {
                 invariant: "worldgen output length",
             });
         }
+        let mut chests = vec![ChestSlot::default(); 16];
+        if self.bonus_chest == Some(key)
+            && let Some(slot) = bonus_chest::place_bonus_chest(self.seed, key.pos, &mut self.dense)
+        {
+            chests[0] = slot;
+        }
         let (dense_sections, _) = self.dense.as_chunks::<BLOCKS_PER_SECTION>();
         let mut sections = Vec::with_capacity(SECTIONS_PER_CHUNK);
         for dense in dense_sections {
@@ -68,7 +89,7 @@ impl ChunkGenerator {
             biomes,
             drops: vec![DropSlot::default(); 32],
             furnaces: vec![FurnaceSlot::default(); 32],
-            chests: vec![ChestSlot::default(); 16],
+            chests,
         })
     }
 }
@@ -156,7 +177,12 @@ mod tests {
     fn seeded_chunks_preserve_every_block_when_reusing_the_generator() {
         use domain::{BiomeId, ChunkPos};
 
-        let mut generator = ChunkGenerator::try_new(0x005E_ED19_537A, true).unwrap();
+        let mut generator = ChunkGenerator::try_new(
+            WorldGenSettings::with_defaults(0x005E_ED19_537A),
+            ChunkPos::new(0, 0),
+            true,
+        )
+        .unwrap();
         let mut dense = vec![0; BLOCKS_PER_SECTION * SECTIONS_PER_CHUNK];
         let mut dense_biomes = vec![0; BIOMES_PER_CHUNK];
         for (dimension, x, z) in [
@@ -334,5 +360,65 @@ mod tests {
                 })
             );
         }
+    }
+
+    #[test]
+    fn flat_anchor_chunk_places_single_valid_bonus_chest_and_torch() {
+        use domain::WorldPreset;
+        use domain::blocks::{CHEST, TORCH_STANDING};
+        use domain::items::ITEM_STONE_PICKAXE;
+
+        let anchor = ChunkPos::new(0, 0);
+        let key = ChunkKey {
+            dimension: Dimension::OVERWORLD,
+            pos: anchor,
+        };
+        let with_chest = WorldGenSettings {
+            seed: 42,
+            preset: WorldPreset::Flat,
+            generate_structures: true,
+            bonus_chest: true,
+        };
+        let mut generator = ChunkGenerator::try_new(with_chest, anchor, true).unwrap();
+        let chunk = generator.generate(key).unwrap();
+        let mut chest_positions = Vec::new();
+        let mut torches = 0usize;
+        for (section_idx, section) in chunk.sections.iter().enumerate() {
+            for local in 0..BLOCKS_PER_SECTION {
+                let block = cell(section, local);
+                if block == CHEST {
+                    chest_positions.push((section_idx * BLOCKS_PER_SECTION + local) as u32);
+                } else if block == TORCH_STANDING {
+                    torches += 1;
+                }
+            }
+        }
+        assert_eq!(chest_positions.len(), 1);
+        assert!(torches >= 1);
+        let slot = &chunk.chests[0];
+        assert!(slot.active);
+        assert!(slot.is_valid());
+        assert_eq!(slot.block_index, chest_positions[0]);
+        assert!(
+            slot.items
+                .iter()
+                .any(|stack| stack.item == ITEM_STONE_PICKAXE)
+        );
+
+        let other = generator
+            .generate(ChunkKey {
+                dimension: Dimension::OVERWORLD,
+                pos: ChunkPos::new(1, 0),
+            })
+            .unwrap();
+        assert!(other.chests.iter().all(|c| !c.active));
+
+        let without = WorldGenSettings {
+            bonus_chest: false,
+            ..with_chest
+        };
+        let mut gen_no_chest = ChunkGenerator::try_new(without, anchor, true).unwrap();
+        let plain = gen_no_chest.generate(key).unwrap();
+        assert!(plain.chests.iter().all(|c| !c.active));
     }
 }

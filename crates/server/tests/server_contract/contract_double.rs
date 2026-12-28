@@ -260,7 +260,7 @@ fn all_ports_type_flow() {
     assert_eq!(frames.len(), 1);
     assert_eq!(
         protocol::read_frame_ref(&frames[0]).unwrap().payload.len(),
-        24
+        25
     );
     endpoint
         .authority
@@ -483,7 +483,7 @@ fn event_publication_reaches_outbox() {
     assert_ne!(frames[0].len(), frames[1].len());
     assert_eq!(
         protocol::read_frame_ref(&frames[1]).unwrap().payload.len(),
-        24
+        25
     );
 
     let refused = endpoint.authority.publish(TickPublication {

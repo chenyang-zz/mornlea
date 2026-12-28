@@ -170,7 +170,13 @@ impl Fixture {
         let store = store(&root);
         Self {
             retirement: BackgroundChunkRetirement::try_new().unwrap(),
-            generation: GenerationPool::try_new(42, false, 1).unwrap(),
+            generation: GenerationPool::try_new(
+                domain::WorldGenSettings::with_defaults(42),
+                domain::ChunkPos::new(0, 0),
+                false,
+                1,
+            )
+            .unwrap(),
             store,
             root,
         }

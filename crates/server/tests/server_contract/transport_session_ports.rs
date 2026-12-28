@@ -106,8 +106,8 @@ impl TransportAuthority for NarrowDouble {
         }
     }
 
-    fn world_seed(&self) -> i64 {
-        self.authority.world_seed()
+    fn world_generation(&self) -> domain::WorldGenSettings {
+        self.authority.world_generation()
     }
 }
 

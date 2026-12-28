@@ -29,7 +29,7 @@ fn service_command(root: &Path) -> Command {
         .env("MORNLEA_TEST_AGENT_KEY", "test-token")
         .args(["--serve", "--world"])
         .arg(root)
-        .args(["--listen", "127.0.0.1:0"]);
+        .args(["--listen", "127.0.0.1:0", "--seed", "42"]);
     cmd
 }
 
@@ -621,10 +621,14 @@ fn serve_trusted_observer_attach_center_close_on_tcp_accept() {
         dimension: domain::Dimension::OVERWORLD,
         pos: domain::ChunkPos::new(0, 0),
     };
-    let chunk = server::core::generation::ChunkGenerator::try_new(42, false)
-        .unwrap()
-        .generate(key)
-        .unwrap();
+    let chunk = server::core::generation::ChunkGenerator::try_new(
+        domain::WorldGenSettings::with_defaults(42),
+        domain::ChunkPos::new(0, 0),
+        false,
+    )
+    .unwrap()
+    .generate(key)
+    .unwrap();
     let snapshot = OwnedSnapshot::try_new(
         SaveKey::Chunk(key),
         9,

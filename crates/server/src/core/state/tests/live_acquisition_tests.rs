@@ -650,7 +650,13 @@ fn live_save_actual_owned_commit_old_ack_fresh_refusal_and_settled_cycles() {
     a.enable_live_chunks().unwrap();
     a.replace_chunk_wants(BTreeSet::from([key()])).unwrap();
     let mut driver = ChunkDriver::new();
-    let mut pool = GenerationPool::try_new(42, false, 1).unwrap();
+    let mut pool = GenerationPool::try_new(
+        domain::WorldGenSettings::with_defaults(42),
+        domain::ChunkPos::new(0, 0),
+        false,
+        1,
+    )
+    .unwrap();
     driver
         .start_load(&mut a, &mut store, key(), deadline())
         .unwrap();
