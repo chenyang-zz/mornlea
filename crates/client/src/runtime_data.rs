@@ -1,7 +1,7 @@
 use std::sync::Arc;
 
-use domain::Dimension;
 use domain::blocks::BLOCK_ID_MAX;
+use domain::{Dimension, WorldPreset};
 #[cfg(test)]
 use engine::native::contracts::CollisionBox;
 use engine::native::contracts::{MeshRegistry, WorldgenParams};
@@ -33,10 +33,11 @@ pub(crate) fn block_collision_box(block: u16) -> Result<Option<CollisionBox>, Cl
 
 pub(crate) fn worldgen_params(
     seed: i64,
+    preset: WorldPreset,
     dimension: Dimension,
     fluid_enabled: bool,
 ) -> Result<Arc<WorldgenParams>, ClientError> {
-    world::worldgen_params(seed, dimension, fluid_enabled)
+    world::worldgen_params(seed, preset, dimension, fluid_enabled)
         .map(Arc::new)
         .map_err(|_| ClientError::Internal)
 }

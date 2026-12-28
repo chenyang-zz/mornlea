@@ -147,7 +147,7 @@ fn passives_snapshot(revision: u64) -> OwnedSnapshot {
 
 fn metadata_value() -> Metadata {
     Metadata {
-        seed: 7,
+        generation: domain::WorldGenSettings::with_defaults(7),
         spawn_dimension: 0,
         spawn_anchor: MetadataChunkPos { x: 0, z: 0 },
         world_time_ticks: 600,

@@ -24,6 +24,7 @@ impl LiveSession {
         )?;
         let params = crate::runtime_data::worldgen_params(
             self.world_seed.ok_or(ClientError::InvalidState)? as i64,
+            self.world_preset,
             dimension,
             true,
         )?;

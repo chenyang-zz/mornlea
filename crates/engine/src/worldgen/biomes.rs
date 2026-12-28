@@ -288,7 +288,7 @@ impl WorldgenParams {
     pub(crate) fn biome_at_block_clamped(&self, x: i32, y: i32, z: i32) -> u8 {
         match self.preset {
             TerrainPreset::Base => 0,
-            TerrainPreset::Depths { biome } => biome,
+            TerrainPreset::Depths { biome } | TerrainPreset::Flat { biome } => biome,
             TerrainPreset::Overworld { biomes, .. } => self
                 .overworld_core_biome_at_block_clamped(x, y, z)
                 .id(biomes),
@@ -299,7 +299,7 @@ impl WorldgenParams {
         debug_assert_eq!(out.len(), CHUNK_BIOME_VOLUME);
         match self.preset {
             TerrainPreset::Base => out.fill(0),
-            TerrainPreset::Depths { biome } => out.fill(biome),
+            TerrainPreset::Depths { biome } | TerrainPreset::Flat { biome } => out.fill(biome),
             TerrainPreset::Overworld { biomes, .. } => {
                 let base_qx = chunk_x.wrapping_shl(SECTION_SHIFT) >> 2;
                 let base_qz = chunk_z.wrapping_shl(SECTION_SHIFT) >> 2;

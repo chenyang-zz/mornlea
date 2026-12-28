@@ -78,7 +78,7 @@ fn options(dimension: Dimension, anchor: ChunkPos) -> DiskOptions {
     DiskOptions {
         region_handle_cap: 1,
         create: Metadata {
-            seed: 42,
+            generation: domain::WorldGenSettings::with_defaults(42),
             spawn_dimension: i32::from(dimension.get()),
             spawn_anchor: MetadataChunkPos {
                 x: anchor.x(),
@@ -255,7 +255,13 @@ impl Fixture {
             Self {
                 wanted: BTreeSet::new(),
                 chunks: ChunkDriver::new(),
-                generation: GenerationPool::try_new(42, false, 1).unwrap(),
+                generation: GenerationPool::try_new(
+                    domain::WorldGenSettings::with_defaults(42),
+                    domain::ChunkPos::new(0, 0),
+                    false,
+                    1,
+                )
+                .unwrap(),
                 store,
                 root,
             },
@@ -4164,7 +4170,7 @@ fn source_acquisition_fixture(
             .unwrap()
             .with_view_radius(1),
         Metadata {
-            seed: 42,
+            generation: domain::WorldGenSettings::with_defaults(42),
             spawn_dimension: i32::from(dimension.get()),
             spawn_anchor: MetadataChunkPos {
                 x: anchor.x(),
@@ -4438,10 +4444,14 @@ fn source_acquisition_actual_missing_native() {
         ),
         (LiveChunkPhase::Ready, 1, 0, false, false)
     );
-    let expected = server::core::generation::ChunkGenerator::try_new(42, false)
-        .unwrap()
-        .generate(target)
-        .unwrap();
+    let expected = server::core::generation::ChunkGenerator::try_new(
+        domain::WorldGenSettings::with_defaults(42),
+        domain::ChunkPos::new(0, 0),
+        false,
+    )
+    .unwrap()
+    .generate(target)
+    .unwrap();
     assert_eq!(source_materialized(&state, target), expected);
     source_acquisition_drain(&mut acquisition, &mut state, &mut fixture);
     fixture.close();
@@ -4619,10 +4629,14 @@ fn source_acquisition_actual_generation_capacity_retains_missing() {
         ),
         (LiveChunkPhase::Ready, 1, 0, false, false)
     );
-    let expected = server::core::generation::ChunkGenerator::try_new(42, false)
-        .unwrap()
-        .generate(target)
-        .unwrap();
+    let expected = server::core::generation::ChunkGenerator::try_new(
+        domain::WorldGenSettings::with_defaults(42),
+        domain::ChunkPos::new(0, 0),
+        false,
+    )
+    .unwrap()
+    .generate(target)
+    .unwrap();
     assert_eq!(source_materialized(&state, target), expected);
     source_acquisition_drain(&mut acquisition, &mut state, &mut fixture);
     fixture.close();

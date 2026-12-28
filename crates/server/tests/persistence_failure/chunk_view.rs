@@ -39,7 +39,7 @@ fn options() -> DiskOptions {
     DiskOptions {
         region_handle_cap: 1,
         create: Metadata {
-            seed: 13,
+            generation: domain::WorldGenSettings::with_defaults(13),
             spawn_dimension: 0,
             spawn_anchor: MetadataChunkPos { x: 0, z: 0 },
             depths_spawn_anchor: MetadataChunkPos { x: 0, z: 0 },

@@ -167,7 +167,12 @@ mod tests {
     fn ray_reader_matches_view_across_chunks_overlays_sparse_doors_and_bounds() {
         let mut authority = test_authority();
         let mut ctx = TickContext::harness_full(&mut authority);
-        let mut generator = ChunkGenerator::try_new(12345, true).unwrap();
+        let mut generator = ChunkGenerator::try_new(
+            domain::WorldGenSettings::with_defaults(12345),
+            domain::ChunkPos::new(0, 0),
+            true,
+        )
+        .unwrap();
         for cx in 0..=1 {
             let key = ChunkKey {
                 dimension: Dimension::OVERWORLD,
@@ -314,7 +319,12 @@ mod tests {
     fn ray_reader_records_identical_observation_trace_and_overflow() {
         let mut authority = test_authority();
         let mut ctx = TickContext::harness_full(&mut authority);
-        let mut generator = ChunkGenerator::try_new(12345, true).unwrap();
+        let mut generator = ChunkGenerator::try_new(
+            domain::WorldGenSettings::with_defaults(12345),
+            domain::ChunkPos::new(0, 0),
+            true,
+        )
+        .unwrap();
         let key = ChunkKey {
             dimension: Dimension::OVERWORLD,
             pos: ChunkPos::new(0, 0),

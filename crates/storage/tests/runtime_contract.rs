@@ -1189,7 +1189,12 @@ fn u64_at(encoded: &[u8], offset: usize) -> u64 {
 #[test]
 fn metadata_round_trip_preserves_bytes() {
     let metadata = Metadata {
-        seed: -42,
+        generation: domain::WorldGenSettings {
+            seed: -42,
+            preset: domain::WorldPreset::Flat,
+            generate_structures: false,
+            bonus_chest: true,
+        },
         spawn_dimension: -3,
         spawn_anchor: MetadataChunkPos { x: 7, z: -11 },
         world_time_ticks: 987_654,
@@ -1203,10 +1208,11 @@ fn metadata_round_trip_preserves_bytes() {
     let one = encode_world_metadata(&metadata).expect("encode metadata");
     let two = encode_world_metadata(&metadata).expect("encode metadata again");
     assert_eq!(one, two, "same metadata must encode deterministically");
-    assert_eq!(one.len(), 8 + 62 + 4);
+    assert_eq!(one.len(), 8 + 65 + 4);
     assert_eq!(&one[0..4], b"MCGM");
-    assert_eq!(u32_at(&one, 4), 62);
-    assert_eq!(&one[8..16], &metadata.seed.to_le_bytes());
+    assert_eq!(u32_at(&one, 4), 65);
+    assert_eq!(&one[8..16], &metadata.generation.seed.to_le_bytes());
+    assert_eq!(&one[70..73], &[1, 0, 1]);
     assert_eq!(u32_at(&one, one.len() - 4), crc32c(&one[..one.len() - 4]));
     assert_eq!(
         decode_world_metadata(&one).expect("decode metadata"),
@@ -1217,7 +1223,7 @@ fn metadata_round_trip_preserves_bytes() {
 #[test]
 fn metadata_rejects_malformed_bytes() {
     let valid = encode_world_metadata(&Metadata {
-        seed: 42,
+        generation: domain::WorldGenSettings::with_defaults(42),
         spawn_dimension: 0,
         spawn_anchor: MetadataChunkPos { x: 3, z: -2 },
         ..default_metadata()
@@ -1250,7 +1256,7 @@ fn metadata_rejects_invalid_difficulty_after_checksum_verification() {
     for difficulty in [3u8, 255] {
         let mut bytes = encode_world_metadata(&default_metadata()).unwrap();
         let end = bytes.len() - 4;
-        bytes[end - 1] = difficulty;
+        bytes[69] = difficulty;
         let checksum = crc32c(&bytes[..end]);
         bytes[end..].copy_from_slice(&checksum.to_le_bytes());
         assert!(matches!(
@@ -1262,7 +1268,7 @@ fn metadata_rejects_invalid_difficulty_after_checksum_verification() {
 
 fn default_metadata() -> Metadata {
     Metadata {
-        seed: 0,
+        generation: domain::WorldGenSettings::with_defaults(0),
         spawn_dimension: 0,
         spawn_anchor: MetadataChunkPos { x: 0, z: 0 },
         world_time_ticks: 0,

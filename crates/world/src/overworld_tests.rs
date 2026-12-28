@@ -1,6 +1,6 @@
 use crate::worldgen_params;
 use domain::blocks::{AIR, BEDROCK, LAVA_SOURCE, WATER_SOURCE};
-use domain::{Dimension, MAX_Y, MIN_Y};
+use domain::{BiomeId, Dimension, MAX_Y, MIN_Y, WorldPreset};
 use engine::native::{
     contracts::world::{ProbeOp, ProbeQuery, ProbeValue, WorldgenOp, WorldgenParams},
     world_probe::NativeWorldProbe,
@@ -15,8 +15,8 @@ fn chunk(p: &WorldgenParams, at: [i32; 2]) -> Vec<u16> {
 
 #[test]
 fn overworld_underground_has_caves_deep_lava_water_and_probe_parity() {
-    let wet = worldgen_params(42, Dimension::OVERWORLD, true).unwrap();
-    let dry = worldgen_params(42, Dimension::OVERWORLD, false).unwrap();
+    let wet = worldgen_params(42, WorldPreset::Default, Dimension::OVERWORLD, true).unwrap();
+    let dry = worldgen_params(42, WorldPreset::Default, Dimension::OVERWORLD, false).unwrap();
 
     let mut cave_air = 0usize;
     let mut deep_lava = 0usize;
@@ -95,7 +95,7 @@ fn overworld_generates_deepslate_and_full_ore_tier_with_probe_parity() {
         DEEPSLATE_REDSTONE_ORE, DIAMOND_ORE, GOLD_ORE, IRON_ORE, LAPIS_ORE, REDSTONE_ORE, STONE,
     };
 
-    let wet = worldgen_params(42, Dimension::OVERWORLD, true).unwrap();
+    let wet = worldgen_params(42, WorldPreset::Default, Dimension::OVERWORLD, true).unwrap();
     let expected_ores = [
         COAL_ORE,
         IRON_ORE,
@@ -193,10 +193,10 @@ fn chunk_with_biomes(p: &WorldgenParams, at: [i32; 2]) -> (Vec<u16>, Vec<u8>) {
 fn overworld_separates_ocean_floor_from_water_and_high_ground() {
     use domain::{BIOMES_PER_SECTION, BiomeId, BlockPos, chunk_biome_cell};
 
-    let p = worldgen_params(12345, Dimension::OVERWORLD, true).unwrap();
+    let p = worldgen_params(12345, WorldPreset::Default, Dimension::OVERWORLD, true).unwrap();
     let (ocean, ocean_biomes) = chunk_with_biomes(&p, [0, 0]);
     let dry = chunk(
-        &worldgen_params(12345, Dimension::OVERWORLD, false).unwrap(),
+        &worldgen_params(12345, WorldPreset::Default, Dimension::OVERWORLD, false).unwrap(),
         [0, 0],
     );
     let (mountains, mountain_biomes) = chunk_with_biomes(&p, [-16, 16]);
@@ -249,7 +249,7 @@ fn overworld_separates_ocean_floor_from_water_and_high_ground() {
 fn overworld_snow_lands_on_exposed_ground_and_crowns_with_probe_parity() {
     use domain::blocks::{BlockId, GRASS, SHORT_GRASS, SNOW_BLOCK, SNOW_LAYER_1, block_id};
 
-    let p = worldgen_params(12345, Dimension::OVERWORLD, true).unwrap();
+    let p = worldgen_params(12345, WorldPreset::Default, Dimension::OVERWORLD, true).unwrap();
     for [cx, cz] in [[120, 96], [40, 40]] {
         let (blocks, biomes) = chunk_with_biomes(&p, [cx, cz]);
         let at = |i: usize, y: i32| blocks[(y - MIN_Y) as usize * 256 + i];
@@ -316,7 +316,7 @@ fn overworld_snow_lands_on_exposed_ground_and_crowns_with_probe_parity() {
 fn overworld_trees_cross_negative_chunk_edges_with_block_and_biome_probe_parity() {
     use domain::blocks::{BlockId, block_id};
 
-    let p = worldgen_params(42, Dimension::OVERWORLD, true).unwrap();
+    let p = worldgen_params(42, WorldPreset::Default, Dimension::OVERWORLD, true).unwrap();
     let mut found = None;
     'search: for cz in -12..0 {
         for cx in -12..-1 {
@@ -388,7 +388,7 @@ fn distant_snow_tints_existing_ground_and_leaves_the_sea_alone() {
         contracts::world::{LodFace, LodOp, LodQuad, LodRequest, LodScratch, LodStep},
         lod::NativeLod,
     };
-    let params = worldgen_params(12345, Dimension::OVERWORLD, true).unwrap();
+    let params = worldgen_params(12345, WorldPreset::Default, Dimension::OVERWORLD, true).unwrap();
     let mut scratch = LodScratch::try_new().unwrap();
     let mut out = vec![LodQuad::default(); 3136];
     let mut tops = |tile: [i32; 2], origin: [i32; 2], step| {
@@ -427,12 +427,12 @@ fn distant_snow_tints_existing_ground_and_leaves_the_sea_alone() {
 fn snow_cannot_rest_on_water_and_does_not_change_the_depths() {
     use domain::blocks::SNOW_LAYER_1;
 
-    let p = worldgen_params(12345, Dimension::OVERWORLD, true).unwrap();
+    let p = worldgen_params(12345, WorldPreset::Default, Dimension::OVERWORLD, true).unwrap();
     let ocean = chunk(&p, [0, 0]);
     assert!(!ocean.contains(&SNOW_LAYER_1));
     let sea = (62 - MIN_Y) as usize * 256;
     assert!(ocean[sea..sea + 256].iter().all(|&b| b == WATER_SOURCE));
-    let depths = worldgen_params(12345, Dimension::DEPTHS, true).unwrap();
+    let depths = worldgen_params(12345, WorldPreset::Default, Dimension::DEPTHS, true).unwrap();
     assert!(!chunk(&depths, [120, 96]).contains(&SNOW_LAYER_1));
 }
 
@@ -441,9 +441,9 @@ fn depths_generates_enclosed_caverns_with_ores_and_uniform_depths_biome() {
     use domain::BiomeId;
     use domain::blocks::{COAL_ORE, IRON_ORE, STONE};
 
-    let overworld = worldgen_params(42, Dimension::OVERWORLD, true).unwrap();
-    let wet = worldgen_params(42, Dimension::DEPTHS, true).unwrap();
-    let dry = worldgen_params(42, Dimension::DEPTHS, false).unwrap();
+    let overworld = worldgen_params(42, WorldPreset::Default, Dimension::OVERWORLD, true).unwrap();
+    let wet = worldgen_params(42, WorldPreset::Default, Dimension::DEPTHS, true).unwrap();
+    let dry = worldgen_params(42, WorldPreset::Default, Dimension::DEPTHS, false).unwrap();
     let (sample, biomes) = chunk_with_biomes(&wet, [0, 0]);
     let (dry_sample, dry_biomes) = chunk_with_biomes(&dry, [0, 0]);
     assert_eq!(sample, dry_sample);
@@ -514,7 +514,7 @@ fn overworld_generates_all_twelve_biomes_with_distinct_surface_and_vegetation() 
     };
     use domain::{BIOME_ID_MAX, BIOMES_PER_SECTION, BiomeId, BlockPos, chunk_biome_cell};
 
-    let p = worldgen_params(12345, Dimension::OVERWORLD, true).unwrap();
+    let p = worldgen_params(12345, WorldPreset::Default, Dimension::OVERWORLD, true).unwrap();
     let overworld_biomes = [
         BiomeId::PLAINS,
         BiomeId::FOREST,
@@ -799,7 +799,7 @@ fn overworld_worldgen_params_produces_multi_species_trees_and_flora_with_support
         SPRUCE_LOG, SUGAR_CANE, TALL_GRASS_LOWER, TALL_GRASS_UPPER, block_id,
     };
 
-    let p = worldgen_params(42, Dimension::OVERWORLD, true).unwrap();
+    let p = worldgen_params(42, WorldPreset::Default, Dimension::OVERWORLD, true).unwrap();
     let target_biomes = [
         BiomeId::PLAINS,
         BiomeId::FOREST,
@@ -998,4 +998,72 @@ fn overworld_worldgen_params_produces_multi_species_trees_and_flora_with_support
         assert!(count > 0, "worldgen_params failed to produce {name}");
     }
     assert_eq!(probed, tracked.len());
+}
+
+#[test]
+fn flat_preset_generates_classic_stack_plains_and_no_water() {
+    use domain::BIOMES_PER_CHUNK;
+    use domain::blocks::{DIRT, GRASS};
+
+    let flat = worldgen_params(42, WorldPreset::Flat, Dimension::OVERWORLD, true).unwrap();
+    let mut blocks = vec![0; ((MAX_Y - MIN_Y) * 256) as usize];
+    let mut biomes = vec![u8::MAX; BIOMES_PER_CHUNK];
+
+    for (cx, cz) in [(0, 0), (-3, 5)] {
+        NativeWorldgen
+            .generate_chunk_with_biomes(&flat, [cx, cz], &mut blocks, &mut biomes)
+            .unwrap();
+        assert!(biomes.iter().all(|&b| b == BiomeId::PLAINS.get()));
+        for lz in 0..16 {
+            for lx in 0..16 {
+                let col = (lz * 16 + lx) as usize;
+                let at = |y: i32| blocks[((y - MIN_Y) as usize) * 256 + col];
+                assert_eq!(at(-64), BEDROCK);
+                assert_eq!(at(-63), DIRT);
+                assert_eq!(at(-62), DIRT);
+                assert_eq!(at(-61), GRASS);
+                for y in -60..MAX_Y {
+                    assert_eq!(
+                        at(y),
+                        AIR,
+                        "unexpected block at ({cx},{cz}) ({lx},{y},{lz})"
+                    );
+                }
+            }
+        }
+        let wx = cx * 16 + 7;
+        let wz = cz * 16 + 9;
+        let mut out = [ProbeValue::default(); 5];
+        NativeWorldProbe
+            .probe(
+                &flat,
+                &[
+                    ProbeQuery::Height { x: wx, z: wz },
+                    ProbeQuery::Base {
+                        position: [wx, -64, wz],
+                    },
+                    ProbeQuery::Base {
+                        position: [wx, -62, wz],
+                    },
+                    ProbeQuery::Base {
+                        position: [wx, -61, wz],
+                    },
+                    ProbeQuery::Base {
+                        position: [wx, 62, wz],
+                    },
+                ],
+                &mut out,
+            )
+            .unwrap();
+        assert_eq!(
+            out,
+            [
+                ProbeValue::Height(-61),
+                ProbeValue::Block(BEDROCK),
+                ProbeValue::Block(DIRT),
+                ProbeValue::Block(GRASS),
+                ProbeValue::Block(AIR),
+            ]
+        );
+    }
 }

@@ -56,7 +56,7 @@ fn options() -> DiskOptions {
     DiskOptions {
         region_handle_cap: 1,
         create: Metadata {
-            seed: 42,
+            generation: domain::WorldGenSettings::with_defaults(42),
             spawn_dimension: 0,
             spawn_anchor: MetadataChunkPos { x: 0, z: 0 },
             world_time_ticks: 0,
@@ -745,7 +745,13 @@ struct PoolGuard {
 impl PoolGuard {
     fn new() -> Self {
         Self {
-            owner: GenerationPool::try_new(42, false, 1).unwrap(),
+            owner: GenerationPool::try_new(
+                domain::WorldGenSettings::with_defaults(42),
+                domain::ChunkPos::new(0, 0),
+                false,
+                1,
+            )
+            .unwrap(),
             closed: false,
         }
     }
@@ -901,10 +907,14 @@ fn actual_missing_load_then_native_generation_has_pending_and_ready_durability()
         (f.phase, f.revision, f.persisted_revision),
         (LiveChunkPhase::Ready, 1, 0)
     );
-    let expected = ChunkGenerator::try_new(42, false)
-        .unwrap()
-        .generate(key(0))
-        .unwrap();
+    let expected = ChunkGenerator::try_new(
+        domain::WorldGenSettings::with_defaults(42),
+        domain::ChunkPos::new(0, 0),
+        false,
+    )
+    .unwrap()
+    .generate(key(0))
+    .unwrap();
     assert_eq!(materialized(&state, key(0)), expected);
 }
 #[test]

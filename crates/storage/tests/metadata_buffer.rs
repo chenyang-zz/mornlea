@@ -1,3 +1,4 @@
+use domain::{WorldGenSettings, WorldPreset};
 use storage::{
     Metadata, MetadataChunkPos, StorageError, decode_world_metadata, encode_world_metadata,
     encode_world_metadata_into, world_metadata_encoded_len,
@@ -5,7 +6,7 @@ use storage::{
 
 fn base_metadata() -> Metadata {
     Metadata {
-        seed: 1,
+        generation: WorldGenSettings::with_defaults(1),
         spawn_dimension: 0,
         spawn_anchor: MetadataChunkPos { x: 0, z: 0 },
         world_time_ticks: 0,
@@ -56,8 +57,40 @@ fn day_phase_offset_max_is_preserved() {
 #[test]
 fn signed_seed_boundary_is_preserved() {
     let mut metadata = base_metadata();
-    metadata.seed = i64::MIN;
+    metadata.generation.seed = i64::MIN;
     round_trip_preserves_bytes(&metadata);
+}
+
+#[test]
+fn flat_generation_settings_round_trip_and_reject_invalid_bytes() {
+    let mut metadata = base_metadata();
+    metadata.generation = WorldGenSettings {
+        seed: -987_654,
+        preset: WorldPreset::Flat,
+        generate_structures: false,
+        bonus_chest: true,
+    };
+    round_trip_preserves_bytes(&metadata);
+    let encoded = encode_world_metadata(&metadata).expect("encode");
+    assert_eq!(&encoded[70..73], &[1, 0, 1]);
+
+    for (offset, bad) in [(70, 2u8), (71, 2u8), (72, 255u8)] {
+        let mut tampered = encoded.clone();
+        tampered[offset] = bad;
+        let end = tampered.len() - 4;
+        let mut crc = 0xFFFF_FFFFu32;
+        for &byte in &tampered[..end] {
+            crc ^= u32::from(byte);
+            for _ in 0..8 {
+                crc = (crc >> 1) ^ if crc & 1 != 0 { 0x82F6_3B78 } else { 0 };
+            }
+        }
+        tampered[end..].copy_from_slice(&(!crc).to_le_bytes());
+        assert!(matches!(
+            decode_world_metadata(&tampered),
+            Err(StorageError::Corrupt { .. })
+        ));
+    }
 }
 
 #[test]
@@ -96,7 +129,7 @@ fn difficulty_three_is_rejected_on_encode() {
 fn buffer_canaries_at_exact_record_length() {
     let metadata = base_metadata();
     let n = world_metadata_encoded_len(&metadata).expect("length");
-    assert_eq!(n, 74);
+    assert_eq!(n, 77);
     let expected = encode_world_metadata(&metadata).expect("encode");
 
     let mut short = vec![0xA5; n - 1];
