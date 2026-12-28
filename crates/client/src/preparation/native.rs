@@ -189,9 +189,22 @@ mod tests {
         stone.opaque = false;
         stone.model = MeshModel::StandingTorch;
         stone.material = [31; 6];
-        let registry = MeshRegistry::try_new(
+        let ranges: Vec<(u32, u8)> = (0..registry.entries().len())
+            .scan(0u32, |offset, row| {
+                let len = registry.sub_boxes(row as u16).len();
+                let start = *offset;
+                *offset += len as u32;
+                Some((start, len as u8))
+            })
+            .collect();
+        let sub_boxes: Vec<_> = (0..registry.entries().len())
+            .flat_map(|row| registry.sub_boxes(row as u16).iter().copied())
+            .collect();
+        let registry = MeshRegistry::try_new_with_boxes(
             &entries,
             registry.visibility(),
+            &sub_boxes,
+            &ranges,
             registry.air(),
             registry.barrier(),
         )

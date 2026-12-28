@@ -23,7 +23,7 @@ fn mesh_registry_matches_world_optics_and_visibility_rules() {
     use engine::native::contracts::MeshModel;
 
     const WORDS_PER_ROW: usize = (BLOCK_ID_MAX as usize).div_ceil(64);
-    assert_eq!(WORDS_PER_ROW, 5);
+    assert_eq!(WORDS_PER_ROW, 10);
 
     let registry = mesh_registry().unwrap();
     assert_eq!(registry.entries().len(), usize::from(BLOCK_ID_MAX));

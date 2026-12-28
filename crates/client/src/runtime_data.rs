@@ -12,6 +12,16 @@ pub(crate) fn mesh_registry() -> Result<Arc<MeshRegistry>, ClientError> {
     mesh_registry::build_mesh_registry()
 }
 
+pub(crate) fn block_collision_boxes(
+    block: u16,
+) -> Result<engine::native::contracts::collision::CellBoxes<'static>, ClientError> {
+    if block >= BLOCK_ID_MAX {
+        return Err(ClientError::InvalidInput);
+    }
+    Ok(world::block_collision_boxes(block))
+}
+
+#[cfg(test)]
 pub(crate) fn block_collision_box(block: u16) -> Result<Option<CollisionBox>, ClientError> {
     if block >= BLOCK_ID_MAX {
         return Err(ClientError::InvalidInput);

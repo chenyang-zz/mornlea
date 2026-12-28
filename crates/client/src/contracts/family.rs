@@ -268,6 +268,18 @@ pub fn registered_label(block: u16) -> Option<&'static str> {
         BlockId::RedMushroom => "红色蘑菇",
         BlockId::Pumpkin => "南瓜",
         BlockId::Melon => "西瓜",
+        BlockId::OakStairs => "橡木楼梯",
+        BlockId::CobblestoneStairs => "圆石楼梯",
+        BlockId::OakSlab => "橡木台阶",
+        BlockId::CobblestoneSlab => "圆石台阶",
+        BlockId::OakFence => "橡木栅栏",
+        BlockId::OakFenceGate => "橡木栅栏门",
+        BlockId::OakTrapdoor => "橡木活板门",
+        BlockId::Ladder => "梯子",
+        BlockId::CobblestoneWall => "圆石墙",
+        BlockId::GlassPane => "玻璃板",
+        BlockId::IronBars => "铁栏杆",
+        BlockId::WhiteCarpet => "白色地毯",
         _ => return None,
     })
 }
