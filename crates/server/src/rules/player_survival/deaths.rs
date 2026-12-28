@@ -124,6 +124,7 @@ pub(super) fn regen_starvation(
         };
         let ambient = crate::rules::environment::ambient_temperature_in_biome(
             environment,
+            record.dimension,
             position[1],
             biome,
         );

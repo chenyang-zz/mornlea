@@ -70,15 +70,17 @@ pub fn scan_spawn_column(
             field: "eye_height",
         });
     }
+    let height = dimension.facts().height();
+    let top = height.logical_cap_y() - 1;
     let start = match world.ready_column_height(dimension, column.x, column.z) {
-        None => 319,
+        None => top,
         Some(-65) => {
             return Ok(ColumnSpawn {
                 ready: true,
                 site: None,
             });
         }
-        Some(height @ -64..=319) => height,
+        Some(height @ -64..=319) => height.min(top),
         Some(_) => {
             return Err(ServerError::Internal {
                 invariant: "actor placement height",
@@ -86,7 +88,7 @@ pub fn scan_spawn_column(
         }
     };
     let mut best: Option<SpawnSite> = None;
-    for y in (-64..=start).rev() {
+    for y in (height.min_y()..=start).rev() {
         let Some(block) = world.block_at(dimension, BlockPos::new(column.x, y, column.z)) else {
             return Ok(ColumnSpawn {
                 ready: false,
@@ -98,7 +100,7 @@ pub fn scan_spawn_column(
         };
         let top = local.maximum[1] as f32;
         let position = [column.x as f32 + 0.5, y as f32 + top, column.z as f32 + 0.5];
-        if !fits_world_height(position) {
+        if !fits_world_height(dimension, position) {
             continue;
         }
         let space = body_space(world, dimension, position)?;

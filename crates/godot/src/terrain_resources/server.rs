@@ -116,4 +116,14 @@ impl RenderBackend for ServerRenderBackend {
             pass.set_daylight(daylight);
         }
     }
+
+    fn set_sky_light_floor(&self, sky_light_floor: f32) {
+        if !Self::on_main_thread() {
+            godot_error!("[mornlea-terrain] refusing off-main-thread sky light update");
+            return;
+        }
+        if let Some(pass) = &self.software {
+            pass.set_sky_light_floor(sky_light_floor);
+        }
+    }
 }

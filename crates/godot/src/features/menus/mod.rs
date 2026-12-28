@@ -376,8 +376,8 @@ impl MornleaMenusFeature {
                             WorldUiView::Survival(survival) => {
                                 self.death.on_survival_health(survival.health());
                             }
-                            WorldUiView::Environment(world) => {
-                                self.debug.world = Some(*world);
+                            WorldUiView::Environment(environment) => {
+                                self.debug.world = Some(environment.world());
                             }
                             WorldUiView::Prompt(prompt) => {
                                 if self.hud.set_prompt(prompt.as_ref()) {

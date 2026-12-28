@@ -593,6 +593,7 @@ fn terrain_resources_set_daylight_forwards_to_backend() {
 
     struct DaylightBackend {
         levels: Rc<RefCell<Vec<f32>>>,
+        sky_floors: Rc<RefCell<Vec<f32>>>,
     }
 
     impl RenderBackend for DaylightBackend {
@@ -623,12 +624,18 @@ fn terrain_resources_set_daylight_forwards_to_backend() {
         fn set_daylight(&self, daylight: f32) {
             self.levels.borrow_mut().push(daylight);
         }
+
+        fn set_sky_light_floor(&self, sky_light_floor: f32) {
+            self.sky_floors.borrow_mut().push(sky_light_floor);
+        }
     }
 
     let levels = Rc::new(RefCell::new(Vec::new()));
+    let sky_floors = Rc::new(RefCell::new(Vec::new()));
     let renderer = TerrainRenderer::new(
         Box::new(DaylightBackend {
             levels: Rc::clone(&levels),
+            sky_floors: Rc::clone(&sky_floors),
         }),
         SCRIPT_SCENARIO,
         TerrainMaterials {
@@ -641,7 +648,10 @@ fn terrain_resources_set_daylight_forwards_to_backend() {
     renderer.set_daylight(1.0);
     renderer.set_daylight(0.325);
     renderer.set_daylight(0.08);
+    renderer.set_sky_light_floor(4.0 / 15.0);
+    renderer.set_sky_light_floor(0.0);
     assert_eq!(*levels.borrow(), vec![1.0, 0.325, 0.08]);
+    assert_eq!(*sky_floors.borrow(), vec![4.0 / 15.0, 0.0]);
 }
 
 #[test]

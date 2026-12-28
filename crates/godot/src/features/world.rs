@@ -32,6 +32,7 @@ const SHADER_REQUIRED_TOKENS: &[&str] = &[
     "shader_type spatial",
     "sampler2DArray atlas",
     "uniform float daylight",
+    "uniform float sky_light_floor",
     "filter_nearest_mipmap",
     "repeat_enable",
     "cull_disabled",
@@ -202,12 +203,12 @@ impl INode for MornleaWorldFeature {
         let thunder_flash = self.weather.step(dt);
         self.particles.step(dt);
         if let Some(environment) = self.environment.as_mut() {
-            let daylight = {
+            let (daylight, sky_light_floor) = {
                 let mut env = environment.bind_mut();
                 env.set_thunder_flash(thunder_flash);
-                env.current_daylight()
+                (env.current_daylight(), env.current_sky_light_floor())
             };
-            self.push_daylight(daylight);
+            self.push_lighting(daylight, sky_light_floor);
         }
     }
 }
@@ -294,7 +295,7 @@ impl MornleaWorldFeature {
         }
         self.epoch = epoch;
         self.active = true;
-        let daylight = if let Some(environment) = self.environment.as_mut() {
+        let lighting = if let Some(environment) = self.environment.as_mut() {
             let mut env = environment.bind_mut();
             if let Err(err) = env.activate() {
                 drop(env);
@@ -302,7 +303,7 @@ impl MornleaWorldFeature {
                 bridge.bind_mut().detach_terrain_typed();
                 return Err(err.to_string());
             }
-            Some(env.current_daylight())
+            Some((env.current_daylight(), env.current_sky_light_floor()))
         } else {
             None
         };
@@ -310,8 +311,8 @@ impl MornleaWorldFeature {
         self.weather.mount(&mut base);
         self.particles.mount(&mut base);
         self.terrain_lod.mount(&mut base);
-        if let Some(daylight) = daylight {
-            self.push_daylight(daylight);
+        if let Some((daylight, sky_light_floor)) = lighting {
+            self.push_lighting(daylight, sky_light_floor);
         }
         Ok(())
     }
@@ -322,12 +323,12 @@ impl MornleaWorldFeature {
         self.particles.reset();
         self.terrain_lod.reset();
         if let Some(environment) = self.environment.as_mut() {
-            let daylight = {
+            let (daylight, sky_light_floor) = {
                 let mut env = environment.bind_mut();
                 env.reset();
-                env.current_daylight()
+                (env.current_daylight(), env.current_sky_light_floor())
             };
-            self.push_daylight(daylight);
+            self.push_lighting(daylight, sky_light_floor);
         }
     }
 
@@ -357,23 +358,30 @@ impl MornleaWorldFeature {
         let Some(environment) = self.environment.as_mut() else {
             return Err("the environment presentation is missing".to_string());
         };
-        let daylight = {
+        let (daylight, sky_light_floor) = {
             let mut env = environment.bind_mut();
             env.apply_frame(frame);
-            env.current_daylight()
+            (env.current_daylight(), env.current_sky_light_floor())
         };
         self.weather.apply_frame(frame);
         self.particles.apply_frame(frame);
-        self.push_daylight(daylight);
+        self.push_lighting(daylight, sky_light_floor);
         self.terrain_lod
             .apply_frame(frame, self.bridge.as_ref(), Some((token, epoch)));
         Ok(())
     }
 
-    fn push_daylight(&mut self, daylight: f32) {
-        self.terrain_lod.set_daylight(daylight);
+    fn push_lighting(&mut self, daylight: f32, sky_light_floor: f32) {
+        // Far LOD has no per-block sky light; enclosed dimensions keep their sky light level as its daylight.
+        self.terrain_lod.set_daylight(if sky_light_floor > 0.0 {
+            sky_light_floor
+        } else {
+            daylight
+        });
         if let Some(bridge) = self.bridge.as_ref() {
-            bridge.bind().set_terrain_daylight_typed(daylight);
+            let bridge = bridge.bind();
+            bridge.set_terrain_daylight_typed(daylight);
+            bridge.set_terrain_sky_light_floor_typed(sky_light_floor);
         }
     }
 }

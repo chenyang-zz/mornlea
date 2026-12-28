@@ -71,6 +71,10 @@ impl TerrainRenderer {
         self.backend.set_daylight(daylight);
     }
 
+    pub(crate) fn set_sky_light_floor(&self, sky_light_floor: f32) {
+        self.backend.set_sky_light_floor(sky_light_floor);
+    }
+
     #[cfg(test)]
     pub(crate) fn sections_in_dimension(&self, dimension: u32) -> Vec<SectionCoord> {
         self.sections_in_dimension_iter(dimension).collect()

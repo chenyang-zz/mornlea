@@ -1,7 +1,8 @@
+use crate::dimension::Dimension;
 use crate::identity::{DomainError, ProjectileId};
 use crate::items::ItemStack;
 use crate::locations::DropId;
-use crate::values::{Dimension, FiniteVec3};
+use crate::values::FiniteVec3;
 
 const MAX_CHUNK_BLOCK_INDEX: u32 = 98_304;
 

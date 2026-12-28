@@ -1,11 +1,11 @@
 use crate::biomes::BiomeSection;
+use crate::dimension::Dimension;
 use crate::identity::DomainError;
 use crate::locations::{BlockPos, ChunkPos};
 use crate::sections::{
     MAX_Y, MIN_Y, PalettedSection, SECTIONS_PER_CHUNK, chunk_block_index, chunk_of,
     registered_block,
 };
-use crate::values::Dimension;
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct ChunkSnapshotParts {

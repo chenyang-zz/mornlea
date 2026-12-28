@@ -7,6 +7,7 @@ fn view() -> Camera {
         view: [[0.; 4]; 3],
         projection: [[0.; 4]; 4],
         daylight: 1.,
+        sky_light_floor: 0.,
     }
 }
 

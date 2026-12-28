@@ -111,7 +111,9 @@ pub fn validate_restore(
         ready: true,
         on_ground: false,
     };
-    if geometry(candidate.position).is_err() || !fits_world_height(candidate.position) {
+    if geometry(candidate.position).is_err()
+        || !fits_world_height(candidate.dimension, candidate.position)
+    {
         return Ok(ordinary_invalid);
     }
     for key in candidate_chunks(candidate)? {
@@ -301,9 +303,10 @@ fn invalid_geometry() -> ServerError {
     }
 }
 
-pub(crate) fn fits_world_height(position: [f32; 3]) -> bool {
+pub(crate) fn fits_world_height(dimension: Dimension, position: [f32; 3]) -> bool {
+    let height = dimension.facts().height();
     let b = bounds(position);
-    b.minimum[1] >= -64.0 && b.maximum[1] <= 320.0
+    b.minimum[1] >= height.min_y() as f32 && b.maximum[1] <= height.logical_cap_y() as f32
 }
 
 fn bounds(position: [f32; 3]) -> Aabb {

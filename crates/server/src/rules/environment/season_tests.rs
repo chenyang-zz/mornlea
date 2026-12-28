@@ -47,42 +47,77 @@ fn ambient_temperature_in_biome_applies_offsets_and_dry_rain_immunity() {
         difficulty: 0,
         tunables: crate::core::contracts::RuleTunables::source_defaults(),
     };
-    assert_eq!(ambient_temperature(&env, 64.0), 11);
+    assert_eq!(ambient_temperature(&env, Dimension::OVERWORLD, 64.0), 11);
     assert_eq!(
-        ambient_temperature_in_biome(&env, 64.0, Some(domain::BiomeId::PLAINS)),
+        ambient_temperature_in_biome(
+            &env,
+            Dimension::OVERWORLD,
+            64.0,
+            Some(domain::BiomeId::PLAINS)
+        ),
         11
     );
     assert_eq!(
-        ambient_temperature_in_biome(&env, 64.0, Some(domain::BiomeId::SNOWY_PLAINS)),
+        ambient_temperature_in_biome(
+            &env,
+            Dimension::OVERWORLD,
+            64.0,
+            Some(domain::BiomeId::SNOWY_PLAINS)
+        ),
         -7
     );
     assert_eq!(
-        ambient_temperature_in_biome(&env, 64.0, Some(domain::BiomeId::DESERT)),
+        ambient_temperature_in_biome(
+            &env,
+            Dimension::OVERWORLD,
+            64.0,
+            Some(domain::BiomeId::DESERT)
+        ),
         27
     );
 
     env.weather = Weather::Rain;
-    assert_eq!(ambient_temperature(&env, 64.0), 7);
+    assert_eq!(ambient_temperature(&env, Dimension::OVERWORLD, 64.0), 7);
     assert_eq!(
-        ambient_temperature_in_biome(&env, 64.0, Some(domain::BiomeId::PLAINS)),
+        ambient_temperature_in_biome(
+            &env,
+            Dimension::OVERWORLD,
+            64.0,
+            Some(domain::BiomeId::PLAINS)
+        ),
         7
     );
     assert_eq!(
-        ambient_temperature_in_biome(&env, 64.0, Some(domain::BiomeId::SNOWY_PLAINS)),
+        ambient_temperature_in_biome(
+            &env,
+            Dimension::OVERWORLD,
+            64.0,
+            Some(domain::BiomeId::SNOWY_PLAINS)
+        ),
         -11
     );
     assert_eq!(
-        ambient_temperature_in_biome(&env, 64.0, Some(domain::BiomeId::DESERT)),
+        ambient_temperature_in_biome(
+            &env,
+            Dimension::OVERWORLD,
+            64.0,
+            Some(domain::BiomeId::DESERT)
+        ),
         27
     );
     assert_eq!(
-        ambient_temperature_in_biome(&env, 64.0, Some(domain::BiomeId::DEPTHS)),
+        ambient_temperature_in_biome(&env, Dimension::DEPTHS, 64.0, Some(domain::BiomeId::DEPTHS)),
         19
     );
 
     env.weather = Weather::Thunder;
     assert_eq!(
-        ambient_temperature_in_biome(&env, 64.0, Some(domain::BiomeId::DESERT)),
+        ambient_temperature_in_biome(
+            &env,
+            Dimension::OVERWORLD,
+            64.0,
+            Some(domain::BiomeId::DESERT)
+        ),
         27
     );
 }

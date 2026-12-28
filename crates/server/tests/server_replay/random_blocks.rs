@@ -323,6 +323,35 @@ fn snow_holds_inside_temperature_band() {
 }
 
 #[test]
+fn cold_rain_snow_accumulates_in_overworld_but_not_depths() {
+    let tick = 2;
+    let ground = sampled_position(tick, 8, 1);
+    let layer = BlockPos::new(ground.x(), ground.y() + 1, ground.z());
+    let depths_key = ChunkKey {
+        dimension: Dimension::DEPTHS,
+        pos: ChunkPos::new(0, 0),
+    };
+    let depths_ground = sampled_at_key(tick, depths_key, 8, 1);
+    let depths_layer = BlockPos::new(depths_ground.x(), depths_ground.y() + 1, depths_ground.z());
+    let mut cold = environment(tick, 1);
+    cold.weather = Weather::Rain;
+    cold.season_offset = 216_000;
+    cold.world_time = 6_000;
+
+    let mut state = authority();
+    let mut ctx = TickContext::harness(&mut state, TickBudget::full());
+    ctx.preload_ready_chunk(ReadyChunk::try_new(key(), 1, 1, chunk(&[(ground, 4)])).unwrap());
+    ctx.preload_ready_chunk(
+        ReadyChunk::try_new(depths_key, 1, 1, chunk(&[(depths_ground, 4)])).unwrap(),
+    );
+    ctx.stage(RuleEffect::Environment(cold)).unwrap();
+    let report = random_blocks::advance(&mut ctx, &[key(), depths_key]).unwrap();
+    assert_eq!(ctx.read().block(Dimension::OVERWORLD, layer), Some(85));
+    assert_eq!(ctx.read().block(Dimension::DEPTHS, depths_layer), Some(0));
+    assert_eq!(report.applied, 1);
+}
+
+#[test]
 fn repeated_sample_reads_new_layer_and_height() {
     let (tick, ground) = (0..128)
         .find_map(|tick| {

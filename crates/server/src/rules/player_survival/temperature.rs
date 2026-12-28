@@ -385,11 +385,27 @@ mod tests {
     }
 
     #[test]
+    fn rain_cools_overworld_but_not_depths() {
+        let clear = env_at(0, 0);
+        let mut rain = clear.clone();
+        rain.weather = Weather::Rain;
+        let clear_temp = ambient_temperature(&clear, Dimension::OVERWORLD, 64.0);
+        let rain_overworld = ambient_temperature(&rain, Dimension::OVERWORLD, 64.0);
+        let clear_depths = ambient_temperature(&clear, Dimension::DEPTHS, 64.0);
+        let rain_depths = ambient_temperature(&rain, Dimension::DEPTHS, 64.0);
+        assert_eq!(
+            (rain_overworld, clear_depths, rain_depths),
+            (clear_temp - 4, clear_temp, clear_temp)
+        );
+    }
+
+    #[test]
     fn survival_tick_freezes_damages_protects_with_heat_or_armor_and_resets_on_death() {
         let winter = env_at(216_000, 0);
         let alpine = env_at(0, 0);
-        assert_eq!(ambient_temperature(&winter, 64.0), -13);
-        assert_eq!(ambient_temperature(&alpine, 84.0), -19);
+        let winter_c = ambient_temperature(&winter, Dimension::OVERWORLD, 64.0);
+        let alpine_c = ambient_temperature(&alpine, Dimension::OVERWORLD, 84.0);
+        assert_eq!((winter_c, alpine_c), (-13, -19));
 
         let mut state = authority();
         for _ in 0..40 {

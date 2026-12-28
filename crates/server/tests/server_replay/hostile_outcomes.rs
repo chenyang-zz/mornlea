@@ -992,13 +992,20 @@ fn open_doors_pass_melee_ray() {
     environment(&mut ctx);
     stage_player(&mut ctx, attacker, 1, [0.5, 1.0, 0.5], true);
     stage_player(&mut ctx, victim, 2, [0.5, 1.0, -2.0], false);
+    let open_door_upper = domain::BlockState::door(
+        domain::HorizontalFacing::South,
+        domain::DoorHalf::Upper,
+        domain::DoorHinge::Left,
+        true,
+    )
+    .id();
     for z in -4..=2 {
         let pos = BlockPos::new(0, 2, z);
         let key = ChunkKey {
             dimension: Dimension::OVERWORLD,
             pos: ChunkPos::new(0, z.div_euclid(16)),
         };
-        let block = if z == -1 { 70 } else { 0 };
+        let block = if z == -1 { open_door_upper } else { 0 };
         ctx.preload_block(BlockObservation::try_new(key, 1, 1, pos, block).unwrap());
     }
     ctx.preload_block(

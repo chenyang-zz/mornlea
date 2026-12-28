@@ -6,16 +6,17 @@ use client::prediction::PlayerProjectionState;
 use client::presentation::frame::WorldUiRecord;
 use client::presentation::world_ui::environment::project_environment;
 use client::presentation::{
-    AcceptedObservation, AudioProjectionState, DiagnosticProjectionState, ErrorClassCounters,
-    LifecycleProjectionState, MovementIntent, OrderedRecord, Pose, ProducerIdentity,
-    ProjectionOrder, ProjectionView, QueueCounters, StableRecordKey, WorldTopic, WorldUiView,
+    AcceptedObservation, AudioProjectionState, DiagnosticProjectionState, EnvironmentView,
+    ErrorClassCounters, LifecycleProjectionState, MovementIntent, OrderedRecord, Pose,
+    ProducerIdentity, ProjectionOrder, ProjectionView, QueueCounters, StableRecordKey, WorldTopic,
+    WorldUiView,
 };
 use client::session::ConfirmedMirror;
 use client::session::mirror::MirrorProvider;
 use domain::{
     ChunkPos, ContainerClosed, ContainerKind, ContainerRef, Dimension, DomainError, Event,
-    FiniteVec3, LookAngles, MiningState, MotionState, MotionStateParts, PlayerState,
-    PlayerStateParts, Season, SurvivalState, SurvivalStateParts, Weather, WorldState,
+    FiniteVec3, FogType, LookAngles, MiningState, MotionState, MotionStateParts, PlayerState,
+    PlayerStateParts, Season, Skybox, SurvivalState, SurvivalStateParts, Weather, WorldState,
     WorldStateParts,
 };
 use protocol::{KeepAlive, ServerPacket};
@@ -59,10 +60,14 @@ fn player_event(tick: u64, world: WorldState) -> Event {
 }
 
 fn player_event_at(tick: u64, world: WorldState, reset: bool) -> Event {
+    player_event_in(Dimension::OVERWORLD, tick, world, reset)
+}
+
+fn player_event_in(dimension: Dimension, tick: u64, world: WorldState, reset: bool) -> Event {
     Event::PlayerState(PlayerState::new(PlayerStateParts {
         server_tick: tick,
         last_input_sequence: 0,
-        dimension: Dimension::OVERWORLD,
+        dimension,
         motion: MotionState::new(MotionStateParts {
             position: FiniteVec3::try_new([0.0, 64.0, 0.0]).expect("finite fixture position"),
             velocity: FiniteVec3::try_new([0.0, 0.0, 0.0]).expect("finite fixture velocity"),
@@ -183,7 +188,7 @@ fn view_fixture() -> ViewFixture {
     )
 }
 
-fn environment_view(entry: &OrderedRecord<WorldUiRecord>) -> WorldState {
+fn environment_view(entry: &OrderedRecord<WorldUiRecord>) -> EnvironmentView {
     match entry.record().view() {
         WorldUiView::Environment(state) => *state,
         other => panic!("environment record carries a foreign view tag: {other:?}"),
@@ -227,25 +232,33 @@ fn boundary_values_project_exactly() {
 
     let entry = &records[0];
     let projected = environment_view(entry);
-    assert_eq!(projected, boundary, "the complete published scalars");
     assert_eq!(
-        projected.day_phase_offset(),
+        projected,
+        EnvironmentView::new(Dimension::OVERWORLD, boundary),
+        "the complete published scalars and dimension"
+    );
+    assert_eq!(
+        projected.world().day_phase_offset(),
         23_999,
         "the last in-cycle offset"
     );
-    assert_eq!(projected.world_time_ticks(), 48_000);
+    assert_eq!(projected.world().world_time_ticks(), 48_000);
     assert_eq!(
-        projected.weather(),
+        projected.world().weather(),
         Weather::Thunder,
         "the highest weather kind"
     );
     assert_eq!(
-        projected.season(),
+        projected.world().season(),
         Season::Winter,
         "the highest season kind"
     );
-    assert_eq!(projected.season_progress(), 255, "the full-range progress");
-    assert_eq!(projected.temperature(), -40);
+    assert_eq!(
+        projected.world().season_progress(),
+        255,
+        "the full-range progress"
+    );
+    assert_eq!(projected.world().temperature(), -40);
     assert_eq!(entry.record().header().operation(), FamilyOperation::Upsert);
     assert_eq!(
         entry.record().header().source_tick(),
@@ -299,11 +312,20 @@ fn domain_bounds_admit_extremes_and_reject_plus_one() {
     let fixture = view_fixture();
     let records = project_environment(&fixture.view_of(&provider)).expect("the extremes project");
     assert_eq!(records.len(), 2);
-    assert_eq!(environment_view(&records[0]), zero_offset);
-    assert_eq!(environment_view(&records[0]).temperature(), i8::MIN);
-    assert_eq!(environment_view(&records[1]), hottest);
-    assert_eq!(environment_view(&records[1]).temperature(), i8::MAX);
-    assert_eq!(environment_view(&records[1]).world_time_ticks(), u64::MAX);
+    assert_eq!(
+        environment_view(&records[0]),
+        EnvironmentView::new(Dimension::OVERWORLD, zero_offset)
+    );
+    assert_eq!(environment_view(&records[0]).world().temperature(), i8::MIN);
+    assert_eq!(
+        environment_view(&records[1]),
+        EnvironmentView::new(Dimension::OVERWORLD, hottest)
+    );
+    assert_eq!(environment_view(&records[1]).world().temperature(), i8::MAX);
+    assert_eq!(
+        environment_view(&records[1]).world().world_time_ticks(),
+        u64::MAX
+    );
 }
 
 #[test]
@@ -321,24 +343,38 @@ fn restore_returns_exact_prior_values_never_defaults() {
 
     let restored = environment_view(&records[2]);
     assert_eq!(
-        restored, prior,
+        restored,
+        EnvironmentView::new(Dimension::OVERWORLD, prior),
         "a restore returns the exact prior values, never defaults"
     );
     assert_ne!(
         restored,
-        WorldState::try_new(WorldStateParts {
-            day_phase_offset: 0,
-            world_time_ticks: 0,
-            weather: Weather::Clear,
-            season: Season::Spring,
-            season_progress: 0,
-            temperature: 0,
-        })
-        .expect("the zero world state")
+        EnvironmentView::new(
+            Dimension::OVERWORLD,
+            WorldState::try_new(WorldStateParts {
+                day_phase_offset: 0,
+                world_time_ticks: 0,
+                weather: Weather::Clear,
+                season: Season::Spring,
+                season_progress: 0,
+                temperature: 0,
+            })
+            .expect("the zero world state")
+        )
     );
-    assert_ne!(restored, changed, "the displaced values do not survive");
-    assert_eq!(environment_view(&records[0]), prior);
-    assert_eq!(environment_view(&records[1]), changed);
+    assert_ne!(
+        restored,
+        EnvironmentView::new(Dimension::OVERWORLD, changed),
+        "the displaced values do not survive"
+    );
+    assert_eq!(
+        environment_view(&records[0]),
+        EnvironmentView::new(Dimension::OVERWORLD, prior)
+    );
+    assert_eq!(
+        environment_view(&records[1]),
+        EnvironmentView::new(Dimension::OVERWORLD, changed)
+    );
     assert!(records[0].order() < records[1].order());
     assert!(records[1].order() < records[2].order());
     for entry in &records {
@@ -383,8 +419,14 @@ fn optional_source_tick_preserved_verbatim() {
         "the legal zero tick is preserved, not dropped or shifted"
     );
     assert_eq!(records[1].record().header().source_tick(), Some(0));
-    assert_eq!(environment_view(&records[0]), morning);
-    assert_eq!(environment_view(&records[1]), evening);
+    assert_eq!(
+        environment_view(&records[0]),
+        EnvironmentView::new(Dimension::OVERWORLD, morning)
+    );
+    assert_eq!(
+        environment_view(&records[1]),
+        EnvironmentView::new(Dimension::OVERWORLD, evening)
+    );
     assert!(
         records[0].order() < records[1].order(),
         "equal ticks never decide order; the observation keys alone do"
@@ -548,4 +590,71 @@ fn other_kinds_are_ignored_and_non_event_rejects_whole() {
         Err(ClientError::InvalidInput),
         "a packet that is not an event publication rejects without a partial prefix"
     );
+}
+
+#[test]
+fn environment_view_tracks_dimension_transitions_and_derived_facts() {
+    let overworld_world = world_state(1_000, 20_000, Weather::Clear, Season::Spring, 10, 5);
+    let depths_world = world_state(13_000, 20_001, Weather::Rain, Season::Autumn, 200, -10);
+    let returned_world = world_state(6_000, 20_002, Weather::Clear, Season::Summer, 40, 22);
+    let mut provider = admitted_mirror(EPOCH);
+    for (tick, dimension, world) in [
+        (10, Dimension::OVERWORLD, overworld_world),
+        (11, Dimension::DEPTHS, depths_world),
+        (12, Dimension::OVERWORLD, returned_world),
+    ] {
+        commit(
+            &mut provider,
+            player_event_in(dimension, tick, world, false),
+        );
+    }
+
+    let fixture = view_fixture();
+    let records = project_environment(&fixture.view_of(&provider)).expect("three records project");
+    assert_eq!(records.len(), 3);
+    let expected = [
+        (
+            Dimension::OVERWORLD,
+            overworld_world,
+            Skybox::Overworld,
+            FogType::Atmospheric,
+        ),
+        (
+            Dimension::DEPTHS,
+            depths_world,
+            Skybox::None,
+            FogType::Enclosed,
+        ),
+        (
+            Dimension::OVERWORLD,
+            returned_world,
+            Skybox::Overworld,
+            FogType::Atmospheric,
+        ),
+    ];
+    for (entry, (dimension, world, skybox, fog_type)) in records.iter().zip(expected) {
+        let view = environment_view(entry);
+        assert_eq!(view, EnvironmentView::new(dimension, world));
+        assert_eq!(view.dimension(), dimension);
+        assert_eq!(view.world(), world);
+        let facts = view.facts();
+        assert_eq!(facts.skybox(), skybox);
+        assert_eq!(facts.fog_type(), fog_type);
+        assert_eq!(
+            facts.allows_precipitation(),
+            dimension == Dimension::OVERWORLD
+        );
+        assert_eq!(
+            facts.skylight().has_skylight(),
+            dimension == Dimension::OVERWORLD
+        );
+        assert_eq!(
+            facts.coordinate_scale(),
+            if dimension == Dimension::DEPTHS {
+                8.0
+            } else {
+                1.0
+            }
+        );
+    }
 }

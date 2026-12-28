@@ -57,6 +57,7 @@ pub(super) struct Camera {
     pub view: [[f32; 4]; 3],
     pub projection: [[f32; 4]; 4],
     pub daylight: f32,
+    pub sky_light_floor: f32,
 }
 
 #[derive(Default)]
@@ -194,6 +195,11 @@ fn render_to_bytes_with_threads(
     let day = gate * gate * (3.0 - 2.0 * gate);
     let ambient = 0.3 + 0.7 * day;
     let exposure = 0.5 + 0.5 * day;
+    let sky_light_floor = if camera.sky_light_floor.is_finite() {
+        camera.sky_light_floor.clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
     let view = camera.view.map(|row| row.map(f64::from));
     let projection = camera.projection.map(|row| row.map(f64::from));
     let vp = multiply_view_proj(&view, &projection);
@@ -232,7 +238,7 @@ fn render_to_bytes_with_threads(
         scratch.batch.sort_by(|a, b| a.0.total_cmp(&b.0));
         for &(_, index) in &scratch.batch {
             let quad = &surface.quads[index];
-            let sky = 0.08 + (level - 0.08) * (f32::from(quad.sky) / 15.0);
+            let sky = 0.08 + (level - 0.08) * (f32::from(quad.sky) / 15.0).max(sky_light_floor);
             let base = (sky * ambient).max(f32::from(quad.block) / 15.0) * exposure;
             let corners = quad.corners.map(|v| {
                 let [px, py, pz] = v.position.map(f64::from);

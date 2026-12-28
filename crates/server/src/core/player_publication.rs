@@ -86,6 +86,7 @@ pub(crate) fn project(
         season_progress: season_progress_at(environment.world_time, environment.season_offset),
         temperature: ambient_temperature_in_biome(
             environment,
+            actor.dimension,
             actor.motion.position().get()[1],
             biome,
         ),

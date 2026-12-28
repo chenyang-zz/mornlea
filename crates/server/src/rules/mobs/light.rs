@@ -64,6 +64,9 @@ pub(crate) fn can_see_sky(
     dimension: Dimension,
     pos: BlockPos,
 ) -> bool {
+    if !dimension.facts().skylight().has_skylight() {
+        return false;
+    }
     if pos.y() < WORLD_MIN_Y {
         return false;
     }
@@ -143,6 +146,9 @@ pub(crate) fn local_sky_light(
     center: BlockPos,
     scratch: &mut MobLightScratch,
 ) -> Result<u8, ServerError> {
+    if !dimension.facts().skylight().has_skylight() {
+        return Ok(0);
+    }
     let origin = window_origin(center)?;
     if can_see_sky(view, dimension, center) {
         return Ok(LIGHT_MAX_LEVEL);

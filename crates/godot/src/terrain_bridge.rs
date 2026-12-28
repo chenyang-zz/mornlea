@@ -89,6 +89,10 @@ impl BridgeTerrain {
         self.pipeline.stage.set_daylight(daylight);
     }
 
+    pub(crate) fn set_sky_light_floor(&self, sky_light_floor: f32) {
+        self.pipeline.stage.set_sky_light_floor(sky_light_floor);
+    }
+
     pub(crate) fn facts(&self) -> crate::terrain_budget::TerrainBudgetFacts {
         self.pipeline.stage.facts()
     }

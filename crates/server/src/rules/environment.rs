@@ -1,4 +1,4 @@
-use domain::{Season, Weather, WorldState, WorldStateParts};
+use domain::{Dimension, Season, Weather, WorldState, WorldStateParts};
 
 use crate::core::contracts::{
     EnvironmentState, PhaseReport, RuleCall, RuleEffect, RulePhase, ServerError,
@@ -199,11 +199,13 @@ pub(crate) fn climate_at_base(
     weather: Weather,
     y: f64,
     biome: Option<domain::BiomeId>,
+    dimension: Dimension,
 ) -> f32 {
     let precip_y = y.floor().clamp(f64::from(i32::MIN), f64::from(i32::MAX)) as i32;
-    let has_precip = biome.map_or(true, |b| {
-        world::biome_precipitation_at(b, precip_y) != world::BiomePrecipitation::None
-    });
+    let has_precip = dimension.facts().allows_precipitation()
+        && biome.map_or(true, |b| {
+            world::biome_precipitation_at(b, precip_y) != world::BiomePrecipitation::None
+        });
     let precipitation = if weather == Weather::Clear || !has_precip {
         0.0
     } else {
@@ -216,6 +218,7 @@ pub(crate) fn climate_at_base(
 
 pub(crate) fn ambient_temperature_in_biome(
     environment: &EnvironmentState,
+    dimension: Dimension,
     y: f32,
     biome: Option<domain::BiomeId>,
 ) -> i8 {
@@ -224,13 +227,18 @@ pub(crate) fn ambient_temperature_in_biome(
         environment.weather,
         f64::from(y),
         biome,
+        dimension,
     )
     .round() as i8
 }
 
 #[cfg(test)]
-pub(crate) fn ambient_temperature(environment: &EnvironmentState, y: f32) -> i8 {
-    ambient_temperature_in_biome(environment, y, None)
+pub(crate) fn ambient_temperature(
+    environment: &EnvironmentState,
+    dimension: Dimension,
+    y: f32,
+) -> i8 {
+    ambient_temperature_in_biome(environment, dimension, y, None)
 }
 
 #[cfg(test)]

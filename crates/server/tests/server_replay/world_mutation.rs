@@ -284,6 +284,20 @@ fn south_scene(
 
 #[test]
 fn door_pair_and_internal_toggle() {
+    let closed_upper = domain::BlockState::door(
+        domain::HorizontalFacing::North,
+        domain::DoorHalf::Upper,
+        domain::DoorHinge::Left,
+        false,
+    )
+    .id();
+    let open_upper = domain::BlockState::door(
+        domain::HorizontalFacing::North,
+        domain::DoorHalf::Upper,
+        domain::DoorHinge::Left,
+        true,
+    )
+    .id();
     let lower = BlockPos::new(0, 65, 1);
     let upper = BlockPos::new(0, 66, 1);
     let cells = [
@@ -451,7 +465,7 @@ fn door_pair_and_internal_toggle() {
         &[
             (BlockPos::new(0, 65, 0), AIR),
             (lower, DOOR_LOWER_NORTH_CLOSED),
-            (upper, DOOR_UPPER),
+            (upper, closed_upper),
             (BlockPos::new(0, 65, 2), STONE),
         ],
     );
@@ -520,9 +534,9 @@ fn door_pair_and_internal_toggle() {
     for (pos, block) in [
         (BlockPos::new(0, 66, 0), AIR),
         (front_lower, DOOR_LOWER_NORTH_OPEN),
-        (front_upper, DOOR_UPPER),
+        (front_upper, open_upper),
         (back_lower, DOOR_LOWER_NORTH_CLOSED),
-        (back_upper, DOOR_UPPER),
+        (back_upper, closed_upper),
     ] {
         context.preload_block(observation(pos, block));
     }
@@ -589,7 +603,7 @@ fn door_pair_and_internal_toggle() {
     for (pos, block) in [
         (BlockPos::new(0, 66, 0), AIR),
         (front_lower, DOOR_LOWER_NORTH_OPEN),
-        (front_upper, DOOR_UPPER),
+        (front_upper, open_upper),
     ] {
         context.preload_block(observation(pos, block));
     }

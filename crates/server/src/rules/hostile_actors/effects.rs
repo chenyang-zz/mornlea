@@ -86,13 +86,14 @@ pub(super) fn hostile_burn_distant(ctx: &mut TickContext<'_>) -> Result<PhaseRep
     );
     let daylight = is_daylight(phase);
     let thundering = environment.weather == Weather::Thunder;
-    let raining = environment.weather != Weather::Clear;
+    let weather_raining = environment.weather != Weather::Clear;
     let darken = sky_darken(phase, thundering);
 
     for entry in &mut entries {
         if entry.dead {
             continue;
         }
+        let raining = weather_raining && entry.dimension.facts().allows_precipitation();
         let profile = entry.profile();
         let previous = (
             entry.aux.fire_ticks,

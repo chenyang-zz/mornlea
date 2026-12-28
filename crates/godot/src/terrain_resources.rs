@@ -63,6 +63,8 @@ pub(crate) trait RenderBackend {
     fn free_rid(&self, rid: Rid);
 
     fn set_daylight(&self, _daylight: f32) {}
+
+    fn set_sky_light_floor(&self, _sky_light_floor: f32) {}
 }
 
 pub(crate) struct TerrainMaterialResources {

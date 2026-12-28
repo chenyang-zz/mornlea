@@ -1,6 +1,6 @@
 use ::client::presentation::WorldUiView;
 use ::client::presentation::frame::{FamilyRecords, PresentationFrame};
-use domain::{Season, Weather};
+use domain::{Dimension, Season, Weather};
 use godot::classes::base_material_3d::{Flags, ShadingMode, Transparency};
 use godot::classes::geometry_instance_3d::ShadowCastingSetting;
 use godot::classes::multi_mesh::TransformFormat;
@@ -28,7 +28,11 @@ pub(crate) fn classify_precipitation(
     weather: Weather,
     season: Season,
     temperature: i8,
+    dimension: Dimension,
 ) -> PrecipitationKind {
+    if !dimension.facts().allows_precipitation() {
+        return PrecipitationKind::None;
+    }
     match weather {
         Weather::Clear => PrecipitationKind::None,
         Weather::Rain | Weather::Thunder => {
@@ -98,9 +102,15 @@ impl WeatherSimulation {
         self.flash_intensity
     }
 
-    pub(crate) fn set_conditions(&mut self, weather: Weather, season: Season, temperature: i8) {
-        let next_kind = classify_precipitation(weather, season, temperature);
-        let next_thunder = weather == Weather::Thunder;
+    pub(crate) fn set_conditions(
+        &mut self,
+        weather: Weather,
+        season: Season,
+        temperature: i8,
+        dimension: Dimension,
+    ) {
+        let next_kind = classify_precipitation(weather, season, temperature, dimension);
+        let next_thunder = dimension.facts().allows_precipitation() && weather == Weather::Thunder;
         if next_kind != self.kind {
             self.kind = next_kind;
             self.reseed_around_camera();
@@ -345,11 +355,13 @@ impl WeatherRenderer {
             match family.records() {
                 FamilyRecords::WorldUi(records) => {
                     for record in records.iter().rev() {
-                        if let WorldUiView::Environment(state) = record.view() {
+                        if let WorldUiView::Environment(environment) = record.view() {
+                            let state = environment.world();
                             self.sim.set_conditions(
                                 state.weather(),
                                 state.season(),
                                 state.temperature(),
+                                environment.dimension(),
                             );
                             break;
                         }
