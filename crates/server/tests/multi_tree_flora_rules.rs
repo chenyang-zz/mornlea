@@ -328,7 +328,6 @@ fn multi_species_logs_leaves_shears_decay_and_sapling_growth() {
             .unwrap(),
         );
 
-        // Place species log sideways (+X face) and verify axis + drop.
         try_place_from(
             &mut ctx,
             session,
@@ -344,7 +343,6 @@ fn multi_species_logs_leaves_shears_decay_and_sapling_growth() {
             Some(BlockState::wood_log(species, Axis::X).id())
         );
 
-        // Place species leaves next to the trunk -> persistent=true, distance=1.
         try_place_from(
             &mut ctx,
             session,
@@ -360,7 +358,6 @@ fn multi_species_logs_leaves_shears_decay_and_sapling_growth() {
             Some(BlockState::wood_leaves(species, 1, true).unwrap().id())
         );
 
-        // Shearing species leaves drops the matching species leaves item and wears shears.
         mine_from(
             &mut ctx,
             session,
@@ -385,7 +382,6 @@ fn multi_species_logs_leaves_shears_decay_and_sapling_growth() {
             237
         );
 
-        // Removing both logs cascades natural leaf distance to 7 while preserving species BlockId.
         set_block(&mut ctx, trunk, AIR);
         set_block(&mut ctx, side_log, AIR);
         run_support(&mut ctx);
@@ -394,8 +390,6 @@ fn multi_species_logs_leaves_shears_decay_and_sapling_growth() {
             Some(BlockState::wood_leaves(species, 7, false).unwrap().id())
         );
 
-        // Random ticks decay natural distance-7 leaves into the matching species sapling,
-        // while leaving persistent distance-7 leaves intact.
         for tick in 2..400u64 {
             ctx.stage(RuleEffect::Environment(env(seed, tick, 64)))
                 .unwrap();
@@ -418,7 +412,6 @@ fn multi_species_logs_leaves_shears_decay_and_sapling_growth() {
         );
     }
 
-    // Verify cross-species log support: oak log supports birch leaves at distance 1.
     let mut state = authority(42);
     let mut ctx = TickContext::harness_full(&mut state);
     ctx.stage(RuleEffect::Environment(env(42, 1, 3))).unwrap();
@@ -448,7 +441,6 @@ fn multi_species_logs_leaves_shears_decay_and_sapling_growth() {
         )
     );
 
-    // Random-tick and bone-meal growth for all 4 new saplings + height bound (>305 refused).
     for (idx, species) in new_species.into_iter().enumerate() {
         let root = BlockPos::new(8, 2, 8);
         let mut state = authority(77);
@@ -535,7 +527,6 @@ fn multi_species_logs_leaves_shears_decay_and_sapling_growth() {
         assert!(found_leaves, "grown {species:?} tree must generate leaves");
     }
 
-    // Random-tick sapling growth for Birch at root Y <= 305 vs rejected at Y = 306.
     let mut state = authority(91);
     let mut ctx = TickContext::harness_full(&mut state);
     let rt_root = BlockPos::new(8, 2, 8);
@@ -626,7 +617,6 @@ fn wood_planks_tag_crafting_melon_crafting_and_eating() {
 
     let empty = ItemStack::default();
     let cases = [
-        // 4 species log -> 4 matching planks
         (
             [
                 stack(ITEM_BIRCH_LOG, 1),
@@ -683,7 +673,6 @@ fn wood_planks_tag_crafting_melon_crafting_and_eating() {
             ],
             stack(ITEM_ACACIA_PLANKS, 4),
         ),
-        // Mixed species planks -> sticks
         (
             [
                 stack(ITEM_BIRCH_PLANKS, 1),
@@ -698,7 +687,6 @@ fn wood_planks_tag_crafting_melon_crafting_and_eating() {
             ],
             stack(ITEM_STICK, 4),
         ),
-        // Mixed species planks -> workbench
         (
             [
                 stack(ITEM_BIRCH_PLANKS, 1),
@@ -713,7 +701,6 @@ fn wood_planks_tag_crafting_melon_crafting_and_eating() {
             ],
             stack(ITEM_WORKBENCH, 1),
         ),
-        // Mixed species planks -> chest
         (
             [
                 stack(ITEM_OAK_PLANKS, 1),
@@ -728,7 +715,6 @@ fn wood_planks_tag_crafting_melon_crafting_and_eating() {
             ],
             stack(ITEM_CHEST, 1),
         ),
-        // 9x melon slice -> melon
         ([stack(ITEM_MELON_SLICE, 1); 9], stack(ITEM_MELON, 1)),
     ];
 
@@ -756,7 +742,6 @@ fn wood_planks_tag_crafting_melon_crafting_and_eating() {
         );
     }
 
-    // Melon slice food properties and eating flow (+2 hunger, +1.2 saturation).
     let props = player_survival::food_properties(ITEM_MELON_SLICE).expect("melon slice food");
     assert_eq!(props.nutrition, 2);
     assert!((props.saturation - 1.2).abs() < 1.0e-6);
@@ -796,7 +781,6 @@ fn wood_planks_tag_crafting_melon_crafting_and_eating() {
     assert!((ctx.read().runtime(actor).unwrap().saturation - 1.2).abs() < 1.0e-5);
     assert_eq!(ctx.read().inventory(actor).unwrap().slots[0].count, 1);
 
-    // Melon slice is not placeable.
     let key = ChunkKey {
         dimension: Dimension::OVERWORLD,
         pos: ChunkPos::new(0, 0),
@@ -844,7 +828,6 @@ fn sugar_cane_water_placement_cascade_and_random_tick_growth() {
         .unwrap(),
     );
 
-    // Refuses dry sand, water target cell, and unobserved horizontal neighbor with no water.
     assert_eq!(
         try_place_from(
             &mut ctx,
@@ -881,7 +864,6 @@ fn sugar_cane_water_placement_cascade_and_random_tick_growth() {
         Err(RuleReject::Wire(RejectReason::ChunkNotReady))
     );
 
-    // Succeeds on sand adjacent to water, and stays intact while at least one water remains.
     let second_water = BlockPos::new(8, 1, 9);
     set_block(&mut ctx, second_water, WATER_SOURCE);
     try_place_from(
@@ -906,7 +888,6 @@ fn sugar_cane_water_placement_cascade_and_random_tick_growth() {
         "sugar cane survives while another adjacent water remains"
     );
 
-    // Random ticks advance age and grow sugar cane up to height 3, then cap there.
     let mut aged = false;
     for tick in 2..400u64 {
         ctx.stage(RuleEffect::Environment(env(12, tick, 64)))
@@ -949,7 +930,6 @@ fn sugar_cane_water_placement_cascade_and_random_tick_growth() {
             "new cane grows at age 0"
         );
     }
-    // Further ticks do not exceed height 3.
     set_block(
         &mut ctx,
         BlockPos::new(8, 4, 8),
@@ -966,7 +946,6 @@ fn sugar_cane_water_placement_cascade_and_random_tick_growth() {
         Some(AIR)
     );
 
-    // Removing the adjacent water breaks the entire 3-tall column and drops 3 sugar cane.
     set_block(&mut ctx, water_pos, AIR);
     run_support(&mut ctx);
     for y in 2..=4 {
@@ -1014,7 +993,6 @@ fn cactus_placement_cascade_growth_and_contact_damage_cooldown() {
         .unwrap(),
     );
 
-    // Cactus rejects dirt, horizontally obstructed sand, and unobserved chunk-edge neighbors.
     assert_eq!(
         try_place_from(
             &mut ctx,
@@ -1051,7 +1029,6 @@ fn cactus_placement_cascade_growth_and_contact_damage_cooldown() {
         Err(RuleReject::Wire(RejectReason::ChunkNotReady))
     );
 
-    // Succeeds on clear sand, grows to height 2 when age=15, and resets if blocked at height 3.
     try_place_from(
         &mut ctx,
         session,
@@ -1077,7 +1054,6 @@ fn cactus_placement_cascade_growth_and_contact_damage_cooldown() {
     assert_eq!(ctx.read().block(Dimension::OVERWORLD, c1), Some(CACTUS));
     assert_eq!(ctx.read().block(Dimension::OVERWORLD, c2), Some(CACTUS));
 
-    // When a horizontal neighbor blocks growth above c2, age=15 resets to 0 without growing.
     let c3 = BlockPos::new(8, 4, 8);
     set_block(&mut ctx, BlockPos::new(9, 4, 8), STONE);
     set_block(&mut ctx, c2, BlockState::cactus(15).unwrap().id());
@@ -1092,7 +1068,6 @@ fn cactus_placement_cascade_growth_and_contact_damage_cooldown() {
     assert_eq!(ctx.read().block(Dimension::OVERWORLD, c2), Some(CACTUS));
     assert_eq!(ctx.read().block(Dimension::OVERWORLD, c3), Some(AIR));
 
-    // Placing a blocking neighbor (lava or solid) beside c1 cascades both c1 and c2.
     set_block(&mut ctx, BlockPos::new(9, 2, 8), LAVA_SOURCE);
     run_support(&mut ctx);
     assert_eq!(ctx.read().block(Dimension::OVERWORLD, c1), Some(AIR));
@@ -1106,7 +1081,6 @@ fn cactus_placement_cascade_growth_and_contact_damage_cooldown() {
         .sum();
     assert_eq!(cactus_drops, 2);
 
-    // Player cactus contact damage + hurt cooldown across full authority ticks.
     let mut live = authority(23);
     let live_session = admit_player(&mut live, 51, "Prickled");
     let live_actor = ActorKey::Player(live_session);
@@ -1126,7 +1100,6 @@ fn cactus_placement_cascade_growth_and_contact_damage_cooldown() {
             .unwrap(),
         );
         init.stage(RuleEffect::Environment(env(23, 0, 0))).unwrap();
-        // Stand directly on top of the cactus at y = 3.0.
         init.stage(RuleEffect::Actor(player_actor(
             live_session,
             51,
@@ -1183,7 +1156,6 @@ fn flowers_mushrooms_fern_double_plants_and_melon_drops() {
     let mut ctx = TickContext::harness_full(&mut state);
     ctx.stage(RuleEffect::Environment(env(31, 1, 3))).unwrap();
 
-    // Flowers (all 8) + fern place on grass/dirt and pop on support removal.
     let flowers = [
         (ITEM_DANDELION, DANDELION),
         (ITEM_POPPY, POPPY),
@@ -1264,7 +1236,6 @@ fn flowers_mushrooms_fern_double_plants_and_melon_drops() {
         set_block(&mut ctx, BlockPos::new(4, 1, 4), GRASS);
     }
 
-    // Fern places on grass, shears drop ITEM_FERN.
     try_place_from(
         &mut ctx,
         session,
@@ -1294,7 +1265,6 @@ fn flowers_mushrooms_fern_double_plants_and_melon_drops() {
             .any(|d| d.stack.item == ITEM_FERN && d.stack.count == 1)
     );
 
-    // Mushrooms require sturdy full top face (stone ok, leaves rejected) and pop on support break.
     for (item, block) in [
         (ITEM_BROWN_MUSHROOM, BROWN_MUSHROOM),
         (ITEM_RED_MUSHROOM, RED_MUSHROOM),
@@ -1336,7 +1306,6 @@ fn flowers_mushrooms_fern_double_plants_and_melon_drops() {
         set_block(&mut ctx, BlockPos::new(6, 1, 4), STONE);
     }
 
-    // Double plant mining: mining TallGrass upper clears both halves atomically.
     mine_from(&mut ctx, session, 60, [4.5, 2.0, 6.5], [4.5, 3.3, 8.5], 0);
     assert_eq!(
         ctx.read()
@@ -1349,7 +1318,6 @@ fn flowers_mushrooms_fern_double_plants_and_melon_drops() {
         Some(AIR)
     );
 
-    // Mining LargeFern lower with shears clears both halves and drops 2 ITEM_FERN.
     mine_from(
         &mut ctx,
         session,
@@ -1375,7 +1343,6 @@ fn flowers_mushrooms_fern_double_plants_and_melon_drops() {
             .any(|d| d.stack.item == ITEM_FERN && d.stack.count == 2)
     );
 
-    // Mining an orphaned Upper half does not delete the unrelated Stone block beneath it.
     mine_from(&mut ctx, session, 60, [8.5, 2.0, 6.5], [8.5, 2.3, 8.5], 0);
     assert_eq!(
         ctx.read()
@@ -1388,7 +1355,6 @@ fn flowers_mushrooms_fern_double_plants_and_melon_drops() {
         Some(STONE)
     );
 
-    // Breaking dirt beneath TallGrass cascades both halves to air.
     set_block(&mut ctx, BlockPos::new(10, 1, 8), AIR);
     run_support(&mut ctx);
     assert_eq!(
@@ -1402,7 +1368,6 @@ fn flowers_mushrooms_fern_double_plants_and_melon_drops() {
         Some(AIR)
     );
 
-    // Removing the upper half of LargeFern cascades the lower half via settle_below.
     set_block(&mut ctx, BlockPos::new(10, 1, 8), GRASS);
     set_block(&mut ctx, BlockPos::new(10, 2, 8), LARGE_FERN_LOWER);
     set_block(&mut ctx, BlockPos::new(10, 3, 8), LARGE_FERN_UPPER);
@@ -1414,7 +1379,6 @@ fn flowers_mushrooms_fern_double_plants_and_melon_drops() {
         Some(AIR)
     );
 
-    // Pumpkin drops 1 ITEM_PUMPKIN.
     mine_from(&mut ctx, session, 60, [12.5, 1.0, 6.5], [12.5, 1.5, 8.5], 0);
     assert!(
         ctx.read()
@@ -1423,7 +1387,6 @@ fn flowers_mushrooms_fern_double_plants_and_melon_drops() {
             .any(|d| d.stack.item == ITEM_PUMPKIN && d.stack.count == 1)
     );
 
-    // Melon drops 3..=7 ITEM_MELON_SLICE and varies across seeds/ticks.
     let mut counts = BTreeSet::new();
     for sample in 0..24u64 {
         let mut m_state = authority(100 + sample as i64);

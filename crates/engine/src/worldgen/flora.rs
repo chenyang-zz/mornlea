@@ -13,6 +13,11 @@ const CACTUS_SALT: u64 = 0x4341_4354_5553_474E;
 
 const CARDINAL_OFFSETS: [(i32, i32); 4] = [(-1, 0), (1, 0), (0, -1), (0, 1)];
 
+#[inline]
+const fn is_non_adjacent_cactus_lattice(wx: i32, wz: i32) -> bool {
+    (wx & 1) == 0 && (wz & 1) == 0
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum ColumnFlora {
     None,
@@ -134,8 +139,7 @@ impl WorldgenParams {
         if surface_y <= OVERWORLD_WATER_TOP || surface_block != m.sand {
             return ColumnFlora::None;
         }
-        // Restrict candidates to an even lattice so two cacti can never spawn adjacent.
-        if (wx & 1) != 0 || (wz & 1) != 0 {
+        if !is_non_adjacent_cactus_lattice(wx, wz) {
             return ColumnFlora::None;
         }
         let chance = match biome {

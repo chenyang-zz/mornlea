@@ -8,6 +8,10 @@ use crate::native::contracts::world::OverworldVegetation;
 
 const GOURD_PATCH_SALT: u64 = 0x474F_5552_4450_5443;
 const GOURD_CELL_SALT: u64 = 0x474F_5552_4443_454C;
+const GOURD_PATCH_CELL_SHIFT: u32 = 4;
+const GOURD_PATCH_CENTER_INSET: i32 = 4;
+const GOURD_PATCH_CENTER_SPAN_MASK: u64 = 7;
+const GOURD_PATCH_RADIUS: i32 = 3;
 const MUSHROOM_SALT: u64 = 0x4D55_5348_524F_4F4D;
 const FLOWER_SALT: u64 = 0x464C_4F57_4552_4D44;
 
@@ -34,18 +38,24 @@ impl WorldgenParams {
             CoreBiome::Swamp => (v.melon, 24u64, 44u64),
             _ => return None,
         };
-        let cell_x = wx >> 4;
-        let cell_z = wz >> 4;
+        let cell_x = wx >> GOURD_PATCH_CELL_SHIFT;
+        let cell_z = wz >> GOURD_PATCH_CELL_SHIFT;
         let patch_hash = ore_hash(self.seed, cell_x, 0, cell_z, GOURD_PATCH_SALT);
         if (patch_hash & 0xFF) >= patch_chance {
             return None;
         }
-        // Center is inset to 4..=11 inside the 16x16 cell so a +-3 scatter stays cell-local.
-        let center_x = (cell_x << 4) + 4 + ((patch_hash >> 8) & 7) as i32;
-        let center_z = (cell_z << 4) + 4 + ((patch_hash >> 11) & 7) as i32;
+        let center_x = (cell_x << GOURD_PATCH_CELL_SHIFT)
+            + GOURD_PATCH_CENTER_INSET
+            + ((patch_hash >> 8) & GOURD_PATCH_CENTER_SPAN_MASK) as i32;
+        let center_z = (cell_z << GOURD_PATCH_CELL_SHIFT)
+            + GOURD_PATCH_CENTER_INSET
+            + ((patch_hash >> 11) & GOURD_PATCH_CENTER_SPAN_MASK) as i32;
         let dx = wx.wrapping_sub(center_x).abs();
         let dz = wz.wrapping_sub(center_z).abs();
-        if dx > 3 || dz > 3 || (dx == 3 && dz == 3) {
+        if dx > GOURD_PATCH_RADIUS
+            || dz > GOURD_PATCH_RADIUS
+            || (dx == GOURD_PATCH_RADIUS && dz == GOURD_PATCH_RADIUS)
+        {
             return None;
         }
         let col_hash = ore_hash(self.seed, wx, 0, wz, GOURD_CELL_SALT);

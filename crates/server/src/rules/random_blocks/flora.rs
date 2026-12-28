@@ -1,5 +1,3 @@
-//! Tree sapling growth and column plant (sugar cane, cactus) random-tick growth.
-
 use domain::blocks::{AIR, BlockId, WoodSpecies, block_id, state_of};
 use domain::{BlockPos, Dimension};
 use engine::native::{
@@ -27,7 +25,6 @@ const fn engine_tree_species(species: WoodSpecies) -> TreeSpecies {
     }
 }
 
-/// Returns the maximum valid root Y coordinate for a sapling block, or `None` if not a sapling.
 pub(crate) const fn sapling_max_root_y(sapling_block: u16) -> Option<i32> {
     let Some(id) = block_id(sapling_block) else {
         return None;
@@ -156,7 +153,6 @@ fn cactus_above_clear(view: &AuthorityReadView<'_>, dim: Dimension, above: Block
     true
 }
 
-/// Settles random-tick age and upward growth for sugar cane and cactus columns.
 pub(super) fn settle_column_plant(
     ctx: &mut TickContext<'_>,
     dim: Dimension,

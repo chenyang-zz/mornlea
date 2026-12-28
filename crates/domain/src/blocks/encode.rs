@@ -1,5 +1,3 @@
-//! Deterministic `BlockState -> u16` compact state ID encoder.
-
 use super::types::{
     Axis, BedPart, BlockId, BlockState, ChestType, DoorHalf, DoorHinge, HorizontalFacing,
     PlantHalf, TorchMount,

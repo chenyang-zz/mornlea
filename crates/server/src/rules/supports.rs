@@ -24,7 +24,8 @@ use queue::SupportWork;
 
 mod states;
 use states::{
-    bed_counterpart, is_door_lower, is_door_upper, is_double_plant_lower, is_double_plant_upper,
+    SugarCaneWaterState, bed_counterpart, is_door_lower, is_door_upper, is_double_plant_lower,
+    is_double_plant_upper,
 };
 
 const MAX_SUPPORT_STEPS: usize = 4096;
@@ -202,7 +203,10 @@ impl<'a, 'b> SupportSweep<'a, 'b> {
                     || (is_sugar_cane(block)
                         && !is_sugar_cane(cur_block)
                         && (!world::supports_sugar_cane_base(cur_block)
-                            || !self.sugar_cane_base_survives_water(dim, pos))) =>
+                            || matches!(
+                                self.observe_sugar_cane_water(dim, pos),
+                                SugarCaneWaterState::Dry
+                            ))) =>
             {
                 cleared_above = self.clear_plant_above(dim, above_pos, block);
             }

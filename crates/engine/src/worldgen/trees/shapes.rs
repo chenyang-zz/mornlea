@@ -233,11 +233,6 @@ fn acacia_umbrella_leaf(x: i32, y: i32, z: i32, tip_x: i32, tip_y: i32, tip_z: i
     }
 }
 
-/// Evaluates an acacia tree adapted from Horizon's forking trunk and flat umbrella canopy.
-///
-/// The trunk rises `3..=4` vertical blocks and leans 2 diagonal blocks along `branch_dir[0]`,
-/// with an optional secondary fork along `branch_dir[1]`. Every block stays within
-/// `OVERWORLD_CROWN_RADIUS` (`4`) horizontally from the root.
 fn acacia_tree_block_at(tree: &OakTree, wood: TreeWood, air: u16, x: i32, y: i32, z: i32) -> u16 {
     if tree.root_y < WORLD_MIN_Y || tree.root_y + tree.height + 1 >= WORLD_MAX_Y {
         return air;

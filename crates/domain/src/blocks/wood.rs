@@ -1,5 +1,3 @@
-//! Authoritative wood species mapping across logs, planks, leaves, saplings, and items.
-
 use crate::items::{
     ITEM_ACACIA_LEAVES, ITEM_ACACIA_LOG, ITEM_ACACIA_PLANKS, ITEM_ACACIA_SAPLING,
     ITEM_BIRCH_LEAVES, ITEM_BIRCH_LOG, ITEM_BIRCH_PLANKS, ITEM_BIRCH_SAPLING, ITEM_JUNGLE_LEAVES,
@@ -10,7 +8,6 @@ use crate::items::{
 
 use super::types::BlockId;
 
-/// Registered tree wood species shared across blocks, items, worldgen, and rules.
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, Ord, PartialOrd)]
 #[repr(u8)]
 pub enum WoodSpecies {

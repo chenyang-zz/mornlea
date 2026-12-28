@@ -1,5 +1,3 @@
-//! Property mutation and generic key/value accessors for `BlockState`.
-
 use super::props::{
     Axis, ChestType, DoorHalf, DoorHinge, HorizontalFacing, PlantHalf, PropertyKey, PropertyValue,
 };

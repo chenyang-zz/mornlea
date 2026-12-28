@@ -9,6 +9,13 @@ use crate::core::mutation::{chest_connected_direction, probe_leaf_distance};
 
 use super::{HORIZONTAL_OFFSETS, SupportSweep, offset, single_stack};
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(super) enum SugarCaneWaterState {
+    Hydrated,
+    UnloadedNeighbor,
+    Dry,
+}
+
 pub(super) const fn is_door_lower(block: u16) -> bool {
     match state_of(block) {
         Some(state) => matches!(state.door_half(), Some(DoorHalf::Lower)),
@@ -105,24 +112,28 @@ impl SupportSweep<'_, '_> {
         }
     }
 
-    pub(super) fn sugar_cane_base_survives_water(
+    pub(super) fn observe_sugar_cane_water(
         &self,
         dim: Dimension,
         base_pos: BlockPos,
-    ) -> bool {
+    ) -> SugarCaneWaterState {
         let view = self.ctx.read();
+        let mut saw_unloaded = false;
         for (dx, dz) in HORIZONTAL_OFFSETS {
             let Some(adj) = offset(base_pos, dx, 0, dz) else {
                 continue;
             };
             match view.block(dim, adj) {
-                Some(block) if world::is_water(block) => return true,
-                // Keep chunk-boundary sugar cane intact when a side chunk is unloaded.
-                None => return true,
+                Some(block) if world::is_water(block) => return SugarCaneWaterState::Hydrated,
+                None => saw_unloaded = true,
                 Some(_) => {}
             }
         }
-        false
+        if saw_unloaded {
+            SugarCaneWaterState::UnloadedNeighbor
+        } else {
+            SugarCaneWaterState::Dry
+        }
     }
 
     pub(super) fn settle_sugar_cane_water_loss(
@@ -146,7 +157,10 @@ impl SupportSweep<'_, '_> {
         {
             return;
         }
-        if self.sugar_cane_base_survives_water(dim, neighbor_pos) {
+        if !matches!(
+            self.observe_sugar_cane_water(dim, neighbor_pos),
+            SugarCaneWaterState::Dry
+        ) {
             return;
         }
         if let Some(cane_obs) = self.ctx.read().observation(dim, cane_pos)
