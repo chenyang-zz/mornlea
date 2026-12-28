@@ -111,7 +111,11 @@ pub(super) fn write_back(
         .map_err(|_| ServerError::Internal {
             invariant: "player survival staging",
         })?;
+    let mut combat = runtime.combat;
+    combat.last_hurt = work.last_hurt;
     ctx.stage(RuleEffect::Runtime(ActorRuntime {
+        combat,
+        hurt_cooldown: work.hurt_cooldown,
         air_supply: work.air_supply,
         fall_distance,
         exhaustion: work.food.exhaustion,

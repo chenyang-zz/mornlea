@@ -1,10 +1,11 @@
 //! Typed block identities and re-exported property/state types.
 
 pub use super::props::{
-    Axis, BedPart, ChestType, DoorHalf, DoorHinge, HorizontalFacing, PropertyKey, PropertyValue,
-    TorchMount,
+    Axis, BedPart, ChestType, DoorHalf, DoorHinge, HorizontalFacing, PlantHalf, PropertyKey,
+    PropertyValue, TorchMount,
 };
 pub use super::state::BlockState;
+pub use super::wood::WoodSpecies;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, Ord, PartialOrd)]
 #[repr(u8)]
@@ -63,10 +64,43 @@ pub enum BlockId {
     DeepslateRedstoneOre = 51,
     DeepslateLapisOre = 52,
     DeepslateDiamondOre = 53,
+    BirchLog = 54,
+    SpruceLog = 55,
+    JungleLog = 56,
+    AcaciaLog = 57,
+    BirchPlanks = 58,
+    SprucePlanks = 59,
+    JunglePlanks = 60,
+    AcaciaPlanks = 61,
+    BirchLeaves = 62,
+    SpruceLeaves = 63,
+    JungleLeaves = 64,
+    AcaciaLeaves = 65,
+    BirchSapling = 66,
+    SpruceSapling = 67,
+    JungleSapling = 68,
+    AcaciaSapling = 69,
+    Dandelion = 70,
+    Poppy = 71,
+    BlueOrchid = 72,
+    Allium = 73,
+    AzureBluet = 74,
+    OxeyeDaisy = 75,
+    Cornflower = 76,
+    LilyOfTheValley = 77,
+    Fern = 78,
+    TallGrass = 79,
+    LargeFern = 80,
+    SugarCane = 81,
+    Cactus = 82,
+    BrownMushroom = 83,
+    RedMushroom = 84,
+    Pumpkin = 85,
+    Melon = 86,
 }
 
 impl BlockId {
-    pub const COUNT: usize = 54;
+    pub const COUNT: usize = 87;
 
     pub const ALL: [Self; Self::COUNT] = [
         Self::Air,
@@ -123,6 +157,39 @@ impl BlockId {
         Self::DeepslateRedstoneOre,
         Self::DeepslateLapisOre,
         Self::DeepslateDiamondOre,
+        Self::BirchLog,
+        Self::SpruceLog,
+        Self::JungleLog,
+        Self::AcaciaLog,
+        Self::BirchPlanks,
+        Self::SprucePlanks,
+        Self::JunglePlanks,
+        Self::AcaciaPlanks,
+        Self::BirchLeaves,
+        Self::SpruceLeaves,
+        Self::JungleLeaves,
+        Self::AcaciaLeaves,
+        Self::BirchSapling,
+        Self::SpruceSapling,
+        Self::JungleSapling,
+        Self::AcaciaSapling,
+        Self::Dandelion,
+        Self::Poppy,
+        Self::BlueOrchid,
+        Self::Allium,
+        Self::AzureBluet,
+        Self::OxeyeDaisy,
+        Self::Cornflower,
+        Self::LilyOfTheValley,
+        Self::Fern,
+        Self::TallGrass,
+        Self::LargeFern,
+        Self::SugarCane,
+        Self::Cactus,
+        Self::BrownMushroom,
+        Self::RedMushroom,
+        Self::Pumpkin,
+        Self::Melon,
     ];
 
     pub const fn index(self) -> usize {
@@ -185,67 +252,86 @@ impl BlockId {
             Self::DeepslateRedstoneOre => "deepslate_redstone_ore",
             Self::DeepslateLapisOre => "deepslate_lapis_ore",
             Self::DeepslateDiamondOre => "deepslate_diamond_ore",
+            Self::BirchLog => "birch_log",
+            Self::SpruceLog => "spruce_log",
+            Self::JungleLog => "jungle_log",
+            Self::AcaciaLog => "acacia_log",
+            Self::BirchPlanks => "birch_planks",
+            Self::SprucePlanks => "spruce_planks",
+            Self::JunglePlanks => "jungle_planks",
+            Self::AcaciaPlanks => "acacia_planks",
+            Self::BirchLeaves => "birch_leaves",
+            Self::SpruceLeaves => "spruce_leaves",
+            Self::JungleLeaves => "jungle_leaves",
+            Self::AcaciaLeaves => "acacia_leaves",
+            Self::BirchSapling => "birch_sapling",
+            Self::SpruceSapling => "spruce_sapling",
+            Self::JungleSapling => "jungle_sapling",
+            Self::AcaciaSapling => "acacia_sapling",
+            Self::Dandelion => "dandelion",
+            Self::Poppy => "poppy",
+            Self::BlueOrchid => "blue_orchid",
+            Self::Allium => "allium",
+            Self::AzureBluet => "azure_bluet",
+            Self::OxeyeDaisy => "oxeye_daisy",
+            Self::Cornflower => "cornflower",
+            Self::LilyOfTheValley => "lily_of_the_valley",
+            Self::Fern => "fern",
+            Self::TallGrass => "tall_grass",
+            Self::LargeFern => "large_fern",
+            Self::SugarCane => "sugar_cane",
+            Self::Cactus => "cactus",
+            Self::BrownMushroom => "brown_mushroom",
+            Self::RedMushroom => "red_mushroom",
+            Self::Pumpkin => "pumpkin",
+            Self::Melon => "melon",
         }
     }
 
     pub fn from_name(name: &str) -> Option<Self> {
-        match name {
-            "air" => Some(Self::Air),
-            "barrier" => Some(Self::Barrier),
-            "stone" => Some(Self::Stone),
-            "dirt" => Some(Self::Dirt),
-            "grass" => Some(Self::Grass),
-            "bedrock" => Some(Self::Bedrock),
-            "stone_brick" => Some(Self::StoneBrick),
-            "coal_ore" => Some(Self::CoalOre),
-            "iron_ore" => Some(Self::IronOre),
-            "furnace" => Some(Self::Furnace),
-            "iron_block" => Some(Self::IronBlock),
-            "chest" => Some(Self::Chest),
-            "light_block" => Some(Self::LightBlock),
-            "cobblestone" => Some(Self::Cobblestone),
-            "smooth_stone" => Some(Self::SmoothStone),
-            "sand" => Some(Self::Sand),
-            "gravel" => Some(Self::Gravel),
-            "oak_log" => Some(Self::OakLog),
-            "oak_planks" => Some(Self::OakPlanks),
-            "leaves" => Some(Self::Leaves),
-            "glass" => Some(Self::Glass),
-            "brick" => Some(Self::Brick),
-            "white_wool" => Some(Self::WhiteWool),
-            "roof_tile" => Some(Self::RoofTile),
-            "clay" => Some(Self::Clay),
-            "snow_block" => Some(Self::SnowBlock),
-            "mossy_cobblestone" => Some(Self::MossyCobblestone),
-            "water" => Some(Self::Water),
-            "farmland" => Some(Self::Farmland),
-            "wheat" => Some(Self::Wheat),
-            "workbench" => Some(Self::Workbench),
-            "potato" => Some(Self::Potato),
-            "carrot" => Some(Self::Carrot),
-            "door" => Some(Self::Door),
-            "torch" => Some(Self::Torch),
-            "bed" => Some(Self::Bed),
-            "short_grass" => Some(Self::ShortGrass),
-            "snow_layer" => Some(Self::SnowLayer),
-            "sapling" => Some(Self::Sapling),
-            "lava_source" => Some(Self::LavaSource),
-            "deepslate" => Some(Self::Deepslate),
-            "cobbled_deepslate" => Some(Self::CobbledDeepslate),
-            "copper_ore" => Some(Self::CopperOre),
-            "gold_ore" => Some(Self::GoldOre),
-            "redstone_ore" => Some(Self::RedstoneOre),
-            "lapis_ore" => Some(Self::LapisOre),
-            "diamond_ore" => Some(Self::DiamondOre),
-            "deepslate_coal_ore" => Some(Self::DeepslateCoalOre),
-            "deepslate_iron_ore" => Some(Self::DeepslateIronOre),
-            "deepslate_copper_ore" => Some(Self::DeepslateCopperOre),
-            "deepslate_gold_ore" => Some(Self::DeepslateGoldOre),
-            "deepslate_redstone_ore" => Some(Self::DeepslateRedstoneOre),
-            "deepslate_lapis_ore" => Some(Self::DeepslateLapisOre),
-            "deepslate_diamond_ore" => Some(Self::DeepslateDiamondOre),
-            _ => None,
-        }
+        Self::ALL.into_iter().find(|block| block.name() == name)
+    }
+
+    pub const fn wood_species(self) -> Option<WoodSpecies> {
+        WoodSpecies::from_block(self)
+    }
+
+    pub const fn is_log(self) -> bool {
+        WoodSpecies::from_log_block(self).is_some()
+    }
+
+    pub const fn is_planks(self) -> bool {
+        WoodSpecies::from_planks_block(self).is_some()
+    }
+
+    pub const fn is_leaves(self) -> bool {
+        WoodSpecies::from_leaves_block(self).is_some()
+    }
+
+    pub const fn is_sapling(self) -> bool {
+        WoodSpecies::from_sapling_block(self).is_some()
+    }
+
+    pub const fn is_flower(self) -> bool {
+        matches!(
+            self,
+            Self::Dandelion
+                | Self::Poppy
+                | Self::BlueOrchid
+                | Self::Allium
+                | Self::AzureBluet
+                | Self::OxeyeDaisy
+                | Self::Cornflower
+                | Self::LilyOfTheValley
+        )
+    }
+
+    pub const fn is_double_plant(self) -> bool {
+        matches!(self, Self::TallGrass | Self::LargeFern)
+    }
+
+    pub const fn is_mushroom(self) -> bool {
+        matches!(self, Self::BrownMushroom | Self::RedMushroom)
     }
 
     pub const fn default_state(self) -> BlockState {
@@ -258,13 +344,21 @@ impl BlockId {
 
     pub const fn property_keys(self) -> &'static [PropertyKey] {
         match self {
-            Self::OakLog => &[PropertyKey::Axis],
+            Self::OakLog | Self::BirchLog | Self::SpruceLog | Self::JungleLog | Self::AcaciaLog => {
+                &[PropertyKey::Axis]
+            }
             Self::Furnace => &[PropertyKey::Facing, PropertyKey::Lit],
             Self::Chest => &[PropertyKey::Facing, PropertyKey::ChestType],
-            Self::Leaves => &[PropertyKey::Distance, PropertyKey::Persistent],
+            Self::Leaves
+            | Self::BirchLeaves
+            | Self::SpruceLeaves
+            | Self::JungleLeaves
+            | Self::AcaciaLeaves => &[PropertyKey::Distance, PropertyKey::Persistent],
             Self::Water => &[PropertyKey::Level],
             Self::Farmland => &[PropertyKey::Moisture],
-            Self::Wheat | Self::Potato | Self::Carrot => &[PropertyKey::Age],
+            Self::Wheat | Self::Potato | Self::Carrot | Self::SugarCane | Self::Cactus => {
+                &[PropertyKey::Age]
+            }
             Self::Door => &[
                 PropertyKey::Facing,
                 PropertyKey::Half,
@@ -274,21 +368,29 @@ impl BlockId {
             Self::Torch => &[PropertyKey::Mount],
             Self::Bed => &[PropertyKey::Part, PropertyKey::Facing],
             Self::SnowLayer => &[PropertyKey::Layers],
+            Self::TallGrass | Self::LargeFern => &[PropertyKey::Half],
             _ => &[],
         }
     }
 
     pub const fn state_count(self) -> usize {
         match self {
-            Self::OakLog => 3,
+            Self::OakLog | Self::BirchLog | Self::SpruceLog | Self::JungleLog | Self::AcaciaLog => {
+                3
+            }
             Self::Furnace => 8,
             Self::Chest => 12,
-            Self::Leaves => 14,
+            Self::Leaves
+            | Self::BirchLeaves
+            | Self::SpruceLeaves
+            | Self::JungleLeaves
+            | Self::AcaciaLeaves => 14,
             Self::Water | Self::Wheat | Self::Potato | Self::Carrot | Self::Bed => 8,
-            Self::Farmland => 2,
+            Self::Farmland | Self::TallGrass | Self::LargeFern => 2,
             Self::Door => 32,
             Self::Torch => 5,
             Self::SnowLayer => 4,
+            Self::SugarCane | Self::Cactus => 16,
             _ => 1,
         }
     }

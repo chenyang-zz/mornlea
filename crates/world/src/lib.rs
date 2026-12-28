@@ -6,15 +6,20 @@
 #![forbid(unsafe_code)]
 
 use domain::blocks::{
-    AIR, BEDROCK, BlockId, CLAY, COAL_ORE, COPPER_ORE, DEEPSLATE, DEEPSLATE_COAL_ORE,
-    DEEPSLATE_COPPER_ORE, DEEPSLATE_DIAMOND_ORE, DEEPSLATE_GOLD_ORE, DEEPSLATE_IRON_ORE,
-    DEEPSLATE_LAPIS_ORE, DEEPSLATE_REDSTONE_ORE, DIAMOND_ORE, DIRT, GOLD_ORE, GRASS, GRAVEL,
-    IRON_ORE, LAPIS_ORE, LAVA_SOURCE, LEAVES, OAK_LOG, REDSTONE_ORE, SAND, SHORT_GRASS, SNOW_BLOCK,
-    SNOW_LAYER_1, STONE, WATER_SOURCE, block_id, state_of,
+    ACACIA_LEAVES, ACACIA_LOG, AIR, ALLIUM, AZURE_BLUET, BEDROCK, BIRCH_LEAVES, BIRCH_LOG,
+    BLUE_ORCHID, BROWN_MUSHROOM, BlockId, CACTUS, CLAY, COAL_ORE, COPPER_ORE, CORNFLOWER,
+    DANDELION, DEEPSLATE, DEEPSLATE_COAL_ORE, DEEPSLATE_COPPER_ORE, DEEPSLATE_DIAMOND_ORE,
+    DEEPSLATE_GOLD_ORE, DEEPSLATE_IRON_ORE, DEEPSLATE_LAPIS_ORE, DEEPSLATE_REDSTONE_ORE,
+    DIAMOND_ORE, DIRT, FERN, GOLD_ORE, GRASS, GRAVEL, IRON_ORE, JUNGLE_LEAVES, JUNGLE_LOG,
+    LAPIS_ORE, LARGE_FERN_LOWER, LARGE_FERN_UPPER, LAVA_SOURCE, LEAVES, LILY_OF_THE_VALLEY, MELON,
+    OAK_LOG, OXEYE_DAISY, POPPY, PUMPKIN, RED_MUSHROOM, REDSTONE_ORE, SAND, SHORT_GRASS,
+    SNOW_BLOCK, SNOW_LAYER_1, SPRUCE_LEAVES, SPRUCE_LOG, STONE, SUGAR_CANE, TALL_GRASS_LOWER,
+    TALL_GRASS_UPPER, WATER_SOURCE, block_id, state_of,
 };
 use domain::{BiomeId, Dimension};
 use engine::native::contracts::{
-    CollisionBox, KernelError, Materials, OverworldBiomes, OverworldUnderground, WorldgenParams,
+    CollisionBox, KernelError, Materials, OverworldBiomes, OverworldUnderground,
+    OverworldVegetation, WorldgenParams,
 };
 use engine::native::worldgen::seeded_params;
 
@@ -32,10 +37,11 @@ pub use biomes::{
     select_passive_spawn,
 };
 pub use block_support::{
-    SnowSupport, SupportFace, SupportType, TorchAttachment, door_slab_face,
+    SnowSupport, SupportFace, SupportType, TorchAttachment, blocks_cactus_neighbor, door_slab_face,
     farmland_survives_under, grass_survives_under, is_core_random_tick_block, is_face_sturdy,
-    is_snow_canopy_block, is_snow_ground_block, snow_support, supports_crop, supports_sapling,
-    supports_short_grass, torch_attachment,
+    is_snow_canopy_block, is_snow_ground_block, snow_support, supports_cactus_base, supports_crop,
+    supports_ground_flora, supports_mushroom, supports_sapling, supports_short_grass,
+    supports_sugar_cane_base, torch_attachment,
 };
 pub use fluid_rules::{
     WATER_FALLING_BLOCK, WATER_LEVEL_7_BLOCK, WATER_SOURCE_BLOCK, block_fluid_info,
@@ -115,8 +121,39 @@ pub fn worldgen_params(
                 ocean: BiomeId::OCEAN.get(),
                 beach: BiomeId::BEACH.get(),
                 mountains: BiomeId::MOUNTAINS.get(),
+                jungle: BiomeId::JUNGLE.get(),
+                savanna: BiomeId::SAVANNA.get(),
             };
-            params.with_overworld(SNOW_LAYER_1, lava, underground, biomes)
+            let vegetation = OverworldVegetation {
+                birch_log: BIRCH_LOG,
+                spruce_log: SPRUCE_LOG,
+                jungle_log: JUNGLE_LOG,
+                acacia_log: ACACIA_LOG,
+                birch_leaves: BIRCH_LEAVES,
+                spruce_leaves: SPRUCE_LEAVES,
+                jungle_leaves: JUNGLE_LEAVES,
+                acacia_leaves: ACACIA_LEAVES,
+                dandelion: DANDELION,
+                poppy: POPPY,
+                blue_orchid: BLUE_ORCHID,
+                allium: ALLIUM,
+                azure_bluet: AZURE_BLUET,
+                oxeye_daisy: OXEYE_DAISY,
+                cornflower: CORNFLOWER,
+                lily_of_the_valley: LILY_OF_THE_VALLEY,
+                fern: FERN,
+                tall_grass_lower: TALL_GRASS_LOWER,
+                tall_grass_upper: TALL_GRASS_UPPER,
+                large_fern_lower: LARGE_FERN_LOWER,
+                large_fern_upper: LARGE_FERN_UPPER,
+                sugar_cane: SUGAR_CANE,
+                cactus: CACTUS,
+                brown_mushroom: BROWN_MUSHROOM,
+                red_mushroom: RED_MUSHROOM,
+                pumpkin: PUMPKIN,
+                melon: MELON,
+            };
+            params.with_overworld(SNOW_LAYER_1, lava, underground, biomes, vegetation)
         }
         Dimension::DEPTHS => Ok(params.with_depths(BiomeId::DEPTHS.get())),
         _ => Ok(params),
@@ -125,40 +162,38 @@ pub fn worldgen_params(
 
 /// Returns `true` only when `block` never collides under any neighbor state.
 pub const fn is_empty_collision_block(block: u16) -> bool {
+    let Some(id) = block_id(block) else {
+        return false;
+    };
     matches!(
-        block_id(block),
-        Some(
-            BlockId::Air
-                | BlockId::Water
-                | BlockId::LavaSource
-                | BlockId::Wheat
-                | BlockId::Potato
-                | BlockId::Carrot
-                | BlockId::Torch
-                | BlockId::ShortGrass
-                | BlockId::SnowLayer
-                | BlockId::Sapling
-        )
-    )
+        id,
+        BlockId::Air
+            | BlockId::Water
+            | BlockId::LavaSource
+            | BlockId::Wheat
+            | BlockId::Potato
+            | BlockId::Carrot
+            | BlockId::Torch
+            | BlockId::ShortGrass
+            | BlockId::SnowLayer
+            | BlockId::Fern
+            | BlockId::SugarCane
+    ) || id.is_sapling()
+        || id.is_flower()
+        || id.is_mushroom()
+        || id.is_double_plant()
 }
 
 /// Returns the authoritative collision box for a block ID.
 /// Snow layers keep an empty collision box.
 pub fn block_collision_box(block: u16) -> Option<CollisionBox> {
+    if is_empty_collision_block(block) {
+        return None;
+    }
     let Some(state) = state_of(block) else {
         return Some(CollisionBox::UNIT);
     };
     match state.block() {
-        BlockId::Air
-        | BlockId::Water
-        | BlockId::LavaSource
-        | BlockId::Wheat
-        | BlockId::Potato
-        | BlockId::Carrot
-        | BlockId::Torch
-        | BlockId::ShortGrass
-        | BlockId::SnowLayer
-        | BlockId::Sapling => None,
         BlockId::Farmland => Some(CollisionBox::new(
             [0.0, 0.0, 0.0],
             [1.0, 15.0 * ray_shapes::PX, 1.0],
@@ -166,6 +201,10 @@ pub fn block_collision_box(block: u16) -> Option<CollisionBox> {
         BlockId::Bed => Some(CollisionBox::new(
             [0.0, 0.0, 0.0],
             [1.0, 9.0 * ray_shapes::PX, 1.0],
+        )),
+        BlockId::Cactus => Some(CollisionBox::new(
+            [ray_shapes::PX, 0.0, ray_shapes::PX],
+            [15.0 * ray_shapes::PX, 1.0, 15.0 * ray_shapes::PX],
         )),
         BlockId::Door => {
             let b = ray_shapes::door_box(block);
@@ -182,13 +221,23 @@ mod tests {
     #[test]
     fn block_collision_boxes_align_door_states_and_preserve_empty_snow() {
         use domain::blocks::{
-            BLOCK_ID_MAX, BlockState, DOOR_UPPER, DoorHalf, DoorHinge, HorizontalFacing, SAPLING,
+            Axis, BLOCK_ID_MAX, BlockState, DOOR_UPPER, DoorHalf, DoorHinge, HorizontalFacing,
+            PlantHalf, SAPLING, WoodSpecies,
         };
         use engine::native::contracts::raycast::{RayBlockMode, RayBox, RayShape};
 
         for id in 0..=BLOCK_ID_MAX {
             let box_opt = block_collision_box(id);
             assert_eq!(is_empty_collision_block(id), box_opt.is_none(), "id {id}");
+            let expected_ray = match box_opt {
+                Some(col) => RayShape::Box(RayBox::new(col.minimum, col.maximum)),
+                None => RayShape::Empty,
+            };
+            assert_eq!(
+                ray_shapes::block_ray_shape(id, RayBlockMode::Collider),
+                expected_ray,
+                "collider ray parity for id {id}"
+            );
         }
         for facing in HorizontalFacing::ALL {
             let left = BlockState::door(facing, DoorHalf::Lower, DoorHinge::Left, true).id();
@@ -210,6 +259,58 @@ mod tests {
                     }
                 }
             }
+        }
+        let expected_cactus = CollisionBox::new(
+            [1.0 / 16.0, 0.0, 1.0 / 16.0],
+            [15.0 / 16.0, 1.0, 15.0 / 16.0],
+        );
+        for age in 0..=15u8 {
+            let cactus = BlockState::cactus(age).expect("cactus").id();
+            assert!(!is_empty_collision_block(cactus));
+            assert_eq!(block_collision_box(cactus), Some(expected_cactus));
+            let cane = BlockState::sugar_cane(age).expect("sugar cane").id();
+            assert!(is_empty_collision_block(cane));
+            assert_eq!(block_collision_box(cane), None);
+        }
+        for species in WoodSpecies::ALL {
+            for axis in Axis::ALL {
+                let log = BlockState::wood_log(species, axis).id();
+                assert!(!is_empty_collision_block(log));
+                assert_eq!(block_collision_box(log), Some(CollisionBox::UNIT));
+            }
+            let planks = species.planks_block().default_state_id();
+            assert_eq!(block_collision_box(planks), Some(CollisionBox::UNIT));
+            let leaves = BlockState::wood_leaves(species, 1, false)
+                .expect("leaves")
+                .id();
+            assert_eq!(block_collision_box(leaves), Some(CollisionBox::UNIT));
+            let sapling = species.sapling_block().default_state_id();
+            assert!(is_empty_collision_block(sapling));
+            assert_eq!(block_collision_box(sapling), None);
+        }
+        for empty_flora in [
+            DANDELION,
+            POPPY,
+            BLUE_ORCHID,
+            ALLIUM,
+            AZURE_BLUET,
+            OXEYE_DAISY,
+            CORNFLOWER,
+            LILY_OF_THE_VALLEY,
+            FERN,
+            BlockState::tall_grass(PlantHalf::Lower).id(),
+            BlockState::tall_grass(PlantHalf::Upper).id(),
+            BlockState::large_fern(PlantHalf::Lower).id(),
+            BlockState::large_fern(PlantHalf::Upper).id(),
+            BROWN_MUSHROOM,
+            RED_MUSHROOM,
+        ] {
+            assert!(is_empty_collision_block(empty_flora));
+            assert_eq!(block_collision_box(empty_flora), None);
+        }
+        for solid in [PUMPKIN, MELON] {
+            assert!(!is_empty_collision_block(solid));
+            assert_eq!(block_collision_box(solid), Some(CollisionBox::UNIT));
         }
         assert!(!is_empty_collision_block(DOOR_UPPER));
         for snow in 85..=88u16 {

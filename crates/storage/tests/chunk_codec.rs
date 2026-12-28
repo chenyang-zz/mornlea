@@ -25,11 +25,12 @@ fn all_air_save() -> storage::ChunkSave {
 
 fn worst_indexed_palette_save() -> storage::ChunkSave {
     let mut save = empty_save();
-    let palette8: Vec<u16> = (0..domain::blocks::BLOCK_ID_MAX).collect();
+    let palette8_len = usize::from(domain::blocks::BLOCK_ID_MAX).min(256);
+    let palette8: Vec<u16> = (0..palette8_len as u16).collect();
     let packed8 = packed_words(
         8,
         &[
-            (0, u64::from(domain::blocks::BLOCK_ID_MAX - 1)),
+            (0, (palette8_len - 1) as u64),
             (100, 18),
             (SECTION_CELLS - 1, 0),
         ],

@@ -47,13 +47,13 @@ pub(crate) fn probe_leaf_distance(
             continue;
         };
         match state.block() {
-            BlockId::OakLog => {
+            id if id.is_log() => {
                 return LeafDistanceProbe {
                     distance: 1,
                     missing_chunk: None,
                 };
             }
-            BlockId::Leaves => {
+            id if id.is_leaves() => {
                 if let Some(d) = state.leaf_distance() {
                     distance = distance.min(d.saturating_add(1).min(7));
                 }

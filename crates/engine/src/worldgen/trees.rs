@@ -1,164 +1,62 @@
-use super::biomes::TreeArchetype;
+mod shapes;
+pub(super) use shapes::*;
+
+use super::biomes::{CoreBiome, TreeArchetype};
 use super::*;
 
-pub(super) struct OakTree {
-    pub(super) root_x: i32,
-    pub(super) root_y: i32,
-    pub(super) root_z: i32,
-    pub(super) height: i32,
-    pub(super) fluffy: bool,
-    pub(super) rare: bool,
-    pub(super) branch_count: u8,
-    pub(super) branch_dir: [u8; 2],
-}
-
-pub(super) struct GeneratedTree {
-    pub(super) archetype: TreeArchetype,
-    pub(super) oak: OakTree,
-}
-
-pub(super) fn branch_offset(dir: u8) -> (i32, i32) {
-    match dir & 3 {
-        0 => (1, 0),
-        1 => (-1, 0),
-        2 => (0, 1),
-        _ => (0, -1),
-    }
-}
-
-pub(super) fn oak_tree_block_at(tree: &OakTree, m: &Materials, x: i32, y: i32, z: i32) -> u16 {
-    if tree.root_y < WORLD_MIN_Y || tree.root_y + tree.height + 1 >= WORLD_MAX_Y {
-        return m.air;
-    }
-    let top_y = tree.root_y + tree.height - 1;
-    if x == tree.root_x && z == tree.root_z && (tree.root_y..=top_y).contains(&y) {
-        return m.oak_log;
-    }
-    for i in 0..tree.branch_count {
-        let (dx, dz) = branch_offset(tree.branch_dir[i as usize]);
-        if y != top_y - 4 - i32::from(i) {
-            continue;
-        }
-        let along = x
-            .wrapping_sub(tree.root_x)
-            .wrapping_mul(dx)
-            .wrapping_add(z.wrapping_sub(tree.root_z).wrapping_mul(dz));
-        let side = z
-            .wrapping_sub(tree.root_z)
-            .wrapping_mul(dx)
-            .wrapping_sub(x.wrapping_sub(tree.root_x).wrapping_mul(dz));
-        if (1..=3).contains(&along) && side == 0 {
-            return m.oak_log;
-        }
-    }
-    let dx = x.wrapping_sub(tree.root_x).abs();
-    let dz = z.wrapping_sub(tree.root_z).abs();
-    if tree.rare {
-        return match y.wrapping_sub(top_y) {
-            -3 if dx <= 2 && dz <= 2 && !(dx == 2 && dz == 2) => m.leaves,
-            -2 | -1 if dx <= 3 && dz <= 3 && !(dx == 3 && dz == 3) => m.leaves,
-            0 if dx <= 2 && dz <= 2 => m.leaves,
-            1 if dx <= 1 && dz <= 1 => m.leaves,
-            2 if dx + dz <= 1 => m.leaves,
-            _ => m.air,
-        };
-    }
-    match y.wrapping_sub(top_y) {
-        -2 | -1 if dx <= 2 && dz <= 2 && !(dx == 2 && dz == 2) => m.leaves,
-        0 if dx <= 1 && dz <= 1 => m.leaves,
-        1 if dx + dz <= 1 => m.leaves,
-        2 if tree.fluffy && dx + dz <= 1 => m.leaves,
-        _ => m.air,
-    }
-}
-
-fn birch_tree_block_at(tree: &OakTree, m: &Materials, x: i32, y: i32, z: i32) -> u16 {
-    if tree.root_y < WORLD_MIN_Y || tree.root_y + tree.height + 1 >= WORLD_MAX_Y {
-        return m.air;
-    }
-    let top_y = tree.root_y + tree.height - 1;
-    if x == tree.root_x && z == tree.root_z && (tree.root_y..=top_y).contains(&y) {
-        return m.oak_log;
-    }
-    let dx = x.wrapping_sub(tree.root_x).abs();
-    let dz = z.wrapping_sub(tree.root_z).abs();
-    match y.wrapping_sub(top_y) {
-        -2 if dx + dz <= 2 => m.leaves,
-        -1 if dx <= 2 && dz <= 2 && !(dx == 2 && dz == 2) => m.leaves,
-        0 if dx <= 1 && dz <= 1 => m.leaves,
-        1 if dx + dz <= 1 => m.leaves,
-        2 if dx == 0 && dz == 0 => m.leaves,
-        _ => m.air,
-    }
-}
-
-fn conifer_tree_block_at(tree: &OakTree, m: &Materials, x: i32, y: i32, z: i32) -> u16 {
-    if tree.root_y < WORLD_MIN_Y || tree.root_y + tree.height + 1 >= WORLD_MAX_Y {
-        return m.air;
-    }
-    let top_y = tree.root_y + tree.height - 1;
-    if x == tree.root_x && z == tree.root_z && (tree.root_y..=top_y).contains(&y) {
-        return m.oak_log;
-    }
-    if y < tree.root_y + 2 {
-        return m.air;
-    }
-    let dx = x.wrapping_sub(tree.root_x).abs();
-    let dz = z.wrapping_sub(tree.root_z).abs();
-    match y.wrapping_sub(top_y) {
-        2 | 1 if dx == 0 && dz == 0 => m.leaves,
-        0 if dx + dz <= 1 => m.leaves,
-        -1 if dx <= 1 && dz <= 1 => m.leaves,
-        -2 if dx + dz <= 1 => m.leaves,
-        -3 if dx <= 2 && dz <= 2 && !(dx == 2 && dz == 2) => m.leaves,
-        -4 if dx <= 1 && dz <= 1 => m.leaves,
-        -5 if dx <= 3 && dz <= 3 && dx + dz <= 4 => m.leaves,
-        -6 if dx <= 2 && dz <= 2 && !(dx == 2 && dz == 2) => m.leaves,
-        -7 if dx <= 3 && dz <= 3 && dx + dz <= 4 => m.leaves,
-        _ => m.air,
-    }
-}
-
-fn swamp_oak_tree_block_at(tree: &OakTree, m: &Materials, x: i32, y: i32, z: i32) -> u16 {
-    if tree.root_y < WORLD_MIN_Y || tree.root_y + tree.height + 1 >= WORLD_MAX_Y {
-        return m.air;
-    }
-    let top_y = tree.root_y + tree.height - 1;
-    if x == tree.root_x && z == tree.root_z && (tree.root_y..=top_y).contains(&y) {
-        return m.oak_log;
-    }
-    if y < tree.root_y + 2 {
-        return m.air;
-    }
-    let dx = x.wrapping_sub(tree.root_x).abs();
-    let dz = z.wrapping_sub(tree.root_z).abs();
-    if dx > vegetation::CROWN_RADIUS || dz > vegetation::CROWN_RADIUS {
-        return m.air;
-    }
-    match y.wrapping_sub(top_y) {
-        1 if dx <= 2 && dz <= 2 && !(dx == 2 && dz == 2) => m.leaves,
-        0 | -1 if dx <= 3 && dz <= 3 && !(dx == 3 && dz == 3) => m.leaves,
-        -2 if (dx == 3 || dz == 3)
-            && !(dx == 3 && dz == 3)
-            && ((x.wrapping_mul(31) ^ z.wrapping_mul(17) ^ tree.root_x) & 1 == 0) =>
-        {
-            m.leaves
-        }
-        _ => m.air,
-    }
-}
-
-pub(super) fn tree_block_at(tree: &GeneratedTree, m: &Materials, x: i32, y: i32, z: i32) -> u16 {
-    match tree.archetype {
-        TreeArchetype::Oak => oak_tree_block_at(&tree.oak, m, x, y, z),
-        TreeArchetype::Birch => birch_tree_block_at(&tree.oak, m, x, y, z),
-        TreeArchetype::Conifer => conifer_tree_block_at(&tree.oak, m, x, y, z),
-        TreeArchetype::SwampOak => swamp_oak_tree_block_at(&tree.oak, m, x, y, z),
-        TreeArchetype::None => m.air,
-    }
-}
-
 impl WorldgenParams {
+    pub(super) fn is_tree_log(&self, block: u16) -> bool {
+        if block == self.materials.oak_log {
+            return true;
+        }
+        match self.preset {
+            TerrainPreset::Overworld { vegetation, .. } => vegetation.is_log(block),
+            _ => false,
+        }
+    }
+
+    pub(super) fn is_tree_leaves(&self, block: u16) -> bool {
+        if block == self.materials.leaves {
+            return true;
+        }
+        match self.preset {
+            TerrainPreset::Overworld { vegetation, .. } => vegetation.is_leaves(block),
+            _ => false,
+        }
+    }
+
+    pub(super) fn wood_for_archetype(&self, archetype: TreeArchetype) -> TreeWood {
+        let m = self.materials;
+        match self.preset {
+            TerrainPreset::Overworld { vegetation: v, .. } => match archetype {
+                TreeArchetype::Birch => TreeWood {
+                    log: v.birch_log,
+                    leaves: v.birch_leaves,
+                },
+                TreeArchetype::Conifer => TreeWood {
+                    log: v.spruce_log,
+                    leaves: v.spruce_leaves,
+                },
+                TreeArchetype::Jungle => TreeWood {
+                    log: v.jungle_log,
+                    leaves: v.jungle_leaves,
+                },
+                TreeArchetype::Acacia => TreeWood {
+                    log: v.acacia_log,
+                    leaves: v.acacia_leaves,
+                },
+                TreeArchetype::Oak | TreeArchetype::SwampOak | TreeArchetype::None => TreeWood {
+                    log: m.oak_log,
+                    leaves: m.leaves,
+                },
+            },
+            _ => TreeWood {
+                log: m.oak_log,
+                leaves: m.leaves,
+            },
+        }
+    }
+
     pub(super) fn tree_for_cell(&self, cell_x: i32, cell_z: i32) -> Option<GeneratedTree> {
         let hash = ore_hash(self.seed, cell_x, 0, cell_z, OAK_TREE_SALT);
         let (x, z) = self.tree_root_coords(cell_x, cell_z, hash)?;
@@ -170,7 +68,11 @@ impl WorldgenParams {
             {
                 return None;
             }
-            rule.tree
+            if column.biome == CoreBiome::Forest && ((hash >> 32) & 0xFF) < 51 {
+                TreeArchetype::Birch
+            } else {
+                rule.tree
+            }
         } else {
             TreeArchetype::Oak
         };
@@ -213,6 +115,18 @@ impl WorldgenParams {
                 0,
                 [0, 0],
             ),
+            TreeArchetype::Jungle => {
+                let height = (7 + ((hash >> 7) & 0x7F) % 5) as i32;
+                let fluffy = (hash >> 22) & 1 == 1;
+                (height, fluffy, false, 0, [0, 0])
+            }
+            TreeArchetype::Acacia => {
+                let vertical = (3 + ((hash >> 7) & 1)) as i32;
+                let lean_dir = ((hash >> 27) & 3) as u8;
+                let has_fork = u8::from(((hash >> 26) & 1) == 1);
+                let fork_dir = (lean_dir + 1 + (((hash >> 29) % 3) as u8)) & 3;
+                (vertical + 2, false, false, has_fork, [lean_dir, fork_dir])
+            }
             TreeArchetype::None => return None,
         };
 
@@ -230,6 +144,7 @@ impl WorldgenParams {
         }
         Some(GeneratedTree {
             archetype,
+            wood: self.wood_for_archetype(archetype),
             oak: OakTree {
                 root_x: x,
                 root_y,
@@ -261,25 +176,27 @@ impl WorldgenParams {
         column_height: i32,
     ) -> (u16, i32) {
         let mut top = WORLD_MIN_Y - 1;
-        let m = self.materials;
-        let mut leaf = false;
+        let air = self.materials.air;
+        let mut found = air;
         for cell_z in self.oak_cells(z, 1) {
             for cell_x in self.oak_cells(x, 1) {
                 let Some(tree) = self.tree_for_cell(cell_x, cell_z) else {
                     continue;
                 };
-                let block = tree_block_at(&tree, &self.materials, x, y, z);
-                if block == m.oak_log {
-                    return (m.oak_log, y);
-                }
-                if block == m.leaves {
-                    leaf = true;
+                let block = tree_block_at(&tree, air, x, y, z);
+                if block != air {
+                    if self.is_tree_log(block) {
+                        return (block, y);
+                    }
+                    if found == air {
+                        found = block;
+                    }
                 }
                 if self.is_overworld() {
                     let last = tree.oak.root_y + tree.oak.height + 1;
                     for ty in (tree.oak.root_y.max(top + 1)..=last).rev() {
-                        if tree_block_at(&tree, &m, x, ty, z) != m.air
-                            && (ty > column_height || self.terrain_block_at(x, ty, z) == m.air)
+                        if tree_block_at(&tree, air, x, ty, z) != air
+                            && (ty > column_height || self.terrain_block_at(x, ty, z) == air)
                         {
                             top = ty;
                             break;
@@ -288,7 +205,7 @@ impl WorldgenParams {
                 }
             }
         }
-        (if leaf { m.leaves } else { m.air }, top)
+        (found, top)
     }
 
     pub(super) fn apply_oak_trees(
@@ -298,7 +215,8 @@ impl WorldgenParams {
         dense: &mut [u16],
         tops: &mut HeightMap,
     ) {
-        let m = self.materials;
+        let air = self.materials.air;
+        let radius = self.crown_radius();
         let base_x = chunk_x.wrapping_shl(SECTION_SHIFT);
         let base_z = chunk_z.wrapping_shl(SECTION_SHIFT);
         for cell_z in self.oak_cells(base_z, SECTION_SIZE) {
@@ -307,20 +225,27 @@ impl WorldgenParams {
                     continue;
                 };
                 let span = |root: i32, base: i32| {
-                    let local = root - base;
-                    (local - vegetation::CROWN_RADIUS).max(0)
-                        ..=(local + vegetation::CROWN_RADIUS).min(SECTION_SIZE - 1)
+                    let local = root.wrapping_sub(base);
+                    (local - radius).max(0)..=(local + radius).min(SECTION_SIZE - 1)
                 };
                 for y in tree.oak.root_y..=tree.oak.root_y + tree.oak.height + 1 {
                     for lz in span(tree.oak.root_z, base_z) {
                         for lx in span(tree.oak.root_x, base_x) {
-                            let block = tree_block_at(&tree, &m, base_x + lx, y, base_z + lz);
-                            if block == m.air {
+                            let block = tree_block_at(
+                                &tree,
+                                air,
+                                base_x.wrapping_add(lx),
+                                y,
+                                base_z.wrapping_add(lz),
+                            );
+                            if block == air {
                                 continue;
                             }
                             let index = dense_index(lx, y, lz);
                             let current = dense[index];
-                            if current == m.air || (current == m.leaves && block == m.oak_log) {
+                            if current == air
+                                || (self.is_tree_leaves(current) && self.is_tree_log(block))
+                            {
                                 dense[index] = block;
                                 let top = &mut tops[lz as usize][lx as usize];
                                 *top = (*top).max(y);

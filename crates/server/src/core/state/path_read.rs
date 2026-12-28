@@ -236,10 +236,8 @@ mod tests {
             let expected = if state.door_half() == Some(DoorHalf::Upper) {
                 PathType::DoorUpper
             } else if id == AIR
-                || domain::mining::is_crop(id)
-                || domain::mining::is_wild_grass(id)
+                || domain::mining::is_plant(id)
                 || domain::mining::is_snow_layer(id)
-                || domain::mining::is_sapling(id)
                 || (TORCH_STANDING..=TORCH_WALL_NEG_Z).contains(&id)
             {
                 PathType::Open

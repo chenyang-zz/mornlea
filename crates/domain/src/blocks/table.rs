@@ -1,26 +1,25 @@
 //! Bijective `BlockState <-> u16` lookup table and compile-time bijection proof.
 
+pub use super::encode::state_id;
+use super::encode::{
+    CHEST_EXTRA_BASE, DOOR_EXTRA_BASE, FURNACE_EXTRA_BASE, LEAVES_EXTRA_BASE, OAK_LOG_EXTRA_BASE,
+};
 use super::types::{
     Axis, BedPart, BlockId, BlockState, ChestType, DoorHalf, DoorHinge, HorizontalFacing,
-    TorchMount,
+    PlantHalf, TorchMount, WoodSpecies,
 };
 use super::{
-    AIR, BARRIER, BED_FOOT_SOUTH, BED_HEAD_SOUTH, BEDROCK, BLOCK_ID_MAX, BRICK, CARROT_FIRST,
-    CHEST, CLAY, COAL_ORE, COBBLED_DEEPSLATE, COBBLESTONE, COPPER_ORE, DEEPSLATE,
-    DEEPSLATE_COAL_ORE, DEEPSLATE_COPPER_ORE, DEEPSLATE_DIAMOND_ORE, DEEPSLATE_GOLD_ORE,
-    DEEPSLATE_IRON_ORE, DEEPSLATE_LAPIS_ORE, DEEPSLATE_REDSTONE_ORE, DIAMOND_ORE, DIRT,
-    DOOR_LOWER_SOUTH_CLOSED, DOOR_UPPER, FARMLAND_DRY, FURNACE, GLASS, GOLD_ORE, GRASS, GRAVEL,
-    IRON_BLOCK, IRON_ORE, LAPIS_ORE, LAVA_SOURCE, LEAVES, LIGHT_BLOCK, MOSSY_COBBLESTONE, OAK_LOG,
-    OAK_PLANKS, POTATO_FIRST, REDSTONE_ORE, ROOF_TILE, SAND, SAPLING, SHORT_GRASS, SMOOTH_STONE,
-    SNOW_BLOCK, SNOW_LAYER_1, STONE, STONE_BRICK, TORCH_STANDING, WATER_SOURCE, WHEAT_FIRST,
-    WHITE_WOOL, WORKBENCH,
+    AIR, BARRIER, BED_FOOT_SOUTH, BED_HEAD_SOUTH, BEDROCK, BIRCH_LEAVES, BIRCH_LOG, BIRCH_PLANKS,
+    BIRCH_SAPLING, BLOCK_ID_MAX, BRICK, BROWN_MUSHROOM, CACTUS, CARROT_FIRST, CHEST, CLAY,
+    COAL_ORE, COBBLED_DEEPSLATE, COBBLESTONE, COPPER_ORE, DANDELION, DEEPSLATE, DEEPSLATE_COAL_ORE,
+    DEEPSLATE_COPPER_ORE, DEEPSLATE_DIAMOND_ORE, DEEPSLATE_GOLD_ORE, DEEPSLATE_IRON_ORE,
+    DEEPSLATE_LAPIS_ORE, DEEPSLATE_REDSTONE_ORE, DIAMOND_ORE, DIRT, DOOR_LOWER_SOUTH_CLOSED,
+    DOOR_UPPER, FARMLAND_DRY, FERN, FURNACE, GLASS, GOLD_ORE, GRASS, GRAVEL, IRON_BLOCK, IRON_ORE,
+    LAPIS_ORE, LARGE_FERN_LOWER, LAVA_SOURCE, LEAVES, LIGHT_BLOCK, MELON, MOSSY_COBBLESTONE,
+    OAK_LOG, OAK_PLANKS, POTATO_FIRST, PUMPKIN, RED_MUSHROOM, REDSTONE_ORE, ROOF_TILE, SAND,
+    SAPLING, SHORT_GRASS, SMOOTH_STONE, SNOW_BLOCK, SNOW_LAYER_1, STONE, STONE_BRICK, SUGAR_CANE,
+    TALL_GRASS_LOWER, TORCH_STANDING, WATER_SOURCE, WHEAT_FIRST, WHITE_WOOL, WORKBENCH,
 };
-
-const OAK_LOG_EXTRA_BASE: u16 = 105;
-const FURNACE_EXTRA_BASE: u16 = 107;
-const CHEST_EXTRA_BASE: u16 = 114;
-const LEAVES_EXTRA_BASE: u16 = 125;
-const DOOR_EXTRA_BASE: u16 = 138;
 
 pub const ALL_STATES: [BlockState; BLOCK_ID_MAX as usize] = build_all_states();
 
@@ -43,186 +42,152 @@ pub const fn block_id(id: u16) -> Option<BlockId> {
     }
 }
 
-pub const fn state_id(state: BlockState) -> u16 {
-    match state.block() {
-        BlockId::Air => AIR,
-        BlockId::Barrier => BARRIER,
-        BlockId::Stone => STONE,
-        BlockId::Dirt => DIRT,
-        BlockId::Grass => GRASS,
-        BlockId::Bedrock => BEDROCK,
-        BlockId::StoneBrick => STONE_BRICK,
-        BlockId::CoalOre => COAL_ORE,
-        BlockId::IronOre => IRON_ORE,
-        BlockId::Furnace => {
-            let (Some(facing), Some(lit)) = (state.facing(), state.lit()) else {
-                unreachable!()
-            };
-            let raw = (facing as u16) * 2 + lit as u16;
-            if raw == 4 {
-                FURNACE
-            } else if raw < 4 {
-                FURNACE_EXTRA_BASE + raw
-            } else {
-                FURNACE_EXTRA_BASE + raw - 1
-            }
-        }
-        BlockId::IronBlock => IRON_BLOCK,
-        BlockId::Chest => {
-            let (Some(facing), Some(chest_type)) = (state.facing(), state.chest_type()) else {
-                unreachable!()
-            };
-            let kind = match chest_type {
-                ChestType::Single => 0,
-                ChestType::Left => 1,
-                ChestType::Right => 2,
-            };
-            let raw = (facing as u16) * 3 + kind;
-            if raw == 6 {
-                CHEST
-            } else if raw < 6 {
-                CHEST_EXTRA_BASE + raw
-            } else {
-                CHEST_EXTRA_BASE + raw - 1
-            }
-        }
-        BlockId::LightBlock => LIGHT_BLOCK,
-        BlockId::Cobblestone => COBBLESTONE,
-        BlockId::SmoothStone => SMOOTH_STONE,
-        BlockId::Sand => SAND,
-        BlockId::Gravel => GRAVEL,
-        BlockId::OakLog => match state.axis() {
-            Some(Axis::Y) => OAK_LOG,
-            Some(Axis::X) => OAK_LOG_EXTRA_BASE,
-            Some(Axis::Z) => OAK_LOG_EXTRA_BASE + 1,
-            None => unreachable!(),
-        },
-        BlockId::OakPlanks => OAK_PLANKS,
-        BlockId::Leaves => {
-            let (Some(distance), Some(persistent)) = (state.leaf_distance(), state.persistent())
-            else {
-                unreachable!()
-            };
-            if distance == 1 && !persistent {
-                LEAVES
-            } else {
-                LEAVES_EXTRA_BASE + (distance as u16 - 1) * 2 + persistent as u16 - 1
-            }
-        }
-        BlockId::Glass => GLASS,
-        BlockId::Brick => BRICK,
-        BlockId::WhiteWool => WHITE_WOOL,
-        BlockId::RoofTile => ROOF_TILE,
-        BlockId::Clay => CLAY,
-        BlockId::SnowBlock => SNOW_BLOCK,
-        BlockId::MossyCobblestone => MOSSY_COBBLESTONE,
-        BlockId::Water => match state.water_level() {
-            Some(level) => WATER_SOURCE + level as u16,
-            None => unreachable!(),
-        },
-        BlockId::Farmland => match state.moisture() {
-            Some(moisture) => FARMLAND_DRY + moisture as u16,
-            None => unreachable!(),
-        },
-        BlockId::Wheat => match state.age() {
-            Some(age) => WHEAT_FIRST + age as u16,
-            None => unreachable!(),
-        },
-        BlockId::Workbench => WORKBENCH,
-        BlockId::Potato => match state.age() {
-            Some(age) => POTATO_FIRST + age as u16,
-            None => unreachable!(),
-        },
-        BlockId::Carrot => match state.age() {
-            Some(age) => CARROT_FIRST + age as u16,
-            None => unreachable!(),
-        },
-        BlockId::Door => {
-            let (Some(facing), Some(half), Some(hinge), Some(open)) = (
-                state.facing(),
-                state.door_half(),
-                state.door_hinge(),
-                state.open(),
-            ) else {
-                unreachable!()
-            };
-            if matches!(half, DoorHalf::Lower) && matches!(hinge, DoorHinge::Left) {
-                DOOR_LOWER_SOUTH_CLOSED + (facing as u16) * 2 + open as u16
-            } else if matches!(facing, HorizontalFacing::South)
-                && matches!(half, DoorHalf::Upper)
-                && matches!(hinge, DoorHinge::Left)
-                && !open
-            {
-                DOOR_UPPER
-            } else {
-                let half_idx = match half {
-                    DoorHalf::Lower => 0,
-                    DoorHalf::Upper => 1,
-                };
-                let hinge_idx = match hinge {
-                    DoorHinge::Left => 0,
-                    DoorHinge::Right => 1,
-                };
-                let within_facing = half_idx * 4 + hinge_idx * 2 + open as u16 - 2;
-                let facing_idx = facing as u16;
-                if facing_idx == 0 {
-                    if within_facing < 2 {
-                        DOOR_EXTRA_BASE + within_facing
-                    } else {
-                        DOOR_EXTRA_BASE + within_facing - 1
-                    }
-                } else {
-                    DOOR_EXTRA_BASE + 5 + (facing_idx - 1) * 6 + within_facing
-                }
-            }
-        }
-        BlockId::Torch => match state.torch_mount() {
-            Some(TorchMount::Standing) => TORCH_STANDING,
-            Some(TorchMount::WallPosX) => TORCH_STANDING + 1,
-            Some(TorchMount::WallNegX) => TORCH_STANDING + 2,
-            Some(TorchMount::WallPosZ) => TORCH_STANDING + 3,
-            Some(TorchMount::WallNegZ) => TORCH_STANDING + 4,
-            None => unreachable!(),
-        },
-        BlockId::Bed => {
-            let (Some(part), Some(facing)) = (state.bed_part(), state.facing()) else {
-                unreachable!()
-            };
-            let base = match part {
-                BedPart::Foot => BED_FOOT_SOUTH,
-                BedPart::Head => BED_HEAD_SOUTH,
-            };
-            base + facing as u16
-        }
-        BlockId::ShortGrass => SHORT_GRASS,
-        BlockId::SnowLayer => match state.snow_layers() {
-            Some(layers) => SNOW_LAYER_1 + (layers as u16 - 1),
-            None => unreachable!(),
-        },
-        BlockId::Sapling => SAPLING,
-        BlockId::LavaSource => LAVA_SOURCE,
-        BlockId::Deepslate => DEEPSLATE,
-        BlockId::CobbledDeepslate => COBBLED_DEEPSLATE,
-        BlockId::CopperOre => COPPER_ORE,
-        BlockId::GoldOre => GOLD_ORE,
-        BlockId::RedstoneOre => REDSTONE_ORE,
-        BlockId::LapisOre => LAPIS_ORE,
-        BlockId::DiamondOre => DIAMOND_ORE,
-        BlockId::DeepslateCoalOre => DEEPSLATE_COAL_ORE,
-        BlockId::DeepslateIronOre => DEEPSLATE_IRON_ORE,
-        BlockId::DeepslateCopperOre => DEEPSLATE_COPPER_ORE,
-        BlockId::DeepslateGoldOre => DEEPSLATE_GOLD_ORE,
-        BlockId::DeepslateRedstoneOre => DEEPSLATE_REDSTONE_ORE,
-        BlockId::DeepslateLapisOre => DEEPSLATE_LAPIS_ORE,
-        BlockId::DeepslateDiamondOre => DEEPSLATE_DIAMOND_ORE,
-    }
-}
-
 const fn must_state(state: Option<BlockState>) -> BlockState {
     match state {
         Some(state) => state,
         None => panic!("invalid block state in compile-time table"),
     }
+}
+
+const NON_OAK_SPECIES: [WoodSpecies; 4] = [
+    WoodSpecies::Birch,
+    WoodSpecies::Spruce,
+    WoodSpecies::Jungle,
+    WoodSpecies::Acacia,
+];
+
+const FLOWERS: [BlockId; 8] = [
+    BlockId::Dandelion,
+    BlockId::Poppy,
+    BlockId::BlueOrchid,
+    BlockId::Allium,
+    BlockId::AzureBluet,
+    BlockId::OxeyeDaisy,
+    BlockId::Cornflower,
+    BlockId::LilyOfTheValley,
+];
+
+const fn fill_log_states(
+    table: &mut [BlockState; BLOCK_ID_MAX as usize],
+    cursor: usize,
+    species: WoodSpecies,
+) -> usize {
+    table[cursor] = BlockState::wood_log(species, Axis::Y);
+    table[cursor + 1] = BlockState::wood_log(species, Axis::X);
+    table[cursor + 2] = BlockState::wood_log(species, Axis::Z);
+    cursor + 3
+}
+
+const fn fill_leaves_states(
+    table: &mut [BlockState; BLOCK_ID_MAX as usize],
+    mut cursor: usize,
+    species: WoodSpecies,
+) -> usize {
+    let mut distance = 1u8;
+    while distance <= 7 {
+        table[cursor] = must_state(BlockState::wood_leaves(species, distance, false));
+        table[cursor + 1] = must_state(BlockState::wood_leaves(species, distance, true));
+        cursor += 2;
+        distance += 1;
+    }
+    cursor
+}
+
+const fn fill_aged16_states(
+    table: &mut [BlockState; BLOCK_ID_MAX as usize],
+    mut cursor: usize,
+    block: BlockId,
+) -> usize {
+    let mut age = 0u8;
+    while age <= 15 {
+        table[cursor] = must_state(match block {
+            BlockId::SugarCane => BlockState::sugar_cane(age),
+            BlockId::Cactus => BlockState::cactus(age),
+            _ => None,
+        });
+        cursor += 1;
+        age += 1;
+    }
+    cursor
+}
+
+const fn fill_flora_states(
+    table: &mut [BlockState; BLOCK_ID_MAX as usize],
+    mut cursor: usize,
+) -> usize {
+    assert!(cursor == BIRCH_LOG as usize);
+    let mut si = 0usize;
+    while si < NON_OAK_SPECIES.len() {
+        cursor = fill_log_states(table, cursor, NON_OAK_SPECIES[si]);
+        si += 1;
+    }
+
+    assert!(cursor == BIRCH_PLANKS as usize);
+    let mut si = 0usize;
+    while si < NON_OAK_SPECIES.len() {
+        table[cursor] = BlockState::default_of(NON_OAK_SPECIES[si].planks_block());
+        cursor += 1;
+        si += 1;
+    }
+
+    assert!(cursor == BIRCH_LEAVES as usize);
+    let mut si = 0usize;
+    while si < NON_OAK_SPECIES.len() {
+        cursor = fill_leaves_states(table, cursor, NON_OAK_SPECIES[si]);
+        si += 1;
+    }
+
+    assert!(cursor == BIRCH_SAPLING as usize);
+    let mut si = 0usize;
+    while si < NON_OAK_SPECIES.len() {
+        table[cursor] = BlockState::default_of(NON_OAK_SPECIES[si].sapling_block());
+        cursor += 1;
+        si += 1;
+    }
+
+    assert!(cursor == DANDELION as usize);
+    let mut fi = 0usize;
+    while fi < FLOWERS.len() {
+        table[cursor] = BlockState::default_of(FLOWERS[fi]);
+        cursor += 1;
+        fi += 1;
+    }
+
+    assert!(cursor == FERN as usize);
+    table[cursor] = BlockState::default_of(BlockId::Fern);
+    cursor += 1;
+
+    assert!(cursor == TALL_GRASS_LOWER as usize);
+    table[cursor] = BlockState::tall_grass(PlantHalf::Lower);
+    table[cursor + 1] = BlockState::tall_grass(PlantHalf::Upper);
+    cursor += 2;
+
+    assert!(cursor == LARGE_FERN_LOWER as usize);
+    table[cursor] = BlockState::large_fern(PlantHalf::Lower);
+    table[cursor + 1] = BlockState::large_fern(PlantHalf::Upper);
+    cursor += 2;
+
+    assert!(cursor == SUGAR_CANE as usize);
+    cursor = fill_aged16_states(table, cursor, BlockId::SugarCane);
+
+    assert!(cursor == CACTUS as usize);
+    cursor = fill_aged16_states(table, cursor, BlockId::Cactus);
+
+    assert!(cursor == BROWN_MUSHROOM as usize);
+    table[cursor] = BlockState::default_of(BlockId::BrownMushroom);
+    cursor += 1;
+
+    assert!(cursor == RED_MUSHROOM as usize);
+    table[cursor] = BlockState::default_of(BlockId::RedMushroom);
+    cursor += 1;
+
+    assert!(cursor == PUMPKIN as usize);
+    table[cursor] = BlockState::default_of(BlockId::Pumpkin);
+    cursor += 1;
+
+    assert!(cursor == MELON as usize);
+    table[cursor] = BlockState::default_of(BlockId::Melon);
+    cursor + 1
 }
 
 const fn build_all_states() -> [BlockState; BLOCK_ID_MAX as usize] {
@@ -418,6 +383,7 @@ const fn build_all_states() -> [BlockState; BLOCK_ID_MAX as usize] {
         fi += 1;
     }
 
+    cursor = fill_flora_states(&mut table, cursor);
     assert!(cursor == BLOCK_ID_MAX as usize);
     table
 }

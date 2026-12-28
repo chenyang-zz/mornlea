@@ -3,7 +3,7 @@ use crate::locations::BlockPos;
 use crate::sections::{MAX_Y, MIN_Y, SECTIONS_PER_CHUNK};
 
 /// Number of registered biome IDs (`0..BIOME_ID_MAX`).
-pub const BIOME_ID_MAX: u8 = 11;
+pub const BIOME_ID_MAX: u8 = 13;
 
 /// Edge length of one biome quart cell in blocks.
 pub const BIOME_QUART_SIZE: i32 = 4;
@@ -33,6 +33,8 @@ impl BiomeId {
     pub const BEACH: Self = Self(8);
     pub const MOUNTAINS: Self = Self(9);
     pub const DEPTHS: Self = Self(10);
+    pub const JUNGLE: Self = Self(11);
+    pub const SAVANNA: Self = Self(12);
 
     pub fn new(id: u8) -> Result<Self, DomainError> {
         if !registered_biome(id) {
@@ -66,6 +68,8 @@ pub const ALL_BIOMES: [BiomeId; BIOME_ID_MAX as usize] = [
     BiomeId::BEACH,
     BiomeId::MOUNTAINS,
     BiomeId::DEPTHS,
+    BiomeId::JUNGLE,
+    BiomeId::SAVANNA,
 ];
 
 const BIOME_NAMES: [&str; BIOME_ID_MAX as usize] = [
@@ -80,6 +84,8 @@ const BIOME_NAMES: [&str; BIOME_ID_MAX as usize] = [
     "beach",
     "mountains",
     "depths",
+    "jungle",
+    "savanna",
 ];
 
 const BIOME_DISPLAY_NAMES: [&str; BIOME_ID_MAX as usize] = [
@@ -94,6 +100,8 @@ const BIOME_DISPLAY_NAMES: [&str; BIOME_ID_MAX as usize] = [
     "Beach",
     "Mountains",
     "Depths",
+    "Jungle",
+    "Savanna",
 ];
 
 pub const fn registered_biome(id: u8) -> bool {
@@ -216,6 +224,8 @@ mod tests {
             (BiomeId::BEACH, 8, "beach", "Beach"),
             (BiomeId::MOUNTAINS, 9, "mountains", "Mountains"),
             (BiomeId::DEPTHS, 10, "depths", "Depths"),
+            (BiomeId::JUNGLE, 11, "jungle", "Jungle"),
+            (BiomeId::SAVANNA, 12, "savanna", "Savanna"),
         ];
         for (index, (biome, raw, name, display)) in expected.into_iter().enumerate() {
             assert_eq!(ALL_BIOMES[index], biome);

@@ -32,20 +32,21 @@ To move a full stack, left-click the source and destination slots in order. Righ
 
 | Output | Pattern |
 | --- | --- |
-| 4 oak planks | 1 oak log |
-| 4 sticks | 2 oak planks in a vertical column |
-| 1 workbench | 2x2 square of oak planks |
+| 4 wood planks | 1 oak, birch, spruce, jungle, or acacia log |
+| 4 sticks | 2 wood planks of any species in a vertical column |
+| 1 workbench | 2x2 square of wood planks of any species |
 | 1 stone or iron pickaxe | Top row of 3 cobblestone, cobbled deepslate, stone, or iron ingots with 2 sticks down the center |
 | 1 stone or iron hoe | 2 cobblestone, cobbled deepslate, stone, or iron ingots in the top row with 2 sticks down the right column |
-| 1 wood, stone, or iron sword | 2 oak planks, cobblestone, cobbled deepslate, stone, or iron ingots above 1 stick in a column |
+| 1 wood, stone, or iron sword | 2 wood planks of any species, cobblestone, cobbled deepslate, stone, or iron ingots above 1 stick in a column |
 | 1 stone or iron shovel | 1 cobblestone, cobbled deepslate, stone, or iron ingot above 2 sticks in a column in a 3x3 workbench grid |
 | 1 shears | 2 iron ingots placed diagonally |
 | 4 torches | 1 coal above 1 stick |
 | 1 furnace | 3x3 ring of cobblestone, cobbled deepslate, or stone with an empty center |
-| 1 chest | 3x3 ring of oak planks with an empty center |
-| 3 wood doors | 2 columns of 3 oak planks each |
+| 1 chest | 3x3 ring of wood planks of any species with an empty center |
+| 3 wood doors | 2 columns of 3 wood planks of any species each |
 | 1 loaf of bread | 3 wheat in a horizontal row |
-| 1 bed | Top row of 3 white wool above 3 oak planks (or 3 wheat, empty middle row, 3 oak planks) |
+| 1 melon | 3x3 grid of 9 melon slices |
+| 1 bed | Top row of 3 white wool above 3 wood planks of any species (or 3 wheat, empty middle row, 3 wood planks) |
 | 1 bow | 3 sticks in a curved column beside 3 white wool in a 3x3 workbench grid |
 | 1 bucket | 2 iron ingots in the top corners and 1 centered below them |
 | 4 iron armor pieces | Standard helmet (5 ingots), chestplate (8), leggings (7), and boots (4) shapes |
@@ -55,9 +56,9 @@ To move a full stack, left-click the source and destination slots in order. Righ
 
 ## Materials, smelting, and shelter
 
-When a new world is created, the server searches for dry land in the Overworld because the origin may lie in ocean water. Overworld terrain classifies ten persisted 4x4x4 biomes (`Plains`, `Forest`, `BirchForest`, `Taiga`, `Desert`, `SnowyPlains`, `Swamp`, `Ocean`, `Beach`, and `Mountains`), while the Depths persists `Depths`. Each biome sets surface blocks, tree silhouettes and density, short-grass coverage, temperature offsets, precipitation rules, and weighted mob spawn tables. Deserts stay dry during rain and never accumulate snow or hydrate farmland from rain. Snowy Plains apply colder ambient temperatures, favor bone throwers, and spawn sparse cattle. Taiga and Mountains transition from rain to snow above their snow lines (`y = 92` and `y = 96`). Launch with `--dev` and press `F3` to see the confirmed biome at your position. Beneath the surface, Overworld chunks generate interconnected 3D noise caverns, branching worm tunnels, vertical terraced canyons, local underground water aquifers, flowing cave-wall water springs, glowing lava pools below `y = -54` and in deep pockets, a deepslate layer at `y <= 0` with a linear stone-to-deepslate transition across `y = 1..=7`, and multi-voxel 3D ore vein clusters spanning chunk boundaries for coal, iron, copper, gold, redstone, lapis lazuli, and diamond in both stone and deepslate host variants.
+When a new world is created, the server searches for dry land in the Overworld because the origin may lie in ocean water. Overworld terrain classifies twelve persisted 4x4x4 biomes (`Plains`, `Forest`, `BirchForest`, `Taiga`, `Desert`, `SnowyPlains`, `Swamp`, `Ocean`, `Beach`, `Mountains`, `Jungle`, and `Savanna`), while the Depths persists `Depths`. Each biome sets surface blocks, multi-species trees (oak, birch, spruce, jungle, and acacia), ecological ground flora (eight common flowers, short grass, fern, double-tall grass, large fern, shoreline sugar cane, desert cactus, brown and red mushrooms, pumpkin patches, and melon patches), temperature offsets, precipitation rules, and weighted mob spawn tables. Deserts and Savannas stay dry during rain and never accumulate snow or hydrate farmland from rain. Snowy Plains apply colder ambient temperatures, favor bone throwers, and spawn sparse cattle. Taiga and Mountains transition from rain to snow above their snow lines (`y = 92` and `y = 96`). Launch with `--dev` and press `F3` to see the confirmed biome at your position. Beneath the surface, Overworld chunks generate interconnected 3D noise caverns, branching worm tunnels, vertical terraced canyons, local underground water aquifers, flowing cave-wall water springs, glowing lava pools below `y = -54` and in deep pockets, a deepslate layer at `y <= 0` with a linear stone-to-deepslate transition across `y = 1..=7`, and multi-voxel 3D ore vein clusters spanning chunk boundaries for coal, iron, copper, gold, redstone, lapis lazuli, and diamond in both stone and deepslate host variants.
 
-New players start with an empty inventory. Mine oak logs and stone by hand, craft planks, sticks, and a workbench, and make a stone pickaxe to mine coal, iron, copper, lapis lazuli, and deepslate (which drops cobbled deepslate for stone-tier tools and furnaces). Upgrade to an iron pickaxe to harvest gold, redstone, and diamond ores; copper drops 2 to 5 raw copper, redstone drops 4 to 5 redstone dust, and lapis ore drops 4 to 9 lapis lazuli.
+New players start with an empty inventory. Mine logs of any wood species and stone by hand, craft planks, sticks, and a workbench, and make a stone pickaxe to mine coal, iron, copper, lapis lazuli, and deepslate (which drops cobbled deepslate for stone-tier tools and furnaces). Upgrade to an iron pickaxe to harvest gold, redstone, and diamond ores; copper drops 2 to 5 raw copper, redstone drops 4 to 5 redstone dust, and lapis ore drops 4 to 9 lapis lazuli. All five wood logs, planks, and saplings also burn as furnace fuel.
 
 Right-click a furnace to open it. Burn coal to smelt raw iron, raw copper, and raw gold into ingots, cobbled deepslate back into deepslate, cobblestone into stone, stone into smooth stone, sand into glass, clay into bricks, or raw beef into cooked beef. Craft iron ingots into tools, armor, and buckets. Mining gravel has a 10% chance to drop flint instead of gravel. Snow blocks drop only when mined with a shovel, a shovel also clears snow layers faster, and shears cut white wool faster. Right-click a chest for 27 shared storage slots. Hold Left Shift while placing blocks against a workbench, chest, or furnace.
 
@@ -65,9 +66,9 @@ Doors require two clear vertical cells and toggle on right-click. Beds require t
 
 ## Farming, food, combat, and respawn
 
-Break short grass for a chance to collect wheat seeds. Nightwalkers killed by players have a rare chance to drop potatoes or carrots. Right-click dirt or grass with a hoe to till farmland. Plant wheat seeds, potatoes, or carrots on farmland near water with open sky overhead. Craft bones from bone throwers into bone meal to advance crop growth, or break mature crops to harvest them.
+Break short grass, ferns, tall grass, or large ferns for a chance to collect wheat seeds, or cut ferns, large ferns, and leaves with shears to collect them intact. Harvest melons for 3 to 7 melon slices, or break pumpkins, flowers, mushrooms, sugar cane, and cactus directly. Sugar cane requires water adjacent to its base block (or another sugar cane below) and grows up to 3 blocks high on random ticks. Cactus grows on sand up to 3 blocks high, breaks if a solid or lava block sits beside it, and deals contact damage on touch. Nightwalkers killed by players have a rare chance to drop potatoes or carrots. Right-click dirt or grass with a hoe to till farmland. Plant wheat seeds, potatoes, or carrots on farmland near water with open sky overhead. Craft bones from bone throwers into bone meal to advance crop or sapling growth across all five tree species, or break mature crops to harvest them.
 
-Hold right-click with food selected when your hunger bar is below full. Eat bread from wheat or cooked beef from cattle. Chickens also spawn on bright Overworld grass, follow wheat seeds, fall slowly, and drop 0 to 2 feathers on death. Monitor your oxygen bar underwater. In freezing temperatures (`-10 C` or below), stand near a furnace, torch, or light block or wear intact iron armor to prevent hypothermia damage; hearts switch to the frozen style once freeze accumulation reaches 140 ticks.
+Hold right-click with food selected when your hunger bar is below full. Eat bread from wheat, melon slices from melons, or cooked beef from cattle. Chickens also spawn on bright Overworld grass, follow wheat seeds, fall slowly, and drop 0 to 2 feathers on death. Monitor your oxygen bar underwater. In freezing temperatures (`-10 C` or below), stand near a furnace, torch, or light block or wear intact iron armor to prevent hypothermia damage; hearts switch to the frozen style once freeze accumulation reaches 140 ticks.
 
 Nightwalkers close in for melee attacks. Bone throwers attack at range and can drop bows and bones. The HUD displays the authoritative melee attack cooldown and living-target crosshair indicator from confirmed server state. Keep arrows in your inventory to shoot a bow. Right-click an iron armor piece to equip it.
 

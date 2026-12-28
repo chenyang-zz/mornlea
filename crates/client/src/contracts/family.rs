@@ -216,24 +216,58 @@ pub fn registered_label(block: u16) -> Option<&'static str> {
         return Some(label);
     }
     let state = domain::blocks::state_of(block)?;
+    use domain::blocks::BlockId;
     Some(match state.block() {
-        domain::blocks::BlockId::OakLog => "橡木原木",
-        domain::blocks::BlockId::Furnace => {
+        BlockId::OakLog => "橡木原木",
+        BlockId::Furnace => {
             if state.lit() == Some(true) {
                 "燃烧中的熔炉"
             } else {
                 "熔炉"
             }
         }
-        domain::blocks::BlockId::Chest => "箱子",
-        domain::blocks::BlockId::Leaves => "树叶",
-        domain::blocks::BlockId::Door => {
+        BlockId::Chest => "箱子",
+        BlockId::Leaves => "树叶",
+        BlockId::Door => {
             if state.door_half() == Some(domain::blocks::DoorHalf::Upper) {
                 "木门上半"
             } else {
                 "木门下半"
             }
         }
+        BlockId::BirchLog => "白桦原木",
+        BlockId::SpruceLog => "云杉原木",
+        BlockId::JungleLog => "丛林原木",
+        BlockId::AcaciaLog => "金合欢原木",
+        BlockId::BirchPlanks => "白桦木板",
+        BlockId::SprucePlanks => "云杉木板",
+        BlockId::JunglePlanks => "丛林木板",
+        BlockId::AcaciaPlanks => "金合欢木板",
+        BlockId::BirchLeaves => "白桦树叶",
+        BlockId::SpruceLeaves => "云杉树叶",
+        BlockId::JungleLeaves => "丛林树叶",
+        BlockId::AcaciaLeaves => "金合欢树叶",
+        BlockId::BirchSapling => "白桦树苗",
+        BlockId::SpruceSapling => "云杉树苗",
+        BlockId::JungleSapling => "丛林树苗",
+        BlockId::AcaciaSapling => "金合欢树苗",
+        BlockId::Dandelion => "蒲公英",
+        BlockId::Poppy => "虞美人",
+        BlockId::BlueOrchid => "兰花",
+        BlockId::Allium => "绒球葱",
+        BlockId::AzureBluet => "蓝花美耳草",
+        BlockId::OxeyeDaisy => "滨菊",
+        BlockId::Cornflower => "矢车菊",
+        BlockId::LilyOfTheValley => "铃兰",
+        BlockId::Fern => "蕨",
+        BlockId::TallGrass => "高草丛",
+        BlockId::LargeFern => "大型蕨",
+        BlockId::SugarCane => "甘蔗",
+        BlockId::Cactus => "仙人掌",
+        BlockId::BrownMushroom => "棕色蘑菇",
+        BlockId::RedMushroom => "红色蘑菇",
+        BlockId::Pumpkin => "南瓜",
+        BlockId::Melon => "西瓜",
         _ => return None,
     })
 }

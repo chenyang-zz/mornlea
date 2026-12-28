@@ -247,7 +247,7 @@ fn overworld_separates_ocean_floor_from_water_and_high_ground() {
 
 #[test]
 fn overworld_snow_lands_on_exposed_ground_and_crowns_with_probe_parity() {
-    use domain::blocks::{GRASS, LEAVES, SHORT_GRASS, SNOW_BLOCK, SNOW_LAYER_1};
+    use domain::blocks::{BlockId, GRASS, SHORT_GRASS, SNOW_BLOCK, SNOW_LAYER_1, block_id};
 
     let p = worldgen_params(12345, Dimension::OVERWORLD, true).unwrap();
     for [cx, cz] in [[120, 96], [40, 40]] {
@@ -260,11 +260,12 @@ fn overworld_snow_lands_on_exposed_ground_and_crowns_with_probe_parity() {
             let top = at(i, y);
             let below = at(i, y - 1);
             if top == SNOW_LAYER_1 {
+                let is_leaves = block_id(below).is_some_and(BlockId::is_leaves);
                 assert!(
-                    matches!(below, GRASS | SNOW_BLOCK | LEAVES),
+                    matches!(below, GRASS | SNOW_BLOCK) || is_leaves,
                     "snow at ({cx},{cz}) col {i} y={y} over unexpected block {below}"
                 );
-                if below == LEAVES {
+                if is_leaves {
                     crown_snow += 1;
                 } else {
                     ground_snow += 1;
@@ -313,7 +314,7 @@ fn overworld_snow_lands_on_exposed_ground_and_crowns_with_probe_parity() {
 
 #[test]
 fn overworld_trees_cross_negative_chunk_edges_with_block_and_biome_probe_parity() {
-    use domain::blocks::LEAVES;
+    use domain::blocks::{BlockId, block_id};
 
     let p = worldgen_params(42, Dimension::OVERWORLD, true).unwrap();
     let mut found = None;
@@ -324,7 +325,9 @@ fn overworld_trees_cross_negative_chunk_edges_with_block_and_biome_probe_parity(
             for lz in 0..16 {
                 for y in 64..110 {
                     let row = (y - MIN_Y) as usize * 256 + lz * 16;
-                    if west[row + 15] == LEAVES && east[row] == LEAVES {
+                    if block_id(west[row + 15]).is_some_and(BlockId::is_leaves)
+                        && block_id(east[row]).is_some_and(BlockId::is_leaves)
+                    {
                         found = Some((cx, cz));
                         break 'search;
                     }
@@ -503,15 +506,31 @@ fn depths_generates_enclosed_caverns_with_ores_and_uniform_depths_biome() {
 }
 
 #[test]
-fn overworld_generates_all_ten_biomes_with_distinct_surface_and_vegetation() {
+fn overworld_generates_all_twelve_biomes_with_distinct_surface_and_vegetation() {
     use domain::blocks::{
-        CLAY, DIRT, GRASS, GRAVEL, LEAVES, OAK_LOG, SAND, SHORT_GRASS, SNOW_BLOCK, SNOW_LAYER_1,
-        STONE,
+        ACACIA_LEAVES, ACACIA_LOG, BIRCH_LEAVES, BIRCH_LOG, BlockId, CLAY, DIRT, GRASS, GRAVEL,
+        JUNGLE_LEAVES, JUNGLE_LOG, LEAVES, OAK_LOG, SAND, SHORT_GRASS, SNOW_BLOCK, SNOW_LAYER_1,
+        SPRUCE_LEAVES, SPRUCE_LOG, STONE, block_id,
     };
-    use domain::{BIOMES_PER_SECTION, BiomeId, BlockPos, chunk_biome_cell};
+    use domain::{BIOME_ID_MAX, BIOMES_PER_SECTION, BiomeId, BlockPos, chunk_biome_cell};
 
     let p = worldgen_params(12345, Dimension::OVERWORLD, true).unwrap();
-    let mut representative: [Option<[i32; 2]>; 10] = [None; 10];
+    let overworld_biomes = [
+        BiomeId::PLAINS,
+        BiomeId::FOREST,
+        BiomeId::BIRCH_FOREST,
+        BiomeId::TAIGA,
+        BiomeId::DESERT,
+        BiomeId::SNOWY_PLAINS,
+        BiomeId::SWAMP,
+        BiomeId::OCEAN,
+        BiomeId::BEACH,
+        BiomeId::MOUNTAINS,
+        BiomeId::JUNGLE,
+        BiomeId::SAVANNA,
+    ];
+    let mut representative: [Option<[i32; 2]>; BIOME_ID_MAX as usize] =
+        [None; BIOME_ID_MAX as usize];
     let mut found_count = 0usize;
 
     for cz in (-128..=128).step_by(4) {
@@ -539,7 +558,8 @@ fn overworld_generates_all_ten_biomes_with_distinct_surface_and_vegetation() {
                 panic!("missing biome");
             };
             let idx = usize::from(raw);
-            let qualifies = idx < 10
+            let qualifies = raw != BiomeId::DEPTHS.get()
+                && idx < usize::from(BIOME_ID_MAX)
                 && representative[idx].is_none()
                 && (raw != BiomeId::MOUNTAINS.get() || h >= 92);
             if qualifies {
@@ -556,22 +576,21 @@ fn overworld_generates_all_ten_biomes_with_distinct_surface_and_vegetation() {
                 if matches >= 3 {
                     representative[idx] = Some([cx, cz]);
                     found_count += 1;
-                    if found_count == 10 {
+                    if found_count == overworld_biomes.len() {
                         break;
                     }
                 }
             }
         }
-        if found_count == 10 {
+        if found_count == overworld_biomes.len() {
             break;
         }
     }
 
-    for id in 0..10u8 {
+    for biome in overworld_biomes {
         assert!(
-            representative[usize::from(id)].is_some(),
-            "missing representative chunk for Overworld biome {:?}",
-            BiomeId::new(id)
+            representative[usize::from(biome.get())].is_some(),
+            "missing representative chunk for Overworld biome {biome:?}"
         );
     }
 
@@ -587,6 +606,14 @@ fn overworld_generates_all_ten_biomes_with_distinct_surface_and_vegetation() {
         let mut water_62 = 0usize;
         let mut clay_or_dirt_floor = 0usize;
         let mut cols = 0usize;
+        let mut species_wood = (0usize, 0usize);
+        let (expected_log, expected_leaves) = match biome {
+            BiomeId::BIRCH_FOREST => (BIRCH_LOG, BIRCH_LEAVES),
+            BiomeId::TAIGA => (SPRUCE_LOG, SPRUCE_LEAVES),
+            BiomeId::JUNGLE => (JUNGLE_LOG, JUNGLE_LEAVES),
+            BiomeId::SAVANNA => (ACACIA_LOG, ACACIA_LEAVES),
+            _ => (OAK_LOG, LEAVES),
+        };
 
         for dcz in 0..2 {
             for dcx in 0..2 {
@@ -628,8 +655,10 @@ fn overworld_generates_all_ten_biomes_with_distinct_surface_and_vegetation() {
                         for y in (h + 1)..=(h + 14).min(MAX_Y - 1) {
                             let b = blocks[col_idx(y)];
                             short_grass += usize::from(b == SHORT_GRASS);
-                            logs += usize::from(b == OAK_LOG);
-                            leaves += usize::from(b == LEAVES);
+                            logs += usize::from(block_id(b).is_some_and(BlockId::is_log));
+                            leaves += usize::from(block_id(b).is_some_and(BlockId::is_leaves));
+                            species_wood.0 += usize::from(b == expected_log);
+                            species_wood.1 += usize::from(b == expected_leaves);
                             snow_layers += usize::from(b == SNOW_LAYER_1);
                         }
                     }
@@ -647,13 +676,14 @@ fn overworld_generates_all_ten_biomes_with_distinct_surface_and_vegetation() {
             snow_layers,
             water_62,
             clay_or_dirt_floor,
+            species_wood,
         )
     };
 
-    let (d_cols, d_grass, d_sand, _, d_sg, d_logs, _, d_snow, _, _) = inspect(BiomeId::DESERT);
+    let (d_cols, d_grass, d_sand, _, d_sg, d_logs, _, d_snow, _, _, _) = inspect(BiomeId::DESERT);
     assert!(d_cols > 0 && d_sand > 0 && d_grass == 0 && d_sg == 0 && d_logs == 0 && d_snow == 0);
 
-    let (b_cols, _, b_sand, _, b_sg, b_logs, _, _, _, _) = inspect(BiomeId::BEACH);
+    let (b_cols, _, b_sand, _, b_sg, b_logs, _, _, _, _, _) = inspect(BiomeId::BEACH);
     assert!(b_cols > 0 && b_sand > 0 && b_sg == 0 && b_logs == 0);
     let [bcx, bcz] = representative[usize::from(BiomeId::BEACH.get())].unwrap();
     let mut beach_clay = 0usize;
@@ -692,35 +722,280 @@ fn overworld_generates_all_ten_biomes_with_distinct_surface_and_vegetation() {
         "expected beach subsurface sand ({beach_sub_sand}) and clay pockets ({beach_clay})"
     );
 
-    let (o_cols, _, _, _, o_sg, o_logs, _, o_snow, o_water, _) = inspect(BiomeId::OCEAN);
+    let (o_cols, _, _, _, o_sg, o_logs, _, o_snow, o_water, _, _) = inspect(BiomeId::OCEAN);
     assert!(o_cols > 0 && o_water > 0 && o_sg == 0 && o_logs == 0 && o_snow == 0);
 
-    let (sp_cols, _, _, _, sp_sg, _, _, sp_snow, _, _) = inspect(BiomeId::SNOWY_PLAINS);
+    let (sp_cols, _, _, _, sp_sg, _, _, sp_snow, _, _, _) = inspect(BiomeId::SNOWY_PLAINS);
     assert!(sp_cols > 0 && sp_snow > 0 && sp_sg == 0);
 
-    let (m_cols, _, _, m_rock, _, _, _, _, _, _) = inspect(BiomeId::MOUNTAINS);
+    let (m_cols, _, _, m_rock, _, _, _, _, _, _, _) = inspect(BiomeId::MOUNTAINS);
     assert!(m_cols > 0 && m_rock > 0);
 
-    let (sw_cols, sw_grass, _, _, _, sw_logs, sw_leaves, _, sw_water, sw_clay) =
+    let (sw_cols, sw_grass, _, _, _, sw_logs, sw_leaves, _, sw_water, sw_clay, sw_wood) =
         inspect(BiomeId::SWAMP);
     assert!(
-        sw_cols > 0 && sw_grass > 0 && sw_water > 0 && sw_clay > 0 && sw_logs > 0 && sw_leaves > 0,
+        sw_cols > 0
+            && sw_grass > 0
+            && sw_water > 0
+            && sw_clay > 0
+            && sw_logs > 0
+            && sw_leaves > 0
+            && sw_wood.0 > 0
+            && sw_wood.1 > 0,
         "swamp missing expected features: cols={sw_cols} grass={sw_grass} water={sw_water} clay={sw_clay} logs={sw_logs} leaves={sw_leaves}"
     );
 
-    let (f_cols, f_grass, _, _, f_sg, f_logs, f_leaves, _, _, _) = inspect(BiomeId::FOREST);
-    assert!(f_cols > 0 && f_grass > 0 && f_logs > 0 && f_leaves > 0);
+    let (f_cols, f_grass, _, _, f_sg, f_logs, f_leaves, _, _, _, f_wood) = inspect(BiomeId::FOREST);
+    assert!(
+        f_cols > 0 && f_grass > 0 && f_logs > 0 && f_leaves > 0 && f_wood.0 > 0 && f_wood.1 > 0
+    );
 
-    let (bf_cols, bf_grass, _, _, _, bf_logs, bf_leaves, _, _, _) = inspect(BiomeId::BIRCH_FOREST);
-    assert!(bf_cols > 0 && bf_grass > 0 && bf_logs > 0 && bf_leaves > 0);
+    let (bf_cols, bf_grass, _, _, _, bf_logs, bf_leaves, _, _, _, bf_wood) =
+        inspect(BiomeId::BIRCH_FOREST);
+    assert!(
+        bf_cols > 0
+            && bf_grass > 0
+            && bf_logs > 0
+            && bf_leaves > 0
+            && bf_wood.0 > 0
+            && bf_wood.1 > 0
+    );
 
-    let (t_cols, _, _, _, _, t_logs, t_leaves, _, _, t_floor) = inspect(BiomeId::TAIGA);
-    assert!(t_cols > 0 && t_logs > 0 && t_leaves > 0 && t_floor > 0);
+    let (t_cols, _, _, _, _, t_logs, t_leaves, _, _, t_floor, t_wood) = inspect(BiomeId::TAIGA);
+    assert!(
+        t_cols > 0 && t_logs > 0 && t_leaves > 0 && t_floor > 0 && t_wood.0 > 0 && t_wood.1 > 0
+    );
 
-    let (p_cols, p_grass, _, _, p_sg, _, _, _, _, _) = inspect(BiomeId::PLAINS);
+    let (j_cols, j_grass, _, _, _, j_logs, j_leaves, _, _, _, j_wood) = inspect(BiomeId::JUNGLE);
+    assert!(
+        j_cols > 0 && j_grass > 0 && j_logs > 0 && j_leaves > 0 && j_wood.0 > 0 && j_wood.1 > 0
+    );
+
+    let (s_cols, s_grass, _, _, _, s_logs, s_leaves, _, _, _, s_wood) = inspect(BiomeId::SAVANNA);
+    assert!(
+        s_cols > 0 && s_grass > 0 && s_logs > 0 && s_leaves > 0 && s_wood.0 > 0 && s_wood.1 > 0
+    );
+
+    let (p_cols, p_grass, _, _, p_sg, _, _, _, _, _, _) = inspect(BiomeId::PLAINS);
     assert!(p_cols > 0 && p_grass > 0 && p_sg > 0);
     assert!(
         p_sg * f_grass > f_sg * p_grass,
         "expected plains short-grass ratio ({p_sg}/{p_grass}) > forest ({f_sg}/{f_grass})"
     );
+}
+
+#[test]
+fn overworld_worldgen_params_produces_multi_species_trees_and_flora_with_support_invariants() {
+    use crate::{
+        blocks_cactus_neighbor, is_empty_collision_block, supports_cactus_base,
+        supports_ground_flora, supports_mushroom, supports_sugar_cane_base,
+    };
+    use domain::BiomeId;
+    use domain::blocks::{
+        ACACIA_LEAVES, ACACIA_LOG, ALLIUM, AZURE_BLUET, BIRCH_LEAVES, BIRCH_LOG, BLOCK_ID_MAX,
+        BLUE_ORCHID, BROWN_MUSHROOM, BlockId, CACTUS, CORNFLOWER, DANDELION, FERN, JUNGLE_LEAVES,
+        JUNGLE_LOG, LARGE_FERN_LOWER, LARGE_FERN_UPPER, LEAVES, LILY_OF_THE_VALLEY, MELON, OAK_LOG,
+        OXEYE_DAISY, POPPY, PUMPKIN, RED_MUSHROOM, SHORT_GRASS, SNOW_LAYER_1, SPRUCE_LEAVES,
+        SPRUCE_LOG, SUGAR_CANE, TALL_GRASS_LOWER, TALL_GRASS_UPPER, block_id,
+    };
+
+    let p = worldgen_params(42, Dimension::OVERWORLD, true).unwrap();
+    let target_biomes = [
+        BiomeId::PLAINS,
+        BiomeId::FOREST,
+        BiomeId::BIRCH_FOREST,
+        BiomeId::TAIGA,
+        BiomeId::DESERT,
+        BiomeId::SNOWY_PLAINS,
+        BiomeId::SWAMP,
+        BiomeId::BEACH,
+        BiomeId::MOUNTAINS,
+        BiomeId::JUNGLE,
+        BiomeId::SAVANNA,
+    ];
+    let mut chunks = Vec::new();
+    for biome in target_biomes {
+        let mut found = 0usize;
+        'scan: for cz in (-120..=120).step_by(3) {
+            for cx in (-120..=120).step_by(3) {
+                let wx = cx * 16 + 8;
+                let wz = cz * 16 + 8;
+                let mut h_out = [ProbeValue::default(); 1];
+                NativeWorldProbe
+                    .probe(&p, &[ProbeQuery::Height { x: wx, z: wz }], &mut h_out)
+                    .unwrap();
+                let ProbeValue::Height(h) = h_out[0] else {
+                    continue;
+                };
+                let mut b_out = [ProbeValue::default(); 1];
+                NativeWorldProbe
+                    .probe(
+                        &p,
+                        &[ProbeQuery::Biome {
+                            position: [wx, h, wz],
+                        }],
+                        &mut b_out,
+                    )
+                    .unwrap();
+                if b_out[0] == ProbeValue::Biome(biome.get()) {
+                    chunks.push([cx, cz]);
+                    found += 1;
+                    if found == 8 {
+                        break 'scan;
+                    }
+                }
+            }
+        }
+        assert!(found > 0, "failed to locate chunks for {biome:?}");
+    }
+
+    let tracked = [
+        ("oak_log", OAK_LOG),
+        ("oak_leaves", LEAVES),
+        ("birch_log", BIRCH_LOG),
+        ("birch_leaves", BIRCH_LEAVES),
+        ("spruce_log", SPRUCE_LOG),
+        ("spruce_leaves", SPRUCE_LEAVES),
+        ("jungle_log", JUNGLE_LOG),
+        ("jungle_leaves", JUNGLE_LEAVES),
+        ("acacia_log", ACACIA_LOG),
+        ("acacia_leaves", ACACIA_LEAVES),
+        ("dandelion", DANDELION),
+        ("poppy", POPPY),
+        ("blue_orchid", BLUE_ORCHID),
+        ("allium", ALLIUM),
+        ("azure_bluet", AZURE_BLUET),
+        ("oxeye_daisy", OXEYE_DAISY),
+        ("cornflower", CORNFLOWER),
+        ("lily_of_the_valley", LILY_OF_THE_VALLEY),
+        ("short_grass", SHORT_GRASS),
+        ("fern", FERN),
+        ("tall_grass_lower", TALL_GRASS_LOWER),
+        ("tall_grass_upper", TALL_GRASS_UPPER),
+        ("large_fern_lower", LARGE_FERN_LOWER),
+        ("large_fern_upper", LARGE_FERN_UPPER),
+        ("sugar_cane", SUGAR_CANE),
+        ("cactus", CACTUS),
+        ("brown_mushroom", BROWN_MUSHROOM),
+        ("red_mushroom", RED_MUSHROOM),
+        ("pumpkin", PUMPKIN),
+        ("melon", MELON),
+    ];
+    let mut counts = [0usize; 30];
+    let mut probed = 0usize;
+
+    for at in chunks {
+        let blocks = chunk(&p, at);
+        assert!(blocks.iter().all(|&b| b < BLOCK_ID_MAX));
+        let base_x = at[0] * 16;
+        let base_z = at[1] * 16;
+        for lz in 0..16 {
+            for lx in 0..16 {
+                let wx = base_x + lx;
+                let wz = base_z + lz;
+                let mut h_out = [ProbeValue::default(); 1];
+                NativeWorldProbe
+                    .probe(&p, &[ProbeQuery::Height { x: wx, z: wz }], &mut h_out)
+                    .unwrap();
+                let ProbeValue::Height(h) = h_out[0] else {
+                    continue;
+                };
+                let idx = |y: i32| ((y - MIN_Y) as usize) * 256 + (lz * 16 + lx) as usize;
+                let y_lo = (h + 1).max(MIN_Y + 1);
+                let y_hi = (h + 16).min(MAX_Y - 1);
+                for y in y_lo..=y_hi {
+                    let b = blocks[idx(y)];
+                    if b == AIR {
+                        continue;
+                    }
+                    if let Some(pos) = tracked.iter().position(|&(_, id)| id == b) {
+                        counts[pos] += 1;
+                        if probed < 64 && counts[pos] == 1 {
+                            let mut out = [ProbeValue::default(); 1];
+                            NativeWorldProbe
+                                .probe(
+                                    &p,
+                                    &[ProbeQuery::Base {
+                                        position: [wx, y, wz],
+                                    }],
+                                    &mut out,
+                                )
+                                .unwrap();
+                            assert_eq!(
+                                out[0],
+                                ProbeValue::Block(b),
+                                "probe mismatch ({wx},{y},{wz})"
+                            );
+                            probed += 1;
+                        }
+                    }
+                    let below = blocks[idx(y - 1)];
+                    let Some(kind) = block_id(b) else {
+                        panic!("unregistered generated block {b}");
+                    };
+                    if b == SNOW_LAYER_1 {
+                        assert!(
+                            !is_empty_collision_block(below) && below != CACTUS,
+                            "snow over non-solid block {below} at ({wx},{y},{wz})"
+                        );
+                    } else if kind.is_flower()
+                        || matches!(kind, BlockId::ShortGrass | BlockId::Fern)
+                    {
+                        assert!(
+                            supports_ground_flora(below),
+                            "flora {kind:?} on invalid support {below} at ({wx},{y},{wz})"
+                        );
+                    } else if b == TALL_GRASS_LOWER {
+                        assert!(supports_ground_flora(below));
+                        assert_eq!(blocks[idx(y + 1)], TALL_GRASS_UPPER);
+                    } else if b == TALL_GRASS_UPPER {
+                        assert_eq!(below, TALL_GRASS_LOWER);
+                    } else if b == LARGE_FERN_LOWER {
+                        assert!(supports_ground_flora(below));
+                        assert_eq!(blocks[idx(y + 1)], LARGE_FERN_UPPER);
+                    } else if b == LARGE_FERN_UPPER {
+                        assert_eq!(below, LARGE_FERN_LOWER);
+                    } else if b == SUGAR_CANE && below != SUGAR_CANE {
+                        assert!(
+                            supports_sugar_cane_base(below),
+                            "sugar cane base on {below} at ({wx},{y},{wz})"
+                        );
+                    } else if b == CACTUS {
+                        assert!(
+                            supports_cactus_base(below),
+                            "cactus on {below} at ({wx},{y},{wz})"
+                        );
+                        let adj = [
+                            [wx - 1, y, wz],
+                            [wx + 1, y, wz],
+                            [wx, y, wz - 1],
+                            [wx, y, wz + 1],
+                        ]
+                        .map(|position| ProbeQuery::Base { position });
+                        let mut n_out = [ProbeValue::default(); 4];
+                        NativeWorldProbe.probe(&p, &adj, &mut n_out).unwrap();
+                        for value in n_out {
+                            let ProbeValue::Block(nb) = value else {
+                                panic!("expected neighbor block");
+                            };
+                            assert!(
+                                !blocks_cactus_neighbor(nb),
+                                "cactus neighbor {nb} blocks cactus at ({wx},{y},{wz})"
+                            );
+                        }
+                    } else if kind.is_mushroom() {
+                        assert!(
+                            supports_mushroom(below),
+                            "mushroom on invalid support {below} at ({wx},{y},{wz})"
+                        );
+                    }
+                }
+            }
+        }
+    }
+
+    for ((name, _), count) in tracked.iter().zip(counts) {
+        assert!(count > 0, "worldgen_params failed to produce {name}");
+    }
+    assert_eq!(probed, tracked.len());
 }

@@ -62,20 +62,21 @@ impl Section {
 }
 
 #[test]
-fn registry_accepts_256_entries_and_rejects_out_of_range_counts() {
-    let entries: Vec<MeshRegistryEntry> = (0..256).map(entry).collect();
-    let words = visibility(256);
-    assert_eq!(words.len(), 1024, "256 entries need R*ceil(R/64) words");
+fn registry_accepts_512_entries_and_rejects_out_of_range_counts() {
+    let entries: Vec<MeshRegistryEntry> = (0..512).map(entry).collect();
+    let words = visibility(512);
+    assert_eq!(words.len(), 4096, "512 entries need R*ceil(R/64) words");
     assert!(MeshRegistry::try_new(&entries, &words, AIR, STONE).is_ok());
-    assert!(MeshRegistry::try_new(&entries[..255], &visibility(255), AIR, STONE).is_ok());
+    assert!(MeshRegistry::try_new(&entries[..511], &visibility(511), AIR, STONE).is_ok());
+    assert!(MeshRegistry::try_new(&entries[..257], &visibility(257), AIR, STONE).is_ok());
 
     let words_161 = visibility(161);
     assert_eq!(words_161.len(), 483, "161 entries need 161*3 words");
     assert!(MeshRegistry::try_new(&entries[..161], &words_161, AIR, STONE).is_ok());
 
-    let over: Vec<MeshRegistryEntry> = (0..257).map(entry).collect();
+    let over: Vec<MeshRegistryEntry> = (0..513).map(entry).collect();
     assert_eq!(
-        MeshRegistry::try_new(&over, &visibility(257), AIR, STONE).unwrap_err(),
+        MeshRegistry::try_new(&over, &visibility(513), AIR, STONE).unwrap_err(),
         KernelError::InvalidRegistry,
     );
 
@@ -90,7 +91,7 @@ fn registry_accepts_256_entries_and_rejects_out_of_range_counts() {
     );
 
     assert_eq!(
-        MeshRegistry::try_new(&entries, &words[..1023], AIR, STONE).unwrap_err(),
+        MeshRegistry::try_new(&entries, &words[..4095], AIR, STONE).unwrap_err(),
         KernelError::InvalidRegistry,
     );
     let mut extra = words.clone();

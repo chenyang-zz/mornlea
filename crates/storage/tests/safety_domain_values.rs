@@ -73,7 +73,7 @@ fn stack_ordinary_rules_follow_domain_and_armor_stays_raw() {
     ));
     assert!(matches!(
         storage::checked_item_stack(ItemStack {
-            item: 83,
+            item: storage::ITEM_ID_MAX,
             count: 1,
             durability: 0,
         }),
@@ -108,7 +108,7 @@ fn stack_ordinary_rules_follow_domain_and_armor_stays_raw() {
         Err(StorageError::Corrupt(_))
     ));
 
-    for item in 0..=83u16 {
+    for item in 0..=storage::ITEM_ID_MAX {
         for count in [0u8, 1, 64, 65] {
             for durability in [0u16, 1, 131, 132] {
                 let raw = ItemStack {
@@ -260,11 +260,13 @@ fn section_checked_conversions_preserve_compact_views_and_reject_residue() {
     assert_eq!(section4.block_at(1), Some(0));
     assert_eq!(section4.block_at(SECTION_CELLS - 1), Some(18));
 
-    let palette8: Vec<u16> = (0..BLOCK_ID_MAX).collect();
+    let palette8_len = usize::from(BLOCK_ID_MAX).min(256);
+    let palette8_last = (palette8_len - 1) as u16;
+    let palette8: Vec<u16> = (0..palette8_len as u16).collect();
     let packed8 = packed_words(
         8,
         &[
-            (0, u64::from(last_block)),
+            (0, u64::from(palette8_last)),
             (100, 18),
             (SECTION_CELLS - 1, 0),
         ],
@@ -276,7 +278,7 @@ fn section_checked_conversions_preserve_compact_views_and_reject_residue() {
     assert_eq!(palette, palette8.as_slice());
     assert_eq!(words, packed8.as_slice());
     assert_eq!(words.len(), 512);
-    assert_eq!(section8.block_at(0), Some(last_block));
+    assert_eq!(section8.block_at(0), Some(palette8_last));
     assert_eq!(section8.block_at(100), Some(18));
     assert_eq!(section8.block_at(SECTION_CELLS - 1), Some(0));
 

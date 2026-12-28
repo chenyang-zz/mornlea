@@ -1,12 +1,16 @@
 use super::{ClientError, registered_label, registered_label_text};
 use crate::presentation::{BoundedText, TextKind};
 use domain::blocks::{
-    Axis, BLOCK_ID_MAX, BlockState, ChestType, DoorHalf, DoorHinge, HorizontalFacing,
+    ACACIA_LOG, ALLIUM, AZURE_BLUET, Axis, BIRCH_LEAVES, BIRCH_PLANKS, BIRCH_SAPLING, BLOCK_ID_MAX,
+    BLUE_ORCHID, BROWN_MUSHROOM, BlockState, CACTUS, CORNFLOWER, ChestType, DANDELION, DoorHalf,
+    DoorHinge, FERN, HorizontalFacing, JUNGLE_LEAVES, JUNGLE_LOG, LARGE_FERN_LOWER,
+    LARGE_FERN_UPPER, LILY_OF_THE_VALLEY, MELON, OXEYE_DAISY, POPPY, PUMPKIN, RED_MUSHROOM,
+    SPRUCE_LOG, SPRUCE_PLANKS, SUGAR_CANE, TALL_GRASS_LOWER, TALL_GRASS_UPPER, WoodSpecies,
 };
 
 #[test]
 fn registered_label_matches_legacy_and_extended_block_states() {
-    let expected: [(u16, &str); 22] = [
+    let expected: [(u16, &str); 46] = [
         (0, "空气"),
         (2, "石头"),
         (4, "草方块"),
@@ -56,8 +60,43 @@ fn registered_label_matches_legacy_and_extended_block_states() {
             .id(),
             "木门上半",
         ),
+        (
+            BlockState::wood_log(WoodSpecies::Birch, Axis::Z).id(),
+            "白桦原木",
+        ),
+        (SPRUCE_LOG, "云杉原木"),
+        (JUNGLE_LOG, "丛林原木"),
+        (ACACIA_LOG, "金合欢原木"),
+        (BIRCH_PLANKS, "白桦木板"),
+        (SPRUCE_PLANKS, "云杉木板"),
+        (BIRCH_LEAVES, "白桦树叶"),
+        (JUNGLE_LEAVES, "丛林树叶"),
+        (BIRCH_SAPLING, "白桦树苗"),
+        (DANDELION, "蒲公英"),
+        (POPPY, "虞美人"),
+        (BLUE_ORCHID, "兰花"),
+        (ALLIUM, "绒球葱"),
+        (AZURE_BLUET, "蓝花美耳草"),
+        (OXEYE_DAISY, "滨菊"),
+        (CORNFLOWER, "矢车菊"),
+        (LILY_OF_THE_VALLEY, "铃兰"),
+        (FERN, "蕨"),
+        (TALL_GRASS_LOWER, "高草丛"),
+        (TALL_GRASS_UPPER, "高草丛"),
+        (LARGE_FERN_LOWER, "大型蕨"),
+        (LARGE_FERN_UPPER, "大型蕨"),
+        (SUGAR_CANE, "甘蔗"),
+        (CACTUS, "仙人掌"),
     ];
     for (id, label) in expected {
+        assert_eq!(registered_label(id), Some(label), "id {id} label");
+    }
+    for (id, label) in [
+        (BROWN_MUSHROOM, "棕色蘑菇"),
+        (RED_MUSHROOM, "红色蘑菇"),
+        (PUMPKIN, "南瓜"),
+        (MELON, "西瓜"),
+    ] {
         assert_eq!(registered_label(id), Some(label), "id {id} label");
     }
     for id in 0..BLOCK_ID_MAX {

@@ -17,11 +17,13 @@ pub(crate) enum CoreBiome {
     Ocean = 7,
     Beach = 8,
     Mountains = 9,
+    Jungle = 10,
+    Savanna = 11,
 }
 
 impl CoreBiome {
     #[cfg(test)]
-    pub(crate) const ALL: [Self; 10] = [
+    pub(crate) const ALL: [Self; 12] = [
         Self::Plains,
         Self::Forest,
         Self::BirchForest,
@@ -32,6 +34,8 @@ impl CoreBiome {
         Self::Ocean,
         Self::Beach,
         Self::Mountains,
+        Self::Jungle,
+        Self::Savanna,
     ];
 
     pub(crate) const fn id(self, biomes: OverworldBiomes) -> u8 {
@@ -46,6 +50,8 @@ impl CoreBiome {
             Self::Ocean => biomes.ocean,
             Self::Beach => biomes.beach,
             Self::Mountains => biomes.mountains,
+            Self::Jungle => biomes.jungle,
+            Self::Savanna => biomes.savanna,
         }
     }
 
@@ -62,21 +68,21 @@ impl CoreBiome {
                 surface: SurfaceStyle::Grass,
                 tree: TreeArchetype::Oak,
                 tree_density: 0.42,
-                short_grass_density: 0.09,
+                short_grass_density: 0.11,
                 snow: SnowRule::Never,
             },
             Self::BirchForest => BiomeRule {
                 surface: SurfaceStyle::Grass,
                 tree: TreeArchetype::Birch,
                 tree_density: 0.38,
-                short_grass_density: 0.09,
+                short_grass_density: 0.11,
                 snow: SnowRule::Never,
             },
             Self::Taiga => BiomeRule {
                 surface: SurfaceStyle::Taiga,
                 tree: TreeArchetype::Conifer,
                 tree_density: 0.36,
-                short_grass_density: 0.03,
+                short_grass_density: 0.09,
                 snow: SnowRule::AboveY(92),
             },
             Self::Desert => BiomeRule {
@@ -97,7 +103,7 @@ impl CoreBiome {
                 surface: SurfaceStyle::Swamp,
                 tree: TreeArchetype::SwampOak,
                 tree_density: 0.24,
-                short_grass_density: 0.10,
+                short_grass_density: 0.12,
                 snow: SnowRule::Never,
             },
             Self::Ocean => BiomeRule {
@@ -118,8 +124,22 @@ impl CoreBiome {
                 surface: SurfaceStyle::Mountains,
                 tree: TreeArchetype::Conifer,
                 tree_density: 0.05,
-                short_grass_density: 0.03,
+                short_grass_density: 0.05,
                 snow: SnowRule::AboveY(96),
+            },
+            Self::Jungle => BiomeRule {
+                surface: SurfaceStyle::Grass,
+                tree: TreeArchetype::Jungle,
+                tree_density: 0.46,
+                short_grass_density: 0.20,
+                snow: SnowRule::Never,
+            },
+            Self::Savanna => BiomeRule {
+                surface: SurfaceStyle::Grass,
+                tree: TreeArchetype::Acacia,
+                tree_density: 0.065,
+                short_grass_density: 0.24,
+                snow: SnowRule::Never,
             },
         }
     }
@@ -144,6 +164,8 @@ pub(crate) enum TreeArchetype {
     Birch,
     Conifer,
     SwampOak,
+    Jungle,
+    Acacia,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -211,8 +233,15 @@ pub(super) fn classify_biome(s: climate::Surface, quart_y: i32) -> CoreBiome {
     if climate_temp < -0.10 {
         return CoreBiome::Taiga;
     }
-    if climate_temp >= 0.36 || (climate_temp >= 0.18 && s.humidity < -0.12) {
+    if climate_temp >= 0.14 && s.humidity >= 0.22 {
+        return CoreBiome::Jungle;
+    }
+    if (climate_temp >= 0.34 && s.humidity < -0.02) || (climate_temp >= 0.20 && s.humidity < -0.20)
+    {
         return CoreBiome::Desert;
+    }
+    if climate_temp >= 0.16 && s.humidity < 0.0 {
+        return CoreBiome::Savanna;
     }
     if s.erosion >= 0.28 && s.humidity >= 0.04 {
         return CoreBiome::Swamp;

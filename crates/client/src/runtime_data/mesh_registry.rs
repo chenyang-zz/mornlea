@@ -1,8 +1,8 @@
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use domain::blocks::{
-    AIR, Axis, BARRIER, BLOCK_ID_MAX, BedPart, BlockId, HorizontalFacing, LAVA_SOURCE, TorchMount,
-    state_of,
+    AIR, Axis, BARRIER, BLOCK_ID_MAX, BedPart, BlockId, HorizontalFacing, LAVA_SOURCE, PlantHalf,
+    TorchMount, block_id, state_of,
 };
 use engine::native::contracts::{MeshModel, MeshRegistry, MeshRegistryEntry};
 
@@ -12,12 +12,22 @@ const BLOCK_COUNT: usize = BLOCK_ID_MAX as usize;
 const WORDS_PER_ROW: usize = BLOCK_COUNT.div_ceil(64);
 const VISIBILITY_WORDS: usize = BLOCK_COUNT * WORDS_PER_ROW;
 
+static MESH_REGISTRY: OnceLock<Arc<MeshRegistry>> = OnceLock::new();
+
 const fn horizontal_face_index(facing: HorizontalFacing) -> usize {
     match facing {
         HorizontalFacing::West => 0,
         HorizontalFacing::East => 1,
         HorizontalFacing::North => 4,
         HorizontalFacing::South => 5,
+    }
+}
+
+const fn log_faces(axis: Axis, side: u16, top: u16) -> [u16; 6] {
+    match axis {
+        Axis::Y => [side, side, top, top, side, side],
+        Axis::X => [top, top, side, side, side, side],
+        Axis::Z => [side, side, side, side, top, top],
     }
 }
 
@@ -56,9 +66,7 @@ const fn block_material(id: u16) -> [u16; 6] {
         BlockId::Sand => [16; 6],
         BlockId::Gravel => [17; 6],
         BlockId::OakLog => match state.axis() {
-            Some(Axis::Y) => [18, 18, 19, 19, 18, 18],
-            Some(Axis::X) => [19, 19, 18, 18, 18, 18],
-            Some(Axis::Z) => [18, 18, 18, 18, 19, 19],
+            Some(axis) => log_faces(axis, 18, 19),
             None => unreachable!(),
         },
         BlockId::OakPlanks => [20; 6],
@@ -120,6 +128,59 @@ const fn block_material(id: u16) -> [u16; 6] {
         BlockId::DeepslateRedstoneOre => [194; 6],
         BlockId::DeepslateLapisOre => [195; 6],
         BlockId::DeepslateDiamondOre => [196; 6],
+        BlockId::BirchLog => match state.axis() {
+            Some(axis) => log_faces(axis, 204, 205),
+            None => unreachable!(),
+        },
+        BlockId::SpruceLog => match state.axis() {
+            Some(axis) => log_faces(axis, 206, 207),
+            None => unreachable!(),
+        },
+        BlockId::JungleLog => match state.axis() {
+            Some(axis) => log_faces(axis, 208, 209),
+            None => unreachable!(),
+        },
+        BlockId::AcaciaLog => match state.axis() {
+            Some(axis) => log_faces(axis, 210, 211),
+            None => unreachable!(),
+        },
+        BlockId::BirchPlanks => [212; 6],
+        BlockId::SprucePlanks => [213; 6],
+        BlockId::JunglePlanks => [214; 6],
+        BlockId::AcaciaPlanks => [215; 6],
+        BlockId::BirchLeaves => [222; 6],
+        BlockId::SpruceLeaves => [223; 6],
+        BlockId::JungleLeaves => [224; 6],
+        BlockId::AcaciaLeaves => [225; 6],
+        BlockId::BirchSapling => [226; 6],
+        BlockId::SpruceSapling => [227; 6],
+        BlockId::JungleSapling => [228; 6],
+        BlockId::AcaciaSapling => [229; 6],
+        BlockId::Dandelion => [230; 6],
+        BlockId::Poppy => [231; 6],
+        BlockId::BlueOrchid => [232; 6],
+        BlockId::Allium => [233; 6],
+        BlockId::AzureBluet => [234; 6],
+        BlockId::OxeyeDaisy => [235; 6],
+        BlockId::Cornflower => [236; 6],
+        BlockId::LilyOfTheValley => [237; 6],
+        BlockId::Fern => [238; 6],
+        BlockId::TallGrass => match state.plant_half() {
+            Some(PlantHalf::Lower) => [239; 6],
+            Some(PlantHalf::Upper) => [240; 6],
+            None => unreachable!(),
+        },
+        BlockId::LargeFern => match state.plant_half() {
+            Some(PlantHalf::Lower) => [241; 6],
+            Some(PlantHalf::Upper) => [242; 6],
+            None => unreachable!(),
+        },
+        BlockId::SugarCane => [243; 6],
+        BlockId::Cactus => [217, 217, 216, 216, 217, 217],
+        BlockId::BrownMushroom => [244; 6],
+        BlockId::RedMushroom => [245; 6],
+        BlockId::Pumpkin => [219, 219, 218, 218, 219, 219],
+        BlockId::Melon => [221, 221, 220, 220, 221, 221],
     }
 }
 
@@ -173,22 +234,34 @@ const fn face_visible(id: u16, adjacent: u16) -> bool {
     let Some(state) = state_of(id) else {
         unreachable!()
     };
-    match state.block() {
+    let block = state.block();
+    if block.is_sapling() || block.is_flower() || block.is_mushroom() {
+        return false;
+    }
+    if block.is_leaves() {
+        return adjacent == AIR;
+    }
+    match block {
         BlockId::Air
         | BlockId::Wheat
         | BlockId::Potato
         | BlockId::Carrot
         | BlockId::ShortGrass
-        | BlockId::Sapling => false,
-        BlockId::Leaves | BlockId::Glass | BlockId::Water | BlockId::Torch | BlockId::SnowLayer => {
-            adjacent == AIR
-        }
+        | BlockId::Fern
+        | BlockId::TallGrass
+        | BlockId::LargeFern
+        | BlockId::SugarCane => false,
+        BlockId::Glass | BlockId::Water | BlockId::Torch | BlockId::SnowLayer => adjacent == AIR,
         BlockId::LavaSource => adjacent != LAVA_SOURCE && !world::is_block_opaque(adjacent),
+        BlockId::Cactus => {
+            !matches!(block_id(adjacent), Some(BlockId::Cactus))
+                && !world::is_block_opaque(adjacent)
+        }
         _ => !world::is_block_opaque(adjacent),
     }
 }
 
-pub(super) fn build_mesh_registry() -> Result<Arc<MeshRegistry>, ClientError> {
+fn build_mesh_registry_uncached() -> Result<Arc<MeshRegistry>, ClientError> {
     let entries: Vec<MeshRegistryEntry> = (0..BLOCK_ID_MAX)
         .map(|id| MeshRegistryEntry {
             id,
@@ -214,4 +287,13 @@ pub(super) fn build_mesh_registry() -> Result<Arc<MeshRegistry>, ClientError> {
     MeshRegistry::try_new(&entries, &visibility, AIR, BARRIER)
         .map(Arc::new)
         .map_err(|_| ClientError::Internal)
+}
+
+pub(super) fn build_mesh_registry() -> Result<Arc<MeshRegistry>, ClientError> {
+    if let Some(cached) = MESH_REGISTRY.get() {
+        return Ok(Arc::clone(cached));
+    }
+    let built = build_mesh_registry_uncached()?;
+    let _ = MESH_REGISTRY.set(Arc::clone(&built));
+    Ok(built)
 }

@@ -1,32 +1,47 @@
 use domain::blocks::{
-    AIR, Axis, BED_FOOT_SOUTH, BRICK, BedPart, BlockId, BlockState, CARROT_FIRST, CARROT_MATURE,
-    CHEST as CHEST_BLOCK, CLAY, COBBLED_DEEPSLATE, COBBLESTONE, ChestType, DEEPSLATE, DIRT,
-    DOOR_LOWER_FIRST, DoorHalf, DoorHinge, FURNACE as FURNACE_BLOCK, GLASS, GRASS, GRAVEL,
-    HorizontalFacing, IRON_BLOCK, LEAVES, LIGHT_BLOCK, MOSSY_COBBLESTONE, OAK_LOG, OAK_PLANKS,
-    POTATO_FIRST, POTATO_MATURE, ROOF_TILE, SAND, SAPLING, SMOOTH_STONE, SNOW_BLOCK, STONE,
-    STONE_BRICK, TORCH_STANDING, TORCH_WALL_NEG_X, TORCH_WALL_NEG_Z, TORCH_WALL_POS_X,
-    TORCH_WALL_POS_Z, WHEAT_FIRST, WHEAT_MATURE, WHITE_WOOL, WORKBENCH, block_id, state_of,
+    ACACIA_LEAVES, ACACIA_LOG, ACACIA_PLANKS, ACACIA_SAPLING, AIR, ALLIUM, AZURE_BLUET, Axis,
+    BED_FOOT_SOUTH, BIRCH_LEAVES, BIRCH_LOG, BIRCH_PLANKS, BIRCH_SAPLING, BLUE_ORCHID, BRICK,
+    BROWN_MUSHROOM, BedPart, BlockId, BlockState, CACTUS, CARROT_FIRST, CARROT_MATURE,
+    CHEST as CHEST_BLOCK, CLAY, COBBLED_DEEPSLATE, COBBLESTONE, CORNFLOWER, ChestType, DANDELION,
+    DEEPSLATE, DIRT, DOOR_LOWER_FIRST, DoorHalf, DoorHinge, FERN, FURNACE as FURNACE_BLOCK, GLASS,
+    GRASS, GRAVEL, HorizontalFacing, IRON_BLOCK, JUNGLE_LEAVES, JUNGLE_LOG, JUNGLE_PLANKS,
+    JUNGLE_SAPLING, LEAVES, LIGHT_BLOCK, LILY_OF_THE_VALLEY, MELON, MOSSY_COBBLESTONE, OAK_LOG,
+    OAK_PLANKS, OXEYE_DAISY, POPPY, POTATO_FIRST, POTATO_MATURE, PUMPKIN, PlantHalf, RED_MUSHROOM,
+    ROOF_TILE, SAND, SAPLING, SMOOTH_STONE, SNOW_BLOCK, SPRUCE_LEAVES, SPRUCE_LOG, SPRUCE_PLANKS,
+    SPRUCE_SAPLING, STONE, STONE_BRICK, SUGAR_CANE, TORCH_STANDING, TORCH_WALL_NEG_X,
+    TORCH_WALL_NEG_Z, TORCH_WALL_POS_X, TORCH_WALL_POS_Z, WHEAT_FIRST, WHEAT_MATURE, WHITE_WOOL,
+    WORKBENCH, WoodSpecies, block_id, state_of,
 };
 use domain::items::{
-    INVENTORY_SLOTS, ITEM_BED, ITEM_BOW, ITEM_BRICK, ITEM_BROKEN_BOW, ITEM_BROKEN_IRON_HOE,
-    ITEM_BROKEN_IRON_PICKAXE, ITEM_BROKEN_IRON_SHOVEL, ITEM_BROKEN_IRON_SWORD, ITEM_BROKEN_SHEARS,
-    ITEM_BROKEN_STONE_HOE, ITEM_BROKEN_STONE_PICKAXE, ITEM_BROKEN_STONE_SHOVEL,
-    ITEM_BROKEN_STONE_SWORD, ITEM_BROKEN_WOODEN_SWORD, ITEM_CARROT, ITEM_CHEST, ITEM_CLAY,
-    ITEM_COAL, ITEM_COBBLED_DEEPSLATE, ITEM_COBBLESTONE, ITEM_DEEPSLATE, ITEM_DIAMOND, ITEM_DIRT,
-    ITEM_DOOR, ITEM_FLINT, ITEM_FURNACE, ITEM_GLASS, ITEM_GRASS, ITEM_GRAVEL, ITEM_IRON_BLOCK,
-    ITEM_IRON_HOE, ITEM_IRON_PICKAXE, ITEM_IRON_SHOVEL, ITEM_IRON_SWORD, ITEM_LAPIS_LAZULI,
-    ITEM_LEAVES, ITEM_LIGHT_BLOCK, ITEM_MOSSY_COBBLESTONE, ITEM_NONE, ITEM_OAK_LOG,
-    ITEM_OAK_PLANKS, ITEM_POISONOUS_POTATO, ITEM_POTATO, ITEM_RAW_COPPER, ITEM_RAW_GOLD,
-    ITEM_RAW_IRON, ITEM_REDSTONE, ITEM_ROOF_TILE, ITEM_SAND, ITEM_SAPLING, ITEM_SHEARS,
-    ITEM_SMOOTH_STONE, ITEM_SNOW_BLOCK, ITEM_STONE, ITEM_STONE_BRICK, ITEM_STONE_HOE,
-    ITEM_STONE_PICKAXE, ITEM_STONE_SHOVEL, ITEM_STONE_SWORD, ITEM_TORCH, ITEM_WHEAT,
-    ITEM_WHEAT_SEEDS, ITEM_WHITE_WOOL, ITEM_WOODEN_SWORD, ITEM_WORKBENCH,
+    INVENTORY_SLOTS, ITEM_ACACIA_LEAVES, ITEM_ACACIA_LOG, ITEM_ACACIA_PLANKS, ITEM_ACACIA_SAPLING,
+    ITEM_ALLIUM, ITEM_AZURE_BLUET, ITEM_BED, ITEM_BIRCH_LEAVES, ITEM_BIRCH_LOG, ITEM_BIRCH_PLANKS,
+    ITEM_BIRCH_SAPLING, ITEM_BLUE_ORCHID, ITEM_BOW, ITEM_BRICK, ITEM_BROKEN_BOW,
+    ITEM_BROKEN_IRON_HOE, ITEM_BROKEN_IRON_PICKAXE, ITEM_BROKEN_IRON_SHOVEL,
+    ITEM_BROKEN_IRON_SWORD, ITEM_BROKEN_SHEARS, ITEM_BROKEN_STONE_HOE, ITEM_BROKEN_STONE_PICKAXE,
+    ITEM_BROKEN_STONE_SHOVEL, ITEM_BROKEN_STONE_SWORD, ITEM_BROKEN_WOODEN_SWORD,
+    ITEM_BROWN_MUSHROOM, ITEM_CACTUS, ITEM_CARROT, ITEM_CHEST, ITEM_CLAY, ITEM_COAL,
+    ITEM_COBBLED_DEEPSLATE, ITEM_COBBLESTONE, ITEM_CORNFLOWER, ITEM_DANDELION, ITEM_DEEPSLATE,
+    ITEM_DIAMOND, ITEM_DIRT, ITEM_DOOR, ITEM_FERN, ITEM_FLINT, ITEM_FURNACE, ITEM_GLASS,
+    ITEM_GRASS, ITEM_GRAVEL, ITEM_IRON_BLOCK, ITEM_IRON_HOE, ITEM_IRON_PICKAXE, ITEM_IRON_SHOVEL,
+    ITEM_IRON_SWORD, ITEM_JUNGLE_LEAVES, ITEM_JUNGLE_LOG, ITEM_JUNGLE_PLANKS, ITEM_JUNGLE_SAPLING,
+    ITEM_LAPIS_LAZULI, ITEM_LEAVES, ITEM_LIGHT_BLOCK, ITEM_LILY_OF_THE_VALLEY, ITEM_MELON,
+    ITEM_MELON_SLICE, ITEM_MOSSY_COBBLESTONE, ITEM_NONE, ITEM_OAK_LOG, ITEM_OAK_PLANKS,
+    ITEM_OXEYE_DAISY, ITEM_POISONOUS_POTATO, ITEM_POPPY, ITEM_POTATO, ITEM_PUMPKIN,
+    ITEM_RAW_COPPER, ITEM_RAW_GOLD, ITEM_RAW_IRON, ITEM_RED_MUSHROOM, ITEM_REDSTONE,
+    ITEM_ROOF_TILE, ITEM_SAND, ITEM_SAPLING, ITEM_SHEARS, ITEM_SMOOTH_STONE, ITEM_SNOW_BLOCK,
+    ITEM_SPRUCE_LEAVES, ITEM_SPRUCE_LOG, ITEM_SPRUCE_PLANKS, ITEM_SPRUCE_SAPLING, ITEM_STONE,
+    ITEM_STONE_BRICK, ITEM_STONE_HOE, ITEM_STONE_PICKAXE, ITEM_STONE_SHOVEL, ITEM_STONE_SWORD,
+    ITEM_SUGAR_CANE, ITEM_TORCH, ITEM_WHEAT, ITEM_WHEAT_SEEDS, ITEM_WHITE_WOOL, ITEM_WOODEN_SWORD,
+    ITEM_WORKBENCH,
 };
 pub(crate) use domain::mining::{
     block_mining_spec, has_correct_tool_for_drops, is_crop, is_farmland, is_fluid, is_plant,
     is_snow_layer, is_torch, is_wild_grass,
 };
-use domain::mining::{is_bed, is_chest, is_door, is_furnace, is_sapling};
+use domain::mining::{
+    is_bed, is_cactus, is_chest, is_door, is_flower, is_furnace, is_mushroom, is_sapling,
+    is_sugar_cane,
+};
 use domain::{
     BlockPos, ChunkPos, CompanionId, ContainerKind, Dimension, FiniteVec3, PlacementIntent,
     PlayerControl, RejectReason,
@@ -127,6 +142,37 @@ fn item_placement(item: u16) -> Option<ItemPlacement> {
         ITEM_TORCH => Some(ItemPlacement::TorchByFace),
         ITEM_DEEPSLATE => Some(ItemPlacement::Fixed(DEEPSLATE)),
         ITEM_COBBLED_DEEPSLATE => Some(ItemPlacement::Fixed(COBBLED_DEEPSLATE)),
+        ITEM_BIRCH_LOG => Some(ItemPlacement::Fixed(BIRCH_LOG)),
+        ITEM_SPRUCE_LOG => Some(ItemPlacement::Fixed(SPRUCE_LOG)),
+        ITEM_JUNGLE_LOG => Some(ItemPlacement::Fixed(JUNGLE_LOG)),
+        ITEM_ACACIA_LOG => Some(ItemPlacement::Fixed(ACACIA_LOG)),
+        ITEM_BIRCH_PLANKS => Some(ItemPlacement::Fixed(BIRCH_PLANKS)),
+        ITEM_SPRUCE_PLANKS => Some(ItemPlacement::Fixed(SPRUCE_PLANKS)),
+        ITEM_JUNGLE_PLANKS => Some(ItemPlacement::Fixed(JUNGLE_PLANKS)),
+        ITEM_ACACIA_PLANKS => Some(ItemPlacement::Fixed(ACACIA_PLANKS)),
+        ITEM_BIRCH_LEAVES => Some(ItemPlacement::Fixed(BIRCH_LEAVES)),
+        ITEM_SPRUCE_LEAVES => Some(ItemPlacement::Fixed(SPRUCE_LEAVES)),
+        ITEM_JUNGLE_LEAVES => Some(ItemPlacement::Fixed(JUNGLE_LEAVES)),
+        ITEM_ACACIA_LEAVES => Some(ItemPlacement::Fixed(ACACIA_LEAVES)),
+        ITEM_BIRCH_SAPLING => Some(ItemPlacement::Fixed(BIRCH_SAPLING)),
+        ITEM_SPRUCE_SAPLING => Some(ItemPlacement::Fixed(SPRUCE_SAPLING)),
+        ITEM_JUNGLE_SAPLING => Some(ItemPlacement::Fixed(JUNGLE_SAPLING)),
+        ITEM_ACACIA_SAPLING => Some(ItemPlacement::Fixed(ACACIA_SAPLING)),
+        ITEM_DANDELION => Some(ItemPlacement::Fixed(DANDELION)),
+        ITEM_POPPY => Some(ItemPlacement::Fixed(POPPY)),
+        ITEM_BLUE_ORCHID => Some(ItemPlacement::Fixed(BLUE_ORCHID)),
+        ITEM_ALLIUM => Some(ItemPlacement::Fixed(ALLIUM)),
+        ITEM_AZURE_BLUET => Some(ItemPlacement::Fixed(AZURE_BLUET)),
+        ITEM_OXEYE_DAISY => Some(ItemPlacement::Fixed(OXEYE_DAISY)),
+        ITEM_CORNFLOWER => Some(ItemPlacement::Fixed(CORNFLOWER)),
+        ITEM_LILY_OF_THE_VALLEY => Some(ItemPlacement::Fixed(LILY_OF_THE_VALLEY)),
+        ITEM_FERN => Some(ItemPlacement::Fixed(FERN)),
+        ITEM_SUGAR_CANE => Some(ItemPlacement::Fixed(SUGAR_CANE)),
+        ITEM_CACTUS => Some(ItemPlacement::Fixed(CACTUS)),
+        ITEM_BROWN_MUSHROOM => Some(ItemPlacement::Fixed(BROWN_MUSHROOM)),
+        ITEM_RED_MUSHROOM => Some(ItemPlacement::Fixed(RED_MUSHROOM)),
+        ITEM_PUMPKIN => Some(ItemPlacement::Fixed(PUMPKIN)),
+        ITEM_MELON => Some(ItemPlacement::Fixed(MELON)),
         _ => None,
     }
 }
@@ -136,7 +182,9 @@ pub(crate) enum BlockDrop {
     Standard(u16),
     GravelOrFlint,
     ShortGrassSeeds,
-    LeavesSapling,
+    FernOrSeeds,
+    LeavesSapling(WoodSpecies),
+    MelonSlices,
     None,
 }
 
@@ -145,7 +193,8 @@ impl BlockDrop {
         match self {
             Self::Standard(item) => Some(item),
             Self::GravelOrFlint => Some(ITEM_GRAVEL),
-            Self::ShortGrassSeeds | Self::LeavesSapling | Self::None => None,
+            Self::MelonSlices => Some(ITEM_MELON_SLICE),
+            Self::ShortGrassSeeds | Self::FernOrSeeds | Self::LeavesSapling(_) | Self::None => None,
         }
     }
 }
@@ -154,7 +203,19 @@ pub(crate) fn block_drop(block: u16) -> BlockDrop {
     let Some(state) = state_of(block) else {
         return BlockDrop::None;
     };
-    match state.block() {
+    let id = state.block();
+    if let Some(species) = id.wood_species() {
+        return if id.is_log() {
+            BlockDrop::Standard(species.log_item())
+        } else if id.is_planks() {
+            BlockDrop::Standard(species.planks_item())
+        } else if id.is_leaves() {
+            BlockDrop::LeavesSapling(species)
+        } else {
+            BlockDrop::Standard(species.sapling_item())
+        };
+    }
+    match id {
         BlockId::Stone => BlockDrop::Standard(ITEM_COBBLESTONE),
         BlockId::Dirt | BlockId::Grass | BlockId::Farmland => BlockDrop::Standard(ITEM_DIRT),
         BlockId::StoneBrick => BlockDrop::Standard(ITEM_STONE_BRICK),
@@ -176,8 +237,6 @@ pub(crate) fn block_drop(block: u16) -> BlockDrop {
         BlockId::SmoothStone => BlockDrop::Standard(ITEM_SMOOTH_STONE),
         BlockId::Sand => BlockDrop::Standard(ITEM_SAND),
         BlockId::Gravel => BlockDrop::GravelOrFlint,
-        BlockId::OakLog => BlockDrop::Standard(ITEM_OAK_LOG),
-        BlockId::OakPlanks => BlockDrop::Standard(ITEM_OAK_PLANKS),
         BlockId::Brick => BlockDrop::Standard(ITEM_BRICK),
         BlockId::WhiteWool => BlockDrop::Standard(ITEM_WHITE_WOOL),
         BlockId::RoofTile => BlockDrop::Standard(ITEM_ROOF_TILE),
@@ -194,9 +253,22 @@ pub(crate) fn block_drop(block: u16) -> BlockDrop {
         BlockId::Door => BlockDrop::Standard(ITEM_DOOR),
         BlockId::Torch => BlockDrop::Standard(ITEM_TORCH),
         BlockId::Bed => BlockDrop::Standard(ITEM_BED),
-        BlockId::Sapling => BlockDrop::Standard(ITEM_SAPLING),
-        BlockId::ShortGrass => BlockDrop::ShortGrassSeeds,
-        BlockId::Leaves => BlockDrop::LeavesSapling,
+        BlockId::Dandelion => BlockDrop::Standard(ITEM_DANDELION),
+        BlockId::Poppy => BlockDrop::Standard(ITEM_POPPY),
+        BlockId::BlueOrchid => BlockDrop::Standard(ITEM_BLUE_ORCHID),
+        BlockId::Allium => BlockDrop::Standard(ITEM_ALLIUM),
+        BlockId::AzureBluet => BlockDrop::Standard(ITEM_AZURE_BLUET),
+        BlockId::OxeyeDaisy => BlockDrop::Standard(ITEM_OXEYE_DAISY),
+        BlockId::Cornflower => BlockDrop::Standard(ITEM_CORNFLOWER),
+        BlockId::LilyOfTheValley => BlockDrop::Standard(ITEM_LILY_OF_THE_VALLEY),
+        BlockId::ShortGrass | BlockId::TallGrass => BlockDrop::ShortGrassSeeds,
+        BlockId::Fern | BlockId::LargeFern => BlockDrop::FernOrSeeds,
+        BlockId::SugarCane => BlockDrop::Standard(ITEM_SUGAR_CANE),
+        BlockId::Cactus => BlockDrop::Standard(ITEM_CACTUS),
+        BlockId::BrownMushroom => BlockDrop::Standard(ITEM_BROWN_MUSHROOM),
+        BlockId::RedMushroom => BlockDrop::Standard(ITEM_RED_MUSHROOM),
+        BlockId::Pumpkin => BlockDrop::Standard(ITEM_PUMPKIN),
+        BlockId::Melon => BlockDrop::MelonSlices,
         _ => BlockDrop::None,
     }
 }
@@ -218,6 +290,7 @@ pub(super) fn ore_or_single_drop_count(
         Some(BlockId::LapisOre | BlockId::DeepslateLapisOre) => {
             harvest::lapis_ore(seed, tick, dimension, pos)
         }
+        Some(BlockId::Melon) => harvest::melon_slices(seed, tick, dimension, pos),
         _ => 1,
     }
 }

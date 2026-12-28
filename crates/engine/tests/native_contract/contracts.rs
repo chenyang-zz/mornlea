@@ -99,6 +99,19 @@ impl TreeOp for DoubleTree {
             0,
         )
     }
+
+    fn species_tree_blocks(
+        &self,
+        _request: &SpeciesTreeRequest,
+    ) -> Result<SpeciesTreeBlocks, KernelError> {
+        SpeciesTreeBlocks::from_parts(
+            [TreeBlock {
+                offset: [0; 3],
+                block: 0,
+            }; 256],
+            0,
+        )
+    }
 }
 
 struct DoubleLod;
@@ -244,6 +257,13 @@ fn contract_doubles_compile_and_dispatch() {
     let _ = DoubleTree.tree_blocks(&TreeRequest {
         seed: 0,
         root: [0; 3],
+    });
+    let _ = DoubleTree.species_tree_blocks(&SpeciesTreeRequest {
+        seed: 0,
+        root: [0; 3],
+        species: TreeSpecies::Acacia,
+        log_block: 11,
+        leaves_block: 12,
     });
     let mut l_scratch = LodScratch::try_new().unwrap();
     let _ = DoubleLod.build(

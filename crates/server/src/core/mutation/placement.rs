@@ -104,7 +104,7 @@ fn resolve_place_inner(
     if target_observed.block != AIR && !is_fluid(target_observed.block) {
         return Err(Refused(RejectReason::Occupied));
     }
-    if target_observed.block != AIR && (is_crop(form) || is_sapling(form) || is_torch(form)) {
+    if target_observed.block != AIR && (is_plant(form) || is_torch(form) || is_cactus(form)) {
         return Err(Refused(RejectReason::InvalidBlock));
     }
     let facing = yaw_to_facing(look.yaw());
@@ -182,8 +182,9 @@ fn resolve_place_inner(
         require_single_cell_support(view, basis.dimension, target, form)
             .map_err(PlacementResolveFailure::from_preflight)?;
         match block_id(form) {
-            Some(BlockId::OakLog) => {
-                let placed = BlockState::oak_log(log_axis_for_face(hit.face)).id();
+            Some(id) if id.is_log() => {
+                let species = id.wood_species().expect("log wood species");
+                let placed = BlockState::wood_log(species, log_axis_for_face(hit.face)).id();
                 writes.push(placement_write(target_observed, placed)?);
             }
             Some(BlockId::Furnace) => {
@@ -201,9 +202,10 @@ fn resolve_place_inner(
                     hit.face,
                 )?);
             }
-            Some(BlockId::Leaves) => {
+            Some(id) if id.is_leaves() => {
+                let species = id.wood_species().expect("leaves wood species");
                 let dist = compute_leaf_distance(view, basis.dimension, target);
-                let placed = BlockState::leaves(dist, true)
+                let placed = BlockState::wood_leaves(species, dist, true)
                     .expect("valid leaf distance")
                     .id();
                 writes.push(placement_write(target_observed, placed)?);

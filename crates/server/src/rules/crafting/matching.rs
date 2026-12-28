@@ -47,6 +47,10 @@ pub(super) fn trimmed_box(
     }
     Some((min_x, min_y, max_x - min_x + 1, max_y - min_y + 1))
 }
+const fn ingredient_matches(expected: u16, actual: u16) -> bool {
+    expected == actual || (expected == ITEM_OAK_PLANKS && domain::items::is_planks(actual))
+}
+
 pub(super) fn covers(
     size: u8,
     cells: &[u16; CRAFTING_GRID_SLOTS],
@@ -59,7 +63,10 @@ pub(super) fn covers(
         for x in 0..pattern.width {
             let pattern_x = if mirror { pattern.width - 1 - x } else { x };
             let material = pattern.cells[y * 3 + pattern_x];
-            if material != cells[(origin_y + y) * usize::from(size) + origin_x + x] {
+            if !ingredient_matches(
+                material,
+                cells[(origin_y + y) * usize::from(size) + origin_x + x],
+            ) {
                 return false;
             }
         }
@@ -195,7 +202,7 @@ pub(super) fn consume_aligned(
                 }
                 continue;
             }
-            if stack.item != material
+            if !ingredient_matches(material, stack.item)
                 || stack.count == 0
                 || domain::durability_max(stack.item).is_some()
             {

@@ -1,5 +1,4 @@
-use domain::blocks::{AIR, BlockId, state_of};
-use domain::items::ITEM_SAPLING;
+use domain::blocks::{AIR, state_of};
 use domain::{Dimension, FiniteVec3};
 use storage::ItemStack;
 
@@ -23,12 +22,15 @@ pub(super) fn settle_leaf_decay(
     let Some(state) = state_of(old.block) else {
         return LeafDecay::NotDecaying;
     };
-    if state.block() != BlockId::Leaves
+    if !state.block().is_leaves()
         || state.leaf_distance() != Some(7)
         || state.persistent() != Some(false)
     {
         return LeafDecay::NotDecaying;
     }
+    let Some(species) = state.block().wood_species() else {
+        return LeafDecay::NotDecaying;
+    };
     let pos = old.pos;
     if crate::rules::harvest::leaf_sapling(env.seed, u32::from(dim.get()), pos) {
         let Ok(clear) = BlockWrite::try_new(old, AIR) else {
@@ -48,7 +50,7 @@ pub(super) fn settle_leaf_decay(
             ])
             .expect("finite cell center"),
             stacks: vec![ItemStack {
-                item: ITEM_SAPLING,
+                item: species.sapling_item(),
                 count: 1,
                 durability: 0,
             }],

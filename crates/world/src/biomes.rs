@@ -282,6 +282,24 @@ const BIOME_PROFILES: [BiomeProfile; BIOME_ID_MAX as usize] = [
         hostile_spawns: &HOSTILE_50_50,
         passive_spawns: &[],
     },
+    BiomeProfile {
+        id: BiomeId::JUNGLE,
+        base_temperature: 0.95,
+        temperature_offset_c: 8,
+        precipitation: BiomePrecipitation::Rain,
+        snow_line_y: None,
+        hostile_spawns: &HOSTILE_55_45,
+        passive_spawns: &PASSIVE_WOODS,
+    },
+    BiomeProfile {
+        id: BiomeId::SAVANNA,
+        base_temperature: 2.0,
+        temperature_offset_c: 12,
+        precipitation: BiomePrecipitation::None,
+        snow_line_y: None,
+        hostile_spawns: &HOSTILE_65_35,
+        passive_spawns: &PASSIVE_PLAINS,
+    },
 ];
 
 pub fn biome_profile(biome: BiomeId) -> &'static BiomeProfile {
@@ -363,11 +381,15 @@ mod tests {
                 assert!(entry.min_pack >= 1 && entry.min_pack <= entry.max_pack);
             }
         }
+        assert_eq!(biome_profile(BiomeId::JUNGLE).base_temperature, 0.95);
+        assert_eq!(biome_temperature_offset_c(BiomeId::JUNGLE), 8);
+        assert_eq!(biome_profile(BiomeId::SAVANNA).base_temperature, 2.0);
+        assert_eq!(biome_temperature_offset_c(BiomeId::SAVANNA), 12);
     }
 
     #[test]
     fn precipitation_respects_dry_snowy_and_altitude_snow_lines() {
-        for dry in [BiomeId::DESERT, BiomeId::DEPTHS] {
+        for dry in [BiomeId::DESERT, BiomeId::DEPTHS, BiomeId::SAVANNA] {
             for y in [-64, 0, 64, 92, 96, 200] {
                 assert_eq!(biome_precipitation_at(dry, y), BiomePrecipitation::None);
             }
@@ -378,22 +400,14 @@ mod tests {
                 BiomePrecipitation::Snow
             );
         }
-        assert_eq!(
-            biome_precipitation_at(BiomeId::TAIGA, 91),
-            BiomePrecipitation::Rain
-        );
-        assert_eq!(
-            biome_precipitation_at(BiomeId::TAIGA, 92),
-            BiomePrecipitation::Snow
-        );
-        assert_eq!(
-            biome_precipitation_at(BiomeId::MOUNTAINS, 95),
-            BiomePrecipitation::Rain
-        );
-        assert_eq!(
-            biome_precipitation_at(BiomeId::MOUNTAINS, 96),
-            BiomePrecipitation::Snow
-        );
+        for (biome, y, expected) in [
+            (BiomeId::TAIGA, 91, BiomePrecipitation::Rain),
+            (BiomeId::TAIGA, 92, BiomePrecipitation::Snow),
+            (BiomeId::MOUNTAINS, 95, BiomePrecipitation::Rain),
+            (BiomeId::MOUNTAINS, 96, BiomePrecipitation::Snow),
+        ] {
+            assert_eq!(biome_precipitation_at(biome, y), expected);
+        }
         for rain in [
             BiomeId::PLAINS,
             BiomeId::FOREST,
@@ -401,6 +415,7 @@ mod tests {
             BiomeId::SWAMP,
             BiomeId::OCEAN,
             BiomeId::BEACH,
+            BiomeId::JUNGLE,
         ] {
             for y in [0, 64, 150] {
                 assert_eq!(biome_precipitation_at(rain, y), BiomePrecipitation::Rain);
@@ -420,17 +435,23 @@ mod tests {
             }
             (walkers, throwers)
         };
-        assert_eq!(count_hostiles(BiomeId::PLAINS), (55, 45));
-        assert_eq!(count_hostiles(BiomeId::FOREST), (55, 45));
-        assert_eq!(count_hostiles(BiomeId::BIRCH_FOREST), (50, 50));
-        assert_eq!(count_hostiles(BiomeId::TAIGA), (45, 55));
-        assert_eq!(count_hostiles(BiomeId::DESERT), (70, 30));
-        assert_eq!(count_hostiles(BiomeId::SNOWY_PLAINS), (30, 70));
-        assert_eq!(count_hostiles(BiomeId::SWAMP), (65, 35));
-        assert_eq!(count_hostiles(BiomeId::OCEAN), (50, 50));
-        assert_eq!(count_hostiles(BiomeId::BEACH), (55, 45));
-        assert_eq!(count_hostiles(BiomeId::MOUNTAINS), (45, 55));
-        assert_eq!(count_hostiles(BiomeId::DEPTHS), (50, 50));
+        for (biome, expected) in [
+            (BiomeId::PLAINS, (55, 45)),
+            (BiomeId::FOREST, (55, 45)),
+            (BiomeId::BIRCH_FOREST, (50, 50)),
+            (BiomeId::TAIGA, (45, 55)),
+            (BiomeId::DESERT, (70, 30)),
+            (BiomeId::SNOWY_PLAINS, (30, 70)),
+            (BiomeId::SWAMP, (65, 35)),
+            (BiomeId::OCEAN, (50, 50)),
+            (BiomeId::BEACH, (55, 45)),
+            (BiomeId::MOUNTAINS, (45, 55)),
+            (BiomeId::DEPTHS, (50, 50)),
+            (BiomeId::JUNGLE, (55, 45)),
+            (BiomeId::SAVANNA, (65, 35)),
+        ] {
+            assert_eq!(count_hostiles(biome), expected, "hostiles for {biome:?}");
+        }
 
         for empty in [
             BiomeId::DESERT,
@@ -447,15 +468,22 @@ mod tests {
                 Some((PassiveKind::Cow, 1, 2))
             );
         }
-        let mut mountain_cows = 0;
-        let mut mountain_chickens = 0;
-        for roll in 0..12u64 {
-            match select_passive_spawn(BiomeId::MOUNTAINS, roll).unwrap() {
-                (PassiveKind::Cow, 2, 3) => mountain_cows += 1,
-                (PassiveKind::Chicken, 1, 2) => mountain_chickens += 1,
-                other => panic!("unexpected mountain passive {other:?}"),
+        for (biome, period, cow_pack, chicken_pack, expected) in [
+            (BiomeId::MOUNTAINS, 12u64, (2, 3), (1, 2), (8, 4)),
+            (BiomeId::JUNGLE, 18, (2, 4), (2, 4), (8, 10)),
+            (BiomeId::SAVANNA, 20, (2, 4), (2, 4), (10, 10)),
+        ] {
+            let (mut cows, mut chickens) = (0, 0);
+            for roll in 0..period {
+                match select_passive_spawn(biome, roll).unwrap() {
+                    (PassiveKind::Cow, min, max) if (min, max) == cow_pack => cows += 1,
+                    (PassiveKind::Chicken, min, max) if (min, max) == chicken_pack => {
+                        chickens += 1;
+                    }
+                    other => panic!("unexpected passive for {biome:?}: {other:?}"),
+                }
             }
+            assert_eq!((cows, chickens), expected, "passives for {biome:?}");
         }
-        assert_eq!((mountain_cows, mountain_chickens), (8, 4));
     }
 }
