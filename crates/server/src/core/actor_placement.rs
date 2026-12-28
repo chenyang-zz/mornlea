@@ -1,7 +1,7 @@
 use super::contracts::{ChunkKey, ServerError};
 use super::state::AuthorityReadView;
 use domain::{BlockPos, ChunkPos, Dimension};
-use engine::native::contracts::collision::{Aabb, CollisionBox};
+use engine::native::contracts::collision::{Aabb, CellBoxes, CollisionBox};
 
 mod spawn;
 pub use spawn::{scan_spawn_column, spawn_chunk_keys, spawn_columns};
@@ -159,9 +159,7 @@ pub fn body_space(
                         ready: false,
                     });
                 };
-                if let Some(local) = world::block_collision_box(block)
-                    && overlaps(shape.bounds, translated_box(local, x, y, z))
-                {
+                if cell_overlaps(block, x, y, z, shape.bounds) {
                     return Ok(BodySpace {
                         free: false,
                         ready: true,
@@ -193,23 +191,13 @@ pub fn support_contact(
             let mut supported = false;
             if let Some(block) =
                 world.block_at(dimension, BlockPos::new(x as i32, y as i32, z as i32))
-                && let Some(local) = world::block_collision_box(block)
             {
-                let b = translated_box(local, x, y, z);
-                if b.maximum[1] >= position[1] - GROUND_PROBE - EPSILON
-                    && b.maximum[1] <= position[1] + EPSILON
-                {
-                    if horizontal_overlap(shape.bounds, b) {
-                        contact.any = true;
-                    }
-                    if b.minimum[0] <= shape.bounds.minimum[0].max(x as f32)
-                        && b.maximum[0] >= shape.bounds.maximum[0].min((x + 1) as f32)
-                        && b.minimum[2] <= shape.bounds.minimum[2].max(z as f32)
-                        && b.maximum[2] >= shape.bounds.maximum[2].min((z + 1) as f32)
-                    {
-                        supported = true;
-                    }
+                let (any_hit, full_cover) =
+                    cell_support_contact(block, x, y, z, shape.bounds, position[1]);
+                if any_hit {
+                    contact.any = true;
                 }
+                supported = full_cover;
             }
             contact.complete &= supported;
         }
@@ -365,6 +353,57 @@ fn translated_box(local: CollisionBox, x: i64, y: i64, z: i64) -> Aabb {
     Aabb {
         minimum: std::array::from_fn(|axis| (local.minimum[axis] + offset[axis]) as f32),
         maximum: std::array::from_fn(|axis| (local.maximum[axis] + offset[axis]) as f32),
+    }
+}
+fn translated_aabb(local: Aabb, x: i64, y: i64, z: i64) -> Aabb {
+    let offset = [x as f32, y as f32, z as f32];
+    Aabb {
+        minimum: std::array::from_fn(|axis| local.minimum[axis] + offset[axis]),
+        maximum: std::array::from_fn(|axis| local.maximum[axis] + offset[axis]),
+    }
+}
+fn cell_overlaps(block: u16, x: i64, y: i64, z: i64, bounds: Aabb) -> bool {
+    match world::block_collision_boxes(block) {
+        CellBoxes::Empty | CellBoxes::Unloaded => false,
+        CellBoxes::One(local) => overlaps(bounds, translated_box(local, x, y, z)),
+        CellBoxes::Slice(boxes) => boxes
+            .iter()
+            .any(|local| overlaps(bounds, translated_aabb(*local, x, y, z))),
+    }
+}
+fn cell_support_contact(
+    block: u16,
+    x: i64,
+    y: i64,
+    z: i64,
+    bounds: Aabb,
+    foot_y: f32,
+) -> (bool, bool) {
+    let check = |b: Aabb| -> (bool, bool) {
+        if b.maximum[1] >= foot_y - GROUND_PROBE - EPSILON && b.maximum[1] <= foot_y + EPSILON {
+            let any = horizontal_overlap(bounds, b);
+            let full = b.minimum[0] <= bounds.minimum[0].max(x as f32)
+                && b.maximum[0] >= bounds.maximum[0].min((x + 1) as f32)
+                && b.minimum[2] <= bounds.minimum[2].max(z as f32)
+                && b.maximum[2] >= bounds.maximum[2].min((z + 1) as f32);
+            (any, full)
+        } else {
+            (false, false)
+        }
+    };
+    match world::block_collision_boxes(block) {
+        CellBoxes::Empty | CellBoxes::Unloaded => (false, false),
+        CellBoxes::One(local) => check(translated_box(local, x, y, z)),
+        CellBoxes::Slice(boxes) => {
+            let mut any = false;
+            let mut full = false;
+            for local in boxes {
+                let (a, f) = check(translated_aabb(*local, x, y, z));
+                any |= a;
+                full |= f;
+            }
+            (any, full)
+        }
     }
 }
 fn horizontal_overlap(a: Aabb, b: Aabb) -> bool {

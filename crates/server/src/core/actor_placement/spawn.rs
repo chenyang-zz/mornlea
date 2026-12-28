@@ -95,10 +95,16 @@ pub fn scan_spawn_column(
                 site: None,
             });
         };
-        let Some(local) = world::block_collision_box(block) else {
-            continue;
+        let top = match world::block_collision_boxes(block) {
+            CellBoxes::Empty | CellBoxes::Unloaded => continue,
+            CellBoxes::One(local) => local.maximum[1] as f32,
+            CellBoxes::Slice(boxes) => {
+                let Some(max_y) = boxes.iter().map(|b| b.maximum[1]).reduce(f32::max) else {
+                    continue;
+                };
+                max_y
+            }
         };
-        let top = local.maximum[1] as f32;
         let position = [column.x as f32 + 0.5, y as f32 + top, column.z as f32 + 0.5];
         if !fits_world_height(dimension, position) {
             continue;

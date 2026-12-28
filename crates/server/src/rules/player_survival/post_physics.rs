@@ -43,6 +43,24 @@ fn touching_cactus(
     false
 }
 
+fn on_climbable(view: &AuthorityReadView<'_>, dimension: Dimension, position: [f32; 3]) -> bool {
+    let (Some(x), Some(y), Some(z)) = (
+        floor_coord(f64::from(position[0])),
+        floor_coord(f64::from(position[1])),
+        floor_coord(f64::from(position[2])),
+    ) else {
+        return false;
+    };
+    let Some(block) = view.block(dimension, BlockPos::new(x, y, z)) else {
+        return false;
+    };
+    let below = y
+        .checked_sub(1)
+        .and_then(|by| view.block(dimension, BlockPos::new(x, by, z)))
+        .unwrap_or(domain::blocks::AIR);
+    world::is_climbable_at(block, below)
+}
+
 pub(super) fn post_physics(
     ctx: &mut TickContext<'_>,
     session: SessionKey,
@@ -107,11 +125,12 @@ pub(super) fn post_physics(
     } else {
         (0.0, body_in_fluid)
     };
+    let climbable = on_climbable(&ctx.read(), record.dimension, position);
     let (next_fall, landed_distance) = advance_fall_distance(
         runtime.fall_distance,
         dy,
         record.motion.on_ground(),
-        in_water,
+        in_water || climbable,
     );
     if let Some(distance) = landed_distance {
         ctx.note_landing(record.key, distance);

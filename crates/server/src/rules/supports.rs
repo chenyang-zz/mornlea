@@ -16,6 +16,7 @@ use crate::core::{
     state::TickContext,
 };
 
+mod arch;
 mod queue;
 #[cfg(test)]
 use queue::SMALL_QUEUE_LINEAR_LIMIT;
@@ -380,6 +381,7 @@ impl<'a, 'b> SupportSweep<'a, 'b> {
                         self.settle_door_upper_torches(dim, pos);
                     }
                     self.settle_leaves_neighbors(dim, pos);
+                    self.settle_arch_neighbors(dim, pos, cur_block);
                 }
                 SupportWork::Leaf(dim, pos) => {
                     self.settle_leaf(dim, pos);
