@@ -35,7 +35,7 @@ Alpha channel rules match the terrain render pass for each slot:
 - **Cutout.** Every pixel must use binary alpha (`0` or `255`) with no intermediate alpha values.
 - **Any.** Any alpha value is allowed (used for water, mining cracks, cow/beef sprites, and item icons).
 
-Mip downsampling uses cutout-preserving max alpha (RGB floor average, alpha max) for layers `12`, `13`, `31..=54`, `59`, `68`, `69..=78`, `81..=113`, `164..=180`, `197..=203`, and `222..=246`. All other layers use full RGBA floor averaging.
+Mip downsampling uses cutout-preserving max alpha (RGB floor average, alpha max) for layers `12`, `13`, `31..=54`, `59`, `68`, `69..=78`, `81..=113`, `164..=180`, `197..=203`, and `222..=249`. All other layers use full RGBA floor averaging.
 
 ### Overridable slots
 
@@ -67,6 +67,7 @@ The slot table below mirrors [slots.rs](../crates/godot/src/texture_pack/slots.r
 | Multi-species leaves | `222..=225` | `birch_leaves`, `spruce_leaves`, `jungle_leaves`, `acacia_leaves` | Cutout |
 | Saplings and surface flora | `226..=245` | `birch_sapling`, `spruce_sapling`, `jungle_sapling`, `acacia_sapling`, `dandelion`, `poppy`, `blue_orchid`, `allium`, `azure_bluet`, `oxeye_daisy`, `cornflower`, `lily_of_the_valley`, `fern`, `tall_grass_lower`, `tall_grass_upper`, `large_fern_lower`, `large_fern_upper`, `sugar_cane`, `brown_mushroom`, `red_mushroom` | Cutout |
 | Melon slice | `246` | `melon_slice` | Any |
+| Architectural cutouts | `247..=249` | `oak_trapdoor`, `ladder`, `iron_bars` | Cutout |
 
 ### Broken-tool derivation
 

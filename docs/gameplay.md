@@ -53,6 +53,16 @@ To move a full stack, left-click the source and destination slots in order. Righ
 | 1 iron block / 9 iron ingots | 3x3 grid of iron ingots to pack, or 1 iron block to unpack |
 | 3 bone meal | 1 bone |
 | 4 arrows | 1 flint above 1 stick above 1 feather in a vertical column in a 3x3 workbench grid |
+| 4 oak or cobblestone stairs | 3x3 right-triangle of 6 oak planks or cobblestone |
+| 6 oak or cobblestone slabs | 1 horizontal row of 3 oak planks or cobblestone in a 3x3 workbench grid |
+| 3 oak fences | 2 rows of plank, stick, plank in a 3x3 workbench grid |
+| 1 oak fence gate | 2 rows of stick, plank, stick in a 3x3 workbench grid |
+| 2 oak trapdoors | 2 horizontal rows of 3 oak planks in a 3x3 workbench grid |
+| 3 ladders | 3x3 H-shape of 7 sticks in a workbench grid |
+| 6 cobblestone walls | 2 horizontal rows of 3 cobblestone in a 3x3 workbench grid |
+| 16 glass panes | 2 horizontal rows of 3 glass blocks in a 3x3 workbench grid |
+| 16 iron bars | 2 horizontal rows of 3 iron ingots in a 3x3 workbench grid |
+| 3 white carpets | 2 white wool side by side |
 
 ## Materials, smelting, and shelter
 
@@ -63,6 +73,8 @@ New players start with an empty inventory. Mine logs of any wood species and sto
 Right-click a furnace to open it. Burn coal to smelt raw iron, raw copper, and raw gold into ingots, cobbled deepslate back into deepslate, cobblestone into stone, stone into smooth stone, sand into glass, clay into bricks, or raw beef into cooked beef. Craft iron ingots into tools, armor, and buckets. Mining gravel has a 10% chance to drop flint instead of gravel. Snow blocks drop only when mined with a shovel, a shovel also clears snow layers faster, and shears cut white wool faster. Right-click a chest for 27 shared storage slots. Hold Left Shift while placing blocks against a workbench, chest, or furnace.
 
 Doors require two clear vertical cells and toggle on right-click. Beds require two clear side-by-side cells with solid blocks underneath; right-clicking an unoccupied bed at night in the Overworld sets your respawn point and sleeps through the night, while daytime, sneaking, occupied, or out-of-reach attempts reply with a chat reason. Beds refuse use in the Depths.
+
+Core architectural components support multi-box collision, raycast outlines, and sub-block rendering across ten families: oak and cobblestone stairs (bottom, inverted top, and automatic inner/outer corner shaping), oak and cobblestone slabs (bottom, top, in-place merging into double slabs that drop 2 when mined), oak fences (1.5-block collision, connecting to solid blocks, fences, and aligned gates), oak fence gates (right-click to swing open away from the player, sinking `in_wall` beside cobblestone walls), oak trapdoors (bottom/top placement, right-click toggle, climbable above a matching ladder), ladders (mounted on sturdy horizontal walls, climbable with sneak hold and fall-distance reset, popping as a drop if the supporting wall breaks), cobblestone walls (1.5-block collision, connecting across neighbors with low/tall side transitions and post raising when covered), glass panes (dropping nothing when broken), iron bars (requiring a pickaxe to drop), and white carpets (popping as a drop when the block below becomes air).
 
 ## Farming, food, combat, and respawn
 
