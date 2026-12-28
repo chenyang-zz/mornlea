@@ -30,6 +30,7 @@ mod sections;
 pub mod survival;
 mod text;
 mod values;
+pub mod world_settings;
 
 pub use biomes::{
     ALL_BIOMES, BIOME_ID_MAX, BIOME_QUART_SIZE, BIOMES_PER_AXIS, BIOMES_PER_CHUNK,
@@ -89,6 +90,7 @@ pub use sections::{
 };
 pub use text::{CommandText, CompanionName, DisplayName, SpeechText, trim_pinned_whitespace};
 pub use values::{FiniteVec3, HotbarSlot, LookAngles};
+pub use world_settings::{WorldGenSettings, WorldPreset, parse_seed};
 
 /// Maximum records admitted in one semantic batch; checked before per-record work.
 pub const MAX_SEMANTIC_BATCH_RECORDS: usize = 4096;
