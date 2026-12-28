@@ -11,6 +11,7 @@ use world::{SupportFace, SupportType, block_collision_box, is_face_sturdy};
 
 const BONUS_CHEST_SALT: u64 = 0x424F_4E55_535F_4348;
 const CHEST_SLOTS: usize = 27;
+const SPAWN_CORNER_MAX_LOCAL: usize = 1;
 
 struct SplitMix64(u64);
 
@@ -189,8 +190,10 @@ fn roll_bonus_loot(rng: &mut SplitMix64) -> [ItemStack; CHEST_SLOTS] {
     items
 }
 
-/// Deterministically places a bonus chest and adjacent ground torches inside
-/// the spawn anchor chunk before compaction.
+fn is_reserved_spawn_column(lx: usize, lz: usize) -> bool {
+    lx <= SPAWN_CORNER_MAX_LOCAL && lz <= SPAWN_CORNER_MAX_LOCAL
+}
+
 pub(super) fn place_bonus_chest(
     seed: i64,
     chunk_pos: ChunkPos,
@@ -201,8 +204,7 @@ pub(super) fn place_bonus_chest(
     let mut columns = Vec::with_capacity(size * size);
     for lz in 0..size {
         for lx in 0..size {
-            // Keep the anchor spawn column and immediate diagonal corner clear.
-            if lx <= 1 && lz <= 1 {
+            if is_reserved_spawn_column(lx, lz) {
                 continue;
             }
             columns.push((lx, lz));

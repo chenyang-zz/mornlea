@@ -2,8 +2,6 @@ use domain::{WorldGenSettings, WorldPreset};
 
 use super::ServeError;
 
-/// Explicit world creation options accepted by `--serve`. `None` means the
-/// caller omitted the flag. Stored settings cannot be changed after creation.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct WorldCreationOptions {
     pub seed: Option<i64>,

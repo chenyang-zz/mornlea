@@ -1,4 +1,3 @@
-/// World generation preset fixed when a world is first created.
 #[derive(Clone, Copy, Debug, Default, Eq, Hash, PartialEq)]
 #[repr(u8)]
 pub enum WorldPreset {
@@ -36,7 +35,6 @@ impl WorldPreset {
     }
 }
 
-/// Immutable per-world generation choices fixed at world creation.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct WorldGenSettings {
     pub seed: i64,
