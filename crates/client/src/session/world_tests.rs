@@ -167,6 +167,41 @@ fn predicted_break_overrides_one_cell_of_a_uniform_section() {
 }
 
 #[test]
+fn predicted_break_on_waterlogged_block_leaves_water_source_and_preserves_column_height() {
+    use crate::presentation::TerrainMaterial;
+    use domain::blocks::{BlockId, BlockState, SlabType, WATER_SOURCE};
+
+    let wl_slab = BlockState::slab(BlockId::OakSlab, SlabType::Bottom)
+        .unwrap()
+        .with_waterlogged(true)
+        .unwrap()
+        .id();
+    let chunk = ChunkPos::new(-1, -2);
+    let section = SectionKey::try_new(chunk, 23).unwrap();
+    let target = BlockPos::new(-1, 319, -17);
+    let limits = ClientLimits::try_new().unwrap();
+    let mut world = WorldConfirmed::default();
+    world
+        .apply_snapshot(&snapshot(Dimension::OVERWORLD, chunk, 1, [0; 24]), &limits)
+        .unwrap();
+    world
+        .apply_changes(
+            &delta(chunk, 1, &[(15, 318, 15, 2), (15, 319, 15, wl_slab)]),
+            &limits,
+        )
+        .unwrap();
+    let registry = mesh_registry().unwrap();
+    let (predicted, summary) = world
+        .mesh_view(Dimension::OVERWORLD, section, Some(target), &registry)
+        .unwrap();
+    let center = &predicted.blocks()[13 * 4096..14 * 4096];
+    assert_eq!(center[4095], WATER_SOURCE);
+    assert_eq!(predicted.heights()[4][255], 319);
+    assert_eq!(summary.material, TerrainMaterial::Water);
+    assert_eq!(world.block_at(Dimension::OVERWORLD, target), Some(wl_slab));
+}
+
+#[test]
 fn mesh_heights_count_non_air_and_recompute_only_the_changed_columns() {
     let limits = ClientLimits::try_new().unwrap();
     let registry = mesh_registry().unwrap();

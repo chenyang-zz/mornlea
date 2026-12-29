@@ -16,14 +16,15 @@ fn mesh_registry_matches_world_optics_and_visibility_rules() {
         JUNGLE_PLANKS, JUNGLE_SAPLING, LARGE_FERN_LOWER, LARGE_FERN_UPPER, LAVA_SOURCE,
         LILY_OF_THE_VALLEY, MELON, OAK_LOG, OXEYE_DAISY, POPPY, PUMPKIN, RED_MUSHROOM, SAPLING,
         SHORT_GRASS, SNOW_BLOCK, SNOW_LAYER_1, SNOW_LAYER_4, SPRUCE_LEAVES, SPRUCE_LOG,
-        SPRUCE_PLANKS, SPRUCE_SAPLING, STONE, SUGAR_CANE, TALL_GRASS_LOWER, TALL_GRASS_UPPER,
-        TORCH_STANDING, TORCH_WALL_NEG_Z, WATER_LEVEL_7, WATER_SOURCE, WORKBENCH, WoodSpecies,
-        block_id,
+        SPRUCE_PLANKS, SPRUCE_SAPLING, STONE, SUGAR_CANE, SlabType, TALL_GRASS_LOWER,
+        TALL_GRASS_UPPER, TORCH_STANDING, TORCH_WALL_NEG_Z, WATER_LEVEL_7, WATER_SOURCE,
+        WATERLOGGED_FIRST, WORKBENCH, WoodSpecies, block_id, state_of,
     };
     use engine::native::contracts::MeshModel;
 
     const WORDS_PER_ROW: usize = (BLOCK_ID_MAX as usize).div_ceil(64);
-    assert_eq!(WORDS_PER_ROW, 10);
+    assert_eq!(BLOCK_ID_MAX, 1015);
+    assert_eq!(WORDS_PER_ROW, 16);
 
     let registry = mesh_registry().unwrap();
     assert_eq!(registry.entries().len(), usize::from(BLOCK_ID_MAX));
@@ -32,12 +33,18 @@ fn mesh_registry_matches_world_optics_and_visibility_rules() {
         usize::from(BLOCK_ID_MAX) * WORDS_PER_ROW
     );
     assert_eq!((registry.air(), registry.barrier()), (AIR, BARRIER));
+    assert_eq!(registry.water_overlay_material(), Some(28));
     assert_eq!(registry.entry(BLOCK_ID_MAX), None);
     assert_eq!(registry.entry(u16::MAX), None);
+    assert!(!registry.is_waterlogged(BLOCK_ID_MAX));
 
     for id in 0..BLOCK_ID_MAX {
         let entry = registry.entry(id).expect("dense entry");
+        let state = state_of(id).expect("registered state");
+        let waterlogged = state.is_waterlogged();
         assert_eq!(entry.id, id);
+        assert_eq!(registry.is_waterlogged(id), waterlogged, "wl {id}");
+        assert_eq!(waterlogged, id >= WATERLOGGED_FIRST, "wl range {id}");
         assert_eq!(entry.opaque, world::is_block_opaque(id), "opaque {id}");
         assert_eq!(entry.emission, world::block_emission(id), "emission {id}");
         assert_eq!(
@@ -45,10 +52,18 @@ fn mesh_registry_matches_world_optics_and_visibility_rules() {
             world::block_light_attenuation(id),
             "attenuation {id}"
         );
-        let expected_fluid = match id {
-            WATER_SOURCE..=WATER_LEVEL_7 => 14 - (id - WATER_SOURCE) as u8,
-            LAVA_SOURCE => 14,
-            _ => 0,
+        if waterlogged {
+            assert!(!entry.opaque, "waterlogged {id} must be non-opaque");
+            assert_eq!(entry.light_attenuation, 1, "waterlogged {id} attenuation");
+        }
+        let expected_fluid = if waterlogged {
+            14
+        } else {
+            match id {
+                WATER_SOURCE..=WATER_LEVEL_7 => 14 - (id - WATER_SOURCE) as u8,
+                LAVA_SOURCE => 14,
+                _ => 0,
+            }
         };
         assert_eq!(entry.fluid_height, expected_fluid, "fluid {id}");
         let expected_top = match id {
@@ -94,12 +109,17 @@ fn mesh_registry_matches_world_optics_and_visibility_rules() {
             assert_eq!(entry.emission, if lit { 13 } else { 0 });
         }
         for chest_type in ChestType::ALL {
-            let entry = registry
-                .entry(BlockState::chest(facing, chest_type).id())
-                .unwrap();
+            let dry = BlockState::chest(facing, chest_type);
+            let wet = dry.with_waterlogged(true).expect("waterlogged chest");
             let mut expected = [20; 6];
             expected[face_idx] = 10;
-            assert_eq!(entry.material, expected, "chest {facing:?} {chest_type:?}");
+            for state in [dry, wet] {
+                let entry = registry.entry(state.id()).unwrap();
+                assert_eq!(entry.material, expected, "chest {facing:?} {chest_type:?}");
+                assert_eq!(entry.model, MeshModel::SubBoxes);
+                assert!(!entry.opaque);
+                assert_eq!(registry.sub_boxes(state.id()).len(), 1);
+            }
         }
     }
     assert_eq!(
@@ -247,6 +267,7 @@ fn mesh_registry_matches_world_optics_and_visibility_rules() {
                 false
             } else if block.is_leaves() {
                 adj == AIR
+                    || (world::is_water(adj) && !block_id(adj).is_some_and(BlockId::is_leaves))
             } else {
                 match block {
                     BlockId::Air
@@ -258,9 +279,8 @@ fn mesh_registry_matches_world_optics_and_visibility_rules() {
                     | BlockId::TallGrass
                     | BlockId::LargeFern
                     | BlockId::SugarCane => false,
-                    BlockId::Glass | BlockId::Water | BlockId::Torch | BlockId::SnowLayer => {
-                        adj == AIR
-                    }
+                    BlockId::Water => !world::is_block_opaque(adj) && !world::is_water(adj),
+                    BlockId::Glass | BlockId::Torch | BlockId::SnowLayer => adj == AIR,
                     BlockId::LavaSource => adj != LAVA_SOURCE && !world::is_block_opaque(adj),
                     BlockId::Cactus => {
                         block_id(adj) != Some(BlockId::Cactus) && !world::is_block_opaque(adj)
@@ -271,6 +291,20 @@ fn mesh_registry_matches_world_optics_and_visibility_rules() {
             assert_eq!(bit(id, adj), expected, "vis ({id}, {adj})");
         }
     }
+    let dry_slab = BlockState::slab(BlockId::OakSlab, SlabType::Bottom)
+        .unwrap()
+        .id();
+    let wl_slab = BlockState::slab(BlockId::OakSlab, SlabType::Bottom)
+        .unwrap()
+        .with_waterlogged(true)
+        .unwrap()
+        .id();
+    assert!(bit(WATER_SOURCE, AIR));
+    assert!(bit(WATER_SOURCE, GLASS));
+    assert!(bit(WATER_SOURCE, dry_slab));
+    assert!(!bit(WATER_SOURCE, STONE));
+    assert!(!bit(WATER_SOURCE, WATER_SOURCE));
+    assert!(!bit(WATER_SOURCE, wl_slab));
     let aged_cactus = BlockState::cactus(7).unwrap().id();
     assert!(bit(CACTUS, AIR));
     assert!(bit(CACTUS, SHORT_GRASS));
@@ -279,11 +313,17 @@ fn mesh_registry_matches_world_optics_and_visibility_rules() {
     assert!(!bit(CACTUS, STONE));
     for distance in 1..=7u8 {
         for persistent in [false, true] {
-            let leaf = BlockState::leaves(distance, persistent).unwrap().id();
+            let leaf_state = BlockState::leaves(distance, persistent).unwrap();
+            let leaf = leaf_state.id();
+            let wl_leaf = leaf_state.with_waterlogged(true).unwrap().id();
             assert_eq!(registry.entry(leaf).unwrap().material, [12; 6]);
             assert!(bit(leaf, AIR));
+            assert!(bit(leaf, WATER_SOURCE));
+            assert!(bit(leaf, wl_slab));
             assert!(!bit(leaf, GLASS));
             assert!(!bit(leaf, leaf));
+            assert!(!bit(leaf, wl_leaf));
+            assert!(!bit(WATER_SOURCE, wl_leaf));
         }
     }
     for facing in HorizontalFacing::ALL {
@@ -727,9 +767,156 @@ fn seeded_world_inputs_preserve_dimension_fluid_and_water_identity() {
         );
     }
     for id in 0..=BLOCK_ID_MAX {
-        assert_eq!(world::is_water(id), (27..=34).contains(&id));
+        let expected_water = (27..=34).contains(&id)
+            || (domain::blocks::WATERLOGGED_FIRST..BLOCK_ID_MAX).contains(&id);
+        assert_eq!(world::is_water(id), expected_water, "is_water {id}");
         assert_eq!(world::is_lava(id), id == domain::blocks::LAVA_SOURCE);
     }
     assert!(!world::is_water(u16::MAX));
     assert!(Dimension::new(2).is_err());
+}
+
+#[test]
+fn native_mesh_emits_dual_pass_waterlogged_quads_and_culls_adjacent_water() {
+    use domain::blocks::{
+        BlockId, BlockState, ChestType, HorizontalFacing, SlabType, StairShape, VerticalHalf,
+        WATER_SOURCE,
+    };
+
+    let registry = mesh_registry().unwrap();
+    let rebuilt = rebuild_mesh_registry_with_entries(&registry, registry.entries()).unwrap();
+    assert_eq!(rebuilt.water_overlay_material(), Some(28));
+
+    let wl_stairs = BlockState::stairs(
+        BlockId::OakStairs,
+        HorizontalFacing::North,
+        VerticalHalf::Bottom,
+        StairShape::Straight,
+    )
+    .unwrap()
+    .with_waterlogged(true)
+    .unwrap()
+    .id();
+    let wl_slab = BlockState::slab(BlockId::OakSlab, SlabType::Bottom)
+        .unwrap()
+        .with_waterlogged(true)
+        .unwrap()
+        .id();
+    let wl_chest = BlockState::chest(HorizontalFacing::South, ChestType::Single)
+        .with_waterlogged(true)
+        .unwrap()
+        .id();
+    let wl_leaves = BlockState::leaves(1, true)
+        .unwrap()
+        .with_waterlogged(true)
+        .unwrap()
+        .id();
+    assert!(rebuilt.is_waterlogged(wl_slab));
+
+    let mut scratch = MeshScratch::try_new().unwrap();
+    let mut output = [MeshQuad::default(); 256];
+    let cell = |x: usize, y: usize, z: usize| 13 * 4096 + y * 256 + z * 16 + x;
+
+    for (label, id, expect_sub_boxes, expected_materials) in [
+        ("stairs", wl_stairs, true, &[20u16][..]),
+        ("slab", wl_slab, true, &[20u16][..]),
+        ("chest", wl_chest, true, &[10u16, 20u16][..]),
+        ("leaves", wl_leaves, false, &[12u16][..]),
+    ] {
+        let mut blocks = Box::new([0_u16; 110592]);
+        blocks[cell(8, 8, 8)] = id;
+        let view = MeshView {
+            blocks: &blocks,
+            heights_present: &[false; 9],
+            heights: &[[0; 256]; 9],
+            section_origin_y: 0,
+            registry: &registry,
+        };
+        let n = NativeMesh.mesh(&view, &mut scratch, &mut output).unwrap();
+        let block_quads: Vec<_> = output[..n].iter().filter(|q| q.material() != 28).collect();
+        let water_quads: Vec<_> = output[..n].iter().filter(|q| q.material() == 28).collect();
+        assert!(!block_quads.is_empty(), "{label} must emit block quads");
+        assert!(
+            block_quads
+                .iter()
+                .all(|q| expected_materials.contains(&q.material())),
+            "{label} unexpected block materials: {:?}",
+            block_quads
+        );
+        if expect_sub_boxes {
+            assert!(
+                block_quads.iter().all(|q| q.sub_bounds().is_some()),
+                "{label} block quads must be sub-boxes"
+            );
+        } else {
+            assert_eq!(block_quads.len(), 6, "{label} must emit 6 full-cube faces");
+            assert!(
+                block_quads
+                    .iter()
+                    .all(|q| q.sub_bounds().is_none() && q.corners() == [0; 4]),
+                "{label} cube must remain undeformed"
+            );
+        }
+        assert_eq!(
+            water_quads.len(),
+            6,
+            "{label} must emit 6 water overlay faces"
+        );
+        assert!(water_quads.iter().all(|q| q.sub_bounds().is_none()));
+        let top = water_quads
+            .iter()
+            .find(|q| q.face() == 3)
+            .expect("water top quad");
+        assert_eq!(top.corners(), [14; 4], "{label} water top height");
+    }
+
+    let mut row = Box::new([0_u16; 110592]);
+    let flowing = WATER_SOURCE + 4;
+    row[cell(3, 8, 8)] = flowing;
+    row[cell(4, 8, 8)] = wl_slab;
+    row[cell(5, 8, 8)] = WATER_SOURCE;
+    let view = MeshView {
+        blocks: &row,
+        heights_present: &[false; 9],
+        heights: &[[0; 256]; 9],
+        section_origin_y: 0,
+        registry: &registry,
+    };
+    let n = NativeMesh.mesh(&view, &mut scratch, &mut output).unwrap();
+    let quads = &output[..n];
+    assert!(
+        !quads
+            .iter()
+            .any(|q| (q.x(), q.y(), q.z()) == (4, 8, 8) && q.material() == 28 && q.face() == 1),
+        "waterlogged PosX water face must cull against WATER_SOURCE"
+    );
+    assert!(
+        !quads
+            .iter()
+            .any(|q| (q.x(), q.y(), q.z()) == (5, 8, 8) && q.material() == 28 && q.face() == 0),
+        "WATER_SOURCE NegX face must cull against waterlogged slab"
+    );
+    assert!(
+        !quads
+            .iter()
+            .any(|q| (q.x(), q.y(), q.z()) == (4, 8, 8) && q.material() == 28 && q.face() == 0),
+        "waterlogged NegX water face must cull against flowing water"
+    );
+    let flow_top = quads
+        .iter()
+        .find(|q| (q.x(), q.y(), q.z()) == (3, 8, 8) && q.material() == 28 && q.face() == 3)
+        .expect("flowing water top");
+    let wl_top = quads
+        .iter()
+        .find(|q| (q.x(), q.y(), q.z()) == (4, 8, 8) && q.material() == 28 && q.face() == 3)
+        .expect("waterlogged top");
+    let src_top = quads
+        .iter()
+        .find(|q| (q.x(), q.y(), q.z()) == (5, 8, 8) && q.material() == 28 && q.face() == 3)
+        .expect("source water top");
+    assert_eq!(flow_top.corners()[3], wl_top.corners()[0]);
+    assert_eq!(flow_top.corners()[2], wl_top.corners()[1]);
+    assert_eq!(wl_top.corners()[3], src_top.corners()[0]);
+    assert_eq!(wl_top.corners()[2], src_top.corners()[1]);
+    assert_eq!(wl_top.corners()[3], 14);
 }
