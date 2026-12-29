@@ -350,7 +350,7 @@ fn item_drops_unregistered_item_number_is_pinned_here_not_in_the_corpus() {
     assert_eq!(unregistered.encode(), Err(ProtocolError::InvalidEnum));
     assert_eq!(unregistered.validate(), Err(ProtocolError::InvalidEnum));
     assert_eq!(unregistered.encoded_len(), Err(ProtocolError::InvalidEnum));
-    assert_eq!(protocol::ITEM_ID_MAX, 132);
+    assert_eq!(protocol::ITEM_ID_MAX, 140);
 }
 
 #[test]

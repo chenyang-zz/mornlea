@@ -1,3 +1,4 @@
+use domain::blocks::SAND;
 use domain::{
     BIOMES_PER_SECTION, BiomeId, BiomeSection, BlockChange as DomainBlockChange,
     BlockChanges as DomainBlockChanges, BlockChangesParts, BlockPos, ChatBody,
@@ -10,8 +11,13 @@ use domain::{
     CompanionStates as DomainCompanionStates, CompanionStatesParts,
     ContainerClosed as DomainContainerClosed, ContainerKind, ContainerRef as DomainContainerRef,
     CraftingSize, CraftingState as DomainCraftingState, CraftingStateParts, Dimension, DisplayName,
-    DomainError, DropId, Event, FiniteVec3, ForgetChunks as DomainForgetChunks, ForgetChunksParts,
-    FurnaceState as DomainFurnaceState, FurnaceStateParts, HeldActions,
+    DomainError, DropId, Event, FallingBlockDespawn as DomainFallingBlockDespawn,
+    FallingBlockDespawnParts, FallingBlockId, FallingBlockSpawn as DomainFallingBlockSpawn,
+    FallingBlockSpawnParts, FallingBlockSpawnRecord as DomainFallingBlockSpawnRecord,
+    FallingBlockSpawnRecordParts, FallingBlockState as DomainFallingBlockState,
+    FallingBlockStateParts, FallingBlockStateRecord as DomainFallingBlockStateRecord,
+    FallingBlockStateRecordParts, FiniteVec3, ForgetChunks as DomainForgetChunks,
+    ForgetChunksParts, FurnaceState as DomainFurnaceState, FurnaceStateParts, HeldActions,
     HostileDespawn as DomainHostileDespawn, HostileDespawnParts, HostileId, HostileKind,
     HostileSpawn as DomainHostileSpawn, HostileSpawnParts,
     HostileSpawnRecord as DomainHostileSpawnRecord, HostileSpawnRecordParts,
@@ -260,6 +266,9 @@ fn event_label(event: &Event) -> &'static str {
         Event::ProjectileSpawn(_) => "ProjectileSpawn",
         Event::ProjectileState(_) => "ProjectileState",
         Event::ProjectileDespawn(_) => "ProjectileDespawn",
+        Event::FallingBlockSpawn(_) => "FallingBlockSpawn",
+        Event::FallingBlockState(_) => "FallingBlockState",
+        Event::FallingBlockDespawn(_) => "FallingBlockDespawn",
     }
 }
 
@@ -318,6 +327,9 @@ fn server_key(event: &str) -> u32 {
         "ProjectileSpawn" => 29,
         "ProjectileState" => 30,
         "ProjectileDespawn" => 31,
+        "FallingBlockSpawn" => 32,
+        "FallingBlockState" => 33,
+        "FallingBlockDespawn" => 34,
         other => panic!("unexpected server event name {other}"),
     }
 }
@@ -695,6 +707,54 @@ fn domain_projectile_despawn(count: usize) -> DomainProjectileDespawn {
     .expect("a domain-valid projectile despawn batch")
 }
 
+fn domain_falling_block_spawn(count: usize) -> DomainFallingBlockSpawn {
+    let spawns: Vec<DomainFallingBlockSpawnRecord> = (0..count)
+        .map(|index| {
+            DomainFallingBlockSpawnRecord::try_new(FallingBlockSpawnRecordParts {
+                id: FallingBlockId::try_new(index as u64 + 1).expect("a falling block identity"),
+                block_state: SAND,
+                dimension: Dimension::OVERWORLD,
+                position: position(),
+                velocity: velocity(),
+            })
+            .expect("a domain-valid falling block spawn record")
+        })
+        .collect();
+    DomainFallingBlockSpawn::try_new(FallingBlockSpawnParts {
+        server_tick: 64,
+        spawns: spawns.into_boxed_slice(),
+    })
+    .expect("a domain-valid falling block spawn batch")
+}
+
+fn domain_falling_block_state(count: usize) -> DomainFallingBlockState {
+    let states: Vec<DomainFallingBlockStateRecord> = (0..count)
+        .map(|index| {
+            DomainFallingBlockStateRecord::new(FallingBlockStateRecordParts {
+                id: FallingBlockId::try_new(index as u64 + 1).expect("a falling block identity"),
+                position: position(),
+                velocity: velocity(),
+            })
+        })
+        .collect();
+    DomainFallingBlockState::try_new(FallingBlockStateParts {
+        server_tick: 65,
+        states: states.into_boxed_slice(),
+    })
+    .expect("a domain-valid falling block state batch")
+}
+
+fn domain_falling_block_despawn(count: usize) -> DomainFallingBlockDespawn {
+    let ids: Vec<FallingBlockId> = (0..count)
+        .map(|index| FallingBlockId::try_new(index as u64 + 1).expect("a falling block identity"))
+        .collect();
+    DomainFallingBlockDespawn::try_new(FallingBlockDespawnParts {
+        server_tick: 66,
+        ids: ids.into_boxed_slice(),
+    })
+    .expect("a domain-valid falling block despawn batch")
+}
+
 fn domain_item_drop_upserts(count: usize) -> DomainItemDropUpserts {
     let drops: Vec<DomainItemDrop> = (0..count)
         .map(|index| {
@@ -809,6 +869,9 @@ fn domain_events() -> Vec<Event> {
         Event::ProjectileSpawn(domain_projectile_spawn(2)),
         Event::ProjectileState(domain_projectile_state(2)),
         Event::ProjectileDespawn(domain_projectile_despawn(2)),
+        Event::FallingBlockSpawn(domain_falling_block_spawn(2)),
+        Event::FallingBlockState(domain_falling_block_state(2)),
+        Event::FallingBlockDespawn(domain_falling_block_despawn(2)),
     ]
 }
 
@@ -1015,10 +1078,10 @@ fn semantic_every_server_packet_maps_to_exactly_one_event() {
     }
     assert_eq!(
         (events, refused),
-        (30, 4),
-        "30 publications and four control refusals"
+        (33, 4),
+        "33 publications and four control refusals"
     );
-    assert_eq!(table.len(), 34, "every registered server key is enumerated");
+    assert_eq!(table.len(), 37, "every registered server key is enumerated");
 }
 
 #[test]

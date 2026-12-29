@@ -84,6 +84,7 @@ use domain::{
 };
 
 mod commands;
+mod falling_blocks;
 mod incoming;
 mod outgoing;
 
@@ -107,7 +108,8 @@ fn wire_error(error: DomainError) -> ProtocolError {
         | DomainError::InvalidDropSlot
         | DomainError::InvalidDropGeneration
         | DomainError::InvalidContainerGeneration => ProtocolError::InvalidIdentity,
-        DomainError::InvalidItem
+        DomainError::InvalidBlock
+        | DomainError::InvalidItem
         | DomainError::InvalidDimension
         | DomainError::InvalidBiome
         | DomainError::InvalidWeather

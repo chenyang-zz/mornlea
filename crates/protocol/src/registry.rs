@@ -13,6 +13,7 @@ use crate::disconnect::Disconnect;
 use crate::drop_selected_item::DropSelectedItem;
 use crate::equip_armor::EquipArmor;
 use crate::error::ProtocolError;
+use crate::falling_block::{FallingBlockDespawn, FallingBlockSpawn, FallingBlockState};
 use crate::forget_chunks::ForgetChunks;
 use crate::hostile::{HostileDespawn, HostileSpawn, HostileState};
 use crate::inventory_state::InventoryState;
@@ -201,4 +202,7 @@ server_packets! {
     Play => ProjectileSpawn,
     Play => ProjectileState,
     Play => ProjectileDespawn,
+    Play => FallingBlockSpawn,
+    Play => FallingBlockState,
+    Play => FallingBlockDespawn,
 }
