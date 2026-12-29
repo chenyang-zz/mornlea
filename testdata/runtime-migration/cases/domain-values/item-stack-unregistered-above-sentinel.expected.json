@@ -4,7 +4,7 @@
   "fields": {
     "count": 1,
     "durability": 0,
-    "item": 133,
+    "item": 141,
     "rule": "item_stack.registered_item"
   }
 }
