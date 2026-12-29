@@ -298,6 +298,7 @@ fn biome_probe_matches_preset_and_clamps_out_of_bounds_y() {
 
     let underground = OverworldUnderground {
         deepslate: 91,
+        sandstone: 105,
         copper_ore: 93,
         gold_ore: 94,
         redstone_ore: 95,

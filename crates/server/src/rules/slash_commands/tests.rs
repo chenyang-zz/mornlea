@@ -8,12 +8,14 @@ use crate::core::contracts::{
 use crate::core::source_acquisition::SourceGoals;
 use crate::core::state::{AuthorityState, TickContext};
 use crate::core::world::{PreparedChunk, ReadyChunk};
+use domain::items::*;
 use domain::{
     BlockPos, ChatBody, ChatIntent, ChunkPos, CommandText, ContainerKind, ContainerRef,
     CraftingSize, Dimension, DragMode, Event, EventRecipient, LookAngles, MenuTarget, MotionState,
     MotionStateParts, PlayerId, SurvivalState, SurvivalStateParts,
 };
 use protocol::{LoginStart, PlayIntent, admit_login};
+use storage::ItemStack;
 use storage::{PlayerLocation, PlayerSave};
 
 fn player_id(tag: u8) -> PlayerId {
@@ -491,12 +493,34 @@ fn parser_validates_all_slash_commands_and_rejects_invalid_boundaries() {
         ("basalt", ITEM_BASALT, 8),
         ("soul_soil", ITEM_SOUL_SOIL, 8),
         ("blue_ice", ITEM_BLUE_ICE, 4),
-        ("red_sand", ITEM_RED_SAND, 8),
-        ("white_concrete_powder", ITEM_WHITE_CONCRETE_POWDER, 8),
-        ("white_concrete", ITEM_WHITE_CONCRETE, 8),
+        ("sandstone", ITEM_SANDSTONE, 16),
+        ("coal_block", ITEM_COAL_BLOCK, 4),
+        ("copper_block", ITEM_COPPER_BLOCK, 4),
+        ("gold_block", ITEM_GOLD_BLOCK, 4),
+        ("redstone_block", ITEM_REDSTONE_BLOCK, 4),
+        ("lapis_block", ITEM_LAPIS_BLOCK, 4),
+        ("diamond_block", ITEM_DIAMOND_BLOCK, 4),
+        ("iron_nugget", ITEM_IRON_NUGGET, 9),
+        ("lantern", ITEM_LANTERN, 4),
+        ("campfire", ITEM_CAMPFIRE, 2),
+        ("glowstone", ITEM_GLOWSTONE, 4),
+        ("glowstone_dust", ITEM_GLOWSTONE_DUST, 8),
+        ("red_wool", ITEM_RED_WOOL, 6),
+        ("cyan_bed", ITEM_CYAN_BED, 1),
         ("anvil", ITEM_ANVIL, 1),
         ("chipped_anvil", ITEM_CHIPPED_ANVIL, 1),
         ("damaged_anvil", ITEM_DAMAGED_ANVIL, 1),
+        ("enchanting_table", ITEM_ENCHANTING_TABLE, 1),
+        ("bookshelf", ITEM_BOOKSHELF, 4),
+        ("paper", ITEM_PAPER, 12),
+        ("leather", ITEM_LEATHER, 6),
+        ("book", ITEM_BOOK, 3),
+        ("barrel", ITEM_BARREL, 2),
+        ("composter", ITEM_COMPOSTER, 2),
+        ("oak_sign", ITEM_OAK_SIGN, 16),
+        ("red_sand", ITEM_RED_SAND, 8),
+        ("white_concrete_powder", ITEM_WHITE_CONCRETE_POWDER, 8),
+        ("white_concrete", ITEM_WHITE_CONCRETE, 8),
         ("dragon_egg", ITEM_DRAGON_EGG, 1),
         ("pointed_dripstone", ITEM_POINTED_DRIPSTONE, 4),
     ] {
@@ -510,6 +534,14 @@ fn parser_validates_all_slash_commands_and_rejects_invalid_boundaries() {
         );
         assert_eq!(item_label(item), name);
     }
+    assert_eq!(
+        parse_slash_command("/give white_bed 1"),
+        Ok(SlashCommand::Give(ItemStack {
+            item: ITEM_BED,
+            count: 1,
+            durability: 0,
+        }))
+    );
     assert_eq!(
         parse_slash_command("/tp 10 70 -5.5"),
         Ok(SlashCommand::Teleport {
@@ -543,7 +575,8 @@ fn parser_validates_all_slash_commands_and_rejects_invalid_boundaries() {
         "/dimension minecraft:depths",
         "/dimension depths extra",
         "/give 0 1",
-        "/give 140 1",
+        "/give 190 1",
+        "/give oak_sign 17",
         "/give lava_bucket 2",
         "/give nonexistent 1",
         "/give stone 0",

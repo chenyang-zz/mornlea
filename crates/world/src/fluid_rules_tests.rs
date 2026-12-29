@@ -1,12 +1,11 @@
 use super::*;
 use domain::blocks::{
-    AIR as AIR_ID, ANVIL, BASALT, BIRCH_LOG, BLUE_ICE, BROWN_MUSHROOM, BlockState, CACTUS,
-    CHIPPED_ANVIL, COBBLESTONE, ChestType, Connect4, DAMAGED_ANVIL, DANDELION, DRAGON_EGG,
-    DripstoneThickness, FERN, FIRE, HorizontalFacing, JUNGLE_LEAVES, LARGE_FERN_LOWER,
-    LARGE_FERN_UPPER, LAVA_FALLING, LAVA_LEVEL_7, LAVA_SOURCE, MELON, OAK_FENCE, OAK_LOG,
-    OAK_PLANKS, OBSIDIAN, POINTED_DRIPSTONE, PUMPKIN, RED_MUSHROOM, RED_SAND, SHORT_GRASS,
-    SOUL_SOIL, SPRUCE_PLANKS, SPRUCE_SAPLING, STONE, SUGAR_CANE, SlabType, StairShape,
-    TALL_GRASS_LOWER, TALL_GRASS_UPPER, VerticalDirection, VerticalHalf, WATER_FALLING,
+    AIR as AIR_ID, BASALT, BIRCH_LOG, BLUE_ICE, BROWN_MUSHROOM, BlockState, CACTUS, COBBLESTONE,
+    ChestType, Connect4, DANDELION, DRAGON_EGG, DripstoneThickness, FERN, FIRE, HorizontalFacing,
+    JUNGLE_LEAVES, LARGE_FERN_LOWER, LARGE_FERN_UPPER, LAVA_FALLING, LAVA_LEVEL_7, LAVA_SOURCE,
+    MELON, OAK_FENCE, OAK_LOG, OAK_PLANKS, OBSIDIAN, POINTED_DRIPSTONE, PUMPKIN, RED_MUSHROOM,
+    RED_SAND, SHORT_GRASS, SOUL_SOIL, SPRUCE_PLANKS, SPRUCE_SAPLING, STONE, SUGAR_CANE, SlabType,
+    StairShape, TALL_GRASS_LOWER, TALL_GRASS_UPPER, VerticalDirection, VerticalHalf, WATER_FALLING,
     WATER_SOURCE, WHITE_CARPET, WHITE_CONCRETE, WHITE_CONCRETE_POWDER, WHITE_WOOL, WallSide,
     WoodSpecies, is_waterlogged_state_id,
 };
@@ -32,8 +31,13 @@ fn dir_for_support_face(face: SupportFace) -> FluidDirection {
 }
 
 fn expected_partial_mask(state: BlockState) -> u8 {
-    match state.block() {
-        BlockId::Farmland | BlockId::Bed => FluidDirection::Down.bit(),
+    let block = state.block();
+    if block.is_bed() {
+        return FluidDirection::Down.bit();
+    }
+    match block {
+        BlockId::Farmland => FluidDirection::Down.bit(),
+        BlockId::Composter => OCCLUDES_ALL & !FluidDirection::Up.bit(),
         BlockId::Door => crate::block_support::door_slab_face(state.id())
             .map_or(OCCLUDES_NONE, |f| dir_for_support_face(f).bit()),
         BlockId::OakSlab | BlockId::CobblestoneSlab => match state.slab_type() {
@@ -83,6 +87,14 @@ fn expected_partial_mask(state: BlockState) -> u8 {
         | BlockId::CobblestoneWall
         | BlockId::GlassPane
         | BlockId::IronBars
+        | BlockId::Lantern
+        | BlockId::Campfire
+        | BlockId::Anvil
+        | BlockId::ChippedAnvil
+        | BlockId::DamagedAnvil
+        | BlockId::EnchantingTable
+        | BlockId::OakSign
+        | BlockId::OakWallSign
         | BlockId::PointedDripstone => OCCLUDES_NONE,
         block if block.is_leaves() => OCCLUDES_NONE,
         _ => OCCLUDES_ALL,
@@ -207,6 +219,7 @@ fn table_covers_all_registered_blocks_and_waterlogging_rules() {
                 _ if state.is_waterlogged() => {
                     waterlogged_count += 1;
                     assert!(is_waterlogged_state_id(id), "waterlogged id {id}");
+                    assert!(state.block().is_waterloggable(), "waterlogged id {id}");
                     assert!(
                         !info.can_hold_fluid
                             && !info.can_waterlog
@@ -248,7 +261,20 @@ fn table_covers_all_registered_blocks_and_waterlogging_rules() {
                     assert_ne!(info.occludes_faces, OCCLUDES_ALL, "dry waterloggable {id}");
                     assert!(!is_fluid_washable(id));
                 }
-                BlockId::Farmland | BlockId::Door | BlockId::Bed | BlockId::OakFenceGate => {
+                block
+                    if block.is_bed()
+                        || matches!(
+                            block,
+                            BlockId::Farmland
+                                | BlockId::Door
+                                | BlockId::OakFenceGate
+                                | BlockId::Anvil
+                                | BlockId::ChippedAnvil
+                                | BlockId::DamagedAnvil
+                                | BlockId::EnchantingTable
+                                | BlockId::Composter
+                        ) =>
+                {
                     assert!(
                         !info.can_hold_fluid
                             && !info.can_waterlog
@@ -276,8 +302,8 @@ fn table_covers_all_registered_blocks_and_waterlogging_rules() {
         }
     }
 
-    assert_eq!(waterlogged_count, 406);
-    assert_eq!(dry_waterloggable_count, 406);
+    assert_eq!(waterlogged_count, 444);
+    assert_eq!(dry_waterloggable_count, 444);
 
     for washable in [
         SPRUCE_SAPLING,
@@ -305,9 +331,6 @@ fn table_covers_all_registered_blocks_and_waterlogging_rules() {
         RED_SAND,
         WHITE_CONCRETE_POWDER,
         WHITE_CONCRETE,
-        ANVIL,
-        CHIPPED_ANVIL,
-        DAMAGED_ANVIL,
         DRAGON_EGG,
         BlockState::slab(BlockId::OakSlab, SlabType::Double)
             .unwrap()
@@ -602,6 +625,9 @@ fn fluid_delays_reactions_and_flammability_match_horizon_rules() {
         JUNGLE_LEAVES,
         DANDELION,
         WHITE_WOOL,
+        domain::blocks::RED_WOOL,
+        domain::blocks::BLUE_BED,
+        domain::blocks::BOOKSHELF,
         WHITE_CARPET,
         OAK_FENCE,
         dry_stair.id(),

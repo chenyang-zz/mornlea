@@ -968,11 +968,11 @@ fn falling_block_visual_spec_sizes_cubes_anvils_dragon_egg_and_dripstone_thickne
         .id();
     assert_eq!(
         falling_block_visual_spec(anvil_ns).box_size,
-        [0.75, 0.98, 0.98]
+        [0.98, 0.98, 0.75]
     );
     assert_eq!(
         falling_block_visual_spec(anvil_ew).box_size,
-        [0.98, 0.98, 0.75]
+        [0.75, 0.98, 0.98]
     );
 
     assert_eq!(

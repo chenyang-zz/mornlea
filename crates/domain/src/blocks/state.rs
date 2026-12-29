@@ -1,8 +1,10 @@
 use super::arch::{Connect4, SlabType, StairShape, VerticalHalf, WallSide};
+use super::dye::DyeColor;
 use super::props::{
     Axis, BedPart, ChestType, DoorHalf, DoorHinge, DripstoneThickness, HorizontalFacing, PlantHalf,
     TorchMount, VerticalDirection,
 };
+use super::survival::Facing6;
 use super::types::BlockId;
 
 /// Validated block state pairing a `BlockId` with its exact property payload.
@@ -39,12 +41,24 @@ pub(super) enum BlockProps {
     Trapdoor(HorizontalFacing, VerticalHalf, bool, bool),
     Ladder(HorizontalFacing, bool),
     Wall(bool, WallSide, WallSide, WallSide, WallSide, bool),
+    Lantern(bool, bool),
+    Campfire(HorizontalFacing, bool, bool, bool),
     Anvil(HorizontalFacing),
+    Barrel(Facing6, bool),
+    Composter(u8),
+    OakSign(u8, bool),
+    OakWallSign(HorizontalFacing, bool),
     PointedDripstone(VerticalDirection, DripstoneThickness, bool),
 }
 
 impl BlockState {
     pub const fn default_of(block: BlockId) -> Self {
+        if let Some(state) = super::arch::arch_default_state(block) {
+            return state;
+        }
+        if let Some(state) = super::survival::survival_default_state(block) {
+            return state;
+        }
         match block {
             BlockId::OakLog
             | BlockId::BirchLog
@@ -100,39 +114,6 @@ impl BlockState {
             BlockId::SugarCane | BlockId::Cactus => Self {
                 block,
                 props: BlockProps::Aged16(0),
-            },
-            BlockId::OakStairs | BlockId::CobblestoneStairs => Self {
-                block,
-                props: BlockProps::Stairs(
-                    HorizontalFacing::North,
-                    VerticalHalf::Bottom,
-                    StairShape::Straight,
-                    false,
-                ),
-            },
-            BlockId::OakSlab | BlockId::CobblestoneSlab => Self {
-                block,
-                props: BlockProps::Slab(SlabType::Bottom, false),
-            },
-            BlockId::OakFence | BlockId::GlassPane | BlockId::IronBars => Self {
-                block,
-                props: BlockProps::Connect4(Connect4::NONE, false),
-            },
-            BlockId::OakFenceGate => Self::fence_gate(HorizontalFacing::North, false, false),
-            BlockId::OakTrapdoor => {
-                Self::trapdoor(HorizontalFacing::North, VerticalHalf::Bottom, false)
-            }
-            BlockId::Ladder => Self::ladder(HorizontalFacing::North),
-            BlockId::CobblestoneWall => Self::wall(
-                true,
-                WallSide::None,
-                WallSide::None,
-                WallSide::None,
-                WallSide::None,
-            ),
-            BlockId::Anvil | BlockId::ChippedAnvil | BlockId::DamagedAnvil => Self {
-                block,
-                props: BlockProps::Anvil(HorizontalFacing::North),
             },
             BlockId::PointedDripstone => {
                 Self::pointed_dripstone(VerticalDirection::Up, DripstoneThickness::Tip, false)
@@ -245,10 +226,7 @@ impl BlockState {
     }
 
     pub const fn bed(part: BedPart, facing: HorizontalFacing) -> Self {
-        Self {
-            block: BlockId::Bed,
-            props: BlockProps::Bed(part, facing),
-        }
+        Self::bed_of(DyeColor::White, part, facing)
     }
 
     pub const fn snow_layer(layers: u8) -> Option<Self> {
@@ -334,14 +312,16 @@ impl BlockState {
             | BlockProps::FenceGate(f, _, _)
             | BlockProps::Trapdoor(f, _, _, _)
             | BlockProps::Ladder(f, _)
-            | BlockProps::Anvil(f) => Some(f),
+            | BlockProps::Campfire(f, _, _, _)
+            | BlockProps::Anvil(f)
+            | BlockProps::OakWallSign(f, _) => Some(f),
             _ => None,
         }
     }
 
     pub const fn lit(self) -> Option<bool> {
         match self.props {
-            BlockProps::Furnace(_, lit) => Some(lit),
+            BlockProps::Furnace(_, lit) | BlockProps::Campfire(_, lit, _, _) => Some(lit),
             _ => None,
         }
     }
@@ -392,7 +372,8 @@ impl BlockState {
         match self.props {
             BlockProps::Door(_, _, _, open)
             | BlockProps::FenceGate(_, open, _)
-            | BlockProps::Trapdoor(_, _, open, _) => Some(open),
+            | BlockProps::Trapdoor(_, _, open, _)
+            | BlockProps::Barrel(_, open) => Some(open),
             _ => None,
         }
     }

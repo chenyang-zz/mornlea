@@ -177,28 +177,6 @@ impl WoodSpecies {
     }
 }
 
-impl BlockId {
-    pub const fn wood_species(self) -> Option<WoodSpecies> {
-        WoodSpecies::from_block(self)
-    }
-
-    pub const fn is_log(self) -> bool {
-        WoodSpecies::from_log_block(self).is_some()
-    }
-
-    pub const fn is_planks(self) -> bool {
-        WoodSpecies::from_planks_block(self).is_some()
-    }
-
-    pub const fn is_leaves(self) -> bool {
-        WoodSpecies::from_leaves_block(self).is_some()
-    }
-
-    pub const fn is_sapling(self) -> bool {
-        WoodSpecies::from_sapling_block(self).is_some()
-    }
-}
-
 impl BlockState {
     pub const fn oak_log(axis: Axis) -> Self {
         Self::wood_log(WoodSpecies::Oak, axis)

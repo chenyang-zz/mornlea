@@ -36,6 +36,9 @@ const fn block_material(id: u16) -> [u16; 6] {
     let Some(state) = state_of(id) else {
         unreachable!()
     };
+    if let Some(material) = super::materials_survival::survival_block_material(state) {
+        return material;
+    }
     match state.block() {
         BlockId::Air | BlockId::Barrier | BlockId::Stone => [0; 6],
         BlockId::Dirt => [1; 6],
@@ -199,14 +202,12 @@ const fn block_material(id: u16) -> [u16; 6] {
         BlockId::SoulSoil => [253; 6],
         BlockId::BlueIce => [254; 6],
         BlockId::Fire => [255; 6],
-        BlockId::RedSand => [257; 6],
-        BlockId::WhiteConcretePowder => [258; 6],
-        BlockId::WhiteConcrete => [259; 6],
-        BlockId::Anvil => [260, 260, 260, 261, 260, 260],
-        BlockId::ChippedAnvil => [260, 260, 260, 262, 260, 260],
-        BlockId::DamagedAnvil => [260, 260, 260, 263, 260, 260],
-        BlockId::DragonEgg => [264; 6],
-        BlockId::PointedDripstone => [265; 6],
+        BlockId::RedSand => [445; 6],
+        BlockId::WhiteConcretePowder => [446; 6],
+        BlockId::WhiteConcrete => [447; 6],
+        BlockId::DragonEgg => [448; 6],
+        BlockId::PointedDripstone => [449; 6],
+        _ => unreachable!(),
     }
 }
 
@@ -217,6 +218,9 @@ const fn block_model(id: u16) -> MeshModel {
     let Some(state) = state_of(id) else {
         unreachable!()
     };
+    if state.block().is_bed() {
+        return MeshModel::Bed;
+    }
     match state.block() {
         BlockId::Torch => match state.torch_mount() {
             Some(TorchMount::Standing) => MeshModel::StandingTorch,
@@ -226,7 +230,6 @@ const fn block_model(id: u16) -> MeshModel {
             Some(TorchMount::WallNegZ) => MeshModel::WallTorchNegZ,
             None => unreachable!(),
         },
-        BlockId::Bed => MeshModel::Bed,
         _ => MeshModel::Default,
     }
 }

@@ -48,7 +48,9 @@ pub(super) fn trimmed_box(
     Some((min_x, min_y, max_x - min_x + 1, max_y - min_y + 1))
 }
 const fn ingredient_matches(expected: u16, actual: u16) -> bool {
-    expected == actual || (expected == ITEM_OAK_PLANKS && domain::items::is_planks(actual))
+    expected == actual
+        || (expected == ITEM_OAK_PLANKS && domain::items::is_planks(actual))
+        || (expected == TAG_ANY_LOG && domain::items::is_log(actual))
 }
 
 pub(super) fn covers(

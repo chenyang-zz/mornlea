@@ -188,21 +188,39 @@ fn resolve_place_inner(
                 }
                 require_bed_support(view, basis.dimension, target, head)
                     .map_err(PlacementResolveFailure::from_preflight)?;
+                let color = block_id(form)
+                    .and_then(DyeColor::from_bed_block)
+                    .unwrap_or(DyeColor::White);
                 writes.push(placement_write(
                     target_observed,
-                    BlockState::bed(BedPart::Foot, facing).id(),
+                    BlockState::bed_of(color, BedPart::Foot, facing).id(),
                 )?);
                 writes.push(placement_write(
                     head_observed,
-                    BlockState::bed(BedPart::Head, facing).id(),
+                    BlockState::bed_of(color, BedPart::Head, facing).id(),
                 )?);
+            } else if let Some(survival_writes) = survival::try_resolve_survival_placement(
+                &survival::SurvivalPlaceCtx {
+                    view,
+                    dimension: basis.dimension,
+                    hit_observed_block: hit.observed.block,
+                    hit_face: hit.face,
+                    target,
+                    target_obs: target_observed,
+                    look,
+                    facing,
+                    body_pos: basis.position,
+                    body_height: basis.body_height,
+                },
+                form,
+            )? {
+                writes = survival_writes;
             } else if let Some(placed) = gravity::resolve_gravity_placement(
                 view,
                 basis.dimension,
                 target,
                 target_observed,
                 form,
-                facing,
                 hit.face,
                 look,
             )? {

@@ -50,6 +50,7 @@ fn inside_hazard_damage(
     dimension: Dimension,
     position: [f32; 3],
     height: f32,
+    sneaking: bool,
 ) -> Option<f32> {
     const HALF_WIDTH: f64 = 0.3;
     const SHRINK: f64 = 0.001;
@@ -74,6 +75,13 @@ fn inside_hazard_damage(
                     return Some(LAVA_DAMAGE);
                 }
                 if domain::mining::is_fire(block) {
+                    damage = damage.max(FIRE_DAMAGE);
+                }
+                if !sneaking
+                    && domain::blocks::state_of(block).is_some_and(|st| {
+                        st.block() == domain::blocks::BlockId::Campfire && st.lit() == Some(true)
+                    })
+                {
                     damage = damage.max(FIRE_DAMAGE);
                 }
             }
@@ -179,11 +187,15 @@ pub(super) fn post_physics(
         emit_damage(ctx, session, dealt)?;
     }
     if work.health > 0.0 {
+        let sneaking = held.is_some_and(|control| control.actions().sneaking);
         let hazard = {
             let view = ctx.read();
-            inside_hazard_damage(&view, record.dimension, position, height).or_else(|| {
-                touching_cactus(&view, record.dimension, position, height).then_some(CACTUS_DAMAGE)
-            })
+            inside_hazard_damage(&view, record.dimension, position, height, sneaking).or_else(
+                || {
+                    touching_cactus(&view, record.dimension, position, height)
+                        .then_some(CACTUS_DAMAGE)
+                },
+            )
         };
         if let Some(amount) = hazard
             && let Some(gate) =

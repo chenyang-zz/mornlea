@@ -8,6 +8,7 @@ use godot::prelude::*;
 
 mod font;
 mod meters;
+mod survival;
 
 pub(super) use font::{DIGIT_HEIGHT, DIGIT_WIDTH, LETTER_HEIGHT, letter};
 pub(super) use meters::{
@@ -18,12 +19,13 @@ pub(super) const DIGITS: usize = AIR + 3;
 const TILES: usize = meters::END;
 const TILE_BYTES: usize = 16 * 16 * 4;
 
-enum Icon {
+#[derive(Clone, Copy)]
+pub(super) enum Icon {
     Flat(usize),
     Block(usize, usize),
 }
 
-const ITEMS: [(&str, Icon); ITEM_ID_MAX as usize] = {
+const BASE_ITEMS: [(&str, Icon); 132] = {
     use Icon::*;
     [
         ("", Flat(0)),
@@ -158,16 +160,45 @@ const ITEMS: [(&str, Icon); ITEM_ID_MAX as usize] = {
         ("Basalt", Block(252, 251)),
         ("Soul Soil", Block(253, 253)),
         ("Blue Ice", Block(254, 254)),
-        ("Red Sand", Block(257, 257)),
-        ("White Concrete Powder", Block(258, 258)),
-        ("White Concrete", Block(259, 259)),
-        ("Anvil", Block(261, 260)),
-        ("Chipped Anvil", Block(262, 260)),
-        ("Damaged Anvil", Block(263, 260)),
-        ("Dragon Egg", Block(264, 264)),
-        ("Pointed Dripstone", Flat(266)),
     ]
 };
+
+const GRAVITY_ITEMS: [(&str, Icon); 5] = {
+    use Icon::*;
+    [
+        ("Red Sand", Block(445, 445)),
+        ("White Concrete Powder", Block(446, 446)),
+        ("White Concrete", Block(447, 447)),
+        ("Dragon Egg", Block(448, 448)),
+        ("Pointed Dripstone", Flat(450)),
+    ]
+};
+
+const fn concat_items() -> [(&'static str, Icon); ITEM_ID_MAX as usize] {
+    assert!(
+        BASE_ITEMS.len() + survival::SURVIVAL_ITEMS.len() + GRAVITY_ITEMS.len()
+            == ITEM_ID_MAX as usize
+    );
+    let mut out = [("", Icon::Flat(0)); ITEM_ID_MAX as usize];
+    let mut i = 0;
+    while i < BASE_ITEMS.len() {
+        out[i] = BASE_ITEMS[i];
+        i += 1;
+    }
+    let mut j = 0;
+    while j < survival::SURVIVAL_ITEMS.len() {
+        out[BASE_ITEMS.len() + j] = survival::SURVIVAL_ITEMS[j];
+        j += 1;
+    }
+    let mut k = 0;
+    while k < GRAVITY_ITEMS.len() {
+        out[BASE_ITEMS.len() + survival::SURVIVAL_ITEMS.len() + k] = GRAVITY_ITEMS[k];
+        k += 1;
+    }
+    out
+}
+
+const ITEMS: [(&str, Icon); ITEM_ID_MAX as usize] = concat_items();
 
 pub(crate) fn item_name(id: u16) -> &'static str {
     ITEMS.get(id as usize).map_or("", |(name, _)| *name)

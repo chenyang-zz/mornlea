@@ -4,17 +4,21 @@
 //! protocol compatibility. Extended legacy property combinations occupy `105..161`,
 //! multi-species wood and flora states occupy `161..286`, architectural
 //! component states occupy `286..619`, waterlogged states occupy `619..1015`,
-//! flowing lava plus magma/fire reaction blocks occupy `1015..1029`, and
-//! gravity blocks plus pointed dripstone (including waterlogged dripstone)
-//! occupy `1029..1065`.
+//! flowing lava plus magma/fire reaction blocks occupy `1015..1029`,
+//! core survival block families occupy `1029..1283`, and gravity blocks plus
+//! pointed dripstone (including waterlogged dripstone) occupy `1283..1307`.
 
 mod arch;
 mod arch_table;
+mod catalog;
+mod dye;
 mod encode;
 mod gravity;
 mod ops;
 mod props;
 mod state;
+mod survival;
+mod survival_table;
 mod table;
 #[cfg(test)]
 mod tests;
@@ -25,8 +29,8 @@ mod wood;
 pub use table::{ALL_STATES, all_states, block_id, state_id, state_of};
 pub use types::{
     Axis, BedPart, BlockId, BlockState, ChestType, Connect4, DoorHalf, DoorHinge,
-    DripstoneThickness, HorizontalFacing, PlantHalf, PropertyKey, PropertyValue, SlabType,
-    StairShape, TorchMount, VerticalDirection, VerticalHalf, WallSide, WoodSpecies,
+    DripstoneThickness, DyeColor, Facing6, HorizontalFacing, PlantHalf, PropertyKey, PropertyValue,
+    SlabType, StairShape, TorchMount, VerticalDirection, VerticalHalf, WallSide, WoodSpecies,
 };
 pub use waterlog::{WATERLOGGED_END, WATERLOGGED_FIRST, is_waterlogged_state_id};
 
@@ -164,14 +168,60 @@ pub const BASALT: u16 = 1023;
 pub const SOUL_SOIL: u16 = 1026;
 pub const BLUE_ICE: u16 = 1027;
 pub const FIRE: u16 = 1028;
-pub const RED_SAND: u16 = 1029;
-pub const WHITE_CONCRETE_POWDER: u16 = 1030;
-pub const WHITE_CONCRETE: u16 = 1031;
-pub const ANVIL: u16 = 1032;
-pub const CHIPPED_ANVIL: u16 = 1036;
-pub const DAMAGED_ANVIL: u16 = 1040;
-pub const DRAGON_EGG: u16 = 1044;
-pub const POINTED_DRIPSTONE: u16 = 1045;
-pub const POINTED_DRIPSTONE_WATERLOGGED_FIRST: u16 = 1055;
-pub const POINTED_DRIPSTONE_WATERLOGGED_END: u16 = 1065;
-pub const BLOCK_ID_MAX: u16 = 1065;
+pub const SANDSTONE: u16 = 1029;
+pub const COAL_BLOCK: u16 = 1030;
+pub const COPPER_BLOCK: u16 = 1031;
+pub const GOLD_BLOCK: u16 = 1032;
+pub const REDSTONE_BLOCK: u16 = 1033;
+pub const LAPIS_BLOCK: u16 = 1034;
+pub const DIAMOND_BLOCK: u16 = 1035;
+pub const GLOWSTONE: u16 = 1036;
+pub const ENCHANTING_TABLE: u16 = 1037;
+pub const BOOKSHELF: u16 = 1038;
+pub const LANTERN: u16 = 1039;
+pub const CAMPFIRE: u16 = 1043;
+pub const ORANGE_WOOL: u16 = 1075;
+pub const MAGENTA_WOOL: u16 = 1076;
+pub const LIGHT_BLUE_WOOL: u16 = 1077;
+pub const YELLOW_WOOL: u16 = 1078;
+pub const LIME_WOOL: u16 = 1079;
+pub const PINK_WOOL: u16 = 1080;
+pub const GRAY_WOOL: u16 = 1081;
+pub const LIGHT_GRAY_WOOL: u16 = 1082;
+pub const CYAN_WOOL: u16 = 1083;
+pub const PURPLE_WOOL: u16 = 1084;
+pub const BLUE_WOOL: u16 = 1085;
+pub const BROWN_WOOL: u16 = 1086;
+pub const GREEN_WOOL: u16 = 1087;
+pub const RED_WOOL: u16 = 1088;
+pub const BLACK_WOOL: u16 = 1089;
+pub const ORANGE_BED: u16 = 1090;
+pub const MAGENTA_BED: u16 = 1098;
+pub const LIGHT_BLUE_BED: u16 = 1106;
+pub const YELLOW_BED: u16 = 1114;
+pub const LIME_BED: u16 = 1122;
+pub const PINK_BED: u16 = 1130;
+pub const GRAY_BED: u16 = 1138;
+pub const LIGHT_GRAY_BED: u16 = 1146;
+pub const CYAN_BED: u16 = 1154;
+pub const PURPLE_BED: u16 = 1162;
+pub const BLUE_BED: u16 = 1170;
+pub const BROWN_BED: u16 = 1178;
+pub const GREEN_BED: u16 = 1186;
+pub const RED_BED: u16 = 1194;
+pub const BLACK_BED: u16 = 1202;
+pub const ANVIL: u16 = 1210;
+pub const CHIPPED_ANVIL: u16 = 1214;
+pub const DAMAGED_ANVIL: u16 = 1218;
+pub const BARREL: u16 = 1222;
+pub const COMPOSTER: u16 = 1234;
+pub const OAK_SIGN: u16 = 1243;
+pub const OAK_WALL_SIGN: u16 = 1275;
+pub const RED_SAND: u16 = 1283;
+pub const WHITE_CONCRETE_POWDER: u16 = 1284;
+pub const WHITE_CONCRETE: u16 = 1285;
+pub const DRAGON_EGG: u16 = 1286;
+pub const POINTED_DRIPSTONE: u16 = 1287;
+pub const POINTED_DRIPSTONE_WATERLOGGED_FIRST: u16 = 1297;
+pub const POINTED_DRIPSTONE_WATERLOGGED_END: u16 = 1307;
+pub const BLOCK_ID_MAX: u16 = 1307;

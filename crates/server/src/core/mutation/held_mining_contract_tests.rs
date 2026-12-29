@@ -2,6 +2,8 @@ use super::mining_writes::mining_write;
 use super::*;
 use crate::contracts::{ServerLimits, SessionKey, TickBudget};
 use crate::state::{AuthorityState, TickContext};
+use domain::blocks::WHITE_WOOL;
+use domain::items::ITEM_WHITE_WOOL;
 use domain::{HeldActions, LookAngles, Movement, PlayerControlParts};
 
 #[test]

@@ -1,6 +1,7 @@
 mod cache;
 mod connect;
 mod geometry;
+mod survival;
 
 use domain::blocks::{BlockId, SlabType, state_of};
 use engine::native::contracts::collision::{Aabb, CellBoxes, CollisionBox};
@@ -12,9 +13,10 @@ pub use connect::{
     compute_stair_shape, compute_wall_state,
 };
 
-/// Reports whether `block` is a non-full sub-box block: architectural
-/// component families (excluding double slabs, which behave as full opaque
-/// cubes) plus `Chest`, anvil variants, `DragonEgg`, and `PointedDripstone`.
+/// Reports whether `block` is a non-full sub-box block: the ten architectural
+/// component families (excluding double slabs, which behave as full opaque cubes),
+/// `Chest`, the nine non-full survival utility blocks, `DragonEgg`, and
+/// `PointedDripstone`.
 pub const fn is_non_full_arch_block(block: u16) -> bool {
     let Some(state) = state_of(block) else {
         return false;
@@ -22,13 +24,9 @@ pub const fn is_non_full_arch_block(block: u16) -> bool {
     let id = state.block();
     if matches!(
         id,
-        BlockId::Chest
-            | BlockId::Anvil
-            | BlockId::ChippedAnvil
-            | BlockId::DamagedAnvil
-            | BlockId::DragonEgg
-            | BlockId::PointedDripstone
-    ) {
+        BlockId::Chest | BlockId::DragonEgg | BlockId::PointedDripstone
+    ) || id.is_survival_sub_box()
+    {
         return true;
     }
     if !id.is_arch_block() {

@@ -12,7 +12,7 @@ use domain::blocks::{
     DEEPSLATE_GOLD_ORE, DEEPSLATE_IRON_ORE, DEEPSLATE_LAPIS_ORE, DEEPSLATE_REDSTONE_ORE,
     DIAMOND_ORE, DIRT, FERN, GOLD_ORE, GRASS, GRAVEL, IRON_ORE, JUNGLE_LEAVES, JUNGLE_LOG,
     LAPIS_ORE, LARGE_FERN_LOWER, LARGE_FERN_UPPER, LAVA_SOURCE, LEAVES, LILY_OF_THE_VALLEY, MELON,
-    OAK_LOG, OXEYE_DAISY, POPPY, PUMPKIN, RED_MUSHROOM, REDSTONE_ORE, SAND, SHORT_GRASS,
+    OAK_LOG, OXEYE_DAISY, POPPY, PUMPKIN, RED_MUSHROOM, REDSTONE_ORE, SAND, SANDSTONE, SHORT_GRASS,
     SNOW_BLOCK, SNOW_LAYER_1, SPRUCE_LEAVES, SPRUCE_LOG, STONE, SUGAR_CANE, TALL_GRASS_LOWER,
     TALL_GRASS_UPPER, WATER_SOURCE, block_id, state_of,
 };
@@ -46,10 +46,11 @@ pub use biomes::{
 pub use block_support::{
     SnowSupport, SupportFace, SupportType, TorchAttachment, blocks_cactus_neighbor, door_slab_face,
     farmland_survives_under, grass_survives_under, is_core_random_tick_block, is_face_sturdy,
-    is_snow_canopy_block, is_snow_ground_block, ladder_attachment, snow_support,
-    supports_cactus_base, supports_carpet, supports_crop, supports_fire, supports_ground_flora,
-    supports_mushroom, supports_sapling, supports_short_grass, supports_sugar_cane_base,
-    torch_attachment,
+    is_snow_canopy_block, is_snow_ground_block, ladder_attachment, lantern_attachment,
+    snow_support, supports_cactus_base, supports_carpet, supports_crop, supports_fire,
+    supports_ground_flora, supports_mushroom, supports_sapling, supports_short_grass,
+    supports_standing_sign, supports_sugar_cane_base, supports_wall_sign, torch_attachment,
+    wall_sign_attachment,
 };
 pub use fluid_rules::{
     LAVA_FALLING_BLOCK, LAVA_LEVEL_7_BLOCK, LAVA_SOURCE_BLOCK, WATER_FALLING_BLOCK,
@@ -120,6 +121,7 @@ pub fn worldgen_params(
             let lava = if fluid_enabled { LAVA_SOURCE } else { AIR };
             let underground = OverworldUnderground {
                 deepslate: DEEPSLATE,
+                sandstone: SANDSTONE,
                 copper_ore: COPPER_ORE,
                 gold_ore: GOLD_ORE,
                 redstone_ore: REDSTONE_ORE,
@@ -202,6 +204,8 @@ pub const fn is_empty_collision_block(block: u16) -> bool {
             | BlockId::SnowLayer
             | BlockId::Fern
             | BlockId::SugarCane
+            | BlockId::OakSign
+            | BlockId::OakWallSign
     ) || id.is_sapling()
         || id.is_flower()
         || id.is_mushroom()
@@ -250,14 +254,17 @@ pub fn block_collision_box(block: u16) -> Option<CollisionBox> {
     let Some(state) = state_of(block) else {
         return Some(CollisionBox::UNIT);
     };
-    match state.block() {
+    let id = state.block();
+    if id.is_bed() {
+        return Some(CollisionBox::new(
+            [0.0, 0.0, 0.0],
+            [1.0, 9.0 * ray_shapes::PX, 1.0],
+        ));
+    }
+    match id {
         BlockId::Farmland => Some(CollisionBox::new(
             [0.0, 0.0, 0.0],
             [1.0, 15.0 * ray_shapes::PX, 1.0],
-        )),
-        BlockId::Bed => Some(CollisionBox::new(
-            [0.0, 0.0, 0.0],
-            [1.0, 9.0 * ray_shapes::PX, 1.0],
         )),
         BlockId::Cactus => Some(CollisionBox::new(
             [ray_shapes::PX, 0.0, ray_shapes::PX],

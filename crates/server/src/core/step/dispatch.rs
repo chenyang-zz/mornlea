@@ -127,6 +127,7 @@ pub(super) fn dispatch_rows(rows: DispatchRows<'_, '_, '_>) -> Result<(), Server
         route_interaction(context, &envelope)?;
     }
     source_player_restore::settle_action_costs(source_players, context)?;
+    world_mutation::advance_composter_ready(context, tick)?;
     for interaction in context.read().interactions().to_vec() {
         if interaction.kind != InteractionKind::Door {
             continue;
@@ -189,6 +190,7 @@ pub(super) fn dispatch_rows(rows: DispatchRows<'_, '_, '_>) -> Result<(), Server
     random_blocks::run(context, batch_call(RulePhase::RandomBlock))?;
     random_blocks::advance(context, &active_keys)?;
     containers::drain_commands(context)?;
+    containers::sync_barrel_open_states(context)?;
     for actor in mining_actors(context) {
         per_actor(context, RulePhase::MiningStep, actor, mining::run)?;
     }
@@ -197,6 +199,7 @@ pub(super) fn dispatch_rows(rows: DispatchRows<'_, '_, '_>) -> Result<(), Server
     fluids::settle_changed_reactions(context, fluid_schedule.active_scope())?;
     falling_blocks::settle_changed_concrete_reactions(context, fluid_schedule.active_scope())?;
     supports::run(context, batch_call(RulePhase::Support))?;
+    world_mutation::record_composter_ready(context, tick);
     feed_fluid_schedule(fluid_schedule, context, tick, fluid_delay);
     feed_gravity_schedule(gravity_schedule, context, tick);
     environment::run(context, batch_call(RulePhase::EnvironmentEnd))?;

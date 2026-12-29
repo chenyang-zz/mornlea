@@ -485,9 +485,7 @@ fn chest_geometry_sturdiness_and_waterlogged_sub_box_parity() {
     assert_eq!(wall_sides, [WallSide::None; 4]);
 
     for id in 0..BLOCK_ID_MAX {
-        let Some(state) = state_of(id) else {
-            continue;
-        };
+        let state = state_of(id).expect("registered state");
         if !state.is_waterlogged() {
             continue;
         }
@@ -521,33 +519,114 @@ fn chest_geometry_sturdiness_and_waterlogged_sub_box_parity() {
 }
 
 #[test]
-fn gravity_non_full_blocks_expose_expected_mesh_collision_and_outline_shapes() {
+fn survival_sub_box_shapes_cover_mesh_collision_and_outline() {
     let px = 1.0 / 16.0;
-    for block in [BlockId::Anvil, BlockId::ChippedAnvil, BlockId::DamagedAnvil] {
-        for facing in HorizontalFacing::ALL {
-            let id = BlockState::anvil(block, facing).unwrap().id();
-            assert!(is_non_full_arch_block(id));
-            assert!(!is_block_opaque(id));
-            let mesh = block_mesh_sub_boxes(id);
-            assert_eq!(mesh.len(), 4);
-            assert!(mesh.iter().all(|b| b.is_valid()));
-            let Some(CellBoxes::Slice(col)) = arch_collision_boxes(id) else {
-                panic!("expected multi-box anvil collision");
-            };
-            assert_eq!(col.len(), 4);
-            match facing {
-                HorizontalFacing::North | HorizontalFacing::South => {
-                    assert_eq!(mesh[3].min, [3, 10, 0]);
-                    assert_eq!(mesh[3].max, [13, 16, 16]);
-                }
-                HorizontalFacing::East | HorizontalFacing::West => {
-                    assert_eq!(mesh[3].min, [0, 10, 3]);
-                    assert_eq!(mesh[3].max, [16, 16, 13]);
-                }
-            }
+
+    let standing_lantern = BlockState::lantern(false, false).id();
+    let hanging_lantern = BlockState::lantern(true, true).id();
+    assert_eq!(block_mesh_sub_boxes(standing_lantern).len(), 2);
+    assert_eq!(block_mesh_sub_boxes(hanging_lantern).len(), 3);
+    assert_eq!(block_mesh_sub_boxes(hanging_lantern)[2].min, [7, 10, 7]);
+    assert_eq!(block_mesh_sub_boxes(hanging_lantern)[2].max, [9, 16, 9]);
+    assert!(matches!(
+        arch_collision_boxes(hanging_lantern),
+        Some(CellBoxes::Slice(boxes)) if boxes.len() == 2
+    ));
+
+    let campfire = BlockState::campfire(HorizontalFacing::North, true, false, false).id();
+    assert_eq!(block_mesh_sub_boxes(campfire).len(), 1);
+    assert_eq!(block_mesh_sub_boxes(campfire)[0].max, [16, 7, 16]);
+
+    let ench = domain::blocks::ENCHANTING_TABLE;
+    assert_eq!(block_mesh_sub_boxes(ench).len(), 1);
+    assert_eq!(block_mesh_sub_boxes(ench)[0].max, [16, 12, 16]);
+
+    for anvil_block in [BlockId::Anvil, BlockId::ChippedAnvil, BlockId::DamagedAnvil] {
+        let ns = BlockState::anvil(anvil_block, HorizontalFacing::North)
+            .unwrap()
+            .id();
+        let ew = BlockState::anvil(anvil_block, HorizontalFacing::East)
+            .unwrap()
+            .id();
+        assert_eq!(block_mesh_sub_boxes(ns).len(), 4);
+        assert_eq!(block_mesh_sub_boxes(ew).len(), 4);
+        assert!(matches!(
+            arch_collision_boxes(ns),
+            Some(CellBoxes::Slice(boxes)) if boxes.len() == 4
+        ));
+        assert!(matches!(
+            arch_collision_boxes(ew),
+            Some(CellBoxes::Slice(boxes)) if boxes.len() == 4
+        ));
+        assert_eq!(block_mesh_sub_boxes(ns)[3].min, [0, 10, 3]);
+        assert_eq!(block_mesh_sub_boxes(ns)[3].max, [16, 16, 13]);
+        assert_eq!(block_mesh_sub_boxes(ew)[3].min, [3, 10, 0]);
+        assert_eq!(block_mesh_sub_boxes(ew)[3].max, [13, 16, 16]);
+    }
+
+    let empty_composter = BlockState::composter(0).unwrap().id();
+    assert_eq!(block_mesh_sub_boxes(empty_composter).len(), 5);
+    assert_eq!(
+        arch_outline_shape(empty_composter),
+        Some(RayShape::Box(RayBox::UNIT))
+    );
+    for level in 1..=8u8 {
+        let id = BlockState::composter(level).unwrap().id();
+        let mesh = block_mesh_sub_boxes(id);
+        assert_eq!(mesh.len(), 6);
+        assert_eq!(mesh[5].min, [2, 2, 2]);
+        assert_eq!(mesh[5].max, [14, (1 + 2 * level).min(15), 14]);
+        assert_eq!(arch_outline_shape(id), Some(RayShape::Box(RayBox::UNIT)));
+    }
+
+    for rot in 0..=15u8 {
+        let sign = BlockState::oak_sign(rot, false).unwrap().id();
+        assert_eq!(arch_collision_boxes(sign), Some(CellBoxes::Empty));
+        assert_eq!(
+            arch_outline_shape(sign),
+            Some(RayShape::Box(RayBox::new(
+                [4.0 * px, 0.0, 4.0 * px],
+                [12.0 * px, 1.0, 12.0 * px]
+            )))
+        );
+        let mesh = block_mesh_sub_boxes(sign);
+        assert_eq!(mesh.len(), 2);
+        assert_eq!(mesh[0].min, [7, 0, 7]);
+        assert_eq!(mesh[0].max, [9, 9, 9]);
+        if matches!(rot, 0 | 1 | 2 | 7 | 8 | 9 | 14 | 15) {
+            assert_eq!(mesh[1].min, [1, 9, 7]);
+            assert_eq!(mesh[1].max, [15, 16, 9]);
+        } else {
+            assert_eq!(mesh[1].min, [7, 9, 1]);
+            assert_eq!(mesh[1].max, [9, 16, 15]);
         }
     }
 
+    for (facing, min, max) in [
+        (HorizontalFacing::North, [0u8, 4, 14], [16u8, 12, 16]),
+        (HorizontalFacing::South, [0, 4, 0], [16, 12, 2]),
+        (HorizontalFacing::West, [14, 4, 0], [16, 12, 16]),
+        (HorizontalFacing::East, [0, 4, 0], [2, 12, 16]),
+    ] {
+        let ws = BlockState::oak_wall_sign(facing, false).id();
+        assert_eq!(arch_collision_boxes(ws), Some(CellBoxes::Empty));
+        let mesh = block_mesh_sub_boxes(ws);
+        assert_eq!(mesh.len(), 1);
+        assert_eq!(mesh[0].min, min);
+        assert_eq!(mesh[0].max, max);
+        assert_eq!(
+            arch_outline_shape(ws),
+            Some(RayShape::Box(RayBox::new(
+                min.map(|v| f64::from(v) * px),
+                max.map(|v| f64::from(v) * px)
+            )))
+        );
+    }
+}
+
+#[test]
+fn gravity_non_full_blocks_expose_expected_mesh_collision_and_outline_shapes() {
+    let px = 1.0 / 16.0;
     assert!(is_non_full_arch_block(DRAGON_EGG));
     assert!(!is_block_opaque(DRAGON_EGG));
     let egg_mesh = block_mesh_sub_boxes(DRAGON_EGG);

@@ -1,5 +1,7 @@
+mod survival;
+
 #[cfg(test)]
-pub(crate) const BASE_LAYER_COUNT: usize = 267;
+pub(crate) const BASE_LAYER_COUNT: usize = 451;
 pub(crate) const TILE_SIDE: usize = 16;
 pub(crate) const LEVEL0_BYTES: usize = TILE_SIDE * TILE_SIDE * 4;
 pub(crate) const LAYER_BYTES: usize = (16 * 16 + 8 * 8 + 4 * 4 + 2 * 2 + 1) * 4;
@@ -78,7 +80,7 @@ pub(crate) const BROKEN_TOOL_PAIRS: &[BrokenToolSpec] = &[
     broken_spec(169, 172, ToolShape::Bow, BreakMaterial::Wood),
 ];
 
-const fn slot(
+pub(super) const fn slot(
     name: &'static str,
     layer: u16,
     alpha: AlphaRule,
@@ -95,7 +97,7 @@ const fn slot(
 use AlphaRule::{Any, Cutout, Opaque};
 use MipAlphaMode::{BoxAverage, MaxAlpha};
 
-pub(crate) const SLOTS: &[SlotDef] = &[
+const BASE_SLOTS: [SlotDef; 209] = [
     slot("stone", 0, Opaque, BoxAverage),
     slot("dirt", 1, Opaque, BoxAverage),
     slot("grass_top", 2, Opaque, BoxAverage),
@@ -305,17 +307,43 @@ pub(crate) const SLOTS: &[SlotDef] = &[
     slot("blue_ice", 254, Opaque, BoxAverage),
     slot("fire", 255, Cutout, MaxAlpha),
     slot("lava_bucket", 256, Any, MaxAlpha),
-    slot("red_sand", 257, Opaque, BoxAverage),
-    slot("white_concrete_powder", 258, Opaque, BoxAverage),
-    slot("white_concrete", 259, Opaque, BoxAverage),
-    slot("anvil_body", 260, Opaque, BoxAverage),
-    slot("anvil_top", 261, Opaque, BoxAverage),
-    slot("chipped_anvil_top", 262, Opaque, BoxAverage),
-    slot("damaged_anvil_top", 263, Opaque, BoxAverage),
-    slot("dragon_egg", 264, Opaque, BoxAverage),
-    slot("pointed_dripstone", 265, Opaque, BoxAverage),
-    slot("pointed_dripstone_item", 266, Cutout, MaxAlpha),
 ];
+
+const GRAVITY_SLOTS: [SlotDef; 6] = [
+    slot("red_sand", 445, Opaque, BoxAverage),
+    slot("white_concrete_powder", 446, Opaque, BoxAverage),
+    slot("white_concrete", 447, Opaque, BoxAverage),
+    slot("dragon_egg", 448, Opaque, BoxAverage),
+    slot("pointed_dripstone", 449, Opaque, BoxAverage),
+    slot("pointed_dripstone_item", 450, Cutout, MaxAlpha),
+];
+
+const TOTAL_SLOT_COUNT: usize =
+    BASE_SLOTS.len() + survival::SURVIVAL_SLOTS.len() + GRAVITY_SLOTS.len();
+
+const fn merge_slots() -> [SlotDef; TOTAL_SLOT_COUNT] {
+    let mut out = [BASE_SLOTS[0]; TOTAL_SLOT_COUNT];
+    let mut i = 0;
+    while i < BASE_SLOTS.len() {
+        out[i] = BASE_SLOTS[i];
+        i += 1;
+    }
+    let mut j = 0;
+    while j < survival::SURVIVAL_SLOTS.len() {
+        out[BASE_SLOTS.len() + j] = survival::SURVIVAL_SLOTS[j];
+        j += 1;
+    }
+    let mut k = 0;
+    while k < GRAVITY_SLOTS.len() {
+        out[BASE_SLOTS.len() + survival::SURVIVAL_SLOTS.len() + k] = GRAVITY_SLOTS[k];
+        k += 1;
+    }
+    out
+}
+
+const ALL_SLOTS: [SlotDef; TOTAL_SLOT_COUNT] = merge_slots();
+
+pub(crate) const SLOTS: &[SlotDef] = &ALL_SLOTS;
 
 pub(crate) fn slot_by_layer(layer: u16) -> Option<&'static SlotDef> {
     SLOTS.iter().find(|slot| slot.layer == layer)

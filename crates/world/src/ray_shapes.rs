@@ -105,11 +105,13 @@ pub fn block_ray_shape(block: u16, mode: RayBlockMode) -> RayShape {
     if id.is_double_plant() || matches!(id, BlockId::SugarCane) {
         return outline_only(mode, [2.0 * PX, 0.0, 2.0 * PX], [14.0 * PX, 1.0, 14.0 * PX]);
     }
+    if id.is_bed() {
+        return RayShape::Box(RayBox::new([0.0, 0.0, 0.0], [1.0, 9.0 * PX, 1.0]));
+    }
     match id {
         BlockId::Air | BlockId::Water | BlockId::Lava => RayShape::Empty,
         BlockId::Fire => outline_only(mode, [0.0, 0.0, 0.0], [1.0, PX, 1.0]),
         BlockId::Farmland => RayShape::Box(RayBox::new([0.0, 0.0, 0.0], [1.0, 15.0 * PX, 1.0])),
-        BlockId::Bed => RayShape::Box(RayBox::new([0.0, 0.0, 0.0], [1.0, 9.0 * PX, 1.0])),
         BlockId::Cactus => RayShape::Box(RayBox::new(
             [1.0 * PX, 0.0, 1.0 * PX],
             [15.0 * PX, 1.0, 15.0 * PX],

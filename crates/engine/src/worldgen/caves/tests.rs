@@ -60,6 +60,7 @@ const TEST_VEGETATION: OverworldVegetation = OverworldVegetation {
 };
 const TEST_UNDERGROUND: OverworldUnderground = OverworldUnderground {
     deepslate: DEEPSLATE,
+    sandstone: 105,
     copper_ore: 93,
     gold_ore: 94,
     redstone_ore: 95,

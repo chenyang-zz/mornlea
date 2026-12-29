@@ -133,6 +133,7 @@ pub struct ReadyChunk {
     network_compact_sections: u32,
     estimated_payload: usize,
     estimate_valid: bool,
+    pending_composters: Option<Arc<[BlockPos]>>,
 }
 
 impl Clone for ReadyChunk {
@@ -154,6 +155,7 @@ impl Clone for ReadyChunk {
             network_compact_sections: self.network_compact_sections,
             estimated_payload: self.estimated_payload,
             estimate_valid: self.estimate_valid,
+            pending_composters: self.pending_composters.clone(),
         }
     }
 }
@@ -203,6 +205,8 @@ impl ReadyChunk {
             Arc::new(SectionFrequencies { counts })
         });
         let random_sections = RandomTickSectionIndex::from_frequencies(&frequencies);
+        let pending_composters =
+            preparation::collect_pending_composters(key, &save.chunk.sections, &frequencies);
         let biome_estimate: usize = save
             .chunk
             .biomes
@@ -233,6 +237,7 @@ impl ReadyChunk {
             network_compact_sections: 0,
             estimated_payload,
             estimate_valid: true,
+            pending_composters,
         };
         for z in 0..16 {
             for x in 0..16 {
@@ -246,6 +251,10 @@ impl ReadyChunk {
             }
         }
         Ok(ready)
+    }
+
+    pub(crate) fn pending_composters(&self) -> &[BlockPos] {
+        self.pending_composters.as_deref().unwrap_or(&[])
     }
 
     pub(crate) fn block(&self, position: BlockPos) -> Option<u16> {

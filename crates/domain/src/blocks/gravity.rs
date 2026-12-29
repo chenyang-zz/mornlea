@@ -1,18 +1,12 @@
-use super::arch_table::{ARCH_FACINGS, arch_facing_ord};
-use super::props::{DripstoneThickness, HorizontalFacing, PropertyKey, VerticalDirection};
+use super::props::{DripstoneThickness, PropertyKey, VerticalDirection};
 use super::state::{BlockProps, BlockState};
 use super::types::BlockId;
 use super::{
-    ANVIL, BLOCK_ID_MAX, CHIPPED_ANVIL, DAMAGED_ANVIL, DRAGON_EGG, POINTED_DRIPSTONE,
-    POINTED_DRIPSTONE_WATERLOGGED_END, POINTED_DRIPSTONE_WATERLOGGED_FIRST, RED_SAND,
-    WHITE_CONCRETE, WHITE_CONCRETE_POWDER,
+    BLOCK_ID_MAX, DRAGON_EGG, POINTED_DRIPSTONE, POINTED_DRIPSTONE_WATERLOGGED_END,
+    POINTED_DRIPSTONE_WATERLOGGED_FIRST, RED_SAND, WHITE_CONCRETE, WHITE_CONCRETE_POWDER,
 };
 
 impl BlockId {
-    pub const fn is_anvil(self) -> bool {
-        matches!(self, Self::Anvil | Self::ChippedAnvil | Self::DamagedAnvil)
-    }
-
     pub const fn anvil_wear_next(self) -> Option<Self> {
         match self {
             Self::Anvil => Some(Self::ChippedAnvil),
@@ -30,16 +24,6 @@ impl BlockId {
 }
 
 impl BlockState {
-    pub const fn anvil(block: BlockId, facing: HorizontalFacing) -> Option<Self> {
-        if !block.is_anvil() {
-            return None;
-        }
-        Some(Self {
-            block,
-            props: BlockProps::Anvil(facing),
-        })
-    }
-
     pub const fn pointed_dripstone(
         direction: VerticalDirection,
         thickness: DripstoneThickness,
@@ -88,9 +72,6 @@ impl BlockState {
 
 pub(super) const fn gravity_property_keys(block: BlockId) -> Option<&'static [PropertyKey]> {
     match block {
-        BlockId::Anvil | BlockId::ChippedAnvil | BlockId::DamagedAnvil => {
-            Some(&[PropertyKey::Facing])
-        }
         BlockId::PointedDripstone => Some(&[
             PropertyKey::VerticalDirection,
             PropertyKey::Thickness,
@@ -102,7 +83,6 @@ pub(super) const fn gravity_property_keys(block: BlockId) -> Option<&'static [Pr
 
 pub(super) const fn gravity_state_count(block: BlockId) -> Option<usize> {
     match block {
-        BlockId::Anvil | BlockId::ChippedAnvil | BlockId::DamagedAnvil => Some(4),
         BlockId::PointedDripstone => Some(20),
         _ => None,
     }
@@ -122,39 +102,10 @@ pub(super) const fn encode_gravity_state(state: BlockState) -> u16 {
         BlockId::RedSand => RED_SAND,
         BlockId::WhiteConcretePowder => WHITE_CONCRETE_POWDER,
         BlockId::WhiteConcrete => WHITE_CONCRETE,
-        BlockId::Anvil => match state.facing() {
-            Some(facing) => ANVIL + arch_facing_ord(facing),
-            None => unreachable!(),
-        },
-        BlockId::ChippedAnvil => match state.facing() {
-            Some(facing) => CHIPPED_ANVIL + arch_facing_ord(facing),
-            None => unreachable!(),
-        },
-        BlockId::DamagedAnvil => match state.facing() {
-            Some(facing) => DAMAGED_ANVIL + arch_facing_ord(facing),
-            None => unreachable!(),
-        },
         BlockId::DragonEgg => DRAGON_EGG,
         BlockId::PointedDripstone => POINTED_DRIPSTONE + pointed_dripstone_offset(state),
         _ => unreachable!(),
     }
-}
-
-const fn fill_anvil_states(
-    table: &mut [BlockState; BLOCK_ID_MAX as usize],
-    mut cursor: usize,
-    block: BlockId,
-) -> usize {
-    let mut fi = 0usize;
-    while fi < ARCH_FACINGS.len() {
-        table[cursor] = BlockState {
-            block,
-            props: BlockProps::Anvil(ARCH_FACINGS[fi]),
-        };
-        cursor += 1;
-        fi += 1;
-    }
-    cursor
 }
 
 const fn fill_dripstone_states(
@@ -194,13 +145,6 @@ pub(super) const fn fill_gravity_states(
     assert!(cursor == WHITE_CONCRETE as usize);
     table[cursor] = BlockState::default_of(BlockId::WhiteConcrete);
     cursor += 1;
-
-    assert!(cursor == ANVIL as usize);
-    cursor = fill_anvil_states(table, cursor, BlockId::Anvil);
-    assert!(cursor == CHIPPED_ANVIL as usize);
-    cursor = fill_anvil_states(table, cursor, BlockId::ChippedAnvil);
-    assert!(cursor == DAMAGED_ANVIL as usize);
-    cursor = fill_anvil_states(table, cursor, BlockId::DamagedAnvil);
 
     assert!(cursor == DRAGON_EGG as usize);
     table[cursor] = BlockState::default_of(BlockId::DragonEgg);

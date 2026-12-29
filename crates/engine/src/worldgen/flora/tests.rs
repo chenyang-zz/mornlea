@@ -6,6 +6,7 @@ const SNOW_LAYER: u16 = 85;
 const LAVA: u16 = 90;
 const TEST_UNDERGROUND: OverworldUnderground = OverworldUnderground {
     deepslate: 91,
+    sandstone: 105,
     copper_ore: 93,
     gold_ore: 94,
     redstone_ore: 95,

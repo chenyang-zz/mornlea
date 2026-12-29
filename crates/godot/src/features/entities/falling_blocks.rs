@@ -50,7 +50,7 @@ pub(crate) fn falling_block_visual_spec(block_state: u16) -> FallingBlockVisualS
     };
     let (box_size, center_offset) = match state.block() {
         BlockId::Anvil | BlockId::ChippedAnvil | BlockId::DamagedAnvil => match state.facing() {
-            Some(HorizontalFacing::East | HorizontalFacing::West) => {
+            Some(HorizontalFacing::North | HorizontalFacing::South) => {
                 ([0.98, 0.98, 0.75], [0.0, 0.49, 0.0])
             }
             _ => ([0.75, 0.98, 0.98], [0.0, 0.49, 0.0]),

@@ -9,19 +9,19 @@ use domain::blocks::{
 };
 use domain::items::{
     ITEM_ACACIA_LEAVES, ITEM_ACACIA_LOG, ITEM_ACACIA_PLANKS, ITEM_ACACIA_SAPLING, ITEM_ALLIUM,
-    ITEM_ANVIL, ITEM_AZURE_BLUET, ITEM_BASALT, ITEM_BED, ITEM_BIRCH_LEAVES, ITEM_BIRCH_LOG,
-    ITEM_BIRCH_PLANKS, ITEM_BIRCH_SAPLING, ITEM_BLUE_ICE, ITEM_BLUE_ORCHID, ITEM_BONE_MEAL,
-    ITEM_BREAD, ITEM_BROWN_MUSHROOM, ITEM_CACTUS, ITEM_CARROT, ITEM_CHIPPED_ANVIL,
-    ITEM_COBBLED_DEEPSLATE, ITEM_COOKED_BEEF, ITEM_CORNFLOWER, ITEM_DAMAGED_ANVIL, ITEM_DANDELION,
-    ITEM_DEEPSLATE, ITEM_DOOR, ITEM_DRAGON_EGG, ITEM_EMPTY_BUCKET, ITEM_FERN, ITEM_IRON_BOOTS,
-    ITEM_IRON_CHESTPLATE, ITEM_IRON_HELMET, ITEM_IRON_HOE, ITEM_IRON_LEGGINGS, ITEM_JUNGLE_LEAVES,
-    ITEM_JUNGLE_LOG, ITEM_JUNGLE_PLANKS, ITEM_JUNGLE_SAPLING, ITEM_LAVA_BUCKET,
-    ITEM_LILY_OF_THE_VALLEY, ITEM_MELON, ITEM_MELON_SLICE, ITEM_OBSIDIAN, ITEM_OXEYE_DAISY,
-    ITEM_POINTED_DRIPSTONE, ITEM_POISONOUS_POTATO, ITEM_POPPY, ITEM_POTATO, ITEM_PUMPKIN,
-    ITEM_RAW_BEEF, ITEM_RED_MUSHROOM, ITEM_RED_SAND, ITEM_ROTTEN_FLESH, ITEM_SAPLING,
-    ITEM_SOUL_SOIL, ITEM_SPRUCE_LEAVES, ITEM_SPRUCE_LOG, ITEM_SPRUCE_PLANKS, ITEM_SPRUCE_SAPLING,
-    ITEM_STONE, ITEM_STONE_HOE, ITEM_STONE_PICKAXE, ITEM_SUGAR_CANE, ITEM_TORCH, ITEM_WATER_BUCKET,
-    ITEM_WHEAT_SEEDS, ITEM_WHITE_CONCRETE, ITEM_WHITE_CONCRETE_POWDER, ItemStack,
+    ITEM_AZURE_BLUET, ITEM_BASALT, ITEM_BED, ITEM_BIRCH_LEAVES, ITEM_BIRCH_LOG, ITEM_BIRCH_PLANKS,
+    ITEM_BIRCH_SAPLING, ITEM_BLUE_ICE, ITEM_BLUE_ORCHID, ITEM_BONE_MEAL, ITEM_BREAD,
+    ITEM_BROWN_MUSHROOM, ITEM_CACTUS, ITEM_CARROT, ITEM_COBBLED_DEEPSLATE, ITEM_COOKED_BEEF,
+    ITEM_CORNFLOWER, ITEM_DANDELION, ITEM_DEEPSLATE, ITEM_DOOR, ITEM_DRAGON_EGG, ITEM_EMPTY_BUCKET,
+    ITEM_FERN, ITEM_IRON_BOOTS, ITEM_IRON_CHESTPLATE, ITEM_IRON_HELMET, ITEM_IRON_HOE,
+    ITEM_IRON_LEGGINGS, ITEM_JUNGLE_LEAVES, ITEM_JUNGLE_LOG, ITEM_JUNGLE_PLANKS,
+    ITEM_JUNGLE_SAPLING, ITEM_LAVA_BUCKET, ITEM_LILY_OF_THE_VALLEY, ITEM_MELON, ITEM_MELON_SLICE,
+    ITEM_OBSIDIAN, ITEM_OXEYE_DAISY, ITEM_POINTED_DRIPSTONE, ITEM_POISONOUS_POTATO, ITEM_POPPY,
+    ITEM_POTATO, ITEM_PUMPKIN, ITEM_RAW_BEEF, ITEM_RED_MUSHROOM, ITEM_RED_SAND, ITEM_ROTTEN_FLESH,
+    ITEM_SAPLING, ITEM_SOUL_SOIL, ITEM_SPRUCE_LEAVES, ITEM_SPRUCE_LOG, ITEM_SPRUCE_PLANKS,
+    ITEM_SPRUCE_SAPLING, ITEM_STONE, ITEM_STONE_HOE, ITEM_STONE_PICKAXE, ITEM_SUGAR_CANE,
+    ITEM_TORCH, ITEM_WATER_BUCKET, ITEM_WHEAT_SEEDS, ITEM_WHITE_CONCRETE,
+    ITEM_WHITE_CONCRETE_POWDER, ItemStack,
 };
 use domain::{
     BlockPos, ChunkPos, ContainerKind, ContainerRef, CraftingSize, LookAngles, MiningState,
@@ -789,9 +789,6 @@ fn secondary_interaction_handles_lava_bucket_fluid_scoop_and_magma_blocks() {
         ITEM_RED_SAND,
         ITEM_WHITE_CONCRETE_POWDER,
         ITEM_WHITE_CONCRETE,
-        ITEM_ANVIL,
-        ITEM_CHIPPED_ANVIL,
-        ITEM_DAMAGED_ANVIL,
         ITEM_DRAGON_EGG,
         ITEM_POINTED_DRIPSTONE,
     ] {
@@ -956,4 +953,221 @@ fn secondary_interaction_handles_waterlogging_and_draining_with_sneak_priority()
         target: target_block(oak_slab.id()),
     });
     assert_eq!(dry_bucket, SecondaryUseOutcome::Pass);
+}
+
+#[test]
+fn secondary_interaction_handles_survival_blocks_and_placeable_vs_material_items() {
+    use domain::blocks::{BedPart, BlockState, DyeColor, Facing6, HorizontalFacing};
+    use domain::items::{
+        ITEM_ANVIL, ITEM_BARREL, ITEM_BLACK_BED, ITEM_BLACK_WOOL, ITEM_BOOK, ITEM_BOOKSHELF,
+        ITEM_BROKEN_IRON_SHOVEL, ITEM_CAMPFIRE, ITEM_CHIPPED_ANVIL, ITEM_COAL_BLOCK,
+        ITEM_COMPOSTER, ITEM_COPPER_BLOCK, ITEM_DAMAGED_ANVIL, ITEM_DIAMOND_BLOCK,
+        ITEM_ENCHANTING_TABLE, ITEM_GLOWSTONE, ITEM_GLOWSTONE_DUST, ITEM_GOLD_BLOCK,
+        ITEM_IRON_NUGGET, ITEM_IRON_SHOVEL, ITEM_LANTERN, ITEM_LAPIS_BLOCK, ITEM_LEATHER,
+        ITEM_OAK_SIGN, ITEM_ORANGE_BED, ITEM_ORANGE_WOOL, ITEM_PAPER, ITEM_REDSTONE_BLOCK,
+        ITEM_SANDSTONE, ITEM_STONE_SHOVEL,
+    };
+
+    let l = look();
+
+    let barrel = BlockState::barrel(Facing6::Up, false).id();
+    assert_eq!(
+        resolve_secondary_use(&SecondaryUseContext {
+            look: l,
+            sneaking: false,
+            selected_slot: 0,
+            selected_stack: stack(ITEM_STONE),
+            hunger: 20,
+            target: target_block(barrel),
+        }),
+        SecondaryUseOutcome::Intent(ClientIntent::OpenContainer(l))
+    );
+    assert_eq!(
+        resolve_secondary_use(&SecondaryUseContext {
+            look: l,
+            sneaking: true,
+            selected_slot: 1,
+            selected_stack: stack(ITEM_STONE),
+            hunger: 20,
+            target: target_block(barrel),
+        }),
+        SecondaryUseOutcome::Intent(ClientIntent::PlaceBlock(
+            PlacementIntent::try_new(l, 1).expect("placement")
+        ))
+    );
+
+    let composter_ready = BlockState::composter(8).unwrap().id();
+    assert_eq!(
+        resolve_secondary_use(&SecondaryUseContext {
+            look: l,
+            sneaking: false,
+            selected_slot: 0,
+            selected_stack: ItemStack::EMPTY,
+            hunger: 20,
+            target: target_block(composter_ready),
+        }),
+        SecondaryUseOutcome::Intent(ClientIntent::ToggleDoor(l))
+    );
+    let composter_empty = BlockState::composter(0).unwrap().id();
+    assert_eq!(
+        resolve_secondary_use(&SecondaryUseContext {
+            look: l,
+            sneaking: false,
+            selected_slot: 0,
+            selected_stack: stack(ITEM_WHEAT_SEEDS),
+            hunger: 20,
+            target: target_block(composter_empty),
+        }),
+        SecondaryUseOutcome::Intent(ClientIntent::ToggleDoor(l))
+    );
+    let composter_settling = BlockState::composter(7).unwrap().id();
+    assert_eq!(
+        resolve_secondary_use(&SecondaryUseContext {
+            look: l,
+            sneaking: false,
+            selected_slot: 0,
+            selected_stack: stack(ITEM_WHEAT_SEEDS),
+            hunger: 20,
+            target: target_block(composter_settling),
+        }),
+        SecondaryUseOutcome::Intent(ClientIntent::PlaceBlock(
+            PlacementIntent::try_new(l, 0).expect("placement")
+        ))
+    );
+    assert_eq!(
+        resolve_secondary_use(&SecondaryUseContext {
+            look: l,
+            sneaking: false,
+            selected_slot: 0,
+            selected_stack: stack(ITEM_STONE),
+            hunger: 20,
+            target: target_block(composter_empty),
+        }),
+        SecondaryUseOutcome::Intent(ClientIntent::PlaceBlock(
+            PlacementIntent::try_new(l, 0).expect("placement")
+        ))
+    );
+
+    let lit_campfire = BlockState::campfire(HorizontalFacing::North, true, false, false).id();
+    let unlit_campfire = BlockState::campfire(HorizontalFacing::North, false, false, false).id();
+    for shovel in [ITEM_STONE_SHOVEL, ITEM_IRON_SHOVEL] {
+        assert_eq!(
+            resolve_secondary_use(&SecondaryUseContext {
+                look: l,
+                sneaking: false,
+                selected_slot: 0,
+                selected_stack: stack(shovel),
+                hunger: 20,
+                target: target_block(lit_campfire),
+            }),
+            SecondaryUseOutcome::Intent(ClientIntent::ToggleDoor(l))
+        );
+    }
+    assert_eq!(
+        resolve_secondary_use(&SecondaryUseContext {
+            look: l,
+            sneaking: false,
+            selected_slot: 0,
+            selected_stack: stack(ITEM_IRON_SHOVEL),
+            hunger: 20,
+            target: target_block(unlit_campfire),
+        }),
+        SecondaryUseOutcome::Pass
+    );
+    assert_eq!(
+        resolve_secondary_use(&SecondaryUseContext {
+            look: l,
+            sneaking: false,
+            selected_slot: 0,
+            selected_stack: stack(ITEM_BROKEN_IRON_SHOVEL),
+            hunger: 20,
+            target: target_block(lit_campfire),
+        }),
+        SecondaryUseOutcome::Pass
+    );
+    assert_eq!(
+        resolve_secondary_use(&SecondaryUseContext {
+            look: l,
+            sneaking: true,
+            selected_slot: 0,
+            selected_stack: stack(ITEM_IRON_SHOVEL),
+            hunger: 20,
+            target: target_block(lit_campfire),
+        }),
+        SecondaryUseOutcome::Pass
+    );
+
+    let blue_bed = BlockState::bed_of(DyeColor::Blue, BedPart::Head, HorizontalFacing::East).id();
+    assert_eq!(
+        resolve_secondary_use(&SecondaryUseContext {
+            look: l,
+            sneaking: false,
+            selected_slot: 0,
+            selected_stack: ItemStack::EMPTY,
+            hunger: 20,
+            target: target_block(blue_bed),
+        }),
+        SecondaryUseOutcome::Intent(ClientIntent::SleepBed(l))
+    );
+
+    for item in [
+        ITEM_SANDSTONE,
+        ITEM_COAL_BLOCK,
+        ITEM_COPPER_BLOCK,
+        ITEM_GOLD_BLOCK,
+        ITEM_REDSTONE_BLOCK,
+        ITEM_LAPIS_BLOCK,
+        ITEM_DIAMOND_BLOCK,
+        ITEM_LANTERN,
+        ITEM_CAMPFIRE,
+        ITEM_GLOWSTONE,
+        ITEM_ORANGE_WOOL,
+        ITEM_BLACK_WOOL,
+        ITEM_ORANGE_BED,
+        ITEM_BLACK_BED,
+        ITEM_ANVIL,
+        ITEM_CHIPPED_ANVIL,
+        ITEM_DAMAGED_ANVIL,
+        ITEM_ENCHANTING_TABLE,
+        ITEM_BOOKSHELF,
+        ITEM_BARREL,
+        ITEM_COMPOSTER,
+        ITEM_OAK_SIGN,
+    ] {
+        assert_eq!(
+            resolve_secondary_use(&SecondaryUseContext {
+                look: l,
+                sneaking: false,
+                selected_slot: 2,
+                selected_stack: stack(item),
+                hunger: 20,
+                target: target_block(STONE),
+            }),
+            SecondaryUseOutcome::Intent(ClientIntent::PlaceBlock(
+                PlacementIntent::try_new(l, 2).expect("placement")
+            )),
+            "survival item {item} must be placeable"
+        );
+    }
+
+    for material in [
+        ITEM_IRON_NUGGET,
+        ITEM_GLOWSTONE_DUST,
+        ITEM_PAPER,
+        ITEM_LEATHER,
+        ITEM_BOOK,
+    ] {
+        assert_eq!(
+            resolve_secondary_use(&SecondaryUseContext {
+                look: l,
+                sneaking: false,
+                selected_slot: 2,
+                selected_stack: stack(material),
+                hunger: 10,
+                target: target_block(STONE),
+            }),
+            SecondaryUseOutcome::Pass,
+            "material item {material} must not be placeable"
+        );
+    }
 }

@@ -358,3 +358,44 @@ impl BlockState {
         }
     }
 }
+
+pub(super) const fn arch_default_state(block: BlockId) -> Option<BlockState> {
+    match block {
+        BlockId::OakStairs | BlockId::CobblestoneStairs => Some(BlockState {
+            block,
+            props: BlockProps::Stairs(
+                HorizontalFacing::North,
+                VerticalHalf::Bottom,
+                StairShape::Straight,
+                false,
+            ),
+        }),
+        BlockId::OakSlab | BlockId::CobblestoneSlab => Some(BlockState {
+            block,
+            props: BlockProps::Slab(SlabType::Bottom, false),
+        }),
+        BlockId::OakFence | BlockId::GlassPane | BlockId::IronBars => Some(BlockState {
+            block,
+            props: BlockProps::Connect4(Connect4::NONE, false),
+        }),
+        BlockId::OakFenceGate => Some(BlockState::fence_gate(
+            HorizontalFacing::North,
+            false,
+            false,
+        )),
+        BlockId::OakTrapdoor => Some(BlockState::trapdoor(
+            HorizontalFacing::North,
+            VerticalHalf::Bottom,
+            false,
+        )),
+        BlockId::Ladder => Some(BlockState::ladder(HorizontalFacing::North)),
+        BlockId::CobblestoneWall => Some(BlockState::wall(
+            true,
+            WallSide::None,
+            WallSide::None,
+            WallSide::None,
+            WallSide::None,
+        )),
+        _ => None,
+    }
+}

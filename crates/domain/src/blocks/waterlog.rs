@@ -14,9 +14,10 @@ pub const WATERLOGGED_FIRST: u16 = 619;
 pub const WATERLOGGED_END: u16 = 1015;
 
 pub const fn is_waterlogged_state_id(id: u16) -> bool {
-    (id >= WATERLOGGED_FIRST && id < WATERLOGGED_END)
-        || (id >= super::POINTED_DRIPSTONE_WATERLOGGED_FIRST
-            && id < super::POINTED_DRIPSTONE_WATERLOGGED_END)
+    match super::table::state_of(id) {
+        Some(state) => state.is_waterlogged(),
+        None => false,
+    }
 }
 pub(super) const CHEST_WATERLOGGED_BASE: u16 = 619;
 pub(super) const LEAVES_WATERLOGGED_BASE: u16 = 631;
@@ -44,6 +45,10 @@ impl BlockId {
                     | Self::OakTrapdoor
                     | Self::Ladder
                     | Self::CobblestoneWall
+                    | Self::Lantern
+                    | Self::Campfire
+                    | Self::OakSign
+                    | Self::OakWallSign
                     | Self::PointedDripstone
             )
     }
@@ -60,6 +65,10 @@ impl BlockState {
             | BlockProps::Trapdoor(_, _, _, waterlogged)
             | BlockProps::Ladder(_, waterlogged)
             | BlockProps::Wall(_, _, _, _, _, waterlogged)
+            | BlockProps::Lantern(_, waterlogged)
+            | BlockProps::Campfire(_, _, _, waterlogged)
+            | BlockProps::OakSign(_, waterlogged)
+            | BlockProps::OakWallSign(_, waterlogged)
             | BlockProps::PointedDripstone(_, _, waterlogged) => Some(waterlogged),
             _ => None,
         }
@@ -92,6 +101,12 @@ impl BlockState {
             }
             BlockProps::Ladder(facing, _) => BlockProps::Ladder(facing, waterlogged),
             BlockProps::Wall(up, n, e, s, w, _) => BlockProps::Wall(up, n, e, s, w, waterlogged),
+            BlockProps::Lantern(hanging, _) => BlockProps::Lantern(hanging, waterlogged),
+            BlockProps::Campfire(facing, lit, signal_fire, _) => {
+                BlockProps::Campfire(facing, lit, signal_fire, waterlogged)
+            }
+            BlockProps::OakSign(rotation, _) => BlockProps::OakSign(rotation, waterlogged),
+            BlockProps::OakWallSign(facing, _) => BlockProps::OakWallSign(facing, waterlogged),
             BlockProps::PointedDripstone(direction, thickness, _) => {
                 BlockProps::PointedDripstone(direction, thickness, waterlogged)
             }
@@ -101,6 +116,20 @@ impl BlockState {
             block: self.block,
             props,
         })
+    }
+
+    /// Applies in-world waterlogging to a waterloggable block, extinguishing lit campfires.
+    pub const fn flood_with_water(self) -> Option<Self> {
+        let Some(wet) = self.with_waterlogged(true) else {
+            return None;
+        };
+        match wet.props {
+            BlockProps::Campfire(facing, _, signal_fire, true) => Some(Self {
+                block: self.block,
+                props: BlockProps::Campfire(facing, false, signal_fire, true),
+            }),
+            _ => Some(wet),
+        }
     }
 }
 

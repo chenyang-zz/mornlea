@@ -10,10 +10,6 @@ use crate::rules::environment::{
     day_arc_ticks, effective_day_phase_at, season_at, season_progress_at, year_phase_at,
 };
 
-const BED_FOOT_SOUTH: u16 = domain::blocks::BED_FOOT_SOUTH;
-const BED_FOOT_EAST: u16 = domain::blocks::BED_FOOT_EAST;
-const BED_HEAD_SOUTH: u16 = domain::blocks::BED_HEAD_SOUTH;
-const BED_HEAD_EAST: u16 = domain::blocks::BED_HEAD_EAST;
 const DAY_LENGTH_TICKS: u32 = 24_000;
 const HALF_DAY_TICKS: u32 = DAY_LENGTH_TICKS / 2;
 const DISPLAY_NIGHT_BEGIN: u16 = 13_000;

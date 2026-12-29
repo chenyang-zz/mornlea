@@ -3,14 +3,13 @@ use ::client::input::{ClientIntent, ContainerToken, CraftingViewToken, InputActi
 use domain::blocks::{BlockId, DIRT, GRASS, block_id};
 use domain::items::{
     ITEM_ACACIA_LEAVES, ITEM_ACACIA_LOG, ITEM_ACACIA_PLANKS, ITEM_ACACIA_SAPLING, ITEM_ALLIUM,
-    ITEM_ANVIL, ITEM_AZURE_BLUET, ITEM_BASALT, ITEM_BED, ITEM_BIRCH_LEAVES, ITEM_BIRCH_LOG,
-    ITEM_BIRCH_PLANKS, ITEM_BIRCH_SAPLING, ITEM_BLUE_ICE, ITEM_BLUE_ORCHID, ITEM_BONE_MEAL,
-    ITEM_BREAD, ITEM_BRICK, ITEM_BROWN_MUSHROOM, ITEM_CACTUS, ITEM_CARROT, ITEM_CHEST,
-    ITEM_CHIPPED_ANVIL, ITEM_CLAY, ITEM_COBBLED_DEEPSLATE, ITEM_COBBLESTONE, ITEM_COBBLESTONE_SLAB,
-    ITEM_COBBLESTONE_STAIRS, ITEM_COBBLESTONE_WALL, ITEM_COOKED_BEEF, ITEM_CORNFLOWER,
-    ITEM_DAMAGED_ANVIL, ITEM_DANDELION, ITEM_DEEPSLATE, ITEM_DIRT, ITEM_DOOR, ITEM_DRAGON_EGG,
-    ITEM_EMPTY_BUCKET, ITEM_FERN, ITEM_FURNACE, ITEM_GLASS, ITEM_GLASS_PANE, ITEM_GRASS,
-    ITEM_GRAVEL, ITEM_IRON_BARS, ITEM_IRON_BLOCK, ITEM_IRON_HOE, ITEM_JUNGLE_LEAVES,
+    ITEM_AZURE_BLUET, ITEM_BASALT, ITEM_BED, ITEM_BIRCH_LEAVES, ITEM_BIRCH_LOG, ITEM_BIRCH_PLANKS,
+    ITEM_BIRCH_SAPLING, ITEM_BLUE_ICE, ITEM_BLUE_ORCHID, ITEM_BONE_MEAL, ITEM_BREAD, ITEM_BRICK,
+    ITEM_BROWN_MUSHROOM, ITEM_CACTUS, ITEM_CARROT, ITEM_CHEST, ITEM_CLAY, ITEM_COBBLED_DEEPSLATE,
+    ITEM_COBBLESTONE, ITEM_COBBLESTONE_SLAB, ITEM_COBBLESTONE_STAIRS, ITEM_COBBLESTONE_WALL,
+    ITEM_COOKED_BEEF, ITEM_CORNFLOWER, ITEM_DANDELION, ITEM_DEEPSLATE, ITEM_DIRT, ITEM_DOOR,
+    ITEM_DRAGON_EGG, ITEM_EMPTY_BUCKET, ITEM_FERN, ITEM_FURNACE, ITEM_GLASS, ITEM_GLASS_PANE,
+    ITEM_GRASS, ITEM_GRAVEL, ITEM_IRON_BARS, ITEM_IRON_BLOCK, ITEM_IRON_HOE, ITEM_JUNGLE_LEAVES,
     ITEM_JUNGLE_LOG, ITEM_JUNGLE_PLANKS, ITEM_JUNGLE_SAPLING, ITEM_LADDER, ITEM_LAVA_BUCKET,
     ITEM_LEAVES, ITEM_LIGHT_BLOCK, ITEM_LILY_OF_THE_VALLEY, ITEM_MELON, ITEM_MELON_SLICE,
     ITEM_MOSSY_COBBLESTONE, ITEM_NONE, ITEM_OAK_FENCE, ITEM_OAK_FENCE_GATE, ITEM_OAK_LOG,
@@ -67,7 +66,7 @@ pub(crate) enum SecondaryUseOutcome {
 pub(crate) const fn is_container_block(block: u16) -> bool {
     matches!(
         block_id(block),
-        Some(BlockId::Chest | BlockId::Furnace | BlockId::Workbench)
+        Some(BlockId::Chest | BlockId::Barrel | BlockId::Furnace | BlockId::Workbench)
     )
 }
 
@@ -171,13 +170,10 @@ pub(crate) const fn is_placeable_item(item_id: u16, target_block_id: u16) -> boo
         | ITEM_RED_SAND
         | ITEM_WHITE_CONCRETE_POWDER
         | ITEM_WHITE_CONCRETE
-        | ITEM_ANVIL
-        | ITEM_CHIPPED_ANVIL
-        | ITEM_DAMAGED_ANVIL
         | ITEM_DRAGON_EGG
         | ITEM_POINTED_DRIPSTONE => true,
         ITEM_POTATO | ITEM_CARROT => is_farmland(target_block_id),
-        _ => false,
+        _ => super::survival::is_survival_placeable_item(item_id),
     }
 }
 
@@ -194,6 +190,7 @@ pub(crate) fn resolve_secondary_use(ctx: &SecondaryUseContext) -> SecondaryUseOu
                 domain::blocks::block_id(block_id),
                 Some(BlockId::OakFenceGate | BlockId::OakTrapdoor)
             )
+            || super::survival::should_toggle_survival_block(block_id, ctx.selected_stack)
         {
             return SecondaryUseOutcome::Intent(ClientIntent::ToggleDoor(ctx.look));
         }

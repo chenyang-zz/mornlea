@@ -1,11 +1,10 @@
 use domain::blocks::{
-    AIR, ANVIL, BlockId, BlockState, CHIPPED_ANVIL, DAMAGED_ANVIL, DRAGON_EGG, HorizontalFacing,
-    POINTED_DRIPSTONE, RED_SAND, VerticalDirection, WATER_SOURCE, WHITE_CONCRETE,
-    WHITE_CONCRETE_POWDER, block_id,
+    AIR, BlockId, BlockState, DRAGON_EGG, POINTED_DRIPSTONE, RED_SAND, VerticalDirection,
+    WATER_SOURCE, WHITE_CONCRETE, WHITE_CONCRETE_POWDER, block_id,
 };
 use domain::items::{
-    ITEM_ANVIL, ITEM_CHIPPED_ANVIL, ITEM_DAMAGED_ANVIL, ITEM_DRAGON_EGG, ITEM_POINTED_DRIPSTONE,
-    ITEM_RED_SAND, ITEM_WHITE_CONCRETE, ITEM_WHITE_CONCRETE_POWDER,
+    ITEM_DRAGON_EGG, ITEM_POINTED_DRIPSTONE, ITEM_RED_SAND, ITEM_WHITE_CONCRETE,
+    ITEM_WHITE_CONCRETE_POWDER,
 };
 use domain::{BlockPos, Dimension, LookAngles, RejectReason};
 use engine::native::contracts::raycast::RayFace;
@@ -19,9 +18,6 @@ pub(super) fn gravity_item_placement(item: u16) -> Option<u16> {
         ITEM_RED_SAND => Some(RED_SAND),
         ITEM_WHITE_CONCRETE_POWDER => Some(WHITE_CONCRETE_POWDER),
         ITEM_WHITE_CONCRETE => Some(WHITE_CONCRETE),
-        ITEM_ANVIL => Some(ANVIL),
-        ITEM_CHIPPED_ANVIL => Some(CHIPPED_ANVIL),
-        ITEM_DAMAGED_ANVIL => Some(DAMAGED_ANVIL),
         ITEM_DRAGON_EGG => Some(DRAGON_EGG),
         ITEM_POINTED_DRIPSTONE => Some(POINTED_DRIPSTONE),
         _ => None,
@@ -33,9 +29,6 @@ pub(super) fn gravity_block_drop(id: BlockId) -> Option<BlockDrop> {
         BlockId::RedSand => Some(BlockDrop::Standard(ITEM_RED_SAND)),
         BlockId::WhiteConcretePowder => Some(BlockDrop::Standard(ITEM_WHITE_CONCRETE_POWDER)),
         BlockId::WhiteConcrete => Some(BlockDrop::Standard(ITEM_WHITE_CONCRETE)),
-        BlockId::Anvil => Some(BlockDrop::Standard(ITEM_ANVIL)),
-        BlockId::ChippedAnvil => Some(BlockDrop::Standard(ITEM_CHIPPED_ANVIL)),
-        BlockId::DamagedAnvil => Some(BlockDrop::Standard(ITEM_DAMAGED_ANVIL)),
         BlockId::DragonEgg => Some(BlockDrop::Standard(ITEM_DRAGON_EGG)),
         BlockId::PointedDripstone => Some(BlockDrop::Standard(ITEM_POINTED_DRIPSTONE)),
         _ => None,
@@ -71,7 +64,6 @@ pub(super) fn resolve_gravity_placement(
     target: BlockPos,
     target_observed: BlockObservation,
     form: u16,
-    facing: HorizontalFacing,
     hit_face: RayFace,
     look: LookAngles,
 ) -> Result<Option<u16>, PlacementResolveFailure> {
@@ -84,12 +76,6 @@ pub(super) fn resolve_gravity_placement(
             } else {
                 Ok(Some(WHITE_CONCRETE_POWDER))
             }
-        }
-        Some(id @ (BlockId::Anvil | BlockId::ChippedAnvil | BlockId::DamagedAnvil)) => {
-            let placed = BlockState::anvil(id, world::anvil_placement_facing(facing))
-                .expect("anvil state")
-                .id();
-            Ok(Some(placed))
         }
         Some(BlockId::PointedDripstone) => {
             let above = vertical_neighbor(view, dimension, target, 1)?;

@@ -1,5 +1,5 @@
 use ::client::{LodFace, LodQuad, TilePos};
-use domain::blocks::{self, BlockId};
+use domain::blocks::{self, BlockId, DyeColor};
 
 pub(crate) const LOD_TILE_COLUMNS: i32 = 64;
 
@@ -58,6 +58,17 @@ pub(crate) fn face_shade_factor(face: LodFace, raw_shade: u8) -> f32 {
 }
 
 pub(crate) fn block_tint_rgb(material: u16) -> [f32; 3] {
+    if let Some(block) = blocks::block_id(material)
+        && let Some(color) = DyeColor::from_block(block)
+        && color != DyeColor::White
+    {
+        let rgb = color.rgb();
+        return [
+            ((rgb >> 16) & 0xff) as f32 / 255.0,
+            ((rgb >> 8) & 0xff) as f32 / 255.0,
+            (rgb & 0xff) as f32 / 255.0,
+        ];
+    }
     match blocks::block_id(material) {
         Some(BlockId::Grass | BlockId::ShortGrass) => [0.43, 0.66, 0.30],
         Some(BlockId::Dirt | BlockId::Farmland) => [0.54, 0.38, 0.25],
@@ -147,15 +158,30 @@ pub(crate) fn block_tint_rgb(material: u16) -> [f32; 3] {
         Some(BlockId::SoulSoil) => [0.36, 0.28, 0.23],
         Some(BlockId::BlueIce) => [0.46, 0.72, 0.96],
         Some(BlockId::Fire) => [0.98, 0.56, 0.14],
+        Some(BlockId::Sandstone) => [0.86, 0.80, 0.60],
+        Some(BlockId::CoalBlock) => [0.16, 0.16, 0.18],
+        Some(BlockId::CopperBlock) => [0.78, 0.45, 0.32],
+        Some(BlockId::GoldBlock) => [0.96, 0.82, 0.30],
+        Some(BlockId::RedstoneBlock) => [0.82, 0.18, 0.16],
+        Some(BlockId::LapisBlock) => [0.20, 0.36, 0.78],
+        Some(BlockId::DiamondBlock) => [0.38, 0.86, 0.90],
+        Some(BlockId::Glowstone) => [0.94, 0.82, 0.46],
+        Some(BlockId::Lantern) => [0.92, 0.74, 0.36],
+        Some(BlockId::Campfire) => [0.78, 0.44, 0.18],
+        Some(BlockId::Anvil) => [0.34, 0.35, 0.38],
+        Some(BlockId::ChippedAnvil) => [0.32, 0.33, 0.36],
+        Some(BlockId::DamagedAnvil) => [0.30, 0.31, 0.34],
+        Some(BlockId::EnchantingTable) => [0.42, 0.18, 0.28],
+        Some(BlockId::Bookshelf) => [0.66, 0.50, 0.32],
+        Some(BlockId::Barrel) => [0.62, 0.46, 0.28],
+        Some(BlockId::Composter) => [0.58, 0.42, 0.24],
+        Some(BlockId::OakSign | BlockId::OakWallSign) => [0.72, 0.56, 0.34],
         Some(BlockId::RedSand) => [0.79, 0.42, 0.20],
         Some(BlockId::WhiteConcretePowder) => [0.89, 0.90, 0.91],
         Some(BlockId::WhiteConcrete) => [0.83, 0.85, 0.86],
-        Some(BlockId::Anvil) => [0.29, 0.30, 0.33],
-        Some(BlockId::ChippedAnvil) => [0.27, 0.28, 0.31],
-        Some(BlockId::DamagedAnvil) => [0.24, 0.25, 0.28],
         Some(BlockId::DragonEgg) => [0.16, 0.10, 0.22],
         Some(BlockId::PointedDripstone) => [0.54, 0.44, 0.35],
-        Some(BlockId::Air | BlockId::Barrier) | None => {
+        Some(_) | None => {
             let hash = u32::from(material)
                 .wrapping_mul(2_654_435_761)
                 .wrapping_add(1_013_904_223);

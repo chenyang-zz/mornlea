@@ -23,7 +23,10 @@ impl BlockState {
                 props: BlockProps::Chest(facing, chest_type, waterlogged),
             }),
             BlockProps::Door(_, half, hinge, open) => Some(Self::door(facing, half, hinge, open)),
-            BlockProps::Bed(part, _) => Some(Self::bed(part, facing)),
+            BlockProps::Bed(part, _) => Some(Self {
+                block: self.block,
+                props: BlockProps::Bed(part, facing),
+            }),
             BlockProps::Stairs(_, half, shape, waterlogged) => Some(Self {
                 block: self.block,
                 props: BlockProps::Stairs(facing, half, shape, waterlogged),
@@ -39,10 +42,16 @@ impl BlockState {
                 block: self.block,
                 props: BlockProps::Ladder(facing, waterlogged),
             }),
+            BlockProps::Campfire(_, lit, signal_fire, waterlogged) => {
+                Some(Self::campfire(facing, lit, signal_fire, waterlogged))
+            }
             BlockProps::Anvil(_) => Some(Self {
                 block: self.block,
                 props: BlockProps::Anvil(facing),
             }),
+            BlockProps::OakWallSign(_, waterlogged) => {
+                Some(Self::oak_wall_sign(facing, waterlogged))
+            }
             _ => None,
         }
     }
@@ -50,6 +59,9 @@ impl BlockState {
     pub const fn with_lit(self, lit: bool) -> Option<Self> {
         match self.props {
             BlockProps::Furnace(facing, _) => Some(Self::furnace(facing, lit)),
+            BlockProps::Campfire(facing, _, signal_fire, waterlogged) => {
+                Some(Self::campfire(facing, lit, signal_fire, waterlogged))
+            }
             _ => None,
         }
     }
@@ -120,6 +132,7 @@ impl BlockState {
                 block: self.block,
                 props: BlockProps::Trapdoor(facing, half, open, waterlogged),
             }),
+            BlockProps::Barrel(facing, _) => Some(Self::barrel(facing, open)),
             _ => None,
         }
     }
@@ -231,9 +244,14 @@ impl BlockState {
                 | BlockProps::FenceGate(v, _, _)
                 | BlockProps::Trapdoor(v, _, _, _)
                 | BlockProps::Ladder(v, _)
-                | BlockProps::Anvil(v),
+                | BlockProps::Campfire(v, _, _, _)
+                | BlockProps::Anvil(v)
+                | BlockProps::OakWallSign(v, _),
             ) => Some(PropertyValue::Facing(v)),
-            (PropertyKey::Lit, BlockProps::Furnace(_, v)) => Some(PropertyValue::Bool(v)),
+            (PropertyKey::Facing, BlockProps::Barrel(v, _)) => Some(PropertyValue::Facing6(v)),
+            (PropertyKey::Lit, BlockProps::Furnace(_, v) | BlockProps::Campfire(_, v, _, _)) => {
+                Some(PropertyValue::Bool(v))
+            }
             (PropertyKey::ChestType, BlockProps::Chest(_, v, _)) => {
                 Some(PropertyValue::ChestType(v))
             }
@@ -246,11 +264,13 @@ impl BlockState {
                 PropertyKey::Open,
                 BlockProps::Door(_, _, _, v)
                 | BlockProps::FenceGate(_, v, _)
-                | BlockProps::Trapdoor(_, _, v, _),
+                | BlockProps::Trapdoor(_, _, v, _)
+                | BlockProps::Barrel(_, v),
             ) => Some(PropertyValue::Bool(v)),
-            (PropertyKey::Level, BlockProps::Water(v) | BlockProps::Lava(v)) => {
-                Some(PropertyValue::U8(v))
-            }
+            (
+                PropertyKey::Level,
+                BlockProps::Water(v) | BlockProps::Lava(v) | BlockProps::Composter(v),
+            ) => Some(PropertyValue::U8(v)),
             (PropertyKey::Moisture, BlockProps::Farmland(v)) => Some(PropertyValue::U8(v)),
             (PropertyKey::Age, BlockProps::Crop(v) | BlockProps::Aged16(v)) => {
                 Some(PropertyValue::U8(v))
@@ -302,8 +322,17 @@ impl BlockState {
                 | BlockProps::Trapdoor(_, _, _, v)
                 | BlockProps::Ladder(_, v)
                 | BlockProps::Wall(_, _, _, _, _, v)
+                | BlockProps::Lantern(_, v)
+                | BlockProps::Campfire(_, _, _, v)
+                | BlockProps::OakSign(_, v)
+                | BlockProps::OakWallSign(_, v)
                 | BlockProps::PointedDripstone(_, _, v),
             ) => Some(PropertyValue::Bool(v)),
+            (PropertyKey::Hanging, BlockProps::Lantern(v, _)) => Some(PropertyValue::Bool(v)),
+            (PropertyKey::SignalFire, BlockProps::Campfire(_, _, v, _)) => {
+                Some(PropertyValue::Bool(v))
+            }
+            (PropertyKey::Rotation, BlockProps::OakSign(v, _)) => Some(PropertyValue::U8(v)),
             (PropertyKey::VerticalDirection, BlockProps::PointedDripstone(v, _, _)) => {
                 Some(PropertyValue::VerticalDirection(v))
             }
@@ -318,6 +347,7 @@ impl BlockState {
         match (key, value) {
             (PropertyKey::Axis, PropertyValue::Axis(v)) => self.with_axis(v),
             (PropertyKey::Facing, PropertyValue::Facing(v)) => self.with_facing(v),
+            (PropertyKey::Facing, PropertyValue::Facing6(v)) => self.with_facing6(v),
             (PropertyKey::Lit, PropertyValue::Bool(v)) => self.with_lit(v),
             (PropertyKey::ChestType, PropertyValue::ChestType(v)) => self.with_chest_type(v),
             (PropertyKey::Distance, PropertyValue::U8(v)) => self.with_leaf_distance(v),
@@ -329,6 +359,7 @@ impl BlockState {
             (PropertyKey::Level, PropertyValue::U8(v)) => match self.props {
                 BlockProps::Water(_) => Self::water(v),
                 BlockProps::Lava(_) => Self::lava(v),
+                BlockProps::Composter(_) => Self::composter(v),
                 _ => None,
             },
             (PropertyKey::Moisture, PropertyValue::U8(v)) => match self.props {
@@ -341,7 +372,10 @@ impl BlockState {
                 _ => None,
             },
             (PropertyKey::Part, PropertyValue::BedPart(v)) => match self.props {
-                BlockProps::Bed(_, facing) => Some(Self::bed(v, facing)),
+                BlockProps::Bed(_, facing) => Some(Self {
+                    block: self.block,
+                    props: BlockProps::Bed(v, facing),
+                }),
                 _ => None,
             },
             (PropertyKey::Layers, PropertyValue::U8(v)) => match self.props {
@@ -380,6 +414,9 @@ impl BlockState {
                 self.with_wall_side(HorizontalFacing::West, v)
             }
             (PropertyKey::Waterlogged, PropertyValue::Bool(v)) => self.with_waterlogged(v),
+            (PropertyKey::Hanging, PropertyValue::Bool(v)) => self.with_hanging(v),
+            (PropertyKey::SignalFire, PropertyValue::Bool(v)) => self.with_signal_fire(v),
+            (PropertyKey::Rotation, PropertyValue::U8(v)) => self.with_sign_rotation(v),
             (PropertyKey::VerticalDirection, PropertyValue::VerticalDirection(v)) => {
                 self.with_vertical_direction(v)
             }

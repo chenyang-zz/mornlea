@@ -239,12 +239,62 @@ const ITEM_NAMES: [&str; domain::items::ITEM_ID_MAX as usize] = [
     "basalt",
     "soul_soil",
     "blue_ice",
-    "red_sand",
-    "white_concrete_powder",
-    "white_concrete",
+    "sandstone",
+    "coal_block",
+    "copper_block",
+    "gold_block",
+    "redstone_block",
+    "lapis_block",
+    "diamond_block",
+    "iron_nugget",
+    "lantern",
+    "campfire",
+    "glowstone",
+    "glowstone_dust",
+    "orange_wool",
+    "magenta_wool",
+    "light_blue_wool",
+    "yellow_wool",
+    "lime_wool",
+    "pink_wool",
+    "gray_wool",
+    "light_gray_wool",
+    "cyan_wool",
+    "purple_wool",
+    "blue_wool",
+    "brown_wool",
+    "green_wool",
+    "red_wool",
+    "black_wool",
+    "orange_bed",
+    "magenta_bed",
+    "light_blue_bed",
+    "yellow_bed",
+    "lime_bed",
+    "pink_bed",
+    "gray_bed",
+    "light_gray_bed",
+    "cyan_bed",
+    "purple_bed",
+    "blue_bed",
+    "brown_bed",
+    "green_bed",
+    "red_bed",
+    "black_bed",
     "anvil",
     "chipped_anvil",
     "damaged_anvil",
+    "enchanting_table",
+    "bookshelf",
+    "paper",
+    "leather",
+    "book",
+    "barrel",
+    "composter",
+    "oak_sign",
+    "red_sand",
+    "white_concrete_powder",
+    "white_concrete",
     "dragon_egg",
     "pointed_dripstone",
 ];
@@ -316,10 +366,12 @@ fn block_drop(block: u16) -> Option<u16> {
     crate::core::mutation::block_drop(block).standard_item()
 }
 
-use domain::mining::{block_mining_spec, is_chest, is_crop, is_farmland, is_furnace, is_torch};
+use domain::mining::{
+    block_mining_spec, is_crop, is_farmland, is_furnace, is_storage_container, is_torch,
+};
 
 pub(super) fn mine_description(block: u16) -> (String, Option<String>) {
-    let semantics = if is_chest(block) || is_furnace(block) {
+    let semantics = if is_storage_container(block) || is_furnace(block) {
         "container_batch"
     } else if block == 44 || block == 53 || block == 61 {
         "undelivered_multi_drop"

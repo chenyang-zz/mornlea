@@ -97,7 +97,10 @@ pub const fn is_torch(block: u16) -> bool {
 }
 
 pub const fn is_bed(block: u16) -> bool {
-    matches!(block_id(block), Some(BlockId::Bed))
+    match block_id(block) {
+        Some(id) => id.is_bed(),
+        None => false,
+    }
 }
 
 pub const fn is_snow_layer(block: u16) -> bool {
@@ -121,6 +124,81 @@ pub const fn is_furnace(block: u16) -> bool {
 
 pub const fn is_chest(block: u16) -> bool {
     matches!(block_id(block), Some(BlockId::Chest))
+}
+
+pub const fn is_storage_container(block: u16) -> bool {
+    matches!(block_id(block), Some(BlockId::Chest | BlockId::Barrel))
+}
+
+pub const fn is_barrel(block: u16) -> bool {
+    matches!(block_id(block), Some(BlockId::Barrel))
+}
+
+pub const fn is_campfire(block: u16) -> bool {
+    matches!(block_id(block), Some(BlockId::Campfire))
+}
+
+pub const fn is_composter(block: u16) -> bool {
+    matches!(block_id(block), Some(BlockId::Composter))
+}
+
+pub const fn is_lantern(block: u16) -> bool {
+    matches!(block_id(block), Some(BlockId::Lantern))
+}
+
+pub const fn is_anvil(block: u16) -> bool {
+    match block_id(block) {
+        Some(id) => id.is_anvil(),
+        None => false,
+    }
+}
+
+pub const fn is_sign(block: u16) -> bool {
+    match block_id(block) {
+        Some(id) => id.is_sign(),
+        None => false,
+    }
+}
+
+pub const fn is_wool(block: u16) -> bool {
+    match block_id(block) {
+        Some(id) => id.is_wool(),
+        None => false,
+    }
+}
+
+pub const fn is_intact_shovel(item: u16) -> bool {
+    matches!(table::tool_kind(item), ToolKind::Shovel)
+}
+
+/// Returns the vanilla/Horizon composter layer fill probability (`30`, `50`, `65`, or `85`%)
+/// for compostable items, or `None` for non-compostable items.
+pub const fn compost_chance_percent(item: u16) -> Option<u8> {
+    use crate::items::*;
+    match item {
+        ITEM_WHEAT_SEEDS | ITEM_MELON_SLICE | ITEM_SAPLING | ITEM_BIRCH_SAPLING
+        | ITEM_SPRUCE_SAPLING | ITEM_JUNGLE_SAPLING | ITEM_ACACIA_SAPLING | ITEM_LEAVES
+        | ITEM_BIRCH_LEAVES | ITEM_SPRUCE_LEAVES | ITEM_JUNGLE_LEAVES | ITEM_ACACIA_LEAVES
+        | ITEM_FERN => Some(30),
+        ITEM_SUGAR_CANE | ITEM_CACTUS => Some(50),
+        ITEM_WHEAT
+        | ITEM_POTATO
+        | ITEM_CARROT
+        | ITEM_MELON
+        | ITEM_PUMPKIN
+        | ITEM_DANDELION
+        | ITEM_POPPY
+        | ITEM_BLUE_ORCHID
+        | ITEM_ALLIUM
+        | ITEM_AZURE_BLUET
+        | ITEM_OXEYE_DAISY
+        | ITEM_CORNFLOWER
+        | ITEM_LILY_OF_THE_VALLEY
+        | ITEM_BROWN_MUSHROOM
+        | ITEM_RED_MUSHROOM => Some(65),
+        ITEM_BREAD => Some(85),
+        _ => None,
+    }
 }
 
 pub const fn is_leaves(block: u16) -> bool {

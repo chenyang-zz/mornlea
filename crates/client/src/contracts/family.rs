@@ -289,12 +289,9 @@ pub fn registered_label(block: u16) -> Option<&'static str> {
         BlockId::RedSand => "红沙",
         BlockId::WhiteConcretePowder => "白色混凝土粉末",
         BlockId::WhiteConcrete => "白色混凝土",
-        BlockId::Anvil => "铁砧",
-        BlockId::ChippedAnvil => "开裂的铁砧",
-        BlockId::DamagedAnvil => "损坏的铁砧",
         BlockId::DragonEgg => "龙蛋",
         BlockId::PointedDripstone => "滴水石锥",
-        _ => return None,
+        _ => return super::survival_labels::survival_block_label(state),
     })
 }
 

@@ -16,6 +16,10 @@ impl RawBox {
 }
 
 pub(super) fn append_mesh_boxes(state: BlockState, out: &mut Vec<RawBox>) {
+    if state.block().is_survival_sub_box() {
+        super::survival::append_mesh_boxes(state, out);
+        return;
+    }
     match state.block() {
         BlockId::OakStairs | BlockId::CobblestoneStairs => {
             append_stairs(state, out);
@@ -39,7 +43,6 @@ pub(super) fn append_mesh_boxes(state: BlockState, out: &mut Vec<RawBox>) {
         }
         BlockId::WhiteCarpet => out.push(RawBox::new([0, 0, 0], [16, 1, 16])),
         BlockId::Chest => append_chest(state, out),
-        BlockId::Anvil | BlockId::ChippedAnvil | BlockId::DamagedAnvil => append_anvil(state, out),
         BlockId::DragonEgg => append_dragon_egg_mesh(out),
         BlockId::PointedDripstone => append_pointed_dripstone(state, out),
         _ => {}
@@ -47,6 +50,10 @@ pub(super) fn append_mesh_boxes(state: BlockState, out: &mut Vec<RawBox>) {
 }
 
 pub(super) fn append_collision_boxes(state: BlockState, out: &mut Vec<RawBox>) {
+    if state.block().is_survival_sub_box() {
+        super::survival::append_collision_boxes(state, out);
+        return;
+    }
     match state.block() {
         BlockId::OakStairs | BlockId::CobblestoneStairs => append_stairs(state, out),
         BlockId::OakSlab | BlockId::CobblestoneSlab => match state.slab_type() {
@@ -76,7 +83,6 @@ pub(super) fn append_collision_boxes(state: BlockState, out: &mut Vec<RawBox>) {
         }
         BlockId::WhiteCarpet => out.push(RawBox::new([0, 0, 0], [16, 1, 16])),
         BlockId::Chest => append_chest(state, out),
-        BlockId::Anvil | BlockId::ChippedAnvil | BlockId::DamagedAnvil => append_anvil(state, out),
         BlockId::DragonEgg => out.push(RawBox::new([1, 0, 1], [15, 16, 15])),
         BlockId::PointedDripstone => append_pointed_dripstone(state, out),
         _ => {}
@@ -84,6 +90,10 @@ pub(super) fn append_collision_boxes(state: BlockState, out: &mut Vec<RawBox>) {
 }
 
 pub(super) fn append_outline_boxes(state: BlockState, out: &mut Vec<RawBox>) {
+    if state.block().is_survival_sub_box() {
+        super::survival::append_outline_boxes(state, out);
+        return;
+    }
     match state.block() {
         BlockId::OakFence => {
             append_fence_bars(state.connect4().unwrap_or(Connect4::NONE), 16, out);
@@ -319,25 +329,6 @@ fn append_chest(state: BlockState, out: &mut Vec<RawBox>) {
         None => {}
     }
     out.push(RawBox::new(min, max));
-}
-
-fn append_anvil(state: BlockState, out: &mut Vec<RawBox>) {
-    let Some(facing) = state.facing() else {
-        return;
-    };
-    out.push(RawBox::new([2, 0, 2], [14, 4, 14]));
-    match facing {
-        HorizontalFacing::North | HorizontalFacing::South => {
-            out.push(RawBox::new([4, 4, 3], [12, 5, 13]));
-            out.push(RawBox::new([6, 5, 4], [10, 10, 12]));
-            out.push(RawBox::new([3, 10, 0], [13, 16, 16]));
-        }
-        HorizontalFacing::East | HorizontalFacing::West => {
-            out.push(RawBox::new([3, 4, 4], [13, 5, 12]));
-            out.push(RawBox::new([4, 5, 6], [12, 10, 10]));
-            out.push(RawBox::new([0, 10, 3], [16, 16, 13]));
-        }
-    }
 }
 
 fn append_dragon_egg_mesh(out: &mut Vec<RawBox>) {

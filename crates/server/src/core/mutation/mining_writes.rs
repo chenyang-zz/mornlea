@@ -8,7 +8,7 @@ pub(super) fn capture_container(
     unobserved: RuleReject,
 ) -> Result<ContainerRecord, RuleReject> {
     let kind = match block_id(block) {
-        Some(BlockId::Chest) => ContainerKind::Chest,
+        Some(BlockId::Chest | BlockId::Barrel) => ContainerKind::Chest,
         Some(BlockId::Furnace) => ContainerKind::Furnace,
         _ => return Err(unobserved),
     };
@@ -59,7 +59,7 @@ pub(super) fn mining_writes_checked(
     let mut positions = Vec::with_capacity(2);
     let mut anchor = target;
     if let Some(state) = state_of(struck.block)
-        && state.block() == BlockId::Bed
+        && state.block().is_bed()
     {
         let facing = state.facing().expect("bed facing");
         let (dx, dz) = facing.offset();

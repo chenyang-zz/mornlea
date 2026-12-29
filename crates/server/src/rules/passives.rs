@@ -1,4 +1,4 @@
-use domain::items::{ITEM_FEATHER, ITEM_RAW_BEEF};
+use domain::items::{ITEM_FEATHER, ITEM_LEATHER, ITEM_RAW_BEEF};
 use domain::{
     BlockPos, ChunkPos, Dimension, FiniteVec3, LookAngles, MotionState, MotionStateParts,
     SurvivalState, SurvivalStateParts,

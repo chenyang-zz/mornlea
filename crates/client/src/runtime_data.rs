@@ -8,6 +8,7 @@ use engine::native::contracts::{MeshRegistry, WorldgenParams};
 
 use crate::ClientError;
 
+mod materials_survival;
 mod mesh_registry;
 
 pub(crate) fn mesh_registry() -> Result<Arc<MeshRegistry>, ClientError> {

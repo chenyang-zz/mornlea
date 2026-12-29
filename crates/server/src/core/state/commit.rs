@@ -74,6 +74,7 @@ impl<'a> TickContext<'a> {
             container_chunks,
             dirty_chunks: BTreeSet::new(),
             support_queue: self.support_queue.clone(),
+            composter_ready: self.composter_ready.clone(),
         }
     }
 
@@ -146,6 +147,7 @@ impl<'a> TickContext<'a> {
             container_chunks: std::mem::take(&mut self.container_chunks),
             dirty_chunks: std::mem::take(&mut self.dirty_chunks),
             support_queue: std::mem::take(&mut self.support_queue),
+            composter_ready: std::mem::take(&mut self.composter_ready),
             sleep_record,
         };
     }

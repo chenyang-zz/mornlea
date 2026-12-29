@@ -1,15 +1,18 @@
 use domain::{
-    ChunkPos, ContainerKind, ContainerRef, DomainError, DropId, ItemStack, WoodSpecies,
-    durability_max, fuel_burn_ticks, is_furnace_fuel, is_log, is_planks, is_smelting_product,
-    item_stack_limit, smelting_output,
+    ChunkPos, ContainerKind, ContainerRef, DomainError, DropId, DyeColor, ItemStack, WoodSpecies,
+    durability_max, fuel_burn_ticks, is_bed, is_furnace_fuel, is_log, is_planks,
+    is_smelting_product, is_wool, item_stack_limit, smelting_output,
 };
 
-const ITEM_ID_MAX: u16 = 140;
+const ITEM_ID_MAX: u16 = 190;
 
 fn go_item_stack_limit(item: u16) -> Option<u8> {
     match item {
-        1..=9 | 14..=29 | 34..=46 | 53 | 54 | 57 | 63 | 64 | 72..=126 | 128..=139 => Some(64),
+        1..=9 | 14..=29 | 34..=46 | 53 | 54 | 57 | 63 | 64 | 72..=126 | 128..=183 | 185..=189 => {
+            Some(64)
+        }
         10..=13 | 30..=33 | 47..=52 | 55 | 56 | 58..=62 | 65..=71 | 127 => Some(1),
+        184 => Some(16),
         _ => None,
     }
 }
@@ -80,7 +83,7 @@ fn items_locations_item_tables_match_the_go_source_for_every_id() {
     assert_eq!(ITEM_ID_MAX, domain::items::ITEM_ID_MAX);
     assert_eq!(item_stack_limit(ITEM_ID_MAX), None);
     assert_eq!(item_stack_limit(ITEM_ID_MAX + 1), None);
-    assert_eq!(registered_items().count(), 139);
+    assert_eq!(registered_items().count(), 189);
     assert!(registered_items().all(|item| item_stack_limit(item).is_some()));
 }
 
@@ -120,6 +123,18 @@ fn items_locations_wood_species_fuels_and_item_predicates() {
     }
     assert!(!is_furnace_fuel(domain::items::ITEM_MELON_SLICE));
     assert!(!is_furnace_fuel(domain::items::ITEM_DANDELION));
+    assert_eq!(fuel_burn_ticks(domain::items::ITEM_BOOKSHELF), Some(300));
+    assert_eq!(fuel_burn_ticks(domain::items::ITEM_BARREL), Some(300));
+    assert_eq!(fuel_burn_ticks(domain::items::ITEM_COMPOSTER), Some(300));
+    assert_eq!(fuel_burn_ticks(domain::items::ITEM_OAK_SIGN), Some(200));
+    assert_eq!(item_stack_limit(domain::items::ITEM_OAK_SIGN), Some(16));
+    for color in DyeColor::ALL {
+        assert!(is_wool(color.wool_item()));
+        assert!(!is_bed(color.wool_item()));
+        assert!(is_bed(color.bed_item()));
+        assert!(!is_wool(color.bed_item()));
+        assert_eq!(fuel_burn_ticks(color.wool_item()), Some(100));
+    }
 }
 
 #[test]

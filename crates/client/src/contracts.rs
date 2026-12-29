@@ -361,6 +361,7 @@ impl StepReport {
 
 mod family;
 mod preparation;
+mod survival_labels;
 mod transport;
 pub use family::*;
 pub use preparation::*;
