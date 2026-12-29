@@ -1,5 +1,6 @@
 use super::super::crops::environment_plant_outputs;
 use super::*;
+use domain::blocks::{BlockState, state_of};
 use storage::ItemStack;
 
 fn fluid_wash_outputs(
@@ -80,6 +81,7 @@ pub fn update(
                     let next_block = world::water_state_to_block(next_state);
                     let observed = ctx.read().observation(dimension, pos);
                     if let Some(obs) = observed
+                        && !state_of(obs.block).is_some_and(BlockState::is_waterlogged)
                         && obs.block != next_block
                     {
                         let write = BlockWrite::try_new(obs, next_block).map_err(|_| REFUSAL)?;
@@ -93,17 +95,35 @@ pub fn update(
                     if !schedule.in_scope(dimension, target) {
                         continue;
                     }
-                    let next_block = world::water_state_to_block(spread.state);
                     let Some(observed) = ctx.read().observation(dimension, target) else {
                         continue;
                     };
+                    let observed_state = state_of(observed.block);
+                    if observed_state.is_some_and(BlockState::is_waterlogged) {
+                        continue;
+                    }
+                    let (next_block, waterlogged_target) =
+                        if let Some(state) = observed_state.filter(|st| st.can_waterlog()) {
+                            if !spread.state.is_source() {
+                                continue;
+                            }
+                            let Some(waterlogged) = state.with_waterlogged(true) else {
+                                continue;
+                            };
+                            (waterlogged.id(), true)
+                        } else {
+                            (world::water_state_to_block(spread.state), false)
+                        };
                     if observed.block == next_block {
                         continue;
                     }
                     let write = BlockWrite::try_new(observed, next_block).map_err(|_| REFUSAL)?;
-                    if let Some(stacks) =
+                    let wash_stacks = if waterlogged_target {
+                        None
+                    } else {
                         fluid_wash_outputs(environment.seed, now, dimension, target, observed.block)
-                    {
+                    };
+                    if let Some(stacks) = wash_stacks {
                         let drops = DropBatch::try_new(
                             DropSource::System {
                                 rule: SystemRule::Fluid,

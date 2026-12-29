@@ -5,6 +5,8 @@ use crate::core::contracts::{
     RuleTunablesParts, ServerLimits, TickBudget,
 };
 use crate::core::state::AuthorityState;
+use domain::blocks::WATER_SOURCE;
+use domain::items::{ITEM_EMPTY_BUCKET, ITEM_WATER_BUCKET};
 use domain::{
     ChunkPos, CommandEnvelope, CommandEnvelopeParts, Dimension, FiniteVec3, MotionState,
     MotionStateParts, SurvivalState, SurvivalStateParts, Weather,

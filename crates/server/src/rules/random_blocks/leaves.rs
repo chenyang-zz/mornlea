@@ -1,4 +1,4 @@
-use domain::blocks::{AIR, state_of};
+use domain::blocks::{AIR, WATER_SOURCE, state_of};
 use domain::{Dimension, FiniteVec3};
 use storage::ItemStack;
 
@@ -31,9 +31,14 @@ pub(super) fn settle_leaf_decay(
     let Some(species) = state.block().wood_species() else {
         return LeafDecay::NotDecaying;
     };
+    let replacement = if state.is_waterlogged() {
+        WATER_SOURCE
+    } else {
+        AIR
+    };
     let pos = old.pos;
     if crate::rules::harvest::leaf_sapling(env.seed, u32::from(dim.get()), pos) {
-        let Ok(clear) = BlockWrite::try_new(old, AIR) else {
+        let Ok(clear) = BlockWrite::try_new(old, replacement) else {
             return LeafDecay::Deferred;
         };
         let drops = DropBatch {
@@ -66,7 +71,7 @@ pub(super) fn settle_leaf_decay(
             LeafDecay::Deferred
         };
     }
-    if super::write(ctx, old, AIR) {
+    if super::write(ctx, old, replacement) {
         LeafDecay::Decayed
     } else {
         LeafDecay::Deferred

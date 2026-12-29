@@ -127,6 +127,17 @@ pub(super) fn resolve_chest_writes(
     let mut chest_type = ChestType::Single;
     let mut partner_write: Option<BlockWrite> = None;
 
+    let partner_chest = |obs: BlockObservation, chest_facing, partner_type| {
+        let partner_waterlogged = state_of(obs.block).is_some_and(BlockState::is_waterlogged);
+        placement::placement_write(
+            obs,
+            BlockState::chest(chest_facing, partner_type)
+                .with_waterlogged(partner_waterlogged)
+                .expect("waterloggable chest")
+                .id(),
+        )
+    };
+
     if sneaking {
         if let Some(click_dir) = horizontal_face_dir(hit_face) {
             let dir_to_partner = click_dir.opposite();
@@ -141,9 +152,10 @@ pub(super) fn resolve_chest_writes(
                 } else {
                     ChestType::Left
                 };
-                partner_write = Some(placement::placement_write(
+                partner_write = Some(partner_chest(
                     partner_obs,
-                    BlockState::chest(chest_facing, chest_type.opposite()).id(),
+                    chest_facing,
+                    chest_type.opposite(),
                 )?);
             }
         }
@@ -152,25 +164,22 @@ pub(super) fn resolve_chest_writes(
         && partner_facing == chest_facing
     {
         chest_type = ChestType::Left;
-        partner_write = Some(placement::placement_write(
-            partner_obs,
-            BlockState::chest(chest_facing, ChestType::Right).id(),
-        )?);
+        partner_write = Some(partner_chest(partner_obs, chest_facing, ChestType::Right)?);
     } else if let Some((partner_obs, partner_facing)) =
         candidate_partner(view, dim, target, chest_facing.counter_clockwise())
         && partner_facing == chest_facing
     {
         chest_type = ChestType::Right;
-        partner_write = Some(placement::placement_write(
-            partner_obs,
-            BlockState::chest(chest_facing, ChestType::Left).id(),
-        )?);
+        partner_write = Some(partner_chest(partner_obs, chest_facing, ChestType::Left)?);
     }
 
     let mut writes = Vec::with_capacity(if partner_write.is_some() { 2 } else { 1 });
     writes.push(placement::placement_write(
         target_observed,
-        BlockState::chest(chest_facing, chest_type).id(),
+        BlockState::chest(chest_facing, chest_type)
+            .with_waterlogged(target_observed.block == WATER_SOURCE)
+            .expect("waterloggable chest")
+            .id(),
     )?);
     if let Some(partner) = partner_write {
         writes.push(partner);
