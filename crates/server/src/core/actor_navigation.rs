@@ -41,7 +41,7 @@ const fn build_world_path_types() -> [PathType; BLOCK_ID_MAX as usize] {
             } else {
                 match block {
                     BlockId::Water => PathType::Water,
-                    BlockId::LavaSource => PathType::Lava,
+                    BlockId::Lava | BlockId::Fire => PathType::Lava,
                     BlockId::Door => match (state.door_half(), state.open()) {
                         (Some(DoorHalf::Upper), _) => PathType::DoorUpper,
                         (Some(DoorHalf::Lower), Some(false)) => PathType::DoorWoodClosed,
@@ -278,6 +278,14 @@ mod tests {
         let table = world_path_table();
         assert_eq!(table.path_type(LAVA_SOURCE), PathType::Lava);
         assert!(!table.is_passable(LAVA_SOURCE));
+        for hazard in [
+            domain::blocks::LAVA_FALLING,
+            domain::blocks::LAVA_LEVEL_7,
+            domain::blocks::FIRE,
+        ] {
+            assert_eq!(table.path_type(hazard), PathType::Lava);
+            assert!(!table.is_passable(hazard));
+        }
     }
 
     #[test]

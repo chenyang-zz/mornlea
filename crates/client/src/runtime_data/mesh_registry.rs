@@ -1,8 +1,8 @@
 use std::sync::{Arc, OnceLock};
 
 use domain::blocks::{
-    AIR, Axis, BARRIER, BLOCK_ID_MAX, BedPart, BlockId, BlockState, HorizontalFacing, LAVA_SOURCE,
-    PlantHalf, TorchMount, block_id, state_of,
+    AIR, Axis, BARRIER, BLOCK_ID_MAX, BedPart, BlockId, BlockState, HorizontalFacing, PlantHalf,
+    TorchMount, block_id, state_of,
 };
 use engine::native::contracts::{MeshModel, MeshRegistry, MeshRegistryEntry};
 
@@ -114,7 +114,7 @@ const fn block_material(id: u16) -> [u16; 6] {
         BlockId::ShortGrass => [68; 6],
         BlockId::SnowLayer => [163, 163, 163, 162, 163, 163],
         BlockId::Sapling => [164; 6],
-        BlockId::LavaSource => [181; 6],
+        BlockId::Lava => [181; 6],
         BlockId::Deepslate => [183, 183, 182, 182, 183, 183],
         BlockId::CobbledDeepslate => [184; 6],
         BlockId::CopperOre => [185; 6],
@@ -191,6 +191,14 @@ const fn block_material(id: u16) -> [u16; 6] {
         BlockId::GlassPane => [13; 6],
         BlockId::IronBars => [249; 6],
         BlockId::WhiteCarpet => [22; 6],
+        BlockId::Obsidian => [250; 6],
+        BlockId::Basalt => match state.axis() {
+            Some(axis) => log_faces(axis, 251, 252),
+            None => unreachable!(),
+        },
+        BlockId::SoulSoil => [253; 6],
+        BlockId::BlueIce => [254; 6],
+        BlockId::Fire => [255; 6],
     }
 }
 
@@ -227,7 +235,10 @@ const fn fluid_height_raw(id: u16) -> u8 {
             Some(level) => 14 - level,
             None => unreachable!(),
         },
-        BlockId::LavaSource => 14,
+        BlockId::Lava => match state.lava_level() {
+            Some(level) => 14 - level,
+            None => unreachable!(),
+        },
         _ => 0,
     }
 }
@@ -270,10 +281,11 @@ const fn face_visible(id: u16, adjacent: u16) -> bool {
         | BlockId::Fern
         | BlockId::TallGrass
         | BlockId::LargeFern
-        | BlockId::SugarCane => false,
+        | BlockId::SugarCane
+        | BlockId::Fire => false,
         BlockId::Water => !world::is_block_opaque(adjacent) && !world::is_water(adjacent),
         BlockId::Glass | BlockId::Torch | BlockId::SnowLayer => adjacent == AIR,
-        BlockId::LavaSource => adjacent != LAVA_SOURCE && !world::is_block_opaque(adjacent),
+        BlockId::Lava => !world::is_lava(adjacent) && !world::is_block_opaque(adjacent),
         BlockId::Cactus => {
             !matches!(block_id(adjacent), Some(BlockId::Cactus))
                 && !world::is_block_opaque(adjacent)

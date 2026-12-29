@@ -11,7 +11,7 @@ pub const fn block_emission(block: u16) -> u8 {
         return 0;
     };
     match state.block() {
-        BlockId::LightBlock | BlockId::LavaSource => 15,
+        BlockId::LightBlock | BlockId::Lava | BlockId::Fire => 15,
         BlockId::Torch => 14,
         BlockId::Furnace => match state.lit() {
             Some(true) => 13,
@@ -45,7 +45,8 @@ pub const fn is_block_opaque(block: u16) -> bool {
         BlockId::Air
             | BlockId::Glass
             | BlockId::Water
-            | BlockId::LavaSource
+            | BlockId::Lava
+            | BlockId::Fire
             | BlockId::Wheat
             | BlockId::Potato
             | BlockId::Carrot
@@ -65,7 +66,7 @@ pub const fn blocks_direct_sky(block: u16) -> bool {
     is_block_opaque(block)
         || is_water(block)
         || match block_id(block) {
-            Some(id) => id.is_leaves() || matches!(id, BlockId::LavaSource),
+            Some(id) => id.is_leaves() || matches!(id, BlockId::Lava),
             None => false,
         }
 }
@@ -105,7 +106,8 @@ pub fn is_monster_spawn_surface(block: u16) -> bool {
                         | BlockId::Barrier
                         | BlockId::Glass
                         | BlockId::Water
-                        | BlockId::LavaSource
+                        | BlockId::Lava
+                        | BlockId::Fire
                 )
     ) && is_face_sturdy(block, SupportFace::Up, SupportType::Full)
 }
@@ -115,9 +117,12 @@ pub const fn is_animal_spawn_surface(block: u16) -> bool {
     matches!(block_id(block), Some(BlockId::Grass))
 }
 
-/// Reports whether a block cell provides empty, non-fluid clearance for mob spawning.
+/// Reports whether a block cell provides empty, non-fluid, non-fire clearance for mob spawning.
 pub const fn is_valid_mob_spawn_clearance(block: u16) -> bool {
-    is_empty_collision_block(block) && !is_water(block) && !is_lava(block)
+    is_empty_collision_block(block)
+        && !is_water(block)
+        && !is_lava(block)
+        && !matches!(block_id(block), Some(BlockId::Fire))
 }
 
 /// Horizon `Monster.isDarkEnoughToSpawn` (`mobs/spawn_rules.rs:264-282`) with

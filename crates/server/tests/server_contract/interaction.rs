@@ -29,19 +29,8 @@ fn observe(ctx: &mut TickContext<'_>, dimension: Dimension, pos: BlockPos, block
 fn literal_source_target_matrix_keeps_plants_glass_and_doors() {
     let mut authority = authority();
     let ctx = TickContext::harness(&mut authority, TickBudget::full());
-    let non_targets = [
-        0,
-        27,
-        28,
-        29,
-        30,
-        31,
-        32,
-        33,
-        34,
-        domain::blocks::LAVA_SOURCE,
-    ];
     for block in (0..domain::blocks::BLOCK_ID_MAX).chain([u16::MAX]) {
+        let non_target = block == domain::blocks::AIR || domain::mining::is_fluid(block);
         assert_eq!(
             target_block(
                 &ctx.read(),
@@ -49,7 +38,7 @@ fn literal_source_target_matrix_keeps_plants_glass_and_doors() {
                 BlockPos::new(0, 65, 0),
                 block
             ),
-            !non_targets.contains(&block),
+            !non_target,
             "block {block}"
         );
     }

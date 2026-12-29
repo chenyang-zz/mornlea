@@ -3,7 +3,8 @@
   "category": "item-table",
   "fields": {
     "item": 127,
-    "registered": false,
-    "smelting_product": false
+    "registered": true,
+    "smelting_product": false,
+    "stack_limit": 1
   }
 }

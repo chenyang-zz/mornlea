@@ -117,7 +117,7 @@ pub(crate) fn block_tint_rgb(material: u16) -> [f32; 3] {
         Some(BlockId::Melon) => [0.44, 0.63, 0.21],
         Some(BlockId::SnowBlock | BlockId::SnowLayer) => [0.91, 0.94, 0.98],
         Some(BlockId::Water) => [0.20, 0.46, 0.76],
-        Some(BlockId::LavaSource) => [0.92, 0.36, 0.08],
+        Some(BlockId::Lava) => [0.92, 0.36, 0.08],
         Some(BlockId::Brick | BlockId::RoofTile) => [0.64, 0.33, 0.28],
         Some(BlockId::WhiteWool) => [0.90, 0.90, 0.88],
         Some(BlockId::Glass) => [0.76, 0.88, 0.92],
@@ -142,6 +142,11 @@ pub(crate) fn block_tint_rgb(material: u16) -> [f32; 3] {
         Some(BlockId::GlassPane) => [0.76, 0.88, 0.92],
         Some(BlockId::IronBars) => [0.52, 0.55, 0.60],
         Some(BlockId::WhiteCarpet) => [0.90, 0.90, 0.88],
+        Some(BlockId::Obsidian) => [0.14, 0.10, 0.22],
+        Some(BlockId::Basalt) => [0.32, 0.33, 0.36],
+        Some(BlockId::SoulSoil) => [0.36, 0.28, 0.23],
+        Some(BlockId::BlueIce) => [0.46, 0.72, 0.96],
+        Some(BlockId::Fire) => [0.98, 0.56, 0.14],
         Some(BlockId::Air | BlockId::Barrier) | None => {
             let hash = u32::from(material)
                 .wrapping_mul(2_654_435_761)

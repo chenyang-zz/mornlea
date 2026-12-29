@@ -9,22 +9,23 @@ use engine::native::{collision::NativeCollision, mesh::NativeMesh};
 fn mesh_registry_matches_world_optics_and_visibility_rules() {
     use domain::blocks::{
         ACACIA_LEAVES, ACACIA_LOG, ACACIA_PLANKS, ACACIA_SAPLING, AIR, ALLIUM, AZURE_BLUET, Axis,
-        BARRIER, BED_FOOT_SOUTH, BED_HEAD_EAST, BIRCH_LEAVES, BIRCH_LOG, BIRCH_PLANKS,
-        BIRCH_SAPLING, BLUE_ORCHID, BROWN_MUSHROOM, BlockId, BlockState, CACTUS, CORNFLOWER,
-        ChestType, DANDELION, DOOR_LOWER_FIRST, DOOR_UPPER, DoorHalf, DoorHinge, FARMLAND_DRY,
-        FARMLAND_WET, FERN, GLASS, GRASS, HorizontalFacing, JUNGLE_LEAVES, JUNGLE_LOG,
-        JUNGLE_PLANKS, JUNGLE_SAPLING, LARGE_FERN_LOWER, LARGE_FERN_UPPER, LAVA_SOURCE,
-        LILY_OF_THE_VALLEY, MELON, OAK_LOG, OXEYE_DAISY, POPPY, PUMPKIN, RED_MUSHROOM, SAPLING,
-        SHORT_GRASS, SNOW_BLOCK, SNOW_LAYER_1, SNOW_LAYER_4, SPRUCE_LEAVES, SPRUCE_LOG,
-        SPRUCE_PLANKS, SPRUCE_SAPLING, STONE, SUGAR_CANE, SlabType, TALL_GRASS_LOWER,
-        TALL_GRASS_UPPER, TORCH_STANDING, TORCH_WALL_NEG_Z, WATER_LEVEL_7, WATER_SOURCE,
-        WATERLOGGED_FIRST, WORKBENCH, WoodSpecies, block_id, state_of,
+        BARRIER, BASALT, BED_FOOT_SOUTH, BED_HEAD_EAST, BIRCH_LEAVES, BIRCH_LOG, BIRCH_PLANKS,
+        BIRCH_SAPLING, BLUE_ICE, BLUE_ORCHID, BROWN_MUSHROOM, BlockId, BlockState, CACTUS,
+        CORNFLOWER, ChestType, DANDELION, DOOR_LOWER_FIRST, DOOR_UPPER, DoorHalf, DoorHinge,
+        FARMLAND_DRY, FARMLAND_WET, FERN, FIRE, GLASS, GRASS, HorizontalFacing, JUNGLE_LEAVES,
+        JUNGLE_LOG, JUNGLE_PLANKS, JUNGLE_SAPLING, LARGE_FERN_LOWER, LARGE_FERN_UPPER,
+        LAVA_FALLING, LAVA_LEVEL_7, LAVA_SOURCE, LILY_OF_THE_VALLEY, MELON, OAK_LOG, OBSIDIAN,
+        OXEYE_DAISY, POPPY, PUMPKIN, RED_MUSHROOM, SAPLING, SHORT_GRASS, SNOW_BLOCK, SNOW_LAYER_1,
+        SNOW_LAYER_4, SOUL_SOIL, SPRUCE_LEAVES, SPRUCE_LOG, SPRUCE_PLANKS, SPRUCE_SAPLING, STONE,
+        SUGAR_CANE, SlabType, TALL_GRASS_LOWER, TALL_GRASS_UPPER, TORCH_STANDING, TORCH_WALL_NEG_Z,
+        WATER_LEVEL_7, WATER_SOURCE, WATERLOGGED_END, WATERLOGGED_FIRST, WORKBENCH, WoodSpecies,
+        block_id, state_of,
     };
     use engine::native::contracts::MeshModel;
 
     const WORDS_PER_ROW: usize = (BLOCK_ID_MAX as usize).div_ceil(64);
-    assert_eq!(BLOCK_ID_MAX, 1015);
-    assert_eq!(WORDS_PER_ROW, 16);
+    assert_eq!(BLOCK_ID_MAX, 1029);
+    assert_eq!(WORDS_PER_ROW, 17);
 
     let registry = mesh_registry().unwrap();
     assert_eq!(registry.entries().len(), usize::from(BLOCK_ID_MAX));
@@ -44,7 +45,11 @@ fn mesh_registry_matches_world_optics_and_visibility_rules() {
         let waterlogged = state.is_waterlogged();
         assert_eq!(entry.id, id);
         assert_eq!(registry.is_waterlogged(id), waterlogged, "wl {id}");
-        assert_eq!(waterlogged, id >= WATERLOGGED_FIRST, "wl range {id}");
+        assert_eq!(
+            waterlogged,
+            (WATERLOGGED_FIRST..WATERLOGGED_END).contains(&id),
+            "wl range {id}"
+        );
         assert_eq!(entry.opaque, world::is_block_opaque(id), "opaque {id}");
         assert_eq!(entry.emission, world::block_emission(id), "emission {id}");
         assert_eq!(
@@ -62,6 +67,7 @@ fn mesh_registry_matches_world_optics_and_visibility_rules() {
             match id {
                 WATER_SOURCE..=WATER_LEVEL_7 => 14 - (id - WATER_SOURCE) as u8,
                 LAVA_SOURCE => 14,
+                LAVA_FALLING..=LAVA_LEVEL_7 => 14 - (id - LAVA_FALLING + 1) as u8,
                 _ => 0,
             }
         };
@@ -153,6 +159,40 @@ fn mesh_registry_matches_world_optics_and_visibility_rules() {
     assert!(!lava.opaque);
     assert_eq!(lava.light_attenuation, 0);
     assert_eq!(lava.material, [181; 6]);
+    for id in LAVA_FALLING..=LAVA_LEVEL_7 {
+        let flowing = registry.entry(id).unwrap();
+        assert_eq!(flowing.emission, 15, "flowing lava {id}");
+        assert_eq!(flowing.fluid_height, 14 - (id - LAVA_FALLING + 1) as u8);
+        assert!(!flowing.opaque);
+        assert_eq!(flowing.light_attenuation, 0);
+        assert_eq!(flowing.material, [181; 6]);
+    }
+    assert_eq!(registry.entry(OBSIDIAN).unwrap().material, [250; 6]);
+    assert_eq!(
+        registry.entry(BASALT).unwrap().material,
+        [251, 251, 252, 252, 251, 251]
+    );
+    assert_eq!(
+        registry
+            .entry(BlockState::basalt(Axis::X).id())
+            .unwrap()
+            .material,
+        [252, 252, 251, 251, 251, 251]
+    );
+    assert_eq!(
+        registry
+            .entry(BlockState::basalt(Axis::Z).id())
+            .unwrap()
+            .material,
+        [251, 251, 251, 251, 252, 252]
+    );
+    assert_eq!(registry.entry(SOUL_SOIL).unwrap().material, [253; 6]);
+    assert_eq!(registry.entry(BLUE_ICE).unwrap().material, [254; 6]);
+    let fire = registry.entry(FIRE).unwrap();
+    assert_eq!(fire.emission, 15);
+    assert!(!fire.opaque);
+    assert_eq!(fire.light_attenuation, 0);
+    assert_eq!(fire.material, [255; 6]);
     assert_eq!(
         registry.entry(domain::blocks::DEEPSLATE).unwrap().material,
         [183, 183, 182, 182, 183, 183]
@@ -278,10 +318,11 @@ fn mesh_registry_matches_world_optics_and_visibility_rules() {
                     | BlockId::Fern
                     | BlockId::TallGrass
                     | BlockId::LargeFern
-                    | BlockId::SugarCane => false,
+                    | BlockId::SugarCane
+                    | BlockId::Fire => false,
                     BlockId::Water => !world::is_block_opaque(adj) && !world::is_water(adj),
                     BlockId::Glass | BlockId::Torch | BlockId::SnowLayer => adj == AIR,
-                    BlockId::LavaSource => adj != LAVA_SOURCE && !world::is_block_opaque(adj),
+                    BlockId::Lava => !world::is_lava(adj) && !world::is_block_opaque(adj),
                     BlockId::Cactus => {
                         block_id(adj) != Some(BlockId::Cactus) && !world::is_block_opaque(adj)
                     }
@@ -344,8 +385,15 @@ fn mesh_registry_matches_world_optics_and_visibility_rules() {
     assert!(bit(DOOR_LOWER_FIRST, DOOR_UPPER));
     assert!(bit(LAVA_SOURCE, AIR));
     assert!(!bit(LAVA_SOURCE, LAVA_SOURCE));
+    assert!(!bit(LAVA_SOURCE, LAVA_FALLING));
+    assert!(!bit(LAVA_FALLING, LAVA_SOURCE));
+    assert!(!bit(LAVA_FALLING, LAVA_LEVEL_7));
+    assert!(bit(LAVA_FALLING, AIR));
     assert!(!bit(LAVA_SOURCE, STONE));
     assert!(bit(LAVA_SOURCE, WATER_SOURCE));
+    assert!(!bit(FIRE, AIR));
+    assert!(bit(OBSIDIAN, AIR));
+    assert!(!bit(OBSIDIAN, BASALT));
 }
 
 #[test]
@@ -397,6 +445,13 @@ fn collision_shapes_preserve_loaded_empty_and_registered_bounds() {
         (domain::blocks::SUGAR_CANE, None),
         (domain::blocks::BROWN_MUSHROOM, None),
         (domain::blocks::BIRCH_SAPLING, None),
+        (domain::blocks::LAVA_FALLING, None),
+        (domain::blocks::LAVA_LEVEL_7, None),
+        (domain::blocks::FIRE, None),
+        (domain::blocks::OBSIDIAN, Some(CollisionBox::UNIT)),
+        (domain::blocks::BASALT, Some(CollisionBox::UNIT)),
+        (domain::blocks::SOUL_SOIL, Some(CollisionBox::UNIT)),
+        (domain::blocks::BLUE_ICE, Some(CollisionBox::UNIT)),
     ] {
         assert_eq!(block_collision_box(id).unwrap(), expected, "id {id}");
     }
@@ -735,6 +790,71 @@ fn native_mesh_lights_stone_under_a_torch_water_and_lit_furnace() {
 }
 
 #[test]
+fn native_mesh_emits_level_15_light_for_lava_levels_and_fire_cross_quads() {
+    use domain::blocks::{FIRE, LAVA_FALLING, LAVA_LEVEL_7, LAVA_SOURCE, STONE};
+
+    let registry = mesh_registry().unwrap();
+    let mut scratch = MeshScratch::try_new().unwrap();
+    let mut output = [MeshQuad::default(); 128];
+    let cell = |x: usize, y: usize, z: usize| 13 * 4096 + y * 256 + z * 16 + x;
+
+    for emitter in std::iter::once(LAVA_SOURCE)
+        .chain(LAVA_FALLING..=LAVA_LEVEL_7)
+        .chain(std::iter::once(FIRE))
+    {
+        let mut blocks = Box::new([0_u16; 110592]);
+        blocks[cell(8, 8, 8)] = emitter;
+        blocks[cell(8, 7, 8)] = STONE;
+        blocks[cell(9, 7, 8)] = STONE;
+        let view = MeshView {
+            blocks: &blocks,
+            heights_present: &[false; 9],
+            heights: &[[0; 256]; 9],
+            section_origin_y: 0,
+            registry: &registry,
+        };
+        let n = NativeMesh.mesh(&view, &mut scratch, &mut output).unwrap();
+        let under_top = output[..n]
+            .iter()
+            .find(|q| q.face() == 3 && q.x() == 8 && q.y() == 7 && q.z() == 8)
+            .expect("stone top under emitter");
+        assert_eq!(under_top.light(), 0x0f, "direct light from {emitter}");
+        let adjacent_top = output[..n]
+            .iter()
+            .find(|q| q.face() == 3 && q.x() == 9 && q.y() == 7 && q.z() == 8)
+            .expect("adjacent air-topped stone");
+        assert_eq!(
+            adjacent_top.light(),
+            0x0e,
+            "adjacent air light from {emitter}"
+        );
+        if emitter == FIRE {
+            let fire_quads: Vec<_> = output[..n].iter().filter(|q| q.material() == 255).collect();
+            assert_eq!(fire_quads.len(), 4, "fire must emit 4 cross quads");
+            assert!(
+                fire_quads
+                    .iter()
+                    .all(|q| (q.face() == 6 || q.face() == 7) && q.light() == 0x0e),
+                "fire cross quads must sample level-14 air-above light: {fire_quads:?}"
+            );
+        } else {
+            let expected_height = if emitter == LAVA_SOURCE {
+                14
+            } else {
+                14 - (emitter - LAVA_FALLING + 1) as u8
+            };
+            let top = output[..n]
+                .iter()
+                .find(|q| q.face() == 3 && q.x() == 8 && q.y() == 8 && q.z() == 8)
+                .expect("lava top face");
+            assert_eq!(top.material(), 181);
+            assert_eq!(top.corners(), [expected_height; 4], "lava id {emitter}");
+            assert_eq!(top.light(), 0x0e, "lava air-above light for {emitter}");
+        }
+    }
+}
+
+#[test]
 fn seeded_world_inputs_preserve_dimension_fluid_and_water_identity() {
     for (dimension, expected) in [
         (
@@ -768,9 +888,14 @@ fn seeded_world_inputs_preserve_dimension_fluid_and_water_identity() {
     }
     for id in 0..=BLOCK_ID_MAX {
         let expected_water = (27..=34).contains(&id)
-            || (domain::blocks::WATERLOGGED_FIRST..BLOCK_ID_MAX).contains(&id);
+            || (domain::blocks::WATERLOGGED_FIRST..domain::blocks::WATERLOGGED_END).contains(&id);
         assert_eq!(world::is_water(id), expected_water, "is_water {id}");
-        assert_eq!(world::is_lava(id), id == domain::blocks::LAVA_SOURCE);
+        assert_eq!(
+            world::is_lava(id),
+            id == domain::blocks::LAVA_SOURCE
+                || (domain::blocks::LAVA_FALLING..=domain::blocks::LAVA_LEVEL_7).contains(&id),
+            "is_lava {id}"
+        );
     }
     assert!(!world::is_water(u16::MAX));
     assert!(Dimension::new(2).is_err());

@@ -1,7 +1,7 @@
 use domain::blocks::{
-    AIR, BLOCK_ID_MAX, BlockId, BlockState, COBBLESTONE, ChestType, Connect4, GLASS,
-    HorizontalFacing, LADDER, OAK_FENCE, OAK_PLANKS, SlabType, StairShape, VerticalHalf,
-    WATERLOGGED_FIRST, WHITE_CARPET, WallSide, state_of,
+    AIR, BlockId, BlockState, COBBLESTONE, ChestType, Connect4, GLASS, HorizontalFacing, LADDER,
+    OAK_FENCE, OAK_PLANKS, SlabType, StairShape, VerticalHalf, WATERLOGGED_END, WATERLOGGED_FIRST,
+    WHITE_CARPET, WallSide, state_of,
 };
 use engine::native::contracts::collision::CellBoxes;
 use engine::native::contracts::raycast::{RayBlockMode, RayBox, RayShape};
@@ -484,7 +484,7 @@ fn chest_geometry_sturdiness_and_waterlogged_sub_box_parity() {
     let (_, wall_sides) = compute_wall_state(|_| chest, AIR);
     assert_eq!(wall_sides, [WallSide::None; 4]);
 
-    for id in WATERLOGGED_FIRST..BLOCK_ID_MAX {
+    for id in WATERLOGGED_FIRST..WATERLOGGED_END {
         let state = state_of(id).expect("waterlogged state");
         let dry = state.with_waterlogged(false).expect("dry counterpart").id();
         assert_eq!(

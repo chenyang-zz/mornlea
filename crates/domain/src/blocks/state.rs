@@ -1,5 +1,3 @@
-//! Invariant-enforcing `BlockState` representation and property accessors.
-
 use super::arch::{Connect4, SlabType, StairShape, VerticalHalf, WallSide};
 use super::props::{
     Axis, BedPart, ChestType, DoorHalf, DoorHinge, HorizontalFacing, PlantHalf, TorchMount,
@@ -20,11 +18,12 @@ pub struct BlockState {
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash)]
 pub(super) enum BlockProps {
     None,
-    Log(Axis),
+    Axis(Axis),
     Furnace(HorizontalFacing, bool),
     Chest(HorizontalFacing, ChestType, bool),
     Leaves(u8, bool, bool),
     Water(u8),
+    Lava(u8),
     Farmland(u8),
     Crop(u8),
     Door(HorizontalFacing, DoorHalf, DoorHinge, bool),
@@ -49,9 +48,10 @@ impl BlockState {
             | BlockId::BirchLog
             | BlockId::SpruceLog
             | BlockId::JungleLog
-            | BlockId::AcaciaLog => Self {
+            | BlockId::AcaciaLog
+            | BlockId::Basalt => Self {
                 block,
-                props: BlockProps::Log(Axis::Y),
+                props: BlockProps::Axis(Axis::Y),
             },
             BlockId::Furnace => Self::furnace(HorizontalFacing::North, false),
             BlockId::Chest => Self::chest(HorizontalFacing::North, ChestType::Single),
@@ -66,6 +66,10 @@ impl BlockState {
             BlockId::Water => Self {
                 block: BlockId::Water,
                 props: BlockProps::Water(0),
+            },
+            BlockId::Lava => Self {
+                block: BlockId::Lava,
+                props: BlockProps::Lava(0),
             },
             BlockId::Farmland => Self {
                 block: BlockId::Farmland,
@@ -138,7 +142,7 @@ impl BlockState {
     pub const fn wood_log(species: WoodSpecies, axis: Axis) -> Self {
         Self {
             block: species.log_block(),
-            props: BlockProps::Log(axis),
+            props: BlockProps::Axis(axis),
         }
     }
 
@@ -148,8 +152,15 @@ impl BlockState {
         }
         Some(Self {
             block,
-            props: BlockProps::Log(axis),
+            props: BlockProps::Axis(axis),
         })
+    }
+
+    pub const fn basalt(axis: Axis) -> Self {
+        Self {
+            block: BlockId::Basalt,
+            props: BlockProps::Axis(axis),
+        }
     }
 
     pub const fn furnace(facing: HorizontalFacing, lit: bool) -> Self {
@@ -197,6 +208,16 @@ impl BlockState {
         Some(Self {
             block: BlockId::Water,
             props: BlockProps::Water(level),
+        })
+    }
+
+    pub const fn lava(level: u8) -> Option<Self> {
+        if level > 7 {
+            return None;
+        }
+        Some(Self {
+            block: BlockId::Lava,
+            props: BlockProps::Lava(level),
         })
     }
 
@@ -334,7 +355,7 @@ impl BlockState {
 
     pub const fn axis(self) -> Option<Axis> {
         match self.props {
-            BlockProps::Log(axis) => Some(axis),
+            BlockProps::Axis(axis) => Some(axis),
             _ => None,
         }
     }
@@ -414,6 +435,20 @@ impl BlockState {
     pub const fn water_level(self) -> Option<u8> {
         match self.props {
             BlockProps::Water(level) => Some(level),
+            _ => None,
+        }
+    }
+
+    pub const fn lava_level(self) -> Option<u8> {
+        match self.props {
+            BlockProps::Lava(level) => Some(level),
+            _ => None,
+        }
+    }
+
+    pub const fn fluid_level(self) -> Option<u8> {
+        match self.props {
+            BlockProps::Water(level) | BlockProps::Lava(level) => Some(level),
             _ => None,
         }
     }

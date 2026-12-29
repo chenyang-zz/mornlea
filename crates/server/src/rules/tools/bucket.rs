@@ -1,5 +1,5 @@
-use domain::blocks::{AIR, BlockState, WATER_FALLING, WATER_LEVEL_7, WATER_SOURCE, state_of};
-use domain::items::{ITEM_EMPTY_BUCKET, ITEM_WATER_BUCKET};
+use domain::blocks::{AIR, BlockState, FIRE, LAVA_SOURCE, WATER_SOURCE, state_of};
+use domain::items::{ITEM_EMPTY_BUCKET, ITEM_LAVA_BUCKET, ITEM_WATER_BUCKET};
 use domain::{Dimension, RejectReason};
 use storage::ItemStack;
 
@@ -16,17 +16,24 @@ fn dry_waterlogged_id(block: u16) -> Option<u16> {
     state.with_waterlogged(true).map(BlockState::id)
 }
 
+fn is_bucket_replaceable(block: u16) -> bool {
+    block == AIR || block == FIRE || (world::is_fluid(block) && !world::is_fluid_source(block))
+}
+
 pub(super) fn collect_water(
     hit: RayHit,
     stack: ItemStack,
 ) -> Result<(Vec<BlockWrite>, ItemStack), ToolFailure> {
-    let replacement = if hit.observed.block == WATER_SOURCE {
-        AIR
+    let (replacement, filled_item) = if hit.observed.block == WATER_SOURCE {
+        (AIR, ITEM_WATER_BUCKET)
+    } else if hit.observed.block == LAVA_SOURCE {
+        (AIR, ITEM_LAVA_BUCKET)
     } else if let Some(state) = state_of(hit.observed.block).filter(|st| st.is_waterlogged()) {
-        state
+        let dry = state
             .with_waterlogged(false)
             .ok_or_else(|| trusted("waterlogged drain"))?
-            .id()
+            .id();
+        (dry, ITEM_WATER_BUCKET)
     } else {
         return Err(ToolFailure::Refused(RejectReason::NotFluidSource));
     };
@@ -38,7 +45,7 @@ pub(super) fn collect_water(
     Ok((
         vec![write],
         ItemStack {
-            item: ITEM_WATER_BUCKET,
+            item: filled_item,
             count: 1,
             durability: 0,
         },
@@ -54,25 +61,32 @@ pub(super) fn place_water(
     if hit.inside {
         return Err(ToolFailure::Refused(RejectReason::Occupied));
     }
-    let (target_obs, replacement) = if let Some(waterlogged) =
-        dry_waterlogged_id(hit.observed.block)
-    {
-        (hit.observed, waterlogged)
-    } else {
-        let target = adjacent(hit.observed.pos, hit.face)?;
-        let observed = view
-            .observation(dimension, target)
-            .ok_or(ToolFailure::Refused(RejectReason::ChunkNotReady))?;
-        if let Some(waterlogged) = dry_waterlogged_id(observed.block) {
-            (observed, waterlogged)
-        } else if observed.block == AIR || (WATER_FALLING..=WATER_LEVEL_7).contains(&observed.block)
-        {
-            (observed, WATER_SOURCE)
+    let is_lava_bucket = stack.item == ITEM_LAVA_BUCKET && stack.count == 1;
+    let is_water_bucket = stack.item == ITEM_WATER_BUCKET && stack.count == 1;
+    let (target_obs, replacement) =
+        if !is_lava_bucket && let Some(waterlogged) = dry_waterlogged_id(hit.observed.block) {
+            (hit.observed, waterlogged)
         } else {
-            return Err(ToolFailure::Refused(RejectReason::Occupied));
-        }
-    };
-    if stack.item != ITEM_WATER_BUCKET || stack.count != 1 {
+            let target = adjacent(hit.observed.pos, hit.face)?;
+            let observed = view
+                .observation(dimension, target)
+                .ok_or(ToolFailure::Refused(RejectReason::ChunkNotReady))?;
+            if !is_lava_bucket && let Some(waterlogged) = dry_waterlogged_id(observed.block) {
+                (observed, waterlogged)
+            } else if is_bucket_replaceable(observed.block) {
+                (
+                    observed,
+                    if is_lava_bucket {
+                        LAVA_SOURCE
+                    } else {
+                        WATER_SOURCE
+                    },
+                )
+            } else {
+                return Err(ToolFailure::Refused(RejectReason::Occupied));
+            }
+        };
+    if !is_water_bucket && !is_lava_bucket {
         return Err(ToolFailure::Refused(RejectReason::BucketMismatch));
     }
     let write =

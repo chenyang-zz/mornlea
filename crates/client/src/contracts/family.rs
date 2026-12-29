@@ -280,6 +280,12 @@ pub fn registered_label(block: u16) -> Option<&'static str> {
         BlockId::GlassPane => "玻璃板",
         BlockId::IronBars => "铁栏杆",
         BlockId::WhiteCarpet => "白色地毯",
+        BlockId::Lava => "岩浆",
+        BlockId::Obsidian => "黑曜石",
+        BlockId::Basalt => "玄武岩",
+        BlockId::SoulSoil => "灵魂土",
+        BlockId::BlueIce => "蓝冰",
+        BlockId::Fire => "火焰",
         _ => return None,
     })
 }

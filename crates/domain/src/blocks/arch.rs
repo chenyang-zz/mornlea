@@ -2,6 +2,38 @@ use super::props::HorizontalFacing;
 use super::state::{BlockProps, BlockState};
 use super::types::BlockId;
 
+impl BlockId {
+    pub const fn is_arch_block(self) -> bool {
+        matches!(
+            self,
+            Self::OakStairs
+                | Self::CobblestoneStairs
+                | Self::OakSlab
+                | Self::CobblestoneSlab
+                | Self::OakFence
+                | Self::OakFenceGate
+                | Self::OakTrapdoor
+                | Self::Ladder
+                | Self::CobblestoneWall
+                | Self::GlassPane
+                | Self::IronBars
+                | Self::WhiteCarpet
+        )
+    }
+
+    pub const fn is_stairs(self) -> bool {
+        matches!(self, Self::OakStairs | Self::CobblestoneStairs)
+    }
+
+    pub const fn is_slab(self) -> bool {
+        matches!(self, Self::OakSlab | Self::CobblestoneSlab)
+    }
+
+    pub const fn is_pane_or_bars(self) -> bool {
+        matches!(self, Self::GlassPane | Self::IronBars)
+    }
+}
+
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, Ord, PartialOrd)]
 pub enum VerticalHalf {
     Bottom,

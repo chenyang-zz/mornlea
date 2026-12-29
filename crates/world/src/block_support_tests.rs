@@ -1,9 +1,10 @@
 use super::*;
 use crate::ray_shapes::door_box;
 use domain::blocks::{
-    AIR, Axis, BLOCK_ID_MAX, BlockState, CACTUS, ChestType, DANDELION, DIRT, DoorHalf,
-    FARMLAND_DRY, GLASS, GRASS, LAVA_SOURCE, LEAVES, MELON, PUMPKIN, SAND, SHORT_GRASS, STONE,
-    SUGAR_CANE, SlabType, TORCH_STANDING, WATER_FALLING, WATER_SOURCE, WATERLOGGED_FIRST,
+    AIR, Axis, BASALT, BLOCK_ID_MAX, BLUE_ICE, BlockState, CACTUS, ChestType, DANDELION, DIRT,
+    DoorHalf, FARMLAND_DRY, FIRE, GLASS, GRASS, LAVA_FALLING, LAVA_LEVEL_7, LAVA_SOURCE, LEAVES,
+    MELON, OAK_PLANKS, OBSIDIAN, PUMPKIN, SAND, SHORT_GRASS, SOUL_SOIL, STONE, SUGAR_CANE,
+    SlabType, TORCH_STANDING, WATER_FALLING, WATER_SOURCE, WATERLOGGED_END, WATERLOGGED_FIRST,
     WoodSpecies,
 };
 
@@ -52,7 +53,8 @@ fn face_sturdiness_covers_all_registered_blocks_and_unregistered_sentinel() {
                     Some(
                         BlockId::Air
                         | BlockId::Water
-                        | BlockId::LavaSource
+                        | BlockId::Lava
+                        | BlockId::Fire
                         | BlockId::Wheat
                         | BlockId::Potato
                         | BlockId::Carrot
@@ -292,6 +294,7 @@ fn torch_attachment_and_survival_predicates_match_table() {
                 block,
                 BlockId::Air
                     | BlockId::Water
+                    | BlockId::Fire
                     | BlockId::Wheat
                     | BlockId::Potato
                     | BlockId::Carrot
@@ -326,8 +329,9 @@ fn torch_attachment_and_survival_predicates_match_table() {
             }
             match st.block() {
                 BlockId::Water => !matches!(st.water_level(), Some(0)),
-                BlockId::LavaSource => false,
+                BlockId::Lava => false,
                 BlockId::Air
+                | BlockId::Fire
                 | BlockId::Barrier
                 | BlockId::Glass
                 | BlockId::Farmland
@@ -367,6 +371,7 @@ fn torch_attachment_and_survival_predicates_match_table() {
                     | BlockId::Carrot
                     | BlockId::SugarCane
                     | BlockId::Cactus
+                    | BlockId::Lava
             ) || block.is_sapling()
         }) || state.is_some_and(|s| {
             s.block().is_leaves() && s.leaf_distance() == Some(7) && s.persistent() == Some(false)
@@ -455,12 +460,33 @@ fn torch_attachment_and_survival_predicates_match_table() {
     assert!(!grass_survives_under(
         dry_slab.with_waterlogged(true).unwrap().id()
     ));
-    for id in WATERLOGGED_FIRST..BLOCK_ID_MAX {
+    for id in WATERLOGGED_FIRST..WATERLOGGED_END {
         assert!(!grass_survives_under(id), "waterlogged {id} kills grass");
     }
+    let wl_fence = BlockId::OakFence
+        .default_state()
+        .with_waterlogged(true)
+        .unwrap()
+        .id();
+    assert!(!supports_fire(AIR, [AIR, AIR, wl_fence, AIR, AIR, AIR]));
     assert!(!farmland_survives_under(LAVA_SOURCE));
+    assert!(!farmland_survives_under(LAVA_FALLING));
     assert!(!grass_survives_under(LAVA_SOURCE));
+    assert!(!grass_survives_under(LAVA_LEVEL_7));
+    assert!(grass_survives_under(FIRE));
+    assert!(is_core_random_tick_block(LAVA_SOURCE));
+    assert!(is_core_random_tick_block(LAVA_FALLING));
+    assert!(is_core_random_tick_block(LAVA_LEVEL_7));
     assert!(!is_core_random_tick_block(DIRT));
+    assert!(!is_core_random_tick_block(FIRE));
+    assert!(supports_fire(STONE, [AIR; 6]));
+    assert!(supports_fire(OBSIDIAN, [AIR; 6]));
+    assert!(supports_fire(BASALT, [AIR; 6]));
+    assert!(supports_fire(SOUL_SOIL, [AIR; 6]));
+    assert!(supports_fire(BLUE_ICE, [AIR; 6]));
+    assert!(supports_fire(AIR, [AIR, AIR, OAK_PLANKS, AIR, AIR, AIR]));
+    assert!(!supports_fire(AIR, [AIR; 6]));
+    assert!(!supports_fire(AIR, [STONE; 6]));
     assert!(is_face_sturdy(GLASS, SupportFace::Up, SupportType::Full));
     assert!(!is_face_sturdy(
         LEAVES,

@@ -120,7 +120,7 @@ pub fn query_crosshair_target(
             let pos = BlockPos::new(hit.hit.cell[0], hit.hit.cell[1], hit.hit.cell[2]);
             world
                 .block_at(dimension, pos)
-                .filter(|&id| ::world::is_water_source(id))
+                .filter(|&id| ::world::is_fluid_source(id))
                 .map(|_| pos)
         }
         Ok(None) | Err(RayError::World(())) | Err(RayError::Traversal(_)) => None,

@@ -248,7 +248,7 @@ mod tests {
                 PathType::Open
             } else if (WATER_SOURCE..=WATER_LEVEL_7).contains(&id) {
                 PathType::Water
-            } else if id == LAVA_SOURCE {
+            } else if world::is_lava(id) || domain::mining::is_fire(id) {
                 PathType::Lava
             } else if domain::mining::is_door(id) {
                 if state.open() == Some(false) {

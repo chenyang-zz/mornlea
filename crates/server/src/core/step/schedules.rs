@@ -3,12 +3,17 @@ use super::*;
 pub fn feed_fluid_schedule(
     schedule: &mut fluids::FluidSchedule,
     context: &TickContext<'_>,
-    due: u64,
+    now: u64,
+    base_delay: u64,
 ) {
     let view = context.read();
     for observed in context.changed_blocks() {
-        if world::is_water(observed.block) {
-            schedule.enqueue_fluid(observed.key, observed.pos, due);
+        let dim = observed.key.dimension;
+        if let Some((kind, due)) = fluids::fluid_schedule_for(dim, observed.block, now, base_delay)
+        {
+            schedule.enqueue_fluid_kind(observed.key, observed.pos, kind, due);
+        } else {
+            schedule.cancel_fluid(dim, observed.pos);
         }
         for (dx, dy, dz) in SIX_NEIGHBORS {
             let (Some(x), Some(y), Some(z)) = (
@@ -19,16 +24,16 @@ pub fn feed_fluid_schedule(
                 continue;
             };
             let neighbor = BlockPos::new(x, y, z);
-            if view
-                .block(observed.key.dimension, neighbor)
-                .is_some_and(world::is_water)
+            if let Some(block) = view.block(dim, neighbor)
+                && let Some((kind, due)) = fluids::fluid_schedule_for(dim, block, now, base_delay)
             {
-                schedule.enqueue_fluid(
+                schedule.enqueue_fluid_kind(
                     ChunkKey {
-                        dimension: observed.key.dimension,
+                        dimension: dim,
                         pos: ChunkPos::new(x >> 4, z >> 4),
                     },
                     neighbor,
+                    kind,
                     due,
                 );
             }

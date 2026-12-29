@@ -1,34 +1,60 @@
 use super::*;
-use crate::native::contracts::fluid::{FluidBlockInfo, FluidDirection, OCCLUDES_NONE, RawWater};
+use crate::native::contracts::fluid::{
+    FluidBlockInfo, FluidDirection, FluidKind, OCCLUDES_NONE, RawFluid,
+};
 
 const AIR: FluidBlockInfo = FluidBlockInfo {
-    can_hold_water: true,
+    can_hold_fluid: true,
     can_waterlog: false,
+    waterlogged_container: false,
     solid_support: false,
-    raw_water: RawWater::None,
+    raw_fluid: RawFluid::None,
     occludes_faces: OCCLUDES_NONE,
+    lava_catalyst: false,
 };
 const SOLID: FluidBlockInfo = FluidBlockInfo::SEALED;
-const SOURCE: FluidBlockInfo = FluidBlockInfo {
-    can_hold_water: false,
-    can_waterlog: false,
-    solid_support: false,
-    raw_water: RawWater::Source,
-    occludes_faces: OCCLUDES_NONE,
+const CATALYST: FluidBlockInfo = FluidBlockInfo {
+    lava_catalyst: true,
+    ..FluidBlockInfo::SEALED
 };
-const FLOWING: FluidBlockInfo = FluidBlockInfo {
-    can_hold_water: true,
+const WATER_SOURCE: FluidBlockInfo = FluidBlockInfo {
+    can_hold_fluid: false,
     can_waterlog: false,
+    waterlogged_container: false,
     solid_support: false,
-    raw_water: RawWater::Flowing(5),
+    raw_fluid: RawFluid::Source(FluidKind::Water),
     occludes_faces: OCCLUDES_NONE,
+    lava_catalyst: false,
+};
+const WATER_FLOWING: FluidBlockInfo = FluidBlockInfo {
+    can_hold_fluid: true,
+    can_waterlog: false,
+    waterlogged_container: false,
+    solid_support: false,
+    raw_fluid: RawFluid::Flowing {
+        kind: FluidKind::Water,
+        amount: 5,
+    },
+    occludes_faces: OCCLUDES_NONE,
+    lava_catalyst: false,
+};
+const LAVA_SOURCE: FluidBlockInfo = FluidBlockInfo {
+    can_hold_fluid: false,
+    can_waterlog: false,
+    waterlogged_container: false,
+    solid_support: false,
+    raw_fluid: RawFluid::Source(FluidKind::Lava),
+    occludes_faces: OCCLUDES_NONE,
+    lava_catalyst: false,
 };
 const DRY_SLAB: FluidBlockInfo = FluidBlockInfo {
-    can_hold_water: false,
+    can_hold_fluid: false,
     can_waterlog: true,
+    waterlogged_container: false,
     solid_support: false,
-    raw_water: RawWater::None,
+    raw_fluid: RawFluid::None,
     occludes_faces: FluidDirection::Down.bit(),
+    lava_catalyst: false,
 };
 
 struct MockRescanWorld {
@@ -103,7 +129,7 @@ const FULL: RescanRange = RescanRange {
 #[test]
 fn uniform_and_no_fluid_sections_shortcut_at_cost_one() {
     let mut world = MockRescanWorld::new(0, 0);
-    world.uniform[1] = Some(SOURCE);
+    world.uniform[1] = Some(WATER_SOURCE);
     world.has_fluid[1] = Some(true);
     let mut out = Vec::new();
     assert_eq!(
@@ -138,10 +164,10 @@ fn unsealed_source_and_flowing_emit_in_world_coords() {
     let mut world = MockRescanWorld::new(-3, 2);
     world.uniform[2] = None;
     world.has_fluid[2] = Some(true);
-    world.cells.insert((2, 33, 4), FLOWING);
-    world.cells.insert((4, 34, 6), SOURCE);
+    world.cells.insert((2, 33, 4), WATER_FLOWING);
+    world.cells.insert((4, 34, 6), WATER_SOURCE);
     world.cells.insert((4, 33, 6), AIR);
-    world.cells.insert((7, 35, 9), SOURCE);
+    world.cells.insert((7, 35, 9), WATER_SOURCE);
     let mut out = Vec::new();
     let summary = scan_rescan_section(&world, 2, FULL, |p| out.push(p)).unwrap();
     assert_eq!(
@@ -152,6 +178,51 @@ fn unsealed_source_and_flowing_emit_in_world_coords() {
         }
     );
     assert_eq!(out, vec![[-46, -31, 36], [-44, -30, 38]]);
+}
+
+#[test]
+fn sealed_lava_pool_shortcuts_while_water_or_catalyst_neighbors_wake_lava() {
+    let mut sealed = MockRescanWorld::new(0, 0);
+    sealed.uniform[1] = Some(LAVA_SOURCE);
+    sealed.uniform[2] = Some(AIR);
+    sealed.has_fluid[1] = Some(true);
+    let mut out = Vec::new();
+    assert_eq!(
+        scan_rescan_section(&sealed, 1, FULL, |p| out.push(p)),
+        Ok(RescanSectionOutcome {
+            spent: 1,
+            emitted: 0
+        })
+    );
+    assert!(out.is_empty());
+
+    let mut water_above = MockRescanWorld::new(0, 0);
+    water_above.uniform[1] = Some(LAVA_SOURCE);
+    water_above.uniform[2] = Some(WATER_SOURCE);
+    water_above.has_fluid[1] = Some(true);
+    let mut water_out = Vec::new();
+    let summary = scan_rescan_section(&water_above, 1, FULL, |p| water_out.push(p)).unwrap();
+    assert_eq!(summary.spent, 4096);
+    assert_eq!(summary.emitted, 256);
+
+    let mut mixed = MockRescanWorld::new(0, 0);
+    mixed.uniform[2] = None;
+    mixed.has_fluid[2] = Some(true);
+    mixed.cells.insert((2, 34, 2), LAVA_SOURCE);
+    mixed.cells.insert((2, 35, 2), AIR);
+    mixed.cells.insert((5, 34, 5), LAVA_SOURCE);
+    mixed.cells.insert((5, 35, 5), WATER_SOURCE);
+    mixed.cells.insert((8, 34, 8), LAVA_SOURCE);
+    mixed.cells.insert((8, 33, 8), CATALYST);
+    mixed.cells.insert((11, 34, 11), LAVA_SOURCE);
+    mixed.cells.insert((12, 34, 11), CATALYST);
+    let mut woken = Vec::new();
+    let mixed_summary = scan_rescan_section(&mixed, 2, FULL, |p| woken.push(p)).unwrap();
+    assert_eq!(mixed_summary.spent, 4096);
+    assert!(woken.contains(&[5, -30, 5]));
+    assert!(woken.contains(&[8, -30, 8]));
+    assert!(woken.contains(&[11, -30, 11]));
+    assert!(!woken.contains(&[2, -30, 2]));
 }
 
 #[test]
@@ -194,18 +265,22 @@ fn invalid_section_or_range_is_rejected() {
 #[test]
 fn waterlogged_source_rescan_respects_directional_occlusion_and_waterlog_targets() {
     let wl_occludes_east = FluidBlockInfo {
-        can_hold_water: false,
+        can_hold_fluid: false,
         can_waterlog: true,
+        waterlogged_container: true,
         solid_support: false,
-        raw_water: RawWater::Source,
+        raw_fluid: RawFluid::Source(FluidKind::Water),
         occludes_faces: FluidDirection::East.bit(),
+        lava_catalyst: false,
     };
     let dry_occludes_east = FluidBlockInfo {
-        can_hold_water: false,
+        can_hold_fluid: false,
         can_waterlog: true,
+        waterlogged_container: false,
         solid_support: false,
-        raw_water: RawWater::None,
+        raw_fluid: RawFluid::None,
         occludes_faces: FluidDirection::East.bit(),
+        lava_catalyst: false,
     };
 
     let mut sealed = MockRescanWorld::new(0, 0);
@@ -232,7 +307,7 @@ fn waterlogged_source_rescan_respects_directional_occlusion_and_waterlog_targets
     assert_eq!(out, vec![[5, -30, 5]]);
 
     let mut border = MockRescanWorld::new(0, 0);
-    border.uniform[1] = Some(SOURCE);
+    border.uniform[1] = Some(WATER_SOURCE);
     border.has_fluid[1] = Some(true);
     border.neighbors[0] = Some(DRY_SLAB);
     let mut border_out = Vec::new();
@@ -249,4 +324,27 @@ fn waterlogged_source_rescan_respects_directional_occlusion_and_waterlog_targets
     )
     .unwrap();
     assert_eq!(border_res.spent, 16);
+
+    let mut lava_dry_border = MockRescanWorld::new(0, 0);
+    lava_dry_border.uniform[1] = Some(LAVA_SOURCE);
+    lava_dry_border.has_fluid[1] = Some(true);
+    lava_dry_border.neighbors[0] = Some(DRY_SLAB);
+    let mut lava_out = Vec::new();
+    assert_eq!(
+        scan_rescan_section(&lava_dry_border, 1, FULL, |p| lava_out.push(p)),
+        Ok(RescanSectionOutcome {
+            spent: 1,
+            emitted: 0,
+        })
+    );
+
+    let mut lava_next_wl = MockRescanWorld::new(0, 0);
+    lava_next_wl.uniform[2] = None;
+    lava_next_wl.has_fluid[2] = Some(true);
+    lava_next_wl.cells.insert((6, 34, 5), LAVA_SOURCE);
+    lava_next_wl.cells.insert((5, 34, 5), wl_occludes_east);
+    let mut woken = Vec::new();
+    let res = scan_rescan_section(&lava_next_wl, 2, FULL, |p| woken.push(p)).unwrap();
+    assert_eq!(res.emitted, 1);
+    assert_eq!(woken, vec![[6, -30, 5]]);
 }

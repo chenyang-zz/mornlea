@@ -1,7 +1,7 @@
 use super::support_tests::{ENTRY_BYTES, REGISTRY_OFFSET, dark_light, parse, set_block};
 use super::{MeshError, PLANT_QUADS, PLANT_QUADS_PER_CELL, mesh_section};
 use crate::light::{LIGHT_VOLUME, LightScratch};
-use crate::quad::{Face, PLANT_MATERIAL_FIRST, Quad};
+use crate::quad::{Face, PLANT_MATERIAL_FIRE, PLANT_MATERIAL_FIRST, Quad};
 
 const PLANT_ENTRIES: usize = 3;
 const WHEAT_ID: u16 = 20;
@@ -95,25 +95,27 @@ fn isolated_plant_emits_four_cross_quads_and_no_axial_face() {
 }
 
 #[test]
-fn short_grass_material_emits_four_eight_byte_instances() {
-    let mut bytes = plant_input_with_material(SHORT_GRASS_MATERIAL);
-    set_block(&mut bytes, 8, 8, 8, WHEAT_ID);
-    let plant: Vec<Quad> = mesh_plant_fixture(bytes)
-        .into_iter()
-        .filter(|quad| quad.material == SHORT_GRASS_MATERIAL)
-        .collect();
-    assert_eq!(plant.len(), PLANT_QUADS_PER_CELL);
-    assert!(
-        plant
-            .iter()
-            .all(|quad| quad.face.plant() && quad.w == 1 && quad.h == 1)
-    );
-    assert_eq!(std::mem::size_of::<u64>(), 8);
-    assert!(
-        plant
-            .iter()
-            .all(|quad| quad.pack().to_le_bytes().len() == 8)
-    );
+fn short_grass_and_fire_materials_emit_four_eight_byte_instances() {
+    for material in [SHORT_GRASS_MATERIAL, PLANT_MATERIAL_FIRE] {
+        let mut bytes = plant_input_with_material(material);
+        set_block(&mut bytes, 8, 8, 8, WHEAT_ID);
+        let plant: Vec<Quad> = mesh_plant_fixture(bytes)
+            .into_iter()
+            .filter(|quad| quad.material == material)
+            .collect();
+        assert_eq!(plant.len(), PLANT_QUADS_PER_CELL);
+        assert!(
+            plant
+                .iter()
+                .all(|quad| quad.face.plant() && quad.w == 1 && quad.h == 1)
+        );
+        assert_eq!(std::mem::size_of::<u64>(), 8);
+        assert!(
+            plant
+                .iter()
+                .all(|quad| quad.pack().to_le_bytes().len() == 8)
+        );
+    }
 }
 
 #[test]

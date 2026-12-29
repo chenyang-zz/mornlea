@@ -190,8 +190,9 @@ pub(super) fn dispatch_rows(rows: DispatchRows<'_, '_, '_>) -> Result<(), Server
     }
     source_player_restore::settle_action_costs(source_players, context)?;
     crafting::run(context, batch_call(RulePhase::WorkbenchLifecycle))?;
+    fluids::settle_changed_reactions(context, fluid_schedule.active_scope())?;
     supports::run(context, batch_call(RulePhase::Support))?;
-    feed_fluid_schedule(fluid_schedule, context, tick.saturating_add(fluid_delay));
+    feed_fluid_schedule(fluid_schedule, context, tick, fluid_delay);
     environment::run(context, batch_call(RulePhase::EnvironmentEnd))?;
     Ok(())
 }

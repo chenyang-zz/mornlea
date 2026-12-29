@@ -153,6 +153,11 @@ const ITEMS: [(&str, Icon); ITEM_ID_MAX as usize] = {
         ("Glass Pane", Flat(13)),
         ("Iron Bars", Flat(249)),
         ("White Carpet", Block(22, 22)),
+        ("Lava Bucket", Flat(256)),
+        ("Obsidian", Block(250, 250)),
+        ("Basalt", Block(252, 251)),
+        ("Soul Soil", Block(253, 253)),
+        ("Blue Ice", Block(254, 254)),
     ]
 };
 

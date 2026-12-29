@@ -187,7 +187,7 @@ impl PathfindOp for DoublePathfind {
 }
 
 fn generic_eval_caller(world: &mut dyn FluidWorld, pos: [i32; 3]) -> FluidStepOutput {
-    engine::native::fluid_eval::tick_fluid_cell(world, pos)
+    engine::native::fluid_eval::tick_fluid_cell(world, pos, false)
 }
 
 #[test]

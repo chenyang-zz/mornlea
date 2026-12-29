@@ -11,6 +11,7 @@ use super::types::BlockId;
 use super::wood::WoodSpecies;
 
 pub const WATERLOGGED_FIRST: u16 = 619;
+pub const WATERLOGGED_END: u16 = 1015;
 pub(super) const CHEST_WATERLOGGED_BASE: u16 = 619;
 pub(super) const LEAVES_WATERLOGGED_BASE: u16 = 631;
 pub(super) const OAK_STAIRS_WATERLOGGED_BASE: u16 = 701;
@@ -23,6 +24,23 @@ pub(super) const LADDER_WATERLOGGED_BASE: u16 = 817;
 pub(super) const COBBLESTONE_WALL_WATERLOGGED_BASE: u16 = 821;
 pub(super) const GLASS_PANE_WATERLOGGED_BASE: u16 = 983;
 pub(super) const IRON_BARS_WATERLOGGED_BASE: u16 = 999;
+
+impl BlockId {
+    pub const fn is_waterloggable(self) -> bool {
+        self.is_leaves()
+            || self.is_stairs()
+            || self.is_slab()
+            || self.is_pane_or_bars()
+            || matches!(
+                self,
+                Self::Chest
+                    | Self::OakFence
+                    | Self::OakTrapdoor
+                    | Self::Ladder
+                    | Self::CobblestoneWall
+            )
+    }
+}
 
 impl BlockState {
     pub const fn waterlogged(self) -> Option<bool> {
@@ -209,5 +227,7 @@ pub(super) const fn fill_waterlogged_states(
     cursor = fill_connect4(table, cursor, BlockId::GlassPane, true);
 
     assert!(cursor == IRON_BARS_WATERLOGGED_BASE as usize);
-    fill_connect4(table, cursor, BlockId::IronBars, true)
+    cursor = fill_connect4(table, cursor, BlockId::IronBars, true);
+    assert!(cursor == WATERLOGGED_END as usize);
+    cursor
 }

@@ -86,7 +86,7 @@ impl RandomTickSectionIndex {
                     index.snow_layer_counts[section] += count;
                     index.snow_layer_sections |= bit;
                 }
-                if world::is_water(block) {
+                if world::is_fluid(block) {
                     index.fluid_counts[section] += count;
                     index.fluid_sections |= bit;
                 }
@@ -128,8 +128,8 @@ impl RandomTickSectionIndex {
             &mut self.fluid_counts,
             &mut self.fluid_sections,
             section,
-            world::is_water(previous),
-            world::is_water(block),
+            world::is_fluid(previous),
+            world::is_fluid(block),
         );
     }
 

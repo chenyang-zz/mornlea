@@ -1,10 +1,11 @@
 use super::*;
 use domain::blocks::{
-    ALLIUM, AZURE_BLUET, BLOCK_ID_MAX, BLUE_ORCHID, BROWN_MUSHROOM, BlockState, CORNFLOWER,
-    ChestType, DANDELION, DoorHalf, DoorHinge, FERN, HorizontalFacing, LARGE_FERN_LOWER,
-    LARGE_FERN_UPPER, LAVA_SOURCE, LILY_OF_THE_VALLEY, MELON, OXEYE_DAISY, POPPY, PUMPKIN,
-    RED_MUSHROOM, SHORT_GRASS, SlabType, TALL_GRASS_LOWER, TALL_GRASS_UPPER, WATER_FALLING,
-    WATER_SOURCE, WATERLOGGED_FIRST, WoodSpecies,
+    ALLIUM, AZURE_BLUET, BASALT, BLOCK_ID_MAX, BLUE_ICE, BLUE_ORCHID, BROWN_MUSHROOM, BlockState,
+    CORNFLOWER, ChestType, DANDELION, DoorHalf, DoorHinge, FERN, FIRE, HorizontalFacing,
+    LARGE_FERN_LOWER, LARGE_FERN_UPPER, LAVA_FALLING, LAVA_LEVEL_7, LAVA_SOURCE,
+    LILY_OF_THE_VALLEY, MELON, OBSIDIAN, OXEYE_DAISY, POPPY, PUMPKIN, RED_MUSHROOM, SHORT_GRASS,
+    SOUL_SOIL, SlabType, TALL_GRASS_LOWER, TALL_GRASS_UPPER, WATER_FALLING, WATER_SOURCE,
+    WATERLOGGED_END, WATERLOGGED_FIRST, WoodSpecies,
 };
 
 #[test]
@@ -13,7 +14,7 @@ fn block_ray_shapes_cover_all_registered_blocks_and_modes() {
         let shape = block_ray_shape(id, RayBlockMode::Outline);
         let expected_empty = matches!(
             block_id(id),
-            Some(BlockId::Air | BlockId::Water | BlockId::LavaSource)
+            Some(BlockId::Air | BlockId::Water | BlockId::Lava)
         );
         assert_eq!(shape.is_empty(), expected_empty, "outline id {id}");
         if let Some(state) = state_of(id)
@@ -34,6 +35,17 @@ fn block_ray_shapes_cover_all_registered_blocks_and_modes() {
         }
     }
     assert!(is_lava(LAVA_SOURCE));
+    assert!(is_lava(LAVA_FALLING));
+    assert!(is_lava(LAVA_LEVEL_7));
+    assert!(is_lava_source(LAVA_SOURCE));
+    assert!(!is_lava_source(LAVA_FALLING));
+    assert!(is_fluid_source(WATER_SOURCE));
+    assert!(is_fluid_source(LAVA_SOURCE));
+    assert!(!is_fluid_source(WATER_FALLING));
+    assert!(!is_fluid_source(LAVA_FALLING));
+    assert!(is_fluid(WATER_SOURCE));
+    assert!(is_fluid(LAVA_LEVEL_7));
+    assert!(!is_fluid(FIRE));
     assert!(!is_lava(WATER_SOURCE));
     assert!(!is_lava(BLOCK_ID_MAX));
     assert_eq!(
@@ -128,6 +140,7 @@ fn sub_voxel_dimensions_match_contract() {
             "visual {id}"
         );
     };
+    assert_outline_only(FIRE, [0.0, 0.0, 0.0], [1.0, PX, 1.0]);
     for species in WoodSpecies::ALL {
         assert_outline_only(
             species.sapling_block().default_state_id(),
@@ -214,7 +227,7 @@ fn sub_voxel_dimensions_match_contract() {
             [11.0 * PX, 6.0 * PX, 11.0 * PX],
         );
     }
-    for full in [PUMPKIN, MELON] {
+    for full in [PUMPKIN, MELON, OBSIDIAN, BASALT, SOUL_SOIL, BLUE_ICE] {
         for mode in [
             RayBlockMode::Outline,
             RayBlockMode::Collider,
@@ -238,7 +251,7 @@ fn sub_voxel_dimensions_match_contract() {
 }
 
 #[test]
-fn fluid_predicates_and_shapes_cover_pure_water_waterlogged_and_dry_blocks() {
+fn fluid_predicates_and_shapes_cover_water_lava_waterlogged_and_dry_blocks() {
     let source_box = RayShape::Box(RayBox::new(
         [0.0, 0.0, 0.0],
         [1.0, f64::from(8.0_f32 / 9.0), 1.0],
@@ -262,6 +275,27 @@ fn fluid_predicates_and_shapes_cover_pure_water_waterlogged_and_dry_blocks() {
         RayShape::Box(RayBox::UNIT)
     );
     assert!(fluid_ray_shape(2, RayFluidMode::Any, || panic!("unused")).is_empty());
+
+    assert!(fluid_ray_shape(LAVA_SOURCE, RayFluidMode::None, || panic!("unused")).is_empty());
+    assert!(fluid_ray_shape(LAVA_SOURCE, RayFluidMode::Water, || panic!("unused")).is_empty());
+    assert!(
+        fluid_ray_shape(LAVA_FALLING, RayFluidMode::SourceOnly, || panic!("unused")).is_empty()
+    );
+    assert_eq!(
+        fluid_ray_shape(LAVA_SOURCE, RayFluidMode::SourceOnly, || Some(0)),
+        source_box
+    );
+    assert_eq!(
+        fluid_ray_shape(LAVA_LEVEL_7, RayFluidMode::Any, || Some(WATER_SOURCE)),
+        RayShape::Box(RayBox::new(
+            [0.0, 0.0, 0.0],
+            [1.0, f64::from(1.0_f32 / 9.0), 1.0]
+        ))
+    );
+    assert_eq!(
+        fluid_ray_shape(LAVA_FALLING, RayFluidMode::Any, || Some(LAVA_SOURCE)),
+        RayShape::Box(RayBox::UNIT)
+    );
 
     let dry_slab = BlockState::slab(BlockId::OakSlab, SlabType::Bottom)
         .unwrap()
@@ -290,6 +324,14 @@ fn fluid_predicates_and_shapes_cover_pure_water_waterlogged_and_dry_blocks() {
         fluid_ray_shape(wl_slab, RayFluidMode::SourceOnly, || Some(wl_slab)),
         RayShape::Box(RayBox::UNIT)
     );
+    assert_eq!(
+        fluid_ray_shape(wl_slab, RayFluidMode::Any, || Some(LAVA_SOURCE)),
+        source_box
+    );
+    assert_eq!(
+        fluid_ray_shape(LAVA_SOURCE, RayFluidMode::Any, || Some(wl_slab)),
+        source_box
+    );
 
     for id in 0..=BLOCK_ID_MAX {
         let state = state_of(id);
@@ -302,9 +344,12 @@ fn fluid_predicates_and_shapes_cover_pure_water_waterlogged_and_dry_blocks() {
         assert_eq!(is_water_source(id), expected_source, "is_water_source {id}");
     }
 
-    for id in WATERLOGGED_FIRST..BLOCK_ID_MAX {
+    for id in WATERLOGGED_FIRST..WATERLOGGED_END {
         assert!(is_water(id));
         assert!(is_water_source(id));
+        assert!(is_fluid(id));
+        assert!(is_fluid_source(id));
+        assert!(!is_lava(id));
         assert!(fluid_ray_shape(id, RayFluidMode::None, || panic!("unused")).is_empty());
         assert_eq!(
             fluid_ray_shape(id, RayFluidMode::SourceOnly, || Some(0)),

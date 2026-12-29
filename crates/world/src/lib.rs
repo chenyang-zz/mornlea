@@ -46,20 +46,26 @@ pub use block_support::{
     SnowSupport, SupportFace, SupportType, TorchAttachment, blocks_cactus_neighbor, door_slab_face,
     farmland_survives_under, grass_survives_under, is_core_random_tick_block, is_face_sturdy,
     is_snow_canopy_block, is_snow_ground_block, ladder_attachment, snow_support,
-    supports_cactus_base, supports_carpet, supports_crop, supports_ground_flora, supports_mushroom,
-    supports_sapling, supports_short_grass, supports_sugar_cane_base, torch_attachment,
+    supports_cactus_base, supports_carpet, supports_crop, supports_fire, supports_ground_flora,
+    supports_mushroom, supports_sapling, supports_short_grass, supports_sugar_cane_base,
+    torch_attachment,
 };
 pub use fluid_rules::{
-    WATER_FALLING_BLOCK, WATER_LEVEL_7_BLOCK, WATER_SOURCE_BLOCK, block_fluid_info,
-    blocks_fluid_flow, fluid_camera_height_at, fluid_cell_info, fluid_height_at, fluid_own_height,
-    is_fluid_solid_wall_face, is_fluid_washable_non_water, water_state_to_block,
+    LAVA_FALLING_BLOCK, LAVA_LEVEL_7_BLOCK, LAVA_SOURCE_BLOCK, WATER_FALLING_BLOCK,
+    WATER_LEVEL_7_BLOCK, WATER_SOURCE_BLOCK, block_fluid_info, blocks_fluid_flow,
+    blocks_lava_fire_spread, fluid_camera_height_at, fluid_delay_ticks, fluid_height_at,
+    fluid_own_height, fluid_state_to_block, is_fluid_solid_wall_face, is_fluid_washable,
+    is_lava_flammable, lava_reaction_block, water_cell_info,
 };
 pub use mob_rules::{
     block_emission, block_light_attenuation, blocks_direct_sky, is_animal_spawn_surface,
     is_block_opaque, is_bright_for_animal, is_dark_enough_for_monster, is_daylight,
     is_monster_spawn_surface, is_valid_mob_spawn_clearance, lightmap_brightness, sky_darken,
 };
-pub use ray_shapes::{block_ray_shape, fluid_ray_shape, is_lava, is_water, is_water_source};
+pub use ray_shapes::{
+    block_ray_shape, fluid_ray_shape, is_fluid, is_fluid_source, is_lava, is_lava_source, is_water,
+    is_water_source,
+};
 
 pub const THICK_SNOW_SPEED_MULTIPLIER: f32 = 0.7;
 
@@ -179,7 +185,8 @@ pub const fn is_empty_collision_block(block: u16) -> bool {
         id,
         BlockId::Air
             | BlockId::Water
-            | BlockId::LavaSource
+            | BlockId::Lava
+            | BlockId::Fire
             | BlockId::Wheat
             | BlockId::Potato
             | BlockId::Carrot
@@ -397,6 +404,19 @@ mod tests {
         assert!(!is_thick_snow(SAPLING));
         assert_eq!(block_collision_box(LAVA_SOURCE), None);
         assert!(is_empty_collision_block(LAVA_SOURCE));
+        assert_eq!(block_collision_box(domain::blocks::LAVA_FALLING), None);
+        assert!(is_empty_collision_block(domain::blocks::LAVA_FALLING));
+        assert_eq!(block_collision_box(domain::blocks::FIRE), None);
+        assert!(is_empty_collision_block(domain::blocks::FIRE));
+        for solid in [
+            domain::blocks::OBSIDIAN,
+            domain::blocks::BASALT,
+            domain::blocks::SOUL_SOIL,
+            domain::blocks::BLUE_ICE,
+        ] {
+            assert!(!is_empty_collision_block(solid));
+            assert_eq!(block_collision_box(solid), Some(CollisionBox::UNIT));
+        }
         assert_eq!(block_collision_box(BLOCK_ID_MAX), Some(CollisionBox::UNIT));
     }
 }

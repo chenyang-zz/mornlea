@@ -21,8 +21,8 @@ impl Dimension {
     }
 
     /// Static rules shared by gameplay and presentation for this dimension.
-    pub fn facts(self) -> &'static DimensionFacts {
-        if self == Self::OVERWORLD {
+    pub const fn facts(self) -> &'static DimensionFacts {
+        if self.0 == 0 {
             &OVERWORLD_FACTS
         } else {
             &DEPTHS_FACTS
@@ -143,6 +143,7 @@ pub struct DimensionFacts {
     skybox: Skybox,
     fog_type: FogType,
     allows_precipitation: bool,
+    fast_lava: bool,
     coordinate_scale: f64,
     bed_rule: BedRule,
 }
@@ -168,6 +169,10 @@ impl DimensionFacts {
         self.allows_precipitation
     }
 
+    pub const fn fast_lava(self) -> bool {
+        self.fast_lava
+    }
+
     pub const fn coordinate_scale(self) -> f64 {
         self.coordinate_scale
     }
@@ -190,6 +195,7 @@ static OVERWORLD_FACTS: DimensionFacts = DimensionFacts {
     skybox: Skybox::Overworld,
     fog_type: FogType::Atmospheric,
     allows_precipitation: true,
+    fast_lava: false,
     coordinate_scale: 1.0,
     bed_rule: BedRule {
         can_sleep: BedRuleTest::WhenDark,
@@ -211,6 +217,7 @@ static DEPTHS_FACTS: DimensionFacts = DimensionFacts {
     skybox: Skybox::None,
     fog_type: FogType::Enclosed,
     allows_precipitation: false,
+    fast_lava: true,
     coordinate_scale: 8.0,
     bed_rule: BedRule {
         can_sleep: BedRuleTest::Never,

@@ -35,7 +35,7 @@ Alpha channel rules match the terrain render pass for each slot:
 - **Cutout.** Every pixel must use binary alpha (`0` or `255`) with no intermediate alpha values.
 - **Any.** Any alpha value is allowed (used for water, mining cracks, cow/beef sprites, and item icons).
 
-Mip downsampling uses cutout-preserving max alpha (RGB floor average, alpha max) for layers `12`, `13`, `31..=54`, `59`, `68`, `69..=78`, `81..=113`, `164..=180`, `197..=203`, and `222..=249`. All other layers use full RGBA floor averaging.
+Mip downsampling uses cutout-preserving max alpha (RGB floor average, alpha max) for layers `12`, `13`, `31..=54`, `59`, `68`, `69..=78`, `81..=113`, `164..=180`, `197..=203`, `222..=249`, and `255..=256`. All other layers use full RGBA floor averaging.
 
 ### Overridable slots
 
@@ -68,6 +68,9 @@ The slot table below mirrors [slots.rs](../crates/godot/src/texture_pack/slots.r
 | Saplings and surface flora | `226..=245` | `birch_sapling`, `spruce_sapling`, `jungle_sapling`, `acacia_sapling`, `dandelion`, `poppy`, `blue_orchid`, `allium`, `azure_bluet`, `oxeye_daisy`, `cornflower`, `lily_of_the_valley`, `fern`, `tall_grass_lower`, `tall_grass_upper`, `large_fern_lower`, `large_fern_upper`, `sugar_cane`, `brown_mushroom`, `red_mushroom` | Cutout |
 | Melon slice | `246` | `melon_slice` | Any |
 | Architectural cutouts | `247..=249` | `oak_trapdoor`, `ladder`, `iron_bars` | Cutout |
+| Lava reaction blocks | `250..=254` | `obsidian`, `basalt_side`, `basalt_top`, `soul_soil`, `blue_ice` | Opaque |
+| Fire | `255` | `fire` | Cutout |
+| Lava bucket | `256` | `lava_bucket` | Any |
 
 ### Broken-tool derivation
 
@@ -139,7 +142,7 @@ tools/godot/sync-assets.sh --check
 
 `godot/assets/generated/` contains:
 
-- `atlas.rgba8`: layer-major, mip-major RGBA8 terrain atlas (16x16 base, 5 mip levels, 247 layers).
+- `atlas.rgba8`: layer-major, mip-major RGBA8 terrain atlas (16x16 base, 5 mip levels, 257 layers).
 - `fonts/`: registered `NotoSansCJKsc-Regular.otf`, its `.import` sidecar (`allow_system_fallback=false`), provenance JSON, and `OFL.txt`.
 - `licenses/pastelcraft/`: copied `ATTRIBUTION.md`, `LICENSE.txt`, and `PROVENANCE.json`.
 - `manifest.json`: deterministic output list with per-file SHA-256 digests and aggregate `output_checksum`.

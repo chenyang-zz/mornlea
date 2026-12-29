@@ -23,7 +23,24 @@ pub const fn is_water_source(block: u16) -> bool {
 }
 
 pub const fn is_lava(block: u16) -> bool {
-    matches!(block_id(block), Some(BlockId::LavaSource))
+    matches!(block_id(block), Some(BlockId::Lava))
+}
+
+pub const fn is_lava_source(block: u16) -> bool {
+    match state_of(block) {
+        Some(state) => {
+            matches!(state.block(), BlockId::Lava) && matches!(state.lava_level(), Some(0))
+        }
+        None => false,
+    }
+}
+
+pub const fn is_fluid_source(block: u16) -> bool {
+    is_water_source(block) || is_lava_source(block)
+}
+
+pub const fn is_fluid(block: u16) -> bool {
+    is_water(block) || is_lava(block)
 }
 
 pub(crate) fn door_box(block: u16) -> RayBox {
@@ -89,7 +106,8 @@ pub fn block_ray_shape(block: u16, mode: RayBlockMode) -> RayShape {
         return outline_only(mode, [2.0 * PX, 0.0, 2.0 * PX], [14.0 * PX, 1.0, 14.0 * PX]);
     }
     match id {
-        BlockId::Air | BlockId::Water | BlockId::LavaSource => RayShape::Empty,
+        BlockId::Air | BlockId::Water | BlockId::Lava => RayShape::Empty,
+        BlockId::Fire => outline_only(mode, [0.0, 0.0, 0.0], [1.0, PX, 1.0]),
         BlockId::Farmland => RayShape::Box(RayBox::new([0.0, 0.0, 0.0], [1.0, 15.0 * PX, 1.0])),
         BlockId::Bed => RayShape::Box(RayBox::new([0.0, 0.0, 0.0], [1.0, 9.0 * PX, 1.0])),
         BlockId::Cactus => RayShape::Box(RayBox::new(
@@ -169,25 +187,32 @@ pub fn fluid_ray_shape(
     let Some(state) = state_of(block) else {
         return RayShape::Empty;
     };
-    let (level, is_source) = if state.is_waterlogged() {
-        (0u8, true)
-    } else if state.block() == BlockId::Water {
-        let Some(level) = state.water_level() else {
-            return RayShape::Empty;
-        };
-        (level, level == 0)
+    let (level, is_water_kind, same_above): (u8, bool, fn(u16) -> bool) = if state.is_waterlogged()
+    {
+        (0u8, true, is_water)
     } else {
-        return RayShape::Empty;
+        match state.block() {
+            BlockId::Water => match state.water_level() {
+                Some(level) => (level, true, is_water),
+                None => return RayShape::Empty,
+            },
+            BlockId::Lava => match state.lava_level() {
+                Some(level) => (level, false, is_lava),
+                None => return RayShape::Empty,
+            },
+            _ => return RayShape::Empty,
+        }
     };
     let picked = match mode {
         RayFluidMode::None => false,
-        RayFluidMode::SourceOnly => is_source,
-        RayFluidMode::Any | RayFluidMode::Water => true,
+        RayFluidMode::SourceOnly => level == 0,
+        RayFluidMode::Any => true,
+        RayFluidMode::Water => is_water_kind,
     };
     if !picked {
         return RayShape::Empty;
     }
-    let height = if above().is_some_and(is_water) {
+    let height = if above().is_some_and(same_above) {
         1.0
     } else {
         f64::from((8 - level) as f32 / 9.0)

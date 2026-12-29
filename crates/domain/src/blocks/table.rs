@@ -1,5 +1,3 @@
-//! Bijective `BlockState <-> u16` lookup table and compile-time bijection proof.
-
 pub use super::encode::state_id;
 use super::encode::{
     CHEST_EXTRA_BASE, DOOR_EXTRA_BASE, FURNACE_EXTRA_BASE, LEAVES_EXTRA_BASE, OAK_LOG_EXTRA_BASE,
@@ -8,18 +6,19 @@ use super::types::{
     Axis, BedPart, BlockId, BlockState, ChestType, DoorHalf, DoorHinge, HorizontalFacing,
     PlantHalf, SlabType, TorchMount, WoodSpecies,
 };
-use super::waterlog::WATERLOGGED_FIRST;
+use super::waterlog::{WATERLOGGED_END, WATERLOGGED_FIRST};
 use super::{
-    AIR, BARRIER, BED_FOOT_SOUTH, BED_HEAD_SOUTH, BEDROCK, BIRCH_LEAVES, BIRCH_LOG, BIRCH_PLANKS,
-    BIRCH_SAPLING, BLOCK_ID_MAX, BRICK, BROWN_MUSHROOM, CACTUS, CARROT_FIRST, CHEST, CLAY,
-    COAL_ORE, COBBLED_DEEPSLATE, COBBLESTONE, COPPER_ORE, DANDELION, DEEPSLATE, DEEPSLATE_COAL_ORE,
-    DEEPSLATE_COPPER_ORE, DEEPSLATE_DIAMOND_ORE, DEEPSLATE_GOLD_ORE, DEEPSLATE_IRON_ORE,
-    DEEPSLATE_LAPIS_ORE, DEEPSLATE_REDSTONE_ORE, DIAMOND_ORE, DIRT, DOOR_LOWER_SOUTH_CLOSED,
-    DOOR_UPPER, FARMLAND_DRY, FERN, FURNACE, GLASS, GOLD_ORE, GRASS, GRAVEL, IRON_BLOCK, IRON_ORE,
-    LAPIS_ORE, LARGE_FERN_LOWER, LAVA_SOURCE, LEAVES, LIGHT_BLOCK, MELON, MOSSY_COBBLESTONE,
-    OAK_LOG, OAK_PLANKS, POTATO_FIRST, PUMPKIN, RED_MUSHROOM, REDSTONE_ORE, ROOF_TILE, SAND,
-    SAPLING, SHORT_GRASS, SMOOTH_STONE, SNOW_BLOCK, SNOW_LAYER_1, STONE, STONE_BRICK, SUGAR_CANE,
-    TALL_GRASS_LOWER, TORCH_STANDING, WATER_SOURCE, WHEAT_FIRST, WHITE_WOOL, WORKBENCH,
+    AIR, BARRIER, BASALT, BED_FOOT_SOUTH, BED_HEAD_SOUTH, BEDROCK, BIRCH_LEAVES, BIRCH_LOG,
+    BIRCH_PLANKS, BIRCH_SAPLING, BLOCK_ID_MAX, BLUE_ICE, BRICK, BROWN_MUSHROOM, CACTUS,
+    CARROT_FIRST, CHEST, CLAY, COAL_ORE, COBBLED_DEEPSLATE, COBBLESTONE, COPPER_ORE, DANDELION,
+    DEEPSLATE, DEEPSLATE_COAL_ORE, DEEPSLATE_COPPER_ORE, DEEPSLATE_DIAMOND_ORE, DEEPSLATE_GOLD_ORE,
+    DEEPSLATE_IRON_ORE, DEEPSLATE_LAPIS_ORE, DEEPSLATE_REDSTONE_ORE, DIAMOND_ORE, DIRT,
+    DOOR_LOWER_SOUTH_CLOSED, DOOR_UPPER, FARMLAND_DRY, FERN, FIRE, FURNACE, GLASS, GOLD_ORE, GRASS,
+    GRAVEL, IRON_BLOCK, IRON_ORE, LAPIS_ORE, LARGE_FERN_LOWER, LAVA_FALLING, LAVA_SOURCE, LEAVES,
+    LIGHT_BLOCK, MELON, MOSSY_COBBLESTONE, OAK_LOG, OAK_PLANKS, OBSIDIAN, POTATO_FIRST, PUMPKIN,
+    RED_MUSHROOM, REDSTONE_ORE, ROOF_TILE, SAND, SAPLING, SHORT_GRASS, SMOOTH_STONE, SNOW_BLOCK,
+    SNOW_LAYER_1, SOUL_SOIL, STONE, STONE_BRICK, SUGAR_CANE, TALL_GRASS_LOWER, TORCH_STANDING,
+    WATER_SOURCE, WHEAT_FIRST, WHITE_WOOL, WORKBENCH,
 };
 
 pub const ALL_STATES: [BlockState; BLOCK_ID_MAX as usize] = build_all_states();
@@ -275,7 +274,7 @@ const fn build_all_states() -> [BlockState; BLOCK_ID_MAX as usize] {
     }
 
     table[SAPLING as usize] = BlockState::default_of(BlockId::Sapling);
-    table[LAVA_SOURCE as usize] = BlockState::default_of(BlockId::LavaSource);
+    table[LAVA_SOURCE as usize] = must_state(BlockState::lava(0));
     table[DEEPSLATE as usize] = BlockState::default_of(BlockId::Deepslate);
     table[COBBLED_DEEPSLATE as usize] = BlockState::default_of(BlockId::CobbledDeepslate);
     table[COPPER_ORE as usize] = BlockState::default_of(BlockId::CopperOre);
@@ -387,6 +386,37 @@ const fn build_all_states() -> [BlockState; BLOCK_ID_MAX as usize] {
     cursor = fill_flora_states(&mut table, cursor);
     cursor = super::arch_table::fill_arch_states(&mut table, cursor);
     cursor = super::waterlog::fill_waterlogged_states(&mut table, cursor);
+
+    assert!(cursor == LAVA_FALLING as usize);
+    let mut lava_level = 1u8;
+    while lava_level <= 7 {
+        table[cursor] = must_state(BlockState::lava(lava_level));
+        cursor += 1;
+        lava_level += 1;
+    }
+
+    assert!(cursor == OBSIDIAN as usize);
+    table[cursor] = BlockState::default_of(BlockId::Obsidian);
+    cursor += 1;
+
+    assert!(cursor == BASALT as usize);
+    table[cursor] = BlockState::basalt(Axis::Y);
+    table[cursor + 1] = BlockState::basalt(Axis::X);
+    table[cursor + 2] = BlockState::basalt(Axis::Z);
+    cursor += 3;
+
+    assert!(cursor == SOUL_SOIL as usize);
+    table[cursor] = BlockState::default_of(BlockId::SoulSoil);
+    cursor += 1;
+
+    assert!(cursor == BLUE_ICE as usize);
+    table[cursor] = BlockState::default_of(BlockId::BlueIce);
+    cursor += 1;
+
+    assert!(cursor == FIRE as usize);
+    table[cursor] = BlockState::default_of(BlockId::Fire);
+    cursor += 1;
+
     assert!(cursor == BLOCK_ID_MAX as usize);
     table
 }
@@ -399,11 +429,11 @@ const _: () = {
     while id < ALL_STATES.len() {
         let state = ALL_STATES[id];
         assert!(state_id(state) as usize == id);
-        if id < WATERLOGGED_FIRST as usize {
-            assert!(!state.is_waterlogged());
-        } else {
+        if id >= WATERLOGGED_FIRST as usize && id < WATERLOGGED_END as usize {
             assert!(state.is_waterlogged());
             assert!(state.block().is_waterloggable());
+        } else {
+            assert!(!state.is_waterlogged());
         }
         assert!(state.waterlogged().is_some() == state.block().is_waterloggable());
         assert!(!(matches!(state.slab_type(), Some(SlabType::Double)) && state.is_waterlogged()));

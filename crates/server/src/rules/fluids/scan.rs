@@ -19,7 +19,7 @@ pub(super) fn is_uniform_section(
     }
     let first = section_cell(view, work, 0);
     (1..SECTION_CELLS).all(|cell| section_cell(view, work, cell) == first)
-        && !matches!(first, Some(block) if world::is_water(block))
+        && !matches!(first, Some(block) if world::is_fluid(block))
 }
 
 fn section_cell(
@@ -54,22 +54,21 @@ pub(super) fn scan_section(
     now: u64,
     delay: u64,
 ) -> usize {
-    let due = now.saturating_add(delay);
     let mut enqueued = 0usize;
     for cell in start..SECTION_CELLS {
         let Some(block) = section_cell(view, work, cell) else {
             continue;
         };
-        if !world::is_water(block) {
+        let Some((kind, due)) = fluid_schedule_for(work.key.dimension, block, now, delay) else {
             continue;
-        }
+        };
         let local_x = (cell % SECTION_SIZE as usize) as i32;
         let local_z = ((cell / SECTION_SIZE as usize) % SECTION_SIZE as usize) as i32;
         let local_y = (cell / (SECTION_SIZE as usize * SECTION_SIZE as usize)) as i32;
         let Some(pos) = section_pos(work, local_x, local_y, local_z) else {
             continue;
         };
-        if schedule.enqueue_fluid_checked(work.key, pos, due) {
+        if schedule.enqueue_fluid_kind_checked(work.key, pos, kind, due) {
             enqueued += 1;
         }
     }

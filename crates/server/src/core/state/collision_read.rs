@@ -141,7 +141,7 @@ impl MovementWorld for AuthorityCollisionReader<'_> {
                 .checked_add(1)
                 .and_then(|y| self.live_block([pos[0], y, pos[2]]))
                 .is_some_and(world::is_water);
-        Ok(Some(world::fluid_cell_info(block, above_is_water)))
+        Ok(Some(world::water_cell_info(block, above_is_water)))
     }
 
     fn section_has_fluid(&mut self, chunk: [i32; 2], section_y: i32) -> bool {

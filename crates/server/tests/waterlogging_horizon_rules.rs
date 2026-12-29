@@ -528,7 +528,7 @@ fn waterlogged_slab_merge_produces_dry_double_slab_and_drains_neighbors() {
     assert_eq!(merged.slab_type(), Some(SlabType::Double));
     assert!(!merged.is_waterlogged());
 
-    feed_fluid_schedule(&mut schedule, &ctx, 20);
+    feed_fluid_schedule(&mut schedule, &ctx, 20, 5);
     step_fluids(&mut schedule, &mut ctx, 20, 80);
     assert_eq!(ctx.read().block(DIM, flow_pos), Some(AIR));
 
@@ -1112,8 +1112,8 @@ fn state_preservation_across_recomputes_chest_pairing_and_trapdoor_toggle() {
     assert_eq!(toggled.open(), Some(true));
     assert!(toggled.is_waterlogged());
 
-    feed_fluid_schedule(&mut sched, &tctx, 20);
-    assert_eq!(sched.fluid_due(DIM, trap_pos), Some(20));
+    feed_fluid_schedule(&mut sched, &tctx, 20, 5);
+    assert_eq!(sched.fluid_due(DIM, trap_pos), Some(25));
     step_fluids(&mut sched, &mut tctx, 20, 15);
     assert_eq!(tctx.read().block(DIM, below_trap), Some(WATER_FALLING));
 }
