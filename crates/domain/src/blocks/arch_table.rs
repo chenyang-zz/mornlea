@@ -14,7 +14,7 @@ const ARCH_FACINGS: [HorizontalFacing; 4] = [
     HorizontalFacing::West,
 ];
 
-const fn arch_facing_ord(facing: HorizontalFacing) -> u16 {
+pub(super) const fn arch_facing_ord(facing: HorizontalFacing) -> u16 {
     match facing {
         HorizontalFacing::North => 0,
         HorizontalFacing::East => 1,
@@ -56,23 +56,38 @@ const fn wall_side_ord(side: WallSide) -> u16 {
     }
 }
 
+pub(super) const fn stairs_offset(state: BlockState) -> u16 {
+    let (Some(facing), Some(half), Some(shape)) =
+        (state.facing(), state.vertical_half(), state.stair_shape())
+    else {
+        unreachable!()
+    };
+    arch_facing_ord(facing) * 10 + vertical_half_ord(half) * 5 + stair_shape_ord(shape)
+}
+
+pub(super) const fn trapdoor_offset(state: BlockState) -> u16 {
+    let (Some(facing), Some(half), Some(open)) =
+        (state.facing(), state.vertical_half(), state.open())
+    else {
+        unreachable!()
+    };
+    arch_facing_ord(facing) * 4 + vertical_half_ord(half) * 2 + open as u16
+}
+
+pub(super) const fn wall_offset(state: BlockState) -> u16 {
+    let (Some(up), Some([n, e, s, w])) = (state.wall_up(), state.wall_sides()) else {
+        unreachable!()
+    };
+    let up_idx = if up { 0u16 } else { 1u16 };
+    let sides =
+        wall_side_ord(n) * 27 + wall_side_ord(e) * 9 + wall_side_ord(s) * 3 + wall_side_ord(w);
+    up_idx * 81 + sides
+}
+
 pub(super) const fn encode_arch_state(state: BlockState) -> u16 {
     match state.block() {
-        BlockId::OakStairs | BlockId::CobblestoneStairs => {
-            let base = if matches!(state.block(), BlockId::OakStairs) {
-                OAK_STAIRS
-            } else {
-                COBBLESTONE_STAIRS
-            };
-            let (Some(facing), Some(half), Some(shape)) =
-                (state.facing(), state.vertical_half(), state.stair_shape())
-            else {
-                unreachable!()
-            };
-            base + arch_facing_ord(facing) * 10
-                + vertical_half_ord(half) * 5
-                + stair_shape_ord(shape)
-        }
+        BlockId::OakStairs => OAK_STAIRS + stairs_offset(state),
+        BlockId::CobblestoneStairs => COBBLESTONE_STAIRS + stairs_offset(state),
         BlockId::OakSlab | BlockId::CobblestoneSlab => {
             let base = if matches!(state.block(), BlockId::OakSlab) {
                 OAK_SLAB
@@ -93,31 +108,14 @@ pub(super) const fn encode_arch_state(state: BlockState) -> u16 {
             };
             OAK_FENCE_GATE + arch_facing_ord(facing) * 4 + (open as u16) * 2 + in_wall as u16
         }
-        BlockId::OakTrapdoor => {
-            let (Some(facing), Some(half), Some(open)) =
-                (state.facing(), state.vertical_half(), state.open())
-            else {
-                unreachable!()
-            };
-            OAK_TRAPDOOR + arch_facing_ord(facing) * 4 + vertical_half_ord(half) * 2 + open as u16
-        }
+        BlockId::OakTrapdoor => OAK_TRAPDOOR + trapdoor_offset(state),
         BlockId::Ladder => {
             let Some(facing) = state.facing() else {
                 unreachable!()
             };
             LADDER + arch_facing_ord(facing)
         }
-        BlockId::CobblestoneWall => {
-            let (Some(up), Some([n, e, s, w])) = (state.wall_up(), state.wall_sides()) else {
-                unreachable!()
-            };
-            let up_idx = if up { 0u16 } else { 1u16 };
-            let sides = wall_side_ord(n) * 27
-                + wall_side_ord(e) * 9
-                + wall_side_ord(s) * 3
-                + wall_side_ord(w);
-            COBBLESTONE_WALL + up_idx * 81 + sides
-        }
+        BlockId::CobblestoneWall => COBBLESTONE_WALL + wall_offset(state),
         BlockId::GlassPane => GLASS_PANE + state.connect4_mask_unchecked() as u16,
         BlockId::IronBars => IRON_BARS + state.connect4_mask_unchecked() as u16,
         BlockId::WhiteCarpet => WHITE_CARPET,
@@ -131,13 +129,17 @@ pub(super) const fn arch_property_keys(block: BlockId) -> Option<&'static [Prope
             PropertyKey::Facing,
             PropertyKey::VerticalHalf,
             PropertyKey::StairShape,
+            PropertyKey::Waterlogged,
         ]),
-        BlockId::OakSlab | BlockId::CobblestoneSlab => Some(&[PropertyKey::SlabType]),
+        BlockId::OakSlab | BlockId::CobblestoneSlab => {
+            Some(&[PropertyKey::SlabType, PropertyKey::Waterlogged])
+        }
         BlockId::OakFence | BlockId::GlassPane | BlockId::IronBars => Some(&[
             PropertyKey::North,
             PropertyKey::East,
             PropertyKey::South,
             PropertyKey::West,
+            PropertyKey::Waterlogged,
         ]),
         BlockId::OakFenceGate => {
             Some(&[PropertyKey::Facing, PropertyKey::Open, PropertyKey::InWall])
@@ -146,14 +148,16 @@ pub(super) const fn arch_property_keys(block: BlockId) -> Option<&'static [Prope
             PropertyKey::Facing,
             PropertyKey::VerticalHalf,
             PropertyKey::Open,
+            PropertyKey::Waterlogged,
         ]),
-        BlockId::Ladder => Some(&[PropertyKey::Facing]),
+        BlockId::Ladder => Some(&[PropertyKey::Facing, PropertyKey::Waterlogged]),
         BlockId::CobblestoneWall => Some(&[
             PropertyKey::Up,
             PropertyKey::North,
             PropertyKey::East,
             PropertyKey::South,
             PropertyKey::West,
+            PropertyKey::Waterlogged,
         ]),
         _ => None,
     }
@@ -161,24 +165,24 @@ pub(super) const fn arch_property_keys(block: BlockId) -> Option<&'static [Prope
 
 pub(super) const fn arch_state_count(block: BlockId) -> Option<usize> {
     match block {
-        BlockId::OakStairs | BlockId::CobblestoneStairs => Some(40),
-        BlockId::OakSlab | BlockId::CobblestoneSlab => Some(3),
-        BlockId::OakFence
-        | BlockId::OakFenceGate
-        | BlockId::OakTrapdoor
-        | BlockId::GlassPane
-        | BlockId::IronBars => Some(16),
-        BlockId::Ladder => Some(4),
-        BlockId::CobblestoneWall => Some(162),
+        BlockId::OakStairs | BlockId::CobblestoneStairs => Some(80),
+        BlockId::OakSlab | BlockId::CobblestoneSlab => Some(5),
+        BlockId::OakFence | BlockId::OakTrapdoor | BlockId::GlassPane | BlockId::IronBars => {
+            Some(32)
+        }
+        BlockId::OakFenceGate => Some(16),
+        BlockId::Ladder => Some(8),
+        BlockId::CobblestoneWall => Some(324),
         BlockId::WhiteCarpet => Some(1),
         _ => None,
     }
 }
 
-const fn fill_stairs(
+pub(super) const fn fill_stairs(
     table: &mut [BlockState; BLOCK_ID_MAX as usize],
     mut cursor: usize,
     block: BlockId,
+    waterlogged: bool,
 ) -> usize {
     let mut fi = 0usize;
     while fi < ARCH_FACINGS.len() {
@@ -192,6 +196,7 @@ const fn fill_stairs(
                         ARCH_FACINGS[fi],
                         VerticalHalf::ALL[hi],
                         StairShape::ALL[si],
+                        waterlogged,
                     ),
                 };
                 cursor += 1;
@@ -213,7 +218,7 @@ const fn fill_slabs(
     while si < SlabType::ALL.len() {
         table[cursor] = BlockState {
             block,
-            props: BlockProps::Slab(SlabType::ALL[si]),
+            props: BlockProps::Slab(SlabType::ALL[si], false),
         };
         cursor += 1;
         si += 1;
@@ -221,19 +226,108 @@ const fn fill_slabs(
     cursor
 }
 
-const fn fill_connect4(
+pub(super) const fn fill_connect4(
     table: &mut [BlockState; BLOCK_ID_MAX as usize],
     mut cursor: usize,
     block: BlockId,
+    waterlogged: bool,
 ) -> usize {
     let mut mask = 0u8;
     while mask < 16 {
         table[cursor] = BlockState {
             block,
-            props: BlockProps::Connect4(Connect4(mask)),
+            props: BlockProps::Connect4(Connect4(mask), waterlogged),
         };
         cursor += 1;
         mask += 1;
+    }
+    cursor
+}
+
+pub(super) const fn fill_trapdoors(
+    table: &mut [BlockState; BLOCK_ID_MAX as usize],
+    mut cursor: usize,
+    waterlogged: bool,
+) -> usize {
+    let mut fi = 0usize;
+    while fi < ARCH_FACINGS.len() {
+        let mut hi = 0usize;
+        while hi < VerticalHalf::ALL.len() {
+            let mut oi = 0usize;
+            while oi < 2 {
+                table[cursor] = BlockState {
+                    block: BlockId::OakTrapdoor,
+                    props: BlockProps::Trapdoor(
+                        ARCH_FACINGS[fi],
+                        VerticalHalf::ALL[hi],
+                        oi == 1,
+                        waterlogged,
+                    ),
+                };
+                cursor += 1;
+                oi += 1;
+            }
+            hi += 1;
+        }
+        fi += 1;
+    }
+    cursor
+}
+
+pub(super) const fn fill_ladders(
+    table: &mut [BlockState; BLOCK_ID_MAX as usize],
+    mut cursor: usize,
+    waterlogged: bool,
+) -> usize {
+    let mut fi = 0usize;
+    while fi < ARCH_FACINGS.len() {
+        table[cursor] = BlockState {
+            block: BlockId::Ladder,
+            props: BlockProps::Ladder(ARCH_FACINGS[fi], waterlogged),
+        };
+        cursor += 1;
+        fi += 1;
+    }
+    cursor
+}
+
+pub(super) const fn fill_walls(
+    table: &mut [BlockState; BLOCK_ID_MAX as usize],
+    mut cursor: usize,
+    waterlogged: bool,
+) -> usize {
+    let mut ui = 0usize;
+    while ui < 2 {
+        let up = ui == 0;
+        let mut n = 0usize;
+        while n < 3 {
+            let mut e = 0usize;
+            while e < 3 {
+                let mut s = 0usize;
+                while s < 3 {
+                    let mut w = 0usize;
+                    while w < 3 {
+                        table[cursor] = BlockState {
+                            block: BlockId::CobblestoneWall,
+                            props: BlockProps::Wall(
+                                up,
+                                WallSide::ALL[n],
+                                WallSide::ALL[e],
+                                WallSide::ALL[s],
+                                WallSide::ALL[w],
+                                waterlogged,
+                            ),
+                        };
+                        cursor += 1;
+                        w += 1;
+                    }
+                    s += 1;
+                }
+                e += 1;
+            }
+            n += 1;
+        }
+        ui += 1;
     }
     cursor
 }
@@ -243,9 +337,9 @@ pub(super) const fn fill_arch_states(
     mut cursor: usize,
 ) -> usize {
     assert!(cursor == OAK_STAIRS as usize);
-    cursor = fill_stairs(table, cursor, BlockId::OakStairs);
+    cursor = fill_stairs(table, cursor, BlockId::OakStairs, false);
     assert!(cursor == COBBLESTONE_STAIRS as usize);
-    cursor = fill_stairs(table, cursor, BlockId::CobblestoneStairs);
+    cursor = fill_stairs(table, cursor, BlockId::CobblestoneStairs, false);
 
     assert!(cursor == OAK_SLAB as usize);
     cursor = fill_slabs(table, cursor, BlockId::OakSlab);
@@ -253,7 +347,7 @@ pub(super) const fn fill_arch_states(
     cursor = fill_slabs(table, cursor, BlockId::CobblestoneSlab);
 
     assert!(cursor == OAK_FENCE as usize);
-    cursor = fill_connect4(table, cursor, BlockId::OakFence);
+    cursor = fill_connect4(table, cursor, BlockId::OakFence, false);
 
     assert!(cursor == OAK_FENCE_GATE as usize);
     let mut fi = 0usize;
@@ -272,216 +366,19 @@ pub(super) const fn fill_arch_states(
     }
 
     assert!(cursor == OAK_TRAPDOOR as usize);
-    let mut fi = 0usize;
-    while fi < ARCH_FACINGS.len() {
-        let mut hi = 0usize;
-        while hi < VerticalHalf::ALL.len() {
-            let mut oi = 0usize;
-            while oi < 2 {
-                table[cursor] =
-                    BlockState::trapdoor(ARCH_FACINGS[fi], VerticalHalf::ALL[hi], oi == 1);
-                cursor += 1;
-                oi += 1;
-            }
-            hi += 1;
-        }
-        fi += 1;
-    }
+    cursor = fill_trapdoors(table, cursor, false);
 
     assert!(cursor == LADDER as usize);
-    let mut fi = 0usize;
-    while fi < ARCH_FACINGS.len() {
-        table[cursor] = BlockState::ladder(ARCH_FACINGS[fi]);
-        cursor += 1;
-        fi += 1;
-    }
+    cursor = fill_ladders(table, cursor, false);
 
     assert!(cursor == COBBLESTONE_WALL as usize);
-    let mut ui = 0usize;
-    while ui < 2 {
-        let up = ui == 0;
-        let mut n = 0usize;
-        while n < 3 {
-            let mut e = 0usize;
-            while e < 3 {
-                let mut s = 0usize;
-                while s < 3 {
-                    let mut w = 0usize;
-                    while w < 3 {
-                        table[cursor] = BlockState::wall(
-                            up,
-                            WallSide::ALL[n],
-                            WallSide::ALL[e],
-                            WallSide::ALL[s],
-                            WallSide::ALL[w],
-                        );
-                        cursor += 1;
-                        w += 1;
-                    }
-                    s += 1;
-                }
-                e += 1;
-            }
-            n += 1;
-        }
-        ui += 1;
-    }
+    cursor = fill_walls(table, cursor, false);
 
     assert!(cursor == GLASS_PANE as usize);
-    cursor = fill_connect4(table, cursor, BlockId::GlassPane);
+    cursor = fill_connect4(table, cursor, BlockId::GlassPane, false);
     assert!(cursor == IRON_BARS as usize);
-    cursor = fill_connect4(table, cursor, BlockId::IronBars);
+    cursor = fill_connect4(table, cursor, BlockId::IronBars, false);
     assert!(cursor == WHITE_CARPET as usize);
     table[cursor] = BlockState::default_of(BlockId::WhiteCarpet);
     cursor + 1
-}
-
-impl BlockState {
-    pub const fn stairs(
-        block: BlockId,
-        facing: HorizontalFacing,
-        half: VerticalHalf,
-        shape: StairShape,
-    ) -> Option<Self> {
-        if !block.is_stairs() {
-            return None;
-        }
-        Some(Self {
-            block,
-            props: BlockProps::Stairs(facing, half, shape),
-        })
-    }
-
-    pub const fn slab(block: BlockId, slab_type: SlabType) -> Option<Self> {
-        if !block.is_slab() {
-            return None;
-        }
-        Some(Self {
-            block,
-            props: BlockProps::Slab(slab_type),
-        })
-    }
-
-    pub const fn fence(connections: Connect4) -> Self {
-        Self {
-            block: BlockId::OakFence,
-            props: BlockProps::Connect4(connections),
-        }
-    }
-
-    pub const fn fence_gate(facing: HorizontalFacing, open: bool, in_wall: bool) -> Self {
-        Self {
-            block: BlockId::OakFenceGate,
-            props: BlockProps::FenceGate(facing, open, in_wall),
-        }
-    }
-
-    pub const fn trapdoor(facing: HorizontalFacing, half: VerticalHalf, open: bool) -> Self {
-        Self {
-            block: BlockId::OakTrapdoor,
-            props: BlockProps::Trapdoor(facing, half, open),
-        }
-    }
-
-    pub const fn ladder(facing: HorizontalFacing) -> Self {
-        Self {
-            block: BlockId::Ladder,
-            props: BlockProps::Ladder(facing),
-        }
-    }
-
-    pub const fn wall(
-        up: bool,
-        north: WallSide,
-        east: WallSide,
-        south: WallSide,
-        west: WallSide,
-    ) -> Self {
-        Self {
-            block: BlockId::CobblestoneWall,
-            props: BlockProps::Wall(up, north, east, south, west),
-        }
-    }
-
-    pub const fn glass_pane(connections: Connect4) -> Self {
-        Self {
-            block: BlockId::GlassPane,
-            props: BlockProps::Connect4(connections),
-        }
-    }
-
-    pub const fn iron_bars(connections: Connect4) -> Self {
-        Self {
-            block: BlockId::IronBars,
-            props: BlockProps::Connect4(connections),
-        }
-    }
-
-    pub const fn vertical_half(self) -> Option<VerticalHalf> {
-        match self.props {
-            BlockProps::Stairs(_, half, _) | BlockProps::Trapdoor(_, half, _) => Some(half),
-            _ => None,
-        }
-    }
-
-    pub const fn stair_shape(self) -> Option<StairShape> {
-        match self.props {
-            BlockProps::Stairs(_, _, shape) => Some(shape),
-            _ => None,
-        }
-    }
-
-    pub const fn slab_type(self) -> Option<SlabType> {
-        match self.props {
-            BlockProps::Slab(slab) => Some(slab),
-            _ => None,
-        }
-    }
-
-    pub const fn connect4(self) -> Option<Connect4> {
-        match self.props {
-            BlockProps::Connect4(mask) => Some(mask),
-            _ => None,
-        }
-    }
-
-    const fn connect4_mask_unchecked(self) -> u8 {
-        match self.props {
-            BlockProps::Connect4(mask) => mask.mask(),
-            _ => unreachable!(),
-        }
-    }
-
-    pub const fn in_wall(self) -> Option<bool> {
-        match self.props {
-            BlockProps::FenceGate(_, _, in_wall) => Some(in_wall),
-            _ => None,
-        }
-    }
-
-    pub const fn wall_up(self) -> Option<bool> {
-        match self.props {
-            BlockProps::Wall(up, _, _, _, _) => Some(up),
-            _ => None,
-        }
-    }
-
-    pub const fn wall_sides(self) -> Option<[WallSide; 4]> {
-        match self.props {
-            BlockProps::Wall(_, n, e, s, w) => Some([n, e, s, w]),
-            _ => None,
-        }
-    }
-
-    pub const fn wall_side(self, dir: HorizontalFacing) -> Option<WallSide> {
-        match self.wall_sides() {
-            Some([n, e, s, w]) => Some(match dir {
-                HorizontalFacing::North => n,
-                HorizontalFacing::East => e,
-                HorizontalFacing::South => s,
-                HorizontalFacing::West => w,
-            }),
-            None => None,
-        }
-    }
 }

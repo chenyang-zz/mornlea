@@ -18,18 +18,27 @@ impl BlockState {
     pub const fn with_facing(self, facing: HorizontalFacing) -> Option<Self> {
         match self.props {
             BlockProps::Furnace(_, lit) => Some(Self::furnace(facing, lit)),
-            BlockProps::Chest(_, chest_type) => Some(Self::chest(facing, chest_type)),
+            BlockProps::Chest(_, chest_type, waterlogged) => Some(Self {
+                block: self.block,
+                props: BlockProps::Chest(facing, chest_type, waterlogged),
+            }),
             BlockProps::Door(_, half, hinge, open) => Some(Self::door(facing, half, hinge, open)),
             BlockProps::Bed(part, _) => Some(Self::bed(part, facing)),
-            BlockProps::Stairs(_, half, shape) => Some(Self {
+            BlockProps::Stairs(_, half, shape, waterlogged) => Some(Self {
                 block: self.block,
-                props: BlockProps::Stairs(facing, half, shape),
+                props: BlockProps::Stairs(facing, half, shape, waterlogged),
             }),
             BlockProps::FenceGate(_, open, in_wall) => {
                 Some(Self::fence_gate(facing, open, in_wall))
             }
-            BlockProps::Trapdoor(_, half, open) => Some(Self::trapdoor(facing, half, open)),
-            BlockProps::Ladder(_) => Some(Self::ladder(facing)),
+            BlockProps::Trapdoor(_, half, open, waterlogged) => Some(Self {
+                block: self.block,
+                props: BlockProps::Trapdoor(facing, half, open, waterlogged),
+            }),
+            BlockProps::Ladder(_, waterlogged) => Some(Self {
+                block: self.block,
+                props: BlockProps::Ladder(facing, waterlogged),
+            }),
             _ => None,
         }
     }
@@ -43,21 +52,32 @@ impl BlockState {
 
     pub const fn with_chest_type(self, chest_type: ChestType) -> Option<Self> {
         match self.props {
-            BlockProps::Chest(facing, _) => Some(Self::chest(facing, chest_type)),
+            BlockProps::Chest(facing, _, waterlogged) => Some(Self {
+                block: self.block,
+                props: BlockProps::Chest(facing, chest_type, waterlogged),
+            }),
             _ => None,
         }
     }
 
     pub const fn with_leaf_distance(self, distance: u8) -> Option<Self> {
         match self.props {
-            BlockProps::Leaves(_, persistent) => Self::leaves_of(self.block, distance, persistent),
+            BlockProps::Leaves(_, persistent, waterlogged) if distance >= 1 && distance <= 7 => {
+                Some(Self {
+                    block: self.block,
+                    props: BlockProps::Leaves(distance, persistent, waterlogged),
+                })
+            }
             _ => None,
         }
     }
 
     pub const fn with_persistent(self, persistent: bool) -> Option<Self> {
         match self.props {
-            BlockProps::Leaves(distance, _) => Self::leaves_of(self.block, distance, persistent),
+            BlockProps::Leaves(distance, _, waterlogged) => Some(Self {
+                block: self.block,
+                props: BlockProps::Leaves(distance, persistent, waterlogged),
+            }),
             _ => None,
         }
     }
@@ -92,27 +112,33 @@ impl BlockState {
             BlockProps::FenceGate(facing, _, in_wall) => {
                 Some(Self::fence_gate(facing, open, in_wall))
             }
-            BlockProps::Trapdoor(facing, half, _) => Some(Self::trapdoor(facing, half, open)),
+            BlockProps::Trapdoor(facing, half, _, waterlogged) => Some(Self {
+                block: self.block,
+                props: BlockProps::Trapdoor(facing, half, open, waterlogged),
+            }),
             _ => None,
         }
     }
 
     pub const fn with_vertical_half(self, half: VerticalHalf) -> Option<Self> {
         match self.props {
-            BlockProps::Stairs(facing, _, shape) => Some(Self {
+            BlockProps::Stairs(facing, _, shape, waterlogged) => Some(Self {
                 block: self.block,
-                props: BlockProps::Stairs(facing, half, shape),
+                props: BlockProps::Stairs(facing, half, shape, waterlogged),
             }),
-            BlockProps::Trapdoor(facing, _, open) => Some(Self::trapdoor(facing, half, open)),
+            BlockProps::Trapdoor(facing, _, open, waterlogged) => Some(Self {
+                block: self.block,
+                props: BlockProps::Trapdoor(facing, half, open, waterlogged),
+            }),
             _ => None,
         }
     }
 
     pub const fn with_stair_shape(self, shape: StairShape) -> Option<Self> {
         match self.props {
-            BlockProps::Stairs(facing, half, _) => Some(Self {
+            BlockProps::Stairs(facing, half, _, waterlogged) => Some(Self {
                 block: self.block,
-                props: BlockProps::Stairs(facing, half, shape),
+                props: BlockProps::Stairs(facing, half, shape, waterlogged),
             }),
             _ => None,
         }
@@ -120,9 +146,9 @@ impl BlockState {
 
     pub const fn with_slab_type(self, slab: SlabType) -> Option<Self> {
         match self.props {
-            BlockProps::Slab(_) => Some(Self {
+            BlockProps::Slab(_, waterlogged) => Some(Self {
                 block: self.block,
-                props: BlockProps::Slab(slab),
+                props: BlockProps::Slab(slab, !matches!(slab, SlabType::Double) && waterlogged),
             }),
             _ => None,
         }
@@ -137,7 +163,10 @@ impl BlockState {
 
     pub const fn with_wall_up(self, up: bool) -> Option<Self> {
         match self.props {
-            BlockProps::Wall(_, n, e, s, w) => Some(Self::wall(up, n, e, s, w)),
+            BlockProps::Wall(_, n, e, s, w, waterlogged) => Some(Self {
+                block: self.block,
+                props: BlockProps::Wall(up, n, e, s, w, waterlogged),
+            }),
             _ => None,
         }
     }
@@ -148,9 +177,9 @@ impl BlockState {
         connected: bool,
     ) -> Option<Self> {
         match self.props {
-            BlockProps::Connect4(mask) => Some(Self {
+            BlockProps::Connect4(mask, waterlogged) => Some(Self {
                 block: self.block,
-                props: BlockProps::Connect4(mask.with(dir, connected)),
+                props: BlockProps::Connect4(mask.with(dir, connected), waterlogged),
             }),
             _ => None,
         }
@@ -158,11 +187,14 @@ impl BlockState {
 
     pub const fn with_wall_side(self, dir: HorizontalFacing, side: WallSide) -> Option<Self> {
         match self.props {
-            BlockProps::Wall(up, n, e, s, w) => Some(match dir {
-                HorizontalFacing::North => Self::wall(up, side, e, s, w),
-                HorizontalFacing::East => Self::wall(up, n, side, s, w),
-                HorizontalFacing::South => Self::wall(up, n, e, side, w),
-                HorizontalFacing::West => Self::wall(up, n, e, s, side),
+            BlockProps::Wall(up, n, e, s, w, waterlogged) => Some(Self {
+                block: self.block,
+                props: match dir {
+                    HorizontalFacing::North => BlockProps::Wall(up, side, e, s, w, waterlogged),
+                    HorizontalFacing::East => BlockProps::Wall(up, n, side, s, w, waterlogged),
+                    HorizontalFacing::South => BlockProps::Wall(up, n, e, side, w, waterlogged),
+                    HorizontalFacing::West => BlockProps::Wall(up, n, e, s, side, waterlogged),
+                },
             }),
             _ => None,
         }
@@ -188,18 +220,20 @@ impl BlockState {
             (
                 PropertyKey::Facing,
                 BlockProps::Furnace(v, _)
-                | BlockProps::Chest(v, _)
+                | BlockProps::Chest(v, _, _)
                 | BlockProps::Door(v, _, _, _)
                 | BlockProps::Bed(_, v)
-                | BlockProps::Stairs(v, _, _)
+                | BlockProps::Stairs(v, _, _, _)
                 | BlockProps::FenceGate(v, _, _)
-                | BlockProps::Trapdoor(v, _, _)
-                | BlockProps::Ladder(v),
+                | BlockProps::Trapdoor(v, _, _, _)
+                | BlockProps::Ladder(v, _),
             ) => Some(PropertyValue::Facing(v)),
             (PropertyKey::Lit, BlockProps::Furnace(_, v)) => Some(PropertyValue::Bool(v)),
-            (PropertyKey::ChestType, BlockProps::Chest(_, v)) => Some(PropertyValue::ChestType(v)),
-            (PropertyKey::Distance, BlockProps::Leaves(v, _)) => Some(PropertyValue::U8(v)),
-            (PropertyKey::Persistent, BlockProps::Leaves(_, v)) => Some(PropertyValue::Bool(v)),
+            (PropertyKey::ChestType, BlockProps::Chest(_, v, _)) => {
+                Some(PropertyValue::ChestType(v))
+            }
+            (PropertyKey::Distance, BlockProps::Leaves(v, _, _)) => Some(PropertyValue::U8(v)),
+            (PropertyKey::Persistent, BlockProps::Leaves(_, v, _)) => Some(PropertyValue::Bool(v)),
             (PropertyKey::Half, BlockProps::Door(_, v, _, _)) => Some(PropertyValue::DoorHalf(v)),
             (PropertyKey::Half, BlockProps::DoublePlant(v)) => Some(PropertyValue::PlantHalf(v)),
             (PropertyKey::Hinge, BlockProps::Door(_, _, v, _)) => Some(PropertyValue::DoorHinge(v)),
@@ -207,7 +241,7 @@ impl BlockState {
                 PropertyKey::Open,
                 BlockProps::Door(_, _, _, v)
                 | BlockProps::FenceGate(_, v, _)
-                | BlockProps::Trapdoor(_, _, v),
+                | BlockProps::Trapdoor(_, _, v, _),
             ) => Some(PropertyValue::Bool(v)),
             (PropertyKey::Level, BlockProps::Water(v)) => Some(PropertyValue::U8(v)),
             (PropertyKey::Moisture, BlockProps::Farmland(v)) => Some(PropertyValue::U8(v)),
@@ -219,38 +253,49 @@ impl BlockState {
             (PropertyKey::Layers, BlockProps::SnowLayer(v)) => Some(PropertyValue::U8(v)),
             (
                 PropertyKey::VerticalHalf,
-                BlockProps::Stairs(_, v, _) | BlockProps::Trapdoor(_, v, _),
+                BlockProps::Stairs(_, v, _, _) | BlockProps::Trapdoor(_, v, _, _),
             ) => Some(PropertyValue::VerticalHalf(v)),
-            (PropertyKey::StairShape, BlockProps::Stairs(_, _, v)) => {
+            (PropertyKey::StairShape, BlockProps::Stairs(_, _, v, _)) => {
                 Some(PropertyValue::StairShape(v))
             }
-            (PropertyKey::SlabType, BlockProps::Slab(v)) => Some(PropertyValue::SlabType(v)),
+            (PropertyKey::SlabType, BlockProps::Slab(v, _)) => Some(PropertyValue::SlabType(v)),
             (PropertyKey::InWall, BlockProps::FenceGate(_, _, v)) => Some(PropertyValue::Bool(v)),
-            (PropertyKey::Up, BlockProps::Wall(v, _, _, _, _)) => Some(PropertyValue::Bool(v)),
-            (PropertyKey::North, BlockProps::Connect4(m)) => {
+            (PropertyKey::Up, BlockProps::Wall(v, _, _, _, _, _)) => Some(PropertyValue::Bool(v)),
+            (PropertyKey::North, BlockProps::Connect4(m, _)) => {
                 Some(PropertyValue::Bool(m.has(HorizontalFacing::North)))
             }
-            (PropertyKey::East, BlockProps::Connect4(m)) => {
+            (PropertyKey::East, BlockProps::Connect4(m, _)) => {
                 Some(PropertyValue::Bool(m.has(HorizontalFacing::East)))
             }
-            (PropertyKey::South, BlockProps::Connect4(m)) => {
+            (PropertyKey::South, BlockProps::Connect4(m, _)) => {
                 Some(PropertyValue::Bool(m.has(HorizontalFacing::South)))
             }
-            (PropertyKey::West, BlockProps::Connect4(m)) => {
+            (PropertyKey::West, BlockProps::Connect4(m, _)) => {
                 Some(PropertyValue::Bool(m.has(HorizontalFacing::West)))
             }
-            (PropertyKey::North, BlockProps::Wall(_, v, _, _, _)) => {
+            (PropertyKey::North, BlockProps::Wall(_, v, _, _, _, _)) => {
                 Some(PropertyValue::WallSide(v))
             }
-            (PropertyKey::East, BlockProps::Wall(_, _, v, _, _)) => {
+            (PropertyKey::East, BlockProps::Wall(_, _, v, _, _, _)) => {
                 Some(PropertyValue::WallSide(v))
             }
-            (PropertyKey::South, BlockProps::Wall(_, _, _, v, _)) => {
+            (PropertyKey::South, BlockProps::Wall(_, _, _, v, _, _)) => {
                 Some(PropertyValue::WallSide(v))
             }
-            (PropertyKey::West, BlockProps::Wall(_, _, _, _, v)) => {
+            (PropertyKey::West, BlockProps::Wall(_, _, _, _, v, _)) => {
                 Some(PropertyValue::WallSide(v))
             }
+            (
+                PropertyKey::Waterlogged,
+                BlockProps::Chest(_, _, v)
+                | BlockProps::Leaves(_, _, v)
+                | BlockProps::Stairs(_, _, _, v)
+                | BlockProps::Slab(_, v)
+                | BlockProps::Connect4(_, v)
+                | BlockProps::Trapdoor(_, _, _, v)
+                | BlockProps::Ladder(_, v)
+                | BlockProps::Wall(_, _, _, _, _, v),
+            ) => Some(PropertyValue::Bool(v)),
             _ => None,
         }
     }
@@ -319,6 +364,7 @@ impl BlockState {
             (PropertyKey::West, PropertyValue::WallSide(v)) => {
                 self.with_wall_side(HorizontalFacing::West, v)
             }
+            (PropertyKey::Waterlogged, PropertyValue::Bool(v)) => self.with_waterlogged(v),
             _ => None,
         }
     }

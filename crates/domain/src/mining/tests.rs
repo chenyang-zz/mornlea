@@ -7,7 +7,8 @@ use crate::blocks::{
     DEEPSLATE_REDSTONE_ORE, DIAMOND_ORE, FERN, GOLD_ORE, JUNGLE_LEAVES, JUNGLE_LOG, JUNGLE_PLANKS,
     JUNGLE_SAPLING, LAPIS_ORE, LARGE_FERN_LOWER, LARGE_FERN_UPPER, LAVA_SOURCE, LILY_OF_THE_VALLEY,
     MELON, PUMPKIN, RED_MUSHROOM, REDSTONE_ORE, SPRUCE_LEAVES, SPRUCE_LOG, SPRUCE_PLANKS,
-    SPRUCE_SAPLING, STONE, SUGAR_CANE, TALL_GRASS_LOWER, TALL_GRASS_UPPER, state_of,
+    SPRUCE_SAPLING, STONE, SUGAR_CANE, TALL_GRASS_LOWER, TALL_GRASS_UPPER, WATERLOGGED_FIRST,
+    state_of,
 };
 use crate::items::{
     ITEM_BROKEN_BOW, ITEM_BROKEN_IRON_HOE, ITEM_BROKEN_IRON_PICKAXE, ITEM_BROKEN_IRON_SHOVEL,
@@ -230,7 +231,32 @@ fn extended_block_states_inherit_block_id_mining_specs_and_predicates() {
                 || is_sugar_cane(id)
         );
         assert_eq!(is_door(id), block == BlockId::Door);
+        assert_eq!(
+            is_fluid(id),
+            matches!(block, BlockId::Water | BlockId::LavaSource)
+        );
     }
+    for id in WATERLOGGED_FIRST..BLOCK_ID_MAX {
+        let state = state_of(id).expect("waterlogged state");
+        let dry_id = state.with_waterlogged(false).unwrap().id();
+        assert!(!is_fluid(id), "waterlogged state {id} is not a pure fluid");
+        assert_eq!(block_mining_spec(id), block_mining_spec(dry_id));
+        assert_eq!(
+            has_correct_tool_for_drops(id, ITEM_IRON_PICKAXE),
+            has_correct_tool_for_drops(dry_id, ITEM_IRON_PICKAXE)
+        );
+        assert_eq!(
+            tool_speed(id, ITEM_IRON_PICKAXE).to_bits(),
+            tool_speed(dry_id, ITEM_IRON_PICKAXE).to_bits()
+        );
+    }
+    let wet_chest_id = BlockId::Chest
+        .default_state()
+        .with_waterlogged(true)
+        .unwrap()
+        .id();
+    assert!(is_chest(wet_chest_id));
+    assert!(!is_fluid(wet_chest_id));
     assert!(!is_plant(CACTUS));
     assert!(!is_plant(PUMPKIN));
     assert!(!is_plant(MELON));

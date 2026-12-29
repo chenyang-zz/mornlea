@@ -22,8 +22,8 @@ pub(super) enum BlockProps {
     None,
     Log(Axis),
     Furnace(HorizontalFacing, bool),
-    Chest(HorizontalFacing, ChestType),
-    Leaves(u8, bool),
+    Chest(HorizontalFacing, ChestType, bool),
+    Leaves(u8, bool, bool),
     Water(u8),
     Farmland(u8),
     Crop(u8),
@@ -33,13 +33,13 @@ pub(super) enum BlockProps {
     SnowLayer(u8),
     DoublePlant(PlantHalf),
     Aged16(u8),
-    Stairs(HorizontalFacing, VerticalHalf, StairShape),
-    Slab(SlabType),
-    Connect4(Connect4),
+    Stairs(HorizontalFacing, VerticalHalf, StairShape, bool),
+    Slab(SlabType, bool),
+    Connect4(Connect4, bool),
     FenceGate(HorizontalFacing, bool, bool),
-    Trapdoor(HorizontalFacing, VerticalHalf, bool),
-    Ladder(HorizontalFacing),
-    Wall(bool, WallSide, WallSide, WallSide, WallSide),
+    Trapdoor(HorizontalFacing, VerticalHalf, bool, bool),
+    Ladder(HorizontalFacing, bool),
+    Wall(bool, WallSide, WallSide, WallSide, WallSide, bool),
 }
 
 impl BlockState {
@@ -61,7 +61,7 @@ impl BlockState {
             | BlockId::JungleLeaves
             | BlockId::AcaciaLeaves => Self {
                 block,
-                props: BlockProps::Leaves(1, false),
+                props: BlockProps::Leaves(1, false, false),
             },
             BlockId::Water => Self {
                 block: BlockId::Water,
@@ -101,15 +101,16 @@ impl BlockState {
                     HorizontalFacing::North,
                     VerticalHalf::Bottom,
                     StairShape::Straight,
+                    false,
                 ),
             },
             BlockId::OakSlab | BlockId::CobblestoneSlab => Self {
                 block,
-                props: BlockProps::Slab(SlabType::Bottom),
+                props: BlockProps::Slab(SlabType::Bottom, false),
             },
             BlockId::OakFence | BlockId::GlassPane | BlockId::IronBars => Self {
                 block,
-                props: BlockProps::Connect4(Connect4::NONE),
+                props: BlockProps::Connect4(Connect4::NONE, false),
             },
             BlockId::OakFenceGate => Self::fence_gate(HorizontalFacing::North, false, false),
             BlockId::OakTrapdoor => {
@@ -161,7 +162,7 @@ impl BlockState {
     pub const fn chest(facing: HorizontalFacing, chest_type: ChestType) -> Self {
         Self {
             block: BlockId::Chest,
-            props: BlockProps::Chest(facing, chest_type),
+            props: BlockProps::Chest(facing, chest_type, false),
         }
     }
 
@@ -175,7 +176,7 @@ impl BlockState {
         }
         Some(Self {
             block: species.leaves_block(),
-            props: BlockProps::Leaves(distance, persistent),
+            props: BlockProps::Leaves(distance, persistent, false),
         })
     }
 
@@ -185,7 +186,7 @@ impl BlockState {
         }
         Some(Self {
             block,
-            props: BlockProps::Leaves(distance, persistent),
+            props: BlockProps::Leaves(distance, persistent, false),
         })
     }
 
@@ -341,13 +342,13 @@ impl BlockState {
     pub const fn facing(self) -> Option<HorizontalFacing> {
         match self.props {
             BlockProps::Furnace(f, _)
-            | BlockProps::Chest(f, _)
+            | BlockProps::Chest(f, _, _)
             | BlockProps::Door(f, _, _, _)
             | BlockProps::Bed(_, f)
-            | BlockProps::Stairs(f, _, _)
+            | BlockProps::Stairs(f, _, _, _)
             | BlockProps::FenceGate(f, _, _)
-            | BlockProps::Trapdoor(f, _, _)
-            | BlockProps::Ladder(f) => Some(f),
+            | BlockProps::Trapdoor(f, _, _, _)
+            | BlockProps::Ladder(f, _) => Some(f),
             _ => None,
         }
     }
@@ -361,21 +362,21 @@ impl BlockState {
 
     pub const fn chest_type(self) -> Option<ChestType> {
         match self.props {
-            BlockProps::Chest(_, chest_type) => Some(chest_type),
+            BlockProps::Chest(_, chest_type, _) => Some(chest_type),
             _ => None,
         }
     }
 
     pub const fn leaf_distance(self) -> Option<u8> {
         match self.props {
-            BlockProps::Leaves(distance, _) => Some(distance),
+            BlockProps::Leaves(distance, _, _) => Some(distance),
             _ => None,
         }
     }
 
     pub const fn persistent(self) -> Option<bool> {
         match self.props {
-            BlockProps::Leaves(_, persistent) => Some(persistent),
+            BlockProps::Leaves(_, persistent, _) => Some(persistent),
             _ => None,
         }
     }
@@ -405,7 +406,7 @@ impl BlockState {
         match self.props {
             BlockProps::Door(_, _, _, open)
             | BlockProps::FenceGate(_, open, _)
-            | BlockProps::Trapdoor(_, _, open) => Some(open),
+            | BlockProps::Trapdoor(_, _, open, _) => Some(open),
             _ => None,
         }
     }
