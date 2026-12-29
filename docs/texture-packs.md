@@ -35,7 +35,7 @@ Alpha channel rules match the terrain render pass for each slot:
 - **Cutout.** Every pixel must use binary alpha (`0` or `255`) with no intermediate alpha values.
 - **Any.** Any alpha value is allowed (used for water, mining cracks, cow/beef sprites, and item icons).
 
-Mip downsampling uses cutout-preserving max alpha (RGB floor average, alpha max) for layers `12`, `13`, `31..=54`, `59`, `68`, `69..=78`, `81..=113`, `164..=180`, `197..=203`, `222..=249`, and `255..=256`. All other layers use full RGBA floor averaging.
+Mip downsampling uses cutout-preserving max alpha (RGB floor average, alpha max) for layers `12`, `13`, `31..=54`, `59`, `68`, `69..=78`, `81..=113`, `164..=180`, `197..=203`, `222..=249`, `255..=256`, and `422..=444`. All other layers use full RGBA floor averaging.
 
 ### Overridable slots
 
@@ -71,6 +71,12 @@ The slot table below mirrors [slots.rs](../crates/godot/src/texture_pack/slots.r
 | Lava reaction blocks | `250..=254` | `obsidian`, `basalt_side`, `basalt_top`, `soul_soil`, `blue_ice` | Opaque |
 | Fire | `255` | `fire` | Cutout |
 | Lava bucket | `256` | `lava_bucket` | Any |
+| Sandstone and mineral blocks | `257..=265` | `sandstone_top`, `sandstone_side`, `sandstone_bottom`, `coal_block`, `copper_block`, `gold_block`, `redstone_block`, `lapis_block`, `diamond_block` | Opaque |
+| Lighting and workstations | `266..=286` | `glowstone`, `lantern`, `campfire_log`, `campfire_log_lit`, `anvil_base`, `anvil_top`, `chipped_anvil_top`, `damaged_anvil_top`, `enchanting_table_top`, `enchanting_table_side`, `enchanting_table_bottom`, `bookshelf`, `barrel_top`, `barrel_top_open`, `barrel_side`, `barrel_bottom`, `composter_side`, `composter_bottom`, `composter_compost`, `composter_ready`, `oak_sign_board` | Opaque |
+| Dyed wool | `287..=301` | `orange_wool`..`black_wool` (15 non-white dye colors) | Opaque |
+| Dyed bed faces | `302..=421` | `<color>_bed_foot_{south,west,north,east}` and `<color>_bed_head_{south,west,north,east}` for 15 non-white dye colors | Opaque |
+| Dyed bed icons | `422..=436` | `orange_bed`..`black_bed` (15 non-white dye colors) | Any |
+| Survival utility items | `437..=444` | `iron_nugget`, `lantern_item`, `campfire_item`, `glowstone_dust`, `paper`, `leather`, `book`, `oak_sign` | Any |
 
 ### Broken-tool derivation
 
@@ -142,7 +148,7 @@ tools/godot/sync-assets.sh --check
 
 `godot/assets/generated/` contains:
 
-- `atlas.rgba8`: layer-major, mip-major RGBA8 terrain atlas (16x16 base, 5 mip levels, 257 layers).
+- `atlas.rgba8`: layer-major, mip-major RGBA8 terrain atlas (16x16 base, 5 mip levels, 445 layers).
 - `fonts/`: registered `NotoSansCJKsc-Regular.otf`, its `.import` sidecar (`allow_system_fallback=false`), provenance JSON, and `OFL.txt`.
 - `licenses/pastelcraft/`: copied `ATTRIBUTION.md`, `LICENSE.txt`, and `PROVENANCE.json`.
 - `manifest.json`: deterministic output list with per-file SHA-256 digests and aggregate `output_checksum`.
