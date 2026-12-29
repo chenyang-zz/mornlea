@@ -297,6 +297,10 @@ fn extended_block_states_match_their_default_block_tints() {
             .id(),
             blocks::DOOR_LOWER_SOUTH_CLOSED,
         ),
+        (blocks::LAVA_FALLING, blocks::LAVA_SOURCE),
+        (blocks::LAVA_LEVEL_7, blocks::LAVA_SOURCE),
+        (BlockState::basalt(Axis::X).id(), blocks::BASALT),
+        (BlockState::basalt(Axis::Z).id(), blocks::BASALT),
     ];
     for (extended, default_id) in pairs {
         assert_eq!(
@@ -305,6 +309,14 @@ fn extended_block_states_match_their_default_block_tints() {
             "extended state {extended} vs default {default_id}"
         );
     }
+    assert_ne!(
+        block_tint_rgb(blocks::OBSIDIAN),
+        block_tint_rgb(blocks::BLUE_ICE)
+    );
+    assert_ne!(
+        block_tint_rgb(blocks::SOUL_SOIL),
+        block_tint_rgb(blocks::FIRE)
+    );
     assert_ne!(
         block_tint_rgb(blocks::BIRCH_LOG),
         block_tint_rgb(blocks::SPRUCE_LOG)

@@ -23,6 +23,7 @@ pub(crate) const PLANT_MATERIAL_SHORT_GRASS: u16 = 68;
 pub(crate) const PLANT_MATERIAL_SAPLING: u16 = 164;
 pub(crate) const PLANT_MATERIAL_FLORA_FIRST: u16 = 226;
 pub(crate) const PLANT_MATERIAL_FLORA_LAST: u16 = 245;
+pub(crate) const PLANT_MATERIAL_FIRE: u16 = 255;
 #[cfg(test)]
 pub(crate) const DOOR_MATERIAL: u16 = 55;
 pub(crate) const WATER_MATERIAL: u16 = 28;
@@ -47,6 +48,7 @@ pub(crate) fn plant_material(material: u16) -> bool {
         || material == PLANT_MATERIAL_SHORT_GRASS
         || material == PLANT_MATERIAL_SAPLING
         || (PLANT_MATERIAL_FLORA_FIRST..=PLANT_MATERIAL_FLORA_LAST).contains(&material)
+        || material == PLANT_MATERIAL_FIRE
 }
 
 #[cfg(test)]

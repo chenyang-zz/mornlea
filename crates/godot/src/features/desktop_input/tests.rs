@@ -9,17 +9,17 @@ use domain::blocks::{
 };
 use domain::items::{
     ITEM_ACACIA_LEAVES, ITEM_ACACIA_LOG, ITEM_ACACIA_PLANKS, ITEM_ACACIA_SAPLING, ITEM_ALLIUM,
-    ITEM_AZURE_BLUET, ITEM_BED, ITEM_BIRCH_LEAVES, ITEM_BIRCH_LOG, ITEM_BIRCH_PLANKS,
-    ITEM_BIRCH_SAPLING, ITEM_BLUE_ORCHID, ITEM_BONE_MEAL, ITEM_BREAD, ITEM_BROWN_MUSHROOM,
-    ITEM_CACTUS, ITEM_CARROT, ITEM_COBBLED_DEEPSLATE, ITEM_COOKED_BEEF, ITEM_CORNFLOWER,
-    ITEM_DANDELION, ITEM_DEEPSLATE, ITEM_DOOR, ITEM_EMPTY_BUCKET, ITEM_FERN, ITEM_IRON_BOOTS,
-    ITEM_IRON_CHESTPLATE, ITEM_IRON_HELMET, ITEM_IRON_HOE, ITEM_IRON_LEGGINGS, ITEM_JUNGLE_LEAVES,
-    ITEM_JUNGLE_LOG, ITEM_JUNGLE_PLANKS, ITEM_JUNGLE_SAPLING, ITEM_LILY_OF_THE_VALLEY, ITEM_MELON,
-    ITEM_MELON_SLICE, ITEM_OXEYE_DAISY, ITEM_POISONOUS_POTATO, ITEM_POPPY, ITEM_POTATO,
-    ITEM_PUMPKIN, ITEM_RAW_BEEF, ITEM_RED_MUSHROOM, ITEM_ROTTEN_FLESH, ITEM_SAPLING,
-    ITEM_SPRUCE_LEAVES, ITEM_SPRUCE_LOG, ITEM_SPRUCE_PLANKS, ITEM_SPRUCE_SAPLING, ITEM_STONE,
-    ITEM_STONE_HOE, ITEM_STONE_PICKAXE, ITEM_SUGAR_CANE, ITEM_TORCH, ITEM_WATER_BUCKET,
-    ITEM_WHEAT_SEEDS, ItemStack,
+    ITEM_AZURE_BLUET, ITEM_BASALT, ITEM_BED, ITEM_BIRCH_LEAVES, ITEM_BIRCH_LOG, ITEM_BIRCH_PLANKS,
+    ITEM_BIRCH_SAPLING, ITEM_BLUE_ICE, ITEM_BLUE_ORCHID, ITEM_BONE_MEAL, ITEM_BREAD,
+    ITEM_BROWN_MUSHROOM, ITEM_CACTUS, ITEM_CARROT, ITEM_COBBLED_DEEPSLATE, ITEM_COOKED_BEEF,
+    ITEM_CORNFLOWER, ITEM_DANDELION, ITEM_DEEPSLATE, ITEM_DOOR, ITEM_EMPTY_BUCKET, ITEM_FERN,
+    ITEM_IRON_BOOTS, ITEM_IRON_CHESTPLATE, ITEM_IRON_HELMET, ITEM_IRON_HOE, ITEM_IRON_LEGGINGS,
+    ITEM_JUNGLE_LEAVES, ITEM_JUNGLE_LOG, ITEM_JUNGLE_PLANKS, ITEM_JUNGLE_SAPLING, ITEM_LAVA_BUCKET,
+    ITEM_LILY_OF_THE_VALLEY, ITEM_MELON, ITEM_MELON_SLICE, ITEM_OBSIDIAN, ITEM_OXEYE_DAISY,
+    ITEM_POISONOUS_POTATO, ITEM_POPPY, ITEM_POTATO, ITEM_PUMPKIN, ITEM_RAW_BEEF, ITEM_RED_MUSHROOM,
+    ITEM_ROTTEN_FLESH, ITEM_SAPLING, ITEM_SOUL_SOIL, ITEM_SPRUCE_LEAVES, ITEM_SPRUCE_LOG,
+    ITEM_SPRUCE_PLANKS, ITEM_SPRUCE_SAPLING, ITEM_STONE, ITEM_STONE_HOE, ITEM_STONE_PICKAXE,
+    ITEM_SUGAR_CANE, ITEM_TORCH, ITEM_WATER_BUCKET, ITEM_WHEAT_SEEDS, ItemStack,
 };
 use domain::{
     BlockPos, ChunkPos, ContainerKind, ContainerRef, CraftingSize, LookAngles, MiningState,
@@ -732,6 +732,68 @@ fn secondary_interaction_places_new_flora_eats_melon_slice_and_bonemeals_all_sap
             meal,
             SecondaryUseOutcome::Intent(ClientIntent::BoneMeal(l)),
             "bone meal should apply to sapling {sapling}"
+        );
+    }
+}
+
+#[test]
+fn secondary_interaction_handles_lava_bucket_fluid_scoop_and_magma_blocks() {
+    let l = look();
+
+    let place_lava = resolve_secondary_use(&SecondaryUseContext {
+        look: l,
+        sneaking: false,
+        selected_slot: 0,
+        selected_stack: stack(ITEM_LAVA_BUCKET),
+        hunger: 20,
+        target: target_block(STONE),
+    });
+    assert_eq!(
+        place_lava,
+        SecondaryUseOutcome::Intent(ClientIntent::PlaceWater(l))
+    );
+
+    let lava_in_air = resolve_secondary_use(&SecondaryUseContext {
+        look: l,
+        sneaking: false,
+        selected_slot: 0,
+        selected_stack: stack(ITEM_LAVA_BUCKET),
+        hunger: 20,
+        target: InteractionTarget::default(),
+    });
+    assert_eq!(lava_in_air, SecondaryUseOutcome::Pass);
+
+    let scoop_fluid = resolve_secondary_use(&SecondaryUseContext {
+        look: l,
+        sneaking: false,
+        selected_slot: 0,
+        selected_stack: stack(ITEM_EMPTY_BUCKET),
+        hunger: 20,
+        target: InteractionTarget {
+            block: None,
+            fluid_source: Some(BlockPos::new(4, 63, 4)),
+        },
+    });
+    assert_eq!(
+        scoop_fluid,
+        SecondaryUseOutcome::Intent(ClientIntent::CollectWater(l))
+    );
+
+    for item in [ITEM_OBSIDIAN, ITEM_BASALT, ITEM_SOUL_SOIL, ITEM_BLUE_ICE] {
+        let placed = resolve_secondary_use(&SecondaryUseContext {
+            look: l,
+            sneaking: false,
+            selected_slot: 3,
+            selected_stack: stack(item),
+            hunger: 10,
+            target: target_block(STONE),
+        });
+        assert_eq!(
+            placed,
+            SecondaryUseOutcome::Intent(ClientIntent::PlaceBlock(
+                PlacementIntent::try_new(l, 3).expect("placement")
+            )),
+            "item {item} should place on target block"
         );
     }
 }
