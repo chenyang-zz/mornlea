@@ -137,7 +137,15 @@ pub const ITEM_OBSIDIAN: u16 = 128;
 pub const ITEM_BASALT: u16 = 129;
 pub const ITEM_SOUL_SOIL: u16 = 130;
 pub const ITEM_BLUE_ICE: u16 = 131;
-pub const ITEM_ID_MAX: u16 = 132;
+pub const ITEM_RED_SAND: u16 = 132;
+pub const ITEM_WHITE_CONCRETE_POWDER: u16 = 133;
+pub const ITEM_WHITE_CONCRETE: u16 = 134;
+pub const ITEM_ANVIL: u16 = 135;
+pub const ITEM_CHIPPED_ANVIL: u16 = 136;
+pub const ITEM_DAMAGED_ANVIL: u16 = 137;
+pub const ITEM_DRAGON_EGG: u16 = 138;
+pub const ITEM_POINTED_DRIPSTONE: u16 = 139;
+pub const ITEM_ID_MAX: u16 = 140;
 
 const SINGLE_COUNT_ITEMS: [u16; 29] = [
     ITEM_STONE_PICKAXE,

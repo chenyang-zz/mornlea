@@ -1,6 +1,6 @@
 use domain::blocks::{
-    BlockId, BlockState, ChestType, Connect4, HorizontalFacing, SlabType, StairShape, VerticalHalf,
-    WallSide,
+    BlockId, BlockState, ChestType, Connect4, DripstoneThickness, HorizontalFacing, SlabType,
+    StairShape, VerticalDirection, VerticalHalf, WallSide,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -39,6 +39,9 @@ pub(super) fn append_mesh_boxes(state: BlockState, out: &mut Vec<RawBox>) {
         }
         BlockId::WhiteCarpet => out.push(RawBox::new([0, 0, 0], [16, 1, 16])),
         BlockId::Chest => append_chest(state, out),
+        BlockId::Anvil | BlockId::ChippedAnvil | BlockId::DamagedAnvil => append_anvil(state, out),
+        BlockId::DragonEgg => append_dragon_egg_mesh(out),
+        BlockId::PointedDripstone => append_pointed_dripstone(state, out),
         _ => {}
     }
 }
@@ -73,6 +76,9 @@ pub(super) fn append_collision_boxes(state: BlockState, out: &mut Vec<RawBox>) {
         }
         BlockId::WhiteCarpet => out.push(RawBox::new([0, 0, 0], [16, 1, 16])),
         BlockId::Chest => append_chest(state, out),
+        BlockId::Anvil | BlockId::ChippedAnvil | BlockId::DamagedAnvil => append_anvil(state, out),
+        BlockId::DragonEgg => out.push(RawBox::new([1, 0, 1], [15, 16, 15])),
+        BlockId::PointedDripstone => append_pointed_dripstone(state, out),
         _ => {}
     }
 }
@@ -313,4 +319,48 @@ fn append_chest(state: BlockState, out: &mut Vec<RawBox>) {
         None => {}
     }
     out.push(RawBox::new(min, max));
+}
+
+fn append_anvil(state: BlockState, out: &mut Vec<RawBox>) {
+    let Some(facing) = state.facing() else {
+        return;
+    };
+    out.push(RawBox::new([2, 0, 2], [14, 4, 14]));
+    match facing {
+        HorizontalFacing::North | HorizontalFacing::South => {
+            out.push(RawBox::new([4, 4, 3], [12, 5, 13]));
+            out.push(RawBox::new([6, 5, 4], [10, 10, 12]));
+            out.push(RawBox::new([3, 10, 0], [13, 16, 16]));
+        }
+        HorizontalFacing::East | HorizontalFacing::West => {
+            out.push(RawBox::new([3, 4, 4], [13, 5, 12]));
+            out.push(RawBox::new([4, 5, 6], [12, 10, 10]));
+            out.push(RawBox::new([0, 10, 3], [16, 16, 13]));
+        }
+    }
+}
+
+fn append_dragon_egg_mesh(out: &mut Vec<RawBox>) {
+    out.push(RawBox::new([2, 0, 2], [14, 4, 14]));
+    out.push(RawBox::new([1, 4, 1], [15, 12, 15]));
+    out.push(RawBox::new([3, 12, 3], [13, 16, 13]));
+}
+
+fn append_pointed_dripstone(state: BlockState, out: &mut Vec<RawBox>) {
+    let (Some(direction), Some(thickness)) =
+        (state.vertical_direction(), state.dripstone_thickness())
+    else {
+        return;
+    };
+    let bounds = match thickness {
+        DripstoneThickness::Tip => match direction {
+            VerticalDirection::Up => RawBox::new([5, 0, 5], [11, 11, 11]),
+            VerticalDirection::Down => RawBox::new([5, 5, 5], [11, 16, 11]),
+        },
+        DripstoneThickness::TipMerge => RawBox::new([5, 0, 5], [11, 16, 11]),
+        DripstoneThickness::Frustum => RawBox::new([4, 0, 4], [12, 16, 12]),
+        DripstoneThickness::Middle => RawBox::new([3, 0, 3], [13, 16, 13]),
+        DripstoneThickness::Base => RawBox::new([2, 0, 2], [14, 16, 14]),
+    };
+    out.push(bounds);
 }

@@ -147,6 +147,22 @@ impl ProjectileId {
     }
 }
 
+#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
+pub struct FallingBlockId(u64);
+
+impl FallingBlockId {
+    pub fn try_new(id: u64) -> Result<Self, DomainError> {
+        if !is_nonzero_entity_id(id) {
+            return Err(DomainError::InvalidIdentity);
+        }
+        Ok(Self(id))
+    }
+
+    pub fn get(self) -> u64 {
+        self.0
+    }
+}
+
 /// Supported contract versions; must match `testdata/runtime-migration/contracts.json`.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Identities {

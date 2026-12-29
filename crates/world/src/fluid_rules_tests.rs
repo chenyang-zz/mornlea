@@ -1,12 +1,14 @@
 use super::*;
 use domain::blocks::{
-    AIR as AIR_ID, BASALT, BIRCH_LOG, BLUE_ICE, BROWN_MUSHROOM, BlockState, CACTUS, COBBLESTONE,
-    ChestType, Connect4, DANDELION, FERN, FIRE, HorizontalFacing, JUNGLE_LEAVES, LARGE_FERN_LOWER,
+    AIR as AIR_ID, ANVIL, BASALT, BIRCH_LOG, BLUE_ICE, BROWN_MUSHROOM, BlockState, CACTUS,
+    CHIPPED_ANVIL, COBBLESTONE, ChestType, Connect4, DAMAGED_ANVIL, DANDELION, DRAGON_EGG,
+    DripstoneThickness, FERN, FIRE, HorizontalFacing, JUNGLE_LEAVES, LARGE_FERN_LOWER,
     LARGE_FERN_UPPER, LAVA_FALLING, LAVA_LEVEL_7, LAVA_SOURCE, MELON, OAK_FENCE, OAK_LOG,
-    OAK_PLANKS, OBSIDIAN, PUMPKIN, RED_MUSHROOM, SHORT_GRASS, SOUL_SOIL, SPRUCE_PLANKS,
-    SPRUCE_SAPLING, STONE, SUGAR_CANE, SlabType, StairShape, TALL_GRASS_LOWER, TALL_GRASS_UPPER,
-    VerticalHalf, WATER_FALLING, WATER_SOURCE, WATERLOGGED_END, WATERLOGGED_FIRST, WHITE_CARPET,
-    WHITE_WOOL, WallSide, WoodSpecies,
+    OAK_PLANKS, OBSIDIAN, POINTED_DRIPSTONE, PUMPKIN, RED_MUSHROOM, RED_SAND, SHORT_GRASS,
+    SOUL_SOIL, SPRUCE_PLANKS, SPRUCE_SAPLING, STONE, SUGAR_CANE, SlabType, StairShape,
+    TALL_GRASS_LOWER, TALL_GRASS_UPPER, VerticalDirection, VerticalHalf, WATER_FALLING,
+    WATER_SOURCE, WHITE_CARPET, WHITE_CONCRETE, WHITE_CONCRETE_POWDER, WHITE_WOOL, WallSide,
+    WoodSpecies, is_waterlogged_state_id,
 };
 
 fn dir_for_facing(facing: HorizontalFacing) -> FluidDirection {
@@ -80,7 +82,8 @@ fn expected_partial_mask(state: BlockState) -> u8 {
         | BlockId::Ladder
         | BlockId::CobblestoneWall
         | BlockId::GlassPane
-        | BlockId::IronBars => OCCLUDES_NONE,
+        | BlockId::IronBars
+        | BlockId::PointedDripstone => OCCLUDES_NONE,
         block if block.is_leaves() => OCCLUDES_NONE,
         _ => OCCLUDES_ALL,
     }
@@ -203,10 +206,7 @@ fn table_covers_all_registered_blocks_and_waterlogging_rules() {
                 }
                 _ if state.is_waterlogged() => {
                     waterlogged_count += 1;
-                    assert!(
-                        (WATERLOGGED_FIRST..WATERLOGGED_END).contains(&id),
-                        "waterlogged id {id}"
-                    );
+                    assert!(is_waterlogged_state_id(id), "waterlogged id {id}");
                     assert!(
                         !info.can_hold_fluid
                             && !info.can_waterlog
@@ -276,8 +276,8 @@ fn table_covers_all_registered_blocks_and_waterlogging_rules() {
         }
     }
 
-    assert_eq!(waterlogged_count, 396);
-    assert_eq!(dry_waterloggable_count, 396);
+    assert_eq!(waterlogged_count, 406);
+    assert_eq!(dry_waterloggable_count, 406);
 
     for washable in [
         SPRUCE_SAPLING,
@@ -302,6 +302,13 @@ fn table_covers_all_registered_blocks_and_waterlogging_rules() {
         SPRUCE_PLANKS,
         OBSIDIAN,
         BASALT,
+        RED_SAND,
+        WHITE_CONCRETE_POWDER,
+        WHITE_CONCRETE,
+        ANVIL,
+        CHIPPED_ANVIL,
+        DAMAGED_ANVIL,
+        DRAGON_EGG,
         BlockState::slab(BlockId::OakSlab, SlabType::Double)
             .unwrap()
             .id(),
@@ -312,6 +319,18 @@ fn table_covers_all_registered_blocks_and_waterlogging_rules() {
         assert_eq!(block_fluid_info(sealed), FluidBlockInfo::SEALED);
         assert!(!is_fluid_washable(sealed));
     }
+    assert!(block_fluid_info(POINTED_DRIPSTONE).can_waterlog);
+    assert_eq!(
+        block_fluid_info(POINTED_DRIPSTONE).occludes_faces,
+        OCCLUDES_NONE
+    );
+    let wet_dripstone =
+        BlockState::pointed_dripstone(VerticalDirection::Down, DripstoneThickness::Tip, true).id();
+    assert!(block_fluid_info(wet_dripstone).waterlogged_container);
+    assert_eq!(
+        block_fluid_info(wet_dripstone).occludes_faces,
+        OCCLUDES_NONE
+    );
     assert!(block_fluid_info(JUNGLE_LEAVES).can_waterlog);
     assert_eq!(
         block_fluid_info(JUNGLE_LEAVES).occludes_faces,
@@ -593,11 +612,13 @@ fn fluid_delays_reactions_and_flammability_match_horizon_rules() {
     ] {
         assert!(is_lava_flammable(flammable), "flammable {flammable}");
     }
-    for id in WATERLOGGED_FIRST..WATERLOGGED_END {
-        assert!(
-            !is_lava_flammable(id),
-            "waterlogged block {id} must never ignite"
-        );
+    for id in 0..BLOCK_ID_MAX {
+        if state_of(id).is_some_and(BlockState::is_waterlogged) {
+            assert!(
+                !is_lava_flammable(id),
+                "waterlogged block {id} must never ignite"
+            );
+        }
     }
     for inflammable in [
         AIR_ID,

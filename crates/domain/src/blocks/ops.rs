@@ -39,6 +39,10 @@ impl BlockState {
                 block: self.block,
                 props: BlockProps::Ladder(facing, waterlogged),
             }),
+            BlockProps::Anvil(_) => Some(Self {
+                block: self.block,
+                props: BlockProps::Anvil(facing),
+            }),
             _ => None,
         }
     }
@@ -226,7 +230,8 @@ impl BlockState {
                 | BlockProps::Stairs(v, _, _, _)
                 | BlockProps::FenceGate(v, _, _)
                 | BlockProps::Trapdoor(v, _, _, _)
-                | BlockProps::Ladder(v, _),
+                | BlockProps::Ladder(v, _)
+                | BlockProps::Anvil(v),
             ) => Some(PropertyValue::Facing(v)),
             (PropertyKey::Lit, BlockProps::Furnace(_, v)) => Some(PropertyValue::Bool(v)),
             (PropertyKey::ChestType, BlockProps::Chest(_, v, _)) => {
@@ -296,8 +301,15 @@ impl BlockState {
                 | BlockProps::Connect4(_, v)
                 | BlockProps::Trapdoor(_, _, _, v)
                 | BlockProps::Ladder(_, v)
-                | BlockProps::Wall(_, _, _, _, _, v),
+                | BlockProps::Wall(_, _, _, _, _, v)
+                | BlockProps::PointedDripstone(_, _, v),
             ) => Some(PropertyValue::Bool(v)),
+            (PropertyKey::VerticalDirection, BlockProps::PointedDripstone(v, _, _)) => {
+                Some(PropertyValue::VerticalDirection(v))
+            }
+            (PropertyKey::Thickness, BlockProps::PointedDripstone(_, v, _)) => {
+                Some(PropertyValue::DripstoneThickness(v))
+            }
             _ => None,
         }
     }
@@ -368,6 +380,12 @@ impl BlockState {
                 self.with_wall_side(HorizontalFacing::West, v)
             }
             (PropertyKey::Waterlogged, PropertyValue::Bool(v)) => self.with_waterlogged(v),
+            (PropertyKey::VerticalDirection, PropertyValue::VerticalDirection(v)) => {
+                self.with_vertical_direction(v)
+            }
+            (PropertyKey::Thickness, PropertyValue::DripstoneThickness(v)) => {
+                self.with_dripstone_thickness(v)
+            }
             _ => None,
         }
     }

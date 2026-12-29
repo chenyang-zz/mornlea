@@ -1,10 +1,11 @@
 use super::*;
 use domain::blocks::{
-    Axis, BARRIER, BASALT, BEDROCK, BLOCK_ID_MAX, BLUE_ICE, BROWN_MUSHROOM, BlockState, CACTUS,
-    ChestType, DANDELION, DOOR_LOWER_LAST, DOOR_UPPER, FARMLAND_DRY, FARMLAND_WET, FERN, FIRE,
-    GLASS, HorizontalFacing, LAVA_FALLING, LAVA_LEVEL_7, LAVA_SOURCE, LEAVES, LIGHT_BLOCK, MELON,
-    OBSIDIAN, PUMPKIN, SOUL_SOIL, STONE, SUGAR_CANE, SlabType, TALL_GRASS_LOWER, WATER_FALLING,
-    WATER_SOURCE, WATERLOGGED_END, WATERLOGGED_FIRST, WoodSpecies,
+    ANVIL, Axis, BARRIER, BASALT, BEDROCK, BLOCK_ID_MAX, BLUE_ICE, BROWN_MUSHROOM, BlockState,
+    CACTUS, ChestType, DANDELION, DOOR_LOWER_LAST, DOOR_UPPER, DRAGON_EGG, FARMLAND_DRY,
+    FARMLAND_WET, FERN, FIRE, GLASS, HorizontalFacing, LAVA_FALLING, LAVA_LEVEL_7, LAVA_SOURCE,
+    LEAVES, LIGHT_BLOCK, MELON, OBSIDIAN, POINTED_DRIPSTONE, PUMPKIN, RED_SAND, SOUL_SOIL, STONE,
+    SUGAR_CANE, SlabType, TALL_GRASS_LOWER, WATER_FALLING, WATER_SOURCE, WHITE_CONCRETE,
+    WHITE_CONCRETE_POWDER, WoodSpecies,
 };
 
 #[test]
@@ -92,10 +93,12 @@ fn opacity_and_direct_sky_blocking_cover_all_registered_and_waterlogged_blocks()
         assert_eq!(blocks_direct_sky(id), expected_sky_block, "direct sky {id}");
     }
 
-    for id in WATERLOGGED_FIRST..WATERLOGGED_END {
-        assert!(!is_block_opaque(id));
-        assert!(blocks_direct_sky(id));
-        assert_eq!(block_light_attenuation(id), 1);
+    for id in 0..BLOCK_ID_MAX {
+        if state_of(id).is_some_and(BlockState::is_waterlogged) {
+            assert!(!is_block_opaque(id));
+            assert!(blocks_direct_sky(id));
+            assert_eq!(block_light_attenuation(id), 1);
+        }
     }
 
     for species in WoodSpecies::ALL {
@@ -152,9 +155,21 @@ fn opacity_and_direct_sky_blocking_cover_all_registered_and_waterlogged_blocks()
     assert!(is_block_opaque(FARMLAND_WET));
     assert!(is_block_opaque(PUMPKIN));
     assert!(is_block_opaque(MELON));
-    for solid in [OBSIDIAN, BASALT, SOUL_SOIL, BLUE_ICE] {
+    for solid in [
+        OBSIDIAN,
+        BASALT,
+        SOUL_SOIL,
+        BLUE_ICE,
+        RED_SAND,
+        WHITE_CONCRETE_POWDER,
+        WHITE_CONCRETE,
+    ] {
         assert!(is_block_opaque(solid));
         assert!(blocks_direct_sky(solid));
+    }
+    for non_opaque in [ANVIL, DRAGON_EGG, POINTED_DRIPSTONE] {
+        assert!(!is_block_opaque(non_opaque));
+        assert!(!blocks_direct_sky(non_opaque));
     }
     assert!(!is_block_opaque(CACTUS));
     assert!(!blocks_direct_sky(CACTUS));
@@ -258,6 +273,9 @@ fn spawn_surfaces_and_clearance_cover_all_registered_blocks() {
                         | BlockId::Basalt
                         | BlockId::SoulSoil
                         | BlockId::BlueIce
+                        | BlockId::RedSand
+                        | BlockId::WhiteConcretePowder
+                        | BlockId::WhiteConcrete
                 )
         }) && is_face_sturdy(id, SupportFace::Up, SupportType::Full);
         assert_eq!(

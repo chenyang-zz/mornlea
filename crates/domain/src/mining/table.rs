@@ -238,6 +238,19 @@ const fn build_table() -> [BlockMiningSpec; BlockId::COUNT] {
         sword_efficient: false,
         drops_without_silk_touch: false,
     };
+    table[BlockId::RedSand.index()] = BlockMiningSpec::basic(0.5, ToolKind::Shovel);
+    table[BlockId::WhiteConcretePowder.index()] = BlockMiningSpec::basic(0.5, ToolKind::Shovel);
+    table[BlockId::WhiteConcrete.index()] =
+        BlockMiningSpec::required(1.8, ToolKind::Pickaxe, ToolTier::Hand);
+    table[BlockId::Anvil.index()] =
+        BlockMiningSpec::required(5.0, ToolKind::Pickaxe, ToolTier::Hand);
+    table[BlockId::ChippedAnvil.index()] =
+        BlockMiningSpec::required(5.0, ToolKind::Pickaxe, ToolTier::Hand);
+    table[BlockId::DamagedAnvil.index()] =
+        BlockMiningSpec::required(5.0, ToolKind::Pickaxe, ToolTier::Hand);
+    table[BlockId::DragonEgg.index()] = BlockMiningSpec::basic(3.0, ToolKind::None);
+    table[BlockId::PointedDripstone.index()] =
+        BlockMiningSpec::required(1.5, ToolKind::Pickaxe, ToolTier::Hand);
     table
 }
 

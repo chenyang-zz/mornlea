@@ -167,7 +167,12 @@ pub const fn is_face_sturdy(block: u16, face: SupportFace, kind: SupportType) ->
         | BlockId::Ladder
         | BlockId::GlassPane
         | BlockId::IronBars
-        | BlockId::WhiteCarpet => false,
+        | BlockId::WhiteCarpet
+        | BlockId::Anvil
+        | BlockId::ChippedAnvil
+        | BlockId::DamagedAnvil
+        | BlockId::DragonEgg
+        | BlockId::PointedDripstone => false,
         _ => true,
     }
 }

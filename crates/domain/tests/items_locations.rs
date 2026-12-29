@@ -4,11 +4,11 @@ use domain::{
     item_stack_limit, smelting_output,
 };
 
-const ITEM_ID_MAX: u16 = 132;
+const ITEM_ID_MAX: u16 = 140;
 
 fn go_item_stack_limit(item: u16) -> Option<u8> {
     match item {
-        1..=9 | 14..=29 | 34..=46 | 53 | 54 | 57 | 63 | 64 | 72..=126 | 128..=131 => Some(64),
+        1..=9 | 14..=29 | 34..=46 | 53 | 54 | 57 | 63 | 64 | 72..=126 | 128..=139 => Some(64),
         10..=13 | 30..=33 | 47..=52 | 55 | 56 | 58..=62 | 65..=71 | 127 => Some(1),
         _ => None,
     }
@@ -80,7 +80,7 @@ fn items_locations_item_tables_match_the_go_source_for_every_id() {
     assert_eq!(ITEM_ID_MAX, domain::items::ITEM_ID_MAX);
     assert_eq!(item_stack_limit(ITEM_ID_MAX), None);
     assert_eq!(item_stack_limit(ITEM_ID_MAX + 1), None);
-    assert_eq!(registered_items().count(), 131);
+    assert_eq!(registered_items().count(), 139);
     assert!(registered_items().all(|item| item_stack_limit(item).is_some()));
 }
 

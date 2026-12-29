@@ -7,7 +7,7 @@ use super::{
     LADDER, OAK_FENCE, OAK_FENCE_GATE, OAK_SLAB, OAK_STAIRS, OAK_TRAPDOOR, WHITE_CARPET,
 };
 
-const ARCH_FACINGS: [HorizontalFacing; 4] = [
+pub(super) const ARCH_FACINGS: [HorizontalFacing; 4] = [
     HorizontalFacing::North,
     HorizontalFacing::East,
     HorizontalFacing::South,

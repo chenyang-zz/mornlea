@@ -6,7 +6,7 @@ use super::types::{
     Axis, BedPart, BlockId, BlockState, ChestType, DoorHalf, DoorHinge, HorizontalFacing,
     PlantHalf, SlabType, TorchMount, WoodSpecies,
 };
-use super::waterlog::{WATERLOGGED_END, WATERLOGGED_FIRST};
+use super::waterlog::is_waterlogged_state_id;
 use super::{
     AIR, BARRIER, BASALT, BED_FOOT_SOUTH, BED_HEAD_SOUTH, BEDROCK, BIRCH_LEAVES, BIRCH_LOG,
     BIRCH_PLANKS, BIRCH_SAPLING, BLOCK_ID_MAX, BLUE_ICE, BRICK, BROWN_MUSHROOM, CACTUS,
@@ -417,6 +417,8 @@ const fn build_all_states() -> [BlockState; BLOCK_ID_MAX as usize] {
     table[cursor] = BlockState::default_of(BlockId::Fire);
     cursor += 1;
 
+    cursor = super::gravity::fill_gravity_states(&mut table, cursor);
+
     assert!(cursor == BLOCK_ID_MAX as usize);
     table
 }
@@ -429,7 +431,7 @@ const _: () = {
     while id < ALL_STATES.len() {
         let state = ALL_STATES[id];
         assert!(state_id(state) as usize == id);
-        if id >= WATERLOGGED_FIRST as usize && id < WATERLOGGED_END as usize {
+        if is_waterlogged_state_id(id as u16) {
             assert!(state.is_waterlogged());
             assert!(state.block().is_waterloggable());
         } else {

@@ -4,11 +4,14 @@
 //! protocol compatibility. Extended legacy property combinations occupy `105..161`,
 //! multi-species wood and flora states occupy `161..286`, architectural
 //! component states occupy `286..619`, waterlogged states occupy `619..1015`,
-//! and flowing lava plus magma/fire reaction blocks occupy `1015..1029`.
+//! flowing lava plus magma/fire reaction blocks occupy `1015..1029`, and
+//! gravity blocks plus pointed dripstone (including waterlogged dripstone)
+//! occupy `1029..1065`.
 
 mod arch;
 mod arch_table;
 mod encode;
+mod gravity;
 mod ops;
 mod props;
 mod state;
@@ -21,11 +24,11 @@ mod wood;
 
 pub use table::{ALL_STATES, all_states, block_id, state_id, state_of};
 pub use types::{
-    Axis, BedPart, BlockId, BlockState, ChestType, Connect4, DoorHalf, DoorHinge, HorizontalFacing,
-    PlantHalf, PropertyKey, PropertyValue, SlabType, StairShape, TorchMount, VerticalHalf,
-    WallSide, WoodSpecies,
+    Axis, BedPart, BlockId, BlockState, ChestType, Connect4, DoorHalf, DoorHinge,
+    DripstoneThickness, HorizontalFacing, PlantHalf, PropertyKey, PropertyValue, SlabType,
+    StairShape, TorchMount, VerticalDirection, VerticalHalf, WallSide, WoodSpecies,
 };
-pub use waterlog::{WATERLOGGED_END, WATERLOGGED_FIRST};
+pub use waterlog::{WATERLOGGED_END, WATERLOGGED_FIRST, is_waterlogged_state_id};
 
 pub const AIR: u16 = 0;
 pub const BARRIER: u16 = 1;
@@ -161,4 +164,14 @@ pub const BASALT: u16 = 1023;
 pub const SOUL_SOIL: u16 = 1026;
 pub const BLUE_ICE: u16 = 1027;
 pub const FIRE: u16 = 1028;
-pub const BLOCK_ID_MAX: u16 = 1029;
+pub const RED_SAND: u16 = 1029;
+pub const WHITE_CONCRETE_POWDER: u16 = 1030;
+pub const WHITE_CONCRETE: u16 = 1031;
+pub const ANVIL: u16 = 1032;
+pub const CHIPPED_ANVIL: u16 = 1036;
+pub const DAMAGED_ANVIL: u16 = 1040;
+pub const DRAGON_EGG: u16 = 1044;
+pub const POINTED_DRIPSTONE: u16 = 1045;
+pub const POINTED_DRIPSTONE_WATERLOGGED_FIRST: u16 = 1055;
+pub const POINTED_DRIPSTONE_WATERLOGGED_END: u16 = 1065;
+pub const BLOCK_ID_MAX: u16 = 1065;

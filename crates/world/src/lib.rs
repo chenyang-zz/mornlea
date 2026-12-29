@@ -27,6 +27,7 @@ pub mod arch_shapes;
 pub mod biomes;
 pub mod block_support;
 pub mod fluid_rules;
+pub mod gravity_rules;
 pub mod mob_rules;
 pub mod ray_shapes;
 
@@ -56,6 +57,12 @@ pub use fluid_rules::{
     blocks_lava_fire_spread, fluid_camera_height_at, fluid_delay_ticks, fluid_height_at,
     fluid_own_height, fluid_state_to_block, is_fluid_solid_wall_face, is_fluid_washable,
     is_lava_flammable, lava_reaction_block, water_cell_info,
+};
+pub use gravity_rules::{
+    GravityKind, anvil_placement_facing, can_falling_replace, concrete_solid_block,
+    falling_hurt_per_distance, gravity_fall_delay, gravity_kind, is_free_for_falling,
+    is_gravity_block, is_water_solidifier, pointed_dripstone_can_survive,
+    pointed_dripstone_thickness, wear_anvil_state,
 };
 pub use mob_rules::{
     block_emission, block_light_attenuation, blocks_direct_sky, is_animal_spawn_surface,

@@ -1,7 +1,7 @@
 use std::cell::Cell;
 use std::collections::HashMap;
 
-use super::{FinalResult, resolve_move_world};
+use super::{FinalResult, resolve_box_move_world, resolve_move_world};
 use crate::native::contracts::collision::{
     CellBoxes, CollisionBox, CollisionError, CollisionWorld,
 };
@@ -327,4 +327,85 @@ fn tall_collider_in_cell_below_blocks_entity_up_to_one_and_a_half_blocks() {
         .unwrap();
     assert!(landed.on_ground);
     assert!((landed.position[1] - 1.5).abs() < 1e-5);
+}
+
+#[test]
+fn resolve_box_move_world_handles_falling_cube_surfaces_and_validation() {
+    let size = f64::from(0.98_f32);
+
+    let mut full = MapWorld::new();
+    full.set_solid([0, 0, 0]);
+    let on_full =
+        resolve_box_move_world(&mut full, [0.5, 1.4, 0.5], [0.0, -0.6, 0.0], size, size).unwrap();
+    assert_eq!(on_full.position, [0.5, 1.0, 0.5]);
+    assert_eq!(on_full.clipped, [false, true, false]);
+    assert!(on_full.on_ground);
+    assert!(!on_full.used_step);
+    assert!(!on_full.hit_unknown);
+
+    let mut slab = MapWorld::new();
+    slab.set_box(
+        [0, 0, 0],
+        CollisionBox::new([0.0, 0.0, 0.0], [1.0, 0.5, 1.0]),
+    );
+    let on_slab =
+        resolve_box_move_world(&mut slab, [0.5, 0.9, 0.5], [0.0, -0.6, 0.0], size, size).unwrap();
+    assert_eq!(on_slab.position, [0.5, 0.5, 0.5]);
+    assert_eq!(on_slab.clipped, [false, true, false]);
+    assert!(on_slab.on_ground);
+
+    let mut carpet = MapWorld::new();
+    carpet.set_box(
+        [0, 0, 0],
+        CollisionBox::new([0.0, 0.0, 0.0], [1.0, 1.0 / 16.0, 1.0]),
+    );
+    let on_carpet =
+        resolve_box_move_world(&mut carpet, [0.5, 0.5, 0.5], [0.0, -0.6, 0.0], size, size).unwrap();
+    assert_eq!(on_carpet.position, [0.5, 1.0 / 16.0, 0.5]);
+    assert_eq!(on_carpet.clipped, [false, true, false]);
+    assert!(on_carpet.on_ground);
+
+    let mut torch_cell = MapWorld::new();
+    torch_cell.cells.insert([0, 0, 0], None);
+    let through_torch = resolve_box_move_world(
+        &mut torch_cell,
+        [0.5, 1.0, 0.5],
+        [0.0, -0.4, 0.0],
+        size,
+        size,
+    )
+    .unwrap();
+    assert!((through_torch.position[1] - 0.6).abs() < 1e-6);
+    assert_eq!(through_torch.clipped, [false; 3]);
+    assert!(!through_torch.on_ground);
+
+    let mut air = MapWorld::new();
+    let free =
+        resolve_box_move_world(&mut air, [0.5, 10.0, 0.5], [0.0, -0.25, 0.0], size, size).unwrap();
+    assert_eq!(free.position, [0.5, 9.75, 0.5]);
+    assert_eq!(free.clipped, [false; 3]);
+    assert!(!free.on_ground);
+
+    assert_eq!(
+        resolve_box_move_world(&mut air, [0.5, 1.0, 0.5], [0.0, -0.1, 0.0], 0.0, size),
+        Err(CollisionError::InvalidInput)
+    );
+    assert_eq!(
+        resolve_box_move_world(&mut air, [0.5, 1.0, 0.5], [0.0, -0.1, 0.0], size, -1.0),
+        Err(CollisionError::InvalidInput)
+    );
+    assert_eq!(
+        resolve_box_move_world(&mut air, [0.5, 1.0, 0.5], [0.0, -0.1, 0.0], f64::NAN, size),
+        Err(CollisionError::InvalidInput)
+    );
+    assert_eq!(
+        resolve_box_move_world(
+            &mut air,
+            [f32::INFINITY, 1.0, 0.5],
+            [0.0, -0.1, 0.0],
+            size,
+            size
+        ),
+        Err(CollisionError::InvalidInput)
+    );
 }

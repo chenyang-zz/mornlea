@@ -311,6 +311,80 @@ impl BedPart {
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, Ord, PartialOrd)]
+#[repr(u8)]
+pub enum VerticalDirection {
+    Up = 0,
+    Down = 1,
+}
+
+impl VerticalDirection {
+    pub const ALL: [Self; 2] = [Self::Up, Self::Down];
+
+    pub const fn opposite(self) -> Self {
+        match self {
+            Self::Up => Self::Down,
+            Self::Down => Self::Up,
+        }
+    }
+
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Up => "up",
+            Self::Down => "down",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<Self> {
+        match name {
+            "up" => Some(Self::Up),
+            "down" => Some(Self::Down),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, Ord, PartialOrd)]
+#[repr(u8)]
+pub enum DripstoneThickness {
+    Tip = 0,
+    TipMerge = 1,
+    Frustum = 2,
+    Middle = 3,
+    Base = 4,
+}
+
+impl DripstoneThickness {
+    pub const ALL: [Self; 5] = [
+        Self::Tip,
+        Self::TipMerge,
+        Self::Frustum,
+        Self::Middle,
+        Self::Base,
+    ];
+
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Tip => "tip",
+            Self::TipMerge => "tip_merge",
+            Self::Frustum => "frustum",
+            Self::Middle => "middle",
+            Self::Base => "base",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<Self> {
+        match name {
+            "tip" => Some(Self::Tip),
+            "tip_merge" => Some(Self::TipMerge),
+            "frustum" => Some(Self::Frustum),
+            "middle" => Some(Self::Middle),
+            "base" => Some(Self::Base),
+            _ => None,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, Ord, PartialOrd)]
 pub enum PropertyKey {
     Axis,
     Facing,
@@ -337,6 +411,8 @@ pub enum PropertyKey {
     InWall,
     Up,
     Waterlogged,
+    VerticalDirection,
+    Thickness,
 }
 
 impl PropertyKey {
@@ -367,6 +443,8 @@ impl PropertyKey {
             Self::InWall => "in_wall",
             Self::Up => "up",
             Self::Waterlogged => "waterlogged",
+            Self::VerticalDirection => "vertical_direction",
+            Self::Thickness => "thickness",
         }
     }
 }
@@ -387,4 +465,6 @@ pub enum PropertyValue {
     StairShape(super::arch::StairShape),
     SlabType(super::arch::SlabType),
     WallSide(super::arch::WallSide),
+    VerticalDirection(VerticalDirection),
+    DripstoneThickness(DripstoneThickness),
 }

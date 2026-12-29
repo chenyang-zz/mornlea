@@ -1,7 +1,7 @@
 use domain::blocks::{
-    AIR, BlockId, BlockState, COBBLESTONE, ChestType, Connect4, GLASS, HorizontalFacing, LADDER,
-    OAK_FENCE, OAK_PLANKS, SlabType, StairShape, VerticalHalf, WATERLOGGED_END, WATERLOGGED_FIRST,
-    WHITE_CARPET, WallSide, state_of,
+    AIR, BLOCK_ID_MAX, BlockId, BlockState, COBBLESTONE, ChestType, Connect4, DRAGON_EGG,
+    DripstoneThickness, GLASS, HorizontalFacing, LADDER, OAK_FENCE, OAK_PLANKS, SlabType,
+    StairShape, VerticalDirection, VerticalHalf, WHITE_CARPET, WallSide, state_of,
 };
 use engine::native::contracts::collision::CellBoxes;
 use engine::native::contracts::raycast::{RayBlockMode, RayBox, RayShape};
@@ -484,8 +484,13 @@ fn chest_geometry_sturdiness_and_waterlogged_sub_box_parity() {
     let (_, wall_sides) = compute_wall_state(|_| chest, AIR);
     assert_eq!(wall_sides, [WallSide::None; 4]);
 
-    for id in WATERLOGGED_FIRST..WATERLOGGED_END {
-        let state = state_of(id).expect("waterlogged state");
+    for id in 0..BLOCK_ID_MAX {
+        let Some(state) = state_of(id) else {
+            continue;
+        };
+        if !state.is_waterlogged() {
+            continue;
+        }
         let dry = state.with_waterlogged(false).expect("dry counterpart").id();
         assert_eq!(
             is_non_full_arch_block(id),
@@ -512,5 +517,81 @@ fn chest_geometry_sturdiness_and_waterlogged_sub_box_parity() {
             arch_collider_ray_shape(dry),
             "collider ray parity {id}"
         );
+    }
+}
+
+#[test]
+fn gravity_non_full_blocks_expose_expected_mesh_collision_and_outline_shapes() {
+    let px = 1.0 / 16.0;
+    for block in [BlockId::Anvil, BlockId::ChippedAnvil, BlockId::DamagedAnvil] {
+        for facing in HorizontalFacing::ALL {
+            let id = BlockState::anvil(block, facing).unwrap().id();
+            assert!(is_non_full_arch_block(id));
+            assert!(!is_block_opaque(id));
+            let mesh = block_mesh_sub_boxes(id);
+            assert_eq!(mesh.len(), 4);
+            assert!(mesh.iter().all(|b| b.is_valid()));
+            let Some(CellBoxes::Slice(col)) = arch_collision_boxes(id) else {
+                panic!("expected multi-box anvil collision");
+            };
+            assert_eq!(col.len(), 4);
+            match facing {
+                HorizontalFacing::North | HorizontalFacing::South => {
+                    assert_eq!(mesh[3].min, [3, 10, 0]);
+                    assert_eq!(mesh[3].max, [13, 16, 16]);
+                }
+                HorizontalFacing::East | HorizontalFacing::West => {
+                    assert_eq!(mesh[3].min, [0, 10, 3]);
+                    assert_eq!(mesh[3].max, [16, 16, 13]);
+                }
+            }
+        }
+    }
+
+    assert!(is_non_full_arch_block(DRAGON_EGG));
+    assert!(!is_block_opaque(DRAGON_EGG));
+    let egg_mesh = block_mesh_sub_boxes(DRAGON_EGG);
+    assert_eq!(egg_mesh.len(), 3);
+    assert!(egg_mesh.iter().all(|b| b.is_valid()));
+    let egg_box = RayShape::Box(RayBox::new([px, 0.0, px], [15.0 * px, 1.0, 15.0 * px]));
+    assert_eq!(block_ray_shape(DRAGON_EGG, RayBlockMode::Outline), egg_box);
+    assert_eq!(block_ray_shape(DRAGON_EGG, RayBlockMode::Collider), egg_box);
+
+    for direction in VerticalDirection::ALL {
+        for (thickness, expected_min, expected_max) in [
+            (
+                DripstoneThickness::Tip,
+                if direction == VerticalDirection::Up {
+                    [5, 0, 5]
+                } else {
+                    [5, 5, 5]
+                },
+                if direction == VerticalDirection::Up {
+                    [11, 11, 11]
+                } else {
+                    [11, 16, 11]
+                },
+            ),
+            (DripstoneThickness::TipMerge, [5, 0, 5], [11, 16, 11]),
+            (DripstoneThickness::Frustum, [4, 0, 4], [12, 16, 12]),
+            (DripstoneThickness::Middle, [3, 0, 3], [13, 16, 13]),
+            (DripstoneThickness::Base, [2, 0, 2], [14, 16, 14]),
+        ] {
+            for waterlogged in [false, true] {
+                let id = BlockState::pointed_dripstone(direction, thickness, waterlogged).id();
+                assert!(is_non_full_arch_block(id));
+                assert!(!is_block_opaque(id));
+                let mesh = block_mesh_sub_boxes(id);
+                assert_eq!(mesh.len(), 1);
+                assert_eq!(mesh[0].min, expected_min);
+                assert_eq!(mesh[0].max, expected_max);
+                let expected_ray = RayShape::Box(RayBox::new(
+                    expected_min.map(|v| f64::from(v) * px),
+                    expected_max.map(|v| f64::from(v) * px),
+                ));
+                assert_eq!(block_ray_shape(id, RayBlockMode::Outline), expected_ray);
+                assert_eq!(block_ray_shape(id, RayBlockMode::Collider), expected_ray);
+            }
+        }
     }
 }

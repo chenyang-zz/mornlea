@@ -2,8 +2,8 @@
 
 pub use super::arch::{Connect4, SlabType, StairShape, VerticalHalf, WallSide};
 pub use super::props::{
-    Axis, BedPart, ChestType, DoorHalf, DoorHinge, HorizontalFacing, PlantHalf, PropertyKey,
-    PropertyValue, TorchMount,
+    Axis, BedPart, ChestType, DoorHalf, DoorHinge, DripstoneThickness, HorizontalFacing, PlantHalf,
+    PropertyKey, PropertyValue, TorchMount, VerticalDirection,
 };
 pub use super::state::BlockState;
 pub use super::wood::WoodSpecies;
@@ -115,10 +115,18 @@ pub enum BlockId {
     SoulSoil = 101,
     BlueIce = 102,
     Fire = 103,
+    RedSand = 104,
+    WhiteConcretePowder = 105,
+    WhiteConcrete = 106,
+    Anvil = 107,
+    ChippedAnvil = 108,
+    DamagedAnvil = 109,
+    DragonEgg = 110,
+    PointedDripstone = 111,
 }
 
 impl BlockId {
-    pub const COUNT: usize = 104;
+    pub const COUNT: usize = 112;
 
     pub const ALL: [Self; Self::COUNT] = [
         Self::Air,
@@ -225,6 +233,14 @@ impl BlockId {
         Self::SoulSoil,
         Self::BlueIce,
         Self::Fire,
+        Self::RedSand,
+        Self::WhiteConcretePowder,
+        Self::WhiteConcrete,
+        Self::Anvil,
+        Self::ChippedAnvil,
+        Self::DamagedAnvil,
+        Self::DragonEgg,
+        Self::PointedDripstone,
     ];
 
     pub const fn index(self) -> usize {
@@ -337,31 +353,19 @@ impl BlockId {
             Self::SoulSoil => "soul_soil",
             Self::BlueIce => "blue_ice",
             Self::Fire => "fire",
+            Self::RedSand => "red_sand",
+            Self::WhiteConcretePowder => "white_concrete_powder",
+            Self::WhiteConcrete => "white_concrete",
+            Self::Anvil => "anvil",
+            Self::ChippedAnvil => "chipped_anvil",
+            Self::DamagedAnvil => "damaged_anvil",
+            Self::DragonEgg => "dragon_egg",
+            Self::PointedDripstone => "pointed_dripstone",
         }
     }
 
     pub fn from_name(name: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|block| block.name() == name)
-    }
-
-    pub const fn wood_species(self) -> Option<WoodSpecies> {
-        WoodSpecies::from_block(self)
-    }
-
-    pub const fn is_log(self) -> bool {
-        WoodSpecies::from_log_block(self).is_some()
-    }
-
-    pub const fn is_planks(self) -> bool {
-        WoodSpecies::from_planks_block(self).is_some()
-    }
-
-    pub const fn is_leaves(self) -> bool {
-        WoodSpecies::from_leaves_block(self).is_some()
-    }
-
-    pub const fn is_sapling(self) -> bool {
-        WoodSpecies::from_sapling_block(self).is_some()
     }
 
     pub const fn is_flower(self) -> bool {
@@ -396,6 +400,9 @@ impl BlockId {
 
     pub const fn property_keys(self) -> &'static [PropertyKey] {
         if let Some(keys) = super::arch_table::arch_property_keys(self) {
+            return keys;
+        }
+        if let Some(keys) = super::gravity::gravity_property_keys(self) {
             return keys;
         }
         match self {
@@ -441,6 +448,9 @@ impl BlockId {
 
     pub const fn state_count(self) -> usize {
         if let Some(count) = super::arch_table::arch_state_count(self) {
+            return count;
+        }
+        if let Some(count) = super::gravity::gravity_state_count(self) {
             return count;
         }
         match self {

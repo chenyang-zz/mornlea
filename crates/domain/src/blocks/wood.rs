@@ -6,6 +6,8 @@ use crate::items::{
     ITEM_SPRUCE_SAPLING,
 };
 
+use super::props::Axis;
+use super::state::{BlockProps, BlockState};
 use super::types::BlockId;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, Ord, PartialOrd)]
@@ -172,5 +174,74 @@ impl WoodSpecies {
             return Some(species);
         }
         Self::from_sapling_block(block)
+    }
+}
+
+impl BlockId {
+    pub const fn wood_species(self) -> Option<WoodSpecies> {
+        WoodSpecies::from_block(self)
+    }
+
+    pub const fn is_log(self) -> bool {
+        WoodSpecies::from_log_block(self).is_some()
+    }
+
+    pub const fn is_planks(self) -> bool {
+        WoodSpecies::from_planks_block(self).is_some()
+    }
+
+    pub const fn is_leaves(self) -> bool {
+        WoodSpecies::from_leaves_block(self).is_some()
+    }
+
+    pub const fn is_sapling(self) -> bool {
+        WoodSpecies::from_sapling_block(self).is_some()
+    }
+}
+
+impl BlockState {
+    pub const fn oak_log(axis: Axis) -> Self {
+        Self::wood_log(WoodSpecies::Oak, axis)
+    }
+
+    pub const fn wood_log(species: WoodSpecies, axis: Axis) -> Self {
+        Self {
+            block: species.log_block(),
+            props: BlockProps::Axis(axis),
+        }
+    }
+
+    pub const fn log(block: BlockId, axis: Axis) -> Option<Self> {
+        if !block.is_log() {
+            return None;
+        }
+        Some(Self {
+            block,
+            props: BlockProps::Axis(axis),
+        })
+    }
+
+    pub const fn leaves(distance: u8, persistent: bool) -> Option<Self> {
+        Self::wood_leaves(WoodSpecies::Oak, distance, persistent)
+    }
+
+    pub const fn wood_leaves(species: WoodSpecies, distance: u8, persistent: bool) -> Option<Self> {
+        if distance < 1 || distance > 7 {
+            return None;
+        }
+        Some(Self {
+            block: species.leaves_block(),
+            props: BlockProps::Leaves(distance, persistent, false),
+        })
+    }
+
+    pub const fn leaves_of(block: BlockId, distance: u8, persistent: bool) -> Option<Self> {
+        if !block.is_leaves() || distance < 1 || distance > 7 {
+            return None;
+        }
+        Some(Self {
+            block,
+            props: BlockProps::Leaves(distance, persistent, false),
+        })
     }
 }
