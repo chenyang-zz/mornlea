@@ -27,7 +27,7 @@ pub(super) const fn shaped(
     }
 }
 
-const fn single(input: u16, item: u16, count: u8) -> RecipePattern {
+pub(super) const fn single(input: u16, item: u16, count: u8) -> RecipePattern {
     shaped(1, 1, [input, 0, 0, 0, 0, 0, 0, 0, 0], item, count, 0, true)
 }
 
@@ -399,19 +399,30 @@ const BASE_RECIPES: [RecipePattern; 47] = [
     ),
 ];
 
-const fn merge_recipes() -> [RecipePattern; 59] {
-    let mut out = [super::recipes_arch::empty_recipe(); 59];
+const TOTAL_RECIPES: usize = BASE_RECIPES.len()
+    + super::recipes_arch::ARCH_RECIPES.len()
+    + super::recipes_survival::SURVIVAL_RECIPE_COUNT;
+
+const fn merge_recipes() -> [RecipePattern; TOTAL_RECIPES] {
+    let mut out = [super::recipes_arch::empty_recipe(); TOTAL_RECIPES];
     let mut i = 0;
     while i < BASE_RECIPES.len() {
         out[i] = BASE_RECIPES[i];
         i += 1;
     }
+    let arch_offset = BASE_RECIPES.len();
     let mut j = 0;
     while j < super::recipes_arch::ARCH_RECIPES.len() {
-        out[BASE_RECIPES.len() + j] = super::recipes_arch::ARCH_RECIPES[j];
+        out[arch_offset + j] = super::recipes_arch::ARCH_RECIPES[j];
         j += 1;
+    }
+    let survival_offset = arch_offset + super::recipes_arch::ARCH_RECIPES.len();
+    let mut k = 0;
+    while k < super::recipes_survival::SURVIVAL_RECIPES.len() {
+        out[survival_offset + k] = super::recipes_survival::SURVIVAL_RECIPES[k];
+        k += 1;
     }
     out
 }
 
-pub(super) const RECIPES: [RecipePattern; 59] = merge_recipes();
+pub(super) const RECIPES: [RecipePattern; TOTAL_RECIPES] = merge_recipes();

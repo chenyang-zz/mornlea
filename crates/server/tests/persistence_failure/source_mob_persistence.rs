@@ -780,6 +780,7 @@ mod actual_disk {
         assert!(settled_drops.iter().all(|d| {
             (d.stack.item == 45 && (1..=2).contains(&d.stack.count))
                 || (d.stack.item == 53 && (1..=3).contains(&d.stack.count))
+                || (d.stack.item == domain::items::ITEM_LEATHER && (1..=2).contains(&d.stack.count))
         }));
         assert!(
             settled_drops

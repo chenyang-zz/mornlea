@@ -267,6 +267,7 @@ pub struct TickContext<'a> {
     blocks: ChunkBlockObservations,
     changed: BTreeMap<(ChunkKey, u32), BlockObservation>,
     support_queue: SupportQueue,
+    composter_ready: BTreeMap<(Dimension, BlockPos), u64>,
     ready: BTreeMap<ChunkKey, ReadyChunk>,
     containers: BTreeMap<ContainerRef, ContainerRecord>,
     container_chunks: BTreeMap<ChunkKey, ContainerState>,

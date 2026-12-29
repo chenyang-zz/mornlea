@@ -378,6 +378,12 @@ impl TerrainColumn<'_> {
             };
         }
 
+        if style == SurfaceStyle::DesertSand
+            && depth < SOIL_DEPTH + 4
+            && let TerrainPreset::Overworld { underground, .. } = p.preset
+        {
+            return underground.sandstone;
+        }
         if style != SurfaceStyle::DesertSand && depth <= GRAVEL_MAX_DEPTH && self.has_gravel() {
             return m.gravel;
         }

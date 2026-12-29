@@ -1,12 +1,15 @@
 use super::{ClientError, registered_label, registered_label_text};
 use crate::presentation::{BoundedText, TextKind};
 use domain::blocks::{
-    ACACIA_LOG, ALLIUM, AZURE_BLUET, Axis, BASALT, BIRCH_LEAVES, BIRCH_PLANKS, BIRCH_SAPLING,
-    BLOCK_ID_MAX, BLUE_ICE, BLUE_ORCHID, BROWN_MUSHROOM, BlockState, CACTUS, CORNFLOWER, ChestType,
-    DANDELION, DoorHalf, DoorHinge, FERN, FIRE, HorizontalFacing, JUNGLE_LEAVES, JUNGLE_LOG,
+    ACACIA_LOG, ALLIUM, ANVIL, AZURE_BLUET, Axis, BARREL, BASALT, BIRCH_LEAVES, BIRCH_PLANKS,
+    BIRCH_SAPLING, BLOCK_ID_MAX, BLUE_ICE, BLUE_ORCHID, BOOKSHELF, BROWN_MUSHROOM, BedPart,
+    BlockState, CACTUS, CHIPPED_ANVIL, COAL_BLOCK, COMPOSTER, COPPER_BLOCK, CORNFLOWER, ChestType,
+    DAMAGED_ANVIL, DANDELION, DIAMOND_BLOCK, DoorHalf, DoorHinge, DyeColor, ENCHANTING_TABLE, FERN,
+    FIRE, GLOWSTONE, GOLD_BLOCK, HorizontalFacing, JUNGLE_LEAVES, JUNGLE_LOG, LANTERN, LAPIS_BLOCK,
     LARGE_FERN_LOWER, LARGE_FERN_UPPER, LAVA_FALLING, LAVA_LEVEL_7, LAVA_SOURCE,
-    LILY_OF_THE_VALLEY, MELON, OBSIDIAN, OXEYE_DAISY, POPPY, PUMPKIN, RED_MUSHROOM, SOUL_SOIL,
-    SPRUCE_LOG, SPRUCE_PLANKS, SUGAR_CANE, TALL_GRASS_LOWER, TALL_GRASS_UPPER, WoodSpecies,
+    LILY_OF_THE_VALLEY, MELON, OAK_SIGN, OAK_WALL_SIGN, OBSIDIAN, OXEYE_DAISY, POPPY, PUMPKIN,
+    RED_MUSHROOM, REDSTONE_BLOCK, SANDSTONE, SOUL_SOIL, SPRUCE_LOG, SPRUCE_PLANKS, SUGAR_CANE,
+    TALL_GRASS_LOWER, TALL_GRASS_UPPER, WoodSpecies,
 };
 
 #[test]
@@ -107,6 +110,38 @@ fn registered_label_matches_legacy_and_extended_block_states() {
         (SOUL_SOIL, "灵魂土"),
         (BLUE_ICE, "蓝冰"),
         (FIRE, "火焰"),
+        (SANDSTONE, "砂岩"),
+        (COAL_BLOCK, "煤炭块"),
+        (COPPER_BLOCK, "铜块"),
+        (GOLD_BLOCK, "金块"),
+        (REDSTONE_BLOCK, "红石块"),
+        (LAPIS_BLOCK, "青金石块"),
+        (DIAMOND_BLOCK, "钻石块"),
+        (GLOWSTONE, "萤石"),
+        (ENCHANTING_TABLE, "附魔台"),
+        (BOOKSHELF, "书架"),
+        (LANTERN, "灯笼"),
+        (
+            BlockState::campfire(HorizontalFacing::North, true, false, false).id(),
+            "营火",
+        ),
+        (
+            BlockState::campfire(HorizontalFacing::North, false, false, false).id(),
+            "熄灭的营火",
+        ),
+        (DyeColor::Orange.wool_block().default_state_id(), "橙色羊毛"),
+        (DyeColor::Black.wool_block().default_state_id(), "黑色羊毛"),
+        (
+            BlockState::bed_of(DyeColor::Cyan, BedPart::Head, HorizontalFacing::West).id(),
+            "青色床",
+        ),
+        (ANVIL, "铁砧"),
+        (CHIPPED_ANVIL, "开裂的铁砧"),
+        (DAMAGED_ANVIL, "损坏的铁砧"),
+        (BARREL, "木桶"),
+        (COMPOSTER, "堆肥桶"),
+        (OAK_SIGN, "橡木告示牌"),
+        (OAK_WALL_SIGN, "墙上的橡木告示牌"),
     ] {
         assert_eq!(registered_label(id), Some(label), "id {id} label");
     }

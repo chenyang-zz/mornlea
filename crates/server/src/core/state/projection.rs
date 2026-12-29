@@ -18,6 +18,18 @@ impl<'a> TickContext<'a> {
         self.support_queue = queue;
     }
 
+    pub(crate) fn take_composter_ready(&mut self) -> BTreeMap<(Dimension, BlockPos), u64> {
+        std::mem::take(&mut self.composter_ready)
+    }
+
+    pub(crate) fn restore_composter_ready(&mut self, ready: BTreeMap<(Dimension, BlockPos), u64>) {
+        self.composter_ready = ready;
+    }
+
+    pub(crate) fn composter_ready_mut(&mut self) -> &mut BTreeMap<(Dimension, BlockPos), u64> {
+        &mut self.composter_ready
+    }
+
     pub(crate) fn changed_block_coords(&self) -> impl Iterator<Item = (Dimension, BlockPos)> + '_ {
         self.changed
             .values()

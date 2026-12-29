@@ -93,7 +93,7 @@ fn resolve_mine_inner(
     let (writes, anchor) = mining_writes_checked(view, basis.dimension, observed)?;
     let mut stacks = Vec::new();
     let mut containers = Vec::new();
-    if is_chest(observed.block) || is_furnace(observed.block) {
+    if is_storage_container(observed.block) || is_furnace(observed.block) {
         let record = capture_container(
             view,
             basis.dimension,

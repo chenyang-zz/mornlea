@@ -117,7 +117,7 @@ fn resolve_companion_mine_inner(
         );
         stacks.push(output_stack(item, count));
     }
-    if is_chest(observed.block) || is_furnace(observed.block) {
+    if is_storage_container(observed.block) || is_furnace(observed.block) {
         let record = capture_container(
             view,
             basis.dimension,

@@ -1,6 +1,7 @@
 mod cache;
 mod connect;
 mod geometry;
+mod survival;
 
 use domain::blocks::{BlockId, SlabType, state_of};
 use engine::native::contracts::collision::{Aabb, CellBoxes, CollisionBox};
@@ -13,14 +14,14 @@ pub use connect::{
 };
 
 /// Reports whether `block` is a non-full sub-box block: the ten architectural
-/// component families (excluding double slabs, which behave as full opaque cubes)
-/// plus `Chest`.
+/// component families (excluding double slabs, which behave as full opaque cubes),
+/// `Chest`, and the nine non-full survival utility blocks.
 pub const fn is_non_full_arch_block(block: u16) -> bool {
     let Some(state) = state_of(block) else {
         return false;
     };
     let id = state.block();
-    if matches!(id, BlockId::Chest) {
+    if matches!(id, BlockId::Chest) || id.is_survival_sub_box() {
         return true;
     }
     if !id.is_arch_block() {

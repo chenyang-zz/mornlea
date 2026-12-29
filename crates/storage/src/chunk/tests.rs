@@ -301,3 +301,39 @@ fn active_container_slots_must_point_at_their_block() {
     };
     assert!(matches!(encode(&save), Err(StorageError::Corrupt(_))));
 }
+
+#[test]
+fn active_chest_slot_pointing_at_barrel_round_trips() {
+    let mut chunk = air_chunk();
+    chunk.sections[0] = ContainerSnapshot {
+        kind: StorageKind::Single,
+        bits: 0,
+        single: domain::blocks::BARREL,
+        palette: Vec::new(),
+        packed: Vec::new(),
+    };
+    let mut items = [ItemStack::default(); CHEST_SLOTS];
+    items[0] = ItemStack {
+        item: domain::items::ITEM_SANDSTONE,
+        count: 16,
+        durability: 0,
+    };
+    chunk.chests[0] = ChestSlot {
+        generation: 1,
+        active: true,
+        block_index: 0,
+        items,
+    };
+    let save = ChunkSave {
+        key: ChunkKey {
+            dimension: OVERWORLD,
+            x: 0,
+            z: 0,
+        },
+        revision: 1,
+        chunk,
+    };
+    let encoded = encode(&save).expect("encode barrel container chunk");
+    let decoded = decode(save.key, save.revision, &encoded).expect("decode barrel container chunk");
+    assert_eq!(decoded.chunk, save.chunk);
+}

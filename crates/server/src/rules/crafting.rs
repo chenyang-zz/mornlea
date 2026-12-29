@@ -21,6 +21,7 @@ use crate::core::interaction::{TargetRayError, cast_target_ray, look_direction};
 use crate::state::{AuthorityReadView, TickContext};
 
 const CRAFTING_GRID_SLOTS: usize = 9;
+const TAG_ANY_LOG: u16 = u16::MAX;
 
 const WORKBENCH_BLOCK: u16 = domain::blocks::WORKBENCH;
 
@@ -35,6 +36,7 @@ struct RecipePattern {
 
 mod recipes;
 mod recipes_arch;
+mod recipes_survival;
 use self::recipes::RECIPES;
 mod matching;
 pub(crate) use self::matching::{consume_grid_any, grid_extent, match_grid_any};

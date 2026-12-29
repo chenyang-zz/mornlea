@@ -140,7 +140,7 @@ pub fn update(
                             else {
                                 continue;
                             };
-                            let Some(waterlogged) = state.with_waterlogged(true) else {
+                            let Some(waterlogged) = state.flood_with_water() else {
                                 continue;
                             };
                             (waterlogged.id(), true)

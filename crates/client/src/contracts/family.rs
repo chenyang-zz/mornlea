@@ -286,7 +286,7 @@ pub fn registered_label(block: u16) -> Option<&'static str> {
         BlockId::SoulSoil => "灵魂土",
         BlockId::BlueIce => "蓝冰",
         BlockId::Fire => "火焰",
-        _ => return None,
+        _ => return super::survival_labels::survival_block_label(state),
     })
 }
 

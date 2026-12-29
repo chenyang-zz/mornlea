@@ -65,7 +65,7 @@ pub(crate) enum SecondaryUseOutcome {
 pub(crate) const fn is_container_block(block: u16) -> bool {
     matches!(
         block_id(block),
-        Some(BlockId::Chest | BlockId::Furnace | BlockId::Workbench)
+        Some(BlockId::Chest | BlockId::Barrel | BlockId::Furnace | BlockId::Workbench)
     )
 }
 
@@ -167,7 +167,7 @@ pub(crate) const fn is_placeable_item(item_id: u16, target_block_id: u16) -> boo
         | ITEM_SOUL_SOIL
         | ITEM_BLUE_ICE => true,
         ITEM_POTATO | ITEM_CARROT => is_farmland(target_block_id),
-        _ => false,
+        _ => super::survival::is_survival_placeable_item(item_id),
     }
 }
 
@@ -184,6 +184,7 @@ pub(crate) fn resolve_secondary_use(ctx: &SecondaryUseContext) -> SecondaryUseOu
                 domain::blocks::block_id(block_id),
                 Some(BlockId::OakFenceGate | BlockId::OakTrapdoor)
             )
+            || super::survival::should_toggle_survival_block(block_id, ctx.selected_stack)
         {
             return SecondaryUseOutcome::Intent(ClientIntent::ToggleDoor(ctx.look));
         }

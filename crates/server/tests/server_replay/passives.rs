@@ -1,7 +1,7 @@
 use domain::blocks::{AIR, GRASS, SNOW_LAYER_1, SNOW_LAYER_4};
 const SNOW_LAYER_2: u16 = SNOW_LAYER_1 + 1;
 const SNOW_LAYER_3: u16 = SNOW_LAYER_1 + 2;
-use domain::items::{ITEM_RAW_BEEF, ITEM_WHEAT};
+use domain::items::{ITEM_LEATHER, ITEM_RAW_BEEF, ITEM_WHEAT};
 use domain::{
     BlockPos, ChunkPos, Dimension, FiniteVec3, LookAngles, MotionState, MotionStateParts,
     PassiveId, SurvivalState, SurvivalStateParts, Weather,
@@ -931,10 +931,15 @@ fn passive_death_stages_beef_and_dead_atomically() {
             pos: ChunkPos::new(0, 0),
         },
     );
-    assert_eq!(stacks.len(), 1);
+    assert!((1..=2).contains(&stacks.len()));
     assert_eq!(stacks[0].item, ITEM_RAW_BEEF);
     assert!((1..=3).contains(&stacks[0].count));
     assert_eq!(stacks[0].durability, 0);
+    if stacks.len() == 2 {
+        assert_eq!(stacks[1].item, ITEM_LEATHER);
+        assert!((1..=2).contains(&stacks[1].count));
+        assert_eq!(stacks[1].durability, 0);
+    }
     assert_eq!(report.rejected, 0);
     assert!(context.events().is_empty());
 }

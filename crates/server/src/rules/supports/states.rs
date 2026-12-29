@@ -1,6 +1,8 @@
 use domain::BlockPos;
 use domain::Dimension;
-use domain::blocks::{AIR, BedPart, BlockId, BlockState, ChestType, DoorHalf, PlantHalf, state_of};
+use domain::blocks::{
+    AIR, BedPart, BlockId, BlockState, ChestType, DoorHalf, DyeColor, PlantHalf, state_of,
+};
 use domain::items::ITEM_SUGAR_CANE;
 use domain::mining::is_sugar_cane;
 use world::SupportFace;
@@ -54,19 +56,17 @@ pub(super) const fn is_double_plant_upper(block: u16) -> Option<BlockId> {
 
 pub(super) fn bed_counterpart(pos: BlockPos, block: u16) -> Option<(BlockPos, u16)> {
     let state = state_of(block)?;
-    if state.block() != BlockId::Bed {
-        return None;
-    }
+    let color = DyeColor::from_bed_block(state.block())?;
     let facing = state.facing()?;
     let (dx, dz) = facing.offset();
     match state.bed_part()? {
         BedPart::Foot => Some((
             offset(pos, dx, 0, dz)?,
-            BlockState::bed(BedPart::Head, facing).id(),
+            BlockState::bed_of(color, BedPart::Head, facing).id(),
         )),
         BedPart::Head => Some((
             offset(pos, -dx, 0, -dz)?,
-            BlockState::bed(BedPart::Foot, facing).id(),
+            BlockState::bed_of(color, BedPart::Foot, facing).id(),
         )),
     }
 }

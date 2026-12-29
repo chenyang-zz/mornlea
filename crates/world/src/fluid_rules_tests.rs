@@ -5,8 +5,7 @@ use domain::blocks::{
     LARGE_FERN_UPPER, LAVA_FALLING, LAVA_LEVEL_7, LAVA_SOURCE, MELON, OAK_FENCE, OAK_LOG,
     OAK_PLANKS, OBSIDIAN, PUMPKIN, RED_MUSHROOM, SHORT_GRASS, SOUL_SOIL, SPRUCE_PLANKS,
     SPRUCE_SAPLING, STONE, SUGAR_CANE, SlabType, StairShape, TALL_GRASS_LOWER, TALL_GRASS_UPPER,
-    VerticalHalf, WATER_FALLING, WATER_SOURCE, WATERLOGGED_END, WATERLOGGED_FIRST, WHITE_CARPET,
-    WHITE_WOOL, WallSide, WoodSpecies,
+    VerticalHalf, WATER_FALLING, WATER_SOURCE, WHITE_CARPET, WHITE_WOOL, WallSide, WoodSpecies,
 };
 
 fn dir_for_facing(facing: HorizontalFacing) -> FluidDirection {
@@ -30,8 +29,13 @@ fn dir_for_support_face(face: SupportFace) -> FluidDirection {
 }
 
 fn expected_partial_mask(state: BlockState) -> u8 {
-    match state.block() {
-        BlockId::Farmland | BlockId::Bed => FluidDirection::Down.bit(),
+    let block = state.block();
+    if block.is_bed() {
+        return FluidDirection::Down.bit();
+    }
+    match block {
+        BlockId::Farmland => FluidDirection::Down.bit(),
+        BlockId::Composter => OCCLUDES_ALL & !FluidDirection::Up.bit(),
         BlockId::Door => crate::block_support::door_slab_face(state.id())
             .map_or(OCCLUDES_NONE, |f| dir_for_support_face(f).bit()),
         BlockId::OakSlab | BlockId::CobblestoneSlab => match state.slab_type() {
@@ -80,7 +84,15 @@ fn expected_partial_mask(state: BlockState) -> u8 {
         | BlockId::Ladder
         | BlockId::CobblestoneWall
         | BlockId::GlassPane
-        | BlockId::IronBars => OCCLUDES_NONE,
+        | BlockId::IronBars
+        | BlockId::Lantern
+        | BlockId::Campfire
+        | BlockId::Anvil
+        | BlockId::ChippedAnvil
+        | BlockId::DamagedAnvil
+        | BlockId::EnchantingTable
+        | BlockId::OakSign
+        | BlockId::OakWallSign => OCCLUDES_NONE,
         block if block.is_leaves() => OCCLUDES_NONE,
         _ => OCCLUDES_ALL,
     }
@@ -203,10 +215,7 @@ fn table_covers_all_registered_blocks_and_waterlogging_rules() {
                 }
                 _ if state.is_waterlogged() => {
                     waterlogged_count += 1;
-                    assert!(
-                        (WATERLOGGED_FIRST..WATERLOGGED_END).contains(&id),
-                        "waterlogged id {id}"
-                    );
+                    assert!(state.block().is_waterloggable(), "waterlogged id {id}");
                     assert!(
                         !info.can_hold_fluid
                             && !info.can_waterlog
@@ -248,7 +257,20 @@ fn table_covers_all_registered_blocks_and_waterlogging_rules() {
                     assert_ne!(info.occludes_faces, OCCLUDES_ALL, "dry waterloggable {id}");
                     assert!(!is_fluid_washable(id));
                 }
-                BlockId::Farmland | BlockId::Door | BlockId::Bed | BlockId::OakFenceGate => {
+                block
+                    if block.is_bed()
+                        || matches!(
+                            block,
+                            BlockId::Farmland
+                                | BlockId::Door
+                                | BlockId::OakFenceGate
+                                | BlockId::Anvil
+                                | BlockId::ChippedAnvil
+                                | BlockId::DamagedAnvil
+                                | BlockId::EnchantingTable
+                                | BlockId::Composter
+                        ) =>
+                {
                     assert!(
                         !info.can_hold_fluid
                             && !info.can_waterlog
@@ -276,8 +298,8 @@ fn table_covers_all_registered_blocks_and_waterlogging_rules() {
         }
     }
 
-    assert_eq!(waterlogged_count, 396);
-    assert_eq!(dry_waterloggable_count, 396);
+    assert_eq!(waterlogged_count, 434);
+    assert_eq!(dry_waterloggable_count, 434);
 
     for washable in [
         SPRUCE_SAPLING,
@@ -583,6 +605,9 @@ fn fluid_delays_reactions_and_flammability_match_horizon_rules() {
         JUNGLE_LEAVES,
         DANDELION,
         WHITE_WOOL,
+        domain::blocks::RED_WOOL,
+        domain::blocks::BLUE_BED,
+        domain::blocks::BOOKSHELF,
         WHITE_CARPET,
         OAK_FENCE,
         dry_stair.id(),
@@ -593,11 +618,13 @@ fn fluid_delays_reactions_and_flammability_match_horizon_rules() {
     ] {
         assert!(is_lava_flammable(flammable), "flammable {flammable}");
     }
-    for id in WATERLOGGED_FIRST..WATERLOGGED_END {
-        assert!(
-            !is_lava_flammable(id),
-            "waterlogged block {id} must never ignite"
-        );
+    for id in 0..BLOCK_ID_MAX {
+        if state_of(id).is_some_and(BlockState::is_waterlogged) {
+            assert!(
+                !is_lava_flammable(id),
+                "waterlogged block {id} must never ignite"
+            );
+        }
     }
     for inflammable in [
         AIR_ID,

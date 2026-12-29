@@ -76,3 +76,30 @@ pub fn lapis_ore(seed: i64, tick: u64, dimension: u32, pos: BlockPos) -> u8 {
 pub fn melon_slices(seed: i64, tick: u64, dimension: u32, pos: BlockPos) -> u8 {
     (crop_hash(seed, 0x4d45_4c4f_4e53_4c49, tick, dimension, pos) % 5) as u8 + 3
 }
+
+/// Completion-tick glowstone dust drop count (`2..=4`, matching Horizon/vanilla).
+pub fn glowstone_dust(seed: i64, tick: u64, dimension: u32, pos: BlockPos) -> u8 {
+    (crop_hash(seed, 0x474c_4f57_5354_4f4e, tick, dimension, pos) % 3) as u8 + 2
+}
+
+/// Deterministic composter layer roll; level 0 always adds a layer per vanilla/Horizon.
+pub fn composter_fill(
+    seed: i64,
+    tick: u64,
+    dimension: u32,
+    pos: BlockPos,
+    level: u8,
+    chance_percent: u8,
+) -> bool {
+    if level == 0 {
+        return true;
+    }
+    let hash = crop_hash(
+        seed,
+        0x434f_4d50_4f53_5445 ^ u64::from(level),
+        tick,
+        dimension,
+        pos,
+    );
+    (hash % 100) < u64::from(chance_percent)
+}

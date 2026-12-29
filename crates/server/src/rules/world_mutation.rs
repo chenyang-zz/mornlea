@@ -15,6 +15,11 @@ use crate::core::interaction::{cast_target_ray, look_direction};
 use crate::core::mutation::{PlacementResolveFailure, resolve_place, resolve_place_checked};
 use crate::core::state::{AuthorityReadView, TickContext};
 
+mod survival;
+pub(crate) use self::survival::{
+    COMPOSTER_READY_TICKS, advance_composter_ready, record_composter_ready,
+};
+
 struct ActorBasis {
     dimension: Dimension,
     eye: [f32; 3],
@@ -270,6 +275,9 @@ fn settle_interaction(
 ) -> Result<PhaseReport, ServerError> {
     if interaction.kind != InteractionKind::Door {
         return Err(ServerError::InvalidInput { field: "command" });
+    }
+    if let Some(report) = survival::try_settle_survival_interaction(ctx, actor, interaction)? {
+        return Ok(report);
     }
     let writes = toggle_writes(&ctx.read(), actor, interaction.look)?;
     let Some(writes) = writes else {

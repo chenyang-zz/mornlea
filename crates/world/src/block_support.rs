@@ -111,8 +111,12 @@ pub const fn is_face_sturdy(block: u16, face: SupportFace, kind: SupportType) ->
     if crate::is_empty_collision_block(block) || matches!(id, BlockId::Cactus) || id.is_leaves() {
         return false;
     }
+    if id.is_bed() {
+        return matches!(face, SupportFace::Down);
+    }
     match id {
-        BlockId::Farmland | BlockId::Bed => matches!(face, SupportFace::Down),
+        BlockId::Farmland => matches!(face, SupportFace::Down),
+        BlockId::Composter => !matches!(face, SupportFace::Up),
         BlockId::Door => match door_slab_face(block) {
             Some(slab) => slab as u8 == face as u8,
             None => false,
@@ -167,9 +171,81 @@ pub const fn is_face_sturdy(block: u16, face: SupportFace, kind: SupportType) ->
         | BlockId::Ladder
         | BlockId::GlassPane
         | BlockId::IronBars
-        | BlockId::WhiteCarpet => false,
+        | BlockId::WhiteCarpet
+        | BlockId::Lantern
+        | BlockId::Campfire
+        | BlockId::Anvil
+        | BlockId::ChippedAnvil
+        | BlockId::DamagedAnvil
+        | BlockId::EnchantingTable
+        | BlockId::OakSign
+        | BlockId::OakWallSign => false,
         _ => true,
     }
+}
+
+pub const fn lantern_attachment(block: u16) -> Option<TorchAttachment> {
+    let Some(state) = state_of(block) else {
+        return None;
+    };
+    let Some(hanging) = state.hanging() else {
+        return None;
+    };
+    Some(if hanging {
+        TorchAttachment {
+            support_offset: (0, 1, 0),
+            required_support_face: SupportFace::Down,
+            support_type: SupportType::Center,
+        }
+    } else {
+        TorchAttachment {
+            support_offset: (0, -1, 0),
+            required_support_face: SupportFace::Up,
+            support_type: SupportType::Center,
+        }
+    })
+}
+
+pub const fn supports_standing_sign(below: u16) -> bool {
+    !crate::is_empty_collision_block(below)
+}
+
+pub const fn supports_wall_sign(block: u16) -> bool {
+    !crate::is_empty_collision_block(block)
+}
+
+pub const fn wall_sign_attachment(block: u16) -> Option<TorchAttachment> {
+    let Some(state) = state_of(block) else {
+        return None;
+    };
+    if !matches!(state.block(), BlockId::OakWallSign) {
+        return None;
+    }
+    let Some(facing) = state.facing() else {
+        return None;
+    };
+    Some(match facing {
+        HorizontalFacing::North => TorchAttachment {
+            support_offset: (0, 0, 1),
+            required_support_face: SupportFace::North,
+            support_type: SupportType::Full,
+        },
+        HorizontalFacing::South => TorchAttachment {
+            support_offset: (0, 0, -1),
+            required_support_face: SupportFace::South,
+            support_type: SupportType::Full,
+        },
+        HorizontalFacing::West => TorchAttachment {
+            support_offset: (1, 0, 0),
+            required_support_face: SupportFace::West,
+            support_type: SupportType::Full,
+        },
+        HorizontalFacing::East => TorchAttachment {
+            support_offset: (-1, 0, 0),
+            required_support_face: SupportFace::East,
+            support_type: SupportType::Full,
+        },
+    })
 }
 
 pub const fn ladder_attachment(block: u16) -> Option<TorchAttachment> {
@@ -258,6 +334,7 @@ pub const fn snow_support(block: u16) -> Option<SnowSupport> {
         | BlockId::Dirt
         | BlockId::Stone
         | BlockId::Sand
+        | BlockId::Sandstone
         | BlockId::Gravel
         | BlockId::SnowBlock => Some(SnowSupport::Ground),
         _ => None,
@@ -333,6 +410,9 @@ pub const fn grass_survives_under(above: u16) -> bool {
         return false;
     }
     let id = state.block();
+    if id.is_bed() {
+        return true;
+    }
     match id {
         BlockId::Lava => false,
         BlockId::Fire
@@ -340,7 +420,6 @@ pub const fn grass_survives_under(above: u16) -> bool {
         | BlockId::Glass
         | BlockId::Farmland
         | BlockId::Door
-        | BlockId::Bed
         | BlockId::Cactus => true,
         _ => {
             id.is_leaves()

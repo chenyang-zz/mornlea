@@ -199,6 +199,7 @@ fn snow_layer_lava_underground_and_vegetation_must_be_distinct_from_generated_ma
 
     let underground = OverworldUnderground {
         deepslate: 91,
+        sandstone: 105,
         copper_ore: 93,
         gold_ore: 94,
         redstone_ore: 95,

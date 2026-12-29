@@ -1,5 +1,7 @@
+mod survival;
+
 #[cfg(test)]
-pub(crate) const BASE_LAYER_COUNT: usize = 257;
+pub(crate) const BASE_LAYER_COUNT: usize = 445;
 pub(crate) const TILE_SIDE: usize = 16;
 pub(crate) const LEVEL0_BYTES: usize = TILE_SIDE * TILE_SIDE * 4;
 pub(crate) const LAYER_BYTES: usize = (16 * 16 + 8 * 8 + 4 * 4 + 2 * 2 + 1) * 4;
@@ -78,7 +80,7 @@ pub(crate) const BROKEN_TOOL_PAIRS: &[BrokenToolSpec] = &[
     broken_spec(169, 172, ToolShape::Bow, BreakMaterial::Wood),
 ];
 
-const fn slot(
+pub(super) const fn slot(
     name: &'static str,
     layer: u16,
     alpha: AlphaRule,
@@ -95,7 +97,7 @@ const fn slot(
 use AlphaRule::{Any, Cutout, Opaque};
 use MipAlphaMode::{BoxAverage, MaxAlpha};
 
-pub(crate) const SLOTS: &[SlotDef] = &[
+const BASE_SLOTS: [SlotDef; 209] = [
     slot("stone", 0, Opaque, BoxAverage),
     slot("dirt", 1, Opaque, BoxAverage),
     slot("grass_top", 2, Opaque, BoxAverage),
@@ -306,6 +308,25 @@ pub(crate) const SLOTS: &[SlotDef] = &[
     slot("fire", 255, Cutout, MaxAlpha),
     slot("lava_bucket", 256, Any, MaxAlpha),
 ];
+
+const fn merge_slots() -> [SlotDef; BASE_SLOTS.len() + survival::SURVIVAL_SLOTS.len()] {
+    let mut out = [BASE_SLOTS[0]; BASE_SLOTS.len() + survival::SURVIVAL_SLOTS.len()];
+    let mut i = 0;
+    while i < BASE_SLOTS.len() {
+        out[i] = BASE_SLOTS[i];
+        i += 1;
+    }
+    let mut j = 0;
+    while j < survival::SURVIVAL_SLOTS.len() {
+        out[BASE_SLOTS.len() + j] = survival::SURVIVAL_SLOTS[j];
+        j += 1;
+    }
+    out
+}
+
+const ALL_SLOTS: [SlotDef; BASE_SLOTS.len() + survival::SURVIVAL_SLOTS.len()] = merge_slots();
+
+pub(crate) const SLOTS: &[SlotDef] = &ALL_SLOTS;
 
 pub(crate) fn slot_by_layer(layer: u16) -> Option<&'static SlotDef> {
     SLOTS.iter().find(|slot| slot.layer == layer)

@@ -329,6 +329,18 @@ fn extended_block_states_match_their_default_block_tints() {
         block_tint_rgb(blocks::PUMPKIN),
         block_tint_rgb(blocks::MELON)
     );
+    assert_ne!(
+        block_tint_rgb(blocks::ORANGE_WOOL),
+        block_tint_rgb(blocks::BLUE_WOOL)
+    );
+    assert_ne!(
+        block_tint_rgb(blocks::SANDSTONE),
+        block_tint_rgb(blocks::COAL_BLOCK)
+    );
+    assert_eq!(
+        block_tint_rgb(blocks::BlockState::barrel(blocks::Facing6::Up, true).id()),
+        block_tint_rgb(blocks::BARREL)
+    );
     assert_eq!(
         block_tint_rgb(blocks::BLOCK_ID_MAX),
         block_tint_rgb(blocks::BLOCK_ID_MAX)

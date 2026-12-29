@@ -147,11 +147,11 @@ pub(super) fn validate_chunk(chunk: &Chunk) -> StorageResult<()> {
         seen_chests.push(chest.block_index);
         if !sections[section]
             .block_at(local)
-            .is_some_and(domain::mining::is_chest)
+            .is_some_and(domain::mining::is_storage_container)
         {
             return Err(corrupt(
                 "chest slot",
-                format!("{slot} does not point at a chest block"),
+                format!("{slot} does not point at a storage container block"),
             ));
         }
     }
