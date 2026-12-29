@@ -20,6 +20,18 @@ pub(crate) const MAX_FALLING_BLOCKS: usize = domain::MAX_RESIDENT_FALLING_BLOCKS
 
 const SERVER_TICK_HZ: f32 = 20.0;
 
+// Server falling-block wire velocities are in blocks per 20 Hz tick, while
+// SmoothPose::step integrates velocity against frame delta time in seconds.
+fn velocity_blocks_per_sec(raw: Option<[f64; 3]>) -> Option<[f32; 3]> {
+    let vel = finite_vel(raw)?;
+    let scaled = [
+        vel[0] * SERVER_TICK_HZ,
+        vel[1] * SERVER_TICK_HZ,
+        vel[2] * SERVER_TICK_HZ,
+    ];
+    scaled.iter().all(|c| c.is_finite()).then_some(scaled)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct FallingBlockVisualSpec {
     pub box_size: [f32; 3],
@@ -122,7 +134,7 @@ impl FallingBlockPoolState {
         let Some(pos) = record.position().and_then(finite_pos) else {
             return Ok(());
         };
-        let velocity = finite_vel(record.velocity());
+        let velocity = velocity_blocks_per_sec(record.velocity());
         let dimension = actor_dimension_i64(record.dimension());
         let incoming_block_state = match record.detail() {
             Some(ActorDetail::FallingBlock { block_state }) => Some(*block_state),

@@ -26,6 +26,12 @@ enum ScheduledAction {
     FallStalactite,
 }
 
+enum SpawnOutcome {
+    Spawned,
+    Skipped,
+    Deferred,
+}
+
 pub(super) fn chunk_key(dimension: Dimension, pos: BlockPos) -> ChunkKey {
     ChunkKey {
         dimension,
@@ -67,14 +73,14 @@ fn spawn_falling_entity(
     replacement: u16,
     carried_state: u16,
     hurt_per_distance: Option<f32>,
-) -> Result<bool, ServerError> {
+) -> Result<SpawnOutcome, ServerError> {
     let (write, record) = {
         let view = ctx.read();
         if view.falling_blocks().len() >= MAX_RESIDENT_FALLING_BLOCKS {
-            return Ok(false);
+            return Ok(SpawnOutcome::Deferred);
         }
         let Some(obs) = view.observation(dimension, pos) else {
-            return Ok(false);
+            return Ok(SpawnOutcome::Skipped);
         };
         let write = BlockWrite::try_new(obs, replacement).map_err(|_| ServerError::Internal {
             invariant: "falling block spawn write",
@@ -114,7 +120,7 @@ fn spawn_falling_entity(
     .map_err(|_| ServerError::Internal {
         invariant: "falling block spawn stage",
     })?;
-    Ok(true)
+    Ok(SpawnOutcome::Spawned)
 }
 
 fn break_stalagmite(
@@ -123,11 +129,11 @@ fn break_stalagmite(
     dimension: Dimension,
     pos: BlockPos,
     replacement: u16,
-) -> Result<bool, ServerError> {
+) -> Result<SpawnOutcome, ServerError> {
     let (write, batch) = {
         let view = ctx.read();
         let Some(obs) = view.observation(dimension, pos) else {
-            return Ok(false);
+            return Ok(SpawnOutcome::Skipped);
         };
         let write = BlockWrite::try_new(obs, replacement).map_err(|_| ServerError::Internal {
             invariant: "stalagmite break write",
@@ -158,23 +164,21 @@ fn break_stalagmite(
             }],
             pickup_delay,
         )
-        .ok()
-        .filter(|candidate| view.check_drop_batch(candidate).is_ok());
+        .map_err(|_| ServerError::Internal {
+            invariant: "stalagmite break drop batch",
+        })?;
+        if view.check_drop_batch(&batch).is_err() {
+            return Ok(SpawnOutcome::Deferred);
+        }
         (write, batch)
     };
-    let result = match batch {
-        Some(drops) => {
-            ctx.transaction()
-                .try_system_with_drops(SystemRule::FallingBlock, vec![write], drops)
-        }
-        None => ctx
-            .transaction()
-            .try_system(SystemRule::FallingBlock, vec![write]),
-    };
-    result.map_err(|_| ServerError::Internal {
-        invariant: "stalagmite break stage",
-    })?;
-    Ok(true)
+    match ctx
+        .transaction()
+        .try_system_with_drops(SystemRule::FallingBlock, vec![write], batch)
+    {
+        Ok(_) => Ok(SpawnOutcome::Spawned),
+        Err(_) => Ok(SpawnOutcome::Deferred),
+    }
 }
 
 fn spawn_falling_stalactite(
@@ -182,15 +186,12 @@ fn spawn_falling_stalactite(
     tick: u64,
     dimension: Dimension,
     top_pos: BlockPos,
-) -> Result<usize, ServerError> {
+) -> Result<(usize, Option<BlockPos>), ServerError> {
     let mut spawned = 0usize;
     let mut fall_y = top_pos.y();
     while fall_y >= WORLD_MIN_Y {
         let step = {
             let view = ctx.read();
-            if view.falling_blocks().len() >= MAX_RESIDENT_FALLING_BLOCKS {
-                break;
-            }
             let fall_pos = BlockPos::new(top_pos.x(), fall_y, top_pos.z());
             let Some(block) = view.block(dimension, fall_pos) else {
                 break;
@@ -203,6 +204,9 @@ fn spawn_falling_stalactite(
             {
                 break;
             }
+            if view.falling_blocks().len() >= MAX_RESIDENT_FALLING_BLOCKS {
+                return Ok((spawned, Some(fall_pos)));
+            }
             let carried = state.with_waterlogged(false).unwrap_or(state).id();
             let replacement = if state.is_waterlogged() {
                 WATER_SOURCE
@@ -214,20 +218,20 @@ fn spawn_falling_stalactite(
                 Some(DripstoneThickness::Tip | DripstoneThickness::TipMerge)
             );
             let hurt = is_tip.then(|| (1 + top_pos.y() - fall_y).max(6) as f32);
-            Some((fall_pos, replacement, carried, hurt, is_tip))
+            (fall_pos, replacement, carried, hurt, is_tip)
         };
-        let Some((fall_pos, replacement, carried, hurt, is_tip)) = step else {
-            break;
-        };
-        if spawn_falling_entity(ctx, tick, dimension, fall_pos, replacement, carried, hurt)? {
-            spawned += 1;
+        let (fall_pos, replacement, carried, hurt, is_tip) = step;
+        match spawn_falling_entity(ctx, tick, dimension, fall_pos, replacement, carried, hurt)? {
+            SpawnOutcome::Spawned => spawned += 1,
+            SpawnOutcome::Deferred => return Ok((spawned, Some(fall_pos))),
+            SpawnOutcome::Skipped => break,
         }
         if is_tip {
             break;
         }
         fall_y -= 1;
     }
-    Ok(spawned)
+    Ok((spawned, None))
 }
 
 pub(super) fn drain_due_schedule(
@@ -238,6 +242,7 @@ pub(super) fn drain_due_schedule(
     let due = schedule.pop_due(tick);
     let examined = due.len();
     let mut applied = 0usize;
+    let mut deferred = Vec::new();
     for (dim, pos) in due {
         let action = {
             let view = ctx.read();
@@ -299,20 +304,32 @@ pub(super) fn drain_due_schedule(
 
         match action {
             Some(ScheduledAction::Gravity { carried, hurt }) => {
-                if spawn_falling_entity(ctx, tick, dim, pos, AIR, carried, hurt)? {
-                    applied += 1;
+                match spawn_falling_entity(ctx, tick, dim, pos, AIR, carried, hurt)? {
+                    SpawnOutcome::Spawned => applied += 1,
+                    SpawnOutcome::Deferred => deferred.push((dim, pos)),
+                    SpawnOutcome::Skipped => {}
                 }
             }
             Some(ScheduledAction::BreakStalagmite { replacement }) => {
-                if break_stalagmite(ctx, tick, dim, pos, replacement)? {
-                    applied += 1;
+                match break_stalagmite(ctx, tick, dim, pos, replacement)? {
+                    SpawnOutcome::Spawned => applied += 1,
+                    SpawnOutcome::Deferred => deferred.push((dim, pos)),
+                    SpawnOutcome::Skipped => {}
                 }
             }
             Some(ScheduledAction::FallStalactite) => {
-                applied += spawn_falling_stalactite(ctx, tick, dim, pos)?;
+                let (spawned, remainder) = spawn_falling_stalactite(ctx, tick, dim, pos)?;
+                applied += spawned;
+                if let Some(rem_pos) = remainder {
+                    deferred.push((dim, rem_pos));
+                }
             }
             None => {}
         }
+    }
+    let retry_tick = tick.saturating_add(1);
+    for (dim, pos) in deferred {
+        schedule.enqueue(dim, pos, retry_tick);
     }
     Ok((examined, applied))
 }

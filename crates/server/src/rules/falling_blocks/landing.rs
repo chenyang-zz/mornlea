@@ -10,11 +10,29 @@ use crate::core::contracts::{
 use crate::core::mutation::falling_block_drop_item;
 use crate::core::state::TickContext;
 
+pub(super) enum LandingOutcome {
+    Settled,
+    Deferred,
+}
+
 fn remove(before: &FallingBlockRecord) -> RuleEffect {
     RuleEffect::FallingBlock {
         before: Some(before.clone()),
         after: None,
     }
+}
+
+fn preserved_for_drop_retry(
+    before: &FallingBlockRecord,
+    updated: &FallingBlockRecord,
+) -> Result<FallingBlockRecord, ServerError> {
+    let mut preserved = updated.clone();
+    preserved.velocity = FiniteVec3::try_new([0.0; 3]).map_err(|_| ServerError::Internal {
+        invariant: "falling block deferred velocity",
+    })?;
+    preserved.fall_distance = 0.0;
+    preserved.age = before.age;
+    Ok(preserved)
 }
 
 fn remove_with_optional_drop(
@@ -23,48 +41,67 @@ fn remove_with_optional_drop(
     before: &FallingBlockRecord,
     updated: &FallingBlockRecord,
     landing_pos: BlockPos,
-) -> Result<(), ServerError> {
-    let drop_batch = if updated.drop_item && !updated.cancel_drop {
-        falling_block_drop_item(updated.block_state).and_then(|item| {
-            let pickup_delay = ctx
-                .read()
-                .environment()
-                .map_or(10, |env| env.tunables.drop_pickup_delay_ticks());
-            let origin = FiniteVec3::try_new([
-                landing_pos.x() as f32 + 0.5,
-                landing_pos.y() as f32 + 0.5,
-                landing_pos.z() as f32 + 0.5,
-            ])
-            .ok()?;
-            let batch = DropBatch::try_new(
-                DropSource::System {
-                    rule: SystemRule::FallingBlock,
-                    tick,
-                    target: landing_pos,
-                },
-                updated.dimension,
-                origin,
-                vec![ItemStack {
-                    item,
-                    count: 1,
-                    durability: 0,
-                }],
-                pickup_delay,
-            )
-            .ok()?;
-            ctx.read().check_drop_batch(&batch).ok().map(|()| batch)
+) -> Result<LandingOutcome, ServerError> {
+    if updated.drop_item
+        && !updated.cancel_drop
+        && let Some(item) = falling_block_drop_item(updated.block_state)
+    {
+        let pickup_delay = ctx
+            .read()
+            .environment()
+            .map_or(10, |env| env.tunables.drop_pickup_delay_ticks());
+        let origin = FiniteVec3::try_new([
+            landing_pos.x() as f32 + 0.5,
+            landing_pos.y() as f32 + 0.5,
+            landing_pos.z() as f32 + 0.5,
+        ])
+        .map_err(|_| ServerError::Internal {
+            invariant: "falling block drop origin",
+        })?;
+        let batch = DropBatch::try_new(
+            DropSource::System {
+                rule: SystemRule::FallingBlock,
+                tick,
+                target: landing_pos,
+            },
+            updated.dimension,
+            origin,
+            vec![ItemStack {
+                item,
+                count: 1,
+                durability: 0,
+            }],
+            pickup_delay,
+        )
+        .map_err(|_| ServerError::Internal {
+            invariant: "falling block drop batch",
+        })?;
+        if ctx.read().check_drop_batch(&batch).is_ok() {
+            ctx.stage(RuleEffect::Compound(vec![
+                remove(before),
+                RuleEffect::Drops(batch),
+            ]))
+            .map_err(|_| ServerError::Internal {
+                invariant: "falling block broken landing stage",
+            })?;
+            return Ok(LandingOutcome::Settled);
+        }
+        let preserved = preserved_for_drop_retry(before, updated)?;
+        ctx.stage(RuleEffect::FallingBlock {
+            before: Some(before.clone()),
+            after: Some(preserved),
         })
-    } else {
-        None
-    };
+        .map_err(|_| ServerError::Internal {
+            invariant: "falling block deferred preserve stage",
+        })?;
+        return Ok(LandingOutcome::Deferred);
+    }
 
-    let effect = match drop_batch {
-        Some(batch) => RuleEffect::Compound(vec![remove(before), RuleEffect::Drops(batch)]),
-        None => remove(before),
-    };
-    ctx.stage(effect).map_err(|_| ServerError::Internal {
-        invariant: "falling block broken landing stage",
-    })
+    ctx.stage(remove(before))
+        .map_err(|_| ServerError::Internal {
+            invariant: "falling block broken landing stage",
+        })?;
+    Ok(LandingOutcome::Settled)
 }
 
 pub(super) fn settle_timeout(
@@ -73,14 +110,15 @@ pub(super) fn settle_timeout(
     before: &FallingBlockRecord,
     updated: &FallingBlockRecord,
     landing_pos: BlockPos,
-) -> Result<(), ServerError> {
+) -> Result<LandingOutcome, ServerError> {
     if updated.drop_item && !updated.cancel_drop && (-64..320).contains(&landing_pos.y()) {
         remove_with_optional_drop(ctx, tick, before, updated, landing_pos)
     } else {
         ctx.stage(remove(before))
             .map_err(|_| ServerError::Internal {
                 invariant: "falling block timeout remove",
-            })
+            })?;
+        Ok(LandingOutcome::Settled)
     }
 }
 
@@ -91,13 +129,13 @@ pub(super) fn settle_landing(
     updated: &FallingBlockRecord,
     landing_pos: BlockPos,
     stuck_in_water: bool,
-) -> Result<(), ServerError> {
+) -> Result<LandingOutcome, ServerError> {
     if updated.cancel_drop {
-        return ctx
-            .stage(remove(before))
+        ctx.stage(remove(before))
             .map_err(|_| ServerError::Internal {
                 invariant: "falling block shattered remove",
-            });
+            })?;
+        return Ok(LandingOutcome::Settled);
     }
 
     let placement = if (-64..320).contains(&landing_pos.y()) {
@@ -177,13 +215,15 @@ pub(super) fn settle_landing(
         ]))
         .map_err(|_| ServerError::Internal {
             invariant: "falling block landing commit",
-        })
+        })?;
+        Ok(LandingOutcome::Settled)
     } else if (-64..320).contains(&landing_pos.y()) {
         remove_with_optional_drop(ctx, tick, before, updated, landing_pos)
     } else {
         ctx.stage(remove(before))
             .map_err(|_| ServerError::Internal {
                 invariant: "falling block out-of-world remove",
-            })
+            })?;
+        Ok(LandingOutcome::Settled)
     }
 }

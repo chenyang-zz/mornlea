@@ -5,7 +5,7 @@ use engine::native::collision::resolve_box_move_world;
 use engine::native::contracts::collision::{CellBoxes, CollisionWorld};
 
 use super::impact::{apply_anvil_wear, apply_landing_impact_damage};
-use super::landing::{settle_landing, settle_timeout};
+use super::landing::{LandingOutcome, settle_landing, settle_timeout};
 use super::schedule::GravitySchedule;
 use super::spawn::{chunk_key, drain_due_schedule};
 use crate::core::contracts::{
@@ -67,15 +67,16 @@ fn step_active_records(
     ctx: &mut TickContext<'_>,
     tick: u64,
     damaged_players: &mut Vec<SessionKey>,
-) -> Result<(usize, usize), ServerError> {
+) -> Result<(usize, usize, usize), ServerError> {
     let mut records = ctx.read().falling_blocks().to_vec();
     if records.is_empty() {
-        return Ok((0, 0));
+        return Ok((0, 0, 0));
     }
     sort_bottom_up_for_settlement(&mut records);
 
     let examined = records.len();
     let mut applied = 0usize;
+    let mut deferred = 0usize;
     for before in records {
         let step_result = {
             let view = ctx.read();
@@ -198,14 +199,18 @@ fn step_active_records(
 
         let outside = landing_pos.y() <= WORLD_MIN_Y || landing_pos.y() >= WORLD_MAX_Y;
         if !on_ground && !stuck_in_water && (updated.age > 600 || (updated.age > 100 && outside)) {
-            settle_timeout(ctx, tick, &before, &updated, landing_pos)?;
-            applied += 1;
+            match settle_timeout(ctx, tick, &before, &updated, landing_pos)? {
+                LandingOutcome::Settled => applied += 1,
+                LandingOutcome::Deferred => deferred += 1,
+            }
             continue;
         }
 
         if on_ground || stuck_in_water {
-            settle_landing(ctx, tick, &before, &updated, landing_pos, stuck_in_water)?;
-            applied += 1;
+            match settle_landing(ctx, tick, &before, &updated, landing_pos, stuck_in_water)? {
+                LandingOutcome::Settled => applied += 1,
+                LandingOutcome::Deferred => deferred += 1,
+            }
             continue;
         }
 
@@ -222,7 +227,7 @@ fn step_active_records(
         })?;
         applied += 1;
     }
-    Ok((examined, applied))
+    Ok((examined, applied, deferred))
 }
 
 /// Drains due gravity schedule entries and steps all active falling blocks.
@@ -233,14 +238,15 @@ pub fn advance(
 ) -> Result<FallingBlockOutcome, ServerError> {
     let mut damaged_players = Vec::new();
     let (sched_examined, sched_applied) = drain_due_schedule(ctx, tick, schedule)?;
-    let (step_examined, step_applied) = step_active_records(ctx, tick, &mut damaged_players)?;
+    let (step_examined, step_applied, step_deferred) =
+        step_active_records(ctx, tick, &mut damaged_players)?;
     damaged_players.sort_unstable();
     damaged_players.dedup();
     Ok(FallingBlockOutcome {
         report: PhaseReport {
             examined: sched_examined + step_examined,
             applied: sched_applied + step_applied,
-            carried: schedule.len(),
+            carried: schedule.len() + step_deferred,
             rejected: 0,
         },
         damaged_players,
