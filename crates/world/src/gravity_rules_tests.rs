@@ -265,7 +265,6 @@ fn pointed_dripstone_survival_and_thickness_match_horizon() {
         BLOCK_ID_MAX
     ));
 
-    // Four-block stalactite column: Tip -> Frustum -> Middle -> Base.
     assert_eq!(
         pointed_dripstone_thickness(VerticalDirection::Down, AIR, down_frustum, true),
         DripstoneThickness::Tip
@@ -287,7 +286,6 @@ fn pointed_dripstone_survival_and_thickness_match_horizon() {
         DripstoneThickness::Base
     );
 
-    // Opposing tip merge behavior.
     assert_eq!(
         pointed_dripstone_thickness(VerticalDirection::Down, up_tip, STONE, true),
         DripstoneThickness::TipMerge

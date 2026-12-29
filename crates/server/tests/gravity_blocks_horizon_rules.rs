@@ -470,7 +470,6 @@ fn sand_red_sand_gravel_delay_wire_lifecycle_and_landing_surfaces() {
         (ITEM_GRAVEL, GRAVEL),
     ] {
         let mut cells = floor_cells(0, 10, 0, 10, 60);
-        // Side wall to place the gravity block at (5, 65, 5) over air.
         cells.push((BlockPos::new(5, 65, 6), STONE));
         let eye = [5.5, 66.62, 2.5];
         let look = look_at(eye, [5.5, 65.5, 6.0]);
@@ -484,7 +483,6 @@ fn sand_red_sand_gravel_delay_wire_lifecycle_and_landing_surfaces() {
             [ItemStack::default(); 4],
         );
 
-        // Tick T: place gravity block at (5, 65, 5).
         submit_and_tick(
             &mut state,
             session,
@@ -498,7 +496,6 @@ fn sand_red_sand_gravel_delay_wire_lifecycle_and_landing_surfaces() {
         );
         assert!(state.resident_falling_blocks().is_empty());
 
-        // Tick T+1: 2-tick delay has not elapsed yet.
         let ev1 = step_tick(&mut state, session);
         assert_eq!(
             state.settled_read().unwrap().block(DIM, origin),
@@ -507,7 +504,6 @@ fn sand_red_sand_gravel_delay_wire_lifecycle_and_landing_surfaces() {
         assert!(state.resident_falling_blocks().is_empty());
         assert!(!ev1.iter().any(|e| matches!(e, Event::FallingBlockSpawn(_))));
 
-        // Tick T+2: converts into falling entity and emits FallingBlockSpawn.
         let ev2 = step_tick(&mut state, session);
         assert_eq!(state.settled_read().unwrap().block(DIM, origin), Some(AIR));
         assert_eq!(state.resident_falling_blocks().len(), 1);
@@ -517,7 +513,6 @@ fn sand_red_sand_gravel_delay_wire_lifecycle_and_landing_surfaces() {
                 if batch.spawns().len() == 1 && batch.spawns()[0].block_state() == block
         )));
 
-        // Subsequent ticks emit FallingBlockState while airborne and FallingBlockDespawn on land.
         let mut saw_state = false;
         let mut saw_despawn = false;
         for _ in 0..40 {
@@ -549,7 +544,6 @@ fn sand_red_sand_gravel_delay_wire_lifecycle_and_landing_surfaces() {
         assert!(drop_items(&state).is_empty());
     }
 
-    // Non-full landing surfaces break falling blocks into item drops while leaving surface intact.
     let bottom_slab = BlockState::slab(BlockId::OakSlab, SlabType::Bottom)
         .unwrap()
         .id();
@@ -610,7 +604,6 @@ fn sand_red_sand_gravel_delay_wire_lifecycle_and_landing_surfaces() {
         );
     }
 
-    // Replaceable ground cover (short grass, 1-layer snow) is overwritten by landed sand.
     for (cover, support) in [(SHORT_GRASS, GRASS), (SNOW_LAYER_1, STONE)] {
         let mut cells = floor_cells(0, 10, 0, 10, 60);
         cells.push((BlockPos::new(5, 60, 5), support));
@@ -675,7 +668,6 @@ fn stacked_three_sand_column_cascades_and_lands_without_loss() {
         [ItemStack::default(); 4],
     );
 
-    // Remove the stone shelf beneath the 3-block column.
     set_block_and_schedule(&mut state, BlockPos::new(5, 64, 5), AIR);
 
     for _ in 0..50 {
@@ -707,7 +699,6 @@ fn stacked_three_sand_column_cascades_and_lands_without_loss() {
 
 #[test]
 fn concrete_powder_solidifies_on_placement_neighbor_water_and_floating_water_falls() {
-    // 1. Placement next to water solidifies immediately into WHITE_CONCRETE.
     let mut cells = floor_cells(0, 10, 0, 10, 60);
     cells.push((BlockPos::new(6, 61, 5), WATER_SOURCE));
     let eye = [3.5, 62.62, 5.5];
@@ -735,7 +726,6 @@ fn concrete_powder_solidifies_on_placement_neighbor_water_and_floating_water_fal
         Some(WHITE_CONCRETE)
     );
 
-    // 2. Neighbor water update solidifies an already-placed dry concrete powder block.
     let mut cells2 = floor_cells(0, 10, 0, 10, 60);
     cells2.push((BlockPos::new(5, 61, 5), WHITE_CONCRETE_POWDER));
     let (mut state2, session2) = live_scene(
@@ -768,7 +758,6 @@ fn concrete_powder_solidifies_on_placement_neighbor_water_and_floating_water_fal
     }
     let _ = session2;
 
-    // 3. Normal fall into floating water (air below water) sets in top water cell.
     let mut cells3 = floor_cells(0, 10, 0, 10, 50);
     cells3.push((BlockPos::new(5, 61, 5), WATER_SOURCE));
     cells3.push((BlockPos::new(5, 62, 5), WATER_SOURCE));
@@ -827,7 +816,6 @@ fn concrete_powder_solidifies_on_placement_neighbor_water_and_floating_water_fal
     );
     assert!(drop_items(&state3).is_empty());
 
-    // 4. Fast fall (vy = -3.0) crossing a single 1-block floating water layer sets in it on tick 1.
     let mut cells4 = floor_cells(0, 10, 0, 10, 50);
     cells4.push((BlockPos::new(5, 62, 5), WATER_SOURCE));
     let (mut state4, session4) = live_scene(
@@ -882,7 +870,6 @@ fn concrete_powder_solidifies_on_placement_neighbor_water_and_floating_water_fal
 
 #[test]
 fn anvil_placement_facing_damage_helmet_reduction_sleep_wake_and_wear_progression() {
-    // 1. Clockwise placement facing for all 4 horizontal directions.
     let floor = floor_cells(0, 10, 0, 10, 60);
     for (yaw, expected_facing) in [
         (0.0_f32, HorizontalFacing::West),
@@ -922,11 +909,7 @@ fn anvil_placement_facing_damage_helmet_reduction_sleep_wake_and_wear_progressio
         assert_eq!(placed.facing(), Some(expected_facing));
     }
 
-    // 2. Unarmored player + penned hostile + penned cow under 5-block anvil drops take 8.0 damage,
-    //    and a sleeping player (with a second awake player so night does not skip) wakes up on the
-    //    exact impact tick.
     let mut cells = floor_cells(0, 10, 0, 10, 60);
-    // Pen the hostile at (8, 61, 5) and cow at (5, 61, 8) so they cannot wander before impact.
     for (cx, cz) in [(8, 5), (5, 8)] {
         for (dx, dz) in [(1, 0), (-1, 0), (0, 1), (0, -1)] {
             for y in [61, 62] {
@@ -992,7 +975,6 @@ fn anvil_placement_facing_damage_helmet_reduction_sleep_wake_and_wear_progressio
             },
         );
     }
-    // Still sleeping while anvils are airborne.
     step_tick(&mut state, session);
     assert!(
         state.residents().sleeping.contains(&session),
@@ -1033,7 +1015,6 @@ fn anvil_placement_facing_damage_helmet_reduction_sleep_wake_and_wear_progressio
         );
     }
 
-    // 3. Iron helmet reduces anvil damage by 25% plus armor points and wears helmet durability.
     let helmet_armor = [
         ItemStack {
             item: ITEM_IRON_HELMET,
@@ -1089,8 +1070,6 @@ fn anvil_placement_facing_damage_helmet_reduction_sleep_wake_and_wear_progressio
     assert_eq!(worn_helmet.item, ITEM_IRON_HELMET);
     assert!(worn_helmet.durability < 165);
 
-    // 4. Anvil wear progression (Anvil -> Chipped -> Damaged -> shattered with no block/drop),
-    //    preserving HorizontalFacing across every wear step.
     let facing = HorizontalFacing::East;
     let stages = [
         (
@@ -1128,7 +1107,6 @@ fn anvil_placement_facing_damage_helmet_reduction_sleep_wake_and_wear_progressio
             0,
             [ItemStack::default(); 4],
         );
-        // 25-block fall gives wear_chance = 0.05 + 24 * 0.05 = 1.25 (> 1.0, guaranteed wear).
         stage_falling_block(
             &mut s,
             FallingBlockRecord {
@@ -1167,7 +1145,6 @@ fn anvil_placement_facing_damage_helmet_reduction_sleep_wake_and_wear_progressio
         }
     }
 
-    // 5. Each anvil variant drops its matching item when broken on a torch after a 1-block fall.
     for (anvil_block, expected_item) in [
         (ANVIL, ITEM_ANVIL),
         (CHIPPED_ANVIL, ITEM_CHIPPED_ANVIL),
@@ -1238,7 +1215,6 @@ fn dragon_egg_uses_five_tick_delay_lands_on_stone_and_breaks_on_torch_or_slab() 
         Some(DRAGON_EGG)
     );
 
-    // Ticks +1..=+4: still a solid block.
     for step in 1..=4 {
         let events = step_tick(&mut state, session);
         assert_eq!(
@@ -1254,7 +1230,6 @@ fn dragon_egg_uses_five_tick_delay_lands_on_stone_and_breaks_on_torch_or_slab() 
         );
     }
 
-    // Tick +5: converts to falling entity and emits FallingBlockSpawn.
     let ev5 = step_tick(&mut state, session);
     assert_eq!(state.settled_read().unwrap().block(DIM, origin), Some(AIR));
     assert_eq!(state.resident_falling_blocks().len(), 1);
@@ -1278,7 +1253,6 @@ fn dragon_egg_uses_five_tick_delay_lands_on_stone_and_breaks_on_torch_or_slab() 
         Some(DRAGON_EGG)
     );
 
-    // Dragon egg breaks into ITEM_DRAGON_EGG on torch and bottom slab.
     let bottom_slab = BlockState::slab(BlockId::OakSlab, SlabType::Bottom)
         .unwrap()
         .id();
@@ -1322,13 +1296,12 @@ fn dragon_egg_uses_five_tick_delay_lands_on_stone_and_breaks_on_torch_or_slab() 
 
 #[test]
 fn pointed_dripstone_placement_thickness_stalagmite_break_and_stalactite_fall_damage() {
-    // 1. Placement thickness progression (Tip -> Frustum -> Base -> Middle) and TipMerge.
     {
         let mut auth = authority(61);
         let session = auth.admit(login(3, "Cave"), TransportKind::Memory).unwrap();
         let mut ctx = TickContext::harness_full(&mut auth);
         let mut cells = floor_cells(0, 10, 0, 10, 60);
-        cells.push((BlockPos::new(5, 67, 5), STONE)); // ceiling
+        cells.push((BlockPos::new(5, 67, 5), STONE));
         ctx.stage(RuleEffect::Environment(env(61, 1))).unwrap();
         ctx.preload_ready_chunk(
             ReadyChunk::try_new(chunk_key(), 1, 1, make_chunk(&cells)).unwrap(),
@@ -1346,30 +1319,17 @@ fn pointed_dripstone_placement_thickness_stalagmite_break_and_stalactite_fall_da
             .unwrap();
         };
 
-        // Place 4 stalactite segments downward from ceiling y=67 -> y=66, 65, 64, 63.
-        // Stand slightly below and look up at the bottom face of ceiling (y=67.0) and each hanging tip (y + 5/16).
-        let player_pos = [3.5, 61.0, 5.5];
-        let eye = [3.5, 62.62, 5.5];
+        let near_pos = [4.5, 62.0, 5.5];
+        let near_eye = [4.5, 63.62, 5.5];
         let actor = spawn_player(
             &mut ctx,
             session,
-            player_pos,
+            near_pos,
             LookAngles::try_new(0.0, 0.0).unwrap(),
             ITEM_POINTED_DRIPSTONE,
             8,
             [ItemStack::default(); 4],
         );
-        // Move closer horizontally so ceiling y=67 is well within 4.5-block reach.
-        let near_pos = [4.5, 62.0, 5.5];
-        let near_eye = [4.5, 63.62, 5.5];
-        let _ = (player_pos, eye);
-        let mut rec = ctx.read().actor(actor).unwrap().clone();
-        rec.motion = MotionState::new(MotionStateParts {
-            position: FiniteVec3::try_new(near_pos).unwrap(),
-            velocity: FiniteVec3::try_new([0.0; 3]).unwrap(),
-            on_ground: true,
-        });
-        ctx.stage(RuleEffect::Actor(rec)).unwrap();
         for target_y in [67.0_f32, 66.3125, 65.3125, 64.3125] {
             let look = look_at(near_eye, [5.5, target_y, 5.5]);
             let resolved = resolve_place(
@@ -1405,7 +1365,6 @@ fn pointed_dripstone_placement_thickness_stalagmite_break_and_stalactite_fall_da
             (VerticalDirection::Down, DripstoneThickness::Tip)
         );
 
-        // Place stalagmite on floor y=60 -> y=61, then extend to y=62 (aiming at top of Up Tip at y=61.6875) to merge with y=63 tip.
         let floor_look = look_at(near_eye, [5.5, 61.0, 5.5]);
         let r1 = resolve_place(
             actor,
@@ -1442,7 +1401,6 @@ fn pointed_dripstone_placement_thickness_stalagmite_break_and_stalactite_fall_da
             (VerticalDirection::Down, DripstoneThickness::TipMerge)
         );
 
-        // Mining waterlogged dripstone leaves WATER_SOURCE behind.
         let wet_tip =
             BlockState::pointed_dripstone(VerticalDirection::Up, DripstoneThickness::Tip, true)
                 .id();
@@ -1481,7 +1439,6 @@ fn pointed_dripstone_placement_thickness_stalagmite_break_and_stalactite_fall_da
         assert_eq!(ctx.read().block(DIM, wet_pos), Some(WATER_SOURCE));
     }
 
-    // 2. Stalagmite breaks after 1 tick when floor is removed, dropping item with no falling entity.
     {
         let mut cells = floor_cells(0, 10, 0, 10, 60);
         cells.push((
@@ -1512,12 +1469,9 @@ fn pointed_dripstone_placement_thickness_stalagmite_break_and_stalactite_fall_da
         assert_eq!(drop_items(&state), vec![ITEM_POINTED_DRIPSTONE]);
     }
 
-    // 3. Multi-block waterlogged stalactite falls after 2 ticks when ceiling is removed,
-    //    leaves WATER_SOURCE, hurts actor underneath with (1 + top_y - fall_y).max(6) per block,
-    //    and breaks into ITEM_POINTED_DRIPSTONE drops on landing.
     {
         let mut cells = floor_cells(0, 10, 0, 10, 60);
-        cells.push((BlockPos::new(5, 67, 5), STONE)); // ceiling
+        cells.push((BlockPos::new(5, 67, 5), STONE));
         cells.push((
             BlockPos::new(5, 66, 5),
             BlockState::pointed_dripstone(
@@ -1543,7 +1497,6 @@ fn pointed_dripstone_placement_thickness_stalagmite_break_and_stalactite_fall_da
         );
         set_block_and_schedule(&mut state, BlockPos::new(5, 67, 5), AIR);
 
-        // Tick +1: stalactite still hanging.
         step_tick(&mut state, session);
         assert!(state.resident_falling_blocks().is_empty());
         assert_eq!(
@@ -1559,7 +1512,6 @@ fn pointed_dripstone_placement_thickness_stalagmite_break_and_stalactite_fall_da
             BlockId::PointedDripstone
         );
 
-        // Tick +2: both segments detach; waterlogged upper segment leaves WATER_SOURCE.
         step_tick(&mut state, session);
         assert_eq!(
             state
@@ -1584,7 +1536,6 @@ fn pointed_dripstone_placement_thickness_stalagmite_break_and_stalactite_fall_da
             "falling stalactite entities always carry dry states"
         );
 
-        // Let stalactite fall 4 blocks (y=65 -> y=61): steps = ceil(4 - 1) = 3, per_dist = max(2, 6) = 6 -> 18.0 damage!
         for _ in 0..40 {
             step_tick(&mut state, session);
             if state.resident_falling_blocks().is_empty() {
@@ -1605,10 +1556,9 @@ fn pointed_dripstone_placement_thickness_stalagmite_break_and_stalactite_fall_da
         );
     }
 
-    // 4. Tall 8-block stalactite tip scales hurt_per_distance above 6: (1 + 7) = 8.0 per block.
     {
         let mut cells = floor_cells(0, 10, 0, 10, 60);
-        cells.push((BlockPos::new(5, 72, 5), STONE)); // ceiling
+        cells.push((BlockPos::new(5, 72, 5), STONE));
         cells.push((
             BlockPos::new(5, 71, 5),
             BlockState::pointed_dripstone(VerticalDirection::Down, DripstoneThickness::Base, false)
@@ -1651,14 +1601,12 @@ fn pointed_dripstone_placement_thickness_stalagmite_break_and_stalactite_fall_da
         set_block_and_schedule(&mut state, BlockPos::new(5, 72, 5), AIR);
         step_tick(&mut state, session);
         step_tick(&mut state, session);
-        // Tip was at y=64 under top_y=71: per_dist = (1 + 71 - 64) = 8.0.
         let tip = state
             .resident_falling_blocks()
             .iter()
             .find(|fb| fb.hurt_per_distance.is_some())
             .expect("tip carries hurt_per_distance");
         assert_eq!(tip.hurt_per_distance, Some(8.0));
-        // Tip falls 3 blocks (64 -> 61): steps = 2, damage = 2 * 8.0 = 16.0 -> health = 4.0.
         let mut health_at_tip_impact = None;
         for _ in 0..50 {
             step_tick(&mut state, session);
@@ -1681,15 +1629,12 @@ fn pointed_dripstone_placement_thickness_stalagmite_break_and_stalactite_fall_da
         assert_eq!(drop_items(&state).len(), 8);
     }
 
-    // 5. Floating pointed dripstone placement is refused; side-face placement falls back to valid support.
     {
         let mut auth = authority(65);
         let session = auth.admit(login(4, "Side"), TransportKind::Memory).unwrap();
         let mut ctx = TickContext::harness_full(&mut auth);
         let mut cells = floor_cells(0, 10, 0, 10, 60);
-        // Pillar wall at (5, 64, 6) with air above and below (5, 64, 5) -> floating must be refused.
         cells.push((BlockPos::new(5, 64, 6), STONE));
-        // Side wall at (5, 61, 6) with floor at (5, 60, 5) and air at (5, 62, 5) -> pitch < 0 falls back to Up.
         cells.push((BlockPos::new(5, 61, 6), STONE));
         ctx.stage(RuleEffect::Environment(env(65, 1))).unwrap();
         ctx.preload_ready_chunk(
@@ -1731,7 +1676,6 @@ fn pointed_dripstone_placement_thickness_stalagmite_break_and_stalactite_fall_da
 
 #[test]
 fn falling_anvil_through_water_deals_zero_damage_and_void_drop_despawns() {
-    // Anvil falling 6 blocks through water at y=62 resets fall_distance and deals 0 damage.
     let mut cells = floor_cells(0, 10, 0, 10, 60);
     cells.push((BlockPos::new(5, 62, 5), WATER_SOURCE));
     let (mut state, session) = live_scene(
@@ -1767,7 +1711,6 @@ fn falling_anvil_through_water_deals_zero_damage_and_void_drop_despawns() {
     }
     assert!((player_health(&state, session) - 20.0).abs() < 1e-4);
 
-    // Sand falling past y=-64 into the void despawns once age > 100 without dropping an item.
     let void_cells = vec![(BlockPos::new(2, 60, 2), STONE)];
     let (mut vstate, vsess) = live_scene(
         76,
@@ -1794,11 +1737,9 @@ fn falling_anvil_through_water_deals_zero_damage_and_void_drop_despawns() {
             cancel_drop: false,
         },
     );
-    // Tick 1: age becomes 100 (not > 100 yet), moves below -64.
     step_tick(&mut vstate, vsess);
     assert_eq!(vstate.resident_falling_blocks().len(), 1);
     assert!(vstate.resident_falling_blocks()[0].position.get()[1] < -64.0);
-    // Tick 2: age becomes 101 > 100 and outside -> despawns cleanly with no drop.
     step_tick(&mut vstate, vsess);
     assert!(vstate.resident_falling_blocks().is_empty());
     assert!(drop_items(&vstate).is_empty());

@@ -230,8 +230,6 @@ fn spawn_falling_stalactite(
     Ok(spawned)
 }
 
-/// Drains due gravity schedule entries and spawns falling blocks or breaks
-/// unsupported stalagmites.
 pub(super) fn drain_due_schedule(
     ctx: &mut TickContext<'_>,
     tick: u64,

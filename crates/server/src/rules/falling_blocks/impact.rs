@@ -202,26 +202,23 @@ fn hurt_actor(
     Ok(())
 }
 
-/// Applies landing impact damage to intersecting living actors and advances
-/// anvil wear deterministically when an anvil or stalactite hits the ground.
-pub(super) fn settle_impact(
+pub(super) fn apply_landing_impact_damage(
     ctx: &mut TickContext<'_>,
-    tick: u64,
-    record: &mut FallingBlockRecord,
+    record: &FallingBlockRecord,
     next_pos: [f32; 3],
     fall_distance: f32,
     damaged_players: &mut Vec<SessionKey>,
-) -> Result<(), ServerError> {
+) -> Result<Option<i32>, ServerError> {
     let Some(per_dist) = record.hurt_per_distance else {
-        return Ok(());
+        return Ok(None);
     };
     let steps = (f64::from(fall_distance) - 1.0).ceil() as i32;
     if steps < 0 {
-        return Ok(());
+        return Ok(None);
     }
     let amount = ((steps as f32 * per_dist).floor()).min(record.hurt_max);
     if amount <= 0.0 {
-        return Ok(());
+        return Ok(None);
     }
 
     let targets = {
@@ -258,17 +255,26 @@ pub(super) fn settle_impact(
         hurt_actor(ctx, target, amount, damaged_players)?;
     }
 
-    if block_id(record.block_state).is_some_and(BlockId::is_anvil) {
-        let wear_chance = 0.05 + steps as f32 * 0.05;
-        let seed = ctx.read().environment().map_or(0, |env| env.seed as u64);
-        let roll = roll_f32(splitmix64(seed ^ WEAR_SALT ^ tick ^ record.id.get()));
-        if roll < wear_chance {
-            if let Some(worn) = world::wear_anvil_state(record.block_state) {
-                record.block_state = worn;
-            } else {
-                record.cancel_drop = true;
-            }
+    Ok(Some(steps))
+}
+
+pub(super) fn apply_anvil_wear(
+    ctx: &TickContext<'_>,
+    tick: u64,
+    record: &mut FallingBlockRecord,
+    steps: i32,
+) {
+    if !block_id(record.block_state).is_some_and(BlockId::is_anvil) {
+        return;
+    }
+    let wear_chance = 0.05 + steps as f32 * 0.05;
+    let seed = ctx.read().environment().map_or(0, |env| env.seed as u64);
+    let roll = roll_f32(splitmix64(seed ^ WEAR_SALT ^ tick ^ record.id.get()));
+    if roll < wear_chance {
+        if let Some(worn) = world::wear_anvil_state(record.block_state) {
+            record.block_state = worn;
+        } else {
+            record.cancel_drop = true;
         }
     }
-    Ok(())
 }

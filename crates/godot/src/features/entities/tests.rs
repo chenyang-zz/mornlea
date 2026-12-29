@@ -954,11 +954,11 @@ fn falling_block_visual_spec_sizes_cubes_anvils_dragon_egg_and_dripstone_thickne
         VerticalDirection, WHITE_CONCRETE_POWDER,
     };
 
-    let (cube_size, cube_offset, red_sand_rgb) = falling_block_visual_spec(RED_SAND);
-    assert_eq!(cube_size, [0.98, 0.98, 0.98]);
-    assert_eq!(cube_offset, [0.0, 0.49, 0.0]);
-    let (_, _, powder_rgb) = falling_block_visual_spec(WHITE_CONCRETE_POWDER);
-    assert_ne!(red_sand_rgb, powder_rgb);
+    let red_sand_spec = falling_block_visual_spec(RED_SAND);
+    assert_eq!(red_sand_spec.box_size, [0.98, 0.98, 0.98]);
+    assert_eq!(red_sand_spec.center_offset, [0.0, 0.49, 0.0]);
+    let powder_spec = falling_block_visual_spec(WHITE_CONCRETE_POWDER);
+    assert_ne!(red_sand_spec.fallback_rgb, powder_spec.fallback_rgb);
 
     let anvil_ns = BlockState::anvil(BlockId::Anvil, HorizontalFacing::North)
         .unwrap()
@@ -966,10 +966,19 @@ fn falling_block_visual_spec_sizes_cubes_anvils_dragon_egg_and_dripstone_thickne
     let anvil_ew = BlockState::anvil(BlockId::DamagedAnvil, HorizontalFacing::East)
         .unwrap()
         .id();
-    assert_eq!(falling_block_visual_spec(anvil_ns).0, [0.75, 0.98, 0.98]);
-    assert_eq!(falling_block_visual_spec(anvil_ew).0, [0.98, 0.98, 0.75]);
+    assert_eq!(
+        falling_block_visual_spec(anvil_ns).box_size,
+        [0.75, 0.98, 0.98]
+    );
+    assert_eq!(
+        falling_block_visual_spec(anvil_ew).box_size,
+        [0.98, 0.98, 0.75]
+    );
 
-    assert_eq!(falling_block_visual_spec(DRAGON_EGG).0, [0.86, 0.98, 0.86]);
+    assert_eq!(
+        falling_block_visual_spec(DRAGON_EGG).box_size,
+        [0.86, 0.98, 0.86]
+    );
 
     let tip_up =
         BlockState::pointed_dripstone(VerticalDirection::Up, DripstoneThickness::Tip, false).id();
@@ -984,12 +993,15 @@ fn falling_block_visual_spec_sizes_cubes_anvils_dragon_egg_and_dripstone_thickne
     let base =
         BlockState::pointed_dripstone(VerticalDirection::Down, DripstoneThickness::Base, false)
             .id();
-    let w_tip = falling_block_visual_spec(tip_down).0[0];
-    let w_frustum = falling_block_visual_spec(frustum).0[0];
-    let w_middle = falling_block_visual_spec(middle).0[0];
-    let w_base = falling_block_visual_spec(base).0[0];
+    let w_tip = falling_block_visual_spec(tip_down).box_size[0];
+    let w_frustum = falling_block_visual_spec(frustum).box_size[0];
+    let w_middle = falling_block_visual_spec(middle).box_size[0];
+    let w_base = falling_block_visual_spec(base).box_size[0];
     assert!(w_tip < w_frustum && w_frustum < w_middle && w_middle < w_base);
-    assert!(falling_block_visual_spec(tip_down).1[1] > falling_block_visual_spec(tip_up).1[1]);
+    assert!(
+        falling_block_visual_spec(tip_down).center_offset[1]
+            > falling_block_visual_spec(tip_up).center_offset[1]
+    );
 
     assert_ne!(
         item_fallback_color(ITEM_RED_SAND),

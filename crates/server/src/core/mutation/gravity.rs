@@ -42,7 +42,6 @@ pub(super) fn gravity_block_drop(id: BlockId) -> Option<BlockDrop> {
     }
 }
 
-/// Returns the item dropped when a falling block breaks on landing or timeout.
 pub(crate) fn falling_block_drop_item(block_state: u16) -> Option<u16> {
     block_drop(block_state).standard_item()
 }

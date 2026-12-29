@@ -4,11 +4,13 @@ use domain::{BlockPos, Dimension, FiniteVec3};
 use engine::native::collision::resolve_box_move_world;
 use engine::native::contracts::collision::{CellBoxes, CollisionWorld};
 
-use super::impact::settle_impact;
+use super::impact::{apply_anvil_wear, apply_landing_impact_damage};
 use super::landing::{settle_landing, settle_timeout};
 use super::schedule::GravitySchedule;
 use super::spawn::{chunk_key, drain_due_schedule};
-use crate::core::contracts::{PhaseReport, RuleEffect, ServerError, SessionKey};
+use crate::core::contracts::{
+    FallingBlockRecord, PhaseReport, RuleEffect, ServerError, SessionKey,
+};
 use crate::core::state::{AuthorityCollisionReader, AuthorityReadView, TickContext};
 
 const GRAVITY_ACCEL: f32 = 0.04;
@@ -22,13 +24,11 @@ pub struct FallingBlockOutcome {
     pub damaged_players: Vec<SessionKey>,
 }
 
-/// Collision adapter that keeps vertical out-of-world cells empty so falling
-/// blocks descend past `y = -64` into the void even in fixture harnesses.
-struct FallingCollisionWorld<'a> {
+struct VoidPassThroughCollisionWorld<'a> {
     inner: AuthorityCollisionReader<'a>,
 }
 
-impl<'a> FallingCollisionWorld<'a> {
+impl<'a> VoidPassThroughCollisionWorld<'a> {
     fn new(view: &'a AuthorityReadView<'a>, dimension: Dimension) -> Self {
         Self {
             inner: AuthorityCollisionReader::new(view, dimension),
@@ -36,7 +36,7 @@ impl<'a> FallingCollisionWorld<'a> {
     }
 }
 
-impl CollisionWorld for FallingCollisionWorld<'_> {
+impl CollisionWorld for VoidPassThroughCollisionWorld<'_> {
     type Error = Infallible;
 
     fn cell(&mut self, pos: [i32; 3]) -> Result<CellBoxes<'_>, Self::Error> {
@@ -54,6 +54,15 @@ impl CollisionWorld for FallingCollisionWorld<'_> {
     }
 }
 
+fn sort_bottom_up_for_settlement(records: &mut [FallingBlockRecord]) {
+    records.sort_by(|a, b| {
+        a.dimension
+            .cmp(&b.dimension)
+            .then_with(|| a.position.get()[1].total_cmp(&b.position.get()[1]))
+            .then_with(|| a.id.cmp(&b.id))
+    });
+}
+
 fn step_active_records(
     ctx: &mut TickContext<'_>,
     tick: u64,
@@ -63,14 +72,7 @@ fn step_active_records(
     if records.is_empty() {
         return Ok((0, 0));
     }
-    // Lower blocks settle before higher blocks so stacked columns landing on
-    // the same tick observe each other's newly placed blocks deterministically.
-    records.sort_by(|a, b| {
-        a.dimension
-            .cmp(&b.dimension)
-            .then_with(|| a.position.get()[1].total_cmp(&b.position.get()[1]))
-            .then_with(|| a.id.cmp(&b.id))
-    });
+    sort_bottom_up_for_settlement(&mut records);
 
     let examined = records.len();
     let mut applied = 0usize;
@@ -86,7 +88,7 @@ fn step_active_records(
             vel[1] -= GRAVITY_ACCEL;
             let vel_before_len_sq = vel[0] * vel[0] + vel[1] * vel[1] + vel[2] * vel[2];
 
-            let mut collision_world = FallingCollisionWorld::new(&view, before.dimension);
+            let mut collision_world = VoidPassThroughCollisionWorld::new(&view, before.dimension);
             let res =
                 resolve_box_move_world(&mut collision_world, prev_pos, vel, BOX_SIZE, BOX_SIZE)
                     .map_err(|_| ServerError::Internal {
@@ -181,15 +183,17 @@ fn step_active_records(
         })?;
         updated.fall_distance = fall_distance;
 
-        if on_ground && fall_distance > 0.0 {
-            settle_impact(
+        if on_ground
+            && fall_distance > 0.0
+            && let Some(steps) = apply_landing_impact_damage(
                 ctx,
-                tick,
-                &mut updated,
+                &updated,
                 next_pos,
                 fall_distance,
                 damaged_players,
-            )?;
+            )?
+        {
+            apply_anvil_wear(ctx, tick, &mut updated, steps);
         }
 
         let outside = landing_pos.y() <= WORLD_MIN_Y || landing_pos.y() >= WORLD_MAX_Y;

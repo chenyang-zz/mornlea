@@ -67,7 +67,6 @@ fn remove_with_optional_drop(
     })
 }
 
-/// Settles a falling block that timed out or drifted outside the world bounds.
 pub(super) fn settle_timeout(
     ctx: &mut TickContext<'_>,
     tick: u64,
@@ -85,7 +84,6 @@ pub(super) fn settle_timeout(
     }
 }
 
-/// Settles a falling block that landed on support or solidified in water.
 pub(super) fn settle_landing(
     ctx: &mut TickContext<'_>,
     tick: u64,

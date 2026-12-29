@@ -20,21 +20,30 @@ pub(crate) const MAX_FALLING_BLOCKS: usize = domain::MAX_RESIDENT_FALLING_BLOCKS
 
 const SERVER_TICK_HZ: f32 = 20.0;
 
-/// Returns `(box_size, center_offset, fallback_rgb)` for a falling block state,
-/// keeping geometry and tint selection pure for headless unit tests.
-pub(crate) fn falling_block_visual_spec(block_state: u16) -> ([f32; 3], [f32; 3], [f32; 3]) {
-    let rgb = block_tint_rgb(block_state);
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct FallingBlockVisualSpec {
+    pub box_size: [f32; 3],
+    pub center_offset: [f32; 3],
+    pub fallback_rgb: [f32; 3],
+}
+
+pub(crate) fn falling_block_visual_spec(block_state: u16) -> FallingBlockVisualSpec {
+    let fallback_rgb = block_tint_rgb(block_state);
     let Some(state) = state_of(block_state) else {
-        return ([0.98, 0.98, 0.98], [0.0, 0.49, 0.0], rgb);
+        return FallingBlockVisualSpec {
+            box_size: [0.98, 0.98, 0.98],
+            center_offset: [0.0, 0.49, 0.0],
+            fallback_rgb,
+        };
     };
-    match state.block() {
+    let (box_size, center_offset) = match state.block() {
         BlockId::Anvil | BlockId::ChippedAnvil | BlockId::DamagedAnvil => match state.facing() {
             Some(HorizontalFacing::East | HorizontalFacing::West) => {
-                ([0.98, 0.98, 0.75], [0.0, 0.49, 0.0], rgb)
+                ([0.98, 0.98, 0.75], [0.0, 0.49, 0.0])
             }
-            _ => ([0.75, 0.98, 0.98], [0.0, 0.49, 0.0], rgb),
+            _ => ([0.75, 0.98, 0.98], [0.0, 0.49, 0.0]),
         },
-        BlockId::DragonEgg => ([0.86, 0.98, 0.86], [0.0, 0.49, 0.0], rgb),
+        BlockId::DragonEgg => ([0.86, 0.98, 0.86], [0.0, 0.49, 0.0]),
         BlockId::PointedDripstone => {
             let (width, height, center_y) =
                 match (state.dripstone_thickness(), state.vertical_direction()) {
@@ -48,9 +57,14 @@ pub(crate) fn falling_block_visual_spec(block_state: u16) -> ([f32; 3], [f32; 3]
                     (Some(DripstoneThickness::Base), _) => (0.75, 0.98, 0.49),
                     _ => (0.375, 0.98, 0.49),
                 };
-            ([width, height, width], [0.0, center_y, 0.0], rgb)
+            ([width, height, width], [0.0, center_y, 0.0])
         }
-        _ => ([0.98, 0.98, 0.98], [0.0, 0.49, 0.0], rgb),
+        _ => ([0.98, 0.98, 0.98], [0.0, 0.49, 0.0]),
+    };
+    FallingBlockVisualSpec {
+        box_size,
+        center_offset,
+        fallback_rgb,
     }
 }
 
@@ -198,7 +212,9 @@ impl FallingBlockVisuals {
     }
 
     fn mesh_and_material(&mut self, block_state: u16) -> (Gd<BoxMesh>, Gd<Material>) {
-        let (size, _, rgb) = falling_block_visual_spec(block_state);
+        let spec = falling_block_visual_spec(block_state);
+        let size = spec.box_size;
+        let rgb = spec.fallback_rgb;
         let mesh = self
             .meshes
             .entry(block_state)
@@ -216,7 +232,7 @@ impl FallingBlockVisuals {
         for slot_idx in 0..MAX_FALLING_BLOCKS {
             match state.pool().get_slot(slot_idx) {
                 Some(entry) if viewer_dimension.is_none_or(|d| d == entry.dimension) => {
-                    let (_, offset, _) = falling_block_visual_spec(entry.block_state);
+                    let offset = falling_block_visual_spec(entry.block_state).center_offset;
                     let needs_assets = self.slots[slot_idx]
                         .as_ref()
                         .is_none_or(|node| node.last_block_state != entry.block_state);
