@@ -128,7 +128,10 @@ fn resolve_place_inner(
         if let Some(merged) = arch::try_merge_target_slab(&arch_ctx, form)? {
             writes = merged;
         } else {
-            if target_observed.block != AIR && !is_fluid(target_observed.block) {
+            if target_observed.block != AIR
+                && !is_fluid(target_observed.block)
+                && !domain::mining::is_fire(target_observed.block)
+            {
                 return Err(Refused(RejectReason::Occupied));
             }
             if target_observed.block != AIR && (is_plant(form) || is_torch(form) || is_cactus(form))
@@ -214,6 +217,10 @@ fn resolve_place_inner(
                         let species = id.wood_species().expect("log wood species");
                         let placed =
                             BlockState::wood_log(species, log_axis_for_face(hit.face)).id();
+                        writes.push(placement_write(target_observed, placed)?);
+                    }
+                    Some(BlockId::Basalt) => {
+                        let placed = BlockState::basalt(log_axis_for_face(hit.face)).id();
                         writes.push(placement_write(target_observed, placed)?);
                     }
                     Some(BlockId::Furnace) => {

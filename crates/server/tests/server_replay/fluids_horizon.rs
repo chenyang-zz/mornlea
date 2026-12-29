@@ -340,7 +340,8 @@ fn mining_dam_wall_wakes_sealed_water_after_fluid_delay() {
     server::core::step::feed_fluid_schedule(
         &mut schedule,
         &ctx,
-        1 + RuleTunables::source_defaults().fluid_delay(),
+        1,
+        RuleTunables::source_defaults().fluid_delay(),
     );
     let residents = ctx.resident_snapshot();
     drop(ctx);

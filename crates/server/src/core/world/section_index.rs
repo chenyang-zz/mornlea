@@ -176,10 +176,15 @@ impl ReadyChunk {
             return true;
         }
         self.frequencies.get(section).is_some_and(|freq| {
-            freq.counts
-                [usize::from(world::WATER_SOURCE_BLOCK)..=usize::from(world::WATER_LEVEL_7_BLOCK)]
-                .iter()
-                .any(|&count| count > 0)
+            freq.counts[usize::from(world::LAVA_SOURCE_BLOCK)] > 0
+                || freq.counts[usize::from(world::WATER_SOURCE_BLOCK)
+                    ..=usize::from(world::WATER_LEVEL_7_BLOCK)]
+                    .iter()
+                    .any(|&count| count > 0)
+                || freq.counts[usize::from(world::LAVA_FALLING_BLOCK)
+                    ..=usize::from(world::LAVA_LEVEL_7_BLOCK)]
+                    .iter()
+                    .any(|&count| count > 0)
         })
     }
 

@@ -1371,7 +1371,7 @@ fn check_motion_entry(case: MotionEntryCase) -> MotionState {
                     .checked_add(1)
                     .and_then(|y| self.0.get(&[pos[0], y, pos[2]]).copied())
                     .is_some_and(world::is_water);
-            Ok(Some(world::fluid_cell_info(block, above_is_water)))
+            Ok(Some(world::water_cell_info(block, above_is_water)))
         }
         fn is_thick_snow(&mut self, pos: [i32; 3]) -> Result<bool, Self::Error> {
             Ok(self.0.get(&pos).copied().is_some_and(world::is_thick_snow))

@@ -2,7 +2,7 @@ use std::collections::{BTreeSet, HashMap};
 
 use domain::{BlockPos, ChunkPos, Dimension, FiniteVec3, RejectReason};
 use engine::native::contracts::KernelError;
-use engine::native::contracts::fluid::RescanRange;
+use engine::native::contracts::fluid::{FluidTargetAction, RescanRange};
 use engine::native::fluid_eval::tick_fluid_cell;
 use engine::native::fluid_rescan::scan_rescan_section;
 
@@ -264,6 +264,20 @@ pub fn run(_ctx: &mut TickContext<'_>, call: RuleCall<'_>) -> Result<PhaseReport
     })
 }
 
+pub(crate) fn fluid_due_for(
+    dimension: Dimension,
+    block: u16,
+    now: u64,
+    base_delay: u64,
+) -> Option<u64> {
+    let kind = world::block_fluid_info(block).fluid_kind()?;
+    let delay = world::fluid_delay_ticks(kind, dimension, base_delay);
+    Some(now.saturating_add(delay))
+}
+
+mod reactions;
+pub use self::reactions::settle_changed_reactions;
+use self::reactions::{settle_lava_reaction_at, settle_reactions_around};
 mod rescan;
 pub use self::rescan::{rescan, rescan_active_chunks};
 mod scan;

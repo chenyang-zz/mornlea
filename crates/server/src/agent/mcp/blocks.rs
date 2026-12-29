@@ -234,6 +234,21 @@ const ITEM_NAMES: [&str; domain::items::ITEM_ID_MAX as usize] = [
     "glass_pane",
     "iron_bars",
     "white_carpet",
+    "lava_bucket",
+    "obsidian",
+    "basalt",
+    "soul_soil",
+    "blue_ice",
+];
+
+const FLOWING_LAVA_NAMES: [&str; 7] = [
+    "lava_level_1",
+    "lava_level_2",
+    "lava_level_3",
+    "lava_level_4",
+    "lava_level_5",
+    "lava_level_6",
+    "lava_level_7",
 ];
 
 pub(super) fn block_name(block: u16) -> Option<&'static str> {
@@ -255,6 +270,14 @@ pub(super) fn block_name(block: u16) -> Option<&'static str> {
                 (domain::blocks::HorizontalFacing::East, true) => "door_lower_east_open",
             },
         },
+        domain::blocks::BlockId::Lava => {
+            let level = state.lava_level()?;
+            if level == 0 {
+                "lava_source"
+            } else {
+                FLOWING_LAVA_NAMES.get(usize::from(level - 1)).copied()?
+            }
+        }
         other => other.name(),
     })
 }
@@ -262,6 +285,9 @@ pub(super) fn block_name(block: u16) -> Option<&'static str> {
 pub(super) fn block_by_name(name: &str) -> Option<u16> {
     if let Some(index) = BLOCK_NAMES.iter().position(|known| *known == name) {
         return Some(index as u16);
+    }
+    if let Some(index) = FLOWING_LAVA_NAMES.iter().position(|known| *known == name) {
+        return Some(domain::blocks::LAVA_FALLING + index as u16);
     }
     let id = domain::blocks::BlockId::from_name(name)?;
     let default_id = id.default_state_id();

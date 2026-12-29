@@ -165,9 +165,16 @@ fn advance_auto_rescans(
                     outcome.spent as usize
                 };
                 ctx.charge(WorkKind::RescanCells(current.key.dimension), spent)?;
-                let due = now.saturating_add(delay);
+                let view = ctx.read();
                 for &[x, y, z] in &emitted {
-                    if schedule.enqueue_fluid_checked(bounds.key, BlockPos::new(x, y, z), due) {
+                    let pos = BlockPos::new(x, y, z);
+                    let Some(due) = view
+                        .block(bounds.key.dimension, pos)
+                        .and_then(|block| fluid_due_for(bounds.key.dimension, block, now, delay))
+                    else {
+                        continue;
+                    };
+                    if schedule.enqueue_fluid_checked(bounds.key, pos, due) {
                         report.applied += 1;
                     }
                 }

@@ -470,3 +470,47 @@ fn depths_open_column_has_no_skylight_or_sky_light() {
         0
     );
 }
+
+#[test]
+fn lava_source_and_flowing_emit_level_15_block_light_on_server() {
+    let mut authority = test_authority();
+    let mut ctx = TickContext::harness(&mut authority, TickBudget::full());
+    let mut scratch = MobLightScratch::new();
+    preload_chunks(&mut ctx, Dimension::OVERWORLD, -1, 1, |chunk| {
+        set_if_in_chunk(chunk, BlockPos::new(0, 64, 0), domain::blocks::LAVA_SOURCE);
+        set_if_in_chunk(chunk, BlockPos::new(0, 84, 0), domain::blocks::LAVA_FALLING);
+    });
+    let view = ctx.read();
+    for y in [64, 84] {
+        assert_eq!(
+            local_block_light(
+                &view,
+                Dimension::OVERWORLD,
+                BlockPos::new(0, y, 0),
+                &mut scratch
+            )
+            .unwrap(),
+            15
+        );
+        assert_eq!(
+            local_block_light(
+                &view,
+                Dimension::OVERWORLD,
+                BlockPos::new(1, y, 0),
+                &mut scratch
+            )
+            .unwrap(),
+            14
+        );
+        assert_eq!(
+            local_block_light(
+                &view,
+                Dimension::OVERWORLD,
+                BlockPos::new(14, y, 0),
+                &mut scratch
+            )
+            .unwrap(),
+            1
+        );
+    }
+}

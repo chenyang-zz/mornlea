@@ -1,6 +1,6 @@
 use domain::items::{
     ITEM_BONE_MEAL, ITEM_BROKEN_IRON_HOE, ITEM_BROKEN_STONE_HOE, ITEM_EMPTY_BUCKET, ITEM_IRON_HOE,
-    ITEM_STONE_HOE, ITEM_WATER_BUCKET,
+    ITEM_LAVA_BUCKET, ITEM_STONE_HOE, ITEM_WATER_BUCKET,
 };
 use domain::{
     BlockPos, Command, CommandEnvelope, Event, EventRecipient, LookAngles, PlacementSuccess,
@@ -25,7 +25,8 @@ const AIR: u16 = domain::blocks::AIR;
 const DIRT: u16 = domain::blocks::DIRT;
 const GRASS: u16 = domain::blocks::GRASS;
 const WATER_SOURCE: u16 = domain::blocks::WATER_SOURCE;
-const WATER_LEVEL_7: u16 = domain::blocks::WATER_LEVEL_7;
+const LAVA_SOURCE: u16 = domain::blocks::LAVA_SOURCE;
+const FIRE: u16 = domain::blocks::FIRE;
 const FARMLAND_DRY: u16 = domain::blocks::FARMLAND_DRY;
 const WHEAT_FIRST: u16 = domain::blocks::WHEAT_FIRST;
 const WHEAT_LAST: u16 = domain::blocks::WHEAT_MATURE;
@@ -75,10 +76,6 @@ fn tool_look(command: Command) -> Option<(LookAngles, RayFluidMode)> {
         Command::CollectWater(look) => Some((look, RayFluidMode::SourceOnly)),
         _ => None,
     }
-}
-
-fn is_fluid(block: u16) -> bool {
-    (WATER_SOURCE..=WATER_LEVEL_7).contains(&block)
 }
 
 fn crop_mature_id(block: u16) -> Option<u16> {
@@ -250,9 +247,11 @@ fn prepare_tool(
                 (writes, next, false, false)
             }
             Command::CollectWater(_) => {
-                if hit.observed.block != WATER_SOURCE {
-                    return Err(ToolFailure::Refused(RejectReason::NotFluidSource));
-                }
+                let filled = match hit.observed.block {
+                    WATER_SOURCE => ITEM_WATER_BUCKET,
+                    LAVA_SOURCE => ITEM_LAVA_BUCKET,
+                    _ => return Err(ToolFailure::Refused(RejectReason::NotFluidSource)),
+                };
                 if stack.item != ITEM_EMPTY_BUCKET || stack.count != 1 {
                     return Err(ToolFailure::Refused(RejectReason::BucketMismatch));
                 }
@@ -261,7 +260,7 @@ fn prepare_tool(
                 (
                     vec![write],
                     ItemStack {
-                        item: ITEM_WATER_BUCKET,
+                        item: filled,
                         count: 1,
                         durability: 0,
                     },
@@ -277,15 +276,18 @@ fn prepare_tool(
                 let observed = view
                     .observation(dimension, target)
                     .ok_or(ToolFailure::Refused(RejectReason::ChunkNotReady))?;
-                if observed.block != AIR
-                    && (!is_fluid(observed.block) || observed.block == WATER_SOURCE)
-                {
+                let replaceable = observed.block == AIR
+                    || observed.block == FIRE
+                    || (world::is_fluid(observed.block) && !world::is_fluid_source(observed.block));
+                if !replaceable {
                     return Err(ToolFailure::Refused(RejectReason::Occupied));
                 }
-                if stack.item != ITEM_WATER_BUCKET || stack.count != 1 {
-                    return Err(ToolFailure::Refused(RejectReason::BucketMismatch));
-                }
-                let write = BlockWrite::try_new(observed, WATER_SOURCE)
+                let placed_source = match stack.item {
+                    ITEM_WATER_BUCKET if stack.count == 1 => WATER_SOURCE,
+                    ITEM_LAVA_BUCKET if stack.count == 1 => LAVA_SOURCE,
+                    _ => return Err(ToolFailure::Refused(RejectReason::BucketMismatch)),
+                };
+                let write = BlockWrite::try_new(observed, placed_source)
                     .map_err(|_| trusted("tool preparation"))?;
                 (
                     vec![write],

@@ -197,6 +197,7 @@ const DISPATCH_CHAIN: &[&str] = &[
     "source_player_restore::settle_action_costs",
     "crafting::run",
     "supports::run",
+    "fluids::settle_changed_reactions",
     "feed_fluid_schedule",
     "environment::run",
 ];
@@ -592,7 +593,7 @@ fn place_and_till_skip_dry_fluid_and_reach_farmland_and_support() {
             .any(|cell| cell.pos == tilled && cell.block == FARMLAND_DRY)
     );
     let mut fluid = fluids::FluidSchedule::new();
-    step::feed_fluid_schedule(&mut fluid, &context, 5);
+    step::feed_fluid_schedule(&mut fluid, &context, 0, 5);
     assert_eq!(
         fluid.pending_fluid(Dimension::OVERWORLD),
         0,

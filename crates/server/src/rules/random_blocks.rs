@@ -22,6 +22,7 @@ use domain::{BlockPos, Dimension, Weather};
 
 mod flora;
 pub(crate) use flora::{sapling_max_root_y, try_build_species_tree_writes};
+mod lava;
 mod leaves;
 mod snow;
 use snow::{biome_and_precip, settle_snow};
@@ -240,6 +241,9 @@ fn settle(
         return 0;
     };
     let block = old.block;
+    if world::is_lava(block) {
+        return lava::settle_lava_ignition(ctx, env, dim, pos);
+    }
     let below = BlockPos::new(pos.x(), pos.y() - 1, pos.z());
     let above = BlockPos::new(pos.x(), pos.y() + 1, pos.z());
     let (seed, tick) = (env.seed, env.next_tick);

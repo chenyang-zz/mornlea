@@ -1,6 +1,8 @@
 use super::*;
 
 const CACTUS_DAMAGE: f32 = 1.0;
+const FIRE_DAMAGE: f32 = 1.0;
+const LAVA_DAMAGE: f32 = 4.0;
 
 fn floor_coord(value: f64) -> Option<i32> {
     let floored = value.floor();
@@ -41,6 +43,43 @@ fn touching_cactus(
         }
     }
     false
+}
+
+fn inside_hazard_damage(
+    view: &AuthorityReadView<'_>,
+    dimension: Dimension,
+    position: [f32; 3],
+    height: f32,
+) -> Option<f32> {
+    const HALF_WIDTH: f64 = 0.3;
+    const SHRINK: f64 = 0.001;
+    let (Some(x0), Some(x1), Some(y0), Some(y1), Some(z0), Some(z1)) = (
+        floor_coord(f64::from(position[0]) - HALF_WIDTH + SHRINK),
+        floor_coord(f64::from(position[0]) + HALF_WIDTH - SHRINK),
+        floor_coord(f64::from(position[1]) + SHRINK),
+        floor_coord(f64::from(position[1]) + f64::from(height) - SHRINK),
+        floor_coord(f64::from(position[2]) - HALF_WIDTH + SHRINK),
+        floor_coord(f64::from(position[2]) + HALF_WIDTH - SHRINK),
+    ) else {
+        return None;
+    };
+    let mut damage = 0.0_f32;
+    for y in y0.max(domain::MIN_Y)..=y1.min(domain::MAX_Y - 1) {
+        for z in z0..=z1 {
+            for x in x0..=x1 {
+                let Some(block) = view.block(dimension, BlockPos::new(x, y, z)) else {
+                    continue;
+                };
+                if world::is_lava(block) {
+                    return Some(LAVA_DAMAGE);
+                }
+                if domain::mining::is_fire(block) {
+                    damage = damage.max(FIRE_DAMAGE);
+                }
+            }
+        }
+    }
+    (damage > 0.0).then_some(damage)
 }
 
 fn on_climbable(view: &AuthorityReadView<'_>, dimension: Dimension, position: [f32; 3]) -> bool {
@@ -139,16 +178,23 @@ pub(super) fn post_physics(
         let dealt = apply_damage(&mut work, calculate_fall_damage(distance));
         emit_damage(ctx, session, dealt)?;
     }
-    if work.health > 0.0
-        && touching_cactus(&ctx.read(), record.dimension, position, height)
-        && let Some(gate) =
-            crate::rules::combat::evaluate_hurt(CACTUS_DAMAGE, work.hurt_cooldown, work.last_hurt)
-    {
-        let dealt = apply_damage(&mut work, gate.damage);
-        if dealt > 0.0 {
-            work.hurt_cooldown = gate.next_cooldown;
-            work.last_hurt = gate.next_last_hurt;
-            emit_damage(ctx, session, dealt)?;
+    if work.health > 0.0 {
+        let hazard = {
+            let view = ctx.read();
+            inside_hazard_damage(&view, record.dimension, position, height).or_else(|| {
+                touching_cactus(&view, record.dimension, position, height).then_some(CACTUS_DAMAGE)
+            })
+        };
+        if let Some(amount) = hazard
+            && let Some(gate) =
+                crate::rules::combat::evaluate_hurt(amount, work.hurt_cooldown, work.last_hurt)
+        {
+            let dealt = apply_damage(&mut work, gate.damage);
+            if dealt > 0.0 {
+                work.hurt_cooldown = gate.next_cooldown;
+                work.last_hurt = gate.next_last_hurt;
+                emit_damage(ctx, session, dealt)?;
+            }
         }
     }
     write_back(ctx, record, runtime, &work, held, next_fall)?;

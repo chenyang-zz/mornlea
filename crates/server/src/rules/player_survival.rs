@@ -202,8 +202,8 @@ mod post_physics;
 use self::post_physics::{held_control, post_physics};
 mod temperature;
 pub use self::temperature::{
-    ARMOR_INSULATION_PER_PIECE_C, FREEZE_DAMAGE, FURNACE_HEAT_BONUS_C, HEAT_SOURCE_MAX_DY,
-    HEAT_SOURCE_MIN_DY, HEAT_SOURCE_RADIUS, LIGHT_BLOCK_HEAT_BONUS_C, THAW_TICKS_PER_TICK,
-    TORCH_HEAT_BONUS_C, block_heat_bonus_c, effective_temperature_c, intact_armor_pieces,
-    nearby_heat_bonus_c, step_freeze_ticks,
+    ARMOR_INSULATION_PER_PIECE_C, FIRE_HEAT_BONUS_C, FREEZE_DAMAGE, FURNACE_HEAT_BONUS_C,
+    HEAT_SOURCE_MAX_DY, HEAT_SOURCE_MIN_DY, HEAT_SOURCE_RADIUS, LAVA_HEAT_BONUS_C,
+    LIGHT_BLOCK_HEAT_BONUS_C, THAW_TICKS_PER_TICK, TORCH_HEAT_BONUS_C, block_heat_bonus_c,
+    effective_temperature_c, intact_armor_pieces, nearby_heat_bonus_c, step_freeze_ticks,
 };
