@@ -18,6 +18,7 @@ fn snapshot(
         sections: Box::new(std::array::from_fn(|si| {
             PalettedSection::single(fills[si]).unwrap()
         })),
+        biomes: domain::uniform_biome_column(domain::BiomeId::PLAINS),
     })
     .unwrap()
 }
@@ -617,13 +618,7 @@ fn mesh_summary_uses_the_active_registry_for_both_blocks_and_barriers() {
         .unwrap()
         .emission = 11;
     let alternate = Arc::new(
-        MeshRegistry::try_new(
-            &entries,
-            registry.visibility(),
-            registry.air(),
-            registry.barrier(),
-        )
-        .unwrap(),
+        crate::runtime_data::rebuild_mesh_registry_with_entries(&registry, &entries).unwrap(),
     );
     let summary = |registry| {
         let (_, facts) = world.mesh_view(dim, section, None, registry).unwrap();
@@ -632,4 +627,87 @@ fn mesh_summary_uses_the_active_registry_for_both_blocks_and_barriers() {
     assert_eq!(summary(&registry), (TerrainMaterial::Opaque, 0, 0));
     assert_eq!(summary(&alternate), (TerrainMaterial::Cutout, 0, 11));
     assert_eq!(summary(&registry), (TerrainMaterial::Opaque, 0, 0));
+}
+
+#[test]
+fn confirmed_biomes_store_single_and_dense_cells_and_survive_block_changes() {
+    use domain::{BIOMES_PER_SECTION, BiomeId, BiomeSection, quart_cell_index};
+
+    let limits = ClientLimits::try_new().unwrap();
+    let chunk = ChunkPos::new(-1, 2);
+    let mut biomes = domain::uniform_biome_column(BiomeId::FOREST);
+    let mut dense = [BiomeId::PLAINS; BIOMES_PER_SECTION];
+    dense[quart_cell_index(3, 1, 2)] = BiomeId::BIRCH_FOREST;
+    dense[quart_cell_index(0, 0, 0)] = BiomeId::TAIGA;
+    biomes[4] = BiomeSection::from_dense(dense);
+    biomes[0] = BiomeSection::single(BiomeId::OCEAN);
+
+    let snap = ChunkSnapshot::try_new(ChunkSnapshotParts {
+        dimension: Dimension::OVERWORLD,
+        chunk,
+        revision: 1,
+        sections: Box::new(std::array::from_fn(|_| PalettedSection::single(0).unwrap())),
+        biomes,
+    })
+    .unwrap();
+
+    let mut world = WorldConfirmed::default();
+    world.apply_snapshot(&snap, &limits).unwrap();
+
+    assert_eq!(
+        world.biome_at(Dimension::OVERWORLD, BlockPos::new(-1, -64, 32)),
+        Some(BiomeId::OCEAN)
+    );
+    assert_eq!(
+        world.biome_at(Dimension::OVERWORLD, BlockPos::new(-4, 5, 41)),
+        Some(BiomeId::BIRCH_FOREST)
+    );
+    assert_eq!(
+        world.biome_at(Dimension::OVERWORLD, BlockPos::new(-16, 0, 32)),
+        Some(BiomeId::TAIGA)
+    );
+    assert_eq!(
+        world.biome_at(Dimension::OVERWORLD, BlockPos::new(-12, 0, 32)),
+        Some(BiomeId::PLAINS)
+    );
+    assert_eq!(
+        world.biome_at(Dimension::OVERWORLD, BlockPos::new(-1, 20, 32)),
+        Some(BiomeId::FOREST)
+    );
+    assert_eq!(
+        world.biome_at(Dimension::OVERWORLD, BlockPos::new(-1, MIN_Y - 1, 32)),
+        None
+    );
+    assert_eq!(
+        world.biome_at(Dimension::OVERWORLD, BlockPos::new(-1, MAX_Y, 32)),
+        None
+    );
+    assert_eq!(
+        world.biome_at(Dimension::DEPTHS, BlockPos::new(-4, 5, 41)),
+        None
+    );
+    assert_eq!(
+        world.biome_at(Dimension::OVERWORLD, BlockPos::new(0, 5, 0)),
+        None
+    );
+
+    world
+        .apply_changes(&delta(chunk, 1, &[(12, 5, 9, 2)]), &limits)
+        .unwrap();
+    assert_eq!(
+        world.block_at(Dimension::OVERWORLD, BlockPos::new(-4, 5, 41)),
+        Some(2)
+    );
+    assert_eq!(
+        world.biome_at(Dimension::OVERWORLD, BlockPos::new(-4, 5, 41)),
+        Some(BiomeId::BIRCH_FOREST)
+    );
+    assert_eq!(
+        world.biome_at(Dimension::OVERWORLD, BlockPos::new(-16, 0, 32)),
+        Some(BiomeId::TAIGA)
+    );
+    assert_eq!(
+        world.biome_at(Dimension::OVERWORLD, BlockPos::new(-1, -64, 32)),
+        Some(BiomeId::OCEAN)
+    );
 }

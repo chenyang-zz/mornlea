@@ -13,6 +13,10 @@ impl AuthorityState {
         self.world_seed
     }
 
+    pub fn world_generation(&self) -> domain::WorldGenSettings {
+        self.metadata.generation
+    }
+
     pub fn limits(&self) -> ServerLimits {
         self.limits
     }

@@ -122,9 +122,9 @@ pub(super) fn checked_open(
         }
     };
     let hit = hit.ok_or(LifecycleFailure::Refused(RejectReason::NoTarget))?;
-    let kind = match hit.observed.block {
-        FURNACE_BLOCK => ContainerKind::Furnace,
-        CHEST_BLOCK => ContainerKind::Chest,
+    let kind = match domain::blocks::block_id(hit.observed.block) {
+        Some(domain::blocks::BlockId::Furnace) => ContainerKind::Furnace,
+        Some(domain::blocks::BlockId::Chest) => ContainerKind::Chest,
         _ => return Err(LifecycleFailure::Refused(RejectReason::NoTarget)),
     };
     if view

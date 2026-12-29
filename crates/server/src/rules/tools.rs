@@ -33,7 +33,6 @@ const POTATO_FIRST: u16 = domain::blocks::POTATO_FIRST;
 const POTATO_LAST: u16 = domain::blocks::POTATO_MATURE;
 const CARROT_FIRST: u16 = domain::blocks::CARROT_FIRST;
 const CARROT_LAST: u16 = domain::blocks::CARROT_MATURE;
-const SAPLING: u16 = domain::blocks::SAPLING;
 const WORLD_MIN_Y: i32 = domain::MIN_Y;
 const WORLD_MAX_Y: i32 = domain::MAX_Y;
 const BONEMEAL_CROP_SALT: u64 = 0x424f_4e45_4d45_414c;
@@ -202,14 +201,18 @@ fn prepare_tool(
                     let write = BlockWrite::try_new(hit.observed, replacement)
                         .map_err(|_| trusted("tool preparation"))?;
                     vec![write]
-                } else if hit.observed.block == SAPLING {
+                } else if let Some(max_y) =
+                    crate::rules::random_blocks::sapling_max_root_y(hit.observed.block)
+                {
                     let below = BlockPos::new(
                         hit.observed.pos.x(),
                         hit.observed.pos.y() - 1,
                         hit.observed.pos.z(),
                     );
-                    if hit.observed.pos.y() > 311
-                        || !matches!(view.block(dimension, below), Some(DIRT | GRASS))
+                    if hit.observed.pos.y() > max_y
+                        || !view
+                            .block(dimension, below)
+                            .is_some_and(world::supports_sapling)
                     {
                         return Err(invalid());
                     }
@@ -221,11 +224,12 @@ fn prepare_tool(
                         BONEMEAL_SAPLING_SALT,
                     );
                     if roll % 100 < 45 {
-                        crate::rules::random_blocks::try_build_oak_tree_writes(
+                        crate::rules::random_blocks::try_build_species_tree_writes(
                             &view,
                             dimension,
                             hit.observed.pos,
                             env.seed,
+                            hit.observed.block,
                         )
                         .unwrap_or_default()
                     } else {

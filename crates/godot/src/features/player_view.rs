@@ -460,7 +460,7 @@ impl MornleaPlayerViewFeature {
             .bind()
             .query_crosshair_target_typed(token, epoch, look)
             .ok()
-            .and_then(|hit| hit.block.map(|block| block.pos));
+            .and_then(|hit| hit.block.map(|block| (block.pos, block.block_id)));
         self.target_outline
             .update(self.admitted, ui_blocked, target);
     }

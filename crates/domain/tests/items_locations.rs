@@ -1,13 +1,14 @@
 use domain::{
-    ChunkPos, ContainerKind, ContainerRef, DomainError, DropId, ItemStack, durability_max,
-    is_smelting_product, item_stack_limit, smelting_output,
+    ChunkPos, ContainerKind, ContainerRef, DomainError, DropId, ItemStack, WoodSpecies,
+    durability_max, fuel_burn_ticks, is_furnace_fuel, is_log, is_planks, is_smelting_product,
+    item_stack_limit, smelting_output,
 };
 
-const ITEM_ID_MAX: u16 = 74;
+const ITEM_ID_MAX: u16 = 127;
 
 fn go_item_stack_limit(item: u16) -> Option<u8> {
     match item {
-        1..=9 | 14..=29 | 34..=46 | 53 | 54 | 57 | 63 | 64 | 72 | 73 => Some(64),
+        1..=9 | 14..=29 | 34..=46 | 53 | 54 | 57 | 63 | 64 | 72..=126 => Some(64),
         10..=13 | 30..=33 | 47..=52 | 55 | 56 | 58..=62 | 65..=71 => Some(1),
         _ => None,
     }
@@ -36,12 +37,15 @@ fn go_smelting_output(item: u16) -> Option<u16> {
         18 => Some(23),
         27 => Some(24),
         53 => Some(54),
+        75 => Some(74),
+        76 => Some(77),
+        78 => Some(79),
         _ => None,
     }
 }
 
 fn go_smelting_product(item: u16) -> bool {
-    matches!(item, 1 | 7 | 17 | 23 | 24 | 54)
+    matches!(item, 1 | 7 | 17 | 23 | 24 | 54 | 74 | 77 | 79)
 }
 
 fn registered_items() -> impl Iterator<Item = u16> {
@@ -75,8 +79,46 @@ fn items_locations_item_tables_match_the_go_source_for_every_id() {
 
     assert_eq!(item_stack_limit(ITEM_ID_MAX), None);
     assert_eq!(item_stack_limit(ITEM_ID_MAX + 1), None);
-    assert_eq!(registered_items().count(), 73);
+    assert_eq!(registered_items().count(), 126);
     assert!(registered_items().all(|item| item_stack_limit(item).is_some()));
+}
+
+#[test]
+fn items_locations_wood_species_fuels_and_item_predicates() {
+    for species in WoodSpecies::ALL {
+        assert_eq!(fuel_burn_ticks(species.log_item()), Some(300));
+        assert_eq!(fuel_burn_ticks(species.planks_item()), Some(300));
+        assert_eq!(fuel_burn_ticks(species.sapling_item()), Some(100));
+        assert!(is_furnace_fuel(species.log_item()));
+        assert!(is_furnace_fuel(species.planks_item()));
+        assert!(is_furnace_fuel(species.sapling_item()));
+        assert!(!is_furnace_fuel(species.leaves_item()));
+    }
+
+    let expected_logs: Vec<u16> = vec![
+        domain::items::ITEM_OAK_LOG,
+        domain::items::ITEM_BIRCH_LOG,
+        domain::items::ITEM_SPRUCE_LOG,
+        domain::items::ITEM_JUNGLE_LOG,
+        domain::items::ITEM_ACACIA_LOG,
+    ];
+    let expected_planks: Vec<u16> = vec![
+        domain::items::ITEM_OAK_PLANKS,
+        domain::items::ITEM_BIRCH_PLANKS,
+        domain::items::ITEM_SPRUCE_PLANKS,
+        domain::items::ITEM_JUNGLE_PLANKS,
+        domain::items::ITEM_ACACIA_PLANKS,
+    ];
+    for item in 0..=ITEM_ID_MAX {
+        assert_eq!(is_log(item), expected_logs.contains(&item), "item {item}");
+        assert_eq!(
+            is_planks(item),
+            expected_planks.contains(&item),
+            "item {item}"
+        );
+    }
+    assert!(!is_furnace_fuel(domain::items::ITEM_MELON_SLICE));
+    assert!(!is_furnace_fuel(domain::items::ITEM_DANDELION));
 }
 
 #[test]
@@ -85,7 +127,7 @@ fn items_locations_smelting_product_set_is_the_smelting_output_range() {
         .filter(|item| is_smelting_product(*item))
         .collect();
     products.sort_unstable();
-    assert_eq!(products, vec![1, 7, 17, 23, 24, 54]);
+    assert_eq!(products, vec![1, 7, 17, 23, 24, 54, 74, 77, 79]);
 
     for product in products {
         let inputs: Vec<u16> = (0..ITEM_ID_MAX)

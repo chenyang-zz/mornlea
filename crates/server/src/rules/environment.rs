@@ -1,4 +1,4 @@
-use domain::{Season, Weather, WorldState, WorldStateParts};
+use domain::{Dimension, Season, Weather, WorldState, WorldStateParts};
 
 use crate::core::contracts::{
     EnvironmentState, PhaseReport, RuleCall, RuleEffect, RulePhase, ServerError,
@@ -182,7 +182,7 @@ pub(crate) fn effective_day_phase_at(world_time: u64, offset: u16, season_offset
     )
 }
 
-pub(crate) fn ambient_temperature(environment: &EnvironmentState, y: f32) -> i8 {
+pub(crate) fn clear_climate_base(environment: &EnvironmentState) -> f64 {
     let phase = year_phase_at(environment.world_time, environment.season_offset);
     let angle = 2.0 * std::f64::consts::PI * phase;
     let effective = effective_day_phase_at(
@@ -190,23 +190,55 @@ pub(crate) fn ambient_temperature(environment: &EnvironmentState, y: f32) -> i8 
         environment.day_phase_offset,
         environment.season_offset,
     );
-    let precipitation = if environment.weather == Weather::Clear {
+    11.0 + 19.0 * angle.sin()
+        + 5.0 * (2.0 * std::f64::consts::PI * (f64::from(effective) - 6_000.0) / 24_000.0).sin()
+}
+
+pub(crate) fn climate_at_base(
+    clear_base: f64,
+    weather: Weather,
+    y: f64,
+    biome: Option<domain::BiomeId>,
+    dimension: Dimension,
+) -> f32 {
+    let precip_y = y.floor().clamp(f64::from(i32::MIN), f64::from(i32::MAX)) as i32;
+    let has_precip = dimension.facts().allows_precipitation()
+        && biome.map_or(true, |b| {
+            world::biome_precipitation_at(b, precip_y) != world::BiomePrecipitation::None
+        });
+    let precipitation = if weather == Weather::Clear || !has_precip {
         0.0
     } else {
         -4.0
     };
-    let lapse = if y > 64.0 {
-        -1.25 * f64::from(y - 64.0)
-    } else {
-        0.0
-    };
-    let degrees = 11.0
-        + 19.0 * angle.sin()
-        + 5.0 * (2.0 * std::f64::consts::PI * (f64::from(effective) - 6_000.0) / 24_000.0).sin()
-        + precipitation
-        + lapse;
-    let narrowed = degrees.clamp(-40.0, 45.0) as f32;
-    narrowed.round() as i8
+    let lapse = if y > 64.0 { -1.25 * (y - 64.0) } else { 0.0 };
+    let biome_offset = f64::from(biome.map_or(0, world::biome_temperature_offset_c));
+    (clear_base + precipitation + lapse + biome_offset).clamp(-40.0, 45.0) as f32
+}
+
+pub(crate) fn ambient_temperature_in_biome(
+    environment: &EnvironmentState,
+    dimension: Dimension,
+    y: f32,
+    biome: Option<domain::BiomeId>,
+) -> i8 {
+    climate_at_base(
+        clear_climate_base(environment),
+        environment.weather,
+        f64::from(y),
+        biome,
+        dimension,
+    )
+    .round() as i8
+}
+
+#[cfg(test)]
+pub(crate) fn ambient_temperature(
+    environment: &EnvironmentState,
+    dimension: Dimension,
+    y: f32,
+) -> i8 {
+    ambient_temperature_in_biome(environment, dimension, y, None)
 }
 
 #[cfg(test)]

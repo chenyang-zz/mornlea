@@ -48,6 +48,7 @@ fn capture(x: i32) -> ChunkSaveView {
                 };
                 24
             ],
+            biomes: storage::uniform_biome_sections(0),
             drops: vec![Default::default(); 32],
             furnaces: vec![Default::default(); 32],
             chests: vec![Default::default(); 16],
@@ -86,7 +87,7 @@ fn cpu(
             assert_eq!((actual_s, actual_id, actual_c), (s, id, c.clone()));
             let e = encoded.unwrap();
             assert_eq!(e.capture(), &c);
-            assert_eq!(e.section_payload_bytes(), 48);
+            assert_eq!(e.section_payload_bytes(), 96);
             e
         })
         .collect()

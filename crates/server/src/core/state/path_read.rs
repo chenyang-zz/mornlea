@@ -157,7 +157,12 @@ mod tests {
     #[test]
     fn chunk_grouped_box_fill_matches_cell_reads_across_chunks_pages_overlays_and_y_bounds() {
         let mut authority = test_authority();
-        let mut generator = ChunkGenerator::try_new(12345, true).unwrap();
+        let mut generator = ChunkGenerator::try_new(
+            domain::WorldGenSettings::with_defaults(12345),
+            domain::ChunkPos::new(0, 0),
+            true,
+        )
+        .unwrap();
         let mut ctx = TickContext::for_tick(&mut authority, TickBudget::full());
         for cz in -1..=0 {
             for cx in -1..=0 {
@@ -225,32 +230,31 @@ mod tests {
     #[test]
     fn shared_world_path_table_matches_all_registered_block_ids() {
         use domain::blocks::{
-            AIR, BED_FOOT_SOUTH, BED_HEAD_EAST, BLOCK_ID_MAX, DOOR_LOWER_FIRST, DOOR_UPPER,
-            FARMLAND_DRY, FARMLAND_WET, TORCH_STANDING, TORCH_WALL_NEG_Z, WATER_LEVEL_7,
-            WATER_SOURCE,
+            AIR, BED_FOOT_SOUTH, BED_HEAD_EAST, BLOCK_ID_MAX, DoorHalf, FARMLAND_DRY, FARMLAND_WET,
+            LAVA_SOURCE, TORCH_STANDING, TORCH_WALL_NEG_Z, WATER_LEVEL_7, WATER_SOURCE, state_of,
         };
         use engine::native::contracts::pathfind::PathType;
 
         let table = crate::core::actor_navigation::world_path_table();
         for id in 0u16..BLOCK_ID_MAX {
-            let expected = if id == DOOR_UPPER {
+            let state = state_of(id).expect("registered state");
+            let expected = if state.door_half() == Some(DoorHalf::Upper) {
                 PathType::DoorUpper
             } else if id == AIR
-                || domain::mining::is_crop(id)
-                || domain::mining::is_wild_grass(id)
+                || domain::mining::is_plant(id)
                 || domain::mining::is_snow_layer(id)
-                || domain::mining::is_sapling(id)
                 || (TORCH_STANDING..=TORCH_WALL_NEG_Z).contains(&id)
             {
                 PathType::Open
             } else if (WATER_SOURCE..=WATER_LEVEL_7).contains(&id) {
                 PathType::Water
+            } else if id == LAVA_SOURCE {
+                PathType::Lava
             } else if domain::mining::is_door(id) {
-                if (id - DOOR_LOWER_FIRST).is_multiple_of(2) {
+                if state.open() == Some(false) {
                     PathType::DoorWoodClosed
                 } else {
-                    let panel =
-                        world::block_collision_box(id, || None).expect("open door collision box");
+                    let panel = world::block_collision_box(id).expect("open door collision box");
                     if panel.minimum[0] > 0.5 {
                         PathType::DoorOpenPosX
                     } else if panel.maximum[0] < 0.5 {
@@ -263,6 +267,10 @@ mod tests {
                         panic!("unexpected door panel bounds for block {id}: {panel:?}");
                     }
                 }
+            } else if state.block() == domain::blocks::BlockId::OakFenceGate
+                && state.open() == Some(true)
+            {
+                PathType::DoorOpen
             } else {
                 if (FARMLAND_DRY..=FARMLAND_WET).contains(&id) {
                     assert!(domain::mining::is_farmland(id));
@@ -278,6 +286,7 @@ mod tests {
                 "block id {id} PathType mismatch"
             );
         }
+        assert_eq!(table.path_type(LAVA_SOURCE), PathType::Lava);
         assert_eq!(table.path_type(BLOCK_ID_MAX), PathType::Blocked);
         assert_eq!(table.path_type(u16::MAX), PathType::Blocked);
     }

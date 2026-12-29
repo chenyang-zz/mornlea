@@ -16,8 +16,10 @@
 
 #![deny(unsafe_code)]
 
+pub mod biomes;
 pub mod blocks;
 pub mod combat;
+mod dimension;
 mod event;
 mod identity;
 mod input;
@@ -28,7 +30,21 @@ mod sections;
 pub mod survival;
 mod text;
 mod values;
+pub mod world_settings;
 
+pub use biomes::{
+    ALL_BIOMES, BIOME_ID_MAX, BIOME_QUART_SIZE, BIOMES_PER_AXIS, BIOMES_PER_CHUNK,
+    BIOMES_PER_SECTION, BiomeId, BiomeSection, BiomeSectionParts, chunk_biome_cell,
+    quart_cell_index, registered_biome, uniform_biome_column,
+};
+pub use blocks::{
+    Axis, BedPart, BlockId, BlockState, ChestType, Connect4, DoorHalf, DoorHinge, HorizontalFacing,
+    PlantHalf, PropertyKey, PropertyValue, SlabType, StairShape, TorchMount, VerticalHalf,
+    WallSide, WoodSpecies,
+};
+pub use dimension::{
+    BedRule, BedRuleTest, Dimension, DimensionFacts, DimensionHeight, FogType, SkyLight, Skybox,
+};
 pub use event::{
     ActiveMining, ActiveMiningParts, BlockChange, BlockChanges, BlockChangesParts, ChatBody,
     ChatEvent, ChatEventParts, ChestState, ChestStateParts, ChunkSnapshot, ChunkSnapshotParts,
@@ -65,8 +81,8 @@ pub use input::{
 };
 pub use items::{
     ARMOR_SLOTS, FURNACE_SMELT_TICKS, ItemStack, MAX_ARMOR_POINTS, MAX_FURNACE_BURN_TICKS,
-    armor_slot_for_item, durability_max, fuel_burn_ticks, is_furnace_fuel, is_repairable,
-    is_smelting_product, item_stack_limit, smelting_output,
+    armor_slot_for_item, durability_max, fuel_burn_ticks, is_furnace_fuel, is_log, is_planks,
+    is_repairable, is_smelting_product, item_stack_limit, smelting_output,
 };
 pub use locations::{BlockPos, ChunkPos, ContainerKind, ContainerRef, DropId};
 pub use sections::{
@@ -74,7 +90,8 @@ pub use sections::{
     SectionParts, SectionView, chunk_block_index, registered_block, section_words,
 };
 pub use text::{CommandText, CompanionName, DisplayName, SpeechText, trim_pinned_whitespace};
-pub use values::{Dimension, FiniteVec3, HotbarSlot, LookAngles};
+pub use values::{FiniteVec3, HotbarSlot, LookAngles};
+pub use world_settings::{WorldGenSettings, WorldPreset, parse_seed};
 
 /// Maximum records admitted in one semantic batch; checked before per-record work.
 pub const MAX_SEMANTIC_BATCH_RECORDS: usize = 4096;

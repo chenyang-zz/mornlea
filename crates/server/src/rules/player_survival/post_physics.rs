@@ -1,5 +1,66 @@
 use super::*;
 
+const CACTUS_DAMAGE: f32 = 1.0;
+
+fn floor_coord(value: f64) -> Option<i32> {
+    let floored = value.floor();
+    if !floored.is_finite() || !(COORD_MIN..=COORD_MAX).contains(&floored) {
+        return None;
+    }
+    Some(floored as i32)
+}
+
+fn touching_cactus(
+    view: &AuthorityReadView<'_>,
+    dimension: Dimension,
+    position: [f32; 3],
+    height: f32,
+) -> bool {
+    const HALF_WIDTH: f64 = 0.3;
+    const EXPAND: f64 = 0.002;
+    let (Some(x0), Some(x1), Some(y0), Some(y1), Some(z0), Some(z1)) = (
+        floor_coord(f64::from(position[0]) - HALF_WIDTH - EXPAND),
+        floor_coord(f64::from(position[0]) + HALF_WIDTH + EXPAND),
+        floor_coord(f64::from(position[1]) - EXPAND),
+        floor_coord(f64::from(position[1]) + f64::from(height) + EXPAND),
+        floor_coord(f64::from(position[2]) - HALF_WIDTH - EXPAND),
+        floor_coord(f64::from(position[2]) + HALF_WIDTH + EXPAND),
+    ) else {
+        return false;
+    };
+    for y in y0.max(domain::MIN_Y)..=y1.min(domain::MAX_Y - 1) {
+        for z in z0..=z1 {
+            for x in x0..=x1 {
+                if view
+                    .block(dimension, BlockPos::new(x, y, z))
+                    .is_some_and(domain::mining::is_cactus)
+                {
+                    return true;
+                }
+            }
+        }
+    }
+    false
+}
+
+fn on_climbable(view: &AuthorityReadView<'_>, dimension: Dimension, position: [f32; 3]) -> bool {
+    let (Some(x), Some(y), Some(z)) = (
+        floor_coord(f64::from(position[0])),
+        floor_coord(f64::from(position[1])),
+        floor_coord(f64::from(position[2])),
+    ) else {
+        return false;
+    };
+    let Some(block) = view.block(dimension, BlockPos::new(x, y, z)) else {
+        return false;
+    };
+    let below = y
+        .checked_sub(1)
+        .and_then(|by| view.block(dimension, BlockPos::new(x, by, z)))
+        .unwrap_or(domain::blocks::AIR);
+    world::is_climbable_at(block, below)
+}
+
 pub(super) fn post_physics(
     ctx: &mut TickContext<'_>,
     session: SessionKey,
@@ -64,16 +125,31 @@ pub(super) fn post_physics(
     } else {
         (0.0, body_in_fluid)
     };
+    let climbable = pre_step
+        .is_some_and(|(_, pre_pos, _, _)| on_climbable(&ctx.read(), record.dimension, pre_pos))
+        || on_climbable(&ctx.read(), record.dimension, position);
     let (next_fall, landed_distance) = advance_fall_distance(
         runtime.fall_distance,
         dy,
         record.motion.on_ground(),
-        in_water,
+        in_water || climbable,
     );
     if let Some(distance) = landed_distance {
         ctx.note_landing(record.key, distance);
         let dealt = apply_damage(&mut work, calculate_fall_damage(distance));
         emit_damage(ctx, session, dealt)?;
+    }
+    if work.health > 0.0
+        && touching_cactus(&ctx.read(), record.dimension, position, height)
+        && let Some(gate) =
+            crate::rules::combat::evaluate_hurt(CACTUS_DAMAGE, work.hurt_cooldown, work.last_hurt)
+    {
+        let dealt = apply_damage(&mut work, gate.damage);
+        if dealt > 0.0 {
+            work.hurt_cooldown = gate.next_cooldown;
+            work.last_hurt = gate.next_last_hurt;
+            emit_damage(ctx, session, dealt)?;
+        }
     }
     write_back(ctx, record, runtime, &work, held, next_fall)?;
     if work.health <= 0.0 {

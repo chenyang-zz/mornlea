@@ -85,7 +85,13 @@ fn hash_chunk(chunk: &Chunk) -> String {
 
 #[test]
 fn public_pool_matches_origin_negative_goldens_with_independent_ids_and_reuse() {
-    let mut pool = GenerationPool::try_new(42, false, 2).unwrap();
+    let mut pool = GenerationPool::try_new(
+        domain::WorldGenSettings::with_defaults(42),
+        domain::ChunkPos::new(0, 0),
+        false,
+        2,
+    )
+    .unwrap();
     let origin = key(Dimension::OVERWORLD, 0, 0);
     let negative = key(Dimension::OVERWORLD, -1, -1);
     let first = pool.start_generation(origin, 17).unwrap();
@@ -93,11 +99,11 @@ fn public_pool_matches_origin_negative_goldens_with_independent_ids_and_reuse() 
     assert_ne!(first, second);
     assert_eq!(
         dense_hash(poll_actual(&mut pool, second), negative, 29).0,
-        "6fdd275b5bcc55142d0d04b3e99a689e7f3ce2ac3f96782ae1adaa02758923d3"
+        "9cc2cfb7b94fe3c913c78d49ff7091a423da49e1b770c98faf2ea0756d500a56"
     );
     assert_eq!(
         dense_hash(poll_actual(&mut pool, first), origin, 17).0,
-        "6a119a32b949d08191e995e8472e802c9be3078f89584b58110e99c485205f1a"
+        "18854381892b55dbd97f31526a4c7761526ede9f57d1305567bf41684f600c06"
     );
     assert!(matches!(
         pool.poll_generation(first),
@@ -109,7 +115,7 @@ fn public_pool_matches_origin_negative_goldens_with_independent_ids_and_reuse() 
         assert!(request.get() > second.get());
         assert_eq!(
             dense_hash(poll_actual(&mut pool, request), negative, generation).0,
-            "6fdd275b5bcc55142d0d04b3e99a689e7f3ce2ac3f96782ae1adaa02758923d3"
+            "9cc2cfb7b94fe3c913c78d49ff7091a423da49e1b770c98faf2ea0756d500a56"
         );
     }
     pool.close(deadline()).unwrap();
@@ -130,7 +136,13 @@ fn public_pool_generates_deterministic_depths_caves_and_preserves_prepared_facts
         .find(|row| row["seed"].as_i64() == Some(42) && row["dimension"].as_u64() == Some(1))
         .unwrap();
     let fluid = legacy["fluid"].as_bool().unwrap();
-    let mut pool = GenerationPool::try_new(42, fluid, 1).unwrap();
+    let mut pool = GenerationPool::try_new(
+        domain::WorldGenSettings::with_defaults(42),
+        domain::ChunkPos::new(0, 0),
+        fluid,
+        1,
+    )
+    .unwrap();
     let depths = key(
         Dimension::DEPTHS,
         legacy["position"][0].as_i64().unwrap() as i32,

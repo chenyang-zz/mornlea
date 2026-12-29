@@ -179,6 +179,7 @@ pub(super) fn rasterize_strip_buffers(
     let sky_rgb = ctx.atmosphere.sky_rgb_f32();
     let fog_rgb = ctx.atmosphere.fog_rgb_f32();
     let fog_density = ctx.atmosphere.fog_density();
+    let enclosed_fog = ctx.atmosphere.enclosed_fog;
     let color_chunks = scratch.color_out.as_chunks_mut::<4>().0;
     let opaque_depth_chunks = scratch.opaque_depth_out.as_chunks_mut::<2>().0;
     for i in 0..pixels {
@@ -207,6 +208,7 @@ pub(super) fn rasterize_strip_buffers(
                 ctx.p22,
                 ctx.p23,
                 fog_density,
+                enclosed_fog,
                 fog_rgb,
                 ctx.exp_lut,
             );
@@ -217,6 +219,7 @@ pub(super) fn rasterize_strip_buffers(
                 ctx.p22,
                 ctx.p23,
                 fog_density,
+                enclosed_fog,
                 fog_rgb,
                 ctx.exp_lut,
             );

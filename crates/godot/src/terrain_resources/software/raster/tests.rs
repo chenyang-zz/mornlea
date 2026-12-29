@@ -210,6 +210,45 @@ fn daylight_and_block_light_use_the_terrain_shader_exposure_and_tone_curve() {
 }
 
 #[test]
+fn enclosed_sky_light_floor_lifts_unlit_terrain_without_changing_overworld() {
+    let mut face = quad(2., 0);
+    face.sky = 0;
+    let mut cam = camera(2);
+    cam.atmosphere = QuantizedAtmosphere::from_daylight(0.85);
+    let mut out = [[0.; 4]; 4];
+    render(&cam, &[solid(&[face])], &[255; ATLAS_LAYER_BYTES], &mut out);
+    let unlit = out[0][0];
+    assert!(unlit > 0.0 && unlit < 0.12);
+    cam.atmosphere.set_sky_light_floor(4.0 / 15.0);
+    render(&cam, &[solid(&[face])], &[255; ATLAS_LAYER_BYTES], &mut out);
+    assert!(out[0][0] > 0.3 && out[0][0] > unlit * 3.0);
+}
+
+#[test]
+fn foreshortening_changes_the_sampled_texel_and_corner_shade() {
+    let mut face = quad(2., 0);
+    for p in &mut face.corners {
+        if p.uv[0] == 1. {
+            p.position = p.position.map(|v| v * 3.);
+            p.shade = 0.9;
+        } else {
+            p.shade = 0.35;
+        }
+        p.uv[1] = 0.;
+    }
+    let faces = [face];
+    let mut atlas = [0; ATLAS_LAYER_BYTES];
+    atlas[3 * 4..4 * 4].copy_from_slice(&[128, 0, 0, 255]);
+    let mut out = [[0.; 4]; 256];
+    let mut cam = camera(16);
+    for (level, expected) in [(1., 0.13344881), (0.325, 0.007849658)] {
+        cam.atmosphere = QuantizedAtmosphere::from_daylight(level);
+        render(&cam, &[solid(&faces)], &atlas, &mut out);
+        assert!((out[7][0] - expected).abs() < 1e-6);
+    }
+}
+
+#[test]
 fn axial_backface_culling_skips_rear_faces_and_keeps_front_and_water_faces() {
     let mut front = quad(2.0, 0);
     front.cull_face = Some(Face::PosZ);
@@ -324,8 +363,14 @@ fn single_and_parallel_strips_match_and_fog_fades_toward_fog_color() {
     let faces = [quad(QUAD_DISTANCE, 0)];
     let surfaces = [solid(&faces)];
     let mut cam = camera(48);
-    cam.atmosphere =
-        QuantizedAtmosphere::from_raw(1.0, [0.4, 0.7, 0.9], [0.8, 0.9, 1.0], MAX_FOG_DENSITY);
+    cam.atmosphere = QuantizedAtmosphere::from_raw(
+        1.0,
+        0.0,
+        [0.4, 0.7, 0.9],
+        [0.8, 0.9, 1.0],
+        MAX_FOG_DENSITY,
+        false,
+    );
 
     let (mut c1, mut d1) = (vec![0u8; 48 * 48 * 4], vec![0u8; 48 * 48 * 2]);
     let (mut c4, mut d4) = (vec![0u8; 48 * 48 * 4], vec![0u8; 48 * 48 * 2]);

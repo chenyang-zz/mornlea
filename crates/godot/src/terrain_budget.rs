@@ -3,7 +3,7 @@ mod stage;
 use std::time::{Duration, Instant};
 
 use crate::mesh_worker::{MeshWorker, SectionId, Submit, Take};
-use crate::quad_decode::{ExpandedVertex, QUAD_BYTES, SectionGeometry, SurfaceGeometry};
+use crate::quad_decode::{ExpandedVertex, SectionGeometry, SurfaceGeometry};
 use crate::terrain_resources::{SectionCoord, TerrainRenderer};
 
 #[cfg(test)]

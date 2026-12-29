@@ -110,14 +110,7 @@ impl CollisionWorld for AuthorityCollisionReader<'_> {
         let Some(block) = self.live_block(pos) else {
             return Ok(CellBoxes::Unloaded);
         };
-        let below = || {
-            let below_y = pos[1].checked_sub(1)?;
-            self.live_block([pos[0], below_y, pos[2]])
-        };
-        Ok(match world::block_collision_box(block, below) {
-            Some(bounds) => CellBoxes::One(bounds),
-            None => CellBoxes::Empty,
-        })
+        Ok(world::block_collision_boxes(block))
     }
 
     fn section_is_empty(&mut self, chunk: [i32; 2], section_y: i32) -> bool {
@@ -172,5 +165,16 @@ impl MovementWorld for AuthorityCollisionReader<'_> {
 
     fn is_thick_snow(&mut self, pos: [i32; 3]) -> Result<bool, Self::Error> {
         Ok(self.live_block(pos).is_some_and(world::is_thick_snow))
+    }
+
+    fn is_climbable(&mut self, pos: [i32; 3]) -> Result<bool, Self::Error> {
+        let Some(block) = self.live_block(pos) else {
+            return Ok(false);
+        };
+        let below = pos[1]
+            .checked_sub(1)
+            .and_then(|y| self.live_block([pos[0], y, pos[2]]))
+            .unwrap_or(domain::blocks::AIR);
+        Ok(world::is_climbable_at(block, below))
     }
 }

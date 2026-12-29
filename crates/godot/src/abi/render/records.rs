@@ -261,6 +261,12 @@ pub(super) fn render_records(records: &FamilyRecords) -> BoundaryValue {
                             "eye_height",
                             BoundaryValue::Float(f64::from(record.eye_height())),
                         ),
+                        (
+                            "biome",
+                            record.biome().map_or(BoundaryValue::Null, |biome| {
+                                BoundaryValue::Text(biome.name().to_owned())
+                            }),
+                        ),
                     ])
                 })
                 .collect(),

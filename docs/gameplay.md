@@ -32,42 +32,57 @@ To move a full stack, left-click the source and destination slots in order. Righ
 
 | Output | Pattern |
 | --- | --- |
-| 4 oak planks | 1 oak log |
-| 4 sticks | 2 oak planks in a vertical column |
-| 1 workbench | 2x2 square of oak planks |
-| 1 stone or iron pickaxe | Top row of 3 cobblestone, stone, or iron ingots with 2 sticks down the center |
-| 1 stone or iron hoe | 2 cobblestone, stone, or iron ingots in the top row with 2 sticks down the right column |
-| 1 wood, stone, or iron sword | 2 oak planks, cobblestone, stone, or iron ingots above 1 stick in a column |
-| 1 stone or iron shovel | 1 cobblestone, stone, or iron ingot above 2 sticks in a column in a 3x3 workbench grid |
+| 4 wood planks | 1 oak, birch, spruce, jungle, or acacia log |
+| 4 sticks | 2 wood planks of any species in a vertical column |
+| 1 workbench | 2x2 square of wood planks of any species |
+| 1 stone or iron pickaxe | Top row of 3 cobblestone, cobbled deepslate, stone, or iron ingots with 2 sticks down the center |
+| 1 stone or iron hoe | 2 cobblestone, cobbled deepslate, stone, or iron ingots in the top row with 2 sticks down the right column |
+| 1 wood, stone, or iron sword | 2 wood planks of any species, cobblestone, cobbled deepslate, stone, or iron ingots above 1 stick in a column |
+| 1 stone or iron shovel | 1 cobblestone, cobbled deepslate, stone, or iron ingot above 2 sticks in a column in a 3x3 workbench grid |
 | 1 shears | 2 iron ingots placed diagonally |
 | 4 torches | 1 coal above 1 stick |
-| 1 furnace | 3x3 ring of cobblestone or stone with an empty center |
-| 1 chest | 3x3 ring of oak planks with an empty center |
-| 3 wood doors | 2 columns of 3 oak planks each |
+| 1 furnace | 3x3 ring of cobblestone, cobbled deepslate, or stone with an empty center |
+| 1 chest | 3x3 ring of wood planks of any species with an empty center |
+| 3 wood doors | 2 columns of 3 wood planks of any species each |
 | 1 loaf of bread | 3 wheat in a horizontal row |
-| 1 bed | Top row of 3 white wool above 3 oak planks (or 3 wheat, empty middle row, 3 oak planks) |
+| 1 melon | 3x3 grid of 9 melon slices |
+| 1 bed | Top row of 3 white wool above 3 wood planks of any species (or 3 wheat, empty middle row, 3 wood planks) |
 | 1 bow | 3 sticks in a curved column beside 3 white wool in a 3x3 workbench grid |
 | 1 bucket | 2 iron ingots in the top corners and 1 centered below them |
 | 4 iron armor pieces | Standard helmet (5 ingots), chestplate (8), leggings (7), and boots (4) shapes |
 | 1 iron block / 9 iron ingots | 3x3 grid of iron ingots to pack, or 1 iron block to unpack |
 | 3 bone meal | 1 bone |
 | 4 arrows | 1 flint above 1 stick above 1 feather in a vertical column in a 3x3 workbench grid |
+| 4 oak or cobblestone stairs | 3x3 right-triangle of 6 oak planks or cobblestone |
+| 6 oak or cobblestone slabs | 1 horizontal row of 3 oak planks or cobblestone in a 3x3 workbench grid |
+| 3 oak fences | 2 rows of plank, stick, plank in a 3x3 workbench grid |
+| 1 oak fence gate | 2 rows of stick, plank, stick in a 3x3 workbench grid |
+| 2 oak trapdoors | 2 horizontal rows of 3 oak planks in a 3x3 workbench grid |
+| 3 ladders | 3x3 H-shape of 7 sticks in a workbench grid |
+| 6 cobblestone walls | 2 horizontal rows of 3 cobblestone in a 3x3 workbench grid |
+| 16 glass panes | 2 horizontal rows of 3 glass blocks in a 3x3 workbench grid |
+| 16 iron bars | 2 horizontal rows of 3 iron ingots in a 3x3 workbench grid |
+| 3 white carpets | 2 white wool side by side |
 
 ## Materials, smelting, and shelter
 
-When a new world is created, the server searches for dry land in the Overworld because the origin may lie in ocean water. Oak logs grow in forests. Trees are sparse on snowy plains, and snow can settle on oak canopies in cold forests.
+When a new world is created, the server uses the configured preset (`default` or `flat`) and seed (see [server.md](server.md)). Classic `flat` worlds generate bedrock at `y = -64`, two dirt layers at `y = -63..=-62`, grass at `y = -61`, and air above with `Plains` biomes, no water, caves, ores, or vegetation, and spawn anchored at chunk `(0, 0)`. When `--bonus-chest true` is set on world creation, the server deterministically places one chest and adjacent standing torches inside the spawn anchor chunk on top of a solid non-log, non-leaf column (leaving the spawn corner clear). The chest contains nine randomized slots: one stone pickaxe, one wooden or stone sword, three food stacks (melon slices, bread, or potatoes), and four supply stacks (sticks, oak planks, or oak, birch, spruce, jungle, or acacia logs). The `--generate-structures` flag is stored in world metadata but has no effect until world structures ship.
 
-New players start with an empty inventory. Mine oak logs and stone by hand, craft planks, sticks, and a workbench, and make a stone pickaxe to mine coal and raw iron ore.
+In `default` worlds, the server searches for dry land in the Overworld because the origin may lie in ocean water. Overworld terrain classifies twelve persisted 4x4x4 biomes (`Plains`, `Forest`, `BirchForest`, `Taiga`, `Desert`, `SnowyPlains`, `Swamp`, `Ocean`, `Beach`, `Mountains`, `Jungle`, and `Savanna`), while the Depths persists `Depths`. Each biome sets surface blocks, multi-species trees (oak, birch, spruce, jungle, and acacia), ecological ground flora (eight common flowers, short grass, fern, double-tall grass, large fern, shoreline sugar cane, desert cactus, brown and red mushrooms, pumpkin patches, and melon patches), temperature offsets, precipitation rules, and weighted mob spawn tables. Deserts and Savannas stay dry during rain and never accumulate snow or hydrate farmland from rain. Snowy Plains apply colder ambient temperatures, favor bone throwers, and spawn sparse cattle. Taiga and Mountains transition from rain to snow above their snow lines (`y = 92` and `y = 96`). Launch with `--dev` and press `F3` to see the confirmed biome at your position. Beneath the surface, Overworld chunks generate interconnected 3D noise caverns, branching worm tunnels, vertical terraced canyons, local underground water aquifers, flowing cave-wall water springs, glowing lava pools below `y = -54` and in deep pockets, a deepslate layer at `y <= 0` with a linear stone-to-deepslate transition across `y = 1..=7`, and multi-voxel 3D ore vein clusters spanning chunk boundaries for coal, iron, copper, gold, redstone, lapis lazuli, and diamond in both stone and deepslate host variants.
 
-Right-click a furnace to open it. Burn coal to smelt raw iron into ingots, sand into glass, clay into bricks, or raw beef into cooked beef. Craft iron ingots into tools, armor, and buckets. Mining gravel has a 10% chance to drop flint instead of gravel. Snow blocks drop only when mined with a shovel, a shovel also clears snow layers faster, and shears cut white wool faster. Right-click a chest for 27 shared storage slots. Hold Left Shift while placing blocks against a workbench, chest, or furnace.
+New players start with an empty inventory. Mine logs of any wood species and stone by hand, craft planks, sticks, and a workbench, and make a stone pickaxe to mine coal, iron, copper, lapis lazuli, and deepslate (which drops cobbled deepslate for stone-tier tools and furnaces). Upgrade to an iron pickaxe to harvest gold, redstone, and diamond ores; copper drops 2 to 5 raw copper, redstone drops 4 to 5 redstone dust, and lapis ore drops 4 to 9 lapis lazuli. All five wood logs, planks, and saplings also burn as furnace fuel.
 
-Doors require two clear vertical cells and toggle on right-click. Beds require two clear side-by-side cells with solid blocks underneath; right-clicking an unoccupied bed at night sets your respawn point and sleeps through the night, while daytime, sneaking, occupied, or out-of-reach attempts reply with a chat reason.
+Right-click a furnace to open it. Burn coal to smelt raw iron, raw copper, and raw gold into ingots, cobbled deepslate back into deepslate, cobblestone into stone, stone into smooth stone, sand into glass, clay into bricks, or raw beef into cooked beef. Craft iron ingots into tools, armor, and buckets. Mining gravel has a 10% chance to drop flint instead of gravel. Snow blocks drop only when mined with a shovel, a shovel also clears snow layers faster, and shears cut white wool faster. Right-click a chest for 27 shared storage slots. Hold Left Shift while placing blocks against a workbench, chest, or furnace.
+
+Doors require two clear vertical cells and toggle on right-click. Beds require two clear side-by-side cells with solid blocks underneath; right-clicking an unoccupied bed at night in the Overworld sets your respawn point and sleeps through the night, while daytime, sneaking, occupied, or out-of-reach attempts reply with a chat reason. Beds refuse use in the Depths.
+
+Core architectural components support multi-box collision, raycast outlines, and sub-block rendering across ten families: oak and cobblestone stairs (bottom, inverted top, and automatic inner/outer corner shaping), oak and cobblestone slabs (bottom, top, in-place merging into double slabs that drop 2 when mined), oak fences (1.5-block collision, connecting to solid blocks, fences, and aligned gates), oak fence gates (right-click to swing open away from the player, sinking `in_wall` beside cobblestone walls), oak trapdoors (bottom/top placement, right-click toggle, climbable above a matching ladder), ladders (mounted on sturdy horizontal walls, climbable with sneak hold and fall-distance reset, popping as a drop if the supporting wall breaks), cobblestone walls (1.5-block collision, connecting across neighbors with low/tall side transitions and post raising when covered), glass panes (dropping nothing when broken), iron bars (requiring a pickaxe to drop), and white carpets (popping as a drop when the block below becomes air).
 
 ## Farming, food, combat, and respawn
 
-Break short grass for a chance to collect wheat seeds. Nightwalkers killed by players have a rare chance to drop potatoes or carrots. Right-click dirt or grass with a hoe to till farmland. Plant wheat seeds, potatoes, or carrots on farmland near water with open sky overhead. Craft bones from bone throwers into bone meal to advance crop growth, or break mature crops to harvest them.
+Break short grass, ferns, tall grass, or large ferns for a chance to collect wheat seeds, or cut ferns, large ferns, and leaves with shears to collect them intact. Harvest melons for 3 to 7 melon slices, or break pumpkins, flowers, mushrooms, sugar cane, and cactus directly. Sugar cane requires water adjacent to its base block (or another sugar cane below) and grows up to 3 blocks high on random ticks. Cactus grows on sand up to 3 blocks high, breaks if a solid or lava block sits beside it, and deals contact damage on touch. Nightwalkers killed by players have a rare chance to drop potatoes or carrots. Right-click dirt or grass with a hoe to till farmland. Plant wheat seeds, potatoes, or carrots on farmland near water with open sky overhead. Craft bones from bone throwers into bone meal to advance crop or sapling growth across all five tree species, or break mature crops to harvest them.
 
-Hold right-click with food selected when your hunger bar is below full. Eat bread from wheat or cooked beef from cattle. Chickens also spawn on bright Overworld grass, follow wheat seeds, fall slowly, and drop 0 to 2 feathers on death. Monitor your oxygen bar underwater. In freezing temperatures (`-10 C` or below), stand near a furnace, torch, or light block or wear intact iron armor to prevent hypothermia damage; hearts switch to the frozen style once freeze accumulation reaches 140 ticks.
+Hold right-click with food selected when your hunger bar is below full. Eat bread from wheat, melon slices from melons, or cooked beef from cattle. Chickens also spawn on bright Overworld grass, follow wheat seeds, fall slowly, and drop 0 to 2 feathers on death. Monitor your oxygen bar underwater. In freezing temperatures (`-10 C` or below), stand near a furnace, torch, or light block or wear intact iron armor to prevent hypothermia damage; hearts switch to the frozen style once freeze accumulation reaches 140 ticks.
 
 Nightwalkers close in for melee attacks. Bone throwers attack at range and can drop bows and bones. The HUD displays the authoritative melee attack cooldown and living-target crosshair indicator from confirmed server state. Keep arrows in your inventory to shoot a bow. Right-click an iron armor piece to equip it.
 
@@ -77,7 +92,7 @@ On death, you drop carried items and equipped armor. Any items that do not fit a
 
 When companions are configured on the server, open chat and type `@name command`. Use the companion's exact case-sensitive name followed by a request to go to a location, follow, mine, or place blocks (`go_to`, `follow`, `mine`, and `place`). Each companion executes one task at a time and posts status updates in chat. Send `@name stop` (or `@name 停止`) to end an active follow task. See [configuration.md](configuration.md) to configure companions.
 
-Server chat also accepts slash commands: `/help`, `/time query`, `/difficulty` (query), and `/dimension` (query) work for all active players, while `/time set <day|noon|night|midnight|ticks>`, `/weather <clear|rain|thunder>`, `/difficulty <peaceful|easy|normal|hard>`, `/dimension <overworld|depths>`, `/give <item_id_or_name> [count]`, and `/tp [overworld|depths] <x> <y> <z>` require operator privileges (granted automatically to the first admitted player). `/dimension <overworld|depths>`, `/give`, and `/tp` require a living player. Same-dimension `/tp` checks that the target chunk is loaded and unobstructed before waking any sleeper and moving the player. Cross-dimension `/dimension` and `/tp` land immediately when the target chunk is ready or transition through safe chunk restoration. The Depths is an enclosed, unlit cave dimension of stone caverns with coal and iron ore between bedrock floor and roof layers; arrivals land in cavern air on solid ground, and `/tp` refuses targets outside the world height.
+Server chat also accepts slash commands: `/help`, `/time query`, `/difficulty` (query), and `/dimension` (query) work for all active players, while `/time set <day|noon|night|midnight|ticks>`, `/weather <clear|rain|thunder>`, `/difficulty <peaceful|easy|normal|hard>`, `/dimension <overworld|depths>`, `/give <item_id_or_name> [count]`, and `/tp [overworld|depths] <x> <y> <z>` require operator privileges (granted automatically to the first admitted player). `/dimension <overworld|depths>`, `/give`, and `/tp` require a living player. Same-dimension `/tp` checks that the target chunk is loaded and unobstructed before waking any sleeper and moving the player. Cross-dimension `/dimension` and `/tp` land immediately when the target chunk is ready or transition through safe chunk restoration. The Depths is an enclosed, unlit cave dimension of stone caverns with coal and iron ore between bedrock floor and roof layers. Its playable height cap is `y = 127`, where the solid bedrock roof begins; no rain or snow falls there, and beds refuse sleep. Arrivals land in cavern air on solid ground, and `/tp` refuses targets outside the target dimension's world height. The Overworld keeps its day-night sky, weather, and bed respawn. The client renders the Depths without a skybox, with fixed low sky light, enclosed depth fog, and a terrain sky-light floor matched to the dimension's sky light so enclosed caverns stay visible. Both dimensions keep the fixed 24-section storage range `-64..320`.
 
 ## Pausing, disconnecting, difficulty, and saving
 

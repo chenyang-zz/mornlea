@@ -1,10 +1,11 @@
 use crate::combat::MAX_ATTACK_TICKER;
+use crate::dimension::Dimension;
 use crate::event::locomotion::{LocomotionState, PlayerPose};
 use crate::identity::DomainError;
 use crate::locations::BlockPos;
 use crate::mining::MINING_DESTROY_DELAY;
 use crate::survival::MAX_FREEZE_TICKS;
-use crate::values::{Dimension, FiniteVec3, LookAngles};
+use crate::values::{FiniteVec3, LookAngles};
 
 pub(crate) const MAX_HEALTH: u8 = 20;
 

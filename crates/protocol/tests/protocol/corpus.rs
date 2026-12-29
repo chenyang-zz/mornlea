@@ -692,18 +692,34 @@ fn snapshot_section_fields(section: &protocol::SectionData) -> serde_json::Value
     }
 }
 
+fn snapshot_biome_fields(biome: &protocol::BiomeSectionData) -> serde_json::Value {
+    match biome {
+        protocol::BiomeSectionData::Single(id) => serde_json::json!({
+            "kind": "single",
+            "biome": id
+        }),
+        protocol::BiomeSectionData::Dense(cells) => serde_json::json!({
+            "kind": "dense",
+            "cells": cells
+        }),
+    }
+}
+
 fn snapshot_fields(snapshot: &protocol::ChunkSnapshot) -> serde_json::Value {
     let sections: Vec<serde_json::Value> = snapshot
         .sections
         .iter()
         .map(snapshot_section_fields)
         .collect();
+    let biomes: Vec<serde_json::Value> =
+        snapshot.biomes.iter().map(snapshot_biome_fields).collect();
     serde_json::json!({
         "dimension": snapshot.dimension.get(),
         "chunk_x": snapshot.chunk_x,
         "chunk_z": snapshot.chunk_z,
         "revision": snapshot.revision.to_string(),
-        "sections": sections
+        "sections": sections,
+        "biomes": biomes
     })
 }
 
@@ -736,12 +752,47 @@ fn snapshot_request(case: &FrozenCase) -> Result<protocol::ChunkSnapshot, protoc
         };
         sections.push(section);
     }
+    let mut biomes = Vec::new();
+    for entry in record_array(case, "biomes") {
+        let kind = entry
+            .get("kind")
+            .and_then(|value| value.as_str())
+            .unwrap_or_else(|| panic!("case {} biome names no kind", case.id));
+        let biome = match kind {
+            "single" => {
+                let raw = entry
+                    .get("biome")
+                    .and_then(|value| value.as_u64())
+                    .and_then(|value| u8::try_from(value).ok())
+                    .unwrap_or_else(|| panic!("case {} single biome names invalid id", case.id));
+                protocol::BiomeSectionData::single(raw)
+            }
+            "dense" => {
+                let cells = entry
+                    .get("cells")
+                    .and_then(|value| value.as_array())
+                    .unwrap_or_else(|| panic!("case {} dense biome names no cells", case.id))
+                    .iter()
+                    .map(|value| {
+                        value
+                            .as_u64()
+                            .and_then(|raw| u8::try_from(raw).ok())
+                            .unwrap_or_else(|| panic!("case {} dense biome cell invalid", case.id))
+                    })
+                    .collect();
+                protocol::BiomeSectionData::dense(cells)
+            }
+            other => panic!("case {} biome names unknown kind {other}", case.id),
+        };
+        biomes.push(biome);
+    }
     protocol::ChunkSnapshot::new(
         dimension,
         i32_field(case, "chunk_x"),
         i32_field(case, "chunk_z"),
         unsigned_field(case, "revision"),
         sections,
+        biomes,
     )
 }
 
@@ -2305,6 +2356,7 @@ fn dispatch_packet(case: &FrozenCase) -> serde_json::Value {
                     "category": PACKET_OUTCOME_CATEGORY,
                     "fields": {
                         "player_id": hex_lower(&success.player_id.bytes()),
+                        "world_preset": success.world_preset.name(),
                         "world_seed": success.world_seed.to_string()
                     },
                     "kind": "ok"
@@ -2315,14 +2367,21 @@ fn dispatch_packet(case: &FrozenCase) -> serde_json::Value {
                 let player_id = protocol::PlayerId::try_from_bytes(player_id_bytes(case))
                     .unwrap_or_else(|_| panic!("case {} names an invalid identity", case.id));
                 let world_seed = unsigned_field(case, "world_seed");
-                let success = protocol::LoginSuccess {
-                    player_id,
-                    world_seed,
-                };
+                let preset_name = case
+                    .input_json
+                    .as_ref()
+                    .and_then(|value| value.get("world_preset"))
+                    .and_then(|value| value.as_str())
+                    .unwrap_or("default");
+                let world_preset = domain::WorldPreset::from_name(preset_name)
+                    .unwrap_or_else(|| panic!("case {} names an invalid world preset", case.id));
+                let success = protocol::LoginSuccess::new(player_id, world_seed)
+                    .with_world_preset(world_preset);
                 encode_ok_outcome(
                     success.encode(),
                     serde_json::json!({
                         "player_id": hex_lower(&success.player_id.bytes()),
+                        "world_preset": success.world_preset.name(),
                         "world_seed": success.world_seed.to_string()
                     }),
                 )
@@ -3457,7 +3516,7 @@ fn protocol_corpus_packet_negotiation_cases_are_executed() {
     }
 }
 
-const CONTROL_CASE_IDS: [&str; 26] = [
+const CONTROL_CASE_IDS: [&str; 27] = [
     "protocol.client.KeepAliveReply/current/decode-valid",
     "protocol.client.KeepAliveReply/current/decode-zero-token",
     "protocol.client.KeepAliveReply/current/encode-valid",
@@ -3482,6 +3541,7 @@ const CONTROL_CASE_IDS: [&str; 26] = [
     "protocol.server.LoginReject/current/encode-message-above-bound",
     "protocol.server.LoginSuccess/current/decode-invalid-uuid",
     "protocol.server.LoginSuccess/current/decode-trailing-byte",
+    "protocol.server.LoginSuccess/current/decode-unknown-preset",
     "protocol.server.LoginSuccess/current/decode-zero-seed",
     "protocol.server.LoginSuccess/current/encode-zero-seed",
 ];
@@ -4761,11 +4821,11 @@ fn protocol_corpus_protocol_family_set_is_closed() {
         .filter(|case| case.consumer == CorpusConsumer::Protocol && case.packet_key.is_some())
         .count();
     assert_eq!(
-        packet_cases, 380,
+        packet_cases, 381,
         "packet selection changed from the reviewed corpus"
     );
     assert_eq!(
-        key_bearing_packet_cases, 380,
+        key_bearing_packet_cases, 381,
         "a packet case lost its frozen key"
     );
     assert!(

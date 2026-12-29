@@ -24,6 +24,7 @@ fn air_chunk() -> Chunk {
             };
             SECTIONS_PER_CHUNK
         ],
+        biomes: uniform_biome_sections(0),
         drops,
         furnaces,
         chests,
@@ -56,6 +57,7 @@ fn envelope_layout_is_thirty_six_bytes() {
     );
     let logical_length = 28
         + SECTIONS_PER_CHUNK * 16
+        + SECTIONS_PER_CHUNK * 2
         + DROPS_PER_CHUNK * 19
         + FURNACES_PER_CHUNK * 29
         + CHESTS_PER_CHUNK * (9 + CHEST_SLOTS * 5);

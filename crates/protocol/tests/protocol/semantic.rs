@@ -1,11 +1,12 @@
 use domain::{
-    BlockChange as DomainBlockChange, BlockChanges as DomainBlockChanges, BlockChangesParts,
-    BlockPos, ChatBody, ChatEvent as DomainChatEvent, ChatEventParts,
-    ChestState as DomainChestState, ChestStateParts, ChunkPos,
-    ChunkSnapshot as DomainChunkSnapshot, ChunkSnapshotParts, CombatHit as DomainCombatHit,
-    CombatTarget, Command, CommandRejection, CompanionDespawn as DomainCompanionDespawn,
-    CompanionId, CompanionName, CompanionSpawn as DomainCompanionSpawn, CompanionSpawnParts,
-    CompanionSpeaker, CompanionState as DomainCompanionState, CompanionStateParts,
+    BIOMES_PER_SECTION, BiomeId, BiomeSection, BlockChange as DomainBlockChange,
+    BlockChanges as DomainBlockChanges, BlockChangesParts, BlockPos, ChatBody,
+    ChatEvent as DomainChatEvent, ChatEventParts, ChestState as DomainChestState, ChestStateParts,
+    ChunkPos, ChunkSnapshot as DomainChunkSnapshot, ChunkSnapshotParts,
+    CombatHit as DomainCombatHit, CombatTarget, Command, CommandRejection,
+    CompanionDespawn as DomainCompanionDespawn, CompanionId, CompanionName,
+    CompanionSpawn as DomainCompanionSpawn, CompanionSpawnParts, CompanionSpeaker,
+    CompanionState as DomainCompanionState, CompanionStateParts,
     CompanionStates as DomainCompanionStates, CompanionStatesParts,
     ContainerClosed as DomainContainerClosed, ContainerKind, ContainerRef as DomainContainerRef,
     CraftingSize, CraftingState as DomainCraftingState, CraftingStateParts, Dimension, DisplayName,
@@ -38,6 +39,7 @@ use domain::{
     RemotePlayerSpawnParts, RemotePlayerState as DomainRemotePlayerState, RemotePlayerStateParts,
     RemotePlayerStates as DomainRemotePlayerStates, RemotePlayerStatesParts, ResyncIntent, Season,
     SurvivalState, SurvivalStateParts, TaskState, Weather, WorldState, WorldStateParts,
+    uniform_biome_column,
 };
 use protocol::{
     CHAT_EVENT_ACCEPTED, CHAT_EVENT_REJECTED, CHAT_REJECT_INVALID_FORMAT, CHAT_REJECT_NONE,
@@ -738,6 +740,15 @@ fn domain_chat_event() -> DomainChatEvent {
     .expect("a chat event")
 }
 
+fn domain_biomes() -> Box<[BiomeSection; 24]> {
+    let mut biomes = uniform_biome_column(BiomeId::PLAINS);
+    let mut mixed = [BiomeId::FOREST; BIOMES_PER_SECTION];
+    mixed[5] = BiomeId::BIRCH_FOREST;
+    biomes[0] = BiomeSection::single(BiomeId::TAIGA);
+    biomes[4] = BiomeSection::from_dense(mixed);
+    biomes
+}
+
 fn domain_events() -> Vec<Event> {
     vec![
         Event::ChunkSnapshot(
@@ -746,6 +757,7 @@ fn domain_events() -> Vec<Event> {
                 chunk: ChunkPos::new(1, -1),
                 revision: 3,
                 sections: domain_sections(),
+                biomes: domain_biomes(),
             })
             .expect("a chunk snapshot"),
         ),

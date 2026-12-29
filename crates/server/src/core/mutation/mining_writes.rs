@@ -7,9 +7,9 @@ pub(super) fn capture_container(
     block: u16,
     unobserved: RuleReject,
 ) -> Result<ContainerRecord, RuleReject> {
-    let kind = match block {
-        CHEST_BLOCK => ContainerKind::Chest,
-        FURNACE_BLOCK => ContainerKind::Furnace,
+    let kind = match block_id(block) {
+        Some(BlockId::Chest) => ContainerKind::Chest,
+        Some(BlockId::Furnace) => ContainerKind::Furnace,
         _ => return Err(unobserved),
     };
     view.container_at(dimension, pos, kind).ok_or(unobserved)
@@ -58,10 +58,12 @@ pub(super) fn mining_writes_checked(
     let target = struck.pos;
     let mut positions = Vec::with_capacity(2);
     let mut anchor = target;
-    if is_bed(struck.block) {
-        let facing = ((struck.block - BED_FOOT_SOUTH) % 4) as u8;
-        let (dx, dz) = bed_head_offset(facing);
-        let head = struck.block >= BED_FOOT_SOUTH + 4;
+    if let Some(state) = state_of(struck.block)
+        && state.block() == BlockId::Bed
+    {
+        let facing = state.facing().expect("bed facing");
+        let (dx, dz) = facing.offset();
+        let head = matches!(state.bed_part(), Some(BedPart::Head));
         let other = BlockPos::new(
             target
                 .x()
@@ -76,7 +78,7 @@ pub(super) fn mining_writes_checked(
         positions.push(if head { other } else { target });
         positions.push(if head { target } else { other });
     } else if is_door(struck.block) {
-        let upper = struck.block == DOOR_UPPER;
+        let upper = state_of(struck.block).and_then(BlockState::door_half) == Some(DoorHalf::Upper);
         let other_y = target
             .y()
             .checked_add(if upper { -1 } else { 1 })
@@ -85,6 +87,37 @@ pub(super) fn mining_writes_checked(
         anchor = if upper { other } else { target };
         positions.push(anchor);
         positions.push(if upper { target } else { other });
+    } else if let Some(state) = state_of(struck.block)
+        && state.block().is_double_plant()
+    {
+        let upper = state.plant_half() == Some(PlantHalf::Upper);
+        let expected_partner = BlockState::double_plant(
+            state.block(),
+            if upper {
+                PlantHalf::Lower
+            } else {
+                PlantHalf::Upper
+            },
+        )
+        .expect("double plant partner")
+        .id();
+        if let Some(other_y) = target.y().checked_add(if upper { -1 } else { 1 })
+            && (-64..320).contains(&other_y)
+        {
+            let other = BlockPos::new(target.x(), other_y, target.z());
+            let other_obs = view
+                .observation(dimension, other)
+                .ok_or(MiningResolveFailure::Refused(RejectReason::ChunkNotReady))?;
+            if other_obs.block == expected_partner {
+                anchor = if upper { other } else { target };
+                positions.push(anchor);
+                positions.push(if upper { target } else { other });
+            } else {
+                positions.push(target);
+            }
+        } else {
+            positions.push(target);
+        }
     } else {
         positions.push(target);
     }

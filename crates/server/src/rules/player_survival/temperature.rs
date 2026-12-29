@@ -1,4 +1,4 @@
-use domain::blocks::{FURNACE, LIGHT_BLOCK, TORCH_STANDING, TORCH_WALL_NEG_Z};
+use domain::blocks::{BlockId, block_id};
 use domain::items::{ARMOR_SLOTS, armor_slot_for_item};
 use domain::survival::{FREEZE_DAMAGE_INTERVAL_TICKS, FREEZING_TEMPERATURE_C, MAX_FREEZE_TICKS};
 use domain::{BlockPos, Dimension};
@@ -23,10 +23,10 @@ const MIN_TEMPERATURE_C: i8 = -40;
 const MAX_TEMPERATURE_C: i8 = 45;
 
 pub fn block_heat_bonus_c(block: u16) -> i8 {
-    match block {
-        FURNACE => FURNACE_HEAT_BONUS_C,
-        TORCH_STANDING..=TORCH_WALL_NEG_Z => TORCH_HEAT_BONUS_C,
-        LIGHT_BLOCK => LIGHT_BLOCK_HEAT_BONUS_C,
+    match block_id(block) {
+        Some(BlockId::Furnace) => FURNACE_HEAT_BONUS_C,
+        Some(BlockId::Torch) => TORCH_HEAT_BONUS_C,
+        Some(BlockId::LightBlock) => LIGHT_BLOCK_HEAT_BONUS_C,
         _ => 0,
     }
 }
@@ -135,7 +135,9 @@ mod tests {
     use crate::core::state::{AuthorityState, TickContext};
     use crate::rules::environment::ambient_temperature;
     use crate::rules::player_survival;
-    use domain::blocks::{STONE, TORCH_WALL_POS_X};
+    use domain::blocks::{
+        FURNACE, LIGHT_BLOCK, STONE, TORCH_STANDING, TORCH_WALL_NEG_Z, TORCH_WALL_POS_X,
+    };
     use domain::items::{
         ITEM_IRON_BOOTS, ITEM_IRON_CHESTPLATE, ITEM_IRON_HELMET, ITEM_IRON_LEGGINGS,
     };
@@ -383,11 +385,27 @@ mod tests {
     }
 
     #[test]
+    fn rain_cools_overworld_but_not_depths() {
+        let clear = env_at(0, 0);
+        let mut rain = clear.clone();
+        rain.weather = Weather::Rain;
+        let clear_temp = ambient_temperature(&clear, Dimension::OVERWORLD, 64.0);
+        let rain_overworld = ambient_temperature(&rain, Dimension::OVERWORLD, 64.0);
+        let clear_depths = ambient_temperature(&clear, Dimension::DEPTHS, 64.0);
+        let rain_depths = ambient_temperature(&rain, Dimension::DEPTHS, 64.0);
+        assert_eq!(
+            (rain_overworld, clear_depths, rain_depths),
+            (clear_temp - 4, clear_temp, clear_temp)
+        );
+    }
+
+    #[test]
     fn survival_tick_freezes_damages_protects_with_heat_or_armor_and_resets_on_death() {
         let winter = env_at(216_000, 0);
         let alpine = env_at(0, 0);
-        assert_eq!(ambient_temperature(&winter, 64.0), -13);
-        assert_eq!(ambient_temperature(&alpine, 84.0), -19);
+        let winter_c = ambient_temperature(&winter, Dimension::OVERWORLD, 64.0);
+        let alpine_c = ambient_temperature(&alpine, Dimension::OVERWORLD, 84.0);
+        assert_eq!((winter_c, alpine_c), (-13, -19));
 
         let mut state = authority();
         for _ in 0..40 {

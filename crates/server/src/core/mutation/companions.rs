@@ -107,9 +107,17 @@ fn resolve_companion_mine_inner(
         && spec.drops_without_silk_touch
         && let Some(item) = block_drop(observed.block).standard_item()
     {
-        stacks.push(output_stack(item, 1));
+        let seed = view.environment().ok_or(RuleReject::StaleObservation)?.seed;
+        let count = ore_or_single_drop_count(
+            observed.block,
+            seed,
+            view.tick(),
+            u32::from(basis.dimension.get()),
+            observed.pos,
+        );
+        stacks.push(output_stack(item, count));
     }
-    if observed.block == CHEST_BLOCK || observed.block == FURNACE_BLOCK {
+    if is_chest(observed.block) || is_furnace(observed.block) {
         let record = capture_container(
             view,
             basis.dimension,

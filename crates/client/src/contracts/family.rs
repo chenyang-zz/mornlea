@@ -100,7 +100,7 @@ impl RecordHeader {
     }
 }
 
-static BLOCK_DISPLAY_NAMES: [&str; 90] = [
+static BLOCK_DISPLAY_NAMES: [&str; 105] = [
     "空气",
     "屏障",
     "石头",
@@ -191,16 +191,97 @@ static BLOCK_DISPLAY_NAMES: [&str; 90] = [
     "雪层3档",
     "雪层4档",
     "橡树树苗",
+    "岩浆源",
+    "深板岩",
+    "深板岩圆石",
+    "铜矿石",
+    "金矿石",
+    "红石矿石",
+    "青金石矿石",
+    "钻石矿石",
+    "深层煤矿石",
+    "深层铁矿石",
+    "深层铜矿石",
+    "深层金矿石",
+    "深层红石矿石",
+    "深层青金石矿石",
+    "深层钻石矿石",
 ];
 
 /// The registered display label of one block id, or `None` when the id is
 /// outside the registry. Unregistered ids have no label: the caller renders
 /// no invented text for them.
 pub fn registered_label(block: u16) -> Option<&'static str> {
-    if !domain::registered_block(block) {
-        return None;
+    if let Some(&label) = BLOCK_DISPLAY_NAMES.get(block as usize) {
+        return Some(label);
     }
-    Some(BLOCK_DISPLAY_NAMES[block as usize])
+    let state = domain::blocks::state_of(block)?;
+    use domain::blocks::BlockId;
+    Some(match state.block() {
+        BlockId::OakLog => "橡木原木",
+        BlockId::Furnace => {
+            if state.lit() == Some(true) {
+                "燃烧中的熔炉"
+            } else {
+                "熔炉"
+            }
+        }
+        BlockId::Chest => "箱子",
+        BlockId::Leaves => "树叶",
+        BlockId::Door => {
+            if state.door_half() == Some(domain::blocks::DoorHalf::Upper) {
+                "木门上半"
+            } else {
+                "木门下半"
+            }
+        }
+        BlockId::BirchLog => "白桦原木",
+        BlockId::SpruceLog => "云杉原木",
+        BlockId::JungleLog => "丛林原木",
+        BlockId::AcaciaLog => "金合欢原木",
+        BlockId::BirchPlanks => "白桦木板",
+        BlockId::SprucePlanks => "云杉木板",
+        BlockId::JunglePlanks => "丛林木板",
+        BlockId::AcaciaPlanks => "金合欢木板",
+        BlockId::BirchLeaves => "白桦树叶",
+        BlockId::SpruceLeaves => "云杉树叶",
+        BlockId::JungleLeaves => "丛林树叶",
+        BlockId::AcaciaLeaves => "金合欢树叶",
+        BlockId::BirchSapling => "白桦树苗",
+        BlockId::SpruceSapling => "云杉树苗",
+        BlockId::JungleSapling => "丛林树苗",
+        BlockId::AcaciaSapling => "金合欢树苗",
+        BlockId::Dandelion => "蒲公英",
+        BlockId::Poppy => "虞美人",
+        BlockId::BlueOrchid => "兰花",
+        BlockId::Allium => "绒球葱",
+        BlockId::AzureBluet => "蓝花美耳草",
+        BlockId::OxeyeDaisy => "滨菊",
+        BlockId::Cornflower => "矢车菊",
+        BlockId::LilyOfTheValley => "铃兰",
+        BlockId::Fern => "蕨",
+        BlockId::TallGrass => "高草丛",
+        BlockId::LargeFern => "大型蕨",
+        BlockId::SugarCane => "甘蔗",
+        BlockId::Cactus => "仙人掌",
+        BlockId::BrownMushroom => "棕色蘑菇",
+        BlockId::RedMushroom => "红色蘑菇",
+        BlockId::Pumpkin => "南瓜",
+        BlockId::Melon => "西瓜",
+        BlockId::OakStairs => "橡木楼梯",
+        BlockId::CobblestoneStairs => "圆石楼梯",
+        BlockId::OakSlab => "橡木台阶",
+        BlockId::CobblestoneSlab => "圆石台阶",
+        BlockId::OakFence => "橡木栅栏",
+        BlockId::OakFenceGate => "橡木栅栏门",
+        BlockId::OakTrapdoor => "橡木活板门",
+        BlockId::Ladder => "梯子",
+        BlockId::CobblestoneWall => "圆石墙",
+        BlockId::GlassPane => "玻璃板",
+        BlockId::IronBars => "铁栏杆",
+        BlockId::WhiteCarpet => "白色地毯",
+        _ => return None,
+    })
 }
 
 /// The registered display label as a checked `Target` bounded text, the form

@@ -40,7 +40,7 @@ impl Drop for Root {
 
 fn metadata(seed: i64) -> Metadata {
     Metadata {
-        seed,
+        generation: domain::WorldGenSettings::with_defaults(seed),
         spawn_dimension: 0,
         spawn_anchor: MetadataChunkPos { x: 0, z: 0 },
         world_time_ticks: 0,
@@ -95,6 +95,7 @@ fn chunk_snapshot() -> OwnedSnapshot {
                     };
                     24
                 ],
+                biomes: storage::uniform_biome_sections(0),
                 drops: vec![DropSlot::default(); 32],
                 furnaces: vec![FurnaceSlot::default(); 32],
                 chests: vec![ChestSlot::default(); 16],
@@ -378,7 +379,7 @@ fn real_save_restart_round_trip_through_store() {
 
     let mut reopened = DiskStore::open(&root.0, options(99)).unwrap();
     assert_eq!(
-        reopened.metadata().seed,
+        reopened.metadata().generation.seed,
         13,
         "existing seed wins over create"
     );

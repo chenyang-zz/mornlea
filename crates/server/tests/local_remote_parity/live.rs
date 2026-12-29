@@ -51,7 +51,7 @@ fn player(tag: u8) -> PlayerId {
 }
 fn metadata() -> Metadata {
     Metadata {
-        seed: -57,
+        generation: domain::WorldGenSettings::with_defaults(-57),
         spawn_dimension: 0,
         spawn_anchor: MetadataChunkPos { x: 0, z: 0 },
         world_time_ticks: 1200,
@@ -648,7 +648,10 @@ fn real_transcript(kind: TransportKind) -> Transcript {
         );
         assert_eq!(
             success,
-            ServerPacket::LoginSuccess(LoginSuccess::new(player(tag), metadata().seed as u64))
+            ServerPacket::LoginSuccess(LoginSuccess::new(
+                player(tag),
+                metadata().generation.seed as u64
+            ))
         );
         assert_eq!(
             state.session(session).unwrap().phase,

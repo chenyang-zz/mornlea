@@ -105,6 +105,9 @@ pub fn step_mob_world<W: MovementWorld>(
                 gravity_tick,
                 edge_backoff: false,
                 fall_distance: 0.0,
+                on_climbable: false,
+                jump: false,
+                sneak_key: false,
             },
         )?
     };

@@ -79,7 +79,10 @@ pub(crate) trait RenderBackend {
 
     fn set_atmosphere(&self, atmosphere: SkyAtmosphere) {
         self.set_daylight(atmosphere.daylight);
+        self.set_sky_light_floor(atmosphere.sky_light_floor);
     }
+
+    fn set_sky_light_floor(&self, _sky_light_floor: f32) {}
 
     fn upsert_far_tile(&self, _key: FarTileKey, _origin: [f32; 3], _quads: &[FarQuad]) {}
 

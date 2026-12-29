@@ -490,3 +490,219 @@ fn companion_placement_rejects_body_overlap_and_non_plan_blocks() {
         );
     }
 }
+
+#[test]
+fn deepslate_and_full_ore_tier_harvest_gating_and_multi_drop_yields() {
+    use domain::blocks::{
+        COBBLED_DEEPSLATE, COPPER_ORE, DEEPSLATE, DEEPSLATE_COAL_ORE, DEEPSLATE_COPPER_ORE,
+        DEEPSLATE_DIAMOND_ORE, DEEPSLATE_GOLD_ORE, DEEPSLATE_IRON_ORE, DEEPSLATE_LAPIS_ORE,
+        DEEPSLATE_REDSTONE_ORE, DIAMOND_ORE, GOLD_ORE, LAPIS_ORE, REDSTONE_ORE,
+    };
+
+    let target = BlockPos::new(0, 65, 1);
+    let key = ChunkKey {
+        dimension: Dimension::OVERWORLD,
+        pos: ChunkPos::new(0, 0),
+    };
+    let cases = [
+        (DEEPSLATE, ItemStack::default(), None, 0u8..=0u8),
+        (
+            DEEPSLATE,
+            stack(ITEM_STONE_PICKAXE, 1, 100),
+            Some(ITEM_COBBLED_DEEPSLATE),
+            1..=1,
+        ),
+        (
+            COBBLED_DEEPSLATE,
+            stack(ITEM_STONE_PICKAXE, 1, 100),
+            Some(ITEM_COBBLED_DEEPSLATE),
+            1..=1,
+        ),
+        (
+            COPPER_ORE,
+            stack(ITEM_STONE_PICKAXE, 1, 100),
+            Some(ITEM_RAW_COPPER),
+            2..=5,
+        ),
+        (
+            DEEPSLATE_COPPER_ORE,
+            stack(ITEM_STONE_PICKAXE, 1, 100),
+            Some(ITEM_RAW_COPPER),
+            2..=5,
+        ),
+        (
+            LAPIS_ORE,
+            stack(ITEM_STONE_PICKAXE, 1, 100),
+            Some(ITEM_LAPIS_LAZULI),
+            4..=9,
+        ),
+        (
+            DEEPSLATE_LAPIS_ORE,
+            stack(ITEM_STONE_PICKAXE, 1, 100),
+            Some(ITEM_LAPIS_LAZULI),
+            4..=9,
+        ),
+        (
+            DEEPSLATE_COAL_ORE,
+            stack(ITEM_STONE_PICKAXE, 1, 100),
+            Some(ITEM_COAL),
+            1..=1,
+        ),
+        (
+            DEEPSLATE_IRON_ORE,
+            stack(ITEM_STONE_PICKAXE, 1, 100),
+            Some(ITEM_RAW_IRON),
+            1..=1,
+        ),
+        (GOLD_ORE, stack(ITEM_STONE_PICKAXE, 1, 100), None, 0..=0),
+        (REDSTONE_ORE, stack(ITEM_STONE_PICKAXE, 1, 100), None, 0..=0),
+        (DIAMOND_ORE, stack(ITEM_STONE_PICKAXE, 1, 100), None, 0..=0),
+        (
+            DEEPSLATE_GOLD_ORE,
+            stack(ITEM_STONE_PICKAXE, 1, 100),
+            None,
+            0..=0,
+        ),
+        (
+            DEEPSLATE_REDSTONE_ORE,
+            stack(ITEM_STONE_PICKAXE, 1, 100),
+            None,
+            0..=0,
+        ),
+        (
+            DEEPSLATE_DIAMOND_ORE,
+            stack(ITEM_STONE_PICKAXE, 1, 100),
+            None,
+            0..=0,
+        ),
+        (
+            GOLD_ORE,
+            stack(ITEM_IRON_PICKAXE, 1, 200),
+            Some(ITEM_RAW_GOLD),
+            1..=1,
+        ),
+        (
+            DEEPSLATE_GOLD_ORE,
+            stack(ITEM_IRON_PICKAXE, 1, 200),
+            Some(ITEM_RAW_GOLD),
+            1..=1,
+        ),
+        (
+            REDSTONE_ORE,
+            stack(ITEM_IRON_PICKAXE, 1, 200),
+            Some(ITEM_REDSTONE),
+            4..=5,
+        ),
+        (
+            DEEPSLATE_REDSTONE_ORE,
+            stack(ITEM_IRON_PICKAXE, 1, 200),
+            Some(ITEM_REDSTONE),
+            4..=5,
+        ),
+        (
+            DIAMOND_ORE,
+            stack(ITEM_IRON_PICKAXE, 1, 200),
+            Some(ITEM_DIAMOND),
+            1..=1,
+        ),
+        (
+            DEEPSLATE_DIAMOND_ORE,
+            stack(ITEM_IRON_PICKAXE, 1, 200),
+            Some(ITEM_DIAMOND),
+            1..=1,
+        ),
+    ];
+
+    for (idx, (block, held, expected_drop, count_range)) in cases.into_iter().enumerate() {
+        let mut state = authority();
+        let session = admit(&mut state, (idx as u8) + 60);
+        let mut ctx = TickContext::harness(&mut state, TickBudget::full());
+        let mut inv = InventoryRecord::empty();
+        inv.slots[0] = held;
+        let actor = setup_player(&mut ctx, session, true, inv, &[(target, block)]);
+        for _ in 0..500 {
+            provider::run(&mut ctx, call(actor)).unwrap();
+            if ctx.read().block(Dimension::OVERWORLD, target) == Some(0) {
+                break;
+            }
+        }
+        assert_eq!(
+            ctx.read().block(Dimension::OVERWORLD, target),
+            Some(0),
+            "block {block} held {}",
+            held.item
+        );
+        let read = ctx.read();
+        let drops = read.drops(key);
+        assert_eq!(
+            drops.first().map(|d| d.stack.item),
+            expected_drop,
+            "drop item mismatch for block {block} held {}",
+            held.item
+        );
+        if let Some(drop) = drops.first() {
+            assert!(
+                count_range.contains(&drop.stack.count),
+                "drop count {} outside {count_range:?} for block {block}",
+                drop.stack.count
+            );
+        }
+    }
+
+    for (block, held, expected_item, min_count, max_count) in [
+        (
+            COPPER_ORE,
+            stack(ITEM_STONE_PICKAXE, 1, 100),
+            ITEM_RAW_COPPER,
+            2u8,
+            5u8,
+        ),
+        (
+            DEEPSLATE_REDSTONE_ORE,
+            stack(ITEM_IRON_PICKAXE, 1, 200),
+            ITEM_REDSTONE,
+            4,
+            5,
+        ),
+        (
+            DEEPSLATE_LAPIS_ORE,
+            stack(ITEM_STONE_PICKAXE, 1, 100),
+            ITEM_LAPIS_LAZULI,
+            4,
+            9,
+        ),
+    ] {
+        let mut counts = std::collections::BTreeSet::new();
+        for sample in 0..24u64 {
+            let mut state = authority();
+            let session = admit(&mut state, (sample as u8) + 120);
+            let mut ctx = TickContext::harness(&mut state, TickBudget::full());
+            let mut inv = InventoryRecord::empty();
+            inv.slots[0] = held;
+            let actor = setup_player(&mut ctx, session, true, inv, &[(target, block)]);
+            let mut e = env();
+            e.seed = 100 + sample as i64;
+            e.next_tick = sample * 13 + 1;
+            ctx.stage(RuleEffect::Environment(e)).unwrap();
+            for _ in 0..200 {
+                provider::run(&mut ctx, call(actor)).unwrap();
+                if ctx.read().block(Dimension::OVERWORLD, target) == Some(0) {
+                    break;
+                }
+            }
+            let read = ctx.read();
+            let drop = read.drops(key).first().expect("expected ore drop");
+            assert_eq!(drop.stack.item, expected_item);
+            assert!(
+                (min_count..=max_count).contains(&drop.stack.count),
+                "count {} outside {min_count}..={max_count} for block {block}",
+                drop.stack.count
+            );
+            counts.insert(drop.stack.count);
+        }
+        assert!(
+            counts.len() >= 2,
+            "multi-drop ore {block} should vary across seeds/ticks, got {counts:?}"
+        );
+    }
+}

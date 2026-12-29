@@ -1,7 +1,8 @@
 use engine::native::contracts::{
-    KernelError, MeshModel, MeshRegistry, MeshRegistryEntry, MeshScratch, MeshView,
+    KernelError, MeshModel, MeshOp, MeshQuad, MeshRegistry, MeshRegistryEntry, MeshScratch,
+    MeshView,
 };
-use engine::native::mesh::build_light;
+use engine::native::mesh::{NativeMesh, build_light};
 
 const AIR: u16 = 0;
 const STONE: u16 = 1;
@@ -61,16 +62,21 @@ impl Section {
 }
 
 #[test]
-fn registry_accepts_96_entries_and_rejects_out_of_range_counts() {
-    let entries: Vec<MeshRegistryEntry> = (0..96).map(entry).collect();
-    let words = visibility(96);
-    assert_eq!(words.len(), 192, "96 entries need R*ceil(R/64) words");
+fn registry_accepts_1024_entries_and_rejects_out_of_range_counts() {
+    let entries: Vec<MeshRegistryEntry> = (0..1024).map(entry).collect();
+    let words = visibility(1024);
+    assert_eq!(words.len(), 16384, "1024 entries need R*ceil(R/64) words");
     assert!(MeshRegistry::try_new(&entries, &words, AIR, STONE).is_ok());
-    assert!(MeshRegistry::try_new(&entries[..95], &visibility(95), AIR, STONE).is_ok());
+    assert!(MeshRegistry::try_new(&entries[..512], &visibility(512), AIR, STONE).is_ok());
+    assert!(MeshRegistry::try_new(&entries[..257], &visibility(257), AIR, STONE).is_ok());
 
-    let over: Vec<MeshRegistryEntry> = (0..97).map(entry).collect();
+    let words_161 = visibility(161);
+    assert_eq!(words_161.len(), 483, "161 entries need 161*3 words");
+    assert!(MeshRegistry::try_new(&entries[..161], &words_161, AIR, STONE).is_ok());
+
+    let over: Vec<MeshRegistryEntry> = (0..1025).map(entry).collect();
     assert_eq!(
-        MeshRegistry::try_new(&over, &visibility(97), AIR, STONE).unwrap_err(),
+        MeshRegistry::try_new(&over, &visibility(1025), AIR, STONE).unwrap_err(),
         KernelError::InvalidRegistry,
     );
 
@@ -85,7 +91,7 @@ fn registry_accepts_96_entries_and_rejects_out_of_range_counts() {
     );
 
     assert_eq!(
-        MeshRegistry::try_new(&entries, &words[..191], AIR, STONE).unwrap_err(),
+        MeshRegistry::try_new(&entries, &words[..16383], AIR, STONE).unwrap_err(),
         KernelError::InvalidRegistry,
     );
     let mut extra = words.clone();
@@ -93,6 +99,60 @@ fn registry_accepts_96_entries_and_rejects_out_of_range_counts() {
     assert_eq!(
         MeshRegistry::try_new(&entries, &extra, AIR, STONE).unwrap_err(),
         KernelError::InvalidRegistry,
+    );
+}
+
+#[test]
+fn native_mesh_handles_128_entry_registry_and_unknown_blocks_without_aliasing_row_zero() {
+    const SOLID_ZERO: u16 = 0;
+    const AIR_ONE: u16 = 1;
+    const BARRIER_TWO: u16 = 2;
+    const TOP_OPAQUE: u16 = 127;
+
+    let mut entries: Vec<MeshRegistryEntry> = (0..128u16)
+        .map(|id| MeshRegistryEntry {
+            id,
+            opaque: id == SOLID_ZERO || id == BARRIER_TWO || id == TOP_OPAQUE,
+            emission: 0,
+            material: [id; 6],
+            fluid_height: 0,
+            light_attenuation: 0,
+            block_top_raw: 0,
+            model: MeshModel::Default,
+        })
+        .collect();
+    entries[usize::from(AIR_ONE)].opaque = false;
+
+    let mut words = visibility(128);
+    let set_vis = |words: &mut [u64], row: usize, col: usize| {
+        words[row * 2 + (col / 64)] |= 1_u64 << (col % 64);
+    };
+    set_vis(&mut words, usize::from(SOLID_ZERO), usize::from(AIR_ONE));
+    set_vis(&mut words, usize::from(TOP_OPAQUE), usize::from(AIR_ONE));
+
+    let registry = MeshRegistry::try_new(&entries, &words, AIR_ONE, BARRIER_TWO).unwrap();
+
+    let mut section = Section {
+        blocks: Box::new([AIR_ONE; BLOCKS]),
+        heights_present: Box::new([false; 9]),
+        heights: Box::new([[0; 256]; 9]),
+    };
+    section.blocks[cell(2, 2, 2)] = UNKNOWN;
+    section.blocks[cell(8, 8, 8)] = TOP_OPAQUE;
+    section.blocks[cell(9, 8, 8)] = UNKNOWN;
+
+    let mut scratch = MeshScratch::try_new().unwrap();
+    let mut dst = vec![MeshQuad::default(); 64];
+    let count = NativeMesh
+        .mesh(&section.view(&registry), &mut scratch, &mut dst)
+        .expect("128-entry registry with unknown blocks must mesh cleanly");
+    assert_eq!(
+        count, 5,
+        "unknown block must emit no faces and hide the adjacent TOP_OPAQUE face, leaving 5 faces"
+    );
+    assert!(
+        dst[..count].iter().all(|q| q.material() == TOP_OPAQUE),
+        "unknown block must never alias solid row 0"
     );
 }
 

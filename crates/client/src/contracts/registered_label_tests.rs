@@ -1,9 +1,16 @@
 use super::{ClientError, registered_label, registered_label_text};
 use crate::presentation::{BoundedText, TextKind};
+use domain::blocks::{
+    ACACIA_LOG, ALLIUM, AZURE_BLUET, Axis, BIRCH_LEAVES, BIRCH_PLANKS, BIRCH_SAPLING, BLOCK_ID_MAX,
+    BLUE_ORCHID, BROWN_MUSHROOM, BlockState, CACTUS, CORNFLOWER, ChestType, DANDELION, DoorHalf,
+    DoorHinge, FERN, HorizontalFacing, JUNGLE_LEAVES, JUNGLE_LOG, LARGE_FERN_LOWER,
+    LARGE_FERN_UPPER, LILY_OF_THE_VALLEY, MELON, OXEYE_DAISY, POPPY, PUMPKIN, RED_MUSHROOM,
+    SPRUCE_LOG, SPRUCE_PLANKS, SUGAR_CANE, TALL_GRASS_LOWER, TALL_GRASS_UPPER, WoodSpecies,
+};
 
 #[test]
-fn registered_label_matches_go_table() {
-    let expected: [(u16, &str); 10] = [
+fn registered_label_matches_legacy_and_extended_block_states() {
+    let expected: [(u16, &str); 46] = [
         (0, "空气"),
         (2, "石头"),
         (4, "草方块"),
@@ -14,20 +21,101 @@ fn registered_label_matches_go_table() {
         (62, "木门下半_南关"),
         (76, "床尾_南"),
         (89, "橡树树苗"),
+        (90, "岩浆源"),
+        (91, "深板岩"),
+        (93, "铜矿石"),
+        (97, "钻石矿石"),
+        (104, "深层钻石矿石"),
+        (BlockState::oak_log(Axis::X).id(), "橡木原木"),
+        (
+            BlockState::furnace(HorizontalFacing::South, false).id(),
+            "熔炉",
+        ),
+        (
+            BlockState::furnace(HorizontalFacing::South, true).id(),
+            "燃烧中的熔炉",
+        ),
+        (
+            BlockState::chest(HorizontalFacing::East, ChestType::Left).id(),
+            "箱子",
+        ),
+        (BlockState::leaves(7, true).unwrap().id(), "树叶"),
+        (
+            BlockState::door(
+                HorizontalFacing::West,
+                DoorHalf::Lower,
+                DoorHinge::Right,
+                true,
+            )
+            .id(),
+            "木门下半",
+        ),
+        (
+            BlockState::door(
+                HorizontalFacing::West,
+                DoorHalf::Upper,
+                DoorHinge::Right,
+                true,
+            )
+            .id(),
+            "木门上半",
+        ),
+        (
+            BlockState::wood_log(WoodSpecies::Birch, Axis::Z).id(),
+            "白桦原木",
+        ),
+        (SPRUCE_LOG, "云杉原木"),
+        (JUNGLE_LOG, "丛林原木"),
+        (ACACIA_LOG, "金合欢原木"),
+        (BIRCH_PLANKS, "白桦木板"),
+        (SPRUCE_PLANKS, "云杉木板"),
+        (BIRCH_LEAVES, "白桦树叶"),
+        (JUNGLE_LEAVES, "丛林树叶"),
+        (BIRCH_SAPLING, "白桦树苗"),
+        (DANDELION, "蒲公英"),
+        (POPPY, "虞美人"),
+        (BLUE_ORCHID, "兰花"),
+        (ALLIUM, "绒球葱"),
+        (AZURE_BLUET, "蓝花美耳草"),
+        (OXEYE_DAISY, "滨菊"),
+        (CORNFLOWER, "矢车菊"),
+        (LILY_OF_THE_VALLEY, "铃兰"),
+        (FERN, "蕨"),
+        (TALL_GRASS_LOWER, "高草丛"),
+        (TALL_GRASS_UPPER, "高草丛"),
+        (LARGE_FERN_LOWER, "大型蕨"),
+        (LARGE_FERN_UPPER, "大型蕨"),
+        (SUGAR_CANE, "甘蔗"),
+        (CACTUS, "仙人掌"),
     ];
     for (id, label) in expected {
         assert_eq!(registered_label(id), Some(label), "id {id} label");
     }
-    assert!(registered_label(88).is_some());
-    assert_eq!(registered_label(89), Some("橡树树苗"));
+    for (id, label) in [
+        (BROWN_MUSHROOM, "棕色蘑菇"),
+        (RED_MUSHROOM, "红色蘑菇"),
+        (PUMPKIN, "南瓜"),
+        (MELON, "西瓜"),
+    ] {
+        assert_eq!(registered_label(id), Some(label), "id {id} label");
+    }
+    for id in 0..BLOCK_ID_MAX {
+        let label = registered_label(id).expect("registered block label");
+        assert!(label.len() <= 64, "id {id} label exceeds 64 bytes");
+        let checked = registered_label_text(id)
+            .expect("registered id checks")
+            .expect("label");
+        assert_eq!(checked.as_str(), label, "id {id}");
+        assert_eq!(checked.kind(), &TextKind::Target);
+    }
 }
 
 #[test]
 fn registered_label_unknown_ids_are_absent() {
-    assert_eq!(registered_label(90), None);
-    assert_eq!(registered_label(91), None);
+    assert_eq!(registered_label(BLOCK_ID_MAX), None);
+    assert_eq!(registered_label(BLOCK_ID_MAX + 1), None);
     assert_eq!(registered_label(u16::MAX), None);
-    assert_eq!(registered_label_text(90), Ok(None));
+    assert_eq!(registered_label_text(BLOCK_ID_MAX), Ok(None));
     assert_eq!(registered_label_text(u16::MAX), Ok(None));
     let checked = registered_label_text(2)
         .expect("registered id checks")

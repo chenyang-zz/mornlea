@@ -127,6 +127,7 @@ fn flat_chunk_with_blocks(blocks: &[(BlockPos, u16)]) -> storage::Chunk {
         .collect();
     storage::Chunk {
         sections,
+        biomes: storage::uniform_biome_sections(0),
         drops: vec![Default::default(); 32],
         furnaces: vec![Default::default(); 32],
         chests: vec![Default::default(); 16],
@@ -196,7 +197,7 @@ fn persisted_source_authority() -> AuthorityState {
     let mut state = AuthorityState::try_new_with_metadata(
         ServerLimits::try_new(8, 4096, 512, 64, 64, 1_048_576).unwrap(),
         storage::Metadata {
-            seed: 42,
+            generation: domain::WorldGenSettings::with_defaults(42),
             spawn_dimension: i32::from(Dimension::OVERWORLD.get()),
             spawn_anchor: storage::MetadataChunkPos { x: 0, z: 0 },
             world_time_ticks: 0,
@@ -425,7 +426,67 @@ fn parser_validates_all_slash_commands_and_rejects_invalid_boundaries() {
             }))
         );
     }
-    for (name, item, count) in [("flint", ITEM_FLINT, 8), ("feather", ITEM_FEATHER, 4)] {
+    for (name, item, count) in [
+        ("flint", ITEM_FLINT, 8),
+        ("feather", ITEM_FEATHER, 4),
+        ("deepslate", domain::items::ITEM_DEEPSLATE, 16),
+        (
+            "cobbled_deepslate",
+            domain::items::ITEM_COBBLED_DEEPSLATE,
+            8,
+        ),
+        ("raw_copper", domain::items::ITEM_RAW_COPPER, 3),
+        ("copper_ingot", domain::items::ITEM_COPPER_INGOT, 5),
+        ("raw_gold", domain::items::ITEM_RAW_GOLD, 2),
+        ("gold_ingot", domain::items::ITEM_GOLD_INGOT, 4),
+        ("redstone", domain::items::ITEM_REDSTONE, 12),
+        ("lapis_lazuli", domain::items::ITEM_LAPIS_LAZULI, 6),
+        ("diamond", domain::items::ITEM_DIAMOND, 4),
+        ("birch_log", ITEM_BIRCH_LOG, 4),
+        ("spruce_log", ITEM_SPRUCE_LOG, 4),
+        ("jungle_log", ITEM_JUNGLE_LOG, 4),
+        ("acacia_log", ITEM_ACACIA_LOG, 4),
+        ("birch_planks", ITEM_BIRCH_PLANKS, 8),
+        ("spruce_planks", ITEM_SPRUCE_PLANKS, 8),
+        ("jungle_planks", ITEM_JUNGLE_PLANKS, 8),
+        ("acacia_planks", ITEM_ACACIA_PLANKS, 8),
+        ("birch_leaves", ITEM_BIRCH_LEAVES, 8),
+        ("spruce_leaves", ITEM_SPRUCE_LEAVES, 8),
+        ("jungle_leaves", ITEM_JUNGLE_LEAVES, 8),
+        ("acacia_leaves", ITEM_ACACIA_LEAVES, 8),
+        ("birch_sapling", ITEM_BIRCH_SAPLING, 4),
+        ("spruce_sapling", ITEM_SPRUCE_SAPLING, 4),
+        ("jungle_sapling", ITEM_JUNGLE_SAPLING, 4),
+        ("acacia_sapling", ITEM_ACACIA_SAPLING, 4),
+        ("dandelion", ITEM_DANDELION, 2),
+        ("poppy", ITEM_POPPY, 2),
+        ("blue_orchid", ITEM_BLUE_ORCHID, 2),
+        ("allium", ITEM_ALLIUM, 2),
+        ("azure_bluet", ITEM_AZURE_BLUET, 2),
+        ("oxeye_daisy", ITEM_OXEYE_DAISY, 2),
+        ("cornflower", ITEM_CORNFLOWER, 2),
+        ("lily_of_the_valley", ITEM_LILY_OF_THE_VALLEY, 2),
+        ("fern", ITEM_FERN, 2),
+        ("sugar_cane", ITEM_SUGAR_CANE, 4),
+        ("cactus", ITEM_CACTUS, 4),
+        ("brown_mushroom", ITEM_BROWN_MUSHROOM, 2),
+        ("red_mushroom", ITEM_RED_MUSHROOM, 2),
+        ("pumpkin", ITEM_PUMPKIN, 2),
+        ("melon", ITEM_MELON, 2),
+        ("melon_slice", ITEM_MELON_SLICE, 9),
+        ("oak_stairs", ITEM_OAK_STAIRS, 4),
+        ("cobblestone_stairs", ITEM_COBBLESTONE_STAIRS, 4),
+        ("oak_slab", ITEM_OAK_SLAB, 6),
+        ("cobblestone_slab", ITEM_COBBLESTONE_SLAB, 6),
+        ("oak_fence", ITEM_OAK_FENCE, 3),
+        ("oak_fence_gate", ITEM_OAK_FENCE_GATE, 1),
+        ("oak_trapdoor", ITEM_OAK_TRAPDOOR, 2),
+        ("ladder", ITEM_LADDER, 3),
+        ("cobblestone_wall", ITEM_COBBLESTONE_WALL, 6),
+        ("glass_pane", ITEM_GLASS_PANE, 16),
+        ("iron_bars", ITEM_IRON_BARS, 16),
+        ("white_carpet", ITEM_WHITE_CARPET, 3),
+    ] {
         assert_eq!(
             parse_slash_command(&format!("/give {name} {count}")),
             Ok(SlashCommand::Give(ItemStack {
@@ -469,7 +530,7 @@ fn parser_validates_all_slash_commands_and_rejects_invalid_boundaries() {
         "/dimension minecraft:depths",
         "/dimension depths extra",
         "/give 0 1",
-        "/give 74 1",
+        "/give 127 1",
         "/give nonexistent 1",
         "/give stone 0",
         "/give stone 65",
@@ -1067,7 +1128,7 @@ fn unloaded_cross_dimension_travel_refuses_non_source_and_activates_source_playe
     let mut state = AuthorityState::try_new_with_metadata(
         ServerLimits::try_new(8, 4096, 512, 64, 64, 1_048_576).unwrap(),
         storage::Metadata {
-            seed: 42,
+            generation: domain::WorldGenSettings::with_defaults(42),
             spawn_dimension: i32::from(Dimension::OVERWORLD.get()),
             spawn_anchor: storage::MetadataChunkPos { x: 0, z: 0 },
             world_time_ticks: 0,
@@ -1707,15 +1768,22 @@ fn real_depths_terrain_travel_lands_in_cavern_and_rejects_roof_tp() {
         .unwrap();
 
     send_chat(&mut state, ada, "/tp depths 8.5 320.0 8.5");
+    send_chat(&mut state, ada, "/tp depths 8.5 130.0 8.5");
     let unloaded_oob = state
         .advance_source_tick(TickBudget::full(), &mut goals)
         .unwrap();
     assert_eq!(
         speech_events(&unloaded_oob.events),
-        vec![(
-            EventRecipient::Session(ada.get()),
-            "Target position is out of bounds.".to_owned(),
-        )]
+        vec![
+            (
+                EventRecipient::Session(ada.get()),
+                "Target position is out of bounds.".to_owned(),
+            ),
+            (
+                EventRecipient::Session(ada.get()),
+                "Target position is out of bounds.".to_owned(),
+            ),
+        ]
     );
 
     send_chat(&mut state, ada, "/dimension depths");
@@ -1734,7 +1802,12 @@ fn real_depths_terrain_travel_lands_in_cavern_and_rejects_roof_tp() {
         dimension: Dimension::DEPTHS,
         pos: ChunkPos::new(0, 0),
     };
-    let mut generator = ChunkGenerator::try_new(42, true).unwrap();
+    let mut generator = ChunkGenerator::try_new(
+        domain::WorldGenSettings::with_defaults(42),
+        domain::ChunkPos::new(0, 0),
+        true,
+    )
+    .unwrap();
     let chunk = generator.generate(depths_key).unwrap();
     let reservation = state
         .reserve_chunk_load(depths_key)

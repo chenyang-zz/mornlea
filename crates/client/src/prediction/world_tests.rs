@@ -34,6 +34,7 @@ fn world(dimension: Dimension, blocks: impl Fn(BlockPos) -> u16) -> WorldConfirm
                         chunk: ChunkPos::new(cx, cz),
                         revision: 1,
                         sections,
+                        biomes: domain::uniform_biome_column(domain::BiomeId::PLAINS),
                     })
                     .unwrap(),
                     &ClientLimits::try_new().unwrap(),
@@ -157,10 +158,19 @@ fn mine(
 
 #[test]
 fn mining_ray_sees_through_the_upper_half_of_an_open_door() {
+    use domain::blocks::{BlockState, DoorHalf, DoorHinge, HorizontalFacing};
+
     let dimension = Dimension::OVERWORLD;
+    let upper_open = BlockState::door(
+        HorizontalFacing::West,
+        DoorHalf::Upper,
+        DoorHinge::Left,
+        true,
+    )
+    .id();
     let world = world(dimension, |p| match (p.x(), p.y(), p.z()) {
         (3, 1, 0) => 65,
-        (3, 2, 0) => 70,
+        (3, 2, 0) => upper_open,
         (5, 2, 0) => 3,
         (_, 0, _) => 1,
         _ => 0,
@@ -392,14 +402,16 @@ fn projection_keeps_the_actual_authority_dimension() {
 
 #[test]
 fn world_ray_targets_interaction_cells_without_collision_boxes() {
-    const WHEAT_STAGE_0: u16 = 37;
-    const WHEAT_STAGE_7: u16 = 44;
-    const DOOR_UPPER: u16 = 70;
-    const TORCH: u16 = 84;
-    const WALL_TORCH: u16 = 89;
+    use domain::blocks::{SAPLING, SHORT_GRASS, TORCH_STANDING, WHEAT_FIRST, WHEAT_MATURE};
     const WHEAT_STAGE_0_AIM_Y: f32 = 2.06;
     const MID_CELL_AIM_Y: f32 = 2.5;
-    for id in [WHEAT_STAGE_0, WHEAT_STAGE_7, DOOR_UPPER, TORCH, WALL_TORCH] {
+    for id in [
+        WHEAT_FIRST,
+        WHEAT_MATURE,
+        TORCH_STANDING,
+        SHORT_GRASS,
+        SAPLING,
+    ] {
         let world = world(Dimension::OVERWORLD, |p| {
             if p == BlockPos::new(6, 2, 5) { id } else { 0 }
         });
@@ -426,7 +438,7 @@ fn world_ray_targets_interaction_cells_without_collision_boxes() {
             [0.0; 3],
             true,
         );
-        let expected = if id == WHEAT_STAGE_0 {
+        let expected = if id == WHEAT_FIRST {
             None
         } else {
             Some(BlockPos::new(6, 2, 5))
@@ -1094,15 +1106,33 @@ fn bow_draw_slowdown_applies_in_prediction_and_journal_replay() {
 }
 
 #[test]
-fn door_upper_blocks_movement_only_above_lower_door() {
-    for (lower_id, expect_blocked) in [(64, true), (2, false)] {
+fn door_upper_collision_follows_its_own_block_state() {
+    use domain::blocks::{BlockState, DOOR_UPPER, DoorHalf, DoorHinge, HorizontalFacing};
+
+    let west_closed_upper = BlockState::door(
+        HorizontalFacing::West,
+        DoorHalf::Upper,
+        DoorHinge::Left,
+        false,
+    )
+    .id();
+    let west_open_upper = BlockState::door(
+        HorizontalFacing::West,
+        DoorHalf::Upper,
+        DoorHinge::Left,
+        true,
+    )
+    .id();
+    for (upper_id, expect_blocked) in [
+        (west_closed_upper, true),
+        (west_open_upper, false),
+        (DOOR_UPPER, false),
+    ] {
         let world = world(Dimension::OVERWORLD, |pos| {
-            if pos.y() == -1 || pos == BlockPos::new(0, 0, 0) {
+            if pos.y() == -1 || pos == BlockPos::new(0, 0, 0) || pos == BlockPos::new(1, 0, 0) {
                 2
-            } else if pos == BlockPos::new(1, 0, 0) {
-                lower_id
             } else if pos == BlockPos::new(1, 1, 0) {
-                70
+                upper_id
             } else {
                 0
             }
@@ -1131,12 +1161,12 @@ fn door_upper_blocks_movement_only_above_lower_door() {
         if expect_blocked {
             assert!(
                 projected[0] < 0.71,
-                "lower {lower_id} should block upper door panel, got {projected:?}"
+                "upper {upper_id} should block movement along +X, got {projected:?}"
             );
         } else {
             assert!(
                 projected[0] > 0.75,
-                "orphaned upper door should not block movement, got {projected:?}"
+                "upper {upper_id} should not block movement at z=0.5, got {projected:?}"
             );
         }
     }

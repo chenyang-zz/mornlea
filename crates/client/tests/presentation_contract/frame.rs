@@ -265,6 +265,7 @@ fn walking_world() -> client::session::WorldConfirmed {
                         chunk: domain::ChunkPos::new(cx, cz),
                         revision: 1,
                         sections,
+                        biomes: domain::uniform_biome_column(domain::BiomeId::PLAINS),
                     })
                     .unwrap(),
                     &limits(),

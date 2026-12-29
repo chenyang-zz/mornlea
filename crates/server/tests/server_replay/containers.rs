@@ -222,6 +222,7 @@ fn install_container(context: &mut TickContext<'_>, record: ContainerRecord) {
             };
             24
         ],
+        biomes: storage::uniform_biome_sections(0),
         drops: vec![Default::default(); 32],
         furnaces: vec![Default::default(); 32],
         chests: vec![Default::default(); 16],
@@ -407,6 +408,7 @@ fn air_chunk(context: &mut TickContext<'_>, key: ChunkKey) {
             };
             24
         ],
+        biomes: storage::uniform_biome_sections(0),
         drops: vec![Default::default(); 32],
         furnaces: vec![Default::default(); 32],
         chests: vec![Default::default(); 16],
@@ -501,6 +503,7 @@ fn ready_open_binds_exact_slot_before_first_move() {
             };
             24
         ],
+        biomes: storage::uniform_biome_sections(0),
         drops: vec![Default::default(); 32],
         furnaces: vec![Default::default(); 32],
         chests: vec![Default::default(); 16],
@@ -1207,6 +1210,7 @@ fn exhausted_chunk_revision_cannot_debit_container_transfer() {
             };
             24
         ],
+        biomes: storage::uniform_biome_sections(0),
         drops: vec![Default::default(); 32],
         furnaces: vec![Default::default(); 32],
         chests: vec![Default::default(); 16],
@@ -1421,7 +1425,14 @@ fn ready_container_ray_passes_fluids_and_open_door_halves() {
     use server::core::world::ReadyChunk;
     use storage::{ChestSlot, Chunk, ContainerSnapshot, StorageKind};
 
-    for obstruction in [27, 28, 34, 63, 70, 62] {
+    let open_door_upper = domain::BlockState::door(
+        domain::HorizontalFacing::South,
+        domain::DoorHalf::Upper,
+        domain::DoorHinge::Left,
+        true,
+    )
+    .id();
+    for obstruction in [27, 28, 34, 63, open_door_upper, 62] {
         let session = player_session(96, "ray-target");
         let target = BlockPos::new(0, 65, -3);
         let key = overworld_key(target);
@@ -1446,6 +1457,7 @@ fn ready_container_ray_passes_fluids_and_open_door_halves() {
                 };
                 24
             ],
+            biomes: storage::uniform_biome_sections(0),
             drops: vec![Default::default(); 32],
             furnaces: vec![Default::default(); 32],
             chests: vec![Default::default(); 16],

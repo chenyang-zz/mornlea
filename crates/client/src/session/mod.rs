@@ -398,6 +398,7 @@ mod tests {
                         chunk: ChunkPos::new(cx, 0),
                         revision: 1,
                         sections,
+                        biomes: domain::uniform_biome_column(domain::BiomeId::PLAINS),
                     })
                     .unwrap(),
                     &limits,

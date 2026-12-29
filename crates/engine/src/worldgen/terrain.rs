@@ -1,10 +1,20 @@
+use super::biomes::{CoreBiome, SurfaceStyle, swamp_blend};
 use super::*;
+
+#[derive(Clone, Copy)]
+enum ColumnSurface {
+    LegacyBase,
+    Overworld(SurfaceStyle),
+    Flat,
+}
 
 pub(crate) struct TerrainColumn<'a> {
     params: &'a WorldgenParams,
     x: i32,
     z: i32,
     pub(crate) height: i32,
+    pub(crate) biome: CoreBiome,
+    surface: ColumnSurface,
     cover: u16,
     clay: Option<bool>,
     gravel: Option<bool>,
@@ -18,26 +28,14 @@ impl WorldgenParams {
     pub(crate) fn column_at(&self, x: i32, z: i32) -> TerrainColumn<'_> {
         let (wx, wz) = (f64::from(x), f64::from(z));
         let m = &self.materials;
-        let (height, cover) = match self.preset {
+        let (height, biome, surface, cover) = match self.preset {
             TerrainPreset::Overworld { .. } => {
                 let surface = climate::surface(self.seed, x, z);
                 let height = self.overworld_height(surface, wx, wz);
-                let coast = surface.continents < -0.11;
-                let steep = surface.erosion < -0.2225;
-                let ridge = surface.ridge.abs();
-                let cover = if height < OVERWORLD_WATER_TOP - SOIL_DEPTH {
-                    m.gravel
-                } else if coast && steep && !(0.4..=0.9333).contains(&ridge) {
-                    m.stone
-                } else if height <= OVERWORLD_WATER_TOP
-                    || coast && !steep && surface.temperature >= -0.45
-                    || surface.temperature >= 0.55 && surface.humidity < 0.3
-                {
-                    m.sand
-                } else {
-                    m.grass
-                };
-                (height, cover)
+                let biome = self.overworld_core_biome_at_block_clamped(x, height, z);
+                let style = biome.rule().surface;
+                let cover = self.overworld_cover(style, surface, height, x, z);
+                (height, biome, ColumnSurface::Overworld(style), cover)
             }
             TerrainPreset::Base => {
                 let n = self.fbm(wx * TERRAIN_SCALE, wz * TERRAIN_SCALE);
@@ -49,18 +47,110 @@ impl WorldgenParams {
                 } else {
                     m.grass
                 };
-                (height, cover)
+                (height, CoreBiome::Plains, ColumnSurface::LegacyBase, cover)
             }
-            TerrainPreset::Depths => (WORLD_MAX_Y - 1, m.bedrock),
+            TerrainPreset::Depths { .. } => (
+                WORLD_MAX_Y - 1,
+                CoreBiome::Plains,
+                ColumnSurface::LegacyBase,
+                m.bedrock,
+            ),
+            TerrainPreset::Flat { .. } => (
+                flat::FLAT_SURFACE_Y,
+                CoreBiome::Plains,
+                ColumnSurface::Flat,
+                m.grass,
+            ),
         };
         TerrainColumn {
             params: self,
             x,
             z,
             height,
+            biome,
+            surface,
             cover,
             clay: None,
             gravel: None,
+        }
+    }
+
+    fn overworld_cover(
+        &self,
+        style: SurfaceStyle,
+        surface: climate::Surface,
+        height: i32,
+        x: i32,
+        z: i32,
+    ) -> u16 {
+        let m = &self.materials;
+        let (wx, wz) = (f64::from(x), f64::from(z));
+        let submerged_bed = || {
+            if height < OVERWORLD_WATER_TOP - SOIL_DEPTH {
+                m.gravel
+            } else {
+                m.sand
+            }
+        };
+        match style {
+            SurfaceStyle::DesertSand | SurfaceStyle::BeachSand => m.sand,
+            SurfaceStyle::OceanBed => submerged_bed(),
+            SurfaceStyle::Mountains => {
+                if height >= 108 {
+                    m.snow
+                } else if height >= 92 || surface.erosion < -0.32 {
+                    let scree = self.noise_at(
+                        f64::from(x.wrapping_add(GRAVEL_NOISE_OFFSET_X)) * GRAVEL_NOISE_SCALE,
+                        f64::from(z.wrapping_add(GRAVEL_NOISE_OFFSET_Z)) * GRAVEL_NOISE_SCALE,
+                    );
+                    if scree > 0.12 { m.gravel } else { m.stone }
+                } else if height <= OVERWORLD_WATER_TOP {
+                    submerged_bed()
+                } else {
+                    m.grass
+                }
+            }
+            SurfaceStyle::SnowyPlains => {
+                if height <= OVERWORLD_WATER_TOP {
+                    submerged_bed()
+                } else if height >= 76 && self.noise_at(wx / 24.0 + 1.3, wz / 24.0 - 0.7) > 0.0 {
+                    m.snow
+                } else {
+                    m.grass
+                }
+            }
+            SurfaceStyle::Taiga => {
+                if height <= OVERWORLD_WATER_TOP {
+                    submerged_bed()
+                } else {
+                    let floor = self.noise_at(wx / 18.0 + 3.1, wz / 18.0 - 2.7);
+                    if floor > 0.34 {
+                        m.gravel
+                    } else if floor < -0.34 {
+                        m.dirt
+                    } else {
+                        m.grass
+                    }
+                }
+            }
+            SurfaceStyle::Swamp => {
+                if height <= OVERWORLD_WATER_TOP {
+                    let clay = self.noise_at(
+                        f64::from(x.wrapping_add(CLAY_NOISE_OFFSET_X)) * CLAY_NOISE_SCALE,
+                        f64::from(z.wrapping_add(CLAY_NOISE_OFFSET_Z)) * CLAY_NOISE_SCALE,
+                    );
+                    if clay > 0.05 { m.clay } else { m.dirt }
+                } else {
+                    m.grass
+                }
+            }
+            SurfaceStyle::Grass => {
+                if height <= OVERWORLD_WATER_TOP {
+                    submerged_bed()
+                } else {
+                    m.grass
+                }
+            }
         }
     }
 
@@ -70,8 +160,16 @@ impl WorldgenParams {
         let relief = (-surface.erosion * 1.5).clamp(0., 1.);
         let detail = self.noise_at(x / 32. + 0.5, z / 32. + 0.25)
             + 0.35 * self.noise_at(x / 11. - 0.25, z / 11. + 0.5);
-        let height = (ground + (3. + 14. * relief) * detail as f32).round() as i32;
-        height.clamp(WORLD_MIN_Y + 1, WORLD_MAX_Y - 1)
+        let base_height = ground + (3. + 14. * relief) * detail as f32;
+        let blend = swamp_blend(surface);
+        let height = if blend > 0.0 {
+            let pool = self.noise_at(x / 20. - 0.3, z / 20. + 0.7) as f32;
+            let swamp_height = (62.3 + 3.6 * pool).clamp(61.0, 65.0);
+            base_height + blend * (swamp_height - base_height)
+        } else {
+            base_height
+        };
+        (height.round() as i32).clamp(WORLD_MIN_Y + 1, WORLD_MAX_Y - 1)
     }
 
     pub(super) fn terrain_layer(&self, y: i32, height: i32) -> u16 {
@@ -93,10 +191,14 @@ impl WorldgenParams {
         if !(WORLD_MIN_Y..WORLD_MAX_Y).contains(&y) {
             return self.materials.air;
         }
-        if self.preset == TerrainPreset::Depths {
-            return self.depths_block_at(x, y, z);
+        match self.preset {
+            TerrainPreset::Depths { .. } => self.depths_block_at(x, y, z),
+            TerrainPreset::Flat { .. } => self.flat_block_at(y),
+            TerrainPreset::Overworld {
+                lava, underground, ..
+            } => self.overworld_terrain_block_at(x, y, z, lava, underground),
+            TerrainPreset::Base => self.column_at(x, z).block_at(y),
         }
-        self.column_at(x, z).block_at(y)
     }
 
     pub(super) fn write_terrain(
@@ -137,6 +239,9 @@ impl WorldgenParams {
     #[inline]
     pub(super) fn stone_at(&self, x: i32, y: i32, z: i32) -> u16 {
         let m = &self.materials;
+        if let TerrainPreset::Overworld { underground, .. } = self.preset {
+            return ores::overworld_rock_at(self.seed, x, y, z, m.stone, underground.deepslate);
+        }
         if y < IRON_MAX_Y && ore_hash(self.seed, x, y, z, IRON_SALT).is_multiple_of(IRON_ODDS) {
             return m.iron_ore;
         }
@@ -154,6 +259,54 @@ impl TerrainColumn<'_> {
     }
 
     #[inline]
+    fn has_clay(&mut self) -> bool {
+        let p = self.params;
+        let x = self.x;
+        let z = self.z;
+        *self.clay.get_or_insert_with(|| {
+            p.noise_at(
+                f64::from(x.wrapping_add(CLAY_NOISE_OFFSET_X)) * CLAY_NOISE_SCALE,
+                f64::from(z.wrapping_add(CLAY_NOISE_OFFSET_Z)) * CLAY_NOISE_SCALE,
+            ) > CLAY_NOISE_THRESHOLD
+        })
+    }
+
+    #[inline]
+    fn has_gravel(&mut self) -> bool {
+        let p = self.params;
+        let x = self.x;
+        let z = self.z;
+        *self.gravel.get_or_insert_with(|| {
+            p.noise_at(
+                f64::from(x.wrapping_add(GRAVEL_NOISE_OFFSET_X)) * GRAVEL_NOISE_SCALE,
+                f64::from(z.wrapping_add(GRAVEL_NOISE_OFFSET_Z)) * GRAVEL_NOISE_SCALE,
+            ) > GRAVEL_NOISE_THRESHOLD
+        })
+    }
+
+    #[inline]
+    fn legacy_base_block_at(&mut self, y: i32, base: u16, depth: i32) -> u16 {
+        let p = self.params;
+        let m = &p.materials;
+        if depth == 0 || (self.cover == m.stone && depth < SOIL_DEPTH) {
+            return self.cover;
+        }
+        if (self.cover == m.sand || self.cover == m.gravel) && depth < SOIL_DEPTH {
+            if depth >= 2 && self.has_clay() {
+                return m.clay;
+            }
+            return self.cover;
+        }
+        if base != m.stone {
+            return base;
+        }
+        if depth <= GRAVEL_MAX_DEPTH && self.has_gravel() {
+            return m.gravel;
+        }
+        p.stone_at(self.x, y, self.z)
+    }
+
+    #[inline]
     pub(super) fn block_at(&mut self, y: i32) -> u16 {
         let p = self.params;
         let m = &p.materials;
@@ -163,33 +316,69 @@ impl TerrainColumn<'_> {
         }
 
         let depth = self.height - y;
-        if depth == 0 || (self.cover == m.stone && depth < SOIL_DEPTH) {
+        let style = match self.surface {
+            ColumnSurface::Flat => return p.flat_block_at(y),
+            ColumnSurface::LegacyBase => return self.legacy_base_block_at(y, base, depth),
+            ColumnSurface::Overworld(style) => style,
+        };
+
+        if depth == 0 {
             return self.cover;
         }
-        if (self.cover == m.sand || self.cover == m.gravel) && depth < SOIL_DEPTH {
-            if depth >= 2
-                && *self.clay.get_or_insert_with(|| {
-                    p.noise_at(
-                        f64::from(self.x.wrapping_add(CLAY_NOISE_OFFSET_X)) * CLAY_NOISE_SCALE,
-                        f64::from(self.z.wrapping_add(CLAY_NOISE_OFFSET_Z)) * CLAY_NOISE_SCALE,
-                    ) > CLAY_NOISE_THRESHOLD
-                })
-            {
-                return m.clay;
-            }
-            return self.cover;
+        if depth < SOIL_DEPTH {
+            return match style {
+                SurfaceStyle::DesertSand => m.sand,
+                SurfaceStyle::BeachSand => {
+                    if depth >= 2 && self.has_clay() {
+                        m.clay
+                    } else {
+                        m.sand
+                    }
+                }
+                SurfaceStyle::OceanBed => {
+                    if self.cover == m.sand && depth >= 2 && self.has_clay() {
+                        m.clay
+                    } else {
+                        self.cover
+                    }
+                }
+                SurfaceStyle::Mountains => {
+                    if self.cover == m.snow || self.cover == m.stone {
+                        m.stone
+                    } else if self.cover == m.gravel {
+                        m.gravel
+                    } else if self.cover == m.sand {
+                        if depth >= 2 && self.has_clay() {
+                            m.clay
+                        } else {
+                            m.sand
+                        }
+                    } else {
+                        m.dirt
+                    }
+                }
+                SurfaceStyle::Swamp => {
+                    if self.cover == m.clay || (depth >= 2 && self.has_clay()) {
+                        m.clay
+                    } else {
+                        m.dirt
+                    }
+                }
+                SurfaceStyle::SnowyPlains | SurfaceStyle::Taiga | SurfaceStyle::Grass => {
+                    if self.height <= OVERWORLD_WATER_TOP {
+                        if self.cover == m.sand && depth >= 2 && self.has_clay() {
+                            m.clay
+                        } else {
+                            self.cover
+                        }
+                    } else {
+                        m.dirt
+                    }
+                }
+            };
         }
-        if base != m.stone {
-            return base;
-        }
-        if depth <= GRAVEL_MAX_DEPTH
-            && *self.gravel.get_or_insert_with(|| {
-                p.noise_at(
-                    f64::from(self.x.wrapping_add(GRAVEL_NOISE_OFFSET_X)) * GRAVEL_NOISE_SCALE,
-                    f64::from(self.z.wrapping_add(GRAVEL_NOISE_OFFSET_Z)) * GRAVEL_NOISE_SCALE,
-                ) > GRAVEL_NOISE_THRESHOLD
-            })
-        {
+
+        if style != SurfaceStyle::DesertSand && depth <= GRAVEL_MAX_DEPTH && self.has_gravel() {
             return m.gravel;
         }
         p.stone_at(self.x, y, self.z)

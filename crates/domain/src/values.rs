@@ -1,25 +1,5 @@
 use crate::identity::DomainError;
 
-/// World dimension (`0` overworld, `1` depths).
-#[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
-pub struct Dimension(u8);
-
-impl Dimension {
-    pub const OVERWORLD: Self = Self(0);
-    pub const DEPTHS: Self = Self(1);
-
-    pub fn new(id: u8) -> Result<Self, DomainError> {
-        match id {
-            0 | 1 => Ok(Self(id)),
-            _ => Err(DomainError::InvalidDimension),
-        }
-    }
-
-    pub fn get(self) -> u8 {
-        self.0
-    }
-}
-
 /// Selected hotbar index in `0..COUNT`.
 #[derive(Clone, Copy, Debug, Eq, Ord, PartialEq, PartialOrd)]
 pub struct HotbarSlot(u8);

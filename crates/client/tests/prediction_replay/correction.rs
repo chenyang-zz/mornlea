@@ -127,6 +127,7 @@ fn world_from_grid(grid: &CollisionGrid<'_>) -> WorldConfirmed {
                     chunk: ChunkPos::new(cx, cz),
                     revision: 1,
                     sections: packed,
+                    biomes: domain::uniform_biome_column(domain::BiomeId::PLAINS),
                 })
                 .unwrap(),
                 &limits(),
@@ -1480,6 +1481,7 @@ fn ray_targets_stop_at_unloaded_cells() {
                 chunk: ChunkPos::new(0, 0),
                 revision: 1,
                 sections,
+                biomes: domain::uniform_biome_column(domain::BiomeId::PLAINS),
             })
             .unwrap(),
             &limits(),

@@ -116,6 +116,7 @@ fn decoded_far_faces_have_outward_godot_cw_winding_and_exact_world_alignment() {
         block_tint_rgb(blocks::GRASS),
         block_tint_rgb(blocks::WATER_SOURCE)
     );
+    assert_eq!(block_tint_rgb(blocks::LAVA_SOURCE), [0.92, 0.36, 0.08]);
     assert_eq!(block_tint_rgb(999), block_tint_rgb(999));
 
     let empty = decode_lod_quads(tile, &[LodQuad::default()]);
@@ -243,4 +244,81 @@ fn far_bookkeeping_extracts_far_records_dedups_versions_and_evicts_on_remove_or_
     );
 
     assert!(far_daylight_brightness(1.0) > far_daylight_brightness(0.08));
+}
+
+#[test]
+fn extended_block_states_match_their_default_block_tints() {
+    use blocks::{
+        Axis, BlockState, ChestType, DoorHalf, DoorHinge, HorizontalFacing, PlantHalf, WoodSpecies,
+    };
+
+    let pairs = [
+        (BlockState::oak_log(Axis::X).id(), blocks::OAK_LOG),
+        (
+            BlockState::wood_log(WoodSpecies::Birch, Axis::X).id(),
+            blocks::BIRCH_LOG,
+        ),
+        (
+            BlockState::wood_log(WoodSpecies::Spruce, Axis::Z).id(),
+            blocks::SPRUCE_LOG,
+        ),
+        (
+            BlockState::furnace(HorizontalFacing::South, true).id(),
+            blocks::FURNACE,
+        ),
+        (
+            BlockState::chest(HorizontalFacing::East, ChestType::Left).id(),
+            blocks::CHEST,
+        ),
+        (BlockState::leaves(7, true).unwrap().id(), blocks::LEAVES),
+        (
+            BlockState::wood_leaves(WoodSpecies::Acacia, 7, true)
+                .unwrap()
+                .id(),
+            blocks::ACACIA_LEAVES,
+        ),
+        (
+            BlockState::tall_grass(PlantHalf::Upper).id(),
+            blocks::TALL_GRASS_LOWER,
+        ),
+        (
+            BlockState::large_fern(PlantHalf::Upper).id(),
+            blocks::LARGE_FERN_LOWER,
+        ),
+        (BlockState::sugar_cane(5).unwrap().id(), blocks::SUGAR_CANE),
+        (BlockState::cactus(7).unwrap().id(), blocks::CACTUS),
+        (
+            BlockState::door(
+                HorizontalFacing::West,
+                DoorHalf::Upper,
+                DoorHinge::Right,
+                true,
+            )
+            .id(),
+            blocks::DOOR_LOWER_SOUTH_CLOSED,
+        ),
+    ];
+    for (extended, default_id) in pairs {
+        assert_eq!(
+            block_tint_rgb(extended),
+            block_tint_rgb(default_id),
+            "extended state {extended} vs default {default_id}"
+        );
+    }
+    assert_ne!(
+        block_tint_rgb(blocks::BIRCH_LOG),
+        block_tint_rgb(blocks::SPRUCE_LOG)
+    );
+    assert_ne!(
+        block_tint_rgb(blocks::DANDELION),
+        block_tint_rgb(blocks::CORNFLOWER)
+    );
+    assert_ne!(
+        block_tint_rgb(blocks::PUMPKIN),
+        block_tint_rgb(blocks::MELON)
+    );
+    assert_eq!(
+        block_tint_rgb(blocks::BLOCK_ID_MAX),
+        block_tint_rgb(blocks::BLOCK_ID_MAX)
+    );
 }

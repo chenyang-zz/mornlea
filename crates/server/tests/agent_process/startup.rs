@@ -17,7 +17,7 @@ fn options() -> DiskOptions {
     DiskOptions {
         region_handle_cap: 1,
         create: storage::Metadata {
-            seed: 42,
+            generation: domain::WorldGenSettings::with_defaults(42),
             spawn_dimension: 0,
             spawn_anchor: storage::MetadataChunkPos { x: 0, z: 0 },
             world_time_ticks: 1000,
@@ -192,7 +192,13 @@ fn configured_shutdown_commits_pending_memory_to_python_and_disk() {
     let (owner, agent, mcp) = runtime.shutdown_handles_with_memory();
     let mut ports = RuntimeShutdownPorts {
         reducer: &mut AuthoritativeFinalReducer,
-        workers: &mut GenerationPool::try_new(42, false, 1).unwrap(),
+        workers: &mut GenerationPool::try_new(
+            domain::WorldGenSettings::with_defaults(42),
+            domain::ChunkPos::new(0, 0),
+            false,
+            1,
+        )
+        .unwrap(),
         actors: &mut shared.actors(&SystemClock),
         memory: &mut owner.authoritative_finalizer(),
         store: &mut shared.store(),

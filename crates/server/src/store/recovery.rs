@@ -37,7 +37,7 @@ pub(crate) fn backup(
             field: "backup_destination",
         });
     }
-    let want = json!({"source": source.to_string_lossy(), "seed": metadata.seed});
+    let want = json!({"source": source.to_string_lossy(), "seed": metadata.generation.seed});
     let mut io = factory();
     if target_matches(&target, &want, io.as_mut())? {
         return sync_directory(&canonical_parent, io.as_mut());

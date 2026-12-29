@@ -259,6 +259,7 @@ fn snapshot_fixture(outbox: usize, players: u8) -> (AuthorityState, Vec<SessionK
             };
             24
         ],
+        biomes: storage::uniform_biome_sections(0),
         drops: vec![Default::default(); 32],
         furnaces: vec![Default::default(); 32],
         chests: vec![Default::default(); 16],
@@ -4311,10 +4312,10 @@ fn snapshot_selection_section_bytes_exact_boundary() {
                 .network_snapshot()
                 .unwrap()
                 .1,
-            48
+            96
         );
     }
-    selection_limits(&mut state, 64, 96);
+    selection_limits(&mut state, 64, 192);
     let events = selection_project(&mut state, &[]);
     assert_eq!(
         selection_keys(&events, owner),
@@ -4372,7 +4373,7 @@ fn snapshot_selection_later_oversize_stops_without_skipping() {
             .network_snapshot()
             .unwrap()
             .1,
-        2098
+        2146
     );
     selection_limits(&mut state, 64, 96);
     for (index, key) in keys.iter().enumerate() {
@@ -4857,7 +4858,7 @@ fn encoded_admission_cpu(
         (capture.key(), capture.generation(), capture.revision()),
         (snapshot_key(), 1, 9)
     );
-    assert_eq!(result.section_payload_bytes(), 48);
+    assert_eq!(result.section_payload_bytes(), 96);
     let wire = protocol::read_frame_ref(result.frame().as_bytes()).unwrap();
     assert_eq!(wire.consumed, result.frame().byte_len());
     let decoded = ProtocolCodec::new()

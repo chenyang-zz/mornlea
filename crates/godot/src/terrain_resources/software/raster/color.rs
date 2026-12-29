@@ -65,62 +65,101 @@ pub(super) fn decode_quarter_power_depth_rg8(bytes: [u8; 2]) -> f32 {
     q2 * q2
 }
 
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+const ENCLOSED_FOG_END: f32 = 48.0;
+
+#[derive(Clone, Copy, Debug)]
 pub(in crate::terrain_resources::software) struct QuantizedAtmosphere {
-    pub(in crate::terrain_resources::software) daylight_q: u8,
+    daylight_raw: f32,
+    sky_light_floor_raw: f32,
+    daylight_q: u8,
+    sky_light_floor_q: u8,
     pub(super) sky_srgb: [u8; 3],
     pub(super) fog_srgb: [u8; 3],
     pub(super) fog_density_q: u16,
+    pub(super) enclosed_fog: bool,
 }
+
+impl PartialEq for QuantizedAtmosphere {
+    fn eq(&self, other: &Self) -> bool {
+        self.daylight_q == other.daylight_q
+            && self.sky_light_floor_q == other.sky_light_floor_q
+            && self.sky_srgb == other.sky_srgb
+            && self.fog_srgb == other.fog_srgb
+            && self.fog_density_q == other.fog_density_q
+            && self.enclosed_fog == other.enclosed_fog
+    }
+}
+
+impl Eq for QuantizedAtmosphere {}
 
 impl Default for QuantizedAtmosphere {
     fn default() -> Self {
-        Self::from_raw(1.0, [0.46, 0.71, 0.96], [0.68, 0.82, 0.96], 0.0)
+        Self::from_raw(1.0, 0.0, [0.46, 0.71, 0.96], [0.68, 0.82, 0.96], 0.0, false)
     }
 }
 
 impl QuantizedAtmosphere {
     #[cfg(test)]
     pub(in crate::terrain_resources::software) fn from_daylight(daylight: f32) -> Self {
-        Self::from_raw(daylight, [0.46, 0.71, 0.96], [0.68, 0.82, 0.96], 0.0)
+        Self::from_raw(
+            daylight,
+            0.0,
+            [0.46, 0.71, 0.96],
+            [0.68, 0.82, 0.96],
+            0.0,
+            false,
+        )
     }
 
     pub(in crate::terrain_resources::software) fn from_raw(
         daylight: f32,
+        sky_light_floor: f32,
         sky_rgb: [f32; 3],
         fog_rgb: [f32; 3],
         fog_density: f32,
+        enclosed_fog: bool,
     ) -> Self {
-        let dl = if daylight.is_finite() {
-            daylight.clamp(0.0, 1.0)
-        } else {
-            0.0
-        };
+        let dl = super::super::sanitize_daylight(daylight);
+        let floor = super::super::sanitize_daylight(sky_light_floor);
         let density = if fog_density.is_finite() {
             fog_density.clamp(0.0, 0.25)
         } else {
             0.0
         };
-        let to_u8 = |rgb: [f32; 3]| {
-            rgb.map(|c| {
-                if c.is_finite() {
-                    (c.clamp(0.0, 1.0) * 255.0).round() as u8
-                } else {
-                    0
-                }
-            })
-        };
+        let to_u8 =
+            |rgb: [f32; 3]| rgb.map(|c| (super::super::sanitize_daylight(c) * 255.0).round() as u8);
         Self {
+            daylight_raw: dl,
+            sky_light_floor_raw: floor,
             daylight_q: (dl * 255.0).round() as u8,
+            sky_light_floor_q: (floor * 255.0).round() as u8,
             sky_srgb: to_u8(sky_rgb),
             fog_srgb: to_u8(fog_rgb),
             fog_density_q: (density * 100_000.0).round().clamp(0.0, 65_535.0) as u16,
+            enclosed_fog,
         }
+    }
+
+    pub(in crate::terrain_resources::software) fn set_daylight(&mut self, daylight: f32) {
+        let dl = super::super::sanitize_daylight(daylight);
+        self.daylight_raw = dl;
+        self.daylight_q = (dl * 255.0).round() as u8;
+    }
+
+    pub(in crate::terrain_resources::software) fn set_sky_light_floor(&mut self, floor: f32) {
+        let value = super::super::sanitize_daylight(floor);
+        self.sky_light_floor_raw = value;
+        self.sky_light_floor_q = (value * 255.0).round() as u8;
     }
 
     #[inline]
     pub(super) fn daylight(self) -> f32 {
-        f32::from(self.daylight_q) / 255.0
+        self.daylight_raw
+    }
+
+    #[inline]
+    pub(super) fn sky_light_floor(self) -> f32 {
+        self.sky_light_floor_raw
     }
 
     #[inline]
@@ -160,12 +199,17 @@ pub(super) fn apply_fog_and_encode(
     p22: f32,
     p23: f32,
     fog_density: f32,
+    enclosed_fog: bool,
     fog_rgb: [f32; 3],
     exp_lut: &[f32; 1025],
 ) -> [u8; 4] {
-    let final_rgb = if fog_density > 0.0 && depth > 0.0 {
+    let final_rgb = if depth > 0.0 && (enclosed_fog || fog_density > 0.0) {
         let dist = recover_view_distance(depth, p22, p23);
-        let factor = exp_neg_fast(dist * fog_density, exp_lut);
+        let factor = if enclosed_fog {
+            (1.0 - dist / ENCLOSED_FOG_END).clamp(0.0, 1.0)
+        } else {
+            exp_neg_fast(dist * fog_density, exp_lut)
+        };
         [
             fog_rgb[0] + (rgb[0] - fog_rgb[0]) * factor,
             fog_rgb[1] + (rgb[1] - fog_rgb[1]) * factor,
@@ -180,4 +224,16 @@ pub(super) fn apply_fog_and_encode(
         display_to_u8(final_rgb[2]),
         255,
     ]
+}
+
+pub(super) fn fill_sky_fallback(
+    atmosphere: QuantizedAtmosphere,
+    out_color: &mut [u8],
+    out_opaque_depth: &mut [u8],
+) {
+    let sky = atmosphere.sky_rgba8();
+    for px in out_color.as_chunks_mut::<4>().0 {
+        *px = sky;
+    }
+    out_opaque_depth.fill(0);
 }

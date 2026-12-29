@@ -260,7 +260,7 @@ fn all_ports_type_flow() {
     assert_eq!(frames.len(), 1);
     assert_eq!(
         protocol::read_frame_ref(&frames[0]).unwrap().payload.len(),
-        24
+        25
     );
     endpoint
         .authority
@@ -483,7 +483,7 @@ fn event_publication_reaches_outbox() {
     assert_ne!(frames[0].len(), frames[1].len());
     assert_eq!(
         protocol::read_frame_ref(&frames[1]).unwrap().payload.len(),
-        24
+        25
     );
 
     let refused = endpoint.authority.publish(TickPublication {
@@ -1033,7 +1033,7 @@ fn planning_snapshot(tag: u8) -> PlanningSnapshot {
 
 fn metadata_value() -> Metadata {
     Metadata {
-        seed: 1,
+        generation: domain::WorldGenSettings::with_defaults(1),
         spawn_dimension: 0,
         spawn_anchor: storage::MetadataChunkPos { x: 0, z: 0 },
         world_time_ticks: 0,
@@ -1075,6 +1075,7 @@ fn chunk_snapshot(index: i32, revision: u64) -> OwnedSnapshot {
             revision,
             chunk: Chunk {
                 sections: Vec::new(),
+                biomes: storage::uniform_biome_sections(0),
                 drops: Vec::new(),
                 furnaces: Vec::new(),
                 chests: Vec::new(),
@@ -1094,6 +1095,7 @@ fn chunk_result(raw: u64) -> ChunkResult {
         generation: 1,
         result: Ok(Chunk {
             sections: Vec::new(),
+            biomes: storage::uniform_biome_sections(0),
             drops: Vec::new(),
             furnaces: Vec::new(),
             chests: Vec::new(),

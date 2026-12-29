@@ -8,7 +8,7 @@ use super::contracts::{
     ActorBody, ActorLifecycle, ActorRecord, ActorRuntime, EnvironmentState, InventoryRecord,
     MiningEntry, MiningProgress, ServerError,
 };
-use crate::rules::environment::{ambient_temperature, season_at, season_progress_at};
+use crate::rules::environment::{ambient_temperature_in_biome, season_at, season_progress_at};
 use crate::rules::inventory::armor_points;
 
 pub(crate) fn project(
@@ -19,6 +19,7 @@ pub(crate) fn project(
     runtime: Option<&ActorRuntime>,
     mining: Option<&MiningProgress>,
     environment: &EnvironmentState,
+    biome: Option<domain::BiomeId>,
 ) -> Result<PlayerState, ServerError> {
     let ActorBody::Player(body) = &actor.body else {
         return Err(ServerError::InvalidInput {
@@ -83,7 +84,12 @@ pub(crate) fn project(
         weather: environment.weather,
         season: season_at(environment.world_time, environment.season_offset),
         season_progress: season_progress_at(environment.world_time, environment.season_offset),
-        temperature: ambient_temperature(environment, actor.motion.position().get()[1]),
+        temperature: ambient_temperature_in_biome(
+            environment,
+            actor.dimension,
+            actor.motion.position().get()[1],
+            biome,
+        ),
     })
     .map_err(|_| ServerError::InvalidInput {
         field: "player_publication",

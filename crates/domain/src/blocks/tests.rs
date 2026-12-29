@@ -1,0 +1,761 @@
+use std::collections::HashSet;
+
+use super::*;
+
+const ALL_KEYS: [PropertyKey; 24] = [
+    PropertyKey::Axis,
+    PropertyKey::Facing,
+    PropertyKey::Lit,
+    PropertyKey::ChestType,
+    PropertyKey::Distance,
+    PropertyKey::Persistent,
+    PropertyKey::Half,
+    PropertyKey::Hinge,
+    PropertyKey::Open,
+    PropertyKey::Level,
+    PropertyKey::Moisture,
+    PropertyKey::Age,
+    PropertyKey::Mount,
+    PropertyKey::Part,
+    PropertyKey::Layers,
+    PropertyKey::VerticalHalf,
+    PropertyKey::StairShape,
+    PropertyKey::SlabType,
+    PropertyKey::North,
+    PropertyKey::East,
+    PropertyKey::South,
+    PropertyKey::West,
+    PropertyKey::InWall,
+    PropertyKey::Up,
+];
+
+#[test]
+fn pinned_legacy_ids_zero_through_104_preserve_exact_semantics() {
+    let single_pins = [
+        (AIR, BlockId::Air),
+        (BARRIER, BlockId::Barrier),
+        (STONE, BlockId::Stone),
+        (DIRT, BlockId::Dirt),
+        (GRASS, BlockId::Grass),
+        (BEDROCK, BlockId::Bedrock),
+        (STONE_BRICK, BlockId::StoneBrick),
+        (COAL_ORE, BlockId::CoalOre),
+        (IRON_ORE, BlockId::IronOre),
+        (IRON_BLOCK, BlockId::IronBlock),
+        (LIGHT_BLOCK, BlockId::LightBlock),
+        (COBBLESTONE, BlockId::Cobblestone),
+        (SMOOTH_STONE, BlockId::SmoothStone),
+        (SAND, BlockId::Sand),
+        (GRAVEL, BlockId::Gravel),
+        (OAK_PLANKS, BlockId::OakPlanks),
+        (GLASS, BlockId::Glass),
+        (BRICK, BlockId::Brick),
+        (WHITE_WOOL, BlockId::WhiteWool),
+        (ROOF_TILE, BlockId::RoofTile),
+        (CLAY, BlockId::Clay),
+        (SNOW_BLOCK, BlockId::SnowBlock),
+        (MOSSY_COBBLESTONE, BlockId::MossyCobblestone),
+        (WORKBENCH, BlockId::Workbench),
+        (SHORT_GRASS, BlockId::ShortGrass),
+        (SAPLING, BlockId::Sapling),
+        (LAVA_SOURCE, BlockId::LavaSource),
+        (DEEPSLATE, BlockId::Deepslate),
+        (COBBLED_DEEPSLATE, BlockId::CobbledDeepslate),
+        (COPPER_ORE, BlockId::CopperOre),
+        (GOLD_ORE, BlockId::GoldOre),
+        (REDSTONE_ORE, BlockId::RedstoneOre),
+        (LAPIS_ORE, BlockId::LapisOre),
+        (DIAMOND_ORE, BlockId::DiamondOre),
+        (DEEPSLATE_COAL_ORE, BlockId::DeepslateCoalOre),
+        (DEEPSLATE_IRON_ORE, BlockId::DeepslateIronOre),
+        (DEEPSLATE_COPPER_ORE, BlockId::DeepslateCopperOre),
+        (DEEPSLATE_GOLD_ORE, BlockId::DeepslateGoldOre),
+        (DEEPSLATE_REDSTONE_ORE, BlockId::DeepslateRedstoneOre),
+        (DEEPSLATE_LAPIS_ORE, BlockId::DeepslateLapisOre),
+        (DEEPSLATE_DIAMOND_ORE, BlockId::DeepslateDiamondOre),
+    ];
+    for (id, block) in single_pins {
+        assert_eq!(state_of(id), Some(BlockState::default_of(block)));
+        assert_eq!(block.default_state_id(), id);
+    }
+
+    assert_eq!(
+        state_of(FURNACE),
+        Some(BlockState::furnace(HorizontalFacing::North, false))
+    );
+    assert_eq!(
+        state_of(CHEST),
+        Some(BlockState::chest(
+            HorizontalFacing::North,
+            ChestType::Single
+        ))
+    );
+    assert_eq!(state_of(OAK_LOG), Some(BlockState::oak_log(Axis::Y)));
+    assert_eq!(state_of(LEAVES), BlockState::leaves(1, false));
+
+    for level in 0..=7u8 {
+        assert_eq!(
+            state_of(WATER_SOURCE + u16::from(level)),
+            BlockState::water(level)
+        );
+    }
+    assert_eq!(state_of(FARMLAND_DRY), BlockState::farmland(0));
+    assert_eq!(state_of(FARMLAND_WET), BlockState::farmland(1));
+    for age in 0..=7u8 {
+        assert_eq!(
+            state_of(WHEAT_FIRST + u16::from(age)),
+            BlockState::wheat(age)
+        );
+        assert_eq!(
+            state_of(POTATO_FIRST + u16::from(age)),
+            BlockState::potato(age)
+        );
+        assert_eq!(
+            state_of(CARROT_FIRST + u16::from(age)),
+            BlockState::carrot(age)
+        );
+    }
+    for (offset, facing, open) in [
+        (0, HorizontalFacing::South, false),
+        (1, HorizontalFacing::South, true),
+        (2, HorizontalFacing::West, false),
+        (3, HorizontalFacing::West, true),
+        (4, HorizontalFacing::North, false),
+        (5, HorizontalFacing::North, true),
+        (6, HorizontalFacing::East, false),
+        (7, HorizontalFacing::East, true),
+    ] {
+        assert_eq!(
+            state_of(DOOR_LOWER_SOUTH_CLOSED + offset),
+            Some(BlockState::door(
+                facing,
+                DoorHalf::Lower,
+                DoorHinge::Left,
+                open
+            ))
+        );
+    }
+    assert_eq!(
+        state_of(DOOR_UPPER),
+        Some(BlockState::door(
+            HorizontalFacing::South,
+            DoorHalf::Upper,
+            DoorHinge::Left,
+            false
+        ))
+    );
+    for (id, mount) in [
+        (TORCH_STANDING, TorchMount::Standing),
+        (TORCH_WALL_POS_X, TorchMount::WallPosX),
+        (TORCH_WALL_NEG_X, TorchMount::WallNegX),
+        (TORCH_WALL_POS_Z, TorchMount::WallPosZ),
+        (TORCH_WALL_NEG_Z, TorchMount::WallNegZ),
+    ] {
+        assert_eq!(state_of(id), Some(BlockState::torch(mount)));
+    }
+    for (idx, facing) in HorizontalFacing::ALL.into_iter().enumerate() {
+        assert_eq!(
+            state_of(BED_FOOT_SOUTH + idx as u16),
+            Some(BlockState::bed(BedPart::Foot, facing))
+        );
+        assert_eq!(
+            state_of(BED_HEAD_SOUTH + idx as u16),
+            Some(BlockState::bed(BedPart::Head, facing))
+        );
+    }
+    for layers in 1..=4u8 {
+        assert_eq!(
+            state_of(SNOW_LAYER_1 + u16::from(layers - 1)),
+            BlockState::snow_layer(layers)
+        );
+    }
+    assert_eq!(state_of(BLOCK_ID_MAX), None);
+    assert_eq!(block_id(BLOCK_ID_MAX), None);
+}
+
+#[test]
+fn extended_state_table_is_bijective_and_in_deterministic_order() {
+    assert_eq!(BLOCK_ID_MAX, 619);
+    assert_eq!(all_states().len(), 619);
+    assert_eq!(state_of(105), Some(BlockState::oak_log(Axis::X)));
+    assert_eq!(state_of(106), Some(BlockState::oak_log(Axis::Z)));
+    assert_eq!(
+        state_of(107),
+        Some(BlockState::furnace(HorizontalFacing::South, false))
+    );
+    assert_eq!(
+        state_of(113),
+        Some(BlockState::furnace(HorizontalFacing::East, true))
+    );
+    assert_eq!(
+        state_of(114),
+        Some(BlockState::chest(
+            HorizontalFacing::South,
+            ChestType::Single
+        ))
+    );
+    assert_eq!(
+        state_of(124),
+        Some(BlockState::chest(HorizontalFacing::East, ChestType::Right))
+    );
+    assert_eq!(state_of(125), BlockState::leaves(1, true));
+    assert_eq!(state_of(137), BlockState::leaves(7, true));
+    assert_eq!(
+        state_of(138),
+        Some(BlockState::door(
+            HorizontalFacing::South,
+            DoorHalf::Lower,
+            DoorHinge::Right,
+            false
+        ))
+    );
+    assert_eq!(
+        state_of(160),
+        Some(BlockState::door(
+            HorizontalFacing::East,
+            DoorHalf::Upper,
+            DoorHinge::Right,
+            true
+        ))
+    );
+
+    for (base, species) in [
+        (BIRCH_LOG, WoodSpecies::Birch),
+        (SPRUCE_LOG, WoodSpecies::Spruce),
+        (JUNGLE_LOG, WoodSpecies::Jungle),
+        (ACACIA_LOG, WoodSpecies::Acacia),
+    ] {
+        assert_eq!(state_of(base), Some(BlockState::wood_log(species, Axis::Y)));
+        assert_eq!(
+            state_of(base + 1),
+            Some(BlockState::wood_log(species, Axis::X))
+        );
+        assert_eq!(
+            state_of(base + 2),
+            Some(BlockState::wood_log(species, Axis::Z))
+        );
+        assert_eq!(species.log_block().default_state_id(), base);
+    }
+
+    for (id, block) in [
+        (BIRCH_PLANKS, BlockId::BirchPlanks),
+        (SPRUCE_PLANKS, BlockId::SprucePlanks),
+        (JUNGLE_PLANKS, BlockId::JunglePlanks),
+        (ACACIA_PLANKS, BlockId::AcaciaPlanks),
+        (BIRCH_SAPLING, BlockId::BirchSapling),
+        (SPRUCE_SAPLING, BlockId::SpruceSapling),
+        (JUNGLE_SAPLING, BlockId::JungleSapling),
+        (ACACIA_SAPLING, BlockId::AcaciaSapling),
+        (DANDELION, BlockId::Dandelion),
+        (POPPY, BlockId::Poppy),
+        (BLUE_ORCHID, BlockId::BlueOrchid),
+        (ALLIUM, BlockId::Allium),
+        (AZURE_BLUET, BlockId::AzureBluet),
+        (OXEYE_DAISY, BlockId::OxeyeDaisy),
+        (CORNFLOWER, BlockId::Cornflower),
+        (LILY_OF_THE_VALLEY, BlockId::LilyOfTheValley),
+        (FERN, BlockId::Fern),
+        (BROWN_MUSHROOM, BlockId::BrownMushroom),
+        (RED_MUSHROOM, BlockId::RedMushroom),
+        (PUMPKIN, BlockId::Pumpkin),
+        (MELON, BlockId::Melon),
+    ] {
+        assert_eq!(state_of(id), Some(BlockState::default_of(block)));
+        assert_eq!(block.default_state_id(), id);
+    }
+
+    for (base, species) in [
+        (BIRCH_LEAVES, WoodSpecies::Birch),
+        (SPRUCE_LEAVES, WoodSpecies::Spruce),
+        (JUNGLE_LEAVES, WoodSpecies::Jungle),
+        (ACACIA_LEAVES, WoodSpecies::Acacia),
+    ] {
+        assert_eq!(species.leaves_block().default_state_id(), base);
+        for distance in 1..=7u8 {
+            for persistent in [false, true] {
+                let offset = u16::from(distance - 1) * 2 + u16::from(persistent);
+                assert_eq!(
+                    state_of(base + offset),
+                    BlockState::wood_leaves(species, distance, persistent)
+                );
+            }
+        }
+    }
+
+    assert_eq!(
+        state_of(TALL_GRASS_LOWER),
+        Some(BlockState::tall_grass(PlantHalf::Lower))
+    );
+    assert_eq!(
+        state_of(TALL_GRASS_UPPER),
+        Some(BlockState::tall_grass(PlantHalf::Upper))
+    );
+    assert_eq!(
+        state_of(LARGE_FERN_LOWER),
+        Some(BlockState::large_fern(PlantHalf::Lower))
+    );
+    assert_eq!(
+        state_of(LARGE_FERN_UPPER),
+        Some(BlockState::large_fern(PlantHalf::Upper))
+    );
+    for age in 0..=15u8 {
+        assert_eq!(
+            state_of(SUGAR_CANE + u16::from(age)),
+            BlockState::sugar_cane(age)
+        );
+        assert_eq!(state_of(CACTUS + u16::from(age)), BlockState::cactus(age));
+    }
+
+    let mut seen = HashSet::new();
+    for id in 0..BLOCK_ID_MAX {
+        let state = BlockState::from_id(id).expect("registered id");
+        assert_eq!(state.id(), id);
+        assert!(seen.insert(state), "duplicate state at id {id}");
+    }
+}
+
+#[test]
+fn property_get_and_with_roundtrip_and_reject_invalid_values() {
+    for &state in all_states() {
+        let keys = state.block().property_keys();
+        for key in ALL_KEYS {
+            let value = state.get(key);
+            assert_eq!(
+                value.is_some(),
+                keys.contains(&key),
+                "property key presence mismatch for {state:?} key {key:?}"
+            );
+            if let Some(v) = value {
+                assert_eq!(state.with(key, v), Some(state));
+            }
+        }
+    }
+
+    assert_eq!(BlockState::leaves(0, false), None);
+    assert_eq!(BlockState::leaves(8, true), None);
+    assert_eq!(BlockState::wood_leaves(WoodSpecies::Birch, 0, false), None);
+    assert_eq!(BlockState::wood_leaves(WoodSpecies::Acacia, 8, true), None);
+    assert_eq!(BlockState::leaves_of(BlockId::Stone, 1, false), None);
+    assert_eq!(BlockState::log(BlockId::Stone, Axis::Y), None);
+    assert_eq!(
+        BlockState::double_plant(BlockId::ShortGrass, PlantHalf::Lower),
+        None
+    );
+    assert_eq!(BlockState::sugar_cane(16), None);
+    assert_eq!(BlockState::cactus(16), None);
+    assert_eq!(BlockState::water(8), None);
+    assert_eq!(BlockState::farmland(2), None);
+    assert_eq!(BlockState::wheat(8), None);
+    assert_eq!(BlockState::potato(8), None);
+    assert_eq!(BlockState::carrot(8), None);
+    assert_eq!(BlockState::snow_layer(0), None);
+    assert_eq!(BlockState::snow_layer(5), None);
+
+    let stone = BlockState::default_of(BlockId::Stone);
+    assert_eq!(stone.with_axis(Axis::X), None);
+    assert_eq!(stone.with_facing(HorizontalFacing::East), None);
+    assert_eq!(
+        stone.with(PropertyKey::Lit, PropertyValue::Bool(true)),
+        None
+    );
+
+    let furnace = BlockState::default_of(BlockId::Furnace);
+    assert_eq!(
+        furnace.with(PropertyKey::Lit, PropertyValue::U8(1)),
+        None,
+        "wrong value type for property key must be rejected"
+    );
+    let lit_east = furnace
+        .with_facing(HorizontalFacing::East)
+        .and_then(|s| s.with_lit(true))
+        .expect("valid furnace update");
+    assert_eq!(lit_east.facing(), Some(HorizontalFacing::East));
+    assert_eq!(lit_east.lit(), Some(true));
+    assert_eq!(BlockState::from_id(lit_east.id()), Some(lit_east));
+
+    let leaves = BlockState::default_of(BlockId::Leaves);
+    assert_eq!(leaves.with_leaf_distance(0), None);
+    assert_eq!(leaves.with_leaf_distance(8), None);
+    let decayed = leaves
+        .with_leaf_distance(7)
+        .and_then(|s| s.with_persistent(true))
+        .expect("valid leaves update");
+    assert_eq!(decayed.leaf_distance(), Some(7));
+    assert_eq!(decayed.persistent(), Some(true));
+
+    let door = BlockState::default_of(BlockId::Door);
+    assert_eq!(
+        door.with(
+            PropertyKey::Half,
+            PropertyValue::PlantHalf(PlantHalf::Upper)
+        ),
+        None,
+        "door must reject PlantHalf values"
+    );
+    let upper_right_open = door
+        .with_facing(HorizontalFacing::North)
+        .and_then(|s| s.with_door_half(DoorHalf::Upper))
+        .and_then(|s| s.with_door_hinge(DoorHinge::Right))
+        .and_then(|s| s.with_open(true))
+        .expect("valid door update");
+    assert_eq!(upper_right_open.facing(), Some(HorizontalFacing::North));
+    assert_eq!(upper_right_open.door_half(), Some(DoorHalf::Upper));
+    assert_eq!(upper_right_open.door_hinge(), Some(DoorHinge::Right));
+    assert_eq!(upper_right_open.open(), Some(true));
+
+    for species in WoodSpecies::ALL {
+        let log = BlockState::log(species.log_block(), Axis::Y).expect("log constructor");
+        let rotated = log.with_axis(Axis::Z).expect("log axis update");
+        assert_eq!(rotated.block(), species.log_block());
+        assert_eq!(rotated.axis(), Some(Axis::Z));
+
+        let leaves =
+            BlockState::leaves_of(species.leaves_block(), 2, false).expect("leaves constructor");
+        let updated = leaves
+            .with_leaf_distance(6)
+            .and_then(|s| s.with_persistent(true))
+            .expect("leaves update");
+        assert_eq!(updated.block(), species.leaves_block());
+        assert_eq!(updated.leaf_distance(), Some(6));
+        assert_eq!(updated.persistent(), Some(true));
+        assert_eq!(leaves.with_leaf_distance(0), None);
+        assert_eq!(leaves.with_leaf_distance(8), None);
+    }
+
+    for block in [BlockId::TallGrass, BlockId::LargeFern] {
+        let lower = BlockState::double_plant(block, PlantHalf::Lower).expect("double plant");
+        assert_eq!(
+            lower.with(PropertyKey::Half, PropertyValue::DoorHalf(DoorHalf::Upper)),
+            None,
+            "double plant must reject DoorHalf values"
+        );
+        let upper = lower.with_plant_half(PlantHalf::Upper).expect("plant half");
+        assert_eq!(upper.block(), block);
+        assert_eq!(upper.plant_half(), Some(PlantHalf::Upper));
+        assert_eq!(
+            upper.get(PropertyKey::Half),
+            Some(PropertyValue::PlantHalf(PlantHalf::Upper))
+        );
+        assert_eq!(
+            lower.with(
+                PropertyKey::Half,
+                PropertyValue::PlantHalf(PlantHalf::Upper)
+            ),
+            Some(upper)
+        );
+    }
+
+    let wheat = BlockState::default_of(BlockId::Wheat);
+    assert_eq!(wheat.with_age(7), BlockState::wheat(7));
+    assert_eq!(wheat.with_age(8), None);
+
+    for block in [BlockId::SugarCane, BlockId::Cactus] {
+        let base = BlockState::default_of(block);
+        let max_age = base.with_age(15).expect("age 15 valid");
+        assert_eq!(max_age.block(), block);
+        assert_eq!(max_age.age(), Some(15));
+        assert_eq!(max_age.get(PropertyKey::Age), Some(PropertyValue::U8(15)));
+        assert_eq!(
+            base.with(PropertyKey::Age, PropertyValue::U8(15)),
+            Some(max_age)
+        );
+        assert_eq!(base.with_age(16), None);
+    }
+}
+
+#[test]
+fn block_names_and_property_enum_invariants() {
+    let mut names = HashSet::new();
+    for block in BlockId::ALL {
+        let name = block.name();
+        assert!(names.insert(name), "duplicate BlockId name {name}");
+        assert_eq!(BlockId::from_name(name), Some(block));
+    }
+    assert_eq!(BlockId::from_name("unknown_block"), None);
+
+    for axis in Axis::ALL {
+        assert_eq!(Axis::from_name(axis.name()), Some(axis));
+    }
+    assert_eq!(Axis::from_name("w"), None);
+
+    for facing in HorizontalFacing::ALL {
+        assert_eq!(HorizontalFacing::from_u8(facing as u8), Some(facing));
+        assert_eq!(HorizontalFacing::from_name(facing.name()), Some(facing));
+        assert_eq!(facing.opposite().opposite(), facing);
+        assert_eq!(facing.clockwise().counter_clockwise(), facing);
+        assert_eq!(facing.counter_clockwise().clockwise(), facing);
+        assert_eq!(facing.clockwise().clockwise(), facing.opposite());
+        let (dx, dz) = facing.offset();
+        let (ox, oz) = facing.opposite().offset();
+        assert_eq!((dx + ox, dz + oz), (0, 0));
+        assert_eq!(dx.abs() + dz.abs(), 1);
+    }
+    assert_eq!(HorizontalFacing::from_u8(4), None);
+    assert_eq!(HorizontalFacing::North.clockwise(), HorizontalFacing::East);
+    assert_eq!(
+        HorizontalFacing::North.counter_clockwise(),
+        HorizontalFacing::West
+    );
+    assert_eq!(HorizontalFacing::South.offset(), (0, 1));
+    assert_eq!(HorizontalFacing::West.offset(), (-1, 0));
+    assert_eq!(HorizontalFacing::North.offset(), (0, -1));
+    assert_eq!(HorizontalFacing::East.offset(), (1, 0));
+
+    for chest_type in ChestType::ALL {
+        assert_eq!(ChestType::from_name(chest_type.name()), Some(chest_type));
+        assert_eq!(chest_type.opposite().opposite(), chest_type);
+    }
+    assert_eq!(ChestType::Single.opposite(), ChestType::Single);
+    assert_eq!(ChestType::Left.opposite(), ChestType::Right);
+
+    for half in DoorHalf::ALL {
+        assert_eq!(DoorHalf::from_name(half.name()), Some(half));
+        assert_eq!(half.opposite().opposite(), half);
+    }
+    for half in PlantHalf::ALL {
+        assert_eq!(PlantHalf::from_name(half.name()), Some(half));
+        assert_eq!(half.opposite().opposite(), half);
+    }
+    assert_eq!(PlantHalf::from_name("middle"), None);
+    for hinge in DoorHinge::ALL {
+        assert_eq!(DoorHinge::from_name(hinge.name()), Some(hinge));
+        assert_eq!(hinge.opposite().opposite(), hinge);
+    }
+    for mount in TorchMount::ALL {
+        assert_eq!(TorchMount::from_name(mount.name()), Some(mount));
+    }
+    for part in BedPart::ALL {
+        assert_eq!(BedPart::from_name(part.name()), Some(part));
+        assert_eq!(part.opposite().opposite(), part);
+    }
+    let key_names: HashSet<_> = ALL_KEYS.into_iter().map(PropertyKey::name).collect();
+    assert_eq!(key_names.len(), ALL_KEYS.len());
+}
+
+#[test]
+fn wood_species_and_flora_predicates_partition_blocks_and_items() {
+    use crate::items;
+
+    let expected_species = [
+        (
+            WoodSpecies::Oak,
+            "oak",
+            BlockId::OakLog,
+            BlockId::OakPlanks,
+            BlockId::Leaves,
+            BlockId::Sapling,
+            items::ITEM_OAK_LOG,
+            items::ITEM_OAK_PLANKS,
+            items::ITEM_LEAVES,
+            items::ITEM_SAPLING,
+        ),
+        (
+            WoodSpecies::Birch,
+            "birch",
+            BlockId::BirchLog,
+            BlockId::BirchPlanks,
+            BlockId::BirchLeaves,
+            BlockId::BirchSapling,
+            items::ITEM_BIRCH_LOG,
+            items::ITEM_BIRCH_PLANKS,
+            items::ITEM_BIRCH_LEAVES,
+            items::ITEM_BIRCH_SAPLING,
+        ),
+        (
+            WoodSpecies::Spruce,
+            "spruce",
+            BlockId::SpruceLog,
+            BlockId::SprucePlanks,
+            BlockId::SpruceLeaves,
+            BlockId::SpruceSapling,
+            items::ITEM_SPRUCE_LOG,
+            items::ITEM_SPRUCE_PLANKS,
+            items::ITEM_SPRUCE_LEAVES,
+            items::ITEM_SPRUCE_SAPLING,
+        ),
+        (
+            WoodSpecies::Jungle,
+            "jungle",
+            BlockId::JungleLog,
+            BlockId::JunglePlanks,
+            BlockId::JungleLeaves,
+            BlockId::JungleSapling,
+            items::ITEM_JUNGLE_LOG,
+            items::ITEM_JUNGLE_PLANKS,
+            items::ITEM_JUNGLE_LEAVES,
+            items::ITEM_JUNGLE_SAPLING,
+        ),
+        (
+            WoodSpecies::Acacia,
+            "acacia",
+            BlockId::AcaciaLog,
+            BlockId::AcaciaPlanks,
+            BlockId::AcaciaLeaves,
+            BlockId::AcaciaSapling,
+            items::ITEM_ACACIA_LOG,
+            items::ITEM_ACACIA_PLANKS,
+            items::ITEM_ACACIA_LEAVES,
+            items::ITEM_ACACIA_SAPLING,
+        ),
+    ];
+
+    for (
+        idx,
+        (species, name, log_b, planks_b, leaves_b, sapling_b, log_i, planks_i, leaves_i, sapling_i),
+    ) in expected_species.into_iter().enumerate()
+    {
+        assert_eq!(WoodSpecies::ALL[idx], species);
+        assert_eq!(species.name(), name);
+        assert_eq!(species.log_block(), log_b);
+        assert_eq!(species.planks_block(), planks_b);
+        assert_eq!(species.leaves_block(), leaves_b);
+        assert_eq!(species.sapling_block(), sapling_b);
+        assert_eq!(species.log_item(), log_i);
+        assert_eq!(species.planks_item(), planks_i);
+        assert_eq!(species.leaves_item(), leaves_i);
+        assert_eq!(species.sapling_item(), sapling_i);
+        assert_eq!(WoodSpecies::from_log_block(log_b), Some(species));
+        assert_eq!(WoodSpecies::from_planks_block(planks_b), Some(species));
+        assert_eq!(WoodSpecies::from_leaves_block(leaves_b), Some(species));
+        assert_eq!(WoodSpecies::from_sapling_block(sapling_b), Some(species));
+        assert_eq!(log_b.wood_species(), Some(species));
+        assert_eq!(planks_b.wood_species(), Some(species));
+        assert_eq!(leaves_b.wood_species(), Some(species));
+        assert_eq!(sapling_b.wood_species(), Some(species));
+    }
+
+    assert_eq!(BlockId::ALL.iter().filter(|b| b.is_log()).count(), 5);
+    assert_eq!(BlockId::ALL.iter().filter(|b| b.is_planks()).count(), 5);
+    assert_eq!(BlockId::ALL.iter().filter(|b| b.is_leaves()).count(), 5);
+    assert_eq!(BlockId::ALL.iter().filter(|b| b.is_sapling()).count(), 5);
+    assert_eq!(
+        BlockId::ALL
+            .iter()
+            .filter(|b| b.wood_species().is_some())
+            .count(),
+        20
+    );
+    assert_eq!(BlockId::ALL.iter().filter(|b| b.is_flower()).count(), 8);
+    assert_eq!(
+        BlockId::ALL.iter().filter(|b| b.is_double_plant()).count(),
+        2
+    );
+    assert_eq!(BlockId::ALL.iter().filter(|b| b.is_mushroom()).count(), 2);
+    assert_eq!(BlockId::ALL.iter().filter(|b| b.is_stairs()).count(), 2);
+    assert_eq!(BlockId::ALL.iter().filter(|b| b.is_slab()).count(), 2);
+    assert_eq!(
+        BlockId::ALL.iter().filter(|b| b.is_arch_block()).count(),
+        12
+    );
+    assert_eq!(
+        BlockId::ALL.iter().filter(|b| b.is_pane_or_bars()).count(),
+        2
+    );
+    assert_eq!(BlockId::Stone.wood_species(), None);
+}
+
+#[test]
+fn architectural_state_ids_and_property_roundtrip() {
+    assert_eq!(
+        state_of(OAK_STAIRS),
+        BlockState::stairs(
+            BlockId::OakStairs,
+            HorizontalFacing::North,
+            VerticalHalf::Bottom,
+            StairShape::Straight
+        )
+    );
+    assert_eq!(
+        state_of(COBBLESTONE_STAIRS),
+        BlockState::stairs(
+            BlockId::CobblestoneStairs,
+            HorizontalFacing::North,
+            VerticalHalf::Bottom,
+            StairShape::Straight
+        )
+    );
+    assert_eq!(
+        state_of(OAK_SLAB),
+        BlockState::slab(BlockId::OakSlab, SlabType::Bottom)
+    );
+    assert_eq!(
+        state_of(OAK_SLAB + 1),
+        BlockState::slab(BlockId::OakSlab, SlabType::Top)
+    );
+    assert_eq!(
+        state_of(OAK_SLAB + 2),
+        BlockState::slab(BlockId::OakSlab, SlabType::Double)
+    );
+    assert_eq!(
+        state_of(COBBLESTONE_SLAB),
+        BlockState::slab(BlockId::CobblestoneSlab, SlabType::Bottom)
+    );
+    assert_eq!(state_of(OAK_FENCE), Some(BlockState::fence(Connect4::NONE)));
+    assert_eq!(
+        state_of(OAK_FENCE_GATE),
+        Some(BlockState::fence_gate(
+            HorizontalFacing::North,
+            false,
+            false
+        ))
+    );
+    assert_eq!(
+        state_of(OAK_TRAPDOOR),
+        Some(BlockState::trapdoor(
+            HorizontalFacing::North,
+            VerticalHalf::Bottom,
+            false
+        ))
+    );
+    assert_eq!(
+        state_of(LADDER),
+        Some(BlockState::ladder(HorizontalFacing::North))
+    );
+    assert_eq!(
+        state_of(COBBLESTONE_WALL),
+        Some(BlockState::wall(
+            true,
+            WallSide::None,
+            WallSide::None,
+            WallSide::None,
+            WallSide::None
+        ))
+    );
+    assert_eq!(
+        state_of(GLASS_PANE),
+        Some(BlockState::glass_pane(Connect4::NONE))
+    );
+    assert_eq!(
+        state_of(IRON_BARS),
+        Some(BlockState::iron_bars(Connect4::NONE))
+    );
+    assert_eq!(
+        state_of(WHITE_CARPET),
+        Some(BlockState::default_of(BlockId::WhiteCarpet))
+    );
+    assert_eq!(
+        BlockState::stairs(
+            BlockId::Stone,
+            HorizontalFacing::North,
+            VerticalHalf::Bottom,
+            StairShape::Straight
+        ),
+        None
+    );
+    assert_eq!(BlockState::slab(BlockId::Stone, SlabType::Bottom), None);
+    assert_eq!(Connect4::from_mask(16), None);
+    assert_eq!(Connect4::from_dirs(true, false, true, false).mask(), 5);
+    for half in VerticalHalf::ALL {
+        assert_eq!(VerticalHalf::from_name(half.name()), Some(half));
+        assert_eq!(half.opposite().opposite(), half);
+    }
+    for shape in StairShape::ALL {
+        assert_eq!(StairShape::from_name(shape.name()), Some(shape));
+    }
+    for slab in SlabType::ALL {
+        assert_eq!(SlabType::from_name(slab.name()), Some(slab));
+    }
+    for side in WallSide::ALL {
+        assert_eq!(WallSide::from_name(side.name()), Some(side));
+    }
+}

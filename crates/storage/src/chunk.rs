@@ -18,8 +18,9 @@ pub use validation::checked_section;
 use validation::{valid_dimension, valid_furnace_output, validate_chunk, validate_save};
 mod slots;
 use slots::{
-    append_chest_slot, append_drop_slot, append_furnace_slot, append_section, decode_chest_slot,
-    decode_drop_slot, decode_furnace_slot, validate_drop_slot,
+    append_biome_section, append_chest_slot, append_drop_slot, append_furnace_slot, append_section,
+    decode_biome_section, decode_chest_slot, decode_drop_slot, decode_furnace_slot,
+    validate_drop_slot,
 };
 
 /// Fixed `CHNK` envelope header length.
@@ -34,7 +35,7 @@ pub const MAX_DECODED_CHUNK: usize = 2 << 20;
 const ENVELOPE_MAGIC: [u8; 4] = *b"CHNK";
 const LOGICAL_MAGIC: [u8; 4] = *b"MCGC";
 
-use domain::{BLOCKS_PER_SECTION, SECTIONS_PER_CHUNK, SectionView};
+use domain::{BIOMES_PER_SECTION, BLOCKS_PER_SECTION, SECTIONS_PER_CHUNK, SectionView};
 const DROPS_PER_CHUNK: usize = 32;
 const FURNACES_PER_CHUNK: usize = 32;
 const CHESTS_PER_CHUNK: usize = 16;
@@ -49,9 +50,6 @@ const FURNACE_BURN_TICKS: u16 = domain::MAX_FURNACE_BURN_TICKS;
 
 const OVERWORLD: i32 = 0;
 const DEPTHS: i32 = 1;
-
-const FURNACE_BLOCK: u16 = domain::blocks::FURNACE;
-const CHEST_BLOCK: u16 = domain::blocks::CHEST;
 
 const COMPRESSION_LEVEL: i32 = 3;
 
@@ -84,6 +82,18 @@ pub struct ContainerSnapshot {
     pub single: u16,
     pub palette: Vec<u16>,
     pub packed: Vec<u64>,
+}
+
+/// One section's persisted 4x4x4 biome snapshot.
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum BiomeSnapshot {
+    Single(u8),
+    Dense(Box<[u8; domain::BIOMES_PER_SECTION]>),
+}
+
+/// Returns uniform single-biome storage for all sections in one chunk.
+pub fn uniform_biome_sections(biome: u8) -> Vec<BiomeSnapshot> {
+    vec![BiomeSnapshot::Single(biome); SECTIONS_PER_CHUNK]
 }
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
@@ -162,10 +172,11 @@ impl ChestSlot {
     }
 }
 
-/// One chunk's persisted content: the section snapshots plus the fixed slot arrays.
+/// One chunk's persisted content: section blocks, section biomes, and fixed slot arrays.
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Chunk {
     pub sections: Vec<ContainerSnapshot>,
+    pub biomes: Vec<BiomeSnapshot>,
     pub drops: Vec<DropSlot>,
     pub furnaces: Vec<FurnaceSlot>,
     pub chests: Vec<ChestSlot>,

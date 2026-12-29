@@ -64,6 +64,16 @@ impl WorldgenOp for DoubleWorldgen {
     ) -> Result<usize, KernelError> {
         Ok(98304)
     }
+
+    fn generate_chunk_with_biomes(
+        &self,
+        _params: &WorldgenParams,
+        _chunk: [i32; 2],
+        _blocks: &mut [u16],
+        _biomes: &mut [u8],
+    ) -> Result<(usize, usize), KernelError> {
+        Ok((98304, CHUNK_BIOME_VOLUME))
+    }
 }
 
 struct DoubleProbe;
@@ -86,6 +96,19 @@ impl TreeOp for DoubleTree {
                 offset: [0; 3],
                 block: 0,
             }; 128],
+            0,
+        )
+    }
+
+    fn species_tree_blocks(
+        &self,
+        _request: &SpeciesTreeRequest,
+    ) -> Result<SpeciesTreeBlocks, KernelError> {
+        SpeciesTreeBlocks::from_parts(
+            [TreeBlock {
+                offset: [0; 3],
+                block: 0,
+            }; 256],
             0,
         )
     }
@@ -234,6 +257,13 @@ fn contract_doubles_compile_and_dispatch() {
     let _ = DoubleTree.tree_blocks(&TreeRequest {
         seed: 0,
         root: [0; 3],
+    });
+    let _ = DoubleTree.species_tree_blocks(&SpeciesTreeRequest {
+        seed: 0,
+        root: [0; 3],
+        species: TreeSpecies::Acacia,
+        log_block: 11,
+        leaves_block: 12,
     });
     let mut l_scratch = LodScratch::try_new().unwrap();
     let _ = DoubleLod.build(

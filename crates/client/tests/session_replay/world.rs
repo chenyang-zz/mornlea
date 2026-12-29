@@ -13,6 +13,7 @@ fn snapshot(chunk: ChunkPos, revision: u64, block: u16) -> ChunkSnapshot {
         sections: Box::new(std::array::from_fn(|_| {
             PalettedSection::single(block).unwrap()
         })),
+        biomes: domain::uniform_biome_column(domain::BiomeId::PLAINS),
     })
     .unwrap()
 }

@@ -104,6 +104,7 @@ fn air_chunk() -> Chunk {
             };
             24
         ],
+        biomes: storage::uniform_biome_sections(0),
         drops: vec![Default::default(); 32],
         furnaces: vec![FurnaceSlot::default(); 32],
         chests: vec![ChestSlot::default(); 16],
@@ -448,8 +449,8 @@ impl server::transport::common::TransportAuthority for EndpointTap<'_> {
     fn cancel_login(&mut self, ticket: LoginTicket) {
         self.inner.cancel_login(ticket)
     }
-    fn world_seed(&self) -> i64 {
-        self.inner.world_seed()
+    fn world_generation(&self) -> domain::WorldGenSettings {
+        self.inner.world_generation()
     }
 }
 

@@ -2,6 +2,104 @@
   "kind": "error",
   "category": "invalid-enum",
   "fields": {
+    "biomes": [
+      {
+        "single": 0,
+        "storage": "single"
+      },
+      {
+        "single": 0,
+        "storage": "single"
+      },
+      {
+        "single": 0,
+        "storage": "single"
+      },
+      {
+        "single": 0,
+        "storage": "single"
+      },
+      {
+        "single": 0,
+        "storage": "single"
+      },
+      {
+        "single": 0,
+        "storage": "single"
+      },
+      {
+        "single": 0,
+        "storage": "single"
+      },
+      {
+        "single": 0,
+        "storage": "single"
+      },
+      {
+        "single": 0,
+        "storage": "single"
+      },
+      {
+        "single": 0,
+        "storage": "single"
+      },
+      {
+        "single": 0,
+        "storage": "single"
+      },
+      {
+        "single": 0,
+        "storage": "single"
+      },
+      {
+        "single": 0,
+        "storage": "single"
+      },
+      {
+        "single": 0,
+        "storage": "single"
+      },
+      {
+        "single": 0,
+        "storage": "single"
+      },
+      {
+        "single": 0,
+        "storage": "single"
+      },
+      {
+        "single": 0,
+        "storage": "single"
+      },
+      {
+        "single": 0,
+        "storage": "single"
+      },
+      {
+        "single": 0,
+        "storage": "single"
+      },
+      {
+        "single": 0,
+        "storage": "single"
+      },
+      {
+        "single": 0,
+        "storage": "single"
+      },
+      {
+        "single": 0,
+        "storage": "single"
+      },
+      {
+        "single": 0,
+        "storage": "single"
+      },
+      {
+        "single": 0,
+        "storage": "single"
+      }
+    ],
     "chunk": [
       3,
       -5
@@ -292,7 +390,7 @@
         ],
         "palette": [
           0,
-          90
+          619
         ],
         "storage": "indexed"
       },

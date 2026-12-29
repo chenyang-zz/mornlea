@@ -12,7 +12,7 @@ pub(crate) const BED_QUADS_PER_CELL: usize = 5;
 pub(super) fn emit_bed_row<S: QuadStage>(
     table: &GreedyTable,
     light: &LightScratch<'_>,
-    row: u8,
+    row: u16,
     cell: [usize; 3],
     stage: &mut S,
 ) -> Result<(), S::Error> {

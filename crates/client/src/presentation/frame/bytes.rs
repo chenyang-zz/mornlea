@@ -123,6 +123,8 @@ pub(super) fn player_view_record_bytes(record: &PlayerViewRecord) -> usize {
         }
         + 1
         + 4
+        + 1
+        + record.biome().map_or(0, |_| 1)
 }
 
 fn stack_bytes() -> usize {
@@ -155,7 +157,7 @@ pub(super) fn world_ui_record_bytes(record: &WorldUiRecord) -> usize {
     owned_bytes_of_header(record.header())
         + 1
         + match record.view() {
-            crate::presentation::WorldUiView::Environment(_) => 1 + 2 + 8 + 1 + 1 + 1 + 1,
+            crate::presentation::WorldUiView::Environment(_) => 1 + 1 + 2 + 8 + 1 + 1 + 1 + 1,
             crate::presentation::WorldUiView::Survival(_) => 1 + 1 + 2 + 1 + 1 + 1 + 1 + 1,
             crate::presentation::WorldUiView::Chat(event) => {
                 1 + 8 + 16 + event.player_name().as_str().len() + chat_body_bytes(event.body())

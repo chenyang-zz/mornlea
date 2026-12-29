@@ -269,17 +269,22 @@ impl TerrainPass {
     }
 
     pub(super) fn set_daylight(&self, level: f32) {
-        let mut atmo = self.atmosphere.borrow_mut();
-        atmo.daylight_q = (sanitize_daylight(level) * 255.0).round() as u8;
+        self.atmosphere.borrow_mut().set_daylight(level);
     }
 
     pub(super) fn set_atmosphere(&self, sky: SkyAtmosphere) {
         *self.atmosphere.borrow_mut() = QuantizedAtmosphere::from_raw(
             sky.daylight,
+            sky.sky_light_floor,
             sky.sky_color,
             sky.fog_color,
             sky.fog_density,
+            sky.fog_type == domain::FogType::Enclosed,
         );
+    }
+
+    pub(super) fn set_sky_light_floor(&self, level: f32) {
+        self.atmosphere.borrow_mut().set_sky_light_floor(level);
     }
 }
 

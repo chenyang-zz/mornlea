@@ -12,6 +12,7 @@ struct TestWorld {
     solids: BTreeSet<[i32; 3]>,
     fluids: BTreeMap<[i32; 3], FluidCellInfo>,
     snow: BTreeSet<[i32; 3]>,
+    climbable: BTreeSet<[i32; 3]>,
     unloaded: BTreeSet<[i32; 3]>,
 }
 
@@ -94,6 +95,10 @@ impl MovementWorld for TestWorld {
 
     fn is_thick_snow(&mut self, pos: [i32; 3]) -> Result<bool, Self::Error> {
         Ok(self.snow.contains(&pos))
+    }
+
+    fn is_climbable(&mut self, pos: [i32; 3]) -> Result<bool, Self::Error> {
+        Ok(self.climbable.contains(&pos))
     }
 }
 
@@ -580,4 +585,33 @@ fn water_jump_out_blocked_when_probe_is_underwater() {
         "mob underwater obstacle must not apply jump-out, got {:?}",
         mob_res.state.velocity
     );
+}
+
+#[test]
+fn climbable_cell_supports_ascent_sneak_hold_and_clamped_descent() {
+    let mut world = TestWorld::default();
+    world.climbable.insert([0, 2, 0]);
+    let base = PhysicsState {
+        position: [0.5, 2.0, 0.5],
+        velocity: [0.0, -0.8, 0.0],
+        on_ground: false,
+    };
+
+    let mut descend = player_input(base, MoveLocomotion::default(), 0);
+    let descended = step_player_world(&mut world, &descend).unwrap();
+    assert!(descended.on_climbable);
+    assert!(descended.state.velocity[1] >= -0.15 - 1e-6);
+
+    descend.sneak_key = true;
+    let held = step_player_world(&mut world, &descend).unwrap();
+    assert!(held.on_climbable);
+    assert_eq!(held.state.velocity[1], 0.0);
+    assert_eq!(held.state.position[1], 2.0);
+
+    let mut climb = player_input(base, MoveLocomotion::default(), 0);
+    climb.jump = true;
+    let ascended = step_player_world(&mut world, &climb).unwrap();
+    assert!(ascended.on_climbable);
+    assert!((ascended.state.velocity[1] - 0.2).abs() < 1e-5);
+    assert!(ascended.state.position[1] > 2.0);
 }

@@ -242,7 +242,7 @@ fn environment_and_shader_token_validation_enforces_contracts() {
 
     let valid_water = "shader_type spatial; render_mode blend_mix, depth_draw_never, cull_disabled;\n\
         uniform sampler2DArray atlas : filter_nearest_mipmap, repeat_enable;\n\
-        uniform float daylight; varying vec4 terrain_data; void fragment() { ALPHA = 0.5; }";
+        uniform float daylight; uniform float sky_light_floor; varying vec4 terrain_data; void fragment() { ALPHA = 0.5; }";
     assert!(validate_shader_code("water", valid_water).is_ok());
     assert!(validate_shader_code("water", "shader_type spatial;").is_err());
     assert_eq!(

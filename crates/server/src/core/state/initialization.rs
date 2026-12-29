@@ -2,26 +2,38 @@ use super::*;
 
 impl AuthorityState {
     pub fn try_new(limits: ServerLimits, world_seed: i64) -> Result<Self, ServerError> {
-        let metadata = Self::new_world_metadata(world_seed, 0x9e3779b97f4a7c15)?;
+        let metadata = Self::new_world_metadata(
+            domain::WorldGenSettings::with_defaults(world_seed),
+            0x9e3779b97f4a7c15,
+        )?;
         Self::try_new_with_metadata(limits, metadata)
     }
 
     pub(crate) fn new_world_metadata(
-        seed: i64,
+        generation: domain::WorldGenSettings,
         depths_seed_salt: u64,
     ) -> Result<Metadata, ServerError> {
-        let params = world::worldgen_params(seed, Dimension::OVERWORLD, true).map_err(|_| {
-            ServerError::Internal {
-                invariant: "worldgen parameters",
+        let [x, z] = match generation.preset {
+            domain::WorldPreset::Default => {
+                let params = world::worldgen_params(
+                    generation.seed,
+                    generation.preset,
+                    Dimension::OVERWORLD,
+                    true,
+                )
+                .map_err(|_| ServerError::Internal {
+                    invariant: "worldgen parameters",
+                })?;
+                engine::native::worldgen::overworld_spawn_anchor(&params).ok_or(
+                    ServerError::Internal {
+                        invariant: "dry overworld spawn anchor",
+                    },
+                )?
             }
-        })?;
-        let [x, z] = engine::native::worldgen::overworld_spawn_anchor(&params).ok_or(
-            ServerError::Internal {
-                invariant: "dry overworld spawn anchor",
-            },
-        )?;
+            domain::WorldPreset::Flat => [0, 0],
+        };
         Ok(Metadata {
-            seed,
+            generation,
             spawn_dimension: i32::from(Dimension::OVERWORLD.get()),
             spawn_anchor: storage::MetadataChunkPos { x, z },
             world_time_ticks: 0,
@@ -42,7 +54,7 @@ impl AuthorityState {
     ) -> Result<Self, ServerError> {
         storage::world_metadata_encoded_len(&metadata)
             .map_err(|_| ServerError::InvalidInput { field: "metadata" })?;
-        let world_seed = metadata.seed;
+        let world_seed = metadata.generation.seed;
         let mut commands = Vec::new();
         commands
             .try_reserve_exact(limits.queued_commands())
@@ -183,7 +195,13 @@ mod tests {
             let authority = AuthorityState::try_new(limits, seed).unwrap();
             let anchor = authority.metadata.spawn_anchor;
             assert_eq!((anchor.x, anchor.z), expected, "{seed}");
-            let params = world::worldgen_params(seed, Dimension::OVERWORLD, true).unwrap();
+            let params = world::worldgen_params(
+                seed,
+                domain::WorldPreset::Default,
+                Dimension::OVERWORLD,
+                true,
+            )
+            .unwrap();
             NativeWorldgen
                 .generate_chunk(&params, [anchor.x, anchor.z], &mut blocks)
                 .unwrap();
@@ -213,5 +231,19 @@ mod tests {
                 support_contact(&generated, Dimension::OVERWORLD, spawn.position).unwrap();
             assert!(support.complete && support.any, "{seed}: {anchor:?}");
         }
+    }
+
+    #[test]
+    fn flat_world_metadata_stores_settings_and_origin_anchor() {
+        let settings = domain::WorldGenSettings {
+            seed: 99_162_322,
+            preset: domain::WorldPreset::Flat,
+            generate_structures: false,
+            bonus_chest: true,
+        };
+        let metadata = AuthorityState::new_world_metadata(settings, 0).unwrap();
+        assert_eq!(metadata.generation, settings);
+        assert_eq!(metadata.spawn_anchor.x, 0);
+        assert_eq!(metadata.spawn_anchor.z, 0);
     }
 }

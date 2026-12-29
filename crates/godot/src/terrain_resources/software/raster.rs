@@ -14,7 +14,7 @@ use crate::terrain_lod::far_daylight_brightness;
 use crate::terrain_resources::SECTION_EDGE_BLOCKS;
 use clip::{Vertex, emit_far_quad, emit_quad};
 pub(super) use color::QuantizedAtmosphere;
-use color::{exp_neg_lut, linear_lut, log2_lut};
+use color::{exp_neg_lut, fill_sky_fallback, linear_lut, log2_lut};
 use cull::{axial_face_culled, bounds_outside_frustum, multiply_view_proj, section_matrix};
 use scanline::{
     FlatTriangle, PreparedTriangle, RasterContext, StripScratch, rasterize_strip_buffers,
@@ -95,6 +95,7 @@ impl PartialEq for Camera {
     }
 }
 
+#[derive(Default)]
 pub(super) struct FrameWork {
     tris: Vec<PreparedTriangle>,
     far_tris: Vec<FlatTriangle>,
@@ -110,27 +111,6 @@ pub(super) struct FrameWork {
     p22: f32,
     p23: f32,
     atmosphere: QuantizedAtmosphere,
-}
-
-impl Default for FrameWork {
-    fn default() -> Self {
-        Self {
-            tris: Vec::new(),
-            far_tris: Vec::new(),
-            water_tris: Vec::new(),
-            bins: Vec::new(),
-            far_bins: Vec::new(),
-            water_bins: Vec::new(),
-            slots: Vec::new(),
-            atlas: Arc::new(Vec::new()),
-            width: 0,
-            height: 0,
-            strip_count: 0,
-            p22: -1.0,
-            p23: -0.1,
-            atmosphere: QuantizedAtmosphere::default(),
-        }
-    }
 }
 
 pub(super) struct Scratch {
@@ -231,6 +211,7 @@ fn build_frame_work(
     let day = gate * gate * (3.0 - 2.0 * gate);
     let ambient = 0.3 + 0.7 * day;
     let exposure = 0.5 + 0.5 * day;
+    let sky_light_floor = camera.atmosphere.sky_light_floor();
     let view = camera.view.map(|row| row.map(f64::from));
     let projection = camera.projection.map(|row| row.map(f64::from));
     let vp = multiply_view_proj(&view, &projection);
@@ -294,7 +275,8 @@ fn build_frame_work(
         };
         for &(_, index) in batch.iter() {
             let quad = &surface.quads[index];
-            let sky = 0.08_f32 + (level - 0.08_f32) * (f32::from(quad.sky) / 15.0);
+            let sky =
+                0.08_f32 + (level - 0.08_f32) * (f32::from(quad.sky) / 15.0).max(sky_light_floor);
             let base = (sky * ambient).max(f32::from(quad.block) / 15.0) * exposure;
             let corners = quad.corners.map(|v| {
                 let [px, py, pz] = v.position.map(f64::from);
@@ -314,7 +296,11 @@ fn build_frame_work(
         }
     }
 
-    let far_brightness = far_daylight_brightness(level);
+    let far_brightness = far_daylight_brightness(if sky_light_floor > 0.0 {
+        sky_light_floor
+    } else {
+        level
+    });
     for tile in far_tiles {
         let m = section_matrix(&vp, tile.origin);
         if bounds_outside_frustum(tile.min, tile.max, &m) {
@@ -361,18 +347,6 @@ fn build_frame_work(
     work.p23 = camera.projection[2][3];
     work.atmosphere = camera.atmosphere;
     true
-}
-
-fn fill_sky_fallback(
-    atmosphere: QuantizedAtmosphere,
-    out_color: &mut [u8],
-    out_opaque_depth: &mut [u8],
-) {
-    let sky = atmosphere.sky_rgba8();
-    for px in out_color.as_chunks_mut::<4>().0 {
-        *px = sky;
-    }
-    out_opaque_depth.fill(0);
 }
 
 pub(super) fn render_scene(

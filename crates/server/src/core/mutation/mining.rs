@@ -93,7 +93,7 @@ fn resolve_mine_inner(
     let (writes, anchor) = mining_writes_checked(view, basis.dimension, observed)?;
     let mut stacks = Vec::new();
     let mut containers = Vec::new();
-    if observed.block == CHEST_BLOCK || observed.block == FURNACE_BLOCK {
+    if is_chest(observed.block) || is_furnace(observed.block) {
         let record = capture_container(
             view,
             basis.dimension,
@@ -122,18 +122,53 @@ fn resolve_mine_inner(
                     .environment()
                     .ok_or(MiningResolveFailure::Trusted(RuleReject::StaleObservation))?
                     .seed;
-                if harvest::short_grass(seed, u32::from(basis.dimension.get()), observed.pos) {
+                if harvest::short_grass(seed, u32::from(basis.dimension.get()), anchor) {
                     stacks.push(output_stack(ITEM_WHEAT_SEEDS, 1));
                 }
             }
-            BlockDrop::LeavesSapling => {
+            BlockDrop::FernOrSeeds => {
+                if held.item == ITEM_SHEARS {
+                    let count = if block_id(observed.block) == Some(BlockId::LargeFern) {
+                        2
+                    } else {
+                        1
+                    };
+                    stacks.push(output_stack(ITEM_FERN, count));
+                } else {
+                    let seed = view
+                        .environment()
+                        .ok_or(MiningResolveFailure::Trusted(RuleReject::StaleObservation))?
+                        .seed;
+                    if harvest::short_grass(seed, u32::from(basis.dimension.get()), anchor) {
+                        stacks.push(output_stack(ITEM_WHEAT_SEEDS, 1));
+                    }
+                }
+            }
+            BlockDrop::LeavesSapling(species) => {
+                if held.item == ITEM_SHEARS {
+                    stacks.push(output_stack(species.leaves_item(), 1));
+                } else {
+                    let seed = view
+                        .environment()
+                        .ok_or(MiningResolveFailure::Trusted(RuleReject::StaleObservation))?
+                        .seed;
+                    if harvest::leaf_sapling(seed, u32::from(basis.dimension.get()), observed.pos) {
+                        stacks.push(output_stack(species.sapling_item(), 1));
+                    }
+                }
+            }
+            BlockDrop::MelonSlices if harvestable && spec.drops_without_silk_touch => {
                 let seed = view
                     .environment()
                     .ok_or(MiningResolveFailure::Trusted(RuleReject::StaleObservation))?
                     .seed;
-                if harvest::leaf_sapling(seed, u32::from(basis.dimension.get()), observed.pos) {
-                    stacks.push(output_stack(ITEM_SAPLING, 1));
-                }
+                let count = harvest::melon_slices(
+                    seed,
+                    view.tick(),
+                    u32::from(basis.dimension.get()),
+                    observed.pos,
+                );
+                stacks.push(output_stack(ITEM_MELON_SLICE, count));
             }
             BlockDrop::GravelOrFlint if harvestable && spec.drops_without_silk_touch => {
                 let seed = view
@@ -174,10 +209,16 @@ fn resolve_mine_inner(
                         item,
                         harvest::carrot(seed, view.tick(), dimension, observed.pos),
                     )),
-                    _ => stacks.push(output_stack(item, 1)),
+                    block => stacks.push(output_stack(
+                        item,
+                        ore_or_single_drop_count(block, seed, view.tick(), dimension, observed.pos),
+                    )),
                 }
             }
-            BlockDrop::Standard(_) | BlockDrop::GravelOrFlint | BlockDrop::None => {}
+            BlockDrop::Standard(_)
+            | BlockDrop::GravelOrFlint
+            | BlockDrop::MelonSlices
+            | BlockDrop::None => {}
         }
     }
     let patch = wear_selected_tool(&inventory, observed.block)

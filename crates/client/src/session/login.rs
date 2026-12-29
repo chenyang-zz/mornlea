@@ -77,6 +77,7 @@ struct LiveSession {
     player_source: Option<(u64, Dimension, bool)>,
     effects_cursor: usize,
     world_seed: Option<u64>,
+    world_preset: domain::WorldPreset,
     admission: InputAdmissionState,
     confirmations: Vec<(u64, ClientIntentKind, Option<u64>)>,
     limits: ClientLimits,

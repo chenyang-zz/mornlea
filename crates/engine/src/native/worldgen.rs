@@ -1,5 +1,5 @@
 use crate::native::contracts::KernelError;
-use crate::native::contracts::world::{Materials, WorldgenOp, WorldgenParams};
+use crate::native::contracts::world::{CHUNK_BIOME_VOLUME, Materials, WorldgenOp, WorldgenParams};
 use crate::worldgen::CHUNK_VOLUME;
 
 /// Builds owned numerical inputs with the Go-compatible seeded permutation.
@@ -36,5 +36,33 @@ impl WorldgenOp for NativeWorldgen {
             .as_legacy()
             .generate_chunk(chunk[0], chunk[1], &mut dst[..CHUNK_VOLUME]);
         Ok(CHUNK_VOLUME)
+    }
+
+    fn generate_chunk_with_biomes(
+        &self,
+        params: &WorldgenParams,
+        chunk: [i32; 2],
+        blocks: &mut [u16],
+        biomes: &mut [u8],
+    ) -> Result<(usize, usize), KernelError> {
+        if blocks.len() < CHUNK_VOLUME {
+            return Err(KernelError::OutputTooSmall {
+                needed: CHUNK_VOLUME,
+                available: blocks.len(),
+            });
+        }
+        if biomes.len() < CHUNK_BIOME_VOLUME {
+            return Err(KernelError::OutputTooSmall {
+                needed: CHUNK_BIOME_VOLUME,
+                available: biomes.len(),
+            });
+        }
+        params.as_legacy().generate_chunk_with_biomes(
+            chunk[0],
+            chunk[1],
+            &mut blocks[..CHUNK_VOLUME],
+            &mut biomes[..CHUNK_BIOME_VOLUME],
+        );
+        Ok((CHUNK_VOLUME, CHUNK_BIOME_VOLUME))
     }
 }

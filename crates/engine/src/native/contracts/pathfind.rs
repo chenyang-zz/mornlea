@@ -36,6 +36,7 @@ pub enum PathType {
     DoorOpenPosZ = 9,
     DoorOpenNegZ = 10,
     DoorUpper = 11,
+    Lava = 12,
 }
 
 impl PathType {
@@ -48,7 +49,7 @@ impl PathType {
     #[inline]
     pub(crate) const fn malus_milli(self) -> i32 {
         match self {
-            Self::Blocked | Self::DoorWoodClosed => -1000,
+            Self::Blocked | Self::DoorWoodClosed | Self::Lava => -1000,
             Self::Water | Self::WaterBorder => 8000,
             Self::Open
             | Self::Walkable

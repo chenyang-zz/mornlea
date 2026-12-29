@@ -32,6 +32,7 @@ const SHADER_REQUIRED_TOKENS: &[&str] = &[
     "shader_type spatial",
     "sampler2DArray atlas",
     "uniform float daylight",
+    "uniform float sky_light_floor",
     "filter_nearest_mipmap",
     "repeat_enable",
     "cull_disabled",
@@ -375,7 +376,12 @@ impl MornleaWorldFeature {
     }
 
     fn push_atmosphere(&mut self, atmosphere: super::environment::sky::SkyAtmosphere) {
-        self.terrain_lod.set_daylight(atmosphere.daylight);
+        self.terrain_lod
+            .set_daylight(if atmosphere.sky_light_floor > 0.0 {
+                atmosphere.sky_light_floor
+            } else {
+                atmosphere.daylight
+            });
         if let Some(bridge) = self.bridge.as_ref() {
             bridge.bind().set_terrain_atmosphere_typed(atmosphere);
         }

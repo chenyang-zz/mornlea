@@ -13,9 +13,9 @@ use client::presentation::world_ui::survival::project_survival;
 use client::presentation::world_ui::task::project_task;
 use client::presentation::{
     AcceptedObservation, AudioProjectionState, BoundedText, DiagnosticProjectionState,
-    ErrorClassCounters, LifecycleProjectionState, MovementIntent, OrderedRecord, Pose,
-    ProducerIdentity, ProjectionOrder, ProjectionView, PromptView, QueueCounters, StableRecordKey,
-    TaskView, TextKind, WorldTopic, WorldUiView,
+    EnvironmentView, ErrorClassCounters, LifecycleProjectionState, MovementIntent, OrderedRecord,
+    Pose, ProducerIdentity, ProjectionOrder, ProjectionView, PromptView, QueueCounters,
+    StableRecordKey, TaskView, TextKind, WorldTopic, WorldUiView,
 };
 use client::session::ConfirmedMirror;
 use client::session::mirror::MirrorProvider;
@@ -376,7 +376,7 @@ fn after_envelope(
 fn environment_record(world: WorldState) -> WorldUiRecord {
     WorldUiRecord::try_new(
         hand_header(FamilyOperation::Upsert),
-        WorldUiView::Environment(world),
+        WorldUiView::Environment(EnvironmentView::new(Dimension::OVERWORLD, world)),
     )
     .expect("checked environment record")
 }
@@ -574,9 +574,18 @@ fn equal_or_absent_ticks_retain_actual_source_order() {
     for (record, tick) in assembled.iter().zip(ticks) {
         assert_eq!(record.header().source_tick(), tick, "no tick is shifted");
     }
-    assert_eq!(assembled[0].view(), &WorldUiView::Environment(first));
-    assert_eq!(assembled[3].view(), &WorldUiView::Environment(second));
-    assert_eq!(assembled[5].view(), &WorldUiView::Environment(third));
+    assert_eq!(
+        assembled[0].view(),
+        &WorldUiView::Environment(EnvironmentView::new(Dimension::OVERWORLD, first))
+    );
+    assert_eq!(
+        assembled[3].view(),
+        &WorldUiView::Environment(EnvironmentView::new(Dimension::OVERWORLD, second))
+    );
+    assert_eq!(
+        assembled[5].view(),
+        &WorldUiView::Environment(EnvironmentView::new(Dimension::OVERWORLD, third))
+    );
 }
 
 #[test]
@@ -856,7 +865,10 @@ fn duplicate_ambiguous_or_disagreeing_envelopes_reject_typed() {
         world_key(WorldTopic::Environment, None),
         WorldUiRecord::try_new(
             hand_header(FamilyOperation::Remove),
-            WorldUiView::Environment(world_state(0, 0, Weather::Clear, Season::Spring, 0, 0)),
+            WorldUiView::Environment(EnvironmentView::new(
+                Dimension::OVERWORLD,
+                world_state(0, 0, Weather::Clear, Season::Spring, 0, 0),
+            )),
         )
         .expect("checked removal record"),
     )];

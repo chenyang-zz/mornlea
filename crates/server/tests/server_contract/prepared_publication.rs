@@ -183,6 +183,7 @@ fn air_snapshot() -> ChunkSnapshot {
         chunk: ChunkPos::new(-7, 19),
         revision: 33,
         sections: Box::new(std::array::from_fn(|_| PalettedSection::single(0).unwrap())),
+        biomes: domain::uniform_biome_column(domain::BiomeId::PLAINS),
     })
     .unwrap()
 }

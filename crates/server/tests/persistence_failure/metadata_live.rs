@@ -22,7 +22,7 @@ fn limits() -> ServerLimits {
 
 fn metadata() -> Metadata {
     Metadata {
-        seed: 42,
+        generation: domain::WorldGenSettings::with_defaults(42),
         spawn_dimension: 0,
         spawn_anchor: MetadataChunkPos { x: 3, z: -4 },
         depths_spawn_anchor: MetadataChunkPos { x: -8, z: 9 },

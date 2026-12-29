@@ -157,6 +157,17 @@ fn checked_cell_bound(value: f64) -> Option<i32> {
     Some(floored as i32)
 }
 
+const MAX_VERTICAL_COLLIDER_OVERHANG: f64 = 0.5;
+
+#[inline]
+const fn axis_min_bound_with_overhang(axis: usize, min: f64) -> f64 {
+    if axis == 1 {
+        min - MAX_VERTICAL_COLLIDER_OVERHANG
+    } else {
+        min
+    }
+}
+
 pub(super) fn collect_colliders<W: CollisionWorld>(
     world: &mut W,
     query: CollisionBox,
@@ -179,7 +190,8 @@ pub(super) fn collect_colliders<W: CollisionWorld>(
     let mut max_cell = [0i32; 3];
     let mut total_cells = 1u64;
     for axis in 0..3 {
-        let low = checked_cell_bound(padded.minimum[axis]).ok_or(CollisionError::InvalidInput)?;
+        let low = checked_cell_bound(axis_min_bound_with_overhang(axis, padded.minimum[axis]))
+            .ok_or(CollisionError::InvalidInput)?;
         let high = checked_cell_bound(padded.maximum[axis]).ok_or(CollisionError::InvalidInput)?;
         if low > high {
             return Err(CollisionError::InvalidInput);
@@ -269,7 +281,8 @@ pub(super) fn box_collides<W: CollisionWorld>(
     let mut max_cell = [0i32; 3];
     let mut total_cells = 1u64;
     for axis in 0..3 {
-        let low = checked_cell_bound(bounds.minimum[axis]).ok_or(CollisionError::InvalidInput)?;
+        let low = checked_cell_bound(axis_min_bound_with_overhang(axis, bounds.minimum[axis]))
+            .ok_or(CollisionError::InvalidInput)?;
         let high = checked_cell_bound(bounds.maximum[axis]).ok_or(CollisionError::InvalidInput)?;
         if low > high {
             return Err(CollisionError::InvalidInput);
@@ -377,7 +390,7 @@ pub(super) fn slab_hits_collider<W: CollisionWorld>(
     let mut max_cell = [0i32; 3];
     for i in 0..3 {
         let (Some(low), Some(high)) = (
-            checked_cell_bound(slab.minimum[i]),
+            checked_cell_bound(axis_min_bound_with_overhang(i, slab.minimum[i])),
             checked_cell_bound(slab.maximum[i]),
         ) else {
             return true;

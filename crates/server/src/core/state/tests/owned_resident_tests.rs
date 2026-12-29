@@ -29,6 +29,7 @@ fn authority(chunks: i32, actor: bool) -> AuthorityState {
                 };
                 24
             ],
+            biomes: storage::uniform_biome_sections(0),
             drops: vec![Default::default(); 32],
             furnaces: vec![Default::default(); 32],
             chests: vec![Default::default(); 16],
@@ -225,7 +226,7 @@ fn disabled_legacy_payload_capture_retains_maximum_reservation() {
 fn disabled_legacy_payload_capture_retains_private_unregistered_body() {
     let mut authority = authority(1, false);
     let ready = authority.residents.ready.get_mut(&key(0)).unwrap();
-    ready.set_block(BlockPos::new(0, -64, 0), 90);
+    ready.set_block(BlockPos::new(0, -64, 0), domain::blocks::BLOCK_ID_MAX);
     ready.mark_blocks_dirty();
     ready.finish_tick(false);
     assert_eq!(ready.payload_estimate(), None);

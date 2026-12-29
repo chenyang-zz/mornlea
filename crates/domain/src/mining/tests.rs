@@ -1,6 +1,21 @@
 use super::*;
-use crate::blocks::{COBBLESTONE, STONE};
-use crate::items::*;
+use crate::blocks::{
+    ACACIA_LEAVES, ACACIA_LOG, ACACIA_PLANKS, ACACIA_SAPLING, BIRCH_LEAVES, BIRCH_LOG,
+    BIRCH_PLANKS, BIRCH_SAPLING, BLOCK_ID_MAX, BROWN_MUSHROOM, BlockId, CACTUS, COBBLED_DEEPSLATE,
+    COBBLESTONE, COPPER_ORE, DANDELION, DEEPSLATE, DEEPSLATE_COAL_ORE, DEEPSLATE_COPPER_ORE,
+    DEEPSLATE_DIAMOND_ORE, DEEPSLATE_GOLD_ORE, DEEPSLATE_IRON_ORE, DEEPSLATE_LAPIS_ORE,
+    DEEPSLATE_REDSTONE_ORE, DIAMOND_ORE, FERN, GOLD_ORE, JUNGLE_LEAVES, JUNGLE_LOG, JUNGLE_PLANKS,
+    JUNGLE_SAPLING, LAPIS_ORE, LARGE_FERN_LOWER, LARGE_FERN_UPPER, LAVA_SOURCE, LILY_OF_THE_VALLEY,
+    MELON, PUMPKIN, RED_MUSHROOM, REDSTONE_ORE, SPRUCE_LEAVES, SPRUCE_LOG, SPRUCE_PLANKS,
+    SPRUCE_SAPLING, STONE, SUGAR_CANE, TALL_GRASS_LOWER, TALL_GRASS_UPPER, state_of,
+};
+use crate::items::{
+    ITEM_BROKEN_BOW, ITEM_BROKEN_IRON_HOE, ITEM_BROKEN_IRON_PICKAXE, ITEM_BROKEN_IRON_SHOVEL,
+    ITEM_BROKEN_IRON_SWORD, ITEM_BROKEN_SHEARS, ITEM_BROKEN_STONE_HOE, ITEM_BROKEN_STONE_PICKAXE,
+    ITEM_BROKEN_STONE_SHOVEL, ITEM_BROKEN_STONE_SWORD, ITEM_BROKEN_WOODEN_SWORD, ITEM_IRON_HOE,
+    ITEM_IRON_PICKAXE, ITEM_IRON_SHOVEL, ITEM_NONE, ITEM_SHEARS, ITEM_STONE_HOE,
+    ITEM_STONE_PICKAXE, ITEM_STONE_SHOVEL, ITEM_WOODEN_SWORD,
+};
 use crate::locations::BlockPos;
 use crate::values::HotbarSlot;
 
@@ -92,6 +107,62 @@ fn horizon_ground_tick_counts_and_harvest_rules() {
         (75, ITEM_NONE, 1, 1, true),
         (76, ITEM_NONE, 6, 6, true),
         (62, ITEM_NONE, 90, 90, true),
+        (DEEPSLATE, ITEM_NONE, 300, 301, false),
+        (DEEPSLATE, ITEM_STONE_PICKAXE, 23, 23, true),
+        (DEEPSLATE, ITEM_IRON_PICKAXE, 15, 15, true),
+        (COBBLED_DEEPSLATE, ITEM_NONE, 350, 350, false),
+        (COBBLED_DEEPSLATE, ITEM_STONE_PICKAXE, 27, 27, true),
+        (COBBLED_DEEPSLATE, ITEM_IRON_PICKAXE, 18, 18, true),
+        (COPPER_ORE, ITEM_NONE, 300, 301, false),
+        (COPPER_ORE, ITEM_STONE_PICKAXE, 23, 23, true),
+        (LAPIS_ORE, ITEM_STONE_PICKAXE, 23, 23, true),
+        (GOLD_ORE, ITEM_STONE_PICKAXE, 75, 76, false),
+        (GOLD_ORE, ITEM_IRON_PICKAXE, 15, 15, true),
+        (REDSTONE_ORE, ITEM_STONE_PICKAXE, 75, 76, false),
+        (REDSTONE_ORE, ITEM_IRON_PICKAXE, 15, 15, true),
+        (DIAMOND_ORE, ITEM_STONE_PICKAXE, 75, 76, false),
+        (DIAMOND_ORE, ITEM_IRON_PICKAXE, 15, 15, true),
+        (DEEPSLATE_COAL_ORE, ITEM_NONE, 450, 450, false),
+        (DEEPSLATE_COAL_ORE, ITEM_STONE_PICKAXE, 34, 34, true),
+        (DEEPSLATE_IRON_ORE, ITEM_STONE_PICKAXE, 34, 34, true),
+        (DEEPSLATE_COPPER_ORE, ITEM_STONE_PICKAXE, 34, 34, true),
+        (DEEPSLATE_LAPIS_ORE, ITEM_STONE_PICKAXE, 34, 34, true),
+        (DEEPSLATE_GOLD_ORE, ITEM_STONE_PICKAXE, 113, 113, false),
+        (DEEPSLATE_GOLD_ORE, ITEM_IRON_PICKAXE, 23, 23, true),
+        (DEEPSLATE_REDSTONE_ORE, ITEM_STONE_PICKAXE, 113, 113, false),
+        (DEEPSLATE_REDSTONE_ORE, ITEM_IRON_PICKAXE, 23, 23, true),
+        (DEEPSLATE_DIAMOND_ORE, ITEM_STONE_PICKAXE, 113, 113, false),
+        (DEEPSLATE_DIAMOND_ORE, ITEM_IRON_PICKAXE, 23, 23, true),
+        (BIRCH_LOG, ITEM_NONE, 60, 61, true),
+        (SPRUCE_LOG, ITEM_NONE, 60, 61, true),
+        (JUNGLE_LOG, ITEM_NONE, 60, 61, true),
+        (ACACIA_LOG, ITEM_NONE, 60, 61, true),
+        (BIRCH_PLANKS, ITEM_NONE, 60, 61, true),
+        (SPRUCE_PLANKS, ITEM_NONE, 60, 61, true),
+        (JUNGLE_PLANKS, ITEM_NONE, 60, 61, true),
+        (ACACIA_PLANKS, ITEM_NONE, 60, 61, true),
+        (BIRCH_LEAVES, ITEM_NONE, 6, 6, true),
+        (BIRCH_LEAVES, ITEM_WOODEN_SWORD, 4, 4, true),
+        (SPRUCE_LEAVES, ITEM_STONE_HOE, 2, 2, true),
+        (JUNGLE_LEAVES, ITEM_IRON_HOE, 1, 1, true),
+        (ACACIA_LEAVES, ITEM_NONE, 6, 6, true),
+        (BIRCH_SAPLING, ITEM_NONE, 1, 1, true),
+        (SPRUCE_SAPLING, ITEM_NONE, 1, 1, true),
+        (JUNGLE_SAPLING, ITEM_NONE, 1, 1, true),
+        (ACACIA_SAPLING, ITEM_NONE, 1, 1, true),
+        (DANDELION, ITEM_NONE, 1, 1, true),
+        (LILY_OF_THE_VALLEY, ITEM_NONE, 1, 1, true),
+        (FERN, ITEM_NONE, 1, 1, true),
+        (TALL_GRASS_LOWER, ITEM_NONE, 1, 1, true),
+        (TALL_GRASS_UPPER, ITEM_NONE, 1, 1, true),
+        (LARGE_FERN_LOWER, ITEM_NONE, 1, 1, true),
+        (LARGE_FERN_UPPER, ITEM_NONE, 1, 1, true),
+        (SUGAR_CANE, ITEM_NONE, 1, 1, true),
+        (CACTUS, ITEM_NONE, 12, 13, true),
+        (BROWN_MUSHROOM, ITEM_NONE, 1, 1, true),
+        (RED_MUSHROOM, ITEM_NONE, 1, 1, true),
+        (PUMPKIN, ITEM_NONE, 30, 30, true),
+        (MELON, ITEM_NONE, 30, 30, true),
     ];
     for (block, held, formula_ticks, loop_ticks, expected_harvest) in cases {
         let spec = block_mining_spec(block);
@@ -112,11 +183,70 @@ fn horizon_ground_tick_counts_and_harvest_rules() {
             "f32 loop mismatch block {block} held {held}"
         );
     }
-    for unbreakable in [0, 1, 5, 27, 34, 90] {
+    for unbreakable in [0, 1, 5, 27, 34, LAVA_SOURCE, BLOCK_ID_MAX] {
         assert!(block_mining_spec(unbreakable).hardness < 0.0);
         assert!(!has_correct_tool_for_drops(unbreakable, ITEM_NONE));
         assert!(!has_correct_tool_for_drops(unbreakable, ITEM_IRON_PICKAXE));
     }
+    assert!(is_fluid(LAVA_SOURCE));
+    assert!(!is_fluid(BLOCK_ID_MAX));
+}
+
+#[test]
+fn extended_block_states_inherit_block_id_mining_specs_and_predicates() {
+    for id in 0..BLOCK_ID_MAX {
+        let state = state_of(id).expect("state id must be registered");
+        let block = state.block();
+        assert_eq!(
+            block_mining_spec(id),
+            block_mining_spec(block.default_state_id()),
+            "mining spec drift for state {id} ({block:?})"
+        );
+        assert_eq!(is_oak_log(id), block == BlockId::OakLog);
+        assert_eq!(is_log(id), block.is_log());
+        assert_eq!(is_furnace(id), block == BlockId::Furnace);
+        assert_eq!(is_chest(id), block == BlockId::Chest);
+        assert_eq!(is_leaves(id), block.is_leaves());
+        assert_eq!(is_sapling(id), block.is_sapling());
+        assert_eq!(is_flower(id), block.is_flower());
+        assert_eq!(is_double_plant(id), block.is_double_plant());
+        assert_eq!(is_mushroom(id), block.is_mushroom());
+        assert_eq!(is_sugar_cane(id), block == BlockId::SugarCane);
+        assert_eq!(is_cactus(id), block == BlockId::Cactus);
+        assert_eq!(
+            is_wild_grass(id),
+            matches!(
+                block,
+                BlockId::ShortGrass | BlockId::Fern | BlockId::TallGrass | BlockId::LargeFern
+            )
+        );
+        assert_eq!(
+            is_plant(id),
+            is_crop(id)
+                || is_wild_grass(id)
+                || is_sapling(id)
+                || is_flower(id)
+                || is_mushroom(id)
+                || is_sugar_cane(id)
+        );
+        assert_eq!(is_door(id), block == BlockId::Door);
+    }
+    assert!(!is_plant(CACTUS));
+    assert!(!is_plant(PUMPKIN));
+    assert!(!is_plant(MELON));
+    assert!(!is_oak_log(BLOCK_ID_MAX));
+    assert!(!is_log(BLOCK_ID_MAX));
+    assert!(!is_furnace(BLOCK_ID_MAX));
+    assert!(!is_chest(BLOCK_ID_MAX));
+    assert!(!is_leaves(BLOCK_ID_MAX));
+    assert!(!is_sapling(BLOCK_ID_MAX));
+    assert!(!is_flower(BLOCK_ID_MAX));
+    assert!(!is_double_plant(BLOCK_ID_MAX));
+    assert!(!is_mushroom(BLOCK_ID_MAX));
+    assert!(!is_sugar_cane(BLOCK_ID_MAX));
+    assert!(!is_cactus(BLOCK_ID_MAX));
+    assert!(!is_plant(BLOCK_ID_MAX));
+    assert!(!is_door(BLOCK_ID_MAX));
 }
 
 #[test]
@@ -135,7 +265,7 @@ fn broken_tools_match_bare_hand_speed_drop_and_wear() {
         ITEM_BROKEN_SHEARS,
     ];
     for item in broken_items {
-        for block in 0..90u16 {
+        for block in 0..BLOCK_ID_MAX {
             assert_eq!(
                 tool_speed(block, item).to_bits(),
                 tool_speed(block, ITEM_NONE).to_bits(),

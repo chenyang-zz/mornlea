@@ -1,7 +1,11 @@
 use super::*;
-use domain::items::ITEM_WHITE_WOOL;
+use domain::items::{
+    ITEM_ACACIA_LOG, ITEM_ACACIA_PLANKS, ITEM_BIRCH_LOG, ITEM_BIRCH_PLANKS, ITEM_COBBLED_DEEPSLATE,
+    ITEM_JUNGLE_LOG, ITEM_JUNGLE_PLANKS, ITEM_MELON, ITEM_MELON_SLICE, ITEM_SPRUCE_LOG,
+    ITEM_SPRUCE_PLANKS, ITEM_WHITE_WOOL,
+};
 
-const fn shaped(
+pub(super) const fn shaped(
     width: usize,
     height: usize,
     cells: [u16; CRAFTING_GRID_SLOTS],
@@ -89,7 +93,7 @@ const fn shovel(head: u16, item: u16, durability: u16) -> RecipePattern {
 
 const _: u16 = ITEM_NONE;
 
-pub(super) const RECIPES: [RecipePattern; 37] = [
+const BASE_RECIPES: [RecipePattern; 47] = [
     shaped(
         2,
         2,
@@ -375,4 +379,39 @@ pub(super) const RECIPES: [RecipePattern; 37] = [
         238,
         true,
     ),
+    ring(ITEM_COBBLED_DEEPSLATE, ITEM_FURNACE),
+    pickaxe(ITEM_COBBLED_DEEPSLATE, ITEM_STONE_PICKAXE, 131),
+    hoe(ITEM_COBBLED_DEEPSLATE, ITEM_STONE_HOE, 131),
+    sword(ITEM_COBBLED_DEEPSLATE, ITEM_STONE_SWORD, 131),
+    shovel(ITEM_COBBLED_DEEPSLATE, ITEM_STONE_SHOVEL, 131),
+    single(ITEM_BIRCH_LOG, ITEM_BIRCH_PLANKS, 4),
+    single(ITEM_SPRUCE_LOG, ITEM_SPRUCE_PLANKS, 4),
+    single(ITEM_JUNGLE_LOG, ITEM_JUNGLE_PLANKS, 4),
+    single(ITEM_ACACIA_LOG, ITEM_ACACIA_PLANKS, 4),
+    shaped(
+        3,
+        3,
+        [ITEM_MELON_SLICE; CRAFTING_GRID_SLOTS],
+        ITEM_MELON,
+        1,
+        0,
+        true,
+    ),
 ];
+
+const fn merge_recipes() -> [RecipePattern; 59] {
+    let mut out = [super::recipes_arch::empty_recipe(); 59];
+    let mut i = 0;
+    while i < BASE_RECIPES.len() {
+        out[i] = BASE_RECIPES[i];
+        i += 1;
+    }
+    let mut j = 0;
+    while j < super::recipes_arch::ARCH_RECIPES.len() {
+        out[BASE_RECIPES.len() + j] = super::recipes_arch::ARCH_RECIPES[j];
+        j += 1;
+    }
+    out
+}
+
+pub(super) const RECIPES: [RecipePattern; 59] = merge_recipes();

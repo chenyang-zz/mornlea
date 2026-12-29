@@ -32,7 +32,9 @@ impl SceneLighting {
     /// Maximum heap bytes of the arrays owned by one slot, excluding the slot itself.
     pub const MAX_BYTES: usize = LIGHT_VOLUME * 3
         + COLUMNS * size_of::<i16>()
-        + MAX_REGISTRY_ENTRIES * (size_of::<MeshRegistryEntry>() + 2 * size_of::<u64>());
+        + MAX_REGISTRY_ENTRIES
+            * (size_of::<MeshRegistryEntry>()
+                + MAX_REGISTRY_ENTRIES.div_ceil(64) * size_of::<u64>());
 
     /// Reuse storage after eviction, but never treat another section as a local edit.
     pub fn invalidate(&mut self) {

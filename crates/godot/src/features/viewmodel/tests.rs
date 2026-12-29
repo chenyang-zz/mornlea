@@ -1,5 +1,12 @@
 use domain::items::{
-    ITEM_BREAD, ITEM_ID_MAX, ITEM_IRON_SWORD, ITEM_NONE, ITEM_STONE, ITEM_STONE_PICKAXE,
+    ITEM_ACACIA_LEAVES, ITEM_ACACIA_LOG, ITEM_ACACIA_PLANKS, ITEM_ACACIA_SAPLING, ITEM_ALLIUM,
+    ITEM_AZURE_BLUET, ITEM_BIRCH_LEAVES, ITEM_BIRCH_LOG, ITEM_BIRCH_PLANKS, ITEM_BIRCH_SAPLING,
+    ITEM_BLUE_ORCHID, ITEM_BREAD, ITEM_BROWN_MUSHROOM, ITEM_CACTUS, ITEM_CORNFLOWER,
+    ITEM_DANDELION, ITEM_FERN, ITEM_ID_MAX, ITEM_IRON_SWORD, ITEM_JUNGLE_LEAVES, ITEM_JUNGLE_LOG,
+    ITEM_JUNGLE_PLANKS, ITEM_JUNGLE_SAPLING, ITEM_LILY_OF_THE_VALLEY, ITEM_MELON, ITEM_MELON_SLICE,
+    ITEM_NONE, ITEM_OXEYE_DAISY, ITEM_POPPY, ITEM_PUMPKIN, ITEM_RED_MUSHROOM, ITEM_SPRUCE_LEAVES,
+    ITEM_SPRUCE_LOG, ITEM_SPRUCE_PLANKS, ITEM_SPRUCE_SAPLING, ITEM_STONE, ITEM_STONE_PICKAXE,
+    ITEM_SUGAR_CANE,
 };
 
 use super::visuals::{HeldItemShape, item_visual};
@@ -99,6 +106,12 @@ fn eating_bob_pulls_food_inward_oscillates_and_resets_on_release() {
 
 #[test]
 fn visual_catalog_covers_every_registered_item_id() {
+    let atlas = include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../godot/assets/generated/atlas.rgba8"
+    ));
+    let layer_count = atlas.len() / crate::bridge::ATLAS_LAYER_BYTES;
+
     assert!(item_visual(ITEM_NONE).is_none());
     assert!(item_visual(ITEM_ID_MAX).is_none());
     assert_eq!(item_visual(ITEM_STONE).unwrap().shape, HeldItemShape::Block);
@@ -110,7 +123,63 @@ fn visual_catalog_covers_every_registered_item_id() {
         item_visual(ITEM_BREAD).unwrap().shape,
         HeldItemShape::FlatItem
     );
+
+    for item in [
+        ITEM_BIRCH_LOG,
+        ITEM_SPRUCE_LOG,
+        ITEM_JUNGLE_LOG,
+        ITEM_ACACIA_LOG,
+        ITEM_BIRCH_PLANKS,
+        ITEM_SPRUCE_PLANKS,
+        ITEM_JUNGLE_PLANKS,
+        ITEM_ACACIA_PLANKS,
+        ITEM_BIRCH_LEAVES,
+        ITEM_SPRUCE_LEAVES,
+        ITEM_JUNGLE_LEAVES,
+        ITEM_ACACIA_LEAVES,
+        ITEM_CACTUS,
+        ITEM_PUMPKIN,
+        ITEM_MELON,
+    ] {
+        assert_eq!(
+            item_visual(item).unwrap().shape,
+            HeldItemShape::Block,
+            "expected Block shape for item {item}"
+        );
+    }
+
+    for item in [
+        ITEM_BIRCH_SAPLING,
+        ITEM_SPRUCE_SAPLING,
+        ITEM_JUNGLE_SAPLING,
+        ITEM_ACACIA_SAPLING,
+        ITEM_DANDELION,
+        ITEM_POPPY,
+        ITEM_BLUE_ORCHID,
+        ITEM_ALLIUM,
+        ITEM_AZURE_BLUET,
+        ITEM_OXEYE_DAISY,
+        ITEM_CORNFLOWER,
+        ITEM_LILY_OF_THE_VALLEY,
+        ITEM_FERN,
+        ITEM_SUGAR_CANE,
+        ITEM_BROWN_MUSHROOM,
+        ITEM_RED_MUSHROOM,
+        ITEM_MELON_SLICE,
+    ] {
+        assert_eq!(
+            item_visual(item).unwrap().shape,
+            HeldItemShape::FlatItem,
+            "expected FlatItem shape for item {item}"
+        );
+    }
+
     for id in 1..ITEM_ID_MAX {
-        assert!(item_visual(id).is_some(), "missing visual for item {id}");
+        let vis = item_visual(id).unwrap_or_else(|| panic!("missing visual for item {id}"));
+        assert!(
+            vis.atlas_layer < layer_count,
+            "visual for item {id} references out-of-bounds layer {} (atlas has {layer_count})",
+            vis.atlas_layer
+        );
     }
 }

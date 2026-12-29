@@ -287,6 +287,7 @@ impl<'a> TickContext<'a> {
         let mut examined = 0usize;
         let mut applied = 0usize;
         let mut tunables = self.environment.as_ref().map(|env| env.tunables);
+        let mut lit_checks: Vec<(ChunkKey, u32, bool)> = Vec::new();
         for &key in active_keys {
             if key.dimension != Dimension::OVERWORLD || !self.ready.contains_key(&key) {
                 continue;
@@ -329,10 +330,14 @@ impl<'a> TickContext<'a> {
                         chunk_changed = true;
                         applied += 1;
                     }
+                    lit_checks.push((key, slot.block_index, slot.burn_ticks > 0));
                 }
                 if chunk_changed {
                     chunk_containers.dirty = true;
                     self.dirty_chunks.insert(key);
+                }
+                for (lit_key, block_index, should_be_lit) in lit_checks.drain(..) {
+                    self.sync_furnace_lit_block(lit_key, block_index, should_be_lit)?;
                 }
             } else if !self.containers.is_empty() {
                 for record in self.containers.values_mut() {
@@ -402,6 +407,36 @@ impl<'a> TickContext<'a> {
             carried: 0,
             rejected: 0,
         })
+    }
+
+    fn sync_furnace_lit_block(
+        &mut self,
+        key: ChunkKey,
+        block_index: u32,
+        should_be_lit: bool,
+    ) -> Result<(), ServerError> {
+        let Some(pos) = super::super::container_store::decode_block_index(key, block_index) else {
+            return Ok(());
+        };
+        let Some(obs) = self.read().observation(key.dimension, pos) else {
+            return Ok(());
+        };
+        let Some(state) = domain::blocks::state_of(obs.block) else {
+            return Ok(());
+        };
+        if state.block() != domain::blocks::BlockId::Furnace || state.lit() == Some(should_be_lit) {
+            return Ok(());
+        }
+        if self
+            .ready
+            .get(&key)
+            .is_some_and(|chunk| chunk.revision == u64::MAX)
+        {
+            return Err(ServerError::InvalidInput { field: "furnace" });
+        }
+        let next_block = state.with_lit(should_be_lit).expect("furnace state").id();
+        self.apply_writes(&[BlockWrite::try_new(obs, next_block).expect("registered furnace")]);
+        Ok(())
     }
 }
 

@@ -1,5 +1,5 @@
 use crate::preparation::near::SectionSummary;
-use domain::{BLOCKS_PER_SECTION, PalettedSection};
+use domain::{BIOMES_PER_SECTION, BLOCKS_PER_SECTION, BiomeSection, PalettedSection};
 use engine::native::contracts::MeshRegistry;
 use std::fmt;
 use std::sync::{Arc, OnceLock, Weak};
@@ -66,6 +66,27 @@ pub(super) fn section_bytes(section: &PalettedSection) -> usize {
         0
     };
     std::mem::size_of::<ConfirmedSection>() + 2 * std::mem::size_of::<usize>() + dynamic
+}
+
+pub(super) fn biome_section_bytes(biome: &BiomeSection) -> usize {
+    if biome.as_dense().is_some() {
+        BIOMES_PER_SECTION
+    } else {
+        0
+    }
+}
+
+pub(super) fn same_external_optics(old: u16, new: u16) -> bool {
+    old == new || (is_full_opaque_non_emitter(old) && is_full_opaque_non_emitter(new))
+}
+
+fn is_full_opaque_non_emitter(block: u16) -> bool {
+    world::is_block_opaque(block)
+        && world::block_emission(block) == 0
+        && !matches!(
+            block,
+            domain::blocks::BARRIER | domain::blocks::FARMLAND_DRY | domain::blocks::FARMLAND_WET
+        )
 }
 
 pub(super) fn unpack_section(source: &PalettedSection, cells: &mut [u16]) {

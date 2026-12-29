@@ -21,7 +21,6 @@ const AIR: u16 = domain::blocks::AIR;
 const DIRT: u16 = domain::blocks::DIRT;
 const FARMLAND_DRY: u16 = domain::blocks::FARMLAND_DRY;
 const FARMLAND_WET: u16 = domain::blocks::FARMLAND_WET;
-const WHEAT_MATURE: u16 = domain::blocks::WHEAT_MATURE;
 const SNOW_LAYER_FIRST: u16 = domain::blocks::SNOW_LAYER_1;
 const SNOW_LAYER_LAST: u16 = domain::blocks::SNOW_LAYER_4;
 

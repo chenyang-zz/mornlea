@@ -74,6 +74,7 @@ fn control_vectors() -> Vec<ControlVector> {
             payload: {
                 let mut payload = CONTROL_PLAYER_ID.to_vec();
                 payload.extend_from_slice(&[0u8; 8]);
+                payload.push(0);
                 payload
             },
             build: || ControlRecord::LoginSuccess(LoginSuccess::new(control_player_id(), 0)),
@@ -83,6 +84,7 @@ fn control_vectors() -> Vec<ControlVector> {
             payload: {
                 let mut payload = CONTROL_PLAYER_ID.to_vec();
                 payload.extend_from_slice(&0x1122_3344_5566_7788u64.to_le_bytes());
+                payload.push(0);
                 payload
             },
             build: || {
@@ -410,9 +412,10 @@ fn control_login_success_has_no_invalid_value_to_mutate_into() {
     success.player_id = other;
     success.validate().expect("every checked identity is legal");
     let payload = success.encode().expect("encode the mutated record");
-    assert_eq!(payload.len(), 24);
+    assert_eq!(payload.len(), 25);
     assert_eq!(&payload[..16], &other.bytes());
-    assert_eq!(&payload[16..], &u64::MAX.to_le_bytes());
+    assert_eq!(&payload[16..24], &u64::MAX.to_le_bytes());
+    assert_eq!(payload[24], 0);
 }
 
 #[test]
@@ -559,6 +562,7 @@ fn control_wide_values_keep_their_wire_shapes() {
     let payload = success.encode().expect("encode");
     let mut want = CONTROL_PLAYER_ID.to_vec();
     want.extend_from_slice(&1u64.to_le_bytes());
+    want.push(0);
     assert_eq!(payload, want);
     assert_eq!(LoginSuccess::decode(&payload), Ok(success));
 }

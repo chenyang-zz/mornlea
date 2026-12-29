@@ -33,9 +33,14 @@ impl TerrainBudgetStage {
         }
     }
 
-    pub(crate) fn submit(&mut self, id: SectionId, packed: Vec<u64>) -> Submit {
-        let packed_bytes = (packed.len() * QUAD_BYTES) as u64;
-        match self.worker.try_submit(self.epoch, id, packed) {
+    pub(crate) fn submit(
+        &mut self,
+        id: SectionId,
+        batch: impl Into<crate::quad_decode::SectionQuadBatch>,
+    ) -> Submit {
+        let batch = batch.into();
+        let packed_bytes = batch.byte_len() as u64;
+        match self.worker.try_submit(self.epoch, id, batch) {
             Submit::Queued => {
                 self.packed_input_bytes += packed_bytes;
                 Submit::Queued
@@ -60,15 +65,15 @@ impl TerrainBudgetStage {
         &mut self,
         camera: CameraSection,
         id: SectionId,
-        packed: &[u64],
+        batch: &crate::quad_decode::SectionQuadBatch,
     ) -> ImmediateOutcome {
         if !section_in_view(camera, SectionCoord::of(id)) {
             self.uploads_discarded += 1;
             return ImmediateOutcome::Discarded;
         }
-        self.packed_input_bytes += (packed.len() * QUAD_BYTES) as u64;
+        self.packed_input_bytes += batch.byte_len() as u64;
         let started = Instant::now();
-        let decoded = crate::quad_decode::decode_section(packed);
+        let decoded = crate::quad_decode::decode_section_batch(batch);
         self.prepare_duration += started.elapsed();
         let Ok(geometry) = decoded else {
             self.uploads_discarded += 1;
@@ -142,7 +147,9 @@ impl TerrainBudgetStage {
             let crate::mesh_worker::PreparedSection {
                 epoch,
                 id,
-                input_quads: _,
+                #[cfg(test)]
+                    input_quads: _,
+                input_bytes: _,
                 prepare_duration,
                 outcome,
             } = prepared;

@@ -148,13 +148,25 @@ mod tests {
                         output.push(' ');
                     }
                     '\'' => {
-                        let escaped = characters.get(index) == Some(&'\\');
-                        let end = index + 1 + usize::from(escaped);
-                        if characters.get(end) == Some(&'\'') {
+                        if characters.get(index) == Some(&'\\') {
+                            let mut end = index;
+                            while end < characters.len() {
+                                match characters[end] {
+                                    '\\' => end += 2,
+                                    '\'' => break,
+                                    _ => end += 1,
+                                }
+                            }
+                            assert!(
+                                characters.get(end) == Some(&'\''),
+                                "unterminated character literal"
+                            );
                             output.extend(std::iter::repeat_n(' ', end - index + 2));
                             index = end + 1;
+                        } else if characters.get(index + 1) == Some(&'\'') {
+                            output.extend(std::iter::repeat_n(' ', 3));
+                            index += 2;
                         } else {
-                            assert!(!escaped, "unsupported escape in character literal");
                             output.push(character);
                         }
                     }

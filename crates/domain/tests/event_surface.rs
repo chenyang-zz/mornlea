@@ -1,12 +1,12 @@
 use domain::{
-    BlockChanges, BlockChangesParts, BlockPos, ChatBody, ChatEvent, ChatEventParts, ChestState,
-    ChestStateParts, ChunkPos, ChunkSnapshot, ChunkSnapshotParts, CombatHit, CombatTarget,
-    CommandRejection, CommandText, CompanionDespawn, CompanionId, CompanionName, CompanionSpawn,
-    CompanionSpawnParts, CompanionSpeaker, CompanionState, CompanionStateParts, CompanionStates,
-    CompanionStatesParts, ContainerClosed, ContainerKind, ContainerRef, CraftingSize,
-    CraftingState, CraftingStateParts, Dimension, DisplayName, DropId, Event, EventRecipient,
-    FiniteVec3, ForgetChunks, ForgetChunksParts, FurnaceState, FurnaceStateParts, HostileDespawn,
-    HostileDespawnParts, HostileId, HostileKind, HostileSpawn, HostileSpawnParts,
+    BiomeId, BlockChanges, BlockChangesParts, BlockPos, ChatBody, ChatEvent, ChatEventParts,
+    ChestState, ChestStateParts, ChunkPos, ChunkSnapshot, ChunkSnapshotParts, CombatHit,
+    CombatTarget, CommandRejection, CommandText, CompanionDespawn, CompanionId, CompanionName,
+    CompanionSpawn, CompanionSpawnParts, CompanionSpeaker, CompanionState, CompanionStateParts,
+    CompanionStates, CompanionStatesParts, ContainerClosed, ContainerKind, ContainerRef,
+    CraftingSize, CraftingState, CraftingStateParts, Dimension, DisplayName, DropId, Event,
+    EventRecipient, FiniteVec3, ForgetChunks, ForgetChunksParts, FurnaceState, FurnaceStateParts,
+    HostileDespawn, HostileDespawnParts, HostileId, HostileKind, HostileSpawn, HostileSpawnParts,
     HostileSpawnRecord, HostileSpawnRecordParts, HostileState, HostileStateParts,
     HostileStateRecord, HostileStateRecordParts, HotbarSlot, InventoryState, InventoryStateParts,
     ItemDrop, ItemDropParts, ItemDropRemoves, ItemDropRemovesParts, ItemDropUpserts,
@@ -21,7 +21,7 @@ use domain::{
     ProjectileStateRecordParts, RejectReason, RemotePlayerDespawn, RemotePlayerSpawn,
     RemotePlayerSpawnParts, RemotePlayerState, RemotePlayerStateParts, RemotePlayerStates,
     RemotePlayerStatesParts, RoutedEvent, Season, SurvivalState, SurvivalStateParts, Weather,
-    WorldState, WorldStateParts,
+    WorldState, WorldStateParts, uniform_biome_column,
 };
 
 const CHUNK_SECTIONS: usize = 24;
@@ -103,6 +103,7 @@ fn chunk_snapshot() -> ChunkSnapshot {
         chunk: ChunkPos::new(0, 0),
         revision: 1,
         sections: air_column(),
+        biomes: uniform_biome_column(BiomeId::PLAINS),
     })
     .expect("a nonzero revision with a full column is admitted")
 }

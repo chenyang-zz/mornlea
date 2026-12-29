@@ -35,6 +35,7 @@ fn source(x: i32) -> ReadyChunk {
                 };
                 24
             ],
+            biomes: storage::uniform_biome_sections(0),
             drops: vec![Default::default(); 32],
             furnaces: vec![Default::default(); 32],
             chests: vec![Default::default(); 16],
@@ -177,7 +178,7 @@ fn public_construction_bounds_and_actual_canonical_owner_survive_source_drop() {
         let id = pool.start_encode(supplied.clone()).unwrap();
         let encoded = ready(&mut pool, id);
         assert_eq!(encoded.capture(), &supplied);
-        assert_eq!(encoded.section_payload_bytes(), 48);
+        assert_eq!(encoded.section_payload_bytes(), 96);
         assert_eq!(decode(&encoded).revision, 5);
         pool.close(deadline()).unwrap();
         assert!(pool.workers.iter().all(|w| w.join.is_none()));
@@ -455,7 +456,7 @@ fn stop_and_wait_preserve_actual_held_result_until_explicit_cancel() {
         ),
         (0, 1, 1)
     );
-    assert_eq!(ready(&mut pool, id).section_payload_bytes(), 48);
+    assert_eq!(ready(&mut pool, id).section_payload_bytes(), 96);
     pool.cancel_encode(ChunkEncodeRequestId::try_new(99).unwrap())
         .unwrap();
     pool.cancel().unwrap();
@@ -505,7 +506,7 @@ fn injected_panic_wrong_token_and_actual_factory_refusal_preserve_owner() {
         })
     ));
     let id = pool.start_encode(capture(0)).unwrap();
-    assert_eq!(ready(&mut pool, id).section_payload_bytes(), 48);
+    assert_eq!(ready(&mut pool, id).section_payload_bytes(), 96);
     pool.close(deadline()).unwrap();
 }
 
@@ -538,7 +539,7 @@ fn actual_result_then_injected_teardown_gate_retains_disconnected_join_for_retry
     let _release = ReleaseOnDrop(gate.clone());
     let id = pool.start_encode(capture(0)).unwrap();
     pool.wait(deadline()).unwrap();
-    assert_eq!(ready(&mut pool, id).section_payload_bytes(), 48);
+    assert_eq!(ready(&mut pool, id).section_payload_bytes(), 96);
     assert_eq!(
         pool.close(expired()),
         Err(ServerError::Timeout {
@@ -567,7 +568,7 @@ impl Drop for PanicDrop {
 fn actual_result_then_injected_teardown_panic_is_sticky_join_refusal() {
     let mut pool = ChunkEncodingPool::from_operations(vec![Box::new(PanicDrop(codec()))]).unwrap();
     let id = pool.start_encode(capture(0)).unwrap();
-    assert_eq!(ready(&mut pool, id).section_payload_bytes(), 48);
+    assert_eq!(ready(&mut pool, id).section_payload_bytes(), 96);
     for _ in 0..2 {
         assert_eq!(
             pool.close(deadline()),

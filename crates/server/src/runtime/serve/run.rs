@@ -17,9 +17,17 @@ pub fn run(options: ServeOptions, stop: Arc<AtomicBool>) -> Result<u64, ServeErr
     let mut login = LoginDriver::new();
 
     let mut disk = DiskStore::open_with_create(&options.world, 8, || {
-        AuthorityState::new_world_metadata(42, 0)
+        let settings = options.world_creation.resolve(random_world_seed());
+        AuthorityState::new_world_metadata(settings, 0)
     })
     .map_err(ServeError::Disk)?;
+    options
+        .world_creation
+        .validate_existing(disk.metadata().generation)?;
+    let spawn_anchor = ChunkPos::new(
+        disk.metadata().spawn_anchor.x,
+        disk.metadata().spawn_anchor.z,
+    );
     let mut authority = AuthorityState::try_new_with_rules(
         server_limits()?,
         disk.metadata().clone(),
@@ -81,8 +89,12 @@ pub fn run(options: ServeOptions, stop: Arc<AtomicBool>) -> Result<u64, ServeErr
     let mut scheduler = AutosaveScheduler::try_new(SchedulerConfig::default(), mailbox)
         .map_err(ServeError::Store)?;
 
-    let mut chunks = LiveChunks::new(authority.world_seed(), config.fluid_enabled())
-        .map_err(ServeError::Authority)?;
+    let mut chunks = LiveChunks::new(
+        authority.world_generation(),
+        spawn_anchor,
+        config.fluid_enabled(),
+    )
+    .map_err(ServeError::Authority)?;
     let mut tick = ServerTick::new(startup, companion_ids);
 
     let ticks = std::cell::Cell::new(0u64);

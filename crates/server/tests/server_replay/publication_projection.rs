@@ -210,6 +210,7 @@ fn air_chunk() -> Chunk {
             };
             24
         ],
+        biomes: storage::uniform_biome_sections(0),
         drops: vec![Default::default(); 32],
         furnaces: vec![FurnaceSlot::default(); 32],
         chests: vec![ChestSlot::default(); 16],
@@ -2957,7 +2958,13 @@ fn projection_chat_contract_issuer_capture_and_ray() {
         .look_hit;
     assert_eq!(hit, None);
 
-    const DOOR_UPPER: u16 = 70;
+    let door_upper = domain::BlockState::door(
+        domain::HorizontalFacing::South,
+        domain::DoorHalf::Upper,
+        domain::DoorHinge::Left,
+        true,
+    )
+    .id();
     const DOOR_OPEN_LOWER: u16 = 63;
     const WATER_FLOWING_3: u16 = 30;
     const DOORWAY_CENTER_X: f32 = 0.5;
@@ -2966,14 +2973,14 @@ fn projection_chat_contract_issuer_capture_and_ray() {
         (
             "open doorway center passes through",
             DOORWAY_CENTER_X,
-            DOOR_UPPER,
+            door_upper,
             DOOR_OPEN_LOWER,
             None,
         ),
         (
             "open door leaf hits upper slab",
             OPEN_DOOR_LEAF_X,
-            DOOR_UPPER,
+            door_upper,
             DOOR_OPEN_LOWER,
             Some(BlockPos::new(0, 66, -1)),
         ),

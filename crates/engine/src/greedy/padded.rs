@@ -25,7 +25,7 @@ fn view_block(blocks: &[u16; 110_592], px: usize, py: usize, pz: usize) -> u16 {
 }
 
 pub(super) struct PaddedGrid {
-    pub(super) rows: [u8; PAD_VOL],
+    pub(super) rows: [u16; PAD_VOL],
     pub(super) opaque_rows: [u32; PAD_SLICE],
     pub(super) axial_rows: [u16; 256],
     pub(super) plant_rows: [u16; 256],

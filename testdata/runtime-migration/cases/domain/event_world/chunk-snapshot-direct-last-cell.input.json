@@ -1176,5 +1176,127 @@
         3131409115906048
       ]
     }
+  ],
+  "biomes": [
+    {
+      "storage": 0,
+      "single": 0,
+      "cells": null
+    },
+    {
+      "storage": 0,
+      "single": 0,
+      "cells": null
+    },
+    {
+      "storage": 0,
+      "single": 0,
+      "cells": null
+    },
+    {
+      "storage": 0,
+      "single": 0,
+      "cells": null
+    },
+    {
+      "storage": 0,
+      "single": 0,
+      "cells": null
+    },
+    {
+      "storage": 0,
+      "single": 0,
+      "cells": null
+    },
+    {
+      "storage": 0,
+      "single": 0,
+      "cells": null
+    },
+    {
+      "storage": 0,
+      "single": 0,
+      "cells": null
+    },
+    {
+      "storage": 0,
+      "single": 0,
+      "cells": null
+    },
+    {
+      "storage": 0,
+      "single": 0,
+      "cells": null
+    },
+    {
+      "storage": 0,
+      "single": 0,
+      "cells": null
+    },
+    {
+      "storage": 0,
+      "single": 0,
+      "cells": null
+    },
+    {
+      "storage": 0,
+      "single": 0,
+      "cells": null
+    },
+    {
+      "storage": 0,
+      "single": 0,
+      "cells": null
+    },
+    {
+      "storage": 0,
+      "single": 0,
+      "cells": null
+    },
+    {
+      "storage": 0,
+      "single": 0,
+      "cells": null
+    },
+    {
+      "storage": 0,
+      "single": 0,
+      "cells": null
+    },
+    {
+      "storage": 0,
+      "single": 0,
+      "cells": null
+    },
+    {
+      "storage": 0,
+      "single": 0,
+      "cells": null
+    },
+    {
+      "storage": 0,
+      "single": 0,
+      "cells": null
+    },
+    {
+      "storage": 0,
+      "single": 0,
+      "cells": null
+    },
+    {
+      "storage": 0,
+      "single": 0,
+      "cells": null
+    },
+    {
+      "storage": 0,
+      "single": 0,
+      "cells": null
+    },
+    {
+      "storage": 0,
+      "single": 0,
+      "cells": null
+    }
   ]
 }

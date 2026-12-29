@@ -96,8 +96,10 @@ pub struct PreparedChunk {
     recovered: bool,
 }
 
+const BLOCK_STATE_COUNT: usize = domain::blocks::BLOCK_ID_MAX as usize;
+
 struct SectionFrequencies {
-    counts: [u16; 90],
+    counts: [u16; BLOCK_STATE_COUNT],
 }
 
 impl Clone for SectionFrequencies {
@@ -105,7 +107,7 @@ impl Clone for SectionFrequencies {
         #[cfg(test)]
         PAYLOAD_WORK.with(|count| {
             let (prepared, updates, copied, scans) = count.get();
-            count.set((prepared, updates, copied + 90, scans));
+            count.set((prepared, updates, copied + BLOCK_STATE_COUNT, scans));
         });
         Self {
             counts: self.counts,
@@ -185,7 +187,7 @@ impl ReadyChunk {
         });
         let frequencies = std::array::from_fn(|index| {
             let section = &save.chunk.sections[index];
-            let mut counts = [0u16; 90];
+            let mut counts = [0u16; BLOCK_STATE_COUNT];
             if section.kind == StorageKind::Single {
                 counts[usize::from(section.single)] = 4096;
             } else {
@@ -201,8 +203,21 @@ impl ReadyChunk {
             Arc::new(SectionFrequencies { counts })
         });
         let random_sections = RandomTickSectionIndex::from_frequencies(&frequencies);
-        let estimated_payload =
-            512 + 32 * 19 + 32 * 21 + 16 * 144 + section_estimates.iter().sum::<usize>();
+        let biome_estimate: usize = save
+            .chunk
+            .biomes
+            .iter()
+            .map(|biome| match biome {
+                storage::BiomeSnapshot::Single(_) => 2,
+                storage::BiomeSnapshot::Dense(_) => 1 + domain::BIOMES_PER_SECTION,
+            })
+            .sum();
+        let estimated_payload = 512
+            + 32 * 19
+            + 32 * 21
+            + 16 * 144
+            + biome_estimate
+            + section_estimates.iter().sum::<usize>();
         let mut ready = Self {
             key,
             generation,
@@ -241,6 +256,22 @@ impl ReadyChunk {
             return None;
         }
         Some(self.block_index(chunk_block_index(position) as usize))
+    }
+
+    pub(crate) fn biome(&self, position: BlockPos) -> Option<domain::BiomeId> {
+        if position.x() >> 4 != self.key.pos.x() || position.z() >> 4 != self.key.pos.z() {
+            return None;
+        }
+        let (section, cell) = domain::chunk_biome_cell(position)?;
+        let raw = match self.biome_section(section)? {
+            storage::BiomeSnapshot::Single(id) => *id,
+            storage::BiomeSnapshot::Dense(cells) => cells[cell],
+        };
+        domain::BiomeId::new(raw).ok()
+    }
+
+    pub(crate) fn biome_section(&self, section: usize) -> Option<&storage::BiomeSnapshot> {
+        self.base.biomes.get(section)
     }
 
     fn block_index(&self, index: usize) -> u16 {
@@ -335,12 +366,12 @@ impl ReadyChunk {
                 #[cfg(test)]
                 PAYLOAD_WORK.with(|count| {
                     let (prepared, updates, copied, scans) = count.get();
-                    count.set((prepared, updates, copied, scans + 90));
+                    count.set((prepared, updates, copied, scans + BLOCK_STATE_COUNT));
                 });
                 let estimate = match used {
                     1 => 0,
                     2..=16 => 2048 + used * 10,
-                    17..=90 => 4096 + used * 10,
+                    17..=BLOCK_STATE_COUNT => 4096 + used * 10,
                     _ => unreachable!("validated frequencies cover one section"),
                 };
                 self.estimated_payload =

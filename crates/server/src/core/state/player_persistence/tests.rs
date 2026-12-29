@@ -223,6 +223,7 @@ fn acquire_ready_chunk_for_player(state: &mut AuthorityState, session: SessionKe
                 packed: Vec::new(),
             })
             .collect(),
+        biomes: storage::uniform_biome_sections(0),
         drops: vec![storage::DropSlot::default(); 32],
         furnaces: vec![storage::FurnaceSlot::default(); 32],
         chests: vec![storage::ChestSlot::default(); 16],

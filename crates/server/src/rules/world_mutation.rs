@@ -1,3 +1,5 @@
+use domain::blocks::{BlockId, BlockState, DoorHalf, state_of};
+use domain::mining::is_door;
 use domain::{
     BlockPos, Command, CommandEnvelope, Dimension, Event, EventRecipient, PlacementSuccess,
     RejectReason, RoutedEvent,
@@ -12,14 +14,6 @@ use crate::core::contracts::{
 use crate::core::interaction::{cast_target_ray, look_direction};
 use crate::core::mutation::{PlacementResolveFailure, resolve_place, resolve_place_checked};
 use crate::core::state::{AuthorityReadView, TickContext};
-
-const DOOR_LOWER_FIRST: u16 = domain::blocks::DOOR_LOWER_FIRST;
-const DOOR_LOWER_LAST: u16 = domain::blocks::DOOR_LOWER_LAST;
-const DOOR_UPPER: u16 = domain::blocks::DOOR_UPPER;
-
-fn is_door(block: u16) -> bool {
-    (DOOR_LOWER_FIRST..=DOOR_UPPER).contains(&block)
-}
 
 struct ActorBasis {
     dimension: Dimension,
@@ -77,11 +71,11 @@ fn cast_ray(
         .map_err(|_| REFUSAL)
 }
 
-fn toggle_write(
+fn toggle_writes(
     view: &AuthorityReadView<'_>,
     actor: ActorKey,
     look: domain::LookAngles,
-) -> Result<Option<BlockWrite>, ServerError> {
+) -> Result<Option<Vec<BlockWrite>>, ServerError> {
     const REFUSAL: ServerError = ServerError::InvalidInput {
         field: "interaction",
     };
@@ -90,7 +84,14 @@ fn toggle_write(
     let Some(hit) = cast_ray(view, basis.dimension, basis.eye, direction, basis.reach)? else {
         return Err(REFUSAL);
     };
-    if !is_door(hit.observed.block) {
+    let hit_state = state_of(hit.observed.block);
+    let hit_block = hit_state.map(BlockState::block);
+    if !is_door(hit.observed.block)
+        && !matches!(
+            hit_block,
+            Some(BlockId::OakFenceGate | BlockId::OakTrapdoor)
+        )
+    {
         return Ok(None);
     }
     if view
@@ -100,11 +101,42 @@ fn toggle_write(
     {
         return Err(REFUSAL);
     }
-    let (lower_pos, upper_pos) = if hit.observed.block == DOOR_UPPER {
+    if let Some(state) = hit_state {
+        match state.block() {
+            BlockId::OakFenceGate => {
+                let open = state.open().ok_or(REFUSAL)?;
+                let in_wall = state.in_wall().ok_or(REFUSAL)?;
+                let mut facing = state.facing().ok_or(REFUSAL)?;
+                if !open {
+                    let player_facing = crate::core::mutation::yaw_to_facing(look.yaw());
+                    if facing == player_facing.opposite() {
+                        facing = player_facing;
+                    }
+                }
+                let next = BlockState::fence_gate(facing, !open, in_wall).id();
+                return Ok(Some(vec![
+                    BlockWrite::try_new(hit.observed, next).map_err(|_| REFUSAL)?,
+                ]));
+            }
+            BlockId::OakTrapdoor => {
+                let facing = state.facing().ok_or(REFUSAL)?;
+                let half = state.vertical_half().ok_or(REFUSAL)?;
+                let open = state.open().ok_or(REFUSAL)?;
+                let next = BlockState::trapdoor(facing, half, !open).id();
+                return Ok(Some(vec![
+                    BlockWrite::try_new(hit.observed, next).map_err(|_| REFUSAL)?,
+                ]));
+            }
+            _ => {}
+        }
+    }
+    let hit_upper =
+        state_of(hit.observed.block).and_then(BlockState::door_half) == Some(DoorHalf::Upper);
+    let (lower_pos, upper_pos) = if hit_upper {
         (
             BlockPos::new(
                 hit.observed.pos.x(),
-                hit.observed.pos.y() - 1,
+                hit.observed.pos.y().checked_sub(1).ok_or(REFUSAL)?,
                 hit.observed.pos.z(),
             ),
             hit.observed.pos,
@@ -114,7 +146,7 @@ fn toggle_write(
             hit.observed.pos,
             BlockPos::new(
                 hit.observed.pos.x(),
-                hit.observed.pos.y() + 1,
+                hit.observed.pos.y().checked_add(1).ok_or(REFUSAL)?,
                 hit.observed.pos.z(),
             ),
         )
@@ -125,13 +157,26 @@ fn toggle_write(
     let upper = view
         .observation(basis.dimension, upper_pos)
         .ok_or(REFUSAL)?;
-    if !(DOOR_LOWER_FIRST..=DOOR_LOWER_LAST).contains(&lower.block) || upper.block != DOOR_UPPER {
+    let Some(lower_state) = state_of(lower.block) else {
+        return Err(REFUSAL);
+    };
+    let upper_ok = state_of(upper.block)
+        .is_some_and(|s| s.block() == BlockId::Door && s.door_half() == Some(DoorHalf::Upper));
+    if lower_state.block() != BlockId::Door
+        || lower_state.door_half() != Some(DoorHalf::Lower)
+        || !upper_ok
+    {
         return Err(REFUSAL);
     }
-    let toggled = lower.block ^ 1;
-    BlockWrite::try_new(lower, toggled)
-        .map(Some)
-        .map_err(|_| REFUSAL)
+    let next_open = !lower_state.open().ok_or(REFUSAL)?;
+    let facing = lower_state.facing().ok_or(REFUSAL)?;
+    let hinge = lower_state.door_hinge().ok_or(REFUSAL)?;
+    let next_lower = lower_state.with_open(next_open).ok_or(REFUSAL)?.id();
+    let next_upper = BlockState::door(facing, DoorHalf::Upper, hinge, next_open).id();
+    Ok(Some(vec![
+        BlockWrite::try_new(lower, next_lower).map_err(|_| REFUSAL)?,
+        BlockWrite::try_new(upper, next_upper).map_err(|_| REFUSAL)?,
+    ]))
 }
 
 fn placement_commit_failure(error: RuleReject) -> CommandResult {
@@ -228,8 +273,8 @@ fn settle_interaction(
     if interaction.kind != InteractionKind::Door {
         return Err(ServerError::InvalidInput { field: "command" });
     }
-    let write = toggle_write(&ctx.read(), actor, interaction.look)?;
-    let Some(write) = write else {
+    let writes = toggle_writes(&ctx.read(), actor, interaction.look)?;
+    let Some(writes) = writes else {
         return Ok(PhaseReport {
             examined: 1,
             applied: 0,
@@ -238,7 +283,7 @@ fn settle_interaction(
         });
     };
     ctx.transaction()
-        .try_system(SystemRule::Support, vec![write])
+        .try_system(SystemRule::Support, writes)
         .map_err(|_| ServerError::InvalidInput {
             field: "interaction",
         })?;

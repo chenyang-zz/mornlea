@@ -80,6 +80,11 @@ impl TerrainRenderer {
         self.backend.set_atmosphere(atmosphere);
     }
 
+    #[cfg(test)]
+    pub(crate) fn set_sky_light_floor(&self, sky_light_floor: f32) {
+        self.backend.set_sky_light_floor(sky_light_floor);
+    }
+
     pub(crate) fn upsert_far_tile(&self, key: FarTileKey, origin: [f32; 3], quads: &[FarQuad]) {
         self.backend.upsert_far_tile(key, origin, quads);
     }

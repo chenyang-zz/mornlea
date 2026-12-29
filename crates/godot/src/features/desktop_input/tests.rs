@@ -3,14 +3,22 @@ use ::client::input::{ClientIntent, ContainerToken, CraftingViewToken};
 use ::client::presentation::frame::PlayerViewRecord;
 use ::client::presentation::{Correction, CorrectionReason, MovementIntent, Pose};
 use domain::blocks::{
-    BED_FOOT_SOUTH, CARROT_FIRST, CHEST, DIRT, DOOR_LOWER_SOUTH_CLOSED, DOOR_UPPER, FARMLAND_DRY,
-    FARMLAND_WET, FURNACE, GRASS, SAPLING, STONE, WHEAT_FIRST, WORKBENCH,
+    ACACIA_SAPLING, BED_FOOT_SOUTH, BIRCH_SAPLING, CARROT_FIRST, CHEST, DIRT,
+    DOOR_LOWER_SOUTH_CLOSED, DOOR_UPPER, FARMLAND_DRY, FARMLAND_WET, FURNACE, GRASS,
+    JUNGLE_SAPLING, SAPLING, SPRUCE_SAPLING, STONE, WHEAT_FIRST, WORKBENCH,
 };
 use domain::items::{
-    ITEM_BED, ITEM_BONE_MEAL, ITEM_BREAD, ITEM_CARROT, ITEM_COOKED_BEEF, ITEM_DOOR,
-    ITEM_EMPTY_BUCKET, ITEM_IRON_BOOTS, ITEM_IRON_CHESTPLATE, ITEM_IRON_HELMET, ITEM_IRON_HOE,
-    ITEM_IRON_LEGGINGS, ITEM_POISONOUS_POTATO, ITEM_POTATO, ITEM_RAW_BEEF, ITEM_ROTTEN_FLESH,
-    ITEM_SAPLING, ITEM_STONE, ITEM_STONE_HOE, ITEM_STONE_PICKAXE, ITEM_TORCH, ITEM_WATER_BUCKET,
+    ITEM_ACACIA_LEAVES, ITEM_ACACIA_LOG, ITEM_ACACIA_PLANKS, ITEM_ACACIA_SAPLING, ITEM_ALLIUM,
+    ITEM_AZURE_BLUET, ITEM_BED, ITEM_BIRCH_LEAVES, ITEM_BIRCH_LOG, ITEM_BIRCH_PLANKS,
+    ITEM_BIRCH_SAPLING, ITEM_BLUE_ORCHID, ITEM_BONE_MEAL, ITEM_BREAD, ITEM_BROWN_MUSHROOM,
+    ITEM_CACTUS, ITEM_CARROT, ITEM_COBBLED_DEEPSLATE, ITEM_COOKED_BEEF, ITEM_CORNFLOWER,
+    ITEM_DANDELION, ITEM_DEEPSLATE, ITEM_DOOR, ITEM_EMPTY_BUCKET, ITEM_FERN, ITEM_IRON_BOOTS,
+    ITEM_IRON_CHESTPLATE, ITEM_IRON_HELMET, ITEM_IRON_HOE, ITEM_IRON_LEGGINGS, ITEM_JUNGLE_LEAVES,
+    ITEM_JUNGLE_LOG, ITEM_JUNGLE_PLANKS, ITEM_JUNGLE_SAPLING, ITEM_LILY_OF_THE_VALLEY, ITEM_MELON,
+    ITEM_MELON_SLICE, ITEM_OXEYE_DAISY, ITEM_POISONOUS_POTATO, ITEM_POPPY, ITEM_POTATO,
+    ITEM_PUMPKIN, ITEM_RAW_BEEF, ITEM_RED_MUSHROOM, ITEM_ROTTEN_FLESH, ITEM_SAPLING,
+    ITEM_SPRUCE_LEAVES, ITEM_SPRUCE_LOG, ITEM_SPRUCE_PLANKS, ITEM_SPRUCE_SAPLING, ITEM_STONE,
+    ITEM_STONE_HOE, ITEM_STONE_PICKAXE, ITEM_SUGAR_CANE, ITEM_TORCH, ITEM_WATER_BUCKET,
     ITEM_WHEAT_SEEDS, ItemStack,
 };
 use domain::{
@@ -385,6 +393,8 @@ fn secondary_interaction_follows_deterministic_priority_and_never_eats_non_food(
 
     for item in [
         ITEM_STONE,
+        ITEM_DEEPSLATE,
+        ITEM_COBBLED_DEEPSLATE,
         ITEM_TORCH,
         ITEM_DOOR,
         ITEM_BED,
@@ -558,4 +568,170 @@ fn held_secondary_respects_four_tick_repeat_and_blocks_spurious_eating() {
         a.intent,
         ClientIntent::PlayerInput(c) if !c.actions().eating
     )));
+}
+
+#[test]
+fn secondary_interaction_recognizes_extended_furnace_chest_and_door_states() {
+    use domain::blocks::{BlockState, ChestType, DoorHalf, DoorHinge, HorizontalFacing};
+
+    let l = look();
+    let container_states = [
+        BlockState::furnace(HorizontalFacing::South, false).id(),
+        BlockState::furnace(HorizontalFacing::East, true).id(),
+        BlockState::chest(HorizontalFacing::West, ChestType::Single).id(),
+        BlockState::chest(HorizontalFacing::South, ChestType::Left).id(),
+        BlockState::chest(HorizontalFacing::North, ChestType::Right).id(),
+    ];
+    for block_id in container_states {
+        let outcome = resolve_secondary_use(&SecondaryUseContext {
+            look: l,
+            sneaking: false,
+            selected_slot: 0,
+            selected_stack: stack(ITEM_STONE),
+            hunger: 10,
+            target: target_block(block_id),
+        });
+        assert_eq!(
+            outcome,
+            SecondaryUseOutcome::Intent(ClientIntent::OpenContainer(l)),
+            "container state {block_id}"
+        );
+    }
+
+    let door_states = [
+        BlockState::door(
+            HorizontalFacing::East,
+            DoorHalf::Lower,
+            DoorHinge::Right,
+            false,
+        )
+        .id(),
+        BlockState::door(
+            HorizontalFacing::West,
+            DoorHalf::Upper,
+            DoorHinge::Right,
+            true,
+        )
+        .id(),
+        BlockState::door(
+            HorizontalFacing::North,
+            DoorHalf::Upper,
+            DoorHinge::Left,
+            true,
+        )
+        .id(),
+    ];
+    for block_id in door_states {
+        let outcome = resolve_secondary_use(&SecondaryUseContext {
+            look: l,
+            sneaking: false,
+            selected_slot: 0,
+            selected_stack: ItemStack::EMPTY,
+            hunger: 20,
+            target: target_block(block_id),
+        });
+        assert_eq!(
+            outcome,
+            SecondaryUseOutcome::Intent(ClientIntent::ToggleDoor(l)),
+            "door state {block_id}"
+        );
+    }
+}
+
+#[test]
+fn secondary_interaction_places_new_flora_eats_melon_slice_and_bonemeals_all_saplings() {
+    let l = look();
+
+    let placeable_flora_and_wood = [
+        ITEM_BIRCH_LOG,
+        ITEM_SPRUCE_LOG,
+        ITEM_JUNGLE_LOG,
+        ITEM_ACACIA_LOG,
+        ITEM_BIRCH_PLANKS,
+        ITEM_SPRUCE_PLANKS,
+        ITEM_JUNGLE_PLANKS,
+        ITEM_ACACIA_PLANKS,
+        ITEM_BIRCH_LEAVES,
+        ITEM_SPRUCE_LEAVES,
+        ITEM_JUNGLE_LEAVES,
+        ITEM_ACACIA_LEAVES,
+        ITEM_BIRCH_SAPLING,
+        ITEM_SPRUCE_SAPLING,
+        ITEM_JUNGLE_SAPLING,
+        ITEM_ACACIA_SAPLING,
+        ITEM_DANDELION,
+        ITEM_POPPY,
+        ITEM_BLUE_ORCHID,
+        ITEM_ALLIUM,
+        ITEM_AZURE_BLUET,
+        ITEM_OXEYE_DAISY,
+        ITEM_CORNFLOWER,
+        ITEM_LILY_OF_THE_VALLEY,
+        ITEM_FERN,
+        ITEM_SUGAR_CANE,
+        ITEM_CACTUS,
+        ITEM_BROWN_MUSHROOM,
+        ITEM_RED_MUSHROOM,
+        ITEM_PUMPKIN,
+        ITEM_MELON,
+    ];
+    for item in placeable_flora_and_wood {
+        let outcome = resolve_secondary_use(&SecondaryUseContext {
+            look: l,
+            sneaking: false,
+            selected_slot: 2,
+            selected_stack: stack(item),
+            hunger: 10,
+            target: target_block(STONE),
+        });
+        assert_eq!(
+            outcome,
+            SecondaryUseOutcome::Intent(ClientIntent::PlaceBlock(
+                PlacementIntent::try_new(l, 2).expect("placement")
+            )),
+            "item {item} should place on target block"
+        );
+    }
+
+    let melon_hungry = resolve_secondary_use(&SecondaryUseContext {
+        look: l,
+        sneaking: false,
+        selected_slot: 0,
+        selected_stack: stack(ITEM_MELON_SLICE),
+        hunger: 19,
+        target: target_block(STONE),
+    });
+    assert_eq!(melon_hungry, SecondaryUseOutcome::StartEating);
+
+    let melon_full = resolve_secondary_use(&SecondaryUseContext {
+        look: l,
+        sneaking: false,
+        selected_slot: 0,
+        selected_stack: stack(ITEM_MELON_SLICE),
+        hunger: 20,
+        target: target_block(STONE),
+    });
+    assert_eq!(melon_full, SecondaryUseOutcome::Pass);
+
+    for sapling in [
+        SAPLING,
+        BIRCH_SAPLING,
+        SPRUCE_SAPLING,
+        JUNGLE_SAPLING,
+        ACACIA_SAPLING,
+    ] {
+        let meal = resolve_secondary_use(&SecondaryUseContext {
+            look: l,
+            sneaking: false,
+            selected_slot: 0,
+            selected_stack: stack(ITEM_BONE_MEAL),
+            hunger: 20,
+            target: target_block(sapling),
+        });
+        assert_eq!(
+            meal,
+            SecondaryUseOutcome::Intent(ClientIntent::BoneMeal(l)),
+            "bone meal should apply to sapling {sapling}"
+        );
+    }
 }

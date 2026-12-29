@@ -70,3 +70,6 @@ mod runtime_companion;
 
 #[path = "server_contract/agent_endpoint.rs"]
 mod agent_endpoint;
+
+#[path = "server_contract/block_states.rs"]
+mod block_states;

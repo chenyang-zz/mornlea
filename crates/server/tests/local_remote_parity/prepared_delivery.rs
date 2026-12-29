@@ -57,7 +57,7 @@ fn login(tag: u8) -> protocol::AdmittedLogin {
 fn options() -> DiskOptions {
     DiskOptions {
         create: Metadata {
-            seed: -57,
+            generation: domain::WorldGenSettings::with_defaults(-57),
             spawn_dimension: 0,
             spawn_anchor: MetadataChunkPos { x: 0, z: 0 },
             world_time_ticks: 1200,
@@ -251,7 +251,10 @@ impl Fixture {
         let session = self.handoff();
         assert_eq!(
             decode(&self.receive(1)[0], State::Login),
-            ServerPacket::LoginSuccess(LoginSuccess::new(player(1), options().create.seed as u64))
+            ServerPacket::LoginSuccess(LoginSuccess::new(
+                player(1),
+                options().create.generation.seed as u64
+            ))
         );
         assert_eq!(
             self.authority.session(session).unwrap().phase,
@@ -353,7 +356,10 @@ fn actual_receive_advances_ready_login_before_core_handoff() {
         );
         assert_eq!(
             decode(&f.receive(1)[0], State::Login),
-            ServerPacket::LoginSuccess(LoginSuccess::new(player(1), options().create.seed as u64))
+            ServerPacket::LoginSuccess(LoginSuccess::new(
+                player(1),
+                options().create.generation.seed as u64
+            ))
         );
         assert_eq!(
             f.authority.session(session).unwrap().phase,

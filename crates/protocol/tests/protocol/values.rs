@@ -1,7 +1,10 @@
-use domain::{ChunkPos, ContainerKind, PalettedSection};
+use domain::{
+    BIOME_ID_MAX, BIOMES_PER_SECTION, BiomeId, BiomeSection, ChunkPos, ContainerKind,
+    PalettedSection,
+};
 use protocol::{
-    ContainerRef, MENU_ACTION_QUICK_MOVE, MENU_TARGET_CONTAINER, MenuClick, ProtocolError,
-    SectionData, SectionStorage,
+    BiomeSectionData, ContainerRef, MENU_ACTION_QUICK_MOVE, MENU_TARGET_CONTAINER, MenuClick,
+    ProtocolError, SectionData, SectionStorage,
 };
 
 fn container_view_payload(dimension: i32) -> Vec<u8> {
@@ -139,7 +142,7 @@ fn item_stack_rules_come_from_the_domain_tables() {
     let shared: domain::ItemStack = protocol::ItemStack::EMPTY;
     assert_eq!(shared.count(), 0);
 
-    for item in 1..=65u16 {
+    for item in 1..domain::items::ITEM_ID_MAX {
         let limit = domain::item_stack_limit(item)
             .unwrap_or_else(|| panic!("registered item {item} has no stack limit"));
         let durability = domain::durability_max(item);
@@ -169,7 +172,7 @@ fn item_stack_rules_come_from_the_domain_tables() {
             "furnace output whitelist diverged from the domain product set for item {item}"
         );
     }
-    assert!(protocol::ItemStack::try_new(74, 1, 0).is_err());
+    assert!(protocol::ItemStack::try_new(domain::items::ITEM_ID_MAX, 1, 0).is_err());
     assert!(protocol::ItemStack::try_new(1, 0, 0).is_err());
 }
 
@@ -212,7 +215,9 @@ fn single_and_direct_section_conversions_round_trip() {
     assert_eq!(single_wire.storage, SectionStorage::Single);
     assert_eq!(single_wire.single, 2);
 
-    let direct_words: Vec<u64> = (0..1024u64).map(|index| index % 90).collect();
+    let direct_words: Vec<u64> = (0..1024u64)
+        .map(|index| index % u64::from(domain::blocks::BLOCK_ID_MAX))
+        .collect();
     let direct = PalettedSection::try_from(SectionData::direct(11, direct_words.clone()))
         .expect("checked direct section");
     assert_eq!(direct.as_direct(), Some(&direct_words[..]));
@@ -223,7 +228,8 @@ fn single_and_direct_section_conversions_round_trip() {
 
     let short_words = SectionData::indexed(0, 4, vec![1], vec![0u64; 3]);
     assert!(PalettedSection::try_from(short_words).is_err());
-    let unregistered = SectionData::indexed(0, 4, vec![90], vec![0u64; 256]);
+    let unregistered =
+        SectionData::indexed(0, 4, vec![domain::blocks::BLOCK_ID_MAX], vec![0u64; 256]);
     assert!(PalettedSection::try_from(unregistered).is_err());
 }
 
@@ -252,4 +258,47 @@ fn pinned_whitespace_trims_only_the_frozen_go_set() {
     );
     assert_eq!(domain::trim_pinned_whitespace(""), "");
     assert_eq!(domain::trim_pinned_whitespace("plain"), "plain");
+}
+
+#[test]
+fn biome_section_conversions_round_trip_compact_and_reject_invalid_values() {
+    let single = BiomeSection::try_from(BiomeSectionData::single(BiomeId::BIRCH_FOREST.get()))
+        .expect("single biome");
+    assert_eq!(single.as_single(), Some(BiomeId::BIRCH_FOREST));
+    assert_eq!(
+        BiomeSectionData::from(single),
+        BiomeSectionData::single(BiomeId::BIRCH_FOREST.get())
+    );
+
+    let uniform_dense = BiomeSection::try_from(BiomeSectionData::dense(vec![
+        BiomeId::TAIGA.get();
+        BIOMES_PER_SECTION
+    ]))
+    .expect("uniform dense compacts");
+    assert_eq!(uniform_dense.as_single(), Some(BiomeId::TAIGA));
+
+    let mut mixed_cells = vec![BiomeId::PLAINS.get(); BIOMES_PER_SECTION];
+    mixed_cells[9] = BiomeId::DESERT.get();
+    let dense =
+        BiomeSection::try_from(BiomeSectionData::dense(mixed_cells.clone())).expect("mixed dense");
+    assert!(dense.as_dense().is_some());
+    assert_eq!(
+        BiomeSectionData::from(dense),
+        BiomeSectionData::dense(mixed_cells)
+    );
+
+    assert_eq!(
+        BiomeSection::try_from(BiomeSectionData::single(BIOME_ID_MAX)),
+        Err(ProtocolError::InvalidEnum)
+    );
+    assert_eq!(
+        BiomeSection::try_from(BiomeSectionData::dense(vec![0; BIOMES_PER_SECTION - 1])),
+        Err(ProtocolError::InvalidRange)
+    );
+    let mut invalid_dense = vec![0; BIOMES_PER_SECTION];
+    invalid_dense[0] = BIOME_ID_MAX;
+    assert_eq!(
+        BiomeSection::try_from(BiomeSectionData::dense(invalid_dense)),
+        Err(ProtocolError::InvalidEnum)
+    );
 }

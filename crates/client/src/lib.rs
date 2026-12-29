@@ -47,7 +47,7 @@ pub use preparation::{
     PreparationJob, PreparationPayload, PreparationResult, PreparationTicket, PreparedGeometry,
     PreparedResourceKey, RejectedPreparation, SectionKey, TerrainKey, TerrainVisibility, TilePos,
 };
-pub use presentation::geometry::drop_position;
+pub use presentation::geometry::{block_outline_boxes, drop_position};
 pub use presentation::{
     AcceptedObservation, ActorDetail, ActorDimension, ActorId, ActorKind, AudioCueCategory,
     AudioCueRecord, AudioDedupDelta, AudioDedupKey, AudioProjection, AudioProjectionState,
