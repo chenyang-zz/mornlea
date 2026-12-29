@@ -1,6 +1,9 @@
 use crate::bridge::ATLAS_LAYER_BYTES;
 
-use super::color::{QuantizedAtmosphere, apply_fog_and_encode, encode_quarter_power_depth_rg8};
+use super::color::{
+    QuantizedAtmosphere, apply_fog, apply_fog_and_encode, encode_quarter_power_depth_rg8,
+    encode_rgba8,
+};
 use super::sample::{Material, analytic_texel_area_sq, ceil_clamped_usize, tone_map};
 
 #[derive(Clone, Copy)]
@@ -118,7 +121,8 @@ pub(super) struct StripScratch {
     pub(super) water_alpha: Vec<f32>,
     pub(super) water_depth: Vec<f32>,
     pub(super) color_out: Vec<u8>,
-    pub(super) opaque_depth_out: Vec<u8>,
+    pub(super) depth_out: Vec<u8>,
+    pub(super) water_color_out: Vec<u8>,
 }
 
 impl StripScratch {
@@ -131,9 +135,10 @@ impl StripScratch {
             self.water_alpha.resize(pixels, 0.0);
             self.water_depth.resize(pixels, 0.0);
             self.water_depth.fill(0.0);
+            self.water_color_out.resize(pixels * 4, 0);
         }
         self.color_out.resize(pixels * 4, 0);
-        self.opaque_depth_out.resize(pixels * 2, 0);
+        self.depth_out.resize(pixels * 4, 0);
     }
 }
 
@@ -181,9 +186,15 @@ pub(super) fn rasterize_strip_buffers(
     let fog_density = ctx.atmosphere.fog_density();
     let enclosed_fog = ctx.atmosphere.enclosed_fog;
     let color_chunks = scratch.color_out.as_chunks_mut::<4>().0;
-    let opaque_depth_chunks = scratch.opaque_depth_out.as_chunks_mut::<2>().0;
+    let depth_chunks = scratch.depth_out.as_chunks_mut::<4>().0;
+    let water_chunks = if has_water {
+        scratch.water_color_out.as_chunks_mut::<4>().0
+    } else {
+        &mut [][..]
+    };
     for i in 0..pixels {
         let opaque_depth = scratch.opaque_depth[i];
+        let od = encode_quarter_power_depth_rg8(opaque_depth);
         let water_depth = if has_water {
             scratch.water_depth[i]
         } else {
@@ -191,19 +202,21 @@ pub(super) fn rasterize_strip_buffers(
         };
         if water_depth > opaque_depth {
             let bg = if opaque_depth > 0.0 {
-                scratch.opaque_rgb[i]
+                apply_fog(
+                    scratch.opaque_rgb[i],
+                    opaque_depth,
+                    ctx.p22,
+                    ctx.p23,
+                    fog_density,
+                    enclosed_fog,
+                    fog_rgb,
+                    ctx.exp_lut,
+                )
             } else {
                 sky_rgb
             };
-            let a = scratch.water_alpha[i];
-            let wc = scratch.water_rgb[i];
-            let blended = [
-                wc[0] * a + bg[0] * (1.0 - a),
-                wc[1] * a + bg[1] * (1.0 - a),
-                wc[2] * a + bg[2] * (1.0 - a),
-            ];
-            color_chunks[i] = apply_fog_and_encode(
-                blended,
+            let wc = apply_fog(
+                scratch.water_rgb[i],
                 water_depth,
                 ctx.p22,
                 ctx.p23,
@@ -212,21 +225,36 @@ pub(super) fn rasterize_strip_buffers(
                 fog_rgb,
                 ctx.exp_lut,
             );
-        } else if opaque_depth > 0.0 {
-            color_chunks[i] = apply_fog_and_encode(
-                scratch.opaque_rgb[i],
-                opaque_depth,
-                ctx.p22,
-                ctx.p23,
-                fog_density,
-                enclosed_fog,
-                fog_rgb,
-                ctx.exp_lut,
-            );
+            let a = scratch.water_alpha[i];
+            let blended = [
+                wc[0] * a + bg[0] * (1.0 - a),
+                wc[1] * a + bg[1] * (1.0 - a),
+                wc[2] * a + bg[2] * (1.0 - a),
+            ];
+            color_chunks[i] = encode_rgba8(blended, 1.0);
+            water_chunks[i] = encode_rgba8(wc, a);
+            let wd = encode_quarter_power_depth_rg8(water_depth);
+            depth_chunks[i] = [od[0], od[1], wd[0], wd[1]];
         } else {
-            color_chunks[i] = sky_rgba;
+            color_chunks[i] = if opaque_depth > 0.0 {
+                apply_fog_and_encode(
+                    scratch.opaque_rgb[i],
+                    opaque_depth,
+                    ctx.p22,
+                    ctx.p23,
+                    fog_density,
+                    enclosed_fog,
+                    fog_rgb,
+                    ctx.exp_lut,
+                )
+            } else {
+                sky_rgba
+            };
+            depth_chunks[i] = [od[0], od[1], 0, 0];
+            if has_water {
+                water_chunks[i] = [0, 0, 0, 0];
+            }
         }
-        opaque_depth_chunks[i] = encode_quarter_power_depth_rg8(opaque_depth);
     }
 }
 

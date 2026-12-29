@@ -355,9 +355,10 @@ pub(super) fn render_scene(
     far_tiles: &[&FarTileBuffer],
     atlas: Arc<Vec<u8>>,
     out_color: &mut [u8],
-    out_opaque_depth: &mut [u8],
+    out_depth: &mut [u8],
+    out_water_color: &mut [u8],
     scratch: &mut Scratch,
-) {
+) -> bool {
     let mut work = scratch.work.take().unwrap_or_default();
     let ready = build_frame_work(
         &mut work,
@@ -369,8 +370,8 @@ pub(super) fn render_scene(
     );
     if !ready {
         scratch.work = Some(work);
-        fill_sky_fallback(camera.atmosphere, out_color, out_opaque_depth);
-        return;
+        fill_sky_fallback(camera.atmosphere, out_color, out_depth);
+        return false;
     }
 
     let strip_count = work.strip_count;
@@ -379,36 +380,45 @@ pub(super) fn render_scene(
     let Some(mut work) = scratch.pool.run(work, strip_count, |w, strip| {
         execute_strip(w, strip);
     }) else {
-        fill_sky_fallback(camera.atmosphere, out_color, out_opaque_depth);
-        return;
+        fill_sky_fallback(camera.atmosphere, out_color, out_depth);
+        return false;
     };
     if work.slots.len() < strip_count {
         scratch.work = Some(work);
-        fill_sky_fallback(camera.atmosphere, out_color, out_opaque_depth);
-        return;
+        fill_sky_fallback(camera.atmosphere, out_color, out_depth);
+        return false;
     }
 
-    let strip_color_bytes = STRIP_ROWS * width * 4;
-    let strip_depth_bytes = STRIP_ROWS * width * 2;
+    let has_water_frame = !work.water_tris.is_empty();
+    let strip_bytes = STRIP_ROWS * width * 4;
     for strip in 0..strip_count {
         let rows = (strip * STRIP_ROWS + STRIP_ROWS).min(height) - strip * STRIP_ROWS;
-        let pixels = rows * width;
+        let need = rows * width * 4;
         let slot = work.slots[strip]
             .get_mut()
             .unwrap_or_else(|e| e.into_inner());
-        let (c_need, d_need) = (pixels * 4, pixels * 2);
-        if slot.color_out.len() < c_need || slot.opaque_depth_out.len() < d_need {
+        let strip_has_water = !work.water_bins[strip].is_empty();
+        if slot.color_out.len() < need
+            || slot.depth_out.len() < need
+            || (strip_has_water && slot.water_color_out.len() < need)
+        {
             scratch.work = Some(work);
-            fill_sky_fallback(camera.atmosphere, out_color, out_opaque_depth);
-            return;
+            fill_sky_fallback(camera.atmosphere, out_color, out_depth);
+            return false;
         }
-        let c_start = strip * strip_color_bytes;
-        out_color[c_start..c_start + c_need].copy_from_slice(&slot.color_out[..c_need]);
-        let d_start = strip * strip_depth_bytes;
-        out_opaque_depth[d_start..d_start + d_need]
-            .copy_from_slice(&slot.opaque_depth_out[..d_need]);
+        let start = strip * strip_bytes;
+        out_color[start..start + need].copy_from_slice(&slot.color_out[..need]);
+        out_depth[start..start + need].copy_from_slice(&slot.depth_out[..need]);
+        if has_water_frame {
+            if strip_has_water {
+                out_water_color[start..start + need].copy_from_slice(&slot.water_color_out[..need]);
+            } else {
+                out_water_color[start..start + need].fill(0);
+            }
+        }
     }
     scratch.work = Some(work);
+    has_water_frame
 }
 
 #[cfg(test)]

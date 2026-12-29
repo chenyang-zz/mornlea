@@ -289,24 +289,23 @@ impl MornleaEnvironmentFeature {
             if self.software_terrain {
                 env.set_background(BgMode::CANVAS);
                 env.set_canvas_max_layer(crate::terrain_resources::SOFTWARE_BACKDROP_CANVAS_LAYER);
-                env.set_fog_enabled(false);
             } else {
                 env.set_background(BgMode::COLOR);
                 env.set_bg_color(Color::from_rgb(sr, sg, sb));
-                env.set_fog_enabled(true);
-                match atmosphere.fog_type {
-                    FogType::Atmospheric => {
-                        env.set_fog_mode(FogMode::EXPONENTIAL);
-                        env.set_fog_density(atmosphere.fog_density);
-                    }
-                    FogType::Enclosed => {
-                        env.set_fog_mode(FogMode::DEPTH);
-                        env.set_fog_depth_begin(0.0);
-                        env.set_fog_depth_end(48.0);
-                    }
-                }
-                env.set_fog_light_color(Color::from_rgb(fr, fg, fb));
             }
+            env.set_fog_enabled(true);
+            match atmosphere.fog_type {
+                FogType::Atmospheric => {
+                    env.set_fog_mode(FogMode::EXPONENTIAL);
+                    env.set_fog_density(atmosphere.fog_density);
+                }
+                FogType::Enclosed => {
+                    env.set_fog_mode(FogMode::DEPTH);
+                    env.set_fog_depth_begin(0.0);
+                    env.set_fog_depth_end(48.0);
+                }
+            }
+            env.set_fog_light_color(Color::from_rgb(fr, fg, fb));
             env.set_ambient_source(AmbientSource::COLOR);
             env.set_ambient_light_color(Color::from_rgb(ar, ag, ab));
             env.set_ambient_light_energy(atmosphere.ambient_energy);

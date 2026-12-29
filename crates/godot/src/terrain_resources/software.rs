@@ -210,7 +210,9 @@ impl TerrainPass {
         let backdrop = Backdrop::new(parent)?;
 
         let scene = Rc::new(RefCell::new(Scene::default()));
-        let atmosphere = Rc::new(RefCell::new(QuantizedAtmosphere::default()));
+        let default_atmo = QuantizedAtmosphere::default();
+        backdrop::set_active_fog(default_atmo);
+        let atmosphere = Rc::new(RefCell::new(default_atmo));
         let contents = Rc::clone(&scene);
         let atmo_cell = Rc::clone(&atmosphere);
         let (init_gen, init_atlas) = {
@@ -221,6 +223,7 @@ impl TerrainPass {
         let mut target = Target {
             color_bytes: PackedByteArray::new(),
             depth_bytes: PackedByteArray::new(),
+            water_bytes: PackedByteArray::new(),
             atlas_bytes: init_atlas,
             scratch: raster::Scratch::default(),
             backdrop,
@@ -273,7 +276,7 @@ impl TerrainPass {
     }
 
     pub(super) fn set_atmosphere(&self, sky: SkyAtmosphere) {
-        *self.atmosphere.borrow_mut() = QuantizedAtmosphere::from_raw(
+        let next = QuantizedAtmosphere::from_raw(
             sky.daylight,
             sky.sky_light_floor,
             sky.sky_color,
@@ -281,6 +284,8 @@ impl TerrainPass {
             sky.fog_density,
             sky.fog_type == domain::FogType::Enclosed,
         );
+        *self.atmosphere.borrow_mut() = next;
+        backdrop::set_active_fog(next);
     }
 
     pub(super) fn set_sky_light_floor(&self, level: f32) {
@@ -345,6 +350,7 @@ fn camera(viewport: &Gd<Viewport>, atmosphere: QuantizedAtmosphere) -> Option<Ca
 struct Target {
     color_bytes: PackedByteArray,
     depth_bytes: PackedByteArray,
+    water_bytes: PackedByteArray,
     atlas_bytes: Arc<Vec<u8>>,
     scratch: raster::Scratch,
     backdrop: Backdrop,
@@ -361,26 +367,32 @@ impl Target {
         let Some(pixels) = width.checked_mul(height) else {
             return false;
         };
-        let (Some(color_len), Some(depth_len)) = (pixels.checked_mul(4), pixels.checked_mul(2))
-        else {
+        let Some(rgba_len) = pixels.checked_mul(4) else {
             return false;
         };
-        if color_len > i32::MAX as usize {
+        if rgba_len > i32::MAX as usize {
             return false;
         }
-        self.color_bytes.resize(color_len);
-        self.depth_bytes.resize(depth_len);
-        raster::render_scene(
+        self.color_bytes.resize(rgba_len);
+        self.depth_bytes.resize(rgba_len);
+        self.water_bytes.resize(rgba_len);
+        let has_water = raster::render_scene(
             camera,
             surfaces,
             far_tiles,
             Arc::clone(&self.atlas_bytes),
             self.color_bytes.as_mut_slice(),
             self.depth_bytes.as_mut_slice(),
+            self.water_bytes.as_mut_slice(),
             &mut self.scratch,
         );
-        self.backdrop
-            .update(width, height, &self.color_bytes, &self.depth_bytes)
+        self.backdrop.update(
+            width,
+            height,
+            &self.color_bytes,
+            &self.depth_bytes,
+            has_water.then_some(&self.water_bytes),
+        )
     }
 }
 

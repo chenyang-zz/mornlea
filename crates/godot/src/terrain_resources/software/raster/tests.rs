@@ -286,7 +286,7 @@ fn axial_backface_culling_skips_rear_faces_and_keeps_front_and_water_faces() {
 }
 
 #[test]
-fn water_blends_over_opaque_and_depth_buffer_preserves_opaque_depth() {
+fn water_blends_over_opaque_and_exports_both_depths_and_water_overlay() {
     let mut atlas = [0u8; 2 * ATLAS_LAYER_BYTES];
     for p in atlas[..ATLAS_LAYER_BYTES].chunks_exact_mut(4) {
         p.copy_from_slice(&[255, 0, 0, 255]);
@@ -305,22 +305,58 @@ fn water_blends_over_opaque_and_depth_buffer_preserves_opaque_depth() {
     ];
     let cam = camera(16);
     let mut color = vec![0u8; 16 * 16 * 4];
-    let mut depth = vec![0u8; 16 * 16 * 2];
+    let mut depth = vec![0u8; 16 * 16 * 4];
+    let mut water = vec![0u8; 16 * 16 * 4];
     let mut scratch = Scratch::with_threads(2);
-    render_scene(
+    let has_water = render_scene(
         &cam,
         &surfaces,
         &[],
         Arc::new(atlas.to_vec()),
         &mut color,
         &mut depth,
+        &mut water,
         &mut scratch,
     );
+    assert!(has_water);
     assert!(color[0] > 40 && color[2] > 100, "rgba={:?}", &color[0..4]);
-    let decoded = color::decode_quarter_power_depth_rg8([depth[0], depth[1]]);
+    let opaque_decoded = color::decode_quarter_power_depth_rg8([depth[0], depth[1]]);
+    let water_decoded = color::decode_quarter_power_depth_rg8([depth[2], depth[3]]);
     assert!(
-        (decoded - 0.15625).abs() < 0.005,
-        "expected opaque depth ~0.15625, got {decoded}"
+        (opaque_decoded - 0.15625).abs() < 0.005,
+        "expected opaque depth ~0.15625, got {opaque_decoded}"
+    );
+    assert!(
+        (water_decoded - 0.4375).abs() < 0.005,
+        "expected water depth ~0.4375, got {water_decoded}"
+    );
+    assert!(
+        water[2] > 180 && water[0] == 0 && (i32::from(water[3]) - 160).abs() <= 1,
+        "water_rgba={:?}",
+        &water[0..4]
+    );
+
+    let mut fog_cam = camera(16);
+    fog_cam.atmosphere =
+        QuantizedAtmosphere::from_raw(1.0, 0.0, [0.02, 0.03, 0.05], [0.5, 0.5, 0.5], 0.25, false);
+    let mut fog_color = vec![0u8; 16 * 16 * 4];
+    let mut fog_depth = vec![0u8; 16 * 16 * 4];
+    let mut fog_water = vec![0u8; 16 * 16 * 4];
+    assert!(render_scene(
+        &fog_cam,
+        &surfaces,
+        &[],
+        Arc::new(atlas.to_vec()),
+        &mut fog_color,
+        &mut fog_depth,
+        &mut fog_water,
+        &mut scratch,
+    ));
+    let expected_water_fog_r = ((1.0 - (-2.0_f32 * 0.25).exp()) * 0.5 * 255.0).round() as i32;
+    assert!(
+        (i32::from(fog_water[0]) - expected_water_fog_r).abs() <= 2,
+        "water overlay should be fogged at water distance (2.0), expected r~{expected_water_fog_r}, got {:?}",
+        &fog_water[0..4]
     );
 }
 
@@ -372,29 +408,40 @@ fn single_and_parallel_strips_match_and_fog_fades_toward_fog_color() {
         false,
     );
 
-    let (mut c1, mut d1) = (vec![0u8; 48 * 48 * 4], vec![0u8; 48 * 48 * 2]);
-    let (mut c4, mut d4) = (vec![0u8; 48 * 48 * 4], vec![0u8; 48 * 48 * 2]);
+    let (mut c1, mut d1, mut w1) = (
+        vec![0u8; 48 * 48 * 4],
+        vec![0u8; 48 * 48 * 4],
+        vec![0u8; 48 * 48 * 4],
+    );
+    let (mut c4, mut d4, mut w4) = (
+        vec![0u8; 48 * 48 * 4],
+        vec![0u8; 48 * 48 * 4],
+        vec![0u8; 48 * 48 * 4],
+    );
     let atlas_arc = Arc::new(atlas.to_vec());
-    render_scene(
+    assert!(!render_scene(
         &cam,
         &surfaces,
         &[],
         Arc::clone(&atlas_arc),
         &mut c1,
         &mut d1,
+        &mut w1,
         &mut Scratch::with_threads(1),
-    );
-    render_scene(
+    ));
+    assert!(!render_scene(
         &cam,
         &surfaces,
         &[],
         atlas_arc,
         &mut c4,
         &mut d4,
+        &mut w4,
         &mut Scratch::with_threads(4),
-    );
+    ));
     assert_eq!(c1, c4);
     assert_eq!(d1, d4);
+    assert_eq!([d1[2], d1[3]], [0, 0]);
     let expected_blue = ((1.0 - (-(QUAD_DISTANCE * MAX_FOG_DENSITY)).exp()) * 255.0).round() as i32;
     assert!(
         (i32::from(c1[2]) - expected_blue).abs() <= 2,

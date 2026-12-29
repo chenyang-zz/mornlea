@@ -163,8 +163,18 @@ impl QuantizedAtmosphere {
     }
 
     #[inline]
-    pub(super) fn fog_density(self) -> f32 {
+    pub(in crate::terrain_resources::software) fn fog_density(self) -> f32 {
         f32::from(self.fog_density_q) / 100_000.0
+    }
+
+    #[inline]
+    pub(in crate::terrain_resources::software) fn enclosed_fog(self) -> bool {
+        self.enclosed_fog
+    }
+
+    #[inline]
+    pub(in crate::terrain_resources::software) fn fog_key(self) -> ([u8; 3], u16, bool) {
+        (self.fog_srgb, self.fog_density_q, self.enclosed_fog)
     }
 
     #[inline]
@@ -178,7 +188,7 @@ impl QuantizedAtmosphere {
     }
 
     #[inline]
-    pub(super) fn fog_rgb_f32(self) -> [f32; 3] {
+    pub(in crate::terrain_resources::software) fn fog_rgb_f32(self) -> [f32; 3] {
         self.fog_srgb.map(|c| f32::from(c) / 255.0)
     }
 }
@@ -193,7 +203,7 @@ pub(super) fn recover_view_distance(depth: f32, p22: f32, p23: f32) -> f32 {
 }
 
 #[inline]
-pub(super) fn apply_fog_and_encode(
+pub(super) fn apply_fog(
     rgb: [f32; 3],
     depth: f32,
     p22: f32,
@@ -202,8 +212,8 @@ pub(super) fn apply_fog_and_encode(
     enclosed_fog: bool,
     fog_rgb: [f32; 3],
     exp_lut: &[f32; 1025],
-) -> [u8; 4] {
-    let final_rgb = if depth > 0.0 && (enclosed_fog || fog_density > 0.0) {
+) -> [f32; 3] {
+    if depth > 0.0 && (enclosed_fog || fog_density > 0.0) {
         let dist = recover_view_distance(depth, p22, p23);
         let factor = if enclosed_fog {
             (1.0 - dist / ENCLOSED_FOG_END).clamp(0.0, 1.0)
@@ -217,13 +227,41 @@ pub(super) fn apply_fog_and_encode(
         ]
     } else {
         rgb
-    };
+    }
+}
+
+#[inline]
+pub(super) fn encode_rgba8(rgb: [f32; 3], alpha: f32) -> [u8; 4] {
     [
-        display_to_u8(final_rgb[0]),
-        display_to_u8(final_rgb[1]),
-        display_to_u8(final_rgb[2]),
-        255,
+        display_to_u8(rgb[0]),
+        display_to_u8(rgb[1]),
+        display_to_u8(rgb[2]),
+        display_to_u8(alpha),
     ]
+}
+
+#[inline]
+pub(super) fn apply_fog_and_encode(
+    rgb: [f32; 3],
+    depth: f32,
+    p22: f32,
+    p23: f32,
+    fog_density: f32,
+    enclosed_fog: bool,
+    fog_rgb: [f32; 3],
+    exp_lut: &[f32; 1025],
+) -> [u8; 4] {
+    let final_rgb = apply_fog(
+        rgb,
+        depth,
+        p22,
+        p23,
+        fog_density,
+        enclosed_fog,
+        fog_rgb,
+        exp_lut,
+    );
+    encode_rgba8(final_rgb, 1.0)
 }
 
 pub(super) fn fill_sky_fallback(
