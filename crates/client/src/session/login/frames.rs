@@ -105,12 +105,9 @@ fn stage_observation(session: &mut LiveSession, packet: ServerPacket) -> Result<
     let ordinal =
         u32::try_from(session.mirror.observations().len()).map_err(|_| ClientError::Capacity)?;
     let key = ObservationKey::try_new(session.epoch, revision, ordinal)?;
-    session.mirror.commit(&AcceptedObservation::try_new(
-        key,
-        None,
-        packet,
-        Vec::new(),
-    )?)?;
+    session
+        .mirror
+        .commit_owned(AcceptedObservation::try_new(key, None, packet, Vec::new())?)?;
     Ok(())
 }
 

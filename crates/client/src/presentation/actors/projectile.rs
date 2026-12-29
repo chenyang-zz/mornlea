@@ -75,8 +75,7 @@ pub fn project_projectile(
         if key.epoch() != view.frame_epoch() {
             return Err(ClientError::StaleEpoch);
         }
-        let event =
-            Event::try_from(observation.packet().clone()).map_err(|_| ClientError::InvalidInput)?;
+        let event = observation.event()?;
         match event {
             Event::ProjectileSpawn(spawn) => {
                 for (index, record) in spawn.spawns().iter().enumerate() {

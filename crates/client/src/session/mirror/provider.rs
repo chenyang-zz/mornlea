@@ -26,21 +26,7 @@ impl MirrorProvider {
         if *self.mirror.phase() != SessionPhase::Disconnected {
             return Err(ClientError::InvalidState);
         }
-        let epoch = self.mirror.epoch();
-        let revision = self.mirror.revision();
-        let world = self.mirror.world().clone();
-        let actors = self.mirror.actors().clone();
-        let inventory = self.mirror.inventory().clone();
-        let world_ui = self.mirror.world_ui().clone();
-        self.mirror = ConfirmedMirror::try_new(ConfirmedMirrorParts {
-            epoch,
-            revision,
-            phase: SessionPhase::Admitted,
-            world: Some(world),
-            actors: Some(actors),
-            inventory: Some(inventory),
-            world_ui: Some(world_ui),
-        })?;
+        self.mirror.set_phase(SessionPhase::Admitted);
         Ok(())
     }
 
@@ -81,7 +67,31 @@ impl MirrorProvider {
         &mut self,
         staged: &AcceptedObservation,
     ) -> Result<ConfirmedRevision, ClientError> {
-        let key: ObservationKey = *staged.key();
+        let key = *staged.key();
+        let event = self.validate_commit_header(key, staged)?;
+        let Some(event) = event else {
+            return Ok(self.mirror.revision());
+        };
+        self.commit_validated(key, event, staged.packet().clone())
+    }
+
+    pub(crate) fn commit_owned(
+        &mut self,
+        staged: AcceptedObservation,
+    ) -> Result<ConfirmedRevision, ClientError> {
+        let key = *staged.key();
+        let event = self.validate_commit_header(key, &staged)?;
+        let Some(event) = event else {
+            return Ok(self.mirror.revision());
+        };
+        self.commit_validated(key, event, staged.into_packet())
+    }
+
+    fn validate_commit_header(
+        &self,
+        key: ObservationKey,
+        staged: &AcceptedObservation,
+    ) -> Result<Option<std::sync::Arc<Event>>, ClientError> {
         if key.epoch() != self.mirror.epoch() {
             return Err(ClientError::StaleEpoch);
         }
@@ -97,15 +107,14 @@ impl MirrorProvider {
         if key.confirmed_revision().get() != next {
             return Err(ClientError::InvalidInput);
         }
-        let event =
-            Event::try_from(staged.packet().clone()).map_err(|_| ClientError::InvalidInput)?;
-        if let Event::PlayerState(state) = &event
+        let event = staged.event_arc()?;
+        if let Event::PlayerState(state) = event.as_ref()
             && self
                 .freshness
                 .player_tick
                 .is_some_and(|tick| state.server_tick() <= tick)
         {
-            return Ok(self.mirror.revision());
+            return Ok(None);
         }
         if self
             .observations
@@ -116,53 +125,77 @@ impl MirrorProvider {
         {
             return Err(ClientError::Capacity);
         }
-        let revision = ConfirmedRevision::new(next);
-        let mut world = self.mirror.world().clone();
-        let mut actors = self.mirror.actors().clone();
-        let mut inventory = self.mirror.inventory().clone();
-        let mut world_ui = self.mirror.world_ui().clone();
-        let mut resolved: Vec<ResolvedActor> = Vec::new();
-        stage_event(
-            &event,
-            revision,
-            &self.limits,
-            StagedMirror {
-                world: &mut world,
-                actors: &mut actors,
-                inventory: &mut inventory,
-                world_ui: &mut world_ui,
-                resolved: &mut resolved,
-            },
-        )?;
-        check_actor_capacity(&actors, &self.limits)?;
-        let mut freshness = self.freshness.clone();
-        let suppressed = freshness.stage(&event, &actors, &mut resolved)?;
-        if actor_state_len(&event).is_some_and(|len| suppressed.len() == len) {
-            return Ok(self.mirror.revision());
+        Ok(Some(event))
+    }
+
+    fn commit_validated(
+        &mut self,
+        key: ObservationKey,
+        event: std::sync::Arc<Event>,
+        packet: protocol::ServerPacket,
+    ) -> Result<ConfirmedRevision, ClientError> {
+        let revision = ConfirmedRevision::new(key.confirmed_revision().get());
+        if is_world_event(&event) {
+            let committed = AcceptedObservation::with_event(
+                key,
+                None,
+                packet,
+                std::sync::Arc::clone(&event),
+                Vec::new(),
+            );
+            let plan =
+                plan_observation_push(&self.observations, &committed, self.limits.inbound_bytes())?;
+            apply_world_event(&event, self.mirror.world_mut(), &self.limits)?;
+            apply_observation_push(&mut self.observations, plan, committed)?;
+            self.mirror.advance_revision(revision);
+            return Ok(revision);
         }
-        let mut committed = AcceptedObservation::try_new(
+
+        let mut resolved: Vec<ResolvedActor> = Vec::new();
+        let staged_actors =
+            stage_actor_event(&event, self.mirror.actors(), &self.limits, &mut resolved)?;
+        let staged_inventory = stage_inventory_event(&event, self.mirror.inventory(), revision)?;
+        let staged_world_ui = stage_world_ui_event(&event, self.mirror.world_ui())?;
+
+        let mut staged_freshness = None;
+        let mut suppressed = Vec::new();
+        if touches_actor_freshness(&event) {
+            let mut freshness = self.freshness.clone();
+            let active_actors = staged_actors.as_ref().unwrap_or(self.mirror.actors());
+            suppressed = freshness.stage(&event, active_actors, &mut resolved)?;
+            if actor_state_len(&event).is_some_and(|len| suppressed.len() == len) {
+                return Ok(self.mirror.revision());
+            }
+            staged_freshness = Some(freshness);
+        }
+
+        let mut committed = AcceptedObservation::with_event(
             key,
             source_tick(&event),
-            staged.packet().clone(),
+            packet,
+            std::sync::Arc::clone(&event),
             resolved.into_boxed_slice().into_vec(),
-        )?;
+        );
         committed.suppress_actor_records(suppressed);
-        let mut observations = self.observations.clone();
-        observations.push(committed);
-        if observation_queue_bytes(&observations)? > self.limits.inbound_bytes() {
-            return Err(ClientError::Capacity);
+        let plan =
+            plan_observation_push(&self.observations, &committed, self.limits.inbound_bytes())?;
+        apply_observation_push(&mut self.observations, plan, committed)?;
+
+        if let Some(actors) = staged_actors {
+            self.mirror.replace_actors(actors);
         }
-        self.mirror = ConfirmedMirror::try_new(ConfirmedMirrorParts {
-            epoch: self.mirror.epoch(),
-            revision,
-            phase: *self.mirror.phase(),
-            world: Some(world),
-            actors: Some(actors),
-            inventory: Some(inventory),
-            world_ui: Some(world_ui),
-        })?;
-        self.observations = observations;
-        self.freshness = freshness;
+        if let Some(inventory) = staged_inventory {
+            self.mirror.replace_inventory(inventory);
+        }
+        if let Some(world_ui) = staged_world_ui {
+            self.mirror.replace_world_ui(world_ui);
+        }
+        if let Some(freshness) = staged_freshness {
+            self.freshness = freshness;
+        } else if let Event::PlayerState(state) = event.as_ref() {
+            self.freshness.player_tick = Some(state.server_tick());
+        }
+        self.mirror.advance_revision(revision);
         Ok(revision)
     }
 }

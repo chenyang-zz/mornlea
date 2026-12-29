@@ -36,8 +36,7 @@ pub fn project_environment(
         if key.epoch() != view.frame_epoch() {
             return Err(ClientError::StaleEpoch);
         }
-        let event =
-            Event::try_from(observation.packet().clone()).map_err(|_| ClientError::InvalidInput)?;
+        let event = observation.event()?;
         if let Event::PlayerState(state) = event {
             let record = WorldUiRecord::try_new(
                 header(view, observation.source_tick())?,

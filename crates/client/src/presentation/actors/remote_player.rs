@@ -63,8 +63,7 @@ pub fn project_remote_player(
         if key.epoch() != view.frame_epoch() {
             return Err(ClientError::StaleEpoch);
         }
-        let event =
-            Event::try_from(observation.packet().clone()).map_err(|_| ClientError::InvalidInput)?;
+        let event = observation.event()?;
         match event {
             Event::RemotePlayerSpawn(spawn) => {
                 let record = ActorRecord::try_new(

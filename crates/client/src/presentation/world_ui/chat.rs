@@ -39,8 +39,7 @@ pub fn project_chat(
         if key.epoch() != view.frame_epoch() {
             return Err(ClientError::StaleEpoch);
         }
-        let event =
-            Event::try_from(observation.packet().clone()).map_err(|_| ClientError::InvalidInput)?;
+        let event = observation.event()?;
         let fact = match event {
             Event::Chat(fact) => fact,
             _ => continue,
@@ -53,7 +52,7 @@ pub fn project_chat(
         last_accepted_id = Some(fact.event_id());
         let record = WorldUiRecord::try_new(
             header(view, observation.source_tick())?,
-            WorldUiView::Chat(fact),
+            WorldUiView::Chat(fact.clone()),
         )?;
         records.push(OrderedRecord::try_new(
             ProjectionOrder::Confirmed {

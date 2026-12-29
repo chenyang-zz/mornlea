@@ -32,8 +32,7 @@ pub fn project_container(
         if key.epoch() != view.frame_epoch() {
             return Err(ClientError::StaleEpoch);
         }
-        let event =
-            Event::try_from(observation.packet().clone()).map_err(|_| ClientError::InvalidInput)?;
+        let event = observation.event()?;
         match event {
             Event::ChestState(state) => {
                 let reference = state.container();
@@ -44,7 +43,7 @@ pub fn project_container(
                 )?;
                 let record = InventoryUiRecord::try_new(
                     header(view, observation.source_tick(), FamilyOperation::Upsert)?,
-                    InventoryUiView::Chest(state),
+                    InventoryUiView::Chest(state.clone()),
                     Some(token),
                     None,
                 )?;

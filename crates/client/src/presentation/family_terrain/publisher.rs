@@ -299,6 +299,18 @@ impl NearAdmissions<'_> {
         self.queue.charge()
     }
 
+    pub(crate) fn is_published_section(
+        &self,
+        dimension: Dimension,
+        section: crate::preparation::SectionKey,
+    ) -> bool {
+        let target = TerrainKey::Section(section);
+        self.publisher
+            .published
+            .iter()
+            .any(|key| key.dimension() == dimension && *key.key() == target)
+    }
+
     pub(crate) fn submit(
         &mut self,
         job: PreparationJob,

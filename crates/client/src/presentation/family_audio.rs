@@ -90,9 +90,8 @@ pub fn project_audio(view: &ProjectionView<'_>) -> Result<AudioProjection, Clien
         if key.epoch() != epoch {
             return Err(ClientError::StaleEpoch);
         }
-        let event =
-            Event::try_from(observation.packet().clone()).map_err(|_| ClientError::InvalidInput)?;
-        let (cue_value, category, event_id) = match &event {
+        let event = observation.event()?;
+        let (cue_value, category, event_id) = match event {
             Event::Chat(event) => (CUE_UI_CLICK, AudioCueCategory::Ui, Some(event.event_id())),
             Event::CombatHit(_) => (CUE_COMBAT_HIT, AudioCueCategory::Combat, None),
             Event::PlaceBlockSucceeded(_) => (CUE_UI_CLICK, AudioCueCategory::Ui, None),

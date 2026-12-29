@@ -32,15 +32,14 @@ pub fn project_furnace(
         if key.epoch() != view.frame_epoch() {
             return Err(ClientError::StaleEpoch);
         }
-        let event =
-            Event::try_from(observation.packet().clone()).map_err(|_| ClientError::InvalidInput)?;
+        let event = observation.event()?;
         if let Event::FurnaceState(state) = event {
             let reference = state.container();
             let token =
                 ContainerToken::try_new(view.frame_epoch(), reference, key.confirmed_revision())?;
             let record = InventoryUiRecord::try_new(
                 header(view, observation.source_tick(), FamilyOperation::Upsert)?,
-                InventoryUiView::Furnace(state),
+                InventoryUiView::Furnace(state.clone()),
                 Some(token),
                 None,
             )?;

@@ -19,8 +19,10 @@ const HISTORY_SLOTS: usize = 16;
 const CACHE_BYTES: usize =
     HISTORY_SLOTS * (size_of::<(PreparedResourceKey, SceneLighting)>() + SceneLighting::MAX_BYTES);
 pub(super) const STREAMING_SCRATCH_BYTES: usize = NEAR_SCRATCH_BYTES + CACHE_BYTES;
-const FAR_SCRATCH_BYTES: usize =
+pub(super) const FAR_SCRATCH_BYTES: usize =
     1156 * std::mem::size_of::<[i32; 2]>() + 3136 * std::mem::size_of::<LodQuad>();
+pub(super) const FAR_DESTINATION: usize =
+    PreparedGeometry::MAX_LOD_QUADS * std::mem::size_of::<LodQuad>() + 1;
 
 fn kernel_error(error: KernelError) -> ClientError {
     match error {
@@ -83,7 +85,7 @@ impl NativePreparation {
                 } else {
                     0
                 },
-                PreparedGeometry::MAX_LOD_QUADS * std::mem::size_of::<LodQuad>() + 1,
+                FAR_DESTINATION,
             ),
         };
         let peak = self

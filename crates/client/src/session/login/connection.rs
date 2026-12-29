@@ -144,6 +144,14 @@ impl LoginSession {
         {
             session.select_terrain(dimension, work.far_terrain())?;
         }
+        let position = player
+            .predicted_pose()
+            .unwrap_or(player.confirmed_pose())
+            .position();
+        let center = ChunkPos::new(
+            (position[0].floor() as i32).div_euclid(16),
+            (position[2].floor() as i32).div_euclid(16),
+        );
         let admissions = if self.parallel_near {
             let limit = usize::from(work.meshes());
             let room = (2 * limit).saturating_sub(session.preparation.pending_jobs());
@@ -157,6 +165,7 @@ impl LoginSession {
                 crate::preparation::near::NearDispatch {
                     world: session.mirror.mirror().world(),
                     dimension: session.player_source.expect("authority").1,
+                    center,
                     predicted_break: match player.mining_feedback() {
                         MiningFeedback::Broken { target } => Some(target),
                         _ => None,
@@ -185,15 +194,21 @@ impl LoginSession {
             frame_index: next_index,
             limits: &session.limits,
         })?;
+        let far_jobs = if !ready {
+            0
+        } else {
+            let remaining = admissions
+                .meshes()
+                .saturating_sub(u16::try_from(near_jobs).map_err(|_| ClientError::Internal)?);
+            if near_jobs == 0 {
+                remaining.min(2)
+            } else if near_jobs < usize::from(admissions.meshes()) / 2 {
+                remaining.min(1)
+            } else {
+                0
+            }
+        };
         let proposal = if let Some((selection, params)) = session.far.as_mut() {
-            let position = player
-                .predicted_pose()
-                .unwrap_or(player.confirmed_pose())
-                .position();
-            let center = ChunkPos::new(
-                (position[0].floor() as i32).div_euclid(16),
-                (position[2].floor() as i32).div_euclid(16),
-            );
             Some(session.terrain.prepare_with_dispatch_limit(
                 &view,
                 &mut session.preparation,
@@ -202,12 +217,7 @@ impl LoginSession {
                     center,
                     params,
                     budget: work,
-                    far_jobs: if ready {
-                        admissions.meshes()
-                            - u16::try_from(near_jobs).map_err(|_| ClientError::Internal)?
-                    } else {
-                        0
-                    },
+                    far_jobs,
                 },
             )?)
         } else {

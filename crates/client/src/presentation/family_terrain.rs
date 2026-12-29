@@ -22,7 +22,7 @@ mod coverage;
 mod publisher;
 
 use coverage::EvictedShells;
-pub(crate) use publisher::TerrainPrepareRequest;
+pub(crate) use publisher::{NearAdmissions, TerrainPrepareRequest};
 
 fn far_shell_light() -> LightSummary {
     LightSummary::try_new(15, 0).expect("checked shell summary")

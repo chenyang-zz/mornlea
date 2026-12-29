@@ -41,8 +41,7 @@ pub fn project_drop(
         if key.epoch() != view.frame_epoch() {
             return Err(ClientError::StaleEpoch);
         }
-        let event =
-            Event::try_from(observation.packet().clone()).map_err(|_| ClientError::InvalidInput)?;
+        let event = observation.event()?;
         match event {
             Event::ItemDropUpserts(upserts) => {
                 for (index, drop) in upserts.drops().iter().enumerate() {

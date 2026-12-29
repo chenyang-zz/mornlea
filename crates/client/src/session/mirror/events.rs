@@ -9,6 +9,34 @@ pub(super) fn actor_state_len(event: &Event) -> Option<usize> {
     }
 }
 
+pub(super) fn is_world_event(event: &Event) -> bool {
+    matches!(
+        event,
+        Event::ChunkSnapshot(_) | Event::BlockChanges(_) | Event::ForgetChunks(_)
+    )
+}
+
+pub(super) fn touches_actor_freshness(event: &Event) -> bool {
+    matches!(
+        event,
+        Event::RemotePlayerSpawn(_)
+            | Event::RemotePlayerStates(_)
+            | Event::RemotePlayerDespawn(_)
+            | Event::CompanionSpawn(_)
+            | Event::CompanionStates(_)
+            | Event::CompanionDespawn(_)
+            | Event::HostileSpawn(_)
+            | Event::HostileState(_)
+            | Event::HostileDespawn(_)
+            | Event::PassiveSpawn(_)
+            | Event::PassiveState(_)
+            | Event::PassiveDespawn(_)
+            | Event::ProjectileSpawn(_)
+            | Event::ProjectileState(_)
+            | Event::ProjectileDespawn(_)
+    )
+}
+
 pub(super) fn check_actor_capacity(
     actors: &ActorConfirmed,
     limits: &ClientLimits,
@@ -34,27 +62,11 @@ pub(super) fn check_actor_capacity(
     Ok(())
 }
 
-pub(super) struct StagedMirror<'a> {
-    pub(super) world: &'a mut WorldConfirmed,
-    pub(super) actors: &'a mut ActorConfirmed,
-    pub(super) inventory: &'a mut InventoryConfirmed,
-    pub(super) world_ui: &'a mut WorldUiConfirmed,
-    pub(super) resolved: &'a mut Vec<ResolvedActor>,
-}
-
-pub(super) fn stage_event(
+pub(super) fn apply_world_event(
     event: &Event,
-    revision: ConfirmedRevision,
+    world: &mut WorldConfirmed,
     limits: &ClientLimits,
-    staged: StagedMirror<'_>,
 ) -> Result<(), ClientError> {
-    let StagedMirror {
-        world,
-        actors,
-        inventory,
-        world_ui,
-        resolved,
-    } = staged;
     match event {
         Event::ChunkSnapshot(snapshot) => {
             let dimension = snapshot.dimension();
@@ -76,17 +88,29 @@ pub(super) fn stage_event(
             world.apply_changes(batch, limits)?;
         }
         Event::ForgetChunks(forget) => {
-            let mut staged = world.clone();
             for chunk in forget.chunks() {
-                staged.remove_chunk(forget.dimension(), *chunk);
+                world.remove_chunk(forget.dimension(), *chunk);
             }
-            *world = staged;
         }
+        _ => {}
+    }
+    Ok(())
+}
+
+pub(super) fn stage_actor_event(
+    event: &Event,
+    actors: &ActorConfirmed,
+    limits: &ClientLimits,
+    resolved: &mut Vec<ResolvedActor>,
+) -> Result<Option<ActorConfirmed>, ClientError> {
+    let next = match event {
         Event::RemotePlayerSpawn(spawn) => {
             reject_live_identity(actors.remote_players(), &spawn.player_id())?;
-            *actors = actors
-                .clone()
-                .with_remote_player(spawn.player_id(), spawn.dimension());
+            Some(
+                actors
+                    .clone()
+                    .with_remote_player(spawn.player_id(), spawn.dimension()),
+            )
         }
         Event::RemotePlayerDespawn(despawn) => {
             let dimension = resolve_dimensioned(actors.remote_players(), &despawn.player_id())?;
@@ -95,7 +119,10 @@ pub(super) fn stage_event(
                 ActorId::RemotePlayer(despawn.player_id()),
                 dimension,
             )?);
-            *actors = without(actors, ActorRemoval::RemotePlayer(&despawn.player_id()))?;
+            Some(without(
+                actors,
+                ActorRemoval::RemotePlayer(&despawn.player_id()),
+            )?)
         }
         Event::RemotePlayerStates(states) => {
             for state in states.states() {
@@ -104,10 +131,11 @@ pub(super) fn stage_event(
                     return Err(ClientError::InvalidInput);
                 }
             }
+            None
         }
         Event::CompanionSpawn(spawn) => {
             reject_live_identity(actors.companions(), &spawn.id())?;
-            *actors = actors.clone().with_companion(spawn.id(), spawn.dimension());
+            Some(actors.clone().with_companion(spawn.id(), spawn.dimension()))
         }
         Event::CompanionStates(states) => {
             for state in states.states() {
@@ -116,6 +144,7 @@ pub(super) fn stage_event(
                     return Err(ClientError::InvalidInput);
                 }
             }
+            None
         }
         Event::CompanionDespawn(despawn) => {
             let dimension = resolve_dimensioned(actors.companions(), &despawn.id())?;
@@ -124,13 +153,15 @@ pub(super) fn stage_event(
                 ActorId::Companion(despawn.id()),
                 dimension,
             )?);
-            *actors = without(actors, ActorRemoval::Companion(&despawn.id()))?;
+            Some(without(actors, ActorRemoval::Companion(&despawn.id()))?)
         }
         Event::HostileSpawn(spawn) => {
+            let mut staged = actors.clone();
             for record in spawn.spawns() {
-                reject_live_identity(actors.hostiles(), &record.id())?;
-                *actors = actors.clone().with_hostile(record.id(), record.dimension());
+                reject_live_identity(staged.hostiles(), &record.id())?;
+                staged = staged.with_hostile(record.id(), record.dimension());
             }
+            Some(staged)
         }
         Event::HostileState(states) => {
             for record in states.states() {
@@ -141,6 +172,7 @@ pub(super) fn stage_event(
                     dimension,
                 )?);
             }
+            None
         }
         Event::HostileDespawn(despawn) => {
             for id in despawn.ids() {
@@ -155,13 +187,15 @@ pub(super) fn stage_event(
             for id in despawn.ids() {
                 staged = without(&staged, ActorRemoval::Hostile(id))?;
             }
-            *actors = staged;
+            Some(staged)
         }
         Event::PassiveSpawn(spawn) => {
+            let mut staged = actors.clone();
             for record in spawn.spawns() {
-                reject_live_identity(actors.passives(), &record.id())?;
-                *actors = actors.clone().with_passive(record.id(), record.dimension());
+                reject_live_identity(staged.passives(), &record.id())?;
+                staged = staged.with_passive(record.id(), record.dimension());
             }
+            Some(staged)
         }
         Event::PassiveState(states) => {
             for record in states.states() {
@@ -172,6 +206,7 @@ pub(super) fn stage_event(
                     dimension,
                 )?);
             }
+            None
         }
         Event::PassiveDespawn(despawn) => {
             for record in despawn.despawns() {
@@ -186,15 +221,15 @@ pub(super) fn stage_event(
             for record in despawn.despawns() {
                 staged = without(&staged, ActorRemoval::Passive(&record.id()))?;
             }
-            *actors = staged;
+            Some(staged)
         }
         Event::ProjectileSpawn(spawn) => {
+            let mut staged = actors.clone();
             for record in spawn.spawns() {
-                reject_live_identity(actors.projectiles(), &record.id())?;
-                *actors = actors
-                    .clone()
-                    .with_projectile(record.id(), record.dimension());
+                reject_live_identity(staged.projectiles(), &record.id())?;
+                staged = staged.with_projectile(record.id(), record.dimension());
             }
+            Some(staged)
         }
         Event::ProjectileState(states) => {
             for record in states.states() {
@@ -205,6 +240,7 @@ pub(super) fn stage_event(
                     dimension,
                 )?);
             }
+            None
         }
         Event::ProjectileDespawn(despawn) => {
             for id in despawn.ids() {
@@ -219,7 +255,7 @@ pub(super) fn stage_event(
             for id in despawn.ids() {
                 staged = without(&staged, ActorRemoval::Projectile(id))?;
             }
-            *actors = staged;
+            Some(staged)
         }
         Event::ItemDropUpserts(upserts) => {
             let mut staged = actors.clone();
@@ -228,7 +264,7 @@ pub(super) fn stage_event(
                     staged = staged.with_drop(drop.id());
                 }
             }
-            *actors = staged;
+            Some(staged)
         }
         Event::ItemDropRemoves(removes) => {
             for id in removes.ids() {
@@ -240,39 +276,61 @@ pub(super) fn stage_event(
             for id in removes.ids() {
                 staged = without(&staged, ActorRemoval::Drop(id))?;
             }
-            *actors = staged;
+            Some(staged)
         }
+        _ => None,
+    };
+    if let Some(ref staged) = next {
+        check_actor_capacity(staged, limits)?;
+    }
+    Ok(next)
+}
+
+pub(super) fn stage_inventory_event(
+    event: &Event,
+    inventory: &InventoryConfirmed,
+    revision: ConfirmedRevision,
+) -> Result<Option<InventoryConfirmed>, ClientError> {
+    match event {
         Event::ChestState(state) => {
-            stage_container_view(inventory, state.container(), revision)?;
+            let mut staged = inventory.clone();
+            stage_container_view(&mut staged, state.container(), revision)?;
+            Ok(Some(staged))
         }
         Event::FurnaceState(state) => {
-            stage_container_view(inventory, state.container(), revision)?;
+            let mut staged = inventory.clone();
+            stage_container_view(&mut staged, state.container(), revision)?;
+            Ok(Some(staged))
         }
         Event::ContainerClosed(closed) => {
-            inventory.retire_container(&closed.container());
+            let mut staged = inventory.clone();
+            staged.retire_container(&closed.container());
+            Ok(Some(staged))
         }
-        Event::CraftingState(state) => {
-            *inventory = inventory.clone().with_crafting_view(state.size(), revision);
-        }
-        Event::Chat(event) => {
-            let mut staged = world_ui.clone().with_chat(event.clone());
-            let overflow = staged.chat().len().saturating_sub(CHAT_WINDOW_CAPACITY);
-            if overflow > 0 {
-                let retained: Vec<ChatEvent> = staged.chat()[overflow..].to_vec();
-                staged = WorldUiConfirmed::try_new()?;
-                for fact in retained {
-                    staged = staged.with_chat(fact);
-                }
-            }
-            *world_ui = staged;
-        }
-        Event::PlayerState(_)
-        | Event::CommandRejected(_)
-        | Event::PlaceBlockSucceeded(_)
-        | Event::CombatHit(_)
-        | Event::InventoryState(_) => {}
+        Event::CraftingState(state) => Ok(Some(
+            inventory.clone().with_crafting_view(state.size(), revision),
+        )),
+        _ => Ok(None),
     }
-    Ok(())
+}
+
+pub(super) fn stage_world_ui_event(
+    event: &Event,
+    world_ui: &WorldUiConfirmed,
+) -> Result<Option<WorldUiConfirmed>, ClientError> {
+    let Event::Chat(event) = event else {
+        return Ok(None);
+    };
+    let mut staged = world_ui.clone().with_chat(event.clone());
+    let overflow = staged.chat().len().saturating_sub(CHAT_WINDOW_CAPACITY);
+    if overflow > 0 {
+        let retained: Vec<ChatEvent> = staged.chat()[overflow..].to_vec();
+        staged = WorldUiConfirmed::try_new()?;
+        for fact in retained {
+            staged = staged.with_chat(fact);
+        }
+    }
+    Ok(Some(staged))
 }
 
 fn held_revision(world: &WorldConfirmed, dimension: Dimension, chunk: ChunkPos) -> Option<&u64> {

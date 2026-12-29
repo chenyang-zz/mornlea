@@ -46,6 +46,9 @@ impl PreparationQueue {
                 self.pending.push_back(unit);
             }
         }
+        if let Some(pool) = self.workers.as_deref_mut() {
+            pool.stop_far_if_idle();
+        }
         self.native.release_far_scratch();
     }
 
@@ -68,11 +71,7 @@ impl PreparationQueue {
                 break;
             };
             let key = unit.job.key();
-            if self.parallel_near
-                && let TerrainKey::Section(section) = *key.key()
-                && !self.is_stale_delivery(key)
-                && self.start_near(running, section)
-            {
+            if self.parallel_near && !self.is_stale_delivery(key) && self.start_worker(running) {
                 continue;
             }
             if running != 0 || consumed == limit {
@@ -112,20 +111,39 @@ impl PreparationQueue {
         self.stage_shell(source, *job.key(), geometry)
     }
 
-    fn start_near(&mut self, index: usize, section: SectionKey) -> bool {
+    fn start_worker(&mut self, index: usize) -> bool {
         let available = self
             .limits
             .preparation_bytes()
             .saturating_sub(self.charge());
-        if available < DESTINATION {
-            return false;
+        match *self.pending[index].job.key().key() {
+            TerrainKey::Section(section) => {
+                if available < DESTINATION {
+                    return false;
+                }
+                if self.workers.is_none() {
+                    self.workers = Workers::start(available).map(Box::new);
+                }
+                self.workers
+                    .as_mut()
+                    .is_some_and(|pool| pool.submit_near(&self.pending[index], section))
+            }
+            TerrainKey::LodTile(_) => {
+                if self.workers.is_none() {
+                    if available < parallel::LANE_PEAK {
+                        return false;
+                    }
+                    self.workers = Workers::start(available).map(Box::new);
+                }
+                let available = self
+                    .limits
+                    .preparation_bytes()
+                    .saturating_sub(self.charge());
+                self.workers
+                    .as_mut()
+                    .is_some_and(|pool| pool.submit_far(&self.pending[index], available))
+            }
         }
-        if self.workers.is_none() {
-            self.workers = Workers::start(available).map(Box::new);
-        }
-        self.workers
-            .as_mut()
-            .is_some_and(|pool| pool.submit(&self.pending[index], section))
     }
 
     pub(super) fn near_fits(&self, total: usize) -> bool {

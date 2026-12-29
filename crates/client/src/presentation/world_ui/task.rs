@@ -38,8 +38,7 @@ pub fn project_task(
         if key.epoch() != view.frame_epoch() {
             return Err(ClientError::StaleEpoch);
         }
-        let event =
-            Event::try_from(observation.packet().clone()).map_err(|_| ClientError::InvalidInput)?;
+        let event = observation.event()?;
         let Event::Chat(event) = event else {
             continue;
         };

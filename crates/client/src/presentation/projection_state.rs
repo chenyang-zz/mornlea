@@ -1,12 +1,25 @@
+use std::sync::{Arc, OnceLock};
+
 use super::*;
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 pub struct AcceptedObservation {
     key: ObservationKey,
     source_tick: Option<u64>,
     packet: protocol::ServerPacket,
+    event: OnceLock<Option<Arc<domain::Event>>>,
     resolved: Vec<ResolvedActor>,
     suppressed_actor_records: Vec<usize>,
+}
+
+impl PartialEq for AcceptedObservation {
+    fn eq(&self, other: &Self) -> bool {
+        self.key == other.key
+            && self.source_tick == other.source_tick
+            && self.packet == other.packet
+            && self.resolved == other.resolved
+            && self.suppressed_actor_records == other.suppressed_actor_records
+    }
 }
 
 /// One prevalidated actor identity resolution: the confirmed live identity a
@@ -58,9 +71,56 @@ impl AcceptedObservation {
             key,
             source_tick,
             packet,
+            event: OnceLock::new(),
             resolved,
             suppressed_actor_records: Vec::new(),
         })
+    }
+
+    pub(crate) fn with_event(
+        key: ObservationKey,
+        source_tick: Option<u64>,
+        packet: protocol::ServerPacket,
+        event: Arc<domain::Event>,
+        resolved: Vec<ResolvedActor>,
+    ) -> Self {
+        let cached = OnceLock::new();
+        let _ = cached.set(Some(event));
+        Self {
+            key,
+            source_tick,
+            packet,
+            event: cached,
+            resolved,
+            suppressed_actor_records: Vec::new(),
+        }
+    }
+
+    pub(crate) fn into_packet(self) -> protocol::ServerPacket {
+        self.packet
+    }
+
+    pub(crate) fn event(&self) -> Result<&domain::Event, ClientError> {
+        self.event
+            .get_or_init(|| {
+                domain::Event::try_from(self.packet.clone())
+                    .ok()
+                    .map(Arc::new)
+            })
+            .as_deref()
+            .ok_or(ClientError::InvalidInput)
+    }
+
+    pub(crate) fn event_arc(&self) -> Result<Arc<domain::Event>, ClientError> {
+        self.event
+            .get_or_init(|| {
+                domain::Event::try_from(self.packet.clone())
+                    .ok()
+                    .map(Arc::new)
+            })
+            .as_ref()
+            .map(Arc::clone)
+            .ok_or(ClientError::InvalidInput)
     }
 
     pub fn key(&self) -> &ObservationKey {

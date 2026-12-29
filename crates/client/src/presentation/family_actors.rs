@@ -119,7 +119,7 @@ fn accepted_removal(
         return Ok(false);
     };
     let index = *record_ordinal as usize;
-    let event = Event::try_from(source.packet().clone()).map_err(|_| ClientError::InvalidInput)?;
+    let event = source.event()?;
     let id = match event {
         Event::RemotePlayerDespawn(event) if index == 0 => {
             Some(ActorId::RemotePlayer(event.player_id()))

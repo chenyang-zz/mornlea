@@ -1,8 +1,93 @@
 use crate::preparation::near::SectionSummary;
 use domain::{BLOCKS_PER_SECTION, PalettedSection};
-use engine::native::contracts::MeshRegistry;
+use engine::native::contracts::{MeshModel, MeshRegistry};
+use protocol::MIN_Y;
 use std::fmt;
 use std::sync::{Arc, OnceLock, Weak};
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct SectionRevisions {
+    pub(super) center_mesh: [u64; 24],
+    pub(super) neighbor_window: [u64; 24],
+}
+
+impl SectionRevisions {
+    pub(super) fn uniform(revision: u64) -> Self {
+        Self {
+            center_mesh: [revision; 24],
+            neighbor_window: [revision; 24],
+        }
+    }
+
+    pub(super) fn record_local_edit(&mut self, section: usize, revision: u64) {
+        self.center_mesh[section] = revision;
+    }
+
+    pub(super) fn record_optical_edit(&mut self, section: usize, revision: u64) {
+        let lo = section.saturating_sub(1);
+        let hi = (section + 1).min(23);
+        self.center_mesh[lo..=hi].fill(revision);
+        self.neighbor_window[lo..=hi].fill(revision);
+    }
+
+    pub(super) fn record_sky_shift(&mut self, section: usize, revision: u64) {
+        self.center_mesh[section] = revision;
+        self.neighbor_window[section] = revision;
+    }
+}
+
+fn is_full_opaque_non_emitter(block: u16) -> bool {
+    world::is_block_opaque(block)
+        && world::block_emission(block) == 0
+        && !matches!(
+            block,
+            domain::blocks::BARRIER | domain::blocks::FARMLAND_DRY | domain::blocks::FARMLAND_WET
+        )
+}
+
+pub(super) fn same_external_optics(old: u16, new: u16) -> bool {
+    old == new || (is_full_opaque_non_emitter(old) && is_full_opaque_non_emitter(new))
+}
+
+pub(super) fn surface_section_mask(heights: &[i16; 256]) -> u32 {
+    let mut mask = 0u32;
+    for &height in heights {
+        let section = (i32::from(height) - MIN_Y).div_euclid(16);
+        if (0..24).contains(&section) {
+            mask |= 1u32 << section;
+        }
+    }
+    mask
+}
+
+pub(super) fn column_top(sections: &[Arc<ConfirmedSection>; 24], column: usize, end: i32) -> i16 {
+    if end <= MIN_Y {
+        return (MIN_Y - 1) as i16;
+    }
+    let top_rel = (end - MIN_Y) as usize - 1;
+    let top_si = top_rel / 16;
+    for si in (0..=top_si).rev() {
+        let max_ly = if si == top_si { top_rel % 16 } else { 15 };
+        match sections[si].blocks.as_single() {
+            Some(0) => continue,
+            Some(_) => return (MIN_Y + (si * 16 + max_ly) as i32) as i16,
+            None => {
+                for ly in (0..=max_ly).rev() {
+                    let index = ly * 256 + column;
+                    if sections[si]
+                        .blocks
+                        .block_at(index)
+                        .expect("checked section")
+                        != 0
+                    {
+                        return (MIN_Y + (si * 16 + ly) as i32) as i16;
+                    }
+                }
+            }
+        }
+    }
+    (MIN_Y - 1) as i16
+}
 
 pub(super) struct ConfirmedSection {
     pub(super) blocks: PalettedSection,
@@ -88,4 +173,101 @@ pub(super) fn unpack_section(source: &PalettedSection, cells: &mut [u16]) {
             }
         }
     }
+}
+
+pub(super) fn is_enclosed_uniform_solid(
+    center: &PalettedSection,
+    neighbors: [&PalettedSection; 6],
+    registry: &MeshRegistry,
+) -> bool {
+    let Some(first) = center.as_single() else {
+        return false;
+    };
+    if first == registry.air() || first == registry.barrier() {
+        return false;
+    }
+    let entries = registry.entries();
+    let entry_index = |id: u16| -> Option<usize> {
+        let idx = usize::from(id);
+        if entries.get(idx).is_some_and(|e| e.id == id) {
+            Some(idx)
+        } else {
+            entries.binary_search_by_key(&id, |e| e.id).ok()
+        }
+    };
+    let Some(row) = entry_index(first) else {
+        return false;
+    };
+    let entry = &entries[row];
+    if !entry.opaque
+        || entry.emission != 0
+        || entry.fluid_height != 0
+        || entry.block_top_raw != 0
+        || entry.model != MeshModel::Default
+        || matches!(entry.material[0], 31..=54 | 68 | 164)
+    {
+        return false;
+    }
+    let wpr = entries.len().div_ceil(64);
+    let vis = registry.visibility();
+    let base = row * wpr;
+    let face_visible = |col: usize| vis[base + (col >> 6)] & (1_u64 << (col & 63)) != 0;
+    if face_visible(row) {
+        return false;
+    }
+    let air = registry.air();
+    let hides =
+        |b: u16| b == first || (b != air && entry_index(b).is_some_and(|col| !face_visible(col)));
+
+    for &neighbor in &neighbors {
+        if let Some(single) = neighbor.as_single()
+            && !hides(single)
+        {
+            return false;
+        }
+    }
+    let [below, above, neg_x, pos_x, neg_z, pos_z] = neighbors;
+    if below.as_single().is_none()
+        && !(15 * 256..16 * 256).all(|idx| below.block_at(idx).is_some_and(hides))
+    {
+        return false;
+    }
+    if above.as_single().is_none() && !(0..256).all(|idx| above.block_at(idx).is_some_and(hides)) {
+        return false;
+    }
+    if neg_x.as_single().is_none() {
+        for ly in 0..16 {
+            for lz in 0..16 {
+                if !neg_x.block_at(ly * 256 + lz * 16 + 15).is_some_and(hides) {
+                    return false;
+                }
+            }
+        }
+    }
+    if pos_x.as_single().is_none() {
+        for ly in 0..16 {
+            for lz in 0..16 {
+                if !pos_x.block_at(ly * 256 + lz * 16).is_some_and(hides) {
+                    return false;
+                }
+            }
+        }
+    }
+    if neg_z.as_single().is_none() {
+        for ly in 0..16 {
+            let row_start = ly * 256 + 15 * 16;
+            if !(row_start..row_start + 16).all(|idx| neg_z.block_at(idx).is_some_and(hides)) {
+                return false;
+            }
+        }
+    }
+    if pos_z.as_single().is_none() {
+        for ly in 0..16 {
+            let row_start = ly * 256;
+            if !(row_start..row_start + 16).all(|idx| pos_z.block_at(idx).is_some_and(hides)) {
+                return false;
+            }
+        }
+    }
+    true
 }
