@@ -18,9 +18,9 @@ use domain::{
 use protocol::{LoginStart, PlayIntent, admit_login};
 use server::contracts::{
     ActorAux, ActorBody, ActorKey, ActorLifecycle, ActorRecord, ActorRuntime, BlockWrite, ChunkKey,
-    EnvironmentState, FallingBlockRecord, HostileAux, InventoryRecord, PassiveAux, Resource,
-    RuleCall, RuleEffect, RulePhase, RuleReject, RuleTunables, ServerLimits, SessionKey,
-    SleepState, SystemRule, TickBudget, TransportKind,
+    DropBatch, DropSource, EnvironmentState, FallingBlockRecord, HostileAux, InventoryRecord,
+    PassiveAux, Resource, RuleCall, RuleEffect, RulePhase, RuleReject, RuleTunables, ServerLimits,
+    SessionKey, SleepState, SystemRule, TickBudget, TransportKind,
 };
 use server::core::mutation::{resolve_mine, resolve_place};
 use server::core::world::ReadyChunk;
@@ -1820,5 +1820,503 @@ fn falling_block_effect_validation_rejects_invalid_records_and_enforces_cap() {
     assert_eq!(
         ctx.read().falling_blocks().len(),
         MAX_RESIDENT_FALLING_BLOCKS
+    );
+}
+
+fn fill_chunk_drop_slots(state: &mut AuthorityState, count: usize) {
+    let mut ctx = TickContext::restage(state, TickBudget::full());
+    let tick = ctx.read().tick();
+    let origin = FiniteVec3::try_new([14.5, 61.5, 14.5]).unwrap();
+    let batch = DropBatch::try_new(
+        DropSource::System {
+            rule: SystemRule::Support,
+            tick,
+            target: BlockPos::new(14, 61, 14),
+        },
+        DIM,
+        origin,
+        vec![
+            ItemStack {
+                item: ITEM_IRON_PICKAXE,
+                count: 1,
+                durability: 250,
+            };
+            count
+        ],
+        200,
+    )
+    .unwrap();
+    ctx.stage(RuleEffect::Drops(batch)).unwrap();
+    let residents = ctx.resident_snapshot();
+    drop(ctx);
+    state.commit_residents(residents);
+}
+
+fn remove_chunk_drops(state: &mut AuthorityState, count: usize) {
+    let mut ctx = TickContext::restage(state, TickBudget::full());
+    for _ in 0..count {
+        let before = ctx.read().drops(chunk_key())[0].clone();
+        ctx.stage(RuleEffect::DropPatch {
+            before,
+            after: None,
+        })
+        .unwrap();
+    }
+    let residents = ctx.resident_snapshot();
+    drop(ctx);
+    state.commit_residents(residents);
+}
+
+#[test]
+fn broken_falling_block_and_stalagmite_defer_when_chunk_drops_are_full_then_resolve() {
+    let mut cells = floor_cells(0, 15, 0, 15, 60);
+    cells.push((BlockPos::new(5, 61, 5), TORCH_STANDING));
+    cells.push((
+        BlockPos::new(7, 61, 5),
+        BlockState::pointed_dripstone(VerticalDirection::Up, DripstoneThickness::Tip, false).id(),
+    ));
+    let (mut state, session) = live_scene(
+        81,
+        &cells,
+        [2.5, 61.0, 2.5],
+        LookAngles::try_new(0.0, 0.0).unwrap(),
+        0,
+        0,
+        [ItemStack::default(); 4],
+    );
+    fill_chunk_drop_slots(&mut state, 32);
+    assert_eq!(state.settled_read().unwrap().drops(chunk_key()).len(), 32);
+
+    stage_falling_block(
+        &mut state,
+        FallingBlockRecord {
+            id: FallingBlockId::try_new(901).unwrap(),
+            dimension: DIM,
+            block_state: SAND,
+            position: FiniteVec3::try_new([5.5, 63.0, 5.5]).unwrap(),
+            velocity: FiniteVec3::try_new([0.0; 3]).unwrap(),
+            age: 0,
+            fall_distance: 0.0,
+            hurt_per_distance: None,
+            hurt_max: 40.0,
+            drop_item: true,
+            cancel_drop: false,
+        },
+    );
+    set_block_and_schedule(&mut state, BlockPos::new(7, 60, 5), AIR);
+
+    for _ in 0..20 {
+        step_tick(&mut state, session);
+    }
+
+    assert_eq!(
+        state.resident_falling_blocks().len(),
+        1,
+        "falling sand entity must stay resident while chunk drop table is full"
+    );
+    let deferred_sand = &state.resident_falling_blocks()[0];
+    assert_eq!(deferred_sand.id, FallingBlockId::try_new(901).unwrap());
+    assert_eq!(deferred_sand.velocity.get(), [0.0; 3]);
+    assert_eq!(deferred_sand.fall_distance, 0.0);
+    let deferred_age = deferred_sand.age;
+
+    assert_eq!(
+        state
+            .settled_read()
+            .unwrap()
+            .block(DIM, BlockPos::new(5, 61, 5)),
+        Some(TORCH_STANDING)
+    );
+    assert_eq!(
+        state_of(
+            state
+                .settled_read()
+                .unwrap()
+                .block(DIM, BlockPos::new(7, 61, 5))
+                .unwrap()
+        )
+        .unwrap()
+        .block(),
+        BlockId::PointedDripstone,
+        "unsupported stalagmite must remain intact while chunk drop table is full"
+    );
+    assert!(
+        state
+            .gravity_schedule()
+            .due(DIM, BlockPos::new(7, 61, 5))
+            .is_some(),
+        "deferred stalagmite must remain scheduled for retry"
+    );
+
+    step_tick(&mut state, session);
+    assert_eq!(
+        state.resident_falling_blocks()[0].age,
+        deferred_age,
+        "waiting for drop capacity must not increment falling block age"
+    );
+
+    remove_chunk_drops(&mut state, 2);
+    assert_eq!(state.settled_read().unwrap().drops(chunk_key()).len(), 30);
+
+    step_tick(&mut state, session);
+    assert!(
+        state.resident_falling_blocks().is_empty(),
+        "falling sand should settle once drop capacity frees up"
+    );
+    assert_eq!(
+        state
+            .settled_read()
+            .unwrap()
+            .block(DIM, BlockPos::new(7, 61, 5)),
+        Some(AIR),
+        "stalagmite should break once drop capacity frees up"
+    );
+    let items = drop_items(&state);
+    assert_eq!(
+        items.iter().filter(|&&item| item == ITEM_SAND).count(),
+        1,
+        "expected exactly one ITEM_SAND drop after freeing capacity"
+    );
+    assert_eq!(
+        items
+            .iter()
+            .filter(|&&item| item == ITEM_POINTED_DRIPSTONE)
+            .count(),
+        1,
+        "expected exactly one ITEM_POINTED_DRIPSTONE drop after freeing capacity"
+    );
+
+    let mut anvil_cells = floor_cells(0, 15, 0, 15, 60);
+    anvil_cells.push((BlockPos::new(5, 61, 5), TORCH_STANDING));
+    let (mut astate, asess) = live_scene(
+        82,
+        &anvil_cells,
+        [5.5, 61.0, 5.5],
+        LookAngles::try_new(0.0, 0.0).unwrap(),
+        0,
+        0,
+        [ItemStack::default(); 4],
+    );
+    fill_chunk_drop_slots(&mut astate, 32);
+    stage_falling_block(
+        &mut astate,
+        FallingBlockRecord {
+            id: FallingBlockId::try_new(902).unwrap(),
+            dimension: DIM,
+            block_state: ANVIL,
+            position: FiniteVec3::try_new([5.5, 66.0, 5.5]).unwrap(),
+            velocity: FiniteVec3::try_new([0.0; 3]).unwrap(),
+            age: 0,
+            fall_distance: 0.0,
+            hurt_per_distance: Some(2.0),
+            hurt_max: 40.0,
+            drop_item: true,
+            cancel_drop: false,
+        },
+    );
+
+    let mut impact_state = None;
+    let mut prev_health = 20.0_f32;
+    let mut saw_zero_cooldown_after_impact = false;
+    let mut post_impact_ticks = 0usize;
+    for _ in 0..45 {
+        step_tick(&mut astate, asess);
+        let health = player_health(&astate, asess);
+        let cooldown = astate
+            .settled_read()
+            .unwrap()
+            .runtime(ActorKey::Player(asess))
+            .unwrap()
+            .hurt_cooldown;
+        if let Some(expected_state) = impact_state {
+            post_impact_ticks += 1;
+            assert!(
+                health >= prev_health - 1e-4,
+                "anvil impact damage must not fire again across deferred retry ticks: prev={prev_health}, now={health}"
+            );
+            assert_eq!(
+                astate.resident_falling_blocks()[0].block_state,
+                expected_state,
+                "anvil wear must not roll again across deferred retry ticks"
+            );
+            if saw_zero_cooldown_after_impact {
+                assert_eq!(
+                    cooldown, 0,
+                    "hurt cooldown must stay zero once expired across deferred retry ticks"
+                );
+            } else if cooldown == 0 {
+                saw_zero_cooldown_after_impact = true;
+            }
+        } else if (health - 20.0).abs() > 1e-4 {
+            assert!(
+                (health - 12.0).abs() < 1e-4,
+                "expected initial anvil impact health 12.0, got {health}"
+            );
+            assert!(cooldown > 0);
+            impact_state = Some(astate.resident_falling_blocks()[0].block_state);
+        }
+        prev_health = health;
+    }
+    let state_at_impact = impact_state.expect("anvil must hit player on initial landing");
+    assert!(post_impact_ticks >= 20);
+    assert!(
+        saw_zero_cooldown_after_impact,
+        "test must exercise deferred retry ticks after hurt cooldown expires"
+    );
+    assert_eq!(
+        astate.resident_falling_blocks().len(),
+        1,
+        "deferred anvil must stay resident while chunk drop table is full"
+    );
+
+    remove_chunk_drops(&mut astate, 1);
+    step_tick(&mut astate, asess);
+    assert!(astate.resident_falling_blocks().is_empty());
+    assert!(player_health(&astate, asess) >= prev_health - 1e-4);
+    assert_eq!(
+        astate
+            .settled_read()
+            .unwrap()
+            .runtime(ActorKey::Player(asess))
+            .unwrap()
+            .hurt_cooldown,
+        0
+    );
+    let expected_anvil_item = if state_at_impact == CHIPPED_ANVIL {
+        ITEM_CHIPPED_ANVIL
+    } else {
+        ITEM_ANVIL
+    };
+    assert_eq!(
+        drop_items(&astate)
+            .iter()
+            .filter(|&&item| item == expected_anvil_item)
+            .count(),
+        1
+    );
+}
+
+#[test]
+fn full_falling_entity_pool_defers_gravity_blocks_and_remaining_stalactite_until_slots_free() {
+    let mut cells = floor_cells(0, 15, 0, 15, 60);
+    cells.push((BlockPos::new(2, 61, 2), TORCH_STANDING));
+    cells.push((BlockPos::new(8, 68, 5), STONE));
+    cells.push((
+        BlockPos::new(8, 67, 5),
+        BlockState::pointed_dripstone(VerticalDirection::Down, DripstoneThickness::Base, false)
+            .id(),
+    ));
+    cells.push((
+        BlockPos::new(8, 66, 5),
+        BlockState::pointed_dripstone(VerticalDirection::Down, DripstoneThickness::Frustum, false)
+            .id(),
+    ));
+    cells.push((
+        BlockPos::new(8, 65, 5),
+        BlockState::pointed_dripstone(VerticalDirection::Down, DripstoneThickness::Tip, false).id(),
+    ));
+    cells.push((BlockPos::new(9, 64, 5), STONE));
+    cells.push((BlockPos::new(9, 65, 5), SAND));
+
+    let (mut state, session) = live_scene(
+        83,
+        &cells,
+        [13.5, 61.0, 13.5],
+        LookAngles::try_new(0.0, 0.0).unwrap(),
+        0,
+        0,
+        [ItemStack::default(); 4],
+    );
+
+    for idx in 1..=(MAX_RESIDENT_FALLING_BLOCKS as u64) {
+        stage_falling_block(
+            &mut state,
+            FallingBlockRecord {
+                id: FallingBlockId::try_new(1_000 + idx).unwrap(),
+                dimension: DIM,
+                block_state: SAND,
+                position: FiniteVec3::try_new([2.5, 68.0, 2.5]).unwrap(),
+                velocity: FiniteVec3::try_new([0.0; 3]).unwrap(),
+                age: 0,
+                fall_distance: 0.0,
+                hurt_per_distance: None,
+                hurt_max: 40.0,
+                drop_item: false,
+                cancel_drop: false,
+            },
+        );
+    }
+    assert_eq!(
+        state.resident_falling_blocks().len(),
+        MAX_RESIDENT_FALLING_BLOCKS
+    );
+
+    set_block_and_schedule(&mut state, BlockPos::new(8, 68, 5), AIR);
+    set_block_and_schedule(&mut state, BlockPos::new(9, 64, 5), AIR);
+
+    for _ in 0..5 {
+        step_tick(&mut state, session);
+    }
+    assert_eq!(
+        state.resident_falling_blocks().len(),
+        MAX_RESIDENT_FALLING_BLOCKS
+    );
+    assert_eq!(
+        state
+            .settled_read()
+            .unwrap()
+            .block(DIM, BlockPos::new(9, 65, 5)),
+        Some(SAND),
+        "unsupported sand must remain in world while falling entity pool is full"
+    );
+    assert_eq!(
+        state_of(
+            state
+                .settled_read()
+                .unwrap()
+                .block(DIM, BlockPos::new(8, 67, 5))
+                .unwrap()
+        )
+        .unwrap()
+        .block(),
+        BlockId::PointedDripstone,
+        "unsupported stalactite must remain in world while falling entity pool is full"
+    );
+    assert!(
+        state
+            .gravity_schedule()
+            .due(DIM, BlockPos::new(9, 65, 5))
+            .is_some(),
+        "unsupported sand must remain scheduled for retry while pool is full"
+    );
+    assert!(
+        state
+            .gravity_schedule()
+            .due(DIM, BlockPos::new(8, 67, 5))
+            .is_some(),
+        "unsupported stalactite must remain scheduled for retry while pool is full"
+    );
+
+    for _ in 0..60 {
+        step_tick(&mut state, session);
+    }
+
+    assert!(state.resident_falling_blocks().is_empty());
+    assert!(state.gravity_schedule().is_empty());
+    assert_eq!(
+        state
+            .settled_read()
+            .unwrap()
+            .block(DIM, BlockPos::new(9, 65, 5)),
+        Some(AIR)
+    );
+    assert_eq!(
+        state
+            .settled_read()
+            .unwrap()
+            .block(DIM, BlockPos::new(9, 61, 5)),
+        Some(SAND),
+        "deferred sand must fall and settle once entity pool slots free up"
+    );
+    for y in [65, 66, 67] {
+        assert_eq!(
+            state
+                .settled_read()
+                .unwrap()
+                .block(DIM, BlockPos::new(8, y, 5)),
+            Some(AIR),
+            "deferred stalactite segment at y={y} must fall once entity pool slots free up"
+        );
+    }
+    assert_eq!(
+        drop_items(&state),
+        vec![
+            ITEM_POINTED_DRIPSTONE,
+            ITEM_POINTED_DRIPSTONE,
+            ITEM_POINTED_DRIPSTONE
+        ]
+    );
+
+    let mut partial_cells = floor_cells(0, 15, 0, 15, 60);
+    partial_cells.push((BlockPos::new(2, 61, 2), TORCH_STANDING));
+    partial_cells.push((BlockPos::new(8, 68, 5), STONE));
+    partial_cells.push((
+        BlockPos::new(8, 67, 5),
+        BlockState::pointed_dripstone(VerticalDirection::Down, DripstoneThickness::Base, false)
+            .id(),
+    ));
+    partial_cells.push((
+        BlockPos::new(8, 66, 5),
+        BlockState::pointed_dripstone(VerticalDirection::Down, DripstoneThickness::Frustum, false)
+            .id(),
+    ));
+    partial_cells.push((
+        BlockPos::new(8, 65, 5),
+        BlockState::pointed_dripstone(VerticalDirection::Down, DripstoneThickness::Tip, false).id(),
+    ));
+    let (mut pstate, psess) = live_scene(
+        84,
+        &partial_cells,
+        [13.5, 61.0, 13.5],
+        LookAngles::try_new(0.0, 0.0).unwrap(),
+        0,
+        0,
+        [ItemStack::default(); 4],
+    );
+    for idx in 1..=(MAX_RESIDENT_FALLING_BLOCKS as u64 - 1) {
+        stage_falling_block(
+            &mut pstate,
+            FallingBlockRecord {
+                id: FallingBlockId::try_new(2_000 + idx).unwrap(),
+                dimension: DIM,
+                block_state: SAND,
+                position: FiniteVec3::try_new([2.5, 68.0, 2.5]).unwrap(),
+                velocity: FiniteVec3::try_new([0.0; 3]).unwrap(),
+                age: 0,
+                fall_distance: 0.0,
+                hurt_per_distance: None,
+                hurt_max: 40.0,
+                drop_item: false,
+                cancel_drop: false,
+            },
+        );
+    }
+    set_block_and_schedule(&mut pstate, BlockPos::new(8, 68, 5), AIR);
+    step_tick(&mut pstate, psess);
+    step_tick(&mut pstate, psess);
+    assert_eq!(
+        pstate
+            .settled_read()
+            .unwrap()
+            .block(DIM, BlockPos::new(8, 67, 5)),
+        Some(AIR),
+        "top stalactite segment consumes the last free slot"
+    );
+    assert_eq!(
+        pstate.gravity_schedule().due(DIM, BlockPos::new(8, 66, 5)),
+        Some(pstate.next_tick()),
+        "remaining stalactite column must be immediately deferred to next tick when pool fills mid-column"
+    );
+    for _ in 0..60 {
+        step_tick(&mut pstate, psess);
+    }
+    assert!(pstate.resident_falling_blocks().is_empty());
+    assert!(pstate.gravity_schedule().is_empty());
+    for y in [65, 66, 67] {
+        assert_eq!(
+            pstate
+                .settled_read()
+                .unwrap()
+                .block(DIM, BlockPos::new(8, y, 5)),
+            Some(AIR)
+        );
+    }
+    assert_eq!(
+        drop_items(&pstate),
+        vec![
+            ITEM_POINTED_DRIPSTONE,
+            ITEM_POINTED_DRIPSTONE,
+            ITEM_POINTED_DRIPSTONE
+        ]
     );
 }

@@ -1088,3 +1088,64 @@ fn falling_block_pool_retains_state_interpolates_removes_and_enforces_capacity()
             .is_err()
     );
 }
+
+#[test]
+fn falling_block_pool_converts_per_tick_wire_velocity_to_units_per_second() {
+    use domain::blocks::SAND;
+
+    let mut pool = FallingBlockPoolState::default();
+    let id = FallingBlockId::try_new(42).unwrap();
+
+    pool.apply_record(&falling_block_record(
+        42,
+        FamilyOperation::Upsert,
+        Some([2.5, 70.0, -1.5]),
+        Some([0.0, -0.5, 0.0]),
+        Some(SAND),
+    ))
+    .unwrap();
+    let (_, spawned) = pool.get(id).unwrap();
+    assert_eq!(spawned.pose.velocity, [0.0, -10.0, 0.0]);
+
+    pool.step(0.05);
+    let (_, after_spawn_step) = pool.get(id).unwrap();
+    assert!(
+        (after_spawn_step.pose.target_pos[1] - 69.5).abs() < 1e-5,
+        "expected target_pos[1] extrapolated by -0.5 blocks in 0.05s, got {}",
+        after_spawn_step.pose.target_pos[1]
+    );
+
+    pool.apply_record(&falling_block_record(
+        42,
+        FamilyOperation::Upsert,
+        Some([2.5, 69.5, -1.5]),
+        Some([0.0, -0.8, 0.0]),
+        None,
+    ))
+    .unwrap();
+    let (_, updated) = pool.get(id).unwrap();
+    assert_eq!(updated.pose.velocity, [0.0, -16.0, 0.0]);
+
+    pool.step(0.05);
+    let (_, after_update_step) = pool.get(id).unwrap();
+    assert!(
+        (after_update_step.pose.target_pos[1] - 68.7).abs() < 1e-5,
+        "expected target_pos[1] extrapolated by -0.8 blocks in 0.05s, got {}",
+        after_update_step.pose.target_pos[1]
+    );
+
+    pool.apply_record(&falling_block_record(
+        42,
+        FamilyOperation::Upsert,
+        Some([2.5, 68.7, -1.5]),
+        Some([0.0, 1e38, 0.0]),
+        None,
+    ))
+    .unwrap();
+    let (_, fallback) = pool.get(id).unwrap();
+    assert!(
+        (fallback.pose.velocity[1] + 16.0).abs() < 1e-4,
+        "overflowing wire velocity must fall back to position delta * 20 Hz, got {:?}",
+        fallback.pose.velocity
+    );
+}
