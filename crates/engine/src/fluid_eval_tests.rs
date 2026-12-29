@@ -1,32 +1,57 @@
 use super::*;
+use crate::native::contracts::fluid::OCCLUDES_ALL;
 use std::collections::BTreeMap;
 
 const AIR: FluidBlockInfo = FluidBlockInfo {
     can_hold_water: true,
+    can_waterlog: false,
     solid_support: false,
     raw_water: RawWater::None,
-    occludes_wall: WallOcclusion::Empty,
+    occludes_faces: OCCLUDES_NONE,
 };
 const SOLID: FluidBlockInfo = FluidBlockInfo::SEALED;
 const DOOR: FluidBlockInfo = FluidBlockInfo {
     can_hold_water: false,
+    can_waterlog: false,
     solid_support: true,
     raw_water: RawWater::None,
-    occludes_wall: WallOcclusion::Partial,
+    occludes_faces: OCCLUDES_ALL,
 };
 const SOURCE: FluidBlockInfo = FluidBlockInfo {
     can_hold_water: false,
+    can_waterlog: false,
     solid_support: false,
     raw_water: RawWater::Source,
-    occludes_wall: WallOcclusion::Empty,
+    occludes_faces: OCCLUDES_NONE,
 };
 
 fn flowing(amount: u8) -> FluidBlockInfo {
     FluidBlockInfo {
         can_hold_water: true,
+        can_waterlog: false,
         solid_support: false,
         raw_water: RawWater::Flowing(amount),
-        occludes_wall: WallOcclusion::Empty,
+        occludes_faces: OCCLUDES_NONE,
+    }
+}
+
+const fn dry_waterloggable(occludes_faces: u8, solid_support: bool) -> FluidBlockInfo {
+    FluidBlockInfo {
+        can_hold_water: false,
+        can_waterlog: true,
+        solid_support,
+        raw_water: RawWater::None,
+        occludes_faces,
+    }
+}
+
+const fn waterlogged_source(occludes_faces: u8, solid_support: bool) -> FluidBlockInfo {
+    FluidBlockInfo {
+        can_hold_water: false,
+        can_waterlog: true,
+        solid_support,
+        raw_water: RawWater::Source,
+        occludes_faces,
     }
 }
 
@@ -191,7 +216,10 @@ fn ref_slope_distance<W: FluidWorld + ?Sized>(
             continue;
         };
         let test_state = info_at(world, test_pos, ov);
-        if !can_maybe_pass_through(state, dir, test_state) {
+        if test_state.is_source()
+            || !test_state.can_hold_water
+            || !can_pass_through_wall(dir, state, test_state)
+        {
             continue;
         }
         if is_hole_at(world, test_pos, test_state, ov) {
@@ -255,6 +283,9 @@ fn ref_tick_fluid_cell<W: FluidWorld + ?Sized>(world: &mut W, pos: [i32; 3]) -> 
                 continue;
             }
             let new_fluid = new_liquid(w, test_pos, test_state, ov);
+            if !test_state.can_accept_water(new_fluid) {
+                continue;
+            }
             let distance = if is_hole_at(w, test_pos, test_state, ov) {
                 0
             } else {
@@ -282,7 +313,7 @@ fn ref_tick_fluid_cell<W: FluidWorld + ?Sized>(world: &mut W, pos: [i32; 3]) -> 
         let binfo = info_at(world, bpos, ov);
         if can_maybe_pass_through(origin_info, FluidDirection::Down, binfo) {
             let new_below = new_liquid(world, bpos, binfo, ov);
-            if can_be_replaced_with(binfo) {
+            if can_be_replaced_with(binfo) && binfo.can_accept_water(new_below) {
                 push_write(&mut out, bpos, new_below);
                 if source_neighbour_count(world, pos, ov) >= 3 {
                     spread_sides(world, &mut out);
@@ -309,31 +340,60 @@ fn bfs_slope_matches_recursive_horizon_reference() {
         seed
     };
     let mut grid = TestWorld::new(SOLID);
+    let directional_masks = [
+        FluidDirection::Down.bit(),
+        FluidDirection::Up.bit(),
+        FluidDirection::Down.bit() | FluidDirection::North.bit(),
+        FluidDirection::East.bit(),
+        FluidDirection::West.bit() | FluidDirection::South.bit(),
+    ];
     for case in 0..600_u32 {
         grid.cells.clear();
-        let origin_roll = next_u64() % 10;
+        let origin_roll = next_u64() % 12;
         let origin = match origin_roll {
             0..=3 => SOURCE,
             4..=8 => flowing((1 + (next_u64() % 7)) as u8),
+            9..=10 => waterlogged_source(
+                directional_masks[(next_u64() as usize) % directional_masks.len()],
+                false,
+            ),
             _ => AIR,
         };
         let hole_bias = (case % 4) as u64;
         for x in -5..=5 {
             for z in -5..=5 {
-                let floor_roll = next_u64() % 12;
+                let floor_roll = next_u64() % 14;
                 let floor = if floor_roll < hole_bias {
                     AIR
                 } else if floor_roll == 11 {
                     SOURCE
+                } else if floor_roll == 12 {
+                    dry_waterloggable(
+                        directional_masks[(next_u64() as usize) % directional_masks.len()],
+                        false,
+                    )
+                } else if floor_roll == 13 {
+                    waterlogged_source(
+                        directional_masks[(next_u64() as usize) % directional_masks.len()],
+                        false,
+                    )
                 } else {
                     SOLID
                 };
                 grid.set([x, 0, z], floor);
-                let mid = match next_u64() % 16 {
+                let mid = match next_u64() % 20 {
                     0..=7 => AIR,
                     8..=9 => SOLID,
                     10 => DOOR,
                     11 => SOURCE,
+                    12..=13 => dry_waterloggable(
+                        directional_masks[(next_u64() as usize) % directional_masks.len()],
+                        false,
+                    ),
+                    14..=15 => waterlogged_source(
+                        directional_masks[(next_u64() as usize) % directional_masks.len()],
+                        false,
+                    ),
                     _ => flowing((1 + (next_u64() % 7)) as u8),
                 };
                 grid.set([x, 1, z], mid);
@@ -350,4 +410,164 @@ fn bfs_slope_matches_recursive_horizon_reference() {
         let expected = ref_tick_fluid_cell(&mut grid, [0, 1, 0]);
         assert_eq!(actual, expected, "mismatch in case {case}");
     }
+}
+
+#[test]
+fn directional_occlusion_controls_outflow_and_infinite_source_formation() {
+    let bottom_slab_wl = waterlogged_source(FluidDirection::Down.bit(), false);
+    let stair_wl = waterlogged_source(
+        FluidDirection::Down.bit() | FluidDirection::North.bit(),
+        false,
+    );
+    let trapdoor_east_wl = waterlogged_source(FluidDirection::East.bit(), false);
+
+    // Bottom slab occludes Down only: does not fall into air below, flows out all 4 sides.
+    let mut slab_world = TestWorld::new(AIR);
+    slab_world.set([0, 5, 0], bottom_slab_wl);
+    let slab_out = tick_fluid_cell(&mut slab_world, [0, 5, 0]);
+    assert_eq!(slab_out.self_write, None);
+    let slab_targets: Vec<[i32; 3]> = slab_out.spread_writes().iter().map(|w| w.pos).collect();
+    assert!(!slab_targets.contains(&[0, 4, 0]));
+    assert_eq!(slab_targets.len(), 4);
+
+    // Straight stair occludes Down and North: blocked North/Down, flows South/West/East.
+    let mut stair_world = TestWorld::new(AIR);
+    stair_world.floor(-2, 2, -2, 2, 0);
+    stair_world.set([0, 1, 0], stair_wl);
+    let stair_out = tick_fluid_cell(&mut stair_world, [0, 1, 0]);
+    let stair_targets: Vec<[i32; 3]> = stair_out.spread_writes().iter().map(|w| w.pos).collect();
+    assert!(!stair_targets.contains(&[0, 1, -1]));
+    assert_eq!(stair_targets.len(), 3);
+    assert!(stair_targets.contains(&[0, 1, 1]));
+    assert!(stair_targets.contains(&[-1, 1, 0]));
+    assert!(stair_targets.contains(&[1, 1, 0]));
+
+    // Vertical trapdoor occludes East: falls down when open below, blocked East when on floor.
+    let mut trap_floor = TestWorld::new(AIR);
+    trap_floor.floor(-2, 2, -2, 2, 0);
+    trap_floor.set([0, 1, 0], trapdoor_east_wl);
+    let trap_out = tick_fluid_cell(&mut trap_floor, [0, 1, 0]);
+    let trap_targets: Vec<[i32; 3]> = trap_out.spread_writes().iter().map(|w| w.pos).collect();
+    assert!(!trap_targets.contains(&[1, 1, 0]));
+    assert_eq!(trap_targets.len(), 3);
+
+    // Infinite water source forms through open faces and is blocked by occluded facing walls.
+    let mut open_inf = TestWorld::new(AIR);
+    open_inf.floor(-2, 2, -2, 2, 0);
+    open_inf.set(
+        [-1, 1, 0],
+        waterlogged_source(FluidDirection::West.bit(), false),
+    );
+    open_inf.set(
+        [1, 1, 0],
+        waterlogged_source(FluidDirection::East.bit(), false),
+    );
+    open_inf.set([0, 1, 0], flowing(7));
+    assert_eq!(
+        tick_fluid_cell(&mut open_inf, [0, 1, 0]).self_write,
+        Some(WaterState::Source)
+    );
+
+    let mut blocked_inf = TestWorld::new(AIR);
+    blocked_inf.floor(-2, 2, -2, 2, 0);
+    blocked_inf.set(
+        [-1, 1, 0],
+        waterlogged_source(FluidDirection::East.bit(), false),
+    );
+    blocked_inf.set(
+        [1, 1, 0],
+        waterlogged_source(FluidDirection::East.bit(), false),
+    );
+    blocked_inf.set([0, 1, 0], flowing(7));
+    assert_eq!(
+        tick_fluid_cell(&mut blocked_inf, [0, 1, 0]).self_write,
+        None
+    );
+}
+
+#[test]
+fn dry_waterloggable_rejects_flowing_but_accepts_infinite_source() {
+    let dry_slab = dry_waterloggable(FluidDirection::Down.bit(), false);
+
+    // Single side source must not waterlog a dry slab with flowing water.
+    let mut side = TestWorld::new(SOLID);
+    side.set([0, 1, 0], SOURCE);
+    side.set([1, 1, 0], dry_slab);
+    assert!(
+        tick_fluid_cell(&mut side, [0, 1, 0])
+            .spread_writes()
+            .is_empty()
+    );
+
+    // Falling water above a dry slab must not waterlog it and must fan sideways instead.
+    let mut falling = TestWorld::new(AIR);
+    falling.set([0, 3, 0], SOURCE);
+    falling.set([0, 2, 0], flowing(7));
+    falling.set([0, 1, 0], dry_slab);
+    let fall_out = tick_fluid_cell(&mut falling, [0, 2, 0]);
+    assert!(fall_out.spread_writes().iter().all(|w| w.pos != [0, 1, 0]));
+    assert_eq!(fall_out.spread_writes().len(), 4);
+
+    // Two adjacent sources plus solid support convert a dry waterloggable block into Source.
+    let mut inf_side = TestWorld::new(SOLID);
+    inf_side.set([-1, 1, 0], SOURCE);
+    inf_side.set([1, 1, 0], SOURCE);
+    inf_side.set([0, 1, 0], dry_slab);
+    let inf_out = tick_fluid_cell(&mut inf_side, [-1, 1, 0]);
+    assert_eq!(
+        inf_out.spread_writes(),
+        &[FluidTargetWrite {
+            pos: [0, 1, 0],
+            state: WaterState::Source,
+        }]
+    );
+
+    // Downward spread also waterlogs when two horizontal sources + support make Source.
+    let mut inf_down = TestWorld::new(SOLID);
+    inf_down.set([0, 2, 0], SOURCE);
+    inf_down.set([-1, 1, 0], SOURCE);
+    inf_down.set([1, 1, 0], SOURCE);
+    inf_down.set([0, 1, 0], dry_slab);
+    let down_out = tick_fluid_cell(&mut inf_down, [0, 2, 0]);
+    assert_eq!(
+        down_out.spread_writes(),
+        &[FluidTargetWrite {
+            pos: [0, 1, 0],
+            state: WaterState::Source,
+        }]
+    );
+}
+
+#[test]
+fn waterlogged_source_is_never_overwritten_and_counts_as_source_neighbor() {
+    let wl = waterlogged_source(FluidDirection::Down.bit(), false);
+
+    // Waterlogged source never writes self or requeues self, even with no neighbor sources.
+    let mut solo = TestWorld::new(SOLID);
+    solo.set([0, 1, 0], wl);
+    let solo_out = tick_fluid_cell(&mut solo, [0, 1, 0]);
+    assert_eq!(solo_out.self_write, None);
+    assert!(!solo_out.requeue_self);
+    assert!(solo_out.spread_writes().is_empty());
+
+    // Flowing water next to a waterlogged source never overwrites the waterlogged cell.
+    let mut adjacent = TestWorld::new(SOLID);
+    adjacent.set([0, 1, 0], flowing(7));
+    adjacent.set([1, 1, 0], wl);
+    let adj_out = tick_fluid_cell(&mut adjacent, [0, 1, 0]);
+    assert!(adj_out.spread_writes().iter().all(|w| w.pos != [1, 1, 0]));
+
+    // Two waterlogged sources act as source neighbors for infinite water source creation.
+    let mut pair = TestWorld::new(SOLID);
+    pair.set([-1, 1, 0], wl);
+    pair.set([1, 1, 0], wl);
+    pair.set([0, 1, 0], AIR);
+    let pair_out = tick_fluid_cell(&mut pair, [-1, 1, 0]);
+    assert_eq!(
+        pair_out.spread_writes(),
+        &[FluidTargetWrite {
+            pos: [0, 1, 0],
+            state: WaterState::Source,
+        }]
+    );
 }

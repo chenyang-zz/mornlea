@@ -13,6 +13,8 @@ pub(super) const FLAG_OPAQUE: u8 = 1 << 1;
 pub(super) const FLAG_PLANT: u8 = 1 << 2;
 pub(super) const FLAG_FLUID: u8 = 1 << 3;
 pub(super) const FLAG_SHORT: u8 = 1 << 4;
+pub(super) const FLAG_WATERLOGGED: u8 = 1 << 5;
+pub(super) const FLAG_WATER_FLUID: u8 = 1 << 6;
 pub(super) const FLAG_NON_MERGEABLE: u8 = FLAG_FLUID | FLAG_SHORT;
 
 pub(super) struct GreedyTable {
@@ -26,6 +28,7 @@ pub(super) struct GreedyTable {
     pub(super) len: usize,
     pub(super) dense_zero_based: bool,
     pub(super) opaque_culls_all: bool,
+    pub(super) water_material: u16,
 }
 
 impl GreedyTable {
@@ -38,6 +41,7 @@ impl GreedyTable {
         let masks = valid_entry_masks(len);
 
         let mut table = Self::empty(len, registry.dense_zero_based);
+        table.water_material = registry.water_overlay_material().unwrap_or(0);
         let mut opaque_mask = [0_u64; VIS_WORDS];
         for (row, entry) in entries.iter().enumerate() {
             let base = row * words_per_row;
@@ -58,8 +62,15 @@ impl GreedyTable {
             if entry.id != air && plant_material(entry.material[0]) {
                 f |= FLAG_PLANT;
             }
-            if entry.fluid_height != 0 {
+            if registry.is_waterlogged_row(row) {
+                // Keep FLAG_FLUID clear so Default waterlogged blocks render un-deformed
+                // while fluid_height still drives corner interpolation for water overlays.
+                f |= FLAG_WATERLOGGED | FLAG_WATER_FLUID;
+            } else if entry.fluid_height != 0 {
                 f |= FLAG_FLUID;
+                if entry.light_attenuation == 1 {
+                    f |= FLAG_WATER_FLUID;
+                }
             } else if entry.block_top_raw != 0 {
                 f |= FLAG_SHORT;
             }
@@ -113,6 +124,9 @@ impl GreedyTable {
             }
             if entry.fluid_height != 0 {
                 f |= FLAG_FLUID;
+                if entry.light_attenuation == 1 {
+                    f |= FLAG_WATER_FLUID;
+                }
             } else if entry.block_top_raw != 0 {
                 f |= FLAG_SHORT;
             }
@@ -147,6 +161,7 @@ impl GreedyTable {
             len,
             dense_zero_based,
             opaque_culls_all: true,
+            water_material: 0,
         })
     }
 
@@ -193,6 +208,16 @@ impl GreedyTable {
     #[inline]
     pub(super) fn is_plant(&self, row: u16) -> bool {
         self.flags[usize::from(row)] & FLAG_PLANT != 0
+    }
+
+    #[inline]
+    pub(super) fn is_waterlogged(&self, row: u16) -> bool {
+        self.flags[usize::from(row)] & FLAG_WATERLOGGED != 0
+    }
+
+    #[inline]
+    pub(super) fn is_water_fluid(&self, row: u16) -> bool {
+        self.flags[usize::from(row)] & FLAG_WATER_FLUID != 0
     }
 }
 

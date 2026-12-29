@@ -1,3 +1,6 @@
+pub const OCCLUDES_NONE: u8 = 0;
+pub const OCCLUDES_ALL: u8 = 0b0011_1111;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 #[repr(u8)]
 pub enum FluidDirection {
@@ -11,6 +14,10 @@ pub enum FluidDirection {
 
 impl FluidDirection {
     pub const HORIZONTAL: [Self; 4] = [Self::North, Self::South, Self::West, Self::East];
+
+    pub const fn bit(self) -> u8 {
+        1u8 << (self as u8)
+    }
 
     pub const fn offset(self) -> [i32; 3] {
         match self {
@@ -73,27 +80,34 @@ impl WaterState {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum WallOcclusion {
-    Empty,
-    FullCube,
-    Partial,
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct FluidBlockInfo {
     pub can_hold_water: bool,
+    pub can_waterlog: bool,
     pub solid_support: bool,
     pub raw_water: RawWater,
-    pub occludes_wall: WallOcclusion,
+    pub occludes_faces: u8,
 }
 
 impl FluidBlockInfo {
     pub const SEALED: Self = Self {
         can_hold_water: false,
+        can_waterlog: false,
         solid_support: true,
         raw_water: RawWater::None,
-        occludes_wall: WallOcclusion::FullCube,
+        occludes_faces: OCCLUDES_ALL,
     };
+
+    pub const fn occludes_face(self, dir: FluidDirection) -> bool {
+        (self.occludes_faces & dir.bit()) != 0
+    }
+
+    pub const fn can_accept_water(self, state: WaterState) -> bool {
+        if state.is_source() {
+            self.can_hold_water || self.can_waterlog
+        } else {
+            self.can_hold_water
+        }
+    }
 
     pub const fn is_water(self) -> bool {
         !matches!(self.raw_water, RawWater::None)
@@ -105,6 +119,10 @@ impl FluidBlockInfo {
 
     pub const fn is_spread_target(self) -> bool {
         self.can_hold_water && matches!(self.raw_water, RawWater::None)
+    }
+
+    pub const fn is_source_spread_target(self) -> bool {
+        (self.can_hold_water || self.can_waterlog) && matches!(self.raw_water, RawWater::None)
     }
 
     pub const fn supports_infinite_water(self) -> bool {

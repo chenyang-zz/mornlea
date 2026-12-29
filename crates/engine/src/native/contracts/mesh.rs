@@ -56,6 +56,8 @@ pub struct MeshRegistry {
     pub(crate) visibility: Vec<u64>,
     pub(crate) sub_boxes: Vec<SubBox>,
     pub(crate) sub_box_ranges: Vec<(u32, u8)>,
+    pub(crate) water_overlay_material: Option<u16>,
+    pub(crate) waterlogged_rows: Vec<bool>,
     pub(crate) air: u16,
     pub(crate) barrier: u16,
     pub(crate) words_per_row: usize,
@@ -157,11 +159,53 @@ impl MeshRegistry {
             visibility: visibility.to_vec(),
             sub_boxes: sub_boxes.to_vec(),
             sub_box_ranges: sub_box_ranges.to_vec(),
+            water_overlay_material: None,
+            waterlogged_rows: Vec::new(),
             air,
             barrier,
             words_per_row: r.div_ceil(64),
             dense_zero_based,
         })
+    }
+
+    /// Configures dual-pass water overlay meshing for the listed waterlogged block IDs.
+    pub fn with_water_overlay(
+        mut self,
+        water_material: u16,
+        waterlogged_ids: &[u16],
+    ) -> Result<Self, KernelError> {
+        let mut rows = vec![false; self.entries.len()];
+        for &id in waterlogged_ids {
+            if id == self.air || id == self.barrier {
+                return Err(KernelError::InvalidRegistry);
+            }
+            let row = self.index(id).ok_or(KernelError::InvalidRegistry)?;
+            let entry = &self.entries[row];
+            if entry.opaque || entry.fluid_height == 0 || entry.light_attenuation != 1 {
+                return Err(KernelError::InvalidRegistry);
+            }
+            if rows[row] {
+                return Err(KernelError::InvalidRegistry);
+            }
+            rows[row] = true;
+        }
+        self.water_overlay_material = Some(water_material);
+        self.waterlogged_rows = rows;
+        Ok(self)
+    }
+
+    pub fn water_overlay_material(&self) -> Option<u16> {
+        self.water_overlay_material
+    }
+
+    pub fn is_waterlogged(&self, id: u16) -> bool {
+        self.index(id)
+            .is_some_and(|row| self.is_waterlogged_row(row))
+    }
+
+    #[inline]
+    pub(crate) fn is_waterlogged_row(&self, row: usize) -> bool {
+        self.waterlogged_rows.get(row).copied().unwrap_or(false)
     }
 
     pub fn sub_boxes(&self, id: u16) -> &[SubBox] {

@@ -1,6 +1,6 @@
 use crate::native::contracts::fluid::{
-    FluidBlockInfo, FluidDirection, FluidStepOutput, FluidTargetWrite, FluidWorld, RawWater,
-    WallOcclusion, WaterState,
+    FluidBlockInfo, FluidDirection, FluidStepOutput, FluidTargetWrite, FluidWorld, OCCLUDES_NONE,
+    RawWater, WaterState,
 };
 
 const DROP_OFF: i32 = 1;
@@ -22,6 +22,7 @@ struct OriginOverride {
 struct SideCandidate {
     pos: [i32; 3],
     info: FluidBlockInfo,
+    new_fluid: WaterState,
     replaceable: bool,
 }
 
@@ -56,12 +57,11 @@ fn info_at<W: FluidWorld + ?Sized>(
 }
 
 fn can_pass_through_wall(
-    _dir: FluidDirection,
+    dir: FluidDirection,
     source: FluidBlockInfo,
     target: FluidBlockInfo,
 ) -> bool {
-    matches!(source.occludes_wall, WallOcclusion::Empty)
-        && matches!(target.occludes_wall, WallOcclusion::Empty)
+    !source.occludes_face(dir) && !target.occludes_face(dir.opposite())
 }
 
 fn effective_water<W: FluidWorld + ?Sized>(
@@ -96,27 +96,31 @@ fn state_info(water: WaterState) -> FluidBlockInfo {
     match water {
         WaterState::Empty => FluidBlockInfo {
             can_hold_water: true,
+            can_waterlog: false,
             solid_support: false,
             raw_water: RawWater::None,
-            occludes_wall: WallOcclusion::Empty,
+            occludes_faces: OCCLUDES_NONE,
         },
         WaterState::Source => FluidBlockInfo {
             can_hold_water: false,
+            can_waterlog: false,
             solid_support: false,
             raw_water: RawWater::Source,
-            occludes_wall: WallOcclusion::Empty,
+            occludes_faces: OCCLUDES_NONE,
         },
         WaterState::Falling => FluidBlockInfo {
             can_hold_water: true,
+            can_waterlog: false,
             solid_support: false,
             raw_water: RawWater::Flowing(7),
-            occludes_wall: WallOcclusion::Empty,
+            occludes_faces: OCCLUDES_NONE,
         },
         WaterState::Flowing { amount } => FluidBlockInfo {
             can_hold_water: true,
+            can_waterlog: false,
             solid_support: false,
             raw_water: RawWater::Flowing(amount),
-            occludes_wall: WallOcclusion::Empty,
+            occludes_faces: OCCLUDES_NONE,
         },
     }
 }
@@ -175,7 +179,9 @@ fn can_maybe_pass_through(
     dir: FluidDirection,
     target: FluidBlockInfo,
 ) -> bool {
-    !target.is_source() && target.can_hold_water && can_pass_through_wall(dir, source, target)
+    !target.is_source()
+        && (target.can_hold_water || target.can_waterlog)
+        && can_pass_through_wall(dir, source, target)
 }
 
 fn can_be_replaced_with(target: FluidBlockInfo) -> bool {
@@ -255,28 +261,35 @@ fn find_slope_winners<W: FluidWorld + ?Sized>(
         let mut next_len = 0_usize;
         for &(u_pos, u_idx) in &curr[..curr_len] {
             let u_mask = reach_mask[u_idx];
+            let u_state = info_at(world, u_pos, ov);
             for dir in FluidDirection::HORIZONTAL {
+                if u_state.occludes_face(dir) {
+                    continue;
+                }
                 let Some(v_pos) = rel(u_pos, dir) else {
                     continue;
                 };
                 let Some(v_idx) = spread_index(origin, v_pos) else {
                     continue;
                 };
-                if reach_mask[v_idx] != 0 {
-                    if reach_depth[v_idx] == depth {
-                        reach_mask[v_idx] |= u_mask;
-                        if hole_cache[v_idx] {
-                            found_mask |= u_mask;
-                        }
-                    }
+                if reach_mask[v_idx] == BLOCKED_MARK
+                    || (reach_mask[v_idx] != 0 && reach_depth[v_idx] < depth)
+                {
                     continue;
                 }
                 let v_state = info_at(world, v_pos, ov);
-                let passable = !v_state.is_source()
-                    && v_state.can_hold_water
-                    && matches!(v_state.occludes_wall, WallOcclusion::Empty);
-                if !passable {
+                if v_state.is_source() || !v_state.can_hold_water {
                     reach_mask[v_idx] = BLOCKED_MARK;
+                    continue;
+                }
+                if !can_pass_through_wall(dir, u_state, v_state) {
+                    continue;
+                }
+                if reach_mask[v_idx] != 0 {
+                    reach_mask[v_idx] |= u_mask;
+                    if hole_cache[v_idx] {
+                        found_mask |= u_mask;
+                    }
                     continue;
                 }
                 reach_mask[v_idx] = u_mask;
@@ -323,6 +336,7 @@ fn spread_to_sides<W: FluidWorld + ?Sized>(
     let mut candidates = [SideCandidate {
         pos: [0; 3],
         info: FluidBlockInfo::SEALED,
+        new_fluid: WaterState::Empty,
         replaceable: false,
     }; 4];
     let mut cand_len = 0_usize;
@@ -335,11 +349,16 @@ fn spread_to_sides<W: FluidWorld + ?Sized>(
         if !can_maybe_pass_through(state, dir, test_state) {
             continue;
         }
+        let new_fluid = new_liquid(world, test_pos, test_state, ov);
+        if !test_state.can_accept_water(new_fluid) {
+            continue;
+        }
         let replaceable = can_be_replaced_with(test_state);
         any_replaceable |= replaceable;
         candidates[cand_len] = SideCandidate {
             pos: test_pos,
             info: test_state,
+            new_fluid,
             replaceable,
         };
         cand_len += 1;
@@ -349,15 +368,13 @@ fn spread_to_sides<W: FluidWorld + ?Sized>(
     }
     if cand_len == 1 {
         let cand = candidates[0];
-        let new_fluid = new_liquid(world, cand.pos, cand.info, ov);
-        push_write(out, cand.pos, new_fluid);
+        push_write(out, cand.pos, cand.new_fluid);
         return;
     }
     let winning_mask = find_slope_winners(world, pos, &candidates[..cand_len], ov);
     for (i, &cand) in candidates[..cand_len].iter().enumerate() {
         if (winning_mask & (1_u8 << i)) != 0 && cand.replaceable {
-            let new_fluid = new_liquid(world, cand.pos, cand.info, ov);
-            push_write(out, cand.pos, new_fluid);
+            push_write(out, cand.pos, cand.new_fluid);
         }
     }
 }
@@ -394,7 +411,7 @@ pub(crate) fn tick_fluid_cell<W: FluidWorld + ?Sized>(
         let binfo = info_at(world, bpos, ov);
         if can_maybe_pass_through(origin_info, FluidDirection::Down, binfo) {
             let new_below = new_liquid(world, bpos, binfo, ov);
-            if can_be_replaced_with(binfo) {
+            if can_be_replaced_with(binfo) && binfo.can_accept_water(new_below) {
                 push_write(&mut out, bpos, new_below);
                 if source_neighbour_count(world, pos, ov) >= 3 {
                     spread_to_sides(world, pos, fluid, origin_info, ov, &mut out);

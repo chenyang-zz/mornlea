@@ -1,24 +1,34 @@
 use super::*;
-use crate::native::contracts::fluid::{FluidBlockInfo, RawWater, WallOcclusion};
+use crate::native::contracts::fluid::{FluidBlockInfo, FluidDirection, OCCLUDES_NONE, RawWater};
 
 const AIR: FluidBlockInfo = FluidBlockInfo {
     can_hold_water: true,
+    can_waterlog: false,
     solid_support: false,
     raw_water: RawWater::None,
-    occludes_wall: WallOcclusion::Empty,
+    occludes_faces: OCCLUDES_NONE,
 };
 const SOLID: FluidBlockInfo = FluidBlockInfo::SEALED;
 const SOURCE: FluidBlockInfo = FluidBlockInfo {
     can_hold_water: false,
+    can_waterlog: false,
     solid_support: false,
     raw_water: RawWater::Source,
-    occludes_wall: WallOcclusion::Empty,
+    occludes_faces: OCCLUDES_NONE,
 };
 const FLOWING: FluidBlockInfo = FluidBlockInfo {
     can_hold_water: true,
+    can_waterlog: false,
     solid_support: false,
     raw_water: RawWater::Flowing(5),
-    occludes_wall: WallOcclusion::Empty,
+    occludes_faces: OCCLUDES_NONE,
+};
+const DRY_SLAB: FluidBlockInfo = FluidBlockInfo {
+    can_hold_water: false,
+    can_waterlog: true,
+    solid_support: false,
+    raw_water: RawWater::None,
+    occludes_faces: FluidDirection::Down.bit(),
 };
 
 struct MockRescanWorld {
@@ -179,4 +189,68 @@ fn invalid_section_or_range_is_rejected() {
         ),
         Err(KernelError::InvalidInput)
     );
+}
+
+#[test]
+fn waterlogged_source_rescan_respects_directional_occlusion_and_waterlog_targets() {
+    let wl_occludes_east = FluidBlockInfo {
+        can_hold_water: false,
+        can_waterlog: true,
+        solid_support: false,
+        raw_water: RawWater::Source,
+        occludes_faces: FluidDirection::East.bit(),
+    };
+    let dry_occludes_east = FluidBlockInfo {
+        can_hold_water: false,
+        can_waterlog: true,
+        solid_support: false,
+        raw_water: RawWater::None,
+        occludes_faces: FluidDirection::East.bit(),
+    };
+
+    // Air on occluded East face and neighbor's occluded East face on West side -> fixed point.
+    let mut sealed = MockRescanWorld::new(0, 0);
+    sealed.uniform[2] = None;
+    sealed.has_fluid[2] = Some(true);
+    sealed.cells.insert((5, 34, 5), wl_occludes_east);
+    sealed.cells.insert((6, 34, 5), AIR);
+    sealed.cells.insert((4, 34, 5), dry_occludes_east);
+    let mut out = Vec::new();
+    let res = scan_rescan_section(&sealed, 2, FULL, |p| out.push(p)).unwrap();
+    assert_eq!(res.emitted, 0);
+    assert!(out.is_empty());
+
+    // Open South face next to dry waterloggable target -> emitted.
+    sealed.cells.insert((5, 34, 6), DRY_SLAB);
+    let res = scan_rescan_section(&sealed, 2, FULL, |p| out.push(p)).unwrap();
+    assert_eq!(res.emitted, 1);
+    assert_eq!(out, vec![[5, -30, 5]]);
+
+    // Open North face next to air -> emitted.
+    out.clear();
+    sealed.cells.remove(&(5, 34, 6));
+    sealed.cells.insert((5, 34, 4), AIR);
+    let res = scan_rescan_section(&sealed, 2, FULL, |p| out.push(p)).unwrap();
+    assert_eq!(res.emitted, 1);
+    assert_eq!(out, vec![[5, -30, 5]]);
+
+    // Uniform source section adjacent to uniform dry waterloggable section does not shortcut.
+    let mut border = MockRescanWorld::new(0, 0);
+    border.uniform[1] = Some(SOURCE);
+    border.has_fluid[1] = Some(true);
+    border.neighbors[0] = Some(DRY_SLAB);
+    let mut border_out = Vec::new();
+    let border_res = scan_rescan_section(
+        &border,
+        1,
+        RescanRange {
+            x0: 15,
+            x1: 15,
+            z0: 0,
+            z1: 0,
+        },
+        |p| border_out.push(p),
+    )
+    .unwrap();
+    assert_eq!(border_res.spent, 16);
 }

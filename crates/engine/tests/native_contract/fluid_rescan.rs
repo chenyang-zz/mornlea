@@ -1,21 +1,23 @@
 use engine::native::contracts::KernelError;
 use engine::native::contracts::fluid::{
-    FluidBlockInfo, FluidRescanWorld, RawWater, RescanRange, RescanSectionOutcome, WallOcclusion,
+    FluidBlockInfo, FluidRescanWorld, OCCLUDES_NONE, RawWater, RescanRange, RescanSectionOutcome,
 };
 use engine::native::fluid_rescan::scan_rescan_section;
 
 const AIR: FluidBlockInfo = FluidBlockInfo {
     can_hold_water: true,
+    can_waterlog: false,
     solid_support: false,
     raw_water: RawWater::None,
-    occludes_wall: WallOcclusion::Empty,
+    occludes_faces: OCCLUDES_NONE,
 };
 const SOLID: FluidBlockInfo = FluidBlockInfo::SEALED;
 const SOURCE: FluidBlockInfo = FluidBlockInfo {
     can_hold_water: false,
+    can_waterlog: false,
     solid_support: false,
     raw_water: RawWater::Source,
-    occludes_wall: WallOcclusion::Empty,
+    occludes_faces: OCCLUDES_NONE,
 };
 
 struct EdgeWorld {

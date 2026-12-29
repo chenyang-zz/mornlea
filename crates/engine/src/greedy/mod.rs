@@ -10,6 +10,7 @@ mod shapes;
 mod sub_boxes;
 mod table;
 mod torch;
+mod waterlogged;
 
 use mask::SliceMask;
 use padded::{PAD, PaddedGrid, pad_idx};
@@ -346,6 +347,9 @@ fn mesh_padded<S: QuadStage>(
     if grid.has_models {
         mesh_models_padded(registry, grid, table, light, stage)?;
     }
+    if grid.has_waterlogged {
+        waterlogged::mesh_waterlogged_padded(grid, table, light, stage)?;
+    }
     Ok(())
 }
 
@@ -430,3 +434,5 @@ mod support_tests;
 mod torch_tests;
 #[cfg(test)]
 mod water_corner_tests;
+#[cfg(test)]
+mod waterlogged_tests;
