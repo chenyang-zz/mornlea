@@ -7,9 +7,9 @@ use super::state::{BlockProps, BlockState};
 impl BlockState {
     pub const fn with_axis(self, axis: Axis) -> Option<Self> {
         match self.props {
-            BlockProps::Log(_) => Some(Self {
+            BlockProps::Axis(_) => Some(Self {
                 block: self.block,
-                props: BlockProps::Log(axis),
+                props: BlockProps::Axis(axis),
             }),
             _ => None,
         }
@@ -184,7 +184,7 @@ impl BlockState {
 
     pub const fn get(self, key: PropertyKey) -> Option<PropertyValue> {
         match (key, self.props) {
-            (PropertyKey::Axis, BlockProps::Log(v)) => Some(PropertyValue::Axis(v)),
+            (PropertyKey::Axis, BlockProps::Axis(v)) => Some(PropertyValue::Axis(v)),
             (
                 PropertyKey::Facing,
                 BlockProps::Furnace(v, _)
@@ -209,7 +209,9 @@ impl BlockState {
                 | BlockProps::FenceGate(_, v, _)
                 | BlockProps::Trapdoor(_, _, v),
             ) => Some(PropertyValue::Bool(v)),
-            (PropertyKey::Level, BlockProps::Water(v)) => Some(PropertyValue::U8(v)),
+            (PropertyKey::Level, BlockProps::Water(v) | BlockProps::Lava(v)) => {
+                Some(PropertyValue::U8(v))
+            }
             (PropertyKey::Moisture, BlockProps::Farmland(v)) => Some(PropertyValue::U8(v)),
             (PropertyKey::Age, BlockProps::Crop(v) | BlockProps::Aged16(v)) => {
                 Some(PropertyValue::U8(v))
@@ -269,6 +271,7 @@ impl BlockState {
             (PropertyKey::Open, PropertyValue::Bool(v)) => self.with_open(v),
             (PropertyKey::Level, PropertyValue::U8(v)) => match self.props {
                 BlockProps::Water(_) => Self::water(v),
+                BlockProps::Lava(_) => Self::lava(v),
                 _ => None,
             },
             (PropertyKey::Moisture, PropertyValue::U8(v)) => match self.props {

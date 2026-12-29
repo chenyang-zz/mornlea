@@ -310,6 +310,20 @@ pub const fn farmland_survives_under(above: u16) -> bool {
     crate::is_empty_collision_block(above) && !crate::is_lava(above)
 }
 
+pub const fn supports_fire(below: u16, neighbors: [u16; 6]) -> bool {
+    if is_face_sturdy(below, SupportFace::Up, SupportType::Full) {
+        return true;
+    }
+    let mut i = 0usize;
+    while i < neighbors.len() {
+        if crate::fluid_rules::is_lava_flammable(neighbors[i]) {
+            return true;
+        }
+        i += 1;
+    }
+    false
+}
+
 pub const fn grass_survives_under(above: u16) -> bool {
     let Some(state) = state_of(above) else {
         return false;
@@ -317,7 +331,8 @@ pub const fn grass_survives_under(above: u16) -> bool {
     let id = state.block();
     match id {
         BlockId::Water => !matches!(state.water_level(), Some(0)),
-        BlockId::LavaSource => false,
+        BlockId::Lava => false,
+        BlockId::Fire => true,
         BlockId::Barrier
         | BlockId::Glass
         | BlockId::Farmland
@@ -353,6 +368,7 @@ pub const fn is_core_random_tick_block(block: u16) -> bool {
             | BlockId::Carrot
             | BlockId::SugarCane
             | BlockId::Cactus
+            | BlockId::Lava
     )
 }
 

@@ -58,7 +58,7 @@ fn pinned_legacy_ids_zero_through_104_preserve_exact_semantics() {
         (WORKBENCH, BlockId::Workbench),
         (SHORT_GRASS, BlockId::ShortGrass),
         (SAPLING, BlockId::Sapling),
-        (LAVA_SOURCE, BlockId::LavaSource),
+        (LAVA_SOURCE, BlockId::Lava),
         (DEEPSLATE, BlockId::Deepslate),
         (COBBLED_DEEPSLATE, BlockId::CobbledDeepslate),
         (COPPER_ORE, BlockId::CopperOre),
@@ -175,8 +175,8 @@ fn pinned_legacy_ids_zero_through_104_preserve_exact_semantics() {
 
 #[test]
 fn extended_state_table_is_bijective_and_in_deterministic_order() {
-    assert_eq!(BLOCK_ID_MAX, 619);
-    assert_eq!(all_states().len(), 619);
+    assert_eq!(BLOCK_ID_MAX, 633);
+    assert_eq!(all_states().len(), 633);
     assert_eq!(state_of(105), Some(BlockState::oak_log(Axis::X)));
     assert_eq!(state_of(106), Some(BlockState::oak_log(Axis::Z)));
     assert_eq!(
@@ -306,6 +306,36 @@ fn extended_state_table_is_bijective_and_in_deterministic_order() {
         assert_eq!(state_of(CACTUS + u16::from(age)), BlockState::cactus(age));
     }
 
+    assert_eq!(state_of(LAVA_SOURCE), BlockState::lava(0));
+    assert_eq!(BlockId::Lava.default_state_id(), LAVA_SOURCE);
+    for level in 1..=7u8 {
+        let id = LAVA_FALLING + u16::from(level - 1);
+        let state = BlockState::lava(level).expect("valid lava level");
+        assert_eq!(state_of(id), Some(state));
+        assert_eq!(state.id(), id);
+        assert_eq!(state.lava_level(), Some(level));
+        assert_eq!(state.fluid_level(), Some(level));
+        assert_eq!(state.water_level(), None);
+    }
+    assert_eq!(LAVA_FALLING + 6, LAVA_LEVEL_7);
+    assert_eq!(
+        state_of(OBSIDIAN),
+        Some(BlockState::default_of(BlockId::Obsidian))
+    );
+    assert_eq!(state_of(BASALT), Some(BlockState::basalt(Axis::Y)));
+    assert_eq!(state_of(BASALT + 1), Some(BlockState::basalt(Axis::X)));
+    assert_eq!(state_of(BASALT + 2), Some(BlockState::basalt(Axis::Z)));
+    assert_eq!(BlockId::Basalt.default_state_id(), BASALT);
+    assert_eq!(
+        state_of(SOUL_SOIL),
+        Some(BlockState::default_of(BlockId::SoulSoil))
+    );
+    assert_eq!(
+        state_of(BLUE_ICE),
+        Some(BlockState::default_of(BlockId::BlueIce))
+    );
+    assert_eq!(state_of(FIRE), Some(BlockState::default_of(BlockId::Fire)));
+
     let mut seen = HashSet::new();
     for id in 0..BLOCK_ID_MAX {
         let state = BlockState::from_id(id).expect("registered id");
@@ -344,6 +374,7 @@ fn property_get_and_with_roundtrip_and_reject_invalid_values() {
     assert_eq!(BlockState::sugar_cane(16), None);
     assert_eq!(BlockState::cactus(16), None);
     assert_eq!(BlockState::water(8), None);
+    assert_eq!(BlockState::lava(8), None);
     assert_eq!(BlockState::farmland(2), None);
     assert_eq!(BlockState::wheat(8), None);
     assert_eq!(BlockState::potato(8), None);
@@ -448,6 +479,23 @@ fn property_get_and_with_roundtrip_and_reject_invalid_values() {
     let wheat = BlockState::default_of(BlockId::Wheat);
     assert_eq!(wheat.with_age(7), BlockState::wheat(7));
     assert_eq!(wheat.with_age(8), None);
+
+    let lava = BlockState::default_of(BlockId::Lava);
+    assert_eq!(lava.lava_level(), Some(0));
+    assert_eq!(lava.water_level(), None);
+    assert_eq!(
+        lava.with(PropertyKey::Level, PropertyValue::U8(6)),
+        BlockState::lava(6)
+    );
+    assert_eq!(lava.with(PropertyKey::Level, PropertyValue::U8(8)), None);
+
+    let basalt = BlockState::default_of(BlockId::Basalt);
+    assert_eq!(basalt.axis(), Some(Axis::Y));
+    assert_eq!(basalt.with_axis(Axis::X), Some(BlockState::basalt(Axis::X)));
+    assert_eq!(
+        basalt.with(PropertyKey::Axis, PropertyValue::Axis(Axis::Z)),
+        Some(BlockState::basalt(Axis::Z))
+    );
 
     for block in [BlockId::SugarCane, BlockId::Cactus] {
         let base = BlockState::default_of(block);

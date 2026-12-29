@@ -1,24 +1,41 @@
 use super::*;
-use crate::native::contracts::fluid::{FluidBlockInfo, RawWater, WallOcclusion};
+use crate::native::contracts::fluid::{FluidBlockInfo, FluidKind, RawFluid, WallOcclusion};
 
 const AIR: FluidBlockInfo = FluidBlockInfo {
-    can_hold_water: true,
+    can_hold_fluid: true,
     solid_support: false,
-    raw_water: RawWater::None,
+    raw_fluid: RawFluid::None,
     occludes_wall: WallOcclusion::Empty,
+    lava_catalyst: false,
 };
 const SOLID: FluidBlockInfo = FluidBlockInfo::SEALED;
-const SOURCE: FluidBlockInfo = FluidBlockInfo {
-    can_hold_water: false,
-    solid_support: false,
-    raw_water: RawWater::Source,
-    occludes_wall: WallOcclusion::Empty,
+const CATALYST: FluidBlockInfo = FluidBlockInfo {
+    lava_catalyst: true,
+    ..FluidBlockInfo::SEALED
 };
-const FLOWING: FluidBlockInfo = FluidBlockInfo {
-    can_hold_water: true,
+const WATER_SOURCE: FluidBlockInfo = FluidBlockInfo {
+    can_hold_fluid: false,
     solid_support: false,
-    raw_water: RawWater::Flowing(5),
+    raw_fluid: RawFluid::Source(FluidKind::Water),
     occludes_wall: WallOcclusion::Empty,
+    lava_catalyst: false,
+};
+const WATER_FLOWING: FluidBlockInfo = FluidBlockInfo {
+    can_hold_fluid: true,
+    solid_support: false,
+    raw_fluid: RawFluid::Flowing {
+        kind: FluidKind::Water,
+        amount: 5,
+    },
+    occludes_wall: WallOcclusion::Empty,
+    lava_catalyst: false,
+};
+const LAVA_SOURCE: FluidBlockInfo = FluidBlockInfo {
+    can_hold_fluid: false,
+    solid_support: false,
+    raw_fluid: RawFluid::Source(FluidKind::Lava),
+    occludes_wall: WallOcclusion::Empty,
+    lava_catalyst: false,
 };
 
 struct MockRescanWorld {
@@ -93,7 +110,7 @@ const FULL: RescanRange = RescanRange {
 #[test]
 fn uniform_and_no_fluid_sections_shortcut_at_cost_one() {
     let mut world = MockRescanWorld::new(0, 0);
-    world.uniform[1] = Some(SOURCE);
+    world.uniform[1] = Some(WATER_SOURCE);
     world.has_fluid[1] = Some(true);
     let mut out = Vec::new();
     assert_eq!(
@@ -128,10 +145,10 @@ fn unsealed_source_and_flowing_emit_in_world_coords() {
     let mut world = MockRescanWorld::new(-3, 2);
     world.uniform[2] = None;
     world.has_fluid[2] = Some(true);
-    world.cells.insert((2, 33, 4), FLOWING);
-    world.cells.insert((4, 34, 6), SOURCE);
+    world.cells.insert((2, 33, 4), WATER_FLOWING);
+    world.cells.insert((4, 34, 6), WATER_SOURCE);
     world.cells.insert((4, 33, 6), AIR);
-    world.cells.insert((7, 35, 9), SOURCE);
+    world.cells.insert((7, 35, 9), WATER_SOURCE);
     let mut out = Vec::new();
     let summary = scan_rescan_section(&world, 2, FULL, |p| out.push(p)).unwrap();
     assert_eq!(
@@ -142,6 +159,51 @@ fn unsealed_source_and_flowing_emit_in_world_coords() {
         }
     );
     assert_eq!(out, vec![[-46, -31, 36], [-44, -30, 38]]);
+}
+
+#[test]
+fn sealed_lava_pool_shortcuts_while_water_or_catalyst_neighbors_wake_lava() {
+    let mut sealed = MockRescanWorld::new(0, 0);
+    sealed.uniform[1] = Some(LAVA_SOURCE);
+    sealed.uniform[2] = Some(AIR);
+    sealed.has_fluid[1] = Some(true);
+    let mut out = Vec::new();
+    assert_eq!(
+        scan_rescan_section(&sealed, 1, FULL, |p| out.push(p)),
+        Ok(RescanSectionOutcome {
+            spent: 1,
+            emitted: 0
+        })
+    );
+    assert!(out.is_empty());
+
+    let mut water_above = MockRescanWorld::new(0, 0);
+    water_above.uniform[1] = Some(LAVA_SOURCE);
+    water_above.uniform[2] = Some(WATER_SOURCE);
+    water_above.has_fluid[1] = Some(true);
+    let mut water_out = Vec::new();
+    let summary = scan_rescan_section(&water_above, 1, FULL, |p| water_out.push(p)).unwrap();
+    assert_eq!(summary.spent, 4096);
+    assert_eq!(summary.emitted, 256);
+
+    let mut mixed = MockRescanWorld::new(0, 0);
+    mixed.uniform[2] = None;
+    mixed.has_fluid[2] = Some(true);
+    mixed.cells.insert((2, 34, 2), LAVA_SOURCE);
+    mixed.cells.insert((2, 35, 2), AIR);
+    mixed.cells.insert((5, 34, 5), LAVA_SOURCE);
+    mixed.cells.insert((5, 35, 5), WATER_SOURCE);
+    mixed.cells.insert((8, 34, 8), LAVA_SOURCE);
+    mixed.cells.insert((8, 33, 8), CATALYST);
+    mixed.cells.insert((11, 34, 11), LAVA_SOURCE);
+    mixed.cells.insert((12, 34, 11), CATALYST);
+    let mut woken = Vec::new();
+    let mixed_summary = scan_rescan_section(&mixed, 2, FULL, |p| woken.push(p)).unwrap();
+    assert_eq!(mixed_summary.spent, 4096);
+    assert!(woken.contains(&[5, -30, 5]));
+    assert!(woken.contains(&[8, -30, 8]));
+    assert!(woken.contains(&[11, -30, 11]));
+    assert!(!woken.contains(&[2, -30, 2]));
 }
 
 #[test]

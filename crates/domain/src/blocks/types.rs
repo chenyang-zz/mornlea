@@ -50,7 +50,7 @@ pub enum BlockId {
     ShortGrass = 36,
     SnowLayer = 37,
     Sapling = 38,
-    LavaSource = 39,
+    Lava = 39,
     Deepslate = 40,
     CobbledDeepslate = 41,
     CopperOre = 42,
@@ -110,10 +110,15 @@ pub enum BlockId {
     GlassPane = 96,
     IronBars = 97,
     WhiteCarpet = 98,
+    Obsidian = 99,
+    Basalt = 100,
+    SoulSoil = 101,
+    BlueIce = 102,
+    Fire = 103,
 }
 
 impl BlockId {
-    pub const COUNT: usize = 99;
+    pub const COUNT: usize = 104;
 
     pub const ALL: [Self; Self::COUNT] = [
         Self::Air,
@@ -155,7 +160,7 @@ impl BlockId {
         Self::ShortGrass,
         Self::SnowLayer,
         Self::Sapling,
-        Self::LavaSource,
+        Self::Lava,
         Self::Deepslate,
         Self::CobbledDeepslate,
         Self::CopperOre,
@@ -215,6 +220,11 @@ impl BlockId {
         Self::GlassPane,
         Self::IronBars,
         Self::WhiteCarpet,
+        Self::Obsidian,
+        Self::Basalt,
+        Self::SoulSoil,
+        Self::BlueIce,
+        Self::Fire,
     ];
 
     pub const fn index(self) -> usize {
@@ -262,7 +272,7 @@ impl BlockId {
             Self::ShortGrass => "short_grass",
             Self::SnowLayer => "snow_layer",
             Self::Sapling => "sapling",
-            Self::LavaSource => "lava_source",
+            Self::Lava => "lava",
             Self::Deepslate => "deepslate",
             Self::CobbledDeepslate => "cobbled_deepslate",
             Self::CopperOre => "copper_ore",
@@ -322,6 +332,11 @@ impl BlockId {
             Self::GlassPane => "glass_pane",
             Self::IronBars => "iron_bars",
             Self::WhiteCarpet => "white_carpet",
+            Self::Obsidian => "obsidian",
+            Self::Basalt => "basalt",
+            Self::SoulSoil => "soul_soil",
+            Self::BlueIce => "blue_ice",
+            Self::Fire => "fire",
         }
     }
 
@@ -414,9 +429,12 @@ impl BlockId {
             return keys;
         }
         match self {
-            Self::OakLog | Self::BirchLog | Self::SpruceLog | Self::JungleLog | Self::AcaciaLog => {
-                &[PropertyKey::Axis]
-            }
+            Self::OakLog
+            | Self::BirchLog
+            | Self::SpruceLog
+            | Self::JungleLog
+            | Self::AcaciaLog
+            | Self::Basalt => &[PropertyKey::Axis],
             Self::Furnace => &[PropertyKey::Facing, PropertyKey::Lit],
             Self::Chest => &[PropertyKey::Facing, PropertyKey::ChestType],
             Self::Leaves
@@ -424,7 +442,7 @@ impl BlockId {
             | Self::SpruceLeaves
             | Self::JungleLeaves
             | Self::AcaciaLeaves => &[PropertyKey::Distance, PropertyKey::Persistent],
-            Self::Water => &[PropertyKey::Level],
+            Self::Water | Self::Lava => &[PropertyKey::Level],
             Self::Farmland => &[PropertyKey::Moisture],
             Self::Wheat | Self::Potato | Self::Carrot | Self::SugarCane | Self::Cactus => {
                 &[PropertyKey::Age]
@@ -448,9 +466,12 @@ impl BlockId {
             return count;
         }
         match self {
-            Self::OakLog | Self::BirchLog | Self::SpruceLog | Self::JungleLog | Self::AcaciaLog => {
-                3
-            }
+            Self::OakLog
+            | Self::BirchLog
+            | Self::SpruceLog
+            | Self::JungleLog
+            | Self::AcaciaLog
+            | Self::Basalt => 3,
             Self::Furnace => 8,
             Self::Chest => 12,
             Self::Leaves
@@ -458,7 +479,7 @@ impl BlockId {
             | Self::SpruceLeaves
             | Self::JungleLeaves
             | Self::AcaciaLeaves => 14,
-            Self::Water | Self::Wheat | Self::Potato | Self::Carrot | Self::Bed => 8,
+            Self::Water | Self::Lava | Self::Wheat | Self::Potato | Self::Carrot | Self::Bed => 8,
             Self::Farmland | Self::TallGrass | Self::LargeFern => 2,
             Self::Door => 32,
             Self::Torch => 5,

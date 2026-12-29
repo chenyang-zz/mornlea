@@ -1,12 +1,13 @@
 use super::*;
 use crate::blocks::{
-    ACACIA_LEAVES, ACACIA_LOG, ACACIA_PLANKS, ACACIA_SAPLING, BIRCH_LEAVES, BIRCH_LOG,
-    BIRCH_PLANKS, BIRCH_SAPLING, BLOCK_ID_MAX, BROWN_MUSHROOM, BlockId, CACTUS, COBBLED_DEEPSLATE,
-    COBBLESTONE, COPPER_ORE, DANDELION, DEEPSLATE, DEEPSLATE_COAL_ORE, DEEPSLATE_COPPER_ORE,
-    DEEPSLATE_DIAMOND_ORE, DEEPSLATE_GOLD_ORE, DEEPSLATE_IRON_ORE, DEEPSLATE_LAPIS_ORE,
-    DEEPSLATE_REDSTONE_ORE, DIAMOND_ORE, FERN, GOLD_ORE, JUNGLE_LEAVES, JUNGLE_LOG, JUNGLE_PLANKS,
-    JUNGLE_SAPLING, LAPIS_ORE, LARGE_FERN_LOWER, LARGE_FERN_UPPER, LAVA_SOURCE, LILY_OF_THE_VALLEY,
-    MELON, PUMPKIN, RED_MUSHROOM, REDSTONE_ORE, SPRUCE_LEAVES, SPRUCE_LOG, SPRUCE_PLANKS,
+    ACACIA_LEAVES, ACACIA_LOG, ACACIA_PLANKS, ACACIA_SAPLING, BASALT, BIRCH_LEAVES, BIRCH_LOG,
+    BIRCH_PLANKS, BIRCH_SAPLING, BLOCK_ID_MAX, BLUE_ICE, BROWN_MUSHROOM, BlockId, CACTUS,
+    COBBLED_DEEPSLATE, COBBLESTONE, COPPER_ORE, DANDELION, DEEPSLATE, DEEPSLATE_COAL_ORE,
+    DEEPSLATE_COPPER_ORE, DEEPSLATE_DIAMOND_ORE, DEEPSLATE_GOLD_ORE, DEEPSLATE_IRON_ORE,
+    DEEPSLATE_LAPIS_ORE, DEEPSLATE_REDSTONE_ORE, DIAMOND_ORE, FERN, FIRE, GOLD_ORE, JUNGLE_LEAVES,
+    JUNGLE_LOG, JUNGLE_PLANKS, JUNGLE_SAPLING, LAPIS_ORE, LARGE_FERN_LOWER, LARGE_FERN_UPPER,
+    LAVA_FALLING, LAVA_LEVEL_7, LAVA_SOURCE, LILY_OF_THE_VALLEY, MELON, OBSIDIAN, PUMPKIN,
+    RED_MUSHROOM, REDSTONE_ORE, SOUL_SOIL, SPRUCE_LEAVES, SPRUCE_LOG, SPRUCE_PLANKS,
     SPRUCE_SAPLING, STONE, SUGAR_CANE, TALL_GRASS_LOWER, TALL_GRASS_UPPER, state_of,
 };
 use crate::items::{
@@ -163,6 +164,13 @@ fn horizon_ground_tick_counts_and_harvest_rules() {
         (RED_MUSHROOM, ITEM_NONE, 1, 1, true),
         (PUMPKIN, ITEM_NONE, 30, 30, true),
         (MELON, ITEM_NONE, 30, 30, true),
+        (OBSIDIAN, ITEM_IRON_PICKAXE, 251, 250, true),
+        (BASALT, ITEM_NONE, 125, 125, false),
+        (BASALT, ITEM_STONE_PICKAXE, 10, 10, true),
+        (SOUL_SOIL, ITEM_NONE, 15, 15, true),
+        (SOUL_SOIL, ITEM_STONE_SHOVEL, 4, 4, true),
+        (BLUE_ICE, ITEM_IRON_PICKAXE, 15, 15, true),
+        (FIRE, ITEM_NONE, 1, 1, true),
     ];
     for (block, held, formula_ticks, loop_ticks, expected_harvest) in cases {
         let spec = block_mining_spec(block);
@@ -183,13 +191,33 @@ fn horizon_ground_tick_counts_and_harvest_rules() {
             "f32 loop mismatch block {block} held {held}"
         );
     }
-    for unbreakable in [0, 1, 5, 27, 34, LAVA_SOURCE, BLOCK_ID_MAX] {
+    for unbreakable in [
+        0,
+        1,
+        5,
+        27,
+        34,
+        LAVA_SOURCE,
+        LAVA_FALLING,
+        LAVA_LEVEL_7,
+        BLOCK_ID_MAX,
+    ] {
         assert!(block_mining_spec(unbreakable).hardness < 0.0);
         assert!(!has_correct_tool_for_drops(unbreakable, ITEM_NONE));
         assert!(!has_correct_tool_for_drops(unbreakable, ITEM_IRON_PICKAXE));
     }
+    assert!(!has_correct_tool_for_drops(OBSIDIAN, ITEM_STONE_PICKAXE));
+    assert!(!block_mining_spec(BLUE_ICE).drops_without_silk_touch);
+    assert!(!block_mining_spec(FIRE).drops_without_silk_touch);
+    assert_eq!(mining_tool_wear(FIRE, ITEM_IRON_PICKAXE), 0);
     assert!(is_fluid(LAVA_SOURCE));
+    for id in LAVA_FALLING..=LAVA_LEVEL_7 {
+        assert!(is_fluid(id));
+    }
     assert!(!is_fluid(BLOCK_ID_MAX));
+    assert!(is_fire(FIRE));
+    assert!(!is_fire(LAVA_SOURCE));
+    assert!(!is_fire(BLOCK_ID_MAX));
 }
 
 #[test]
@@ -230,6 +258,11 @@ fn extended_block_states_inherit_block_id_mining_specs_and_predicates() {
                 || is_sugar_cane(id)
         );
         assert_eq!(is_door(id), block == BlockId::Door);
+        assert_eq!(is_fire(id), block == BlockId::Fire);
+        assert_eq!(
+            is_fluid(id),
+            matches!(block, BlockId::Water | BlockId::Lava)
+        );
     }
     assert!(!is_plant(CACTUS));
     assert!(!is_plant(PUMPKIN));

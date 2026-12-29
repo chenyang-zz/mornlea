@@ -18,7 +18,24 @@ pub const fn is_water_source(block: u16) -> bool {
 }
 
 pub const fn is_lava(block: u16) -> bool {
-    matches!(block_id(block), Some(BlockId::LavaSource))
+    matches!(block_id(block), Some(BlockId::Lava))
+}
+
+pub const fn is_lava_source(block: u16) -> bool {
+    match state_of(block) {
+        Some(state) => {
+            matches!(state.block(), BlockId::Lava) && matches!(state.lava_level(), Some(0))
+        }
+        None => false,
+    }
+}
+
+pub const fn is_fluid_source(block: u16) -> bool {
+    is_water_source(block) || is_lava_source(block)
+}
+
+pub const fn is_fluid(block: u16) -> bool {
+    is_water(block) || is_lava(block)
 }
 
 pub(crate) fn door_box(block: u16) -> RayBox {
@@ -84,7 +101,8 @@ pub fn block_ray_shape(block: u16, mode: RayBlockMode) -> RayShape {
         return outline_only(mode, [2.0 * PX, 0.0, 2.0 * PX], [14.0 * PX, 1.0, 14.0 * PX]);
     }
     match id {
-        BlockId::Air | BlockId::Water | BlockId::LavaSource => RayShape::Empty,
+        BlockId::Air | BlockId::Water | BlockId::Lava => RayShape::Empty,
+        BlockId::Fire => outline_only(mode, [0.0, 0.0, 0.0], [1.0, PX, 1.0]),
         BlockId::Farmland => RayShape::Box(RayBox::new([0.0, 0.0, 0.0], [1.0, 15.0 * PX, 1.0])),
         BlockId::Bed => RayShape::Box(RayBox::new([0.0, 0.0, 0.0], [1.0, 9.0 * PX, 1.0])),
         BlockId::Cactus => RayShape::Box(RayBox::new(
@@ -161,18 +179,32 @@ pub fn fluid_ray_shape(
     mode: RayFluidMode,
     above: impl FnOnce() -> Option<u16>,
 ) -> RayShape {
-    let Some(level) = state_of(block).and_then(|state| state.water_level()) else {
+    let Some(state) = state_of(block) else {
         return RayShape::Empty;
     };
-    let picked = match mode {
-        RayFluidMode::None => false,
-        RayFluidMode::SourceOnly => level == 0,
-        RayFluidMode::Any | RayFluidMode::Water => true,
+    let (level, same_above): (u8, fn(u16) -> bool) = match state.block() {
+        BlockId::Water => match state.water_level() {
+            Some(level) => (level, is_water),
+            None => return RayShape::Empty,
+        },
+        BlockId::Lava => match state.lava_level() {
+            Some(level) => (level, is_lava),
+            None => return RayShape::Empty,
+        },
+        _ => return RayShape::Empty,
+    };
+    let picked = match (state.block(), mode) {
+        (_, RayFluidMode::None) => false,
+        (_, RayFluidMode::SourceOnly) => level == 0,
+        (_, RayFluidMode::Any) => true,
+        (BlockId::Water, RayFluidMode::Water) => true,
+        (BlockId::Lava, RayFluidMode::Water) => false,
+        _ => false,
     };
     if !picked {
         return RayShape::Empty;
     }
-    let height = if above().is_some_and(is_water) {
+    let height = if above().is_some_and(same_above) {
         1.0
     } else {
         f64::from((8 - level) as f32 / 9.0)
@@ -181,239 +213,5 @@ pub fn fluid_ray_shape(
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use domain::blocks::{
-        ALLIUM, AZURE_BLUET, BLOCK_ID_MAX, BLUE_ORCHID, BROWN_MUSHROOM, BlockState, CORNFLOWER,
-        DANDELION, DoorHalf, DoorHinge, FERN, HorizontalFacing, LARGE_FERN_LOWER, LARGE_FERN_UPPER,
-        LAVA_SOURCE, LILY_OF_THE_VALLEY, MELON, OXEYE_DAISY, POPPY, PUMPKIN, RED_MUSHROOM,
-        SHORT_GRASS, TALL_GRASS_LOWER, TALL_GRASS_UPPER, WATER_SOURCE, WoodSpecies,
-    };
-
-    #[test]
-    fn block_ray_shapes_cover_all_registered_blocks_and_modes() {
-        for id in 0..BLOCK_ID_MAX {
-            let shape = block_ray_shape(id, RayBlockMode::Outline);
-            let expected_empty = matches!(
-                block_id(id),
-                Some(BlockId::Air | BlockId::Water | BlockId::LavaSource)
-            );
-            assert_eq!(shape.is_empty(), expected_empty, "outline id {id}");
-        }
-        assert!(is_lava(LAVA_SOURCE));
-        assert!(!is_lava(WATER_SOURCE));
-        assert!(!is_lava(BLOCK_ID_MAX));
-        assert_eq!(
-            block_ray_shape(BLOCK_ID_MAX, RayBlockMode::Outline),
-            RayShape::Box(RayBox::UNIT)
-        );
-        assert!(block_ray_shape(20, RayBlockMode::Visual).is_empty());
-        assert!(!block_ray_shape(20, RayBlockMode::Collider).is_empty());
-        assert!(!block_ray_shape(20, RayBlockMode::Outline).is_empty());
-    }
-
-    #[test]
-    fn door_ray_shapes_cover_all_32_states() {
-        for facing in HorizontalFacing::ALL {
-            let left_open = BlockState::door(facing, DoorHalf::Lower, DoorHinge::Left, true).id();
-            let right_open = BlockState::door(facing, DoorHalf::Lower, DoorHinge::Right, true).id();
-            assert_ne!(door_box(left_open), door_box(right_open));
-            for hinge in DoorHinge::ALL {
-                for open in [false, true] {
-                    let lower = BlockState::door(facing, DoorHalf::Lower, hinge, open).id();
-                    let upper = BlockState::door(facing, DoorHalf::Upper, hinge, open).id();
-                    let expected = RayShape::Box(door_box(lower));
-                    for mode in [
-                        RayBlockMode::Outline,
-                        RayBlockMode::Collider,
-                        RayBlockMode::Visual,
-                    ] {
-                        assert_eq!(
-                            block_ray_shape(lower, mode),
-                            expected,
-                            "lower door {lower} mode {mode:?}"
-                        );
-                        assert_eq!(
-                            block_ray_shape(upper, mode),
-                            expected,
-                            "upper door {upper} mode {mode:?}"
-                        );
-                    }
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn sub_voxel_dimensions_match_contract() {
-        assert_eq!(
-            block_ray_shape(35, RayBlockMode::Outline),
-            RayShape::Box(RayBox::new([0.0, 0.0, 0.0], [1.0, 15.0 / 16.0, 1.0]))
-        );
-        assert_eq!(
-            block_ray_shape(76, RayBlockMode::Outline),
-            RayShape::Box(RayBox::new([0.0, 0.0, 0.0], [1.0, 9.0 / 16.0, 1.0]))
-        );
-        assert_eq!(
-            block_ray_shape(71, RayBlockMode::Outline),
-            RayShape::Box(RayBox::new(
-                [6.0 / 16.0, 0.0, 6.0 / 16.0],
-                [10.0 / 16.0, 10.0 / 16.0, 10.0 / 16.0]
-            ))
-        );
-        for (id, expected_h) in [
-            (37u16, 2.0 / 16.0),
-            (44, 16.0 / 16.0),
-            (46, 2.0 / 16.0),
-            (53, 9.0 / 16.0),
-            (54, 2.0 / 16.0),
-            (61, 9.0 / 16.0),
-            (85, 2.0 / 16.0),
-            (88, 5.0 / 16.0),
-        ] {
-            let RayShape::Box(b) = block_ray_shape(id, RayBlockMode::Outline) else {
-                panic!("expected box for {id}");
-            };
-            assert!((b.max[1] - expected_h).abs() < 1e-12, "id {id}");
-            assert!(block_ray_shape(id, RayBlockMode::Collider).is_empty());
-        }
-        assert!(block_ray_shape(84, RayBlockMode::Collider).is_empty());
-        assert!(block_ray_shape(89, RayBlockMode::Collider).is_empty());
-
-        let assert_outline_only = |id: u16, min: [f64; 3], max: [f64; 3]| {
-            assert_eq!(
-                block_ray_shape(id, RayBlockMode::Outline),
-                RayShape::Box(RayBox::new(min, max)),
-                "outline box for {id}"
-            );
-            assert!(
-                block_ray_shape(id, RayBlockMode::Collider).is_empty(),
-                "collider {id}"
-            );
-            assert!(
-                block_ray_shape(id, RayBlockMode::Visual).is_empty(),
-                "visual {id}"
-            );
-        };
-        for species in WoodSpecies::ALL {
-            assert_outline_only(
-                species.sapling_block().default_state_id(),
-                [2.0 * PX, 0.0, 2.0 * PX],
-                [14.0 * PX, 12.0 * PX, 14.0 * PX],
-            );
-            for mode in [
-                RayBlockMode::Outline,
-                RayBlockMode::Collider,
-                RayBlockMode::Visual,
-            ] {
-                assert_eq!(
-                    block_ray_shape(species.log_block().default_state_id(), mode),
-                    RayShape::Box(RayBox::UNIT)
-                );
-                assert_eq!(
-                    block_ray_shape(species.planks_block().default_state_id(), mode),
-                    RayShape::Box(RayBox::UNIT)
-                );
-                assert_eq!(
-                    block_ray_shape(species.leaves_block().default_state_id(), mode),
-                    RayShape::Box(RayBox::UNIT)
-                );
-            }
-        }
-        for flower in [
-            DANDELION,
-            POPPY,
-            BLUE_ORCHID,
-            ALLIUM,
-            AZURE_BLUET,
-            OXEYE_DAISY,
-            CORNFLOWER,
-            LILY_OF_THE_VALLEY,
-        ] {
-            assert_outline_only(
-                flower,
-                [5.0 * PX, 0.0, 5.0 * PX],
-                [11.0 * PX, 10.0 * PX, 11.0 * PX],
-            );
-        }
-        for grass_like in [SHORT_GRASS, FERN] {
-            assert_outline_only(
-                grass_like,
-                [2.0 * PX, 0.0, 2.0 * PX],
-                [14.0 * PX, 13.0 * PX, 14.0 * PX],
-            );
-        }
-        for tall in [
-            TALL_GRASS_LOWER,
-            TALL_GRASS_UPPER,
-            LARGE_FERN_LOWER,
-            LARGE_FERN_UPPER,
-        ] {
-            assert_outline_only(tall, [2.0 * PX, 0.0, 2.0 * PX], [14.0 * PX, 1.0, 14.0 * PX]);
-        }
-        for age in 0..=15u8 {
-            assert_outline_only(
-                BlockState::sugar_cane(age).expect("sugar cane").id(),
-                [2.0 * PX, 0.0, 2.0 * PX],
-                [14.0 * PX, 1.0, 14.0 * PX],
-            );
-            let cactus = BlockState::cactus(age).expect("cactus").id();
-            let cactus_box = RayShape::Box(RayBox::new(
-                [1.0 * PX, 0.0, 1.0 * PX],
-                [15.0 * PX, 1.0, 15.0 * PX],
-            ));
-            for mode in [
-                RayBlockMode::Outline,
-                RayBlockMode::Collider,
-                RayBlockMode::Visual,
-            ] {
-                assert_eq!(
-                    block_ray_shape(cactus, mode),
-                    cactus_box,
-                    "cactus age {age} {mode:?}"
-                );
-            }
-        }
-        for mushroom in [BROWN_MUSHROOM, RED_MUSHROOM] {
-            assert_outline_only(
-                mushroom,
-                [5.0 * PX, 0.0, 5.0 * PX],
-                [11.0 * PX, 6.0 * PX, 11.0 * PX],
-            );
-        }
-        for full in [PUMPKIN, MELON] {
-            for mode in [
-                RayBlockMode::Outline,
-                RayBlockMode::Collider,
-                RayBlockMode::Visual,
-            ] {
-                assert_eq!(block_ray_shape(full, mode), RayShape::Box(RayBox::UNIT));
-            }
-        }
-    }
-
-    #[test]
-    fn fluid_shapes_respect_mode_level_and_above_water() {
-        assert!(fluid_ray_shape(27, RayFluidMode::None, || panic!("unused")).is_empty());
-        assert!(fluid_ray_shape(28, RayFluidMode::SourceOnly, || panic!("unused")).is_empty());
-        assert_eq!(
-            fluid_ray_shape(27, RayFluidMode::SourceOnly, || Some(0)),
-            RayShape::Box(RayBox::new(
-                [0.0, 0.0, 0.0],
-                [1.0, f64::from(8.0_f32 / 9.0), 1.0]
-            ))
-        );
-        assert_eq!(
-            fluid_ray_shape(34, RayFluidMode::Any, || Some(0)),
-            RayShape::Box(RayBox::new(
-                [0.0, 0.0, 0.0],
-                [1.0, f64::from(1.0_f32 / 9.0), 1.0]
-            ))
-        );
-        assert_eq!(
-            fluid_ray_shape(30, RayFluidMode::Water, || Some(27)),
-            RayShape::Box(RayBox::UNIT)
-        );
-        assert!(fluid_ray_shape(2, RayFluidMode::Any, || panic!("unused")).is_empty());
-    }
-}
+#[path = "ray_shapes_tests.rs"]
+mod tests;

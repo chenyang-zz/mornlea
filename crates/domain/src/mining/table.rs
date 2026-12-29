@@ -217,6 +217,27 @@ const fn build_table() -> [BlockMiningSpec; BlockId::COUNT] {
     table[BlockId::IronBars.index()] =
         BlockMiningSpec::required(5.0, ToolKind::Pickaxe, ToolTier::Hand);
     table[BlockId::WhiteCarpet.index()] = BlockMiningSpec::basic(0.1, ToolKind::None);
+    table[BlockId::Obsidian.index()] =
+        BlockMiningSpec::required(50.0, ToolKind::Pickaxe, ToolTier::Iron);
+    table[BlockId::Basalt.index()] =
+        BlockMiningSpec::required(1.25, ToolKind::Pickaxe, ToolTier::Hand);
+    table[BlockId::SoulSoil.index()] = BlockMiningSpec::basic(0.5, ToolKind::Shovel);
+    table[BlockId::BlueIce.index()] = BlockMiningSpec {
+        hardness: 2.8,
+        preferred_tool: ToolKind::Pickaxe,
+        requires_tool: false,
+        min_tier: ToolTier::Hand,
+        sword_efficient: false,
+        drops_without_silk_touch: false,
+    };
+    table[BlockId::Fire.index()] = BlockMiningSpec {
+        hardness: 0.0,
+        preferred_tool: ToolKind::None,
+        requires_tool: false,
+        min_tier: ToolTier::Hand,
+        sword_efficient: false,
+        drops_without_silk_touch: false,
+    };
     table
 }
 

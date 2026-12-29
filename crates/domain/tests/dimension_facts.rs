@@ -9,6 +9,7 @@ struct ExpectedFacts {
     skybox: Skybox,
     fog_type: FogType,
     allows_precipitation: bool,
+    fast_lava: bool,
     coordinate_scale: f64,
     bed_rule: (BedRuleTest, BedRuleTest, bool),
 }
@@ -24,6 +25,7 @@ fn table_matches_each_dimensions_rules_and_invariants() {
                 skybox: Skybox::Overworld,
                 fog_type: FogType::Atmospheric,
                 allows_precipitation: true,
+                fast_lava: false,
                 coordinate_scale: 1.0,
                 bed_rule: (BedRuleTest::WhenDark, BedRuleTest::Always, false),
             },
@@ -36,6 +38,7 @@ fn table_matches_each_dimensions_rules_and_invariants() {
                 skybox: Skybox::None,
                 fog_type: FogType::Enclosed,
                 allows_precipitation: false,
+                fast_lava: true,
                 coordinate_scale: 8.0,
                 bed_rule: (BedRuleTest::Never, BedRuleTest::Never, true),
             },
@@ -62,6 +65,11 @@ fn table_matches_each_dimensions_rules_and_invariants() {
             facts.allows_precipitation(),
             expected.allows_precipitation,
             "{dimension:?} precipitation"
+        );
+        assert_eq!(
+            facts.fast_lava(),
+            expected.fast_lava,
+            "{dimension:?} fast lava"
         );
         assert_eq!(
             facts.coordinate_scale(),
