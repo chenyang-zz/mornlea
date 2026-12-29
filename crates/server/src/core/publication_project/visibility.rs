@@ -190,6 +190,7 @@ pub(super) fn visibility_of(
         entities,
         speakers,
         projectiles,
+        falling_blocks,
         drops,
     } = inputs;
     let mut visibility = Visibility {
@@ -198,6 +199,7 @@ pub(super) fn visibility_of(
         hostiles: BTreeSet::new(),
         passives: BTreeSet::new(),
         projectiles: BTreeSet::new(),
+        falling_blocks: BTreeSet::new(),
         drops: BTreeSet::new(),
     };
     if observer.has_actor && receives(observer, PublicationCategory::Remote) {
@@ -273,6 +275,19 @@ pub(super) fn visibility_of(
             )
         {
             visibility.projectiles.insert(record.id);
+        }
+    }
+    for record in *falling_blocks {
+        if receives(observer, PublicationCategory::FallingBlock)
+            && actor_foot_visible(
+                observer,
+                view,
+                record.dimension,
+                record.position.get(),
+                snapshots,
+            )
+        {
+            visibility.falling_blocks.insert(record.id);
         }
     }
     if !observer.has_actor || !receives(observer, PublicationCategory::Drop) {

@@ -75,13 +75,16 @@ pub(super) fn covers(
 }
 pub(crate) enum CraftMatch {
     Shaped { index: usize, output: ItemStack },
+    Shapeless { output: ItemStack },
     Repair { output: ItemStack },
 }
 
 impl CraftMatch {
     pub(crate) fn output(self) -> ItemStack {
         match self {
-            Self::Shaped { output, .. } | Self::Repair { output } => output,
+            Self::Shaped { output, .. }
+            | Self::Shapeless { output, .. }
+            | Self::Repair { output } => output,
         }
     }
 }
@@ -132,12 +135,78 @@ pub(crate) fn match_repair(
     ))
 }
 
+fn match_shapeless(size: u8, slots: &[ItemStack; CRAFTING_GRID_SLOTS]) -> Option<ItemStack> {
+    if size != 2 && size != 3 {
+        return None;
+    }
+    let cells = normalized_cells(size, slots)?;
+    let extent = usize::from(size) * usize::from(size);
+    let mut occupied = 0usize;
+    for index in 0..extent {
+        let item = cells[index];
+        if item != ITEM_NONE {
+            if slots[index].count == 0 || domain::durability_max(item).is_some() {
+                return None;
+            }
+            occupied += 1;
+        }
+    }
+    if occupied == 0 {
+        return None;
+    }
+    for recipe in &SHAPELESS_RECIPES {
+        let expected_total: usize = recipe
+            .ingredients
+            .iter()
+            .map(|(_, count)| usize::from(*count))
+            .sum();
+        if expected_total != occupied {
+            continue;
+        }
+        let all_match = recipe.ingredients.iter().all(|&(ingredient, needed)| {
+            let found = cells[..extent]
+                .iter()
+                .filter(|&&cell| cell != ITEM_NONE && ingredient_matches(ingredient, cell))
+                .count();
+            found == usize::from(needed)
+        });
+        if all_match {
+            return Some(recipe.output);
+        }
+    }
+    None
+}
+
+fn consume_shapeless(
+    size: u8,
+    slots: &[ItemStack; CRAFTING_GRID_SLOTS],
+) -> Option<[ItemStack; CRAFTING_GRID_SLOTS]> {
+    let extent = usize::from(size) * usize::from(size);
+    let mut candidate = *slots;
+    for stack in &mut candidate[..extent] {
+        if stack.item == ITEM_NONE || stack.count == 0 {
+            continue;
+        }
+        if domain::durability_max(stack.item).is_some() {
+            return None;
+        }
+        stack.count -= 1;
+        if stack.count == 0 {
+            *stack = ItemStack::default();
+        }
+    }
+    Some(candidate)
+}
+
 pub(crate) fn match_grid_any(
     size: u8,
     slots: &[ItemStack; CRAFTING_GRID_SLOTS],
 ) -> Option<CraftMatch> {
     if let Some((index, output)) = match_grid(size, slots) {
         return Some(CraftMatch::Shaped { index, output });
+    }
+    if let Some(output) = match_shapeless(size, slots) {
+        return Some(CraftMatch::Shapeless { output });
     }
     match_repair(size, slots).map(|(_, output)| CraftMatch::Repair { output })
 }
@@ -149,6 +218,10 @@ pub(crate) fn consume_grid_any(
     match match_grid_any(size, slots)? {
         CraftMatch::Shaped { index, output } => {
             let next = consume_grid(size, slots, &RECIPES[index])?;
+            Some((next, output))
+        }
+        CraftMatch::Shapeless { output } => {
+            let next = consume_shapeless(size, slots)?;
             Some((next, output))
         }
         CraftMatch::Repair { output } => {

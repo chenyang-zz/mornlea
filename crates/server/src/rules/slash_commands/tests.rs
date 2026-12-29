@@ -491,6 +491,14 @@ fn parser_validates_all_slash_commands_and_rejects_invalid_boundaries() {
         ("basalt", ITEM_BASALT, 8),
         ("soul_soil", ITEM_SOUL_SOIL, 8),
         ("blue_ice", ITEM_BLUE_ICE, 4),
+        ("red_sand", ITEM_RED_SAND, 8),
+        ("white_concrete_powder", ITEM_WHITE_CONCRETE_POWDER, 8),
+        ("white_concrete", ITEM_WHITE_CONCRETE, 8),
+        ("anvil", ITEM_ANVIL, 1),
+        ("chipped_anvil", ITEM_CHIPPED_ANVIL, 1),
+        ("damaged_anvil", ITEM_DAMAGED_ANVIL, 1),
+        ("dragon_egg", ITEM_DRAGON_EGG, 1),
+        ("pointed_dripstone", ITEM_POINTED_DRIPSTONE, 4),
     ] {
         assert_eq!(
             parse_slash_command(&format!("/give {name} {count}")),
@@ -535,7 +543,7 @@ fn parser_validates_all_slash_commands_and_rejects_invalid_boundaries() {
         "/dimension minecraft:depths",
         "/dimension depths extra",
         "/give 0 1",
-        "/give 132 1",
+        "/give 140 1",
         "/give lava_bucket 2",
         "/give nonexistent 1",
         "/give stone 0",

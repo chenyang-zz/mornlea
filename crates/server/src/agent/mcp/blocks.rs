@@ -239,6 +239,14 @@ const ITEM_NAMES: [&str; domain::items::ITEM_ID_MAX as usize] = [
     "basalt",
     "soul_soil",
     "blue_ice",
+    "red_sand",
+    "white_concrete_powder",
+    "white_concrete",
+    "anvil",
+    "chipped_anvil",
+    "damaged_anvil",
+    "dragon_egg",
+    "pointed_dripstone",
 ];
 
 const FLOWING_LAVA_NAMES: [&str; 7] = [

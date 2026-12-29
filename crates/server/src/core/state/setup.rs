@@ -16,6 +16,7 @@ impl<'a> TickContext<'a> {
         context.inventories = residents.inventories;
         context.mining = residents.mining;
         context.projectiles = residents.projectiles;
+        context.falling_blocks = residents.falling_blocks;
         context.environment = residents.environment;
         context.sleeping = residents.sleeping;
         context.blocks = residents.blocks;
@@ -117,6 +118,7 @@ impl<'a> TickContext<'a> {
             events: Vec::new(),
             command_rejections: None,
             projectiles: Vec::new(),
+            falling_blocks: Vec::new(),
             damage_intents: Vec::new(),
             deferred: DeferredCommands::default(),
             passive_snow_owned: [None; PASSIVE_SNOW_OWNED_SLOTS],

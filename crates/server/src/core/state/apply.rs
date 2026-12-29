@@ -125,6 +125,9 @@ impl<'a> TickContext<'a> {
             RuleEffect::Projectile { before, after } => {
                 apply_projectile(&mut self.projectiles, before.as_ref(), after.as_ref())
             }
+            RuleEffect::FallingBlock { before, after } => {
+                apply_falling_block(&mut self.falling_blocks, before.as_ref(), after.as_ref())
+            }
             RuleEffect::Environment(environment) => {
                 self.environment = Some(environment);
                 Ok(())
@@ -437,41 +440,5 @@ impl<'a> TickContext<'a> {
         let next_block = state.with_lit(should_be_lit).expect("furnace state").id();
         self.apply_writes(&[BlockWrite::try_new(obs, next_block).expect("registered furnace")]);
         Ok(())
-    }
-}
-
-pub(super) fn apply_projectile(
-    records: &mut Vec<ProjectileRecord>,
-    before: Option<&ProjectileRecord>,
-    after: Option<&ProjectileRecord>,
-) -> Result<(), RuleReject> {
-    match (before, after) {
-        (None, None) => Err(RuleReject::Wire(RejectReason::InvalidInput)),
-        (None, Some(next)) => {
-            if records.iter().any(|record| record.id == next.id) {
-                return Err(RuleReject::StaleObservation);
-            }
-            if records.len() >= MAX_PROJECTILE_RECORDS {
-                return Err(RuleReject::ResourceFull(Resource::RuleEffects));
-            }
-            records.push(next.clone());
-            Ok(())
-        }
-        (Some(previous), next) => {
-            if next.is_some_and(|record| record.id != previous.id) {
-                return Err(RuleReject::Wire(RejectReason::InvalidInput));
-            }
-            let index = records
-                .iter()
-                .position(|record| record == previous)
-                .ok_or(RuleReject::StaleObservation)?;
-            match next {
-                Some(record) => records[index] = record.clone(),
-                None => {
-                    records.remove(index);
-                }
-            }
-            Ok(())
-        }
     }
 }

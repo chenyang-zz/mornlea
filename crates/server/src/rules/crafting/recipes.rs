@@ -1,8 +1,9 @@
 use super::*;
 use domain::items::{
-    ITEM_ACACIA_LOG, ITEM_ACACIA_PLANKS, ITEM_BIRCH_LOG, ITEM_BIRCH_PLANKS, ITEM_COBBLED_DEEPSLATE,
-    ITEM_JUNGLE_LOG, ITEM_JUNGLE_PLANKS, ITEM_MELON, ITEM_MELON_SLICE, ITEM_SPRUCE_LOG,
-    ITEM_SPRUCE_PLANKS, ITEM_WHITE_WOOL,
+    ITEM_ACACIA_LOG, ITEM_ACACIA_PLANKS, ITEM_ANVIL, ITEM_BIRCH_LOG, ITEM_BIRCH_PLANKS,
+    ITEM_COBBLED_DEEPSLATE, ITEM_GRAVEL, ITEM_JUNGLE_LOG, ITEM_JUNGLE_PLANKS, ITEM_MELON,
+    ITEM_MELON_SLICE, ITEM_SAND, ITEM_SPRUCE_LOG, ITEM_SPRUCE_PLANKS, ITEM_WHITE_CONCRETE_POWDER,
+    ITEM_WHITE_WOOL,
 };
 
 pub(super) const fn shaped(
@@ -93,7 +94,7 @@ const fn shovel(head: u16, item: u16, durability: u16) -> RecipePattern {
 
 const _: u16 = ITEM_NONE;
 
-const BASE_RECIPES: [RecipePattern; 47] = [
+const BASE_RECIPES: [RecipePattern; 48] = [
     shaped(
         2,
         2,
@@ -397,10 +398,29 @@ const BASE_RECIPES: [RecipePattern; 47] = [
         0,
         true,
     ),
+    shaped(
+        3,
+        3,
+        [
+            ITEM_IRON_BLOCK,
+            ITEM_IRON_BLOCK,
+            ITEM_IRON_BLOCK,
+            0,
+            ITEM_IRON_INGOT,
+            0,
+            ITEM_IRON_INGOT,
+            ITEM_IRON_INGOT,
+            ITEM_IRON_INGOT,
+        ],
+        ITEM_ANVIL,
+        1,
+        0,
+        true,
+    ),
 ];
 
-const fn merge_recipes() -> [RecipePattern; 59] {
-    let mut out = [super::recipes_arch::empty_recipe(); 59];
+const fn merge_recipes() -> [RecipePattern; 60] {
+    let mut out = [super::recipes_arch::empty_recipe(); 60];
     let mut i = 0;
     while i < BASE_RECIPES.len() {
         out[i] = BASE_RECIPES[i];
@@ -414,4 +434,13 @@ const fn merge_recipes() -> [RecipePattern; 59] {
     out
 }
 
-pub(super) const RECIPES: [RecipePattern; 59] = merge_recipes();
+pub(super) const RECIPES: [RecipePattern; 60] = merge_recipes();
+
+pub(super) const SHAPELESS_RECIPES: [ShapelessRecipe; 1] = [ShapelessRecipe {
+    ingredients: &[(ITEM_BONE_MEAL, 1), (ITEM_SAND, 4), (ITEM_GRAVEL, 4)],
+    output: ItemStack {
+        item: ITEM_WHITE_CONCRETE_POWDER,
+        count: 8,
+        durability: 0,
+    },
+}];

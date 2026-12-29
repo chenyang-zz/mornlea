@@ -78,12 +78,48 @@ pub fn damage_armor_durability(worn: &mut [ItemStack; ARMOR_SLOTS], wear: u16) -
     changed
 }
 
+fn wear_helmet(helmet: &mut ItemStack, wear: u16) -> bool {
+    let is_helmet = armor_slot_for_item(helmet.item).is_some_and(|(slot, _)| slot == 0);
+    let intact = domain::durability_max(helmet.item)
+        .is_some_and(|max| helmet.durability >= 1 && helmet.durability <= max);
+    if !is_helmet || helmet.count != 1 || !intact {
+        return false;
+    }
+    if wear > 0 {
+        if helmet.durability <= wear {
+            *helmet = ItemStack::default();
+        } else {
+            helmet.durability -= wear;
+        }
+    }
+    true
+}
+
 pub fn settle_damage(
     cause: DamageCause,
-    damage: f32,
+    mut damage: f32,
     points: u8,
     worn: &mut [ItemStack; ARMOR_SLOTS],
 ) -> f32 {
+    if cause == DamageCause::FallingBlock {
+        if !damage.is_finite() || damage <= 0.0 {
+            return 0.0;
+        }
+        let has_helmet = armor_slot_for_item(worn[0].item).is_some_and(|(slot, _)| slot == 0)
+            && worn[0].count == 1
+            && domain::durability_max(worn[0].item)
+                .is_some_and(|max| worn[0].durability >= 1 && worn[0].durability <= max);
+        if has_helmet {
+            damage *= 0.75;
+            wear_helmet(&mut worn[0], combat::armor_wear_amount(damage));
+        }
+        let remaining_points = armor_points(worn);
+        let toughness = armor_toughness(worn);
+        if remaining_points > 0 {
+            damage_armor_durability(worn, combat::armor_wear_amount(damage));
+        }
+        return reduced_damage_with_toughness(damage, remaining_points, toughness);
+    }
     if !matches!(cause, DamageCause::Melee | DamageCause::Projectile) {
         return damage;
     }
@@ -346,5 +382,52 @@ mod tests {
         let fall_out = settle_damage(DamageCause::Fall, 6.0, 15, &mut fall);
         assert_eq!(fall_out, 6.0);
         assert_eq!(fall, full_iron);
+    }
+
+    #[test]
+    fn settle_damage_falling_block_applies_helmet_reduction_wear_and_break() {
+        use domain::items::{ITEM_IRON_CHESTPLATE, ITEM_IRON_HELMET};
+
+        let mut helmet_only = [
+            armor_piece(ITEM_IRON_HELMET, 1, 165),
+            ItemStack::default(),
+            ItemStack::default(),
+            ItemStack::default(),
+        ];
+        let dealt = settle_damage(DamageCause::FallingBlock, 8.0, 2, &mut helmet_only);
+        assert!(
+            (dealt - reduced_damage(6.0, 2)).abs() < 1e-5,
+            "expected 25% helmet reduction then 2 armor points, got {dealt}"
+        );
+        assert_eq!(helmet_only[0].durability, 163);
+
+        let mut brittle_helmet = [
+            armor_piece(ITEM_IRON_HELMET, 1, 1),
+            ItemStack::default(),
+            ItemStack::default(),
+            ItemStack::default(),
+        ];
+        let brittle_dealt = settle_damage(DamageCause::FallingBlock, 8.0, 2, &mut brittle_helmet);
+        assert!((brittle_dealt - 6.0).abs() < 1e-5);
+        assert_eq!(brittle_helmet[0], ItemStack::default());
+
+        let mut chest_only = [
+            ItemStack::default(),
+            armor_piece(ITEM_IRON_CHESTPLATE, 1, 240),
+            ItemStack::default(),
+            ItemStack::default(),
+        ];
+        let chest_dealt = settle_damage(DamageCause::FallingBlock, 8.0, 6, &mut chest_only);
+        assert!((chest_dealt - reduced_damage(8.0, 6)).abs() < 1e-5);
+        assert_eq!(chest_only[1].durability, 238);
+
+        assert_eq!(
+            settle_damage(DamageCause::FallingBlock, 0.0, 6, &mut chest_only),
+            0.0
+        );
+        assert_eq!(
+            settle_damage(DamageCause::FallingBlock, f32::NAN, 6, &mut chest_only),
+            0.0
+        );
     }
 }

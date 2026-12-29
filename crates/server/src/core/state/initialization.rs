@@ -107,6 +107,7 @@ impl AuthorityState {
             final_consumed: false,
             views: BTreeMap::new(),
             fluid_schedule: FluidSchedule::new(),
+            gravity_schedule: GravitySchedule::new(),
             residents: ResidentTickState::default(),
             source_player_radius: None,
             source_players: SourcePlayerBook::default(),
