@@ -34,10 +34,16 @@ struct RecipePattern {
     mirror: bool,
 }
 
+#[derive(Clone, Copy)]
+struct ShapelessRecipe {
+    ingredients: &'static [(u16, u8)],
+    output: ItemStack,
+}
+
 mod recipes;
 mod recipes_arch;
 mod recipes_survival;
-use self::recipes::RECIPES;
+use self::recipes::{RECIPES, SHAPELESS_RECIPES};
 mod matching;
 pub(crate) use self::matching::{consume_grid_any, grid_extent, match_grid_any};
 mod views;

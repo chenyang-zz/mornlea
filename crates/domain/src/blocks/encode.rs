@@ -283,6 +283,11 @@ pub const fn state_id(state: BlockState) -> u16 {
         BlockId::SoulSoil => SOUL_SOIL,
         BlockId::BlueIce => BLUE_ICE,
         BlockId::Fire => FIRE,
+        BlockId::RedSand
+        | BlockId::WhiteConcretePowder
+        | BlockId::WhiteConcrete
+        | BlockId::DragonEgg
+        | BlockId::PointedDripstone => super::gravity::encode_gravity_state(state),
         other if other.is_arch_block() => super::arch_table::encode_arch_state(state),
         _ => AIR,
     }

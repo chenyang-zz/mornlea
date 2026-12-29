@@ -107,6 +107,9 @@ fn server_variant(packet: &ServerPacket) -> &'static str {
         ServerPacket::ProjectileSpawn(_) => "ProjectileSpawn",
         ServerPacket::ProjectileState(_) => "ProjectileState",
         ServerPacket::ProjectileDespawn(_) => "ProjectileDespawn",
+        ServerPacket::FallingBlockSpawn(_) => "FallingBlockSpawn",
+        ServerPacket::FallingBlockState(_) => "FallingBlockState",
+        ServerPacket::FallingBlockDespawn(_) => "FallingBlockDespawn",
     }
 }
 
@@ -599,6 +602,28 @@ const PROJECTILE_STATE_WIRE: [u8; 49] = [
 ];
 
 const PROJECTILE_DESPAWN_WIRE: [u8; 25] = [
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+];
+
+const FALLING_BLOCK_SPAWN_WIRE: [u8; 85] = [
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x0f, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x80, 0x00, 0x00, 0x80, 0x3f, 0x00,
+    0x00, 0x00, 0x40, 0x00, 0x00, 0x00, 0x3f, 0x00, 0x00, 0xa0, 0xbf, 0x00, 0x00, 0x00, 0x00, 0x02,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x08, 0x04, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x40,
+    0x40, 0x00, 0x00, 0x80, 0x40, 0x00, 0x00, 0xa0, 0x40, 0x00, 0x00, 0x00, 0x80, 0x00, 0x00, 0x00,
+    0x40, 0x00, 0x00, 0x40, 0x40,
+];
+
+const FALLING_BLOCK_STATE_WIRE: [u8; 73] = [
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x80, 0x00, 0x00, 0x80, 0x3f, 0x00, 0x00, 0x00, 0x40, 0x00, 0x00, 0x00,
+    0x3f, 0x00, 0x00, 0xa0, 0xbf, 0x00, 0x00, 0x00, 0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x40, 0x40, 0x00, 0x00, 0x80, 0x40, 0x00, 0x00, 0xa0, 0x40, 0x00, 0x00, 0x00,
+    0x80, 0x00, 0x00, 0x00, 0x40, 0x00, 0x00, 0x40, 0x40,
+];
+
+const FALLING_BLOCK_DESPAWN_WIRE: [u8; 25] = [
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
     0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
 ];
@@ -1156,6 +1181,36 @@ registry_cases! {
         variant: "ProjectileDespawn",
         reencode: Reencode::Bytes,
     }
+    dispatch_server_play_thirty_two_falling_block_spawn => {
+        key: PacketKey {
+            direction: Direction::ServerToClient,
+            state: State::Play,
+            id: 32,
+        },
+        payload: &FALLING_BLOCK_SPAWN_WIRE,
+        variant: "FallingBlockSpawn",
+        reencode: Reencode::Bytes,
+    }
+    dispatch_server_play_thirty_three_falling_block_state => {
+        key: PacketKey {
+            direction: Direction::ServerToClient,
+            state: State::Play,
+            id: 33,
+        },
+        payload: &FALLING_BLOCK_STATE_WIRE,
+        variant: "FallingBlockState",
+        reencode: Reencode::Bytes,
+    }
+    dispatch_server_play_thirty_four_falling_block_despawn => {
+        key: PacketKey {
+            direction: Direction::ServerToClient,
+            state: State::Play,
+            id: 34,
+        },
+        payload: &FALLING_BLOCK_DESPAWN_WIRE,
+        variant: "FallingBlockDespawn",
+        reencode: Reencode::Bytes,
+    }
 }
 
 struct ExpectedKey {
@@ -1634,6 +1689,33 @@ fn expected_registry() -> Vec<ExpectedKey> {
             },
             variant: "ProjectileDespawn",
         },
+        ExpectedKey {
+            name: "dispatch_server_play_thirty_two_falling_block_spawn",
+            key: PacketKey {
+                direction: Direction::ServerToClient,
+                state: State::Play,
+                id: 32,
+            },
+            variant: "FallingBlockSpawn",
+        },
+        ExpectedKey {
+            name: "dispatch_server_play_thirty_three_falling_block_state",
+            key: PacketKey {
+                direction: Direction::ServerToClient,
+                state: State::Play,
+                id: 33,
+            },
+            variant: "FallingBlockState",
+        },
+        ExpectedKey {
+            name: "dispatch_server_play_thirty_four_falling_block_despawn",
+            key: PacketKey {
+                direction: Direction::ServerToClient,
+                state: State::Play,
+                id: 34,
+            },
+            variant: "FallingBlockDespawn",
+        },
     ]
 }
 
@@ -1696,12 +1778,12 @@ fn registry_tables_cover_exactly_the_fifty_nine_keys() {
     let expected = expected_registry();
     assert_eq!(
         CASES.len(),
-        52,
+        55,
         "the dispatch table must carry one row per registered key"
     );
     assert_eq!(
         expected.len(),
-        52,
+        55,
         "the expected key table must carry one row per registered key"
     );
     let client = CASES
@@ -1713,7 +1795,7 @@ fn registry_tables_cover_exactly_the_fifty_nine_keys() {
         .filter(|row| row.key.direction == Direction::ServerToClient)
         .count();
     assert_eq!(client, 18, "the registry publishes 18 client keys");
-    assert_eq!(server, 34, "the registry publishes 34 server keys");
+    assert_eq!(server, 37, "the registry publishes 37 server keys");
     verify_registry(&expected);
 }
 
@@ -1850,7 +1932,7 @@ fn registry_refuses_reserved_and_unassigned_play_ids() {
         PacketKey {
             direction: Direction::ServerToClient,
             state: State::Play,
-            id: 32,
+            id: 35,
         },
     ] {
         let error = match key.direction {

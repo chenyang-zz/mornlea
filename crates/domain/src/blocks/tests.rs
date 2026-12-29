@@ -2,7 +2,7 @@ use std::collections::HashSet;
 
 use super::*;
 
-const ALL_KEYS: [PropertyKey; 28] = [
+const ALL_KEYS: [PropertyKey; 30] = [
     PropertyKey::Axis,
     PropertyKey::Facing,
     PropertyKey::Lit,
@@ -31,6 +31,8 @@ const ALL_KEYS: [PropertyKey; 28] = [
     PropertyKey::Hanging,
     PropertyKey::SignalFire,
     PropertyKey::Rotation,
+    PropertyKey::VerticalDirection,
+    PropertyKey::Thickness,
 ];
 
 #[test]
@@ -182,8 +184,12 @@ fn extended_state_table_is_bijective_and_in_deterministic_order() {
     assert_eq!(WATERLOGGED_FIRST, 619);
     assert_eq!(WATERLOGGED_END, 1015);
     assert_eq!(LAVA_FALLING, 1015);
-    assert_eq!(BLOCK_ID_MAX, 1283);
-    assert_eq!(all_states().len(), 1283);
+    assert_eq!(RED_SAND, 1283);
+    assert_eq!(POINTED_DRIPSTONE, 1287);
+    assert_eq!(POINTED_DRIPSTONE_WATERLOGGED_FIRST, 1297);
+    assert_eq!(POINTED_DRIPSTONE_WATERLOGGED_END, 1307);
+    assert_eq!(BLOCK_ID_MAX, 1307);
+    assert_eq!(all_states().len(), 1307);
     assert_eq!(state_of(105), Some(BlockState::oak_log(Axis::X)));
     assert_eq!(state_of(106), Some(BlockState::oak_log(Axis::Z)));
     assert_eq!(
@@ -342,6 +348,82 @@ fn extended_state_table_is_bijective_and_in_deterministic_order() {
         Some(BlockState::default_of(BlockId::BlueIce))
     );
     assert_eq!(state_of(FIRE), Some(BlockState::default_of(BlockId::Fire)));
+    assert_eq!(
+        state_of(RED_SAND),
+        Some(BlockState::default_of(BlockId::RedSand))
+    );
+    assert_eq!(
+        state_of(WHITE_CONCRETE_POWDER),
+        Some(BlockState::default_of(BlockId::WhiteConcretePowder))
+    );
+    assert_eq!(
+        state_of(WHITE_CONCRETE),
+        Some(BlockState::default_of(BlockId::WhiteConcrete))
+    );
+    assert_eq!(
+        state_of(DRAGON_EGG),
+        Some(BlockState::default_of(BlockId::DragonEgg))
+    );
+    for (base, block) in [
+        (ANVIL, BlockId::Anvil),
+        (CHIPPED_ANVIL, BlockId::ChippedAnvil),
+        (DAMAGED_ANVIL, BlockId::DamagedAnvil),
+    ] {
+        assert_eq!(block.default_state_id(), base);
+        for (offset, facing) in [
+            HorizontalFacing::North,
+            HorizontalFacing::East,
+            HorizontalFacing::South,
+            HorizontalFacing::West,
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            let state = BlockState::anvil(block, facing).expect("valid anvil");
+            assert_eq!(state_of(base + offset as u16), Some(state));
+            assert_eq!(state.id(), base + offset as u16);
+        }
+    }
+    assert_eq!(
+        BlockId::PointedDripstone.default_state_id(),
+        POINTED_DRIPSTONE
+    );
+    for (di, direction) in VerticalDirection::ALL.into_iter().enumerate() {
+        for (ti, thickness) in DripstoneThickness::ALL.into_iter().enumerate() {
+            let offset = (di * 5 + ti) as u16;
+            let dry = BlockState::pointed_dripstone(direction, thickness, false);
+            let wet = BlockState::pointed_dripstone(direction, thickness, true);
+            assert_eq!(state_of(POINTED_DRIPSTONE + offset), Some(dry));
+            assert_eq!(dry.id(), POINTED_DRIPSTONE + offset);
+            assert_eq!(
+                state_of(POINTED_DRIPSTONE_WATERLOGGED_FIRST + offset),
+                Some(wet)
+            );
+            assert_eq!(wet.id(), POINTED_DRIPSTONE_WATERLOGGED_FIRST + offset);
+        }
+    }
+    assert_eq!(
+        BlockState::anvil(BlockId::Stone, HorizontalFacing::North),
+        None
+    );
+    assert!(BlockId::Anvil.is_anvil());
+    assert!(BlockId::ChippedAnvil.is_anvil());
+    assert!(BlockId::DamagedAnvil.is_anvil());
+    assert!(!BlockId::DragonEgg.is_anvil());
+    assert_eq!(
+        BlockId::Anvil.anvil_wear_next(),
+        Some(BlockId::ChippedAnvil)
+    );
+    assert_eq!(
+        BlockId::ChippedAnvil.anvil_wear_next(),
+        Some(BlockId::DamagedAnvil)
+    );
+    assert_eq!(BlockId::DamagedAnvil.anvil_wear_next(), None);
+    assert_eq!(
+        BlockId::WhiteConcretePowder.concrete_solid_pair(),
+        Some(BlockId::WhiteConcrete)
+    );
+    assert_eq!(BlockId::WhiteConcrete.concrete_solid_pair(), None);
 
     let mut seen = HashSet::new();
     for id in 0..BLOCK_ID_MAX {
@@ -583,6 +665,18 @@ fn block_names_and_property_enum_invariants() {
         assert_eq!(BedPart::from_name(part.name()), Some(part));
         assert_eq!(part.opposite().opposite(), part);
     }
+    for dir in VerticalDirection::ALL {
+        assert_eq!(VerticalDirection::from_name(dir.name()), Some(dir));
+        assert_eq!(dir.opposite().opposite(), dir);
+    }
+    assert_eq!(VerticalDirection::from_name("side"), None);
+    for thickness in DripstoneThickness::ALL {
+        assert_eq!(
+            DripstoneThickness::from_name(thickness.name()),
+            Some(thickness)
+        );
+    }
+    assert_eq!(DripstoneThickness::from_name("wide"), None);
     let key_names: HashSet<_> = ALL_KEYS.into_iter().map(PropertyKey::name).collect();
     assert_eq!(key_names.len(), ALL_KEYS.len());
 }
@@ -838,12 +932,13 @@ fn waterloggable_partition_and_appended_state_layout() {
         BlockId::Campfire,
         BlockId::OakSign,
         BlockId::OakWallSign,
+        BlockId::PointedDripstone,
     ];
     let actual: Vec<BlockId> = BlockId::ALL
         .into_iter()
         .filter(|block| block.is_waterloggable())
         .collect();
-    assert_eq!(actual.len(), 20);
+    assert_eq!(actual.len(), 21);
     assert_eq!(
         actual.iter().copied().collect::<HashSet<_>>(),
         expected.into_iter().collect::<HashSet<_>>()
@@ -861,6 +956,13 @@ fn waterloggable_partition_and_appended_state_layout() {
         BlockId::SoulSoil,
         BlockId::BlueIce,
         BlockId::Fire,
+        BlockId::RedSand,
+        BlockId::WhiteConcretePowder,
+        BlockId::WhiteConcrete,
+        BlockId::Anvil,
+        BlockId::ChippedAnvil,
+        BlockId::DamagedAnvil,
+        BlockId::DragonEgg,
         BlockId::Stone,
     ] {
         assert!(!non_waterloggable.is_waterloggable());
@@ -893,6 +995,11 @@ fn waterloggable_partition_and_appended_state_layout() {
     }
     for id in WATERLOGGED_END..BLOCK_ID_MAX {
         let state = state_of(id).expect("post-waterlogged state");
+        assert_eq!(
+            state.is_waterlogged(),
+            is_waterlogged_state_id(id),
+            "waterlogged parity for id {id}"
+        );
         if state.is_waterlogged() {
             assert!(state.block().is_waterloggable());
             let dry = state.with_waterlogged(false).expect("drain waterlogged");
@@ -1012,6 +1119,10 @@ fn waterloggable_partition_and_appended_state_layout() {
             BlockState::iron_bars(Connect4::NONE)
                 .with_waterlogged(true)
                 .unwrap(),
+        ),
+        (
+            POINTED_DRIPSTONE_WATERLOGGED_FIRST,
+            BlockState::pointed_dripstone(VerticalDirection::Up, DripstoneThickness::Tip, true),
         ),
     ];
     for (id, state) in base_anchors {
@@ -1173,7 +1284,7 @@ fn double_slab_rejects_waterlogging_and_mutators_preserve_waterlogged() {
 
 #[test]
 fn survival_core_blocks_dye_colors_and_state_roundtrip() {
-    assert_eq!(BlockId::COUNT, 153);
+    assert_eq!(BlockId::COUNT, 158);
     assert_eq!(SANDSTONE, 1029);
     assert_eq!(LANTERN, 1039);
     assert_eq!(CAMPFIRE, 1043);
@@ -1188,7 +1299,9 @@ fn survival_core_blocks_dye_colors_and_state_roundtrip() {
     assert_eq!(COMPOSTER, 1234);
     assert_eq!(OAK_SIGN, 1243);
     assert_eq!(OAK_WALL_SIGN, 1275);
-    assert_eq!(BLOCK_ID_MAX, 1283);
+    assert_eq!(RED_SAND, 1283);
+    assert_eq!(POINTED_DRIPSTONE, 1287);
+    assert_eq!(BLOCK_ID_MAX, 1307);
 
     for (id, block) in [
         (SANDSTONE, BlockId::Sandstone),

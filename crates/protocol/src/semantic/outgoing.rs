@@ -399,6 +399,11 @@ impl TryFrom<Event> for ServerPacket {
                     batch.ids().to_vec(),
                 )?))
             }
+            Event::FallingBlockSpawn(batch) => falling_blocks::falling_block_spawn_packet(batch),
+            Event::FallingBlockState(batch) => falling_blocks::falling_block_state_packet(batch),
+            Event::FallingBlockDespawn(batch) => {
+                falling_blocks::falling_block_despawn_packet(batch)
+            }
         }
     }
 }

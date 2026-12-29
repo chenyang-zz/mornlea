@@ -191,7 +191,12 @@ pub const ITEM_BOOK: u16 = 181;
 pub const ITEM_BARREL: u16 = 182;
 pub const ITEM_COMPOSTER: u16 = 183;
 pub const ITEM_OAK_SIGN: u16 = 184;
-pub const ITEM_ID_MAX: u16 = 185;
+pub const ITEM_RED_SAND: u16 = 185;
+pub const ITEM_WHITE_CONCRETE_POWDER: u16 = 186;
+pub const ITEM_WHITE_CONCRETE: u16 = 187;
+pub const ITEM_DRAGON_EGG: u16 = 188;
+pub const ITEM_POINTED_DRIPSTONE: u16 = 189;
+pub const ITEM_ID_MAX: u16 = 190;
 
 const SINGLE_COUNT_ITEMS: [u16; 29] = [
     ITEM_STONE_PICKAXE,

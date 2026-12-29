@@ -1487,6 +1487,9 @@ fn event_category(event: &Event) -> Option<super::super::publication_project::Pu
         Event::ProjectileSpawn(_) | Event::ProjectileDespawn(_) | Event::ProjectileState(_) => {
             C::Projectile
         }
+        Event::FallingBlockSpawn(_)
+        | Event::FallingBlockDespawn(_)
+        | Event::FallingBlockState(_) => C::FallingBlock,
         Event::PassiveSpawn(_) | Event::PassiveDespawn(_) | Event::PassiveState(_) => C::Passive,
         Event::RemotePlayerSpawn(_)
         | Event::RemotePlayerDespawn(_)
@@ -1594,6 +1597,28 @@ fn observer_table_run(
         .unwrap();
     companion_lifecycle(&mut state, companion, ActorLifecycle::Active);
     projectile_presence(&mut state, domain::ProjectileId::try_new(1).unwrap(), true);
+    {
+        let mut context = TickContext::for_tick(&mut state, TickBudget::full());
+        context
+            .stage(RuleEffect::FallingBlock {
+                before: None,
+                after: Some(FallingBlockRecord {
+                    id: domain::FallingBlockId::try_new(1).unwrap(),
+                    dimension: Dimension::OVERWORLD,
+                    block_state: domain::blocks::SAND,
+                    position: FiniteVec3::try_new([0.5, 65.0, 0.5]).unwrap(),
+                    velocity: FiniteVec3::try_new([0.0, -0.04, 0.0]).unwrap(),
+                    age: 0,
+                    fall_distance: 0.0,
+                    hurt_per_distance: None,
+                    hurt_max: 40.0,
+                    drop_item: true,
+                    cancel_drop: false,
+                }),
+            })
+            .unwrap();
+        context.commit_carried();
+    }
     let speaker = state.sessions[&sessions[0]].player_id;
     let name = || DisplayName::try_from_canonical("Ada".to_owned()).unwrap();
     if !with_players {
@@ -1684,6 +1709,7 @@ fn trusted_observer_category_table() {
         (C::Companion, true),
         (C::Hostile, true),
         (C::Projectile, true),
+        (C::FallingBlock, true),
         (C::Passive, true),
         (C::Remote, false),
         (C::Drop, false),

@@ -1,7 +1,7 @@
 mod survival;
 
 #[cfg(test)]
-pub(crate) const BASE_LAYER_COUNT: usize = 445;
+pub(crate) const BASE_LAYER_COUNT: usize = 451;
 pub(crate) const TILE_SIDE: usize = 16;
 pub(crate) const LEVEL0_BYTES: usize = TILE_SIDE * TILE_SIDE * 4;
 pub(crate) const LAYER_BYTES: usize = (16 * 16 + 8 * 8 + 4 * 4 + 2 * 2 + 1) * 4;
@@ -309,8 +309,20 @@ const BASE_SLOTS: [SlotDef; 209] = [
     slot("lava_bucket", 256, Any, MaxAlpha),
 ];
 
-const fn merge_slots() -> [SlotDef; BASE_SLOTS.len() + survival::SURVIVAL_SLOTS.len()] {
-    let mut out = [BASE_SLOTS[0]; BASE_SLOTS.len() + survival::SURVIVAL_SLOTS.len()];
+const GRAVITY_SLOTS: [SlotDef; 6] = [
+    slot("red_sand", 445, Opaque, BoxAverage),
+    slot("white_concrete_powder", 446, Opaque, BoxAverage),
+    slot("white_concrete", 447, Opaque, BoxAverage),
+    slot("dragon_egg", 448, Opaque, BoxAverage),
+    slot("pointed_dripstone", 449, Opaque, BoxAverage),
+    slot("pointed_dripstone_item", 450, Cutout, MaxAlpha),
+];
+
+const TOTAL_SLOT_COUNT: usize =
+    BASE_SLOTS.len() + survival::SURVIVAL_SLOTS.len() + GRAVITY_SLOTS.len();
+
+const fn merge_slots() -> [SlotDef; TOTAL_SLOT_COUNT] {
+    let mut out = [BASE_SLOTS[0]; TOTAL_SLOT_COUNT];
     let mut i = 0;
     while i < BASE_SLOTS.len() {
         out[i] = BASE_SLOTS[i];
@@ -321,10 +333,15 @@ const fn merge_slots() -> [SlotDef; BASE_SLOTS.len() + survival::SURVIVAL_SLOTS.
         out[BASE_SLOTS.len() + j] = survival::SURVIVAL_SLOTS[j];
         j += 1;
     }
+    let mut k = 0;
+    while k < GRAVITY_SLOTS.len() {
+        out[BASE_SLOTS.len() + survival::SURVIVAL_SLOTS.len() + k] = GRAVITY_SLOTS[k];
+        k += 1;
+    }
     out
 }
 
-const ALL_SLOTS: [SlotDef; BASE_SLOTS.len() + survival::SURVIVAL_SLOTS.len()] = merge_slots();
+const ALL_SLOTS: [SlotDef; TOTAL_SLOT_COUNT] = merge_slots();
 
 pub(crate) const SLOTS: &[SlotDef] = &ALL_SLOTS;
 

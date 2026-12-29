@@ -1,11 +1,11 @@
 use super::arch::{Connect4, SlabType, StairShape, VerticalHalf, WallSide};
 use super::dye::DyeColor;
 use super::props::{
-    Axis, BedPart, ChestType, DoorHalf, DoorHinge, HorizontalFacing, PlantHalf, TorchMount,
+    Axis, BedPart, ChestType, DoorHalf, DoorHinge, DripstoneThickness, HorizontalFacing, PlantHalf,
+    TorchMount, VerticalDirection,
 };
 use super::survival::Facing6;
 use super::types::BlockId;
-use super::wood::WoodSpecies;
 
 /// Validated block state pairing a `BlockId` with its exact property payload.
 ///
@@ -48,6 +48,7 @@ pub(super) enum BlockProps {
     Composter(u8),
     OakSign(u8, bool),
     OakWallSign(HorizontalFacing, bool),
+    PointedDripstone(VerticalDirection, DripstoneThickness, bool),
 }
 
 impl BlockState {
@@ -114,32 +115,14 @@ impl BlockState {
                 block,
                 props: BlockProps::Aged16(0),
             },
+            BlockId::PointedDripstone => {
+                Self::pointed_dripstone(VerticalDirection::Up, DripstoneThickness::Tip, false)
+            }
             _ => Self {
                 block,
                 props: BlockProps::None,
             },
         }
-    }
-
-    pub const fn oak_log(axis: Axis) -> Self {
-        Self::wood_log(WoodSpecies::Oak, axis)
-    }
-
-    pub const fn wood_log(species: WoodSpecies, axis: Axis) -> Self {
-        Self {
-            block: species.log_block(),
-            props: BlockProps::Axis(axis),
-        }
-    }
-
-    pub const fn log(block: BlockId, axis: Axis) -> Option<Self> {
-        if !block.is_log() {
-            return None;
-        }
-        Some(Self {
-            block,
-            props: BlockProps::Axis(axis),
-        })
     }
 
     pub const fn basalt(axis: Axis) -> Self {
@@ -161,30 +144,6 @@ impl BlockState {
             block: BlockId::Chest,
             props: BlockProps::Chest(facing, chest_type, false),
         }
-    }
-
-    pub const fn leaves(distance: u8, persistent: bool) -> Option<Self> {
-        Self::wood_leaves(WoodSpecies::Oak, distance, persistent)
-    }
-
-    pub const fn wood_leaves(species: WoodSpecies, distance: u8, persistent: bool) -> Option<Self> {
-        if distance < 1 || distance > 7 {
-            return None;
-        }
-        Some(Self {
-            block: species.leaves_block(),
-            props: BlockProps::Leaves(distance, persistent, false),
-        })
-    }
-
-    pub const fn leaves_of(block: BlockId, distance: u8, persistent: bool) -> Option<Self> {
-        if !block.is_leaves() || distance < 1 || distance > 7 {
-            return None;
-        }
-        Some(Self {
-            block,
-            props: BlockProps::Leaves(distance, persistent, false),
-        })
     }
 
     pub const fn water(level: u8) -> Option<Self> {

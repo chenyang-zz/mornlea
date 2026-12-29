@@ -411,6 +411,10 @@ impl<'a> AuthorityReadView<'a> {
     pub fn projectiles(&self) -> &'a [ProjectileRecord] {
         self.projectiles
     }
+    /// Immutable staged falling-block records; providers cannot bypass compare-and-replace.
+    pub fn falling_blocks(&self) -> &'a [FallingBlockRecord] {
+        self.falling_blocks
+    }
     /// Ordered hit intents retained until the damage settlement phase.
     pub fn damage_intents(&self) -> &'a [DamageIntent] {
         self.damage_intents

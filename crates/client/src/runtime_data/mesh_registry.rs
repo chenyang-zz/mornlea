@@ -202,6 +202,11 @@ const fn block_material(id: u16) -> [u16; 6] {
         BlockId::SoulSoil => [253; 6],
         BlockId::BlueIce => [254; 6],
         BlockId::Fire => [255; 6],
+        BlockId::RedSand => [445; 6],
+        BlockId::WhiteConcretePowder => [446; 6],
+        BlockId::WhiteConcrete => [447; 6],
+        BlockId::DragonEgg => [448; 6],
+        BlockId::PointedDripstone => [449; 6],
         _ => unreachable!(),
     }
 }

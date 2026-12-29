@@ -3,6 +3,7 @@ use super::*;
 #[derive(Default)]
 pub(super) struct EffectRehearsal {
     projectiles: Option<Vec<ProjectileRecord>>,
+    falling_blocks: Option<Vec<FallingBlockRecord>>,
     damage: usize,
     inventories: BTreeMap<ActorKey, InventoryRecord>,
     pub(super) drops: BTreeMap<ChunkKey, DropState>,
@@ -122,6 +123,12 @@ impl<'a> TickContext<'a> {
                     .projectiles
                     .get_or_insert_with(|| self.projectiles.clone());
                 apply_projectile(records, before.as_ref(), after.as_ref())
+            }
+            RuleEffect::FallingBlock { before, after } => {
+                let records = pending
+                    .falling_blocks
+                    .get_or_insert_with(|| self.falling_blocks.clone());
+                apply_falling_block(records, before.as_ref(), after.as_ref())
             }
             _ => Ok(()),
         }

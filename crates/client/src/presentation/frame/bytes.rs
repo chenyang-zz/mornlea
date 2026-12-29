@@ -56,7 +56,10 @@ pub(super) fn terrain_record_bytes(record: &TerrainRecord) -> usize {
 fn actor_identity_bytes(id: &ActorId) -> usize {
     1 + match id {
         ActorId::RemotePlayer(_) | ActorId::Companion(_) => 16,
-        ActorId::Hostile(_) | ActorId::Passive(_) | ActorId::Projectile(_) => 8,
+        ActorId::Hostile(_)
+        | ActorId::Passive(_)
+        | ActorId::Projectile(_)
+        | ActorId::FallingBlock(_) => 8,
         ActorId::Drop(_) => 4 + 8 + 1 + 4,
     }
 }
@@ -95,6 +98,7 @@ pub(super) fn actor_record_bytes(record: &ActorRecord) -> usize {
                         name.as_ref().map_or(0, |text| 1 + text.as_str().len())
                             + reset.map_or(0, |_| 1)
                     }
+                    ActorDetail::FallingBlock { .. } => 2,
                 }
             })
             .unwrap_or(0)

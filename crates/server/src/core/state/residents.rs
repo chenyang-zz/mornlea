@@ -14,6 +14,7 @@ pub struct ResidentTickState {
     pub inventories: BTreeMap<ActorKey, InventoryRecord>,
     pub mining: BTreeMap<ActorKey, MiningProgress>,
     pub projectiles: Vec<ProjectileRecord>,
+    pub falling_blocks: Vec<FallingBlockRecord>,
     pub environment: Option<EnvironmentState>,
     pub sleep_record: Option<SleepState>,
     pub sleeping: BTreeSet<SessionKey>,
@@ -201,6 +202,7 @@ impl AuthorityState {
             viewers: &self.views,
             drops: &self.residents.drops,
             projectiles: &self.residents.projectiles,
+            falling_blocks: &self.residents.falling_blocks,
             damage_intents: &[],
             metadata: &self.metadata,
             observation_trace: None,
@@ -245,5 +247,15 @@ impl AuthorityState {
     /// the context drops, so no borrowed schedule ever outlives the tick.
     pub fn fluid_schedule_mut(&mut self) -> &mut FluidSchedule {
         &mut self.fluid_schedule
+    }
+
+    /// Carried gravity block schedule for inspection and seeding.
+    pub fn gravity_schedule(&self) -> &GravitySchedule {
+        &self.gravity_schedule
+    }
+
+    /// Exclusive carried gravity block schedule swapped out by the reducer.
+    pub fn gravity_schedule_mut(&mut self) -> &mut GravitySchedule {
+        &mut self.gravity_schedule
     }
 }

@@ -66,6 +66,8 @@ use std::cell::RefCell;
 
 mod arch;
 pub(crate) use arch::recompute_arch_state;
+mod gravity;
+pub(crate) use gravity::falling_block_drop_item;
 mod support;
 mod survival;
 use support::{
@@ -198,7 +200,7 @@ fn item_placement(item: u16) -> Option<ItemPlacement> {
         ITEM_BASALT => Some(ItemPlacement::Fixed(BASALT)),
         ITEM_SOUL_SOIL => Some(ItemPlacement::Fixed(SOUL_SOIL)),
         ITEM_BLUE_ICE => Some(ItemPlacement::Fixed(BLUE_ICE)),
-        _ => None,
+        other => gravity::gravity_item_placement(other).map(ItemPlacement::Fixed),
     }
 }
 
@@ -242,6 +244,9 @@ pub(crate) fn block_drop(block: u16) -> BlockDrop {
     }
     if let Some(found) = survival::block_drop(id) {
         return found;
+    }
+    if let Some(drop) = gravity::gravity_block_drop(id) {
+        return drop;
     }
     match id {
         BlockId::Stone => BlockDrop::Standard(ITEM_COBBLESTONE),

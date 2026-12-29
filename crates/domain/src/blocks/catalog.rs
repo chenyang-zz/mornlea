@@ -163,6 +163,11 @@ impl BlockId {
             Self::Composter => "composter",
             Self::OakSign => "oak_sign",
             Self::OakWallSign => "oak_wall_sign",
+            Self::RedSand => "red_sand",
+            Self::WhiteConcretePowder => "white_concrete_powder",
+            Self::WhiteConcrete => "white_concrete",
+            Self::DragonEgg => "dragon_egg",
+            Self::PointedDripstone => "pointed_dripstone",
         }
     }
 
@@ -227,6 +232,9 @@ impl BlockId {
         if let Some(keys) = super::survival_table::survival_property_keys(self) {
             return keys;
         }
+        if let Some(keys) = super::gravity::gravity_property_keys(self) {
+            return keys;
+        }
         match self {
             Self::OakLog
             | Self::BirchLog
@@ -272,6 +280,9 @@ impl BlockId {
             return count;
         }
         if let Some(count) = super::survival_table::survival_state_count(self) {
+            return count;
+        }
+        if let Some(count) = super::gravity::gravity_state_count(self) {
             return count;
         }
         match self {

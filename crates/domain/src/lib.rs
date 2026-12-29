@@ -38,9 +38,9 @@ pub use biomes::{
     quart_cell_index, registered_biome, uniform_biome_column,
 };
 pub use blocks::{
-    Axis, BedPart, BlockId, BlockState, ChestType, Connect4, DoorHalf, DoorHinge, DyeColor,
-    Facing6, HorizontalFacing, PlantHalf, PropertyKey, PropertyValue, SlabType, StairShape,
-    TorchMount, VerticalHalf, WallSide, WoodSpecies,
+    Axis, BedPart, BlockId, BlockState, ChestType, Connect4, DoorHalf, DoorHinge,
+    DripstoneThickness, DyeColor, Facing6, HorizontalFacing, PlantHalf, PropertyKey, PropertyValue,
+    SlabType, StairShape, TorchMount, VerticalDirection, VerticalHalf, WallSide, WoodSpecies,
 };
 pub use dimension::{
     BedRule, BedRuleTest, Dimension, DimensionFacts, DimensionHeight, FogType, SkyLight, Skybox,
@@ -51,15 +51,19 @@ pub use event::{
     CombatHit, CombatTarget, CommandRejection, CompanionDespawn, CompanionSpawn,
     CompanionSpawnParts, CompanionSpeaker, CompanionState, CompanionStateParts, CompanionStates,
     CompanionStatesParts, ContainerClosed, CraftingSize, CraftingState, CraftingStateParts, Event,
-    EventRecipient, ForgetChunks, ForgetChunksParts, FurnaceState, FurnaceStateParts,
-    HostileDespawn, HostileDespawnParts, HostileKind, HostileSpawn, HostileSpawnParts,
-    HostileSpawnRecord, HostileSpawnRecordParts, HostileState, HostileStateParts,
-    HostileStateRecord, HostileStateRecordParts, InventoryState, InventoryStateParts, ItemDrop,
-    ItemDropParts, ItemDropRemoves, ItemDropRemovesParts, ItemDropUpserts, ItemDropUpsertsParts,
-    LocomotionState, LocomotionStateParts, MAX_NO_JUMP_DELAY, MAX_RESIDENT_PROJECTILES,
-    MAX_SPRINT_TRIGGER, MiningState, MiningStateParts, MotionState, MotionStateParts,
-    PassiveDespawn, PassiveDespawnParts, PassiveDespawnReason, PassiveDespawnRecord, PassiveKind,
-    PassiveSpawn, PassiveSpawnParts, PassiveSpawnRecord, PassiveSpawnRecordParts, PassiveState,
+    EventRecipient, FALLING_BLOCK_BATCH_CAP, FallingBlockDespawn, FallingBlockDespawnParts,
+    FallingBlockSpawn, FallingBlockSpawnParts, FallingBlockSpawnRecord,
+    FallingBlockSpawnRecordParts, FallingBlockState, FallingBlockStateParts,
+    FallingBlockStateRecord, FallingBlockStateRecordParts, ForgetChunks, ForgetChunksParts,
+    FurnaceState, FurnaceStateParts, HostileDespawn, HostileDespawnParts, HostileKind,
+    HostileSpawn, HostileSpawnParts, HostileSpawnRecord, HostileSpawnRecordParts, HostileState,
+    HostileStateParts, HostileStateRecord, HostileStateRecordParts, InventoryState,
+    InventoryStateParts, ItemDrop, ItemDropParts, ItemDropRemoves, ItemDropRemovesParts,
+    ItemDropUpserts, ItemDropUpsertsParts, LocomotionState, LocomotionStateParts,
+    MAX_NO_JUMP_DELAY, MAX_RESIDENT_FALLING_BLOCKS, MAX_RESIDENT_PROJECTILES, MAX_SPRINT_TRIGGER,
+    MiningState, MiningStateParts, MotionState, MotionStateParts, PassiveDespawn,
+    PassiveDespawnParts, PassiveDespawnReason, PassiveDespawnRecord, PassiveKind, PassiveSpawn,
+    PassiveSpawnParts, PassiveSpawnRecord, PassiveSpawnRecordParts, PassiveState,
     PassiveStateParts, PassiveStateRecord, PassiveStateRecordParts, PlacementSuccess, PlayerPose,
     PlayerState, PlayerStateParts, ProjectileDespawn, ProjectileDespawnParts, ProjectileKind,
     ProjectileSpawn, ProjectileSpawnParts, ProjectileSpawnRecord, ProjectileSpawnRecordParts,
@@ -70,8 +74,8 @@ pub use event::{
     WorldState, WorldStateParts, day_arc_ticks, effective_day_phase, year_phase_from_season,
 };
 pub use identity::{
-    CompanionId, DomainError, HostileId, Identities, PassiveId, PlayerId, ProjectileId,
-    ReplayIdentity,
+    CompanionId, DomainError, FallingBlockId, HostileId, Identities, PassiveId, PlayerId,
+    ProjectileId, ReplayIdentity,
 };
 pub use input::{
     CHEST_MENU_SLOTS, ChatIntent, Command, CommandEnvelope, CommandEnvelopeParts,

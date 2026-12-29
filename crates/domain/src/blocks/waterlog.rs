@@ -12,6 +12,13 @@ use super::wood::WoodSpecies;
 
 pub const WATERLOGGED_FIRST: u16 = 619;
 pub const WATERLOGGED_END: u16 = 1015;
+
+pub const fn is_waterlogged_state_id(id: u16) -> bool {
+    match super::table::state_of(id) {
+        Some(state) => state.is_waterlogged(),
+        None => false,
+    }
+}
 pub(super) const CHEST_WATERLOGGED_BASE: u16 = 619;
 pub(super) const LEAVES_WATERLOGGED_BASE: u16 = 631;
 pub(super) const OAK_STAIRS_WATERLOGGED_BASE: u16 = 701;
@@ -42,6 +49,7 @@ impl BlockId {
                     | Self::Campfire
                     | Self::OakSign
                     | Self::OakWallSign
+                    | Self::PointedDripstone
             )
     }
 }
@@ -60,7 +68,8 @@ impl BlockState {
             | BlockProps::Lantern(_, waterlogged)
             | BlockProps::Campfire(_, _, _, waterlogged)
             | BlockProps::OakSign(_, waterlogged)
-            | BlockProps::OakWallSign(_, waterlogged) => Some(waterlogged),
+            | BlockProps::OakWallSign(_, waterlogged)
+            | BlockProps::PointedDripstone(_, _, waterlogged) => Some(waterlogged),
             _ => None,
         }
     }
@@ -98,6 +107,9 @@ impl BlockState {
             }
             BlockProps::OakSign(rotation, _) => BlockProps::OakSign(rotation, waterlogged),
             BlockProps::OakWallSign(facing, _) => BlockProps::OakWallSign(facing, waterlogged),
+            BlockProps::PointedDripstone(direction, thickness, _) => {
+                BlockProps::PointedDripstone(direction, thickness, waterlogged)
+            }
             _ => return None,
         };
         Some(Self {
@@ -169,6 +181,10 @@ pub(super) const fn encode_waterlogged_state(state: BlockState) -> u16 {
         BlockId::CobblestoneWall => COBBLESTONE_WALL_WATERLOGGED_BASE + wall_offset(state),
         BlockId::GlassPane => GLASS_PANE_WATERLOGGED_BASE + state.connect4_mask_unchecked() as u16,
         BlockId::IronBars => IRON_BARS_WATERLOGGED_BASE + state.connect4_mask_unchecked() as u16,
+        BlockId::PointedDripstone => {
+            super::POINTED_DRIPSTONE_WATERLOGGED_FIRST
+                + super::gravity::pointed_dripstone_offset(state)
+        }
         _ => unreachable!(),
     }
 }

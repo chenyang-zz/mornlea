@@ -12,12 +12,14 @@ use ::client::presentation::frame::{
 };
 use ::client::presentation::{BoundedText, MovementIntent, Pose, TextKind};
 use domain::items::{
-    ITEM_ARROW, ITEM_BIRCH_LOG, ITEM_CACTUS, ITEM_FEATHER, ITEM_FLINT, ITEM_IRON_INGOT, ITEM_MELON,
-    ITEM_MELON_SLICE, ITEM_PUMPKIN, ITEM_SPRUCE_LOG, ITEM_STONE, ItemStack,
+    ITEM_ANVIL, ITEM_ARROW, ITEM_BIRCH_LOG, ITEM_CACTUS, ITEM_CHIPPED_ANVIL, ITEM_DAMAGED_ANVIL,
+    ITEM_DRAGON_EGG, ITEM_FEATHER, ITEM_FLINT, ITEM_IRON_INGOT, ITEM_MELON, ITEM_MELON_SLICE,
+    ITEM_POINTED_DRIPSTONE, ITEM_PUMPKIN, ITEM_RED_SAND, ITEM_SPRUCE_LOG, ITEM_STONE,
+    ITEM_WHITE_CONCRETE, ITEM_WHITE_CONCRETE_POWDER, ItemStack,
 };
 use domain::{
-    ChunkPos, CompanionId, Dimension, DropId, HostileId, MiningState, PassiveId, PlayerId,
-    ProjectileId,
+    ChunkPos, CompanionId, Dimension, DropId, FallingBlockId, HostileId, MiningState, PassiveId,
+    PlayerId, ProjectileId,
 };
 use protocol::{
     HOSTILE_KIND_BONE_THROWER, HOSTILE_KIND_NIGHTWALKER, PASSIVE_KIND_CHICKEN, PASSIVE_KIND_COW,
@@ -30,6 +32,7 @@ use super::drops::{
     DROP_BASE_HEIGHT, DROP_BOB_AMPLITUDE, DROP_BOB_SPEED, DROP_SPIN_SPEED, DropPoolState,
     drop_phase_offset, item_fallback_color,
 };
+use super::falling_blocks::{FallingBlockPoolState, MAX_FALLING_BLOCKS, falling_block_visual_spec};
 use super::interpolate::{HIT_FLASH_DURATION, SlotPool, SmoothPose};
 use super::mobs::{HostileArchetype, MobPoolState, PassiveArchetype};
 use super::name_tags::{
@@ -921,4 +924,228 @@ fn living_target_ray_filters_by_kind_range_occlusion_dimension_and_health() {
     assert!(s.has_living_target_along_ray(eye, dir, MELEE_REACH));
     s.viewer_dimension = Some(1);
     assert!(!s.has_living_target_along_ray(eye, dir, MELEE_REACH));
+}
+
+fn falling_block_record(
+    id: u64,
+    op: FamilyOperation,
+    pos: Option<[f64; 3]>,
+    vel: Option<[f64; 3]>,
+    block_state: Option<u16>,
+) -> ActorRecord {
+    ActorRecord::try_new(
+        header(op),
+        ActorKind::FallingBlock,
+        ActorId::FallingBlock(FallingBlockId::try_new(id).unwrap()),
+        ActorDimension::Known(Dimension::new(0).unwrap()),
+        pos,
+        None,
+        None,
+        vel,
+        block_state.map(|state| ActorDetail::FallingBlock { block_state: state }),
+    )
+    .unwrap()
+}
+
+#[test]
+fn falling_block_visual_spec_sizes_cubes_anvils_dragon_egg_and_dripstone_thicknesses() {
+    use domain::blocks::{
+        BlockId, BlockState, DRAGON_EGG, DripstoneThickness, HorizontalFacing, RED_SAND,
+        VerticalDirection, WHITE_CONCRETE_POWDER,
+    };
+
+    let red_sand_spec = falling_block_visual_spec(RED_SAND);
+    assert_eq!(red_sand_spec.box_size, [0.98, 0.98, 0.98]);
+    assert_eq!(red_sand_spec.center_offset, [0.0, 0.49, 0.0]);
+    let powder_spec = falling_block_visual_spec(WHITE_CONCRETE_POWDER);
+    assert_ne!(red_sand_spec.fallback_rgb, powder_spec.fallback_rgb);
+
+    let anvil_ns = BlockState::anvil(BlockId::Anvil, HorizontalFacing::North)
+        .unwrap()
+        .id();
+    let anvil_ew = BlockState::anvil(BlockId::DamagedAnvil, HorizontalFacing::East)
+        .unwrap()
+        .id();
+    assert_eq!(
+        falling_block_visual_spec(anvil_ns).box_size,
+        [0.98, 0.98, 0.75]
+    );
+    assert_eq!(
+        falling_block_visual_spec(anvil_ew).box_size,
+        [0.75, 0.98, 0.98]
+    );
+
+    assert_eq!(
+        falling_block_visual_spec(DRAGON_EGG).box_size,
+        [0.86, 0.98, 0.86]
+    );
+
+    let tip_up =
+        BlockState::pointed_dripstone(VerticalDirection::Up, DripstoneThickness::Tip, false).id();
+    let tip_down =
+        BlockState::pointed_dripstone(VerticalDirection::Down, DripstoneThickness::Tip, false).id();
+    let frustum =
+        BlockState::pointed_dripstone(VerticalDirection::Down, DripstoneThickness::Frustum, false)
+            .id();
+    let middle =
+        BlockState::pointed_dripstone(VerticalDirection::Down, DripstoneThickness::Middle, false)
+            .id();
+    let base =
+        BlockState::pointed_dripstone(VerticalDirection::Down, DripstoneThickness::Base, false)
+            .id();
+    let w_tip = falling_block_visual_spec(tip_down).box_size[0];
+    let w_frustum = falling_block_visual_spec(frustum).box_size[0];
+    let w_middle = falling_block_visual_spec(middle).box_size[0];
+    let w_base = falling_block_visual_spec(base).box_size[0];
+    assert!(w_tip < w_frustum && w_frustum < w_middle && w_middle < w_base);
+    assert!(
+        falling_block_visual_spec(tip_down).center_offset[1]
+            > falling_block_visual_spec(tip_up).center_offset[1]
+    );
+
+    assert_ne!(
+        item_fallback_color(ITEM_RED_SAND),
+        item_fallback_color(ITEM_WHITE_CONCRETE_POWDER)
+    );
+    assert_ne!(
+        item_fallback_color(ITEM_WHITE_CONCRETE),
+        item_fallback_color(ITEM_ANVIL)
+    );
+    assert_ne!(
+        item_fallback_color(ITEM_CHIPPED_ANVIL),
+        item_fallback_color(ITEM_DAMAGED_ANVIL)
+    );
+    assert_ne!(
+        item_fallback_color(ITEM_DRAGON_EGG),
+        item_fallback_color(ITEM_POINTED_DRIPSTONE)
+    );
+}
+
+#[test]
+fn falling_block_pool_retains_state_interpolates_removes_and_enforces_capacity() {
+    use domain::blocks::ANVIL;
+
+    assert_eq!(MAX_FALLING_BLOCKS, domain::MAX_RESIDENT_FALLING_BLOCKS);
+    let mut pool = FallingBlockPoolState::default();
+    let id = FallingBlockId::try_new(11).unwrap();
+    pool.apply_record(&falling_block_record(
+        11,
+        FamilyOperation::Upsert,
+        Some([2.5, 70.0, -1.5]),
+        Some([0.0, -0.8, 0.0]),
+        Some(ANVIL),
+    ))
+    .unwrap();
+    assert_eq!(pool.active_count(), 1);
+    assert_eq!(pool.get(id).unwrap().1.block_state, ANVIL);
+
+    pool.apply_record(&falling_block_record(
+        11,
+        FamilyOperation::Upsert,
+        Some([2.5, 68.5, -1.5]),
+        Some([0.0, -1.6, 0.0]),
+        None,
+    ))
+    .unwrap();
+    pool.step(0.05);
+    let (_, after) = pool.get(id).unwrap();
+    assert_eq!(after.block_state, ANVIL);
+    assert!(after.pose.current_pos[1] < 70.0);
+
+    pool.apply_record(&falling_block_record(
+        11,
+        FamilyOperation::Remove,
+        None,
+        None,
+        None,
+    ))
+    .unwrap();
+    assert_eq!(pool.active_count(), 0);
+
+    let mut state = EntityPresentationState::default();
+    let records: Vec<ActorRecord> = (1..=(MAX_FALLING_BLOCKS as u64))
+        .map(|i| {
+            falling_block_record(
+                i,
+                FamilyOperation::Upsert,
+                Some([i as f64, 70.0, 0.0]),
+                Some([0.0, -0.5, 0.0]),
+                Some(ANVIL),
+            )
+        })
+        .collect();
+    state.apply_actor_records(&records).unwrap();
+    assert_eq!(state.falling_blocks.active_count(), MAX_FALLING_BLOCKS);
+    assert!(
+        state
+            .apply_actor_records(&[falling_block_record(
+                (MAX_FALLING_BLOCKS as u64) + 1,
+                FamilyOperation::Upsert,
+                Some([0.0, 70.0, 0.0]),
+                Some([0.0, -0.5, 0.0]),
+                Some(ANVIL),
+            )])
+            .is_err()
+    );
+}
+
+#[test]
+fn falling_block_pool_converts_per_tick_wire_velocity_to_units_per_second() {
+    use domain::blocks::SAND;
+
+    let mut pool = FallingBlockPoolState::default();
+    let id = FallingBlockId::try_new(42).unwrap();
+
+    pool.apply_record(&falling_block_record(
+        42,
+        FamilyOperation::Upsert,
+        Some([2.5, 70.0, -1.5]),
+        Some([0.0, -0.5, 0.0]),
+        Some(SAND),
+    ))
+    .unwrap();
+    let (_, spawned) = pool.get(id).unwrap();
+    assert_eq!(spawned.pose.velocity, [0.0, -10.0, 0.0]);
+
+    pool.step(0.05);
+    let (_, after_spawn_step) = pool.get(id).unwrap();
+    assert!(
+        (after_spawn_step.pose.target_pos[1] - 69.5).abs() < 1e-5,
+        "expected target_pos[1] extrapolated by -0.5 blocks in 0.05s, got {}",
+        after_spawn_step.pose.target_pos[1]
+    );
+
+    pool.apply_record(&falling_block_record(
+        42,
+        FamilyOperation::Upsert,
+        Some([2.5, 69.5, -1.5]),
+        Some([0.0, -0.8, 0.0]),
+        None,
+    ))
+    .unwrap();
+    let (_, updated) = pool.get(id).unwrap();
+    assert_eq!(updated.pose.velocity, [0.0, -16.0, 0.0]);
+
+    pool.step(0.05);
+    let (_, after_update_step) = pool.get(id).unwrap();
+    assert!(
+        (after_update_step.pose.target_pos[1] - 68.7).abs() < 1e-5,
+        "expected target_pos[1] extrapolated by -0.8 blocks in 0.05s, got {}",
+        after_update_step.pose.target_pos[1]
+    );
+
+    pool.apply_record(&falling_block_record(
+        42,
+        FamilyOperation::Upsert,
+        Some([2.5, 68.7, -1.5]),
+        Some([0.0, 1e38, 0.0]),
+        None,
+    ))
+    .unwrap();
+    let (_, fallback) = pool.get(id).unwrap();
+    assert!(
+        (fallback.pose.velocity[1] + 16.0).abs() < 1e-4,
+        "overflowing wire velocity must fall back to position delta * 20 Hz, got {:?}",
+        fallback.pose.velocity
+    );
 }

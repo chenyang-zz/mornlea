@@ -258,6 +258,92 @@ pub(super) fn emit_projectiles(
     }
 }
 
+pub(super) fn emit_falling_blocks(
+    view_list: &mut [SessionView],
+    observers: &[Observer],
+    visibilities: &[Visibility],
+    falling_blocks: &[FallingBlockRecord],
+    tick: u64,
+    events: &mut Vec<RoutedEvent>,
+) {
+    for ((observer, view), visibility) in
+        observers.iter().zip(view_list.iter_mut()).zip(visibilities)
+    {
+        let despawns: Vec<FallingBlockId> = view
+            .visible_falling_blocks
+            .difference(&visibility.falling_blocks)
+            .copied()
+            .collect();
+        for group in despawns.chunks(FALLING_BLOCK_BATCH_CAP) {
+            if let Ok(batch) = FallingBlockDespawn::try_new(FallingBlockDespawnParts {
+                server_tick: tick,
+                ids: group.to_vec().into_boxed_slice(),
+            }) {
+                events.push(RoutedEvent::new(
+                    EventRecipient::Session(observer.session.get()),
+                    Event::FallingBlockDespawn(batch),
+                ));
+            }
+        }
+        let mut spawns = Vec::new();
+        for record in falling_blocks {
+            if !visibility.falling_blocks.contains(&record.id)
+                || view.visible_falling_blocks.contains(&record.id)
+            {
+                continue;
+            }
+            if let Ok(spawn_record) =
+                FallingBlockSpawnRecord::try_new(FallingBlockSpawnRecordParts {
+                    id: record.id,
+                    block_state: record.block_state,
+                    dimension: record.dimension,
+                    position: record.position,
+                    velocity: record.velocity,
+                })
+            {
+                spawns.push(spawn_record);
+            }
+        }
+        spawns.sort_by_key(|record| record.id());
+        for group in spawns.chunks(FALLING_BLOCK_BATCH_CAP) {
+            if let Ok(batch) = FallingBlockSpawn::try_new(FallingBlockSpawnParts {
+                server_tick: tick,
+                spawns: group.to_vec().into_boxed_slice(),
+            }) {
+                events.push(RoutedEvent::new(
+                    EventRecipient::Session(observer.session.get()),
+                    Event::FallingBlockSpawn(batch),
+                ));
+            }
+        }
+        let mut states = Vec::new();
+        for record in falling_blocks {
+            if !view.visible_falling_blocks.contains(&record.id)
+                || !visibility.falling_blocks.contains(&record.id)
+            {
+                continue;
+            }
+            states.push(FallingBlockStateRecord::new(FallingBlockStateRecordParts {
+                id: record.id,
+                position: record.position,
+                velocity: record.velocity,
+            }));
+        }
+        states.sort_by_key(|record| record.id());
+        for group in states.chunks(FALLING_BLOCK_BATCH_CAP) {
+            if let Ok(batch) = FallingBlockState::try_new(FallingBlockStateParts {
+                server_tick: tick,
+                states: group.to_vec().into_boxed_slice(),
+            }) {
+                events.push(RoutedEvent::new(
+                    EventRecipient::Session(observer.session.get()),
+                    Event::FallingBlockState(batch),
+                ));
+            }
+        }
+    }
+}
+
 pub(super) fn emit_drops(
     view_list: &mut [SessionView],
     observers: &[Observer],

@@ -168,12 +168,19 @@ pub(crate) fn block_tint_rgb(material: u16) -> [f32; 3] {
         Some(BlockId::Glowstone) => [0.94, 0.82, 0.46],
         Some(BlockId::Lantern) => [0.92, 0.74, 0.36],
         Some(BlockId::Campfire) => [0.78, 0.44, 0.18],
-        Some(BlockId::Anvil | BlockId::ChippedAnvil | BlockId::DamagedAnvil) => [0.34, 0.35, 0.38],
+        Some(BlockId::Anvil) => [0.34, 0.35, 0.38],
+        Some(BlockId::ChippedAnvil) => [0.32, 0.33, 0.36],
+        Some(BlockId::DamagedAnvil) => [0.30, 0.31, 0.34],
         Some(BlockId::EnchantingTable) => [0.42, 0.18, 0.28],
         Some(BlockId::Bookshelf) => [0.66, 0.50, 0.32],
         Some(BlockId::Barrel) => [0.62, 0.46, 0.28],
         Some(BlockId::Composter) => [0.58, 0.42, 0.24],
         Some(BlockId::OakSign | BlockId::OakWallSign) => [0.72, 0.56, 0.34],
+        Some(BlockId::RedSand) => [0.79, 0.42, 0.20],
+        Some(BlockId::WhiteConcretePowder) => [0.89, 0.90, 0.91],
+        Some(BlockId::WhiteConcrete) => [0.83, 0.85, 0.86],
+        Some(BlockId::DragonEgg) => [0.16, 0.10, 0.22],
+        Some(BlockId::PointedDripstone) => [0.54, 0.44, 0.35],
         Some(_) | None => {
             let hash = u32::from(material)
                 .wrapping_mul(2_654_435_761)

@@ -1,7 +1,8 @@
 mod scan;
 
 use crate::native::contracts::collision::{
-    COLLISION_EPSILON, CollisionBox, CollisionError, CollisionWorld, PLAYER_HEIGHT, PLAYER_WIDTH,
+    COLLISION_EPSILON, CollisionBox, CollisionError, CollisionResult, CollisionWorld,
+    PLAYER_HEIGHT, PLAYER_WIDTH,
 };
 use scan::{
     InlineColliders, TaggedBox, box_collides, collect_colliders, collect_step_heights,
@@ -28,8 +29,8 @@ pub(crate) struct FinalResult {
 }
 
 #[inline]
-fn player_box(position: [f64; 3], height: f64) -> CollisionBox {
-    let half_width = PLAYER_WIDTH / 2.0;
+fn centered_box(position: [f64; 3], width: f64, height: f64) -> CollisionBox {
+    let half_width = width / 2.0;
     CollisionBox::new(
         [
             position[0] - half_width,
@@ -192,6 +193,7 @@ struct NarrowInput {
     on_ground: bool,
     used_step: bool,
     step_hit_ceiling: bool,
+    width: f64,
     height: f64,
 }
 
@@ -209,6 +211,7 @@ fn narrow_position<W: CollisionWorld>(
         on_ground,
         used_step,
         step_hit_ceiling,
+        width,
         height,
     } = input;
     let mut cur_pos = [0.0f64; 3];
@@ -262,10 +265,10 @@ fn narrow_position<W: CollisionWorld>(
                 if !overshot {
                     nearest
                 } else {
-                    let cur_box = player_box(cur_pos, height);
+                    let cur_box = centered_box(cur_pos, width, height);
                     let mut next_pos = cur_pos;
                     next_pos[axis] = f64::from(nearest);
-                    let next_box = player_box(next_pos, height);
+                    let next_box = centered_box(next_pos, width, height);
                     let p = (axis + 1) % 3;
                     let q = (axis + 2) % 3;
                     let mut min = [0.0f64; 3];
@@ -346,7 +349,7 @@ pub(crate) fn resolve_move_world_with_height<W: CollisionWorld>(
 
     let pos_f64 = position.map(f64::from);
     let movement = displacement.map(f64::from);
-    let entity_box = player_box(pos_f64, height);
+    let entity_box = centered_box(pos_f64, PLAYER_WIDTH, height);
     let mut colliders = InlineColliders::new();
     let mut scanned =
         collect_colliders(world, entity_box.expand_towards(movement), &mut colliders)?;
@@ -414,6 +417,7 @@ pub(crate) fn resolve_move_world_with_height<W: CollisionWorld>(
             on_ground,
             used_step,
             step_hit_ceiling,
+            width: PLAYER_WIDTH,
             height,
         },
     )
@@ -425,6 +429,65 @@ pub(crate) fn resolve_move_world_with_height<W: CollisionWorld>(
         on_ground,
         used_step,
         hit_unknown: final_unknown,
+    })
+}
+
+pub(crate) fn resolve_box_move_world<W: CollisionWorld>(
+    world: &mut W,
+    position: [f32; 3],
+    displacement: [f32; 3],
+    width: f64,
+    height: f64,
+) -> Result<CollisionResult, CollisionError<W::Error>> {
+    if !width.is_finite()
+        || width <= 0.0
+        || !height.is_finite()
+        || height <= 0.0
+        || !position.into_iter().chain(displacement).all(f32::is_finite)
+    {
+        return Err(CollisionError::InvalidInput);
+    }
+    if displacement == [0.0, 0.0, 0.0] {
+        return Ok(CollisionResult {
+            position,
+            clipped: [false; 3],
+            on_ground: false,
+            used_step: false,
+            hit_unknown: false,
+        });
+    }
+
+    let pos_f64 = position.map(f64::from);
+    let movement = displacement.map(f64::from);
+    let entity_box = centered_box(pos_f64, width, height);
+    let mut colliders = InlineColliders::new();
+    let scanned = collect_colliders(world, entity_box.expand_towards(movement), &mut colliders)?;
+    let ordinary = resolve_axes(entity_box, movement, colliders.as_slice());
+    let on_ground = movement[1] < 0.0 && ordinary.clipped[1];
+    let final_position = narrow_position(
+        world,
+        colliders.as_slice(),
+        NarrowInput {
+            scanned,
+            origin: position,
+            resolved: ordinary.resolved,
+            requested: movement,
+            clipped: ordinary.clipped,
+            on_ground,
+            used_step: false,
+            step_hit_ceiling: false,
+            width,
+            height,
+        },
+    )
+    .map_err(|()| CollisionError::InvalidInput)?;
+
+    Ok(CollisionResult {
+        position: final_position,
+        clipped: ordinary.clipped,
+        on_ground,
+        used_step: false,
+        hit_unknown: ordinary.hit_unknown,
     })
 }
 

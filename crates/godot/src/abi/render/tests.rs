@@ -1,7 +1,8 @@
-use super::world_view;
+use super::{actor_detail, actor_id, world_view};
 use crate::abi::boundary::BoundaryValue;
+use ::client::presentation::frame::{ActorDetail, ActorId};
 use ::client::presentation::{EnvironmentView, WorldUiView};
-use domain::{Dimension, Season, Weather, WorldState, WorldStateParts};
+use domain::{Dimension, FallingBlockId, Season, Weather, WorldState, WorldStateParts};
 
 fn environment(dimension: Dimension) -> WorldUiView {
     let world = WorldState::try_new(WorldStateParts {
@@ -14,6 +15,26 @@ fn environment(dimension: Dimension) -> WorldUiView {
     })
     .expect("world state");
     WorldUiView::Environment(EnvironmentView::new(dimension, world))
+}
+
+#[test]
+fn falling_block_actor_id_and_detail_render_tagged_boundary_values() {
+    let id = FallingBlockId::try_new(42).expect("falling block id");
+    let rendered_id = actor_id(&ActorId::FallingBlock(id));
+    assert_eq!(
+        rendered_id,
+        BoundaryValue::tagged("FallingBlock", BoundaryValue::Text("42".to_owned()))
+    );
+
+    let rendered_detail = actor_detail(&ActorDetail::FallingBlock {
+        block_state: domain::blocks::ANVIL,
+    });
+    let (tag, fields) = rendered_detail.tag().expect("tagged falling block detail");
+    assert_eq!(tag, "FallingBlock");
+    assert_eq!(
+        fields.field("block_state"),
+        Some(&BoundaryValue::Int(i64::from(domain::blocks::ANVIL)))
+    );
 }
 
 #[test]

@@ -215,6 +215,19 @@ fn resolve_place_inner(
                 form,
             )? {
                 writes = survival_writes;
+            } else if let Some(placed) = gravity::resolve_gravity_placement(
+                view,
+                basis.dimension,
+                target,
+                target_observed,
+                form,
+                hit.face,
+                look,
+            )? {
+                if placement_overlaps_body(placed, target, basis.position, basis.body_height) {
+                    return Err(Refused(RejectReason::Occupied));
+                }
+                writes.push(placement_write(target_observed, placed)?);
             } else {
                 if placement_overlaps_body(form, target, basis.position, basis.body_height) {
                     return Err(Refused(RejectReason::Occupied));

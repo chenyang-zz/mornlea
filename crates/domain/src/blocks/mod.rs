@@ -4,14 +4,16 @@
 //! protocol compatibility. Extended legacy property combinations occupy `105..161`,
 //! multi-species wood and flora states occupy `161..286`, architectural
 //! component states occupy `286..619`, waterlogged states occupy `619..1015`,
-//! flowing lava plus magma/fire reaction blocks occupy `1015..1029`, and
-//! core survival block families occupy `1029..1283`.
+//! flowing lava plus magma/fire reaction blocks occupy `1015..1029`,
+//! core survival block families occupy `1029..1283`, and gravity blocks plus
+//! pointed dripstone (including waterlogged dripstone) occupy `1283..1307`.
 
 mod arch;
 mod arch_table;
 mod catalog;
 mod dye;
 mod encode;
+mod gravity;
 mod ops;
 mod props;
 mod state;
@@ -26,11 +28,11 @@ mod wood;
 
 pub use table::{ALL_STATES, all_states, block_id, state_id, state_of};
 pub use types::{
-    Axis, BedPart, BlockId, BlockState, ChestType, Connect4, DoorHalf, DoorHinge, DyeColor,
-    Facing6, HorizontalFacing, PlantHalf, PropertyKey, PropertyValue, SlabType, StairShape,
-    TorchMount, VerticalHalf, WallSide, WoodSpecies,
+    Axis, BedPart, BlockId, BlockState, ChestType, Connect4, DoorHalf, DoorHinge,
+    DripstoneThickness, DyeColor, Facing6, HorizontalFacing, PlantHalf, PropertyKey, PropertyValue,
+    SlabType, StairShape, TorchMount, VerticalDirection, VerticalHalf, WallSide, WoodSpecies,
 };
-pub use waterlog::{WATERLOGGED_END, WATERLOGGED_FIRST};
+pub use waterlog::{WATERLOGGED_END, WATERLOGGED_FIRST, is_waterlogged_state_id};
 
 pub const AIR: u16 = 0;
 pub const BARRIER: u16 = 1;
@@ -215,4 +217,11 @@ pub const BARREL: u16 = 1222;
 pub const COMPOSTER: u16 = 1234;
 pub const OAK_SIGN: u16 = 1243;
 pub const OAK_WALL_SIGN: u16 = 1275;
-pub const BLOCK_ID_MAX: u16 = 1283;
+pub const RED_SAND: u16 = 1283;
+pub const WHITE_CONCRETE_POWDER: u16 = 1284;
+pub const WHITE_CONCRETE: u16 = 1285;
+pub const DRAGON_EGG: u16 = 1286;
+pub const POINTED_DRIPSTONE: u16 = 1287;
+pub const POINTED_DRIPSTONE_WATERLOGGED_FIRST: u16 = 1297;
+pub const POINTED_DRIPSTONE_WATERLOGGED_END: u16 = 1307;
+pub const BLOCK_ID_MAX: u16 = 1307;

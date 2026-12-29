@@ -6,7 +6,7 @@ use super::types::{
     Axis, BedPart, BlockId, BlockState, ChestType, DoorHalf, DoorHinge, HorizontalFacing,
     PlantHalf, SlabType, TorchMount, WoodSpecies,
 };
-use super::waterlog::{WATERLOGGED_END, WATERLOGGED_FIRST};
+use super::waterlog::{WATERLOGGED_END, WATERLOGGED_FIRST, is_waterlogged_state_id};
 use super::{
     AIR, BARRIER, BASALT, BED_FOOT_SOUTH, BED_HEAD_SOUTH, BEDROCK, BIRCH_LEAVES, BIRCH_LOG,
     BIRCH_PLANKS, BIRCH_SAPLING, BLOCK_ID_MAX, BLUE_ICE, BRICK, BROWN_MUSHROOM, CACTUS,
@@ -15,7 +15,8 @@ use super::{
     DEEPSLATE_IRON_ORE, DEEPSLATE_LAPIS_ORE, DEEPSLATE_REDSTONE_ORE, DIAMOND_ORE, DIRT,
     DOOR_LOWER_SOUTH_CLOSED, DOOR_UPPER, FARMLAND_DRY, FERN, FIRE, FURNACE, GLASS, GOLD_ORE, GRASS,
     GRAVEL, IRON_BLOCK, IRON_ORE, LAPIS_ORE, LARGE_FERN_LOWER, LAVA_FALLING, LAVA_SOURCE, LEAVES,
-    LIGHT_BLOCK, MELON, MOSSY_COBBLESTONE, OAK_LOG, OAK_PLANKS, OBSIDIAN, POTATO_FIRST, PUMPKIN,
+    LIGHT_BLOCK, MELON, MOSSY_COBBLESTONE, OAK_LOG, OAK_PLANKS, OBSIDIAN, POINTED_DRIPSTONE,
+    POINTED_DRIPSTONE_WATERLOGGED_END, POINTED_DRIPSTONE_WATERLOGGED_FIRST, POTATO_FIRST, PUMPKIN,
     RED_MUSHROOM, REDSTONE_ORE, ROOF_TILE, SAND, SAPLING, SHORT_GRASS, SMOOTH_STONE, SNOW_BLOCK,
     SNOW_LAYER_1, SOUL_SOIL, STONE, STONE_BRICK, SUGAR_CANE, TALL_GRASS_LOWER, TORCH_STANDING,
     WATER_SOURCE, WHEAT_FIRST, WHITE_WOOL, WORKBENCH,
@@ -418,6 +419,7 @@ const fn build_all_states() -> [BlockState; BLOCK_ID_MAX as usize] {
     cursor += 1;
 
     cursor = super::survival_table::fill_survival_states(&mut table, cursor);
+    cursor = super::gravity::fill_gravity_states(&mut table, cursor);
 
     assert!(cursor == BLOCK_ID_MAX as usize);
     table
@@ -431,9 +433,19 @@ const _: () = {
     while id < ALL_STATES.len() {
         let state = ALL_STATES[id];
         assert!(state_id(state) as usize == id);
+        assert!(is_waterlogged_state_id(id as u16) == state.is_waterlogged());
         if id < WATERLOGGED_FIRST as usize {
             assert!(!state.is_waterlogged());
         } else if id < WATERLOGGED_END as usize {
+            assert!(state.is_waterlogged());
+            assert!(state.block().is_waterloggable());
+        } else if id >= POINTED_DRIPSTONE as usize
+            && id < POINTED_DRIPSTONE_WATERLOGGED_FIRST as usize
+        {
+            assert!(!state.is_waterlogged());
+        } else if id >= POINTED_DRIPSTONE_WATERLOGGED_FIRST as usize
+            && id < POINTED_DRIPSTONE_WATERLOGGED_END as usize
+        {
             assert!(state.is_waterlogged());
             assert!(state.block().is_waterloggable());
         }

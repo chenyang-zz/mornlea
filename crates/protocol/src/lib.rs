@@ -35,6 +35,7 @@ mod drop_selected_item;
 mod entity_id;
 mod equip_armor;
 mod error;
+mod falling_block;
 mod forget_chunks;
 mod frame;
 mod hostile;
@@ -114,6 +115,13 @@ pub use drop_selected_item::DropSelectedItem;
 pub use entity_id::{CompanionId, valid_companion_name, valid_display_name};
 pub use equip_armor::EquipArmor;
 pub use error::ProtocolError;
+pub use falling_block::{
+    FALLING_BLOCK_DESPAWN_MAX_WIRE_BYTES, FALLING_BLOCK_DESPAWN_WIRE_BYTES,
+    FALLING_BLOCK_ID_WIRE_BYTES, FALLING_BLOCK_SPAWN_MAX_WIRE_BYTES,
+    FALLING_BLOCK_SPAWN_WIRE_BYTES, FALLING_BLOCK_STATE_MAX_WIRE_BYTES,
+    FALLING_BLOCK_STATE_WIRE_BYTES, FallingBlockDespawn, FallingBlockId, FallingBlockSpawn,
+    FallingBlockSpawnRecord, FallingBlockState, FallingBlockStateRecord, MAX_FALLING_BLOCK_RECORDS,
+};
 pub use forget_chunks::{ForgetChunks, MAX_FORGET_CHUNKS};
 pub use frame::{
     FrameRef, MAX_FRAME_BYTES, read_frame, read_frame_ref, write_frame, write_frame_into,

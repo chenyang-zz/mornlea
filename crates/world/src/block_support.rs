@@ -179,7 +179,9 @@ pub const fn is_face_sturdy(block: u16, face: SupportFace, kind: SupportType) ->
         | BlockId::DamagedAnvil
         | BlockId::EnchantingTable
         | BlockId::OakSign
-        | BlockId::OakWallSign => false,
+        | BlockId::OakWallSign
+        | BlockId::DragonEgg
+        | BlockId::PointedDripstone => false,
         _ => true,
     }
 }

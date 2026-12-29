@@ -48,6 +48,12 @@ pub(super) enum QueuedPublicationMirror {
     ProjectileDespawn(
         CheckedPrefix<domain::ProjectileId, { protocol::MAX_PROJECTILE_RECORDS as usize }>,
     ),
+    FallingBlockSpawn(
+        CheckedPrefix<domain::FallingBlockId, { protocol::MAX_FALLING_BLOCK_RECORDS as usize }>,
+    ),
+    FallingBlockDespawn(
+        CheckedPrefix<domain::FallingBlockId, { protocol::MAX_FALLING_BLOCK_RECORDS as usize }>,
+    ),
     PassiveSpawn(CheckedPrefix<PassiveId, { protocol::MAX_PASSIVE_SPAWN_RECORDS as usize }>),
     PassiveDespawn(CheckedPrefix<PassiveId, { protocol::MAX_PASSIVE_RECORDS as usize }>),
     HostileSpawn(CheckedPrefix<HostileId, { protocol::HOSTILE_SPAWN_MAX_RECORDS as usize }>),
@@ -91,6 +97,12 @@ impl QueuedPublicationMirror {
                 CheckedPrefix::from_iter(value.spawns().iter().map(|record| record.id()))?,
             )),
             domain::Event::ProjectileDespawn(value) => Some(Self::ProjectileDespawn(
+                CheckedPrefix::from_iter(value.ids().iter().copied())?,
+            )),
+            domain::Event::FallingBlockSpawn(value) => Some(Self::FallingBlockSpawn(
+                CheckedPrefix::from_iter(value.spawns().iter().map(|record| record.id()))?,
+            )),
+            domain::Event::FallingBlockDespawn(value) => Some(Self::FallingBlockDespawn(
                 CheckedPrefix::from_iter(value.ids().iter().copied())?,
             )),
             domain::Event::PassiveSpawn(value) => Some(Self::PassiveSpawn(
@@ -363,6 +375,16 @@ impl AuthorityState {
             QueuedPublicationMirror::ProjectileDespawn(batch) => {
                 for id in batch.into_prefix() {
                     view.visible_projectiles.remove(&id);
+                }
+            }
+            QueuedPublicationMirror::FallingBlockSpawn(batch) => {
+                for id in batch.into_prefix() {
+                    view.visible_falling_blocks.insert(id);
+                }
+            }
+            QueuedPublicationMirror::FallingBlockDespawn(batch) => {
+                for id in batch.into_prefix() {
+                    view.visible_falling_blocks.remove(&id);
                 }
             }
             QueuedPublicationMirror::PassiveSpawn(batch) => {

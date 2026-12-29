@@ -1,10 +1,12 @@
 use super::*;
 use crate::ray_shapes::door_box;
 use domain::blocks::{
-    AIR, Axis, BASALT, BLOCK_ID_MAX, BLUE_ICE, BlockState, CACTUS, ChestType, DANDELION, DIRT,
-    DoorHalf, FARMLAND_DRY, FIRE, GLASS, GRASS, LAVA_FALLING, LAVA_LEVEL_7, LAVA_SOURCE, LEAVES,
-    MELON, OAK_PLANKS, OBSIDIAN, PUMPKIN, SAND, SHORT_GRASS, SOUL_SOIL, STONE, SUGAR_CANE,
-    SlabType, TORCH_STANDING, WATER_FALLING, WATER_SOURCE, WoodSpecies,
+    AIR, ANVIL, Axis, BASALT, BLOCK_ID_MAX, BLUE_ICE, BlockState, CACTUS, CHIPPED_ANVIL, ChestType,
+    DAMAGED_ANVIL, DANDELION, DIRT, DRAGON_EGG, DoorHalf, FARMLAND_DRY, FIRE, GLASS, GRASS,
+    LAVA_FALLING, LAVA_LEVEL_7, LAVA_SOURCE, LEAVES, MELON, OAK_PLANKS, OBSIDIAN,
+    POINTED_DRIPSTONE, PUMPKIN, RED_SAND, SAND, SHORT_GRASS, SOUL_SOIL, STONE, SUGAR_CANE,
+    SlabType, TORCH_STANDING, WATER_FALLING, WATER_SOURCE, WHITE_CONCRETE, WHITE_CONCRETE_POWDER,
+    WoodSpecies,
 };
 
 fn slab_covers_face(b: engine::native::contracts::raycast::RayBox, face: SupportFace) -> bool {
@@ -143,7 +145,9 @@ fn face_sturdiness_covers_all_registered_blocks_and_unregistered_sentinel() {
                         | BlockId::Anvil
                         | BlockId::ChippedAnvil
                         | BlockId::DamagedAnvil
-                        | BlockId::EnchantingTable,
+                        | BlockId::EnchantingTable
+                        | BlockId::DragonEgg
+                        | BlockId::PointedDripstone,
                     ) => false,
                     Some(_) => true,
                 };
@@ -178,6 +182,23 @@ fn face_sturdiness_covers_all_registered_blocks_and_unregistered_sentinel() {
     for face in SupportFace::ALL {
         assert!(is_face_sturdy(PUMPKIN, face, SupportType::Full));
         assert!(is_face_sturdy(MELON, face, SupportType::Full));
+        assert!(is_face_sturdy(RED_SAND, face, SupportType::Full));
+        assert!(is_face_sturdy(
+            WHITE_CONCRETE_POWDER,
+            face,
+            SupportType::Full
+        ));
+        assert!(is_face_sturdy(WHITE_CONCRETE, face, SupportType::Full));
+        for non_sturdy in [
+            ANVIL,
+            CHIPPED_ANVIL,
+            DAMAGED_ANVIL,
+            DRAGON_EGG,
+            POINTED_DRIPSTONE,
+        ] {
+            assert!(!is_face_sturdy(non_sturdy, face, SupportType::Full));
+            assert!(!is_face_sturdy(non_sturdy, face, SupportType::Center));
+        }
         assert!(!is_face_sturdy(CACTUS, face, SupportType::Center));
         assert!(!is_face_sturdy(SUGAR_CANE, face, SupportType::Center));
         for facing in HorizontalFacing::ALL {

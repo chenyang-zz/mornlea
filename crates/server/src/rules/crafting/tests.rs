@@ -463,3 +463,59 @@ fn arrow_crafts_from_flint_stick_feather_in_workbench_and_rejects_gravel_recipe(
     );
     assert!(match_grid_any(2, &legacy_gravel_arrow).is_none());
 }
+
+#[test]
+fn anvil_and_white_concrete_powder_recipes_craft_in_workbench() {
+    use domain::items::{ITEM_ANVIL, ITEM_GRAVEL, ITEM_SAND, ITEM_WHITE_CONCRETE_POWDER};
+
+    let anvil_grid = [
+        stack(ITEM_IRON_BLOCK, 1),
+        stack(ITEM_IRON_BLOCK, 1),
+        stack(ITEM_IRON_BLOCK, 1),
+        ItemStack::default(),
+        stack(ITEM_IRON_INGOT, 1),
+        ItemStack::default(),
+        stack(ITEM_IRON_INGOT, 1),
+        stack(ITEM_IRON_INGOT, 1),
+        stack(ITEM_IRON_INGOT, 1),
+    ];
+    assert!(match_grid_any(2, &anvil_grid).is_none());
+    let (consumed_anvil, out_anvil) =
+        consume_grid_any(3, &anvil_grid).expect("3 iron blocks + 4 iron ingots craft 1 anvil");
+    assert_eq!(out_anvil, stack(ITEM_ANVIL, 1));
+    assert_eq!(consumed_anvil, [ItemStack::default(); CRAFTING_GRID_SLOTS]);
+
+    let powder_canonical = [
+        stack(ITEM_BONE_MEAL, 1),
+        stack(ITEM_SAND, 1),
+        stack(ITEM_SAND, 1),
+        stack(ITEM_SAND, 1),
+        stack(ITEM_SAND, 1),
+        stack(ITEM_GRAVEL, 1),
+        stack(ITEM_GRAVEL, 1),
+        stack(ITEM_GRAVEL, 1),
+        stack(ITEM_GRAVEL, 1),
+    ];
+    assert!(match_grid_any(2, &powder_canonical).is_none());
+    let (consumed_powder, out_powder) =
+        consume_grid_any(3, &powder_canonical).expect("1 bone meal + 4 sand + 4 gravel");
+    assert_eq!(out_powder, stack(ITEM_WHITE_CONCRETE_POWDER, 8));
+    assert_eq!(consumed_powder, [ItemStack::default(); CRAFTING_GRID_SLOTS]);
+
+    let powder_reordered = [
+        stack(ITEM_GRAVEL, 2),
+        stack(ITEM_SAND, 1),
+        stack(ITEM_GRAVEL, 1),
+        stack(ITEM_SAND, 1),
+        stack(ITEM_BONE_MEAL, 1),
+        stack(ITEM_SAND, 1),
+        stack(ITEM_GRAVEL, 1),
+        stack(ITEM_SAND, 1),
+        stack(ITEM_GRAVEL, 1),
+    ];
+    let (consumed_reordered, out_reordered) = consume_grid_any(3, &powder_reordered)
+        .expect("shapeless concrete powder works in any order");
+    assert_eq!(out_reordered, stack(ITEM_WHITE_CONCRETE_POWDER, 8));
+    assert_eq!(consumed_reordered[0], stack(ITEM_GRAVEL, 1));
+    assert_eq!(consumed_reordered[4], ItemStack::default());
+}

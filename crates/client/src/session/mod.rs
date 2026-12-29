@@ -72,6 +72,7 @@ pub struct ActorConfirmed {
     hostiles: Vec<(domain::HostileId, Dimension)>,
     passives: Vec<(domain::PassiveId, Dimension)>,
     projectiles: Vec<(domain::ProjectileId, Dimension)>,
+    falling_blocks: Vec<(domain::FallingBlockId, Dimension)>,
     companions: Vec<(domain::CompanionId, Dimension)>,
     drops: Vec<domain::DropId>,
 }
@@ -95,6 +96,10 @@ impl ActorConfirmed {
 
     pub fn projectiles(&self) -> &[(domain::ProjectileId, Dimension)] {
         &self.projectiles
+    }
+
+    pub fn falling_blocks(&self) -> &[(domain::FallingBlockId, Dimension)] {
+        &self.falling_blocks
     }
 
     pub fn companions(&self) -> &[(domain::CompanionId, Dimension)] {
@@ -122,6 +127,11 @@ impl ActorConfirmed {
 
     pub fn with_projectile(mut self, id: domain::ProjectileId, dimension: Dimension) -> Self {
         self.projectiles.push((id, dimension));
+        self
+    }
+
+    pub fn with_falling_block(mut self, id: domain::FallingBlockId, dimension: Dimension) -> Self {
+        self.falling_blocks.push((id, dimension));
         self
     }
 

@@ -3,8 +3,8 @@
 pub use super::arch::{Connect4, SlabType, StairShape, VerticalHalf, WallSide};
 pub use super::dye::DyeColor;
 pub use super::props::{
-    Axis, BedPart, ChestType, DoorHalf, DoorHinge, HorizontalFacing, PlantHalf, PropertyKey,
-    PropertyValue, TorchMount,
+    Axis, BedPart, ChestType, DoorHalf, DoorHinge, DripstoneThickness, HorizontalFacing, PlantHalf,
+    PropertyKey, PropertyValue, TorchMount, VerticalDirection,
 };
 pub use super::state::BlockState;
 pub use super::survival::Facing6;
@@ -166,10 +166,15 @@ pub enum BlockId {
     Composter = 150,
     OakSign = 151,
     OakWallSign = 152,
+    RedSand = 153,
+    WhiteConcretePowder = 154,
+    WhiteConcrete = 155,
+    DragonEgg = 156,
+    PointedDripstone = 157,
 }
 
 impl BlockId {
-    pub const COUNT: usize = 153;
+    pub const COUNT: usize = 158;
 
     pub const ALL: [Self; Self::COUNT] = [
         Self::Air,
@@ -325,5 +330,10 @@ impl BlockId {
         Self::Composter,
         Self::OakSign,
         Self::OakWallSign,
+        Self::RedSand,
+        Self::WhiteConcretePowder,
+        Self::WhiteConcrete,
+        Self::DragonEgg,
+        Self::PointedDripstone,
     ];
 }

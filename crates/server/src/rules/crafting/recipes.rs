@@ -1,8 +1,8 @@
 use super::*;
 use domain::items::{
     ITEM_ACACIA_LOG, ITEM_ACACIA_PLANKS, ITEM_BIRCH_LOG, ITEM_BIRCH_PLANKS, ITEM_COBBLED_DEEPSLATE,
-    ITEM_JUNGLE_LOG, ITEM_JUNGLE_PLANKS, ITEM_MELON, ITEM_MELON_SLICE, ITEM_SPRUCE_LOG,
-    ITEM_SPRUCE_PLANKS, ITEM_WHITE_WOOL,
+    ITEM_GRAVEL, ITEM_JUNGLE_LOG, ITEM_JUNGLE_PLANKS, ITEM_MELON, ITEM_MELON_SLICE, ITEM_SAND,
+    ITEM_SPRUCE_LOG, ITEM_SPRUCE_PLANKS, ITEM_WHITE_CONCRETE_POWDER, ITEM_WHITE_WOOL,
 };
 
 pub(super) const fn shaped(
@@ -426,3 +426,12 @@ const fn merge_recipes() -> [RecipePattern; TOTAL_RECIPES] {
 }
 
 pub(super) const RECIPES: [RecipePattern; TOTAL_RECIPES] = merge_recipes();
+
+pub(super) const SHAPELESS_RECIPES: [ShapelessRecipe; 1] = [ShapelessRecipe {
+    ingredients: &[(ITEM_BONE_MEAL, 1), (ITEM_SAND, 4), (ITEM_GRAVEL, 4)],
+    output: ItemStack {
+        item: ITEM_WHITE_CONCRETE_POWDER,
+        count: 8,
+        durability: 0,
+    },
+}];

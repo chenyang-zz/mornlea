@@ -8,23 +8,25 @@ use engine::native::{collision::NativeCollision, mesh::NativeMesh};
 #[test]
 fn mesh_registry_matches_world_optics_and_visibility_rules() {
     use domain::blocks::{
-        ACACIA_LEAVES, ACACIA_LOG, ACACIA_PLANKS, ACACIA_SAPLING, AIR, ALLIUM, AZURE_BLUET, Axis,
-        BARRIER, BASALT, BED_FOOT_SOUTH, BED_HEAD_EAST, BIRCH_LEAVES, BIRCH_LOG, BIRCH_PLANKS,
-        BIRCH_SAPLING, BLUE_ICE, BLUE_ORCHID, BROWN_MUSHROOM, BlockId, BlockState, CACTUS,
-        CORNFLOWER, ChestType, DANDELION, DOOR_LOWER_FIRST, DOOR_UPPER, DoorHalf, DoorHinge,
-        FARMLAND_DRY, FARMLAND_WET, FERN, FIRE, GLASS, GRASS, HorizontalFacing, JUNGLE_LEAVES,
-        JUNGLE_LOG, JUNGLE_PLANKS, JUNGLE_SAPLING, LARGE_FERN_LOWER, LARGE_FERN_UPPER,
-        LAVA_FALLING, LAVA_LEVEL_7, LAVA_SOURCE, LILY_OF_THE_VALLEY, MELON, OAK_LOG, OBSIDIAN,
-        OXEYE_DAISY, POPPY, PUMPKIN, RED_MUSHROOM, SAPLING, SHORT_GRASS, SNOW_BLOCK, SNOW_LAYER_1,
-        SNOW_LAYER_4, SOUL_SOIL, SPRUCE_LEAVES, SPRUCE_LOG, SPRUCE_PLANKS, SPRUCE_SAPLING, STONE,
-        SUGAR_CANE, SlabType, TALL_GRASS_LOWER, TALL_GRASS_UPPER, TORCH_STANDING, TORCH_WALL_NEG_Z,
-        WATER_LEVEL_7, WATER_SOURCE, WATERLOGGED_END, WATERLOGGED_FIRST, WORKBENCH, WoodSpecies,
-        block_id, state_of,
+        ACACIA_LEAVES, ACACIA_LOG, ACACIA_PLANKS, ACACIA_SAPLING, AIR, ALLIUM, ANVIL, AZURE_BLUET,
+        Axis, BARRIER, BASALT, BED_FOOT_SOUTH, BED_HEAD_EAST, BIRCH_LEAVES, BIRCH_LOG,
+        BIRCH_PLANKS, BIRCH_SAPLING, BLUE_ICE, BLUE_ORCHID, BROWN_MUSHROOM, BlockId, BlockState,
+        CACTUS, CHIPPED_ANVIL, CORNFLOWER, ChestType, DAMAGED_ANVIL, DANDELION, DOOR_LOWER_FIRST,
+        DOOR_UPPER, DRAGON_EGG, DoorHalf, DoorHinge, DripstoneThickness, FARMLAND_DRY,
+        FARMLAND_WET, FERN, FIRE, GLASS, GRASS, HorizontalFacing, JUNGLE_LEAVES, JUNGLE_LOG,
+        JUNGLE_PLANKS, JUNGLE_SAPLING, LARGE_FERN_LOWER, LARGE_FERN_UPPER, LAVA_FALLING,
+        LAVA_LEVEL_7, LAVA_SOURCE, LILY_OF_THE_VALLEY, MELON, OAK_LOG, OBSIDIAN, OXEYE_DAISY,
+        POINTED_DRIPSTONE, POPPY, PUMPKIN, RED_MUSHROOM, RED_SAND, SAPLING, SHORT_GRASS,
+        SNOW_BLOCK, SNOW_LAYER_1, SNOW_LAYER_4, SOUL_SOIL, SPRUCE_LEAVES, SPRUCE_LOG,
+        SPRUCE_PLANKS, SPRUCE_SAPLING, STONE, SUGAR_CANE, SlabType, TALL_GRASS_LOWER,
+        TALL_GRASS_UPPER, TORCH_STANDING, TORCH_WALL_NEG_Z, VerticalDirection, WATER_LEVEL_7,
+        WATER_SOURCE, WHITE_CONCRETE, WHITE_CONCRETE_POWDER, WORKBENCH, WoodSpecies, block_id,
+        is_waterlogged_state_id, state_of,
     };
     use engine::native::contracts::MeshModel;
 
     const WORDS_PER_ROW: usize = (BLOCK_ID_MAX as usize).div_ceil(64);
-    assert_eq!(BLOCK_ID_MAX, 1283);
+    assert_eq!(BLOCK_ID_MAX, 1307);
     assert_eq!(WORDS_PER_ROW, 21);
 
     let registry = mesh_registry().unwrap();
@@ -39,15 +41,17 @@ fn mesh_registry_matches_world_optics_and_visibility_rules() {
     assert_eq!(registry.entry(u16::MAX), None);
     assert!(!registry.is_waterlogged(BLOCK_ID_MAX));
 
+    let mut waterlogged_count = 0usize;
     for id in 0..BLOCK_ID_MAX {
         let entry = registry.entry(id).expect("dense entry");
         let state = state_of(id).expect("registered state");
         let waterlogged = state.is_waterlogged();
+        if waterlogged {
+            waterlogged_count += 1;
+        }
         assert_eq!(entry.id, id);
         assert_eq!(registry.is_waterlogged(id), waterlogged, "wl {id}");
-        if (WATERLOGGED_FIRST..WATERLOGGED_END).contains(&id) {
-            assert!(waterlogged, "legacy wl range {id}");
-        }
+        assert_eq!(waterlogged, is_waterlogged_state_id(id), "wl id {id}");
         assert_eq!(entry.opaque, world::is_block_opaque(id), "opaque {id}");
         assert_eq!(entry.emission, world::block_emission(id), "emission {id}");
         assert_eq!(
@@ -77,6 +81,7 @@ fn mesh_registry_matches_world_optics_and_visibility_rules() {
         };
         assert_eq!(entry.block_top_raw, expected_top, "top {id}");
     }
+    assert_eq!(waterlogged_count, 444);
 
     assert_eq!(registry.entry(GRASS).unwrap().material, [3, 3, 1, 2, 3, 3]);
     assert_eq!(
@@ -191,6 +196,40 @@ fn mesh_registry_matches_world_optics_and_visibility_rules() {
     assert!(!fire.opaque);
     assert_eq!(fire.light_attenuation, 0);
     assert_eq!(fire.material, [255; 6]);
+    assert_eq!(registry.entry(RED_SAND).unwrap().material, [445; 6]);
+    assert_eq!(
+        registry.entry(WHITE_CONCRETE_POWDER).unwrap().material,
+        [446; 6]
+    );
+    assert_eq!(registry.entry(WHITE_CONCRETE).unwrap().material, [447; 6]);
+    for (base, top_layer) in [(ANVIL, 271), (CHIPPED_ANVIL, 272), (DAMAGED_ANVIL, 273)] {
+        for offset in 0..4u16 {
+            let entry = registry.entry(base + offset).unwrap();
+            assert_eq!(entry.material, [270, 270, 270, top_layer, 270, 270]);
+            assert_eq!(entry.model, MeshModel::SubBoxes);
+            assert!(!entry.opaque);
+            assert!(!registry.sub_boxes(base + offset).is_empty());
+        }
+    }
+    let dragon_egg = registry.entry(DRAGON_EGG).unwrap();
+    assert_eq!(dragon_egg.material, [448; 6]);
+    assert_eq!(dragon_egg.model, MeshModel::SubBoxes);
+    assert!(!dragon_egg.opaque);
+    assert!(!registry.sub_boxes(DRAGON_EGG).is_empty());
+    let dry_dripstone = registry.entry(POINTED_DRIPSTONE).unwrap();
+    assert_eq!(dry_dripstone.material, [449; 6]);
+    assert_eq!(dry_dripstone.model, MeshModel::SubBoxes);
+    assert!(!dry_dripstone.opaque);
+    assert!(!registry.sub_boxes(POINTED_DRIPSTONE).is_empty());
+    assert_eq!(dry_dripstone.fluid_height, 0);
+    let wl_dripstone_id =
+        BlockState::pointed_dripstone(VerticalDirection::Down, DripstoneThickness::Tip, true).id();
+    let wl_dripstone = registry.entry(wl_dripstone_id).unwrap();
+    assert_eq!(wl_dripstone.material, [449; 6]);
+    assert_eq!(wl_dripstone.model, MeshModel::SubBoxes);
+    assert!(!registry.sub_boxes(wl_dripstone_id).is_empty());
+    assert_eq!(wl_dripstone.fluid_height, 14);
+    assert!(registry.is_waterlogged(wl_dripstone_id));
     assert_eq!(
         registry.entry(domain::blocks::DEEPSLATE).unwrap().material,
         [183, 183, 182, 182, 183, 183]
@@ -885,8 +924,7 @@ fn seeded_world_inputs_preserve_dimension_fluid_and_water_identity() {
         );
     }
     for id in 0..=BLOCK_ID_MAX {
-        let expected_water = (27..=34).contains(&id)
-            || domain::blocks::state_of(id).is_some_and(domain::blocks::BlockState::is_waterlogged);
+        let expected_water = (27..=34).contains(&id) || domain::blocks::is_waterlogged_state_id(id);
         assert_eq!(world::is_water(id), expected_water, "is_water {id}");
         assert_eq!(
             world::is_lava(id),

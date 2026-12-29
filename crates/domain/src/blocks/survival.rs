@@ -107,7 +107,8 @@ impl BlockId {
     }
 
     pub(super) const fn is_survival_block(self) -> bool {
-        self.index() >= Self::Sandstone.index()
+        let idx = self.index();
+        idx >= Self::Sandstone.index() && idx <= Self::OakWallSign.index()
     }
 }
 

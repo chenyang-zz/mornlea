@@ -15,13 +15,18 @@ pub use connect::{
 
 /// Reports whether `block` is a non-full sub-box block: the ten architectural
 /// component families (excluding double slabs, which behave as full opaque cubes),
-/// `Chest`, and the nine non-full survival utility blocks.
+/// `Chest`, the nine non-full survival utility blocks, `DragonEgg`, and
+/// `PointedDripstone`.
 pub const fn is_non_full_arch_block(block: u16) -> bool {
     let Some(state) = state_of(block) else {
         return false;
     };
     let id = state.block();
-    if matches!(id, BlockId::Chest) || id.is_survival_sub_box() {
+    if matches!(
+        id,
+        BlockId::Chest | BlockId::DragonEgg | BlockId::PointedDripstone
+    ) || id.is_survival_sub_box()
+    {
         return true;
     }
     if !id.is_arch_block() {

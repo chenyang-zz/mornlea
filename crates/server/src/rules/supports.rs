@@ -17,6 +17,7 @@ use crate::core::{
 };
 
 mod arch;
+mod dripstone;
 mod fire;
 mod queue;
 mod survival;
@@ -384,6 +385,7 @@ impl<'a, 'b> SupportSweep<'a, 'b> {
                     }
                     self.settle_leaves_neighbors(dim, pos);
                     self.settle_arch_cell_and_neighbors(dim, pos, cur_block);
+                    self.settle_dripstone_cell_and_neighbors(dim, pos);
                     self.settle_survival_cell_and_neighbors(dim, pos, cur_block);
                     self.settle_fire_cell_and_neighbors(dim, pos);
                 }

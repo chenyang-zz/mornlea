@@ -39,6 +39,7 @@ use super::source_acquisition::{SourceGoals, SourceInputs, effective_radius};
 use super::source_companion_restore::SourceCompanionBook;
 use super::source_player_restore::SourcePlayerBook;
 use super::world::ReadyChunk;
+use crate::rules::falling_blocks::GravitySchedule;
 use crate::rules::fluids::FluidSchedule;
 use crate::rules::passives::PassiveSnowBook;
 use crate::rules::supports::SupportQueue;
@@ -71,6 +72,7 @@ mod acquisition;
 mod apply;
 mod commit;
 mod effects;
+mod entities;
 mod ingress;
 mod preload;
 mod projection;
@@ -78,7 +80,7 @@ mod recovery;
 mod setup;
 mod survival;
 mod validation;
-use apply::apply_projectile;
+use entities::{apply_falling_block, apply_projectile};
 mod helpers;
 use helpers::{
     block_key, charge_ceiling, dimension_index, pending_drop_state, season_offset_from_seed,
@@ -194,6 +196,7 @@ pub struct AuthorityState {
     final_consumed: bool,
     views: BTreeMap<SessionKey, ViewLease>,
     fluid_schedule: FluidSchedule,
+    gravity_schedule: GravitySchedule,
     residents: ResidentTickState,
     source_player_radius: Option<u8>,
     source_players: SourcePlayerBook,
@@ -242,6 +245,7 @@ pub struct AuthorityReadView<'a> {
     viewers: &'a BTreeMap<SessionKey, ViewLease>,
     drops: &'a BTreeMap<ChunkKey, DropState>,
     projectiles: &'a [ProjectileRecord],
+    falling_blocks: &'a [FallingBlockRecord],
     damage_intents: &'a [DamageIntent],
     metadata: &'a storage::Metadata,
     observation_trace: Option<&'a RefCell<ObservationTrace>>,
@@ -289,6 +293,7 @@ pub struct TickContext<'a> {
     events: Vec<RoutedEvent>,
     command_rejections: Option<CommandRejections>,
     projectiles: Vec<ProjectileRecord>,
+    falling_blocks: Vec<FallingBlockRecord>,
     damage_intents: Vec<DamageIntent>,
     deferred: DeferredCommands,
     passive_snow_owned: [Option<PassiveId>; PASSIVE_SNOW_OWNED_SLOTS],

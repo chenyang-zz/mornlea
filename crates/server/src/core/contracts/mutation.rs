@@ -84,6 +84,7 @@ pub enum SystemRule {
     RandomBlock,
     Support,
     Footprint,
+    FallingBlock,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -190,6 +191,10 @@ pub enum RuleEffect {
     Projectile {
         before: Option<ProjectileRecord>,
         after: Option<ProjectileRecord>,
+    },
+    FallingBlock {
+        before: Option<FallingBlockRecord>,
+        after: Option<FallingBlockRecord>,
     },
     Sleep(SleepState),
     Work(WorkState),

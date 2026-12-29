@@ -1,5 +1,6 @@
 use crate::collision::{
-    box_collides_world as scan_box_collides, resolve_move_world, resolve_move_world_with_height,
+    box_collides_world as scan_box_collides, resolve_box_move_world as sweep_box_move_world,
+    resolve_move_world, resolve_move_world_with_height,
 };
 use crate::native::contracts::KernelError;
 use crate::native::contracts::collision::{
@@ -62,6 +63,16 @@ pub fn resolve_collision_world_with_height<W: CollisionWorld>(
         used_step: result.used_step,
         hit_unknown: result.hit_unknown,
     })
+}
+
+pub fn resolve_box_move_world<W: CollisionWorld>(
+    world: &mut W,
+    position: [f32; 3],
+    displacement: [f32; 3],
+    width: f64,
+    height: f64,
+) -> Result<CollisionResult, CollisionError<W::Error>> {
+    sweep_box_move_world(world, position, displacement, width, height)
 }
 
 pub fn resolve_collision(request: &CollisionRequest<'_>) -> Result<CollisionResult, KernelError> {

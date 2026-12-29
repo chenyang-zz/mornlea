@@ -325,13 +325,20 @@ impl BlockState {
                 | BlockProps::Lantern(_, v)
                 | BlockProps::Campfire(_, _, _, v)
                 | BlockProps::OakSign(_, v)
-                | BlockProps::OakWallSign(_, v),
+                | BlockProps::OakWallSign(_, v)
+                | BlockProps::PointedDripstone(_, _, v),
             ) => Some(PropertyValue::Bool(v)),
             (PropertyKey::Hanging, BlockProps::Lantern(v, _)) => Some(PropertyValue::Bool(v)),
             (PropertyKey::SignalFire, BlockProps::Campfire(_, _, v, _)) => {
                 Some(PropertyValue::Bool(v))
             }
             (PropertyKey::Rotation, BlockProps::OakSign(v, _)) => Some(PropertyValue::U8(v)),
+            (PropertyKey::VerticalDirection, BlockProps::PointedDripstone(v, _, _)) => {
+                Some(PropertyValue::VerticalDirection(v))
+            }
+            (PropertyKey::Thickness, BlockProps::PointedDripstone(_, v, _)) => {
+                Some(PropertyValue::DripstoneThickness(v))
+            }
             _ => None,
         }
     }
@@ -410,6 +417,12 @@ impl BlockState {
             (PropertyKey::Hanging, PropertyValue::Bool(v)) => self.with_hanging(v),
             (PropertyKey::SignalFire, PropertyValue::Bool(v)) => self.with_signal_fire(v),
             (PropertyKey::Rotation, PropertyValue::U8(v)) => self.with_sign_rotation(v),
+            (PropertyKey::VerticalDirection, PropertyValue::VerticalDirection(v)) => {
+                self.with_vertical_direction(v)
+            }
+            (PropertyKey::Thickness, PropertyValue::DripstoneThickness(v)) => {
+                self.with_dripstone_thickness(v)
+            }
             _ => None,
         }
     }

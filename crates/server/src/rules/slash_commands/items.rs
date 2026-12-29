@@ -174,4 +174,9 @@ pub(super) const ITEM_NAMES: &[(u16, &str)] = &[
     (ITEM_BARREL, "barrel"),
     (ITEM_COMPOSTER, "composter"),
     (ITEM_OAK_SIGN, "oak_sign"),
+    (ITEM_RED_SAND, "red_sand"),
+    (ITEM_WHITE_CONCRETE_POWDER, "white_concrete_powder"),
+    (ITEM_WHITE_CONCRETE, "white_concrete"),
+    (ITEM_DRAGON_EGG, "dragon_egg"),
+    (ITEM_POINTED_DRIPSTONE, "pointed_dripstone"),
 ];

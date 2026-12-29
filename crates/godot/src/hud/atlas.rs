@@ -163,7 +163,22 @@ const BASE_ITEMS: [(&str, Icon); 132] = {
     ]
 };
 
+const GRAVITY_ITEMS: [(&str, Icon); 5] = {
+    use Icon::*;
+    [
+        ("Red Sand", Block(445, 445)),
+        ("White Concrete Powder", Block(446, 446)),
+        ("White Concrete", Block(447, 447)),
+        ("Dragon Egg", Block(448, 448)),
+        ("Pointed Dripstone", Flat(450)),
+    ]
+};
+
 const fn concat_items() -> [(&'static str, Icon); ITEM_ID_MAX as usize] {
+    assert!(
+        BASE_ITEMS.len() + survival::SURVIVAL_ITEMS.len() + GRAVITY_ITEMS.len()
+            == ITEM_ID_MAX as usize
+    );
     let mut out = [("", Icon::Flat(0)); ITEM_ID_MAX as usize];
     let mut i = 0;
     while i < BASE_ITEMS.len() {
@@ -174,6 +189,11 @@ const fn concat_items() -> [(&'static str, Icon); ITEM_ID_MAX as usize] {
     while j < survival::SURVIVAL_ITEMS.len() {
         out[BASE_ITEMS.len() + j] = survival::SURVIVAL_ITEMS[j];
         j += 1;
+    }
+    let mut k = 0;
+    while k < GRAVITY_ITEMS.len() {
+        out[BASE_ITEMS.len() + survival::SURVIVAL_ITEMS.len() + k] = GRAVITY_ITEMS[k];
+        k += 1;
     }
     out
 }

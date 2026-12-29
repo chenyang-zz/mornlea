@@ -25,6 +25,9 @@ mod corpus;
 #[path = "protocol/drops.rs"]
 mod drops;
 
+#[path = "protocol/falling_blocks.rs"]
+mod falling_blocks;
+
 #[path = "protocol/frame.rs"]
 mod frame;
 

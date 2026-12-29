@@ -17,6 +17,7 @@ pub enum RulePhase {
     Combat,
     HostileBurnDistant,
     ProjectileStep,
+    FallingBlockStep,
     HostilePlayerDeaths,
     PassiveStepDeaths,
     CompanionPlacement,

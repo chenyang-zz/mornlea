@@ -292,6 +292,11 @@ const ITEM_NAMES: [&str; domain::items::ITEM_ID_MAX as usize] = [
     "barrel",
     "composter",
     "oak_sign",
+    "red_sand",
+    "white_concrete_powder",
+    "white_concrete",
+    "dragon_egg",
+    "pointed_dripstone",
 ];
 
 const FLOWING_LAVA_NAMES: [&str; 7] = [

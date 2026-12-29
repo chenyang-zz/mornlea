@@ -4,12 +4,13 @@ use domain::blocks::{
     ACACIA_LOG, ALLIUM, ANVIL, AZURE_BLUET, Axis, BARREL, BASALT, BIRCH_LEAVES, BIRCH_PLANKS,
     BIRCH_SAPLING, BLOCK_ID_MAX, BLUE_ICE, BLUE_ORCHID, BOOKSHELF, BROWN_MUSHROOM, BedPart,
     BlockState, CACTUS, CHIPPED_ANVIL, COAL_BLOCK, COMPOSTER, COPPER_BLOCK, CORNFLOWER, ChestType,
-    DAMAGED_ANVIL, DANDELION, DIAMOND_BLOCK, DoorHalf, DoorHinge, DyeColor, ENCHANTING_TABLE, FERN,
-    FIRE, GLOWSTONE, GOLD_BLOCK, HorizontalFacing, JUNGLE_LEAVES, JUNGLE_LOG, LANTERN, LAPIS_BLOCK,
-    LARGE_FERN_LOWER, LARGE_FERN_UPPER, LAVA_FALLING, LAVA_LEVEL_7, LAVA_SOURCE,
-    LILY_OF_THE_VALLEY, MELON, OAK_SIGN, OAK_WALL_SIGN, OBSIDIAN, OXEYE_DAISY, POPPY, PUMPKIN,
-    RED_MUSHROOM, REDSTONE_BLOCK, SANDSTONE, SOUL_SOIL, SPRUCE_LOG, SPRUCE_PLANKS, SUGAR_CANE,
-    TALL_GRASS_LOWER, TALL_GRASS_UPPER, WoodSpecies,
+    DAMAGED_ANVIL, DANDELION, DIAMOND_BLOCK, DRAGON_EGG, DoorHalf, DoorHinge, DripstoneThickness,
+    DyeColor, ENCHANTING_TABLE, FERN, FIRE, GLOWSTONE, GOLD_BLOCK, HorizontalFacing, JUNGLE_LEAVES,
+    JUNGLE_LOG, LANTERN, LAPIS_BLOCK, LARGE_FERN_LOWER, LARGE_FERN_UPPER, LAVA_FALLING,
+    LAVA_LEVEL_7, LAVA_SOURCE, LILY_OF_THE_VALLEY, MELON, OAK_SIGN, OAK_WALL_SIGN, OBSIDIAN,
+    OXEYE_DAISY, POINTED_DRIPSTONE, POPPY, PUMPKIN, RED_MUSHROOM, RED_SAND, REDSTONE_BLOCK,
+    SANDSTONE, SOUL_SOIL, SPRUCE_LOG, SPRUCE_PLANKS, SUGAR_CANE, TALL_GRASS_LOWER,
+    TALL_GRASS_UPPER, VerticalDirection, WHITE_CONCRETE, WHITE_CONCRETE_POWDER, WoodSpecies,
 };
 
 #[test]
@@ -142,6 +143,16 @@ fn registered_label_matches_legacy_and_extended_block_states() {
         (COMPOSTER, "堆肥桶"),
         (OAK_SIGN, "橡木告示牌"),
         (OAK_WALL_SIGN, "墙上的橡木告示牌"),
+        (RED_SAND, "红沙"),
+        (WHITE_CONCRETE_POWDER, "白色混凝土粉末"),
+        (WHITE_CONCRETE, "白色混凝土"),
+        (DRAGON_EGG, "龙蛋"),
+        (POINTED_DRIPSTONE, "滴水石锥"),
+        (
+            BlockState::pointed_dripstone(VerticalDirection::Down, DripstoneThickness::Tip, true)
+                .id(),
+            "滴水石锥",
+        ),
     ] {
         assert_eq!(registered_label(id), Some(label), "id {id} label");
     }
