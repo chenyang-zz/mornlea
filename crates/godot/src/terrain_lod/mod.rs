@@ -17,7 +17,7 @@ use crate::abi::boundary::CoreTokenValue;
 use crate::bridge::MornleaClientBridge;
 use crate::features::frame_admitted;
 
-use decode::{DecodedFarMesh, decode_lod_quads};
+use decode::{DecodedFarMesh, FarQuad, LOD_TILE_COLUMNS, decode_lod_quads};
 
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub(crate) struct FarTileKey {
@@ -171,6 +171,7 @@ pub(crate) struct FarTerrainRenderer {
     tiles: BTreeMap<FarTileKey, Gd<MeshInstance3D>>,
     bookkeeping: FarTileBookkeeping,
     last_daylight: f32,
+    software_bridge: Option<Gd<MornleaClientBridge>>,
 }
 
 impl Default for FarTerrainRenderer {
@@ -181,6 +182,7 @@ impl Default for FarTerrainRenderer {
             tiles: BTreeMap::new(),
             bookkeeping: FarTileBookkeeping::default(),
             last_daylight: -1.0,
+            software_bridge: None,
         }
     }
 }
@@ -203,6 +205,10 @@ impl FarTerrainRenderer {
         self.material = Some(material);
         self.root = Some(root);
         self.set_daylight(1.0);
+    }
+
+    pub(crate) fn set_software_bridge(&mut self, bridge: Option<Gd<MornleaClientBridge>>) {
+        self.software_bridge = bridge;
     }
 
     pub(crate) fn set_daylight(&mut self, daylight: f32) {
@@ -258,6 +264,27 @@ impl FarTerrainRenderer {
             let PreparedGeometry::Far(quads) = geometry.as_ref() else {
                 continue;
             };
+            if let Some(sw_bridge) = self.software_bridge.as_ref()
+                && sw_bridge.is_instance_valid()
+            {
+                let far_quads: Vec<FarQuad> = quads.iter().map(FarQuad::from).collect();
+                if far_quads.is_empty() {
+                    if self.bookkeeping.mark_empty(item.key) {
+                        self.remove_tile_node(item.key);
+                    }
+                    continue;
+                }
+                let origin = [
+                    (item.key.tile.x() * LOD_TILE_COLUMNS) as f32,
+                    0.0,
+                    (item.key.tile.z() * LOD_TILE_COLUMNS) as f32,
+                ];
+                sw_bridge
+                    .bind()
+                    .upsert_far_tile_software(item.key, origin, &far_quads);
+                self.bookkeeping.mark_uploaded(item.key, item.version);
+                continue;
+            }
             let decoded = decode_lod_quads(item.key.tile, quads);
             if decoded.is_empty() {
                 if self.bookkeeping.mark_empty(item.key) {
@@ -275,6 +302,7 @@ impl FarTerrainRenderer {
 
     pub(crate) fn deactivate(&mut self) {
         self.clear_tiles();
+        self.software_bridge = None;
         self.material = None;
         if let Some(mut root) = self.root.take() {
             root.queue_free();
@@ -283,6 +311,11 @@ impl FarTerrainRenderer {
     }
 
     fn clear_tiles(&mut self) {
+        if let Some(sw_bridge) = self.software_bridge.as_ref()
+            && sw_bridge.is_instance_valid()
+        {
+            sw_bridge.bind().clear_far_tiles_software();
+        }
         for key in self.bookkeeping.clear() {
             self.remove_tile_node(key);
         }
@@ -292,6 +325,11 @@ impl FarTerrainRenderer {
     }
 
     fn remove_tile_node(&mut self, key: FarTileKey) {
+        if let Some(sw_bridge) = self.software_bridge.as_ref()
+            && sw_bridge.is_instance_valid()
+        {
+            sw_bridge.bind().remove_far_tile_software(key);
+        }
         if let Some(mut node) = self.tiles.remove(&key) {
             node.queue_free();
         }

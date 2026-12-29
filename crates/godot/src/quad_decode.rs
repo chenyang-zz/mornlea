@@ -199,6 +199,7 @@ pub(crate) use geometry::{classify, decode_quad, decode_sub_box, expand};
 pub(crate) struct SurfaceGeometry {
     pub(crate) vertices: Vec<ExpandedVertex>,
     pub(crate) indices: Vec<u32>,
+    pub(crate) faces: Vec<Face>,
 }
 
 #[derive(Default, Debug, PartialEq)]
@@ -220,6 +221,7 @@ fn append_quad(geometry: &mut SectionGeometry, quad: DecodedQuad) {
     surface
         .indices
         .extend(QUAD_INDICES.map(|index| index + base));
+    surface.faces.push(quad.face);
 }
 
 #[cfg(test)]

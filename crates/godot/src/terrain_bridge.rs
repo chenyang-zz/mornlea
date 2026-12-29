@@ -90,12 +90,32 @@ impl BridgeTerrain {
         self.rust = None;
     }
 
-    pub(crate) fn set_daylight(&self, daylight: f32) {
-        self.pipeline.stage.set_daylight(daylight);
+    pub(crate) fn is_software(&self) -> bool {
+        self.pipeline.stage.is_software()
     }
 
-    pub(crate) fn set_sky_light_floor(&self, sky_light_floor: f32) {
-        self.pipeline.stage.set_sky_light_floor(sky_light_floor);
+    pub(crate) fn set_atmosphere(
+        &self,
+        atmosphere: crate::features::environment::sky::SkyAtmosphere,
+    ) {
+        self.pipeline.stage.set_atmosphere(atmosphere);
+    }
+
+    pub(crate) fn upsert_far_tile(
+        &self,
+        key: crate::terrain_lod::FarTileKey,
+        origin: [f32; 3],
+        quads: &[crate::terrain_lod::decode::FarQuad],
+    ) {
+        self.pipeline.stage.upsert_far_tile(key, origin, quads);
+    }
+
+    pub(crate) fn remove_far_tile(&self, key: crate::terrain_lod::FarTileKey) {
+        self.pipeline.stage.remove_far_tile(key);
+    }
+
+    pub(crate) fn clear_far_tiles(&self) {
+        self.pipeline.stage.clear_far_tiles();
     }
 
     pub(crate) fn facts(&self) -> crate::terrain_budget::TerrainBudgetFacts {

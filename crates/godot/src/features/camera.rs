@@ -1,5 +1,6 @@
 mod local_player;
 pub(crate) mod perspective;
+pub(crate) mod smooth;
 #[cfg(test)]
 mod tests;
 

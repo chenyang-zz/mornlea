@@ -67,12 +67,34 @@ impl TerrainRenderer {
         self.surfaces = 0;
     }
 
+    pub(crate) fn is_software(&self) -> bool {
+        self.backend.is_software()
+    }
+
+    #[cfg(test)]
     pub(crate) fn set_daylight(&self, daylight: f32) {
         self.backend.set_daylight(daylight);
     }
 
+    pub(crate) fn set_atmosphere(&self, atmosphere: SkyAtmosphere) {
+        self.backend.set_atmosphere(atmosphere);
+    }
+
+    #[cfg(test)]
     pub(crate) fn set_sky_light_floor(&self, sky_light_floor: f32) {
         self.backend.set_sky_light_floor(sky_light_floor);
+    }
+
+    pub(crate) fn upsert_far_tile(&self, key: FarTileKey, origin: [f32; 3], quads: &[FarQuad]) {
+        self.backend.upsert_far_tile(key, origin, quads);
+    }
+
+    pub(crate) fn remove_far_tile(&self, key: FarTileKey) {
+        self.backend.remove_far_tile(key);
+    }
+
+    pub(crate) fn clear_far_tiles(&self) {
+        self.backend.clear_far_tiles();
     }
 
     #[cfg(test)]

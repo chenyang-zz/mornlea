@@ -43,6 +43,13 @@ impl UploadPacing {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ImmediateOutcome {
+    Applied,
+    Discarded,
+    Failed,
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(crate) struct FrameReport {
     pub(crate) reclaimed_sections: usize,
@@ -96,12 +103,32 @@ pub(crate) struct TerrainBudgetStage {
 }
 
 impl TerrainBudgetStage {
-    pub(crate) fn set_daylight(&self, daylight: f32) {
-        self.renderer.set_daylight(daylight);
+    pub(crate) fn is_software(&self) -> bool {
+        self.renderer.is_software()
     }
 
-    pub(crate) fn set_sky_light_floor(&self, sky_light_floor: f32) {
-        self.renderer.set_sky_light_floor(sky_light_floor);
+    pub(crate) fn set_atmosphere(
+        &self,
+        atmosphere: crate::features::environment::sky::SkyAtmosphere,
+    ) {
+        self.renderer.set_atmosphere(atmosphere);
+    }
+
+    pub(crate) fn upsert_far_tile(
+        &self,
+        key: crate::terrain_lod::FarTileKey,
+        origin: [f32; 3],
+        quads: &[crate::terrain_lod::decode::FarQuad],
+    ) {
+        self.renderer.upsert_far_tile(key, origin, quads);
+    }
+
+    pub(crate) fn remove_far_tile(&self, key: crate::terrain_lod::FarTileKey) {
+        self.renderer.remove_far_tile(key);
+    }
+
+    pub(crate) fn clear_far_tiles(&self) {
+        self.renderer.clear_far_tiles();
     }
 }
 

@@ -78,6 +78,11 @@ impl BridgeTerrain {
                 .retain_deferred(|coord| !changes.contains_key(&coord));
         }
         let mut ingest = TerrainIngestSummary::default();
+        let immediate = self.pipeline.stage.is_software();
+        let mut immediate_applied = 0usize;
+        let mut immediate_discarded = 0usize;
+        let mut immediate_failed = 0usize;
+        let mut async_submitted = 0usize;
         let state = self.rust.get_or_insert_with(|| Publication {
             owner,
             epoch,
@@ -98,7 +103,23 @@ impl BridgeTerrain {
             if batch.is_empty() {
                 state.pending.remove(&coord);
                 self.pipeline.apply_or_defer_drop(id, &mut ingest);
+            } else if immediate && immediate_applied < crate::terrain_budget::UPLOAD_BUDGET_SECTIONS
+            {
+                state.pending.remove(&coord);
+                match self.pipeline.stage.upsert_immediate(camera, id, &batch) {
+                    crate::terrain_budget::ImmediateOutcome::Applied => {
+                        ingest.upserts_submitted += 1;
+                        immediate_applied += 1;
+                    }
+                    crate::terrain_budget::ImmediateOutcome::Discarded => {
+                        immediate_discarded += 1;
+                    }
+                    crate::terrain_budget::ImmediateOutcome::Failed => {
+                        immediate_failed += 1;
+                    }
+                }
             } else {
+                let before = ingest.upserts_submitted;
                 self.pipeline
                     .submit_or_defer_upsert(id, batch, &mut ingest)
                     .map_err(|word| {
@@ -108,14 +129,17 @@ impl BridgeTerrain {
                             ClientError::Capacity
                         }
                     })?;
+                if ingest.upserts_submitted > before {
+                    async_submitted += 1;
+                }
                 state.pending.insert(coord, revision);
             }
         }
         ingest.deferred_pending = self.pipeline.deferred.len();
         state
             .pacing
-            .submitted(ingest.upserts_submitted + ingest.upserts_replayed);
-        let uploads = self
+            .submitted(async_submitted + ingest.upserts_replayed);
+        let mut uploads = self
             .pipeline
             .stage
             .frame_if(camera, Some(&mut state.pacing), |id| {
@@ -126,6 +150,9 @@ impl BridgeTerrain {
                 state.pending.remove(&coord);
                 true
             });
+        uploads.uploads_applied += immediate_applied;
+        uploads.uploads_discarded += immediate_discarded;
+        uploads.uploads_failed += immediate_failed;
         let pending_uploads = state.pending.len();
         Ok(RustTerrainReport {
             live_sections: self.facts().live_sections,

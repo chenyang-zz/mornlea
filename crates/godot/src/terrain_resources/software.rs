@@ -1,36 +1,50 @@
+pub(super) mod backdrop;
+mod far;
+mod pool;
 mod raster;
 
-use crate::quad_decode::ExpandedVertex;
-use godot::classes::rendering_server::ShadowCastingSetting;
-use godot::classes::{
-    Image, ImageTexture, QuadMesh, RenderingServer, Shader, ShaderMaterial, Viewport, image::Format,
-};
-use godot::prelude::*;
-use raster::{Camera, Quad, Surface};
-use std::cell::{Cell, RefCell};
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
+use std::sync::Arc;
 
+use godot::classes::{RenderingServer, Viewport};
+use godot::prelude::*;
+
+use crate::features::environment::sky::SkyAtmosphere;
+use crate::quad_decode::{ExpandedVertex, Face};
+use crate::terrain_lod::FarTileKey;
+use crate::terrain_lod::decode::FarQuad;
+use backdrop::Backdrop;
+use far::FarTileBuffer;
+pub(super) use raster::SurfaceKind;
+use raster::{Camera, Quad, QuantizedAtmosphere, Surface};
+
+#[derive(Default)]
 struct SurfaceQuads {
     quads: Vec<Quad>,
     min: [f32; 3],
     max: [f32; 3],
 }
 
-impl Default for SurfaceQuads {
-    fn default() -> Self {
+impl SurfaceQuads {
+    fn new() -> Self {
         Self {
             quads: Vec::new(),
             min: [f32::INFINITY; 3],
             max: [f32::NEG_INFINITY; 3],
         }
     }
-}
 
-impl SurfaceQuads {
-    fn extend(&mut self, vertices: &[ExpandedVertex]) {
-        for chunk in vertices.as_chunks::<4>().0 {
-            let quad = Quad::from_vertices(chunk);
+    fn extend(&mut self, vertices: &[ExpandedVertex], faces: &[Face], kind: SurfaceKind) {
+        let double_sided = kind == SurfaceKind::Water;
+        let is_cutout = kind == SurfaceKind::Cutout;
+        for (idx, chunk) in vertices.as_chunks::<4>().0.iter().enumerate() {
+            let face = faces.get(idx).copied();
+            let quad = Quad::from_vertices(chunk, face, double_sided);
+            if is_cutout && face.is_some_and(Face::plant) && self.quads.last() == Some(&quad) {
+                continue;
+            }
             for corner in &quad.corners {
                 for axis in 0..3 {
                     self.min[axis] = self.min[axis].min(corner.position[axis]);
@@ -42,10 +56,20 @@ impl SurfaceQuads {
     }
 }
 
-#[derive(Default)]
 struct SectionQuads {
     opaque: SurfaceQuads,
     cutout: SurfaceQuads,
+    water: SurfaceQuads,
+}
+
+impl Default for SectionQuads {
+    fn default() -> Self {
+        Self {
+            opaque: SurfaceQuads::new(),
+            cutout: SurfaceQuads::new(),
+            water: SurfaceQuads::new(),
+        }
+    }
 }
 
 struct PlacedSection {
@@ -57,21 +81,28 @@ struct PlacedSection {
 pub(super) struct Scene {
     staged: BTreeMap<Rid, SectionQuads>,
     placed: BTreeMap<Rid, PlacedSection>,
+    far_tiles: BTreeMap<FarTileKey, FarTileBuffer>,
     rendered: Option<Camera>,
 }
 
 impl Scene {
-    pub(super) fn stage(&mut self, mesh: Rid, vertices: &[ExpandedVertex], cutout: bool) -> bool {
+    pub(super) fn stage(
+        &mut self,
+        mesh: Rid,
+        vertices: &[ExpandedVertex],
+        faces: &[Face],
+        kind: SurfaceKind,
+    ) -> bool {
         if !vertices.len().is_multiple_of(4) {
             return false;
         }
         let section = self.staged.entry(mesh).or_default();
-        let dest = if cutout {
-            &mut section.cutout
-        } else {
-            &mut section.opaque
+        let dest = match kind {
+            SurfaceKind::Opaque => &mut section.opaque,
+            SurfaceKind::Cutout => &mut section.cutout,
+            SurfaceKind::Water => &mut section.water,
         };
-        dest.extend(vertices);
+        dest.extend(vertices, faces, kind);
         true
     }
 
@@ -89,16 +120,45 @@ impl Scene {
         }
     }
 
+    pub(super) fn upsert_far(&mut self, key: FarTileKey, origin: [f32; 3], quads: &[FarQuad]) {
+        let buffer = FarTileBuffer::from_quads(origin, quads);
+        if buffer.quads.is_empty() {
+            if self.far_tiles.remove(&key).is_some() {
+                self.rendered = None;
+            }
+            return;
+        }
+        self.far_tiles.insert(key, buffer);
+        self.rendered = None;
+    }
+
+    pub(super) fn remove_far(&mut self, key: FarTileKey) {
+        if self.far_tiles.remove(&key).is_some() {
+            self.rendered = None;
+        }
+    }
+
+    pub(super) fn clear_far(&mut self) {
+        if !self.far_tiles.is_empty() {
+            self.far_tiles.clear();
+            self.rendered = None;
+        }
+    }
+
     pub(super) fn invalidate(&mut self) {
         self.rendered = None;
+    }
+
+    fn has_geometry(&self) -> bool {
+        !self.placed.is_empty() || !self.far_tiles.is_empty()
     }
 
     fn draw(
         &mut self,
         camera: Option<Camera>,
-        update: impl FnOnce(&Camera, &[Surface<'_>]) -> bool,
+        update: impl FnOnce(&Camera, &[Surface<'_>], &[&FarTileBuffer]) -> bool,
     ) -> bool {
-        let Some(camera) = camera.filter(|_| !self.placed.is_empty()) else {
+        let Some(camera) = camera.filter(|_| self.has_geometry()) else {
             self.rendered = None;
             return false;
         };
@@ -106,24 +166,27 @@ impl Scene {
             return true;
         }
         let surfaces = self.surfaces();
-        let drawn = !surfaces.is_empty() && update(&camera, &surfaces);
+        let far_tiles: Vec<&FarTileBuffer> = self.far_tiles.values().collect();
+        let drawn = (!surfaces.is_empty() || !far_tiles.is_empty())
+            && update(&camera, &surfaces, &far_tiles);
         self.rendered = drawn.then_some(camera);
         drawn
     }
 
     fn surfaces(&self) -> Vec<Surface<'_>> {
-        let mut surfaces = Vec::with_capacity(self.placed.len() * 2);
+        let mut surfaces = Vec::with_capacity(self.placed.len() * 3);
         for section in self.placed.values() {
-            for (group, cutout) in [
-                (&section.quads.opaque, false),
-                (&section.quads.cutout, true),
+            for (group, kind) in [
+                (&section.quads.opaque, SurfaceKind::Opaque),
+                (&section.quads.cutout, SurfaceKind::Cutout),
+                (&section.quads.water, SurfaceKind::Water),
             ] {
                 if !group.quads.is_empty() {
                     surfaces.push(Surface {
                         origin: section.origin,
                         bounds: Some((group.min, group.max)),
                         quads: &group.quads,
-                        cutout,
+                        kind,
                     });
                 }
             }
@@ -134,90 +197,99 @@ impl Scene {
 
 pub(super) struct TerrainPass {
     pub(super) scene: Rc<RefCell<Scene>>,
-    daylight: Rc<Cell<f32>>,
-    sky_light_floor: Rc<Cell<f32>>,
+    atmosphere: Rc<RefCell<QuantizedAtmosphere>>,
     callback: Callable,
-    instance: Rid,
-    _mesh: Gd<QuadMesh>,
 }
 
 impl TerrainPass {
     pub(super) fn new(
         viewport: Gd<Viewport>,
-        scenario: Rid,
+        parent: &Gd<Node>,
         atlas: Rc<RefCell<(u64, PackedByteArray)>>,
     ) -> Result<Self, &'static str> {
-        let mut shader = Shader::new_gd();
-        shader.set_code(include_str!("software/composite.gdshader"));
-        let mut material = ShaderMaterial::new_gd();
-        material.set_shader(&shader);
-        let mut mesh = QuadMesh::new_gd();
-        mesh.set_size(Vector2::splat(2.0));
-        mesh.set_material(&material);
-
-        let mut server = RenderingServer::singleton();
-        let instance = server.instance_create();
-        if instance.is_invalid() {
-            return Err("could not allocate the software terrain instance");
-        }
-        server.instance_set_base(instance, mesh.get_rid());
-        server.instance_set_ignore_culling(instance, true);
-        server.instance_geometry_set_cast_shadows_setting(instance, ShadowCastingSetting::OFF);
-        server.instance_set_visible(instance, false);
-        server.instance_set_scenario(instance, scenario);
+        let backdrop = Backdrop::new(parent)?;
 
         let scene = Rc::new(RefCell::new(Scene::default()));
-        let daylight = Rc::new(Cell::new(1.0));
-        let sky_light_floor = Rc::new(Cell::new(0.0));
+        let default_atmo = QuantizedAtmosphere::default();
+        backdrop::set_active_fog(default_atmo);
+        let atmosphere = Rc::new(RefCell::new(default_atmo));
         let contents = Rc::clone(&scene);
-        let daylight_cell = Rc::clone(&daylight);
-        let sky_light_floor_cell = Rc::clone(&sky_light_floor);
-        let mut last_gen = atlas.borrow().0;
+        let atmo_cell = Rc::clone(&atmosphere);
+        let (init_gen, init_atlas) = {
+            let guard = atlas.borrow();
+            (guard.0, Arc::new(guard.1.as_slice().to_vec()))
+        };
+        let mut last_gen = init_gen;
         let mut target = Target {
-            bytes: PackedByteArray::new(),
+            color_bytes: PackedByteArray::new(),
+            depth_bytes: PackedByteArray::new(),
+            water_bytes: PackedByteArray::new(),
+            atlas_bytes: init_atlas,
             scratch: raster::Scratch::default(),
-            texture: ImageTexture::new_gd(),
-            material,
+            backdrop,
         };
         let callback = Callable::from_fn("draw_software_terrain", move |_| {
-            let atlas_guard = atlas.borrow();
-            let mut scene = contents.borrow_mut();
-            if atlas_guard.0 != last_gen {
-                last_gen = atlas_guard.0;
-                scene.invalidate();
-            }
-            let drawn = scene.draw(
-                camera(&viewport, daylight_cell.get(), sky_light_floor_cell.get()),
-                |view, surfaces| {
-                    let updated = target.update(view, surfaces, atlas_guard.1.as_slice());
+            let outcome = crate::abi::boundary::guard_native(godot::init::is_main_thread(), || {
+                let (atlas_gen, maybe_atlas) = {
+                    let guard = atlas.borrow();
+                    if guard.0 != last_gen {
+                        (guard.0, Some(Arc::new(guard.1.as_slice().to_vec())))
+                    } else {
+                        (guard.0, None)
+                    }
+                };
+                let mut scene = contents.borrow_mut();
+                if let Some(new_atlas) = maybe_atlas {
+                    last_gen = atlas_gen;
+                    target.atlas_bytes = new_atlas;
+                    scene.invalidate();
+                }
+                let atmo = *atmo_cell.borrow();
+                let drawn = scene.draw(camera(&viewport, atmo), |view, surfaces, far_tiles| {
+                    let updated = target.update(view, surfaces, far_tiles);
                     if !updated {
-                        godot_error!("could not update the software terrain texture");
+                        godot_error!("could not update the software terrain buffers");
                     }
                     updated
-                },
-            );
-            RenderingServer::singleton().instance_set_visible(instance, drawn);
+                });
+                target.backdrop.set_visible(drawn);
+                Ok(())
+            });
+            if let Err(status) = outcome {
+                godot_error!("software terrain draw pass failed: status={status:?}");
+            }
         });
-        if server.connect("frame_pre_draw", &callback) != godot::global::Error::OK {
-            server.free_rid(instance);
+        if RenderingServer::singleton().connect("frame_pre_draw", &callback)
+            != godot::global::Error::OK
+        {
             return Err("could not connect the software terrain draw pass");
         }
         Ok(Self {
             scene,
-            daylight,
-            sky_light_floor,
+            atmosphere,
             callback,
-            instance,
-            _mesh: mesh,
         })
     }
 
     pub(super) fn set_daylight(&self, level: f32) {
-        self.daylight.set(sanitize_daylight(level));
+        self.atmosphere.borrow_mut().set_daylight(level);
+    }
+
+    pub(super) fn set_atmosphere(&self, sky: SkyAtmosphere) {
+        let next = QuantizedAtmosphere::from_raw(
+            sky.daylight,
+            sky.sky_light_floor,
+            sky.sky_color,
+            sky.fog_color,
+            sky.fog_density,
+            sky.fog_type == domain::FogType::Enclosed,
+        );
+        *self.atmosphere.borrow_mut() = next;
+        backdrop::set_active_fog(next);
     }
 
     pub(super) fn set_sky_light_floor(&self, level: f32) {
-        self.sky_light_floor.set(sanitize_daylight(level));
+        self.atmosphere.borrow_mut().set_sky_light_floor(level);
     }
 }
 
@@ -231,7 +303,6 @@ impl Drop for TerrainPass {
         if server.is_connected("frame_pre_draw", &self.callback) {
             server.disconnect("frame_pre_draw", &self.callback);
         }
-        server.free_rid(self.instance);
     }
 }
 
@@ -250,18 +321,21 @@ pub(super) fn sanitize_daylight(level: f32) -> f32 {
     }
 }
 
-fn camera(viewport: &Gd<Viewport>, daylight: f32, sky_light_floor: f32) -> Option<Camera> {
-    if !viewport.is_instance_valid() || !daylight.is_finite() {
+fn camera(viewport: &Gd<Viewport>, atmosphere: QuantizedAtmosphere) -> Option<Camera> {
+    if !viewport.is_instance_valid() {
         return None;
     }
     let camera = viewport.get_camera_3d()?;
     let size = viewport.get_visible_rect().size;
     let (width, height) = viewport_dimensions(size.x, size.y)?;
-    let view = camera.get_camera_transform().affine_inverse();
+    let xform = camera.get_camera_transform();
+    let eye = xform.origin.to_array();
+    let view = xform.affine_inverse();
     let projection = camera.get_camera_projection();
     Some(Camera {
         width,
         height,
+        eye,
         view: std::array::from_fn(|i| {
             let [x, y, z] = view.basis.rows[i].to_array();
             [x, y, z, view.origin.to_array()[i]]
@@ -269,55 +343,56 @@ fn camera(viewport: &Gd<Viewport>, daylight: f32, sky_light_floor: f32) -> Optio
         projection: std::array::from_fn(|i| {
             std::array::from_fn(|j| projection.cols[j].to_array()[i])
         }),
-        daylight,
-        sky_light_floor: sanitize_daylight(sky_light_floor),
+        atmosphere,
     })
 }
 
 struct Target {
-    bytes: PackedByteArray,
+    color_bytes: PackedByteArray,
+    depth_bytes: PackedByteArray,
+    water_bytes: PackedByteArray,
+    atlas_bytes: Arc<Vec<u8>>,
     scratch: raster::Scratch,
-    texture: Gd<ImageTexture>,
-    material: Gd<ShaderMaterial>,
+    backdrop: Backdrop,
 }
 
 impl Target {
-    fn update(&mut self, camera: &Camera, surfaces: &[Surface<'_>], atlas: &[u8]) -> bool {
+    fn update(
+        &mut self,
+        camera: &Camera,
+        surfaces: &[Surface<'_>],
+        far_tiles: &[&FarTileBuffer],
+    ) -> bool {
         let (width, height) = (camera.width, camera.height);
-        let Some(byte_len) = width
-            .checked_mul(height)
-            .and_then(|n| n.checked_mul(size_of::<[f32; 4]>()))
-        else {
+        let Some(pixels) = width.checked_mul(height) else {
             return false;
         };
-        if byte_len > i32::MAX as usize {
+        let Some(rgba_len) = pixels.checked_mul(4) else {
+            return false;
+        };
+        if rgba_len > i32::MAX as usize {
             return false;
         }
-        self.bytes.resize(byte_len);
-        raster::render_to_bytes_with_scratch(
+        self.color_bytes.resize(rgba_len);
+        self.depth_bytes.resize(rgba_len);
+        self.water_bytes.resize(rgba_len);
+        let has_water = raster::render_scene(
             camera,
             surfaces,
-            atlas,
-            self.bytes.as_mut_slice(),
+            far_tiles,
+            Arc::clone(&self.atlas_bytes),
+            self.color_bytes.as_mut_slice(),
+            self.depth_bytes.as_mut_slice(),
+            self.water_bytes.as_mut_slice(),
             &mut self.scratch,
         );
-        let Some(image) = Image::create_from_data(
-            width as i32,
-            height as i32,
-            false,
-            Format::RGBAF,
-            &self.bytes,
-        ) else {
-            return false;
-        };
-        if self.texture.get_width() == width as i32 && self.texture.get_height() == height as i32 {
-            self.texture.update(&image);
-        } else {
-            self.texture.set_image(&image);
-            self.material
-                .set_shader_parameter("terrain", &self.texture.to_variant());
-        }
-        true
+        self.backdrop.update(
+            width,
+            height,
+            &self.color_bytes,
+            &self.depth_bytes,
+            has_water.then_some(&self.water_bytes),
+        )
     }
 }
 

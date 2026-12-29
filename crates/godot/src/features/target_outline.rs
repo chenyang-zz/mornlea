@@ -2,7 +2,7 @@ use domain::BlockPos;
 use godot::classes::base_material_3d::{ShadingMode, Transparency};
 use godot::classes::geometry_instance_3d::ShadowCastingSetting;
 use godot::classes::mesh::{ArrayType, PrimitiveType};
-use godot::classes::{ArrayMesh, MeshInstance3D, Node, StandardMaterial3D};
+use godot::classes::{ArrayMesh, Material, MeshInstance3D, Node, StandardMaterial3D};
 use godot::obj::EngineEnum;
 use godot::prelude::*;
 
@@ -93,12 +93,18 @@ fn build_outline_mesh(boxes: &[[[f32; 3]; 2]]) -> Option<Gd<ArrayMesh>> {
     Some(mesh)
 }
 
-fn build_outline_material() -> Gd<StandardMaterial3D> {
+fn build_outline_material() -> Gd<Material> {
+    let color = Color::from_rgba(0.0, 0.0, 0.0, 0.45);
+    if let Some(material) =
+        crate::terrain_resources::make_software_color_material(color, true, false, 0.0006)
+    {
+        return material.upcast::<Material>();
+    }
     let mut material = StandardMaterial3D::new_gd();
     material.set_shading_mode(ShadingMode::UNSHADED);
     material.set_transparency(Transparency::ALPHA);
-    material.set_albedo(Color::from_rgba(0.0, 0.0, 0.0, 0.45));
-    material
+    material.set_albedo(color);
+    material.upcast::<Material>()
 }
 
 #[derive(Default)]

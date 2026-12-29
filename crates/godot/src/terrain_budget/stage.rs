@@ -61,6 +61,44 @@ impl TerrainBudgetStage {
         applied
     }
 
+    pub(crate) fn upsert_immediate(
+        &mut self,
+        camera: CameraSection,
+        id: SectionId,
+        batch: &crate::quad_decode::SectionQuadBatch,
+    ) -> ImmediateOutcome {
+        if !section_in_view(camera, SectionCoord::of(id)) {
+            self.uploads_discarded += 1;
+            return ImmediateOutcome::Discarded;
+        }
+        self.packed_input_bytes += batch.byte_len() as u64;
+        let started = Instant::now();
+        let decoded = crate::quad_decode::decode_section_batch(batch);
+        self.prepare_duration += started.elapsed();
+        let Ok(geometry) = decoded else {
+            self.uploads_discarded += 1;
+            return ImmediateOutcome::Discarded;
+        };
+        self.expanded_output_bytes += expanded_section_bytes(&geometry) as u64;
+        let upload_started = Instant::now();
+        let result = self.renderer.upsert_section(id, &geometry);
+        self.upload_duration += upload_started.elapsed();
+        match result {
+            Ok(()) => {
+                self.uploads_applied += 1;
+                let facts = self.renderer.facts();
+                self.peak_sections = self.peak_sections.max(facts.sections);
+                self.peak_surfaces = self.peak_surfaces.max(facts.surfaces);
+                self.peak_rids = self.peak_rids.max(facts.sections * RIDS_PER_SECTION);
+                ImmediateOutcome::Applied
+            }
+            Err(_) => {
+                self.uploads_failed += 1;
+                ImmediateOutcome::Failed
+            }
+        }
+    }
+
     #[cfg(test)]
     pub(crate) fn frame(&mut self, camera: CameraSection) -> FrameReport {
         self.frame_if(camera, None, |_| true)

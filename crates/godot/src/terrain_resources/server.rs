@@ -36,14 +36,18 @@ impl RenderBackend for ServerRenderBackend {
         if surface.vertices.is_empty() || surface.indices.is_empty() {
             return Err(abi::STATUS_INPUT_REJECTED);
         }
-        if let Some(pass) = &self.software
-            && material != self.materials.water.get_rid()
-        {
-            let cutout = material == self.materials.cutout.get_rid();
+        if let Some(pass) = &self.software {
+            let kind = if material == self.materials.water.get_rid() {
+                software::SurfaceKind::Water
+            } else if material == self.materials.cutout.get_rid() {
+                software::SurfaceKind::Cutout
+            } else {
+                software::SurfaceKind::Opaque
+            };
             if !pass
                 .scene
                 .borrow_mut()
-                .stage(mesh, &surface.vertices, cutout)
+                .stage(mesh, &surface.vertices, &surface.faces, kind)
             {
                 return Err(abi::STATUS_INPUT_REJECTED);
             }
@@ -107,6 +111,10 @@ impl RenderBackend for ServerRenderBackend {
         Self::server().free_rid(rid);
     }
 
+    fn is_software(&self) -> bool {
+        self.software.is_some()
+    }
+
     fn set_daylight(&self, daylight: f32) {
         if !Self::on_main_thread() {
             godot_error!("[mornlea-terrain] refusing off-main-thread daylight update");
@@ -117,6 +125,16 @@ impl RenderBackend for ServerRenderBackend {
         }
     }
 
+    fn set_atmosphere(&self, atmosphere: SkyAtmosphere) {
+        if !Self::on_main_thread() {
+            godot_error!("[mornlea-terrain] refusing off-main-thread atmosphere update");
+            return;
+        }
+        if let Some(pass) = &self.software {
+            pass.set_atmosphere(atmosphere);
+        }
+    }
+
     fn set_sky_light_floor(&self, sky_light_floor: f32) {
         if !Self::on_main_thread() {
             godot_error!("[mornlea-terrain] refusing off-main-thread sky light update");
@@ -124,6 +142,33 @@ impl RenderBackend for ServerRenderBackend {
         }
         if let Some(pass) = &self.software {
             pass.set_sky_light_floor(sky_light_floor);
+        }
+    }
+
+    fn upsert_far_tile(&self, key: FarTileKey, origin: [f32; 3], quads: &[FarQuad]) {
+        if !Self::on_main_thread() {
+            return;
+        }
+        if let Some(pass) = &self.software {
+            pass.scene.borrow_mut().upsert_far(key, origin, quads);
+        }
+    }
+
+    fn remove_far_tile(&self, key: FarTileKey) {
+        if !Self::on_main_thread() {
+            return;
+        }
+        if let Some(pass) = &self.software {
+            pass.scene.borrow_mut().remove_far(key);
+        }
+    }
+
+    fn clear_far_tiles(&self) {
+        if !Self::on_main_thread() {
+            return;
+        }
+        if let Some(pass) = &self.software {
+            pass.scene.borrow_mut().clear_far();
         }
     }
 }

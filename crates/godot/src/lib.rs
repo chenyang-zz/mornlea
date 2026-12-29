@@ -44,6 +44,9 @@ unsafe impl ExtensionLibrary for MornleaGodotExtension {
     }
 
     fn on_stage_deinit(stage: InitStage) {
+        if matches!(stage, InitStage::MainLoop | InitStage::Scene) {
+            crate::terrain_resources::clear_software_resources();
+        }
         match deinitialize_godot_stage(stage) {
             Ok(Some(stage)) => godot_print!("[mornlea-lifecycle] rust-deinit={}", stage.label()),
             Ok(None) => {}

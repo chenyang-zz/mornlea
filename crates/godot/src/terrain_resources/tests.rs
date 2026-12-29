@@ -30,6 +30,7 @@ fn quad_surface(layer: u16, quads: usize) -> SurfaceGeometry {
         indices: (0..quads)
             .flat_map(|quad| QUAD_INDICES.map(|index| index + (quad as u32) * 4))
             .collect(),
+        faces: Vec::new(),
     }
 }
 
@@ -452,6 +453,7 @@ fn terrain_resources_rejects_degenerate_geometry_without_backend_calls() {
         opaque: SurfaceGeometry {
             vertices: vec![vertex(11); abi::MAX_SECTION_MESH_QUADS as usize * 4 + 1],
             indices: Vec::new(),
+            faces: Vec::new(),
         },
         cutout: SurfaceGeometry::default(),
         water: SurfaceGeometry::default(),
@@ -527,6 +529,7 @@ fn terrain_upload_preserves_vertex_order_and_lighting_channels() {
     let surface = SurfaceGeometry {
         vertices: vec![vertex(11), second],
         indices: vec![],
+        faces: Vec::new(),
     };
     let mut positions = [Vector3::ZERO; 2];
     let mut uvs = [Vector2::ZERO; 2];
