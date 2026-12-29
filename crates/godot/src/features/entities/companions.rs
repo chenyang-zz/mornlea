@@ -1,7 +1,7 @@
 use ::client::contracts::FamilyOperation;
 use ::client::presentation::frame::{ActorDetail, ActorId, ActorKind, ActorRecord};
 use domain::CompanionId;
-use godot::classes::{BoxMesh, Node3D, StandardMaterial3D};
+use godot::classes::{BoxMesh, Material, Node3D};
 use godot::prelude::*;
 
 use crate::features::format_player_uuid;
@@ -124,13 +124,13 @@ pub(crate) enum CompanionEvent {
 }
 
 struct CompanionSharedAssets {
-    tunic: Gd<StandardMaterial3D>,
-    boots: Gd<StandardMaterial3D>,
-    skin: Gd<StandardMaterial3D>,
-    scarf: Gd<StandardMaterial3D>,
-    hat: Gd<StandardMaterial3D>,
-    hat_band: Gd<StandardMaterial3D>,
-    eyes: Gd<StandardMaterial3D>,
+    tunic: Gd<Material>,
+    boots: Gd<Material>,
+    skin: Gd<Material>,
+    scarf: Gd<Material>,
+    hat: Gd<Material>,
+    hat_band: Gd<Material>,
+    eyes: Gd<Material>,
     leg_mesh: Gd<BoxMesh>,
     torso_mesh: Gd<BoxMesh>,
     scarf_mesh: Gd<BoxMesh>,

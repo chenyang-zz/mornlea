@@ -324,7 +324,13 @@ impl WeatherRenderer {
         let mut instance = MultiMeshInstance3D::new_alloc();
         instance.set_name("WeatherPrecipitation");
         instance.set_multimesh(&multimesh);
-        instance.set_material_override(&material);
+        if let Some(sw_mat) =
+            crate::terrain_resources::make_software_color_material(Color::WHITE, true, true, 0.0003)
+        {
+            instance.set_material_override(&sw_mat);
+        } else {
+            instance.set_material_override(&material);
+        }
         instance.set_cast_shadows_setting(ShadowCastingSetting::OFF);
         instance.set_visible(false);
         parent.add_child(&instance);

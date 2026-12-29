@@ -120,10 +120,51 @@ impl MornleaClientBridge {
         }
     }
 
-    pub(crate) fn set_terrain_daylight_typed(&self, daylight: f32) {
+    pub(crate) fn is_software_terrain_typed(&self) -> bool {
+        self.terrain
+            .as_ref()
+            .is_some_and(BridgeTerrain::is_software)
+    }
+
+    pub(crate) fn set_terrain_atmosphere_typed(
+        &self,
+        atmosphere: crate::features::environment::sky::SkyAtmosphere,
+    ) {
         let _ = abi::boundary::guard_native(Self::on_main_thread(), || {
             if let Some(terrain) = &self.terrain {
-                terrain.set_daylight(daylight);
+                terrain.set_atmosphere(atmosphere);
+            }
+            Ok(())
+        });
+    }
+
+    pub(crate) fn upsert_far_tile_software(
+        &self,
+        key: crate::terrain_lod::FarTileKey,
+        origin: [f32; 3],
+        quads: &[crate::terrain_lod::decode::FarQuad],
+    ) {
+        let _ = abi::boundary::guard_native(Self::on_main_thread(), || {
+            if let Some(terrain) = &self.terrain {
+                terrain.upsert_far_tile(key, origin, quads);
+            }
+            Ok(())
+        });
+    }
+
+    pub(crate) fn remove_far_tile_software(&self, key: crate::terrain_lod::FarTileKey) {
+        let _ = abi::boundary::guard_native(Self::on_main_thread(), || {
+            if let Some(terrain) = &self.terrain {
+                terrain.remove_far_tile(key);
+            }
+            Ok(())
+        });
+    }
+
+    pub(crate) fn clear_far_tiles_software(&self) {
+        let _ = abi::boundary::guard_native(Self::on_main_thread(), || {
+            if let Some(terrain) = &self.terrain {
+                terrain.clear_far_tiles();
             }
             Ok(())
         });

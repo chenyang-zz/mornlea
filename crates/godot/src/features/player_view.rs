@@ -11,6 +11,7 @@ use crate::abi::boundary::CoreTokenValue;
 use crate::bridge::MornleaClientBridge;
 use crate::host::feature_host::MornleaFeatureHost;
 
+use super::camera::smooth::CameraSmoother;
 use super::camera::{MornleaCamera, PlayerBodySample};
 use super::desktop_input::MornleaDesktopInput;
 use super::frame_admitted;
@@ -35,6 +36,7 @@ pub(crate) struct MornleaPlayerViewFeature {
     explicit_ui_blocked: bool,
     admitted: bool,
     last_body: Option<PlayerBodySample>,
+    smoother: CameraSmoother,
     mining_active: bool,
     last_swing_counter: u64,
     #[base]
@@ -59,6 +61,7 @@ impl INode for MornleaPlayerViewFeature {
             explicit_ui_blocked: false,
             admitted: false,
             last_body: None,
+            smoother: CameraSmoother::default(),
             mining_active: false,
             last_swing_counter: 0,
             base,
@@ -112,7 +115,6 @@ impl INode for MornleaPlayerViewFeature {
             self.last_swing_counter = swing_counter;
             self.viewmodel.trigger_swing();
         }
-
         if let Some(mut sample) = self.last_body
             && self.admitted
             && !self.explicit_ui_blocked
@@ -122,6 +124,7 @@ impl INode for MornleaPlayerViewFeature {
                 sample.pitch = pitch;
                 self.last_body = Some(sample);
             }
+            sample.feet = self.smoother.advance(delta as f32);
             let bridge = self.bridge.clone();
             let handles = self.cached_token.zip(self.cached_epoch);
             if let Some(camera) = self.camera.as_mut() {
@@ -237,6 +240,7 @@ impl MornleaPlayerViewFeature {
         self.epoch = epoch;
         self.admitted = false;
         self.last_body = None;
+        self.smoother.reset();
         self.mining_active = false;
         self.cached_hud_hidden = false;
         camera.bind_mut().activate()?;
@@ -250,6 +254,7 @@ impl MornleaPlayerViewFeature {
         self.epoch = epoch;
         self.admitted = false;
         self.last_body = None;
+        self.smoother.reset();
         self.mining_active = false;
         self.cached_modal_ui_blocked = false;
         self.cached_hud_hidden = false;
@@ -266,6 +271,7 @@ impl MornleaPlayerViewFeature {
     pub(crate) fn deactivate(&mut self) {
         self.admitted = false;
         self.last_body = None;
+        self.smoother.reset();
         self.mining_active = false;
         self.cached_modal_ui_blocked = false;
         self.cached_hud_hidden = false;
@@ -327,6 +333,7 @@ impl MornleaPlayerViewFeature {
         self.mining_active = admitted && mining_active;
         if !admitted {
             self.last_body = None;
+            self.smoother.reset();
             self.viewmodel.reset();
         }
 
@@ -347,8 +354,10 @@ impl MornleaPlayerViewFeature {
         let visuals_hidden = self.visuals_hidden();
         self.last_body = body;
         if let Some(sample) = body {
+            self.smoother.observe(sample.feet);
             self.update_target_outline(sample.yaw, sample.pitch, visuals_hidden);
         } else {
+            self.smoother.reset();
             self.target_outline.hide();
         }
         self.viewmodel.update(

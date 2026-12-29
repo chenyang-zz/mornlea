@@ -1,4 +1,4 @@
-use godot::classes::{BoxMesh, MeshInstance3D, Node3D, StandardMaterial3D};
+use godot::classes::{BoxMesh, Material, MeshInstance3D, Node3D};
 use godot::prelude::*;
 
 use super::{HostileArchetype, MAX_HOSTILES, MAX_PASSIVES, MobPoolState};
@@ -10,16 +10,16 @@ mod passives;
 use passives::{PassiveAssets, PassiveSlotNode};
 
 struct HumanoidPalette {
-    body: Gd<StandardMaterial3D>,
-    limbs: Gd<StandardMaterial3D>,
-    head: Gd<StandardMaterial3D>,
-    eyes: Gd<StandardMaterial3D>,
+    body: Gd<Material>,
+    limbs: Gd<Material>,
+    head: Gd<Material>,
+    eyes: Gd<Material>,
     leg_mesh: Gd<BoxMesh>,
     torso_mesh: Gd<BoxMesh>,
     head_mesh: Gd<BoxMesh>,
     arm_mesh: Gd<BoxMesh>,
     eye_mesh: Gd<BoxMesh>,
-    bow: Option<(Gd<BoxMesh>, Gd<StandardMaterial3D>)>,
+    bow: Option<(Gd<BoxMesh>, Gd<Material>)>,
 }
 
 struct HumanoidLayout {
@@ -62,7 +62,7 @@ const BONE_THROWER_LAYOUT: HumanoidLayout = HumanoidLayout {
 };
 
 struct MobSharedAssets {
-    hit_flash: Gd<StandardMaterial3D>,
+    hit_flash: Gd<Material>,
     nightwalker: HumanoidPalette,
     bone_thrower: HumanoidPalette,
     passives: PassiveAssets,
@@ -107,14 +107,14 @@ impl MobSharedAssets {
 
 pub(super) struct FlashPart {
     mesh: Gd<MeshInstance3D>,
-    base_material: Gd<StandardMaterial3D>,
+    base_material: Gd<Material>,
 }
 
 pub(super) fn push_part(
     parent: &mut Node3D,
     name: &str,
     mesh: &Gd<BoxMesh>,
-    mat: &Gd<StandardMaterial3D>,
+    mat: &Gd<Material>,
     pos: [f32; 3],
     parts: Option<&mut Vec<FlashPart>>,
 ) {
@@ -137,7 +137,7 @@ pub(super) fn apply_flash(
     parts: &mut [FlashPart],
     flashing: &mut bool,
     want_flash: bool,
-    flash_mat: &Gd<StandardMaterial3D>,
+    flash_mat: &Gd<Material>,
 ) {
     if *flashing == want_flash {
         return;
@@ -238,7 +238,7 @@ impl HumanoidRig {
         }
     }
 
-    fn apply_anim(&mut self, swing: f32, flash: bool, flash_mat: &Gd<StandardMaterial3D>) {
+    fn apply_anim(&mut self, swing: f32, flash: bool, flash_mat: &Gd<Material>) {
         self.limbs[0].set_rotation(Vector3::new(swing, 0.0, 0.0));
         self.limbs[1].set_rotation(Vector3::new(-swing, 0.0, 0.0));
         self.limbs[2].set_rotation(Vector3::new(self.arm_pitch - swing * 0.5, 0.0, 0.0));

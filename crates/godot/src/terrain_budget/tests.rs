@@ -579,3 +579,41 @@ fn rust_uploads_yield_after_a_slow_section_and_resume_in_submit_order() {
     assert_eq!(idle, FrameReport::default());
     assert_eq!(stage.facts().upload_duration, charged);
 }
+
+#[test]
+fn upsert_immediate_discards_out_of_view_and_invalid_quads_and_tracks_backend_failure() {
+    use super::ImmediateOutcome;
+
+    let (mut stage, script) = staged();
+    let camera = camera_at(0, 0);
+
+    assert_eq!(
+        stage.upsert_immediate(camera, section_at(100, 4, 100, 1), &[stone_quad()]),
+        ImmediateOutcome::Discarded
+    );
+    assert_eq!(stage.facts().uploads_discarded, 1);
+    assert_eq!(stage.facts().uploads_failed, 0);
+    assert_eq!(stage.facts().live_sections, 0);
+
+    let invalid_quad = stone_quad() | (1u64 << 63);
+    assert_eq!(
+        stage.upsert_immediate(camera, section_at(0, 4, 0, 1), &[invalid_quad]),
+        ImmediateOutcome::Discarded
+    );
+    assert_eq!(stage.facts().uploads_discarded, 2);
+    assert_eq!(stage.facts().uploads_failed, 0);
+
+    assert_eq!(
+        stage.upsert_immediate(camera, section_at(0, 4, 0, 1), &[stone_quad()]),
+        ImmediateOutcome::Applied
+    );
+    assert_eq!(stage.facts().uploads_applied, 1);
+    assert_eq!(stage.facts().live_sections, 1);
+
+    script.fail_surface_in(0);
+    assert_eq!(
+        stage.upsert_immediate(camera, section_at(1, 4, 0, 1), &[stone_quad()]),
+        ImmediateOutcome::Failed
+    );
+    assert_eq!(stage.facts().uploads_failed, 1);
+}

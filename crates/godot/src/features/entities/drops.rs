@@ -17,7 +17,9 @@ use domain::items::{
     ITEM_WORKBENCH,
 };
 use godot::classes::base_material_3d::{CullMode, TextureFilter, TextureParam, Transparency};
-use godot::classes::{BoxMesh, MeshInstance3D, Node3D, QuadMesh, StandardMaterial3D};
+use godot::classes::{
+    BoxMesh, Material, MeshInstance3D, Node3D, QuadMesh, StandardMaterial3D, Texture2D,
+};
 use godot::prelude::*;
 
 use crate::hud::atlas;
@@ -208,7 +210,7 @@ pub(crate) struct DropVisuals {
     atlas_tiles: i32,
     quad_mesh: Gd<QuadMesh>,
     fallback_box_mesh: Gd<BoxMesh>,
-    materials: HashMap<u16, Gd<StandardMaterial3D>>,
+    materials: HashMap<u16, Gd<Material>>,
     slots: Vec<Option<DropSlotNode>>,
 }
 
@@ -239,7 +241,7 @@ impl DropVisuals {
         }
     }
 
-    fn material_for_item(&mut self, item_id: u16) -> Gd<StandardMaterial3D> {
+    fn material_for_item(&mut self, item_id: u16) -> Gd<Material> {
         if let Some(existing) = self.materials.get(&item_id) {
             return existing.clone();
         }
@@ -247,18 +249,26 @@ impl DropVisuals {
             && item_id > 0
             && item_id < ITEM_ID_MAX
         {
-            let mut mat = StandardMaterial3D::new_gd();
             let texture = sheet.texture();
-            mat.set_texture(TextureParam::ALBEDO, &texture);
-            mat.set_texture_filter(TextureFilter::NEAREST);
-            mat.set_transparency(Transparency::ALPHA_SCISSOR);
-            mat.set_cull_mode(CullMode::DISABLED);
-            mat.set_roughness(0.75);
             let scale_y = 1.0 / (self.atlas_tiles as f32);
             let offset_y = (f32::from(item_id)) * scale_y;
-            mat.set_uv1_scale(Vector3::new(1.0, scale_y, 1.0));
-            mat.set_uv1_offset(Vector3::new(0.0, offset_y, 0.0));
-            mat
+            if let Some(sw_mat) = crate::terrain_resources::make_software_textured_material(
+                &texture.clone().upcast::<Texture2D>(),
+                Vector2::new(1.0, scale_y),
+                Vector2::new(0.0, offset_y),
+            ) {
+                sw_mat.upcast::<Material>()
+            } else {
+                let mut mat = StandardMaterial3D::new_gd();
+                mat.set_texture(TextureParam::ALBEDO, &texture);
+                mat.set_texture_filter(TextureFilter::NEAREST);
+                mat.set_transparency(Transparency::ALPHA_SCISSOR);
+                mat.set_cull_mode(CullMode::DISABLED);
+                mat.set_roughness(0.75);
+                mat.set_uv1_scale(Vector3::new(1.0, scale_y, 1.0));
+                mat.set_uv1_offset(Vector3::new(0.0, offset_y, 0.0));
+                mat.upcast::<Material>()
+            }
         } else {
             let [r, g, b] = item_fallback_color(item_id);
             make_material(r, g, b, 0.72)

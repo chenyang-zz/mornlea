@@ -4,7 +4,7 @@ use std::hash::Hash;
 
 use ::client::presentation::frame::ActorDimension;
 use godot::classes::base_material_3d::Feature;
-use godot::classes::{BoxMesh, MeshInstance3D, Node3D, StandardMaterial3D};
+use godot::classes::{BoxMesh, Material, MeshInstance3D, Node3D, StandardMaterial3D};
 use godot::prelude::*;
 
 pub(crate) const POS_SMOOTH_RATE: f32 = 14.0;
@@ -268,30 +268,46 @@ pub(crate) fn make_box_mesh(sx: f32, sy: f32, sz: f32) -> Gd<BoxMesh> {
     mesh
 }
 
-pub(crate) fn make_material(r: f32, g: f32, b: f32, roughness: f32) -> Gd<StandardMaterial3D> {
+pub(crate) fn make_material(r: f32, g: f32, b: f32, roughness: f32) -> Gd<Material> {
+    let color = Color::from_rgba(r, g, b, 1.0);
+    if let Some(mat) =
+        crate::terrain_resources::make_software_color_material(color, false, false, 0.00015)
+    {
+        return mat.upcast::<Material>();
+    }
     let mut mat = StandardMaterial3D::new_gd();
-    mat.set_albedo(Color::from_rgba(r, g, b, 1.0));
+    mat.set_albedo(color);
     mat.set_roughness(roughness);
-    mat
+    mat.upcast::<Material>()
 }
 
 pub(crate) fn make_emissive_material(
     albedo: [f32; 3],
     emission: [f32; 3],
     energy: f32,
-) -> Gd<StandardMaterial3D> {
-    let mut mat = make_material(albedo[0], albedo[1], albedo[2], 0.6);
+) -> Gd<Material> {
+    if let Some(mat) = crate::terrain_resources::make_software_color_material(
+        Color::from_rgba(albedo[0], albedo[1], albedo[2], 1.0),
+        false,
+        false,
+        0.00015,
+    ) {
+        return mat.upcast::<Material>();
+    }
+    let mut mat = StandardMaterial3D::new_gd();
+    mat.set_albedo(Color::from_rgba(albedo[0], albedo[1], albedo[2], 1.0));
+    mat.set_roughness(0.6);
     mat.set_feature(Feature::EMISSION, true);
     mat.set_emission(Color::from_rgba(emission[0], emission[1], emission[2], 1.0));
     mat.set_emission_energy_multiplier(energy);
-    mat
+    mat.upcast::<Material>()
 }
 
 pub(crate) fn add_box_part(
     parent: &mut Node3D,
     name: &str,
     mesh: &Gd<BoxMesh>,
-    material: &Gd<StandardMaterial3D>,
+    material: &Gd<Material>,
     offset: Vector3,
 ) -> Gd<MeshInstance3D> {
     let mut instance = MeshInstance3D::new_alloc();

@@ -13,8 +13,17 @@ use godot::prelude::*;
 
 use crate::abi;
 use crate::bridge::TerrainAtlas;
+use crate::features::environment::sky::SkyAtmosphere;
 use crate::mesh_worker::SectionId;
 use crate::quad_decode::{SectionGeometry, SurfaceGeometry};
+use crate::terrain_lod::FarTileKey;
+use crate::terrain_lod::decode::FarQuad;
+
+pub(crate) use software::backdrop::{
+    SOFTWARE_BACKDROP_CANVAS_LAYER, clear_cached_resources as clear_software_resources,
+    make_software_color_material, make_software_textured_material,
+    register_external_depth_material,
+};
 
 pub(crate) const SECTION_EDGE_BLOCKS: i32 = abi::SECTION_EDGE_BLOCKS as i32;
 
@@ -62,7 +71,21 @@ pub(crate) trait RenderBackend {
 
     fn free_rid(&self, rid: Rid);
 
+    fn is_software(&self) -> bool {
+        false
+    }
+
     fn set_daylight(&self, _daylight: f32) {}
+
+    fn set_atmosphere(&self, atmosphere: SkyAtmosphere) {
+        self.set_daylight(atmosphere.daylight);
+    }
+
+    fn upsert_far_tile(&self, _key: FarTileKey, _origin: [f32; 3], _quads: &[FarQuad]) {}
+
+    fn remove_far_tile(&self, _key: FarTileKey) {}
+
+    fn clear_far_tiles(&self) {}
 }
 
 pub(crate) struct TerrainMaterialResources {
@@ -100,7 +123,7 @@ fn uses_software_terrain(target_os: &str, adapter: &str) -> bool {
 pub(crate) fn production_render_backend(
     materials: TerrainMaterialResources,
     node: &Gd<godot::classes::Node3D>,
-    scenario: Rid,
+    _scenario: Rid,
     atlas: Rc<TerrainAtlas>,
 ) -> Result<Box<dyn RenderBackend>, (u32, String)> {
     let adapter = RenderingServer::singleton()
@@ -113,8 +136,9 @@ pub(crate) fn production_render_backend(
                 "the terrain viewport is missing".to_owned(),
             )
         })?;
+        let parent = node.clone().upcast::<Node>();
         Some(
-            software::TerrainPass::new(viewport, scenario, Rc::clone(&atlas.pixels))
+            software::TerrainPass::new(viewport, &parent, Rc::clone(&atlas.pixels))
                 .map_err(|message| (abi::STATUS_INTERNAL, message.to_owned()))?,
         )
     } else {

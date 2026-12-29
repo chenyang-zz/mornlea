@@ -270,6 +270,7 @@ impl INode for MornleaAppRoot {
             .try_get_node_as::<MornleaFeatureHost>("FeatureHost")
         {
             host.bind_mut().deactivate();
+            crate::terrain_resources::clear_software_resources();
             godot_print!("[mornlea-lifecycle] host-deinit=features");
         }
         if self
