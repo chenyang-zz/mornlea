@@ -1,5 +1,3 @@
-//! Waterlogged block-state layout (`619..1015`) and `BlockState` waterlogging ops.
-
 use super::BLOCK_ID_MAX;
 use super::arch::SlabType;
 use super::arch_table::{

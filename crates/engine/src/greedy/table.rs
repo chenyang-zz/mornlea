@@ -11,11 +11,11 @@ const TABLE_SLOTS: usize = MAX_REGISTRY_ENTRIES + 1;
 pub(super) const FLAG_AXIAL: u8 = 1 << 0;
 pub(super) const FLAG_OPAQUE: u8 = 1 << 1;
 pub(super) const FLAG_PLANT: u8 = 1 << 2;
-pub(super) const FLAG_FLUID: u8 = 1 << 3;
+pub(super) const FLAG_PURE_FLUID: u8 = 1 << 3;
 pub(super) const FLAG_SHORT: u8 = 1 << 4;
 pub(super) const FLAG_WATERLOGGED: u8 = 1 << 5;
 pub(super) const FLAG_WATER_FLUID: u8 = 1 << 6;
-pub(super) const FLAG_NON_MERGEABLE: u8 = FLAG_FLUID | FLAG_SHORT;
+pub(super) const FLAG_NON_MERGEABLE: u8 = FLAG_PURE_FLUID | FLAG_SHORT;
 
 pub(super) struct GreedyTable {
     pub(super) flags: Box<[u8]>,
@@ -63,11 +63,9 @@ impl GreedyTable {
                 f |= FLAG_PLANT;
             }
             if registry.is_waterlogged_row(row) {
-                // Keep FLAG_FLUID clear so Default waterlogged blocks render un-deformed
-                // while fluid_height still drives corner interpolation for water overlays.
                 f |= FLAG_WATERLOGGED | FLAG_WATER_FLUID;
             } else if entry.fluid_height != 0 {
-                f |= FLAG_FLUID;
+                f |= FLAG_PURE_FLUID;
                 if entry.light_attenuation == 1 {
                     f |= FLAG_WATER_FLUID;
                 }
@@ -123,7 +121,7 @@ impl GreedyTable {
                 f |= FLAG_PLANT;
             }
             if entry.fluid_height != 0 {
-                f |= FLAG_FLUID;
+                f |= FLAG_PURE_FLUID;
                 if entry.light_attenuation == 1 {
                     f |= FLAG_WATER_FLUID;
                 }

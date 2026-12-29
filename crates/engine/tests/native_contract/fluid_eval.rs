@@ -52,7 +52,6 @@ fn native_tick_fluid_cell_handles_vertical_priority_and_overflow_safe_coords() {
             .all(|w| w.pos != [i32::MIN, i32::MIN, i32::MAX])
     );
 
-    // Directional occlusion on a waterlogged source blocks Down while allowing open horizontal sides.
     let mut slab_world = MapWorld(BTreeMap::new());
     slab_world.0.insert(
         [0, 10, 0],

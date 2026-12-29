@@ -573,7 +573,6 @@ fn bucket_place_and_collect_waterlog_drain_fallback_and_preserve_chest() {
         .unwrap()
         .id();
 
-    // PlaceWater on dry waterloggable block waterlogs in place; CollectWater drains it back.
     let (mut state, session) = commit_live_scene(
         &[(BlockPos::new(5, 64, 5), STONE), (target, dry_slab)],
         pos,
@@ -622,7 +621,6 @@ fn bucket_place_and_collect_waterlog_drain_fallback_and_preserve_chest() {
         ITEM_WATER_BUCKET
     );
 
-    // CollectWater on dry waterloggable block refuses NotFluidSource.
     {
         let mut ctx = TickContext::restage(&mut state, TickBudget::full());
         let mut inv = InventoryRecord::empty();
@@ -640,7 +638,6 @@ fn bucket_place_and_collect_waterlog_drain_fallback_and_preserve_chest() {
         )))
     );
 
-    // PlaceWater on dry waterloggable block with empty bucket refuses BucketMismatch.
     let events = submit_and_tick(&mut state, session, 4, Command::PlaceWater(look_center));
     assert!(
         events.contains(&Event::CommandRejected(CommandRejection::new(
@@ -649,9 +646,6 @@ fn bucket_place_and_collect_waterlog_drain_fallback_and_preserve_chest() {
         )))
     );
 
-    // PlaceWater on already-waterlogged slab falls back to adjacent cell (AIR -> WATER_SOURCE;
-    // dry fence -> waterlogged fence; occupied -> Occupied). Aim at x=5.15 so the ray clears
-    // center-post occupants (fence/torch at 5.375..5.625) in adj and strikes target's NegZ face.
     let fallback_pos = [5.15, 64.0, 2.5];
     let fallback_look = look_at([5.15, 65.62, 2.5], [5.15, 65.25, 5.0]);
     for (adj_before, expected_adj, expected_reject) in [
@@ -678,8 +672,6 @@ fn bucket_place_and_collect_waterlog_drain_fallback_and_preserve_chest() {
         }
     }
 
-    // PlaceWater on Double slab falls back to adjacent cell (cannot waterlog Double slab).
-    // Support also connects the fence south to the Double slab while preserving waterlogged.
     let (mut s, sess) = commit_live_scene(
         &[(target, double_slab), (adj, dry_fence)],
         fallback_pos,
@@ -696,7 +688,6 @@ fn bucket_place_and_collect_waterlog_drain_fallback_and_preserve_chest() {
     assert!(adj_after.is_waterlogged());
     assert!(adj_after.connect4().unwrap().has(HorizontalFacing::South));
 
-    // Waterlogging and draining a chest preserves its container slot and items.
     let look_chest = look_at(eye, [5.5, 65.4, 5.0625]);
     let (mut cs, csess) = commit_live_scene(
         &[(BlockPos::new(5, 64, 5), STONE)],
@@ -792,7 +783,6 @@ fn breaking_and_decay_waterlogged_blocks_restore_water_source() {
         ],
     );
 
-    // Mine waterlogged stair -> leaves WATER_SOURCE and drops stair.
     let stair_eye = [5.5, 65.62, 3.5];
     let stair_look = look_at(stair_eye, [5.5, 64.25, 5.0]);
     let actor = spawn_player(&mut ctx, session, [5.5, 64.0, 3.5], stair_look, 0, 0);
@@ -805,7 +795,6 @@ fn breaking_and_decay_waterlogged_blocks_restore_water_source() {
             .any(|d| d.stack.item == ITEM_OAK_STAIRS)
     );
 
-    // Place waterlogged chest, fill with coal, mine it -> leaves WATER_SOURCE + drops chest & coal.
     let chest_eye = [7.5, 65.62, 3.5];
     let chest_place_look = look_at(chest_eye, [7.5, 64.0, 5.5]);
     let actor = spawn_player(
@@ -849,7 +838,6 @@ fn breaking_and_decay_waterlogged_blocks_restore_water_source() {
     assert!(drop_items.contains(&ITEM_CHEST));
     assert!(drop_items.contains(&ITEM_COAL));
 
-    // Break backing wall behind waterlogged ladder -> leaves WATER_SOURCE + drops ITEM_LADDER.
     set_block(&mut ctx, ladder_wall, AIR);
     run_support(&mut ctx);
     assert_eq!(ctx.read().block(DIM, ladder_pos), Some(WATER_SOURCE));
@@ -860,8 +848,6 @@ fn breaking_and_decay_waterlogged_blocks_restore_water_source() {
             .any(|d| d.stack.item == ITEM_LADDER)
     );
 
-    // Random-tick decay of waterlogged non-persistent distance-7 leaf leaves WATER_SOURCE
-    // both with and without sapling drop.
     let wet_decay_leaf = BlockState::leaves(7, false)
         .unwrap()
         .with_waterlogged(true)
@@ -982,7 +968,6 @@ fn state_preservation_across_recomputes_chest_pairing_and_trapdoor_toggle() {
         Some(WallSide::Low)
     );
 
-    // Chest pairing (regular & sneak) and unpairing preserve waterlogged flags and items.
     let mut chest_auth = authority();
     let csess = chest_auth
         .admit(login(7, "Chest"), TransportKind::Memory)
@@ -1025,7 +1010,6 @@ fn state_preservation_across_recomputes_chest_pairing_and_trapdoor_toggle() {
     })
     .unwrap();
 
-    // Pair dry chest B with waterlogged chest A.
     let actor = spawn_player(
         &mut cctx,
         csess,
@@ -1042,7 +1026,6 @@ fn state_preservation_across_recomputes_chest_pairing_and_trapdoor_toggle() {
     assert_eq!(b_paired.chest_type(), Some(ChestType::Right));
     assert!(!b_paired.is_waterlogged());
 
-    // Mine dry chest B -> chest A unpairs to Single and stays waterlogged with items intact.
     let b_mine_look = look_at([7.5, 65.62, 6.5], [7.5, 64.4, 8.0625]);
     let actor = spawn_player(&mut cctx, csess, [7.5, 64.0, 6.5], b_mine_look, 0, 0);
     mine_from(&mut cctx, actor, b_mine_look);
@@ -1058,7 +1041,6 @@ fn state_preservation_across_recomputes_chest_pairing_and_trapdoor_toggle() {
         ContainerSlots::Chest(a_items)
     );
 
-    // Sneak-place chest C in WATER_SOURCE against waterlogged chest A -> both waterlogged.
     let sneak_look = look_at([11.5, 65.62, 8.5], [8.9375, 64.4, 8.5]);
     let actor = spawn_player(
         &mut cctx,
@@ -1081,7 +1063,6 @@ fn state_preservation_across_recomputes_chest_pairing_and_trapdoor_toggle() {
             .is_waterlogged()
     );
 
-    // Trapdoor toggle preserves waterlogged and lets water flow out through opened bottom face.
     let mut trap_auth = authority();
     let tsess = trap_auth
         .admit(login(8, "Trap"), TransportKind::Memory)
@@ -1139,7 +1120,6 @@ fn state_preservation_across_recomputes_chest_pairing_and_trapdoor_toggle() {
 
 #[test]
 fn directional_fluid_flow_no_flowing_waterlog_and_infinite_source_conversion() {
-    // 1. Waterlogged bottom slab blocks Down and flows out all 4 horizontal sides.
     let mut slab_cells = Vec::new();
     build_floor(2, 8, 2, 8, 65, &mut slab_cells);
     slab_cells.retain(|(p, _)| *p != BlockPos::new(5, 65, 5));
@@ -1165,7 +1145,6 @@ fn directional_fluid_flow_no_flowing_waterlog_and_infinite_source_conversion() {
         );
     }
 
-    // 2. Waterlogged straight stairs (North, Bottom) blocks Down & North, flows South/East/West.
     let mut stair_cells = Vec::new();
     build_floor(2, 8, 2, 8, 65, &mut stair_cells);
     stair_cells.retain(|(p, _)| *p != BlockPos::new(5, 65, 5));
@@ -1197,7 +1176,6 @@ fn directional_fluid_flow_no_flowing_waterlog_and_infinite_source_conversion() {
         );
     }
 
-    // 3. Flowing water does NOT waterlog dry stairs, slabs, or fences.
     let dry_stair = BlockState::stairs(
         BlockId::OakStairs,
         HorizontalFacing::South,
@@ -1238,8 +1216,6 @@ fn directional_fluid_flow_no_flowing_waterlog_and_infinite_source_conversion() {
         Some(dry_fence)
     );
 
-    // 4. Two adjacent sources + solid below waterlog dry waterloggable block (zero drops);
-    //    without solid below it stays dry; waterlogged blocks count as sources too.
     let wet_fence = BlockState::fence(Connect4::NONE)
         .with_waterlogged(true)
         .unwrap()
@@ -1300,7 +1276,6 @@ fn world_ecology_spawn_tier_and_section_has_fluid_with_waterlogged_only_section(
         .unwrap()
         .id();
 
-    // 1. Farmland hydrates near ONLY a waterlogged slab, and grass decays directly under one.
     let (tick, farm_pos) = (1u64..512)
         .find_map(|t| {
             let p = sampled_pos(7, t, 8);
@@ -1346,7 +1321,6 @@ fn world_ecology_spawn_tier_and_section_has_fluid_with_waterlogged_only_section(
     random_blocks::advance(&mut ctx, &[chunk_key()]).unwrap();
     assert_eq!(ctx.read().block(DIM, farm_pos), Some(DIRT));
 
-    // 2. Sugar cane accepts waterlogged fence as hydration and pops when drained.
     let mut auth = authority();
     let session = auth
         .admit(login(10, "Farmer"), TransportKind::Memory)
@@ -1380,9 +1354,6 @@ fn world_ecology_spawn_tier_and_section_has_fluid_with_waterlogged_only_section(
             .any(|d| d.stack.item == ITEM_SUGAR_CANE)
     );
 
-    // 3. Committed waterlogged-only section (NO pure water, NO staged block overlays):
-    //    verifies ReadyChunk::section_has_fluid for player oxygen, fall reset, fluid rescan,
-    //    and spawn tier classification.
     let wet_open_trap = BlockState::trapdoor(HorizontalFacing::South, VerticalHalf::Bottom, true)
         .with_waterlogged(true)
         .unwrap()
@@ -1404,11 +1375,9 @@ fn world_ecology_spawn_tier_and_section_has_fluid_with_waterlogged_only_section(
     );
     assert!(!world::is_climbable_at(wet_open_trap, STONE));
 
-    // Spawn scan treats standing in waterlogged open trapdoor as Submerged, never Dry.
     let spawn = scan_spawn_column(&ctx.read(), DIM, SpawnColumn { x: 5, z: 5 }, 1.62).unwrap();
     assert_eq!(spawn.site.map(|s| s.tier), Some(SpawnTier::Submerged));
 
-    // Active fluid rescan discovers waterlogged blocks in a waterlogged-only section.
     let mut rescan_sched = FluidSchedule::new();
     let scope = BTreeSet::from([chunk_key()]);
     let rescan_report =
@@ -1418,7 +1387,6 @@ fn world_ecology_spawn_tier_and_section_has_fluid_with_waterlogged_only_section(
         "rescan must enqueue waterlogged cells in waterlogged-only section"
     );
 
-    // Player oxygen drains and fall_distance resets to 0.0 inside waterlogged-only section.
     let look = LookAngles::try_new(0.0, 0.0).unwrap();
     let actor = spawn_player(&mut ctx, session, [5.5, 64.0, 5.5], look, 0, 0);
     let mut rt = ctx.read().runtime(actor).unwrap().clone();
@@ -1449,8 +1417,6 @@ fn world_ecology_spawn_tier_and_section_has_fluid_with_waterlogged_only_section(
     .unwrap();
     assert_eq!(ctx.read().runtime(actor).unwrap().fall_distance, 0.0);
 
-    // After draining both waterlogged trapdoors and committing ReadyChunk (no staged overlays),
-    // section_has_fluid drops back to false and oxygen refills.
     let mut dry_auth = authority();
     let dsess = dry_auth
         .admit(login(12, "DryDiver"), TransportKind::Memory)

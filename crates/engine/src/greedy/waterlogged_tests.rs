@@ -223,7 +223,6 @@ fn with_water_overlay_validates_entries_and_rejects_invalid_ids() {
         );
     }
 
-    // Also verify opaque entry with fluid_height=14 and light_attenuation=1 is rejected.
     let mut opaque_fluid = base_entries();
     opaque_fluid[STONE as usize].fluid_height = 14;
     opaque_fluid[STONE as usize].light_attenuation = 1;
@@ -309,19 +308,15 @@ fn waterlogged_uniform_section_is_not_skipped_by_uniform_fast_path() {
 fn waterlogged_culls_against_water_interpolates_corners_and_draws_against_lava() {
     let reg = waterlogged_registry();
     let mut blocks = Box::new([AIR; LIGHT_VOLUME]);
-    // Pair 1: waterlogged slab next to flowing water (fluid_height 10) -> culled + height 12 edge.
     blocks[cell_idx(4, 4, 4)] = WL_SLAB;
     blocks[cell_idx(5, 4, 4)] = WATER_FLOW;
-    // Pair 2: waterlogged slab under pure water -> top culled, side top corners reach FULL_FLUID_HEIGHT.
     blocks[cell_idx(4, 8, 4)] = WL_SLAB;
     blocks[cell_idx(4, 9, 4)] = WATER_SRC;
-    // Pair 3: waterlogged slab next to lava -> side water face still drawn.
     blocks[cell_idx(10, 4, 4)] = WL_SLAB;
     blocks[cell_idx(11, 4, 4)] = LAVA;
 
     let (quads, _) = run_native_mesh(&blocks, &[false; 9], &[[0; 256]; 9], &reg);
 
-    // Pair 1: no internal water face between (4,4,4) PosX and (5,4,4) NegX.
     assert!(!quads.iter().any(|q| {
         (q.x(), q.y(), q.z()) == (4, 4, 4)
             && q.material() == WATER_MAT
@@ -352,7 +347,6 @@ fn waterlogged_culls_against_water_interpolates_corners_and_draws_against_lava()
     assert_eq!(wl_top.corners()[2], flow_top.corners()[1]);
     assert_eq!(wl_top.corners()[3], 12);
 
-    // Pair 2: waterlogged under water has no PosY water face and full-height side corners.
     assert!(!quads.iter().any(|q| {
         (q.x(), q.y(), q.z()) == (4, 8, 4)
             && q.material() == WATER_MAT
@@ -371,7 +365,6 @@ fn waterlogged_culls_against_water_interpolates_corners_and_draws_against_lava()
         [0, FULL_FLUID_HEIGHT, FULL_FLUID_HEIGHT, 0]
     );
 
-    // Pair 3: waterlogged next to lava must still draw its PosX water overlay face.
     assert!(quads.iter().any(|q| {
         (q.x(), q.y(), q.z()) == (10, 4, 4)
             && q.material() == WATER_MAT
@@ -383,7 +376,6 @@ fn waterlogged_culls_against_water_interpolates_corners_and_draws_against_lava()
 fn waterlogged_blocks_stop_direct_sky_and_attenuate_light_by_one() {
     let reg = waterlogged_registry();
     let mut blocks = Box::new([STONE; LIGHT_VOLUME]);
-    // Open vertical shaft at (8, y, 8) from y = 1..=31 so sky enters only from straight above.
     for y in 1..32 {
         blocks[cell_idx(8, y, 8)] = AIR;
     }
@@ -406,7 +398,6 @@ fn waterlogged_blocks_stop_direct_sky_and_attenuate_light_by_one() {
     mesh_scene(&view, &mut scene_scratch, None).unwrap();
 
     for scratch in [&native_scratch, &scene_scratch] {
-        // Direct sun above WL_SLAB is 15; inside WL_SLAB drops to 14; below drops to 13, 12, 11.
         assert_eq!(scratch.levels[light_idx(8, 9, 8)] >> 4, 15);
         assert_eq!(scratch.levels[light_idx(8, 8, 8)] >> 4, 14);
         assert_eq!(scratch.levels[light_idx(8, 7, 8)] >> 4, 13);
@@ -414,7 +405,6 @@ fn waterlogged_blocks_stop_direct_sky_and_attenuate_light_by_one() {
         assert_eq!(scratch.levels[light_idx(8, 3, 8)] >> 4, 9);
     }
 
-    // Block light from torch passes through both waterlogged SubBoxes and Default blocks.
     let mut dark = Box::new([STONE; LIGHT_VOLUME]);
     dark[cell_idx(7, 4, 8)] = TORCH;
     dark[cell_idx(8, 4, 8)] = WL_SLAB;

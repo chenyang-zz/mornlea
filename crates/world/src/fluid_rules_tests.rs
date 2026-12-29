@@ -356,7 +356,6 @@ fn flow_height_camera_and_cell_info_handle_waterlogged_and_partial_blocks() {
         .unwrap()
         .id();
 
-    // Camera height above a water source reaches 1.0 under full cubes, bottom slabs, or water.
     assert_eq!(fluid_camera_height_at(WATER_SOURCE, || Some(2)), 1.0);
     assert_eq!(
         fluid_camera_height_at(WATER_SOURCE, || Some(bottom_slab)),

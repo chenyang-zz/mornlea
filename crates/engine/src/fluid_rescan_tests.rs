@@ -208,7 +208,6 @@ fn waterlogged_source_rescan_respects_directional_occlusion_and_waterlog_targets
         occludes_faces: FluidDirection::East.bit(),
     };
 
-    // Air on occluded East face and neighbor's occluded East face on West side -> fixed point.
     let mut sealed = MockRescanWorld::new(0, 0);
     sealed.uniform[2] = None;
     sealed.has_fluid[2] = Some(true);
@@ -220,13 +219,11 @@ fn waterlogged_source_rescan_respects_directional_occlusion_and_waterlog_targets
     assert_eq!(res.emitted, 0);
     assert!(out.is_empty());
 
-    // Open South face next to dry waterloggable target -> emitted.
     sealed.cells.insert((5, 34, 6), DRY_SLAB);
     let res = scan_rescan_section(&sealed, 2, FULL, |p| out.push(p)).unwrap();
     assert_eq!(res.emitted, 1);
     assert_eq!(out, vec![[5, -30, 5]]);
 
-    // Open North face next to air -> emitted.
     out.clear();
     sealed.cells.remove(&(5, 34, 6));
     sealed.cells.insert((5, 34, 4), AIR);
@@ -234,7 +231,6 @@ fn waterlogged_source_rescan_respects_directional_occlusion_and_waterlog_targets
     assert_eq!(res.emitted, 1);
     assert_eq!(out, vec![[5, -30, 5]]);
 
-    // Uniform source section adjacent to uniform dry waterloggable section does not shortcut.
     let mut border = MockRescanWorld::new(0, 0);
     border.uniform[1] = Some(SOURCE);
     border.has_fluid[1] = Some(true);

@@ -421,7 +421,6 @@ fn directional_occlusion_controls_outflow_and_infinite_source_formation() {
     );
     let trapdoor_east_wl = waterlogged_source(FluidDirection::East.bit(), false);
 
-    // Bottom slab occludes Down only: does not fall into air below, flows out all 4 sides.
     let mut slab_world = TestWorld::new(AIR);
     slab_world.set([0, 5, 0], bottom_slab_wl);
     let slab_out = tick_fluid_cell(&mut slab_world, [0, 5, 0]);
@@ -430,7 +429,6 @@ fn directional_occlusion_controls_outflow_and_infinite_source_formation() {
     assert!(!slab_targets.contains(&[0, 4, 0]));
     assert_eq!(slab_targets.len(), 4);
 
-    // Straight stair occludes Down and North: blocked North/Down, flows South/West/East.
     let mut stair_world = TestWorld::new(AIR);
     stair_world.floor(-2, 2, -2, 2, 0);
     stair_world.set([0, 1, 0], stair_wl);
@@ -442,7 +440,6 @@ fn directional_occlusion_controls_outflow_and_infinite_source_formation() {
     assert!(stair_targets.contains(&[-1, 1, 0]));
     assert!(stair_targets.contains(&[1, 1, 0]));
 
-    // Vertical trapdoor occludes East: falls down when open below, blocked East when on floor.
     let mut trap_floor = TestWorld::new(AIR);
     trap_floor.floor(-2, 2, -2, 2, 0);
     trap_floor.set([0, 1, 0], trapdoor_east_wl);
@@ -451,7 +448,6 @@ fn directional_occlusion_controls_outflow_and_infinite_source_formation() {
     assert!(!trap_targets.contains(&[1, 1, 0]));
     assert_eq!(trap_targets.len(), 3);
 
-    // Infinite water source forms through open faces and is blocked by occluded facing walls.
     let mut open_inf = TestWorld::new(AIR);
     open_inf.floor(-2, 2, -2, 2, 0);
     open_inf.set(
@@ -489,7 +485,6 @@ fn directional_occlusion_controls_outflow_and_infinite_source_formation() {
 fn dry_waterloggable_rejects_flowing_but_accepts_infinite_source() {
     let dry_slab = dry_waterloggable(FluidDirection::Down.bit(), false);
 
-    // Single side source must not waterlog a dry slab with flowing water.
     let mut side = TestWorld::new(SOLID);
     side.set([0, 1, 0], SOURCE);
     side.set([1, 1, 0], dry_slab);
@@ -499,7 +494,6 @@ fn dry_waterloggable_rejects_flowing_but_accepts_infinite_source() {
             .is_empty()
     );
 
-    // Falling water above a dry slab must not waterlog it and must fan sideways instead.
     let mut falling = TestWorld::new(AIR);
     falling.set([0, 3, 0], SOURCE);
     falling.set([0, 2, 0], flowing(7));
@@ -508,7 +502,6 @@ fn dry_waterloggable_rejects_flowing_but_accepts_infinite_source() {
     assert!(fall_out.spread_writes().iter().all(|w| w.pos != [0, 1, 0]));
     assert_eq!(fall_out.spread_writes().len(), 4);
 
-    // Two adjacent sources plus solid support convert a dry waterloggable block into Source.
     let mut inf_side = TestWorld::new(SOLID);
     inf_side.set([-1, 1, 0], SOURCE);
     inf_side.set([1, 1, 0], SOURCE);
@@ -522,7 +515,6 @@ fn dry_waterloggable_rejects_flowing_but_accepts_infinite_source() {
         }]
     );
 
-    // Downward spread also waterlogs when two horizontal sources + support make Source.
     let mut inf_down = TestWorld::new(SOLID);
     inf_down.set([0, 2, 0], SOURCE);
     inf_down.set([-1, 1, 0], SOURCE);
@@ -542,7 +534,6 @@ fn dry_waterloggable_rejects_flowing_but_accepts_infinite_source() {
 fn waterlogged_source_is_never_overwritten_and_counts_as_source_neighbor() {
     let wl = waterlogged_source(FluidDirection::Down.bit(), false);
 
-    // Waterlogged source never writes self or requeues self, even with no neighbor sources.
     let mut solo = TestWorld::new(SOLID);
     solo.set([0, 1, 0], wl);
     let solo_out = tick_fluid_cell(&mut solo, [0, 1, 0]);
@@ -550,14 +541,12 @@ fn waterlogged_source_is_never_overwritten_and_counts_as_source_neighbor() {
     assert!(!solo_out.requeue_self);
     assert!(solo_out.spread_writes().is_empty());
 
-    // Flowing water next to a waterlogged source never overwrites the waterlogged cell.
     let mut adjacent = TestWorld::new(SOLID);
     adjacent.set([0, 1, 0], flowing(7));
     adjacent.set([1, 1, 0], wl);
     let adj_out = tick_fluid_cell(&mut adjacent, [0, 1, 0]);
     assert!(adj_out.spread_writes().iter().all(|w| w.pos != [1, 1, 0]));
 
-    // Two waterlogged sources act as source neighbors for infinite water source creation.
     let mut pair = TestWorld::new(SOLID);
     pair.set([-1, 1, 0], wl);
     pair.set([1, 1, 0], wl);
