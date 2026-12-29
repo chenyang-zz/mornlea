@@ -200,6 +200,9 @@ fn encode_server_payload(packet: &ServerPacket) -> Vec<u8> {
         ServerPacket::ProjectileSpawn(record) => record.encode_into(&mut buffer),
         ServerPacket::ProjectileState(record) => record.encode_into(&mut buffer),
         ServerPacket::ProjectileDespawn(record) => record.encode_into(&mut buffer),
+        ServerPacket::FallingBlockSpawn(record) => record.encode_into(&mut buffer),
+        ServerPacket::FallingBlockState(record) => record.encode_into(&mut buffer),
+        ServerPacket::FallingBlockDespawn(record) => record.encode_into(&mut buffer),
         ServerPacket::ChunkSnapshot(_) => {
             panic!("chunk snapshots route through the codec's owned decompressor")
         }
@@ -748,6 +751,9 @@ fn packet_source_tick(packet: &ServerPacket) -> Option<u64> {
         domain::Event::PassiveDespawn(event) => Some(event.server_tick()),
         domain::Event::ProjectileSpawn(event) => Some(event.server_tick()),
         domain::Event::ProjectileState(event) => Some(event.server_tick()),
+        domain::Event::FallingBlockSpawn(event) => Some(event.server_tick()),
+        domain::Event::FallingBlockState(event) => Some(event.server_tick()),
+        domain::Event::FallingBlockDespawn(event) => Some(event.server_tick()),
         domain::Event::CompanionSpawn(event) => Some(event.server_tick()),
         domain::Event::CompanionStates(event) => Some(event.server_tick()),
         domain::Event::ItemDropUpserts(event) => Some(event.server_tick()),

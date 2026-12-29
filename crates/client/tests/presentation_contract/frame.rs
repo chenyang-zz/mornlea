@@ -25,8 +25,9 @@ use client::preparation::{
     PreparationQueue, PreparedResourceKey, SectionKey, TerrainKey, TilePos,
 };
 use client::presentation::actors::{
-    companion::project_companion, drop::project_drop, hostile::project_hostile,
-    passive::project_passive, projectile::project_projectile, remote_player::project_remote_player,
+    companion::project_companion, drop::project_drop, falling_block::project_falling_block,
+    hostile::project_hostile, passive::project_passive, projectile::project_projectile,
+    remote_player::project_remote_player,
 };
 use client::presentation::assembly::{
     assemble_frame, commit_publication, prepare_publication, publication_owners,
@@ -501,6 +502,7 @@ fn build_candidate(
         project_hostile(&view)?,
         project_passive(&view)?,
         project_projectile(&view)?,
+        project_falling_block(&view)?,
         project_companion(&view)?,
         project_drop(&view)?,
     ];

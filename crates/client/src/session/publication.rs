@@ -81,8 +81,9 @@ pub(super) fn diagnostic_record(
     )
 }
 use crate::presentation::actors::{
-    companion::project_companion, drop::project_drop, hostile::project_hostile,
-    passive::project_passive, projectile::project_projectile, remote_player::project_remote_player,
+    companion::project_companion, drop::project_drop, falling_block::project_falling_block,
+    hostile::project_hostile, passive::project_passive, projectile::project_projectile,
+    remote_player::project_remote_player,
 };
 use crate::presentation::inventory_ui::{
     container::project_container, crafting::project_crafting, furnace::project_furnace,
@@ -176,6 +177,7 @@ pub(super) fn complete(
         project_hostile(view)?,
         project_passive(view)?,
         project_projectile(view)?,
+        project_falling_block(view)?,
         project_companion(view)?,
         project_drop(view)?,
     ];

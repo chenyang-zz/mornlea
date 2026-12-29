@@ -13,6 +13,7 @@ use domain::combat::ray_hits_aabb_within;
 
 pub(crate) mod companions;
 pub(crate) mod drops;
+pub(crate) mod falling_blocks;
 pub(crate) mod interpolate;
 pub(crate) mod mobs;
 pub(crate) mod name_tags;
@@ -23,6 +24,7 @@ mod tests;
 
 use companions::{CompanionEvent, CompanionPoolState, CompanionVisuals};
 use drops::{DropPoolState, DropVisuals};
+use falling_blocks::{FallingBlockPoolState, FallingBlockVisuals};
 use interpolate::{SmoothPose, actor_dimension_i64, finite_angle, finite_pos};
 use mobs::{MobPoolState, MobVisuals};
 use name_tags::{NameTagKey, NameTagPoolState, NameTagVisuals};
@@ -40,6 +42,7 @@ pub(crate) struct EntityPresentationState {
     pub companions: CompanionPoolState,
     pub drops: DropPoolState,
     pub projectiles: ProjectilePoolState,
+    pub falling_blocks: FallingBlockPoolState,
     pub name_tags: NameTagPoolState,
     remote_tracks: HashMap<String, RemoteTagTrack>,
     viewer_pos: [f32; 3],
@@ -53,6 +56,7 @@ impl EntityPresentationState {
         self.companions.clear();
         self.drops.clear();
         self.projectiles.clear();
+        self.falling_blocks.clear();
         self.name_tags.clear();
         self.remote_tracks.clear();
         self.viewer_pos = [0.0; 3];
@@ -171,6 +175,13 @@ impl EntityPresentationState {
                         first_error = Some(err.to_string());
                     }
                 }
+                ActorKind::FallingBlock => {
+                    if let Err(err) = self.falling_blocks.apply_record(record)
+                        && first_error.is_none()
+                    {
+                        first_error = Some(err.to_string());
+                    }
+                }
                 ActorKind::RemotePlayer => self.apply_remote_player_tag(record),
             }
         }
@@ -229,6 +240,7 @@ impl EntityPresentationState {
         self.companions.step(dt);
         self.drops.step(dt);
         self.projectiles.step(dt);
+        self.falling_blocks.step(dt);
         for (_, companion) in self.companions.pool().iter() {
             self.name_tags.update_position(
                 &NameTagKey::Companion(companion.key.clone()),
@@ -252,6 +264,7 @@ struct EntityVisualSet {
     companions: CompanionVisuals,
     drops: DropVisuals,
     projectiles: ProjectileVisuals,
+    falling_blocks: FallingBlockVisuals,
     name_tags: NameTagVisuals,
 }
 
@@ -262,6 +275,7 @@ impl EntityVisualSet {
             companions: CompanionVisuals::new(parent),
             drops: DropVisuals::new(parent),
             projectiles: ProjectileVisuals::new(parent),
+            falling_blocks: FallingBlockVisuals::new(parent),
             name_tags: NameTagVisuals::new(parent),
         }
     }
@@ -271,6 +285,7 @@ impl EntityVisualSet {
         self.companions.hide_all();
         self.drops.hide_all();
         self.projectiles.hide_all();
+        self.falling_blocks.hide_all();
         self.name_tags.hide_all();
     }
 
@@ -280,6 +295,7 @@ impl EntityVisualSet {
         self.companions.sync(&state.companions, dim);
         self.drops.sync(&state.drops, dim);
         self.projectiles.sync(&state.projectiles, dim);
+        self.falling_blocks.sync(&state.falling_blocks, dim);
         self.name_tags
             .sync(&state.name_tags, state.viewer_pos(), dim);
     }

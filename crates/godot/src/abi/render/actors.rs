@@ -29,6 +29,7 @@ pub(super) fn actor_id(id: &::client::presentation::frame::ActorId) -> BoundaryV
         ActorId::Passive(id) => BoundaryValue::tagged("Passive", u64_text(id.get())),
         ActorId::Projectile(id) => BoundaryValue::tagged("Projectile", u64_text(id.get())),
         ActorId::Companion(id) => BoundaryValue::tagged("Companion", hex_text(&id.bytes())),
+        ActorId::FallingBlock(id) => BoundaryValue::tagged("FallingBlock", u64_text(id.get())),
     }
 }
 
@@ -127,6 +128,10 @@ pub(super) fn actor_detail(detail: &::client::presentation::frame::ActorDetail) 
                     reset.map_or(BoundaryValue::Null, BoundaryValue::Bool),
                 ),
             ]),
+        ),
+        ActorDetail::FallingBlock { block_state } => BoundaryValue::tagged(
+            "FallingBlock",
+            BoundaryValue::fields([("block_state", BoundaryValue::Int(i64::from(*block_state)))]),
         ),
     }
 }

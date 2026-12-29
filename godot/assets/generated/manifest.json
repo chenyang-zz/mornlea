@@ -1,23 +1,23 @@
 {
   "schema_version": 1,
   "generator": "tools/godot/sync_assets.py",
-  "output_checksum": "2fa37cf6c7427b5efc83874234bbd493c6ea541b4e86e695316eeeaf864cdee4",
+  "output_checksum": "d580daf491ee911f6826e54ec7ea046e352c72b732ccfe1c6b392dcf73bc5410",
   "atlas": {
     "path": "atlas.rgba8",
     "format": "RGBA8",
     "width": 16,
     "height": 16,
-    "layers": 257,
+    "layers": 267,
     "mip_levels": 5,
     "storage_order": "layer-major,mip-major",
-    "sha256": "41f8836a2446943c6d67732726c8a6468c56bbcc8825457921c3653b0a03529b",
-    "bytes": 350548
+    "sha256": "46f87a2604317db0e3bd323cb5e8ac553151f5f707211d569315840a98d2cccc",
+    "bytes": 364188
   },
   "outputs": [
     {
       "path": "atlas.rgba8",
-      "sha256": "41f8836a2446943c6d67732726c8a6468c56bbcc8825457921c3653b0a03529b",
-      "bytes": 350548
+      "sha256": "46f87a2604317db0e3bd323cb5e8ac553151f5f707211d569315840a98d2cccc",
+      "bytes": 364188
     },
     {
       "path": "fonts/NotoSansCJKsc-Regular.otf",

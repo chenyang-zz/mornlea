@@ -28,6 +28,7 @@ pub mod family_world_ui;
 pub mod actors {
     pub mod companion;
     pub mod drop;
+    pub mod falling_block;
     pub mod hostile;
     pub mod passive;
     pub mod projectile;

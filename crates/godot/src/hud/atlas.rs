@@ -158,6 +158,14 @@ const ITEMS: [(&str, Icon); ITEM_ID_MAX as usize] = {
         ("Basalt", Block(252, 251)),
         ("Soul Soil", Block(253, 253)),
         ("Blue Ice", Block(254, 254)),
+        ("Red Sand", Block(257, 257)),
+        ("White Concrete Powder", Block(258, 258)),
+        ("White Concrete", Block(259, 259)),
+        ("Anvil", Block(261, 260)),
+        ("Chipped Anvil", Block(262, 260)),
+        ("Damaged Anvil", Block(263, 260)),
+        ("Dragon Egg", Block(264, 264)),
+        ("Pointed Dripstone", Flat(266)),
     ]
 };
 

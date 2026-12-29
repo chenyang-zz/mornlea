@@ -1,12 +1,14 @@
 use super::{ClientError, registered_label, registered_label_text};
 use crate::presentation::{BoundedText, TextKind};
 use domain::blocks::{
-    ACACIA_LOG, ALLIUM, AZURE_BLUET, Axis, BASALT, BIRCH_LEAVES, BIRCH_PLANKS, BIRCH_SAPLING,
-    BLOCK_ID_MAX, BLUE_ICE, BLUE_ORCHID, BROWN_MUSHROOM, BlockState, CACTUS, CORNFLOWER, ChestType,
-    DANDELION, DoorHalf, DoorHinge, FERN, FIRE, HorizontalFacing, JUNGLE_LEAVES, JUNGLE_LOG,
+    ACACIA_LOG, ALLIUM, ANVIL, AZURE_BLUET, Axis, BASALT, BIRCH_LEAVES, BIRCH_PLANKS,
+    BIRCH_SAPLING, BLOCK_ID_MAX, BLUE_ICE, BLUE_ORCHID, BROWN_MUSHROOM, BlockState, CACTUS,
+    CHIPPED_ANVIL, CORNFLOWER, ChestType, DAMAGED_ANVIL, DANDELION, DRAGON_EGG, DoorHalf,
+    DoorHinge, DripstoneThickness, FERN, FIRE, HorizontalFacing, JUNGLE_LEAVES, JUNGLE_LOG,
     LARGE_FERN_LOWER, LARGE_FERN_UPPER, LAVA_FALLING, LAVA_LEVEL_7, LAVA_SOURCE,
-    LILY_OF_THE_VALLEY, MELON, OBSIDIAN, OXEYE_DAISY, POPPY, PUMPKIN, RED_MUSHROOM, SOUL_SOIL,
-    SPRUCE_LOG, SPRUCE_PLANKS, SUGAR_CANE, TALL_GRASS_LOWER, TALL_GRASS_UPPER, WoodSpecies,
+    LILY_OF_THE_VALLEY, MELON, OBSIDIAN, OXEYE_DAISY, POINTED_DRIPSTONE, POPPY, PUMPKIN,
+    RED_MUSHROOM, RED_SAND, SOUL_SOIL, SPRUCE_LOG, SPRUCE_PLANKS, SUGAR_CANE, TALL_GRASS_LOWER,
+    TALL_GRASS_UPPER, VerticalDirection, WHITE_CONCRETE, WHITE_CONCRETE_POWDER, WoodSpecies,
 };
 
 #[test]
@@ -107,6 +109,19 @@ fn registered_label_matches_legacy_and_extended_block_states() {
         (SOUL_SOIL, "灵魂土"),
         (BLUE_ICE, "蓝冰"),
         (FIRE, "火焰"),
+        (RED_SAND, "红沙"),
+        (WHITE_CONCRETE_POWDER, "白色混凝土粉末"),
+        (WHITE_CONCRETE, "白色混凝土"),
+        (ANVIL, "铁砧"),
+        (CHIPPED_ANVIL, "开裂的铁砧"),
+        (DAMAGED_ANVIL, "损坏的铁砧"),
+        (DRAGON_EGG, "龙蛋"),
+        (POINTED_DRIPSTONE, "滴水石锥"),
+        (
+            BlockState::pointed_dripstone(VerticalDirection::Down, DripstoneThickness::Tip, true)
+                .id(),
+            "滴水石锥",
+        ),
     ] {
         assert_eq!(registered_label(id), Some(label), "id {id} label");
     }

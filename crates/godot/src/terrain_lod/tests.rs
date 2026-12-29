@@ -249,7 +249,8 @@ fn far_bookkeeping_extracts_far_records_dedups_versions_and_evicts_on_remove_or_
 #[test]
 fn extended_block_states_match_their_default_block_tints() {
     use blocks::{
-        Axis, BlockState, ChestType, DoorHalf, DoorHinge, HorizontalFacing, PlantHalf, WoodSpecies,
+        Axis, BlockId, BlockState, ChestType, DoorHalf, DoorHinge, DripstoneThickness,
+        HorizontalFacing, PlantHalf, VerticalDirection, WoodSpecies,
     };
 
     let pairs = [
@@ -301,6 +302,29 @@ fn extended_block_states_match_their_default_block_tints() {
         (blocks::LAVA_LEVEL_7, blocks::LAVA_SOURCE),
         (BlockState::basalt(Axis::X).id(), blocks::BASALT),
         (BlockState::basalt(Axis::Z).id(), blocks::BASALT),
+        (
+            BlockState::anvil(BlockId::Anvil, HorizontalFacing::East)
+                .unwrap()
+                .id(),
+            blocks::ANVIL,
+        ),
+        (
+            BlockState::anvil(BlockId::ChippedAnvil, HorizontalFacing::West)
+                .unwrap()
+                .id(),
+            blocks::CHIPPED_ANVIL,
+        ),
+        (
+            BlockState::anvil(BlockId::DamagedAnvil, HorizontalFacing::South)
+                .unwrap()
+                .id(),
+            blocks::DAMAGED_ANVIL,
+        ),
+        (
+            BlockState::pointed_dripstone(VerticalDirection::Down, DripstoneThickness::Base, true)
+                .id(),
+            blocks::POINTED_DRIPSTONE,
+        ),
     ];
     for (extended, default_id) in pairs {
         assert_eq!(
@@ -309,6 +333,22 @@ fn extended_block_states_match_their_default_block_tints() {
             "extended state {extended} vs default {default_id}"
         );
     }
+    assert_ne!(
+        block_tint_rgb(blocks::RED_SAND),
+        block_tint_rgb(blocks::SAND)
+    );
+    assert_ne!(
+        block_tint_rgb(blocks::WHITE_CONCRETE_POWDER),
+        block_tint_rgb(blocks::WHITE_CONCRETE)
+    );
+    assert_ne!(
+        block_tint_rgb(blocks::ANVIL),
+        block_tint_rgb(blocks::DAMAGED_ANVIL)
+    );
+    assert_ne!(
+        block_tint_rgb(blocks::DRAGON_EGG),
+        block_tint_rgb(blocks::POINTED_DRIPSTONE)
+    );
     assert_ne!(
         block_tint_rgb(blocks::OBSIDIAN),
         block_tint_rgb(blocks::BLUE_ICE)

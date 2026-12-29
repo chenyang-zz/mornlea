@@ -147,6 +147,14 @@ pub(crate) fn block_tint_rgb(material: u16) -> [f32; 3] {
         Some(BlockId::SoulSoil) => [0.36, 0.28, 0.23],
         Some(BlockId::BlueIce) => [0.46, 0.72, 0.96],
         Some(BlockId::Fire) => [0.98, 0.56, 0.14],
+        Some(BlockId::RedSand) => [0.79, 0.42, 0.20],
+        Some(BlockId::WhiteConcretePowder) => [0.89, 0.90, 0.91],
+        Some(BlockId::WhiteConcrete) => [0.83, 0.85, 0.86],
+        Some(BlockId::Anvil) => [0.29, 0.30, 0.33],
+        Some(BlockId::ChippedAnvil) => [0.27, 0.28, 0.31],
+        Some(BlockId::DamagedAnvil) => [0.24, 0.25, 0.28],
+        Some(BlockId::DragonEgg) => [0.16, 0.10, 0.22],
+        Some(BlockId::PointedDripstone) => [0.54, 0.44, 0.35],
         Some(BlockId::Air | BlockId::Barrier) | None => {
             let hash = u32::from(material)
                 .wrapping_mul(2_654_435_761)

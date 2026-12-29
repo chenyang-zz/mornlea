@@ -1,5 +1,5 @@
 #[cfg(test)]
-pub(crate) const BASE_LAYER_COUNT: usize = 257;
+pub(crate) const BASE_LAYER_COUNT: usize = 267;
 pub(crate) const TILE_SIDE: usize = 16;
 pub(crate) const LEVEL0_BYTES: usize = TILE_SIDE * TILE_SIDE * 4;
 pub(crate) const LAYER_BYTES: usize = (16 * 16 + 8 * 8 + 4 * 4 + 2 * 2 + 1) * 4;
@@ -305,6 +305,16 @@ pub(crate) const SLOTS: &[SlotDef] = &[
     slot("blue_ice", 254, Opaque, BoxAverage),
     slot("fire", 255, Cutout, MaxAlpha),
     slot("lava_bucket", 256, Any, MaxAlpha),
+    slot("red_sand", 257, Opaque, BoxAverage),
+    slot("white_concrete_powder", 258, Opaque, BoxAverage),
+    slot("white_concrete", 259, Opaque, BoxAverage),
+    slot("anvil_body", 260, Opaque, BoxAverage),
+    slot("anvil_top", 261, Opaque, BoxAverage),
+    slot("chipped_anvil_top", 262, Opaque, BoxAverage),
+    slot("damaged_anvil_top", 263, Opaque, BoxAverage),
+    slot("dragon_egg", 264, Opaque, BoxAverage),
+    slot("pointed_dripstone", 265, Opaque, BoxAverage),
+    slot("pointed_dripstone_item", 266, Cutout, MaxAlpha),
 ];
 
 pub(crate) fn slot_by_layer(layer: u16) -> Option<&'static SlotDef> {
