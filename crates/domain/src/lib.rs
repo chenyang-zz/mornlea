@@ -38,9 +38,9 @@ pub use biomes::{
     quart_cell_index, registered_biome, uniform_biome_column,
 };
 pub use blocks::{
-    Axis, BedPart, BlockId, BlockState, ChestType, Connect4, DoorHalf, DoorHinge, HorizontalFacing,
-    PlantHalf, PropertyKey, PropertyValue, SlabType, StairShape, TorchMount, VerticalHalf,
-    WallSide, WoodSpecies,
+    Axis, BedPart, BlockId, BlockState, ChestType, Connect4, DoorHalf, DoorHinge, DyeColor,
+    Facing6, HorizontalFacing, PlantHalf, PropertyKey, PropertyValue, SlabType, StairShape,
+    TorchMount, VerticalHalf, WallSide, WoodSpecies,
 };
 pub use dimension::{
     BedRule, BedRuleTest, Dimension, DimensionFacts, DimensionHeight, FogType, SkyLight, Skybox,
@@ -81,8 +81,8 @@ pub use input::{
 };
 pub use items::{
     ARMOR_SLOTS, FURNACE_SMELT_TICKS, ItemStack, MAX_ARMOR_POINTS, MAX_FURNACE_BURN_TICKS,
-    armor_slot_for_item, durability_max, fuel_burn_ticks, is_furnace_fuel, is_log, is_planks,
-    is_repairable, is_smelting_product, item_stack_limit, smelting_output,
+    armor_slot_for_item, durability_max, fuel_burn_ticks, is_bed, is_furnace_fuel, is_log,
+    is_planks, is_repairable, is_smelting_product, is_wool, item_stack_limit, smelting_output,
 };
 pub use locations::{BlockPos, ChunkPos, ContainerKind, ContainerRef, DropId};
 pub use sections::{

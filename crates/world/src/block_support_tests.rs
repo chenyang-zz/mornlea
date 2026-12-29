@@ -4,8 +4,7 @@ use domain::blocks::{
     AIR, Axis, BASALT, BLOCK_ID_MAX, BLUE_ICE, BlockState, CACTUS, ChestType, DANDELION, DIRT,
     DoorHalf, FARMLAND_DRY, FIRE, GLASS, GRASS, LAVA_FALLING, LAVA_LEVEL_7, LAVA_SOURCE, LEAVES,
     MELON, OAK_PLANKS, OBSIDIAN, PUMPKIN, SAND, SHORT_GRASS, SOUL_SOIL, STONE, SUGAR_CANE,
-    SlabType, TORCH_STANDING, WATER_FALLING, WATER_SOURCE, WATERLOGGED_END, WATERLOGGED_FIRST,
-    WoodSpecies,
+    SlabType, TORCH_STANDING, WATER_FALLING, WATER_SOURCE, WoodSpecies,
 };
 
 fn slab_covers_face(b: engine::native::contracts::raycast::RayBox, face: SupportFace) -> bool {
@@ -63,9 +62,13 @@ fn face_sturdiness_covers_all_registered_blocks_and_unregistered_sentinel() {
                         | BlockId::SnowLayer
                         | BlockId::Fern
                         | BlockId::SugarCane
-                        | BlockId::Cactus,
+                        | BlockId::Cactus
+                        | BlockId::OakSign
+                        | BlockId::OakWallSign,
                     ) => false,
-                    Some(BlockId::Farmland | BlockId::Bed) => face == SupportFace::Down,
+                    Some(block) if block.is_bed() => face == SupportFace::Down,
+                    Some(BlockId::Farmland) => face == SupportFace::Down,
+                    Some(BlockId::Composter) => face != SupportFace::Up,
                     Some(BlockId::Door) => door_slab_face(id) == Some(face),
                     Some(BlockId::OakSlab | BlockId::CobblestoneSlab) => {
                         match state_of(id).and_then(|s| s.slab_type()) {
@@ -134,7 +137,13 @@ fn face_sturdiness_covers_all_registered_blocks_and_unregistered_sentinel() {
                         | BlockId::Ladder
                         | BlockId::GlassPane
                         | BlockId::IronBars
-                        | BlockId::WhiteCarpet,
+                        | BlockId::WhiteCarpet
+                        | BlockId::Lantern
+                        | BlockId::Campfire
+                        | BlockId::Anvil
+                        | BlockId::ChippedAnvil
+                        | BlockId::DamagedAnvil
+                        | BlockId::EnchantingTable,
                     ) => false,
                     Some(_) => true,
                 };
@@ -260,6 +269,7 @@ fn torch_attachment_and_survival_predicates_match_table() {
                         | BlockId::Dirt
                         | BlockId::Stone
                         | BlockId::Sand
+                        | BlockId::Sandstone
                         | BlockId::Gravel
                         | BlockId::SnowBlock
                 )
@@ -303,6 +313,8 @@ fn torch_attachment_and_survival_predicates_match_table() {
                     | BlockId::SnowLayer
                     | BlockId::Fern
                     | BlockId::SugarCane
+                    | BlockId::OakSign
+                    | BlockId::OakWallSign
             ) || block.is_sapling()
                 || block.is_flower()
                 || block.is_mushroom()
@@ -347,7 +359,8 @@ fn torch_attachment_and_survival_predicates_match_table() {
                 | BlockId::SugarCane
                 | BlockId::Cactus => true,
                 block => {
-                    block.is_leaves()
+                    block.is_bed()
+                        || block.is_leaves()
                         || block.is_sapling()
                         || block.is_flower()
                         || block.is_mushroom()
@@ -460,9 +473,60 @@ fn torch_attachment_and_survival_predicates_match_table() {
     assert!(!grass_survives_under(
         dry_slab.with_waterlogged(true).unwrap().id()
     ));
-    for id in WATERLOGGED_FIRST..WATERLOGGED_END {
-        assert!(!grass_survives_under(id), "waterlogged {id} kills grass");
+    for id in 0..BLOCK_ID_MAX {
+        if state_of(id).is_some_and(BlockState::is_waterlogged) {
+            assert!(!grass_survives_under(id), "waterlogged {id} kills grass");
+        }
     }
+    assert_eq!(
+        lantern_attachment(BlockState::lantern(false, false).id()),
+        Some(TorchAttachment {
+            support_offset: (0, -1, 0),
+            required_support_face: SupportFace::Up,
+            support_type: SupportType::Center,
+        })
+    );
+    assert_eq!(
+        lantern_attachment(BlockState::lantern(true, true).id()),
+        Some(TorchAttachment {
+            support_offset: (0, 1, 0),
+            required_support_face: SupportFace::Down,
+            support_type: SupportType::Center,
+        })
+    );
+    assert_eq!(lantern_attachment(STONE), None);
+    assert!(supports_standing_sign(STONE));
+    assert!(!supports_standing_sign(AIR));
+    assert!(!supports_standing_sign(domain::blocks::OAK_SIGN));
+    assert!(supports_wall_sign(STONE));
+    assert!(!supports_wall_sign(AIR));
+    assert!(!supports_wall_sign(domain::blocks::OAK_WALL_SIGN));
+    for (facing, offset, face) in [
+        (HorizontalFacing::North, (0, 0, 1), SupportFace::North),
+        (HorizontalFacing::South, (0, 0, -1), SupportFace::South),
+        (HorizontalFacing::West, (1, 0, 0), SupportFace::West),
+        (HorizontalFacing::East, (-1, 0, 0), SupportFace::East),
+    ] {
+        for wl in [false, true] {
+            let id = BlockState::oak_wall_sign(facing, wl).id();
+            assert_eq!(
+                wall_sign_attachment(id),
+                Some(TorchAttachment {
+                    support_offset: offset,
+                    required_support_face: face,
+                    support_type: SupportType::Full,
+                })
+            );
+        }
+    }
+    assert_eq!(wall_sign_attachment(domain::blocks::OAK_SIGN), None);
+    assert!(grass_survives_under(domain::blocks::RED_BED));
+    assert!(grass_survives_under(domain::blocks::LANTERN));
+    assert!(grass_survives_under(domain::blocks::CAMPFIRE));
+    assert!(grass_survives_under(domain::blocks::ANVIL));
+    assert!(grass_survives_under(domain::blocks::ENCHANTING_TABLE));
+    assert!(grass_survives_under(domain::blocks::COMPOSTER));
+    assert!(grass_survives_under(domain::blocks::OAK_SIGN));
     let wl_fence = BlockId::OakFence
         .default_state()
         .with_waterlogged(true)

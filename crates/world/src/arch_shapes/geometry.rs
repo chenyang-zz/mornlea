@@ -16,6 +16,10 @@ impl RawBox {
 }
 
 pub(super) fn append_mesh_boxes(state: BlockState, out: &mut Vec<RawBox>) {
+    if state.block().is_survival_sub_box() {
+        super::survival::append_mesh_boxes(state, out);
+        return;
+    }
     match state.block() {
         BlockId::OakStairs | BlockId::CobblestoneStairs => {
             append_stairs(state, out);
@@ -44,6 +48,10 @@ pub(super) fn append_mesh_boxes(state: BlockState, out: &mut Vec<RawBox>) {
 }
 
 pub(super) fn append_collision_boxes(state: BlockState, out: &mut Vec<RawBox>) {
+    if state.block().is_survival_sub_box() {
+        super::survival::append_collision_boxes(state, out);
+        return;
+    }
     match state.block() {
         BlockId::OakStairs | BlockId::CobblestoneStairs => append_stairs(state, out),
         BlockId::OakSlab | BlockId::CobblestoneSlab => match state.slab_type() {
@@ -78,6 +86,10 @@ pub(super) fn append_collision_boxes(state: BlockState, out: &mut Vec<RawBox>) {
 }
 
 pub(super) fn append_outline_boxes(state: BlockState, out: &mut Vec<RawBox>) {
+    if state.block().is_survival_sub_box() {
+        super::survival::append_outline_boxes(state, out);
+        return;
+    }
     match state.block() {
         BlockId::OakFence => {
             append_fence_bars(state.connect4().unwrap_or(Connect4::NONE), 16, out);

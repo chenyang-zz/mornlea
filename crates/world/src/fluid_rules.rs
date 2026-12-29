@@ -150,10 +150,19 @@ const FLUID_BLOCK_TABLE: [FluidBlockInfo; BLOCK_ID_MAX as usize] = {
                         occludes_faces: sturdy_full_occlusion_mask(id),
                         lava_catalyst: false,
                     }
-                } else if matches!(
-                    block,
-                    BlockId::Farmland | BlockId::Door | BlockId::Bed | BlockId::OakFenceGate
-                ) {
+                } else if block.is_bed()
+                    || matches!(
+                        block,
+                        BlockId::Farmland
+                            | BlockId::Door
+                            | BlockId::OakFenceGate
+                            | BlockId::Anvil
+                            | BlockId::ChippedAnvil
+                            | BlockId::DamagedAnvil
+                            | BlockId::EnchantingTable
+                            | BlockId::Composter
+                    )
+                {
                     FluidBlockInfo {
                         can_hold_fluid: false,
                         can_waterlog: false,
@@ -263,10 +272,11 @@ pub const fn is_lava_flammable(block: u16) -> bool {
         || id.is_planks()
         || id.is_leaves()
         || id.is_flower()
+        || id.is_wool()
+        || id.is_bed()
         || matches!(
             id,
-            BlockId::WhiteWool
-                | BlockId::WhiteCarpet
+            BlockId::WhiteCarpet
                 | BlockId::OakStairs
                 | BlockId::OakSlab
                 | BlockId::OakFence
@@ -274,8 +284,8 @@ pub const fn is_lava_flammable(block: u16) -> bool {
                 | BlockId::OakTrapdoor
                 | BlockId::Workbench
                 | BlockId::Chest
+                | BlockId::Bookshelf
                 | BlockId::Door
-                | BlockId::Bed
                 | BlockId::ShortGrass
                 | BlockId::Fern
                 | BlockId::TallGrass

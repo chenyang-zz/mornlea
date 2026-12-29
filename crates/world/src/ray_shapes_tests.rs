@@ -5,7 +5,7 @@ use domain::blocks::{
     LARGE_FERN_LOWER, LARGE_FERN_UPPER, LAVA_FALLING, LAVA_LEVEL_7, LAVA_SOURCE,
     LILY_OF_THE_VALLEY, MELON, OBSIDIAN, OXEYE_DAISY, POPPY, PUMPKIN, RED_MUSHROOM, SHORT_GRASS,
     SOUL_SOIL, SlabType, TALL_GRASS_LOWER, TALL_GRASS_UPPER, WATER_FALLING, WATER_SOURCE,
-    WATERLOGGED_END, WATERLOGGED_FIRST, WoodSpecies,
+    WoodSpecies,
 };
 
 #[test]
@@ -344,7 +344,10 @@ fn fluid_predicates_and_shapes_cover_water_lava_waterlogged_and_dry_blocks() {
         assert_eq!(is_water_source(id), expected_source, "is_water_source {id}");
     }
 
-    for id in WATERLOGGED_FIRST..WATERLOGGED_END {
+    for id in 0..BLOCK_ID_MAX {
+        if !state_of(id).is_some_and(BlockState::is_waterlogged) {
+            continue;
+        }
         assert!(is_water(id));
         assert!(is_water_source(id));
         assert!(is_fluid(id));

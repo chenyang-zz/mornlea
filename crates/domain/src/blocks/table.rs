@@ -417,6 +417,8 @@ const fn build_all_states() -> [BlockState; BLOCK_ID_MAX as usize] {
     table[cursor] = BlockState::default_of(BlockId::Fire);
     cursor += 1;
 
+    cursor = super::survival_table::fill_survival_states(&mut table, cursor);
+
     assert!(cursor == BLOCK_ID_MAX as usize);
     table
 }
@@ -429,11 +431,18 @@ const _: () = {
     while id < ALL_STATES.len() {
         let state = ALL_STATES[id];
         assert!(state_id(state) as usize == id);
-        if id >= WATERLOGGED_FIRST as usize && id < WATERLOGGED_END as usize {
+        if id < WATERLOGGED_FIRST as usize {
+            assert!(!state.is_waterlogged());
+        } else if id < WATERLOGGED_END as usize {
             assert!(state.is_waterlogged());
             assert!(state.block().is_waterloggable());
-        } else {
-            assert!(!state.is_waterlogged());
+        }
+        if state.is_waterlogged() {
+            assert!(state.block().is_waterloggable());
+            let dry = must_state(state.with_waterlogged(false));
+            assert!(!dry.is_waterlogged());
+            let rewet = must_state(dry.with_waterlogged(true));
+            assert!(state_id(rewet) as usize == id);
         }
         assert!(state.waterlogged().is_some() == state.block().is_waterloggable());
         assert!(!(matches!(state.slab_type(), Some(SlabType::Double)) && state.is_waterlogged()));

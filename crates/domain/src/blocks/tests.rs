@@ -2,7 +2,7 @@ use std::collections::HashSet;
 
 use super::*;
 
-const ALL_KEYS: [PropertyKey; 25] = [
+const ALL_KEYS: [PropertyKey; 28] = [
     PropertyKey::Axis,
     PropertyKey::Facing,
     PropertyKey::Lit,
@@ -28,6 +28,9 @@ const ALL_KEYS: [PropertyKey; 25] = [
     PropertyKey::InWall,
     PropertyKey::Up,
     PropertyKey::Waterlogged,
+    PropertyKey::Hanging,
+    PropertyKey::SignalFire,
+    PropertyKey::Rotation,
 ];
 
 #[test]
@@ -179,8 +182,8 @@ fn extended_state_table_is_bijective_and_in_deterministic_order() {
     assert_eq!(WATERLOGGED_FIRST, 619);
     assert_eq!(WATERLOGGED_END, 1015);
     assert_eq!(LAVA_FALLING, 1015);
-    assert_eq!(BLOCK_ID_MAX, 1029);
-    assert_eq!(all_states().len(), 1029);
+    assert_eq!(BLOCK_ID_MAX, 1283);
+    assert_eq!(all_states().len(), 1283);
     assert_eq!(state_of(105), Some(BlockState::oak_log(Axis::X)));
     assert_eq!(state_of(106), Some(BlockState::oak_log(Axis::Z)));
     assert_eq!(
@@ -831,12 +834,16 @@ fn waterloggable_partition_and_appended_state_layout() {
         BlockId::CobblestoneWall,
         BlockId::GlassPane,
         BlockId::IronBars,
+        BlockId::Lantern,
+        BlockId::Campfire,
+        BlockId::OakSign,
+        BlockId::OakWallSign,
     ];
     let actual: Vec<BlockId> = BlockId::ALL
         .into_iter()
         .filter(|block| block.is_waterloggable())
         .collect();
-    assert_eq!(actual.len(), 16);
+    assert_eq!(actual.len(), 20);
     assert_eq!(
         actual.iter().copied().collect::<HashSet<_>>(),
         expected.into_iter().collect::<HashSet<_>>()
@@ -885,8 +892,14 @@ fn waterloggable_partition_and_appended_state_layout() {
         assert_eq!(dry.with_waterlogged(true).unwrap().id(), id);
     }
     for id in WATERLOGGED_END..BLOCK_ID_MAX {
-        let state = state_of(id).expect("post-waterlogged dry state");
-        assert!(!state.is_waterlogged(), "id {id} must stay dry");
+        let state = state_of(id).expect("post-waterlogged state");
+        if state.is_waterlogged() {
+            assert!(state.block().is_waterloggable());
+            let dry = state.with_waterlogged(false).expect("drain waterlogged");
+            assert!(!dry.is_waterlogged());
+            assert_eq!(dry.with_waterlogged(true), Some(state));
+            assert_eq!(dry.with_waterlogged(true).unwrap().id(), id);
+        }
     }
 
     let base_anchors = [
@@ -1137,4 +1150,153 @@ fn double_slab_rejects_waterlogging_and_mutators_preserve_waterlogged() {
             .unwrap()
             .is_waterlogged()
     );
+}
+
+#[test]
+fn survival_core_blocks_dye_colors_and_state_roundtrip() {
+    assert_eq!(BlockId::COUNT, 153);
+    assert_eq!(SANDSTONE, 1029);
+    assert_eq!(LANTERN, 1039);
+    assert_eq!(CAMPFIRE, 1043);
+    assert_eq!(ORANGE_WOOL, 1075);
+    assert_eq!(BLACK_WOOL, 1089);
+    assert_eq!(ORANGE_BED, 1090);
+    assert_eq!(BLACK_BED, 1202);
+    assert_eq!(ANVIL, 1210);
+    assert_eq!(CHIPPED_ANVIL, 1214);
+    assert_eq!(DAMAGED_ANVIL, 1218);
+    assert_eq!(BARREL, 1222);
+    assert_eq!(COMPOSTER, 1234);
+    assert_eq!(OAK_SIGN, 1243);
+    assert_eq!(OAK_WALL_SIGN, 1275);
+    assert_eq!(BLOCK_ID_MAX, 1283);
+
+    for (id, block) in [
+        (SANDSTONE, BlockId::Sandstone),
+        (COAL_BLOCK, BlockId::CoalBlock),
+        (COPPER_BLOCK, BlockId::CopperBlock),
+        (GOLD_BLOCK, BlockId::GoldBlock),
+        (REDSTONE_BLOCK, BlockId::RedstoneBlock),
+        (LAPIS_BLOCK, BlockId::LapisBlock),
+        (DIAMOND_BLOCK, BlockId::DiamondBlock),
+        (GLOWSTONE, BlockId::Glowstone),
+        (ENCHANTING_TABLE, BlockId::EnchantingTable),
+        (BOOKSHELF, BlockId::Bookshelf),
+        (LANTERN, BlockId::Lantern),
+        (CAMPFIRE, BlockId::Campfire),
+        (ANVIL, BlockId::Anvil),
+        (CHIPPED_ANVIL, BlockId::ChippedAnvil),
+        (DAMAGED_ANVIL, BlockId::DamagedAnvil),
+        (BARREL, BlockId::Barrel),
+        (COMPOSTER, BlockId::Composter),
+        (OAK_SIGN, BlockId::OakSign),
+        (OAK_WALL_SIGN, BlockId::OakWallSign),
+    ] {
+        assert_eq!(block.default_state_id(), id, "default id for {block:?}");
+        assert_eq!(state_of(id), Some(block.default_state()));
+    }
+
+    assert_eq!(DyeColor::White.wool_block(), BlockId::WhiteWool);
+    assert_eq!(DyeColor::White.bed_block(), BlockId::Bed);
+    assert_eq!(DyeColor::White.wool_item(), crate::items::ITEM_WHITE_WOOL);
+    assert_eq!(DyeColor::White.bed_item(), crate::items::ITEM_BED);
+    assert_eq!(DyeColor::ALL.len(), 16);
+    assert_eq!(DyeColor::NON_WHITE.len(), 15);
+    for color in DyeColor::ALL {
+        let wool = color.wool_block();
+        let bed = color.bed_block();
+        assert!(wool.is_wool());
+        assert!(!wool.is_bed());
+        assert!(bed.is_bed());
+        assert!(!bed.is_wool());
+        assert_eq!(wool.dye_color(), Some(color));
+        assert_eq!(bed.dye_color(), Some(color));
+        assert_eq!(DyeColor::from_wool_block(wool), Some(color));
+        assert_eq!(DyeColor::from_bed_block(bed), Some(color));
+        assert_eq!(DyeColor::from_wool_item(color.wool_item()), Some(color));
+        assert_eq!(DyeColor::from_bed_item(color.bed_item()), Some(color));
+        assert!(!color.display_name().is_empty());
+        assert_ne!(color.rgb(), 0);
+        let head = BlockState::bed_of(color, BedPart::Head, HorizontalFacing::East);
+        assert_eq!(head.block(), bed);
+        assert_eq!(
+            head.with_facing(HorizontalFacing::North).unwrap().block(),
+            bed
+        );
+        assert_eq!(
+            head.with(PropertyKey::Part, PropertyValue::BedPart(BedPart::Foot))
+                .unwrap()
+                .block(),
+            bed
+        );
+    }
+
+    for facing in Facing6::ALL {
+        assert_eq!(Facing6::from_name(facing.name()), Some(facing));
+        assert_eq!(facing.opposite().opposite(), facing);
+        let (dx, dy, dz) = facing.offset();
+        let (ox, oy, oz) = facing.opposite().offset();
+        assert_eq!((dx + ox, dy + oy, dz + oz), (0, 0, 0));
+    }
+
+    let wet_lantern = BlockState::lantern(true, true);
+    assert_eq!(wet_lantern.hanging(), Some(true));
+    assert_eq!(wet_lantern.waterlogged(), Some(true));
+    assert_eq!(
+        wet_lantern.with_hanging(false).unwrap().waterlogged(),
+        Some(true)
+    );
+
+    let camp = BlockState::campfire(HorizontalFacing::West, false, true, true);
+    assert_eq!(camp.facing(), Some(HorizontalFacing::West));
+    assert_eq!(camp.lit(), Some(false));
+    assert_eq!(camp.signal_fire(), Some(true));
+    assert_eq!(camp.waterlogged(), Some(true));
+    assert_eq!(camp.with_lit(true).unwrap().signal_fire(), Some(true));
+    assert_eq!(
+        camp.with_signal_fire(false).unwrap().waterlogged(),
+        Some(true)
+    );
+
+    assert_eq!(
+        BlockState::anvil(BlockId::Stone, HorizontalFacing::North),
+        None
+    );
+    for anvil_block in [BlockId::Anvil, BlockId::ChippedAnvil, BlockId::DamagedAnvil] {
+        assert!(anvil_block.is_anvil());
+        let st = BlockState::anvil(anvil_block, HorizontalFacing::East).unwrap();
+        assert_eq!(
+            st.with_facing(HorizontalFacing::South).unwrap().block(),
+            anvil_block
+        );
+    }
+
+    let barrel = BlockState::barrel(Facing6::Up, true);
+    assert_eq!(barrel.facing6(), Some(Facing6::Up));
+    assert_eq!(barrel.open(), Some(true));
+    assert_eq!(
+        barrel.with_open(false).unwrap().facing6(),
+        Some(Facing6::Up)
+    );
+    assert_eq!(
+        barrel.with_facing6(Facing6::Down).unwrap().open(),
+        Some(true)
+    );
+
+    assert_eq!(BlockState::composter(9), None);
+    for level in 0..=8u8 {
+        let c = BlockState::composter(level).unwrap();
+        assert_eq!(c.composter_level(), Some(level));
+        assert_eq!(c.id(), COMPOSTER + u16::from(level));
+    }
+
+    assert_eq!(BlockState::oak_sign(16, false), None);
+    for rot in 0..=15u8 {
+        let s = BlockState::oak_sign(rot, true).unwrap();
+        assert_eq!(s.sign_rotation(), Some(rot));
+        assert!(s.is_waterlogged());
+    }
+    let wall_sign = BlockState::oak_wall_sign(HorizontalFacing::South, true);
+    assert_eq!(wall_sign.facing(), Some(HorizontalFacing::South));
+    assert!(wall_sign.is_waterlogged());
 }

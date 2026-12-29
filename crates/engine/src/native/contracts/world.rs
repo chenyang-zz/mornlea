@@ -89,6 +89,7 @@ impl Materials {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct OverworldUnderground {
     pub deepslate: u16,
+    pub sandstone: u16,
     pub copper_ore: u16,
     pub gold_ore: u16,
     pub redstone_ore: u16,
@@ -104,9 +105,10 @@ pub struct OverworldUnderground {
 }
 
 impl OverworldUnderground {
-    pub fn as_slice(&self) -> [u16; 13] {
+    pub fn as_slice(&self) -> [u16; 14] {
         [
             self.deepslate,
+            self.sandstone,
             self.copper_ore,
             self.gold_ore,
             self.redstone_ore,

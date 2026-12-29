@@ -73,6 +73,9 @@ const fn encode_aged(base: u16, state: BlockState) -> u16 {
 }
 
 pub const fn state_id(state: BlockState) -> u16 {
+    if state.block().is_survival_block() {
+        return super::survival_table::encode_survival_state(state);
+    }
     if state.is_waterlogged() {
         return super::waterlog::encode_waterlogged_state(state);
     }

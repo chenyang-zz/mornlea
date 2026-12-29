@@ -1,4 +1,4 @@
-use crate::blocks::{BlockId, WoodSpecies, block_id};
+use crate::blocks::{BlockId, DyeColor, WoodSpecies, block_id};
 use crate::items::{
     ITEM_IRON_HOE, ITEM_IRON_PICKAXE, ITEM_IRON_SHOVEL, ITEM_IRON_SWORD, ITEM_SHEARS,
     ITEM_STONE_HOE, ITEM_STONE_PICKAXE, ITEM_STONE_SHOVEL, ITEM_STONE_SWORD, ITEM_WOODEN_SWORD,
@@ -238,6 +238,44 @@ const fn build_table() -> [BlockMiningSpec; BlockId::COUNT] {
         sword_efficient: false,
         drops_without_silk_touch: false,
     };
+    table[BlockId::Sandstone.index()] =
+        BlockMiningSpec::required(0.8, ToolKind::Pickaxe, ToolTier::Hand);
+    table[BlockId::CoalBlock.index()] =
+        BlockMiningSpec::required(5.0, ToolKind::Pickaxe, ToolTier::Hand);
+    table[BlockId::CopperBlock.index()] =
+        BlockMiningSpec::required(3.0, ToolKind::Pickaxe, ToolTier::Stone);
+    table[BlockId::GoldBlock.index()] =
+        BlockMiningSpec::required(3.0, ToolKind::Pickaxe, ToolTier::Iron);
+    table[BlockId::RedstoneBlock.index()] =
+        BlockMiningSpec::required(5.0, ToolKind::Pickaxe, ToolTier::Hand);
+    table[BlockId::LapisBlock.index()] =
+        BlockMiningSpec::required(3.0, ToolKind::Pickaxe, ToolTier::Stone);
+    table[BlockId::DiamondBlock.index()] =
+        BlockMiningSpec::required(5.0, ToolKind::Pickaxe, ToolTier::Iron);
+    table[BlockId::Glowstone.index()] = BlockMiningSpec::basic(0.3, ToolKind::None);
+    table[BlockId::EnchantingTable.index()] =
+        BlockMiningSpec::required(5.0, ToolKind::Pickaxe, ToolTier::Hand);
+    table[BlockId::Bookshelf.index()] = BlockMiningSpec::basic(1.5, ToolKind::Axe);
+    table[BlockId::Lantern.index()] =
+        BlockMiningSpec::required(3.5, ToolKind::Pickaxe, ToolTier::Hand);
+    table[BlockId::Campfire.index()] = BlockMiningSpec::basic(2.0, ToolKind::Axe);
+    let mut c = 0usize;
+    while c < DyeColor::NON_WHITE.len() {
+        let color = DyeColor::NON_WHITE[c];
+        table[color.wool_block().index()] = BlockMiningSpec::basic(0.8, ToolKind::Shears);
+        table[color.bed_block().index()] = BlockMiningSpec::basic(0.2, ToolKind::None);
+        c += 1;
+    }
+    table[BlockId::Anvil.index()] =
+        BlockMiningSpec::required(5.0, ToolKind::Pickaxe, ToolTier::Hand);
+    table[BlockId::ChippedAnvil.index()] =
+        BlockMiningSpec::required(5.0, ToolKind::Pickaxe, ToolTier::Hand);
+    table[BlockId::DamagedAnvil.index()] =
+        BlockMiningSpec::required(5.0, ToolKind::Pickaxe, ToolTier::Hand);
+    table[BlockId::Barrel.index()] = BlockMiningSpec::basic(2.5, ToolKind::Axe);
+    table[BlockId::Composter.index()] = BlockMiningSpec::basic(0.6, ToolKind::Axe);
+    table[BlockId::OakSign.index()] = BlockMiningSpec::basic(1.0, ToolKind::Axe);
+    table[BlockId::OakWallSign.index()] = BlockMiningSpec::basic(1.0, ToolKind::Axe);
     table
 }
 
@@ -318,6 +356,10 @@ const fn tool_spec(item: u16) -> ToolSpec {
             sword: false,
         },
     }
+}
+
+pub const fn tool_kind(item: u16) -> ToolKind {
+    tool_spec(item).kind
 }
 
 pub const fn block_mining_spec(block: u16) -> BlockMiningSpec {

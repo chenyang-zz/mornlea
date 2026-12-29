@@ -38,6 +38,10 @@ impl BlockId {
                     | Self::OakTrapdoor
                     | Self::Ladder
                     | Self::CobblestoneWall
+                    | Self::Lantern
+                    | Self::Campfire
+                    | Self::OakSign
+                    | Self::OakWallSign
             )
     }
 }
@@ -52,7 +56,11 @@ impl BlockState {
             | BlockProps::Connect4(_, waterlogged)
             | BlockProps::Trapdoor(_, _, _, waterlogged)
             | BlockProps::Ladder(_, waterlogged)
-            | BlockProps::Wall(_, _, _, _, _, waterlogged) => Some(waterlogged),
+            | BlockProps::Wall(_, _, _, _, _, waterlogged)
+            | BlockProps::Lantern(_, waterlogged)
+            | BlockProps::Campfire(_, _, _, waterlogged)
+            | BlockProps::OakSign(_, waterlogged)
+            | BlockProps::OakWallSign(_, waterlogged) => Some(waterlogged),
             _ => None,
         }
     }
@@ -84,6 +92,12 @@ impl BlockState {
             }
             BlockProps::Ladder(facing, _) => BlockProps::Ladder(facing, waterlogged),
             BlockProps::Wall(up, n, e, s, w, _) => BlockProps::Wall(up, n, e, s, w, waterlogged),
+            BlockProps::Lantern(hanging, _) => BlockProps::Lantern(hanging, waterlogged),
+            BlockProps::Campfire(facing, lit, signal_fire, _) => {
+                BlockProps::Campfire(facing, lit, signal_fire, waterlogged)
+            }
+            BlockProps::OakSign(rotation, _) => BlockProps::OakSign(rotation, waterlogged),
+            BlockProps::OakWallSign(facing, _) => BlockProps::OakWallSign(facing, waterlogged),
             _ => return None,
         };
         Some(Self {

@@ -4,7 +4,7 @@ use domain::blocks::{
     ChestType, DANDELION, DOOR_LOWER_LAST, DOOR_UPPER, FARMLAND_DRY, FARMLAND_WET, FERN, FIRE,
     GLASS, HorizontalFacing, LAVA_FALLING, LAVA_LEVEL_7, LAVA_SOURCE, LEAVES, LIGHT_BLOCK, MELON,
     OBSIDIAN, PUMPKIN, SOUL_SOIL, STONE, SUGAR_CANE, SlabType, TALL_GRASS_LOWER, WATER_FALLING,
-    WATER_SOURCE, WATERLOGGED_END, WATERLOGGED_FIRST, WoodSpecies,
+    WATER_SOURCE, WoodSpecies,
 };
 
 #[test]
@@ -12,9 +12,17 @@ fn emission_and_attenuation_cover_all_registered_blocks() {
     for id in 0..=BLOCK_ID_MAX {
         let state = state_of(id);
         let expected_emission = match state.map(BlockState::block) {
-            Some(BlockId::LightBlock | BlockId::Lava | BlockId::Fire) => 15,
+            Some(
+                BlockId::LightBlock
+                | BlockId::Lava
+                | BlockId::Fire
+                | BlockId::Glowstone
+                | BlockId::Lantern,
+            ) => 15,
+            Some(BlockId::Campfire) if state.and_then(BlockState::lit) == Some(true) => 15,
             Some(BlockId::Torch) => 14,
             Some(BlockId::Furnace) if state.and_then(BlockState::lit) == Some(true) => 13,
+            Some(BlockId::EnchantingTable) => 7,
             _ => 0,
         };
         assert_eq!(block_emission(id), expected_emission, "emission {id}");
@@ -48,6 +56,7 @@ fn opacity_and_direct_sky_blocking_cover_all_registered_and_waterlogged_blocks()
                 || block.is_flower()
                 || block.is_mushroom()
                 || block.is_double_plant()
+                || block.is_bed()
                 || crate::arch_shapes::is_non_full_arch_block(id)
                 || matches!(
                     block,
@@ -62,7 +71,6 @@ fn opacity_and_direct_sky_blocking_cover_all_registered_and_waterlogged_blocks()
                         | BlockId::ShortGrass
                         | BlockId::Door
                         | BlockId::Torch
-                        | BlockId::Bed
                         | BlockId::SnowLayer
                         | BlockId::Fern
                         | BlockId::SugarCane
@@ -92,10 +100,12 @@ fn opacity_and_direct_sky_blocking_cover_all_registered_and_waterlogged_blocks()
         assert_eq!(blocks_direct_sky(id), expected_sky_block, "direct sky {id}");
     }
 
-    for id in WATERLOGGED_FIRST..WATERLOGGED_END {
-        assert!(!is_block_opaque(id));
-        assert!(blocks_direct_sky(id));
-        assert_eq!(block_light_attenuation(id), 1);
+    for id in 0..BLOCK_ID_MAX {
+        if state_of(id).is_some_and(BlockState::is_waterlogged) {
+            assert!(!is_block_opaque(id));
+            assert!(blocks_direct_sky(id));
+            assert_eq!(block_light_attenuation(id), 1);
+        }
     }
 
     for species in WoodSpecies::ALL {
@@ -211,6 +221,7 @@ fn spawn_surfaces_and_clearance_cover_all_registered_blocks() {
         let expected_monster = kind.is_some_and(|block| {
             block.is_log()
                 || block.is_planks()
+                || block.is_wool()
                 || matches!(
                     block,
                     BlockId::Stone
@@ -227,7 +238,6 @@ fn spawn_surfaces_and_clearance_cover_all_registered_blocks() {
                         | BlockId::Sand
                         | BlockId::Gravel
                         | BlockId::Brick
-                        | BlockId::WhiteWool
                         | BlockId::RoofTile
                         | BlockId::Clay
                         | BlockId::SnowBlock
@@ -258,6 +268,16 @@ fn spawn_surfaces_and_clearance_cover_all_registered_blocks() {
                         | BlockId::Basalt
                         | BlockId::SoulSoil
                         | BlockId::BlueIce
+                        | BlockId::Sandstone
+                        | BlockId::CoalBlock
+                        | BlockId::CopperBlock
+                        | BlockId::GoldBlock
+                        | BlockId::RedstoneBlock
+                        | BlockId::LapisBlock
+                        | BlockId::DiamondBlock
+                        | BlockId::Glowstone
+                        | BlockId::Bookshelf
+                        | BlockId::Barrel
                 )
         }) && is_face_sturdy(id, SupportFace::Up, SupportType::Full);
         assert_eq!(
@@ -270,24 +290,27 @@ fn spawn_surfaces_and_clearance_cover_all_registered_blocks() {
             kind == Some(BlockId::Grass),
             "animal surface {id}"
         );
-        let expected_clearance = kind.is_some_and(|block| {
-            block.is_sapling()
-                || block.is_flower()
-                || block.is_mushroom()
-                || block.is_double_plant()
-                || matches!(
-                    block,
-                    BlockId::Air
-                        | BlockId::Wheat
-                        | BlockId::Potato
-                        | BlockId::Carrot
-                        | BlockId::Torch
-                        | BlockId::ShortGrass
-                        | BlockId::SnowLayer
-                        | BlockId::Fern
-                        | BlockId::SugarCane
-                )
-        });
+        let expected_clearance = !state_of(id).is_some_and(BlockState::is_waterlogged)
+            && kind.is_some_and(|block| {
+                block.is_sapling()
+                    || block.is_flower()
+                    || block.is_mushroom()
+                    || block.is_double_plant()
+                    || matches!(
+                        block,
+                        BlockId::Air
+                            | BlockId::Wheat
+                            | BlockId::Potato
+                            | BlockId::Carrot
+                            | BlockId::Torch
+                            | BlockId::ShortGrass
+                            | BlockId::SnowLayer
+                            | BlockId::Fern
+                            | BlockId::SugarCane
+                            | BlockId::OakSign
+                            | BlockId::OakWallSign
+                    )
+            });
         assert_eq!(
             is_valid_mob_spawn_clearance(id),
             expected_clearance,

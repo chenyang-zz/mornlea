@@ -337,6 +337,9 @@ pub enum PropertyKey {
     InWall,
     Up,
     Waterlogged,
+    Hanging,
+    SignalFire,
+    Rotation,
 }
 
 impl PropertyKey {
@@ -367,6 +370,9 @@ impl PropertyKey {
             Self::InWall => "in_wall",
             Self::Up => "up",
             Self::Waterlogged => "waterlogged",
+            Self::Hanging => "hanging",
+            Self::SignalFire => "signal_fire",
+            Self::Rotation => "rotation",
         }
     }
 }
@@ -375,6 +381,7 @@ impl PropertyKey {
 pub enum PropertyValue {
     Axis(Axis),
     Facing(HorizontalFacing),
+    Facing6(super::survival::Facing6),
     Bool(bool),
     ChestType(ChestType),
     U8(u8),

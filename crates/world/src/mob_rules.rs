@@ -11,12 +11,21 @@ pub const fn block_emission(block: u16) -> u8 {
         return 0;
     };
     match state.block() {
-        BlockId::LightBlock | BlockId::Lava | BlockId::Fire => 15,
+        BlockId::LightBlock
+        | BlockId::Lava
+        | BlockId::Fire
+        | BlockId::Glowstone
+        | BlockId::Lantern => 15,
         BlockId::Torch => 14,
         BlockId::Furnace => match state.lit() {
             Some(true) => 13,
             _ => 0,
         },
+        BlockId::Campfire => match state.lit() {
+            Some(true) => 15,
+            _ => 0,
+        },
+        BlockId::EnchantingTable => 7,
         _ => 0,
     }
 }
@@ -36,6 +45,7 @@ pub const fn is_block_opaque(block: u16) -> bool {
         || id.is_flower()
         || id.is_mushroom()
         || id.is_double_plant()
+        || id.is_bed()
         || crate::arch_shapes::is_non_full_arch_block(block)
     {
         return false;
@@ -53,7 +63,6 @@ pub const fn is_block_opaque(block: u16) -> bool {
             | BlockId::ShortGrass
             | BlockId::Door
             | BlockId::Torch
-            | BlockId::Bed
             | BlockId::SnowLayer
             | BlockId::Fern
             | BlockId::SugarCane

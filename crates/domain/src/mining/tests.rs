@@ -8,8 +8,7 @@ use crate::blocks::{
     JUNGLE_LOG, JUNGLE_PLANKS, JUNGLE_SAPLING, LAPIS_ORE, LARGE_FERN_LOWER, LARGE_FERN_UPPER,
     LAVA_FALLING, LAVA_LEVEL_7, LAVA_SOURCE, LILY_OF_THE_VALLEY, MELON, OBSIDIAN, PUMPKIN,
     RED_MUSHROOM, REDSTONE_ORE, SOUL_SOIL, SPRUCE_LEAVES, SPRUCE_LOG, SPRUCE_PLANKS,
-    SPRUCE_SAPLING, STONE, SUGAR_CANE, TALL_GRASS_LOWER, TALL_GRASS_UPPER, WATERLOGGED_END,
-    WATERLOGGED_FIRST, state_of,
+    SPRUCE_SAPLING, STONE, SUGAR_CANE, TALL_GRASS_LOWER, TALL_GRASS_UPPER, state_of,
 };
 use crate::items::{
     ITEM_BROKEN_BOW, ITEM_BROKEN_IRON_HOE, ITEM_BROKEN_IRON_PICKAXE, ITEM_BROKEN_IRON_SHOVEL,
@@ -265,8 +264,11 @@ fn extended_block_states_inherit_block_id_mining_specs_and_predicates() {
             matches!(block, BlockId::Water | BlockId::Lava)
         );
     }
-    for id in WATERLOGGED_FIRST..WATERLOGGED_END {
-        let state = state_of(id).expect("waterlogged state");
+    for id in 0..BLOCK_ID_MAX {
+        let state = state_of(id).expect("registered state");
+        if !state.is_waterlogged() {
+            continue;
+        }
         let dry_id = state.with_waterlogged(false).unwrap().id();
         assert!(!is_fluid(id), "waterlogged state {id} is not a pure fluid");
         assert_eq!(block_mining_spec(id), block_mining_spec(dry_id));
@@ -279,6 +281,42 @@ fn extended_block_states_inherit_block_id_mining_specs_and_predicates() {
             tool_speed(dry_id, ITEM_IRON_PICKAXE).to_bits()
         );
     }
+    assert!(is_storage_container(crate::blocks::CHEST));
+    assert!(is_storage_container(crate::blocks::BARREL));
+    assert!(!is_chest(crate::blocks::BARREL));
+    assert!(is_barrel(crate::blocks::BARREL));
+    assert!(is_campfire(crate::blocks::CAMPFIRE));
+    assert!(is_composter(crate::blocks::COMPOSTER));
+    assert!(is_lantern(crate::blocks::LANTERN));
+    assert!(is_anvil(crate::blocks::ANVIL));
+    assert!(is_anvil(crate::blocks::CHIPPED_ANVIL));
+    assert!(is_anvil(crate::blocks::DAMAGED_ANVIL));
+    assert!(is_sign(crate::blocks::OAK_SIGN));
+    assert!(is_sign(crate::blocks::OAK_WALL_SIGN));
+    for color in crate::blocks::DyeColor::ALL {
+        assert!(is_wool(color.wool_block().default_state_id()));
+        assert!(is_bed(color.bed_block().default_state_id()));
+    }
+    assert!(!has_correct_tool_for_drops(
+        crate::blocks::DIAMOND_BLOCK,
+        ITEM_STONE_PICKAXE
+    ));
+    assert!(has_correct_tool_for_drops(
+        crate::blocks::DIAMOND_BLOCK,
+        ITEM_IRON_PICKAXE
+    ));
+    assert!(has_correct_tool_for_drops(
+        crate::blocks::COPPER_BLOCK,
+        ITEM_STONE_PICKAXE
+    ));
+    assert!(has_correct_tool_for_drops(
+        crate::blocks::GLOWSTONE,
+        ITEM_NONE
+    ));
+    assert_eq!(
+        tool_speed(crate::blocks::RED_WOOL, crate::items::ITEM_SHEARS),
+        5.0
+    );
     let wet_chest_id = BlockId::Chest
         .default_state()
         .with_waterlogged(true)

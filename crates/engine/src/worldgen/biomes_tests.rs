@@ -6,6 +6,7 @@ const SNOW_LAYER: u16 = 85;
 const LAVA: u16 = 90;
 const TEST_UNDERGROUND: OverworldUnderground = OverworldUnderground {
     deepslate: 91,
+    sandstone: 105,
     copper_ore: 93,
     gold_ore: 94,
     redstone_ore: 95,
@@ -272,4 +273,47 @@ fn tree_archetypes_have_distinct_geometries_within_crown_radius() {
             );
         }
     }
+}
+
+#[test]
+fn desert_columns_place_four_blocks_of_sandstone_below_sand_crust() {
+    let params = overworld_params(42);
+    let m = params.materials;
+    let mut found_desert = false;
+    'search: for gx in -32..=32 {
+        for gz in -32..=32 {
+            let x = gx * 64;
+            let z = gz * 64;
+            let mut column = params.column_at(x, z);
+            if column.biome != CoreBiome::Desert {
+                continue;
+            }
+            let h = column.height;
+            for depth in 0..4 {
+                assert_eq!(
+                    column.block_at(h - depth),
+                    m.sand,
+                    "sand crust depth {depth}"
+                );
+            }
+            for depth in 4..8 {
+                assert_eq!(
+                    column.block_at(h - depth),
+                    TEST_UNDERGROUND.sandstone,
+                    "sandstone subsurface depth {depth}"
+                );
+            }
+            assert_ne!(
+                column.block_at(h - 8),
+                TEST_UNDERGROUND.sandstone,
+                "rock resumes below sandstone layer"
+            );
+            found_desert = true;
+            break 'search;
+        }
+    }
+    assert!(
+        found_desert,
+        "expected at least one desert column in search grid"
+    );
 }
