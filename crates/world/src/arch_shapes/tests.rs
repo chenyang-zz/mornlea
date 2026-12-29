@@ -1,6 +1,7 @@
 use domain::blocks::{
-    AIR, BlockId, BlockState, COBBLESTONE, Connect4, GLASS, HorizontalFacing, LADDER, OAK_FENCE,
-    OAK_PLANKS, SlabType, StairShape, VerticalHalf, WHITE_CARPET, WallSide,
+    AIR, BLOCK_ID_MAX, BlockId, BlockState, COBBLESTONE, ChestType, Connect4, GLASS,
+    HorizontalFacing, LADDER, OAK_FENCE, OAK_PLANKS, SlabType, StairShape, VerticalHalf,
+    WATERLOGGED_FIRST, WHITE_CARPET, WallSide, state_of,
 };
 use engine::native::contracts::collision::CellBoxes;
 use engine::native::contracts::raycast::{RayBlockMode, RayBox, RayShape};
@@ -371,4 +372,145 @@ fn connection_helpers_match_horizon_rules() {
         }),
         StairShape::InnerLeft
     );
+}
+
+#[test]
+fn chest_geometry_sturdiness_and_waterlogged_sub_box_parity() {
+    let px = 1.0 / 16.0;
+    let cases = [
+        (
+            HorizontalFacing::North,
+            ChestType::Single,
+            [1, 0, 1],
+            [15, 14, 15],
+        ),
+        (
+            HorizontalFacing::North,
+            ChestType::Left,
+            [1, 0, 1],
+            [16, 14, 15],
+        ),
+        (
+            HorizontalFacing::North,
+            ChestType::Right,
+            [0, 0, 1],
+            [15, 14, 15],
+        ),
+        (
+            HorizontalFacing::East,
+            ChestType::Single,
+            [1, 0, 1],
+            [15, 14, 15],
+        ),
+        (
+            HorizontalFacing::East,
+            ChestType::Left,
+            [1, 0, 1],
+            [15, 14, 16],
+        ),
+        (
+            HorizontalFacing::East,
+            ChestType::Right,
+            [1, 0, 0],
+            [15, 14, 15],
+        ),
+        (
+            HorizontalFacing::South,
+            ChestType::Single,
+            [1, 0, 1],
+            [15, 14, 15],
+        ),
+        (
+            HorizontalFacing::South,
+            ChestType::Left,
+            [0, 0, 1],
+            [15, 14, 15],
+        ),
+        (
+            HorizontalFacing::South,
+            ChestType::Right,
+            [1, 0, 1],
+            [16, 14, 15],
+        ),
+        (
+            HorizontalFacing::West,
+            ChestType::Single,
+            [1, 0, 1],
+            [15, 14, 15],
+        ),
+        (
+            HorizontalFacing::West,
+            ChestType::Left,
+            [1, 0, 0],
+            [15, 14, 15],
+        ),
+        (
+            HorizontalFacing::West,
+            ChestType::Right,
+            [1, 0, 1],
+            [15, 14, 16],
+        ),
+    ];
+
+    for (facing, chest_type, min, max) in cases {
+        let dry = BlockState::chest(facing, chest_type);
+        let wl = dry.with_waterlogged(true).expect("waterlogged chest");
+        let expected_ray = RayShape::Box(RayBox::new(
+            min.map(|v| f64::from(v) * px),
+            max.map(|v| f64::from(v) * px),
+        ));
+        for state in [dry, wl] {
+            let id = state.id();
+            assert!(is_non_full_arch_block(id));
+            assert!(!is_block_opaque(id));
+            let mesh = block_mesh_sub_boxes(id);
+            assert_eq!(mesh.len(), 1);
+            assert_eq!(mesh[0].min, min, "chest {state:?}");
+            assert_eq!(mesh[0].max, max, "chest {state:?}");
+            assert!(mesh[0].is_valid());
+            assert_eq!(block_ray_shape(id, RayBlockMode::Outline), expected_ray);
+            assert_eq!(block_ray_shape(id, RayBlockMode::Collider), expected_ray);
+            assert_eq!(block_ray_shape(id, RayBlockMode::Visual), expected_ray);
+            for face in SupportFace::ALL {
+                assert!(!is_face_sturdy(id, face, SupportType::Full));
+                assert!(!is_face_sturdy(id, face, SupportType::Center));
+            }
+        }
+    }
+
+    let chest = BlockState::chest(HorizontalFacing::North, ChestType::Single).id();
+    assert_eq!(compute_fence_connections(|_| chest), Connect4::NONE);
+    assert_eq!(compute_pane_connections(|_| chest), Connect4::NONE);
+    let (_, wall_sides) = compute_wall_state(|_| chest, AIR);
+    assert_eq!(wall_sides, [WallSide::None; 4]);
+
+    for id in WATERLOGGED_FIRST..BLOCK_ID_MAX {
+        let state = state_of(id).expect("waterlogged state");
+        let dry = state.with_waterlogged(false).expect("dry counterpart").id();
+        assert_eq!(
+            is_non_full_arch_block(id),
+            is_non_full_arch_block(dry),
+            "non-full parity {id}"
+        );
+        assert_eq!(
+            block_mesh_sub_boxes(id),
+            block_mesh_sub_boxes(dry),
+            "mesh parity {id}"
+        );
+        assert_eq!(
+            arch_collision_boxes(id),
+            arch_collision_boxes(dry),
+            "collision parity {id}"
+        );
+        assert_eq!(
+            arch_outline_shape(id),
+            arch_outline_shape(dry),
+            "outline parity {id}"
+        );
+        assert_eq!(
+            arch_collider_ray_shape(id),
+            arch_collider_ray_shape(dry),
+            "collider ray parity {id}"
+        );
+    }
 }

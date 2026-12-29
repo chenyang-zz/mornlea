@@ -6,8 +6,9 @@ use super::encode::{
 };
 use super::types::{
     Axis, BedPart, BlockId, BlockState, ChestType, DoorHalf, DoorHinge, HorizontalFacing,
-    PlantHalf, TorchMount, WoodSpecies,
+    PlantHalf, SlabType, TorchMount, WoodSpecies,
 };
+use super::waterlog::WATERLOGGED_FIRST;
 use super::{
     AIR, BARRIER, BED_FOOT_SOUTH, BED_HEAD_SOUTH, BEDROCK, BIRCH_LEAVES, BIRCH_LOG, BIRCH_PLANKS,
     BIRCH_SAPLING, BLOCK_ID_MAX, BRICK, BROWN_MUSHROOM, CACTUS, CARROT_FIRST, CHEST, CLAY,
@@ -385,6 +386,7 @@ const fn build_all_states() -> [BlockState; BLOCK_ID_MAX as usize] {
 
     cursor = fill_flora_states(&mut table, cursor);
     cursor = super::arch_table::fill_arch_states(&mut table, cursor);
+    cursor = super::waterlog::fill_waterlogged_states(&mut table, cursor);
     assert!(cursor == BLOCK_ID_MAX as usize);
     table
 }
@@ -397,6 +399,15 @@ const _: () = {
     while id < ALL_STATES.len() {
         let state = ALL_STATES[id];
         assert!(state_id(state) as usize == id);
+        if id < WATERLOGGED_FIRST as usize {
+            assert!(!state.is_waterlogged());
+        } else {
+            assert!(state.is_waterlogged());
+            assert!(state.block().is_waterloggable());
+        }
+        assert!(state.waterlogged().is_some() == state.block().is_waterloggable());
+        assert!(!(matches!(state.slab_type(), Some(SlabType::Double)) && state.is_waterlogged()));
+        assert!(state.can_waterlog() == state.with_waterlogged(true).is_some());
         per_block[state.block().index()] += 1;
         id += 1;
     }

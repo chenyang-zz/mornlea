@@ -1,4 +1,4 @@
-use domain::blocks::{AIR, BlockId, state_of};
+use domain::blocks::{AIR, BlockId, BlockState, WATER_SOURCE, state_of};
 use domain::items::{ITEM_LADDER, ITEM_WHITE_CARPET};
 use domain::{BlockPos, Dimension};
 
@@ -62,7 +62,15 @@ impl SupportSweep<'_, '_> {
                         att.support_type,
                     )
                     && let Some(neighbor_obs) = self.ctx.read().observation(dim, neighbor_pos)
-                    && self.write_block(neighbor_obs, AIR, Some(single_stack(ITEM_LADDER)))
+                    && self.write_block(
+                        neighbor_obs,
+                        if state_of(neighbor_obs.block).is_some_and(BlockState::is_waterlogged) {
+                            WATER_SOURCE
+                        } else {
+                            AIR
+                        },
+                        Some(single_stack(ITEM_LADDER)),
+                    )
                 {
                     self.enqueue(dim, neighbor_pos);
                 }

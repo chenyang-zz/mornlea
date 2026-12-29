@@ -278,3 +278,52 @@ fn typed_light_accepts_valid_sections_and_unknown_block_ids() {
     let dark = dark.view(&registry);
     assert_eq!(build_light(&dark, &mut scratch), Ok(()));
 }
+
+#[test]
+fn registry_water_overlay_emits_water_quads_for_waterlogged_sub_boxes() {
+    use engine::native::contracts::SubBox;
+
+    const WL_SLAB: u16 = 2;
+    const WATER_MAT: u16 = 100;
+    let slab = MeshRegistryEntry {
+        id: WL_SLAB,
+        opaque: false,
+        emission: 0,
+        material: [7; 6],
+        fluid_height: 14,
+        light_attenuation: 1,
+        block_top_raw: 0,
+        model: MeshModel::SubBoxes,
+    };
+    let registry = MeshRegistry::try_new_with_boxes(
+        &[entry(AIR), entry(STONE), slab],
+        &visibility(3),
+        &[SubBox::new([0, 0, 0], [16, 8, 16])],
+        &[(0, 0), (0, 0), (0, 1)],
+        AIR,
+        STONE,
+    )
+    .unwrap()
+    .with_water_overlay(WATER_MAT, &[WL_SLAB])
+    .unwrap();
+    assert_eq!(registry.water_overlay_material(), Some(WATER_MAT));
+    assert!(registry.is_waterlogged(WL_SLAB));
+    assert!(!registry.is_waterlogged(STONE));
+
+    let mut sec = Section::air();
+    sec.blocks[cell(4, 4, 4)] = WL_SLAB;
+    let mut scratch = MeshScratch::try_new().unwrap();
+    let mut dst = vec![MeshQuad::default(); 32];
+    let count = NativeMesh
+        .mesh(&sec.view(&registry), &mut scratch, &mut dst)
+        .unwrap();
+    let quads = &dst[..count];
+    assert_eq!(quads.iter().filter(|q| q.sub_bounds().is_some()).count(), 6);
+    assert_eq!(
+        quads
+            .iter()
+            .filter(|q| q.sub_bounds().is_none() && q.material() == WATER_MAT)
+            .count(),
+        6
+    );
+}

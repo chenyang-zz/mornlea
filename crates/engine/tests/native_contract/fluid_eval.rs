@@ -1,21 +1,23 @@
 use engine::native::contracts::fluid::{
-    FluidBlockInfo, FluidWorld, RawWater, WallOcclusion, WaterState,
+    FluidBlockInfo, FluidDirection, FluidWorld, OCCLUDES_NONE, RawWater, WaterState,
 };
 use engine::native::fluid_eval::tick_fluid_cell;
 use std::collections::BTreeMap;
 
 const AIR: FluidBlockInfo = FluidBlockInfo {
     can_hold_water: true,
+    can_waterlog: false,
     solid_support: false,
     raw_water: RawWater::None,
-    occludes_wall: WallOcclusion::Empty,
+    occludes_faces: OCCLUDES_NONE,
 };
 const SOLID: FluidBlockInfo = FluidBlockInfo::SEALED;
 const SOURCE: FluidBlockInfo = FluidBlockInfo {
     can_hold_water: false,
+    can_waterlog: false,
     solid_support: false,
     raw_water: RawWater::Source,
-    occludes_wall: WallOcclusion::Empty,
+    occludes_faces: OCCLUDES_NONE,
 };
 
 struct MapWorld(BTreeMap<[i32; 3], FluidBlockInfo>);
@@ -49,4 +51,20 @@ fn native_tick_fluid_cell_handles_vertical_priority_and_overflow_safe_coords() {
             .iter()
             .all(|w| w.pos != [i32::MIN, i32::MIN, i32::MAX])
     );
+
+    let mut slab_world = MapWorld(BTreeMap::new());
+    slab_world.0.insert(
+        [0, 10, 0],
+        FluidBlockInfo {
+            can_hold_water: false,
+            can_waterlog: true,
+            solid_support: false,
+            raw_water: RawWater::Source,
+            occludes_faces: FluidDirection::Down.bit(),
+        },
+    );
+    let slab_out = tick_fluid_cell(&mut slab_world, [0, 10, 0]);
+    assert_eq!(slab_out.self_write, None);
+    assert!(slab_out.spread_writes().iter().all(|w| w.pos != [0, 9, 0]));
+    assert_eq!(slab_out.spread_writes().len(), 4);
 }

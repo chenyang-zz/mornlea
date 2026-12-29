@@ -10,11 +10,12 @@ mod shapes;
 mod sub_boxes;
 mod table;
 mod torch;
+mod waterlogged;
 
 use mask::SliceMask;
 use padded::{PAD, PaddedGrid, pad_idx};
 use shapes::{fluid_corners_padded, mesh_plants_padded, short_block_corners};
-use table::{FLAG_FLUID, FLAG_NON_MERGEABLE, GreedyTable};
+use table::{FLAG_NON_MERGEABLE, FLAG_PURE_FLUID, GreedyTable};
 use torch::mesh_models_padded;
 #[cfg(test)]
 pub(crate) use torch::{TORCH_QUADS_PER_STANDING_CELL, TORCH_QUADS_PER_WALL_CELL};
@@ -130,7 +131,7 @@ fn cell_payload(
     let f = table.flags[idx];
     if f & FLAG_NON_MERGEABLE == 0 {
         (material, false, [0; 4])
-    } else if f & FLAG_FLUID != 0 {
+    } else if f & FLAG_PURE_FLUID != 0 {
         (
             material,
             true,
@@ -346,6 +347,9 @@ fn mesh_padded<S: QuadStage>(
     if grid.has_models {
         mesh_models_padded(registry, grid, table, light, stage)?;
     }
+    if grid.has_waterlogged {
+        waterlogged::mesh_waterlogged_padded(grid, table, light, stage)?;
+    }
     Ok(())
 }
 
@@ -430,3 +434,5 @@ mod support_tests;
 mod torch_tests;
 #[cfg(test)]
 mod water_corner_tests;
+#[cfg(test)]
+mod waterlogged_tests;

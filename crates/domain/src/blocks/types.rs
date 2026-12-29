@@ -401,6 +401,21 @@ impl BlockId {
         matches!(self, Self::GlassPane | Self::IronBars)
     }
 
+    pub const fn is_waterloggable(self) -> bool {
+        self.is_leaves()
+            || self.is_stairs()
+            || self.is_slab()
+            || self.is_pane_or_bars()
+            || matches!(
+                self,
+                Self::Chest
+                    | Self::OakFence
+                    | Self::OakTrapdoor
+                    | Self::Ladder
+                    | Self::CobblestoneWall
+            )
+    }
+
     pub const fn default_state(self) -> BlockState {
         BlockState::default_of(self)
     }
@@ -418,12 +433,20 @@ impl BlockId {
                 &[PropertyKey::Axis]
             }
             Self::Furnace => &[PropertyKey::Facing, PropertyKey::Lit],
-            Self::Chest => &[PropertyKey::Facing, PropertyKey::ChestType],
+            Self::Chest => &[
+                PropertyKey::Facing,
+                PropertyKey::ChestType,
+                PropertyKey::Waterlogged,
+            ],
             Self::Leaves
             | Self::BirchLeaves
             | Self::SpruceLeaves
             | Self::JungleLeaves
-            | Self::AcaciaLeaves => &[PropertyKey::Distance, PropertyKey::Persistent],
+            | Self::AcaciaLeaves => &[
+                PropertyKey::Distance,
+                PropertyKey::Persistent,
+                PropertyKey::Waterlogged,
+            ],
             Self::Water => &[PropertyKey::Level],
             Self::Farmland => &[PropertyKey::Moisture],
             Self::Wheat | Self::Potato | Self::Carrot | Self::SugarCane | Self::Cactus => {
@@ -452,12 +475,12 @@ impl BlockId {
                 3
             }
             Self::Furnace => 8,
-            Self::Chest => 12,
+            Self::Chest => 24,
             Self::Leaves
             | Self::BirchLeaves
             | Self::SpruceLeaves
             | Self::JungleLeaves
-            | Self::AcaciaLeaves => 14,
+            | Self::AcaciaLeaves => 28,
             Self::Water | Self::Wheat | Self::Potato | Self::Carrot | Self::Bed => 8,
             Self::Farmland | Self::TallGrass | Self::LargeFern => 2,
             Self::Door => 32,

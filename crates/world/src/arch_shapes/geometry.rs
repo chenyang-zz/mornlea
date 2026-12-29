@@ -1,5 +1,6 @@
 use domain::blocks::{
-    BlockId, BlockState, Connect4, HorizontalFacing, SlabType, StairShape, VerticalHalf, WallSide,
+    BlockId, BlockState, ChestType, Connect4, HorizontalFacing, SlabType, StairShape, VerticalHalf,
+    WallSide,
 };
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -37,6 +38,7 @@ pub(super) fn append_mesh_boxes(state: BlockState, out: &mut Vec<RawBox>) {
             append_pane(state.connect4().unwrap_or(Connect4::NONE), out);
         }
         BlockId::WhiteCarpet => out.push(RawBox::new([0, 0, 0], [16, 1, 16])),
+        BlockId::Chest => append_chest(state, out),
         _ => {}
     }
 }
@@ -70,6 +72,7 @@ pub(super) fn append_collision_boxes(state: BlockState, out: &mut Vec<RawBox>) {
             append_pane(state.connect4().unwrap_or(Connect4::NONE), out);
         }
         BlockId::WhiteCarpet => out.push(RawBox::new([0, 0, 0], [16, 1, 16])),
+        BlockId::Chest => append_chest(state, out),
         _ => {}
     }
 }
@@ -290,4 +293,24 @@ fn append_pane(mask: Connect4, out: &mut Vec<RawBox>) {
             out.push(RawBox::new([x0, 0, z0], [x1, 16, z1]));
         }
     }
+}
+
+fn append_chest(state: BlockState, out: &mut Vec<RawBox>) {
+    let (Some(facing), Some(chest_type)) = (state.facing(), state.chest_type()) else {
+        return;
+    };
+    let connected = match chest_type {
+        ChestType::Single => None,
+        ChestType::Left => Some(facing.clockwise()),
+        ChestType::Right => Some(facing.counter_clockwise()),
+    };
+    let (mut min, mut max) = ([1u8, 0, 1], [15u8, 14, 15]);
+    match connected {
+        Some(HorizontalFacing::North) => min[2] = 0,
+        Some(HorizontalFacing::South) => max[2] = 16,
+        Some(HorizontalFacing::West) => min[0] = 0,
+        Some(HorizontalFacing::East) => max[0] = 16,
+        None => {}
+    }
+    out.push(RawBox::new(min, max));
 }

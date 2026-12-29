@@ -1,7 +1,7 @@
-use ::client::contracts::{ConfirmedRevision, FamilyOperation, RecordHeader, SessionEpoch};
-use ::client::input::{ClientIntent, ContainerToken, CraftingViewToken};
-use ::client::presentation::frame::PlayerViewRecord;
-use ::client::presentation::{Correction, CorrectionReason, MovementIntent, Pose};
+use client::contracts::{ConfirmedRevision, FamilyOperation, RecordHeader, SessionEpoch};
+use client::input::{ClientIntent, ContainerToken, CraftingViewToken};
+use client::presentation::frame::PlayerViewRecord;
+use client::presentation::{Correction, CorrectionReason, MovementIntent, Pose};
 use domain::blocks::{
     ACACIA_SAPLING, BED_FOOT_SOUTH, BIRCH_SAPLING, CARROT_FIRST, CHEST, DIRT,
     DOOR_LOWER_SOUTH_CLOSED, DOOR_UPPER, FARMLAND_DRY, FARMLAND_WET, FURNACE, GRASS,
@@ -734,4 +734,149 @@ fn secondary_interaction_places_new_flora_eats_melon_slice_and_bonemeals_all_sap
             "bone meal should apply to sapling {sapling}"
         );
     }
+}
+
+#[test]
+fn secondary_interaction_handles_waterlogging_and_draining_with_sneak_priority() {
+    use domain::blocks::{
+        BlockId, BlockState, ChestType, Connect4, HorizontalFacing, SlabType, StairShape,
+        VerticalHalf,
+    };
+
+    let l = look();
+    let pos = BlockPos::new(1, 64, 2);
+
+    let oak_stairs = BlockState::stairs(
+        BlockId::OakStairs,
+        HorizontalFacing::North,
+        VerticalHalf::Bottom,
+        StairShape::Straight,
+    )
+    .unwrap();
+    let oak_slab = BlockState::slab(BlockId::OakSlab, SlabType::Bottom).unwrap();
+    let oak_fence = BlockState::fence(Connect4::from_dirs(false, false, false, false));
+    let ladder = BlockState::ladder(HorizontalFacing::North);
+    let chest = BlockState::chest(HorizontalFacing::South, ChestType::Single);
+    let trapdoor = BlockState::trapdoor(HorizontalFacing::North, VerticalHalf::Bottom, false);
+
+    for (label, state) in [
+        ("oak_stairs", oak_stairs),
+        ("oak_slab", oak_slab),
+        ("oak_fence", oak_fence),
+        ("ladder", ladder),
+    ] {
+        let place = resolve_secondary_use(&SecondaryUseContext {
+            look: l,
+            sneaking: false,
+            selected_slot: 0,
+            selected_stack: stack(ITEM_WATER_BUCKET),
+            hunger: 20,
+            target: target_block(state.id()),
+        });
+        assert_eq!(
+            place,
+            SecondaryUseOutcome::Intent(ClientIntent::PlaceWater(l)),
+            "{label} water bucket should send PlaceWater"
+        );
+    }
+
+    for (label, state, interactive_intent) in [
+        ("chest", chest, ClientIntent::OpenContainer(l)),
+        ("oak_trapdoor", trapdoor, ClientIntent::ToggleDoor(l)),
+    ] {
+        let interact = resolve_secondary_use(&SecondaryUseContext {
+            look: l,
+            sneaking: false,
+            selected_slot: 0,
+            selected_stack: stack(ITEM_WATER_BUCKET),
+            hunger: 20,
+            target: target_block(state.id()),
+        });
+        assert_eq!(
+            interact,
+            SecondaryUseOutcome::Intent(interactive_intent.clone()),
+            "{label} without sneak should interact before placing water"
+        );
+
+        let sneak_waterlog = resolve_secondary_use(&SecondaryUseContext {
+            look: l,
+            sneaking: true,
+            selected_slot: 0,
+            selected_stack: stack(ITEM_WATER_BUCKET),
+            hunger: 20,
+            target: target_block(state.id()),
+        });
+        assert_eq!(
+            sneak_waterlog,
+            SecondaryUseOutcome::Intent(ClientIntent::PlaceWater(l)),
+            "{label} while sneaking should send PlaceWater"
+        );
+
+        let wl_id = state.with_waterlogged(true).unwrap().id();
+        let wl_target = InteractionTarget {
+            block: Some((pos, wl_id)),
+            fluid_source: Some(pos),
+        };
+        let wl_interact = resolve_secondary_use(&SecondaryUseContext {
+            look: l,
+            sneaking: false,
+            selected_slot: 0,
+            selected_stack: stack(ITEM_EMPTY_BUCKET),
+            hunger: 20,
+            target: wl_target,
+        });
+        assert_eq!(
+            wl_interact,
+            SecondaryUseOutcome::Intent(interactive_intent),
+            "waterlogged {label} without sneak should still interact"
+        );
+
+        let sneak_drain = resolve_secondary_use(&SecondaryUseContext {
+            look: l,
+            sneaking: true,
+            selected_slot: 0,
+            selected_stack: stack(ITEM_EMPTY_BUCKET),
+            hunger: 20,
+            target: wl_target,
+        });
+        assert_eq!(
+            sneak_drain,
+            SecondaryUseOutcome::Intent(ClientIntent::CollectWater(l)),
+            "waterlogged {label} while sneaking should send CollectWater"
+        );
+    }
+
+    for (label, state) in [
+        ("oak_stairs", oak_stairs),
+        ("oak_slab", oak_slab),
+        ("oak_fence", oak_fence),
+    ] {
+        let wl_id = state.with_waterlogged(true).unwrap().id();
+        let drain = resolve_secondary_use(&SecondaryUseContext {
+            look: l,
+            sneaking: false,
+            selected_slot: 0,
+            selected_stack: stack(ITEM_EMPTY_BUCKET),
+            hunger: 20,
+            target: InteractionTarget {
+                block: Some((pos, wl_id)),
+                fluid_source: Some(pos),
+            },
+        });
+        assert_eq!(
+            drain,
+            SecondaryUseOutcome::Intent(ClientIntent::CollectWater(l)),
+            "waterlogged {label} with empty bucket should send CollectWater"
+        );
+    }
+
+    let dry_bucket = resolve_secondary_use(&SecondaryUseContext {
+        look: l,
+        sneaking: false,
+        selected_slot: 0,
+        selected_stack: stack(ITEM_EMPTY_BUCKET),
+        hunger: 20,
+        target: target_block(oak_slab.id()),
+    });
+    assert_eq!(dry_bucket, SecondaryUseOutcome::Pass);
 }

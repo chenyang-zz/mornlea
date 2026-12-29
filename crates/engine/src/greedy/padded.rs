@@ -2,7 +2,7 @@
 use crate::input::MeshInput;
 use crate::native::contracts::MeshView;
 
-use super::table::{FLAG_AXIAL, FLAG_OPAQUE, FLAG_PLANT, GreedyTable};
+use super::table::{FLAG_AXIAL, FLAG_OPAQUE, FLAG_PLANT, FLAG_WATERLOGGED, GreedyTable};
 
 pub(super) const PAD: usize = 18;
 pub(super) const PAD_SLICE: usize = PAD * PAD;
@@ -30,9 +30,11 @@ pub(super) struct PaddedGrid {
     pub(super) axial_rows: [u16; 256],
     pub(super) plant_rows: [u16; 256],
     pub(super) model_rows: [u16; 256],
+    pub(super) waterlogged_rows: [u16; 256],
     pub(super) has_axial: bool,
     pub(super) has_plants: bool,
     pub(super) has_models: bool,
+    pub(super) has_waterlogged: bool,
 }
 
 impl PaddedGrid {
@@ -43,9 +45,11 @@ impl PaddedGrid {
             axial_rows: [0; 256],
             plant_rows: [0; 256],
             model_rows: [0; 256],
+            waterlogged_rows: [0; 256],
             has_axial: false,
             has_plants: false,
             has_models: false,
+            has_waterlogged: false,
         }
     }
 
@@ -69,6 +73,9 @@ impl PaddedGrid {
             return true;
         }
         let row = table.row_of(first);
+        if table.is_waterlogged(row) {
+            return false;
+        }
         if !table.is_axial(row) && !table.is_plant(row) && table.model[usize::from(row)] == 0 {
             return true;
         }
@@ -131,13 +138,20 @@ impl PaddedGrid {
                 } else {
                     0
                 };
+                let wl_bits = if f & FLAG_WATERLOGGED != 0 {
+                    u16::MAX
+                } else {
+                    0
+                };
                 grid.has_axial |= ax_bits != 0;
                 grid.has_plants |= pl_bits != 0;
                 grid.has_models |= md_bits != 0;
+                grid.has_waterlogged |= wl_bits != 0;
                 let mask_base = y * 16;
                 grid.axial_rows[mask_base..mask_base + 16].fill(ax_bits);
                 grid.plant_rows[mask_base..mask_base + 16].fill(pl_bits);
                 grid.model_rows[mask_base..mask_base + 16].fill(md_bits);
+                grid.waterlogged_rows[mask_base..mask_base + 16].fill(wl_bits);
                 for z in 0..16 {
                     let pz = z + 1;
                     let dst = pad_idx(1, py, pz);
@@ -154,6 +168,7 @@ impl PaddedGrid {
                 let mut ax_bits = 0_u16;
                 let mut pl_bits = 0_u16;
                 let mut md_bits = 0_u16;
+                let mut wl_bits = 0_u16;
                 for (x, &id) in src.iter().enumerate() {
                     let row = table.row_of(id);
                     grid.rows[dst + x] = row;
@@ -171,15 +186,20 @@ impl PaddedGrid {
                     if table.model[usize::from(row)] != 0 {
                         md_bits |= bit;
                     }
+                    if f & FLAG_WATERLOGGED != 0 {
+                        wl_bits |= bit;
+                    }
                 }
                 grid.opaque_rows[py * PAD + pz] = op_bits;
                 let mask_idx = y * 16 + z;
                 grid.axial_rows[mask_idx] = ax_bits;
                 grid.plant_rows[mask_idx] = pl_bits;
                 grid.model_rows[mask_idx] = md_bits;
+                grid.waterlogged_rows[mask_idx] = wl_bits;
                 grid.has_axial |= ax_bits != 0;
                 grid.has_plants |= pl_bits != 0;
                 grid.has_models |= md_bits != 0;
+                grid.has_waterlogged |= wl_bits != 0;
             }
         }
 
@@ -213,6 +233,7 @@ impl PaddedGrid {
                 let mut ax_bits = 0_u16;
                 let mut pl_bits = 0_u16;
                 let mut md_bits = 0_u16;
+                let mut wl_bits = 0_u16;
                 let base = pad_idx(0, py, pz);
                 for px in 0..PAD {
                     let x = px as i32 - 1;
@@ -233,6 +254,9 @@ impl PaddedGrid {
                         if table.model[usize::from(row)] != 0 {
                             md_bits |= bit;
                         }
+                        if f & FLAG_WATERLOGGED != 0 {
+                            wl_bits |= bit;
+                        }
                     }
                 }
                 grid.opaque_rows[py * PAD + pz] = op_bits;
@@ -241,9 +265,11 @@ impl PaddedGrid {
                     grid.axial_rows[mask_idx] = ax_bits;
                     grid.plant_rows[mask_idx] = pl_bits;
                     grid.model_rows[mask_idx] = md_bits;
+                    grid.waterlogged_rows[mask_idx] = wl_bits;
                     grid.has_axial |= ax_bits != 0;
                     grid.has_plants |= pl_bits != 0;
                     grid.has_models |= md_bits != 0;
+                    grid.has_waterlogged |= wl_bits != 0;
                 }
             }
         }
