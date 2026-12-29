@@ -3,8 +3,8 @@ use domain::blocks::{
     Axis, BARRIER, BASALT, BEDROCK, BLOCK_ID_MAX, BLUE_ICE, BROWN_MUSHROOM, BlockState, CACTUS,
     ChestType, DANDELION, DOOR_LOWER_LAST, DOOR_UPPER, FARMLAND_DRY, FARMLAND_WET, FERN, FIRE,
     GLASS, HorizontalFacing, LAVA_FALLING, LAVA_LEVEL_7, LAVA_SOURCE, LEAVES, LIGHT_BLOCK, MELON,
-    OBSIDIAN, PUMPKIN, SOUL_SOIL, STONE, SUGAR_CANE, TALL_GRASS_LOWER, WATER_FALLING, WATER_SOURCE,
-    WoodSpecies,
+    OBSIDIAN, PUMPKIN, SOUL_SOIL, STONE, SUGAR_CANE, SlabType, TALL_GRASS_LOWER, WATER_FALLING,
+    WATER_SOURCE, WATERLOGGED_END, WATERLOGGED_FIRST, WoodSpecies,
 };
 
 #[test]
@@ -19,7 +19,8 @@ fn emission_and_attenuation_cover_all_registered_blocks() {
         };
         assert_eq!(block_emission(id), expected_emission, "emission {id}");
 
-        let expected_atten = u8::from(block_id(id) == Some(BlockId::Water));
+        let expected_atten =
+            u8::from(state.is_some_and(|s| s.block() == BlockId::Water || s.is_waterlogged()));
         assert_eq!(
             block_light_attenuation(id),
             expected_atten,
@@ -37,9 +38,10 @@ fn emission_and_attenuation_cover_all_registered_blocks() {
 }
 
 #[test]
-fn opacity_and_direct_sky_blocking_cover_all_registered_blocks() {
+fn opacity_and_direct_sky_blocking_cover_all_registered_and_waterlogged_blocks() {
     for id in 0..=BLOCK_ID_MAX {
-        let kind = block_id(id);
+        let state = state_of(id);
+        let kind = state.map(BlockState::block);
         let transparent = kind.is_none_or(|block| {
             block.is_leaves()
                 || block.is_sapling()
@@ -68,20 +70,45 @@ fn opacity_and_direct_sky_blocking_cover_all_registered_blocks() {
                 )
         });
         assert_eq!(is_block_opaque(id), !transparent, "opaque {id}");
+        let waterlogged = state.is_some_and(BlockState::is_waterlogged);
+        if waterlogged {
+            assert!(
+                !is_block_opaque(id),
+                "waterlogged block {id} must not be opaque"
+            );
+            assert_eq!(
+                block_light_attenuation(id),
+                1,
+                "waterlogged attenuation {id}"
+            );
+            assert!(blocks_direct_sky(id), "waterlogged direct sky {id}");
+        }
+
         let expected_sky_block = !transparent
+            || waterlogged
             || kind.is_some_and(|block| {
                 block.is_leaves() || matches!(block, BlockId::Water | BlockId::Lava)
             });
         assert_eq!(blocks_direct_sky(id), expected_sky_block, "direct sky {id}");
     }
+
+    for id in WATERLOGGED_FIRST..WATERLOGGED_END {
+        assert!(!is_block_opaque(id));
+        assert!(blocks_direct_sky(id));
+        assert_eq!(block_light_attenuation(id), 1);
+    }
+
     for species in WoodSpecies::ALL {
         for distance in 1..=7u8 {
             for persistent in [false, true] {
-                let leaf = BlockState::wood_leaves(species, distance, persistent)
-                    .expect("leaf")
-                    .id();
-                assert!(!is_block_opaque(leaf));
-                assert!(blocks_direct_sky(leaf));
+                let leaf = BlockState::wood_leaves(species, distance, persistent).expect("leaf");
+                assert!(!is_block_opaque(leaf.id()));
+                assert!(blocks_direct_sky(leaf.id()));
+                assert_eq!(block_light_attenuation(leaf.id()), 0);
+                let wl_leaf = leaf.with_waterlogged(true).expect("waterlogged leaf").id();
+                assert!(!is_block_opaque(wl_leaf));
+                assert!(blocks_direct_sky(wl_leaf));
+                assert_eq!(block_light_attenuation(wl_leaf), 1);
             }
         }
         for axis in Axis::ALL {
@@ -93,14 +120,32 @@ fn opacity_and_direct_sky_blocking_cover_all_registered_blocks() {
             species.sapling_block().default_state_id()
         ));
     }
+
     for facing in HorizontalFacing::ALL {
         for lit in [false, true] {
             assert!(is_block_opaque(BlockState::furnace(facing, lit).id()));
         }
         for chest_type in ChestType::ALL {
-            assert!(is_block_opaque(BlockState::chest(facing, chest_type).id()));
+            let dry = BlockState::chest(facing, chest_type);
+            let wl = dry.with_waterlogged(true).expect("waterlogged chest");
+            assert!(!is_block_opaque(dry.id()));
+            assert!(!blocks_direct_sky(dry.id()));
+            assert_eq!(block_light_attenuation(dry.id()), 0);
+            assert!(!is_block_opaque(wl.id()));
+            assert!(blocks_direct_sky(wl.id()));
+            assert_eq!(block_light_attenuation(wl.id()), 1);
         }
     }
+
+    let dry_slab = BlockState::slab(BlockId::OakSlab, SlabType::Bottom).unwrap();
+    let wl_slab = dry_slab.with_waterlogged(true).unwrap();
+    assert!(!is_block_opaque(dry_slab.id()));
+    assert!(!blocks_direct_sky(dry_slab.id()));
+    assert_eq!(block_light_attenuation(dry_slab.id()), 0);
+    assert!(!is_block_opaque(wl_slab.id()));
+    assert!(blocks_direct_sky(wl_slab.id()));
+    assert_eq!(block_light_attenuation(wl_slab.id()), 1);
+
     assert!(is_block_opaque(STONE));
     assert!(is_block_opaque(LIGHT_BLOCK));
     assert!(is_block_opaque(FARMLAND_DRY));
@@ -176,7 +221,6 @@ fn spawn_surfaces_and_clearance_cover_all_registered_blocks() {
                         | BlockId::IronOre
                         | BlockId::Furnace
                         | BlockId::IronBlock
-                        | BlockId::Chest
                         | BlockId::LightBlock
                         | BlockId::Cobblestone
                         | BlockId::SmoothStone
@@ -289,9 +333,10 @@ fn spawn_surfaces_and_clearance_cover_all_registered_blocks() {
             ));
         }
         for chest_type in ChestType::ALL {
-            assert!(is_monster_spawn_surface(
-                BlockState::chest(facing, chest_type).id()
-            ));
+            let dry = BlockState::chest(facing, chest_type);
+            let wl = dry.with_waterlogged(true).unwrap();
+            assert!(!is_monster_spawn_surface(dry.id()));
+            assert!(!is_monster_spawn_surface(wl.id()));
         }
     }
     assert!(!is_monster_spawn_surface(BEDROCK));

@@ -1,10 +1,11 @@
 use super::*;
 use domain::blocks::{
     ALLIUM, AZURE_BLUET, BASALT, BLOCK_ID_MAX, BLUE_ICE, BLUE_ORCHID, BROWN_MUSHROOM, BlockState,
-    CORNFLOWER, DANDELION, DoorHalf, DoorHinge, FERN, FIRE, HorizontalFacing, LARGE_FERN_LOWER,
-    LARGE_FERN_UPPER, LAVA_FALLING, LAVA_LEVEL_7, LAVA_SOURCE, LILY_OF_THE_VALLEY, MELON, OBSIDIAN,
-    OXEYE_DAISY, POPPY, PUMPKIN, RED_MUSHROOM, SHORT_GRASS, SOUL_SOIL, TALL_GRASS_LOWER,
-    TALL_GRASS_UPPER, WATER_FALLING, WATER_SOURCE, WoodSpecies,
+    CORNFLOWER, ChestType, DANDELION, DoorHalf, DoorHinge, FERN, FIRE, HorizontalFacing,
+    LARGE_FERN_LOWER, LARGE_FERN_UPPER, LAVA_FALLING, LAVA_LEVEL_7, LAVA_SOURCE,
+    LILY_OF_THE_VALLEY, MELON, OBSIDIAN, OXEYE_DAISY, POPPY, PUMPKIN, RED_MUSHROOM, SHORT_GRASS,
+    SOUL_SOIL, SlabType, TALL_GRASS_LOWER, TALL_GRASS_UPPER, WATER_FALLING, WATER_SOURCE,
+    WATERLOGGED_END, WATERLOGGED_FIRST, WoodSpecies,
 };
 
 #[test]
@@ -16,6 +17,22 @@ fn block_ray_shapes_cover_all_registered_blocks_and_modes() {
             Some(BlockId::Air | BlockId::Water | BlockId::Lava)
         );
         assert_eq!(shape.is_empty(), expected_empty, "outline id {id}");
+        if let Some(state) = state_of(id)
+            && state.is_waterlogged()
+        {
+            let dry = state.with_waterlogged(false).unwrap().id();
+            for mode in [
+                RayBlockMode::Outline,
+                RayBlockMode::Collider,
+                RayBlockMode::Visual,
+            ] {
+                assert_eq!(
+                    block_ray_shape(id, mode),
+                    block_ray_shape(dry, mode),
+                    "waterlogged block {id} vs dry {dry} mode {mode:?}"
+                );
+            }
+        }
     }
     assert!(is_lava(LAVA_SOURCE));
     assert!(is_lava(LAVA_FALLING));
@@ -219,18 +236,32 @@ fn sub_voxel_dimensions_match_contract() {
             assert_eq!(block_ray_shape(full, mode), RayShape::Box(RayBox::UNIT));
         }
     }
+    let single_chest = BlockState::chest(HorizontalFacing::North, ChestType::Single).id();
+    let expected_single = RayShape::Box(RayBox::new(
+        [1.0 * PX, 0.0, 1.0 * PX],
+        [15.0 * PX, 14.0 * PX, 15.0 * PX],
+    ));
+    for mode in [
+        RayBlockMode::Outline,
+        RayBlockMode::Collider,
+        RayBlockMode::Visual,
+    ] {
+        assert_eq!(block_ray_shape(single_chest, mode), expected_single);
+    }
 }
 
 #[test]
-fn fluid_shapes_respect_mode_level_and_same_family_above() {
+fn fluid_predicates_and_shapes_cover_water_lava_waterlogged_and_dry_blocks() {
+    let source_box = RayShape::Box(RayBox::new(
+        [0.0, 0.0, 0.0],
+        [1.0, f64::from(8.0_f32 / 9.0), 1.0],
+    ));
+
     assert!(fluid_ray_shape(27, RayFluidMode::None, || panic!("unused")).is_empty());
     assert!(fluid_ray_shape(28, RayFluidMode::SourceOnly, || panic!("unused")).is_empty());
     assert_eq!(
         fluid_ray_shape(27, RayFluidMode::SourceOnly, || Some(0)),
-        RayShape::Box(RayBox::new(
-            [0.0, 0.0, 0.0],
-            [1.0, f64::from(8.0_f32 / 9.0), 1.0]
-        ))
+        source_box
     );
     assert_eq!(
         fluid_ray_shape(34, RayFluidMode::Any, || Some(0)),
@@ -252,10 +283,7 @@ fn fluid_shapes_respect_mode_level_and_same_family_above() {
     );
     assert_eq!(
         fluid_ray_shape(LAVA_SOURCE, RayFluidMode::SourceOnly, || Some(0)),
-        RayShape::Box(RayBox::new(
-            [0.0, 0.0, 0.0],
-            [1.0, f64::from(8.0_f32 / 9.0), 1.0]
-        ))
+        source_box
     );
     assert_eq!(
         fluid_ray_shape(LAVA_LEVEL_7, RayFluidMode::Any, || Some(WATER_SOURCE)),
@@ -268,4 +296,80 @@ fn fluid_shapes_respect_mode_level_and_same_family_above() {
         fluid_ray_shape(LAVA_FALLING, RayFluidMode::Any, || Some(LAVA_SOURCE)),
         RayShape::Box(RayBox::UNIT)
     );
+
+    let dry_slab = BlockState::slab(BlockId::OakSlab, SlabType::Bottom)
+        .unwrap()
+        .id();
+    let double_slab = BlockState::slab(BlockId::OakSlab, SlabType::Double)
+        .unwrap()
+        .id();
+    let wl_slab = BlockState::slab(BlockId::OakSlab, SlabType::Bottom)
+        .unwrap()
+        .with_waterlogged(true)
+        .unwrap()
+        .id();
+
+    for dry in [dry_slab, double_slab] {
+        assert!(!is_water(dry));
+        assert!(!is_water_source(dry));
+        assert!(fluid_ray_shape(dry, RayFluidMode::Any, || panic!("unused")).is_empty());
+        assert!(fluid_ray_shape(dry, RayFluidMode::SourceOnly, || panic!("unused")).is_empty());
+    }
+
+    assert_eq!(
+        fluid_ray_shape(WATER_FALLING, RayFluidMode::Any, || Some(wl_slab)),
+        RayShape::Box(RayBox::UNIT)
+    );
+    assert_eq!(
+        fluid_ray_shape(wl_slab, RayFluidMode::SourceOnly, || Some(wl_slab)),
+        RayShape::Box(RayBox::UNIT)
+    );
+    assert_eq!(
+        fluid_ray_shape(wl_slab, RayFluidMode::Any, || Some(LAVA_SOURCE)),
+        source_box
+    );
+    assert_eq!(
+        fluid_ray_shape(LAVA_SOURCE, RayFluidMode::Any, || Some(wl_slab)),
+        source_box
+    );
+
+    for id in 0..=BLOCK_ID_MAX {
+        let state = state_of(id);
+        let expected_water =
+            state.is_some_and(|s| s.block() == BlockId::Water || s.is_waterlogged());
+        let expected_source = state.is_some_and(|s| {
+            s.is_waterlogged() || (s.block() == BlockId::Water && s.water_level() == Some(0))
+        });
+        assert_eq!(is_water(id), expected_water, "is_water {id}");
+        assert_eq!(is_water_source(id), expected_source, "is_water_source {id}");
+    }
+
+    for id in WATERLOGGED_FIRST..WATERLOGGED_END {
+        assert!(is_water(id));
+        assert!(is_water_source(id));
+        assert!(is_fluid(id));
+        assert!(is_fluid_source(id));
+        assert!(!is_lava(id));
+        assert!(fluid_ray_shape(id, RayFluidMode::None, || panic!("unused")).is_empty());
+        assert_eq!(
+            fluid_ray_shape(id, RayFluidMode::SourceOnly, || Some(0)),
+            source_box,
+            "waterlogged SourceOnly {id}"
+        );
+        assert_eq!(
+            fluid_ray_shape(id, RayFluidMode::Any, || Some(0)),
+            source_box,
+            "waterlogged Any {id}"
+        );
+        assert_eq!(
+            fluid_ray_shape(id, RayFluidMode::Water, || Some(WATER_SOURCE)),
+            RayShape::Box(RayBox::UNIT),
+            "waterlogged under water {id}"
+        );
+        assert_eq!(
+            fluid_ray_shape(id, RayFluidMode::Water, || Some(wl_slab)),
+            RayShape::Box(RayBox::UNIT),
+            "waterlogged under waterlogged {id}"
+        );
+    }
 }

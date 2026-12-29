@@ -62,11 +62,12 @@ impl Section {
 }
 
 #[test]
-fn registry_accepts_1024_entries_and_rejects_out_of_range_counts() {
-    let entries: Vec<MeshRegistryEntry> = (0..1024).map(entry).collect();
-    let words = visibility(1024);
-    assert_eq!(words.len(), 16384, "1024 entries need R*ceil(R/64) words");
+fn registry_accepts_2048_entries_and_rejects_out_of_range_counts() {
+    let entries: Vec<MeshRegistryEntry> = (0..2048).map(entry).collect();
+    let words = visibility(2048);
+    assert_eq!(words.len(), 65536, "2048 entries need R*ceil(R/64) words");
     assert!(MeshRegistry::try_new(&entries, &words, AIR, STONE).is_ok());
+    assert!(MeshRegistry::try_new(&entries[..1029], &visibility(1029), AIR, STONE).is_ok());
     assert!(MeshRegistry::try_new(&entries[..512], &visibility(512), AIR, STONE).is_ok());
     assert!(MeshRegistry::try_new(&entries[..257], &visibility(257), AIR, STONE).is_ok());
 
@@ -74,9 +75,9 @@ fn registry_accepts_1024_entries_and_rejects_out_of_range_counts() {
     assert_eq!(words_161.len(), 483, "161 entries need 161*3 words");
     assert!(MeshRegistry::try_new(&entries[..161], &words_161, AIR, STONE).is_ok());
 
-    let over: Vec<MeshRegistryEntry> = (0..1025).map(entry).collect();
+    let over: Vec<MeshRegistryEntry> = (0..2049).map(entry).collect();
     assert_eq!(
-        MeshRegistry::try_new(&over, &visibility(1025), AIR, STONE).unwrap_err(),
+        MeshRegistry::try_new(&over, &visibility(2049), AIR, STONE).unwrap_err(),
         KernelError::InvalidRegistry,
     );
 
@@ -91,7 +92,7 @@ fn registry_accepts_1024_entries_and_rejects_out_of_range_counts() {
     );
 
     assert_eq!(
-        MeshRegistry::try_new(&entries, &words[..16383], AIR, STONE).unwrap_err(),
+        MeshRegistry::try_new(&entries, &words[..65535], AIR, STONE).unwrap_err(),
         KernelError::InvalidRegistry,
     );
     let mut extra = words.clone();
@@ -277,4 +278,53 @@ fn typed_light_accepts_valid_sections_and_unknown_block_ids() {
     let dark = Section::air();
     let dark = dark.view(&registry);
     assert_eq!(build_light(&dark, &mut scratch), Ok(()));
+}
+
+#[test]
+fn registry_water_overlay_emits_water_quads_for_waterlogged_sub_boxes() {
+    use engine::native::contracts::SubBox;
+
+    const WL_SLAB: u16 = 2;
+    const WATER_MAT: u16 = 100;
+    let slab = MeshRegistryEntry {
+        id: WL_SLAB,
+        opaque: false,
+        emission: 0,
+        material: [7; 6],
+        fluid_height: 14,
+        light_attenuation: 1,
+        block_top_raw: 0,
+        model: MeshModel::SubBoxes,
+    };
+    let registry = MeshRegistry::try_new_with_boxes(
+        &[entry(AIR), entry(STONE), slab],
+        &visibility(3),
+        &[SubBox::new([0, 0, 0], [16, 8, 16])],
+        &[(0, 0), (0, 0), (0, 1)],
+        AIR,
+        STONE,
+    )
+    .unwrap()
+    .with_water_overlay(WATER_MAT, &[WL_SLAB])
+    .unwrap();
+    assert_eq!(registry.water_overlay_material(), Some(WATER_MAT));
+    assert!(registry.is_waterlogged(WL_SLAB));
+    assert!(!registry.is_waterlogged(STONE));
+
+    let mut sec = Section::air();
+    sec.blocks[cell(4, 4, 4)] = WL_SLAB;
+    let mut scratch = MeshScratch::try_new().unwrap();
+    let mut dst = vec![MeshQuad::default(); 32];
+    let count = NativeMesh
+        .mesh(&sec.view(&registry), &mut scratch, &mut dst)
+        .unwrap();
+    let quads = &dst[..count];
+    assert_eq!(quads.iter().filter(|q| q.sub_bounds().is_some()).count(), 6);
+    assert_eq!(
+        quads
+            .iter()
+            .filter(|q| q.sub_bounds().is_none() && q.material() == WATER_MAT)
+            .count(),
+        6
+    );
 }

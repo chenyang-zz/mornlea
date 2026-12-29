@@ -336,6 +336,7 @@ pub enum PropertyKey {
     West,
     InWall,
     Up,
+    Waterlogged,
 }
 
 impl PropertyKey {
@@ -365,6 +366,7 @@ impl PropertyKey {
             Self::West => "west",
             Self::InWall => "in_wall",
             Self::Up => "up",
+            Self::Waterlogged => "waterlogged",
         }
     }
 }

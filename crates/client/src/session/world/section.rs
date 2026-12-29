@@ -89,6 +89,14 @@ fn is_full_opaque_non_emitter(block: u16) -> bool {
         )
 }
 
+pub(super) fn predicted_break_block(old: u16, air: u16) -> u16 {
+    if domain::blocks::state_of(old).is_some_and(domain::blocks::BlockState::is_waterlogged) {
+        domain::blocks::WATER_SOURCE
+    } else {
+        air
+    }
+}
+
 pub(super) fn unpack_section(source: &PalettedSection, cells: &mut [u16]) {
     debug_assert_eq!(cells.len(), BLOCKS_PER_SECTION);
     if let Some(id) = source.as_single() {

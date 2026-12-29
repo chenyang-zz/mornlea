@@ -104,7 +104,10 @@ impl SupportSweep<'_, '_> {
         if still_paired {
             return;
         }
-        let single_id = BlockState::chest(facing, ChestType::Single).id();
+        let single_id = BlockState::chest(facing, ChestType::Single)
+            .with_waterlogged(state.is_waterlogged())
+            .expect("waterloggable chest")
+            .id();
         if let Some(neighbor_obs) = self.ctx.read().observation(dim, neighbor_pos)
             && self.write_block(neighbor_obs, single_id, None)
         {

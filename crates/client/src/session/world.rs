@@ -1,7 +1,8 @@
 mod section;
 
 use self::section::{
-    ConfirmedSection, biome_section_bytes, same_external_optics, section_bytes, unpack_section,
+    ConfirmedSection, biome_section_bytes, predicted_break_block, same_external_optics,
+    section_bytes, unpack_section,
 };
 use super::WorldConfirmed;
 use crate::preparation::near::SectionSummary;
@@ -221,9 +222,11 @@ impl WorldConfirmed {
                         && (pos.y() >> 4) == si + (MIN_Y >> 4)
                     {
                         let index = chunk_block_index(pos) as usize;
-                        cells[index % BLOCKS_PER_SECTION] = registry.air();
+                        let cell = &mut cells[index % BLOCKS_PER_SECTION];
+                        *cell = predicted_break_block(*cell, registry.air());
                         let column = index % 256;
-                        if i32::from(content.heights[column]) == pos.y() {
+                        if *cell == registry.air() && i32::from(content.heights[column]) == pos.y()
+                        {
                             heights[horizontal][column] =
                                 ChunkContent::column_top(&content.sections, column, pos.y());
                         }

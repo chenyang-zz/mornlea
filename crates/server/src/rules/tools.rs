@@ -1,6 +1,5 @@
 use domain::items::{
-    ITEM_BONE_MEAL, ITEM_BROKEN_IRON_HOE, ITEM_BROKEN_STONE_HOE, ITEM_EMPTY_BUCKET, ITEM_IRON_HOE,
-    ITEM_LAVA_BUCKET, ITEM_STONE_HOE, ITEM_WATER_BUCKET,
+    ITEM_BONE_MEAL, ITEM_BROKEN_IRON_HOE, ITEM_BROKEN_STONE_HOE, ITEM_IRON_HOE, ITEM_STONE_HOE,
 };
 use domain::{
     BlockPos, Command, CommandEnvelope, Event, EventRecipient, LookAngles, PlacementSuccess,
@@ -18,15 +17,14 @@ use crate::core::interaction::{RayFace, RayFluidMode};
 use crate::core::state::{ActionKind, AuthorityReadView, ObservationTrace, TickContext};
 use std::cell::RefCell;
 
+mod bucket;
 mod ray;
+use self::bucket::{collect_water, place_water};
 use self::ray::cast_ray;
 
 const AIR: u16 = domain::blocks::AIR;
 const DIRT: u16 = domain::blocks::DIRT;
 const GRASS: u16 = domain::blocks::GRASS;
-const WATER_SOURCE: u16 = domain::blocks::WATER_SOURCE;
-const LAVA_SOURCE: u16 = domain::blocks::LAVA_SOURCE;
-const FIRE: u16 = domain::blocks::FIRE;
 const FARMLAND_DRY: u16 = domain::blocks::FARMLAND_DRY;
 const WHEAT_FIRST: u16 = domain::blocks::WHEAT_FIRST;
 const WHEAT_LAST: u16 = domain::blocks::WHEAT_MATURE;
@@ -247,58 +245,12 @@ fn prepare_tool(
                 (writes, next, false, false)
             }
             Command::CollectWater(_) => {
-                let filled = match hit.observed.block {
-                    WATER_SOURCE => ITEM_WATER_BUCKET,
-                    LAVA_SOURCE => ITEM_LAVA_BUCKET,
-                    _ => return Err(ToolFailure::Refused(RejectReason::NotFluidSource)),
-                };
-                if stack.item != ITEM_EMPTY_BUCKET || stack.count != 1 {
-                    return Err(ToolFailure::Refused(RejectReason::BucketMismatch));
-                }
-                let write = BlockWrite::try_new(hit.observed, AIR)
-                    .map_err(|_| trusted("tool preparation"))?;
-                (
-                    vec![write],
-                    ItemStack {
-                        item: filled,
-                        count: 1,
-                        durability: 0,
-                    },
-                    true,
-                    false,
-                )
+                let (writes, next) = collect_water(hit, stack)?;
+                (writes, next, true, false)
             }
             Command::PlaceWater(_) => {
-                if hit.inside {
-                    return Err(ToolFailure::Refused(RejectReason::Occupied));
-                }
-                let target = adjacent(hit.observed.pos, hit.face)?;
-                let observed = view
-                    .observation(dimension, target)
-                    .ok_or(ToolFailure::Refused(RejectReason::ChunkNotReady))?;
-                let replaceable = observed.block == AIR
-                    || observed.block == FIRE
-                    || (world::is_fluid(observed.block) && !world::is_fluid_source(observed.block));
-                if !replaceable {
-                    return Err(ToolFailure::Refused(RejectReason::Occupied));
-                }
-                let placed_source = match stack.item {
-                    ITEM_WATER_BUCKET if stack.count == 1 => WATER_SOURCE,
-                    ITEM_LAVA_BUCKET if stack.count == 1 => LAVA_SOURCE,
-                    _ => return Err(ToolFailure::Refused(RejectReason::BucketMismatch)),
-                };
-                let write = BlockWrite::try_new(observed, placed_source)
-                    .map_err(|_| trusted("tool preparation"))?;
-                (
-                    vec![write],
-                    ItemStack {
-                        item: ITEM_EMPTY_BUCKET,
-                        count: 1,
-                        durability: 0,
-                    },
-                    true,
-                    false,
-                )
+                let (writes, next) = place_water(&view, dimension, hit, stack)?;
+                (writes, next, true, false)
             }
             _ => unreachable!("tool family checked before lookup"),
         };

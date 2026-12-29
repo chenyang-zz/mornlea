@@ -23,10 +23,7 @@ pub const fn block_emission(block: u16) -> u8 {
 
 /// Extra block-light attenuation beyond the per-step cost of `1`.
 pub const fn block_light_attenuation(block: u16) -> u8 {
-    match block_id(block) {
-        Some(BlockId::Water) => 1,
-        _ => 0,
-    }
+    if is_water(block) { 1 } else { 0 }
 }
 
 /// Reports whether `block` is an opaque solid cube that blocks light propagation.
@@ -67,8 +64,9 @@ pub const fn is_block_opaque(block: u16) -> bool {
 /// Reports whether `block` interrupts an unobstructed level-15 vertical skylight column.
 pub const fn blocks_direct_sky(block: u16) -> bool {
     is_block_opaque(block)
+        || is_water(block)
         || match block_id(block) {
-            Some(id) => id.is_leaves() || matches!(id, BlockId::Water | BlockId::Lava),
+            Some(id) => id.is_leaves() || matches!(id, BlockId::Lava),
             None => false,
         }
 }

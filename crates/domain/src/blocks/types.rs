@@ -386,36 +386,6 @@ impl BlockId {
         matches!(self, Self::BrownMushroom | Self::RedMushroom)
     }
 
-    pub const fn is_arch_block(self) -> bool {
-        matches!(
-            self,
-            Self::OakStairs
-                | Self::CobblestoneStairs
-                | Self::OakSlab
-                | Self::CobblestoneSlab
-                | Self::OakFence
-                | Self::OakFenceGate
-                | Self::OakTrapdoor
-                | Self::Ladder
-                | Self::CobblestoneWall
-                | Self::GlassPane
-                | Self::IronBars
-                | Self::WhiteCarpet
-        )
-    }
-
-    pub const fn is_stairs(self) -> bool {
-        matches!(self, Self::OakStairs | Self::CobblestoneStairs)
-    }
-
-    pub const fn is_slab(self) -> bool {
-        matches!(self, Self::OakSlab | Self::CobblestoneSlab)
-    }
-
-    pub const fn is_pane_or_bars(self) -> bool {
-        matches!(self, Self::GlassPane | Self::IronBars)
-    }
-
     pub const fn default_state(self) -> BlockState {
         BlockState::default_of(self)
     }
@@ -436,12 +406,20 @@ impl BlockId {
             | Self::AcaciaLog
             | Self::Basalt => &[PropertyKey::Axis],
             Self::Furnace => &[PropertyKey::Facing, PropertyKey::Lit],
-            Self::Chest => &[PropertyKey::Facing, PropertyKey::ChestType],
+            Self::Chest => &[
+                PropertyKey::Facing,
+                PropertyKey::ChestType,
+                PropertyKey::Waterlogged,
+            ],
             Self::Leaves
             | Self::BirchLeaves
             | Self::SpruceLeaves
             | Self::JungleLeaves
-            | Self::AcaciaLeaves => &[PropertyKey::Distance, PropertyKey::Persistent],
+            | Self::AcaciaLeaves => &[
+                PropertyKey::Distance,
+                PropertyKey::Persistent,
+                PropertyKey::Waterlogged,
+            ],
             Self::Water | Self::Lava => &[PropertyKey::Level],
             Self::Farmland => &[PropertyKey::Moisture],
             Self::Wheat | Self::Potato | Self::Carrot | Self::SugarCane | Self::Cactus => {
@@ -473,12 +451,12 @@ impl BlockId {
             | Self::AcaciaLog
             | Self::Basalt => 3,
             Self::Furnace => 8,
-            Self::Chest => 12,
+            Self::Chest => 24,
             Self::Leaves
             | Self::BirchLeaves
             | Self::SpruceLeaves
             | Self::JungleLeaves
-            | Self::AcaciaLeaves => 14,
+            | Self::AcaciaLeaves => 28,
             Self::Water | Self::Lava | Self::Wheat | Self::Potato | Self::Carrot | Self::Bed => 8,
             Self::Farmland | Self::TallGrass | Self::LargeFern => 2,
             Self::Door => 32,

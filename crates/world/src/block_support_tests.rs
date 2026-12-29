@@ -4,7 +4,8 @@ use domain::blocks::{
     AIR, Axis, BASALT, BLOCK_ID_MAX, BLUE_ICE, BlockState, CACTUS, ChestType, DANDELION, DIRT,
     DoorHalf, FARMLAND_DRY, FIRE, GLASS, GRASS, LAVA_FALLING, LAVA_LEVEL_7, LAVA_SOURCE, LEAVES,
     MELON, OAK_PLANKS, OBSIDIAN, PUMPKIN, SAND, SHORT_GRASS, SOUL_SOIL, STONE, SUGAR_CANE,
-    TORCH_STANDING, WATER_SOURCE, WoodSpecies,
+    SlabType, TORCH_STANDING, WATER_FALLING, WATER_SOURCE, WATERLOGGED_END, WATERLOGGED_FIRST,
+    WoodSpecies,
 };
 
 fn slab_covers_face(b: engine::native::contracts::raycast::RayBox, face: SupportFace) -> bool {
@@ -128,7 +129,8 @@ fn face_sturdiness_covers_all_registered_blocks_and_unregistered_sentinel() {
                         face == SupportFace::Up && kind == SupportType::Center
                     }
                     Some(
-                        BlockId::OakFenceGate
+                        BlockId::Chest
+                        | BlockId::OakFenceGate
                         | BlockId::Ladder
                         | BlockId::GlassPane
                         | BlockId::IronBars
@@ -169,6 +171,16 @@ fn face_sturdiness_covers_all_registered_blocks_and_unregistered_sentinel() {
         assert!(is_face_sturdy(MELON, face, SupportType::Full));
         assert!(!is_face_sturdy(CACTUS, face, SupportType::Center));
         assert!(!is_face_sturdy(SUGAR_CANE, face, SupportType::Center));
+        for facing in HorizontalFacing::ALL {
+            for chest_type in ChestType::ALL {
+                let dry = BlockState::chest(facing, chest_type);
+                let wl = dry.with_waterlogged(true).unwrap();
+                assert!(!is_face_sturdy(dry.id(), face, SupportType::Full));
+                assert!(!is_face_sturdy(dry.id(), face, SupportType::Center));
+                assert!(!is_face_sturdy(wl.id(), face, SupportType::Full));
+                assert!(!is_face_sturdy(wl.id(), face, SupportType::Center));
+            }
+        }
     }
 }
 
@@ -311,32 +323,37 @@ fn torch_attachment_and_survival_predicates_match_table() {
             expected_empty_non_lava,
             "farmland survives under {id}"
         );
-        let expected_grass_alive = kind.is_some_and(|block| match block {
-            BlockId::Water => id != WATER_SOURCE,
-            BlockId::Lava => false,
-            BlockId::Air
-            | BlockId::Fire
-            | BlockId::Barrier
-            | BlockId::Glass
-            | BlockId::Farmland
-            | BlockId::Wheat
-            | BlockId::Potato
-            | BlockId::Carrot
-            | BlockId::Door
-            | BlockId::Torch
-            | BlockId::Bed
-            | BlockId::ShortGrass
-            | BlockId::SnowLayer
-            | BlockId::Fern
-            | BlockId::SugarCane
-            | BlockId::Cactus => true,
-            _ => {
-                block.is_leaves()
-                    || block.is_sapling()
-                    || block.is_flower()
-                    || block.is_mushroom()
-                    || block.is_double_plant()
-                    || crate::arch_shapes::is_non_full_arch_block(id)
+        let expected_grass_alive = state.is_some_and(|st| {
+            if st.is_waterlogged() {
+                return false;
+            }
+            match st.block() {
+                BlockId::Water => !matches!(st.water_level(), Some(0)),
+                BlockId::Lava => false,
+                BlockId::Air
+                | BlockId::Fire
+                | BlockId::Barrier
+                | BlockId::Glass
+                | BlockId::Farmland
+                | BlockId::Wheat
+                | BlockId::Potato
+                | BlockId::Carrot
+                | BlockId::Door
+                | BlockId::Torch
+                | BlockId::Bed
+                | BlockId::ShortGrass
+                | BlockId::SnowLayer
+                | BlockId::Fern
+                | BlockId::SugarCane
+                | BlockId::Cactus => true,
+                block => {
+                    block.is_leaves()
+                        || block.is_sapling()
+                        || block.is_flower()
+                        || block.is_mushroom()
+                        || block.is_double_plant()
+                        || crate::arch_shapes::is_non_full_arch_block(id)
+                }
             }
         });
         assert_eq!(
@@ -432,9 +449,26 @@ fn torch_attachment_and_survival_predicates_match_table() {
     assert!(!grass_survives_under(
         BlockState::furnace(HorizontalFacing::South, true).id()
     ));
+    let dry_chest = BlockState::chest(HorizontalFacing::East, ChestType::Left);
+    let wl_chest = dry_chest.with_waterlogged(true).unwrap();
+    assert!(grass_survives_under(dry_chest.id()));
+    assert!(!grass_survives_under(wl_chest.id()));
+    assert!(!grass_survives_under(WATER_SOURCE));
+    assert!(grass_survives_under(WATER_FALLING));
+    let dry_slab = BlockState::slab(BlockId::OakSlab, SlabType::Bottom).unwrap();
+    assert!(grass_survives_under(dry_slab.id()));
     assert!(!grass_survives_under(
-        BlockState::chest(HorizontalFacing::East, ChestType::Left).id()
+        dry_slab.with_waterlogged(true).unwrap().id()
     ));
+    for id in WATERLOGGED_FIRST..WATERLOGGED_END {
+        assert!(!grass_survives_under(id), "waterlogged {id} kills grass");
+    }
+    let wl_fence = BlockId::OakFence
+        .default_state()
+        .with_waterlogged(true)
+        .unwrap()
+        .id();
+    assert!(!supports_fire(AIR, [AIR, AIR, wl_fence, AIR, AIR, AIR]));
     assert!(!farmland_survives_under(LAVA_SOURCE));
     assert!(!farmland_survives_under(LAVA_FALLING));
     assert!(!grass_survives_under(LAVA_SOURCE));

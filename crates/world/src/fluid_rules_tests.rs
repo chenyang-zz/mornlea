@@ -1,28 +1,120 @@
 use super::*;
 use domain::blocks::{
-    AIR as AIR_ID, BASALT, BIRCH_LOG, BLUE_ICE, BROWN_MUSHROOM, CACTUS, COBBLESTONE, DANDELION,
-    FERN, FIRE, JUNGLE_LEAVES, LARGE_FERN_LOWER, LARGE_FERN_UPPER, LAVA_FALLING, LAVA_LEVEL_7,
-    LAVA_SOURCE, MELON, OAK_FENCE, OAK_LOG, OAK_PLANKS, OBSIDIAN, PUMPKIN, RED_MUSHROOM,
-    SHORT_GRASS, SOUL_SOIL, SPRUCE_PLANKS, SPRUCE_SAPLING, STONE, SUGAR_CANE, TALL_GRASS_LOWER,
-    TALL_GRASS_UPPER, WATER_FALLING, WATER_SOURCE, WHITE_CARPET, WHITE_WOOL,
+    AIR as AIR_ID, BASALT, BIRCH_LOG, BLUE_ICE, BROWN_MUSHROOM, BlockState, CACTUS, COBBLESTONE,
+    ChestType, Connect4, DANDELION, FERN, FIRE, HorizontalFacing, JUNGLE_LEAVES, LARGE_FERN_LOWER,
+    LARGE_FERN_UPPER, LAVA_FALLING, LAVA_LEVEL_7, LAVA_SOURCE, MELON, OAK_FENCE, OAK_LOG,
+    OAK_PLANKS, OBSIDIAN, PUMPKIN, RED_MUSHROOM, SHORT_GRASS, SOUL_SOIL, SPRUCE_PLANKS,
+    SPRUCE_SAPLING, STONE, SUGAR_CANE, SlabType, StairShape, TALL_GRASS_LOWER, TALL_GRASS_UPPER,
+    VerticalHalf, WATER_FALLING, WATER_SOURCE, WATERLOGGED_END, WATERLOGGED_FIRST, WHITE_CARPET,
+    WHITE_WOOL, WallSide, WoodSpecies,
 };
 
+fn dir_for_facing(facing: HorizontalFacing) -> FluidDirection {
+    match facing {
+        HorizontalFacing::North => FluidDirection::North,
+        HorizontalFacing::South => FluidDirection::South,
+        HorizontalFacing::West => FluidDirection::West,
+        HorizontalFacing::East => FluidDirection::East,
+    }
+}
+
+fn dir_for_support_face(face: SupportFace) -> FluidDirection {
+    match face {
+        SupportFace::Down => FluidDirection::Down,
+        SupportFace::Up => FluidDirection::Up,
+        SupportFace::North => FluidDirection::North,
+        SupportFace::South => FluidDirection::South,
+        SupportFace::West => FluidDirection::West,
+        SupportFace::East => FluidDirection::East,
+    }
+}
+
+fn expected_partial_mask(state: BlockState) -> u8 {
+    match state.block() {
+        BlockId::Farmland | BlockId::Bed => FluidDirection::Down.bit(),
+        BlockId::Door => crate::block_support::door_slab_face(state.id())
+            .map_or(OCCLUDES_NONE, |f| dir_for_support_face(f).bit()),
+        BlockId::OakSlab | BlockId::CobblestoneSlab => match state.slab_type() {
+            Some(SlabType::Bottom) => FluidDirection::Down.bit(),
+            Some(SlabType::Top) => FluidDirection::Up.bit(),
+            _ => OCCLUDES_ALL,
+        },
+        BlockId::OakStairs | BlockId::CobblestoneStairs => {
+            let mut mask = match state.vertical_half() {
+                Some(VerticalHalf::Bottom) => FluidDirection::Down.bit(),
+                Some(VerticalHalf::Top) => FluidDirection::Up.bit(),
+                None => OCCLUDES_NONE,
+            };
+            if let (Some(shape), Some(facing)) = (state.stair_shape(), state.facing()) {
+                match shape {
+                    StairShape::Straight => mask |= dir_for_facing(facing).bit(),
+                    StairShape::InnerLeft => {
+                        mask |= dir_for_facing(facing).bit()
+                            | dir_for_facing(facing.counter_clockwise()).bit();
+                    }
+                    StairShape::InnerRight => {
+                        mask |=
+                            dir_for_facing(facing).bit() | dir_for_facing(facing.clockwise()).bit();
+                    }
+                    StairShape::OuterLeft | StairShape::OuterRight => {}
+                }
+            }
+            mask
+        }
+        BlockId::OakTrapdoor => {
+            if state.open() == Some(true) {
+                state
+                    .facing()
+                    .map_or(OCCLUDES_NONE, |f| dir_for_facing(f.opposite()).bit())
+            } else {
+                match state.vertical_half() {
+                    Some(VerticalHalf::Bottom) => FluidDirection::Down.bit(),
+                    Some(VerticalHalf::Top) => FluidDirection::Up.bit(),
+                    None => OCCLUDES_NONE,
+                }
+            }
+        }
+        BlockId::Chest
+        | BlockId::OakFence
+        | BlockId::OakFenceGate
+        | BlockId::Ladder
+        | BlockId::CobblestoneWall
+        | BlockId::GlassPane
+        | BlockId::IronBars => OCCLUDES_NONE,
+        block if block.is_leaves() => OCCLUDES_NONE,
+        _ => OCCLUDES_ALL,
+    }
+}
+
 #[test]
-fn table_covers_all_registered_blocks_and_horizon_rules() {
+fn table_covers_all_registered_blocks_and_waterlogging_rules() {
+    let mut waterlogged_count = 0usize;
+    let mut dry_waterloggable_count = 0usize;
     for id in 0..=BLOCK_ID_MAX {
         let info = block_fluid_info(id);
         match state_of(id) {
             Some(state) => match state.block() {
-                BlockId::Air => assert!(info.is_spread_target() && !info.solid_support),
+                BlockId::Air => {
+                    assert!(
+                        info.is_spread_target()
+                            && !info.solid_support
+                            && !info.can_waterlog
+                            && !info.waterlogged_container
+                    );
+                    assert_eq!(info.occludes_faces, OCCLUDES_NONE);
+                }
                 BlockId::Water if state.water_level() == Some(0) => {
                     assert!(
                         info.is_water()
                             && info.is_source_of(FluidKind::Water)
                             && !info.can_hold_fluid
+                            && !info.can_waterlog
+                            && !info.waterlogged_container
                             && !info.is_spread_target()
                     );
                     assert!(info.supports_infinite_fluid(FluidKind::Water));
                     assert!(!info.supports_infinite_fluid(FluidKind::Lava));
+                    assert_eq!(info.occludes_faces, OCCLUDES_NONE);
                 }
                 BlockId::Water => {
                     let expected = 8 - state.water_level().expect("water level");
@@ -33,17 +125,27 @@ fn table_covers_all_registered_blocks_and_horizon_rules() {
                             amount: expected,
                         }
                     );
-                    assert!(info.is_water() && info.can_hold_fluid && !info.is_source());
+                    assert!(
+                        info.is_water()
+                            && info.can_hold_fluid
+                            && !info.can_waterlog
+                            && !info.waterlogged_container
+                            && !info.is_source()
+                    );
+                    assert_eq!(info.occludes_faces, OCCLUDES_NONE);
                 }
                 BlockId::Lava if state.lava_level() == Some(0) => {
                     assert!(
                         info.is_lava()
                             && info.is_source_of(FluidKind::Lava)
                             && !info.can_hold_fluid
+                            && !info.can_waterlog
+                            && !info.waterlogged_container
                             && !info.is_spread_target()
                     );
                     assert!(info.supports_infinite_fluid(FluidKind::Lava));
                     assert!(!info.supports_infinite_fluid(FluidKind::Water));
+                    assert_eq!(info.occludes_faces, OCCLUDES_NONE);
                 }
                 BlockId::Lava => {
                     let expected = 8 - state.lava_level().expect("lava level");
@@ -54,35 +156,27 @@ fn table_covers_all_registered_blocks_and_horizon_rules() {
                             amount: expected,
                         }
                     );
-                    assert!(info.is_lava() && info.can_hold_fluid && !info.is_source());
+                    assert!(
+                        info.is_lava()
+                            && info.can_hold_fluid
+                            && !info.can_waterlog
+                            && !info.waterlogged_container
+                            && !info.is_source()
+                    );
+                    assert_eq!(info.occludes_faces, OCCLUDES_NONE);
                 }
                 BlockId::SoulSoil | BlockId::BlueIce => {
                     assert!(info.lava_catalyst);
-                    assert!(!info.can_hold_fluid && info.solid_support && !info.is_fluid());
-                    assert_eq!(info.occludes_wall, WallOcclusion::FullCube);
+                    assert!(
+                        !info.can_hold_fluid
+                            && !info.can_waterlog
+                            && !info.waterlogged_container
+                            && info.solid_support
+                            && !info.is_fluid()
+                    );
+                    assert_eq!(info.occludes_faces, OCCLUDES_ALL);
                     assert!(is_fluid_solid_wall_face(id));
                     assert!(!is_fluid_washable(id));
-                }
-                BlockId::Farmland
-                | BlockId::Door
-                | BlockId::Bed
-                | BlockId::OakStairs
-                | BlockId::CobblestoneStairs
-                | BlockId::OakFence
-                | BlockId::OakFenceGate
-                | BlockId::OakTrapdoor
-                | BlockId::Ladder
-                | BlockId::CobblestoneWall
-                | BlockId::GlassPane
-                | BlockId::IronBars => {
-                    assert!(!info.can_hold_fluid && info.solid_support && !info.lava_catalyst);
-                    assert_eq!(info.occludes_wall, WallOcclusion::Partial);
-                }
-                BlockId::OakSlab | BlockId::CobblestoneSlab
-                    if state.slab_type() != Some(domain::blocks::SlabType::Double) =>
-                {
-                    assert!(!info.can_hold_fluid && info.solid_support);
-                    assert_eq!(info.occludes_wall, WallOcclusion::Partial);
                 }
                 block
                     if matches!(
@@ -102,11 +196,76 @@ fn table_covers_all_registered_blocks_and_horizon_rules() {
                         || block.is_double_plant() =>
                 {
                     assert!(info.is_spread_target(), "washable {id}");
+                    assert!(!info.can_waterlog, "washable {id}");
+                    assert!(!info.waterlogged_container, "washable {id}");
                     assert!(is_fluid_washable(id), "washable {id}");
-                    assert_eq!(info.occludes_wall, WallOcclusion::Empty, "washable {id}");
+                    assert_eq!(info.occludes_faces, OCCLUDES_NONE, "washable {id}");
+                }
+                _ if state.is_waterlogged() => {
+                    waterlogged_count += 1;
+                    assert!(
+                        (WATERLOGGED_FIRST..WATERLOGGED_END).contains(&id),
+                        "waterlogged id {id}"
+                    );
+                    assert!(
+                        !info.can_hold_fluid
+                            && !info.can_waterlog
+                            && info.waterlogged_container
+                            && info.solid_support
+                            && !info.lava_catalyst
+                    );
+                    assert_eq!(
+                        info.raw_fluid,
+                        RawFluid::Source(FluidKind::Water),
+                        "waterlogged {id}"
+                    );
+                    assert_eq!(
+                        info.occludes_faces,
+                        expected_partial_mask(state),
+                        "waterlogged mask {id}"
+                    );
+                    assert_ne!(info.occludes_faces, OCCLUDES_ALL, "waterlogged {id}");
+                    assert!(!is_fluid_washable(id));
+                }
+                _ if state.can_waterlog() => {
+                    dry_waterloggable_count += 1;
+                    assert!(
+                        !info.can_hold_fluid
+                            && info.can_waterlog
+                            && !info.waterlogged_container
+                            && info.solid_support
+                            && !info.lava_catalyst
+                    );
+                    assert_eq!(info.raw_fluid, RawFluid::None, "dry waterloggable {id}");
+                    assert!(info.is_source_spread_target(FluidKind::Water));
+                    assert!(!info.is_source_spread_target(FluidKind::Lava));
+                    assert!(!info.is_spread_target());
+                    assert_eq!(
+                        info.occludes_faces,
+                        expected_partial_mask(state),
+                        "dry waterloggable mask {id}"
+                    );
+                    assert_ne!(info.occludes_faces, OCCLUDES_ALL, "dry waterloggable {id}");
+                    assert!(!is_fluid_washable(id));
+                }
+                BlockId::Farmland | BlockId::Door | BlockId::Bed | BlockId::OakFenceGate => {
+                    assert!(
+                        !info.can_hold_fluid
+                            && !info.can_waterlog
+                            && !info.waterlogged_container
+                            && info.solid_support
+                            && !info.lava_catalyst
+                    );
+                    assert_eq!(info.raw_fluid, RawFluid::None);
+                    assert_eq!(
+                        info.occludes_faces,
+                        expected_partial_mask(state),
+                        "partial {id}"
+                    );
+                    assert!(!is_fluid_washable(id));
                 }
                 _ => {
-                    assert_eq!(info, FluidBlockInfo::SEALED, "block {id}");
+                    assert_eq!(info, FluidBlockInfo::SEALED, "sealed block {id}");
                     assert!(!is_fluid_washable(id));
                 }
             },
@@ -116,6 +275,10 @@ fn table_covers_all_registered_blocks_and_horizon_rules() {
             }
         }
     }
+
+    assert_eq!(waterlogged_count, 396);
+    assert_eq!(dry_waterloggable_count, 396);
+
     for washable in [
         SPRUCE_SAPLING,
         DANDELION,
@@ -137,18 +300,123 @@ fn table_covers_all_registered_blocks_and_horizon_rules() {
         MELON,
         BIRCH_LOG,
         SPRUCE_PLANKS,
-        JUNGLE_LEAVES,
         OBSIDIAN,
         BASALT,
+        BlockState::slab(BlockId::OakSlab, SlabType::Double)
+            .unwrap()
+            .id(),
+        BlockState::slab(BlockId::CobblestoneSlab, SlabType::Double)
+            .unwrap()
+            .id(),
     ] {
         assert_eq!(block_fluid_info(sealed), FluidBlockInfo::SEALED);
         assert!(!is_fluid_washable(sealed));
     }
+    assert!(block_fluid_info(JUNGLE_LEAVES).can_waterlog);
+    assert_eq!(
+        block_fluid_info(JUNGLE_LEAVES).occludes_faces,
+        OCCLUDES_NONE
+    );
     assert!(!is_fluid_washable(AIR_ID));
     assert!(!is_fluid_washable(WATER_SOURCE));
     assert!(!is_fluid_washable(WATER_FALLING));
     assert!(!is_fluid_washable(LAVA_SOURCE));
     assert!(!is_fluid_washable(LAVA_FALLING));
+}
+
+#[test]
+fn directional_occlusion_masks_match_dry_and_waterlogged_shapes() {
+    let assert_pair_mask = |dry: BlockState, expected_mask: u8| {
+        let wl = dry.with_waterlogged(true).expect("waterloggable");
+        let dry_info = block_fluid_info(dry.id());
+        let wl_info = block_fluid_info(wl.id());
+        assert!(dry_info.can_waterlog);
+        assert!(!dry_info.waterlogged_container);
+        assert!(!dry_info.is_water());
+        assert!(!wl_info.can_waterlog);
+        assert!(wl_info.waterlogged_container);
+        assert!(wl_info.is_source_of(FluidKind::Water));
+        assert_eq!(dry_info.occludes_faces, expected_mask, "dry {dry:?}");
+        assert_eq!(wl_info.occludes_faces, expected_mask, "wl {wl:?}");
+    };
+
+    for slab_block in [BlockId::OakSlab, BlockId::CobblestoneSlab] {
+        assert_pair_mask(
+            BlockState::slab(slab_block, SlabType::Bottom).unwrap(),
+            FluidDirection::Down.bit(),
+        );
+        assert_pair_mask(
+            BlockState::slab(slab_block, SlabType::Top).unwrap(),
+            FluidDirection::Up.bit(),
+        );
+        let double = BlockState::slab(slab_block, SlabType::Double).unwrap();
+        assert_eq!(block_fluid_info(double.id()), FluidBlockInfo::SEALED);
+    }
+
+    for stairs_block in [BlockId::OakStairs, BlockId::CobblestoneStairs] {
+        for half in VerticalHalf::ALL {
+            let half_bit = match half {
+                VerticalHalf::Bottom => FluidDirection::Down.bit(),
+                VerticalHalf::Top => FluidDirection::Up.bit(),
+            };
+            for facing in HorizontalFacing::ALL {
+                let f = dir_for_facing(facing).bit();
+                let cw = dir_for_facing(facing.clockwise()).bit();
+                let ccw = dir_for_facing(facing.counter_clockwise()).bit();
+                for (shape, expected) in [
+                    (StairShape::Straight, half_bit | f),
+                    (StairShape::InnerLeft, half_bit | f | ccw),
+                    (StairShape::InnerRight, half_bit | f | cw),
+                    (StairShape::OuterLeft, half_bit),
+                    (StairShape::OuterRight, half_bit),
+                ] {
+                    assert_pair_mask(
+                        BlockState::stairs(stairs_block, facing, half, shape).unwrap(),
+                        expected,
+                    );
+                }
+            }
+        }
+    }
+
+    for facing in HorizontalFacing::ALL {
+        for half in VerticalHalf::ALL {
+            let closed_bit = match half {
+                VerticalHalf::Bottom => FluidDirection::Down.bit(),
+                VerticalHalf::Top => FluidDirection::Up.bit(),
+            };
+            assert_pair_mask(BlockState::trapdoor(facing, half, false), closed_bit);
+            assert_pair_mask(
+                BlockState::trapdoor(facing, half, true),
+                dir_for_facing(facing.opposite()).bit(),
+            );
+        }
+        assert_pair_mask(BlockState::ladder(facing), OCCLUDES_NONE);
+        for chest_type in ChestType::ALL {
+            assert_pair_mask(BlockState::chest(facing, chest_type), OCCLUDES_NONE);
+        }
+    }
+
+    let full_conn = Connect4::from_dirs(true, true, true, true);
+    for open_block in [
+        BlockState::fence(Connect4::NONE),
+        BlockState::fence(full_conn),
+        BlockState::glass_pane(Connect4::NONE),
+        BlockState::glass_pane(full_conn),
+        BlockState::iron_bars(Connect4::NONE),
+        BlockState::iron_bars(full_conn),
+        BlockState::wall(
+            true,
+            WallSide::Tall,
+            WallSide::Low,
+            WallSide::Tall,
+            WallSide::Low,
+        ),
+        BlockState::wood_leaves(WoodSpecies::Oak, 1, false).unwrap(),
+        BlockState::wood_leaves(WoodSpecies::Acacia, 7, true).unwrap(),
+    ] {
+        assert_pair_mask(open_block, OCCLUDES_NONE);
+    }
 }
 
 #[test]
@@ -223,6 +491,8 @@ fn fluid_delays_reactions_and_flammability_match_horizon_rules() {
     );
     assert_eq!(fluid_delay_ticks(FluidKind::Lava, Dimension::DEPTHS, 5), 10);
 
+    let dry_stair = BlockId::OakStairs.default_state();
+    let wl_stair = dry_stair.with_waterlogged(true).unwrap().id();
     assert_eq!(
         lava_reaction_block(
             LAVA_SOURCE,
@@ -233,11 +503,35 @@ fn fluid_delays_reactions_and_flammability_match_horizon_rules() {
     );
     assert_eq!(
         lava_reaction_block(
+            LAVA_SOURCE,
+            STONE,
+            [AIR_ID, wl_stair, AIR_ID, AIR_ID, AIR_ID]
+        ),
+        Some(OBSIDIAN)
+    );
+    assert_eq!(
+        lava_reaction_block(
             LAVA_FALLING,
             STONE,
             [AIR_ID, WATER_FALLING, AIR_ID, AIR_ID, AIR_ID]
         ),
         Some(COBBLESTONE)
+    );
+    assert_eq!(
+        lava_reaction_block(
+            LAVA_FALLING,
+            STONE,
+            [AIR_ID, wl_stair, AIR_ID, AIR_ID, AIR_ID]
+        ),
+        Some(COBBLESTONE)
+    );
+    assert_eq!(
+        lava_reaction_block(
+            LAVA_SOURCE,
+            STONE,
+            [AIR_ID, dry_stair.id(), AIR_ID, AIR_ID, AIR_ID]
+        ),
+        None
     );
     assert_eq!(
         lava_reaction_block(LAVA_SOURCE, WATER_SOURCE, [AIR_ID; 5]),
@@ -291,12 +585,19 @@ fn fluid_delays_reactions_and_flammability_match_horizon_rules() {
         WHITE_WOOL,
         WHITE_CARPET,
         OAK_FENCE,
+        dry_stair.id(),
         SHORT_GRASS,
         FERN,
         TALL_GRASS_LOWER,
         LARGE_FERN_UPPER,
     ] {
         assert!(is_lava_flammable(flammable), "flammable {flammable}");
+    }
+    for id in WATERLOGGED_FIRST..WATERLOGGED_END {
+        assert!(
+            !is_lava_flammable(id),
+            "waterlogged block {id} must never ignite"
+        );
     }
     for inflammable in [
         AIR_ID,
@@ -323,7 +624,65 @@ fn fluid_delays_reactions_and_flammability_match_horizon_rules() {
 }
 
 #[test]
-fn flow_and_height_helpers_cover_all_registered_blocks() {
+fn flow_height_camera_and_cell_info_handle_waterlogged_lava_and_partial_blocks() {
+    let bottom_slab = BlockState::slab(BlockId::OakSlab, SlabType::Bottom)
+        .unwrap()
+        .id();
+    let top_slab = BlockState::slab(BlockId::OakSlab, SlabType::Top)
+        .unwrap()
+        .id();
+    let double_slab = BlockState::slab(BlockId::OakSlab, SlabType::Double)
+        .unwrap()
+        .id();
+    let wl_bottom_slab = BlockState::slab(BlockId::OakSlab, SlabType::Bottom)
+        .unwrap()
+        .with_waterlogged(true)
+        .unwrap()
+        .id();
+    let wl_chest = BlockState::chest(HorizontalFacing::North, ChestType::Single)
+        .with_waterlogged(true)
+        .unwrap()
+        .id();
+
+    assert_eq!(fluid_camera_height_at(WATER_SOURCE, || Some(STONE)), 1.0);
+    assert_eq!(
+        fluid_camera_height_at(WATER_SOURCE, || Some(bottom_slab)),
+        1.0
+    );
+    assert_eq!(
+        fluid_camera_height_at(WATER_SOURCE, || Some(top_slab)),
+        8.0 / 9.0
+    );
+    assert_eq!(fluid_camera_height_at(WATER_SOURCE, || Some(wl_chest)), 1.0);
+    assert_eq!(
+        fluid_camera_height_at(wl_bottom_slab, || Some(bottom_slab)),
+        1.0
+    );
+    assert_eq!(
+        fluid_camera_height_at(wl_bottom_slab, || Some(top_slab)),
+        8.0 / 9.0
+    );
+    assert_eq!(fluid_camera_height_at(wl_chest, || Some(AIR_ID)), 8.0 / 9.0);
+    assert_eq!(fluid_height_at(WATER_SOURCE, || Some(wl_chest)), 1.0);
+    assert_eq!(fluid_height_at(wl_chest, || Some(WATER_FALLING)), 1.0);
+    assert_eq!(fluid_height_at(wl_chest, || Some(LAVA_SOURCE)), 8.0 / 9.0);
+
+    let wl_slab_cell = water_cell_info(wl_bottom_slab, true);
+    assert!(wl_slab_cell.is_water && wl_slab_cell.is_source && !wl_slab_cell.is_falling);
+    assert_eq!(wl_slab_cell.own_height, 8.0 / 9.0);
+    assert!(!wl_slab_cell.blocks_flow);
+    assert!(wl_slab_cell.sturdy_down);
+    assert!(!wl_slab_cell.solid_wall);
+
+    let dry_slab_cell = water_cell_info(bottom_slab, false);
+    assert!(!dry_slab_cell.is_water && !dry_slab_cell.is_source && dry_slab_cell.blocks_flow);
+    assert!(dry_slab_cell.sturdy_down);
+    assert!(!dry_slab_cell.solid_wall);
+
+    let double_cell = water_cell_info(double_slab, false);
+    assert!(!double_cell.is_water && double_cell.blocks_flow);
+    assert!(double_cell.sturdy_down && double_cell.solid_wall);
+
     let called = std::cell::Cell::new(false);
     for id in 0..=BLOCK_ID_MAX {
         called.set(false);
@@ -331,96 +690,58 @@ fn flow_and_height_helpers_cover_all_registered_blocks() {
             called.set(true);
             Some(AIR_ID)
         });
-        match state_of(id) {
-            Some(state) if state.block() == BlockId::Water => {
-                let level = state.water_level().expect("water level");
-                assert!(called.get());
-                if level == 0 {
-                    assert_eq!(fluid_own_height(id), 8.0 / 9.0);
-                    assert_eq!(h, 8.0 / 9.0);
-                    assert_eq!(fluid_height_at(id, || Some(WATER_FALLING)), 1.0);
-                    assert_eq!(fluid_height_at(id, || Some(LAVA_SOURCE)), 8.0 / 9.0);
-                    assert_eq!(fluid_camera_height_at(id, || Some(STONE)), 1.0);
-                    assert_eq!(fluid_camera_height_at(id, || Some(AIR_ID)), 8.0 / 9.0);
-                } else {
-                    let expected = f32::from(8 - level) / 9.0;
-                    assert_eq!(fluid_own_height(id), expected);
-                    assert_eq!(h, expected);
-                    assert_eq!(fluid_height_at(id, || Some(WATER_SOURCE)), 1.0);
-                    assert_eq!(fluid_camera_height_at(id, || Some(STONE)), expected);
-                }
-                assert!(water_cell_info(id, false).is_water);
-                assert!(!blocks_fluid_flow(id));
-                assert!(!is_fluid_solid_wall_face(id));
+        let info = block_fluid_info(id);
+        if info.is_water() {
+            assert!(called.get(), "water block {id} should query above");
+            if info.is_source() {
+                assert_eq!(fluid_own_height(id), 8.0 / 9.0);
+                assert_eq!(h, 8.0 / 9.0);
+                assert_eq!(fluid_height_at(id, || Some(WATER_FALLING)), 1.0);
+                assert_eq!(fluid_height_at(id, || Some(LAVA_SOURCE)), 8.0 / 9.0);
+                assert_eq!(fluid_camera_height_at(id, || Some(STONE)), 1.0);
+                assert_eq!(fluid_camera_height_at(id, || Some(AIR_ID)), 8.0 / 9.0);
+            } else {
+                let level = state_of(id).and_then(BlockState::water_level).unwrap();
+                let expected = f32::from(8 - level) / 9.0;
+                assert_eq!(fluid_own_height(id), expected);
+                assert_eq!(h, expected);
+                assert_eq!(fluid_height_at(id, || Some(WATER_SOURCE)), 1.0);
+                assert_eq!(fluid_camera_height_at(id, || Some(STONE)), expected);
             }
-            Some(state) if state.block() == BlockId::Lava => {
-                let level = state.lava_level().expect("lava level");
-                assert!(called.get());
-                if level == 0 {
-                    assert_eq!(fluid_own_height(id), 8.0 / 9.0);
-                    assert_eq!(h, 8.0 / 9.0);
-                    assert_eq!(fluid_height_at(id, || Some(LAVA_FALLING)), 1.0);
-                    assert_eq!(fluid_height_at(id, || Some(WATER_SOURCE)), 8.0 / 9.0);
-                    assert_eq!(fluid_camera_height_at(id, || Some(STONE)), 1.0);
-                    assert_eq!(fluid_camera_height_at(id, || Some(AIR_ID)), 8.0 / 9.0);
-                } else {
-                    let expected = f32::from(8 - level) / 9.0;
-                    assert_eq!(fluid_own_height(id), expected);
-                    assert_eq!(h, expected);
-                    assert_eq!(fluid_height_at(id, || Some(LAVA_SOURCE)), 1.0);
-                    assert_eq!(fluid_camera_height_at(id, || Some(STONE)), expected);
-                }
-                let cell = water_cell_info(id, true);
-                assert!(!cell.is_water);
-                assert!(!cell.is_source);
-                assert!(!cell.is_falling);
-                assert_eq!(cell.own_height, 0.0);
-                assert!(!blocks_fluid_flow(id));
-                assert!(!is_fluid_solid_wall_face(id));
+            assert!(water_cell_info(id, false).is_water);
+            assert!(!blocks_fluid_flow(id));
+            assert!(!is_fluid_solid_wall_face(id));
+        } else if info.is_lava() {
+            let level = state_of(id).and_then(BlockState::lava_level).unwrap();
+            assert!(called.get(), "lava block {id} should query above");
+            if level == 0 {
+                assert_eq!(fluid_own_height(id), 8.0 / 9.0);
+                assert_eq!(h, 8.0 / 9.0);
+                assert_eq!(fluid_height_at(id, || Some(LAVA_FALLING)), 1.0);
+                assert_eq!(fluid_height_at(id, || Some(WATER_SOURCE)), 8.0 / 9.0);
+                assert_eq!(fluid_camera_height_at(id, || Some(STONE)), 1.0);
+                assert_eq!(fluid_camera_height_at(id, || Some(AIR_ID)), 8.0 / 9.0);
+            } else {
+                let expected = f32::from(8 - level) / 9.0;
+                assert_eq!(fluid_own_height(id), expected);
+                assert_eq!(h, expected);
+                assert_eq!(fluid_height_at(id, || Some(LAVA_SOURCE)), 1.0);
+                assert_eq!(fluid_camera_height_at(id, || Some(STONE)), expected);
             }
-            Some(state)
-                if matches!(
-                    state.block(),
-                    BlockId::Air
-                        | BlockId::Wheat
-                        | BlockId::Potato
-                        | BlockId::Carrot
-                        | BlockId::Torch
-                        | BlockId::ShortGrass
-                        | BlockId::SnowLayer
-                        | BlockId::Fern
-                        | BlockId::WhiteCarpet
-                        | BlockId::Fire
-                ) || state.block().is_sapling()
-                    || state.block().is_flower()
-                    || state.block().is_mushroom()
-                    || state.block().is_double_plant() =>
-            {
-                assert!(!called.get());
-                assert_eq!(fluid_own_height(id), 0.0);
-                assert_eq!(h, 0.0);
-                assert!(!blocks_fluid_flow(id));
-                assert!(!is_fluid_solid_wall_face(id));
-            }
-            Some(state)
-                if matches!(
-                    state.block(),
-                    BlockId::Farmland | BlockId::Door | BlockId::Bed
-                ) || crate::arch_shapes::is_non_full_arch_block(id) =>
-            {
-                assert!(!called.get());
-                assert_eq!(fluid_own_height(id), 0.0);
-                assert_eq!(h, 0.0);
-                assert!(blocks_fluid_flow(id));
-                assert!(!is_fluid_solid_wall_face(id));
-            }
-            _ => {
-                assert!(!called.get());
-                assert_eq!(fluid_own_height(id), 0.0);
-                assert_eq!(h, 0.0);
-                assert!(blocks_fluid_flow(id));
-                assert!(is_fluid_solid_wall_face(id));
-            }
+            let cell = water_cell_info(id, true);
+            assert!(!cell.is_water && !cell.is_source && !cell.is_falling);
+            assert_eq!(cell.own_height, 0.0);
+            assert!(!blocks_fluid_flow(id));
+            assert!(!is_fluid_solid_wall_face(id));
+        } else {
+            assert!(!called.get(), "non-fluid block {id} must not query above");
+            assert_eq!(fluid_own_height(id), 0.0);
+            assert_eq!(h, 0.0);
+            assert_eq!(blocks_fluid_flow(id), !info.can_hold_fluid);
+            assert_eq!(
+                is_fluid_solid_wall_face(id),
+                info.occludes_faces == OCCLUDES_ALL
+            );
         }
     }
 }

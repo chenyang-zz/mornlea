@@ -16,6 +16,8 @@ pub(super) struct RandomTickSectionIndex {
     snow_canopy_sections: u32,
     snow_layer_counts: [u16; 24],
     snow_layer_sections: u32,
+    fluid_counts: [u16; 24],
+    fluid_sections: u32,
     surface_section_counts: [u16; 24],
     surface_sections: u32,
 }
@@ -56,6 +58,8 @@ impl RandomTickSectionIndex {
             snow_canopy_sections: 0,
             snow_layer_counts: [0; 24],
             snow_layer_sections: 0,
+            fluid_counts: [0; 24],
+            fluid_sections: 0,
             surface_section_counts: [0; 24],
             surface_sections: 0,
         };
@@ -81,6 +85,10 @@ impl RandomTickSectionIndex {
                 if is_snow_layer(block) {
                     index.snow_layer_counts[section] += count;
                     index.snow_layer_sections |= bit;
+                }
+                if world::is_fluid(block) {
+                    index.fluid_counts[section] += count;
+                    index.fluid_sections |= bit;
                 }
             }
         }
@@ -115,6 +123,13 @@ impl RandomTickSectionIndex {
             section,
             is_snow_layer(previous),
             is_snow_layer(block),
+        );
+        adjust_section_count(
+            &mut self.fluid_counts,
+            &mut self.fluid_sections,
+            section,
+            world::is_fluid(previous),
+            world::is_fluid(block),
         );
     }
 
@@ -175,17 +190,7 @@ impl ReadyChunk {
         if !self.estimate_valid {
             return true;
         }
-        self.frequencies.get(section).is_some_and(|freq| {
-            freq.counts[usize::from(world::LAVA_SOURCE_BLOCK)] > 0
-                || freq.counts[usize::from(world::WATER_SOURCE_BLOCK)
-                    ..=usize::from(world::WATER_LEVEL_7_BLOCK)]
-                    .iter()
-                    .any(|&count| count > 0)
-                || freq.counts[usize::from(world::LAVA_FALLING_BLOCK)
-                    ..=usize::from(world::LAVA_LEVEL_7_BLOCK)]
-                    .iter()
-                    .any(|&count| count > 0)
-        })
+        section < 24 && (self.random_sections.fluid_sections & (1u32 << section)) != 0
     }
 
     pub(crate) fn section_min_precip_temp_offset_c(&self, section: usize) -> Option<i8> {

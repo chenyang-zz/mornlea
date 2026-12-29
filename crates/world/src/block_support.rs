@@ -162,7 +162,8 @@ pub const fn is_face_sturdy(block: u16, face: SupportFace, kind: SupportType) ->
         BlockId::OakFence | BlockId::CobblestoneWall => {
             matches!(face, SupportFace::Up) && matches!(kind, SupportType::Center)
         }
-        BlockId::OakFenceGate
+        BlockId::Chest
+        | BlockId::OakFenceGate
         | BlockId::Ladder
         | BlockId::GlassPane
         | BlockId::IronBars
@@ -328,12 +329,14 @@ pub const fn grass_survives_under(above: u16) -> bool {
     let Some(state) = state_of(above) else {
         return false;
     };
+    if crate::is_water_source(above) {
+        return false;
+    }
     let id = state.block();
     match id {
-        BlockId::Water => !matches!(state.water_level(), Some(0)),
         BlockId::Lava => false,
-        BlockId::Fire => true,
-        BlockId::Barrier
+        BlockId::Fire
+        | BlockId::Barrier
         | BlockId::Glass
         | BlockId::Farmland
         | BlockId::Door

@@ -33,7 +33,7 @@ const fn log_axis_offset(axis: Axis) -> u16 {
     }
 }
 
-const fn leaves_offset(distance: u8, persistent: bool) -> u16 {
+pub(super) const fn leaves_offset(distance: u8, persistent: bool) -> u16 {
     (distance as u16 - 1) * 2 + persistent as u16
 }
 
@@ -73,6 +73,9 @@ const fn encode_aged(base: u16, state: BlockState) -> u16 {
 }
 
 pub const fn state_id(state: BlockState) -> u16 {
+    if state.is_waterlogged() {
+        return super::waterlog::encode_waterlogged_state(state);
+    }
     match state.block() {
         BlockId::Air => AIR,
         BlockId::Barrier => BARRIER,

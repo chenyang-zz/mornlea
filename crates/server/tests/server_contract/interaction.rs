@@ -30,7 +30,7 @@ fn literal_source_target_matrix_keeps_plants_glass_and_doors() {
     let mut authority = authority();
     let ctx = TickContext::harness(&mut authority, TickBudget::full());
     for block in (0..domain::blocks::BLOCK_ID_MAX).chain([u16::MAX]) {
-        let non_target = block == domain::blocks::AIR || world::is_fluid(block);
+        let non_target = block == domain::blocks::AIR || domain::mining::is_fluid(block);
         assert_eq!(
             target_block(
                 &ctx.read(),

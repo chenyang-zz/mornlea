@@ -271,8 +271,8 @@ mod tests {
     #[test]
     fn block_collision_boxes_align_door_states_and_preserve_empty_snow() {
         use domain::blocks::{
-            Axis, BLOCK_ID_MAX, BlockState, DOOR_UPPER, DoorHalf, DoorHinge, HorizontalFacing,
-            PlantHalf, SAPLING, WoodSpecies,
+            Axis, BLOCK_ID_MAX, BlockState, ChestType, DOOR_UPPER, DoorHalf, DoorHinge,
+            HorizontalFacing, PlantHalf, SAPLING, WoodSpecies,
         };
         use engine::native::contracts::raycast::{RayBlockMode, RayBox, RayShape};
 
@@ -386,6 +386,14 @@ mod tests {
             assert!(!is_empty_collision_block(solid));
             assert_eq!(block_collision_box(solid), Some(CollisionBox::UNIT));
         }
+        let single_chest = BlockState::chest(HorizontalFacing::North, ChestType::Single);
+        let wl_chest = single_chest.with_waterlogged(true).unwrap();
+        let expected_chest = CollisionBox::new(
+            [1.0 / 16.0, 0.0, 1.0 / 16.0],
+            [15.0 / 16.0, 14.0 / 16.0, 15.0 / 16.0],
+        );
+        assert_eq!(block_collision_box(single_chest.id()), Some(expected_chest));
+        assert_eq!(block_collision_box(wl_chest.id()), Some(expected_chest));
         assert!(!is_empty_collision_block(DOOR_UPPER));
         for snow in 85..=88u16 {
             assert_eq!(block_collision_box(snow), None);

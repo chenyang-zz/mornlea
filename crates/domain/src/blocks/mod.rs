@@ -3,8 +3,8 @@
 //! Existing IDs `0..=104` stay pinned to their legacy meanings for save and
 //! protocol compatibility. Extended legacy property combinations occupy `105..161`,
 //! multi-species wood and flora states occupy `161..286`, architectural
-//! component states occupy `286..619`, and flowing lava plus magma/fire
-//! reaction blocks occupy `619..633`.
+//! component states occupy `286..619`, waterlogged states occupy `619..1015`,
+//! and flowing lava plus magma/fire reaction blocks occupy `1015..1029`.
 
 mod arch;
 mod arch_table;
@@ -16,6 +16,7 @@ mod table;
 #[cfg(test)]
 mod tests;
 pub mod types;
+mod waterlog;
 mod wood;
 
 pub use table::{ALL_STATES, all_states, block_id, state_id, state_of};
@@ -24,6 +25,7 @@ pub use types::{
     PlantHalf, PropertyKey, PropertyValue, SlabType, StairShape, TorchMount, VerticalHalf,
     WallSide, WoodSpecies,
 };
+pub use waterlog::{WATERLOGGED_END, WATERLOGGED_FIRST};
 
 pub const AIR: u16 = 0;
 pub const BARRIER: u16 = 1;
@@ -152,11 +154,11 @@ pub const COBBLESTONE_WALL: u16 = 424;
 pub const GLASS_PANE: u16 = 586;
 pub const IRON_BARS: u16 = 602;
 pub const WHITE_CARPET: u16 = 618;
-pub const LAVA_FALLING: u16 = 619;
-pub const LAVA_LEVEL_7: u16 = 625;
-pub const OBSIDIAN: u16 = 626;
-pub const BASALT: u16 = 627;
-pub const SOUL_SOIL: u16 = 630;
-pub const BLUE_ICE: u16 = 631;
-pub const FIRE: u16 = 632;
-pub const BLOCK_ID_MAX: u16 = 633;
+pub const LAVA_FALLING: u16 = 1015;
+pub const LAVA_LEVEL_7: u16 = 1021;
+pub const OBSIDIAN: u16 = 1022;
+pub const BASALT: u16 = 1023;
+pub const SOUL_SOIL: u16 = 1026;
+pub const BLUE_ICE: u16 = 1027;
+pub const FIRE: u16 = 1028;
+pub const BLOCK_ID_MAX: u16 = 1029;

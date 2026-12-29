@@ -1,6 +1,6 @@
 use super::*;
 use crate::terrain_lod::decode::FarQuad;
-use ::client::LodFace;
+use client::LodFace;
 use domain::blocks;
 
 fn camera(size: usize) -> Camera {
@@ -503,4 +503,289 @@ fn inline_rounding_and_log2_match_std_math() {
         let blended = sample::BlendedMipArea::try_new(area).expect("blended mip area");
         assert!((blended.log2(log2_table) - area.log2()).abs() < 1e-5);
     }
+}
+
+#[test]
+fn waterlogged_sub_box_section_decodes_and_composites_opaque_and_water_pixels() {
+    use std::num::NonZeroU64;
+    use std::thread;
+    use std::time::{Duration, Instant};
+
+    use client::session::io::MemoryConnector;
+    use client::{
+        ClientConfig, ClientCore, ClientEndpoint, ClientIdentity, ClientLimits, ClientWorkBudget,
+        ConnectorRegistry, Endpoint, FamilyOperation, FamilyRecords, PreparedGeometry, SectionKey,
+        StdMonotonicClock, TerrainKey,
+    };
+    use domain::blocks::{BlockId, BlockState, ChestType, HorizontalFacing, SlabType};
+    use domain::{
+        BiomeId, ChunkPos, ChunkSnapshot, ChunkSnapshotParts, Dimension, Event, PalettedSection,
+        PlayerId,
+    };
+    use protocol::{LoginStart, LoginSuccess, ProtocolCodec, ServerPacket};
+
+    use crate::quad_decode::{SectionQuadBatch, SubBoxQuad, WATER_MATERIAL, decode_section_batch};
+
+    let limits = ClientLimits::try_new().unwrap();
+    let connector_id = NonZeroU64::new(1).unwrap();
+    let (connector, peer) = MemoryConnector::pair(limits, connector_id);
+    let mut connectors = ConnectorRegistry::new();
+    connectors.register(connector_id, connector).unwrap();
+    let config = ClientConfig::try_new(
+        limits,
+        Duration::from_secs(5),
+        Duration::from_secs(10),
+        Arc::new(StdMonotonicClock),
+        Arc::new(connectors),
+    )
+    .unwrap();
+    let mut core = ClientCore::new(config).unwrap();
+    let player =
+        PlayerId::try_from_bytes([0, 0, 0, 0, 0, 0, 0x40, 0, 0x80, 0, 0, 0, 0, 0, 0, 2]).unwrap();
+    let identity =
+        ClientIdentity::try_new(LoginStart::new(player, "waterlog", 2).unwrap()).unwrap();
+    let epoch = core
+        .connect(Endpoint::Memory { connector_id }, identity)
+        .unwrap();
+    peer.drain_sent();
+
+    let mut codec = ProtocolCodec::new().unwrap();
+    let mut wire = vec![0u8; 2 << 20];
+    let mut feed = |packet: ServerPacket| {
+        let len = codec.encode_server_into(&packet, &mut wire).unwrap();
+        peer.feed(&protocol::write_frame(packet.key().id, &wire[..len]).unwrap())
+            .unwrap();
+    };
+    feed(ServerPacket::LoginSuccess(LoginSuccess::new(player, 42)));
+
+    let wl_slab = BlockState::slab(BlockId::OakSlab, SlabType::Bottom)
+        .unwrap()
+        .with_waterlogged(true)
+        .unwrap()
+        .id();
+    let wl_chest = BlockState::chest(HorizontalFacing::South, ChestType::Single)
+        .with_waterlogged(true)
+        .unwrap()
+        .id();
+
+    let mut sections = Box::new(std::array::from_fn(|_| PalettedSection::single(0).unwrap()));
+    let mut words = vec![0u64; 1024];
+    let mut set_block = |x: usize, y: usize, z: usize, block: u16| {
+        let index = (y * 16 + z) * 16 + x;
+        let shift = (index % 4) * 15;
+        words[index / 4] &= !(0x7FFF_u64 << shift);
+        words[index / 4] |= u64::from(block) << shift;
+    };
+    set_block(8, 4, 8, wl_slab);
+    set_block(10, 4, 8, wl_chest);
+    sections[4] = PalettedSection::direct(words.into_boxed_slice()).unwrap();
+
+    feed(
+        ServerPacket::try_from(Event::ChunkSnapshot(
+            ChunkSnapshot::try_new(ChunkSnapshotParts {
+                dimension: Dimension::OVERWORLD,
+                chunk: ChunkPos::new(0, 0),
+                revision: 1,
+                sections,
+                biomes: domain::uniform_biome_column(BiomeId::PLAINS),
+            })
+            .unwrap(),
+        ))
+        .unwrap(),
+    );
+    feed(ServerPacket::PlayerState(
+        protocol::PlayerState::new(
+            1,
+            0,
+            Dimension::OVERWORLD,
+            [9.5, 7.0, 8.5],
+            [0.0; 3],
+            0.0,
+            0.0,
+            true,
+            true,
+            false,
+            false,
+            protocol::BlockPos::ZERO,
+            0.0,
+            false,
+            20,
+            300,
+            20,
+            false,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+        )
+        .unwrap(),
+    ));
+
+    let target_key = TerrainKey::Section(SectionKey::try_new(ChunkPos::new(0, 0), 4).unwrap());
+    let deadline = Instant::now() + Duration::from_secs(20);
+    let resource_key = loop {
+        assert!(Instant::now() < deadline, "section 4 was never prepared");
+        core.step(epoch, ClientWorkBudget::try_new(8, 8).unwrap())
+            .unwrap();
+        let snap = core.snapshot(epoch).unwrap();
+        if let Some(key) = snap
+            .families()
+            .iter()
+            .find_map(|family| match family.records() {
+                FamilyRecords::Terrain(records) => records.iter().find_map(|record| {
+                    (*record.key() == target_key
+                        && record.header().operation() == FamilyOperation::Upsert)
+                        .then_some(record.resource().copied())
+                        .flatten()
+                }),
+                _ => None,
+            })
+        {
+            break key;
+        }
+        thread::sleep(Duration::from_millis(1));
+    };
+
+    let geometry = core.prepared_resource(&resource_key).unwrap();
+    let PreparedGeometry::Near(quads) = geometry.as_ref() else {
+        panic!("expected near geometry");
+    };
+    let mut batch = SectionQuadBatch::default();
+    for q in quads {
+        if let Some(bounds) = q.sub_bounds() {
+            batch.sub_boxes.push(SubBoxQuad {
+                x: q.x(),
+                y: q.y(),
+                z: q.z(),
+                face: q.face(),
+                material: q.material(),
+                ao: q.ao(),
+                light: q.light(),
+                bounds,
+            });
+        } else {
+            batch.packed.push(q.packed());
+        }
+    }
+    assert!(
+        !batch.sub_boxes.is_empty(),
+        "expected waterlogged sub-boxes"
+    );
+    assert!(!batch.packed.is_empty(), "expected water overlay quads");
+
+    let decoded = decode_section_batch(&batch).expect("waterlogged batch must decode");
+    assert!(!decoded.opaque.vertices.is_empty());
+    assert!(!decoded.water.vertices.is_empty());
+    assert!(
+        decoded
+            .water
+            .vertices
+            .iter()
+            .all(|v| v.layer == WATER_MATERIAL)
+    );
+    assert!(decoded.opaque.vertices.iter().any(|v| v.layer == 20));
+    assert!(decoded.opaque.vertices.iter().any(|v| v.layer == 10));
+
+    let to_quads =
+        |surface: &crate::quad_decode::SurfaceGeometry, double_sided: bool| -> Vec<Quad> {
+            surface
+                .vertices
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .enumerate()
+                .map(|(idx, chunk)| {
+                    Quad::from_vertices(chunk, surface.faces.get(idx).copied(), double_sided)
+                })
+                .collect()
+        };
+    let opaque_quads = to_quads(&decoded.opaque, false);
+    let water_quads = to_quads(&decoded.water, true);
+    let surfaces = [
+        Surface {
+            origin: [0.0, 0.0, 0.0],
+            bounds: None,
+            quads: &opaque_quads,
+            kind: SurfaceKind::Opaque,
+        },
+        Surface {
+            origin: [0.0, 0.0, 0.0],
+            bounds: None,
+            quads: &water_quads,
+            kind: SurfaceKind::Water,
+        },
+    ];
+
+    let layer_count = usize::from(WATER_MATERIAL) + 1;
+    let mut atlas = vec![0u8; layer_count * ATLAS_LAYER_BYTES];
+    for layer in 0..layer_count {
+        let pixel = if layer == usize::from(WATER_MATERIAL) {
+            [20, 80, 240, 160]
+        } else {
+            [220, 110, 30, 255]
+        };
+        let slice = &mut atlas[layer * ATLAS_LAYER_BYTES..(layer + 1) * ATLAS_LAYER_BYTES];
+        for p in slice.chunks_exact_mut(4) {
+            p.copy_from_slice(&pixel);
+        }
+    }
+
+    let size = 32usize;
+    let mut cam = camera(size);
+    cam.eye = [9.5, 7.5, 8.5];
+    cam.view = [
+        [1.0, 0.0, 0.0, -9.5],
+        [0.0, 0.0, -1.0, 8.5],
+        [0.0, 1.0, 0.0, -7.5],
+    ];
+
+    let mut color = vec![0u8; size * size * 4];
+    let mut depth = vec![0u8; size * size * 4];
+    let mut water = vec![0u8; size * size * 4];
+    let mut scratch = Scratch::with_threads(2);
+    let has_water = render_scene(
+        &cam,
+        &surfaces,
+        &[],
+        Arc::new(atlas),
+        &mut color,
+        &mut depth,
+        &mut water,
+        &mut scratch,
+    );
+    assert!(has_water);
+
+    let mut composited = 0usize;
+    for i in 0..(size * size) {
+        let base = i * 4;
+        let opaque_d = color::decode_quarter_power_depth_rg8([depth[base], depth[base + 1]]);
+        let water_d = color::decode_quarter_power_depth_rg8([depth[base + 2], depth[base + 3]]);
+        if opaque_d > 0.0 && water_d > opaque_d {
+            assert!(
+                water[base + 2] > 80 && water[base + 3] > 100,
+                "water overlay pixel {i} missing blue/alpha: {:?}",
+                &water[base..base + 4]
+            );
+            assert!(
+                color[base] > 30 && color[base + 2] > 80,
+                "composited pixel {i} should blend opaque red and water blue: {:?}",
+                &color[base..base + 4]
+            );
+            composited += 1;
+        }
+    }
+    assert!(
+        composited >= 16,
+        "expected >= 16 composited waterlogged sub-box pixels, got {composited}"
+    );
 }

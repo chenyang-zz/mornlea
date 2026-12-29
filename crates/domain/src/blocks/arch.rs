@@ -1,4 +1,38 @@
 use super::props::HorizontalFacing;
+use super::state::{BlockProps, BlockState};
+use super::types::BlockId;
+
+impl BlockId {
+    pub const fn is_arch_block(self) -> bool {
+        matches!(
+            self,
+            Self::OakStairs
+                | Self::CobblestoneStairs
+                | Self::OakSlab
+                | Self::CobblestoneSlab
+                | Self::OakFence
+                | Self::OakFenceGate
+                | Self::OakTrapdoor
+                | Self::Ladder
+                | Self::CobblestoneWall
+                | Self::GlassPane
+                | Self::IronBars
+                | Self::WhiteCarpet
+        )
+    }
+
+    pub const fn is_stairs(self) -> bool {
+        matches!(self, Self::OakStairs | Self::CobblestoneStairs)
+    }
+
+    pub const fn is_slab(self) -> bool {
+        matches!(self, Self::OakSlab | Self::CobblestoneSlab)
+    }
+
+    pub const fn is_pane_or_bars(self) -> bool {
+        matches!(self, Self::GlassPane | Self::IronBars)
+    }
+}
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq, Hash, Ord, PartialOrd)]
 pub enum VerticalHalf {
@@ -171,6 +205,156 @@ impl Connect4 {
             Self(self.0 | bit)
         } else {
             Self(self.0 & !bit)
+        }
+    }
+}
+
+impl BlockState {
+    pub const fn stairs(
+        block: BlockId,
+        facing: HorizontalFacing,
+        half: VerticalHalf,
+        shape: StairShape,
+    ) -> Option<Self> {
+        if !block.is_stairs() {
+            return None;
+        }
+        Some(Self {
+            block,
+            props: BlockProps::Stairs(facing, half, shape, false),
+        })
+    }
+
+    pub const fn slab(block: BlockId, slab_type: SlabType) -> Option<Self> {
+        if !block.is_slab() {
+            return None;
+        }
+        Some(Self {
+            block,
+            props: BlockProps::Slab(slab_type, false),
+        })
+    }
+
+    pub const fn fence(connections: Connect4) -> Self {
+        Self {
+            block: BlockId::OakFence,
+            props: BlockProps::Connect4(connections, false),
+        }
+    }
+
+    pub const fn fence_gate(facing: HorizontalFacing, open: bool, in_wall: bool) -> Self {
+        Self {
+            block: BlockId::OakFenceGate,
+            props: BlockProps::FenceGate(facing, open, in_wall),
+        }
+    }
+
+    pub const fn trapdoor(facing: HorizontalFacing, half: VerticalHalf, open: bool) -> Self {
+        Self {
+            block: BlockId::OakTrapdoor,
+            props: BlockProps::Trapdoor(facing, half, open, false),
+        }
+    }
+
+    pub const fn ladder(facing: HorizontalFacing) -> Self {
+        Self {
+            block: BlockId::Ladder,
+            props: BlockProps::Ladder(facing, false),
+        }
+    }
+
+    pub const fn wall(
+        up: bool,
+        north: WallSide,
+        east: WallSide,
+        south: WallSide,
+        west: WallSide,
+    ) -> Self {
+        Self {
+            block: BlockId::CobblestoneWall,
+            props: BlockProps::Wall(up, north, east, south, west, false),
+        }
+    }
+
+    pub const fn glass_pane(connections: Connect4) -> Self {
+        Self {
+            block: BlockId::GlassPane,
+            props: BlockProps::Connect4(connections, false),
+        }
+    }
+
+    pub const fn iron_bars(connections: Connect4) -> Self {
+        Self {
+            block: BlockId::IronBars,
+            props: BlockProps::Connect4(connections, false),
+        }
+    }
+
+    pub const fn vertical_half(self) -> Option<VerticalHalf> {
+        match self.props {
+            BlockProps::Stairs(_, half, _, _) | BlockProps::Trapdoor(_, half, _, _) => Some(half),
+            _ => None,
+        }
+    }
+
+    pub const fn stair_shape(self) -> Option<StairShape> {
+        match self.props {
+            BlockProps::Stairs(_, _, shape, _) => Some(shape),
+            _ => None,
+        }
+    }
+
+    pub const fn slab_type(self) -> Option<SlabType> {
+        match self.props {
+            BlockProps::Slab(slab, _) => Some(slab),
+            _ => None,
+        }
+    }
+
+    pub const fn connect4(self) -> Option<Connect4> {
+        match self.props {
+            BlockProps::Connect4(mask, _) => Some(mask),
+            _ => None,
+        }
+    }
+
+    pub(super) const fn connect4_mask_unchecked(self) -> u8 {
+        match self.props {
+            BlockProps::Connect4(mask, _) => mask.mask(),
+            _ => unreachable!(),
+        }
+    }
+
+    pub const fn in_wall(self) -> Option<bool> {
+        match self.props {
+            BlockProps::FenceGate(_, _, in_wall) => Some(in_wall),
+            _ => None,
+        }
+    }
+
+    pub const fn wall_up(self) -> Option<bool> {
+        match self.props {
+            BlockProps::Wall(up, _, _, _, _, _) => Some(up),
+            _ => None,
+        }
+    }
+
+    pub const fn wall_sides(self) -> Option<[WallSide; 4]> {
+        match self.props {
+            BlockProps::Wall(_, n, e, s, w, _) => Some([n, e, s, w]),
+            _ => None,
+        }
+    }
+
+    pub const fn wall_side(self, dir: HorizontalFacing) -> Option<WallSide> {
+        match self.wall_sides() {
+            Some([n, e, s, w]) => Some(match dir {
+                HorizontalFacing::North => n,
+                HorizontalFacing::East => e,
+                HorizontalFacing::South => s,
+                HorizontalFacing::West => w,
+            }),
+            None => None,
         }
     }
 }

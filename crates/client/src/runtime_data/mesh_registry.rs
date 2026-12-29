@@ -1,8 +1,8 @@
 use std::sync::{Arc, OnceLock};
 
 use domain::blocks::{
-    AIR, Axis, BARRIER, BLOCK_ID_MAX, BedPart, BlockId, HorizontalFacing, PlantHalf, TorchMount,
-    block_id, state_of,
+    AIR, Axis, BARRIER, BLOCK_ID_MAX, BedPart, BlockId, BlockState, HorizontalFacing, PlantHalf,
+    TorchMount, block_id, state_of,
 };
 use engine::native::contracts::{MeshModel, MeshRegistry, MeshRegistryEntry};
 
@@ -11,6 +11,7 @@ use crate::ClientError;
 const BLOCK_COUNT: usize = BLOCK_ID_MAX as usize;
 const WORDS_PER_ROW: usize = BLOCK_COUNT.div_ceil(64);
 const VISIBILITY_WORDS: usize = BLOCK_COUNT * WORDS_PER_ROW;
+const WATER_MATERIAL: u16 = 28;
 
 static MESH_REGISTRY: OnceLock<Arc<MeshRegistry>> = OnceLock::new();
 
@@ -78,7 +79,7 @@ const fn block_material(id: u16) -> [u16; 6] {
         BlockId::Clay => [24; 6],
         BlockId::SnowBlock => [26, 26, 26, 25, 26, 26],
         BlockId::MossyCobblestone => [27; 6],
-        BlockId::Water => [28; 6],
+        BlockId::Water => [WATER_MATERIAL; 6],
         BlockId::Farmland => match state.moisture() {
             Some(0) => [29; 6],
             Some(1) => [30; 6],
@@ -226,6 +227,9 @@ const fn fluid_height_raw(id: u16) -> u8 {
     let Some(state) = state_of(id) else {
         unreachable!()
     };
+    if state.is_waterlogged() {
+        return 14;
+    }
     match state.block() {
         BlockId::Water => match state.water_level() {
             Some(level) => 14 - level,
@@ -262,7 +266,11 @@ const fn face_visible(id: u16, adjacent: u16) -> bool {
         return false;
     }
     if block.is_leaves() {
-        return adjacent == AIR;
+        let adjacent_is_leaves = match block_id(adjacent) {
+            Some(adj_block) => adj_block.is_leaves(),
+            None => false,
+        };
+        return adjacent == AIR || (world::is_water(adjacent) && !adjacent_is_leaves);
     }
     match block {
         BlockId::Air
@@ -275,7 +283,8 @@ const fn face_visible(id: u16, adjacent: u16) -> bool {
         | BlockId::LargeFern
         | BlockId::SugarCane
         | BlockId::Fire => false,
-        BlockId::Glass | BlockId::Water | BlockId::Torch | BlockId::SnowLayer => adjacent == AIR,
+        BlockId::Water => !world::is_block_opaque(adjacent) && !world::is_water(adjacent),
+        BlockId::Glass | BlockId::Torch | BlockId::SnowLayer => adjacent == AIR,
         BlockId::Lava => !world::is_lava(adjacent) && !world::is_block_opaque(adjacent),
         BlockId::Cactus => {
             !matches!(block_id(adjacent), Some(BlockId::Cactus))
@@ -316,6 +325,9 @@ fn build_mesh_registry_uncached() -> Result<Arc<MeshRegistry>, ClientError> {
         sub_boxes.extend_from_slice(boxes);
         sub_box_ranges.push((start, boxes.len() as u8));
     }
+    let waterlogged_ids: Vec<u16> = (0..BLOCK_ID_MAX)
+        .filter(|&id| state_of(id).is_some_and(BlockState::is_waterlogged))
+        .collect();
     MeshRegistry::try_new_with_boxes(
         &entries,
         &visibility,
@@ -324,6 +336,7 @@ fn build_mesh_registry_uncached() -> Result<Arc<MeshRegistry>, ClientError> {
         AIR,
         BARRIER,
     )
+    .and_then(|registry| registry.with_water_overlay(WATER_MATERIAL, &waterlogged_ids))
     .map(Arc::new)
     .map_err(|_| ClientError::Internal)
 }
@@ -344,13 +357,17 @@ pub(super) fn rebuild_mesh_registry_with_entries(
 ) -> Result<MeshRegistry, ClientError> {
     let mut ranges = Vec::with_capacity(registry.entries().len());
     let mut sub_boxes = Vec::new();
-    for row in 0..registry.entries().len() {
-        let boxes = registry.sub_boxes(row as u16);
+    let mut waterlogged_ids = Vec::new();
+    for entry in registry.entries() {
+        let boxes = registry.sub_boxes(entry.id);
         let start = sub_boxes.len() as u32;
         sub_boxes.extend_from_slice(boxes);
         ranges.push((start, boxes.len() as u8));
+        if registry.is_waterlogged(entry.id) {
+            waterlogged_ids.push(entry.id);
+        }
     }
-    MeshRegistry::try_new_with_boxes(
+    let rebuilt = MeshRegistry::try_new_with_boxes(
         entries,
         registry.visibility(),
         &sub_boxes,
@@ -358,5 +375,11 @@ pub(super) fn rebuild_mesh_registry_with_entries(
         registry.air(),
         registry.barrier(),
     )
-    .map_err(|_| ClientError::Internal)
+    .map_err(|_| ClientError::Internal)?;
+    match registry.water_overlay_material() {
+        Some(water_material) => rebuilt
+            .with_water_overlay(water_material, &waterlogged_ids)
+            .map_err(|_| ClientError::Internal),
+        None => Ok(rebuilt),
+    }
 }

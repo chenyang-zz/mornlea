@@ -119,10 +119,8 @@ fn toggle_writes(
                 ]));
             }
             BlockId::OakTrapdoor => {
-                let facing = state.facing().ok_or(REFUSAL)?;
-                let half = state.vertical_half().ok_or(REFUSAL)?;
                 let open = state.open().ok_or(REFUSAL)?;
-                let next = BlockState::trapdoor(facing, half, !open).id();
+                let next = state.with_open(!open).ok_or(REFUSAL)?.id();
                 return Ok(Some(vec![
                     BlockWrite::try_new(hit.observed, next).map_err(|_| REFUSAL)?,
                 ]));

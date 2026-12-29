@@ -1,45 +1,56 @@
 use super::*;
+use crate::native::contracts::fluid::OCCLUDES_ALL;
 use std::collections::BTreeMap;
 
 const AIR: FluidBlockInfo = FluidBlockInfo {
     can_hold_fluid: true,
+    can_waterlog: false,
+    waterlogged_container: false,
     solid_support: false,
     raw_fluid: RawFluid::None,
-    occludes_wall: WallOcclusion::Empty,
+    occludes_faces: OCCLUDES_NONE,
     lava_catalyst: false,
 };
 const SOLID: FluidBlockInfo = FluidBlockInfo::SEALED;
 const DOOR: FluidBlockInfo = FluidBlockInfo {
     can_hold_fluid: false,
+    can_waterlog: false,
+    waterlogged_container: false,
     solid_support: true,
     raw_fluid: RawFluid::None,
-    occludes_wall: WallOcclusion::Partial,
+    occludes_faces: OCCLUDES_ALL,
     lava_catalyst: false,
 };
 const WATER_SOURCE: FluidBlockInfo = FluidBlockInfo {
     can_hold_fluid: false,
+    can_waterlog: false,
+    waterlogged_container: false,
     solid_support: false,
     raw_fluid: RawFluid::Source(FluidKind::Water),
-    occludes_wall: WallOcclusion::Empty,
+    occludes_faces: OCCLUDES_NONE,
     lava_catalyst: false,
 };
 const LAVA_SOURCE: FluidBlockInfo = FluidBlockInfo {
     can_hold_fluid: false,
+    can_waterlog: false,
+    waterlogged_container: false,
     solid_support: false,
     raw_fluid: RawFluid::Source(FluidKind::Lava),
-    occludes_wall: WallOcclusion::Empty,
+    occludes_faces: OCCLUDES_NONE,
     lava_catalyst: false,
 };
 
 fn flowing_water(amount: u8) -> FluidBlockInfo {
     FluidBlockInfo {
         can_hold_fluid: true,
+        can_waterlog: false,
+        waterlogged_container: false,
         solid_support: false,
         raw_fluid: RawFluid::Flowing {
             kind: FluidKind::Water,
             amount,
         },
-        occludes_wall: WallOcclusion::Empty,
+        occludes_faces: OCCLUDES_NONE,
         lava_catalyst: false,
     }
 }
@@ -47,12 +58,38 @@ fn flowing_water(amount: u8) -> FluidBlockInfo {
 fn flowing_lava(amount: u8) -> FluidBlockInfo {
     FluidBlockInfo {
         can_hold_fluid: true,
+        can_waterlog: false,
+        waterlogged_container: false,
         solid_support: false,
         raw_fluid: RawFluid::Flowing {
             kind: FluidKind::Lava,
             amount,
         },
-        occludes_wall: WallOcclusion::Empty,
+        occludes_faces: OCCLUDES_NONE,
+        lava_catalyst: false,
+    }
+}
+
+const fn dry_waterloggable(occludes_faces: u8, solid_support: bool) -> FluidBlockInfo {
+    FluidBlockInfo {
+        can_hold_fluid: false,
+        can_waterlog: true,
+        waterlogged_container: false,
+        solid_support,
+        raw_fluid: RawFluid::None,
+        occludes_faces,
+        lava_catalyst: false,
+    }
+}
+
+const fn waterlogged_source(occludes_faces: u8, solid_support: bool) -> FluidBlockInfo {
+    FluidBlockInfo {
+        can_hold_fluid: false,
+        can_waterlog: true,
+        waterlogged_container: true,
+        solid_support,
+        raw_fluid: RawFluid::Source(FluidKind::Water),
+        occludes_faces,
         lava_catalyst: false,
     }
 }
@@ -454,7 +491,11 @@ fn ref_slope_distance<W: FluidWorld + ?Sized>(
             continue;
         };
         let test_state = info_at(world, test_pos, ov);
-        if !can_maybe_pass_through(kind, state, dir, test_state) {
+        if !test_state.can_hold_fluid
+            || test_state.is_source_of(kind)
+            || (test_state.is_fluid() && !test_state.is_fluid_of(kind))
+            || !can_pass_through_wall(dir, state, test_state)
+        {
             continue;
         }
         if is_hole_at(world, kind, test_pos, test_state, ov) {
@@ -534,6 +575,9 @@ fn ref_tick_fluid_cell<W: FluidWorld + ?Sized>(
                 continue;
             }
             let new_fluid = new_liquid(w, kind, cfg, test_pos, test_state, ov);
+            if !test_state.can_accept_fluid(new_fluid) {
+                continue;
+            }
             let distance = if is_hole_at(w, kind, test_pos, test_state, ov) {
                 0
             } else {
@@ -561,6 +605,7 @@ fn ref_tick_fluid_cell<W: FluidWorld + ?Sized>(
         let binfo = info_at(world, bpos, ov);
         if kind == FluidKind::Lava
             && binfo.is_water()
+            && !binfo.waterlogged_container
             && can_pass_through_wall(FluidDirection::Down, origin_info, binfo)
         {
             push_write(&mut out, bpos, FluidTargetAction::SolidifyStone);
@@ -571,7 +616,9 @@ fn ref_tick_fluid_cell<W: FluidWorld + ?Sized>(
         }
         if can_maybe_pass_through(kind, origin_info, FluidDirection::Down, binfo) {
             let new_below = new_liquid(world, kind, cfg, bpos, binfo, ov);
-            if can_be_replaced_with(kind, FluidDirection::Down, binfo) {
+            if can_be_replaced_with(kind, FluidDirection::Down, binfo)
+                && binfo.can_accept_fluid(new_below)
+            {
                 push_write(&mut out, bpos, FluidTargetAction::SetFluid(new_below));
                 if source_neighbour_count(world, kind, pos, ov) >= 3 {
                     spread_sides(world, &mut out);
@@ -598,6 +645,13 @@ fn bfs_slope_matches_recursive_horizon_reference() {
         seed
     };
     let mut grid = TestWorld::new(SOLID);
+    let directional_masks = [
+        FluidDirection::Down.bit(),
+        FluidDirection::Up.bit(),
+        FluidDirection::Down.bit() | FluidDirection::North.bit(),
+        FluidDirection::East.bit(),
+        FluidDirection::West.bit() | FluidDirection::South.bit(),
+    ];
     for (mode, fast_lava) in [(0_u32, false), (1, false), (2, true)] {
         let (src, flow_fn): (FluidBlockInfo, fn(u8) -> FluidBlockInfo) = if mode == 0 {
             (WATER_SOURCE, flowing_water)
@@ -607,32 +661,54 @@ fn bfs_slope_matches_recursive_horizon_reference() {
         let other_src = if mode == 0 { LAVA_SOURCE } else { WATER_SOURCE };
         for case in 0..300_u32 {
             grid.cells.clear();
-            let origin_roll = next_u64() % 10;
+            let origin_roll = next_u64() % 12;
             let origin = match origin_roll {
                 0..=3 => src,
                 4..=8 => flow_fn((1 + (next_u64() % 7)) as u8),
+                9..=10 if mode == 0 => waterlogged_source(
+                    directional_masks[(next_u64() as usize) % directional_masks.len()],
+                    false,
+                ),
                 _ => AIR,
             };
             let hole_bias = (case % 4) as u64;
             for x in -5..=5 {
                 for z in -5..=5 {
-                    let floor_roll = next_u64() % 13;
+                    let floor_roll = next_u64() % 15;
                     let floor = if floor_roll < hole_bias {
                         AIR
                     } else if floor_roll == 11 {
                         src
                     } else if floor_roll == 12 {
                         other_src
+                    } else if floor_roll == 13 {
+                        dry_waterloggable(
+                            directional_masks[(next_u64() as usize) % directional_masks.len()],
+                            false,
+                        )
+                    } else if floor_roll == 14 {
+                        waterlogged_source(
+                            directional_masks[(next_u64() as usize) % directional_masks.len()],
+                            false,
+                        )
                     } else {
                         SOLID
                     };
                     grid.set([x, 0, z], floor);
-                    let mid = match next_u64() % 17 {
+                    let mid = match next_u64() % 21 {
                         0..=7 => AIR,
                         8..=9 => SOLID,
                         10 => DOOR,
                         11 => src,
                         12 => other_src,
+                        13..=14 => dry_waterloggable(
+                            directional_masks[(next_u64() as usize) % directional_masks.len()],
+                            false,
+                        ),
+                        15..=16 => waterlogged_source(
+                            directional_masks[(next_u64() as usize) % directional_masks.len()],
+                            false,
+                        ),
                         _ => flow_fn((1 + (next_u64() % 7)) as u8),
                     };
                     grid.set([x, 1, z], mid);
@@ -649,5 +725,194 @@ fn bfs_slope_matches_recursive_horizon_reference() {
             let expected = ref_tick_fluid_cell(&mut grid, [0, 1, 0], fast_lava);
             assert_eq!(actual, expected, "mismatch mode={mode} case={case}");
         }
+    }
+}
+
+#[test]
+fn directional_occlusion_controls_outflow_and_infinite_source_formation() {
+    let bottom_slab_wl = waterlogged_source(FluidDirection::Down.bit(), false);
+    let stair_wl = waterlogged_source(
+        FluidDirection::Down.bit() | FluidDirection::North.bit(),
+        false,
+    );
+    let trapdoor_east_wl = waterlogged_source(FluidDirection::East.bit(), false);
+
+    let mut slab_world = TestWorld::new(AIR);
+    slab_world.set([0, 5, 0], bottom_slab_wl);
+    let slab_out = tick_fluid_cell(&mut slab_world, [0, 5, 0], false);
+    assert_eq!(slab_out.self_write, None);
+    let slab_targets: Vec<[i32; 3]> = slab_out.spread_writes().iter().map(|w| w.pos).collect();
+    assert!(!slab_targets.contains(&[0, 4, 0]));
+    assert_eq!(slab_targets.len(), 4);
+
+    let mut stair_world = TestWorld::new(AIR);
+    stair_world.floor(-2, 2, -2, 2, 0);
+    stair_world.set([0, 1, 0], stair_wl);
+    let stair_out = tick_fluid_cell(&mut stair_world, [0, 1, 0], false);
+    let stair_targets: Vec<[i32; 3]> = stair_out.spread_writes().iter().map(|w| w.pos).collect();
+    assert!(!stair_targets.contains(&[0, 1, -1]));
+    assert_eq!(stair_targets.len(), 3);
+    assert!(stair_targets.contains(&[0, 1, 1]));
+    assert!(stair_targets.contains(&[-1, 1, 0]));
+    assert!(stair_targets.contains(&[1, 1, 0]));
+
+    let mut trap_floor = TestWorld::new(AIR);
+    trap_floor.floor(-2, 2, -2, 2, 0);
+    trap_floor.set([0, 1, 0], trapdoor_east_wl);
+    let trap_out = tick_fluid_cell(&mut trap_floor, [0, 1, 0], false);
+    let trap_targets: Vec<[i32; 3]> = trap_out.spread_writes().iter().map(|w| w.pos).collect();
+    assert!(!trap_targets.contains(&[1, 1, 0]));
+    assert_eq!(trap_targets.len(), 3);
+
+    let mut open_inf = TestWorld::new(AIR);
+    open_inf.floor(-2, 2, -2, 2, 0);
+    open_inf.set(
+        [-1, 1, 0],
+        waterlogged_source(FluidDirection::West.bit(), false),
+    );
+    open_inf.set(
+        [1, 1, 0],
+        waterlogged_source(FluidDirection::East.bit(), false),
+    );
+    open_inf.set([0, 1, 0], flowing_water(7));
+    assert_eq!(
+        tick_fluid_cell(&mut open_inf, [0, 1, 0], false).self_write,
+        Some(FluidState::Source(FluidKind::Water))
+    );
+
+    let mut blocked_inf = TestWorld::new(AIR);
+    blocked_inf.floor(-2, 2, -2, 2, 0);
+    blocked_inf.set(
+        [-1, 1, 0],
+        waterlogged_source(FluidDirection::East.bit(), false),
+    );
+    blocked_inf.set(
+        [1, 1, 0],
+        waterlogged_source(FluidDirection::East.bit(), false),
+    );
+    blocked_inf.set([0, 1, 0], flowing_water(7));
+    assert_eq!(
+        tick_fluid_cell(&mut blocked_inf, [0, 1, 0], false).self_write,
+        None
+    );
+}
+
+#[test]
+fn dry_waterloggable_rejects_flowing_but_accepts_infinite_source() {
+    let dry_slab = dry_waterloggable(FluidDirection::Down.bit(), false);
+
+    let mut side = TestWorld::new(SOLID);
+    side.set([0, 1, 0], WATER_SOURCE);
+    side.set([1, 1, 0], dry_slab);
+    assert!(
+        tick_fluid_cell(&mut side, [0, 1, 0], false)
+            .spread_writes()
+            .is_empty()
+    );
+
+    let mut falling = TestWorld::new(AIR);
+    falling.set([0, 3, 0], WATER_SOURCE);
+    falling.set([0, 2, 0], flowing_water(7));
+    falling.set([0, 1, 0], dry_slab);
+    let fall_out = tick_fluid_cell(&mut falling, [0, 2, 0], false);
+    assert!(fall_out.spread_writes().iter().all(|w| w.pos != [0, 1, 0]));
+    assert_eq!(fall_out.spread_writes().len(), 4);
+
+    let mut inf_side = TestWorld::new(SOLID);
+    inf_side.set([-1, 1, 0], WATER_SOURCE);
+    inf_side.set([1, 1, 0], WATER_SOURCE);
+    inf_side.set([0, 1, 0], dry_slab);
+    let inf_out = tick_fluid_cell(&mut inf_side, [-1, 1, 0], false);
+    assert_eq!(
+        inf_out.spread_writes(),
+        &[FluidTargetWrite {
+            pos: [0, 1, 0],
+            action: FluidTargetAction::SetFluid(FluidState::Source(FluidKind::Water)),
+        }]
+    );
+
+    let mut inf_down = TestWorld::new(SOLID);
+    inf_down.set([0, 2, 0], WATER_SOURCE);
+    inf_down.set([-1, 1, 0], WATER_SOURCE);
+    inf_down.set([1, 1, 0], WATER_SOURCE);
+    inf_down.set([0, 1, 0], dry_slab);
+    let down_out = tick_fluid_cell(&mut inf_down, [0, 2, 0], false);
+    assert_eq!(
+        down_out.spread_writes(),
+        &[FluidTargetWrite {
+            pos: [0, 1, 0],
+            action: FluidTargetAction::SetFluid(FluidState::Source(FluidKind::Water)),
+        }]
+    );
+}
+
+#[test]
+fn waterlogged_source_is_never_overwritten_and_counts_as_source_neighbor() {
+    let wl = waterlogged_source(FluidDirection::Down.bit(), false);
+
+    let mut solo = TestWorld::new(SOLID);
+    solo.set([0, 1, 0], wl);
+    let solo_out = tick_fluid_cell(&mut solo, [0, 1, 0], false);
+    assert_eq!(solo_out.self_write, None);
+    assert!(!solo_out.requeue_self);
+    assert!(solo_out.spread_writes().is_empty());
+
+    let mut adjacent = TestWorld::new(SOLID);
+    adjacent.set([0, 1, 0], flowing_water(7));
+    adjacent.set([1, 1, 0], wl);
+    let adj_out = tick_fluid_cell(&mut adjacent, [0, 1, 0], false);
+    assert!(adj_out.spread_writes().iter().all(|w| w.pos != [1, 1, 0]));
+
+    let mut pair = TestWorld::new(SOLID);
+    pair.set([-1, 1, 0], wl);
+    pair.set([1, 1, 0], wl);
+    pair.set([0, 1, 0], AIR);
+    let pair_out = tick_fluid_cell(&mut pair, [-1, 1, 0], false);
+    assert_eq!(
+        pair_out.spread_writes(),
+        &[FluidTargetWrite {
+            pos: [0, 1, 0],
+            action: FluidTargetAction::SetFluid(FluidState::Source(FluidKind::Water)),
+        }]
+    );
+}
+
+#[test]
+fn lava_never_waterlogs_containers_and_never_solidifies_waterlogged_containers() {
+    let dry_slab = dry_waterloggable(FluidDirection::Down.bit(), false);
+    let wet_fence = waterlogged_source(OCCLUDES_NONE, false);
+    let wet_slab = waterlogged_source(FluidDirection::Down.bit(), false);
+
+    let mut side_dry = TestWorld::new(SOLID);
+    side_dry.set([-1, 1, 0], LAVA_SOURCE);
+    side_dry.set([1, 1, 0], LAVA_SOURCE);
+    side_dry.set([0, 1, 0], dry_slab);
+    assert!(
+        tick_fluid_cell(&mut side_dry, [-1, 1, 0], true)
+            .spread_writes()
+            .is_empty()
+    );
+    let mut cfg = FluidConfig::LAVA_FAST;
+    cfg.converts_to_source = true;
+    assert!(
+        tick_fluid_cell_with_config(&mut side_dry, [-1, 1, 0], cfg)
+            .spread_writes()
+            .is_empty(),
+        "even if lava source conversion were enabled, lava must never waterlog a dry container"
+    );
+
+    for container in [wet_fence, wet_slab, dry_slab] {
+        let mut above = TestWorld::new(AIR);
+        above.floor(-2, 2, -2, 2, 0);
+        above.set([0, 1, 0], container);
+        above.set([0, 2, 0], LAVA_SOURCE);
+        let out = tick_fluid_cell(&mut above, [0, 2, 0], false);
+        assert!(
+            out.spread_writes()
+                .iter()
+                .all(|w| w.pos != [0, 1, 0] && w.action != FluidTargetAction::SolidifyStone),
+            "lava above container must neither solidify it into stone nor enter it"
+        );
+        assert_eq!(out.spread_writes().len(), 4);
     }
 }

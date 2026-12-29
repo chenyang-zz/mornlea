@@ -132,7 +132,12 @@ pub(super) fn mining_writes_checked(
             view.observation(dimension, pos)
                 .ok_or(MiningResolveFailure::Refused(RejectReason::ChunkNotReady))?
         };
-        writes.push(mining_write(observed, AIR)?);
+        let replacement = if state_of(observed.block).is_some_and(BlockState::is_waterlogged) {
+            WATER_SOURCE
+        } else {
+            AIR
+        };
+        writes.push(mining_write(observed, replacement)?);
     }
     Ok((writes, anchor))
 }

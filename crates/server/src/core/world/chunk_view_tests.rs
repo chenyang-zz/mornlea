@@ -125,3 +125,73 @@ fn untouched_sections_preserve_original_compact_layout() {
     assert_eq!(saved.chunk.sections[0].packed.len(), 1024);
     assert_eq!(section_block(&saved.chunk.sections[0], 0), 32767);
 }
+#[test]
+fn section_has_fluid_tracks_pure_water_waterlogged_and_lava_blocks_incrementally() {
+    use domain::blocks::{BlockId, BlockState, LAVA_FALLING, LAVA_SOURCE, SlabType, WATER_SOURCE};
+    let wet_slab = BlockState::slab(BlockId::OakSlab, SlabType::Bottom)
+        .unwrap()
+        .with_waterlogged(true)
+        .unwrap()
+        .id();
+    let dry_slab = BlockState::slab(BlockId::OakSlab, SlabType::Bottom)
+        .unwrap()
+        .id();
+    let mut chunk = ready();
+    assert!(!chunk.section_has_fluid(0));
+    assert!(!chunk.section_has_fluid(24));
+
+    chunk.set_block(position(0), wet_slab);
+    assert!(chunk.section_has_fluid(0));
+    assert!(!chunk.section_has_fluid(1));
+
+    chunk.set_block(position(1), WATER_SOURCE);
+    assert!(chunk.section_has_fluid(0));
+
+    chunk.set_block(position(1), dry_slab);
+    assert!(chunk.section_has_fluid(0));
+
+    chunk.set_block(position(0), dry_slab);
+    assert!(!chunk.section_has_fluid(0));
+
+    chunk.set_block(position(2), LAVA_SOURCE);
+    assert!(chunk.section_has_fluid(0));
+    chunk.set_block(position(2), LAVA_FALLING);
+    assert!(chunk.section_has_fluid(0));
+    chunk.set_block(position(2), dry_slab);
+    assert!(!chunk.section_has_fluid(0));
+
+    for uniform_fluid in [wet_slab, LAVA_SOURCE, LAVA_FALLING] {
+        let single_fluid = ReadyChunk::try_new(
+            ChunkKey {
+                dimension: Dimension::OVERWORLD,
+                pos: ChunkPos::new(0, 0),
+            },
+            1,
+            1,
+            Chunk {
+                sections: std::iter::once(ContainerSnapshot {
+                    kind: StorageKind::Single,
+                    bits: 0,
+                    single: uniform_fluid,
+                    palette: Vec::new(),
+                    packed: Vec::new(),
+                })
+                .chain((1..24).map(|_| ContainerSnapshot {
+                    kind: StorageKind::Single,
+                    bits: 0,
+                    single: 0,
+                    palette: Vec::new(),
+                    packed: Vec::new(),
+                }))
+                .collect(),
+                biomes: storage::uniform_biome_sections(0),
+                drops: vec![Default::default(); 32],
+                furnaces: vec![Default::default(); 32],
+                chests: vec![Default::default(); 16],
+            },
+        )
+        .unwrap();
+        assert!(single_fluid.section_has_fluid(0));
+        assert!(!single_fluid.section_has_fluid(1));
+    }
+}

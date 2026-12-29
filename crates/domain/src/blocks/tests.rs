@@ -2,7 +2,7 @@ use std::collections::HashSet;
 
 use super::*;
 
-const ALL_KEYS: [PropertyKey; 24] = [
+const ALL_KEYS: [PropertyKey; 25] = [
     PropertyKey::Axis,
     PropertyKey::Facing,
     PropertyKey::Lit,
@@ -27,6 +27,7 @@ const ALL_KEYS: [PropertyKey; 24] = [
     PropertyKey::West,
     PropertyKey::InWall,
     PropertyKey::Up,
+    PropertyKey::Waterlogged,
 ];
 
 #[test]
@@ -175,8 +176,11 @@ fn pinned_legacy_ids_zero_through_104_preserve_exact_semantics() {
 
 #[test]
 fn extended_state_table_is_bijective_and_in_deterministic_order() {
-    assert_eq!(BLOCK_ID_MAX, 633);
-    assert_eq!(all_states().len(), 633);
+    assert_eq!(WATERLOGGED_FIRST, 619);
+    assert_eq!(WATERLOGGED_END, 1015);
+    assert_eq!(LAVA_FALLING, 1015);
+    assert_eq!(BLOCK_ID_MAX, 1029);
+    assert_eq!(all_states().len(), 1029);
     assert_eq!(state_of(105), Some(BlockState::oak_log(Axis::X)));
     assert_eq!(state_of(106), Some(BlockState::oak_log(Axis::Z)));
     assert_eq!(
@@ -806,4 +810,331 @@ fn architectural_state_ids_and_property_roundtrip() {
     for side in WallSide::ALL {
         assert_eq!(WallSide::from_name(side.name()), Some(side));
     }
+}
+
+#[test]
+fn waterloggable_partition_and_appended_state_layout() {
+    let expected = [
+        BlockId::Chest,
+        BlockId::Leaves,
+        BlockId::BirchLeaves,
+        BlockId::SpruceLeaves,
+        BlockId::JungleLeaves,
+        BlockId::AcaciaLeaves,
+        BlockId::OakStairs,
+        BlockId::CobblestoneStairs,
+        BlockId::OakSlab,
+        BlockId::CobblestoneSlab,
+        BlockId::OakFence,
+        BlockId::OakTrapdoor,
+        BlockId::Ladder,
+        BlockId::CobblestoneWall,
+        BlockId::GlassPane,
+        BlockId::IronBars,
+    ];
+    let actual: Vec<BlockId> = BlockId::ALL
+        .into_iter()
+        .filter(|block| block.is_waterloggable())
+        .collect();
+    assert_eq!(actual.len(), 16);
+    assert_eq!(
+        actual.iter().copied().collect::<HashSet<_>>(),
+        expected.into_iter().collect::<HashSet<_>>()
+    );
+    for non_waterloggable in [
+        BlockId::OakFenceGate,
+        BlockId::WhiteCarpet,
+        BlockId::Door,
+        BlockId::Bed,
+        BlockId::Torch,
+        BlockId::Water,
+        BlockId::Lava,
+        BlockId::Obsidian,
+        BlockId::Basalt,
+        BlockId::SoulSoil,
+        BlockId::BlueIce,
+        BlockId::Fire,
+        BlockId::Stone,
+    ] {
+        assert!(!non_waterloggable.is_waterloggable());
+        let dry = non_waterloggable.default_state();
+        assert_eq!(dry.waterlogged(), None);
+        assert!(!dry.is_waterlogged());
+        assert!(!dry.can_waterlog());
+        assert_eq!(dry.with_waterlogged(true), None);
+        assert_eq!(dry.with_waterlogged(false), None);
+        assert_eq!(dry.get(PropertyKey::Waterlogged), None);
+        assert_eq!(
+            dry.with(PropertyKey::Waterlogged, PropertyValue::Bool(true)),
+            None
+        );
+    }
+
+    assert_eq!(PropertyKey::Waterlogged.name(), "waterlogged");
+    for id in 0..WATERLOGGED_FIRST {
+        let state = state_of(id).expect("dry state");
+        assert!(!state.is_waterlogged(), "dry id {id} must stay dry");
+    }
+    for id in WATERLOGGED_FIRST..WATERLOGGED_END {
+        let state = state_of(id).expect("waterlogged state");
+        assert!(state.is_waterlogged(), "id {id} must be waterlogged");
+        assert!(state.block().is_waterloggable());
+        let dry = state.with_waterlogged(false).expect("drain waterlogged");
+        assert!(dry.id() < WATERLOGGED_FIRST);
+        assert_eq!(dry.with_waterlogged(true), Some(state));
+        assert_eq!(dry.with_waterlogged(true).unwrap().id(), id);
+    }
+    for id in WATERLOGGED_END..BLOCK_ID_MAX {
+        let state = state_of(id).expect("post-waterlogged dry state");
+        assert!(!state.is_waterlogged(), "id {id} must stay dry");
+    }
+
+    let base_anchors = [
+        (
+            waterlog::CHEST_WATERLOGGED_BASE,
+            BlockState::chest(HorizontalFacing::South, ChestType::Single)
+                .with_waterlogged(true)
+                .unwrap(),
+        ),
+        (
+            waterlog::LEAVES_WATERLOGGED_BASE,
+            BlockState::wood_leaves(WoodSpecies::Oak, 1, false)
+                .unwrap()
+                .with_waterlogged(true)
+                .unwrap(),
+        ),
+        (
+            waterlog::LEAVES_WATERLOGGED_BASE + 14,
+            BlockState::wood_leaves(WoodSpecies::Birch, 1, false)
+                .unwrap()
+                .with_waterlogged(true)
+                .unwrap(),
+        ),
+        (
+            waterlog::LEAVES_WATERLOGGED_BASE + 28,
+            BlockState::wood_leaves(WoodSpecies::Spruce, 1, false)
+                .unwrap()
+                .with_waterlogged(true)
+                .unwrap(),
+        ),
+        (
+            waterlog::LEAVES_WATERLOGGED_BASE + 42,
+            BlockState::wood_leaves(WoodSpecies::Jungle, 1, false)
+                .unwrap()
+                .with_waterlogged(true)
+                .unwrap(),
+        ),
+        (
+            waterlog::LEAVES_WATERLOGGED_BASE + 56,
+            BlockState::wood_leaves(WoodSpecies::Acacia, 1, false)
+                .unwrap()
+                .with_waterlogged(true)
+                .unwrap(),
+        ),
+        (
+            waterlog::OAK_STAIRS_WATERLOGGED_BASE,
+            BlockState::default_of(BlockId::OakStairs)
+                .with_waterlogged(true)
+                .unwrap(),
+        ),
+        (
+            waterlog::COBBLESTONE_STAIRS_WATERLOGGED_BASE,
+            BlockState::default_of(BlockId::CobblestoneStairs)
+                .with_waterlogged(true)
+                .unwrap(),
+        ),
+        (
+            waterlog::OAK_SLAB_WATERLOGGED_BASE,
+            BlockState::slab(BlockId::OakSlab, SlabType::Bottom)
+                .unwrap()
+                .with_waterlogged(true)
+                .unwrap(),
+        ),
+        (
+            waterlog::OAK_SLAB_WATERLOGGED_BASE + 1,
+            BlockState::slab(BlockId::OakSlab, SlabType::Top)
+                .unwrap()
+                .with_waterlogged(true)
+                .unwrap(),
+        ),
+        (
+            waterlog::COBBLESTONE_SLAB_WATERLOGGED_BASE,
+            BlockState::slab(BlockId::CobblestoneSlab, SlabType::Bottom)
+                .unwrap()
+                .with_waterlogged(true)
+                .unwrap(),
+        ),
+        (
+            waterlog::OAK_FENCE_WATERLOGGED_BASE,
+            BlockState::fence(Connect4::NONE)
+                .with_waterlogged(true)
+                .unwrap(),
+        ),
+        (
+            waterlog::OAK_TRAPDOOR_WATERLOGGED_BASE,
+            BlockState::default_of(BlockId::OakTrapdoor)
+                .with_waterlogged(true)
+                .unwrap(),
+        ),
+        (
+            waterlog::LADDER_WATERLOGGED_BASE,
+            BlockState::ladder(HorizontalFacing::North)
+                .with_waterlogged(true)
+                .unwrap(),
+        ),
+        (
+            waterlog::COBBLESTONE_WALL_WATERLOGGED_BASE,
+            BlockState::default_of(BlockId::CobblestoneWall)
+                .with_waterlogged(true)
+                .unwrap(),
+        ),
+        (
+            waterlog::GLASS_PANE_WATERLOGGED_BASE,
+            BlockState::glass_pane(Connect4::NONE)
+                .with_waterlogged(true)
+                .unwrap(),
+        ),
+        (
+            waterlog::IRON_BARS_WATERLOGGED_BASE,
+            BlockState::iron_bars(Connect4::NONE)
+                .with_waterlogged(true)
+                .unwrap(),
+        ),
+    ];
+    for (id, state) in base_anchors {
+        assert_eq!(state_of(id), Some(state));
+        assert_eq!(state.id(), id);
+    }
+}
+
+#[test]
+fn double_slab_rejects_waterlogging_and_mutators_preserve_waterlogged() {
+    for block in [BlockId::OakSlab, BlockId::CobblestoneSlab] {
+        let double = BlockState::slab(block, SlabType::Double).unwrap();
+        assert_eq!(double.waterlogged(), Some(false));
+        assert!(!double.is_waterlogged());
+        assert!(!double.can_waterlog());
+        assert_eq!(double.with_waterlogged(true), None);
+        assert_eq!(double.with_waterlogged(false), Some(double));
+        assert_eq!(
+            double.get(PropertyKey::Waterlogged),
+            Some(PropertyValue::Bool(false))
+        );
+        assert_eq!(
+            double.with(PropertyKey::Waterlogged, PropertyValue::Bool(false)),
+            Some(double)
+        );
+        assert_eq!(
+            double.with(PropertyKey::Waterlogged, PropertyValue::Bool(true)),
+            None
+        );
+
+        let wet_bottom = BlockState::slab(block, SlabType::Bottom)
+            .unwrap()
+            .with_waterlogged(true)
+            .unwrap();
+        assert!(wet_bottom.can_waterlog());
+        let wet_top = wet_bottom.with_slab_type(SlabType::Top).unwrap();
+        assert!(wet_top.is_waterlogged());
+        let merged = wet_bottom.with_slab_type(SlabType::Double).unwrap();
+        assert_eq!(merged, double);
+        assert!(!merged.is_waterlogged());
+    }
+
+    let wet_chest = BlockState::chest(HorizontalFacing::North, ChestType::Single)
+        .with_waterlogged(true)
+        .unwrap();
+    assert!(
+        wet_chest
+            .with_facing(HorizontalFacing::East)
+            .unwrap()
+            .is_waterlogged()
+    );
+    assert!(
+        wet_chest
+            .with_chest_type(ChestType::Left)
+            .unwrap()
+            .is_waterlogged()
+    );
+
+    for species in WoodSpecies::ALL {
+        let wet_leaves = BlockState::wood_leaves(species, 2, false)
+            .unwrap()
+            .with_waterlogged(true)
+            .unwrap();
+        assert!(wet_leaves.with_leaf_distance(6).unwrap().is_waterlogged());
+        assert_eq!(wet_leaves.with_leaf_distance(0), None);
+        assert!(wet_leaves.with_persistent(true).unwrap().is_waterlogged());
+    }
+
+    let wet_stairs = BlockState::default_of(BlockId::OakStairs)
+        .with_waterlogged(true)
+        .unwrap();
+    assert!(
+        wet_stairs
+            .with_facing(HorizontalFacing::South)
+            .unwrap()
+            .is_waterlogged()
+    );
+    assert!(
+        wet_stairs
+            .with_vertical_half(VerticalHalf::Top)
+            .unwrap()
+            .is_waterlogged()
+    );
+    assert!(
+        wet_stairs
+            .with_stair_shape(StairShape::InnerRight)
+            .unwrap()
+            .is_waterlogged()
+    );
+
+    for connect4_block in [BlockId::OakFence, BlockId::GlassPane, BlockId::IronBars] {
+        let wet = BlockState::default_of(connect4_block)
+            .with_waterlogged(true)
+            .unwrap();
+        assert!(
+            wet.with_direction_connected(HorizontalFacing::North, true)
+                .unwrap()
+                .is_waterlogged()
+        );
+    }
+
+    let wet_trapdoor = BlockState::default_of(BlockId::OakTrapdoor)
+        .with_waterlogged(true)
+        .unwrap();
+    assert!(
+        wet_trapdoor
+            .with_facing(HorizontalFacing::West)
+            .unwrap()
+            .is_waterlogged()
+    );
+    assert!(
+        wet_trapdoor
+            .with_vertical_half(VerticalHalf::Top)
+            .unwrap()
+            .is_waterlogged()
+    );
+    assert!(wet_trapdoor.with_open(true).unwrap().is_waterlogged());
+
+    let wet_ladder = BlockState::ladder(HorizontalFacing::North)
+        .with_waterlogged(true)
+        .unwrap();
+    assert!(
+        wet_ladder
+            .with_facing(HorizontalFacing::South)
+            .unwrap()
+            .is_waterlogged()
+    );
+
+    let wet_wall = BlockState::default_of(BlockId::CobblestoneWall)
+        .with_waterlogged(true)
+        .unwrap();
+    assert!(wet_wall.with_wall_up(false).unwrap().is_waterlogged());
+    assert!(
+        wet_wall
+            .with_wall_side(HorizontalFacing::East, WallSide::Tall)
+            .unwrap()
+            .is_waterlogged()
+    );
 }

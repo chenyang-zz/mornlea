@@ -1,9 +1,10 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use domain::blocks::{
-    AIR, Axis, BASALT, BLUE_ICE, BlockState, CACTUS, COBBLESTONE, FIRE, HorizontalFacing,
+    AIR, Axis, BASALT, BLUE_ICE, BlockId, BlockState, CACTUS, COBBLESTONE, FIRE, HorizontalFacing,
     LAVA_FALLING, LAVA_LEVEL_7, LAVA_SOURCE, OAK_FENCE, OAK_LOG, OAK_PLANKS, OBSIDIAN, SAND,
-    SOUL_SOIL, STONE, WATER_FALLING, WATER_SOURCE, WHITE_WOOL, state_of,
+    SOUL_SOIL, STONE, SlabType, StairShape, VerticalHalf, WATER_FALLING, WATER_SOURCE, WHITE_WOOL,
+    state_of,
 };
 use domain::items::{
     ITEM_BASALT, ITEM_BLUE_ICE, ITEM_EMPTY_BUCKET, ITEM_IRON_PICKAXE, ITEM_LAVA_BUCKET,
@@ -1259,5 +1260,268 @@ fn replacing_pending_water_with_lava_resets_deadline_to_lava_delay() {
     assert_eq!(
         ctx.read().block(dim, side),
         Some(BlockState::lava(2).unwrap().id())
+    );
+}
+
+#[test]
+fn lava_bucket_never_waterlogs_dry_containers_and_places_or_rejects_adjacent() {
+    let dim = Dimension::OVERWORLD;
+    let look_east = LookAngles::try_new(-std::f32::consts::FRAC_PI_2, 0.0).unwrap();
+    let dry_top_slab = BlockState::slab(BlockId::OakSlab, SlabType::Top)
+        .unwrap()
+        .id();
+    let dry_bottom_slab = BlockState::slab(BlockId::OakSlab, SlabType::Bottom)
+        .unwrap()
+        .id();
+    let dry_stair = BlockState::stairs(
+        BlockId::OakStairs,
+        HorizontalFacing::West,
+        VerticalHalf::Bottom,
+        StairShape::Straight,
+    )
+    .unwrap()
+    .id();
+    let hit_pos = BlockPos::new(3, 65, 0);
+    let adj_pos = BlockPos::new(2, 65, 0);
+
+    for target_container in [dry_top_slab, dry_stair] {
+        let mut live = authority();
+        let session = admit_active_player(&mut live, 21, [0.5, 64.0, 0.5], look_east);
+        let actor = ActorKey::Player(session);
+        {
+            let mut ctx = TickContext::restage_full(&mut live);
+            let mut cells = Vec::new();
+            build_floor(0, 5, 0, 5, 63, &mut cells);
+            cells.push((hit_pos, target_container));
+            preload_cells(&mut ctx, dim, &cells);
+            let mut inv = InventoryRecord::empty();
+            inv.slots[0] = ItemStack {
+                item: ITEM_LAVA_BUCKET,
+                count: 1,
+                durability: 0,
+            };
+            ctx.preload_inventory(actor, inv);
+            let residents = ctx.resident_snapshot();
+            drop(ctx);
+            live.commit_residents(residents);
+        }
+        live.submit(
+            session,
+            PlayIntent::Sequenced {
+                sequence: 1,
+                command: Command::PlaceWater(look_east),
+            },
+        )
+        .unwrap();
+        let pub_tick = live.advance_tick_full().unwrap();
+        assert!(
+            pub_tick
+                .events
+                .iter()
+                .any(|e| matches!(e.event(), Event::PlaceBlockSucceeded(_))),
+            "lava bucket should place into adjacent air when aimed at {target_container}"
+        );
+        let view = live.settled_read().unwrap();
+        assert_eq!(view.block(dim, hit_pos), Some(target_container));
+        assert_eq!(view.block(dim, adj_pos), Some(LAVA_SOURCE));
+        assert_eq!(
+            view.inventory(actor).unwrap().slots[0].item,
+            ITEM_EMPTY_BUCKET
+        );
+    }
+
+    for blocked_adj in [dry_bottom_slab, WATER_SOURCE] {
+        let mut live = authority();
+        let session = admit_active_player(&mut live, 22, [0.5, 64.0, 0.5], look_east);
+        let actor = ActorKey::Player(session);
+        {
+            let mut ctx = TickContext::restage_full(&mut live);
+            let mut cells = Vec::new();
+            build_floor(0, 5, 0, 5, 63, &mut cells);
+            cells.extend([(hit_pos, dry_top_slab), (adj_pos, blocked_adj)]);
+            preload_cells(&mut ctx, dim, &cells);
+            let mut inv = InventoryRecord::empty();
+            inv.slots[0] = ItemStack {
+                item: ITEM_LAVA_BUCKET,
+                count: 1,
+                durability: 0,
+            };
+            ctx.preload_inventory(actor, inv);
+            let residents = ctx.resident_snapshot();
+            drop(ctx);
+            live.commit_residents(residents);
+        }
+        live.submit(
+            session,
+            PlayIntent::Sequenced {
+                sequence: 1,
+                command: Command::PlaceWater(look_east),
+            },
+        )
+        .unwrap();
+        let pub_tick = live.advance_tick_full().unwrap();
+        assert!(
+            pub_tick.events.iter().any(|e| matches!(
+                e.event(),
+                Event::CommandRejected(rejected) if rejected.reason() == RejectReason::Occupied
+            )),
+            "lava bucket must reject Occupied when adjacent cell holds {blocked_adj}"
+        );
+        let view = live.settled_read().unwrap();
+        assert_eq!(view.block(dim, hit_pos), Some(dry_top_slab));
+        assert_eq!(view.block(dim, adj_pos), Some(blocked_adj));
+        assert_eq!(
+            view.inventory(actor).unwrap().slots[0].item,
+            ITEM_LAVA_BUCKET
+        );
+    }
+}
+
+#[test]
+fn waterlogged_containers_harden_adjacent_lava_without_turning_to_stone_under_lava() {
+    let dim = Dimension::OVERWORLD;
+    let wet_stair = BlockState::stairs(
+        BlockId::OakStairs,
+        HorizontalFacing::North,
+        VerticalHalf::Bottom,
+        StairShape::Straight,
+    )
+    .unwrap()
+    .with_waterlogged(true)
+    .unwrap()
+    .id();
+    let wet_slab = BlockState::slab(BlockId::OakSlab, SlabType::Bottom)
+        .unwrap()
+        .with_waterlogged(true)
+        .unwrap()
+        .id();
+    let dry_slab = BlockState::slab(BlockId::OakSlab, SlabType::Bottom)
+        .unwrap()
+        .id();
+
+    let mut auth = authority();
+    let mut ctx = TickContext::harness(&mut auth, TickBudget::full());
+    ctx.stage(RuleEffect::Environment(env_with(0, 0, 0)))
+        .unwrap();
+    let mut cells = Vec::new();
+    build_floor(0, 15, 0, 15, 9, &mut cells);
+    let src_lava = BlockPos::new(2, 10, 2);
+    let flow_lava = BlockPos::new(6, 10, 2);
+    let top_lava = BlockPos::new(10, 11, 2);
+    let under_wet_stair = BlockPos::new(10, 10, 2);
+    let spread_lava = BlockPos::new(10, 10, 8);
+    let side_dry_slab = BlockPos::new(11, 10, 8);
+    cells.extend([
+        (top_lava, LAVA_SOURCE),
+        (under_wet_stair, wet_stair),
+        (BlockPos::new(9, 11, 2), STONE),
+        (BlockPos::new(11, 11, 2), STONE),
+        (BlockPos::new(10, 11, 1), STONE),
+        (BlockPos::new(10, 11, 3), STONE),
+        (spread_lava, LAVA_SOURCE),
+        (side_dry_slab, dry_slab),
+        (BlockPos::new(9, 10, 8), STONE),
+        (BlockPos::new(10, 10, 7), STONE),
+        (BlockPos::new(10, 10, 9), STONE),
+    ]);
+    preload_cells(&mut ctx, dim, &cells);
+
+    set_block(&mut ctx, dim, src_lava, LAVA_SOURCE);
+    set_block(&mut ctx, dim, BlockPos::new(3, 10, 2), wet_stair);
+    set_block(&mut ctx, dim, flow_lava, BlockState::lava(2).unwrap().id());
+    set_block(&mut ctx, dim, BlockPos::new(7, 10, 2), wet_slab);
+    assert_eq!(fluids::settle_changed_reactions(&mut ctx, None).unwrap(), 2);
+    assert_eq!(ctx.read().block(dim, src_lava), Some(OBSIDIAN));
+    assert_eq!(
+        ctx.read().block(dim, BlockPos::new(3, 10, 2)),
+        Some(wet_stair)
+    );
+    assert_eq!(ctx.read().block(dim, flow_lava), Some(COBBLESTONE));
+    assert_eq!(
+        ctx.read().block(dim, BlockPos::new(7, 10, 2)),
+        Some(wet_slab)
+    );
+
+    let mut schedule = FluidSchedule::new();
+    schedule.enqueue_fluid(chunk_key(dim, top_lava), top_lava, 30);
+    schedule.enqueue_fluid(chunk_key(dim, spread_lava), spread_lava, 30);
+    fluids::update(&mut schedule, &mut ctx, 30, 5).unwrap();
+    assert_eq!(
+        ctx.read().block(dim, under_wet_stair),
+        Some(wet_stair),
+        "lava flowing downward onto a waterlogged stair must not turn it into stone"
+    );
+    assert_eq!(ctx.read().block(dim, top_lava), Some(LAVA_SOURCE));
+    assert_eq!(
+        ctx.read().block(dim, side_dry_slab),
+        Some(dry_slab),
+        "lava must not overwrite or waterlog an adjacent dry container"
+    );
+}
+
+#[test]
+fn waterlogged_flammable_blocks_do_not_ignite_near_lava() {
+    let dim = Dimension::OVERWORLD;
+    let lava = BlockPos::new(8, 64, 8);
+    let key = chunk_key(dim, lava);
+    let dry_slab = BlockState::slab(BlockId::OakSlab, SlabType::Bottom)
+        .unwrap()
+        .id();
+    let wet_slab = BlockState::slab(BlockId::OakSlab, SlabType::Bottom)
+        .unwrap()
+        .with_waterlogged(true)
+        .unwrap()
+        .id();
+    let dry_leaves = BlockState::leaves(1, true).unwrap().id();
+    let wet_leaves = BlockState::leaves(1, true)
+        .unwrap()
+        .with_waterlogged(true)
+        .unwrap()
+        .id();
+
+    let run_ignition = |slab: u16, leaves: u16| -> bool {
+        let mut auth = authority();
+        let mut ctx = TickContext::harness(&mut auth, TickBudget::full());
+        let mut cells = Vec::new();
+        build_floor(0, 15, 0, 15, 63, &mut cells);
+        cells.push((lava, LAVA_SOURCE));
+        for dz in -1_i32..=1 {
+            for dx in -1_i32..=1 {
+                if dx == 0 && dz == 0 {
+                    continue;
+                }
+                let block = if (dx + dz).rem_euclid(2) == 0 {
+                    slab
+                } else {
+                    leaves
+                };
+                cells.push((BlockPos::new(lava.x() + dx, 64, lava.z() + dz), block));
+            }
+        }
+        preload_cells(&mut ctx, dim, &cells);
+        for tick in 1..=800u64 {
+            ctx.stage(RuleEffect::Environment(env_with(tick, 64, 0)))
+                .unwrap();
+            random_blocks::advance(&mut ctx, &[key]).unwrap();
+            for y in 65..=67 {
+                for z in 6..=10 {
+                    for x in 6..=10 {
+                        if ctx.read().block(dim, BlockPos::new(x, y, z)) == Some(FIRE) {
+                            return true;
+                        }
+                    }
+                }
+            }
+        }
+        false
+    };
+
+    assert!(
+        run_ignition(dry_slab, dry_leaves),
+        "dry oak slabs and oak leaves adjacent to lava must ignite"
+    );
+    assert!(
+        !run_ignition(wet_slab, wet_leaves),
+        "waterlogged oak slabs and oak leaves adjacent to lava must not ignite"
     );
 }

@@ -1213,3 +1213,147 @@ fn crosshair_query_detects_lava_and_water_sources_while_lava_stays_dry_for_water
         "lava must not trigger water swimming gravity"
     );
 }
+
+#[test]
+fn crosshair_target_reports_fluid_source_only_for_waterlogged_blocks() {
+    use domain::blocks::{
+        BlockId, BlockState, ChestType, Connect4, HorizontalFacing, SlabType, StairShape,
+        VerticalHalf,
+    };
+
+    let dimension = Dimension::OVERWORLD;
+    let target_pos = BlockPos::new(5, 2, 0);
+    let eye = [3.5, 2.25, 0.5];
+    let look = LookAngles::try_new(-std::f32::consts::FRAC_PI_2, 0.0).unwrap();
+
+    let waterloggable = [
+        (
+            "oak_stairs",
+            BlockState::stairs(
+                BlockId::OakStairs,
+                HorizontalFacing::West,
+                VerticalHalf::Bottom,
+                StairShape::Straight,
+            )
+            .unwrap(),
+        ),
+        (
+            "oak_slab",
+            BlockState::slab(BlockId::OakSlab, SlabType::Bottom).unwrap(),
+        ),
+        (
+            "oak_fence",
+            BlockState::fence(Connect4::from_dirs(false, false, false, false)),
+        ),
+        (
+            "chest",
+            BlockState::chest(HorizontalFacing::West, ChestType::Single),
+        ),
+    ];
+
+    for (label, dry_state) in waterloggable {
+        let wl_id = dry_state.with_waterlogged(true).unwrap().id();
+        let wl_world = world(dimension, |p| if p == target_pos { wl_id } else { 0 });
+        let wl_hit = query_crosshair_target(&wl_world, dimension, eye, look);
+        assert_eq!(
+            wl_hit.block.map(|b| (b.pos, b.block_id)),
+            Some((target_pos, wl_id)),
+            "{label} waterlogged block hit"
+        );
+        assert_eq!(
+            wl_hit.fluid_source,
+            Some(target_pos),
+            "{label} waterlogged fluid_source"
+        );
+
+        let dry_world = world(
+            dimension,
+            |p| {
+                if p == target_pos { dry_state.id() } else { 0 }
+            },
+        );
+        let dry_hit = query_crosshair_target(&dry_world, dimension, eye, look);
+        assert_eq!(
+            dry_hit.block.map(|b| (b.pos, b.block_id)),
+            Some((target_pos, dry_state.id())),
+            "{label} dry block hit"
+        );
+        assert_eq!(dry_hit.fluid_source, None, "{label} dry fluid_source");
+    }
+
+    let double_slab = BlockState::slab(BlockId::OakSlab, SlabType::Double)
+        .unwrap()
+        .id();
+    let double_world = world(dimension, |p| if p == target_pos { double_slab } else { 0 });
+    let double_hit = query_crosshair_target(&double_world, dimension, eye, look);
+    assert_eq!(
+        double_hit.block.map(|b| (b.pos, b.block_id)),
+        Some((target_pos, double_slab))
+    );
+    assert_eq!(double_hit.fluid_source, None);
+}
+
+#[test]
+fn movement_world_detects_fluid_and_immersion_in_waterlogged_only_section() {
+    use super::world::BorrowedEnvironment;
+    use domain::blocks::{BlockId, BlockState, SlabType};
+
+    let dimension = Dimension::OVERWORLD;
+    let dry_slab = BlockState::slab(BlockId::OakSlab, SlabType::Bottom)
+        .unwrap()
+        .id();
+    let wl_slab = BlockState::slab(BlockId::OakSlab, SlabType::Bottom)
+        .unwrap()
+        .with_waterlogged(true)
+        .unwrap()
+        .id();
+    let pos = BlockPos::new(1, 0, 0);
+
+    let wl_world = world(dimension, |p| if p == pos { wl_slab } else { 0 });
+    let dry_world = world(dimension, |p| if p == pos { dry_slab } else { 0 });
+
+    assert!(
+        wl_world
+            .block_cursor(dimension)
+            .section_has_fluid([0, 0], 0)
+    );
+    assert!(
+        !wl_world
+            .block_cursor(dimension)
+            .section_has_fluid([0, 0], 1)
+    );
+    assert!(
+        !dry_world
+            .block_cursor(dimension)
+            .section_has_fluid([0, 0], 0)
+    );
+    assert!(
+        BorrowedEnvironment::new(&wl_world, dimension)
+            .body_in_fluid([1.5, 0.5, 0.5], PlayerPose::Standing)
+            .unwrap()
+    );
+    assert!(
+        !BorrowedEnvironment::new(&dry_world, dimension)
+            .body_in_fluid([1.5, 0.5, 0.5], PlayerPose::Standing)
+            .unwrap()
+    );
+
+    for (test_world, expected_vy, label) in [
+        (&dry_world, -0.0784_f32, "dry slab"),
+        (&wl_world, -0.005_f32, "waterlogged slab"),
+    ] {
+        let mut replay = owner(
+            &authority(1, 0, dimension, [1.5, 0.65, 0.5], [0.0; 3], false),
+            test_world,
+        );
+        replay.admit_through(1).unwrap();
+        let witness = replay
+            .predict_world(1, control(), test_world, dimension)
+            .unwrap();
+        assert!(
+            (witness.velocity()[1] - expected_vy).abs() < 1e-5,
+            "{label}: expected vy {expected_vy}, got {}",
+            witness.velocity()[1]
+        );
+    }
+}

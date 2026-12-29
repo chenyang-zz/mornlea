@@ -12,13 +12,17 @@ pub use connect::{
     compute_stair_shape, compute_wall_state,
 };
 
-/// Reports whether `block` is one of the ten non-full architectural component families
-/// (excluding double slabs, which behave as full opaque cubes).
+/// Reports whether `block` is a non-full sub-box block: the ten architectural
+/// component families (excluding double slabs, which behave as full opaque cubes)
+/// plus `Chest`.
 pub const fn is_non_full_arch_block(block: u16) -> bool {
     let Some(state) = state_of(block) else {
         return false;
     };
     let id = state.block();
+    if matches!(id, BlockId::Chest) {
+        return true;
+    }
     if !id.is_arch_block() {
         return false;
     }

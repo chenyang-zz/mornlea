@@ -5,13 +5,18 @@ use engine::native::contracts::raycast::{RayBlockMode, RayBox, RayFluidMode, Ray
 pub(crate) const PX: f64 = 1.0 / 16.0;
 
 pub const fn is_water(block: u16) -> bool {
-    matches!(block_id(block), Some(BlockId::Water))
+    match state_of(block) {
+        Some(state) => matches!(state.block(), BlockId::Water) || state.is_waterlogged(),
+        None => false,
+    }
 }
 
 pub const fn is_water_source(block: u16) -> bool {
     match state_of(block) {
         Some(state) => {
-            matches!(state.block(), BlockId::Water) && matches!(state.water_level(), Some(0))
+            state.is_waterlogged()
+                || (matches!(state.block(), BlockId::Water)
+                    && matches!(state.water_level(), Some(0)))
         }
         None => false,
     }
@@ -182,24 +187,27 @@ pub fn fluid_ray_shape(
     let Some(state) = state_of(block) else {
         return RayShape::Empty;
     };
-    let (level, same_above): (u8, fn(u16) -> bool) = match state.block() {
-        BlockId::Water => match state.water_level() {
-            Some(level) => (level, is_water),
-            None => return RayShape::Empty,
-        },
-        BlockId::Lava => match state.lava_level() {
-            Some(level) => (level, is_lava),
-            None => return RayShape::Empty,
-        },
-        _ => return RayShape::Empty,
+    let (level, is_water_kind, same_above): (u8, bool, fn(u16) -> bool) = if state.is_waterlogged()
+    {
+        (0u8, true, is_water)
+    } else {
+        match state.block() {
+            BlockId::Water => match state.water_level() {
+                Some(level) => (level, true, is_water),
+                None => return RayShape::Empty,
+            },
+            BlockId::Lava => match state.lava_level() {
+                Some(level) => (level, false, is_lava),
+                None => return RayShape::Empty,
+            },
+            _ => return RayShape::Empty,
+        }
     };
-    let picked = match (state.block(), mode) {
-        (_, RayFluidMode::None) => false,
-        (_, RayFluidMode::SourceOnly) => level == 0,
-        (_, RayFluidMode::Any) => true,
-        (BlockId::Water, RayFluidMode::Water) => true,
-        (BlockId::Lava, RayFluidMode::Water) => false,
-        _ => false,
+    let picked = match mode {
+        RayFluidMode::None => false,
+        RayFluidMode::SourceOnly => level == 0,
+        RayFluidMode::Any => true,
+        RayFluidMode::Water => is_water_kind,
     };
     if !picked {
         return RayShape::Empty;

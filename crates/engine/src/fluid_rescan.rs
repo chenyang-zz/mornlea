@@ -1,12 +1,17 @@
 use crate::native::contracts::KernelError;
 use crate::native::contracts::fluid::{
-    FluidBlockInfo, FluidKind, FluidRescanWorld, RescanRange, RescanSectionOutcome,
+    FluidBlockInfo, FluidDirection, FluidKind, FluidRescanWorld, RescanRange, RescanSectionOutcome,
 };
 
 const SECTIONS_PER_CHUNK: usize = 24;
 const SECTION_EDGE: u8 = 16;
-const SEALED_OFFSETS: [(i32, i32, i32); 5] =
-    [(0, -1, 0), (1, 0, 0), (-1, 0, 0), (0, 0, 1), (0, 0, -1)];
+const SEALED_OFFSETS: [(FluidDirection, i32, i32, i32); 5] = [
+    (FluidDirection::Down, 0, -1, 0),
+    (FluidDirection::East, 1, 0, 0),
+    (FluidDirection::West, -1, 0, 0),
+    (FluidDirection::South, 0, 0, 1),
+    (FluidDirection::North, 0, 0, -1),
+];
 const HORIZONTAL_CHUNKS: [(i32, i32); 4] = [(1, 0), (-1, 0), (0, 1), (0, -1)];
 
 pub(crate) fn scan_rescan_section<W, F>(
@@ -57,7 +62,7 @@ where
                 let Some(kind) = info.fluid_kind() else {
                     continue;
                 };
-                if info.is_source() && source_is_fixed_point(world, lx, y, lz, kind) {
+                if info.is_source() && source_is_fixed_point(world, info, lx, y, lz, kind) {
                     continue;
                 }
                 emit(world.world_pos(lx, y, lz));
@@ -70,23 +75,32 @@ where
 
 fn neighbor_seals_fluid(info: FluidBlockInfo, kind: FluidKind, check_spread: bool) -> bool {
     match kind {
-        FluidKind::Water => !check_spread || !info.is_spread_target(),
+        FluidKind::Water => !check_spread || !info.is_source_spread_target(kind),
         FluidKind::Lava => {
-            (!check_spread || !info.is_spread_target()) && !info.is_water() && !info.lava_catalyst
+            (!check_spread || !info.is_source_spread_target(kind))
+                && !info.is_water()
+                && !info.lava_catalyst
         }
     }
 }
 
 fn source_is_fixed_point<W: FluidRescanWorld + ?Sized>(
     world: &W,
+    info: FluidBlockInfo,
     lx: i32,
     y: i32,
     lz: i32,
     kind: FluidKind,
 ) -> bool {
-    for (dx, dy, dz) in SEALED_OFFSETS {
+    for (dir, dx, dy, dz) in SEALED_OFFSETS {
         let neighbor = world.cell_info(lx + dx, y + dy, lz + dz);
-        if !neighbor_seals_fluid(neighbor, kind, true) {
+        if kind == FluidKind::Lava && (neighbor.is_water() || neighbor.lava_catalyst) {
+            return false;
+        }
+        if info.occludes_face(dir) {
+            continue;
+        }
+        if !neighbor.occludes_face(dir.opposite()) && neighbor.is_source_spread_target(kind) {
             return false;
         }
     }

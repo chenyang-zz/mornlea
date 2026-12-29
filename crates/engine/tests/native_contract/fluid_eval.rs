@@ -1,29 +1,36 @@
 use engine::native::contracts::fluid::{
-    FluidBlockInfo, FluidKind, FluidState, FluidTargetAction, FluidWorld, RawFluid, WallOcclusion,
+    FluidBlockInfo, FluidDirection, FluidKind, FluidState, FluidTargetAction, FluidWorld,
+    OCCLUDES_NONE, RawFluid,
 };
 use engine::native::fluid_eval::tick_fluid_cell;
 use std::collections::BTreeMap;
 
 const AIR: FluidBlockInfo = FluidBlockInfo {
     can_hold_fluid: true,
+    can_waterlog: false,
+    waterlogged_container: false,
     solid_support: false,
     raw_fluid: RawFluid::None,
-    occludes_wall: WallOcclusion::Empty,
+    occludes_faces: OCCLUDES_NONE,
     lava_catalyst: false,
 };
 const SOLID: FluidBlockInfo = FluidBlockInfo::SEALED;
 const WATER_SOURCE: FluidBlockInfo = FluidBlockInfo {
     can_hold_fluid: false,
+    can_waterlog: false,
+    waterlogged_container: false,
     solid_support: false,
     raw_fluid: RawFluid::Source(FluidKind::Water),
-    occludes_wall: WallOcclusion::Empty,
+    occludes_faces: OCCLUDES_NONE,
     lava_catalyst: false,
 };
 const LAVA_SOURCE: FluidBlockInfo = FluidBlockInfo {
     can_hold_fluid: false,
+    can_waterlog: false,
+    waterlogged_container: false,
     solid_support: false,
     raw_fluid: RawFluid::Source(FluidKind::Lava),
-    occludes_wall: WallOcclusion::Empty,
+    occludes_faces: OCCLUDES_NONE,
     lava_catalyst: false,
 };
 
@@ -71,5 +78,32 @@ fn native_tick_fluid_cell_handles_vertical_priority_and_overflow_safe_coords() {
             .spread_writes()
             .iter()
             .all(|w| w.pos != [i32::MIN, i32::MIN, i32::MAX])
+    );
+
+    let mut slab_world = MapWorld(BTreeMap::new());
+    let wl_slab = FluidBlockInfo {
+        can_hold_fluid: false,
+        can_waterlog: true,
+        waterlogged_container: true,
+        solid_support: false,
+        raw_fluid: RawFluid::Source(FluidKind::Water),
+        occludes_faces: FluidDirection::Down.bit(),
+        lava_catalyst: false,
+    };
+    slab_world.0.insert([0, 10, 0], wl_slab);
+    let slab_out = tick_fluid_cell(&mut slab_world, [0, 10, 0], false);
+    assert_eq!(slab_out.self_write, None);
+    assert!(slab_out.spread_writes().iter().all(|w| w.pos != [0, 9, 0]));
+    assert_eq!(slab_out.spread_writes().len(), 4);
+
+    let mut lava_over_wl = MapWorld(BTreeMap::new());
+    lava_over_wl.0.insert([0, 10, 0], LAVA_SOURCE);
+    lava_over_wl.0.insert([0, 9, 0], wl_slab);
+    let lava_wl_out = tick_fluid_cell(&mut lava_over_wl, [0, 10, 0], false);
+    assert!(
+        lava_wl_out
+            .spread_writes()
+            .iter()
+            .all(|w| w.pos != [0, 9, 0] && w.action != FluidTargetAction::SolidifyStone)
     );
 }

@@ -243,6 +243,8 @@ fn resolve_place_inner(
                         let dist = compute_leaf_distance(view, basis.dimension, target);
                         let placed = BlockState::wood_leaves(species, dist, true)
                             .expect("valid leaf distance")
+                            .with_waterlogged(target_observed.block == WATER_SOURCE)
+                            .expect("waterloggable leaves")
                             .id();
                         writes.push(placement_write(target_observed, placed)?);
                     }

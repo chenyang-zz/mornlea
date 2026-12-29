@@ -1,5 +1,6 @@
 use domain::blocks::{
-    AIR, BlockId, BlockState, HorizontalFacing, SlabType, VerticalHalf, block_id, state_of,
+    AIR, BlockId, BlockState, HorizontalFacing, SlabType, VerticalHalf, WATER_SOURCE, block_id,
+    state_of,
 };
 use domain::{BlockPos, Dimension, RejectReason};
 use engine::native::contracts::raycast::RayFace;
@@ -129,6 +130,7 @@ pub(crate) fn recompute_arch_state(
 ) -> Option<u16> {
     let state = state_of(block)?;
     let id = state.block();
+    let waterlogged = state.is_waterlogged();
     let next = match id {
         BlockId::OakStairs | BlockId::CobblestoneStairs => {
             let facing = state.facing()?;
@@ -136,12 +138,14 @@ pub(crate) fn recompute_arch_state(
             let shape = world::compute_stair_shape(facing, half, |dir| {
                 sample_horizontal(view, dim, pos, dir)
             });
-            BlockState::stairs(id, facing, half, shape)?.id()
+            BlockState::stairs(id, facing, half, shape)?
+                .with_waterlogged(waterlogged)?
+                .id()
         }
         BlockId::OakFence => {
             let mask =
                 world::compute_fence_connections(|dir| sample_horizontal(view, dim, pos, dir));
-            BlockState::fence(mask).id()
+            BlockState::fence(mask).with_waterlogged(waterlogged)?.id()
         }
         BlockId::OakFenceGate => {
             let facing = state.facing()?;
@@ -160,17 +164,23 @@ pub(crate) fn recompute_arch_state(
                 .unwrap_or(AIR);
             let (up, [n, e, s, w]) =
                 world::compute_wall_state(|dir| sample_horizontal(view, dim, pos, dir), above);
-            BlockState::wall(up, n, e, s, w).id()
+            BlockState::wall(up, n, e, s, w)
+                .with_waterlogged(waterlogged)?
+                .id()
         }
         BlockId::GlassPane => {
             let mask =
                 world::compute_pane_connections(|dir| sample_horizontal(view, dim, pos, dir));
-            BlockState::glass_pane(mask).id()
+            BlockState::glass_pane(mask)
+                .with_waterlogged(waterlogged)?
+                .id()
         }
         BlockId::IronBars => {
             let mask =
                 world::compute_pane_connections(|dir| sample_horizontal(view, dim, pos, dir));
-            BlockState::iron_bars(mask).id()
+            BlockState::iron_bars(mask)
+                .with_waterlogged(waterlogged)?
+                .id()
         }
         _ => return None,
     };
@@ -348,6 +358,13 @@ pub(super) fn resolve_arch_single_cell(
             form
         }
         _ => form,
+    };
+    let placed = if ctx.target_obs.block == WATER_SOURCE {
+        state_of(placed)
+            .and_then(|st| st.with_waterlogged(true))
+            .map_or(placed, BlockState::id)
+    } else {
+        placed
     };
     if placement_overlaps_body(placed, ctx.target, ctx.body_pos, ctx.body_height) {
         return Err(Refused(RejectReason::Occupied));
