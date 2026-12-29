@@ -78,10 +78,10 @@ pub fn run(options: ServeOptions, stop: Arc<AtomicBool>) -> Result<u64, ServeErr
 
     let mailbox =
         StoreMailbox::try_new_background(store_limits()?, disk).map_err(ServeError::Store)?;
-    let mut scheduler = AutosaveScheduler::try_new(SchedulerConfig::default(), mailbox)
+    let scheduler = AutosaveScheduler::try_new(SchedulerConfig::default(), mailbox)
         .map_err(ServeError::Store)?;
 
-    let mut chunks = LiveChunks::new(authority.world_seed(), config.fluid_enabled())
+    let chunks = LiveChunks::new(authority.world_seed(), config.fluid_enabled())
         .map_err(ServeError::Authority)?;
     let mut tick = ServerTick::new(startup, companion_ids);
 
@@ -101,9 +101,11 @@ pub fn run(options: ServeOptions, stop: Arc<AtomicBool>) -> Result<u64, ServeErr
     let mut tick_trigger = None;
     let mut connections: Vec<ConnectionId> = Vec::new();
 
-    let host_metrics = run_paced_loop(
+    let mut loop_workers = (scheduler, chunks);
+    let host_metrics = run_paced_loop_with_idle(
         HostTickScheduler::new(WallClock),
-        |_| {
+        &mut loop_workers,
+        |_, _| {
             if stop.load(Ordering::SeqCst) {
                 return true;
             }
@@ -112,7 +114,7 @@ pub fn run(options: ServeOptions, stop: Arc<AtomicBool>) -> Result<u64, ServeErr
                 None => false,
             }
         },
-        || {
+        |(scheduler, chunks)| {
             let transport_error = |error: io::Error| ServerError::Io {
                 operation: Operation::Transport,
                 kind: error.kind(),
@@ -132,7 +134,7 @@ pub fn run(options: ServeOptions, stop: Arc<AtomicBool>) -> Result<u64, ServeErr
                         }
                     }
                 } else {
-                    let mut endpoint = login.bind(&mut authority, &mut scheduler);
+                    let mut endpoint = login.bind(&mut authority, scheduler);
                     connections.extend(
                         transport
                             .accept_one(&mut endpoint, &clock)
@@ -150,20 +152,20 @@ pub fn run(options: ServeOptions, stop: Arc<AtomicBool>) -> Result<u64, ServeErr
             let mut live = Vec::with_capacity(connections.len());
             for id in connections.drain(..) {
                 let progress = {
-                    let mut endpoint = login.bind(&mut authority, &mut scheduler);
+                    let mut endpoint = login.bind(&mut authority, scheduler);
                     let _ = transport.pump_in(id, &mut endpoint, &clock);
                     transport.poll(id, &mut endpoint, &clock)
                 };
                 if matches!(progress, ConnectionProgress::Closed { .. }) {
                     continue;
                 }
-                let _ = transport.flush_out(id, &mut login.bind(&mut authority, &mut scheduler));
+                let _ = transport.flush_out(id, &mut login.bind(&mut authority, scheduler));
                 live.push(id);
             }
             connections = live;
 
             let advance =
-                |state: &mut AuthorityState, budget| chunks.advance(state, &mut scheduler, budget);
+                |state: &mut AuthorityState, budget| chunks.advance(state, scheduler, budget);
             let step_result = match companions.as_mut() {
                 Some(runtime) => {
                     let client = runtime.agent().client();
@@ -216,7 +218,7 @@ pub fn run(options: ServeOptions, stop: Arc<AtomicBool>) -> Result<u64, ServeErr
                     for id in connections.drain(..) {
                         let session = transport.active_session(id);
                         let retired = session.is_some_and(|key| !authority.session_active(key));
-                        let mut endpoint = login.bind(&mut authority, &mut scheduler);
+                        let mut endpoint = login.bind(&mut authority, scheduler);
                         if let Some(session) = session
                             && (transport
                                 .forward_prepared_outbox(id, session, &mut endpoint, 64, 1 << 20)
@@ -257,8 +259,13 @@ pub fn run(options: ServeOptions, stop: Arc<AtomicBool>) -> Result<u64, ServeErr
                 }
             }
         },
+        |(scheduler, chunks)| {
+            scheduler.drive_workers();
+            chunks.generations.drive();
+        },
         Some(Duration::from_millis(1)),
     );
+    let (mut scheduler, mut chunks) = loop_workers;
 
     let executed = ticks.get();
     if log_observer && host_metrics.dropped_ticks > 0 {

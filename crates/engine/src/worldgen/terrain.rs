@@ -16,11 +16,41 @@ impl WorldgenParams {
     }
 
     pub(crate) fn column_at(&self, x: i32, z: i32) -> TerrainColumn<'_> {
+        let surface = if self.is_overworld() {
+            Some(climate::surface(self.seed, x, z))
+        } else {
+            None
+        };
+        self.column_with_surface(x, z, surface)
+    }
+
+    pub(crate) fn overworld_quart_corners(&self, x: i32, z: i32) -> climate::QuartCorners {
+        climate::quart_corners(self.seed, x, z)
+    }
+
+    #[inline]
+    pub(crate) fn overworld_column_at(
+        &self,
+        x: i32,
+        z: i32,
+        corners: climate::QuartCorners,
+    ) -> TerrainColumn<'_> {
+        self.column_with_surface(x, z, Some(corners.sample(x, z)))
+    }
+
+    #[inline]
+    fn column_with_surface(
+        &self,
+        x: i32,
+        z: i32,
+        overworld_surface: Option<climate::Surface>,
+    ) -> TerrainColumn<'_> {
         let (wx, wz) = (f64::from(x), f64::from(z));
         let m = &self.materials;
         let (height, cover) = match self.preset {
             TerrainPreset::Overworld { .. } => {
-                let surface = climate::surface(self.seed, x, z);
+                let surface =
+                    overworld_surface.unwrap_or_else(|| climate::surface(self.seed, x, z));
                 let height = self.overworld_height(surface, wx, wz);
                 let coast = surface.continents < -0.11;
                 let steep = surface.erosion < -0.2225;
@@ -106,10 +136,26 @@ impl WorldgenParams {
         heights: &mut HeightMap,
         dense: &mut [u16],
     ) {
+        let overworld_quarts = self.is_overworld().then(|| {
+            std::array::from_fn::<_, 4, _>(|qx| {
+                std::array::from_fn::<_, 4, _>(|qz| {
+                    self.overworld_quart_corners(
+                        base_x.wrapping_add((qx as i32) * 4),
+                        base_z.wrapping_add((qz as i32) * 4),
+                    )
+                })
+            })
+        });
         for lx in 0..SECTION_SIZE {
             let x = base_x.wrapping_add(lx);
             let columns: [_; SECTION_SIZE as usize] = std::array::from_fn(|lz| {
-                let column = self.column_at(x, base_z.wrapping_add(lz as i32));
+                let z = base_z.wrapping_add(lz as i32);
+                let column = match &overworld_quarts {
+                    Some(quarts) => {
+                        self.overworld_column_at(x, z, quarts[(lx as usize) >> 2][lz >> 2])
+                    }
+                    None => self.column_at(x, z),
+                };
                 heights[lz][lx as usize] = column.height;
                 column
             });

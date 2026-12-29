@@ -1133,7 +1133,7 @@
         },
         {
           "path": "crates/engine/src/lod.rs",
-          "sha256": "sha256:841f2e404d7040f2773f26171e49db5593738536c6ac32a046e2003766fd86a7"
+          "sha256": "sha256:f36d69e29ec6de10dd3adb643fca41292fea3f19b608ab312d912f86c4e2327a"
         },
         {
           "path": "crates/engine/src/native/contracts/mod.rs",
@@ -1165,7 +1165,7 @@
         },
         {
           "path": "crates/engine/src/worldgen/terrain.rs",
-          "sha256": "sha256:d62b62580b493ac64ceb1914b2c6c6032adb2799e2064767a0b0a91adb7d6fab"
+          "sha256": "sha256:ed5b3a0e8dcfc2cf1db5432cf44da0521dd3bfe86de4165ceb7f11491780cdd6"
         },
         {
           "path": "crates/engine/tests/numerical_migration.rs",
@@ -1225,11 +1225,11 @@
         },
         {
           "path": "crates/engine/src/greedy/mod.rs",
-          "sha256": "sha256:7f7ca7f95f9f30167d13bc06a0066e16919a45b6a41e07112db313d0d15d5184"
+          "sha256": "sha256:aa738fed61b9448ef1e5fc0d744060b2bd20244b4f865d5fe378cb777f61313d"
         },
         {
           "path": "crates/engine/src/greedy/padded.rs",
-          "sha256": "sha256:e156cb1a1742bb306d2aaec71ae610c65c4ec4e88a9a36c2c97ff84e9cc9db20"
+          "sha256": "sha256:52295c6b19b8c6c369589244f807aea1a1c008bff3afca7fcfaf69be80e58327"
         },
         {
           "path": "crates/engine/src/greedy/shapes.rs",
@@ -1237,7 +1237,7 @@
         },
         {
           "path": "crates/engine/src/greedy/table.rs",
-          "sha256": "sha256:c6f38dab8ad1211ff9fb0a285ca0ce4e9e96203a30ee76144cae84c88a75880a"
+          "sha256": "sha256:33f2e809e3be0c0331a86821f438def3991983fd44cfc9ec05532af40e772052"
         },
         {
           "path": "crates/engine/src/greedy/torch.rs",
@@ -1269,7 +1269,7 @@
         },
         {
           "path": "crates/engine/src/native/mesh.rs",
-          "sha256": "sha256:c7e9057056a893bb7e95a64369c3b58eb23b1929f574d01820b9050e4abe1b18"
+          "sha256": "sha256:754b59ba3c000e51000ffb8e916f49e7adaf4d8f0e8523ad64958f43daedf827"
         },
         {
           "path": "crates/engine/src/native/mod.rs",
@@ -1443,7 +1443,7 @@
         },
         {
           "path": "crates/engine/src/worldgen/terrain.rs",
-          "sha256": "sha256:d62b62580b493ac64ceb1914b2c6c6032adb2799e2064767a0b0a91adb7d6fab"
+          "sha256": "sha256:ed5b3a0e8dcfc2cf1db5432cf44da0521dd3bfe86de4165ceb7f11491780cdd6"
         },
         {
           "path": "crates/engine/src/worldgen/trees.rs",
@@ -1530,7 +1530,7 @@
         },
         {
           "path": "crates/engine/src/worldgen/terrain.rs",
-          "sha256": "sha256:d62b62580b493ac64ceb1914b2c6c6032adb2799e2064767a0b0a91adb7d6fab"
+          "sha256": "sha256:ed5b3a0e8dcfc2cf1db5432cf44da0521dd3bfe86de4165ceb7f11491780cdd6"
         },
         {
           "path": "crates/engine/src/worldgen/trees.rs",

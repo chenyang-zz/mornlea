@@ -11,6 +11,7 @@ mod table;
 mod torch;
 
 use mask::SliceMask;
+pub(crate) use padded::can_uniform_skip;
 use padded::{PAD, PaddedGrid, pad_idx};
 use shapes::{fluid_corners_padded, mesh_plants_padded, short_block_corners};
 use table::{FLAG_FLUID, FLAG_NON_MERGEABLE, GreedyTable};
@@ -338,10 +339,10 @@ pub(crate) fn mesh_typed(
     light: &LightScratch<'_>,
     stage: &mut MeshStage<'_>,
 ) -> Result<(), KernelError> {
-    let table = GreedyTable::from_registry(view.registry);
-    if PaddedGrid::try_uniform_skip_typed(view, &table) {
+    if can_uniform_skip(view) {
         return Ok(());
     }
+    let table = GreedyTable::from_registry(view.registry);
     let grid = PaddedGrid::fill_typed(view, &table);
     mesh_padded(&grid, &table, light, stage)
 }

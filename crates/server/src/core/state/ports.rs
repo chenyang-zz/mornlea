@@ -1,15 +1,29 @@
+use std::cell::RefCell;
+
 use super::*;
 
-pub(crate) fn encode_packet(
+thread_local! {
+    static ENCODE_SCRATCH: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
+}
+
+fn encode_packet_into(
     codec: &mut ProtocolCodec,
     packet: &ServerPacket,
+    buffer: &mut Vec<u8>,
 ) -> Result<Vec<u8>, ServerError> {
-    let mut buffer = vec![0u8; 64];
+    let required = match packet {
+        ServerPacket::ChunkSnapshot(_) => {
+            protocol::SNAPSHOT_ENVELOPE_LENGTH + protocol::MAX_COMPRESSED_SNAPSHOT
+        }
+        _ => protocol::MAX_SMALL_PAYLOAD_BYTES,
+    };
+    if buffer.len() < required {
+        buffer.resize(required, 0);
+    }
     loop {
-        match codec.encode_server_into(packet, &mut buffer) {
+        match codec.encode_server_into(packet, buffer) {
             Ok(written) => {
-                buffer.truncate(written);
-                return protocol::write_frame(packet.key().id, &buffer)
+                return protocol::write_frame(packet.key().id, &buffer[..written])
                     .map_err(|_| ServerError::InvalidInput { field: "packet" });
             }
             Err(ProtocolError::OutputTooSmall { needed, .. }) if needed > buffer.len() => {
@@ -18,6 +32,19 @@ pub(crate) fn encode_packet(
             Err(_) => return Err(ServerError::InvalidInput { field: "packet" }),
         }
     }
+}
+
+pub(crate) fn encode_packet(
+    codec: &mut ProtocolCodec,
+    packet: &ServerPacket,
+) -> Result<Vec<u8>, ServerError> {
+    ENCODE_SCRATCH.with(|cell| match cell.try_borrow_mut() {
+        Ok(mut scratch) => encode_packet_into(codec, packet, &mut scratch),
+        Err(_) => {
+            let mut scratch = Vec::new();
+            encode_packet_into(codec, packet, &mut scratch)
+        }
+    })
 }
 
 impl SessionPort for AuthorityState {

@@ -89,23 +89,45 @@ pub(crate) fn parse_lod_input(bytes: &[u8]) -> Option<LodShellRequest> {
     })
 }
 
+fn within_single_quart(base_x: i32, base_z: i32, step: i32) -> bool {
+    (1..=4).contains(&step) && base_x.rem_euclid(4) + step <= 4 && base_z.rem_euclid(4) + step <= 4
+}
+
 fn sample_window(params: &WorldgenParams, base_x: i32, base_z: i32, step: i32) -> LodWindow {
     let mut best = LodWindow {
         top: i32::MIN,
         material: params.materials.air,
     };
     let mut highest = [base_x, base_z];
-    for lz in 0..step {
-        for lx in 0..step {
-            let wx = base_x + lx;
+    if params.is_overworld() && within_single_quart(base_x, base_z, step) {
+        let corners = params.overworld_quart_corners(base_x, base_z);
+        for lz in 0..step {
             let wz = base_z + lz;
-            let mut column = params.column_at(wx, wz);
-            if column.height > best.top {
-                highest = [wx, wz];
-                best = LodWindow {
-                    top: column.height,
-                    material: column.surface_block(),
-                };
+            for lx in 0..step {
+                let wx = base_x + lx;
+                let mut column = params.overworld_column_at(wx, wz, corners);
+                if column.height > best.top {
+                    highest = [wx, wz];
+                    best = LodWindow {
+                        top: column.height,
+                        material: column.surface_block(),
+                    };
+                }
+            }
+        }
+    } else {
+        for lz in 0..step {
+            for lx in 0..step {
+                let wx = base_x + lx;
+                let wz = base_z + lz;
+                let mut column = params.column_at(wx, wz);
+                if column.height > best.top {
+                    highest = [wx, wz];
+                    best = LodWindow {
+                        top: column.height,
+                        material: column.surface_block(),
+                    };
+                }
             }
         }
     }
@@ -145,10 +167,10 @@ pub(crate) fn sample_field_into<'a>(
     let base_x = tile_x * LOD_TILE_COLUMNS;
     let base_z = tile_z * LOD_TILE_COLUMNS;
     for gj in -1..=(n as i32) {
+        let row_offset = ((gj + 1) as usize) * (n + 2);
         for gi in -1..=(n as i32) {
             let window = sample_window(params, base_x + gi * step, base_z + gj * step, step);
-            cells[((gj + 1) as usize) * (n + 2) + (gi + 1) as usize] =
-                [window.top, i32::from(window.material)];
+            cells[row_offset + (gi + 1) as usize] = [window.top, i32::from(window.material)];
         }
     }
     WindowField {
@@ -168,7 +190,8 @@ pub(crate) fn visit_lod_shell(
     let n = field.n;
     let step = field.step;
 
-    let mut claimed = vec![false; n * n];
+    let mut claimed = [false; 1024];
+    debug_assert!(n * n <= claimed.len());
     for j in 0..n {
         for i in 0..n {
             if claimed[j * n + i] {

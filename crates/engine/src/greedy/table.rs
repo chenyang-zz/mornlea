@@ -176,22 +176,12 @@ impl GreedyTable {
     }
 
     #[inline]
-    pub(super) fn is_axial(&self, row: u8) -> bool {
-        self.flags[usize::from(row)] & FLAG_AXIAL != 0
-    }
-
-    #[inline]
     pub(super) fn is_opaque(&self, row: u8) -> bool {
         self.flags[usize::from(row)] & FLAG_OPAQUE != 0
     }
-
-    #[inline]
-    pub(super) fn is_plant(&self, row: u8) -> bool {
-        self.flags[usize::from(row)] & FLAG_PLANT != 0
-    }
 }
 
-fn valid_entry_masks(len: usize) -> (u64, u64) {
+pub(super) fn valid_entry_masks(len: usize) -> (u64, u64) {
     if len <= 64 {
         let mask0 = if len == 64 {
             u64::MAX

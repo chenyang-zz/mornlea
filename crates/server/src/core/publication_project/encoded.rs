@@ -1,3 +1,5 @@
+use std::collections::VecDeque;
+
 use super::terrain::snapshot_candidates;
 use super::*;
 use crate::core::chunk_encoding::{
@@ -7,12 +9,20 @@ use crate::core::publication::PreparedSourcePublication;
 use crate::core::source_encoding::SourceSnapshotEncoding;
 use crate::core::world::ChunkSaveView;
 
+const MAX_POLL_SCAN_ATTEMPTS: usize = 16;
+
+struct PendingEncode {
+    request: ChunkEncodeRequestId,
+    capture: ChunkSaveView,
+    completed: Option<Result<EncodedChunkSnapshot, ServerError>>,
+}
+
 struct EncodedRecipient {
     session: SessionKey,
     candidates: Vec<ChunkKey>,
     cursor: usize,
     bytes: usize,
-    pending: Option<(ChunkEncodeRequestId, ChunkSaveView)>,
+    pending: VecDeque<PendingEncode>,
     outputs: Vec<(ChunkSaveView, EncodedChunkSnapshot)>,
     stopped: bool,
     refused: bool,
@@ -39,7 +49,7 @@ impl EncodedSourceProjectionWork {
                 candidates: snapshot_candidates(observer, view),
                 cursor: 0,
                 bytes: 0,
-                pending: None,
+                pending: VecDeque::new(),
                 outputs: Vec::new(),
                 stopped: projection.refused_sessions.contains(&observer.session)
                     || state.limits().snapshot_chunks() == 0,
@@ -64,12 +74,15 @@ impl EncodedSourceProjectionWork {
                 .ok_or(ServerError::Internal {
                     invariant: "source snapshot recipient correlation",
                 })?;
-            let (expected_request, expected_capture) =
-                row.pending.take().ok_or(ServerError::Internal {
+            let pending = row
+                .pending
+                .iter_mut()
+                .find(|entry| entry.request == request)
+                .ok_or(ServerError::Internal {
                     invariant: "source snapshot pending correlation",
                 })?;
-            if request != expected_request
-                || capture != expected_capture
+            if pending.completed.is_some()
+                || capture != pending.capture
                 || state.source_snapshot_identity(capture.key())?
                     != Some((capture.generation(), capture.revision()))
             {
@@ -77,62 +90,103 @@ impl EncodedSourceProjectionWork {
                     invariant: "source snapshot current correlation",
                 });
             }
-            match result {
-                Ok(encoded) => {
-                    let charge = encoded.section_payload_bytes();
-                    if encoded.capture() != &capture {
-                        return Err(ServerError::Internal {
-                            invariant: "source snapshot encoded capture",
-                        });
-                    }
-                    if !row.outputs.is_empty() && row.bytes + charge > limits.snapshot_bytes() {
-                        row.stopped = true;
-                    } else {
-                        row.bytes += charge;
-                        row.outputs.push((capture, encoded));
-                        if row.outputs.len() >= limits.snapshot_chunks() {
+            pending.completed = Some(result);
+        }
+        for row in &mut self.rows {
+            while row
+                .pending
+                .front()
+                .is_some_and(|entry| entry.completed.is_some())
+            {
+                let entry = row.pending.pop_front().expect("completed front entry");
+                let result = entry.completed.expect("completed front result");
+                match result {
+                    Ok(encoded) => {
+                        let charge = encoded.section_payload_bytes();
+                        if encoded.capture() != &entry.capture {
+                            return Err(ServerError::Internal {
+                                invariant: "source snapshot encoded capture",
+                            });
+                        }
+                        if !row.outputs.is_empty() && row.bytes + charge > limits.snapshot_bytes() {
                             row.stopped = true;
+                        } else {
+                            row.bytes += charge;
+                            row.outputs.push((entry.capture, encoded));
+                            if row.outputs.len() >= limits.snapshot_chunks() {
+                                row.stopped = true;
+                            }
                         }
                     }
+                    Err(ServerError::InvalidInput {
+                        field: "chunk_network_snapshot",
+                    }) => {
+                        row.refused = true;
+                        row.stopped = true;
+                    }
+                    Err(error) => return Err(error),
                 }
-                Err(ServerError::InvalidInput {
-                    field: "chunk_network_snapshot",
-                }) => {
-                    row.refused = true;
-                    row.stopped = true;
+                if row.stopped {
+                    if !row.pending.is_empty() {
+                        let session = row.session;
+                        encoding.retain_current(|s, _, _, _| s != session)?;
+                        row.pending.clear();
+                    }
+                    break;
                 }
-                Err(error) => return Err(error),
             }
         }
         let mut attempts = 0;
-        for (index, row) in self.rows.iter_mut().enumerate() {
-            while !row.stopped && row.pending.is_none() && attempts < 16 {
-                if encoding.charged_requests() == MAX_CHUNK_ENCODE_REQUESTS {
+        loop {
+            let mut submitted = false;
+            for (index, row) in self.rows.iter_mut().enumerate() {
+                if attempts >= MAX_POLL_SCAN_ATTEMPTS
+                    || encoding.charged_requests() == MAX_CHUNK_ENCODE_REQUESTS
+                {
                     break;
                 }
-                let Some(&key) = row.candidates.get(row.cursor) else {
-                    row.stopped = true;
-                    break;
-                };
-                row.cursor += 1;
-                attempts += 1;
-                let Some(capture) = state.capture_source_snapshot(key)? else {
-                    if let Some(entry) = self.projection.view_list[index].chunks.get_mut(&key) {
-                        entry.resync_queued = false;
-                    }
+                if row.stopped || row.outputs.len() + row.pending.len() >= limits.snapshot_chunks()
+                {
                     continue;
-                };
-                let request = encoding.request(row.session, capture.clone())?;
-                row.pending = Some((request, capture));
+                }
+                while attempts < MAX_POLL_SCAN_ATTEMPTS {
+                    let Some(&key) = row.candidates.get(row.cursor) else {
+                        break;
+                    };
+                    row.cursor += 1;
+                    attempts += 1;
+                    let Some(capture) = state.capture_source_snapshot(key)? else {
+                        if let Some(entry) = self.projection.view_list[index].chunks.get_mut(&key) {
+                            entry.resync_queued = false;
+                        }
+                        continue;
+                    };
+                    let request = encoding.request(row.session, capture.clone())?;
+                    row.pending.push_back(PendingEncode {
+                        request,
+                        capture,
+                        completed: None,
+                    });
+                    submitted = true;
+                    break;
+                }
             }
-            if row.pending.is_none() && row.cursor == row.candidates.len() {
+            if !submitted
+                || attempts >= MAX_POLL_SCAN_ATTEMPTS
+                || encoding.charged_requests() == MAX_CHUNK_ENCODE_REQUESTS
+            {
+                break;
+            }
+        }
+        for row in &mut self.rows {
+            if row.pending.is_empty() && row.cursor == row.candidates.len() {
                 row.stopped = true;
             }
         }
         Ok(self
             .rows
             .iter()
-            .all(|row| row.stopped && row.pending.is_none())
+            .all(|row| row.stopped && row.pending.is_empty())
             && encoding.charged_requests() == 0)
     }
 

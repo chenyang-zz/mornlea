@@ -1,7 +1,6 @@
 use std::num::NonZeroU64;
 
-use domain::Event;
-use protocol::{ProtocolCodec, ServerPacket};
+use protocol::{ChunkSnapshot as WireChunkSnapshot, ProtocolCodec, SectionData, ServerPacket};
 
 use super::contracts::ServerError;
 use super::publication::PreparedFrame;
@@ -56,8 +55,29 @@ impl EncodedChunkSnapshot {
     /// compression and persistence estimate, and is 48 bytes for all-air data.
     pub fn encode(capture: ChunkSaveView, codec: &mut ProtocolCodec) -> Result<Self, ServerError> {
         let (snapshot, section_payload_bytes) = capture.network_snapshot()?;
-        let packet = ServerPacket::try_from(Event::ChunkSnapshot(snapshot.clone()))
-            .map_err(|_| ServerError::InvalidInput { field: "packet" })?;
+        let mut sections = Vec::with_capacity(snapshot.sections().len());
+        for (index, section) in snapshot.sections().iter().enumerate() {
+            let y = index as i32;
+            let data = if let Some(single) = section.as_single() {
+                SectionData::single(y, single)
+            } else if let Some((bits, palette, words)) = section.as_indexed() {
+                SectionData::indexed(y, bits, palette.to_vec(), words.to_vec())
+            } else if let Some(words) = section.as_direct() {
+                SectionData::direct(y, words.to_vec())
+            } else {
+                return Err(ServerError::InvalidInput { field: "packet" });
+            };
+            sections.push(data);
+        }
+        let wire = WireChunkSnapshot::new(
+            snapshot.dimension(),
+            snapshot.chunk().x(),
+            snapshot.chunk().z(),
+            snapshot.revision(),
+            sections,
+        )
+        .map_err(|_| ServerError::InvalidInput { field: "packet" })?;
+        let packet = ServerPacket::ChunkSnapshot(wire);
         let frame = PreparedFrame::encode(codec, &packet)?;
         Ok(Self {
             capture,
