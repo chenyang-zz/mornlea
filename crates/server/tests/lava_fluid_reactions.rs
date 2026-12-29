@@ -1,8 +1,9 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use domain::blocks::{
-    AIR, Axis, BASALT, BLUE_ICE, BlockState, COBBLESTONE, FIRE, LAVA_FALLING, LAVA_LEVEL_7,
-    LAVA_SOURCE, OAK_LOG, OAK_PLANKS, OBSIDIAN, SOUL_SOIL, STONE, WATER_SOURCE, WHITE_WOOL,
+    AIR, Axis, BASALT, BLUE_ICE, BlockState, CACTUS, COBBLESTONE, FIRE, HorizontalFacing,
+    LAVA_FALLING, LAVA_LEVEL_7, LAVA_SOURCE, OAK_FENCE, OAK_LOG, OAK_PLANKS, OBSIDIAN, SAND,
+    SOUL_SOIL, STONE, WATER_FALLING, WATER_SOURCE, WHITE_WOOL, state_of,
 };
 use domain::items::{
     ITEM_BASALT, ITEM_BLUE_ICE, ITEM_EMPTY_BUCKET, ITEM_IRON_PICKAXE, ITEM_LAVA_BUCKET,
@@ -515,7 +516,7 @@ fn water_lava_reactions_cover_stone_obsidian_cobblestone_and_bucket_pour() {
 
     let mut schedule = FluidSchedule::new();
     set_block(&mut ctx, dim, below_water, WATER_SOURCE);
-    assert_eq!(fluids::settle_changed_reactions(&mut ctx).unwrap(), 0);
+    assert_eq!(fluids::settle_changed_reactions(&mut ctx, None).unwrap(), 0);
     assert_eq!(ctx.read().block(dim, top_lava), Some(LAVA_SOURCE));
     schedule.enqueue_fluid(chunk_key(dim, top_lava), top_lava, 30);
     fluids::update(&mut schedule, &mut ctx, 30, 5).unwrap();
@@ -525,13 +526,13 @@ fn water_lava_reactions_cover_stone_obsidian_cobblestone_and_bucket_pour() {
     let side_lava = BlockPos::new(6, 10, 6);
     set_block(&mut ctx, dim, side_lava, LAVA_SOURCE);
     set_block(&mut ctx, dim, BlockPos::new(7, 10, 6), WATER_SOURCE);
-    assert_eq!(fluids::settle_changed_reactions(&mut ctx).unwrap(), 1);
+    assert_eq!(fluids::settle_changed_reactions(&mut ctx, None).unwrap(), 1);
     assert_eq!(ctx.read().block(dim, side_lava), Some(OBSIDIAN));
 
     let under_water_lava = BlockPos::new(6, 10, 9);
     set_block(&mut ctx, dim, under_water_lava, LAVA_SOURCE);
     set_block(&mut ctx, dim, BlockPos::new(6, 11, 9), WATER_SOURCE);
-    assert_eq!(fluids::settle_changed_reactions(&mut ctx).unwrap(), 1);
+    assert_eq!(fluids::settle_changed_reactions(&mut ctx, None).unwrap(), 1);
     assert_eq!(ctx.read().block(dim, under_water_lava), Some(OBSIDIAN));
 
     let flow_lava = BlockPos::new(10, 10, 6);
@@ -636,7 +637,7 @@ fn basalt_generator_reacts_on_soul_soil_and_blue_ice_including_rescan() {
     let no_ice = BlockPos::new(13, 10, 10);
     set_block(&mut ctx, dim, BlockPos::new(13, 9, 10), SOUL_SOIL);
     set_block(&mut ctx, dim, no_ice, LAVA_SOURCE);
-    assert_eq!(fluids::settle_changed_reactions(&mut ctx).unwrap(), 0);
+    assert_eq!(fluids::settle_changed_reactions(&mut ctx, None).unwrap(), 0);
     assert_eq!(ctx.read().block(dim, no_soul), Some(LAVA_SOURCE));
     assert_eq!(ctx.read().block(dim, no_ice), Some(LAVA_SOURCE));
 }
@@ -1073,4 +1074,190 @@ fn give_commands_basalt_axis_placement_and_new_block_mining_drops() {
             .map(|drop| drop.stack.item);
         assert_eq!(actual_drop, expected_drop, "block {block} with tool {tool}");
     }
+}
+
+#[test]
+fn lava_reactions_respect_active_fluid_scope() {
+    let dim = Dimension::OVERWORLD;
+
+    let mut auth_inactive = authority();
+    let inactive_lava = BlockPos::new(16, 10, 3);
+    let inactive_basalt_lava = BlockPos::new(18, 10, 3);
+    {
+        let mut ctx = TickContext::harness_full(&mut auth_inactive);
+        let mut cells = Vec::new();
+        build_floor(16, 20, 0, 6, 9, &mut cells);
+        cells.extend([
+            (inactive_lava, LAVA_SOURCE),
+            (BlockPos::new(17, 10, 3), WATER_SOURCE),
+            (BlockPos::new(18, 9, 3), SOUL_SOIL),
+            (inactive_basalt_lava, LAVA_SOURCE),
+            (BlockPos::new(19, 10, 3), BLUE_ICE),
+        ]);
+        preload_cells(&mut ctx, dim, &cells);
+        let residents = ctx.resident_snapshot();
+        drop(ctx);
+        auth_inactive.commit_residents(residents);
+    }
+    auth_inactive.fluid_schedule_mut().enqueue_fluid(
+        chunk_key(dim, inactive_lava),
+        inactive_lava,
+        0,
+    );
+    auth_inactive.fluid_schedule_mut().enqueue_fluid(
+        chunk_key(dim, inactive_basalt_lava),
+        inactive_basalt_lava,
+        0,
+    );
+    auth_inactive.advance_tick_full().unwrap();
+    let ctx = TickContext::restage_full(&mut auth_inactive);
+    assert_eq!(ctx.read().block(dim, inactive_lava), Some(LAVA_SOURCE));
+    assert_eq!(
+        ctx.read().block(dim, inactive_basalt_lava),
+        Some(LAVA_SOURCE)
+    );
+
+    let mut auth_border = authority();
+    let mut ctx = TickContext::harness(&mut auth_border, TickBudget::full());
+    ctx.stage(RuleEffect::Environment(env_with(0, 0, 0)))
+        .unwrap();
+    let border_lava = BlockPos::new(15, 10, 5);
+    let outside_water = BlockPos::new(16, 10, 5);
+    let mut cells = Vec::new();
+    build_floor(14, 17, 4, 6, 9, &mut cells);
+    cells.extend([(border_lava, LAVA_SOURCE), (outside_water, WATER_SOURCE)]);
+    preload_cells(&mut ctx, dim, &cells);
+
+    let mut schedule = FluidSchedule::new();
+    let active_only = BTreeSet::from([chunk_key(dim, border_lava)]);
+    fluids::rescan_active_chunks(&mut schedule, &mut ctx, &active_only, 0, 5).unwrap();
+    schedule.enqueue_fluid(chunk_key(dim, border_lava), border_lava, 0);
+    schedule.enqueue_fluid(chunk_key(dim, outside_water), outside_water, 0);
+    fluids::update(&mut schedule, &mut ctx, 0, 5).unwrap();
+    assert_eq!(ctx.read().block(dim, border_lava), Some(LAVA_SOURCE));
+    assert_eq!(ctx.read().block(dim, outside_water), Some(WATER_SOURCE));
+}
+
+#[test]
+fn bucket_solidification_runs_before_support_sweep_for_fences_and_cactus() {
+    let dim = Dimension::OVERWORLD;
+    let look_east = LookAngles::try_new(-std::f32::consts::FRAC_PI_2, 0.0).unwrap();
+    let mut live = authority();
+    let session = admit_active_player(&mut live, 8, [0.5, 64.0, 0.5], look_east);
+    let actor = ActorKey::Player(session);
+    let pour_pos = BlockPos::new(2, 65, 0);
+    let fence_pos = BlockPos::new(2, 65, -1);
+    let cactus_pos = BlockPos::new(2, 65, 1);
+    {
+        let mut ctx = TickContext::restage_full(&mut live);
+        let mut cells = Vec::new();
+        build_floor(0, 5, -2, 3, 63, &mut cells);
+        cells.extend([
+            (BlockPos::new(3, 65, 0), STONE),
+            (BlockPos::new(2, 66, 0), WATER_SOURCE),
+            (fence_pos, OAK_FENCE),
+            (BlockPos::new(2, 64, 1), SAND),
+            (cactus_pos, CACTUS),
+        ]);
+        preload_cells(&mut ctx, dim, &cells);
+        let mut inv = InventoryRecord::empty();
+        inv.slots[0] = ItemStack {
+            item: ITEM_LAVA_BUCKET,
+            count: 1,
+            durability: 0,
+        };
+        ctx.preload_inventory(actor, inv);
+        let residents = ctx.resident_snapshot();
+        drop(ctx);
+        live.commit_residents(residents);
+    }
+    live.submit(
+        session,
+        PlayIntent::Sequenced {
+            sequence: 1,
+            command: Command::PlaceWater(look_east),
+        },
+    )
+    .unwrap();
+    live.advance_tick_full().unwrap();
+
+    let ctx = TickContext::restage_full(&mut live);
+    assert_eq!(ctx.read().block(dim, pour_pos), Some(OBSIDIAN));
+    let fence_block = ctx.read().block(dim, fence_pos).unwrap();
+    let fence_conn = state_of(fence_block)
+        .and_then(|s| s.connect4())
+        .expect("fence connection");
+    assert!(
+        fence_conn.has(HorizontalFacing::South),
+        "fence north of newly formed obsidian must connect in the same tick"
+    );
+    assert_eq!(
+        ctx.read().block(dim, cactus_pos),
+        Some(AIR),
+        "cactus beside newly formed obsidian must break in the same tick"
+    );
+}
+
+#[test]
+fn replacing_pending_water_with_lava_resets_deadline_to_lava_delay() {
+    let dim = Dimension::OVERWORLD;
+    let target = BlockPos::new(4, 10, 4);
+    let side = BlockPos::new(5, 10, 4);
+
+    let mut auth_collect = authority();
+    let mut ctx = TickContext::harness(&mut auth_collect, TickBudget::full());
+    ctx.stage(RuleEffect::Environment(env_with(0, 0, 0)))
+        .unwrap();
+    let mut cells = Vec::new();
+    build_floor(0, 8, 0, 8, 9, &mut cells);
+    preload_cells(&mut ctx, dim, &cells);
+    let mut schedule = FluidSchedule::new();
+
+    set_block(&mut ctx, dim, target, WATER_SOURCE);
+    step::feed_fluid_schedule(&mut schedule, &ctx, 0, 5);
+    assert_eq!(schedule.fluid_due(dim, target), Some(5));
+
+    set_block(&mut ctx, dim, target, AIR);
+    step::feed_fluid_schedule(&mut schedule, &ctx, 1, 5);
+    assert_eq!(schedule.fluid_due(dim, target), None);
+
+    set_block(&mut ctx, dim, target, LAVA_SOURCE);
+    step::feed_fluid_schedule(&mut schedule, &ctx, 2, 5);
+    assert_eq!(schedule.fluid_due(dim, target), Some(32));
+    for tick in 3..32 {
+        fluids::update(&mut schedule, &mut ctx, tick, 5).unwrap();
+    }
+    assert_eq!(ctx.read().block(dim, side), Some(AIR));
+    fluids::update(&mut schedule, &mut ctx, 32, 5).unwrap();
+    assert_eq!(
+        ctx.read().block(dim, side),
+        Some(BlockState::lava(2).unwrap().id())
+    );
+    drop(ctx);
+
+    let mut auth_direct = authority();
+    let mut ctx = TickContext::harness(&mut auth_direct, TickBudget::full());
+    ctx.stage(RuleEffect::Environment(env_with(0, 0, 0)))
+        .unwrap();
+    let mut cells = Vec::new();
+    build_floor(0, 8, 0, 8, 9, &mut cells);
+    preload_cells(&mut ctx, dim, &cells);
+    let mut schedule = FluidSchedule::new();
+
+    set_block(&mut ctx, dim, target, WATER_FALLING);
+    step::feed_fluid_schedule(&mut schedule, &ctx, 0, 5);
+    assert_eq!(schedule.fluid_due(dim, target), Some(5));
+
+    set_block(&mut ctx, dim, target, LAVA_SOURCE);
+    step::feed_fluid_schedule(&mut schedule, &ctx, 2, 5);
+    assert_eq!(schedule.fluid_due(dim, target), Some(32));
+    for tick in 3..32 {
+        fluids::update(&mut schedule, &mut ctx, tick, 5).unwrap();
+    }
+    assert_eq!(ctx.read().block(dim, side), Some(AIR));
+    fluids::update(&mut schedule, &mut ctx, 32, 5).unwrap();
+    assert_eq!(
+        ctx.read().block(dim, side),
+        Some(BlockState::lava(2).unwrap().id())
+    );
 }

@@ -2,7 +2,7 @@ use std::collections::{BTreeSet, HashMap};
 
 use domain::{BlockPos, ChunkPos, Dimension, FiniteVec3, RejectReason};
 use engine::native::contracts::KernelError;
-use engine::native::contracts::fluid::{FluidTargetAction, RescanRange};
+use engine::native::contracts::fluid::{FluidKind, FluidTargetAction, RescanRange};
 use engine::native::fluid_eval::tick_fluid_cell;
 use engine::native::fluid_rescan::scan_rescan_section;
 
@@ -49,6 +49,7 @@ struct QueueEntry {
     chunk_x: i32,
     chunk_z: i32,
     pos: BlockPos,
+    kind: Option<FluidKind>,
 }
 
 impl QueueEntry {
@@ -77,7 +78,8 @@ impl FluidQueue {
         self.index.insert(self.heap[b].pos, b);
     }
 
-    fn sift_up(&mut self, mut i: usize) {
+    fn sift_up(&mut self, mut i: usize) -> bool {
+        let start = i;
         while i > 0 {
             let parent = (i - 1) / 2;
             if self.heap[i].key() < self.heap[parent].key() {
@@ -87,6 +89,7 @@ impl FluidQueue {
                 break;
             }
         }
+        i != start
     }
 
     fn sift_down(&mut self, mut i: usize) {
@@ -111,9 +114,23 @@ impl FluidQueue {
         }
     }
 
-    fn insert(&mut self, pos: BlockPos, due: u64) -> bool {
+    fn insert(&mut self, pos: BlockPos, kind: Option<FluidKind>, due: u64) -> bool {
         if let Some(&idx) = self.index.get(&pos) {
-            if self.heap[idx].due <= due {
+            let old = self.heap[idx];
+            if old.kind.is_some() && kind.is_some() && old.kind != kind {
+                self.heap[idx].kind = kind;
+                self.heap[idx].due = due;
+                if due < old.due {
+                    self.sift_up(idx);
+                } else {
+                    self.sift_down(idx);
+                }
+                return true;
+            }
+            if old.kind.is_none() && kind.is_some() {
+                self.heap[idx].kind = kind;
+            }
+            if old.due <= due {
                 return false;
             }
             self.heap[idx].due = due;
@@ -127,13 +144,31 @@ impl FluidQueue {
             chunk_x: chunk.x(),
             chunk_z: chunk.z(),
             pos,
+            kind,
         });
         self.index.insert(pos, idx);
         self.sift_up(idx);
         true
     }
 
-    fn pop_due(&mut self, now: u64) -> Option<(BlockPos, u64)> {
+    fn remove(&mut self, pos: BlockPos) -> bool {
+        let Some(idx) = self.index.remove(&pos) else {
+            return false;
+        };
+        let last = self.heap.len() - 1;
+        if idx == last {
+            self.heap.pop();
+        } else {
+            self.heap.swap_remove(idx);
+            self.index.insert(self.heap[idx].pos, idx);
+            if !self.sift_up(idx) {
+                self.sift_down(idx);
+            }
+        }
+        true
+    }
+
+    fn pop_due(&mut self, now: u64) -> Option<(BlockPos, u64, Option<FluidKind>)> {
         let first = self.heap.first()?;
         if first.due > now {
             return None;
@@ -145,7 +180,7 @@ impl FluidQueue {
             self.index.insert(self.heap[0].pos, 0);
             self.sift_down(0);
         }
-        Some((entry.pos, entry.due))
+        Some((entry.pos, entry.due, entry.kind))
     }
 
     fn count_due(&self, now: u64) -> usize {
@@ -190,7 +225,7 @@ pub struct FluidSchedule {
     auto_rescans: Vec<ChunkScanCursor>,
     active_scope: Option<Vec<ChunkKey>>,
     scope_scratch: Vec<ChunkKey>,
-    due_batch: Vec<BlockPos>,
+    due_batch: Vec<(BlockPos, Option<FluidKind>)>,
     rescan_emitted: Vec<[i32; 3]>,
 }
 
@@ -210,12 +245,36 @@ impl FluidSchedule {
         })
     }
 
-    pub fn enqueue_fluid(&mut self, key: ChunkKey, pos: BlockPos, due: u64) {
-        self.fluid[dimension_slot(key.dimension)].insert(pos, due);
+    pub(crate) fn active_scope(&self) -> Option<&[ChunkKey]> {
+        self.active_scope.as_deref()
     }
 
-    fn enqueue_fluid_checked(&mut self, key: ChunkKey, pos: BlockPos, due: u64) -> bool {
-        self.fluid[dimension_slot(key.dimension)].insert(pos, due)
+    pub fn enqueue_fluid(&mut self, key: ChunkKey, pos: BlockPos, due: u64) {
+        self.fluid[dimension_slot(key.dimension)].insert(pos, None, due);
+    }
+
+    pub(crate) fn enqueue_fluid_kind(
+        &mut self,
+        key: ChunkKey,
+        pos: BlockPos,
+        kind: FluidKind,
+        due: u64,
+    ) {
+        self.fluid[dimension_slot(key.dimension)].insert(pos, Some(kind), due);
+    }
+
+    pub(crate) fn enqueue_fluid_kind_checked(
+        &mut self,
+        key: ChunkKey,
+        pos: BlockPos,
+        kind: FluidKind,
+        due: u64,
+    ) -> bool {
+        self.fluid[dimension_slot(key.dimension)].insert(pos, Some(kind), due)
+    }
+
+    pub(crate) fn cancel_fluid(&mut self, dimension: Dimension, pos: BlockPos) -> bool {
+        self.fluid[dimension_slot(dimension)].remove(pos)
     }
 
     pub fn enqueue_rescan(&mut self, work: RescanWork) {
@@ -264,15 +323,15 @@ pub fn run(_ctx: &mut TickContext<'_>, call: RuleCall<'_>) -> Result<PhaseReport
     })
 }
 
-pub(crate) fn fluid_due_for(
+pub(crate) fn fluid_schedule_for(
     dimension: Dimension,
     block: u16,
     now: u64,
     base_delay: u64,
-) -> Option<u64> {
+) -> Option<(FluidKind, u64)> {
     let kind = world::block_fluid_info(block).fluid_kind()?;
     let delay = world::fluid_delay_ticks(kind, dimension, base_delay);
-    Some(now.saturating_add(delay))
+    Some((kind, now.saturating_add(delay)))
 }
 
 mod reactions;

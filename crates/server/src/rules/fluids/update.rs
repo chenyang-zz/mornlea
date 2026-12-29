@@ -49,21 +49,30 @@ pub fn update(
         for dimension in SORTED_DIMENSIONS {
             batch.clear();
             let slot = dimension_slot(dimension);
-            while let Some((pos, item_due)) = schedule.fluid[slot].pop_due(now) {
+            while let Some((pos, item_due, scheduled_kind)) = schedule.fluid[slot].pop_due(now) {
                 if ctx.charge(WorkKind::FluidUpdates(dimension), 1).is_err() {
-                    schedule.fluid[slot].insert(pos, item_due);
+                    schedule.fluid[slot].insert(pos, scheduled_kind, item_due);
                     report.carried += schedule.fluid[slot].count_due(now);
                     break;
                 }
-                batch.push(pos);
+                batch.push((pos, scheduled_kind));
             }
             if batch.is_empty() {
                 continue;
             }
             report.examined += batch.len();
             let fast_lava = dimension.facts().fast_lava();
-            for &pos in &batch {
-                if settle_lava_reaction_at(ctx, dimension, pos)? {
+            for &(pos, scheduled_kind) in &batch {
+                if let Some(expected) = scheduled_kind {
+                    let live_kind = ctx
+                        .read()
+                        .block(dimension, pos)
+                        .and_then(|block| world::block_fluid_info(block).fluid_kind());
+                    if live_kind != Some(expected) {
+                        continue;
+                    }
+                }
+                if settle_lava_reaction_at(ctx, dimension, pos, schedule.active_scope.as_deref())? {
                     report.applied += 1;
                     let view = ctx.read();
                     for (dx, dy, dz) in SIX_NEIGHBORS {
@@ -71,11 +80,13 @@ pub fn update(
                             continue;
                         };
                         if let Some(block) = view.block(dimension, neighbor)
-                            && let Some(neighbor_due) = fluid_due_for(dimension, block, now, delay)
+                            && let Some((kind, neighbor_due)) =
+                                fluid_schedule_for(dimension, block, now, delay)
                         {
-                            schedule.enqueue_fluid(
+                            schedule.enqueue_fluid_kind(
                                 chunk_key(dimension, neighbor),
                                 neighbor,
+                                kind,
                                 neighbor_due,
                             );
                         }
@@ -185,33 +196,44 @@ pub fn update(
                         ctx,
                         dimension,
                         cell,
-                        |candidate| schedule.in_scope(dimension, candidate),
+                        schedule.active_scope.as_deref(),
                         &mut reacted,
                     )?;
                 }
                 let view = ctx.read();
                 if (step.requeue_self || retry_self)
                     && let Some(block) = view.block(dimension, pos)
-                    && let Some(self_due) = fluid_due_for(dimension, block, now, delay)
+                    && let Some((kind, self_due)) = fluid_schedule_for(dimension, block, now, delay)
                 {
-                    schedule.enqueue_fluid(chunk_key(dimension, pos), pos, self_due);
+                    schedule.enqueue_fluid_kind(chunk_key(dimension, pos), pos, kind, self_due);
                 }
                 for &cell in changed[..changed_len].iter().chain(reacted.iter()) {
-                    if let Some(block) = view.block(dimension, cell)
-                        && let Some(cell_due) = fluid_due_for(dimension, block, now, delay)
-                    {
-                        schedule.enqueue_fluid(chunk_key(dimension, cell), cell, cell_due);
+                    if let Some(block) = view.block(dimension, cell) {
+                        if let Some((kind, cell_due)) =
+                            fluid_schedule_for(dimension, block, now, delay)
+                        {
+                            schedule.enqueue_fluid_kind(
+                                chunk_key(dimension, cell),
+                                cell,
+                                kind,
+                                cell_due,
+                            );
+                        } else {
+                            schedule.cancel_fluid(dimension, cell);
+                        }
                     }
                     for (dx, dy, dz) in SIX_NEIGHBORS {
                         let Some(neighbor) = checked_add_pos(cell, dx, dy, dz) else {
                             continue;
                         };
                         if let Some(block) = view.block(dimension, neighbor)
-                            && let Some(neighbor_due) = fluid_due_for(dimension, block, now, delay)
+                            && let Some((kind, neighbor_due)) =
+                                fluid_schedule_for(dimension, block, now, delay)
                         {
-                            schedule.enqueue_fluid(
+                            schedule.enqueue_fluid_kind(
                                 chunk_key(dimension, neighbor),
                                 neighbor,
+                                kind,
                                 neighbor_due,
                             );
                         }

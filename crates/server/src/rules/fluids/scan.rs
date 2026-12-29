@@ -59,7 +59,7 @@ pub(super) fn scan_section(
         let Some(block) = section_cell(view, work, cell) else {
             continue;
         };
-        let Some(due) = fluid_due_for(work.key.dimension, block, now, delay) else {
+        let Some((kind, due)) = fluid_schedule_for(work.key.dimension, block, now, delay) else {
             continue;
         };
         let local_x = (cell % SECTION_SIZE as usize) as i32;
@@ -68,7 +68,7 @@ pub(super) fn scan_section(
         let Some(pos) = section_pos(work, local_x, local_y, local_z) else {
             continue;
         };
-        if schedule.enqueue_fluid_checked(work.key, pos, due) {
+        if schedule.enqueue_fluid_kind_checked(work.key, pos, kind, due) {
             enqueued += 1;
         }
     }

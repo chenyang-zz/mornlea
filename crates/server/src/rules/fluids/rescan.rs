@@ -168,13 +168,14 @@ fn advance_auto_rescans(
                 let view = ctx.read();
                 for &[x, y, z] in &emitted {
                     let pos = BlockPos::new(x, y, z);
-                    let Some(due) = view
-                        .block(bounds.key.dimension, pos)
-                        .and_then(|block| fluid_due_for(bounds.key.dimension, block, now, delay))
+                    let Some((kind, due)) =
+                        view.block(bounds.key.dimension, pos).and_then(|block| {
+                            fluid_schedule_for(bounds.key.dimension, block, now, delay)
+                        })
                     else {
                         continue;
                     };
-                    if schedule.enqueue_fluid_checked(bounds.key, pos, due) {
+                    if schedule.enqueue_fluid_kind_checked(bounds.key, pos, kind, due) {
                         report.applied += 1;
                     }
                 }

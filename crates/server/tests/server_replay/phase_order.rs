@@ -196,8 +196,8 @@ const DISPATCH_CHAIN: &[&str] = &[
     "mining::run",
     "source_player_restore::settle_action_costs",
     "crafting::run",
-    "supports::run",
     "fluids::settle_changed_reactions",
+    "supports::run",
     "feed_fluid_schedule",
     "environment::run",
 ];
