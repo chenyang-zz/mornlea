@@ -1150,6 +1150,25 @@ fn double_slab_rejects_waterlogging_and_mutators_preserve_waterlogged() {
             .unwrap()
             .is_waterlogged()
     );
+
+    let lit_signal = BlockState::campfire(HorizontalFacing::South, true, true, false);
+    assert_eq!(
+        lit_signal.flood_with_water(),
+        Some(BlockState::campfire(
+            HorizontalFacing::South,
+            false,
+            true,
+            true
+        ))
+    );
+    assert_eq!(
+        BlockState::lantern(true, false).flood_with_water(),
+        Some(BlockState::lantern(true, true))
+    );
+    assert_eq!(
+        BlockState::default_of(BlockId::Stone).flood_with_water(),
+        None
+    );
 }
 
 #[test]

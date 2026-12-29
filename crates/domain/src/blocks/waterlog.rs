@@ -105,6 +105,20 @@ impl BlockState {
             props,
         })
     }
+
+    /// Applies in-world waterlogging to a waterloggable block, extinguishing lit campfires.
+    pub const fn flood_with_water(self) -> Option<Self> {
+        let Some(wet) = self.with_waterlogged(true) else {
+            return None;
+        };
+        match wet.props {
+            BlockProps::Campfire(facing, _, signal_fire, true) => Some(Self {
+                block: self.block,
+                props: BlockProps::Campfire(facing, false, signal_fire, true),
+            }),
+            _ => Some(wet),
+        }
+    }
 }
 
 pub(super) const fn encode_waterlogged_state(state: BlockState) -> u16 {
