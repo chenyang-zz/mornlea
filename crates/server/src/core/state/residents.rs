@@ -24,6 +24,7 @@ pub struct ResidentTickState {
     pub(super) container_chunks: BTreeMap<ChunkKey, ContainerState>,
     pub(super) dirty_chunks: BTreeSet<ChunkKey>,
     pub(super) support_queue: SupportQueue,
+    pub(super) composter_ready: BTreeMap<(Dimension, BlockPos), u64>,
 }
 
 impl ResidentTickState {

@@ -64,10 +64,6 @@ impl AuthorityState {
         &mut self.passive_snow
     }
 
-    pub(crate) fn composter_ready_mut(&mut self) -> &mut BTreeMap<(Dimension, BlockPos), u64> {
-        &mut self.composter_ready
-    }
-
     pub(super) fn source_session_radius(&self, session: SessionKey) -> Option<u8> {
         let record = self.sessions.get(&session)?;
         if record.phase != SessionPhase::Active {

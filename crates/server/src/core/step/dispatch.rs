@@ -8,7 +8,6 @@ pub(super) struct DispatchRows<'a, 'ctx, 'goals> {
     pub(super) source_companions: &'a mut SourceCompanionBook,
     pub(super) source_players: &'a mut SourcePlayerBook,
     pub(super) passive_snow: &'a mut passives::PassiveSnowBook,
-    pub(super) composter_ready: &'a mut BTreeMap<(Dimension, BlockPos), u64>,
     pub(super) goals: &'a mut Option<&'goals mut SourceGoals>,
 }
 
@@ -22,7 +21,6 @@ pub(super) fn dispatch_rows(rows: DispatchRows<'_, '_, '_>) -> Result<(), Server
         source_companions,
         source_players,
         passive_snow,
-        composter_ready,
         goals,
     } = rows;
     for envelope in dispatched {
@@ -125,7 +123,7 @@ pub(super) fn dispatch_rows(rows: DispatchRows<'_, '_, '_>) -> Result<(), Server
         route_interaction(context, &envelope)?;
     }
     source_player_restore::settle_action_costs(source_players, context)?;
-    world_mutation::advance_composter_ready(context, composter_ready, tick)?;
+    world_mutation::advance_composter_ready(context, tick)?;
     for interaction in context.read().interactions().to_vec() {
         if interaction.kind != InteractionKind::Door {
             continue;
@@ -196,7 +194,7 @@ pub(super) fn dispatch_rows(rows: DispatchRows<'_, '_, '_>) -> Result<(), Server
     crafting::run(context, batch_call(RulePhase::WorkbenchLifecycle))?;
     fluids::settle_changed_reactions(context, fluid_schedule.active_scope())?;
     supports::run(context, batch_call(RulePhase::Support))?;
-    world_mutation::record_composter_ready(context, composter_ready, tick);
+    world_mutation::record_composter_ready(context, tick);
     feed_fluid_schedule(fluid_schedule, context, tick, fluid_delay);
     environment::run(context, batch_call(RulePhase::EnvironmentEnd))?;
     Ok(())

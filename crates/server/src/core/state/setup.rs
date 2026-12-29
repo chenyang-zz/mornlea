@@ -25,6 +25,7 @@ impl<'a> TickContext<'a> {
         context.container_chunks = residents.container_chunks;
         context.dirty_chunks = residents.dirty_chunks;
         context.support_queue = residents.support_queue;
+        context.composter_ready = residents.composter_ready;
         if let Some(record) = residents.sleep_record {
             context.sleep_record = record;
         }
@@ -95,6 +96,7 @@ impl<'a> TickContext<'a> {
             blocks: ChunkBlockObservations::new(),
             changed: BTreeMap::new(),
             support_queue: SupportQueue::default(),
+            composter_ready: BTreeMap::new(),
             ready: BTreeMap::new(),
             containers: BTreeMap::new(),
             container_chunks: BTreeMap::new(),

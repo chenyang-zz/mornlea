@@ -16,7 +16,9 @@ use crate::core::mutation::{PlacementResolveFailure, resolve_place, resolve_plac
 use crate::core::state::{AuthorityReadView, TickContext};
 
 mod survival;
-pub(crate) use self::survival::{advance_composter_ready, record_composter_ready};
+pub(crate) use self::survival::{
+    COMPOSTER_READY_TICKS, advance_composter_ready, record_composter_ready,
+};
 
 struct ActorBasis {
     dimension: Dimension,

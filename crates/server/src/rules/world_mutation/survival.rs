@@ -1,5 +1,4 @@
 use std::cell::RefCell;
-use std::collections::BTreeMap;
 
 use domain::blocks::{BlockId, BlockState, state_of};
 use domain::items::{
@@ -21,7 +20,7 @@ use crate::rules::harvest;
 const REFUSAL: ServerError = ServerError::InvalidInput {
     field: "interaction",
 };
-const COMPOSTER_READY_TICKS: u64 = 20;
+pub(crate) const COMPOSTER_READY_TICKS: u64 = 20;
 
 fn no_op_report() -> PhaseReport {
     PhaseReport {
@@ -248,9 +247,9 @@ pub(super) fn try_settle_survival_interaction(
 
 pub(crate) fn advance_composter_ready(
     ctx: &mut TickContext<'_>,
-    ready: &mut BTreeMap<(Dimension, BlockPos), u64>,
     tick: u64,
 ) -> Result<(), ServerError> {
+    let mut ready = ctx.take_composter_ready();
     if ready.is_empty() {
         return Ok(());
     }
@@ -259,6 +258,7 @@ pub(crate) fn advance_composter_ready(
         .filter_map(|(&coord, &ready_tick)| (ready_tick <= tick).then_some(coord))
         .collect();
     if due.is_empty() {
+        ctx.restore_composter_ready(ready);
         return Ok(());
     }
     let mut writes = Vec::new();
@@ -277,6 +277,7 @@ pub(crate) fn advance_composter_ready(
             }
         }
     }
+    ctx.restore_composter_ready(ready);
     if !writes.is_empty() {
         ctx.transaction()
             .try_system(SystemRule::Support, writes)
@@ -287,12 +288,10 @@ pub(crate) fn advance_composter_ready(
     Ok(())
 }
 
-pub(crate) fn record_composter_ready(
-    ctx: &TickContext<'_>,
-    ready: &mut BTreeMap<(Dimension, BlockPos), u64>,
-    tick: u64,
-) {
-    for observed in ctx.changed_blocks() {
+pub(crate) fn record_composter_ready(ctx: &mut TickContext<'_>, tick: u64) {
+    let changed = ctx.changed_blocks();
+    let ready = ctx.composter_ready_mut();
+    for observed in changed {
         let coord = (observed.key.dimension, observed.pos);
         if state_of(observed.block).and_then(BlockState::composter_level) == Some(7) {
             ready

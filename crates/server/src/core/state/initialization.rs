@@ -112,7 +112,6 @@ impl AuthorityState {
             source_players: SourcePlayerBook::default(),
             source_companions: SourceCompanionBook::default(),
             passive_snow: PassiveSnowBook::default(),
-            composter_ready: BTreeMap::new(),
             session_views: BTreeMap::new(),
             trusted_observer_enabled: false,
             trusted_observers: BTreeMap::new(),

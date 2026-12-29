@@ -1,3 +1,4 @@
+use std::collections::BTreeSet;
 use std::f32::consts::{FRAC_PI_2, PI};
 
 use domain::blocks::{
@@ -19,11 +20,17 @@ use engine::native::worldgen::NativeWorldgen;
 use protocol::{LoginStart, PlayIntent, admit_login};
 use server::contracts::{
     ActorAux, ActorBody, ActorKey, ActorLifecycle, ActorRecord, ActorRuntime, BlockWrite, ChunkKey,
-    CloseReason, EnvironmentState, InventoryRecord, PassiveAux, RuleCall, RuleEffect, RulePhase,
-    RuleReject, RuleTunables, ServerLimits, SessionKey, SystemRule, TickBudget, TransportKind,
+    ChunkRequestId, CloseReason, Deadline, EnvironmentState, InventoryRecord, PassiveAux,
+    RecoveredChunk, RuleCall, RuleEffect, RulePhase, RuleReject, RuleTunables, ServerError,
+    ServerLimits, SessionKey, SystemRule, TickBudget, TransportKind,
+};
+use server::core::acquisition::AcquiredChunkEvent;
+use server::core::chunk_retirement::{
+    ChunkRetirementPort, RejectedRetiredChunk, RetiredChunk, RetiredChunkId,
 };
 use server::core::mutation::{resolve_mine, resolve_place};
-use server::core::world::ReadyChunk;
+use server::core::world::{PreparedChunk, ReadyChunk};
+use server::rules::fluids::{self, FluidSchedule};
 use server::rules::player_survival::{
     FIRE_HEAT_BONUS_C, LIGHT_BLOCK_HEAT_BONUS_C, TORCH_HEAT_BONUS_C, block_heat_bonus_c,
 };
@@ -2000,4 +2007,165 @@ fn oak_sign_crafting_stack_limit_standing_wall_waterlogging_and_support_break() 
     assert_eq!(new_drops.len(), 2);
     assert!(new_drops.iter().all(|s| *s == stack(ITEM_OAK_SIGN, 1)));
     assert_eq!(GRASS, BlockId::Grass.default_state_id());
+}
+
+#[test]
+fn fluid_infinite_source_waterlogging_extinguishes_lit_campfire() {
+    let mid = BlockPos::new(5, 2, 5);
+    let left = BlockPos::new(4, 2, 5);
+    let right = BlockPos::new(6, 2, 5);
+    let lit_campfire = BlockState::campfire(HorizontalFacing::North, true, false, false).id();
+    let expected = BlockState::campfire(HorizontalFacing::North, false, false, true).id();
+    let mut cells = Vec::new();
+    for x in 3..=7 {
+        for z in 4..=6 {
+            cells.push((BlockPos::new(x, 1, z), STONE));
+        }
+    }
+    cells.extend([
+        (left, WATER_SOURCE),
+        (right, WATER_SOURCE),
+        (mid, lit_campfire),
+        (BlockPos::new(5, 2, 4), STONE),
+        (BlockPos::new(5, 2, 6), STONE),
+        (BlockPos::new(3, 2, 5), STONE),
+        (BlockPos::new(7, 2, 5), STONE),
+        (BlockPos::new(4, 2, 4), STONE),
+        (BlockPos::new(4, 2, 6), STONE),
+        (BlockPos::new(6, 2, 4), STONE),
+        (BlockPos::new(6, 2, 6), STONE),
+    ]);
+    let key = ChunkKey {
+        dimension: DIM,
+        pos: ChunkPos::new(0, 0),
+    };
+    let mut state = authority(77);
+    let mut ctx = TickContext::harness_full(&mut state);
+    ctx.preload_ready_chunk(ReadyChunk::try_new(key, 1, 1, flat_chunk(&cells)).expect("chunk"));
+    ctx.stage(RuleEffect::Environment(env_at(77, 0, 6000)))
+        .expect("env");
+    let mut schedule = FluidSchedule::new();
+    schedule.enqueue_fluid(key, left, 0);
+    schedule.enqueue_fluid(key, right, 0);
+    for tick in 0..20 {
+        fluids::update(&mut schedule, &mut ctx, tick, 5).expect("fluid update");
+    }
+    assert_eq!(ctx.read().block(DIM, mid), Some(expected));
+    assert_eq!(world::block_emission(expected), 0);
+}
+
+struct AcceptingRetirement {
+    held: Vec<RetiredChunk>,
+}
+
+impl ChunkRetirementPort for AcceptingRetirement {
+    fn submit(&mut self, owner: RetiredChunk) -> Result<(), RejectedRetiredChunk> {
+        self.held.push(owner);
+        Ok(())
+    }
+
+    fn collect(&mut self, _: usize) -> Result<Vec<RetiredChunkId>, ServerError> {
+        Ok(Vec::new())
+    }
+
+    fn occupied(&self) -> usize {
+        self.held.len()
+    }
+
+    fn close(&mut self, _: Deadline) -> Result<(), ServerError> {
+        Ok(())
+    }
+}
+
+fn load_saved_chunk(state: &mut AuthorityState, key: ChunkKey, request_id: u64, chunk: Chunk) {
+    state
+        .replace_chunk_wants(BTreeSet::from([key]))
+        .expect("want");
+    let reservation = state.reserve_chunk_load(key).expect("reserve");
+    let request = ChunkRequestId::try_new(request_id).expect("req");
+    state.bind_chunk_load(reservation, request).expect("bind");
+    let prepared = PreparedChunk::try_new(
+        key,
+        reservation.generation(),
+        RecoveredChunk {
+            chunk,
+            revision: 1,
+            persisted_revision: 1,
+            needs_rewrite: false,
+            recovered: false,
+        },
+    )
+    .expect("prepared");
+    state
+        .offer_acquired(AcquiredChunkEvent::Load {
+            key,
+            generation: reservation.generation(),
+            request,
+            result: Ok(Some(prepared)),
+        })
+        .expect("offer");
+}
+
+#[test]
+fn composter_level_7_restores_timer_across_chunk_load_and_retirement() {
+    let key = ChunkKey {
+        dimension: DIM,
+        pos: ChunkPos::new(0, 0),
+    };
+    let pos = BlockPos::new(5, 1, 5);
+    let level7 = BlockState::composter(7).expect("level 7").id();
+    let level8 = BlockState::composter(8).expect("level 8").id();
+    let saved = flat_chunk(&[(pos, level7)]);
+
+    let mut restarted = authority(88);
+    restarted.enable_live_chunks().expect("live chunks");
+    load_saved_chunk(&mut restarted, key, 1, saved.clone());
+    for _ in 0..20 {
+        restarted.advance_tick_full().expect("tick");
+    }
+    assert_eq!(
+        restarted.settled_read().unwrap().block(DIM, pos),
+        Some(level7)
+    );
+    restarted.advance_tick_full().expect("ready tick");
+    assert_eq!(
+        restarted.settled_read().unwrap().block(DIM, pos),
+        Some(level8)
+    );
+
+    let mut reloaded = authority(89);
+    reloaded.enable_live_chunks().expect("live chunks");
+    load_saved_chunk(&mut reloaded, key, 1, saved.clone());
+    for _ in 0..5 {
+        reloaded.advance_tick_full().expect("pre-retire tick");
+    }
+    assert_eq!(
+        reloaded.settled_read().unwrap().block(DIM, pos),
+        Some(level7)
+    );
+
+    reloaded
+        .replace_chunk_wants(BTreeSet::new())
+        .expect("drop want");
+    let mut retirement = AcceptingRetirement { held: Vec::new() };
+    let retired = reloaded
+        .retire_unwanted_chunks(&mut retirement, 1)
+        .expect("retire");
+    assert_eq!(retired.retired, 1);
+
+    load_saved_chunk(&mut reloaded, key, 2, saved);
+    for _ in 0..20 {
+        reloaded.advance_tick_full().expect("post-reload tick");
+    }
+    assert_eq!(
+        reloaded.settled_read().unwrap().block(DIM, pos),
+        Some(level7)
+    );
+    reloaded
+        .advance_tick_full()
+        .expect("post-reload ready tick");
+    assert_eq!(
+        reloaded.settled_read().unwrap().block(DIM, pos),
+        Some(level8)
+    );
 }
