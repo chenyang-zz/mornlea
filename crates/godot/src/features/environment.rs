@@ -49,6 +49,7 @@ pub(crate) struct MornleaEnvironmentFeature {
     display_time_ticks: u16,
     thunder_flash: f32,
     atmosphere: SkyAtmosphere,
+    last_synced: Option<(u16, Weather, Season, u16)>,
     #[base]
     base: Base<Node>,
 }
@@ -65,6 +66,7 @@ impl INode for MornleaEnvironmentFeature {
             display_time_ticks: 6_000,
             thunder_flash: 0.0,
             atmosphere: SkyAtmosphere::default(),
+            last_synced: None,
             base,
         }
     }
@@ -157,18 +159,21 @@ impl MornleaEnvironmentFeature {
             return Err("environment activation before bind");
         }
         self.active = true;
+        self.last_synced = None;
         self.sync_visuals();
         Ok(())
     }
 
     pub(crate) fn reset(&mut self) {
         self.clear();
+        self.last_synced = None;
         self.sync_visuals();
     }
 
     pub(crate) fn deactivate(&mut self) {
         self.active = false;
         self.clear();
+        self.last_synced = None;
         self.sync_visuals();
         self.world_environment = None;
         self.terrain_materials = [None, None, None];
@@ -216,8 +221,8 @@ impl MornleaEnvironmentFeature {
         }
     }
 
-    pub(crate) fn current_daylight(&self) -> f32 {
-        self.atmosphere.daylight
+    pub(crate) fn current_atmosphere(&self) -> SkyAtmosphere {
+        self.atmosphere
     }
 
     fn clear(&mut self) {
@@ -229,6 +234,22 @@ impl MornleaEnvironmentFeature {
     }
 
     fn sync_visuals(&mut self) {
+        let thunder_flash_q = if self.thunder_flash.is_finite() {
+            (self.thunder_flash.clamp(0.0, 1.0) * 1000.0).round() as u16
+        } else {
+            0
+        };
+        let key = (
+            self.display_time_ticks,
+            self.weather_state,
+            self.season_state,
+            thunder_flash_q,
+        );
+        if self.last_synced == Some(key) {
+            return;
+        }
+        self.last_synced = Some(key);
+
         let atmosphere = compute_atmosphere(
             self.display_time_ticks,
             self.weather_state,

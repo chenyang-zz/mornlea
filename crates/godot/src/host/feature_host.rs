@@ -89,11 +89,11 @@ impl INode for MornleaFeatureHost {
         self.deactivate();
     }
 
-    fn process(&mut self, _delta: f64) {
+    fn process(&mut self, delta: f64) {
         if self.bridge.is_none() {
             return;
         }
-        self.dispatch_tick();
+        self.dispatch_tick(delta);
     }
 }
 

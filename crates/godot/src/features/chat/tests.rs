@@ -148,7 +148,10 @@ fn chat_log_enforces_32_line_bound_dedup_fade_and_scroll() {
     assert_eq!(line_alpha(CHAT_FADE_SECS, false), 0.0);
     assert_eq!(line_alpha(CHAT_FADE_SECS + 5.0, true), 1.0);
 
-    log.tick(CHAT_FADE_SECS + 1.0);
+    assert!(!log.tick(8.5));
+    assert!(log.tick(0.8));
+    assert!(log.tick(1.0));
+    assert!(!log.tick(1.0));
     assert!(log.visible_bottom_up(false, 10).is_empty());
     assert_eq!(log.visible_bottom_up(true, 10).len(), 10);
 

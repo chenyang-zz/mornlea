@@ -1,7 +1,7 @@
-use ::client::contracts::{ConfirmedRevision, FamilyOperation, RecordHeader, SessionEpoch};
-use ::client::input::{ClientIntent, ContainerToken, CraftingViewToken};
-use ::client::presentation::frame::PlayerViewRecord;
-use ::client::presentation::{Correction, CorrectionReason, MovementIntent, Pose};
+use client::contracts::{ConfirmedRevision, FamilyOperation, RecordHeader, SessionEpoch};
+use client::input::{ClientIntent, ContainerToken, CraftingViewToken};
+use client::presentation::frame::PlayerViewRecord;
+use client::presentation::{Correction, CorrectionReason, MovementIntent, Pose};
 use domain::blocks::{
     BED_FOOT_SOUTH, CARROT_FIRST, CHEST, DIRT, DOOR_LOWER_SOUTH_CLOSED, DOOR_UPPER, FARMLAND_DRY,
     FARMLAND_WET, FURNACE, GRASS, SAPLING, STONE, WHEAT_FIRST, WORKBENCH,
@@ -128,6 +128,34 @@ fn fixed_20hz_cadence_emits_at_50ms_and_caps_lag_spikes() {
         a.intent,
         ClientIntent::PlayerInput(c) if c.actions().primary
     )));
+}
+
+#[test]
+fn tick_alpha_tracks_sub_tick_remainder_and_settles_when_blocked() {
+    let mut state = DesktopInputState::default();
+    assert_eq!(state.tick_alpha(), 1.0);
+    state.on_frame_admitted(true, Some((0.0, 0.0)), true);
+    let forward = RawDeviceState {
+        focused: true,
+        move_forward: true,
+        ..RawDeviceState::default()
+    };
+
+    let t0 = state.tick_counter();
+    let _ = state.sample_cadence(0.015, forward, false, |_| InteractionTarget::default());
+    assert_eq!(state.tick_counter(), t0);
+    assert!((state.tick_alpha() - 0.3).abs() < 1e-5);
+
+    let _ = state.sample_cadence(0.020, forward, false, |_| InteractionTarget::default());
+    assert_eq!(state.tick_counter(), t0);
+    assert!((state.tick_alpha() - 0.7).abs() < 1e-5);
+
+    let _ = state.sample_cadence(0.020, forward, false, |_| InteractionTarget::default());
+    assert_eq!(state.tick_counter(), t0 + 1);
+    assert!((state.tick_alpha() - 0.1).abs() < 1e-5);
+
+    let _ = state.sample_cadence(0.016, forward, true, |_| InteractionTarget::default());
+    assert_eq!(state.tick_alpha(), 1.0);
 }
 
 #[test]

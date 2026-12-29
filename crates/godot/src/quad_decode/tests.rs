@@ -575,10 +575,22 @@ fn quad_decode_splits_mixed_section_payload_by_material() {
     let geometry = decode_section(&[terrain, cutout, water]).expect("mixed payload must decode");
     assert_eq!(geometry.opaque.vertices.len(), 4);
     assert_eq!(geometry.opaque.indices, QUAD_INDICES);
+    assert_eq!(geometry.opaque.cull_faces, vec![Face::PosY as u8]);
     assert_eq!(geometry.cutout.vertices.len(), 4);
     assert_eq!(geometry.cutout.indices, QUAD_INDICES);
+    assert_eq!(geometry.cutout.cull_faces, vec![Face::PosY as u8]);
     assert_eq!(geometry.water.vertices.len(), 4);
     assert_eq!(geometry.water.indices, QUAD_INDICES);
+    assert_eq!(geometry.water.cull_faces, vec![super::CULL_FACE_NONE]);
+
+    let plant = TestQuad {
+        face: 6,
+        material: PLANT_MATERIAL_FIRST,
+        ..TestQuad::default()
+    }
+    .pack();
+    let plant_geom = decode_section(&[plant]).expect("plant must decode");
+    assert_eq!(plant_geom.cutout.cull_faces, vec![super::CULL_FACE_NONE]);
 
     let water_only = decode_section(&[water, water]).expect("water-only payload must decode");
     assert_eq!(water_only.water.vertices.len(), 8);

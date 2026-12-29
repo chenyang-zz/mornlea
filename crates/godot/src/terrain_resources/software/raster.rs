@@ -1,14 +1,25 @@
+mod pool;
+mod project;
 mod scanline;
 
-use std::sync::Mutex;
+use std::sync::atomic::AtomicUsize;
+use std::sync::{Arc, Mutex};
 
+use super::far::FarSurface;
 use crate::bridge::ATLAS_LAYER_BYTES;
-use crate::quad_decode::{ExpandedVertex, QUAD_INDICES};
-use crate::terrain_resources::SECTION_EDGE_BLOCKS;
+use crate::quad_decode::ExpandedVertex;
+use pool::{MAX_POOL_THREADS, StripJob, run_parallel_strips};
+use project::{
+    PixelBounds, Vertex, axial_face_culled, bounds_outside_frustum, camera_world_position,
+    emit_quad_triangles, multiply_view_proj, section_matrix, surface_distance_sq,
+};
 use scanline::{
-    Interpolants, PIXEL_BYTES, PreparedTriangle, RasterContext, Screen, ceil_clamped_usize,
+    FogParams, PIXEL_BYTES, PreparedTriangle, RasterContext, TriangleShade, aces_tone_map,
     linear_lut, log2_lut, rasterize_strip,
 };
+
+#[cfg(test)]
+use project::pixel_bounds_to_ndc;
 
 const STRIP_ROWS: usize = 16;
 
@@ -25,10 +36,11 @@ pub(super) struct Quad {
     pub layer: u16,
     pub sky: u8,
     pub block: u8,
+    pub cull_face: u8,
 }
 
 impl Quad {
-    pub(super) fn from_vertices(vertices: &[ExpandedVertex; 4]) -> Self {
+    pub(super) fn from_vertices(vertices: &[ExpandedVertex; 4], cull_face: u8) -> Self {
         let first = vertices[0];
         Self {
             corners: vertices.map(|v| Corner {
@@ -39,6 +51,7 @@ impl Quad {
             layer: first.layer,
             sky: first.sky,
             block: first.block,
+            cull_face,
         }
     }
 }
@@ -57,86 +70,52 @@ pub(super) struct Camera {
     pub view: [[f32; 4]; 3],
     pub projection: [[f32; 4]; 4],
     pub daylight: f32,
+    pub fog_color: [f32; 3],
+    pub fog_density: f32,
+    pub fog_start: f32,
+    pub fog_end: f32,
 }
 
 #[derive(Default)]
 pub(super) struct Scratch {
     tris: Vec<PreparedTriangle>,
-    batch: Vec<(f32, usize)>,
     bins: Vec<Vec<u32>>,
-    strip_bufs: Vec<Vec<[f32; 4]>>,
+    strip_outputs: Vec<Mutex<Vec<u8>>>,
+    caller_buf: Vec<[f32; 4]>,
 }
 
-#[derive(Clone, Copy)]
-struct Vertex {
-    clip: [f64; 4],
-    uv_light: [f32; 3],
+pub(super) fn atlas_layers_arc(atlas: &[u8]) -> Arc<[[u8; ATLAS_LAYER_BYTES]]> {
+    Arc::from(atlas.as_chunks::<ATLAS_LAYER_BYTES>().0)
 }
 
-fn multiply_view_proj(view: &[[f64; 4]; 3], projection: &[[f64; 4]; 4]) -> [[f64; 4]; 4] {
-    std::array::from_fn(|r| {
-        let p = projection[r];
-        [
-            p[0] * view[0][0] + p[1] * view[1][0] + p[2] * view[2][0],
-            p[0] * view[0][1] + p[1] * view[1][1] + p[2] * view[2][1],
-            p[0] * view[0][2] + p[1] * view[1][2] + p[2] * view[2][2],
-            p[0] * view[0][3] + p[1] * view[1][3] + p[2] * view[2][3] + p[3],
-        ]
-    })
-}
-
-fn section_matrix(vp: &[[f64; 4]; 4], origin: [f32; 3]) -> [[f64; 4]; 4] {
-    let [ox, oy, oz] = origin.map(f64::from);
-    std::array::from_fn(|r| {
-        let row = vp[r];
-        [
-            row[0],
-            row[1],
-            row[2],
-            row[0] * ox + row[1] * oy + row[2] * oz + row[3],
-        ]
-    })
-}
-
-fn bounds_outside_frustum(min: [f32; 3], max: [f32; 3], m: &[[f64; 4]; 4]) -> bool {
-    if !min.iter().chain(&max).all(|v| v.is_finite()) {
-        return false;
-    }
-    let mut mask = 0x3fu8;
-    for ix in [f64::from(min[0]), f64::from(max[0])] {
-        for iy in [f64::from(min[1]), f64::from(max[1])] {
-            for iz in [f64::from(min[2]), f64::from(max[2])] {
-                let w = m[3][0] * ix + m[3][1] * iy + m[3][2] * iz + m[3][3];
-                let x = m[0][0] * ix + m[0][1] * iy + m[0][2] * iz + m[0][3];
-                let y = m[1][0] * ix + m[1][1] * iy + m[1][2] * iz + m[1][3];
-                let z = m[2][0] * ix + m[2][1] * iy + m[2][2] * iz + m[2][3];
-                let mut out = 0u8;
-                if x < -w {
-                    out |= 1 << 0;
-                }
-                if x > w {
-                    out |= 1 << 1;
-                }
-                if y < -w {
-                    out |= 1 << 2;
-                }
-                if y > w {
-                    out |= 1 << 3;
-                }
-                if z < -w {
-                    out |= 1 << 4;
-                }
-                if z > w {
-                    out |= 1 << 5;
-                }
-                mask &= out;
-                if mask == 0 {
-                    return false;
-                }
-            }
+fn fog_from_camera(camera: &Camera) -> FogParams {
+    let density = if camera.fog_density.is_finite() && camera.fog_density > 0.0 {
+        camera.fog_density
+    } else {
+        0.0
+    };
+    let (start, end) = if camera.fog_start.is_finite()
+        && camera.fog_end.is_finite()
+        && camera.fog_end > camera.fog_start
+    {
+        (camera.fog_start.max(0.0), camera.fog_end)
+    } else {
+        (0.0, 0.0)
+    };
+    let color = camera.fog_color.map(|c| {
+        if c.is_finite() {
+            c.clamp(0.0, 1.0)
+        } else {
+            0.0
         }
+    });
+    FogParams {
+        color,
+        density,
+        start,
+        end,
+        enabled: density > 0.0 || end > start,
     }
-    mask != 0
 }
 
 #[cfg(test)]
@@ -145,10 +124,29 @@ pub(super) fn render(
     surfaces: &[Surface<'_>],
     atlas: &[u8],
     output: &mut [[f32; 4]],
-) {
+) -> Option<[f32; 4]> {
+    render_with_far(camera, surfaces, &[], atlas, output)
+}
+
+#[cfg(test)]
+pub(super) fn render_with_far(
+    camera: &Camera,
+    surfaces: &[Surface<'_>],
+    far_surfaces: &[FarSurface<'_>],
+    atlas: &[u8],
+    output: &mut [[f32; 4]],
+) -> Option<[f32; 4]> {
     let mut scratch = Scratch::default();
     let mut bytes = vec![0u8; output.len() * PIXEL_BYTES];
-    render_to_bytes_with_scratch(camera, surfaces, atlas, &mut bytes, &mut scratch);
+    let layers = atlas_layers_arc(atlas);
+    let rect = render_to_bytes_with_scratch(
+        camera,
+        surfaces,
+        far_surfaces,
+        &layers,
+        &mut bytes,
+        &mut scratch,
+    );
     for (dst, chunk) in output.iter_mut().zip(bytes.as_chunks::<PIXEL_BYTES>().0) {
         *dst = [
             f32::from_ne_bytes(chunk[0..4].try_into().unwrap()),
@@ -157,33 +155,44 @@ pub(super) fn render(
             f32::from_ne_bytes(chunk[12..16].try_into().unwrap()),
         ];
     }
+    rect
 }
 
 pub(super) fn render_to_bytes_with_scratch(
     camera: &Camera,
     surfaces: &[Surface<'_>],
-    atlas: &[u8],
+    far_surfaces: &[FarSurface<'_>],
+    layers: &Arc<[[u8; ATLAS_LAYER_BYTES]]>,
     out_bytes: &mut [u8],
     scratch: &mut Scratch,
-) {
+) -> Option<[f32; 4]> {
     let max_threads = std::thread::available_parallelism()
         .map_or(1, |n| n.get())
-        .min(4);
-    render_to_bytes_with_threads(camera, surfaces, atlas, out_bytes, scratch, max_threads);
+        .clamp(1, MAX_POOL_THREADS);
+    render_to_bytes_with_threads(
+        camera,
+        surfaces,
+        far_surfaces,
+        layers,
+        out_bytes,
+        scratch,
+        max_threads,
+    )
 }
 
 fn render_to_bytes_with_threads(
     camera: &Camera,
     surfaces: &[Surface<'_>],
-    atlas: &[u8],
+    far_surfaces: &[FarSurface<'_>],
+    layers_arc: &Arc<[[u8; ATLAS_LAYER_BYTES]]>,
     out_bytes: &mut [u8],
     scratch: &mut Scratch,
     max_threads: usize,
-) {
-    let layers = atlas.as_chunks::<ATLAS_LAYER_BYTES>().0;
-    if layers.is_empty() || camera.width == 0 || camera.height == 0 {
+) -> Option<[f32; 4]> {
+    let layers = layers_arc.as_ref();
+    if (layers.is_empty() && far_surfaces.is_empty()) || camera.width == 0 || camera.height == 0 {
         out_bytes.fill(0);
-        return;
+        return None;
     }
     let level = if camera.daylight.is_finite() {
         camera.daylight.clamp(0.0, 1.0)
@@ -197,103 +206,141 @@ fn render_to_bytes_with_threads(
     let view = camera.view.map(|row| row.map(f64::from));
     let projection = camera.projection.map(|row| row.map(f64::from));
     let vp = multiply_view_proj(&view, &projection);
-
-    let mut sections: Vec<_> = surfaces
-        .iter()
-        .filter_map(|surface| {
-            let m = section_matrix(&vp, surface.origin);
-            if let Some((min, max)) = surface.bounds
-                && bounds_outside_frustum(min, max, &m)
-            {
-                return None;
-            }
-            let [x, y, z] = surface.origin.map(|n| n + SECTION_EDGE_BLOCKS as f32 * 0.5);
-            let distance = camera
-                .view
-                .iter()
-                .map(|[a, b, c, d]| (a * x + b * y + c * z + d).powi(2))
-                .sum::<f32>();
-            Some((distance, m, surface))
-        })
-        .collect();
-    sections.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let cam_world = camera_world_position(&camera.view);
+    let linear = linear_lut();
 
     scratch.tris.clear();
-    let [a, b, c, _] = camera.view[2];
-    let max_layer = layers.len() - 1;
-    for (_, m, surface) in sections {
-        scratch.batch.clear();
-        scratch
-            .batch
-            .extend(surface.quads.iter().enumerate().map(|(index, quad)| {
-                let [x, y, z] = quad.corners[0].position;
-                (-(a * x + b * y + c * z), index)
-            }));
-        scratch.batch.sort_by(|a, b| a.0.total_cmp(&b.0));
-        for &(_, index) in &scratch.batch {
-            let quad = &surface.quads[index];
-            let sky = 0.08 + (level - 0.08) * (f32::from(quad.sky) / 15.0);
-            let base = (sky * ambient).max(f32::from(quad.block) / 15.0) * exposure;
-            let corners = quad.corners.map(|v| {
-                let [px, py, pz] = v.position.map(f64::from);
-                Vertex {
-                    clip: m.map(|[r0, r1, r2, r3]| r0 * px + r1 * py + r2 * pz + r3),
-                    uv_light: [v.uv[0], v.uv[1], v.shade * base],
+    let mut pixel_bounds = PixelBounds::empty();
+
+    if !layers.is_empty() {
+        let mut sections: Vec<_> = surfaces
+            .iter()
+            .filter_map(|surface| {
+                let m = section_matrix(&vp, surface.origin);
+                if let Some((min, max)) = surface.bounds
+                    && bounds_outside_frustum(min, max, &m)
+                {
+                    return None;
                 }
+                let distance = surface_distance_sq(&camera.view, surface.origin, surface.bounds);
+                Some((distance, m, surface))
+            })
+            .collect();
+        sections.sort_by(|a, b| a.0.total_cmp(&b.0));
+
+        let max_layer = layers.len() - 1;
+        for (_, m, surface) in sections {
+            let cam_local = cam_world.map(|cw| {
+                [
+                    cw[0] - surface.origin[0],
+                    cw[1] - surface.origin[1],
+                    cw[2] - surface.origin[2],
+                ]
             });
-            if (0..3).any(|i| {
-                corners.iter().all(|v| v.clip[i] < -v.clip[3])
-                    || corners.iter().all(|v| v.clip[i] > v.clip[3])
-            }) {
-                continue;
+            for quad in surface.quads {
+                if !surface.cutout
+                    && let Some(local) = cam_local
+                    && axial_face_culled(quad.cull_face, local, quad.corners[0].position)
+                {
+                    continue;
+                }
+                let sky = 0.08 + (level - 0.08) * (f32::from(quad.sky) / 15.0);
+                let base = (sky * ambient).max(f32::from(quad.block) / 15.0) * exposure;
+                let corners = quad.corners.map(|v| {
+                    let [px, py, pz] = v.position.map(f64::from);
+                    Vertex {
+                        clip: m.map(|[r0, r1, r2, r3]| r0 * px + r1 * py + r2 * pz + r3),
+                        uv_light: [v.uv[0], v.uv[1], v.shade * base],
+                    }
+                });
+                // The decode permits every u16. A sampler2DArray clamps the
+                // layer index even when its UV addressing mode is repeat.
+                let layer = usize::from(quad.layer).min(max_layer) as u16;
+                emit_quad_triangles(
+                    corners,
+                    camera.width,
+                    camera.height,
+                    TriangleShade::Textured {
+                        layer,
+                        cutout: surface.cutout,
+                    },
+                    &mut scratch.tris,
+                    &mut pixel_bounds,
+                );
             }
-            // The decode permits every u16. A sampler2DArray clamps the
-            // layer index even when its UV addressing mode is repeat.
-            let layer = usize::from(quad.layer).min(max_layer) as u16;
-            if corners.iter().all(|v| v.near() >= 0.0) {
-                let projected = corners.map(|v| v.project(camera.width, camera.height));
-                for triangle in QUAD_INDICES.as_chunks::<3>().0 {
-                    push_screen_triangle(
-                        triangle.map(|i| projected[i as usize]),
-                        camera.width,
-                        camera.height,
-                        layer,
-                        surface.cutout,
-                        &mut scratch.tris,
-                    );
+        }
+    }
+
+    if !far_surfaces.is_empty() {
+        let mut far_ordered: Vec<_> = far_surfaces
+            .iter()
+            .filter_map(|surface| {
+                let m = section_matrix(&vp, surface.origin);
+                if let Some((min, max)) = surface.bounds
+                    && bounds_outside_frustum(min, max, &m)
+                {
+                    return None;
                 }
-            } else {
-                for triangle in QUAD_INDICES.as_chunks::<3>().0 {
-                    clip_and_collect(
-                        triangle.map(|i| corners[i as usize]),
-                        camera.width,
-                        camera.height,
-                        layer,
-                        surface.cutout,
-                        &mut scratch.tris,
-                    );
+                let distance = surface_distance_sq(&camera.view, surface.origin, surface.bounds);
+                Some((distance, m, surface))
+            })
+            .collect();
+        far_ordered.sort_by(|a, b| a.0.total_cmp(&b.0));
+
+        for (_, m, surface) in far_ordered {
+            let cam_local = cam_world.map(|cw| {
+                [
+                    cw[0] - surface.origin[0],
+                    cw[1] - surface.origin[1],
+                    cw[2] - surface.origin[2],
+                ]
+            });
+            for quad in surface.quads {
+                if let Some(local) = cam_local
+                    && axial_face_culled(quad.cull_face, local, quad.corners[0])
+                {
+                    continue;
                 }
+                let linear_rgb = quad
+                    .atlas_layer
+                    .and_then(|idx| layers.get(usize::from(idx)))
+                    .map(|layer| {
+                        let [r, g, b, _] = layer.as_chunks::<4>().0[340];
+                        [linear[r as usize], linear[g as usize], linear[b as usize]]
+                    })
+                    .unwrap_or(quad.fallback_linear_rgb);
+                let base = (level * ambient).max(f32::from(quad.block_light) / 15.0) * exposure;
+                let shaded_rgb = aces_tone_map(linear_rgb, quad.shade * base);
+                let corners = quad.corners.map(|pos| {
+                    let [px, py, pz] = pos.map(f64::from);
+                    Vertex {
+                        clip: m.map(|[r0, r1, r2, r3]| r0 * px + r1 * py + r2 * pz + r3),
+                        uv_light: [0.0; 3],
+                    }
+                });
+                emit_quad_triangles(
+                    corners,
+                    camera.width,
+                    camera.height,
+                    TriangleShade::Flat { rgb: shaded_rgb },
+                    &mut scratch.tris,
+                    &mut pixel_bounds,
+                );
             }
         }
     }
 
     if scratch.tris.is_empty() {
         out_bytes.fill(0);
-        return;
+        return None;
     }
 
     let width = camera.width;
     let height = camera.height;
     let strip_count = height.div_ceil(STRIP_ROWS);
     let strip_pixels = STRIP_ROWS.min(height) * width;
-    let threads = max_threads.clamp(1, 4).min(strip_count);
-
-    if scratch.strip_bufs.len() < threads {
-        scratch.strip_bufs.resize_with(threads, Vec::new);
-    }
-    for buf in &mut scratch.strip_bufs[..threads] {
-        buf.resize(strip_pixels, [0.0; 4]);
-    }
+    let threads = max_threads.clamp(1, MAX_POOL_THREADS).min(strip_count);
+    let fog = fog_from_camera(camera);
 
     if scratch.bins.len() < strip_count {
         scratch.bins.resize_with(strip_count, Vec::new);
@@ -309,172 +356,74 @@ fn render_to_bytes_with_threads(
         }
     }
 
-    let ctx = RasterContext {
-        width,
-        layers,
-        linear: linear_lut(),
-        log2_table: log2_lut(),
-    };
-    let tris_ref = &scratch.tris;
-    let bins_ref = &scratch.bins[..strip_count];
     let strip_bytes = STRIP_ROWS * width * PIXEL_BYTES;
     if threads == 1 {
-        let strip_buf = &mut scratch.strip_bufs[0];
-        for (strip, (out_chunk, bin)) in out_bytes.chunks_mut(strip_bytes).zip(bins_ref).enumerate()
+        if scratch.caller_buf.len() < strip_pixels {
+            scratch.caller_buf.resize(strip_pixels, [0.0; 4]);
+        }
+        let ctx = RasterContext {
+            width,
+            layers,
+            linear,
+            log2_table: log2_lut(),
+            fog,
+        };
+        for (strip, out_chunk) in out_bytes
+            .chunks_mut(strip_bytes)
+            .enumerate()
+            .take(strip_count)
         {
             let row_start = strip * STRIP_ROWS;
             let row_end = (row_start + STRIP_ROWS).min(height);
             rasterize_strip(
-                strip_buf,
+                &mut scratch.caller_buf,
                 out_chunk,
                 row_start..row_end,
-                bin,
-                tris_ref,
+                &scratch.bins[strip],
+                &scratch.tris,
                 &ctx,
             );
         }
-        return;
+        return pixel_bounds.to_ndc(width, height);
     }
 
-    let work = Mutex::new(out_bytes.chunks_mut(strip_bytes).zip(bins_ref).enumerate());
-    let worker_bufs = &mut scratch.strip_bufs[..threads];
-    let run_worker = |strip_buf: &mut Vec<[f32; 4]>| loop {
-        let next = work.lock().expect("strip work").next();
-        let Some((strip, (out_chunk, bin))) = next else {
-            break;
-        };
-        let row_start = strip * STRIP_ROWS;
-        let row_end = (row_start + STRIP_ROWS).min(height);
-        rasterize_strip(
-            strip_buf,
-            out_chunk,
-            row_start..row_end,
-            bin,
-            tris_ref,
-            &ctx,
-        );
+    if scratch.strip_outputs.len() < strip_count {
+        scratch
+            .strip_outputs
+            .resize_with(strip_count, || Mutex::new(Vec::new()));
+    }
+    let job = StripJob {
+        width,
+        height,
+        strip_rows: STRIP_ROWS,
+        strip_count,
+        fog,
+        layers: Arc::clone(layers_arc),
+        tris: std::mem::take(&mut scratch.tris),
+        bins: std::mem::take(&mut scratch.bins),
+        strip_outputs: std::mem::take(&mut scratch.strip_outputs),
+        next_strip: AtomicUsize::new(0),
     };
-    let (first_buf, rest_bufs) = worker_bufs.split_first_mut().expect("at least one worker");
-    std::thread::scope(|scope| {
-        for buf in rest_bufs {
-            scope.spawn(move || run_worker(buf));
-        }
-        run_worker(first_buf);
-    });
-}
+    let finished = run_parallel_strips(threads, job, &mut scratch.caller_buf);
+    scratch.tris = finished.tris;
+    scratch.bins = finished.bins;
+    scratch.strip_outputs = finished.strip_outputs;
 
-impl Vertex {
-    fn near(self) -> f64 {
-        self.clip[2] + self.clip[3]
-    }
-
-    fn intersect(self, outside: Self) -> Self {
-        let t = self.near() / (self.near() - outside.near());
-        Self {
-            clip: std::array::from_fn(|i| self.clip[i] + (outside.clip[i] - self.clip[i]) * t),
-            uv_light: std::array::from_fn(|i| {
-                self.uv_light[i] + (outside.uv_light[i] - self.uv_light[i]) * t as f32
-            }),
+    for (strip, out_chunk) in out_bytes
+        .chunks_mut(strip_bytes)
+        .enumerate()
+        .take(strip_count)
+    {
+        if scratch.bins[strip].is_empty() {
+            out_chunk.fill(0);
+        } else {
+            let src = scratch.strip_outputs[strip]
+                .get_mut()
+                .unwrap_or_else(|poisoned| poisoned.into_inner());
+            out_chunk.copy_from_slice(&src[..out_chunk.len()]);
         }
     }
-
-    fn project(self, width: usize, height: usize) -> Screen {
-        let [x, y, z, w] = self.clip;
-        let q = 1.0 / w;
-        let [u, v, light] = self.uv_light.map(|a| f64::from(a) * q);
-        Screen {
-            x: (1.0 + x * q) * (width as f64 * 0.5) - 0.5,
-            y: (1.0 - y * q) * (height as f64 * 0.5) - 0.5,
-            values: Interpolants {
-                depth: (1.0 - z * q) * 0.5,
-                inv_w: q,
-                u_over_w: u,
-                v_over_w: v,
-                light_over_w: light,
-            },
-        }
-    }
-}
-
-fn clip_and_collect(
-    points: [Vertex; 3],
-    width: usize,
-    height: usize,
-    layer: u16,
-    cutout: bool,
-    out: &mut Vec<PreparedTriangle>,
-) {
-    let mut poly = [points[0]; 4];
-    let mut len = 0;
-    let mut prev = points[2];
-    for v in points {
-        let inside = v.near() >= 0.0;
-        if inside != (prev.near() >= 0.0) {
-            poly[len] = if inside {
-                v.intersect(prev)
-            } else {
-                prev.intersect(v)
-            };
-            len += 1;
-        }
-        if inside {
-            poly[len] = v;
-            len += 1;
-        }
-        prev = v;
-    }
-    for i in 2..len {
-        let screen = [poly[0], poly[i - 1], poly[i]].map(|v| v.project(width, height));
-        push_screen_triangle(screen, width, height, layer, cutout, out);
-    }
-}
-
-fn push_screen_triangle(
-    mut points: [Screen; 3],
-    width: usize,
-    height: usize,
-    layer: u16,
-    cutout: bool,
-    out: &mut Vec<PreparedTriangle>,
-) {
-    points.sort_unstable_by(|a, b| a.y.total_cmp(&b.y));
-    let [a, b, c] = points;
-    let start = ceil_clamped_usize(a.y, height);
-    let end = ceil_clamped_usize(c.y, height);
-    if start >= end {
-        return;
-    }
-    if a.x.max(b.x).max(c.x) <= -1.0 || a.x.min(b.x).min(c.x) >= width as f64 {
-        return;
-    }
-    let (bx, by) = (b.x - a.x, b.y - a.y);
-    let (cx, cy) = (c.x - a.x, c.y - a.y);
-    let area = bx * cy - cx * by;
-    if !area.is_finite() || area == 0.0 {
-        return;
-    }
-    let (dx, dy) = Interpolants::plane_gradients(&a, &b, &c, area);
-    let ac_slope = cx / cy;
-    let ab_slope = if by != 0.0 { bx / by } else { 0.0 };
-    let bc_slope = if c.y != b.y {
-        (c.x - b.x) / (c.y - b.y)
-    } else {
-        0.0
-    };
-    out.push(PreparedTriangle {
-        a,
-        b_x: b.x,
-        b_y: b.y,
-        ac_slope,
-        ab_slope,
-        bc_slope,
-        start: start as u32,
-        end: end as u32,
-        dx,
-        dy,
-        layer,
-        cutout,
-    });
+    pixel_bounds.to_ndc(width, height)
 }
 
 #[cfg(test)]

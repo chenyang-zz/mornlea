@@ -4,7 +4,9 @@ use std::time::{Duration, Instant};
 
 use crate::mesh_worker::{MeshWorker, SectionId, Submit, Take};
 use crate::quad_decode::{ExpandedVertex, QUAD_BYTES, SectionGeometry, SurfaceGeometry};
-use crate::terrain_resources::{SectionCoord, TerrainRenderer};
+use crate::terrain_resources::{
+    FarTileId, SectionCoord, SoftwareFarTile, TerrainAtmosphere, TerrainRenderer,
+};
 
 #[cfg(test)]
 pub(crate) const VIEW_DISTANCE_CHUNKS: i64 = 32;
@@ -40,6 +42,14 @@ impl UploadPacing {
     fn slice(&self) -> Duration {
         let extra = self.outstanding.saturating_sub(1).min(8);
         Duration::from_micros(1_000 + 125 * extra as u64)
+    }
+
+    fn slice_for(&self, software_terrain: bool) -> Duration {
+        if software_terrain {
+            Duration::from_millis(4)
+        } else {
+            self.slice()
+        }
     }
 }
 
@@ -96,8 +106,24 @@ pub(crate) struct TerrainBudgetStage {
 }
 
 impl TerrainBudgetStage {
-    pub(crate) fn set_daylight(&self, daylight: f32) {
-        self.renderer.set_daylight(daylight);
+    pub(crate) fn uses_software_terrain(&self) -> bool {
+        self.renderer.uses_software_terrain()
+    }
+
+    pub(crate) fn set_atmosphere(&self, atmosphere: TerrainAtmosphere) {
+        self.renderer.set_atmosphere(atmosphere);
+    }
+
+    pub(crate) fn upsert_far_tile(&self, key: FarTileId, tile: SoftwareFarTile) {
+        self.renderer.upsert_far_tile(key, tile);
+    }
+
+    pub(crate) fn remove_far_tile(&self, key: FarTileId) {
+        self.renderer.remove_far_tile(key);
+    }
+
+    pub(crate) fn clear_far_tiles(&self) {
+        self.renderer.clear_far_tiles();
     }
 }
 

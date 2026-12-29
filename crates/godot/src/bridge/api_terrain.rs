@@ -120,13 +120,79 @@ impl MornleaClientBridge {
         }
     }
 
-    pub(crate) fn set_terrain_daylight_typed(&self, daylight: f32) {
+    pub(crate) fn uses_software_terrain_typed(&self) -> bool {
+        abi::boundary::guard_native(Self::on_main_thread(), || {
+            Ok(self
+                .terrain
+                .as_ref()
+                .is_some_and(BridgeTerrain::uses_software_terrain))
+        })
+        .unwrap_or(false)
+    }
+
+    pub(crate) fn has_pending_near_uploads_typed(&self) -> bool {
+        abi::boundary::guard_native(Self::on_main_thread(), || {
+            Ok(self
+                .terrain
+                .as_ref()
+                .is_some_and(BridgeTerrain::has_pending_near_uploads))
+        })
+        .unwrap_or(false)
+    }
+
+    pub(crate) fn set_terrain_atmosphere_typed(
+        &self,
+        atmosphere: crate::terrain_resources::TerrainAtmosphere,
+    ) {
         let _ = abi::boundary::guard_native(Self::on_main_thread(), || {
             if let Some(terrain) = &self.terrain {
-                terrain.set_daylight(daylight);
+                terrain.set_atmosphere(atmosphere);
             }
             Ok(())
         });
+    }
+
+    pub(crate) fn upsert_far_tile_typed(
+        &self,
+        key: crate::terrain_resources::FarTileId,
+        tile: crate::terrain_resources::SoftwareFarTile,
+    ) {
+        let _ = abi::boundary::guard_native(Self::on_main_thread(), || {
+            if let Some(terrain) = &self.terrain {
+                terrain.upsert_far_tile(key, tile);
+            }
+            Ok(())
+        });
+    }
+
+    pub(crate) fn remove_far_tile_typed(&self, key: crate::terrain_resources::FarTileId) {
+        let _ = abi::boundary::guard_native(Self::on_main_thread(), || {
+            if let Some(terrain) = &self.terrain {
+                terrain.remove_far_tile(key);
+            }
+            Ok(())
+        });
+    }
+
+    pub(crate) fn clear_far_tiles_typed(&self) {
+        let _ = abi::boundary::guard_native(Self::on_main_thread(), || {
+            if let Some(terrain) = &self.terrain {
+                terrain.clear_far_tiles();
+            }
+            Ok(())
+        });
+    }
+
+    pub(crate) fn with_terrain_atlas_pixels<R>(&self, f: impl FnOnce(Option<&[u8]>) -> R) -> R {
+        if !Self::on_main_thread() {
+            return f(None);
+        }
+        if let Some(atlas) = self.terrain_atlas.as_ref() {
+            let guard = atlas.pixels.borrow();
+            f(Some(guard.1.as_slice()))
+        } else {
+            f(None)
+        }
     }
 
     fn attach_terrain_resources(

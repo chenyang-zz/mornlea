@@ -67,6 +67,21 @@ pub(super) struct Screen {
     pub(super) values: Interpolants,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(super) struct FogParams {
+    pub(super) color: [f32; 3],
+    pub(super) density: f32,
+    pub(super) start: f32,
+    pub(super) end: f32,
+    pub(super) enabled: bool,
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum TriangleShade {
+    Textured { layer: u16, cutout: bool },
+    Flat { rgb: [f32; 3] },
+}
+
 pub(super) struct PreparedTriangle {
     pub(super) a: Screen,
     pub(super) b_x: f64,
@@ -78,8 +93,7 @@ pub(super) struct PreparedTriangle {
     pub(super) end: u32,
     pub(super) dx: Interpolants,
     pub(super) dy: Interpolants,
-    pub(super) layer: u16,
-    pub(super) cutout: bool,
+    pub(super) shade: TriangleShade,
 }
 
 pub(super) fn linear_lut() -> &'static [f32; 256] {
@@ -142,6 +156,7 @@ pub(super) struct RasterContext<'a> {
     pub(super) layers: &'a [[u8; ATLAS_LAYER_BYTES]],
     pub(super) linear: &'a [f32; 256],
     pub(super) log2_table: &'a [f32; 257],
+    pub(super) fog: FogParams,
 }
 
 pub(super) struct Material<'a> {
@@ -201,11 +216,40 @@ impl Material<'_> {
 }
 
 #[inline]
-fn shade_pixel(rgb: [f32; 3], light: f32, depth: f32) -> [f32; 4] {
-    let [r, g, b] = rgb.map(|c| {
+pub(super) fn aces_tone_map(rgb: [f32; 3], light: f32) -> [f32; 3] {
+    rgb.map(|c| {
         let x = light * c;
         (x * (2.51 * x + 0.03) / (x * (2.43 * x + 0.59) + 0.14)).clamp(0.0, 1.0)
-    });
+    })
+}
+
+#[inline]
+pub(super) fn apply_fog(rgb: [f32; 3], view_depth: f32, fog: FogParams) -> [f32; 3] {
+    if !fog.enabled {
+        return rgb;
+    }
+    let dist = view_depth.max(0.0);
+    let exp_fog = if fog.density > 0.0 {
+        1.0 - (-fog.density * dist).exp()
+    } else {
+        0.0
+    };
+    let lin_fog = if fog.end > fog.start {
+        ((dist - fog.start) / (fog.end - fog.start)).clamp(0.0, 1.0)
+    } else {
+        0.0
+    };
+    let f = exp_fog.max(lin_fog).clamp(0.0, 1.0);
+    [
+        rgb[0] + (fog.color[0] - rgb[0]) * f,
+        rgb[1] + (fog.color[1] - rgb[1]) * f,
+        rgb[2] + (fog.color[2] - rgb[2]) * f,
+    ]
+}
+
+#[inline]
+fn shade_pixel(rgb: [f32; 3], light: f32, depth: f32, view_depth: f32, fog: FogParams) -> [f32; 4] {
+    let [r, g, b] = apply_fog(aces_tone_map(rgb, light), view_depth, fog);
     [r, g, b, depth.min(1.0)]
 }
 
@@ -279,6 +323,10 @@ pub(super) fn rasterize_strip(
     tris: &[PreparedTriangle],
     ctx: &RasterContext<'_>,
 ) {
+    if bin.is_empty() {
+        out_chunk.fill(0);
+        return;
+    }
     let pixels = &mut strip_buf[..(rows.end - rows.start) * ctx.width];
     pixels.fill([0.0; 4]);
     for &idx in bin {
@@ -293,9 +341,81 @@ fn rasterize_triangle(
     tri: &PreparedTriangle,
     ctx: &RasterContext<'_>,
 ) {
+    match tri.shade {
+        TriangleShade::Textured { layer, cutout } => {
+            rasterize_textured_triangle(pixels, rows, tri, layer, cutout, ctx);
+        }
+        TriangleShade::Flat { rgb } => {
+            rasterize_flat_triangle(pixels, rows, tri, rgb, ctx);
+        }
+    }
+}
+
+fn rasterize_flat_triangle(
+    pixels: &mut [[f32; 4]],
+    rows: std::ops::Range<usize>,
+    tri: &PreparedTriangle,
+    rgb: [f32; 3],
+    ctx: &RasterContext<'_>,
+) {
+    let r_lo = (tri.start as usize).max(rows.start);
+    let r_hi = (tri.end as usize).min(rows.end);
+    let dx_depth = tri.dx.depth;
+    let dx_inv_w = tri.dx.inv_w;
+    let fog = ctx.fog;
+    for row in r_lo..r_hi {
+        let y = row as f64;
+        let left = ceil_clamped_usize(tri.a.x + (y - tri.a.y) * tri.ac_slope, ctx.width);
+        let right = if y < tri.b_y {
+            ceil_clamped_usize(tri.a.x + (y - tri.a.y) * tri.ab_slope, ctx.width)
+        } else {
+            ceil_clamped_usize(tri.b_x + (y - tri.b_y) * tri.bc_slope, ctx.width)
+        };
+        let (lo, hi) = (left.min(right), left.max(right));
+        if lo >= hi {
+            continue;
+        }
+        let base = (row - rows.start) * ctx.width;
+        let line = &mut pixels[base + lo..base + hi];
+        let dy_step = y - tri.a.y;
+        let fx0 = lo as f64 - tri.a.x;
+        let mut depth = tri.a.values.depth + tri.dy.depth * dy_step + dx_depth * fx0;
+        if !fog.enabled {
+            for pixel in line {
+                let d = depth as f32;
+                depth += dx_depth;
+                if d.is_finite() && d > pixel[3] {
+                    *pixel = [rgb[0], rgb[1], rgb[2], d.min(1.0)];
+                }
+            }
+        } else {
+            let mut inv_w = tri.a.values.inv_w + tri.dy.inv_w * dy_step + dx_inv_w * fx0;
+            for pixel in line {
+                let d = depth as f32;
+                depth += dx_depth;
+                let iw = inv_w;
+                inv_w += dx_inv_w;
+                if !d.is_finite() || d <= pixel[3] || !iw.is_finite() || iw <= 0.0 {
+                    continue;
+                }
+                let fogged = apply_fog(rgb, iw.recip() as f32, fog);
+                *pixel = [fogged[0], fogged[1], fogged[2], d.min(1.0)];
+            }
+        }
+    }
+}
+
+fn rasterize_textured_triangle(
+    pixels: &mut [[f32; 4]],
+    rows: std::ops::Range<usize>,
+    tri: &PreparedTriangle,
+    layer: u16,
+    cutout: bool,
+    ctx: &RasterContext<'_>,
+) {
     let material = Material {
-        layer: ctx.layers[tri.layer as usize].as_chunks::<4>().0,
-        cutout: tri.cutout,
+        layer: ctx.layers[layer as usize].as_chunks::<4>().0,
+        cutout,
     };
     let r_lo = (tri.start as usize).max(rows.start);
     let r_hi = (tri.end as usize).min(rows.end);
@@ -357,7 +477,7 @@ fn rasterize_triangle(
             };
             if let Some(rgb) = rgb {
                 let light = ((row_values.light_over_w + dx.light_over_w * fx) * w) as f32;
-                *pixel = shade_pixel(rgb, light, d);
+                *pixel = shade_pixel(rgb, light, d, w as f32, ctx.fog);
             }
             fx += 1.0;
         }

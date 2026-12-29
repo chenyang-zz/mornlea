@@ -1,12 +1,24 @@
 use domain::BlockPos;
-use godot::classes::base_material_3d::{ShadingMode, Transparency};
 use godot::classes::geometry_instance_3d::ShadowCastingSetting;
 use godot::classes::mesh::{ArrayType, PrimitiveType};
-use godot::classes::{ArrayMesh, MeshInstance3D, Node, StandardMaterial3D};
+use godot::classes::{ArrayMesh, MeshInstance3D, Node, Shader, ShaderMaterial};
 use godot::obj::EngineEnum;
 use godot::prelude::*;
 
 pub(crate) const OUTLINE_INFLATE: f32 = 0.004;
+const OUTLINE_ALPHA: f32 = 0.45;
+const OUTLINE_WARMUP_FRAMES: u8 = 2;
+const OUTLINE_SHADER_CODE: &str = "\
+shader_type spatial;
+render_mode unshaded, cull_disabled;
+
+uniform float line_alpha = 0.45;
+
+void fragment() {
+    ALBEDO = vec3(0.0);
+    ALPHA = line_alpha;
+}
+";
 
 pub(crate) fn wireframe_line_vertices(inflate: f32) -> [[f32; 3]; 24] {
     let inflate = if inflate.is_finite() && inflate >= 0.0 {
@@ -73,17 +85,21 @@ fn build_outline_mesh() -> Gd<ArrayMesh> {
     mesh
 }
 
-fn build_outline_material() -> Gd<StandardMaterial3D> {
-    let mut material = StandardMaterial3D::new_gd();
-    material.set_shading_mode(ShadingMode::UNSHADED);
-    material.set_transparency(Transparency::ALPHA);
-    material.set_albedo(Color::from_rgba(0.0, 0.0, 0.0, 0.45));
+fn build_outline_material() -> Gd<ShaderMaterial> {
+    let mut shader = Shader::new_gd();
+    shader.set_code(OUTLINE_SHADER_CODE);
+    let mut material = ShaderMaterial::new_gd();
+    material.set_shader(&shader);
+    material.set_shader_parameter("line_alpha", &0.0_f32.to_variant());
     material
 }
 
 #[derive(Default)]
 pub(crate) struct TargetOutlineNode {
     mesh_node: Option<Gd<MeshInstance3D>>,
+    material: Option<Gd<ShaderMaterial>>,
+    warmup_frames: u8,
+    alpha_live: bool,
 }
 
 impl TargetOutlineNode {
@@ -103,23 +119,62 @@ impl TargetOutlineNode {
 
         parent.add_child(&instance);
         self.mesh_node = Some(instance);
+        self.material = Some(material);
+        self.warmup_frames = OUTLINE_WARMUP_FRAMES;
+        self.alpha_live = false;
     }
 
-    pub(crate) fn update(&mut self, admitted: bool, ui_blocked: bool, target: Option<BlockPos>) {
-        let Some(node) = self.mesh_node.as_mut() else {
+    fn set_alpha_live(&mut self, live: bool) {
+        if self.alpha_live == live {
             return;
-        };
+        }
+        self.alpha_live = live;
+        if let Some(material) = self.material.as_mut() {
+            let alpha = if live { OUTLINE_ALPHA } else { 0.0 };
+            material.set_shader_parameter("line_alpha", &alpha.to_variant());
+        }
+    }
+
+    pub(crate) fn update(
+        &mut self,
+        admitted: bool,
+        ui_blocked: bool,
+        target: Option<BlockPos>,
+        warmup_anchor: Option<Vector3>,
+    ) {
         match resolve_outline_position(admitted, ui_blocked, target) {
             Some(origin) => {
-                node.set_position(Vector3::from_array(origin));
-                node.set_visible(true);
+                self.warmup_frames = 0;
+                self.set_alpha_live(true);
+                if let Some(node) = self.mesh_node.as_mut() {
+                    node.set_extra_cull_margin(0.0);
+                    node.set_position(Vector3::from_array(origin));
+                    node.set_visible(true);
+                }
             }
-            None => node.set_visible(false),
+            None if admitted && !ui_blocked && self.warmup_frames > 0 => {
+                if let Some(anchor) = warmup_anchor {
+                    // Render the wireframe at alpha=0 centered on the live camera for
+                    // two admitted frames so software OpenGL compiles the line shader
+                    // during join instead of stalling on the first block target.
+                    self.warmup_frames -= 1;
+                    self.set_alpha_live(false);
+                    if let Some(node) = self.mesh_node.as_mut() {
+                        node.set_extra_cull_margin(16_384.0);
+                        node.set_position(anchor - Vector3::splat(0.5));
+                        node.set_visible(true);
+                    }
+                } else {
+                    self.hide();
+                }
+            }
+            None => self.hide(),
         }
     }
 
     pub(crate) fn hide(&mut self) {
         if let Some(node) = self.mesh_node.as_mut() {
+            node.set_extra_cull_margin(0.0);
             node.set_visible(false);
         }
     }
@@ -128,6 +183,9 @@ impl TargetOutlineNode {
         if let Some(mut node) = self.mesh_node.take() {
             node.queue_free();
         }
+        self.material = None;
+        self.warmup_frames = 0;
+        self.alpha_live = false;
     }
 }
 

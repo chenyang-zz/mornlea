@@ -1,5 +1,5 @@
-use ::client::contracts::SessionEpoch;
-use ::client::presentation::frame::PresentationFrame;
+use client::contracts::SessionEpoch;
+use client::presentation::frame::PresentationFrame;
 use godot::classes::{FileAccess, INode, Json, Node, Node3D, ResourceLoader, ShaderMaterial};
 use godot::prelude::*;
 
@@ -7,8 +7,10 @@ use crate::abi::boundary::CoreTokenValue;
 use crate::bridge::MornleaClientBridge;
 use crate::terrain_bridge::TerrainInputs;
 use crate::terrain_lod::FarTerrainRenderer;
+use crate::terrain_resources::TerrainAtmosphere;
 
 use super::environment::MornleaEnvironmentFeature;
+use super::environment::sky::SkyAtmosphere;
 use super::particles::ParticleRenderer;
 use super::weather::WeatherRenderer;
 
@@ -166,6 +168,7 @@ pub(crate) struct MornleaWorldFeature {
     weather: WeatherRenderer,
     particles: ParticleRenderer,
     terrain_lod: FarTerrainRenderer,
+    last_atmosphere: Option<SkyAtmosphere>,
     epoch: i64,
     active: bool,
     #[base]
@@ -182,6 +185,7 @@ impl INode for MornleaWorldFeature {
             weather: WeatherRenderer::default(),
             particles: ParticleRenderer::default(),
             terrain_lod: FarTerrainRenderer::default(),
+            last_atmosphere: None,
             epoch: 0,
             active: false,
             base,
@@ -202,12 +206,12 @@ impl INode for MornleaWorldFeature {
         let thunder_flash = self.weather.step(dt);
         self.particles.step(dt);
         if let Some(environment) = self.environment.as_mut() {
-            let daylight = {
+            let atmosphere = {
                 let mut env = environment.bind_mut();
                 env.set_thunder_flash(thunder_flash);
-                env.current_daylight()
+                env.current_atmosphere()
             };
-            self.push_daylight(daylight);
+            self.push_atmosphere(atmosphere);
         }
     }
 }
@@ -294,7 +298,7 @@ impl MornleaWorldFeature {
         }
         self.epoch = epoch;
         self.active = true;
-        let daylight = if let Some(environment) = self.environment.as_mut() {
+        let atmosphere = if let Some(environment) = self.environment.as_mut() {
             let mut env = environment.bind_mut();
             if let Err(err) = env.activate() {
                 drop(env);
@@ -302,7 +306,7 @@ impl MornleaWorldFeature {
                 bridge.bind_mut().detach_terrain_typed();
                 return Err(err.to_string());
             }
-            Some(env.current_daylight())
+            Some(env.current_atmosphere())
         } else {
             None
         };
@@ -310,8 +314,9 @@ impl MornleaWorldFeature {
         self.weather.mount(&mut base);
         self.particles.mount(&mut base);
         self.terrain_lod.mount(&mut base);
-        if let Some(daylight) = daylight {
-            self.push_daylight(daylight);
+        self.last_atmosphere = None;
+        if let Some(atmosphere) = atmosphere {
+            self.push_atmosphere(atmosphere);
         }
         Ok(())
     }
@@ -320,22 +325,24 @@ impl MornleaWorldFeature {
         self.epoch = epoch;
         self.weather.reset();
         self.particles.reset();
-        self.terrain_lod.reset();
+        self.terrain_lod.reset(self.bridge.as_ref());
+        self.last_atmosphere = None;
         if let Some(environment) = self.environment.as_mut() {
-            let daylight = {
+            let atmosphere = {
                 let mut env = environment.bind_mut();
                 env.reset();
-                env.current_daylight()
+                env.current_atmosphere()
             };
-            self.push_daylight(daylight);
+            self.push_atmosphere(atmosphere);
         }
     }
 
     pub(crate) fn deactivate(&mut self) {
         self.active = false;
+        self.last_atmosphere = None;
         self.weather.deactivate();
         self.particles.deactivate();
-        self.terrain_lod.deactivate();
+        self.terrain_lod.deactivate(self.bridge.as_ref());
         if let Some(bridge) = self.bridge.as_mut() {
             bridge.bind_mut().detach_terrain_typed();
         }
@@ -357,23 +364,33 @@ impl MornleaWorldFeature {
         let Some(environment) = self.environment.as_mut() else {
             return Err("the environment presentation is missing".to_string());
         };
-        let daylight = {
+        let atmosphere = {
             let mut env = environment.bind_mut();
             env.apply_frame(frame);
-            env.current_daylight()
+            env.current_atmosphere()
         };
         self.weather.apply_frame(frame);
         self.particles.apply_frame(frame);
-        self.push_daylight(daylight);
+        self.push_atmosphere(atmosphere);
         self.terrain_lod
             .apply_frame(frame, self.bridge.as_ref(), Some((token, epoch)));
         Ok(())
     }
 
-    fn push_daylight(&mut self, daylight: f32) {
-        self.terrain_lod.set_daylight(daylight);
+    fn push_atmosphere(&mut self, atmosphere: SkyAtmosphere) {
+        if self.last_atmosphere == Some(atmosphere) {
+            return;
+        }
+        self.last_atmosphere = Some(atmosphere);
+        self.terrain_lod.set_daylight(atmosphere.daylight);
         if let Some(bridge) = self.bridge.as_ref() {
-            bridge.bind().set_terrain_daylight_typed(daylight);
+            bridge
+                .bind()
+                .set_terrain_atmosphere_typed(TerrainAtmosphere {
+                    daylight: atmosphere.daylight,
+                    fog_color: atmosphere.fog_color,
+                    fog_density: atmosphere.fog_density,
+                });
         }
     }
 }

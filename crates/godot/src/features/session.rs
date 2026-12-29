@@ -1,6 +1,6 @@
-use ::client::SessionPhase;
-use ::client::contracts::CloseReason;
-use ::client::presentation::frame::{FamilyRecords, PresentationFrame};
+use client::SessionPhase;
+use client::contracts::CloseReason;
+use client::presentation::frame::{FamilyRecords, PresentationFrame};
 use godot::classes::{Control, IControl, Label};
 use godot::prelude::*;
 
@@ -40,6 +40,8 @@ pub(crate) struct MornleaSessionFeature {
     epoch: i64,
     phase_text: String,
     error_text: String,
+    phase_visible: Option<bool>,
+    labels_synced: bool,
     phase_label: Option<Gd<Label>>,
     error_label: Option<Gd<Label>>,
     #[base]
@@ -54,6 +56,8 @@ impl IControl for MornleaSessionFeature {
             epoch: 0,
             phase_text: "Not ready".to_string(),
             error_text: String::new(),
+            phase_visible: None,
+            labels_synced: false,
             phase_label: None,
             error_label: None,
             base,
@@ -156,30 +160,45 @@ impl MornleaSessionFeature {
             return Ok(());
         };
         let (phase, error) = session_display(record.phase(), record.terminal());
-        if let Some(label) = self.phase_label.as_mut() {
-            label.set_visible(!frame_admitted(frame));
-        }
+        self.set_phase_visible(!frame_admitted(frame));
         self.set_display(phase, &error);
         Ok(())
     }
 
     fn reset_display(&mut self) {
-        if let Some(label) = self.phase_label.as_mut() {
-            label.set_visible(true);
-        }
+        self.set_phase_visible(true);
         self.set_display("Not ready", "");
     }
 
-    fn set_display(&mut self, phase: &str, error: &str) {
-        self.phase_text.clear();
-        self.phase_text.push_str(phase);
-        self.error_text.clear();
-        self.error_text.push_str(error);
-        if let Some(label) = self.phase_label.as_mut() {
-            label.set_text(phase);
+    fn set_phase_visible(&mut self, visible: bool) {
+        if self.phase_visible == Some(visible) {
+            return;
         }
-        if let Some(label) = self.error_label.as_mut() {
-            label.set_text(error);
+        self.phase_visible = Some(visible);
+        if let Some(label) = self.phase_label.as_mut() {
+            label.set_visible(visible);
+        }
+    }
+
+    fn set_display(&mut self, phase: &str, error: &str) {
+        let phase_changed = !self.labels_synced || self.phase_text != phase;
+        let error_changed = !self.labels_synced || self.error_text != error;
+        if phase_changed {
+            self.phase_text.clear();
+            self.phase_text.push_str(phase);
+            if let Some(label) = self.phase_label.as_mut() {
+                label.set_text(phase);
+            }
+        }
+        if error_changed {
+            self.error_text.clear();
+            self.error_text.push_str(error);
+            if let Some(label) = self.error_label.as_mut() {
+                label.set_text(error);
+            }
+        }
+        if self.phase_label.is_some() || self.error_label.is_some() {
+            self.labels_synced = true;
         }
     }
 }

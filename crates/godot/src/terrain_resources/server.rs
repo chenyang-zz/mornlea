@@ -43,7 +43,7 @@ impl RenderBackend for ServerRenderBackend {
             if !pass
                 .scene
                 .borrow_mut()
-                .stage(mesh, &surface.vertices, cutout)
+                .stage(mesh, &surface.vertices, &surface.cull_faces, cutout)
             {
                 return Err(abi::STATUS_INPUT_REJECTED);
             }
@@ -107,6 +107,10 @@ impl RenderBackend for ServerRenderBackend {
         Self::server().free_rid(rid);
     }
 
+    fn uses_software_terrain(&self) -> bool {
+        self.software.is_some()
+    }
+
     fn set_daylight(&self, daylight: f32) {
         if !Self::on_main_thread() {
             godot_error!("[mornlea-terrain] refusing off-main-thread daylight update");
@@ -114,6 +118,46 @@ impl RenderBackend for ServerRenderBackend {
         }
         if let Some(pass) = &self.software {
             pass.set_daylight(daylight);
+        }
+    }
+
+    fn set_atmosphere(&self, atmosphere: TerrainAtmosphere) {
+        if !Self::on_main_thread() {
+            godot_error!("[mornlea-terrain] refusing off-main-thread atmosphere update");
+            return;
+        }
+        if let Some(pass) = &self.software {
+            pass.set_atmosphere(atmosphere);
+        }
+    }
+
+    fn upsert_far_tile(&self, key: FarTileId, tile: SoftwareFarTile) {
+        if !Self::on_main_thread() {
+            godot_error!("[mornlea-terrain] refusing off-main-thread far tile update");
+            return;
+        }
+        if let Some(pass) = &self.software {
+            pass.scene.borrow_mut().upsert_far_tile(key, tile);
+        }
+    }
+
+    fn remove_far_tile(&self, key: FarTileId) {
+        if !Self::on_main_thread() {
+            godot_error!("[mornlea-terrain] refusing off-main-thread far tile removal");
+            return;
+        }
+        if let Some(pass) = &self.software {
+            pass.scene.borrow_mut().remove_far_tile(key);
+        }
+    }
+
+    fn clear_far_tiles(&self) {
+        if !Self::on_main_thread() {
+            godot_error!("[mornlea-terrain] refusing off-main-thread far tile clear");
+            return;
+        }
+        if let Some(pass) = &self.software {
+            pass.scene.borrow_mut().clear_far_tiles();
         }
     }
 }

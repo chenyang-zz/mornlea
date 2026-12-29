@@ -16,6 +16,7 @@ pub(crate) const SHIFT_PLANT_BACK: u32 = SHIFT_W;
 pub(crate) const PLANT_RESERVED_MASK: u64 = (0xFF << SHIFT_W) ^ (1 << SHIFT_PLANT_BACK);
 
 pub(crate) const QUAD_BYTES: usize = 8;
+pub(crate) const CULL_FACE_NONE: u8 = u8::MAX;
 
 pub(crate) const PLANT_MATERIAL_FIRST: u16 = 31;
 pub(crate) const PLANT_MATERIAL_LAST: u16 = 54;
@@ -121,6 +122,7 @@ pub(crate) struct ExpandedVertex {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct ExpandedQuad {
     pub(crate) vertices: [ExpandedVertex; 4],
+    pub(crate) cull_face: u8,
 }
 
 pub(crate) const QUAD_INDICES: [u32; 6] = [0, 1, 2, 0, 2, 3];
@@ -135,6 +137,7 @@ pub(crate) use geometry::{classify, decode_quad, expand};
 pub(crate) struct SurfaceGeometry {
     pub(crate) vertices: Vec<ExpandedVertex>,
     pub(crate) indices: Vec<u32>,
+    pub(crate) cull_faces: Vec<u8>,
 }
 
 #[derive(Default, Debug, PartialEq)]
@@ -162,6 +165,7 @@ pub(crate) fn decode_section(quads: &[u64]) -> Result<SectionGeometry, u32> {
         surface
             .indices
             .extend(QUAD_INDICES.map(|index| index + base));
+        surface.cull_faces.push(expanded.cull_face);
     }
     Ok(geometry)
 }

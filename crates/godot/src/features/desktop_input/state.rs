@@ -66,6 +66,7 @@ pub(crate) struct DesktopInputState {
     last_reset_stamp: Option<(u64, u64)>,
     was_alive: bool,
     step_accumulator: f64,
+    tick_counter: u64,
     secondary: SecondaryUseTracker,
     primary_click_latched: bool,
     primary_active: bool,
@@ -90,6 +91,7 @@ impl Default for DesktopInputState {
             last_reset_stamp: None,
             was_alive: true,
             step_accumulator: 0.0,
+            tick_counter: 0,
             secondary: SecondaryUseTracker::default(),
             primary_click_latched: false,
             primary_active: false,
@@ -125,6 +127,17 @@ impl DesktopInputState {
 
     pub(crate) fn swing_counter(&self) -> u64 {
         self.swing_counter
+    }
+
+    pub(crate) fn tick_counter(&self) -> u64 {
+        self.tick_counter
+    }
+
+    pub(crate) fn tick_alpha(&self) -> f32 {
+        if !self.playing || !self.focused || self.ui_blocked || !self.step_accumulator.is_finite() {
+            return 1.0;
+        }
+        (self.step_accumulator / TICK_STEP_SECONDS).clamp(0.0, 1.0) as f32
     }
 
     pub(crate) fn primary_active(&self) -> bool {
@@ -370,6 +383,7 @@ impl DesktopInputState {
             result.actions.extend(self.queued_actions.drain(..));
             return result;
         }
+        self.tick_counter = self.tick_counter.wrapping_add(1);
         for _ in 0..ticks {
             let (rel, control, extra) = self.sample_one_tick(device, ui_blocked, &mut query_target);
             result.released_cursor |= rel;

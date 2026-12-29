@@ -579,3 +579,15 @@ fn rust_uploads_yield_after_a_slow_section_and_resume_in_submit_order() {
     assert_eq!(idle, FrameReport::default());
     assert_eq!(stage.facts().upload_duration, charged);
 }
+
+#[test]
+fn upload_pacing_uses_wider_drain_slice_for_software_terrain() {
+    let mut pacing = super::UploadPacing::default();
+    pacing.submitted(1);
+    assert_eq!(pacing.slice_for(false), Duration::from_micros(1_000));
+    assert_eq!(pacing.slice_for(true), Duration::from_millis(4));
+
+    pacing.submitted(16);
+    assert_eq!(pacing.slice_for(false), Duration::from_micros(2_000));
+    assert_eq!(pacing.slice_for(true), Duration::from_millis(4));
+}

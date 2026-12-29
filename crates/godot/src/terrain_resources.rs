@@ -2,6 +2,8 @@ mod renderer;
 mod server;
 mod software;
 
+pub(crate) use software::{SoftwareFarQuad, SoftwareFarTile};
+
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
@@ -26,6 +28,52 @@ pub(crate) struct TerrainMaterials {
     pub(crate) opaque: Rid,
     pub(crate) cutout: Rid,
     pub(crate) water: Rid,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(crate) struct TerrainAtmosphere {
+    pub(crate) daylight: f32,
+    pub(crate) fog_color: [f32; 3],
+    pub(crate) fog_density: f32,
+}
+
+impl Default for TerrainAtmosphere {
+    fn default() -> Self {
+        Self {
+            daylight: 1.0,
+            fog_color: [0.0; 3],
+            fog_density: 0.0,
+        }
+    }
+}
+
+impl TerrainAtmosphere {
+    pub(crate) fn sanitized(self) -> Self {
+        let unit = |v: f32| {
+            if v.is_finite() {
+                v.clamp(0.0, 1.0)
+            } else {
+                0.0
+            }
+        };
+        let density = if self.fog_density.is_finite() && self.fog_density > 0.0 {
+            self.fog_density
+        } else {
+            0.0
+        };
+        Self {
+            daylight: unit(self.daylight),
+            fog_color: self.fog_color.map(unit),
+            fog_density: density,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, Hash, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) struct FarTileId {
+    pub(crate) dimension: u32,
+    pub(crate) x: i32,
+    pub(crate) z: i32,
 }
 
 #[derive(Clone, Copy, Debug, Hash, PartialEq, Eq, PartialOrd, Ord)]
@@ -62,7 +110,21 @@ pub(crate) trait RenderBackend {
 
     fn free_rid(&self, rid: Rid);
 
+    fn uses_software_terrain(&self) -> bool {
+        false
+    }
+
     fn set_daylight(&self, _daylight: f32) {}
+
+    fn set_atmosphere(&self, atmosphere: TerrainAtmosphere) {
+        self.set_daylight(atmosphere.daylight);
+    }
+
+    fn upsert_far_tile(&self, _key: FarTileId, _tile: SoftwareFarTile) {}
+
+    fn remove_far_tile(&self, _key: FarTileId) {}
+
+    fn clear_far_tiles(&self) {}
 }
 
 pub(crate) struct TerrainMaterialResources {

@@ -149,5 +149,12 @@ pub(crate) fn expand(quad: &DecodedQuad) -> ExpandedQuad {
             shade: shade_base * ao_factor,
         }
     });
-    ExpandedQuad { vertices }
+    let cull_face = match quad.shape {
+        Shape::Merged { .. } if !quad.face.plant() => quad.face as u8,
+        _ => CULL_FACE_NONE,
+    };
+    ExpandedQuad {
+        vertices,
+        cull_face,
+    }
 }

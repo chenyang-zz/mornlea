@@ -386,3 +386,24 @@ fn source_enforces_size_limits_regular_files_and_ignores_unknown_pngs() {
     .unwrap();
     assert!(read_pack(&non_reg, "non_reg").is_err());
 }
+
+#[test]
+fn startup_empty_selection_skips_atlas_rebuild_while_user_clear_applies() {
+    use std::rc::Rc;
+
+    use super::state::{ApplyOutcome, enabled_packs, generation, poll, seed_test_pending};
+
+    let base: Rc<[u8]> = Rc::from(BASE_ATLAS);
+    seed_test_pending(Rc::clone(&base), Vec::new(), Vec::new(), true);
+    assert!(poll().is_none(), "empty startup selection must be a no-op");
+    assert_eq!(generation(), 1);
+    assert!(enabled_packs().is_empty());
+
+    seed_test_pending(base, vec!["custom".to_string()], Vec::new(), false);
+    assert!(matches!(
+        poll(),
+        Some(ApplyOutcome::Applied { enabled }) if enabled.is_empty()
+    ));
+    assert_eq!(generation(), 2);
+    assert!(enabled_packs().is_empty());
+}

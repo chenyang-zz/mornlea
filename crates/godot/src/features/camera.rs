@@ -3,6 +3,7 @@ pub(crate) mod perspective;
 #[cfg(test)]
 mod tests;
 
+use ::client::presentation::CorrectionReason;
 use ::client::presentation::frame::{FamilyRecords, PlayerViewRecord, PresentationFrame};
 use domain::PlayerPose;
 use godot::classes::{Camera3D, INode, Node};
@@ -17,6 +18,75 @@ pub(crate) use perspective::{
 };
 
 pub(crate) const DEFAULT_EYE_HEIGHT: f64 = 1.62;
+const TELEPORT_HORIZ_SQ: f32 = 25.0;
+const TELEPORT_VERT_DELTA: f32 = 8.0;
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct CameraMotionTrack {
+    prev_feet: Option<[f32; 3]>,
+    curr_feet: Option<[f32; 3]>,
+    last_tick: Option<u64>,
+    last_reset_stamp: Option<(u64, u64)>,
+}
+
+impl CameraMotionTrack {
+    pub(crate) fn reset(&mut self) {
+        *self = Self::default();
+    }
+
+    pub(crate) fn snap_to_current(&mut self) {
+        self.prev_feet = self.curr_feet;
+    }
+
+    pub(crate) fn observe(&mut self, feet: [f32; 3], tick: u64, reset_stamp: Option<(u64, u64)>) {
+        if !feet.iter().all(|v| v.is_finite()) {
+            return;
+        }
+        let mut snap = false;
+        if let Some(stamp) = reset_stamp
+            && self.last_reset_stamp != Some(stamp)
+        {
+            self.last_reset_stamp = Some(stamp);
+            snap = true;
+        }
+        let Some(curr) = self.curr_feet else {
+            self.prev_feet = Some(feet);
+            self.curr_feet = Some(feet);
+            self.last_tick = Some(tick);
+            return;
+        };
+        let dx = feet[0] - curr[0];
+        let dy = feet[1] - curr[1];
+        let dz = feet[2] - curr[2];
+        if snap || dx * dx + dz * dz > TELEPORT_HORIZ_SQ || dy.abs() > TELEPORT_VERT_DELTA {
+            self.prev_feet = Some(feet);
+            self.curr_feet = Some(feet);
+            self.last_tick = Some(tick);
+            return;
+        }
+        if self.last_tick != Some(tick) {
+            self.prev_feet = Some(curr);
+            self.curr_feet = Some(feet);
+            self.last_tick = Some(tick);
+        } else {
+            self.curr_feet = Some(feet);
+        }
+    }
+
+    pub(crate) fn interpolated_feet(&self, alpha: f32) -> Option<[f32; 3]> {
+        let (prev, curr) = (self.prev_feet?, self.curr_feet?);
+        let t = if alpha.is_finite() {
+            alpha.clamp(0.0, 1.0)
+        } else {
+            1.0
+        };
+        Some([
+            prev[0] + (curr[0] - prev[0]) * t,
+            prev[1] + (curr[1] - prev[1]) * t,
+            prev[2] + (curr[2] - prev[2]) * t,
+        ])
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct CameraPose {
@@ -225,15 +295,10 @@ impl MornleaCamera {
         self.camera.clone()
     }
 
-    pub(crate) fn apply_frame_with_pullback<F>(
+    pub(crate) fn observe_frame(
         &mut self,
         frame: &PresentationFrame,
-        live_look: Option<(f32, f32)>,
-        query_pullback: F,
-    ) -> Result<Option<PlayerBodySample>, String>
-    where
-        F: FnOnce([f32; 3], [f32; 3], f32) -> f32,
-    {
+    ) -> Result<Option<(PlayerBodySample, Option<(u64, u64)>)>, String> {
         if !frame_admitted(frame) || self.ui_blocked {
             self.hide_for_boundary();
             return Ok(None);
@@ -248,21 +313,17 @@ impl MornleaCamera {
         else {
             return Ok(None);
         };
-        let Some(mut sample) = extract_body_sample(record) else {
+        let Some(sample) = extract_body_sample(record) else {
             return Err(self.fail("the camera pose is not finite"));
         };
-        if let Some((yaw, pitch)) = live_look
-            && yaw.is_finite()
-            && pitch.is_finite()
-        {
-            sample.yaw = yaw;
-            sample.pitch = pitch;
-        }
-        self.apply_body_sample(sample, query_pullback)?;
+        let reset_stamp = record
+            .correction()
+            .filter(|c| c.reason() == CorrectionReason::AuthoritativeReset)
+            .map(|c| (record.header().revision().get(), c.last_input_sequence()));
         self.ready_state = true;
         self.last_error.clear();
         self.apply_count += 1;
-        Ok(Some(sample))
+        Ok(Some((sample, reset_stamp)))
     }
 
     pub(crate) fn apply_body_sample<F>(

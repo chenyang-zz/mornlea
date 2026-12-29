@@ -1,4 +1,6 @@
+use super::super::far::SoftwareFarQuad;
 use super::*;
+use crate::quad_decode::{CULL_FACE_NONE, Face};
 
 fn camera(size: usize) -> Camera {
     let (near, far) = (1.0_f32, 9.0_f32);
@@ -22,6 +24,10 @@ fn camera(size: usize) -> Camera {
             [0.0, 0.0, -1.0, 0.0],
         ],
         daylight: 1.0,
+        fog_color: [0.0; 3],
+        fog_density: 0.0,
+        fog_start: 0.0,
+        fog_end: 0.0,
     }
 }
 
@@ -39,6 +45,7 @@ fn quad(distance: f32, layer: u16) -> Quad {
         layer,
         sky: 15,
         block: 0,
+        cull_face: CULL_FACE_NONE,
     }
 }
 
@@ -445,16 +452,165 @@ fn single_worker_strips_match_parallel_render() {
         let mut single_bytes = vec![0u8; width * height * PIXEL_BYTES];
         let mut parallel_bytes = vec![0u8; width * height * PIXEL_BYTES];
         let mut scratch = Scratch::default();
-        render_to_bytes_with_threads(&cam, &surfaces, &atlas, &mut single_bytes, &mut scratch, 1);
+        let layers = atlas_layers_arc(&atlas);
         render_to_bytes_with_threads(
             &cam,
             &surfaces,
-            &atlas,
+            &[],
+            &layers,
+            &mut single_bytes,
+            &mut scratch,
+            1,
+        );
+        render_to_bytes_with_threads(
+            &cam,
+            &surfaces,
+            &[],
+            &layers,
             &mut parallel_bytes,
             &mut scratch,
             4,
         );
         assert_eq!(single_bytes, parallel_bytes, "size={width}x{height}");
         assert!(single_bytes.iter().any(|&b| b != 0));
+    }
+}
+
+#[test]
+fn terrain_rect_maps_pixel_bounds_to_godot_screen_uv_ndc() {
+    let bottom = pixel_bounds_to_ndc((0, 50, 100, 100), 100, 100);
+    assert!((bottom[0] - (-1.0)).abs() < 1e-6);
+    assert!((bottom[1] - (-0.04)).abs() < 1e-5);
+    assert!((bottom[2] - 1.0).abs() < 1e-6);
+    assert!((bottom[3] - 1.0).abs() < 1e-6);
+
+    let mut bottom_quad = quad(2.0, 0);
+    for corner in &mut bottom_quad.corners {
+        corner.position[1] = corner.position[1].min(0.0);
+    }
+    let mut out = vec![[0.0; 4]; 64 * 64];
+    let rect = render(
+        &camera(64),
+        &[solid(&[bottom_quad])],
+        &[255; ATLAS_LAYER_BYTES],
+        &mut out,
+    )
+    .expect("visible bottom quad produces bounds");
+    assert!(out[..30 * 64].iter().all(|p| p[3] == 0.0));
+    assert!(out[34 * 64..].iter().all(|p| p[3] > 0.0));
+    assert!(rect[1] > -0.15 && rect[1] < 0.05, "rect={rect:?}");
+    assert!((rect[3] - 1.0).abs() < 1e-5, "rect={rect:?}");
+}
+
+#[test]
+fn axial_backface_culling_rejects_back_facing_opaque_quads_but_keeps_cutouts() {
+    let atlas = [255; ATLAS_LAYER_BYTES];
+    let front = Quad {
+        cull_face: Face::PosZ as u8,
+        ..quad(2.0, 0)
+    };
+    let back = Quad {
+        cull_face: Face::NegZ as u8,
+        ..quad(2.0, 0)
+    };
+    let mut out_front = [[0.0; 4]; 16];
+    let mut out_back = [[0.0; 4]; 16];
+    let mut out_cutout = [[0.0; 4]; 16];
+
+    assert!(render(&camera(4), &[solid(&[front])], &atlas, &mut out_front).is_some());
+    assert!(out_front.iter().all(|p| p[3] > 0.0));
+
+    assert!(render(&camera(4), &[solid(&[back])], &atlas, &mut out_back).is_none());
+    assert!(out_back.iter().all(|p| p[3] == 0.0));
+
+    let back_slice = [back];
+    assert!(
+        render(
+            &camera(4),
+            &[Surface {
+                cutout: true,
+                ..solid(&back_slice)
+            }],
+            &atlas,
+            &mut out_cutout
+        )
+        .is_some()
+    );
+    assert_eq!(out_cutout, out_front);
+}
+
+#[test]
+fn unified_fog_blends_near_and_far_terrain_identically_with_early_z() {
+    let mut atlas = [0u8; ATLAS_LAYER_BYTES];
+    for p in atlas.chunks_exact_mut(4) {
+        p.copy_from_slice(&[110, 170, 80, 255]);
+    }
+    let mut cam = camera(16);
+    cam.daylight = 0.85;
+    cam.fog_color = [0.68, 0.82, 0.96];
+    cam.fog_density = 0.15;
+    cam.fog_start = 4.0;
+    cam.fog_end = 8.0;
+
+    let near_quad = Quad {
+        cull_face: Face::PosZ as u8,
+        ..quad(3.0, 0)
+    };
+    let far_quad = SoftwareFarQuad {
+        corners: near_quad.corners.map(|c| c.position),
+        shade: 1.0,
+        atlas_layer: Some(0),
+        fallback_linear_rgb: [0.0; 3],
+        cull_face: Face::PosZ as u8,
+        block_light: 0,
+    };
+    let far_surface = FarSurface {
+        origin: [0.0; 3],
+        bounds: None,
+        quads: &[far_quad],
+    };
+
+    let mut near_out = [[0.0; 4]; 256];
+    let mut far_out = [[0.0; 4]; 256];
+    render(&cam, &[solid(&[near_quad])], &atlas, &mut near_out);
+    render_with_far(&cam, &[], &[far_surface], &atlas, &mut far_out);
+    for (n, f) in near_out.iter().zip(&far_out) {
+        for c in 0..4 {
+            assert!((n[c] - f[c]).abs() < 1e-5, "near={n:?} far={f:?}");
+        }
+    }
+
+    let closer_near = quad(2.0, 0);
+    let mut combined = [[0.0; 4]; 256];
+    let mut near_only = [[0.0; 4]; 256];
+    render(&cam, &[solid(&[closer_near])], &atlas, &mut near_only);
+    render_with_far(
+        &cam,
+        &[solid(&[closer_near])],
+        &[far_surface],
+        &atlas,
+        &mut combined,
+    );
+    assert_eq!(combined, near_only);
+
+    let mut far_horizon = far_quad;
+    for corner in &mut far_horizon.corners {
+        corner[0] *= 3.0;
+        corner[1] *= 3.0;
+        corner[2] = -8.5;
+    }
+    let horizon_surface = FarSurface {
+        origin: [0.0; 3],
+        bounds: None,
+        quads: &[far_horizon],
+    };
+    let mut horizon_out = [[0.0; 4]; 256];
+    render_with_far(&cam, &[], &[horizon_surface], &atlas, &mut horizon_out);
+    for c in 0..3 {
+        assert!(
+            (horizon_out[0][c] - cam.fog_color[c]).abs() < 1e-5,
+            "expected full horizon fog, got {:?}",
+            horizon_out[0]
+        );
     }
 }

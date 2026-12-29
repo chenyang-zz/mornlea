@@ -2,9 +2,11 @@ shader_type spatial;
 render_mode unshaded, cull_disabled, depth_draw_always, fog_disabled;
 
 uniform sampler2D terrain : filter_nearest, repeat_disable;
+uniform vec4 terrain_rect = vec4(-1.0, -1.0, 1.0, 1.0);
 
 void vertex() {
-    POSITION = vec4(VERTEX.xy, 1.0, 1.0);
+    vec2 uv = VERTEX.xy * 0.5 + 0.5;
+    POSITION = vec4(mix(terrain_rect.xy, terrain_rect.zw, uv), 1.0, 1.0);
 }
 
 void fragment() {

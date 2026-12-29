@@ -65,7 +65,7 @@ LIBGL_ALWAYS_SOFTWARE=1 GALLIUM_DRIVER=llvmpipe tools/godot/godot.sh --path godo
 
 Omit `--mornlea-rust-server` for an offline launch. The production catalog opens `crates/client` and activates eleven features offline. A later `AppRoot.request_connect(address)` connects through the same host. The first join creates `user://player.uuid` for subsequent logins.
 
-The scene requests a view distance of 2. Each step requests up to 64 messages and 32 mesh jobs. Native Rust scene and HUD features consume one validated `PresentationFrame` directly inside `crates/godot` with near and far-LOD terrain enabled when `MornleaWorldFeature` is mounted. HUD-only catalogs request zero mesh jobs. Rebuild the GDExtension whenever you change `crates/godot` or its workspace dependencies.
+The scene requests a view distance of 4. Each step requests up to 64 messages and 32 mesh jobs. Native Rust scene and HUD features consume one validated `PresentationFrame` directly inside `crates/godot` with near and far-LOD terrain enabled when `MornleaWorldFeature` is mounted. HUD-only catalogs request zero mesh jobs. Rebuild the GDExtension whenever you change `crates/godot` or its workspace dependencies.
 
 The desktop HUD forwards number keys `1` to `9`, clicks, and scroll gestures to the Rust session. The selection outline moves only when the server confirms the slot. See [docs/testing.md](../docs/testing.md#godot-hud-fixtures) for standalone HUD tests and bridge view methods.
 

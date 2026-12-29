@@ -3,7 +3,7 @@ use ::client::presentation::frame::{FamilyRecords, PresentationFrame};
 use ::client::presentation::{InventoryUiView, WorldUiView};
 use domain::items::{HOTBAR_SLOTS, ITEM_NONE, ItemStack};
 use domain::survival::MAX_FREEZE_TICKS;
-use godot::classes::{Control, IControl, InputEvent, Node};
+use godot::classes::{Control, IControl, InputEvent, InputEventKey, InputEventMouseButton, Node};
 use godot::prelude::*;
 
 use crate::host::feature_host::MornleaFeatureHost;
@@ -65,11 +65,17 @@ impl IControl for MornleaHudBar {
     }
 
     fn input(&mut self, event: Gd<InputEvent>) {
-        if !self.active
-            || !self.admitted
-            || event.is_echo()
-            || !event.is_action_pressed("toggle_hud")
-        {
+        if !self.active || !self.admitted {
+            return;
+        }
+        let event = match event.try_cast::<InputEventKey>() {
+            Ok(key) => key.upcast::<InputEvent>(),
+            Err(event) => match event.try_cast::<InputEventMouseButton>() {
+                Ok(button) => button.upcast::<InputEvent>(),
+                Err(_) => return,
+            },
+        };
+        if event.is_echo() || !event.is_action_pressed("toggle_hud") {
             return;
         }
         let Some(mut host) = self.feature_host() else {
@@ -79,10 +85,11 @@ impl IControl for MornleaHudBar {
         if self.blocked || self.container_open || self.host_blocked {
             return;
         }
+        let check_target = self.can_show_living_target_mark();
         let signals = {
             let mut guard = host.bind_mut();
             guard.toggle_hud_hidden();
-            guard.live_hud_signals()
+            guard.live_hud_signals(check_target)
         };
         self.sync_extras(signals);
         if let Some(mut viewport) = self.base().get_viewport() {
@@ -97,9 +104,10 @@ impl IControl for MornleaHudBar {
         if let Some(canvas) = self.canvas.as_mut() {
             canvas.bind_mut().refresh_atlas();
         }
+        let check_target = self.admitted && self.can_show_living_target_mark();
         let signals = self
             .feature_host()
-            .map(|host| host.bind().live_hud_signals());
+            .map(|host| host.bind().live_hud_signals(check_target));
         self.set_host_blocked(signals.is_some_and(|s| s.blocks_hotbar));
         if self.admitted
             && let Some(signals) = signals
@@ -389,6 +397,13 @@ impl MornleaHudBar {
             self.host_blocked = blocked;
             self.sync_blocked();
         }
+    }
+
+    fn can_show_living_target_mark(&self) -> bool {
+        self.attack_ticker.is_some_and(|ticker| {
+            let (attack, delay) = LiveAttackState::indicator_for(ticker, self.held_item);
+            attack == Some(1.0) && delay > 5.0
+        })
     }
 
     fn compose_extras(

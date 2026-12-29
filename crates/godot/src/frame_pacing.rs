@@ -50,14 +50,9 @@ impl INode for MornleaFramePacer {
             return;
         }
 
-        let mut active = None;
+        let mut pacer = macos::Pacer::default();
         let callback = self.to_gd().linked_callable("pace_frame", move |_| {
-            let Some(display) = macos::internal_panel() else {
-                active = None;
-                return;
-            };
-            let panel = active.get_or_insert_with(|| macos::Panel::new(display));
-            panel.after_draw();
+            pacer.after_draw();
         });
         if RenderingServer::singleton().connect("frame_post_draw", &callback)
             == godot::global::Error::OK

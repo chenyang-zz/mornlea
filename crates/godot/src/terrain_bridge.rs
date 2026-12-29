@@ -7,9 +7,9 @@ use crate::abi;
 use crate::mesh_worker::{SectionId, Submit};
 use crate::quad_decode::QUAD_BYTES;
 use crate::terrain_budget::{CameraSection, FrameReport, TerrainBudgetStage};
-use crate::terrain_resources::SectionCoord;
 #[cfg(test)]
 use crate::terrain_resources::SectionSummary;
+use crate::terrain_resources::{FarTileId, SectionCoord, SoftwareFarTile, TerrainAtmosphere};
 
 pub(crate) const INGEST_DROP_LIMIT: usize = crate::terrain_budget::DROP_BUDGET_SECTIONS;
 
@@ -85,8 +85,32 @@ impl BridgeTerrain {
         self.rust = None;
     }
 
-    pub(crate) fn set_daylight(&self, daylight: f32) {
-        self.pipeline.stage.set_daylight(daylight);
+    pub(crate) fn uses_software_terrain(&self) -> bool {
+        self.pipeline.stage.uses_software_terrain()
+    }
+
+    pub(crate) fn has_pending_near_uploads(&self) -> bool {
+        !self.pipeline.deferred.is_empty()
+            || self
+                .rust
+                .as_ref()
+                .is_some_and(rust::Publication::has_pending)
+    }
+
+    pub(crate) fn set_atmosphere(&self, atmosphere: TerrainAtmosphere) {
+        self.pipeline.stage.set_atmosphere(atmosphere);
+    }
+
+    pub(crate) fn upsert_far_tile(&self, key: FarTileId, tile: SoftwareFarTile) {
+        self.pipeline.stage.upsert_far_tile(key, tile);
+    }
+
+    pub(crate) fn remove_far_tile(&self, key: FarTileId) {
+        self.pipeline.stage.remove_far_tile(key);
+    }
+
+    pub(crate) fn clear_far_tiles(&self) {
+        self.pipeline.stage.clear_far_tiles();
     }
 
     pub(crate) fn facts(&self) -> crate::terrain_budget::TerrainBudgetFacts {

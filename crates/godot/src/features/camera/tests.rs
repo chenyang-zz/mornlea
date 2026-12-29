@@ -2,6 +2,7 @@ use std::f32::consts::{FRAC_PI_2, PI};
 
 use domain::PlayerPose;
 
+use super::CameraMotionTrack;
 use super::perspective::{
     CameraPerspective, THIRD_PERSON_MAX_DISTANCE, local_player_pose_layout, look_forward,
     pullback_direction, resolve_camera_pose,
@@ -68,4 +69,43 @@ fn local_player_rig_lowers_and_tilts_for_crouch_and_swim() {
     assert!(crouching.torso_pitch < 0.0);
     assert!((crouching.head_pitch - 0.3).abs() < 1e-6);
     assert!((swimming.root_pitch + FRAC_PI_2).abs() < 1e-6);
+}
+
+#[test]
+fn motion_track_interpolates_between_ticks_and_snaps_on_teleport_or_reset() {
+    let mut track = CameraMotionTrack::default();
+    assert_eq!(track.interpolated_feet(0.5), None);
+
+    track.observe([0.0, 64.0, 0.0], 0, None);
+    assert_eq!(track.interpolated_feet(0.0), Some([0.0, 64.0, 0.0]));
+    assert_eq!(track.interpolated_feet(0.5), Some([0.0, 64.0, 0.0]));
+
+    track.observe([0.3, 64.0, -0.6], 1, None);
+    let mid = track.interpolated_feet(0.5).unwrap();
+    assert!((mid[0] - 0.15).abs() < 1e-6);
+    assert!((mid[1] - 64.0).abs() < 1e-6);
+    assert!((mid[2] + 0.3).abs() < 1e-6);
+
+    track.observe([0.32, 64.0, -0.64], 1, None);
+    let refined = track.interpolated_feet(0.5).unwrap();
+    assert!((refined[0] - 0.16).abs() < 1e-6);
+
+    track.observe([0.32, 64.0, -0.64], 2, None);
+    assert_eq!(track.interpolated_feet(0.0), Some([0.32, 64.0, -0.64]));
+
+    track.observe([10.0, 64.0, 0.0], 3, None);
+    assert_eq!(track.interpolated_feet(0.0), Some([10.0, 64.0, 0.0]));
+    track.observe([10.0, 75.0, 0.0], 4, None);
+    assert_eq!(track.interpolated_feet(0.0), Some([10.0, 75.0, 0.0]));
+
+    track.observe([11.0, 75.0, 0.0], 5, Some((10, 4)));
+    assert_eq!(track.interpolated_feet(0.0), Some([11.0, 75.0, 0.0]));
+    track.observe([11.3, 75.0, 0.0], 6, Some((10, 4)));
+    let after_same_stamp = track.interpolated_feet(0.5).unwrap();
+    assert!((after_same_stamp[0] - 11.15).abs() < 1e-6);
+
+    track.reset();
+    assert_eq!(track.interpolated_feet(0.5), None);
+    track.observe([20.0, 70.0, -5.0], 7, None);
+    assert_eq!(track.interpolated_feet(0.0), Some([20.0, 70.0, -5.0]));
 }

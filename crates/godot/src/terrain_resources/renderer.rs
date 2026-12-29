@@ -65,10 +65,32 @@ impl TerrainRenderer {
             self.free_section(&entry);
         }
         self.surfaces = 0;
+        self.backend.clear_far_tiles();
     }
 
+    pub(crate) fn uses_software_terrain(&self) -> bool {
+        self.backend.uses_software_terrain()
+    }
+
+    #[cfg(test)]
     pub(crate) fn set_daylight(&self, daylight: f32) {
         self.backend.set_daylight(daylight);
+    }
+
+    pub(crate) fn set_atmosphere(&self, atmosphere: TerrainAtmosphere) {
+        self.backend.set_atmosphere(atmosphere);
+    }
+
+    pub(crate) fn upsert_far_tile(&self, key: FarTileId, tile: SoftwareFarTile) {
+        self.backend.upsert_far_tile(key, tile);
+    }
+
+    pub(crate) fn remove_far_tile(&self, key: FarTileId) {
+        self.backend.remove_far_tile(key);
+    }
+
+    pub(crate) fn clear_far_tiles(&self) {
+        self.backend.clear_far_tiles();
     }
 
     #[cfg(test)]

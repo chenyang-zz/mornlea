@@ -7,6 +7,7 @@ use crate::abi::boundary::CoreTokenValue;
 use crate::bridge::MornleaClientBridge;
 use crate::features::entities::MornleaEntityPresentation;
 use crate::features::frame_admitted;
+use crate::hud::model::Indicator;
 use crate::hud::settings::{self as hud_settings, HudSettings};
 
 use super::catalog::{RUST_STEP_MESSAGE_BUDGET, next_mesh_budget};
@@ -68,7 +69,14 @@ impl MornleaFeatureHost {
         hud_settings::cycle_indicator()
     }
 
-    pub(crate) fn live_hud_signals(&self) -> HostHudSignals {
+    pub(crate) fn live_hud_signals(&self, check_living_target: bool) -> HostHudSignals {
+        let settings = hud_settings::current();
+        let blocks_hotbar = self.ui_mode.blocks_hud_hotbar();
+        let hide_hud = self.hud_hidden;
+        let query_target = check_living_target
+            && !hide_hud
+            && !blocks_hotbar
+            && settings.indicator == Indicator::Crosshair;
         let mut third_person = false;
         let mut melee_ray = None;
         let mut entities = None;
@@ -77,31 +85,37 @@ impl MornleaFeatureHost {
                 super::mounted::MountedFeature::PlayerView(pv) => {
                     let guard = pv.bind();
                     third_person = guard.is_third_person();
-                    melee_ray = guard.live_melee_ray();
+                    if query_target && !third_person {
+                        melee_ray = guard.live_melee_ray();
+                    }
                 }
-                super::mounted::MountedFeature::Actors(actors) => {
+                super::mounted::MountedFeature::Actors(actors) if query_target => {
                     entities =
                         actors.try_get_node_as::<MornleaEntityPresentation>("EntityPresentation");
                 }
                 _ => {}
             }
         }
-        let living_target = match (melee_ray, entities) {
-            (Some((eye, dir, max_dist)), Some(entities)) => entities
-                .bind()
-                .has_living_target_along_ray(eye, dir, max_dist),
-            _ => false,
+        let living_target = if query_target && !third_person {
+            match (melee_ray, entities) {
+                (Some((eye, dir, max_dist)), Some(entities)) => entities
+                    .bind()
+                    .has_living_target_along_ray(eye, dir, max_dist),
+                _ => false,
+            }
+        } else {
+            false
         };
         HostHudSignals {
-            blocks_hotbar: self.ui_mode.blocks_hud_hotbar(),
+            blocks_hotbar,
             third_person,
-            hide_hud: self.hud_hidden,
+            hide_hud,
             living_target,
-            settings: hud_settings::current(),
+            settings,
         }
     }
 
-    pub(super) fn dispatch_tick(&mut self) {
+    pub(super) fn dispatch_tick(&mut self, delta: f64) {
         let (Some(mut bridge), Some(token), Some(epoch)) =
             (self.bridge.clone(), self.rust_token, self.rust_epoch)
         else {
@@ -114,7 +128,7 @@ impl MornleaFeatureHost {
         if self.admitted {
             let ui_blocked = self.ui_mode.blocks_world_input();
             for (_, instance) in &mut self.instances {
-                if let Some(batch) = instance.sample_input(token, epoch, ui_blocked)
+                if let Some(batch) = instance.sample_input(delta, token, epoch, ui_blocked)
                     && let Err(err) = bridge.bind_mut().submit_input_typed(token, batch)
                 {
                     input_failure = format!("submit_typed_input:{}", error_label(err));

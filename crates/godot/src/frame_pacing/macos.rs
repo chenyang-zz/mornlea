@@ -20,7 +20,57 @@ use super::{
     schedule::{PERIOD_US, Schedule},
 };
 
-pub(super) fn internal_panel() -> Option<u32> {
+const DISPLAY_REFRESH_FRAMES: u32 = 60;
+
+#[derive(Default)]
+pub(super) struct Pacer {
+    cached_display: Option<u32>,
+    frames_until_refresh: u32,
+    active: Option<(u32, Panel)>,
+    last_window_size: Option<(i32, i32)>,
+}
+
+impl Pacer {
+    pub(super) fn after_draw(&mut self) {
+        let size = DisplayServer::singleton().window_get_size();
+        if should_skip_sleep_for_resize(&mut self.last_window_size, (size.x, size.y)) {
+            if let Some((_, panel)) = self.active.as_mut() {
+                panel.reset_schedule();
+            }
+            return;
+        }
+        if should_refresh_display(&mut self.frames_until_refresh) {
+            self.cached_display = internal_panel();
+        }
+        let Some(display) = self.cached_display else {
+            self.active = None;
+            return;
+        };
+        if self.active.as_ref().is_none_or(|(id, _)| *id != display) {
+            self.active = Some((display, Panel::new(display)));
+        }
+        if let Some((_, panel)) = self.active.as_mut() {
+            panel.after_draw();
+        }
+    }
+}
+
+fn should_refresh_display(frames_until_refresh: &mut u32) -> bool {
+    if *frames_until_refresh == 0 {
+        *frames_until_refresh = DISPLAY_REFRESH_FRAMES - 1;
+        return true;
+    }
+    *frames_until_refresh -= 1;
+    false
+}
+
+fn should_skip_sleep_for_resize(last_size: &mut Option<(i32, i32)>, current: (i32, i32)) -> bool {
+    let resized = last_size.is_some_and(|prev| prev != current);
+    *last_size = Some(current);
+    resized
+}
+
+fn internal_panel() -> Option<u32> {
     let _main_thread = MainThreadMarker::new()?;
     if Engine::singleton().get_max_fps() != 0 || Os::singleton().is_in_low_processor_usage_mode() {
         return None;
@@ -60,6 +110,10 @@ impl Panel {
             target,
             us_per_tick: 1_000_000.0 / CVGetHostClockFrequency(),
         }
+    }
+
+    pub(super) fn reset_schedule(&mut self) {
+        self.schedule = Schedule::default();
     }
 
     pub(super) fn after_draw(&mut self) {
@@ -125,4 +179,20 @@ fn requires_a_fresh_tick_and_focus() {
     assert_eq!(refresh_target(100_000, 60_000, true), None);
     assert_eq!(refresh_target(100_000, 140_000, true), None);
     assert_eq!(refresh_target(10_000, 0, true), None);
+}
+
+#[test]
+fn display_check_caches_for_sixty_frames_and_resize_skips_sleep() {
+    let mut countdown = 0;
+    assert!(should_refresh_display(&mut countdown));
+    for _ in 1..DISPLAY_REFRESH_FRAMES {
+        assert!(!should_refresh_display(&mut countdown));
+    }
+    assert!(should_refresh_display(&mut countdown));
+
+    let mut last_size = None;
+    assert!(!should_skip_sleep_for_resize(&mut last_size, (800, 450)));
+    assert!(!should_skip_sleep_for_resize(&mut last_size, (800, 450)));
+    assert!(should_skip_sleep_for_resize(&mut last_size, (1024, 600)));
+    assert!(!should_skip_sleep_for_resize(&mut last_size, (1024, 600)));
 }

@@ -58,57 +58,46 @@ impl INode for MornleaDesktopInput {
         self.cached_token = None;
     }
 
-    fn process(&mut self, delta: f64) {
+    fn process(&mut self, _delta: f64) {
         self.refresh_host_state();
-        self.state.accumulate_delta(delta);
     }
 
     fn input(&mut self, event: Gd<InputEvent>) {
-        if !event.is_echo() && event.is_action_pressed("debug_overlay") {
-            if let Some(mut host) = self.feature_host()
-                && host.bind().dev_mode()
-            {
-                host.bind_mut().toggle_debug_overlay();
-                self.mark_input_handled();
-            }
-            return;
-        }
-
-        if self.state.playing() && !event.is_echo() {
-            if event.is_action_pressed("escape") {
-                self.handle_escape_press();
+        let event = match event.try_cast::<InputEventMouseMotion>() {
+            Ok(motion) => {
+                if !self.cached_ui_blocked {
+                    let delta = motion.get_screen_relative();
+                    self.state
+                        .on_mouse_motion(f64::from(delta.x), f64::from(delta.y));
+                }
                 return;
             }
-            if event.is_action_pressed("inventory") {
-                if self.handle_inventory_press() {
-                    return;
-                }
-            }
-            if event.is_action_pressed("chat") {
-                if self.handle_chat_press() {
-                    return;
-                }
-            }
-            if event.is_action_pressed("toggle_cursor") {
-                if self.handle_toggle_cursor() {
-                    return;
-                }
-            }
-            if event.is_action_pressed("drop") {
-                if self.handle_drop_press() {
-                    return;
-                }
-            }
-        }
+            Err(event) => event,
+        };
 
-        if let Ok(motion) = event.clone().try_cast::<InputEventMouseMotion>() {
-            self.refresh_host_ui_blocked();
-            if !self.cached_ui_blocked {
-                let delta = motion.get_screen_relative();
-                self.state
-                    .on_mouse_motion(f64::from(delta.x), f64::from(delta.y));
+        if !event.is_echo() {
+            if event.is_action_pressed("debug_overlay") {
+                if let Some(mut host) = self.feature_host()
+                    && host.bind().dev_mode()
+                {
+                    host.bind_mut().toggle_debug_overlay();
+                    self.mark_input_handled();
+                }
+                return;
             }
-            return;
+            if self.state.playing() {
+                if event.is_action_pressed("escape") {
+                    self.handle_escape_press();
+                    return;
+                }
+                if (event.is_action_pressed("inventory") && self.handle_inventory_press())
+                    || (event.is_action_pressed("chat") && self.handle_chat_press())
+                    || (event.is_action_pressed("toggle_cursor") && self.handle_toggle_cursor())
+                    || (event.is_action_pressed("drop") && self.handle_drop_press())
+                {
+                    return;
+                }
+            }
         }
 
         if let Ok(button) = event.try_cast::<InputEventMouseButton>()
@@ -235,6 +224,14 @@ impl MornleaDesktopInput {
         self.state.swing_counter()
     }
 
+    pub(crate) fn tick_counter(&self) -> u64 {
+        self.state.tick_counter()
+    }
+
+    pub(crate) fn tick_alpha(&self) -> f32 {
+        self.state.tick_alpha()
+    }
+
     pub(crate) fn apply_frame(&mut self, frame: &PresentationFrame) {
         let admitted = frame_admitted(frame);
         if !admitted {
@@ -298,6 +295,7 @@ impl MornleaDesktopInput {
 
     pub(crate) fn sample_input(
         &mut self,
+        delta: f64,
         token: CoreTokenValue,
         epoch: SessionEpoch,
         ui_blocked: bool,
@@ -322,7 +320,7 @@ impl MornleaDesktopInput {
         let bridge = self.bridge.clone();
         let sample = self
             .state
-            .sample_cadence(0.0, raw, ui_blocked, |look| match &bridge {
+            .sample_cadence(delta, raw, ui_blocked, |look| match &bridge {
                 Some(bridge) => bridge
                     .bind()
                     .query_crosshair_target_typed(token, epoch, look)
