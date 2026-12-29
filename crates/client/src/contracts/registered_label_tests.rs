@@ -1,10 +1,11 @@
 use super::{ClientError, registered_label, registered_label_text};
 use crate::presentation::{BoundedText, TextKind};
 use domain::blocks::{
-    ACACIA_LOG, ALLIUM, AZURE_BLUET, Axis, BIRCH_LEAVES, BIRCH_PLANKS, BIRCH_SAPLING, BLOCK_ID_MAX,
-    BLUE_ORCHID, BROWN_MUSHROOM, BlockState, CACTUS, CORNFLOWER, ChestType, DANDELION, DoorHalf,
-    DoorHinge, FERN, HorizontalFacing, JUNGLE_LEAVES, JUNGLE_LOG, LARGE_FERN_LOWER,
-    LARGE_FERN_UPPER, LILY_OF_THE_VALLEY, MELON, OXEYE_DAISY, POPPY, PUMPKIN, RED_MUSHROOM,
+    ACACIA_LOG, ALLIUM, AZURE_BLUET, Axis, BASALT, BIRCH_LEAVES, BIRCH_PLANKS, BIRCH_SAPLING,
+    BLOCK_ID_MAX, BLUE_ICE, BLUE_ORCHID, BROWN_MUSHROOM, BlockState, CACTUS, CORNFLOWER, ChestType,
+    DANDELION, DoorHalf, DoorHinge, FERN, FIRE, HorizontalFacing, JUNGLE_LEAVES, JUNGLE_LOG,
+    LARGE_FERN_LOWER, LARGE_FERN_UPPER, LAVA_FALLING, LAVA_LEVEL_7, LAVA_SOURCE,
+    LILY_OF_THE_VALLEY, MELON, OBSIDIAN, OXEYE_DAISY, POPPY, PUMPKIN, RED_MUSHROOM, SOUL_SOIL,
     SPRUCE_LOG, SPRUCE_PLANKS, SUGAR_CANE, TALL_GRASS_LOWER, TALL_GRASS_UPPER, WoodSpecies,
 };
 
@@ -96,6 +97,16 @@ fn registered_label_matches_legacy_and_extended_block_states() {
         (RED_MUSHROOM, "红色蘑菇"),
         (PUMPKIN, "南瓜"),
         (MELON, "西瓜"),
+        (LAVA_SOURCE, "岩浆源"),
+        (LAVA_FALLING, "岩浆"),
+        (LAVA_LEVEL_7, "岩浆"),
+        (OBSIDIAN, "黑曜石"),
+        (BASALT, "玄武岩"),
+        (BlockState::basalt(Axis::X).id(), "玄武岩"),
+        (BlockState::basalt(Axis::Z).id(), "玄武岩"),
+        (SOUL_SOIL, "灵魂土"),
+        (BLUE_ICE, "蓝冰"),
+        (FIRE, "火焰"),
     ] {
         assert_eq!(registered_label(id), Some(label), "id {id} label");
     }

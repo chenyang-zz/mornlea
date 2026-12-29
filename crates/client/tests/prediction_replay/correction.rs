@@ -60,8 +60,8 @@ impl MovementWorld for GridMovementWorld<'_> {
     fn fluid_cell(&mut self, pos: [i32; 3]) -> Result<Option<FluidCellInfo>, Self::Error> {
         match self.cell(pos)? {
             CellBoxes::Unloaded => Ok(None),
-            CellBoxes::Empty => Ok(Some(world::fluid_cell_info(0, false))),
-            CellBoxes::One(_) | CellBoxes::Slice(_) => Ok(Some(world::fluid_cell_info(2, false))),
+            CellBoxes::Empty => Ok(Some(world::water_cell_info(0, false))),
+            CellBoxes::One(_) | CellBoxes::Slice(_) => Ok(Some(world::water_cell_info(2, false))),
         }
     }
     fn is_thick_snow(&mut self, _pos: [i32; 3]) -> Result<bool, Self::Error> {

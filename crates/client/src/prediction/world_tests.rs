@@ -1171,3 +1171,45 @@ fn door_upper_collision_follows_its_own_block_state() {
         }
     }
 }
+
+#[test]
+fn crosshair_query_detects_lava_and_water_sources_while_lava_stays_dry_for_water_physics() {
+    use domain::blocks::{LAVA_FALLING, LAVA_SOURCE, WATER_SOURCE};
+
+    let target_pos = BlockPos::new(2, 1, 0);
+    let look = LookAngles::try_new(-std::f32::consts::FRAC_PI_2, 0.0).unwrap();
+    let eye = [0.5, 1.5, 0.5];
+
+    for (block, expected_source) in [
+        (WATER_SOURCE, Some(target_pos)),
+        (LAVA_SOURCE, Some(target_pos)),
+        (LAVA_FALLING, None),
+    ] {
+        let confirmed = world(Dimension::OVERWORLD, |p| {
+            if p == target_pos { block } else { 0 }
+        });
+        let hit = query_crosshair_target(&confirmed, Dimension::OVERWORLD, eye, look);
+        assert_eq!(hit.fluid_source, expected_source, "block {block}");
+        assert_eq!(hit.block, None, "fluid block {block} has empty outline");
+    }
+
+    let lava_world = world(Dimension::OVERWORLD, |p| {
+        if p.x() == 1 && p.y() == 0 {
+            LAVA_SOURCE
+        } else {
+            0
+        }
+    });
+    let mut replay = owner(
+        &authority(1, 0, Dimension::OVERWORLD, [0.9, 0.0, 0.5], [0.0; 3], false),
+        &lava_world,
+    );
+    replay.admit_through(1).unwrap();
+    let witness = replay
+        .predict_world(1, control(), &lava_world, Dimension::OVERWORLD)
+        .unwrap();
+    assert!(
+        (witness.velocity()[1] - (-0.0784)).abs() < 1e-5,
+        "lava must not trigger water swimming gravity"
+    );
+}

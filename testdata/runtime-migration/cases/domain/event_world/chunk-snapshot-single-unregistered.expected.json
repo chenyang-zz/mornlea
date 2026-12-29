@@ -109,7 +109,7 @@
     "rule": "chunk_snapshot.section_single_registered",
     "sections": [
       {
-        "single": 619,
+        "single": 633,
         "storage": "single"
       },
       {
