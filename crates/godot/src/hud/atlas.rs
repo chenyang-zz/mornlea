@@ -8,6 +8,7 @@ use godot::prelude::*;
 
 mod font;
 mod meters;
+mod survival;
 
 pub(super) use font::{DIGIT_HEIGHT, DIGIT_WIDTH, LETTER_HEIGHT, letter};
 pub(super) use meters::{
@@ -18,12 +19,13 @@ pub(super) const DIGITS: usize = AIR + 3;
 const TILES: usize = meters::END;
 const TILE_BYTES: usize = 16 * 16 * 4;
 
-enum Icon {
+#[derive(Clone, Copy)]
+pub(super) enum Icon {
     Flat(usize),
     Block(usize, usize),
 }
 
-const ITEMS: [(&str, Icon); ITEM_ID_MAX as usize] = {
+const BASE_ITEMS: [(&str, Icon); 132] = {
     use Icon::*;
     [
         ("", Flat(0)),
@@ -160,6 +162,23 @@ const ITEMS: [(&str, Icon); ITEM_ID_MAX as usize] = {
         ("Blue Ice", Block(254, 254)),
     ]
 };
+
+const fn concat_items() -> [(&'static str, Icon); ITEM_ID_MAX as usize] {
+    let mut out = [("", Icon::Flat(0)); ITEM_ID_MAX as usize];
+    let mut i = 0;
+    while i < BASE_ITEMS.len() {
+        out[i] = BASE_ITEMS[i];
+        i += 1;
+    }
+    let mut j = 0;
+    while j < survival::SURVIVAL_ITEMS.len() {
+        out[BASE_ITEMS.len() + j] = survival::SURVIVAL_ITEMS[j];
+        j += 1;
+    }
+    out
+}
+
+const ITEMS: [(&str, Icon); ITEM_ID_MAX as usize] = concat_items();
 
 pub(crate) fn item_name(id: u16) -> &'static str {
     ITEMS.get(id as usize).map_or("", |(name, _)| *name)

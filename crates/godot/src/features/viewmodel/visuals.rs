@@ -49,7 +49,7 @@ pub(crate) struct HeldItemVisual {
     pub atlas_layer: usize,
 }
 
-const fn visual(
+pub(super) const fn visual(
     shape: HeldItemShape,
     color: [f32; 3],
     atlas_layer: usize,
@@ -195,7 +195,7 @@ pub(crate) const fn item_visual(item_id: u16) -> Option<HeldItemVisual> {
         ITEM_BASALT => visual(Block, [0.32, 0.33, 0.36], 251),
         ITEM_SOUL_SOIL => visual(Block, [0.36, 0.28, 0.23], 253),
         ITEM_BLUE_ICE => visual(Block, [0.46, 0.72, 0.96], 254),
-        _ => None,
+        _ => super::survival::survival_item_visual(item_id),
     }
 }
 

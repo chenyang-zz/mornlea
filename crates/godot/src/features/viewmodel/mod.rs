@@ -1,3 +1,4 @@
+mod survival;
 #[cfg(test)]
 mod tests;
 pub(crate) mod visuals;

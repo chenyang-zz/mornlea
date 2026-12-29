@@ -24,8 +24,8 @@ fn mesh_registry_matches_world_optics_and_visibility_rules() {
     use engine::native::contracts::MeshModel;
 
     const WORDS_PER_ROW: usize = (BLOCK_ID_MAX as usize).div_ceil(64);
-    assert_eq!(BLOCK_ID_MAX, 1029);
-    assert_eq!(WORDS_PER_ROW, 17);
+    assert_eq!(BLOCK_ID_MAX, 1283);
+    assert_eq!(WORDS_PER_ROW, 21);
 
     let registry = mesh_registry().unwrap();
     assert_eq!(registry.entries().len(), usize::from(BLOCK_ID_MAX));
@@ -45,11 +45,9 @@ fn mesh_registry_matches_world_optics_and_visibility_rules() {
         let waterlogged = state.is_waterlogged();
         assert_eq!(entry.id, id);
         assert_eq!(registry.is_waterlogged(id), waterlogged, "wl {id}");
-        assert_eq!(
-            waterlogged,
-            (WATERLOGGED_FIRST..WATERLOGGED_END).contains(&id),
-            "wl range {id}"
-        );
+        if (WATERLOGGED_FIRST..WATERLOGGED_END).contains(&id) {
+            assert!(waterlogged, "legacy wl range {id}");
+        }
         assert_eq!(entry.opaque, world::is_block_opaque(id), "opaque {id}");
         assert_eq!(entry.emission, world::block_emission(id), "emission {id}");
         assert_eq!(
@@ -888,7 +886,7 @@ fn seeded_world_inputs_preserve_dimension_fluid_and_water_identity() {
     }
     for id in 0..=BLOCK_ID_MAX {
         let expected_water = (27..=34).contains(&id)
-            || (domain::blocks::WATERLOGGED_FIRST..domain::blocks::WATERLOGGED_END).contains(&id);
+            || domain::blocks::state_of(id).is_some_and(domain::blocks::BlockState::is_waterlogged);
         assert_eq!(world::is_water(id), expected_water, "is_water {id}");
         assert_eq!(
             world::is_lava(id),
@@ -1044,4 +1042,161 @@ fn native_mesh_emits_dual_pass_waterlogged_quads_and_culls_adjacent_water() {
     assert_eq!(wl_top.corners()[3], src_top.corners()[0]);
     assert_eq!(wl_top.corners()[2], src_top.corners()[1]);
     assert_eq!(wl_top.corners()[3], 14);
+}
+
+#[test]
+fn mesh_registry_covers_survival_core_blocks_models_emission_and_waterlogging() {
+    use domain::blocks::{
+        BOOKSHELF, BedPart, BlockId, BlockState, COAL_BLOCK, COPPER_BLOCK, DIAMOND_BLOCK, DyeColor,
+        ENCHANTING_TABLE, Facing6, GLOWSTONE, GOLD_BLOCK, HorizontalFacing, LAPIS_BLOCK,
+        REDSTONE_BLOCK, SANDSTONE,
+    };
+    use engine::native::contracts::MeshModel;
+
+    let registry = mesh_registry().unwrap();
+
+    for (id, expected_material, expected_emission) in [
+        (SANDSTONE, [258, 258, 259, 257, 258, 258], 0u8),
+        (COAL_BLOCK, [260; 6], 0),
+        (COPPER_BLOCK, [261; 6], 0),
+        (GOLD_BLOCK, [262; 6], 0),
+        (REDSTONE_BLOCK, [263; 6], 0),
+        (LAPIS_BLOCK, [264; 6], 0),
+        (DIAMOND_BLOCK, [265; 6], 0),
+        (GLOWSTONE, [266; 6], 15),
+        (BOOKSHELF, [277, 277, 20, 20, 277, 277], 0),
+    ] {
+        let entry = registry.entry(id).unwrap();
+        assert_eq!(entry.material, expected_material, "material {id}");
+        assert_eq!(entry.emission, expected_emission, "emission {id}");
+        assert_eq!(entry.model, MeshModel::Default, "model {id}");
+    }
+
+    let enchanting = registry.entry(ENCHANTING_TABLE).unwrap();
+    assert_eq!(enchanting.material, [275, 275, 276, 274, 275, 275]);
+    assert_eq!(enchanting.emission, 7);
+    assert_eq!(enchanting.model, MeshModel::SubBoxes);
+    assert!(!registry.sub_boxes(ENCHANTING_TABLE).is_empty());
+
+    for (block, top_layer) in [
+        (BlockId::Anvil, 271u16),
+        (BlockId::ChippedAnvil, 272),
+        (BlockId::DamagedAnvil, 273),
+    ] {
+        for facing in HorizontalFacing::ALL {
+            let id = BlockState::anvil(block, facing).unwrap().id();
+            let entry = registry.entry(id).unwrap();
+            assert_eq!(entry.material, [270, 270, 270, top_layer, 270, 270]);
+            assert_eq!(entry.model, MeshModel::SubBoxes);
+            assert!(!registry.sub_boxes(id).is_empty());
+        }
+    }
+
+    for (facing, face_idx, opp_idx) in [
+        (Facing6::West, 0usize, 1usize),
+        (Facing6::East, 1, 0),
+        (Facing6::Down, 2, 3),
+        (Facing6::Up, 3, 2),
+        (Facing6::North, 4, 5),
+        (Facing6::South, 5, 4),
+    ] {
+        for open in [false, true] {
+            let id = BlockState::barrel(facing, open).id();
+            let mut expected = [280u16; 6];
+            expected[face_idx] = if open { 279 } else { 278 };
+            expected[opp_idx] = 281;
+            let entry = registry.entry(id).unwrap();
+            assert_eq!(entry.material, expected, "barrel {facing:?} open={open}");
+            assert_eq!(entry.model, MeshModel::Default);
+        }
+    }
+
+    for level in 0..=8u8 {
+        let id = BlockState::composter(level).unwrap().id();
+        let top = match level {
+            0 => 283,
+            1..=7 => 284,
+            8 => 285,
+            _ => unreachable!(),
+        };
+        let entry = registry.entry(id).unwrap();
+        assert_eq!(entry.material, [282, 282, 283, top, 282, 282]);
+        assert_eq!(entry.model, MeshModel::SubBoxes);
+        assert!(!registry.sub_boxes(id).is_empty());
+    }
+
+    for color in DyeColor::NON_WHITE {
+        let idx = color as u16 - 1;
+        let wool_id = color.wool_block().default_state_id();
+        let wool = registry.entry(wool_id).unwrap();
+        assert_eq!(wool.material, [287 + idx; 6], "wool {color:?}");
+        assert_eq!(wool.model, MeshModel::Default);
+
+        for part in BedPart::ALL {
+            for facing in HorizontalFacing::ALL {
+                let bed_id = BlockState::bed_of(color, part, facing).id();
+                let base = 302 + idx * 8 + if matches!(part, BedPart::Head) { 4 } else { 0 };
+                let bed = registry.entry(bed_id).unwrap();
+                assert_eq!(
+                    bed.material,
+                    [20, 20, 20, base + facing as u16, 20, 20],
+                    "bed {color:?} {part:?} {facing:?}"
+                );
+                assert_eq!(bed.model, MeshModel::Bed);
+            }
+        }
+    }
+
+    let lit_campfire = BlockState::campfire(HorizontalFacing::North, true, false, false).id();
+    let unlit_campfire = BlockState::campfire(HorizontalFacing::North, false, false, false).id();
+    let wl_campfire = BlockState::campfire(HorizontalFacing::North, false, false, true).id();
+    assert_eq!(
+        registry.entry(lit_campfire).unwrap().material,
+        [268, 268, 268, 269, 268, 268]
+    );
+    assert_eq!(registry.entry(lit_campfire).unwrap().emission, 15);
+    assert_eq!(registry.entry(unlit_campfire).unwrap().material, [268; 6]);
+    assert_eq!(registry.entry(unlit_campfire).unwrap().emission, 0);
+    assert_eq!(
+        registry.entry(lit_campfire).unwrap().model,
+        MeshModel::SubBoxes
+    );
+
+    let wl_lantern = BlockState::lantern(true, true).id();
+    let wl_sign = BlockState::oak_sign(0, true).unwrap().id();
+    let wl_wall_sign = BlockState::oak_wall_sign(HorizontalFacing::East, true).id();
+    assert_eq!(registry.entry(wl_lantern).unwrap().material, [267; 6]);
+    assert_eq!(registry.entry(wl_lantern).unwrap().emission, 15);
+    assert_eq!(registry.entry(wl_sign).unwrap().material, [286; 6]);
+    assert_eq!(registry.entry(wl_wall_sign).unwrap().material, [286; 6]);
+
+    let mut scratch = MeshScratch::try_new().unwrap();
+    let mut output = [MeshQuad::default(); 256];
+    let cell = |x: usize, y: usize, z: usize| 13 * 4096 + y * 256 + z * 16 + x;
+    for (label, id, expected_mat) in [
+        ("lantern", wl_lantern, 267u16),
+        ("campfire", wl_campfire, 268),
+        ("oak_sign", wl_sign, 286),
+        ("oak_wall_sign", wl_wall_sign, 286),
+    ] {
+        assert!(registry.is_waterlogged(id), "{label} must be waterlogged");
+        assert_eq!(registry.entry(id).unwrap().model, MeshModel::SubBoxes);
+        let mut blocks = Box::new([0_u16; 110592]);
+        blocks[cell(8, 8, 8)] = id;
+        let view = MeshView {
+            blocks: &blocks,
+            heights_present: &[false; 9],
+            heights: &[[0; 256]; 9],
+            section_origin_y: 0,
+            registry: &registry,
+        };
+        let n = NativeMesh.mesh(&view, &mut scratch, &mut output).unwrap();
+        let block_quads: Vec<_> = output[..n]
+            .iter()
+            .filter(|q| q.material() == expected_mat)
+            .collect();
+        let water_quads: Vec<_> = output[..n].iter().filter(|q| q.material() == 28).collect();
+        assert!(!block_quads.is_empty(), "{label} sub-box quads");
+        assert_eq!(water_quads.len(), 6, "{label} water overlay faces");
+    }
 }
