@@ -1,6 +1,7 @@
 use super::*;
 
 const COW_DROP_SALT: u64 = 0x434F_5744_524F_5021;
+const COW_LEATHER_SALT: u64 = 0x434F_574C_4541_5448;
 const CHICKEN_DROP_SALT: u64 = 0x4348_4943_4B45_4E21;
 
 fn cow_raw_beef_count(seed: i64, world_time: u64, id: u64) -> u8 {
@@ -8,6 +9,13 @@ fn cow_raw_beef_count(seed: i64, world_time: u64, id: u64) -> u8 {
     hash = splitmix64(hash ^ world_time);
     hash = splitmix64(hash ^ id);
     1 + (hash % 3) as u8
+}
+
+fn cow_leather_count(seed: i64, world_time: u64, id: u64) -> u8 {
+    let mut hash = splitmix64((seed as u64) ^ COW_LEATHER_SALT);
+    hash = splitmix64(hash ^ world_time);
+    hash = splitmix64(hash ^ id);
+    (hash % 3) as u8
 }
 
 fn chicken_feather_count(seed: i64, world_time: u64, id: u64) -> u8 {
@@ -73,17 +81,39 @@ fn rehearse_loot(
         return None;
     };
     let kind = PassiveKind::from_wire(body.kind).unwrap_or(PassiveKind::Cow);
-    let (item, count) = match kind {
-        PassiveKind::Cow => (
-            ITEM_RAW_BEEF,
-            cow_raw_beef_count(environment.seed, environment.world_time, id.get()),
-        ),
-        PassiveKind::Chicken => (
-            ITEM_FEATHER,
-            chicken_feather_count(environment.seed, environment.world_time, id.get()),
-        ),
-    };
-    if count == 0 {
+    let mut stacks = Vec::with_capacity(2);
+    match kind {
+        PassiveKind::Cow => {
+            let beef = cow_raw_beef_count(environment.seed, environment.world_time, id.get());
+            if beef > 0 {
+                stacks.push(ItemStack {
+                    item: ITEM_RAW_BEEF,
+                    count: beef,
+                    durability: 0,
+                });
+            }
+            let leather = cow_leather_count(environment.seed, environment.world_time, id.get());
+            if leather > 0 {
+                stacks.push(ItemStack {
+                    item: ITEM_LEATHER,
+                    count: leather,
+                    durability: 0,
+                });
+            }
+        }
+        PassiveKind::Chicken => {
+            let feathers =
+                chicken_feather_count(environment.seed, environment.world_time, id.get());
+            if feathers > 0 {
+                stacks.push(ItemStack {
+                    item: ITEM_FEATHER,
+                    count: feathers,
+                    durability: 0,
+                });
+            }
+        }
+    }
+    if stacks.is_empty() {
         return None;
     }
     let view = ctx.read();
@@ -106,11 +136,7 @@ fn rehearse_loot(
             },
             record.dimension,
             origin,
-            vec![ItemStack {
-                item,
-                count,
-                durability: 0,
-            }],
+            stacks.clone(),
             delay,
         ) else {
             continue;

@@ -1,4 +1,4 @@
-use domain::blocks::{AIR, BlockState, FIRE, LAVA_SOURCE, WATER_SOURCE, state_of};
+use domain::blocks::{AIR, BlockId, FIRE, LAVA_SOURCE, WATER_SOURCE, state_of};
 use domain::items::{ITEM_EMPTY_BUCKET, ITEM_LAVA_BUCKET, ITEM_WATER_BUCKET};
 use domain::{Dimension, RejectReason};
 use storage::ItemStack;
@@ -13,7 +13,13 @@ fn dry_waterlogged_id(block: u16) -> Option<u16> {
     if state.is_waterlogged() || !state.can_waterlog() {
         return None;
     }
-    state.with_waterlogged(true).map(BlockState::id)
+    let next = state.with_waterlogged(true)?;
+    let next = if next.block() == BlockId::Campfire {
+        next.with_lit(false)?
+    } else {
+        next
+    };
+    Some(next.id())
 }
 
 fn is_bucket_replaceable(block: u16) -> bool {

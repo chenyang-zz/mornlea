@@ -1,4 +1,4 @@
-use domain::blocks::{BlockId, block_id};
+use domain::blocks::{BlockId, state_of};
 use domain::items::{ARMOR_SLOTS, armor_slot_for_item};
 use domain::survival::{FREEZE_DAMAGE_INTERVAL_TICKS, FREEZING_TEMPERATURE_C, MAX_FREEZE_TICKS};
 use domain::{BlockPos, Dimension};
@@ -25,12 +25,16 @@ const MIN_TEMPERATURE_C: i8 = -40;
 const MAX_TEMPERATURE_C: i8 = 45;
 
 pub fn block_heat_bonus_c(block: u16) -> i8 {
-    match block_id(block) {
-        Some(BlockId::Lava) => LAVA_HEAT_BONUS_C,
-        Some(BlockId::Fire) => FIRE_HEAT_BONUS_C,
-        Some(BlockId::Furnace) => FURNACE_HEAT_BONUS_C,
-        Some(BlockId::Torch) => TORCH_HEAT_BONUS_C,
-        Some(BlockId::LightBlock) => LIGHT_BLOCK_HEAT_BONUS_C,
+    let Some(state) = state_of(block) else {
+        return 0;
+    };
+    match state.block() {
+        BlockId::Lava => LAVA_HEAT_BONUS_C,
+        BlockId::Fire => FIRE_HEAT_BONUS_C,
+        BlockId::Campfire if state.lit() == Some(true) => FIRE_HEAT_BONUS_C,
+        BlockId::Furnace => FURNACE_HEAT_BONUS_C,
+        BlockId::Torch | BlockId::Lantern => TORCH_HEAT_BONUS_C,
+        BlockId::LightBlock | BlockId::Glowstone => LIGHT_BLOCK_HEAT_BONUS_C,
         _ => 0,
     }
 }

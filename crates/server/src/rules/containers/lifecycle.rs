@@ -124,7 +124,9 @@ pub(super) fn checked_open(
     let hit = hit.ok_or(LifecycleFailure::Refused(RejectReason::NoTarget))?;
     let kind = match domain::blocks::block_id(hit.observed.block) {
         Some(domain::blocks::BlockId::Furnace) => ContainerKind::Furnace,
-        Some(domain::blocks::BlockId::Chest) => ContainerKind::Chest,
+        Some(domain::blocks::BlockId::Chest | domain::blocks::BlockId::Barrel) => {
+            ContainerKind::Chest
+        }
         _ => return Err(LifecycleFailure::Refused(RejectReason::NoTarget)),
     };
     if view
@@ -219,6 +221,66 @@ pub(super) fn checked_close(
         ctx.record_crafting_command_publication_dirty(session);
     }
     Ok(true)
+}
+
+pub(crate) fn sync_barrel_open_states(ctx: &mut TickContext<'_>) -> Result<(), ServerError> {
+    let leases = ctx.viewer_leases();
+    let writes = {
+        let view = ctx.read();
+        let mut viewed = std::collections::BTreeSet::new();
+        for (session, lease) in leases {
+            if lease.reference().kind() != ContainerKind::Chest {
+                continue;
+            }
+            if !view
+                .actor(ActorKey::Player(session))
+                .is_some_and(|actor| actor.lifecycle == ActorLifecycle::Active)
+            {
+                continue;
+            }
+            let Some(pos) = view.container_position(lease.reference()) else {
+                continue;
+            };
+            if view
+                .block(Dimension::OVERWORLD, pos)
+                .and_then(domain::blocks::block_id)
+                == Some(domain::blocks::BlockId::Barrel)
+            {
+                viewed.insert(pos);
+            }
+        }
+        let mut writes = Vec::new();
+        for pos in view.overworld_storage_container_positions() {
+            let Some(obs) = view.observation(Dimension::OVERWORLD, pos) else {
+                continue;
+            };
+            let Some(state) = domain::blocks::state_of(obs.block) else {
+                continue;
+            };
+            if state.block() != domain::blocks::BlockId::Barrel {
+                continue;
+            }
+            let should_open = viewed.contains(&pos);
+            if state.open() == Some(should_open) {
+                continue;
+            }
+            let Some(next) = state.with_open(should_open) else {
+                continue;
+            };
+            if let Ok(write) = BlockWrite::try_new(obs, next.id()) {
+                writes.push(write);
+            }
+        }
+        writes
+    };
+    if !writes.is_empty() {
+        ctx.transaction()
+            .try_system(SystemRule::Support, writes)
+            .map_err(|_| ServerError::Internal {
+                invariant: "barrel open sync",
+            })?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]

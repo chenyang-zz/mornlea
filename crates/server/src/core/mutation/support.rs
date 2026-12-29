@@ -14,7 +14,7 @@ pub(super) fn require_air(
     }
 }
 
-fn placement_support_block(
+pub(super) fn placement_support_block(
     view: &AuthorityReadView<'_>,
     dimension: Dimension,
     pos: BlockPos,

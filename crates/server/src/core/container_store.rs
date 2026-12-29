@@ -316,7 +316,7 @@ pub(crate) fn decode_block_index(key: ChunkKey, index: u32) -> Option<BlockPos> 
 pub(crate) fn kind(block: u16) -> Option<ContainerKind> {
     match block_id(block) {
         Some(BlockId::Furnace) => Some(ContainerKind::Furnace),
-        Some(BlockId::Chest) => Some(ContainerKind::Chest),
+        Some(BlockId::Chest | BlockId::Barrel) => Some(ContainerKind::Chest),
         _ => None,
     }
 }

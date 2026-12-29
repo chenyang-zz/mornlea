@@ -95,6 +95,10 @@ impl AuthorityState {
             match port.submit(owner) {
                 Ok(()) => {
                     self.residents.support_queue.retain_not_chunk(key);
+                    self.composter_ready.retain(|(dim, pos), _| {
+                        *dim != key.dimension
+                            || ChunkPos::new(pos.x() >> 4, pos.z() >> 4) != key.pos
+                    });
                     self.acquisition.retired(key, generation);
                     report.retired += 1;
                 }

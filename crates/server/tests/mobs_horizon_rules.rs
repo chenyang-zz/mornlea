@@ -2,8 +2,8 @@ use domain::blocks::{
     AIR, BEDROCK, DIRT, GLASS, GRASS, LEAVES, LIGHT_BLOCK, STONE, TORCH_STANDING, WATER_SOURCE,
 };
 use domain::items::{
-    ITEM_ARROW, ITEM_BONE, ITEM_BOW, ITEM_FEATHER, ITEM_RAW_BEEF, ITEM_ROTTEN_FLESH, ITEM_WHEAT,
-    ITEM_WHEAT_SEEDS,
+    ITEM_ARROW, ITEM_BONE, ITEM_BOW, ITEM_FEATHER, ITEM_LEATHER, ITEM_RAW_BEEF, ITEM_ROTTEN_FLESH,
+    ITEM_WHEAT, ITEM_WHEAT_SEEDS,
 };
 use domain::{
     BlockPos, ChunkPos, Dimension, Event, FiniteVec3, HeldActions, HostileId, LookAngles,
@@ -2210,8 +2210,9 @@ fn cow_water_float_stroll_avoiding_water_and_look_at_player() {
 
 #[test]
 fn cow_loot_drops_deterministic_one_to_three_raw_beef() {
-    let mut seen = [false; 4];
-    for group_start in (1..=120u64).step_by(20) {
+    let mut seen_beef = [false; 4];
+    let mut seen_leather = [false; 3];
+    for group_start in (1..=120u64).step_by(12) {
         let mut state = authority();
         let mut ctx = TickContext::harness(&mut state, TickBudget::full());
         stage_env(&mut ctx, 1_000 + group_start, DIFF_NORMAL, Weather::Clear);
@@ -2221,9 +2222,9 @@ fn cow_loot_drops_deterministic_one_to_three_raw_beef() {
         };
         ctx.preload_ready_chunk(ReadyChunk::try_new(key, 1, 1, empty_chunk()).expect("loot chunk"));
         let mut prev_len = 0usize;
-        for (idx, id) in (group_start..group_start + 20).enumerate() {
-            let x = (idx % 8) as f32 * 2.0 + 0.5;
-            let z = (idx / 8) as f32 * 2.0 + 0.5;
+        for (idx, id) in (group_start..group_start + 12).enumerate() {
+            let x = (idx % 6) as f32 * 2.0 + 0.5;
+            let z = (idx / 6) as f32 * 2.0 + 0.5;
             ctx.stage(RuleEffect::Actor(passive_actor(id, [x, 1.0, z], 0.0)))
                 .expect("dying cow");
             ctx.stage(RuleEffect::Runtime(passive_runtime(
@@ -2234,23 +2235,46 @@ fn cow_loot_drops_deterministic_one_to_three_raw_beef() {
             passives::run(&mut ctx, call(RulePhase::PassiveStepDeaths)).expect("cow death");
             let view = ctx.read();
             let drops = view.drops(key);
-            assert_eq!(drops.len(), prev_len + 1, "each cow drops one beef stack");
-            let stack = drops[prev_len].stack;
-            prev_len = drops.len();
-            assert_eq!(stack.item, ITEM_RAW_BEEF);
-            assert_eq!(stack.durability, 0);
+            let added = drops.len() - prev_len;
             assert!(
-                (1..=3).contains(&stack.count),
-                "cow raw beef count must be in 1..=3, got {}",
-                stack.count
+                (1..=2).contains(&added),
+                "each cow drops beef and optional leather, got {added} stacks"
             );
-            seen[usize::from(stack.count)] = true;
+            let beef = drops[prev_len].stack;
+            assert_eq!(beef.item, ITEM_RAW_BEEF);
+            assert_eq!(beef.durability, 0);
+            assert!(
+                (1..=3).contains(&beef.count),
+                "cow raw beef count must be in 1..=3, got {}",
+                beef.count
+            );
+            seen_beef[usize::from(beef.count)] = true;
+            let leather_count = if added == 2 {
+                let leather = drops[prev_len + 1].stack;
+                assert_eq!(leather.item, ITEM_LEATHER);
+                assert_eq!(leather.durability, 0);
+                assert!(
+                    (1..=2).contains(&leather.count),
+                    "cow leather count must be in 1..=2, got {}",
+                    leather.count
+                );
+                leather.count
+            } else {
+                0
+            };
+            seen_leather[usize::from(leather_count)] = true;
+            prev_len = drops.len();
         }
     }
     assert_eq!(
-        seen,
+        seen_beef,
         [false, true, true, true],
         "counts 1, 2, and 3 raw beef must all occur"
+    );
+    assert_eq!(
+        seen_leather,
+        [true, true, true],
+        "counts 0, 1, and 2 leather must all occur"
     );
 }
 

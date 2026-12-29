@@ -32,6 +32,8 @@ const fn build_world_path_types() -> [PathType; BLOCK_ID_MAX as usize] {
                     | BlockId::SnowLayer
                     | BlockId::Fern
                     | BlockId::SugarCane
+                    | BlockId::OakSign
+                    | BlockId::OakWallSign
             ) || block.is_sapling()
                 || block.is_flower()
                 || block.is_mushroom()
@@ -42,6 +44,7 @@ const fn build_world_path_types() -> [PathType; BLOCK_ID_MAX as usize] {
                 match block {
                     BlockId::Water => PathType::Water,
                     BlockId::Lava | BlockId::Fire => PathType::Lava,
+                    BlockId::Campfire if matches!(state.lit(), Some(true)) => PathType::Lava,
                     BlockId::Door => match (state.door_half(), state.open()) {
                         (Some(DoorHalf::Upper), _) => PathType::DoorUpper,
                         (Some(DoorHalf::Lower), Some(false)) => PathType::DoorWoodClosed,

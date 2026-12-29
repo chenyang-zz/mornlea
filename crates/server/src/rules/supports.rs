@@ -19,6 +19,7 @@ use crate::core::{
 mod arch;
 mod fire;
 mod queue;
+mod survival;
 #[cfg(test)]
 use queue::SMALL_QUEUE_LINEAR_LIMIT;
 pub(crate) use queue::SupportQueue;
@@ -383,6 +384,7 @@ impl<'a, 'b> SupportSweep<'a, 'b> {
                     }
                     self.settle_leaves_neighbors(dim, pos);
                     self.settle_arch_cell_and_neighbors(dim, pos, cur_block);
+                    self.settle_survival_cell_and_neighbors(dim, pos, cur_block);
                     self.settle_fire_cell_and_neighbors(dim, pos);
                 }
                 SupportWork::Leaf(dim, pos) => {

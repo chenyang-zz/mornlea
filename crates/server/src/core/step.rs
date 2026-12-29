@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use domain::{
@@ -217,6 +217,7 @@ fn reduce_tick_to_commit(
     let mut source_players = std::mem::take(state.source_players_mut());
     let mut source_companions = std::mem::take(state.source_companions_mut());
     let mut passive_snow = std::mem::take(state.passive_snow_mut());
+    let mut composter_ready = std::mem::take(state.composter_ready_mut());
     let mut context = TickContext::for_tick(state, budget);
     let result = catch_unwind(AssertUnwindSafe(|| {
         context.begin_command_rejections(drained.dispatched.len())?;
@@ -235,6 +236,7 @@ fn reduce_tick_to_commit(
             source_companions: &mut source_companions,
             source_players: &mut source_players,
             passive_snow: &mut passive_snow,
+            composter_ready: &mut composter_ready,
             goals: &mut goals,
         })?;
         let overlay = context.viewer_leases();
@@ -266,6 +268,7 @@ fn reduce_tick_to_commit(
     *state.source_players_mut() = source_players;
     *state.source_companions_mut() = source_companions;
     *state.passive_snow_mut() = passive_snow;
+    *state.composter_ready_mut() = composter_ready;
     state.prune_source_players();
     let (mut overlay, hits, events, counters, outcome) = match result {
         Ok(result) => result?,

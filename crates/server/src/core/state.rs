@@ -199,6 +199,7 @@ pub struct AuthorityState {
     source_players: SourcePlayerBook,
     source_companions: SourceCompanionBook,
     passive_snow: PassiveSnowBook,
+    composter_ready: BTreeMap<(Dimension, BlockPos), u64>,
     session_views: BTreeMap<SessionKey, SessionView>,
     trusted_observer_enabled: bool,
     trusted_observers: BTreeMap<SessionKey, trusted_observer::TrustedObserverRecord>,

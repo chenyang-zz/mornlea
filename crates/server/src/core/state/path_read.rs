@@ -243,12 +243,16 @@ mod tests {
             } else if id == AIR
                 || domain::mining::is_plant(id)
                 || domain::mining::is_snow_layer(id)
+                || domain::mining::is_sign(id)
                 || (TORCH_STANDING..=TORCH_WALL_NEG_Z).contains(&id)
             {
                 PathType::Open
             } else if (WATER_SOURCE..=WATER_LEVEL_7).contains(&id) {
                 PathType::Water
-            } else if world::is_lava(id) || domain::mining::is_fire(id) {
+            } else if world::is_lava(id)
+                || domain::mining::is_fire(id)
+                || (domain::mining::is_campfire(id) && state.lit() == Some(true))
+            {
                 PathType::Lava
             } else if domain::mining::is_door(id) {
                 if state.open() == Some(false) {
@@ -275,7 +279,7 @@ mod tests {
                 if (FARMLAND_DRY..=FARMLAND_WET).contains(&id) {
                     assert!(domain::mining::is_farmland(id));
                 }
-                if (BED_FOOT_SOUTH..=BED_HEAD_EAST).contains(&id) {
+                if state.block().is_bed() || (BED_FOOT_SOUTH..=BED_HEAD_EAST).contains(&id) {
                     assert!(domain::mining::is_bed(id));
                 }
                 PathType::Blocked
