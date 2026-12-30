@@ -48,7 +48,7 @@ fn identity_checked_conversions_match_domain_uuid_v4() {
 }
 
 #[test]
-fn stack_ordinary_rules_follow_domain_and_armor_stays_raw() {
+fn stack_ordinary_rules_and_armor_follow_domain() {
     let empty = ItemStack::default();
     let checked = storage::checked_item_stack(empty).expect("empty stack");
     assert_eq!(checked.item(), 0);
@@ -125,17 +125,39 @@ fn stack_ordinary_rules_follow_domain_and_armor_stays_raw() {
         }
     }
 
-    let armor = ItemStack {
+    let unregistered = ItemStack {
         item: 4242,
         count: 65,
         durability: 999,
     };
     assert!(matches!(
-        storage::checked_item_stack(armor),
+        storage::checked_item_stack(unregistered),
         Err(StorageError::Corrupt(_))
     ));
     let player = canonical();
-    let mut save = PlayerSave {
+    let valid_armor = [
+        ItemStack {
+            item: domain::items::ITEM_IRON_HELMET,
+            count: 1,
+            durability: 165,
+        },
+        ItemStack {
+            item: domain::items::ITEM_IRON_CHESTPLATE,
+            count: 1,
+            durability: 240,
+        },
+        ItemStack {
+            item: domain::items::ITEM_IRON_LEGGINGS,
+            count: 1,
+            durability: 225,
+        },
+        ItemStack {
+            item: domain::items::ITEM_IRON_BOOTS,
+            count: 1,
+            durability: 195,
+        },
+    ];
+    let save = PlayerSave {
         player_id: player,
         revision: 1,
         display_name: "Player".to_owned(),
@@ -154,20 +176,68 @@ fn stack_ordinary_rules_follow_domain_and_armor_stays_raw() {
         respawn_present: false,
         respawn_position: [0.0; 3],
         respawn_dimension: 0,
-        armor: [ItemStack::default(); 4],
+        armor: valid_armor,
     };
-    save.armor[0] = armor;
-    save.armor[1] = ItemStack {
-        item: u16::MAX,
-        count: u8::MAX,
-        durability: u16::MAX,
-    };
-    let encoded = encode_player(&save).expect("raw armor encodes");
-    let round = decode_player(player, &encoded).expect("raw armor decodes");
-    assert_eq!(round.armor[0], armor);
-    assert_eq!(round.armor[1].item, u16::MAX);
-    assert_eq!(round.armor[1].count, u8::MAX);
-    assert_eq!(round.armor[1].durability, u16::MAX);
+    let encoded = encode_player(&save).expect("valid armor encodes");
+    let round = decode_player(player, &encoded).expect("valid armor decodes");
+    assert_eq!(round.armor, valid_armor);
+
+    let invalid_armor_cases = [
+        ("unregistered item", 0, unregistered),
+        (
+            "wrong slot",
+            0,
+            ItemStack {
+                item: domain::items::ITEM_IRON_CHESTPLATE,
+                count: 1,
+                durability: 100,
+            },
+        ),
+        (
+            "non-armor item",
+            0,
+            ItemStack {
+                item: domain::items::ITEM_STONE,
+                count: 1,
+                durability: 0,
+            },
+        ),
+        (
+            "count above single-stack limit",
+            0,
+            ItemStack {
+                item: domain::items::ITEM_IRON_HELMET,
+                count: 2,
+                durability: 100,
+            },
+        ),
+        (
+            "zero durability",
+            1,
+            ItemStack {
+                item: domain::items::ITEM_IRON_CHESTPLATE,
+                count: 1,
+                durability: 0,
+            },
+        ),
+        (
+            "durability above maximum",
+            0,
+            ItemStack {
+                item: domain::items::ITEM_IRON_HELMET,
+                count: 1,
+                durability: 166,
+            },
+        ),
+    ];
+    for (case, slot, bad_stack) in invalid_armor_cases {
+        let mut invalid = save.clone();
+        invalid.armor[slot] = bad_stack;
+        assert!(
+            matches!(encode_player(&invalid), Err(StorageError::Corrupt(_))),
+            "{case}"
+        );
+    }
 }
 
 const SECTION_CELLS: usize = 4096;

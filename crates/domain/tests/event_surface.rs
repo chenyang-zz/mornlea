@@ -19,18 +19,20 @@ use domain::{
     PassiveDespawnRecord, PassiveId, PassiveKind, PassiveSpawn, PassiveSpawnParts,
     PassiveSpawnRecord, PassiveSpawnRecordParts, PassiveState, PassiveStateParts,
     PassiveStateRecord, PassiveStateRecordParts, PlacementSuccess, PlayerId, PlayerState,
-    PlayerStateParts, ProjectileDespawn, ProjectileDespawnParts, ProjectileId, ProjectileKind,
-    ProjectileSpawn, ProjectileSpawnParts, ProjectileSpawnRecord, ProjectileSpawnRecordParts,
-    ProjectileState, ProjectileStateParts, ProjectileStateRecord, ProjectileStateRecordParts,
-    RejectReason, RemotePlayerDespawn, RemotePlayerSpawn, RemotePlayerSpawnParts,
-    RemotePlayerState, RemotePlayerStateParts, RemotePlayerStates, RemotePlayerStatesParts,
-    RoutedEvent, Season, SurvivalState, SurvivalStateParts, Weather, WorldState, WorldStateParts,
-    uniform_biome_column,
+    PlayerStateParts, PrimedTntDespawn, PrimedTntDespawnParts, PrimedTntId, PrimedTntSpawn,
+    PrimedTntSpawnParts, PrimedTntSpawnRecord, PrimedTntSpawnRecordParts, PrimedTntState,
+    PrimedTntStateParts, PrimedTntStateRecord, PrimedTntStateRecordParts, ProjectileDespawn,
+    ProjectileDespawnParts, ProjectileId, ProjectileKind, ProjectileSpawn, ProjectileSpawnParts,
+    ProjectileSpawnRecord, ProjectileSpawnRecordParts, ProjectileState, ProjectileStateParts,
+    ProjectileStateRecord, ProjectileStateRecordParts, RejectReason, RemotePlayerDespawn,
+    RemotePlayerSpawn, RemotePlayerSpawnParts, RemotePlayerState, RemotePlayerStateParts,
+    RemotePlayerStates, RemotePlayerStatesParts, RoutedEvent, Season, SurvivalState,
+    SurvivalStateParts, Weather, WorldState, WorldStateParts, uniform_biome_column,
 };
 
 const CHUNK_SECTIONS: usize = 24;
 
-const EXPECTED_VARIANT_NAMES: [&str; 33] = [
+const EXPECTED_VARIANT_NAMES: [&str; 36] = [
     "ChunkSnapshot",
     "BlockChanges",
     "ForgetChunks",
@@ -64,6 +66,9 @@ const EXPECTED_VARIANT_NAMES: [&str; 33] = [
     "FallingBlockSpawn",
     "FallingBlockState",
     "FallingBlockDespawn",
+    "PrimedTntSpawn",
+    "PrimedTntState",
+    "PrimedTntDespawn",
 ];
 
 fn player_id() -> PlayerId {
@@ -505,6 +510,43 @@ fn falling_block_despawn() -> FallingBlockDespawn {
     .expect("one checked identity is a legal batch")
 }
 
+fn primed_tnt_spawn() -> PrimedTntSpawn {
+    PrimedTntSpawn::try_new(PrimedTntSpawnParts {
+        server_tick: 9,
+        spawns: vec![PrimedTntSpawnRecord::new(PrimedTntSpawnRecordParts {
+            id: PrimedTntId::try_new(1).expect("the identity is nonzero"),
+            dimension: Dimension::OVERWORLD,
+            position: FiniteVec3::try_new([7.5, 65.0, 5.5]).expect("the pose is finite"),
+            velocity: FiniteVec3::try_new([0.02, 0.2, -0.02]).expect("the velocity is finite"),
+            fuse: 80,
+        })]
+        .into_boxed_slice(),
+    })
+    .expect("one checked record is a legal batch")
+}
+
+fn primed_tnt_state() -> PrimedTntState {
+    PrimedTntState::try_new(PrimedTntStateParts {
+        server_tick: 9,
+        states: vec![PrimedTntStateRecord::new(PrimedTntStateRecordParts {
+            id: PrimedTntId::try_new(1).expect("the identity is nonzero"),
+            position: FiniteVec3::try_new([7.5, 64.8, 5.5]).expect("the pose is finite"),
+            velocity: FiniteVec3::try_new([0.01, 0.16, -0.01]).expect("the velocity is finite"),
+            fuse: 79,
+        })]
+        .into_boxed_slice(),
+    })
+    .expect("one checked record is a legal batch")
+}
+
+fn primed_tnt_despawn() -> PrimedTntDespawn {
+    PrimedTntDespawn::try_new(PrimedTntDespawnParts {
+        server_tick: 9,
+        ids: vec![PrimedTntId::try_new(1).expect("the identity is nonzero")].into_boxed_slice(),
+    })
+    .expect("one checked identity is a legal batch")
+}
+
 fn all_variants() -> Vec<Event> {
     vec![
         Event::ChunkSnapshot(chunk_snapshot()),
@@ -540,6 +582,9 @@ fn all_variants() -> Vec<Event> {
         Event::FallingBlockSpawn(falling_block_spawn()),
         Event::FallingBlockState(falling_block_state()),
         Event::FallingBlockDespawn(falling_block_despawn()),
+        Event::PrimedTntSpawn(primed_tnt_spawn()),
+        Event::PrimedTntState(primed_tnt_state()),
+        Event::PrimedTntDespawn(primed_tnt_despawn()),
     ]
 }
 
@@ -578,6 +623,9 @@ fn variant_name(event: &Event) -> &'static str {
         Event::FallingBlockSpawn(_) => "FallingBlockSpawn",
         Event::FallingBlockState(_) => "FallingBlockState",
         Event::FallingBlockDespawn(_) => "FallingBlockDespawn",
+        Event::PrimedTntSpawn(_) => "PrimedTntSpawn",
+        Event::PrimedTntState(_) => "PrimedTntState",
+        Event::PrimedTntDespawn(_) => "PrimedTntDespawn",
     }
 }
 
@@ -603,12 +651,12 @@ fn domain_public_api_has_no_digest_observation_exports() {
 }
 
 #[test]
-fn event_surface_constructs_exactly_33_semantic_variants() {
+fn event_surface_constructs_exactly_36_semantic_variants() {
     let events = all_variants();
     assert_eq!(
         events.len(),
         EXPECTED_VARIANT_NAMES.len(),
-        "the surface is exactly the thirty-three declared variants"
+        "the surface is exactly the thirty-six declared variants"
     );
     let names: Vec<&'static str> = events.iter().map(variant_name).collect();
     assert_eq!(
@@ -616,7 +664,7 @@ fn event_surface_constructs_exactly_33_semantic_variants() {
         "every variant constructs and names itself in the declared order"
     );
     let unique: std::collections::BTreeSet<&'static str> = names.iter().copied().collect();
-    assert_eq!(unique.len(), 33, "every variant name is unique");
+    assert_eq!(unique.len(), 36, "every variant name is unique");
 }
 
 #[test]

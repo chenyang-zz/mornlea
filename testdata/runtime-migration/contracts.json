@@ -1268,7 +1268,7 @@
         },
         {
           "path": "crates/engine/src/native/contracts/mod.rs",
-          "sha256": "sha256:9a217dc805124a5bb008948320d3db1a876f9c097dcb08fe31e2c3104439593b"
+          "sha256": "sha256:cf9f02bf8c4cf16094434065beba74f4bc871cba8cffb05c4892fe0059dee0f0"
         },
         {
           "path": "crates/engine/src/native/contracts/world.rs",
@@ -1280,7 +1280,7 @@
         },
         {
           "path": "crates/engine/src/native/mod.rs",
-          "sha256": "sha256:78895737e48783e5b06e5894f686ea8692c206fd20409a2cfb30e5ce12ee9537"
+          "sha256": "sha256:dd60038cc2147106161e69ba33965ae5ee28115dca5ac8f659416e0de793cd6e"
         },
         {
           "path": "crates/engine/src/worldgen.rs",
@@ -1388,7 +1388,7 @@
         },
         {
           "path": "crates/engine/src/light.rs",
-          "sha256": "sha256:42e8dbce6647e7a26312d0c603846024c37d29b8e6fb5dcb0e4ea9881a177a2f"
+          "sha256": "sha256:5e692aa5328f18205ae45c5857b64c5dc918fb289710a2e486697ed286d29108"
         },
         {
           "path": "crates/engine/src/native/contracts/mesh.rs",
@@ -1396,7 +1396,7 @@
         },
         {
           "path": "crates/engine/src/native/contracts/mod.rs",
-          "sha256": "sha256:9a217dc805124a5bb008948320d3db1a876f9c097dcb08fe31e2c3104439593b"
+          "sha256": "sha256:cf9f02bf8c4cf16094434065beba74f4bc871cba8cffb05c4892fe0059dee0f0"
         },
         {
           "path": "crates/engine/src/native/mesh.rs",
@@ -1404,7 +1404,7 @@
         },
         {
           "path": "crates/engine/src/native/mod.rs",
-          "sha256": "sha256:78895737e48783e5b06e5894f686ea8692c206fd20409a2cfb30e5ce12ee9537"
+          "sha256": "sha256:dd60038cc2147106161e69ba33965ae5ee28115dca5ac8f659416e0de793cd6e"
         },
         {
           "path": "crates/engine/src/quad.rs",
@@ -1463,7 +1463,7 @@
         },
         {
           "path": "crates/engine/src/native/contracts/mod.rs",
-          "sha256": "sha256:9a217dc805124a5bb008948320d3db1a876f9c097dcb08fe31e2c3104439593b"
+          "sha256": "sha256:cf9f02bf8c4cf16094434065beba74f4bc871cba8cffb05c4892fe0059dee0f0"
         },
         {
           "path": "crates/engine/src/native/contracts/world.rs",
@@ -1471,7 +1471,7 @@
         },
         {
           "path": "crates/engine/src/native/mod.rs",
-          "sha256": "sha256:78895737e48783e5b06e5894f686ea8692c206fd20409a2cfb30e5ce12ee9537"
+          "sha256": "sha256:dd60038cc2147106161e69ba33965ae5ee28115dca5ac8f659416e0de793cd6e"
         },
         {
           "path": "crates/engine/src/native/tree.rs",
@@ -1546,7 +1546,7 @@
         },
         {
           "path": "crates/engine/src/native/contracts/mod.rs",
-          "sha256": "sha256:9a217dc805124a5bb008948320d3db1a876f9c097dcb08fe31e2c3104439593b"
+          "sha256": "sha256:cf9f02bf8c4cf16094434065beba74f4bc871cba8cffb05c4892fe0059dee0f0"
         },
         {
           "path": "crates/engine/src/native/contracts/world.rs",
@@ -1554,7 +1554,7 @@
         },
         {
           "path": "crates/engine/src/native/mod.rs",
-          "sha256": "sha256:78895737e48783e5b06e5894f686ea8692c206fd20409a2cfb30e5ce12ee9537"
+          "sha256": "sha256:dd60038cc2147106161e69ba33965ae5ee28115dca5ac8f659416e0de793cd6e"
         },
         {
           "path": "crates/engine/src/native/worldgen.rs",
@@ -1633,7 +1633,7 @@
         },
         {
           "path": "crates/engine/src/native/contracts/mod.rs",
-          "sha256": "sha256:9a217dc805124a5bb008948320d3db1a876f9c097dcb08fe31e2c3104439593b"
+          "sha256": "sha256:cf9f02bf8c4cf16094434065beba74f4bc871cba8cffb05c4892fe0059dee0f0"
         },
         {
           "path": "crates/engine/src/native/contracts/world.rs",
@@ -1641,7 +1641,7 @@
         },
         {
           "path": "crates/engine/src/native/mod.rs",
-          "sha256": "sha256:78895737e48783e5b06e5894f686ea8692c206fd20409a2cfb30e5ce12ee9537"
+          "sha256": "sha256:dd60038cc2147106161e69ba33965ae5ee28115dca5ac8f659416e0de793cd6e"
         },
         {
           "path": "crates/engine/src/native/world_probe.rs",
@@ -1709,7 +1709,7 @@
         },
         {
           "path": "crates/engine/src/native/contracts/mod.rs",
-          "sha256": "sha256:9a217dc805124a5bb008948320d3db1a876f9c097dcb08fe31e2c3104439593b"
+          "sha256": "sha256:cf9f02bf8c4cf16094434065beba74f4bc871cba8cffb05c4892fe0059dee0f0"
         },
         {
           "path": "crates/engine/src/native/contracts/pathfind.rs",
@@ -1717,7 +1717,7 @@
         },
         {
           "path": "crates/engine/src/native/mod.rs",
-          "sha256": "sha256:78895737e48783e5b06e5894f686ea8692c206fd20409a2cfb30e5ce12ee9537"
+          "sha256": "sha256:dd60038cc2147106161e69ba33965ae5ee28115dca5ac8f659416e0de793cd6e"
         },
         {
           "path": "crates/engine/src/native/pathfind.rs",

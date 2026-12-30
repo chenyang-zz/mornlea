@@ -182,7 +182,7 @@ fn login_success_round_trip_preserves_golden_bytes() {
         payload,
         [
             0x00, 0x11, 0x22, 0x33, 0x44, 0x55, 0x46, 0x77, 0x88, 0x99, 0xaa, 0xbb, 0xcc, 0xdd,
-            0xee, 0xff, 0x88, 0x77, 0x66, 0x55, 0x44, 0x33, 0x22, 0x11,
+            0xee, 0xff, 0x88, 0x77, 0x66, 0x55, 0x44, 0x33, 0x22, 0x11, 0x00,
         ]
     );
     assert_eq!(protocol::LoginSuccess::PACKET_ID, 0);
@@ -190,18 +190,25 @@ fn login_success_round_trip_preserves_golden_bytes() {
     assert_eq!(decoded, success);
     assert_eq!(decoded.player_id, id);
     assert_eq!(decoded.world_seed, 0x1122_3344_5566_7788);
+    assert_eq!(decoded.world_preset, domain::WorldPreset::Default);
 }
 
 #[test]
 fn login_success_rejects_invalid_identity_and_malformed_payload() {
-    let zero = protocol::LoginSuccess::decode(&[0; 24]);
+    let zero = protocol::LoginSuccess::decode(&[0; 25]);
     assert_eq!(zero, Err(protocol::ProtocolError::InvalidIdentity));
     assert!(protocol::LoginSuccess::decode(&[0; 15]).is_err());
     let mut trailing = GOLDEN_PLAYER_ID.to_vec();
-    trailing.extend_from_slice(&[0x88, 0x77, 0x66, 0x55, 0x44, 0x33, 0x22, 0x11, 0x00]);
+    trailing.extend_from_slice(&[0x88, 0x77, 0x66, 0x55, 0x44, 0x33, 0x22, 0x11, 0x00, 0x00]);
     assert_eq!(
         protocol::LoginSuccess::decode(&trailing),
         Err(protocol::ProtocolError::TrailingBytes)
+    );
+    let mut bad_preset = GOLDEN_PLAYER_ID.to_vec();
+    bad_preset.extend_from_slice(&[0x88, 0x77, 0x66, 0x55, 0x44, 0x33, 0x22, 0x11, 0x02]);
+    assert_eq!(
+        protocol::LoginSuccess::decode(&bad_preset),
+        Err(protocol::ProtocolError::InvalidEnum)
     );
     let id = protocol::PlayerId::try_from_bytes(GOLDEN_PLAYER_ID).expect("uuid v4");
     let zero_seed = protocol::LoginSuccess::new(id, 0);
@@ -2126,12 +2133,20 @@ fn hostile_spawn_rejects_invalid_records_and_malformed_payload() {
     let mut over_health = base(record);
     over_health.health = 21;
     let mut bad_kind = base(record);
-    bad_kind.kind = 2;
+    bad_kind.kind = 3;
     let mut bad_yaw = base(record);
     bad_yaw.yaw = f32::NAN;
     for bad in [foreign, bad_health, over_health, bad_kind, bad_yaw] {
         assert!(protocol::HostileSpawn::new(1, vec![bad]).is_err());
     }
+    let mut creeper = base(record);
+    creeper.kind = protocol::HOSTILE_KIND_CREEPER;
+    let creeper_spawn = protocol::HostileSpawn::new(1, vec![creeper]).expect("creeper spawn");
+    let creeper_wire = creeper_spawn.encode().expect("encode creeper spawn");
+    assert_eq!(
+        protocol::HostileSpawn::decode(&creeper_wire).expect("decode creeper spawn"),
+        creeper_spawn
+    );
     assert!(protocol::HostileSpawn::new(1, vec![base(record), base(record)]).is_err());
     assert!(protocol::HostileSpawn::new(1, Vec::new()).is_err());
     let mut zero_id = vec![0, 0, 0, 0, 0, 0, 0, 0, 0x01];
@@ -2201,10 +2216,18 @@ fn hostile_state_rejects_invalid_records_and_malformed_payload() {
     let mut bad_health = record;
     bad_health.health = 21;
     let mut bad_kind = record;
-    bad_kind.kind = 2;
+    bad_kind.kind = 3;
     for bad in [bad_velocity, bad_health, bad_kind] {
         assert!(protocol::HostileState::new(1, vec![bad]).is_err());
     }
+    let mut creeper = record;
+    creeper.kind = protocol::HOSTILE_KIND_CREEPER;
+    let creeper_state = protocol::HostileState::new(1, vec![creeper]).expect("creeper state");
+    let creeper_wire = creeper_state.encode().expect("encode creeper state");
+    assert_eq!(
+        protocol::HostileState::decode(&creeper_wire).expect("decode creeper state"),
+        creeper_state
+    );
     assert!(protocol::HostileState::new(1, vec![record, record]).is_err());
     assert!(protocol::HostileState::new(1, Vec::new()).is_err());
     let mut zero_id = vec![0, 0, 0, 0, 0, 0, 0, 0, 0x01];

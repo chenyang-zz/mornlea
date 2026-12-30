@@ -410,7 +410,7 @@ fn hostile_decode_rejects_corrupt_and_partial_records() {
         (36, 2),
         (45, 21),
         (46, 21),
-        (76, 2),
+        (76, 3),
         (77 + 49, 0),
         (77 + 49, 2),
         (77 + 50 + 6, 0),
@@ -425,6 +425,12 @@ fn hostile_decode_rejects_corrupt_and_partial_records() {
             "record byte {offset} = {raw}"
         );
     }
+
+    let mut creeper = encoded.clone();
+    creeper[24 + 76] = 2;
+    reseal_hostile(&mut creeper);
+    let decoded_creeper = decode_hostile_mobs(&creeper).expect("creeper kind 2 valid");
+    assert_eq!(decoded_creeper.records[0].kind, 2);
 
     let mut high_counters = encoded.clone();
     high_counters[24 + 47..24 + 49].copy_from_slice(&160u16.to_le_bytes());
