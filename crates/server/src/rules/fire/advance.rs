@@ -234,7 +234,11 @@ fn check_burn_out(
                 report.applied += 1;
                 if block_id(next) == Some(BlockId::Fire) {
                     let delay = fire_tick_delay(cell.env.seed, cell.tick, cell.dim, target);
-                    schedule.enqueue_if_absent(cell.dim, target, cell.tick.saturating_add(delay));
+                    let _ = schedule.enqueue_if_absent(
+                        cell.dim,
+                        target,
+                        cell.tick.saturating_add(delay),
+                    );
                 }
             }
         } else if write_fire(ctx, target_obs, AIR) {
@@ -301,7 +305,11 @@ fn spread_fire(
                     report.applied += 1;
                     if block_id(next) == Some(BlockId::Fire) {
                         let delay = fire_tick_delay(cell.env.seed, cell.tick, cell.dim, test);
-                        schedule.enqueue_if_absent(cell.dim, test, cell.tick.saturating_add(delay));
+                        let _ = schedule.enqueue_if_absent(
+                            cell.dim,
+                            test,
+                            cell.tick.saturating_add(delay),
+                        );
                     }
                 }
             }
@@ -322,8 +330,13 @@ pub fn advance(
         .ok_or(ServerError::InvalidInput {
             field: "environment",
         })?;
-    schedule.rescan_active_chunks(ctx, active_keys, tick);
+    schedule.rescan_active_chunks(ctx, active_keys, tick, &[]);
     let due = schedule.pop_due(tick);
+    if !due.is_empty() && schedule.has_deferred_work(ctx, active_keys) {
+        // Admit deferred fires into slots freed by `pop_due` before ticking `due`
+        // so permanent infiniburn fires cannot monopolize schedule capacity.
+        schedule.rescan_active_chunks(ctx, active_keys, tick, &due);
+    }
     let mut report = PhaseReport {
         examined: 0,
         applied: 0,
@@ -362,7 +375,7 @@ pub fn advance(
             continue;
         }
         let next_delay = fire_tick_delay(env.seed, tick, dim, pos);
-        schedule.enqueue(dim, pos, tick.saturating_add(next_delay));
+        let _ = schedule.enqueue(dim, pos, tick.saturating_add(next_delay));
 
         let age = state_of(obs.block).and_then(BlockState::age).unwrap_or(0);
         let infini = world::is_infiniburn_base(dim, below);
@@ -424,5 +437,9 @@ pub fn advance(
         check_burn_out(ctx, schedule, &cell, &mut report);
         spread_fire(ctx, schedule, &cell, &mut report);
     }
+    if !schedule.is_full() && schedule.has_deferred_work(ctx, active_keys) {
+        schedule.rescan_active_chunks(ctx, active_keys, tick, &[]);
+    }
+    report.carried = schedule.deferred_chunk_count(ctx, active_keys);
     Ok(report)
 }

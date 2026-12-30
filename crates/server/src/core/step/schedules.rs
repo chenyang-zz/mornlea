@@ -114,7 +114,7 @@ pub fn feed_fire_schedule(schedule: &mut fire::FireSchedule, context: &TickConte
         let dim = observed.key.dimension;
         if block_id(observed.block) == Some(BlockId::Fire) {
             let delay = fire::fire_tick_delay(seed, now, dim, observed.pos);
-            schedule.enqueue_if_absent(dim, observed.pos, now.saturating_add(delay));
+            let _ = schedule.enqueue_if_absent(dim, observed.pos, now.saturating_add(delay));
         } else {
             schedule.cancel(dim, observed.pos);
         }

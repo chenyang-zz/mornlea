@@ -22,6 +22,7 @@ use server::contracts::{
     RuleTunablesParts, ServerLimits, SessionKey, SystemRule, TransportKind,
 };
 use server::core::mutation::{resolve_mine, resolve_place};
+use server::core::step::feed_fire_schedule;
 use server::core::world::ReadyChunk;
 use server::rules::fire::{self, FireSchedule};
 use server::rules::fluids::{self, FluidSchedule};
@@ -1430,5 +1431,141 @@ fn fire_schedule_overflow_preserves_and_burns_out_excess_fires() {
     assert!(
         frozen.is_empty(),
         "excess fires beyond schedule capacity remained frozen instead of burning out: {frozen:?}"
+    );
+}
+
+#[test]
+fn fire_schedule_capacity_rotates_permanent_infiniburn_fires_across_chunks() {
+    let mut state = authority(73);
+    let mut cells = build_floor(0, 31, 0, 15, 63, STONE);
+    let fire_positions = [
+        BlockPos::new(2, 64, 2),
+        BlockPos::new(6, 64, 2),
+        BlockPos::new(10, 64, 2),
+        BlockPos::new(18, 64, 2),
+        BlockPos::new(22, 64, 2),
+        BlockPos::new(26, 64, 2),
+    ];
+    for &pos in &fire_positions {
+        let base = BlockPos::new(pos.x(), pos.y() - 1, pos.z());
+        cells.retain(|(p, _)| *p != base);
+        cells.push((base, NETHERRACK));
+        cells.push((pos, FIRE));
+    }
+
+    let mut ctx = TickContext::restage_full(&mut state);
+    ctx.stage(RuleEffect::Environment(env_with(73, 0, Weather::Clear, 0)))
+        .expect("env");
+    preload_cells_biome(&mut ctx, OVERWORLD, &cells, BiomeId::PLAINS);
+    let active = vec![
+        ChunkKey {
+            dimension: OVERWORLD,
+            pos: ChunkPos::new(0, 0),
+        },
+        ChunkKey {
+            dimension: OVERWORLD,
+            pos: ChunkPos::new(1, 0),
+        },
+    ];
+    let mut schedule = FireSchedule::with_capacity(4);
+    let mut saw_carried = false;
+    for tick in 0..=800u64 {
+        let report = fire::advance(&mut ctx, tick, &mut schedule, &active).expect("advance fire");
+        if report.carried > 0 {
+            saw_carried = true;
+        }
+    }
+
+    assert!(
+        saw_carried,
+        "overflowed permanent fires must report deferred chunks via PhaseReport.carried"
+    );
+    for pos in fire_positions {
+        let block = ctx.read().block(OVERWORLD, pos).expect("fire block");
+        let state = state_of(block).expect("fire state");
+        assert_eq!(state.block(), BlockId::Fire);
+        assert!(
+            state.age().is_some_and(|age| age > 0),
+            "permanent fire at {pos:?} starved at age 0 under capacity rotation"
+        );
+    }
+}
+
+#[test]
+fn feed_fire_schedule_overflow_requeues_fire_in_previously_clean_chunk() {
+    let mut state = authority(79);
+    let mut cells = build_floor(0, 31, 0, 15, 63, STONE);
+    let initial_fires = [
+        BlockPos::new(2, 64, 2),
+        BlockPos::new(6, 64, 2),
+        BlockPos::new(10, 64, 2),
+        BlockPos::new(14, 64, 2),
+    ];
+    for &pos in &initial_fires {
+        cells.push((pos, FIRE));
+    }
+
+    let mut ctx = TickContext::restage_full(&mut state);
+    ctx.stage(RuleEffect::Environment(env_with(79, 0, Weather::Clear, 0)))
+        .expect("env");
+    preload_cells_biome(&mut ctx, OVERWORLD, &cells, BiomeId::PLAINS);
+    let active = vec![
+        ChunkKey {
+            dimension: OVERWORLD,
+            pos: ChunkPos::new(0, 0),
+        },
+        ChunkKey {
+            dimension: OVERWORLD,
+            pos: ChunkPos::new(1, 0),
+        },
+    ];
+    let mut schedule = FireSchedule::with_capacity(4);
+    let initial_report =
+        fire::advance(&mut ctx, 0, &mut schedule, &active).expect("initial advance");
+    assert!(schedule.is_full(), "four fires must fill capacity 4");
+    assert_eq!(
+        initial_report.carried, 0,
+        "empty chunk (1, 0) must be marked Clean on initial scan"
+    );
+
+    let late_fire = BlockPos::new(20, 64, 4);
+    set_block(&mut ctx, OVERWORLD, late_fire, FIRE);
+    feed_fire_schedule(&mut schedule, &ctx, 1);
+    assert!(
+        schedule.has_deferred_work(&ctx, &active),
+        "overflowing feed_fire_schedule must mark previously Clean chunk (1, 0) deferred"
+    );
+    let deferred_report =
+        fire::advance(&mut ctx, 1, &mut schedule, &active).expect("deferred advance");
+    assert!(
+        deferred_report.carried > 0,
+        "deferred chunk (1, 0) must surface in PhaseReport.carried while schedule is full"
+    );
+
+    let mut late_max_age = 0u8;
+    let mut late_burned_out = false;
+    for tick in 2..=1200u64 {
+        fire::advance(&mut ctx, tick, &mut schedule, &active).expect("advance fire");
+        match ctx.read().block(OVERWORLD, late_fire) {
+            Some(AIR) => {
+                late_burned_out = true;
+                break;
+            }
+            Some(block) => {
+                if let Some(age) = state_of(block).and_then(BlockState::age) {
+                    late_max_age = late_max_age.max(age);
+                }
+            }
+            None => panic!("late fire chunk unexpectedly unavailable"),
+        }
+    }
+
+    assert!(
+        late_max_age > 0,
+        "newly placed fire in previously Clean chunk must age after capacity opens"
+    );
+    assert!(
+        late_burned_out,
+        "newly placed fire in previously Clean chunk must burn out to AIR instead of freezing"
     );
 }
