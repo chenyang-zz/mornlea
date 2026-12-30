@@ -66,12 +66,21 @@ impl ItemDropUpserts {
         Ok(())
     }
 
+    pub fn batch_header_wire_len(count: usize) -> usize {
+        BATCH_TICK_WIRE_BYTES + canonical_uvarint_length(count as u32)
+    }
+
+    pub fn record_wire_len(stack: &domain::ItemStack) -> Result<usize, ProtocolError> {
+        let stack_len = item_stack::encoded_len(stack)?;
+        DROP_ID_WIRE_BYTES
+            .checked_add(4)
+            .and_then(|base| base.checked_add(stack_len))
+            .ok_or(ProtocolError::Allocation)
+    }
+
     pub fn encoded_len(&self) -> Result<usize, ProtocolError> {
         self.valid()?;
-        let count = self.drops.len();
-        let mut length = BATCH_TICK_WIRE_BYTES
-            .checked_add(canonical_uvarint_length(count as u32))
-            .ok_or(ProtocolError::Allocation)?;
+        let mut length = Self::batch_header_wire_len(self.drops.len());
         for drop in &self.drops {
             let stack = item_stack::checked_with_components(
                 drop.item,
@@ -79,10 +88,7 @@ impl ItemDropUpserts {
                 drop.durability,
                 drop.components.clone(),
             )?;
-            let record = DROP_ID_WIRE_BYTES
-                .checked_add(4)
-                .and_then(|base| base.checked_add(item_stack::encoded_len(&stack).ok()?))
-                .ok_or(ProtocolError::Allocation)?;
+            let record = Self::record_wire_len(&stack)?;
             length = length
                 .checked_add(record)
                 .ok_or(ProtocolError::Allocation)?;
