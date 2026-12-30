@@ -18,7 +18,7 @@ mod deferred_commands;
 mod drop_store;
 pub mod encoding_worker;
 pub mod generation;
-pub mod generation_worker;
+pub use generation::worker as generation_worker;
 pub mod interaction;
 pub(crate) mod light;
 pub mod login_seed;

@@ -32,9 +32,9 @@ fn valid_save_with_armor() -> PlayerSave {
         respawn_dimension: 0,
         armor: [
             ItemStack {
-                item: 4242,
-                count: 65,
-                durability: 999,
+                item: domain::items::ITEM_IRON_HELMET,
+                count: 1,
+                durability: 100,
             },
             ItemStack::default(),
             ItemStack::default(),
@@ -78,7 +78,7 @@ fn fresh_save_armor_tail_and_input_unchanged() {
     assert_eq!(save, before);
     let payload = &buf[PLAYER_ENVELOPE_LENGTH..];
     let tail = &payload[payload.len() - 20..];
-    assert_eq!(tail[0..5], [0x92, 0x10, 65, 0xE7, 0x03]);
+    assert_eq!(tail[0..5], [0x3A, 0x00, 1, 0x64, 0x00]);
     assert_eq!(tail[5..10], [0, 0, 0, 0, 0]);
     assert_eq!(tail[10..15], [0, 0, 0, 0, 0]);
     assert_eq!(tail[15..20], [0, 0, 0, 0, 0]);
@@ -160,6 +160,32 @@ fn corrupt_inputs_leave_canary_buffer_untouched() {
         Err(StorageError::Corrupt { .. })
     ));
     assert!(buf.iter().all(|&b| b == 0xA5));
+
+    let mut wrong_armor_slot = base.clone();
+    wrong_armor_slot.armor[0] = ItemStack {
+        item: domain::items::ITEM_IRON_CHESTPLATE,
+        count: 1,
+        durability: 100,
+    };
+    let mut buf = vec![0xA5; n - 1];
+    assert!(matches!(
+        encode_player_into(&wrong_armor_slot, &mut buf),
+        Err(StorageError::Corrupt { .. })
+    ));
+    assert!(buf.iter().all(|&b| b == 0xA5));
+
+    let mut unregistered_armor = base.clone();
+    unregistered_armor.armor[0] = ItemStack {
+        item: storage::ITEM_ID_MAX,
+        count: 1,
+        durability: 0,
+    };
+    let mut buf = vec![0xA5; n - 1];
+    assert!(matches!(
+        encode_player_into(&unregistered_armor, &mut buf),
+        Err(StorageError::Corrupt { .. })
+    ));
+    assert!(buf.iter().all(|&b| b == 0xA5));
 }
 
 #[test]
@@ -195,7 +221,7 @@ fn exhaustion_bounds_encode_and_reject_above_max() {
 fn invalid_inventory_slot_rejects_without_mutating_save() {
     let mut save = valid_save_with_armor();
     save.inventory.backpack[0] = ItemStack {
-        item: 66,
+        item: storage::ITEM_ID_MAX,
         count: 1,
         durability: 0,
     };

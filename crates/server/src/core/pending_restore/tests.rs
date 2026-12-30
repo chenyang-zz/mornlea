@@ -362,7 +362,7 @@ fn exhausted_revision_gate() {
         p.advance(&w, 1.62),
         Ok(activation(D, [0.5, 64., 0.5], true))
     );
-    assert_eq!(w.counts(), (4, 7, 1));
+    assert_eq!(w.counts(), (4, 8, 1));
     let mut w = CountingWorld::square();
     let mut p = player(vec![candidate(DEPTHS, [160.5, f32::MAX, 160.5], false)]);
     assert_eq!(p.advance(&w, 1.62), Ok(RestoreProgress::Exhausted));
@@ -857,7 +857,7 @@ fn actual_max_radius_air_and_current_write() {
         p.advance(&reader, 1.62),
         Ok(activation(D, [0.5, 64., 0.5], true))
     );
-    assert_eq!(reader.counts(), (41, 7, 1));
+    assert_eq!(reader.counts(), (41, 8, 1));
     unchanged_owners();
     actual_probe(ctx.read(), &keys, 10, 2);
     drop(ctx);

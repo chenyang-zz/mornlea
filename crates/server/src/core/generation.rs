@@ -1,4 +1,5 @@
 mod bonus_chest;
+pub mod worker;
 
 use domain::{
     BIOMES_PER_CHUNK, BIOMES_PER_SECTION, BLOCKS_PER_SECTION, ChunkPos, Dimension,

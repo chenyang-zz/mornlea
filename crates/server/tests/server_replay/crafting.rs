@@ -60,6 +60,7 @@ const ITEM_IRON_BOOTS: u16 = 61;
 const ITEM_ARROW: u16 = 63;
 const ITEM_FLINT: u16 = 72;
 const ITEM_FEATHER: u16 = 73;
+const ITEM_OAK_TRAPDOOR: u16 = domain::items::ITEM_OAK_TRAPDOOR;
 
 struct FrozenRecipe {
     name: &'static str,
@@ -832,6 +833,19 @@ fn all_25_recipes_and_mirror() {
                 let _ = result.unwrap_or_else(|error| {
                     panic!("{name} rotated symmetric shape refused: {error:?}")
                 });
+            } else if name == "RecipeDoor" {
+                let _ = result.unwrap_or_else(|error| {
+                    panic!("{name} rotated 3x2 shape must craft oak trapdoor: {error:?}")
+                });
+                assert_eq!(
+                    after.slots[8],
+                    stack(ITEM_OAK_TRAPDOOR, 2),
+                    "{name} rotated 3x2 shape crafts oak trapdoor"
+                );
+                assert!(
+                    after.crafting.iter().all(|held| held.count == 0),
+                    "{name} rotated 3x2 grid consumed once"
+                );
             } else {
                 assert!(result.is_ok(), "{name} rotated shape must not craft");
                 assert_eq!(after.crafting, grid, "no-match leaves the grid unchanged");
