@@ -57,7 +57,7 @@ fn same_anchor_workbench_reopen_publishes_one_equal_grid() {
     let opened = state.advance_tick(TickBudget::full()).unwrap();
     let expected = crafting_states(&events_for(&opened, owner));
     assert_eq!(expected.len(), 1);
-    let before = state.residents().inventories[&ActorKey::Player(owner)];
+    let before = state.residents().inventories[&ActorKey::Player(owner)].clone();
     submit(&mut state, owner, 2, Command::OpenContainer(look(0.0, 0.0)));
     let reopened = state.advance_tick(TickBudget::full()).unwrap();
     assert_eq!(
@@ -105,7 +105,7 @@ fn pending_owner_retains_changed_records_until_active() {
         .unwrap()
         .clone();
     actor.lifecycle = ActorLifecycle::Pending;
-    let mut inventory = residents.inventories[&actor.key];
+    let mut inventory = residents.inventories[&actor.key].clone();
     inventory.slots[0] = storage(ITEM_DIRT, 3);
     inventory.crafting[0] = storage(ITEM_STICK, 1);
     stage(&mut state, |context| {
@@ -153,7 +153,7 @@ fn eating_and_identical_pickup_publish_the_equal_final_inventory_once() {
     let joined = state.advance_tick(TickBudget::full()).unwrap();
     let expected = projection_inventory_states(&events_for(&joined, owner));
     let residents = state.residents();
-    let before = residents.inventories[&ActorKey::Player(owner)];
+    let before = residents.inventories[&ActorKey::Player(owner)].clone();
     let mut runtime = residents.runtimes[&ActorKey::Player(owner)].clone();
     runtime.reset = false;
     runtime.has_view = true;

@@ -123,7 +123,7 @@ fn make_player(key: SessionKey, tag: u8, position: [f32; 3], on_ground: bool) ->
             respawn_present: false,
             respawn_position: [0.0; 3],
             respawn_dimension: 0,
-            armor: [ItemStack::default(); 4],
+            armor: std::array::from_fn(|_| ItemStack::default()),
         }),
     )
     .expect("player")
@@ -171,6 +171,7 @@ fn make_runtime(
         bow: None,
         path: None,
         drag: None,
+        item_cooldowns: Default::default(),
         aux: ActorAux::Player {
             respawn: None,
             workbench: None,
@@ -244,9 +245,15 @@ fn empty_chunk() -> Chunk {
             24
         ],
         biomes: storage::uniform_biome_sections(0),
-        drops: vec![Default::default(); 32],
-        furnaces: vec![Default::default(); 32],
-        chests: vec![Default::default(); 16],
+        drops: std::iter::repeat_with(|| Default::default())
+            .take(32)
+            .collect(),
+        furnaces: std::iter::repeat_with(|| Default::default())
+            .take(32)
+            .collect(),
+        chests: std::iter::repeat_with(|| Default::default())
+            .take(16)
+            .collect(),
     }
 }
 
@@ -285,8 +292,9 @@ fn melee_item_swap_resets_charge_and_held_primary_waits_for_full_charge() {
         item: ITEM_IRON_SWORD,
         count: 1,
         durability: 100,
+        components: None,
     };
-    ctx.preload_inventory(attacker_key, inv);
+    ctx.preload_inventory(attacker_key, inv.clone());
     ctx.stage(RuleEffect::Actor(make_hostile(10, [0.5, 1.0, -1.0])))
         .expect("hostile");
     ctx.stage(RuleEffect::Runtime(hostile_runtime(target_key)))
@@ -320,8 +328,9 @@ fn melee_critical_hit_and_sprint_knockback_match_horizon() {
         item: ITEM_IRON_SWORD,
         count: 1,
         durability: 100,
+        components: None,
     };
-    ctx.preload_inventory(attacker_key, inv);
+    ctx.preload_inventory(attacker_key, inv.clone());
     preload_air_corridor(&mut ctx, -3..=1);
 
     let mut falling_attacker = make_player(attacker, 1, [0.5, 1.1, 0.5], false);
@@ -489,8 +498,9 @@ fn melee_difficulty_scaling_and_invulnerability_override() {
         item: ITEM_WOODEN_SWORD,
         count: 1,
         durability: 30,
+        components: None,
     };
-    ctx.preload_inventory(attacker_key, inv);
+    ctx.preload_inventory(attacker_key, inv.clone());
     ctx.stage(RuleEffect::Runtime(make_runtime(
         attacker_key,
         true,
@@ -511,8 +521,9 @@ fn melee_difficulty_scaling_and_invulnerability_override() {
         item: ITEM_IRON_SWORD,
         count: 1,
         durability: 30,
+        components: None,
     };
-    ctx.preload_inventory(attacker_key, inv);
+    ctx.preload_inventory(attacker_key, inv.clone());
     ctx.stage(RuleEffect::Runtime(make_runtime(
         attacker_key,
         true,
@@ -568,6 +579,7 @@ fn armor_nonlinear_absorption_wear_and_break() {
         item: ITEM_IRON_SWORD,
         count: 1,
         durability: 100,
+        components: None,
     };
     ctx.preload_inventory(attacker_key, atk_inv);
 
@@ -599,6 +611,7 @@ fn armor_nonlinear_absorption_wear_and_break() {
             item,
             count: 1,
             durability: if slot == 0 { 2 } else { 5 },
+            components: None,
         };
     }
     ctx.preload_inventory(victim_key, victim_inv);
@@ -644,11 +657,13 @@ fn bow_water_drag_stuck_unstick_pickup_and_iframe_deflect() {
         item: ITEM_BOW,
         count: 1,
         durability: 384,
+        components: None,
     };
     inv.slots[1] = ItemStack {
         item: ITEM_ARROW,
         count: 1,
         durability: 0,
+        components: None,
     };
     ctx.preload_inventory(shooter_key, inv);
 
@@ -772,6 +787,7 @@ fn bow_water_drag_stuck_unstick_pickup_and_iframe_deflect() {
             item: ITEM_ARROW,
             count: 1,
             durability: 0,
+            components: None,
         }
     );
 
@@ -859,6 +875,7 @@ fn drop_pickup_aabb_respects_standing_and_crouching_height() {
                     item: ITEM_STONE,
                     count: 1,
                     durability: 0,
+                    components: None,
                 }],
                 0,
             )
@@ -888,6 +905,7 @@ fn drop_merge_refreshes_age() {
             item: ITEM_STONE,
             count: 3,
             durability: 0,
+            components: None,
         },
         block_index: domain::chunk_block_index(BlockPos::new(0, 1, 0)),
         age_ticks: 4000,
@@ -906,6 +924,7 @@ fn drop_merge_refreshes_age() {
                 item: ITEM_STONE,
                 count: 2,
                 durability: 0,
+                components: None,
             }],
             10,
         )
@@ -945,16 +964,18 @@ fn player_death_conserves_crafting_overflow_when_chunk_has_space() {
     )))
     .expect("rt");
     let mut inv = InventoryRecord::empty();
-    inv.slots = [ItemStack {
+    inv.slots = std::array::from_fn(|_| ItemStack {
         item: ITEM_STONE,
         count: 64,
         durability: 0,
-    }; 36];
+        components: None,
+    });
     inv.crafting_size = CraftingSize::Workbench;
     inv.crafting[0] = ItemStack {
         item: ITEM_STONE,
         count: 1,
         durability: 0,
+        components: None,
     };
     ctx.preload_inventory(key, inv);
 
@@ -1076,8 +1097,9 @@ fn hostile_invulnerability_history_survives_motion_and_burn_distant() {
         item: ITEM_WOODEN_SWORD,
         count: 1,
         durability: 30,
+        components: None,
     };
-    ctx.preload_inventory(attacker_key, inv);
+    ctx.preload_inventory(attacker_key, inv.clone());
     ctx.stage(RuleEffect::Actor(make_hostile(10, [0.5, 1.0, -1.0])))
         .expect("hostile");
     ctx.stage(RuleEffect::Runtime(hostile_runtime(hostile_key)))
@@ -1188,8 +1210,9 @@ fn passive_invulnerability_survives_fleeing_movement() {
         item: ITEM_WOODEN_SWORD,
         count: 1,
         durability: 30,
+        components: None,
     };
-    ctx.preload_inventory(attacker_key, inv);
+    ctx.preload_inventory(attacker_key, inv.clone());
     ctx.stage(RuleEffect::Actor(make_passive(20, [0.5, 1.0, -1.0])))
         .expect("cow");
     ctx.stage(RuleEffect::Runtime(passive_runtime(cow_key)))

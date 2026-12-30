@@ -121,15 +121,17 @@ fn fixture_snapshot(source_tick: u64) -> server::contracts::PlanningSnapshot {
     heights[18 * 33 + 14] = 64;
     let mut blocks = vec![0u16; 18_513];
     blocks[(18 * 17 + 6) * 33 + 14] = 11;
-    let mut inventory = [ItemStack {
+    let mut inventory = std::array::from_fn(|_| ItemStack {
         item: 0,
         count: 0,
         durability: 0,
-    }; 36];
+        components: None,
+    });
     inventory[0] = ItemStack {
         item: 21,
         count: 3,
         durability: 0,
+        components: None,
     };
     PlanningSnapshot::try_new(PlanningSnapshotParts {
         source_tick,
@@ -179,15 +181,17 @@ fn matching_world(tick: u64) -> CurrentWorld {
     blocks.insert(target(), 11);
     let mut chunk_revisions = BTreeMap::new();
     chunk_revisions.insert(target_chunk(), 12);
-    let mut inventory = [ItemStack {
+    let mut inventory = std::array::from_fn(|_| ItemStack {
         item: 0,
         count: 0,
         durability: 0,
-    }; 36];
+        components: None,
+    });
     inventory[0] = ItemStack {
         item: 21,
         count: 3,
         durability: 0,
+        components: None,
     };
     let mut online_players = BTreeMap::new();
     online_players.insert(player(), [8.5, 65.0, -1.5]);
@@ -1390,11 +1394,12 @@ fn place_planks_plan() -> AgentPlan {
 }
 
 fn empty_inventory() -> [ItemStack; 36] {
-    [ItemStack {
+    std::array::from_fn(|_| ItemStack {
         item: 0,
         count: 0,
         durability: 0,
-    }; 36]
+        components: None,
+    })
 }
 
 #[test]

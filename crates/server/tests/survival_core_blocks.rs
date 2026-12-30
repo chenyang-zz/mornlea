@@ -90,6 +90,7 @@ fn stack(item: u16, count: u8) -> ItemStack {
         item,
         count,
         durability: domain::durability_max(item).unwrap_or(0),
+        components: None,
     }
 }
 
@@ -136,9 +137,15 @@ fn flat_chunk(blocks: &[(BlockPos, u16)]) -> Chunk {
     Chunk {
         sections,
         biomes: storage::uniform_biome_sections(0),
-        drops: vec![Default::default(); 32],
-        furnaces: vec![Default::default(); 32],
-        chests: vec![Default::default(); 16],
+        drops: std::iter::repeat_with(|| Default::default())
+            .take(32)
+            .collect(),
+        furnaces: std::iter::repeat_with(|| Default::default())
+            .take(32)
+            .collect(),
+        chests: std::iter::repeat_with(|| Default::default())
+            .take(16)
+            .collect(),
     }
 }
 
@@ -162,7 +169,7 @@ fn player_actor(session: SessionKey, tag: u8, position: [f32; 3], look: LookAngl
         respawn_present: false,
         respawn_position: [0.0; 3],
         respawn_dimension: 0,
-        armor: [ItemStack::default(); 4],
+        armor: std::array::from_fn(|_| ItemStack::default()),
     };
     ActorRecord::try_new(
         ActorKey::Player(session),
@@ -214,6 +221,7 @@ fn player_runtime(session: SessionKey) -> ActorRuntime {
             respawn: None,
             workbench: None,
         },
+        item_cooldowns: Default::default(),
     }
 }
 
@@ -274,7 +282,7 @@ fn craft_grid(cells_3x3: [u16; 9], size: CraftingSize) -> Option<ItemStack> {
     })
     .expect("envelope");
     let _ = menu::admit_click(&mut ctx, &envelope);
-    let out = ctx.read().inventory(actor).expect("inv").slots[8];
+    let out = ctx.read().inventory(actor).expect("inv").slots[8].clone();
     (out.item != ITEM_NONE && out.count > 0).then_some(out)
 }
 
@@ -341,7 +349,7 @@ fn mine_block_drops(
     ctx.transaction().try_mine(resolved).expect("mine commits");
     ctx.read().drops(key)[before..]
         .iter()
-        .map(|d| d.stack)
+        .map(|d| d.stack.clone())
         .collect()
 }
 
@@ -371,12 +379,12 @@ fn commit_scene(
     let mut ctx = TickContext::restage(state, TickBudget::full());
     ctx.preload_ready_chunk(ReadyChunk::try_new(key, 1, 1, flat_chunk(blocks)).expect("chunk"));
     ctx.stage(RuleEffect::Environment(env)).expect("env");
-    for &(session, tag, pos, look, inv) in players {
-        ctx.stage(RuleEffect::Actor(player_actor(session, tag, pos, look)))
+    for (session, tag, pos, look, inv) in players {
+        ctx.stage(RuleEffect::Actor(player_actor(*session, *tag, *pos, *look)))
             .expect("actor");
-        ctx.stage(RuleEffect::Runtime(player_runtime(session)))
+        ctx.stage(RuleEffect::Runtime(player_runtime(*session)))
             .expect("runtime");
-        ctx.preload_inventory(ActorKey::Player(session), inv);
+        ctx.preload_inventory(ActorKey::Player(*session), inv.clone());
     }
     let residents = ctx.resident_snapshot();
     drop(ctx);
@@ -702,7 +710,7 @@ fn lantern_crafting_standing_hanging_waterlogging_support_light_and_heat() {
     assert_eq!(ctx.read().block(DIM, water_cell), Some(WATER_SOURCE));
     let new_drops: Vec<ItemStack> = ctx.read().drops(key)[drops_before..]
         .iter()
-        .map(|d| d.stack)
+        .map(|d| d.stack.clone())
         .collect();
     assert_eq!(new_drops.len(), 2);
     assert!(new_drops.iter().all(|s| *s == stack(ITEM_LANTERN, 1)));
@@ -753,6 +761,7 @@ fn campfire_crafting_water_and_shovel_douse_hazard_heat_and_drops() {
         item: ITEM_STONE_SHOVEL,
         count: 1,
         durability: 1,
+        components: None,
     };
     let stand = [3.5, 1.0, 5.5];
     let eye = [stand[0], stand[1] + 1.62, stand[2]];
@@ -855,6 +864,7 @@ fn campfire_crafting_water_and_shovel_douse_hazard_heat_and_drops() {
             item: ITEM_BROKEN_STONE_SHOVEL,
             count: 1,
             durability: 0,
+            components: None,
         },
         "durability-1 shovel breaks on campfire douse"
     );
@@ -1413,6 +1423,7 @@ fn enchanting_table_and_bookshelf_chain_cow_leather_light_and_drops() {
             path: None,
             drag: None,
             aux: ActorAux::Passive(PassiveAux::fresh()),
+            item_cooldowns: Default::default(),
         }))
         .expect("rt");
         passives::run(
@@ -1823,7 +1834,7 @@ fn composter_crafting_feeding_20_tick_ready_timer_and_bone_meal_harvest() {
         .expect("read")
         .drops(key)
         .iter()
-        .map(|d| d.stack)
+        .map(|d| d.stack.clone())
         .collect();
     assert!(
         drops.contains(&stack(ITEM_BONE_MEAL, 1)),
@@ -2002,7 +2013,7 @@ fn oak_sign_crafting_stack_limit_standing_wall_waterlogging_and_support_break() 
     assert_eq!(ctx.read().block(DIM, water_wall_cell), Some(WATER_SOURCE));
     let new_drops: Vec<ItemStack> = ctx.read().drops(key)[drops_before..]
         .iter()
-        .map(|d| d.stack)
+        .map(|d| d.stack.clone())
         .collect();
     assert_eq!(new_drops.len(), 2);
     assert!(new_drops.iter().all(|s| *s == stack(ITEM_OAK_SIGN, 1)));

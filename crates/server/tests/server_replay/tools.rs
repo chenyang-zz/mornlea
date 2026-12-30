@@ -34,6 +34,7 @@ fn stack(item: u16, count: u8, durability: u16) -> ItemStack {
         item,
         count,
         durability,
+        components: None,
     }
 }
 
@@ -118,7 +119,7 @@ fn actor(session: SessionKey) -> ActorRecord {
             respawn_present: false,
             respawn_position: [0.0; 3],
             respawn_dimension: 0,
-            armor: [ItemStack::default(); 4],
+            armor: std::array::from_fn(|_| ItemStack::default()),
         }),
     )
     .unwrap()
@@ -166,7 +167,7 @@ fn cell(context: &TickContext<'_>, pos: BlockPos) -> BlockObservation {
 }
 
 fn held(context: &TickContext<'_>, player: ActorKey) -> ItemStack {
-    context.read().inventory(player).unwrap().slots[0]
+    context.read().inventory(player).unwrap().slots[0].clone()
 }
 
 fn command(session: SessionKey, sequence: u64, action: Command) -> CommandEnvelope {
@@ -211,7 +212,7 @@ struct Probe {
 fn probe(context: &TickContext<'_>, player: ActorKey, cells: &[BlockPos]) -> Probe {
     Probe {
         cells: cells.iter().map(|pos| cell(context, *pos)).collect(),
-        inventory: *context.read().inventory(player).unwrap(),
+        inventory: context.read().inventory(player).unwrap().clone(),
         events: context.events().to_vec(),
     }
 }
@@ -529,7 +530,7 @@ fn readiness_and_selected_tool_refusal() {
         stack(BONE_MEAL, 2, 0),
         &ray_cells(WHEAT_STAGE_3, AIR),
     );
-    let inventory = *context.read().inventory(player).unwrap();
+    let inventory = context.read().inventory(player).unwrap().clone();
     context.preload_inventory(player, inventory.with_selected(HotbarSlot::new(1).unwrap()));
     let before = probe(&context, player, &[hit]);
     let intent = command(session, 9, Command::BoneMeal(look()));

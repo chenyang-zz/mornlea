@@ -87,9 +87,15 @@ fn empty() -> Chunk {
             24
         ],
         biomes: storage::uniform_biome_sections(0),
-        drops: vec![Default::default(); 32],
-        furnaces: vec![Default::default(); 32],
-        chests: vec![Default::default(); 16],
+        drops: std::iter::repeat_with(|| Default::default())
+            .take(32)
+            .collect(),
+        furnaces: std::iter::repeat_with(|| Default::default())
+            .take(32)
+            .collect(),
+        chests: std::iter::repeat_with(|| Default::default())
+            .take(16)
+            .collect(),
     }
 }
 fn authority() -> AuthorityState {
@@ -261,6 +267,7 @@ fn mutate(state: &mut AuthorityState, block: u16, slots: bool) {
                         item: 2,
                         count: 3,
                         durability: 0,
+                        components: None,
                     }
                 }
                 ContainerSlots::Furnace {
@@ -273,6 +280,7 @@ fn mutate(state: &mut AuthorityState, block: u16, slots: bool) {
                         item: 6,
                         count: 2,
                         durability: 0,
+                        components: None,
                     };
                     *fuel = 20;
                     *burn_total = 20;
@@ -293,6 +301,7 @@ fn mutate(state: &mut AuthorityState, block: u16, slots: bool) {
                 item: 2,
                 count: 4,
                 durability: 0,
+                components: None,
             }],
             5,
         )

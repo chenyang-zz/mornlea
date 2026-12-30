@@ -1193,7 +1193,7 @@ fn player_save(tag: u8) -> server::contracts::SaveValue {
         respawn_present: false,
         respawn_position: [0.0; 3],
         respawn_dimension: 0,
-        armor: [Default::default(); 4],
+        armor: std::array::from_fn(|_| Default::default()),
     })
 }
 

@@ -37,6 +37,7 @@ fn stack(item: u16, count: u8) -> ItemStack {
         item,
         count,
         durability: 0,
+        components: None,
     }
 }
 
@@ -45,11 +46,12 @@ fn armor_stack(item: u16, durability: u16) -> ItemStack {
         item,
         count: 1,
         durability,
+        components: None,
     }
 }
 
 fn empty_armor() -> [ItemStack; 4] {
-    [ItemStack::default(); 4]
+    std::array::from_fn(|_| ItemStack::default())
 }
 
 fn intact_iron_armor() -> [ItemStack; 4] {
@@ -73,7 +75,7 @@ fn broken_iron_armor() -> [ItemStack; 4] {
 fn record(selected: u8, slots: &[(usize, ItemStack)], armor: [ItemStack; 4]) -> InventoryRecord {
     let mut value = InventoryRecord::empty().with_selected(HotbarSlot::new(selected).unwrap());
     for (index, item) in slots {
-        value.slots[*index] = *item;
+        value.slots[*index] = item.clone();
     }
     value.armor = armor;
     value
@@ -143,14 +145,14 @@ fn settle_call(
     call: RuleCall<'_>,
 ) -> (Result<PhaseReport, ServerError>, InventoryRecord) {
     let mut authority = AuthorityState::try_new(limits(), 0).expect("authority");
-    let source = fixture(actor, start);
+    let source = fixture(actor, start.clone());
     let mut context =
         TickContext::from_fixture(&mut authority, &source.initial, TickBudget::full());
     let outcome = provider::run(&mut context, call);
     let after = context
         .read()
         .inventory(actor)
-        .copied()
+        .cloned()
         .expect("inventory remains staged");
     (outcome, after)
 }
@@ -161,7 +163,7 @@ fn settle(
     envelope: &CommandEnvelope,
 ) -> (Result<PhaseReport, ServerError>, InventoryRecord) {
     if matches!(envelope.command(), Command::MenuClick(_)) {
-        let _state = fixture(actor, start);
+        let _state = fixture(actor, start.clone());
         let mut authority = server::state::AuthorityState::try_new(
             server::contracts::ServerLimits::try_new(8, 4096, 512, 64, 64, 1_048_576).unwrap(),
             7,
@@ -215,7 +217,7 @@ fn settle(
                 respawn_present: false,
                 respawn_position: [0.0; 3],
                 respawn_dimension: 0,
-                armor: [ItemStack::default(); 4],
+                armor: std::array::from_fn(|_| ItemStack::default()),
             }),
         )
         .unwrap();
@@ -223,7 +225,7 @@ fn settle(
         context
             .stage(server::contracts::RuleEffect::Actor(record_actor))
             .unwrap();
-        context.preload_inventory(actor, start);
+        context.preload_inventory(actor, start.clone());
         let outcome = match server::rules::menu::admit_click(&mut context, envelope) {
             Ok(server::core::command_outcome::CommandDisposition::Settled(r)) => Ok(r),
             _ => Err(ServerError::InvalidInput { field: "command" }),
@@ -231,7 +233,7 @@ fn settle(
         let after = context
             .read()
             .inventory(actor)
-            .copied()
+            .cloned()
             .expect("inventory remains staged");
         return (outcome, after);
     }
@@ -254,7 +256,11 @@ fn armor_swap_and_zero() {
     let actor = ActorKey::Player(session);
 
     let start = record(0, &[(0, armor_stack(ITEM_IRON_HELMET, 165))], empty_armor());
-    let (outcome, after) = settle(actor, start, &envelope(session, 7, Command::EquipArmor));
+    let (outcome, after) = settle(
+        actor,
+        start.clone(),
+        &envelope(session, 7, Command::EquipArmor),
+    );
     assert!(outcome.is_ok());
     assert_eq!(after.armor[0], armor_stack(ITEM_IRON_HELMET, 165));
     assert_eq!(after.slots[0], ItemStack::default());
@@ -265,7 +271,7 @@ fn armor_swap_and_zero() {
         0,
         &[(0, armor_stack(ITEM_IRON_HELMET, 165))],
         [
-            worn_first,
+            worn_first.clone(),
             ItemStack::default(),
             ItemStack::default(),
             ItemStack::default(),
@@ -273,7 +279,7 @@ fn armor_swap_and_zero() {
     );
     let (outcome, after) = settle(
         actor,
-        swap_start,
+        swap_start.clone(),
         &envelope(session, 8, Command::EquipArmor),
     );
     assert!(outcome.is_ok());
@@ -285,7 +291,7 @@ fn armor_swap_and_zero() {
         0,
         &[(0, armor_stack(ITEM_IRON_CHESTPLATE, 240))],
         [
-            worn_first,
+            worn_first.clone(),
             ItemStack::default(),
             ItemStack::default(),
             ItemStack::default(),
@@ -293,7 +299,7 @@ fn armor_swap_and_zero() {
     );
     let (outcome, after) = settle(
         actor,
-        cross_start,
+        cross_start.clone(),
         &envelope(session, 9, Command::EquipArmor),
     );
     assert!(outcome.is_ok());
@@ -310,11 +316,16 @@ fn armor_swap_and_zero() {
                 item: ITEM_STONE_SWORD,
                 count: 1,
                 durability: 131,
+                components: None,
             },
         )],
         intact_iron_armor(),
     );
-    let (outcome, after) = settle(actor, refused, &envelope(session, 10, Command::EquipArmor));
+    let (outcome, after) = settle(
+        actor,
+        refused.clone(),
+        &envelope(session, 10, Command::EquipArmor),
+    );
     assert!(outcome.is_err());
     assert_eq!(after, refused);
 
@@ -355,7 +366,7 @@ fn armor_swap_and_zero() {
     assert_eq!(effective, 3.0);
     assert_eq!(broken, broken_iron_armor());
 
-    let mut last_point = [ItemStack::default(); 4];
+    let mut last_point = std::array::from_fn(|_| ItemStack::default());
     last_point[0] = armor_stack(ITEM_IRON_HELMET, 1);
     let effective = provider::settle_damage(DamageCause::Melee, 5.0, 2, &mut last_point);
     assert!((effective - 4.92).abs() < 1e-5);
@@ -408,7 +419,7 @@ fn conservation_and_duplicate_command() {
         ),
     ];
     for (index, (start, command)) in cases.iter().enumerate() {
-        let (outcome, after) = settle(actor, *start, &envelope(session, 20, *command));
+        let (outcome, after) = settle(actor, start.clone(), &envelope(session, 20, *command));
         assert!(outcome.is_ok(), "case {index} must settle");
         assert_ne!(&after, start, "case {index} must change the record");
         assert_eq!(
@@ -419,9 +430,9 @@ fn conservation_and_duplicate_command() {
     }
 
     let start = record(0, &[(0, stack(ITEM_STONE, 5))], empty_armor());
-    let selected = start.with_selected(HotbarSlot::new(4).unwrap());
-    let mut expected_state = fixture(actor, start).initial;
-    expected_state.inventories[0].1 = selected;
+    let selected = start.clone().with_selected(HotbarSlot::new(4).unwrap());
+    let mut expected_state = fixture(actor, start.clone()).initial;
+    expected_state.inventories[0].1 = selected.clone();
     let expected = Expected {
         events: Vec::new(),
         state_sha256: canonical_state_sha256(&expected_state),
@@ -429,7 +440,7 @@ fn conservation_and_duplicate_command() {
         counters: TickCounters::default(),
     };
     let observed = run_phase(
-        &fixture(actor, start),
+        &fixture(actor, start.clone()),
         provider::run,
         command_call(&envelope(
             session,
@@ -441,7 +452,7 @@ fn conservation_and_duplicate_command() {
     assert_expected(&observed, &expected);
     let (_, after) = settle(
         actor,
-        start,
+        start.clone(),
         &envelope(
             session,
             22,
@@ -452,7 +463,7 @@ fn conservation_and_duplicate_command() {
 
     let (outcome, after) = settle(
         actor,
-        start,
+        start.clone(),
         &envelope(
             session,
             23,
@@ -483,7 +494,7 @@ fn conservation_and_duplicate_command() {
         command: Some(&shape_envelope),
         internal: None,
     };
-    let (outcome, after) = settle_call(actor, shape_start, wrong_phase);
+    let (outcome, after) = settle_call(actor, shape_start.clone(), wrong_phase);
     assert!(outcome.is_err());
     assert_eq!(after, shape_start);
     let missing_command = RuleCall {
@@ -492,7 +503,7 @@ fn conservation_and_duplicate_command() {
         command: None,
         internal: None,
     };
-    let (outcome, after) = settle_call(actor, shape_start, missing_command);
+    let (outcome, after) = settle_call(actor, shape_start.clone(), missing_command);
     assert!(outcome.is_err());
     assert_eq!(after, shape_start);
 }

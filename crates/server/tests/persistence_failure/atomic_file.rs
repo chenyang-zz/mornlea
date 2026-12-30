@@ -88,7 +88,7 @@ fn player(revision: u64, health: u8) -> OwnedSnapshot {
             respawn_present: false,
             respawn_position: [0.0; 3],
             respawn_dimension: 0,
-            armor: [ItemStack::default(); 4],
+            armor: std::array::from_fn(|_| ItemStack::default()),
         }),
         revision,
     )

@@ -50,6 +50,7 @@ fn stack(item: u16, count: u8, durability: u16) -> ItemStack {
         item,
         count,
         durability,
+        components: None,
     }
 }
 
@@ -119,7 +120,7 @@ fn setup_player<'a>(
                 respawn_present: false,
                 respawn_position: [0.0, 0.0, 0.0],
                 respawn_dimension: 0,
-                armor: [ItemStack::default(); 4],
+                armor: std::array::from_fn(|_| ItemStack::default()),
             }),
         )
         .unwrap(),
@@ -149,6 +150,7 @@ fn setup_player<'a>(
             respawn: None,
             workbench: None,
         },
+        item_cooldowns: Default::default(),
     }))
     .unwrap();
     ctx.preload_inventory(actor, inventory);
@@ -259,7 +261,7 @@ fn drops_wear_and_broken_tool_parity() {
         let session = admit(&mut state, block as u8 + 1);
         let mut ctx = TickContext::harness(&mut state, TickBudget::full());
         let mut inv = InventoryRecord::empty();
-        inv.slots[0] = held;
+        inv.slots[0] = held.clone();
         let actor = setup_player(&mut ctx, session, true, inv, &[(target, block)]);
         for _ in 0..ticks {
             provider::run(&mut ctx, call(actor)).unwrap();
@@ -282,7 +284,7 @@ fn drops_wear_and_broken_tool_parity() {
             "held for {block}"
         );
         assert_eq!(
-            ctx.read().mining(actor).map(|p| p.state),
+            ctx.read().mining(actor).map(|p| p.state.clone()),
             expected_delay.map(|remaining| MiningEntry::Cooldown { remaining }),
             "delay for {block}"
         );
@@ -302,12 +304,12 @@ fn airborne_and_eye_water_slow_without_reset_and_slot_switch_resets() {
         &mut ctx,
         session,
         true,
-        inv,
+        inv.clone(),
         &[(target, 2), (BlockPos::new(0, 66, 0), 2)],
     );
     provider::run(&mut ctx, call(actor)).unwrap();
-    let p1 = match ctx.read().mining(actor).unwrap().state {
-        MiningEntry::Active { progress, .. } => progress,
+    let p1 = match &ctx.read().mining(actor).unwrap().state {
+        MiningEntry::Active { progress, .. } => *progress,
         other => panic!("unexpected {other:?}"),
     };
     let mut a = ctx.read().actor(actor).unwrap().clone();
@@ -319,10 +321,10 @@ fn airborne_and_eye_water_slow_without_reset_and_slot_switch_resets() {
     ctx.stage(RuleEffect::Actor(a)).unwrap();
     ctx.preload_block(obs(BlockPos::new(0, 65, 0), 27));
     provider::run(&mut ctx, call(actor)).unwrap();
-    let (p2, ticks2) = match ctx.read().mining(actor).unwrap().state {
+    let (p2, ticks2) = match &ctx.read().mining(actor).unwrap().state {
         MiningEntry::Active {
             progress, ticks, ..
-        } => (progress, ticks),
+        } => (*progress, *ticks),
         other => panic!("unexpected {other:?}"),
     };
     assert_eq!(ticks2, 2);
@@ -352,12 +354,12 @@ fn cooldown_counts_down_and_resets_on_release() {
         provider::run(&mut ctx, call(actor)).unwrap();
     }
     assert!(matches!(
-        ctx.read().mining(actor).map(|p| p.state),
+        ctx.read().mining(actor).map(|p| p.state.clone()),
         Some(MiningEntry::Cooldown { remaining: 5 })
     ));
     provider::run(&mut ctx, call(actor)).unwrap();
     assert!(matches!(
-        ctx.read().mining(actor).map(|p| p.state),
+        ctx.read().mining(actor).map(|p| p.state.clone()),
         Some(MiningEntry::Cooldown { remaining: 4 })
     ));
     let mut rt = ctx.read().runtime(actor).unwrap().clone();
@@ -618,7 +620,7 @@ fn deepslate_and_full_ore_tier_harvest_gating_and_multi_drop_yields() {
         let session = admit(&mut state, (idx as u8) + 60);
         let mut ctx = TickContext::harness(&mut state, TickBudget::full());
         let mut inv = InventoryRecord::empty();
-        inv.slots[0] = held;
+        inv.slots[0] = held.clone();
         let actor = setup_player(&mut ctx, session, true, inv, &[(target, block)]);
         for _ in 0..500 {
             provider::run(&mut ctx, call(actor)).unwrap();
@@ -678,7 +680,7 @@ fn deepslate_and_full_ore_tier_harvest_gating_and_multi_drop_yields() {
             let session = admit(&mut state, (sample as u8) + 120);
             let mut ctx = TickContext::harness(&mut state, TickBudget::full());
             let mut inv = InventoryRecord::empty();
-            inv.slots[0] = held;
+            inv.slots[0] = held.clone();
             let actor = setup_player(&mut ctx, session, true, inv, &[(target, block)]);
             let mut e = env();
             e.seed = 100 + sample as i64;

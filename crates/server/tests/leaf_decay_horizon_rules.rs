@@ -90,7 +90,7 @@ fn player_actor(
         respawn_present: false,
         respawn_position: [0.0; 3],
         respawn_dimension: 0,
-        armor: [ItemStack::default(); 4],
+        armor: std::array::from_fn(|_| ItemStack::default()),
     };
     ActorRecord::try_new(
         ActorKey::Player(session),
@@ -155,6 +155,7 @@ fn player_runtime(actor: ActorKey, eating: bool) -> ActorRuntime {
             respawn: None,
             workbench: None,
         },
+        item_cooldowns: Default::default(),
     }
 }
 
@@ -193,6 +194,7 @@ fn make_chunk_with_drops(blocks: &[(BlockPos, u16)], occupied_drops: usize) -> C
                 item: ITEM_STONE,
                 count: 64,
                 durability: 0,
+                components: None,
             },
             block_index: 0,
             age_ticks: 0,
@@ -203,8 +205,12 @@ fn make_chunk_with_drops(blocks: &[(BlockPos, u16)], occupied_drops: usize) -> C
         sections,
         biomes: storage::uniform_biome_sections(0),
         drops,
-        furnaces: vec![Default::default(); 32],
-        chests: vec![Default::default(); 16],
+        furnaces: std::iter::repeat_with(|| Default::default())
+            .take(32)
+            .collect(),
+        chests: std::iter::repeat_with(|| Default::default())
+            .take(16)
+            .collect(),
     }
 }
 
@@ -242,9 +248,15 @@ fn make_chunk_from_flat_blocks(blocks: &[u16]) -> Chunk {
     Chunk {
         sections,
         biomes: storage::uniform_biome_sections(0),
-        drops: vec![Default::default(); 32],
-        furnaces: vec![Default::default(); 32],
-        chests: vec![Default::default(); 16],
+        drops: std::iter::repeat_with(|| Default::default())
+            .take(32)
+            .collect(),
+        furnaces: std::iter::repeat_with(|| Default::default())
+            .take(32)
+            .collect(),
+        chests: std::iter::repeat_with(|| Default::default())
+            .take(16)
+            .collect(),
     }
 }
 
@@ -290,6 +302,7 @@ fn stack(item: u16, count: u8) -> ItemStack {
         item,
         count,
         durability: domain::durability_max(item).unwrap_or(0),
+        components: None,
     }
 }
 
@@ -1105,7 +1118,7 @@ fn decay_and_non_shears_mining_share_sapling_stick_apple_loot_while_shears_drop_
             .read()
             .drops(key)
             .iter()
-            .map(|d| d.stack)
+            .map(|d| d.stack.clone())
             .collect();
         assert_eq!(decay_stacks, expected);
 
@@ -1126,8 +1139,12 @@ fn decay_and_non_shears_mining_share_sapling_stick_apple_loot_while_shears_drop_
             [8.5, 65.5, 8.5],
             0,
         );
-        let mine_stacks: Vec<ItemStack> =
-            mine_ctx.read().drops(key).iter().map(|d| d.stack).collect();
+        let mine_stacks: Vec<ItemStack> = mine_ctx
+            .read()
+            .drops(key)
+            .iter()
+            .map(|d| d.stack.clone())
+            .collect();
         assert_eq!(mine_stacks, expected);
     }
 
@@ -1158,7 +1175,7 @@ fn decay_and_non_shears_mining_share_sapling_stick_apple_loot_while_shears_drop_
         .read()
         .drops(key)
         .iter()
-        .map(|d| d.stack)
+        .map(|d| d.stack.clone())
         .collect();
     assert_eq!(
         sheared,
@@ -1166,6 +1183,7 @@ fn decay_and_non_shears_mining_share_sapling_stick_apple_loot_while_shears_drop_
             item: ITEM_LEAVES,
             count: 1,
             durability: 0,
+            components: None,
         }]
     );
 
@@ -1215,7 +1233,12 @@ fn decay_and_non_shears_mining_share_sapling_stick_apple_loot_while_shears_drop_
                 break;
             }
         }
-        let dropped: Vec<ItemStack> = d_ctx.read().drops(key).iter().map(|d| d.stack).collect();
+        let dropped: Vec<ItemStack> = d_ctx
+            .read()
+            .drops(key)
+            .iter()
+            .map(|d| d.stack.clone())
+            .collect();
         assert_eq!(dropped.len(), 2);
         assert_eq!(dropped[0].item, species.sapling_item());
         assert_eq!(dropped[0].count, 1);
@@ -1307,7 +1330,7 @@ fn multi_stack_leaf_decay_defers_atomically_on_tight_capacity_and_retries_identi
         .drops(key)
         .iter()
         .filter(|d| d.stack.item != ITEM_STONE)
-        .map(|d| d.stack)
+        .map(|d| d.stack.clone())
         .collect();
     assert_eq!(leaf_drops, expected);
 }

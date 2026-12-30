@@ -28,9 +28,15 @@ pub(super) fn empty() -> Chunk {
             24
         ],
         biomes: storage::uniform_biome_sections(0),
-        drops: vec![Default::default(); 32],
-        furnaces: vec![Default::default(); 32],
-        chests: vec![Default::default(); 16],
+        drops: std::iter::repeat_with(|| Default::default())
+            .take(32)
+            .collect(),
+        furnaces: std::iter::repeat_with(|| Default::default())
+            .take(32)
+            .collect(),
+        chests: std::iter::repeat_with(|| Default::default())
+            .take(16)
+            .collect(),
     }
 }
 pub(super) fn put(chunk: &mut Chunk, pos: BlockPos, block: u16) {
@@ -53,6 +59,7 @@ fn stack(item: u16, count: u8) -> ItemStack {
         item,
         count,
         durability: 0,
+        components: None,
     }
 }
 fn reference(kind: ContainerKind, slot: u8, generation: u32) -> ContainerRef {
@@ -87,7 +94,7 @@ pub(super) fn with_chest() -> Chunk {
         generation: 7,
         active: true,
         block_index: chunk_block_index(pos),
-        items: [Default::default(); 27],
+        items: std::array::from_fn(|_| Default::default()),
     };
     data.chests[5].items[0] = stack(1, 4);
     data
@@ -217,7 +224,7 @@ fn dimensions_own_distinct_slots_and_ready_miss_never_uses_sparse_fixture() {
     let stale = ContainerRecord {
         reference: reference(ContainerKind::Chest, 0, 1),
         revision: 8,
-        slots: ContainerSlots::Chest([stack(1, 1); 27]),
+        slots: ContainerSlots::Chest(std::array::from_fn(|_| stack(1, 1))),
     };
     ctx.preload_container(stale.clone());
     install(&mut ctx, Dimension::OVERWORLD, with_chest(), 8);
@@ -244,7 +251,7 @@ fn dimensions_own_distinct_slots_and_ready_miss_never_uses_sparse_fixture() {
     );
     assert!(ctx.read().container(stale.reference).is_none());
     let mut after = before.clone();
-    after.slots = ContainerSlots::Chest([Default::default(); 27]);
+    after.slots = ContainerSlots::Chest(std::array::from_fn(|_| Default::default()));
     ctx.stage(RuleEffect::WorldContainer {
         dimension: Dimension::DEPTHS,
         before,
@@ -430,7 +437,7 @@ fn ordered_container_patches_preserve_explicit_durable_touch() {
             assert_eq!(ctx.snapshot_state(world()).chunks[0].2, 9);
         }
         let mut after = before.clone();
-        after.slots = ContainerSlots::Chest([Default::default(); 27]);
+        after.slots = ContainerSlots::Chest(std::array::from_fn(|_| Default::default()));
         let effects = RuleEffect::Compound(vec![
             RuleEffect::Container {
                 before: before.clone(),
@@ -527,7 +534,7 @@ fn dirty_ready_containers_replay_with_emitted_chunk_revision() {
         match lane {
             0 => {
                 let mut after = before.clone();
-                after.slots = ContainerSlots::Chest([Default::default(); 27]);
+                after.slots = ContainerSlots::Chest(std::array::from_fn(|_| Default::default()));
                 ctx.stage(RuleEffect::Container { before, after }).unwrap();
             }
             1 => {
@@ -570,9 +577,11 @@ fn sparse_container_patches_use_the_same_checked_payload_boundary() {
         let mut authority = state();
         let mut ctx = TickContext::harness(&mut authority, TickBudget::full());
         let slots = match kind {
-            ContainerKind::Chest => ContainerSlots::Chest([Default::default(); 27]),
+            ContainerKind::Chest => {
+                ContainerSlots::Chest(std::array::from_fn(|_| Default::default()))
+            }
             ContainerKind::Furnace => ContainerSlots::Furnace {
-                slots: [Default::default(); 3],
+                slots: std::array::from_fn(|_| Default::default()),
                 fuel: 0,
                 burn_total: 0,
                 progress: 0,

@@ -102,9 +102,15 @@ fn make_chunk(cells: &[(BlockPos, u16)]) -> Chunk {
     Chunk {
         sections,
         biomes: storage::uniform_biome_sections(0),
-        drops: vec![Default::default(); 32],
-        furnaces: vec![Default::default(); 32],
-        chests: vec![Default::default(); 16],
+        drops: std::iter::repeat_with(|| Default::default())
+            .take(32)
+            .collect(),
+        furnaces: std::iter::repeat_with(|| Default::default())
+            .take(32)
+            .collect(),
+        chests: std::iter::repeat_with(|| Default::default())
+            .take(16)
+            .collect(),
     }
 }
 
@@ -132,21 +138,25 @@ fn full_iron_armor() -> [ItemStack; 4] {
             item: ITEM_IRON_HELMET,
             count: 1,
             durability: 165,
+            components: None,
         },
         ItemStack {
             item: ITEM_IRON_CHESTPLATE,
             count: 1,
             durability: 240,
+            components: None,
         },
         ItemStack {
             item: ITEM_IRON_LEGGINGS,
             count: 1,
             durability: 225,
+            components: None,
         },
         ItemStack {
             item: ITEM_IRON_BOOTS,
             count: 1,
             durability: 195,
+            components: None,
         },
     ]
 }
@@ -167,7 +177,7 @@ fn stage_player(
     id[8] = 0x80;
     let armor_points = inventory::armor_points(&armor);
     let mut inv = InventoryRecord::empty();
-    inv.armor = armor;
+    inv.armor = armor.clone();
     inv.slots[0] = held;
     ctx.stage(RuleEffect::Actor(
         ActorRecord::try_new(
@@ -209,7 +219,7 @@ fn stage_player(
                 respawn_present: false,
                 respawn_position: [0.0; 3],
                 respawn_dimension: 0,
-                armor,
+                armor: armor.clone(),
             }),
         )
         .unwrap(),
@@ -239,6 +249,7 @@ fn stage_player(
             respawn: None,
             workbench: None,
         },
+        item_cooldowns: Default::default(),
     }))
     .unwrap();
     ctx.preload_inventory(actor, inv);
@@ -311,6 +322,7 @@ fn stage_creeper(ctx: &mut TickContext<'_>, id: u64, pos: [f32; 3], health: f32)
         path: None,
         drag: None,
         aux: ActorAux::Hostile(HostileAux::restored(0, 0)),
+        item_cooldowns: Default::default(),
     }))
     .unwrap();
     key
@@ -438,7 +450,7 @@ fn fluid_and_waterlogged_blocks_absorb_blast_terrain_while_still_hurting_entitie
             DIM,
             [8.5, 66.0, 8.5],
             LookAngles::try_new(0.0, 0.0).unwrap(),
-            [ItemStack::default(); 4],
+            std::array::from_fn(|_| ItemStack::default()),
             ItemStack::default(),
         );
 
@@ -578,14 +590,20 @@ fn entity_exposure_armor_difficulty_drop_destruction_and_container_spilling() {
         .unwrap();
         let damage_taken = 20.0 - player_health(&ctx, actor);
         let vel = ctx.read().actor(actor).unwrap().motion.velocity().get();
-        let after_armor = ctx.read().inventory(actor).unwrap().armor;
+        let after_armor = ctx.read().inventory(actor).unwrap().armor.clone();
         (damage_taken, vel, after_armor, exposure)
     };
 
-    let (open_dmg, open_vel, _, open_exp) =
-        run_player_blast(SurvivalDifficulty::Normal, [ItemStack::default(); 4], false);
-    let (wall_dmg, wall_vel, _, wall_exp) =
-        run_player_blast(SurvivalDifficulty::Normal, [ItemStack::default(); 4], true);
+    let (open_dmg, open_vel, _, open_exp) = run_player_blast(
+        SurvivalDifficulty::Normal,
+        std::array::from_fn(|_| ItemStack::default()),
+        false,
+    );
+    let (wall_dmg, wall_vel, _, wall_exp) = run_player_blast(
+        SurvivalDifficulty::Normal,
+        std::array::from_fn(|_| ItemStack::default()),
+        true,
+    );
     assert!((open_exp - 1.0).abs() < 1e-5);
     assert_eq!(wall_exp, 0.0);
     assert!(open_dmg > wall_dmg + 5.0);
@@ -593,7 +611,8 @@ fn entity_exposure_armor_difficulty_drop_destruction_and_container_spilling() {
     assert_eq!(wall_vel, [0.0; 3]);
 
     let iron = full_iron_armor();
-    let (armored_dmg, _, worn_after, _) = run_player_blast(SurvivalDifficulty::Normal, iron, false);
+    let (armored_dmg, _, worn_after, _) =
+        run_player_blast(SurvivalDifficulty::Normal, iron.clone(), false);
     assert!(
         armored_dmg < open_dmg,
         "full iron must reduce blast damage: {armored_dmg} vs {open_dmg}"
@@ -607,13 +626,19 @@ fn entity_exposure_armor_difficulty_drop_destruction_and_container_spilling() {
 
     let (peaceful_dmg, peaceful_vel, _, _) = run_player_blast(
         SurvivalDifficulty::Peaceful,
-        [ItemStack::default(); 4],
+        std::array::from_fn(|_| ItemStack::default()),
         false,
     );
-    let (easy_dmg, _, _, _) =
-        run_player_blast(SurvivalDifficulty::Easy, [ItemStack::default(); 4], false);
-    let (hard_dmg, _, _, _) =
-        run_player_blast(SurvivalDifficulty::Hard, [ItemStack::default(); 4], false);
+    let (easy_dmg, _, _, _) = run_player_blast(
+        SurvivalDifficulty::Easy,
+        std::array::from_fn(|_| ItemStack::default()),
+        false,
+    );
+    let (hard_dmg, _, _, _) = run_player_blast(
+        SurvivalDifficulty::Hard,
+        std::array::from_fn(|_| ItemStack::default()),
+        false,
+    );
     assert_eq!(peaceful_dmg, 0.0);
     assert!(
         peaceful_vel[0] > 0.1,
@@ -637,16 +662,18 @@ fn entity_exposure_armor_difficulty_drop_destruction_and_container_spilling() {
     cells.push((chest_pos, CHEST));
     cells.push((dirt_pos, DIRT));
     let mut chunk = make_chunk(&cells);
-    let mut chest_items = [ItemStack::default(); 27];
+    let mut chest_items = std::array::from_fn(|_| ItemStack::default());
     chest_items[0] = ItemStack {
         item: ITEM_DIAMOND,
         count: 3,
         durability: 0,
+        components: None,
     };
     chest_items[1] = ItemStack {
         item: ITEM_IRON_INGOT,
         count: 5,
         durability: 0,
+        components: None,
     };
     chunk.chests[0] = ChestSlot {
         generation: 1,
@@ -672,6 +699,7 @@ fn entity_exposure_armor_difficulty_drop_destruction_and_container_spilling() {
             item: ITEM_GOLD_INGOT,
             count: 2,
             durability: 0,
+            components: None,
         }],
         0,
     )
@@ -757,11 +785,12 @@ fn flint_and_steel_and_fire_prime_80_tick_tnt_with_physics_and_wire_events() {
             DIM,
             [4.5, 65.0, 6.5],
             look,
-            [ItemStack::default(); 4],
+            std::array::from_fn(|_| ItemStack::default()),
             ItemStack {
                 item: ITEM_FLINT_AND_STEEL,
                 count: 1,
                 durability: 64,
+                components: None,
             },
         );
         let residents = ctx.resident_snapshot();
@@ -874,11 +903,12 @@ fn flint_and_steel_and_fire_prime_80_tick_tnt_with_physics_and_wire_events() {
             DIM,
             [4.5, 65.0, 6.5],
             look,
-            [ItemStack::default(); 4],
+            std::array::from_fn(|_| ItemStack::default()),
             ItemStack {
                 item: ITEM_FLINT_AND_STEEL,
                 count: 1,
                 durability: 64,
+                components: None,
             },
         );
         let mut rt = ctx.read().runtime(actor).unwrap().clone();
@@ -1067,7 +1097,7 @@ fn creeper_swells_stops_defuses_detonates_drops_gunpowder_and_resists_sunlight()
         DIM,
         [8.5, 65.0, 6.5],
         LookAngles::try_new(0.0, 0.0).unwrap(),
-        [ItemStack::default(); 4],
+        std::array::from_fn(|_| ItemStack::default()),
         ItemStack::default(),
     );
     let creeper_key = stage_creeper(&mut ctx, 50, [6.5, 65.0, 6.5], 20.0);
@@ -1302,7 +1332,7 @@ fn depths_bed_explosion_removes_both_halves_lights_fire_and_settles_player_death
             Dimension::DEPTHS,
             [6.5, 65.0, 5.5],
             look,
-            [ItemStack::default(); 4],
+            std::array::from_fn(|_| ItemStack::default()),
             ItemStack::default(),
         );
         let residents = ctx.resident_snapshot();
@@ -1398,7 +1428,7 @@ fn tnt_crafting_and_slash_give_commands() {
             DIM,
             [4.5, 65.0, 4.5],
             LookAngles::try_new(0.0, 0.0).unwrap(),
-            [ItemStack::default(); 4],
+            std::array::from_fn(|_| ItemStack::default()),
             ItemStack::default(),
         );
         let residents = ctx.resident_snapshot();
@@ -1419,13 +1449,14 @@ fn tnt_crafting_and_slash_give_commands() {
     }
     state.advance_tick_full().unwrap();
 
-    let inv = state.residents().inventories[&ActorKey::Player(session)];
+    let inv = &state.residents().inventories[&ActorKey::Player(session)];
     assert_eq!(
         inv.slots[0],
         ItemStack {
             item: ITEM_TNT,
             count: 4,
             durability: 0,
+            components: None,
         }
     );
     assert_eq!(
@@ -1434,6 +1465,7 @@ fn tnt_crafting_and_slash_give_commands() {
             item: ITEM_GUNPOWDER,
             count: 5,
             durability: 0,
+            components: None,
         }
     );
 
@@ -1441,6 +1473,7 @@ fn tnt_crafting_and_slash_give_commands() {
         item,
         count: 1,
         durability: 0,
+        components: None,
     };
     let bench_pos = BlockPos::new(5, 65, 4);
     let bench_eye = [3.5_f32, 65.0 + 1.62, 4.5];
@@ -1473,10 +1506,10 @@ fn tnt_crafting_and_slash_give_commands() {
                 DIM,
                 [3.5, 65.0, 4.5],
                 bench_look,
-                [ItemStack::default(); 4],
+                std::array::from_fn(|_| ItemStack::default()),
                 ItemStack::default(),
             );
-            let mut inv = *ctx.read().inventory(actor).unwrap();
+            let mut inv = ctx.read().inventory(actor).unwrap().clone();
             inv.crafting_size = domain::CraftingSize::Workbench;
             inv.crafting = [
                 s(ITEM_GUNPOWDER),
@@ -1521,17 +1554,21 @@ fn tnt_crafting_and_slash_give_commands() {
             .unwrap();
         bench_state.advance_tick_full().unwrap();
 
-        let after_inv = bench_state.residents().inventories[&ActorKey::Player(bench_session)];
+        let after_inv = &bench_state.residents().inventories[&ActorKey::Player(bench_session)];
         assert_eq!(
             after_inv.carried,
             ItemStack {
                 item: ITEM_TNT,
                 count: 1,
                 durability: 0,
+                components: None,
             },
             "workbench craft variant {idx} must yield 1 TNT"
         );
-        assert_eq!(after_inv.crafting, [ItemStack::default(); 9]);
+        assert_eq!(
+            after_inv.crafting,
+            std::array::from_fn(|_| ItemStack::default())
+        );
     }
 }
 
@@ -1559,6 +1596,7 @@ fn explosion_preserves_container_contents_when_chunk_drops_reach_capacity() {
                     item: ITEM_IRON_SWORD,
                     count: 1,
                     durability: (i + 1) as u16,
+                    components: None,
                 }
             } else {
                 ItemStack::default()
@@ -1575,6 +1613,7 @@ fn explosion_preserves_container_contents_when_chunk_drops_reach_capacity() {
                     item: ITEM_IRON_SWORD,
                     count: 1,
                     durability: (i + 21) as u16,
+                    components: None,
                 }
             } else {
                 ItemStack::default()
@@ -1660,16 +1699,18 @@ fn explosion_preserves_container_contents_when_chunk_drops_reach_capacity() {
         active: true,
         block_index: chunk_block_index(sat_chest),
         items: {
-            let mut items = [ItemStack::default(); 27];
+            let mut items = std::array::from_fn(|_| ItemStack::default());
             items[0] = ItemStack {
                 item: ITEM_DIAMOND,
                 count: 5,
                 durability: 0,
+                components: None,
             };
             items[1] = ItemStack {
                 item: ITEM_GOLD_INGOT,
                 count: 3,
                 durability: 0,
+                components: None,
             };
             items
         },
@@ -1700,6 +1741,7 @@ fn explosion_preserves_container_contents_when_chunk_drops_reach_capacity() {
                 item: ITEM_IRON_SWORD,
                 count: 1,
                 durability: slot_idx + 1,
+                components: None,
             }],
             0,
         )
@@ -1746,6 +1788,7 @@ fn explosion_preserves_container_contents_when_chunk_drops_reach_capacity() {
             item: ITEM_DIAMOND,
             count: 5,
             durability: 0,
+            components: None,
         }
     );
     assert_eq!(
@@ -1754,6 +1797,7 @@ fn explosion_preserves_container_contents_when_chunk_drops_reach_capacity() {
             item: ITEM_GOLD_INGOT,
             count: 3,
             durability: 0,
+            components: None,
         }
     );
 }

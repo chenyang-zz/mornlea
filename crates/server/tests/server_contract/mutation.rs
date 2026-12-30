@@ -118,7 +118,7 @@ fn player_body(position: [f32; 3]) -> PlayerSave {
         respawn_present: false,
         respawn_position: [0.0, 0.0, 0.0],
         respawn_dimension: 0,
-        armor: [ItemStack::default(); 4],
+        armor: std::array::from_fn(|_| ItemStack::default()),
     }
 }
 
@@ -187,6 +187,7 @@ fn hotbar_inventory(slot: usize, item: u16, count: u8, durability: u16) -> Inven
         item,
         count,
         durability,
+        components: None,
     };
     record
 }
@@ -248,7 +249,7 @@ fn probe(
             .collect(),
         inventories: actors
             .iter()
-            .map(|key| (*key, view.inventory(*key).copied()))
+            .map(|key| (*key, view.inventory(*key).cloned()))
             .collect(),
         containers: references
             .iter()
@@ -267,11 +268,12 @@ fn chest_reference() -> ContainerRef {
 }
 
 fn full_chest_record() -> ContainerRecord {
-    let slots = [ItemStack {
+    let slots = std::array::from_fn(|_| ItemStack {
         item: ITEM_STONE,
         count: 64,
         durability: 0,
-    }; CHEST_SLOTS];
+        components: None,
+    });
     ContainerRecord {
         reference: chest_reference(),
         revision: 1,
@@ -287,6 +289,7 @@ fn occupied_drop(slot: u8) -> DropRecord {
             item: ITEM_COAL,
             count: 64,
             durability: 0,
+            components: None,
         },
         pickup_delay: 0,
         age: 0,
@@ -361,6 +364,7 @@ fn resolved_place_rechecks_read_only_ray_cells() {
                 item: ITEM_DIRT,
                 count: 3,
                 durability: 0,
+                components: None,
             },
             |ctx, session| {
                 let actor = ActorKey::Player(session);
@@ -401,6 +405,7 @@ fn resolved_place_rechecks_actor_and_environment_basis() {
                 item: ITEM_DIRT,
                 count: 3,
                 durability: 0,
+                components: None,
             },
             |ctx, session| {
                 let actor = ActorKey::Player(session);
@@ -458,6 +463,7 @@ fn resolved_place_rechecks_support_without_written_cell_changes() {
             item: 43,
             count: 2,
             durability: 0,
+            components: None,
         },
         |ctx, session| {
             let actor = ActorKey::Player(session);
@@ -513,6 +519,7 @@ fn resolved_ray_refuses_before_exceeding_observation_bound() {
             item: ITEM_DIRT,
             count: 3,
             durability: 0,
+            components: None,
         },
         |ctx, session| {
             let actor = ActorKey::Player(session);
@@ -547,6 +554,7 @@ fn resolved_mining_rechecks_ray_before_tool_or_credit_settlement() {
                 item: ITEM_PICKAXE,
                 count: 1,
                 durability: PICKAXE_DURABILITY,
+                components: None,
             },
             |ctx, session| {
                 let actor = if companion {
@@ -626,6 +634,7 @@ fn resolved_place_allows_unrelated_terrain_actor_and_runtime_change() {
             item: ITEM_DIRT,
             count: 3,
             durability: 0,
+            components: None,
         },
         |ctx, session| {
             let actor = ActorKey::Player(session);
@@ -639,6 +648,7 @@ fn resolved_place_allows_unrelated_terrain_actor_and_runtime_change() {
                 locomotion: domain::LocomotionState::default(),
                 has_view: false,
                 reset: false,
+                item_cooldowns: Default::default(),
                 combat: CombatRuntime {
                     attack_ticker: 7,
                     ..CombatRuntime::default()
@@ -699,6 +709,7 @@ fn resolved_place_rechecks_missing_classifier_partner() {
             item: ITEM_CHEST,
             count: 3,
             durability: 0,
+            components: None,
         },
         |ctx, session| {
             let actor = ActorKey::Player(session);
@@ -961,7 +972,7 @@ fn human_drop_companion_credit() {
     assert_eq!(outcome.changed[0].revision, 2);
     assert_eq!(outcome.drops_created, 1 + CHEST_SLOTS);
     assert!(outcome.inventory_changed);
-    let tool = context.read().inventory(player).expect("inventory").slots[0];
+    let tool = context.read().inventory(player).expect("inventory").slots[0].clone();
     assert_eq!(tool.item, ITEM_PICKAXE);
     assert_eq!(tool.durability, PICKAXE_DURABILITY - 1);
     assert!(context.read().container(chest_reference()).is_none());
@@ -989,6 +1000,7 @@ fn human_drop_companion_credit() {
             item: ITEM_DIRT,
             count: 64,
             durability: 0,
+            components: None,
         };
     }
     context.preload_inventory(companion_key, full);
@@ -1054,21 +1066,24 @@ fn human_drop_companion_credit() {
     assert_eq!(outcome.changed[0].revision, 2);
     assert!(outcome.inventory_changed);
     assert_eq!(outcome.drops_created, 0);
-    let credited = *context
+    let credited = context
         .read()
         .inventory(companion_key)
-        .expect("credited inventory");
+        .expect("credited inventory")
+        .clone();
     let mut expected = InventoryRecord::empty();
     expected.slots[0] = ItemStack {
         item: ITEM_CHEST,
         count: 1,
         durability: 0,
+        components: None,
     };
     for slot in 1..=CHEST_SLOTS {
         expected.slots[slot] = ItemStack {
             item: ITEM_STONE,
             count: 64,
             durability: 0,
+            components: None,
         };
     }
     assert_eq!(credited, expected);
@@ -1119,6 +1134,7 @@ fn human_drop_companion_credit() {
             item: ITEM_WOODEN_SWORD,
             count: 1,
             durability: SWORD_DURABILITY - 2,
+            components: None,
         }
     );
     assert_eq!(context.events().len(), 0);
@@ -1216,6 +1232,7 @@ fn missing_item_occupied_protected_refused() {
             item: ITEM_DIRT,
             count: 2,
             durability: 0,
+            components: None,
         },
         |context, session| {
             let actor = ActorKey::Player(session);
@@ -1499,11 +1516,12 @@ fn companion_credits_container_then_wears_newly_selected_tool() {
     context.preload_block(observation(BlockPos::new(0, 65, 0), AIR));
     context.preload_block(observation(BlockPos::new(0, 65, 1), AIR));
     context.preload_block(observation(target, CHEST));
-    let mut contents = [ItemStack::default(); CHEST_SLOTS];
+    let mut contents = std::array::from_fn(|_| ItemStack::default());
     contents[0] = ItemStack {
         item: ITEM_PICKAXE,
         count: 1,
         durability: 10,
+        components: None,
     };
     context.preload_container(ContainerRecord {
         reference: chest_reference(),
@@ -1514,13 +1532,14 @@ fn companion_credits_container_then_wears_newly_selected_tool() {
     let outcome = context.transaction().try_mine(resolved).unwrap();
     assert_eq!(outcome.changed.len(), 1);
     assert_eq!(outcome.drops_created, 0);
-    let after = context.read().inventory(actor).unwrap().slots;
+    let after = context.read().inventory(actor).unwrap().slots.clone();
     assert_eq!(
         after[0],
         ItemStack {
             item: ITEM_CHEST,
             count: 1,
-            durability: 0
+            durability: 0,
+            components: None,
         }
     );
     assert_eq!(
@@ -1528,7 +1547,8 @@ fn companion_credits_container_then_wears_newly_selected_tool() {
         ItemStack {
             item: ITEM_PICKAXE,
             count: 1,
-            durability: 10
+            durability: 10,
+            components: None,
         }
     );
 }
@@ -1669,7 +1689,7 @@ fn companion_bed_clears_pair_with_one_credit_and_one_wear() {
         view.observation(Dimension::OVERWORLD, head).unwrap().block,
         AIR
     );
-    let slots = view.inventory(actor).unwrap().slots;
+    let slots = &view.inventory(actor).unwrap().slots;
     assert_eq!(slots[0].durability, 11);
     assert_eq!(
         slots
@@ -1766,16 +1786,18 @@ fn wrong_tool_chest_contents_are_atomic_without_body() {
         fixture_case(AIR, AIR, CHEST, ItemStack::default(), |context, session| {
             let actor = ActorKey::Player(session);
             let target = BlockPos::new(0, 65, 2);
-            let mut contents = [ItemStack::default(); CHEST_SLOTS];
+            let mut contents = std::array::from_fn(|_| ItemStack::default());
             contents[0] = ItemStack {
                 item: ITEM_DIRT,
                 count: 1,
                 durability: 0,
+                components: None,
             };
             contents[1] = ItemStack {
                 item: ITEM_STONE,
                 count: 1,
                 durability: 0,
+                components: None,
             };
             context.preload_container(ContainerRecord {
                 reference: chest_reference(),
@@ -2160,11 +2182,13 @@ fn loaded_container_mining_removes_nonzero_slot_and_preserves_generation() {
                     item: 6,
                     count: 2,
                     durability: 0,
+                    components: None,
                 },
                 fuel: ItemStack {
                     item: 5,
                     count: 1,
                     durability: 0,
+                    components: None,
                 },
                 ..Default::default()
             };
@@ -2285,6 +2309,7 @@ fn full_drop_slots_allow_exact_same_cell_mining_merge() {
                 },
                 count: if index == 0 { 63 } else { 64 },
                 durability: 0,
+                components: None,
             },
             ..Default::default()
         };
@@ -2459,12 +2484,13 @@ fn place_ray_passes_water_and_ordinary_block_replaces_it() {
                 item: ITEM_DIRT,
                 count: 3,
                 durability: 0,
+                components: None,
             },
             |context, session| {
                 let actor = ActorKey::Player(session);
                 let target = BlockPos::new(0, 65, 1);
                 let hit = BlockPos::new(0, 65, 2);
-                let before_inventory = *context.read().inventory(actor).unwrap();
+                let before_inventory = context.read().inventory(actor).unwrap().clone();
                 let before_hit = context.read().observation(Dimension::OVERWORLD, hit);
                 let resolved = resolve_place(actor, &south_intent(), &context.read())
                     .expect("water replacement resolves");
@@ -2522,6 +2548,7 @@ fn place_ray_passes_open_door_but_destination_refuses() {
             item: ITEM_DIRT,
             count: 3,
             durability: 0,
+            components: None,
         },
         |context, session| {
             let actor = ActorKey::Player(session);
@@ -2563,6 +2590,7 @@ fn placement_invalid_item_precedes_ray_and_destination_refusals() {
             item: ITEM_COAL,
             count: 1,
             durability: 0,
+            components: None,
         },
     ] {
         for scene in 0..5 {
@@ -2645,6 +2673,7 @@ fn placement_forms_refuse_water_with_source_reason_and_no_effects() {
                     item,
                     count: 3,
                     durability: 0,
+                    components: None,
                 },
                 |context, session| {
                     let actor = ActorKey::Player(session);
@@ -2695,6 +2724,7 @@ fn place_ray_stops_at_closed_door() {
             item: ITEM_DIRT,
             count: 3,
             durability: 0,
+            components: None,
         },
         |context, session| {
             let actor = ActorKey::Player(session);
@@ -2743,11 +2773,12 @@ fn compound_inventory_repeated_preimage_refuses_without_effects() {
             item: ITEM_DIRT,
             count: 2,
             durability: 0,
+            components: None,
         },
         |ctx, session| {
             let actor = ActorKey::Player(session);
-            let before_inventory = *ctx.read().inventory(actor).unwrap();
-            let mut after = before_inventory;
+            let before_inventory = ctx.read().inventory(actor).unwrap().clone();
+            let mut after = before_inventory.clone();
             after.slots[0].count = 1;
             let patch = InventoryPatch::try_new(actor, before_inventory, after).unwrap();
             let before = ctx.snapshot_state(super::world_outputs::world());
@@ -2787,17 +2818,22 @@ fn compound_inventory_chain_uses_listed_order() {
                 item: ITEM_DIRT,
                 count: 2,
                 durability: 0,
+                components: None,
             },
             |ctx, session| {
                 let actor = ActorKey::Player(session);
-                let before = *ctx.read().inventory(actor).unwrap();
-                let mut middle = before;
+                let before = ctx.read().inventory(actor).unwrap().clone();
+                let mut middle = before.clone();
                 middle.slots[0].count = 1;
-                let mut after = middle;
+                let mut after = middle.clone();
                 after.slots[0] = ItemStack::default();
                 let mut effects = vec![
-                    RuleEffect::Inventory(InventoryPatch::try_new(actor, before, middle).unwrap()),
-                    RuleEffect::Inventory(InventoryPatch::try_new(actor, middle, after).unwrap()),
+                    RuleEffect::Inventory(
+                        InventoryPatch::try_new(actor, before, middle.clone()).unwrap(),
+                    ),
+                    RuleEffect::Inventory(
+                        InventoryPatch::try_new(actor, middle, after.clone()).unwrap(),
+                    ),
                 ];
                 if reversed {
                     effects.reverse();
@@ -2828,7 +2864,7 @@ fn compound_inventory_distinct_actor_chains_do_not_interfere() {
     let actors = [ActorKey::Player(first), ActorKey::Player(second)];
     let mut ctx = harness_context(&mut state);
     let before = hotbar_inventory(0, ITEM_DIRT, 2, 0);
-    let mut middle = before;
+    let mut middle = before.clone();
     middle.slots[0].count = 1;
     let after = InventoryRecord::empty();
     for session in [first, second] {
@@ -2839,13 +2875,17 @@ fn compound_inventory_distinct_actor_chains_do_not_interfere() {
             0.0,
         )))
         .unwrap();
-        ctx.preload_inventory(ActorKey::Player(session), before);
+        ctx.preload_inventory(ActorKey::Player(session), before.clone());
     }
     ctx.stage(RuleEffect::Compound(vec![
-        RuleEffect::Inventory(InventoryPatch::try_new(actors[0], before, middle).unwrap()),
-        RuleEffect::Inventory(InventoryPatch::try_new(actors[1], before, middle).unwrap()),
-        RuleEffect::Inventory(InventoryPatch::try_new(actors[0], middle, after).unwrap()),
-        RuleEffect::Inventory(InventoryPatch::try_new(actors[1], middle, after).unwrap()),
+        RuleEffect::Inventory(
+            InventoryPatch::try_new(actors[0], before.clone(), middle.clone()).unwrap(),
+        ),
+        RuleEffect::Inventory(InventoryPatch::try_new(actors[1], before, middle.clone()).unwrap()),
+        RuleEffect::Inventory(
+            InventoryPatch::try_new(actors[0], middle.clone(), after.clone()).unwrap(),
+        ),
+        RuleEffect::Inventory(InventoryPatch::try_new(actors[1], middle, after.clone()).unwrap()),
     ]))
     .unwrap();
     for actor in actors {
@@ -2863,11 +2903,12 @@ fn single_inventory_effect_retains_compare_and_swap() {
             item: ITEM_DIRT,
             count: 2,
             durability: 0,
+            components: None,
         },
         |ctx, session| {
             let actor = ActorKey::Player(session);
-            let before = *ctx.read().inventory(actor).unwrap();
-            let mut after = before;
+            let before = ctx.read().inventory(actor).unwrap().clone();
+            let mut after = before.clone();
             after.slots[0].count = 1;
             let patch = InventoryPatch::try_new(actor, before, after).unwrap();
             ctx.stage(RuleEffect::Inventory(patch.clone())).unwrap();
@@ -2972,6 +3013,7 @@ fn crop_side_face_requires_farmland_below_destination() {
                     item,
                     count: 3,
                     durability: 0,
+                    components: None,
                 },
                 |ctx, session| {
                     let below = BlockPos::new(0, 64, 1);
@@ -3007,6 +3049,7 @@ fn sapling_side_face_requires_dirt_or_grass_below_destination() {
                 item: 57,
                 count: 3,
                 durability: 0,
+                components: None,
             },
             |ctx, session| {
                 let below = BlockPos::new(0, 64, 1);
@@ -3041,6 +3084,7 @@ fn plant_missing_support_refuses_without_publication() {
                 item,
                 count: 3,
                 durability: 0,
+                components: None,
             },
             |ctx, session| {
                 assert_support_place(

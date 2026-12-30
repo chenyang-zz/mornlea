@@ -77,7 +77,7 @@ fn eating_ticks(state: &AuthorityState, owner: SessionKey) -> Option<u16> {
 }
 
 fn record(state: &AuthorityState, owner: SessionKey) -> server::contracts::InventoryRecord {
-    state.residents().inventories[&ActorKey::Player(owner)]
+    state.residents().inventories[&ActorKey::Player(owner)].clone()
 }
 
 #[test]
@@ -114,7 +114,7 @@ fn native_bench_open_then_extended_move_observes_widened_grid() {
     let (mut state, owner, other, _) = scene(ContainerKind::Chest);
     stage(&mut state, |context| {
         let actor = ActorKey::Player(owner);
-        let mut inventory = *context.read().inventory(actor).unwrap();
+        let mut inventory = context.read().inventory(actor).unwrap().clone();
         inventory.slots[0] = storage(ITEM_DIRT, 2);
         context.preload_inventory(actor, inventory);
     });
@@ -256,7 +256,7 @@ fn native_close_starts_actual_held_eating_in_same_tick() {
 #[test]
 fn native_workbench_replacement_starts_actual_held_eating_in_same_tick() {
     let (mut state, owner, other) = blocked_eating_scene();
-    let food = record(&state, owner).slots[0];
+    let food = record(&state, owner).slots[0].clone();
     open_bench(&mut state, owner, 3);
     let tick = state.advance_tick(TickBudget::full()).unwrap();
     assert_eq!(eating_ticks(&state, owner), Some(1));
@@ -408,11 +408,12 @@ fn native_hotbar_selection_does_not_change_immediate_equip_basis() {
     let (mut state, owner, other, _) = scene(ContainerKind::Chest);
     stage(&mut state, |context| {
         let actor = ActorKey::Player(owner);
-        let mut inventory = *context.read().inventory(actor).unwrap();
+        let mut inventory = context.read().inventory(actor).unwrap().clone();
         inventory.slots[1] = StorageStack {
             item: 58,
             count: 1,
             durability: 165,
+            components: None,
         };
         context.preload_inventory(actor, inventory);
     });
@@ -1131,7 +1132,7 @@ fn prepared_inventory_outcome(
 ) {
     stage(state, |context| {
         let actor = ActorKey::Player(owner);
-        let mut inventory = *context.read().inventory(actor).unwrap();
+        let mut inventory = context.read().inventory(actor).unwrap().clone();
         edit(&mut inventory);
         context.preload_inventory(actor, inventory);
     });
@@ -1498,7 +1499,7 @@ fn native_live_placement_outcome_success_requested_slot() {
     live_placement_ready(&mut state, 1, |_| {});
     stage(&mut state, |context| {
         let actor = ActorKey::Player(owner);
-        let mut inventory = *context.read().inventory(actor).unwrap();
+        let mut inventory = context.read().inventory(actor).unwrap().clone();
         inventory.slots[1] = storage(ITEM_DIRT, 5);
         inventory.slots[2] = storage(ITEM_STONE, 2);
         context.preload_inventory(actor, inventory);
@@ -1872,6 +1873,7 @@ fn native_tool_outcome_trusted_revision() {
                 item: 30,
                 count: 1,
                 durability: 1,
+                components: None,
             },
             1 => storage(39, 2),
             2 => storage(55, 1),
@@ -1955,6 +1957,7 @@ fn native_tool_outcome_till_top_height() {
             item: 30,
             count: 1,
             durability: 1,
+            components: None,
         },
     );
     live_placement_ready(&mut state, 1, |chunk| {
@@ -2097,6 +2100,7 @@ fn native_held_mining_outcome_capacity_order_repeat() {
             item: 10,
             count: 1,
             durability: 1,
+            components: None,
         },
     );
     live_placement_ready(&mut state, 1, |chunk| {
@@ -2142,11 +2146,11 @@ fn native_held_mining_outcome_capacity_order_repeat() {
     assert_eq!(
         container_drop_quantities(&state)
             .iter()
-            .map(|(id, _, stack)| (*id, *stack))
+            .map(|(id, _, stack)| (*id, stack.clone()))
             .collect::<Vec<_>>(),
         quantities
             .iter()
-            .map(|(id, _, stack)| (*id, *stack))
+            .map(|(id, _, stack)| (*id, stack.clone()))
             .collect::<Vec<_>>()
     );
     assert_eq!(
@@ -2290,6 +2294,7 @@ fn native_held_mining_outcome_trusted_revision() {
             item: 10,
             count: 1,
             durability: 1,
+            components: None,
         },
     );
     live_placement_ready(&mut state, u64::MAX, |chunk| {
@@ -2402,7 +2407,7 @@ fn native_held_mining_outcome_canonical_look() {
         0
     );
     assert!(matches!(
-        view.mining(actor).map(|p| p.state),
+        view.mining(actor).map(|p| p.state.clone()),
         Some(server::contracts::MiningEntry::Cooldown { remaining: 5 })
     ));
     assert_eq!(
@@ -2478,6 +2483,7 @@ fn native_held_mining_outcome_trusted_clear_only_staging() {
             item: 10,
             count: 1,
             durability: 1,
+            components: None,
         },
     );
     live_placement_ready(&mut state, u64::MAX, |chunk| {
@@ -2626,7 +2632,7 @@ fn live_placement_refused(
 fn live_placement_stock(state: &mut AuthorityState, owner: SessionKey, slot: usize, item: u16) {
     stage(state, |context| {
         let actor = ActorKey::Player(owner);
-        let mut inventory = *context.read().inventory(actor).unwrap();
+        let mut inventory = context.read().inventory(actor).unwrap().clone();
         inventory.slots[slot] = storage(item, 2);
         context.preload_inventory(actor, inventory);
     });

@@ -106,6 +106,7 @@ fn inventory_with(item: u16, count: u8, durability: u16) -> InventoryRecord {
         item,
         count,
         durability,
+        components: None,
     };
     inv
 }
@@ -146,7 +147,7 @@ fn snapshot_with_cell(
             .unwrap(),
             look: LookAngles::try_new(0.0, 0.0).unwrap(),
             task_status: SnapshotTaskStatusText::planning(),
-            inventory: [ItemStack::default(); 36],
+            inventory: std::array::from_fn(|_| ItemStack::default()),
         },
         online_players: Vec::new(),
         chunk_revisions: vec![SnapshotChunkRevision {
@@ -164,7 +165,7 @@ fn snapshot_with_cell(
         tick: 1,
         blocks: BTreeMap::from([(target, block)]),
         chunk_revisions: BTreeMap::from([(chunk_pos, 1)]),
-        inventory: [ItemStack::default(); 36],
+        inventory: std::array::from_fn(|_| ItemStack::default()),
         online_players: BTreeMap::new(),
     };
     (frozen, current)
@@ -448,20 +449,23 @@ fn companion_mining_applies_multi_drop_ore_yields_and_capacity_preflight() {
     ctx.stage(RuleEffect::Actor(companion_actor(id, [0.5, 64.0, 0.5])))
         .unwrap();
     let mut almost_full = InventoryRecord::empty();
-    almost_full.slots = [storage::ItemStack {
+    almost_full.slots = std::array::from_fn(|_| storage::ItemStack {
         item: ITEM_STONE,
         count: 64,
         durability: 0,
-    }; 36];
+        components: None,
+    });
     almost_full.slots[0] = storage::ItemStack {
         item: ITEM_STONE_PICKAXE,
         count: 1,
         durability: 131,
+        components: None,
     };
     almost_full.slots[1] = storage::ItemStack {
         item: ITEM_RAW_COPPER,
         count: 63,
         durability: 0,
+        components: None,
     };
     ctx.preload_inventory(actor, almost_full);
     for x in 0..=2 {

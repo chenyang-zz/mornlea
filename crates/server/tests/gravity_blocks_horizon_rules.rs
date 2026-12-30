@@ -102,9 +102,15 @@ fn make_chunk(cells: &[(BlockPos, u16)]) -> Chunk {
     Chunk {
         sections,
         biomes: storage::uniform_biome_sections(0),
-        drops: vec![Default::default(); 32],
-        furnaces: vec![Default::default(); 32],
-        chests: vec![Default::default(); 16],
+        drops: std::iter::repeat_with(|| Default::default())
+            .take(32)
+            .collect(),
+        furnaces: std::iter::repeat_with(|| Default::default())
+            .take(32)
+            .collect(),
+        chests: std::iter::repeat_with(|| Default::default())
+            .take(16)
+            .collect(),
     }
 }
 
@@ -171,7 +177,7 @@ fn spawn_player(
                 respawn_present: false,
                 respawn_position: [0.0; 3],
                 respawn_dimension: 0,
-                armor,
+                armor: armor.clone(),
             }),
         )
         .unwrap(),
@@ -201,6 +207,7 @@ fn spawn_player(
             respawn: None,
             workbench: None,
         },
+        item_cooldowns: Default::default(),
     }))
     .unwrap();
     let mut inv = InventoryRecord::empty();
@@ -211,6 +218,7 @@ fn spawn_player(
             item: held_item,
             count,
             durability: domain::durability_max(held_item).unwrap_or(0),
+            components: None,
         };
     }
     ctx.preload_inventory(actor, inv);
@@ -283,6 +291,7 @@ fn spawn_hostile(ctx: &mut TickContext<'_>, raw_id: u64, pos: [f32; 3]) -> Actor
         path: None,
         drag: None,
         aux: ActorAux::Hostile(HostileAux::fresh()),
+        item_cooldowns: Default::default(),
     }))
     .unwrap();
     key
@@ -347,6 +356,7 @@ fn spawn_cow(ctx: &mut TickContext<'_>, raw_id: u64, pos: [f32; 3]) -> ActorKey 
         path: None,
         drag: None,
         aux: ActorAux::Passive(PassiveAux::fresh()),
+        item_cooldowns: Default::default(),
     }))
     .unwrap();
     key
@@ -480,7 +490,7 @@ fn sand_red_sand_gravel_delay_wire_lifecycle_and_landing_surfaces() {
             look,
             item,
             4,
-            [ItemStack::default(); 4],
+            std::array::from_fn(|_| ItemStack::default()),
         );
 
         submit_and_tick(
@@ -564,7 +574,7 @@ fn sand_red_sand_gravel_delay_wire_lifecycle_and_landing_surfaces() {
             LookAngles::try_new(0.0, 0.0).unwrap(),
             0,
             0,
-            [ItemStack::default(); 4],
+            std::array::from_fn(|_| ItemStack::default()),
         );
         stage_falling_block(
             &mut state,
@@ -615,7 +625,7 @@ fn sand_red_sand_gravel_delay_wire_lifecycle_and_landing_surfaces() {
             LookAngles::try_new(0.0, 0.0).unwrap(),
             0,
             0,
-            [ItemStack::default(); 4],
+            std::array::from_fn(|_| ItemStack::default()),
         );
         stage_falling_block(
             &mut state,
@@ -665,7 +675,7 @@ fn stacked_three_sand_column_cascades_and_lands_without_loss() {
         LookAngles::try_new(0.0, 0.0).unwrap(),
         0,
         0,
-        [ItemStack::default(); 4],
+        std::array::from_fn(|_| ItemStack::default()),
     );
 
     set_block_and_schedule(&mut state, BlockPos::new(5, 64, 5), AIR);
@@ -710,7 +720,7 @@ fn concrete_powder_solidifies_on_placement_neighbor_water_and_floating_water_fal
         look,
         ITEM_WHITE_CONCRETE_POWDER,
         4,
-        [ItemStack::default(); 4],
+        std::array::from_fn(|_| ItemStack::default()),
     );
     submit_and_tick(
         &mut state,
@@ -735,7 +745,7 @@ fn concrete_powder_solidifies_on_placement_neighbor_water_and_floating_water_fal
         look,
         0,
         0,
-        [ItemStack::default(); 4],
+        std::array::from_fn(|_| ItemStack::default()),
     );
     {
         let mut ctx = TickContext::restage(&mut state2, TickBudget::full());
@@ -768,7 +778,7 @@ fn concrete_powder_solidifies_on_placement_neighbor_water_and_floating_water_fal
         LookAngles::try_new(0.0, 0.0).unwrap(),
         0,
         0,
-        [ItemStack::default(); 4],
+        std::array::from_fn(|_| ItemStack::default()),
     );
     stage_falling_block(
         &mut state3,
@@ -825,7 +835,7 @@ fn concrete_powder_solidifies_on_placement_neighbor_water_and_floating_water_fal
         LookAngles::try_new(0.0, 0.0).unwrap(),
         0,
         0,
-        [ItemStack::default(); 4],
+        std::array::from_fn(|_| ItemStack::default()),
     );
     stage_falling_block(
         &mut state4,
@@ -894,7 +904,7 @@ fn anvil_placement_facing_damage_helmet_reduction_sleep_wake_and_wear_progressio
             look,
             ITEM_ANVIL,
             1,
-            [ItemStack::default(); 4],
+            std::array::from_fn(|_| ItemStack::default()),
         );
         let resolved = resolve_place(
             actor,
@@ -924,7 +934,7 @@ fn anvil_placement_facing_damage_helmet_reduction_sleep_wake_and_wear_progressio
         LookAngles::try_new(0.0, 0.0).unwrap(),
         0,
         0,
-        [ItemStack::default(); 4],
+        std::array::from_fn(|_| ItemStack::default()),
     );
     let awake_session = state
         .admit(login(9, "Watcher"), TransportKind::Memory)
@@ -940,7 +950,7 @@ fn anvil_placement_facing_damage_helmet_reduction_sleep_wake_and_wear_progressio
             LookAngles::try_new(0.0, 0.0).unwrap(),
             0,
             0,
-            [ItemStack::default(); 4],
+            std::array::from_fn(|_| ItemStack::default()),
         );
         hostile_key = spawn_hostile(&mut ctx, 11, [8.5, 61.0, 5.5]);
         cow_key = spawn_cow(&mut ctx, 22, [5.5, 61.0, 8.5]);
@@ -1020,6 +1030,7 @@ fn anvil_placement_facing_damage_helmet_reduction_sleep_wake_and_wear_progressio
             item: ITEM_IRON_HELMET,
             count: 1,
             durability: 165,
+            components: None,
         },
         ItemStack::default(),
         ItemStack::default(),
@@ -1066,7 +1077,8 @@ fn anvil_placement_facing_damage_helmet_reduction_sleep_wake_and_wear_progressio
         .unwrap()
         .inventory(ActorKey::Player(session_h))
         .unwrap()
-        .armor[0];
+        .armor[0]
+        .clone();
     assert_eq!(worn_helmet.item, ITEM_IRON_HELMET);
     assert!(worn_helmet.durability < 165);
 
@@ -1105,7 +1117,7 @@ fn anvil_placement_facing_damage_helmet_reduction_sleep_wake_and_wear_progressio
             LookAngles::try_new(0.0, 0.0).unwrap(),
             0,
             0,
-            [ItemStack::default(); 4],
+            std::array::from_fn(|_| ItemStack::default()),
         );
         stage_falling_block(
             &mut s,
@@ -1159,7 +1171,7 @@ fn anvil_placement_facing_damage_helmet_reduction_sleep_wake_and_wear_progressio
             LookAngles::try_new(0.0, 0.0).unwrap(),
             0,
             0,
-            [ItemStack::default(); 4],
+            std::array::from_fn(|_| ItemStack::default()),
         );
         stage_falling_block(
             &mut s,
@@ -1200,7 +1212,7 @@ fn dragon_egg_uses_five_tick_delay_lands_on_stone_and_breaks_on_torch_or_slab() 
         look,
         ITEM_DRAGON_EGG,
         2,
-        [ItemStack::default(); 4],
+        std::array::from_fn(|_| ItemStack::default()),
     );
 
     submit_and_tick(
@@ -1266,7 +1278,7 @@ fn dragon_egg_uses_five_tick_delay_lands_on_stone_and_breaks_on_torch_or_slab() 
             LookAngles::try_new(0.0, 0.0).unwrap(),
             0,
             0,
-            [ItemStack::default(); 4],
+            std::array::from_fn(|_| ItemStack::default()),
         );
         stage_falling_block(
             &mut s,
@@ -1328,7 +1340,7 @@ fn pointed_dripstone_placement_thickness_stalagmite_break_and_stalactite_fall_da
             LookAngles::try_new(0.0, 0.0).unwrap(),
             ITEM_POINTED_DRIPSTONE,
             8,
-            [ItemStack::default(); 4],
+            std::array::from_fn(|_| ItemStack::default()),
         );
         for target_y in [67.0_f32, 66.3125, 65.3125, 64.3125] {
             let look = look_at(near_eye, [5.5, target_y, 5.5]);
@@ -1412,11 +1424,12 @@ fn pointed_dripstone_placement_thickness_stalagmite_break_and_stalactite_fall_da
                 vec![BlockWrite::try_new(obs, wet_tip).unwrap()],
             )
             .unwrap();
-        let mut inv = *ctx.read().inventory(actor).unwrap();
+        let mut inv = ctx.read().inventory(actor).unwrap().clone();
         inv.slots[0] = ItemStack {
             item: ITEM_IRON_PICKAXE,
             count: 1,
             durability: 250,
+            components: None,
         };
         ctx.preload_inventory(actor, inv);
         let mine_look = look_at(near_eye, [5.5, 61.3, 3.5]);
@@ -1453,7 +1466,7 @@ fn pointed_dripstone_placement_thickness_stalagmite_break_and_stalactite_fall_da
             LookAngles::try_new(0.0, 0.0).unwrap(),
             0,
             0,
-            [ItemStack::default(); 4],
+            std::array::from_fn(|_| ItemStack::default()),
         );
         set_block_and_schedule(&mut state, BlockPos::new(5, 60, 5), AIR);
         step_tick(&mut state, session);
@@ -1493,7 +1506,7 @@ fn pointed_dripstone_placement_thickness_stalagmite_break_and_stalactite_fall_da
             LookAngles::try_new(0.0, 0.0).unwrap(),
             0,
             0,
-            [ItemStack::default(); 4],
+            std::array::from_fn(|_| ItemStack::default()),
         );
         set_block_and_schedule(&mut state, BlockPos::new(5, 67, 5), AIR);
 
@@ -1596,7 +1609,7 @@ fn pointed_dripstone_placement_thickness_stalagmite_break_and_stalactite_fall_da
             LookAngles::try_new(0.0, 0.0).unwrap(),
             0,
             0,
-            [ItemStack::default(); 4],
+            std::array::from_fn(|_| ItemStack::default()),
         );
         set_block_and_schedule(&mut state, BlockPos::new(5, 72, 5), AIR);
         step_tick(&mut state, session);
@@ -1647,7 +1660,7 @@ fn pointed_dripstone_placement_thickness_stalagmite_break_and_stalactite_fall_da
             LookAngles::try_new(0.0, 0.0).unwrap(),
             ITEM_POINTED_DRIPSTONE,
             4,
-            [ItemStack::default(); 4],
+            std::array::from_fn(|_| ItemStack::default()),
         );
         let eye = [5.5, 62.62, 3.5];
         let float_look = look_at(eye, [5.5, 64.5, 6.0]);
@@ -1685,7 +1698,7 @@ fn falling_anvil_through_water_deals_zero_damage_and_void_drop_despawns() {
         LookAngles::try_new(0.0, 0.0).unwrap(),
         0,
         0,
-        [ItemStack::default(); 4],
+        std::array::from_fn(|_| ItemStack::default()),
     );
     stage_falling_block(
         &mut state,
@@ -1719,7 +1732,7 @@ fn falling_anvil_through_water_deals_zero_damage_and_void_drop_despawns() {
         LookAngles::try_new(0.0, 0.0).unwrap(),
         0,
         0,
-        [ItemStack::default(); 4],
+        std::array::from_fn(|_| ItemStack::default()),
     );
     stage_falling_block(
         &mut vstate,
@@ -1840,6 +1853,7 @@ fn fill_chunk_drop_slots(state: &mut AuthorityState, count: usize) {
                 item: ITEM_IRON_PICKAXE,
                 count: 1,
                 durability: 250,
+                components: None,
             };
             count
         ],
@@ -1882,7 +1896,7 @@ fn broken_falling_block_and_stalagmite_defer_when_chunk_drops_are_full_then_reso
         LookAngles::try_new(0.0, 0.0).unwrap(),
         0,
         0,
-        [ItemStack::default(); 4],
+        std::array::from_fn(|_| ItemStack::default()),
     );
     fill_chunk_drop_slots(&mut state, 32);
     assert_eq!(state.settled_read().unwrap().drops(chunk_key()).len(), 32);
@@ -1995,7 +2009,7 @@ fn broken_falling_block_and_stalagmite_defer_when_chunk_drops_are_full_then_reso
         LookAngles::try_new(0.0, 0.0).unwrap(),
         0,
         0,
-        [ItemStack::default(); 4],
+        std::array::from_fn(|_| ItemStack::default()),
     );
     fill_chunk_drop_slots(&mut astate, 32);
     stage_falling_block(
@@ -2125,7 +2139,7 @@ fn full_falling_entity_pool_defers_gravity_blocks_and_remaining_stalactite_until
         LookAngles::try_new(0.0, 0.0).unwrap(),
         0,
         0,
-        [ItemStack::default(); 4],
+        std::array::from_fn(|_| ItemStack::default()),
     );
 
     for idx in 1..=(MAX_RESIDENT_FALLING_BLOCKS as u64) {
@@ -2261,7 +2275,7 @@ fn full_falling_entity_pool_defers_gravity_blocks_and_remaining_stalactite_until
         LookAngles::try_new(0.0, 0.0).unwrap(),
         0,
         0,
-        [ItemStack::default(); 4],
+        std::array::from_fn(|_| ItemStack::default()),
     );
     for idx in 1..=(MAX_RESIDENT_FALLING_BLOCKS as u64 - 1) {
         stage_falling_block(

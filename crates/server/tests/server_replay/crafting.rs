@@ -518,6 +518,7 @@ fn stack(item: u16, count: u8) -> ItemStack {
         item,
         count,
         durability: 0,
+        components: None,
     }
 }
 
@@ -526,6 +527,7 @@ fn durable(item: u16, count: u8, durability: u16) -> ItemStack {
         item,
         count,
         durability,
+        components: None,
     }
 }
 
@@ -571,7 +573,7 @@ fn player_body(position: [f32; 3]) -> PlayerSave {
         respawn_present: false,
         respawn_position: [0.0, 0.0, 0.0],
         respawn_dimension: 0,
-        armor: [ItemStack::default(); 4],
+        armor: std::array::from_fn(|_| ItemStack::default()),
     }
 }
 
@@ -689,12 +691,12 @@ fn inventory_of(context: &TickContext<'_>, actor: ActorKey) -> InventoryRecord {
     context
         .read()
         .inventory(actor)
-        .copied()
+        .cloned()
         .expect("inventory staged")
 }
 
 fn placed_grid(width: u8, height: u8, cells: &[u16; 9], size: u8, count: u8) -> [ItemStack; 9] {
-    let mut grid = [ItemStack::default(); 9];
+    let mut grid = std::array::from_fn(|_| ItemStack::default());
     for y in 0..height {
         for x in 0..width {
             let item = cells[usize::from(y) * 3 + usize::from(x)];
@@ -753,7 +755,7 @@ fn with_take(
     inventory.crafting_size = size;
     inventory.crafting = crafting;
     for (index, held) in slots {
-        inventory.slots[*index] = *held;
+        inventory.slots[*index] = held.clone();
     }
     let actor = scene(&mut context, session, inventory, ActorLifecycle::Active);
     let target = if size == CraftingSize::Workbench {
@@ -784,7 +786,7 @@ fn all_25_recipes_and_mirror() {
             recipe.output_count,
             recipe.output_durability,
         );
-        with_take(&[], grid, size, |result, after| {
+        with_take(&[], grid.clone(), size, |result, after| {
             let report =
                 result.unwrap_or_else(|error| panic!("{} take refused: {error:?}", recipe.name));
             assert_eq!(report.examined, 1);
@@ -806,7 +808,7 @@ fn all_25_recipes_and_mirror() {
         let mirrored_grid = placed_grid(width, height, &cells, stride, 1);
         let name = recipe.name;
         let mirror_ok = identical || recipe.mirror;
-        with_take(&[], mirrored_grid, size, |result, after| {
+        with_take(&[], mirrored_grid.clone(), size, |result, after| {
             if mirror_ok {
                 let _ = result
                     .unwrap_or_else(|error| panic!("{name} mirrored variant refused: {error:?}"));
@@ -828,7 +830,7 @@ fn all_25_recipes_and_mirror() {
         let (stride, size) = grid_size_for(width, height);
         let grid = placed_grid(width, height, &cells, stride, 1);
         let name = recipe.name;
-        with_take(&[], grid, size, |result, after| {
+        with_take(&[], grid.clone(), size, |result, after| {
             if symmetric {
                 let _ = result.unwrap_or_else(|error| {
                     panic!("{name} rotated symmetric shape refused: {error:?}")
@@ -903,7 +905,7 @@ fn all_25_recipes_and_mirror() {
         "extra quick-move on empty result is a no-op"
     );
 
-    let mut corner = [ItemStack::default(); 9];
+    let mut corner = std::array::from_fn(|_| ItemStack::default());
     corner[4] = stack(ITEM_STONE, 1);
     corner[5] = stack(ITEM_STONE, 1);
     corner[7] = stack(ITEM_STONE, 1);
@@ -913,7 +915,7 @@ fn all_25_recipes_and_mirror() {
         assert_eq!(after.slots[8], stack(ITEM_STONE_BRICK, 4));
     });
 
-    let mut widened = [ItemStack::default(); 9];
+    let mut widened = std::array::from_fn(|_| ItemStack::default());
     widened[0] = stack(ITEM_STONE, 1);
     widened[1] = stack(ITEM_STONE, 1);
     widened[2] = stack(ITEM_STONE, 1);
@@ -925,7 +927,7 @@ fn all_25_recipes_and_mirror() {
 
     let pickaxe = durable(ITEM_STONE_PICKAXE, 1, 131);
     let mut grid = placed_grid(2, 2, &FROZEN_RECIPES[0].cells, 2, 1);
-    grid[2] = pickaxe;
+    grid[2] = pickaxe.clone();
     with_take(&[], grid, CraftingSize::Personal, |result, after| {
         assert!(result.is_ok(), "durability item must not settle");
         assert_eq!(after.crafting[2], pickaxe, "tool untouched");
@@ -1028,9 +1030,15 @@ fn ready_chunk(key: ChunkKey, cells: &[(BlockPos, u16)]) -> ReadyChunk {
             24
         ],
         biomes: storage::uniform_biome_sections(0),
-        drops: vec![Default::default(); 32],
-        furnaces: vec![Default::default(); 32],
-        chests: vec![Default::default(); 16],
+        drops: std::iter::repeat_with(|| Default::default())
+            .take(32)
+            .collect(),
+        furnaces: std::iter::repeat_with(|| Default::default())
+            .take(32)
+            .collect(),
+        chests: std::iter::repeat_with(|| Default::default())
+            .take(16)
+            .collect(),
     };
     for (pos, block) in cells {
         let index = chunk_block_index(*pos) as usize;
@@ -1567,9 +1575,15 @@ fn chest_open_preserves_bench() {
             24
         ],
         biomes: storage::uniform_biome_sections(0),
-        drops: vec![Default::default(); 32],
-        furnaces: vec![Default::default(); 32],
-        chests: vec![Default::default(); 16],
+        drops: std::iter::repeat_with(|| Default::default())
+            .take(32)
+            .collect(),
+        furnaces: std::iter::repeat_with(|| Default::default())
+            .take(32)
+            .collect(),
+        chests: std::iter::repeat_with(|| Default::default())
+            .take(16)
+            .collect(),
     };
     let chest_index = chunk_block_index(chest_pos) as usize;
     chest.sections[chest_index / 4096] = ContainerSnapshot {
@@ -1584,7 +1598,7 @@ fn chest_open_preserves_bench() {
         active: true,
         generation: 1,
         block_index: chest_index as u32,
-        items: [ItemStack::default(); 27],
+        items: std::array::from_fn(|_| ItemStack::default()),
     };
     context.preload_ready_chunk(
         ReadyChunk::try_new(

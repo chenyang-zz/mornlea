@@ -49,7 +49,12 @@ fn no_grid_or_inventory(
 fn native_sneaking_bench_open_preserves_personal_grid_and_release_allows_open() {
     let (mut state, owner, other, _) = command_lifecycle::scene(ContainerKind::Chest);
     let actor = ActorKey::Player(owner);
-    let before = *state.settled_read().unwrap().inventory(actor).unwrap();
+    let before = state
+        .settled_read()
+        .unwrap()
+        .inventory(actor)
+        .unwrap()
+        .clone();
     submit(&mut state, owner, 1, held_sneaking(true));
     submit(&mut state, owner, 2, bench_open());
     let tick = state.advance_tick(TickBudget::full()).unwrap();
@@ -85,7 +90,12 @@ fn native_sneaking_bench_open_preserves_existing_chest_lease() {
     submit(&mut state, owner, 1, Command::OpenContainer(look(0.0, 0.0)));
     state.advance_tick(TickBudget::full()).unwrap();
     let actor = ActorKey::Player(owner);
-    let before = *state.settled_read().unwrap().inventory(actor).unwrap();
+    let before = state
+        .settled_read()
+        .unwrap()
+        .inventory(actor)
+        .unwrap()
+        .clone();
     submit(&mut state, owner, 2, held_sneaking(true));
     submit(&mut state, owner, 3, bench_open());
     let tick = state.advance_tick(TickBudget::full()).unwrap();
@@ -117,7 +127,12 @@ fn native_sneaking_bench_reopen_preserves_anchor_without_grid_intent() {
     submit(&mut state, owner, 1, bench_open());
     state.advance_tick(TickBudget::full()).unwrap();
     let actor = ActorKey::Player(owner);
-    let before = *state.settled_read().unwrap().inventory(actor).unwrap();
+    let before = state
+        .settled_read()
+        .unwrap()
+        .inventory(actor)
+        .unwrap()
+        .clone();
     let before_anchor = anchor(&state, owner);
     submit(&mut state, owner, 2, held_sneaking(true));
     submit(&mut state, owner, 3, bench_open());

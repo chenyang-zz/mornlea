@@ -117,9 +117,15 @@ fn make_chunk(cells: &[(BlockPos, u16)]) -> Chunk {
     Chunk {
         sections,
         biomes: storage::uniform_biome_sections(0),
-        drops: vec![Default::default(); 32],
-        furnaces: vec![Default::default(); 32],
-        chests: vec![Default::default(); 16],
+        drops: std::iter::repeat_with(|| Default::default())
+            .take(32)
+            .collect(),
+        furnaces: std::iter::repeat_with(|| Default::default())
+            .take(32)
+            .collect(),
+        chests: std::iter::repeat_with(|| Default::default())
+            .take(16)
+            .collect(),
     }
 }
 
@@ -186,7 +192,7 @@ fn player_actor(session: SessionKey, position: [f32; 3], yaw: f32, pitch: f32) -
             respawn_present: false,
             respawn_position: [0.0; 3],
             respawn_dimension: 0,
-            armor: [ItemStack::default(); 4],
+            armor: std::array::from_fn(|_| ItemStack::default()),
         }),
     )
     .unwrap()
@@ -230,6 +236,7 @@ fn placement_preflight_aligns_door_bed_and_torch_sturdiness() {
             item: ITEM_DOOR,
             count: 2,
             durability: 0,
+            components: None,
         };
         ctx.preload_inventory(actor, inv);
         for (pos, block) in [
@@ -302,6 +309,7 @@ fn placement_preflight_aligns_door_bed_and_torch_sturdiness() {
             item: ITEM_BED,
             count: 1,
             durability: 0,
+            components: None,
         };
         ctx.preload_inventory(actor, inv);
         for (pos, block) in [

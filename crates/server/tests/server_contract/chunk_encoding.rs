@@ -41,9 +41,15 @@ fn authority() -> AuthorityState {
                     24
                 ],
                 biomes: storage::uniform_biome_sections(0),
-                drops: vec![Default::default(); 32],
-                furnaces: vec![Default::default(); 32],
-                chests: vec![Default::default(); 16],
+                drops: std::iter::repeat_with(|| Default::default())
+                    .take(32)
+                    .collect(),
+                furnaces: std::iter::repeat_with(|| Default::default())
+                    .take(32)
+                    .collect(),
+                chests: std::iter::repeat_with(|| Default::default())
+                    .take(16)
+                    .collect(),
             },
             revision: 5,
             persisted_revision: 5,

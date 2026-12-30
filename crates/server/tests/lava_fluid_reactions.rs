@@ -102,9 +102,15 @@ fn make_chunk(cells: &[(BlockPos, u16)]) -> Chunk {
     Chunk {
         sections,
         biomes: storage::uniform_biome_sections(0),
-        drops: vec![Default::default(); 32],
-        furnaces: vec![Default::default(); 32],
-        chests: vec![Default::default(); 16],
+        drops: std::iter::repeat_with(|| Default::default())
+            .take(32)
+            .collect(),
+        furnaces: std::iter::repeat_with(|| Default::default())
+            .take(32)
+            .collect(),
+        chests: std::iter::repeat_with(|| Default::default())
+            .take(16)
+            .collect(),
     }
 }
 
@@ -191,7 +197,7 @@ fn player_actor(
             respawn_present: false,
             respawn_position: [0.0; 3],
             respawn_dimension: 0,
-            armor: [ItemStack::default(); 4],
+            armor: std::array::from_fn(|_| ItemStack::default()),
         }),
     )
     .unwrap()
@@ -428,6 +434,7 @@ fn lava_bucket_scoops_source_pours_source_and_rejects_flowing_lava() {
         item: ITEM_EMPTY_BUCKET,
         count: 1,
         durability: 0,
+        components: None,
     };
     ctx.preload_inventory(actor, inv);
 
@@ -473,6 +480,7 @@ fn lava_bucket_scoops_source_pours_source_and_rejects_flowing_lava() {
             item: ITEM_EMPTY_BUCKET,
             count: 1,
             durability: 0,
+            components: None,
         };
         ctx.preload_inventory(wire_actor, inv);
         let residents = ctx.resident_snapshot();
@@ -564,6 +572,7 @@ fn water_lava_reactions_cover_stone_obsidian_cobblestone_and_bucket_pour() {
             item: ITEM_LAVA_BUCKET,
             count: 1,
             durability: 0,
+            components: None,
         };
         ctx.preload_inventory(actor, inv);
         let residents = ctx.resident_snapshot();
@@ -933,7 +942,7 @@ fn give_commands_basalt_axis_placement_and_new_block_mining_drops() {
             .unwrap();
     }
     state.advance_tick_full().unwrap();
-    let inv = state.residents().inventories[&actor];
+    let inv = &state.residents().inventories[&actor];
     assert_eq!(inv.slots[0].item, ITEM_LAVA_BUCKET);
     assert_eq!(inv.slots[1].item, ITEM_OBSIDIAN);
     assert_eq!(inv.slots[2].item, ITEM_BASALT);
@@ -980,6 +989,7 @@ fn give_commands_basalt_axis_placement_and_new_block_mining_drops() {
             item: ITEM_BASALT,
             count: 4,
             durability: 0,
+            components: None,
         };
         ctx.preload_inventory(p_actor, p_inv);
         let intent = PlacementIntent::try_new(look, 0).unwrap();
@@ -1016,6 +1026,7 @@ fn give_commands_basalt_axis_placement_and_new_block_mining_drops() {
             item,
             count: 1,
             durability: 0,
+            components: None,
         };
         ctx.preload_inventory(p_actor, p_inv);
         let intent = PlacementIntent::try_new(look_east, 0).unwrap();
@@ -1060,6 +1071,7 @@ fn give_commands_basalt_axis_placement_and_new_block_mining_drops() {
                 item: tool,
                 count: 1,
                 durability: domain::durability_max(tool).unwrap_or(0),
+                components: None,
             };
         }
         ctx.preload_inventory(m_actor, m_inv);
@@ -1166,6 +1178,7 @@ fn bucket_solidification_runs_before_support_sweep_for_fences_and_cactus() {
             item: ITEM_LAVA_BUCKET,
             count: 1,
             durability: 0,
+            components: None,
         };
         ctx.preload_inventory(actor, inv);
         let residents = ctx.resident_snapshot();
@@ -1299,6 +1312,7 @@ fn lava_bucket_never_waterlogs_dry_containers_and_places_or_rejects_adjacent() {
                 item: ITEM_LAVA_BUCKET,
                 count: 1,
                 durability: 0,
+                components: None,
             };
             ctx.preload_inventory(actor, inv);
             let residents = ctx.resident_snapshot();
@@ -1345,6 +1359,7 @@ fn lava_bucket_never_waterlogs_dry_containers_and_places_or_rejects_adjacent() {
                 item: ITEM_LAVA_BUCKET,
                 count: 1,
                 durability: 0,
+                components: None,
             };
             ctx.preload_inventory(actor, inv);
             let residents = ctx.resident_snapshot();

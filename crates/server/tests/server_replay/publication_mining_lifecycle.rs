@@ -28,7 +28,7 @@ fn native_open_interrupts_mining(kind: ContainerKind) {
             .settled_read()
             .unwrap()
             .mining(actor)
-            .copied()
+            .cloned()
             .unwrap();
         let server::contracts::MiningEntry::Active {
             target: current,
@@ -40,7 +40,12 @@ fn native_open_interrupts_mining(kind: ContainerKind) {
         };
         assert_eq!((ticks, current), (elapsed, target));
     }
-    let inventory = *state.settled_read().unwrap().inventory(actor).unwrap();
+    let inventory = state
+        .settled_read()
+        .unwrap()
+        .inventory(actor)
+        .unwrap()
+        .clone();
     let drops = state
         .settled_read()
         .unwrap()

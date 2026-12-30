@@ -110,7 +110,7 @@ fn stored_with(
         respawn_present: false,
         respawn_position: [0.0; 3],
         respawn_dimension: 0,
-        armor: [StorageStack::default(); 4],
+        armor: std::array::from_fn(|_| StorageStack::default()),
     };
     customize(&mut player);
     player
@@ -211,7 +211,9 @@ fn air_chunk() -> Chunk {
             24
         ],
         biomes: storage::uniform_biome_sections(0),
-        drops: vec![Default::default(); 32],
+        drops: std::iter::repeat_with(|| Default::default())
+            .take(32)
+            .collect(),
         furnaces: vec![FurnaceSlot::default(); 32],
         chests: vec![ChestSlot::default(); 16],
     }
@@ -385,6 +387,7 @@ fn companion_chat_runtime(id: CompanionId) -> ActorRuntime {
             mining_target: None,
             completed_mine: None,
         },
+        item_cooldowns: Default::default(),
     }
 }
 
@@ -622,6 +625,7 @@ fn passive_runtime(id: PassiveId) -> ActorRuntime {
         bow: None,
         path: None,
         aux: ActorAux::Passive(server::contracts::PassiveAux::restored()),
+        item_cooldowns: Default::default(),
     }
 }
 
@@ -633,6 +637,7 @@ fn drop_record(slot: u8, age: u32, position: [f32; 3]) -> DropRecord {
             item: ITEM_COAL,
             count: 2,
             durability: 0,
+            components: None,
         },
         pickup_delay: 5,
         age,
@@ -648,11 +653,12 @@ fn storage(item: u16, count: u8) -> StorageStack {
         item,
         count,
         durability: 0,
+        components: None,
     }
 }
 
 fn storage_array<const N: usize>(filled: &[(usize, u16, u8)]) -> [StorageStack; N] {
-    let mut slots = [StorageStack::default(); N];
+    let mut slots = std::array::from_fn(|_| StorageStack::default());
     for (index, item, count) in filled {
         slots[*index] = storage(*item, *count);
     }
@@ -3191,7 +3197,7 @@ fn projection_record_states_inventory_chest_container_crafting_furnace() {
         let chest_ref = chest_in_chunk(
             &mut front,
             BlockPos::new(0, 66, -1),
-            [StorageStack::default(); 27],
+            std::array::from_fn(|_| StorageStack::default()),
         );
         context.preload_ready_chunk(ReadyChunk::try_new(chunk_key(0, -1), 1, 1, front).unwrap());
         let _chest_ref = chest_ref;
@@ -4227,7 +4233,7 @@ fn projection_inventory_dirty_select_carry_budget_publishes_once() {
     .unwrap();
     assert_eq!(
         projection_inventory_states(&events_for(&carried_tick, owner)),
-        vec![Event::InventoryState(selected_two)],
+        vec![Event::InventoryState(selected_two.clone())],
         "the one executed select publishes exactly one complete owner state"
     );
 
@@ -4238,7 +4244,7 @@ fn projection_inventory_dirty_select_carry_budget_publishes_once() {
     assert_eq!(settled_tick.counters.carried, 0);
     assert_eq!(
         projection_inventory_states(&events_for(&settled_tick, owner)),
-        vec![Event::InventoryState(selected_two)],
+        vec![Event::InventoryState(selected_two.clone())],
         "the carried round trip republishes the unchanged complete state once"
     );
 
@@ -4265,9 +4271,10 @@ fn projection_inventory_dirty_equip_armor_equal_swap_publishes_once() {
                 item: PROJECTION_IRON_HELMET,
                 count: 1,
                 durability: 165,
+                components: None,
             };
-            player.inventory.hotbar.slots[0] = helmet;
-            player.armor[0] = helmet;
+            player.inventory.hotbar.slots[0] = helmet.clone();
+            player.armor[0] = helmet.clone();
         },
     );
     let other = login(&mut state, 2, "Ben", [4.5, 65.0, 4.5], 0.0, 0.0);
@@ -4281,7 +4288,7 @@ fn projection_inventory_dirty_equip_armor_equal_swap_publishes_once() {
         .residents()
         .inventories
         .get(&ActorKey::Player(owner))
-        .copied()
+        .cloned()
         .unwrap();
 
     submit(&mut state, owner, 1, Command::EquipArmor);
@@ -4291,7 +4298,7 @@ fn projection_inventory_dirty_equip_armor_equal_swap_publishes_once() {
             .residents()
             .inventories
             .get(&ActorKey::Player(owner))
-            .copied()
+            .cloned()
             .unwrap(),
         before,
         "the equal swap leaves the full committed record unchanged"
@@ -4392,7 +4399,7 @@ fn projection_crafting_dirty_pack_round_trip_publishes_once() {
         .residents()
         .inventories
         .get(&ActorKey::Player(owner))
-        .copied()
+        .cloned()
         .unwrap();
     assert_eq!(before.slots[0], storage(ITEM_DIRT, 5));
     assert_eq!(before.crafting[0], StorageStack::default());
@@ -4433,7 +4440,7 @@ fn projection_crafting_dirty_pack_round_trip_publishes_once() {
             .residents()
             .inventories
             .get(&ActorKey::Player(owner))
-            .copied()
+            .cloned()
             .unwrap(),
         before,
         "the pack round trip leaves the full committed record unchanged"
@@ -4490,7 +4497,7 @@ fn projection_crafting_dirty_grid_round_trip_publishes_once() {
         .residents()
         .inventories
         .get(&ActorKey::Player(owner))
-        .copied()
+        .cloned()
         .unwrap();
     assert_eq!(before.crafting[0], storage(ITEM_DIRT, 5));
     assert_eq!(before.slots[0], StorageStack::default());
@@ -4531,7 +4538,7 @@ fn projection_crafting_dirty_grid_round_trip_publishes_once() {
             .residents()
             .inventories
             .get(&ActorKey::Player(owner))
-            .copied()
+            .cloned()
             .unwrap(),
         before,
         "the grid round trip leaves the full committed record unchanged"
@@ -4564,7 +4571,7 @@ fn projection_crafting_dirty_refused_commands_publish_nothing() {
         .residents()
         .inventories
         .get(&ActorKey::Player(owner))
-        .copied()
+        .cloned()
         .unwrap();
 
     submit(
@@ -4611,7 +4618,7 @@ fn projection_crafting_dirty_refused_commands_publish_nothing() {
             .residents()
             .inventories
             .get(&ActorKey::Player(owner))
-            .copied()
+            .cloned()
             .unwrap(),
         before,
         "the refused commands leave the full committed record unchanged"
@@ -4669,7 +4676,7 @@ fn projection_container_dirty_fixture(
         .residents()
         .inventories
         .get(&ActorKey::Player(owner))
-        .copied()
+        .cloned()
         .unwrap();
     (state, owner, other, reference, baseline, record)
 }
@@ -4729,7 +4736,7 @@ fn projection_container_dirty_chest_panel_drop_publishes_once() {
             .residents()
             .inventories
             .get(&ActorKey::Player(owner))
-            .copied()
+            .cloned()
             .unwrap(),
         joined,
         "the panel drop leaves the committed owner record equal to the join snapshot"
@@ -4818,7 +4825,7 @@ fn projection_container_dirty_furnace_panel_drop_publishes_once() {
             .residents()
             .inventories
             .get(&ActorKey::Player(owner))
-            .copied()
+            .cloned()
             .unwrap(),
         joined,
         "the panel drop leaves the committed owner record equal to the join snapshot"
@@ -4881,7 +4888,7 @@ fn projection_container_dirty_no_lease_publishes_nothing() {
             .residents()
             .inventories
             .get(&ActorKey::Player(owner))
-            .copied()
+            .cloned()
             .unwrap(),
         joined,
         "the refused drop leaves the full committed record unchanged"
@@ -4930,7 +4937,7 @@ fn projection_crafting_stack_round_trip(quick: bool) {
     let join = state.advance_tick(TickBudget::full()).unwrap();
     let baseline = projection_crafting_record_states(&events_for(&join, owner));
     assert_eq!(baseline.len(), 2);
-    let before = state.residents().inventories[&ActorKey::Player(owner)];
+    let before = state.residents().inventories[&ActorKey::Player(owner)].clone();
     let outward = if quick {
         Command::MenuClick(
             domain::MenuClick::try_new(

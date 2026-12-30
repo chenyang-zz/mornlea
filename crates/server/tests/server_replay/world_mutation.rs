@@ -109,7 +109,7 @@ fn player_body(position: [f32; 3]) -> PlayerSave {
         respawn_present: false,
         respawn_position: [0.0, 0.0, 0.0],
         respawn_dimension: 0,
-        armor: [ItemStack::default(); 4],
+        armor: std::array::from_fn(|_| ItemStack::default()),
     }
 }
 
@@ -178,6 +178,7 @@ fn hotbar_inventory(slot: usize, item: u16, count: u8) -> InventoryRecord {
         item,
         count,
         durability: 0,
+        components: None,
     };
     record
 }
@@ -249,7 +250,7 @@ fn probe(context: &TickContext<'_>, cells: &[BlockPos], actors: &[ActorKey]) -> 
             .collect(),
         inventories: actors
             .iter()
-            .map(|key| (*key, view.inventory(*key).copied()))
+            .map(|key| (*key, view.inventory(*key).cloned()))
             .collect(),
         events: context.events().len(),
     }
@@ -319,6 +320,7 @@ fn door_pair_and_internal_toggle() {
             item: ITEM_DOOR,
             count: 1,
             durability: 0,
+            components: None,
         },
         &[
             (BlockPos::new(0, 65, 0), AIR),
@@ -964,6 +966,7 @@ fn stale_missing_protected_duplicate_refused() {
             item: ITEM_DIRT,
             count: 2,
             durability: 0,
+            components: None,
         },
         &[
             (BlockPos::new(0, 65, 0), AIR),
@@ -990,6 +993,7 @@ fn stale_missing_protected_duplicate_refused() {
             item: ITEM_DIRT,
             count: 2,
             durability: 0,
+            components: None,
         },
         &[
             (BlockPos::new(0, 65, 0), AIR),
@@ -1083,6 +1087,7 @@ fn stale_missing_protected_duplicate_refused() {
             item: ITEM_DIRT,
             count: 1,
             durability: 0,
+            components: None,
         },
         &[
             (BlockPos::new(0, 65, 0), AIR),
@@ -1116,6 +1121,7 @@ fn stale_missing_protected_duplicate_refused() {
             item: ITEM_DIRT,
             count: 2,
             durability: 0,
+            components: None,
         },
         &[
             (BlockPos::new(0, 65, 0), AIR),
@@ -1145,6 +1151,7 @@ fn stale_missing_protected_duplicate_refused() {
             item: ITEM_DIRT,
             count: 2,
             durability: 0,
+            components: None,
         },
         &[
             (BlockPos::new(0, 65, 0), AIR),
@@ -1209,6 +1216,7 @@ fn mutation_before_fluid_support_order() {
             item: ITEM_DIRT,
             count: 2,
             durability: 0,
+            components: None,
         },
         &[
             (BlockPos::new(0, 65, 0), AIR),

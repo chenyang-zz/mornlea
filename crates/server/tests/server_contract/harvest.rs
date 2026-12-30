@@ -116,6 +116,7 @@ fn leaves_loot_table_matches_species_odds_and_position_stability() {
                 item: WoodSpecies::Oak.sapling_item(),
                 count: 1,
                 durability: 0,
+                components: None,
             });
         }
         if sticks > 0 {
@@ -123,6 +124,7 @@ fn leaves_loot_table_matches_species_odds_and_position_stability() {
                 item: ITEM_STICK,
                 count: sticks,
                 durability: 0,
+                components: None,
             });
         }
         if apple {
@@ -130,6 +132,7 @@ fn leaves_loot_table_matches_species_odds_and_position_stability() {
                 item: ITEM_APPLE,
                 count: 1,
                 durability: 0,
+                components: None,
             });
         }
         assert_eq!(drops, expected);
@@ -179,11 +182,13 @@ fn wheat_batch(source: DropSource) -> DropBatch {
                 item: 35,
                 count: w,
                 durability: 0,
+                components: None,
             },
             ItemStack {
                 item: 34,
                 count: s,
                 durability: 0,
+                components: None,
             },
         ],
         10,
@@ -216,12 +221,14 @@ fn both_consumer_examples_preserve_wheat_then_seed_order() {
                 ItemStack {
                     item: 35,
                     count: 1,
-                    durability: 0
+                    durability: 0,
+                    components: None,
                 },
                 ItemStack {
                     item: 34,
                     count: 3,
-                    durability: 0
+                    durability: 0,
+                    components: None,
                 }
             ]
         );

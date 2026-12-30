@@ -95,7 +95,7 @@ fn player_record(
         respawn_present: false,
         respawn_position: [0.0; 3],
         respawn_dimension: 0,
-        armor: [ItemStack::default(); 4],
+        armor: std::array::from_fn(|_| ItemStack::default()),
     };
     ActorRecord::try_new(
         ActorKey::Player(session),
@@ -179,6 +179,7 @@ fn stage_hostile_aux(context: &mut TickContext<'_>, id: u64, aux: HostileAux) {
             key,
             controls: None,
             locomotion: domain::LocomotionState::default(),
+            item_cooldowns: Default::default(),
             has_view: false,
             reset: false,
             combat: Default::default(),
@@ -267,6 +268,7 @@ fn stage_target_runtime(context: &mut TickContext<'_>, key: ActorKey) -> ActorRu
         key,
         controls: None,
         locomotion: domain::LocomotionState::default(),
+        item_cooldowns: Default::default(),
         has_view: true,
         reset: false,
         combat: server::contracts::CombatRuntime {

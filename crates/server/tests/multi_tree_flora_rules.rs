@@ -73,7 +73,7 @@ fn player_actor(
         respawn_present: false,
         respawn_position: [0.0; 3],
         respawn_dimension: 0,
-        armor: [ItemStack::default(); 4],
+        armor: std::array::from_fn(|_| ItemStack::default()),
     };
     ActorRecord::try_new(
         ActorKey::Player(session),
@@ -143,9 +143,15 @@ fn flat_chunk(blocks: &[(BlockPos, u16)]) -> storage::Chunk {
     storage::Chunk {
         sections,
         biomes: storage::uniform_biome_sections(0),
-        drops: vec![Default::default(); 32],
-        furnaces: vec![Default::default(); 32],
-        chests: vec![Default::default(); 16],
+        drops: std::iter::repeat_with(|| Default::default())
+            .take(32)
+            .collect(),
+        furnaces: std::iter::repeat_with(|| Default::default())
+            .take(32)
+            .collect(),
+        chests: std::iter::repeat_with(|| Default::default())
+            .take(16)
+            .collect(),
     }
 }
 
@@ -191,6 +197,7 @@ fn stack(item: u16, count: u8) -> ItemStack {
         item,
         count,
         durability: domain::durability_max(item).unwrap_or(0),
+        components: None,
     }
 }
 
@@ -612,78 +619,79 @@ fn wood_planks_tag_crafting_melon_crafting_and_eating() {
             respawn: None,
             workbench: Some(BlockPos::new(1, 64, 1)),
         },
+        item_cooldowns: Default::default(),
     }))
     .unwrap();
 
-    let empty = ItemStack::default();
+    const EMPTY: ItemStack = ItemStack::EMPTY;
     let cases = [
         (
             [
                 stack(ITEM_BIRCH_LOG, 1),
-                empty,
-                empty,
-                empty,
-                empty,
-                empty,
-                empty,
-                empty,
-                empty,
+                EMPTY,
+                EMPTY,
+                EMPTY,
+                EMPTY,
+                EMPTY,
+                EMPTY,
+                EMPTY,
+                EMPTY,
             ],
             stack(ITEM_BIRCH_PLANKS, 4),
         ),
         (
             [
                 stack(ITEM_SPRUCE_LOG, 1),
-                empty,
-                empty,
-                empty,
-                empty,
-                empty,
-                empty,
-                empty,
-                empty,
+                EMPTY,
+                EMPTY,
+                EMPTY,
+                EMPTY,
+                EMPTY,
+                EMPTY,
+                EMPTY,
+                EMPTY,
             ],
             stack(ITEM_SPRUCE_PLANKS, 4),
         ),
         (
             [
                 stack(ITEM_JUNGLE_LOG, 1),
-                empty,
-                empty,
-                empty,
-                empty,
-                empty,
-                empty,
-                empty,
-                empty,
+                EMPTY,
+                EMPTY,
+                EMPTY,
+                EMPTY,
+                EMPTY,
+                EMPTY,
+                EMPTY,
+                EMPTY,
             ],
             stack(ITEM_JUNGLE_PLANKS, 4),
         ),
         (
             [
                 stack(ITEM_ACACIA_LOG, 1),
-                empty,
-                empty,
-                empty,
-                empty,
-                empty,
-                empty,
-                empty,
-                empty,
+                EMPTY,
+                EMPTY,
+                EMPTY,
+                EMPTY,
+                EMPTY,
+                EMPTY,
+                EMPTY,
+                EMPTY,
             ],
             stack(ITEM_ACACIA_PLANKS, 4),
         ),
         (
             [
                 stack(ITEM_BIRCH_PLANKS, 1),
-                empty,
-                empty,
+                EMPTY,
+                EMPTY,
                 stack(ITEM_ACACIA_PLANKS, 1),
-                empty,
-                empty,
-                empty,
-                empty,
-                empty,
+                EMPTY,
+                EMPTY,
+                EMPTY,
+                EMPTY,
+                EMPTY,
             ],
             stack(ITEM_STICK, 4),
         ),
@@ -691,13 +699,13 @@ fn wood_planks_tag_crafting_melon_crafting_and_eating() {
             [
                 stack(ITEM_BIRCH_PLANKS, 1),
                 stack(ITEM_SPRUCE_PLANKS, 1),
-                empty,
+                EMPTY,
                 stack(ITEM_JUNGLE_PLANKS, 1),
                 stack(ITEM_ACACIA_PLANKS, 1),
-                empty,
-                empty,
-                empty,
-                empty,
+                EMPTY,
+                EMPTY,
+                EMPTY,
+                EMPTY,
             ],
             stack(ITEM_WORKBENCH, 1),
         ),
@@ -707,7 +715,7 @@ fn wood_planks_tag_crafting_melon_crafting_and_eating() {
                 stack(ITEM_BIRCH_PLANKS, 1),
                 stack(ITEM_SPRUCE_PLANKS, 1),
                 stack(ITEM_JUNGLE_PLANKS, 1),
-                empty,
+                EMPTY,
                 stack(ITEM_ACACIA_PLANKS, 1),
                 stack(ITEM_BIRCH_PLANKS, 1),
                 stack(ITEM_SPRUCE_PLANKS, 1),
@@ -715,7 +723,10 @@ fn wood_planks_tag_crafting_melon_crafting_and_eating() {
             ],
             stack(ITEM_CHEST, 1),
         ),
-        ([stack(ITEM_MELON_SLICE, 1); 9], stack(ITEM_MELON, 1)),
+        (
+            std::array::from_fn(|_| stack(ITEM_MELON_SLICE, 1)),
+            stack(ITEM_MELON, 1),
+        ),
     ];
 
     for (seq, (grid, expected)) in cases.into_iter().enumerate() {
