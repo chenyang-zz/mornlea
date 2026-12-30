@@ -95,7 +95,9 @@ impl BlockId {
         matches!(
             self,
             Self::Lantern
+                | Self::SoulLantern
                 | Self::Campfire
+                | Self::SoulCampfire
                 | Self::Anvil
                 | Self::ChippedAnvil
                 | Self::DamagedAnvil
@@ -220,16 +222,20 @@ impl BlockState {
 
     pub const fn with_hanging(self, hanging: bool) -> Option<Self> {
         match self.props {
-            BlockProps::Lantern(_, waterlogged) => Some(Self::lantern(hanging, waterlogged)),
+            BlockProps::Lantern(_, waterlogged) => Some(Self {
+                block: self.block,
+                props: BlockProps::Lantern(hanging, waterlogged),
+            }),
             _ => None,
         }
     }
 
     pub const fn with_signal_fire(self, signal_fire: bool) -> Option<Self> {
         match self.props {
-            BlockProps::Campfire(facing, lit, _, waterlogged) => {
-                Some(Self::campfire(facing, lit, signal_fire, waterlogged))
-            }
+            BlockProps::Campfire(facing, lit, _, waterlogged) => Some(Self {
+                block: self.block,
+                props: BlockProps::Campfire(facing, lit, signal_fire, waterlogged),
+            }),
             _ => None,
         }
     }

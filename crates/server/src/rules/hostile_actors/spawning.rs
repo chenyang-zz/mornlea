@@ -154,25 +154,13 @@ pub(super) fn spawn_admission(
         effective_day_phase_at(now, environment.day_phase_offset, environment.season_offset);
     let darken = sky_darken(phase, environment.weather == Weather::Thunder);
 
-    let mut light_scratch = ctx.take_mob_light_scratch().unwrap_or_default();
-    let dark_result = (|| -> Result<bool, ServerError> {
+    {
         let view = ctx.read();
-        let sky_light = local_sky_light(&view, dimension, candidate_cell, &mut light_scratch)?;
-        if !is_dark_enough_for_monster(sky_light, 0, darken, sky_roll, light_roll) {
-            return Ok(false);
+        let sky_light = view.sky_light(dimension, candidate_cell);
+        let block_light = view.block_light(dimension, candidate_cell);
+        if !is_dark_enough_for_monster(sky_light, block_light, darken, sky_roll, light_roll) {
+            return Ok(None);
         }
-        let block_light = local_block_light(&view, dimension, candidate_cell, &mut light_scratch)?;
-        Ok(is_dark_enough_for_monster(
-            sky_light,
-            block_light,
-            darken,
-            sky_roll,
-            light_roll,
-        ))
-    })();
-    ctx.restore_mob_light_scratch(Some(light_scratch));
-    if !dark_result? {
-        return Ok(None);
     }
 
     let biome =

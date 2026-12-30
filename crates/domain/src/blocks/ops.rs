@@ -42,9 +42,10 @@ impl BlockState {
                 block: self.block,
                 props: BlockProps::Ladder(facing, waterlogged),
             }),
-            BlockProps::Campfire(_, lit, signal_fire, waterlogged) => {
-                Some(Self::campfire(facing, lit, signal_fire, waterlogged))
-            }
+            BlockProps::Campfire(_, lit, signal_fire, waterlogged) => Some(Self {
+                block: self.block,
+                props: BlockProps::Campfire(facing, lit, signal_fire, waterlogged),
+            }),
             BlockProps::Anvil(_) => Some(Self {
                 block: self.block,
                 props: BlockProps::Anvil(facing),
@@ -52,6 +53,7 @@ impl BlockState {
             BlockProps::OakWallSign(_, waterlogged) => {
                 Some(Self::oak_wall_sign(facing, waterlogged))
             }
+            BlockProps::JackOLantern(_) => Some(Self::jack_o_lantern(facing)),
             _ => None,
         }
     }
@@ -59,9 +61,12 @@ impl BlockState {
     pub const fn with_lit(self, lit: bool) -> Option<Self> {
         match self.props {
             BlockProps::Furnace(facing, _) => Some(Self::furnace(facing, lit)),
-            BlockProps::Campfire(facing, _, signal_fire, waterlogged) => {
-                Some(Self::campfire(facing, lit, signal_fire, waterlogged))
-            }
+            BlockProps::Campfire(facing, _, signal_fire, waterlogged) => Some(Self {
+                block: self.block,
+                props: BlockProps::Campfire(facing, lit, signal_fire, waterlogged),
+            }),
+            BlockProps::RedstoneTorch(mount, _) => Some(Self::redstone_torch(mount, lit)),
+            BlockProps::RedstoneLamp(_) => Some(Self::redstone_lamp(lit)),
             _ => None,
         }
     }
@@ -246,12 +251,17 @@ impl BlockState {
                 | BlockProps::Ladder(v, _)
                 | BlockProps::Campfire(v, _, _, _)
                 | BlockProps::Anvil(v)
-                | BlockProps::OakWallSign(v, _),
+                | BlockProps::OakWallSign(v, _)
+                | BlockProps::JackOLantern(v),
             ) => Some(PropertyValue::Facing(v)),
             (PropertyKey::Facing, BlockProps::Barrel(v, _)) => Some(PropertyValue::Facing6(v)),
-            (PropertyKey::Lit, BlockProps::Furnace(_, v) | BlockProps::Campfire(_, v, _, _)) => {
-                Some(PropertyValue::Bool(v))
-            }
+            (
+                PropertyKey::Lit,
+                BlockProps::Furnace(_, v)
+                | BlockProps::Campfire(_, v, _, _)
+                | BlockProps::RedstoneTorch(_, v)
+                | BlockProps::RedstoneLamp(v),
+            ) => Some(PropertyValue::Bool(v)),
             (PropertyKey::ChestType, BlockProps::Chest(_, v, _)) => {
                 Some(PropertyValue::ChestType(v))
             }
@@ -275,7 +285,9 @@ impl BlockState {
             (PropertyKey::Age, BlockProps::Crop(v) | BlockProps::Aged16(v)) => {
                 Some(PropertyValue::U8(v))
             }
-            (PropertyKey::Mount, BlockProps::Torch(v)) => Some(PropertyValue::TorchMount(v)),
+            (PropertyKey::Mount, BlockProps::Torch(v) | BlockProps::RedstoneTorch(v, _)) => {
+                Some(PropertyValue::TorchMount(v))
+            }
             (PropertyKey::Part, BlockProps::Bed(v, _)) => Some(PropertyValue::BedPart(v)),
             (PropertyKey::Layers, BlockProps::SnowLayer(v)) => Some(PropertyValue::U8(v)),
             (
@@ -368,7 +380,11 @@ impl BlockState {
             },
             (PropertyKey::Age, PropertyValue::U8(v)) => self.with_age(v),
             (PropertyKey::Mount, PropertyValue::TorchMount(v)) => match self.props {
-                BlockProps::Torch(_) => Some(Self::torch(v)),
+                BlockProps::Torch(_) => Some(Self {
+                    block: self.block,
+                    props: BlockProps::Torch(v),
+                }),
+                BlockProps::RedstoneTorch(_, lit) => Some(Self::redstone_torch(v, lit)),
                 _ => None,
             },
             (PropertyKey::Part, PropertyValue::BedPart(v)) => match self.props {

@@ -18,7 +18,6 @@ use crate::core::contracts::{
     ServerError, SessionKey,
 };
 use crate::core::state::{AuthorityReadView, TickContext};
-use crate::rules::mobs::light::{local_block_light, local_sky_light};
 use crate::rules::mobs::loot::{death_block, death_origin, ring_order_key};
 use crate::rules::mobs::{
     MobProfile, PassiveKind, distance_sq_3d, horizontal_distance_sq, normalize_yaw, roll_f32,

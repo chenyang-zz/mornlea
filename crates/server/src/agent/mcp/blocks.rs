@@ -302,6 +302,16 @@ const ITEM_NAMES: [&str; domain::items::ITEM_ID_MAX as usize] = [
     "netherrack",
     "tnt",
     "gunpowder",
+    "redstone_torch",
+    "sea_lantern",
+    "jack_o_lantern",
+    "soul_torch",
+    "soul_lantern",
+    "soul_campfire",
+    "redstone_lamp",
+    "shroomlight",
+    "magma_block",
+    "crying_obsidian",
 ];
 
 const FLOWING_LAVA_NAMES: [&str; 7] = [

@@ -31,10 +31,20 @@ pub fn block_heat_bonus_c(block: u16) -> i8 {
     match state.block() {
         BlockId::Lava => LAVA_HEAT_BONUS_C,
         BlockId::Fire | BlockId::SoulFire => FIRE_HEAT_BONUS_C,
-        BlockId::Campfire if state.lit() == Some(true) => FIRE_HEAT_BONUS_C,
+        BlockId::Campfire | BlockId::SoulCampfire if state.lit() == Some(true) => FIRE_HEAT_BONUS_C,
         BlockId::Furnace => FURNACE_HEAT_BONUS_C,
-        BlockId::Torch | BlockId::Lantern => TORCH_HEAT_BONUS_C,
-        BlockId::LightBlock | BlockId::Glowstone => LIGHT_BLOCK_HEAT_BONUS_C,
+        BlockId::Torch | BlockId::Lantern | BlockId::SoulTorch | BlockId::SoulLantern => {
+            TORCH_HEAT_BONUS_C
+        }
+        BlockId::RedstoneTorch if state.lit() == Some(true) => TORCH_HEAT_BONUS_C,
+        BlockId::LightBlock
+        | BlockId::Glowstone
+        | BlockId::SeaLantern
+        | BlockId::JackOLantern
+        | BlockId::Shroomlight
+        | BlockId::MagmaBlock
+        | BlockId::CryingObsidian => LIGHT_BLOCK_HEAT_BONUS_C,
+        BlockId::RedstoneLamp if state.lit() == Some(true) => LIGHT_BLOCK_HEAT_BONUS_C,
         _ => 0,
     }
 }

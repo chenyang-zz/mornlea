@@ -294,6 +294,19 @@ const fn build_table() -> [BlockMiningSpec; BlockId::COUNT] {
     table[BlockId::Netherrack.index()] =
         BlockMiningSpec::required(0.4, ToolKind::Pickaxe, ToolTier::Hand);
     table[BlockId::Tnt.index()] = BlockMiningSpec::instant();
+    table[BlockId::RedstoneTorch.index()] = BlockMiningSpec::instant();
+    table[BlockId::SeaLantern.index()] = BlockMiningSpec::basic(0.3, ToolKind::None);
+    table[BlockId::JackOLantern.index()] = BlockMiningSpec::basic(1.0, ToolKind::Axe);
+    table[BlockId::SoulTorch.index()] = BlockMiningSpec::instant();
+    table[BlockId::SoulLantern.index()] =
+        BlockMiningSpec::required(3.5, ToolKind::Pickaxe, ToolTier::Hand);
+    table[BlockId::SoulCampfire.index()] = BlockMiningSpec::basic(2.0, ToolKind::Axe);
+    table[BlockId::RedstoneLamp.index()] = BlockMiningSpec::basic(0.3, ToolKind::None);
+    table[BlockId::Shroomlight.index()] = BlockMiningSpec::basic(1.0, ToolKind::Hoe);
+    table[BlockId::MagmaBlock.index()] =
+        BlockMiningSpec::required(0.5, ToolKind::Pickaxe, ToolTier::Hand);
+    table[BlockId::CryingObsidian.index()] =
+        BlockMiningSpec::required(50.0, ToolKind::Pickaxe, ToolTier::Iron);
     table
 }
 

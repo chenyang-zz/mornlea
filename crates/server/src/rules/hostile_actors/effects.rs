@@ -121,7 +121,7 @@ pub(super) fn hostile_burn_distant(ctx: &mut TickContext<'_>) -> Result<PhaseRep
                     floor_to_i32(entry.body.position[1] + profile.eye_height)?,
                     floor_to_i32(entry.body.position[2])?,
                 );
-                let sky = can_see_sky(&view, entry.dimension, eye_pos);
+                let sky = view.can_see_sky(entry.dimension, eye_pos);
                 (raining && sky, sky)
             }
         } else {

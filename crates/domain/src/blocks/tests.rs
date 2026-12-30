@@ -192,8 +192,18 @@ fn extended_state_table_is_bijective_and_in_deterministic_order() {
     assert_eq!(SOUL_FIRE, 1322);
     assert_eq!(NETHERRACK, 1323);
     assert_eq!(TNT, 1324);
-    assert_eq!(BLOCK_ID_MAX, 1325);
-    assert_eq!(all_states().len(), 1325);
+    assert_eq!(REDSTONE_TORCH, 1325);
+    assert_eq!(SEA_LANTERN, 1335);
+    assert_eq!(JACK_O_LANTERN, 1336);
+    assert_eq!(SOUL_TORCH, 1340);
+    assert_eq!(SOUL_LANTERN, 1345);
+    assert_eq!(SOUL_CAMPFIRE, 1349);
+    assert_eq!(REDSTONE_LAMP, 1381);
+    assert_eq!(SHROOMLIGHT, 1383);
+    assert_eq!(MAGMA_BLOCK, 1384);
+    assert_eq!(CRYING_OBSIDIAN, 1385);
+    assert_eq!(BLOCK_ID_MAX, 1386);
+    assert_eq!(all_states().len(), 1386);
     assert_eq!(state_of(105), Some(BlockState::oak_log(Axis::X)));
     assert_eq!(state_of(106), Some(BlockState::oak_log(Axis::Z)));
     assert_eq!(
@@ -963,7 +973,9 @@ fn waterloggable_partition_and_appended_state_layout() {
         BlockId::GlassPane,
         BlockId::IronBars,
         BlockId::Lantern,
+        BlockId::SoulLantern,
         BlockId::Campfire,
+        BlockId::SoulCampfire,
         BlockId::OakSign,
         BlockId::OakWallSign,
         BlockId::PointedDripstone,
@@ -972,7 +984,7 @@ fn waterloggable_partition_and_appended_state_layout() {
         .into_iter()
         .filter(|block| block.is_waterloggable())
         .collect();
-    assert_eq!(actual.len(), 21);
+    assert_eq!(actual.len(), 23);
     assert_eq!(
         actual.iter().copied().collect::<HashSet<_>>(),
         expected.into_iter().collect::<HashSet<_>>()
@@ -993,6 +1005,14 @@ fn waterloggable_partition_and_appended_state_layout() {
         BlockId::SoulFire,
         BlockId::Netherrack,
         BlockId::Tnt,
+        BlockId::RedstoneTorch,
+        BlockId::SeaLantern,
+        BlockId::JackOLantern,
+        BlockId::SoulTorch,
+        BlockId::RedstoneLamp,
+        BlockId::Shroomlight,
+        BlockId::MagmaBlock,
+        BlockId::CryingObsidian,
         BlockId::RedSand,
         BlockId::WhiteConcretePowder,
         BlockId::WhiteConcrete,
@@ -1314,6 +1334,19 @@ fn double_slab_rejects_waterlogging_and_mutators_preserve_waterlogged() {
         Some(BlockState::lantern(true, true))
     );
     assert_eq!(
+        BlockState::soul_campfire(HorizontalFacing::South, true, true, false).flood_with_water(),
+        Some(BlockState::soul_campfire(
+            HorizontalFacing::South,
+            false,
+            true,
+            true
+        ))
+    );
+    assert_eq!(
+        BlockState::soul_lantern(true, false).flood_with_water(),
+        Some(BlockState::soul_lantern(true, true))
+    );
+    assert_eq!(
         BlockState::default_of(BlockId::Stone).flood_with_water(),
         None
     );
@@ -1321,7 +1354,7 @@ fn double_slab_rejects_waterlogging_and_mutators_preserve_waterlogged() {
 
 #[test]
 fn survival_core_blocks_dye_colors_and_state_roundtrip() {
-    assert_eq!(BlockId::COUNT, 161);
+    assert_eq!(BlockId::COUNT, 171);
     assert_eq!(SANDSTONE, 1029);
     assert_eq!(LANTERN, 1039);
     assert_eq!(CAMPFIRE, 1043);
@@ -1342,7 +1375,17 @@ fn survival_core_blocks_dye_colors_and_state_roundtrip() {
     assert_eq!(SOUL_FIRE, 1322);
     assert_eq!(NETHERRACK, 1323);
     assert_eq!(TNT, 1324);
-    assert_eq!(BLOCK_ID_MAX, 1325);
+    assert_eq!(REDSTONE_TORCH, 1325);
+    assert_eq!(SEA_LANTERN, 1335);
+    assert_eq!(JACK_O_LANTERN, 1336);
+    assert_eq!(SOUL_TORCH, 1340);
+    assert_eq!(SOUL_LANTERN, 1345);
+    assert_eq!(SOUL_CAMPFIRE, 1349);
+    assert_eq!(REDSTONE_LAMP, 1381);
+    assert_eq!(SHROOMLIGHT, 1383);
+    assert_eq!(MAGMA_BLOCK, 1384);
+    assert_eq!(CRYING_OBSIDIAN, 1385);
+    assert_eq!(BLOCK_ID_MAX, 1386);
 
     for (id, block) in [
         (SANDSTONE, BlockId::Sandstone),
@@ -1472,4 +1515,142 @@ fn survival_core_blocks_dye_colors_and_state_roundtrip() {
     let wall_sign = BlockState::oak_wall_sign(HorizontalFacing::South, true);
     assert_eq!(wall_sign.facing(), Some(HorizontalFacing::South));
     assert!(wall_sign.is_waterlogged());
+}
+
+#[test]
+fn luminous_block_families_preserve_block_identity_and_state_layout() {
+    for (id, block, count) in [
+        (REDSTONE_TORCH, BlockId::RedstoneTorch, 10usize),
+        (SEA_LANTERN, BlockId::SeaLantern, 1),
+        (JACK_O_LANTERN, BlockId::JackOLantern, 4),
+        (SOUL_TORCH, BlockId::SoulTorch, 5),
+        (SOUL_LANTERN, BlockId::SoulLantern, 4),
+        (SOUL_CAMPFIRE, BlockId::SoulCampfire, 32),
+        (REDSTONE_LAMP, BlockId::RedstoneLamp, 2),
+        (SHROOMLIGHT, BlockId::Shroomlight, 1),
+        (MAGMA_BLOCK, BlockId::MagmaBlock, 1),
+        (CRYING_OBSIDIAN, BlockId::CryingObsidian, 1),
+    ] {
+        assert_eq!(block.default_state_id(), id, "default id for {block:?}");
+        assert_eq!(block.state_count(), count, "state count for {block:?}");
+        assert_eq!(state_of(id), Some(block.default_state()));
+    }
+
+    for (mi, mount) in TorchMount::ALL.into_iter().enumerate() {
+        let lit_rt = BlockState::redstone_torch(mount, true);
+        let unlit_rt = BlockState::redstone_torch(mount, false);
+        assert_eq!(lit_rt.id(), REDSTONE_TORCH + mi as u16);
+        assert_eq!(unlit_rt.id(), REDSTONE_TORCH + 5 + mi as u16);
+        assert_eq!(lit_rt.with_lit(false), Some(unlit_rt));
+        assert_eq!(
+            lit_rt.with(
+                PropertyKey::Mount,
+                PropertyValue::TorchMount(TorchMount::WallPosX)
+            ),
+            Some(BlockState::redstone_torch(TorchMount::WallPosX, true))
+        );
+
+        let st = BlockState::soul_torch(mount);
+        assert_eq!(st.id(), SOUL_TORCH + mi as u16);
+        assert_eq!(
+            st.with(
+                PropertyKey::Mount,
+                PropertyValue::TorchMount(TorchMount::WallNegZ)
+            ),
+            Some(BlockState::soul_torch(TorchMount::WallNegZ))
+        );
+    }
+
+    for (fi, facing) in [
+        HorizontalFacing::North,
+        HorizontalFacing::East,
+        HorizontalFacing::South,
+        HorizontalFacing::West,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let jack = BlockState::jack_o_lantern(facing);
+        assert_eq!(jack.id(), JACK_O_LANTERN + fi as u16);
+        assert_eq!(
+            jack.with_facing(HorizontalFacing::South),
+            Some(BlockState::jack_o_lantern(HorizontalFacing::South))
+        );
+    }
+
+    let sl = BlockState::soul_lantern(false, false);
+    assert_eq!(
+        sl.with_hanging(true),
+        Some(BlockState::soul_lantern(true, false))
+    );
+    assert_eq!(
+        sl.with_waterlogged(true),
+        Some(BlockState::soul_lantern(false, true))
+    );
+    assert_eq!(BlockState::soul_lantern(true, true).id(), SOUL_LANTERN + 3);
+
+    let sc = BlockState::soul_campfire(HorizontalFacing::North, true, false, false);
+    assert_eq!(
+        sc.with_facing(HorizontalFacing::East),
+        Some(BlockState::soul_campfire(
+            HorizontalFacing::East,
+            true,
+            false,
+            false
+        ))
+    );
+    assert_eq!(
+        sc.with_lit(false),
+        Some(BlockState::soul_campfire(
+            HorizontalFacing::North,
+            false,
+            false,
+            false
+        ))
+    );
+    assert_eq!(
+        sc.with_signal_fire(true),
+        Some(BlockState::soul_campfire(
+            HorizontalFacing::North,
+            true,
+            true,
+            false
+        ))
+    );
+    assert_eq!(
+        sc.with_waterlogged(true),
+        Some(BlockState::soul_campfire(
+            HorizontalFacing::North,
+            true,
+            false,
+            true
+        ))
+    );
+
+    let lamp_off = BlockState::redstone_lamp(false);
+    let lamp_on = BlockState::redstone_lamp(true);
+    assert_eq!(lamp_off.id(), REDSTONE_LAMP);
+    assert_eq!(lamp_on.id(), REDSTONE_LAMP + 1);
+    assert_eq!(lamp_off.with_lit(true), Some(lamp_on));
+    assert_eq!(lamp_on.with_lit(false), Some(lamp_off));
+
+    for item in [
+        crate::items::ITEM_REDSTONE_TORCH,
+        crate::items::ITEM_SEA_LANTERN,
+        crate::items::ITEM_JACK_O_LANTERN,
+        crate::items::ITEM_SOUL_TORCH,
+        crate::items::ITEM_SOUL_LANTERN,
+        crate::items::ITEM_SOUL_CAMPFIRE,
+        crate::items::ITEM_REDSTONE_LAMP,
+        crate::items::ITEM_SHROOMLIGHT,
+        crate::items::ITEM_MAGMA_BLOCK,
+        crate::items::ITEM_CRYING_OBSIDIAN,
+    ] {
+        assert_eq!(crate::items::item_stack_limit(item), Some(64));
+    }
+    assert_eq!(crate::items::ITEM_ID_MAX, 205);
+    assert_eq!(
+        crate::items::item_stack_limit(crate::items::ITEM_ID_MAX),
+        None
+    );
 }

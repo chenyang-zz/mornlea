@@ -49,6 +49,9 @@ pub(super) enum BlockProps {
     OakSign(u8, bool),
     OakWallSign(HorizontalFacing, bool),
     PointedDripstone(VerticalDirection, DripstoneThickness, bool),
+    RedstoneTorch(TorchMount, bool),
+    JackOLantern(HorizontalFacing),
+    RedstoneLamp(bool),
 }
 
 impl BlockState {
@@ -57,6 +60,9 @@ impl BlockState {
             return state;
         }
         if let Some(state) = super::survival::survival_default_state(block) {
+            return state;
+        }
+        if let Some(state) = super::luminous::luminous_default_state(block) {
             return state;
         }
         match block {
@@ -314,14 +320,18 @@ impl BlockState {
             | BlockProps::Ladder(f, _)
             | BlockProps::Campfire(f, _, _, _)
             | BlockProps::Anvil(f)
-            | BlockProps::OakWallSign(f, _) => Some(f),
+            | BlockProps::OakWallSign(f, _)
+            | BlockProps::JackOLantern(f) => Some(f),
             _ => None,
         }
     }
 
     pub const fn lit(self) -> Option<bool> {
         match self.props {
-            BlockProps::Furnace(_, lit) | BlockProps::Campfire(_, lit, _, _) => Some(lit),
+            BlockProps::Furnace(_, lit)
+            | BlockProps::Campfire(_, lit, _, _)
+            | BlockProps::RedstoneTorch(_, lit)
+            | BlockProps::RedstoneLamp(lit) => Some(lit),
             _ => None,
         }
     }
@@ -415,7 +425,7 @@ impl BlockState {
 
     pub const fn torch_mount(self) -> Option<TorchMount> {
         match self.props {
-            BlockProps::Torch(mount) => Some(mount),
+            BlockProps::Torch(mount) | BlockProps::RedstoneTorch(mount, _) => Some(mount),
             _ => None,
         }
     }

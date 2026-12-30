@@ -166,20 +166,18 @@ pub(super) fn advance_spawn(
     let span = u64::from(max_pack.saturating_sub(min_pack)) + 1;
     let desired_pack = (usize::from(min_pack) + (walk_hash % span) as usize).min(remaining);
 
-    let mut light_scratch = ctx.take_mob_light_scratch().unwrap_or_default();
-    let plan_result = (|| -> Result<Vec<(domain::PassiveId, [f32; 3])>, ServerError> {
+    let planned = {
         let view = ctx.read();
         let Some((anchor_y, anchor_pos)) = validate_spawn_column(
             &view,
             &overworld_players,
-            &mut light_scratch,
             profile,
             domain_kind,
             base_x,
             base_z,
-        )?
-        else {
-            return Ok(Vec::new());
+        ) else {
+            report.rejected += 1;
+            return Ok(());
         };
         let mut planned = Vec::with_capacity(desired_pack);
         let Some(anchor_id) = unique_passive_id(PassiveIdRequest {
@@ -192,7 +190,8 @@ pub(super) fn advance_spawn(
             z: base_z,
             member: 0,
         }) else {
-            return Ok(Vec::new());
+            report.rejected += 1;
+            return Ok(());
         };
         planned.push((anchor_id, anchor_pos));
 
@@ -211,13 +210,11 @@ pub(super) fn advance_spawn(
             let Some((y, pos)) = validate_spawn_column(
                 &view,
                 &overworld_players,
-                &mut light_scratch,
                 profile,
                 domain_kind,
                 cur_x,
                 cur_z,
-            )?
-            else {
+            ) else {
                 continue;
             };
             if let Some(id) = unique_passive_id(PassiveIdRequest {
@@ -233,11 +230,8 @@ pub(super) fn advance_spawn(
                 planned.push((id, pos));
             }
         }
-        Ok(planned)
-    })();
-    ctx.restore_mob_light_scratch(Some(light_scratch));
-
-    let planned = plan_result?;
+        planned
+    };
     if planned.is_empty() {
         report.rejected += 1;
         return Ok(());
@@ -261,15 +255,12 @@ pub(super) fn advance_spawn(
 fn validate_spawn_column(
     view: &AuthorityReadView<'_>,
     overworld_players: &[PassivePlayerFact],
-    light_scratch: &mut crate::rules::mobs::light::MobLightScratch,
     profile: &MobProfile,
     domain_kind: domain::PassiveKind,
     x: i32,
     z: i32,
-) -> Result<Option<(i32, [f32; 3])>, ServerError> {
-    let Some(y) = find_animal_spawn_y(view, Dimension::OVERWORLD, profile, x, z) else {
-        return Ok(None);
-    };
+) -> Option<(i32, [f32; 3])> {
+    let y = find_animal_spawn_y(view, Dimension::OVERWORLD, profile, x, z)?;
     let cell = BlockPos::new(x, y, z);
     if !view.biome(Dimension::OVERWORLD, cell).is_some_and(|biome| {
         world::biome_profile(biome)
@@ -277,14 +268,14 @@ fn validate_spawn_column(
             .iter()
             .any(|entry| entry.kind == domain_kind)
     }) {
-        return Ok(None);
+        return None;
     }
     let candidate = [x as f32 + 0.5, y as f32, z as f32 + 0.5];
     let mut nearest_sq: Option<f32> = None;
     for player in overworld_players {
         let dist_sq = distance_sq_3d(candidate, player.position);
         if dist_sq < SPAWN_MIN_DISTANCE_SQ {
-            return Ok(None);
+            return None;
         }
         nearest_sq = Some(match nearest_sq {
             Some(current) if current <= dist_sq => current,
@@ -292,18 +283,14 @@ fn validate_spawn_column(
         });
     }
     if !nearest_sq.is_some_and(|sq| sq <= SPAWN_MAX_DISTANCE_SQ) {
-        return Ok(None);
+        return None;
     }
-    let sky_light = local_sky_light(view, Dimension::OVERWORLD, cell, light_scratch)?;
-    let block_light = if sky_light <= 8 {
-        local_block_light(view, Dimension::OVERWORLD, cell, light_scratch)?
-    } else {
-        0
-    };
+    let sky_light = view.sky_light(Dimension::OVERWORLD, cell);
+    let block_light = view.block_light(Dimension::OVERWORLD, cell);
     if !is_bright_for_animal(sky_light, block_light) {
-        return Ok(None);
+        return None;
     }
-    Ok(Some((y, candidate)))
+    Some((y, candidate))
 }
 
 fn find_animal_spawn_y(

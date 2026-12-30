@@ -426,6 +426,8 @@ const fn build_all_states() -> [BlockState; BLOCK_ID_MAX as usize] {
     table[cursor] = BlockState::default_of(BlockId::Tnt);
     cursor += 1;
 
+    cursor = super::luminous::fill_luminous_states(&mut table, cursor);
+
     assert!(cursor == BLOCK_ID_MAX as usize);
     table
 }
@@ -453,7 +455,9 @@ const _: () = {
         {
             assert!(state.is_waterlogged());
             assert!(state.block().is_waterloggable());
-        } else if id >= POINTED_DRIPSTONE_WATERLOGGED_END as usize {
+        } else if id >= POINTED_DRIPSTONE_WATERLOGGED_END as usize
+            && !matches!(state.block(), BlockId::SoulLantern | BlockId::SoulCampfire)
+        {
             assert!(!state.is_waterlogged());
         }
         if state.is_waterlogged() {

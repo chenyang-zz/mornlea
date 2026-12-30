@@ -1,5 +1,5 @@
-use domain::blocks::{AIR, DIRT, FERN, SHORT_GRASS, TORCH_STANDING};
-use domain::items::{ITEM_CACTUS, ITEM_DOOR, ITEM_TORCH};
+use domain::blocks::{AIR, BlockId, DIRT, FERN, SHORT_GRASS, block_id};
+use domain::items::{ITEM_CACTUS, ITEM_DOOR, ITEM_REDSTONE_TORCH, ITEM_SOUL_TORCH, ITEM_TORCH};
 use domain::mining::{
     is_cactus, is_crop, is_farmland, is_flower, is_mushroom, is_sapling, is_snow_layer,
     is_sugar_cane,
@@ -48,6 +48,15 @@ fn single_stack(item: u16) -> Vec<ItemStack> {
         count: 1,
         durability: 0,
     }]
+}
+
+fn torch_drop_item(block: u16) -> Option<u16> {
+    match block_id(block)? {
+        BlockId::Torch => Some(ITEM_TORCH),
+        BlockId::RedstoneTorch => Some(ITEM_REDSTONE_TORCH),
+        BlockId::SoulTorch => Some(ITEM_SOUL_TORCH),
+        _ => None,
+    }
 }
 
 struct SupportSweep<'a, 'b> {
@@ -272,12 +281,15 @@ impl<'a, 'b> SupportSweep<'a, 'b> {
                     cleared_above = self.write_block(above_obs, AIR, None);
                 }
             }
-            TORCH_STANDING
-                if !world::is_face_sturdy(cur_block, SupportFace::Up, SupportType::Center) =>
+            block
+                if world::torch_attachment(block)
+                    .is_some_and(|att| att.support_offset == (0, -1, 0))
+                    && !world::is_face_sturdy(cur_block, SupportFace::Up, SupportType::Center) =>
             {
-                if let Some(above_obs) = self.ctx.read().observation(dim, above_pos) {
-                    cleared_above =
-                        self.write_block(above_obs, AIR, Some(single_stack(ITEM_TORCH)));
+                if let Some(item) = torch_drop_item(block)
+                    && let Some(above_obs) = self.ctx.read().observation(dim, above_pos)
+                {
+                    cleared_above = self.write_block(above_obs, AIR, Some(single_stack(item)));
                 }
             }
             _ => {}
@@ -303,8 +315,9 @@ impl<'a, 'b> SupportSweep<'a, 'b> {
                         attachment.required_support_face,
                         attachment.support_type,
                     )
+                    && let Some(item) = torch_drop_item(neighbor_block)
                     && let Some(neighbor_obs) = self.ctx.read().observation(dim, neighbor_pos)
-                    && self.write_block(neighbor_obs, AIR, Some(single_stack(ITEM_TORCH)))
+                    && self.write_block(neighbor_obs, AIR, Some(single_stack(item)))
                 {
                     self.enqueue(dim, neighbor_pos);
                 }
@@ -358,8 +371,9 @@ impl<'a, 'b> SupportSweep<'a, 'b> {
                     attachment.required_support_face,
                     attachment.support_type,
                 )
+                && let Some(item) = torch_drop_item(neighbor_block)
                 && let Some(neighbor_obs) = self.ctx.read().observation(dim, neighbor_pos)
-                && self.write_block(neighbor_obs, AIR, Some(single_stack(ITEM_TORCH)))
+                && self.write_block(neighbor_obs, AIR, Some(single_stack(item)))
             {
                 self.enqueue(dim, neighbor_pos);
             }

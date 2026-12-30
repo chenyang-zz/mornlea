@@ -225,7 +225,7 @@ const fn block_model(id: u16) -> MeshModel {
         return MeshModel::Bed;
     }
     match state.block() {
-        BlockId::Torch => match state.torch_mount() {
+        BlockId::Torch | BlockId::RedstoneTorch | BlockId::SoulTorch => match state.torch_mount() {
             Some(TorchMount::Standing) => MeshModel::StandingTorch,
             Some(TorchMount::WallPosX) => MeshModel::WallTorchPosX,
             Some(TorchMount::WallNegX) => MeshModel::WallTorchNegX,
@@ -299,7 +299,11 @@ const fn face_visible(id: u16, adjacent: u16) -> bool {
         | BlockId::Fire
         | BlockId::SoulFire => false,
         BlockId::Water => !world::is_block_opaque(adjacent) && !world::is_water(adjacent),
-        BlockId::Glass | BlockId::Torch | BlockId::SnowLayer => adjacent == AIR,
+        BlockId::Glass
+        | BlockId::Torch
+        | BlockId::RedstoneTorch
+        | BlockId::SoulTorch
+        | BlockId::SnowLayer => adjacent == AIR,
         BlockId::Lava => !world::is_lava(adjacent) && !world::is_block_opaque(adjacent),
         BlockId::Cactus => {
             !matches!(block_id(adjacent), Some(BlockId::Cactus))

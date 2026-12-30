@@ -5,9 +5,10 @@ use super::{
     FARMLAND_MATERIAL_FIRST, FARMLAND_MATERIAL_LAST, Face, PLANT_MATERIAL_FIRE,
     PLANT_MATERIAL_FIRST, PLANT_MATERIAL_FLORA_FIRST, PLANT_MATERIAL_FLORA_LAST,
     PLANT_MATERIAL_LAST, PLANT_MATERIAL_SAPLING, PLANT_MATERIAL_SHORT_GRASS,
-    PLANT_MATERIAL_SOUL_FIRE, PLANT_RESERVED_MASK, QUAD_BYTES, QUAD_INDICES, QuadClass, SHIFT_AO,
-    SHIFT_CORNER2, SHIFT_CORNER3, SHIFT_FACE, SHIFT_H, SHIFT_LIGHT, SHIFT_MAT, SHIFT_W, SHIFT_X,
-    SHIFT_Y, SHIFT_Z, Shape, TORCH_MATERIAL, TestQuad, WATER_MATERIAL, classify,
+    PLANT_MATERIAL_SOUL_FIRE, PLANT_RESERVED_MASK, QUAD_BYTES, QUAD_INDICES, QuadClass,
+    REDSTONE_TORCH_MATERIAL, REDSTONE_TORCH_OFF_MATERIAL, SHIFT_AO, SHIFT_CORNER2, SHIFT_CORNER3,
+    SHIFT_FACE, SHIFT_H, SHIFT_LIGHT, SHIFT_MAT, SHIFT_W, SHIFT_X, SHIFT_Y, SHIFT_Z,
+    SOUL_TORCH_MATERIAL, Shape, TORCH_MATERIAL, TestQuad, WATER_MATERIAL, classify,
     corner_height_material, cutout_material, decode_quad, decode_section, expand, plant_material,
 };
 use crate::abi;
@@ -72,11 +73,17 @@ fn quad_decode_pins_corner_height_material_gates() {
     assert_eq!(FARMLAND_MATERIAL_FIRST, 29);
     assert_eq!(FARMLAND_MATERIAL_LAST, 30);
     assert_eq!(TORCH_MATERIAL, 59);
+    assert_eq!(REDSTONE_TORCH_MATERIAL, 459);
+    assert_eq!(REDSTONE_TORCH_OFF_MATERIAL, 460);
+    assert_eq!(SOUL_TORCH_MATERIAL, 463);
     assert_eq!(BED_MATERIAL_FIRST, 60);
     assert_eq!(BED_MATERIAL_LAST, 67);
     assert!(corner_height_material(FARMLAND_MATERIAL_FIRST));
     assert!(corner_height_material(FARMLAND_MATERIAL_LAST));
     assert!(corner_height_material(TORCH_MATERIAL));
+    assert!(corner_height_material(REDSTONE_TORCH_MATERIAL));
+    assert!(corner_height_material(REDSTONE_TORCH_OFF_MATERIAL));
+    assert!(corner_height_material(SOUL_TORCH_MATERIAL));
     assert!(corner_height_material(BED_MATERIAL_FIRST));
     assert!(corner_height_material(BED_MATERIAL_LAST));
     assert!(!corner_height_material(0));
@@ -105,6 +112,9 @@ fn quad_decode_pins_cutout_and_batch_limits() {
     assert!(cutout_material(CUTOUT_MATERIAL_LEAVES));
     assert!(cutout_material(CUTOUT_MATERIAL_GLASS));
     assert!(cutout_material(TORCH_MATERIAL));
+    assert!(cutout_material(REDSTONE_TORCH_MATERIAL));
+    assert!(cutout_material(REDSTONE_TORCH_OFF_MATERIAL));
+    assert!(cutout_material(SOUL_TORCH_MATERIAL));
     assert!(cutout_material(PLANT_MATERIAL_FIRST));
     assert!(cutout_material(PLANT_MATERIAL_LAST));
     assert!(cutout_material(PLANT_MATERIAL_SHORT_GRASS));
@@ -842,6 +852,42 @@ fn quad_decode_classifies_multi_species_leaves_flora_and_opaque_blocks() {
             ..TestQuad::default()
         });
         assert_eq!(classify(&quad), QuadClass::Opaque, "material {material}");
+    }
+
+    for material in [
+        REDSTONE_TORCH_MATERIAL,
+        REDSTONE_TORCH_OFF_MATERIAL,
+        SOUL_TORCH_MATERIAL,
+    ] {
+        assert!(!plant_material(material));
+        assert!(cutout_material(material));
+        assert!(corner_height_material(material));
+        let wall_torch = decoded(TestQuad {
+            face: 5,
+            material,
+            corners: [0, 0, 14, 14],
+            ..TestQuad::default()
+        });
+        assert_eq!(
+            classify(&wall_torch),
+            QuadClass::Cutout,
+            "luminous torch {material}"
+        );
+    }
+    for material in [461u16, 462, 464, 465, 466, 467, 468, 469, 470] {
+        assert!(!plant_material(material));
+        assert!(!cutout_material(material));
+        assert!(!corner_height_material(material));
+        let quad = decoded(TestQuad {
+            face: 3,
+            material,
+            ..TestQuad::default()
+        });
+        assert_eq!(
+            classify(&quad),
+            QuadClass::Opaque,
+            "luminous block {material}"
+        );
     }
 }
 

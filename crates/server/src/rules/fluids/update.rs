@@ -11,9 +11,14 @@ fn fluid_wash_outputs(
     pos: BlockPos,
     block: u16,
 ) -> Option<Vec<ItemStack>> {
-    if (71..=75).contains(&block) {
+    if let Some(item) = match domain::blocks::block_id(block) {
+        Some(domain::blocks::BlockId::Torch) => Some(domain::items::ITEM_TORCH),
+        Some(domain::blocks::BlockId::RedstoneTorch) => Some(domain::items::ITEM_REDSTONE_TORCH),
+        Some(domain::blocks::BlockId::SoulTorch) => Some(domain::items::ITEM_SOUL_TORCH),
+        _ => None,
+    } {
         return Some(vec![ItemStack {
-            item: domain::items::ITEM_TORCH,
+            item,
             count: 1,
             durability: 0,
         }]);

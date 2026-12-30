@@ -118,7 +118,7 @@ impl AuthorityState {
             trusted_observer_enabled: false,
             trusted_observers: BTreeMap::new(),
             path_scratch: None,
-            mob_light_scratch: None,
+            light_scratch: engine::native::contracts::light::LightFieldScratch::new(),
         })
     }
 

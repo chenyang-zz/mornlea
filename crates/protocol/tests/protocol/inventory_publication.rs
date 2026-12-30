@@ -684,7 +684,7 @@ fn inventory_publication_decode_rejects_the_pinned_invalid_values() {
     );
     assert_eq!(
         InventoryState::decode(&mutate_inventory_wire(|wire| {
-            wire[46..48].copy_from_slice(&200u16.to_le_bytes());
+            wire[46..48].copy_from_slice(&protocol::ITEM_ID_MAX.to_le_bytes());
         })),
         Err(ProtocolError::InvalidEnum),
         "an unregistered item number"
@@ -786,7 +786,7 @@ fn inventory_publication_decode_rejects_the_pinned_invalid_values() {
     assert_eq!(
         ChestState::decode(&{
             let mut wire = CHEST_STATE_WIRE;
-            wire[18..20].copy_from_slice(&200u16.to_le_bytes());
+            wire[18..20].copy_from_slice(&protocol::ITEM_ID_MAX.to_le_bytes());
             wire.to_vec()
         }),
         Err(ProtocolError::InvalidEnum),

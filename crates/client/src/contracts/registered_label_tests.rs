@@ -3,15 +3,17 @@ use crate::presentation::{BoundedText, TextKind};
 use domain::blocks::{
     ACACIA_LOG, ALLIUM, ANVIL, AZURE_BLUET, Axis, BARREL, BASALT, BIRCH_LEAVES, BIRCH_PLANKS,
     BIRCH_SAPLING, BLOCK_ID_MAX, BLUE_ICE, BLUE_ORCHID, BOOKSHELF, BROWN_MUSHROOM, BedPart,
-    BlockState, CACTUS, CHIPPED_ANVIL, COAL_BLOCK, COMPOSTER, COPPER_BLOCK, CORNFLOWER, ChestType,
-    DAMAGED_ANVIL, DANDELION, DIAMOND_BLOCK, DRAGON_EGG, DoorHalf, DoorHinge, DripstoneThickness,
-    DyeColor, ENCHANTING_TABLE, FERN, FIRE, GLOWSTONE, GOLD_BLOCK, HorizontalFacing, JUNGLE_LEAVES,
-    JUNGLE_LOG, LANTERN, LAPIS_BLOCK, LARGE_FERN_LOWER, LARGE_FERN_UPPER, LAVA_FALLING,
-    LAVA_LEVEL_7, LAVA_SOURCE, LILY_OF_THE_VALLEY, MELON, NETHERRACK, OAK_SIGN, OAK_WALL_SIGN,
-    OBSIDIAN, OXEYE_DAISY, POINTED_DRIPSTONE, POPPY, PUMPKIN, RED_MUSHROOM, RED_SAND,
-    REDSTONE_BLOCK, SANDSTONE, SOUL_FIRE, SOUL_SOIL, SPRUCE_LOG, SPRUCE_PLANKS, SUGAR_CANE,
-    TALL_GRASS_LOWER, TALL_GRASS_UPPER, TNT, VerticalDirection, WHITE_CONCRETE,
-    WHITE_CONCRETE_POWDER, WoodSpecies,
+    BlockState, CACTUS, CHIPPED_ANVIL, COAL_BLOCK, COMPOSTER, COPPER_BLOCK, CORNFLOWER,
+    CRYING_OBSIDIAN, ChestType, DAMAGED_ANVIL, DANDELION, DIAMOND_BLOCK, DRAGON_EGG, DoorHalf,
+    DoorHinge, DripstoneThickness, DyeColor, ENCHANTING_TABLE, FERN, FIRE, GLOWSTONE, GOLD_BLOCK,
+    HorizontalFacing, JACK_O_LANTERN, JUNGLE_LEAVES, JUNGLE_LOG, LANTERN, LAPIS_BLOCK,
+    LARGE_FERN_LOWER, LARGE_FERN_UPPER, LAVA_FALLING, LAVA_LEVEL_7, LAVA_SOURCE,
+    LILY_OF_THE_VALLEY, MAGMA_BLOCK, MELON, NETHERRACK, OAK_SIGN, OAK_WALL_SIGN, OBSIDIAN,
+    OXEYE_DAISY, POINTED_DRIPSTONE, POPPY, PUMPKIN, RED_MUSHROOM, RED_SAND, REDSTONE_BLOCK,
+    REDSTONE_LAMP, REDSTONE_TORCH, SANDSTONE, SEA_LANTERN, SHROOMLIGHT, SOUL_CAMPFIRE, SOUL_FIRE,
+    SOUL_LANTERN, SOUL_SOIL, SOUL_TORCH, SPRUCE_LOG, SPRUCE_PLANKS, SUGAR_CANE, TALL_GRASS_LOWER,
+    TALL_GRASS_UPPER, TNT, TorchMount, VerticalDirection, WHITE_CONCRETE, WHITE_CONCRETE_POWDER,
+    WoodSpecies,
 };
 
 #[test]
@@ -158,6 +160,25 @@ fn registered_label_matches_legacy_and_extended_block_states() {
             "滴水石锥",
         ),
         (TNT, "TNT"),
+        (REDSTONE_TORCH, "红石火把"),
+        (
+            BlockState::redstone_torch(TorchMount::WallPosX, false).id(),
+            "熄灭的红石火把",
+        ),
+        (SEA_LANTERN, "海晶灯"),
+        (JACK_O_LANTERN, "南瓜灯"),
+        (SOUL_TORCH, "灵魂火把"),
+        (SOUL_LANTERN, "灵魂灯笼"),
+        (SOUL_CAMPFIRE, "灵魂营火"),
+        (
+            BlockState::soul_campfire(HorizontalFacing::South, false, false, false).id(),
+            "熄灭的灵魂营火",
+        ),
+        (REDSTONE_LAMP, "红石灯"),
+        (BlockState::redstone_lamp(true).id(), "点亮的红石灯"),
+        (SHROOMLIGHT, "菌光体"),
+        (MAGMA_BLOCK, "岩浆块"),
+        (CRYING_OBSIDIAN, "哭泣的黑曜石"),
     ] {
         assert_eq!(registered_label(id), Some(label), "id {id} label");
     }

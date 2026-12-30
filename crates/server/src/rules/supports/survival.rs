@@ -1,5 +1,5 @@
 use domain::blocks::{AIR, BlockId, BlockState, WATER_SOURCE, block_id, state_of};
-use domain::items::{ITEM_LANTERN, ITEM_OAK_SIGN};
+use domain::items::{ITEM_LANTERN, ITEM_OAK_SIGN, ITEM_SOUL_LANTERN};
 use domain::{BlockPos, Dimension};
 
 use super::{HORIZONTAL_OFFSETS, SupportSweep, offset, single_stack};
@@ -20,6 +20,11 @@ impl SupportSweep<'_, '_> {
         let Some(att) = world::lantern_attachment(block) else {
             return;
         };
+        let drop_item = match block_id(block) {
+            Some(BlockId::Lantern) => ITEM_LANTERN,
+            Some(BlockId::SoulLantern) => ITEM_SOUL_LANTERN,
+            _ => return,
+        };
         let (dx, dy, dz) = att.support_offset;
         let support_block = match offset(cell_pos, dx, dy, dz) {
             Some(support_pos) => match self.ctx.read().block(dim, support_pos) {
@@ -33,7 +38,7 @@ impl SupportSweep<'_, '_> {
             && self.write_block(
                 obs,
                 cleared_replacement(obs.block),
-                Some(single_stack(ITEM_LANTERN)),
+                Some(single_stack(drop_item)),
             )
         {
             self.enqueue(dim, cell_pos);

@@ -9,6 +9,7 @@ impl AuthorityState {
         if self.phase != ServerPhase::Running
             || !self.residents.blocks.is_empty()
             || !self.residents.ready.is_empty()
+            || !self.residents.light.is_empty()
             || !self.residents.drops.is_empty()
             || !self.residents.containers.is_empty()
             || !self.residents.container_chunks.is_empty()
@@ -95,6 +96,11 @@ impl AuthorityState {
             );
             match port.submit(owner) {
                 Ok(()) => {
+                    self.residents.light.on_chunk_retired(
+                        &self.residents.ready,
+                        key,
+                        &mut self.light_scratch,
+                    );
                     self.residents.support_queue.retain_not_chunk(key);
                     self.residents.composter_ready.retain(|(dim, pos), _| {
                         *dim != key.dimension

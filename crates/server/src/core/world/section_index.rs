@@ -21,6 +21,8 @@ pub(super) struct RandomTickSectionIndex {
     fluid_sections: u32,
     fire_counts: [u16; 24],
     fire_sections: u32,
+    emitter_counts: [u16; 24],
+    emitter_sections: u32,
     surface_section_counts: [u16; 24],
     surface_sections: u32,
 }
@@ -65,6 +67,8 @@ impl RandomTickSectionIndex {
             fluid_sections: 0,
             fire_counts: [0; 24],
             fire_sections: 0,
+            emitter_counts: [0; 24],
+            emitter_sections: 0,
             surface_section_counts: [0; 24],
             surface_sections: 0,
         };
@@ -98,6 +102,10 @@ impl RandomTickSectionIndex {
                 if block_id(block) == Some(BlockId::Fire) {
                     index.fire_counts[section] += count;
                     index.fire_sections |= bit;
+                }
+                if world::block_emission(block) > 0 {
+                    index.emitter_counts[section] += count;
+                    index.emitter_sections |= bit;
                 }
             }
         }
@@ -146,6 +154,13 @@ impl RandomTickSectionIndex {
             section,
             block_id(previous) == Some(BlockId::Fire),
             block_id(block) == Some(BlockId::Fire),
+        );
+        adjust_section_count(
+            &mut self.emitter_counts,
+            &mut self.emitter_sections,
+            section,
+            world::block_emission(previous) > 0,
+            world::block_emission(block) > 0,
         );
     }
 
@@ -214,6 +229,13 @@ impl ReadyChunk {
             return ALL_SECTIONS_MASK;
         }
         self.random_sections.fire_sections
+    }
+
+    pub(crate) fn emitter_section_mask(&self) -> u32 {
+        if !self.estimate_valid {
+            return ALL_SECTIONS_MASK;
+        }
+        self.random_sections.emitter_sections
     }
 
     pub(crate) fn section_min_precip_temp_offset_c(&self, section: usize) -> Option<i8> {

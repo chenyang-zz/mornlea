@@ -63,7 +63,10 @@ fn prepare_survival_interaction(
     let Some(state) = state_of(hit.observed.block) else {
         return Ok(SurvivalAction::None);
     };
-    if !matches!(state.block(), BlockId::Campfire | BlockId::Composter) {
+    if !matches!(
+        state.block(),
+        BlockId::Campfire | BlockId::SoulCampfire | BlockId::Composter
+    ) {
         return Ok(SurvivalAction::None);
     }
     if view
@@ -74,7 +77,7 @@ fn prepare_survival_interaction(
         return Err(REFUSAL);
     }
     match state.block() {
-        BlockId::Campfire => {
+        BlockId::Campfire | BlockId::SoulCampfire => {
             if state.lit() != Some(true) {
                 return Ok(SurvivalAction::NoOp);
             }

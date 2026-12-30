@@ -117,7 +117,7 @@ pub fn block_ray_shape(block: u16, mode: RayBlockMode) -> RayShape {
             [15.0 * PX, 1.0, 15.0 * PX],
         )),
         BlockId::Door => RayShape::Box(door_box(block)),
-        BlockId::Torch => {
+        BlockId::Torch | BlockId::RedstoneTorch | BlockId::SoulTorch => {
             if mode != RayBlockMode::Outline {
                 return RayShape::Empty;
             }

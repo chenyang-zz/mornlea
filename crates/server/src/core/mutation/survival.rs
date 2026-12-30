@@ -1,15 +1,18 @@
 use domain::blocks::{
     ANVIL, BARREL, BOOKSHELF, BlockId, BlockState, CAMPFIRE, CHIPPED_ANVIL, COAL_BLOCK, COMPOSTER,
-    COPPER_BLOCK, DAMAGED_ANVIL, DIAMOND_BLOCK, DyeColor, ENCHANTING_TABLE, Facing6, GLOWSTONE,
-    GOLD_BLOCK, HorizontalFacing, LANTERN, LAPIS_BLOCK, OAK_SIGN, REDSTONE_BLOCK, SANDSTONE,
-    WATER_SOURCE, block_id,
+    COPPER_BLOCK, CRYING_OBSIDIAN, DAMAGED_ANVIL, DIAMOND_BLOCK, DyeColor, ENCHANTING_TABLE,
+    Facing6, GLOWSTONE, GOLD_BLOCK, HorizontalFacing, JACK_O_LANTERN, LANTERN, LAPIS_BLOCK,
+    MAGMA_BLOCK, OAK_SIGN, REDSTONE_BLOCK, REDSTONE_LAMP, SANDSTONE, SEA_LANTERN, SHROOMLIGHT,
+    SOUL_CAMPFIRE, SOUL_LANTERN, TorchMount, WATER_SOURCE, block_id,
 };
 use domain::items::{
     ITEM_ANVIL, ITEM_BARREL, ITEM_BOOK, ITEM_BOOKSHELF, ITEM_CAMPFIRE, ITEM_CHIPPED_ANVIL,
-    ITEM_COAL, ITEM_COAL_BLOCK, ITEM_COMPOSTER, ITEM_COPPER_BLOCK, ITEM_DAMAGED_ANVIL,
-    ITEM_DIAMOND_BLOCK, ITEM_ENCHANTING_TABLE, ITEM_GLOWSTONE, ITEM_GLOWSTONE_DUST,
-    ITEM_GOLD_BLOCK, ITEM_LANTERN, ITEM_LAPIS_BLOCK, ITEM_OAK_SIGN, ITEM_REDSTONE_BLOCK,
-    ITEM_SANDSTONE,
+    ITEM_COAL, ITEM_COAL_BLOCK, ITEM_COMPOSTER, ITEM_COPPER_BLOCK, ITEM_CRYING_OBSIDIAN,
+    ITEM_DAMAGED_ANVIL, ITEM_DIAMOND_BLOCK, ITEM_ENCHANTING_TABLE, ITEM_GLOWSTONE,
+    ITEM_GLOWSTONE_DUST, ITEM_GOLD_BLOCK, ITEM_JACK_O_LANTERN, ITEM_LANTERN, ITEM_LAPIS_BLOCK,
+    ITEM_MAGMA_BLOCK, ITEM_OAK_SIGN, ITEM_REDSTONE_BLOCK, ITEM_REDSTONE_LAMP, ITEM_REDSTONE_TORCH,
+    ITEM_SANDSTONE, ITEM_SEA_LANTERN, ITEM_SHROOMLIGHT, ITEM_SOUL_CAMPFIRE, ITEM_SOUL_LANTERN,
+    ITEM_SOUL_SOIL, ITEM_SOUL_TORCH,
 };
 use domain::{BlockPos, Dimension, LookAngles, RejectReason};
 use engine::native::contracts::raycast::RayFace;
@@ -20,6 +23,23 @@ use super::support::{placement_overlaps_body, placement_support_block};
 use super::{BlockDrop, BlockObservation, BlockWrite, ItemPlacement, RuleReject, look_direction};
 use crate::core::state::AuthorityReadView;
 use crate::rules::harvest;
+
+pub(super) fn torch_block_at_face(id: BlockId, face: RayFace) -> Option<u16> {
+    let mount = match face {
+        RayFace::PosY => TorchMount::Standing,
+        RayFace::PosX => TorchMount::WallPosX,
+        RayFace::NegX => TorchMount::WallNegX,
+        RayFace::PosZ => TorchMount::WallPosZ,
+        RayFace::NegZ => TorchMount::WallNegZ,
+        RayFace::NegY => return None,
+    };
+    match id {
+        BlockId::Torch => Some(BlockState::torch(mount).id()),
+        BlockId::RedstoneTorch => Some(BlockState::redstone_torch(mount, true).id()),
+        BlockId::SoulTorch => Some(BlockState::soul_torch(mount).id()),
+        _ => None,
+    }
+}
 
 pub(super) fn item_placement(item: u16) -> Option<ItemPlacement> {
     if let Some(color) = DyeColor::from_wool_item(item) {
@@ -47,6 +67,16 @@ pub(super) fn item_placement(item: u16) -> Option<ItemPlacement> {
         ITEM_BARREL => Some(ItemPlacement::Fixed(BARREL)),
         ITEM_COMPOSTER => Some(ItemPlacement::Fixed(COMPOSTER)),
         ITEM_OAK_SIGN => Some(ItemPlacement::Fixed(OAK_SIGN)),
+        ITEM_REDSTONE_TORCH => Some(ItemPlacement::TorchByFace(BlockId::RedstoneTorch)),
+        ITEM_SEA_LANTERN => Some(ItemPlacement::Fixed(SEA_LANTERN)),
+        ITEM_JACK_O_LANTERN => Some(ItemPlacement::Fixed(JACK_O_LANTERN)),
+        ITEM_SOUL_TORCH => Some(ItemPlacement::TorchByFace(BlockId::SoulTorch)),
+        ITEM_SOUL_LANTERN => Some(ItemPlacement::Fixed(SOUL_LANTERN)),
+        ITEM_SOUL_CAMPFIRE => Some(ItemPlacement::Fixed(SOUL_CAMPFIRE)),
+        ITEM_REDSTONE_LAMP => Some(ItemPlacement::Fixed(REDSTONE_LAMP)),
+        ITEM_SHROOMLIGHT => Some(ItemPlacement::Fixed(SHROOMLIGHT)),
+        ITEM_MAGMA_BLOCK => Some(ItemPlacement::Fixed(MAGMA_BLOCK)),
+        ITEM_CRYING_OBSIDIAN => Some(ItemPlacement::Fixed(CRYING_OBSIDIAN)),
         _ => None,
     }
 }
@@ -77,6 +107,16 @@ pub(super) fn block_drop(id: BlockId) -> Option<BlockDrop> {
         BlockId::Barrel => Some(BlockDrop::Standard(ITEM_BARREL)),
         BlockId::Composter => Some(BlockDrop::Standard(ITEM_COMPOSTER)),
         BlockId::OakSign | BlockId::OakWallSign => Some(BlockDrop::Standard(ITEM_OAK_SIGN)),
+        BlockId::RedstoneTorch => Some(BlockDrop::Standard(ITEM_REDSTONE_TORCH)),
+        BlockId::SeaLantern => Some(BlockDrop::Standard(ITEM_SEA_LANTERN)),
+        BlockId::JackOLantern => Some(BlockDrop::Standard(ITEM_JACK_O_LANTERN)),
+        BlockId::SoulTorch => Some(BlockDrop::Standard(ITEM_SOUL_TORCH)),
+        BlockId::SoulLantern => Some(BlockDrop::Standard(ITEM_SOUL_LANTERN)),
+        BlockId::SoulCampfire => Some(BlockDrop::Standard(ITEM_SOUL_SOIL)),
+        BlockId::RedstoneLamp => Some(BlockDrop::Standard(ITEM_REDSTONE_LAMP)),
+        BlockId::Shroomlight => Some(BlockDrop::Standard(ITEM_SHROOMLIGHT)),
+        BlockId::MagmaBlock => Some(BlockDrop::Standard(ITEM_MAGMA_BLOCK)),
+        BlockId::CryingObsidian => Some(BlockDrop::Standard(ITEM_CRYING_OBSIDIAN)),
         _ => None,
     }
 }
@@ -160,7 +200,7 @@ fn lantern_can_stand(
     ))
 }
 
-fn resolve_lantern(ctx: &SurvivalPlaceCtx<'_>) -> Result<u16, PlacementResolveFailure> {
+fn resolve_lantern(ctx: &SurvivalPlaceCtx<'_>, soul: bool) -> Result<u16, PlacementResolveFailure> {
     let hanging = if ctx.hit_face == RayFace::NegY {
         if lantern_can_hang(ctx.view, ctx.dimension, ctx.target)
             .map_err(PlacementResolveFailure::from_preflight)?
@@ -184,7 +224,12 @@ fn resolve_lantern(ctx: &SurvivalPlaceCtx<'_>) -> Result<u16, PlacementResolveFa
     } else {
         return Err(PlacementResolveFailure::Refused(RejectReason::InvalidBlock));
     };
-    Ok(BlockState::lantern(hanging, ctx.target_obs.block == WATER_SOURCE).id())
+    let water = ctx.target_obs.block == WATER_SOURCE;
+    Ok(if soul {
+        BlockState::soul_lantern(hanging, water).id()
+    } else {
+        BlockState::lantern(hanging, water).id()
+    })
 }
 
 fn resolve_barrel(ctx: &SurvivalPlaceCtx<'_>) -> u16 {
@@ -251,10 +296,16 @@ pub(super) fn try_resolve_survival_placement(
         return Ok(None);
     };
     let placed = match id {
-        BlockId::Lantern => resolve_lantern(ctx)?,
+        BlockId::Lantern => resolve_lantern(ctx, false)?,
+        BlockId::SoulLantern => resolve_lantern(ctx, true)?,
+        BlockId::JackOLantern => BlockState::jack_o_lantern(ctx.facing.opposite()).id(),
         BlockId::Campfire => {
             let water = ctx.target_obs.block == WATER_SOURCE;
             BlockState::campfire(ctx.facing, !water, false, water).id()
+        }
+        BlockId::SoulCampfire => {
+            let water = ctx.target_obs.block == WATER_SOURCE;
+            BlockState::soul_campfire(ctx.facing, !water, false, water).id()
         }
         BlockId::Anvil | BlockId::ChippedAnvil | BlockId::DamagedAnvil => {
             BlockState::anvil(id, ctx.facing.clockwise())

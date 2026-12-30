@@ -39,8 +39,7 @@ pub(super) fn pick_flee_sun_target(
             continue;
         }
         let candidate = BlockPos::new(cx, cy, cz);
-        if is_dry_standable(view, dimension, candidate) && !can_see_sky(view, dimension, candidate)
-        {
+        if is_dry_standable(view, dimension, candidate) && !view.can_see_sky(dimension, candidate) {
             return Some(candidate);
         }
     }

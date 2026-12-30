@@ -14,6 +14,7 @@ mod go_random;
 pub mod collision;
 pub mod fluid_eval;
 pub mod fluid_rescan;
+pub mod light;
 pub mod lod;
 pub mod mesh;
 pub mod pathfind;

@@ -5,8 +5,8 @@ use domain::blocks::{
     DAMAGED_ANVIL, DANDELION, DIRT, DRAGON_EGG, DoorHalf, FARMLAND_DRY, FIRE, GLASS, GRASS,
     LAVA_FALLING, LAVA_LEVEL_7, LAVA_SOURCE, LEAVES, MELON, NETHERRACK, OAK_PLANKS, OBSIDIAN,
     POINTED_DRIPSTONE, PUMPKIN, RED_SAND, SAND, SHORT_GRASS, SOUL_FIRE, SOUL_SOIL, STONE,
-    SUGAR_CANE, SlabType, TORCH_STANDING, WATER_FALLING, WATER_SOURCE, WHITE_CONCRETE,
-    WHITE_CONCRETE_POWDER, WoodSpecies,
+    SUGAR_CANE, SlabType, WATER_FALLING, WATER_SOURCE, WHITE_CONCRETE, WHITE_CONCRETE_POWDER,
+    WoodSpecies,
 };
 
 fn slab_covers_face(b: engine::native::contracts::raycast::RayBox, face: SupportFace) -> bool {
@@ -61,6 +61,8 @@ fn face_sturdiness_covers_all_registered_blocks_and_unregistered_sentinel() {
                         | BlockId::Potato
                         | BlockId::Carrot
                         | BlockId::Torch
+                        | BlockId::RedstoneTorch
+                        | BlockId::SoulTorch
                         | BlockId::ShortGrass
                         | BlockId::SnowLayer
                         | BlockId::Fern
@@ -142,7 +144,9 @@ fn face_sturdiness_covers_all_registered_blocks_and_unregistered_sentinel() {
                         | BlockId::IronBars
                         | BlockId::WhiteCarpet
                         | BlockId::Lantern
+                        | BlockId::SoulLantern
                         | BlockId::Campfire
+                        | BlockId::SoulCampfire
                         | BlockId::Anvil
                         | BlockId::ChippedAnvil
                         | BlockId::DamagedAnvil
@@ -267,20 +271,33 @@ fn torch_attachment_and_survival_predicates_match_table() {
         let state = state_of(id);
         let kind = state.map(BlockState::block);
         if let Some(attachment) = torch_attachment(id) {
-            assert_eq!(kind, Some(BlockId::Torch));
+            assert!(
+                matches!(
+                    kind,
+                    Some(BlockId::Torch | BlockId::RedstoneTorch | BlockId::SoulTorch)
+                ),
+                "unexpected torch attachment for {id} ({kind:?})"
+            );
             assert_eq!(
                 attachment.support_offset,
                 attachment.required_support_face.opposite().offset(),
                 "torch {id}"
             );
-            let expected_kind = if id == TORCH_STANDING {
-                SupportType::Center
-            } else {
-                SupportType::Full
-            };
+            let expected_kind =
+                if state.and_then(BlockState::torch_mount) == Some(TorchMount::Standing) {
+                    SupportType::Center
+                } else {
+                    SupportType::Full
+                };
             assert_eq!(attachment.support_type, expected_kind, "torch {id}");
         } else {
-            assert_ne!(kind, Some(BlockId::Torch));
+            assert!(
+                !matches!(
+                    kind,
+                    Some(BlockId::Torch | BlockId::RedstoneTorch | BlockId::SoulTorch)
+                ),
+                "missing torch attachment for {id} ({kind:?})"
+            );
         }
         assert_eq!(
             is_snow_ground_block(id),
@@ -332,6 +349,8 @@ fn torch_attachment_and_survival_predicates_match_table() {
                     | BlockId::Potato
                     | BlockId::Carrot
                     | BlockId::Torch
+                    | BlockId::RedstoneTorch
+                    | BlockId::SoulTorch
                     | BlockId::ShortGrass
                     | BlockId::SnowLayer
                     | BlockId::Fern
@@ -376,6 +395,8 @@ fn torch_attachment_and_survival_predicates_match_table() {
                 | BlockId::Carrot
                 | BlockId::Door
                 | BlockId::Torch
+                | BlockId::RedstoneTorch
+                | BlockId::SoulTorch
                 | BlockId::Bed
                 | BlockId::ShortGrass
                 | BlockId::SnowLayer
@@ -517,6 +538,14 @@ fn torch_attachment_and_survival_predicates_match_table() {
             required_support_face: SupportFace::Down,
             support_type: SupportType::Center,
         })
+    );
+    assert_eq!(
+        lantern_attachment(BlockState::soul_lantern(false, false).id()),
+        lantern_attachment(BlockState::lantern(false, false).id())
+    );
+    assert_eq!(
+        lantern_attachment(BlockState::soul_lantern(true, true).id()),
+        lantern_attachment(BlockState::lantern(true, true).id())
     );
     assert_eq!(lantern_attachment(STONE), None);
     assert!(supports_standing_sign(STONE));

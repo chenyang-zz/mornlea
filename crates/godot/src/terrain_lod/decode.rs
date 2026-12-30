@@ -1,5 +1,5 @@
 use ::client::{LodFace, LodQuad, TilePos};
-use domain::blocks::{self, BlockId, DyeColor};
+use domain::blocks::{self, BlockId, DyeColor, HorizontalFacing};
 
 use crate::bridge::ATLAS_LAYER_BYTES;
 use crate::quad_decode::Face;
@@ -130,12 +130,40 @@ pub(crate) fn block_atlas_layer(material: u16, face: LodFace) -> Option<u16> {
         }
         blocks::SHORT_GRASS => Some(2),
         blocks::SNOW_LAYER_1..=blocks::SNOW_LAYER_4 => Some(if top { 162 } else { 163 }),
-        _ => match blocks::block_id(material) {
-            Some(BlockId::Fire) => Some(255),
-            Some(BlockId::SoulFire) => Some(452),
-            Some(BlockId::Netherrack) => Some(453),
-            Some(BlockId::Tnt) => Some(if top { 456 } else { 455 }),
-            _ => None,
+        _ => match blocks::state_of(material) {
+            Some(state) => match state.block() {
+                BlockId::Fire => Some(255),
+                BlockId::SoulFire => Some(452),
+                BlockId::Netherrack => Some(453),
+                BlockId::Tnt => Some(if top { 456 } else { 455 }),
+                BlockId::RedstoneTorch => Some(if state.lit() == Some(true) { 459 } else { 460 }),
+                BlockId::SeaLantern => Some(461),
+                BlockId::JackOLantern => Some(if top {
+                    218
+                } else {
+                    let front = matches!(
+                        (state.facing(), face),
+                        (Some(HorizontalFacing::West), LodFace::NegX)
+                            | (Some(HorizontalFacing::East), LodFace::PosX)
+                            | (Some(HorizontalFacing::North), LodFace::NegZ)
+                            | (Some(HorizontalFacing::South), LodFace::PosZ)
+                    );
+                    if front { 462 } else { 219 }
+                }),
+                BlockId::SoulTorch => Some(463),
+                BlockId::SoulLantern => Some(464),
+                BlockId::SoulCampfire => Some(if top && state.lit() == Some(true) {
+                    465
+                } else {
+                    268
+                }),
+                BlockId::RedstoneLamp => Some(if state.lit() == Some(true) { 467 } else { 466 }),
+                BlockId::Shroomlight => Some(468),
+                BlockId::MagmaBlock => Some(469),
+                BlockId::CryingObsidian => Some(470),
+                _ => None,
+            },
+            None => None,
         },
     }
 }
@@ -278,6 +306,16 @@ pub(crate) fn block_tint_rgb(material: u16) -> [f32; 3] {
         Some(BlockId::DragonEgg) => [0.16, 0.10, 0.22],
         Some(BlockId::PointedDripstone) => [0.54, 0.44, 0.35],
         Some(BlockId::Tnt) => [0.84, 0.22, 0.18],
+        Some(BlockId::RedstoneTorch) => [0.88, 0.22, 0.18],
+        Some(BlockId::SeaLantern) => [0.66, 0.85, 0.82],
+        Some(BlockId::JackOLantern) => [0.92, 0.56, 0.18],
+        Some(BlockId::SoulTorch) => [0.24, 0.84, 0.92],
+        Some(BlockId::SoulLantern) => [0.26, 0.72, 0.84],
+        Some(BlockId::SoulCampfire) => [0.34, 0.62, 0.66],
+        Some(BlockId::RedstoneLamp) => [0.62, 0.44, 0.24],
+        Some(BlockId::Shroomlight) => [0.92, 0.58, 0.22],
+        Some(BlockId::MagmaBlock) => [0.62, 0.26, 0.14],
+        Some(BlockId::CryingObsidian) => [0.32, 0.14, 0.52],
         Some(_) | None => {
             let hash = u32::from(material)
                 .wrapping_mul(2_654_435_761)

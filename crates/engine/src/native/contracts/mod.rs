@@ -2,6 +2,7 @@
 
 pub mod collision;
 pub mod fluid;
+pub mod light;
 pub mod mesh;
 pub mod pathfind;
 pub mod physics;
@@ -10,6 +11,7 @@ pub mod world;
 
 pub use collision::*;
 pub use fluid::*;
+pub use light::*;
 pub use mesh::*;
 pub use pathfind::*;
 pub use physics::*;

@@ -24,7 +24,6 @@ use crate::core::state::{AuthorityReadView, TickContext};
 use crate::rules::combat;
 use crate::rules::environment::effective_day_phase_at;
 use crate::rules::mobs::despawn::{DespawnDecision, evaluate_hostile_despawn};
-use crate::rules::mobs::light::{can_see_sky, local_block_light, local_sky_light};
 use crate::rules::mobs::{
     HostileKind, MobProfile, distance_sq_3d, normalize_yaw, roll_f32, spawn_category_cap,
     splitmix64, within_melee_range,

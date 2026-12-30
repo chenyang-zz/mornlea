@@ -79,7 +79,8 @@ pub use gravity_rules::{
 pub use mob_rules::{
     block_emission, block_light_attenuation, blocks_direct_sky, is_animal_spawn_surface,
     is_block_opaque, is_bright_for_animal, is_dark_enough_for_monster, is_daylight,
-    is_monster_spawn_surface, is_valid_mob_spawn_clearance, lightmap_brightness, sky_darken,
+    is_monster_spawn_surface, is_valid_mob_spawn_clearance, light_optical_table,
+    light_properties_differ, lightmap_brightness, sky_darken,
 };
 pub use ray_shapes::{
     block_ray_shape, fluid_ray_shape, is_fluid, is_fluid_source, is_lava, is_lava_source, is_water,
@@ -228,6 +229,8 @@ pub const fn is_empty_collision_block(block: u16) -> bool {
             | BlockId::Potato
             | BlockId::Carrot
             | BlockId::Torch
+            | BlockId::RedstoneTorch
+            | BlockId::SoulTorch
             | BlockId::ShortGrass
             | BlockId::SnowLayer
             | BlockId::Fern
@@ -464,9 +467,19 @@ mod tests {
             domain::blocks::BLUE_ICE,
             domain::blocks::NETHERRACK,
             domain::blocks::TNT,
+            domain::blocks::SEA_LANTERN,
+            domain::blocks::JACK_O_LANTERN,
+            domain::blocks::REDSTONE_LAMP,
+            domain::blocks::SHROOMLIGHT,
+            domain::blocks::MAGMA_BLOCK,
+            domain::blocks::CRYING_OBSIDIAN,
         ] {
             assert!(!is_empty_collision_block(solid));
             assert_eq!(block_collision_box(solid), Some(CollisionBox::UNIT));
+        }
+        for torch in [domain::blocks::REDSTONE_TORCH, domain::blocks::SOUL_TORCH] {
+            assert!(is_empty_collision_block(torch));
+            assert_eq!(block_collision_box(torch), None);
         }
         assert_eq!(block_collision_box(BLOCK_ID_MAX), Some(CollisionBox::UNIT));
     }

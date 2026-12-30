@@ -184,7 +184,7 @@ pub(super) fn advance_movement(
             kind == HostileKind::BoneThrower && is_daylight(phase) && entry.aux.fire_ticks > 0;
 
         if fleeing_sun {
-            if !can_see_sky(&view, entry.dimension, feet) {
+            if !view.can_see_sky(entry.dimension, feet) {
                 if entry.aux.wander.is_some() || entry.path.is_some() {
                     entry.aux.wander = None;
                     entry.path = None;

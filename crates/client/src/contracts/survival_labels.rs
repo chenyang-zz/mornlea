@@ -76,6 +76,34 @@ pub(super) const fn survival_block_label(state: BlockState) -> Option<&'static s
         BlockId::Composter => "堆肥桶",
         BlockId::OakSign => "橡木告示牌",
         BlockId::OakWallSign => "墙上的橡木告示牌",
+        BlockId::RedstoneTorch => {
+            if matches!(state.lit(), Some(true)) {
+                "红石火把"
+            } else {
+                "熄灭的红石火把"
+            }
+        }
+        BlockId::SeaLantern => "海晶灯",
+        BlockId::JackOLantern => "南瓜灯",
+        BlockId::SoulTorch => "灵魂火把",
+        BlockId::SoulLantern => "灵魂灯笼",
+        BlockId::SoulCampfire => {
+            if matches!(state.lit(), Some(true)) {
+                "灵魂营火"
+            } else {
+                "熄灭的灵魂营火"
+            }
+        }
+        BlockId::RedstoneLamp => {
+            if matches!(state.lit(), Some(true)) {
+                "点亮的红石灯"
+            } else {
+                "红石灯"
+            }
+        }
+        BlockId::Shroomlight => "菌光体",
+        BlockId::MagmaBlock => "岩浆块",
+        BlockId::CryingObsidian => "哭泣的黑曜石",
         _ => return None,
     })
 }

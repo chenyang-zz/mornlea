@@ -1,9 +1,12 @@
 use domain::blocks::{BlockId, state_of};
 use domain::items::{
     ITEM_ANVIL, ITEM_BARREL, ITEM_BOOKSHELF, ITEM_CAMPFIRE, ITEM_CHIPPED_ANVIL, ITEM_COAL_BLOCK,
-    ITEM_COMPOSTER, ITEM_COPPER_BLOCK, ITEM_DAMAGED_ANVIL, ITEM_DIAMOND_BLOCK,
-    ITEM_ENCHANTING_TABLE, ITEM_GLOWSTONE, ITEM_GOLD_BLOCK, ITEM_LANTERN, ITEM_LAPIS_BLOCK,
-    ITEM_OAK_SIGN, ITEM_REDSTONE_BLOCK, ITEM_SANDSTONE, ItemStack, is_bed, is_wool,
+    ITEM_COMPOSTER, ITEM_COPPER_BLOCK, ITEM_CRYING_OBSIDIAN, ITEM_DAMAGED_ANVIL,
+    ITEM_DIAMOND_BLOCK, ITEM_ENCHANTING_TABLE, ITEM_GLOWSTONE, ITEM_GOLD_BLOCK,
+    ITEM_JACK_O_LANTERN, ITEM_LANTERN, ITEM_LAPIS_BLOCK, ITEM_MAGMA_BLOCK, ITEM_OAK_SIGN,
+    ITEM_REDSTONE_BLOCK, ITEM_REDSTONE_LAMP, ITEM_REDSTONE_TORCH, ITEM_SANDSTONE, ITEM_SEA_LANTERN,
+    ITEM_SHROOMLIGHT, ITEM_SOUL_CAMPFIRE, ITEM_SOUL_LANTERN, ITEM_SOUL_TORCH, ItemStack, is_bed,
+    is_wool,
 };
 use domain::mining::{compost_chance_percent, is_intact_shovel};
 
@@ -20,7 +23,7 @@ pub(super) fn should_toggle_survival_block(block_id: u16, selected_stack: ItemSt
             }
             _ => false,
         },
-        BlockId::Campfire => {
+        BlockId::Campfire | BlockId::SoulCampfire => {
             state.lit() == Some(true)
                 && selected_stack.count() > 0
                 && selected_stack.durability() > 0
@@ -54,5 +57,15 @@ pub(super) const fn is_survival_placeable_item(item_id: u16) -> bool {
             | ITEM_BARREL
             | ITEM_COMPOSTER
             | ITEM_OAK_SIGN
+            | ITEM_REDSTONE_TORCH
+            | ITEM_SEA_LANTERN
+            | ITEM_JACK_O_LANTERN
+            | ITEM_SOUL_TORCH
+            | ITEM_SOUL_LANTERN
+            | ITEM_SOUL_CAMPFIRE
+            | ITEM_REDSTONE_LAMP
+            | ITEM_SHROOMLIGHT
+            | ITEM_MAGMA_BLOCK
+            | ITEM_CRYING_OBSIDIAN
     )
 }

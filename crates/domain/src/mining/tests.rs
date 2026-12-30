@@ -2,15 +2,17 @@ use super::*;
 use crate::blocks::{
     ACACIA_LEAVES, ACACIA_LOG, ACACIA_PLANKS, ACACIA_SAPLING, ANVIL, BASALT, BIRCH_LEAVES,
     BIRCH_LOG, BIRCH_PLANKS, BIRCH_SAPLING, BLOCK_ID_MAX, BLUE_ICE, BROWN_MUSHROOM, BlockId,
-    BlockState, CACTUS, CHIPPED_ANVIL, COBBLED_DEEPSLATE, COBBLESTONE, COPPER_ORE, DAMAGED_ANVIL,
-    DANDELION, DEEPSLATE, DEEPSLATE_COAL_ORE, DEEPSLATE_COPPER_ORE, DEEPSLATE_DIAMOND_ORE,
-    DEEPSLATE_GOLD_ORE, DEEPSLATE_IRON_ORE, DEEPSLATE_LAPIS_ORE, DEEPSLATE_REDSTONE_ORE,
-    DIAMOND_ORE, DRAGON_EGG, FERN, FIRE, GOLD_ORE, JUNGLE_LEAVES, JUNGLE_LOG, JUNGLE_PLANKS,
-    JUNGLE_SAPLING, LAPIS_ORE, LARGE_FERN_LOWER, LARGE_FERN_UPPER, LAVA_FALLING, LAVA_LEVEL_7,
-    LAVA_SOURCE, LILY_OF_THE_VALLEY, MELON, NETHERRACK, OBSIDIAN, POINTED_DRIPSTONE, PUMPKIN,
-    RED_MUSHROOM, RED_SAND, REDSTONE_ORE, SOUL_FIRE, SOUL_SOIL, SPRUCE_LEAVES, SPRUCE_LOG,
-    SPRUCE_PLANKS, SPRUCE_SAPLING, STONE, SUGAR_CANE, TALL_GRASS_LOWER, TALL_GRASS_UPPER, TNT,
-    WHITE_CONCRETE, WHITE_CONCRETE_POWDER, state_of,
+    BlockState, CACTUS, CHIPPED_ANVIL, COBBLED_DEEPSLATE, COBBLESTONE, COPPER_ORE, CRYING_OBSIDIAN,
+    DAMAGED_ANVIL, DANDELION, DEEPSLATE, DEEPSLATE_COAL_ORE, DEEPSLATE_COPPER_ORE,
+    DEEPSLATE_DIAMOND_ORE, DEEPSLATE_GOLD_ORE, DEEPSLATE_IRON_ORE, DEEPSLATE_LAPIS_ORE,
+    DEEPSLATE_REDSTONE_ORE, DIAMOND_ORE, DRAGON_EGG, FERN, FIRE, GOLD_ORE, JACK_O_LANTERN,
+    JUNGLE_LEAVES, JUNGLE_LOG, JUNGLE_PLANKS, JUNGLE_SAPLING, LAPIS_ORE, LARGE_FERN_LOWER,
+    LARGE_FERN_UPPER, LAVA_FALLING, LAVA_LEVEL_7, LAVA_SOURCE, LILY_OF_THE_VALLEY, MAGMA_BLOCK,
+    MELON, NETHERRACK, OBSIDIAN, POINTED_DRIPSTONE, PUMPKIN, RED_MUSHROOM, RED_SAND, REDSTONE_LAMP,
+    REDSTONE_ORE, REDSTONE_TORCH, SEA_LANTERN, SHROOMLIGHT, SOUL_CAMPFIRE, SOUL_FIRE, SOUL_LANTERN,
+    SOUL_SOIL, SOUL_TORCH, SPRUCE_LEAVES, SPRUCE_LOG, SPRUCE_PLANKS, SPRUCE_SAPLING, STONE,
+    SUGAR_CANE, TALL_GRASS_LOWER, TALL_GRASS_UPPER, TNT, WHITE_CONCRETE, WHITE_CONCRETE_POWDER,
+    state_of,
 };
 use crate::items::{
     ITEM_BROKEN_BOW, ITEM_BROKEN_IRON_HOE, ITEM_BROKEN_IRON_PICKAXE, ITEM_BROKEN_IRON_SHOVEL,
@@ -191,6 +193,20 @@ fn horizon_ground_tick_counts_and_harvest_rules() {
         (DRAGON_EGG, ITEM_NONE, 90, 90, true),
         (POINTED_DRIPSTONE, ITEM_NONE, 150, 151, false),
         (POINTED_DRIPSTONE, ITEM_STONE_PICKAXE, 12, 12, true),
+        (REDSTONE_TORCH, ITEM_NONE, 1, 1, true),
+        (SOUL_TORCH, ITEM_NONE, 1, 1, true),
+        (SEA_LANTERN, ITEM_NONE, 9, 9, true),
+        (REDSTONE_LAMP, ITEM_NONE, 9, 9, true),
+        (JACK_O_LANTERN, ITEM_NONE, 30, 30, true),
+        (SOUL_LANTERN, ITEM_NONE, 350, 350, false),
+        (SOUL_LANTERN, ITEM_STONE_PICKAXE, 27, 27, true),
+        (SOUL_CAMPFIRE, ITEM_NONE, 60, 61, true),
+        (SHROOMLIGHT, ITEM_NONE, 30, 30, true),
+        (SHROOMLIGHT, ITEM_STONE_HOE, 8, 8, true),
+        (SHROOMLIGHT, ITEM_IRON_HOE, 5, 5, true),
+        (MAGMA_BLOCK, ITEM_NONE, 50, 51, false),
+        (MAGMA_BLOCK, ITEM_STONE_PICKAXE, 4, 4, true),
+        (CRYING_OBSIDIAN, ITEM_IRON_PICKAXE, 251, 250, true),
     ];
     for (block, held, formula_ticks, loop_ticks, expected_harvest) in cases {
         let spec = block_mining_spec(block);
@@ -227,6 +243,10 @@ fn horizon_ground_tick_counts_and_harvest_rules() {
         assert!(!has_correct_tool_for_drops(unbreakable, ITEM_IRON_PICKAXE));
     }
     assert!(!has_correct_tool_for_drops(OBSIDIAN, ITEM_STONE_PICKAXE));
+    assert!(!has_correct_tool_for_drops(
+        CRYING_OBSIDIAN,
+        ITEM_STONE_PICKAXE
+    ));
     assert!(!block_mining_spec(BLUE_ICE).drops_without_silk_touch);
     assert!(!block_mining_spec(FIRE).drops_without_silk_touch);
     assert!(!block_mining_spec(SOUL_FIRE).drops_without_silk_touch);
@@ -316,9 +336,14 @@ fn extended_block_states_inherit_block_id_mining_specs_and_predicates() {
     assert!(is_storage_container(crate::blocks::BARREL));
     assert!(!is_chest(crate::blocks::BARREL));
     assert!(is_barrel(crate::blocks::BARREL));
+    assert!(is_torch(TORCH_STANDING));
+    assert!(is_torch(REDSTONE_TORCH));
+    assert!(is_torch(SOUL_TORCH));
     assert!(is_campfire(crate::blocks::CAMPFIRE));
+    assert!(is_campfire(SOUL_CAMPFIRE));
     assert!(is_composter(crate::blocks::COMPOSTER));
     assert!(is_lantern(crate::blocks::LANTERN));
+    assert!(is_lantern(SOUL_LANTERN));
     assert!(is_anvil(crate::blocks::ANVIL));
     assert!(is_anvil(crate::blocks::CHIPPED_ANVIL));
     assert!(is_anvil(crate::blocks::DAMAGED_ANVIL));
