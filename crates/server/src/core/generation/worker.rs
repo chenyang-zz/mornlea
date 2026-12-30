@@ -6,13 +6,13 @@ use std::thread;
 #[cfg(test)]
 use std::time::{Duration, Instant};
 
-use super::contracts::{
+use super::super::contracts::{
     ChunkKey, ChunkRequestId, Deadline, GenerationPoll, GenerationPort, Operation, RecoveredChunk,
     Resource, ServerError, ServerPhase, WorkerLifecycle,
 };
-use super::generation::ChunkGenerator;
-use super::worker_support::{self, Worker};
-use super::world::PreparedChunk;
+use super::super::worker_support::{self, Worker};
+use super::super::world::PreparedChunk;
+use super::ChunkGenerator;
 
 const MAX_REQUESTS: usize = 8;
 
