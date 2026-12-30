@@ -1,3 +1,4 @@
+use crate::blocks::BlockId;
 use crate::identity::DomainError;
 use crate::sections::{MAX_Y, MIN_Y};
 
@@ -146,6 +147,7 @@ pub struct DimensionFacts {
     fast_lava: bool,
     coordinate_scale: f64,
     bed_rule: BedRule,
+    infiniburn: &'static [BlockId],
 }
 
 impl DimensionFacts {
@@ -180,6 +182,21 @@ impl DimensionFacts {
     pub const fn bed_rule(self) -> BedRule {
         self.bed_rule
     }
+
+    pub const fn infiniburn_blocks(&self) -> &'static [BlockId] {
+        self.infiniburn
+    }
+
+    pub const fn is_infiniburn(&self, block: BlockId) -> bool {
+        let mut i = 0;
+        while i < self.infiniburn.len() {
+            if self.infiniburn[i] as u8 == block as u8 {
+                return true;
+            }
+            i += 1;
+        }
+        false
+    }
 }
 
 static OVERWORLD_FACTS: DimensionFacts = DimensionFacts {
@@ -202,6 +219,7 @@ static OVERWORLD_FACTS: DimensionFacts = DimensionFacts {
         can_set_spawn: BedRuleTest::Always,
         destroy_on_use: false,
     },
+    infiniburn: &[BlockId::Netherrack],
 };
 
 static DEPTHS_FACTS: DimensionFacts = DimensionFacts {
@@ -224,4 +242,5 @@ static DEPTHS_FACTS: DimensionFacts = DimensionFacts {
         can_set_spawn: BedRuleTest::Never,
         destroy_on_use: true,
     },
+    infiniburn: &[BlockId::Netherrack],
 };

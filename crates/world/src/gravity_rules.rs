@@ -64,6 +64,7 @@ pub const fn is_free_for_falling(block: u16) -> bool {
     match state.block() {
         BlockId::Air
         | BlockId::Fire
+        | BlockId::SoulFire
         | BlockId::Water
         | BlockId::Lava
         | BlockId::ShortGrass

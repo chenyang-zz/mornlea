@@ -3,10 +3,10 @@ use crate::ray_shapes::door_box;
 use domain::blocks::{
     AIR, ANVIL, Axis, BASALT, BLOCK_ID_MAX, BLUE_ICE, BlockState, CACTUS, CHIPPED_ANVIL, ChestType,
     DAMAGED_ANVIL, DANDELION, DIRT, DRAGON_EGG, DoorHalf, FARMLAND_DRY, FIRE, GLASS, GRASS,
-    LAVA_FALLING, LAVA_LEVEL_7, LAVA_SOURCE, LEAVES, MELON, OAK_PLANKS, OBSIDIAN,
-    POINTED_DRIPSTONE, PUMPKIN, RED_SAND, SAND, SHORT_GRASS, SOUL_SOIL, STONE, SUGAR_CANE,
-    SlabType, TORCH_STANDING, WATER_FALLING, WATER_SOURCE, WHITE_CONCRETE, WHITE_CONCRETE_POWDER,
-    WoodSpecies,
+    LAVA_FALLING, LAVA_LEVEL_7, LAVA_SOURCE, LEAVES, MELON, NETHERRACK, OAK_PLANKS, OBSIDIAN,
+    POINTED_DRIPSTONE, PUMPKIN, RED_SAND, SAND, SHORT_GRASS, SOUL_FIRE, SOUL_SOIL, STONE,
+    SUGAR_CANE, SlabType, TORCH_STANDING, WATER_FALLING, WATER_SOURCE, WHITE_CONCRETE,
+    WHITE_CONCRETE_POWDER, WoodSpecies,
 };
 
 fn slab_covers_face(b: engine::native::contracts::raycast::RayBox, face: SupportFace) -> bool {
@@ -56,6 +56,7 @@ fn face_sturdiness_covers_all_registered_blocks_and_unregistered_sentinel() {
                         | BlockId::Water
                         | BlockId::Lava
                         | BlockId::Fire
+                        | BlockId::SoulFire
                         | BlockId::Wheat
                         | BlockId::Potato
                         | BlockId::Carrot
@@ -326,6 +327,7 @@ fn torch_attachment_and_survival_predicates_match_table() {
                 BlockId::Air
                     | BlockId::Water
                     | BlockId::Fire
+                    | BlockId::SoulFire
                     | BlockId::Wheat
                     | BlockId::Potato
                     | BlockId::Carrot
@@ -365,6 +367,7 @@ fn torch_attachment_and_survival_predicates_match_table() {
                 BlockId::Lava => false,
                 BlockId::Air
                 | BlockId::Fire
+                | BlockId::SoulFire
                 | BlockId::Barrier
                 | BlockId::Glass
                 | BlockId::Farmland
@@ -559,16 +562,31 @@ fn torch_attachment_and_survival_predicates_match_table() {
     assert!(!grass_survives_under(LAVA_SOURCE));
     assert!(!grass_survives_under(LAVA_LEVEL_7));
     assert!(grass_survives_under(FIRE));
+    assert!(grass_survives_under(SOUL_FIRE));
+    assert!(!grass_survives_under(NETHERRACK));
     assert!(is_core_random_tick_block(LAVA_SOURCE));
     assert!(is_core_random_tick_block(LAVA_FALLING));
     assert!(is_core_random_tick_block(LAVA_LEVEL_7));
     assert!(!is_core_random_tick_block(DIRT));
     assert!(!is_core_random_tick_block(FIRE));
+    assert!(!is_core_random_tick_block(SOUL_FIRE));
+    assert!(!is_core_random_tick_block(NETHERRACK));
     assert!(supports_fire(STONE, [AIR; 6]));
     assert!(supports_fire(OBSIDIAN, [AIR; 6]));
     assert!(supports_fire(BASALT, [AIR; 6]));
     assert!(supports_fire(SOUL_SOIL, [AIR; 6]));
     assert!(supports_fire(BLUE_ICE, [AIR; 6]));
+    assert!(supports_fire(NETHERRACK, [AIR; 6]));
+    assert!(is_face_sturdy(
+        NETHERRACK,
+        SupportFace::Up,
+        SupportType::Full
+    ));
+    assert!(!is_face_sturdy(
+        SOUL_FIRE,
+        SupportFace::Up,
+        SupportType::Center
+    ));
     assert!(supports_fire(AIR, [AIR, AIR, OAK_PLANKS, AIR, AIR, AIR]));
     assert!(!supports_fire(AIR, [AIR; 6]));
     assert!(!supports_fire(AIR, [STONE; 6]));

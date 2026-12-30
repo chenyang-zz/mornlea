@@ -3,9 +3,9 @@ use domain::blocks::{
     ALLIUM, AZURE_BLUET, BASALT, BLOCK_ID_MAX, BLUE_ICE, BLUE_ORCHID, BROWN_MUSHROOM, BlockState,
     CORNFLOWER, ChestType, DANDELION, DoorHalf, DoorHinge, FERN, FIRE, HorizontalFacing,
     LARGE_FERN_LOWER, LARGE_FERN_UPPER, LAVA_FALLING, LAVA_LEVEL_7, LAVA_SOURCE,
-    LILY_OF_THE_VALLEY, MELON, OBSIDIAN, OXEYE_DAISY, POPPY, PUMPKIN, RED_MUSHROOM, SHORT_GRASS,
-    SOUL_SOIL, SlabType, TALL_GRASS_LOWER, TALL_GRASS_UPPER, WATER_FALLING, WATER_SOURCE,
-    WoodSpecies,
+    LILY_OF_THE_VALLEY, MELON, NETHERRACK, OBSIDIAN, OXEYE_DAISY, POPPY, PUMPKIN, RED_MUSHROOM,
+    SHORT_GRASS, SOUL_FIRE, SOUL_SOIL, SlabType, TALL_GRASS_LOWER, TALL_GRASS_UPPER, WATER_FALLING,
+    WATER_SOURCE, WoodSpecies,
 };
 
 #[test]
@@ -141,6 +141,12 @@ fn sub_voxel_dimensions_match_contract() {
         );
     };
     assert_outline_only(FIRE, [0.0, 0.0, 0.0], [1.0, PX, 1.0]);
+    assert_outline_only(
+        BlockState::fire(15).expect("fire age 15").id(),
+        [0.0, 0.0, 0.0],
+        [1.0, PX, 1.0],
+    );
+    assert_outline_only(SOUL_FIRE, [0.0, 0.0, 0.0], [1.0, PX, 1.0]);
     for species in WoodSpecies::ALL {
         assert_outline_only(
             species.sapling_block().default_state_id(),
@@ -227,7 +233,9 @@ fn sub_voxel_dimensions_match_contract() {
             [11.0 * PX, 6.0 * PX, 11.0 * PX],
         );
     }
-    for full in [PUMPKIN, MELON, OBSIDIAN, BASALT, SOUL_SOIL, BLUE_ICE] {
+    for full in [
+        PUMPKIN, MELON, OBSIDIAN, BASALT, SOUL_SOIL, BLUE_ICE, NETHERRACK,
+    ] {
         for mode in [
             RayBlockMode::Outline,
             RayBlockMode::Collider,

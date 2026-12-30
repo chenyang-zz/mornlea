@@ -110,7 +110,7 @@ pub fn block_ray_shape(block: u16, mode: RayBlockMode) -> RayShape {
     }
     match id {
         BlockId::Air | BlockId::Water | BlockId::Lava => RayShape::Empty,
-        BlockId::Fire => outline_only(mode, [0.0, 0.0, 0.0], [1.0, PX, 1.0]),
+        BlockId::Fire | BlockId::SoulFire => outline_only(mode, [0.0, 0.0, 0.0], [1.0, PX, 1.0]),
         BlockId::Farmland => RayShape::Box(RayBox::new([0.0, 0.0, 0.0], [1.0, 15.0 * PX, 1.0])),
         BlockId::Cactus => RayShape::Box(RayBox::new(
             [1.0 * PX, 0.0, 1.0 * PX],

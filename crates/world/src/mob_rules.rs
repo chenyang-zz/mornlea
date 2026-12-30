@@ -17,6 +17,7 @@ pub const fn block_emission(block: u16) -> u8 {
         | BlockId::Glowstone
         | BlockId::Lantern => 15,
         BlockId::Torch => 14,
+        BlockId::SoulFire => 10,
         BlockId::Furnace => match state.lit() {
             Some(true) => 13,
             _ => 0,
@@ -57,6 +58,7 @@ pub const fn is_block_opaque(block: u16) -> bool {
             | BlockId::Water
             | BlockId::Lava
             | BlockId::Fire
+            | BlockId::SoulFire
             | BlockId::Wheat
             | BlockId::Potato
             | BlockId::Carrot
@@ -117,6 +119,7 @@ pub fn is_monster_spawn_surface(block: u16) -> bool {
                         | BlockId::Water
                         | BlockId::Lava
                         | BlockId::Fire
+                        | BlockId::SoulFire
                 )
     ) && is_face_sturdy(block, SupportFace::Up, SupportType::Full)
 }
@@ -131,7 +134,7 @@ pub const fn is_valid_mob_spawn_clearance(block: u16) -> bool {
     is_empty_collision_block(block)
         && !is_water(block)
         && !is_lava(block)
-        && !matches!(block_id(block), Some(BlockId::Fire))
+        && !matches!(block_id(block), Some(BlockId::Fire | BlockId::SoulFire))
 }
 
 /// Horizon `Monster.isDarkEnoughToSpawn` (`mobs/spawn_rules.rs:264-282`) with

@@ -26,6 +26,7 @@ use engine::native::worldgen::seeded_params;
 pub mod arch_shapes;
 pub mod biomes;
 pub mod block_support;
+pub mod fire_rules;
 pub mod fluid_rules;
 pub mod gravity_rules;
 pub mod mob_rules;
@@ -47,10 +48,14 @@ pub use block_support::{
     SnowSupport, SupportFace, SupportType, TorchAttachment, blocks_cactus_neighbor, door_slab_face,
     farmland_survives_under, grass_survives_under, is_core_random_tick_block, is_face_sturdy,
     is_snow_canopy_block, is_snow_ground_block, ladder_attachment, lantern_attachment,
-    snow_support, supports_cactus_base, supports_carpet, supports_crop, supports_fire,
-    supports_ground_flora, supports_mushroom, supports_sapling, supports_short_grass,
-    supports_standing_sign, supports_sugar_cane_base, supports_wall_sign, torch_attachment,
-    wall_sign_attachment,
+    snow_support, supports_cactus_base, supports_carpet, supports_crop, supports_ground_flora,
+    supports_mushroom, supports_sapling, supports_short_grass, supports_standing_sign,
+    supports_sugar_cane_base, supports_wall_sign, torch_attachment, wall_sign_attachment,
+};
+pub use fire_rules::{
+    Flammability, flammability, is_increased_fire_burnout_biome, is_infiniburn_base,
+    is_soul_fire_base, is_valid_fire_location, resolve_fire_block, resolve_fire_block_with_age,
+    supports_fire, supports_soul_fire,
 };
 pub use fluid_rules::{
     LAVA_FALLING_BLOCK, LAVA_LEVEL_7_BLOCK, LAVA_SOURCE_BLOCK, WATER_FALLING_BLOCK,
@@ -212,6 +217,7 @@ pub const fn is_empty_collision_block(block: u16) -> bool {
             | BlockId::Water
             | BlockId::Lava
             | BlockId::Fire
+            | BlockId::SoulFire
             | BlockId::Wheat
             | BlockId::Potato
             | BlockId::Carrot
@@ -438,11 +444,19 @@ mod tests {
         assert!(is_empty_collision_block(domain::blocks::LAVA_FALLING));
         assert_eq!(block_collision_box(domain::blocks::FIRE), None);
         assert!(is_empty_collision_block(domain::blocks::FIRE));
+        for age in 0..=15u8 {
+            let aged_fire = BlockState::fire(age).expect("fire age").id();
+            assert_eq!(block_collision_box(aged_fire), None);
+            assert!(is_empty_collision_block(aged_fire));
+        }
+        assert_eq!(block_collision_box(domain::blocks::SOUL_FIRE), None);
+        assert!(is_empty_collision_block(domain::blocks::SOUL_FIRE));
         for solid in [
             domain::blocks::OBSIDIAN,
             domain::blocks::BASALT,
             domain::blocks::SOUL_SOIL,
             domain::blocks::BLUE_ICE,
+            domain::blocks::NETHERRACK,
         ] {
             assert!(!is_empty_collision_block(solid));
             assert_eq!(block_collision_box(solid), Some(CollisionBox::UNIT));

@@ -111,7 +111,7 @@ impl BlockState {
                 block,
                 props: BlockProps::DoublePlant(PlantHalf::Lower),
             },
-            BlockId::SugarCane | BlockId::Cactus => Self {
+            BlockId::SugarCane | BlockId::Cactus | BlockId::Fire => Self {
                 block,
                 props: BlockProps::Aged16(0),
             },

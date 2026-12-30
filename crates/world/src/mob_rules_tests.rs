@@ -3,9 +3,9 @@ use domain::blocks::{
     ANVIL, Axis, BARRIER, BASALT, BEDROCK, BLOCK_ID_MAX, BLUE_ICE, BROWN_MUSHROOM, BlockState,
     CACTUS, ChestType, DANDELION, DOOR_LOWER_LAST, DOOR_UPPER, DRAGON_EGG, FARMLAND_DRY,
     FARMLAND_WET, FERN, FIRE, GLASS, HorizontalFacing, LAVA_FALLING, LAVA_LEVEL_7, LAVA_SOURCE,
-    LEAVES, LIGHT_BLOCK, MELON, OBSIDIAN, POINTED_DRIPSTONE, PUMPKIN, RED_SAND, SOUL_SOIL, STONE,
-    SUGAR_CANE, SlabType, TALL_GRASS_LOWER, WATER_FALLING, WATER_SOURCE, WHITE_CONCRETE,
-    WHITE_CONCRETE_POWDER, WoodSpecies,
+    LEAVES, LIGHT_BLOCK, MELON, NETHERRACK, OBSIDIAN, POINTED_DRIPSTONE, PUMPKIN, RED_SAND,
+    SOUL_FIRE, SOUL_SOIL, STONE, SUGAR_CANE, SlabType, TALL_GRASS_LOWER, WATER_FALLING,
+    WATER_SOURCE, WHITE_CONCRETE, WHITE_CONCRETE_POWDER, WoodSpecies,
 };
 
 #[test]
@@ -22,6 +22,7 @@ fn emission_and_attenuation_cover_all_registered_blocks() {
             ) => 15,
             Some(BlockId::Campfire) if state.and_then(BlockState::lit) == Some(true) => 15,
             Some(BlockId::Torch) => 14,
+            Some(BlockId::SoulFire) => 10,
             Some(BlockId::Furnace) if state.and_then(BlockState::lit) == Some(true) => 13,
             Some(BlockId::EnchantingTable) => 7,
             _ => 0,
@@ -40,6 +41,9 @@ fn emission_and_attenuation_cover_all_registered_blocks() {
         assert_eq!(block_emission(lava), 15);
     }
     assert_eq!(block_emission(FIRE), 15);
+    assert_eq!(block_emission(BlockState::fire(15).unwrap().id()), 15);
+    assert_eq!(block_emission(SOUL_FIRE), 10);
+    assert_eq!(block_emission(NETHERRACK), 0);
     for facing in HorizontalFacing::ALL {
         assert_eq!(block_emission(BlockState::furnace(facing, true).id()), 13);
         assert_eq!(block_emission(BlockState::furnace(facing, false).id()), 0);
@@ -66,6 +70,7 @@ fn opacity_and_direct_sky_blocking_cover_all_registered_and_waterlogged_blocks()
                         | BlockId::Water
                         | BlockId::Lava
                         | BlockId::Fire
+                        | BlockId::SoulFire
                         | BlockId::Wheat
                         | BlockId::Potato
                         | BlockId::Carrot
@@ -168,6 +173,7 @@ fn opacity_and_direct_sky_blocking_cover_all_registered_and_waterlogged_blocks()
         BASALT,
         SOUL_SOIL,
         BLUE_ICE,
+        NETHERRACK,
         RED_SAND,
         WHITE_CONCRETE_POWDER,
         WHITE_CONCRETE,
@@ -195,6 +201,8 @@ fn opacity_and_direct_sky_blocking_cover_all_registered_and_waterlogged_blocks()
     assert!(blocks_direct_sky(LAVA_FALLING));
     assert!(!is_block_opaque(FIRE));
     assert!(!blocks_direct_sky(FIRE));
+    assert!(!is_block_opaque(SOUL_FIRE));
+    assert!(!blocks_direct_sky(SOUL_FIRE));
     assert!(!is_block_opaque(BLOCK_ID_MAX));
 }
 
@@ -294,6 +302,7 @@ fn spawn_surfaces_and_clearance_cover_all_registered_blocks() {
                         | BlockId::RedSand
                         | BlockId::WhiteConcretePowder
                         | BlockId::WhiteConcrete
+                        | BlockId::Netherrack
                 )
         }) && is_face_sturdy(id, SupportFace::Up, SupportType::Full);
         assert_eq!(
@@ -358,6 +367,7 @@ fn spawn_surfaces_and_clearance_cover_all_registered_blocks() {
     assert!(is_monster_spawn_surface(BASALT));
     assert!(is_monster_spawn_surface(SOUL_SOIL));
     assert!(is_monster_spawn_surface(BLUE_ICE));
+    assert!(is_monster_spawn_surface(NETHERRACK));
     assert!(!is_monster_spawn_surface(CACTUS));
     assert!(!is_valid_mob_spawn_clearance(CACTUS));
     assert!(is_valid_mob_spawn_clearance(DANDELION));
@@ -386,6 +396,7 @@ fn spawn_surfaces_and_clearance_cover_all_registered_blocks() {
     assert!(!is_monster_spawn_surface(LAVA_SOURCE));
     assert!(!is_monster_spawn_surface(LAVA_FALLING));
     assert!(!is_monster_spawn_surface(FIRE));
+    assert!(!is_monster_spawn_surface(SOUL_FIRE));
     assert!(!is_monster_spawn_surface(FARMLAND_DRY));
     assert!(!is_monster_spawn_surface(DOOR_LOWER_LAST));
     assert!(!is_monster_spawn_surface(DOOR_UPPER));
@@ -393,6 +404,7 @@ fn spawn_surfaces_and_clearance_cover_all_registered_blocks() {
     assert!(!is_valid_mob_spawn_clearance(LAVA_SOURCE));
     assert!(!is_valid_mob_spawn_clearance(LAVA_FALLING));
     assert!(!is_valid_mob_spawn_clearance(FIRE));
+    assert!(!is_valid_mob_spawn_clearance(SOUL_FIRE));
     assert!(!is_valid_mob_spawn_clearance(DOOR_UPPER));
 }
 

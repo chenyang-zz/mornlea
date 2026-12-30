@@ -3,11 +3,11 @@ use domain::blocks::{
     AIR as AIR_ID, BASALT, BIRCH_LOG, BLUE_ICE, BROWN_MUSHROOM, BlockState, CACTUS, COBBLESTONE,
     ChestType, Connect4, DANDELION, DRAGON_EGG, DripstoneThickness, FERN, FIRE, HorizontalFacing,
     JUNGLE_LEAVES, LARGE_FERN_LOWER, LARGE_FERN_UPPER, LAVA_FALLING, LAVA_LEVEL_7, LAVA_SOURCE,
-    MELON, OAK_FENCE, OAK_LOG, OAK_PLANKS, OBSIDIAN, POINTED_DRIPSTONE, PUMPKIN, RED_MUSHROOM,
-    RED_SAND, SHORT_GRASS, SOUL_SOIL, SPRUCE_PLANKS, SPRUCE_SAPLING, STONE, SUGAR_CANE, SlabType,
-    StairShape, TALL_GRASS_LOWER, TALL_GRASS_UPPER, VerticalDirection, VerticalHalf, WATER_FALLING,
-    WATER_SOURCE, WHITE_CARPET, WHITE_CONCRETE, WHITE_CONCRETE_POWDER, WHITE_WOOL, WallSide,
-    WoodSpecies, is_waterlogged_state_id,
+    MELON, NETHERRACK, OAK_FENCE, OAK_LOG, OAK_PLANKS, OBSIDIAN, POINTED_DRIPSTONE, PUMPKIN,
+    RED_MUSHROOM, RED_SAND, SHORT_GRASS, SOUL_FIRE, SOUL_SOIL, SPRUCE_PLANKS, SPRUCE_SAPLING,
+    STONE, SUGAR_CANE, SlabType, StairShape, TALL_GRASS_LOWER, TALL_GRASS_UPPER, VerticalDirection,
+    VerticalHalf, WATER_FALLING, WATER_SOURCE, WHITE_CARPET, WHITE_CONCRETE, WHITE_CONCRETE_POWDER,
+    WHITE_WOOL, WallSide, WoodSpecies, is_waterlogged_state_id,
 };
 
 fn dir_for_facing(facing: HorizontalFacing) -> FluidDirection {
@@ -205,6 +205,7 @@ fn table_covers_all_registered_blocks_and_waterlogging_rules() {
                             | BlockId::Fern
                             | BlockId::WhiteCarpet
                             | BlockId::Fire
+                            | BlockId::SoulFire
                     ) || block.is_sapling()
                         || block.is_flower()
                         || block.is_mushroom()
@@ -316,6 +317,8 @@ fn table_covers_all_registered_blocks_and_waterlogging_rules() {
         BROWN_MUSHROOM,
         RED_MUSHROOM,
         FIRE,
+        BlockState::fire(15).unwrap().id(),
+        SOUL_FIRE,
     ] {
         assert!(is_fluid_washable(washable));
     }
@@ -328,6 +331,7 @@ fn table_covers_all_registered_blocks_and_waterlogging_rules() {
         SPRUCE_PLANKS,
         OBSIDIAN,
         BASALT,
+        NETHERRACK,
         RED_SAND,
         WHITE_CONCRETE_POWDER,
         WHITE_CONCRETE,
@@ -656,6 +660,8 @@ fn fluid_delays_reactions_and_flammability_match_horizon_rules() {
         WATER_SOURCE,
         LAVA_SOURCE,
         FIRE,
+        SOUL_FIRE,
+        NETHERRACK,
         COBBLESTONE,
     ] {
         assert!(
@@ -665,9 +671,11 @@ fn fluid_delays_reactions_and_flammability_match_horizon_rules() {
     }
     assert!(blocks_lava_fire_spread(STONE));
     assert!(blocks_lava_fire_spread(OBSIDIAN));
+    assert!(blocks_lava_fire_spread(NETHERRACK));
     assert!(!blocks_lava_fire_spread(AIR_ID));
     assert!(!blocks_lava_fire_spread(LAVA_SOURCE));
     assert!(!blocks_lava_fire_spread(FIRE));
+    assert!(!blocks_lava_fire_spread(SOUL_FIRE));
 }
 
 #[test]
