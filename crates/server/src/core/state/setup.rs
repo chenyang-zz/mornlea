@@ -22,6 +22,7 @@ impl<'a> TickContext<'a> {
         context.sleeping = residents.sleeping;
         context.blocks = residents.blocks;
         context.ready = residents.ready;
+        context.light = residents.light;
         context.drops = residents.drops;
         context.containers = residents.containers;
         context.container_chunks = residents.container_chunks;
@@ -53,12 +54,19 @@ impl<'a> TickContext<'a> {
     ) -> Self {
         let mut context = Self::from_parts(authority, budget);
         context.world = Some(initial.world);
+        let mut installed = Vec::with_capacity(initial.chunks.len());
         for (key, generation, revision, chunk) in &initial.chunks {
-            context.preload_ready_chunk(
+            let loaded = context.preload_ready_chunk_unlit(
                 ReadyChunk::try_new(*key, *generation, *revision, chunk.clone())
                     .expect("fixture chunks must satisfy the storage contract"),
             );
+            installed.push(loaded);
         }
+        context.light.on_chunks_installed(
+            &context.ready,
+            &installed,
+            &mut context.authority.light_scratch,
+        );
         for record in &initial.containers {
             context.preload_container(record.clone());
         }
@@ -100,6 +108,8 @@ impl<'a> TickContext<'a> {
             support_queue: SupportQueue::default(),
             composter_ready: BTreeMap::new(),
             ready: BTreeMap::new(),
+            light: ServerLightField::default(),
+            pending_light_edits: Vec::new(),
             containers: BTreeMap::new(),
             container_chunks: BTreeMap::new(),
             viewers,

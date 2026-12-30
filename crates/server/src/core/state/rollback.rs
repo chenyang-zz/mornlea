@@ -21,12 +21,14 @@ pub(super) struct CompoundUndo {
     falling_blocks: Option<Vec<FallingBlockRecord>>,
     primed_tnts: Option<Vec<PrimedTntRecord>>,
     damage_len: Option<usize>,
+    pending_light_edits_len: usize,
 }
 
 impl CompoundUndo {
     pub(super) fn capture(context: &TickContext<'_>, parts: &[RuleEffect]) -> Self {
         let mut undo = Self {
             actors_len: context.actors.len(),
+            pending_light_edits_len: context.pending_light_edits.len(),
             ..Self::default()
         };
         for part in parts {
@@ -210,6 +212,9 @@ impl CompoundUndo {
         if let Some(length) = self.damage_len {
             context.damage_intents.truncate(length);
         }
+        context
+            .pending_light_edits
+            .truncate(self.pending_light_edits_len);
     }
 }
 

@@ -31,6 +31,7 @@ use super::contracts::*;
 use super::deferred_commands::DeferredCommands;
 use super::drop_store::{self, DropState};
 use super::interaction::look_direction;
+use super::light::ServerLightField;
 use super::login_seed::{SeededPlayer, seed_player};
 use super::publication::{EnqueueOutcome, PreparedFrame, PreparedPublicationPort};
 use super::publication_project::{PublicationCategory, TickOutcome, trusted_observer_receives};
@@ -59,6 +60,7 @@ mod restoration;
 pub(crate) use ports::encode_packet;
 mod collision_read;
 mod fluid_read;
+mod light_read;
 mod path_read;
 pub(crate) use collision_read::AuthorityCollisionReader;
 pub(crate) use fluid_read::{AuthorityFluidReader, AuthorityFluidRescanReader};
@@ -208,7 +210,7 @@ pub struct AuthorityState {
     trusted_observer_enabled: bool,
     trusted_observers: BTreeMap<SessionKey, trusted_observer::TrustedObserverRecord>,
     path_scratch: Option<engine::native::contracts::pathfind::PathScratch>,
-    mob_light_scratch: Option<crate::rules::mobs::light::MobLightScratch>,
+    light_scratch: engine::native::contracts::light::LightFieldScratch,
 }
 
 impl AuthorityState {
@@ -237,6 +239,7 @@ pub struct AuthorityReadView<'a> {
     inventories: &'a BTreeMap<ActorKey, InventoryRecord>,
     blocks: &'a ChunkBlockObservations,
     ready: &'a BTreeMap<ChunkKey, ReadyChunk>,
+    light: &'a ServerLightField,
     actors: &'a [ActorRecord],
     runtimes: &'a BTreeMap<ActorKey, ActorRuntime>,
     mining: &'a BTreeMap<ActorKey, MiningProgress>,
@@ -276,6 +279,8 @@ pub struct TickContext<'a> {
     support_queue: SupportQueue,
     composter_ready: BTreeMap<(Dimension, BlockPos), u64>,
     ready: BTreeMap<ChunkKey, ReadyChunk>,
+    light: ServerLightField,
+    pending_light_edits: Vec<(Dimension, [i32; 3])>,
     containers: BTreeMap<ContainerRef, ContainerRecord>,
     container_chunks: BTreeMap<ChunkKey, ContainerState>,
     viewers: BTreeMap<SessionKey, ViewLease>,

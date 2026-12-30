@@ -1,5 +1,4 @@
 pub(crate) mod despawn;
-pub(crate) mod light;
 pub(crate) mod loot;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

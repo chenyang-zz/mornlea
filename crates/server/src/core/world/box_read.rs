@@ -90,4 +90,42 @@ impl ReadyChunk {
             }
         }
     }
+
+    #[inline]
+    pub(crate) fn section_block_at(&self, section: usize, cell: usize) -> u16 {
+        self.block_index(section * 4096 + cell)
+    }
+
+    pub(crate) fn fill_section_blocks(&self, section: usize, dst: &mut [u16; 4096]) {
+        let snap = &self.base.sections[section];
+        match snap.kind {
+            StorageKind::Single => dst.fill(snap.single),
+            StorageKind::Indexed | StorageKind::Direct => {
+                let bits = usize::from(snap.bits);
+                let per_word = 64 / bits;
+                let mask = (1u64 << bits) - 1;
+                let indexed = snap.kind == StorageKind::Indexed;
+                let packed = &snap.packed;
+                let palette = &snap.palette;
+                for (cell, out) in dst.iter_mut().enumerate() {
+                    let raw =
+                        ((packed[cell / per_word] >> ((cell % per_word) * bits)) & mask) as u16;
+                    *out = if indexed {
+                        palette[usize::from(raw)]
+                    } else {
+                        raw
+                    };
+                }
+            }
+        }
+        if self.pages.is_some() {
+            let base_page = section * 32;
+            for page_offset in 0..32 {
+                if let Some(leaf) = super::page_leaf(&self.pages, base_page + page_offset) {
+                    let start = page_offset * 128;
+                    dst[start..start + 128].copy_from_slice(leaf);
+                }
+            }
+        }
+    }
 }

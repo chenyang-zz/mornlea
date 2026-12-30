@@ -83,11 +83,16 @@ fn inside_hazard_damage(
                     _ => {}
                 }
                 if !sneaking
-                    && domain::blocks::state_of(block).is_some_and(|st| {
-                        st.block() == domain::blocks::BlockId::Campfire && st.lit() == Some(true)
-                    })
+                    && let Some(st) = domain::blocks::state_of(block)
+                    && st.lit() == Some(true)
                 {
-                    damage = damage.max(FIRE_DAMAGE);
+                    match st.block() {
+                        domain::blocks::BlockId::Campfire => damage = damage.max(FIRE_DAMAGE),
+                        domain::blocks::BlockId::SoulCampfire => {
+                            damage = damage.max(SOUL_FIRE_DAMAGE);
+                        }
+                        _ => {}
+                    }
                 }
             }
         }

@@ -28,6 +28,8 @@ const fn build_world_path_types() -> [PathType; BLOCK_ID_MAX as usize] {
                     | BlockId::Potato
                     | BlockId::Carrot
                     | BlockId::Torch
+                    | BlockId::RedstoneTorch
+                    | BlockId::SoulTorch
                     | BlockId::ShortGrass
                     | BlockId::SnowLayer
                     | BlockId::Fern
@@ -44,7 +46,11 @@ const fn build_world_path_types() -> [PathType; BLOCK_ID_MAX as usize] {
                 match block {
                     BlockId::Water => PathType::Water,
                     BlockId::Lava | BlockId::Fire | BlockId::SoulFire => PathType::Lava,
-                    BlockId::Campfire if matches!(state.lit(), Some(true)) => PathType::Lava,
+                    BlockId::Campfire | BlockId::SoulCampfire
+                        if matches!(state.lit(), Some(true)) =>
+                    {
+                        PathType::Lava
+                    }
                     BlockId::Door => match (state.door_half(), state.open()) {
                         (Some(DoorHalf::Upper), _) => PathType::DoorUpper,
                         (Some(DoorHalf::Lower), Some(false)) => PathType::DoorWoodClosed,

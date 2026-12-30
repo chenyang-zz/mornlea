@@ -231,7 +231,7 @@ mod tests {
     fn shared_world_path_table_matches_all_registered_block_ids() {
         use domain::blocks::{
             AIR, BED_FOOT_SOUTH, BED_HEAD_EAST, BLOCK_ID_MAX, DoorHalf, FARMLAND_DRY, FARMLAND_WET,
-            LAVA_SOURCE, TORCH_STANDING, TORCH_WALL_NEG_Z, WATER_LEVEL_7, WATER_SOURCE, state_of,
+            LAVA_SOURCE, WATER_LEVEL_7, WATER_SOURCE, state_of,
         };
         use engine::native::contracts::pathfind::PathType;
 
@@ -244,7 +244,7 @@ mod tests {
                 || domain::mining::is_plant(id)
                 || domain::mining::is_snow_layer(id)
                 || domain::mining::is_sign(id)
-                || (TORCH_STANDING..=TORCH_WALL_NEG_Z).contains(&id)
+                || domain::mining::is_torch(id)
             {
                 PathType::Open
             } else if (WATER_SOURCE..=WATER_LEVEL_7).contains(&id) {

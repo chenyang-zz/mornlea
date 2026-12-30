@@ -3,12 +3,16 @@ use domain::{BlockPos, ChunkPos, Dimension};
 use storage::{Chunk, ContainerSnapshot, StorageKind};
 use world::mob_rules::{block_emission, block_light_attenuation, is_block_opaque};
 
-use super::*;
 use crate::core::contracts::{
     BlockWrite, ChunkKey, RuleEffect, ServerLimits, SystemRule, TickBudget,
 };
-use crate::core::state::{AuthorityState, TickContext};
+use crate::core::state::{AuthorityReadView, AuthorityState, TickContext};
 use crate::core::world::ReadyChunk;
+
+const LIGHT_RADIUS: i32 = 14;
+const LIGHT_SIDE: usize = (2 * LIGHT_RADIUS + 1) as usize;
+const LIGHT_CELLS: usize = LIGHT_SIDE * LIGHT_SIDE * LIGHT_SIDE;
+const LIGHT_MAX_LEVEL: u8 = 15;
 
 fn test_authority() -> AuthorityState {
     AuthorityState::try_new(
@@ -147,51 +151,15 @@ fn can_see_sky_prunes_via_heightmap_and_distinguishes_glass_leaves_water_and_sta
     });
 
     let view = ctx.read();
-    assert!(can_see_sky(
-        &view,
-        Dimension::OVERWORLD,
-        BlockPos::new(0, 64, 0)
-    ));
-    assert!(can_see_sky(
-        &view,
-        Dimension::OVERWORLD,
-        BlockPos::new(1, 65, 1)
-    ));
-    assert!(!can_see_sky(
-        &view,
-        Dimension::OVERWORLD,
-        BlockPos::new(1, 64, 1)
-    ));
-    assert!(!can_see_sky(
-        &view,
-        Dimension::OVERWORLD,
-        BlockPos::new(1, 63, 1)
-    ));
-    assert!(can_see_sky(
-        &view,
-        Dimension::OVERWORLD,
-        BlockPos::new(2, 65, 2)
-    ));
-    assert!(!can_see_sky(
-        &view,
-        Dimension::OVERWORLD,
-        BlockPos::new(3, 65, 3)
-    ));
-    assert!(!can_see_sky(
-        &view,
-        Dimension::OVERWORLD,
-        BlockPos::new(4, 65, 4)
-    ));
-    assert!(!can_see_sky(
-        &view,
-        Dimension::OVERWORLD,
-        BlockPos::new(32, 65, 32)
-    ));
-    assert!(!can_see_sky(
-        &view,
-        Dimension::OVERWORLD,
-        BlockPos::new(0, -65, 0)
-    ));
+    assert!(view.can_see_sky(Dimension::OVERWORLD, BlockPos::new(0, 64, 0)));
+    assert!(view.can_see_sky(Dimension::OVERWORLD, BlockPos::new(1, 65, 1)));
+    assert!(!view.can_see_sky(Dimension::OVERWORLD, BlockPos::new(1, 64, 1)));
+    assert!(!view.can_see_sky(Dimension::OVERWORLD, BlockPos::new(1, 63, 1)));
+    assert!(view.can_see_sky(Dimension::OVERWORLD, BlockPos::new(2, 65, 2)));
+    assert!(!view.can_see_sky(Dimension::OVERWORLD, BlockPos::new(3, 65, 3)));
+    assert!(!view.can_see_sky(Dimension::OVERWORLD, BlockPos::new(4, 65, 4)));
+    assert!(!view.can_see_sky(Dimension::OVERWORLD, BlockPos::new(32, 65, 32)));
+    assert!(!view.can_see_sky(Dimension::OVERWORLD, BlockPos::new(0, -65, 0)));
 
     let roof = BlockPos::new(0, 72, 0);
     let obs = ctx
@@ -204,33 +172,25 @@ fn can_see_sky_prunes_via_heightmap_and_distinguishes_glass_leaves_water_and_sta
         vec![BlockWrite::try_new(obs, STONE).expect("write")],
     );
     ctx.stage(RuleEffect::Blocks(txn)).expect("stage roof");
-    assert!(!can_see_sky(
-        &ctx.read(),
-        Dimension::OVERWORLD,
-        BlockPos::new(0, 64, 0)
-    ));
-    assert!(can_see_sky(
-        &ctx.read(),
-        Dimension::OVERWORLD,
-        BlockPos::new(0, 73, 0)
-    ));
+    assert!(
+        !ctx.read()
+            .can_see_sky(Dimension::OVERWORLD, BlockPos::new(0, 64, 0))
+    );
+    assert!(
+        ctx.read()
+            .can_see_sky(Dimension::OVERWORLD, BlockPos::new(0, 73, 0))
+    );
 }
 
 #[test]
-fn local_block_light_matches_reference_across_emitters_glass_water_walls_and_fast_path() {
+fn persistent_block_light_matches_reference_across_emitters_glass_water_walls_and_fast_path() {
     let mut authority = test_authority();
     let mut ctx = TickContext::harness(&mut authority, TickBudget::full());
-    let mut scratch = MobLightScratch::new();
 
     preload_chunks(&mut ctx, Dimension::OVERWORLD, -1, 1, |_| {});
     assert_eq!(
-        local_block_light(
-            &ctx.read(),
-            Dimension::OVERWORLD,
-            BlockPos::new(0, 64, 0),
-            &mut scratch
-        )
-        .expect("empty light"),
+        ctx.read()
+            .block_light(Dimension::OVERWORLD, BlockPos::new(0, 64, 0)),
         0
     );
 
@@ -265,76 +225,38 @@ fn local_block_light_matches_reference_across_emitters_glass_water_walls_and_fas
         BlockPos::new(10, 64, 14),
     ];
     for pos in probes {
-        let got = local_block_light(&view, Dimension::OVERWORLD, pos, &mut scratch).expect("light");
+        let got = view.block_light(Dimension::OVERWORLD, pos);
         let want = reference_block_light(&view, Dimension::OVERWORLD, pos);
         assert_eq!(got, want, "parity mismatch at {pos:?}");
     }
     assert_eq!(
-        local_block_light(
-            &view,
-            Dimension::OVERWORLD,
-            BlockPos::new(0, 64, 0),
-            &mut scratch
-        )
-        .unwrap(),
+        view.block_light(Dimension::OVERWORLD, BlockPos::new(0, 64, 0)),
         14
     );
     assert_eq!(
-        local_block_light(
-            &view,
-            Dimension::OVERWORLD,
-            BlockPos::new(1, 64, 0),
-            &mut scratch
-        )
-        .unwrap(),
+        view.block_light(Dimension::OVERWORLD, BlockPos::new(1, 64, 0)),
         13
     );
     assert_eq!(
-        local_block_light(
-            &view,
-            Dimension::OVERWORLD,
-            BlockPos::new(-1, 64, 0),
-            &mut scratch
-        )
-        .unwrap(),
+        view.block_light(Dimension::OVERWORLD, BlockPos::new(-1, 64, 0)),
         12
     );
     assert_eq!(
-        local_block_light(
-            &view,
-            Dimension::OVERWORLD,
-            BlockPos::new(14, 64, 14),
-            &mut scratch
-        )
-        .unwrap(),
+        view.block_light(Dimension::OVERWORLD, BlockPos::new(14, 64, 14)),
         15
     );
     assert_eq!(
-        local_block_light(
-            &view,
-            Dimension::OVERWORLD,
-            BlockPos::new(0, 64, 14),
-            &mut scratch
-        )
-        .unwrap(),
+        view.block_light(Dimension::OVERWORLD, BlockPos::new(0, 64, 14)),
         1
     );
     assert_eq!(
-        local_block_light(
-            &view,
-            Dimension::OVERWORLD,
-            BlockPos::new(0, 64, 2),
-            &mut scratch
-        )
-        .unwrap(),
+        view.block_light(Dimension::OVERWORLD, BlockPos::new(0, 64, 2)),
         0
     );
 }
 
 #[test]
-fn local_sky_light_covers_open_sky_sealed_room_cave_mouth_and_canopies() {
-    let mut scratch = MobLightScratch::new();
-
+fn persistent_sky_light_covers_open_sky_sealed_room_cave_mouth_and_canopies() {
     let mut authority = test_authority();
     let mut ctx = TickContext::harness(&mut authority, TickBudget::full());
     preload_chunks(&mut ctx, Dimension::OVERWORLD, -1, 1, |chunk| {
@@ -346,13 +268,8 @@ fn local_sky_light_covers_open_sky_sealed_room_cave_mouth_and_canopies() {
         }
     });
     assert_eq!(
-        local_sky_light(
-            &ctx.read(),
-            Dimension::OVERWORLD,
-            BlockPos::new(0, 64, 0),
-            &mut scratch
-        )
-        .unwrap(),
+        ctx.read()
+            .sky_light(Dimension::OVERWORLD, BlockPos::new(0, 64, 0)),
         15
     );
 
@@ -366,13 +283,8 @@ fn local_sky_light_covers_open_sky_sealed_room_cave_mouth_and_canopies() {
         }
     });
     assert_eq!(
-        local_sky_light(
-            &ctx.read(),
-            Dimension::OVERWORLD,
-            BlockPos::new(0, 64, 0),
-            &mut scratch
-        )
-        .unwrap(),
+        ctx.read()
+            .sky_light(Dimension::OVERWORLD, BlockPos::new(0, 64, 0)),
         0
     );
 
@@ -387,23 +299,11 @@ fn local_sky_light_covers_open_sky_sealed_room_cave_mouth_and_canopies() {
     });
     let view = ctx.read();
     assert_eq!(
-        local_sky_light(
-            &view,
-            Dimension::OVERWORLD,
-            BlockPos::new(-1, 64, 0),
-            &mut scratch
-        )
-        .unwrap(),
+        view.sky_light(Dimension::OVERWORLD, BlockPos::new(-1, 64, 0)),
         15
     );
     for depth in 0..=14 {
-        let got = local_sky_light(
-            &view,
-            Dimension::OVERWORLD,
-            BlockPos::new(depth, 64, 0),
-            &mut scratch,
-        )
-        .unwrap();
+        let got = view.sky_light(Dimension::OVERWORLD, BlockPos::new(depth, 64, 0));
         assert_eq!(got, 14 - depth as u8, "cave depth {depth}");
     }
 
@@ -417,32 +317,13 @@ fn local_sky_light_covers_open_sky_sealed_room_cave_mouth_and_canopies() {
         }
     });
     let view = ctx.read();
-    let in_leaves = local_sky_light(
-        &view,
-        Dimension::OVERWORLD,
-        BlockPos::new(0, 68, 0),
-        &mut scratch,
-    )
-    .unwrap();
-    let under_leaves = local_sky_light(
-        &view,
-        Dimension::OVERWORLD,
-        BlockPos::new(0, 67, 0),
-        &mut scratch,
-    )
-    .unwrap();
+    let in_leaves = view.sky_light(Dimension::OVERWORLD, BlockPos::new(0, 68, 0));
+    let under_leaves = view.sky_light(Dimension::OVERWORLD, BlockPos::new(0, 67, 0));
     assert_eq!(in_leaves, 14);
     assert_eq!(under_leaves, 13);
     assert!(under_leaves < 15);
-
     assert_eq!(
-        local_block_light(
-            &view,
-            Dimension::OVERWORLD,
-            BlockPos::new(0, 67, 0),
-            &mut scratch
-        )
-        .unwrap(),
+        view.block_light(Dimension::OVERWORLD, BlockPos::new(0, 67, 0)),
         0
     );
 }
@@ -451,7 +332,6 @@ fn local_sky_light_covers_open_sky_sealed_room_cave_mouth_and_canopies() {
 fn depths_open_column_has_no_skylight_or_sky_light() {
     let mut authority = test_authority();
     let mut ctx = TickContext::harness(&mut authority, TickBudget::full());
-    let mut scratch = MobLightScratch::new();
     for dimension in [Dimension::OVERWORLD, Dimension::DEPTHS] {
         preload_chunks(&mut ctx, dimension, 0, 0, |chunk| {
             set_if_in_chunk(chunk, BlockPos::new(1, 63, 1), STONE);
@@ -459,23 +339,16 @@ fn depths_open_column_has_no_skylight_or_sky_light() {
     }
     let view = ctx.read();
     let open = BlockPos::new(1, 64, 1);
-    assert!(can_see_sky(&view, Dimension::OVERWORLD, open));
-    assert_eq!(
-        local_sky_light(&view, Dimension::OVERWORLD, open, &mut scratch).unwrap(),
-        15
-    );
-    assert!(!can_see_sky(&view, Dimension::DEPTHS, open));
-    assert_eq!(
-        local_sky_light(&view, Dimension::DEPTHS, open, &mut scratch).unwrap(),
-        0
-    );
+    assert!(view.can_see_sky(Dimension::OVERWORLD, open));
+    assert_eq!(view.sky_light(Dimension::OVERWORLD, open), 15);
+    assert!(!view.can_see_sky(Dimension::DEPTHS, open));
+    assert_eq!(view.sky_light(Dimension::DEPTHS, open), 0);
 }
 
 #[test]
 fn lava_source_and_flowing_emit_level_15_block_light_on_server() {
     let mut authority = test_authority();
     let mut ctx = TickContext::harness(&mut authority, TickBudget::full());
-    let mut scratch = MobLightScratch::new();
     preload_chunks(&mut ctx, Dimension::OVERWORLD, -1, 1, |chunk| {
         set_if_in_chunk(chunk, BlockPos::new(0, 64, 0), domain::blocks::LAVA_SOURCE);
         set_if_in_chunk(chunk, BlockPos::new(0, 84, 0), domain::blocks::LAVA_FALLING);
@@ -483,34 +356,44 @@ fn lava_source_and_flowing_emit_level_15_block_light_on_server() {
     let view = ctx.read();
     for y in [64, 84] {
         assert_eq!(
-            local_block_light(
-                &view,
-                Dimension::OVERWORLD,
-                BlockPos::new(0, y, 0),
-                &mut scratch
-            )
-            .unwrap(),
+            view.block_light(Dimension::OVERWORLD, BlockPos::new(0, y, 0)),
             15
         );
         assert_eq!(
-            local_block_light(
-                &view,
-                Dimension::OVERWORLD,
-                BlockPos::new(1, y, 0),
-                &mut scratch
-            )
-            .unwrap(),
+            view.block_light(Dimension::OVERWORLD, BlockPos::new(1, y, 0)),
             14
         );
         assert_eq!(
-            local_block_light(
-                &view,
-                Dimension::OVERWORLD,
-                BlockPos::new(14, y, 0),
-                &mut scratch
-            )
-            .unwrap(),
+            view.block_light(Dimension::OVERWORLD, BlockPos::new(14, y, 0)),
             1
         );
     }
+}
+
+#[test]
+fn extreme_chunk_coordinates_do_not_overflow_light_field() {
+    let mut authority = test_authority();
+    let mut ctx = TickContext::harness(&mut authority, TickBudget::full());
+    for pos in [
+        ChunkPos::new(i32::MAX, 0),
+        ChunkPos::new(i32::MIN, 0),
+        ChunkPos::new(0, i32::MAX),
+        ChunkPos::new(0, i32::MIN),
+    ] {
+        let key = ChunkKey {
+            dimension: Dimension::OVERWORLD,
+            pos,
+        };
+        ctx.preload_ready_chunk(ReadyChunk::try_new(key, 1, 1, empty_chunk()).expect("ready"));
+    }
+    assert_eq!(
+        ctx.read()
+            .sky_light(Dimension::OVERWORLD, BlockPos::new(i32::MAX, 64, 0)),
+        0
+    );
+    assert_eq!(
+        ctx.read()
+            .block_light(Dimension::OVERWORLD, BlockPos::new(i32::MIN, 64, 0)),
+        0
+    );
 }

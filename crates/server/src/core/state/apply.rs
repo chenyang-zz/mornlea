@@ -4,7 +4,11 @@ impl<'a> TickContext<'a> {
     pub(super) fn apply_effect(&mut self, effect: RuleEffect) -> Result<(), RuleReject> {
         checked_effect_parts(&effect)?;
         let RuleEffect::Compound(parts) = effect else {
-            return self.apply_part(effect);
+            let result = self.apply_part(effect);
+            if result.is_ok() {
+                self.flush_pending_light_edits();
+            }
+            return result;
         };
         let undo = CompoundUndo::capture(self, &parts);
         for part in parts {
@@ -13,6 +17,7 @@ impl<'a> TickContext<'a> {
                 return Err(error);
             }
         }
+        self.flush_pending_light_edits();
         Ok(())
     }
 
@@ -187,6 +192,10 @@ impl<'a> TickContext<'a> {
             chunk.set_block(pos, observed.block);
             chunk.mark_blocks_dirty();
             chunk.set_height(pos.x(), pos.z(), next);
+            if world::light_properties_differ(write.observed.block, observed.block) {
+                self.pending_light_edits
+                    .push((observed.key.dimension, [pos.x(), pos.y(), pos.z()]));
+            }
         }
     }
     fn resolve_active_player_slot(&mut self, session: SessionKey) -> Result<usize, ServerError> {
@@ -442,6 +451,7 @@ impl<'a> TickContext<'a> {
         }
         let next_block = state.with_lit(should_be_lit).expect("furnace state").id();
         self.apply_writes(&[BlockWrite::try_new(obs, next_block).expect("registered furnace")]);
+        self.flush_pending_light_edits();
         Ok(())
     }
 }

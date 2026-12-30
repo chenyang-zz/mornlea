@@ -11,9 +11,8 @@ use domain::blocks::{
     OAK_STAIRS, OAK_TRAPDOOR, OBSIDIAN, OXEYE_DAISY, POPPY, POTATO_FIRST, POTATO_MATURE, PUMPKIN,
     PlantHalf, RED_MUSHROOM, ROOF_TILE, SAND, SAPLING, SMOOTH_STONE, SNOW_BLOCK, SOUL_SOIL,
     SPRUCE_LEAVES, SPRUCE_LOG, SPRUCE_PLANKS, SPRUCE_SAPLING, STONE, STONE_BRICK, SUGAR_CANE,
-    SlabType, TNT, TORCH_STANDING, TORCH_WALL_NEG_X, TORCH_WALL_NEG_Z, TORCH_WALL_POS_X,
-    TORCH_WALL_POS_Z, WATER_SOURCE, WHEAT_FIRST, WHEAT_MATURE, WHITE_CARPET, WORKBENCH,
-    WoodSpecies, block_id, state_of,
+    SlabType, TNT, WATER_SOURCE, WHEAT_FIRST, WHEAT_MATURE, WHITE_CARPET, WORKBENCH, WoodSpecies,
+    block_id, state_of,
 };
 use domain::items::{
     INVENTORY_SLOTS, ITEM_ACACIA_LEAVES, ITEM_ACACIA_LOG, ITEM_ACACIA_PLANKS, ITEM_ACACIA_SAPLING,
@@ -101,21 +100,14 @@ pub use companions::{resolve_companion_mine, resolve_companion_place};
 #[derive(Clone, Copy)]
 enum ItemPlacement {
     Fixed(u16),
-    TorchByFace,
+    TorchByFace(BlockId),
 }
 
 impl ItemPlacement {
     fn block_at_face(self, face: RayFace) -> Option<u16> {
         match self {
             Self::Fixed(block) => Some(block),
-            Self::TorchByFace => match face {
-                RayFace::PosY => Some(TORCH_STANDING),
-                RayFace::PosX => Some(TORCH_WALL_POS_X),
-                RayFace::NegX => Some(TORCH_WALL_NEG_X),
-                RayFace::PosZ => Some(TORCH_WALL_POS_Z),
-                RayFace::NegZ => Some(TORCH_WALL_NEG_Z),
-                _ => None,
-            },
+            Self::TorchByFace(id) => survival::torch_block_at_face(id, face),
         }
     }
 }
@@ -152,7 +144,7 @@ fn item_placement(item: u16) -> Option<ItemPlacement> {
         ITEM_CARROT => Some(ItemPlacement::Fixed(CARROT_FIRST)),
         ITEM_DOOR => Some(ItemPlacement::Fixed(DOOR_LOWER_FIRST)),
         ITEM_SAPLING => Some(ItemPlacement::Fixed(SAPLING)),
-        ITEM_TORCH => Some(ItemPlacement::TorchByFace),
+        ITEM_TORCH => Some(ItemPlacement::TorchByFace(BlockId::Torch)),
         ITEM_DEEPSLATE => Some(ItemPlacement::Fixed(DEEPSLATE)),
         ITEM_COBBLED_DEEPSLATE => Some(ItemPlacement::Fixed(COBBLED_DEEPSLATE)),
         ITEM_BIRCH_LOG => Some(ItemPlacement::Fixed(BIRCH_LOG)),

@@ -20,6 +20,7 @@ pub mod encoding_worker;
 pub mod generation;
 pub mod generation_worker;
 pub mod interaction;
+pub(crate) mod light;
 pub mod login_seed;
 pub mod mailbox;
 pub mod mutation;

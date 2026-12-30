@@ -68,7 +68,7 @@ pub(super) fn resolve_flint_and_steel(
     }
     if !sneaking
         && let Some(state) = state_of(hit.observed.block)
-        && state.block() == BlockId::Campfire
+        && matches!(state.block(), BlockId::Campfire | BlockId::SoulCampfire)
         && state.lit() == Some(false)
         && state.waterlogged() == Some(false)
     {

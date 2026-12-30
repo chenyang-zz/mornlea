@@ -3,7 +3,8 @@ use crate::contracts::{ServerLimits, TickBudget};
 use crate::state::{AuthorityState, TickContext};
 use domain::blocks::{
     AIR, BED_FOOT_SOUTH, DOOR_LOWER_EAST_OPEN, DOOR_LOWER_SOUTH_CLOSED, DOOR_LOWER_SOUTH_OPEN,
-    DOOR_UPPER, FARMLAND_DRY, FARMLAND_WET, GLASS, LEAVES, STONE,
+    DOOR_UPPER, FARMLAND_DRY, FARMLAND_WET, GLASS, LEAVES, STONE, TORCH_STANDING, TORCH_WALL_NEG_X,
+    TORCH_WALL_NEG_Z, TORCH_WALL_POS_X, TORCH_WALL_POS_Z,
 };
 
 fn authority() -> AuthorityState {

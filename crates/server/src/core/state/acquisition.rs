@@ -56,6 +56,7 @@ impl<'a> TickContext<'a> {
             carried: 0,
         };
         let completion_wants = self.source_completion_wants.take();
+        let mut installed_keys = Vec::new();
         for event in events {
             if !self.authority.acquisition.settle(&event) {
                 report.rejected += 1;
@@ -98,6 +99,7 @@ impl<'a> TickContext<'a> {
                     self.drops.insert(key, drops);
                     self.container_chunks.insert(key, containers);
                     self.support_queue.on_chunk_ready(key);
+                    installed_keys.push(key);
                     report.applied += 1;
                 }
                 Err(error) => {
@@ -106,6 +108,11 @@ impl<'a> TickContext<'a> {
                 }
             }
         }
+        self.light.on_chunks_installed(
+            &self.ready,
+            &installed_keys,
+            &mut self.authority.light_scratch,
+        );
         #[cfg(test)]
         if let Some(key) = observed_key {
             ACQUIRE_AVAILABILITY
@@ -114,8 +121,7 @@ impl<'a> TickContext<'a> {
         report
     }
 
-    /// Installs already validated compact data; preparation belongs off the tick.
-    pub fn preload_ready_chunk(&mut self, chunk: ReadyChunk) {
+    pub(super) fn preload_ready_chunk_unlit(&mut self, chunk: ReadyChunk) -> ChunkKey {
         let key = chunk.key;
         self.blocks.take_chunk(key);
         self.changed
@@ -139,6 +145,14 @@ impl<'a> TickContext<'a> {
         self.register_restored_composters(key, chunk.pending_composters());
         self.ready.insert(key, chunk);
         self.support_queue.on_chunk_ready(key);
+        key
+    }
+
+    /// Installs already validated compact data; preparation belongs off the tick.
+    pub fn preload_ready_chunk(&mut self, chunk: ReadyChunk) {
+        let key = self.preload_ready_chunk_unlit(chunk);
+        self.light
+            .on_chunks_installed(&self.ready, &[key], &mut self.authority.light_scratch);
     }
 
     fn register_restored_composters(&mut self, key: ChunkKey, positions: &[BlockPos]) {

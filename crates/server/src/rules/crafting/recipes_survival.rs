@@ -6,12 +6,14 @@ use domain::items::{
     ITEM_COPPER_INGOT, ITEM_CORNFLOWER, ITEM_CYAN_WOOL, ITEM_DANDELION, ITEM_DIAMOND,
     ITEM_DIAMOND_BLOCK, ITEM_ENCHANTING_TABLE, ITEM_GLOWSTONE, ITEM_GLOWSTONE_DUST,
     ITEM_GOLD_BLOCK, ITEM_GOLD_INGOT, ITEM_GRAY_WOOL, ITEM_GREEN_WOOL, ITEM_IRON_BLOCK,
-    ITEM_IRON_INGOT, ITEM_IRON_NUGGET, ITEM_LANTERN, ITEM_LAPIS_BLOCK, ITEM_LAPIS_LAZULI,
-    ITEM_LEATHER, ITEM_LIGHT_BLUE_WOOL, ITEM_LIGHT_GRAY_WOOL, ITEM_LIME_WOOL, ITEM_MAGENTA_WOOL,
-    ITEM_OAK_PLANKS, ITEM_OAK_SIGN, ITEM_OAK_SLAB, ITEM_OBSIDIAN, ITEM_ORANGE_WOOL,
-    ITEM_OXEYE_DAISY, ITEM_PAPER, ITEM_PINK_WOOL, ITEM_POPPY, ITEM_PURPLE_WOOL, ITEM_RED_WOOL,
-    ITEM_REDSTONE, ITEM_REDSTONE_BLOCK, ITEM_SAND, ITEM_SANDSTONE, ITEM_STICK, ITEM_SUGAR_CANE,
-    ITEM_TORCH, ITEM_WHITE_WOOL, ITEM_YELLOW_WOOL,
+    ITEM_IRON_INGOT, ITEM_IRON_NUGGET, ITEM_JACK_O_LANTERN, ITEM_LANTERN, ITEM_LAPIS_BLOCK,
+    ITEM_LAPIS_LAZULI, ITEM_LEATHER, ITEM_LIGHT_BLUE_WOOL, ITEM_LIGHT_GRAY_WOOL, ITEM_LIME_WOOL,
+    ITEM_MAGENTA_WOOL, ITEM_OAK_PLANKS, ITEM_OAK_SIGN, ITEM_OAK_SLAB, ITEM_OBSIDIAN,
+    ITEM_ORANGE_WOOL, ITEM_OXEYE_DAISY, ITEM_PAPER, ITEM_PINK_WOOL, ITEM_POPPY, ITEM_PUMPKIN,
+    ITEM_PURPLE_WOOL, ITEM_RED_WOOL, ITEM_REDSTONE, ITEM_REDSTONE_BLOCK, ITEM_REDSTONE_LAMP,
+    ITEM_REDSTONE_TORCH, ITEM_SAND, ITEM_SANDSTONE, ITEM_SOUL_CAMPFIRE, ITEM_SOUL_LANTERN,
+    ITEM_SOUL_SOIL, ITEM_SOUL_TORCH, ITEM_STICK, ITEM_SUGAR_CANE, ITEM_TORCH, ITEM_WHITE_WOOL,
+    ITEM_YELLOW_WOOL,
 };
 
 use super::recipes::{shaped, single};
@@ -49,7 +51,7 @@ const fn colored_bed(color: DyeColor) -> RecipePattern {
     )
 }
 
-const FIXED_SURVIVAL_RECIPES: [RecipePattern; 43] = [
+const FIXED_SURVIVAL_RECIPES: [RecipePattern; 49] = [
     shaped(
         2,
         2,
@@ -299,6 +301,90 @@ const FIXED_SURVIVAL_RECIPES: [RecipePattern; 43] = [
     dye_wool(ITEM_BLACK_WOOL, ITEM_WHITE_WOOL, ITEM_GRAY_WOOL, 2),
     dye_wool(ITEM_BLUE_WOOL, ITEM_GREEN_WOOL, ITEM_CYAN_WOOL, 2),
     dye_wool(ITEM_BLUE_WOOL, ITEM_RED_WOOL, ITEM_PURPLE_WOOL, 2),
+    shaped(
+        1,
+        2,
+        [ITEM_REDSTONE, 0, 0, ITEM_STICK, 0, 0, 0, 0, 0],
+        ITEM_REDSTONE_TORCH,
+        1,
+        0,
+        true,
+    ),
+    shaped(
+        1,
+        2,
+        [ITEM_PUMPKIN, 0, 0, ITEM_TORCH, 0, 0, 0, 0, 0],
+        ITEM_JACK_O_LANTERN,
+        1,
+        0,
+        true,
+    ),
+    shaped(
+        1,
+        3,
+        [ITEM_COAL, 0, 0, ITEM_STICK, 0, 0, ITEM_SOUL_SOIL, 0, 0],
+        ITEM_SOUL_TORCH,
+        4,
+        0,
+        true,
+    ),
+    shaped(
+        3,
+        3,
+        [
+            ITEM_IRON_NUGGET,
+            ITEM_IRON_NUGGET,
+            ITEM_IRON_NUGGET,
+            ITEM_IRON_NUGGET,
+            ITEM_SOUL_TORCH,
+            ITEM_IRON_NUGGET,
+            ITEM_IRON_NUGGET,
+            ITEM_IRON_NUGGET,
+            ITEM_IRON_NUGGET,
+        ],
+        ITEM_SOUL_LANTERN,
+        1,
+        0,
+        true,
+    ),
+    shaped(
+        3,
+        3,
+        [
+            0,
+            ITEM_STICK,
+            0,
+            ITEM_STICK,
+            ITEM_SOUL_SOIL,
+            ITEM_STICK,
+            TAG_ANY_LOG,
+            TAG_ANY_LOG,
+            TAG_ANY_LOG,
+        ],
+        ITEM_SOUL_CAMPFIRE,
+        1,
+        0,
+        true,
+    ),
+    shaped(
+        3,
+        3,
+        [
+            0,
+            ITEM_REDSTONE,
+            0,
+            ITEM_REDSTONE,
+            ITEM_GLOWSTONE,
+            ITEM_REDSTONE,
+            0,
+            ITEM_REDSTONE,
+            0,
+        ],
+        ITEM_REDSTONE_LAMP,
+        1,
+        0,
+        true,
+    ),
 ];
 
 pub(super) const SURVIVAL_RECIPE_COUNT: usize =
