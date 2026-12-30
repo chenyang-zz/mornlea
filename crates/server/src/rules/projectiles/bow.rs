@@ -153,6 +153,7 @@ pub(super) fn bow_draw(
         || player.lifecycle != ActorLifecycle::Active
         || player.survival.health() == 0
         || power < combat::BOW_MIN_POWER
+        || crate::rules::cooldowns::is_storage_stack_on_cooldown(&view, actor, &selected)
     {
         ctx.stage(RuleEffect::Runtime(runtime))
             .map_err(|_| ServerError::Internal {

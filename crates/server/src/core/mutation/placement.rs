@@ -85,6 +85,9 @@ fn resolve_place_inner(
     }
     let placement = item_placement(held.item).ok_or(Refused(RejectReason::InvalidBlock))?;
     let after = consume_hotbar_one(&inventory, slot).ok_or(Refused(RejectReason::InvalidBlock))?;
+    if crate::rules::cooldowns::is_storage_stack_on_cooldown(view, actor, &held) {
+        return Err(Refused(RejectReason::InvalidInput));
+    }
     let look = intent.look();
     let direction = look_direction(look.yaw(), look.pitch());
     let hit = cast_interaction_ray(
