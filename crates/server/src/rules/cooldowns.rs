@@ -47,7 +47,6 @@ pub fn emit_cleared(
     Ok(())
 }
 
-/// Applies a stack's configured cooldown to `runtime` before the caller stages it.
 pub fn apply_stack_cooldown_to_runtime(
     runtime: &mut ActorRuntime,
     stack: &ItemStack,
@@ -74,7 +73,6 @@ pub fn apply_stack_cooldown_to_runtime(
     Ok(Some((group, duration_ticks)))
 }
 
-/// Advances a player's active cooldowns by one tick; skips staging when empty.
 pub fn tick_player(ctx: &mut TickContext<'_>, session: SessionKey) -> Result<(), ServerError> {
     let actor = ActorKey::Player(session);
     let Some(mut runtime) = ctx.read().runtime(actor).cloned() else {
@@ -210,7 +208,6 @@ mod tests {
         ctx.stage(RuleEffect::Runtime(base_runtime(session)))
             .unwrap();
 
-        // Idle tick emits no cooldown events.
         tick_player(&mut ctx, session).unwrap();
         assert!(ctx.events().is_empty());
 
@@ -290,7 +287,6 @@ mod tests {
         let alpha = ItemStack::with_components(ITEM_STONE, 2, 0, Some(comp_a.clone()));
         let beta = ItemStack::with_components(ITEM_STONE, 2, 0, Some(comp_b));
 
-        // Menu split preserves components and refuses merging differing components.
         let mut inv = InventoryRecord::empty();
         inv.slots[0] = alpha.clone();
         inv.slots[1] = beta.clone();
@@ -303,7 +299,6 @@ mod tests {
         assert_eq!(menu.inventory.carried.count, 1);
         assert!(menu.inventory.carried.same_components(&alpha));
         assert!(menu.inventory.slots[0].same_components(&alpha));
-        // Swapping differing components keeps each stack's component payload intact.
         menu.apply_action(MenuAction::Pickup {
             slot: 37,
             primary: true,
@@ -314,7 +309,6 @@ mod tests {
         assert_eq!(menu.inventory.slots[1].count, 1);
         assert!(menu.inventory.slots[1].same_components(&alpha));
 
-        // Drop staging merges identical components and separates differing components.
         let mut authority = authority();
         let mut ctx = TickContext::harness(&mut authority, TickBudget::full());
         let key = ChunkKey {
@@ -353,7 +347,6 @@ mod tests {
         assert_eq!(drops[1].stack.count, 2);
         assert!(drops[1].stack.same_components(&beta));
 
-        // Furnace refuses to merge smelted output onto a component-bearing stack.
         let mut furnace = FurnaceSlot {
             generation: 1,
             active: true,
@@ -369,7 +362,6 @@ mod tests {
         assert_eq!(furnace.output.count, 1);
         assert_eq!(furnace.input.count, 1);
 
-        // PlayerSave projection + storage round-trip preserves components.
         let session = SessionKey::from_raw(1).unwrap();
         let player_id =
             storage::PlayerId::from_bytes([1, 0, 0, 0, 0, 0, 0x40, 0, 0x80, 0, 0, 0, 0, 0, 0, 0]);

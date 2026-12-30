@@ -129,7 +129,6 @@ impl ItemStack {
         self.components.as_ref()
     }
 
-    /// Compares optional component payloads using `Arc::ptr_eq` as a fast path.
     pub fn same_components(&self, other: &Self) -> bool {
         match (&self.components, &other.components) {
             (None, None) => true,

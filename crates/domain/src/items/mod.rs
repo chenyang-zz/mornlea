@@ -67,5 +67,4 @@ pub use cooldowns::{
 };
 pub use stack::ItemStack;
 
-// Reserve bit 15 of the serialized item ID as the optional component presence flag.
 const _: () = assert!(ITEM_ID_MAX < ITEM_HAS_COMPONENTS_BIT);

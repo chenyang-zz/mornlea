@@ -235,7 +235,6 @@ impl ArmorTrim {
     }
 }
 
-/// Per-stack cooldown component storing integer ticks for deterministic equality and hashing.
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
 pub struct UseCooldown {
     duration_ticks: u32,
@@ -313,7 +312,6 @@ impl ComponentValue {
     }
 }
 
-/// Optional extensible component payload carried behind `Arc` on `ItemStack`.
 #[derive(Clone, Debug, Default, Eq, Hash, PartialEq)]
 pub struct ItemComponents {
     pub enchantments: BTreeMap<ResourceId, u8>,

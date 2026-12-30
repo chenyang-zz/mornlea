@@ -247,7 +247,6 @@ fn player_save_rejects_malformed_component_tags_and_ordering() {
         )),
     );
     let mut encoded = encode_player(&base_save(slot)).expect("encode");
-    // Locate the first hotbar slot (item | 0x8000, count 1, durability 0).
     let marker = (ITEM_STONE | domain::ITEM_HAS_COMPONENTS_BIT).to_le_bytes();
     let start = encoded
         .windows(5)
@@ -262,19 +261,16 @@ fn player_save_rejects_malformed_component_tags_and_ordering() {
         buf[32..36].copy_from_slice(&crc.to_le_bytes());
     };
 
-    // Unsorted tags: flip repair_cost (4) to dyed_color (8) so 8 precedes 8.
     let mut unsorted = encoded.clone();
     unsorted[comp_offset + 1] = domain::COMPONENT_TAG_DYED_COLOR;
     recompute_crc(&mut unsorted);
     assert!(decode_player(id, &unsorted).is_err());
 
-    // Unknown tag.
     let mut unknown = encoded.clone();
     unknown[comp_offset + 1] = 250;
     recompute_crc(&mut unknown);
     assert!(decode_player(id, &unknown).is_err());
 
-    // Zero repair cost must be omitted.
     encoded[comp_offset + 4..comp_offset + 8].copy_from_slice(&0u32.to_le_bytes());
     recompute_crc(&mut encoded);
     assert!(decode_player(id, &encoded).is_err());

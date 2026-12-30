@@ -218,7 +218,6 @@ fn decoder_rejects_malformed_component_envelopes_and_oversized_payloads() {
     let item_flag = (ITEM_STONE | ITEM_HAS_COMPONENTS_BIT).to_le_bytes();
     let none_flag = (ITEM_NONE | ITEM_HAS_COMPONENTS_BIT).to_le_bytes();
 
-    // Flag set on ITEM_NONE.
     let wire_none = wrap(&[
         none_flag[0],
         none_flag[1],
@@ -236,14 +235,12 @@ fn decoder_rejects_malformed_component_envelopes_and_oversized_payloads() {
     ]);
     assert!(InventoryState::decode(&wire_none).is_err());
 
-    // Unknown component tag.
     let wire_unknown_tag = wrap(&[item_flag[0], item_flag[1], 1, 0, 0, 1, 99, 0, 0]);
     assert_eq!(
         InventoryState::decode(&wire_unknown_tag),
         Err(ProtocolError::InvalidEnum)
     );
 
-    // Non-ascending tags (repair_cost=4 before custom_name=3).
     let wire_order = wrap(&[
         item_flag[0],
         item_flag[1],
@@ -269,7 +266,6 @@ fn decoder_rejects_malformed_component_envelopes_and_oversized_payloads() {
         Err(ProtocolError::InvalidRange)
     );
 
-    // Declared TLV length exceeding MAX_ITEM_COMPONENTS_WIRE_BYTES.
     let too_big = (MAX_ITEM_COMPONENTS_WIRE_BYTES as u16) + 1;
     let wire_oversized = wrap(&[
         item_flag[0],
@@ -287,7 +283,6 @@ fn decoder_rejects_malformed_component_envelopes_and_oversized_payloads() {
         Err(ProtocolError::Allocation)
     );
 
-    // Valid component stack truncated or with trailing byte.
     let mut named_hotbar = [ItemStack::EMPTY; HOTBAR_SLOTS];
     named_hotbar[0] = stack_with(
         ITEM_STONE,
@@ -311,7 +306,6 @@ fn decoder_rejects_malformed_component_envelopes_and_oversized_payloads() {
     trailing.push(0);
     assert!(InventoryState::decode(&trailing).is_err());
 
-    // Nesting depth > MAX_CONTAINER_DEPTH (4) rejected on decode.
     let mut nested_bytes = vec![
         item_flag[0],
         item_flag[1],
@@ -350,7 +344,6 @@ fn decoder_rejects_malformed_component_envelopes_and_oversized_payloads() {
         Err(ProtocolError::InvalidRange)
     );
 
-    // Packet exceeding MAX_SMALL_PAYLOAD_BYTES rejected with ProtocolError::Allocation.
     let big_bytes = vec![0x5au8; MAX_CUSTOM_VALUE_BYTES].into_boxed_slice();
     let mut big_components = ItemComponents::default();
     for idx in 0..MAX_CUSTOM_COMPONENTS {

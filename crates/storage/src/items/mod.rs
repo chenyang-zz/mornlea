@@ -16,7 +16,6 @@ pub struct ItemStack {
     pub count: u8,
     /// Only meaningful for tools; other items keep it at zero.
     pub durability: u16,
-    /// Optional extensible components payload; `None` for plain stacks.
     pub components: Option<Arc<domain::ItemComponents>>,
 }
 
@@ -76,7 +75,6 @@ impl ItemStack {
         }
     }
 
-    /// Compares optional component payloads using `Arc::ptr_eq` as a fast path.
     pub fn same_components(&self, other: &Self) -> bool {
         match (&self.components, &other.components) {
             (None, None) => true,
