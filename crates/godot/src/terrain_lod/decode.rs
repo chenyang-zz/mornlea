@@ -134,6 +134,7 @@ pub(crate) fn block_atlas_layer(material: u16, face: LodFace) -> Option<u16> {
             Some(BlockId::Fire) => Some(255),
             Some(BlockId::SoulFire) => Some(452),
             Some(BlockId::Netherrack) => Some(453),
+            Some(BlockId::Tnt) => Some(if top { 456 } else { 455 }),
             _ => None,
         },
     }
@@ -276,6 +277,7 @@ pub(crate) fn block_tint_rgb(material: u16) -> [f32; 3] {
         Some(BlockId::WhiteConcrete) => [0.83, 0.85, 0.86],
         Some(BlockId::DragonEgg) => [0.16, 0.10, 0.22],
         Some(BlockId::PointedDripstone) => [0.54, 0.44, 0.35],
+        Some(BlockId::Tnt) => [0.84, 0.22, 0.18],
         Some(_) | None => {
             let hash = u32::from(material)
                 .wrapping_mul(2_654_435_761)

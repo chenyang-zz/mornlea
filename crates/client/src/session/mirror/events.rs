@@ -6,6 +6,7 @@ pub(super) fn actor_state_len(event: &Event) -> Option<usize> {
         Event::PassiveState(states) => Some(states.states().len()),
         Event::ProjectileState(states) => Some(states.states().len()),
         Event::FallingBlockState(states) => Some(states.states().len()),
+        Event::PrimedTntState(states) => Some(states.states().len()),
         _ => None,
     }
 }
@@ -38,6 +39,9 @@ pub(super) fn touches_actor_freshness(event: &Event) -> bool {
             | Event::FallingBlockSpawn(_)
             | Event::FallingBlockState(_)
             | Event::FallingBlockDespawn(_)
+            | Event::PrimedTntSpawn(_)
+            | Event::PrimedTntState(_)
+            | Event::PrimedTntDespawn(_)
     )
 }
 
@@ -54,6 +58,7 @@ pub(super) fn check_actor_capacity(
             actors.falling_blocks().len(),
             domain::MAX_RESIDENT_FALLING_BLOCKS,
         ),
+        (actors.primed_tnts().len(), domain::MAX_RESIDENT_PRIMED_TNT),
         (actors.companions().len(), 4),
         (actors.drops().len(), 800),
     ];
@@ -296,6 +301,40 @@ pub(super) fn stage_actor_event(
             let mut staged = actors.clone();
             for id in despawn.ids() {
                 staged = without(&staged, ActorRemoval::FallingBlock(id))?;
+            }
+            Some(staged)
+        }
+        Event::PrimedTntSpawn(spawn) => {
+            let mut staged = actors.clone();
+            for record in spawn.spawns() {
+                reject_live_identity(staged.primed_tnts(), &record.id())?;
+                staged = staged.with_primed_tnt(record.id(), record.dimension());
+            }
+            Some(staged)
+        }
+        Event::PrimedTntState(states) => {
+            for record in states.states() {
+                let dimension = resolve_dimensioned(actors.primed_tnts(), &record.id())?;
+                resolved.push(resolution(
+                    ActorKind::PrimedTnt,
+                    ActorId::PrimedTnt(record.id()),
+                    dimension,
+                )?);
+            }
+            None
+        }
+        Event::PrimedTntDespawn(despawn) => {
+            for id in despawn.ids() {
+                let dimension = resolve_dimensioned(actors.primed_tnts(), id)?;
+                resolved.push(resolution(
+                    ActorKind::PrimedTnt,
+                    ActorId::PrimedTnt(*id),
+                    dimension,
+                )?);
+            }
+            let mut staged = actors.clone();
+            for id in despawn.ids() {
+                staged = without(&staged, ActorRemoval::PrimedTnt(id))?;
             }
             Some(staged)
         }

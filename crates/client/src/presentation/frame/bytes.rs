@@ -59,7 +59,8 @@ fn actor_identity_bytes(id: &ActorId) -> usize {
         ActorId::Hostile(_)
         | ActorId::Passive(_)
         | ActorId::Projectile(_)
-        | ActorId::FallingBlock(_) => 8,
+        | ActorId::FallingBlock(_)
+        | ActorId::PrimedTnt(_) => 8,
         ActorId::Drop(_) => 4 + 8 + 1 + 4,
     }
 }
@@ -99,6 +100,7 @@ pub(super) fn actor_record_bytes(record: &ActorRecord) -> usize {
                             + reset.map_or(0, |_| 1)
                     }
                     ActorDetail::FallingBlock { .. } => 2,
+                    ActorDetail::PrimedTnt { .. } => 2,
                 }
             })
             .unwrap_or(0)

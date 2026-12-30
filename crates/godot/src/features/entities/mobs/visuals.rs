@@ -6,7 +6,9 @@ use crate::features::entities::interpolate::{
     add_box_part, add_pivot, make_box_mesh, make_emissive_material, make_material,
 };
 
+mod creeper;
 mod passives;
+use creeper::{CreeperAssets, CreeperRig};
 use passives::{PassiveAssets, PassiveSlotNode};
 
 struct HumanoidPalette {
@@ -65,6 +67,7 @@ struct MobSharedAssets {
     hit_flash: Gd<Material>,
     nightwalker: HumanoidPalette,
     bone_thrower: HumanoidPalette,
+    creeper: CreeperAssets,
     passives: PassiveAssets,
 }
 
@@ -100,6 +103,7 @@ impl MobSharedAssets {
                     make_material(0.44, 0.28, 0.14, 0.82),
                 )),
             },
+            creeper: CreeperAssets::new(),
             passives: PassiveAssets::new(),
         }
     }
@@ -251,6 +255,7 @@ struct HostileSlotNode {
     root: Gd<Node3D>,
     nightwalker: Option<HumanoidRig>,
     bone_thrower: Option<HumanoidRig>,
+    creeper: Option<CreeperRig>,
 }
 
 pub(crate) struct MobVisuals {
@@ -310,6 +315,7 @@ impl MobVisuals {
                 ),
                 nightwalker: None,
                 bone_thrower: None,
+                creeper: None,
             });
             let p = entry.pose.current_pos;
             node.root.set_position(Vector3::new(p[0], p[1], p[2]));
@@ -321,6 +327,9 @@ impl MobVisuals {
                 HostileArchetype::Nightwalker => {
                     if let Some(bt) = node.bone_thrower.as_mut() {
                         bt.root.set_visible(false);
+                    }
+                    if let Some(cr) = node.creeper.as_mut() {
+                        cr.root.set_visible(false);
                     }
                     let nw = node.nightwalker.get_or_insert_with(|| {
                         HumanoidRig::build(
@@ -336,6 +345,9 @@ impl MobVisuals {
                     if let Some(nw) = node.nightwalker.as_mut() {
                         nw.root.set_visible(false);
                     }
+                    if let Some(cr) = node.creeper.as_mut() {
+                        cr.root.set_visible(false);
+                    }
                     let bt = node.bone_thrower.get_or_insert_with(|| {
                         HumanoidRig::build(
                             &mut node.root,
@@ -345,6 +357,19 @@ impl MobVisuals {
                     });
                     bt.root.set_visible(true);
                     bt.apply_anim(swing, flash, &self.assets.hit_flash);
+                }
+                HostileArchetype::Creeper => {
+                    if let Some(nw) = node.nightwalker.as_mut() {
+                        nw.root.set_visible(false);
+                    }
+                    if let Some(bt) = node.bone_thrower.as_mut() {
+                        bt.root.set_visible(false);
+                    }
+                    let cr = node.creeper.get_or_insert_with(|| {
+                        CreeperRig::build(&mut node.root, &self.assets.creeper)
+                    });
+                    cr.root.set_visible(true);
+                    cr.apply_anim(swing, flash, &self.assets.hit_flash);
                 }
             }
             node.root.set_visible(true);

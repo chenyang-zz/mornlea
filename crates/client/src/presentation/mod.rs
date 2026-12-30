@@ -31,6 +31,7 @@ pub mod actors {
     pub mod falling_block;
     pub mod hostile;
     pub mod passive;
+    pub mod primed_tnt;
     pub mod projectile;
     pub mod remote_player;
 }

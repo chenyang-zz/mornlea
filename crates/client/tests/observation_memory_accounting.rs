@@ -4,10 +4,12 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use client::contracts::{ClientLimits, ConfirmedRevision, ObservationKey, SessionEpoch};
 use client::presentation::{AcceptedObservation, PublicationConsumption};
 use client::session::mirror::MirrorProvider;
-use domain::{Dimension, HostileId, PlayerId};
+use domain::{Dimension, HostileId, PlayerId, PrimedTntId};
 use protocol::{
-    ChunkSnapshot, HOSTILE_KIND_NIGHTWALKER, HostileSpawn, HostileSpawnRecord, HostileState,
-    HostileStateRecord, RemotePlayerSpawn, SectionData, ServerPacket,
+    ChunkSnapshot, HOSTILE_KIND_CREEPER, HOSTILE_KIND_NIGHTWALKER, HostileSpawn,
+    HostileSpawnRecord, HostileState, HostileStateRecord, PrimedTntDespawn, PrimedTntSpawn,
+    PrimedTntSpawnRecord, PrimedTntState, PrimedTntStateRecord, RemotePlayerSpawn, SectionData,
+    ServerPacket,
 };
 
 struct CountingAlloc;
@@ -128,12 +130,59 @@ fn held_observation_bytes_covers_actual_retained_heap_for_dynamic_packets() {
         )
         .unwrap(),
     );
+    let creeper = HostileId::try_new(8).unwrap();
+    let creeper_spawn = ServerPacket::HostileSpawn(
+        HostileSpawn::new(
+            4,
+            vec![HostileSpawnRecord {
+                id: creeper,
+                dimension: Dimension::OVERWORLD,
+                position: [3.0, 64.0, 4.0],
+                yaw: 0.0,
+                health: 20,
+                kind: HOSTILE_KIND_CREEPER,
+            }],
+        )
+        .unwrap(),
+    );
+    let tnt = PrimedTntId::try_new(11).unwrap();
+    let primed_tnt_spawn = ServerPacket::PrimedTntSpawn(
+        PrimedTntSpawn::new(
+            5,
+            vec![PrimedTntSpawnRecord {
+                id: tnt,
+                dimension: Dimension::OVERWORLD,
+                position: [4.5, 65.0, 5.5],
+                velocity: [0.02, 0.2, -0.02],
+                fuse: 80,
+            }],
+        )
+        .unwrap(),
+    );
+    let primed_tnt_state = ServerPacket::PrimedTntState(
+        PrimedTntState::new(
+            6,
+            vec![PrimedTntStateRecord {
+                id: tnt,
+                position: [4.52, 65.16, 5.48],
+                velocity: [0.0196, 0.16, -0.0196],
+                fuse: 79,
+            }],
+        )
+        .unwrap(),
+    );
+    let primed_tnt_despawn =
+        ServerPacket::PrimedTntDespawn(PrimedTntDespawn::new(7, vec![tnt]).unwrap());
 
     let consumption = PublicationConsumption::try_new(1, 0, 0, 0).unwrap();
     for (index, (label, packet)) in [
         ("chunk_snapshot", chunk_snapshot),
         ("hostile_state", hostile_state),
         ("remote_spawn", remote_spawn),
+        ("creeper_spawn", creeper_spawn),
+        ("primed_tnt_spawn", primed_tnt_spawn),
+        ("primed_tnt_state", primed_tnt_state),
+        ("primed_tnt_despawn", primed_tnt_despawn),
     ]
     .into_iter()
     .enumerate()

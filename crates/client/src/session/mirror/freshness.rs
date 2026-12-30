@@ -47,6 +47,12 @@ impl SourceFreshness {
                     .iter()
                     .map(|row| (ActorId::FallingBlock(row.id()), spawn.server_tick())),
             ),
+            Event::PrimedTntSpawn(spawn) => self.actors.extend(
+                spawn
+                    .spawns()
+                    .iter()
+                    .map(|row| (ActorId::PrimedTnt(row.id()), spawn.server_tick())),
+            ),
             Event::RemotePlayerStates(states) => {
                 for row in states.states() {
                     self.update(
@@ -113,6 +119,17 @@ impl SourceFreshness {
                     )?;
                 }
             }
+            Event::PrimedTntState(states) => {
+                for (index, row) in states.states().iter().enumerate() {
+                    self.update(
+                        ActorId::PrimedTnt(row.id()),
+                        states.server_tick(),
+                        false,
+                        index,
+                        &mut suppressed,
+                    )?;
+                }
+            }
             _ => {}
         }
         if !suppressed.is_empty() {
@@ -131,6 +148,7 @@ impl SourceFreshness {
                 | Event::PassiveDespawn(_)
                 | Event::ProjectileDespawn(_)
                 | Event::FallingBlockDespawn(_)
+                | Event::PrimedTntDespawn(_)
         ) {
             self.actors.retain(|(id, _)| match id {
                 ActorId::RemotePlayer(id) => {
@@ -143,6 +161,7 @@ impl SourceFreshness {
                 ActorId::FallingBlock(id) => {
                     actors.falling_blocks().iter().any(|(live, _)| live == id)
                 }
+                ActorId::PrimedTnt(id) => actors.primed_tnts().iter().any(|(live, _)| live == id),
                 ActorId::Drop(_) => false,
             });
         }

@@ -1,6 +1,6 @@
 use domain::{Dimension, Event, HostileId, HostileKind};
 
-use protocol::{HOSTILE_KIND_BONE_THROWER, HOSTILE_KIND_NIGHTWALKER};
+use protocol::{HOSTILE_KIND_BONE_THROWER, HOSTILE_KIND_CREEPER, HOSTILE_KIND_NIGHTWALKER};
 
 use crate::contracts::{ClientError, FamilyOperation, RecordHeader};
 use crate::presentation::frame::{ActorDetail, ActorDimension, ActorId, ActorKind, ActorRecord};
@@ -20,6 +20,7 @@ fn archetype(kind: HostileKind) -> u8 {
     match kind {
         HostileKind::Nightwalker => HOSTILE_KIND_NIGHTWALKER,
         HostileKind::BoneThrower => HOSTILE_KIND_BONE_THROWER,
+        HostileKind::Creeper => HOSTILE_KIND_CREEPER,
     }
 }
 

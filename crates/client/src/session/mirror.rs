@@ -1,6 +1,6 @@
 use domain::{
     ChatEvent, ChunkPos, ContainerRef, Dimension, DropId, Event, FallingBlockId, HostileId,
-    PassiveId, PlayerId, ProjectileId,
+    PassiveId, PlayerId, PrimedTntId, ProjectileId,
 };
 
 use crate::contracts::{
@@ -60,6 +60,7 @@ enum ActorRemoval<'a> {
     Passive(&'a PassiveId),
     Projectile(&'a ProjectileId),
     FallingBlock(&'a FallingBlockId),
+    PrimedTnt(&'a PrimedTntId),
     Drop(&'a DropId),
 }
 
@@ -96,6 +97,11 @@ fn without(
     for (id, dimension) in actors.falling_blocks() {
         if !matches!(removal, ActorRemoval::FallingBlock(removed) if removed == id) {
             staged = staged.with_falling_block(*id, *dimension);
+        }
+    }
+    for (id, dimension) in actors.primed_tnts() {
+        if !matches!(removal, ActorRemoval::PrimedTnt(removed) if removed == id) {
+            staged = staged.with_primed_tnt(*id, *dimension);
         }
     }
     for id in actors.drops() {
@@ -151,6 +157,9 @@ fn source_tick(event: &Event) -> Option<u64> {
         Event::FallingBlockSpawn(event) => Some(event.server_tick()),
         Event::FallingBlockState(event) => Some(event.server_tick()),
         Event::FallingBlockDespawn(event) => Some(event.server_tick()),
+        Event::PrimedTntSpawn(event) => Some(event.server_tick()),
+        Event::PrimedTntState(event) => Some(event.server_tick()),
+        Event::PrimedTntDespawn(event) => Some(event.server_tick()),
         Event::ItemDropUpserts(event) => Some(event.server_tick()),
         Event::ItemDropRemoves(event) => Some(event.server_tick()),
         Event::PlayerState(event) => Some(event.server_tick()),
@@ -313,6 +322,9 @@ fn observation_dynamic_bytes(observation: &AcceptedObservation) -> Result<usize,
         FallingBlockSpawn(packet) => add(&mut total, storage(&packet.spawns)?)?,
         FallingBlockState(packet) => add(&mut total, storage(&packet.states)?)?,
         FallingBlockDespawn(packet) => add(&mut total, storage(&packet.ids)?)?,
+        PrimedTntSpawn(packet) => add(&mut total, storage(&packet.spawns)?)?,
+        PrimedTntState(packet) => add(&mut total, storage(&packet.states)?)?,
+        PrimedTntDespawn(packet) => add(&mut total, storage(&packet.ids)?)?,
         RemotePlayerSpawn(packet) => add(&mut total, packet.display_name.capacity())?,
         CompanionSpawn(packet) => add(&mut total, packet.name.capacity())?,
         ChatEvent(packet) => {

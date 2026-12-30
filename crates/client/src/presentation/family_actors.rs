@@ -7,12 +7,12 @@ use crate::presentation::frame::{ActorRecord, FamilyRecords};
 use crate::presentation::{AcceptedObservation, OrderedRecord, ProjectionOrder, StableRecordKey};
 use domain::Event;
 
-/// Assembles the seven checked per-kind provider vectors into the complete
+/// Assembles the eight checked per-kind provider vectors into the complete
 /// actor family record vector, in retained source order.
 pub fn assemble_actors(
     epoch: SessionEpoch,
     revision: ConfirmedRevision,
-    parts: [Vec<OrderedRecord<ActorRecord>>; 7],
+    parts: [Vec<OrderedRecord<ActorRecord>>; 8],
     limits: &ClientLimits,
     observations: &[AcceptedObservation],
 ) -> Result<Vec<ActorRecord>, ClientError> {
@@ -128,6 +128,7 @@ fn accepted_removal(
                 | protocol::ServerPacket::PassiveDespawn(_)
                 | protocol::ServerPacket::ProjectileDespawn(_)
                 | protocol::ServerPacket::FallingBlockDespawn(_)
+                | protocol::ServerPacket::PrimedTntDespawn(_)
                 | protocol::ServerPacket::ItemDropRemoves(_)
         )
     })?
@@ -148,6 +149,7 @@ fn accepted_removal(
         Event::FallingBlockDespawn(event) => {
             event.ids().get(index).copied().map(ActorId::FallingBlock)
         }
+        Event::PrimedTntDespawn(event) => event.ids().get(index).copied().map(ActorId::PrimedTnt),
         Event::ItemDropRemoves(event) => event.ids().get(index).copied().map(ActorId::Drop),
         _ => None,
     };

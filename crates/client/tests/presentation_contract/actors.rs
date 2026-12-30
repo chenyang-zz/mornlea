@@ -9,6 +9,7 @@ use client::presentation::actors::drop::project_drop;
 use client::presentation::actors::falling_block::project_falling_block;
 use client::presentation::actors::hostile::project_hostile;
 use client::presentation::actors::passive::project_passive;
+use client::presentation::actors::primed_tnt::project_primed_tnt;
 use client::presentation::actors::projectile::project_projectile;
 use client::presentation::actors::remote_player::project_remote_player;
 use client::presentation::family_actors::assemble_actors;
@@ -30,9 +31,11 @@ use domain::{
     HostileStateParts, HostileStateRecord, HostileStateRecordParts, ItemDrop, ItemDropParts,
     ItemDropRemoves, ItemDropRemovesParts, ItemDropUpserts, ItemDropUpsertsParts, ItemStack,
     LookAngles, PassiveId, PassiveKind, PassiveSpawn, PassiveSpawnParts, PassiveSpawnRecord,
-    PassiveSpawnRecordParts, PlayerId, ProjectileId, ProjectileKind, ProjectileSpawn,
-    ProjectileSpawnParts, ProjectileSpawnRecord, ProjectileSpawnRecordParts, RemotePlayerDespawn,
-    RemotePlayerSpawn, RemotePlayerSpawnParts,
+    PassiveSpawnRecordParts, PlayerId, PrimedTntDespawn, PrimedTntDespawnParts, PrimedTntId,
+    PrimedTntSpawn, PrimedTntSpawnParts, PrimedTntSpawnRecord, PrimedTntSpawnRecordParts,
+    PrimedTntState, PrimedTntStateParts, PrimedTntStateRecord, PrimedTntStateRecordParts,
+    ProjectileId, ProjectileKind, ProjectileSpawn, ProjectileSpawnParts, ProjectileSpawnRecord,
+    ProjectileSpawnRecordParts, RemotePlayerDespawn, RemotePlayerSpawn, RemotePlayerSpawnParts,
 };
 use protocol::ServerPacket;
 
@@ -305,13 +308,14 @@ fn view_fixture() -> ViewFixture {
     )
 }
 
-fn provider_parts(view: &ProjectionView<'_>) -> [Vec<OrderedRecord<ActorRecord>>; 7] {
+fn provider_parts(view: &ProjectionView<'_>) -> [Vec<OrderedRecord<ActorRecord>>; 8] {
     [
         project_remote_player(view).expect("remote-player projection"),
         project_hostile(view).expect("hostile projection"),
         project_passive(view).expect("passive projection"),
         project_projectile(view).expect("projectile projection"),
         project_falling_block(view).expect("falling-block projection"),
+        project_primed_tnt(view).expect("primed-tnt projection"),
         project_companion(view).expect("companion projection"),
         project_drop(view).expect("drop projection"),
     ]
@@ -440,8 +444,9 @@ fn passive_key(id: PassiveId) -> StableRecordKey {
     }
 }
 
-fn empty_parts() -> [Vec<OrderedRecord<ActorRecord>>; 7] {
+fn empty_parts() -> [Vec<OrderedRecord<ActorRecord>>; 8] {
     [
+        Vec::new(),
         Vec::new(),
         Vec::new(),
         Vec::new(),
@@ -453,7 +458,7 @@ fn empty_parts() -> [Vec<OrderedRecord<ActorRecord>>; 7] {
 }
 
 fn assemble_hand_built(
-    parts: [Vec<OrderedRecord<ActorRecord>>; 7],
+    parts: [Vec<OrderedRecord<ActorRecord>>; 8],
 ) -> Result<Vec<ActorRecord>, ClientError> {
     assemble_actors(
         SessionEpoch::try_new(EPOCH).expect("epoch"),
@@ -544,13 +549,14 @@ fn all_six_kinds_assemble_in_observation_order_any_parts_order() {
     assert_eq!(assembled, expected, "records are emitted unchanged");
 
     let rotated = [
-        parts[6].clone(),
+        parts[7].clone(),
         parts[0].clone(),
         parts[1].clone(),
         parts[2].clone(),
         parts[3].clone(),
         parts[4].clone(),
         parts[5].clone(),
+        parts[6].clone(),
     ];
     let rotated = assemble_actors(
         view.frame_epoch(),
@@ -1143,4 +1149,152 @@ fn falling_block_lifecycle_flows_through_mirror_into_actors_and_rejects_unregist
         }),
     );
     assert_eq!(rejected, Err(ClientError::InvalidInput));
+}
+
+#[test]
+fn primed_tnt_lifecycle_and_creeper_hostile_flow_through_mirror_into_actors() {
+    let mut provider = admitted_mirror();
+    let creeper_id = HostileId::try_new(92).expect("hostile id");
+    let tnt_id = PrimedTntId::try_new(93).expect("primed tnt id");
+
+    let creeper_spawn = Event::HostileSpawn(
+        HostileSpawn::try_new(HostileSpawnParts {
+            server_tick: 10,
+            spawns: vec![
+                HostileSpawnRecord::try_new(HostileSpawnRecordParts {
+                    id: creeper_id,
+                    dimension: Dimension::OVERWORLD,
+                    position: finite_pos([2.0, 64.0, 2.0]),
+                    yaw: 0.25,
+                    health: 20,
+                    kind: HostileKind::Creeper,
+                })
+                .expect("creeper spawn record"),
+            ]
+            .into_boxed_slice(),
+        })
+        .expect("creeper spawn batch"),
+    );
+    let spawn = Event::PrimedTntSpawn(
+        PrimedTntSpawn::try_new(PrimedTntSpawnParts {
+            server_tick: 10,
+            spawns: vec![PrimedTntSpawnRecord::new(PrimedTntSpawnRecordParts {
+                id: tnt_id,
+                dimension: Dimension::OVERWORLD,
+                position: finite_pos([4.5, 65.0, -2.5]),
+                velocity: finite_pos([0.02, 0.2, -0.02]),
+                fuse: 80,
+            })]
+            .into_boxed_slice(),
+        })
+        .expect("primed tnt spawn batch"),
+    );
+    let state = Event::PrimedTntState(
+        PrimedTntState::try_new(PrimedTntStateParts {
+            server_tick: 11,
+            states: vec![PrimedTntStateRecord::new(PrimedTntStateRecordParts {
+                id: tnt_id,
+                position: finite_pos([4.52, 65.16, -2.52]),
+                velocity: finite_pos([0.0196, 0.16, -0.0196]),
+                fuse: 79,
+            })]
+            .into_boxed_slice(),
+        })
+        .expect("primed tnt state batch"),
+    );
+    let stale_state = Event::PrimedTntState(
+        PrimedTntState::try_new(PrimedTntStateParts {
+            server_tick: 10,
+            states: vec![PrimedTntStateRecord::new(PrimedTntStateRecordParts {
+                id: tnt_id,
+                position: finite_pos([4.5, 99.0, -2.5]),
+                velocity: finite_pos([0.0, 0.0, 0.0]),
+                fuse: 80,
+            })]
+            .into_boxed_slice(),
+        })
+        .expect("stale primed tnt state"),
+    );
+    let despawn = Event::PrimedTntDespawn(
+        PrimedTntDespawn::try_new(PrimedTntDespawnParts {
+            server_tick: 12,
+            ids: vec![tnt_id].into_boxed_slice(),
+        })
+        .expect("primed tnt despawn batch"),
+    );
+
+    commit(&mut provider, creeper_spawn);
+    commit(&mut provider, spawn);
+    commit(&mut provider, state);
+    let before_stale = provider.mirror().revision();
+    let after_stale = commit(&mut provider, stale_state);
+    assert_eq!(after_stale, before_stale, "stale state tick is suppressed");
+    commit(&mut provider, despawn);
+    assert!(provider.mirror().actors().primed_tnts().is_empty());
+
+    let fixture = view_fixture();
+    let limits = ClientLimits::try_new().expect("limits");
+    let records = assemble(&fixture, &provider, &limits).expect("creeper and primed tnt");
+    assert_eq!(records.len(), 4);
+
+    assert_eq!(records[0].kind(), ActorKind::Hostile);
+    assert_eq!(*records[0].id(), ActorId::Hostile(creeper_id));
+    assert_eq!(
+        records[0].detail(),
+        Some(&ActorDetail::Hostile {
+            archetype: protocol::HOSTILE_KIND_CREEPER,
+            health: 20,
+        })
+    );
+
+    assert_eq!(records[1].kind(), ActorKind::PrimedTnt);
+    assert_eq!(*records[1].id(), ActorId::PrimedTnt(tnt_id));
+    assert_eq!(
+        *records[1].dimension(),
+        ActorDimension::Known(Dimension::OVERWORLD)
+    );
+    assert_eq!(records[1].header().operation(), FamilyOperation::Upsert);
+    assert_eq!(records[1].header().source_tick(), Some(10));
+    assert_eq!(records[1].position(), Some([4.5, 65.0, -2.5]));
+    assert_eq!(
+        records[1].velocity(),
+        Some([
+            f64::from(0.02_f32),
+            f64::from(0.2_f32),
+            f64::from(-0.02_f32)
+        ])
+    );
+    assert_eq!(
+        records[1].detail(),
+        Some(&ActorDetail::PrimedTnt { fuse: 80 })
+    );
+
+    assert_eq!(records[2].header().operation(), FamilyOperation::Upsert);
+    assert_eq!(records[2].header().source_tick(), Some(11));
+    assert_eq!(
+        records[2].detail(),
+        Some(&ActorDetail::PrimedTnt { fuse: 79 })
+    );
+
+    assert_eq!(records[3].header().operation(), FamilyOperation::Remove);
+    assert_eq!(records[3].header().source_tick(), Some(12));
+    assert_eq!(records[3].position(), None);
+    assert_eq!(records[3].velocity(), None);
+    assert_eq!(records[3].detail(), None);
+
+    let frame_revision = records[0].header().revision();
+    let frame = PresentationFrame::try_new(
+        SessionEpoch::try_new(EPOCH).expect("epoch"),
+        frame_revision,
+        1,
+        vec![
+            FamilyFrame::try_new(
+                FamilyKey::try_new(FAMILY_ACTORS).expect("actors key"),
+                FamilyRecords::Actors(records),
+            )
+            .expect("actors family"),
+        ],
+    )
+    .expect("presentation frame");
+    assert!(frame.validate(&limits).is_ok());
 }

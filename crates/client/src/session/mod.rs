@@ -73,6 +73,7 @@ pub struct ActorConfirmed {
     passives: Vec<(domain::PassiveId, Dimension)>,
     projectiles: Vec<(domain::ProjectileId, Dimension)>,
     falling_blocks: Vec<(domain::FallingBlockId, Dimension)>,
+    primed_tnts: Vec<(domain::PrimedTntId, Dimension)>,
     companions: Vec<(domain::CompanionId, Dimension)>,
     drops: Vec<domain::DropId>,
 }
@@ -100,6 +101,10 @@ impl ActorConfirmed {
 
     pub fn falling_blocks(&self) -> &[(domain::FallingBlockId, Dimension)] {
         &self.falling_blocks
+    }
+
+    pub fn primed_tnts(&self) -> &[(domain::PrimedTntId, Dimension)] {
+        &self.primed_tnts
     }
 
     pub fn companions(&self) -> &[(domain::CompanionId, Dimension)] {
@@ -132,6 +137,11 @@ impl ActorConfirmed {
 
     pub fn with_falling_block(mut self, id: domain::FallingBlockId, dimension: Dimension) -> Self {
         self.falling_blocks.push((id, dimension));
+        self
+    }
+
+    pub fn with_primed_tnt(mut self, id: domain::PrimedTntId, dimension: Dimension) -> Self {
+        self.primed_tnts.push((id, dimension));
         self
     }
 

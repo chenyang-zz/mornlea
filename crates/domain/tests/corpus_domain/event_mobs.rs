@@ -146,6 +146,7 @@ fn hostile_kind_value(kind: HostileKind) -> Value {
     match kind {
         HostileKind::Nightwalker => Value::from(0),
         HostileKind::BoneThrower => Value::from(1),
+        HostileKind::Creeper => Value::from(2),
     }
 }
 
@@ -510,7 +511,7 @@ fn hostile_spawn_record_rejection(
             error: Some(DomainError::InvalidSurvivalValue),
         });
     }
-    if spawn.kind > 1 {
+    if spawn.kind > 2 {
         return Some(Rejection::classifier(
             "invalid-enum",
             format!("{subject}.record_{index}.kind"),
@@ -636,6 +637,7 @@ fn hostile_spawn_record_parts(
         kind: match spawn.kind {
             0 => HostileKind::Nightwalker,
             1 => HostileKind::BoneThrower,
+            2 => HostileKind::Creeper,
             raw => {
                 return Err(classification_conflict(
                     case,
@@ -800,7 +802,7 @@ fn hostile_state_record_rejection(
             error: Some(DomainError::InvalidSurvivalValue),
         });
     }
-    if state.kind > 1 {
+    if state.kind > 2 {
         return Some(Rejection::classifier(
             "invalid-enum",
             format!("{subject}.record_{index}.kind"),
@@ -911,6 +913,7 @@ fn hostile_state_record_parts(
         kind: match state.kind {
             0 => HostileKind::Nightwalker,
             1 => HostileKind::BoneThrower,
+            2 => HostileKind::Creeper,
             raw => {
                 return Err(classification_conflict(
                     case,
@@ -2023,6 +2026,29 @@ fn event_mobs_raw_probe_count_overflow_and_no_sorting() {
 
 #[test]
 fn event_mobs_rejects_unknown_hostile_spawn_kind() {
+    let creeper = probe_case(
+        "domain.event/1/probe-hostile-spawn-creeper",
+        serde_json::json!({
+            "consumer": "mornlea_domain",
+            "rule": "hostile-spawn",
+            "server_tick": "1",
+            "spawns": [{
+                "id": "1",
+                "dimension": 0,
+                "position": ["0", "0", "0"],
+                "yaw": "0",
+                "health": 20,
+                "kind": 2,
+            }],
+            "states": [],
+            "ids": [],
+            "despawns": [],
+        }),
+    );
+    let creeper_outcome = execute(&creeper).expect("execute creeper hostile spawn probe");
+    assert_eq!(creeper_outcome["kind"], "ok");
+    assert_eq!(creeper_outcome["fields"]["spawns"][0]["kind"], 2);
+
     let case = probe_case(
         "domain.event/1/probe-hostile-spawn-unknown-kind",
         serde_json::json!({
@@ -2035,7 +2061,7 @@ fn event_mobs_rejects_unknown_hostile_spawn_kind() {
                 "position": ["0", "0", "0"],
                 "yaw": "0",
                 "health": 10,
-                "kind": 2,
+                "kind": 3,
             }],
             "states": [],
             "ids": [],
@@ -2046,7 +2072,7 @@ fn event_mobs_rejects_unknown_hostile_spawn_kind() {
     assert_eq!(outcome["kind"], "error");
     assert_eq!(outcome["category"], "invalid-enum");
     assert_eq!(outcome["fields"]["rule"], "hostile_spawn.record_0.kind");
-    assert_eq!(outcome["fields"]["spawns"][0]["kind"], 2);
+    assert_eq!(outcome["fields"]["spawns"][0]["kind"], 3);
 }
 
 fn probe_case(id: &str, input: serde_json::Value) -> FrozenCase {

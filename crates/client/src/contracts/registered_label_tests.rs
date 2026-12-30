@@ -10,8 +10,8 @@ use domain::blocks::{
     LAVA_LEVEL_7, LAVA_SOURCE, LILY_OF_THE_VALLEY, MELON, NETHERRACK, OAK_SIGN, OAK_WALL_SIGN,
     OBSIDIAN, OXEYE_DAISY, POINTED_DRIPSTONE, POPPY, PUMPKIN, RED_MUSHROOM, RED_SAND,
     REDSTONE_BLOCK, SANDSTONE, SOUL_FIRE, SOUL_SOIL, SPRUCE_LOG, SPRUCE_PLANKS, SUGAR_CANE,
-    TALL_GRASS_LOWER, TALL_GRASS_UPPER, VerticalDirection, WHITE_CONCRETE, WHITE_CONCRETE_POWDER,
-    WoodSpecies,
+    TALL_GRASS_LOWER, TALL_GRASS_UPPER, TNT, VerticalDirection, WHITE_CONCRETE,
+    WHITE_CONCRETE_POWDER, WoodSpecies,
 };
 
 #[test]
@@ -157,6 +157,7 @@ fn registered_label_matches_legacy_and_extended_block_states() {
                 .id(),
             "滴水石锥",
         ),
+        (TNT, "TNT"),
     ] {
         assert_eq!(registered_label(id), Some(label), "id {id} label");
     }

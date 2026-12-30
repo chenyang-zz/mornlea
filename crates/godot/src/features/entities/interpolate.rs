@@ -240,6 +240,8 @@ pub(crate) fn finite_pos(pos: [f64; 3]) -> Option<[f32; 3]> {
     }
 }
 
+pub(crate) const SERVER_TICK_HZ: f32 = 20.0;
+
 pub(crate) fn finite_vel(vel: Option<[f64; 3]>) -> Option<[f32; 3]> {
     let v = vel?;
     if v.iter().all(|c| c.is_finite()) {
@@ -247,6 +249,16 @@ pub(crate) fn finite_vel(vel: Option<[f64; 3]>) -> Option<[f32; 3]> {
     } else {
         None
     }
+}
+
+pub(crate) fn tick_velocity_blocks_per_sec(vel: Option<[f64; 3]>) -> Option<[f32; 3]> {
+    let per_tick = finite_vel(vel)?;
+    let scaled = [
+        per_tick[0] * SERVER_TICK_HZ,
+        per_tick[1] * SERVER_TICK_HZ,
+        per_tick[2] * SERVER_TICK_HZ,
+    ];
+    scaled.iter().all(|c| c.is_finite()).then_some(scaled)
 }
 
 pub(crate) fn finite_angle(angle: Option<f64>) -> f32 {

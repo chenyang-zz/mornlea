@@ -1,5 +1,33 @@
 {
-  "category": "invalid-enum",
-  "kind": "error"
+  "category": "packet",
+  "fields": {
+    "server_tick": "0",
+    "spawns": [
+      {
+        "dimension": 0,
+        "health": 1,
+        "id": "1",
+        "kind": 2,
+        "position": [
+          "80000000",
+          "3f800000",
+          "40000000"
+        ],
+        "yaw": "00000000"
+      },
+      {
+        "dimension": 0,
+        "health": 20,
+        "id": "2",
+        "kind": 1,
+        "position": [
+          "40400000",
+          "40800000",
+          "40a00000"
+        ],
+        "yaw": "c0200000"
+      }
+    ]
+  },
+  "kind": "ok"
 }
-

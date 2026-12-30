@@ -19,14 +19,14 @@ fn mesh_registry_matches_world_optics_and_visibility_rules() {
         NETHERRACK, OAK_LOG, OBSIDIAN, OXEYE_DAISY, POINTED_DRIPSTONE, POPPY, PUMPKIN,
         RED_MUSHROOM, RED_SAND, SAPLING, SHORT_GRASS, SNOW_BLOCK, SNOW_LAYER_1, SNOW_LAYER_4,
         SOUL_FIRE, SOUL_SOIL, SPRUCE_LEAVES, SPRUCE_LOG, SPRUCE_PLANKS, SPRUCE_SAPLING, STONE,
-        SUGAR_CANE, SlabType, TALL_GRASS_LOWER, TALL_GRASS_UPPER, TORCH_STANDING, TORCH_WALL_NEG_Z,
-        VerticalDirection, WATER_LEVEL_7, WATER_SOURCE, WHITE_CONCRETE, WHITE_CONCRETE_POWDER,
-        WORKBENCH, WoodSpecies, block_id, is_waterlogged_state_id, state_of,
+        SUGAR_CANE, SlabType, TALL_GRASS_LOWER, TALL_GRASS_UPPER, TNT, TORCH_STANDING,
+        TORCH_WALL_NEG_Z, VerticalDirection, WATER_LEVEL_7, WATER_SOURCE, WHITE_CONCRETE,
+        WHITE_CONCRETE_POWDER, WORKBENCH, WoodSpecies, block_id, is_waterlogged_state_id, state_of,
     };
     use engine::native::contracts::MeshModel;
 
     const WORDS_PER_ROW: usize = (BLOCK_ID_MAX as usize).div_ceil(64);
-    assert_eq!(BLOCK_ID_MAX, 1324);
+    assert_eq!(BLOCK_ID_MAX, 1325);
     assert_eq!(WORDS_PER_ROW, 21);
 
     let registry = mesh_registry().unwrap();
@@ -214,6 +214,11 @@ fn mesh_registry_matches_world_optics_and_visibility_rules() {
     assert_eq!(netherrack.emission, 0);
     assert!(netherrack.opaque);
     assert_eq!(netherrack.material, [453; 6]);
+    let tnt = registry.entry(TNT).unwrap();
+    assert_eq!(tnt.emission, 0);
+    assert!(tnt.opaque);
+    assert_eq!(tnt.model, MeshModel::Default);
+    assert_eq!(tnt.material, [455, 455, 457, 456, 455, 455]);
     assert_eq!(registry.entry(RED_SAND).unwrap().material, [445; 6]);
     assert_eq!(
         registry.entry(WHITE_CONCRETE_POWDER).unwrap().material,
@@ -452,6 +457,8 @@ fn mesh_registry_matches_world_optics_and_visibility_rules() {
     assert!(!bit(SOUL_FIRE, AIR));
     assert!(bit(NETHERRACK, AIR));
     assert!(!bit(NETHERRACK, STONE));
+    assert!(bit(TNT, AIR));
+    assert!(!bit(TNT, STONE));
     assert!(bit(OBSIDIAN, AIR));
     assert!(!bit(OBSIDIAN, BASALT));
 }
@@ -511,6 +518,7 @@ fn collision_shapes_preserve_loaded_empty_and_registered_bounds() {
         (BlockState::fire(15).unwrap().id(), None),
         (domain::blocks::SOUL_FIRE, None),
         (domain::blocks::NETHERRACK, Some(CollisionBox::UNIT)),
+        (domain::blocks::TNT, Some(CollisionBox::UNIT)),
         (domain::blocks::OBSIDIAN, Some(CollisionBox::UNIT)),
         (domain::blocks::BASALT, Some(CollisionBox::UNIT)),
         (domain::blocks::SOUL_SOIL, Some(CollisionBox::UNIT)),
