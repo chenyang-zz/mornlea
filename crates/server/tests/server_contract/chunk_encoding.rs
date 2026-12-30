@@ -40,6 +40,7 @@ fn authority() -> AuthorityState {
                     };
                     24
                 ],
+                biomes: storage::uniform_biome_sections(0),
                 drops: vec![Default::default(); 32],
                 furnaces: vec![Default::default(); 32],
                 chests: vec![Default::default(); 16],
@@ -119,7 +120,7 @@ fn actual_factory_retains_exact_capture_and_roundtrips_air() {
         ),
         (key(), 7, 5)
     );
-    assert_eq!(output.section_payload_bytes(), 48);
+    assert_eq!(output.section_payload_bytes(), 96);
     assert_eq!(output.frame().packet_key(), expected.key());
     assert_eq!(
         output.frame().packet_key().direction,

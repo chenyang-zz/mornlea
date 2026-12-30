@@ -1,5 +1,6 @@
 mod interact;
 mod state;
+mod survival;
 #[cfg(test)]
 mod tests;
 

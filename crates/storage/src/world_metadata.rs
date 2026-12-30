@@ -1,10 +1,11 @@
 use crate::bytes::SliceWriter;
 use crate::crc32c::crc32c;
 use crate::error::{StorageError, StorageResult, corrupt};
+use domain::{WorldGenSettings, WorldPreset};
 
 const HEADER_LENGTH: usize = 8;
 const CHECKSUM_LENGTH: usize = 4;
-const PAYLOAD_LENGTH: usize = 62;
+const PAYLOAD_LENGTH: usize = 65;
 const DIMENSION_COUNT: u32 = 2;
 /// Exact on-disk byte length for a valid metadata record.
 pub const RECORD_LENGTH: usize = HEADER_LENGTH + PAYLOAD_LENGTH + CHECKSUM_LENGTH;
@@ -26,7 +27,7 @@ pub struct ChunkPos {
 
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct Metadata {
-    pub seed: i64,
+    pub generation: WorldGenSettings,
     pub spawn_dimension: i32,
     pub spawn_anchor: ChunkPos,
     /// Absolute authoritative world time.
@@ -75,7 +76,7 @@ pub fn encode_into(metadata: &Metadata, dst: &mut [u8]) -> StorageResult<usize> 
         let mut writer = SliceWriter::new(&mut dst[..RECORD_LENGTH]);
         writer.bytes(&MAGIC);
         writer.u32(PAYLOAD_LENGTH as u32);
-        writer.u64(metadata.seed as u64);
+        writer.u64(metadata.generation.seed as u64);
         writer.u32(metadata.spawn_dimension as u32);
         writer.u32(metadata.spawn_anchor.x as u32);
         writer.u32(metadata.spawn_anchor.z as u32);
@@ -88,6 +89,9 @@ pub fn encode_into(metadata: &Metadata, dst: &mut [u8]) -> StorageResult<usize> 
         writer.u32(metadata.depths_spawn_anchor.z as u32);
         writer.u64(metadata.depths_seed_salt);
         writer.u8(metadata.difficulty);
+        writer.u8(metadata.generation.preset.id());
+        writer.u8(u8::from(metadata.generation.generate_structures));
+        writer.u8(u8::from(metadata.generation.bonus_chest));
         debug_assert_eq!(writer.pos(), RECORD_LENGTH - CHECKSUM_LENGTH);
         writer.pos()
     };
@@ -131,8 +135,17 @@ pub fn decode(encoded: &[u8]) -> StorageResult<Metadata> {
     }
 
     let payload = &encoded[HEADER_LENGTH..checksum_offset];
+    let preset = WorldPreset::from_id(payload[62])
+        .ok_or_else(|| corrupt("metadata world preset", format!("{}", payload[62])))?;
+    let generate_structures = decode_bool("metadata generate_structures", payload[63])?;
+    let bonus_chest = decode_bool("metadata bonus_chest", payload[64])?;
     let metadata = Metadata {
-        seed: i64::from_le_bytes(payload[0..8].try_into().expect("eight bytes")),
+        generation: WorldGenSettings {
+            seed: i64::from_le_bytes(payload[0..8].try_into().expect("eight bytes")),
+            preset,
+            generate_structures,
+            bonus_chest,
+        },
         spawn_dimension: u32_at(payload, 8) as i32,
         spawn_anchor: ChunkPos {
             x: u32_at(payload, 12) as i32,
@@ -164,6 +177,14 @@ pub const fn valid_difficulty(difficulty: u8) -> bool {
         difficulty,
         DIFFICULTY_NORMAL | DIFFICULTY_PEACEFUL | DIFFICULTY_HARD
     )
+}
+
+fn decode_bool(field: &'static str, byte: u8) -> StorageResult<bool> {
+    match byte {
+        0 => Ok(false),
+        1 => Ok(true),
+        _ => Err(corrupt(field, format!("{byte}"))),
+    }
 }
 
 fn u32_at(encoded: &[u8], offset: usize) -> u32 {

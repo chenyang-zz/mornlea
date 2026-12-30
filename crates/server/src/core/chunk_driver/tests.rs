@@ -82,6 +82,7 @@ fn actual_disk_start_poll_offer_and_acquire_preserve_body_without_cloning_or_mat
             };
             24
         ],
+        biomes: storage::uniform_biome_sections(0),
         drops: vec![Default::default(); 32],
         furnaces: vec![Default::default(); 32],
         chests: vec![Default::default(); 16],
@@ -129,7 +130,13 @@ fn actual_disk_start_poll_offer_and_acquire_preserve_body_without_cloning_or_mat
     .unwrap();
     let mut owners = Owners {
         store,
-        pool: GenerationPool::try_new(42, false, 1).unwrap(),
+        pool: GenerationPool::try_new(
+            domain::WorldGenSettings::with_defaults(42),
+            domain::ChunkPos::new(0, 0),
+            false,
+            1,
+        )
+        .unwrap(),
         closed: false,
     };
     let ticket = owners
@@ -273,6 +280,7 @@ fn refused_identity_retains_original_body_and_request_without_cloning() {
             };
             24
         ],
+        biomes: storage::uniform_biome_sections(0),
         drops: vec![Default::default(); 32],
         furnaces: vec![Default::default(); 32],
         chests: vec![Default::default(); 16],

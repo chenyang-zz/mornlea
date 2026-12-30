@@ -284,6 +284,20 @@ fn south_scene(
 
 #[test]
 fn door_pair_and_internal_toggle() {
+    let closed_upper = domain::BlockState::door(
+        domain::HorizontalFacing::North,
+        domain::DoorHalf::Upper,
+        domain::DoorHinge::Left,
+        false,
+    )
+    .id();
+    let open_upper = domain::BlockState::door(
+        domain::HorizontalFacing::North,
+        domain::DoorHalf::Upper,
+        domain::DoorHinge::Left,
+        true,
+    )
+    .id();
     let lower = BlockPos::new(0, 65, 1);
     let upper = BlockPos::new(0, 66, 1);
     let cells = [
@@ -329,13 +343,31 @@ fn door_pair_and_internal_toggle() {
         .read()
         .observation(Dimension::OVERWORLD, lower)
         .expect("lower half");
-    assert_eq!(lower_after.block, DOOR_LOWER_NORTH_CLOSED);
+    assert_eq!(
+        lower_after.block,
+        domain::blocks::BlockState::door(
+            domain::blocks::HorizontalFacing::North,
+            domain::blocks::DoorHalf::Lower,
+            domain::blocks::DoorHinge::Right,
+            false,
+        )
+        .id()
+    );
     assert_eq!(lower_after.revision, 2);
     let upper_after = context
         .read()
         .observation(Dimension::OVERWORLD, upper)
         .expect("upper half");
-    assert_eq!(upper_after.block, DOOR_UPPER);
+    assert_eq!(
+        upper_after.block,
+        domain::blocks::BlockState::door(
+            domain::blocks::HorizontalFacing::North,
+            domain::blocks::DoorHalf::Upper,
+            domain::blocks::DoorHinge::Right,
+            false,
+        )
+        .id()
+    );
     assert_eq!(upper_after.revision, 2);
     assert_eq!(
         context.read().inventory(actor).expect("inventory").slots[0],
@@ -433,7 +465,7 @@ fn door_pair_and_internal_toggle() {
         &[
             (BlockPos::new(0, 65, 0), AIR),
             (lower, DOOR_LOWER_NORTH_CLOSED),
-            (upper, DOOR_UPPER),
+            (upper, closed_upper),
             (BlockPos::new(0, 65, 2), STONE),
         ],
     );
@@ -450,10 +482,19 @@ fn door_pair_and_internal_toggle() {
         .read()
         .observation(Dimension::OVERWORLD, upper)
         .expect("upper half");
-    assert_eq!(upper_after.block, DOOR_UPPER);
     assert_eq!(
-        upper_after.revision, 1,
-        "the upper half keeps its form and revision"
+        upper_after.block,
+        domain::blocks::BlockState::door(
+            domain::blocks::HorizontalFacing::North,
+            domain::blocks::DoorHalf::Upper,
+            domain::blocks::DoorHinge::Left,
+            true,
+        )
+        .id()
+    );
+    assert_eq!(
+        upper_after.revision, 2,
+        "the upper half updates atomically with the lower half"
     );
     assert_eq!(
         context.read().inventory(actor).expect("inventory").slots[0],
@@ -493,9 +534,9 @@ fn door_pair_and_internal_toggle() {
     for (pos, block) in [
         (BlockPos::new(0, 66, 0), AIR),
         (front_lower, DOOR_LOWER_NORTH_OPEN),
-        (front_upper, DOOR_UPPER),
+        (front_upper, open_upper),
         (back_lower, DOOR_LOWER_NORTH_CLOSED),
-        (back_upper, DOOR_UPPER),
+        (back_upper, closed_upper),
     ] {
         context.preload_block(observation(pos, block));
     }
@@ -512,14 +553,29 @@ fn door_pair_and_internal_toggle() {
         DOOR_LOWER_NORTH_OPEN,
         "only the closed pair behind the open pair toggles"
     );
+    assert_eq!(
+        context
+            .read()
+            .observation(Dimension::OVERWORLD, back_upper)
+            .expect("back upper")
+            .block,
+        domain::blocks::BlockState::door(
+            domain::blocks::HorizontalFacing::North,
+            domain::blocks::DoorHalf::Upper,
+            domain::blocks::DoorHinge::Left,
+            true,
+        )
+        .id(),
+        "back upper toggles atomically with back lower"
+    );
     let after = probe(&context, &corridor, &[seer]);
     for (index, pos) in corridor.iter().enumerate() {
-        if *pos == back_lower {
+        if *pos == back_lower || *pos == back_upper {
             continue;
         }
         assert_eq!(
             after.cells[index], before.cells[index],
-            "front pair, back upper and eye cell stay unchanged at {pos:?}"
+            "front pair and eye cell stay unchanged at {pos:?}"
         );
     }
     assert_eq!(after.inventories, before.inventories);
@@ -547,7 +603,7 @@ fn door_pair_and_internal_toggle() {
     for (pos, block) in [
         (BlockPos::new(0, 66, 0), AIR),
         (front_lower, DOOR_LOWER_NORTH_OPEN),
-        (front_upper, DOOR_UPPER),
+        (front_upper, open_upper),
     ] {
         context.preload_block(observation(pos, block));
     }
@@ -737,7 +793,13 @@ fn held_sneak_refuses_door_after_target_classification() {
                             .observation(Dimension::OVERWORLD, upper)
                             .unwrap()
                             .block,
-                        DOOR_UPPER
+                        domain::blocks::BlockState::door(
+                            domain::blocks::HorizontalFacing::North,
+                            domain::blocks::DoorHalf::Upper,
+                            domain::blocks::DoorHinge::Left,
+                            true,
+                        )
+                        .id()
                     );
                     assert_eq!(
                         probe(&context, &cells, &[actor]).inventories,
@@ -1422,11 +1484,27 @@ fn placement_preflight_source_ordinary_partner_and_support_controls() {
             context.transaction().try_place(resolved).unwrap();
             assert_eq!(
                 context.read().block(Dimension::OVERWORLD, cells[1].0),
-                Some(DOOR_LOWER_NORTH_CLOSED)
+                Some(
+                    domain::blocks::BlockState::door(
+                        domain::blocks::HorizontalFacing::North,
+                        domain::blocks::DoorHalf::Lower,
+                        domain::blocks::DoorHinge::Right,
+                        false,
+                    )
+                    .id()
+                )
             );
             assert_eq!(
                 context.read().block(Dimension::OVERWORLD, cells[3].0),
-                Some(DOOR_UPPER)
+                Some(
+                    domain::blocks::BlockState::door(
+                        domain::blocks::HorizontalFacing::North,
+                        domain::blocks::DoorHalf::Upper,
+                        domain::blocks::DoorHinge::Right,
+                        false,
+                    )
+                    .id()
+                )
             );
             assert_eq!(context.read().inventory(actor).unwrap().slots[0].count, 1);
         }

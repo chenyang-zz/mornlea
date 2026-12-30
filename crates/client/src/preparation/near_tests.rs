@@ -34,6 +34,7 @@ fn column(world: &mut WorldConfirmed, dimension: Dimension, chunk: ChunkPos, rev
                 chunk,
                 revision,
                 sections: Box::new(std::array::from_fn(|_| PalettedSection::single(0).unwrap())),
+                biomes: domain::uniform_biome_column(domain::BiomeId::PLAINS),
             })
             .unwrap(),
             &ClientLimits::try_new().unwrap(),
@@ -148,7 +149,13 @@ fn stage(
         limits: &limits,
     })
     .unwrap();
-    let params = crate::runtime_data::worldgen_params(42, Dimension::OVERWORLD, true).unwrap();
+    let params = crate::runtime_data::worldgen_params(
+        42,
+        domain::WorldPreset::Default,
+        Dimension::OVERWORLD,
+        true,
+    )
+    .unwrap();
     publisher.prepare_with_dispatch_limit(
         &view,
         queue,
@@ -1680,6 +1687,7 @@ fn streaming_skips_enclosed_uniform_solid_until_exposed_and_retires_when_sealed(
                         chunk,
                         revision: 1,
                         sections,
+                        biomes: domain::uniform_biome_column(domain::BiomeId::PLAINS),
                     })
                     .unwrap(),
                     &limits,

@@ -4,50 +4,55 @@ use crate::input::MeshInput;
 use crate::native::contracts::{MeshModel, MeshRegistry};
 use crate::quad::plant_material;
 
-pub(super) const UNKNOWN_ROW: u8 = MAX_REGISTRY_ENTRIES as u8;
+pub(super) const VIS_WORDS: usize = MAX_REGISTRY_ENTRIES.div_ceil(64);
+pub(super) const UNKNOWN_ROW: u16 = MAX_REGISTRY_ENTRIES as u16;
 const TABLE_SLOTS: usize = MAX_REGISTRY_ENTRIES + 1;
 
 pub(super) const FLAG_AXIAL: u8 = 1 << 0;
 pub(super) const FLAG_OPAQUE: u8 = 1 << 1;
 pub(super) const FLAG_PLANT: u8 = 1 << 2;
-pub(super) const FLAG_FLUID: u8 = 1 << 3;
+pub(super) const FLAG_PURE_FLUID: u8 = 1 << 3;
 pub(super) const FLAG_SHORT: u8 = 1 << 4;
-pub(super) const FLAG_NON_MERGEABLE: u8 = FLAG_FLUID | FLAG_SHORT;
+pub(super) const FLAG_WATERLOGGED: u8 = 1 << 5;
+pub(super) const FLAG_WATER_FLUID: u8 = 1 << 6;
+pub(super) const FLAG_NON_MERGEABLE: u8 = FLAG_PURE_FLUID | FLAG_SHORT;
 
 pub(super) struct GreedyTable {
-    pub(super) flags: [u8; TABLE_SLOTS],
-    pub(super) model: [u8; TABLE_SLOTS],
-    pub(super) fluid_height: [u8; TABLE_SLOTS],
-    pub(super) block_top_raw: [u8; TABLE_SLOTS],
-    pub(super) material: [[u16; 6]; TABLE_SLOTS],
-    pub(super) vis: [[u64; 2]; TABLE_SLOTS],
-    ids: [u16; MAX_REGISTRY_ENTRIES],
+    pub(super) flags: Box<[u8]>,
+    pub(super) model: Box<[u8]>,
+    pub(super) fluid_height: Box<[u8]>,
+    pub(super) block_top_raw: Box<[u8]>,
+    pub(super) material: Box<[[u16; 6]]>,
+    pub(super) vis: Box<[[u64; VIS_WORDS]]>,
+    ids: Box<[u16]>,
     pub(super) len: usize,
     pub(super) dense_zero_based: bool,
     pub(super) opaque_culls_all: bool,
+    pub(super) water_material: u16,
 }
 
 impl GreedyTable {
-    pub(super) fn from_registry(registry: &MeshRegistry) -> Self {
+    pub(super) fn from_registry(registry: &MeshRegistry) -> Box<Self> {
         let entries = registry.entries();
         let visibility = registry.visibility();
         let words_per_row = registry.words_per_row();
         let air = registry.air();
         let len = entries.len();
-        let (mask0, mask1) = valid_entry_masks(len);
+        let masks = valid_entry_masks(len);
 
         let mut table = Self::empty(len, registry.dense_zero_based);
-        let mut opaque_mask = [0_u64; 2];
+        table.water_material = registry.water_overlay_material().unwrap_or(0);
+        let mut opaque_mask = [0_u64; VIS_WORDS];
         for (row, entry) in entries.iter().enumerate() {
             let base = row * words_per_row;
-            let vis0 = visibility[base] & mask0;
-            let vis1 = if words_per_row > 1 {
-                visibility[base + 1] & mask1
-            } else {
-                0
-            };
+            let mut vis = [0_u64; VIS_WORDS];
+            let mut any_vis = 0_u64;
+            for w in 0..words_per_row {
+                vis[w] = visibility[base + w] & masks[w];
+                any_vis |= vis[w];
+            }
             let mut f = 0_u8;
-            if entry.model == MeshModel::Default && (vis0 | vis1) != 0 {
+            if entry.model == MeshModel::Default && any_vis != 0 {
                 f |= FLAG_AXIAL;
             }
             if entry.opaque {
@@ -57,8 +62,13 @@ impl GreedyTable {
             if entry.id != air && plant_material(entry.material[0]) {
                 f |= FLAG_PLANT;
             }
-            if entry.fluid_height != 0 {
-                f |= FLAG_FLUID;
+            if registry.is_waterlogged_row(row) {
+                f |= FLAG_WATERLOGGED | FLAG_WATER_FLUID;
+            } else if entry.fluid_height != 0 {
+                f |= FLAG_PURE_FLUID;
+                if entry.light_attenuation == 1 {
+                    f |= FLAG_WATER_FLUID;
+                }
             } else if entry.block_top_raw != 0 {
                 f |= FLAG_SHORT;
             }
@@ -71,18 +81,18 @@ impl GreedyTable {
             table.fluid_height[row] = entry.fluid_height;
             table.block_top_raw[row] = entry.block_top_raw;
             table.material[row] = entry.material;
-            table.vis[row] = [vis0, vis1];
+            table.vis[row] = vis;
             table.ids[row] = entry.id;
         }
         table.opaque_culls_all = (0..len).all(|row| {
             let vis = table.vis[row];
-            (vis[0] & opaque_mask[0]) == 0 && (vis[1] & opaque_mask[1]) == 0
+            (0..VIS_WORDS).all(|w| (vis[w] & opaque_mask[w]) == 0)
         });
         table
     }
 
     #[cfg(test)]
-    pub(super) fn from_mesh_input(input: &MeshInput<'_>) -> Self {
+    pub(super) fn from_mesh_input(input: &MeshInput<'_>) -> Box<Self> {
         let entries: Vec<_> = input.registry.entries().collect();
         let len = entries.len();
         let mut dense_zero_based = true;
@@ -90,16 +100,17 @@ impl GreedyTable {
             dense_zero_based &= usize::from(entry.id) == row;
         }
         let mut table = Self::empty(len, dense_zero_based);
-        let mut opaque_mask = [0_u64; 2];
+        let mut opaque_mask = [0_u64; VIS_WORDS];
         for (row, entry) in entries.iter().enumerate() {
-            let mut vis = [0_u64; 2];
+            let mut vis = [0_u64; VIS_WORDS];
             for (col, adj) in entries.iter().enumerate() {
                 if input.registry.face_visible(entry.id, adj.id) {
                     vis[col >> 6] |= 1_u64 << (col & 63);
                 }
             }
+            let any_vis = vis.iter().fold(0_u64, |acc, &w| acc | w);
             let mut f = 0_u8;
-            if entry.model == MeshModel::Default && (vis[0] | vis[1]) != 0 {
+            if entry.model == MeshModel::Default && any_vis != 0 {
                 f |= FLAG_AXIAL;
             }
             if entry.opaque {
@@ -110,7 +121,10 @@ impl GreedyTable {
                 f |= FLAG_PLANT;
             }
             if entry.fluid_height != 0 {
-                f |= FLAG_FLUID;
+                f |= FLAG_PURE_FLUID;
+                if entry.light_attenuation == 1 {
+                    f |= FLAG_WATER_FLUID;
+                }
             } else if entry.block_top_raw != 0 {
                 f |= FLAG_SHORT;
             }
@@ -128,32 +142,33 @@ impl GreedyTable {
         }
         table.opaque_culls_all = (0..len).all(|row| {
             let vis = table.vis[row];
-            (vis[0] & opaque_mask[0]) == 0 && (vis[1] & opaque_mask[1]) == 0
+            (0..VIS_WORDS).all(|w| (vis[w] & opaque_mask[w]) == 0)
         });
         table
     }
 
-    fn empty(len: usize, dense_zero_based: bool) -> Self {
-        Self {
-            flags: [0; TABLE_SLOTS],
-            model: [0; TABLE_SLOTS],
-            fluid_height: [0; TABLE_SLOTS],
-            block_top_raw: [0; TABLE_SLOTS],
-            material: [[0; 6]; TABLE_SLOTS],
-            vis: [[0; 2]; TABLE_SLOTS],
-            ids: [0; MAX_REGISTRY_ENTRIES],
+    fn empty(len: usize, dense_zero_based: bool) -> Box<Self> {
+        Box::new(Self {
+            flags: vec![0; TABLE_SLOTS].into_boxed_slice(),
+            model: vec![0; TABLE_SLOTS].into_boxed_slice(),
+            fluid_height: vec![0; TABLE_SLOTS].into_boxed_slice(),
+            block_top_raw: vec![0; TABLE_SLOTS].into_boxed_slice(),
+            material: vec![[0; 6]; TABLE_SLOTS].into_boxed_slice(),
+            vis: vec![[0; VIS_WORDS]; TABLE_SLOTS].into_boxed_slice(),
+            ids: vec![0; MAX_REGISTRY_ENTRIES].into_boxed_slice(),
             len,
             dense_zero_based,
             opaque_culls_all: true,
-        }
+            water_material: 0,
+        })
     }
 
     #[inline]
-    pub(super) fn row_of(&self, id: u16) -> u8 {
+    pub(super) fn row_of(&self, id: u16) -> u16 {
         if self.dense_zero_based {
             let idx = usize::from(id);
             if idx < self.len {
-                idx as u8
+                idx as u16
             } else {
                 UNKNOWN_ROW
             }
@@ -163,39 +178,47 @@ impl GreedyTable {
     }
 
     #[inline]
-    pub(super) fn row_of_sparse(&self, id: u16) -> u8 {
+    pub(super) fn row_of_sparse(&self, id: u16) -> u16 {
         self.ids[..self.len]
             .binary_search(&id)
-            .map_or(UNKNOWN_ROW, |idx| idx as u8)
+            .map_or(UNKNOWN_ROW, |idx| idx as u16)
     }
 
     #[inline]
-    pub(super) fn face_visible(&self, row: u8, adj: u8) -> bool {
+    pub(super) fn face_visible(&self, row: u16, adj: u16) -> bool {
+        if adj >= UNKNOWN_ROW {
+            return false;
+        }
         let col = usize::from(adj);
-        self.vis[usize::from(row)][col >> 6] & (1_u64 << (col & 63)) != 0
+        col < self.len && self.vis[usize::from(row)][col >> 6] & (1_u64 << (col & 63)) != 0
     }
 
     #[inline]
-    pub(super) fn is_opaque(&self, row: u8) -> bool {
+    pub(super) fn is_opaque(&self, row: u16) -> bool {
         self.flags[usize::from(row)] & FLAG_OPAQUE != 0
+    }
+
+    #[inline]
+    pub(super) fn is_water_fluid(&self, row: u16) -> bool {
+        self.flags[usize::from(row)] & FLAG_WATER_FLUID != 0
     }
 }
 
-pub(super) fn valid_entry_masks(len: usize) -> (u64, u64) {
-    if len <= 64 {
-        let mask0 = if len == 64 {
-            u64::MAX
+pub(super) fn valid_entry_masks(len: usize) -> [u64; VIS_WORDS] {
+    let mut masks = [0_u64; VIS_WORDS];
+    let mut remaining = len;
+    for mask in &mut masks {
+        if remaining >= 64 {
+            *mask = u64::MAX;
+            remaining -= 64;
         } else {
-            (1_u64 << len) - 1
-        };
-        (mask0, 0)
-    } else {
-        let rem = len - 64;
-        let mask1 = if rem == 64 {
-            u64::MAX
-        } else {
-            (1_u64 << rem) - 1
-        };
-        (u64::MAX, mask1)
+            *mask = if remaining == 0 {
+                0
+            } else {
+                (1_u64 << remaining) - 1
+            };
+            break;
+        }
     }
+    masks
 }

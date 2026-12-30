@@ -1,7 +1,7 @@
 use ::client::contracts::FamilyOperation;
 use ::client::presentation::frame::{ActorDetail, ActorId, ActorKind, ActorRecord};
 use domain::ProjectileId;
-use godot::classes::{BoxMesh, Node3D, StandardMaterial3D};
+use godot::classes::{BoxMesh, Material, Node3D};
 use godot::prelude::*;
 use protocol::{PROJECTILE_KIND_ARROW, PROJECTILE_KIND_SHARD};
 
@@ -209,12 +209,12 @@ impl ProjectilePoolState {
 }
 
 struct ProjectileSharedAssets {
-    shaft_mat: Gd<StandardMaterial3D>,
-    tip_mat: Gd<StandardMaterial3D>,
-    fletch_mat: Gd<StandardMaterial3D>,
-    shard_core_mat: Gd<StandardMaterial3D>,
-    shard_tip_mat: Gd<StandardMaterial3D>,
-    shard_joint_mat: Gd<StandardMaterial3D>,
+    shaft_mat: Gd<Material>,
+    tip_mat: Gd<Material>,
+    fletch_mat: Gd<Material>,
+    shard_core_mat: Gd<Material>,
+    shard_tip_mat: Gd<Material>,
+    shard_joint_mat: Gd<Material>,
     arrow_shaft_mesh: Gd<BoxMesh>,
     arrow_tip_mesh: Gd<BoxMesh>,
     arrow_fletch_h_mesh: Gd<BoxMesh>,

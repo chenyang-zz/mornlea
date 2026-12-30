@@ -1,6 +1,6 @@
 use domain::{
-    ChatEvent, ChunkPos, ContainerRef, Dimension, DropId, Event, HostileId, PassiveId, PlayerId,
-    ProjectileId,
+    ChatEvent, ChunkPos, ContainerRef, Dimension, DropId, Event, FallingBlockId, HostileId,
+    PassiveId, PlayerId, ProjectileId,
 };
 
 use crate::contracts::{
@@ -59,6 +59,7 @@ enum ActorRemoval<'a> {
     Hostile(&'a HostileId),
     Passive(&'a PassiveId),
     Projectile(&'a ProjectileId),
+    FallingBlock(&'a FallingBlockId),
     Drop(&'a DropId),
 }
 
@@ -90,6 +91,11 @@ fn without(
     for (id, dimension) in actors.projectiles() {
         if !matches!(removal, ActorRemoval::Projectile(removed) if removed == id) {
             staged = staged.with_projectile(*id, *dimension);
+        }
+    }
+    for (id, dimension) in actors.falling_blocks() {
+        if !matches!(removal, ActorRemoval::FallingBlock(removed) if removed == id) {
+            staged = staged.with_falling_block(*id, *dimension);
         }
     }
     for id in actors.drops() {
@@ -142,6 +148,9 @@ fn source_tick(event: &Event) -> Option<u64> {
         Event::ProjectileSpawn(event) => Some(event.server_tick()),
         Event::ProjectileState(event) => Some(event.server_tick()),
         Event::ProjectileDespawn(event) => Some(event.server_tick()),
+        Event::FallingBlockSpawn(event) => Some(event.server_tick()),
+        Event::FallingBlockState(event) => Some(event.server_tick()),
+        Event::FallingBlockDespawn(event) => Some(event.server_tick()),
         Event::ItemDropUpserts(event) => Some(event.server_tick()),
         Event::ItemDropRemoves(event) => Some(event.server_tick()),
         Event::PlayerState(event) => Some(event.server_tick()),
@@ -279,6 +288,12 @@ fn observation_dynamic_bytes(observation: &AcceptedObservation) -> Result<usize,
                 add(&mut total, storage(&section.palette)?)?;
                 add(&mut total, storage(&section.packed)?)?;
             }
+            add(&mut total, storage(&snapshot.biomes)?)?;
+            for biome in &snapshot.biomes {
+                if let protocol::BiomeSectionData::Dense(cells) = biome {
+                    add(&mut total, storage(cells)?)?;
+                }
+            }
         }
         BlockChanges(packet) => add(&mut total, storage(&packet.changes)?)?,
         ForgetChunks(packet) => add(&mut total, storage(&packet.chunks)?)?,
@@ -295,6 +310,9 @@ fn observation_dynamic_bytes(observation: &AcceptedObservation) -> Result<usize,
         ProjectileSpawn(packet) => add(&mut total, storage(&packet.spawns)?)?,
         ProjectileState(packet) => add(&mut total, storage(&packet.states)?)?,
         ProjectileDespawn(packet) => add(&mut total, storage(&packet.ids)?)?,
+        FallingBlockSpawn(packet) => add(&mut total, storage(&packet.spawns)?)?,
+        FallingBlockState(packet) => add(&mut total, storage(&packet.states)?)?,
+        FallingBlockDespawn(packet) => add(&mut total, storage(&packet.ids)?)?,
         RemotePlayerSpawn(packet) => add(&mut total, packet.display_name.capacity())?,
         CompanionSpawn(packet) => add(&mut total, packet.name.capacity())?,
         ChatEvent(packet) => {

@@ -1,4 +1,4 @@
-use godot::classes::{BoxMesh, Node3D, StandardMaterial3D};
+use godot::classes::{BoxMesh, Material, Node3D};
 use godot::prelude::*;
 
 use super::super::PassiveArchetype;
@@ -6,15 +6,15 @@ use super::{FlashPart, apply_flash, push_part};
 use crate::features::entities::interpolate::{add_pivot, make_box_mesh, make_material};
 
 pub(super) struct PassiveAssets {
-    cow_hide: Gd<StandardMaterial3D>,
-    cow_spot: Gd<StandardMaterial3D>,
-    cow_horn: Gd<StandardMaterial3D>,
+    cow_hide: Gd<Material>,
+    cow_spot: Gd<Material>,
+    cow_horn: Gd<Material>,
     cow_meshes: [Gd<BoxMesh>; 6],
-    chicken_white: Gd<StandardMaterial3D>,
-    chicken_wing: Gd<StandardMaterial3D>,
-    chicken_beak: Gd<StandardMaterial3D>,
-    chicken_wattle: Gd<StandardMaterial3D>,
-    chicken_eye: Gd<StandardMaterial3D>,
+    chicken_white: Gd<Material>,
+    chicken_wing: Gd<Material>,
+    chicken_beak: Gd<Material>,
+    chicken_wattle: Gd<Material>,
+    chicken_eye: Gd<Material>,
     chicken_meshes: [Gd<BoxMesh>; 8],
 }
 
@@ -100,7 +100,7 @@ impl CowRig {
         }
     }
 
-    fn apply_anim(&mut self, swing: f32, flash: bool, flash_mat: &Gd<StandardMaterial3D>) {
+    fn apply_anim(&mut self, swing: f32, flash: bool, flash_mat: &Gd<Material>) {
         self.legs[0].set_rotation(Vector3::new(swing, 0.0, 0.0));
         self.legs[3].set_rotation(Vector3::new(swing, 0.0, 0.0));
         self.legs[1].set_rotation(Vector3::new(-swing, 0.0, 0.0));
@@ -170,7 +170,7 @@ impl ChickenRig {
         }
     }
 
-    fn apply_anim(&mut self, swing: f32, flash: bool, flash_mat: &Gd<StandardMaterial3D>) {
+    fn apply_anim(&mut self, swing: f32, flash: bool, flash_mat: &Gd<Material>) {
         self.legs[0].set_rotation(Vector3::new(swing, 0.0, 0.0));
         self.legs[1].set_rotation(Vector3::new(-swing, 0.0, 0.0));
         apply_flash(&mut self.parts, &mut self.flashing, flash, flash_mat);
@@ -198,7 +198,7 @@ impl PassiveSlotNode {
         swing: f32,
         flash: bool,
         assets: &PassiveAssets,
-        flash_mat: &Gd<StandardMaterial3D>,
+        flash_mat: &Gd<Material>,
     ) {
         match archetype {
             PassiveArchetype::Cow => {

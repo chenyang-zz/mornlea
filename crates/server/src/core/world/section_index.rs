@@ -16,6 +16,8 @@ pub(super) struct RandomTickSectionIndex {
     snow_canopy_sections: u32,
     snow_layer_counts: [u16; 24],
     snow_layer_sections: u32,
+    fluid_counts: [u16; 24],
+    fluid_sections: u32,
     surface_section_counts: [u16; 24],
     surface_sections: u32,
 }
@@ -56,6 +58,8 @@ impl RandomTickSectionIndex {
             snow_canopy_sections: 0,
             snow_layer_counts: [0; 24],
             snow_layer_sections: 0,
+            fluid_counts: [0; 24],
+            fluid_sections: 0,
             surface_section_counts: [0; 24],
             surface_sections: 0,
         };
@@ -81,6 +85,10 @@ impl RandomTickSectionIndex {
                 if is_snow_layer(block) {
                     index.snow_layer_counts[section] += count;
                     index.snow_layer_sections |= bit;
+                }
+                if world::is_fluid(block) {
+                    index.fluid_counts[section] += count;
+                    index.fluid_sections |= bit;
                 }
             }
         }
@@ -115,6 +123,13 @@ impl RandomTickSectionIndex {
             section,
             is_snow_layer(previous),
             is_snow_layer(block),
+        );
+        adjust_section_count(
+            &mut self.fluid_counts,
+            &mut self.fluid_sections,
+            section,
+            world::is_fluid(previous),
+            world::is_fluid(block),
         );
     }
 
@@ -175,23 +190,51 @@ impl ReadyChunk {
         if !self.estimate_valid {
             return true;
         }
-        self.frequencies.get(section).is_some_and(|freq| {
-            freq.counts
-                [usize::from(world::WATER_SOURCE_BLOCK)..=usize::from(world::WATER_LEVEL_7_BLOCK)]
+        section < 24 && (self.random_sections.fluid_sections & (1u32 << section)) != 0
+    }
+
+    pub(crate) fn section_min_precip_temp_offset_c(&self, section: usize) -> Option<i8> {
+        let snapshot = self.base.biomes.get(section)?;
+        match snapshot {
+            storage::BiomeSnapshot::Single(id) => {
+                let profile = world::biome_profile(domain::BiomeId::new(*id).ok()?);
+                (profile.precipitation != world::BiomePrecipitation::None)
+                    .then_some(profile.temperature_offset_c)
+            }
+            storage::BiomeSnapshot::Dense(cells) => cells
                 .iter()
-                .any(|&count| count > 0)
-        })
+                .filter_map(|id| {
+                    let profile = world::biome_profile(domain::BiomeId::new(*id).ok()?);
+                    (profile.precipitation != world::BiomePrecipitation::None)
+                        .then_some(profile.temperature_offset_c)
+                })
+                .min(),
+        }
+    }
+
+    fn section_and_above_min_precip_temp_offset_c(&self, section: usize) -> Option<i8> {
+        match (
+            self.section_min_precip_temp_offset_c(section),
+            self.section_min_precip_temp_offset_c(section + 1),
+        ) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (Some(a), None) | (None, Some(a)) => Some(a),
+            (None, None) => None,
+        }
     }
 
     pub(crate) fn random_tick_section_mask(
         &self,
         snow_precip_active: bool,
-        section_can_freeze: impl Fn(usize) -> bool,
+        section_can_freeze: impl Fn(usize, i8) -> bool,
     ) -> u32 {
         if !self.estimate_valid {
             return ALL_SECTIONS_MASK;
         }
         self.random_sections
-            .section_mask(snow_precip_active, section_can_freeze)
+            .section_mask(snow_precip_active, |section| {
+                self.section_and_above_min_precip_temp_offset_c(section)
+                    .is_some_and(|offset| section_can_freeze(section, offset))
+            })
     }
 }

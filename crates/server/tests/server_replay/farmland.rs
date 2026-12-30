@@ -48,6 +48,7 @@ fn chunk(cells: &[(BlockPos, u16)]) -> Chunk {
     }
     Chunk {
         sections,
+        biomes: storage::uniform_biome_sections(0),
         drops: vec![Default::default(); 32],
         furnaces: vec![Default::default(); 32],
         chests: vec![Default::default(); 16],
@@ -184,4 +185,30 @@ fn wet_farmland_dries_first_then_bare_dry_reverts_while_crop_holds() {
         ),
         FARMLAND_DRY
     );
+}
+
+#[test]
+fn dry_biomes_never_hydrate_farmland_during_warm_rain() {
+    const WARM_SEASON_OFFSET: u32 = 66_000;
+    let tick = 1;
+    let pos = sampled_pos(tick, 8);
+    let run_biome = |biome: domain::BiomeId| {
+        let mut c = chunk(&[(pos, FARMLAND_DRY)]);
+        c.biomes = storage::uniform_biome_sections(biome.get());
+        let mut state = authority();
+        let mut ctx = TickContext::harness(&mut state, TickBudget::full());
+        ctx.preload_ready_chunk(ReadyChunk::try_new(key(), 1, 1, c).unwrap());
+        ctx.stage(RuleEffect::Environment(env(
+            tick,
+            Weather::Rain,
+            WARM_SEASON_OFFSET,
+        )))
+        .unwrap();
+        random_blocks::advance(&mut ctx, &[key()]).unwrap();
+        ctx.read().block(Dimension::OVERWORLD, pos).unwrap()
+    };
+
+    assert_eq!(run_biome(domain::BiomeId::PLAINS), FARMLAND_WET);
+    assert_eq!(run_biome(domain::BiomeId::DESERT), DIRT);
+    assert_eq!(run_biome(domain::BiomeId::DEPTHS), DIRT);
 }

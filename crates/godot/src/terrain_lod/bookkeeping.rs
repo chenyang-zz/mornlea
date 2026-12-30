@@ -5,22 +5,10 @@ use ::client::presentation::frame::{FamilyRecords, PresentationFrame};
 use ::client::{PreparedResourceKey, TerrainKey, TerrainVisibility, TilePos};
 use domain::Dimension;
 
-use crate::terrain_resources::FarTileId;
-
 #[derive(Clone, Copy, Debug, Eq, Hash, Ord, PartialEq, PartialOrd)]
 pub(crate) struct FarTileKey {
     pub(crate) dimension: Dimension,
     pub(crate) tile: TilePos,
-}
-
-impl FarTileKey {
-    pub(crate) fn to_id(self) -> FarTileId {
-        FarTileId {
-            dimension: u32::from(self.dimension.get()),
-            x: self.tile.x(),
-            z: self.tile.z(),
-        }
-    }
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

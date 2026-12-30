@@ -9,14 +9,14 @@ pub(super) fn serve(shared: Arc<Shared>, decode: DecodeFn) {
                     return;
                 }
                 if let Some(job) = state.pending.pop_front() {
-                    state.pending_bytes -= cost_bytes(job.packed.len());
+                    state.pending_bytes -= batch_cost_bytes(&job.batch);
                     break job;
                 }
                 state = wait_while(&shared, state);
             }
         };
         let decode_started = Instant::now();
-        let outcome = match catch_unwind(AssertUnwindSafe(|| decode(&job.packed))) {
+        let outcome = match catch_unwind(AssertUnwindSafe(|| decode(&job.batch))) {
             Ok(decoded) => decoded,
             Err(_) => Err(abi::STATUS_PANIC),
         };
@@ -25,7 +25,7 @@ pub(super) fn serve(shared: Arc<Shared>, decode: DecodeFn) {
         if state.closed {
             return;
         }
-        let cost = cost_bytes(job.packed.len());
+        let cost = batch_cost_bytes(&job.batch);
         loop {
             if state.closed {
                 return;
@@ -44,7 +44,9 @@ pub(super) fn serve(shared: Arc<Shared>, decode: DecodeFn) {
                 state.completed.push_back(PreparedSection {
                     epoch: job.epoch,
                     id: job.id,
-                    input_quads: job.packed.len(),
+                    #[cfg(test)]
+                    input_quads: job.batch.len(),
+                    input_bytes: cost,
                     prepare_duration,
                     outcome,
                 });

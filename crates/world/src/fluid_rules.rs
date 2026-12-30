@@ -1,87 +1,183 @@
+use crate::block_support::{SupportFace, SupportType, is_face_sturdy};
+use crate::ray_shapes::{is_lava, is_lava_source, is_water};
+use domain::Dimension;
 use domain::blocks::{
-    AIR as AIR_BLOCK, BED_FOOT_SOUTH, BED_HEAD_EAST, BLOCK_ID_MAX, CARROT_MATURE, DOOR_LOWER_FIRST,
-    DOOR_UPPER, FARMLAND_DRY, FARMLAND_WET, POTATO_FIRST, SAPLING, SHORT_GRASS, SNOW_LAYER_1,
-    TORCH_STANDING, TORCH_WALL_NEG_Z, WATER_FALLING, WATER_LEVEL_7, WATER_SOURCE, WHEAT_FIRST,
-    WHEAT_MATURE,
+    AIR as AIR_BLOCK, BASALT, BLOCK_ID_MAX, BlockId, COBBLESTONE, LAVA_FALLING, LAVA_LEVEL_7,
+    LAVA_SOURCE, OBSIDIAN, WATER_FALLING, WATER_LEVEL_7, WATER_SOURCE, block_id, state_of,
 };
-use engine::native::contracts::fluid::{FluidBlockInfo, RawWater, WallOcclusion, WaterState};
+use engine::native::contracts::fluid::{
+    FluidBlockInfo, FluidDirection, FluidKind, FluidState, OCCLUDES_ALL, OCCLUDES_NONE, RawFluid,
+};
 
 pub const WATER_SOURCE_BLOCK: u16 = WATER_SOURCE;
 pub const WATER_FALLING_BLOCK: u16 = WATER_FALLING;
 pub const WATER_LEVEL_7_BLOCK: u16 = WATER_LEVEL_7;
+pub const LAVA_SOURCE_BLOCK: u16 = LAVA_SOURCE;
+pub const LAVA_FALLING_BLOCK: u16 = LAVA_FALLING;
+pub const LAVA_LEVEL_7_BLOCK: u16 = LAVA_LEVEL_7;
 
 const AIR: FluidBlockInfo = FluidBlockInfo {
-    can_hold_water: true,
+    can_hold_fluid: true,
+    can_waterlog: false,
+    waterlogged_container: false,
     solid_support: false,
-    raw_water: RawWater::None,
-    occludes_wall: WallOcclusion::Empty,
+    raw_fluid: RawFluid::None,
+    occludes_faces: OCCLUDES_NONE,
+    lava_catalyst: false,
 };
 
 const SOLID: FluidBlockInfo = FluidBlockInfo::SEALED;
 
-const PARTIAL_SOLID: FluidBlockInfo = FluidBlockInfo {
-    can_hold_water: false,
-    solid_support: true,
-    raw_water: RawWater::None,
-    occludes_wall: WallOcclusion::Partial,
+const CATALYST_SOLID: FluidBlockInfo = FluidBlockInfo {
+    lava_catalyst: true,
+    ..FluidBlockInfo::SEALED
 };
 
-const SOURCE: FluidBlockInfo = FluidBlockInfo {
-    can_hold_water: false,
+const WATER_SOURCE_INFO: FluidBlockInfo = FluidBlockInfo {
+    can_hold_fluid: false,
+    can_waterlog: false,
+    waterlogged_container: false,
     solid_support: false,
-    raw_water: RawWater::Source,
-    occludes_wall: WallOcclusion::Empty,
+    raw_fluid: RawFluid::Source(FluidKind::Water),
+    occludes_faces: OCCLUDES_NONE,
+    lava_catalyst: false,
 };
 
-const fn flowing(amount: u8) -> FluidBlockInfo {
+const LAVA_SOURCE_INFO: FluidBlockInfo = FluidBlockInfo {
+    can_hold_fluid: false,
+    can_waterlog: false,
+    waterlogged_container: false,
+    solid_support: false,
+    raw_fluid: RawFluid::Source(FluidKind::Lava),
+    occludes_faces: OCCLUDES_NONE,
+    lava_catalyst: false,
+};
+
+const fn flowing(kind: FluidKind, amount: u8) -> FluidBlockInfo {
     FluidBlockInfo {
-        can_hold_water: true,
+        can_hold_fluid: true,
+        can_waterlog: false,
+        waterlogged_container: false,
         solid_support: false,
-        raw_water: RawWater::Flowing(amount),
-        occludes_wall: WallOcclusion::Empty,
+        raw_fluid: RawFluid::Flowing { kind, amount },
+        occludes_faces: OCCLUDES_NONE,
+        lava_catalyst: false,
     }
+}
+
+const fn sturdy_full_occlusion_mask(id: u16) -> u8 {
+    let mut mask = OCCLUDES_NONE;
+    if is_face_sturdy(id, SupportFace::Down, SupportType::Full) {
+        mask |= FluidDirection::Down.bit();
+    }
+    if is_face_sturdy(id, SupportFace::Up, SupportType::Full) {
+        mask |= FluidDirection::Up.bit();
+    }
+    if is_face_sturdy(id, SupportFace::North, SupportType::Full) {
+        mask |= FluidDirection::North.bit();
+    }
+    if is_face_sturdy(id, SupportFace::South, SupportType::Full) {
+        mask |= FluidDirection::South.bit();
+    }
+    if is_face_sturdy(id, SupportFace::West, SupportType::Full) {
+        mask |= FluidDirection::West.bit();
+    }
+    if is_face_sturdy(id, SupportFace::East, SupportType::Full) {
+        mask |= FluidDirection::East.bit();
+    }
+    mask
+}
+
+const fn is_washable_or_air(block: BlockId) -> bool {
+    matches!(
+        block,
+        BlockId::Air
+            | BlockId::Wheat
+            | BlockId::Potato
+            | BlockId::Carrot
+            | BlockId::Torch
+            | BlockId::ShortGrass
+            | BlockId::SnowLayer
+            | BlockId::Fern
+            | BlockId::WhiteCarpet
+            | BlockId::Fire
+    ) || block.is_sapling()
+        || block.is_flower()
+        || block.is_mushroom()
+        || block.is_double_plant()
 }
 
 const FLUID_BLOCK_TABLE: [FluidBlockInfo; BLOCK_ID_MAX as usize] = {
     let mut table = [SOLID; BLOCK_ID_MAX as usize];
-    table[AIR_BLOCK as usize] = AIR;
-    table[WATER_SOURCE as usize] = SOURCE;
-    let mut id = WATER_FALLING as usize;
-    while id <= WATER_LEVEL_7 as usize {
-        table[id] = flowing((WATER_LEVEL_7 + 1 - id as u16) as u8);
-        id += 1;
-    }
-    table[FARMLAND_DRY as usize] = PARTIAL_SOLID;
-    table[FARMLAND_WET as usize] = PARTIAL_SOLID;
-    let mut id = WHEAT_FIRST as usize;
-    while id <= WHEAT_MATURE as usize {
-        table[id] = AIR;
-        id += 1;
-    }
-    let mut id = POTATO_FIRST as usize;
-    while id <= CARROT_MATURE as usize {
-        table[id] = AIR;
-        id += 1;
-    }
-    let mut id = DOOR_LOWER_FIRST as usize;
-    while id <= DOOR_UPPER as usize {
-        table[id] = PARTIAL_SOLID;
-        id += 1;
-    }
-    let mut id = TORCH_STANDING as usize;
-    while id <= TORCH_WALL_NEG_Z as usize {
-        table[id] = AIR;
-        id += 1;
-    }
-    let mut id = BED_FOOT_SOUTH as usize;
-    while id <= BED_HEAD_EAST as usize {
-        table[id] = PARTIAL_SOLID;
-        id += 1;
-    }
-    table[SHORT_GRASS as usize] = AIR;
-    let mut id = SNOW_LAYER_1 as usize;
-    while id <= SAPLING as usize {
-        table[id] = AIR;
+    let mut id = 0u16;
+    while id < BLOCK_ID_MAX {
+        table[id as usize] = match state_of(id) {
+            Some(state) => {
+                let block = state.block();
+                if is_washable_or_air(block) {
+                    AIR
+                } else if matches!(block, BlockId::Water) {
+                    match state.water_level() {
+                        Some(0) => WATER_SOURCE_INFO,
+                        Some(level) => flowing(FluidKind::Water, 8 - level),
+                        None => SOLID,
+                    }
+                } else if matches!(block, BlockId::Lava) {
+                    match state.lava_level() {
+                        Some(0) => LAVA_SOURCE_INFO,
+                        Some(level) => flowing(FluidKind::Lava, 8 - level),
+                        None => SOLID,
+                    }
+                } else if matches!(block, BlockId::SoulSoil | BlockId::BlueIce) {
+                    CATALYST_SOLID
+                } else if state.is_waterlogged() {
+                    FluidBlockInfo {
+                        can_hold_fluid: false,
+                        can_waterlog: false,
+                        waterlogged_container: true,
+                        solid_support: true,
+                        raw_fluid: RawFluid::Source(FluidKind::Water),
+                        occludes_faces: sturdy_full_occlusion_mask(id),
+                        lava_catalyst: false,
+                    }
+                } else if state.can_waterlog() {
+                    FluidBlockInfo {
+                        can_hold_fluid: false,
+                        can_waterlog: true,
+                        waterlogged_container: false,
+                        solid_support: true,
+                        raw_fluid: RawFluid::None,
+                        occludes_faces: sturdy_full_occlusion_mask(id),
+                        lava_catalyst: false,
+                    }
+                } else if block.is_bed()
+                    || matches!(
+                        block,
+                        BlockId::Farmland
+                            | BlockId::Door
+                            | BlockId::OakFenceGate
+                            | BlockId::Anvil
+                            | BlockId::ChippedAnvil
+                            | BlockId::DamagedAnvil
+                            | BlockId::EnchantingTable
+                            | BlockId::Composter
+                    )
+                {
+                    FluidBlockInfo {
+                        can_hold_fluid: false,
+                        can_waterlog: false,
+                        waterlogged_container: false,
+                        solid_support: true,
+                        raw_fluid: RawFluid::None,
+                        occludes_faces: sturdy_full_occlusion_mask(id),
+                        lava_catalyst: false,
+                    }
+                } else {
+                    SOLID
+                }
+            }
+            None => SOLID,
+        };
         id += 1;
     }
     table
@@ -94,32 +190,131 @@ pub fn block_fluid_info(block: u16) -> FluidBlockInfo {
         .unwrap_or(FluidBlockInfo::SEALED)
 }
 
-pub fn water_state_to_block(state: WaterState) -> u16 {
-    match state {
-        WaterState::Empty => AIR_BLOCK,
-        WaterState::Source => WATER_SOURCE_BLOCK,
-        WaterState::Falling => WATER_FALLING_BLOCK,
-        WaterState::Flowing { amount } => WATER_LEVEL_7_BLOCK + 1 - u16::from(amount.clamp(1, 7)),
+const fn clamp_flow_amount(amount: u8) -> u16 {
+    if amount < 1 {
+        1
+    } else if amount > 7 {
+        7
+    } else {
+        amount as u16
     }
 }
 
-pub fn is_fluid_washable_non_water(block: u16) -> bool {
+pub const fn fluid_state_to_block(state: FluidState) -> u16 {
+    match state {
+        FluidState::Empty => AIR_BLOCK,
+        FluidState::Source(FluidKind::Water) => WATER_SOURCE_BLOCK,
+        FluidState::Falling(FluidKind::Water) => WATER_FALLING_BLOCK,
+        FluidState::Flowing {
+            kind: FluidKind::Water,
+            amount,
+        } => WATER_LEVEL_7_BLOCK + 1 - clamp_flow_amount(amount),
+        FluidState::Source(FluidKind::Lava) => LAVA_SOURCE_BLOCK,
+        FluidState::Falling(FluidKind::Lava) => LAVA_FALLING_BLOCK,
+        FluidState::Flowing {
+            kind: FluidKind::Lava,
+            amount,
+        } => LAVA_LEVEL_7_BLOCK + 1 - clamp_flow_amount(amount),
+    }
+}
+
+/// Returns the fluid tick delay for `kind` in `dimension` relative to `base_water_delay`.
+pub const fn fluid_delay_ticks(
+    kind: FluidKind,
+    dimension: Dimension,
+    base_water_delay: u64,
+) -> u64 {
+    match kind {
+        FluidKind::Water => base_water_delay,
+        FluidKind::Lava if dimension.facts().fast_lava() => base_water_delay.saturating_mul(2),
+        FluidKind::Lava => base_water_delay.saturating_mul(6),
+    }
+}
+
+/// Resolves `LiquidBlock.shouldSpreadLiquid` reactions for lava against `[Up, North, South, West, East]`.
+pub const fn lava_reaction_block(
+    lava_block: u16,
+    below_block: u16,
+    flow_neighbors: [u16; 5],
+) -> Option<u16> {
+    if !is_lava(lava_block) {
+        return None;
+    }
+    let over_soul_soil = matches!(block_id(below_block), Some(BlockId::SoulSoil));
+    let mut i = 0usize;
+    while i < flow_neighbors.len() {
+        let neighbor = flow_neighbors[i];
+        if is_water(neighbor) {
+            return Some(if is_lava_source(lava_block) {
+                OBSIDIAN
+            } else {
+                COBBLESTONE
+            });
+        }
+        if over_soul_soil && matches!(block_id(neighbor), Some(BlockId::BlueIce)) {
+            return Some(BASALT);
+        }
+        i += 1;
+    }
+    None
+}
+
+/// Reports whether a block can be ignited by lava random ticks.
+pub const fn is_lava_flammable(block: u16) -> bool {
+    let Some(state) = state_of(block) else {
+        return false;
+    };
+    if state.is_waterlogged() {
+        return false;
+    }
+    let id = state.block();
+    id.is_log()
+        || id.is_planks()
+        || id.is_leaves()
+        || id.is_flower()
+        || id.is_wool()
+        || id.is_bed()
+        || matches!(
+            id,
+            BlockId::WhiteCarpet
+                | BlockId::OakStairs
+                | BlockId::OakSlab
+                | BlockId::OakFence
+                | BlockId::OakFenceGate
+                | BlockId::OakTrapdoor
+                | BlockId::Workbench
+                | BlockId::Chest
+                | BlockId::Bookshelf
+                | BlockId::Door
+                | BlockId::ShortGrass
+                | BlockId::Fern
+                | BlockId::TallGrass
+                | BlockId::LargeFern
+        )
+}
+
+/// Reports whether `block` halts upward lava fire-spread probes.
+pub const fn blocks_lava_fire_spread(block: u16) -> bool {
+    !crate::is_empty_collision_block(block)
+}
+
+pub fn is_fluid_washable(block: u16) -> bool {
     block != AIR_BLOCK && block_fluid_info(block).is_spread_target()
 }
 
 pub fn fluid_own_height(block: u16) -> f32 {
-    match block_fluid_info(block).raw_water {
-        RawWater::None => 0.0,
-        RawWater::Source => 8.0 / 9.0,
-        RawWater::Flowing(amount) => f32::from(amount) / 9.0,
+    match block_fluid_info(block).raw_fluid {
+        RawFluid::None => 0.0,
+        RawFluid::Source(_) => 8.0 / 9.0,
+        RawFluid::Flowing { amount, .. } => f32::from(amount) / 9.0,
     }
 }
 
 pub fn fluid_height_at(block: u16, above: impl FnOnce() -> Option<u16>) -> f32 {
-    if !block_fluid_info(block).is_water() {
+    let Some(kind) = block_fluid_info(block).fluid_kind() else {
         return 0.0;
-    }
-    if above().is_some_and(|top| block_fluid_info(top).is_water()) {
+    };
+    if above().is_some_and(|top| block_fluid_info(top).is_fluid_of(kind)) {
         1.0
     } else {
         fluid_own_height(block)
@@ -128,14 +323,16 @@ pub fn fluid_height_at(block: u16, above: impl FnOnce() -> Option<u16>) -> f32 {
 
 pub fn fluid_camera_height_at(block: u16, above: impl FnOnce() -> Option<u16>) -> f32 {
     let info = block_fluid_info(block);
-    if !info.is_water() {
+    let Some(kind) = info.fluid_kind() else {
         return 0.0;
-    }
+    };
     let above_block = above();
-    if info.is_source() && above_block.is_some_and(is_fluid_solid_wall_face) {
+    if info.is_source()
+        && above_block.is_some_and(|b| is_face_sturdy(b, SupportFace::Down, SupportType::Full))
+    {
         return 1.0;
     }
-    if above_block.is_some_and(|top| block_fluid_info(top).is_water()) {
+    if above_block.is_some_and(|top| block_fluid_info(top).is_fluid_of(kind)) {
         1.0
     } else {
         fluid_own_height(block)
@@ -144,132 +341,33 @@ pub fn fluid_camera_height_at(block: u16, above: impl FnOnce() -> Option<u16>) -
 
 pub fn blocks_fluid_flow(block: u16) -> bool {
     let info = block_fluid_info(block);
-    !info.can_hold_water && !info.is_water()
+    !info.can_hold_fluid && !info.is_fluid()
 }
 
 pub fn is_fluid_solid_wall_face(block: u16) -> bool {
-    block_fluid_info(block) == FluidBlockInfo::SEALED
+    block_fluid_info(block).occludes_faces == OCCLUDES_ALL
 }
 
-pub fn fluid_cell_info(
+pub fn water_cell_info(
     block: u16,
     above_is_water: bool,
 ) -> engine::native::contracts::physics::FluidCellInfo {
     let info = block_fluid_info(block);
-    let solid_wall = info == FluidBlockInfo::SEALED;
     engine::native::contracts::physics::FluidCellInfo {
         is_water: info.is_water(),
-        is_source: info.is_source(),
+        is_source: info.is_source_of(FluidKind::Water),
         is_falling: block == WATER_FALLING_BLOCK && above_is_water,
-        own_height: fluid_own_height(block),
-        blocks_flow: !info.can_hold_water && !info.is_water(),
-        sturdy_down: solid_wall,
-        solid_wall,
+        own_height: if info.is_water() {
+            fluid_own_height(block)
+        } else {
+            0.0
+        },
+        blocks_flow: blocks_fluid_flow(block),
+        sturdy_down: is_face_sturdy(block, SupportFace::Down, SupportType::Full),
+        solid_wall: is_fluid_solid_wall_face(block),
     }
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn table_covers_all_registered_blocks_and_horizon_rules() {
-        for id in 0..=90u16 {
-            let info = block_fluid_info(id);
-            match id {
-                0 => assert!(info.is_spread_target() && !info.solid_support),
-                27 => {
-                    assert!(info.is_source() && !info.can_hold_water && !info.is_spread_target());
-                    assert!(info.supports_infinite_water());
-                }
-                28..=34 => {
-                    let expected = (35 - id) as u8;
-                    assert_eq!(info.raw_water, RawWater::Flowing(expected));
-                    assert!(info.is_water() && info.can_hold_water && !info.is_source());
-                }
-                35..=36 | 62..=70 | 76..=83 => {
-                    assert!(!info.can_hold_water && info.solid_support);
-                    assert_eq!(info.occludes_wall, WallOcclusion::Partial);
-                }
-                37..=44 | 46..=61 | 71..=75 | 84..=89 => {
-                    assert!(info.is_spread_target());
-                    assert!(is_fluid_washable_non_water(id));
-                    assert_eq!(info.occludes_wall, WallOcclusion::Empty);
-                }
-                _ => {
-                    assert_eq!(info, FluidBlockInfo::SEALED, "block {id}");
-                    assert!(!is_fluid_washable_non_water(id));
-                }
-            }
-        }
-        assert!(!is_fluid_washable_non_water(0));
-        assert!(!is_fluid_washable_non_water(27));
-        assert!(!is_fluid_washable_non_water(28));
-    }
-
-    #[test]
-    fn water_state_round_trips_to_block_ids() {
-        assert_eq!(water_state_to_block(WaterState::Empty), 0);
-        assert_eq!(water_state_to_block(WaterState::Source), 27);
-        assert_eq!(water_state_to_block(WaterState::Falling), 28);
-        for amount in 1..=7u8 {
-            let block = water_state_to_block(WaterState::Flowing { amount });
-            assert_eq!(block_fluid_info(block).raw_water, RawWater::Flowing(amount));
-        }
-    }
-
-    #[test]
-    fn flow_and_height_helpers_cover_all_registered_blocks() {
-        let called = std::cell::Cell::new(false);
-        for id in 0..90u16 {
-            called.set(false);
-            let h = fluid_height_at(id, || {
-                called.set(true);
-                Some(0)
-            });
-            match id {
-                27 => {
-                    assert!(called.get());
-                    assert_eq!(fluid_own_height(id), 8.0 / 9.0);
-                    assert_eq!(h, 8.0 / 9.0);
-                    assert_eq!(fluid_height_at(id, || Some(28)), 1.0);
-                    assert_eq!(fluid_camera_height_at(id, || Some(2)), 1.0);
-                    assert_eq!(fluid_camera_height_at(id, || Some(0)), 8.0 / 9.0);
-                    assert!(!blocks_fluid_flow(id));
-                    assert!(!is_fluid_solid_wall_face(id));
-                }
-                28..=34 => {
-                    assert!(called.get());
-                    let expected = f32::from((35 - id) as u8) / 9.0;
-                    assert_eq!(fluid_own_height(id), expected);
-                    assert_eq!(h, expected);
-                    assert_eq!(fluid_height_at(id, || Some(27)), 1.0);
-                    assert_eq!(fluid_camera_height_at(id, || Some(2)), expected);
-                    assert!(!blocks_fluid_flow(id));
-                    assert!(!is_fluid_solid_wall_face(id));
-                }
-                0 | 37..=44 | 46..=61 | 71..=75 | 84..=89 => {
-                    assert!(!called.get());
-                    assert_eq!(fluid_own_height(id), 0.0);
-                    assert_eq!(h, 0.0);
-                    assert!(!blocks_fluid_flow(id));
-                    assert!(!is_fluid_solid_wall_face(id));
-                }
-                35..=36 | 62..=70 | 76..=83 => {
-                    assert!(!called.get());
-                    assert_eq!(fluid_own_height(id), 0.0);
-                    assert_eq!(h, 0.0);
-                    assert!(blocks_fluid_flow(id));
-                    assert!(!is_fluid_solid_wall_face(id));
-                }
-                _ => {
-                    assert!(!called.get());
-                    assert_eq!(fluid_own_height(id), 0.0);
-                    assert_eq!(h, 0.0);
-                    assert!(blocks_fluid_flow(id));
-                    assert!(is_fluid_solid_wall_face(id));
-                }
-            }
-        }
-    }
-}
+#[path = "fluid_rules_tests.rs"]
+mod tests;

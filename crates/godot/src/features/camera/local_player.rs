@@ -21,7 +21,13 @@ fn make_box_part(name: &str, size: Vector3, color: Color) -> Gd<MeshInstance3D> 
     let mut instance = MeshInstance3D::new_alloc();
     instance.set_name(name);
     instance.set_mesh(&mesh);
-    instance.set_material_override(&material);
+    if let Some(sw_mat) =
+        crate::terrain_resources::make_software_color_material(color, false, false, 0.00015)
+    {
+        instance.set_material_override(&sw_mat);
+    } else {
+        instance.set_material_override(&material);
+    }
     instance.set_cast_shadows_setting(ShadowCastingSetting::OFF);
     instance
 }

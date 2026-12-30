@@ -53,7 +53,14 @@ fn gated(workers: usize) -> (GenerationPool, Gate, mpsc::Receiver<Entry>) {
     let operations = (0..workers)
         .map(|_| {
             Box::new(HeldActualCpuOperation {
-                native: Native(ChunkGenerator::try_new(42, false).unwrap()),
+                native: Native(
+                    ChunkGenerator::try_new(
+                        domain::WorldGenSettings::with_defaults(42),
+                        domain::ChunkPos::new(0, 0),
+                        false,
+                    )
+                    .unwrap(),
+                ),
                 gate: gate.clone(),
                 entered: tx.clone(),
             }) as Box<dyn GenerateOperation>
@@ -285,13 +292,24 @@ fn two_workers_bound_fanout_and_reuse_original_owners() {
 fn invalid_inputs_and_request_overflow_preserve_occupancy() {
     for count in [0, 3, usize::MAX] {
         assert!(matches!(
-            GenerationPool::try_new(42, false, count),
+            GenerationPool::try_new(
+                domain::WorldGenSettings::with_defaults(42),
+                domain::ChunkPos::new(0, 0),
+                false,
+                count
+            ),
             Err(ServerError::InvalidInput {
                 field: "generation_workers"
             })
         ));
     }
-    let mut pool = GenerationPool::try_new(42, false, 1).unwrap();
+    let mut pool = GenerationPool::try_new(
+        domain::WorldGenSettings::with_defaults(42),
+        domain::ChunkPos::new(0, 0),
+        false,
+        1,
+    )
+    .unwrap();
     assert_eq!(
         pool.start_generation(key(0), 0),
         Err(ServerError::InvalidInput {
@@ -340,7 +358,14 @@ impl GenerateOperation for ScriptedActual {
 #[test]
 fn panic_error_and_wrong_identity_fail_only_original_job_then_native_succeeds() {
     let mut pool = GenerationPool::from_operations(vec![Box::new(ScriptedActual {
-        native: Native(ChunkGenerator::try_new(42, false).unwrap()),
+        native: Native(
+            ChunkGenerator::try_new(
+                domain::WorldGenSettings::with_defaults(42),
+                domain::ChunkPos::new(0, 0),
+                false,
+            )
+            .unwrap(),
+        ),
         attempt: 0,
     })])
     .unwrap();
@@ -372,7 +397,13 @@ fn panic_error_and_wrong_identity_fail_only_original_job_then_native_succeeds() 
 
 #[test]
 fn full_command_channel_retains_fifo_queue_and_wait_refuses_false_quiescence() {
-    let mut pool = GenerationPool::try_new(42, false, 1).unwrap();
+    let mut pool = GenerationPool::try_new(
+        domain::WorldGenSettings::with_defaults(42),
+        domain::ChunkPos::new(0, 0),
+        false,
+        1,
+    )
+    .unwrap();
     let (sender, commands) = mpsc::sync_channel(1);
     let (reply, _reply_rx) = mpsc::sync_channel(1);
     sender
@@ -422,7 +453,13 @@ fn full_command_channel_retains_fifo_queue_and_wait_refuses_false_quiescence() {
 
 #[test]
 fn disconnected_command_channel_keeps_original_request_failure() {
-    let mut pool = GenerationPool::try_new(42, false, 1).unwrap();
+    let mut pool = GenerationPool::try_new(
+        domain::WorldGenSettings::with_defaults(42),
+        domain::ChunkPos::new(0, 0),
+        false,
+        1,
+    )
+    .unwrap();
     let (sender, commands) = mpsc::sync_channel(1);
     drop(commands);
     pool.workers[0].sender = Some(sender);
@@ -470,7 +507,14 @@ fn close_join_timeout_retains_disconnected_handle_and_retries_same_owner() {
     let gate = Arc::new((Mutex::new(false), Condvar::new()));
     let (entered_tx, entered_rx) = mpsc::channel();
     let mut pool = GenerationPool::from_operations(vec![Box::new(HeldDrop {
-        native: Native(ChunkGenerator::try_new(42, false).unwrap()),
+        native: Native(
+            ChunkGenerator::try_new(
+                domain::WorldGenSettings::with_defaults(42),
+                domain::ChunkPos::new(0, 0),
+                false,
+            )
+            .unwrap(),
+        ),
         gate: gate.clone(),
         entered: entered_tx,
     })])
@@ -511,7 +555,12 @@ impl Drop for PanicDrop {
 #[test]
 fn join_panic_retains_failed_boundary_and_never_marks_closed() {
     let mut pool = GenerationPool::from_operations(vec![Box::new(PanicDrop(Native(
-        ChunkGenerator::try_new(42, false).unwrap(),
+        ChunkGenerator::try_new(
+            domain::WorldGenSettings::with_defaults(42),
+            domain::ChunkPos::new(0, 0),
+            false,
+        )
+        .unwrap(),
     )))])
     .unwrap();
     for _ in 0..2 {
@@ -560,7 +609,14 @@ fn mixed_completed_started_queued_occupancy_and_actual_fifo_are_bounded() {
     let (permit_tx, permit_rx) = mpsc::channel();
     let (entered_tx, entered_rx) = mpsc::channel();
     let mut pool = GenerationPool::from_operations(vec![Box::new(StepActual {
-        native: Native(ChunkGenerator::try_new(42, false).unwrap()),
+        native: Native(
+            ChunkGenerator::try_new(
+                domain::WorldGenSettings::with_defaults(42),
+                domain::ChunkPos::new(0, 0),
+                false,
+            )
+            .unwrap(),
+        ),
         permits: permit_rx,
         entered: entered_tx,
     })])

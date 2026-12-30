@@ -203,6 +203,7 @@ fn ready_chunk(cells: &[(BlockPos, u16)], drops: Vec<storage::DropSlot>) -> stor
     }
     storage::Chunk {
         sections,
+        biomes: storage::uniform_biome_sections(0),
         drops,
         furnaces: vec![Default::default(); 32],
         chests: vec![Default::default(); 16],

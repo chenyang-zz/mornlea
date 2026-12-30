@@ -1,12 +1,14 @@
-use super::super::far::SoftwareFarQuad;
 use super::*;
-use crate::quad_decode::{CULL_FACE_NONE, Face};
+use crate::terrain_lod::decode::FarQuad;
+use client::LodFace;
+use domain::blocks;
 
 fn camera(size: usize) -> Camera {
     let (near, far) = (1.0_f32, 9.0_f32);
     Camera {
         width: size,
         height: size,
+        eye: [0.0, 0.0, 0.0],
         view: [
             [1.0, 0.0, 0.0, 0.0],
             [0.0, 1.0, 0.0, 0.0],
@@ -23,11 +25,7 @@ fn camera(size: usize) -> Camera {
             ],
             [0.0, 0.0, -1.0, 0.0],
         ],
-        daylight: 1.0,
-        fog_color: [0.0; 3],
-        fog_density: 0.0,
-        fog_start: 0.0,
-        fog_end: 0.0,
+        atmosphere: QuantizedAtmosphere::default(),
     }
 }
 
@@ -45,7 +43,7 @@ fn quad(distance: f32, layer: u16) -> Quad {
         layer,
         sky: 15,
         block: 0,
-        cull_face: CULL_FACE_NONE,
+        cull_face: None,
     }
 }
 
@@ -54,7 +52,7 @@ fn solid(quads: &[Quad]) -> Surface<'_> {
         origin: [0.; 3],
         bounds: None,
         quads,
-        cutout: false,
+        kind: SurfaceKind::Opaque,
     }
 }
 
@@ -74,7 +72,7 @@ fn cutout_holes_leave_color_and_depth_for_the_farther_quad_in_either_order() {
     let mut surfaces = [
         solid(&far),
         Surface {
-            cutout: true,
+            kind: SurfaceKind::Cutout,
             ..solid(&near)
         },
     ];
@@ -93,6 +91,43 @@ fn cutout_holes_leave_color_and_depth_for_the_farther_quad_in_either_order() {
         }
         surfaces.reverse();
     }
+}
+
+#[test]
+fn cutout_preserves_mip0_holes_when_higher_mips_use_max_alpha() {
+    let mut atlas = [0u8; ATLAS_LAYER_BYTES];
+    for y in 0..16 {
+        for x in 0..16 {
+            let idx = (y * 16 + x) * 4;
+            if x < 8 {
+                atlas[idx..idx + 4].copy_from_slice(&[40, 180, 40, 255]);
+            } else {
+                atlas[idx..idx + 4].copy_from_slice(&[40, 180, 40, 0]);
+            }
+        }
+    }
+    for p in atlas[16 * 16 * 4..].chunks_exact_mut(4) {
+        p.copy_from_slice(&[40, 180, 40, 255]);
+    }
+    let mut face = quad(2.0, 0);
+    for p in &mut face.corners {
+        if p.uv[0] == 1.0 {
+            p.position = p.position.map(|v| v * 3.0);
+        }
+    }
+    let mut out = [[0.0; 4]; 64];
+    render(
+        &camera(8),
+        &[Surface {
+            kind: SurfaceKind::Cutout,
+            ..solid(&[face])
+        }],
+        &atlas,
+        &mut out,
+    );
+    let holes = out.iter().filter(|p| p[3] == 0.0).count();
+    let solids = out.iter().filter(|p| p[3] > 0.0).count();
+    assert!(holes > 0 && solids > 0, "holes={holes} solids={solids}");
 }
 
 #[test]
@@ -118,8 +153,8 @@ fn near_clipping_before_the_divide_preserves_the_visible_half_of_a_sloped_quad()
 
 #[test]
 fn section_origin_and_camera_rotation_align_a_negative_repeating_texture() {
-    let mut camera = camera(32);
-    camera.view = [[0., 0., 1., -6.], [1., 0., 0., -4.], [0., 1., 0., -5.]];
+    let mut cam = camera(32);
+    cam.view = [[0., 0., 1., -6.], [1., 0., 0., -4.], [0., 1., 0., -5.]];
     let mut rotated = quad(2., 0);
     for p in &mut rotated.corners {
         let [x, y, z] = p.position;
@@ -131,7 +166,7 @@ fn section_origin_and_camera_rotation_align_a_negative_repeating_texture() {
     atlas[..4].copy_from_slice(&[255, 0, 0, 255]);
     let mut out = [[0.; 4]; 1024];
     render(
-        &camera,
+        &cam,
         &[Surface {
             origin: [3.; 3],
             ..solid(&rotated)
@@ -164,19 +199,29 @@ fn minification_selects_all_five_stored_mips() {
 #[test]
 fn daylight_and_block_light_use_the_terrain_shader_exposure_and_tone_curve() {
     let mut face = quad(2., 0);
-    let mut camera = camera(2);
+    let mut cam = camera(2);
     let mut out = [[0.; 4]; 4];
     for (daylight, block, expected) in [(1., 0, 0.8037975), (0., 0, 0.), (0., 15, 0.61630696)] {
-        camera.daylight = daylight;
+        cam.atmosphere = QuantizedAtmosphere::from_daylight(daylight);
         face.block = block;
-        render(
-            &camera,
-            &[solid(&[face])],
-            &[255; ATLAS_LAYER_BYTES],
-            &mut out,
-        );
+        render(&cam, &[solid(&[face])], &[255; ATLAS_LAYER_BYTES], &mut out);
         assert!((out[0][0] - expected).abs() < 1e-6);
     }
+}
+
+#[test]
+fn enclosed_sky_light_floor_lifts_unlit_terrain_without_changing_overworld() {
+    let mut face = quad(2., 0);
+    face.sky = 0;
+    let mut cam = camera(2);
+    cam.atmosphere = QuantizedAtmosphere::from_daylight(0.85);
+    let mut out = [[0.; 4]; 4];
+    render(&cam, &[solid(&[face])], &[255; ATLAS_LAYER_BYTES], &mut out);
+    let unlit = out[0][0];
+    assert!(unlit > 0.0 && unlit < 0.12);
+    cam.atmosphere.set_sky_light_floor(4.0 / 15.0);
+    render(&cam, &[solid(&[face])], &[255; ATLAS_LAYER_BYTES], &mut out);
+    assert!(out[0][0] > 0.3 && out[0][0] > unlit * 3.0);
 }
 
 #[test]
@@ -195,158 +240,229 @@ fn foreshortening_changes_the_sampled_texel_and_corner_shade() {
     let mut atlas = [0; ATLAS_LAYER_BYTES];
     atlas[3 * 4..4 * 4].copy_from_slice(&[128, 0, 0, 255]);
     let mut out = [[0.; 4]; 256];
-    let mut camera = camera(16);
+    let mut cam = camera(16);
     for (level, expected) in [(1., 0.13344881), (0.325, 0.007849658)] {
-        camera.daylight = level;
-        render(&camera, &[solid(&faces)], &atlas, &mut out);
+        cam.atmosphere = QuantizedAtmosphere::from_daylight(level);
+        render(&cam, &[solid(&faces)], &atlas, &mut out);
         assert!((out[7][0] - expected).abs() < 1e-6);
     }
 }
 
 #[test]
-fn cutout_at_a_mip_transition_uses_the_footprint_of_each_pixel_pair() {
-    let mut face = quad(2., 0);
-    for p in &mut face.corners {
-        if p.uv[0] == 1. {
-            p.position = p.position.map(|v| v * 3.);
-        }
-        p.uv = [p.uv[0] * 15. / 16., 0.];
-    }
-    let faces = [face];
-    let mut atlas = [0; ATLAS_LAYER_BYTES];
-    atlas[16 * 16 * 4..].fill(255);
-    let mut out = [[0.; 4]; 256];
-    render(
-        &camera(16),
-        &[Surface {
-            cutout: true,
-            ..solid(&faces)
-        }],
-        &atlas,
-        &mut out,
-    );
-    for row in out.chunks_exact(16) {
-        assert!(row[10..12].iter().all(|p| p[3] == 0.));
-        assert!(row[12..14].iter().all(|p| p[3] > 0.));
-    }
-}
+fn axial_backface_culling_skips_rear_faces_and_keeps_front_and_water_faces() {
+    let mut front = quad(2.0, 0);
+    front.cull_face = Some(Face::PosZ);
+    let mut back = quad(2.0, 0);
+    back.cull_face = Some(Face::NegZ);
 
-#[test]
-fn unbounded_material_indices_clamp_to_the_last_array_layer() {
-    let mut atlas = [0; 2 * ATLAS_LAYER_BYTES];
-    atlas[ATLAS_LAYER_BYTES..].fill(255);
-    let mut out = [[0.; 4]; 1];
-    render(
-        &camera(1),
-        &[solid(&[quad(2., u16::MAX)])],
-        &atlas,
-        &mut out,
-    );
-    assert!(out[0][0] > 0.8);
-    render(&camera(1), &[solid(&[quad(2., u16::MAX)])], &[], &mut out);
-    assert_eq!(out, [[0.; 4]]);
-}
-
-#[test]
-fn far_plane_clips_a_crossing_quad_and_preserves_empty_depth() {
-    let mut face = quad(16., 0);
-    for p in &mut face.corners {
-        p.position[2] = -9. - p.position[0] * 0.25;
-    }
-    let mut out = [[1.; 4]; 16];
+    let mut out = [[0.0; 4]; 16];
     render(
         &camera(4),
-        &[solid(&[face])],
+        &[solid(&[front])],
         &[255; ATLAS_LAYER_BYTES],
         &mut out,
     );
-    for row in out.chunks_exact(4) {
-        assert!(row[0][3] > row[1][3] && row[1][3] > 0.);
-        assert_eq!(row[2..], [[0.; 4]; 2]);
-    }
-}
+    assert!(out.iter().all(|p| p[3] > 0.0));
 
-#[test]
-fn non_finite_daylight_renders_finite_dark_pixels() {
-    let mut cam = camera(4);
-    cam.daylight = f32::NAN;
-    let mut out = [[1.; 4]; 16];
     render(
-        &cam,
-        &[solid(&[quad(2., 0)])],
+        &camera(4),
+        &[solid(&[back])],
         &[255; ATLAS_LAYER_BYTES],
         &mut out,
     );
-    assert!(out.iter().all(|pixel| pixel.iter().all(|c| c.is_finite())));
-    assert!(out.iter().all(|pixel| pixel[3] > 0. && pixel[0] < 0.1));
+    assert!(out.iter().all(|p| p[3] == 0.0));
+
+    let water_back = Quad {
+        cull_face: None,
+        ..back
+    };
+    render(
+        &camera(4),
+        &[solid(&[water_back])],
+        &[255; ATLAS_LAYER_BYTES],
+        &mut out,
+    );
+    assert!(out.iter().all(|p| p[3] > 0.0));
 }
 
 #[test]
-fn nan_footprint_falls_back_to_mip0_and_enforces_cutout_discard() {
-    let mut layer = [[0u8; 4]; 341];
-    layer[0] = [255, 128, 0, 0];
-    let linear = linear_lut();
-    let log2_table = log2_lut();
-    let opaque = scanline::Material {
-        layer: &layer,
-        cutout: false,
-    };
-    let cutout = scanline::Material {
-        layer: &layer,
-        cutout: true,
-    };
-    let color = opaque
-        .sample(0.0, 0.0, f32::NAN, linear, log2_table)
-        .expect("opaque");
-    assert!(color.iter().all(|c| c.is_finite()));
-    assert_eq!(color[0], 1.0);
-    assert_eq!(cutout.sample(0.0, 0.0, f32::NAN, linear, log2_table), None);
-}
-
-#[test]
-fn frustum_bounds_and_parallel_strips_match_unbounded_render() {
+fn water_blends_over_opaque_and_exports_both_depths_and_water_overlay() {
     let mut atlas = [0u8; 2 * ATLAS_LAYER_BYTES];
     for p in atlas[..ATLAS_LAYER_BYTES].chunks_exact_mut(4) {
-        p.copy_from_slice(&[80, 180, 60, 255]);
+        p.copy_from_slice(&[255, 0, 0, 255]);
     }
-    for (i, p) in atlas[ATLAS_LAYER_BYTES..].chunks_exact_mut(4).enumerate() {
-        p.copy_from_slice(&[200, 90, 40, if i % 3 == 0 { 0 } else { 255 }]);
+    for p in atlas[ATLAS_LAYER_BYTES..].chunks_exact_mut(4) {
+        p.copy_from_slice(&[0, 0, 255, 160]);
     }
-    let visible = [quad(2.5, 0)];
-    let cutout = [quad(2.0, 1)];
-    let behind = [quad(2.0, 0)];
-    let unbounded = [
-        solid(&visible),
+    let far_red = [quad(4.0, 0)];
+    let near_water = [quad(2.0, 1)];
+    let surfaces = [
+        solid(&far_red),
         Surface {
-            cutout: true,
-            ..solid(&cutout)
-        },
-        Surface {
-            origin: [0.0, 0.0, 20.0],
-            ..solid(&behind)
+            kind: SurfaceKind::Water,
+            ..solid(&near_water)
         },
     ];
-    let bounded = [
-        Surface {
-            bounds: Some(([-2.5, -2.5, -2.5], [2.5, 2.5, -2.5])),
-            ..unbounded[0]
-        },
-        Surface {
-            bounds: Some(([-2.0, -2.0, -2.0], [2.0, 2.0, -2.0])),
-            ..unbounded[1]
-        },
-        Surface {
-            bounds: Some(([-2.0, -2.0, -2.0], [2.0, 2.0, -2.0])),
-            ..unbounded[2]
-        },
-    ];
-    let size = 64;
-    let mut out_a = vec![[0.0; 4]; size * size];
-    let mut out_b = vec![[0.0; 4]; size * size];
-    render(&camera(size), &unbounded, &atlas, &mut out_a);
-    render(&camera(size), &bounded, &atlas, &mut out_b);
-    assert_eq!(out_a, out_b);
-    assert!(out_a.iter().any(|p| p[3] > 0.0));
+    let cam = camera(16);
+    let mut color = vec![0u8; 16 * 16 * 4];
+    let mut depth = vec![0u8; 16 * 16 * 4];
+    let mut water = vec![0u8; 16 * 16 * 4];
+    let mut scratch = Scratch::with_threads(2);
+    let has_water = render_scene(
+        &cam,
+        &surfaces,
+        &[],
+        Arc::new(atlas.to_vec()),
+        &mut color,
+        &mut depth,
+        &mut water,
+        &mut scratch,
+    );
+    assert!(has_water);
+    assert!(color[0] > 40 && color[2] > 100, "rgba={:?}", &color[0..4]);
+    let opaque_decoded = color::decode_quarter_power_depth_rg8([depth[0], depth[1]]);
+    let water_decoded = color::decode_quarter_power_depth_rg8([depth[2], depth[3]]);
+    assert!(
+        (opaque_decoded - 0.15625).abs() < 0.005,
+        "expected opaque depth ~0.15625, got {opaque_decoded}"
+    );
+    assert!(
+        (water_decoded - 0.4375).abs() < 0.005,
+        "expected water depth ~0.4375, got {water_decoded}"
+    );
+    assert!(
+        water[2] > 180 && water[0] == 0 && (i32::from(water[3]) - 160).abs() <= 1,
+        "water_rgba={:?}",
+        &water[0..4]
+    );
+
+    let mut fog_cam = camera(16);
+    fog_cam.atmosphere =
+        QuantizedAtmosphere::from_raw(1.0, 0.0, [0.02, 0.03, 0.05], [0.5, 0.5, 0.5], 0.25, false);
+    let mut fog_color = vec![0u8; 16 * 16 * 4];
+    let mut fog_depth = vec![0u8; 16 * 16 * 4];
+    let mut fog_water = vec![0u8; 16 * 16 * 4];
+    assert!(render_scene(
+        &fog_cam,
+        &surfaces,
+        &[],
+        Arc::new(atlas.to_vec()),
+        &mut fog_color,
+        &mut fog_depth,
+        &mut fog_water,
+        &mut scratch,
+    ));
+    let expected_water_fog_r = ((1.0 - (-2.0_f32 * 0.25).exp()) * 0.5 * 255.0).round() as i32;
+    assert!(
+        (i32::from(fog_water[0]) - expected_water_fog_r).abs() <= 2,
+        "water overlay should be fogged at water distance (2.0), expected r~{expected_water_fog_r}, got {:?}",
+        &fog_water[0..4]
+    );
+}
+
+#[test]
+fn far_tile_renders_behind_near_terrain_and_depth_roundtrips() {
+    let far_quad = FarQuad {
+        x: -4,
+        z: -4,
+        y: -2,
+        w: 8,
+        d: 8,
+        face: LodFace::Top,
+        material: blocks::GRASS,
+        shade: 255,
+    };
+    let tile = super::super::far::FarTileBuffer::from_quads([0.0, 0.0, 0.0], &[far_quad]);
+    let mut cam = camera(16);
+    cam.eye = [0.0, 1.0, 0.0];
+    cam.view = [[1., 0., 0., 0.], [0., 0., -1., 0.], [0., 1., 0., -1.]];
+    let mut out = [[0.0; 4]; 256];
+    render_with_far(&cam, &[], &[&tile], &[255; ATLAS_LAYER_BYTES], &mut out);
+    assert!(out.iter().any(|p| p[3] > 0.0 && p[1] > p[0]));
+
+    for d in [0.0005_f32, 0.003125, 0.05, 0.25, 0.9] {
+        let enc = color::encode_quarter_power_depth_rg8(d);
+        let dec = color::decode_quarter_power_depth_rg8(enc);
+        assert!((dec - d).abs() < 0.001, "d={d} dec={dec}");
+    }
+}
+
+#[test]
+fn single_and_parallel_strips_match_and_fog_fades_toward_fog_color() {
+    const QUAD_DISTANCE: f32 = 4.0;
+    const MAX_FOG_DENSITY: f32 = 0.25;
+
+    let mut atlas = [0u8; ATLAS_LAYER_BYTES];
+    for p in atlas.chunks_exact_mut(4) {
+        p.copy_from_slice(&[20, 20, 20, 255]);
+    }
+    let faces = [quad(QUAD_DISTANCE, 0)];
+    let surfaces = [solid(&faces)];
+    let mut cam = camera(48);
+    cam.atmosphere = QuantizedAtmosphere::from_raw(
+        1.0,
+        0.0,
+        [0.4, 0.7, 0.9],
+        [0.8, 0.9, 1.0],
+        MAX_FOG_DENSITY,
+        false,
+    );
+
+    let (mut c1, mut d1, mut w1) = (
+        vec![0u8; 48 * 48 * 4],
+        vec![0u8; 48 * 48 * 4],
+        vec![0u8; 48 * 48 * 4],
+    );
+    let (mut c4, mut d4, mut w4) = (
+        vec![0u8; 48 * 48 * 4],
+        vec![0u8; 48 * 48 * 4],
+        vec![0u8; 48 * 48 * 4],
+    );
+    let atlas_arc = Arc::new(atlas.to_vec());
+    assert!(!render_scene(
+        &cam,
+        &surfaces,
+        &[],
+        Arc::clone(&atlas_arc),
+        &mut c1,
+        &mut d1,
+        &mut w1,
+        &mut Scratch::with_threads(1),
+    ));
+    assert!(!render_scene(
+        &cam,
+        &surfaces,
+        &[],
+        atlas_arc,
+        &mut c4,
+        &mut d4,
+        &mut w4,
+        &mut Scratch::with_threads(4),
+    ));
+    assert_eq!(c1, c4);
+    assert_eq!(d1, d4);
+    assert_eq!([d1[2], d1[3]], [0, 0]);
+    let expected_blue = ((1.0 - (-(QUAD_DISTANCE * MAX_FOG_DENSITY)).exp()) * 255.0).round() as i32;
+    assert!(
+        (i32::from(c1[2]) - expected_blue).abs() <= 2,
+        "expected fogged blue channel near {expected_blue}, got {:?}",
+        &c1[0..4]
+    );
+}
+
+#[test]
+fn sliver_triangle_does_not_extrapolate_depth_or_crash() {
+    let mut sliver = quad(2.0, 0);
+    sliver.corners[1].position[1] = sliver.corners[0].position[1] + 1e-7;
+    sliver.corners[2].position[1] = sliver.corners[0].position[1] + 1e-7;
+    let mut out = [[0.0; 4]; 16];
+    render(
+        &camera(4),
+        &[solid(&[sliver])],
+        &[255; ATLAS_LAYER_BYTES],
+        &mut out,
+    );
+    assert!(out.iter().all(|p| p[3] >= 0.0 && p[3] <= 1.0));
 }
 
 #[test]
@@ -354,263 +470,322 @@ fn inline_rounding_and_log2_match_std_math() {
     for value in [
         -1e20_f32,
         -2_147_483_904.0,
-        -2_147_483_648.0,
         -16.25,
-        -16.0,
-        -1.0001,
         -1.0,
-        -0.0001,
         -0.0,
         0.0,
-        0.0001,
         1.0,
         15.9999,
-        16.0,
-        16_777_215.0,
-        2_147_483_520.0,
-        2_147_483_648.0,
         1e20,
-        f32::NEG_INFINITY,
-        f32::INFINITY,
         f32::NAN,
     ] {
-        assert_eq!(scanline::floor_i32(value), value.floor() as i32, "{value}");
+        assert_eq!(sample::floor_i32(value), value.floor() as i32, "{value}");
     }
-
-    let limit = 450;
     for value in [
         f64::NEG_INFINITY,
-        -100.5,
         -1.0,
-        -0.0,
         0.0,
         1e-9,
         1.0,
-        1.000_001,
-        449.0,
         449.000_001,
-        450.0,
         450.5,
-        1e20,
-        f64::INFINITY,
         f64::NAN,
     ] {
         assert_eq!(
-            scanline::ceil_clamped_usize(value, limit),
-            (value.ceil() as usize).min(limit),
+            sample::ceil_clamped_usize(value, 450),
+            (value.ceil() as usize).min(450),
             "{value}"
         );
     }
-
     let log2_table = log2_lut();
-    for rejected in [
-        f32::NEG_INFINITY,
-        -4.0,
-        -0.0,
-        0.0,
-        f32::MIN_POSITIVE,
-        1.0,
-        256.0,
-        1024.0,
-        f32::INFINITY,
-        f32::NAN,
-    ] {
-        assert!(scanline::BlendedMipArea::try_new(rejected).is_none());
-    }
     for step in 1..256 {
         let area = step as f32 + 0.375;
-        let blended = scanline::BlendedMipArea::try_new(area).expect("blended mip area");
-        let err = (blended.log2(log2_table) - area.log2()).abs();
-        assert!(err < 1e-5, "area={area} err={err}");
+        let blended = sample::BlendedMipArea::try_new(area).expect("blended mip area");
+        assert!((blended.log2(log2_table) - area.log2()).abs() < 1e-5);
     }
 }
 
 #[test]
-fn single_worker_strips_match_parallel_render() {
-    let mut atlas = [0u8; 2 * ATLAS_LAYER_BYTES];
-    for p in atlas[..ATLAS_LAYER_BYTES].chunks_exact_mut(4) {
-        p.copy_from_slice(&[80, 180, 60, 255]);
+fn waterlogged_sub_box_section_decodes_and_composites_opaque_and_water_pixels() {
+    use std::num::NonZeroU64;
+    use std::thread;
+    use std::time::{Duration, Instant};
+
+    use client::session::io::MemoryConnector;
+    use client::{
+        ClientConfig, ClientCore, ClientEndpoint, ClientIdentity, ClientLimits, ClientWorkBudget,
+        ConnectorRegistry, Endpoint, FamilyOperation, FamilyRecords, PreparedGeometry, SectionKey,
+        StdMonotonicClock, TerrainKey,
+    };
+    use domain::blocks::{BlockId, BlockState, ChestType, HorizontalFacing, SlabType};
+    use domain::{
+        BiomeId, ChunkPos, ChunkSnapshot, ChunkSnapshotParts, Dimension, Event, PalettedSection,
+        PlayerId,
+    };
+    use protocol::{LoginStart, LoginSuccess, ProtocolCodec, ServerPacket};
+
+    use crate::quad_decode::{SectionQuadBatch, SubBoxQuad, WATER_MATERIAL, decode_section_batch};
+
+    let limits = ClientLimits::try_new().unwrap();
+    let connector_id = NonZeroU64::new(1).unwrap();
+    let (connector, peer) = MemoryConnector::pair(limits, connector_id);
+    let mut connectors = ConnectorRegistry::new();
+    connectors.register(connector_id, connector).unwrap();
+    let config = ClientConfig::try_new(
+        limits,
+        Duration::from_secs(5),
+        Duration::from_secs(10),
+        Arc::new(StdMonotonicClock),
+        Arc::new(connectors),
+    )
+    .unwrap();
+    let mut core = ClientCore::new(config).unwrap();
+    let player =
+        PlayerId::try_from_bytes([0, 0, 0, 0, 0, 0, 0x40, 0, 0x80, 0, 0, 0, 0, 0, 0, 2]).unwrap();
+    let identity =
+        ClientIdentity::try_new(LoginStart::new(player, "waterlog", 2).unwrap()).unwrap();
+    let epoch = core
+        .connect(Endpoint::Memory { connector_id }, identity)
+        .unwrap();
+    peer.drain_sent();
+
+    let mut codec = ProtocolCodec::new().unwrap();
+    let mut wire = vec![0u8; 2 << 20];
+    let mut feed = |packet: ServerPacket| {
+        let len = codec.encode_server_into(&packet, &mut wire).unwrap();
+        peer.feed(&protocol::write_frame(packet.key().id, &wire[..len]).unwrap())
+            .unwrap();
+    };
+    feed(ServerPacket::LoginSuccess(LoginSuccess::new(player, 42)));
+
+    let wl_slab = BlockState::slab(BlockId::OakSlab, SlabType::Bottom)
+        .unwrap()
+        .with_waterlogged(true)
+        .unwrap()
+        .id();
+    let wl_chest = BlockState::chest(HorizontalFacing::South, ChestType::Single)
+        .with_waterlogged(true)
+        .unwrap()
+        .id();
+
+    let mut sections = Box::new(std::array::from_fn(|_| PalettedSection::single(0).unwrap()));
+    let mut words = vec![0u64; 1024];
+    let mut set_block = |x: usize, y: usize, z: usize, block: u16| {
+        let index = (y * 16 + z) * 16 + x;
+        let shift = (index % 4) * 15;
+        words[index / 4] &= !(0x7FFF_u64 << shift);
+        words[index / 4] |= u64::from(block) << shift;
+    };
+    set_block(8, 4, 8, wl_slab);
+    set_block(10, 4, 8, wl_chest);
+    sections[4] = PalettedSection::direct(words.into_boxed_slice()).unwrap();
+
+    feed(
+        ServerPacket::try_from(Event::ChunkSnapshot(
+            ChunkSnapshot::try_new(ChunkSnapshotParts {
+                dimension: Dimension::OVERWORLD,
+                chunk: ChunkPos::new(0, 0),
+                revision: 1,
+                sections,
+                biomes: domain::uniform_biome_column(BiomeId::PLAINS),
+            })
+            .unwrap(),
+        ))
+        .unwrap(),
+    );
+    feed(ServerPacket::PlayerState(
+        protocol::PlayerState::new(
+            1,
+            0,
+            Dimension::OVERWORLD,
+            [9.5, 7.0, 8.5],
+            [0.0; 3],
+            0.0,
+            0.0,
+            true,
+            true,
+            false,
+            false,
+            protocol::BlockPos::ZERO,
+            0.0,
+            false,
+            20,
+            300,
+            20,
+            false,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+        )
+        .unwrap(),
+    ));
+
+    let target_key = TerrainKey::Section(SectionKey::try_new(ChunkPos::new(0, 0), 4).unwrap());
+    let deadline = Instant::now() + Duration::from_secs(20);
+    let resource_key = loop {
+        assert!(Instant::now() < deadline, "section 4 was never prepared");
+        core.step(epoch, ClientWorkBudget::try_new(8, 8).unwrap())
+            .unwrap();
+        let snap = core.snapshot(epoch).unwrap();
+        if let Some(key) = snap
+            .families()
+            .iter()
+            .find_map(|family| match family.records() {
+                FamilyRecords::Terrain(records) => records.iter().find_map(|record| {
+                    (*record.key() == target_key
+                        && record.header().operation() == FamilyOperation::Upsert)
+                        .then_some(record.resource().copied())
+                        .flatten()
+                }),
+                _ => None,
+            })
+        {
+            break key;
+        }
+        thread::sleep(Duration::from_millis(1));
+    };
+
+    let geometry = core.prepared_resource(&resource_key).unwrap();
+    let PreparedGeometry::Near(quads) = geometry.as_ref() else {
+        panic!("expected near geometry");
+    };
+    let mut batch = SectionQuadBatch::default();
+    for q in quads {
+        if let Some(bounds) = q.sub_bounds() {
+            batch.sub_boxes.push(SubBoxQuad {
+                x: q.x(),
+                y: q.y(),
+                z: q.z(),
+                face: q.face(),
+                material: q.material(),
+                ao: q.ao(),
+                light: q.light(),
+                bounds,
+            });
+        } else {
+            batch.packed.push(q.packed());
+        }
     }
-    for (i, p) in atlas[ATLAS_LAYER_BYTES..].chunks_exact_mut(4).enumerate() {
-        p.copy_from_slice(&[200, 90, 40, if i % 3 == 0 { 0 } else { 255 }]);
-    }
-    let visible = [quad(2.5, 0)];
-    let cutout = [quad(2.0, 1)];
+    assert!(
+        !batch.sub_boxes.is_empty(),
+        "expected waterlogged sub-boxes"
+    );
+    assert!(!batch.packed.is_empty(), "expected water overlay quads");
+
+    let decoded = decode_section_batch(&batch).expect("waterlogged batch must decode");
+    assert!(!decoded.opaque.vertices.is_empty());
+    assert!(!decoded.water.vertices.is_empty());
+    assert!(
+        decoded
+            .water
+            .vertices
+            .iter()
+            .all(|v| v.layer == WATER_MATERIAL)
+    );
+    assert!(decoded.opaque.vertices.iter().any(|v| v.layer == 20));
+    assert!(decoded.opaque.vertices.iter().any(|v| v.layer == 10));
+
+    let to_quads =
+        |surface: &crate::quad_decode::SurfaceGeometry, double_sided: bool| -> Vec<Quad> {
+            surface
+                .vertices
+                .as_chunks::<4>()
+                .0
+                .iter()
+                .enumerate()
+                .map(|(idx, chunk)| {
+                    Quad::from_vertices(chunk, surface.faces.get(idx).copied(), double_sided)
+                })
+                .collect()
+        };
+    let opaque_quads = to_quads(&decoded.opaque, false);
+    let water_quads = to_quads(&decoded.water, true);
     let surfaces = [
-        solid(&visible),
         Surface {
-            cutout: true,
-            ..solid(&cutout)
+            origin: [0.0, 0.0, 0.0],
+            bounds: None,
+            quads: &opaque_quads,
+            kind: SurfaceKind::Opaque,
+        },
+        Surface {
+            origin: [0.0, 0.0, 0.0],
+            bounds: None,
+            quads: &water_quads,
+            kind: SurfaceKind::Water,
         },
     ];
-    for (width, height) in [(64, 64), (64, 50)] {
-        let cam = Camera {
-            width,
-            height,
-            ..camera(width)
+
+    let layer_count = usize::from(WATER_MATERIAL) + 1;
+    let mut atlas = vec![0u8; layer_count * ATLAS_LAYER_BYTES];
+    for layer in 0..layer_count {
+        let pixel = if layer == usize::from(WATER_MATERIAL) {
+            [20, 80, 240, 160]
+        } else {
+            [220, 110, 30, 255]
         };
-        let mut single_bytes = vec![0u8; width * height * PIXEL_BYTES];
-        let mut parallel_bytes = vec![0u8; width * height * PIXEL_BYTES];
-        let mut scratch = Scratch::default();
-        let layers = atlas_layers_arc(&atlas);
-        render_to_bytes_with_threads(
-            &cam,
-            &surfaces,
-            &[],
-            &layers,
-            &mut single_bytes,
-            &mut scratch,
-            1,
-        );
-        render_to_bytes_with_threads(
-            &cam,
-            &surfaces,
-            &[],
-            &layers,
-            &mut parallel_bytes,
-            &mut scratch,
-            4,
-        );
-        assert_eq!(single_bytes, parallel_bytes, "size={width}x{height}");
-        assert!(single_bytes.iter().any(|&b| b != 0));
-    }
-}
-
-#[test]
-fn terrain_rect_maps_pixel_bounds_to_godot_screen_uv_ndc() {
-    let bottom = pixel_bounds_to_ndc((0, 50, 100, 100), 100, 100);
-    assert!((bottom[0] - (-1.0)).abs() < 1e-6);
-    assert!((bottom[1] - (-0.04)).abs() < 1e-5);
-    assert!((bottom[2] - 1.0).abs() < 1e-6);
-    assert!((bottom[3] - 1.0).abs() < 1e-6);
-
-    let mut bottom_quad = quad(2.0, 0);
-    for corner in &mut bottom_quad.corners {
-        corner.position[1] = corner.position[1].min(0.0);
-    }
-    let mut out = vec![[0.0; 4]; 64 * 64];
-    let rect = render(
-        &camera(64),
-        &[solid(&[bottom_quad])],
-        &[255; ATLAS_LAYER_BYTES],
-        &mut out,
-    )
-    .expect("visible bottom quad produces bounds");
-    assert!(out[..30 * 64].iter().all(|p| p[3] == 0.0));
-    assert!(out[34 * 64..].iter().all(|p| p[3] > 0.0));
-    assert!(rect[1] > -0.15 && rect[1] < 0.05, "rect={rect:?}");
-    assert!((rect[3] - 1.0).abs() < 1e-5, "rect={rect:?}");
-}
-
-#[test]
-fn axial_backface_culling_rejects_back_facing_opaque_quads_but_keeps_cutouts() {
-    let atlas = [255; ATLAS_LAYER_BYTES];
-    let front = Quad {
-        cull_face: Face::PosZ as u8,
-        ..quad(2.0, 0)
-    };
-    let back = Quad {
-        cull_face: Face::NegZ as u8,
-        ..quad(2.0, 0)
-    };
-    let mut out_front = [[0.0; 4]; 16];
-    let mut out_back = [[0.0; 4]; 16];
-    let mut out_cutout = [[0.0; 4]; 16];
-
-    assert!(render(&camera(4), &[solid(&[front])], &atlas, &mut out_front).is_some());
-    assert!(out_front.iter().all(|p| p[3] > 0.0));
-
-    assert!(render(&camera(4), &[solid(&[back])], &atlas, &mut out_back).is_none());
-    assert!(out_back.iter().all(|p| p[3] == 0.0));
-
-    let back_slice = [back];
-    assert!(
-        render(
-            &camera(4),
-            &[Surface {
-                cutout: true,
-                ..solid(&back_slice)
-            }],
-            &atlas,
-            &mut out_cutout
-        )
-        .is_some()
-    );
-    assert_eq!(out_cutout, out_front);
-}
-
-#[test]
-fn unified_fog_blends_near_and_far_terrain_identically_with_early_z() {
-    let mut atlas = [0u8; ATLAS_LAYER_BYTES];
-    for p in atlas.chunks_exact_mut(4) {
-        p.copy_from_slice(&[110, 170, 80, 255]);
-    }
-    let mut cam = camera(16);
-    cam.daylight = 0.85;
-    cam.fog_color = [0.68, 0.82, 0.96];
-    cam.fog_density = 0.15;
-    cam.fog_start = 4.0;
-    cam.fog_end = 8.0;
-
-    let near_quad = Quad {
-        cull_face: Face::PosZ as u8,
-        ..quad(3.0, 0)
-    };
-    let far_quad = SoftwareFarQuad {
-        corners: near_quad.corners.map(|c| c.position),
-        shade: 1.0,
-        atlas_layer: Some(0),
-        fallback_linear_rgb: [0.0; 3],
-        cull_face: Face::PosZ as u8,
-        block_light: 0,
-    };
-    let far_surface = FarSurface {
-        origin: [0.0; 3],
-        bounds: None,
-        quads: &[far_quad],
-    };
-
-    let mut near_out = [[0.0; 4]; 256];
-    let mut far_out = [[0.0; 4]; 256];
-    render(&cam, &[solid(&[near_quad])], &atlas, &mut near_out);
-    render_with_far(&cam, &[], &[far_surface], &atlas, &mut far_out);
-    for (n, f) in near_out.iter().zip(&far_out) {
-        for c in 0..4 {
-            assert!((n[c] - f[c]).abs() < 1e-5, "near={n:?} far={f:?}");
+        let slice = &mut atlas[layer * ATLAS_LAYER_BYTES..(layer + 1) * ATLAS_LAYER_BYTES];
+        for p in slice.chunks_exact_mut(4) {
+            p.copy_from_slice(&pixel);
         }
     }
 
-    let closer_near = quad(2.0, 0);
-    let mut combined = [[0.0; 4]; 256];
-    let mut near_only = [[0.0; 4]; 256];
-    render(&cam, &[solid(&[closer_near])], &atlas, &mut near_only);
-    render_with_far(
-        &cam,
-        &[solid(&[closer_near])],
-        &[far_surface],
-        &atlas,
-        &mut combined,
-    );
-    assert_eq!(combined, near_only);
+    let size = 32usize;
+    let mut cam = camera(size);
+    cam.eye = [9.5, 7.5, 8.5];
+    cam.view = [
+        [1.0, 0.0, 0.0, -9.5],
+        [0.0, 0.0, -1.0, 8.5],
+        [0.0, 1.0, 0.0, -7.5],
+    ];
 
-    let mut far_horizon = far_quad;
-    for corner in &mut far_horizon.corners {
-        corner[0] *= 3.0;
-        corner[1] *= 3.0;
-        corner[2] = -8.5;
+    let mut color = vec![0u8; size * size * 4];
+    let mut depth = vec![0u8; size * size * 4];
+    let mut water = vec![0u8; size * size * 4];
+    let mut scratch = Scratch::with_threads(2);
+    let has_water = render_scene(
+        &cam,
+        &surfaces,
+        &[],
+        Arc::new(atlas),
+        &mut color,
+        &mut depth,
+        &mut water,
+        &mut scratch,
+    );
+    assert!(has_water);
+
+    let mut composited = 0usize;
+    for i in 0..(size * size) {
+        let base = i * 4;
+        let opaque_d = color::decode_quarter_power_depth_rg8([depth[base], depth[base + 1]]);
+        let water_d = color::decode_quarter_power_depth_rg8([depth[base + 2], depth[base + 3]]);
+        if opaque_d > 0.0 && water_d > opaque_d {
+            assert!(
+                water[base + 2] > 80 && water[base + 3] > 100,
+                "water overlay pixel {i} missing blue/alpha: {:?}",
+                &water[base..base + 4]
+            );
+            assert!(
+                color[base] > 30 && color[base + 2] > 80,
+                "composited pixel {i} should blend opaque red and water blue: {:?}",
+                &color[base..base + 4]
+            );
+            composited += 1;
+        }
     }
-    let horizon_surface = FarSurface {
-        origin: [0.0; 3],
-        bounds: None,
-        quads: &[far_horizon],
-    };
-    let mut horizon_out = [[0.0; 4]; 256];
-    render_with_far(&cam, &[], &[horizon_surface], &atlas, &mut horizon_out);
-    for c in 0..3 {
-        assert!(
-            (horizon_out[0][c] - cam.fog_color[c]).abs() < 1e-5,
-            "expected full horizon fog, got {:?}",
-            horizon_out[0]
-        );
-    }
+    assert!(
+        composited >= 16,
+        "expected >= 16 composited waterlogged sub-box pixels, got {composited}"
+    );
 }

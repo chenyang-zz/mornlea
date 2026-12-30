@@ -2,8 +2,6 @@ mod renderer;
 mod server;
 mod software;
 
-pub(crate) use software::{SoftwareFarQuad, SoftwareFarTile};
-
 use std::collections::BTreeMap;
 use std::rc::Rc;
 
@@ -15,8 +13,17 @@ use godot::prelude::*;
 
 use crate::abi;
 use crate::bridge::TerrainAtlas;
+use crate::features::environment::sky::SkyAtmosphere;
 use crate::mesh_worker::SectionId;
 use crate::quad_decode::{SectionGeometry, SurfaceGeometry};
+use crate::terrain_lod::FarTileKey;
+use crate::terrain_lod::decode::FarQuad;
+
+pub(crate) use software::backdrop::{
+    SOFTWARE_BACKDROP_CANVAS_LAYER, clear_cached_resources as clear_software_resources,
+    make_software_color_material, make_software_textured_material,
+    register_external_depth_material,
+};
 
 pub(crate) const SECTION_EDGE_BLOCKS: i32 = abi::SECTION_EDGE_BLOCKS as i32;
 
@@ -28,52 +35,6 @@ pub(crate) struct TerrainMaterials {
     pub(crate) opaque: Rid,
     pub(crate) cutout: Rid,
     pub(crate) water: Rid,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub(crate) struct TerrainAtmosphere {
-    pub(crate) daylight: f32,
-    pub(crate) fog_color: [f32; 3],
-    pub(crate) fog_density: f32,
-}
-
-impl Default for TerrainAtmosphere {
-    fn default() -> Self {
-        Self {
-            daylight: 1.0,
-            fog_color: [0.0; 3],
-            fog_density: 0.0,
-        }
-    }
-}
-
-impl TerrainAtmosphere {
-    pub(crate) fn sanitized(self) -> Self {
-        let unit = |v: f32| {
-            if v.is_finite() {
-                v.clamp(0.0, 1.0)
-            } else {
-                0.0
-            }
-        };
-        let density = if self.fog_density.is_finite() && self.fog_density > 0.0 {
-            self.fog_density
-        } else {
-            0.0
-        };
-        Self {
-            daylight: unit(self.daylight),
-            fog_color: self.fog_color.map(unit),
-            fog_density: density,
-        }
-    }
-}
-
-#[derive(Clone, Copy, Debug, Hash, PartialEq, Eq, PartialOrd, Ord)]
-pub(crate) struct FarTileId {
-    pub(crate) dimension: u32,
-    pub(crate) x: i32,
-    pub(crate) z: i32,
 }
 
 #[derive(Clone, Copy, Debug, Hash, PartialEq, Eq, PartialOrd, Ord)]
@@ -110,19 +71,22 @@ pub(crate) trait RenderBackend {
 
     fn free_rid(&self, rid: Rid);
 
-    fn uses_software_terrain(&self) -> bool {
+    fn is_software(&self) -> bool {
         false
     }
 
     fn set_daylight(&self, _daylight: f32) {}
 
-    fn set_atmosphere(&self, atmosphere: TerrainAtmosphere) {
+    fn set_atmosphere(&self, atmosphere: SkyAtmosphere) {
         self.set_daylight(atmosphere.daylight);
+        self.set_sky_light_floor(atmosphere.sky_light_floor);
     }
 
-    fn upsert_far_tile(&self, _key: FarTileId, _tile: SoftwareFarTile) {}
+    fn set_sky_light_floor(&self, _sky_light_floor: f32) {}
 
-    fn remove_far_tile(&self, _key: FarTileId) {}
+    fn upsert_far_tile(&self, _key: FarTileKey, _origin: [f32; 3], _quads: &[FarQuad]) {}
+
+    fn remove_far_tile(&self, _key: FarTileKey) {}
 
     fn clear_far_tiles(&self) {}
 }
@@ -162,7 +126,7 @@ fn uses_software_terrain(target_os: &str, adapter: &str) -> bool {
 pub(crate) fn production_render_backend(
     materials: TerrainMaterialResources,
     node: &Gd<godot::classes::Node3D>,
-    scenario: Rid,
+    _scenario: Rid,
     atlas: Rc<TerrainAtlas>,
 ) -> Result<Box<dyn RenderBackend>, (u32, String)> {
     let adapter = RenderingServer::singleton()
@@ -175,8 +139,9 @@ pub(crate) fn production_render_backend(
                 "the terrain viewport is missing".to_owned(),
             )
         })?;
+        let parent = node.clone().upcast::<Node>();
         Some(
-            software::TerrainPass::new(viewport, scenario, Rc::clone(&atlas.pixels))
+            software::TerrainPass::new(viewport, &parent, Rc::clone(&atlas.pixels))
                 .map_err(|message| (abi::STATUS_INTERNAL, message.to_owned()))?,
         )
     } else {

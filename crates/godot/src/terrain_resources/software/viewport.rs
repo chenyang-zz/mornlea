@@ -1,9 +1,7 @@
 use godot::classes::window::{ContentScaleAspect, ContentScaleMode};
-use godot::classes::{Camera3D, Viewport, Window};
+use godot::classes::{Viewport, Window};
 use godot::prelude::*;
 
-use super::super::TerrainAtmosphere;
-use super::raster::Camera;
 use super::resize::viewport_dimensions;
 
 pub(super) const MAX_SOFTWARE_WIDTH: usize = 800;
@@ -116,47 +114,6 @@ impl SoftwareViewportScale {
             win.set_content_scale_size(target);
         }
     }
-
-    pub(super) fn active_camera_and_size(&self) -> Option<(Gd<Camera3D>, (usize, usize))> {
-        if !self.viewport.is_instance_valid() {
-            return None;
-        }
-        let camera = self.viewport.get_camera_3d()?;
-        let rect = self.viewport.get_visible_rect().size;
-        let size = viewport_dimensions(rect.x, rect.y)?;
-        Some((camera, size))
-    }
-}
-
-pub(super) fn camera_from_viewport(
-    camera: &Gd<Camera3D>,
-    size: (usize, usize),
-    atmosphere: TerrainAtmosphere,
-    fog_start: f32,
-    fog_end: f32,
-) -> Option<Camera> {
-    if !atmosphere.daylight.is_finite() {
-        return None;
-    }
-    let (width, height) = size;
-    let view = camera.get_camera_transform().affine_inverse();
-    let projection = camera.get_camera_projection();
-    Some(Camera {
-        width,
-        height,
-        view: std::array::from_fn(|i| {
-            let [x, y, z] = view.basis.rows[i].to_array();
-            [x, y, z, view.origin.to_array()[i]]
-        }),
-        projection: std::array::from_fn(|i| {
-            std::array::from_fn(|j| projection.cols[j].to_array()[i])
-        }),
-        daylight: atmosphere.daylight,
-        fog_color: atmosphere.fog_color,
-        fog_density: atmosphere.fog_density,
-        fog_start,
-        fog_end,
-    })
 }
 
 impl Drop for SoftwareViewportScale {

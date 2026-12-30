@@ -5,12 +5,16 @@ use domain::{
     CompanionDespawn, CompanionId, CompanionName, CompanionSpawn, CompanionSpawnParts,
     CompanionState, CompanionStateParts, CompanionStates, CompanionStatesParts, ContainerClosed,
     ContainerRef, CraftingState, CraftingStateParts, Dimension, Event, EventRecipient,
-    ForgetChunks, ForgetChunksParts, HostileDespawn, HostileDespawnParts, HostileId, HostileKind,
-    HostileSpawn, HostileSpawnParts, HostileSpawnRecord, HostileSpawnRecordParts, HostileState,
-    HostileStateParts, HostileStateRecord, HostileStateRecordParts, ItemDrop, ItemDropRemoves,
-    ItemDropRemovesParts, ItemDropUpserts, ItemDropUpsertsParts, ItemStack, PassiveDespawn,
-    PassiveDespawnParts, PassiveDespawnReason, PassiveDespawnRecord, PassiveId, PassiveKind,
-    PassiveSpawn, PassiveSpawnParts, PassiveSpawnRecord, PassiveSpawnRecordParts, PassiveState,
+    FallingBlockDespawn, FallingBlockDespawnParts, FallingBlockId, FallingBlockSpawn,
+    FallingBlockSpawnParts, FallingBlockSpawnRecord, FallingBlockSpawnRecordParts,
+    FallingBlockState, FallingBlockStateParts, FallingBlockStateRecord,
+    FallingBlockStateRecordParts, ForgetChunks, ForgetChunksParts, HostileDespawn,
+    HostileDespawnParts, HostileId, HostileKind, HostileSpawn, HostileSpawnParts,
+    HostileSpawnRecord, HostileSpawnRecordParts, HostileState, HostileStateParts,
+    HostileStateRecord, HostileStateRecordParts, ItemDrop, ItemDropRemoves, ItemDropRemovesParts,
+    ItemDropUpserts, ItemDropUpsertsParts, ItemStack, PassiveDespawn, PassiveDespawnParts,
+    PassiveDespawnReason, PassiveDespawnRecord, PassiveId, PassiveKind, PassiveSpawn,
+    PassiveSpawnParts, PassiveSpawnRecord, PassiveSpawnRecordParts, PassiveState,
     PassiveStateParts, PassiveStateRecord, PassiveStateRecordParts, PlayerId, ProjectileDespawn,
     ProjectileDespawnParts, ProjectileId, ProjectileSpawn, ProjectileSpawnParts,
     ProjectileSpawnRecord, ProjectileSpawnRecordParts, ProjectileState, ProjectileStateParts,
@@ -23,7 +27,7 @@ use super::publication::SourceRefusals;
 use super::source_acquisition::SourceInputs;
 use crate::contracts::{
     ActorBody, ActorKey, ActorLifecycle, ActorRecord, ActorRuntime, ChunkKey, ContainerSlots,
-    InventoryRecord, ProjectileRecord, ServerError, SessionKey,
+    FallingBlockRecord, InventoryRecord, ProjectileRecord, ServerError, SessionKey,
 };
 use crate::core::session_view::SessionView;
 use crate::state::{AuthorityState, Speaker};
@@ -42,7 +46,7 @@ use terrain::{
 mod players;
 use players::{emit_companions, emit_remotes};
 mod entities;
-use entities::{emit_drops, emit_hostiles, emit_passives, emit_projectiles};
+use entities::{emit_drops, emit_falling_blocks, emit_hostiles, emit_passives, emit_projectiles};
 mod inventory;
 use inventory::{container_event, domain_stack, domain_stacks, inventory_event};
 
@@ -50,6 +54,7 @@ const REMOTE_STATES_CAP: usize = 7;
 const COMPANION_STATES_CAP: usize = 4;
 const MOB_BATCH_CAP: usize = 64;
 const PROJECTILE_BATCH_CAP: usize = 128;
+const FALLING_BLOCK_BATCH_CAP: usize = domain::FALLING_BLOCK_BATCH_CAP;
 const DROP_BATCH_CAP: usize = 32;
 const BLOCK_CHANGES_CAP: usize = 4_096;
 const FORGET_CHUNKS_CAP: usize = 4_096;
@@ -85,6 +90,7 @@ struct VisibilityInputs<'a> {
     entities: &'a Entities,
     speakers: &'a [Speaker],
     projectiles: &'a [ProjectileRecord],
+    falling_blocks: &'a [FallingBlockRecord],
     drops: &'a [ItemDrop],
 }
 
@@ -103,6 +109,7 @@ pub(crate) enum PublicationCategory {
     Companion,
     Hostile,
     Projectile,
+    FallingBlock,
     Passive,
     Remote,
     Drop,
@@ -110,12 +117,13 @@ pub(crate) enum PublicationCategory {
     Chat,
 }
 
-pub(crate) const TRUSTED_OBSERVER_CATEGORIES: [(PublicationCategory, bool); 10] = [
+pub(crate) const TRUSTED_OBSERVER_CATEGORIES: [(PublicationCategory, bool); 11] = [
     (PublicationCategory::Snapshot, true),
     (PublicationCategory::Chunks, true),
     (PublicationCategory::Companion, true),
     (PublicationCategory::Hostile, true),
     (PublicationCategory::Projectile, true),
+    (PublicationCategory::FallingBlock, true),
     (PublicationCategory::Passive, true),
     (PublicationCategory::Remote, false),
     (PublicationCategory::Drop, false),
@@ -152,6 +160,7 @@ struct Visibility {
     hostiles: BTreeSet<HostileId>,
     passives: BTreeSet<PassiveId>,
     projectiles: BTreeSet<ProjectileId>,
+    falling_blocks: BTreeSet<FallingBlockId>,
     drops: BTreeSet<domain::DropId>,
 }
 
@@ -174,6 +183,7 @@ struct SourceProjectionWork {
     entities: Entities,
     inventories: BTreeMap<ActorKey, InventoryRecord>,
     projectiles: Vec<ProjectileRecord>,
+    falling_blocks: Vec<FallingBlockRecord>,
     drops: Vec<ItemDrop>,
     speakers: Vec<Speaker>,
     observers: Vec<Observer>,

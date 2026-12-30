@@ -9,6 +9,7 @@ impl ActorId {
             ActorId::Passive(_) => ActorKind::Passive,
             ActorId::Projectile(_) => ActorKind::Projectile,
             ActorId::Companion(_) => ActorKind::Companion,
+            ActorId::FallingBlock(_) => ActorKind::FallingBlock,
         }
     }
 }
@@ -22,6 +23,7 @@ impl ActorDetail {
             ActorDetail::Passive { .. } => ActorKind::Passive,
             ActorDetail::Projectile { .. } => ActorKind::Projectile,
             ActorDetail::Companion { .. } => ActorKind::Companion,
+            ActorDetail::FallingBlock { .. } => ActorKind::FallingBlock,
         }
     }
 }
@@ -45,10 +47,15 @@ impl ActorRecord {
         if id.kind() != kind {
             return Err(ClientError::InvalidInput);
         }
-        if let Some(detail) = &detail
-            && detail.kind() != kind
-        {
-            return Err(ClientError::InvalidInput);
+        if let Some(detail) = &detail {
+            if detail.kind() != kind {
+                return Err(ClientError::InvalidInput);
+            }
+            if let ActorDetail::FallingBlock { block_state } = detail
+                && !domain::registered_block(*block_state)
+            {
+                return Err(ClientError::InvalidInput);
+            }
         }
         match (kind, dimension) {
             (ActorKind::Drop, ActorDimension::DropRaw(_))

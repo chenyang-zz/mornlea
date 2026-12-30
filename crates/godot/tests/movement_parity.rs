@@ -169,6 +169,7 @@ fn build_client_world(blocks: &dyn Fn(i32, i32, i32) -> u16) -> WorldConfirmed {
                         chunk: ChunkPos::new(cx, cz),
                         revision: 1,
                         sections,
+                        biomes: domain::uniform_biome_column(domain::BiomeId::PLAINS),
                     })
                     .unwrap(),
                     &limits,

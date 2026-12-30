@@ -5,6 +5,7 @@ pub(super) fn actor_state_len(event: &Event) -> Option<usize> {
         Event::HostileState(states) => Some(states.states().len()),
         Event::PassiveState(states) => Some(states.states().len()),
         Event::ProjectileState(states) => Some(states.states().len()),
+        Event::FallingBlockState(states) => Some(states.states().len()),
         _ => None,
     }
 }
@@ -34,6 +35,9 @@ pub(super) fn touches_actor_freshness(event: &Event) -> bool {
             | Event::ProjectileSpawn(_)
             | Event::ProjectileState(_)
             | Event::ProjectileDespawn(_)
+            | Event::FallingBlockSpawn(_)
+            | Event::FallingBlockState(_)
+            | Event::FallingBlockDespawn(_)
     )
 }
 
@@ -46,6 +50,10 @@ pub(super) fn check_actor_capacity(
         (actors.hostiles().len(), 64),
         (actors.passives().len(), 32),
         (actors.projectiles().len(), 128),
+        (
+            actors.falling_blocks().len(),
+            domain::MAX_RESIDENT_FALLING_BLOCKS,
+        ),
         (actors.companions().len(), 4),
         (actors.drops().len(), 800),
     ];
@@ -254,6 +262,40 @@ pub(super) fn stage_actor_event(
             let mut staged = actors.clone();
             for id in despawn.ids() {
                 staged = without(&staged, ActorRemoval::Projectile(id))?;
+            }
+            Some(staged)
+        }
+        Event::FallingBlockSpawn(spawn) => {
+            let mut staged = actors.clone();
+            for record in spawn.spawns() {
+                reject_live_identity(staged.falling_blocks(), &record.id())?;
+                staged = staged.with_falling_block(record.id(), record.dimension());
+            }
+            Some(staged)
+        }
+        Event::FallingBlockState(states) => {
+            for record in states.states() {
+                let dimension = resolve_dimensioned(actors.falling_blocks(), &record.id())?;
+                resolved.push(resolution(
+                    ActorKind::FallingBlock,
+                    ActorId::FallingBlock(record.id()),
+                    dimension,
+                )?);
+            }
+            None
+        }
+        Event::FallingBlockDespawn(despawn) => {
+            for id in despawn.ids() {
+                let dimension = resolve_dimensioned(actors.falling_blocks(), id)?;
+                resolved.push(resolution(
+                    ActorKind::FallingBlock,
+                    ActorId::FallingBlock(*id),
+                    dimension,
+                )?);
+            }
+            let mut staged = actors.clone();
+            for id in despawn.ids() {
+                staged = without(&staged, ActorRemoval::FallingBlock(id))?;
             }
             Some(staged)
         }

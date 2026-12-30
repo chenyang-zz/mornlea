@@ -1,6 +1,6 @@
 use domain::items::{
-    ITEM_BREAD, ITEM_CARROT, ITEM_COOKED_BEEF, ITEM_POISONOUS_POTATO, ITEM_POTATO, ITEM_RAW_BEEF,
-    ITEM_ROTTEN_FLESH,
+    ITEM_BREAD, ITEM_CARROT, ITEM_COOKED_BEEF, ITEM_MELON_SLICE, ITEM_POISONOUS_POTATO,
+    ITEM_POTATO, ITEM_RAW_BEEF, ITEM_ROTTEN_FLESH,
 };
 use domain::survival::{
     INITIAL_SATURATION, MAX_AIR_SUPPLY, MAX_EXHAUSTION, MAX_HEALTH, MAX_HUNGER,
@@ -162,6 +162,7 @@ pub fn food_properties(item: u16) -> Option<FoodProperties> {
         ITEM_ROTTEN_FLESH => (4, 0.8),
         ITEM_RAW_BEEF => (3, 1.8),
         ITEM_COOKED_BEEF => (8, 12.8),
+        ITEM_MELON_SLICE => (2, 1.2),
         _ => return None,
     };
     Some(FoodProperties {

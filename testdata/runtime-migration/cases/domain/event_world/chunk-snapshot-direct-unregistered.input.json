@@ -42,7 +42,7 @@
       "storage": 2,
       "palette": null,
       "packed": [
-        90,
+        1307,
         0,
         0,
         0,
@@ -1175,6 +1175,128 @@
       "single": 0,
       "palette": null,
       "packed": null
+    }
+  ],
+  "biomes": [
+    {
+      "storage": 0,
+      "single": 0,
+      "cells": null
+    },
+    {
+      "storage": 0,
+      "single": 0,
+      "cells": null
+    },
+    {
+      "storage": 0,
+      "single": 0,
+      "cells": null
+    },
+    {
+      "storage": 0,
+      "single": 0,
+      "cells": null
+    },
+    {
+      "storage": 0,
+      "single": 0,
+      "cells": null
+    },
+    {
+      "storage": 0,
+      "single": 0,
+      "cells": null
+    },
+    {
+      "storage": 0,
+      "single": 0,
+      "cells": null
+    },
+    {
+      "storage": 0,
+      "single": 0,
+      "cells": null
+    },
+    {
+      "storage": 0,
+      "single": 0,
+      "cells": null
+    },
+    {
+      "storage": 0,
+      "single": 0,
+      "cells": null
+    },
+    {
+      "storage": 0,
+      "single": 0,
+      "cells": null
+    },
+    {
+      "storage": 0,
+      "single": 0,
+      "cells": null
+    },
+    {
+      "storage": 0,
+      "single": 0,
+      "cells": null
+    },
+    {
+      "storage": 0,
+      "single": 0,
+      "cells": null
+    },
+    {
+      "storage": 0,
+      "single": 0,
+      "cells": null
+    },
+    {
+      "storage": 0,
+      "single": 0,
+      "cells": null
+    },
+    {
+      "storage": 0,
+      "single": 0,
+      "cells": null
+    },
+    {
+      "storage": 0,
+      "single": 0,
+      "cells": null
+    },
+    {
+      "storage": 0,
+      "single": 0,
+      "cells": null
+    },
+    {
+      "storage": 0,
+      "single": 0,
+      "cells": null
+    },
+    {
+      "storage": 0,
+      "single": 0,
+      "cells": null
+    },
+    {
+      "storage": 0,
+      "single": 0,
+      "cells": null
+    },
+    {
+      "storage": 0,
+      "single": 0,
+      "cells": null
+    },
+    {
+      "storage": 0,
+      "single": 0,
+      "cells": null
     }
   ]
 }

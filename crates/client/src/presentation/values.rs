@@ -281,7 +281,30 @@ pub enum InventoryUiView {
     Rejected(domain::CommandRejection),
 }
 
-pub type EnvironmentView = WorldState;
+/// Confirmed environment scalars paired with the dimension they describe.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct EnvironmentView {
+    dimension: domain::Dimension,
+    world: WorldState,
+}
+
+impl EnvironmentView {
+    pub fn new(dimension: domain::Dimension, world: WorldState) -> Self {
+        Self { dimension, world }
+    }
+
+    pub fn dimension(self) -> domain::Dimension {
+        self.dimension
+    }
+
+    pub fn world(self) -> WorldState {
+        self.world
+    }
+
+    pub fn facts(self) -> &'static domain::DimensionFacts {
+        self.dimension.facts()
+    }
+}
 
 pub type SurvivalView = SurvivalState;
 

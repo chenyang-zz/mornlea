@@ -49,6 +49,7 @@ fn floor_chunk(blocks: &[(i32, i32, i32, u16)]) -> Chunk {
     };
     let mut chunk = Chunk {
         sections: vec![empty; 24],
+        biomes: storage::uniform_biome_sections(0),
         drops: vec![Default::default(); 32],
         furnaces: vec![Default::default(); 32],
         chests: vec![Default::default(); 16],

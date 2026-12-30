@@ -665,7 +665,7 @@ mod actual_disk {
         DiskOptions {
             region_handle_cap: 1,
             create: storage::Metadata {
-                seed: 42,
+                generation: domain::WorldGenSettings::with_defaults(42),
                 spawn_dimension: 0,
                 spawn_anchor: storage::MetadataChunkPos { x: 0, z: 0 },
                 world_time_ticks: 1000,
@@ -732,6 +732,7 @@ mod actual_disk {
                     packed: Vec::new(),
                 })
                 .collect(),
+            biomes: storage::uniform_biome_sections(0),
             drops: vec![Default::default(); 32],
             furnaces: vec![Default::default(); 32],
             chests: vec![Default::default(); 16],
@@ -775,7 +776,13 @@ mod actual_disk {
             .replace_chunk_wants(BTreeSet::from([chunk_key()]))
             .unwrap();
         let mut driver = ChunkDriver::new();
-        let mut pool = GenerationPool::try_new(42, false, 1).unwrap();
+        let mut pool = GenerationPool::try_new(
+            domain::WorldGenSettings::with_defaults(42),
+            domain::ChunkPos::new(0, 0),
+            false,
+            1,
+        )
+        .unwrap();
         driver
             .start_load(&mut state, &mut store, chunk_key(), deadline())
             .unwrap();

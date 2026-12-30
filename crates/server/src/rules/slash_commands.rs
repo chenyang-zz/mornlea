@@ -1,22 +1,13 @@
-use domain::items::{
-    ITEM_ARROW, ITEM_BED, ITEM_BONE, ITEM_BONE_MEAL, ITEM_BOW, ITEM_BREAD, ITEM_BRICK, ITEM_CARROT,
-    ITEM_CHEST, ITEM_CLAY, ITEM_COAL, ITEM_COBBLESTONE, ITEM_COOKED_BEEF, ITEM_DIRT, ITEM_DOOR,
-    ITEM_EMPTY_BUCKET, ITEM_FEATHER, ITEM_FLINT, ITEM_FURNACE, ITEM_GLASS, ITEM_GRASS, ITEM_GRAVEL,
-    ITEM_IRON_BLOCK, ITEM_IRON_BOOTS, ITEM_IRON_CHESTPLATE, ITEM_IRON_HELMET, ITEM_IRON_HOE,
-    ITEM_IRON_INGOT, ITEM_IRON_LEGGINGS, ITEM_IRON_PICKAXE, ITEM_IRON_SHOVEL, ITEM_IRON_SWORD,
-    ITEM_LEAVES, ITEM_LIGHT_BLOCK, ITEM_MOSSY_COBBLESTONE, ITEM_OAK_LOG, ITEM_OAK_PLANKS,
-    ITEM_POISONOUS_POTATO, ITEM_POTATO, ITEM_RAW_BEEF, ITEM_RAW_IRON, ITEM_ROOF_TILE,
-    ITEM_ROTTEN_FLESH, ITEM_SAND, ITEM_SAPLING, ITEM_SHEARS, ITEM_SMOOTH_STONE, ITEM_SNOW_BLOCK,
-    ITEM_STICK, ITEM_STONE, ITEM_STONE_BRICK, ITEM_STONE_HOE, ITEM_STONE_PICKAXE,
-    ITEM_STONE_SHOVEL, ITEM_STONE_SWORD, ITEM_TORCH, ITEM_WATER_BUCKET, ITEM_WHEAT,
-    ITEM_WHEAT_SEEDS, ITEM_WHITE_WOOL, ITEM_WOODEN_SWORD, ITEM_WORKBENCH,
-};
+use domain::items::ITEM_BED;
 use domain::{
     CompanionId, CompanionName, CompanionSpeaker, Dimension, FiniteVec3, SpeechText, Weather,
 };
 use storage::ItemStack;
 
 use crate::rules::player_survival::SurvivalDifficulty;
+
+mod items;
+use items::ITEM_NAMES;
 
 pub(crate) const DAY_TICKS: u64 = 24_000;
 pub(crate) const WEATHER_COMMAND_DURATION_TICKS: u32 = 6_000;
@@ -280,6 +271,9 @@ fn resolve_item(raw: &str) -> Option<u16> {
         .or_else(|| raw.strip_prefix("minecraft:"))
         .unwrap_or(raw)
         .to_ascii_lowercase();
+    if normalized == "white_bed" {
+        return Some(ITEM_BED);
+    }
     ITEM_NAMES
         .iter()
         .find(|(_, name)| *name == normalized)
@@ -307,71 +301,6 @@ fn bounded_speech(mut text: String) -> SpeechText {
         SpeechText::try_from_canonical("Command executed.".to_owned()).expect("valid fallback")
     })
 }
-
-const ITEM_NAMES: &[(u16, &str)] = &[
-    (ITEM_STONE, "stone"),
-    (ITEM_DIRT, "dirt"),
-    (ITEM_GRASS, "grass"),
-    (ITEM_STONE_BRICK, "stone_brick"),
-    (ITEM_COAL, "coal"),
-    (ITEM_RAW_IRON, "raw_iron"),
-    (ITEM_IRON_INGOT, "iron_ingot"),
-    (ITEM_FURNACE, "furnace"),
-    (ITEM_IRON_BLOCK, "iron_block"),
-    (ITEM_STONE_PICKAXE, "stone_pickaxe"),
-    (ITEM_IRON_PICKAXE, "iron_pickaxe"),
-    (ITEM_CHEST, "chest"),
-    (ITEM_LIGHT_BLOCK, "light_block"),
-    (ITEM_COBBLESTONE, "cobblestone"),
-    (ITEM_SMOOTH_STONE, "smooth_stone"),
-    (ITEM_SAND, "sand"),
-    (ITEM_GRAVEL, "gravel"),
-    (ITEM_OAK_LOG, "oak_log"),
-    (ITEM_OAK_PLANKS, "oak_planks"),
-    (ITEM_LEAVES, "leaves"),
-    (ITEM_GLASS, "glass"),
-    (ITEM_BRICK, "brick"),
-    (ITEM_WHITE_WOOL, "white_wool"),
-    (ITEM_ROOF_TILE, "roof_tile"),
-    (ITEM_CLAY, "clay"),
-    (ITEM_SNOW_BLOCK, "snow_block"),
-    (ITEM_MOSSY_COBBLESTONE, "mossy_cobblestone"),
-    (ITEM_STONE_HOE, "stone_hoe"),
-    (ITEM_IRON_HOE, "iron_hoe"),
-    (ITEM_WHEAT_SEEDS, "wheat_seeds"),
-    (ITEM_WHEAT, "wheat"),
-    (ITEM_BREAD, "bread"),
-    (ITEM_STICK, "stick"),
-    (ITEM_WORKBENCH, "workbench"),
-    (ITEM_BONE_MEAL, "bone_meal"),
-    (ITEM_POTATO, "potato"),
-    (ITEM_CARROT, "carrot"),
-    (ITEM_POISONOUS_POTATO, "poisonous_potato"),
-    (ITEM_DOOR, "door"),
-    (ITEM_TORCH, "torch"),
-    (ITEM_ROTTEN_FLESH, "rotten_flesh"),
-    (ITEM_BED, "bed"),
-    (ITEM_WOODEN_SWORD, "wooden_sword"),
-    (ITEM_STONE_SWORD, "stone_sword"),
-    (ITEM_IRON_SWORD, "iron_sword"),
-    (ITEM_RAW_BEEF, "raw_beef"),
-    (ITEM_COOKED_BEEF, "cooked_beef"),
-    (ITEM_EMPTY_BUCKET, "empty_bucket"),
-    (ITEM_WATER_BUCKET, "water_bucket"),
-    (ITEM_SAPLING, "sapling"),
-    (ITEM_IRON_HELMET, "iron_helmet"),
-    (ITEM_IRON_CHESTPLATE, "iron_chestplate"),
-    (ITEM_IRON_LEGGINGS, "iron_leggings"),
-    (ITEM_IRON_BOOTS, "iron_boots"),
-    (ITEM_BOW, "bow"),
-    (ITEM_ARROW, "arrow"),
-    (ITEM_BONE, "bone"),
-    (ITEM_STONE_SHOVEL, "stone_shovel"),
-    (ITEM_IRON_SHOVEL, "iron_shovel"),
-    (ITEM_SHEARS, "shears"),
-    (ITEM_FLINT, "flint"),
-    (ITEM_FEATHER, "feather"),
-];
 
 #[cfg(test)]
 mod tests;

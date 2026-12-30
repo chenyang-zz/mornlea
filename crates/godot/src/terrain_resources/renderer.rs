@@ -65,11 +65,10 @@ impl TerrainRenderer {
             self.free_section(&entry);
         }
         self.surfaces = 0;
-        self.backend.clear_far_tiles();
     }
 
-    pub(crate) fn uses_software_terrain(&self) -> bool {
-        self.backend.uses_software_terrain()
+    pub(crate) fn is_software(&self) -> bool {
+        self.backend.is_software()
     }
 
     #[cfg(test)]
@@ -77,15 +76,20 @@ impl TerrainRenderer {
         self.backend.set_daylight(daylight);
     }
 
-    pub(crate) fn set_atmosphere(&self, atmosphere: TerrainAtmosphere) {
+    pub(crate) fn set_atmosphere(&self, atmosphere: SkyAtmosphere) {
         self.backend.set_atmosphere(atmosphere);
     }
 
-    pub(crate) fn upsert_far_tile(&self, key: FarTileId, tile: SoftwareFarTile) {
-        self.backend.upsert_far_tile(key, tile);
+    #[cfg(test)]
+    pub(crate) fn set_sky_light_floor(&self, sky_light_floor: f32) {
+        self.backend.set_sky_light_floor(sky_light_floor);
     }
 
-    pub(crate) fn remove_far_tile(&self, key: FarTileId) {
+    pub(crate) fn upsert_far_tile(&self, key: FarTileKey, origin: [f32; 3], quads: &[FarQuad]) {
+        self.backend.upsert_far_tile(key, origin, quads);
+    }
+
+    pub(crate) fn remove_far_tile(&self, key: FarTileKey) {
         self.backend.remove_far_tile(key);
     }
 

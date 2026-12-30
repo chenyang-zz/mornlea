@@ -124,13 +124,11 @@ impl<'a> AuthorityRayReader<'a> {
 
     pub fn block_shape(
         &mut self,
-        pos: BlockPos,
+        _pos: BlockPos,
         block: u16,
         mode: engine::native::contracts::raycast::RayBlockMode,
     ) -> engine::native::contracts::raycast::RayShape {
-        world::block_ray_shape(block, mode, || {
-            self.block(BlockPos::new(pos.x(), pos.y().saturating_sub(1), pos.z()))
-        })
+        world::block_ray_shape(block, mode)
     }
 
     pub fn fluid_shape(
@@ -154,6 +152,7 @@ mod tests {
     use crate::core::generation::ChunkGenerator;
     use crate::core::interaction::target_block;
     use crate::core::world::ReadyChunk;
+    use domain::blocks::{BlockState, DoorHalf, DoorHinge, HorizontalFacing};
     use domain::mining::{DOOR_LOWER_FIRST, DOOR_UPPER};
 
     fn test_authority() -> AuthorityState {
@@ -168,7 +167,12 @@ mod tests {
     fn ray_reader_matches_view_across_chunks_overlays_sparse_doors_and_bounds() {
         let mut authority = test_authority();
         let mut ctx = TickContext::harness_full(&mut authority);
-        let mut generator = ChunkGenerator::try_new(12345, true).unwrap();
+        let mut generator = ChunkGenerator::try_new(
+            domain::WorldGenSettings::with_defaults(12345),
+            domain::ChunkPos::new(0, 0),
+            true,
+        )
+        .unwrap();
         for cx in 0..=1 {
             let key = ChunkKey {
                 dimension: Dimension::OVERWORLD,
@@ -181,6 +185,13 @@ mod tests {
         let open_high = BlockPos::new(15, 101, 3);
         let closed_low = BlockPos::new(16, 100, 3);
         let closed_high = BlockPos::new(16, 101, 3);
+        let open_upper = BlockState::door(
+            HorizontalFacing::South,
+            DoorHalf::Upper,
+            DoorHinge::Left,
+            true,
+        )
+        .id();
         let writes = vec![
             BlockWrite::try_new(
                 ctx.read()
@@ -193,7 +204,7 @@ mod tests {
                 ctx.read()
                     .observation(Dimension::OVERWORLD, open_high)
                     .unwrap(),
-                DOOR_UPPER,
+                open_upper,
             )
             .unwrap(),
             BlockWrite::try_new(
@@ -272,7 +283,7 @@ mod tests {
         assert_eq!(
             reader.block_shape(
                 open_high,
-                DOOR_UPPER,
+                open_upper,
                 engine::native::contracts::raycast::RayBlockMode::Outline
             ),
             reader.block_shape(
@@ -308,7 +319,12 @@ mod tests {
     fn ray_reader_records_identical_observation_trace_and_overflow() {
         let mut authority = test_authority();
         let mut ctx = TickContext::harness_full(&mut authority);
-        let mut generator = ChunkGenerator::try_new(12345, true).unwrap();
+        let mut generator = ChunkGenerator::try_new(
+            domain::WorldGenSettings::with_defaults(12345),
+            domain::ChunkPos::new(0, 0),
+            true,
+        )
+        .unwrap();
         let key = ChunkKey {
             dimension: Dimension::OVERWORLD,
             pos: ChunkPos::new(0, 0),

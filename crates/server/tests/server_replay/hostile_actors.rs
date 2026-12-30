@@ -312,7 +312,7 @@ fn assert_fluid_entry(position: [f32; 3], water: Option<[i32; 3]>, immersed: boo
                 && pos[1]
                     .checked_add(1)
                     .is_some_and(|y| self.water == Some([pos[0], y, pos[2]]));
-            Ok(Some(world::fluid_cell_info(block, above_is_water)))
+            Ok(Some(world::water_cell_info(block, above_is_water)))
         }
         fn is_thick_snow(&mut self, _pos: [i32; 3]) -> Result<bool, Self::Error> {
             Ok(false)
@@ -1048,6 +1048,7 @@ fn ready_air_chunk() -> storage::Chunk {
             };
             24
         ],
+        biomes: storage::uniform_biome_sections(0),
         drops: vec![Default::default(); 32],
         furnaces: vec![Default::default(); 32],
         chests: vec![Default::default(); 16],
@@ -1729,6 +1730,7 @@ fn lethal_daylight_burn_reaches_real_death_settlement_once() {
                             };
                             24
                         ],
+                        biomes: storage::uniform_biome_sections(0),
                         drops: vec![Default::default(); 32],
                         furnaces: vec![Default::default(); 32],
                         chests: vec![Default::default(); 16],

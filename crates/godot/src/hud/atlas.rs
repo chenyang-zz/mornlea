@@ -8,6 +8,7 @@ use godot::prelude::*;
 
 mod font;
 mod meters;
+mod survival;
 
 pub(super) use font::{DIGIT_HEIGHT, DIGIT_WIDTH, LETTER_HEIGHT, letter};
 pub(super) use meters::{
@@ -18,12 +19,13 @@ pub(super) const DIGITS: usize = AIR + 3;
 const TILES: usize = meters::END;
 const TILE_BYTES: usize = 16 * 16 * 4;
 
-enum Icon {
+#[derive(Clone, Copy)]
+pub(super) enum Icon {
     Flat(usize),
     Block(usize, usize),
 }
 
-const ITEMS: [(&str, Icon); ITEM_ID_MAX as usize] = {
+const BASE_ITEMS: [(&str, Icon); 132] = {
     use Icon::*;
     [
         ("", Flat(0)),
@@ -100,8 +102,103 @@ const ITEMS: [(&str, Icon); ITEM_ID_MAX as usize] = {
         ("Broken Shears", Flat(178)),
         ("Flint", Flat(179)),
         ("Feather", Flat(180)),
+        ("Deepslate", Block(182, 183)),
+        ("Cobbled Deepslate", Block(184, 184)),
+        ("Raw Copper", Flat(197)),
+        ("Copper Ingot", Flat(198)),
+        ("Raw Gold", Flat(199)),
+        ("Gold Ingot", Flat(200)),
+        ("Redstone", Flat(201)),
+        ("Lapis Lazuli", Flat(202)),
+        ("Diamond", Flat(203)),
+        ("Birch Log", Block(205, 204)),
+        ("Spruce Log", Block(207, 206)),
+        ("Jungle Log", Block(209, 208)),
+        ("Acacia Log", Block(211, 210)),
+        ("Birch Planks", Block(212, 212)),
+        ("Spruce Planks", Block(213, 213)),
+        ("Jungle Planks", Block(214, 214)),
+        ("Acacia Planks", Block(215, 215)),
+        ("Birch Leaves", Block(222, 222)),
+        ("Spruce Leaves", Block(223, 223)),
+        ("Jungle Leaves", Block(224, 224)),
+        ("Acacia Leaves", Block(225, 225)),
+        ("Birch Sapling", Flat(226)),
+        ("Spruce Sapling", Flat(227)),
+        ("Jungle Sapling", Flat(228)),
+        ("Acacia Sapling", Flat(229)),
+        ("Dandelion", Flat(230)),
+        ("Poppy", Flat(231)),
+        ("Blue Orchid", Flat(232)),
+        ("Allium", Flat(233)),
+        ("Azure Bluet", Flat(234)),
+        ("Oxeye Daisy", Flat(235)),
+        ("Cornflower", Flat(236)),
+        ("Lily of the Valley", Flat(237)),
+        ("Fern", Flat(238)),
+        ("Sugar Cane", Flat(243)),
+        ("Cactus", Block(216, 217)),
+        ("Brown Mushroom", Flat(244)),
+        ("Red Mushroom", Flat(245)),
+        ("Pumpkin", Block(218, 219)),
+        ("Melon", Block(220, 221)),
+        ("Melon Slice", Flat(246)),
+        ("Oak Stairs", Block(20, 20)),
+        ("Cobblestone Stairs", Block(14, 14)),
+        ("Oak Slab", Block(20, 20)),
+        ("Cobblestone Slab", Block(14, 14)),
+        ("Oak Fence", Block(20, 20)),
+        ("Oak Fence Gate", Block(20, 20)),
+        ("Oak Trapdoor", Flat(247)),
+        ("Ladder", Flat(248)),
+        ("Cobblestone Wall", Block(14, 14)),
+        ("Glass Pane", Flat(13)),
+        ("Iron Bars", Flat(249)),
+        ("White Carpet", Block(22, 22)),
+        ("Lava Bucket", Flat(256)),
+        ("Obsidian", Block(250, 250)),
+        ("Basalt", Block(252, 251)),
+        ("Soul Soil", Block(253, 253)),
+        ("Blue Ice", Block(254, 254)),
     ]
 };
+
+const GRAVITY_ITEMS: [(&str, Icon); 5] = {
+    use Icon::*;
+    [
+        ("Red Sand", Block(445, 445)),
+        ("White Concrete Powder", Block(446, 446)),
+        ("White Concrete", Block(447, 447)),
+        ("Dragon Egg", Block(448, 448)),
+        ("Pointed Dripstone", Flat(450)),
+    ]
+};
+
+const fn concat_items() -> [(&'static str, Icon); ITEM_ID_MAX as usize] {
+    assert!(
+        BASE_ITEMS.len() + survival::SURVIVAL_ITEMS.len() + GRAVITY_ITEMS.len()
+            == ITEM_ID_MAX as usize
+    );
+    let mut out = [("", Icon::Flat(0)); ITEM_ID_MAX as usize];
+    let mut i = 0;
+    while i < BASE_ITEMS.len() {
+        out[i] = BASE_ITEMS[i];
+        i += 1;
+    }
+    let mut j = 0;
+    while j < survival::SURVIVAL_ITEMS.len() {
+        out[BASE_ITEMS.len() + j] = survival::SURVIVAL_ITEMS[j];
+        j += 1;
+    }
+    let mut k = 0;
+    while k < GRAVITY_ITEMS.len() {
+        out[BASE_ITEMS.len() + survival::SURVIVAL_ITEMS.len() + k] = GRAVITY_ITEMS[k];
+        k += 1;
+    }
+    out
+}
+
+const ITEMS: [(&str, Icon); ITEM_ID_MAX as usize] = concat_items();
 
 pub(crate) fn item_name(id: u16) -> &'static str {
     ITEMS.get(id as usize).map_or("", |(name, _)| *name)

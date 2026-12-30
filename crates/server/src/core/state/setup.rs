@@ -16,6 +16,7 @@ impl<'a> TickContext<'a> {
         context.inventories = residents.inventories;
         context.mining = residents.mining;
         context.projectiles = residents.projectiles;
+        context.falling_blocks = residents.falling_blocks;
         context.environment = residents.environment;
         context.sleeping = residents.sleeping;
         context.blocks = residents.blocks;
@@ -25,6 +26,7 @@ impl<'a> TickContext<'a> {
         context.container_chunks = residents.container_chunks;
         context.dirty_chunks = residents.dirty_chunks;
         context.support_queue = residents.support_queue;
+        context.composter_ready = residents.composter_ready;
         if let Some(record) = residents.sleep_record {
             context.sleep_record = record;
         }
@@ -95,6 +97,7 @@ impl<'a> TickContext<'a> {
             blocks: ChunkBlockObservations::new(),
             changed: BTreeMap::new(),
             support_queue: SupportQueue::default(),
+            composter_ready: BTreeMap::new(),
             ready: BTreeMap::new(),
             containers: BTreeMap::new(),
             container_chunks: BTreeMap::new(),
@@ -117,6 +120,7 @@ impl<'a> TickContext<'a> {
             events: Vec::new(),
             command_rejections: None,
             projectiles: Vec::new(),
+            falling_blocks: Vec::new(),
             damage_intents: Vec::new(),
             deferred: DeferredCommands::default(),
             passive_snow_owned: [None; PASSIVE_SNOW_OWNED_SLOTS],

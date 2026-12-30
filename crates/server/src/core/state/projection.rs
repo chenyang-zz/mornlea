@@ -7,7 +7,7 @@ impl<'a> TickContext<'a> {
     }
 
     pub(crate) fn has_pending_support_work(&self) -> bool {
-        !self.changed.is_empty() || !self.support_queue.is_empty()
+        !self.changed.is_empty() || self.support_queue.has_ready_work()
     }
 
     pub(crate) fn take_support_queue(&mut self) -> SupportQueue {
@@ -16,6 +16,18 @@ impl<'a> TickContext<'a> {
 
     pub(crate) fn restore_support_queue(&mut self, queue: SupportQueue) {
         self.support_queue = queue;
+    }
+
+    pub(crate) fn take_composter_ready(&mut self) -> BTreeMap<(Dimension, BlockPos), u64> {
+        std::mem::take(&mut self.composter_ready)
+    }
+
+    pub(crate) fn restore_composter_ready(&mut self, ready: BTreeMap<(Dimension, BlockPos), u64>) {
+        self.composter_ready = ready;
+    }
+
+    pub(crate) fn composter_ready_mut(&mut self) -> &mut BTreeMap<(Dimension, BlockPos), u64> {
+        &mut self.composter_ready
     }
 
     pub(crate) fn changed_block_coords(&self) -> impl Iterator<Item = (Dimension, BlockPos)> + '_ {

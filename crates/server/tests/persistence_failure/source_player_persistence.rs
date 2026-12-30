@@ -447,7 +447,7 @@ mod physical {
         DiskOptions {
             region_handle_cap: 1,
             create: Metadata {
-                seed: 42,
+                generation: domain::WorldGenSettings::with_defaults(42),
                 spawn_dimension: i32::from(dimension.get()),
                 spawn_anchor: MetadataChunkPos {
                     x: anchor.x(),
@@ -513,6 +513,7 @@ mod physical {
                 };
                 24
             ],
+            biomes: storage::uniform_biome_sections(0),
             drops: vec![Default::default(); 32],
             furnaces: vec![Default::default(); 32],
             chests: vec![Default::default(); 16],
@@ -633,7 +634,13 @@ mod physical {
                 Self {
                     wanted: BTreeSet::new(),
                     chunks: ChunkDriver::new(),
-                    generation: GenerationPool::try_new(42, false, 1).unwrap(),
+                    generation: GenerationPool::try_new(
+                        domain::WorldGenSettings::with_defaults(42),
+                        domain::ChunkPos::new(0, 0),
+                        false,
+                        1,
+                    )
+                    .unwrap(),
                     store,
                     root,
                     loads,
@@ -1108,6 +1115,7 @@ mod physical {
                 };
                 24
             ],
+            biomes: storage::uniform_biome_sections(0),
             drops: vec![Default::default(); 32],
             furnaces: vec![Default::default(); 32],
             chests: vec![Default::default(); 16],

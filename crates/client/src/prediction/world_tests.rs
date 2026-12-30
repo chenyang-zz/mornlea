@@ -34,6 +34,7 @@ fn world(dimension: Dimension, blocks: impl Fn(BlockPos) -> u16) -> WorldConfirm
                         chunk: ChunkPos::new(cx, cz),
                         revision: 1,
                         sections,
+                        biomes: domain::uniform_biome_column(domain::BiomeId::PLAINS),
                     })
                     .unwrap(),
                     &ClientLimits::try_new().unwrap(),
@@ -157,10 +158,19 @@ fn mine(
 
 #[test]
 fn mining_ray_sees_through_the_upper_half_of_an_open_door() {
+    use domain::blocks::{BlockState, DoorHalf, DoorHinge, HorizontalFacing};
+
     let dimension = Dimension::OVERWORLD;
+    let upper_open = BlockState::door(
+        HorizontalFacing::West,
+        DoorHalf::Upper,
+        DoorHinge::Left,
+        true,
+    )
+    .id();
     let world = world(dimension, |p| match (p.x(), p.y(), p.z()) {
         (3, 1, 0) => 65,
-        (3, 2, 0) => 70,
+        (3, 2, 0) => upper_open,
         (5, 2, 0) => 3,
         (_, 0, _) => 1,
         _ => 0,
@@ -392,14 +402,16 @@ fn projection_keeps_the_actual_authority_dimension() {
 
 #[test]
 fn world_ray_targets_interaction_cells_without_collision_boxes() {
-    const WHEAT_STAGE_0: u16 = 37;
-    const WHEAT_STAGE_7: u16 = 44;
-    const DOOR_UPPER: u16 = 70;
-    const TORCH: u16 = 84;
-    const WALL_TORCH: u16 = 89;
+    use domain::blocks::{SAPLING, SHORT_GRASS, TORCH_STANDING, WHEAT_FIRST, WHEAT_MATURE};
     const WHEAT_STAGE_0_AIM_Y: f32 = 2.06;
     const MID_CELL_AIM_Y: f32 = 2.5;
-    for id in [WHEAT_STAGE_0, WHEAT_STAGE_7, DOOR_UPPER, TORCH, WALL_TORCH] {
+    for id in [
+        WHEAT_FIRST,
+        WHEAT_MATURE,
+        TORCH_STANDING,
+        SHORT_GRASS,
+        SAPLING,
+    ] {
         let world = world(Dimension::OVERWORLD, |p| {
             if p == BlockPos::new(6, 2, 5) { id } else { 0 }
         });
@@ -426,7 +438,7 @@ fn world_ray_targets_interaction_cells_without_collision_boxes() {
             [0.0; 3],
             true,
         );
-        let expected = if id == WHEAT_STAGE_0 {
+        let expected = if id == WHEAT_FIRST {
             None
         } else {
             Some(BlockPos::new(6, 2, 5))
@@ -1094,15 +1106,33 @@ fn bow_draw_slowdown_applies_in_prediction_and_journal_replay() {
 }
 
 #[test]
-fn door_upper_blocks_movement_only_above_lower_door() {
-    for (lower_id, expect_blocked) in [(64, true), (2, false)] {
+fn door_upper_collision_follows_its_own_block_state() {
+    use domain::blocks::{BlockState, DOOR_UPPER, DoorHalf, DoorHinge, HorizontalFacing};
+
+    let west_closed_upper = BlockState::door(
+        HorizontalFacing::West,
+        DoorHalf::Upper,
+        DoorHinge::Left,
+        false,
+    )
+    .id();
+    let west_open_upper = BlockState::door(
+        HorizontalFacing::West,
+        DoorHalf::Upper,
+        DoorHinge::Left,
+        true,
+    )
+    .id();
+    for (upper_id, expect_blocked) in [
+        (west_closed_upper, true),
+        (west_open_upper, false),
+        (DOOR_UPPER, false),
+    ] {
         let world = world(Dimension::OVERWORLD, |pos| {
-            if pos.y() == -1 || pos == BlockPos::new(0, 0, 0) {
+            if pos.y() == -1 || pos == BlockPos::new(0, 0, 0) || pos == BlockPos::new(1, 0, 0) {
                 2
-            } else if pos == BlockPos::new(1, 0, 0) {
-                lower_id
             } else if pos == BlockPos::new(1, 1, 0) {
-                70
+                upper_id
             } else {
                 0
             }
@@ -1131,13 +1161,199 @@ fn door_upper_blocks_movement_only_above_lower_door() {
         if expect_blocked {
             assert!(
                 projected[0] < 0.71,
-                "lower {lower_id} should block upper door panel, got {projected:?}"
+                "upper {upper_id} should block movement along +X, got {projected:?}"
             );
         } else {
             assert!(
                 projected[0] > 0.75,
-                "orphaned upper door should not block movement, got {projected:?}"
+                "upper {upper_id} should not block movement at z=0.5, got {projected:?}"
             );
         }
+    }
+}
+
+#[test]
+fn crosshair_query_detects_lava_and_water_sources_while_lava_stays_dry_for_water_physics() {
+    use domain::blocks::{LAVA_FALLING, LAVA_SOURCE, WATER_SOURCE};
+
+    let target_pos = BlockPos::new(2, 1, 0);
+    let look = LookAngles::try_new(-std::f32::consts::FRAC_PI_2, 0.0).unwrap();
+    let eye = [0.5, 1.5, 0.5];
+
+    for (block, expected_source) in [
+        (WATER_SOURCE, Some(target_pos)),
+        (LAVA_SOURCE, Some(target_pos)),
+        (LAVA_FALLING, None),
+    ] {
+        let confirmed = world(Dimension::OVERWORLD, |p| {
+            if p == target_pos { block } else { 0 }
+        });
+        let hit = query_crosshair_target(&confirmed, Dimension::OVERWORLD, eye, look);
+        assert_eq!(hit.fluid_source, expected_source, "block {block}");
+        assert_eq!(hit.block, None, "fluid block {block} has empty outline");
+    }
+
+    let lava_world = world(Dimension::OVERWORLD, |p| {
+        if p.x() == 1 && p.y() == 0 {
+            LAVA_SOURCE
+        } else {
+            0
+        }
+    });
+    let mut replay = owner(
+        &authority(1, 0, Dimension::OVERWORLD, [0.9, 0.0, 0.5], [0.0; 3], false),
+        &lava_world,
+    );
+    replay.admit_through(1).unwrap();
+    let witness = replay
+        .predict_world(1, control(), &lava_world, Dimension::OVERWORLD)
+        .unwrap();
+    assert!(
+        (witness.velocity()[1] - (-0.0784)).abs() < 1e-5,
+        "lava must not trigger water swimming gravity"
+    );
+}
+
+#[test]
+fn crosshair_target_reports_fluid_source_only_for_waterlogged_blocks() {
+    use domain::blocks::{
+        BlockId, BlockState, ChestType, Connect4, HorizontalFacing, SlabType, StairShape,
+        VerticalHalf,
+    };
+
+    let dimension = Dimension::OVERWORLD;
+    let target_pos = BlockPos::new(5, 2, 0);
+    let eye = [3.5, 2.25, 0.5];
+    let look = LookAngles::try_new(-std::f32::consts::FRAC_PI_2, 0.0).unwrap();
+
+    let waterloggable = [
+        (
+            "oak_stairs",
+            BlockState::stairs(
+                BlockId::OakStairs,
+                HorizontalFacing::West,
+                VerticalHalf::Bottom,
+                StairShape::Straight,
+            )
+            .unwrap(),
+        ),
+        (
+            "oak_slab",
+            BlockState::slab(BlockId::OakSlab, SlabType::Bottom).unwrap(),
+        ),
+        (
+            "oak_fence",
+            BlockState::fence(Connect4::from_dirs(false, false, false, false)),
+        ),
+        (
+            "chest",
+            BlockState::chest(HorizontalFacing::West, ChestType::Single),
+        ),
+    ];
+
+    for (label, dry_state) in waterloggable {
+        let wl_id = dry_state.with_waterlogged(true).unwrap().id();
+        let wl_world = world(dimension, |p| if p == target_pos { wl_id } else { 0 });
+        let wl_hit = query_crosshair_target(&wl_world, dimension, eye, look);
+        assert_eq!(
+            wl_hit.block.map(|b| (b.pos, b.block_id)),
+            Some((target_pos, wl_id)),
+            "{label} waterlogged block hit"
+        );
+        assert_eq!(
+            wl_hit.fluid_source,
+            Some(target_pos),
+            "{label} waterlogged fluid_source"
+        );
+
+        let dry_world = world(
+            dimension,
+            |p| {
+                if p == target_pos { dry_state.id() } else { 0 }
+            },
+        );
+        let dry_hit = query_crosshair_target(&dry_world, dimension, eye, look);
+        assert_eq!(
+            dry_hit.block.map(|b| (b.pos, b.block_id)),
+            Some((target_pos, dry_state.id())),
+            "{label} dry block hit"
+        );
+        assert_eq!(dry_hit.fluid_source, None, "{label} dry fluid_source");
+    }
+
+    let double_slab = BlockState::slab(BlockId::OakSlab, SlabType::Double)
+        .unwrap()
+        .id();
+    let double_world = world(dimension, |p| if p == target_pos { double_slab } else { 0 });
+    let double_hit = query_crosshair_target(&double_world, dimension, eye, look);
+    assert_eq!(
+        double_hit.block.map(|b| (b.pos, b.block_id)),
+        Some((target_pos, double_slab))
+    );
+    assert_eq!(double_hit.fluid_source, None);
+}
+
+#[test]
+fn movement_world_detects_fluid_and_immersion_in_waterlogged_only_section() {
+    use super::world::BorrowedEnvironment;
+    use domain::blocks::{BlockId, BlockState, SlabType};
+
+    let dimension = Dimension::OVERWORLD;
+    let dry_slab = BlockState::slab(BlockId::OakSlab, SlabType::Bottom)
+        .unwrap()
+        .id();
+    let wl_slab = BlockState::slab(BlockId::OakSlab, SlabType::Bottom)
+        .unwrap()
+        .with_waterlogged(true)
+        .unwrap()
+        .id();
+    let pos = BlockPos::new(1, 0, 0);
+
+    let wl_world = world(dimension, |p| if p == pos { wl_slab } else { 0 });
+    let dry_world = world(dimension, |p| if p == pos { dry_slab } else { 0 });
+
+    assert!(
+        wl_world
+            .block_cursor(dimension)
+            .section_has_fluid([0, 0], 0)
+    );
+    assert!(
+        !wl_world
+            .block_cursor(dimension)
+            .section_has_fluid([0, 0], 1)
+    );
+    assert!(
+        !dry_world
+            .block_cursor(dimension)
+            .section_has_fluid([0, 0], 0)
+    );
+    assert!(
+        BorrowedEnvironment::new(&wl_world, dimension)
+            .body_in_fluid([1.5, 0.5, 0.5], PlayerPose::Standing)
+            .unwrap()
+    );
+    assert!(
+        !BorrowedEnvironment::new(&dry_world, dimension)
+            .body_in_fluid([1.5, 0.5, 0.5], PlayerPose::Standing)
+            .unwrap()
+    );
+
+    for (test_world, expected_vy, label) in [
+        (&dry_world, -0.0784_f32, "dry slab"),
+        (&wl_world, -0.005_f32, "waterlogged slab"),
+    ] {
+        let mut replay = owner(
+            &authority(1, 0, dimension, [1.5, 0.65, 0.5], [0.0; 3], false),
+            test_world,
+        );
+        replay.admit_through(1).unwrap();
+        let witness = replay
+            .predict_world(1, control(), test_world, dimension)
+            .unwrap();
+        assert!(
+            (witness.velocity()[1] - expected_vy).abs() < 1e-5,
+            "{label}: expected vy {expected_vy}, got {}",
+            witness.velocity()[1]
+        );
     }
 }

@@ -210,6 +210,7 @@ fn load(provider: &mut MirrorProvider, dimension: Dimension, block: u16) {
                 sections: Box::new(std::array::from_fn(|_| {
                     PalettedSection::single(block).unwrap()
                 })),
+                biomes: domain::uniform_biome_column(domain::BiomeId::PLAINS),
             })
             .unwrap(),
         ),
@@ -320,7 +321,12 @@ fn absent_stale_future_and_unknown_targets_clear() {
 
 #[test]
 fn non_interaction_blocks_clear() {
-    for block in [0, 1, 27, 28, 29, 30, 31, 32, 33, 34] {
+    use domain::blocks::{LAVA_FALLING, LAVA_LEVEL_7, LAVA_SOURCE};
+
+    for block in [0, 1, 27, 28, 29, 30, 31, 32, 33, 34, LAVA_SOURCE]
+        .into_iter()
+        .chain(LAVA_FALLING..=LAVA_LEVEL_7)
+    {
         let mut provider = admitted_mirror(EPOCH);
         load(&mut provider, Dimension::OVERWORLD, block);
         let revision = provider.mirror().revision().get() + 1;
@@ -459,7 +465,7 @@ fn registered_label_boundary_pins() {
     );
 
     assert_eq!(
-        registered_label_text(90),
+        registered_label_text(domain::blocks::BLOCK_ID_MAX),
         Ok(None),
         "the first unregistered id has no label and none is invented"
     );
@@ -485,7 +491,9 @@ fn registered_label_boundary_pins() {
 
 #[test]
 fn registered_non_collision_targets_keep_their_labels() {
-    for block in [37, 70, 84, 89] {
+    use domain::blocks::{BASALT, BLUE_ICE, FIRE, OBSIDIAN, SOUL_SOIL};
+
+    for block in [37, 70, 84, 89, OBSIDIAN, BASALT, SOUL_SOIL, BLUE_ICE, FIRE] {
         let mut provider = admitted_mirror(EPOCH);
         load(&mut provider, Dimension::OVERWORLD, block);
         let revision = provider.mirror().revision().get() + 1;

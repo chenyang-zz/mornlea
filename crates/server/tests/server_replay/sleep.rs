@@ -94,12 +94,22 @@ fn uuid(tag: u8) -> [u8; 16] {
 }
 
 fn player_actor(session: SessionKey, position: [f32; 3], yaw: f32, pitch: f32) -> ActorRecord {
+    player_actor_in(session, Dimension::OVERWORLD, position, yaw, pitch)
+}
+
+fn player_actor_in(
+    session: SessionKey,
+    dimension: Dimension,
+    position: [f32; 3],
+    yaw: f32,
+    pitch: f32,
+) -> ActorRecord {
     let save = PlayerSave {
         player_id: storage::PlayerId::from_bytes(uuid(1)),
         revision: 1,
         display_name: "Tester".to_owned(),
         current: PlayerLocation {
-            dimension: 0,
+            dimension: i32::from(dimension.get()),
             position,
         },
         yaw,
@@ -118,7 +128,7 @@ fn player_actor(session: SessionKey, position: [f32; 3], yaw: f32, pitch: f32) -
     ActorRecord::try_new(
         server::contracts::ActorKey::Player(session),
         ActorLifecycle::Active,
-        Dimension::OVERWORLD,
+        dimension,
         MotionState::new(MotionStateParts {
             position: FiniteVec3::try_new(position).expect("position"),
             velocity: FiniteVec3::try_new([0.0; 3]).expect("velocity"),
@@ -202,27 +212,41 @@ fn stage_controls(context: &mut TickContext<'_>, request: StageControlsRequest) 
         .expect("runtime");
 }
 
-fn overworld_key(pos: BlockPos) -> ChunkKey {
-    ChunkKey {
-        dimension: Dimension::OVERWORLD,
-        pos: ChunkPos::new(pos.x() >> 4, pos.z() >> 4),
-    }
+fn observation(pos: BlockPos, block: u16) -> BlockObservation {
+    observation_in(Dimension::OVERWORLD, pos, block)
 }
 
-fn observation(pos: BlockPos, block: u16) -> BlockObservation {
-    BlockObservation::try_new(overworld_key(pos), 1, 1, pos, block).expect("block observation")
+fn observation_in(dimension: Dimension, pos: BlockPos, block: u16) -> BlockObservation {
+    let key = ChunkKey {
+        dimension,
+        pos: ChunkPos::new(pos.x() >> 4, pos.z() >> 4),
+    };
+    BlockObservation::try_new(key, 1, 1, pos, block).expect("block observation")
 }
 
 fn stage_corridor(context: &mut TickContext<'_>, x: i32, cells: &[(i32, i32, i32, u16)]) {
+    stage_corridor_in(context, Dimension::OVERWORLD, x, cells);
+}
+
+fn stage_corridor_in(
+    context: &mut TickContext<'_>,
+    dimension: Dimension,
+    x: i32,
+    cells: &[(i32, i32, i32, u16)],
+) {
     for column in x - 1..=x + 1 {
         for y in 1..=3 {
             for z in 4..=10 {
-                context.preload_block(observation(BlockPos::new(column, y, z), AIR));
+                context.preload_block(observation_in(dimension, BlockPos::new(column, y, z), AIR));
             }
         }
     }
     for (cx, cy, cz, block) in cells {
-        context.preload_block(observation(BlockPos::new(*cx, *cy, *cz), *block));
+        context.preload_block(observation_in(
+            dimension,
+            BlockPos::new(*cx, *cy, *cz),
+            *block,
+        ));
     }
 }
 
@@ -1186,7 +1210,14 @@ fn night_entry_passes_transparent_cells() {
             (3, 1, 6, BED_HEAD_SOUTH),
         ];
         if corridor == DOOR_LOWER_SOUTH_OPEN {
-            corridor_cells.push((3, 2, 7, 70));
+            let open_door_upper = domain::BlockState::door(
+                domain::HorizontalFacing::South,
+                domain::DoorHalf::Upper,
+                domain::DoorHinge::Left,
+                true,
+            )
+            .id();
+            corridor_cells.push((3, 2, 7, open_door_upper));
         }
         stage_corridor(&mut context, 3, &corridor_cells);
         let carried = SleepState::try_new(Vec::new(), u64::from(EXPECTED_MORNING_OFFSET), None)
@@ -1294,7 +1325,14 @@ fn replacement_session_full_record_refuses_without_effect() {
     let carried = SleepState::try_new(
         sessions
             .iter()
-            .map(|session| (*session, Dimension::OVERWORLD, foot))
+            .enumerate()
+            .map(|(index, session)| {
+                (
+                    *session,
+                    Dimension::OVERWORLD,
+                    BlockPos::new(4 + index as i32, 1, 5),
+                )
+            })
             .collect(),
         1234,
         Some(5678),
@@ -1563,4 +1601,50 @@ fn bed_partner_coordinate_edges_keep_representable_pairs() {
             }
         );
     }
+}
+
+#[test]
+fn depths_night_bed_entry_refuses_unsafe_dimension_without_effects() {
+    let one = mint_sessions(1)[0];
+    let mut state = authority();
+    let mut context = harness_context(&mut state);
+    context
+        .stage(RuleEffect::Environment(environment(
+            SETTLE_WORLD_TIME,
+            0,
+            WINTER_SOLSTICE_SEASON_OFFSET,
+        )))
+        .expect("environment");
+    context
+        .stage(RuleEffect::Actor(player_actor_in(
+            one,
+            Dimension::DEPTHS,
+            [3.5, 1.0, 9.5],
+            0.0,
+            0.0,
+        )))
+        .expect("actor");
+    stage_corridor_in(
+        &mut context,
+        Dimension::DEPTHS,
+        3,
+        &[(3, 1, 5, BED_FOOT_SOUTH), (3, 1, 6, BED_HEAD_SOUTH)],
+    );
+    let (yaw, pitch) = look_at_point([3.5, 1.0 + 1.62, 9.5], [3.5, 1.5, 5.5]);
+    let interaction = bed_interaction(one, yaw, pitch, 10);
+    let carried = SleepState::try_new(Vec::new(), 0, None).expect("record");
+    let outcome = provider::enter_classified(&mut context, &carried, &interaction)
+        .expect("classified bed entry");
+    assert_eq!(
+        outcome,
+        provider::SleepEnterOutcome::Refused(provider::SleepRefusal::UnsafeDimension)
+    );
+    assert!(
+        context
+            .read()
+            .runtime(server::contracts::ActorKey::Player(one))
+            .is_none(),
+        "a refused bed entry stages no respawn anchor"
+    );
+    assert!(context.events().is_empty());
 }

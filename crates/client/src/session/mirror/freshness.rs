@@ -41,6 +41,12 @@ impl SourceFreshness {
                     .iter()
                     .map(|row| (ActorId::Projectile(row.id()), spawn.server_tick())),
             ),
+            Event::FallingBlockSpawn(spawn) => self.actors.extend(
+                spawn
+                    .spawns()
+                    .iter()
+                    .map(|row| (ActorId::FallingBlock(row.id()), spawn.server_tick())),
+            ),
             Event::RemotePlayerStates(states) => {
                 for row in states.states() {
                     self.update(
@@ -96,6 +102,17 @@ impl SourceFreshness {
                     )?;
                 }
             }
+            Event::FallingBlockState(states) => {
+                for (index, row) in states.states().iter().enumerate() {
+                    self.update(
+                        ActorId::FallingBlock(row.id()),
+                        states.server_tick(),
+                        false,
+                        index,
+                        &mut suppressed,
+                    )?;
+                }
+            }
             _ => {}
         }
         if !suppressed.is_empty() {
@@ -113,6 +130,7 @@ impl SourceFreshness {
                 | Event::HostileDespawn(_)
                 | Event::PassiveDespawn(_)
                 | Event::ProjectileDespawn(_)
+                | Event::FallingBlockDespawn(_)
         ) {
             self.actors.retain(|(id, _)| match id {
                 ActorId::RemotePlayer(id) => {
@@ -122,6 +140,9 @@ impl SourceFreshness {
                 ActorId::Hostile(id) => actors.hostiles().iter().any(|(live, _)| live == id),
                 ActorId::Passive(id) => actors.passives().iter().any(|(live, _)| live == id),
                 ActorId::Projectile(id) => actors.projectiles().iter().any(|(live, _)| live == id),
+                ActorId::FallingBlock(id) => {
+                    actors.falling_blocks().iter().any(|(live, _)| live == id)
+                }
                 ActorId::Drop(_) => false,
             });
         }

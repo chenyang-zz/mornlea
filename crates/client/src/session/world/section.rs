@@ -1,5 +1,8 @@
+use crate::ClientError;
 use crate::preparation::near::SectionSummary;
-use domain::{BLOCKS_PER_SECTION, PalettedSection};
+use domain::{
+    BIOMES_PER_SECTION, BLOCKS_PER_SECTION, BiomeSection, ChunkPos, Dimension, PalettedSection,
+};
 use engine::native::contracts::{MeshModel, MeshRegistry};
 use protocol::MIN_Y;
 use std::fmt;
@@ -58,6 +61,41 @@ pub(super) fn surface_section_mask(heights: &[i16; 256]) -> u32 {
         }
     }
     mask
+}
+
+pub(super) fn column_heights(sections: &[Arc<ConfirmedSection>; 24]) -> ([i16; 256], u32) {
+    let top_end = (0..24)
+        .rev()
+        .find(|&si| sections[si].blocks.as_single() != Some(0))
+        .map_or(MIN_Y, |si| MIN_Y + ((si + 1) * 16) as i32);
+    let heights = if top_end == MIN_Y {
+        [(MIN_Y - 1) as i16; 256]
+    } else {
+        std::array::from_fn(|column| column_top(sections, column, top_end))
+    };
+    let surface_sections = surface_section_mask(&heights);
+    (heights, surface_sections)
+}
+
+pub(super) fn mesh_columns(
+    dimension: Dimension,
+    chunk: ChunkPos,
+) -> Result<[(u8, i64, i64); 9], ClientError> {
+    let mut keys = [(dimension.get(), 0, 0); 9];
+    for cx in 0..3 {
+        let x = chunk
+            .x()
+            .checked_add(cx as i32 - 1)
+            .ok_or(ClientError::InvalidInput)?;
+        for cz in 0..3 {
+            let z = chunk
+                .z()
+                .checked_add(cz as i32 - 1)
+                .ok_or(ClientError::InvalidInput)?;
+            keys[cx * 3 + cz] = (dimension.get(), i64::from(x), i64::from(z));
+        }
+    }
+    Ok(keys)
 }
 
 pub(super) fn column_top(sections: &[Arc<ConfirmedSection>; 24], column: usize, end: i32) -> i16 {
@@ -153,6 +191,22 @@ pub(super) fn section_bytes(section: &PalettedSection) -> usize {
     std::mem::size_of::<ConfirmedSection>() + 2 * std::mem::size_of::<usize>() + dynamic
 }
 
+pub(super) fn biome_section_bytes(biome: &BiomeSection) -> usize {
+    if biome.as_dense().is_some() {
+        BIOMES_PER_SECTION
+    } else {
+        0
+    }
+}
+
+pub(super) fn predicted_break_block(old: u16, air: u16) -> u16 {
+    if domain::blocks::state_of(old).is_some_and(domain::blocks::BlockState::is_waterlogged) {
+        domain::blocks::WATER_SOURCE
+    } else {
+        air
+    }
+}
+
 pub(super) fn unpack_section(source: &PalettedSection, cells: &mut [u16]) {
     debug_assert_eq!(cells.len(), BLOCKS_PER_SECTION);
     if let Some(id) = source.as_single() {
@@ -198,6 +252,9 @@ pub(super) fn is_enclosed_uniform_solid(
     let Some(row) = entry_index(first) else {
         return false;
     };
+    if domain::blocks::state_of(first).is_some_and(domain::blocks::BlockState::is_waterlogged) {
+        return false;
+    }
     let entry = &entries[row];
     if !entry.opaque
         || entry.emission != 0
@@ -208,7 +265,7 @@ pub(super) fn is_enclosed_uniform_solid(
     {
         return false;
     }
-    let wpr = entries.len().div_ceil(64);
+    let wpr = registry.visibility().len() / entries.len();
     let vis = registry.visibility();
     let base = row * wpr;
     let face_visible = |col: usize| vis[base + (col >> 6)] & (1_u64 << (col & 63)) != 0;

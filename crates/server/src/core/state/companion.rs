@@ -203,6 +203,10 @@ impl AuthorityState {
         &self.residents.projectiles
     }
 
+    pub fn resident_falling_blocks(&self) -> &[FallingBlockRecord] {
+        &self.residents.falling_blocks
+    }
+
     pub(crate) fn resident_container(&self, reference: ContainerRef) -> Option<ContainerRecord> {
         let key = ChunkKey {
             dimension: Dimension::OVERWORLD,

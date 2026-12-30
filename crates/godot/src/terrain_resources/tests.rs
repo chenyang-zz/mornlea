@@ -30,7 +30,7 @@ fn quad_surface(layer: u16, quads: usize) -> SurfaceGeometry {
         indices: (0..quads)
             .flat_map(|quad| QUAD_INDICES.map(|index| index + (quad as u32) * 4))
             .collect(),
-        cull_faces: Vec::new(),
+        faces: Vec::new(),
     }
 }
 
@@ -453,7 +453,7 @@ fn terrain_resources_rejects_degenerate_geometry_without_backend_calls() {
         opaque: SurfaceGeometry {
             vertices: vec![vertex(11); abi::MAX_SECTION_MESH_QUADS as usize * 4 + 1],
             indices: Vec::new(),
-            cull_faces: Vec::new(),
+            faces: Vec::new(),
         },
         cutout: SurfaceGeometry::default(),
         water: SurfaceGeometry::default(),
@@ -529,7 +529,7 @@ fn terrain_upload_preserves_vertex_order_and_lighting_channels() {
     let surface = SurfaceGeometry {
         vertices: vec![vertex(11), second],
         indices: vec![],
-        cull_faces: vec![],
+        faces: Vec::new(),
     };
     let mut positions = [Vector3::ZERO; 2];
     let mut uvs = [Vector2::ZERO; 2];
@@ -596,6 +596,7 @@ fn terrain_resources_set_daylight_forwards_to_backend() {
 
     struct DaylightBackend {
         levels: Rc<RefCell<Vec<f32>>>,
+        sky_floors: Rc<RefCell<Vec<f32>>>,
     }
 
     impl RenderBackend for DaylightBackend {
@@ -626,12 +627,18 @@ fn terrain_resources_set_daylight_forwards_to_backend() {
         fn set_daylight(&self, daylight: f32) {
             self.levels.borrow_mut().push(daylight);
         }
+
+        fn set_sky_light_floor(&self, sky_light_floor: f32) {
+            self.sky_floors.borrow_mut().push(sky_light_floor);
+        }
     }
 
     let levels = Rc::new(RefCell::new(Vec::new()));
+    let sky_floors = Rc::new(RefCell::new(Vec::new()));
     let renderer = TerrainRenderer::new(
         Box::new(DaylightBackend {
             levels: Rc::clone(&levels),
+            sky_floors: Rc::clone(&sky_floors),
         }),
         SCRIPT_SCENARIO,
         TerrainMaterials {
@@ -644,7 +651,10 @@ fn terrain_resources_set_daylight_forwards_to_backend() {
     renderer.set_daylight(1.0);
     renderer.set_daylight(0.325);
     renderer.set_daylight(0.08);
+    renderer.set_sky_light_floor(4.0 / 15.0);
+    renderer.set_sky_light_floor(0.0);
     assert_eq!(*levels.borrow(), vec![1.0, 0.325, 0.08]);
+    assert_eq!(*sky_floors.borrow(), vec![4.0 / 15.0, 0.0]);
 }
 
 #[test]
@@ -663,99 +673,4 @@ fn software_terrain_sanitizes_daylight_levels() {
     ] {
         assert_eq!(sanitize_daylight(input), expected, "input={input}");
     }
-}
-
-#[test]
-fn terrain_resources_forwards_atmosphere_and_far_tiles_and_clears_on_reset() {
-    use super::{FarTileId, RenderBackend, SoftwareFarTile, TerrainAtmosphere, TerrainMaterials};
-    use std::cell::RefCell;
-    use std::rc::Rc;
-
-    #[derive(Default)]
-    struct FarCapture {
-        atmospheres: Vec<TerrainAtmosphere>,
-        upserted: Vec<FarTileId>,
-        removed: Vec<FarTileId>,
-        clears: usize,
-    }
-
-    struct FarBackend(Rc<RefCell<FarCapture>>);
-
-    impl RenderBackend for FarBackend {
-        fn mesh_create(&self) -> Result<Rid, u32> {
-            Err(abi::STATUS_INTERNAL)
-        }
-
-        fn mesh_add_surface(
-            &self,
-            _mesh: Rid,
-            _surface: &SurfaceGeometry,
-            _material: Rid,
-        ) -> Result<(), u32> {
-            Err(abi::STATUS_INTERNAL)
-        }
-
-        fn instance_create(
-            &self,
-            _mesh: Rid,
-            _scenario: Rid,
-            _transform: Transform3D,
-        ) -> Result<Rid, u32> {
-            Err(abi::STATUS_INTERNAL)
-        }
-
-        fn free_rid(&self, _rid: Rid) {}
-
-        fn uses_software_terrain(&self) -> bool {
-            true
-        }
-
-        fn set_atmosphere(&self, atmosphere: TerrainAtmosphere) {
-            self.0.borrow_mut().atmospheres.push(atmosphere);
-        }
-
-        fn upsert_far_tile(&self, key: FarTileId, _tile: SoftwareFarTile) {
-            self.0.borrow_mut().upserted.push(key);
-        }
-
-        fn remove_far_tile(&self, key: FarTileId) {
-            self.0.borrow_mut().removed.push(key);
-        }
-
-        fn clear_far_tiles(&self) {
-            self.0.borrow_mut().clears += 1;
-        }
-    }
-
-    let state = Rc::new(RefCell::new(FarCapture::default()));
-    let mut renderer = TerrainRenderer::new(
-        Box::new(FarBackend(Rc::clone(&state))),
-        SCRIPT_SCENARIO,
-        TerrainMaterials {
-            opaque: SCRIPT_OPAQUE,
-            cutout: SCRIPT_CUTOUT,
-            water: SCRIPT_WATER,
-        },
-    );
-    assert!(renderer.uses_software_terrain());
-    let atmo = TerrainAtmosphere {
-        daylight: 0.75,
-        fog_color: [0.6, 0.7, 0.9],
-        fog_density: 0.004,
-    };
-    renderer.set_atmosphere(atmo);
-    let id = FarTileId {
-        dimension: 0,
-        x: 2,
-        z: -3,
-    };
-    renderer.upsert_far_tile(id, SoftwareFarTile::default());
-    renderer.remove_far_tile(id);
-    renderer.reset();
-
-    let captured = state.borrow();
-    assert_eq!(captured.atmospheres, vec![atmo]);
-    assert_eq!(captured.upserted, vec![id]);
-    assert_eq!(captured.removed, vec![id]);
-    assert_eq!(captured.clears, 1);
 }

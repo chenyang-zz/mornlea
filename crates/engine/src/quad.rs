@@ -19,11 +19,16 @@ pub(crate) const PLANT_MATERIAL_FIRST: u16 = 31;
 pub(crate) const PLANT_MATERIAL_LAST: u16 = 54;
 pub(crate) const PLANT_MATERIAL_SHORT_GRASS: u16 = 68;
 pub(crate) const PLANT_MATERIAL_SAPLING: u16 = 164;
+pub(crate) const PLANT_MATERIAL_FLORA_FIRST: u16 = 226;
+pub(crate) const PLANT_MATERIAL_FLORA_LAST: u16 = 245;
+pub(crate) const PLANT_MATERIAL_FIRE: u16 = 255;
 
 pub(crate) fn plant_material(material: u16) -> bool {
     (PLANT_MATERIAL_FIRST..=PLANT_MATERIAL_LAST).contains(&material)
         || material == PLANT_MATERIAL_SHORT_GRASS
         || material == PLANT_MATERIAL_SAPLING
+        || (PLANT_MATERIAL_FLORA_FIRST..=PLANT_MATERIAL_FLORA_LAST).contains(&material)
+        || material == PLANT_MATERIAL_FIRE
 }
 
 pub(crate) const FULL_FLUID_HEIGHT: u8 = 15;
@@ -117,6 +122,7 @@ impl Quad {
             light: self.light,
             corners: self.corners,
             back: self.back,
+            sub_bounds: None,
         })
     }
 
@@ -219,20 +225,38 @@ impl Quad {
 
 #[cfg(test)]
 mod tests {
-    use super::{Face, PLANT_MATERIAL_SAPLING, Quad, plant_material};
+    use super::{
+        Face, PLANT_MATERIAL_FIRE, PLANT_MATERIAL_FLORA_FIRST, PLANT_MATERIAL_FLORA_LAST,
+        PLANT_MATERIAL_SAPLING, Quad, plant_material,
+    };
 
     #[test]
     fn plant_material_set_is_discontinuous() {
         assert!((31..=54).all(plant_material));
         assert!((55..=67).all(|material| !plant_material(material)));
-        assert!(plant_material(68), "短草材质层 68 必须属于植物集合");
+        assert!(
+            plant_material(68),
+            "short grass material 68 must be a plant"
+        );
         assert!(!plant_material(69));
         assert!(
             plant_material(PLANT_MATERIAL_SAPLING),
-            "树苗材质层 164 必须属于植物集合"
+            "sapling material 164 must be a plant"
         );
         assert!(!plant_material(PLANT_MATERIAL_SAPLING - 1));
         assert!(!plant_material(PLANT_MATERIAL_SAPLING + 1));
+        assert!(
+            (PLANT_MATERIAL_FLORA_FIRST..=PLANT_MATERIAL_FLORA_LAST).all(plant_material),
+            "overworld flora material range 226..=245 must belong to plant set"
+        );
+        assert!(!plant_material(PLANT_MATERIAL_FLORA_FIRST - 1));
+        assert!(!plant_material(PLANT_MATERIAL_FLORA_LAST + 1));
+        assert!(
+            plant_material(PLANT_MATERIAL_FIRE),
+            "fire material 255 must belong to plant set"
+        );
+        assert!(!plant_material(PLANT_MATERIAL_FIRE - 1));
+        assert!(!plant_material(PLANT_MATERIAL_FIRE + 1));
     }
 
     #[test]

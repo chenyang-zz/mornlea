@@ -77,7 +77,12 @@ pub struct GenerationPool {
 
 impl GenerationPool {
     /// Builds independent native scratch off the tick before spawning owners.
-    pub fn try_new(seed: i64, fluid_enabled: bool, workers: usize) -> Result<Self, ServerError> {
+    pub fn try_new(
+        settings: domain::WorldGenSettings,
+        spawn_anchor: domain::ChunkPos,
+        fluid_enabled: bool,
+        workers: usize,
+    ) -> Result<Self, ServerError> {
         if !(1..=2).contains(&workers) {
             return Err(ServerError::InvalidInput {
                 field: "generation_workers",
@@ -85,7 +90,7 @@ impl GenerationPool {
         }
         let operations = (0..workers)
             .map(|_| {
-                ChunkGenerator::try_new(seed, fluid_enabled)
+                ChunkGenerator::try_new(settings, spawn_anchor, fluid_enabled)
                     .map(|generator| Box::new(Native(generator)) as Box<dyn GenerateOperation>)
             })
             .collect::<Result<Vec<_>, _>>()?;

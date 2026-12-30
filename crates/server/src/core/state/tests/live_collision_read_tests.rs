@@ -31,6 +31,7 @@ fn boundary_chunk(block: u16) -> Chunk {
             };
             24
         ],
+        biomes: storage::uniform_biome_sections(0),
         drops: vec![Default::default(); 32],
         furnaces: vec![Default::default(); 32],
         chests: vec![Default::default(); 16],
@@ -471,15 +472,31 @@ fn collision_reader_boundary_cells_and_sections_follow_contract() {
 }
 
 #[test]
-fn collision_reader_resolves_door_upper_from_lower_block() {
+fn collision_reader_uses_each_door_upper_state_directly() {
+    use domain::blocks::{BlockState, DOOR_UPPER, DoorHalf, DoorHinge, HorizontalFacing};
+
+    let west_open_lower = BlockState::door(
+        HorizontalFacing::West,
+        DoorHalf::Lower,
+        DoorHinge::Right,
+        true,
+    )
+    .id();
+    let west_open_upper = BlockState::door(
+        HorizontalFacing::West,
+        DoorHalf::Upper,
+        DoorHinge::Right,
+        true,
+    )
+    .id();
     let mut a = live(&[Dimension::OVERWORLD]);
     {
         let mut context = TickContext::for_tick(&mut a, TickBudget::full());
         let writes: Vec<_> = [
-            (BlockPos::new(2, 64, 2), 62),
-            (BlockPos::new(2, 65, 2), 70),
+            (BlockPos::new(2, 64, 2), west_open_lower),
+            (BlockPos::new(2, 65, 2), west_open_upper),
             (BlockPos::new(4, 64, 2), 2),
-            (BlockPos::new(4, 65, 2), 70),
+            (BlockPos::new(4, 65, 2), DOOR_UPPER),
         ]
         .into_iter()
         .map(|(pos, next)| {
@@ -498,12 +515,16 @@ fn collision_reader_resolves_door_upper_from_lower_block() {
     }
     let view = a.settled_read().unwrap();
     let mut reader = crate::core::state::AuthorityCollisionReader::new(&view, Dimension::OVERWORLD);
-    let expected = ::world::block_collision_box(62, || None).unwrap();
+    let expected = ::world::block_collision_box(west_open_lower).unwrap();
     assert!(matches!(
         reader.cell([2, 65, 2]).unwrap(),
         CellBoxes::One(b) if b == expected
     ));
-    assert!(matches!(reader.cell([4, 65, 2]).unwrap(), CellBoxes::Empty));
+    let orphan_expected = ::world::block_collision_box(DOOR_UPPER).unwrap();
+    assert!(matches!(
+        reader.cell([4, 65, 2]).unwrap(),
+        CellBoxes::One(b) if b == orphan_expected
+    ));
 }
 
 struct GeometryConsumerDouble<'a, 'b>(&'a AuthorityReadView<'b>);

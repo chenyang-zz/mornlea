@@ -5,6 +5,7 @@ pub(super) struct DispatchRows<'a, 'ctx, 'goals> {
     pub(super) tick: u64,
     pub(super) dispatched: &'a [CommandEnvelope],
     pub(super) fluid_schedule: &'a mut fluids::FluidSchedule,
+    pub(super) gravity_schedule: &'a mut falling_blocks::GravitySchedule,
     pub(super) source_companions: &'a mut SourceCompanionBook,
     pub(super) source_players: &'a mut SourcePlayerBook,
     pub(super) passive_snow: &'a mut passives::PassiveSnowBook,
@@ -18,6 +19,7 @@ pub(super) fn dispatch_rows(rows: DispatchRows<'_, '_, '_>) -> Result<(), Server
         tick,
         dispatched,
         fluid_schedule,
+        gravity_schedule,
         source_companions,
         source_players,
         passive_snow,
@@ -102,12 +104,14 @@ pub(super) fn dispatch_rows(rows: DispatchRows<'_, '_, '_>) -> Result<(), Server
     hostile_actors::run(context, batch_call(RulePhase::HostileBurnDistant))?;
     let scopes = projectile_scopes(context)?;
     let flight = projectiles::advance(context, &scopes)?;
+    let falling = falling_blocks::advance(context, tick, gravity_schedule)?;
     hostile_outcomes::run(context, batch_call(RulePhase::HostilePlayerDeaths))?;
     source_player_restore::settle_deaths(source_players, context)?;
     let mut victims: Vec<SessionKey> = combat
         .damaged_players
         .iter()
         .chain(flight.damaged_players.iter())
+        .chain(falling.damaged_players.iter())
         .copied()
         .chain(context.damaged_players())
         .collect();
@@ -123,6 +127,7 @@ pub(super) fn dispatch_rows(rows: DispatchRows<'_, '_, '_>) -> Result<(), Server
         route_interaction(context, &envelope)?;
     }
     source_player_restore::settle_action_costs(source_players, context)?;
+    world_mutation::advance_composter_ready(context, tick)?;
     for interaction in context.read().interactions().to_vec() {
         if interaction.kind != InteractionKind::Door {
             continue;
@@ -185,13 +190,18 @@ pub(super) fn dispatch_rows(rows: DispatchRows<'_, '_, '_>) -> Result<(), Server
     random_blocks::run(context, batch_call(RulePhase::RandomBlock))?;
     random_blocks::advance(context, &active_keys)?;
     containers::drain_commands(context)?;
+    containers::sync_barrel_open_states(context)?;
     for actor in mining_actors(context) {
         per_actor(context, RulePhase::MiningStep, actor, mining::run)?;
     }
     source_player_restore::settle_action_costs(source_players, context)?;
     crafting::run(context, batch_call(RulePhase::WorkbenchLifecycle))?;
+    fluids::settle_changed_reactions(context, fluid_schedule.active_scope())?;
+    falling_blocks::settle_changed_concrete_reactions(context, fluid_schedule.active_scope())?;
     supports::run(context, batch_call(RulePhase::Support))?;
-    feed_fluid_schedule(fluid_schedule, context, tick.saturating_add(fluid_delay));
+    world_mutation::record_composter_ready(context, tick);
+    feed_fluid_schedule(fluid_schedule, context, tick, fluid_delay);
+    feed_gravity_schedule(gravity_schedule, context, tick);
     environment::run(context, batch_call(RulePhase::EnvironmentEnd))?;
     Ok(())
 }

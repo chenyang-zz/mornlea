@@ -1013,6 +1013,7 @@ fn ready_chunk(key: ChunkKey, cells: &[(BlockPos, u16)]) -> ReadyChunk {
             };
             24
         ],
+        biomes: storage::uniform_biome_sections(0),
         drops: vec![Default::default(); 32],
         furnaces: vec![Default::default(); 32],
         chests: vec![Default::default(); 16],
@@ -1551,6 +1552,7 @@ fn chest_open_preserves_bench() {
             };
             24
         ],
+        biomes: storage::uniform_biome_sections(0),
         drops: vec![Default::default(); 32],
         furnaces: vec![Default::default(); 32],
         chests: vec![Default::default(); 16],

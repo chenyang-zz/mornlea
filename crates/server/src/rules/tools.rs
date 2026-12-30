@@ -1,6 +1,5 @@
 use domain::items::{
-    ITEM_BONE_MEAL, ITEM_BROKEN_IRON_HOE, ITEM_BROKEN_STONE_HOE, ITEM_EMPTY_BUCKET, ITEM_IRON_HOE,
-    ITEM_STONE_HOE, ITEM_WATER_BUCKET,
+    ITEM_BONE_MEAL, ITEM_BROKEN_IRON_HOE, ITEM_BROKEN_STONE_HOE, ITEM_IRON_HOE, ITEM_STONE_HOE,
 };
 use domain::{
     BlockPos, Command, CommandEnvelope, Event, EventRecipient, LookAngles, PlacementSuccess,
@@ -18,14 +17,14 @@ use crate::core::interaction::{RayFace, RayFluidMode};
 use crate::core::state::{ActionKind, AuthorityReadView, ObservationTrace, TickContext};
 use std::cell::RefCell;
 
+mod bucket;
 mod ray;
+use self::bucket::{collect_water, place_water};
 use self::ray::cast_ray;
 
 const AIR: u16 = domain::blocks::AIR;
 const DIRT: u16 = domain::blocks::DIRT;
 const GRASS: u16 = domain::blocks::GRASS;
-const WATER_SOURCE: u16 = domain::blocks::WATER_SOURCE;
-const WATER_LEVEL_7: u16 = domain::blocks::WATER_LEVEL_7;
 const FARMLAND_DRY: u16 = domain::blocks::FARMLAND_DRY;
 const WHEAT_FIRST: u16 = domain::blocks::WHEAT_FIRST;
 const WHEAT_LAST: u16 = domain::blocks::WHEAT_MATURE;
@@ -33,7 +32,6 @@ const POTATO_FIRST: u16 = domain::blocks::POTATO_FIRST;
 const POTATO_LAST: u16 = domain::blocks::POTATO_MATURE;
 const CARROT_FIRST: u16 = domain::blocks::CARROT_FIRST;
 const CARROT_LAST: u16 = domain::blocks::CARROT_MATURE;
-const SAPLING: u16 = domain::blocks::SAPLING;
 const WORLD_MIN_Y: i32 = domain::MIN_Y;
 const WORLD_MAX_Y: i32 = domain::MAX_Y;
 const BONEMEAL_CROP_SALT: u64 = 0x424f_4e45_4d45_414c;
@@ -76,10 +74,6 @@ fn tool_look(command: Command) -> Option<(LookAngles, RayFluidMode)> {
         Command::CollectWater(look) => Some((look, RayFluidMode::SourceOnly)),
         _ => None,
     }
-}
-
-fn is_fluid(block: u16) -> bool {
-    (WATER_SOURCE..=WATER_LEVEL_7).contains(&block)
 }
 
 fn crop_mature_id(block: u16) -> Option<u16> {
@@ -202,14 +196,18 @@ fn prepare_tool(
                     let write = BlockWrite::try_new(hit.observed, replacement)
                         .map_err(|_| trusted("tool preparation"))?;
                     vec![write]
-                } else if hit.observed.block == SAPLING {
+                } else if let Some(max_y) =
+                    crate::rules::random_blocks::sapling_max_root_y(hit.observed.block)
+                {
                     let below = BlockPos::new(
                         hit.observed.pos.x(),
                         hit.observed.pos.y() - 1,
                         hit.observed.pos.z(),
                     );
-                    if hit.observed.pos.y() > 311
-                        || !matches!(view.block(dimension, below), Some(DIRT | GRASS))
+                    if hit.observed.pos.y() > max_y
+                        || !view
+                            .block(dimension, below)
+                            .is_some_and(world::supports_sapling)
                     {
                         return Err(invalid());
                     }
@@ -221,11 +219,12 @@ fn prepare_tool(
                         BONEMEAL_SAPLING_SALT,
                     );
                     if roll % 100 < 45 {
-                        crate::rules::random_blocks::try_build_oak_tree_writes(
+                        crate::rules::random_blocks::try_build_species_tree_writes(
                             &view,
                             dimension,
                             hit.observed.pos,
                             env.seed,
+                            hit.observed.block,
                         )
                         .unwrap_or_default()
                     } else {
@@ -246,53 +245,12 @@ fn prepare_tool(
                 (writes, next, false, false)
             }
             Command::CollectWater(_) => {
-                if hit.observed.block != WATER_SOURCE {
-                    return Err(ToolFailure::Refused(RejectReason::NotFluidSource));
-                }
-                if stack.item != ITEM_EMPTY_BUCKET || stack.count != 1 {
-                    return Err(ToolFailure::Refused(RejectReason::BucketMismatch));
-                }
-                let write = BlockWrite::try_new(hit.observed, AIR)
-                    .map_err(|_| trusted("tool preparation"))?;
-                (
-                    vec![write],
-                    ItemStack {
-                        item: ITEM_WATER_BUCKET,
-                        count: 1,
-                        durability: 0,
-                    },
-                    true,
-                    false,
-                )
+                let (writes, next) = collect_water(hit, stack)?;
+                (writes, next, true, false)
             }
             Command::PlaceWater(_) => {
-                if hit.inside {
-                    return Err(ToolFailure::Refused(RejectReason::Occupied));
-                }
-                let target = adjacent(hit.observed.pos, hit.face)?;
-                let observed = view
-                    .observation(dimension, target)
-                    .ok_or(ToolFailure::Refused(RejectReason::ChunkNotReady))?;
-                if observed.block != AIR
-                    && (!is_fluid(observed.block) || observed.block == WATER_SOURCE)
-                {
-                    return Err(ToolFailure::Refused(RejectReason::Occupied));
-                }
-                if stack.item != ITEM_WATER_BUCKET || stack.count != 1 {
-                    return Err(ToolFailure::Refused(RejectReason::BucketMismatch));
-                }
-                let write = BlockWrite::try_new(observed, WATER_SOURCE)
-                    .map_err(|_| trusted("tool preparation"))?;
-                (
-                    vec![write],
-                    ItemStack {
-                        item: ITEM_EMPTY_BUCKET,
-                        count: 1,
-                        durability: 0,
-                    },
-                    true,
-                    false,
-                )
+                let (writes, next) = place_water(&view, dimension, hit, stack)?;
+                (writes, next, true, false)
             }
             _ => unreachable!("tool family checked before lookup"),
         };

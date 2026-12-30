@@ -1,6 +1,8 @@
 mod local_player;
 pub(crate) mod perspective;
 #[cfg(test)]
+pub(crate) mod smooth;
+#[cfg(test)]
 mod tests;
 
 use ::client::presentation::CorrectionReason;

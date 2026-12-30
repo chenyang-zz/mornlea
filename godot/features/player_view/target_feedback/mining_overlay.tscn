@@ -3,7 +3,7 @@
 [ext_resource type="Shader" path="res://features/player_view/target_feedback/mining_overlay.gdshader" id="1_shader"]
 
 [sub_resource type="BoxMesh" id="BoxMesh_crack"]
-size = Vector3(1.002, 1.002, 1.002)
+size = Vector3(1.004, 1.004, 1.004)
 
 [sub_resource type="ShaderMaterial" id="Material_crack"]
 resource_local_to_scene = true

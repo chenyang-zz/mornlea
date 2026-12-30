@@ -1,5 +1,8 @@
 use super::*;
 
+const BIOME_STORAGE_SINGLE: u8 = 0;
+const BIOME_STORAGE_DENSE: u8 = 1;
+
 pub(super) fn append_section(dst: &mut ByteWriter, index: u32, snapshot: &ContainerSnapshot) {
     dst.u32(index);
     dst.u8(snapshot.kind as u8);
@@ -12,6 +15,39 @@ pub(super) fn append_section(dst: &mut ByteWriter, index: u32, snapshot: &Contai
     dst.u32(snapshot.packed.len() as u32);
     for word in &snapshot.packed {
         dst.u64(*word);
+    }
+}
+
+pub(super) fn append_biome_section(dst: &mut ByteWriter, biome: &BiomeSnapshot) {
+    match biome {
+        BiomeSnapshot::Single(id) => {
+            dst.u8(BIOME_STORAGE_SINGLE);
+            dst.u8(*id);
+        }
+        BiomeSnapshot::Dense(cells) => {
+            dst.u8(BIOME_STORAGE_DENSE);
+            dst.bytes(cells.as_slice());
+        }
+    }
+}
+
+pub(super) fn decode_biome_section(reader: &mut ByteReader<'_>) -> Result<BiomeSnapshot, String> {
+    match reader.u8()? {
+        BIOME_STORAGE_SINGLE => {
+            let id = reader.u8()?;
+            if !domain::registered_biome(id) {
+                return Err(format!("unregistered biome id {id}"));
+            }
+            Ok(BiomeSnapshot::Single(id))
+        }
+        BIOME_STORAGE_DENSE => {
+            let raw = reader.array::<BIOMES_PER_SECTION>()?;
+            if let Some(&id) = raw.iter().find(|&&id| !domain::registered_biome(id)) {
+                return Err(format!("unregistered biome id {id}"));
+            }
+            Ok(BiomeSnapshot::Dense(Box::new(raw)))
+        }
+        kind => Err(format!("unknown biome storage {kind}")),
     }
 }
 

@@ -14,6 +14,7 @@ pub struct ResidentTickState {
     pub inventories: BTreeMap<ActorKey, InventoryRecord>,
     pub mining: BTreeMap<ActorKey, MiningProgress>,
     pub projectiles: Vec<ProjectileRecord>,
+    pub falling_blocks: Vec<FallingBlockRecord>,
     pub environment: Option<EnvironmentState>,
     pub sleep_record: Option<SleepState>,
     pub sleeping: BTreeSet<SessionKey>,
@@ -24,6 +25,7 @@ pub struct ResidentTickState {
     pub(super) container_chunks: BTreeMap<ChunkKey, ContainerState>,
     pub(super) dirty_chunks: BTreeSet<ChunkKey>,
     pub(super) support_queue: SupportQueue,
+    pub(super) composter_ready: BTreeMap<(Dimension, BlockPos), u64>,
 }
 
 impl ResidentTickState {
@@ -106,6 +108,7 @@ impl AuthorityState {
                 refused.push(session);
                 continue;
             };
+            let biome = self.resident_biome(actor.dimension, actor.motion.position().get());
             match super::super::player_publication::project(
                 tick,
                 record.last_input_sequence,
@@ -114,6 +117,7 @@ impl AuthorityState {
                 self.residents.runtimes.get(&key),
                 self.residents.mining.get(&key),
                 environment,
+                biome,
             ) {
                 Ok(state) => {
                     events.push(RoutedEvent::new(
@@ -134,6 +138,22 @@ impl AuthorityState {
             let _ = self.retire(session, CloseReason::InvalidPlay);
         }
         events
+    }
+
+    fn resident_biome(&self, dimension: Dimension, position: [f32; 3]) -> Option<domain::BiomeId> {
+        let pos = BlockPos::new(
+            crate::core::actor_motion::checked_floor(position[0]).ok()?,
+            crate::core::actor_motion::checked_floor(position[1]).ok()?,
+            crate::core::actor_motion::checked_floor(position[2]).ok()?,
+        );
+        if !(-64..320).contains(&pos.y()) {
+            return None;
+        }
+        let key = block_key(dimension, pos);
+        if self.acquisition.enabled() && !self.acquisition.available(key) {
+            return None;
+        }
+        self.residents.ready.get(&key)?.biome(pos)
     }
 
     /// Cloned resident tick state for inspection and replay assertions.
@@ -182,6 +202,7 @@ impl AuthorityState {
             viewers: &self.views,
             drops: &self.residents.drops,
             projectiles: &self.residents.projectiles,
+            falling_blocks: &self.residents.falling_blocks,
             damage_intents: &[],
             metadata: &self.metadata,
             observation_trace: None,
@@ -226,5 +247,15 @@ impl AuthorityState {
     /// the context drops, so no borrowed schedule ever outlives the tick.
     pub fn fluid_schedule_mut(&mut self) -> &mut FluidSchedule {
         &mut self.fluid_schedule
+    }
+
+    /// Carried gravity block schedule for inspection and seeding.
+    pub fn gravity_schedule(&self) -> &GravitySchedule {
+        &self.gravity_schedule
+    }
+
+    /// Exclusive carried gravity block schedule swapped out by the reducer.
+    pub fn gravity_schedule_mut(&mut self) -> &mut GravitySchedule {
+        &mut self.gravity_schedule
     }
 }

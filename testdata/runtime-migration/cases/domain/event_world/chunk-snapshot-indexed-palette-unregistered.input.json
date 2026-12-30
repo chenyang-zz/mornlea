@@ -43,7 +43,7 @@
       "bits": 4,
       "palette": [
         0,
-        90
+        1307
       ],
       "packed": [
         0,
@@ -411,6 +411,128 @@
       "single": 0,
       "palette": null,
       "packed": null
+    }
+  ],
+  "biomes": [
+    {
+      "storage": 0,
+      "single": 0,
+      "cells": null
+    },
+    {
+      "storage": 0,
+      "single": 0,
+      "cells": null
+    },
+    {
+      "storage": 0,
+      "single": 0,
+      "cells": null
+    },
+    {
+      "storage": 0,
+      "single": 0,
+      "cells": null
+    },
+    {
+      "storage": 0,
+      "single": 0,
+      "cells": null
+    },
+    {
+      "storage": 0,
+      "single": 0,
+      "cells": null
+    },
+    {
+      "storage": 0,
+      "single": 0,
+      "cells": null
+    },
+    {
+      "storage": 0,
+      "single": 0,
+      "cells": null
+    },
+    {
+      "storage": 0,
+      "single": 0,
+      "cells": null
+    },
+    {
+      "storage": 0,
+      "single": 0,
+      "cells": null
+    },
+    {
+      "storage": 0,
+      "single": 0,
+      "cells": null
+    },
+    {
+      "storage": 0,
+      "single": 0,
+      "cells": null
+    },
+    {
+      "storage": 0,
+      "single": 0,
+      "cells": null
+    },
+    {
+      "storage": 0,
+      "single": 0,
+      "cells": null
+    },
+    {
+      "storage": 0,
+      "single": 0,
+      "cells": null
+    },
+    {
+      "storage": 0,
+      "single": 0,
+      "cells": null
+    },
+    {
+      "storage": 0,
+      "single": 0,
+      "cells": null
+    },
+    {
+      "storage": 0,
+      "single": 0,
+      "cells": null
+    },
+    {
+      "storage": 0,
+      "single": 0,
+      "cells": null
+    },
+    {
+      "storage": 0,
+      "single": 0,
+      "cells": null
+    },
+    {
+      "storage": 0,
+      "single": 0,
+      "cells": null
+    },
+    {
+      "storage": 0,
+      "single": 0,
+      "cells": null
+    },
+    {
+      "storage": 0,
+      "single": 0,
+      "cells": null
+    },
+    {
+      "storage": 0,
+      "single": 0,
+      "cells": null
     }
   ]
 }

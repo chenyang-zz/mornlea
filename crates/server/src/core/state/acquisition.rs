@@ -93,9 +93,11 @@ impl<'a> TickContext<'a> {
                         recovered,
                         ready.payload_estimate(),
                     );
+                    self.register_restored_composters(key, ready.pending_composters());
                     self.ready.insert(key, ready);
                     self.drops.insert(key, drops);
                     self.container_chunks.insert(key, containers);
+                    self.support_queue.on_chunk_ready(key);
                     report.applied += 1;
                 }
                 Err(error) => {
@@ -114,22 +116,43 @@ impl<'a> TickContext<'a> {
 
     /// Installs already validated compact data; preparation belongs off the tick.
     pub fn preload_ready_chunk(&mut self, chunk: ReadyChunk) {
-        self.blocks.take_chunk(chunk.key);
-        self.changed.retain(|(key, _), _| *key != chunk.key);
-        self.support_queue.retain_not_chunk(chunk.key);
-        self.dirty_chunks.remove(&chunk.key);
+        let key = chunk.key;
+        self.blocks.take_chunk(key);
+        self.changed
+            .retain(|(changed_key, _), _| *changed_key != key);
+        self.support_queue.retain_not_chunk(key);
+        self.composter_ready.retain(|(dim, pos), _| {
+            *dim != key.dimension || ChunkPos::new(pos.x() >> 4, pos.z() >> 4) != key.pos
+        });
+        self.dirty_chunks.remove(&key);
         self.drops.insert(
-            chunk.key,
+            key,
             DropState::new(
-                chunk.key,
+                key,
                 chunk
                     .drop_slots()
                     .try_into()
                     .expect("Ready chunks own exactly 32 drop slots"),
             ),
         );
-        self.container_chunks
-            .insert(chunk.key, chunk.container_state());
-        self.ready.insert(chunk.key, chunk);
+        self.container_chunks.insert(key, chunk.container_state());
+        self.register_restored_composters(key, chunk.pending_composters());
+        self.ready.insert(key, chunk);
+        self.support_queue.on_chunk_ready(key);
+    }
+
+    fn register_restored_composters(&mut self, key: ChunkKey, positions: &[BlockPos]) {
+        if positions.is_empty() {
+            return;
+        }
+        let ready_tick = self
+            .authority
+            .next_tick
+            .saturating_add(crate::rules::world_mutation::COMPOSTER_READY_TICKS);
+        for &pos in positions {
+            self.composter_ready
+                .entry((key.dimension, pos))
+                .or_insert(ready_tick);
+        }
     }
 }

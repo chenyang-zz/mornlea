@@ -1,10 +1,10 @@
 {
   "category": "packet",
-  "encoded_payload_digest": "sha256:214faa2c2c0174421d6c43ba49414a327e0b91b57fd54bef111c14b27cac1f8b",
+  "encoded_payload_digest": "sha256:5a04017601c6d9718074e01d7be8d484d5ff37ec82d3b41674747a40371527f2",
   "fields": {
     "player_id": "000102030405460788090a0b0c0d0e0f",
+    "world_preset": "default",
     "world_seed": "0"
   },
   "kind": "ok"
 }
-

@@ -61,8 +61,8 @@ impl ChunkSaveView {
                     ),
                 }
             } else {
-                let mut lookup = [u8::MAX; 90];
-                let mut palette = Vec::with_capacity(90);
+                let mut lookup = [u8::MAX; BLOCK_STATE_COUNT];
+                let mut palette = Vec::with_capacity(BLOCK_STATE_COUNT);
                 let mut cells = [0u8; 4096];
                 for page_offset in 0..32 {
                     let page = index * 32 + page_offset;
@@ -111,11 +111,33 @@ impl ChunkSaveView {
             .into_boxed_slice()
             .try_into()
             .map_err(|_| invalid())?;
+        if self.0.base.biomes.len() != domain::SECTIONS_PER_CHUNK {
+            return Err(invalid());
+        }
+        let mut biomes = Vec::with_capacity(domain::SECTIONS_PER_CHUNK);
+        for source in &self.0.base.biomes {
+            let biome = match source {
+                storage::BiomeSnapshot::Single(id) => domain::BiomeSection::from_raw_single(*id),
+                storage::BiomeSnapshot::Dense(cells) => domain::BiomeSection::from_raw_dense(cells),
+            }
+            .map_err(|_| invalid())?;
+            bytes += if biome.as_single().is_some() {
+                2
+            } else {
+                1 + domain::BIOMES_PER_SECTION
+            };
+            biomes.push(biome);
+        }
+        let biomes = biomes
+            .into_boxed_slice()
+            .try_into()
+            .map_err(|_| invalid())?;
         let snapshot = ChunkSnapshot::try_new(ChunkSnapshotParts {
             dimension: self.key().dimension,
             chunk: self.key().pos,
             revision: self.revision(),
             sections,
+            biomes,
         })
         .map_err(|_| invalid())?;
         Ok((snapshot, bytes))

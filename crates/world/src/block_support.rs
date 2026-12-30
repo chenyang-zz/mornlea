@@ -1,10 +1,6 @@
 use domain::blocks::{
-    AIR, BARRIER, BED_FOOT_SOUTH, BED_HEAD_EAST, BLOCK_ID_MAX, CARROT_FIRST, CARROT_MATURE, DIRT,
-    DOOR_LOWER_FIRST, DOOR_LOWER_LAST, DOOR_UPPER, FARMLAND_DRY, FARMLAND_WET, GLASS, GRASS,
-    GRAVEL, LEAVES, OAK_LOG, POTATO_FIRST, POTATO_MATURE, SAND, SAPLING, SHORT_GRASS, SNOW_BLOCK,
-    SNOW_LAYER_1, SNOW_LAYER_4, STONE, TORCH_STANDING, TORCH_WALL_NEG_X, TORCH_WALL_NEG_Z,
-    TORCH_WALL_POS_X, TORCH_WALL_POS_Z, WATER_FALLING, WATER_LEVEL_7, WATER_SOURCE, WHEAT_FIRST,
-    WHEAT_MATURE,
+    BlockId, DoorHinge, HorizontalFacing, SlabType, StairShape, TorchMount, VerticalHalf, block_id,
+    state_of,
 };
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -69,86 +65,280 @@ pub struct TorchAttachment {
     pub support_type: SupportType,
 }
 
-pub const fn door_lower_slab_face(block: u16) -> Option<SupportFace> {
-    if block < DOOR_LOWER_FIRST || block > DOOR_LOWER_LAST {
+pub const fn door_slab_face(block: u16) -> Option<SupportFace> {
+    let Some(state) = state_of(block) else {
+        return None;
+    };
+    if !matches!(state.block(), BlockId::Door) {
         return None;
     }
-    let index = block - DOOR_LOWER_FIRST;
-    Some(match (index / 2, index % 2 == 1) {
-        (0, false) | (1, true) => SupportFace::South,
-        (1, false) | (2, true) => SupportFace::West,
-        (2, false) | (3, true) => SupportFace::North,
-        _ => SupportFace::East,
+    let (Some(facing), Some(hinge), Some(open)) =
+        (state.facing(), state.door_hinge(), state.open())
+    else {
+        return None;
+    };
+    let dir = if !open {
+        facing
+    } else {
+        match hinge {
+            DoorHinge::Left => facing.counter_clockwise(),
+            DoorHinge::Right => facing.clockwise(),
+        }
+    };
+    Some(match dir {
+        HorizontalFacing::South => SupportFace::South,
+        HorizontalFacing::West => SupportFace::West,
+        HorizontalFacing::North => SupportFace::North,
+        HorizontalFacing::East => SupportFace::East,
     })
 }
 
+const fn face_matches_dir(face: SupportFace, dir: HorizontalFacing) -> bool {
+    match dir {
+        HorizontalFacing::North => matches!(face, SupportFace::North),
+        HorizontalFacing::South => matches!(face, SupportFace::South),
+        HorizontalFacing::East => matches!(face, SupportFace::East),
+        HorizontalFacing::West => matches!(face, SupportFace::West),
+    }
+}
+
 /// Reports whether `block` provides `kind` support on `face`.
-/// `below` is queried lazily only for `DOOR_UPPER`.
-pub fn is_face_sturdy(
-    block: u16,
-    below: impl FnOnce() -> Option<u16>,
-    face: SupportFace,
-    kind: SupportType,
-) -> bool {
-    let _ = kind;
-    if block >= BLOCK_ID_MAX {
+pub const fn is_face_sturdy(block: u16, face: SupportFace, kind: SupportType) -> bool {
+    let Some(state) = state_of(block) else {
+        return false;
+    };
+    let id = state.block();
+    if crate::is_empty_collision_block(block) || matches!(id, BlockId::Cactus) || id.is_leaves() {
         return false;
     }
-    match block {
-        AIR
-        | LEAVES
-        | WATER_SOURCE..=WATER_LEVEL_7
-        | WHEAT_FIRST..=WHEAT_MATURE
-        | POTATO_FIRST..=POTATO_MATURE
-        | CARROT_FIRST..=CARROT_MATURE
-        | TORCH_STANDING..=TORCH_WALL_NEG_Z
-        | SHORT_GRASS
-        | SNOW_LAYER_1..=SNOW_LAYER_4
-        | SAPLING => false,
-        FARMLAND_DRY..=FARMLAND_WET | BED_FOOT_SOUTH..=BED_HEAD_EAST => {
-            matches!(face, SupportFace::Down)
+    if id.is_bed() {
+        return matches!(face, SupportFace::Down);
+    }
+    match id {
+        BlockId::Farmland => matches!(face, SupportFace::Down),
+        BlockId::Composter => !matches!(face, SupportFace::Up),
+        BlockId::Door => match door_slab_face(block) {
+            Some(slab) => slab as u8 == face as u8,
+            None => false,
+        },
+        BlockId::OakSlab | BlockId::CobblestoneSlab => match state.slab_type() {
+            Some(SlabType::Double) => true,
+            Some(SlabType::Bottom) => matches!(face, SupportFace::Down),
+            Some(SlabType::Top) => matches!(face, SupportFace::Up),
+            None => false,
+        },
+        BlockId::OakStairs | BlockId::CobblestoneStairs => {
+            let half_face = match state.vertical_half() {
+                Some(VerticalHalf::Bottom) if matches!(face, SupportFace::Down) => true,
+                Some(VerticalHalf::Top) if matches!(face, SupportFace::Up) => true,
+                _ => false,
+            };
+            let side_face = match (state.stair_shape(), state.facing()) {
+                (Some(StairShape::Straight), Some(facing)) => face_matches_dir(face, facing),
+                (Some(StairShape::InnerLeft), Some(facing)) => {
+                    face_matches_dir(face, facing)
+                        || face_matches_dir(face, facing.counter_clockwise())
+                }
+                (Some(StairShape::InnerRight), Some(facing)) => {
+                    face_matches_dir(face, facing) || face_matches_dir(face, facing.clockwise())
+                }
+                _ => false,
+            };
+            half_face || side_face
         }
-        DOOR_LOWER_FIRST..=DOOR_LOWER_LAST => door_lower_slab_face(block) == Some(face),
-        DOOR_UPPER => below().and_then(door_lower_slab_face) == Some(face),
+        BlockId::OakTrapdoor => {
+            if matches!(state.open(), Some(true)) {
+                match state.facing() {
+                    Some(HorizontalFacing::North) => matches!(face, SupportFace::South),
+                    Some(HorizontalFacing::South) => matches!(face, SupportFace::North),
+                    Some(HorizontalFacing::West) => matches!(face, SupportFace::East),
+                    Some(HorizontalFacing::East) => matches!(face, SupportFace::West),
+                    None => false,
+                }
+            } else {
+                match state.vertical_half() {
+                    Some(VerticalHalf::Bottom) => matches!(face, SupportFace::Down),
+                    Some(VerticalHalf::Top) => matches!(face, SupportFace::Up),
+                    None => false,
+                }
+            }
+        }
+        BlockId::OakFence | BlockId::CobblestoneWall => {
+            matches!(face, SupportFace::Up) && matches!(kind, SupportType::Center)
+        }
+        BlockId::Chest
+        | BlockId::OakFenceGate
+        | BlockId::Ladder
+        | BlockId::GlassPane
+        | BlockId::IronBars
+        | BlockId::WhiteCarpet
+        | BlockId::Lantern
+        | BlockId::Campfire
+        | BlockId::Anvil
+        | BlockId::ChippedAnvil
+        | BlockId::DamagedAnvil
+        | BlockId::EnchantingTable
+        | BlockId::OakSign
+        | BlockId::OakWallSign
+        | BlockId::DragonEgg
+        | BlockId::PointedDripstone => false,
         _ => true,
     }
 }
 
-pub const fn torch_attachment(block: u16) -> Option<TorchAttachment> {
-    match block {
-        TORCH_STANDING => Some(TorchAttachment {
+pub const fn lantern_attachment(block: u16) -> Option<TorchAttachment> {
+    let Some(state) = state_of(block) else {
+        return None;
+    };
+    let Some(hanging) = state.hanging() else {
+        return None;
+    };
+    Some(if hanging {
+        TorchAttachment {
+            support_offset: (0, 1, 0),
+            required_support_face: SupportFace::Down,
+            support_type: SupportType::Center,
+        }
+    } else {
+        TorchAttachment {
             support_offset: (0, -1, 0),
             required_support_face: SupportFace::Up,
             support_type: SupportType::Center,
-        }),
-        TORCH_WALL_POS_X => Some(TorchAttachment {
-            support_offset: (-1, 0, 0),
-            required_support_face: SupportFace::East,
-            support_type: SupportType::Full,
-        }),
-        TORCH_WALL_NEG_X => Some(TorchAttachment {
-            support_offset: (1, 0, 0),
-            required_support_face: SupportFace::West,
-            support_type: SupportType::Full,
-        }),
-        TORCH_WALL_POS_Z => Some(TorchAttachment {
-            support_offset: (0, 0, -1),
-            required_support_face: SupportFace::South,
-            support_type: SupportType::Full,
-        }),
-        TORCH_WALL_NEG_Z => Some(TorchAttachment {
+        }
+    })
+}
+
+pub const fn supports_standing_sign(below: u16) -> bool {
+    !crate::is_empty_collision_block(below)
+}
+
+pub const fn supports_wall_sign(block: u16) -> bool {
+    !crate::is_empty_collision_block(block)
+}
+
+pub const fn wall_sign_attachment(block: u16) -> Option<TorchAttachment> {
+    let Some(state) = state_of(block) else {
+        return None;
+    };
+    if !matches!(state.block(), BlockId::OakWallSign) {
+        return None;
+    }
+    let Some(facing) = state.facing() else {
+        return None;
+    };
+    Some(match facing {
+        HorizontalFacing::North => TorchAttachment {
             support_offset: (0, 0, 1),
             required_support_face: SupportFace::North,
             support_type: SupportType::Full,
-        }),
-        _ => None,
+        },
+        HorizontalFacing::South => TorchAttachment {
+            support_offset: (0, 0, -1),
+            required_support_face: SupportFace::South,
+            support_type: SupportType::Full,
+        },
+        HorizontalFacing::West => TorchAttachment {
+            support_offset: (1, 0, 0),
+            required_support_face: SupportFace::West,
+            support_type: SupportType::Full,
+        },
+        HorizontalFacing::East => TorchAttachment {
+            support_offset: (-1, 0, 0),
+            required_support_face: SupportFace::East,
+            support_type: SupportType::Full,
+        },
+    })
+}
+
+pub const fn ladder_attachment(block: u16) -> Option<TorchAttachment> {
+    let Some(state) = state_of(block) else {
+        return None;
+    };
+    if !matches!(state.block(), BlockId::Ladder) {
+        return None;
     }
+    let Some(facing) = state.facing() else {
+        return None;
+    };
+    Some(match facing {
+        HorizontalFacing::North => TorchAttachment {
+            support_offset: (0, 0, 1),
+            required_support_face: SupportFace::North,
+            support_type: SupportType::Full,
+        },
+        HorizontalFacing::South => TorchAttachment {
+            support_offset: (0, 0, -1),
+            required_support_face: SupportFace::South,
+            support_type: SupportType::Full,
+        },
+        HorizontalFacing::West => TorchAttachment {
+            support_offset: (1, 0, 0),
+            required_support_face: SupportFace::West,
+            support_type: SupportType::Full,
+        },
+        HorizontalFacing::East => TorchAttachment {
+            support_offset: (-1, 0, 0),
+            required_support_face: SupportFace::East,
+            support_type: SupportType::Full,
+        },
+    })
+}
+
+pub const fn supports_carpet(below: u16) -> bool {
+    !matches!(block_id(below), Some(BlockId::Air) | None)
+}
+
+pub const fn torch_attachment(block: u16) -> Option<TorchAttachment> {
+    let Some(state) = state_of(block) else {
+        return None;
+    };
+    let Some(mount) = state.torch_mount() else {
+        return None;
+    };
+    Some(match mount {
+        TorchMount::Standing => TorchAttachment {
+            support_offset: (0, -1, 0),
+            required_support_face: SupportFace::Up,
+            support_type: SupportType::Center,
+        },
+        TorchMount::WallPosX => TorchAttachment {
+            support_offset: (-1, 0, 0),
+            required_support_face: SupportFace::East,
+            support_type: SupportType::Full,
+        },
+        TorchMount::WallNegX => TorchAttachment {
+            support_offset: (1, 0, 0),
+            required_support_face: SupportFace::West,
+            support_type: SupportType::Full,
+        },
+        TorchMount::WallPosZ => TorchAttachment {
+            support_offset: (0, 0, -1),
+            required_support_face: SupportFace::South,
+            support_type: SupportType::Full,
+        },
+        TorchMount::WallNegZ => TorchAttachment {
+            support_offset: (0, 0, 1),
+            required_support_face: SupportFace::North,
+            support_type: SupportType::Full,
+        },
+    })
 }
 
 pub const fn snow_support(block: u16) -> Option<SnowSupport> {
-    match block {
-        GRASS | DIRT | STONE | SAND | GRAVEL | SNOW_BLOCK => Some(SnowSupport::Ground),
-        OAK_LOG | LEAVES => Some(SnowSupport::Canopy),
+    let Some(id) = block_id(block) else {
+        return None;
+    };
+    if id.is_log() || id.is_leaves() {
+        return Some(SnowSupport::Canopy);
+    }
+    match id {
+        BlockId::Grass
+        | BlockId::Dirt
+        | BlockId::Stone
+        | BlockId::Sand
+        | BlockId::Sandstone
+        | BlockId::Gravel
+        | BlockId::SnowBlock => Some(SnowSupport::Ground),
         _ => None,
     }
 }
@@ -162,290 +352,110 @@ pub const fn is_snow_canopy_block(block: u16) -> bool {
 }
 
 pub const fn supports_crop(below: u16) -> bool {
-    matches!(below, FARMLAND_DRY | FARMLAND_WET)
+    matches!(block_id(below), Some(BlockId::Farmland))
 }
 
 pub const fn supports_sapling(below: u16) -> bool {
-    matches!(below, DIRT | GRASS)
+    matches!(block_id(below), Some(BlockId::Dirt | BlockId::Grass))
 }
 
 pub const fn supports_short_grass(below: u16) -> bool {
-    below == GRASS
+    matches!(block_id(below), Some(BlockId::Grass))
+}
+
+pub const fn supports_ground_flora(below: u16) -> bool {
+    matches!(block_id(below), Some(BlockId::Dirt | BlockId::Grass))
+}
+
+pub const fn supports_sugar_cane_base(below: u16) -> bool {
+    matches!(
+        block_id(below),
+        Some(BlockId::Dirt | BlockId::Grass | BlockId::Sand)
+    )
+}
+
+pub const fn supports_cactus_base(below: u16) -> bool {
+    matches!(block_id(below), Some(BlockId::Sand | BlockId::Cactus))
+}
+
+pub const fn blocks_cactus_neighbor(neighbor: u16) -> bool {
+    !crate::is_empty_collision_block(neighbor) || crate::is_lava(neighbor)
+}
+
+pub const fn supports_mushroom(below: u16) -> bool {
+    is_face_sturdy(below, SupportFace::Up, SupportType::Full)
 }
 
 pub const fn farmland_survives_under(above: u16) -> bool {
-    matches!(
-        above,
-        AIR | WATER_SOURCE..=WATER_LEVEL_7
-            | WHEAT_FIRST..=WHEAT_MATURE
-            | POTATO_FIRST..=POTATO_MATURE
-            | CARROT_FIRST..=CARROT_MATURE
-            | TORCH_STANDING..=TORCH_WALL_NEG_Z
-            | SHORT_GRASS
-            | SNOW_LAYER_1..=SNOW_LAYER_4
-            | SAPLING
-    )
+    crate::is_empty_collision_block(above) && !crate::is_lava(above)
+}
+
+pub const fn supports_fire(below: u16, neighbors: [u16; 6]) -> bool {
+    if is_face_sturdy(below, SupportFace::Up, SupportType::Full) {
+        return true;
+    }
+    let mut i = 0usize;
+    while i < neighbors.len() {
+        if crate::fluid_rules::is_lava_flammable(neighbors[i]) {
+            return true;
+        }
+        i += 1;
+    }
+    false
 }
 
 pub const fn grass_survives_under(above: u16) -> bool {
-    matches!(
-        above,
-        AIR | BARRIER
-            | LEAVES
-            | GLASS
-            | WATER_FALLING..=WATER_LEVEL_7
-            | FARMLAND_DRY..=FARMLAND_WET
-            | WHEAT_FIRST..=WHEAT_MATURE
-            | POTATO_FIRST..=POTATO_MATURE
-            | CARROT_FIRST..=CARROT_MATURE
-            | DOOR_LOWER_FIRST..=DOOR_UPPER
-            | TORCH_STANDING..=TORCH_WALL_NEG_Z
-            | BED_FOOT_SOUTH..=BED_HEAD_EAST
-            | SHORT_GRASS
-            | SNOW_LAYER_1..=SNOW_LAYER_4
-            | SAPLING
-    )
+    let Some(state) = state_of(above) else {
+        return false;
+    };
+    if crate::is_water_source(above) {
+        return false;
+    }
+    let id = state.block();
+    if id.is_bed() {
+        return true;
+    }
+    match id {
+        BlockId::Lava => false,
+        BlockId::Fire
+        | BlockId::Barrier
+        | BlockId::Glass
+        | BlockId::Farmland
+        | BlockId::Door
+        | BlockId::Cactus => true,
+        _ => {
+            id.is_leaves()
+                || crate::is_empty_collision_block(above)
+                || crate::arch_shapes::is_non_full_arch_block(above)
+        }
+    }
 }
 
 pub const fn is_core_random_tick_block(block: u16) -> bool {
+    let Some(state) = state_of(block) else {
+        return false;
+    };
+    let id = state.block();
+    if id.is_sapling() {
+        return true;
+    }
+    if id.is_leaves() {
+        return matches!(state.leaf_distance(), Some(7))
+            && matches!(state.persistent(), Some(false));
+    }
     matches!(
-        block,
-        GRASS
-            | FARMLAND_DRY..=FARMLAND_WET
-            | WHEAT_FIRST..=WHEAT_MATURE
-            | POTATO_FIRST..=POTATO_MATURE
-            | CARROT_FIRST..=CARROT_MATURE
-            | SAPLING
+        id,
+        BlockId::Grass
+            | BlockId::Farmland
+            | BlockId::Wheat
+            | BlockId::Potato
+            | BlockId::Carrot
+            | BlockId::SugarCane
+            | BlockId::Cactus
+            | BlockId::Lava
     )
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::ray_shapes::door_lower_box;
-    use domain::blocks::WORKBENCH;
-    use std::cell::Cell;
-
-    #[test]
-    fn support_face_offsets_and_opposites_are_involutions() {
-        for face in SupportFace::ALL {
-            let opp = face.opposite();
-            assert_eq!(opp.opposite(), face);
-            let (x, y, z) = face.offset();
-            let (ox, oy, oz) = opp.offset();
-            assert_eq!((x + ox, y + oy, z + oz), (0, 0, 0));
-        }
-    }
-
-    #[test]
-    fn face_sturdiness_covers_all_registered_blocks_and_unregistered_sentinel() {
-        let called = Cell::new(false);
-        for id in 0..=BLOCK_ID_MAX {
-            for face in SupportFace::ALL {
-                for kind in [SupportType::Full, SupportType::Center] {
-                    called.set(false);
-                    let sturdy = is_face_sturdy(
-                        id,
-                        || {
-                            called.set(true);
-                            Some(DOOR_LOWER_FIRST)
-                        },
-                        face,
-                        kind,
-                    );
-                    if id != DOOR_UPPER {
-                        assert!(!called.get(), "unexpected below query for block {id}");
-                    }
-                    let expected = match id {
-                        BLOCK_ID_MAX => false,
-                        AIR
-                        | LEAVES
-                        | WATER_SOURCE..=WATER_LEVEL_7
-                        | WHEAT_FIRST..=WHEAT_MATURE
-                        | POTATO_FIRST..=POTATO_MATURE
-                        | CARROT_FIRST..=CARROT_MATURE
-                        | TORCH_STANDING..=TORCH_WALL_NEG_Z
-                        | SHORT_GRASS
-                        | SNOW_LAYER_1..=SNOW_LAYER_4
-                        | SAPLING => false,
-                        FARMLAND_DRY..=FARMLAND_WET | BED_FOOT_SOUTH..=BED_HEAD_EAST => {
-                            face == SupportFace::Down
-                        }
-                        DOOR_LOWER_FIRST..=DOOR_LOWER_LAST => {
-                            let expected_face = match id {
-                                62 | 65 => SupportFace::South,
-                                64 | 67 => SupportFace::West,
-                                66 | 69 => SupportFace::North,
-                                68 | 63 => SupportFace::East,
-                                _ => unreachable!(),
-                            };
-                            face == expected_face
-                        }
-                        DOOR_UPPER => face == SupportFace::South,
-                        _ => true,
-                    };
-                    assert_eq!(sturdy, expected, "block {id} face {face:?} kind {kind:?}");
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn door_lower_and_upper_sturdiness_match_slab_geometry() {
-        for lower in DOOR_LOWER_FIRST..=DOOR_LOWER_LAST {
-            let b = door_lower_box(lower);
-            for face in SupportFace::ALL {
-                let covers_face = match face {
-                    SupportFace::Down => {
-                        b.min[1] == 0.0
-                            && b.min[0] == 0.0
-                            && b.max[0] == 1.0
-                            && b.min[2] == 0.0
-                            && b.max[2] == 1.0
-                    }
-                    SupportFace::Up => {
-                        b.max[1] == 1.0
-                            && b.min[0] == 0.0
-                            && b.max[0] == 1.0
-                            && b.min[2] == 0.0
-                            && b.max[2] == 1.0
-                    }
-                    SupportFace::North => {
-                        b.min[2] == 0.0
-                            && b.min[0] == 0.0
-                            && b.max[0] == 1.0
-                            && b.min[1] == 0.0
-                            && b.max[1] == 1.0
-                    }
-                    SupportFace::South => {
-                        b.max[2] == 1.0
-                            && b.min[0] == 0.0
-                            && b.max[0] == 1.0
-                            && b.min[1] == 0.0
-                            && b.max[1] == 1.0
-                    }
-                    SupportFace::West => {
-                        b.min[0] == 0.0
-                            && b.min[2] == 0.0
-                            && b.max[2] == 1.0
-                            && b.min[1] == 0.0
-                            && b.max[1] == 1.0
-                    }
-                    SupportFace::East => {
-                        b.max[0] == 1.0
-                            && b.min[2] == 0.0
-                            && b.max[2] == 1.0
-                            && b.min[1] == 0.0
-                            && b.max[1] == 1.0
-                    }
-                };
-                assert_eq!(
-                    is_face_sturdy(lower, || None, face, SupportType::Full),
-                    covers_face,
-                    "lower {lower} face {face:?}"
-                );
-                assert_eq!(
-                    is_face_sturdy(DOOR_UPPER, || Some(lower), face, SupportType::Full),
-                    covers_face,
-                    "upper over {lower} face {face:?}"
-                );
-            }
-        }
-        for face in SupportFace::ALL {
-            assert!(!is_face_sturdy(
-                DOOR_UPPER,
-                || None,
-                face,
-                SupportType::Full
-            ));
-            assert!(!is_face_sturdy(
-                DOOR_UPPER,
-                || Some(STONE),
-                face,
-                SupportType::Full
-            ));
-        }
-    }
-
-    #[test]
-    fn torch_attachment_and_survival_predicates_match_table() {
-        for id in 0..=BLOCK_ID_MAX {
-            if let Some(attachment) = torch_attachment(id) {
-                assert_eq!(
-                    attachment.support_offset,
-                    attachment.required_support_face.opposite().offset(),
-                    "torch {id}"
-                );
-                let expected_kind = if id == TORCH_STANDING {
-                    SupportType::Center
-                } else {
-                    SupportType::Full
-                };
-                assert_eq!(attachment.support_type, expected_kind, "torch {id}");
-            } else {
-                assert!(!(TORCH_STANDING..=TORCH_WALL_NEG_Z).contains(&id));
-            }
-            assert_eq!(
-                is_snow_ground_block(id),
-                matches!(id, GRASS | DIRT | STONE | SAND | GRAVEL | SNOW_BLOCK),
-                "snow ground {id}"
-            );
-            assert_eq!(
-                is_snow_canopy_block(id),
-                matches!(id, OAK_LOG | LEAVES),
-                "snow canopy {id}"
-            );
-            assert_eq!(supports_crop(id), matches!(id, FARMLAND_DRY | FARMLAND_WET));
-            assert_eq!(supports_sapling(id), matches!(id, DIRT | GRASS));
-            assert_eq!(supports_short_grass(id), id == GRASS);
-            assert_eq!(
-                farmland_survives_under(id),
-                matches!(
-                    id,
-                    AIR | WATER_SOURCE..=WATER_LEVEL_7
-                        | WHEAT_FIRST..=WHEAT_MATURE
-                        | POTATO_FIRST..=POTATO_MATURE
-                        | CARROT_FIRST..=CARROT_MATURE
-                        | TORCH_STANDING..=TORCH_WALL_NEG_Z
-                        | SHORT_GRASS
-                        | SNOW_LAYER_1..=SNOW_LAYER_4
-                        | SAPLING
-                ),
-                "farmland survives under {id}"
-            );
-            let expected_grass_alive =
-                !matches!(id, BLOCK_ID_MAX | WATER_SOURCE | WORKBENCH | 2..=18 | 21..=26);
-            assert_eq!(
-                grass_survives_under(id),
-                expected_grass_alive,
-                "grass survives under {id}"
-            );
-            assert_eq!(
-                is_core_random_tick_block(id),
-                matches!(
-                    id,
-                    GRASS
-                        | FARMLAND_DRY..=FARMLAND_WET
-                        | WHEAT_FIRST..=WHEAT_MATURE
-                        | POTATO_FIRST..=POTATO_MATURE
-                        | CARROT_FIRST..=CARROT_MATURE
-                        | SAPLING
-                ),
-                "core random tick {id}"
-            );
-        }
-        assert!(!is_core_random_tick_block(DIRT));
-        assert!(is_face_sturdy(
-            GLASS,
-            || None,
-            SupportFace::Up,
-            SupportType::Full
-        ));
-        assert!(!is_face_sturdy(
-            LEAVES,
-            || None,
-            SupportFace::Up,
-            SupportType::Center
-        ));
-    }
-}
+#[path = "block_support_tests.rs"]
+mod tests;

@@ -22,6 +22,7 @@ fn empty() -> Chunk {
             };
             24
         ],
+        biomes: storage::uniform_biome_sections(0),
         drops: vec![Default::default(); 32],
         furnaces: vec![Default::default(); 32],
         chests: vec![Default::default(); 16],
@@ -265,7 +266,7 @@ fn invalid_chunk_refuses() {
     chunk.sections.pop();
     assert!(ReadyChunk::try_new(key(0), 1, 1, chunk).is_err());
     let mut chunk = empty();
-    chunk.sections[0].single = 90;
+    chunk.sections[0].single = domain::blocks::BLOCK_ID_MAX;
     assert!(ReadyChunk::try_new(key(0), 1, 1, chunk).is_err());
     let mut chunk = empty();
     chunk.drops[0].active = true;

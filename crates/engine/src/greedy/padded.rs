@@ -2,7 +2,7 @@
 use crate::input::MeshInput;
 use crate::native::contracts::MeshView;
 
-use super::table::{FLAG_AXIAL, FLAG_OPAQUE, FLAG_PLANT, GreedyTable};
+use super::table::{FLAG_AXIAL, FLAG_OPAQUE, FLAG_PLANT, FLAG_WATERLOGGED, GreedyTable};
 
 pub(super) const PAD: usize = 18;
 pub(super) const PAD_SLICE: usize = PAD * PAD;
@@ -25,14 +25,16 @@ fn view_block(blocks: &[u16; 110_592], px: usize, py: usize, pz: usize) -> u16 {
 }
 
 pub(super) struct PaddedGrid {
-    pub(super) rows: [u8; PAD_VOL],
+    pub(super) rows: [u16; PAD_VOL],
     pub(super) opaque_rows: [u32; PAD_SLICE],
     pub(super) axial_rows: [u16; 256],
     pub(super) plant_rows: [u16; 256],
     pub(super) model_rows: [u16; 256],
+    pub(super) waterlogged_rows: [u16; 256],
     pub(super) has_axial: bool,
     pub(super) has_plants: bool,
     pub(super) has_models: bool,
+    pub(super) has_waterlogged: bool,
 }
 
 impl PaddedGrid {
@@ -43,9 +45,11 @@ impl PaddedGrid {
             axial_rows: [0; 256],
             plant_rows: [0; 256],
             model_rows: [0; 256],
+            waterlogged_rows: [0; 256],
             has_axial: false,
             has_plants: false,
             has_models: false,
+            has_waterlogged: false,
         }
     }
 
@@ -77,25 +81,32 @@ pub(crate) fn can_uniform_skip(view: &MeshView<'_>) -> bool {
     let Some(row) = view.registry.index(first) else {
         return true;
     };
+    if view.registry.is_waterlogged_row(row) {
+        return false;
+    }
     let entry = &view.registry.entries()[row];
     let has_plant = crate::quad::plant_material(entry.material[0]);
     let has_model = entry.model != crate::native::contracts::MeshModel::Default;
     let len = view.registry.entries().len();
-    let (mask0, mask1) = super::table::valid_entry_masks(len);
+    let masks = super::table::valid_entry_masks(len);
     let wpr = view.registry.words_per_row();
     let vis = view.registry.visibility();
     let base = row * wpr;
-    let vis0 = vis[base] & mask0;
-    let vis1 = if wpr > 1 { vis[base + 1] & mask1 } else { 0 };
-    let is_axial = !has_model && (vis0 | vis1) != 0;
+    let mut any_vis = 0_u64;
+    for w in 0..wpr {
+        any_vis |= vis[base + w] & masks[w];
+    }
+    let is_axial = !has_model && any_vis != 0;
     if !is_axial && !has_plant && !has_model {
         return true;
     }
     if has_plant || has_model {
         return false;
     }
-    let vis_pair = [vis0, vis1];
-    let face_visible = |col: usize| vis_pair[col >> 6] & (1_u64 << (col & 63)) != 0;
+    let face_visible = |col: usize| {
+        let word = col >> 6;
+        word < wpr && (vis[base + word] & masks[word] & (1_u64 << (col & 63))) != 0
+    };
     if face_visible(row) {
         return false;
     }
@@ -155,13 +166,20 @@ impl PaddedGrid {
                 } else {
                     0
                 };
+                let wl_bits = if f & FLAG_WATERLOGGED != 0 {
+                    u16::MAX
+                } else {
+                    0
+                };
                 grid.has_axial |= ax_bits != 0;
                 grid.has_plants |= pl_bits != 0;
                 grid.has_models |= md_bits != 0;
+                grid.has_waterlogged |= wl_bits != 0;
                 let mask_base = y * 16;
                 grid.axial_rows[mask_base..mask_base + 16].fill(ax_bits);
                 grid.plant_rows[mask_base..mask_base + 16].fill(pl_bits);
                 grid.model_rows[mask_base..mask_base + 16].fill(md_bits);
+                grid.waterlogged_rows[mask_base..mask_base + 16].fill(wl_bits);
                 for z in 0..16 {
                     let pz = z + 1;
                     let dst = pad_idx(1, py, pz);
@@ -178,6 +196,7 @@ impl PaddedGrid {
                 let mut ax_bits = 0_u16;
                 let mut pl_bits = 0_u16;
                 let mut md_bits = 0_u16;
+                let mut wl_bits = 0_u16;
                 for (x, &id) in src.iter().enumerate() {
                     let row = table.row_of(id);
                     grid.rows[dst + x] = row;
@@ -195,15 +214,20 @@ impl PaddedGrid {
                     if table.model[usize::from(row)] != 0 {
                         md_bits |= bit;
                     }
+                    if f & FLAG_WATERLOGGED != 0 {
+                        wl_bits |= bit;
+                    }
                 }
                 grid.opaque_rows[py * PAD + pz] = op_bits;
                 let mask_idx = y * 16 + z;
                 grid.axial_rows[mask_idx] = ax_bits;
                 grid.plant_rows[mask_idx] = pl_bits;
                 grid.model_rows[mask_idx] = md_bits;
+                grid.waterlogged_rows[mask_idx] = wl_bits;
                 grid.has_axial |= ax_bits != 0;
                 grid.has_plants |= pl_bits != 0;
                 grid.has_models |= md_bits != 0;
+                grid.has_waterlogged |= wl_bits != 0;
             }
         }
 
@@ -237,6 +261,7 @@ impl PaddedGrid {
                 let mut ax_bits = 0_u16;
                 let mut pl_bits = 0_u16;
                 let mut md_bits = 0_u16;
+                let mut wl_bits = 0_u16;
                 let base = pad_idx(0, py, pz);
                 for px in 0..PAD {
                     let x = px as i32 - 1;
@@ -257,6 +282,9 @@ impl PaddedGrid {
                         if table.model[usize::from(row)] != 0 {
                             md_bits |= bit;
                         }
+                        if f & FLAG_WATERLOGGED != 0 {
+                            wl_bits |= bit;
+                        }
                     }
                 }
                 grid.opaque_rows[py * PAD + pz] = op_bits;
@@ -265,9 +293,11 @@ impl PaddedGrid {
                     grid.axial_rows[mask_idx] = ax_bits;
                     grid.plant_rows[mask_idx] = pl_bits;
                     grid.model_rows[mask_idx] = md_bits;
+                    grid.waterlogged_rows[mask_idx] = wl_bits;
                     grid.has_axial |= ax_bits != 0;
                     grid.has_plants |= pl_bits != 0;
                     grid.has_models |= md_bits != 0;
+                    grid.has_waterlogged |= wl_bits != 0;
                 }
             }
         }

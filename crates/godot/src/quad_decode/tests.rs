@@ -1,12 +1,14 @@
 use super::geometry::{face_shade, hemi_factor};
 use super::{
     BED_MATERIAL_FIRST, BED_MATERIAL_LAST, CUTOUT_MATERIAL_GLASS, CUTOUT_MATERIAL_LEAVES,
-    DOOR_MATERIAL, DecodedQuad, FARMLAND_MATERIAL_FIRST, FARMLAND_MATERIAL_LAST, Face,
-    PLANT_MATERIAL_FIRST, PLANT_MATERIAL_LAST, PLANT_MATERIAL_SAPLING, PLANT_MATERIAL_SHORT_GRASS,
-    PLANT_RESERVED_MASK, QUAD_BYTES, QUAD_INDICES, QuadClass, SHIFT_AO, SHIFT_CORNER2,
-    SHIFT_CORNER3, SHIFT_FACE, SHIFT_H, SHIFT_LIGHT, SHIFT_MAT, SHIFT_W, SHIFT_X, SHIFT_Y, SHIFT_Z,
-    Shape, TORCH_MATERIAL, TestQuad, WATER_MATERIAL, classify, corner_height_material,
-    cutout_material, decode_quad, decode_section, expand, plant_material,
+    CUTOUT_MATERIAL_LEAVES_FIRST, CUTOUT_MATERIAL_LEAVES_LAST, DOOR_MATERIAL, DecodedQuad,
+    FARMLAND_MATERIAL_FIRST, FARMLAND_MATERIAL_LAST, Face, PLANT_MATERIAL_FIRE,
+    PLANT_MATERIAL_FIRST, PLANT_MATERIAL_FLORA_FIRST, PLANT_MATERIAL_FLORA_LAST,
+    PLANT_MATERIAL_LAST, PLANT_MATERIAL_SAPLING, PLANT_MATERIAL_SHORT_GRASS, PLANT_RESERVED_MASK,
+    QUAD_BYTES, QUAD_INDICES, QuadClass, SHIFT_AO, SHIFT_CORNER2, SHIFT_CORNER3, SHIFT_FACE,
+    SHIFT_H, SHIFT_LIGHT, SHIFT_MAT, SHIFT_W, SHIFT_X, SHIFT_Y, SHIFT_Z, Shape, TORCH_MATERIAL,
+    TestQuad, WATER_MATERIAL, classify, corner_height_material, cutout_material, decode_quad,
+    decode_section, expand, plant_material,
 };
 use crate::abi;
 
@@ -575,22 +577,10 @@ fn quad_decode_splits_mixed_section_payload_by_material() {
     let geometry = decode_section(&[terrain, cutout, water]).expect("mixed payload must decode");
     assert_eq!(geometry.opaque.vertices.len(), 4);
     assert_eq!(geometry.opaque.indices, QUAD_INDICES);
-    assert_eq!(geometry.opaque.cull_faces, vec![Face::PosY as u8]);
     assert_eq!(geometry.cutout.vertices.len(), 4);
     assert_eq!(geometry.cutout.indices, QUAD_INDICES);
-    assert_eq!(geometry.cutout.cull_faces, vec![Face::PosY as u8]);
     assert_eq!(geometry.water.vertices.len(), 4);
     assert_eq!(geometry.water.indices, QUAD_INDICES);
-    assert_eq!(geometry.water.cull_faces, vec![super::CULL_FACE_NONE]);
-
-    let plant = TestQuad {
-        face: 6,
-        material: PLANT_MATERIAL_FIRST,
-        ..TestQuad::default()
-    }
-    .pack();
-    let plant_geom = decode_section(&[plant]).expect("plant must decode");
-    assert_eq!(plant_geom.cutout.cull_faces, vec![super::CULL_FACE_NONE]);
 
     let water_only = decode_section(&[water, water]).expect("water-only payload must decode");
     assert_eq!(water_only.water.vertices.len(), 8);
@@ -741,6 +731,114 @@ fn quad_decode_rejects_nonzero_plant_reserved_bits() {
 }
 
 #[test]
+fn quad_decode_classifies_multi_species_leaves_flora_and_opaque_blocks() {
+    assert_eq!(
+        (
+            CUTOUT_MATERIAL_LEAVES_FIRST,
+            CUTOUT_MATERIAL_LEAVES_LAST,
+            PLANT_MATERIAL_FLORA_FIRST,
+            PLANT_MATERIAL_FLORA_LAST,
+        ),
+        (222, 225, 226, 245)
+    );
+
+    for material in CUTOUT_MATERIAL_LEAVES_FIRST..=CUTOUT_MATERIAL_LEAVES_LAST {
+        assert!(
+            cutout_material(material),
+            "leaves {material} must be cutout"
+        );
+        assert!(
+            !plant_material(material),
+            "leaves {material} must not be plant"
+        );
+        let quad = decoded(TestQuad {
+            face: 3,
+            material,
+            ..TestQuad::default()
+        });
+        assert_eq!(classify(&quad), QuadClass::Cutout, "leaves {material}");
+    }
+
+    for material in PLANT_MATERIAL_FLORA_FIRST..=PLANT_MATERIAL_FLORA_LAST {
+        assert!(plant_material(material), "flora {material} must be plant");
+        assert!(cutout_material(material), "flora {material} must be cutout");
+        for face in 0..6u8 {
+            let axial = TestQuad {
+                face,
+                material,
+                ..TestQuad::default()
+            }
+            .pack();
+            assert_eq!(
+                decode_quad(axial),
+                Err(abi::STATUS_INTERNAL),
+                "flora {material} on axial face {face}"
+            );
+        }
+        for face in 6..8u8 {
+            let quad = decoded(TestQuad {
+                face,
+                material,
+                ..TestQuad::default()
+            });
+            assert_eq!(classify(&quad), QuadClass::Cutout, "flora {material}");
+        }
+    }
+
+    for material in (204..=221).chain([246]) {
+        assert!(
+            !plant_material(material),
+            "material {material} must not be plant"
+        );
+        assert!(
+            !cutout_material(material),
+            "material {material} must not be cutout"
+        );
+        let quad = decoded(TestQuad {
+            face: 3,
+            material,
+            ..TestQuad::default()
+        });
+        assert_eq!(classify(&quad), QuadClass::Opaque, "material {material}");
+    }
+
+    assert_eq!(PLANT_MATERIAL_FIRE, 255);
+    assert!(plant_material(PLANT_MATERIAL_FIRE));
+    assert!(cutout_material(PLANT_MATERIAL_FIRE));
+    for face in 0..6u8 {
+        let axial = TestQuad {
+            face,
+            material: PLANT_MATERIAL_FIRE,
+            ..TestQuad::default()
+        }
+        .pack();
+        assert_eq!(
+            decode_quad(axial),
+            Err(abi::STATUS_INTERNAL),
+            "fire on axial face {face}"
+        );
+    }
+    for face in 6..8u8 {
+        let quad = decoded(TestQuad {
+            face,
+            material: PLANT_MATERIAL_FIRE,
+            ..TestQuad::default()
+        });
+        assert_eq!(classify(&quad), QuadClass::Cutout, "fire diagonal {face}");
+    }
+    for material in 250..=254u16 {
+        assert!(!plant_material(material));
+        assert!(!cutout_material(material));
+        let quad = decoded(TestQuad {
+            face: 3,
+            material,
+            ..TestQuad::default()
+        });
+        assert_eq!(classify(&quad), QuadClass::Opaque, "material {material}");
+    }
+}
+
+#[test]
 fn quad_decode_rejects_a_whole_section_on_one_invalid_quad() {
     let good = TestQuad::default().pack();
     let bad = TestQuad::default().pack() | 1 << 63;
@@ -749,4 +847,84 @@ fn quad_decode_rejects_a_whole_section_on_one_invalid_quad() {
         Err(abi::STATUS_INTERNAL)
     );
     assert_eq!(decode_section(&[]), Err(abi::STATUS_INTERNAL));
+}
+
+#[test]
+fn quad_decode_sub_boxes_expand_bounds_classify_arch_cutouts_and_reject_invalid() {
+    use super::{
+        CUTOUT_MATERIAL_ARCH_FIRST, CUTOUT_MATERIAL_ARCH_LAST, SUB_BOX_QUAD_BYTES,
+        SectionQuadBatch, SubBoxQuad, decode_section_batch, decode_sub_box,
+    };
+
+    for material in CUTOUT_MATERIAL_ARCH_FIRST..=CUTOUT_MATERIAL_ARCH_LAST {
+        assert!(!plant_material(material));
+        assert!(cutout_material(material));
+        let sub = SubBoxQuad {
+            x: 2,
+            y: 3,
+            z: 4,
+            face: 3,
+            material,
+            ao: 0,
+            light: 0,
+            bounds: [2, 4, 14, 12, 8],
+        };
+        let quad = decode_sub_box(sub).expect("valid sub-box must decode");
+        assert_eq!(classify(&quad), QuadClass::Cutout);
+        let expanded = expand(&quad);
+        approx(expanded.vertices[0].position[1], 3.5);
+        approx(expanded.vertices[0].position[2], 4.0 + 2.0 / 16.0);
+        approx(expanded.vertices[0].position[0], 2.0 + 4.0 / 16.0);
+        approx(expanded.vertices[2].position[2], 4.0 + 14.0 / 16.0);
+        approx(expanded.vertices[2].position[0], 2.0 + 12.0 / 16.0);
+
+        let batch = SectionQuadBatch {
+            packed: vec![TestQuad::default().pack()],
+            sub_boxes: vec![sub],
+        };
+        assert_eq!(batch.byte_len(), QUAD_BYTES + SUB_BOX_QUAD_BYTES);
+        assert!(SUB_BOX_QUAD_BYTES > QUAD_BYTES);
+        let geometry = decode_section_batch(&batch).expect("sub-box batch must decode");
+        assert_eq!(geometry.cutout.vertices.len(), 4);
+        assert_eq!(geometry.opaque.vertices.len(), 4);
+        assert!(geometry.water.vertices.is_empty());
+    }
+
+    let valid = SubBoxQuad {
+        x: 0,
+        y: 0,
+        z: 0,
+        face: 3,
+        material: 0,
+        ao: 0,
+        light: 0,
+        bounds: [0, 0, 16, 16, 8],
+    };
+    for bad_bounds in [
+        [8, 0, 8, 16, 16],
+        [0, 10, 16, 10, 8],
+        [0, 0, 17, 16, 8],
+        [0, 0, 16, 17, 8],
+        [0, 0, 16, 16, 17],
+    ] {
+        assert_eq!(
+            decode_sub_box(SubBoxQuad {
+                bounds: bad_bounds,
+                ..valid
+            }),
+            Err(abi::STATUS_INTERNAL)
+        );
+    }
+    for bad in [
+        SubBoxQuad { face: 6, ..valid },
+        SubBoxQuad { x: 16, ..valid },
+        SubBoxQuad { y: 16, ..valid },
+        SubBoxQuad { z: 16, ..valid },
+        SubBoxQuad {
+            material: PLANT_MATERIAL_FIRST,
+            ..valid
+        },
+    ] {
+        assert_eq!(decode_sub_box(bad), Err(abi::STATUS_INTERNAL));
+    }
 }

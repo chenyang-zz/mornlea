@@ -2,8 +2,8 @@ pub(crate) mod sky;
 
 use ::client::presentation::WorldUiView;
 use ::client::presentation::frame::{FamilyRecords, PresentationFrame};
-use domain::{Season, Weather};
-use godot::classes::environment::{AmbientSource, FogMode};
+use domain::{Dimension, FogType, Season, Weather};
+use godot::classes::environment::{AmbientSource, BgMode, FogMode};
 use godot::classes::{INode, Node, ResourceLoader, ShaderMaterial, WorldEnvironment};
 use godot::prelude::*;
 
@@ -46,10 +46,12 @@ pub(crate) struct MornleaEnvironmentFeature {
     active: bool,
     weather_state: Weather,
     season_state: Season,
+    dimension: Dimension,
     display_time_ticks: u16,
     thunder_flash: f32,
     atmosphere: SkyAtmosphere,
-    last_synced: Option<(u16, Weather, Season, u16)>,
+    software_terrain: bool,
+    last_synced: Option<(Dimension, u16, Weather, Season, i32, bool)>,
     #[base]
     base: Base<Node>,
 }
@@ -63,9 +65,11 @@ impl INode for MornleaEnvironmentFeature {
             active: false,
             weather_state: Weather::Clear,
             season_state: Season::Spring,
+            dimension: Dimension::OVERWORLD,
             display_time_ticks: 6_000,
             thunder_flash: 0.0,
             atmosphere: SkyAtmosphere::default(),
+            software_terrain: false,
             last_synced: None,
             base,
         }
@@ -172,11 +176,26 @@ impl MornleaEnvironmentFeature {
 
     pub(crate) fn deactivate(&mut self) {
         self.active = false;
+        self.software_terrain = false;
         self.clear();
         self.last_synced = None;
         self.sync_visuals();
         self.world_environment = None;
         self.terrain_materials = [None, None, None];
+    }
+
+    pub(crate) fn set_software_terrain(&mut self, enabled: bool) {
+        if self.software_terrain != enabled {
+            self.software_terrain = enabled;
+            self.last_synced = None;
+            if self.active {
+                self.sync_visuals();
+            }
+        }
+    }
+
+    pub(crate) fn current_atmosphere(&self) -> SkyAtmosphere {
+        self.atmosphere
     }
 
     pub(crate) fn apply_frame(&mut self, frame: &PresentationFrame) {
@@ -191,11 +210,15 @@ impl MornleaEnvironmentFeature {
         for family in frame.families() {
             if let FamilyRecords::WorldUi(records) = family.records() {
                 for record in records.iter().rev() {
-                    if let WorldUiView::Environment(state) = record.view() {
+                    if let WorldUiView::Environment(environment) = record.view() {
+                        let state = environment.world();
+                        self.dimension = environment.dimension();
                         self.weather_state = state.weather();
                         self.season_state = state.season();
                         self.display_time_ticks = state.effective_day_phase();
-                        if self.weather_state != Weather::Thunder {
+                        if self.weather_state != Weather::Thunder
+                            || !self.dimension.facts().allows_precipitation()
+                        {
                             self.thunder_flash = 0.0;
                         }
                         self.sync_visuals();
@@ -210,7 +233,10 @@ impl MornleaEnvironmentFeature {
         if !self.active {
             return;
         }
-        let next = if self.weather_state == Weather::Thunder && flash.is_finite() {
+        let next = if self.dimension.facts().allows_precipitation()
+            && self.weather_state == Weather::Thunder
+            && flash.is_finite()
+        {
             flash.clamp(0.0, 1.0)
         } else {
             0.0
@@ -221,29 +247,25 @@ impl MornleaEnvironmentFeature {
         }
     }
 
-    pub(crate) fn current_atmosphere(&self) -> SkyAtmosphere {
-        self.atmosphere
-    }
-
     fn clear(&mut self) {
         self.weather_state = Weather::Clear;
         self.season_state = Season::Spring;
+        self.dimension = Dimension::OVERWORLD;
         self.display_time_ticks = 6_000;
         self.thunder_flash = 0.0;
         self.atmosphere = SkyAtmosphere::default();
+        self.last_synced = None;
     }
 
     fn sync_visuals(&mut self) {
-        let thunder_flash_q = if self.thunder_flash.is_finite() {
-            (self.thunder_flash.clamp(0.0, 1.0) * 1000.0).round() as u16
-        } else {
-            0
-        };
+        let flash_q = (self.thunder_flash * 100.0).round() as i32;
         let key = (
+            self.dimension,
             self.display_time_ticks,
             self.weather_state,
             self.season_state,
-            thunder_flash_q,
+            flash_q,
+            self.software_terrain,
         );
         if self.last_synced == Some(key) {
             return;
@@ -251,11 +273,14 @@ impl MornleaEnvironmentFeature {
         self.last_synced = Some(key);
 
         let atmosphere = compute_atmosphere(
+            self.dimension,
             self.display_time_ticks,
             self.weather_state,
             self.season_state,
             self.thunder_flash,
         );
+        let lighting_changed = (self.atmosphere.daylight - atmosphere.daylight).abs() > 1e-4
+            || (self.atmosphere.sky_light_floor - atmosphere.sky_light_floor).abs() > 1e-4;
         self.atmosphere = atmosphere;
 
         if let Some(world_env) = self.world_environment.as_ref()
@@ -264,19 +289,38 @@ impl MornleaEnvironmentFeature {
             let [sr, sg, sb] = atmosphere.sky_color;
             let [fr, fg, fb] = atmosphere.fog_color;
             let [ar, ag, ab] = atmosphere.ambient_color;
-            env.set_bg_color(Color::from_rgb(sr, sg, sb));
+            if self.software_terrain {
+                env.set_background(BgMode::CANVAS);
+                env.set_canvas_max_layer(crate::terrain_resources::SOFTWARE_BACKDROP_CANVAS_LAYER);
+            } else {
+                env.set_background(BgMode::COLOR);
+                env.set_bg_color(Color::from_rgb(sr, sg, sb));
+            }
             env.set_fog_enabled(true);
-            env.set_fog_mode(FogMode::EXPONENTIAL);
+            match atmosphere.fog_type {
+                FogType::Atmospheric => {
+                    env.set_fog_mode(FogMode::EXPONENTIAL);
+                    env.set_fog_density(atmosphere.fog_density);
+                }
+                FogType::Enclosed => {
+                    env.set_fog_mode(FogMode::DEPTH);
+                    env.set_fog_depth_begin(0.0);
+                    env.set_fog_depth_end(48.0);
+                }
+            }
             env.set_fog_light_color(Color::from_rgb(fr, fg, fb));
-            env.set_fog_density(atmosphere.fog_density);
             env.set_ambient_source(AmbientSource::COLOR);
             env.set_ambient_light_color(Color::from_rgb(ar, ag, ab));
             env.set_ambient_light_energy(atmosphere.ambient_energy);
         }
 
-        let daylight_variant = Variant::from(atmosphere.daylight);
-        for material in self.terrain_materials.iter_mut().flatten() {
-            material.set_shader_parameter("daylight", &daylight_variant);
+        if lighting_changed || !self.software_terrain {
+            let daylight_variant = Variant::from(atmosphere.daylight);
+            let sky_light_floor_variant = Variant::from(atmosphere.sky_light_floor);
+            for material in self.terrain_materials.iter_mut().flatten() {
+                material.set_shader_parameter("daylight", &daylight_variant);
+                material.set_shader_parameter("sky_light_floor", &sky_light_floor_variant);
+            }
         }
     }
 }

@@ -1,13 +1,12 @@
 use ::client::{LodFace, LodQuad, TilePos};
-use domain::blocks;
+use domain::blocks::{self, BlockId, DyeColor};
 
 use crate::bridge::ATLAS_LAYER_BYTES;
 use crate::quad_decode::Face;
-use crate::terrain_resources::{SoftwareFarQuad, SoftwareFarTile};
 
 pub(crate) const LOD_TILE_COLUMNS: i32 = 64;
 pub(crate) const FAR_LOD_Y_BIAS: f32 = -0.12;
-const ATLAS_MIP4_TEXEL_INDEX: usize = 340;
+pub(crate) const ATLAS_MIP4_TEXEL_INDEX: usize = 340;
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub(crate) struct FarQuad {
@@ -52,16 +51,25 @@ impl DecodedFarMesh {
 }
 
 pub(crate) fn effective_far_material(quad: FarQuad) -> u16 {
-    if quad.face != LodFace::Top
-        && matches!(
-            quad.material,
-            blocks::GRASS | blocks::SNOW_BLOCK | blocks::SHORT_GRASS
-        )
-    {
-        if quad.d <= 2 {
-            blocks::DIRT
-        } else {
-            blocks::STONE
+    if quad.face != LodFace::Top {
+        match quad.material {
+            blocks::GRASS | blocks::SHORT_GRASS => {
+                if quad.d <= 1 {
+                    blocks::GRASS
+                } else if quad.d == 2 {
+                    blocks::DIRT
+                } else {
+                    blocks::STONE
+                }
+            }
+            blocks::SNOW_BLOCK | blocks::SNOW_LAYER_1..=blocks::SNOW_LAYER_4 => {
+                if quad.d > 2 {
+                    blocks::STONE
+                } else {
+                    blocks::SNOW_BLOCK
+                }
+            }
+            _ => quad.material,
         }
     } else {
         quad.material
@@ -138,41 +146,131 @@ pub(crate) fn atlas_mip4_srgb(atlas: &[u8], layer: u16) -> Option<[f32; 3]> {
 }
 
 pub(crate) fn block_tint_rgb(material: u16) -> [f32; 3] {
-    match material {
-        blocks::GRASS | blocks::SHORT_GRASS => [0.43, 0.66, 0.30],
-        blocks::DIRT | blocks::FARMLAND_DRY | blocks::FARMLAND_WET => [0.54, 0.38, 0.25],
-        blocks::STONE | blocks::SMOOTH_STONE => [0.52, 0.54, 0.56],
-        blocks::COBBLESTONE | blocks::STONE_BRICK => [0.48, 0.49, 0.51],
-        blocks::MOSSY_COBBLESTONE => [0.43, 0.52, 0.41],
-        blocks::BEDROCK => [0.22, 0.23, 0.25],
-        blocks::COAL_ORE => [0.36, 0.37, 0.39],
-        blocks::IRON_ORE => [0.60, 0.55, 0.50],
-        blocks::IRON_BLOCK => [0.80, 0.82, 0.84],
-        blocks::SAND => [0.84, 0.79, 0.58],
-        blocks::GRAVEL => [0.56, 0.54, 0.52],
-        blocks::CLAY => [0.61, 0.65, 0.70],
-        blocks::OAK_LOG | blocks::WORKBENCH | blocks::CHEST => [0.46, 0.33, 0.20],
-        blocks::OAK_PLANKS => [0.68, 0.53, 0.34],
-        blocks::LEAVES | blocks::SAPLING => [0.28, 0.52, 0.24],
-        blocks::SNOW_BLOCK
-        | blocks::SNOW_LAYER_1
-        | blocks::SNOW_LAYER_2
-        | blocks::SNOW_LAYER_3
-        | blocks::SNOW_LAYER_4 => [0.91, 0.94, 0.98],
-        blocks::WATER_SOURCE..=blocks::WATER_LEVEL_7 => [0.20, 0.46, 0.76],
-        blocks::BRICK | blocks::ROOF_TILE => [0.64, 0.33, 0.28],
-        blocks::WHITE_WOOL => [0.90, 0.90, 0.88],
-        blocks::GLASS => [0.76, 0.88, 0.92],
-        blocks::LIGHT_BLOCK => [0.96, 0.92, 0.68],
-        blocks::WHEAT_FIRST..=blocks::WHEAT_MATURE => [0.76, 0.68, 0.30],
-        blocks::POTATO_FIRST..=blocks::POTATO_MATURE
-        | blocks::CARROT_FIRST..=blocks::CARROT_MATURE => [0.38, 0.59, 0.27],
-        blocks::FURNACE => [0.46, 0.46, 0.48],
-        blocks::DOOR_LOWER_FIRST..=blocks::DOOR_UPPER => [0.58, 0.42, 0.25],
-        blocks::TORCH_STANDING..=blocks::TORCH_WALL_NEG_Z => [0.92, 0.76, 0.34],
-        blocks::BED_FOOT_SOUTH..=blocks::BED_HEAD_EAST => [0.72, 0.24, 0.24],
-        other => {
-            let hash = u32::from(other)
+    if let Some(block) = blocks::block_id(material)
+        && let Some(color) = DyeColor::from_block(block)
+        && color != DyeColor::White
+    {
+        let rgb = color.rgb();
+        return [
+            ((rgb >> 16) & 0xff) as f32 / 255.0,
+            ((rgb >> 8) & 0xff) as f32 / 255.0,
+            (rgb & 0xff) as f32 / 255.0,
+        ];
+    }
+    match blocks::block_id(material) {
+        Some(BlockId::Grass | BlockId::ShortGrass) => [0.43, 0.66, 0.30],
+        Some(BlockId::Dirt | BlockId::Farmland) => [0.54, 0.38, 0.25],
+        Some(BlockId::Stone | BlockId::SmoothStone) => [0.52, 0.54, 0.56],
+        Some(BlockId::Cobblestone | BlockId::StoneBrick) => [0.48, 0.49, 0.51],
+        Some(BlockId::MossyCobblestone) => [0.43, 0.52, 0.41],
+        Some(BlockId::Bedrock) => [0.22, 0.23, 0.25],
+        Some(BlockId::CoalOre) => [0.36, 0.37, 0.39],
+        Some(BlockId::IronOre) => [0.60, 0.55, 0.50],
+        Some(BlockId::CopperOre) => [0.64, 0.49, 0.42],
+        Some(BlockId::GoldOre) => [0.76, 0.68, 0.38],
+        Some(BlockId::RedstoneOre) => [0.66, 0.34, 0.36],
+        Some(BlockId::LapisOre) => [0.34, 0.44, 0.68],
+        Some(BlockId::DiamondOre) => [0.42, 0.72, 0.76],
+        Some(BlockId::Deepslate | BlockId::CobbledDeepslate) => [0.30, 0.31, 0.35],
+        Some(BlockId::DeepslateCoalOre) => [0.24, 0.25, 0.28],
+        Some(BlockId::DeepslateIronOre) => [0.46, 0.42, 0.40],
+        Some(BlockId::DeepslateCopperOre) => [0.50, 0.38, 0.34],
+        Some(BlockId::DeepslateGoldOre) => [0.62, 0.54, 0.30],
+        Some(BlockId::DeepslateRedstoneOre) => [0.54, 0.24, 0.28],
+        Some(BlockId::DeepslateLapisOre) => [0.24, 0.34, 0.56],
+        Some(BlockId::DeepslateDiamondOre) => [0.30, 0.58, 0.62],
+        Some(BlockId::IronBlock) => [0.80, 0.82, 0.84],
+        Some(BlockId::Sand) => [0.84, 0.79, 0.58],
+        Some(BlockId::Gravel) => [0.56, 0.54, 0.52],
+        Some(BlockId::Clay) => [0.61, 0.65, 0.70],
+        Some(BlockId::OakLog | BlockId::Workbench | BlockId::Chest) => [0.46, 0.33, 0.20],
+        Some(BlockId::BirchLog) => [0.84, 0.82, 0.78],
+        Some(BlockId::SpruceLog) => [0.34, 0.22, 0.14],
+        Some(BlockId::JungleLog) => [0.42, 0.37, 0.23],
+        Some(BlockId::AcaciaLog) => [0.46, 0.44, 0.41],
+        Some(BlockId::OakPlanks) => [0.68, 0.53, 0.34],
+        Some(BlockId::BirchPlanks) => [0.85, 0.75, 0.54],
+        Some(BlockId::SprucePlanks) => [0.39, 0.25, 0.15],
+        Some(BlockId::JunglePlanks) => [0.68, 0.46, 0.34],
+        Some(BlockId::AcaciaPlanks) => [0.69, 0.35, 0.17],
+        Some(BlockId::Leaves | BlockId::Sapling) => [0.28, 0.52, 0.24],
+        Some(BlockId::BirchLeaves | BlockId::BirchSapling) => [0.51, 0.71, 0.25],
+        Some(BlockId::SpruceLeaves | BlockId::SpruceSapling) => [0.21, 0.39, 0.30],
+        Some(BlockId::JungleLeaves | BlockId::JungleSapling) => [0.30, 0.62, 0.20],
+        Some(BlockId::AcaciaLeaves | BlockId::AcaciaSapling) => [0.48, 0.57, 0.21],
+        Some(BlockId::Dandelion) => [0.92, 0.82, 0.20],
+        Some(BlockId::Poppy) => [0.84, 0.24, 0.20],
+        Some(BlockId::BlueOrchid) => [0.30, 0.72, 0.84],
+        Some(BlockId::Allium) => [0.74, 0.48, 0.82],
+        Some(BlockId::AzureBluet) => [0.84, 0.88, 0.86],
+        Some(BlockId::OxeyeDaisy) => [0.90, 0.90, 0.76],
+        Some(BlockId::Cornflower) => [0.28, 0.48, 0.82],
+        Some(BlockId::LilyOfTheValley) => [0.88, 0.92, 0.88],
+        Some(BlockId::TallGrass) => [0.36, 0.62, 0.24],
+        Some(BlockId::Fern | BlockId::LargeFern) => [0.28, 0.59, 0.19],
+        Some(BlockId::SugarCane) => [0.50, 0.71, 0.28],
+        Some(BlockId::Cactus) => [0.31, 0.56, 0.27],
+        Some(BlockId::BrownMushroom) => [0.65, 0.50, 0.37],
+        Some(BlockId::RedMushroom) => [0.82, 0.30, 0.26],
+        Some(BlockId::Pumpkin) => [0.85, 0.47, 0.15],
+        Some(BlockId::Melon) => [0.44, 0.63, 0.21],
+        Some(BlockId::SnowBlock | BlockId::SnowLayer) => [0.91, 0.94, 0.98],
+        Some(BlockId::Water) => [0.20, 0.46, 0.76],
+        Some(BlockId::Lava) => [0.92, 0.36, 0.08],
+        Some(BlockId::Brick | BlockId::RoofTile) => [0.64, 0.33, 0.28],
+        Some(BlockId::WhiteWool) => [0.90, 0.90, 0.88],
+        Some(BlockId::Glass) => [0.76, 0.88, 0.92],
+        Some(BlockId::LightBlock) => [0.96, 0.92, 0.68],
+        Some(BlockId::Wheat) => [0.76, 0.68, 0.30],
+        Some(BlockId::Potato | BlockId::Carrot) => [0.38, 0.59, 0.27],
+        Some(BlockId::Furnace) => [0.46, 0.46, 0.48],
+        Some(BlockId::Door) => [0.58, 0.42, 0.25],
+        Some(BlockId::Torch) => [0.92, 0.76, 0.34],
+        Some(BlockId::Bed) => [0.72, 0.24, 0.24],
+        Some(
+            BlockId::OakStairs
+            | BlockId::OakSlab
+            | BlockId::OakFence
+            | BlockId::OakFenceGate
+            | BlockId::OakTrapdoor
+            | BlockId::Ladder,
+        ) => [0.68, 0.53, 0.34],
+        Some(BlockId::CobblestoneStairs | BlockId::CobblestoneSlab | BlockId::CobblestoneWall) => {
+            [0.48, 0.49, 0.51]
+        }
+        Some(BlockId::GlassPane) => [0.76, 0.88, 0.92],
+        Some(BlockId::IronBars) => [0.52, 0.55, 0.60],
+        Some(BlockId::WhiteCarpet) => [0.90, 0.90, 0.88],
+        Some(BlockId::Obsidian) => [0.14, 0.10, 0.22],
+        Some(BlockId::Basalt) => [0.32, 0.33, 0.36],
+        Some(BlockId::SoulSoil) => [0.36, 0.28, 0.23],
+        Some(BlockId::BlueIce) => [0.46, 0.72, 0.96],
+        Some(BlockId::Fire) => [0.98, 0.56, 0.14],
+        Some(BlockId::Sandstone) => [0.86, 0.80, 0.60],
+        Some(BlockId::CoalBlock) => [0.16, 0.16, 0.18],
+        Some(BlockId::CopperBlock) => [0.78, 0.45, 0.32],
+        Some(BlockId::GoldBlock) => [0.96, 0.82, 0.30],
+        Some(BlockId::RedstoneBlock) => [0.82, 0.18, 0.16],
+        Some(BlockId::LapisBlock) => [0.20, 0.36, 0.78],
+        Some(BlockId::DiamondBlock) => [0.38, 0.86, 0.90],
+        Some(BlockId::Glowstone) => [0.94, 0.82, 0.46],
+        Some(BlockId::Lantern) => [0.92, 0.74, 0.36],
+        Some(BlockId::Campfire) => [0.78, 0.44, 0.18],
+        Some(BlockId::Anvil) => [0.34, 0.35, 0.38],
+        Some(BlockId::ChippedAnvil) => [0.32, 0.33, 0.36],
+        Some(BlockId::DamagedAnvil) => [0.30, 0.31, 0.34],
+        Some(BlockId::EnchantingTable) => [0.42, 0.18, 0.28],
+        Some(BlockId::Bookshelf) => [0.66, 0.50, 0.32],
+        Some(BlockId::Barrel) => [0.62, 0.46, 0.28],
+        Some(BlockId::Composter) => [0.58, 0.42, 0.24],
+        Some(BlockId::OakSign | BlockId::OakWallSign) => [0.72, 0.56, 0.34],
+        Some(BlockId::RedSand) => [0.79, 0.42, 0.20],
+        Some(BlockId::WhiteConcretePowder) => [0.89, 0.90, 0.91],
+        Some(BlockId::WhiteConcrete) => [0.83, 0.85, 0.86],
+        Some(BlockId::DragonEgg) => [0.16, 0.10, 0.22],
+        Some(BlockId::PointedDripstone) => [0.54, 0.44, 0.35],
+        Some(_) | None => {
+            let hash = u32::from(material)
                 .wrapping_mul(2_654_435_761)
                 .wrapping_add(1_013_904_223);
             let r = 0.35 + ((hash & 0xFF) as f32 / 255.0) * 0.45;
@@ -321,43 +419,4 @@ pub(crate) fn decode_far_quads_with_atlas(
     }
 
     mesh
-}
-
-pub(crate) fn decode_far_software_quads(tile: TilePos, quads: &[LodQuad]) -> SoftwareFarTile {
-    decode_far_software_from_iter(tile, quads.iter().map(FarQuad::from))
-}
-
-pub(crate) fn decode_far_software_from_iter(
-    tile: TilePos,
-    quads: impl IntoIterator<Item = FarQuad>,
-) -> SoftwareFarTile {
-    let origin_x = (tile.x() * LOD_TILE_COLUMNS) as f32;
-    let origin_z = (tile.z() * LOD_TILE_COLUMNS) as f32;
-    let mut out = SoftwareFarTile {
-        origin: [origin_x, 0.0, origin_z],
-        quads: Vec::new(),
-    };
-    for quad in quads {
-        if quad.w == 0 || quad.d == 0 || quad.material == blocks::AIR {
-            continue;
-        }
-        let (corners, _, cull_face) = quad_geometry(quad, origin_x, origin_z);
-        let material = effective_far_material(quad);
-        let tint_srgb = block_tint_rgb(material);
-        let fallback_linear_rgb = tint_srgb.map(|c| c.clamp(0.0, 1.0).powf(2.2));
-        let block_light = if material == blocks::LIGHT_BLOCK {
-            15
-        } else {
-            0
-        };
-        out.quads.push(SoftwareFarQuad {
-            corners,
-            shade: face_shade_factor(quad.face, quad.shade),
-            atlas_layer: block_atlas_layer(material, quad.face),
-            fallback_linear_rgb,
-            cull_face,
-            block_light,
-        });
-    }
-    out
 }

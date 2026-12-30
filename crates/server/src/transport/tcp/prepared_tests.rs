@@ -240,8 +240,8 @@ impl TransportAuthority for CountedEndpoint<'_> {
     fn cancel_login(&mut self, t: LoginTicket) {
         self.live.cancel_login(t);
     }
-    fn world_seed(&self) -> i64 {
-        self.live.world_seed()
+    fn world_generation(&self) -> domain::WorldGenSettings {
+        self.live.world_generation()
     }
 }
 #[test]

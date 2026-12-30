@@ -6,6 +6,7 @@ use client::input::InputProjectionState;
 use client::prediction::PlayerProjectionState;
 use client::presentation::actors::companion::project_companion;
 use client::presentation::actors::drop::project_drop;
+use client::presentation::actors::falling_block::project_falling_block;
 use client::presentation::actors::hostile::project_hostile;
 use client::presentation::actors::passive::project_passive;
 use client::presentation::actors::projectile::project_projectile;
@@ -13,7 +14,7 @@ use client::presentation::actors::remote_player::project_remote_player;
 use client::presentation::family_actors::assemble_actors;
 use client::presentation::frame::{ActorRecord, FamilyFrame, FamilyRecords, PresentationFrame};
 use client::presentation::{
-    AcceptedObservation, ActorDimension, ActorId, ActorKind, AudioProjectionState,
+    AcceptedObservation, ActorDetail, ActorDimension, ActorId, ActorKind, AudioProjectionState,
     DiagnosticProjectionState, ErrorClassCounters, LifecycleProjectionState, MovementIntent,
     OrderedRecord, Pose, ProducerIdentity, ProjectionOrder, ProjectionView, QueueCounters,
     StableRecordKey,
@@ -21,8 +22,11 @@ use client::presentation::{
 use client::session::mirror::MirrorProvider;
 use domain::{
     ChunkPos, CompanionId, CompanionName, CompanionSpawn, CompanionSpawnParts, Dimension,
-    DisplayName, DropId, Event, FiniteVec3, HostileId, HostileKind, HostileSpawn,
-    HostileSpawnParts, HostileSpawnRecord, HostileSpawnRecordParts, HostileState,
+    DisplayName, DropId, Event, FallingBlockDespawn, FallingBlockDespawnParts, FallingBlockId,
+    FallingBlockSpawn, FallingBlockSpawnParts, FallingBlockSpawnRecord,
+    FallingBlockSpawnRecordParts, FallingBlockState, FallingBlockStateParts,
+    FallingBlockStateRecord, FallingBlockStateRecordParts, FiniteVec3, HostileId, HostileKind,
+    HostileSpawn, HostileSpawnParts, HostileSpawnRecord, HostileSpawnRecordParts, HostileState,
     HostileStateParts, HostileStateRecord, HostileStateRecordParts, ItemDrop, ItemDropParts,
     ItemDropRemoves, ItemDropRemovesParts, ItemDropUpserts, ItemDropUpsertsParts, ItemStack,
     LookAngles, PassiveId, PassiveKind, PassiveSpawn, PassiveSpawnParts, PassiveSpawnRecord,
@@ -301,12 +305,13 @@ fn view_fixture() -> ViewFixture {
     )
 }
 
-fn provider_parts(view: &ProjectionView<'_>) -> [Vec<OrderedRecord<ActorRecord>>; 6] {
+fn provider_parts(view: &ProjectionView<'_>) -> [Vec<OrderedRecord<ActorRecord>>; 7] {
     [
         project_remote_player(view).expect("remote-player projection"),
         project_hostile(view).expect("hostile projection"),
         project_passive(view).expect("passive projection"),
         project_projectile(view).expect("projectile projection"),
+        project_falling_block(view).expect("falling-block projection"),
         project_companion(view).expect("companion projection"),
         project_drop(view).expect("drop projection"),
     ]
@@ -435,8 +440,9 @@ fn passive_key(id: PassiveId) -> StableRecordKey {
     }
 }
 
-fn empty_parts() -> [Vec<OrderedRecord<ActorRecord>>; 6] {
+fn empty_parts() -> [Vec<OrderedRecord<ActorRecord>>; 7] {
     [
+        Vec::new(),
         Vec::new(),
         Vec::new(),
         Vec::new(),
@@ -447,7 +453,7 @@ fn empty_parts() -> [Vec<OrderedRecord<ActorRecord>>; 6] {
 }
 
 fn assemble_hand_built(
-    parts: [Vec<OrderedRecord<ActorRecord>>; 6],
+    parts: [Vec<OrderedRecord<ActorRecord>>; 7],
 ) -> Result<Vec<ActorRecord>, ClientError> {
     assemble_actors(
         SessionEpoch::try_new(EPOCH).expect("epoch"),
@@ -538,12 +544,13 @@ fn all_six_kinds_assemble_in_observation_order_any_parts_order() {
     assert_eq!(assembled, expected, "records are emitted unchanged");
 
     let rotated = [
-        parts[5].clone(),
+        parts[6].clone(),
         parts[0].clone(),
         parts[1].clone(),
         parts[2].clone(),
         parts[3].clone(),
         parts[4].clone(),
+        parts[5].clone(),
     ];
     let rotated = assemble_actors(
         view.frame_epoch(),
@@ -1003,4 +1010,137 @@ fn consumed_spawn_allows_later_resolved_and_drop_removals() {
             .iter()
             .all(|record| record.header().operation() == FamilyOperation::Remove)
     );
+}
+
+#[test]
+fn falling_block_lifecycle_flows_through_mirror_into_actors_and_rejects_unregistered_state() {
+    use domain::blocks::{ANVIL, BLOCK_ID_MAX};
+
+    let mut provider = admitted_mirror();
+    let id = FallingBlockId::try_new(91).expect("falling block id");
+    let spawn = Event::FallingBlockSpawn(
+        FallingBlockSpawn::try_new(FallingBlockSpawnParts {
+            server_tick: 10,
+            spawns: vec![
+                FallingBlockSpawnRecord::try_new(FallingBlockSpawnRecordParts {
+                    id,
+                    block_state: ANVIL,
+                    dimension: Dimension::OVERWORLD,
+                    position: finite_pos([4.5, 70.0, -2.5]),
+                    velocity: finite_pos([0.0, -0.04, 0.0]),
+                })
+                .expect("checked falling block spawn record"),
+            ]
+            .into_boxed_slice(),
+        })
+        .expect("checked falling block spawn batch"),
+    );
+    let state = Event::FallingBlockState(
+        FallingBlockState::try_new(FallingBlockStateParts {
+            server_tick: 11,
+            states: vec![FallingBlockStateRecord::new(FallingBlockStateRecordParts {
+                id,
+                position: finite_pos([4.5, 69.5, -2.5]),
+                velocity: finite_pos([0.0, -0.08, 0.0]),
+            })]
+            .into_boxed_slice(),
+        })
+        .expect("checked falling block state batch"),
+    );
+    let stale_state = Event::FallingBlockState(
+        FallingBlockState::try_new(FallingBlockStateParts {
+            server_tick: 10,
+            states: vec![FallingBlockStateRecord::new(FallingBlockStateRecordParts {
+                id,
+                position: finite_pos([4.5, 99.0, -2.5]),
+                velocity: finite_pos([0.0, -0.01, 0.0]),
+            })]
+            .into_boxed_slice(),
+        })
+        .expect("checked stale falling block state"),
+    );
+    let despawn = Event::FallingBlockDespawn(
+        FallingBlockDespawn::try_new(FallingBlockDespawnParts {
+            server_tick: 12,
+            ids: vec![id].into_boxed_slice(),
+        })
+        .expect("checked falling block despawn batch"),
+    );
+
+    commit(&mut provider, spawn);
+    commit(&mut provider, state);
+    let before_stale = provider.mirror().revision();
+    let after_stale = commit(&mut provider, stale_state);
+    assert_eq!(after_stale, before_stale, "stale state tick is suppressed");
+    commit(&mut provider, despawn);
+    assert!(provider.mirror().actors().falling_blocks().is_empty());
+
+    let fixture = view_fixture();
+    let limits = ClientLimits::try_new().expect("limits");
+    let records = assemble(&fixture, &provider, &limits).expect("falling block lifecycle");
+    assert_eq!(records.len(), 3);
+
+    assert_eq!(records[0].kind(), ActorKind::FallingBlock);
+    assert_eq!(*records[0].id(), ActorId::FallingBlock(id));
+    assert_eq!(
+        *records[0].dimension(),
+        ActorDimension::Known(Dimension::OVERWORLD)
+    );
+    assert_eq!(records[0].header().operation(), FamilyOperation::Upsert);
+    assert_eq!(records[0].header().source_tick(), Some(10));
+    assert_eq!(records[0].position(), Some([4.5, 70.0, -2.5]));
+    assert_eq!(
+        records[0].velocity(),
+        Some([0.0, f64::from(-0.04_f32), 0.0])
+    );
+    assert_eq!(
+        records[0].detail(),
+        Some(&ActorDetail::FallingBlock { block_state: ANVIL })
+    );
+
+    assert_eq!(records[1].header().operation(), FamilyOperation::Upsert);
+    assert_eq!(records[1].header().source_tick(), Some(11));
+    assert_eq!(records[1].position(), Some([4.5, 69.5, -2.5]));
+    assert_eq!(
+        records[1].velocity(),
+        Some([0.0, f64::from(-0.08_f32), 0.0])
+    );
+    assert_eq!(records[1].detail(), None);
+
+    assert_eq!(records[2].header().operation(), FamilyOperation::Remove);
+    assert_eq!(records[2].header().source_tick(), Some(12));
+    assert_eq!(records[2].position(), None);
+    assert_eq!(records[2].velocity(), None);
+    assert_eq!(records[2].detail(), None);
+
+    let frame_revision = records[0].header().revision();
+    let frame = PresentationFrame::try_new(
+        SessionEpoch::try_new(EPOCH).expect("epoch"),
+        frame_revision,
+        1,
+        vec![
+            FamilyFrame::try_new(
+                FamilyKey::try_new(FAMILY_ACTORS).expect("actors key"),
+                FamilyRecords::Actors(records),
+            )
+            .expect("actors family"),
+        ],
+    )
+    .expect("presentation frame");
+    assert!(frame.validate(&limits).is_ok());
+
+    let rejected = ActorRecord::try_new(
+        header(FamilyOperation::Upsert),
+        ActorKind::FallingBlock,
+        ActorId::FallingBlock(id),
+        ActorDimension::Known(Dimension::OVERWORLD),
+        Some([0.5, 64.0, 0.5]),
+        None,
+        None,
+        Some([0.0, 0.0, 0.0]),
+        Some(ActorDetail::FallingBlock {
+            block_state: BLOCK_ID_MAX,
+        }),
+    );
+    assert_eq!(rejected, Err(ClientError::InvalidInput));
 }

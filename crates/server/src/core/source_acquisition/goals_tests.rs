@@ -617,7 +617,13 @@ fn saturated_load_lanes_do_not_starve_queued_generation() {
     .expect("store limits");
     let mailbox = StoreMailbox::try_new_background(limits, MissingDisk).expect("mailbox");
     let mut store = AutosaveScheduler::try_new(SchedulerConfig::default(), mailbox).expect("store");
-    let mut generations = GenerationPool::try_new(42, false, 1).expect("gen pool");
+    let mut generations = GenerationPool::try_new(
+        domain::WorldGenSettings::with_defaults(42),
+        domain::ChunkPos::new(0, 0),
+        false,
+        1,
+    )
+    .expect("gen pool");
     let mut driver = ChunkDriver::new();
     let deadline = Deadline::after(Instant::now(), Duration::from_secs(10)).expect("deadline");
     let publication = TickPublication {

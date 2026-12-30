@@ -112,7 +112,7 @@ fn options_in(spawn_dimension: i32) -> DiskOptions {
     DiskOptions {
         region_handle_cap: 1,
         create: storage::Metadata {
-            seed: 42,
+            generation: domain::WorldGenSettings::with_defaults(42),
             spawn_dimension,
             spawn_anchor: storage::MetadataChunkPos { x: 0, z: 0 },
             world_time_ticks: 1000,
@@ -178,6 +178,7 @@ fn seed_floor(disk: &mut DiskStore) {
                 packed: Vec::new(),
             })
             .collect(),
+        biomes: storage::uniform_biome_sections(0),
         drops: vec![Default::default(); 32],
         furnaces: vec![Default::default(); 32],
         chests: vec![Default::default(); 16],
@@ -369,7 +370,13 @@ fn first_tick(state: &mut AuthorityState, disk: DiskStore) -> AutosaveScheduler<
         .replace_chunk_wants(BTreeSet::from([chunk_key()]))
         .unwrap();
     let mut driver = ChunkDriver::new();
-    let mut pool = GenerationPool::try_new(42, false, 1).unwrap();
+    let mut pool = GenerationPool::try_new(
+        domain::WorldGenSettings::with_defaults(42),
+        domain::ChunkPos::new(0, 0),
+        false,
+        1,
+    )
+    .unwrap();
     driver
         .start_load(state, &mut store, chunk_key(), deadline())
         .unwrap();
@@ -1132,7 +1139,13 @@ fn configured_shutdown_hands_off_memory_before_durable_close() {
 
     let report = {
         let mut reducer = AuthoritativeFinalReducer;
-        let mut workers = GenerationPool::try_new(42, false, 1).unwrap();
+        let mut workers = GenerationPool::try_new(
+            domain::WorldGenSettings::with_defaults(42),
+            domain::ChunkPos::new(0, 0),
+            false,
+            1,
+        )
+        .unwrap();
         let mut actors = shared.actors(clock.as_ref());
         let mut store = shared.store();
         let (owner, agent, mcp) = runtime.shutdown_handles_with_memory();

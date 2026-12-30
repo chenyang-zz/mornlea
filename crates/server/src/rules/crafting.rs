@@ -21,9 +21,11 @@ use crate::core::interaction::{TargetRayError, cast_target_ray, look_direction};
 use crate::state::{AuthorityReadView, TickContext};
 
 const CRAFTING_GRID_SLOTS: usize = 9;
+const TAG_ANY_LOG: u16 = u16::MAX;
 
 const WORKBENCH_BLOCK: u16 = domain::blocks::WORKBENCH;
 
+#[derive(Clone, Copy)]
 struct RecipePattern {
     width: usize,
     height: usize,
@@ -32,8 +34,16 @@ struct RecipePattern {
     mirror: bool,
 }
 
+#[derive(Clone, Copy)]
+struct ShapelessRecipe {
+    ingredients: &'static [(u16, u8)],
+    output: ItemStack,
+}
+
 mod recipes;
-use self::recipes::RECIPES;
+mod recipes_arch;
+mod recipes_survival;
+use self::recipes::{RECIPES, SHAPELESS_RECIPES};
 mod matching;
 pub(crate) use self::matching::{consume_grid_any, grid_extent, match_grid_any};
 mod views;

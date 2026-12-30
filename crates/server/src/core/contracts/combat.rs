@@ -97,6 +97,7 @@ pub enum DamageCause {
     Drowning,
     Hunger,
     Fire,
+    FallingBlock,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -190,6 +191,21 @@ pub struct ProjectileRecord {
     pub critical: bool,
     pub stuck: Option<Box<StuckProjectile>>,
     pub age: u32,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct FallingBlockRecord {
+    pub id: FallingBlockId,
+    pub dimension: Dimension,
+    pub block_state: u16,
+    pub position: FiniteVec3,
+    pub velocity: FiniteVec3,
+    pub age: u16,
+    pub fall_distance: f32,
+    pub hurt_per_distance: Option<f32>,
+    pub hurt_max: f32,
+    pub drop_item: bool,
+    pub cancel_drop: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -343,7 +343,7 @@ impl Drop for Root {
 }
 fn metadata() -> Metadata {
     Metadata {
-        seed: -57,
+        generation: domain::WorldGenSettings::with_defaults(-57),
         spawn_dimension: 0,
         spawn_anchor: MetadataChunkPos { x: 0, z: 0 },
         world_time_ticks: 1200,
@@ -426,7 +426,10 @@ fn actual_disk_login_acknowledgment_live_port_memory_transfer_and_lease_release(
         };
         assert_eq!(
             decode(&success, State::Login),
-            ServerPacket::LoginSuccess(LoginSuccess::new(player(1), metadata().seed as u64))
+            ServerPacket::LoginSuccess(LoginSuccess::new(
+                player(1),
+                metadata().generation.seed as u64
+            ))
         );
         let session = foreign_session(1);
         assert_eq!(

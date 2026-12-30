@@ -1,5 +1,18 @@
 use domain::items::{
-    ITEM_BREAD, ITEM_ID_MAX, ITEM_IRON_SWORD, ITEM_NONE, ITEM_STONE, ITEM_STONE_PICKAXE,
+    ITEM_ACACIA_LEAVES, ITEM_ACACIA_LOG, ITEM_ACACIA_PLANKS, ITEM_ACACIA_SAPLING, ITEM_ALLIUM,
+    ITEM_ANVIL, ITEM_AZURE_BLUET, ITEM_BARREL, ITEM_BASALT, ITEM_BIRCH_LEAVES, ITEM_BIRCH_LOG,
+    ITEM_BIRCH_PLANKS, ITEM_BIRCH_SAPLING, ITEM_BLACK_BED, ITEM_BLACK_WOOL, ITEM_BLUE_ICE,
+    ITEM_BLUE_ORCHID, ITEM_BOOK, ITEM_BOOKSHELF, ITEM_BREAD, ITEM_BROWN_MUSHROOM, ITEM_CACTUS,
+    ITEM_CAMPFIRE, ITEM_CHIPPED_ANVIL, ITEM_COAL_BLOCK, ITEM_COMPOSTER, ITEM_CORNFLOWER,
+    ITEM_DAMAGED_ANVIL, ITEM_DANDELION, ITEM_DIAMOND_BLOCK, ITEM_DRAGON_EGG, ITEM_ENCHANTING_TABLE,
+    ITEM_FERN, ITEM_GLOWSTONE, ITEM_GLOWSTONE_DUST, ITEM_ID_MAX, ITEM_IRON_NUGGET, ITEM_IRON_SWORD,
+    ITEM_JUNGLE_LEAVES, ITEM_JUNGLE_LOG, ITEM_JUNGLE_PLANKS, ITEM_JUNGLE_SAPLING, ITEM_LANTERN,
+    ITEM_LAVA_BUCKET, ITEM_LEATHER, ITEM_LILY_OF_THE_VALLEY, ITEM_MELON, ITEM_MELON_SLICE,
+    ITEM_NONE, ITEM_OAK_SIGN, ITEM_OBSIDIAN, ITEM_ORANGE_BED, ITEM_ORANGE_WOOL, ITEM_OXEYE_DAISY,
+    ITEM_PAPER, ITEM_POINTED_DRIPSTONE, ITEM_POPPY, ITEM_PUMPKIN, ITEM_RED_MUSHROOM, ITEM_RED_SAND,
+    ITEM_SANDSTONE, ITEM_SOUL_SOIL, ITEM_SPRUCE_LEAVES, ITEM_SPRUCE_LOG, ITEM_SPRUCE_PLANKS,
+    ITEM_SPRUCE_SAPLING, ITEM_STONE, ITEM_STONE_PICKAXE, ITEM_SUGAR_CANE, ITEM_WHITE_CONCRETE,
+    ITEM_WHITE_CONCRETE_POWDER,
 };
 
 use super::visuals::{HeldItemShape, item_visual};
@@ -99,6 +112,12 @@ fn eating_bob_pulls_food_inward_oscillates_and_resets_on_release() {
 
 #[test]
 fn visual_catalog_covers_every_registered_item_id() {
+    let atlas = include_bytes!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../godot/assets/generated/atlas.rgba8"
+    ));
+    let layer_count = atlas.len() / crate::bridge::ATLAS_LAYER_BYTES;
+
     assert!(item_visual(ITEM_NONE).is_none());
     assert!(item_visual(ITEM_ID_MAX).is_none());
     assert_eq!(item_visual(ITEM_STONE).unwrap().shape, HeldItemShape::Block);
@@ -110,7 +129,96 @@ fn visual_catalog_covers_every_registered_item_id() {
         item_visual(ITEM_BREAD).unwrap().shape,
         HeldItemShape::FlatItem
     );
+
+    for item in [
+        ITEM_BIRCH_LOG,
+        ITEM_SPRUCE_LOG,
+        ITEM_JUNGLE_LOG,
+        ITEM_ACACIA_LOG,
+        ITEM_BIRCH_PLANKS,
+        ITEM_SPRUCE_PLANKS,
+        ITEM_JUNGLE_PLANKS,
+        ITEM_ACACIA_PLANKS,
+        ITEM_BIRCH_LEAVES,
+        ITEM_SPRUCE_LEAVES,
+        ITEM_JUNGLE_LEAVES,
+        ITEM_ACACIA_LEAVES,
+        ITEM_CACTUS,
+        ITEM_PUMPKIN,
+        ITEM_MELON,
+        ITEM_OBSIDIAN,
+        ITEM_BASALT,
+        ITEM_SOUL_SOIL,
+        ITEM_BLUE_ICE,
+        ITEM_SANDSTONE,
+        ITEM_COAL_BLOCK,
+        ITEM_DIAMOND_BLOCK,
+        ITEM_GLOWSTONE,
+        ITEM_ORANGE_WOOL,
+        ITEM_BLACK_WOOL,
+        ITEM_ANVIL,
+        ITEM_CHIPPED_ANVIL,
+        ITEM_DAMAGED_ANVIL,
+        ITEM_ENCHANTING_TABLE,
+        ITEM_BOOKSHELF,
+        ITEM_BARREL,
+        ITEM_COMPOSTER,
+        ITEM_RED_SAND,
+        ITEM_WHITE_CONCRETE_POWDER,
+        ITEM_WHITE_CONCRETE,
+        ITEM_DRAGON_EGG,
+    ] {
+        assert_eq!(
+            item_visual(item).unwrap().shape,
+            HeldItemShape::Block,
+            "expected Block shape for item {item}"
+        );
+    }
+
+    for item in [
+        ITEM_BIRCH_SAPLING,
+        ITEM_SPRUCE_SAPLING,
+        ITEM_JUNGLE_SAPLING,
+        ITEM_ACACIA_SAPLING,
+        ITEM_DANDELION,
+        ITEM_POPPY,
+        ITEM_BLUE_ORCHID,
+        ITEM_ALLIUM,
+        ITEM_AZURE_BLUET,
+        ITEM_OXEYE_DAISY,
+        ITEM_CORNFLOWER,
+        ITEM_LILY_OF_THE_VALLEY,
+        ITEM_FERN,
+        ITEM_SUGAR_CANE,
+        ITEM_BROWN_MUSHROOM,
+        ITEM_RED_MUSHROOM,
+        ITEM_MELON_SLICE,
+        ITEM_LAVA_BUCKET,
+        ITEM_IRON_NUGGET,
+        ITEM_LANTERN,
+        ITEM_CAMPFIRE,
+        ITEM_GLOWSTONE_DUST,
+        ITEM_ORANGE_BED,
+        ITEM_BLACK_BED,
+        ITEM_PAPER,
+        ITEM_LEATHER,
+        ITEM_BOOK,
+        ITEM_OAK_SIGN,
+        ITEM_POINTED_DRIPSTONE,
+    ] {
+        assert_eq!(
+            item_visual(item).unwrap().shape,
+            HeldItemShape::FlatItem,
+            "expected FlatItem shape for item {item}"
+        );
+    }
+
     for id in 1..ITEM_ID_MAX {
-        assert!(item_visual(id).is_some(), "missing visual for item {id}");
+        let vis = item_visual(id).unwrap_or_else(|| panic!("missing visual for item {id}"));
+        assert!(
+            vis.atlas_layer < layer_count,
+            "visual for item {id} references out-of-bounds layer {} (atlas has {layer_count})",
+            vis.atlas_layer
+        );
     }
 }

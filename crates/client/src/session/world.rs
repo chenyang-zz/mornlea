@@ -1,16 +1,17 @@
 mod section;
 
 use self::section::{
-    ConfirmedSection, SectionRevisions, column_top, is_enclosed_uniform_solid,
-    same_external_optics, section_bytes, surface_section_mask, unpack_section,
+    ConfirmedSection, SectionRevisions, biome_section_bytes, column_heights, column_top,
+    is_enclosed_uniform_solid, mesh_columns, predicted_break_block, same_external_optics,
+    section_bytes, surface_section_mask, unpack_section,
 };
 use super::WorldConfirmed;
 use crate::preparation::near::SectionSummary;
 use crate::preparation::{OwnedMeshView, SectionKey};
 use crate::{ClientError, ClientLimits};
 use domain::{
-    BLOCKS_PER_SECTION, BlockChanges, BlockPos, ChunkPos, ChunkSnapshot, Dimension,
-    PalettedSection, chunk_block_index,
+    BLOCKS_PER_SECTION, BiomeId, BiomeSection, BlockChanges, BlockPos, ChunkPos, ChunkSnapshot,
+    Dimension, PalettedSection, chunk_biome_cell, chunk_block_index,
 };
 use engine::native::contracts::MeshRegistry;
 use protocol::{MAX_Y, MIN_Y};
@@ -19,6 +20,7 @@ use std::sync::Arc;
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct ChunkContent {
     sections: Box<[Arc<ConfirmedSection>; 24]>,
+    biomes: Box<[BiomeSection; 24]>,
     heights: [i16; 256],
     surface_sections: u32,
     revision: u64,
@@ -60,34 +62,24 @@ impl ChunkContent {
 
     fn charge<'a>(
         sections: impl Iterator<Item = &'a PalettedSection>,
+        biomes: &[BiomeSection],
     ) -> Result<usize, ClientError> {
-        let mut bytes =
-            512 + std::mem::size_of::<Self>() + std::mem::size_of::<[Arc<ConfirmedSection>; 24]>();
+        let mut bytes = 512
+            + std::mem::size_of::<Self>()
+            + std::mem::size_of::<[Arc<ConfirmedSection>; 24]>()
+            + std::mem::size_of::<[BiomeSection; 24]>();
         for section in sections {
             bytes = bytes
                 .checked_add(section_bytes(section))
                 .ok_or(ClientError::Capacity)?;
         }
+        for biome in biomes {
+            bytes = bytes
+                .checked_add(biome_section_bytes(biome))
+                .ok_or(ClientError::Capacity)?;
+        }
         Ok(bytes)
     }
-}
-
-fn mesh_columns(dimension: Dimension, chunk: ChunkPos) -> Result<[(u8, i64, i64); 9], ClientError> {
-    let mut keys = [(dimension.get(), 0, 0); 9];
-    for cx in 0..3 {
-        let x = chunk
-            .x()
-            .checked_add(cx as i32 - 1)
-            .ok_or(ClientError::InvalidInput)?;
-        for cz in 0..3 {
-            let z = chunk
-                .z()
-                .checked_add(cz as i32 - 1)
-                .ok_or(ClientError::InvalidInput)?;
-            keys[cx * 3 + cz] = (dimension.get(), i64::from(x), i64::from(z));
-        }
-    }
-    Ok(keys)
 }
 
 impl WorldConfirmed {
@@ -218,9 +210,11 @@ impl WorldConfirmed {
                         && (pos.y() >> 4) == si + (MIN_Y >> 4)
                     {
                         let index = chunk_block_index(pos) as usize;
-                        cells[index % BLOCKS_PER_SECTION] = registry.air();
+                        let cell = &mut cells[index % BLOCKS_PER_SECTION];
+                        *cell = predicted_break_block(*cell, registry.air());
                         let column = index % 256;
-                        if i32::from(content.heights[column]) == pos.y() {
+                        if *cell == registry.air() && i32::from(content.heights[column]) == pos.y()
+                        {
                             heights[horizontal][column] =
                                 column_top(&content.sections, column, pos.y());
                         }
@@ -295,6 +289,17 @@ impl WorldConfirmed {
         content.block_at(position)
     }
 
+    /// Returns a confirmed 4x4x4 biome only; absent columns or out-of-range heights return `None`.
+    pub fn biome_at(&self, dimension: Dimension, position: BlockPos) -> Option<BiomeId> {
+        let (section, cell) = chunk_biome_cell(position)?;
+        let key = (
+            dimension.get(),
+            i64::from(position.x() >> 4),
+            i64::from(position.z() >> 4),
+        );
+        self.content.get(&key)?.biomes[section].biome_at(cell)
+    }
+
     fn replacement_charge(
         &self,
         key: &(u8, i64, i64),
@@ -335,25 +340,20 @@ impl WorldConfirmed {
         {
             return Err(ClientError::InvalidInput);
         }
-        let bytes = ChunkContent::charge(snapshot.sections().iter())?;
+        let bytes = ChunkContent::charge(snapshot.sections().iter(), snapshot.biomes())?;
         let next = self.replacement_charge(&key, bytes, limits)?;
         let sections = Box::new(std::array::from_fn(|index| {
             Arc::new(ConfirmedSection::new(snapshot.sections()[index].clone()))
         }));
-        let top_end = (0..24)
-            .rev()
-            .find(|&si| sections[si].blocks.as_single() != Some(0))
-            .map_or(MIN_Y, |si| MIN_Y + ((si + 1) * 16) as i32);
-        let heights = if top_end == MIN_Y {
-            [(MIN_Y - 1) as i16; 256]
-        } else {
-            std::array::from_fn(|column| column_top(&sections, column, top_end))
-        };
-        let surface_sections = surface_section_mask(&heights);
+        let biomes = Box::new(std::array::from_fn(|index| {
+            snapshot.biomes()[index].clone()
+        }));
+        let (heights, surface_sections) = column_heights(&sections);
         self.content.insert(
             key,
             Arc::new(ChunkContent {
                 sections,
+                biomes,
                 heights,
                 surface_sections,
                 revision: snapshot.revision(),
@@ -440,7 +440,9 @@ impl WorldConfirmed {
                 revisions.record_local_edit(section, changes.new_revision());
             }
         }
-        let bytes = ChunkContent::charge(sections.iter().map(|section| &section.blocks))?;
+        let biomes = prior.biomes.clone();
+        let bytes =
+            ChunkContent::charge(sections.iter().map(|section| &section.blocks), &biomes[..])?;
         let next = self.replacement_charge(&key, bytes, limits)?;
         let mut heights = prior.heights;
         let mut touched = [false; 256];
@@ -468,6 +470,7 @@ impl WorldConfirmed {
             key,
             Arc::new(ChunkContent {
                 sections,
+                biomes,
                 heights,
                 surface_sections,
                 revision: changes.new_revision(),

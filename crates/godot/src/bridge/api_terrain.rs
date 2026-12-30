@@ -120,14 +120,10 @@ impl MornleaClientBridge {
         }
     }
 
-    pub(crate) fn uses_software_terrain_typed(&self) -> bool {
-        abi::boundary::guard_native(Self::on_main_thread(), || {
-            Ok(self
-                .terrain
-                .as_ref()
-                .is_some_and(BridgeTerrain::uses_software_terrain))
-        })
-        .unwrap_or(false)
+    pub(crate) fn is_software_terrain_typed(&self) -> bool {
+        self.terrain
+            .as_ref()
+            .is_some_and(BridgeTerrain::is_software)
     }
 
     pub(crate) fn has_pending_near_uploads_typed(&self) -> bool {
@@ -142,7 +138,7 @@ impl MornleaClientBridge {
 
     pub(crate) fn set_terrain_atmosphere_typed(
         &self,
-        atmosphere: crate::terrain_resources::TerrainAtmosphere,
+        atmosphere: crate::features::environment::sky::SkyAtmosphere,
     ) {
         let _ = abi::boundary::guard_native(Self::on_main_thread(), || {
             if let Some(terrain) = &self.terrain {
@@ -152,20 +148,21 @@ impl MornleaClientBridge {
         });
     }
 
-    pub(crate) fn upsert_far_tile_typed(
+    pub(crate) fn upsert_far_tile_software(
         &self,
-        key: crate::terrain_resources::FarTileId,
-        tile: crate::terrain_resources::SoftwareFarTile,
+        key: crate::terrain_lod::FarTileKey,
+        origin: [f32; 3],
+        quads: &[crate::terrain_lod::decode::FarQuad],
     ) {
         let _ = abi::boundary::guard_native(Self::on_main_thread(), || {
             if let Some(terrain) = &self.terrain {
-                terrain.upsert_far_tile(key, tile);
+                terrain.upsert_far_tile(key, origin, quads);
             }
             Ok(())
         });
     }
 
-    pub(crate) fn remove_far_tile_typed(&self, key: crate::terrain_resources::FarTileId) {
+    pub(crate) fn remove_far_tile_software(&self, key: crate::terrain_lod::FarTileKey) {
         let _ = abi::boundary::guard_native(Self::on_main_thread(), || {
             if let Some(terrain) = &self.terrain {
                 terrain.remove_far_tile(key);
@@ -174,7 +171,7 @@ impl MornleaClientBridge {
         });
     }
 
-    pub(crate) fn clear_far_tiles_typed(&self) {
+    pub(crate) fn clear_far_tiles_software(&self) {
         let _ = abi::boundary::guard_native(Self::on_main_thread(), || {
             if let Some(terrain) = &self.terrain {
                 terrain.clear_far_tiles();

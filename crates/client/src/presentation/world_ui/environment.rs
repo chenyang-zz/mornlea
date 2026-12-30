@@ -3,7 +3,8 @@ use domain::Event;
 use crate::contracts::{ClientError, FamilyOperation, RecordHeader};
 use crate::presentation::frame::WorldUiRecord;
 use crate::presentation::{
-    OrderedRecord, ProjectionOrder, ProjectionView, StableRecordKey, WorldTopic, WorldUiView,
+    EnvironmentView, OrderedRecord, ProjectionOrder, ProjectionView, StableRecordKey, WorldTopic,
+    WorldUiView,
 };
 
 fn stable_key() -> StableRecordKey {
@@ -40,7 +41,7 @@ pub fn project_environment(
         if let Event::PlayerState(state) = event {
             let record = WorldUiRecord::try_new(
                 header(view, observation.source_tick())?,
-                WorldUiView::Environment(state.world()),
+                WorldUiView::Environment(EnvironmentView::new(state.dimension(), state.world())),
             )?;
             records.push(OrderedRecord::try_new(
                 ProjectionOrder::Confirmed {

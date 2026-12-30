@@ -48,7 +48,7 @@ const EXTERNAL_AUTHORITY_CASE_IDS: [&str; 2] = [
     "domain.input/current/stale-sequence-no-effect",
 ];
 
-const TOTAL_DOMAIN_CASES: usize = 503;
+const TOTAL_DOMAIN_CASES: usize = 619;
 
 struct TopicAdapter {
     name: &'static str,
@@ -425,7 +425,7 @@ fn corpus_structure() {
 
     let domain_cases =
         try_load_cases_from_root(&root, CorpusConsumer::Domain).expect("load domain cases");
-    assert_eq!(domain_cases.len(), 503, "expected exactly 503 domain cases");
+    assert_eq!(domain_cases.len(), 619, "expected exactly 619 domain cases");
 
     let authority_cases = try_load_cases_from_root(&root, CorpusConsumer::ExternalRuntimeAuthority)
         .expect("load authority cases");
@@ -550,7 +550,7 @@ fn corpus_structure() {
     }
 
     assert_eq!(identity_text_count, 31, "identity_text count mismatch");
-    assert_eq!(values_count, 107, "values count mismatch");
+    assert_eq!(values_count, 223, "values count mismatch");
     assert_eq!(command_control_count, 28, "command_control count mismatch");
     assert_eq!(
         command_inventory_count, 17,

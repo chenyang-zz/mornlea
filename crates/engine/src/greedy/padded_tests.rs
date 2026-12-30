@@ -222,3 +222,82 @@ fn bit_extracted_ao_matches_asymmetric_occluders_on_all_axes() {
     assert_eq!(grid.ao_y(9, 7, 9), 0x2d);
     assert_eq!(grid.ao_z(9, 9, 7), 0x2d);
 }
+
+#[test]
+fn registry_above_128_entries_meshes_word_3_and_word_4_visibility_with_u16_rows() {
+    let entries_146: Vec<MeshRegistryEntry> = (0..146u16)
+        .map(|id| {
+            entry(
+                id,
+                id != AIR,
+                [id.saturating_add(300); 6],
+                0,
+                0,
+                MeshModel::Default,
+            )
+        })
+        .collect();
+    let reg_146 = MeshRegistry::try_new(
+        &entries_146,
+        &vis_words(146, &[(145, 0), (144, 0)]),
+        AIR,
+        BARRIER,
+    )
+    .unwrap();
+    let mut blocks = Box::new([AIR; 110_592]);
+    blocks[idx(5, 5, 5)] = 145;
+    blocks[idx(6, 5, 5)] = 144;
+    let present = [false; 9];
+    let heights = Box::new([[0_i16; 256]; 9]);
+    let quads = mesh(&empty_view(&blocks, &present, &heights, &reg_146));
+    let block_145_quads: Vec<_> = quads
+        .iter()
+        .filter(|q| (q.x(), q.y(), q.z()) == (5, 5, 5))
+        .collect();
+    assert_eq!(
+        block_145_quads.len(),
+        5,
+        "block 145 must expose 5 air faces and hide the PosX face against opaque 144"
+    );
+    assert!(block_145_quads.iter().all(|q| q.material() == 445));
+    assert!(!block_145_quads.iter().any(|q| q.face() == Face::PosX as u8));
+
+    let entries_256: Vec<MeshRegistryEntry> = (0..256u16)
+        .map(|id| {
+            entry(
+                id,
+                id != AIR && id != 192,
+                [id.saturating_add(300); 6],
+                0,
+                0,
+                MeshModel::Default,
+            )
+        })
+        .collect();
+    let reg_256 = MeshRegistry::try_new(
+        &entries_256,
+        &vis_words(256, &[(255, 0), (255, 192)]),
+        AIR,
+        BARRIER,
+    )
+    .unwrap();
+    let mut blocks = Box::new([AIR; 110_592]);
+    blocks[idx(4, 4, 4)] = 255;
+    blocks[idx(5, 4, 4)] = 192;
+    blocks[idx(3, 4, 4)] = 254;
+    blocks[idx(4, 5, 4)] = 9999;
+    let quads = mesh(&empty_view(&blocks, &present, &heights, &reg_256));
+    let block_255_quads: Vec<_> = quads
+        .iter()
+        .filter(|q| (q.x(), q.y(), q.z()) == (4, 4, 4))
+        .collect();
+    assert_eq!(
+        block_255_quads.len(),
+        4,
+        "block 255 must expose PosX (to 192 in word 3) + 3 air faces, and hide NegX (opaque 254) and PosY (unknown 9999)"
+    );
+    assert!(block_255_quads.iter().any(|q| q.face() == Face::PosX as u8));
+    assert!(!block_255_quads.iter().any(|q| q.face() == Face::NegX as u8));
+    assert!(!block_255_quads.iter().any(|q| q.face() == Face::PosY as u8));
+    assert!(block_255_quads.iter().all(|q| q.material() == 555));
+}

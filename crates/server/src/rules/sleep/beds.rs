@@ -1,3 +1,5 @@
+use domain::blocks::{BedPart, state_of};
+
 use super::*;
 
 pub(super) fn cast_ray(
@@ -15,19 +17,18 @@ pub(super) fn cast_ray(
         .map_err(|_| REFUSAL)
 }
 pub(super) fn is_bed(block: u16) -> bool {
-    (BED_FOOT_SOUTH..=BED_HEAD_EAST).contains(&block)
+    state_of(block).is_some_and(|state| state.block().is_bed())
 }
 pub(crate) fn is_bed_foot(block: u16) -> bool {
-    (BED_FOOT_SOUTH..=BED_FOOT_EAST).contains(&block)
+    state_of(block)
+        .is_some_and(|state| state.block().is_bed() && state.bed_part() == Some(BedPart::Foot))
 }
 pub(crate) fn bed_dir(block: u16) -> Option<u8> {
-    match block {
-        BED_FOOT_SOUTH | BED_HEAD_SOUTH => Some(0),
-        x if x == BED_FOOT_SOUTH + 1 || x == BED_HEAD_SOUTH + 1 => Some(1),
-        x if x == BED_FOOT_SOUTH + 2 || x == BED_HEAD_SOUTH + 2 => Some(2),
-        x if x == BED_FOOT_EAST || x == BED_HEAD_EAST => Some(3),
-        _ => None,
+    let state = state_of(block)?;
+    if !state.block().is_bed() {
+        return None;
     }
+    state.facing().map(|facing| facing as u8)
 }
 pub(crate) fn bed_head_neighbor(foot: BlockPos, dir: u8) -> Option<BlockPos> {
     let (dx, dz) = match dir {

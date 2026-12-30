@@ -24,6 +24,12 @@ fn validate_chunk_shape(chunk: &Chunk) -> StorageResult<()> {
             format!("{}, want {SECTIONS_PER_CHUNK}", chunk.sections.len()),
         ));
     }
+    if chunk.biomes.len() != SECTIONS_PER_CHUNK {
+        return Err(corrupt(
+            "chunk biomes",
+            format!("{}, want {SECTIONS_PER_CHUNK}", chunk.biomes.len()),
+        ));
+    }
     if chunk.drops.len() != DROPS_PER_CHUNK {
         return Err(corrupt(
             "chunk drops",
@@ -57,6 +63,26 @@ pub(super) fn validate_chunk(chunk: &Chunk) -> StorageResult<()> {
             other => other,
         })?);
     }
+    for (index, biome) in chunk.biomes.iter().enumerate() {
+        match biome {
+            BiomeSnapshot::Single(id) => {
+                if !domain::registered_biome(*id) {
+                    return Err(corrupt(
+                        "biome section",
+                        format!("{index}: unregistered biome id {id}"),
+                    ));
+                }
+            }
+            BiomeSnapshot::Dense(cells) => {
+                if let Some(&id) = cells.iter().find(|&&id| !domain::registered_biome(id)) {
+                    return Err(corrupt(
+                        "biome section",
+                        format!("{index}: unregistered biome id {id}"),
+                    ));
+                }
+            }
+        }
+    }
     for (slot, drop) in chunk.drops.iter().enumerate() {
         validate_drop_slot(drop)
             .map_err(|detail| corrupt("drop slot", format!("{slot}: {detail}")))?;
@@ -85,7 +111,10 @@ pub(super) fn validate_chunk(chunk: &Chunk) -> StorageResult<()> {
             ));
         }
         seen_furnaces.push(furnace.block_index);
-        if sections[section].block_at(local) != Some(FURNACE_BLOCK) {
+        if !sections[section]
+            .block_at(local)
+            .is_some_and(domain::mining::is_furnace)
+        {
             return Err(corrupt(
                 "furnace slot",
                 format!("{slot} does not point at a furnace block"),
@@ -116,10 +145,13 @@ pub(super) fn validate_chunk(chunk: &Chunk) -> StorageResult<()> {
             ));
         }
         seen_chests.push(chest.block_index);
-        if sections[section].block_at(local) != Some(CHEST_BLOCK) {
+        if !sections[section]
+            .block_at(local)
+            .is_some_and(domain::mining::is_storage_container)
+        {
             return Err(corrupt(
                 "chest slot",
-                format!("{slot} does not point at a chest block"),
+                format!("{slot} does not point at a storage container block"),
             ));
         }
     }

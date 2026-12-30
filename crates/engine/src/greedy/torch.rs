@@ -3,8 +3,10 @@ use crate::quad::{Face, Quad};
 
 use super::bed::emit_bed_row;
 use super::padded::{PaddedGrid, pad_idx};
+use super::sub_boxes::emit_sub_boxes;
 use super::table::GreedyTable;
 use super::{PLANT_QUADS, QuadStage};
+use crate::native::contracts::MeshRegistry;
 
 #[cfg(test)]
 pub(crate) const TORCH_QUADS_PER_STANDING_CELL: usize = 4;
@@ -14,6 +16,7 @@ pub(crate) const TORCH_WALL_TOP_NEAR_RAW: u8 = 8;
 pub(crate) const TORCH_WALL_TOP_FAR_RAW: u8 = 13;
 
 pub(super) fn mesh_models_padded<S: QuadStage>(
+    registry: Option<&MeshRegistry>,
     grid: &PaddedGrid,
     table: &GreedyTable,
     light: &LightScratch<'_>,
@@ -34,6 +37,7 @@ pub(super) fn mesh_models_padded<S: QuadStage>(
                     1 => emit_standing(cell, material, light_above, stage)?,
                     2..=5 => emit_wall(tag, cell, material, light_above, stage)?,
                     6 => emit_bed_row(table, light, row, [x, y, z], stage)?,
+                    7 => emit_sub_boxes(registry, grid, table, light, row, [x, y, z], stage)?,
                     _ => unreachable!("unknown model tags are rejected by registry validation"),
                 }
             }

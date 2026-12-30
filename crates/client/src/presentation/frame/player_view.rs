@@ -21,6 +21,7 @@ impl PlayerViewRecord {
             mining_feedback: mining.into(),
             pose: domain::PlayerPose::Standing,
             eye_height: domain::mining::DEFAULT_EYE_HEIGHT,
+            biome: None,
         })
     }
 
@@ -28,6 +29,15 @@ impl PlayerViewRecord {
         self.pose = pose;
         self.eye_height = pose.eye_height(domain::mining::DEFAULT_EYE_HEIGHT);
         self
+    }
+
+    pub fn with_biome(mut self, biome: Option<domain::BiomeId>) -> Self {
+        self.biome = biome;
+        self
+    }
+
+    pub fn biome(&self) -> Option<domain::BiomeId> {
+        self.biome
     }
 
     pub fn pose(&self) -> domain::PlayerPose {

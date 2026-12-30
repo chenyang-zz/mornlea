@@ -694,3 +694,100 @@ fn open_door_panel_crossing_height_for_drops_and_climbs() {
         around.waypoints()
     );
 }
+
+#[test]
+fn lava_is_impassable_non_supporting_and_blocks_diagonals_and_floating_doors() {
+    const LAVA: u16 = 88;
+    let table = PathBlockTable::try_from_entries(&[
+        (AIR, PathType::Open),
+        (WATER, PathType::Water),
+        (DOOR_CLOSED, PathType::DoorWoodClosed),
+        (DOOR_OPEN, PathType::DoorOpen),
+        (DOOR_UPPER, PathType::DoorUpper),
+        (LAVA, PathType::Lava),
+    ])
+    .unwrap();
+
+    assert_eq!(PathType::Lava.malus(), -1.0);
+    assert!(!PathType::Lava.is_passable());
+    assert_eq!(table.path_type(LAVA), PathType::Lava);
+    assert!(!table.is_passable(LAVA));
+
+    let classify_grid = make_grid(cell(0, 0, 0), [4, 5, 1], table.clone(), |x, y, _| {
+        match (x, y) {
+            (0, 0) => LAVA,
+            (1, 0) => STONE,
+            (1, 1) => LAVA,
+            (2, 0) => STONE,
+            (2, 2) => LAVA,
+            (3, 0) => LAVA,
+            (3, 1) => DOOR_OPEN,
+            (3, 2) => DOOR_UPPER,
+            _ => AIR,
+        }
+    });
+    assert_eq!(
+        node_path_type(&classify_grid, cell(0, 1, 0)),
+        PathType::Open
+    );
+    assert!(!is_standing(&classify_grid, cell(0, 1, 0)));
+    assert_eq!(
+        node_path_type(&classify_grid, cell(1, 1, 0)),
+        PathType::Lava
+    );
+    assert!(!is_standing(&classify_grid, cell(1, 1, 0)));
+    assert_eq!(
+        node_path_type(&classify_grid, cell(2, 1, 0)),
+        PathType::Lava
+    );
+    assert!(!is_standing(&classify_grid, cell(2, 1, 0)));
+    assert_eq!(
+        node_path_type(&classify_grid, cell(3, 1, 0)),
+        PathType::Open
+    );
+    assert!(!is_standing(&classify_grid, cell(3, 1, 0)));
+
+    let lava_step = make_grid(cell(0, 0, 0), [2, 5, 1], table.clone(), |x, y, _| {
+        if y == 0 {
+            STONE
+        } else if x == 1 && y == 1 {
+            LAVA
+        } else {
+            AIR
+        }
+    });
+    assert_eq!(
+        run(&lava_step, cell(0, 1, 0), cell(1, 2, 0)),
+        Err(PathError::Unreachable)
+    );
+
+    let lava_corner = make_grid(cell(0, 0, 0), [2, 3, 2], table.clone(), |x, y, z| {
+        if y == 0 {
+            if x == 1 && z == 0 { LAVA } else { STONE }
+        } else {
+            AIR
+        }
+    });
+    let around = run(&lava_corner, cell(0, 1, 0), cell(1, 1, 1)).unwrap();
+    assert!(around.reached());
+    assert_eq!(
+        around.waypoints(),
+        &[cell(0, 1, 0), cell(0, 1, 1), cell(1, 1, 1)]
+    );
+
+    let floating_door = make_grid(cell(0, 0, 0), [3, 5, 1], table, |x, y, _| {
+        if y == 0 {
+            if x == 1 { LAVA } else { STONE }
+        } else if x == 1 && y == 1 {
+            DOOR_OPEN
+        } else if x == 1 && y == 2 {
+            DOOR_UPPER
+        } else {
+            AIR
+        }
+    });
+    assert_eq!(
+        run(&floating_door, cell(0, 1, 0), cell(2, 1, 0)),
+        Err(PathError::Unreachable)
+    );
+}

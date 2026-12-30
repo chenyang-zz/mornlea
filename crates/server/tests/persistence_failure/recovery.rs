@@ -41,7 +41,7 @@ impl Drop for Root {
 
 fn metadata(seed: i64) -> Metadata {
     Metadata {
-        seed,
+        generation: domain::WorldGenSettings::with_defaults(seed),
         spawn_dimension: 0,
         spawn_anchor: MetadataChunkPos { x: 0, z: 0 },
         world_time_ticks: 0,
@@ -88,6 +88,7 @@ fn chunk(x: i32, revision: u64, block: u16) -> OwnedSnapshot {
                     };
                     24
                 ],
+                biomes: storage::uniform_biome_sections(0),
                 drops: vec![DropSlot::default(); 32],
                 furnaces: vec![FurnaceSlot::default(); 32],
                 chests: vec![ChestSlot::default(); 16],
@@ -188,12 +189,12 @@ impl DiskIo for Fault {
 fn absence_creates_metadata_once_and_existing_seed_wins() {
     let root = Root::new();
     let mut disk = DiskStore::open(&root.0, options(13)).unwrap();
-    assert_eq!(disk.metadata().seed, 13);
+    assert_eq!(disk.metadata().generation.seed, 13);
     assert_eq!(disk.initial_metadata_sequence(), 2);
     assert!(root.0.join("world.meta").is_file());
     disk.close().unwrap();
     let mut reopened = DiskStore::open(&root.0, options(99)).unwrap();
-    assert_eq!(reopened.metadata().seed, 13);
+    assert_eq!(reopened.metadata().generation.seed, 13);
     assert_eq!(reopened.initial_metadata_sequence(), 2);
     assert_eq!(
         reopened.load(SaveKey::Metadata),

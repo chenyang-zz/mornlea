@@ -56,7 +56,7 @@ fn cold_metadata_clock() {
         view.spawn_anchor(),
         Some((Dimension::OVERWORLD, ChunkPos::new(0, 0)))
     );
-    assert_eq!(view.metadata.seed, 42);
+    assert_eq!(view.metadata.generation.seed, 42);
     empty_lanes(view);
     let context = TickContext::harness(&mut a, TickBudget::full());
     assert_eq!(context.read().world_time(), 1200);
@@ -98,6 +98,7 @@ fn committed_borrow_identity_and_current_write() {
                 };
                 24
             ],
+            biomes: storage::uniform_biome_sections(0),
             drops: vec![Default::default(); 32],
             furnaces: vec![Default::default(); 32],
             chests: vec![Default::default(); 16],

@@ -35,7 +35,7 @@ Alpha channel rules match the terrain render pass for each slot:
 - **Cutout.** Every pixel must use binary alpha (`0` or `255`) with no intermediate alpha values.
 - **Any.** Any alpha value is allowed (used for water, mining cracks, cow/beef sprites, and item icons).
 
-Mip downsampling uses cutout-preserving max alpha (RGB floor average, alpha max) for layers `12`, `13`, `31..=54`, `59`, `68`, `69..=78`, `81..=113`, and `164..=180`. All other layers use full RGBA floor averaging.
+Mip downsampling uses cutout-preserving max alpha (RGB floor average, alpha max) for layers `12`, `13`, `31..=54`, `59`, `68`, `69..=78`, `81..=113`, `164..=180`, `197..=203`, `222..=249`, `255..=256`, and `422..=444`. All other layers use full RGBA floor averaging.
 
 ### Overridable slots
 
@@ -61,6 +61,22 @@ The slot table below mirrors [slots.rs](../crates/godot/src/texture_pack/slots.r
 | Armor and ranged | `165..=172` | `iron_helmet`, `iron_chestplate`, `iron_leggings`, `iron_boots`, `bow`, `arrow`, `bone`, `broken_bow` | Any |
 | Shovels and shears | `173..=178` | `stone_shovel`, `iron_shovel`, `broken_stone_shovel`, `broken_iron_shovel`, `shears`, `broken_shears` | Any |
 | Arrow materials | `179..=180` | `flint`, `feather` | Any |
+| Lava and deepslate ores | `181..=196` | `lava`, `deepslate_top`, `deepslate_side`, `cobbled_deepslate`, `copper_ore`, `gold_ore`, `redstone_ore`, `lapis_ore`, `diamond_ore`, `deepslate_coal_ore`, `deepslate_iron_ore`, `deepslate_copper_ore`, `deepslate_gold_ore`, `deepslate_redstone_ore`, `deepslate_lapis_ore`, `deepslate_diamond_ore` | Opaque |
+| Ore drops and ingots | `197..=203` | `raw_copper`, `copper_ingot`, `raw_gold`, `gold_ingot`, `redstone`, `lapis_lazuli`, `diamond` | Any |
+| Multi-species wood, cactus, and gourds | `204..=221` | `birch_log_side`, `birch_log_top`, `spruce_log_side`, `spruce_log_top`, `jungle_log_side`, `jungle_log_top`, `acacia_log_side`, `acacia_log_top`, `birch_planks`, `spruce_planks`, `jungle_planks`, `acacia_planks`, `cactus_top`, `cactus_side`, `pumpkin_top`, `pumpkin_side`, `melon_top`, `melon_side` | Opaque |
+| Multi-species leaves | `222..=225` | `birch_leaves`, `spruce_leaves`, `jungle_leaves`, `acacia_leaves` | Cutout |
+| Saplings and surface flora | `226..=245` | `birch_sapling`, `spruce_sapling`, `jungle_sapling`, `acacia_sapling`, `dandelion`, `poppy`, `blue_orchid`, `allium`, `azure_bluet`, `oxeye_daisy`, `cornflower`, `lily_of_the_valley`, `fern`, `tall_grass_lower`, `tall_grass_upper`, `large_fern_lower`, `large_fern_upper`, `sugar_cane`, `brown_mushroom`, `red_mushroom` | Cutout |
+| Melon slice | `246` | `melon_slice` | Any |
+| Architectural cutouts | `247..=249` | `oak_trapdoor`, `ladder`, `iron_bars` | Cutout |
+| Lava reaction blocks | `250..=254` | `obsidian`, `basalt_side`, `basalt_top`, `soul_soil`, `blue_ice` | Opaque |
+| Fire | `255` | `fire` | Cutout |
+| Lava bucket | `256` | `lava_bucket` | Any |
+| Sandstone and mineral blocks | `257..=265` | `sandstone_top`, `sandstone_side`, `sandstone_bottom`, `coal_block`, `copper_block`, `gold_block`, `redstone_block`, `lapis_block`, `diamond_block` | Opaque |
+| Lighting and workstations | `266..=286` | `glowstone`, `lantern`, `campfire_log`, `campfire_log_lit`, `anvil_base`, `anvil_top`, `chipped_anvil_top`, `damaged_anvil_top`, `enchanting_table_top`, `enchanting_table_side`, `enchanting_table_bottom`, `bookshelf`, `barrel_top`, `barrel_top_open`, `barrel_side`, `barrel_bottom`, `composter_side`, `composter_bottom`, `composter_compost`, `composter_ready`, `oak_sign_board` | Opaque |
+| Dyed wool | `287..=301` | `orange_wool`..`black_wool` (15 non-white dye colors) | Opaque |
+| Dyed bed faces | `302..=421` | `<color>_bed_foot_{south,west,north,east}` and `<color>_bed_head_{south,west,north,east}` for 15 non-white dye colors | Opaque |
+| Dyed bed icons | `422..=436` | `orange_bed`..`black_bed` (15 non-white dye colors) | Any |
+| Survival utility items | `437..=444` | `iron_nugget`, `lantern_item`, `campfire_item`, `glowstone_dust`, `paper`, `leather`, `book`, `oak_sign` | Any |
 
 ### Broken-tool derivation
 
@@ -132,7 +148,7 @@ tools/godot/sync-assets.sh --check
 
 `godot/assets/generated/` contains:
 
-- `atlas.rgba8`: layer-major, mip-major RGBA8 terrain atlas (16x16 base, 5 mip levels, 181 layers).
+- `atlas.rgba8`: layer-major, mip-major RGBA8 terrain atlas (16x16 base, 5 mip levels, 445 layers).
 - `fonts/`: registered `NotoSansCJKsc-Regular.otf`, its `.import` sidecar (`allow_system_fallback=false`), provenance JSON, and `OFL.txt`.
 - `licenses/pastelcraft/`: copied `ATTRIBUTION.md`, `LICENSE.txt`, and `PROVENANCE.json`.
 - `manifest.json`: deterministic output list with per-file SHA-256 digests and aggregate `output_checksum`.

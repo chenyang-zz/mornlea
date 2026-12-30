@@ -1,3 +1,4 @@
+use crate::blocks::DyeColor;
 use crate::identity::DomainError;
 
 pub const HOTBAR_SLOTS: usize = crate::HotbarSlot::COUNT as usize;
@@ -79,9 +80,125 @@ pub const ITEM_SHEARS: u16 = 70;
 pub const ITEM_BROKEN_SHEARS: u16 = 71;
 pub const ITEM_FLINT: u16 = 72;
 pub const ITEM_FEATHER: u16 = 73;
-pub const ITEM_ID_MAX: u16 = 74;
+pub const ITEM_DEEPSLATE: u16 = 74;
+pub const ITEM_COBBLED_DEEPSLATE: u16 = 75;
+pub const ITEM_RAW_COPPER: u16 = 76;
+pub const ITEM_COPPER_INGOT: u16 = 77;
+pub const ITEM_RAW_GOLD: u16 = 78;
+pub const ITEM_GOLD_INGOT: u16 = 79;
+pub const ITEM_REDSTONE: u16 = 80;
+pub const ITEM_LAPIS_LAZULI: u16 = 81;
+pub const ITEM_DIAMOND: u16 = 82;
+pub const ITEM_BIRCH_LOG: u16 = 83;
+pub const ITEM_SPRUCE_LOG: u16 = 84;
+pub const ITEM_JUNGLE_LOG: u16 = 85;
+pub const ITEM_ACACIA_LOG: u16 = 86;
+pub const ITEM_BIRCH_PLANKS: u16 = 87;
+pub const ITEM_SPRUCE_PLANKS: u16 = 88;
+pub const ITEM_JUNGLE_PLANKS: u16 = 89;
+pub const ITEM_ACACIA_PLANKS: u16 = 90;
+pub const ITEM_BIRCH_LEAVES: u16 = 91;
+pub const ITEM_SPRUCE_LEAVES: u16 = 92;
+pub const ITEM_JUNGLE_LEAVES: u16 = 93;
+pub const ITEM_ACACIA_LEAVES: u16 = 94;
+pub const ITEM_BIRCH_SAPLING: u16 = 95;
+pub const ITEM_SPRUCE_SAPLING: u16 = 96;
+pub const ITEM_JUNGLE_SAPLING: u16 = 97;
+pub const ITEM_ACACIA_SAPLING: u16 = 98;
+pub const ITEM_DANDELION: u16 = 99;
+pub const ITEM_POPPY: u16 = 100;
+pub const ITEM_BLUE_ORCHID: u16 = 101;
+pub const ITEM_ALLIUM: u16 = 102;
+pub const ITEM_AZURE_BLUET: u16 = 103;
+pub const ITEM_OXEYE_DAISY: u16 = 104;
+pub const ITEM_CORNFLOWER: u16 = 105;
+pub const ITEM_LILY_OF_THE_VALLEY: u16 = 106;
+pub const ITEM_FERN: u16 = 107;
+pub const ITEM_SUGAR_CANE: u16 = 108;
+pub const ITEM_CACTUS: u16 = 109;
+pub const ITEM_BROWN_MUSHROOM: u16 = 110;
+pub const ITEM_RED_MUSHROOM: u16 = 111;
+pub const ITEM_PUMPKIN: u16 = 112;
+pub const ITEM_MELON: u16 = 113;
+pub const ITEM_MELON_SLICE: u16 = 114;
+pub const ITEM_OAK_STAIRS: u16 = 115;
+pub const ITEM_COBBLESTONE_STAIRS: u16 = 116;
+pub const ITEM_OAK_SLAB: u16 = 117;
+pub const ITEM_COBBLESTONE_SLAB: u16 = 118;
+pub const ITEM_OAK_FENCE: u16 = 119;
+pub const ITEM_OAK_FENCE_GATE: u16 = 120;
+pub const ITEM_OAK_TRAPDOOR: u16 = 121;
+pub const ITEM_LADDER: u16 = 122;
+pub const ITEM_COBBLESTONE_WALL: u16 = 123;
+pub const ITEM_GLASS_PANE: u16 = 124;
+pub const ITEM_IRON_BARS: u16 = 125;
+pub const ITEM_WHITE_CARPET: u16 = 126;
+pub const ITEM_LAVA_BUCKET: u16 = 127;
+pub const ITEM_OBSIDIAN: u16 = 128;
+pub const ITEM_BASALT: u16 = 129;
+pub const ITEM_SOUL_SOIL: u16 = 130;
+pub const ITEM_BLUE_ICE: u16 = 131;
+pub const ITEM_SANDSTONE: u16 = 132;
+pub const ITEM_COAL_BLOCK: u16 = 133;
+pub const ITEM_COPPER_BLOCK: u16 = 134;
+pub const ITEM_GOLD_BLOCK: u16 = 135;
+pub const ITEM_REDSTONE_BLOCK: u16 = 136;
+pub const ITEM_LAPIS_BLOCK: u16 = 137;
+pub const ITEM_DIAMOND_BLOCK: u16 = 138;
+pub const ITEM_IRON_NUGGET: u16 = 139;
+pub const ITEM_LANTERN: u16 = 140;
+pub const ITEM_CAMPFIRE: u16 = 141;
+pub const ITEM_GLOWSTONE: u16 = 142;
+pub const ITEM_GLOWSTONE_DUST: u16 = 143;
+pub const ITEM_ORANGE_WOOL: u16 = 144;
+pub const ITEM_MAGENTA_WOOL: u16 = 145;
+pub const ITEM_LIGHT_BLUE_WOOL: u16 = 146;
+pub const ITEM_YELLOW_WOOL: u16 = 147;
+pub const ITEM_LIME_WOOL: u16 = 148;
+pub const ITEM_PINK_WOOL: u16 = 149;
+pub const ITEM_GRAY_WOOL: u16 = 150;
+pub const ITEM_LIGHT_GRAY_WOOL: u16 = 151;
+pub const ITEM_CYAN_WOOL: u16 = 152;
+pub const ITEM_PURPLE_WOOL: u16 = 153;
+pub const ITEM_BLUE_WOOL: u16 = 154;
+pub const ITEM_BROWN_WOOL: u16 = 155;
+pub const ITEM_GREEN_WOOL: u16 = 156;
+pub const ITEM_RED_WOOL: u16 = 157;
+pub const ITEM_BLACK_WOOL: u16 = 158;
+pub const ITEM_ORANGE_BED: u16 = 159;
+pub const ITEM_MAGENTA_BED: u16 = 160;
+pub const ITEM_LIGHT_BLUE_BED: u16 = 161;
+pub const ITEM_YELLOW_BED: u16 = 162;
+pub const ITEM_LIME_BED: u16 = 163;
+pub const ITEM_PINK_BED: u16 = 164;
+pub const ITEM_GRAY_BED: u16 = 165;
+pub const ITEM_LIGHT_GRAY_BED: u16 = 166;
+pub const ITEM_CYAN_BED: u16 = 167;
+pub const ITEM_PURPLE_BED: u16 = 168;
+pub const ITEM_BLUE_BED: u16 = 169;
+pub const ITEM_BROWN_BED: u16 = 170;
+pub const ITEM_GREEN_BED: u16 = 171;
+pub const ITEM_RED_BED: u16 = 172;
+pub const ITEM_BLACK_BED: u16 = 173;
+pub const ITEM_ANVIL: u16 = 174;
+pub const ITEM_CHIPPED_ANVIL: u16 = 175;
+pub const ITEM_DAMAGED_ANVIL: u16 = 176;
+pub const ITEM_ENCHANTING_TABLE: u16 = 177;
+pub const ITEM_BOOKSHELF: u16 = 178;
+pub const ITEM_PAPER: u16 = 179;
+pub const ITEM_LEATHER: u16 = 180;
+pub const ITEM_BOOK: u16 = 181;
+pub const ITEM_BARREL: u16 = 182;
+pub const ITEM_COMPOSTER: u16 = 183;
+pub const ITEM_OAK_SIGN: u16 = 184;
+pub const ITEM_RED_SAND: u16 = 185;
+pub const ITEM_WHITE_CONCRETE_POWDER: u16 = 186;
+pub const ITEM_WHITE_CONCRETE: u16 = 187;
+pub const ITEM_DRAGON_EGG: u16 = 188;
+pub const ITEM_POINTED_DRIPSTONE: u16 = 189;
+pub const ITEM_ID_MAX: u16 = 190;
 
-const SINGLE_COUNT_ITEMS: [u16; 28] = [
+const SINGLE_COUNT_ITEMS: [u16; 29] = [
     ITEM_STONE_PICKAXE,
     ITEM_IRON_PICKAXE,
     ITEM_BROKEN_STONE_PICKAXE,
@@ -98,6 +215,7 @@ const SINGLE_COUNT_ITEMS: [u16; 28] = [
     ITEM_BROKEN_IRON_SWORD,
     ITEM_EMPTY_BUCKET,
     ITEM_WATER_BUCKET,
+    ITEM_LAVA_BUCKET,
     ITEM_IRON_HELMET,
     ITEM_IRON_CHESTPLATE,
     ITEM_IRON_LEGGINGS,
@@ -111,6 +229,8 @@ const SINGLE_COUNT_ITEMS: [u16; 28] = [
     ITEM_SHEARS,
     ITEM_BROKEN_SHEARS,
 ];
+
+const SIXTEEN_COUNT_ITEMS: [u16; 1] = [ITEM_OAK_SIGN];
 
 const DURABILITY_MAXIMA: [(u16, u16); 15] = [
     (ITEM_STONE_PICKAXE, 131),
@@ -135,27 +255,87 @@ pub const MAX_ARMOR_POINTS: u8 = 20;
 pub const FURNACE_SMELT_TICKS: u8 = 200;
 pub const MAX_FURNACE_BURN_TICKS: u16 = 1600;
 
-const SMELTING_INPUTS: [(u16, u16); 6] = [
+const SMELTING_INPUTS: [(u16, u16); 9] = [
     (ITEM_RAW_IRON, ITEM_IRON_INGOT),
     (ITEM_SAND, ITEM_GLASS),
     (ITEM_CLAY, ITEM_BRICK),
     (ITEM_RAW_BEEF, ITEM_COOKED_BEEF),
     (ITEM_COBBLESTONE, ITEM_STONE),
     (ITEM_STONE, ITEM_SMOOTH_STONE),
+    (ITEM_COBBLED_DEEPSLATE, ITEM_DEEPSLATE),
+    (ITEM_RAW_COPPER, ITEM_COPPER_INGOT),
+    (ITEM_RAW_GOLD, ITEM_GOLD_INGOT),
 ];
 
-const FURNACE_FUELS: [(u16, u16); 10] = [
+const FURNACE_FUELS: [(u16, u16); 41] = [
     (ITEM_COAL, 1600),
     (ITEM_OAK_LOG, 300),
+    (ITEM_BIRCH_LOG, 300),
+    (ITEM_SPRUCE_LOG, 300),
+    (ITEM_JUNGLE_LOG, 300),
+    (ITEM_ACACIA_LOG, 300),
     (ITEM_OAK_PLANKS, 300),
+    (ITEM_BIRCH_PLANKS, 300),
+    (ITEM_SPRUCE_PLANKS, 300),
+    (ITEM_JUNGLE_PLANKS, 300),
+    (ITEM_ACACIA_PLANKS, 300),
     (ITEM_WORKBENCH, 300),
     (ITEM_CHEST, 300),
+    (ITEM_BOOKSHELF, 300),
+    (ITEM_BARREL, 300),
+    (ITEM_COMPOSTER, 300),
     (ITEM_DOOR, 200),
     (ITEM_WOODEN_SWORD, 200),
+    (ITEM_OAK_SIGN, 200),
     (ITEM_STICK, 100),
     (ITEM_SAPLING, 100),
+    (ITEM_BIRCH_SAPLING, 100),
+    (ITEM_SPRUCE_SAPLING, 100),
+    (ITEM_JUNGLE_SAPLING, 100),
+    (ITEM_ACACIA_SAPLING, 100),
     (ITEM_WHITE_WOOL, 100),
+    (ITEM_ORANGE_WOOL, 100),
+    (ITEM_MAGENTA_WOOL, 100),
+    (ITEM_LIGHT_BLUE_WOOL, 100),
+    (ITEM_YELLOW_WOOL, 100),
+    (ITEM_LIME_WOOL, 100),
+    (ITEM_PINK_WOOL, 100),
+    (ITEM_GRAY_WOOL, 100),
+    (ITEM_LIGHT_GRAY_WOOL, 100),
+    (ITEM_CYAN_WOOL, 100),
+    (ITEM_PURPLE_WOOL, 100),
+    (ITEM_BLUE_WOOL, 100),
+    (ITEM_BROWN_WOOL, 100),
+    (ITEM_GREEN_WOOL, 100),
+    (ITEM_RED_WOOL, 100),
+    (ITEM_BLACK_WOOL, 100),
 ];
+
+pub const fn is_planks(item: u16) -> bool {
+    matches!(
+        item,
+        ITEM_OAK_PLANKS
+            | ITEM_BIRCH_PLANKS
+            | ITEM_SPRUCE_PLANKS
+            | ITEM_JUNGLE_PLANKS
+            | ITEM_ACACIA_PLANKS
+    )
+}
+
+pub const fn is_log(item: u16) -> bool {
+    matches!(
+        item,
+        ITEM_OAK_LOG | ITEM_BIRCH_LOG | ITEM_SPRUCE_LOG | ITEM_JUNGLE_LOG | ITEM_ACACIA_LOG
+    )
+}
+
+pub const fn is_wool(item: u16) -> bool {
+    DyeColor::from_wool_item(item).is_some()
+}
+
+pub const fn is_bed(item: u16) -> bool {
+    DyeColor::from_bed_item(item).is_some()
+}
 
 pub fn fuel_burn_ticks(item: u16) -> Option<u16> {
     FURNACE_FUELS
@@ -197,6 +377,8 @@ pub fn item_stack_limit(item: u16) -> Option<u8> {
     }
     Some(if SINGLE_COUNT_ITEMS.contains(&item) {
         1
+    } else if SIXTEEN_COUNT_ITEMS.contains(&item) {
+        16
     } else {
         MAX_STACK_COUNT
     })

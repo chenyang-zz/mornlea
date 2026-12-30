@@ -1,7 +1,8 @@
+use crate::dimension::Dimension;
 use crate::identity::DomainError;
 use crate::input::inventory::MenuClick;
 use crate::locations::ChunkPos;
-use crate::values::{Dimension, HotbarSlot, LookAngles};
+use crate::values::{HotbarSlot, LookAngles};
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Movement {

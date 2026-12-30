@@ -24,6 +24,7 @@ fn air_chunk() -> Chunk {
             };
             SECTIONS_PER_CHUNK
         ],
+        biomes: uniform_biome_sections(0),
         drops,
         furnaces,
         chests,
@@ -56,6 +57,7 @@ fn envelope_layout_is_thirty_six_bytes() {
     );
     let logical_length = 28
         + SECTIONS_PER_CHUNK * 16
+        + SECTIONS_PER_CHUNK * 2
         + DROPS_PER_CHUNK * 19
         + FURNACES_PER_CHUNK * 29
         + CHESTS_PER_CHUNK * (9 + CHEST_SLOTS * 5);
@@ -298,4 +300,40 @@ fn active_container_slots_must_point_at_their_block() {
         chunk,
     };
     assert!(matches!(encode(&save), Err(StorageError::Corrupt(_))));
+}
+
+#[test]
+fn active_chest_slot_pointing_at_barrel_round_trips() {
+    let mut chunk = air_chunk();
+    chunk.sections[0] = ContainerSnapshot {
+        kind: StorageKind::Single,
+        bits: 0,
+        single: domain::blocks::BARREL,
+        palette: Vec::new(),
+        packed: Vec::new(),
+    };
+    let mut items = [ItemStack::default(); CHEST_SLOTS];
+    items[0] = ItemStack {
+        item: domain::items::ITEM_SANDSTONE,
+        count: 16,
+        durability: 0,
+    };
+    chunk.chests[0] = ChestSlot {
+        generation: 1,
+        active: true,
+        block_index: 0,
+        items,
+    };
+    let save = ChunkSave {
+        key: ChunkKey {
+            dimension: OVERWORLD,
+            x: 0,
+            z: 0,
+        },
+        revision: 1,
+        chunk,
+    };
+    let encoded = encode(&save).expect("encode barrel container chunk");
+    let decoded = decode(save.key, save.revision, &encoded).expect("decode barrel container chunk");
+    assert_eq!(decoded.chunk, save.chunk);
 }

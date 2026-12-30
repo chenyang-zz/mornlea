@@ -4,20 +4,40 @@ use std::f32::consts::TAU;
 use ::client::contracts::FamilyOperation;
 use ::client::presentation::frame::{ActorDetail, ActorId, ActorKind, ActorRecord};
 use domain::DropId;
+use domain::blocks::DyeColor;
 use domain::items::{
-    ITEM_ARROW, ITEM_BED, ITEM_BONE, ITEM_BONE_MEAL, ITEM_BOW, ITEM_BREAD, ITEM_BRICK,
-    ITEM_BROKEN_IRON_SHOVEL, ITEM_BROKEN_SHEARS, ITEM_BROKEN_STONE_SHOVEL, ITEM_CARROT, ITEM_CHEST,
-    ITEM_CLAY, ITEM_COAL, ITEM_COBBLESTONE, ITEM_COOKED_BEEF, ITEM_DIRT, ITEM_DOOR, ITEM_FEATHER,
-    ITEM_FLINT, ITEM_FURNACE, ITEM_GLASS, ITEM_GRASS, ITEM_GRAVEL, ITEM_ID_MAX, ITEM_IRON_BLOCK,
-    ITEM_IRON_INGOT, ITEM_IRON_PICKAXE, ITEM_IRON_SHOVEL, ITEM_IRON_SWORD, ITEM_LEAVES,
-    ITEM_LIGHT_BLOCK, ITEM_OAK_LOG, ITEM_OAK_PLANKS, ITEM_POTATO, ITEM_RAW_BEEF, ITEM_RAW_IRON,
-    ITEM_ROTTEN_FLESH, ITEM_SAND, ITEM_SAPLING, ITEM_SHEARS, ITEM_SNOW_BLOCK, ITEM_STICK,
-    ITEM_STONE, ITEM_STONE_BRICK, ITEM_STONE_PICKAXE, ITEM_STONE_SHOVEL, ITEM_TORCH,
-    ITEM_WATER_BUCKET, ITEM_WHEAT, ITEM_WHEAT_SEEDS, ITEM_WHITE_WOOL, ITEM_WOODEN_SWORD,
-    ITEM_WORKBENCH,
+    ITEM_ACACIA_LEAVES, ITEM_ACACIA_LOG, ITEM_ACACIA_PLANKS, ITEM_ACACIA_SAPLING, ITEM_ALLIUM,
+    ITEM_ANVIL, ITEM_ARROW, ITEM_AZURE_BLUET, ITEM_BARREL, ITEM_BASALT, ITEM_BED,
+    ITEM_BIRCH_LEAVES, ITEM_BIRCH_LOG, ITEM_BIRCH_PLANKS, ITEM_BIRCH_SAPLING, ITEM_BLUE_ICE,
+    ITEM_BLUE_ORCHID, ITEM_BONE, ITEM_BONE_MEAL, ITEM_BOOK, ITEM_BOOKSHELF, ITEM_BOW, ITEM_BREAD,
+    ITEM_BRICK, ITEM_BROKEN_IRON_SHOVEL, ITEM_BROKEN_SHEARS, ITEM_BROKEN_STONE_SHOVEL,
+    ITEM_BROWN_MUSHROOM, ITEM_CACTUS, ITEM_CAMPFIRE, ITEM_CARROT, ITEM_CHEST, ITEM_CHIPPED_ANVIL,
+    ITEM_CLAY, ITEM_COAL, ITEM_COAL_BLOCK, ITEM_COBBLED_DEEPSLATE, ITEM_COBBLESTONE,
+    ITEM_COBBLESTONE_SLAB, ITEM_COBBLESTONE_STAIRS, ITEM_COBBLESTONE_WALL, ITEM_COMPOSTER,
+    ITEM_COOKED_BEEF, ITEM_COPPER_BLOCK, ITEM_COPPER_INGOT, ITEM_CORNFLOWER, ITEM_DAMAGED_ANVIL,
+    ITEM_DANDELION, ITEM_DEEPSLATE, ITEM_DIAMOND, ITEM_DIAMOND_BLOCK, ITEM_DIRT, ITEM_DOOR,
+    ITEM_DRAGON_EGG, ITEM_ENCHANTING_TABLE, ITEM_FEATHER, ITEM_FERN, ITEM_FLINT, ITEM_FURNACE,
+    ITEM_GLASS, ITEM_GLASS_PANE, ITEM_GLOWSTONE, ITEM_GLOWSTONE_DUST, ITEM_GOLD_BLOCK,
+    ITEM_GOLD_INGOT, ITEM_GRASS, ITEM_GRAVEL, ITEM_ID_MAX, ITEM_IRON_BARS, ITEM_IRON_BLOCK,
+    ITEM_IRON_INGOT, ITEM_IRON_NUGGET, ITEM_IRON_PICKAXE, ITEM_IRON_SHOVEL, ITEM_IRON_SWORD,
+    ITEM_JUNGLE_LEAVES, ITEM_JUNGLE_LOG, ITEM_JUNGLE_PLANKS, ITEM_JUNGLE_SAPLING, ITEM_LADDER,
+    ITEM_LANTERN, ITEM_LAPIS_BLOCK, ITEM_LAPIS_LAZULI, ITEM_LAVA_BUCKET, ITEM_LEATHER, ITEM_LEAVES,
+    ITEM_LIGHT_BLOCK, ITEM_LILY_OF_THE_VALLEY, ITEM_MELON, ITEM_MELON_SLICE, ITEM_OAK_FENCE,
+    ITEM_OAK_FENCE_GATE, ITEM_OAK_LOG, ITEM_OAK_PLANKS, ITEM_OAK_SIGN, ITEM_OAK_SLAB,
+    ITEM_OAK_STAIRS, ITEM_OAK_TRAPDOOR, ITEM_OBSIDIAN, ITEM_OXEYE_DAISY, ITEM_PAPER,
+    ITEM_POINTED_DRIPSTONE, ITEM_POPPY, ITEM_POTATO, ITEM_PUMPKIN, ITEM_RAW_BEEF, ITEM_RAW_COPPER,
+    ITEM_RAW_GOLD, ITEM_RAW_IRON, ITEM_RED_MUSHROOM, ITEM_RED_SAND, ITEM_REDSTONE,
+    ITEM_REDSTONE_BLOCK, ITEM_ROTTEN_FLESH, ITEM_SAND, ITEM_SANDSTONE, ITEM_SAPLING, ITEM_SHEARS,
+    ITEM_SNOW_BLOCK, ITEM_SOUL_SOIL, ITEM_SPRUCE_LEAVES, ITEM_SPRUCE_LOG, ITEM_SPRUCE_PLANKS,
+    ITEM_SPRUCE_SAPLING, ITEM_STICK, ITEM_STONE, ITEM_STONE_BRICK, ITEM_STONE_PICKAXE,
+    ITEM_STONE_SHOVEL, ITEM_SUGAR_CANE, ITEM_TORCH, ITEM_WATER_BUCKET, ITEM_WHEAT,
+    ITEM_WHEAT_SEEDS, ITEM_WHITE_CARPET, ITEM_WHITE_CONCRETE, ITEM_WHITE_CONCRETE_POWDER,
+    ITEM_WHITE_WOOL, ITEM_WOODEN_SWORD, ITEM_WORKBENCH,
 };
 use godot::classes::base_material_3d::{CullMode, TextureFilter, TextureParam, Transparency};
-use godot::classes::{BoxMesh, MeshInstance3D, Node3D, QuadMesh, StandardMaterial3D};
+use godot::classes::{
+    BoxMesh, Material, MeshInstance3D, Node3D, QuadMesh, StandardMaterial3D, Texture2D,
+};
 use godot::prelude::*;
 
 use crate::hud::atlas;
@@ -45,6 +65,17 @@ pub(crate) fn drop_phase_offset(id: DropId) -> f32 {
 }
 
 pub(crate) fn item_fallback_color(item_id: u16) -> [f32; 3] {
+    if let Some(color) =
+        DyeColor::from_wool_item(item_id).or_else(|| DyeColor::from_bed_item(item_id))
+        && color != DyeColor::White
+    {
+        let rgb = color.rgb();
+        return [
+            ((rgb >> 16) & 0xff) as f32 / 255.0,
+            ((rgb >> 8) & 0xff) as f32 / 255.0,
+            (rgb & 0xff) as f32 / 255.0,
+        ];
+    }
     match item_id {
         ITEM_STONE | ITEM_COBBLESTONE | ITEM_STONE_BRICK | ITEM_GRAVEL | ITEM_FURNACE
         | ITEM_STONE_PICKAXE => [0.52, 0.54, 0.56],
@@ -70,6 +101,80 @@ pub(crate) fn item_fallback_color(item_id: u16) -> [f32; 3] {
         ITEM_BROKEN_SHEARS => [0.52, 0.54, 0.60],
         ITEM_FLINT => [0.34, 0.36, 0.42],
         ITEM_FEATHER => [0.95, 0.93, 0.89],
+        ITEM_DEEPSLATE | ITEM_COBBLED_DEEPSLATE => [0.28, 0.29, 0.33],
+        ITEM_RAW_COPPER | ITEM_COPPER_INGOT => [0.82, 0.49, 0.35],
+        ITEM_RAW_GOLD | ITEM_GOLD_INGOT => [0.95, 0.80, 0.32],
+        ITEM_REDSTONE => [0.84, 0.20, 0.20],
+        ITEM_LAPIS_LAZULI => [0.24, 0.40, 0.84],
+        ITEM_DIAMOND => [0.38, 0.88, 0.92],
+        ITEM_BIRCH_LOG => [0.84, 0.82, 0.78],
+        ITEM_SPRUCE_LOG => [0.34, 0.22, 0.14],
+        ITEM_JUNGLE_LOG => [0.42, 0.37, 0.23],
+        ITEM_ACACIA_LOG => [0.46, 0.44, 0.41],
+        ITEM_BIRCH_PLANKS => [0.85, 0.75, 0.54],
+        ITEM_SPRUCE_PLANKS => [0.39, 0.25, 0.15],
+        ITEM_JUNGLE_PLANKS => [0.68, 0.46, 0.34],
+        ITEM_ACACIA_PLANKS => [0.69, 0.35, 0.17],
+        ITEM_BIRCH_LEAVES | ITEM_BIRCH_SAPLING => [0.51, 0.71, 0.25],
+        ITEM_SPRUCE_LEAVES | ITEM_SPRUCE_SAPLING => [0.21, 0.39, 0.30],
+        ITEM_JUNGLE_LEAVES | ITEM_JUNGLE_SAPLING => [0.30, 0.62, 0.20],
+        ITEM_ACACIA_LEAVES | ITEM_ACACIA_SAPLING => [0.48, 0.57, 0.21],
+        ITEM_DANDELION => [0.92, 0.82, 0.20],
+        ITEM_POPPY => [0.84, 0.24, 0.20],
+        ITEM_BLUE_ORCHID => [0.30, 0.72, 0.84],
+        ITEM_ALLIUM => [0.74, 0.48, 0.82],
+        ITEM_AZURE_BLUET => [0.84, 0.88, 0.86],
+        ITEM_OXEYE_DAISY => [0.90, 0.90, 0.76],
+        ITEM_CORNFLOWER => [0.28, 0.48, 0.82],
+        ITEM_LILY_OF_THE_VALLEY => [0.88, 0.92, 0.88],
+        ITEM_FERN => [0.28, 0.59, 0.19],
+        ITEM_SUGAR_CANE => [0.50, 0.71, 0.28],
+        ITEM_CACTUS => [0.31, 0.56, 0.27],
+        ITEM_BROWN_MUSHROOM => [0.65, 0.50, 0.37],
+        ITEM_RED_MUSHROOM => [0.82, 0.30, 0.26],
+        ITEM_PUMPKIN => [0.85, 0.47, 0.15],
+        ITEM_MELON => [0.44, 0.63, 0.21],
+        ITEM_MELON_SLICE => [0.82, 0.32, 0.28],
+        ITEM_OAK_STAIRS | ITEM_OAK_SLAB | ITEM_OAK_FENCE | ITEM_OAK_FENCE_GATE
+        | ITEM_OAK_TRAPDOOR | ITEM_LADDER => [0.70, 0.54, 0.34],
+        ITEM_COBBLESTONE_STAIRS | ITEM_COBBLESTONE_SLAB | ITEM_COBBLESTONE_WALL => {
+            [0.48, 0.48, 0.50]
+        }
+        ITEM_GLASS_PANE => [0.74, 0.88, 0.94],
+        ITEM_IRON_BARS => [0.52, 0.55, 0.60],
+        ITEM_WHITE_CARPET => [0.92, 0.92, 0.90],
+        ITEM_LAVA_BUCKET => [0.94, 0.44, 0.12],
+        ITEM_OBSIDIAN => [0.14, 0.10, 0.22],
+        ITEM_BASALT => [0.32, 0.33, 0.36],
+        ITEM_SOUL_SOIL => [0.36, 0.28, 0.23],
+        ITEM_BLUE_ICE => [0.46, 0.72, 0.96],
+        ITEM_SANDSTONE => [0.86, 0.80, 0.60],
+        ITEM_COAL_BLOCK => [0.16, 0.16, 0.18],
+        ITEM_COPPER_BLOCK => [0.78, 0.45, 0.32],
+        ITEM_GOLD_BLOCK => [0.96, 0.82, 0.30],
+        ITEM_REDSTONE_BLOCK => [0.82, 0.18, 0.16],
+        ITEM_LAPIS_BLOCK => [0.20, 0.36, 0.78],
+        ITEM_DIAMOND_BLOCK => [0.38, 0.86, 0.90],
+        ITEM_IRON_NUGGET => [0.82, 0.84, 0.87],
+        ITEM_LANTERN => [0.92, 0.74, 0.36],
+        ITEM_CAMPFIRE => [0.88, 0.50, 0.20],
+        ITEM_GLOWSTONE | ITEM_GLOWSTONE_DUST => [0.94, 0.82, 0.46],
+        ITEM_ANVIL => [0.34, 0.35, 0.38],
+        ITEM_CHIPPED_ANVIL => [0.32, 0.33, 0.36],
+        ITEM_DAMAGED_ANVIL => [0.30, 0.31, 0.34],
+        ITEM_ENCHANTING_TABLE => [0.42, 0.18, 0.28],
+        ITEM_BOOKSHELF => [0.66, 0.50, 0.32],
+        ITEM_PAPER => [0.94, 0.93, 0.89],
+        ITEM_LEATHER => [0.62, 0.38, 0.22],
+        ITEM_BOOK => [0.54, 0.32, 0.20],
+        ITEM_BARREL => [0.62, 0.46, 0.28],
+        ITEM_COMPOSTER => [0.58, 0.42, 0.24],
+        ITEM_OAK_SIGN => [0.72, 0.56, 0.34],
+        ITEM_RED_SAND => [0.79, 0.42, 0.20],
+        ITEM_WHITE_CONCRETE_POWDER => [0.89, 0.90, 0.91],
+        ITEM_WHITE_CONCRETE => [0.83, 0.85, 0.86],
+        ITEM_DRAGON_EGG => [0.16, 0.10, 0.22],
+        ITEM_POINTED_DRIPSTONE => [0.54, 0.44, 0.35],
         _ => {
             let h = u32::from(item_id).wrapping_mul(2_654_435_761);
             let r = 0.35 + ((h & 0xff) as f32 / 255.0) * 0.55;
@@ -208,7 +313,7 @@ pub(crate) struct DropVisuals {
     atlas_tiles: i32,
     quad_mesh: Gd<QuadMesh>,
     fallback_box_mesh: Gd<BoxMesh>,
-    materials: HashMap<u16, Gd<StandardMaterial3D>>,
+    materials: HashMap<u16, Gd<Material>>,
     slots: Vec<Option<DropSlotNode>>,
 }
 
@@ -239,7 +344,7 @@ impl DropVisuals {
         }
     }
 
-    fn material_for_item(&mut self, item_id: u16) -> Gd<StandardMaterial3D> {
+    fn material_for_item(&mut self, item_id: u16) -> Gd<Material> {
         if let Some(existing) = self.materials.get(&item_id) {
             return existing.clone();
         }
@@ -247,18 +352,26 @@ impl DropVisuals {
             && item_id > 0
             && item_id < ITEM_ID_MAX
         {
-            let mut mat = StandardMaterial3D::new_gd();
             let texture = sheet.texture();
-            mat.set_texture(TextureParam::ALBEDO, &texture);
-            mat.set_texture_filter(TextureFilter::NEAREST);
-            mat.set_transparency(Transparency::ALPHA_SCISSOR);
-            mat.set_cull_mode(CullMode::DISABLED);
-            mat.set_roughness(0.75);
             let scale_y = 1.0 / (self.atlas_tiles as f32);
             let offset_y = (f32::from(item_id)) * scale_y;
-            mat.set_uv1_scale(Vector3::new(1.0, scale_y, 1.0));
-            mat.set_uv1_offset(Vector3::new(0.0, offset_y, 0.0));
-            mat
+            if let Some(sw_mat) = crate::terrain_resources::make_software_textured_material(
+                &texture.clone().upcast::<Texture2D>(),
+                Vector2::new(1.0, scale_y),
+                Vector2::new(0.0, offset_y),
+            ) {
+                sw_mat.upcast::<Material>()
+            } else {
+                let mut mat = StandardMaterial3D::new_gd();
+                mat.set_texture(TextureParam::ALBEDO, &texture);
+                mat.set_texture_filter(TextureFilter::NEAREST);
+                mat.set_transparency(Transparency::ALPHA_SCISSOR);
+                mat.set_cull_mode(CullMode::DISABLED);
+                mat.set_roughness(0.75);
+                mat.set_uv1_scale(Vector3::new(1.0, scale_y, 1.0));
+                mat.set_uv1_offset(Vector3::new(0.0, offset_y, 0.0));
+                mat.upcast::<Material>()
+            }
         } else {
             let [r, g, b] = item_fallback_color(item_id);
             make_material(r, g, b, 0.72)

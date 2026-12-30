@@ -114,7 +114,7 @@ impl<'a> AuthorityReadView<'a> {
         &self,
         key: ChunkKey,
         snow_precip_active: bool,
-        section_can_freeze: impl Fn(usize) -> bool,
+        section_can_freeze: impl Fn(usize, i8) -> bool,
     ) -> Option<u32> {
         if !self.available(key) {
             return None;
@@ -195,6 +195,16 @@ impl<'a> AuthorityReadView<'a> {
     pub fn block(&self, dimension: Dimension, pos: domain::BlockPos) -> Option<u16> {
         self.observation(dimension, pos)
             .map(|observed| observed.block)
+    }
+    pub fn biome(&self, dimension: Dimension, pos: domain::BlockPos) -> Option<domain::BiomeId> {
+        if !(-64..320).contains(&pos.y()) {
+            return None;
+        }
+        let key = block_key(dimension, pos);
+        if !self.available(key) {
+            return None;
+        }
+        self.ready.get(&key)?.biome(pos)
     }
     #[cfg(test)]
     pub(crate) fn live_collision_block(
@@ -307,6 +317,38 @@ impl<'a> AuthorityReadView<'a> {
             .unwrap_or_default()
     }
 
+    /// World block position of a ready container record in the overworld.
+    pub fn container_position(&self, reference: ContainerRef) -> Option<domain::BlockPos> {
+        let key = ChunkKey {
+            dimension: Dimension::OVERWORLD,
+            pos: reference.chunk(),
+        };
+        if !self.available(key) {
+            return None;
+        }
+        self.container_chunks
+            .get(&key)
+            .and_then(|chunk| chunk.position(key, reference))
+    }
+
+    pub(crate) fn overworld_storage_container_positions(&self) -> Vec<domain::BlockPos> {
+        let mut positions = Vec::new();
+        for (&key, chunk) in self.container_chunks {
+            if key.dimension != Dimension::OVERWORLD || !self.available(key) {
+                continue;
+            }
+            for slot in &chunk.chests {
+                if slot.active
+                    && let Some(pos) =
+                        super::super::container_store::decode_block_index(key, slot.block_index)
+                {
+                    positions.push(pos);
+                }
+            }
+        }
+        positions
+    }
+
     /// The context's complete net set is the sole viewer authority this tick.
     pub fn viewer(&self, session: SessionKey) -> Option<ViewLease> {
         self.viewers.get(&session).copied()
@@ -368,6 +410,10 @@ impl<'a> AuthorityReadView<'a> {
     /// Immutable staged projectile records; providers cannot bypass compare-and-replace.
     pub fn projectiles(&self) -> &'a [ProjectileRecord] {
         self.projectiles
+    }
+    /// Immutable staged falling-block records; providers cannot bypass compare-and-replace.
+    pub fn falling_blocks(&self) -> &'a [FallingBlockRecord] {
+        self.falling_blocks
     }
     /// Ordered hit intents retained until the damage settlement phase.
     pub fn damage_intents(&self) -> &'a [DamageIntent] {

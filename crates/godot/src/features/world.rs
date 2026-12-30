@@ -7,7 +7,6 @@ use crate::abi::boundary::CoreTokenValue;
 use crate::bridge::MornleaClientBridge;
 use crate::terrain_bridge::TerrainInputs;
 use crate::terrain_lod::FarTerrainRenderer;
-use crate::terrain_resources::TerrainAtmosphere;
 
 use super::environment::MornleaEnvironmentFeature;
 use super::environment::sky::SkyAtmosphere;
@@ -34,6 +33,7 @@ const SHADER_REQUIRED_TOKENS: &[&str] = &[
     "shader_type spatial",
     "sampler2DArray atlas",
     "uniform float daylight",
+    "uniform float sky_light_floor",
     "filter_nearest_mipmap",
     "repeat_enable",
     "cull_disabled",
@@ -296,10 +296,13 @@ impl MornleaWorldFeature {
                 "the native terrain renderer could not attach (status {status}){suffix}"
             ));
         }
+        let is_software = bridge.bind().is_software_terrain_typed();
+        let sw_bridge = is_software.then(|| bridge.clone());
         self.epoch = epoch;
         self.active = true;
         let atmosphere = if let Some(environment) = self.environment.as_mut() {
             let mut env = environment.bind_mut();
+            env.set_software_terrain(is_software);
             if let Err(err) = env.activate() {
                 drop(env);
                 self.active = false;
@@ -313,6 +316,7 @@ impl MornleaWorldFeature {
         let mut base = self.base().clone();
         self.weather.mount(&mut base);
         self.particles.mount(&mut base);
+        self.terrain_lod.set_software_bridge(sw_bridge);
         self.terrain_lod.mount(&mut base);
         self.last_atmosphere = None;
         if let Some(atmosphere) = atmosphere {
@@ -325,7 +329,7 @@ impl MornleaWorldFeature {
         self.epoch = epoch;
         self.weather.reset();
         self.particles.reset();
-        self.terrain_lod.reset(self.bridge.as_ref());
+        self.terrain_lod.reset();
         self.last_atmosphere = None;
         if let Some(environment) = self.environment.as_mut() {
             let atmosphere = {
@@ -342,7 +346,7 @@ impl MornleaWorldFeature {
         self.last_atmosphere = None;
         self.weather.deactivate();
         self.particles.deactivate();
-        self.terrain_lod.deactivate(self.bridge.as_ref());
+        self.terrain_lod.deactivate();
         if let Some(bridge) = self.bridge.as_mut() {
             bridge.bind_mut().detach_terrain_typed();
         }
@@ -382,15 +386,14 @@ impl MornleaWorldFeature {
             return;
         }
         self.last_atmosphere = Some(atmosphere);
-        self.terrain_lod.set_daylight(atmosphere.daylight);
+        self.terrain_lod
+            .set_daylight(if atmosphere.sky_light_floor > 0.0 {
+                atmosphere.sky_light_floor
+            } else {
+                atmosphere.daylight
+            });
         if let Some(bridge) = self.bridge.as_ref() {
-            bridge
-                .bind()
-                .set_terrain_atmosphere_typed(TerrainAtmosphere {
-                    daylight: atmosphere.daylight,
-                    fog_color: atmosphere.fog_color,
-                    fog_density: atmosphere.fog_density,
-                });
+            bridge.bind().set_terrain_atmosphere_typed(atmosphere);
         }
     }
 }

@@ -16,8 +16,10 @@
 
 #![deny(unsafe_code)]
 
+pub mod biomes;
 pub mod blocks;
 pub mod combat;
+mod dimension;
 mod event;
 mod identity;
 mod input;
@@ -28,22 +30,40 @@ mod sections;
 pub mod survival;
 mod text;
 mod values;
+pub mod world_settings;
 
+pub use biomes::{
+    ALL_BIOMES, BIOME_ID_MAX, BIOME_QUART_SIZE, BIOMES_PER_AXIS, BIOMES_PER_CHUNK,
+    BIOMES_PER_SECTION, BiomeId, BiomeSection, BiomeSectionParts, chunk_biome_cell,
+    quart_cell_index, registered_biome, uniform_biome_column,
+};
+pub use blocks::{
+    Axis, BedPart, BlockId, BlockState, ChestType, Connect4, DoorHalf, DoorHinge,
+    DripstoneThickness, DyeColor, Facing6, HorizontalFacing, PlantHalf, PropertyKey, PropertyValue,
+    SlabType, StairShape, TorchMount, VerticalDirection, VerticalHalf, WallSide, WoodSpecies,
+};
+pub use dimension::{
+    BedRule, BedRuleTest, Dimension, DimensionFacts, DimensionHeight, FogType, SkyLight, Skybox,
+};
 pub use event::{
     ActiveMining, ActiveMiningParts, BlockChange, BlockChanges, BlockChangesParts, ChatBody,
     ChatEvent, ChatEventParts, ChestState, ChestStateParts, ChunkSnapshot, ChunkSnapshotParts,
     CombatHit, CombatTarget, CommandRejection, CompanionDespawn, CompanionSpawn,
     CompanionSpawnParts, CompanionSpeaker, CompanionState, CompanionStateParts, CompanionStates,
     CompanionStatesParts, ContainerClosed, CraftingSize, CraftingState, CraftingStateParts, Event,
-    EventRecipient, ForgetChunks, ForgetChunksParts, FurnaceState, FurnaceStateParts,
-    HostileDespawn, HostileDespawnParts, HostileKind, HostileSpawn, HostileSpawnParts,
-    HostileSpawnRecord, HostileSpawnRecordParts, HostileState, HostileStateParts,
-    HostileStateRecord, HostileStateRecordParts, InventoryState, InventoryStateParts, ItemDrop,
-    ItemDropParts, ItemDropRemoves, ItemDropRemovesParts, ItemDropUpserts, ItemDropUpsertsParts,
-    LocomotionState, LocomotionStateParts, MAX_NO_JUMP_DELAY, MAX_RESIDENT_PROJECTILES,
-    MAX_SPRINT_TRIGGER, MiningState, MiningStateParts, MotionState, MotionStateParts,
-    PassiveDespawn, PassiveDespawnParts, PassiveDespawnReason, PassiveDespawnRecord, PassiveKind,
-    PassiveSpawn, PassiveSpawnParts, PassiveSpawnRecord, PassiveSpawnRecordParts, PassiveState,
+    EventRecipient, FALLING_BLOCK_BATCH_CAP, FallingBlockDespawn, FallingBlockDespawnParts,
+    FallingBlockSpawn, FallingBlockSpawnParts, FallingBlockSpawnRecord,
+    FallingBlockSpawnRecordParts, FallingBlockState, FallingBlockStateParts,
+    FallingBlockStateRecord, FallingBlockStateRecordParts, ForgetChunks, ForgetChunksParts,
+    FurnaceState, FurnaceStateParts, HostileDespawn, HostileDespawnParts, HostileKind,
+    HostileSpawn, HostileSpawnParts, HostileSpawnRecord, HostileSpawnRecordParts, HostileState,
+    HostileStateParts, HostileStateRecord, HostileStateRecordParts, InventoryState,
+    InventoryStateParts, ItemDrop, ItemDropParts, ItemDropRemoves, ItemDropRemovesParts,
+    ItemDropUpserts, ItemDropUpsertsParts, LocomotionState, LocomotionStateParts,
+    MAX_NO_JUMP_DELAY, MAX_RESIDENT_FALLING_BLOCKS, MAX_RESIDENT_PROJECTILES, MAX_SPRINT_TRIGGER,
+    MiningState, MiningStateParts, MotionState, MotionStateParts, PassiveDespawn,
+    PassiveDespawnParts, PassiveDespawnReason, PassiveDespawnRecord, PassiveKind, PassiveSpawn,
+    PassiveSpawnParts, PassiveSpawnRecord, PassiveSpawnRecordParts, PassiveState,
     PassiveStateParts, PassiveStateRecord, PassiveStateRecordParts, PlacementSuccess, PlayerPose,
     PlayerState, PlayerStateParts, ProjectileDespawn, ProjectileDespawnParts, ProjectileKind,
     ProjectileSpawn, ProjectileSpawnParts, ProjectileSpawnRecord, ProjectileSpawnRecordParts,
@@ -54,8 +74,8 @@ pub use event::{
     WorldState, WorldStateParts, day_arc_ticks, effective_day_phase, year_phase_from_season,
 };
 pub use identity::{
-    CompanionId, DomainError, HostileId, Identities, PassiveId, PlayerId, ProjectileId,
-    ReplayIdentity,
+    CompanionId, DomainError, FallingBlockId, HostileId, Identities, PassiveId, PlayerId,
+    ProjectileId, ReplayIdentity,
 };
 pub use input::{
     CHEST_MENU_SLOTS, ChatIntent, Command, CommandEnvelope, CommandEnvelopeParts,
@@ -65,8 +85,8 @@ pub use input::{
 };
 pub use items::{
     ARMOR_SLOTS, FURNACE_SMELT_TICKS, ItemStack, MAX_ARMOR_POINTS, MAX_FURNACE_BURN_TICKS,
-    armor_slot_for_item, durability_max, fuel_burn_ticks, is_furnace_fuel, is_repairable,
-    is_smelting_product, item_stack_limit, smelting_output,
+    armor_slot_for_item, durability_max, fuel_burn_ticks, is_bed, is_furnace_fuel, is_log,
+    is_planks, is_repairable, is_smelting_product, is_wool, item_stack_limit, smelting_output,
 };
 pub use locations::{BlockPos, ChunkPos, ContainerKind, ContainerRef, DropId};
 pub use sections::{
@@ -74,7 +94,8 @@ pub use sections::{
     SectionParts, SectionView, chunk_block_index, registered_block, section_words,
 };
 pub use text::{CommandText, CompanionName, DisplayName, SpeechText, trim_pinned_whitespace};
-pub use values::{Dimension, FiniteVec3, HotbarSlot, LookAngles};
+pub use values::{FiniteVec3, HotbarSlot, LookAngles};
+pub use world_settings::{WorldGenSettings, WorldPreset, parse_seed};
 
 /// Maximum records admitted in one semantic batch; checked before per-record work.
 pub const MAX_SEMANTIC_BATCH_RECORDS: usize = 4096;

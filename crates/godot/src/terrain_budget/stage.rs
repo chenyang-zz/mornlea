@@ -33,9 +33,14 @@ impl TerrainBudgetStage {
         }
     }
 
-    pub(crate) fn submit(&mut self, id: SectionId, packed: Vec<u64>) -> Submit {
-        let packed_bytes = (packed.len() * QUAD_BYTES) as u64;
-        match self.worker.try_submit(self.epoch, id, packed) {
+    pub(crate) fn submit(
+        &mut self,
+        id: SectionId,
+        batch: impl Into<crate::quad_decode::SectionQuadBatch>,
+    ) -> Submit {
+        let batch = batch.into();
+        let packed_bytes = batch.byte_len() as u64;
+        match self.worker.try_submit(self.epoch, id, batch) {
             Submit::Queued => {
                 self.packed_input_bytes += packed_bytes;
                 Submit::Queued
@@ -54,6 +59,44 @@ impl TerrainBudgetStage {
             self.producer_drops_applied += 1;
         }
         applied
+    }
+
+    pub(crate) fn upsert_immediate(
+        &mut self,
+        camera: CameraSection,
+        id: SectionId,
+        batch: &crate::quad_decode::SectionQuadBatch,
+    ) -> ImmediateOutcome {
+        if !section_in_view(camera, SectionCoord::of(id)) {
+            self.uploads_discarded += 1;
+            return ImmediateOutcome::Discarded;
+        }
+        self.packed_input_bytes += batch.byte_len() as u64;
+        let started = Instant::now();
+        let decoded = crate::quad_decode::decode_section_batch(batch);
+        self.prepare_duration += started.elapsed();
+        let Ok(geometry) = decoded else {
+            self.uploads_discarded += 1;
+            return ImmediateOutcome::Discarded;
+        };
+        self.expanded_output_bytes += expanded_section_bytes(&geometry) as u64;
+        let upload_started = Instant::now();
+        let result = self.renderer.upsert_section(id, &geometry);
+        self.upload_duration += upload_started.elapsed();
+        match result {
+            Ok(()) => {
+                self.uploads_applied += 1;
+                let facts = self.renderer.facts();
+                self.peak_sections = self.peak_sections.max(facts.sections);
+                self.peak_surfaces = self.peak_surfaces.max(facts.surfaces);
+                self.peak_rids = self.peak_rids.max(facts.sections * RIDS_PER_SECTION);
+                ImmediateOutcome::Applied
+            }
+            Err(_) => {
+                self.uploads_failed += 1;
+                ImmediateOutcome::Failed
+            }
+        }
     }
 
     #[cfg(test)]
@@ -88,7 +131,7 @@ impl TerrainBudgetStage {
         }
 
         let upload_started = Instant::now();
-        let software_terrain = self.renderer.uses_software_terrain();
+        let software_terrain = self.renderer.is_software();
         let slice = pacing.as_ref().map(|pace| pace.slice_for(software_terrain));
         while drain_budget > 0 {
             if report.drained_results > 0
@@ -105,7 +148,9 @@ impl TerrainBudgetStage {
             let crate::mesh_worker::PreparedSection {
                 epoch,
                 id,
-                input_quads: _,
+                #[cfg(test)]
+                    input_quads: _,
+                input_bytes: _,
                 prepare_duration,
                 outcome,
             } = prepared;

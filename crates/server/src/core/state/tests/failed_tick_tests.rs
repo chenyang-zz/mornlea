@@ -78,6 +78,7 @@ fn fixture() -> (AuthorityState, SessionKey, OwnedSnapshot) {
                     };
                     24
                 ],
+                biomes: storage::uniform_biome_sections(0),
                 drops: vec![Default::default(); 32],
                 furnaces: vec![Default::default(); 32],
                 chests: vec![Default::default(); 16],

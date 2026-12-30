@@ -104,13 +104,17 @@ impl<'a> BorrowedEnvironment<'a> {
                 CollisionError::World(client_error) => client_error,
             })?;
         let next_locomotion = locomotion_from_engine(result.locomotion);
-        let next_fall_distance = domain::survival::advance_fall_distance(
-            step.fall_distance,
-            result.state.position[1] - step.state.position[1],
-            result.state.on_ground,
-            result.body_in_fluid,
-        )
-        .0;
+        let next_fall_distance = if result.on_climbable {
+            0.0
+        } else {
+            domain::survival::advance_fall_distance(
+                step.fall_distance,
+                result.state.position[1] - step.state.position[1],
+                result.state.on_ground,
+                result.body_in_fluid,
+            )
+            .0
+        };
         Ok((result, next_locomotion, next_fall_distance))
     }
 
@@ -183,14 +187,7 @@ impl CollisionWorld for ClientMovementWorld<'_> {
         let Some(block) = self.cursor.block_at(BlockPos::new(pos[0], pos[1], pos[2])) else {
             return Ok(CellBoxes::Unloaded);
         };
-        let bounds = runtime_data::block_collision_box(block, || {
-            let below_y = pos[1].checked_sub(1)?;
-            self.cursor.block_at(BlockPos::new(pos[0], below_y, pos[2]))
-        })?;
-        Ok(match bounds {
-            Some(bounds) => CellBoxes::One(bounds),
-            None => CellBoxes::Empty,
-        })
+        runtime_data::block_collision_boxes(block)
     }
 
     fn section_is_empty(&mut self, chunk: [i32; 2], section_y: i32) -> bool {
@@ -208,7 +205,7 @@ impl MovementWorld for ClientMovementWorld<'_> {
                 .checked_add(1)
                 .and_then(|y| self.cursor.block_at(BlockPos::new(pos[0], y, pos[2])))
                 .is_some_and(::world::is_water);
-        Ok(Some(::world::fluid_cell_info(block, above_is_water)))
+        Ok(Some(::world::water_cell_info(block, above_is_water)))
     }
 
     fn section_has_fluid(&mut self, chunk: [i32; 2], section_y: i32) -> bool {
@@ -220,5 +217,16 @@ impl MovementWorld for ClientMovementWorld<'_> {
             .cursor
             .block_at(BlockPos::new(pos[0], pos[1], pos[2]))
             .is_some_and(::world::is_thick_snow))
+    }
+
+    fn is_climbable(&mut self, pos: [i32; 3]) -> Result<bool, Self::Error> {
+        let Some(block) = self.cursor.block_at(BlockPos::new(pos[0], pos[1], pos[2])) else {
+            return Ok(false);
+        };
+        let below = pos[1]
+            .checked_sub(1)
+            .and_then(|y| self.cursor.block_at(BlockPos::new(pos[0], y, pos[2])))
+            .unwrap_or(0);
+        Ok(::world::is_climbable_at(block, below))
     }
 }

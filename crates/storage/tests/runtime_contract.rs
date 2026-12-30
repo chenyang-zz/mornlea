@@ -1,5 +1,5 @@
 use storage::{
-    BANK_A_START_SECTOR, BANK_B_START_SECTOR, BANK_SIZE, CHUNK_ENVELOPE_LENGTH,
+    BANK_A_START_SECTOR, BANK_B_START_SECTOR, BANK_SIZE, BiomeSnapshot, CHUNK_ENVELOPE_LENGTH,
     CHUNK_MAX_DECODED_CHUNK, COMPANION_MAX_FIFO_ENTRIES, COMPANION_MAX_FILE_LENGTH,
     COMPANION_MAX_STORED, COMPANION_TASK_FAIL_NONE, COMPANION_TASK_RUNNING, ChestSlot, Chunk,
     ChunkKey, ChunkSave, CompanionBody, CompanionSave, ContainerSnapshot, DATA_START_SECTOR,
@@ -14,7 +14,7 @@ use storage::{
     decode_world_metadata, encode_chunk, encode_chunk_logical, encode_companions,
     encode_hostile_mobs, encode_passive_mobs, encode_player, encode_region_bank,
     encode_region_bank_into, encode_superblock, encode_superblock_into, encode_world_metadata,
-    region_for, select_region_bank,
+    region_for, select_region_bank, uniform_biome_sections,
 };
 
 #[test]
@@ -1189,7 +1189,12 @@ fn u64_at(encoded: &[u8], offset: usize) -> u64 {
 #[test]
 fn metadata_round_trip_preserves_bytes() {
     let metadata = Metadata {
-        seed: -42,
+        generation: domain::WorldGenSettings {
+            seed: -42,
+            preset: domain::WorldPreset::Flat,
+            generate_structures: false,
+            bonus_chest: true,
+        },
         spawn_dimension: -3,
         spawn_anchor: MetadataChunkPos { x: 7, z: -11 },
         world_time_ticks: 987_654,
@@ -1203,10 +1208,11 @@ fn metadata_round_trip_preserves_bytes() {
     let one = encode_world_metadata(&metadata).expect("encode metadata");
     let two = encode_world_metadata(&metadata).expect("encode metadata again");
     assert_eq!(one, two, "same metadata must encode deterministically");
-    assert_eq!(one.len(), 8 + 62 + 4);
+    assert_eq!(one.len(), 8 + 65 + 4);
     assert_eq!(&one[0..4], b"MCGM");
-    assert_eq!(u32_at(&one, 4), 62);
-    assert_eq!(&one[8..16], &metadata.seed.to_le_bytes());
+    assert_eq!(u32_at(&one, 4), 65);
+    assert_eq!(&one[8..16], &metadata.generation.seed.to_le_bytes());
+    assert_eq!(&one[70..73], &[1, 0, 1]);
     assert_eq!(u32_at(&one, one.len() - 4), crc32c(&one[..one.len() - 4]));
     assert_eq!(
         decode_world_metadata(&one).expect("decode metadata"),
@@ -1217,7 +1223,7 @@ fn metadata_round_trip_preserves_bytes() {
 #[test]
 fn metadata_rejects_malformed_bytes() {
     let valid = encode_world_metadata(&Metadata {
-        seed: 42,
+        generation: domain::WorldGenSettings::with_defaults(42),
         spawn_dimension: 0,
         spawn_anchor: MetadataChunkPos { x: 3, z: -2 },
         ..default_metadata()
@@ -1250,7 +1256,7 @@ fn metadata_rejects_invalid_difficulty_after_checksum_verification() {
     for difficulty in [3u8, 255] {
         let mut bytes = encode_world_metadata(&default_metadata()).unwrap();
         let end = bytes.len() - 4;
-        bytes[end - 1] = difficulty;
+        bytes[69] = difficulty;
         let checksum = crc32c(&bytes[..end]);
         bytes[end..].copy_from_slice(&checksum.to_le_bytes());
         assert!(matches!(
@@ -1262,7 +1268,7 @@ fn metadata_rejects_invalid_difficulty_after_checksum_verification() {
 
 fn default_metadata() -> Metadata {
     Metadata {
-        seed: 0,
+        generation: domain::WorldGenSettings::with_defaults(0),
         spawn_dimension: 0,
         spawn_anchor: MetadataChunkPos { x: 0, z: 0 },
         world_time_ticks: 0,
@@ -1904,8 +1910,15 @@ fn synthetic_chunk() -> Chunk {
         ..ChestSlot::default()
     };
 
+    let mut biomes = uniform_biome_sections(domain::BiomeId::PLAINS.get());
+    biomes[0] = BiomeSnapshot::Single(domain::BiomeId::FOREST.get());
+    biomes[2] = BiomeSnapshot::Dense(Box::new(std::array::from_fn(|index| {
+        (index as u8) % domain::BIOME_ID_MAX
+    })));
+
     Chunk {
         sections,
+        biomes,
         drops,
         furnaces,
         chests,
@@ -2074,6 +2087,10 @@ fn chunk_encode_rejects_invalid_saves() {
     let mut wrong_section_count = valid.clone();
     wrong_section_count.chunk.sections.pop();
     assert!(encode_chunk(&wrong_section_count).is_err());
+
+    let mut wrong_biome_count = valid.clone();
+    wrong_biome_count.chunk.biomes.pop();
+    assert!(encode_chunk(&wrong_biome_count).is_err());
 
     let mut wrong_drop_count = valid.clone();
     wrong_drop_count.chunk.drops.pop();

@@ -1,6 +1,6 @@
 use ::client::presentation::frame::{DiagnosticRecord, PlayerViewRecord};
 use ::client::presentation::{ErrorClassCounters, QueueCounters};
-use domain::{MiningState, PlayerPose, Season, Weather, WorldState};
+use domain::{BiomeId, MiningState, PlayerPose, Season, Weather, WorldState};
 use godot::classes::{Control, Font};
 use godot::prelude::*;
 
@@ -48,6 +48,7 @@ pub(crate) struct DebugSnapshot {
     pub on_ground: bool,
     pub mining: Option<MiningState>,
     pub world: Option<WorldState>,
+    pub biome: Option<BiomeId>,
     pub terrain: Option<TerrainDebugStats>,
     pub diagnostics: Option<(QueueCounters, ErrorClassCounters)>,
 }
@@ -77,6 +78,7 @@ impl DebugSnapshot {
         self.pose = record.pose();
         self.on_ground = record.movement().on_ground();
         self.mining = Some(*record.mining());
+        self.biome = record.biome();
     }
 
     pub(crate) fn apply_diagnostics(&mut self, record: &DiagnosticRecord) {
@@ -210,28 +212,32 @@ pub(crate) fn build_columns(snapshot: &DebugSnapshot) -> (Vec<DebugGroup>, Vec<D
     if let Some(world) = snapshot.world {
         let day = world.world_time_ticks() / 24_000;
         let phase = world.day_phase_offset();
+        let mut world_rows = vec![
+            (
+                "Time".to_string(),
+                format!("{} (day {day}, {phase})", world.world_time_ticks()),
+            ),
+            (
+                "Weather".to_string(),
+                weather_label(world.weather()).to_string(),
+            ),
+            (
+                "Season".to_string(),
+                format!(
+                    "{} ({}%)",
+                    season_label(world.season()),
+                    world.season_progress()
+                ),
+            ),
+            ("Temp".to_string(), format!("{} C", world.temperature())),
+        ];
+        if let Some(biome) = snapshot.biome {
+            world_rows.push(("Biome".to_string(), biome.display_name().to_string()));
+        }
         left.push(DebugGroup {
             title: "World",
             accent_rgb: 0xffc857,
-            rows: vec![
-                (
-                    "Time".to_string(),
-                    format!("{} (day {day}, {phase})", world.world_time_ticks()),
-                ),
-                (
-                    "Weather".to_string(),
-                    weather_label(world.weather()).to_string(),
-                ),
-                (
-                    "Season".to_string(),
-                    format!(
-                        "{} ({}%)",
-                        season_label(world.season()),
-                        world.season_progress()
-                    ),
-                ),
-                ("Temp".to_string(), format!("{} C", world.temperature())),
-            ],
+            rows: world_rows,
         });
     }
 

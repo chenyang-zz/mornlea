@@ -475,6 +475,15 @@ impl TryFrom<ServerPacket> for Event {
                     .map_err(wire_error)?,
                 ))
             }
+            ServerPacket::FallingBlockSpawn(batch) => {
+                falling_blocks::falling_block_spawn_event(batch)
+            }
+            ServerPacket::FallingBlockState(batch) => {
+                falling_blocks::falling_block_state_event(batch)
+            }
+            ServerPacket::FallingBlockDespawn(batch) => {
+                falling_blocks::falling_block_despawn_event(batch)
+            }
         }
     }
 }

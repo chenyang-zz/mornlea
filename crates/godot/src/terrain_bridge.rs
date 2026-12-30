@@ -5,11 +5,11 @@ use std::collections::VecDeque;
 
 use crate::abi;
 use crate::mesh_worker::{SectionId, Submit};
-use crate::quad_decode::QUAD_BYTES;
+use crate::quad_decode::{QUAD_BYTES, SectionQuadBatch};
 use crate::terrain_budget::{CameraSection, FrameReport, TerrainBudgetStage};
+use crate::terrain_resources::SectionCoord;
 #[cfg(test)]
 use crate::terrain_resources::SectionSummary;
-use crate::terrain_resources::{FarTileId, SectionCoord, SoftwareFarTile, TerrainAtmosphere};
 
 pub(crate) const INGEST_DROP_LIMIT: usize = crate::terrain_budget::DROP_BUDGET_SECTIONS;
 
@@ -26,8 +26,13 @@ pub(crate) struct TerrainIngestSummary {
 }
 
 enum DeferredOp {
-    Upsert { id: SectionId, packed: Vec<u64> },
-    Drop { id: SectionId },
+    Upsert {
+        id: SectionId,
+        batch: SectionQuadBatch,
+    },
+    Drop {
+        id: SectionId,
+    },
 }
 
 impl DeferredOp {
@@ -39,7 +44,7 @@ impl DeferredOp {
 
     fn quad_bytes(&self) -> usize {
         match self {
-            DeferredOp::Upsert { packed, .. } => packed.len() * QUAD_BYTES,
+            DeferredOp::Upsert { batch, .. } => batch.byte_len(),
             DeferredOp::Drop { .. } => 0,
         }
     }
@@ -85,8 +90,8 @@ impl BridgeTerrain {
         self.rust = None;
     }
 
-    pub(crate) fn uses_software_terrain(&self) -> bool {
-        self.pipeline.stage.uses_software_terrain()
+    pub(crate) fn is_software(&self) -> bool {
+        self.pipeline.stage.is_software()
     }
 
     pub(crate) fn has_pending_near_uploads(&self) -> bool {
@@ -97,15 +102,23 @@ impl BridgeTerrain {
                 .is_some_and(rust::Publication::has_pending)
     }
 
-    pub(crate) fn set_atmosphere(&self, atmosphere: TerrainAtmosphere) {
+    pub(crate) fn set_atmosphere(
+        &self,
+        atmosphere: crate::features::environment::sky::SkyAtmosphere,
+    ) {
         self.pipeline.stage.set_atmosphere(atmosphere);
     }
 
-    pub(crate) fn upsert_far_tile(&self, key: FarTileId, tile: SoftwareFarTile) {
-        self.pipeline.stage.upsert_far_tile(key, tile);
+    pub(crate) fn upsert_far_tile(
+        &self,
+        key: crate::terrain_lod::FarTileKey,
+        origin: [f32; 3],
+        quads: &[crate::terrain_lod::decode::FarQuad],
+    ) {
+        self.pipeline.stage.upsert_far_tile(key, origin, quads);
     }
 
-    pub(crate) fn remove_far_tile(&self, key: FarTileId) {
+    pub(crate) fn remove_far_tile(&self, key: crate::terrain_lod::FarTileKey) {
         self.pipeline.stage.remove_far_tile(key);
     }
 
@@ -136,13 +149,13 @@ impl TerrainPipeline {
         while let Some(op) = self.deferred.pop_front() {
             let cost = op.quad_bytes();
             match op {
-                DeferredOp::Upsert { id, packed } => match self.stage.submit(id, packed) {
+                DeferredOp::Upsert { id, batch } => match self.stage.submit(id, batch) {
                     Submit::Queued => {
                         self.deferred_quad_bytes -= cost;
                         summary.upserts_replayed += 1;
                     }
-                    Submit::Full { packed } => {
-                        self.deferred.push_front(DeferredOp::Upsert { id, packed });
+                    Submit::Full { batch } => {
+                        self.deferred.push_front(DeferredOp::Upsert { id, batch });
                         break;
                     }
                     Submit::Closed => {
@@ -168,21 +181,21 @@ impl TerrainPipeline {
     fn submit_or_defer_upsert(
         &mut self,
         id: SectionId,
-        packed: Vec<u64>,
+        batch: SectionQuadBatch,
         summary: &mut TerrainIngestSummary,
     ) -> Result<(), u32> {
-        let cost = packed.len() * QUAD_BYTES;
-        match self.stage.submit(id, packed) {
+        let cost = batch.byte_len();
+        match self.stage.submit(id, batch) {
             Submit::Queued => {
                 summary.upserts_submitted += 1;
                 Ok(())
             }
-            Submit::Full { packed } => {
+            Submit::Full { batch } => {
                 if self.deferred_quad_bytes + cost > DEFERRED_QUAD_BYTES {
                     return Err(abi::STATUS_INSUFFICIENT_CAPACITY);
                 }
                 self.deferred_quad_bytes += cost;
-                self.deferred.push_back(DeferredOp::Upsert { id, packed });
+                self.deferred.push_back(DeferredOp::Upsert { id, batch });
                 Ok(())
             }
             Submit::Closed => Err(abi::STATUS_INVALID_STATE),

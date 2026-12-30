@@ -26,6 +26,7 @@ impl<'a> TickContext<'a> {
             viewers: &self.viewers,
             drops: &self.drops,
             projectiles: &self.projectiles,
+            falling_blocks: &self.falling_blocks,
             damage_intents: &self.damage_intents,
             metadata: &self.authority.metadata,
             observation_trace: None,
@@ -62,6 +63,7 @@ impl<'a> TickContext<'a> {
             inventories: self.inventories.clone(),
             mining: self.mining.clone(),
             projectiles: self.projectiles.clone(),
+            falling_blocks: self.falling_blocks.clone(),
             environment: self.environment.clone(),
             sleep_record: Some(self.sleep_record.clone()),
             sleeping: self.sleeping.clone(),
@@ -72,6 +74,7 @@ impl<'a> TickContext<'a> {
             container_chunks,
             dirty_chunks: BTreeSet::new(),
             support_queue: self.support_queue.clone(),
+            composter_ready: self.composter_ready.clone(),
         }
     }
 
@@ -134,6 +137,7 @@ impl<'a> TickContext<'a> {
             inventories: std::mem::take(&mut self.inventories),
             mining: std::mem::take(&mut self.mining),
             projectiles: std::mem::take(&mut self.projectiles),
+            falling_blocks: std::mem::take(&mut self.falling_blocks),
             environment: std::mem::take(&mut self.environment),
             sleeping: std::mem::take(&mut self.sleeping),
             blocks: std::mem::take(&mut self.blocks),
@@ -143,6 +147,7 @@ impl<'a> TickContext<'a> {
             container_chunks: std::mem::take(&mut self.container_chunks),
             dirty_chunks: std::mem::take(&mut self.dirty_chunks),
             support_queue: std::mem::take(&mut self.support_queue),
+            composter_ready: std::mem::take(&mut self.composter_ready),
             sleep_record,
         };
     }

@@ -1,4 +1,5 @@
 mod chat;
+mod falling_blocks;
 mod inventory;
 mod locomotion;
 mod mobs;
@@ -9,6 +10,12 @@ mod player;
 mod world;
 
 pub use chat::{ChatBody, ChatEvent, ChatEventParts, CompanionSpeaker, TaskFailure, TaskState};
+pub use falling_blocks::{
+    FALLING_BLOCK_BATCH_CAP, FallingBlockDespawn, FallingBlockDespawnParts, FallingBlockSpawn,
+    FallingBlockSpawnParts, FallingBlockSpawnRecord, FallingBlockSpawnRecordParts,
+    FallingBlockState, FallingBlockStateParts, FallingBlockStateRecord,
+    FallingBlockStateRecordParts, MAX_RESIDENT_FALLING_BLOCKS,
+};
 pub use inventory::{
     ChestState, ChestStateParts, ContainerClosed, CraftingSize, CraftingState, CraftingStateParts,
     FurnaceState, FurnaceStateParts, InventoryState, InventoryStateParts,
@@ -80,6 +87,9 @@ pub enum Event {
     ProjectileSpawn(ProjectileSpawn),
     ProjectileState(ProjectileState),
     ProjectileDespawn(ProjectileDespawn),
+    FallingBlockSpawn(FallingBlockSpawn),
+    FallingBlockState(FallingBlockState),
+    FallingBlockDespawn(FallingBlockDespawn),
 }
 
 /// Publication destination; `Session(0)` is admitted without runtime liveness checks.

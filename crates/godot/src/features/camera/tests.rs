@@ -109,3 +109,35 @@ fn motion_track_interpolates_between_ticks_and_snaps_on_teleport_or_reset() {
     track.observe([20.0, 70.0, -5.0], 7, None);
     assert_eq!(track.interpolated_feet(0.0), Some([20.0, 70.0, -5.0]));
 }
+
+#[test]
+fn camera_smoother_advances_monotonically_settles_and_snaps_on_teleport() {
+    use super::smooth::CameraSmoother;
+
+    let mut smoother = CameraSmoother::default();
+    smoother.observe([10.0, 64.0, 20.0]);
+    assert_eq!(smoother.current(), [10.0, 64.0, 20.0]);
+
+    smoother.observe([11.0, 64.0, 20.0]);
+    assert_eq!(smoother.current(), [10.0, 64.0, 20.0]);
+    let mid = smoother.advance(0.025);
+    assert!((mid[0] - 10.5).abs() < 1e-5);
+
+    smoother.observe([12.0, 64.0, 20.0]);
+    assert!((smoother.current()[0] - mid[0]).abs() < 1e-5);
+    let next = smoother.advance(0.025);
+    assert!((next[0] - 11.25).abs() < 1e-5);
+    let settled = smoother.advance(0.05);
+    assert_eq!(settled, [12.0, 64.0, 20.0]);
+
+    for _ in 0..6 {
+        smoother.observe([12.0, 64.0, 20.0]);
+        assert_eq!(smoother.advance(0.016), [12.0, 64.0, 20.0]);
+    }
+
+    smoother.observe([20.0, 64.0, 20.0]);
+    assert_eq!(smoother.current(), [20.0, 64.0, 20.0]);
+
+    smoother.reset();
+    assert_eq!(smoother.advance(0.025), [0.0, 0.0, 0.0]);
+}

@@ -790,5 +790,50 @@ fn typed_queue_exact_fill_completes_and_one_short_overflows() {
     );
 }
 
+#[test]
+fn typed_lava_and_fire_emit_level_fifteen_with_expected_sky_behavior() {
+    use crate::light::build_scene_light;
+    use crate::quad::PLANT_MATERIAL_FIRE;
+
+    const LAVA_ID: u16 = 3;
+    const FIRE_ID: u16 = 4;
+    let entries = [
+        typed_entry(TYPED_AIR, 0),
+        typed_entry(TYPED_STONE, 0),
+        typed_entry(TYPED_LAMP, 15),
+        MeshRegistryEntry {
+            fluid_height: 14,
+            light_attenuation: 0,
+            ..typed_entry(LAVA_ID, 15)
+        },
+        MeshRegistryEntry {
+            material: [PLANT_MATERIAL_FIRE; 6],
+            ..typed_entry(FIRE_ID, 15)
+        },
+    ];
+    let registry = MeshRegistry::try_new(&entries, &[0; 5], TYPED_AIR, TYPED_STONE).unwrap();
+    let mut fixture = TypedFixture::new();
+    fixture.set_height_section(8, 8, -17);
+    fixture.set_block(4, 8, 8, LAVA_ID);
+    fixture.set_height(4, 8, 8);
+    fixture.set_block(12, 8, 8, FIRE_ID);
+    fixture.set_height(12, 8, 8);
+
+    let view = fixture.view(&registry);
+    let mut shared = MeshScratch::try_new().unwrap();
+    let mut scene = MeshScratch::try_new().unwrap();
+    build_light_view(&view, &mut shared).unwrap();
+    build_scene_light(&view, &mut scene).unwrap();
+
+    for scratch in [&shared, &scene] {
+        assert_eq!(typed_level(scratch, 4, 8, 8) & 0x0f, 15);
+        assert_eq!(typed_level(scratch, 5, 8, 8) & 0x0f, 14);
+        assert!(typed_level(scratch, 4, 8, 8) >> 4 < 15);
+        assert_eq!(typed_level(scratch, 12, 8, 8), 0xff);
+        assert_eq!(typed_level(scratch, 13, 8, 8), 0xfe);
+        assert_eq!(typed_level(scratch, 12, 7, 8), 0xfe);
+    }
+}
+
 #[path = "light/scene_tests.rs"]
 mod scene_tests;

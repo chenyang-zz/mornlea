@@ -1,20 +1,22 @@
 use crate::input::MeshInput;
 use crate::light::LightScratch;
-use crate::native::contracts::{KernelError, MeshQuad, MeshView};
+use crate::native::contracts::{KernelError, MeshQuad, MeshRegistry, MeshView};
 use crate::quad::{Face, Quad};
 
 mod bed;
 mod mask;
 mod padded;
 mod shapes;
+mod sub_boxes;
 mod table;
 mod torch;
+mod waterlogged;
 
 use mask::SliceMask;
 pub(crate) use padded::can_uniform_skip;
 use padded::{PAD, PaddedGrid, pad_idx};
 use shapes::{fluid_corners_padded, mesh_plants_padded, short_block_corners};
-use table::{FLAG_FLUID, FLAG_NON_MERGEABLE, GreedyTable};
+use table::{FLAG_NON_MERGEABLE, FLAG_PURE_FLUID, GreedyTable};
 use torch::mesh_models_padded;
 #[cfg(test)]
 pub(crate) use torch::{TORCH_QUADS_PER_STANDING_CELL, TORCH_QUADS_PER_WALL_CELL};
@@ -29,6 +31,10 @@ pub(crate) trait QuadStage {
     type Error;
 
     fn push(&mut self, quad: Quad) -> Result<(), Self::Error>;
+
+    fn push_sub_box(&mut self, _quad: MeshQuad) -> Result<(), Self::Error> {
+        Ok(())
+    }
 }
 
 #[cfg(test)]
@@ -79,6 +85,16 @@ impl QuadStage for MeshStage<'_> {
         self.written += 1;
         Ok(())
     }
+
+    fn push_sub_box(&mut self, quad: MeshQuad) -> Result<(), KernelError> {
+        let index = self.written;
+        let Some(slot) = self.stage.get_mut(index) else {
+            return Err(KernelError::OutputInvariant);
+        };
+        *slot = quad;
+        self.written += 1;
+        Ok(())
+    }
 }
 
 const PLANT_QUADS_PER_CELL: usize = 4;
@@ -105,7 +121,7 @@ const fn face_from_u8(face: u8) -> Face {
 fn cell_payload(
     grid: &PaddedGrid,
     table: &GreedyTable,
-    row: u8,
+    row: u16,
     x: usize,
     y: usize,
     z: usize,
@@ -116,7 +132,7 @@ fn cell_payload(
     let f = table.flags[idx];
     if f & FLAG_NON_MERGEABLE == 0 {
         (material, false, [0; 4])
-    } else if f & FLAG_FLUID != 0 {
+    } else if f & FLAG_PURE_FLUID != 0 {
         (
             material,
             true,
@@ -311,6 +327,7 @@ fn emit_z_face<const FACE: u8, S: QuadStage>(
 }
 
 fn mesh_padded<S: QuadStage>(
+    registry: Option<&MeshRegistry>,
     grid: &PaddedGrid,
     table: &GreedyTable,
     light: &LightScratch<'_>,
@@ -329,7 +346,10 @@ fn mesh_padded<S: QuadStage>(
         mesh_plants_padded(grid, table, light, stage)?;
     }
     if grid.has_models {
-        mesh_models_padded(grid, table, light, stage)?;
+        mesh_models_padded(registry, grid, table, light, stage)?;
+    }
+    if grid.has_waterlogged {
+        waterlogged::mesh_waterlogged_padded(grid, table, light, stage)?;
     }
     Ok(())
 }
@@ -344,7 +364,7 @@ pub(crate) fn mesh_typed(
     }
     let table = GreedyTable::from_registry(view.registry);
     let grid = PaddedGrid::fill_typed(view, &table);
-    mesh_padded(&grid, &table, light, stage)
+    mesh_padded(Some(view.registry), &grid, &table, light, stage)
 }
 
 #[cfg(test)]
@@ -359,7 +379,7 @@ pub(crate) fn mesh_section(
     let table = GreedyTable::from_mesh_input(input);
     let grid = PaddedGrid::fill_mesh_input(input, &table);
     let mut stage = PackedStage { output, written: 0 };
-    mesh_padded(&grid, &table, light, &mut stage)?;
+    mesh_padded(None, &grid, &table, light, &mut stage)?;
     Ok(stage.written)
 }
 
@@ -408,8 +428,12 @@ mod plant_tests;
 #[cfg(test)]
 mod section_boundary_tests;
 #[cfg(test)]
+mod sub_boxes_tests;
+#[cfg(test)]
 mod support_tests;
 #[cfg(test)]
 mod torch_tests;
 #[cfg(test)]
 mod water_corner_tests;
+#[cfg(test)]
+mod waterlogged_tests;

@@ -1,3 +1,10 @@
+use domain::blocks::{BlockId, state_of};
+use domain::items::{
+    ITEM_ALLIUM, ITEM_AZURE_BLUET, ITEM_BLUE_ORCHID, ITEM_BROWN_MUSHROOM, ITEM_CACTUS, ITEM_CARROT,
+    ITEM_CORNFLOWER, ITEM_DANDELION, ITEM_LILY_OF_THE_VALLEY, ITEM_OXEYE_DAISY, ITEM_POPPY,
+    ITEM_POTATO, ITEM_RED_MUSHROOM, ITEM_SUGAR_CANE, ITEM_WHEAT, ITEM_WHEAT_SEEDS,
+};
+
 use super::*;
 
 pub(crate) fn environment_plant_outputs(
@@ -12,15 +19,33 @@ pub(crate) fn environment_plant_outputs(
         count,
         durability: 0,
     };
-    Some(match block {
-        37..=43 => vec![stack(34, 1)],
-        WHEAT_MATURE => {
-            let (wheat, seeds) = harvest::wheat(seed, tick, dimension.get().into(), pos);
-            vec![stack(35, wheat), stack(34, seeds)]
-        }
-        46..=53 => vec![stack(40, 1)],
-        54..=61 => vec![stack(41, 1)],
-        89 => vec![stack(57, 1)],
+    let state = state_of(block)?;
+    let id = state.block();
+    if id.is_sapling() {
+        return Some(vec![stack(id.wood_species()?.sapling_item(), 1)]);
+    }
+    Some(match id {
+        BlockId::Wheat => match state.age() {
+            Some(7) => {
+                let (wheat, seeds) = harvest::wheat(seed, tick, dimension.get().into(), pos);
+                vec![stack(ITEM_WHEAT, wheat), stack(ITEM_WHEAT_SEEDS, seeds)]
+            }
+            _ => vec![stack(ITEM_WHEAT_SEEDS, 1)],
+        },
+        BlockId::Potato => vec![stack(ITEM_POTATO, 1)],
+        BlockId::Carrot => vec![stack(ITEM_CARROT, 1)],
+        BlockId::Dandelion => vec![stack(ITEM_DANDELION, 1)],
+        BlockId::Poppy => vec![stack(ITEM_POPPY, 1)],
+        BlockId::BlueOrchid => vec![stack(ITEM_BLUE_ORCHID, 1)],
+        BlockId::Allium => vec![stack(ITEM_ALLIUM, 1)],
+        BlockId::AzureBluet => vec![stack(ITEM_AZURE_BLUET, 1)],
+        BlockId::OxeyeDaisy => vec![stack(ITEM_OXEYE_DAISY, 1)],
+        BlockId::Cornflower => vec![stack(ITEM_CORNFLOWER, 1)],
+        BlockId::LilyOfTheValley => vec![stack(ITEM_LILY_OF_THE_VALLEY, 1)],
+        BlockId::SugarCane => vec![stack(ITEM_SUGAR_CANE, 1)],
+        BlockId::Cactus => vec![stack(ITEM_CACTUS, 1)],
+        BlockId::BrownMushroom => vec![stack(ITEM_BROWN_MUSHROOM, 1)],
+        BlockId::RedMushroom => vec![stack(ITEM_RED_MUSHROOM, 1)],
         _ => return None,
     })
 }

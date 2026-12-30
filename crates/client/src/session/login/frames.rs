@@ -36,6 +36,7 @@ pub(super) fn handle_frame(
             session.player_id = Some(success.player_id);
             session.mirror.admit()?;
             session.world_seed = Some(success.world_seed);
+            session.world_preset = success.world_preset;
         }
         (
             SessionPhase::Connecting | SessionPhase::Handshaking,

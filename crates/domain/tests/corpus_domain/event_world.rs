@@ -2,12 +2,14 @@ use super::support::{
     DispatchError, ExecutedCase, JsonMap, assert_domain_normalized, exact_array, execute_topic,
     input_object, invalid_case, normalize_u64, normalized_error, normalized_ok, optional_array,
     optional_u8, optional_u16, required_array, required_i32, required_string, required_u8,
-    required_u16, required_u64, value_array, value_i32, value_object, value_u16, value_u64,
+    required_u16, required_u64, value_array, value_i32, value_object, value_u8, value_u16,
+    value_u64,
 };
 use crate::runtime_corpus::{CorpusConsumer, FrozenCase};
 use domain::{
-    BlockChange, BlockChanges, BlockChangesParts, BlockPos, ChunkPos, ChunkSnapshot,
-    ChunkSnapshotParts, Dimension, DomainError, ForgetChunks, ForgetChunksParts, PalettedSection,
+    BIOMES_PER_SECTION, BiomeSection, BlockChange, BlockChanges, BlockChangesParts, BlockPos,
+    ChunkPos, ChunkSnapshot, ChunkSnapshotParts, Dimension, DomainError, ForgetChunks,
+    ForgetChunksParts, PalettedSection,
 };
 use serde_json::Value;
 
@@ -73,6 +75,10 @@ const STORAGE_INDEXED: u8 = 1;
 
 const STORAGE_DIRECT: u8 = 2;
 
+const BIOME_STORAGE_SINGLE: u8 = 0;
+
+const BIOME_STORAGE_DENSE: u8 = 1;
+
 fn dimension_rejection(dimension: i32, rule: &'static str) -> Option<Rejection> {
     if dimension == DIMENSION_OVERWORLD || dimension == DIMENSION_DEPTHS {
         return None;
@@ -109,11 +115,17 @@ enum SectionShape {
     },
 }
 
+enum BiomeShape {
+    Single { biome: u8 },
+    Dense { cells: Vec<u8> },
+}
+
 struct RawSnapshot {
     dimension: i32,
     chunk: [i32; 2],
     revision: u64,
     sections: Vec<SectionShape>,
+    biomes: Vec<BiomeShape>,
 }
 
 struct RawChanges {
@@ -207,12 +219,51 @@ fn parse_snapshot(case: &FrozenCase, input: &JsonMap) -> Result<RawSnapshot, Dis
     for (index, value) in section_values.iter().enumerate() {
         sections.push(parse_section(case, &format!("sections[{index}]"), value)?);
     }
+    let biome_values = required_array(case, input, "biomes")?;
+    let mut biomes = Vec::with_capacity(biome_values.len());
+    for (index, value) in biome_values.iter().enumerate() {
+        biomes.push(parse_biome_section(
+            case,
+            &format!("biomes[{index}]"),
+            value,
+        )?);
+    }
     Ok(RawSnapshot {
         dimension,
         chunk,
         revision,
         sections,
+        biomes,
     })
+}
+
+fn parse_biome_section(
+    case: &FrozenCase,
+    path: &str,
+    value: &Value,
+) -> Result<BiomeShape, DispatchError> {
+    let section = value_object(case, path, value)?;
+    let storage = required_u8(case, section, "storage")?;
+    match storage {
+        BIOME_STORAGE_SINGLE => {
+            let biome = optional_u8(case, section, "single")?
+                .ok_or_else(|| invalid_case(case, format!("{path} requires a single biome")))?;
+            Ok(BiomeShape::Single { biome })
+        }
+        BIOME_STORAGE_DENSE => {
+            let cell_values = optional_array(case, section, "cells")?
+                .ok_or_else(|| invalid_case(case, format!("{path} requires biome cells")))?;
+            let mut cells = Vec::with_capacity(cell_values.len());
+            for (index, entry) in cell_values.iter().enumerate() {
+                cells.push(value_u8(case, &format!("{path}.cells[{index}]"), entry)?);
+            }
+            Ok(BiomeShape::Dense { cells })
+        }
+        other => Err(invalid_case(
+            case,
+            format!("{path} names unknown biome storage {other}"),
+        )),
+    }
 }
 
 fn parse_block_changes(case: &FrozenCase, input: &JsonMap) -> Result<RawChanges, DispatchError> {
@@ -389,6 +440,40 @@ fn section_rejection(shape: &SectionShape) -> Option<Rejection> {
     })
 }
 
+fn build_biome_section(shape: &BiomeShape) -> Result<BiomeSection, DomainError> {
+    match shape {
+        BiomeShape::Single { biome } => BiomeSection::from_raw_single(*biome),
+        BiomeShape::Dense { cells } => {
+            let raw: [u8; BIOMES_PER_SECTION] = cells
+                .as_slice()
+                .try_into()
+                .map_err(|_| DomainError::InvalidBiomeSection)?;
+            BiomeSection::from_raw_dense(&raw)
+        }
+    }
+}
+
+fn biome_rejection(shape: &BiomeShape) -> Option<Rejection> {
+    let error = build_biome_section(shape).err()?;
+    let (category, rule) = match (shape, error) {
+        (BiomeShape::Single { .. }, DomainError::InvalidBiome) => {
+            ("invalid-enum", "chunk_snapshot.biome_single_registered")
+        }
+        (BiomeShape::Dense { .. }, DomainError::InvalidBiomeSection) => {
+            ("invalid-value", "chunk_snapshot.biome_dense_length")
+        }
+        (BiomeShape::Dense { .. }, DomainError::InvalidBiome) => {
+            ("invalid-enum", "chunk_snapshot.biome_dense_registered")
+        }
+        _ => return None,
+    };
+    Some(Rejection {
+        category,
+        rule,
+        error: Some(error),
+    })
+}
+
 fn snapshot_rejection(raw: &RawSnapshot) -> Option<Rejection> {
     if let Some(rejection) = dimension_rejection(raw.dimension, "chunk_snapshot.dimension") {
         return Some(rejection);
@@ -411,6 +496,17 @@ fn snapshot_rejection(raw: &RawSnapshot) -> Option<Rejection> {
             return Some(rejection);
         }
     }
+    if raw.biomes.len() != SECTIONS_PER_CHUNK {
+        return Some(Rejection::classifier(
+            "invalid-value",
+            "chunk_snapshot.biome_count",
+        ));
+    }
+    for shape in &raw.biomes {
+        if let Some(rejection) = biome_rejection(shape) {
+            return Some(rejection);
+        }
+    }
     None
 }
 
@@ -428,6 +524,20 @@ fn build_column(
         .map_err(|_| classification_conflict(case, "chunk-snapshot", "section_count"))
 }
 
+fn build_biome_column(
+    case: &FrozenCase,
+    shapes: &[BiomeShape],
+) -> Result<Box<[BiomeSection; SECTIONS_PER_CHUNK]>, DispatchError> {
+    let mut biomes = Vec::with_capacity(shapes.len());
+    for (index, shape) in shapes.iter().enumerate() {
+        biomes.push(build_biome_section(shape).map_err(|_| {
+            classification_conflict(case, "chunk-snapshot", &format!("biomes[{index}]"))
+        })?);
+    }
+    Box::<[BiomeSection; SECTIONS_PER_CHUNK]>::try_from(biomes.into_boxed_slice())
+        .map_err(|_| classification_conflict(case, "chunk-snapshot", "biome_count"))
+}
+
 fn verify_snapshot_rejection(
     case: &FrozenCase,
     raw: &RawSnapshot,
@@ -436,15 +546,24 @@ fn verify_snapshot_rejection(
     let Some(expected) = rejection.error else {
         return Ok(());
     };
-    if rejection.rule.starts_with("chunk_snapshot.section_") {
+    if rejection.rule.starts_with("chunk_snapshot.section_")
+        || rejection.rule.starts_with("chunk_snapshot.biome_")
+    {
         return Ok(());
     }
     let verdict = match rejection.rule {
         "chunk_snapshot.dimension" => Dimension::new(raw.dimension as u8).map(|_| ()),
-        "chunk_snapshot.revision_nonzero" => match build_column(case, &raw.sections) {
-            Ok(sections) => snapshot_value(raw, raw.dimension as u8, sections).map(|_| ()),
-            Err(_) => Ok(()),
-        },
+        "chunk_snapshot.revision_nonzero" => {
+            match (
+                build_column(case, &raw.sections),
+                build_biome_column(case, &raw.biomes),
+            ) {
+                (Ok(sections), Ok(biomes)) => {
+                    snapshot_value(raw, raw.dimension as u8, sections, biomes).map(|_| ())
+                }
+                _ => Ok(()),
+            }
+        }
         _ => {
             return Err(classification_conflict(
                 case,
@@ -467,12 +586,14 @@ fn snapshot_value(
     raw: &RawSnapshot,
     dimension_id: u8,
     sections: Box<[PalettedSection; SECTIONS_PER_CHUNK]>,
+    biomes: Box<[BiomeSection; SECTIONS_PER_CHUNK]>,
 ) -> Result<ChunkSnapshot, DomainError> {
     ChunkSnapshot::try_new(ChunkSnapshotParts {
         dimension: Dimension::new(dimension_id)?,
         chunk: ChunkPos::new(raw.chunk[0], raw.chunk[1]),
         revision: raw.revision,
         sections,
+        biomes,
     })
 }
 
@@ -483,7 +604,8 @@ fn construct_snapshot(
     let dimension_id = u8::try_from(raw.dimension)
         .map_err(|_| classification_conflict(case, "chunk-snapshot", "dimension"))?;
     let sections = build_column(case, &raw.sections)?;
-    snapshot_value(raw, dimension_id, sections)
+    let biomes = build_biome_column(case, &raw.biomes)?;
+    snapshot_value(raw, dimension_id, sections, biomes)
         .map_err(|_| classification_conflict(case, "chunk-snapshot", ""))
 }
 
@@ -511,6 +633,16 @@ fn snapshot_fields(snapshot: &ChunkSnapshot) -> JsonMap {
                 .collect(),
         ),
     );
+    fields.insert(
+        "biomes".to_string(),
+        Value::Array(
+            snapshot
+                .biomes()
+                .iter()
+                .map(|biome| Value::Object(biome_fields(biome)))
+                .collect(),
+        ),
+    );
     fields
 }
 
@@ -531,7 +663,55 @@ fn snapshot_projection(raw: &RawSnapshot) -> JsonMap {
                 .collect(),
         ),
     );
+    fields.insert(
+        "biomes".to_string(),
+        Value::Array(
+            raw.biomes
+                .iter()
+                .map(|shape| Value::Object(biome_shape_fields(shape)))
+                .collect(),
+        ),
+    );
     fields
+}
+
+fn biome_fields(biome: &BiomeSection) -> JsonMap {
+    if let Some(id) = biome.as_single() {
+        let mut fields = JsonMap::new();
+        fields.insert("storage".to_string(), Value::String("single".to_string()));
+        fields.insert("single".to_string(), Value::from(id.get()));
+        return fields;
+    }
+    if let Some(cells) = biome.as_dense() {
+        let mut fields = JsonMap::new();
+        fields.insert("storage".to_string(), Value::String("dense".to_string()));
+        fields.insert(
+            "cells".to_string(),
+            Value::Array(cells.iter().map(|id| Value::from(id.get())).collect()),
+        );
+        return fields;
+    }
+    unreachable!("BiomeSection has no representation outside single and dense")
+}
+
+fn biome_shape_fields(shape: &BiomeShape) -> JsonMap {
+    match shape {
+        BiomeShape::Single { biome } => {
+            let mut fields = JsonMap::new();
+            fields.insert("storage".to_string(), Value::String("single".to_string()));
+            fields.insert("single".to_string(), Value::from(*biome));
+            fields
+        }
+        BiomeShape::Dense { cells } => {
+            let mut fields = JsonMap::new();
+            fields.insert("storage".to_string(), Value::String("dense".to_string()));
+            fields.insert(
+                "cells".to_string(),
+                Value::Array(cells.iter().map(|id| Value::from(*id)).collect()),
+            );
+            fields
+        }
+    }
 }
 
 fn section_fields(section: &PalettedSection) -> JsonMap {
@@ -976,5 +1156,57 @@ fn event_world_comparator_detects_semantic_mutation() {
     assert!(
         outcome.is_err(),
         "a semantic mutation must fail the normalized comparison"
+    );
+}
+
+#[test]
+fn event_world_corpus_handles_dense_biomes_and_rejects_invalid_biome_ids() {
+    let executed = execute_topic(EXPECTED_COUNT, owns, execute).expect("execute topic");
+    let seed = executed
+        .into_iter()
+        .find(|case| case.case.id == "domain.event/1/chunk-snapshot-seed")
+        .expect("chunk-snapshot-seed case");
+
+    let mut dense_cells = vec![0u8; BIOMES_PER_SECTION];
+    dense_cells[5] = 2;
+    let mut dense_case = seed.case.clone();
+    dense_case.input_json.as_mut().unwrap()["biomes"][0] = serde_json::json!({
+        "storage": 1,
+        "single": null,
+        "cells": dense_cells,
+    });
+    let dense_out = execute(&dense_case).expect("dense biome case executes");
+    assert_eq!(dense_out["kind"], "ok");
+    assert_eq!(dense_out["fields"]["biomes"][0]["storage"], "dense");
+    assert_eq!(dense_out["fields"]["biomes"][0]["cells"][5], 2);
+
+    let mut invalid_single = seed.case.clone();
+    invalid_single.input_json.as_mut().unwrap()["biomes"][0] = serde_json::json!({
+        "storage": 0,
+        "single": domain::BIOME_ID_MAX,
+        "cells": null,
+    });
+    let single_err = execute(&invalid_single).expect("invalid single biome executes");
+    assert_eq!(single_err["kind"], "error");
+    assert_eq!(single_err["category"], "invalid-enum");
+    assert_eq!(
+        single_err["fields"]["rule"],
+        "chunk_snapshot.biome_single_registered"
+    );
+
+    let mut invalid_dense = seed.case.clone();
+    let mut bad_cells = vec![0u8; BIOMES_PER_SECTION];
+    bad_cells[BIOMES_PER_SECTION - 1] = domain::BIOME_ID_MAX;
+    invalid_dense.input_json.as_mut().unwrap()["biomes"][3] = serde_json::json!({
+        "storage": 1,
+        "single": null,
+        "cells": bad_cells,
+    });
+    let dense_err = execute(&invalid_dense).expect("invalid dense biome executes");
+    assert_eq!(dense_err["kind"], "error");
+    assert_eq!(dense_err["category"], "invalid-enum");
+    assert_eq!(
+        dense_err["fields"]["rule"],
+        "chunk_snapshot.biome_dense_registered"
     );
 }

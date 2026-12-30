@@ -132,7 +132,6 @@ impl INode for MornleaPlayerViewFeature {
         if self.explicit_ui_blocked || self.cached_modal_ui_blocked {
             self.motion.snap_to_current();
         }
-
         if let Some(mut sample) = self.last_body
             && self.admitted
             && !self.explicit_ui_blocked
@@ -465,8 +464,8 @@ impl MornleaPlayerViewFeature {
             .bind()
             .query_crosshair_target_typed(token, epoch, look)
             .ok()
-            .and_then(|hit| hit.block.map(|block| block.pos));
-        self.last_crosshair_block = target;
+            .and_then(|hit| hit.block.map(|block| (block.pos, block.block_id)));
+        self.last_crosshair_block = target.map(|(pos, _)| pos);
         let anchor = self
             .camera
             .as_ref()

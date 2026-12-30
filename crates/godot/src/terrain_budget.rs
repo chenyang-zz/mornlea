@@ -3,10 +3,8 @@ mod stage;
 use std::time::{Duration, Instant};
 
 use crate::mesh_worker::{MeshWorker, SectionId, Submit, Take};
-use crate::quad_decode::{ExpandedVertex, QUAD_BYTES, SectionGeometry, SurfaceGeometry};
-use crate::terrain_resources::{
-    FarTileId, SectionCoord, SoftwareFarTile, TerrainAtmosphere, TerrainRenderer,
-};
+use crate::quad_decode::{ExpandedVertex, SectionGeometry, SurfaceGeometry};
+use crate::terrain_resources::{SectionCoord, TerrainRenderer};
 
 #[cfg(test)]
 pub(crate) const VIEW_DISTANCE_CHUNKS: i64 = 32;
@@ -39,18 +37,26 @@ impl UploadPacing {
         self.outstanding += jobs;
     }
 
+    #[cfg(test)]
     fn slice(&self) -> Duration {
-        let extra = self.outstanding.saturating_sub(1).min(8);
-        Duration::from_micros(1_000 + 125 * extra as u64)
+        self.slice_for(false)
     }
 
-    fn slice_for(&self, software_terrain: bool) -> Duration {
-        if software_terrain {
-            Duration::from_millis(4)
+    fn slice_for(&self, software: bool) -> Duration {
+        let extra = self.outstanding.saturating_sub(1).min(8);
+        if software {
+            Duration::from_micros(2_000 + 250 * extra as u64)
         } else {
-            self.slice()
+            Duration::from_micros(1_000 + 125 * extra as u64)
         }
     }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum ImmediateOutcome {
+    Applied,
+    Discarded,
+    Failed,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -106,19 +112,27 @@ pub(crate) struct TerrainBudgetStage {
 }
 
 impl TerrainBudgetStage {
-    pub(crate) fn uses_software_terrain(&self) -> bool {
-        self.renderer.uses_software_terrain()
+    pub(crate) fn is_software(&self) -> bool {
+        self.renderer.is_software()
     }
 
-    pub(crate) fn set_atmosphere(&self, atmosphere: TerrainAtmosphere) {
+    pub(crate) fn set_atmosphere(
+        &self,
+        atmosphere: crate::features::environment::sky::SkyAtmosphere,
+    ) {
         self.renderer.set_atmosphere(atmosphere);
     }
 
-    pub(crate) fn upsert_far_tile(&self, key: FarTileId, tile: SoftwareFarTile) {
-        self.renderer.upsert_far_tile(key, tile);
+    pub(crate) fn upsert_far_tile(
+        &self,
+        key: crate::terrain_lod::FarTileKey,
+        origin: [f32; 3],
+        quads: &[crate::terrain_lod::decode::FarQuad],
+    ) {
+        self.renderer.upsert_far_tile(key, origin, quads);
     }
 
-    pub(crate) fn remove_far_tile(&self, key: FarTileId) {
+    pub(crate) fn remove_far_tile(&self, key: crate::terrain_lod::FarTileKey) {
         self.renderer.remove_far_tile(key);
     }
 

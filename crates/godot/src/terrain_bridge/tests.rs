@@ -238,3 +238,215 @@ fn missing_prepared_resource_rejects_the_whole_change_set() {
     assert_eq!(terrain.facts().packed_input_bytes, 0);
     assert_eq!(terrain.owner(), None);
 }
+
+#[test]
+fn architectural_sub_box_section_presents_without_panicking_and_tracks_sub_box_bytes() {
+    use std::num::NonZeroU64;
+
+    use ::client::session::io::MemoryConnector;
+    use ::client::{
+        ClientConfig, ClientCore, ClientEndpoint, ClientIdentity, ClientLimits, ClientWorkBudget,
+        ConnectorRegistry, Endpoint, StdMonotonicClock,
+    };
+    use domain::blocks::{
+        BlockId, BlockState, Connect4, HorizontalFacing, STONE, SlabType, StairShape, VerticalHalf,
+    };
+    use domain::{BiomeId, ChunkSnapshot, ChunkSnapshotParts, Event, PalettedSection, PlayerId};
+    use protocol::{LoginStart, LoginSuccess, ProtocolCodec, ServerPacket};
+
+    use crate::quad_decode::{QUAD_BYTES, SUB_BOX_QUAD_BYTES};
+    use crate::terrain_resources::render_script::{SCRIPT_CUTOUT, SCRIPT_OPAQUE, ScriptEvent};
+
+    let limits = ClientLimits::try_new().unwrap();
+    let connector_id = NonZeroU64::new(1).unwrap();
+    let (connector, peer) = MemoryConnector::pair(limits, connector_id);
+    let mut connectors = ConnectorRegistry::new();
+    connectors.register(connector_id, connector).unwrap();
+    let config = ClientConfig::try_new(
+        limits,
+        Duration::from_secs(5),
+        Duration::from_secs(10),
+        Arc::new(StdMonotonicClock),
+        Arc::new(connectors),
+    )
+    .unwrap();
+    let mut core = ClientCore::new(config).unwrap();
+    let player =
+        PlayerId::try_from_bytes([0, 0, 0, 0, 0, 0, 0x40, 0, 0x80, 0, 0, 0, 0, 0, 0, 1]).unwrap();
+    let identity = ClientIdentity::try_new(LoginStart::new(player, "arch", 2).unwrap()).unwrap();
+    let epoch = core
+        .connect(Endpoint::Memory { connector_id }, identity)
+        .unwrap();
+    peer.drain_sent();
+
+    let mut codec = ProtocolCodec::new().unwrap();
+    let mut wire = vec![0u8; 2 << 20];
+    let mut feed = |packet: ServerPacket| {
+        let len = codec.encode_server_into(&packet, &mut wire).unwrap();
+        peer.feed(&protocol::write_frame(packet.key().id, &wire[..len]).unwrap())
+            .unwrap();
+    };
+
+    feed(ServerPacket::LoginSuccess(LoginSuccess::new(player, 42)));
+
+    let mut sections = Box::new(std::array::from_fn(|_| PalettedSection::single(0).unwrap()));
+    let mut words = vec![0u64; 1024];
+    let mut set_block = |x: usize, y: usize, z: usize, block: u16| {
+        let index = (y * 16 + z) * 16 + x;
+        let shift = (index % 4) * 15;
+        words[index / 4] &= !(0x7FFF_u64 << shift);
+        words[index / 4] |= u64::from(block) << shift;
+    };
+    for x in 1..=7 {
+        for z in 1..=5 {
+            set_block(x, 0, z, STONE);
+        }
+    }
+    let stairs = BlockState::stairs(
+        BlockId::OakStairs,
+        HorizontalFacing::North,
+        VerticalHalf::Bottom,
+        StairShape::Straight,
+    )
+    .unwrap()
+    .id();
+    let fence = BlockState::fence(Connect4::from_dirs(true, false, true, false)).id();
+    let trapdoor = BlockState::trapdoor(HorizontalFacing::North, VerticalHalf::Bottom, false).id();
+    let slab = BlockState::slab(BlockId::OakSlab, SlabType::Bottom)
+        .unwrap()
+        .id();
+    set_block(2, 1, 2, stairs);
+    set_block(4, 1, 2, fence);
+    set_block(6, 1, 2, trapdoor);
+    set_block(2, 1, 4, slab);
+    sections[4] = PalettedSection::direct(words.into_boxed_slice()).unwrap();
+
+    feed(
+        ServerPacket::try_from(Event::ChunkSnapshot(
+            ChunkSnapshot::try_new(ChunkSnapshotParts {
+                dimension: Dimension::OVERWORLD,
+                chunk: ChunkPos::new(0, 0),
+                revision: 1,
+                sections,
+                biomes: domain::uniform_biome_column(BiomeId::PLAINS),
+            })
+            .unwrap(),
+        ))
+        .unwrap(),
+    );
+    feed(ServerPacket::PlayerState(
+        protocol::PlayerState::new(
+            1,
+            0,
+            Dimension::OVERWORLD,
+            [4.5, 2.0, 4.5],
+            [0.0; 3],
+            0.0,
+            0.0,
+            true,
+            true,
+            false,
+            false,
+            protocol::BlockPos::ZERO,
+            0.0,
+            false,
+            20,
+            300,
+            20,
+            false,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+            0,
+        )
+        .unwrap(),
+    ));
+
+    let target_key = TerrainKey::Section(SectionKey::try_new(ChunkPos::new(0, 0), 4).unwrap());
+    let deadline = Instant::now() + TEST_TIMEOUT;
+    let client_frame = loop {
+        assert!(Instant::now() < deadline, "section 4 was never prepared");
+        core.step(epoch, ClientWorkBudget::try_new(8, 8).unwrap())
+            .unwrap();
+        let snap = core.snapshot(epoch).unwrap();
+        let ready = snap.families().iter().any(|family| match family.records() {
+            FamilyRecords::Terrain(records) => records.iter().any(|record| {
+                *record.key() == target_key
+                    && record.header().operation() == FamilyOperation::Upsert
+                    && record.resource().is_some()
+            }),
+            _ => false,
+        });
+        if ready {
+            break snap;
+        }
+        thread::sleep(POLL_STEP);
+    };
+
+    let resource_key = client_frame
+        .families()
+        .iter()
+        .find_map(|family| match family.records() {
+            FamilyRecords::Terrain(records) => records.iter().find_map(|record| {
+                (*record.key() == target_key)
+                    .then_some(record.resource().copied())
+                    .flatten()
+            }),
+            _ => None,
+        })
+        .expect("prepared resource key for section 4");
+    let geometry = core.prepared_resource(&resource_key).unwrap();
+    let PreparedGeometry::Near(quads) = geometry.as_ref() else {
+        panic!("expected near geometry");
+    };
+    let sub_box_count = quads.iter().filter(|q| q.sub_bounds().is_some()).count();
+    let packed_count = quads.len() - sub_box_count;
+    assert!(sub_box_count > 0, "expected architectural sub-box quads");
+    let expected_bytes = (packed_count * QUAD_BYTES + sub_box_count * SUB_BOX_QUAD_BYTES) as u64;
+    assert!(expected_bytes > (quads.len() * QUAD_BYTES) as u64);
+
+    let (mut terrain, script) = assembled();
+    let first = terrain
+        .present(owner(), &client_frame, |key| core.prepared_resource(key))
+        .unwrap();
+    assert_eq!(first.uploads.uploads_failed, 0);
+
+    let mut next_index = client_frame.frame_index();
+    let deadline = Instant::now() + TEST_TIMEOUT;
+    while terrain.facts().live_sections == 0 {
+        assert!(Instant::now() < deadline, "arch section never uploaded");
+        thread::sleep(POLL_STEP);
+        next_index += 1;
+        let report = terrain
+            .present(
+                owner(),
+                &publication(epoch.get(), next_index, SessionPhase::Admitted, vec![]),
+                |key| core.prepared_resource(key),
+            )
+            .unwrap();
+        assert_eq!(report.uploads.uploads_failed, 0);
+    }
+
+    assert_eq!(terrain.facts().packed_input_bytes, expected_bytes);
+    let events = script.events();
+    assert!(events.iter().any(|event| matches!(
+        event,
+        ScriptEvent::SurfaceAdded { material, vertices, .. }
+            if *material == SCRIPT_OPAQUE && *vertices > 0
+    )));
+    assert!(events.iter().any(|event| matches!(
+        event,
+        ScriptEvent::SurfaceAdded { material, vertices, .. }
+            if *material == SCRIPT_CUTOUT && *vertices > 0
+    )));
+}

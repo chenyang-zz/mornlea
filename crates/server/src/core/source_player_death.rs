@@ -88,10 +88,17 @@ pub(super) fn prepare_bed(
     else {
         return Ok(retained);
     };
-    if head_form != form + 4 {
+    let head_matches = domain::blocks::state_of(form)
+        .zip(domain::blocks::state_of(head_form))
+        .is_some_and(|(foot_state, head_state)| {
+            foot_state.block() == head_state.block()
+                && head_state.bed_part() == Some(domain::blocks::BedPart::Head)
+                && head_state.facing() == foot_state.facing()
+        });
+    if !head_matches {
         return Ok(invalid);
     }
-    let top = world::block_collision_box(form, || None)
+    let top = world::block_collision_box(form)
         .ok_or(super::contracts::ServerError::Internal {
             invariant: "source player death bed",
         })?

@@ -9,14 +9,13 @@ use ::client::{
 use domain::{Dimension, blocks};
 
 use super::decode::{
-    FAR_LOD_Y_BIAS, FarQuad, LOD_TILE_COLUMNS, block_atlas_layer, block_tint_rgb, decode_far_quads,
-    decode_far_software_from_iter, decode_lod_quads, effective_far_material, face_shade_factor,
+    FAR_LOD_Y_BIAS, FarQuad, LOD_TILE_COLUMNS, block_tint_rgb, decode_far_quads, decode_lod_quads,
+    effective_far_material, face_shade_factor,
 };
 use super::{
     FarTerrainAction, FarTileBookkeeping, FarTileKey, FarTileVersion,
     GPU_FAR_UPLOAD_BUDGET_PER_FRAME, extract_far_actions, far_daylight_brightness,
 };
-use crate::quad_decode::Face;
 
 fn cross(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
     [
@@ -118,6 +117,7 @@ fn decoded_far_faces_have_outward_godot_cw_winding_and_exact_world_alignment() {
         block_tint_rgb(blocks::GRASS),
         block_tint_rgb(blocks::WATER_SOURCE)
     );
+    assert_eq!(block_tint_rgb(blocks::LAVA_SOURCE), [0.92, 0.36, 0.08]);
     assert_eq!(block_tint_rgb(999), block_tint_rgb(999));
 
     let empty = decode_lod_quads(tile, &[LodQuad::default()]);
@@ -248,7 +248,7 @@ fn far_bookkeeping_extracts_far_records_dedups_versions_and_evicts_on_remove_or_
 }
 
 #[test]
-fn far_decode_applies_cliff_strata_near_shading_and_software_quad_mapping() {
+fn far_decode_applies_cliff_strata_and_near_shading() {
     let tile = TilePos::new(1, -2);
     let base_x = tile.x() * LOD_TILE_COLUMNS;
     let base_z = tile.z() * LOD_TILE_COLUMNS;
@@ -262,9 +262,22 @@ fn far_decode_applies_cliff_strata_near_shading_and_software_quad_mapping() {
         material: blocks::GRASS,
         shade: 255,
     };
+    let step_grass = FarQuad {
+        face: LodFace::PosX,
+        d: 1,
+        shade: 153,
+        ..top_grass
+    };
     let shallow_cliff = FarQuad {
         face: LodFace::PosX,
         d: 2,
+        shade: 153,
+        ..top_grass
+    };
+    let shallow_snow = FarQuad {
+        face: LodFace::PosX,
+        d: 2,
+        material: blocks::SNOW_BLOCK,
         shade: 153,
         ..top_grass
     };
@@ -275,41 +288,15 @@ fn far_decode_applies_cliff_strata_near_shading_and_software_quad_mapping() {
         shade: 204,
         ..top_grass
     };
-    let unknown_block = FarQuad {
-        face: LodFace::Top,
-        material: 999,
-        ..top_grass
-    };
 
     assert_eq!(effective_far_material(top_grass), blocks::GRASS);
+    assert_eq!(effective_far_material(step_grass), blocks::GRASS);
     assert_eq!(effective_far_material(shallow_cliff), blocks::DIRT);
+    assert_eq!(effective_far_material(shallow_snow), blocks::SNOW_BLOCK);
     assert_eq!(effective_far_material(tall_cliff), blocks::STONE);
     assert!((face_shade_factor(LodFace::Top, 255) - 1.0).abs() < 1e-6);
     assert!((face_shade_factor(LodFace::PosZ, 204) - 0.84 * 0.69).abs() < 1e-6);
     assert!((face_shade_factor(LodFace::PosX, 153) - 0.68 * 0.69).abs() < 1e-6);
-
-    let sw =
-        decode_far_software_from_iter(tile, [top_grass, shallow_cliff, tall_cliff, unknown_block]);
-    assert_eq!(sw.origin, [base_x as f32, 0.0, base_z as f32]);
-    assert_eq!(sw.quads.len(), 4);
-    assert_eq!(
-        sw.quads[0].atlas_layer,
-        block_atlas_layer(blocks::GRASS, LodFace::Top)
-    );
-    assert_eq!(sw.quads[0].cull_face, Face::PosY as u8);
-    assert!((sw.quads[0].corners[0][1] - (65.0 + FAR_LOD_Y_BIAS)).abs() < 1e-5);
-    assert_eq!(
-        sw.quads[1].atlas_layer,
-        block_atlas_layer(blocks::DIRT, LodFace::PosX)
-    );
-    assert_eq!(sw.quads[1].cull_face, Face::PosX as u8);
-    assert_eq!(
-        sw.quads[2].atlas_layer,
-        block_atlas_layer(blocks::STONE, LodFace::PosZ)
-    );
-    assert_eq!(sw.quads[2].cull_face, Face::PosZ as u8);
-    assert_eq!(sw.quads[3].atlas_layer, None);
-    assert!(sw.quads[3].fallback_linear_rgb.iter().all(|c| *c > 0.0));
 }
 
 #[test]
@@ -392,4 +379,145 @@ fn far_bookkeeping_coalesces_same_frame_replacements_defers_cutouts_and_budgets_
     assert_eq!(ready_after[0].key, k0);
     assert_eq!(ready_after[0].version.content_revision, 2);
     let _ = k2;
+}
+
+#[test]
+fn extended_block_states_match_their_default_block_tints() {
+    use blocks::{
+        Axis, BlockId, BlockState, ChestType, DoorHalf, DoorHinge, DripstoneThickness,
+        HorizontalFacing, PlantHalf, VerticalDirection, WoodSpecies,
+    };
+
+    let pairs = [
+        (BlockState::oak_log(Axis::X).id(), blocks::OAK_LOG),
+        (
+            BlockState::wood_log(WoodSpecies::Birch, Axis::X).id(),
+            blocks::BIRCH_LOG,
+        ),
+        (
+            BlockState::wood_log(WoodSpecies::Spruce, Axis::Z).id(),
+            blocks::SPRUCE_LOG,
+        ),
+        (
+            BlockState::furnace(HorizontalFacing::South, true).id(),
+            blocks::FURNACE,
+        ),
+        (
+            BlockState::chest(HorizontalFacing::East, ChestType::Left).id(),
+            blocks::CHEST,
+        ),
+        (BlockState::leaves(7, true).unwrap().id(), blocks::LEAVES),
+        (
+            BlockState::wood_leaves(WoodSpecies::Acacia, 7, true)
+                .unwrap()
+                .id(),
+            blocks::ACACIA_LEAVES,
+        ),
+        (
+            BlockState::tall_grass(PlantHalf::Upper).id(),
+            blocks::TALL_GRASS_LOWER,
+        ),
+        (
+            BlockState::large_fern(PlantHalf::Upper).id(),
+            blocks::LARGE_FERN_LOWER,
+        ),
+        (BlockState::sugar_cane(5).unwrap().id(), blocks::SUGAR_CANE),
+        (BlockState::cactus(7).unwrap().id(), blocks::CACTUS),
+        (
+            BlockState::door(
+                HorizontalFacing::West,
+                DoorHalf::Upper,
+                DoorHinge::Right,
+                true,
+            )
+            .id(),
+            blocks::DOOR_LOWER_SOUTH_CLOSED,
+        ),
+        (blocks::LAVA_FALLING, blocks::LAVA_SOURCE),
+        (blocks::LAVA_LEVEL_7, blocks::LAVA_SOURCE),
+        (BlockState::basalt(Axis::X).id(), blocks::BASALT),
+        (BlockState::basalt(Axis::Z).id(), blocks::BASALT),
+        (
+            BlockState::anvil(BlockId::Anvil, HorizontalFacing::East)
+                .unwrap()
+                .id(),
+            blocks::ANVIL,
+        ),
+        (
+            BlockState::anvil(BlockId::ChippedAnvil, HorizontalFacing::West)
+                .unwrap()
+                .id(),
+            blocks::CHIPPED_ANVIL,
+        ),
+        (
+            BlockState::anvil(BlockId::DamagedAnvil, HorizontalFacing::South)
+                .unwrap()
+                .id(),
+            blocks::DAMAGED_ANVIL,
+        ),
+        (
+            BlockState::pointed_dripstone(VerticalDirection::Down, DripstoneThickness::Base, true)
+                .id(),
+            blocks::POINTED_DRIPSTONE,
+        ),
+    ];
+    for (extended, default_id) in pairs {
+        assert_eq!(
+            block_tint_rgb(extended),
+            block_tint_rgb(default_id),
+            "extended state {extended} vs default {default_id}"
+        );
+    }
+    assert_ne!(
+        block_tint_rgb(blocks::RED_SAND),
+        block_tint_rgb(blocks::SAND)
+    );
+    assert_ne!(
+        block_tint_rgb(blocks::WHITE_CONCRETE_POWDER),
+        block_tint_rgb(blocks::WHITE_CONCRETE)
+    );
+    assert_ne!(
+        block_tint_rgb(blocks::ANVIL),
+        block_tint_rgb(blocks::DAMAGED_ANVIL)
+    );
+    assert_ne!(
+        block_tint_rgb(blocks::DRAGON_EGG),
+        block_tint_rgb(blocks::POINTED_DRIPSTONE)
+    );
+    assert_ne!(
+        block_tint_rgb(blocks::OBSIDIAN),
+        block_tint_rgb(blocks::BLUE_ICE)
+    );
+    assert_ne!(
+        block_tint_rgb(blocks::SOUL_SOIL),
+        block_tint_rgb(blocks::FIRE)
+    );
+    assert_ne!(
+        block_tint_rgb(blocks::BIRCH_LOG),
+        block_tint_rgb(blocks::SPRUCE_LOG)
+    );
+    assert_ne!(
+        block_tint_rgb(blocks::DANDELION),
+        block_tint_rgb(blocks::CORNFLOWER)
+    );
+    assert_ne!(
+        block_tint_rgb(blocks::PUMPKIN),
+        block_tint_rgb(blocks::MELON)
+    );
+    assert_ne!(
+        block_tint_rgb(blocks::ORANGE_WOOL),
+        block_tint_rgb(blocks::BLUE_WOOL)
+    );
+    assert_ne!(
+        block_tint_rgb(blocks::SANDSTONE),
+        block_tint_rgb(blocks::COAL_BLOCK)
+    );
+    assert_eq!(
+        block_tint_rgb(blocks::BlockState::barrel(blocks::Facing6::Up, true).id()),
+        block_tint_rgb(blocks::BARREL)
+    );
+    assert_eq!(
+        block_tint_rgb(blocks::BLOCK_ID_MAX),
+        block_tint_rgb(blocks::BLOCK_ID_MAX)
+    );
 }

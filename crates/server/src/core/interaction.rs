@@ -30,18 +30,12 @@ pub enum TargetRayError {
 
 /// Classify whether a cell has a non-empty outline shape.
 pub fn target_block(
-    view: &AuthorityReadView<'_>,
-    dimension: Dimension,
-    pos: BlockPos,
+    _view: &AuthorityReadView<'_>,
+    _dimension: Dimension,
+    _pos: BlockPos,
     block: u16,
 ) -> bool {
-    !world::block_ray_shape(block, RayBlockMode::Outline, || {
-        view.block(
-            dimension,
-            BlockPos::new(pos.x(), pos.y().saturating_sub(1), pos.z()),
-        )
-    })
-    .is_empty()
+    !world::block_ray_shape(block, RayBlockMode::Outline).is_empty()
 }
 
 struct AuthorityRayWorld<'a, 'b> {
@@ -149,7 +143,8 @@ mod tests {
     use crate::core::state::{AuthorityState, TickContext};
     use crate::core::world::ReadyChunk;
     use domain::ChunkPos;
-    use domain::mining::{BED_FOOT_SOUTH, DOOR_LOWER_FIRST, DOOR_UPPER};
+    use domain::blocks::{BlockState, DoorHalf, DoorHinge, HorizontalFacing};
+    use domain::mining::{BED_FOOT_SOUTH, DOOR_LOWER_FIRST};
 
     #[test]
     fn cast_target_ray_aligns_with_horizon_shapes_fluids_and_errors() {
@@ -159,7 +154,12 @@ mod tests {
         )
         .unwrap();
         let mut ctx = TickContext::harness_full(&mut authority);
-        let mut generator = ChunkGenerator::try_new(12345, true).unwrap();
+        let mut generator = ChunkGenerator::try_new(
+            domain::WorldGenSettings::with_defaults(12345),
+            domain::ChunkPos::new(0, 0),
+            true,
+        )
+        .unwrap();
         for cx in 0..=1 {
             let key = ChunkKey {
                 dimension: Dimension::OVERWORLD,
@@ -187,7 +187,13 @@ mod tests {
                 ctx.read()
                     .observation(Dimension::OVERWORLD, open_high)
                     .unwrap(),
-                DOOR_UPPER,
+                BlockState::door(
+                    HorizontalFacing::South,
+                    DoorHalf::Upper,
+                    DoorHinge::Left,
+                    true,
+                )
+                .id(),
             )
             .unwrap(),
             BlockWrite::try_new(

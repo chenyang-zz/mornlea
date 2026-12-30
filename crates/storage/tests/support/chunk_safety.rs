@@ -1,6 +1,6 @@
 use storage::{
     ChestSlot, Chunk, ChunkKey, ChunkSave, ContainerSnapshot, DropSlot, FurnaceSlot, ItemStack,
-    StorageKind,
+    StorageKind, uniform_biome_sections,
 };
 
 pub fn empty_save() -> ChunkSave {
@@ -21,6 +21,7 @@ pub fn empty_save() -> ChunkSave {
                     packed: Vec::new(),
                 })
                 .collect(),
+            biomes: uniform_biome_sections(0),
             drops: vec![DropSlot::default(); 32],
             furnaces: vec![FurnaceSlot::default(); 32],
             chests: vec![ChestSlot::default(); 16],

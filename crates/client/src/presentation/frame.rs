@@ -89,6 +89,7 @@ pub enum ActorKind {
     Passive,
     Projectile,
     Companion,
+    FallingBlock,
 }
 
 /// The closed actor identity union. The tag must match `ActorRecord.kind`
@@ -101,6 +102,7 @@ pub enum ActorId {
     Passive(domain::PassiveId),
     Projectile(domain::ProjectileId),
     Companion(domain::CompanionId),
+    FallingBlock(domain::FallingBlockId),
 }
 
 /// The actor dimension. Typed actor dimensions are `Known`; the drop
@@ -140,6 +142,9 @@ pub enum ActorDetail {
         name: Option<BoundedText>,
         reset: Option<bool>,
     },
+    FallingBlock {
+        block_state: u16,
+    },
 }
 
 /// The `actors@1` record: one actor observation with kind and dimension as
@@ -171,6 +176,7 @@ pub struct PlayerViewRecord {
     mining_feedback: MiningFeedback,
     pose: domain::PlayerPose,
     eye_height: f32,
+    biome: Option<domain::BiomeId>,
 }
 
 #[derive(Clone, Debug, PartialEq)]

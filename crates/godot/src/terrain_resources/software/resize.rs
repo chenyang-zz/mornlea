@@ -1,7 +1,5 @@
 use std::time::{Duration, Instant};
 
-use super::super::TerrainAtmosphere;
-
 const RESIZE_DEBOUNCE: Duration = Duration::from_millis(250);
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -72,25 +70,4 @@ pub(super) fn viewport_dimensions(width: f32, height: f32) -> Option<(usize, usi
         return None;
     }
     Some((width as usize, height as usize))
-}
-
-pub(in crate::terrain_resources) fn sanitize_daylight(level: f32) -> f32 {
-    if level.is_finite() {
-        level.clamp(0.0, 1.0)
-    } else {
-        0.0
-    }
-}
-
-pub(super) fn quantize_atmosphere(atmo: TerrainAtmosphere) -> TerrainAtmosphere {
-    let clean = atmo.sanitized();
-    let quantize_u8 = |value: f32| f32::from((value * 255.0).round() as u8) / 255.0;
-    let density_steps = (clean.fog_density * 10_000.0)
-        .round()
-        .clamp(0.0, f32::from(u16::MAX)) as u16;
-    TerrainAtmosphere {
-        daylight: quantize_u8(clean.daylight),
-        fog_color: clean.fog_color.map(quantize_u8),
-        fog_density: f32::from(density_steps) / 10_000.0,
-    }
 }

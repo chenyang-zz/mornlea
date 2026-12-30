@@ -12,54 +12,198 @@ pub use table::{
 pub use crate::blocks::{
     BED_FOOT_SOUTH, DOOR_LOWER_FIRST, DOOR_UPPER, TORCH_STANDING, TORCH_WALL_NEG_Z,
 };
-use crate::blocks::{
-    BED_HEAD_EAST, CARROT_FIRST, CARROT_MATURE, FARMLAND_DRY, FARMLAND_WET, POTATO_FIRST,
-    POTATO_MATURE, SAPLING, SHORT_GRASS, SNOW_LAYER_1, SNOW_LAYER_4, WATER_LEVEL_7, WATER_SOURCE,
-    WHEAT_FIRST, WHEAT_MATURE,
-};
+use crate::blocks::{BlockId, block_id};
 
 pub const DEFAULT_EYE_HEIGHT: f32 = 1.62;
 pub const MINING_DESTROY_DELAY: u8 = 5;
 
 pub const fn is_fluid(block: u16) -> bool {
-    matches!(block, WATER_SOURCE..=WATER_LEVEL_7)
+    matches!(block_id(block), Some(BlockId::Water | BlockId::Lava))
+}
+
+pub const fn is_fire(block: u16) -> bool {
+    matches!(block_id(block), Some(BlockId::Fire))
 }
 
 pub const fn is_farmland(block: u16) -> bool {
-    matches!(block, FARMLAND_DRY..=FARMLAND_WET)
+    matches!(block_id(block), Some(BlockId::Farmland))
 }
 
 pub const fn is_crop(block: u16) -> bool {
     matches!(
-        block,
-        WHEAT_FIRST..=WHEAT_MATURE | POTATO_FIRST..=POTATO_MATURE | CARROT_FIRST..=CARROT_MATURE
+        block_id(block),
+        Some(BlockId::Wheat | BlockId::Potato | BlockId::Carrot)
     )
 }
 
 pub const fn is_wild_grass(block: u16) -> bool {
-    block == SHORT_GRASS
+    matches!(
+        block_id(block),
+        Some(BlockId::ShortGrass | BlockId::Fern | BlockId::TallGrass | BlockId::LargeFern)
+    )
 }
 
 pub const fn is_sapling(block: u16) -> bool {
-    block == SAPLING
+    match block_id(block) {
+        Some(id) => id.is_sapling(),
+        None => false,
+    }
+}
+
+pub const fn is_flower(block: u16) -> bool {
+    match block_id(block) {
+        Some(id) => id.is_flower(),
+        None => false,
+    }
+}
+
+pub const fn is_double_plant(block: u16) -> bool {
+    match block_id(block) {
+        Some(id) => id.is_double_plant(),
+        None => false,
+    }
+}
+
+pub const fn is_mushroom(block: u16) -> bool {
+    match block_id(block) {
+        Some(id) => id.is_mushroom(),
+        None => false,
+    }
+}
+
+pub const fn is_sugar_cane(block: u16) -> bool {
+    matches!(block_id(block), Some(BlockId::SugarCane))
+}
+
+pub const fn is_cactus(block: u16) -> bool {
+    matches!(block_id(block), Some(BlockId::Cactus))
 }
 
 pub const fn is_plant(block: u16) -> bool {
-    is_crop(block) || is_wild_grass(block) || is_sapling(block)
+    is_crop(block)
+        || is_wild_grass(block)
+        || is_sapling(block)
+        || is_flower(block)
+        || is_mushroom(block)
+        || is_sugar_cane(block)
 }
 
 pub const fn is_door(block: u16) -> bool {
-    matches!(block, DOOR_LOWER_FIRST..=DOOR_UPPER)
+    matches!(block_id(block), Some(BlockId::Door))
 }
 
 pub const fn is_torch(block: u16) -> bool {
-    matches!(block, TORCH_STANDING..=TORCH_WALL_NEG_Z)
+    matches!(block_id(block), Some(BlockId::Torch))
 }
 
 pub const fn is_bed(block: u16) -> bool {
-    matches!(block, BED_FOOT_SOUTH..=BED_HEAD_EAST)
+    match block_id(block) {
+        Some(id) => id.is_bed(),
+        None => false,
+    }
 }
 
 pub const fn is_snow_layer(block: u16) -> bool {
-    matches!(block, SNOW_LAYER_1..=SNOW_LAYER_4)
+    matches!(block_id(block), Some(BlockId::SnowLayer))
+}
+
+pub const fn is_oak_log(block: u16) -> bool {
+    matches!(block_id(block), Some(BlockId::OakLog))
+}
+
+pub const fn is_log(block: u16) -> bool {
+    match block_id(block) {
+        Some(id) => id.is_log(),
+        None => false,
+    }
+}
+
+pub const fn is_furnace(block: u16) -> bool {
+    matches!(block_id(block), Some(BlockId::Furnace))
+}
+
+pub const fn is_chest(block: u16) -> bool {
+    matches!(block_id(block), Some(BlockId::Chest))
+}
+
+pub const fn is_storage_container(block: u16) -> bool {
+    matches!(block_id(block), Some(BlockId::Chest | BlockId::Barrel))
+}
+
+pub const fn is_barrel(block: u16) -> bool {
+    matches!(block_id(block), Some(BlockId::Barrel))
+}
+
+pub const fn is_campfire(block: u16) -> bool {
+    matches!(block_id(block), Some(BlockId::Campfire))
+}
+
+pub const fn is_composter(block: u16) -> bool {
+    matches!(block_id(block), Some(BlockId::Composter))
+}
+
+pub const fn is_lantern(block: u16) -> bool {
+    matches!(block_id(block), Some(BlockId::Lantern))
+}
+
+pub const fn is_anvil(block: u16) -> bool {
+    match block_id(block) {
+        Some(id) => id.is_anvil(),
+        None => false,
+    }
+}
+
+pub const fn is_sign(block: u16) -> bool {
+    match block_id(block) {
+        Some(id) => id.is_sign(),
+        None => false,
+    }
+}
+
+pub const fn is_wool(block: u16) -> bool {
+    match block_id(block) {
+        Some(id) => id.is_wool(),
+        None => false,
+    }
+}
+
+pub const fn is_intact_shovel(item: u16) -> bool {
+    matches!(table::tool_kind(item), ToolKind::Shovel)
+}
+
+/// Returns the vanilla/Horizon composter layer fill probability (`30`, `50`, `65`, or `85`%)
+/// for compostable items, or `None` for non-compostable items.
+pub const fn compost_chance_percent(item: u16) -> Option<u8> {
+    use crate::items::*;
+    match item {
+        ITEM_WHEAT_SEEDS | ITEM_MELON_SLICE | ITEM_SAPLING | ITEM_BIRCH_SAPLING
+        | ITEM_SPRUCE_SAPLING | ITEM_JUNGLE_SAPLING | ITEM_ACACIA_SAPLING | ITEM_LEAVES
+        | ITEM_BIRCH_LEAVES | ITEM_SPRUCE_LEAVES | ITEM_JUNGLE_LEAVES | ITEM_ACACIA_LEAVES
+        | ITEM_FERN => Some(30),
+        ITEM_SUGAR_CANE | ITEM_CACTUS => Some(50),
+        ITEM_WHEAT
+        | ITEM_POTATO
+        | ITEM_CARROT
+        | ITEM_MELON
+        | ITEM_PUMPKIN
+        | ITEM_DANDELION
+        | ITEM_POPPY
+        | ITEM_BLUE_ORCHID
+        | ITEM_ALLIUM
+        | ITEM_AZURE_BLUET
+        | ITEM_OXEYE_DAISY
+        | ITEM_CORNFLOWER
+        | ITEM_LILY_OF_THE_VALLEY
+        | ITEM_BROWN_MUSHROOM
+        | ITEM_RED_MUSHROOM => Some(65),
+        ITEM_BREAD => Some(85),
+        _ => None,
+    }
+}
+
+pub const fn is_leaves(block: u16) -> bool {
+    match block_id(block) {
+        Some(id) => id.is_leaves(),
+        None => false,
+    }
 }

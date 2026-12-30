@@ -1,25 +1,24 @@
-mod pool;
-mod project;
+mod clip;
+mod color;
+mod cull;
+mod sample;
 mod scanline;
 
-use std::sync::atomic::AtomicUsize;
 use std::sync::{Arc, Mutex};
 
-use super::far::FarSurface;
+use super::far::FarTileBuffer;
+use super::pool::StripPool;
 use crate::bridge::ATLAS_LAYER_BYTES;
-use crate::quad_decode::ExpandedVertex;
-use pool::{MAX_POOL_THREADS, StripJob, run_parallel_strips};
-use project::{
-    PixelBounds, Vertex, axial_face_culled, bounds_outside_frustum, camera_world_position,
-    emit_quad_triangles, multiply_view_proj, section_matrix, surface_distance_sq,
-};
+use crate::quad_decode::{CUTOUT_MATERIAL_GLASS, ExpandedVertex, Face};
+use crate::terrain_lod::far_daylight_brightness;
+use crate::terrain_resources::SECTION_EDGE_BLOCKS;
+use clip::{Vertex, emit_far_quad, emit_quad};
+pub(super) use color::QuantizedAtmosphere;
+use color::{exp_neg_lut, fill_sky_fallback, linear_lut, log2_lut};
+use cull::{axial_face_culled, bounds_outside_frustum, multiply_view_proj, section_matrix};
 use scanline::{
-    FogParams, PIXEL_BYTES, PreparedTriangle, RasterContext, TriangleShade, aces_tone_map,
-    linear_lut, log2_lut, rasterize_strip,
+    FlatTriangle, PreparedTriangle, RasterContext, StripScratch, rasterize_strip_buffers,
 };
-
-#[cfg(test)]
-use project::pixel_bounds_to_ndc;
 
 const STRIP_ROWS: usize = 16;
 
@@ -36,12 +35,18 @@ pub(super) struct Quad {
     pub layer: u16,
     pub sky: u8,
     pub block: u8,
-    pub cull_face: u8,
+    pub cull_face: Option<Face>,
 }
 
 impl Quad {
-    pub(super) fn from_vertices(vertices: &[ExpandedVertex; 4], cull_face: u8) -> Self {
+    pub(super) fn from_vertices(
+        vertices: &[ExpandedVertex; 4],
+        face: Option<Face>,
+        double_sided: bool,
+    ) -> Self {
         let first = vertices[0];
+        let cull_face =
+            face.filter(|f| !double_sided && !f.plant() && first.layer != CUTOUT_MATERIAL_GLASS);
         Self {
             corners: vertices.map(|v| Corner {
                 position: v.position,
@@ -56,66 +61,366 @@ impl Quad {
     }
 }
 
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(in crate::terrain_resources) enum SurfaceKind {
+    Opaque,
+    Cutout,
+    Water,
+}
+
 pub(super) struct Surface<'a> {
     pub origin: [f32; 3],
     pub bounds: Option<([f32; 3], [f32; 3])>,
     pub quads: &'a [Quad],
-    pub cutout: bool,
+    pub kind: SurfaceKind,
 }
 
-#[derive(PartialEq)]
+#[derive(Clone, Copy, Debug)]
 pub(super) struct Camera {
     pub width: usize,
     pub height: usize,
+    pub eye: [f32; 3],
     pub view: [[f32; 4]; 3],
     pub projection: [[f32; 4]; 4],
-    pub daylight: f32,
-    pub fog_color: [f32; 3],
-    pub fog_density: f32,
-    pub fog_start: f32,
-    pub fog_end: f32,
+    pub atmosphere: QuantizedAtmosphere,
+}
+
+impl PartialEq for Camera {
+    fn eq(&self, other: &Self) -> bool {
+        self.width == other.width
+            && self.height == other.height
+            && self.view == other.view
+            && self.projection == other.projection
+            && self.atmosphere == other.atmosphere
+    }
 }
 
 #[derive(Default)]
-pub(super) struct Scratch {
+pub(super) struct FrameWork {
     tris: Vec<PreparedTriangle>,
+    far_tris: Vec<FlatTriangle>,
+    water_tris: Vec<PreparedTriangle>,
     bins: Vec<Vec<u32>>,
-    strip_outputs: Vec<Mutex<Vec<u8>>>,
-    caller_buf: Vec<[f32; 4]>,
+    far_bins: Vec<Vec<u32>>,
+    water_bins: Vec<Vec<u32>>,
+    slots: Vec<Mutex<StripScratch>>,
+    atlas: Arc<Vec<u8>>,
+    width: usize,
+    height: usize,
+    strip_count: usize,
+    p22: f32,
+    p23: f32,
+    atmosphere: QuantizedAtmosphere,
 }
 
-pub(super) fn atlas_layers_arc(atlas: &[u8]) -> Arc<[[u8; ATLAS_LAYER_BYTES]]> {
-    Arc::from(atlas.as_chunks::<ATLAS_LAYER_BYTES>().0)
+pub(super) struct Scratch {
+    batch: Vec<(f32, usize)>,
+    work: Option<FrameWork>,
+    pool: StripPool<FrameWork>,
 }
 
-fn fog_from_camera(camera: &Camera) -> FogParams {
-    let density = if camera.fog_density.is_finite() && camera.fog_density > 0.0 {
-        camera.fog_density
-    } else {
-        0.0
-    };
-    let (start, end) = if camera.fog_start.is_finite()
-        && camera.fog_end.is_finite()
-        && camera.fog_end > camera.fog_start
-    {
-        (camera.fog_start.max(0.0), camera.fog_end)
-    } else {
-        (0.0, 0.0)
-    };
-    let color = camera.fog_color.map(|c| {
-        if c.is_finite() {
-            c.clamp(0.0, 1.0)
-        } else {
-            0.0
-        }
-    });
-    FogParams {
-        color,
-        density,
-        start,
-        end,
-        enabled: density > 0.0 || end > start,
+impl Default for Scratch {
+    fn default() -> Self {
+        let threads = std::thread::available_parallelism()
+            .map_or(1, |n| n.get())
+            .min(4);
+        Self::with_threads(threads)
     }
+}
+
+impl Scratch {
+    pub(super) fn with_threads(threads: usize) -> Self {
+        let pool = StripPool::new(threads, |work: &FrameWork, strip| {
+            execute_strip(work, strip);
+        });
+        Self {
+            batch: Vec::new(),
+            work: Some(FrameWork::default()),
+            pool,
+        }
+    }
+}
+
+fn execute_strip(work: &FrameWork, strip: usize) {
+    let layers = work.atlas.as_chunks::<ATLAS_LAYER_BYTES>().0;
+    if layers.is_empty() {
+        return;
+    }
+    let row_start = strip * STRIP_ROWS;
+    let row_end = (row_start + STRIP_ROWS).min(work.height);
+    let ctx = RasterContext {
+        width: work.width,
+        layers,
+        linear: linear_lut(),
+        log2_table: log2_lut(),
+        exp_lut: exp_neg_lut(),
+        p22: work.p22,
+        p23: work.p23,
+        atmosphere: work.atmosphere,
+    };
+    let mut slot = work.slots[strip].lock().unwrap_or_else(|e| e.into_inner());
+    rasterize_strip_buffers(
+        &mut slot,
+        row_start..row_end,
+        &work.bins[strip],
+        &work.far_bins[strip],
+        &work.water_bins[strip],
+        &work.tris,
+        &work.far_tris,
+        &work.water_tris,
+        &ctx,
+    );
+}
+
+fn bin_triangles<T>(
+    tris: &[T],
+    bins: &mut Vec<Vec<u32>>,
+    strip_count: usize,
+    span: impl Fn(&T) -> (u32, u32),
+) {
+    if bins.len() < strip_count {
+        bins.resize_with(strip_count, Vec::new);
+    }
+    for bin in &mut bins[..strip_count] {
+        bin.clear();
+    }
+    for (idx, tri) in tris.iter().enumerate() {
+        let (start, end) = span(tri);
+        let first = start as usize / STRIP_ROWS;
+        let last = (end as usize - 1) / STRIP_ROWS;
+        for bin in &mut bins[first..=last] {
+            bin.push(idx as u32);
+        }
+    }
+}
+
+fn build_frame_work(
+    work: &mut FrameWork,
+    batch: &mut Vec<(f32, usize)>,
+    camera: &Camera,
+    surfaces: &[Surface<'_>],
+    far_tiles: &[&FarTileBuffer],
+    atlas: Arc<Vec<u8>>,
+) -> bool {
+    let layers = atlas.as_chunks::<ATLAS_LAYER_BYTES>().0;
+    if layers.is_empty() || camera.width == 0 || camera.height == 0 {
+        return false;
+    }
+    let level = camera.atmosphere.daylight();
+    let gate = ((level - 0.15) / 0.35).clamp(0.0, 1.0);
+    let day = gate * gate * (3.0 - 2.0 * gate);
+    let ambient = 0.3 + 0.7 * day;
+    let exposure = 0.5 + 0.5 * day;
+    let sky_light_floor = camera.atmosphere.sky_light_floor();
+    let view = camera.view.map(|row| row.map(f64::from));
+    let projection = camera.projection.map(|row| row.map(f64::from));
+    let vp = multiply_view_proj(&view, &projection);
+
+    let mut sections: Vec<_> = surfaces
+        .iter()
+        .filter_map(|surface| {
+            let m = section_matrix(&vp, surface.origin);
+            if let Some((min, max)) = surface.bounds
+                && bounds_outside_frustum(min, max, &m)
+            {
+                return None;
+            }
+            let [x, y, z] = surface.origin.map(|n| n + SECTION_EDGE_BLOCKS as f32 * 0.5);
+            let distance = camera
+                .view
+                .iter()
+                .map(|[a, b, c, d]| (a * x + b * y + c * z + d).powi(2))
+                .sum::<f32>();
+            Some((distance, m, surface))
+        })
+        .collect();
+    sections.sort_by(|a, b| a.0.total_cmp(&b.0));
+
+    work.tris.clear();
+    work.far_tris.clear();
+    work.water_tris.clear();
+    let [va, vb, vc, _] = camera.view[2];
+    let max_layer = layers.len() - 1;
+    let (width, height) = (camera.width, camera.height);
+
+    for (_, m, surface) in sections {
+        let cam_local = std::array::from_fn(|i| camera.eye[i] - surface.origin[i]);
+        batch.clear();
+        batch.extend(
+            surface
+                .quads
+                .iter()
+                .enumerate()
+                .filter_map(|(index, quad)| {
+                    if let Some(face) = quad.cull_face
+                        && axial_face_culled(
+                            Some(face),
+                            quad.corners[0].position[face.axis()],
+                            cam_local,
+                        )
+                    {
+                        return None;
+                    }
+                    let [x, y, z] = quad.corners[0].position;
+                    Some((-(va * x + vb * y + vc * z), index))
+                }),
+        );
+        batch.sort_by(|a, b| a.0.total_cmp(&b.0));
+        let is_water = surface.kind == SurfaceKind::Water;
+        let cutout = surface.kind == SurfaceKind::Cutout;
+        let target_tris = if is_water {
+            &mut work.water_tris
+        } else {
+            &mut work.tris
+        };
+        for &(_, index) in batch.iter() {
+            let quad = &surface.quads[index];
+            let sky =
+                0.08_f32 + (level - 0.08_f32) * (f32::from(quad.sky) / 15.0).max(sky_light_floor);
+            let base = (sky * ambient).max(f32::from(quad.block) / 15.0) * exposure;
+            let corners = quad.corners.map(|v| {
+                let [px, py, pz] = v.position.map(f64::from);
+                Vertex {
+                    clip: m.map(|[r0, r1, r2, r3]| r0 * px + r1 * py + r2 * pz + r3),
+                    uv_light: [v.uv[0], v.uv[1], v.shade * base],
+                }
+            });
+            if (0..3).any(|i| {
+                corners.iter().all(|v| v.clip[i] < -v.clip[3])
+                    || corners.iter().all(|v| v.clip[i] > v.clip[3])
+            }) {
+                continue;
+            }
+            let layer = usize::from(quad.layer).min(max_layer) as u16;
+            emit_quad(corners, width, height, layer, cutout, target_tris);
+        }
+    }
+
+    let linear = linear_lut();
+    let far_brightness = far_daylight_brightness(if sky_light_floor > 0.0 {
+        sky_light_floor
+    } else {
+        level
+    });
+    for tile in far_tiles {
+        let m = section_matrix(&vp, tile.origin);
+        if bounds_outside_frustum(tile.min, tile.max, &m) {
+            continue;
+        }
+        let cam_local = std::array::from_fn(|i| camera.eye[i] - tile.origin[i]);
+        for quad in &tile.quads {
+            if axial_face_culled(quad.cull_face, quad.plane, cam_local) {
+                continue;
+            }
+            let clips = quad.corners.map(|corner| {
+                let [px, py, pz] = corner.map(f64::from);
+                m.map(|[r0, r1, r2, r3]| r0 * px + r1 * py + r2 * pz + r3)
+            });
+            if (0..3)
+                .any(|i| clips.iter().all(|c| c[i] < -c[3]) || clips.iter().all(|c| c[i] > c[3]))
+            {
+                continue;
+            }
+            let rgb =
+                sample::tone_map(quad.linear_rgb(layers, linear), quad.shade * far_brightness);
+            emit_far_quad(clips, width, height, rgb, &mut work.far_tris);
+        }
+    }
+
+    let strip_count = height.div_ceil(STRIP_ROWS);
+    bin_triangles(&work.tris, &mut work.bins, strip_count, |t| {
+        (t.start, t.end)
+    });
+    bin_triangles(&work.far_tris, &mut work.far_bins, strip_count, |t| {
+        (t.start, t.end)
+    });
+    bin_triangles(&work.water_tris, &mut work.water_bins, strip_count, |t| {
+        (t.start, t.end)
+    });
+    if work.slots.len() < strip_count {
+        work.slots
+            .resize_with(strip_count, || Mutex::new(StripScratch::default()));
+    }
+    work.atlas = atlas;
+    work.width = width;
+    work.height = height;
+    work.strip_count = strip_count;
+    work.p22 = camera.projection[2][2];
+    work.p23 = camera.projection[2][3];
+    work.atmosphere = camera.atmosphere;
+    true
+}
+
+pub(super) fn render_scene(
+    camera: &Camera,
+    surfaces: &[Surface<'_>],
+    far_tiles: &[&FarTileBuffer],
+    atlas: Arc<Vec<u8>>,
+    out_color: &mut [u8],
+    out_depth: &mut [u8],
+    out_water_color: &mut [u8],
+    scratch: &mut Scratch,
+) -> bool {
+    let mut work = scratch.work.take().unwrap_or_default();
+    let ready = build_frame_work(
+        &mut work,
+        &mut scratch.batch,
+        camera,
+        surfaces,
+        far_tiles,
+        atlas,
+    );
+    if !ready {
+        scratch.work = Some(work);
+        fill_sky_fallback(camera.atmosphere, out_color, out_depth);
+        return false;
+    }
+
+    let strip_count = work.strip_count;
+    let width = work.width;
+    let height = work.height;
+    let Some(mut work) = scratch.pool.run(work, strip_count, |w, strip| {
+        execute_strip(w, strip);
+    }) else {
+        fill_sky_fallback(camera.atmosphere, out_color, out_depth);
+        return false;
+    };
+    if work.slots.len() < strip_count {
+        scratch.work = Some(work);
+        fill_sky_fallback(camera.atmosphere, out_color, out_depth);
+        return false;
+    }
+
+    let has_water_frame = !work.water_tris.is_empty();
+    let strip_bytes = STRIP_ROWS * width * 4;
+    for strip in 0..strip_count {
+        let rows = (strip * STRIP_ROWS + STRIP_ROWS).min(height) - strip * STRIP_ROWS;
+        let need = rows * width * 4;
+        let slot = work.slots[strip]
+            .get_mut()
+            .unwrap_or_else(|e| e.into_inner());
+        let strip_has_water = !work.water_bins[strip].is_empty();
+        if slot.color_out.len() < need
+            || slot.depth_out.len() < need
+            || (strip_has_water && slot.water_color_out.len() < need)
+        {
+            scratch.work = Some(work);
+            fill_sky_fallback(camera.atmosphere, out_color, out_depth);
+            return false;
+        }
+        let start = strip * strip_bytes;
+        out_color[start..start + need].copy_from_slice(&slot.color_out[..need]);
+        out_depth[start..start + need].copy_from_slice(&slot.depth_out[..need]);
+        if has_water_frame {
+            if strip_has_water {
+                out_water_color[start..start + need].copy_from_slice(&slot.water_color_out[..need]);
+            } else {
+                out_water_color[start..start + need].fill(0);
+            }
+        }
+    }
+    scratch.work = Some(work);
+    has_water_frame
 }
 
 #[cfg(test)]
@@ -124,306 +429,59 @@ pub(super) fn render(
     surfaces: &[Surface<'_>],
     atlas: &[u8],
     output: &mut [[f32; 4]],
-) -> Option<[f32; 4]> {
-    render_with_far(camera, surfaces, &[], atlas, output)
+) {
+    render_with_far(camera, surfaces, &[], atlas, output);
 }
 
 #[cfg(test)]
 pub(super) fn render_with_far(
     camera: &Camera,
     surfaces: &[Surface<'_>],
-    far_surfaces: &[FarSurface<'_>],
+    far_tiles: &[&FarTileBuffer],
     atlas: &[u8],
     output: &mut [[f32; 4]],
-) -> Option<[f32; 4]> {
-    let mut scratch = Scratch::default();
-    let mut bytes = vec![0u8; output.len() * PIXEL_BYTES];
-    let layers = atlas_layers_arc(atlas);
-    let rect = render_to_bytes_with_scratch(
+) {
+    let mut work = FrameWork::default();
+    let mut batch = Vec::new();
+    let ready = build_frame_work(
+        &mut work,
+        &mut batch,
         camera,
         surfaces,
-        far_surfaces,
-        &layers,
-        &mut bytes,
-        &mut scratch,
+        far_tiles,
+        Arc::new(atlas.to_vec()),
     );
-    for (dst, chunk) in output.iter_mut().zip(bytes.as_chunks::<PIXEL_BYTES>().0) {
-        *dst = [
-            f32::from_ne_bytes(chunk[0..4].try_into().unwrap()),
-            f32::from_ne_bytes(chunk[4..8].try_into().unwrap()),
-            f32::from_ne_bytes(chunk[8..12].try_into().unwrap()),
-            f32::from_ne_bytes(chunk[12..16].try_into().unwrap()),
-        ];
+    if !ready {
+        output.fill([0.0; 4]);
+        return;
     }
-    rect
-}
-
-pub(super) fn render_to_bytes_with_scratch(
-    camera: &Camera,
-    surfaces: &[Surface<'_>],
-    far_surfaces: &[FarSurface<'_>],
-    layers: &Arc<[[u8; ATLAS_LAYER_BYTES]]>,
-    out_bytes: &mut [u8],
-    scratch: &mut Scratch,
-) -> Option<[f32; 4]> {
-    let max_threads = std::thread::available_parallelism()
-        .map_or(1, |n| n.get())
-        .clamp(1, MAX_POOL_THREADS);
-    render_to_bytes_with_threads(
-        camera,
-        surfaces,
-        far_surfaces,
+    let layers = work.atlas.as_chunks::<ATLAS_LAYER_BYTES>().0;
+    let ctx = RasterContext {
+        width: work.width,
         layers,
-        out_bytes,
-        scratch,
-        max_threads,
-    )
-}
-
-fn render_to_bytes_with_threads(
-    camera: &Camera,
-    surfaces: &[Surface<'_>],
-    far_surfaces: &[FarSurface<'_>],
-    layers_arc: &Arc<[[u8; ATLAS_LAYER_BYTES]]>,
-    out_bytes: &mut [u8],
-    scratch: &mut Scratch,
-    max_threads: usize,
-) -> Option<[f32; 4]> {
-    let layers = layers_arc.as_ref();
-    if (layers.is_empty() && far_surfaces.is_empty()) || camera.width == 0 || camera.height == 0 {
-        out_bytes.fill(0);
-        return None;
-    }
-    let level = if camera.daylight.is_finite() {
-        camera.daylight.clamp(0.0, 1.0)
-    } else {
-        0.0
+        linear: linear_lut(),
+        log2_table: log2_lut(),
+        exp_lut: exp_neg_lut(),
+        p22: work.p22,
+        p23: work.p23,
+        atmosphere: work.atmosphere,
     };
-    let gate = ((level - 0.15) / 0.35).clamp(0.0, 1.0);
-    let day = gate * gate * (3.0 - 2.0 * gate);
-    let ambient = 0.3 + 0.7 * day;
-    let exposure = 0.5 + 0.5 * day;
-    let view = camera.view.map(|row| row.map(f64::from));
-    let projection = camera.projection.map(|row| row.map(f64::from));
-    let vp = multiply_view_proj(&view, &projection);
-    let cam_world = camera_world_position(&camera.view);
-    let linear = linear_lut();
-
-    scratch.tris.clear();
-    let mut pixel_bounds = PixelBounds::empty();
-
-    if !layers.is_empty() {
-        let mut sections: Vec<_> = surfaces
-            .iter()
-            .filter_map(|surface| {
-                let m = section_matrix(&vp, surface.origin);
-                if let Some((min, max)) = surface.bounds
-                    && bounds_outside_frustum(min, max, &m)
-                {
-                    return None;
-                }
-                let distance = surface_distance_sq(&camera.view, surface.origin, surface.bounds);
-                Some((distance, m, surface))
-            })
-            .collect();
-        sections.sort_by(|a, b| a.0.total_cmp(&b.0));
-
-        let max_layer = layers.len() - 1;
-        for (_, m, surface) in sections {
-            let cam_local = cam_world.map(|cw| {
-                [
-                    cw[0] - surface.origin[0],
-                    cw[1] - surface.origin[1],
-                    cw[2] - surface.origin[2],
-                ]
-            });
-            for quad in surface.quads {
-                if !surface.cutout
-                    && let Some(local) = cam_local
-                    && axial_face_culled(quad.cull_face, local, quad.corners[0].position)
-                {
-                    continue;
-                }
-                let sky = 0.08 + (level - 0.08) * (f32::from(quad.sky) / 15.0);
-                let base = (sky * ambient).max(f32::from(quad.block) / 15.0) * exposure;
-                let corners = quad.corners.map(|v| {
-                    let [px, py, pz] = v.position.map(f64::from);
-                    Vertex {
-                        clip: m.map(|[r0, r1, r2, r3]| r0 * px + r1 * py + r2 * pz + r3),
-                        uv_light: [v.uv[0], v.uv[1], v.shade * base],
-                    }
-                });
-                // The decode permits every u16. A sampler2DArray clamps the
-                // layer index even when its UV addressing mode is repeat.
-                let layer = usize::from(quad.layer).min(max_layer) as u16;
-                emit_quad_triangles(
-                    corners,
-                    camera.width,
-                    camera.height,
-                    TriangleShade::Textured {
-                        layer,
-                        cutout: surface.cutout,
-                    },
-                    &mut scratch.tris,
-                    &mut pixel_bounds,
-                );
-            }
-        }
+    let strip_pixels = STRIP_ROWS * work.width;
+    for strip in 0..work.strip_count {
+        let row_start = strip * STRIP_ROWS;
+        let row_end = (row_start + STRIP_ROWS).min(work.height);
+        let dst = &mut output
+            [strip * strip_pixels..strip * strip_pixels + (row_end - row_start) * work.width];
+        scanline::rasterize_strip_linear(
+            dst,
+            row_start..row_end,
+            &work.bins[strip],
+            &work.far_bins[strip],
+            &work.tris,
+            &work.far_tris,
+            &ctx,
+        );
     }
-
-    if !far_surfaces.is_empty() {
-        let mut far_ordered: Vec<_> = far_surfaces
-            .iter()
-            .filter_map(|surface| {
-                let m = section_matrix(&vp, surface.origin);
-                if let Some((min, max)) = surface.bounds
-                    && bounds_outside_frustum(min, max, &m)
-                {
-                    return None;
-                }
-                let distance = surface_distance_sq(&camera.view, surface.origin, surface.bounds);
-                Some((distance, m, surface))
-            })
-            .collect();
-        far_ordered.sort_by(|a, b| a.0.total_cmp(&b.0));
-
-        for (_, m, surface) in far_ordered {
-            let cam_local = cam_world.map(|cw| {
-                [
-                    cw[0] - surface.origin[0],
-                    cw[1] - surface.origin[1],
-                    cw[2] - surface.origin[2],
-                ]
-            });
-            for quad in surface.quads {
-                if let Some(local) = cam_local
-                    && axial_face_culled(quad.cull_face, local, quad.corners[0])
-                {
-                    continue;
-                }
-                let linear_rgb = quad
-                    .atlas_layer
-                    .and_then(|idx| layers.get(usize::from(idx)))
-                    .map(|layer| {
-                        let [r, g, b, _] = layer.as_chunks::<4>().0[340];
-                        [linear[r as usize], linear[g as usize], linear[b as usize]]
-                    })
-                    .unwrap_or(quad.fallback_linear_rgb);
-                let base = (level * ambient).max(f32::from(quad.block_light) / 15.0) * exposure;
-                let shaded_rgb = aces_tone_map(linear_rgb, quad.shade * base);
-                let corners = quad.corners.map(|pos| {
-                    let [px, py, pz] = pos.map(f64::from);
-                    Vertex {
-                        clip: m.map(|[r0, r1, r2, r3]| r0 * px + r1 * py + r2 * pz + r3),
-                        uv_light: [0.0; 3],
-                    }
-                });
-                emit_quad_triangles(
-                    corners,
-                    camera.width,
-                    camera.height,
-                    TriangleShade::Flat { rgb: shaded_rgb },
-                    &mut scratch.tris,
-                    &mut pixel_bounds,
-                );
-            }
-        }
-    }
-
-    if scratch.tris.is_empty() {
-        out_bytes.fill(0);
-        return None;
-    }
-
-    let width = camera.width;
-    let height = camera.height;
-    let strip_count = height.div_ceil(STRIP_ROWS);
-    let strip_pixels = STRIP_ROWS.min(height) * width;
-    let threads = max_threads.clamp(1, MAX_POOL_THREADS).min(strip_count);
-    let fog = fog_from_camera(camera);
-
-    if scratch.bins.len() < strip_count {
-        scratch.bins.resize_with(strip_count, Vec::new);
-    }
-    for bin in &mut scratch.bins[..strip_count] {
-        bin.clear();
-    }
-    for (idx, tri) in scratch.tris.iter().enumerate() {
-        let first = tri.start as usize / STRIP_ROWS;
-        let last = (tri.end as usize - 1) / STRIP_ROWS;
-        for bin in &mut scratch.bins[first..=last] {
-            bin.push(idx as u32);
-        }
-    }
-
-    let strip_bytes = STRIP_ROWS * width * PIXEL_BYTES;
-    if threads == 1 {
-        if scratch.caller_buf.len() < strip_pixels {
-            scratch.caller_buf.resize(strip_pixels, [0.0; 4]);
-        }
-        let ctx = RasterContext {
-            width,
-            layers,
-            linear,
-            log2_table: log2_lut(),
-            fog,
-        };
-        for (strip, out_chunk) in out_bytes
-            .chunks_mut(strip_bytes)
-            .enumerate()
-            .take(strip_count)
-        {
-            let row_start = strip * STRIP_ROWS;
-            let row_end = (row_start + STRIP_ROWS).min(height);
-            rasterize_strip(
-                &mut scratch.caller_buf,
-                out_chunk,
-                row_start..row_end,
-                &scratch.bins[strip],
-                &scratch.tris,
-                &ctx,
-            );
-        }
-        return pixel_bounds.to_ndc(width, height);
-    }
-
-    if scratch.strip_outputs.len() < strip_count {
-        scratch
-            .strip_outputs
-            .resize_with(strip_count, || Mutex::new(Vec::new()));
-    }
-    let job = StripJob {
-        width,
-        height,
-        strip_rows: STRIP_ROWS,
-        strip_count,
-        fog,
-        layers: Arc::clone(layers_arc),
-        tris: std::mem::take(&mut scratch.tris),
-        bins: std::mem::take(&mut scratch.bins),
-        strip_outputs: std::mem::take(&mut scratch.strip_outputs),
-        next_strip: AtomicUsize::new(0),
-    };
-    let finished = run_parallel_strips(threads, job, &mut scratch.caller_buf);
-    scratch.tris = finished.tris;
-    scratch.bins = finished.bins;
-    scratch.strip_outputs = finished.strip_outputs;
-
-    for (strip, out_chunk) in out_bytes
-        .chunks_mut(strip_bytes)
-        .enumerate()
-        .take(strip_count)
-    {
-        if scratch.bins[strip].is_empty() {
-            out_chunk.fill(0);
-        } else {
-            let src = scratch.strip_outputs[strip]
-                .get_mut()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
-            out_chunk.copy_from_slice(&src[..out_chunk.len()]);
-        }
-    }
-    pixel_bounds.to_ndc(width, height)
 }
 
 #[cfg(test)]

@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use domain::{ChunkPos, CompanionId, Dimension};
+use domain::{ChunkPos, CompanionId, Dimension, WorldGenSettings};
 use storage::{HostileMobs, PassiveMobs};
 
 use crate::contracts::{
@@ -68,6 +68,10 @@ pub fn arm_stop_on_unix_signal(stop: Arc<AtomicBool>) {
 #[cfg(not(unix))]
 pub fn arm_stop_on_unix_signal(_stop: Arc<AtomicBool>) {}
 
+mod world_creation;
+pub use world_creation::WorldCreationOptions;
+use world_creation::random_world_seed;
+
 pub struct ServeOptions {
     pub world: PathBuf,
     pub listen: SocketAddr,
@@ -78,12 +82,14 @@ pub struct ServeOptions {
     /// When true, the first TCP accept attaches as the trusted observer via
     /// [`TrustedObserverHost`] instead of entering the player login path.
     pub attach_trusted_observer_on_accept: bool,
+    pub world_creation: WorldCreationOptions,
 }
 
 #[derive(Debug)]
 pub enum ServeError {
     Config(crate::runtime::ConfigError),
     Disk(ServerError),
+    WorldCreationMismatch { field: &'static str },
     Authority(ServerError),
     Companions(crate::runtime::companion::CompanionStartError),
     Bind(io::Error),
@@ -96,6 +102,9 @@ impl fmt::Display for ServeError {
         match self {
             Self::Config(error) => write!(f, "config: {error}"),
             Self::Disk(error) => write!(f, "disk: {error:?}"),
+            Self::WorldCreationMismatch { field } => {
+                write!(f, "world creation option {field} differs from stored world")
+            }
             Self::Authority(error) => write!(f, "authority: {error:?}"),
             Self::Companions(error) => write!(f, "companions: {error}"),
             Self::Bind(error) => write!(f, "bind: {error}"),
@@ -238,10 +247,14 @@ struct LiveChunks {
 }
 
 impl LiveChunks {
-    fn new(seed: i64, fluid_enabled: bool) -> Result<Self, ServerError> {
+    fn new(
+        generation: WorldGenSettings,
+        spawn_anchor: ChunkPos,
+        fluid_enabled: bool,
+    ) -> Result<Self, ServerError> {
         Ok(Self {
             acquisition: SourceAcquisition::new(),
-            generations: GenerationPool::try_new(seed, fluid_enabled, 2)?,
+            generations: GenerationPool::try_new(generation, spawn_anchor, fluid_enabled, 2)?,
             encoding: SourceSnapshotEncoding::try_new(2)?,
             retirement: BackgroundChunkRetirement::try_new()?,
         })

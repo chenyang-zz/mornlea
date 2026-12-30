@@ -1,32 +1,36 @@
 use domain::{
-    BlockChanges, BlockChangesParts, BlockPos, ChatBody, ChatEvent, ChatEventParts, ChestState,
-    ChestStateParts, ChunkPos, ChunkSnapshot, ChunkSnapshotParts, CombatHit, CombatTarget,
-    CommandRejection, CommandText, CompanionDespawn, CompanionId, CompanionName, CompanionSpawn,
-    CompanionSpawnParts, CompanionSpeaker, CompanionState, CompanionStateParts, CompanionStates,
-    CompanionStatesParts, ContainerClosed, ContainerKind, ContainerRef, CraftingSize,
-    CraftingState, CraftingStateParts, Dimension, DisplayName, DropId, Event, EventRecipient,
-    FiniteVec3, ForgetChunks, ForgetChunksParts, FurnaceState, FurnaceStateParts, HostileDespawn,
-    HostileDespawnParts, HostileId, HostileKind, HostileSpawn, HostileSpawnParts,
-    HostileSpawnRecord, HostileSpawnRecordParts, HostileState, HostileStateParts,
-    HostileStateRecord, HostileStateRecordParts, HotbarSlot, InventoryState, InventoryStateParts,
-    ItemDrop, ItemDropParts, ItemDropRemoves, ItemDropRemovesParts, ItemDropUpserts,
-    ItemDropUpsertsParts, ItemStack, LocomotionState, LookAngles, MiningState, MiningStateParts,
-    MotionState, MotionStateParts, PalettedSection, PassiveDespawn, PassiveDespawnParts,
-    PassiveDespawnReason, PassiveDespawnRecord, PassiveId, PassiveKind, PassiveSpawn,
-    PassiveSpawnParts, PassiveSpawnRecord, PassiveSpawnRecordParts, PassiveState,
-    PassiveStateParts, PassiveStateRecord, PassiveStateRecordParts, PlacementSuccess, PlayerId,
-    PlayerState, PlayerStateParts, ProjectileDespawn, ProjectileDespawnParts, ProjectileId,
-    ProjectileKind, ProjectileSpawn, ProjectileSpawnParts, ProjectileSpawnRecord,
-    ProjectileSpawnRecordParts, ProjectileState, ProjectileStateParts, ProjectileStateRecord,
-    ProjectileStateRecordParts, RejectReason, RemotePlayerDespawn, RemotePlayerSpawn,
-    RemotePlayerSpawnParts, RemotePlayerState, RemotePlayerStateParts, RemotePlayerStates,
-    RemotePlayerStatesParts, RoutedEvent, Season, SurvivalState, SurvivalStateParts, Weather,
-    WorldState, WorldStateParts,
+    BiomeId, BlockChanges, BlockChangesParts, BlockPos, ChatBody, ChatEvent, ChatEventParts,
+    ChestState, ChestStateParts, ChunkPos, ChunkSnapshot, ChunkSnapshotParts, CombatHit,
+    CombatTarget, CommandRejection, CommandText, CompanionDespawn, CompanionId, CompanionName,
+    CompanionSpawn, CompanionSpawnParts, CompanionSpeaker, CompanionState, CompanionStateParts,
+    CompanionStates, CompanionStatesParts, ContainerClosed, ContainerKind, ContainerRef,
+    CraftingSize, CraftingState, CraftingStateParts, Dimension, DisplayName, DropId, Event,
+    EventRecipient, FallingBlockDespawn, FallingBlockDespawnParts, FallingBlockId,
+    FallingBlockSpawn, FallingBlockSpawnParts, FallingBlockSpawnRecord,
+    FallingBlockSpawnRecordParts, FallingBlockState, FallingBlockStateParts,
+    FallingBlockStateRecord, FallingBlockStateRecordParts, FiniteVec3, ForgetChunks,
+    ForgetChunksParts, FurnaceState, FurnaceStateParts, HostileDespawn, HostileDespawnParts,
+    HostileId, HostileKind, HostileSpawn, HostileSpawnParts, HostileSpawnRecord,
+    HostileSpawnRecordParts, HostileState, HostileStateParts, HostileStateRecord,
+    HostileStateRecordParts, HotbarSlot, InventoryState, InventoryStateParts, ItemDrop,
+    ItemDropParts, ItemDropRemoves, ItemDropRemovesParts, ItemDropUpserts, ItemDropUpsertsParts,
+    ItemStack, LocomotionState, LookAngles, MiningState, MiningStateParts, MotionState,
+    MotionStateParts, PalettedSection, PassiveDespawn, PassiveDespawnParts, PassiveDespawnReason,
+    PassiveDespawnRecord, PassiveId, PassiveKind, PassiveSpawn, PassiveSpawnParts,
+    PassiveSpawnRecord, PassiveSpawnRecordParts, PassiveState, PassiveStateParts,
+    PassiveStateRecord, PassiveStateRecordParts, PlacementSuccess, PlayerId, PlayerState,
+    PlayerStateParts, ProjectileDespawn, ProjectileDespawnParts, ProjectileId, ProjectileKind,
+    ProjectileSpawn, ProjectileSpawnParts, ProjectileSpawnRecord, ProjectileSpawnRecordParts,
+    ProjectileState, ProjectileStateParts, ProjectileStateRecord, ProjectileStateRecordParts,
+    RejectReason, RemotePlayerDespawn, RemotePlayerSpawn, RemotePlayerSpawnParts,
+    RemotePlayerState, RemotePlayerStateParts, RemotePlayerStates, RemotePlayerStatesParts,
+    RoutedEvent, Season, SurvivalState, SurvivalStateParts, Weather, WorldState, WorldStateParts,
+    uniform_biome_column,
 };
 
 const CHUNK_SECTIONS: usize = 24;
 
-const EXPECTED_VARIANT_NAMES: [&str; 30] = [
+const EXPECTED_VARIANT_NAMES: [&str; 33] = [
     "ChunkSnapshot",
     "BlockChanges",
     "ForgetChunks",
@@ -57,6 +61,9 @@ const EXPECTED_VARIANT_NAMES: [&str; 30] = [
     "ProjectileSpawn",
     "ProjectileState",
     "ProjectileDespawn",
+    "FallingBlockSpawn",
+    "FallingBlockState",
+    "FallingBlockDespawn",
 ];
 
 fn player_id() -> PlayerId {
@@ -103,6 +110,7 @@ fn chunk_snapshot() -> ChunkSnapshot {
         chunk: ChunkPos::new(0, 0),
         revision: 1,
         sections: air_column(),
+        biomes: uniform_biome_column(BiomeId::PLAINS),
     })
     .expect("a nonzero revision with a full column is admitted")
 }
@@ -458,6 +466,45 @@ fn projectile_despawn() -> ProjectileDespawn {
     .expect("one checked identity is a legal batch")
 }
 
+fn falling_block_spawn() -> FallingBlockSpawn {
+    FallingBlockSpawn::try_new(FallingBlockSpawnParts {
+        server_tick: 9,
+        spawns: vec![
+            FallingBlockSpawnRecord::try_new(FallingBlockSpawnRecordParts {
+                id: FallingBlockId::try_new(1).expect("the identity is nonzero"),
+                block_state: domain::blocks::SAND,
+                dimension: Dimension::OVERWORLD,
+                position: FiniteVec3::try_new([6.5, 66.0, 5.5]).expect("the pose is finite"),
+                velocity: FiniteVec3::try_new([0.0, -0.04, 0.0]).expect("the velocity is finite"),
+            })
+            .expect("sand is a registered block state"),
+        ]
+        .into_boxed_slice(),
+    })
+    .expect("one checked record is a legal batch")
+}
+
+fn falling_block_state() -> FallingBlockState {
+    FallingBlockState::try_new(FallingBlockStateParts {
+        server_tick: 9,
+        states: vec![FallingBlockStateRecord::new(FallingBlockStateRecordParts {
+            id: FallingBlockId::try_new(1).expect("the identity is nonzero"),
+            position: FiniteVec3::try_new([6.5, 65.5, 5.5]).expect("the pose is finite"),
+            velocity: FiniteVec3::try_new([0.0, -0.08, 0.0]).expect("the velocity is finite"),
+        })]
+        .into_boxed_slice(),
+    })
+    .expect("one checked record is a legal batch")
+}
+
+fn falling_block_despawn() -> FallingBlockDespawn {
+    FallingBlockDespawn::try_new(FallingBlockDespawnParts {
+        server_tick: 9,
+        ids: vec![FallingBlockId::try_new(1).expect("the identity is nonzero")].into_boxed_slice(),
+    })
+    .expect("one checked identity is a legal batch")
+}
+
 fn all_variants() -> Vec<Event> {
     vec![
         Event::ChunkSnapshot(chunk_snapshot()),
@@ -490,6 +537,9 @@ fn all_variants() -> Vec<Event> {
         Event::ProjectileSpawn(projectile_spawn()),
         Event::ProjectileState(projectile_state()),
         Event::ProjectileDespawn(projectile_despawn()),
+        Event::FallingBlockSpawn(falling_block_spawn()),
+        Event::FallingBlockState(falling_block_state()),
+        Event::FallingBlockDespawn(falling_block_despawn()),
     ]
 }
 
@@ -525,6 +575,9 @@ fn variant_name(event: &Event) -> &'static str {
         Event::ProjectileSpawn(_) => "ProjectileSpawn",
         Event::ProjectileState(_) => "ProjectileState",
         Event::ProjectileDespawn(_) => "ProjectileDespawn",
+        Event::FallingBlockSpawn(_) => "FallingBlockSpawn",
+        Event::FallingBlockState(_) => "FallingBlockState",
+        Event::FallingBlockDespawn(_) => "FallingBlockDespawn",
     }
 }
 
@@ -550,12 +603,12 @@ fn domain_public_api_has_no_digest_observation_exports() {
 }
 
 #[test]
-fn event_surface_constructs_exactly_30_semantic_variants() {
+fn event_surface_constructs_exactly_33_semantic_variants() {
     let events = all_variants();
     assert_eq!(
         events.len(),
         EXPECTED_VARIANT_NAMES.len(),
-        "the surface is exactly the thirty declared variants"
+        "the surface is exactly the thirty-three declared variants"
     );
     let names: Vec<&'static str> = events.iter().map(variant_name).collect();
     assert_eq!(
@@ -563,7 +616,7 @@ fn event_surface_constructs_exactly_30_semantic_variants() {
         "every variant constructs and names itself in the declared order"
     );
     let unique: std::collections::BTreeSet<&'static str> = names.iter().copied().collect();
-    assert_eq!(unique.len(), 30, "every variant name is unique");
+    assert_eq!(unique.len(), 33, "every variant name is unique");
 }
 
 #[test]

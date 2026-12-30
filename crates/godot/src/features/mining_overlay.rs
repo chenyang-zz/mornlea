@@ -203,7 +203,7 @@ impl MornleaMiningOverlay {
         let Some(mesh) = self.mesh.as_ref() else {
             return Err("the mining overlay mesh node is missing");
         };
-        let Some(material) = mesh
+        let Some(mut material) = mesh
             .get_material_override()
             .and_then(|m| m.try_cast::<ShaderMaterial>().ok())
         else {
@@ -215,6 +215,7 @@ impl MornleaMiningOverlay {
         {
             return Err("the mining overlay atlas is unavailable");
         }
+        crate::terrain_resources::register_external_depth_material(&mut material);
         self.material = Some(material);
         Ok(())
     }

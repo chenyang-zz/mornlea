@@ -1,0 +1,298 @@
+use super::super::{WorldgenParams, ore_hash, ore_hash_i64};
+
+pub(super) const DEEP_LAVA_MAX_Y: i32 = -55;
+pub(super) const LOCAL_AQUIFER_MAX_Y: i32 = 36;
+const AQUIFER_MIN_COVER: i32 = 8;
+
+const AQUIFER_POS_SALT: u64 = 0x4151_5549_4645_5250;
+const AQUIFER_STATUS_SALT: u64 = 0x4151_5549_4645_5253;
+const SPRING_SALT: u64 = 0x5350_5249_4E47_574C;
+
+pub(super) const WATER_SPRING_MIN_Y: i32 = -28;
+pub(super) const WATER_SPRING_MAX_Y: i32 = 52;
+pub(super) const LAVA_SPRING_MIN_Y: i32 = -54;
+pub(super) const LAVA_SPRING_MAX_Y: i32 = -16;
+pub(super) const SPRING_MIN_COVER: i32 = 6;
+const WATER_SPRING_ODDS: u64 = 96;
+const LAVA_SPRING_ODDS: u64 = 192;
+
+const AQUIFER_CELL_Y: i32 = 12;
+const LOCAL_AQUIFER_MIN_Y: i32 = DEEP_LAVA_MAX_Y + 1;
+const GY_MIN: i32 = (LOCAL_AQUIFER_MIN_Y + 1).div_euclid(AQUIFER_CELL_Y) - 1;
+const GY_MAX: i32 = (LOCAL_AQUIFER_MAX_Y + 1).div_euclid(AQUIFER_CELL_Y) + 1;
+const GY_COUNT: usize = (GY_MAX - GY_MIN + 1) as usize;
+const GXZ_COUNT: usize = 3;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum AquiferFluid {
+    Dry,
+    Water { level: i32 },
+    Lava { level: i32 },
+}
+
+impl AquiferFluid {
+    #[inline]
+    fn fill_at(self, y: i32) -> CarvedFill {
+        match self {
+            Self::Dry => CarvedFill::Air,
+            Self::Water { level } if y < level => CarvedFill::Water,
+            Self::Lava { level } if y < level => CarvedFill::Lava,
+            Self::Water { .. } | Self::Lava { .. } => CarvedFill::Air,
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum CarvedFill {
+    Air,
+    Water,
+    Lava,
+    Barrier,
+}
+
+#[derive(Clone, Copy)]
+struct VoronoiCell {
+    px: i64,
+    py: i32,
+    pz: i64,
+    status: AquiferFluid,
+}
+
+impl Default for VoronoiCell {
+    fn default() -> Self {
+        Self {
+            px: 0,
+            py: 0,
+            pz: 0,
+            status: AquiferFluid::Dry,
+        }
+    }
+}
+
+#[inline]
+fn cell_data(seed: i64, cx: i64, cy: i32, cz: i64) -> VoronoiCell {
+    let h_pos = ore_hash_i64(seed, cx, i64::from(cy), cz, AQUIFER_POS_SALT);
+    let px = (cx << 4) + (h_pos % 10) as i64;
+    let py = cy.wrapping_mul(12).wrapping_add(((h_pos >> 16) % 9) as i32);
+    let pz = (cz << 4) + ((h_pos >> 32) % 10) as i64;
+
+    let h_status = ore_hash_i64(seed, cx, i64::from(cy), cz, AQUIFER_STATUS_SALT);
+    let roll = (h_status % 100) as u32;
+    let offset = ((h_status >> 8) % 6) as i32;
+    let status = if py <= -18 && roll < 11 {
+        AquiferFluid::Lava {
+            level: (py + 2 + offset).clamp(-53, -20),
+        }
+    } else if (-46..=34).contains(&py) && (11..33).contains(&roll) {
+        AquiferFluid::Water {
+            level: (py + 2 + offset).clamp(-44, 32),
+        }
+    } else {
+        AquiferFluid::Dry
+    };
+
+    VoronoiCell { px, py, pz, status }
+}
+
+#[inline]
+fn resolve_closest_pair(
+    params: &WorldgenParams,
+    [x, y, z]: [i32; 3],
+    first: (i32, AquiferFluid),
+    second: (i32, AquiferFluid),
+) -> CarvedFill {
+    let (d1, s1) = first;
+    let (d2, s2) = second;
+    let f1 = s1.fill_at(y);
+    let f2 = s2.fill_at(y);
+    if f1 == CarvedFill::Air && f2 == CarvedFill::Air {
+        return CarvedFill::Air;
+    }
+    if f1 == CarvedFill::Water && y <= -53 {
+        return CarvedFill::Barrier;
+    }
+    if s1 != s2 {
+        let diff = d2 - d1;
+        if (f1 == CarvedFill::Water && f2 == CarvedFill::Lava)
+            || (f1 == CarvedFill::Lava && f2 == CarvedFill::Water)
+        {
+            if diff <= 72 {
+                return CarvedFill::Barrier;
+            }
+        } else if (f1 != f2 || f1 != CarvedFill::Air) && diff <= 64 {
+            let b = params.noise3_at(
+                f64::from(x) / 24.0 + 17.5,
+                f64::from(y) / 24.0 + 43.5,
+                f64::from(z) / 24.0 + 89.5,
+            );
+            let threshold = 44 + (b * 14.0) as i32;
+            if diff <= threshold {
+                return CarvedFill::Barrier;
+            }
+        }
+    }
+    f1
+}
+
+#[inline]
+fn eval_aquifer_neighborhood(
+    params: &WorldgenParams,
+    [x, y, z]: [i32; 3],
+    column_height: i32,
+    cell_at: impl Fn(i64, i32, i64) -> VoronoiCell,
+) -> CarvedFill {
+    if y <= DEEP_LAVA_MAX_Y {
+        return CarvedFill::Lava;
+    }
+    if y > LOCAL_AQUIFER_MAX_Y || y > column_height - AQUIFER_MIN_COVER {
+        return CarvedFill::Air;
+    }
+
+    let gx = (i64::from(x) - 5) >> 4;
+    let gy = y.wrapping_add(1).div_euclid(AQUIFER_CELL_Y);
+    let gz = (i64::from(z) - 5) >> 4;
+
+    let mut d1 = i32::MAX;
+    let mut d2 = i32::MAX;
+    let mut s1 = AquiferFluid::Dry;
+    let mut s2 = AquiferFluid::Dry;
+
+    for dx in 0..=1i64 {
+        for dy in -1..=1i32 {
+            for dz in 0..=1i64 {
+                let cell = cell_at(gx + dx, gy + dy, gz + dz);
+                let ox = cell.px - i64::from(x);
+                let oy = i64::from(cell.py) - i64::from(y);
+                let oz = cell.pz - i64::from(z);
+                let dist_sq = (ox * ox + oy * oy + oz * oz) as i32;
+                if dist_sq < d1 {
+                    d2 = d1;
+                    s2 = s1;
+                    d1 = dist_sq;
+                    s1 = cell.status;
+                } else if dist_sq < d2 {
+                    d2 = dist_sq;
+                    s2 = cell.status;
+                }
+            }
+        }
+    }
+
+    resolve_closest_pair(params, [x, y, z], (d1, s1), (d2, s2))
+}
+
+pub(in crate::worldgen) fn aquifer_fill(
+    params: &WorldgenParams,
+    x: i32,
+    y: i32,
+    z: i32,
+    column_height: i32,
+) -> CarvedFill {
+    eval_aquifer_neighborhood(params, [x, y, z], column_height, |cx, cy, cz| {
+        cell_data(params.seed, cx, cy, cz)
+    })
+}
+
+pub(in crate::worldgen) struct AquiferChunkCache {
+    gx_min: i64,
+    gz_min: i64,
+    cells: [VoronoiCell; GXZ_COUNT * GY_COUNT * GXZ_COUNT],
+}
+
+impl AquiferChunkCache {
+    pub(in crate::worldgen) fn new(seed: i64, chunk_x: i32, chunk_z: i32) -> Self {
+        let gx_min = i64::from(chunk_x) - 1;
+        let gz_min = i64::from(chunk_z) - 1;
+        let mut cells = [VoronoiCell::default(); GXZ_COUNT * GY_COUNT * GXZ_COUNT];
+        for ix in 0..GXZ_COUNT {
+            for iy in 0..GY_COUNT {
+                for iz in 0..GXZ_COUNT {
+                    cells[Self::idx(ix, iy, iz)] = cell_data(
+                        seed,
+                        gx_min + ix as i64,
+                        GY_MIN + iy as i32,
+                        gz_min + iz as i64,
+                    );
+                }
+            }
+        }
+        Self {
+            gx_min,
+            gz_min,
+            cells,
+        }
+    }
+
+    #[inline]
+    fn idx(ix: usize, iy: usize, iz: usize) -> usize {
+        (ix * GY_COUNT + iy) * GXZ_COUNT + iz
+    }
+
+    #[inline]
+    pub(in crate::worldgen) fn fill_at(
+        &self,
+        params: &WorldgenParams,
+        x: i32,
+        y: i32,
+        z: i32,
+        column_height: i32,
+    ) -> CarvedFill {
+        eval_aquifer_neighborhood(params, [x, y, z], column_height, |cx, cy, cz| {
+            self.cells[Self::idx(
+                (cx - self.gx_min) as usize,
+                (cy - GY_MIN) as usize,
+                (cz - self.gz_min) as usize,
+            )]
+        })
+    }
+}
+
+#[inline]
+pub(super) fn spring_candidate(
+    seed: i64,
+    x: i32,
+    y: i32,
+    z: i32,
+    water: u16,
+    lava: u16,
+    air: u16,
+) -> Option<u16> {
+    const { assert!(LAVA_SPRING_ODDS == WATER_SPRING_ODDS * 2) };
+    let can_water = water != air && (WATER_SPRING_MIN_Y..=WATER_SPRING_MAX_Y).contains(&y);
+    let can_lava = lava != air && (LAVA_SPRING_MIN_Y..=LAVA_SPRING_MAX_Y).contains(&y);
+    if !can_water && !can_lava {
+        return None;
+    }
+    match ore_hash(seed, x, y, z, SPRING_SALT) % LAVA_SPRING_ODDS {
+        0 | WATER_SPRING_ODDS if can_water => Some(water),
+        1 if can_lava => Some(lava),
+        _ => None,
+    }
+}
+
+#[inline]
+pub(super) fn spring_cavity_matches(
+    above: u16,
+    below: u16,
+    horiz: [u16; 4],
+    air: u16,
+    water: u16,
+    lava: u16,
+) -> bool {
+    let is_solid = |b: u16| b != air && b != water && b != lava;
+    if !is_solid(above) || !is_solid(below) {
+        return false;
+    }
+    let mut solid_count = 0u8;
+    let mut air_count = 0u8;
+    for b in horiz {
+        if b == air {
+            air_count += 1;
+        } else if is_solid(b) {
+            solid_count += 1;
+        } else {
+            return false;
+        }
+    }
+    solid_count == 3 && air_count == 1
+}

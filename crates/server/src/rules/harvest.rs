@@ -56,3 +56,50 @@ pub fn leaf_sapling(seed: i64, dimension: u32, pos: BlockPos) -> bool {
 pub fn gravel_flint(seed: i64, tick: u64, dimension: u32, pos: BlockPos) -> bool {
     crop_hash(seed, 0x4752_4156_454c_464c, tick, dimension, pos).is_multiple_of(10)
 }
+
+/// Completion-tick raw copper drop count (`2..=5`, matching Horizon/vanilla).
+pub fn copper_ore(seed: i64, tick: u64, dimension: u32, pos: BlockPos) -> u8 {
+    (crop_hash(seed, 0x434f_5050_4552_4f52, tick, dimension, pos) % 4) as u8 + 2
+}
+
+/// Completion-tick redstone dust drop count (`4..=5`, matching Horizon/vanilla).
+pub fn redstone_ore(seed: i64, tick: u64, dimension: u32, pos: BlockPos) -> u8 {
+    (crop_hash(seed, 0x5245_4453_544f_4e45, tick, dimension, pos) % 2) as u8 + 4
+}
+
+/// Completion-tick lapis lazuli drop count (`4..=9`, matching Horizon/vanilla).
+pub fn lapis_ore(seed: i64, tick: u64, dimension: u32, pos: BlockPos) -> u8 {
+    (crop_hash(seed, 0x4c41_5049_534c_415a, tick, dimension, pos) % 6) as u8 + 4
+}
+
+/// Completion-tick melon slice drop count (`3..=7`, matching Horizon/vanilla).
+pub fn melon_slices(seed: i64, tick: u64, dimension: u32, pos: BlockPos) -> u8 {
+    (crop_hash(seed, 0x4d45_4c4f_4e53_4c49, tick, dimension, pos) % 5) as u8 + 3
+}
+
+/// Completion-tick glowstone dust drop count (`2..=4`, matching Horizon/vanilla).
+pub fn glowstone_dust(seed: i64, tick: u64, dimension: u32, pos: BlockPos) -> u8 {
+    (crop_hash(seed, 0x474c_4f57_5354_4f4e, tick, dimension, pos) % 3) as u8 + 2
+}
+
+/// Deterministic composter layer roll; level 0 always adds a layer per vanilla/Horizon.
+pub fn composter_fill(
+    seed: i64,
+    tick: u64,
+    dimension: u32,
+    pos: BlockPos,
+    level: u8,
+    chance_percent: u8,
+) -> bool {
+    if level == 0 {
+        return true;
+    }
+    let hash = crop_hash(
+        seed,
+        0x434f_4d50_4f53_5445 ^ u64::from(level),
+        tick,
+        dimension,
+        pos,
+    );
+    (hash % 100) < u64::from(chance_percent)
+}

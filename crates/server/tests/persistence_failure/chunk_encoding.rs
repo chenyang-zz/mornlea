@@ -55,7 +55,7 @@ fn options() -> DiskOptions {
     DiskOptions {
         region_handle_cap: 1,
         create: Metadata {
-            seed: 42,
+            generation: domain::WorldGenSettings::with_defaults(42),
             spawn_dimension: 0,
             spawn_anchor: MetadataChunkPos { x: 0, z: 0 },
             world_time_ticks: 0,
@@ -104,6 +104,7 @@ fn chunk() -> Chunk {
             };
             24
         ],
+        biomes: storage::uniform_biome_sections(0),
         drops: vec![Default::default(); 32],
         furnaces: vec![Default::default(); 32],
         chests: vec![Default::default(); 16],
@@ -170,7 +171,13 @@ impl Fixture {
         let store = store(&root);
         Self {
             encoding: ChunkEncodingPool::try_new(1).unwrap(),
-            generation: GenerationPool::try_new(42, false, 1).unwrap(),
+            generation: GenerationPool::try_new(
+                domain::WorldGenSettings::with_defaults(42),
+                domain::ChunkPos::new(0, 0),
+                false,
+                1,
+            )
+            .unwrap(),
             store,
             root,
         }
@@ -282,7 +289,7 @@ fn actual_saved_revision_nine_load_capture_cpu_fifo_memory_and_disk_reopen() {
         (token.key(), token.generation(), token.revision()),
         (key(0), facts.generation, 9)
     );
-    assert_eq!(encoded.section_payload_bytes(), 48);
+    assert_eq!(encoded.section_payload_bytes(), 96);
     assert_eq!(actual_frame(&encoded).revision, 9);
     let frame = encoded.into_frame();
     let ptr = frame.as_bytes().as_ptr();

@@ -133,6 +133,7 @@ mod tests {
                     };
                     24
                 ],
+                biomes: storage::uniform_biome_sections(0),
                 drops: vec![Default::default(); 32],
                 furnaces: vec![Default::default(); 32],
                 chests: vec![Default::default(); 16],
@@ -243,10 +244,10 @@ mod tests {
                     .as_ref()
                     .unwrap()
                     .section_payload_bytes(),
-                48
+                96
             );
             let (old_body, charge) = old.network_snapshot().unwrap();
-            assert_eq!(charge, 48);
+            assert_eq!(charge, 96);
             assert!(old_body.sections().iter().all(|s| s.as_single() == Some(0)));
         }
     }
@@ -282,7 +283,7 @@ mod tests {
         for result in results {
             assert_eq!(
                 result.result().as_ref().unwrap().section_payload_bytes(),
-                48
+                96
             );
         }
     }

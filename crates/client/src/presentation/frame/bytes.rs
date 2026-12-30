@@ -56,7 +56,10 @@ pub(super) fn terrain_record_bytes(record: &TerrainRecord) -> usize {
 fn actor_identity_bytes(id: &ActorId) -> usize {
     1 + match id {
         ActorId::RemotePlayer(_) | ActorId::Companion(_) => 16,
-        ActorId::Hostile(_) | ActorId::Passive(_) | ActorId::Projectile(_) => 8,
+        ActorId::Hostile(_)
+        | ActorId::Passive(_)
+        | ActorId::Projectile(_)
+        | ActorId::FallingBlock(_) => 8,
         ActorId::Drop(_) => 4 + 8 + 1 + 4,
     }
 }
@@ -95,6 +98,7 @@ pub(super) fn actor_record_bytes(record: &ActorRecord) -> usize {
                         name.as_ref().map_or(0, |text| 1 + text.as_str().len())
                             + reset.map_or(0, |_| 1)
                     }
+                    ActorDetail::FallingBlock { .. } => 2,
                 }
             })
             .unwrap_or(0)
@@ -123,6 +127,8 @@ pub(super) fn player_view_record_bytes(record: &PlayerViewRecord) -> usize {
         }
         + 1
         + 4
+        + 1
+        + record.biome().map_or(0, |_| 1)
 }
 
 fn stack_bytes() -> usize {
@@ -155,7 +161,7 @@ pub(super) fn world_ui_record_bytes(record: &WorldUiRecord) -> usize {
     owned_bytes_of_header(record.header())
         + 1
         + match record.view() {
-            crate::presentation::WorldUiView::Environment(_) => 1 + 2 + 8 + 1 + 1 + 1 + 1,
+            crate::presentation::WorldUiView::Environment(_) => 1 + 1 + 2 + 8 + 1 + 1 + 1 + 1,
             crate::presentation::WorldUiView::Survival(_) => 1 + 1 + 2 + 1 + 1 + 1 + 1 + 1,
             crate::presentation::WorldUiView::Chat(event) => {
                 1 + 8 + 16 + event.player_name().as_str().len() + chat_body_bytes(event.body())

@@ -1,7 +1,11 @@
 use super::*;
-use domain::items::ITEM_WHITE_WOOL;
+use domain::items::{
+    ITEM_ACACIA_LOG, ITEM_ACACIA_PLANKS, ITEM_BIRCH_LOG, ITEM_BIRCH_PLANKS, ITEM_COBBLED_DEEPSLATE,
+    ITEM_GRAVEL, ITEM_JUNGLE_LOG, ITEM_JUNGLE_PLANKS, ITEM_MELON, ITEM_MELON_SLICE, ITEM_SAND,
+    ITEM_SPRUCE_LOG, ITEM_SPRUCE_PLANKS, ITEM_WHITE_CONCRETE_POWDER, ITEM_WHITE_WOOL,
+};
 
-const fn shaped(
+pub(super) const fn shaped(
     width: usize,
     height: usize,
     cells: [u16; CRAFTING_GRID_SLOTS],
@@ -23,7 +27,7 @@ const fn shaped(
     }
 }
 
-const fn single(input: u16, item: u16, count: u8) -> RecipePattern {
+pub(super) const fn single(input: u16, item: u16, count: u8) -> RecipePattern {
     shaped(1, 1, [input, 0, 0, 0, 0, 0, 0, 0, 0], item, count, 0, true)
 }
 
@@ -89,7 +93,7 @@ const fn shovel(head: u16, item: u16, durability: u16) -> RecipePattern {
 
 const _: u16 = ITEM_NONE;
 
-pub(super) const RECIPES: [RecipePattern; 37] = [
+const BASE_RECIPES: [RecipePattern; 47] = [
     shaped(
         2,
         2,
@@ -375,4 +379,59 @@ pub(super) const RECIPES: [RecipePattern; 37] = [
         238,
         true,
     ),
+    ring(ITEM_COBBLED_DEEPSLATE, ITEM_FURNACE),
+    pickaxe(ITEM_COBBLED_DEEPSLATE, ITEM_STONE_PICKAXE, 131),
+    hoe(ITEM_COBBLED_DEEPSLATE, ITEM_STONE_HOE, 131),
+    sword(ITEM_COBBLED_DEEPSLATE, ITEM_STONE_SWORD, 131),
+    shovel(ITEM_COBBLED_DEEPSLATE, ITEM_STONE_SHOVEL, 131),
+    single(ITEM_BIRCH_LOG, ITEM_BIRCH_PLANKS, 4),
+    single(ITEM_SPRUCE_LOG, ITEM_SPRUCE_PLANKS, 4),
+    single(ITEM_JUNGLE_LOG, ITEM_JUNGLE_PLANKS, 4),
+    single(ITEM_ACACIA_LOG, ITEM_ACACIA_PLANKS, 4),
+    shaped(
+        3,
+        3,
+        [ITEM_MELON_SLICE; CRAFTING_GRID_SLOTS],
+        ITEM_MELON,
+        1,
+        0,
+        true,
+    ),
 ];
+
+const TOTAL_RECIPES: usize = BASE_RECIPES.len()
+    + super::recipes_arch::ARCH_RECIPES.len()
+    + super::recipes_survival::SURVIVAL_RECIPE_COUNT;
+
+const fn merge_recipes() -> [RecipePattern; TOTAL_RECIPES] {
+    let mut out = [super::recipes_arch::empty_recipe(); TOTAL_RECIPES];
+    let mut i = 0;
+    while i < BASE_RECIPES.len() {
+        out[i] = BASE_RECIPES[i];
+        i += 1;
+    }
+    let arch_offset = BASE_RECIPES.len();
+    let mut j = 0;
+    while j < super::recipes_arch::ARCH_RECIPES.len() {
+        out[arch_offset + j] = super::recipes_arch::ARCH_RECIPES[j];
+        j += 1;
+    }
+    let survival_offset = arch_offset + super::recipes_arch::ARCH_RECIPES.len();
+    let mut k = 0;
+    while k < super::recipes_survival::SURVIVAL_RECIPES.len() {
+        out[survival_offset + k] = super::recipes_survival::SURVIVAL_RECIPES[k];
+        k += 1;
+    }
+    out
+}
+
+pub(super) const RECIPES: [RecipePattern; TOTAL_RECIPES] = merge_recipes();
+
+pub(super) const SHAPELESS_RECIPES: [ShapelessRecipe; 1] = [ShapelessRecipe {
+    ingredients: &[(ITEM_BONE_MEAL, 1), (ITEM_SAND, 4), (ITEM_GRAVEL, 4)],
+    output: ItemStack {
+        item: ITEM_WHITE_CONCRETE_POWDER,
+        count: 8,
+        durability: 0,
+    },
+}];

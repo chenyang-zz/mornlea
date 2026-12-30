@@ -19,13 +19,12 @@ use crate::features::frame_admitted;
 #[cfg(test)]
 pub(crate) use bookkeeping::{FarTerrainAction, PendingFarUpsert};
 pub(crate) use bookkeeping::{FarTileBookkeeping, FarTileKey, FarTileVersion, extract_far_actions};
-use decode::{DecodedFarMesh, decode_far_software_quads, decode_lod_quads_with_atlas};
+use decode::{DecodedFarMesh, FarQuad, LOD_TILE_COLUMNS, decode_lod_quads_with_atlas};
 
 pub(crate) const GPU_FAR_UPLOAD_BUDGET_PER_FRAME: usize = 2;
 
 const FAR_TERRAIN_SHADER: &str = include_str!("far.gdshader");
 
-#[cfg(test)]
 pub(crate) fn far_daylight_brightness(daylight: f32) -> f32 {
     let level = if daylight.is_finite() {
         daylight.clamp(0.08, 1.0)
@@ -46,6 +45,7 @@ pub(crate) struct FarTerrainRenderer {
     idle_nodes: Vec<Gd<MeshInstance3D>>,
     bookkeeping: FarTileBookkeeping,
     last_daylight: f32,
+    software_bridge: Option<Gd<MornleaClientBridge>>,
 }
 
 impl Default for FarTerrainRenderer {
@@ -57,6 +57,7 @@ impl Default for FarTerrainRenderer {
             idle_nodes: Vec::new(),
             bookkeeping: FarTileBookkeeping::default(),
             last_daylight: -1.0,
+            software_bridge: None,
         }
     }
 }
@@ -71,6 +72,10 @@ impl FarTerrainRenderer {
         parent.add_child(&root);
         self.root = Some(root);
         self.set_daylight(1.0);
+    }
+
+    pub(crate) fn set_software_bridge(&mut self, bridge: Option<Gd<MornleaClientBridge>>) {
+        self.software_bridge = bridge;
     }
 
     fn ensure_gpu_material(&mut self) -> &Gd<ShaderMaterial> {
@@ -111,24 +116,19 @@ impl FarTerrainRenderer {
         session: Option<(CoreTokenValue, SessionEpoch)>,
     ) {
         if !frame_admitted(frame) {
-            self.clear_tiles(bridge);
+            self.clear_tiles();
             return;
         }
-        let (software_mode, defer_cutouts) = match bridge {
-            Some(bridge) => {
-                let bound = bridge.bind();
-                (
-                    bound.uses_software_terrain_typed(),
-                    bound.has_pending_near_uploads_typed(),
-                )
-            }
-            None => (false, false),
-        };
+        let software_mode = self
+            .software_bridge
+            .as_ref()
+            .is_some_and(Gd::is_instance_valid);
+        let defer_cutouts = bridge.is_some_and(|b| b.bind().has_pending_near_uploads_typed());
         let evicted = self
             .bookkeeping
             .apply_actions(extract_far_actions(frame), defer_cutouts);
         for key in evicted {
-            self.remove_tile(key, bridge, software_mode);
+            self.remove_tile_node(key);
         }
         if let (Some(bridge), Some((token, epoch))) = (bridge, session)
             && epoch == frame.session_epoch()
@@ -163,37 +163,47 @@ impl FarTerrainRenderer {
             let PreparedGeometry::Far(quads) = geometry.as_ref() else {
                 continue;
             };
-            if software_mode {
-                let tile = decode_far_software_quads(item.key.tile, quads);
-                if tile.is_empty() {
+            if let Some(sw_bridge) = self.software_bridge.as_ref()
+                && sw_bridge.is_instance_valid()
+            {
+                let far_quads: Vec<FarQuad> = quads.iter().map(FarQuad::from).collect();
+                if far_quads.is_empty() {
                     if self.bookkeeping.mark_empty(item.key) {
-                        bridge.bind().remove_far_tile_typed(item.key.to_id());
+                        self.remove_tile_node(item.key);
                     }
                     continue;
                 }
-                bridge.bind().upsert_far_tile_typed(item.key.to_id(), tile);
+                let origin = [
+                    (item.key.tile.x() * LOD_TILE_COLUMNS) as f32,
+                    0.0,
+                    (item.key.tile.z() * LOD_TILE_COLUMNS) as f32,
+                ];
+                sw_bridge
+                    .bind()
+                    .upsert_far_tile_software(item.key, origin, &far_quads);
                 self.bookkeeping.mark_uploaded(item.key, item.version);
-            } else {
-                let decoded = bridge.bind().with_terrain_atlas_pixels(|atlas| {
-                    decode_lod_quads_with_atlas(item.key.tile, quads, atlas)
-                });
-                if decoded.is_empty() {
-                    if self.bookkeeping.mark_empty(item.key) {
-                        self.recycle_tile_node(item.key);
-                    }
-                    continue;
-                }
-                self.upload_tile_mesh(item.key, item.version, &decoded);
+                continue;
             }
+            let decoded = bridge.bind().with_terrain_atlas_pixels(|atlas| {
+                decode_lod_quads_with_atlas(item.key.tile, quads, atlas)
+            });
+            if decoded.is_empty() {
+                if self.bookkeeping.mark_empty(item.key) {
+                    self.remove_tile_node(item.key);
+                }
+                continue;
+            }
+            self.upload_tile_mesh(item.key, item.version, &decoded);
         }
     }
 
-    pub(crate) fn reset(&mut self, bridge: Option<&Gd<MornleaClientBridge>>) {
-        self.clear_tiles(bridge);
+    pub(crate) fn reset(&mut self) {
+        self.clear_tiles();
     }
 
-    pub(crate) fn deactivate(&mut self, bridge: Option<&Gd<MornleaClientBridge>>) {
-        self.clear_tiles(bridge);
+    pub(crate) fn deactivate(&mut self) {
+        self.clear_tiles();
+        self.software_bridge = None;
         self.material = None;
         if let Some(mut root) = self.root.take() {
             root.queue_free();
@@ -201,7 +211,12 @@ impl FarTerrainRenderer {
         self.last_daylight = -1.0;
     }
 
-    fn clear_tiles(&mut self, bridge: Option<&Gd<MornleaClientBridge>>) {
+    fn clear_tiles(&mut self) {
+        if let Some(sw_bridge) = self.software_bridge.as_ref()
+            && sw_bridge.is_instance_valid()
+        {
+            sw_bridge.bind().clear_far_tiles_software();
+        }
         let _ = self.bookkeeping.clear();
         for (_, mut node) in std::mem::take(&mut self.tiles) {
             node.queue_free();
@@ -209,27 +224,14 @@ impl FarTerrainRenderer {
         for mut node in self.idle_nodes.drain(..) {
             node.queue_free();
         }
-        if let Some(bridge) = bridge {
-            bridge.bind().clear_far_tiles_typed();
-        }
     }
 
-    fn remove_tile(
-        &mut self,
-        key: FarTileKey,
-        bridge: Option<&Gd<MornleaClientBridge>>,
-        software_mode: bool,
-    ) {
-        if software_mode {
-            if let Some(bridge) = bridge {
-                bridge.bind().remove_far_tile_typed(key.to_id());
-            }
-        } else {
-            self.recycle_tile_node(key);
+    fn remove_tile_node(&mut self, key: FarTileKey) {
+        if let Some(sw_bridge) = self.software_bridge.as_ref()
+            && sw_bridge.is_instance_valid()
+        {
+            sw_bridge.bind().remove_far_tile_software(key);
         }
-    }
-
-    fn recycle_tile_node(&mut self, key: FarTileKey) {
         if let Some(mut node) = self.tiles.remove(&key) {
             node.set_visible(false);
             self.idle_nodes.push(node);

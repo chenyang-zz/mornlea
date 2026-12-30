@@ -12,12 +12,18 @@ impl TryFrom<Event> for ServerPacket {
                 for (index, section) in snapshot.sections.into_iter().enumerate() {
                     sections.push(SectionData::try_from((section, index as i32))?);
                 }
+                let biomes: Vec<BiomeSectionData> = snapshot
+                    .biomes
+                    .into_iter()
+                    .map(BiomeSectionData::from)
+                    .collect();
                 Ok(ServerPacket::ChunkSnapshot(ChunkSnapshot::new(
                     snapshot.dimension,
                     snapshot.chunk.x(),
                     snapshot.chunk.z(),
                     snapshot.revision,
                     sections,
+                    biomes,
                 )?))
             }
             Event::BlockChanges(batch) => {
@@ -392,6 +398,11 @@ impl TryFrom<Event> for ServerPacket {
                     batch.server_tick(),
                     batch.ids().to_vec(),
                 )?))
+            }
+            Event::FallingBlockSpawn(batch) => falling_blocks::falling_block_spawn_packet(batch),
+            Event::FallingBlockState(batch) => falling_blocks::falling_block_state_packet(batch),
+            Event::FallingBlockDespawn(batch) => {
+                falling_blocks::falling_block_despawn_packet(batch)
             }
         }
     }

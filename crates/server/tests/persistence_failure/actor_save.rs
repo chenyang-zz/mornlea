@@ -508,7 +508,7 @@ fn invalid_values_and_revision_overflow_leave_selection_atomic() {
     assert!(ledger.retain(value(2, 9), 8, false, true, true).is_err());
     assert!(ledger.retain(value(2, 0), 0, false, false, true).is_err());
     let metadata = storage::Metadata {
-        seed: 42,
+        generation: domain::WorldGenSettings::with_defaults(42),
         spawn_dimension: 0,
         spawn_anchor: storage::MetadataChunkPos { x: 0, z: 0 },
         world_time_ticks: 0,
