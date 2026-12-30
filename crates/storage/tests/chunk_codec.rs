@@ -136,6 +136,7 @@ fn logical_current_container_slots_round_trip() {
             item: 1,
             count: 1,
             durability: 0,
+            components: None,
         },
         block_index: 2,
         ..DropSlot::default()

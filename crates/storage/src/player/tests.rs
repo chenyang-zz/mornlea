@@ -21,7 +21,7 @@ fn player_save_defaults_encode_a_well_formed_record() {
         respawn_present: false,
         respawn_position: [0.0; 3],
         respawn_dimension: 0,
-        armor: [super::ItemStack::default(); 4],
+        armor: [super::ItemStack::EMPTY; 4],
     };
     assert!(super::encode(&save).is_err());
 }

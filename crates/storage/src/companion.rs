@@ -2,7 +2,8 @@ use crate::bytes::{ByteReader, SliceWriter};
 use crate::crc32c::crc32c_join;
 use crate::error::{StorageError, StorageResult, corrupt};
 use crate::identity::PlayerId;
-use crate::items::{Inventory, ItemStack};
+use crate::items::Inventory;
+use crate::items::codec::{decode_stack, stack_encoded_len, write_stack_slice};
 use domain::BlockPos;
 
 mod encode;
@@ -27,7 +28,23 @@ pub type Identity = PlayerId;
 
 const HEADER_LENGTH: usize = 24;
 const CRC_OFFSET: usize = HEADER_LENGTH - 4;
-const RECORD_LENGTH: usize = 221;
+const BODY_FIXED_LENGTH: usize = 16 + 4 + 12 + 4 + 4 + 1;
+
+pub(crate) fn companion_body_encoded_len(body: &CompanionBody) -> StorageResult<usize> {
+    let mut len = BODY_FIXED_LENGTH;
+    for stack in body
+        .inventory
+        .hotbar
+        .slots
+        .iter()
+        .chain(body.inventory.backpack.iter())
+    {
+        len = len
+            .checked_add(stack_encoded_len(stack)?)
+            .ok_or_else(|| corrupt("companion body length", "overflow"))?;
+    }
+    Ok(len)
+}
 /// Physical byte ceiling of the aggregate file.
 pub const MAX_FILE_LENGTH: usize = 393_896;
 

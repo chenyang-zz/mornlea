@@ -158,7 +158,7 @@ pub(super) fn validate_chunk(chunk: &Chunk) -> StorageResult<()> {
     Ok(())
 }
 
-pub(super) fn valid_furnace_output(stack: ItemStack) -> bool {
+pub(super) fn valid_furnace_output(stack: &ItemStack) -> bool {
     if !stack.is_valid() {
         return false;
     }

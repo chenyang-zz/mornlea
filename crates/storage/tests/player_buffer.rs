@@ -35,6 +35,7 @@ fn valid_save_with_armor() -> PlayerSave {
                 item: domain::items::ITEM_IRON_HELMET,
                 count: 1,
                 durability: 100,
+                components: None,
             },
             ItemStack::default(),
             ItemStack::default(),
@@ -45,6 +46,7 @@ fn valid_save_with_armor() -> PlayerSave {
         item: 1,
         count: 1,
         durability: 0,
+        components: None,
     };
     save
 }
@@ -166,6 +168,7 @@ fn corrupt_inputs_leave_canary_buffer_untouched() {
         item: domain::items::ITEM_IRON_CHESTPLATE,
         count: 1,
         durability: 100,
+        components: None,
     };
     let mut buf = vec![0xA5; n - 1];
     assert!(matches!(
@@ -179,6 +182,7 @@ fn corrupt_inputs_leave_canary_buffer_untouched() {
         item: storage::ITEM_ID_MAX,
         count: 1,
         durability: 0,
+        components: None,
     };
     let mut buf = vec![0xA5; n - 1];
     assert!(matches!(
@@ -224,6 +228,7 @@ fn invalid_inventory_slot_rejects_without_mutating_save() {
         item: storage::ITEM_ID_MAX,
         count: 1,
         durability: 0,
+        components: None,
     };
     let before = save.clone();
     assert!(matches!(
@@ -258,7 +263,7 @@ fn maximal_constructed_save_stays_below_max_payload() {
         respawn_present: false,
         respawn_position: [0.0; 3],
         respawn_dimension: 0,
-        armor: [ItemStack::default(); 4],
+        armor: [ItemStack::EMPTY; 4],
     };
     let len = player_encoded_len(&save).expect("length");
     assert!(len < PLAYER_ENVELOPE_LENGTH + PLAYER_MAX_PAYLOAD);

@@ -177,11 +177,13 @@ fn furnace_fuel_and_output_whitelists_are_enforced() {
             item: ITEM_NONE,
             count: 0,
             durability: 0,
+            components: None,
         },
         fuel: ItemStack {
             item: domain::items::ITEM_COAL,
             count: 1,
             durability: 0,
+            components: None,
         },
         output: ItemStack::default(),
         progress_ticks: 0,
@@ -191,44 +193,28 @@ fn furnace_fuel_and_output_whitelists_are_enforced() {
     assert!(base.is_valid());
     assert!(
         !FurnaceSlot {
-            fuel: ItemStack {
-                item: ITEM_STONE_PICKAXE,
-                count: 1,
-                durability: 131,
-            },
-            ..base
+            fuel: ItemStack::plain(ITEM_STONE_PICKAXE, 1, 131),
+            ..base.clone()
         }
         .is_valid()
     );
     assert!(
         !FurnaceSlot {
-            output: ItemStack {
-                item: domain::items::ITEM_DIRT,
-                count: 1,
-                durability: 0,
-            },
-            ..base
+            output: ItemStack::plain(domain::items::ITEM_DIRT, 1, 0),
+            ..base.clone()
         }
         .is_valid()
     );
     assert!(
         FurnaceSlot {
-            input: ItemStack {
-                item: ITEM_STONE,
-                count: 1,
-                durability: 0,
-            },
-            ..base
+            input: ItemStack::plain(ITEM_STONE, 1, 0),
+            ..base.clone()
         }
         .is_valid()
     );
     assert!(
         FurnaceSlot {
-            fuel: ItemStack {
-                item: domain::items::ITEM_WOODEN_SWORD,
-                count: 1,
-                durability: 59,
-            },
+            fuel: ItemStack::plain(domain::items::ITEM_WOODEN_SWORD, 1, 59),
             ..base
         }
         .is_valid()
@@ -288,7 +274,7 @@ fn active_container_slots_must_point_at_their_block() {
         generation: 2,
         active: true,
         block_index: 0,
-        items: [ItemStack::default(); CHEST_SLOTS],
+        items: [ItemStack::EMPTY; CHEST_SLOTS],
     };
     let save = ChunkSave {
         key: ChunkKey {
@@ -312,11 +298,12 @@ fn active_chest_slot_pointing_at_barrel_round_trips() {
         palette: Vec::new(),
         packed: Vec::new(),
     };
-    let mut items = [ItemStack::default(); CHEST_SLOTS];
+    let mut items = [ItemStack::EMPTY; CHEST_SLOTS];
     items[0] = ItemStack {
         item: domain::items::ITEM_SANDSTONE,
         count: 16,
         durability: 0,
+        components: None,
     };
     chunk.chests[0] = ChestSlot {
         generation: 1,

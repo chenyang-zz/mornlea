@@ -73,6 +73,7 @@ fn body(last: u8) -> CompanionBody {
         item: 1,
         count: 64,
         durability: 0,
+        components: None,
     };
     body
 }
