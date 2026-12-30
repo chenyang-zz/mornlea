@@ -37,9 +37,18 @@ impl UploadPacing {
         self.outstanding += jobs;
     }
 
+    #[cfg(test)]
     fn slice(&self) -> Duration {
+        self.slice_for(false)
+    }
+
+    fn slice_for(&self, software: bool) -> Duration {
         let extra = self.outstanding.saturating_sub(1).min(8);
-        Duration::from_micros(1_000 + 125 * extra as u64)
+        if software {
+            Duration::from_micros(2_000 + 250 * extra as u64)
+        } else {
+            Duration::from_micros(1_000 + 125 * extra as u64)
+        }
     }
 }
 

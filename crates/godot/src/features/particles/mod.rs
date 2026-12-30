@@ -1,5 +1,5 @@
-use ::client::prediction::MiningFeedback;
-use ::client::presentation::frame::{FamilyRecords, PresentationFrame};
+use client::prediction::MiningFeedback;
+use client::presentation::frame::{FamilyRecords, PresentationFrame};
 use domain::BlockPos;
 use godot::classes::base_material_3d::{Flags, ShadingMode, Transparency};
 use godot::classes::geometry_instance_3d::ShadowCastingSetting;
@@ -330,6 +330,7 @@ pub(crate) struct ParticleRenderer {
     pool: ParticlePool,
     node: Option<Gd<MultiMeshInstance3D>>,
     multimesh: Option<Gd<MultiMesh>>,
+    visible: bool,
 }
 
 impl Default for ParticleRenderer {
@@ -338,6 +339,7 @@ impl Default for ParticleRenderer {
             pool: ParticlePool::default(),
             node: None,
             multimesh: None,
+            visible: false,
         }
     }
 }
@@ -382,7 +384,6 @@ impl ParticleRenderer {
 
     pub(crate) fn apply_frame(&mut self, frame: &PresentationFrame) {
         self.pool.ingest_frame(frame);
-        self.sync_multimesh();
     }
 
     pub(crate) fn step(&mut self, dt: f32) {
@@ -398,6 +399,7 @@ impl ParticleRenderer {
     pub(crate) fn deactivate(&mut self) {
         self.pool.clear();
         self.multimesh = None;
+        self.visible = false;
         if let Some(mut node) = self.node.take() {
             node.queue_free();
         }
@@ -412,8 +414,11 @@ impl ParticleRenderer {
         };
         let count = self.pool.len().min(MAX_PARTICLES);
         if count == 0 {
-            mm.set_visible_instance_count(0);
-            node.set_visible(false);
+            if self.visible {
+                mm.set_visible_instance_count(0);
+                node.set_visible(false);
+                self.visible = false;
+            }
             return;
         }
         for (index, p) in self.pool.particles().iter().take(count).enumerate() {
@@ -432,7 +437,10 @@ impl ParticleRenderer {
             );
         }
         mm.set_visible_instance_count(count as i32);
-        node.set_visible(true);
+        if !self.visible {
+            node.set_visible(true);
+            self.visible = true;
+        }
     }
 }
 

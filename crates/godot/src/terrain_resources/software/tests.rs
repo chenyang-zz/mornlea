@@ -187,3 +187,89 @@ fn strip_pool_recovers_from_worker_and_local_panics_without_deadlock() {
     mode.store(0, Ordering::Release);
     assert!(pool.run((), 4, |_, _| {}).is_some());
 }
+
+#[test]
+fn resize_guard_debounces_drags_and_reallocates_once_settled() {
+    let mut guard = ResizeGuard::default();
+    let t0 = std::time::Instant::now();
+    assert_eq!(
+        guard.plan((800, 450), t0),
+        ResizePlan {
+            size: (800, 450),
+            reallocate: true,
+        }
+    );
+    guard.mark_allocated((800, 450));
+
+    let t1 = t0 + std::time::Duration::from_millis(50);
+    assert_eq!(
+        guard.plan((960, 540), t1),
+        ResizePlan {
+            size: (800, 450),
+            reallocate: false,
+        }
+    );
+
+    let t2 = t1 + std::time::Duration::from_millis(120);
+    assert_eq!(
+        guard.plan((1280, 720), t2),
+        ResizePlan {
+            size: (800, 450),
+            reallocate: false,
+        }
+    );
+
+    let t3 = t2 + std::time::Duration::from_millis(249);
+    assert_eq!(
+        guard.plan((1280, 720), t3),
+        ResizePlan {
+            size: (800, 450),
+            reallocate: false,
+        }
+    );
+
+    let t4 = t2 + std::time::Duration::from_millis(250);
+    assert_eq!(
+        guard.plan((1280, 720), t4),
+        ResizePlan {
+            size: (1280, 720),
+            reallocate: true,
+        }
+    );
+    guard.mark_allocated((1280, 720));
+
+    assert_eq!(
+        guard.plan((1280, 720), t4 + std::time::Duration::from_millis(500)),
+        ResizePlan {
+            size: (1280, 720),
+            reallocate: false,
+        }
+    );
+}
+
+#[test]
+fn bounded_software_size_preserves_native_small_and_caps_large_resolutions() {
+    for small in [(320, 180), (640, 360), (800, 450)] {
+        assert_eq!(bounded_software_size(small), small);
+    }
+    for large_16_9 in [
+        (1225, 689),
+        (1280, 720),
+        (1600, 900),
+        (1920, 1080),
+        (2560, 1440),
+        (3840, 2160),
+    ] {
+        assert_eq!(bounded_software_size(large_16_9), (800, 450));
+    }
+    for requested in [(1200, 900), (2560, 1080), (900, 1600)] {
+        let actual = bounded_software_size(requested);
+        assert!(actual.0 >= 2 && actual.1 >= 2);
+        assert_eq!(actual.0 % 2, 0);
+        assert_eq!(actual.1 % 2, 0);
+        assert!(actual.0 * actual.1 <= 800 * 450 + 1600);
+        let req_aspect = requested.0 as f64 / requested.1 as f64;
+        let act_aspect = actual.0 as f64 / actual.1 as f64;
+        assert!((req_aspect - act_aspect).abs() / req_aspect < 0.02);
+    }
+}

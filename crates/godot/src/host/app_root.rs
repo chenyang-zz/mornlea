@@ -21,7 +21,7 @@ use super::texture_pack_ui::TexturePackOverlay;
 use super::ui_mode::DesktopUiMode;
 
 const CATALOG_PATH: &str = "res://config/feature_catalog.tres";
-const DEFAULT_VIEW_DISTANCE: u8 = 2;
+const DEFAULT_VIEW_DISTANCE: u8 = 4;
 
 fn default_open_spec() -> CoreOpenSpec {
     let limits = ClientLimits::try_new_with(

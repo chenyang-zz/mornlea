@@ -298,6 +298,7 @@ pub(crate) struct WeatherRenderer {
     node: Option<Gd<MultiMeshInstance3D>>,
     multimesh: Option<Gd<MultiMesh>>,
     admitted: bool,
+    visible: bool,
 }
 
 impl Default for WeatherRenderer {
@@ -307,6 +308,7 @@ impl Default for WeatherRenderer {
             node: None,
             multimesh: None,
             admitted: false,
+            visible: false,
         }
     }
 }
@@ -402,6 +404,7 @@ impl WeatherRenderer {
 
     pub(crate) fn deactivate(&mut self) {
         self.admitted = false;
+        self.visible = false;
         self.sim.reset();
         self.multimesh = None;
         if let Some(mut node) = self.node.take() {
@@ -410,12 +413,16 @@ impl WeatherRenderer {
     }
 
     fn hide(&mut self) {
+        if !self.visible {
+            return;
+        }
         if let Some(mm) = self.multimesh.as_mut() {
             mm.set_visible_instance_count(0);
         }
         if let Some(node) = self.node.as_mut() {
             node.set_visible(false);
         }
+        self.visible = false;
     }
 
     fn sync_multimesh(&mut self) {
@@ -427,8 +434,11 @@ impl WeatherRenderer {
             return;
         };
         if instances.is_empty() {
-            mm.set_visible_instance_count(0);
-            node.set_visible(false);
+            if self.visible {
+                mm.set_visible_instance_count(0);
+                node.set_visible(false);
+                self.visible = false;
+            }
             return;
         }
         let count = instances.len().min(WEATHER_PARTICLE_COUNT);
@@ -446,7 +456,10 @@ impl WeatherRenderer {
             );
         }
         mm.set_visible_instance_count(count as i32);
-        node.set_visible(true);
+        if !self.visible {
+            node.set_visible(true);
+            self.visible = true;
+        }
     }
 }
 

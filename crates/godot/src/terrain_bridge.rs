@@ -94,6 +94,14 @@ impl BridgeTerrain {
         self.pipeline.stage.is_software()
     }
 
+    pub(crate) fn has_pending_near_uploads(&self) -> bool {
+        !self.pipeline.deferred.is_empty()
+            || self
+                .rust
+                .as_ref()
+                .is_some_and(rust::Publication::has_pending)
+    }
+
     pub(crate) fn set_atmosphere(
         &self,
         atmosphere: crate::features::environment::sky::SkyAtmosphere,

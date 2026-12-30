@@ -56,6 +56,39 @@ pub(super) fn quart_surface(seed: i64, block: [i32; 2]) -> Surface {
     with_climate(seed, |c| c.column(qx, qz).surface)
 }
 
+#[derive(Clone, Copy)]
+pub(crate) struct QuartCorners {
+    c00: Surface,
+    c10: Surface,
+    c01: Surface,
+    c11: Surface,
+}
+
+impl QuartCorners {
+    #[inline]
+    pub(super) fn sample(self, x: i32, z: i32) -> Surface {
+        let [tx, tz] = [x, z].map(|n| n.rem_euclid(QUART_SIZE) as f32 / QUART_SIZE as f32);
+        if tx == 0. && tz == 0. {
+            return self.c00;
+        }
+        let row0 = self.c00.lerp(self.c10, tx);
+        let row1 = self.c01.lerp(self.c11, tx);
+        row0.lerp(row1, tz)
+    }
+}
+
+pub(super) fn quart_corners(seed: i64, x: i32, z: i32) -> QuartCorners {
+    with_climate(seed, |c| {
+        let [qx, qz] = [x, z].map(quart_index);
+        QuartCorners {
+            c00: c.column(qx, qz).surface,
+            c10: c.column(qx + 1, qz).surface,
+            c01: c.column(qx, qz + 1).surface,
+            c11: c.column(qx + 1, qz + 1).surface,
+        }
+    })
+}
+
 pub(super) fn surface_at_quart(seed: i64, qx: i32, qz: i32) -> Surface {
     with_climate(seed, |c| c.column(qx, qz).surface)
 }
@@ -94,7 +127,7 @@ pub(super) fn surface(seed: i64, x: i32, z: i32) -> Surface {
 
 struct Climate {
     world_seed: i64,
-    columns: [Option<Column>; 128],
+    columns: Box<[Option<Column>; 512]>,
     fields: noise::Fields,
 }
 
@@ -105,15 +138,22 @@ struct Column {
 
 impl Climate {
     fn new(seed: i64) -> Self {
+        let columns: Box<[Option<Column>; 512]> = (0..512)
+            .map(|_| None)
+            .collect::<Vec<_>>()
+            .into_boxed_slice()
+            .try_into()
+            .ok()
+            .expect("fixed 512-entry climate cache");
         Self {
             world_seed: seed,
-            columns: [const { None }; 128],
+            columns,
             fields: noise::Fields::new(seed),
         }
     }
 
     fn column(&mut self, x: i32, z: i32) -> &Column {
-        let slot = &mut self.columns[((x & 15) + 16 * (z & 7)) as usize];
+        let slot = &mut self.columns[((x & 31) + 32 * (z & 15)) as usize];
         if slot.as_ref().is_none_or(|c| c.key != [x, z]) {
             let surface = self.fields.sample(x, z);
             *slot = Some(Column {

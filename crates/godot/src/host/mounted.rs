@@ -312,12 +312,13 @@ impl MountedFeature {
 
     pub(crate) fn sample_input(
         &mut self,
+        delta: f64,
         token: CoreTokenValue,
         epoch: SessionEpoch,
         ui_blocked: bool,
     ) -> Option<InputBatch> {
         match self {
-            Self::DesktopInput(n) => n.bind_mut().sample_input(token, epoch, ui_blocked),
+            Self::DesktopInput(n) => n.bind_mut().sample_input(delta, token, epoch, ui_blocked),
             _ => None,
         }
     }

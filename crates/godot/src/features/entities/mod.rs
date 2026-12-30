@@ -392,14 +392,7 @@ impl MornleaEntityPresentation {
 
     pub(crate) fn apply_frame(&mut self, frame: &PresentationFrame) -> Result<(), String> {
         self.ensure_visuals();
-        let result = self.state.apply_frame(frame);
-        if !self.state.has_viewer_pos {
-            self.refresh_camera_position();
-        }
-        if let Some(visuals) = self.visuals.as_mut() {
-            visuals.sync(&self.state);
-        }
-        result
+        self.state.apply_frame(frame)
     }
 
     pub(crate) fn has_living_target_along_ray(

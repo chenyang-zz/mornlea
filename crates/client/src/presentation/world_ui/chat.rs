@@ -39,11 +39,10 @@ pub fn project_chat(
         if key.epoch() != view.frame_epoch() {
             return Err(ClientError::StaleEpoch);
         }
-        let event =
-            Event::try_from(observation.packet().clone()).map_err(|_| ClientError::InvalidInput)?;
-        let fact = match event {
-            Event::Chat(fact) => fact,
-            _ => continue,
+        let Some(Event::Chat(fact)) = observation
+            .event_if(|packet| matches!(packet, protocol::ServerPacket::ChatEvent(_)))?
+        else {
+            continue;
         };
         if let Some(last) = last_accepted_id
             && fact.event_id() <= last

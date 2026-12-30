@@ -194,23 +194,8 @@ impl GreedyTable {
     }
 
     #[inline]
-    pub(super) fn is_axial(&self, row: u16) -> bool {
-        self.flags[usize::from(row)] & FLAG_AXIAL != 0
-    }
-
-    #[inline]
     pub(super) fn is_opaque(&self, row: u16) -> bool {
         self.flags[usize::from(row)] & FLAG_OPAQUE != 0
-    }
-
-    #[inline]
-    pub(super) fn is_plant(&self, row: u16) -> bool {
-        self.flags[usize::from(row)] & FLAG_PLANT != 0
-    }
-
-    #[inline]
-    pub(super) fn is_waterlogged(&self, row: u16) -> bool {
-        self.flags[usize::from(row)] & FLAG_WATERLOGGED != 0
     }
 
     #[inline]
@@ -219,7 +204,7 @@ impl GreedyTable {
     }
 }
 
-fn valid_entry_masks(len: usize) -> [u64; VIS_WORDS] {
+pub(super) fn valid_entry_masks(len: usize) -> [u64; VIS_WORDS] {
     let mut masks = [0_u64; VIS_WORDS];
     let mut remaining = len;
     for mask in &mut masks {

@@ -126,6 +126,16 @@ impl MornleaClientBridge {
             .is_some_and(BridgeTerrain::is_software)
     }
 
+    pub(crate) fn has_pending_near_uploads_typed(&self) -> bool {
+        abi::boundary::guard_native(Self::on_main_thread(), || {
+            Ok(self
+                .terrain
+                .as_ref()
+                .is_some_and(BridgeTerrain::has_pending_near_uploads))
+        })
+        .unwrap_or(false)
+    }
+
     pub(crate) fn set_terrain_atmosphere_typed(
         &self,
         atmosphere: crate::features::environment::sky::SkyAtmosphere,
@@ -168,6 +178,18 @@ impl MornleaClientBridge {
             }
             Ok(())
         });
+    }
+
+    pub(crate) fn with_terrain_atlas_pixels<R>(&self, f: impl FnOnce(Option<&[u8]>) -> R) -> R {
+        if !Self::on_main_thread() {
+            return f(None);
+        }
+        if let Some(atlas) = self.terrain_atlas.as_ref() {
+            let guard = atlas.pixels.borrow();
+            f(Some(guard.1.as_slice()))
+        } else {
+            f(None)
+        }
     }
 
     fn attach_terrain_resources(

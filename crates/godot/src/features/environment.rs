@@ -163,12 +163,14 @@ impl MornleaEnvironmentFeature {
             return Err("environment activation before bind");
         }
         self.active = true;
+        self.last_synced = None;
         self.sync_visuals();
         Ok(())
     }
 
     pub(crate) fn reset(&mut self) {
         self.clear();
+        self.last_synced = None;
         self.sync_visuals();
     }
 
@@ -176,6 +178,7 @@ impl MornleaEnvironmentFeature {
         self.active = false;
         self.software_terrain = false;
         self.clear();
+        self.last_synced = None;
         self.sync_visuals();
         self.world_environment = None;
         self.terrain_materials = [None, None, None];

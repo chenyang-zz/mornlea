@@ -62,59 +62,87 @@ impl PaddedGrid {
         }
     }
 
-    pub(super) fn try_uniform_skip_typed(view: &MeshView<'_>, table: &GreedyTable) -> bool {
-        let blocks = view.blocks;
-        let center = &blocks[13 * 4096..14 * 4096];
-        let first = center[0];
-        if !center.iter().all(|&b| b == first) {
-            return false;
-        }
-        if first == view.registry.air() {
-            return true;
-        }
-        let row = table.row_of(first);
-        if table.is_waterlogged(row) {
-            return false;
-        }
-        if !table.is_axial(row) && !table.is_plant(row) && table.model[usize::from(row)] == 0 {
-            return true;
-        }
-        if table.is_plant(row) || table.model[usize::from(row)] != 0 || table.face_visible(row, row)
+    #[cfg(test)]
+    pub(super) fn try_uniform_skip_typed(view: &MeshView<'_>, _table: &GreedyTable) -> bool {
+        can_uniform_skip(view)
+    }
+}
+
+pub(crate) fn can_uniform_skip(view: &MeshView<'_>) -> bool {
+    let blocks = view.blocks;
+    let center = &blocks[13 * 4096..14 * 4096];
+    let first = center[0];
+    if !center.iter().all(|&b| b == first) {
+        return false;
+    }
+    if first == view.registry.air() {
+        return true;
+    }
+    let Some(row) = view.registry.index(first) else {
+        return true;
+    };
+    if view.registry.is_waterlogged_row(row) {
+        return false;
+    }
+    let entry = &view.registry.entries()[row];
+    let has_plant = crate::quad::plant_material(entry.material[0]);
+    let has_model = entry.model != crate::native::contracts::MeshModel::Default;
+    let len = view.registry.entries().len();
+    let masks = super::table::valid_entry_masks(len);
+    let wpr = view.registry.words_per_row();
+    let vis = view.registry.visibility();
+    let base = row * wpr;
+    let mut any_vis = 0_u64;
+    for w in 0..wpr {
+        any_vis |= vis[base + w] & masks[w];
+    }
+    let is_axial = !has_model && any_vis != 0;
+    if !is_axial && !has_plant && !has_model {
+        return true;
+    }
+    if has_plant || has_model {
+        return false;
+    }
+    let face_visible = |col: usize| {
+        let word = col >> 6;
+        word < wpr && (vis[base + word] & masks[word] & (1_u64 << (col & 63))) != 0
+    };
+    if face_visible(row) {
+        return false;
+    }
+    let hidden = |b: u16| b == first || view.registry.index(b).is_none_or(|col| !face_visible(col));
+    if !blocks[10 * 4096 + 15 * 256..10 * 4096 + 16 * 256]
+        .iter()
+        .all(|&b| hidden(b))
+    {
+        return false;
+    }
+    if !blocks[16 * 4096..16 * 4096 + 256]
+        .iter()
+        .all(|&b| hidden(b))
+    {
+        return false;
+    }
+    for ly in 0..16 {
+        let neg_z = 12 * 4096 + (ly << 8) + (15 << 4);
+        let pos_z = 14 * 4096 + (ly << 8);
+        if !blocks[neg_z..neg_z + 16].iter().all(|&b| hidden(b))
+            || !blocks[pos_z..pos_z + 16].iter().all(|&b| hidden(b))
         {
             return false;
         }
-        let hidden = |b: u16| b == first || !table.face_visible(row, table.row_of(b));
-        if !blocks[10 * 4096 + 15 * 256..10 * 4096 + 16 * 256]
-            .iter()
-            .all(|&b| hidden(b))
-        {
-            return false;
-        }
-        if !blocks[16 * 4096..16 * 4096 + 256]
-            .iter()
-            .all(|&b| hidden(b))
-        {
-            return false;
-        }
-        for ly in 0..16 {
-            let neg_z = 12 * 4096 + (ly << 8) + (15 << 4);
-            let pos_z = 14 * 4096 + (ly << 8);
-            if !blocks[neg_z..neg_z + 16].iter().all(|&b| hidden(b))
-                || !blocks[pos_z..pos_z + 16].iter().all(|&b| hidden(b))
-            {
+        for lz in 0..16 {
+            let neg_x = blocks[4 * 4096 + (ly << 8) + (lz << 4) + 15];
+            let pos_x = blocks[22 * 4096 + (ly << 8) + (lz << 4)];
+            if !hidden(neg_x) || !hidden(pos_x) {
                 return false;
             }
-            for lz in 0..16 {
-                let neg_x = blocks[4 * 4096 + (ly << 8) + (lz << 4) + 15];
-                let pos_x = blocks[22 * 4096 + (ly << 8) + (lz << 4)];
-                if !hidden(neg_x) || !hidden(pos_x) {
-                    return false;
-                }
-            }
         }
-        true
     }
+    true
+}
 
+impl PaddedGrid {
     pub(super) fn fill_typed(view: &MeshView<'_>, table: &GreedyTable) -> Self {
         let blocks = view.blocks;
         let mut grid = Self::empty();

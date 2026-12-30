@@ -204,13 +204,13 @@ fn real_near_publication_replacement_survives_failed_frame_and_retires_on_retry(
         .unwrap(),
         1,
     );
-    scheduler.cursor = Some((chunk.x(), chunk.z(), 0));
     assert_eq!(
         scheduler
             .dispatch(
                 NearDispatch {
                     world: &world,
                     dimension: Dimension::OVERWORLD,
+                    center: chunk,
                     predicted_break: None,
                     registry: &registry,
                     budget: one
@@ -248,13 +248,13 @@ fn real_near_publication_replacement_survives_failed_frame_and_retires_on_retry(
         ChunkPos::new(chunk.x() + 1, chunk.z()),
         2,
     );
-    scheduler.cursor = Some((chunk.x(), chunk.z(), 0));
     assert_eq!(
         scheduler
             .dispatch(
                 NearDispatch {
                     world: &world,
                     dimension: Dimension::OVERWORLD,
+                    center: chunk,
                     predicted_break: None,
                     registry: &registry,
                     budget: one
@@ -401,7 +401,6 @@ fn real_near_admission_builds_six_stone_quads_and_unchanged_rotation_has_no_new_
     }
     write(&mut world, chunk, 1, -56, 2);
     let (mut scheduler, mut queue, mut publisher) = owners(limits);
-    scheduler.cursor = Some((chunk.x(), chunk.z(), 0));
     let budget = ClientWorkBudget::try_new(0, 216).unwrap();
     assert_eq!(
         scheduler
@@ -409,6 +408,7 @@ fn real_near_admission_builds_six_stone_quads_and_unchanged_rotation_has_no_new_
                 NearDispatch {
                     world: &world,
                     dimension: Dimension::OVERWORLD,
+                    center: chunk,
                     predicted_break: None,
                     registry: &registry,
                     budget
@@ -437,6 +437,7 @@ fn real_near_admission_builds_six_stone_quads_and_unchanged_rotation_has_no_new_
                 NearDispatch {
                     world: &world,
                     dimension: Dimension::OVERWORLD,
+                    center: chunk,
                     predicted_break: None,
                     registry: &registry,
                     budget: ClientWorkBudget::try_new(0, 1).unwrap()
@@ -474,6 +475,7 @@ fn predicted_break_and_rollback_rebuild_only_touching_meshes() {
                     NearDispatch {
                         world: &world,
                         dimension: dim,
+                        center: left,
                         predicted_break: prediction,
                         registry: &registry,
                         budget
@@ -536,6 +538,7 @@ fn correction_supersedes_pending_predicted_mesh_before_delivery() {
                     NearDispatch {
                         world: &world,
                         dimension: dim,
+                        center: chunk,
                         predicted_break: target,
                         registry: &registry,
                         budget: one
@@ -570,13 +573,13 @@ fn changed_neighbor_admits_new_generation_without_changing_center_revision() {
     column(&mut world, Dimension::OVERWORLD, chunk, 1);
     column(&mut world, Dimension::OVERWORLD, neighbor, 1);
     let (mut scheduler, mut queue, mut publisher) = owners(limits);
-    scheduler.cursor = Some((chunk.x(), chunk.z(), 0));
     let budget = ClientWorkBudget::try_new(0, 1).unwrap();
     scheduler
         .dispatch(
             NearDispatch {
                 world: &world,
                 dimension: Dimension::OVERWORLD,
+                center: chunk,
                 predicted_break: None,
                 registry: &registry,
                 budget,
@@ -588,12 +591,12 @@ fn changed_neighbor_admits_new_generation_without_changing_center_revision() {
     queue.work(budget);
     let first = queue.poll_ready().unwrap();
     column(&mut world, Dimension::OVERWORLD, neighbor, 2);
-    scheduler.cursor = Some((chunk.x(), chunk.z(), 0));
     scheduler
         .dispatch(
             NearDispatch {
                 world: &world,
                 dimension: Dimension::OVERWORLD,
+                center: chunk,
                 predicted_break: None,
                 registry: &registry,
                 budget,
@@ -627,6 +630,7 @@ fn zero_budget_metadata_and_byte_caps_preserve_retry_source() {
                 NearDispatch {
                     world: &world,
                     dimension: Dimension::OVERWORLD,
+                    center: chunk,
                     predicted_break: None,
                     registry: &registry,
                     budget: ClientWorkBudget::try_new(0, 0).unwrap()
@@ -637,7 +641,6 @@ fn zero_budget_metadata_and_byte_caps_preserve_retry_source() {
             .unwrap(),
         0
     );
-    assert_eq!(scheduler.cursor, None);
     assert_eq!(queue.tickets_issued(), 0);
     assert_eq!(
         scheduler
@@ -645,6 +648,7 @@ fn zero_budget_metadata_and_byte_caps_preserve_retry_source() {
                 NearDispatch {
                     world: &world,
                     dimension: Dimension::OVERWORLD,
+                    center: chunk,
                     predicted_break: None,
                     registry: &registry,
                     budget: one
@@ -655,7 +659,6 @@ fn zero_budget_metadata_and_byte_caps_preserve_retry_source() {
             .unwrap(),
         1
     );
-    let cursor = scheduler.cursor;
     let next = scheduler.next_job_id;
     assert_eq!(
         scheduler
@@ -663,6 +666,7 @@ fn zero_budget_metadata_and_byte_caps_preserve_retry_source() {
                 NearDispatch {
                     world: &world,
                     dimension: Dimension::OVERWORLD,
+                    center: chunk,
                     predicted_break: None,
                     registry: &registry,
                     budget: one
@@ -673,7 +677,6 @@ fn zero_budget_metadata_and_byte_caps_preserve_retry_source() {
             .unwrap(),
         0
     );
-    assert_eq!(scheduler.cursor, cursor);
     assert_eq!(scheduler.next_job_id, next);
     assert_eq!(scheduler.metadata_count(), 1);
     queue.work(one);
@@ -685,6 +688,7 @@ fn zero_budget_metadata_and_byte_caps_preserve_retry_source() {
                 NearDispatch {
                     world: &world,
                     dimension: Dimension::OVERWORLD,
+                    center: chunk,
                     predicted_break: None,
                     registry: &registry,
                     budget: one
@@ -701,6 +705,7 @@ fn zero_budget_metadata_and_byte_caps_preserve_retry_source() {
             NearDispatch {
                 world: &world,
                 dimension: Dimension::OVERWORLD,
+                center: chunk,
                 predicted_break: None,
                 registry: &registry,
                 budget: one
@@ -731,6 +736,7 @@ fn ordinary_metadata_skips_but_coordinate_and_job_id_overflow_reject_before_admi
                 NearDispatch {
                     world: &world,
                     dimension: Dimension::OVERWORLD,
+                    center: ChunkPos::new(0, 0),
                     predicted_break: None,
                     registry: &registry,
                     budget: one
@@ -754,6 +760,7 @@ fn ordinary_metadata_skips_but_coordinate_and_job_id_overflow_reject_before_admi
                 NearDispatch {
                     world: &world,
                     dimension: Dimension::OVERWORLD,
+                    center: ChunkPos::new(0, 0),
                     predicted_break: None,
                     registry: &registry,
                     budget: one
@@ -774,6 +781,7 @@ fn ordinary_metadata_skips_but_coordinate_and_job_id_overflow_reject_before_admi
             NearDispatch {
                 world: &world,
                 dimension: Dimension::OVERWORLD,
+                center: ChunkPos::new(0, 0),
                 predicted_break: None,
                 registry: &registry,
                 budget: one
@@ -803,6 +811,7 @@ fn dimension_and_forget_prune_metadata_without_releasing_published_resources() {
             NearDispatch {
                 world: &world,
                 dimension: Dimension::OVERWORLD,
+                center: chunk,
                 predicted_break: None,
                 registry: &registry,
                 budget: one,
@@ -839,6 +848,7 @@ fn dimension_and_forget_prune_metadata_without_releasing_published_resources() {
             NearDispatch {
                 world: &world,
                 dimension: Dimension::DEPTHS,
+                center: chunk,
                 predicted_break: None,
                 registry: &registry,
                 budget: one,
@@ -857,6 +867,7 @@ fn dimension_and_forget_prune_metadata_without_releasing_published_resources() {
                 NearDispatch {
                     world: &world,
                     dimension: Dimension::DEPTHS,
+                    center: chunk,
                     predicted_break: None,
                     registry: &registry,
                     budget: one
@@ -877,6 +888,7 @@ fn dimension_and_forget_prune_metadata_without_releasing_published_resources() {
                 NearDispatch {
                     world: &world,
                     dimension: Dimension::DEPTHS,
+                    center: chunk,
                     predicted_break: None,
                     registry: &registry,
                     budget: one
@@ -908,6 +920,7 @@ fn streaming_neighbor_edit_cancels_worker_before_draining_even_when_admissions_p
                 NearDispatch {
                     world: &world,
                     dimension: dim,
+                    center: chunk,
                     predicted_break: None,
                     registry: &registry,
                     budget: one
@@ -928,6 +941,7 @@ fn streaming_neighbor_edit_cancels_worker_before_draining_even_when_admissions_p
                 NearDispatch {
                     world: &world,
                     dimension: dim,
+                    center: chunk,
                     predicted_break: None,
                     registry: &registry,
                     budget: pause
@@ -947,13 +961,13 @@ fn streaming_neighbor_edit_cancels_worker_before_draining_even_when_admissions_p
     }
     assert!(queue.poll_ready().is_none());
     assert!(!queue.owns_key(&key));
-    scheduler.cursor = Some((0, 0, 0));
     assert_eq!(
         scheduler
             .dispatch(
                 NearDispatch {
                     world: &world,
                     dimension: dim,
+                    center: chunk,
                     predicted_break: None,
                     registry: &registry,
                     budget: one
@@ -983,6 +997,7 @@ fn streaming_skips_known_air_until_a_block_appears() {
                 NearDispatch {
                     world: &world,
                     dimension: dim,
+                    center: chunk,
                     predicted_break: None,
                     registry: &registry,
                     budget
@@ -1001,6 +1016,7 @@ fn streaming_skips_known_air_until_a_block_appears() {
                 NearDispatch {
                     world: &world,
                     dimension: dim,
+                    center: chunk,
                     predicted_break: None,
                     registry: &registry,
                     budget
@@ -1028,12 +1044,12 @@ fn near_material_and_light_follow_predicted_breaks_and_neighbor_replacement() {
     let one = ClientWorkBudget::try_new(0, 1).unwrap();
     let publish = |world: &WorldConfirmed, prediction| {
         let (mut scheduler, mut queue, mut publisher) = owners(limits);
-        scheduler.cursor = Some((0, 0, 5));
         scheduler
             .dispatch(
                 NearDispatch {
                     world,
                     dimension: dim,
+                    center,
                     predicted_break: prediction,
                     registry: &registry,
                     budget: one,
@@ -1110,15 +1126,15 @@ fn far_coverage_waits_for_every_surface_section_of_a_confirmed_column() {
     let mut selection = LodSelection::new(scheduler.epoch, dimension, config, 1);
     let one = ClientWorkBudget::try_new(0, 1).unwrap();
     let all = ClientWorkBudget::try_new(0, 32).unwrap();
-    for section in [None, Some(0), Some(8)] {
-        if let Some(index) = section {
-            scheduler.cursor = Some((chunk.x(), chunk.z(), index));
+    for step in [0u8, 1, 2] {
+        if step > 0 {
             assert_eq!(
                 scheduler
                     .dispatch(
                         NearDispatch {
                             world: &world,
                             dimension,
+                            center: chunk,
                             predicted_break: None,
                             registry: &registry,
                             budget: one
@@ -1144,7 +1160,7 @@ fn far_coverage_waits_for_every_surface_section_of_a_confirmed_column() {
         )
         .unwrap();
         publisher.commit(&mut queue, proposal);
-        if section.is_none() {
+        if step == 0 {
             continue;
         }
         let tile = publisher
@@ -1167,7 +1183,7 @@ fn far_coverage_waits_for_every_surface_section_of_a_confirmed_column() {
                 }
             }
         }
-        assert_eq!(overlap, if section == Some(8) { 0 } else { 256 });
+        assert_eq!(overlap, if step == 2 { 0 } else { 256 });
     }
 }
 
@@ -1204,6 +1220,7 @@ fn full_arena_refreshes_the_surviving_neighbor_after_a_forget() {
                     NearDispatch {
                         world,
                         dimension: dim,
+                        center: current,
                         predicted_break: None,
                         registry: &registry,
                         budget,
@@ -1319,6 +1336,7 @@ fn tight_refresh_budget_never_stalls_frame_publication() {
                     NearDispatch {
                         world,
                         dimension: dim,
+                        center: ChunkPos::new(0, 0),
                         predicted_break: None,
                         registry: &registry,
                         budget,
@@ -1410,6 +1428,7 @@ fn streaming_block_edit_keeps_untouched_and_replacing_sections_live_until_swap()
                 NearDispatch {
                     world: &world,
                     dimension: dim,
+                    center: chunk,
                     predicted_break: None,
                     registry: &registry,
                     budget,
@@ -1448,6 +1467,7 @@ fn streaming_block_edit_keeps_untouched_and_replacing_sections_live_until_swap()
             NearDispatch {
                 world: &world,
                 dimension: dim,
+                center: chunk,
                 predicted_break: None,
                 registry: &registry,
                 budget,
@@ -1509,6 +1529,7 @@ fn streaming_block_edit_keeps_untouched_and_replacing_sections_live_until_swap()
                 NearDispatch {
                     world: &world,
                     dimension: dim,
+                    center: chunk,
                     predicted_break: None,
                     registry: &registry,
                     budget
@@ -1546,4 +1567,279 @@ fn streaming_block_edit_keeps_untouched_and_replacing_sections_live_until_swap()
             .iter()
             .any(|k| *k.key() == sec8)
     );
+}
+
+#[test]
+fn closer_chunks_and_surface_sections_dispatch_before_distant_chunks_and_bedrock() {
+    use domain::blocks::STONE;
+
+    let dim = Dimension::OVERWORLD;
+    let registry = mesh_registry().unwrap();
+    let limits = ClientLimits::try_new().unwrap();
+    let (mut scheduler, queue, mut publisher) = owners(limits);
+    let mut queue = queue.parallel_near(true);
+    let near = ChunkPos::new(0, 0);
+    let far = ChunkPos::new(3, 0);
+    let mut world = WorldConfirmed::default();
+    for chunk in [far, near] {
+        column(&mut world, dim, chunk, 1);
+        let edits = BlockChanges::try_new(BlockChangesParts {
+            dimension: dim,
+            chunk,
+            base_revision: 1,
+            new_revision: 2,
+            changes: vec![
+                BlockChange::try_new(BlockPos::new(chunk.x() * 16 + 4, -60, 4), STONE).unwrap(),
+                BlockChange::try_new(BlockPos::new(chunk.x() * 16 + 4, 20, 4), STONE).unwrap(),
+                BlockChange::try_new(BlockPos::new(chunk.x() * 16 + 4, 68, 4), STONE).unwrap(),
+            ]
+            .into_boxed_slice(),
+        })
+        .unwrap();
+        world.apply_changes(&edits, &limits).unwrap();
+    }
+
+    let one = ClientWorkBudget::try_new(0, 1).unwrap();
+    let mut order = Vec::new();
+    for _ in 0..6 {
+        let admitted = scheduler
+            .dispatch(
+                NearDispatch {
+                    world: &world,
+                    dimension: dim,
+                    center: near,
+                    predicted_break: None,
+                    registry: &registry,
+                    budget: one,
+                },
+                &mut publisher,
+                &mut queue,
+            )
+            .unwrap();
+        assert_eq!(admitted, 1);
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while queue.pending_jobs() != 0 {
+            assert!(std::time::Instant::now() < deadline);
+            queue.work(one);
+            std::thread::yield_now();
+        }
+        let result = queue.poll_ready().unwrap();
+        let TerrainKey::Section(section) = *result.key().key() else {
+            panic!("expected near section")
+        };
+        order.push((section.chunk(), section.section()));
+    }
+    assert_eq!(
+        order,
+        vec![
+            (near, 8),
+            (far, 8),
+            (near, 5),
+            (near, 0),
+            (far, 5),
+            (far, 0),
+        ]
+    );
+    assert_eq!(
+        scheduler
+            .dispatch(
+                NearDispatch {
+                    world: &world,
+                    dimension: dim,
+                    center: near,
+                    predicted_break: None,
+                    registry: &registry,
+                    budget: one,
+                },
+                &mut publisher,
+                &mut queue,
+            )
+            .unwrap(),
+        0
+    );
+}
+
+#[test]
+fn streaming_skips_enclosed_uniform_solid_until_exposed_and_retires_when_sealed() {
+    use crate::preparation::{LodConfig, LodStep, lod::LodSelection};
+    use domain::blocks::{AIR, STONE};
+
+    let dim = Dimension::OVERWORLD;
+    let registry = mesh_registry().unwrap();
+    let limits = ClientLimits::try_new().unwrap();
+    let (mut scheduler, queue, mut publisher) = owners(limits);
+    let mut queue = queue.parallel_near(true);
+    let config = LodConfig::try_new(false, 2, 2, LodStep::Four, 0).unwrap();
+    let mut selection = LodSelection::new(scheduler.epoch, dim, config, 1);
+    let center = ChunkPos::new(0, 0);
+    let east = ChunkPos::new(1, 0);
+    let mut world = WorldConfirmed::default();
+    for dx in -1..=1 {
+        for dz in -1..=1 {
+            let chunk = ChunkPos::new(dx, dz);
+            let sections = Box::new(std::array::from_fn(|si| {
+                PalettedSection::single(if si <= 5 { STONE } else { AIR }).unwrap()
+            }));
+            world
+                .apply_snapshot(
+                    &ChunkSnapshot::try_new(ChunkSnapshotParts {
+                        dimension: dim,
+                        chunk,
+                        revision: 1,
+                        sections,
+                        biomes: domain::uniform_biome_column(domain::BiomeId::PLAINS),
+                    })
+                    .unwrap(),
+                    &limits,
+                )
+                .unwrap();
+        }
+    }
+
+    let sec2 = SectionKey::try_new(center, 2).unwrap();
+    assert!(world.enclosed_uniform_solid(dim, sec2, &registry));
+    let budget = ClientWorkBudget::try_new(0, 32).unwrap();
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
+    loop {
+        assert!(std::time::Instant::now() < deadline);
+        let admitted = scheduler
+            .dispatch(
+                NearDispatch {
+                    world: &world,
+                    dimension: dim,
+                    center,
+                    predicted_break: None,
+                    registry: &registry,
+                    budget,
+                },
+                &mut publisher,
+                &mut queue,
+            )
+            .unwrap();
+        let proposal = stage(
+            StageContext {
+                world: &world,
+                epoch: scheduler.epoch,
+                limits,
+                budget,
+                far_jobs: 0,
+            },
+            &mut publisher,
+            &mut queue,
+            &mut selection,
+        )
+        .unwrap();
+        publisher.commit(&mut queue, proposal);
+        if admitted == 0 && queue.pending_jobs() == 0 {
+            break;
+        }
+        std::thread::yield_now();
+    }
+    assert!(
+        !scheduler.admitted.contains_key(&sec2),
+        "enclosed uniform solid section should be skipped before mesh_view allocation"
+    );
+    assert!(
+        !publisher
+            .published_resources()
+            .iter()
+            .any(|k| *k.key() == TerrainKey::Section(sec2))
+    );
+
+    let border_pos = BlockPos::new(16, -24, 4);
+    assert_eq!(
+        east,
+        ChunkPos::new(border_pos.x() >> 4, border_pos.z() >> 4)
+    );
+    write_at(&mut world, border_pos, 1, AIR);
+    assert!(!world.enclosed_uniform_solid(dim, sec2, &registry));
+    loop {
+        assert!(std::time::Instant::now() < deadline);
+        scheduler
+            .dispatch(
+                NearDispatch {
+                    world: &world,
+                    dimension: dim,
+                    center,
+                    predicted_break: None,
+                    registry: &registry,
+                    budget,
+                },
+                &mut publisher,
+                &mut queue,
+            )
+            .unwrap();
+        let proposal = stage(
+            StageContext {
+                world: &world,
+                epoch: scheduler.epoch,
+                limits,
+                budget,
+                far_jobs: 0,
+            },
+            &mut publisher,
+            &mut queue,
+            &mut selection,
+        )
+        .unwrap();
+        publisher.commit(&mut queue, proposal);
+        if publisher
+            .published_resources()
+            .iter()
+            .any(|k| *k.key() == TerrainKey::Section(sec2))
+        {
+            break;
+        }
+        std::thread::yield_now();
+    }
+    let exposed_key = *publisher
+        .published_resources()
+        .iter()
+        .find(|k| *k.key() == TerrainKey::Section(sec2))
+        .unwrap();
+    assert_eq!(queue.prepared_resource(&exposed_key).unwrap().quads(), 1);
+
+    write_at(&mut world, border_pos, 2, STONE);
+    assert!(world.enclosed_uniform_solid(dim, sec2, &registry));
+    loop {
+        assert!(std::time::Instant::now() < deadline);
+        scheduler
+            .dispatch(
+                NearDispatch {
+                    world: &world,
+                    dimension: dim,
+                    center,
+                    predicted_break: None,
+                    registry: &registry,
+                    budget,
+                },
+                &mut publisher,
+                &mut queue,
+            )
+            .unwrap();
+        let proposal = stage(
+            StageContext {
+                world: &world,
+                epoch: scheduler.epoch,
+                limits,
+                budget,
+                far_jobs: 0,
+            },
+            &mut publisher,
+            &mut queue,
+            &mut selection,
+        )
+        .unwrap();
+        publisher.commit(&mut queue, proposal);
+        if let Some(current_key) = publisher
+            .published_resources()
+            .iter()
+            .find(|k| *k.key() == TerrainKey::Section(sec2))
+            && *current_key != exposed_key
+        {
+            assert_eq!(queue.prepared_resource(current_key).unwrap().quads(), 0);
+            break;
+        }
+        std::thread::yield_now();
+    }
 }

@@ -1,12 +1,23 @@
 use super::*;
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug)]
 pub struct AcceptedObservation {
     key: ObservationKey,
     source_tick: Option<u64>,
     packet: protocol::ServerPacket,
+    validated: bool,
     resolved: Vec<ResolvedActor>,
     suppressed_actor_records: Vec<usize>,
+}
+
+impl PartialEq for AcceptedObservation {
+    fn eq(&self, other: &Self) -> bool {
+        self.key == other.key
+            && self.source_tick == other.source_tick
+            && self.packet == other.packet
+            && self.resolved == other.resolved
+            && self.suppressed_actor_records == other.suppressed_actor_records
+    }
 }
 
 /// One prevalidated actor identity resolution: the confirmed live identity a
@@ -58,9 +69,52 @@ impl AcceptedObservation {
             key,
             source_tick,
             packet,
+            validated: false,
             resolved,
             suppressed_actor_records: Vec::new(),
         })
+    }
+
+    pub(crate) fn validated(
+        key: ObservationKey,
+        source_tick: Option<u64>,
+        packet: protocol::ServerPacket,
+        resolved: Vec<ResolvedActor>,
+    ) -> Self {
+        Self {
+            key,
+            source_tick,
+            packet,
+            validated: true,
+            resolved,
+            suppressed_actor_records: Vec::new(),
+        }
+    }
+
+    pub(crate) fn into_packet(self) -> protocol::ServerPacket {
+        self.packet
+    }
+
+    pub(crate) fn ensure_semantic(&self) -> Result<(), ClientError> {
+        if self.validated {
+            return Ok(());
+        }
+        self.decode_event().map(|_| ())
+    }
+
+    pub(crate) fn decode_event(&self) -> Result<domain::Event, ClientError> {
+        domain::Event::try_from(self.packet.clone()).map_err(|_| ClientError::InvalidInput)
+    }
+
+    pub(crate) fn event_if(
+        &self,
+        predicate: impl FnOnce(&protocol::ServerPacket) -> bool,
+    ) -> Result<Option<domain::Event>, ClientError> {
+        if predicate(&self.packet) {
+            return self.decode_event().map(Some);
+        }
+        self.ensure_semantic()?;
+        Ok(None)
     }
 
     pub fn key(&self) -> &ObservationKey {

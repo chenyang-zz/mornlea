@@ -108,7 +108,7 @@ impl IControl for MornleaChatFeature {
             }
             self.dirty = true;
         }
-        if self.log.tick(dt) {
+        if self.log.tick(dt) && !self.chat_open {
             self.dirty = true;
         }
         if self.chat_open {

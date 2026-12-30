@@ -1,0 +1,154 @@
+use std::alloc::{GlobalAlloc, Layout, System};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+
+use client::contracts::{ClientLimits, ConfirmedRevision, ObservationKey, SessionEpoch};
+use client::presentation::{AcceptedObservation, PublicationConsumption};
+use client::session::mirror::MirrorProvider;
+use domain::{Dimension, HostileId, PlayerId};
+use protocol::{
+    ChunkSnapshot, HOSTILE_KIND_NIGHTWALKER, HostileSpawn, HostileSpawnRecord, HostileState,
+    HostileStateRecord, RemotePlayerSpawn, SectionData, ServerPacket,
+};
+
+struct CountingAlloc;
+
+static TRACKING: AtomicBool = AtomicBool::new(false);
+static ALLOC_BYTES: AtomicUsize = AtomicUsize::new(0);
+static DEALLOC_BYTES: AtomicUsize = AtomicUsize::new(0);
+
+// SAFETY: Delegates directly to the system allocator while counting byte totals when enabled.
+unsafe impl GlobalAlloc for CountingAlloc {
+    unsafe fn alloc(&self, layout: Layout) -> *mut u8 {
+        if TRACKING.load(Ordering::Relaxed) {
+            ALLOC_BYTES.fetch_add(layout.size(), Ordering::Relaxed);
+        }
+        unsafe { System.alloc(layout) }
+    }
+
+    unsafe fn dealloc(&self, ptr: *mut u8, layout: Layout) {
+        if TRACKING.load(Ordering::Relaxed) {
+            DEALLOC_BYTES.fetch_add(layout.size(), Ordering::Relaxed);
+        }
+        unsafe { System.dealloc(ptr, layout) }
+    }
+
+    unsafe fn realloc(&self, ptr: *mut u8, layout: Layout, new_size: usize) -> *mut u8 {
+        if TRACKING.load(Ordering::Relaxed) {
+            DEALLOC_BYTES.fetch_add(layout.size(), Ordering::Relaxed);
+            ALLOC_BYTES.fetch_add(new_size, Ordering::Relaxed);
+        }
+        unsafe { System.realloc(ptr, layout, new_size) }
+    }
+}
+
+#[global_allocator]
+static GLOBAL: CountingAlloc = CountingAlloc;
+
+fn measure_freed_bytes(f: impl FnOnce()) -> usize {
+    ALLOC_BYTES.store(0, Ordering::SeqCst);
+    DEALLOC_BYTES.store(0, Ordering::SeqCst);
+    TRACKING.store(true, Ordering::SeqCst);
+    f();
+    TRACKING.store(false, Ordering::SeqCst);
+    let dealloc = DEALLOC_BYTES.load(Ordering::SeqCst);
+    let alloc = ALLOC_BYTES.load(Ordering::SeqCst);
+    dealloc.saturating_sub(alloc)
+}
+
+fn stage(epoch: SessionEpoch, revision: u64, packet: ServerPacket) -> AcceptedObservation {
+    let key = ObservationKey::try_new(epoch, ConfirmedRevision::new(revision), 0).unwrap();
+    AcceptedObservation::try_new(key, None, packet, Vec::new()).unwrap()
+}
+
+#[test]
+fn held_observation_bytes_covers_actual_retained_heap_for_dynamic_packets() {
+    let epoch = SessionEpoch::try_new(1).unwrap();
+    let limits = ClientLimits::try_new().unwrap();
+    let mut mirror = MirrorProvider::new(epoch, limits).unwrap();
+    mirror.admit().unwrap();
+
+    let hostile = HostileId::try_new(7).unwrap();
+    let spawn = ServerPacket::HostileSpawn(
+        HostileSpawn::new(
+            1,
+            vec![HostileSpawnRecord {
+                id: hostile,
+                dimension: Dimension::OVERWORLD,
+                position: [0.0, 64.0, 0.0],
+                yaw: 0.0,
+                health: 20,
+                kind: HOSTILE_KIND_NIGHTWALKER,
+            }],
+        )
+        .unwrap(),
+    );
+    mirror.commit(&stage(epoch, 1, spawn)).unwrap();
+    mirror
+        .consume(&PublicationConsumption::try_new(1, 0, 0, 0).unwrap())
+        .unwrap();
+
+    let sections: Vec<_> = (0..protocol::SECTIONS_PER_CHUNK)
+        .map(|index| SectionData::direct(index as i32, vec![0; 1024]))
+        .collect();
+    let chunk_snapshot = ServerPacket::ChunkSnapshot(
+        ChunkSnapshot::new(
+            Dimension::OVERWORLD,
+            0,
+            0,
+            1,
+            sections,
+            protocol::uniform_biome_sections(0),
+        )
+        .unwrap(),
+    );
+    let hostile_state = ServerPacket::HostileState(
+        HostileState::new(
+            2,
+            vec![HostileStateRecord {
+                id: hostile,
+                position: [1.0, 64.0, 2.0],
+                velocity: [0.0, 0.0, 0.0],
+                yaw: 0.5,
+                health: 20,
+                kind: HOSTILE_KIND_NIGHTWALKER,
+            }],
+        )
+        .unwrap(),
+    );
+    let remote_spawn = ServerPacket::RemotePlayerSpawn(
+        RemotePlayerSpawn::new(
+            PlayerId::try_from_bytes([0, 0, 0, 0, 0, 0, 0x40, 0, 0x80, 0, 0, 0, 0, 0, 0, 9])
+                .unwrap(),
+            "horizon_player_name".to_owned(),
+            3,
+            Dimension::OVERWORLD,
+            [2.0, 64.0, 3.0],
+            0.0,
+            0.0,
+        )
+        .unwrap(),
+    );
+
+    let consumption = PublicationConsumption::try_new(1, 0, 0, 0).unwrap();
+    for (index, (label, packet)) in [
+        ("chunk_snapshot", chunk_snapshot),
+        ("hostile_state", hostile_state),
+        ("remote_spawn", remote_spawn),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let revision = index as u64 + 2;
+        mirror.commit(&stage(epoch, revision, packet)).unwrap();
+        let before = mirror.held_observation_bytes().unwrap();
+        let freed = measure_freed_bytes(|| {
+            mirror.consume(&consumption).unwrap();
+        });
+        let after = mirror.held_observation_bytes().unwrap();
+        let charged = before - after;
+        assert!(
+            freed <= charged,
+            "{label}: queued observation retained {freed} heap bytes but held_observation_bytes only charged {charged} bytes"
+        );
+    }
+}

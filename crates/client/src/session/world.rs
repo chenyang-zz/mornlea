@@ -1,8 +1,9 @@
 mod section;
 
 use self::section::{
-    ConfirmedSection, biome_section_bytes, predicted_break_block, same_external_optics,
-    section_bytes, unpack_section,
+    ConfirmedSection, SectionRevisions, biome_section_bytes, column_heights, column_top,
+    is_enclosed_uniform_solid, mesh_columns, predicted_break_block, same_external_optics,
+    section_bytes, surface_section_mask, unpack_section,
 };
 use super::WorldConfirmed;
 use crate::preparation::near::SectionSummary;
@@ -16,42 +17,12 @@ use engine::native::contracts::MeshRegistry;
 use protocol::{MAX_Y, MIN_Y};
 use std::sync::Arc;
 
-#[derive(Clone, Copy, Debug, PartialEq)]
-struct SectionRevisions {
-    center_mesh: [u64; 24],
-    neighbor_window: [u64; 24],
-}
-
-impl SectionRevisions {
-    fn uniform(revision: u64) -> Self {
-        Self {
-            center_mesh: [revision; 24],
-            neighbor_window: [revision; 24],
-        }
-    }
-
-    fn record_local_edit(&mut self, section: usize, revision: u64) {
-        self.center_mesh[section] = revision;
-    }
-
-    fn record_optical_edit(&mut self, section: usize, revision: u64) {
-        let lo = section.saturating_sub(1);
-        let hi = (section + 1).min(23);
-        self.center_mesh[lo..=hi].fill(revision);
-        self.neighbor_window[lo..=hi].fill(revision);
-    }
-
-    fn record_sky_shift(&mut self, section: usize, revision: u64) {
-        self.center_mesh[section] = revision;
-        self.neighbor_window[section] = revision;
-    }
-}
-
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct ChunkContent {
     sections: Box<[Arc<ConfirmedSection>; 24]>,
     biomes: Box<[BiomeSection; 24]>,
     heights: [i16; 256],
+    surface_sections: u32,
     revision: u64,
     revisions: SectionRevisions,
     pub(super) bytes: usize,
@@ -73,21 +44,6 @@ impl MeshNeighborhood<'_> {
 }
 
 impl ChunkContent {
-    fn column_top(sections: &[Arc<ConfirmedSection>; 24], column: usize, end: i32) -> i16 {
-        for y in (0..(end - MIN_Y) as usize).rev() {
-            let index = (y % 16) * 256 + column;
-            if sections[y / 16]
-                .blocks
-                .block_at(index)
-                .expect("checked section")
-                != 0
-            {
-                return (MIN_Y + y as i32) as i16;
-            }
-        }
-        (MIN_Y - 1) as i16
-    }
-
     pub(super) fn block_at(&self, position: BlockPos) -> Option<u16> {
         let index = chunk_block_index(position) as usize;
         self.sections[index / 4096].blocks.block_at(index % 4096)
@@ -126,24 +82,6 @@ impl ChunkContent {
     }
 }
 
-fn mesh_columns(dimension: Dimension, chunk: ChunkPos) -> Result<[(u8, i64, i64); 9], ClientError> {
-    let mut keys = [(dimension.get(), 0, 0); 9];
-    for cx in 0..3 {
-        let x = chunk
-            .x()
-            .checked_add(cx as i32 - 1)
-            .ok_or(ClientError::InvalidInput)?;
-        for cz in 0..3 {
-            let z = chunk
-                .z()
-                .checked_add(cz as i32 - 1)
-                .ok_or(ClientError::InvalidInput)?;
-            keys[cx * 3 + cz] = (dimension.get(), i64::from(x), i64::from(z));
-        }
-    }
-    Ok(keys)
-}
-
 impl WorldConfirmed {
     pub(crate) fn single_air(&self, dimension: Dimension, section: SectionKey, air: u16) -> bool {
         let chunk = section.chunk();
@@ -155,6 +93,56 @@ impl WorldConfirmed {
                     .as_single()
                     == Some(air)
             })
+    }
+
+    pub(crate) fn surface_sections(&self, dimension: Dimension, chunk: ChunkPos) -> u32 {
+        self.content
+            .get(&(dimension.get(), i64::from(chunk.x()), i64::from(chunk.z())))
+            .map_or(0, |column| column.surface_sections)
+    }
+
+    pub(crate) fn enclosed_uniform_solid(
+        &self,
+        dimension: Dimension,
+        section: SectionKey,
+        registry: &MeshRegistry,
+    ) -> bool {
+        let si = usize::from(section.section());
+        if si == 0 || si >= 23 {
+            return false;
+        }
+        let dim = dimension.get();
+        let cx = section.chunk().x();
+        let cz = section.chunk().z();
+        let (Some(nx), Some(px), Some(nz), Some(pz)) = (
+            cx.checked_sub(1),
+            cx.checked_add(1),
+            cz.checked_sub(1),
+            cz.checked_add(1),
+        ) else {
+            return false;
+        };
+        let (Some(center), Some(c_nx), Some(c_px), Some(c_nz), Some(c_pz)) = (
+            self.content.get(&(dim, i64::from(cx), i64::from(cz))),
+            self.content.get(&(dim, i64::from(nx), i64::from(cz))),
+            self.content.get(&(dim, i64::from(px), i64::from(cz))),
+            self.content.get(&(dim, i64::from(cx), i64::from(nz))),
+            self.content.get(&(dim, i64::from(cx), i64::from(pz))),
+        ) else {
+            return false;
+        };
+        is_enclosed_uniform_solid(
+            &center.sections[si].blocks,
+            [
+                &center.sections[si - 1].blocks,
+                &center.sections[si + 1].blocks,
+                &c_nx.sections[si].blocks,
+                &c_px.sections[si].blocks,
+                &c_nz.sections[si].blocks,
+                &c_pz.sections[si].blocks,
+            ],
+            registry,
+        )
     }
 
     pub(crate) fn mesh_view(
@@ -228,7 +216,7 @@ impl WorldConfirmed {
                         if *cell == registry.air() && i32::from(content.heights[column]) == pos.y()
                         {
                             heights[horizontal][column] =
-                                ChunkContent::column_top(&content.sections, column, pos.y());
+                                column_top(&content.sections, column, pos.y());
                         }
                         summary.merge(SectionSummary::from_sections(cells, registry));
                     } else {
@@ -360,14 +348,14 @@ impl WorldConfirmed {
         let biomes = Box::new(std::array::from_fn(|index| {
             snapshot.biomes()[index].clone()
         }));
-        let heights =
-            std::array::from_fn(|column| ChunkContent::column_top(&sections, column, MAX_Y));
+        let (heights, surface_sections) = column_heights(&sections);
         self.content.insert(
             key,
             Arc::new(ChunkContent {
                 sections,
                 biomes,
                 heights,
+                surface_sections,
                 revision: snapshot.revision(),
                 revisions: SectionRevisions::uniform(snapshot.revision()),
                 bytes,
@@ -463,7 +451,7 @@ impl WorldConfirmed {
         }
         for (column, changed) in touched.iter().enumerate() {
             if *changed {
-                let top = ChunkContent::column_top(&sections, column, MAX_Y);
+                let top = column_top(&sections, column, MAX_Y);
                 let old = heights[column];
                 heights[column] = top;
                 if old != top {
@@ -477,12 +465,14 @@ impl WorldConfirmed {
                 }
             }
         }
+        let surface_sections = surface_section_mask(&heights);
         self.content.insert(
             key,
             Arc::new(ChunkContent {
                 sections,
                 biomes,
                 heights,
+                surface_sections,
                 revision: changes.new_revision(),
                 revisions,
                 bytes,

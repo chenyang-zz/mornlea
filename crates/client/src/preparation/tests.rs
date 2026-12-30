@@ -504,3 +504,38 @@ fn refresh_reuses_warm_scratch_or_releases_an_idle_worker() {
         assert!(queue.charge() <= bytes);
     }
 }
+
+#[test]
+fn parallel_workers_run_far_lod_off_thread_without_stalling_near_jobs() {
+    let registry = crate::runtime_data::mesh_registry().unwrap();
+    let limits = ClientLimits::try_new().unwrap();
+    let mut queue = PreparationQueue::new(limits).parallel_near(true);
+    let t1 = queue.try_submit(near_job(&registry, 1, 0)).unwrap();
+    let t2 = queue.try_submit(far_job_for(2)).unwrap();
+    let t3 = queue.try_submit(near_job(&registry, 3, 2)).unwrap();
+
+    assert_eq!(queue.work(ClientWorkBudget::try_new(0, 3).unwrap()), 0);
+    assert_eq!(queue.pending_jobs(), 3);
+    assert!(queue.charge() <= limits.preparation_bytes());
+
+    finish_jobs(&mut queue, 3);
+    let r1 = queue.poll_ready().unwrap();
+    let r2 = queue.poll_ready().unwrap();
+    let r3 = queue.poll_ready().unwrap();
+    assert_eq!(r1.ticket(), t1);
+    assert_eq!(r1.into_outcome().unwrap().quads(), 6);
+    assert_eq!(r2.ticket(), t2);
+    assert!(r2.into_outcome().unwrap().quads() > 0);
+    assert_eq!(r3.ticket(), t3);
+    assert_eq!(r3.into_outcome().unwrap().quads(), 6);
+    assert!(queue.poll_ready().is_none());
+
+    let charge = queue.charge();
+    assert_eq!(
+        queue
+            .invalidate(SessionEpoch::try_new(1).unwrap())
+            .bytes_released(),
+        charge as u64
+    );
+    assert_eq!(queue.charge(), 0);
+}

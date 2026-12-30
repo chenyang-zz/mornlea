@@ -38,9 +38,9 @@ pub fn project_task(
         if key.epoch() != view.frame_epoch() {
             return Err(ClientError::StaleEpoch);
         }
-        let event =
-            Event::try_from(observation.packet().clone()).map_err(|_| ClientError::InvalidInput)?;
-        let Event::Chat(event) = event else {
+        let Some(Event::Chat(event)) = observation
+            .event_if(|packet| matches!(packet, protocol::ServerPacket::ChatEvent(_)))?
+        else {
             continue;
         };
         let ChatBody::Task {

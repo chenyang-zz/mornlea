@@ -216,7 +216,10 @@ fn source_encoded_tick_whole_pass_cohorts() {
     let observed = encoded_tick_run(&mut state, &mut encoding);
     encoded_tick_join(&mut encoding);
     assert!(!observed.first_ready);
-    assert_eq!(observed.peak_requests, 2);
+    assert_eq!(
+        observed.peak_requests,
+        crate::core::chunk_encoding::MAX_CHUNK_ENCODE_REQUESTS
+    );
     let publication = observed.publication.unwrap();
     for owner in sessions {
         assert_eq!(encoded_tick_snapshots(&publication, owner), keys);

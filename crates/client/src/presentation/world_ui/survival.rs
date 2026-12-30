@@ -36,22 +36,23 @@ pub fn project_survival(
         if key.epoch() != view.frame_epoch() {
             return Err(ClientError::StaleEpoch);
         }
-        let event =
-            Event::try_from(observation.packet().clone()).map_err(|_| ClientError::InvalidInput)?;
-        if let Event::PlayerState(state) = event {
-            let record = WorldUiRecord::try_new(
-                header(view, observation.source_tick())?,
-                WorldUiView::Survival(state.survival()),
-            )?;
-            records.push(OrderedRecord::try_new(
-                ProjectionOrder::Confirmed {
-                    observation: key,
-                    record_ordinal: 0,
-                },
-                stable_key(),
-                record,
-            )?);
-        }
+        let Some(Event::PlayerState(state)) = observation
+            .event_if(|packet| matches!(packet, protocol::ServerPacket::PlayerState(_)))?
+        else {
+            continue;
+        };
+        let record = WorldUiRecord::try_new(
+            header(view, observation.source_tick())?,
+            WorldUiView::Survival(state.survival()),
+        )?;
+        records.push(OrderedRecord::try_new(
+            ProjectionOrder::Confirmed {
+                observation: key,
+                record_ordinal: 0,
+            },
+            stable_key(),
+            record,
+        )?);
     }
     Ok(records)
 }

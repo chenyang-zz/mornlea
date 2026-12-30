@@ -17,6 +17,12 @@ pub(super) struct Publication {
     pacing: UploadPacing,
 }
 
+impl Publication {
+    pub(super) fn has_pending(&self) -> bool {
+        !self.pending.is_empty()
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct RustTerrainReport {
     pub(crate) live_sections: usize,

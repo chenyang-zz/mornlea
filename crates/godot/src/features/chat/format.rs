@@ -189,16 +189,16 @@ impl ChatLog {
         if !delta_secs.is_finite() || delta_secs <= 0.0 {
             return false;
         }
-        let mut fading_visible = false;
+        let mut alpha_changed = false;
         for line in &mut self.lines {
             let before = line_alpha(line.age_secs, false);
             line.age_secs = (line.age_secs + delta_secs).min(CHAT_FADE_SECS + 1.0);
             let after = line_alpha(line.age_secs, false);
-            if before > 0.0 || after > 0.0 {
-                fading_visible = true;
+            if before != after {
+                alpha_changed = true;
             }
         }
-        fading_visible
+        alpha_changed
     }
 
     pub(crate) fn reset_scroll(&mut self) {

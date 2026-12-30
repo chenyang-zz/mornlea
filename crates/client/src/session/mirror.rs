@@ -17,7 +17,10 @@ mod freshness;
 mod provider;
 use freshness::SourceFreshness;
 mod events;
-use events::{StagedMirror, actor_state_len, check_actor_capacity, stage_event};
+use events::{
+    actor_state_len, apply_world_event, check_actor_capacity, is_world_event, stage_actor_event,
+    stage_inventory_event, stage_world_ui_event, touches_actor_freshness,
+};
 
 const CHAT_WINDOW_CAPACITY: usize = 32;
 
@@ -168,9 +171,98 @@ fn source_tick(event: &Event) -> Option<u64> {
     }
 }
 
+pub(super) enum ObservationPushPlan {
+    ReuseBacking,
+    SwapEmpty(Vec<AcceptedObservation>),
+    GrowTo(usize),
+}
+
+pub(super) fn plan_observation_push(
+    observations: &Vec<AcceptedObservation>,
+    added: &AcceptedObservation,
+    limit: usize,
+) -> Result<ObservationPushPlan, ClientError> {
+    let elem_size = std::mem::size_of::<AcceptedObservation>();
+    let mut dynamic = observation_dynamic_bytes(added)?;
+    for existing in observations {
+        dynamic = dynamic
+            .checked_add(observation_dynamic_bytes(existing)?)
+            .ok_or(ClientError::Capacity)?;
+    }
+    if observations.len() < observations.capacity() {
+        let backing = observations
+            .capacity()
+            .checked_mul(elem_size)
+            .ok_or(ClientError::Capacity)?;
+        if backing.checked_add(dynamic).ok_or(ClientError::Capacity)? > limit {
+            return Err(ClientError::Capacity);
+        }
+        return Ok(ObservationPushPlan::ReuseBacking);
+    }
+    if observations.is_empty() {
+        let mut grown = Vec::<AcceptedObservation>::new();
+        grown.try_reserve(1).map_err(|_| ClientError::Capacity)?;
+        let backing = grown
+            .capacity()
+            .checked_mul(elem_size)
+            .ok_or(ClientError::Capacity)?;
+        if backing.checked_add(dynamic).ok_or(ClientError::Capacity)? > limit {
+            return Err(ClientError::Capacity);
+        }
+        return Ok(ObservationPushPlan::SwapEmpty(grown));
+    }
+    let next_cap = observations
+        .capacity()
+        .checked_mul(2)
+        .ok_or(ClientError::Capacity)?;
+    let backing = next_cap
+        .checked_mul(elem_size)
+        .ok_or(ClientError::Capacity)?;
+    if backing.checked_add(dynamic).ok_or(ClientError::Capacity)? > limit {
+        return Err(ClientError::Capacity);
+    }
+    Ok(ObservationPushPlan::GrowTo(next_cap))
+}
+
+pub(super) fn apply_observation_push(
+    observations: &mut Vec<AcceptedObservation>,
+    plan: ObservationPushPlan,
+    committed: AcceptedObservation,
+) -> Result<(), ClientError> {
+    match plan {
+        ObservationPushPlan::ReuseBacking => {
+            observations.push(committed);
+        }
+        ObservationPushPlan::SwapEmpty(mut grown) => {
+            grown.push(committed);
+            *observations = grown;
+        }
+        ObservationPushPlan::GrowTo(next_cap) => {
+            observations
+                .try_reserve_exact(next_cap - observations.len())
+                .map_err(|_| ClientError::Capacity)?;
+            observations.push(committed);
+        }
+    }
+    Ok(())
+}
+
 pub(crate) fn observation_queue_bytes(
     observations: &Vec<AcceptedObservation>,
 ) -> Result<usize, ClientError> {
+    let mut total = observations
+        .capacity()
+        .checked_mul(std::mem::size_of::<AcceptedObservation>())
+        .ok_or(ClientError::Capacity)?;
+    for observation in observations {
+        total = total
+            .checked_add(observation_dynamic_bytes(observation)?)
+            .ok_or(ClientError::Capacity)?;
+    }
+    Ok(total)
+}
+
+fn observation_dynamic_bytes(observation: &AcceptedObservation) -> Result<usize, ClientError> {
     use std::mem::size_of;
     fn storage<T>(values: &Vec<T>) -> Result<usize, ClientError> {
         values
@@ -182,78 +274,72 @@ pub(crate) fn observation_queue_bytes(
         *total = total.checked_add(bytes).ok_or(ClientError::Capacity)?;
         Ok(())
     }
-    let mut total = storage(observations)?;
-    for observation in observations {
-        add(
-            &mut total,
-            observation
-                .resolved()
-                .len()
-                .checked_mul(size_of::<ResolvedActor>())
-                .ok_or(ClientError::Capacity)?,
-        )?;
-        add(&mut total, observation.actor_suppression_bytes()?)?;
-        use protocol::ServerPacket::*;
-        match observation.packet() {
-            ChunkSnapshot(snapshot) => {
-                add(&mut total, storage(&snapshot.sections)?)?;
-                for section in &snapshot.sections {
-                    add(&mut total, storage(&section.palette)?)?;
-                    add(&mut total, storage(&section.packed)?)?;
-                }
-                add(&mut total, storage(&snapshot.biomes)?)?;
-                for biome in &snapshot.biomes {
-                    if let protocol::BiomeSectionData::Dense(cells) = biome {
-                        add(&mut total, storage(cells)?)?;
-                    }
+    let mut total = observation
+        .resolved()
+        .len()
+        .checked_mul(size_of::<ResolvedActor>())
+        .ok_or(ClientError::Capacity)?;
+    add(&mut total, observation.actor_suppression_bytes()?)?;
+    use protocol::ServerPacket::*;
+    match observation.packet() {
+        ChunkSnapshot(snapshot) => {
+            add(&mut total, storage(&snapshot.sections)?)?;
+            for section in &snapshot.sections {
+                add(&mut total, storage(&section.palette)?)?;
+                add(&mut total, storage(&section.packed)?)?;
+            }
+            add(&mut total, storage(&snapshot.biomes)?)?;
+            for biome in &snapshot.biomes {
+                if let protocol::BiomeSectionData::Dense(cells) = biome {
+                    add(&mut total, storage(cells)?)?;
                 }
             }
-            BlockChanges(packet) => add(&mut total, storage(&packet.changes)?)?,
-            ForgetChunks(packet) => add(&mut total, storage(&packet.chunks)?)?,
-            RemotePlayerStates(packet) => add(&mut total, storage(&packet.players)?)?,
-            ItemDropUpserts(packet) => add(&mut total, storage(&packet.drops)?)?,
-            ItemDropRemoves(packet) => add(&mut total, storage(&packet.ids)?)?,
-            CompanionStates(packet) => add(&mut total, storage(&packet.states)?)?,
-            HostileSpawn(packet) => add(&mut total, storage(&packet.spawns)?)?,
-            HostileState(packet) => add(&mut total, storage(&packet.states)?)?,
-            HostileDespawn(packet) => add(&mut total, storage(&packet.ids)?)?,
-            PassiveSpawn(packet) => add(&mut total, storage(&packet.spawns)?)?,
-            PassiveState(packet) => add(&mut total, storage(&packet.states)?)?,
-            PassiveDespawn(packet) => add(&mut total, storage(&packet.despawns)?)?,
-            ProjectileSpawn(packet) => add(&mut total, storage(&packet.spawns)?)?,
-            ProjectileState(packet) => add(&mut total, storage(&packet.states)?)?,
-            ProjectileDespawn(packet) => add(&mut total, storage(&packet.ids)?)?,
-            FallingBlockSpawn(packet) => add(&mut total, storage(&packet.spawns)?)?,
-            FallingBlockState(packet) => add(&mut total, storage(&packet.states)?)?,
-            FallingBlockDespawn(packet) => add(&mut total, storage(&packet.ids)?)?,
-            RemotePlayerSpawn(packet) => add(&mut total, packet.display_name.capacity())?,
-            CompanionSpawn(packet) => add(&mut total, packet.name.capacity())?,
-            ChatEvent(packet) => {
-                for text in [
-                    &packet.player_name,
-                    &packet.companion_name,
-                    &packet.command,
-                    &packet.speech,
-                ] {
-                    add(&mut total, text.capacity())?;
-                }
-            }
-            LoginReject(packet) => add(&mut total, packet.message.capacity())?,
-            Disconnect(packet) => add(&mut total, packet.message.capacity())?,
-            LoginSuccess(_)
-            | PlayerState(_)
-            | CommandRejected(_)
-            | KeepAlive(_)
-            | RemotePlayerDespawn(_)
-            | InventoryState(_)
-            | FurnaceState(_)
-            | ContainerClosed(_)
-            | ChestState(_)
-            | CompanionDespawn(_)
-            | PlaceBlockSucceeded(_)
-            | CraftingState(_)
-            | CombatHit(_) => {}
         }
+        BlockChanges(packet) => add(&mut total, storage(&packet.changes)?)?,
+        ForgetChunks(packet) => add(&mut total, storage(&packet.chunks)?)?,
+        RemotePlayerStates(packet) => add(&mut total, storage(&packet.players)?)?,
+        ItemDropUpserts(packet) => add(&mut total, storage(&packet.drops)?)?,
+        ItemDropRemoves(packet) => add(&mut total, storage(&packet.ids)?)?,
+        CompanionStates(packet) => add(&mut total, storage(&packet.states)?)?,
+        HostileSpawn(packet) => add(&mut total, storage(&packet.spawns)?)?,
+        HostileState(packet) => add(&mut total, storage(&packet.states)?)?,
+        HostileDespawn(packet) => add(&mut total, storage(&packet.ids)?)?,
+        PassiveSpawn(packet) => add(&mut total, storage(&packet.spawns)?)?,
+        PassiveState(packet) => add(&mut total, storage(&packet.states)?)?,
+        PassiveDespawn(packet) => add(&mut total, storage(&packet.despawns)?)?,
+        ProjectileSpawn(packet) => add(&mut total, storage(&packet.spawns)?)?,
+        ProjectileState(packet) => add(&mut total, storage(&packet.states)?)?,
+        ProjectileDespawn(packet) => add(&mut total, storage(&packet.ids)?)?,
+        FallingBlockSpawn(packet) => add(&mut total, storage(&packet.spawns)?)?,
+        FallingBlockState(packet) => add(&mut total, storage(&packet.states)?)?,
+        FallingBlockDespawn(packet) => add(&mut total, storage(&packet.ids)?)?,
+        RemotePlayerSpawn(packet) => add(&mut total, packet.display_name.capacity())?,
+        CompanionSpawn(packet) => add(&mut total, packet.name.capacity())?,
+        ChatEvent(packet) => {
+            for text in [
+                &packet.player_name,
+                &packet.companion_name,
+                &packet.command,
+                &packet.speech,
+            ] {
+                add(&mut total, text.capacity())?;
+            }
+        }
+        LoginReject(packet) => add(&mut total, packet.message.capacity())?,
+        Disconnect(packet) => add(&mut total, packet.message.capacity())?,
+        LoginSuccess(_)
+        | PlayerState(_)
+        | CommandRejected(_)
+        | KeepAlive(_)
+        | RemotePlayerDespawn(_)
+        | InventoryState(_)
+        | FurnaceState(_)
+        | ContainerClosed(_)
+        | ChestState(_)
+        | CompanionDespawn(_)
+        | PlaceBlockSucceeded(_)
+        | CraftingState(_)
+        | CombatHit(_) => {}
     }
     Ok(total)
 }

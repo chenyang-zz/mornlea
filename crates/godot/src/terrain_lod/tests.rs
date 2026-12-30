@@ -9,11 +9,12 @@ use ::client::{
 use domain::{Dimension, blocks};
 
 use super::decode::{
-    FarQuad, LOD_TILE_COLUMNS, block_tint_rgb, decode_far_quads, decode_lod_quads,
+    FAR_LOD_Y_BIAS, FarQuad, LOD_TILE_COLUMNS, block_tint_rgb, decode_far_quads, decode_lod_quads,
+    effective_far_material, face_shade_factor,
 };
 use super::{
-    FarTerrainAction, FarTileBookkeeping, FarTileKey, FarTileVersion, extract_far_actions,
-    far_daylight_brightness,
+    FarTerrainAction, FarTileBookkeeping, FarTileKey, FarTileVersion,
+    GPU_FAR_UPLOAD_BUDGET_PER_FRAME, extract_far_actions, far_daylight_brightness,
 };
 
 fn cross(a: [f32; 3], b: [f32; 3]) -> [f32; 3] {
@@ -96,7 +97,7 @@ fn decoded_far_faces_have_outward_godot_cw_winding_and_exact_world_alignment() {
     assert_eq!(mesh.indices.len(), 30);
 
     for vertex in &mesh.positions[0..4] {
-        assert!((vertex[1] - 65.0).abs() < 1e-5);
+        assert!((vertex[1] - (65.0 + FAR_LOD_Y_BIAS)).abs() < 1e-5);
     }
 
     for tri in mesh.indices.chunks_exact(3) {
@@ -244,6 +245,140 @@ fn far_bookkeeping_extracts_far_records_dedups_versions_and_evicts_on_remove_or_
     );
 
     assert!(far_daylight_brightness(1.0) > far_daylight_brightness(0.08));
+}
+
+#[test]
+fn far_decode_applies_cliff_strata_and_near_shading() {
+    let tile = TilePos::new(1, -2);
+    let base_x = tile.x() * LOD_TILE_COLUMNS;
+    let base_z = tile.z() * LOD_TILE_COLUMNS;
+    let top_grass = FarQuad {
+        x: base_x,
+        z: base_z,
+        y: 64,
+        w: 4,
+        d: 4,
+        face: LodFace::Top,
+        material: blocks::GRASS,
+        shade: 255,
+    };
+    let step_grass = FarQuad {
+        face: LodFace::PosX,
+        d: 1,
+        shade: 153,
+        ..top_grass
+    };
+    let shallow_cliff = FarQuad {
+        face: LodFace::PosX,
+        d: 2,
+        shade: 153,
+        ..top_grass
+    };
+    let shallow_snow = FarQuad {
+        face: LodFace::PosX,
+        d: 2,
+        material: blocks::SNOW_BLOCK,
+        shade: 153,
+        ..top_grass
+    };
+    let tall_cliff = FarQuad {
+        face: LodFace::PosZ,
+        d: 5,
+        material: blocks::SNOW_BLOCK,
+        shade: 204,
+        ..top_grass
+    };
+
+    assert_eq!(effective_far_material(top_grass), blocks::GRASS);
+    assert_eq!(effective_far_material(step_grass), blocks::GRASS);
+    assert_eq!(effective_far_material(shallow_cliff), blocks::DIRT);
+    assert_eq!(effective_far_material(shallow_snow), blocks::SNOW_BLOCK);
+    assert_eq!(effective_far_material(tall_cliff), blocks::STONE);
+    assert!((face_shade_factor(LodFace::Top, 255) - 1.0).abs() < 1e-6);
+    assert!((face_shade_factor(LodFace::PosZ, 204) - 0.84 * 0.69).abs() < 1e-6);
+    assert!((face_shade_factor(LodFace::PosX, 153) - 0.68 * 0.69).abs() < 1e-6);
+}
+
+#[test]
+fn far_bookkeeping_coalesces_same_frame_replacements_defers_cutouts_and_budgets_gpu() {
+    let epoch = SessionEpoch::try_new(1).unwrap();
+    let overworld = Dimension::new(0).unwrap();
+    let mk_upsert = |tx: i32, tz: i32, rev: u64| {
+        let tile = TilePos::new(tx, tz);
+        let key = FarTileKey {
+            dimension: overworld,
+            tile,
+        };
+        let resource = PreparedResourceKey::try_new(
+            epoch,
+            overworld,
+            TerrainKey::LodTile(tile),
+            rev,
+            rev,
+            rev,
+        )
+        .unwrap();
+        FarTerrainAction::Upsert(super::PendingFarUpsert {
+            key,
+            version: FarTileVersion {
+                generation: rev,
+                content_revision: rev,
+            },
+            resource,
+        })
+    };
+
+    let mut book = FarTileBookkeeping::default();
+    let k0 = FarTileKey {
+        dimension: overworld,
+        tile: TilePos::new(0, 0),
+    };
+    let k1 = FarTileKey {
+        dimension: overworld,
+        tile: TilePos::new(1, 0),
+    };
+    let k2 = FarTileKey {
+        dimension: overworld,
+        tile: TilePos::new(2, 0),
+    };
+
+    assert!(book.apply_actions([mk_upsert(0, 0, 1)], false).is_empty());
+    let first = book.take_ready_pending(false, None);
+    assert_eq!(first.len(), 1);
+    book.mark_uploaded(first[0].key, first[0].version);
+
+    let evicted = book.apply_actions([FarTerrainAction::Remove(k0), mk_upsert(0, 0, 2)], false);
+    assert!(evicted.is_empty());
+    assert_eq!(book.active_len(), 1);
+    assert_eq!(book.pending_len(), 1);
+
+    assert!(
+        book.apply_actions([mk_upsert(1, 0, 1), mk_upsert(2, 0, 1)], true)
+            .is_empty()
+    );
+    let ready_during_near = book.take_ready_pending(true, Some(GPU_FAR_UPLOAD_BUDGET_PER_FRAME));
+    assert_eq!(ready_during_near.len(), 2);
+    assert!(ready_during_near.iter().all(|item| item.key != k0));
+    for item in ready_during_near {
+        book.mark_uploaded(item.key, item.version);
+    }
+    assert_eq!(book.pending_len(), 1);
+
+    assert!(
+        book.apply_actions([FarTerrainAction::Remove(k1)], true)
+            .is_empty()
+    );
+    assert_eq!(book.deferred_remove_len(), 1);
+    assert_eq!(book.active_len(), 3);
+
+    let flushed_evictions = book.apply_actions([], false);
+    assert_eq!(flushed_evictions, vec![k1]);
+    assert_eq!(book.deferred_remove_len(), 0);
+    let ready_after = book.take_ready_pending(false, Some(GPU_FAR_UPLOAD_BUDGET_PER_FRAME));
+    assert_eq!(ready_after.len(), 1);
+    assert_eq!(ready_after[0].key, k0);
+    assert_eq!(ready_after[0].version.content_revision, 2);
+    let _ = k2;
 }
 
 #[test]

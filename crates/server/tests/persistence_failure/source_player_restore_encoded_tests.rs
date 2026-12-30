@@ -146,7 +146,9 @@ fn encoded_acquisition_actual(saved: bool, workers: usize) {
         assert_eq!(observation.held, observation.before);
         assert_eq!(observation.report.publication.tick, observation.before);
         assert_eq!(observation.after, observation.before + 1);
-        assert!(observation.peak_requests <= 1);
+        assert!(
+            observation.peak_requests <= server::core::chunk_encoding::MAX_CHUNK_ENCODE_REQUESTS
+        );
         assert_eq!(observation.report.first_error, None);
     }
     let snapshot = snapshots

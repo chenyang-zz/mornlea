@@ -296,6 +296,7 @@ fn build_frame_work(
         }
     }
 
+    let linear = linear_lut();
     let far_brightness = far_daylight_brightness(if sky_light_floor > 0.0 {
         sky_light_floor
     } else {
@@ -320,7 +321,8 @@ fn build_frame_work(
             {
                 continue;
             }
-            let rgb = quad.display_rgb.map(|c| c * far_brightness);
+            let rgb =
+                sample::tone_map(quad.linear_rgb(layers, linear), quad.shade * far_brightness);
             emit_far_quad(clips, width, height, rgb, &mut work.far_tris);
         }
     }

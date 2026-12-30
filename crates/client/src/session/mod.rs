@@ -322,6 +322,30 @@ impl ConfirmedMirror {
     pub fn crafting_revision(&self, size: CraftingSize) -> Option<ConfirmedRevision> {
         self.inventory.crafting_revision(size)
     }
+
+    pub(super) fn set_phase(&mut self, phase: SessionPhase) {
+        self.phase = phase;
+    }
+
+    pub(super) fn advance_revision(&mut self, revision: ConfirmedRevision) {
+        self.revision = revision;
+    }
+
+    pub(super) fn world_mut(&mut self) -> &mut WorldConfirmed {
+        &mut self.world
+    }
+
+    pub(super) fn replace_actors(&mut self, actors: ActorConfirmed) {
+        self.actors = actors;
+    }
+
+    pub(super) fn replace_inventory(&mut self, inventory: InventoryConfirmed) {
+        self.inventory = inventory;
+    }
+
+    pub(super) fn replace_world_ui(&mut self, world_ui: WorldUiConfirmed) {
+        self.world_ui = world_ui;
+    }
 }
 
 pub struct WorldBlockCursor<'a> {

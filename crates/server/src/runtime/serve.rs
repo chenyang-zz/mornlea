@@ -120,26 +120,46 @@ impl fmt::Display for ServeError {
 /// Tests inject [`super::host_tick::ManualClock`] and pass `idle_sleep: None`,
 /// advancing the clock themselves between iterations via [`HostTickScheduler::clock_mut`].
 pub fn run_paced_loop<C: HostClock>(
-    mut scheduler: HostTickScheduler<C>,
+    scheduler: HostTickScheduler<C>,
     mut stop: impl FnMut(&mut HostTickScheduler<C>) -> bool,
     mut on_tick: impl FnMut(),
     idle_sleep: Option<Duration>,
 ) -> HostTickMetrics {
-    while !stop(&mut scheduler) {
+    let mut unit = ();
+    run_paced_loop_with_idle(
+        scheduler,
+        &mut unit,
+        |sched, _| stop(sched),
+        |_| on_tick(),
+        |_| {},
+        idle_sleep,
+    )
+}
+
+pub(super) fn run_paced_loop_with_idle<C: HostClock, S>(
+    mut scheduler: HostTickScheduler<C>,
+    state: &mut S,
+    mut stop: impl FnMut(&mut HostTickScheduler<C>, &S) -> bool,
+    mut on_tick: impl FnMut(&mut S),
+    mut on_idle: impl FnMut(&mut S),
+    idle_sleep: Option<Duration>,
+) -> HostTickMetrics {
+    while !stop(&mut scheduler, state) {
         let due = scheduler.poll();
         if due == 0 {
+            on_idle(state);
             if let Some(pause) = idle_sleep {
                 std::thread::sleep(pause);
             }
             continue;
         }
         let start = scheduler.clock().now();
-        on_tick();
+        on_tick(state);
         let elapsed = scheduler.clock().now().saturating_duration_since(start);
         scheduler.record_tick_duration(elapsed);
-        if due == 2 && !stop(&mut scheduler) {
+        if due == 2 && !stop(&mut scheduler, state) {
             let start = scheduler.clock().now();
-            on_tick();
+            on_tick(state);
             let elapsed = scheduler.clock().now().saturating_duration_since(start);
             scheduler.record_tick_duration(elapsed);
         }

@@ -19,7 +19,7 @@ impl LiveSession {
             far_terrain,
             self.identity.login().view_distance,
             LodConfig::DEFAULT_FAR_MULTIPLIER,
-            LodStep::try_new(4)?,
+            LodStep::try_new(2)?,
             4 << 20,
         )?;
         let params = crate::runtime_data::worldgen_params(
@@ -74,9 +74,20 @@ impl LiveSession {
         while self.effects_cursor < self.mirror.observations().len() {
             let observation = &self.mirror.observations()[self.effects_cursor];
             let observation_key = *observation.key();
-            let event = Event::try_from(observation.packet().clone())
-                .map_err(|_| ClientError::InvalidInput)?;
-            match event {
+            let Some(event) = observation.event_if(|packet| {
+                matches!(
+                    packet,
+                    protocol::ServerPacket::PlayerState(_)
+                        | protocol::ServerPacket::InventoryState(_)
+                        | protocol::ServerPacket::CommandRejected(_)
+                        | protocol::ServerPacket::PlaceBlockSucceeded(_)
+                )
+            })?
+            else {
+                self.effects_cursor += 1;
+                continue;
+            };
+            match &event {
                 Event::PlayerState(state)
                     if state.server_tick() > self.player_source.map_or(0, |source| source.0) =>
                 {
@@ -90,7 +101,7 @@ impl LiveSession {
                     self.reserve_confirmations(confirmed.len())?;
                     self.prediction.apply_world(
                         &observation_key,
-                        &state,
+                        state,
                         self.mirror.mirror().world(),
                     )?;
                     self.admission.acknowledge(state.last_input_sequence())?;
@@ -103,7 +114,7 @@ impl LiveSession {
                         Some((state.server_tick(), state.dimension(), state.ready()));
                 }
                 Event::InventoryState(inventory) => {
-                    self.prediction.observe_inventory(&inventory);
+                    self.prediction.observe_inventory(inventory);
                 }
                 Event::CommandRejected(rejection)
                     if self.admission.holds_sequence(rejection.sequence()) =>

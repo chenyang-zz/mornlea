@@ -10,8 +10,8 @@ impl SourceGoals {
         }
     }
 
-    pub(super) fn pop_front(&mut self) {
-        if let Some(key) = self.pending.pop_front() {
+    pub(super) fn remove_at(&mut self, index: usize) {
+        if let Some(key) = self.pending.remove(index) {
             self.queued.remove(&key);
         }
     }

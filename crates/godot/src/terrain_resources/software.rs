@@ -2,11 +2,14 @@ pub(super) mod backdrop;
 mod far;
 mod pool;
 mod raster;
+mod resize;
+mod viewport;
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::rc::Rc;
 use std::sync::Arc;
+use std::time::Instant;
 
 use godot::classes::{RenderingServer, Viewport};
 use godot::prelude::*;
@@ -19,6 +22,13 @@ use backdrop::Backdrop;
 use far::FarTileBuffer;
 pub(super) use raster::SurfaceKind;
 use raster::{Camera, Quad, QuantizedAtmosphere, Surface};
+use resize::{ResizeGuard, viewport_dimensions};
+use viewport::SoftwareViewportScale;
+
+#[cfg(test)]
+use resize::ResizePlan;
+#[cfg(test)]
+use viewport::bounded_software_size;
 
 #[derive(Default)]
 struct SurfaceQuads {
@@ -198,6 +208,7 @@ impl Scene {
 pub(super) struct TerrainPass {
     pub(super) scene: Rc<RefCell<Scene>>,
     atmosphere: Rc<RefCell<QuantizedAtmosphere>>,
+    viewport_scale: Rc<RefCell<Option<SoftwareViewportScale>>>,
     callback: Callable,
 }
 
@@ -207,7 +218,15 @@ impl TerrainPass {
         parent: &Gd<Node>,
         atlas: Rc<RefCell<(u64, PackedByteArray)>>,
     ) -> Result<Self, &'static str> {
-        let backdrop = Backdrop::new(parent)?;
+        let (scale, initial_size) = SoftwareViewportScale::new(viewport.clone())?;
+        let viewport_scale = Rc::new(RefCell::new(Some(scale)));
+        let backdrop = match Backdrop::new(parent) {
+            Ok(backdrop) => backdrop,
+            Err(err) => {
+                viewport_scale.borrow_mut().take();
+                return Err(err);
+            }
+        };
 
         let scene = Rc::new(RefCell::new(Scene::default()));
         let default_atmo = QuantizedAtmosphere::default();
@@ -215,11 +234,14 @@ impl TerrainPass {
         let atmosphere = Rc::new(RefCell::new(default_atmo));
         let contents = Rc::clone(&scene);
         let atmo_cell = Rc::clone(&atmosphere);
+        let scale_cell = Rc::clone(&viewport_scale);
         let (init_gen, init_atlas) = {
             let guard = atlas.borrow();
             (guard.0, Arc::new(guard.1.as_slice().to_vec()))
         };
         let mut last_gen = init_gen;
+        let mut resize = ResizeGuard::default();
+        resize.mark_allocated(initial_size);
         let mut target = Target {
             color_bytes: PackedByteArray::new(),
             depth_bytes: PackedByteArray::new(),
@@ -230,6 +252,15 @@ impl TerrainPass {
         };
         let callback = Callable::from_fn("draw_software_terrain", move |_| {
             let outcome = crate::abi::boundary::guard_native(godot::init::is_main_thread(), || {
+                if let Some(scale) = scale_cell.borrow_mut().as_mut()
+                    && let Some(requested) = scale.requested_bounded_size()
+                {
+                    let plan = resize.plan(requested, Instant::now());
+                    if plan.reallocate {
+                        scale.apply_target_size(plan.size);
+                        resize.mark_allocated(plan.size);
+                    }
+                }
                 let (atlas_gen, maybe_atlas) = {
                     let guard = atlas.borrow();
                     if guard.0 != last_gen {
@@ -262,11 +293,13 @@ impl TerrainPass {
         if RenderingServer::singleton().connect("frame_pre_draw", &callback)
             != godot::global::Error::OK
         {
+            viewport_scale.borrow_mut().take();
             return Err("could not connect the software terrain draw pass");
         }
         Ok(Self {
             scene,
             atmosphere,
+            viewport_scale,
             callback,
         })
     }
@@ -303,14 +336,8 @@ impl Drop for TerrainPass {
         if server.is_connected("frame_pre_draw", &self.callback) {
             server.disconnect("frame_pre_draw", &self.callback);
         }
+        self.viewport_scale.borrow_mut().take();
     }
-}
-
-fn viewport_dimensions(width: f32, height: f32) -> Option<(usize, usize)> {
-    if !width.is_finite() || !height.is_finite() || width < 1.0 || height < 1.0 {
-        return None;
-    }
-    Some((width as usize, height as usize))
 }
 
 pub(super) fn sanitize_daylight(level: f32) -> f32 {

@@ -131,7 +131,8 @@ impl TerrainBudgetStage {
         }
 
         let upload_started = Instant::now();
-        let slice = pacing.as_ref().map(|pace| pace.slice());
+        let software_terrain = self.renderer.is_software();
+        let slice = pacing.as_ref().map(|pace| pace.slice_for(software_terrain));
         while drain_budget > 0 {
             if report.drained_results > 0
                 && slice.is_some_and(|budget| upload_started.elapsed() >= budget)

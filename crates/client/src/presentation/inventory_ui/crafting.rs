@@ -32,9 +32,17 @@ pub fn project_crafting(
         if key.epoch() != view.frame_epoch() {
             return Err(ClientError::StaleEpoch);
         }
-        let event =
-            Event::try_from(observation.packet().clone()).map_err(|_| ClientError::InvalidInput)?;
-        match event {
+        let Some(event) = observation.event_if(|packet| {
+            matches!(
+                packet,
+                protocol::ServerPacket::CraftingState(_)
+                    | protocol::ServerPacket::CommandRejected(_)
+            )
+        })?
+        else {
+            continue;
+        };
+        match &event {
             Event::CraftingState(state) => {
                 let crafting_token = CraftingViewToken::try_new(
                     view.frame_epoch(),
@@ -43,7 +51,7 @@ pub fn project_crafting(
                 )?;
                 let record = InventoryUiRecord::try_new(
                     header(view, observation.source_tick(), FamilyOperation::Upsert)?,
-                    InventoryUiView::Crafting(state),
+                    InventoryUiView::Crafting(state.clone()),
                     None,
                     None,
                 )?
@@ -63,7 +71,7 @@ pub fn project_crafting(
             Event::CommandRejected(rejection) => {
                 let record = InventoryUiRecord::try_new(
                     header(view, observation.source_tick(), FamilyOperation::Upsert)?,
-                    InventoryUiView::Rejected(rejection),
+                    InventoryUiView::Rejected(rejection.clone()),
                     None,
                     Some(UiOutcome::Rejected {
                         sequence: rejection.sequence(),

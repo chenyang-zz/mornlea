@@ -71,9 +71,18 @@ pub fn project_hostile(
         if key.epoch() != view.frame_epoch() {
             return Err(ClientError::StaleEpoch);
         }
-        let event =
-            Event::try_from(observation.packet().clone()).map_err(|_| ClientError::InvalidInput)?;
-        match event {
+        let Some(event) = observation.event_if(|packet| {
+            matches!(
+                packet,
+                protocol::ServerPacket::HostileSpawn(_)
+                    | protocol::ServerPacket::HostileState(_)
+                    | protocol::ServerPacket::HostileDespawn(_)
+            )
+        })?
+        else {
+            continue;
+        };
+        match &event {
             Event::HostileSpawn(spawn) => {
                 for (ordinal, record) in spawn.spawns().iter().enumerate() {
                     let record_ordinal =

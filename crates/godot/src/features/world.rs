@@ -1,5 +1,5 @@
-use ::client::contracts::SessionEpoch;
-use ::client::presentation::frame::PresentationFrame;
+use client::contracts::SessionEpoch;
+use client::presentation::frame::PresentationFrame;
 use godot::classes::{FileAccess, INode, Json, Node, Node3D, ResourceLoader, ShaderMaterial};
 use godot::prelude::*;
 
@@ -9,6 +9,7 @@ use crate::terrain_bridge::TerrainInputs;
 use crate::terrain_lod::FarTerrainRenderer;
 
 use super::environment::MornleaEnvironmentFeature;
+use super::environment::sky::SkyAtmosphere;
 use super::particles::ParticleRenderer;
 use super::weather::WeatherRenderer;
 
@@ -167,6 +168,7 @@ pub(crate) struct MornleaWorldFeature {
     weather: WeatherRenderer,
     particles: ParticleRenderer,
     terrain_lod: FarTerrainRenderer,
+    last_atmosphere: Option<SkyAtmosphere>,
     epoch: i64,
     active: bool,
     #[base]
@@ -183,6 +185,7 @@ impl INode for MornleaWorldFeature {
             weather: WeatherRenderer::default(),
             particles: ParticleRenderer::default(),
             terrain_lod: FarTerrainRenderer::default(),
+            last_atmosphere: None,
             epoch: 0,
             active: false,
             base,
@@ -315,6 +318,7 @@ impl MornleaWorldFeature {
         self.particles.mount(&mut base);
         self.terrain_lod.set_software_bridge(sw_bridge);
         self.terrain_lod.mount(&mut base);
+        self.last_atmosphere = None;
         if let Some(atmosphere) = atmosphere {
             self.push_atmosphere(atmosphere);
         }
@@ -326,6 +330,7 @@ impl MornleaWorldFeature {
         self.weather.reset();
         self.particles.reset();
         self.terrain_lod.reset();
+        self.last_atmosphere = None;
         if let Some(environment) = self.environment.as_mut() {
             let atmosphere = {
                 let mut env = environment.bind_mut();
@@ -338,6 +343,7 @@ impl MornleaWorldFeature {
 
     pub(crate) fn deactivate(&mut self) {
         self.active = false;
+        self.last_atmosphere = None;
         self.weather.deactivate();
         self.particles.deactivate();
         self.terrain_lod.deactivate();
@@ -375,7 +381,11 @@ impl MornleaWorldFeature {
         Ok(())
     }
 
-    fn push_atmosphere(&mut self, atmosphere: super::environment::sky::SkyAtmosphere) {
+    fn push_atmosphere(&mut self, atmosphere: SkyAtmosphere) {
+        if self.last_atmosphere == Some(atmosphere) {
+            return;
+        }
+        self.last_atmosphere = Some(atmosphere);
         self.terrain_lod
             .set_daylight(if atmosphere.sky_light_floor > 0.0 {
                 atmosphere.sky_light_floor

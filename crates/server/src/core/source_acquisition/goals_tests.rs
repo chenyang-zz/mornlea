@@ -520,3 +520,159 @@ fn quiet_missing_queues_generation_behind_existing_fifo_without_failed_retry() {
     assert_eq!(goals.pending, VecDeque::from([older_key, missing_key]));
     assert_eq!(goals.queued, BTreeSet::from([older_key, missing_key]));
 }
+
+#[test]
+fn saturated_load_lanes_do_not_starve_queued_generation() {
+    use super::super::acquisition::AcquiredChunkEvent;
+    use super::super::chunk_driver::ChunkDriver;
+    use super::super::contracts::{
+        ChunkRequestId, Deadline, DiskBackend, LoadedValue, Operation, SaveCompletion, SaveKey,
+        SaveRequest, SaveTicket, ServerLimits, StoreHandle, StoreLimits, StoreLimitsParts,
+        WorkerLifecycle,
+    };
+    use super::super::generation_worker::GenerationPool;
+    use crate::store::mailbox::StoreMailbox;
+    use crate::store::scheduler::{AutosaveScheduler, SchedulerConfig};
+    use std::time::{Duration, Instant};
+
+    struct MissingDisk;
+    impl DiskBackend for MissingDisk {
+        fn load(&mut self, _: SaveKey) -> Result<LoadedValue, ServerError> {
+            Err(ServerError::Io {
+                operation: Operation::Load,
+                kind: std::io::ErrorKind::NotFound,
+            })
+        }
+        fn write(&mut self, ticket: SaveTicket, request: SaveRequest) -> SaveCompletion {
+            SaveCompletion {
+                ticket,
+                snapshots: request.snapshots,
+                submitted: Vec::new(),
+                committed: Vec::new(),
+                error: None,
+            }
+        }
+        fn sync(&mut self) -> Result<(), ServerError> {
+            Ok(())
+        }
+        fn close(&mut self) -> Result<(), ServerError> {
+            Ok(())
+        }
+    }
+
+    let dimension = Dimension::OVERWORLD;
+    let gen_key = key(dimension, 0, 0);
+    let load_keys: Vec<ChunkKey> = (1..=12).map(|x| key(dimension, x, 0)).collect();
+    let mut wanted: BTreeSet<ChunkKey> = load_keys.iter().copied().collect();
+    wanted.insert(gen_key);
+
+    let mut state = AuthorityState::try_new(
+        ServerLimits::try_new(8, 128, 64, 16, 32, 1_048_576).expect("limits"),
+        42,
+    )
+    .expect("authority");
+    state.enable_live_chunks().expect("live chunks");
+    state.replace_chunk_wants(wanted.clone()).expect("wants");
+    let res = state.reserve_chunk_load(gen_key).expect("reserve");
+    let req = ChunkRequestId::try_new(1).expect("req");
+    state.bind_chunk_load(res, req).expect("bind");
+    state
+        .offer_acquired(AcquiredChunkEvent::Load {
+            key: gen_key,
+            generation: res.generation(),
+            request: req,
+            result: Ok(None),
+        })
+        .expect("offer missing");
+    let mut context = TickContext::for_tick(&mut state, TickBudget::full());
+    context.set_source_completion_wants(wanted.clone());
+    assert_eq!(context.apply_live_acquisition().applied, 1);
+    drop(context);
+    assert_eq!(
+        state.live_chunk_facts(gen_key).map(|f| f.phase),
+        Some(LiveChunkPhase::NeedsGeneration)
+    );
+
+    let mut goals = SourceGoals {
+        force: false,
+        last_inputs: Some(SourceInputs::default()),
+        wanted,
+        ..SourceGoals::default()
+    };
+    for &k in &load_keys {
+        goals.enqueue(k);
+    }
+    goals.enqueue(gen_key);
+
+    let limits = StoreLimits::try_new(StoreLimitsParts {
+        workers: 1,
+        player_snapshots: 4,
+        companion_snapshots: 1,
+        hostile_snapshots: 1,
+        passive_snapshots: 1,
+        metadata_snapshots: 1,
+        max_owned_chunks: 8,
+        max_owned_encoded_bytes: 1_048_576,
+    })
+    .expect("store limits");
+    let mailbox = StoreMailbox::try_new_background(limits, MissingDisk).expect("mailbox");
+    let mut store = AutosaveScheduler::try_new(SchedulerConfig::default(), mailbox).expect("store");
+    let mut generations = GenerationPool::try_new(
+        domain::WorldGenSettings::with_defaults(42),
+        domain::ChunkPos::new(0, 0),
+        false,
+        1,
+    )
+    .expect("gen pool");
+    let mut driver = ChunkDriver::new();
+    let deadline = Deadline::after(Instant::now(), Duration::from_secs(10)).expect("deadline");
+    let publication = TickPublication {
+        tick: 0,
+        events: Vec::new(),
+        control: Vec::new(),
+        counters: Default::default(),
+    };
+    let tick = admit_source_starts(SourceStartRequest {
+        driver: &mut driver,
+        goals: &mut goals,
+        state: &mut state,
+        store: &mut store,
+        generations: &mut generations,
+        publication,
+        poll: ChunkPollReport::default(),
+        deadline,
+    })
+    .expect("admit");
+
+    assert_eq!(driver.pending_loads(), MAX_DRIVER_LANES);
+    assert_eq!(driver.pending_generations(), 1);
+    assert_eq!(tick.started.len(), MAX_DRIVER_LANES + 1);
+    assert!(
+        tick.started
+            .iter()
+            .take(MAX_DRIVER_LANES)
+            .all(|s| s.kind == SourceChunkKind::Load)
+    );
+    assert_eq!(
+        tick.started[MAX_DRIVER_LANES],
+        SourceChunkStart {
+            key: gen_key,
+            kind: SourceChunkKind::Generate,
+        }
+    );
+    assert_eq!(goals.pending.len(), load_keys.len() - MAX_DRIVER_LANES);
+    assert!(!goals.queued.contains(&gen_key));
+
+    driver.stop_new();
+    while driver
+        .poll(&mut state, &mut store, &mut generations)
+        .retained
+        > 0
+    {
+        store.drive_workers();
+        generations.drive();
+        std::thread::yield_now();
+    }
+    generations.close(deadline).expect("close gen");
+    store.close(deadline).expect("close store");
+}

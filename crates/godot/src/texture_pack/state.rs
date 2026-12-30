@@ -24,14 +24,6 @@ struct WorkerResult {
     startup: bool,
 }
 
-struct PendingLoad {
-    rx: Receiver<WorkerResult>,
-}
-
-struct PendingCatalog {
-    rx: Receiver<Vec<DiscoveredPack>>,
-}
-
 #[derive(Clone, Debug, Default)]
 pub(crate) struct CatalogSnapshot {
     pub(crate) discovered: Vec<String>,
@@ -47,9 +39,9 @@ struct AtlasState {
     enabled: Vec<String>,
     user_data_dir: Option<PathBuf>,
     last_error: Option<String>,
-    pending: Option<PendingLoad>,
+    pending: Option<Receiver<WorkerResult>>,
     catalog: Option<CatalogSnapshot>,
-    pending_catalog: Option<PendingCatalog>,
+    pending_catalog: Option<Receiver<Vec<DiscoveredPack>>>,
     saver: Option<SelectionSaver>,
 }
 
@@ -69,7 +61,7 @@ pub(crate) enum ApplyOutcome {
     },
 }
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, Default)]
 pub(crate) struct ProbeResult {
     pub(crate) ok: bool,
     pub(crate) error: String,
@@ -100,18 +92,9 @@ fn load_base_pixels() -> Option<Rc<[u8]>> {
 }
 
 pub(crate) fn active_pixels() -> Option<Rc<[u8]>> {
-    if let Some(active) = STATE.with(|cell| cell.borrow().active_pixels.clone()) {
-        return Some(active);
-    }
-    let base = load_base_pixels()?;
-    STATE.with(|cell| {
-        let mut state = cell.borrow_mut();
-        if state.active_pixels.is_none() {
-            state.active_pixels = Some(Rc::clone(&base));
-            state.generation = 1;
-        }
-        state.active_pixels.clone()
-    })
+    STATE
+        .with(|cell| cell.borrow().active_pixels.clone())
+        .or_else(load_base_pixels)
 }
 
 pub(crate) fn generation() -> u64 {
@@ -131,9 +114,7 @@ pub(crate) fn is_loading() -> bool {
 }
 
 pub(crate) fn set_user_data_dir(user_data_dir: PathBuf) {
-    STATE.with(|cell| {
-        cell.borrow_mut().user_data_dir = Some(user_data_dir);
-    });
+    STATE.with(|cell| cell.borrow_mut().user_data_dir = Some(user_data_dir));
 }
 
 pub(crate) fn user_data_dir() -> Option<PathBuf> {
@@ -144,9 +125,7 @@ pub(crate) fn start_saved_selection(user_data_dir: PathBuf) {
     set_user_data_dir(user_data_dir.clone());
     let _ = active_pixels();
     let (tx, rx) = mpsc::channel();
-    STATE.with(|cell| {
-        cell.borrow_mut().pending = Some(PendingLoad { rx });
-    });
+    STATE.with(|cell| cell.borrow_mut().pending = Some(rx));
     let catalog_dir = user_data_dir.clone();
     thread::spawn(move || {
         let requested = load_selection(&user_data_dir);
@@ -168,7 +147,7 @@ pub(crate) fn request_catalog_refresh(user_data_dir: PathBuf) -> Option<CatalogS
     let (tx, rx) = mpsc::channel();
     let cached = STATE.with(|cell| {
         let mut state = cell.borrow_mut();
-        state.pending_catalog = Some(PendingCatalog { rx });
+        state.pending_catalog = Some(rx);
         state.catalog.clone()
     });
     thread::spawn(move || {
@@ -182,7 +161,7 @@ pub(crate) fn poll_catalog() -> Option<CatalogSnapshot> {
     let scanned = STATE.with(|cell| {
         let mut state = cell.borrow_mut();
         let pending = state.pending_catalog.as_ref()?;
-        match pending.rx.try_recv() {
+        match pending.try_recv() {
             Ok(packs) => {
                 state.pending_catalog = None;
                 Some(Some(packs))
@@ -235,7 +214,7 @@ pub(crate) fn request_apply(enabled: Vec<String>) -> Result<(), String> {
     STATE.with(|cell| {
         let mut state = cell.borrow_mut();
         state.last_error = None;
-        state.pending = Some(PendingLoad { rx });
+        state.pending = Some(rx);
     });
     let worker_enabled = enabled.clone();
     thread::spawn(move || {
@@ -257,7 +236,7 @@ pub(crate) fn poll() -> Option<ApplyOutcome> {
     let worker_result = STATE.with(|cell| {
         let mut state = cell.borrow_mut();
         let pending = state.pending.as_ref()?;
-        match pending.rx.try_recv() {
+        match pending.try_recv() {
             Ok(result) => {
                 state.pending = None;
                 Some(result)
@@ -274,12 +253,27 @@ pub(crate) fn poll() -> Option<ApplyOutcome> {
         }
     })?;
 
-    Some(finish_apply(worker_result))
+    finish_apply(worker_result)
 }
 
-fn finish_apply(result: WorkerResult) -> ApplyOutcome {
+fn finish_apply(result: WorkerResult) -> Option<ApplyOutcome> {
     let startup = result.startup;
     let requested = result.requested;
+
+    if startup
+        && requested.is_empty()
+        && result.raw_packs.is_ok()
+        && STATE.with(|cell| {
+            let mut state = cell.borrow_mut();
+            let noop = state.enabled.is_empty() && state.active_pixels.is_some();
+            if noop {
+                state.last_error = None;
+            }
+            noop
+        })
+    {
+        return None;
+    }
 
     let outcome = (|| -> Result<Rc<[u8]>, String> {
         let base = load_base_pixels()
@@ -287,13 +281,14 @@ fn finish_apply(result: WorkerResult) -> ApplyOutcome {
         if requested.is_empty() {
             return Ok(base);
         }
-        let raw_packs = result.raw_packs?;
-        let mut decoded = Vec::with_capacity(raw_packs.len());
-        for raw in raw_packs {
-            decoded.push(decode_raw_pack(raw).map_err(|err| err.to_string())?);
-        }
-        let composed = compose(&base, &decoded).map_err(|err| err.to_string())?;
-        Ok(Rc::from(composed))
+        let decoded = result
+            .raw_packs?
+            .into_iter()
+            .map(|raw| decode_raw_pack(raw).map_err(|err| err.to_string()))
+            .collect::<Result<Vec<_>, _>>()?;
+        compose(&base, &decoded)
+            .map(Rc::from)
+            .map_err(|err| err.to_string())
     })();
 
     match outcome {
@@ -309,7 +304,7 @@ fn finish_apply(result: WorkerResult) -> ApplyOutcome {
             if should_save && let Some(dir) = save_dir {
                 enqueue_save_selection(dir, requested.clone());
             }
-            ApplyOutcome::Applied { enabled: requested }
+            Some(ApplyOutcome::Applied { enabled: requested })
         }
         Err(error) => {
             let (reverted_to, save_dir) = STATE.with(|cell| {
@@ -331,13 +326,38 @@ fn finish_apply(result: WorkerResult) -> ApplyOutcome {
                     enqueue_save_selection(dir, Vec::new());
                 }
             }
-            ApplyOutcome::Failed {
+            Some(ApplyOutcome::Failed {
                 error,
                 reverted_to,
                 startup,
-            }
+            })
         }
     }
+}
+
+#[cfg(test)]
+pub(super) fn seed_test_pending(
+    base: Rc<[u8]>,
+    enabled: Vec<String>,
+    requested: Vec<String>,
+    startup: bool,
+) {
+    let (tx, rx) = mpsc::channel();
+    let _ = tx.send(WorkerResult {
+        requested,
+        raw_packs: Ok(Vec::new()),
+        startup,
+    });
+    STATE.with(|cell| {
+        *cell.borrow_mut() = AtlasState {
+            base_pixels: Some(Rc::clone(&base)),
+            active_pixels: Some(base),
+            generation: 1,
+            enabled,
+            pending: Some(rx),
+            ..AtlasState::default()
+        };
+    });
 }
 
 fn enqueue_save_selection(user_data_dir: PathBuf, enabled: Vec<String>) {
@@ -354,22 +374,19 @@ fn enqueue_save_selection(user_data_dir: PathBuf, enabled: Vec<String>) {
 
 fn read_stack(user_data_dir: &Path, enabled: &[String]) -> Result<Vec<RawPack>, String> {
     let root = packs_root(user_data_dir);
-    let mut packs = Vec::with_capacity(enabled.len());
-    for dir_name in enabled {
-        let dir = root.join(dir_name);
-        packs.push(read_pack(&dir, dir_name)?);
-    }
-    Ok(packs)
+    enabled
+        .iter()
+        .map(|name| read_pack(&root.join(name), name))
+        .collect()
 }
 
 pub(crate) fn probe_pack(dir: &Path) -> ProbeResult {
+    let fail = |error| ProbeResult {
+        error,
+        ..ProbeResult::default()
+    };
     let Some(base) = load_base_pixels() else {
-        return ProbeResult {
-            ok: false,
-            error: "base atlas unavailable".to_string(),
-            equal_to_base: false,
-            layers: 0,
-        };
+        return fail("base atlas unavailable".to_string());
     };
     let dir_name = dir.file_name().and_then(|n| n.to_str()).unwrap_or("probe");
     let composed = (|| -> Result<Vec<u8>, String> {
@@ -384,12 +401,7 @@ pub(crate) fn probe_pack(dir: &Path) -> ProbeResult {
             equal_to_base: bytes.as_slice() == &*base,
             layers: bytes.len() / LAYER_BYTES,
         },
-        Err(error) => ProbeResult {
-            ok: false,
-            error,
-            equal_to_base: false,
-            layers: 0,
-        },
+        Err(error) => fail(error),
     }
 }
 
@@ -412,18 +424,17 @@ fn parse_manifest(
     fallback_name: &str,
     warn_unknown: bool,
 ) -> Result<String, PackError> {
-    let text = std::str::from_utf8(bytes)
-        .map_err(|_| PackError::manifest(fallback_name, "pack.json is not valid UTF-8"))?;
-    let parsed = Json::parse_string(text);
-    let dict = parsed
+    let bad = |msg: &str| PackError::manifest(fallback_name, msg);
+    let text = std::str::from_utf8(bytes).map_err(|_| bad("pack.json is not valid UTF-8"))?;
+    let dict = Json::parse_string(text)
         .try_to::<VarDictionary>()
-        .map_err(|_| PackError::manifest(fallback_name, "pack.json is not a JSON object"))?;
+        .map_err(|_| bad("pack.json is not a JSON object"))?;
 
     // Godot's JSON parser emits floats for every JSON number.
     let format = dict
         .get("format")
-        .and_then(|value| value.try_to::<f64>().ok())
-        .ok_or_else(|| PackError::manifest(fallback_name, "pack.json format is missing"))?;
+        .and_then(|v| v.try_to::<f64>().ok())
+        .ok_or_else(|| bad("pack.json format is missing"))?;
     if format != PACK_FORMAT_VERSION as f64 {
         return Err(PackError::manifest(
             fallback_name,
@@ -433,13 +444,12 @@ fn parse_manifest(
 
     let raw_name = dict
         .get("name")
-        .and_then(|value| value.try_to::<GString>().ok())
+        .and_then(|v| v.try_to::<GString>().ok())
         .map(|s| s.to_string())
-        .ok_or_else(|| PackError::manifest(fallback_name, "pack.json name is missing"))?;
+        .ok_or_else(|| bad("pack.json name is missing"))?;
     let name = raw_name.trim().to_string();
     if name.is_empty() || name.len() > PACK_NAME_MAX_BYTES {
-        return Err(PackError::manifest(
-            fallback_name,
+        return Err(bad(
             "pack.json name must be 1..=128 UTF-8 bytes after trimming",
         ));
     }
@@ -464,23 +474,19 @@ fn decode_png_16x16(bytes: &[u8]) -> Result<[u8; LEVEL0_BYTES], String> {
     if err != GodotError::OK {
         return Err(format!("invalid PNG ({err:?})"));
     }
-    let width = image.get_width();
-    let height = image.get_height();
-    if width != 16 || height != 16 {
-        return Err(format!("PNG is {width}x{height}, expected 16x16"));
+    let (w, h) = (image.get_width(), image.get_height());
+    if (w, h) != (16, 16) {
+        return Err(format!("PNG is {w}x{h}, expected 16x16"));
     }
     if image.get_format() != Format::RGBA8 {
         image.convert(Format::RGBA8);
     }
     let data = image.get_data();
     let slice = data.as_slice();
-    if slice.len() != LEVEL0_BYTES {
-        return Err(format!(
+    slice.try_into().map_err(|_| {
+        format!(
             "decoded RGBA8 length is {}, expected {LEVEL0_BYTES}",
             slice.len()
-        ));
-    }
-    let mut out = [0u8; LEVEL0_BYTES];
-    out.copy_from_slice(slice);
-    Ok(out)
+        )
+    })
 }

@@ -76,8 +76,9 @@ impl SourceAcquisition {
     /// the inline/frozen store admission query refuses before any drive, a
     /// permanent driver fault refuses the caller, each borrowed provider
     /// drives once, the driver polls once and the real source tick runs.
-    /// Backpressure retains the whole FIFO; otherwise strict front admission
-    /// attempts at most sixteen actual provider starts.
+    /// Backpressure retains the whole FIFO; otherwise admission preserves FIFO
+    /// order per work kind (load vs generation) across at most sixteen actual
+    /// provider starts so saturated load probes never starve ready generations.
     pub fn advance<B: DiskBackend>(
         &mut self,
         state: &mut AuthorityState,
@@ -135,46 +136,58 @@ fn admit_source_starts<B: DiskBackend>(
     let mut started = Vec::new();
     let mut first_start_error = None;
     if !store.backpressured() {
-        for _ in 0..MAX_ADMISSION_ATTEMPTS {
-            let Some(&key) = goals.pending.front() else {
+        let mut loads_full =
+            driver.pending_loads() >= MAX_DRIVER_LANES || store.source_chunk_slots()? == 0;
+        let mut gens_full = driver.pending_generations() >= MAX_DRIVER_LANES
+            || generations.owned_jobs() >= MAX_DRIVER_LANES;
+        let mut attempts = 0;
+        let mut cursor = 0;
+        while attempts < MAX_ADMISSION_ATTEMPTS && (!loads_full || !gens_full) {
+            let Some(&key) = goals.pending.get(cursor) else {
                 break;
             };
             if !goals.wanted.contains(&key) {
-                goals.pop_front();
+                goals.remove_at(cursor);
                 continue;
             }
             let kind = match state.live_chunk_facts(key).map(|facts| facts.phase) {
                 None | Some(LiveChunkPhase::Failed) => SourceChunkKind::Load,
                 Some(LiveChunkPhase::NeedsGeneration) => SourceChunkKind::Generate,
                 Some(_) => {
-                    goals.pop_front();
+                    goals.remove_at(cursor);
                     continue;
                 }
             };
             match kind {
-                SourceChunkKind::Load => {
-                    if driver.pending_loads() >= MAX_DRIVER_LANES
-                        || store.source_chunk_slots()? == 0
-                    {
-                        break;
-                    }
+                SourceChunkKind::Load if loads_full => {
+                    cursor += 1;
+                    continue;
                 }
-                SourceChunkKind::Generate => {
-                    if driver.pending_generations() >= MAX_DRIVER_LANES
-                        || generations.owned_jobs() >= MAX_DRIVER_LANES
-                    {
-                        break;
-                    }
+                SourceChunkKind::Generate if gens_full => {
+                    cursor += 1;
+                    continue;
                 }
+                _ => {}
             }
+            attempts += 1;
             let result = match kind {
                 SourceChunkKind::Load => driver.start_load(state, store, key, deadline),
                 SourceChunkKind::Generate => driver.start_generation(state, generations, key),
             };
             match result {
                 Ok(_) => {
-                    goals.pop_front();
+                    goals.remove_at(cursor);
                     started.push(SourceChunkStart { key, kind });
+                    match kind {
+                        SourceChunkKind::Load => {
+                            loads_full = driver.pending_loads() >= MAX_DRIVER_LANES
+                                || store.source_chunk_slots()? == 0;
+                        }
+                        SourceChunkKind::Generate => {
+                            gens_full = driver.pending_generations() >= MAX_DRIVER_LANES
+                                || generations.owned_jobs() >= MAX_DRIVER_LANES;
+                        }
+                    }
                 }
                 Err(error) => {
                     let capacity = matches!(error, ServerError::Capacity { .. });
@@ -182,9 +195,14 @@ fn admit_source_starts<B: DiskBackend>(
                         first_start_error = Some(error);
                     }
                     if capacity {
-                        break;
+                        match kind {
+                            SourceChunkKind::Load => loads_full = true,
+                            SourceChunkKind::Generate => gens_full = true,
+                        }
+                        cursor += 1;
+                        continue;
                     }
-                    goals.pop_front();
+                    goals.remove_at(cursor);
                     if goals.companion_owned(&key) {
                         goals.force = true;
                     }
@@ -238,7 +256,7 @@ const MAX_SOURCE_KEYS: usize = super::acquisition::MAX_WANTS;
 
 const MAX_COMPANION_FACTS: usize = 36;
 
-const MAX_FRESH_MISSING: usize = 8;
+const MAX_FRESH_MISSING: usize = 16;
 
 pub(crate) fn effective_radius(declared: u8, server_bound: u8) -> u8 {
     if declared == 0 {

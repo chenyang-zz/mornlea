@@ -1,17 +1,40 @@
 use ::client::LodFace;
 use domain::blocks;
 
+use crate::bridge::ATLAS_LAYER_BYTES;
 use crate::quad_decode::Face;
-use crate::terrain_lod::decode::{FarQuad, LOD_TILE_COLUMNS, block_tint_rgb, face_shade_factor};
+use crate::terrain_lod::decode::{
+    ATLAS_MIP4_TEXEL_INDEX, FAR_LOD_Y_BIAS, FarQuad, LOD_TILE_COLUMNS, block_atlas_layer,
+    block_tint_rgb, effective_far_material, face_shade_factor,
+};
 
 const HORIZON_SKIRT_DROP_BLOCKS: f32 = 4.0;
 
 #[derive(Clone, Copy, Debug)]
 pub(super) struct FarQuadItem {
     pub(super) corners: [[f32; 3]; 4],
-    pub(super) display_rgb: [f32; 3],
+    pub(super) material: u16,
+    pub(super) face: LodFace,
+    pub(super) fallback_linear: [f32; 3],
+    pub(super) shade: f32,
     pub(super) cull_face: Option<Face>,
     pub(super) plane: f32,
+}
+
+impl FarQuadItem {
+    pub(super) fn linear_rgb(
+        &self,
+        layers: &[[u8; ATLAS_LAYER_BYTES]],
+        linear: &[f32; 256],
+    ) -> [f32; 3] {
+        if let Some(layer) = block_atlas_layer(self.material, self.face)
+            && let Some(slice) = layers.get(usize::from(layer))
+        {
+            let [r, g, b, _] = slice.as_chunks::<4>().0[ATLAS_MIP4_TEXEL_INDEX];
+            return [linear[r as usize], linear[g as usize], linear[b as usize]];
+        }
+        self.fallback_linear
+    }
 }
 
 #[derive(Clone, Debug)]
@@ -36,7 +59,7 @@ impl FarTileBuffer {
             }
             let x0 = quad.x as f32 - origin_x;
             let z0 = quad.z as f32 - origin_z;
-            let y0 = quad.y as f32;
+            let y0 = quad.y as f32 + FAR_LOD_Y_BIAS;
             let w = f32::from(quad.w);
             let d = f32::from(quad.d);
 
@@ -108,12 +131,15 @@ impl FarTileBuffer {
                     max[axis] = max[axis].max(corner[axis]);
                 }
             }
-            let tint = block_tint_rgb(quad.material);
+            let material = effective_far_material(*quad);
+            let fallback_linear = block_tint_rgb(material).map(|c| c.clamp(0.0, 1.0).powf(2.2));
             let shade = face_shade_factor(quad.face, quad.shade);
-            let display_rgb = tint.map(|c| (c * shade).clamp(0.0, 1.0));
             items.push(FarQuadItem {
                 corners,
-                display_rgb,
+                material,
+                face: quad.face,
+                fallback_linear,
+                shade,
                 cull_face,
                 plane,
             });

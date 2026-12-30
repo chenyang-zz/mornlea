@@ -63,9 +63,18 @@ pub fn project_companion(
         if key.epoch() != view.frame_epoch() {
             return Err(ClientError::StaleEpoch);
         }
-        let event =
-            Event::try_from(observation.packet().clone()).map_err(|_| ClientError::InvalidInput)?;
-        match event {
+        let Some(event) = observation.event_if(|packet| {
+            matches!(
+                packet,
+                protocol::ServerPacket::CompanionSpawn(_)
+                    | protocol::ServerPacket::CompanionStates(_)
+                    | protocol::ServerPacket::CompanionDespawn(_)
+            )
+        })?
+        else {
+            continue;
+        };
+        match &event {
             Event::CompanionSpawn(spawn) => {
                 let record = ActorRecord::try_new(
                     header(view, observation.source_tick(), FamilyOperation::Upsert)?,

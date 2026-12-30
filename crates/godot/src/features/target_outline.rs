@@ -2,11 +2,15 @@ use domain::BlockPos;
 use godot::classes::base_material_3d::{ShadingMode, Transparency};
 use godot::classes::geometry_instance_3d::ShadowCastingSetting;
 use godot::classes::mesh::{ArrayType, PrimitiveType};
-use godot::classes::{ArrayMesh, Material, MeshInstance3D, Node, StandardMaterial3D};
+use godot::classes::{
+    ArrayMesh, Material, MeshInstance3D, Node, ShaderMaterial, StandardMaterial3D,
+};
 use godot::obj::EngineEnum;
 use godot::prelude::*;
 
 pub(crate) const OUTLINE_INFLATE: f32 = 0.004;
+const OUTLINE_ALPHA: f32 = 0.45;
+const OUTLINE_WARMUP_FRAMES: u8 = 2;
 
 fn normalized_inflate(inflate: f32) -> f32 {
     if inflate.is_finite() && inflate >= 0.0 {
@@ -93,23 +97,26 @@ fn build_outline_mesh(boxes: &[[[f32; 3]; 2]]) -> Option<Gd<ArrayMesh>> {
     Some(mesh)
 }
 
-fn build_outline_material() -> Gd<Material> {
-    let color = Color::from_rgba(0.0, 0.0, 0.0, 0.45);
+fn build_outline_material() -> (Gd<Material>, Option<Gd<ShaderMaterial>>) {
+    let color = Color::from_rgba(0.0, 0.0, 0.0, OUTLINE_ALPHA);
     if let Some(material) =
         crate::terrain_resources::make_software_color_material(color, true, false, 0.0006)
     {
-        return material.upcast::<Material>();
+        return (material.clone().upcast::<Material>(), Some(material));
     }
     let mut material = StandardMaterial3D::new_gd();
     material.set_shading_mode(ShadingMode::UNSHADED);
     material.set_transparency(Transparency::ALPHA);
     material.set_albedo(color);
-    material.upcast::<Material>()
+    (material.upcast::<Material>(), None)
 }
 
 #[derive(Default)]
 pub(crate) struct TargetOutlineNode {
     mesh_node: Option<Gd<MeshInstance3D>>,
+    shader_material: Option<Gd<ShaderMaterial>>,
+    warmup_frames: u8,
+    alpha_live: bool,
     last_block_id: Option<u16>,
     has_mesh: bool,
 }
@@ -120,7 +127,7 @@ impl TargetOutlineNode {
             return;
         }
         let mesh = build_outline_mesh(&[[[0.0; 3], [1.0; 3]]]).expect("unit cube outline");
-        let material = build_outline_material();
+        let (material, shader_material) = build_outline_material();
 
         let mut instance = MeshInstance3D::new_alloc();
         instance.set_name("TargetOutline");
@@ -131,8 +138,29 @@ impl TargetOutlineNode {
 
         parent.add_child(&instance);
         self.mesh_node = Some(instance);
+        self.warmup_frames = if shader_material.is_some() {
+            OUTLINE_WARMUP_FRAMES
+        } else {
+            0
+        };
+        self.shader_material = shader_material;
+        self.alpha_live = true;
         self.last_block_id = None;
         self.has_mesh = true;
+    }
+
+    fn set_alpha_live(&mut self, live: bool) {
+        if self.alpha_live == live {
+            return;
+        }
+        self.alpha_live = live;
+        if let Some(material) = self.shader_material.as_mut() {
+            let alpha = if live { OUTLINE_ALPHA } else { 0.0 };
+            material.set_shader_parameter(
+                "albedo_color",
+                &Color::from_rgba(0.0, 0.0, 0.0, alpha).to_variant(),
+            );
+        }
     }
 
     pub(crate) fn update(
@@ -140,12 +168,15 @@ impl TargetOutlineNode {
         admitted: bool,
         ui_blocked: bool,
         target: Option<(BlockPos, u16)>,
+        warmup_anchor: Option<Vector3>,
     ) {
-        let Some(node) = self.mesh_node.as_mut() else {
-            return;
-        };
         match resolve_outline_target(admitted, ui_blocked, target) {
             Some((origin, block_id)) => {
+                self.warmup_frames = 0;
+                self.set_alpha_live(true);
+                let Some(node) = self.mesh_node.as_mut() else {
+                    return;
+                };
                 if self.last_block_id != Some(block_id) {
                     let boxes = ::client::block_outline_boxes(block_id);
                     if let Some(mesh) = build_outline_mesh(&boxes) {
@@ -156,6 +187,7 @@ impl TargetOutlineNode {
                     }
                     self.last_block_id = Some(block_id);
                 }
+                node.set_extra_cull_margin(0.0);
                 if self.has_mesh {
                     node.set_position(Vector3::from_array(origin));
                     node.set_visible(true);
@@ -163,12 +195,29 @@ impl TargetOutlineNode {
                     node.set_visible(false);
                 }
             }
-            None => node.set_visible(false),
+            None if admitted && !ui_blocked && self.warmup_frames > 0 => {
+                if let Some(anchor) = warmup_anchor {
+                    // Render the wireframe at alpha=0 centered on the live camera for
+                    // two admitted frames so software OpenGL compiles the line shader
+                    // during join instead of stalling on the first block target.
+                    self.warmup_frames -= 1;
+                    self.set_alpha_live(false);
+                    if let Some(node) = self.mesh_node.as_mut() {
+                        node.set_extra_cull_margin(16_384.0);
+                        node.set_position(anchor - Vector3::splat(0.5));
+                        node.set_visible(true);
+                    }
+                } else {
+                    self.hide();
+                }
+            }
+            None => self.hide(),
         }
     }
 
     pub(crate) fn hide(&mut self) {
         if let Some(node) = self.mesh_node.as_mut() {
+            node.set_extra_cull_margin(0.0);
             node.set_visible(false);
         }
     }
@@ -177,6 +226,9 @@ impl TargetOutlineNode {
         if let Some(mut node) = self.mesh_node.take() {
             node.queue_free();
         }
+        self.shader_material = None;
+        self.warmup_frames = 0;
+        self.alpha_live = true;
         self.last_block_id = None;
         self.has_mesh = false;
     }
