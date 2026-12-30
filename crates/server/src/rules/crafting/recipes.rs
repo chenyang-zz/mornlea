@@ -1,9 +1,9 @@
 use super::*;
 use domain::items::{
     ITEM_ACACIA_LOG, ITEM_ACACIA_PLANKS, ITEM_BIRCH_LOG, ITEM_BIRCH_PLANKS, ITEM_COBBLED_DEEPSLATE,
-    ITEM_FLINT_AND_STEEL, ITEM_GRAVEL, ITEM_JUNGLE_LOG, ITEM_JUNGLE_PLANKS, ITEM_MELON,
-    ITEM_MELON_SLICE, ITEM_SAND, ITEM_SPRUCE_LOG, ITEM_SPRUCE_PLANKS, ITEM_WHITE_CONCRETE_POWDER,
-    ITEM_WHITE_WOOL,
+    ITEM_FLINT_AND_STEEL, ITEM_GRAVEL, ITEM_GUNPOWDER, ITEM_JUNGLE_LOG, ITEM_JUNGLE_PLANKS,
+    ITEM_MELON, ITEM_MELON_SLICE, ITEM_SAND, ITEM_SPRUCE_LOG, ITEM_SPRUCE_PLANKS, ITEM_TNT,
+    ITEM_WHITE_CONCRETE_POWDER, ITEM_WHITE_WOOL,
 };
 
 pub(super) const fn shaped(
@@ -94,7 +94,7 @@ const fn shovel(head: u16, item: u16, durability: u16) -> RecipePattern {
 
 const _: u16 = ITEM_NONE;
 
-const BASE_RECIPES: [RecipePattern; 47] = [
+const BASE_RECIPES: [RecipePattern; 48] = [
     shaped(
         2,
         2,
@@ -394,6 +394,25 @@ const BASE_RECIPES: [RecipePattern; 47] = [
         3,
         [ITEM_MELON_SLICE; CRAFTING_GRID_SLOTS],
         ITEM_MELON,
+        1,
+        0,
+        true,
+    ),
+    shaped(
+        3,
+        3,
+        [
+            ITEM_GUNPOWDER,
+            TAG_ANY_SAND,
+            ITEM_GUNPOWDER,
+            TAG_ANY_SAND,
+            ITEM_GUNPOWDER,
+            TAG_ANY_SAND,
+            ITEM_GUNPOWDER,
+            TAG_ANY_SAND,
+            ITEM_GUNPOWDER,
+        ],
+        ITEM_TNT,
         1,
         0,
         true,

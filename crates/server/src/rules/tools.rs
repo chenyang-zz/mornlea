@@ -301,7 +301,7 @@ fn settle_checked(
     ctx.charge(WorkKind::Effects, 1)
         .map_err(ToolFailure::Trusted)?;
     ctx.transaction()
-        .try_place(ResolvedPlacement { txn: prepared.txn })
+        .try_place(ResolvedPlacement::new(prepared.txn))
         .map_err(|_| trusted("tool staging"))?;
     if prepared.till {
         ctx.note_charge(actor, ActionKind::Till)

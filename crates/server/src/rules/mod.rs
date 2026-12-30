@@ -8,6 +8,7 @@ pub mod crops;
 pub mod drops;
 pub mod eating;
 pub mod environment;
+pub mod explosions;
 pub mod falling_blocks;
 pub mod farmland;
 pub mod fire;

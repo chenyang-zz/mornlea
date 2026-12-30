@@ -1,8 +1,10 @@
+use domain::blocks::AIR;
 use domain::{BedRuleTest, BlockPos, Dimension, WorldState, WorldStateParts};
 
 use crate::core::contracts::{
-    ActorAux, ActorKey, ActorLifecycle, AuthorityInteraction, BlockObservation, InteractionKind,
-    PhaseReport, RuleCall, RuleEffect, RulePhase, ServerError, SessionKey, SleepState,
+    ActorAux, ActorKey, ActorLifecycle, AuthorityInteraction, BlockObservation, BlockWrite,
+    InteractionKind, PhaseReport, RuleCall, RuleEffect, RulePhase, ServerError, SessionKey,
+    SleepState, SystemRule,
 };
 use crate::core::interaction::{cast_target_ray, look_direction};
 use crate::core::state::{AuthorityReadView, TickContext};
@@ -50,6 +52,7 @@ impl SleepRefusal {
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub enum SleepEnterOutcome {
     Settled(PhaseReport, SleepState),
+    Exploded(PhaseReport, Vec<SessionKey>),
     Refused(SleepRefusal),
 }
 
@@ -80,6 +83,7 @@ pub fn enter(
 ) -> Result<(PhaseReport, SleepState), ServerError> {
     match enter_classified(ctx, record, interaction)? {
         SleepEnterOutcome::Settled(report, updated) => Ok((report, updated)),
+        SleepEnterOutcome::Exploded(report, _) => Ok((report, record.clone())),
         SleepEnterOutcome::Refused(_) => Err(ServerError::InvalidInput { field: "sleep" }),
     }
 }
@@ -145,12 +149,58 @@ pub fn enter_classified(
     {
         return Ok(SleepEnterOutcome::Refused(SleepRefusal::Sneaking));
     }
+    let bed_rule = dimension.facts().bed_rule();
+    if bed_rule.destroy_on_use() {
+        let Some((foot, head)) = bed_half_positions(hit.pos, hit.block) else {
+            return Err(REFUSAL);
+        };
+        let mut writes = Vec::with_capacity(2);
+        if let Some(head_obs) = ctx.read().observation(dimension, head)
+            && is_bed(head_obs.block)
+        {
+            writes.push(BlockWrite::try_new(head_obs, AIR).map_err(|_| REFUSAL)?);
+        }
+        if foot != head
+            && let Some(foot_obs) = ctx.read().observation(dimension, foot)
+            && is_bed(foot_obs.block)
+        {
+            writes.push(BlockWrite::try_new(foot_obs, AIR).map_err(|_| REFUSAL)?);
+        }
+        if !writes.is_empty() {
+            ctx.transaction()
+                .try_system(SystemRule::Explosion, writes)
+                .map_err(|_| REFUSAL)?;
+        }
+        let outcome = crate::rules::explosions::explode(
+            ctx,
+            crate::rules::explosions::ExplosionSpec {
+                dimension,
+                center: [
+                    f64::from(head.x()) + 0.5,
+                    f64::from(head.y()) + 0.5,
+                    f64::from(head.z()) + 0.5,
+                ],
+                radius: 5.0,
+                interaction: world::BlockInteraction::DestroyWithDecay,
+                fire: true,
+                source: crate::rules::explosions::ExplosionSource::Bed,
+            },
+        )?;
+        return Ok(SleepEnterOutcome::Exploded(
+            PhaseReport {
+                examined: 1,
+                applied: 1,
+                carried: 0,
+                rejected: 0,
+            },
+            outcome.damaged_players,
+        ));
+    }
     let dark_outside = is_display_night_phase(effective_day_phase_at(
         environment.world_time,
         environment.day_phase_offset,
         environment.season_offset,
     ));
-    let bed_rule = dimension.facts().bed_rule();
     if !bed_rule.can_sleep().allows(dark_outside) {
         let refusal = if bed_rule.can_sleep() == BedRuleTest::Never {
             SleepRefusal::UnsafeDimension

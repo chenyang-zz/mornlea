@@ -49,6 +49,23 @@ pub(super) fn resolve_flint_and_steel(
         .runtime(actor)
         .and_then(|runtime| runtime.controls)
         .is_some_and(|control| control.actions().sneaking);
+    if !sneaking && block_id(hit.observed.block) == Some(BlockId::Tnt) {
+        let write = placement_write(hit.observed, AIR)?;
+        let txn = BlockTxn {
+            producer: MutationProducer::Actor(actor),
+            tick: view.tick(),
+            read_basis: None,
+            writes: vec![write],
+            inventory: Some(InventoryPatch::try_new(actor, inventory, after).map_err(Trusted)?),
+            containers: Vec::new(),
+            drops: None,
+            mining: None,
+        };
+        return Ok(ResolvedPlacement {
+            txn,
+            primed_tnt: Some((basis.dimension, hit.observed.pos, actor)),
+        });
+    }
     if !sneaking
         && let Some(state) = state_of(hit.observed.block)
         && state.block() == BlockId::Campfire
@@ -70,7 +87,7 @@ pub(super) fn resolve_flint_and_steel(
             drops: None,
             mining: None,
         };
-        return Ok(ResolvedPlacement { txn });
+        return Ok(ResolvedPlacement::new(txn));
     }
 
     let target = adjacent(hit.observed.pos, hit.face);
@@ -119,5 +136,5 @@ pub(super) fn resolve_flint_and_steel(
         drops: None,
         mining: None,
     };
-    Ok(ResolvedPlacement { txn })
+    Ok(ResolvedPlacement::new(txn))
 }

@@ -157,6 +157,20 @@ pub(super) fn advance_movement(
                     }
                 }
             }
+            HostileKind::Creeper => {
+                if creeper_swelling_or_close(entry, fact.position) {
+                    if entry.path.is_some() {
+                        entry.path = None;
+                        entry.dirty = true;
+                    }
+                    if let Some(yaw) = yaw_toward(position, fact.position) {
+                        move_input.yaw = yaw;
+                        turn_yaw = true;
+                    }
+                } else if let Some(input) = follow_path(&view, entry, now, true)? {
+                    move_input = input;
+                }
+            }
         }
     } else {
         if entry.aux.strafe_time != -1 {
@@ -283,6 +297,13 @@ pub(super) fn advance_movement(
     Ok(())
 }
 
+fn creeper_swelling_or_close(entry: &HostileEntry, target_position: [f32; 3]) -> bool {
+    entry.aux.swell > 0
+        || entry.aux.swell_dir > 0
+        || entry.aux.ignited
+        || distance_sq_3d(entry.body.position, target_position) < 9.0
+}
+
 fn combat_holds_or_strafes(
     kind: HostileKind,
     profile: &MobProfile,
@@ -302,6 +323,7 @@ fn combat_holds_or_strafes(
             distance_sq_3d(entry.body.position, fact.position) <= BOW_RADIUS_SQ
                 && entry.aux.see_time >= 20
         }
+        HostileKind::Creeper => creeper_swelling_or_close(entry, fact.position),
     }
 }
 

@@ -189,6 +189,7 @@ pub(super) fn spawn_admission(
     let kind = match domain_kind {
         domain::HostileKind::Nightwalker => HostileKind::Nightwalker,
         domain::HostileKind::BoneThrower => HostileKind::BoneThrower,
+        domain::HostileKind::Creeper => HostileKind::Creeper,
     };
     let profile = kind.profile();
 

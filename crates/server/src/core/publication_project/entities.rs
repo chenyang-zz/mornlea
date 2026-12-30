@@ -344,6 +344,89 @@ pub(super) fn emit_falling_blocks(
     }
 }
 
+pub(super) fn emit_primed_tnts(
+    view_list: &mut [SessionView],
+    observers: &[Observer],
+    visibilities: &[Visibility],
+    primed_tnts: &[PrimedTntRecord],
+    tick: u64,
+    events: &mut Vec<RoutedEvent>,
+) {
+    for ((observer, view), visibility) in
+        observers.iter().zip(view_list.iter_mut()).zip(visibilities)
+    {
+        let despawns: Vec<PrimedTntId> = view
+            .visible_primed_tnts
+            .difference(&visibility.primed_tnts)
+            .copied()
+            .collect();
+        for group in despawns.chunks(PRIMED_TNT_BATCH_CAP) {
+            if let Ok(batch) = PrimedTntDespawn::try_new(PrimedTntDespawnParts {
+                server_tick: tick,
+                ids: group.to_vec().into_boxed_slice(),
+            }) {
+                events.push(RoutedEvent::new(
+                    EventRecipient::Session(observer.session.get()),
+                    Event::PrimedTntDespawn(batch),
+                ));
+            }
+        }
+        let mut spawns = Vec::new();
+        for record in primed_tnts {
+            if !visibility.primed_tnts.contains(&record.id)
+                || view.visible_primed_tnts.contains(&record.id)
+            {
+                continue;
+            }
+            spawns.push(PrimedTntSpawnRecord::new(PrimedTntSpawnRecordParts {
+                id: record.id,
+                dimension: record.dimension,
+                position: record.position,
+                velocity: record.velocity,
+                fuse: record.fuse,
+            }));
+        }
+        spawns.sort_by_key(|record| record.id());
+        for group in spawns.chunks(PRIMED_TNT_BATCH_CAP) {
+            if let Ok(batch) = PrimedTntSpawn::try_new(PrimedTntSpawnParts {
+                server_tick: tick,
+                spawns: group.to_vec().into_boxed_slice(),
+            }) {
+                events.push(RoutedEvent::new(
+                    EventRecipient::Session(observer.session.get()),
+                    Event::PrimedTntSpawn(batch),
+                ));
+            }
+        }
+        let mut states = Vec::new();
+        for record in primed_tnts {
+            if !view.visible_primed_tnts.contains(&record.id)
+                || !visibility.primed_tnts.contains(&record.id)
+            {
+                continue;
+            }
+            states.push(PrimedTntStateRecord::new(PrimedTntStateRecordParts {
+                id: record.id,
+                position: record.position,
+                velocity: record.velocity,
+                fuse: record.fuse,
+            }));
+        }
+        states.sort_by_key(|record| record.id());
+        for group in states.chunks(PRIMED_TNT_BATCH_CAP) {
+            if let Ok(batch) = PrimedTntState::try_new(PrimedTntStateParts {
+                server_tick: tick,
+                states: group.to_vec().into_boxed_slice(),
+            }) {
+                events.push(RoutedEvent::new(
+                    EventRecipient::Session(observer.session.get()),
+                    Event::PrimedTntState(batch),
+                ));
+            }
+        }
+    }
+}
+
 pub(super) fn emit_drops(
     view_list: &mut [SessionView],
     observers: &[Observer],

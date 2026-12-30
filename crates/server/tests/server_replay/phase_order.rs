@@ -662,24 +662,32 @@ fn death_consumer_rejects_early_or_repeated_dispatch() {
     let code = step_source();
     let body = fn_body(&code, "fn dispatch_rows");
     let marker = "source_player_restore::settle_deaths";
-    assert_eq!(marker_count(body, marker), 1);
+    assert_eq!(marker_count(body, marker), 2);
     let chain = [
         "projectiles::advance",
         "hostile_outcomes::run",
         marker,
         "passives::run",
+        "sleep::settle",
+        "if any_bed_exploded",
+        "hostile_outcomes::run",
+        marker,
+        "passives::settle_deaths_only",
+        "drops::run",
     ];
     chain_positions(body, &chain);
-    for swap in ["projectiles::advance", "passives::run"] {
-        let swapped = if swap == "projectiles::advance" {
-            swap_markers(body, swap, marker)
-        } else {
-            swap_markers(body, marker, swap)
-        };
-        assert!(std::panic::catch_unwind(|| chain_positions(&swapped, &chain)).is_err());
-    }
+    let early = body
+        .replacen("projectiles::advance", "death_swap", 1)
+        .replacen(marker, "projectiles::advance", 1)
+        .replacen("death_swap", marker, 1);
+    assert!(std::panic::catch_unwind(|| chain_positions(&early, &chain)).is_err());
+    let late = body
+        .replacen(marker, "death_swap", 1)
+        .replacen("passives::run", marker, 1)
+        .replacen("death_swap", "passives::run", 1);
+    assert!(std::panic::catch_unwind(|| chain_positions(&late, &chain)).is_err());
     let repeated = format!("{body}\n{marker}");
-    assert!(std::panic::catch_unwind(|| assert_eq!(marker_count(&repeated, marker), 1)).is_err());
+    assert!(std::panic::catch_unwind(|| assert_eq!(marker_count(&repeated, marker), 2)).is_err());
 }
 
 #[test]

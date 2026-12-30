@@ -230,8 +230,12 @@ pub(crate) fn settle_command(
             });
         }
     };
+    let primed_tnt = resolved.primed_tnt;
     if let Err(error) = ctx.transaction().try_place(resolved) {
         return placement_commit_failure(error);
+    }
+    if let Some((dimension, pos, owner)) = primed_tnt {
+        crate::rules::explosions::prime_tnt(ctx, dimension, pos, false, Some(owner))?;
     }
     ctx.record_inventory_publication_dirty(session);
     ctx.emit(RoutedEvent::new(
@@ -259,7 +263,11 @@ fn settle_place(
         return Err(ServerError::InvalidInput { field: "command" });
     };
     let resolved = resolve_place(actor, &intent, &ctx.read()).map_err(|_| REFUSAL)?;
+    let primed_tnt = resolved.primed_tnt;
     ctx.transaction().try_place(resolved).map_err(|_| REFUSAL)?;
+    if let Some((dimension, pos, owner)) = primed_tnt {
+        crate::rules::explosions::prime_tnt(ctx, dimension, pos, false, Some(owner))?;
+    }
     Ok(PhaseReport {
         examined: 1,
         applied: 1,

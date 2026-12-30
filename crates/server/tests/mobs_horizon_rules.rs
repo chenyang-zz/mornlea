@@ -2535,7 +2535,8 @@ fn preload_biome_surface_chunk(
 
 #[test]
 fn hostile_spawning_follows_persisted_biome_weights() {
-    let sample_counts = |biome: domain::BiomeId| -> (usize, usize) {
+    const CREEPER: u8 = 2;
+    let sample_counts = |biome: domain::BiomeId| -> (usize, usize, usize) {
         let mut state = authority();
         let session = admit_session(&mut state, 1, "hostile-biome");
         let mut ctx = TickContext::harness(&mut state, TickBudget::full());
@@ -2544,7 +2545,7 @@ fn hostile_spawning_follows_persisted_biome_weights() {
         for (idx, cx) in (2..=7).enumerate() {
             preload_biome_surface_chunk(&mut ctx, cx, 0, 10 + idx as u64, GRASS, biome);
         }
-        let (mut walkers, mut throwers) = (0usize, 0usize);
+        let (mut walkers, mut throwers, mut creepers) = (0usize, 0usize, 0usize);
         for offset in 0..400u64 {
             stage_env(&mut ctx, 18_000 + offset, DIFF_NORMAL, Weather::Clear);
             hostile_actors::run(&mut ctx, call(RulePhase::HostileMotion)).expect("hostile spawn");
@@ -2552,6 +2553,7 @@ fn hostile_spawning_follows_persisted_biome_weights() {
                 match mob.kind {
                     NIGHTWALKER => walkers += 1,
                     BONE_THROWER => throwers += 1,
+                    CREEPER => creepers += 1,
                     other => panic!("unexpected hostile kind {other}"),
                 }
                 let mut dead = find_hostile(&ctx, mob.id).clone();
@@ -2559,13 +2561,14 @@ fn hostile_spawning_follows_persisted_biome_weights() {
                 ctx.stage(RuleEffect::Actor(dead)).expect("retire mob");
             }
         }
-        (walkers, throwers)
+        (walkers, throwers, creepers)
     };
 
-    let (desert_walkers, desert_throwers) = sample_counts(domain::BiomeId::DESERT);
-    let (snowy_walkers, snowy_throwers) = sample_counts(domain::BiomeId::SNOWY_PLAINS);
-    let desert_total = desert_walkers + desert_throwers;
-    let snowy_total = snowy_walkers + snowy_throwers;
+    let (desert_walkers, desert_throwers, desert_creepers) = sample_counts(domain::BiomeId::DESERT);
+    let (snowy_walkers, snowy_throwers, snowy_creepers) =
+        sample_counts(domain::BiomeId::SNOWY_PLAINS);
+    let desert_total = desert_walkers + desert_throwers + desert_creepers;
+    let snowy_total = snowy_walkers + snowy_throwers + snowy_creepers;
     assert!(
         desert_total >= 80,
         "expected >= 80 desert spawns, got {desert_total}"
@@ -2575,12 +2578,12 @@ fn hostile_spawning_follows_persisted_biome_weights() {
         "expected >= 80 snowy spawns, got {snowy_total}"
     );
     assert!(
-        desert_walkers > desert_throwers && desert_throwers > 0,
-        "desert 70/30 weights should favor nightwalkers: walkers={desert_walkers} throwers={desert_throwers}"
+        desert_walkers > desert_throwers && desert_throwers > 0 && desert_creepers > 0,
+        "desert 50/25/25 weights should favor nightwalkers and spawn creepers: walkers={desert_walkers} throwers={desert_throwers} creepers={desert_creepers}"
     );
     assert!(
-        snowy_throwers > snowy_walkers && snowy_walkers > 0,
-        "snowy plains 30/70 weights should favor bone throwers: walkers={snowy_walkers} throwers={snowy_throwers}"
+        snowy_throwers > snowy_walkers && snowy_walkers > 0 && snowy_creepers > 0,
+        "snowy plains 25/50/25 weights should favor bone throwers and spawn creepers: walkers={snowy_walkers} throwers={snowy_throwers} creepers={snowy_creepers}"
     );
     assert!(
         desert_walkers * snowy_total > snowy_walkers * desert_total,

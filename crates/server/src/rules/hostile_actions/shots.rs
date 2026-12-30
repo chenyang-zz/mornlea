@@ -115,7 +115,7 @@ pub(super) fn settle_shot(
     Ok(true)
 }
 
-fn runtime_for(
+pub(super) fn runtime_for(
     view: &AuthorityReadView<'_>,
     key: ActorKey,
     body: &storage::HostileMob,

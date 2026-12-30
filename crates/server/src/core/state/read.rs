@@ -433,6 +433,10 @@ impl<'a> AuthorityReadView<'a> {
     pub fn falling_blocks(&self) -> &'a [FallingBlockRecord] {
         self.falling_blocks
     }
+    /// Immutable staged primed-TNT records; providers cannot bypass compare-and-replace.
+    pub fn primed_tnts(&self) -> &'a [PrimedTntRecord] {
+        self.primed_tnts
+    }
     /// Ordered hit intents retained until the damage settlement phase.
     pub fn damage_intents(&self) -> &'a [DamageIntent] {
         self.damage_intents

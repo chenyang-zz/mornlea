@@ -488,6 +488,11 @@ fn codec_limits_refuse_actual_invalid_final_shapes() {
     if let ActorBody::Hostile(b) = &mut h.body {
         b.kind = 2
     }
+    assert!(project_hostile(&h, None).is_ok());
+    let mut h = hostile();
+    if let ActorBody::Hostile(b) = &mut h.body {
+        b.kind = 3
+    }
     invalid(project_hostile(&h, None));
 }
 #[test]

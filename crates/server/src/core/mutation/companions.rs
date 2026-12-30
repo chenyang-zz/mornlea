@@ -45,7 +45,7 @@ fn resolve_companion_place_inner(
         drops: None,
         mining: None,
     };
-    Ok(ResolvedPlacement { txn })
+    Ok(ResolvedPlacement::new(txn))
 }
 
 /// Resolves a companion mining proposal against current authority: the eye-to-target ray

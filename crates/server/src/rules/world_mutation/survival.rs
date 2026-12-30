@@ -113,18 +113,16 @@ fn prepare_survival_interaction(
             let read_basis = view
                 .mutation_basis(actor, &trace.borrow())
                 .map_err(|_| REFUSAL)?;
-            Ok(SurvivalAction::ActorTxn(ResolvedPlacement {
-                txn: BlockTxn {
-                    producer: MutationProducer::Actor(actor),
-                    tick: view.tick(),
-                    read_basis: Some(read_basis),
-                    writes: vec![write],
-                    inventory: Some(patch),
-                    containers: Vec::new(),
-                    drops: None,
-                    mining: None,
-                },
-            }))
+            Ok(SurvivalAction::ActorTxn(ResolvedPlacement::new(BlockTxn {
+                producer: MutationProducer::Actor(actor),
+                tick: view.tick(),
+                read_basis: Some(read_basis),
+                writes: vec![write],
+                inventory: Some(patch),
+                containers: Vec::new(),
+                drops: None,
+                mining: None,
+            })))
         }
         BlockId::Composter => {
             let level = state.composter_level().ok_or(REFUSAL)?;
@@ -206,18 +204,16 @@ fn prepare_survival_interaction(
             let read_basis = view
                 .mutation_basis(actor, &trace.borrow())
                 .map_err(|_| REFUSAL)?;
-            Ok(SurvivalAction::ActorTxn(ResolvedPlacement {
-                txn: BlockTxn {
-                    producer: MutationProducer::Actor(actor),
-                    tick: view.tick(),
-                    read_basis: Some(read_basis),
-                    writes,
-                    inventory: Some(patch),
-                    containers: Vec::new(),
-                    drops: None,
-                    mining: None,
-                },
-            }))
+            Ok(SurvivalAction::ActorTxn(ResolvedPlacement::new(BlockTxn {
+                producer: MutationProducer::Actor(actor),
+                tick: view.tick(),
+                read_basis: Some(read_basis),
+                writes,
+                inventory: Some(patch),
+                containers: Vec::new(),
+                drops: None,
+                mining: None,
+            })))
         }
         _ => Ok(SurvivalAction::None),
     }

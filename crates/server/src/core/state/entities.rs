@@ -93,3 +93,50 @@ pub(super) fn apply_falling_block(
         }
     }
 }
+
+fn validate_primed_tnt(record: &PrimedTntRecord) -> Result<(), RuleReject> {
+    if !record.power.is_finite() || record.power < 0.0 {
+        return Err(RuleReject::Wire(RejectReason::InvalidInput));
+    }
+    Ok(())
+}
+
+pub(super) fn apply_primed_tnt(
+    records: &mut Vec<PrimedTntRecord>,
+    before: Option<&PrimedTntRecord>,
+    after: Option<&PrimedTntRecord>,
+) -> Result<(), RuleReject> {
+    match (before, after) {
+        (None, None) => Err(RuleReject::Wire(RejectReason::InvalidInput)),
+        (None, Some(next)) => {
+            validate_primed_tnt(next)?;
+            if records.iter().any(|record| record.id == next.id) {
+                return Err(RuleReject::StaleObservation);
+            }
+            if records.len() >= domain::MAX_RESIDENT_PRIMED_TNT {
+                return Err(RuleReject::ResourceFull(Resource::RuleEffects));
+            }
+            records.push(next.clone());
+            Ok(())
+        }
+        (Some(previous), next) => {
+            if let Some(record) = next {
+                if record.id != previous.id {
+                    return Err(RuleReject::Wire(RejectReason::InvalidInput));
+                }
+                validate_primed_tnt(record)?;
+            }
+            let index = records
+                .iter()
+                .position(|record| record == previous)
+                .ok_or(RuleReject::StaleObservation)?;
+            match next {
+                Some(record) => records[index] = record.clone(),
+                None => {
+                    records.remove(index);
+                }
+            }
+            Ok(())
+        }
+    }
+}

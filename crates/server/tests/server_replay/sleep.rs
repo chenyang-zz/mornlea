@@ -1604,7 +1604,7 @@ fn bed_partner_coordinate_edges_keep_representable_pairs() {
 }
 
 #[test]
-fn depths_night_bed_entry_refuses_unsafe_dimension_without_effects() {
+fn depths_night_bed_entry_explodes_without_setting_respawn() {
     let one = mint_sessions(1)[0];
     let mut state = authority();
     let mut context = harness_context(&mut state);
@@ -1635,16 +1635,42 @@ fn depths_night_bed_entry_refuses_unsafe_dimension_without_effects() {
     let carried = SleepState::try_new(Vec::new(), 0, None).expect("record");
     let outcome = provider::enter_classified(&mut context, &carried, &interaction)
         .expect("classified bed entry");
-    assert_eq!(
-        outcome,
-        provider::SleepEnterOutcome::Refused(provider::SleepRefusal::UnsafeDimension)
-    );
     assert!(
+        matches!(
+            outcome,
+            provider::SleepEnterOutcome::Exploded(
+                PhaseReport {
+                    examined: 1,
+                    applied: 1,
+                    carried: 0,
+                    rejected: 0,
+                },
+                ref victims,
+            ) if victims == &[one]
+        ),
+        "expected depths bed to explode and damage nearby player, got {outcome:?}"
+    );
+    assert_eq!(
+        context
+            .read()
+            .block(Dimension::DEPTHS, BlockPos::new(3, 1, 5)),
+        Some(AIR)
+    );
+    assert_eq!(
+        context
+            .read()
+            .block(Dimension::DEPTHS, BlockPos::new(3, 1, 6)),
+        Some(AIR)
+    );
+    assert_eq!(
         context
             .read()
             .runtime(server::contracts::ActorKey::Player(one))
-            .is_none(),
-        "a refused bed entry stages no respawn anchor"
+            .and_then(|runtime| match runtime.aux {
+                ActorAux::Player { respawn, .. } => respawn,
+                _ => None,
+            }),
+        None,
+        "an exploding bed entry stages no respawn anchor"
     );
-    assert!(context.events().is_empty());
 }

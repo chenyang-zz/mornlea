@@ -153,6 +153,7 @@ fn hostile_kind_of(kind: u8) -> Option<HostileKind> {
     match crate::rules::mobs::HostileKind::from_wire(kind)? {
         crate::rules::mobs::HostileKind::Nightwalker => Some(HostileKind::Nightwalker),
         crate::rules::mobs::HostileKind::BoneThrower => Some(HostileKind::BoneThrower),
+        crate::rules::mobs::HostileKind::Creeper => Some(HostileKind::Creeper),
     }
 }
 
@@ -191,6 +192,7 @@ pub(super) fn visibility_of(
         speakers,
         projectiles,
         falling_blocks,
+        primed_tnts,
         drops,
     } = inputs;
     let mut visibility = Visibility {
@@ -200,6 +202,7 @@ pub(super) fn visibility_of(
         passives: BTreeSet::new(),
         projectiles: BTreeSet::new(),
         falling_blocks: BTreeSet::new(),
+        primed_tnts: BTreeSet::new(),
         drops: BTreeSet::new(),
     };
     if observer.has_actor && receives(observer, PublicationCategory::Remote) {
@@ -288,6 +291,19 @@ pub(super) fn visibility_of(
             )
         {
             visibility.falling_blocks.insert(record.id);
+        }
+    }
+    for record in *primed_tnts {
+        if receives(observer, PublicationCategory::PrimedTnt)
+            && actor_foot_visible(
+                observer,
+                view,
+                record.dimension,
+                record.position.get(),
+                snapshots,
+            )
+        {
+            visibility.primed_tnts.insert(record.id);
         }
     }
     if !observer.has_actor || !receives(observer, PublicationCategory::Drop) {
