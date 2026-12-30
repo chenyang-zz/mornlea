@@ -26,6 +26,7 @@ use engine::native::worldgen::seeded_params;
 pub mod arch_shapes;
 pub mod biomes;
 pub mod block_support;
+pub mod explosion_rules;
 pub mod fire_rules;
 pub mod fluid_rules;
 pub mod gravity_rules;
@@ -51,6 +52,11 @@ pub use block_support::{
     snow_support, supports_cactus_base, supports_carpet, supports_crop, supports_ground_flora,
     supports_mushroom, supports_sapling, supports_short_grass, supports_standing_sign,
     supports_sugar_cane_base, supports_wall_sign, torch_attachment, wall_sign_attachment,
+};
+pub use explosion_rules::{
+    BlockInteraction, EXPLOSION_RAY_COUNT, FLUID_BLAST_RESISTANCE, INDESTRUCTIBLE_BLAST_RESISTANCE,
+    RAY_AIR_STEP_DECAY, RAY_STEP_LENGTH, block_blast_resistance, explosion_damage,
+    explosion_impact, explosion_knockback, explosion_ray_steps, ray_step_attenuation,
 };
 pub use fire_rules::{
     Flammability, flammability, has_flammable_neighbor, is_increased_fire_burnout_biome,
@@ -457,6 +463,7 @@ mod tests {
             domain::blocks::SOUL_SOIL,
             domain::blocks::BLUE_ICE,
             domain::blocks::NETHERRACK,
+            domain::blocks::TNT,
         ] {
             assert!(!is_empty_collision_block(solid));
             assert_eq!(block_collision_box(solid), Some(CollisionBox::UNIT));

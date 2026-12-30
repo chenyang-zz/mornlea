@@ -35,7 +35,11 @@ use domain::{
     PassiveState as DomainPassiveState, PassiveStateParts,
     PassiveStateRecord as DomainPassiveStateRecord, PassiveStateRecordParts, PlacementIntent,
     PlacementSuccess, PlayerControl, PlayerControlParts, PlayerId,
-    PlayerState as DomainPlayerState, PlayerStateParts,
+    PlayerState as DomainPlayerState, PlayerStateParts, PrimedTntDespawn as DomainPrimedTntDespawn,
+    PrimedTntDespawnParts, PrimedTntId, PrimedTntSpawn as DomainPrimedTntSpawn,
+    PrimedTntSpawnParts, PrimedTntSpawnRecord as DomainPrimedTntSpawnRecord,
+    PrimedTntSpawnRecordParts, PrimedTntState as DomainPrimedTntState, PrimedTntStateParts,
+    PrimedTntStateRecord as DomainPrimedTntStateRecord, PrimedTntStateRecordParts,
     ProjectileDespawn as DomainProjectileDespawn, ProjectileDespawnParts, ProjectileId,
     ProjectileKind, ProjectileSpawn as DomainProjectileSpawn, ProjectileSpawnParts,
     ProjectileSpawnRecord as DomainProjectileSpawnRecord, ProjectileSpawnRecordParts,
@@ -269,6 +273,9 @@ fn event_label(event: &Event) -> &'static str {
         Event::FallingBlockSpawn(_) => "FallingBlockSpawn",
         Event::FallingBlockState(_) => "FallingBlockState",
         Event::FallingBlockDespawn(_) => "FallingBlockDespawn",
+        Event::PrimedTntSpawn(_) => "PrimedTntSpawn",
+        Event::PrimedTntState(_) => "PrimedTntState",
+        Event::PrimedTntDespawn(_) => "PrimedTntDespawn",
     }
 }
 
@@ -330,6 +337,9 @@ fn server_key(event: &str) -> u32 {
         "FallingBlockSpawn" => 32,
         "FallingBlockState" => 33,
         "FallingBlockDespawn" => 34,
+        "PrimedTntSpawn" => 35,
+        "PrimedTntState" => 36,
+        "PrimedTntDespawn" => 37,
         other => panic!("unexpected server event name {other}"),
     }
 }
@@ -556,7 +566,11 @@ fn domain_hostile_spawn(count: usize) -> DomainHostileSpawn {
                 position: position(),
                 yaw: 0.5,
                 health: 12,
-                kind: HostileKind::Nightwalker,
+                kind: match index % 3 {
+                    0 => HostileKind::Nightwalker,
+                    1 => HostileKind::BoneThrower,
+                    _ => HostileKind::Creeper,
+                },
             })
             .expect("a hostile spawn record")
         })
@@ -577,7 +591,11 @@ fn domain_hostile_state(count: usize) -> DomainHostileState {
                 velocity: velocity(),
                 yaw: -0.25,
                 health: 9,
-                kind: HostileKind::BoneThrower,
+                kind: match index % 3 {
+                    0 => HostileKind::BoneThrower,
+                    1 => HostileKind::Creeper,
+                    _ => HostileKind::Nightwalker,
+                },
             })
             .expect("a hostile state record")
         })
@@ -755,6 +773,54 @@ fn domain_falling_block_despawn(count: usize) -> DomainFallingBlockDespawn {
     .expect("a domain-valid falling block despawn batch")
 }
 
+fn domain_primed_tnt_spawn(count: usize) -> DomainPrimedTntSpawn {
+    let spawns: Vec<DomainPrimedTntSpawnRecord> = (0..count)
+        .map(|index| {
+            DomainPrimedTntSpawnRecord::new(PrimedTntSpawnRecordParts {
+                id: PrimedTntId::try_new(index as u64 + 1).expect("a primed tnt identity"),
+                dimension: Dimension::OVERWORLD,
+                position: position(),
+                velocity: velocity(),
+                fuse: 80,
+            })
+        })
+        .collect();
+    DomainPrimedTntSpawn::try_new(PrimedTntSpawnParts {
+        server_tick: 67,
+        spawns: spawns.into_boxed_slice(),
+    })
+    .expect("a domain-valid primed tnt spawn batch")
+}
+
+fn domain_primed_tnt_state(count: usize) -> DomainPrimedTntState {
+    let states: Vec<DomainPrimedTntStateRecord> = (0..count)
+        .map(|index| {
+            DomainPrimedTntStateRecord::new(PrimedTntStateRecordParts {
+                id: PrimedTntId::try_new(index as u64 + 1).expect("a primed tnt identity"),
+                position: position(),
+                velocity: velocity(),
+                fuse: 79,
+            })
+        })
+        .collect();
+    DomainPrimedTntState::try_new(PrimedTntStateParts {
+        server_tick: 68,
+        states: states.into_boxed_slice(),
+    })
+    .expect("a domain-valid primed tnt state batch")
+}
+
+fn domain_primed_tnt_despawn(count: usize) -> DomainPrimedTntDespawn {
+    let ids: Vec<PrimedTntId> = (0..count)
+        .map(|index| PrimedTntId::try_new(index as u64 + 1).expect("a primed tnt identity"))
+        .collect();
+    DomainPrimedTntDespawn::try_new(PrimedTntDespawnParts {
+        server_tick: 69,
+        ids: ids.into_boxed_slice(),
+    })
+    .expect("a domain-valid primed tnt despawn batch")
+}
+
 fn domain_item_drop_upserts(count: usize) -> DomainItemDropUpserts {
     let drops: Vec<DomainItemDrop> = (0..count)
         .map(|index| {
@@ -872,6 +938,9 @@ fn domain_events() -> Vec<Event> {
         Event::FallingBlockSpawn(domain_falling_block_spawn(2)),
         Event::FallingBlockState(domain_falling_block_state(2)),
         Event::FallingBlockDespawn(domain_falling_block_despawn(2)),
+        Event::PrimedTntSpawn(domain_primed_tnt_spawn(2)),
+        Event::PrimedTntState(domain_primed_tnt_state(2)),
+        Event::PrimedTntDespawn(domain_primed_tnt_despawn(2)),
     ]
 }
 
@@ -1078,10 +1147,10 @@ fn semantic_every_server_packet_maps_to_exactly_one_event() {
     }
     assert_eq!(
         (events, refused),
-        (33, 4),
-        "33 publications and four control refusals"
+        (36, 4),
+        "36 publications and four control refusals"
     );
-    assert_eq!(table.len(), 37, "every registered server key is enumerated");
+    assert_eq!(table.len(), 40, "every registered server key is enumerated");
 }
 
 #[test]

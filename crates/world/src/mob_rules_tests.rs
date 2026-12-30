@@ -4,7 +4,7 @@ use domain::blocks::{
     CACTUS, ChestType, DANDELION, DOOR_LOWER_LAST, DOOR_UPPER, DRAGON_EGG, FARMLAND_DRY,
     FARMLAND_WET, FERN, FIRE, GLASS, HorizontalFacing, LAVA_FALLING, LAVA_LEVEL_7, LAVA_SOURCE,
     LEAVES, LIGHT_BLOCK, MELON, NETHERRACK, OBSIDIAN, POINTED_DRIPSTONE, PUMPKIN, RED_SAND,
-    SOUL_FIRE, SOUL_SOIL, STONE, SUGAR_CANE, SlabType, TALL_GRASS_LOWER, WATER_FALLING,
+    SOUL_FIRE, SOUL_SOIL, STONE, SUGAR_CANE, SlabType, TALL_GRASS_LOWER, TNT, WATER_FALLING,
     WATER_SOURCE, WHITE_CONCRETE, WHITE_CONCRETE_POWDER, WoodSpecies,
 };
 
@@ -44,6 +44,7 @@ fn emission_and_attenuation_cover_all_registered_blocks() {
     assert_eq!(block_emission(BlockState::fire(15).unwrap().id()), 15);
     assert_eq!(block_emission(SOUL_FIRE), 10);
     assert_eq!(block_emission(NETHERRACK), 0);
+    assert_eq!(block_emission(TNT), 0);
     for facing in HorizontalFacing::ALL {
         assert_eq!(block_emission(BlockState::furnace(facing, true).id()), 13);
         assert_eq!(block_emission(BlockState::furnace(facing, false).id()), 0);
@@ -174,6 +175,7 @@ fn opacity_and_direct_sky_blocking_cover_all_registered_and_waterlogged_blocks()
         SOUL_SOIL,
         BLUE_ICE,
         NETHERRACK,
+        TNT,
         RED_SAND,
         WHITE_CONCRETE_POWDER,
         WHITE_CONCRETE,
@@ -303,6 +305,7 @@ fn spawn_surfaces_and_clearance_cover_all_registered_blocks() {
                         | BlockId::WhiteConcretePowder
                         | BlockId::WhiteConcrete
                         | BlockId::Netherrack
+                        | BlockId::Tnt
                 )
         }) && is_face_sturdy(id, SupportFace::Up, SupportType::Full);
         assert_eq!(
@@ -368,6 +371,7 @@ fn spawn_surfaces_and_clearance_cover_all_registered_blocks() {
     assert!(is_monster_spawn_surface(SOUL_SOIL));
     assert!(is_monster_spawn_surface(BLUE_ICE));
     assert!(is_monster_spawn_surface(NETHERRACK));
+    assert!(is_monster_spawn_surface(TNT));
     assert!(!is_monster_spawn_surface(CACTUS));
     assert!(!is_valid_mob_spawn_clearance(CACTUS));
     assert!(is_valid_mob_spawn_clearance(DANDELION));

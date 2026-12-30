@@ -18,7 +18,7 @@ use super::{
     LIGHT_BLOCK, MELON, MOSSY_COBBLESTONE, OAK_LOG, OAK_PLANKS, OBSIDIAN, POINTED_DRIPSTONE,
     POINTED_DRIPSTONE_WATERLOGGED_END, POINTED_DRIPSTONE_WATERLOGGED_FIRST, POTATO_FIRST, PUMPKIN,
     RED_MUSHROOM, REDSTONE_ORE, ROOF_TILE, SAND, SAPLING, SHORT_GRASS, SMOOTH_STONE, SNOW_BLOCK,
-    SNOW_LAYER_1, SOUL_SOIL, STONE, STONE_BRICK, SUGAR_CANE, TALL_GRASS_LOWER, TORCH_STANDING,
+    SNOW_LAYER_1, SOUL_SOIL, STONE, STONE_BRICK, SUGAR_CANE, TALL_GRASS_LOWER, TNT, TORCH_STANDING,
     WATER_SOURCE, WHEAT_FIRST, WHITE_WOOL, WORKBENCH,
 };
 
@@ -421,6 +421,10 @@ const fn build_all_states() -> [BlockState; BLOCK_ID_MAX as usize] {
     cursor = super::survival_table::fill_survival_states(&mut table, cursor);
     cursor = super::gravity::fill_gravity_states(&mut table, cursor);
     cursor = super::fire::fill_fire_states(&mut table, cursor);
+
+    assert!(cursor == TNT as usize);
+    table[cursor] = BlockState::default_of(BlockId::Tnt);
+    cursor += 1;
 
     assert!(cursor == BLOCK_ID_MAX as usize);
     table

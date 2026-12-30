@@ -1,5 +1,5 @@
 use super::id::{self, HOSTILE_ID_WIRE_BYTES, HostileId};
-use super::spawn::{HOSTILE_KIND_BONE_THROWER, HOSTILE_KIND_NIGHTWALKER};
+use super::spawn::{HOSTILE_KIND_BONE_THROWER, HOSTILE_KIND_CREEPER, HOSTILE_KIND_NIGHTWALKER};
 use crate::batch::ByteCountBatch;
 use crate::bytes::ByteDecoder;
 use crate::bytes::publish_packet;
@@ -35,7 +35,10 @@ impl HostileStateRecord {
         if self.health == 0 || self.health > crate::combat_hit::MAX_HEALTH {
             return Err(ProtocolError::InvalidRange);
         }
-        if self.kind != HOSTILE_KIND_NIGHTWALKER && self.kind != HOSTILE_KIND_BONE_THROWER {
+        if !matches!(
+            self.kind,
+            HOSTILE_KIND_NIGHTWALKER | HOSTILE_KIND_BONE_THROWER | HOSTILE_KIND_CREEPER
+        ) {
             return Err(ProtocolError::InvalidEnum);
         }
         Ok(())

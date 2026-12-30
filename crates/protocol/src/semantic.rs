@@ -21,8 +21,8 @@ use crate::equip_armor::EquipArmor;
 use crate::error::ProtocolError;
 use crate::forget_chunks::{ForgetChunks, MAX_FORGET_CHUNKS};
 use crate::hostile::{
-    HOSTILE_KIND_BONE_THROWER, HOSTILE_KIND_NIGHTWALKER, HostileDespawn, HostileSpawn,
-    HostileSpawnRecord, HostileState, HostileStateRecord, MAX_HOSTILE_RECORDS,
+    HOSTILE_KIND_BONE_THROWER, HOSTILE_KIND_CREEPER, HOSTILE_KIND_NIGHTWALKER, HostileDespawn,
+    HostileSpawn, HostileSpawnRecord, HostileState, HostileStateRecord, MAX_HOSTILE_RECORDS,
 };
 use crate::inventory_state::InventoryState;
 use crate::item_drop::{ItemDrop, ItemDropRemoves, ItemDropUpserts, MAX_ITEM_DROP_BATCH};
@@ -87,6 +87,7 @@ mod commands;
 mod falling_blocks;
 mod incoming;
 mod outgoing;
+mod primed_tnt;
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum PlayIntent {
@@ -152,6 +153,7 @@ fn hostile_kind(kind: u8) -> Result<HostileKind, ProtocolError> {
     match kind {
         HOSTILE_KIND_NIGHTWALKER => Ok(HostileKind::Nightwalker),
         HOSTILE_KIND_BONE_THROWER => Ok(HostileKind::BoneThrower),
+        HOSTILE_KIND_CREEPER => Ok(HostileKind::Creeper),
         _ => Err(ProtocolError::InvalidEnum),
     }
 }
@@ -160,6 +162,7 @@ fn wire_hostile_kind(kind: HostileKind) -> u8 {
     match kind {
         HostileKind::Nightwalker => HOSTILE_KIND_NIGHTWALKER,
         HostileKind::BoneThrower => HOSTILE_KIND_BONE_THROWER,
+        HostileKind::Creeper => HOSTILE_KIND_CREEPER,
     }
 }
 

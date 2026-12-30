@@ -43,6 +43,9 @@ mod passives;
 #[path = "protocol/player_outcomes.rs"]
 mod player_outcomes;
 
+#[path = "protocol/primed_tnt.rs"]
+mod primed_tnt;
+
 #[path = "protocol/projectiles.rs"]
 mod projectiles;
 

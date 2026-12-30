@@ -5,9 +5,9 @@ use domain::blocks::{
     JUNGLE_LEAVES, LARGE_FERN_LOWER, LARGE_FERN_UPPER, LAVA_FALLING, LAVA_LEVEL_7, LAVA_SOURCE,
     MELON, NETHERRACK, OAK_FENCE, OAK_LOG, OAK_PLANKS, OBSIDIAN, POINTED_DRIPSTONE, PUMPKIN,
     RED_MUSHROOM, RED_SAND, SHORT_GRASS, SOUL_FIRE, SOUL_SOIL, SPRUCE_PLANKS, SPRUCE_SAPLING,
-    STONE, SUGAR_CANE, SlabType, StairShape, TALL_GRASS_LOWER, TALL_GRASS_UPPER, VerticalDirection,
-    VerticalHalf, WATER_FALLING, WATER_SOURCE, WHITE_CARPET, WHITE_CONCRETE, WHITE_CONCRETE_POWDER,
-    WHITE_WOOL, WallSide, WoodSpecies, is_waterlogged_state_id,
+    STONE, SUGAR_CANE, SlabType, StairShape, TALL_GRASS_LOWER, TALL_GRASS_UPPER, TNT,
+    VerticalDirection, VerticalHalf, WATER_FALLING, WATER_SOURCE, WHITE_CARPET, WHITE_CONCRETE,
+    WHITE_CONCRETE_POWDER, WHITE_WOOL, WallSide, WoodSpecies, is_waterlogged_state_id,
 };
 
 fn dir_for_facing(facing: HorizontalFacing) -> FluidDirection {
@@ -332,6 +332,7 @@ fn table_covers_all_registered_blocks_and_waterlogging_rules() {
         OBSIDIAN,
         BASALT,
         NETHERRACK,
+        TNT,
         RED_SAND,
         WHITE_CONCRETE_POWDER,
         WHITE_CONCRETE,

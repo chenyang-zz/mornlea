@@ -11,6 +11,7 @@ pub const HOSTILE_SPAWN_WIRE_BYTES: usize = HOSTILE_ID_WIRE_BYTES + 4 + 12 + 4 +
 
 pub const HOSTILE_KIND_NIGHTWALKER: u8 = 0;
 pub const HOSTILE_KIND_BONE_THROWER: u8 = 1;
+pub const HOSTILE_KIND_CREEPER: u8 = 2;
 
 const BATCH_HEADER_WIRE_BYTES: usize = 9;
 
@@ -35,7 +36,10 @@ impl HostileSpawnRecord {
         if self.health == 0 || self.health > crate::combat_hit::MAX_HEALTH {
             return Err(ProtocolError::InvalidRange);
         }
-        if self.kind != HOSTILE_KIND_NIGHTWALKER && self.kind != HOSTILE_KIND_BONE_THROWER {
+        if !matches!(
+            self.kind,
+            HOSTILE_KIND_NIGHTWALKER | HOSTILE_KIND_BONE_THROWER | HOSTILE_KIND_CREEPER
+        ) {
             return Err(ProtocolError::InvalidEnum);
         }
         Ok(())

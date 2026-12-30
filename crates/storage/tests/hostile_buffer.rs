@@ -174,7 +174,7 @@ fn target_absent_nonzero_raw_rejected_target_present_invalid_uuid_rejected() {
 }
 
 #[test]
-fn kind_zero_and_one_accepted_two_rejected() {
+fn kind_zero_one_and_two_accepted_three_rejected() {
     let mut k0 = base_mob(1);
     k0.kind = 0;
     encode_hostile_mobs(&valid_save(vec![k0])).expect("kind 0");
@@ -190,7 +190,23 @@ fn kind_zero_and_one_accepted_two_rejected() {
 
     let mut k2 = base_mob(3);
     k2.kind = 2;
-    assert!(encode_hostile_mobs(&valid_save(vec![k2])).is_err());
+    let encoded_k2 = encode_hostile_mobs(&valid_save(vec![k2.clone()])).expect("kind 2 encode");
+    let decoded_k2 = decode_hostile_mobs(&encoded_k2).expect("kind 2 decode");
+    assert_eq!(decoded_k2.records[0], k2);
+
+    let mut k3 = base_mob(4);
+    k3.kind = 3;
+    assert!(matches!(
+        encode_hostile_mobs(&valid_save(vec![k3])),
+        Err(StorageError::Corrupt { .. })
+    ));
+
+    let mut corrupt_k3_wire = encoded_k2;
+    *corrupt_k3_wire.last_mut().expect("kind byte") = 3;
+    assert!(matches!(
+        decode_hostile_mobs(&corrupt_k3_wire),
+        Err(StorageError::Corrupt { .. })
+    ));
 }
 
 #[test]

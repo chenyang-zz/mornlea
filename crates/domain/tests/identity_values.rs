@@ -1,6 +1,7 @@
 use domain::{
-    CommandText, CompanionId, CompanionName, Dimension, DisplayName, DomainError, FiniteVec3,
-    HostileId, HotbarSlot, LookAngles, PassiveId, PlayerId, ProjectileId, SpeechText,
+    CommandText, CompanionId, CompanionName, Dimension, DisplayName, DomainError, FallingBlockId,
+    FiniteVec3, HostileId, HotbarSlot, LookAngles, PassiveId, PlayerId, PrimedTntId, ProjectileId,
+    SpeechText,
 };
 
 const VALID_UUID: [u8; 16] = [
@@ -95,10 +96,20 @@ fn identity_values_scalar_entity_ids_reject_zero() {
     assert_eq!(HostileId::try_new(0), Err(DomainError::InvalidIdentity));
     assert_eq!(PassiveId::try_new(0), Err(DomainError::InvalidIdentity));
     assert_eq!(ProjectileId::try_new(0), Err(DomainError::InvalidIdentity));
+    assert_eq!(
+        FallingBlockId::try_new(0),
+        Err(DomainError::InvalidIdentity)
+    );
+    assert_eq!(PrimedTntId::try_new(0), Err(DomainError::InvalidIdentity));
 
     assert_eq!(HostileId::try_new(7).expect("hostile id").get(), 7);
     assert_eq!(PassiveId::try_new(8).expect("passive id").get(), 8);
     assert_eq!(ProjectileId::try_new(9).expect("projectile id").get(), 9);
+    assert_eq!(
+        FallingBlockId::try_new(10).expect("falling block id").get(),
+        10
+    );
+    assert_eq!(PrimedTntId::try_new(11).expect("primed tnt id").get(), 11);
 }
 
 #[test]

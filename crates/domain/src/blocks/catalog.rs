@@ -170,6 +170,7 @@ impl BlockId {
             Self::PointedDripstone => "pointed_dripstone",
             Self::SoulFire => "soul_fire",
             Self::Netherrack => "netherrack",
+            Self::Tnt => "tnt",
         }
     }
 

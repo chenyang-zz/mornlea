@@ -80,6 +80,10 @@ pub const fn flammability(block: u16) -> Flammability {
                 burn_odds: 100,
             }
         }
+        BlockId::Tnt => Flammability {
+            ignite_odds: 15,
+            burn_odds: 100,
+        },
         _ => Flammability::NONE,
     }
 }

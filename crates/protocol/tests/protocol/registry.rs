@@ -110,6 +110,9 @@ fn server_variant(packet: &ServerPacket) -> &'static str {
         ServerPacket::FallingBlockSpawn(_) => "FallingBlockSpawn",
         ServerPacket::FallingBlockState(_) => "FallingBlockState",
         ServerPacket::FallingBlockDespawn(_) => "FallingBlockDespawn",
+        ServerPacket::PrimedTntSpawn(_) => "PrimedTntSpawn",
+        ServerPacket::PrimedTntState(_) => "PrimedTntState",
+        ServerPacket::PrimedTntDespawn(_) => "PrimedTntDespawn",
     }
 }
 
@@ -624,6 +627,28 @@ const FALLING_BLOCK_STATE_WIRE: [u8; 73] = [
 ];
 
 const FALLING_BLOCK_DESPAWN_WIRE: [u8; 25] = [
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+];
+
+const PRIMED_TNT_SPAWN_WIRE: [u8; 85] = [
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x80, 0x00, 0x00, 0x80, 0x3f, 0x00, 0x00, 0x00,
+    0x40, 0x00, 0x00, 0x00, 0x3f, 0x00, 0x00, 0xa0, 0xbf, 0x00, 0x00, 0x00, 0x00, 0x50, 0x00, 0x02,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x40, 0x40, 0x00,
+    0x00, 0x80, 0x40, 0x00, 0x00, 0xa0, 0x40, 0x00, 0x00, 0x00, 0x80, 0x00, 0x00, 0x00, 0x40, 0x00,
+    0x00, 0x40, 0x40, 0x00, 0x00,
+];
+
+const PRIMED_TNT_STATE_WIRE: [u8; 77] = [
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x80, 0x00, 0x00, 0x80, 0x3f, 0x00, 0x00, 0x00, 0x40, 0x00, 0x00, 0x00,
+    0x3f, 0x00, 0x00, 0xa0, 0xbf, 0x00, 0x00, 0x00, 0x00, 0x4f, 0x00, 0x02, 0x00, 0x00, 0x00, 0x00,
+    0x00, 0x00, 0x00, 0x00, 0x00, 0x40, 0x40, 0x00, 0x00, 0x80, 0x40, 0x00, 0x00, 0xa0, 0x40, 0x00,
+    0x00, 0x00, 0x80, 0x00, 0x00, 0x00, 0x40, 0x00, 0x00, 0x40, 0x40, 0xff, 0xff,
+];
+
+const PRIMED_TNT_DESPAWN_WIRE: [u8; 25] = [
     0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x02, 0x01, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
     0x00, 0x02, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
 ];
@@ -1211,6 +1236,36 @@ registry_cases! {
         variant: "FallingBlockDespawn",
         reencode: Reencode::Bytes,
     }
+    dispatch_server_play_thirty_five_primed_tnt_spawn => {
+        key: PacketKey {
+            direction: Direction::ServerToClient,
+            state: State::Play,
+            id: 35,
+        },
+        payload: &PRIMED_TNT_SPAWN_WIRE,
+        variant: "PrimedTntSpawn",
+        reencode: Reencode::Bytes,
+    }
+    dispatch_server_play_thirty_six_primed_tnt_state => {
+        key: PacketKey {
+            direction: Direction::ServerToClient,
+            state: State::Play,
+            id: 36,
+        },
+        payload: &PRIMED_TNT_STATE_WIRE,
+        variant: "PrimedTntState",
+        reencode: Reencode::Bytes,
+    }
+    dispatch_server_play_thirty_seven_primed_tnt_despawn => {
+        key: PacketKey {
+            direction: Direction::ServerToClient,
+            state: State::Play,
+            id: 37,
+        },
+        payload: &PRIMED_TNT_DESPAWN_WIRE,
+        variant: "PrimedTntDespawn",
+        reencode: Reencode::Bytes,
+    }
 }
 
 struct ExpectedKey {
@@ -1716,6 +1771,33 @@ fn expected_registry() -> Vec<ExpectedKey> {
             },
             variant: "FallingBlockDespawn",
         },
+        ExpectedKey {
+            name: "dispatch_server_play_thirty_five_primed_tnt_spawn",
+            key: PacketKey {
+                direction: Direction::ServerToClient,
+                state: State::Play,
+                id: 35,
+            },
+            variant: "PrimedTntSpawn",
+        },
+        ExpectedKey {
+            name: "dispatch_server_play_thirty_six_primed_tnt_state",
+            key: PacketKey {
+                direction: Direction::ServerToClient,
+                state: State::Play,
+                id: 36,
+            },
+            variant: "PrimedTntState",
+        },
+        ExpectedKey {
+            name: "dispatch_server_play_thirty_seven_primed_tnt_despawn",
+            key: PacketKey {
+                direction: Direction::ServerToClient,
+                state: State::Play,
+                id: 37,
+            },
+            variant: "PrimedTntDespawn",
+        },
     ]
 }
 
@@ -1778,12 +1860,12 @@ fn registry_tables_cover_exactly_the_fifty_nine_keys() {
     let expected = expected_registry();
     assert_eq!(
         CASES.len(),
-        55,
+        58,
         "the dispatch table must carry one row per registered key"
     );
     assert_eq!(
         expected.len(),
-        55,
+        58,
         "the expected key table must carry one row per registered key"
     );
     let client = CASES
@@ -1795,7 +1877,7 @@ fn registry_tables_cover_exactly_the_fifty_nine_keys() {
         .filter(|row| row.key.direction == Direction::ServerToClient)
         .count();
     assert_eq!(client, 18, "the registry publishes 18 client keys");
-    assert_eq!(server, 37, "the registry publishes 37 server keys");
+    assert_eq!(server, 40, "the registry publishes 40 server keys");
     verify_registry(&expected);
 }
 
@@ -1932,7 +2014,7 @@ fn registry_refuses_reserved_and_unassigned_play_ids() {
         PacketKey {
             direction: Direction::ServerToClient,
             state: State::Play,
-            id: 35,
+            id: 38,
         },
     ] {
         let error = match key.direction {

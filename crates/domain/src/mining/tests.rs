@@ -9,7 +9,7 @@ use crate::blocks::{
     JUNGLE_SAPLING, LAPIS_ORE, LARGE_FERN_LOWER, LARGE_FERN_UPPER, LAVA_FALLING, LAVA_LEVEL_7,
     LAVA_SOURCE, LILY_OF_THE_VALLEY, MELON, NETHERRACK, OBSIDIAN, POINTED_DRIPSTONE, PUMPKIN,
     RED_MUSHROOM, RED_SAND, REDSTONE_ORE, SOUL_FIRE, SOUL_SOIL, SPRUCE_LEAVES, SPRUCE_LOG,
-    SPRUCE_PLANKS, SPRUCE_SAPLING, STONE, SUGAR_CANE, TALL_GRASS_LOWER, TALL_GRASS_UPPER,
+    SPRUCE_PLANKS, SPRUCE_SAPLING, STONE, SUGAR_CANE, TALL_GRASS_LOWER, TALL_GRASS_UPPER, TNT,
     WHITE_CONCRETE, WHITE_CONCRETE_POWDER, state_of,
 };
 use crate::items::{
@@ -177,6 +177,7 @@ fn horizon_ground_tick_counts_and_harvest_rules() {
         (NETHERRACK, ITEM_NONE, 40, 41, false),
         (NETHERRACK, ITEM_STONE_PICKAXE, 3, 3, true),
         (NETHERRACK, ITEM_IRON_PICKAXE, 2, 2, true),
+        (TNT, ITEM_NONE, 1, 1, true),
         (RED_SAND, ITEM_NONE, 15, 15, true),
         (RED_SAND, ITEM_STONE_SHOVEL, 4, 4, true),
         (WHITE_CONCRETE_POWDER, ITEM_NONE, 15, 15, true),
@@ -231,6 +232,8 @@ fn horizon_ground_tick_counts_and_harvest_rules() {
     assert!(!block_mining_spec(SOUL_FIRE).drops_without_silk_touch);
     assert_eq!(mining_tool_wear(FIRE, ITEM_IRON_PICKAXE), 0);
     assert_eq!(mining_tool_wear(SOUL_FIRE, ITEM_IRON_PICKAXE), 0);
+    assert_eq!(mining_tool_wear(TNT, ITEM_IRON_PICKAXE), 0);
+    assert!(block_mining_spec(TNT).drops_without_silk_touch);
     assert!(is_fluid(LAVA_SOURCE));
     for id in LAVA_FALLING..=LAVA_LEVEL_7 {
         assert!(is_fluid(id));
