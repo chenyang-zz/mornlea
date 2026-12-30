@@ -202,6 +202,8 @@ const fn block_material(id: u16) -> [u16; 6] {
         BlockId::SoulSoil => [253; 6],
         BlockId::BlueIce => [254; 6],
         BlockId::Fire => [255; 6],
+        BlockId::SoulFire => [452; 6],
+        BlockId::Netherrack => [453; 6],
         BlockId::RedSand => [445; 6],
         BlockId::WhiteConcretePowder => [446; 6],
         BlockId::WhiteConcrete => [447; 6],
@@ -293,7 +295,8 @@ const fn face_visible(id: u16, adjacent: u16) -> bool {
         | BlockId::TallGrass
         | BlockId::LargeFern
         | BlockId::SugarCane
-        | BlockId::Fire => false,
+        | BlockId::Fire
+        | BlockId::SoulFire => false,
         BlockId::Water => !world::is_block_opaque(adjacent) && !world::is_water(adjacent),
         BlockId::Glass | BlockId::Torch | BlockId::SnowLayer => adjacent == AIR,
         BlockId::Lava => !world::is_lava(adjacent) && !world::is_block_opaque(adjacent),

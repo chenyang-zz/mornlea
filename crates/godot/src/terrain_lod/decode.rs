@@ -130,7 +130,12 @@ pub(crate) fn block_atlas_layer(material: u16, face: LodFace) -> Option<u16> {
         }
         blocks::SHORT_GRASS => Some(2),
         blocks::SNOW_LAYER_1..=blocks::SNOW_LAYER_4 => Some(if top { 162 } else { 163 }),
-        _ => None,
+        _ => match blocks::block_id(material) {
+            Some(BlockId::Fire) => Some(255),
+            Some(BlockId::SoulFire) => Some(452),
+            Some(BlockId::Netherrack) => Some(453),
+            _ => None,
+        },
     }
 }
 
@@ -246,6 +251,8 @@ pub(crate) fn block_tint_rgb(material: u16) -> [f32; 3] {
         Some(BlockId::SoulSoil) => [0.36, 0.28, 0.23],
         Some(BlockId::BlueIce) => [0.46, 0.72, 0.96],
         Some(BlockId::Fire) => [0.98, 0.56, 0.14],
+        Some(BlockId::SoulFire) => [0.22, 0.80, 0.96],
+        Some(BlockId::Netherrack) => [0.46, 0.21, 0.21],
         Some(BlockId::Sandstone) => [0.86, 0.80, 0.60],
         Some(BlockId::CoalBlock) => [0.16, 0.16, 0.18],
         Some(BlockId::CopperBlock) => [0.78, 0.45, 0.32],

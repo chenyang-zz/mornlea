@@ -13,20 +13,20 @@ fn mesh_registry_matches_world_optics_and_visibility_rules() {
         BIRCH_PLANKS, BIRCH_SAPLING, BLUE_ICE, BLUE_ORCHID, BROWN_MUSHROOM, BlockId, BlockState,
         CACTUS, CHIPPED_ANVIL, CORNFLOWER, ChestType, DAMAGED_ANVIL, DANDELION, DOOR_LOWER_FIRST,
         DOOR_UPPER, DRAGON_EGG, DoorHalf, DoorHinge, DripstoneThickness, FARMLAND_DRY,
-        FARMLAND_WET, FERN, FIRE, GLASS, GRASS, HorizontalFacing, JUNGLE_LEAVES, JUNGLE_LOG,
-        JUNGLE_PLANKS, JUNGLE_SAPLING, LARGE_FERN_LOWER, LARGE_FERN_UPPER, LAVA_FALLING,
-        LAVA_LEVEL_7, LAVA_SOURCE, LILY_OF_THE_VALLEY, MELON, OAK_LOG, OBSIDIAN, OXEYE_DAISY,
-        POINTED_DRIPSTONE, POPPY, PUMPKIN, RED_MUSHROOM, RED_SAND, SAPLING, SHORT_GRASS,
-        SNOW_BLOCK, SNOW_LAYER_1, SNOW_LAYER_4, SOUL_SOIL, SPRUCE_LEAVES, SPRUCE_LOG,
-        SPRUCE_PLANKS, SPRUCE_SAPLING, STONE, SUGAR_CANE, SlabType, TALL_GRASS_LOWER,
-        TALL_GRASS_UPPER, TORCH_STANDING, TORCH_WALL_NEG_Z, VerticalDirection, WATER_LEVEL_7,
-        WATER_SOURCE, WHITE_CONCRETE, WHITE_CONCRETE_POWDER, WORKBENCH, WoodSpecies, block_id,
-        is_waterlogged_state_id, state_of,
+        FARMLAND_WET, FERN, FIRE, FIRE_AGE_EXTRA_BASE, GLASS, GRASS, HorizontalFacing,
+        JUNGLE_LEAVES, JUNGLE_LOG, JUNGLE_PLANKS, JUNGLE_SAPLING, LARGE_FERN_LOWER,
+        LARGE_FERN_UPPER, LAVA_FALLING, LAVA_LEVEL_7, LAVA_SOURCE, LILY_OF_THE_VALLEY, MELON,
+        NETHERRACK, OAK_LOG, OBSIDIAN, OXEYE_DAISY, POINTED_DRIPSTONE, POPPY, PUMPKIN,
+        RED_MUSHROOM, RED_SAND, SAPLING, SHORT_GRASS, SNOW_BLOCK, SNOW_LAYER_1, SNOW_LAYER_4,
+        SOUL_FIRE, SOUL_SOIL, SPRUCE_LEAVES, SPRUCE_LOG, SPRUCE_PLANKS, SPRUCE_SAPLING, STONE,
+        SUGAR_CANE, SlabType, TALL_GRASS_LOWER, TALL_GRASS_UPPER, TORCH_STANDING, TORCH_WALL_NEG_Z,
+        VerticalDirection, WATER_LEVEL_7, WATER_SOURCE, WHITE_CONCRETE, WHITE_CONCRETE_POWDER,
+        WORKBENCH, WoodSpecies, block_id, is_waterlogged_state_id, state_of,
     };
     use engine::native::contracts::MeshModel;
 
     const WORDS_PER_ROW: usize = (BLOCK_ID_MAX as usize).div_ceil(64);
-    assert_eq!(BLOCK_ID_MAX, 1307);
+    assert_eq!(BLOCK_ID_MAX, 1324);
     assert_eq!(WORDS_PER_ROW, 21);
 
     let registry = mesh_registry().unwrap();
@@ -191,11 +191,29 @@ fn mesh_registry_matches_world_optics_and_visibility_rules() {
     );
     assert_eq!(registry.entry(SOUL_SOIL).unwrap().material, [253; 6]);
     assert_eq!(registry.entry(BLUE_ICE).unwrap().material, [254; 6]);
-    let fire = registry.entry(FIRE).unwrap();
-    assert_eq!(fire.emission, 15);
-    assert!(!fire.opaque);
-    assert_eq!(fire.light_attenuation, 0);
-    assert_eq!(fire.material, [255; 6]);
+    for age in 0..=15u8 {
+        let fire_id = BlockState::fire(age).unwrap().id();
+        let expected_id = if age == 0 {
+            FIRE
+        } else {
+            FIRE_AGE_EXTRA_BASE + u16::from(age - 1)
+        };
+        assert_eq!(fire_id, expected_id);
+        let fire = registry.entry(fire_id).unwrap();
+        assert_eq!(fire.emission, 15, "fire age {age}");
+        assert!(!fire.opaque, "fire age {age}");
+        assert_eq!(fire.light_attenuation, 0, "fire age {age}");
+        assert_eq!(fire.material, [255; 6], "fire age {age}");
+    }
+    let soul_fire = registry.entry(SOUL_FIRE).unwrap();
+    assert_eq!(soul_fire.emission, 10);
+    assert!(!soul_fire.opaque);
+    assert_eq!(soul_fire.light_attenuation, 0);
+    assert_eq!(soul_fire.material, [452; 6]);
+    let netherrack = registry.entry(NETHERRACK).unwrap();
+    assert_eq!(netherrack.emission, 0);
+    assert!(netherrack.opaque);
+    assert_eq!(netherrack.material, [453; 6]);
     assert_eq!(registry.entry(RED_SAND).unwrap().material, [445; 6]);
     assert_eq!(
         registry.entry(WHITE_CONCRETE_POWDER).unwrap().material,
@@ -356,7 +374,8 @@ fn mesh_registry_matches_world_optics_and_visibility_rules() {
                     | BlockId::TallGrass
                     | BlockId::LargeFern
                     | BlockId::SugarCane
-                    | BlockId::Fire => false,
+                    | BlockId::Fire
+                    | BlockId::SoulFire => false,
                     BlockId::Water => !world::is_block_opaque(adj) && !world::is_water(adj),
                     BlockId::Glass | BlockId::Torch | BlockId::SnowLayer => adj == AIR,
                     BlockId::Lava => !world::is_lava(adj) && !world::is_block_opaque(adj),
@@ -429,6 +448,10 @@ fn mesh_registry_matches_world_optics_and_visibility_rules() {
     assert!(!bit(LAVA_SOURCE, STONE));
     assert!(bit(LAVA_SOURCE, WATER_SOURCE));
     assert!(!bit(FIRE, AIR));
+    assert!(!bit(BlockState::fire(15).unwrap().id(), AIR));
+    assert!(!bit(SOUL_FIRE, AIR));
+    assert!(bit(NETHERRACK, AIR));
+    assert!(!bit(NETHERRACK, STONE));
     assert!(bit(OBSIDIAN, AIR));
     assert!(!bit(OBSIDIAN, BASALT));
 }
@@ -485,6 +508,9 @@ fn collision_shapes_preserve_loaded_empty_and_registered_bounds() {
         (domain::blocks::LAVA_FALLING, None),
         (domain::blocks::LAVA_LEVEL_7, None),
         (domain::blocks::FIRE, None),
+        (BlockState::fire(15).unwrap().id(), None),
+        (domain::blocks::SOUL_FIRE, None),
+        (domain::blocks::NETHERRACK, Some(CollisionBox::UNIT)),
         (domain::blocks::OBSIDIAN, Some(CollisionBox::UNIT)),
         (domain::blocks::BASALT, Some(CollisionBox::UNIT)),
         (domain::blocks::SOUL_SOIL, Some(CollisionBox::UNIT)),
@@ -828,16 +854,19 @@ fn native_mesh_lights_stone_under_a_torch_water_and_lit_furnace() {
 
 #[test]
 fn native_mesh_emits_level_15_light_for_lava_levels_and_fire_cross_quads() {
-    use domain::blocks::{FIRE, LAVA_FALLING, LAVA_LEVEL_7, LAVA_SOURCE, STONE};
+    use domain::blocks::{
+        BlockState, FIRE, LAVA_FALLING, LAVA_LEVEL_7, LAVA_SOURCE, NETHERRACK, SOUL_FIRE, STONE,
+    };
 
     let registry = mesh_registry().unwrap();
     let mut scratch = MeshScratch::try_new().unwrap();
     let mut output = [MeshQuad::default(); 128];
     let cell = |x: usize, y: usize, z: usize| 13 * 4096 + y * 256 + z * 16 + x;
+    let aged_fire = BlockState::fire(15).unwrap().id();
 
     for emitter in std::iter::once(LAVA_SOURCE)
         .chain(LAVA_FALLING..=LAVA_LEVEL_7)
-        .chain(std::iter::once(FIRE))
+        .chain([FIRE, aged_fire])
     {
         let mut blocks = Box::new([0_u16; 110592]);
         blocks[cell(8, 8, 8)] = emitter;
@@ -865,7 +894,7 @@ fn native_mesh_emits_level_15_light_for_lava_levels_and_fire_cross_quads() {
             0x0e,
             "adjacent air light from {emitter}"
         );
-        if emitter == FIRE {
+        if emitter == FIRE || emitter == aged_fire {
             let fire_quads: Vec<_> = output[..n].iter().filter(|q| q.material() == 255).collect();
             assert_eq!(fire_quads.len(), 4, "fire must emit 4 cross quads");
             assert!(
@@ -889,6 +918,40 @@ fn native_mesh_emits_level_15_light_for_lava_levels_and_fire_cross_quads() {
             assert_eq!(top.light(), 0x0e, "lava air-above light for {emitter}");
         }
     }
+
+    let mut soul_blocks = Box::new([0_u16; 110592]);
+    soul_blocks[cell(8, 8, 8)] = SOUL_FIRE;
+    soul_blocks[cell(8, 7, 8)] = NETHERRACK;
+    soul_blocks[cell(9, 7, 8)] = STONE;
+    let soul_view = MeshView {
+        blocks: &soul_blocks,
+        heights_present: &[false; 9],
+        heights: &[[0; 256]; 9],
+        section_origin_y: 0,
+        registry: &registry,
+    };
+    let n = NativeMesh
+        .mesh(&soul_view, &mut scratch, &mut output)
+        .unwrap();
+    let soul_quads: Vec<_> = output[..n].iter().filter(|q| q.material() == 452).collect();
+    assert_eq!(soul_quads.len(), 4, "soul fire must emit 4 cross quads");
+    assert!(
+        soul_quads
+            .iter()
+            .all(|q| (q.face() == 6 || q.face() == 7) && q.light() == 0x09),
+        "soul fire cross quads must sample level-9 air-above light: {soul_quads:?}"
+    );
+    let netherrack_top = output[..n]
+        .iter()
+        .find(|q| q.face() == 3 && q.x() == 8 && q.y() == 7 && q.z() == 8)
+        .expect("netherrack top under soul fire");
+    assert_eq!(netherrack_top.material(), 453);
+    assert_eq!(netherrack_top.light(), 0x0a);
+    let adjacent_top = output[..n]
+        .iter()
+        .find(|q| q.face() == 3 && q.x() == 9 && q.y() == 7 && q.z() == 8)
+        .expect("adjacent air-topped stone");
+    assert_eq!(adjacent_top.light(), 0x09);
 }
 
 #[test]

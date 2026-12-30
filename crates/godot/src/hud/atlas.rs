@@ -176,12 +176,18 @@ const GRAVITY_ITEMS: [(&str, Icon); 5] = {
 
 const LEAF_LOOT_ITEMS: [(&str, Icon); 1] = [("Apple", Icon::Flat(451))];
 
+const FIRE_ITEMS: [(&str, Icon); 2] = [
+    ("Flint and Steel", Icon::Flat(454)),
+    ("Netherrack", Icon::Block(453, 453)),
+];
+
 const fn concat_items() -> [(&'static str, Icon); ITEM_ID_MAX as usize] {
     assert!(
         BASE_ITEMS.len()
             + survival::SURVIVAL_ITEMS.len()
             + GRAVITY_ITEMS.len()
             + LEAF_LOOT_ITEMS.len()
+            + FIRE_ITEMS.len()
             == ITEM_ID_MAX as usize
     );
     let mut out = [("", Icon::Flat(0)); ITEM_ID_MAX as usize];
@@ -205,6 +211,15 @@ const fn concat_items() -> [(&'static str, Icon); ITEM_ID_MAX as usize] {
         out[BASE_ITEMS.len() + survival::SURVIVAL_ITEMS.len() + GRAVITY_ITEMS.len() + m] =
             LEAF_LOOT_ITEMS[m];
         m += 1;
+    }
+    let mut n = 0;
+    while n < FIRE_ITEMS.len() {
+        out[BASE_ITEMS.len()
+            + survival::SURVIVAL_ITEMS.len()
+            + GRAVITY_ITEMS.len()
+            + LEAF_LOOT_ITEMS.len()
+            + n] = FIRE_ITEMS[n];
+        n += 1;
     }
     out
 }
