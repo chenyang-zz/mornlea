@@ -10,6 +10,7 @@ pub mod eating;
 pub mod environment;
 pub mod falling_blocks;
 pub mod farmland;
+pub mod fire;
 pub mod fluids;
 pub mod furnaces;
 pub mod harvest;

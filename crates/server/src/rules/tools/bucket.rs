@@ -1,4 +1,4 @@
-use domain::blocks::{AIR, FIRE, LAVA_SOURCE, WATER_SOURCE, state_of};
+use domain::blocks::{AIR, LAVA_SOURCE, WATER_SOURCE, state_of};
 use domain::items::{ITEM_EMPTY_BUCKET, ITEM_LAVA_BUCKET, ITEM_WATER_BUCKET};
 use domain::{Dimension, RejectReason};
 use storage::ItemStack;
@@ -17,7 +17,9 @@ fn dry_waterlogged_id(block: u16) -> Option<u16> {
 }
 
 fn is_bucket_replaceable(block: u16) -> bool {
-    block == AIR || block == FIRE || (world::is_fluid(block) && !world::is_fluid_source(block))
+    block == AIR
+        || domain::mining::is_fire(block)
+        || (world::is_fluid(block) && !world::is_fluid_source(block))
 }
 
 pub(super) fn collect_water(
@@ -66,6 +68,8 @@ pub(super) fn place_water(
     let (target_obs, replacement) =
         if !is_lava_bucket && let Some(waterlogged) = dry_waterlogged_id(hit.observed.block) {
             (hit.observed, waterlogged)
+        } else if !is_lava_bucket && domain::mining::is_fire(hit.observed.block) {
+            (hit.observed, WATER_SOURCE)
         } else {
             let target = adjacent(hit.observed.pos, hit.face)?;
             let observed = view

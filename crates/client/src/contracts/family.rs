@@ -286,6 +286,8 @@ pub fn registered_label(block: u16) -> Option<&'static str> {
         BlockId::SoulSoil => "灵魂土",
         BlockId::BlueIce => "蓝冰",
         BlockId::Fire => "火焰",
+        BlockId::SoulFire => "灵魂火",
+        BlockId::Netherrack => "下界岩",
         BlockId::RedSand => "红沙",
         BlockId::WhiteConcretePowder => "白色混凝土粉末",
         BlockId::WhiteConcrete => "白色混凝土",

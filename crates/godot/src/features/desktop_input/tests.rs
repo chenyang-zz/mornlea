@@ -4,8 +4,8 @@ use client::presentation::frame::PlayerViewRecord;
 use client::presentation::{Correction, CorrectionReason, MovementIntent, Pose};
 use domain::blocks::{
     ACACIA_SAPLING, BED_FOOT_SOUTH, BIRCH_SAPLING, CARROT_FIRST, CHEST, DIRT,
-    DOOR_LOWER_SOUTH_CLOSED, DOOR_UPPER, FARMLAND_DRY, FARMLAND_WET, FURNACE, GRASS,
-    JUNGLE_SAPLING, SAPLING, SPRUCE_SAPLING, STONE, WHEAT_FIRST, WORKBENCH,
+    DOOR_LOWER_SOUTH_CLOSED, DOOR_UPPER, FARMLAND_DRY, FARMLAND_WET, FIRE, FURNACE, GRASS,
+    JUNGLE_SAPLING, SAPLING, SOUL_FIRE, SOUL_SOIL, SPRUCE_SAPLING, STONE, WHEAT_FIRST, WORKBENCH,
 };
 use domain::items::{
     ITEM_ACACIA_LEAVES, ITEM_ACACIA_LOG, ITEM_ACACIA_PLANKS, ITEM_ACACIA_SAPLING, ITEM_ALLIUM,
@@ -13,15 +13,15 @@ use domain::items::{
     ITEM_BIRCH_PLANKS, ITEM_BIRCH_SAPLING, ITEM_BLUE_ICE, ITEM_BLUE_ORCHID, ITEM_BONE_MEAL,
     ITEM_BREAD, ITEM_BROWN_MUSHROOM, ITEM_CACTUS, ITEM_CARROT, ITEM_COBBLED_DEEPSLATE,
     ITEM_COOKED_BEEF, ITEM_CORNFLOWER, ITEM_DANDELION, ITEM_DEEPSLATE, ITEM_DOOR, ITEM_DRAGON_EGG,
-    ITEM_EMPTY_BUCKET, ITEM_FERN, ITEM_IRON_BOOTS, ITEM_IRON_CHESTPLATE, ITEM_IRON_HELMET,
-    ITEM_IRON_HOE, ITEM_IRON_LEGGINGS, ITEM_JUNGLE_LEAVES, ITEM_JUNGLE_LOG, ITEM_JUNGLE_PLANKS,
-    ITEM_JUNGLE_SAPLING, ITEM_LAVA_BUCKET, ITEM_LILY_OF_THE_VALLEY, ITEM_MELON, ITEM_MELON_SLICE,
-    ITEM_OBSIDIAN, ITEM_OXEYE_DAISY, ITEM_POINTED_DRIPSTONE, ITEM_POISONOUS_POTATO, ITEM_POPPY,
-    ITEM_POTATO, ITEM_PUMPKIN, ITEM_RAW_BEEF, ITEM_RED_MUSHROOM, ITEM_RED_SAND, ITEM_ROTTEN_FLESH,
-    ITEM_SAPLING, ITEM_SOUL_SOIL, ITEM_SPRUCE_LEAVES, ITEM_SPRUCE_LOG, ITEM_SPRUCE_PLANKS,
-    ITEM_SPRUCE_SAPLING, ITEM_STONE, ITEM_STONE_HOE, ITEM_STONE_PICKAXE, ITEM_SUGAR_CANE,
-    ITEM_TORCH, ITEM_WATER_BUCKET, ITEM_WHEAT_SEEDS, ITEM_WHITE_CONCRETE,
-    ITEM_WHITE_CONCRETE_POWDER, ItemStack,
+    ITEM_EMPTY_BUCKET, ITEM_FERN, ITEM_FLINT_AND_STEEL, ITEM_IRON_BOOTS, ITEM_IRON_CHESTPLATE,
+    ITEM_IRON_HELMET, ITEM_IRON_HOE, ITEM_IRON_LEGGINGS, ITEM_JUNGLE_LEAVES, ITEM_JUNGLE_LOG,
+    ITEM_JUNGLE_PLANKS, ITEM_JUNGLE_SAPLING, ITEM_LAVA_BUCKET, ITEM_LILY_OF_THE_VALLEY, ITEM_MELON,
+    ITEM_MELON_SLICE, ITEM_NETHERRACK, ITEM_OBSIDIAN, ITEM_OXEYE_DAISY, ITEM_POINTED_DRIPSTONE,
+    ITEM_POISONOUS_POTATO, ITEM_POPPY, ITEM_POTATO, ITEM_PUMPKIN, ITEM_RAW_BEEF, ITEM_RED_MUSHROOM,
+    ITEM_RED_SAND, ITEM_ROTTEN_FLESH, ITEM_SAPLING, ITEM_SOUL_SOIL, ITEM_SPRUCE_LEAVES,
+    ITEM_SPRUCE_LOG, ITEM_SPRUCE_PLANKS, ITEM_SPRUCE_SAPLING, ITEM_STONE, ITEM_STONE_HOE,
+    ITEM_STONE_PICKAXE, ITEM_SUGAR_CANE, ITEM_TORCH, ITEM_WATER_BUCKET, ITEM_WHEAT_SEEDS,
+    ITEM_WHITE_CONCRETE, ITEM_WHITE_CONCRETE_POWDER, ItemStack,
 };
 use domain::{
     BlockPos, ChunkPos, ContainerKind, ContainerRef, CraftingSize, LookAngles, MiningState,
@@ -1197,6 +1197,63 @@ fn secondary_interaction_handles_survival_blocks_and_placeable_vs_material_items
             }),
             SecondaryUseOutcome::Pass,
             "material item {material} must not be placeable"
+        );
+    }
+}
+
+#[test]
+fn secondary_interaction_dispatches_flint_and_steel_netherrack_and_water_on_fire() {
+    use domain::blocks::{BlockState, HorizontalFacing};
+
+    let l = look();
+    let unlit_campfire = BlockState::campfire(HorizontalFacing::North, false, false, false).id();
+
+    for target in [STONE, SOUL_SOIL, unlit_campfire] {
+        for sneaking in [false, true] {
+            let outcome = resolve_secondary_use(&SecondaryUseContext {
+                look: l,
+                sneaking,
+                selected_slot: 1,
+                selected_stack: stack(ITEM_FLINT_AND_STEEL),
+                hunger: 10,
+                target: target_block(target),
+            });
+            assert_eq!(
+                outcome,
+                SecondaryUseOutcome::Intent(ClientIntent::PlaceBlock(
+                    PlacementIntent::try_new(l, 1).expect("placement")
+                )),
+                "flint and steel on block {target} sneaking={sneaking}"
+            );
+        }
+    }
+
+    assert_eq!(
+        resolve_secondary_use(&SecondaryUseContext {
+            look: l,
+            sneaking: false,
+            selected_slot: 2,
+            selected_stack: stack(ITEM_NETHERRACK),
+            hunger: 10,
+            target: target_block(STONE),
+        }),
+        SecondaryUseOutcome::Intent(ClientIntent::PlaceBlock(
+            PlacementIntent::try_new(l, 2).expect("placement")
+        ))
+    );
+
+    for fire_block in [FIRE, BlockState::fire(15).unwrap().id(), SOUL_FIRE] {
+        assert_eq!(
+            resolve_secondary_use(&SecondaryUseContext {
+                look: l,
+                sneaking: false,
+                selected_slot: 0,
+                selected_stack: stack(ITEM_WATER_BUCKET),
+                hunger: 20,
+                target: target_block(fire_block),
+            }),
+            SecondaryUseOutcome::Intent(ClientIntent::PlaceWater(l)),
+            "water bucket on fire block {fire_block}"
         );
     }
 }

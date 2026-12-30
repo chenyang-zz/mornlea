@@ -1,7 +1,9 @@
 use super::support_tests::{ENTRY_BYTES, REGISTRY_OFFSET, dark_light, parse, set_block};
 use super::{MeshError, PLANT_QUADS, PLANT_QUADS_PER_CELL, mesh_section};
 use crate::light::{LIGHT_VOLUME, LightScratch};
-use crate::quad::{Face, PLANT_MATERIAL_FIRE, PLANT_MATERIAL_FIRST, Quad};
+use crate::quad::{
+    Face, PLANT_MATERIAL_FIRE, PLANT_MATERIAL_FIRST, PLANT_MATERIAL_SOUL_FIRE, Quad,
+};
 
 const PLANT_ENTRIES: usize = 3;
 const WHEAT_ID: u16 = 20;
@@ -96,7 +98,11 @@ fn isolated_plant_emits_four_cross_quads_and_no_axial_face() {
 
 #[test]
 fn short_grass_and_fire_materials_emit_four_eight_byte_instances() {
-    for material in [SHORT_GRASS_MATERIAL, PLANT_MATERIAL_FIRE] {
+    for material in [
+        SHORT_GRASS_MATERIAL,
+        PLANT_MATERIAL_FIRE,
+        PLANT_MATERIAL_SOUL_FIRE,
+    ] {
         let mut bytes = plant_input_with_material(material);
         set_block(&mut bytes, 8, 8, 8, WHEAT_ID);
         let plant: Vec<Quad> = mesh_plant_fixture(bytes)

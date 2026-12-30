@@ -391,17 +391,7 @@ pub const fn farmland_survives_under(above: u16) -> bool {
 }
 
 pub const fn supports_fire(below: u16, neighbors: [u16; 6]) -> bool {
-    if is_face_sturdy(below, SupportFace::Up, SupportType::Full) {
-        return true;
-    }
-    let mut i = 0usize;
-    while i < neighbors.len() {
-        if crate::fluid_rules::is_lava_flammable(neighbors[i]) {
-            return true;
-        }
-        i += 1;
-    }
-    false
+    crate::fire_rules::supports_fire(below, neighbors)
 }
 
 pub const fn grass_survives_under(above: u16) -> bool {
@@ -418,6 +408,7 @@ pub const fn grass_survives_under(above: u16) -> bool {
     match id {
         BlockId::Lava => false,
         BlockId::Fire
+        | BlockId::SoulFire
         | BlockId::Barrier
         | BlockId::Glass
         | BlockId::Farmland

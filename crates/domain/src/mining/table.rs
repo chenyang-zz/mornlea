@@ -283,6 +283,16 @@ const fn build_table() -> [BlockMiningSpec; BlockId::COUNT] {
     table[BlockId::DragonEgg.index()] = BlockMiningSpec::basic(3.0, ToolKind::None);
     table[BlockId::PointedDripstone.index()] =
         BlockMiningSpec::required(1.5, ToolKind::Pickaxe, ToolTier::Hand);
+    table[BlockId::SoulFire.index()] = BlockMiningSpec {
+        hardness: 0.0,
+        preferred_tool: ToolKind::None,
+        requires_tool: false,
+        min_tier: ToolTier::Hand,
+        sword_efficient: false,
+        drops_without_silk_touch: false,
+    };
+    table[BlockId::Netherrack.index()] =
+        BlockMiningSpec::required(0.4, ToolKind::Pickaxe, ToolTier::Hand);
     table
 }
 

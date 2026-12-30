@@ -11,6 +11,7 @@ use crate::core::contracts::{
 use crate::core::interaction::{cast_target_ray, look_direction};
 use crate::core::mutation::{
     MiningResolveFailure, companion_mineable_block, resolve_companion_mine, resolve_mine_checked,
+    resolve_punch_fire_target,
 };
 use crate::core::state::{AuthorityReadView, TickContext};
 
@@ -28,7 +29,12 @@ fn walk_target(
     reach: f32,
 ) -> TargetOutcome {
     match cast_target_ray(view, dimension, origin, direction, reach) {
-        Ok(Some(hit)) => TargetOutcome::Hit(hit.observed),
+        Ok(Some(hit)) => TargetOutcome::Hit(resolve_punch_fire_target(
+            view,
+            dimension,
+            hit.observed,
+            hit.face,
+        )),
         Ok(None) => TargetOutcome::Empty,
         Err(_) => TargetOutcome::Unready,
     }

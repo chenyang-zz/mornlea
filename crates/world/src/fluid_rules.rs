@@ -101,6 +101,7 @@ const fn is_washable_or_air(block: BlockId) -> bool {
             | BlockId::Fern
             | BlockId::WhiteCarpet
             | BlockId::Fire
+            | BlockId::SoulFire
     ) || block.is_sapling()
         || block.is_flower()
         || block.is_mushroom()

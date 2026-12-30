@@ -1,5 +1,6 @@
 use domain::{
-    BedRuleTest, Dimension, FogType, MAX_Y, MIN_Y, SECTION_SIZE, SECTIONS_PER_CHUNK, Skybox,
+    BedRuleTest, BlockId, Dimension, FogType, MAX_Y, MIN_Y, SECTION_SIZE, SECTIONS_PER_CHUNK,
+    Skybox,
 };
 
 #[derive(Clone, Copy)]
@@ -81,6 +82,14 @@ fn table_matches_each_dimensions_rules_and_invariants() {
             expected.bed_rule,
             "{dimension:?} bed rule"
         );
+        assert_eq!(
+            facts.infiniburn_blocks(),
+            &[BlockId::Netherrack],
+            "{dimension:?} infiniburn"
+        );
+        assert!(facts.is_infiniburn(BlockId::Netherrack));
+        assert!(!facts.is_infiniburn(BlockId::Stone));
+        assert!(!facts.is_infiniburn(BlockId::SoulSoil));
 
         assert_eq!((height.min_y(), height.max_y()), (MIN_Y, MAX_Y));
         assert_eq!(height.max_y() - height.min_y(), 24 * 16);

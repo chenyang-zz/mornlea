@@ -17,14 +17,14 @@ use super::source_companion_restore::{self, SourceCompanionBook};
 use super::source_player_restore::{self, SourcePlayerBook};
 use super::state::{AuthorityState, TickContext};
 use crate::rules::{
-    companions, containers, crafting, crops, drops, eating, environment, falling_blocks, fluids,
-    furnaces, hostile_actions, hostile_actors, hostile_outcomes, inventory, menu, mining, passives,
-    player_motion, player_survival, projectiles, random_blocks, sleep, supports, tools,
+    companions, containers, crafting, crops, drops, eating, environment, falling_blocks, fire,
+    fluids, furnaces, hostile_actions, hostile_actors, hostile_outcomes, inventory, menu, mining,
+    passives, player_motion, player_survival, projectiles, random_blocks, sleep, supports, tools,
     world_acquisition, world_mutation,
 };
 
 mod schedules;
-pub use schedules::{feed_fluid_schedule, feed_gravity_schedule};
+pub use schedules::{feed_fire_schedule, feed_fluid_schedule, feed_gravity_schedule};
 mod mailbox;
 use mailbox::drain_mailbox;
 mod dispatch;
@@ -215,6 +215,7 @@ fn reduce_tick_to_commit(
     let logins = state.login_seeds();
     let mut fluid_schedule = std::mem::take(state.fluid_schedule_mut());
     let mut gravity_schedule = std::mem::take(state.gravity_schedule_mut());
+    let mut fire_schedule = std::mem::take(state.fire_schedule_mut());
     let mut source_players = std::mem::take(state.source_players_mut());
     let mut source_companions = std::mem::take(state.source_companions_mut());
     let mut passive_snow = std::mem::take(state.passive_snow_mut());
@@ -234,6 +235,7 @@ fn reduce_tick_to_commit(
             dispatched: &drained.dispatched,
             fluid_schedule: &mut fluid_schedule,
             gravity_schedule: &mut gravity_schedule,
+            fire_schedule: &mut fire_schedule,
             source_companions: &mut source_companions,
             source_players: &mut source_players,
             passive_snow: &mut passive_snow,
@@ -266,6 +268,7 @@ fn reduce_tick_to_commit(
     drop(context);
     *state.fluid_schedule_mut() = fluid_schedule;
     *state.gravity_schedule_mut() = gravity_schedule;
+    *state.fire_schedule_mut() = fire_schedule;
     *state.source_players_mut() = source_players;
     *state.source_companions_mut() = source_companions;
     *state.passive_snow_mut() = passive_snow;

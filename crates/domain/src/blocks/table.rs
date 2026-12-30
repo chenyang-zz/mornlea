@@ -420,6 +420,7 @@ const fn build_all_states() -> [BlockState; BLOCK_ID_MAX as usize] {
 
     cursor = super::survival_table::fill_survival_states(&mut table, cursor);
     cursor = super::gravity::fill_gravity_states(&mut table, cursor);
+    cursor = super::fire::fill_fire_states(&mut table, cursor);
 
     assert!(cursor == BLOCK_ID_MAX as usize);
     table
@@ -448,6 +449,8 @@ const _: () = {
         {
             assert!(state.is_waterlogged());
             assert!(state.block().is_waterloggable());
+        } else if id >= POINTED_DRIPSTONE_WATERLOGGED_END as usize {
+            assert!(!state.is_waterlogged());
         }
         if state.is_waterlogged() {
             assert!(state.block().is_waterloggable());

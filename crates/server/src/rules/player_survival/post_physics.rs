@@ -2,6 +2,7 @@ use super::*;
 
 const CACTUS_DAMAGE: f32 = 1.0;
 const FIRE_DAMAGE: f32 = 1.0;
+const SOUL_FIRE_DAMAGE: f32 = 2.0;
 const LAVA_DAMAGE: f32 = 4.0;
 
 fn floor_coord(value: f64) -> Option<i32> {
@@ -74,8 +75,12 @@ fn inside_hazard_damage(
                 if world::is_lava(block) {
                     return Some(LAVA_DAMAGE);
                 }
-                if domain::mining::is_fire(block) {
-                    damage = damage.max(FIRE_DAMAGE);
+                match domain::blocks::block_id(block) {
+                    Some(domain::blocks::BlockId::Fire) => damage = damage.max(FIRE_DAMAGE),
+                    Some(domain::blocks::BlockId::SoulFire) => {
+                        damage = damage.max(SOUL_FIRE_DAMAGE);
+                    }
+                    _ => {}
                 }
                 if !sneaking
                     && domain::blocks::state_of(block).is_some_and(|st| {

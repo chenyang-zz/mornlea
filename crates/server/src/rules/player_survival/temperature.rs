@@ -30,7 +30,7 @@ pub fn block_heat_bonus_c(block: u16) -> i8 {
     };
     match state.block() {
         BlockId::Lava => LAVA_HEAT_BONUS_C,
-        BlockId::Fire => FIRE_HEAT_BONUS_C,
+        BlockId::Fire | BlockId::SoulFire => FIRE_HEAT_BONUS_C,
         BlockId::Campfire if state.lit() == Some(true) => FIRE_HEAT_BONUS_C,
         BlockId::Furnace => FURNACE_HEAT_BONUS_C,
         BlockId::Torch | BlockId::Lantern => TORCH_HEAT_BONUS_C,

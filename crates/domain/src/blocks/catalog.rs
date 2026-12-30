@@ -168,6 +168,8 @@ impl BlockId {
             Self::WhiteConcrete => "white_concrete",
             Self::DragonEgg => "dragon_egg",
             Self::PointedDripstone => "pointed_dripstone",
+            Self::SoulFire => "soul_fire",
+            Self::Netherrack => "netherrack",
         }
     }
 
@@ -259,9 +261,12 @@ impl BlockId {
             ],
             Self::Water | Self::Lava => &[PropertyKey::Level],
             Self::Farmland => &[PropertyKey::Moisture],
-            Self::Wheat | Self::Potato | Self::Carrot | Self::SugarCane | Self::Cactus => {
-                &[PropertyKey::Age]
-            }
+            Self::Wheat
+            | Self::Potato
+            | Self::Carrot
+            | Self::SugarCane
+            | Self::Cactus
+            | Self::Fire => &[PropertyKey::Age],
             Self::Door => &[
                 PropertyKey::Facing,
                 PropertyKey::Half,
@@ -304,7 +309,7 @@ impl BlockId {
             Self::Door => 32,
             Self::Torch => 5,
             Self::SnowLayer => 4,
-            Self::SugarCane | Self::Cactus => 16,
+            Self::SugarCane | Self::Cactus | Self::Fire => 16,
             _ => 1,
         }
     }

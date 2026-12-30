@@ -171,10 +171,12 @@ pub enum BlockId {
     WhiteConcrete = 155,
     DragonEgg = 156,
     PointedDripstone = 157,
+    SoulFire = 158,
+    Netherrack = 159,
 }
 
 impl BlockId {
-    pub const COUNT: usize = 158;
+    pub const COUNT: usize = 160;
 
     pub const ALL: [Self; Self::COUNT] = [
         Self::Air,
@@ -335,5 +337,7 @@ impl BlockId {
         Self::WhiteConcrete,
         Self::DragonEgg,
         Self::PointedDripstone,
+        Self::SoulFire,
+        Self::Netherrack,
     ];
 }

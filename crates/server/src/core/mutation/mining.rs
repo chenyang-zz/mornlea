@@ -57,6 +57,35 @@ pub(crate) fn resolve_mine_checked(
     Ok(resolved)
 }
 
+pub(crate) fn resolve_punch_fire_target(
+    view: &AuthorityReadView<'_>,
+    dimension: Dimension,
+    observed: BlockObservation,
+    face: RayFace,
+) -> BlockObservation {
+    if !domain::mining::is_fire(observed.block) {
+        let (dx, dy, dz) = match face {
+            RayFace::NegX => (-1, 0, 0),
+            RayFace::PosX => (1, 0, 0),
+            RayFace::NegY => (0, -1, 0),
+            RayFace::PosY => (0, 1, 0),
+            RayFace::NegZ => (0, 0, -1),
+            RayFace::PosZ => (0, 0, 1),
+        };
+        if let (Some(x), Some(y), Some(z)) = (
+            observed.pos.x().checked_add(dx),
+            observed.pos.y().checked_add(dy),
+            observed.pos.z().checked_add(dz),
+        ) && dimension.facts().height().contains(y)
+            && let Some(front_obs) = view.observation(dimension, BlockPos::new(x, y, z))
+            && domain::mining::is_fire(front_obs.block)
+        {
+            return front_obs;
+        }
+    }
+    observed
+}
+
 fn resolve_mine_inner(
     actor: ActorKey,
     control: &PlayerControl,
@@ -80,7 +109,7 @@ fn resolve_mine_inner(
     else {
         return Ok(None);
     };
-    let observed = hit.observed;
+    let observed = resolve_punch_fire_target(view, basis.dimension, hit.observed, hit.face);
     let inventory = *view
         .inventory(actor)
         .ok_or(MiningResolveFailure::Trusted(RuleReject::StaleObservation))?;

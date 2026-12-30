@@ -22,6 +22,7 @@ pub(crate) const PLANT_MATERIAL_SAPLING: u16 = 164;
 pub(crate) const PLANT_MATERIAL_FLORA_FIRST: u16 = 226;
 pub(crate) const PLANT_MATERIAL_FLORA_LAST: u16 = 245;
 pub(crate) const PLANT_MATERIAL_FIRE: u16 = 255;
+pub(crate) const PLANT_MATERIAL_SOUL_FIRE: u16 = 452;
 
 pub(crate) fn plant_material(material: u16) -> bool {
     (PLANT_MATERIAL_FIRST..=PLANT_MATERIAL_LAST).contains(&material)
@@ -29,6 +30,7 @@ pub(crate) fn plant_material(material: u16) -> bool {
         || material == PLANT_MATERIAL_SAPLING
         || (PLANT_MATERIAL_FLORA_FIRST..=PLANT_MATERIAL_FLORA_LAST).contains(&material)
         || material == PLANT_MATERIAL_FIRE
+        || material == PLANT_MATERIAL_SOUL_FIRE
 }
 
 pub(crate) const FULL_FLUID_HEIGHT: u8 = 15;
@@ -227,7 +229,7 @@ impl Quad {
 mod tests {
     use super::{
         Face, PLANT_MATERIAL_FIRE, PLANT_MATERIAL_FLORA_FIRST, PLANT_MATERIAL_FLORA_LAST,
-        PLANT_MATERIAL_SAPLING, Quad, plant_material,
+        PLANT_MATERIAL_SAPLING, PLANT_MATERIAL_SOUL_FIRE, Quad, plant_material,
     };
 
     #[test]
@@ -257,6 +259,12 @@ mod tests {
         );
         assert!(!plant_material(PLANT_MATERIAL_FIRE - 1));
         assert!(!plant_material(PLANT_MATERIAL_FIRE + 1));
+        assert!(
+            plant_material(PLANT_MATERIAL_SOUL_FIRE),
+            "soul fire material 452 must belong to plant set"
+        );
+        assert!(!plant_material(PLANT_MATERIAL_SOUL_FIRE - 1));
+        assert!(!plant_material(PLANT_MATERIAL_SOUL_FIRE + 1));
     }
 
     #[test]

@@ -188,8 +188,11 @@ fn extended_state_table_is_bijective_and_in_deterministic_order() {
     assert_eq!(POINTED_DRIPSTONE, 1287);
     assert_eq!(POINTED_DRIPSTONE_WATERLOGGED_FIRST, 1297);
     assert_eq!(POINTED_DRIPSTONE_WATERLOGGED_END, 1307);
-    assert_eq!(BLOCK_ID_MAX, 1307);
-    assert_eq!(all_states().len(), 1307);
+    assert_eq!(FIRE_AGE_EXTRA_BASE, 1307);
+    assert_eq!(SOUL_FIRE, 1322);
+    assert_eq!(NETHERRACK, 1323);
+    assert_eq!(BLOCK_ID_MAX, 1324);
+    assert_eq!(all_states().len(), 1324);
     assert_eq!(state_of(105), Some(BlockState::oak_log(Axis::X)));
     assert_eq!(state_of(106), Some(BlockState::oak_log(Axis::Z)));
     assert_eq!(
@@ -348,6 +351,31 @@ fn extended_state_table_is_bijective_and_in_deterministic_order() {
         Some(BlockState::default_of(BlockId::BlueIce))
     );
     assert_eq!(state_of(FIRE), Some(BlockState::default_of(BlockId::Fire)));
+    assert_eq!(state_of(FIRE), BlockState::fire(0));
+    assert_eq!(BlockId::Fire.default_state_id(), FIRE);
+    assert_eq!(BlockId::Fire.state_count(), 16);
+    assert_eq!(BlockId::Fire.property_keys(), &[PropertyKey::Age]);
+    for age in 1..=15u8 {
+        let id = FIRE_AGE_EXTRA_BASE + u16::from(age - 1);
+        let state = BlockState::fire(age).expect("valid fire age");
+        assert_eq!(state_of(id), Some(state));
+        assert_eq!(state.id(), id);
+        assert_eq!(state.age(), Some(age));
+    }
+    assert_eq!(
+        state_of(SOUL_FIRE),
+        Some(BlockState::default_of(BlockId::SoulFire))
+    );
+    assert_eq!(BlockId::SoulFire.default_state_id(), SOUL_FIRE);
+    assert_eq!(BlockId::SoulFire.state_count(), 1);
+    assert!(BlockId::SoulFire.property_keys().is_empty());
+    assert_eq!(
+        state_of(NETHERRACK),
+        Some(BlockState::default_of(BlockId::Netherrack))
+    );
+    assert_eq!(BlockId::Netherrack.default_state_id(), NETHERRACK);
+    assert_eq!(BlockId::Netherrack.state_count(), 1);
+    assert!(BlockId::Netherrack.property_keys().is_empty());
     assert_eq!(
         state_of(RED_SAND),
         Some(BlockState::default_of(BlockId::RedSand))
@@ -462,6 +490,7 @@ fn property_get_and_with_roundtrip_and_reject_invalid_values() {
     );
     assert_eq!(BlockState::sugar_cane(16), None);
     assert_eq!(BlockState::cactus(16), None);
+    assert_eq!(BlockState::fire(16), None);
     assert_eq!(BlockState::water(8), None);
     assert_eq!(BlockState::lava(8), None);
     assert_eq!(BlockState::farmland(2), None);
@@ -586,7 +615,7 @@ fn property_get_and_with_roundtrip_and_reject_invalid_values() {
         Some(BlockState::basalt(Axis::Z))
     );
 
-    for block in [BlockId::SugarCane, BlockId::Cactus] {
+    for block in [BlockId::SugarCane, BlockId::Cactus, BlockId::Fire] {
         let base = BlockState::default_of(block);
         let max_age = base.with_age(15).expect("age 15 valid");
         assert_eq!(max_age.block(), block);
@@ -956,6 +985,8 @@ fn waterloggable_partition_and_appended_state_layout() {
         BlockId::SoulSoil,
         BlockId::BlueIce,
         BlockId::Fire,
+        BlockId::SoulFire,
+        BlockId::Netherrack,
         BlockId::RedSand,
         BlockId::WhiteConcretePowder,
         BlockId::WhiteConcrete,
@@ -1284,7 +1315,7 @@ fn double_slab_rejects_waterlogging_and_mutators_preserve_waterlogged() {
 
 #[test]
 fn survival_core_blocks_dye_colors_and_state_roundtrip() {
-    assert_eq!(BlockId::COUNT, 158);
+    assert_eq!(BlockId::COUNT, 160);
     assert_eq!(SANDSTONE, 1029);
     assert_eq!(LANTERN, 1039);
     assert_eq!(CAMPFIRE, 1043);
@@ -1301,7 +1332,10 @@ fn survival_core_blocks_dye_colors_and_state_roundtrip() {
     assert_eq!(OAK_WALL_SIGN, 1275);
     assert_eq!(RED_SAND, 1283);
     assert_eq!(POINTED_DRIPSTONE, 1287);
-    assert_eq!(BLOCK_ID_MAX, 1307);
+    assert_eq!(FIRE_AGE_EXTRA_BASE, 1307);
+    assert_eq!(SOUL_FIRE, 1322);
+    assert_eq!(NETHERRACK, 1323);
+    assert_eq!(BLOCK_ID_MAX, 1324);
 
     for (id, block) in [
         (SANDSTONE, BlockId::Sandstone),

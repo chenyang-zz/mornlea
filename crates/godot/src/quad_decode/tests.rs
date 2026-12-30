@@ -4,11 +4,11 @@ use super::{
     CUTOUT_MATERIAL_LEAVES_FIRST, CUTOUT_MATERIAL_LEAVES_LAST, DOOR_MATERIAL, DecodedQuad,
     FARMLAND_MATERIAL_FIRST, FARMLAND_MATERIAL_LAST, Face, PLANT_MATERIAL_FIRE,
     PLANT_MATERIAL_FIRST, PLANT_MATERIAL_FLORA_FIRST, PLANT_MATERIAL_FLORA_LAST,
-    PLANT_MATERIAL_LAST, PLANT_MATERIAL_SAPLING, PLANT_MATERIAL_SHORT_GRASS, PLANT_RESERVED_MASK,
-    QUAD_BYTES, QUAD_INDICES, QuadClass, SHIFT_AO, SHIFT_CORNER2, SHIFT_CORNER3, SHIFT_FACE,
-    SHIFT_H, SHIFT_LIGHT, SHIFT_MAT, SHIFT_W, SHIFT_X, SHIFT_Y, SHIFT_Z, Shape, TORCH_MATERIAL,
-    TestQuad, WATER_MATERIAL, classify, corner_height_material, cutout_material, decode_quad,
-    decode_section, expand, plant_material,
+    PLANT_MATERIAL_LAST, PLANT_MATERIAL_SAPLING, PLANT_MATERIAL_SHORT_GRASS,
+    PLANT_MATERIAL_SOUL_FIRE, PLANT_RESERVED_MASK, QUAD_BYTES, QUAD_INDICES, QuadClass, SHIFT_AO,
+    SHIFT_CORNER2, SHIFT_CORNER3, SHIFT_FACE, SHIFT_H, SHIFT_LIGHT, SHIFT_MAT, SHIFT_W, SHIFT_X,
+    SHIFT_Y, SHIFT_Z, Shape, TORCH_MATERIAL, TestQuad, WATER_MATERIAL, classify,
+    corner_height_material, cutout_material, decode_quad, decode_section, expand, plant_material,
 };
 use crate::abi;
 
@@ -803,30 +803,37 @@ fn quad_decode_classifies_multi_species_leaves_flora_and_opaque_blocks() {
     }
 
     assert_eq!(PLANT_MATERIAL_FIRE, 255);
-    assert!(plant_material(PLANT_MATERIAL_FIRE));
-    assert!(cutout_material(PLANT_MATERIAL_FIRE));
-    for face in 0..6u8 {
-        let axial = TestQuad {
-            face,
-            material: PLANT_MATERIAL_FIRE,
-            ..TestQuad::default()
+    assert_eq!(PLANT_MATERIAL_SOUL_FIRE, 452);
+    for material in [PLANT_MATERIAL_FIRE, PLANT_MATERIAL_SOUL_FIRE] {
+        assert!(plant_material(material));
+        assert!(cutout_material(material));
+        for face in 0..6u8 {
+            let axial = TestQuad {
+                face,
+                material,
+                ..TestQuad::default()
+            }
+            .pack();
+            assert_eq!(
+                decode_quad(axial),
+                Err(abi::STATUS_INTERNAL),
+                "fire material {material} on axial face {face}"
+            );
         }
-        .pack();
-        assert_eq!(
-            decode_quad(axial),
-            Err(abi::STATUS_INTERNAL),
-            "fire on axial face {face}"
-        );
+        for face in 6..8u8 {
+            let quad = decoded(TestQuad {
+                face,
+                material,
+                ..TestQuad::default()
+            });
+            assert_eq!(
+                classify(&quad),
+                QuadClass::Cutout,
+                "fire material {material} diagonal {face}"
+            );
+        }
     }
-    for face in 6..8u8 {
-        let quad = decoded(TestQuad {
-            face,
-            material: PLANT_MATERIAL_FIRE,
-            ..TestQuad::default()
-        });
-        assert_eq!(classify(&quad), QuadClass::Cutout, "fire diagonal {face}");
-    }
-    for material in 250..=254u16 {
+    for material in (250..=254u16).chain([453]) {
         assert!(!plant_material(material));
         assert!(!cutout_material(material));
         let quad = decoded(TestQuad {

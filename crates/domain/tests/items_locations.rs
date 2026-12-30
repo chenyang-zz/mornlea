@@ -4,14 +4,23 @@ use domain::{
     is_smelting_product, is_wool, item_stack_limit, smelting_output,
 };
 
-const ITEM_ID_MAX: u16 = 191;
+const ITEM_ID_MAX: u16 = 193;
 
 fn go_item_stack_limit(item: u16) -> Option<u8> {
     match item {
-        1..=9 | 14..=29 | 34..=46 | 53 | 54 | 57 | 63 | 64 | 72..=126 | 128..=183 | 185..=190 => {
-            Some(64)
-        }
-        10..=13 | 30..=33 | 47..=52 | 55 | 56 | 58..=62 | 65..=71 | 127 => Some(1),
+        1..=9
+        | 14..=29
+        | 34..=46
+        | 53
+        | 54
+        | 57
+        | 63
+        | 64
+        | 72..=126
+        | 128..=183
+        | 185..=190
+        | 192 => Some(64),
+        10..=13 | 30..=33 | 47..=52 | 55 | 56 | 58..=62 | 65..=71 | 127 | 191 => Some(1),
         184 => Some(16),
         _ => None,
     }
@@ -28,6 +37,7 @@ fn go_durability_max(item: u16) -> Option<u16> {
         61 => Some(195),
         62 => Some(384),
         70 => Some(238),
+        191 => Some(64),
         _ => None,
     }
 }
@@ -83,7 +93,7 @@ fn items_locations_item_tables_match_the_go_source_for_every_id() {
     assert_eq!(ITEM_ID_MAX, domain::items::ITEM_ID_MAX);
     assert_eq!(item_stack_limit(ITEM_ID_MAX), None);
     assert_eq!(item_stack_limit(ITEM_ID_MAX + 1), None);
-    assert_eq!(registered_items().count(), 190);
+    assert_eq!(registered_items().count(), 192);
     assert!(registered_items().all(|item| item_stack_limit(item).is_some()));
 }
 
@@ -126,6 +136,24 @@ fn items_locations_wood_species_fuels_and_item_predicates() {
     assert!(!is_furnace_fuel(domain::items::ITEM_APPLE));
     assert_eq!(smelting_output(domain::items::ITEM_APPLE), None);
     assert!(!is_smelting_product(domain::items::ITEM_APPLE));
+    assert!(!is_furnace_fuel(domain::items::ITEM_FLINT_AND_STEEL));
+    assert_eq!(smelting_output(domain::items::ITEM_FLINT_AND_STEEL), None);
+    assert!(!is_smelting_product(domain::items::ITEM_FLINT_AND_STEEL));
+    assert_eq!(
+        item_stack_limit(domain::items::ITEM_FLINT_AND_STEEL),
+        Some(1)
+    );
+    assert_eq!(
+        durability_max(domain::items::ITEM_FLINT_AND_STEEL),
+        Some(64)
+    );
+    assert!(domain::is_repairable(domain::items::ITEM_FLINT_AND_STEEL));
+    assert!(!is_furnace_fuel(domain::items::ITEM_NETHERRACK));
+    assert_eq!(smelting_output(domain::items::ITEM_NETHERRACK), None);
+    assert!(!is_smelting_product(domain::items::ITEM_NETHERRACK));
+    assert_eq!(item_stack_limit(domain::items::ITEM_NETHERRACK), Some(64));
+    assert_eq!(durability_max(domain::items::ITEM_NETHERRACK), None);
+    assert!(!domain::is_repairable(domain::items::ITEM_NETHERRACK));
     assert_eq!(fuel_burn_ticks(domain::items::ITEM_BOOKSHELF), Some(300));
     assert_eq!(fuel_burn_ticks(domain::items::ITEM_BARREL), Some(300));
     assert_eq!(fuel_burn_ticks(domain::items::ITEM_COMPOSTER), Some(300));

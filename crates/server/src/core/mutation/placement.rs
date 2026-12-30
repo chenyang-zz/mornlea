@@ -77,6 +77,11 @@ fn resolve_place_inner(
         .ok_or(Trusted(RuleReject::StaleObservation))?;
     let slot = usize::from(intent.slot().get());
     let held = inventory.slots[slot];
+    if held.item == ITEM_FLINT_AND_STEEL {
+        return flint_and_steel::resolve_flint_and_steel(
+            actor, intent, view, basis, inventory, slot, held,
+        );
+    }
     let placement = item_placement(held.item).ok_or(Refused(RejectReason::InvalidBlock))?;
     let after = consume_hotbar_one(&inventory, slot).ok_or(Refused(RejectReason::InvalidBlock))?;
     let look = intent.look();

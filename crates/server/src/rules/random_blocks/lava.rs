@@ -1,5 +1,6 @@
-use domain::blocks::{AIR, FIRE};
+use domain::blocks::{AIR, STONE};
 use domain::{BlockPos, Dimension};
+use world::SupportFace;
 
 use super::{EnvironmentState, TickContext, roll, write};
 
@@ -13,6 +14,31 @@ const SIX_NEIGHBORS: [(i32, i32, i32); 6] = [
     (-1, 0, 0),
     (1, 0, 0),
 ];
+
+fn resolve_lava_fire(ctx: &TickContext<'_>, dim: Dimension, pos: BlockPos) -> Option<u16> {
+    let view = ctx.read();
+    let height = dim.facts().height();
+    let sample = |dx: i32, dy: i32, dz: i32| -> u16 {
+        let (Some(x), Some(y), Some(z)) = (
+            pos.x().checked_add(dx),
+            pos.y().checked_add(dy),
+            pos.z().checked_add(dz),
+        ) else {
+            return AIR;
+        };
+        if !height.contains(y) {
+            return AIR;
+        }
+        view.block(dim, BlockPos::new(x, y, z)).unwrap_or(STONE)
+    };
+    let below = sample(0, -1, 0);
+    let mut neighbors = [AIR; 6];
+    for (slot, face) in neighbors.iter_mut().zip(SupportFace::ALL) {
+        let (dx, dy, dz) = face.offset();
+        *slot = sample(dx, dy, dz);
+    }
+    world::resolve_fire_block(below, neighbors)
+}
 
 pub(super) fn settle_lava_ignition(
     ctx: &mut TickContext<'_>,
@@ -65,8 +91,8 @@ pub(super) fn settle_lava_ignition(
                                 .is_some_and(world::is_lava_flammable)
                     })
                 };
-                if has_flammable {
-                    return usize::from(write(ctx, obs, FIRE));
+                if has_flammable && let Some(fire_block) = resolve_lava_fire(ctx, dim, test) {
+                    return usize::from(write(ctx, obs, fire_block));
                 }
             } else if world::blocks_lava_fire_spread(obs.block) {
                 return 0;
@@ -103,7 +129,10 @@ pub(super) fn settle_lava_ignition(
             let Some(above_obs) = ctx.read().observation(dim, above) else {
                 continue;
             };
-            if above_obs.block == AIR && write(ctx, above_obs, FIRE) {
+            if above_obs.block == AIR
+                && let Some(fire_block) = resolve_lava_fire(ctx, dim, above)
+                && write(ctx, above_obs, fire_block)
+            {
                 applied += 1;
             }
         }

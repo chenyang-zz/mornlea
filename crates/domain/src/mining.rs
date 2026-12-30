@@ -22,7 +22,7 @@ pub const fn is_fluid(block: u16) -> bool {
 }
 
 pub const fn is_fire(block: u16) -> bool {
-    matches!(block_id(block), Some(BlockId::Fire))
+    matches!(block_id(block), Some(BlockId::Fire | BlockId::SoulFire))
 }
 
 pub const fn is_farmland(block: u16) -> bool {

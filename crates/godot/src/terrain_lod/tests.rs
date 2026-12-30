@@ -9,8 +9,8 @@ use ::client::{
 use domain::{Dimension, blocks};
 
 use super::decode::{
-    FAR_LOD_Y_BIAS, FarQuad, LOD_TILE_COLUMNS, block_tint_rgb, decode_far_quads, decode_lod_quads,
-    effective_far_material, face_shade_factor,
+    FAR_LOD_Y_BIAS, FarQuad, LOD_TILE_COLUMNS, block_atlas_layer, block_tint_rgb, decode_far_quads,
+    decode_lod_quads, effective_far_material, face_shade_factor,
 };
 use super::{
     FarTerrainAction, FarTileBookkeeping, FarTileKey, FarTileVersion,
@@ -460,6 +460,8 @@ fn extended_block_states_match_their_default_block_tints() {
                 .id(),
             blocks::POINTED_DRIPSTONE,
         ),
+        (BlockState::fire(1).unwrap().id(), blocks::FIRE),
+        (BlockState::fire(15).unwrap().id(), blocks::FIRE),
     ];
     for (extended, default_id) in pairs {
         assert_eq!(
@@ -468,6 +470,28 @@ fn extended_block_states_match_their_default_block_tints() {
             "extended state {extended} vs default {default_id}"
         );
     }
+    for face in [
+        LodFace::Top,
+        LodFace::PosX,
+        LodFace::NegX,
+        LodFace::PosZ,
+        LodFace::NegZ,
+    ] {
+        for age in 0..=15u8 {
+            let id = BlockState::fire(age).unwrap().id();
+            assert_eq!(block_atlas_layer(id, face), Some(255));
+        }
+        assert_eq!(block_atlas_layer(blocks::SOUL_FIRE, face), Some(452));
+        assert_eq!(block_atlas_layer(blocks::NETHERRACK, face), Some(453));
+    }
+    assert_ne!(
+        block_tint_rgb(blocks::SOUL_FIRE),
+        block_tint_rgb(blocks::FIRE)
+    );
+    assert_ne!(
+        block_tint_rgb(blocks::NETHERRACK),
+        block_tint_rgb(blocks::STONE)
+    );
     assert_ne!(
         block_tint_rgb(blocks::RED_SAND),
         block_tint_rgb(blocks::SAND)
