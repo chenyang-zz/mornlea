@@ -38,23 +38,25 @@ pub fn project_inventory(
         if key.epoch() != view.frame_epoch() {
             return Err(ClientError::StaleEpoch);
         }
-        let event = observation.event()?;
-        if let Event::InventoryState(state) = event {
-            let record = InventoryUiRecord::try_new(
-                header(view, observation.source_tick(), FamilyOperation::Upsert)?,
-                InventoryUiView::Inventory(state.clone()),
-                None,
-                None,
-            )?;
-            records.push(OrderedRecord::try_new(
-                ProjectionOrder::Confirmed {
-                    observation: key,
-                    record_ordinal: 0,
-                },
-                stable_key(),
-                record,
-            )?);
-        }
+        let Some(Event::InventoryState(state)) = observation
+            .event_if(|packet| matches!(packet, protocol::ServerPacket::InventoryState(_)))?
+        else {
+            continue;
+        };
+        let record = InventoryUiRecord::try_new(
+            header(view, observation.source_tick(), FamilyOperation::Upsert)?,
+            InventoryUiView::Inventory(state),
+            None,
+            None,
+        )?;
+        records.push(OrderedRecord::try_new(
+            ProjectionOrder::Confirmed {
+                observation: key,
+                record_ordinal: 0,
+            },
+            stable_key(),
+            record,
+        )?);
     }
     Ok(records)
 }

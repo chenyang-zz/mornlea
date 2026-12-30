@@ -119,8 +119,22 @@ fn accepted_removal(
         return Ok(false);
     };
     let index = *record_ordinal as usize;
-    let event = source.event()?;
-    let id = match event {
+    let Some(event) = source.event_if(|packet| {
+        matches!(
+            packet,
+            protocol::ServerPacket::RemotePlayerDespawn(_)
+                | protocol::ServerPacket::CompanionDespawn(_)
+                | protocol::ServerPacket::HostileDespawn(_)
+                | protocol::ServerPacket::PassiveDespawn(_)
+                | protocol::ServerPacket::ProjectileDespawn(_)
+                | protocol::ServerPacket::FallingBlockDespawn(_)
+                | protocol::ServerPacket::ItemDropRemoves(_)
+        )
+    })?
+    else {
+        return Ok(false);
+    };
+    let id = match &event {
         Event::RemotePlayerDespawn(event) if index == 0 => {
             Some(ActorId::RemotePlayer(event.player_id()))
         }

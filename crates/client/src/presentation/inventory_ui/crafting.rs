@@ -32,8 +32,17 @@ pub fn project_crafting(
         if key.epoch() != view.frame_epoch() {
             return Err(ClientError::StaleEpoch);
         }
-        let event = observation.event()?;
-        match event {
+        let Some(event) = observation.event_if(|packet| {
+            matches!(
+                packet,
+                protocol::ServerPacket::CraftingState(_)
+                    | protocol::ServerPacket::CommandRejected(_)
+            )
+        })?
+        else {
+            continue;
+        };
+        match &event {
             Event::CraftingState(state) => {
                 let crafting_token = CraftingViewToken::try_new(
                     view.frame_epoch(),

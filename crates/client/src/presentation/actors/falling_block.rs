@@ -66,8 +66,18 @@ pub fn project_falling_block(
         if key.epoch() != view.frame_epoch() {
             return Err(ClientError::StaleEpoch);
         }
-        let event = observation.event_arc()?;
-        match event.as_ref() {
+        let Some(event) = observation.event_if(|packet| {
+            matches!(
+                packet,
+                protocol::ServerPacket::FallingBlockSpawn(_)
+                    | protocol::ServerPacket::FallingBlockState(_)
+                    | protocol::ServerPacket::FallingBlockDespawn(_)
+            )
+        })?
+        else {
+            continue;
+        };
+        match &event {
             Event::FallingBlockSpawn(spawn) => {
                 for (index, record) in spawn.spawns().iter().enumerate() {
                     let record_ordinal = ordinal(index)?;

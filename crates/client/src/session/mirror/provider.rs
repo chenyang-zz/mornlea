@@ -91,7 +91,7 @@ impl MirrorProvider {
         &self,
         key: ObservationKey,
         staged: &AcceptedObservation,
-    ) -> Result<Option<std::sync::Arc<Event>>, ClientError> {
+    ) -> Result<Option<Event>, ClientError> {
         if key.epoch() != self.mirror.epoch() {
             return Err(ClientError::StaleEpoch);
         }
@@ -107,8 +107,8 @@ impl MirrorProvider {
         if key.confirmed_revision().get() != next {
             return Err(ClientError::InvalidInput);
         }
-        let event = staged.event_arc()?;
-        if let Event::PlayerState(state) = event.as_ref()
+        let event = staged.decode_event()?;
+        if let Event::PlayerState(state) = &event
             && self
                 .freshness
                 .player_tick
@@ -131,18 +131,12 @@ impl MirrorProvider {
     fn commit_validated(
         &mut self,
         key: ObservationKey,
-        event: std::sync::Arc<Event>,
+        event: Event,
         packet: protocol::ServerPacket,
     ) -> Result<ConfirmedRevision, ClientError> {
         let revision = ConfirmedRevision::new(key.confirmed_revision().get());
         if is_world_event(&event) {
-            let committed = AcceptedObservation::with_event(
-                key,
-                None,
-                packet,
-                std::sync::Arc::clone(&event),
-                Vec::new(),
-            );
+            let committed = AcceptedObservation::validated(key, None, packet, Vec::new());
             let plan =
                 plan_observation_push(&self.observations, &committed, self.limits.inbound_bytes())?;
             apply_world_event(&event, self.mirror.world_mut(), &self.limits)?;
@@ -169,11 +163,10 @@ impl MirrorProvider {
             staged_freshness = Some(freshness);
         }
 
-        let mut committed = AcceptedObservation::with_event(
+        let mut committed = AcceptedObservation::validated(
             key,
             source_tick(&event),
             packet,
-            std::sync::Arc::clone(&event),
             resolved.into_boxed_slice().into_vec(),
         );
         committed.suppress_actor_records(suppressed);
@@ -192,7 +185,7 @@ impl MirrorProvider {
         }
         if let Some(freshness) = staged_freshness {
             self.freshness = freshness;
-        } else if let Event::PlayerState(state) = event.as_ref() {
+        } else if let Event::PlayerState(state) = &event {
             self.freshness.player_tick = Some(state.server_tick());
         }
         self.mirror.advance_revision(revision);

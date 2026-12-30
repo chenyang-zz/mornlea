@@ -32,8 +32,16 @@ pub fn project_container(
         if key.epoch() != view.frame_epoch() {
             return Err(ClientError::StaleEpoch);
         }
-        let event = observation.event()?;
-        match event {
+        let Some(event) = observation.event_if(|packet| {
+            matches!(
+                packet,
+                protocol::ServerPacket::ChestState(_) | protocol::ServerPacket::ContainerClosed(_)
+            )
+        })?
+        else {
+            continue;
+        };
+        match &event {
             Event::ChestState(state) => {
                 let reference = state.container();
                 let token = ContainerToken::try_new(

@@ -75,8 +75,18 @@ pub fn project_passive(
         if key.epoch() != view.frame_epoch() {
             return Err(ClientError::StaleEpoch);
         }
-        let event = observation.event()?;
-        match event {
+        let Some(event) = observation.event_if(|packet| {
+            matches!(
+                packet,
+                protocol::ServerPacket::PassiveSpawn(_)
+                    | protocol::ServerPacket::PassiveState(_)
+                    | protocol::ServerPacket::PassiveDespawn(_)
+            )
+        })?
+        else {
+            continue;
+        };
+        match &event {
             Event::PassiveSpawn(spawn) => {
                 for (index, record) in spawn.spawns().iter().enumerate() {
                     let record_ordinal = ordinal(index)?;

@@ -1,5 +1,3 @@
-use std::sync::{Arc, OnceLock};
-
 use super::*;
 
 #[derive(Clone, Debug)]
@@ -7,7 +5,7 @@ pub struct AcceptedObservation {
     key: ObservationKey,
     source_tick: Option<u64>,
     packet: protocol::ServerPacket,
-    event: OnceLock<Option<Arc<domain::Event>>>,
+    validated: bool,
     resolved: Vec<ResolvedActor>,
     suppressed_actor_records: Vec<usize>,
 }
@@ -71,26 +69,23 @@ impl AcceptedObservation {
             key,
             source_tick,
             packet,
-            event: OnceLock::new(),
+            validated: false,
             resolved,
             suppressed_actor_records: Vec::new(),
         })
     }
 
-    pub(crate) fn with_event(
+    pub(crate) fn validated(
         key: ObservationKey,
         source_tick: Option<u64>,
         packet: protocol::ServerPacket,
-        event: Arc<domain::Event>,
         resolved: Vec<ResolvedActor>,
     ) -> Self {
-        let cached = OnceLock::new();
-        let _ = cached.set(Some(event));
         Self {
             key,
             source_tick,
             packet,
-            event: cached,
+            validated: true,
             resolved,
             suppressed_actor_records: Vec::new(),
         }
@@ -100,27 +95,26 @@ impl AcceptedObservation {
         self.packet
     }
 
-    pub(crate) fn event(&self) -> Result<&domain::Event, ClientError> {
-        self.event
-            .get_or_init(|| {
-                domain::Event::try_from(self.packet.clone())
-                    .ok()
-                    .map(Arc::new)
-            })
-            .as_deref()
-            .ok_or(ClientError::InvalidInput)
+    pub(crate) fn ensure_semantic(&self) -> Result<(), ClientError> {
+        if self.validated {
+            return Ok(());
+        }
+        self.decode_event().map(|_| ())
     }
 
-    pub(crate) fn event_arc(&self) -> Result<Arc<domain::Event>, ClientError> {
-        self.event
-            .get_or_init(|| {
-                domain::Event::try_from(self.packet.clone())
-                    .ok()
-                    .map(Arc::new)
-            })
-            .as_ref()
-            .map(Arc::clone)
-            .ok_or(ClientError::InvalidInput)
+    pub(crate) fn decode_event(&self) -> Result<domain::Event, ClientError> {
+        domain::Event::try_from(self.packet.clone()).map_err(|_| ClientError::InvalidInput)
+    }
+
+    pub(crate) fn event_if(
+        &self,
+        predicate: impl FnOnce(&protocol::ServerPacket) -> bool,
+    ) -> Result<Option<domain::Event>, ClientError> {
+        if predicate(&self.packet) {
+            return self.decode_event().map(Some);
+        }
+        self.ensure_semantic()?;
+        Ok(None)
     }
 
     pub fn key(&self) -> &ObservationKey {

@@ -37,21 +37,23 @@ pub fn project_environment(
         if key.epoch() != view.frame_epoch() {
             return Err(ClientError::StaleEpoch);
         }
-        let event = observation.event()?;
-        if let Event::PlayerState(state) = event {
-            let record = WorldUiRecord::try_new(
-                header(view, observation.source_tick())?,
-                WorldUiView::Environment(EnvironmentView::new(state.dimension(), state.world())),
-            )?;
-            records.push(OrderedRecord::try_new(
-                ProjectionOrder::Confirmed {
-                    observation: key,
-                    record_ordinal: 0,
-                },
-                stable_key(),
-                record,
-            )?);
-        }
+        let Some(Event::PlayerState(state)) = observation
+            .event_if(|packet| matches!(packet, protocol::ServerPacket::PlayerState(_)))?
+        else {
+            continue;
+        };
+        let record = WorldUiRecord::try_new(
+            header(view, observation.source_tick())?,
+            WorldUiView::Environment(EnvironmentView::new(state.dimension(), state.world())),
+        )?;
+        records.push(OrderedRecord::try_new(
+            ProjectionOrder::Confirmed {
+                observation: key,
+                record_ordinal: 0,
+            },
+            stable_key(),
+            record,
+        )?);
     }
     Ok(records)
 }

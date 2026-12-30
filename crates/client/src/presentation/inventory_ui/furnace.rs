@@ -32,29 +32,31 @@ pub fn project_furnace(
         if key.epoch() != view.frame_epoch() {
             return Err(ClientError::StaleEpoch);
         }
-        let event = observation.event()?;
-        if let Event::FurnaceState(state) = event {
-            let reference = state.container();
-            let token =
-                ContainerToken::try_new(view.frame_epoch(), reference, key.confirmed_revision())?;
-            let record = InventoryUiRecord::try_new(
-                header(view, observation.source_tick(), FamilyOperation::Upsert)?,
-                InventoryUiView::Furnace(state.clone()),
-                Some(token),
-                None,
-            )?;
-            records.push(OrderedRecord::try_new(
-                ProjectionOrder::Confirmed {
-                    observation: key,
-                    record_ordinal: 0,
-                },
-                StableRecordKey::Inventory {
-                    topic: InventoryTopic::Furnace,
-                    identity: Some(reference),
-                },
-                record,
-            )?);
-        }
+        let Some(Event::FurnaceState(state)) = observation
+            .event_if(|packet| matches!(packet, protocol::ServerPacket::FurnaceState(_)))?
+        else {
+            continue;
+        };
+        let reference = state.container();
+        let token =
+            ContainerToken::try_new(view.frame_epoch(), reference, key.confirmed_revision())?;
+        let record = InventoryUiRecord::try_new(
+            header(view, observation.source_tick(), FamilyOperation::Upsert)?,
+            InventoryUiView::Furnace(state),
+            Some(token),
+            None,
+        )?;
+        records.push(OrderedRecord::try_new(
+            ProjectionOrder::Confirmed {
+                observation: key,
+                record_ordinal: 0,
+            },
+            StableRecordKey::Inventory {
+                topic: InventoryTopic::Furnace,
+                identity: Some(reference),
+            },
+            record,
+        )?);
     }
     Ok(records)
 }

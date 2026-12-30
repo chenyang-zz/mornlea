@@ -74,8 +74,20 @@ impl LiveSession {
         while self.effects_cursor < self.mirror.observations().len() {
             let observation = &self.mirror.observations()[self.effects_cursor];
             let observation_key = *observation.key();
-            let event = observation.event_arc()?;
-            match event.as_ref() {
+            let Some(event) = observation.event_if(|packet| {
+                matches!(
+                    packet,
+                    protocol::ServerPacket::PlayerState(_)
+                        | protocol::ServerPacket::InventoryState(_)
+                        | protocol::ServerPacket::CommandRejected(_)
+                        | protocol::ServerPacket::PlaceBlockSucceeded(_)
+                )
+            })?
+            else {
+                self.effects_cursor += 1;
+                continue;
+            };
+            match &event {
                 Event::PlayerState(state)
                     if state.server_tick() > self.player_source.map_or(0, |source| source.0) =>
                 {

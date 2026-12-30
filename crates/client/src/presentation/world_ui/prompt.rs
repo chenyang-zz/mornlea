@@ -15,7 +15,7 @@ pub fn project_prompt(
         if key.epoch() != view.frame_epoch() {
             return Err(ClientError::StaleEpoch);
         }
-        observation.event()?;
+        observation.ensure_semantic()?;
     }
     let Some(dimension) = view.player().world_dimension() else {
         return Ok(Vec::new());
