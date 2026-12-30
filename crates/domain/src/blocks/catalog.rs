@@ -171,6 +171,16 @@ impl BlockId {
             Self::SoulFire => "soul_fire",
             Self::Netherrack => "netherrack",
             Self::Tnt => "tnt",
+            Self::RedstoneTorch => "redstone_torch",
+            Self::SeaLantern => "sea_lantern",
+            Self::JackOLantern => "jack_o_lantern",
+            Self::SoulTorch => "soul_torch",
+            Self::SoulLantern => "soul_lantern",
+            Self::SoulCampfire => "soul_campfire",
+            Self::RedstoneLamp => "redstone_lamp",
+            Self::Shroomlight => "shroomlight",
+            Self::MagmaBlock => "magma_block",
+            Self::CryingObsidian => "crying_obsidian",
         }
     }
 
@@ -238,6 +248,9 @@ impl BlockId {
         if let Some(keys) = super::gravity::gravity_property_keys(self) {
             return keys;
         }
+        if let Some(keys) = super::luminous::luminous_property_keys(self) {
+            return keys;
+        }
         match self {
             Self::OakLog
             | Self::BirchLog
@@ -289,6 +302,9 @@ impl BlockId {
             return count;
         }
         if let Some(count) = super::gravity::gravity_state_count(self) {
+            return count;
+        }
+        if let Some(count) = super::luminous::luminous_state_count(self) {
             return count;
         }
         match self {

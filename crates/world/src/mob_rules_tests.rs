@@ -1,11 +1,13 @@
 use super::*;
 use domain::blocks::{
-    ANVIL, Axis, BARRIER, BASALT, BEDROCK, BLOCK_ID_MAX, BLUE_ICE, BROWN_MUSHROOM, BlockState,
-    CACTUS, ChestType, DANDELION, DOOR_LOWER_LAST, DOOR_UPPER, DRAGON_EGG, FARMLAND_DRY,
-    FARMLAND_WET, FERN, FIRE, GLASS, HorizontalFacing, LAVA_FALLING, LAVA_LEVEL_7, LAVA_SOURCE,
-    LEAVES, LIGHT_BLOCK, MELON, NETHERRACK, OBSIDIAN, POINTED_DRIPSTONE, PUMPKIN, RED_SAND,
-    SOUL_FIRE, SOUL_SOIL, STONE, SUGAR_CANE, SlabType, TALL_GRASS_LOWER, TNT, WATER_FALLING,
-    WATER_SOURCE, WHITE_CONCRETE, WHITE_CONCRETE_POWDER, WoodSpecies,
+    AIR, ANVIL, Axis, BARRIER, BASALT, BEDROCK, BLOCK_ID_MAX, BLUE_ICE, BROWN_MUSHROOM, BlockState,
+    CACTUS, CRYING_OBSIDIAN, ChestType, DANDELION, DOOR_LOWER_LAST, DOOR_UPPER, DRAGON_EGG,
+    FARMLAND_DRY, FARMLAND_WET, FERN, FIRE, GLASS, HorizontalFacing, JACK_O_LANTERN, LAVA_FALLING,
+    LAVA_LEVEL_7, LAVA_SOURCE, LEAVES, LIGHT_BLOCK, MAGMA_BLOCK, MELON, NETHERRACK, OBSIDIAN,
+    POINTED_DRIPSTONE, PUMPKIN, RED_SAND, REDSTONE_LAMP, REDSTONE_TORCH, SEA_LANTERN, SHROOMLIGHT,
+    SOUL_CAMPFIRE, SOUL_FIRE, SOUL_LANTERN, SOUL_SOIL, SOUL_TORCH, STONE, SUGAR_CANE, SlabType,
+    TALL_GRASS_LOWER, TNT, TORCH_STANDING, TorchMount, WATER_FALLING, WATER_SOURCE, WHITE_CONCRETE,
+    WHITE_CONCRETE_POWDER, WoodSpecies,
 };
 
 #[test]
@@ -18,13 +20,28 @@ fn emission_and_attenuation_cover_all_registered_blocks() {
                 | BlockId::Lava
                 | BlockId::Fire
                 | BlockId::Glowstone
-                | BlockId::Lantern,
+                | BlockId::Lantern
+                | BlockId::SeaLantern
+                | BlockId::JackOLantern
+                | BlockId::Shroomlight,
             ) => 15,
-            Some(BlockId::Campfire) if state.and_then(BlockState::lit) == Some(true) => 15,
+            Some(BlockId::Campfire | BlockId::RedstoneLamp)
+                if state.and_then(BlockState::lit) == Some(true) =>
+            {
+                15
+            }
             Some(BlockId::Torch) => 14,
-            Some(BlockId::SoulFire) => 10,
             Some(BlockId::Furnace) if state.and_then(BlockState::lit) == Some(true) => 13,
+            Some(
+                BlockId::SoulFire
+                | BlockId::SoulTorch
+                | BlockId::SoulLantern
+                | BlockId::CryingObsidian,
+            ) => 10,
+            Some(BlockId::SoulCampfire) if state.and_then(BlockState::lit) == Some(true) => 10,
             Some(BlockId::EnchantingTable) => 7,
+            Some(BlockId::RedstoneTorch) if state.and_then(BlockState::lit) == Some(true) => 7,
+            Some(BlockId::MagmaBlock) => 3,
             _ => 0,
         };
         assert_eq!(block_emission(id), expected_emission, "emission {id}");
@@ -48,7 +65,75 @@ fn emission_and_attenuation_cover_all_registered_blocks() {
     for facing in HorizontalFacing::ALL {
         assert_eq!(block_emission(BlockState::furnace(facing, true).id()), 13);
         assert_eq!(block_emission(BlockState::furnace(facing, false).id()), 0);
+        assert_eq!(block_emission(BlockState::jack_o_lantern(facing).id()), 15);
+        assert_eq!(
+            block_emission(BlockState::soul_campfire(facing, true, false, false).id()),
+            10
+        );
+        assert_eq!(
+            block_emission(BlockState::soul_campfire(facing, false, false, false).id()),
+            0
+        );
     }
+    assert_eq!(block_emission(SEA_LANTERN), 15);
+    assert_eq!(block_emission(JACK_O_LANTERN), 15);
+    assert_eq!(block_emission(SHROOMLIGHT), 15);
+    assert_eq!(block_emission(REDSTONE_LAMP), 0);
+    assert_eq!(block_emission(BlockState::redstone_lamp(true).id()), 15);
+    assert_eq!(block_emission(SOUL_TORCH), 10);
+    assert_eq!(block_emission(SOUL_LANTERN), 10);
+    assert_eq!(block_emission(SOUL_CAMPFIRE), 10);
+    assert_eq!(block_emission(CRYING_OBSIDIAN), 10);
+    assert_eq!(block_emission(REDSTONE_TORCH), 7);
+    assert_eq!(
+        block_emission(BlockState::redstone_torch(TorchMount::Standing, false).id()),
+        0
+    );
+    assert_eq!(block_emission(MAGMA_BLOCK), 3);
+}
+
+#[test]
+fn light_optical_table_and_properties_differ_match_mob_rules() {
+    let table = light_optical_table();
+    assert_eq!(table.len(), usize::from(BLOCK_ID_MAX));
+    for id in 0..BLOCK_ID_MAX {
+        let cell = table.get(id);
+        assert_eq!(cell.emission(), block_emission(id), "table emission {id}");
+        assert_eq!(cell.is_opaque(), is_block_opaque(id), "table opaque {id}");
+        assert_eq!(
+            cell.block_step_cost(),
+            1 + block_light_attenuation(id),
+            "table step cost {id}"
+        );
+        assert_eq!(
+            cell.blocks_direct_sky(),
+            blocks_direct_sky(id),
+            "table direct sky {id}"
+        );
+    }
+    assert_eq!(
+        table.get(BLOCK_ID_MAX),
+        engine::native::contracts::light::LightOpticalCell::TRANSPARENT
+    );
+
+    assert!(!light_properties_differ(AIR, GLASS));
+    assert!(light_properties_differ(AIR, STONE));
+    assert!(light_properties_differ(AIR, LEAVES));
+    assert!(light_properties_differ(AIR, WATER_SOURCE));
+    assert!(light_properties_differ(
+        REDSTONE_LAMP,
+        BlockState::redstone_lamp(true).id()
+    ));
+    assert!(light_properties_differ(
+        REDSTONE_TORCH,
+        BlockState::redstone_torch(TorchMount::Standing, false).id()
+    ));
+    assert!(light_properties_differ(
+        SOUL_LANTERN,
+        BlockState::soul_lantern(false, true).id()
+    ));
+    assert!(!light_properties_differ(SEA_LANTERN, SHROOMLIGHT));
+    assert!(light_properties_differ(TORCH_STANDING, SOUL_TORCH));
 }
 
 #[test]
@@ -78,6 +163,8 @@ fn opacity_and_direct_sky_blocking_cover_all_registered_and_waterlogged_blocks()
                         | BlockId::ShortGrass
                         | BlockId::Door
                         | BlockId::Torch
+                        | BlockId::RedstoneTorch
+                        | BlockId::SoulTorch
                         | BlockId::SnowLayer
                         | BlockId::Fern
                         | BlockId::SugarCane
@@ -179,11 +266,25 @@ fn opacity_and_direct_sky_blocking_cover_all_registered_and_waterlogged_blocks()
         RED_SAND,
         WHITE_CONCRETE_POWDER,
         WHITE_CONCRETE,
+        SEA_LANTERN,
+        JACK_O_LANTERN,
+        REDSTONE_LAMP,
+        SHROOMLIGHT,
+        MAGMA_BLOCK,
+        CRYING_OBSIDIAN,
     ] {
         assert!(is_block_opaque(solid));
         assert!(blocks_direct_sky(solid));
     }
-    for non_opaque in [ANVIL, DRAGON_EGG, POINTED_DRIPSTONE] {
+    for non_opaque in [
+        ANVIL,
+        DRAGON_EGG,
+        POINTED_DRIPSTONE,
+        REDSTONE_TORCH,
+        SOUL_TORCH,
+        SOUL_LANTERN,
+        SOUL_CAMPFIRE,
+    ] {
         assert!(!is_block_opaque(non_opaque));
         assert!(!blocks_direct_sky(non_opaque));
     }
@@ -306,6 +407,12 @@ fn spawn_surfaces_and_clearance_cover_all_registered_blocks() {
                         | BlockId::WhiteConcrete
                         | BlockId::Netherrack
                         | BlockId::Tnt
+                        | BlockId::SeaLantern
+                        | BlockId::JackOLantern
+                        | BlockId::RedstoneLamp
+                        | BlockId::Shroomlight
+                        | BlockId::MagmaBlock
+                        | BlockId::CryingObsidian
                 )
         }) && is_face_sturdy(id, SupportFace::Up, SupportType::Full);
         assert_eq!(
@@ -331,6 +438,8 @@ fn spawn_surfaces_and_clearance_cover_all_registered_blocks() {
                             | BlockId::Potato
                             | BlockId::Carrot
                             | BlockId::Torch
+                            | BlockId::RedstoneTorch
+                            | BlockId::SoulTorch
                             | BlockId::ShortGrass
                             | BlockId::SnowLayer
                             | BlockId::Fern

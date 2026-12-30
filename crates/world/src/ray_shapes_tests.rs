@@ -1,11 +1,12 @@
 use super::*;
 use domain::blocks::{
     ALLIUM, AZURE_BLUET, BASALT, BLOCK_ID_MAX, BLUE_ICE, BLUE_ORCHID, BROWN_MUSHROOM, BlockState,
-    CORNFLOWER, ChestType, DANDELION, DoorHalf, DoorHinge, FERN, FIRE, HorizontalFacing,
-    LARGE_FERN_LOWER, LARGE_FERN_UPPER, LAVA_FALLING, LAVA_LEVEL_7, LAVA_SOURCE,
-    LILY_OF_THE_VALLEY, MELON, NETHERRACK, OBSIDIAN, OXEYE_DAISY, POPPY, PUMPKIN, RED_MUSHROOM,
-    SHORT_GRASS, SOUL_FIRE, SOUL_SOIL, SlabType, TALL_GRASS_LOWER, TALL_GRASS_UPPER, TNT,
-    WATER_FALLING, WATER_SOURCE, WoodSpecies,
+    CORNFLOWER, CRYING_OBSIDIAN, ChestType, DANDELION, DoorHalf, DoorHinge, FERN, FIRE,
+    HorizontalFacing, JACK_O_LANTERN, LARGE_FERN_LOWER, LARGE_FERN_UPPER, LAVA_FALLING,
+    LAVA_LEVEL_7, LAVA_SOURCE, LILY_OF_THE_VALLEY, MAGMA_BLOCK, MELON, NETHERRACK, OBSIDIAN,
+    OXEYE_DAISY, POPPY, PUMPKIN, RED_MUSHROOM, REDSTONE_LAMP, REDSTONE_TORCH, SEA_LANTERN,
+    SHORT_GRASS, SHROOMLIGHT, SOUL_FIRE, SOUL_SOIL, SOUL_TORCH, SlabType, TALL_GRASS_LOWER,
+    TALL_GRASS_UPPER, TNT, TORCH_STANDING, WATER_FALLING, WATER_SOURCE, WoodSpecies,
 };
 
 #[test]
@@ -234,7 +235,20 @@ fn sub_voxel_dimensions_match_contract() {
         );
     }
     for full in [
-        PUMPKIN, MELON, OBSIDIAN, BASALT, SOUL_SOIL, BLUE_ICE, NETHERRACK, TNT,
+        PUMPKIN,
+        MELON,
+        OBSIDIAN,
+        BASALT,
+        SOUL_SOIL,
+        BLUE_ICE,
+        NETHERRACK,
+        TNT,
+        SEA_LANTERN,
+        JACK_O_LANTERN,
+        REDSTONE_LAMP,
+        SHROOMLIGHT,
+        MAGMA_BLOCK,
+        CRYING_OBSIDIAN,
     ] {
         for mode in [
             RayBlockMode::Outline,
@@ -244,6 +258,27 @@ fn sub_voxel_dimensions_match_contract() {
             assert_eq!(block_ray_shape(full, mode), RayShape::Box(RayBox::UNIT));
         }
     }
+    for (offset, mount) in TorchMount::ALL.into_iter().enumerate() {
+        let base_torch = TORCH_STANDING + offset as u16;
+        let expected = block_ray_shape(base_torch, RayBlockMode::Outline);
+        for torch_id in [
+            BlockState::redstone_torch(mount, true).id(),
+            BlockState::redstone_torch(mount, false).id(),
+            BlockState::soul_torch(mount).id(),
+        ] {
+            assert_eq!(block_ray_shape(torch_id, RayBlockMode::Outline), expected);
+            assert!(block_ray_shape(torch_id, RayBlockMode::Collider).is_empty());
+            assert!(block_ray_shape(torch_id, RayBlockMode::Visual).is_empty());
+        }
+    }
+    assert_eq!(
+        REDSTONE_TORCH,
+        BlockState::redstone_torch(TorchMount::Standing, true).id()
+    );
+    assert_eq!(
+        SOUL_TORCH,
+        BlockState::soul_torch(TorchMount::Standing).id()
+    );
     let single_chest = BlockState::chest(HorizontalFacing::North, ChestType::Single).id();
     let expected_single = RayShape::Box(RayBox::new(
         [1.0 * PX, 0.0, 1.0 * PX],

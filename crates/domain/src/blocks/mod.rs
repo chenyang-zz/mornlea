@@ -7,8 +7,8 @@
 //! flowing lava plus magma/fire reaction blocks occupy `1015..1029`,
 //! core survival block families occupy `1029..1283`, gravity blocks plus
 //! pointed dripstone (including waterlogged dripstone) occupy `1283..1307`,
-//! aged fire (`1..=15`), soul fire, and netherrack occupy `1307..1324`, and
-//! TNT occupies `1324`.
+//! aged fire (`1..=15`), soul fire, and netherrack occupy `1307..1324`,
+//! TNT occupies `1324`, and luminous block families occupy `1325..1386`.
 
 mod arch;
 mod arch_table;
@@ -17,6 +17,7 @@ mod dye;
 mod encode;
 mod fire;
 mod gravity;
+mod luminous;
 mod ops;
 mod props;
 mod state;
@@ -231,4 +232,14 @@ pub const FIRE_AGE_EXTRA_BASE: u16 = 1307;
 pub const SOUL_FIRE: u16 = 1322;
 pub const NETHERRACK: u16 = 1323;
 pub const TNT: u16 = 1324;
-pub const BLOCK_ID_MAX: u16 = 1325;
+pub const REDSTONE_TORCH: u16 = 1325;
+pub const SEA_LANTERN: u16 = 1335;
+pub const JACK_O_LANTERN: u16 = 1336;
+pub const SOUL_TORCH: u16 = 1340;
+pub const SOUL_LANTERN: u16 = 1345;
+pub const SOUL_CAMPFIRE: u16 = 1349;
+pub const REDSTONE_LAMP: u16 = 1381;
+pub const SHROOMLIGHT: u16 = 1383;
+pub const MAGMA_BLOCK: u16 = 1384;
+pub const CRYING_OBSIDIAN: u16 = 1385;
+pub const BLOCK_ID_MAX: u16 = 1386;

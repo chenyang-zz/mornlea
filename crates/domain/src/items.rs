@@ -201,7 +201,17 @@ pub const ITEM_FLINT_AND_STEEL: u16 = 191;
 pub const ITEM_NETHERRACK: u16 = 192;
 pub const ITEM_TNT: u16 = 193;
 pub const ITEM_GUNPOWDER: u16 = 194;
-pub const ITEM_ID_MAX: u16 = 195;
+pub const ITEM_REDSTONE_TORCH: u16 = 195;
+pub const ITEM_SEA_LANTERN: u16 = 196;
+pub const ITEM_JACK_O_LANTERN: u16 = 197;
+pub const ITEM_SOUL_TORCH: u16 = 198;
+pub const ITEM_SOUL_LANTERN: u16 = 199;
+pub const ITEM_SOUL_CAMPFIRE: u16 = 200;
+pub const ITEM_REDSTONE_LAMP: u16 = 201;
+pub const ITEM_SHROOMLIGHT: u16 = 202;
+pub const ITEM_MAGMA_BLOCK: u16 = 203;
+pub const ITEM_CRYING_OBSIDIAN: u16 = 204;
+pub const ITEM_ID_MAX: u16 = 205;
 
 const SINGLE_COUNT_ITEMS: [u16; 30] = [
     ITEM_STONE_PICKAXE,

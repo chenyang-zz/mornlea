@@ -96,6 +96,8 @@ const fn is_washable_or_air(block: BlockId) -> bool {
             | BlockId::Potato
             | BlockId::Carrot
             | BlockId::Torch
+            | BlockId::RedstoneTorch
+            | BlockId::SoulTorch
             | BlockId::ShortGrass
             | BlockId::SnowLayer
             | BlockId::Fern

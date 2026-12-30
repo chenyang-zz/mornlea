@@ -4,10 +4,11 @@ use domain::blocks::{
     ChestType, Connect4, DANDELION, DRAGON_EGG, DripstoneThickness, FERN, FIRE, HorizontalFacing,
     JUNGLE_LEAVES, LARGE_FERN_LOWER, LARGE_FERN_UPPER, LAVA_FALLING, LAVA_LEVEL_7, LAVA_SOURCE,
     MELON, NETHERRACK, OAK_FENCE, OAK_LOG, OAK_PLANKS, OBSIDIAN, POINTED_DRIPSTONE, PUMPKIN,
-    RED_MUSHROOM, RED_SAND, SHORT_GRASS, SOUL_FIRE, SOUL_SOIL, SPRUCE_PLANKS, SPRUCE_SAPLING,
-    STONE, SUGAR_CANE, SlabType, StairShape, TALL_GRASS_LOWER, TALL_GRASS_UPPER, TNT,
-    VerticalDirection, VerticalHalf, WATER_FALLING, WATER_SOURCE, WHITE_CARPET, WHITE_CONCRETE,
-    WHITE_CONCRETE_POWDER, WHITE_WOOL, WallSide, WoodSpecies, is_waterlogged_state_id,
+    RED_MUSHROOM, RED_SAND, REDSTONE_TORCH, SHORT_GRASS, SOUL_FIRE, SOUL_SOIL, SOUL_TORCH,
+    SPRUCE_PLANKS, SPRUCE_SAPLING, STONE, SUGAR_CANE, SlabType, StairShape, TALL_GRASS_LOWER,
+    TALL_GRASS_UPPER, TNT, VerticalDirection, VerticalHalf, WATER_FALLING, WATER_SOURCE,
+    WHITE_CARPET, WHITE_CONCRETE, WHITE_CONCRETE_POWDER, WHITE_WOOL, WallSide, WoodSpecies,
+    is_waterlogged_state_id,
 };
 
 fn dir_for_facing(facing: HorizontalFacing) -> FluidDirection {
@@ -88,7 +89,9 @@ fn expected_partial_mask(state: BlockState) -> u8 {
         | BlockId::GlassPane
         | BlockId::IronBars
         | BlockId::Lantern
+        | BlockId::SoulLantern
         | BlockId::Campfire
+        | BlockId::SoulCampfire
         | BlockId::Anvil
         | BlockId::ChippedAnvil
         | BlockId::DamagedAnvil
@@ -200,6 +203,8 @@ fn table_covers_all_registered_blocks_and_waterlogging_rules() {
                             | BlockId::Potato
                             | BlockId::Carrot
                             | BlockId::Torch
+                            | BlockId::RedstoneTorch
+                            | BlockId::SoulTorch
                             | BlockId::ShortGrass
                             | BlockId::SnowLayer
                             | BlockId::Fern
@@ -303,8 +308,8 @@ fn table_covers_all_registered_blocks_and_waterlogging_rules() {
         }
     }
 
-    assert_eq!(waterlogged_count, 444);
-    assert_eq!(dry_waterloggable_count, 444);
+    assert_eq!(waterlogged_count, 462);
+    assert_eq!(dry_waterloggable_count, 462);
 
     for washable in [
         SPRUCE_SAPLING,
@@ -319,6 +324,8 @@ fn table_covers_all_registered_blocks_and_waterlogging_rules() {
         FIRE,
         BlockState::fire(15).unwrap().id(),
         SOUL_FIRE,
+        REDSTONE_TORCH,
+        SOUL_TORCH,
     ] {
         assert!(is_fluid_washable(washable));
     }

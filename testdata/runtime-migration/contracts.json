@@ -728,7 +728,7 @@
         "domain.event/1/item-drop-upserts-reversed",
         "domain.event/1/item-drop-upserts-seed",
         "domain.event/1/item-drop-upserts-slot-32",
-        "domain.event/1/item-drop-upserts-unregistered-item-195",
+        "domain.event/1/item-drop-upserts-unregistered-item-205",
         "domain.event/1/item-drop-upserts-zero-count",
         "domain.event/1/item-drop-upserts-zero-generation",
         "domain.event/1/item-drop-upserts-zero-tick",
@@ -1221,7 +1221,17 @@
         "domain.values/current/item-table-192",
         "domain.values/current/item-table-193",
         "domain.values/current/item-table-194",
-        "domain.values/current/item-table-195"
+        "domain.values/current/item-table-195",
+        "domain.values/current/item-table-196",
+        "domain.values/current/item-table-197",
+        "domain.values/current/item-table-198",
+        "domain.values/current/item-table-199",
+        "domain.values/current/item-table-200",
+        "domain.values/current/item-table-201",
+        "domain.values/current/item-table-202",
+        "domain.values/current/item-table-203",
+        "domain.values/current/item-table-204",
+        "domain.values/current/item-table-205"
       ]
     },
     {
@@ -7798,12 +7808,12 @@
       "operation": "admit",
       "input": {
         "path": "testdata/runtime-migration/cases/domain/event_world/block-changes-unregistered-block.input.json",
-        "sha256": "sha256:e634906ef6c837c18a63d73a5fce1ac5f98d6554562d38cb5e8d18b10eac0bf8"
+        "sha256": "sha256:7b09d56dcb442ceaebcb7649371e5f81e18aa66a8ef2c3007f578e9467618c3c"
       },
       "input_format": "json",
       "expected": {
         "path": "testdata/runtime-migration/cases/domain/event_world/block-changes-unregistered-block.expected.json",
-        "sha256": "sha256:b6ed6da17804dcf1d46612de252454a97a098eec17b06341e9e0ae74ba08e1b5"
+        "sha256": "sha256:6b8124b89f423067572b84e6a2da1259f99dbde413c2fd3b16a7f3bfbd6c200e"
       },
       "checkpoints": [
         "0"
@@ -8767,12 +8777,12 @@
       "operation": "admit",
       "input": {
         "path": "testdata/runtime-migration/cases/domain/event_inventory/chest-state-unregistered-item.input.json",
-        "sha256": "sha256:0e249222b6ebeb7a251fb00a6956ffbc3db158fff10bb797f2536900b3d8ab23"
+        "sha256": "sha256:5266f4740d78c46313c50d59544a24b408187cd38dc7e0375c64736231390215"
       },
       "input_format": "json",
       "expected": {
         "path": "testdata/runtime-migration/cases/domain/event_inventory/chest-state-unregistered-item.expected.json",
-        "sha256": "sha256:cef2b03f1539ef55aa71b8069f706f31b2334e4ee7406475db44876b8a95b548"
+        "sha256": "sha256:dfb05a6ee79d95b5b0b3bbd2aa607b254e1ee2754de1d7b27aa6d033ec7c5727"
       },
       "checkpoints": [
         "0"
@@ -8843,12 +8853,12 @@
       "operation": "admit",
       "input": {
         "path": "testdata/runtime-migration/cases/domain/event_world/chunk-snapshot-direct-unregistered.input.json",
-        "sha256": "sha256:d56981df91d345c01661ec0dbffaad43da0bd270f4d3a08f8f908cdc8a9878f8"
+        "sha256": "sha256:d52629b70b74edb3dc2a00a26ee488b9cc474f105f41f6243950be9cbdb32141"
       },
       "input_format": "json",
       "expected": {
         "path": "testdata/runtime-migration/cases/domain/event_world/chunk-snapshot-direct-unregistered.expected.json",
-        "sha256": "sha256:e44f3a23f423a7412502019460ba9963c1b97acb9c7af3f948897bad1db6e4bd"
+        "sha256": "sha256:f39a3b86fab5f7a8edb10b82331240698b3fd5d6f4d2196d9a0b1757b9a1e7b5"
       },
       "checkpoints": [
         "0"
@@ -8957,12 +8967,12 @@
       "operation": "admit",
       "input": {
         "path": "testdata/runtime-migration/cases/domain/event_world/chunk-snapshot-indexed-palette-unregistered.input.json",
-        "sha256": "sha256:56dae65bdab6a5e3acf49e52cbbc2273aa3b65b2e6f3ab1f5e1f5178c9d3778d"
+        "sha256": "sha256:973c24784e557f843d0b56c106c4b4e10c10293cbdcdaadeeaf0f3129c0c2a7c"
       },
       "input_format": "json",
       "expected": {
         "path": "testdata/runtime-migration/cases/domain/event_world/chunk-snapshot-indexed-palette-unregistered.expected.json",
-        "sha256": "sha256:f7429ed0d3276ff866e78490fde497d11f04c44c23fa6201defacbbbb096ff52"
+        "sha256": "sha256:2fbf19336d71c8955525284d69b29ce4b2efcd2cfc587c89cb91c8cefee1d812"
       },
       "checkpoints": [
         "0"
@@ -9109,12 +9119,12 @@
       "operation": "admit",
       "input": {
         "path": "testdata/runtime-migration/cases/domain/event_world/chunk-snapshot-single-unregistered.input.json",
-        "sha256": "sha256:c0e2beb3976435f2b98f7e89a4767c4fb88f111554e9e47eb5b2930a1af8cbe5"
+        "sha256": "sha256:7a70b29beb96f79d4e3529b5e490da335d7f2e2eae06fbf0517e2c0c6c767748"
       },
       "input_format": "json",
       "expected": {
         "path": "testdata/runtime-migration/cases/domain/event_world/chunk-snapshot-single-unregistered.expected.json",
-        "sha256": "sha256:c10b9c9bd73894f10bd1b008647f456e0e865fbca7a1a7feece34acdcf002a31"
+        "sha256": "sha256:5ed9344c40bfde1c6256a1a47fd773bf51c574877863a48a5ed40e31d39a1e6a"
       },
       "checkpoints": [
         "0"
@@ -10458,12 +10468,12 @@
       "operation": "admit",
       "input": {
         "path": "testdata/runtime-migration/cases/domain/event_inventory/furnace-state-input-unregistered-item.input.json",
-        "sha256": "sha256:17b963154e8b6da868a8851a639a4e15d815e1a709bbb2ec86085157e525e1f8"
+        "sha256": "sha256:4fce40e3cdcd7a5056b22236f884ab8f6aef8e2a37e92f20eee67f70b40d5707"
       },
       "input_format": "json",
       "expected": {
         "path": "testdata/runtime-migration/cases/domain/event_inventory/furnace-state-input-unregistered-item.expected.json",
-        "sha256": "sha256:4b29f67f0ab3b7d1e174b702711a0a133d54ead805ef48bcf8ef6ff57a063a8b"
+        "sha256": "sha256:6401511660b5617766cfa624c0d8195d259475fcda99c2fc0ae2b2701d02fa9f"
       },
       "checkpoints": [
         "0"
@@ -11687,18 +11697,18 @@
       "rust_consumer": "mornlea_domain"
     },
     {
-      "id": "domain.event/1/item-drop-upserts-unregistered-item-195",
+      "id": "domain.event/1/item-drop-upserts-unregistered-item-205",
       "family": "domain.event",
       "version": "1",
       "operation": "admit",
       "input": {
-        "path": "testdata/runtime-migration/cases/domain/event_objects/item-drop-upserts-unregistered-item-195.input.json",
-        "sha256": "sha256:d50571c9c035672a0f7bcefc89a52353006c8d919da5a5cc36608af1e2724de7"
+        "path": "testdata/runtime-migration/cases/domain/event_objects/item-drop-upserts-unregistered-item-205.input.json",
+        "sha256": "sha256:1b6ed64a4ee5db58c566c75b900298f473a8126acdc5f9a56463a76ef0910e7a"
       },
       "input_format": "json",
       "expected": {
-        "path": "testdata/runtime-migration/cases/domain/event_objects/item-drop-upserts-unregistered-item-195.expected.json",
-        "sha256": "sha256:7a4ad81df1672a5c83717b4911eaa65d35cdfbbfc79fc29501c4df6759385c17"
+        "path": "testdata/runtime-migration/cases/domain/event_objects/item-drop-upserts-unregistered-item-205.expected.json",
+        "sha256": "sha256:164098b9697d912312cffe79d4200b3fd0bc083a4d54883c141376c75599cc38"
       },
       "checkpoints": [
         "0"
@@ -14885,12 +14895,12 @@
       "operation": "admit",
       "input": {
         "path": "testdata/runtime-migration/cases/domain-values/item-stack-unregistered-above-sentinel.input.json",
-        "sha256": "sha256:bd809ab87c51e8bcc92fee7bc92a9d5548412536a380dae84e6c792a95d20c9f"
+        "sha256": "sha256:e213c75002447245e4844b4a0d3edf60d9683ef828b6d33e5f676703b0c44404"
       },
       "input_format": "json",
       "expected": {
         "path": "testdata/runtime-migration/cases/domain-values/item-stack-unregistered-above-sentinel.expected.json",
-        "sha256": "sha256:69aea8f2e0a4344681f6f59f7380b350f6687900b09ada9ca42f80c60ffdccac"
+        "sha256": "sha256:6c1ad1b5b5a4f6b2abc6716669ee9e374ef62d1c13b2df3b77cf4367db213e8a"
       },
       "checkpoints": [
         "0"
@@ -14904,12 +14914,12 @@
       "operation": "admit",
       "input": {
         "path": "testdata/runtime-migration/cases/domain-values/item-stack-unregistered-sentinel.input.json",
-        "sha256": "sha256:4d4dcce8f47fd7e8b1c4feee8286235a5676023064815672e2865c994b78e583"
+        "sha256": "sha256:e42501ee4dba8e0e8fb7ee018d35995d647dc139d20bb1e16c5151b52ad2b299"
       },
       "input_format": "json",
       "expected": {
         "path": "testdata/runtime-migration/cases/domain-values/item-stack-unregistered-sentinel.expected.json",
-        "sha256": "sha256:3e64d0587cc7d635868a47de0a086afe348124687a6053cf44897f72f17e76e0"
+        "sha256": "sha256:da09d18026d4d5143efae59b7d05f2591f5ba6b5fa6895001618b94224a6cb92"
       },
       "checkpoints": [
         "0"
@@ -18633,7 +18643,197 @@
       "input_format": "json",
       "expected": {
         "path": "testdata/runtime-migration/cases/domain-values/item-table-195.expected.json",
-        "sha256": "sha256:feb86bc969c352d79cb63f8a88d47e1b375aeafd11a4002c35d9b397e6db556b"
+        "sha256": "sha256:d880d50eb85249cfbea9a2ab1e829a3d30acdd8bbf0eb679b5f229cf4feefa98"
+      },
+      "checkpoints": [
+        "0"
+      ],
+      "rust_consumer": "mornlea_domain"
+    },
+    {
+      "id": "domain.values/current/item-table-196",
+      "family": "domain.values",
+      "version": "current",
+      "operation": "admit",
+      "input": {
+        "path": "testdata/runtime-migration/cases/domain-values/item-table-196.input.json",
+        "sha256": "sha256:0a7f7b5fe4565742809e9dc11cea4a9f81b48ac24fdb7eb614149bf78d5f1cd8"
+      },
+      "input_format": "json",
+      "expected": {
+        "path": "testdata/runtime-migration/cases/domain-values/item-table-196.expected.json",
+        "sha256": "sha256:10125175f96a15be6f5767d91cd6840f48f4227da4148395653872b36a00618f"
+      },
+      "checkpoints": [
+        "0"
+      ],
+      "rust_consumer": "mornlea_domain"
+    },
+    {
+      "id": "domain.values/current/item-table-197",
+      "family": "domain.values",
+      "version": "current",
+      "operation": "admit",
+      "input": {
+        "path": "testdata/runtime-migration/cases/domain-values/item-table-197.input.json",
+        "sha256": "sha256:727072edf28c5e368e7cd5ff4c69b846cd177fc9c7202c40c62047b0ce32097b"
+      },
+      "input_format": "json",
+      "expected": {
+        "path": "testdata/runtime-migration/cases/domain-values/item-table-197.expected.json",
+        "sha256": "sha256:e205b4c77e9eba776d5c5a7169bd5ca4e40cb490e4c2432ed0fa4e213fae2ed9"
+      },
+      "checkpoints": [
+        "0"
+      ],
+      "rust_consumer": "mornlea_domain"
+    },
+    {
+      "id": "domain.values/current/item-table-198",
+      "family": "domain.values",
+      "version": "current",
+      "operation": "admit",
+      "input": {
+        "path": "testdata/runtime-migration/cases/domain-values/item-table-198.input.json",
+        "sha256": "sha256:9c93b2f18cbb0f39c5516432933506d76c5460cb88cce27f837dde587563d847"
+      },
+      "input_format": "json",
+      "expected": {
+        "path": "testdata/runtime-migration/cases/domain-values/item-table-198.expected.json",
+        "sha256": "sha256:e521a11663e6b96f59585abc824cceffc360427401754ba16083b620d4007d9a"
+      },
+      "checkpoints": [
+        "0"
+      ],
+      "rust_consumer": "mornlea_domain"
+    },
+    {
+      "id": "domain.values/current/item-table-199",
+      "family": "domain.values",
+      "version": "current",
+      "operation": "admit",
+      "input": {
+        "path": "testdata/runtime-migration/cases/domain-values/item-table-199.input.json",
+        "sha256": "sha256:ac5b310a254742834c3b7fcad3f2eb1b714fa95e40b7f4a4324fdaf1dbb9d697"
+      },
+      "input_format": "json",
+      "expected": {
+        "path": "testdata/runtime-migration/cases/domain-values/item-table-199.expected.json",
+        "sha256": "sha256:d7ae4e72b18b261a670414f6ca34f9debc6f8825d3d6cc61cc2487c62abdab83"
+      },
+      "checkpoints": [
+        "0"
+      ],
+      "rust_consumer": "mornlea_domain"
+    },
+    {
+      "id": "domain.values/current/item-table-200",
+      "family": "domain.values",
+      "version": "current",
+      "operation": "admit",
+      "input": {
+        "path": "testdata/runtime-migration/cases/domain-values/item-table-200.input.json",
+        "sha256": "sha256:ce57f7c2e9a5d2abb40e6598c677bebfa6d6959f0b498bfe4398e12c8f1786e0"
+      },
+      "input_format": "json",
+      "expected": {
+        "path": "testdata/runtime-migration/cases/domain-values/item-table-200.expected.json",
+        "sha256": "sha256:c9bb4e922a7415f27c8c2e776299ababad14e0d80edf8ae08af99ddf4f32ae47"
+      },
+      "checkpoints": [
+        "0"
+      ],
+      "rust_consumer": "mornlea_domain"
+    },
+    {
+      "id": "domain.values/current/item-table-201",
+      "family": "domain.values",
+      "version": "current",
+      "operation": "admit",
+      "input": {
+        "path": "testdata/runtime-migration/cases/domain-values/item-table-201.input.json",
+        "sha256": "sha256:5cb0e198a01bad22504223585068ec68ac84b6e8e1796cc5c62865ffde6c59d0"
+      },
+      "input_format": "json",
+      "expected": {
+        "path": "testdata/runtime-migration/cases/domain-values/item-table-201.expected.json",
+        "sha256": "sha256:eb34f4769991ed41ea17998525854bc99658012c212cc65816cc7314f3bf8f82"
+      },
+      "checkpoints": [
+        "0"
+      ],
+      "rust_consumer": "mornlea_domain"
+    },
+    {
+      "id": "domain.values/current/item-table-202",
+      "family": "domain.values",
+      "version": "current",
+      "operation": "admit",
+      "input": {
+        "path": "testdata/runtime-migration/cases/domain-values/item-table-202.input.json",
+        "sha256": "sha256:6db4868210555fd28a81dff8dd352e8d414fd05e11231609dc390d5932bfad08"
+      },
+      "input_format": "json",
+      "expected": {
+        "path": "testdata/runtime-migration/cases/domain-values/item-table-202.expected.json",
+        "sha256": "sha256:a4453f62630b313026092e33181953e077d3ea79f5782a9a6ab5b7ffa506892a"
+      },
+      "checkpoints": [
+        "0"
+      ],
+      "rust_consumer": "mornlea_domain"
+    },
+    {
+      "id": "domain.values/current/item-table-203",
+      "family": "domain.values",
+      "version": "current",
+      "operation": "admit",
+      "input": {
+        "path": "testdata/runtime-migration/cases/domain-values/item-table-203.input.json",
+        "sha256": "sha256:86115f01ef0c3caccfb9391d29c34f4fa7f8f59af3f2b5beccf78bbec1eb6d2e"
+      },
+      "input_format": "json",
+      "expected": {
+        "path": "testdata/runtime-migration/cases/domain-values/item-table-203.expected.json",
+        "sha256": "sha256:8cf1e5f725da1aa989d952400d8e9cfd2189051db0d75c6ec4e57034dcddd56f"
+      },
+      "checkpoints": [
+        "0"
+      ],
+      "rust_consumer": "mornlea_domain"
+    },
+    {
+      "id": "domain.values/current/item-table-204",
+      "family": "domain.values",
+      "version": "current",
+      "operation": "admit",
+      "input": {
+        "path": "testdata/runtime-migration/cases/domain-values/item-table-204.input.json",
+        "sha256": "sha256:b396d0eec2281afdc715a651dd99eddece328890ed47d9c8e1e4a7e84c4a1604"
+      },
+      "input_format": "json",
+      "expected": {
+        "path": "testdata/runtime-migration/cases/domain-values/item-table-204.expected.json",
+        "sha256": "sha256:e95289a502a6a3b16811b2c1e9548ed9bb19439dfdcb79a43682153e202c4483"
+      },
+      "checkpoints": [
+        "0"
+      ],
+      "rust_consumer": "mornlea_domain"
+    },
+    {
+      "id": "domain.values/current/item-table-205",
+      "family": "domain.values",
+      "version": "current",
+      "operation": "admit",
+      "input": {
+        "path": "testdata/runtime-migration/cases/domain-values/item-table-205.input.json",
+        "sha256": "sha256:a673532672f2afc2620804736c93762ac5c8dc223bd4f8c4102859038128b339"
+      },
+      "input_format": "json",
+      "expected": {
+        "path": "testdata/runtime-migration/cases/domain-values/item-table-205.expected.json",
+        "sha256": "sha256:3c2ec611d97fd26407cd58a8f7ed4af4a8a602a10a455ec3e09cc93df30095bd"
       },
       "checkpoints": [
         "0"
@@ -21419,7 +21619,7 @@
       },
       "input": {
         "path": "testdata/runtime-migration/cases/protocol/BlockChanges/decode-unregistered-block.input.bin",
-        "sha256": "sha256:51c874c5af7a185a4e2d0b27fb616fa36f7188f192e4f6aca81dabc4feda8519"
+        "sha256": "sha256:7f19b3c5f8875e0a5cbf52b2c50ccb4099b5e57607fecd51c35b78a0ce873fb2"
       },
       "input_format": "binary",
       "expected": {
@@ -22187,7 +22387,7 @@
       },
       "input": {
         "path": "testdata/runtime-migration/cases/protocol/ChestState/decode-invalid-stack.input.bin",
-        "sha256": "sha256:9013a9b2fb5a28451c7c15f2f8442dc1439111e07bfebabf666fa47633e042c8"
+        "sha256": "sha256:66cf5e1e253cfa17186bc461463083dedf0ee4d7108a08b92197b9484d2ba32a"
       },
       "input_format": "binary",
       "expected": {

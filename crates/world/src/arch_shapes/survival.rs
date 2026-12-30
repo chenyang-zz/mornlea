@@ -4,8 +4,8 @@ use super::geometry::RawBox;
 
 pub(super) fn append_mesh_boxes(state: BlockState, out: &mut Vec<RawBox>) {
     match state.block() {
-        BlockId::Lantern => append_lantern(state, true, out),
-        BlockId::Campfire => out.push(RawBox::new([0, 0, 0], [16, 7, 16])),
+        BlockId::Lantern | BlockId::SoulLantern => append_lantern(state, true, out),
+        BlockId::Campfire | BlockId::SoulCampfire => out.push(RawBox::new([0, 0, 0], [16, 7, 16])),
         BlockId::Anvil | BlockId::ChippedAnvil | BlockId::DamagedAnvil => {
             append_anvil(state, out);
         }
@@ -19,8 +19,8 @@ pub(super) fn append_mesh_boxes(state: BlockState, out: &mut Vec<RawBox>) {
 
 pub(super) fn append_collision_boxes(state: BlockState, out: &mut Vec<RawBox>) {
     match state.block() {
-        BlockId::Lantern => append_lantern(state, false, out),
-        BlockId::Campfire => out.push(RawBox::new([0, 0, 0], [16, 7, 16])),
+        BlockId::Lantern | BlockId::SoulLantern => append_lantern(state, false, out),
+        BlockId::Campfire | BlockId::SoulCampfire => out.push(RawBox::new([0, 0, 0], [16, 7, 16])),
         BlockId::Anvil | BlockId::ChippedAnvil | BlockId::DamagedAnvil => {
             append_anvil(state, out);
         }

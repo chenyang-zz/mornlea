@@ -46,7 +46,9 @@ impl BlockId {
                     | Self::Ladder
                     | Self::CobblestoneWall
                     | Self::Lantern
+                    | Self::SoulLantern
                     | Self::Campfire
+                    | Self::SoulCampfire
                     | Self::OakSign
                     | Self::OakWallSign
                     | Self::PointedDripstone

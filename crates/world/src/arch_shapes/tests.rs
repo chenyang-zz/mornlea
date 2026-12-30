@@ -537,6 +537,30 @@ fn survival_sub_box_shapes_cover_mesh_collision_and_outline() {
     assert_eq!(block_mesh_sub_boxes(campfire).len(), 1);
     assert_eq!(block_mesh_sub_boxes(campfire)[0].max, [16, 7, 16]);
 
+    let soul_standing = BlockState::soul_lantern(false, false).id();
+    let soul_hanging = BlockState::soul_lantern(true, true).id();
+    assert_eq!(
+        block_mesh_sub_boxes(soul_standing),
+        block_mesh_sub_boxes(standing_lantern)
+    );
+    assert_eq!(
+        block_mesh_sub_boxes(soul_hanging),
+        block_mesh_sub_boxes(hanging_lantern)
+    );
+    assert_eq!(
+        arch_collision_boxes(soul_hanging),
+        arch_collision_boxes(hanging_lantern)
+    );
+    let soul_campfire = BlockState::soul_campfire(HorizontalFacing::North, true, false, false).id();
+    assert_eq!(
+        block_mesh_sub_boxes(soul_campfire),
+        block_mesh_sub_boxes(campfire)
+    );
+    assert_eq!(
+        arch_collision_boxes(soul_campfire),
+        arch_collision_boxes(campfire)
+    );
+
     let ench = domain::blocks::ENCHANTING_TABLE;
     assert_eq!(block_mesh_sub_boxes(ench).len(), 1);
     assert_eq!(block_mesh_sub_boxes(ench)[0].max, [16, 12, 16]);

@@ -93,7 +93,10 @@ pub const fn is_door(block: u16) -> bool {
 }
 
 pub const fn is_torch(block: u16) -> bool {
-    matches!(block_id(block), Some(BlockId::Torch))
+    matches!(
+        block_id(block),
+        Some(BlockId::Torch | BlockId::RedstoneTorch | BlockId::SoulTorch)
+    )
 }
 
 pub const fn is_bed(block: u16) -> bool {
@@ -135,7 +138,10 @@ pub const fn is_barrel(block: u16) -> bool {
 }
 
 pub const fn is_campfire(block: u16) -> bool {
-    matches!(block_id(block), Some(BlockId::Campfire))
+    matches!(
+        block_id(block),
+        Some(BlockId::Campfire | BlockId::SoulCampfire)
+    )
 }
 
 pub const fn is_composter(block: u16) -> bool {
@@ -143,7 +149,10 @@ pub const fn is_composter(block: u16) -> bool {
 }
 
 pub const fn is_lantern(block: u16) -> bool {
-    matches!(block_id(block), Some(BlockId::Lantern))
+    matches!(
+        block_id(block),
+        Some(BlockId::Lantern | BlockId::SoulLantern)
+    )
 }
 
 pub const fn is_anvil(block: u16) -> bool {

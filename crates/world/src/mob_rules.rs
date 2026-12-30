@@ -1,6 +1,9 @@
 //! Shared Horizon 5c0aadc mob optics, sky-darken, and spawn-placement rules.
 
-use domain::blocks::{BlockId, block_id, state_of};
+use std::sync::OnceLock;
+
+use domain::blocks::{BLOCK_ID_MAX, BlockId, block_id, state_of};
+use engine::native::contracts::light::{LightOpticalCell, LightOpticalTable};
 
 use crate::block_support::{SupportFace, SupportType, is_face_sturdy};
 use crate::{is_empty_collision_block, is_lava, is_water};
@@ -15,18 +18,32 @@ pub const fn block_emission(block: u16) -> u8 {
         | BlockId::Lava
         | BlockId::Fire
         | BlockId::Glowstone
-        | BlockId::Lantern => 15,
+        | BlockId::Lantern
+        | BlockId::SeaLantern
+        | BlockId::JackOLantern
+        | BlockId::Shroomlight => 15,
         BlockId::Torch => 14,
-        BlockId::SoulFire => 10,
         BlockId::Furnace => match state.lit() {
             Some(true) => 13,
             _ => 0,
         },
-        BlockId::Campfire => match state.lit() {
+        BlockId::SoulFire | BlockId::SoulTorch | BlockId::SoulLantern | BlockId::CryingObsidian => {
+            10
+        }
+        BlockId::Campfire | BlockId::RedstoneLamp => match state.lit() {
             Some(true) => 15,
             _ => 0,
         },
+        BlockId::SoulCampfire => match state.lit() {
+            Some(true) => 10,
+            _ => 0,
+        },
         BlockId::EnchantingTable => 7,
+        BlockId::RedstoneTorch => match state.lit() {
+            Some(true) => 7,
+            _ => 0,
+        },
+        BlockId::MagmaBlock => 3,
         _ => 0,
     }
 }
@@ -65,6 +82,8 @@ pub const fn is_block_opaque(block: u16) -> bool {
             | BlockId::ShortGrass
             | BlockId::Door
             | BlockId::Torch
+            | BlockId::RedstoneTorch
+            | BlockId::SoulTorch
             | BlockId::SnowLayer
             | BlockId::Fern
             | BlockId::SugarCane
@@ -80,6 +99,33 @@ pub const fn blocks_direct_sky(block: u16) -> bool {
             Some(id) => id.is_leaves() || matches!(id, BlockId::Lava),
             None => false,
         }
+}
+
+/// Returns the cached dense optical table over `0..BLOCK_ID_MAX` built from
+/// [`block_emission`], [`is_block_opaque`], [`block_light_attenuation`], and
+/// [`blocks_direct_sky`].
+pub fn light_optical_table() -> &'static LightOpticalTable {
+    static TABLE: OnceLock<LightOpticalTable> = OnceLock::new();
+    TABLE.get_or_init(|| {
+        let cells = (0..BLOCK_ID_MAX)
+            .map(|id| {
+                LightOpticalCell::new(
+                    block_emission(id),
+                    is_block_opaque(id),
+                    block_light_attenuation(id),
+                    blocks_direct_sky(id),
+                )
+                .expect("registered block optical properties must be valid")
+            })
+            .collect();
+        LightOpticalTable::try_new(cells).expect("registered block optical table must be non-empty")
+    })
+}
+
+/// Reports whether replacing `old` with `new` changes any light propagation or
+/// emission property.
+pub fn light_properties_differ(old: u16, new: u16) -> bool {
+    light_optical_table().differs(old, new)
 }
 
 /// Horizon Overworld (`ambient_light = 0.0`) brightness curve for a light level in `0..=15`.

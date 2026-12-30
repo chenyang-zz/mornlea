@@ -1,3 +1,4 @@
+pub(crate) mod field;
 mod scene;
 pub(crate) use scene::{SceneLightCell, SceneLightTable, build_scene_light};
 

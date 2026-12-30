@@ -173,7 +173,9 @@ pub const fn is_face_sturdy(block: u16, face: SupportFace, kind: SupportType) ->
         | BlockId::IronBars
         | BlockId::WhiteCarpet
         | BlockId::Lantern
+        | BlockId::SoulLantern
         | BlockId::Campfire
+        | BlockId::SoulCampfire
         | BlockId::Anvil
         | BlockId::ChippedAnvil
         | BlockId::DamagedAnvil

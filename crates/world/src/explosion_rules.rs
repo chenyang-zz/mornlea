@@ -25,6 +25,7 @@ const fn block_id_blast_resistance(block: BlockId) -> f32 {
         BlockId::Bedrock => 3_600_000.0,
         BlockId::Barrier => 3_600_000.8,
         BlockId::Obsidian
+        | BlockId::CryingObsidian
         | BlockId::EnchantingTable
         | BlockId::Anvil
         | BlockId::ChippedAnvil
@@ -52,7 +53,7 @@ const fn block_id_blast_resistance(block: BlockId) -> f32 {
         | BlockId::CobblestoneWall
         | BlockId::IronBars => 6.0,
         BlockId::Basalt => 4.2,
-        BlockId::Furnace | BlockId::Lantern => 3.5,
+        BlockId::Furnace | BlockId::Lantern | BlockId::SoulLantern => 3.5,
         BlockId::CoalOre
         | BlockId::IronOre
         | BlockId::CopperOre
@@ -86,10 +87,16 @@ const fn block_id_blast_resistance(block: BlockId) -> f32 {
         | BlockId::SpruceLog
         | BlockId::JungleLog
         | BlockId::AcaciaLog
-        | BlockId::Campfire => 2.0,
+        | BlockId::Campfire
+        | BlockId::SoulCampfire => 2.0,
         BlockId::WhiteConcrete => 1.8,
         BlockId::Bookshelf => 1.5,
-        BlockId::Pumpkin | BlockId::Melon | BlockId::OakSign | BlockId::OakWallSign => 1.0,
+        BlockId::Pumpkin
+        | BlockId::JackOLantern
+        | BlockId::Melon
+        | BlockId::Shroomlight
+        | BlockId::OakSign
+        | BlockId::OakWallSign => 1.0,
         BlockId::Sandstone
         | BlockId::WhiteWool
         | BlockId::OrangeWool
@@ -116,9 +123,15 @@ const fn block_id_blast_resistance(block: BlockId) -> f32 {
         | BlockId::Sand
         | BlockId::RedSand
         | BlockId::SoulSoil
-        | BlockId::WhiteConcretePowder => 0.5,
+        | BlockId::WhiteConcretePowder
+        | BlockId::MagmaBlock => 0.5,
         BlockId::Netherrack | BlockId::Cactus | BlockId::Ladder => 0.4,
-        BlockId::Glass | BlockId::GlassPane | BlockId::Glowstone | BlockId::LightBlock => 0.3,
+        BlockId::Glass
+        | BlockId::GlassPane
+        | BlockId::Glowstone
+        | BlockId::LightBlock
+        | BlockId::SeaLantern
+        | BlockId::RedstoneLamp => 0.3,
         BlockId::Leaves
         | BlockId::BirchLeaves
         | BlockId::SpruceLeaves
@@ -149,6 +162,8 @@ const fn block_id_blast_resistance(block: BlockId) -> f32 {
         | BlockId::Potato
         | BlockId::Carrot
         | BlockId::Torch
+        | BlockId::RedstoneTorch
+        | BlockId::SoulTorch
         | BlockId::ShortGrass
         | BlockId::Fern
         | BlockId::TallGrass

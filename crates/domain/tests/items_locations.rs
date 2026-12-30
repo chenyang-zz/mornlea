@@ -4,7 +4,7 @@ use domain::{
     is_smelting_product, is_wool, item_stack_limit, smelting_output,
 };
 
-const ITEM_ID_MAX: u16 = 195;
+const ITEM_ID_MAX: u16 = 205;
 
 fn go_item_stack_limit(item: u16) -> Option<u8> {
     match item {
@@ -19,7 +19,7 @@ fn go_item_stack_limit(item: u16) -> Option<u8> {
         | 72..=126
         | 128..=183
         | 185..=190
-        | 192..=194 => Some(64),
+        | 192..=204 => Some(64),
         10..=13 | 30..=33 | 47..=52 | 55 | 56 | 58..=62 | 65..=71 | 127 | 191 => Some(1),
         184 => Some(16),
         _ => None,
@@ -93,7 +93,7 @@ fn items_locations_item_tables_match_the_go_source_for_every_id() {
     assert_eq!(ITEM_ID_MAX, domain::items::ITEM_ID_MAX);
     assert_eq!(item_stack_limit(ITEM_ID_MAX), None);
     assert_eq!(item_stack_limit(ITEM_ID_MAX + 1), None);
-    assert_eq!(registered_items().count(), 194);
+    assert_eq!(registered_items().count(), 204);
     assert!(registered_items().all(|item| item_stack_limit(item).is_some()));
 }
 
@@ -154,7 +154,20 @@ fn items_locations_wood_species_fuels_and_item_predicates() {
     assert_eq!(item_stack_limit(domain::items::ITEM_NETHERRACK), Some(64));
     assert_eq!(durability_max(domain::items::ITEM_NETHERRACK), None);
     assert!(!domain::is_repairable(domain::items::ITEM_NETHERRACK));
-    for item in [domain::items::ITEM_TNT, domain::items::ITEM_GUNPOWDER] {
+    for item in [
+        domain::items::ITEM_TNT,
+        domain::items::ITEM_GUNPOWDER,
+        domain::items::ITEM_REDSTONE_TORCH,
+        domain::items::ITEM_SEA_LANTERN,
+        domain::items::ITEM_JACK_O_LANTERN,
+        domain::items::ITEM_SOUL_TORCH,
+        domain::items::ITEM_SOUL_LANTERN,
+        domain::items::ITEM_SOUL_CAMPFIRE,
+        domain::items::ITEM_REDSTONE_LAMP,
+        domain::items::ITEM_SHROOMLIGHT,
+        domain::items::ITEM_MAGMA_BLOCK,
+        domain::items::ITEM_CRYING_OBSIDIAN,
+    ] {
         assert!(!is_furnace_fuel(item));
         assert_eq!(smelting_output(item), None);
         assert!(!is_smelting_product(item));
