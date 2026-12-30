@@ -2107,6 +2107,12 @@ fn family(packet: &ServerPacket) -> &'static str {
         ServerPacket::ProjectileSpawn(_) => "projectile-spawn",
         ServerPacket::ProjectileState(_) => "projectile-state",
         ServerPacket::ProjectileDespawn(_) => "projectile-despawn",
+        ServerPacket::FallingBlockSpawn(_) => "falling-block-spawn",
+        ServerPacket::FallingBlockState(_) => "falling-block-state",
+        ServerPacket::FallingBlockDespawn(_) => "falling-block-despawn",
+        ServerPacket::PrimedTntSpawn(_) => "primed-tnt-spawn",
+        ServerPacket::PrimedTntState(_) => "primed-tnt-state",
+        ServerPacket::PrimedTntDespawn(_) => "primed-tnt-despawn",
     }
 }
 

@@ -257,50 +257,103 @@ fn placement_preflight_aligns_door_bed_and_torch_sturdiness() {
         }
     }
 
-    let mut state = authority();
-    let session = state.admit(login(2, "Bea"), TransportKind::Memory).unwrap();
-    let actor = ActorKey::Player(session);
-    let mut ctx = TickContext::harness_full(&mut state);
-    ctx.stage(RuleEffect::Environment(env(1, 1, Weather::Clear, 6000, 0)))
-        .unwrap();
-    ctx.stage(RuleEffect::Actor(player_actor(
-        session,
-        [0.5, 64.0, 0.5],
-        look.yaw(),
-        look.pitch(),
-    )))
-    .unwrap();
-    let mut inv = InventoryRecord::empty();
-    inv.slots[0] = ItemStack {
-        item: ITEM_BED,
-        count: 1,
-        durability: 0,
-    };
-    ctx.preload_inventory(actor, inv);
-    for (pos, block) in [
-        (BlockPos::new(0, 65, 0), AIR),
-        (BlockPos::new(0, 65, 1), AIR),
-        (BlockPos::new(0, 65, 2), STONE),
+    for (supports_below, expected) in [
+        (
+            (None, None),
+            Err(RuleReject::Wire(RejectReason::ChunkNotReady)),
+        ),
+        (
+            (Some(STONE), None),
+            Err(RuleReject::Wire(RejectReason::ChunkNotReady)),
+        ),
+        (
+            (Some(AIR), Some(STONE)),
+            Err(RuleReject::Wire(RejectReason::InvalidBlock)),
+        ),
+        (
+            (Some(STONE), Some(AIR)),
+            Err(RuleReject::Wire(RejectReason::InvalidBlock)),
+        ),
+        (
+            (Some(LEAVES), Some(STONE)),
+            Err(RuleReject::Wire(RejectReason::InvalidBlock)),
+        ),
+        (
+            (Some(STONE), Some(LEAVES)),
+            Err(RuleReject::Wire(RejectReason::InvalidBlock)),
+        ),
+        ((Some(STONE), Some(STONE)), Ok(())),
     ] {
-        ctx.preload_block(obs(Dimension::OVERWORLD, pos, block));
+        let mut state = authority();
+        let session = state.admit(login(2, "Bea"), TransportKind::Memory).unwrap();
+        let actor = ActorKey::Player(session);
+        let mut ctx = TickContext::harness_full(&mut state);
+        ctx.stage(RuleEffect::Environment(env(1, 1, Weather::Clear, 6000, 0)))
+            .unwrap();
+        ctx.stage(RuleEffect::Actor(player_actor(
+            session,
+            [0.5, 64.0, 0.5],
+            look.yaw(),
+            look.pitch(),
+        )))
+        .unwrap();
+        let mut inv = InventoryRecord::empty();
+        inv.slots[0] = ItemStack {
+            item: ITEM_BED,
+            count: 1,
+            durability: 0,
+        };
+        ctx.preload_inventory(actor, inv);
+        for (pos, block) in [
+            (BlockPos::new(0, 65, 0), AIR),
+            (BlockPos::new(0, 65, 1), AIR),
+            (BlockPos::new(0, 65, 2), STONE),
+        ] {
+            ctx.preload_block(obs(Dimension::OVERWORLD, pos, block));
+        }
+        if let Some(foot_support) = supports_below.0 {
+            ctx.preload_block(obs(
+                Dimension::OVERWORLD,
+                BlockPos::new(0, 64, 1),
+                foot_support,
+            ));
+        }
+        if let Some(head_support) = supports_below.1 {
+            ctx.preload_block(obs(
+                Dimension::OVERWORLD,
+                BlockPos::new(0, 64, 0),
+                head_support,
+            ));
+        }
+        let result = resolve_place(
+            actor,
+            &PlacementIntent::try_new(look, 0).unwrap(),
+            &ctx.read(),
+        );
+        match expected {
+            Ok(()) => {
+                let placed = result.expect("bed on sturdy foot and head support must succeed");
+                ctx.transaction().try_place(placed).unwrap();
+                assert_eq!(
+                    ctx.read()
+                        .block(Dimension::OVERWORLD, BlockPos::new(0, 65, 1)),
+                    Some(78)
+                );
+                assert_eq!(
+                    ctx.read()
+                        .block(Dimension::OVERWORLD, BlockPos::new(0, 65, 0)),
+                    Some(82)
+                );
+            }
+            Err(expected_reject) => {
+                assert_eq!(
+                    result,
+                    Err(expected_reject),
+                    "bed support {supports_below:?} mismatch"
+                );
+            }
+        }
     }
-    let placed = resolve_place(
-        actor,
-        &PlacementIntent::try_new(look, 0).unwrap(),
-        &ctx.read(),
-    )
-    .expect("floating bed must succeed");
-    ctx.transaction().try_place(placed).unwrap();
-    assert_eq!(
-        ctx.read()
-            .block(Dimension::OVERWORLD, BlockPos::new(0, 65, 1)),
-        Some(78)
-    );
-    assert_eq!(
-        ctx.read()
-            .block(Dimension::OVERWORLD, BlockPos::new(0, 65, 0)),
-        Some(82)
-    );
 }
 
 #[test]

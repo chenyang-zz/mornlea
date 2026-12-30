@@ -1948,7 +1948,7 @@ fn geometry_spawn_candidate_offsets_refuse() {
 }
 
 #[test]
-fn geometry_spawn_light_window_refuses() {
+fn geometry_spawn_min_edge_chunk_succeeds_without_overflow() {
     let min_cx = i32::MIN >> 4;
     let tick = (18_000u64..20_000)
         .find(|&t| {
@@ -1966,7 +1966,11 @@ fn geometry_spawn_light_window_refuses() {
         &[player_actor(session, 1, [i32::MIN as f32, 1.0, 40.5])],
     );
     preload_spawn_strip(&mut ctx, min_cx, 10);
-    assert_geometry_refusal(&mut ctx, motion_call());
+    provider::run(&mut ctx, motion_call())
+        .expect("min-edge light query must succeed without overflow");
+    let edge = domain::BlockPos::new(i32::MIN, 1, 0);
+    assert!(ctx.read().sky_light(Dimension::OVERWORLD, edge) <= 15);
+    assert!(ctx.read().block_light(Dimension::OVERWORLD, edge) <= 15);
 }
 
 #[test]

@@ -2057,50 +2057,101 @@ fn safe_actual_killing_landing_precedes_death() {
 
 #[test]
 fn safe_actual_top_floor_accepts_out_of_height_head() {
+    let current = key(Dimension::OVERWORLD, 0, 0);
+
+    let mut blocked_save = height_player_save([8.5, 318., 8.5]);
+    blocked_save.safe = None;
+    let (mut blocked_fixture, mut blocked_state) = Fixture::new(
+        Some(blocked_save),
+        Dimension::OVERWORLD,
+        ChunkPos::new(0, 0),
+        vec![(current, height_floor(318))],
+    );
+    let (_, _, _, blocked_session, _) = handshake(&mut blocked_fixture, &mut blocked_state);
+    let blocked_pub = blocked_fixture.acquire(&mut blocked_state, current);
+    assert!(!local(&blocked_pub).ready() && !local(&blocked_pub).reset());
+    pending(
+        &blocked_state,
+        blocked_session,
+        Dimension::OVERWORLD,
+        [0.5, 321., 0.5],
+    );
+    assert_eq!(safe_actual_value(&blocked_state, blocked_session), None);
+    blocked_fixture.close();
+
     let mut save = height_player_save([8.5, 318., 8.5]);
     save.safe = None;
-    let current = key(Dimension::OVERWORLD, 0, 0);
+    let mut chunk = height_floor(317);
+    for x in 9..=12 {
+        for z in 7..=9 {
+            death_chunk_cell(&mut chunk, BlockPos::new(x, 318, z), 1);
+        }
+    }
     let (mut fixture, mut state) = Fixture::new(
         Some(save),
         Dimension::OVERWORLD,
         ChunkPos::new(0, 0),
-        vec![(current, height_floor(318))],
+        vec![(current, chunk)],
     );
     let (mut login, mut transport, connection, session, clock) =
         handshake(&mut fixture, &mut state);
     let acquired = fixture.acquire(&mut state, current);
     let (actor, runtime, _) = recovery_observed(&state, session);
     assert_eq!(actor.lifecycle, ActorLifecycle::Active);
-    assert_eq!(actor.motion.position().get(), [0.5, 319., 0.5]);
+    assert_eq!(actor.motion.position().get(), [8.5, 318., 8.5]);
     assert!(actor.motion.on_ground());
     assert!(local(&acquired).ready() && local(&acquired).reset());
     assert!(!runtime.reset);
     assert_eq!(safe_actual_value(&state, session), None);
-    let input = protocol::ClientPacket::PlayerInput(
-        protocol::PlayerInput::new(3, 0, 0, false, 0., 0., false, false, false, false).unwrap(),
+
+    let jump = protocol::ClientPacket::PlayerInput(
+        protocol::PlayerInput::new(3, 1, 0, true, 0., 0., false, false, false, false).unwrap(),
     );
     assert!(!matches!(
         transport.send(
             connection,
-            MemoryTransport::encode_frame(&input).unwrap(),
+            MemoryTransport::encode_frame(&jump).unwrap(),
             &mut login.bind(&mut state, &mut fixture.store),
             &clock
         ),
         ConnectionProgress::Closed { .. }
     ));
-    let publication = state.advance_tick(TickBudget::full()).unwrap();
-    let (actor, runtime, _) = recovery_observed(&state, session);
-    assert_eq!(actor.lifecycle, ActorLifecycle::Active);
-    assert_eq!(actor.dimension, Dimension::OVERWORLD);
-    assert_eq!(actor.motion.position().get(), [0.5, 319., 0.5]);
-    assert!(actor.motion.on_ground());
-    assert!(actor.motion.position().get()[1] + 1.8 > 320.);
-    assert!(local(&publication).ready() && !local(&publication).reset());
-    assert!(!runtime.reset);
-    assert_eq!(local(&publication).last_input_sequence(), 3);
-    death_no_hit(&publication);
+    let _ = state.advance_tick(TickBudget::full()).unwrap();
+
+    let walk = protocol::ClientPacket::PlayerInput(
+        protocol::PlayerInput::new(4, 1, 0, false, 0., 0., false, false, false, false).unwrap(),
+    );
+    assert!(!matches!(
+        transport.send(
+            connection,
+            MemoryTransport::encode_frame(&walk).unwrap(),
+            &mut login.bind(&mut state, &mut fixture.store),
+            &clock
+        ),
+        ConnectionProgress::Closed { .. }
+    ));
+
+    let mut landed = None;
+    for _ in 0..24 {
+        let publication = state.advance_tick(TickBudget::full()).unwrap();
+        let (actor, runtime, _) = recovery_observed(&state, session);
+        assert_eq!(actor.lifecycle, ActorLifecycle::Active);
+        assert_eq!(actor.dimension, Dimension::OVERWORLD);
+        assert!(local(&publication).ready() && !local(&publication).reset());
+        assert!(!runtime.reset);
+        assert_eq!(local(&publication).last_input_sequence(), 4);
+        death_no_hit(&publication);
+        let pos = actor.motion.position().get();
+        if actor.motion.on_ground() && pos[1] == 319.0 {
+            landed = Some(pos);
+            break;
+        }
+    }
+    let pos = landed.expect("active player must land on adjacent y=318 ledge");
+    assert!(pos[0] > 9.0);
+    assert!(pos[1] + 1.8 > 320.);
     assert!(death_ground(&state).is_empty());
-    safe_actual_expect(&state, session, [0.5, 319., 0.5]);
+    safe_actual_expect(&state, session, pos);
     fixture.close();
 }
 

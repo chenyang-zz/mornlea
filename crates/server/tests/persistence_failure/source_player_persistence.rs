@@ -130,7 +130,11 @@ fn missing_confirmation_saves_source_fallback_without_pending_pose_capture() {
     let SaveValue::Player(p) = &selected[0].value else {
         unreachable!()
     };
-    assert_eq!(p.current.position, [0.5, 321.0, 0.5]);
+    assert_eq!(
+        s.settled_read().unwrap().spawn_anchor(),
+        Some((domain::Dimension::OVERWORLD, domain::ChunkPos::new(-2, 0)))
+    );
+    assert_eq!(p.current.position, [-31.5, 321.0, 0.5]);
     assert_eq!(p.health, 0.0);
     assert_eq!((p.hunger, p.saturation, p.exhaustion), (20, 5.0, 0.0));
     assert_eq!(p.inventory, Inventory::default());
