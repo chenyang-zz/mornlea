@@ -200,6 +200,139 @@ fn held_observation_bytes_covers_actual_retained_heap_for_dynamic_packets() {
     let item_cooldown =
         ServerPacket::ItemCooldown(protocol::ItemCooldown::new(named_group, 40).unwrap());
 
+    let rid = |raw: &str| domain::items::ResourceId::try_new(raw).unwrap();
+    let inv_packet = |stack: domain::ItemStack| {
+        let mut slots = [domain::ItemStack::EMPTY; domain::items::HOTBAR_SLOTS];
+        slots[0] = stack;
+        ServerPacket::InventoryState(
+            protocol::InventoryState::new(
+                0,
+                slots,
+                std::array::from_fn(|_| domain::ItemStack::EMPTY),
+                std::array::from_fn(|_| domain::ItemStack::EMPTY),
+                domain::ItemStack::EMPTY,
+            )
+            .unwrap(),
+        )
+    };
+    let single_enchant = domain::ItemStack::try_new_with_components(
+        domain::items::ITEM_STONE,
+        1,
+        0,
+        Some(std::sync::Arc::new(
+            domain::ItemComponents::default().with_enchantment(rid("mornlea:sharpness"), 5),
+        )),
+    )
+    .unwrap();
+    let inventory_single_enchantment = inv_packet(single_enchant);
+
+    let build_rich = || {
+        let mut spare_name = String::with_capacity(64);
+        spare_name.push_str("SpareCap");
+        let mut spare_text = String::with_capacity(96);
+        spare_text.push_str("note");
+        let mut rich = domain::ItemComponents::default()
+            .with_custom_name(domain::items::ItemCustomName::try_new(spare_name).unwrap())
+            .with_stored_enchantment(rid("mornlea:unbreaking"), 3)
+            .with_trim(domain::items::ArmorTrim::new(
+                rid("mornlea:gold"),
+                rid("mornlea:coast"),
+            ))
+            .with_use_cooldown(
+                domain::items::UseCooldown::try_new(40, Some(rid("mornlea:rich_cd"))).unwrap(),
+            )
+            .with_potion_contents(domain::items::PotionContents {
+                potion: Some(rid("mornlea:swiftness")),
+                custom_color: Some(domain::items::RgbColor::from_rgb(10, 20, 30)),
+                custom_effects: vec![
+                    domain::items::StatusEffectInstance::try_new(
+                        rid("mornlea:speed"),
+                        1,
+                        200,
+                        false,
+                        true,
+                        true,
+                    )
+                    .unwrap(),
+                    domain::items::StatusEffectInstance::try_new(
+                        rid("mornlea:haste"),
+                        0,
+                        120,
+                        true,
+                        false,
+                        true,
+                    )
+                    .unwrap(),
+                    domain::items::StatusEffectInstance::try_new(
+                        rid("mornlea:regen"),
+                        2,
+                        80,
+                        false,
+                        true,
+                        false,
+                    )
+                    .unwrap(),
+                ],
+                custom_name: Some(domain::items::ItemCustomName::try_new("Brew").unwrap()),
+            });
+        for i in 0..16u8 {
+            rich = rich.with_enchantment(rid(&format!("mornlea:e{i:02}")), i + 1);
+        }
+        let nested = domain::ItemStack::try_new_with_components(
+            domain::items::ITEM_STONE,
+            1,
+            0,
+            Some(std::sync::Arc::new(
+                domain::ItemComponents::default().with_enchantment(rid("mornlea:inner"), 2),
+            )),
+        )
+        .unwrap();
+        rich = rich.with_container_slot(0, nested);
+        rich = rich.with_custom(
+            rid("mornlea:text"),
+            domain::ComponentValue::Text(spare_text),
+        );
+        rich = rich.with_custom(rid("mornlea:flag"), domain::ComponentValue::Bool(true));
+        rich = rich.with_custom(rid("mornlea:num"), domain::ComponentValue::Int(42));
+        for i in 0..9u8 {
+            rich = rich.with_custom(
+                rid(&format!("mornlea:b{i:02}")),
+                domain::ComponentValue::Bytes(vec![i; 32].into_boxed_slice()),
+            );
+        }
+        std::sync::Arc::new(rich)
+    };
+    let inventory_rich_components = inv_packet(
+        domain::ItemStack::try_new_with_components(
+            domain::items::ITEM_STONE,
+            1,
+            0,
+            Some(build_rich()),
+        )
+        .unwrap(),
+    );
+    let item_drop_upserts_components = ServerPacket::ItemDropUpserts(
+        protocol::ItemDropUpserts::new(
+            10,
+            vec![protocol::ItemDrop {
+                id: protocol::DropId::try_new(0, domain::ChunkPos::new(0, 0), 1, 1).unwrap(),
+                block_index: 5,
+                item: domain::items::ITEM_STONE,
+                count: 1,
+                durability: 0,
+                components: Some(build_rich()),
+            }],
+        )
+        .unwrap(),
+    );
+    let item_cooldown_clear = ServerPacket::ItemCooldown(
+        protocol::ItemCooldown::new(
+            domain::CooldownGroup::Named(rid("mornlea:cleared_group_name")),
+            0,
+        )
+        .unwrap(),
+    );
+
     let consumption = PublicationConsumption::try_new(1, 0, 0, 0).unwrap();
     for (index, (label, packet)) in [
         ("chunk_snapshot", chunk_snapshot),
@@ -211,6 +344,10 @@ fn held_observation_bytes_covers_actual_retained_heap_for_dynamic_packets() {
         ("primed_tnt_despawn", primed_tnt_despawn),
         ("inventory_components", inventory_components),
         ("item_cooldown", item_cooldown),
+        ("inventory_single_enchantment", inventory_single_enchantment),
+        ("inventory_rich_components", inventory_rich_components),
+        ("item_drop_upserts_components", item_drop_upserts_components),
+        ("item_cooldown_clear", item_cooldown_clear),
     ]
     .into_iter()
     .enumerate()
@@ -223,7 +360,14 @@ fn held_observation_bytes_covers_actual_retained_heap_for_dynamic_packets() {
         });
         let after = mirror.held_observation_bytes().unwrap();
         let charged = before - after;
-        if label == "inventory_components" {
+        if matches!(
+            label,
+            "inventory_components"
+                | "inventory_single_enchantment"
+                | "inventory_rich_components"
+                | "item_drop_upserts_components"
+                | "item_cooldown_clear"
+        ) {
             assert!(
                 freed > 0,
                 "{label}: expected non-zero heap deallocation on consume"

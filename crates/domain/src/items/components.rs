@@ -134,6 +134,10 @@ impl ItemCustomName {
     pub fn as_str(&self) -> &str {
         &self.0
     }
+
+    pub(super) fn capacity(&self) -> usize {
+        self.0.capacity()
+    }
 }
 
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
@@ -174,10 +178,6 @@ impl StatusEffectInstance {
         }
         Ok(())
     }
-
-    pub(crate) fn heap_bytes_estimate(&self) -> usize {
-        self.effect.as_str().len()
-    }
 }
 
 #[derive(Clone, Debug, Default, Eq, Hash, PartialEq)]
@@ -205,18 +205,6 @@ impl PotionContents {
         }
         Ok(())
     }
-
-    pub(crate) fn heap_bytes_estimate(&self) -> usize {
-        self.potion.as_ref().map_or(0, |id| id.as_str().len())
-            + self.custom_name.as_ref().map_or(0, |n| n.as_str().len())
-            + self
-                .custom_effects
-                .iter()
-                .map(|effect| {
-                    std::mem::size_of::<StatusEffectInstance>() + effect.heap_bytes_estimate()
-                })
-                .sum::<usize>()
-    }
 }
 
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
@@ -228,10 +216,6 @@ pub struct ArmorTrim {
 impl ArmorTrim {
     pub fn new(material: ResourceId, pattern: ResourceId) -> Self {
         Self { material, pattern }
-    }
-
-    pub(crate) fn heap_bytes_estimate(&self) -> usize {
-        self.material.as_str().len() + self.pattern.as_str().len()
     }
 }
 
@@ -270,10 +254,6 @@ impl UseCooldown {
     pub fn group(&self) -> Option<&ResourceId> {
         self.group.as_ref()
     }
-
-    pub(crate) fn heap_bytes_estimate(&self) -> usize {
-        self.group.as_ref().map_or(0, |id| id.as_str().len())
-    }
 }
 
 #[derive(Clone, Debug, Eq, Hash, PartialEq)]
@@ -300,14 +280,6 @@ impl ComponentValue {
                 }
                 Ok(())
             }
-        }
-    }
-
-    pub(crate) fn heap_bytes_estimate(&self) -> usize {
-        match self {
-            Self::Bool(_) | Self::Int(_) => 0,
-            Self::Text(text) => text.len(),
-            Self::Bytes(bytes) => bytes.len(),
         }
     }
 }
@@ -431,36 +403,5 @@ impl ItemComponents {
     pub fn with_custom(mut self, key: ResourceId, value: ComponentValue) -> Self {
         self.custom.insert(key, value);
         self
-    }
-
-    pub fn heap_bytes_estimate(&self) -> usize {
-        let mut total = std::mem::size_of::<Self>();
-        for (id, _) in &self.enchantments {
-            total += id.as_str().len() + std::mem::size_of::<(ResourceId, u8)>();
-        }
-        for (id, _) in &self.stored_enchantments {
-            total += id.as_str().len() + std::mem::size_of::<(ResourceId, u8)>();
-        }
-        if let Some(name) = &self.custom_name {
-            total += name.as_str().len();
-        }
-        if let Some(potion) = &self.potion_contents {
-            total += potion.heap_bytes_estimate();
-        }
-        for stack in self.container.values() {
-            total += std::mem::size_of::<(u8, ItemStack)>() + stack.heap_bytes_estimate();
-        }
-        if let Some(trim) = &self.trim {
-            total += trim.heap_bytes_estimate();
-        }
-        if let Some(cooldown) = &self.use_cooldown {
-            total += cooldown.heap_bytes_estimate();
-        }
-        for (key, value) in &self.custom {
-            total += key.as_str().len()
-                + std::mem::size_of::<(ResourceId, ComponentValue)>()
-                + value.heap_bytes_estimate();
-        }
-        total
     }
 }

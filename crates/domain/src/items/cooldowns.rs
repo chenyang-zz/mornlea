@@ -44,7 +44,7 @@ impl CooldownGroup {
     pub fn heap_bytes_estimate(&self) -> usize {
         match self {
             Self::Item(_) => 0,
-            Self::Named(id) => id.as_str().len(),
+            Self::Named(id) => id.heap_bytes_estimate(),
         }
     }
 }

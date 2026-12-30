@@ -1,6 +1,7 @@
 mod catalog;
 mod components;
 mod cooldowns;
+mod memory;
 mod stack;
 
 pub use catalog::{

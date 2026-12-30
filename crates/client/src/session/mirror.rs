@@ -388,7 +388,5 @@ fn observation_dynamic_bytes(observation: &AcceptedObservation) -> Result<usize,
 }
 
 fn arc_components_bytes(components: Option<&domain::ItemComponents>) -> usize {
-    components.map_or(0, |data| {
-        2 * std::mem::size_of::<usize>() + data.heap_bytes_estimate()
-    })
+    components.map_or(0, domain::ItemComponents::heap_bytes_estimate)
 }
