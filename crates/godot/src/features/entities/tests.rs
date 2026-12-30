@@ -14,17 +14,17 @@ use ::client::presentation::{BoundedText, MovementIntent, Pose, TextKind};
 use domain::items::{
     ITEM_ANVIL, ITEM_APPLE, ITEM_ARROW, ITEM_BIRCH_LOG, ITEM_CACTUS, ITEM_CHIPPED_ANVIL,
     ITEM_DAMAGED_ANVIL, ITEM_DRAGON_EGG, ITEM_FEATHER, ITEM_FLINT, ITEM_FLINT_AND_STEEL,
-    ITEM_IRON_INGOT, ITEM_MELON, ITEM_MELON_SLICE, ITEM_NETHERRACK, ITEM_POINTED_DRIPSTONE,
-    ITEM_PUMPKIN, ITEM_RED_SAND, ITEM_SPRUCE_LOG, ITEM_STONE, ITEM_WHITE_CONCRETE,
-    ITEM_WHITE_CONCRETE_POWDER, ItemStack,
+    ITEM_GUNPOWDER, ITEM_IRON_INGOT, ITEM_MELON, ITEM_MELON_SLICE, ITEM_NETHERRACK,
+    ITEM_POINTED_DRIPSTONE, ITEM_PUMPKIN, ITEM_RED_SAND, ITEM_SPRUCE_LOG, ITEM_STONE, ITEM_TNT,
+    ITEM_WHITE_CONCRETE, ITEM_WHITE_CONCRETE_POWDER, ItemStack,
 };
 use domain::{
     ChunkPos, CompanionId, Dimension, DropId, FallingBlockId, HostileId, MiningState, PassiveId,
-    PlayerId, ProjectileId,
+    PlayerId, PrimedTntId, ProjectileId,
 };
 use protocol::{
-    HOSTILE_KIND_BONE_THROWER, HOSTILE_KIND_NIGHTWALKER, PASSIVE_KIND_CHICKEN, PASSIVE_KIND_COW,
-    PROJECTILE_KIND_ARROW, PROJECTILE_KIND_SHARD,
+    HOSTILE_KIND_BONE_THROWER, HOSTILE_KIND_CREEPER, HOSTILE_KIND_NIGHTWALKER,
+    PASSIVE_KIND_CHICKEN, PASSIVE_KIND_COW, PROJECTILE_KIND_ARROW, PROJECTILE_KIND_SHARD,
 };
 
 use super::EntityPresentationState;
@@ -38,6 +38,9 @@ use super::interpolate::{HIT_FLASH_DURATION, SlotPool, SmoothPose};
 use super::mobs::{HostileArchetype, MobPoolState, PassiveArchetype};
 use super::name_tags::{
     NAME_TAG_HEIGHT_OFFSET, NAME_TAG_MAX_DISTANCE, NameTagKey, is_name_tag_visible,
+};
+use super::primed_tnt::{
+    MAX_PRIMED_TNT, PrimedTntPoolState, primed_tnt_flash_active, primed_tnt_swell_scale,
 };
 use super::projectiles::{
     MAX_PROJECTILES, ProjectileArchetype, ProjectilePoolState, direction_to_quaternion,
@@ -541,6 +544,8 @@ fn drop_bob_and_spin_advance_deterministically_with_age_and_phase() {
         [0.64, 0.66, 0.72]
     );
     assert_eq!(item_fallback_color(ITEM_NETHERRACK), [0.46, 0.21, 0.21]);
+    assert_eq!(item_fallback_color(ITEM_TNT), [0.84, 0.22, 0.18]);
+    assert_eq!(item_fallback_color(ITEM_GUNPOWDER), [0.44, 0.44, 0.46]);
 
     let initial_yaw = drops.get(id_a).unwrap().1.spin_yaw();
     for _ in 0..10 {
@@ -1154,5 +1159,131 @@ fn falling_block_pool_converts_per_tick_wire_velocity_to_units_per_second() {
         (fallback.pose.velocity[1] + 16.0).abs() < 1e-4,
         "overflowing wire velocity must fall back to position delta * 20 Hz, got {:?}",
         fallback.pose.velocity
+    );
+}
+
+fn primed_tnt_record(
+    id: u64,
+    op: FamilyOperation,
+    pos: Option<[f64; 3]>,
+    vel: Option<[f64; 3]>,
+    fuse: Option<u16>,
+) -> ActorRecord {
+    ActorRecord::try_new(
+        header(op),
+        ActorKind::PrimedTnt,
+        ActorId::PrimedTnt(PrimedTntId::try_new(id).unwrap()),
+        ActorDimension::Known(Dimension::new(0).unwrap()),
+        pos,
+        None,
+        None,
+        vel,
+        fuse.map(|fuse| ActorDetail::PrimedTnt { fuse }),
+    )
+    .unwrap()
+}
+
+#[test]
+fn creeper_archetype_maps_wire_code_and_height() {
+    assert_eq!(
+        HostileArchetype::from_wire(HOSTILE_KIND_CREEPER),
+        HostileArchetype::Creeper
+    );
+    assert!((HostileArchetype::Creeper.height() - 1.7).abs() < 1e-6);
+
+    let mut mobs = MobPoolState::default();
+    let creeper_id = HostileId::try_new(55).unwrap();
+    mobs.apply_record(&hostile_record(
+        55,
+        FamilyOperation::Upsert,
+        Some([1.0, 64.0, -2.0]),
+        None,
+        HOSTILE_KIND_CREEPER,
+        20,
+    ));
+    let (_, entry) = mobs.hostile(creeper_id).unwrap();
+    assert_eq!(entry.archetype, HostileArchetype::Creeper);
+}
+
+#[test]
+fn primed_tnt_pool_tracks_fuse_flash_swell_velocity_and_capacity() {
+    assert_eq!(MAX_PRIMED_TNT, domain::MAX_RESIDENT_PRIMED_TNT);
+    assert!(primed_tnt_flash_active(80));
+    assert!(!primed_tnt_flash_active(79));
+    assert!(!primed_tnt_flash_active(75));
+    assert!(primed_tnt_flash_active(74));
+    assert!(primed_tnt_flash_active(0));
+    assert!((primed_tnt_swell_scale(80) - 1.0).abs() < 1e-6);
+    assert!((primed_tnt_swell_scale(10) - 1.0).abs() < 1e-6);
+    assert!((primed_tnt_swell_scale(5) - 1.075).abs() < 1e-6);
+    assert!((primed_tnt_swell_scale(0) - 1.3).abs() < 1e-6);
+
+    let mut pool = PrimedTntPoolState::default();
+    let id = PrimedTntId::try_new(21).unwrap();
+    pool.apply_record(&primed_tnt_record(
+        21,
+        FamilyOperation::Upsert,
+        Some([4.5, 65.0, -2.5]),
+        Some([0.02, 0.2, -0.02]),
+        Some(80),
+    ))
+    .unwrap();
+    let (_, spawned) = pool.get(id).unwrap();
+    assert_eq!(spawned.fuse, 80);
+    for (actual, expected) in spawned.pose.velocity.into_iter().zip([0.4_f32, 4.0, -0.4]) {
+        assert!(
+            (actual - expected).abs() < 1e-5,
+            "velocity {actual} != {expected}"
+        );
+    }
+
+    pool.step(0.05);
+    let (_, after_step) = pool.get(id).unwrap();
+    assert!((after_step.pose.target_pos[1] - 65.2).abs() < 1e-5);
+
+    pool.apply_record(&primed_tnt_record(
+        21,
+        FamilyOperation::Upsert,
+        Some([4.52, 65.16, -2.52]),
+        Some([0.01, 0.16, -0.01]),
+        Some(8),
+    ))
+    .unwrap();
+    assert_eq!(pool.get(id).unwrap().1.fuse, 8);
+
+    pool.apply_record(&primed_tnt_record(
+        21,
+        FamilyOperation::Remove,
+        None,
+        None,
+        None,
+    ))
+    .unwrap();
+    assert_eq!(pool.active_count(), 0);
+
+    let mut state = EntityPresentationState::default();
+    let records: Vec<ActorRecord> = (1..=(MAX_PRIMED_TNT as u64))
+        .map(|i| {
+            primed_tnt_record(
+                i,
+                FamilyOperation::Upsert,
+                Some([i as f64, 65.0, 0.0]),
+                Some([0.0, 0.0, 0.0]),
+                Some(80),
+            )
+        })
+        .collect();
+    state.apply_actor_records(&records).unwrap();
+    assert_eq!(state.primed_tnts.active_count(), MAX_PRIMED_TNT);
+    assert!(
+        state
+            .apply_actor_records(&[primed_tnt_record(
+                (MAX_PRIMED_TNT as u64) + 1,
+                FamilyOperation::Upsert,
+                Some([0.0, 65.0, 0.0]),
+                Some([0.0, 0.0, 0.0]),
+                Some(80),
+            )])
+            .is_err()
     );
 }

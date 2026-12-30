@@ -526,6 +526,8 @@ fn parser_validates_all_slash_commands_and_rejects_invalid_boundaries() {
         ("pointed_dripstone", ITEM_POINTED_DRIPSTONE, 4),
         ("apple", ITEM_APPLE, 4),
         ("netherrack", ITEM_NETHERRACK, 16),
+        ("tnt", ITEM_TNT, 4),
+        ("gunpowder", ITEM_GUNPOWDER, 5),
     ] {
         assert_eq!(
             parse_slash_command(&format!("/give {name} {count}")),
@@ -578,7 +580,7 @@ fn parser_validates_all_slash_commands_and_rejects_invalid_boundaries() {
         "/dimension minecraft:depths",
         "/dimension depths extra",
         "/give 0 1",
-        "/give 193 1",
+        "/give 195 1",
         "/give flint_and_steel 2",
         "/give oak_sign 17",
         "/give lava_bucket 2",

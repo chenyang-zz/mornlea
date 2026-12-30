@@ -7,7 +7,8 @@
 //! flowing lava plus magma/fire reaction blocks occupy `1015..1029`,
 //! core survival block families occupy `1029..1283`, gravity blocks plus
 //! pointed dripstone (including waterlogged dripstone) occupy `1283..1307`,
-//! and aged fire (`1..=15`), soul fire, and netherrack occupy `1307..1324`.
+//! aged fire (`1..=15`), soul fire, and netherrack occupy `1307..1324`, and
+//! TNT occupies `1324`.
 
 mod arch;
 mod arch_table;
@@ -229,4 +230,5 @@ pub const POINTED_DRIPSTONE_WATERLOGGED_END: u16 = 1307;
 pub const FIRE_AGE_EXTRA_BASE: u16 = 1307;
 pub const SOUL_FIRE: u16 = 1322;
 pub const NETHERRACK: u16 = 1323;
-pub const BLOCK_ID_MAX: u16 = 1324;
+pub const TNT: u16 = 1324;
+pub const BLOCK_ID_MAX: u16 = 1325;

@@ -22,6 +22,7 @@ use crate::state::{AuthorityReadView, TickContext};
 
 const CRAFTING_GRID_SLOTS: usize = 9;
 const TAG_ANY_LOG: u16 = u16::MAX;
+const TAG_ANY_SAND: u16 = u16::MAX - 1;
 
 const WORKBENCH_BLOCK: u16 = domain::blocks::WORKBENCH;
 

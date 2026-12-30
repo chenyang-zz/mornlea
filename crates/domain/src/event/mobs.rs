@@ -20,6 +20,7 @@ pub use passive::{
 pub enum HostileKind {
     Nightwalker,
     BoneThrower,
+    Creeper,
 }
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

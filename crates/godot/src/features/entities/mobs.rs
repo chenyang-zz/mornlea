@@ -2,7 +2,8 @@ use ::client::contracts::FamilyOperation;
 use ::client::presentation::frame::{ActorDetail, ActorId, ActorKind, ActorRecord};
 use domain::{HostileId, PassiveId};
 use protocol::{
-    HOSTILE_KIND_BONE_THROWER, HOSTILE_KIND_NIGHTWALKER, PASSIVE_KIND_CHICKEN, PASSIVE_KIND_COW,
+    HOSTILE_KIND_BONE_THROWER, HOSTILE_KIND_CREEPER, HOSTILE_KIND_NIGHTWALKER,
+    PASSIVE_KIND_CHICKEN, PASSIVE_KIND_COW,
 };
 
 use super::interpolate::{
@@ -19,12 +20,14 @@ pub(crate) const MAX_PASSIVES: usize = 64;
 pub(crate) enum HostileArchetype {
     Nightwalker,
     BoneThrower,
+    Creeper,
 }
 
 impl HostileArchetype {
     pub(crate) fn from_wire(code: u8) -> Self {
         match code {
             HOSTILE_KIND_BONE_THROWER => Self::BoneThrower,
+            HOSTILE_KIND_CREEPER => Self::Creeper,
             HOSTILE_KIND_NIGHTWALKER => Self::Nightwalker,
             _ => Self::Nightwalker,
         }
@@ -34,6 +37,7 @@ impl HostileArchetype {
         match self {
             Self::Nightwalker => 1.95,
             Self::BoneThrower => 1.99,
+            Self::Creeper => 1.7,
         }
     }
 }

@@ -15,19 +15,22 @@ use domain::{
     ItemDropUpserts, ItemDropUpsertsParts, ItemStack, PassiveDespawn, PassiveDespawnParts,
     PassiveDespawnReason, PassiveDespawnRecord, PassiveId, PassiveKind, PassiveSpawn,
     PassiveSpawnParts, PassiveSpawnRecord, PassiveSpawnRecordParts, PassiveState,
-    PassiveStateParts, PassiveStateRecord, PassiveStateRecordParts, PlayerId, ProjectileDespawn,
-    ProjectileDespawnParts, ProjectileId, ProjectileSpawn, ProjectileSpawnParts,
-    ProjectileSpawnRecord, ProjectileSpawnRecordParts, ProjectileState, ProjectileStateParts,
-    ProjectileStateRecord, ProjectileStateRecordParts, RemotePlayerDespawn, RemotePlayerSpawn,
-    RemotePlayerSpawnParts, RemotePlayerState, RemotePlayerStateParts, RemotePlayerStates,
-    RemotePlayerStatesParts, RoutedEvent,
+    PassiveStateParts, PassiveStateRecord, PassiveStateRecordParts, PlayerId, PrimedTntDespawn,
+    PrimedTntDespawnParts, PrimedTntId, PrimedTntSpawn, PrimedTntSpawnParts, PrimedTntSpawnRecord,
+    PrimedTntSpawnRecordParts, PrimedTntState, PrimedTntStateParts, PrimedTntStateRecord,
+    PrimedTntStateRecordParts, ProjectileDespawn, ProjectileDespawnParts, ProjectileId,
+    ProjectileSpawn, ProjectileSpawnParts, ProjectileSpawnRecord, ProjectileSpawnRecordParts,
+    ProjectileState, ProjectileStateParts, ProjectileStateRecord, ProjectileStateRecordParts,
+    RemotePlayerDespawn, RemotePlayerSpawn, RemotePlayerSpawnParts, RemotePlayerState,
+    RemotePlayerStateParts, RemotePlayerStates, RemotePlayerStatesParts, RoutedEvent,
 };
 
 use super::publication::SourceRefusals;
 use super::source_acquisition::SourceInputs;
 use crate::contracts::{
     ActorBody, ActorKey, ActorLifecycle, ActorRecord, ActorRuntime, ChunkKey, ContainerSlots,
-    FallingBlockRecord, InventoryRecord, ProjectileRecord, ServerError, SessionKey,
+    FallingBlockRecord, InventoryRecord, PrimedTntRecord, ProjectileRecord, ServerError,
+    SessionKey,
 };
 use crate::core::session_view::SessionView;
 use crate::state::{AuthorityState, Speaker};
@@ -46,7 +49,10 @@ use terrain::{
 mod players;
 use players::{emit_companions, emit_remotes};
 mod entities;
-use entities::{emit_drops, emit_falling_blocks, emit_hostiles, emit_passives, emit_projectiles};
+use entities::{
+    emit_drops, emit_falling_blocks, emit_hostiles, emit_passives, emit_primed_tnts,
+    emit_projectiles,
+};
 mod inventory;
 use inventory::{container_event, domain_stack, domain_stacks, inventory_event};
 
@@ -55,6 +61,7 @@ const COMPANION_STATES_CAP: usize = 4;
 const MOB_BATCH_CAP: usize = 64;
 const PROJECTILE_BATCH_CAP: usize = 128;
 const FALLING_BLOCK_BATCH_CAP: usize = domain::FALLING_BLOCK_BATCH_CAP;
+const PRIMED_TNT_BATCH_CAP: usize = domain::PRIMED_TNT_BATCH_CAP;
 const DROP_BATCH_CAP: usize = 32;
 const BLOCK_CHANGES_CAP: usize = 4_096;
 const FORGET_CHUNKS_CAP: usize = 4_096;
@@ -91,6 +98,7 @@ struct VisibilityInputs<'a> {
     speakers: &'a [Speaker],
     projectiles: &'a [ProjectileRecord],
     falling_blocks: &'a [FallingBlockRecord],
+    primed_tnts: &'a [PrimedTntRecord],
     drops: &'a [ItemDrop],
 }
 
@@ -110,6 +118,7 @@ pub(crate) enum PublicationCategory {
     Hostile,
     Projectile,
     FallingBlock,
+    PrimedTnt,
     Passive,
     Remote,
     Drop,
@@ -117,13 +126,14 @@ pub(crate) enum PublicationCategory {
     Chat,
 }
 
-pub(crate) const TRUSTED_OBSERVER_CATEGORIES: [(PublicationCategory, bool); 11] = [
+pub(crate) const TRUSTED_OBSERVER_CATEGORIES: [(PublicationCategory, bool); 12] = [
     (PublicationCategory::Snapshot, true),
     (PublicationCategory::Chunks, true),
     (PublicationCategory::Companion, true),
     (PublicationCategory::Hostile, true),
     (PublicationCategory::Projectile, true),
     (PublicationCategory::FallingBlock, true),
+    (PublicationCategory::PrimedTnt, true),
     (PublicationCategory::Passive, true),
     (PublicationCategory::Remote, false),
     (PublicationCategory::Drop, false),
@@ -161,6 +171,7 @@ struct Visibility {
     passives: BTreeSet<PassiveId>,
     projectiles: BTreeSet<ProjectileId>,
     falling_blocks: BTreeSet<FallingBlockId>,
+    primed_tnts: BTreeSet<PrimedTntId>,
     drops: BTreeSet<domain::DropId>,
 }
 
@@ -184,6 +195,7 @@ struct SourceProjectionWork {
     inventories: BTreeMap<ActorKey, InventoryRecord>,
     projectiles: Vec<ProjectileRecord>,
     falling_blocks: Vec<FallingBlockRecord>,
+    primed_tnts: Vec<PrimedTntRecord>,
     drops: Vec<ItemDrop>,
     speakers: Vec<Speaker>,
     observers: Vec<Observer>,

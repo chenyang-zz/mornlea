@@ -120,7 +120,10 @@ pub fn settle_damage(
         }
         return reduced_damage_with_toughness(damage, remaining_points, toughness);
     }
-    if !matches!(cause, DamageCause::Melee | DamageCause::Projectile) {
+    if !matches!(
+        cause,
+        DamageCause::Melee | DamageCause::Projectile | DamageCause::Explosion
+    ) {
         return damage;
     }
     if !damage.is_finite() || damage <= 0.0 {
@@ -377,6 +380,11 @@ mod tests {
         let projectile_out = settle_damage(DamageCause::Projectile, 8.0, 15, &mut projectile);
         assert!((projectile_out - 4.48).abs() < 1e-5);
         assert_eq!(projectile[0].durability, 163);
+
+        let mut explosion = full_iron;
+        let explosion_out = settle_damage(DamageCause::Explosion, 12.0, 15, &mut explosion);
+        assert!((explosion_out - reduced_damage(12.0, 15)).abs() < 1e-5);
+        assert_eq!(explosion[0].durability, 162);
 
         let mut fall = full_iron;
         let fall_out = settle_damage(DamageCause::Fall, 6.0, 15, &mut fall);

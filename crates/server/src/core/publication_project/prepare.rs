@@ -15,6 +15,7 @@ impl SourceProjectionWork {
                 inventories: BTreeMap::new(),
                 projectiles: Vec::new(),
                 falling_blocks: Vec::new(),
+                primed_tnts: Vec::new(),
                 drops: Vec::new(),
                 speakers,
                 observers: Vec::new(),
@@ -34,6 +35,7 @@ impl SourceProjectionWork {
         let inventories = state.resident_inventories().clone();
         let projectiles = state.resident_projectiles().to_vec();
         let falling_blocks = state.resident_falling_blocks().to_vec();
+        let primed_tnts = state.resident_primed_tnts().to_vec();
         let drops = source_drop_values(state, &actors, &entities, &speakers);
         let mut observers: Vec<Observer> = speakers
             .iter()
@@ -72,6 +74,7 @@ impl SourceProjectionWork {
             speakers: &speakers,
             projectiles: &projectiles,
             falling_blocks: &falling_blocks,
+            primed_tnts: &primed_tnts,
             drops: &drops,
         };
         let early_visibilities: Vec<Visibility> = observers
@@ -103,6 +106,7 @@ impl SourceProjectionWork {
             inventories,
             projectiles,
             falling_blocks,
+            primed_tnts,
             drops,
             speakers,
             observers,
@@ -134,6 +138,7 @@ impl SourceProjectionWork {
             ref inventories,
             ref projectiles,
             ref falling_blocks,
+            ref primed_tnts,
             ref drops,
             ref speakers,
             ref observers,
@@ -150,6 +155,7 @@ impl SourceProjectionWork {
             speakers,
             projectiles,
             falling_blocks,
+            primed_tnts,
             drops,
         };
         let inputs = WorldInputs {
@@ -200,6 +206,14 @@ impl SourceProjectionWork {
             observers,
             &visibilities,
             falling_blocks,
+            tick,
+            events,
+        );
+        emit_primed_tnts(
+            view_list,
+            observers,
+            &visibilities,
+            primed_tnts,
             tick,
             events,
         );

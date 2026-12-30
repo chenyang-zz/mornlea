@@ -10,6 +10,7 @@ impl ActorId {
             ActorId::Projectile(_) => ActorKind::Projectile,
             ActorId::Companion(_) => ActorKind::Companion,
             ActorId::FallingBlock(_) => ActorKind::FallingBlock,
+            ActorId::PrimedTnt(_) => ActorKind::PrimedTnt,
         }
     }
 }
@@ -24,6 +25,7 @@ impl ActorDetail {
             ActorDetail::Projectile { .. } => ActorKind::Projectile,
             ActorDetail::Companion { .. } => ActorKind::Companion,
             ActorDetail::FallingBlock { .. } => ActorKind::FallingBlock,
+            ActorDetail::PrimedTnt { .. } => ActorKind::PrimedTnt,
         }
     }
 }

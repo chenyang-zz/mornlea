@@ -6,6 +6,7 @@ pub(crate) mod loot;
 pub(crate) enum HostileKind {
     Nightwalker,
     BoneThrower,
+    Creeper,
 }
 
 impl HostileKind {
@@ -13,6 +14,7 @@ impl HostileKind {
         match raw {
             0 => Some(Self::Nightwalker),
             1 => Some(Self::BoneThrower),
+            2 => Some(Self::Creeper),
             _ => None,
         }
     }
@@ -21,6 +23,7 @@ impl HostileKind {
         match self {
             Self::Nightwalker => 0,
             Self::BoneThrower => 1,
+            Self::Creeper => 2,
         }
     }
 
@@ -28,6 +31,7 @@ impl HostileKind {
         match self {
             Self::Nightwalker => &NIGHTWALKER_PROFILE,
             Self::BoneThrower => &BONE_THROWER_PROFILE,
+            Self::Creeper => &CREEPER_PROFILE,
         }
     }
 }
@@ -120,6 +124,17 @@ pub(crate) const BONE_THROWER_PROFILE: MobProfile = MobProfile {
     eye_height: 1.74,
     follow_range: 16.0,
     burns_in_daylight: true,
+    removed_when_far: true,
+    attr_speed: 0.25,
+};
+
+pub(crate) const CREEPER_PROFILE: MobProfile = MobProfile {
+    max_health: 20.0,
+    width: 0.6,
+    height: 1.7,
+    eye_height: 1.445,
+    follow_range: 16.0,
+    burns_in_daylight: false,
     removed_when_far: true,
     attr_speed: 0.25,
 };
@@ -263,11 +278,14 @@ mod tests {
     fn hostile_kind_round_trips_wire_values_and_profiles() {
         assert_eq!(HostileKind::from_wire(0), Some(HostileKind::Nightwalker));
         assert_eq!(HostileKind::from_wire(1), Some(HostileKind::BoneThrower));
-        assert_eq!(HostileKind::from_wire(2), None);
+        assert_eq!(HostileKind::from_wire(2), Some(HostileKind::Creeper));
+        assert_eq!(HostileKind::from_wire(3), None);
         assert_eq!(HostileKind::Nightwalker.to_wire(), 0);
         assert_eq!(HostileKind::BoneThrower.to_wire(), 1);
+        assert_eq!(HostileKind::Creeper.to_wire(), 2);
         assert_eq!(HostileKind::Nightwalker.profile(), &NIGHTWALKER_PROFILE);
         assert_eq!(HostileKind::BoneThrower.profile(), &BONE_THROWER_PROFILE);
+        assert_eq!(HostileKind::Creeper.profile(), &CREEPER_PROFILE);
     }
 
     #[test]

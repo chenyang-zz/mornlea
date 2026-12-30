@@ -5,8 +5,9 @@ use std::time::{Duration, Instant};
 use domain::{
     BlockPos, ChunkPos, CommandEnvelope, CommandText, CompanionId, ContainerRef, CraftingSize,
     Dimension, DragMode, DropId, FallingBlockId, FiniteVec3, HostileId, HotbarSlot, LookAngles,
-    MenuTarget, MotionState, PassiveId, PlayerControl, PlayerId, ProjectileId, ProjectileKind,
-    RejectReason, RoutedEvent, SurvivalState, Weather, WorldState, registered_block,
+    MenuTarget, MotionState, PassiveId, PlayerControl, PlayerId, PrimedTntId, ProjectileId,
+    ProjectileKind, RejectReason, RoutedEvent, SurvivalState, Weather, WorldState,
+    registered_block,
 };
 use engine::native::contracts::PhysicsTuning;
 use protocol::{AdmittedLogin, PlayIntent, ServerPacket};
@@ -36,8 +37,8 @@ pub use actors::{
 mod combat;
 pub use combat::{
     DamageCause, DamageIntent, DropBatch, DropRecord, DropSource, FallingBlockRecord,
-    HostileMeleeAttack, HostileMeleeBatch, MiningEntry, MiningProgress, ProjectileRecord,
-    SleepState, StuckProjectile,
+    HostileMeleeAttack, HostileMeleeBatch, MiningEntry, MiningProgress, PrimedTntRecord,
+    ProjectileRecord, SleepState, StuckProjectile,
 };
 mod mutation;
 pub(crate) use mutation::MutationReadBasis;

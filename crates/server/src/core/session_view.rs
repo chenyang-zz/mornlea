@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use domain::{
     CompanionId, CraftingSize, DropId, FallingBlockId, HostileId, InventoryState, ItemDrop,
-    PassiveId, PlayerId, ProjectileId,
+    PassiveId, PlayerId, PrimedTntId, ProjectileId,
 };
 
 use crate::contracts::{ChunkKey, SessionKey};
@@ -24,6 +24,7 @@ pub(crate) struct SessionView {
     pub(crate) visible_passives: BTreeSet<PassiveId>,
     pub(crate) visible_projectiles: BTreeSet<ProjectileId>,
     pub(crate) visible_falling_blocks: BTreeSet<FallingBlockId>,
+    pub(crate) visible_primed_tnts: BTreeSet<PrimedTntId>,
     pub(crate) visible_drops: BTreeMap<DropId, ItemDrop>,
     pub(crate) last_inventory: Option<InventoryState>,
     pub(crate) last_crafting: Option<([storage::ItemStack; 9], CraftingSize)>,

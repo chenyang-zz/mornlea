@@ -91,6 +91,28 @@ pub(crate) fn run_with_snow(
     Ok(report)
 }
 
+pub(crate) fn settle_deaths_only(
+    ctx: &mut TickContext<'_>,
+    snow: Option<&mut PassiveSnowBook>,
+) -> Result<PhaseReport, ServerError> {
+    let environment = ctx
+        .read()
+        .environment()
+        .cloned()
+        .ok_or(ServerError::Internal {
+            invariant: "passive lifecycle snapshot",
+        })?;
+    let keys = resident_keys(ctx);
+    let mut report = PhaseReport {
+        examined: 0,
+        applied: 0,
+        carried: 0,
+        rejected: 0,
+    };
+    settle_deaths(ctx, &keys, &environment, &mut report, snow)?;
+    Ok(report)
+}
+
 fn block_pos_of(position: [f32; 3]) -> Result<BlockPos, ServerError> {
     Ok(BlockPos::new(
         checked_floor(position[0])?,

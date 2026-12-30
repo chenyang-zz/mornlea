@@ -207,6 +207,10 @@ impl AuthorityState {
         &self.residents.falling_blocks
     }
 
+    pub fn resident_primed_tnts(&self) -> &[PrimedTntRecord] {
+        &self.residents.primed_tnts
+    }
+
     pub(crate) fn resident_container(&self, reference: ContainerRef) -> Option<ContainerRecord> {
         let key = ChunkKey {
             dimension: Dimension::OVERWORLD,

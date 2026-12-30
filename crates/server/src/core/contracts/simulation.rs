@@ -60,6 +60,10 @@ pub struct HostileAux {
     pub look_yaw: f32,
     pub fresh: bool,
     pub hurt_by_player: bool,
+    pub swell: i16,
+    pub swell_dir: i8,
+    pub ignited: bool,
+    pub charged: bool,
 }
 
 impl HostileAux {
@@ -78,6 +82,10 @@ impl HostileAux {
             look_yaw: 0.0,
             fresh: false,
             hurt_by_player: false,
+            swell: 0,
+            swell_dir: -1,
+            ignited: false,
+            charged: false,
         }
     }
 

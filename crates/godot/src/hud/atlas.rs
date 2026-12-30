@@ -181,6 +181,11 @@ const FIRE_ITEMS: [(&str, Icon); 2] = [
     ("Netherrack", Icon::Block(453, 453)),
 ];
 
+const EXPLOSION_ITEMS: [(&str, Icon); 2] = [
+    ("TNT", Icon::Block(456, 455)),
+    ("Gunpowder", Icon::Flat(458)),
+];
+
 const fn concat_items() -> [(&'static str, Icon); ITEM_ID_MAX as usize] {
     assert!(
         BASE_ITEMS.len()
@@ -188,6 +193,7 @@ const fn concat_items() -> [(&'static str, Icon); ITEM_ID_MAX as usize] {
             + GRAVITY_ITEMS.len()
             + LEAF_LOOT_ITEMS.len()
             + FIRE_ITEMS.len()
+            + EXPLOSION_ITEMS.len()
             == ITEM_ID_MAX as usize
     );
     let mut out = [("", Icon::Flat(0)); ITEM_ID_MAX as usize];
@@ -220,6 +226,16 @@ const fn concat_items() -> [(&'static str, Icon); ITEM_ID_MAX as usize] {
             + LEAF_LOOT_ITEMS.len()
             + n] = FIRE_ITEMS[n];
         n += 1;
+    }
+    let mut p = 0;
+    while p < EXPLOSION_ITEMS.len() {
+        out[BASE_ITEMS.len()
+            + survival::SURVIVAL_ITEMS.len()
+            + GRAVITY_ITEMS.len()
+            + LEAF_LOOT_ITEMS.len()
+            + FIRE_ITEMS.len()
+            + p] = EXPLOSION_ITEMS[p];
+        p += 1;
     }
     out
 }

@@ -293,6 +293,7 @@ pub fn registered_label(block: u16) -> Option<&'static str> {
         BlockId::WhiteConcrete => "白色混凝土",
         BlockId::DragonEgg => "龙蛋",
         BlockId::PointedDripstone => "滴水石锥",
+        BlockId::Tnt => "TNT",
         _ => return super::survival_labels::survival_block_label(state),
     })
 }

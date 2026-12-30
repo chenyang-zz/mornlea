@@ -191,8 +191,9 @@ fn extended_state_table_is_bijective_and_in_deterministic_order() {
     assert_eq!(FIRE_AGE_EXTRA_BASE, 1307);
     assert_eq!(SOUL_FIRE, 1322);
     assert_eq!(NETHERRACK, 1323);
-    assert_eq!(BLOCK_ID_MAX, 1324);
-    assert_eq!(all_states().len(), 1324);
+    assert_eq!(TNT, 1324);
+    assert_eq!(BLOCK_ID_MAX, 1325);
+    assert_eq!(all_states().len(), 1325);
     assert_eq!(state_of(105), Some(BlockState::oak_log(Axis::X)));
     assert_eq!(state_of(106), Some(BlockState::oak_log(Axis::Z)));
     assert_eq!(
@@ -376,6 +377,10 @@ fn extended_state_table_is_bijective_and_in_deterministic_order() {
     assert_eq!(BlockId::Netherrack.default_state_id(), NETHERRACK);
     assert_eq!(BlockId::Netherrack.state_count(), 1);
     assert!(BlockId::Netherrack.property_keys().is_empty());
+    assert_eq!(state_of(TNT), Some(BlockState::default_of(BlockId::Tnt)));
+    assert_eq!(BlockId::Tnt.default_state_id(), TNT);
+    assert_eq!(BlockId::Tnt.state_count(), 1);
+    assert!(BlockId::Tnt.property_keys().is_empty());
     assert_eq!(
         state_of(RED_SAND),
         Some(BlockState::default_of(BlockId::RedSand))
@@ -987,6 +992,7 @@ fn waterloggable_partition_and_appended_state_layout() {
         BlockId::Fire,
         BlockId::SoulFire,
         BlockId::Netherrack,
+        BlockId::Tnt,
         BlockId::RedSand,
         BlockId::WhiteConcretePowder,
         BlockId::WhiteConcrete,
@@ -1315,7 +1321,7 @@ fn double_slab_rejects_waterlogging_and_mutators_preserve_waterlogged() {
 
 #[test]
 fn survival_core_blocks_dye_colors_and_state_roundtrip() {
-    assert_eq!(BlockId::COUNT, 160);
+    assert_eq!(BlockId::COUNT, 161);
     assert_eq!(SANDSTONE, 1029);
     assert_eq!(LANTERN, 1039);
     assert_eq!(CAMPFIRE, 1043);
@@ -1335,7 +1341,8 @@ fn survival_core_blocks_dye_colors_and_state_roundtrip() {
     assert_eq!(FIRE_AGE_EXTRA_BASE, 1307);
     assert_eq!(SOUL_FIRE, 1322);
     assert_eq!(NETHERRACK, 1323);
-    assert_eq!(BLOCK_ID_MAX, 1324);
+    assert_eq!(TNT, 1324);
+    assert_eq!(BLOCK_ID_MAX, 1325);
 
     for (id, block) in [
         (SANDSTONE, BlockId::Sandstone),

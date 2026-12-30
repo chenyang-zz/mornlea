@@ -26,6 +26,7 @@ use crate::menu_click::MenuClick;
 use crate::passive::{PassiveDespawn, PassiveSpawn, PassiveState};
 use crate::place::{PlaceBlock, PlaceBlockSucceeded, PlaceWater};
 use crate::player::{PlayerInput, PlayerState};
+use crate::primed_tnt::{PrimedTntDespawn, PrimedTntSpawn, PrimedTntState};
 use crate::projectile::{ProjectileDespawn, ProjectileSpawn, ProjectileState};
 use crate::remote_player::{RemotePlayerDespawn, RemotePlayerSpawn, RemotePlayerStates};
 use crate::request_chunk_resync::RequestChunkResync;
@@ -205,4 +206,7 @@ server_packets! {
     Play => FallingBlockSpawn,
     Play => FallingBlockState,
     Play => FallingBlockDespawn,
+    Play => PrimedTntSpawn,
+    Play => PrimedTntState,
+    Play => PrimedTntDespawn,
 }

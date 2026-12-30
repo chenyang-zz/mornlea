@@ -17,10 +17,10 @@ use super::source_companion_restore::{self, SourceCompanionBook};
 use super::source_player_restore::{self, SourcePlayerBook};
 use super::state::{AuthorityState, TickContext};
 use crate::rules::{
-    companions, containers, crafting, crops, drops, eating, environment, falling_blocks, fire,
-    fluids, furnaces, hostile_actions, hostile_actors, hostile_outcomes, inventory, menu, mining,
-    passives, player_motion, player_survival, projectiles, random_blocks, sleep, supports, tools,
-    world_acquisition, world_mutation,
+    companions, containers, crafting, crops, drops, eating, environment, explosions,
+    falling_blocks, fire, fluids, furnaces, hostile_actions, hostile_actors, hostile_outcomes,
+    inventory, menu, mining, passives, player_motion, player_survival, projectiles, random_blocks,
+    sleep, supports, tools, world_acquisition, world_mutation,
 };
 
 mod schedules;

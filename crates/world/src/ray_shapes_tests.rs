@@ -4,8 +4,8 @@ use domain::blocks::{
     CORNFLOWER, ChestType, DANDELION, DoorHalf, DoorHinge, FERN, FIRE, HorizontalFacing,
     LARGE_FERN_LOWER, LARGE_FERN_UPPER, LAVA_FALLING, LAVA_LEVEL_7, LAVA_SOURCE,
     LILY_OF_THE_VALLEY, MELON, NETHERRACK, OBSIDIAN, OXEYE_DAISY, POPPY, PUMPKIN, RED_MUSHROOM,
-    SHORT_GRASS, SOUL_FIRE, SOUL_SOIL, SlabType, TALL_GRASS_LOWER, TALL_GRASS_UPPER, WATER_FALLING,
-    WATER_SOURCE, WoodSpecies,
+    SHORT_GRASS, SOUL_FIRE, SOUL_SOIL, SlabType, TALL_GRASS_LOWER, TALL_GRASS_UPPER, TNT,
+    WATER_FALLING, WATER_SOURCE, WoodSpecies,
 };
 
 #[test]
@@ -234,7 +234,7 @@ fn sub_voxel_dimensions_match_contract() {
         );
     }
     for full in [
-        PUMPKIN, MELON, OBSIDIAN, BASALT, SOUL_SOIL, BLUE_ICE, NETHERRACK,
+        PUMPKIN, MELON, OBSIDIAN, BASALT, SOUL_SOIL, BLUE_ICE, NETHERRACK, TNT,
     ] {
         for mode in [
             RayBlockMode::Outline,

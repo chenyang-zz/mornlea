@@ -34,69 +34,104 @@ pub struct BiomeProfile {
     pub passive_spawns: &'static [PassiveSpawnWeight],
 }
 
-const HOSTILE_55_45: [HostileSpawnWeight; 2] = [
+const HOSTILE_40_30_30: [HostileSpawnWeight; 3] = [
     HostileSpawnWeight {
         kind: HostileKind::Nightwalker,
-        weight: 55,
-    },
-    HostileSpawnWeight {
-        kind: HostileKind::BoneThrower,
-        weight: 45,
-    },
-];
-
-const HOSTILE_50_50: [HostileSpawnWeight; 2] = [
-    HostileSpawnWeight {
-        kind: HostileKind::Nightwalker,
-        weight: 50,
-    },
-    HostileSpawnWeight {
-        kind: HostileKind::BoneThrower,
-        weight: 50,
-    },
-];
-
-const HOSTILE_45_55: [HostileSpawnWeight; 2] = [
-    HostileSpawnWeight {
-        kind: HostileKind::Nightwalker,
-        weight: 45,
-    },
-    HostileSpawnWeight {
-        kind: HostileKind::BoneThrower,
-        weight: 55,
-    },
-];
-
-const HOSTILE_70_30: [HostileSpawnWeight; 2] = [
-    HostileSpawnWeight {
-        kind: HostileKind::Nightwalker,
-        weight: 70,
+        weight: 40,
     },
     HostileSpawnWeight {
         kind: HostileKind::BoneThrower,
         weight: 30,
     },
-];
-
-const HOSTILE_30_70: [HostileSpawnWeight; 2] = [
     HostileSpawnWeight {
-        kind: HostileKind::Nightwalker,
+        kind: HostileKind::Creeper,
         weight: 30,
     },
-    HostileSpawnWeight {
-        kind: HostileKind::BoneThrower,
-        weight: 70,
-    },
 ];
 
-const HOSTILE_65_35: [HostileSpawnWeight; 2] = [
+const HOSTILE_35_35_30: [HostileSpawnWeight; 3] = [
     HostileSpawnWeight {
         kind: HostileKind::Nightwalker,
-        weight: 65,
+        weight: 35,
     },
     HostileSpawnWeight {
         kind: HostileKind::BoneThrower,
         weight: 35,
+    },
+    HostileSpawnWeight {
+        kind: HostileKind::Creeper,
+        weight: 30,
+    },
+];
+
+const HOSTILE_30_40_30: [HostileSpawnWeight; 3] = [
+    HostileSpawnWeight {
+        kind: HostileKind::Nightwalker,
+        weight: 30,
+    },
+    HostileSpawnWeight {
+        kind: HostileKind::BoneThrower,
+        weight: 40,
+    },
+    HostileSpawnWeight {
+        kind: HostileKind::Creeper,
+        weight: 30,
+    },
+];
+
+const HOSTILE_50_25_25: [HostileSpawnWeight; 3] = [
+    HostileSpawnWeight {
+        kind: HostileKind::Nightwalker,
+        weight: 50,
+    },
+    HostileSpawnWeight {
+        kind: HostileKind::BoneThrower,
+        weight: 25,
+    },
+    HostileSpawnWeight {
+        kind: HostileKind::Creeper,
+        weight: 25,
+    },
+];
+
+const HOSTILE_25_50_25: [HostileSpawnWeight; 3] = [
+    HostileSpawnWeight {
+        kind: HostileKind::Nightwalker,
+        weight: 25,
+    },
+    HostileSpawnWeight {
+        kind: HostileKind::BoneThrower,
+        weight: 50,
+    },
+    HostileSpawnWeight {
+        kind: HostileKind::Creeper,
+        weight: 25,
+    },
+];
+
+const HOSTILE_45_25_30: [HostileSpawnWeight; 3] = [
+    HostileSpawnWeight {
+        kind: HostileKind::Nightwalker,
+        weight: 45,
+    },
+    HostileSpawnWeight {
+        kind: HostileKind::BoneThrower,
+        weight: 25,
+    },
+    HostileSpawnWeight {
+        kind: HostileKind::Creeper,
+        weight: 30,
+    },
+];
+
+const HOSTILE_DEPTHS_50_50: [HostileSpawnWeight; 2] = [
+    HostileSpawnWeight {
+        kind: HostileKind::Nightwalker,
+        weight: 50,
+    },
+    HostileSpawnWeight {
+        kind: HostileKind::BoneThrower,
+        weight: 50,
     },
 ];
 
@@ -189,7 +224,7 @@ const BIOME_PROFILES: [BiomeProfile; BIOME_ID_MAX as usize] = [
         temperature_offset_c: 0,
         precipitation: BiomePrecipitation::Rain,
         snow_line_y: None,
-        hostile_spawns: &HOSTILE_55_45,
+        hostile_spawns: &HOSTILE_40_30_30,
         passive_spawns: &PASSIVE_PLAINS,
     },
     BiomeProfile {
@@ -198,7 +233,7 @@ const BIOME_PROFILES: [BiomeProfile; BIOME_ID_MAX as usize] = [
         temperature_offset_c: -1,
         precipitation: BiomePrecipitation::Rain,
         snow_line_y: None,
-        hostile_spawns: &HOSTILE_55_45,
+        hostile_spawns: &HOSTILE_40_30_30,
         passive_spawns: &PASSIVE_WOODS,
     },
     BiomeProfile {
@@ -207,7 +242,7 @@ const BIOME_PROFILES: [BiomeProfile; BIOME_ID_MAX as usize] = [
         temperature_offset_c: -1,
         precipitation: BiomePrecipitation::Rain,
         snow_line_y: None,
-        hostile_spawns: &HOSTILE_50_50,
+        hostile_spawns: &HOSTILE_35_35_30,
         passive_spawns: &PASSIVE_WOODS,
     },
     BiomeProfile {
@@ -216,7 +251,7 @@ const BIOME_PROFILES: [BiomeProfile; BIOME_ID_MAX as usize] = [
         temperature_offset_c: -8,
         precipitation: BiomePrecipitation::Rain,
         snow_line_y: Some(92),
-        hostile_spawns: &HOSTILE_45_55,
+        hostile_spawns: &HOSTILE_30_40_30,
         passive_spawns: &PASSIVE_TAIGA,
     },
     BiomeProfile {
@@ -225,7 +260,7 @@ const BIOME_PROFILES: [BiomeProfile; BIOME_ID_MAX as usize] = [
         temperature_offset_c: 16,
         precipitation: BiomePrecipitation::None,
         snow_line_y: None,
-        hostile_spawns: &HOSTILE_70_30,
+        hostile_spawns: &HOSTILE_50_25_25,
         passive_spawns: &[],
     },
     BiomeProfile {
@@ -234,7 +269,7 @@ const BIOME_PROFILES: [BiomeProfile; BIOME_ID_MAX as usize] = [
         temperature_offset_c: -18,
         precipitation: BiomePrecipitation::Snow,
         snow_line_y: None,
-        hostile_spawns: &HOSTILE_30_70,
+        hostile_spawns: &HOSTILE_25_50_25,
         passive_spawns: &PASSIVE_SNOWY_PLAINS,
     },
     BiomeProfile {
@@ -243,7 +278,7 @@ const BIOME_PROFILES: [BiomeProfile; BIOME_ID_MAX as usize] = [
         temperature_offset_c: 2,
         precipitation: BiomePrecipitation::Rain,
         snow_line_y: None,
-        hostile_spawns: &HOSTILE_65_35,
+        hostile_spawns: &HOSTILE_45_25_30,
         passive_spawns: &PASSIVE_SWAMP,
     },
     BiomeProfile {
@@ -252,7 +287,7 @@ const BIOME_PROFILES: [BiomeProfile; BIOME_ID_MAX as usize] = [
         temperature_offset_c: -2,
         precipitation: BiomePrecipitation::Rain,
         snow_line_y: None,
-        hostile_spawns: &HOSTILE_50_50,
+        hostile_spawns: &HOSTILE_35_35_30,
         passive_spawns: &[],
     },
     BiomeProfile {
@@ -261,7 +296,7 @@ const BIOME_PROFILES: [BiomeProfile; BIOME_ID_MAX as usize] = [
         temperature_offset_c: 1,
         precipitation: BiomePrecipitation::Rain,
         snow_line_y: None,
-        hostile_spawns: &HOSTILE_55_45,
+        hostile_spawns: &HOSTILE_40_30_30,
         passive_spawns: &[],
     },
     BiomeProfile {
@@ -270,7 +305,7 @@ const BIOME_PROFILES: [BiomeProfile; BIOME_ID_MAX as usize] = [
         temperature_offset_c: -10,
         precipitation: BiomePrecipitation::Rain,
         snow_line_y: Some(96),
-        hostile_spawns: &HOSTILE_45_55,
+        hostile_spawns: &HOSTILE_30_40_30,
         passive_spawns: &PASSIVE_MOUNTAINS,
     },
     BiomeProfile {
@@ -279,7 +314,7 @@ const BIOME_PROFILES: [BiomeProfile; BIOME_ID_MAX as usize] = [
         temperature_offset_c: 8,
         precipitation: BiomePrecipitation::None,
         snow_line_y: None,
-        hostile_spawns: &HOSTILE_50_50,
+        hostile_spawns: &HOSTILE_DEPTHS_50_50,
         passive_spawns: &[],
     },
     BiomeProfile {
@@ -288,7 +323,7 @@ const BIOME_PROFILES: [BiomeProfile; BIOME_ID_MAX as usize] = [
         temperature_offset_c: 8,
         precipitation: BiomePrecipitation::Rain,
         snow_line_y: None,
-        hostile_spawns: &HOSTILE_55_45,
+        hostile_spawns: &HOSTILE_40_30_30,
         passive_spawns: &PASSIVE_WOODS,
     },
     BiomeProfile {
@@ -297,7 +332,7 @@ const BIOME_PROFILES: [BiomeProfile; BIOME_ID_MAX as usize] = [
         temperature_offset_c: 12,
         precipitation: BiomePrecipitation::None,
         snow_line_y: None,
-        hostile_spawns: &HOSTILE_65_35,
+        hostile_spawns: &HOSTILE_45_25_30,
         passive_spawns: &PASSIVE_PLAINS,
     },
 ];
@@ -357,133 +392,5 @@ pub fn select_passive_spawn(biome: BiomeId, roll: u64) -> Option<(PassiveKind, u
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use domain::ALL_BIOMES;
-
-    #[test]
-    fn biome_profiles_cover_every_registered_biome_with_valid_invariants() {
-        for (index, &biome) in ALL_BIOMES.iter().enumerate() {
-            let profile = biome_profile(biome);
-            assert_eq!(profile.id, biome);
-            assert_eq!(usize::from(biome.get()), index);
-            assert!(profile.base_temperature.is_finite());
-            assert_eq!(
-                biome_temperature_offset_c(biome),
-                profile.temperature_offset_c
-            );
-            assert!(!profile.hostile_spawns.is_empty());
-            for entry in profile.hostile_spawns {
-                assert!(entry.weight > 0);
-            }
-            for entry in profile.passive_spawns {
-                assert!(entry.weight > 0);
-                assert!(entry.min_pack >= 1 && entry.min_pack <= entry.max_pack);
-            }
-        }
-        assert_eq!(biome_profile(BiomeId::JUNGLE).base_temperature, 0.95);
-        assert_eq!(biome_temperature_offset_c(BiomeId::JUNGLE), 8);
-        assert_eq!(biome_profile(BiomeId::SAVANNA).base_temperature, 2.0);
-        assert_eq!(biome_temperature_offset_c(BiomeId::SAVANNA), 12);
-    }
-
-    #[test]
-    fn precipitation_respects_dry_snowy_and_altitude_snow_lines() {
-        for dry in [BiomeId::DESERT, BiomeId::DEPTHS, BiomeId::SAVANNA] {
-            for y in [-64, 0, 64, 92, 96, 200] {
-                assert_eq!(biome_precipitation_at(dry, y), BiomePrecipitation::None);
-            }
-        }
-        for y in [-64, 0, 64, 96, 200] {
-            assert_eq!(
-                biome_precipitation_at(BiomeId::SNOWY_PLAINS, y),
-                BiomePrecipitation::Snow
-            );
-        }
-        for (biome, y, expected) in [
-            (BiomeId::TAIGA, 91, BiomePrecipitation::Rain),
-            (BiomeId::TAIGA, 92, BiomePrecipitation::Snow),
-            (BiomeId::MOUNTAINS, 95, BiomePrecipitation::Rain),
-            (BiomeId::MOUNTAINS, 96, BiomePrecipitation::Snow),
-        ] {
-            assert_eq!(biome_precipitation_at(biome, y), expected);
-        }
-        for rain in [
-            BiomeId::PLAINS,
-            BiomeId::FOREST,
-            BiomeId::BIRCH_FOREST,
-            BiomeId::SWAMP,
-            BiomeId::OCEAN,
-            BiomeId::BEACH,
-            BiomeId::JUNGLE,
-        ] {
-            for y in [0, 64, 150] {
-                assert_eq!(biome_precipitation_at(rain, y), BiomePrecipitation::Rain);
-            }
-        }
-    }
-
-    #[test]
-    fn spawn_selection_follows_exact_weights_and_pack_bounds() {
-        let count_hostiles = |biome: BiomeId| -> (usize, usize) {
-            let (mut walkers, mut throwers) = (0, 0);
-            for roll in 0..100u64 {
-                match select_hostile_spawn(biome, roll).unwrap() {
-                    HostileKind::Nightwalker => walkers += 1,
-                    HostileKind::BoneThrower => throwers += 1,
-                }
-            }
-            (walkers, throwers)
-        };
-        for (biome, expected) in [
-            (BiomeId::PLAINS, (55, 45)),
-            (BiomeId::FOREST, (55, 45)),
-            (BiomeId::BIRCH_FOREST, (50, 50)),
-            (BiomeId::TAIGA, (45, 55)),
-            (BiomeId::DESERT, (70, 30)),
-            (BiomeId::SNOWY_PLAINS, (30, 70)),
-            (BiomeId::SWAMP, (65, 35)),
-            (BiomeId::OCEAN, (50, 50)),
-            (BiomeId::BEACH, (55, 45)),
-            (BiomeId::MOUNTAINS, (45, 55)),
-            (BiomeId::DEPTHS, (50, 50)),
-            (BiomeId::JUNGLE, (55, 45)),
-            (BiomeId::SAVANNA, (65, 35)),
-        ] {
-            assert_eq!(count_hostiles(biome), expected, "hostiles for {biome:?}");
-        }
-
-        for empty in [
-            BiomeId::DESERT,
-            BiomeId::OCEAN,
-            BiomeId::BEACH,
-            BiomeId::DEPTHS,
-        ] {
-            assert_eq!(select_passive_spawn(empty, 0), None);
-            assert_eq!(select_passive_spawn(empty, 99), None);
-        }
-        for roll in 0..16u64 {
-            assert_eq!(
-                select_passive_spawn(BiomeId::SNOWY_PLAINS, roll),
-                Some((PassiveKind::Cow, 1, 2))
-            );
-        }
-        for (biome, period, cow_pack, chicken_pack, expected) in [
-            (BiomeId::MOUNTAINS, 12u64, (2, 3), (1, 2), (8, 4)),
-            (BiomeId::JUNGLE, 18, (2, 4), (2, 4), (8, 10)),
-            (BiomeId::SAVANNA, 20, (2, 4), (2, 4), (10, 10)),
-        ] {
-            let (mut cows, mut chickens) = (0, 0);
-            for roll in 0..period {
-                match select_passive_spawn(biome, roll).unwrap() {
-                    (PassiveKind::Cow, min, max) if (min, max) == cow_pack => cows += 1,
-                    (PassiveKind::Chicken, min, max) if (min, max) == chicken_pack => {
-                        chickens += 1;
-                    }
-                    other => panic!("unexpected passive for {biome:?}: {other:?}"),
-                }
-            }
-            assert_eq!((cows, chickens), expected, "passives for {biome:?}");
-        }
-    }
-}
+#[path = "biomes_tests.rs"]
+mod tests;

@@ -190,7 +190,7 @@ fn check_burn_out(
     schedule: &mut FireSchedule,
     cell: &FireStepCell<'_>,
     report: &mut PhaseReport,
-) {
+) -> Result<(), ServerError> {
     let extra = if cell.increased_burnout { 50u64 } else { 0u64 };
     for (face_idx, (face, base_chance)) in BURN_FACES.into_iter().enumerate() {
         let chance = base_chance - extra;
@@ -215,6 +215,7 @@ fn check_burn_out(
         if (roll_burn % chance) >= burn_odds {
             continue;
         }
+        let burned_tnt = block_id(target_obs.block) == Some(BlockId::Tnt);
         let roll_replace = roll(
             cell.env.seed,
             cell.tick,
@@ -224,6 +225,7 @@ fn check_burn_out(
         );
         let can_replace_with_fire = (roll_replace % u64::from(cell.age + 10)) < 5
             && !(cell.raining && is_raining_at(&ctx.read(), cell.dim, target));
+        let mut burned = false;
         if can_replace_with_fire {
             let spread_age = (cell.age + (((roll_replace >> 16) % 5) as u8 / 4)).min(15);
             let (t_below, t_neighbors) =
@@ -232,6 +234,7 @@ fn check_burn_out(
                 .unwrap_or_else(|| BlockState::fire(spread_age).expect("valid fire age").id());
             if write_fire(ctx, target_obs, next) {
                 report.applied += 1;
+                burned = true;
                 if block_id(next) == Some(BlockId::Fire) {
                     let delay = fire_tick_delay(cell.env.seed, cell.tick, cell.dim, target);
                     let _ = schedule.enqueue_if_absent(
@@ -243,8 +246,13 @@ fn check_burn_out(
             }
         } else if write_fire(ctx, target_obs, AIR) {
             report.applied += 1;
+            burned = true;
+        }
+        if burned && burned_tnt {
+            let _ = crate::rules::explosions::prime_tnt(ctx, cell.dim, target, false, None)?;
         }
     }
+    Ok(())
 }
 
 fn spread_fire(
@@ -434,7 +442,7 @@ pub fn advance(
             raining,
             increased_burnout,
         };
-        check_burn_out(ctx, schedule, &cell, &mut report);
+        check_burn_out(ctx, schedule, &cell, &mut report)?;
         spread_fire(ctx, schedule, &cell, &mut report);
     }
     if !schedule.is_full() && schedule.has_deferred_work(ctx, active_keys) {

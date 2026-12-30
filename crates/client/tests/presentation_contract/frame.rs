@@ -26,8 +26,8 @@ use client::preparation::{
 };
 use client::presentation::actors::{
     companion::project_companion, drop::project_drop, falling_block::project_falling_block,
-    hostile::project_hostile, passive::project_passive, projectile::project_projectile,
-    remote_player::project_remote_player,
+    hostile::project_hostile, passive::project_passive, primed_tnt::project_primed_tnt,
+    projectile::project_projectile, remote_player::project_remote_player,
 };
 use client::presentation::assembly::{
     assemble_frame, commit_publication, prepare_publication, publication_owners,
@@ -503,6 +503,7 @@ fn build_candidate(
         project_passive(&view)?,
         project_projectile(&view)?,
         project_falling_block(&view)?,
+        project_primed_tnt(&view)?,
         project_companion(&view)?,
         project_drop(&view)?,
     ];

@@ -209,6 +209,7 @@ const fn block_material(id: u16) -> [u16; 6] {
         BlockId::WhiteConcrete => [447; 6],
         BlockId::DragonEgg => [448; 6],
         BlockId::PointedDripstone => [449; 6],
+        BlockId::Tnt => [455, 455, 457, 456, 455, 455],
         _ => unreachable!(),
     }
 }

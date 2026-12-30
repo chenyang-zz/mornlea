@@ -7,6 +7,7 @@ mod objects;
 mod outcome;
 mod people;
 mod player;
+mod primed_tnt;
 mod world;
 
 pub use chat::{ChatBody, ChatEvent, ChatEventParts, CompanionSpeaker, TaskFailure, TaskState};
@@ -50,6 +51,11 @@ pub use player::{
     PlayerState, PlayerStateParts, Season, SurvivalState, SurvivalStateParts, Weather, WorldState,
     WorldStateParts, day_arc_ticks, effective_day_phase, year_phase_from_season,
 };
+pub use primed_tnt::{
+    MAX_RESIDENT_PRIMED_TNT, PRIMED_TNT_BATCH_CAP, PrimedTntDespawn, PrimedTntDespawnParts,
+    PrimedTntSpawn, PrimedTntSpawnParts, PrimedTntSpawnRecord, PrimedTntSpawnRecordParts,
+    PrimedTntState, PrimedTntStateParts, PrimedTntStateRecord, PrimedTntStateRecordParts,
+};
 pub use world::{
     BlockChange, BlockChanges, BlockChangesParts, ChunkSnapshot, ChunkSnapshotParts, ForgetChunks,
     ForgetChunksParts,
@@ -90,6 +96,9 @@ pub enum Event {
     FallingBlockSpawn(FallingBlockSpawn),
     FallingBlockState(FallingBlockState),
     FallingBlockDespawn(FallingBlockDespawn),
+    PrimedTntSpawn(PrimedTntSpawn),
+    PrimedTntState(PrimedTntState),
+    PrimedTntDespawn(PrimedTntDespawn),
 }
 
 /// Publication destination; `Session(0)` is admitted without runtime liveness checks.

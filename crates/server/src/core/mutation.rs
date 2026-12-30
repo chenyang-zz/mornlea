@@ -11,7 +11,7 @@ use domain::blocks::{
     OAK_STAIRS, OAK_TRAPDOOR, OBSIDIAN, OXEYE_DAISY, POPPY, POTATO_FIRST, POTATO_MATURE, PUMPKIN,
     PlantHalf, RED_MUSHROOM, ROOF_TILE, SAND, SAPLING, SMOOTH_STONE, SNOW_BLOCK, SOUL_SOIL,
     SPRUCE_LEAVES, SPRUCE_LOG, SPRUCE_PLANKS, SPRUCE_SAPLING, STONE, STONE_BRICK, SUGAR_CANE,
-    SlabType, TORCH_STANDING, TORCH_WALL_NEG_X, TORCH_WALL_NEG_Z, TORCH_WALL_POS_X,
+    SlabType, TNT, TORCH_STANDING, TORCH_WALL_NEG_X, TORCH_WALL_NEG_Z, TORCH_WALL_POS_X,
     TORCH_WALL_POS_Z, WATER_SOURCE, WHEAT_FIRST, WHEAT_MATURE, WHITE_CARPET, WORKBENCH,
     WoodSpecies, block_id, state_of,
 };
@@ -37,8 +37,8 @@ use domain::items::{
     ITEM_ROOF_TILE, ITEM_SAND, ITEM_SAPLING, ITEM_SHEARS, ITEM_SMOOTH_STONE, ITEM_SNOW_BLOCK,
     ITEM_SOUL_SOIL, ITEM_SPRUCE_LEAVES, ITEM_SPRUCE_LOG, ITEM_SPRUCE_PLANKS, ITEM_SPRUCE_SAPLING,
     ITEM_STONE, ITEM_STONE_BRICK, ITEM_STONE_HOE, ITEM_STONE_PICKAXE, ITEM_STONE_SHOVEL,
-    ITEM_STONE_SWORD, ITEM_SUGAR_CANE, ITEM_TORCH, ITEM_WHEAT, ITEM_WHEAT_SEEDS, ITEM_WHITE_CARPET,
-    ITEM_WOODEN_SWORD, ITEM_WORKBENCH,
+    ITEM_STONE_SWORD, ITEM_SUGAR_CANE, ITEM_TNT, ITEM_TORCH, ITEM_WHEAT, ITEM_WHEAT_SEEDS,
+    ITEM_WHITE_CARPET, ITEM_WOODEN_SWORD, ITEM_WORKBENCH,
 };
 pub(crate) use domain::mining::{
     block_mining_spec, has_correct_tool_for_drops, is_crop, is_farmland, is_fluid, is_plant,
@@ -203,6 +203,7 @@ fn item_placement(item: u16) -> Option<ItemPlacement> {
         ITEM_SOUL_SOIL => Some(ItemPlacement::Fixed(SOUL_SOIL)),
         ITEM_BLUE_ICE => Some(ItemPlacement::Fixed(BLUE_ICE)),
         ITEM_NETHERRACK => Some(ItemPlacement::Fixed(NETHERRACK)),
+        ITEM_TNT => Some(ItemPlacement::Fixed(TNT)),
         other => gravity::gravity_item_placement(other).map(ItemPlacement::Fixed),
     }
 }
@@ -319,12 +320,13 @@ pub(crate) fn block_drop(block: u16) -> BlockDrop {
         BlockId::Basalt => BlockDrop::Standard(ITEM_BASALT),
         BlockId::SoulSoil => BlockDrop::Standard(ITEM_SOUL_SOIL),
         BlockId::Netherrack => BlockDrop::Standard(ITEM_NETHERRACK),
+        BlockId::Tnt => BlockDrop::Standard(ITEM_TNT),
         BlockId::BlueIce | BlockId::Fire | BlockId::SoulFire => BlockDrop::None,
         _ => BlockDrop::None,
     }
 }
 
-pub(super) fn ore_or_single_drop_count(
+pub(crate) fn ore_or_single_drop_count(
     block: u16,
     seed: i64,
     tick: u64,

@@ -1,9 +1,9 @@
 use domain::HostileId;
 use protocol::{
-    HOSTILE_DESPAWN_WIRE_BYTES, HOSTILE_KIND_BONE_THROWER, HOSTILE_KIND_NIGHTWALKER,
-    HOSTILE_SPAWN_MAX_RECORDS, HOSTILE_SPAWN_WIRE_BYTES, HOSTILE_STATE_MAX_RECORDS,
-    HOSTILE_STATE_WIRE_BYTES, HostileDespawn, HostileSpawn, HostileSpawnRecord, HostileState,
-    HostileStateRecord, MAX_HOSTILE_RECORDS, ProtocolError,
+    HOSTILE_DESPAWN_WIRE_BYTES, HOSTILE_KIND_BONE_THROWER, HOSTILE_KIND_CREEPER,
+    HOSTILE_KIND_NIGHTWALKER, HOSTILE_SPAWN_MAX_RECORDS, HOSTILE_SPAWN_WIRE_BYTES,
+    HOSTILE_STATE_MAX_RECORDS, HOSTILE_STATE_WIRE_BYTES, HostileDespawn, HostileSpawn,
+    HostileSpawnRecord, HostileState, HostileStateRecord, MAX_HOSTILE_RECORDS, ProtocolError,
 };
 
 use crate::support::{
@@ -275,15 +275,30 @@ fn hostile_state_omits_dimension_and_spawn_omits_velocity() {
 
 #[test]
 fn hostile_kind_is_a_closed_match() {
-    for kind in [HOSTILE_KIND_NIGHTWALKER, HOSTILE_KIND_BONE_THROWER] {
+    for kind in [
+        HOSTILE_KIND_NIGHTWALKER,
+        HOSTILE_KIND_BONE_THROWER,
+        HOSTILE_KIND_CREEPER,
+    ] {
         let mut spawn_record = spawn_record_one();
         spawn_record.kind = kind;
-        assert!(HostileSpawn::new(0, vec![spawn_record]).is_ok());
+        let spawn = HostileSpawn::new(0, vec![spawn_record]).expect("valid spawn kind");
+        let spawn_wire = spawn.encode().expect("encode spawn kind");
+        assert_eq!(
+            HostileSpawn::decode(&spawn_wire).expect("decode spawn kind"),
+            spawn
+        );
+
         let mut state_record = state_record_one();
         state_record.kind = kind;
-        assert!(HostileState::new(0, vec![state_record]).is_ok());
+        let state = HostileState::new(0, vec![state_record]).expect("valid state kind");
+        let state_wire = state.encode().expect("encode state kind");
+        assert_eq!(
+            HostileState::decode(&state_wire).expect("decode state kind"),
+            state
+        );
     }
-    for kind in [2u8, 3, 0xff] {
+    for kind in [3u8, 4, 0xff] {
         let mut spawn_record = spawn_record_one();
         spawn_record.kind = kind;
         assert_eq!(
@@ -299,16 +314,16 @@ fn hostile_kind_is_a_closed_match() {
         );
     }
 
-    let mut spawn_kind_two = HOSTILE_SPAWN_WIRE;
-    spawn_kind_two[9 + 30 - 1] = 2;
+    let mut spawn_kind_three = HOSTILE_SPAWN_WIRE;
+    spawn_kind_three[9 + 30 - 1] = 3;
     assert_eq!(
-        HostileSpawn::decode(&spawn_kind_two),
+        HostileSpawn::decode(&spawn_kind_three),
         Err(ProtocolError::InvalidEnum)
     );
-    let mut state_kind_two = HOSTILE_STATE_WIRE;
-    state_kind_two[9 + 38 - 1] = 2;
+    let mut state_kind_three = HOSTILE_STATE_WIRE;
+    state_kind_three[9 + 38 - 1] = 3;
     assert_eq!(
-        HostileState::decode(&state_kind_two),
+        HostileState::decode(&state_kind_three),
         Err(ProtocolError::InvalidEnum)
     );
 }
@@ -581,7 +596,7 @@ fn hostile_spawn_dimension_is_matched_against_the_known_ids() {
 #[test]
 fn hostile_spawn_invalid_value_wins_over_short_capacity() {
     let mut over_kind = spawn_record_one();
-    over_kind.kind = 2;
+    over_kind.kind = 3;
     let mut over_dimension = spawn_record_one();
     over_dimension.dimension = domain::Dimension::DEPTHS;
     let mut over_health = spawn_record_one();
@@ -689,7 +704,7 @@ fn hostile_spawn_invalid_value_wins_over_short_capacity() {
 #[test]
 fn hostile_state_invalid_value_wins_over_short_capacity() {
     let mut over_kind = state_record_one();
-    over_kind.kind = 2;
+    over_kind.kind = 3;
     let mut over_velocity = state_record_one();
     over_velocity.velocity = [f32::NAN, 0.25, 3.0];
     let mut over_health = state_record_one();
@@ -816,7 +831,7 @@ fn hostile_despawn_invalid_value_wins_over_short_capacity() {
 
 #[test]
 fn hostile_mutated_public_fields_are_never_published() {
-    for kind in [2u8, 0xff] {
+    for kind in [3u8, 0xff] {
         let mut batch = canonical_spawn();
         batch.spawns[0].kind = kind;
         assert_eq!(batch.validate(), Err(ProtocolError::InvalidEnum));

@@ -300,6 +300,8 @@ const ITEM_NAMES: [&str; domain::items::ITEM_ID_MAX as usize] = [
     "apple",
     "flint_and_steel",
     "netherrack",
+    "tnt",
+    "gunpowder",
 ];
 
 const FLOWING_LAVA_NAMES: [&str; 7] = [

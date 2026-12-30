@@ -90,6 +90,7 @@ pub enum ActorKind {
     Projectile,
     Companion,
     FallingBlock,
+    PrimedTnt,
 }
 
 /// The closed actor identity union. The tag must match `ActorRecord.kind`
@@ -103,6 +104,7 @@ pub enum ActorId {
     Projectile(domain::ProjectileId),
     Companion(domain::CompanionId),
     FallingBlock(domain::FallingBlockId),
+    PrimedTnt(domain::PrimedTntId),
 }
 
 /// The actor dimension. Typed actor dimensions are `Known`; the drop
@@ -144,6 +146,9 @@ pub enum ActorDetail {
     },
     FallingBlock {
         block_state: u16,
+    },
+    PrimedTnt {
+        fuse: u16,
     },
 }
 

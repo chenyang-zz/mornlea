@@ -54,6 +54,12 @@ pub(super) enum QueuedPublicationMirror {
     FallingBlockDespawn(
         CheckedPrefix<domain::FallingBlockId, { protocol::MAX_FALLING_BLOCK_RECORDS as usize }>,
     ),
+    PrimedTntSpawn(
+        CheckedPrefix<domain::PrimedTntId, { protocol::MAX_PRIMED_TNT_RECORDS as usize }>,
+    ),
+    PrimedTntDespawn(
+        CheckedPrefix<domain::PrimedTntId, { protocol::MAX_PRIMED_TNT_RECORDS as usize }>,
+    ),
     PassiveSpawn(CheckedPrefix<PassiveId, { protocol::MAX_PASSIVE_SPAWN_RECORDS as usize }>),
     PassiveDespawn(CheckedPrefix<PassiveId, { protocol::MAX_PASSIVE_RECORDS as usize }>),
     HostileSpawn(CheckedPrefix<HostileId, { protocol::HOSTILE_SPAWN_MAX_RECORDS as usize }>),
@@ -103,6 +109,12 @@ impl QueuedPublicationMirror {
                 CheckedPrefix::from_iter(value.spawns().iter().map(|record| record.id()))?,
             )),
             domain::Event::FallingBlockDespawn(value) => Some(Self::FallingBlockDespawn(
+                CheckedPrefix::from_iter(value.ids().iter().copied())?,
+            )),
+            domain::Event::PrimedTntSpawn(value) => Some(Self::PrimedTntSpawn(
+                CheckedPrefix::from_iter(value.spawns().iter().map(|record| record.id()))?,
+            )),
+            domain::Event::PrimedTntDespawn(value) => Some(Self::PrimedTntDespawn(
                 CheckedPrefix::from_iter(value.ids().iter().copied())?,
             )),
             domain::Event::PassiveSpawn(value) => Some(Self::PassiveSpawn(
@@ -385,6 +397,16 @@ impl AuthorityState {
             QueuedPublicationMirror::FallingBlockDespawn(batch) => {
                 for id in batch.into_prefix() {
                     view.visible_falling_blocks.remove(&id);
+                }
+            }
+            QueuedPublicationMirror::PrimedTntSpawn(batch) => {
+                for id in batch.into_prefix() {
+                    view.visible_primed_tnts.insert(id);
+                }
+            }
+            QueuedPublicationMirror::PrimedTntDespawn(batch) => {
+                for id in batch.into_prefix() {
+                    view.visible_primed_tnts.remove(&id);
                 }
             }
             QueuedPublicationMirror::PassiveSpawn(batch) => {

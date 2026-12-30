@@ -3,7 +3,7 @@ use domain::ALL_BIOMES;
 use domain::blocks::{
     AIR, BED_FOOT_SOUTH, BLOCK_ID_MAX, BOOKSHELF, CAMPFIRE, CHEST, COAL_BLOCK, COMPOSTER,
     DOOR_LOWER_SOUTH_CLOSED, DyeColor, FIRE, NETHERRACK, OAK_FENCE, OAK_FENCE_GATE, OAK_PLANKS,
-    OAK_SLAB, OAK_STAIRS, OAK_TRAPDOOR, OBSIDIAN, SHORT_GRASS, SOUL_SOIL, STONE, SlabType,
+    OAK_SLAB, OAK_STAIRS, OAK_TRAPDOOR, OBSIDIAN, SHORT_GRASS, SOUL_SOIL, STONE, SlabType, TNT,
     WHITE_CARPET, WORKBENCH, WoodSpecies,
 };
 
@@ -57,6 +57,10 @@ fn flammability_table_covers_all_registered_blocks_and_waterlogged_exclusions() 
                         burn_odds: 100,
                     }
                 }
+                BlockId::Tnt => Flammability {
+                    ignite_odds: 15,
+                    burn_odds: 100,
+                },
                 _ => Flammability::NONE,
             },
         };
@@ -169,6 +173,13 @@ fn flammability_table_covers_all_registered_blocks_and_waterlogged_exclusions() 
         flammability(SHORT_GRASS),
         Flammability {
             ignite_odds: 60,
+            burn_odds: 100,
+        }
+    );
+    assert_eq!(
+        flammability(TNT),
+        Flammability {
+            ignite_odds: 15,
             burn_odds: 100,
         }
     );

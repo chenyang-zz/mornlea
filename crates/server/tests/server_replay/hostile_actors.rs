@@ -20,6 +20,7 @@ const MAX_Y: i32 = 320;
 
 const NIGHTWALKER: u8 = 0;
 const HURLER: u8 = 1;
+const CREEPER: u8 = 2;
 
 const NIGHT_START: u64 = 13000;
 const YEAR_TICKS: u64 = 288_000;
@@ -583,7 +584,7 @@ fn night_tie_capacity_distance() {
         (24.0 * 24.0..=128.0 * 128.0).contains(&dist_sq),
         "spawn distance must sit in 24..=128, got dist_sq={dist_sq}"
     );
-    assert!(matches!(body.kind, NIGHTWALKER | HURLER));
+    assert!(matches!(body.kind, NIGHTWALKER | HURLER | CREEPER));
 
     for offset in 0..32u64 {
         let mut state = authority();
@@ -811,7 +812,7 @@ fn spawn_gates_peaceful_hash_and_kind() {
                 panic!("hostile body");
             };
             assert!(body.id != 0, "spawned id is nonzero");
-            assert!(matches!(body.kind, NIGHTWALKER | HURLER));
+            assert!(matches!(body.kind, NIGHTWALKER | HURLER | CREEPER));
             spawning_tick = Some(tick);
             break;
         }

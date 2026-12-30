@@ -15,7 +15,7 @@ use super::{
     LILY_OF_THE_VALLEY, MELON, MOSSY_COBBLESTONE, OAK_LOG, OAK_PLANKS, OBSIDIAN, OXEYE_DAISY,
     POPPY, POTATO_FIRST, PUMPKIN, RED_MUSHROOM, REDSTONE_ORE, ROOF_TILE, SAND, SAPLING,
     SHORT_GRASS, SMOOTH_STONE, SNOW_BLOCK, SNOW_LAYER_1, SOUL_SOIL, SPRUCE_LEAVES, SPRUCE_LOG,
-    SPRUCE_PLANKS, SPRUCE_SAPLING, STONE, STONE_BRICK, SUGAR_CANE, TALL_GRASS_LOWER,
+    SPRUCE_PLANKS, SPRUCE_SAPLING, STONE, STONE_BRICK, SUGAR_CANE, TALL_GRASS_LOWER, TNT,
     TORCH_STANDING, WATER_SOURCE, WHEAT_FIRST, WHITE_WOOL, WORKBENCH,
 };
 
@@ -285,6 +285,7 @@ pub const fn state_id(state: BlockState) -> u16 {
         BlockId::Fire | BlockId::SoulFire | BlockId::Netherrack => {
             super::fire::encode_fire_state(state)
         }
+        BlockId::Tnt => TNT,
         BlockId::RedSand
         | BlockId::WhiteConcretePowder
         | BlockId::WhiteConcrete

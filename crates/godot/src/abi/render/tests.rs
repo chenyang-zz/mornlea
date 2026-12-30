@@ -2,7 +2,9 @@ use super::{actor_detail, actor_id, world_view};
 use crate::abi::boundary::BoundaryValue;
 use ::client::presentation::frame::{ActorDetail, ActorId};
 use ::client::presentation::{EnvironmentView, WorldUiView};
-use domain::{Dimension, FallingBlockId, Season, Weather, WorldState, WorldStateParts};
+use domain::{
+    Dimension, FallingBlockId, PrimedTntId, Season, Weather, WorldState, WorldStateParts,
+};
 
 fn environment(dimension: Dimension) -> WorldUiView {
     let world = WorldState::try_new(WorldStateParts {
@@ -35,6 +37,16 @@ fn falling_block_actor_id_and_detail_render_tagged_boundary_values() {
         fields.field("block_state"),
         Some(&BoundaryValue::Int(i64::from(domain::blocks::ANVIL)))
     );
+
+    let tnt_id = PrimedTntId::try_new(77).expect("primed tnt id");
+    assert_eq!(
+        actor_id(&ActorId::PrimedTnt(tnt_id)),
+        BoundaryValue::tagged("PrimedTnt", BoundaryValue::Text("77".to_owned()))
+    );
+    let rendered_tnt = actor_detail(&ActorDetail::PrimedTnt { fuse: 45 });
+    let (tag, fields) = rendered_tnt.tag().expect("tagged primed tnt detail");
+    assert_eq!(tag, "PrimedTnt");
+    assert_eq!(fields.field("fuse"), Some(&BoundaryValue::Int(45)));
 }
 
 #[test]

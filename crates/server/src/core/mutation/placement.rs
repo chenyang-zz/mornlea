@@ -302,5 +302,5 @@ fn resolve_place_inner(
         drops: None,
         mining: None,
     };
-    Ok(ResolvedPlacement { txn })
+    Ok(ResolvedPlacement::new(txn))
 }

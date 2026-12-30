@@ -19,6 +19,7 @@ pub(super) struct CompoundUndo {
     sleep: Option<(SleepState, bool)>,
     projectiles: Option<Vec<ProjectileRecord>>,
     falling_blocks: Option<Vec<FallingBlockRecord>>,
+    primed_tnts: Option<Vec<PrimedTntRecord>>,
     damage_len: Option<usize>,
 }
 
@@ -117,6 +118,10 @@ impl CompoundUndo {
                     undo.falling_blocks
                         .get_or_insert_with(|| context.falling_blocks.clone());
                 }
+                RuleEffect::PrimedTnt { .. } => {
+                    undo.primed_tnts
+                        .get_or_insert_with(|| context.primed_tnts.clone());
+                }
                 RuleEffect::Environment(_) => {
                     undo.environment
                         .get_or_insert_with(|| context.environment.clone());
@@ -198,6 +203,9 @@ impl CompoundUndo {
         }
         if let Some(falling_blocks) = self.falling_blocks {
             context.falling_blocks = falling_blocks;
+        }
+        if let Some(primed_tnts) = self.primed_tnts {
+            context.primed_tnts = primed_tnts;
         }
         if let Some(length) = self.damage_len {
             context.damage_intents.truncate(length);

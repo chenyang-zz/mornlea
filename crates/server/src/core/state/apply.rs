@@ -128,6 +128,9 @@ impl<'a> TickContext<'a> {
             RuleEffect::FallingBlock { before, after } => {
                 apply_falling_block(&mut self.falling_blocks, before.as_ref(), after.as_ref())
             }
+            RuleEffect::PrimedTnt { before, after } => {
+                apply_primed_tnt(&mut self.primed_tnts, before.as_ref(), after.as_ref())
+            }
             RuleEffect::Environment(environment) => {
                 self.environment = Some(environment);
                 Ok(())

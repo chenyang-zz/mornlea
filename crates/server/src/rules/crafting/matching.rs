@@ -51,6 +51,11 @@ const fn ingredient_matches(expected: u16, actual: u16) -> bool {
     expected == actual
         || (expected == ITEM_OAK_PLANKS && domain::items::is_planks(actual))
         || (expected == TAG_ANY_LOG && domain::items::is_log(actual))
+        || (expected == TAG_ANY_SAND
+            && matches!(
+                actual,
+                domain::items::ITEM_SAND | domain::items::ITEM_RED_SAND
+            ))
 }
 
 pub(super) fn covers(

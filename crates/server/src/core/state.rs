@@ -81,7 +81,7 @@ mod recovery;
 mod setup;
 mod survival;
 mod validation;
-use entities::{apply_falling_block, apply_projectile};
+use entities::{apply_falling_block, apply_primed_tnt, apply_projectile};
 mod helpers;
 use helpers::{
     block_key, charge_ceiling, dimension_index, pending_drop_state, season_offset_from_seed,
@@ -248,6 +248,7 @@ pub struct AuthorityReadView<'a> {
     drops: &'a BTreeMap<ChunkKey, DropState>,
     projectiles: &'a [ProjectileRecord],
     falling_blocks: &'a [FallingBlockRecord],
+    primed_tnts: &'a [PrimedTntRecord],
     damage_intents: &'a [DamageIntent],
     metadata: &'a storage::Metadata,
     observation_trace: Option<&'a RefCell<ObservationTrace>>,
@@ -296,6 +297,7 @@ pub struct TickContext<'a> {
     command_rejections: Option<CommandRejections>,
     projectiles: Vec<ProjectileRecord>,
     falling_blocks: Vec<FallingBlockRecord>,
+    primed_tnts: Vec<PrimedTntRecord>,
     damage_intents: Vec<DamageIntent>,
     deferred: DeferredCommands,
     passive_snow_owned: [Option<PassiveId>; PASSIVE_SNOW_OWNED_SLOTS],

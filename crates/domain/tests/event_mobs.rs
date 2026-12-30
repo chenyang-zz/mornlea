@@ -190,6 +190,23 @@ fn hostile_state_keeps_position_velocity_kind_and_no_dimension() {
     assert_eq!(record.yaw(), 0.75);
     assert_eq!(record.health(), 12);
     assert_eq!(record.kind(), HostileKind::BoneThrower);
+
+    let mut creeper_spawn = hostile_spawn_seed();
+    creeper_spawn.kind = HostileKind::Creeper;
+    assert_eq!(
+        HostileSpawnRecord::try_new(creeper_spawn)
+            .expect("creeper spawn is admitted")
+            .kind(),
+        HostileKind::Creeper
+    );
+    let mut creeper_state = hostile_state_seed();
+    creeper_state.kind = HostileKind::Creeper;
+    assert_eq!(
+        HostileStateRecord::try_new(creeper_state)
+            .expect("creeper state is admitted")
+            .kind(),
+        HostileKind::Creeper
+    );
 }
 
 #[test]

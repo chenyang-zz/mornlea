@@ -293,6 +293,7 @@ const fn build_table() -> [BlockMiningSpec; BlockId::COUNT] {
     };
     table[BlockId::Netherrack.index()] =
         BlockMiningSpec::required(0.4, ToolKind::Pickaxe, ToolTier::Hand);
+    table[BlockId::Tnt.index()] = BlockMiningSpec::instant();
     table
 }
 

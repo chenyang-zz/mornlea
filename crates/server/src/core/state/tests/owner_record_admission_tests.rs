@@ -1490,6 +1490,9 @@ fn event_category(event: &Event) -> Option<super::super::publication_project::Pu
         Event::FallingBlockSpawn(_)
         | Event::FallingBlockDespawn(_)
         | Event::FallingBlockState(_) => C::FallingBlock,
+        Event::PrimedTntSpawn(_) | Event::PrimedTntDespawn(_) | Event::PrimedTntState(_) => {
+            C::PrimedTnt
+        }
         Event::PassiveSpawn(_) | Event::PassiveDespawn(_) | Event::PassiveState(_) => C::Passive,
         Event::RemotePlayerSpawn(_)
         | Event::RemotePlayerDespawn(_)
@@ -1617,6 +1620,21 @@ fn observer_table_run(
                 }),
             })
             .unwrap();
+        context
+            .stage(RuleEffect::PrimedTnt {
+                before: None,
+                after: Some(PrimedTntRecord {
+                    id: domain::PrimedTntId::try_new(1).unwrap(),
+                    dimension: Dimension::OVERWORLD,
+                    position: FiniteVec3::try_new([0.5, 65.0, 0.5]).unwrap(),
+                    velocity: FiniteVec3::try_new([0.0, 0.2, 0.0]).unwrap(),
+                    fuse: 80,
+                    power: 4.0,
+                    owner: None,
+                    on_ground: false,
+                }),
+            })
+            .unwrap();
         context.commit_carried();
     }
     let speaker = state.sessions[&sessions[0]].player_id;
@@ -1710,6 +1728,7 @@ fn trusted_observer_category_table() {
         (C::Hostile, true),
         (C::Projectile, true),
         (C::FallingBlock, true),
+        (C::PrimedTnt, true),
         (C::Passive, true),
         (C::Remote, false),
         (C::Drop, false),

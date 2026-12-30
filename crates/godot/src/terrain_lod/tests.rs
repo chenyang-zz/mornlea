@@ -483,7 +483,12 @@ fn extended_block_states_match_their_default_block_tints() {
         }
         assert_eq!(block_atlas_layer(blocks::SOUL_FIRE, face), Some(452));
         assert_eq!(block_atlas_layer(blocks::NETHERRACK, face), Some(453));
+        assert_eq!(
+            block_atlas_layer(blocks::TNT, face),
+            Some(if face == LodFace::Top { 456 } else { 455 })
+        );
     }
+    assert_eq!(block_tint_rgb(blocks::TNT), [0.84, 0.22, 0.18]);
     assert_ne!(
         block_tint_rgb(blocks::SOUL_FIRE),
         block_tint_rgb(blocks::FIRE)

@@ -33,7 +33,7 @@ pub struct HostileMob {
     pub player_id: PlayerId,
     pub next_repath_ticks: u64,
     pub no_action_ticks: u16,
-    /// `0` is a nightcrawler, `1` a bone thrower.
+    /// `0` is a nightwalker, `1` a bone thrower, `2` a creeper.
     pub kind: u8,
 }
 
@@ -119,9 +119,9 @@ fn validate_record(record: &HostileMob) -> Result<(), String> {
             ));
         }
     }
-    if record.kind > 1 {
+    if record.kind > 2 {
         return Err(format!(
-            "hostile kind {} outside domain {{0,1}}",
+            "hostile kind {} outside domain {{0,1,2}}",
             record.kind
         ));
     }

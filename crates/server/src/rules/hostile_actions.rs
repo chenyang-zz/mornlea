@@ -3,8 +3,9 @@ use engine::native::contracts::collision::PLAYER_WIDTH as PLAYER_WIDTH_F64;
 
 use crate::core::actor_motion::{actor_body_height, actor_eye_height, checked_floor};
 use crate::core::contracts::{
-    ActorAux, ActorBody, ActorKey, ActorLifecycle, ActorRuntime, HostileAux, HostileMeleeAttack,
-    HostileMeleeBatch, PhaseReport, ProjectileRecord, RuleCall, RuleEffect, RulePhase, ServerError,
+    ActorAux, ActorBody, ActorKey, ActorLifecycle, ActorRecord, ActorRuntime, HostileAux,
+    HostileMeleeAttack, HostileMeleeBatch, PhaseReport, ProjectileRecord, RuleCall, RuleEffect,
+    RulePhase, ServerError, SessionKey,
 };
 use crate::core::interaction::{
     RayBlockMode, RayError, RayFluidMode, RayShape, RayTraversalError, RayWorld, clip_world,
@@ -36,6 +37,8 @@ pub struct HostileActionPlan {
     melee: HostileMeleeBatch,
     shots: Vec<ShotStaging>,
     bow_updates: Vec<BowStateUpdate>,
+    creeper_swells: Vec<creeper::CreeperSwellUpdate>,
+    creeper_detonations: Vec<creeper::CreeperDetonation>,
 }
 
 impl HostileActionPlan {
@@ -98,6 +101,8 @@ pub fn plan(ctx: &TickContext<'_>) -> Result<HostileActionPlan, ServerError> {
             melee: HostileMeleeBatch::try_new(tick, &[])?,
             shots: Vec::new(),
             bow_updates: Vec::new(),
+            creeper_swells: Vec::new(),
+            creeper_detonations: Vec::new(),
         });
     }
 
@@ -122,6 +127,8 @@ pub fn plan(ctx: &TickContext<'_>) -> Result<HostileActionPlan, ServerError> {
     let mut melee = Vec::new();
     let mut shots = Vec::new();
     let mut bow_updates = Vec::new();
+    let mut creeper_swells = Vec::new();
+    let mut creeper_detonations = Vec::new();
 
     for (key, record) in bodies {
         let ActorBody::Hostile(body) = &record.body else {
@@ -251,6 +258,20 @@ pub fn plan(ctx: &TickContext<'_>) -> Result<HostileActionPlan, ServerError> {
                     });
                 }
             }
+            HostileKind::Creeper => match creeper::evaluate_creeper(
+                &view,
+                key,
+                record.dimension,
+                body,
+                target.as_ref(),
+                eye_height,
+            )? {
+                creeper::CreeperDecision::Unchanged => {}
+                creeper::CreeperDecision::Update(update) => creeper_swells.push(update),
+                creeper::CreeperDecision::Detonate(detonation) => {
+                    creeper_detonations.push(detonation);
+                }
+            },
         }
     }
 
@@ -260,6 +281,8 @@ pub fn plan(ctx: &TickContext<'_>) -> Result<HostileActionPlan, ServerError> {
         melee,
         shots,
         bow_updates,
+        creeper_swells,
+        creeper_detonations,
     })
 }
 
@@ -267,6 +290,13 @@ pub fn apply(
     ctx: &mut TickContext<'_>,
     plan: HostileActionPlan,
 ) -> Result<PhaseReport, ServerError> {
+    apply_with_damaged(ctx, plan).map(|(report, _)| report)
+}
+
+pub(crate) fn apply_with_damaged(
+    ctx: &mut TickContext<'_>,
+    plan: HostileActionPlan,
+) -> Result<(PhaseReport, Vec<SessionKey>), ServerError> {
     if plan.tick != ctx.read().tick() {
         return Err(ServerError::InvalidInput {
             field: "hostile_action_tick",
@@ -275,9 +305,13 @@ pub fn apply(
     for update in &plan.bow_updates {
         apply_bow_update(ctx, *update)?;
     }
-    let examined = plan.melee.entries().len() + plan.shots.len();
+    for update in &plan.creeper_swells {
+        creeper::apply_swell_update(ctx, *update)?;
+    }
+    let examined = plan.melee.entries().len() + plan.shots.len() + plan.creeper_detonations.len();
     let mut applied = plan.melee.entries().len();
     let mut rejected = 0usize;
+    let mut damaged_players = Vec::new();
     for shot in &plan.shots {
         if settle_shot(ctx, shot)? {
             applied += 1;
@@ -285,12 +319,24 @@ pub fn apply(
             rejected += 1;
         }
     }
-    Ok(PhaseReport {
-        examined,
-        applied,
-        carried: 0,
-        rejected,
-    })
+    for detonation in &plan.creeper_detonations {
+        if creeper::settle_detonation(ctx, *detonation, &mut damaged_players)? {
+            applied += 1;
+        } else {
+            rejected += 1;
+        }
+    }
+    damaged_players.sort_unstable();
+    damaged_players.dedup();
+    Ok((
+        PhaseReport {
+            examined,
+            applied,
+            carried: 0,
+            rejected,
+        },
+        damaged_players,
+    ))
 }
 
 fn line_of_sight(
@@ -361,5 +407,6 @@ fn line_of_sight(
     }
 }
 
+mod creeper;
 mod shots;
 use self::shots::{apply_bow_update, hostile_aux, hostile_fresh, hostile_id_of, settle_shot};

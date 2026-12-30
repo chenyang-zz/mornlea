@@ -49,6 +49,7 @@ pub(crate) fn drop_player_stack(request: DeathDrop<'_, '_>) {
 const NIGHTWALKER_DROP_SALT: u64 = 0x5741_4C4B_4452_4F50;
 const NIGHTWALKER_RARE_SALT: u64 = 0x5741_4C4B_5241_5245;
 const BONE_THROWER_DROP_SALT: u64 = 0x4855_524C_4452_4F50;
+const CREEPER_DROP_SALT: u64 = 0x4352_4545_5045_5244;
 const BOW_DROP_NUMERATOR: u64 = 85;
 const BOW_DROP_DENOMINATOR: u64 = 1000;
 const RARE_CROP_DROP_NUMERATOR: u64 = 25;
@@ -88,6 +89,13 @@ pub(super) fn bone_thrower_rolls(seed: i64, world_time: u64, id: u64) -> (u8, u8
     (bones, arrows, bow)
 }
 
+pub(super) fn creeper_gunpowder_count(seed: i64, world_time: u64, id: u64) -> u8 {
+    let mut hash = splitmix64((seed as u64) ^ CREEPER_DROP_SALT);
+    hash = splitmix64(hash ^ world_time);
+    hash = splitmix64(hash ^ id);
+    (hash % 3) as u8
+}
+
 pub(super) fn hostile_loot_batch(
     kind: u8,
     seed: i64,
@@ -95,6 +103,18 @@ pub(super) fn hostile_loot_batch(
     id: u64,
     killed_by_player: bool,
 ) -> Vec<ItemStack> {
+    if HostileKind::from_wire(kind) == Some(HostileKind::Creeper) {
+        let gunpowder = creeper_gunpowder_count(seed, world_time, id);
+        return if gunpowder > 0 {
+            vec![ItemStack {
+                item: domain::items::ITEM_GUNPOWDER,
+                count: gunpowder,
+                durability: 0,
+            }]
+        } else {
+            Vec::new()
+        };
+    }
     if HostileKind::from_wire(kind) == Some(HostileKind::BoneThrower) {
         let (bones, arrows, bow) = bone_thrower_rolls(seed, world_time, id);
         let mut batch = Vec::with_capacity(3);

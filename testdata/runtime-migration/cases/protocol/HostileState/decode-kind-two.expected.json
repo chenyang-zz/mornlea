@@ -1,5 +1,41 @@
 {
-  "category": "invalid-enum",
-  "kind": "error"
+  "category": "packet",
+  "fields": {
+    "server_tick": "0",
+    "states": [
+      {
+        "health": 13,
+        "id": "1",
+        "kind": 2,
+        "position": [
+          "80000000",
+          "3f800000",
+          "40000000"
+        ],
+        "velocity": [
+          "80000000",
+          "3e800000",
+          "40400000"
+        ],
+        "yaw": "3f000000"
+      },
+      {
+        "health": 7,
+        "id": "2",
+        "kind": 0,
+        "position": [
+          "40400000",
+          "40800000",
+          "40a00000"
+        ],
+        "velocity": [
+          "3f000000",
+          "bfa00000",
+          "00000000"
+        ],
+        "yaw": "c0200000"
+      }
+    ]
+  },
+  "kind": "ok"
 }
-

@@ -100,20 +100,23 @@ pub(super) fn dispatch_rows(rows: DispatchRows<'_, '_, '_>) -> Result<(), Server
     context.retain_publication_inputs(inputs);
     let plan = hostile_actions::plan(context)?;
     let melee = plan.melee_batch().clone();
-    hostile_actions::apply(context, plan)?;
+    let (_, creeper_damaged_players) = hostile_actions::apply_with_damaged(context, plan)?;
     hostile_actors::run(context, batch_call(RulePhase::HostileMotion))?;
     let combat = hostile_outcomes::advance(context, &melee)?;
     hostile_actors::run(context, batch_call(RulePhase::HostileBurnDistant))?;
     let scopes = projectile_scopes(context)?;
     let flight = projectiles::advance(context, &scopes)?;
     let falling = falling_blocks::advance(context, tick, gravity_schedule)?;
+    let tnt = explosions::advance_primed_tnt(context, tick)?;
     hostile_outcomes::run(context, batch_call(RulePhase::HostilePlayerDeaths))?;
     source_player_restore::settle_deaths(source_players, context)?;
     let mut victims: Vec<SessionKey> = combat
         .damaged_players
         .iter()
+        .chain(creeper_damaged_players.iter())
         .chain(flight.damaged_players.iter())
         .chain(falling.damaged_players.iter())
+        .chain(tnt.damaged_players.iter())
         .copied()
         .chain(context.damaged_players())
         .collect();
@@ -137,6 +140,7 @@ pub(super) fn dispatch_rows(rows: DispatchRows<'_, '_, '_>) -> Result<(), Server
         route_door(context, &interaction)?;
     }
     bed_entries.sort_by_key(|interaction| interaction.sequence);
+    let mut any_bed_exploded = false;
     for interaction in &bed_entries {
         let record = context.sleep_record().clone();
         match sleep::enter_classified(context, &record, interaction) {
@@ -149,6 +153,12 @@ pub(super) fn dispatch_rows(rows: DispatchRows<'_, '_, '_>) -> Result<(), Server
                         context.set_sleeping(sleeping);
                     }
                 }
+            }
+            Ok(sleep::SleepEnterOutcome::Exploded(_, bed_victims)) => {
+                victims.extend(bed_victims);
+                victims.sort_unstable();
+                victims.dedup();
+                any_bed_exploded = true;
             }
             Ok(sleep::SleepEnterOutcome::Refused(reason)) => {
                 context.push_system_chat(interaction.session, reason.message())?;
@@ -163,6 +173,11 @@ pub(super) fn dispatch_rows(rows: DispatchRows<'_, '_, '_>) -> Result<(), Server
     let settled = sleep::settle(context, &record, &sleeping, &active, &victims)?;
     context.set_sleep_record(settled.record);
     context.set_sleeping(settled.sleeping);
+    if any_bed_exploded {
+        hostile_outcomes::run(context, batch_call(RulePhase::HostilePlayerDeaths))?;
+        source_player_restore::settle_deaths(source_players, context)?;
+        passives::settle_deaths_only(context, Some(&mut *passive_snow))?;
+    }
     drops::run(context, batch_call(RulePhase::DropStep))?;
     let active_keys = active_keys(context);
     drops::advance(context, &active_keys)?;

@@ -199,7 +199,9 @@ pub const ITEM_POINTED_DRIPSTONE: u16 = 189;
 pub const ITEM_APPLE: u16 = 190;
 pub const ITEM_FLINT_AND_STEEL: u16 = 191;
 pub const ITEM_NETHERRACK: u16 = 192;
-pub const ITEM_ID_MAX: u16 = 193;
+pub const ITEM_TNT: u16 = 193;
+pub const ITEM_GUNPOWDER: u16 = 194;
+pub const ITEM_ID_MAX: u16 = 195;
 
 const SINGLE_COUNT_ITEMS: [u16; 30] = [
     ITEM_STONE_PICKAXE,

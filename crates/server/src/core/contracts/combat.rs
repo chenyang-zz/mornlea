@@ -98,6 +98,7 @@ pub enum DamageCause {
     Hunger,
     Fire,
     FallingBlock,
+    Explosion,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -206,6 +207,18 @@ pub struct FallingBlockRecord {
     pub hurt_max: f32,
     pub drop_item: bool,
     pub cancel_drop: bool,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct PrimedTntRecord {
+    pub id: PrimedTntId,
+    pub dimension: Dimension,
+    pub position: FiniteVec3,
+    pub velocity: FiniteVec3,
+    pub fuse: u16,
+    pub power: f32,
+    pub owner: Option<ActorKey>,
+    pub on_ground: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

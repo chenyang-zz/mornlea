@@ -86,6 +86,7 @@ pub enum SystemRule {
     Footprint,
     FallingBlock,
     Fire,
+    Explosion,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -135,9 +136,17 @@ impl BlockTxn {
 #[derive(Clone, Debug, PartialEq)]
 pub struct ResolvedPlacement {
     pub(crate) txn: BlockTxn,
+    pub(crate) primed_tnt: Option<(Dimension, BlockPos, ActorKey)>,
 }
 
 impl ResolvedPlacement {
+    pub(crate) fn new(txn: BlockTxn) -> Self {
+        Self {
+            txn,
+            primed_tnt: None,
+        }
+    }
+
     pub(crate) fn into_txn(self) -> BlockTxn {
         self.txn
     }
@@ -196,6 +205,10 @@ pub enum RuleEffect {
     FallingBlock {
         before: Option<FallingBlockRecord>,
         after: Option<FallingBlockRecord>,
+    },
+    PrimedTnt {
+        before: Option<PrimedTntRecord>,
+        after: Option<PrimedTntRecord>,
     },
     Sleep(SleepState),
     Work(WorkState),

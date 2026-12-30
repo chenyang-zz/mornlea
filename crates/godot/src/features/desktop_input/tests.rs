@@ -13,15 +13,16 @@ use domain::items::{
     ITEM_BIRCH_PLANKS, ITEM_BIRCH_SAPLING, ITEM_BLUE_ICE, ITEM_BLUE_ORCHID, ITEM_BONE_MEAL,
     ITEM_BREAD, ITEM_BROWN_MUSHROOM, ITEM_CACTUS, ITEM_CARROT, ITEM_COBBLED_DEEPSLATE,
     ITEM_COOKED_BEEF, ITEM_CORNFLOWER, ITEM_DANDELION, ITEM_DEEPSLATE, ITEM_DOOR, ITEM_DRAGON_EGG,
-    ITEM_EMPTY_BUCKET, ITEM_FERN, ITEM_FLINT_AND_STEEL, ITEM_IRON_BOOTS, ITEM_IRON_CHESTPLATE,
-    ITEM_IRON_HELMET, ITEM_IRON_HOE, ITEM_IRON_LEGGINGS, ITEM_JUNGLE_LEAVES, ITEM_JUNGLE_LOG,
-    ITEM_JUNGLE_PLANKS, ITEM_JUNGLE_SAPLING, ITEM_LAVA_BUCKET, ITEM_LILY_OF_THE_VALLEY, ITEM_MELON,
-    ITEM_MELON_SLICE, ITEM_NETHERRACK, ITEM_OBSIDIAN, ITEM_OXEYE_DAISY, ITEM_POINTED_DRIPSTONE,
-    ITEM_POISONOUS_POTATO, ITEM_POPPY, ITEM_POTATO, ITEM_PUMPKIN, ITEM_RAW_BEEF, ITEM_RED_MUSHROOM,
-    ITEM_RED_SAND, ITEM_ROTTEN_FLESH, ITEM_SAPLING, ITEM_SOUL_SOIL, ITEM_SPRUCE_LEAVES,
-    ITEM_SPRUCE_LOG, ITEM_SPRUCE_PLANKS, ITEM_SPRUCE_SAPLING, ITEM_STONE, ITEM_STONE_HOE,
-    ITEM_STONE_PICKAXE, ITEM_SUGAR_CANE, ITEM_TORCH, ITEM_WATER_BUCKET, ITEM_WHEAT_SEEDS,
-    ITEM_WHITE_CONCRETE, ITEM_WHITE_CONCRETE_POWDER, ItemStack,
+    ITEM_EMPTY_BUCKET, ITEM_FERN, ITEM_FLINT_AND_STEEL, ITEM_GUNPOWDER, ITEM_IRON_BOOTS,
+    ITEM_IRON_CHESTPLATE, ITEM_IRON_HELMET, ITEM_IRON_HOE, ITEM_IRON_LEGGINGS, ITEM_JUNGLE_LEAVES,
+    ITEM_JUNGLE_LOG, ITEM_JUNGLE_PLANKS, ITEM_JUNGLE_SAPLING, ITEM_LAVA_BUCKET,
+    ITEM_LILY_OF_THE_VALLEY, ITEM_MELON, ITEM_MELON_SLICE, ITEM_NETHERRACK, ITEM_OBSIDIAN,
+    ITEM_OXEYE_DAISY, ITEM_POINTED_DRIPSTONE, ITEM_POISONOUS_POTATO, ITEM_POPPY, ITEM_POTATO,
+    ITEM_PUMPKIN, ITEM_RAW_BEEF, ITEM_RED_MUSHROOM, ITEM_RED_SAND, ITEM_ROTTEN_FLESH, ITEM_SAPLING,
+    ITEM_SOUL_SOIL, ITEM_SPRUCE_LEAVES, ITEM_SPRUCE_LOG, ITEM_SPRUCE_PLANKS, ITEM_SPRUCE_SAPLING,
+    ITEM_STONE, ITEM_STONE_HOE, ITEM_STONE_PICKAXE, ITEM_SUGAR_CANE, ITEM_TNT, ITEM_TORCH,
+    ITEM_WATER_BUCKET, ITEM_WHEAT_SEEDS, ITEM_WHITE_CONCRETE, ITEM_WHITE_CONCRETE_POWDER,
+    ItemStack,
 };
 use domain::{
     BlockPos, ChunkPos, ContainerKind, ContainerRef, CraftingSize, LookAngles, MiningState,
@@ -1240,6 +1241,32 @@ fn secondary_interaction_dispatches_flint_and_steel_netherrack_and_water_on_fire
         SecondaryUseOutcome::Intent(ClientIntent::PlaceBlock(
             PlacementIntent::try_new(l, 2).expect("placement")
         ))
+    );
+
+    assert_eq!(
+        resolve_secondary_use(&SecondaryUseContext {
+            look: l,
+            sneaking: false,
+            selected_slot: 3,
+            selected_stack: stack(ITEM_TNT),
+            hunger: 10,
+            target: target_block(STONE),
+        }),
+        SecondaryUseOutcome::Intent(ClientIntent::PlaceBlock(
+            PlacementIntent::try_new(l, 3).expect("placement")
+        ))
+    );
+
+    assert_eq!(
+        resolve_secondary_use(&SecondaryUseContext {
+            look: l,
+            sneaking: false,
+            selected_slot: 4,
+            selected_stack: stack(ITEM_GUNPOWDER),
+            hunger: 10,
+            target: target_block(STONE),
+        }),
+        SecondaryUseOutcome::Pass
     );
 
     for fire_block in [FIRE, BlockState::fire(15).unwrap().id(), SOUL_FIRE] {

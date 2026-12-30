@@ -404,6 +404,9 @@ impl TryFrom<Event> for ServerPacket {
             Event::FallingBlockDespawn(batch) => {
                 falling_blocks::falling_block_despawn_packet(batch)
             }
+            Event::PrimedTntSpawn(batch) => primed_tnt::primed_tnt_spawn_packet(batch),
+            Event::PrimedTntState(batch) => primed_tnt::primed_tnt_state_packet(batch),
+            Event::PrimedTntDespawn(batch) => primed_tnt::primed_tnt_despawn_packet(batch),
         }
     }
 }

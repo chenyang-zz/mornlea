@@ -4,6 +4,7 @@ use super::*;
 pub(super) struct EffectRehearsal {
     projectiles: Option<Vec<ProjectileRecord>>,
     falling_blocks: Option<Vec<FallingBlockRecord>>,
+    primed_tnts: Option<Vec<PrimedTntRecord>>,
     damage: usize,
     inventories: BTreeMap<ActorKey, InventoryRecord>,
     pub(super) drops: BTreeMap<ChunkKey, DropState>,
@@ -129,6 +130,12 @@ impl<'a> TickContext<'a> {
                     .falling_blocks
                     .get_or_insert_with(|| self.falling_blocks.clone());
                 apply_falling_block(records, before.as_ref(), after.as_ref())
+            }
+            RuleEffect::PrimedTnt { before, after } => {
+                let records = pending
+                    .primed_tnts
+                    .get_or_insert_with(|| self.primed_tnts.clone());
+                apply_primed_tnt(records, before.as_ref(), after.as_ref())
             }
             _ => Ok(()),
         }

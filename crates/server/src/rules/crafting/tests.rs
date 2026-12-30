@@ -519,3 +519,30 @@ fn anvil_and_white_concrete_powder_recipes_craft_in_workbench() {
     assert_eq!(consumed_reordered[0], stack(ITEM_GRAVEL, 1));
     assert_eq!(consumed_reordered[4], ItemStack::default());
 }
+
+#[test]
+fn tnt_crafts_from_gunpowder_and_sand_or_red_sand_in_workbench() {
+    use domain::items::{ITEM_GUNPOWDER, ITEM_RED_SAND, ITEM_SAND, ITEM_TNT};
+
+    for sands in [
+        [ITEM_SAND; 4],
+        [ITEM_RED_SAND; 4],
+        [ITEM_SAND, ITEM_RED_SAND, ITEM_RED_SAND, ITEM_SAND],
+    ] {
+        let grid = [
+            stack(ITEM_GUNPOWDER, 1),
+            stack(sands[0], 1),
+            stack(ITEM_GUNPOWDER, 1),
+            stack(sands[1], 1),
+            stack(ITEM_GUNPOWDER, 1),
+            stack(sands[2], 1),
+            stack(ITEM_GUNPOWDER, 1),
+            stack(sands[3], 1),
+            stack(ITEM_GUNPOWDER, 1),
+        ];
+        assert!(match_grid_any(2, &grid).is_none());
+        let (consumed, output) = consume_grid_any(3, &grid).expect("tnt recipe crafts in 3x3");
+        assert_eq!(output, stack(ITEM_TNT, 1));
+        assert_eq!(consumed, [ItemStack::default(); CRAFTING_GRID_SLOTS]);
+    }
+}
